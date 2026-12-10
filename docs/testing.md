@@ -19,7 +19,7 @@
 
 ## 完工标准
 
-- `wt land` 通过；改动涉及 Robolectric、Go 端到端或桌面预览时合入前补跑对应包/类。
+- `wt land` 通过；改动涉及 Robolectric 或 Go 端到端时合入前补跑对应包/类。
 - 跑无参数 `tools/acceptance` 确认受影响项通过；若列出手动核对项，在汇报中列出标识交维护者真机验。
 - 修改持久化数据格式时，同步更新 `hub/settings/testdata/upgrade-v0.7.35/` 样例与断言。
 - 替换旧实现时同次合入删掉旧代码；做不完的更新 `docs/task/` 进度或写回 `TODO.md`。

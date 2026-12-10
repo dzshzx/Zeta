@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"image"
 	"math"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/redact"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/appversion"
@@ -22,7 +20,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -315,104 +312,6 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	f.tt.Frame()
 	if f.app.page != pageHome {
 		t.Fatalf("设备页再按 Esc 后在 %q", f.app.page)
-	}
-}
-
-// TestSettingsPreviews 在设了 ZETA_PREVIEW_DIR 时把设置页、设备页、工具页（含默认模型的下拉和「更多模型」）、账号与额度、诊断（清单、点开的日志、运行日志）、关于（有新版本）、界面缩放 125% 的设置页画成 PNG（浅色、深色）。
-func TestSettingsPreviews(t *testing.T) {
-	dir := uitest.PreviewDir(t)
-	scenes := []struct {
-		name   string
-		height int
-		open   func(t *testing.T, f *settingsFixture)
-	}{
-		{"settings", 1000, func(t *testing.T, f *settingsFixture) {
-			f.click(t, "设置")
-			f.until(t, "读到额度", func() bool { return f.shows("已用 86%") })
-		}},
-		{"settings-device", 1100, func(t *testing.T, f *settingsFixture) {
-			f.click(t, "设置")
-			f.clickButton(t, "box", 0)
-			f.until(t, "读到版本和额度", func() bool { return f.shows("2.1.330 · 额度已用 86%") })
-		}},
-		{"settings-device-tool", 1500, func(t *testing.T, f *settingsFixture) {
-			f.click(t, "设置")
-			f.clickButton(t, "box", 0)
-			f.clickButton(t, "Claude Code", 0)
-			f.until(t, "读到新对话默认", func() bool { return f.shows("Sonnet") })
-		}},
-		{"settings-device-models", 900, func(t *testing.T, f *settingsFixture) {
-			withPrepare(f)
-			f.click(t, "设置")
-			f.clickButton(t, "box", 0)
-			f.clickButton(t, "Claude Code", 0)
-			f.until(t, "要到清单", func() bool { return f.shows("Sonnet 5.5") })
-			f.press(t, "默认模型")
-			f.click(t, "更多模型")
-		}},
-		{"settings-accounts", 900, func(t *testing.T, f *settingsFixture) {
-			f.click(t, "设置")
-			f.clickButton(t, "box", 0)
-			f.clickButton(t, "Claude Code", 0)
-			f.click(t, "账号与额度")
-			f.until(t, "账号页读完", func() bool { return f.shows("b@example.com") && f.shows("每周 · 全部模型") })
-		}},
-		{"settings-about", 1000, func(t *testing.T, f *settingsFixture) {
-			f.click(t, "设置")
-			f.click(t, "关于")
-		}},
-		{"settings-diag", 1300, func(t *testing.T, f *settingsFixture) {
-			withRunLog(t, f)
-			showDiag(t, f)
-		}},
-		{"settings-diag-runlog", 800, func(t *testing.T, f *settingsFixture) {
-			withRunLog(t, f)
-			showDiag(t, f)
-			f.click(t, "查看运行日志")
-		}},
-		{"settings-diag-file", 700, func(t *testing.T, f *settingsFixture) {
-			showDiag(t, f)
-			f.click(t, "修登录")
-			f.until(t, "读到内容", func() bool { return f.shows("MCP 连不上：Authorization: Bearer " + redact.Mask + "\nboom\n") })
-		}},
-		{"settings-zoom-125", 1000, func(t *testing.T, f *settingsFixture) {
-			f.app.setZoom(125) // 界面缩放 125%（zoom.go）：整窗按 1.25 倍画
-			f.click(t, "设置")
-		}},
-		{"update-notice", 860, func(_ *testing.T, f *settingsFixture) {
-			f.app.ShowUpdate("0.9.0")
-		}},
-		{"chat-quota", 900, func(t *testing.T, f *settingsFixture) {
-			f.click(t, "新对话")
-			f.until(t, "打开新对话", func() bool { c := f.hub.Conv(f.hub.ForegroundID()); return c != nil && c.Conv != nil })
-			for _, line := range hubtest.Recorded("turn", f.hub.Conv(f.hub.ForegroundID()).Conv.Name()) {
-				f.devices.Chat(f.hub.Conv(f.hub.ForegroundID()).Backend).Push(line)
-			}
-			f.until(t, "答完一轮", func() bool { return f.shows("上下文 0%") })
-			f.click(t, "上下文 0%")
-			f.until(t, "额度", func() bool { return f.shows("刚刚更新") })
-		}},
-	}
-	for _, s := range scenes {
-		for _, look := range uitest.PreviewLooks(dir) {
-			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			dark := look.Dark
-			f := newSettingsFixture(t)
-			f.ensureServe(t)
-			f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet","permissions":{"defaultMode":"acceptEdits"}}`)
-			f.updates.available = true
-			f.withHosts(t, "box")
-			f.tt.SetSize(1280, s.height)
-			f.tt.SetDark(dark)
-			s.open(t, f)
-			f.tt.Move(1275, 5) // 指针挪开，不留悬停的底色
-			uitest.SettlePreview(f.tt, dir, 2*time.Second)
-			f.tt.Frame()
-			look.Speak(t, f.tt)
-			f.tt.Frame()
-			f.tt.Frame()
-			uitest.SavePreview(t, dir, s.name+"-"+look.Suffix()+".png", func() image.Image { return f.tt.Image() })
-		}
 	}
 }
 

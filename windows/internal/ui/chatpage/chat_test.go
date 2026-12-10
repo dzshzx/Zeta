@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"image/color"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
@@ -532,154 +528,6 @@ func (f *chatFixture) clickField(t *testing.T, name string) {
 		t.Fatalf("没有输入框 %q", name)
 	}
 	f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-}
-
-// chatScenes 是预览图里聊天窗格的几个场景（TestPreviews 画）。
-var chatScenes = map[string]func(t *testing.T, f *chatFixture){
-	// 「连接」关着：聊天窗格说已断开、给「连接」
-	"chat-disconnected": func(t *testing.T, f *chatFixture) {
-		f.click(t, "修登录页")
-		_ = f.hub.SetConnected(f.id, false)
-	},
-	"chat-answer":  func(t *testing.T, f *chatFixture) { f.showTurn(t, false) },
-	"chat-confirm": func(t *testing.T, f *chatFixture) { f.showTurn(t, true) },
-	"chat-mode-menu": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.push(`"mode":{"process":"default"}`)
-		f.click(t, "逐项确认")
-	},
-	// 附件：「+」的菜单、带两张图和一个文件的输入栏、输入路径、常用指令
-	"attach-menu": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.click(t, "添加附件")
-	},
-	"attach-composer": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		dir := t.TempDir()
-		for name, data := range map[string][]byte{
-			"海边.png":   picture(320, 200, color.NRGBA{0x28, 0x78, 0xDC, 255}, color.NRGBA{0xFA, 0xD2, 0x78, 255}),
-			"截图.png":   picture(200, 300, color.NRGBA{0x3C, 0xB4, 0x78, 255}, color.NRGBA{0x14, 0x28, 0x50, 255}),
-			"需求说明.pdf": []byte("%PDF-1.7"),
-		} {
-			if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		f.pickReturns(filepath.Join(dir, "需求说明.pdf"), filepath.Join(dir, "海边.png"), filepath.Join(dir, "截图.png"))
-		f.attach(t, "文件")
-		f.app.pane.draft = "看看这两张图和需求说明"
-	},
-	"attach-path": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.attach(t, "输入路径")
-	},
-	"attach-path-folder": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.devices.Paths = map[string]hostlink.PathKind{"/home/box/project/docs": hostlink.PathFolder}
-		f.attach(t, "输入路径")
-		f.app.path.input = "~/project/docs"
-	},
-	"attach-prompts": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		var list []settings.SavedPrompt
-		list = settings.AddPrompt(list, "p3", "", "审查这次改动，列出风险")
-		list = settings.AddPrompt(list, "p2", "周报", "把这周的提交整理成周报，按功能分组")
-		list = settings.AddPrompt(list, "p1", "", "先读一遍 README，再列出所有要改的地方")
-		if err := f.hub.SetPrompts(list); err != nil {
-			t.Fatal(err)
-		}
-		f.attach(t, "常用指令")
-	},
-	// 同一段对话上弹出提问、计划审批
-	"chat-ask": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"q1","tool_name":"AskUserQuestion","input":{},"asks_input":true,
-			"questions":[{"question":"用哪个库？","header":"库","options":[{"label":"标准库","description":"不加依赖"},{"label":"第三方","description":"功能多"}]}]}]`)
-	},
-	"chat-approve": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"ExitPlanMode","input":{"plan":"# 计划\n1. 改登录页的表单校验\n2. 补单元测试\n3. 跑一遍端到端"},"is_plan":true,"notice":""}]`)
-	},
-	"chat-history": func(t *testing.T, f *chatFixture) { f.click(t, "修登录页") },
-	"chat-streaming": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		for _, name := range []string{"turn", "permission", "permission-answered"} {
-			f.replay(name)
-		}
-		// 回答到一半、排着一条，有一个后台任务
-		lines := hubtest.Recorded("queued", "w1")
-		for _, line := range lines[:len(lines)-1] {
-			f.link().Push(line)
-		}
-		f.push(`"tasks":[{"id":"t1","type":"local_bash","kind":"command","description":"跑测试","started_at":1,"state":"running","running":true,"readable":true}]`)
-		f.push(`"queued":[{"uuid":"q1","text":"先说重点","images":[],"files":[]},{"uuid":"q2","text":"再看看日志","images":[],"files":["/w/log.txt"]}]`)
-	},
-	"chat-permission": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.replay("turn")
-		f.replay("permission")
-	},
-	"chat-plan": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"ExitPlanMode","input":{"plan":"# 计划\n1. 改登录页的表单校验\n2. 补单元测试\n3. 跑一遍端到端"},"is_plan":true,"notice":""}]`)
-	},
-	"chat-question": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"q1","tool_name":"AskUserQuestion","input":{},"asks_input":true,
-			"questions":[{"question":"用哪个库？","header":"库","options":[{"label":"标准库","description":"不加依赖"},{"label":"第三方","description":"功能多","preview":"go get example.com/x"}],"takes_notes":true}]}]`)
-		f.click(t, "第三方")
-	},
-	"chat-elicit": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.push(`"busy":true,"prompts":[{"kind":"elicitation","request_id":"e1","server":"部署","message":"填一下服务的端口和要不要加密","notice":"","asks_input":true,
-			"fields":[{"key":"port","title":"端口","kind":"integer","required":true},{"key":"tls","title":"加密","kind":"toggle","default":["true"]},{"key":"env","title":"环境","kind":"single","choices":[{"value":"prod","label":"正式"},{"value":"dev","label":"测试"}],"default":["dev"]}]}]`)
-		f.answers["conv.elicit"] = `{"errors":{"port":"要填整数"}}`
-		f.click(t, "提交")
-	},
-	"chat-cwd": func(t *testing.T, f *chatFixture) {
-		f.devices.DirProblems = map[string]error{"/home/box": errors.New("「box」上没有 /home/box 这个目录")}
-		f.click(t, "新对话")
-	},
-	"chat-usage": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.replay("turn")
-		f.click(t, "上下文 0%")
-	},
-	// 轮数多：弹出框限高，内容在里面滚动，「压缩上下文」留在底下
-	"chat-usage-many-turns": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.replay("turn")
-		f.push(manyTurnsUsage(30))
-		f.click(t, "上下文 40%")
-	},
-	// 上下文快满了：圆环和进度条都是红的，说明写着马上会自动压缩
-	"chat-usage-critical": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.replay("turn")
-		f.push(`"usage":{"context_tokens":190000,"context_window":200000,"model":"claude-opus-5-5","applied_effort":"high","auto_compact":true,` +
-			`"compact_at":167000,"compactions":1,"fraction":0.95,"compact_fraction":0.835,"level":"critical","total":{"input":12300,"output":18}}`)
-		f.click(t, "上下文 95%")
-	},
-	// 往上翻看历史：输入栏上方居中的「回到底部」
-	"chat-back-to-bottom": func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.longChat()
-		list, _ := f.tt.Find("对话内容")
-		f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -1200)
-		f.tt.Advance(time.Second)
-	},
-	// 一轮里 15 秒多没有新输出：等待行后面写已等待几秒
-	"chat-idle": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.push(`"busy":true,"last_activity":1000`)
-		f.tt.Advance(20 * time.Second)
-	},
-	// 后台子代理要的确认写明是哪个子代理
-	"chat-subagent-permission": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
-		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":"go test ./...","description":"跑测试"},` +
-			`"agent_id":"a1","agent_label":"检查测试覆盖","suggestion_lines":["允许 Bash(go test:*)"],"suggestion_msgs":[{"code":"suggestRule","args":{"behavior":"allow","target":"Bash(go test:*)","where":"localSettings"}}],"notice":""}]`)
-	},
 }
 
 // showTurn 摆出一轮典型的对话：用户消息、折叠着的步骤卡、带列表和代码块的回答；

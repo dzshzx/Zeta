@@ -4,21 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/dzshzx/Zeta/hub/chat/items"
 )
-
-// peerItems 是预览用的：别的会话发来的一短一长两条，夹着用户消息和回答。
-func peerItems(t *testing.T) []items.Item {
-	long := "「6 号馆西墙综合电器区」不是用户口述的，是我从一张场馆平面图上读出来再推断的。README 已改正，并把场馆图补进仓。\n" +
-		"- 场馆图：src/booth3d/hall.jpg。\n- 图上写着的：有一个红框，画在最上一排、西2门与西1门之间。\n" +
-		"- 我推断的：红框 5 格 × 2 格，对应 15 米 × 6 米，所以是我们的展位。\n- 第 24 页如果只写图上有的，可以写「6 号馆，西2门与西1门之间」。"
-	return decodeItems(t, `[
-		{"kind":"user","id":"u1","text":"把展位图补进说明"},
-		{"kind":"answer","id":"a1","text":"好的，我先问一下做平面图的那个会话。"},
-		{"kind":"user","id":"p1","peer":"home-repo-e8","text":`+quote(long)+`},
-		{"kind":"user","id":"p2","peer":"fleet-state-3","text":"收到，我这边不动 README。"}]`)
-}
 
 func quote(s string) string {
 	b, _ := json.Marshal(s)

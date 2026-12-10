@@ -57,7 +57,7 @@ type mcpCore struct {
 
 // fakeMCP 换上答 MCP 请求的假核心（对话已经打开以后）。
 func (f *chatFixture) fakeMCP() *mcpCore {
-	m := &mcpCore{answers: map[string]string{"conv.mcp_status": mcpJSON(mcpSample(previewCoreLang))}, fail: map[string]error{}}
+	m := &mcpCore{answers: map[string]string{"conv.mcp_status": mcpJSON(mcpSample(""))}, fail: map[string]error{}}
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if err := m.fail[c.Method]; err != nil {
 			return nil, err
@@ -358,40 +358,4 @@ func TestLaunchOptionsForAntigravity(t *testing.T) {
 	if it, ok := findMenuItem(f.tt.AccessAll(), "启动项"); !ok || !it.Checked {
 		t.Fatalf("Antigravity 开了 sandbox 后菜单中启动项应打勾：ok=%v item=%+v", ok, it)
 	}
-}
-
-// 预览（TestPreviews）：对话菜单、MCP 面板的列表（一行重连没成）、登录视图（交回的网址不对）、Claude 新对话的启动项弹框。
-func init() {
-	chatScenes["chat-menu"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.click(t, "对话操作")
-	}
-	chatScenes["mcp-panel"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		m := f.fakeMCP()
-		f.openMCPPanel(t)
-		m.fail["conv.mcp_reconnect"] = mcpRefusal("connect ECONNREFUSED 127.0.0.1:5432")
-		f.click(t, "重连")
-	}
-	chatScenes["mcp-login"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		m := f.fakeMCP()
-		f.openMCPPanel(t)
-		m.answers["conv.mcp_login"] = `{"auth_url":"https://mcp.notion.com/authorize?client_id=zeta","callback_expected":true}`
-		f.click(t, "登录")
-		f.click(t, "粘贴浏览器地址栏里的网址")
-		f.tt.Type("http://localhost:59741/callback?code=Rk2f8a0c3e1b4d7f9a2c6e8b0d3f5a7c9e1b&state=Jxw")
-		m.fail["conv.mcp_login_callback"] = mcpRefusal("OAuth state mismatch")
-		f.click(t, "提交")
-	}
-	chatScenes["launch-claude"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.push(`"agent":"code-reviewer","extra_dirs":["~/workspace/shared-lib","/srv/data"]`)
-		f.openLaunchDialog(t)
-	}
-}
-
-// mcpRefusal 是核心转述 Claude Code 出错的应答（errMcpFailed，detail 是 Claude Code 的原文），照 previewCoreLang 出字。
-func mcpRefusal(detail string) error {
-	return hubtest.Refuse(corelocales.M("errMcpFailed", "detail", detail).In(previewCoreLang), "errMcpFailed")
 }

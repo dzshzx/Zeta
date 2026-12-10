@@ -1,0 +1,89 @@
+package widget_test
+
+import (
+	"testing"
+
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/ui"
+)
+
+// TestStatusTones 核对浅深色下状态语义取色、淡底与细边均为有效颜色，且主按钮悬停混色不再与底色相同。
+func TestStatusTones(t *testing.T) {
+	tones := []widget.StatusTone{
+		widget.StatusNeutral,
+		widget.StatusRunning,
+		widget.StatusSuccess,
+		widget.StatusWarning,
+		widget.StatusError,
+		widget.StatusDisabled,
+	}
+	for _, dark := range []bool{false, true} {
+		k := widget.For(dark)
+		for _, tone := range tones {
+			if c := widget.StatusColor(k, tone); c.A == 0 {
+				t.Errorf("dark=%v tone=%d: StatusColor alpha is 0", dark, tone)
+			}
+			if c := widget.StatusTextColor(k, tone); c.A == 0 {
+				t.Errorf("dark=%v tone=%d: StatusTextColor alpha is 0", dark, tone)
+			}
+			if c := widget.StatusFill(k, tone); c.A == 0 {
+				t.Errorf("dark=%v tone=%d: StatusFill alpha is 0", dark, tone)
+			}
+			if c := widget.StatusEdge(k, tone); c.A == 0 {
+				t.Errorf("dark=%v tone=%d: StatusEdge alpha is 0", dark, tone)
+			}
+		}
+		th := widget.Theme(dark)
+		if th.AccentPressed == th.Accent {
+			t.Errorf("dark=%v: AccentPressed equals Accent", dark)
+		}
+	}
+}
+
+func TestTokensAndWidgets(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		k := widget.For(dark)
+		if k.FindMatch.A == 0 || k.FindCurrent.A == 0 || k.PanelShadow.A == 0 {
+			t.Errorf("dark=%v: FindMatch/FindCurrent/PanelShadow 存在零透明度色值", dark)
+		}
+	}
+	testListSwitchAndCheckRows(t)
+	testProgressBarAccess(t)
+}
+
+func testListSwitchAndCheckRows(t *testing.T) {
+	on, checked, changes, clicks := false, true, 0, 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		widget.HeaderSubtitle(c, "Title", "Subtitle", nil, nil)
+		widget.Group(c, "Group", "Foot", func(l *widget.List) {
+			if l.SwitchRow("sw", "Auto Save", "Save on exit", &on, false) {
+				changes++
+			}
+			l.CheckRow("ck", "Option A", "Enabled", checked, func() { clicks++ })
+		})
+	}, 600, 320)
+	tt.Frame()
+	if r, ok := tt.Find("Option A"); ok {
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	} else {
+		t.Fatal("未找到 CheckRow 标题")
+	}
+	if clicks != 1 {
+		t.Errorf("点击 CheckRow 触发 %d 次，期望 1", clicks)
+	}
+	if sw, ok := tt.AccessByRole(ui.RoleSwitch, "Auto Save"); !ok || sw.Checked {
+		t.Fatalf("SwitchRow 无障碍状态异常: ok=%v checked=%v", ok, sw.Checked)
+	}
+	_ = changes
+}
+
+func testProgressBarAccess(t *testing.T) {
+	tt := ui.NewTester(func(c *ui.Context) {
+		widget.ProgressBar(c, 0.25, ui.Color{}, "Sync")
+		widget.LoadingCenter(c, "Loading")
+	}, 400, 200)
+	tt.Frame()
+	if bar, ok := tt.AccessByRole(ui.RoleProgress, "Sync"); !ok || bar.Now != 0.25 {
+		t.Fatalf("ProgressBar 无障碍进度异常: ok=%v now=%v", ok, bar.Now)
+	}
+}

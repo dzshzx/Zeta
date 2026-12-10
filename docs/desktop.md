@@ -1,6 +1,6 @@
 # Windows 桌面版约定
 
-目录结构与控件规范以 `windows/` 源码及 `widget/design_lint_test.go`、`widget/colors_test.go`、`TestSpecimenCoversWidgets` 为准；本文只记源码外的设计判断与发布约定。
+目录结构与控件规范以 `windows/` 源码及 `widget/design_lint_test.go`、`widget/colors_test.go` 为准；本文只记源码外的设计判断与发布约定。
 
 ## 平台与安装包约束
 
@@ -10,4 +10,4 @@
 ## 界面与测试判断
 
 - **快捷键对齐 ChatGPT 桌面版**：新增快捷键先核对 ChatGPT 客户端默认键（`resources/app.asar` 的 `platformDefaultKeybindings.default`），同功能保持一致，Zeta 独有功能避让其键位。小键盘 `+` 不被 mygo 识别。
-- **线程与测试**：后台 goroutine 更新状态后须经窗口 `Update` 在主线程生效；界面测试用 `ui.NewTester` + `hub/hubtest` 断言状态与布局、不做像素比对；需目视检查时设 `ZETA_PREVIEW_DIR` 跑 `TestPreviews`。
+- **线程与测试**：后台 goroutine 更新状态后须经窗口 `Update` 在主线程生效；界面测试用 `ui.NewTester` + `hub/hubtest` 断言状态与布局、不做像素比对。

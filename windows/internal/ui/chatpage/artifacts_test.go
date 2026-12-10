@@ -2,17 +2,13 @@ package chatpage
 
 import (
 	"encoding/json"
-	"image"
 	"image/color"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
-	"github.com/egoist/mygo/i18n"
 )
 
 // artifactsStateJSON 是带产物的对话状态：两张图片、两份 Markdown、一份文字（都带正文开头的预览）、一个认不出的文件。
@@ -171,48 +167,6 @@ func TestArtifactDocumentLoadFailureRetry(t *testing.T) {
 	}
 	f.click(t, "返回")
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "对话产物") })
-}
-
-// TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把对话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
-func TestArtifactsPreviews(t *testing.T) {
-	dir := uitest.PreviewDir(t)
-	for _, scene := range []struct {
-		name string
-		open string
-		wrap bool
-	}{
-		{"artifacts-list", "", false},
-		{"artifacts-markdown", "implementation_plan.md", false},
-		{"artifacts-markdown-wrap", "implementation_plan.md", true},
-		{"artifacts-menu", "menu", false},
-	} {
-		for _, look := range uitest.PreviewLooks(dir, uitest.Looks[:2]...) {
-			i18n.SetLocaleFunc(nil)
-			f := newChatFixture(t)
-			switch scene.open {
-			case "menu":
-				f.newChat(t)
-				f.push(artifactsStateJSON)
-				f.click(t, "对话操作")
-			case "":
-				f.openArtifactsPage(t)
-			default:
-				f.openArtifactsPage(t)
-				f.click(t, scene.open)
-				waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "要改的地方") })
-				if scene.wrap {
-					f.click(t, "自动折行")
-					f.tt.Frame()
-				}
-			}
-			look.Speak(t, f.tt)
-			f.tt.SetTitleBar(uitest.WindowTitleBar)
-			f.tt.SetDark(look.Dark)
-			uitest.SettlePreview(f.tt, dir, 2*time.Second)
-			f.tt.Frame()
-			uitest.SavePreview(t, dir, scene.name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
-		}
-	}
 }
 
 // 产物页照核心给的分组分块，组内保持核心给的顺序；认不出的分组、没带位置的图片放进其余。

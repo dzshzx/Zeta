@@ -3,8 +3,6 @@ package ui
 import (
 	"encoding/json"
 	"errors"
-	"image"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -269,68 +266,6 @@ func TestRemovingADevice(t *testing.T) {
 	f.see(t, "lab")
 }
 
-func TestPreviews(t *testing.T) {
-	dir := uitest.PreviewDir(t)
-	scenes := map[string]func(t *testing.T, f *fixture){
-		"empty":   func(*testing.T, *fixture) {},
-		"devices": func(_ *testing.T, f *fixture) { f.devices.Config = []string{"box", "lab"}; f.app.open(pageDevices) },
-		"sidebar": func(t *testing.T, f *fixture) {
-			x := f.withHosts(t, "box")[0]
-			f.devices.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-				{ID: "s1", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},
-				{ID: "s2", Preview: "看看日志", Cwd: "/srv/logs", Updated: at(1) - 3600*1000},
-			}})
-		},
-		"device": func(t *testing.T, f *fixture) {
-			f.app.device = f.serveDevice(t)
-			f.app.open(pageDevice)
-			f.tt.SetSize(1280, 1100)
-		},
-		"device-tool": func(t *testing.T, f *fixture) { // 设备页点进 Claude Code 的工具页
-			f.app.device = f.serveDevice(t)
-			f.app.open(pageDevice)
-			f.tt.Frame()
-			f.clickButton(t, "Claude Code", 0)
-			f.tt.SetSize(1280, 1100)
-			f.tt.Move(1275, 5) // 指针挪开，不留悬停的底色
-		},
-		"device-remove": func(t *testing.T, f *fixture) {
-			f.app.device = f.withHosts(t, "box")[0].ID
-			f.app.open(pageDevice)
-			f.tt.SetSize(1280, 1800) // 删除设备在设备页最下面
-			f.tt.Frame()
-			f.click(t, "删除设备")
-		},
-		"settings": func(_ *testing.T, f *fixture) { f.app.open(pageSettings) },
-		"diag":     func(t *testing.T, f *fixture) { f.withHosts(t, "box"); f.app.open(pageDiag) },
-		"dirpicker": func(t *testing.T, f *fixture) {
-			setupDirPickerPreview(t, f)
-			f.click(t, "默认工作目录")
-		},
-	}
-	all := map[string]func(t *testing.T) *fixture{}
-	for name, setup := range scenes {
-		all[name] = func(t *testing.T) *fixture { f := newFixture(t); setup(t, f); return f }
-	}
-	for _, scenes := range []map[string]func(t *testing.T, f *chatFixture){chatScenes, sidebarScenes} {
-		for name, setup := range scenes {
-			all[name] = func(t *testing.T) *fixture { f := newChatFixture(t); setup(t, f); return f.fixture }
-		}
-	}
-	for name, setup := range all {
-		for _, look := range uitest.PreviewLooks(dir) {
-			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			f := setup(t)
-			look.Speak(t, f.tt)
-			f.tt.SetTitleBar(uitest.WindowTitleBar)
-			f.tt.SetDark(look.Dark)
-			uitest.SettlePreview(f.tt, dir, 2*time.Second) // 列表跟到底部的动画走完
-			f.tt.Frame()
-			uitest.SavePreview(t, dir, name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
-		}
-	}
-}
-
 func (f *fixture) clickButton(t *testing.T, name string, n int) {
 	t.Helper()
 	uitest.ClickButton(t, f.tt, name, n)
@@ -353,22 +288,4 @@ func deviceSystemAnswer(c hubtest.Call) json.RawMessage {
 		return json.RawMessage(`{"version":null}`)
 	}
 	return json.RawMessage(`{"version":"2.1.330"}`)
-}
-
-// serveDevice 加好连着的 box：对话连接连上，设备页的 system.* 照 deviceSystemAnswer 答，config.* 答空的设置，别的答成功（设备页的预览用）。
-func (f *fixture) serveDevice(t *testing.T) string {
-	t.Helper()
-	f.devices.OnChat = func(l *hubtest.ChatLink) {
-		l.Connect()
-		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-			if c.Method == "system.cli" || c.Method == "system.idle" {
-				return deviceSystemAnswer(c), nil
-			}
-			if strings.HasPrefix(c.Method, "config.") {
-				return json.RawMessage(`{}`), nil
-			}
-			return nil, nil
-		})
-	}
-	return f.withHosts(t, "box")[0].ID
 }

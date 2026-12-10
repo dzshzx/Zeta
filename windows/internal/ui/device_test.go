@@ -1,19 +1,14 @@
 package ui
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"image"
 	"slices"
 	"testing"
-	"time"
 
-	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -163,119 +158,6 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	f.tt.Frame()
 	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/home/box" {
 		t.Fatalf("取消后回来的结果也存了：%q", got.DefaultCwd)
-	}
-}
-
-// setupDirPickerPreview 把假设备和示例目录、最近会话摆成和设计图一致的场景，返回可修改的目录表。
-func setupDirPickerPreview(t *testing.T, f *fixture) map[string]coreapi.Listing {
-	t.Helper()
-	x := f.withHosts(t, "box")[0]
-	x.DefaultCwd = "/home/box/workspace"
-	if err := f.hub.UpdateHost(x); err != nil {
-		t.Fatal(err)
-	}
-	f.devices.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", Title: "A", Cwd: "/home/box/workspace/Zeta", Updated: at(14)},
-		{ID: "s2", Title: "B", Cwd: "/home/box/workspace/fleet-state", Updated: at(13)},
-		{ID: "s3", Title: "C", Cwd: "/home/box/workspace/dotfiles", Updated: at(12)},
-	}})
-	listings := map[string]coreapi.Listing{
-		"/home/box/workspace": {
-			Path: "/home/box/workspace",
-			Entries: []coreapi.DirEntry{
-				{Name: ".git", Dir: true},
-				{Name: "Zeta", Dir: true},
-				{Name: "dingtalk-automation", Dir: true},
-				{Name: "dotfiles", Dir: true},
-				{Name: "fleet-state", Dir: true},
-				{Name: "home-repo", Dir: true},
-				{Name: "notes", Dir: true, Target: "/mnt/data/notes"},
-				{Name: "toolbox", Dir: true},
-				{Name: "xiaomi-retail", Dir: true},
-			},
-			Total: 9,
-		},
-	}
-	stubDirListings(f.devices, listings, nil)
-	f.app.device = x.ID
-	f.app.open(pageDevice)
-	f.tt.Frame()
-	return listings
-}
-
-// TestDeviceCwdPreviews 在设了 ZETA_PREVIEW_DIR 时把目录选择器的几种典型状态画成 PNG（浅色、深色、英文）。
-func TestDeviceCwdPreviews(t *testing.T) {
-	dir := uitest.PreviewDir(t)
-	scenes := map[string]func(t *testing.T, f *fixture){
-		"dirpicker-normal": func(t *testing.T, f *fixture) {
-			setupDirPickerPreview(t, f)
-			f.click(t, "默认工作目录")
-			if btns := uitest.Buttons(f.tt, "dotfiles"); len(btns) >= 2 {
-				b := btns[1].Bounds
-				f.tt.Move(b.X+b.W/2, b.Y+b.H/2)
-			}
-		},
-		"dirpicker-offline": func(t *testing.T, f *fixture) {
-			setupDirPickerPreview(t, f)
-			f.devices.FailMethod("files.ls", context.DeadlineExceeded)
-			f.click(t, "默认工作目录")
-			f.tt.Move(1275, 5)
-		},
-		"dirpicker-problem": func(t *testing.T, f *fixture) {
-			listings := setupDirPickerPreview(t, f)
-			stubDirListings(f.devices, listings, map[string]error{"/srv/projects/stocktake": hubtest.Refuse("permission denied", coreapi.FileDenied)})
-			f.click(t, "默认工作目录")
-			f.typePath(t, "/srv/projects/stocktake")
-			f.click(t, "前往")
-			f.tt.Move(1275, 5)
-		},
-		"dirpicker-editing": func(t *testing.T, f *fixture) {
-			setupDirPickerPreview(t, f)
-			f.click(t, "默认工作目录")
-			f.typePath(t, "/srv/projects/sto")
-			f.tt.Move(1275, 5)
-		},
-		"dirpicker-truncated": func(t *testing.T, f *fixture) {
-			listings := setupDirPickerPreview(t, f)
-			l := listings["/home/box/workspace"]
-			l.Entries = l.Entries[:7]
-			l.Total = 2500
-			l.Truncated = true
-			listings["/home/box/workspace"] = l
-			f.click(t, "默认工作目录")
-			f.tt.Move(1275, 5)
-		},
-		"device-cwd-unchecked": func(t *testing.T, f *fixture) {
-			x := f.withHosts(t, "box")[0]
-			_ = f.hub.SetConnected(x.ID, false)
-			f.app.device = x.ID
-			f.app.open(pageDevice)
-			f.tt.Frame()
-			f.click(t, "默认工作目录")
-			f.typePath(t, "/srv/gone")
-			f.click(t, "使用此目录")
-			f.tt.Move(1275, 5)
-		},
-	}
-	for name, setup := range scenes {
-		for _, look := range uitest.PreviewLooks(dir) {
-			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			f := newFixture(t)
-			f.tt.SetTitleBar(uitest.WindowTitleBar)
-			f.tt.SetDark(look.Dark)
-			setup(t, f)
-			uitest.SettlePreview(f.tt, dir, time.Second)
-			f.tt.Frame()
-			look.Speak(t, f.tt)
-			f.tt.Frame()
-			if look.Lang != "zh-Hans" && name == "dirpicker-offline" {
-				f.click(t, "Retry")
-			}
-			f.tt.Frame()
-			uitest.SavePreview(t, dir, name+"-"+look.Suffix()+".png", func() image.Image {
-				return uitest.WithCaptionButtons(f.tt.Image(), look.Dark)
-			})
-		}
 	}
 }
 

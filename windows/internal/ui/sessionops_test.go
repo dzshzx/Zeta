@@ -2,23 +2,19 @@ package ui
 
 import (
 	"encoding/json"
-	"image"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -324,52 +320,6 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 	testSystem(f.app).Save = func(string, string, []mygo.FileFilter, []byte) (string, error) { return "", nil }
 	f.menu(t, "部署脚本", "导出")
 	f.notSee(t, "导出没成功")
-}
-
-// TestSessionOpsPreviews 在设了 ZETA_PREVIEW_DIR 时把侧栏的右键菜单、多选、删除确认和接管卡片画成 PNG（浅色、深色）。
-func TestSessionOpsPreviews(t *testing.T) {
-	dir := uitest.PreviewDir(t)
-	scenes := map[string]func(t *testing.T, f *chatFixture){
-		"session-menu": func(t *testing.T, f *chatFixture) {
-			if err := f.tt.RightClick("看看日志"); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"session-select-all": func(t *testing.T, f *chatFixture) {
-			f.ctrlClick(t, "看看日志")
-			f.ctrlClick(t, "部署脚本")
-			if err := f.tt.RightClick("看看日志"); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"session-select": func(t *testing.T, f *chatFixture) {
-			f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
-			f.ctrlClick(t, "看看日志")
-			f.ctrlClick(t, "部署脚本")
-		},
-		"session-delete": func(t *testing.T, f *chatFixture) { f.menu(t, "部署脚本", "删除") },
-		"session-handoff": func(t *testing.T, f *chatFixture) {
-			f.click(t, "修登录页")
-			f.tt.Frame()
-			f.push(`"blocked":true,"can_rewind":false,"occupant":{"status":"waiting","waiting_for":"Bash","hands_over":true}`)
-		},
-	}
-	for name, setup := range scenes {
-		for _, look := range uitest.PreviewLooks(dir) {
-			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			dark := look.Dark
-			f := newOpsFixture(t)
-			f.tt.SetTitleBar(uitest.WindowTitleBar)
-			f.tt.SetDark(dark)
-			setup(t, f)
-			uitest.SettlePreview(f.tt, dir, 2*time.Second)
-			f.tt.Frame()
-			look.Speak(t, f.tt)
-			f.tt.Frame()
-			f.tt.Frame()
-			uitest.SavePreview(t, dir, name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), dark) })
-		}
-	}
 }
 
 // 结束对话（同手机版的结束对话、终端里的 /exit）：还在运行的会话右键里才有；

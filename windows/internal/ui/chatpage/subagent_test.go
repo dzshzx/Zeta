@@ -238,18 +238,6 @@ func TestTaskStateText(t *testing.T) {
 	}
 }
 
-func init() {
-	// 预览：子代理页（在跑，聊天里点进来的）
-	chatScenes["subagent"] = func(t *testing.T, f *chatFixture) { f.openSubagentWith(t, agentLog) }
-	// 预览：子代理页，步骤多到超过窗口（跟到了底部，概要已滚上去）
-	chatScenes["subagent-long"] = func(t *testing.T, f *chatFixture) { f.openSubagentWith(t, longAgentLog(20)) }
-	// 预览：同上，翻回顶上
-	chatScenes["subagent-long-top"] = func(t *testing.T, f *chatFixture) {
-		f.openSubagentWith(t, longAgentLog(20))
-		scrollToTop(f)
-	}
-}
-
 // longAgentLog 是一份步骤很多的子代理记录（在跑）：n 轮，每轮一组两个工具调用和一段回答。
 func longAgentLog(n int) string {
 	var list []string

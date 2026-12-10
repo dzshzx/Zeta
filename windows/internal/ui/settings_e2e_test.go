@@ -66,7 +66,7 @@ func newCoreFixture(t *testing.T, height int) *coreFixture {
 	t.Helper()
 	core := coretest.NewCore(t)
 	app := newTestApp(t, core.Hub, core.Run, core.Post)
-	return &coreFixture{fixture: &fixture{hub: core.Hub, app: app, tt: ui.NewTester(app.View, uitest.PreviewWidth, height)},
+	return &coreFixture{fixture: &fixture{hub: core.Hub, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, height)},
 		server: core.Server, host: core.Host, posts: core.Posts}
 }
 

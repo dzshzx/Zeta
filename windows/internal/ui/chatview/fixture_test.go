@@ -160,6 +160,13 @@ func settleImages(ch *Chat, tt *ui.Tester) {
 	tt.Frame()
 }
 
+func mustClick(t *testing.T, tt *ui.Tester, text string) {
+	t.Helper()
+	if err := tt.Click(text); err != nil {
+		t.Fatalf("点 %q：%v；屏上的字：%q", text, err, tt.Texts())
+	}
+}
+
 // demoAnswer 是 demoItems 里的回答：列表、行内代码和表格。
 const demoAnswer = "改好了：\n\n1. `Load` 读完文件后调用 `overrideFromEnv`；\n2. 新增 `env.go`，目前支持 `APP_PORT`。\n\n" +
 	"| 变量 | 作用 |\n|---|---|\n| APP_PORT | 盖过 port |\n\n截图里的报错是端口没读到，改完以后测试通过。"
