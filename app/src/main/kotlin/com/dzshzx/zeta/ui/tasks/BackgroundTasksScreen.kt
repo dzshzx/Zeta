@@ -25,7 +25,6 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.clipChars
-import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
@@ -75,13 +74,11 @@ private fun AgentTreeEntriesGroup(
             val tree = c.agentTree ?: return@forEach
             val entry = tree.entry
             item(key = "agent-tree:${c.key}") {
-                val title = treeDisplayTitle(tree).singleLine()
-                val conversation =
-                    if (all && conversations.size > 1) {
-                        taskGroupTitle(c, all = true, current = c === current)
-                    } else {
-                        null
-                    }
+                // 组标题已是「多代理执行树」：行标题取主根节点名，没有时回退为对话名（此时副标题不再重复对话名）。
+                val root = entry?.primaryRootTitle?.ifBlank { null }
+                val convName = taskGroupTitle(c, all, current = c === current)
+                val title = (root ?: convName).singleLine()
+                val conversation = convName.takeIf { root != null && all && conversations.size > 1 }
                 val summary =
                     listOfNotNull(
                             conversation?.takeIf { it.isNotBlank() },
@@ -209,7 +206,8 @@ private fun LazyListScope.backgroundTaskPageItems(
     if (all) {
         item(key = "conversations") { ParkedConversationsGroup(onOpenConversation) }
     }
-    val hasBoards = backgroundBoardEntryItems(conversations, shown, all, opened)
+    // 单对话页只列普通后台任务：执行树与工作板在聊天抽屉的后台页签里各有入口，这里不再列一遍。
+    val hasBoards = all && backgroundBoardEntryItems(conversations, shown, all = true, opened)
     if (withTasks.isEmpty() && !hasBoards) {
         item(key = "empty") { NoTasksGroup(gone = !all && shown.isEmpty()) }
     }
@@ -631,9 +629,6 @@ internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTa
         task.id !in covered && (task.toolUseId.isNullOrEmpty() || task.toolUseId !in covered)
     }
 }
-
-private fun treeDisplayTitle(tree: ChatAgentTree): String =
-    tree.entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
 
 private fun isTaskCoveredByBoards(task: BackgroundTask, conversation: Conversation): Boolean {
     val id = task.id

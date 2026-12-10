@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
+import com.dzshzx.zeta.ui.setup.bottomLoginHarness
 import com.dzshzx.zeta.ui.setup.pendingLoginHarnesses
 import com.dzshzx.zeta.ui.setup.probeSummary
 import java.io.File
@@ -97,6 +98,15 @@ class AgySupportTest {
             pendingLoginHarnesses(InstallCli.Both) { it == Harnesses.AGY },
         )
         assertTrue(pendingLoginHarnesses(InstallCli.Both) { true }.isEmpty())
+    }
+
+    /** 装完后底部的「登录」按钮：只装一种时登录没登录的那个；都装时上方账号分组已逐个列出，底部不放，避免同一入口出现两次。 */
+    @Test
+    fun bottomLoginButtonOnlyForSingleCli() {
+        assertEquals(Harnesses.AGY, bottomLoginHarness(InstallCli.Agy) { false })
+        assertNull(bottomLoginHarness(InstallCli.Agy) { true })
+        assertNull(bottomLoginHarness(InstallCli.Both) { false })
+        assertNull(bottomLoginHarness(InstallCli.Both) { it == Harnesses.CLAUDE })
     }
 
     @Test

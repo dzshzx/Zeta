@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import android.graphics.PixelFormat
 import android.media.ImageReader
-import android.os.Handler
 import android.os.HandlerThread
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -56,7 +55,6 @@ import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
@@ -64,8 +62,7 @@ import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.StatusTone
-import java.io.InputStream
-import java.io.OutputStream
+import com.dzshzx.zeta.ui.newFakeScreen
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -731,34 +728,5 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             )
         }
         return runtime to sampleTodos
-    }
-
-    private fun newFakeScreen(reader: ImageReader, worker: HandlerThread): VirtualScreen {
-        val process =
-            object : Process() {
-                override fun getOutputStream(): OutputStream = OutputStream.nullOutputStream()
-
-                override fun getInputStream(): InputStream = InputStream.nullInputStream()
-
-                override fun getErrorStream(): InputStream = InputStream.nullInputStream()
-
-                override fun waitFor(): Int = 0
-
-                override fun exitValue(): Int = 0
-
-                override fun destroy() = Unit
-            }
-        val constructor =
-            VirtualScreen::class.java.declaredConstructors.first { it.parameterCount == 7 }
-        constructor.isAccessible = true
-        return constructor.newInstance(
-            7,
-            320,
-            640,
-            reader,
-            worker,
-            Handler(worker.looper),
-            process,
-        ) as VirtualScreen
     }
 }

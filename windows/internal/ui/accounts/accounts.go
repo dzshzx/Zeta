@@ -153,11 +153,7 @@ func (p *Page) accounts(c *ui.Context) {
 				l.Row(widget.Row{
 					Key:   "account-logout",
 					Title: locales.AccountsLogout(),
-					OnClick: func() {
-						if !busy {
-							p.askLogout = true
-						}
-					},
+					// 只有行尾按钮可点：整行再绑一遍就是同一入口出现两次
 					End: func() {
 						widget.SmallDangerButton(c, locales.AccountsLogout()).Disabled(busy).OnClick(func() { p.askLogout = true })
 					},

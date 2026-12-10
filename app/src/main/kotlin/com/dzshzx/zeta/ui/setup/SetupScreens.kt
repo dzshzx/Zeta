@@ -668,6 +668,10 @@ internal fun pendingLoginHarnesses(
     signedIn: (String) -> Boolean,
 ): List<String> = cli.harnesses().filterNot(signedIn)
 
+/** 装完后底部「登录」按钮登录哪个工具：只装一种时是还没登录的那个；两种都装时上方的账号分组已逐个列出登录入口，底部不放（返回 null）。 */
+internal fun bottomLoginHarness(cli: InstallCli, signedIn: (String) -> Boolean): String? =
+    if (cli == InstallCli.Both) null else pendingLoginHarnesses(cli, signedIn).firstOrNull()
+
 /** 同时安装两种工具完成后，在底部按钮上方列出两者的账号状态与快捷登录入口。 */
 @Composable
 private fun InstallBothLoginGroup(onOpenLogin: (String) -> Unit) {
@@ -685,7 +689,7 @@ private fun InstallBothLoginGroup(onOpenLogin: (String) -> Unit) {
     }
 }
 
-/** 安装页底部的按钮：安装中是取消；装完是切换环境或登录，再加完成；其余是开始或继续安装。 */
+/** 安装页底部的按钮：安装中是取消；装完是切换环境或登录（只装一种时），再加完成；其余是开始或继续安装。 */
 @Composable
 private fun InstallActions(
     cli: InstallCli,
@@ -698,8 +702,7 @@ private fun InstallActions(
     val settings = LocalSettings.current
     val environment = LocalPlatform.current.environment
     val installer = environment.installer
-    val nextHarness =
-        pendingLoginHarnesses(cli) { environment.account(it)?.loggedIn == true }.firstOrNull()
+    val nextHarness = bottomLoginHarness(cli) { environment.account(it)?.loggedIn == true }
     val modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
     when {
         installer.running ->
