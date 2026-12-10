@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -22,7 +21,9 @@ type fixture struct {
 	home       string
 	server     *httptest.Server
 	baseTokens atomic.Int64
-	requests   atomic.Int64
+	// fixedTokens 非零时，普通回复不按消息长度估算，固定报这么多输入 token（量压缩点用）。
+	fixedTokens atomic.Int64
+	requests    atomic.Int64
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -68,6 +69,9 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		input = 100
 	} else {
 		input = f.baseTokens.Load() + int64(len(harness.MustJSON(messages)))/4
+		if n := f.fixedTokens.Load(); n > 0 {
+			input = n
+		}
 	}
 	id := fmt.Sprintf("msg_fake_%d", f.requests.Add(1))
 	stream, _ := harness.Bool(body, "stream")
@@ -84,12 +88,9 @@ func autoCompactEnv(enabled bool, percent int) map[string]string {
 	return nil
 }
 
-func (f *fixture) startClaude(settings string, env map[string]string, debug bool) *harness.Claude {
+func (f *fixture) startClaude(settings string, env map[string]string) *harness.Claude {
 	f.t.Helper()
 	args := []string{"--permission-mode", "default"}
-	if debug {
-		args = append(args, "--debug")
-	}
 	c := harness.StartClaude(f.t, harness.ClaudeOptions{
 		Home:     f.home,
 		BaseURL:  f.server.URL,
@@ -146,7 +147,7 @@ func phoneSettings(window int64) string {
 
 func TestDefaultCompactsAtWindowMinusBuffers(t *testing.T) {
 	f := newFixture(t)
-	c := f.startClaude(phoneSettings(100_000), autoCompactEnv(true, 0), false)
+	c := f.startClaude(phoneSettings(100_000), autoCompactEnv(true, 0))
 	defer c.Close()
 
 	usage := contextUsage(c)
@@ -176,7 +177,7 @@ func TestDefaultCompactsAtWindowMinusBuffers(t *testing.T) {
 
 func TestPercentOverrideCompactsEarlierButIsNotReported(t *testing.T) {
 	f := newFixture(t)
-	c := f.startClaude(phoneSettings(100_000), autoCompactEnv(true, 60), false)
+	c := f.startClaude(phoneSettings(100_000), autoCompactEnv(true, 60))
 	defer c.Close()
 
 	usage := contextUsage(c)
@@ -194,7 +195,7 @@ func TestPercentOverrideCompactsEarlierButIsNotReported(t *testing.T) {
 func TestDisableSwitchWinsOverSettingsAndKeepsManualCompact(t *testing.T) {
 	f := newFixture(t)
 	settings := phoneSettings(100_000)
-	c := f.startClaude(settings, autoCompactEnv(false, 60), false)
+	c := f.startClaude(settings, autoCompactEnv(false, 60))
 
 	usage := contextUsage(c)
 	if v, ok := harness.Bool(usage, "isAutoCompactEnabled"); !ok || v {
@@ -230,7 +231,7 @@ func TestDisableSwitchWinsOverSettingsAndKeepsManualCompact(t *testing.T) {
 
 func TestClaudeCodeOwnSwitchStillApplies(t *testing.T) {
 	f := newFixture(t)
-	c := f.startClaude(`{"autoCompactEnabled":false}`, autoCompactEnv(true, 0), false)
+	c := f.startClaude(`{"autoCompactEnabled":false}`, autoCompactEnv(true, 0))
 	defer c.Close()
 
 	usage := contextUsage(c)
@@ -239,56 +240,56 @@ func TestClaudeCodeOwnSwitchStillApplies(t *testing.T) {
 	}
 }
 
-var thresholdPattern = regexp.MustCompile(`autocompact: fixed prefix ~\d+ > threshold (\d+)`)
-
-func (f *fixture) loggedThreshold(window int64, percent int) (int64, bool) {
+// compactProbe 在 window 窗口、percent 百分比下开一个进程：第 1 轮回复报 15000 输入 token（正常的固定前缀，
+// 不触发「固定前缀超过压缩点」的特殊路径），第 2 轮回复报 reported，返回第 3 轮的压缩分界元数据（没压缩为 nil）。
+// Claude Code 在第 3 轮发请求前用「上一条回复的用量 + 新消息估算」比压缩点，到了就自动压缩，pre_tokens 就是它比的数。
+func (f *fixture) compactProbe(window int64, percent int, reported int64) map[string]any {
 	f.t.Helper()
-	f.baseTokens.Store(window - 10_000)
-	c := f.startClaude(phoneSettings(window), autoCompactEnv(true, percent), true)
+	c := f.startClaude(phoneSettings(window), autoCompactEnv(true, percent))
+	defer c.Close()
+	f.fixedTokens.Store(15_000)
 	turn(c, "hello 0")
+	f.fixedTokens.Store(reported)
 	turn(c, "hello 1")
-	c.Close()
-
-	var found int64
-	var ok bool
-	debugDir := filepath.Join(f.home, ".claude", "debug")
-	_ = filepath.WalkDir(debugDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || ok {
-			return nil
-		}
-		data, rerr := os.ReadFile(path)
-		if rerr != nil {
-			return nil
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			if m := thresholdPattern.FindStringSubmatch(line); len(m) == 2 {
-				if n, perr := strconv.ParseInt(m[1], 10, 64); perr == nil {
-					found = n
-					ok = true
-					return filepath.SkipAll
-				}
-			}
-		}
-		return nil
-	})
-	return found, ok
+	return compactBoundary(turn(c, "hello 2"))
 }
 
-// 带百分比时 Claude Code 实际用的压缩点（调试日志里的 threshold）：40 万窗口、70% 是 266000。
+// actualThresholdIs 用两次探测核对 Claude Code 真正的压缩点恰好是 want：
+// 先让第 2 轮报 want，必须自动压缩，从 pre_tokens 得出第 3 轮在报数之外多算的 extra（新消息估算等，固定输入下是定值）；
+// 再报 want-extra-1，让它比的数正好差 1 到压缩点，必须不压缩。
+// 不再从调试日志抓压缩点：Claude Code 2.1.341 删掉了 2.1.340 还在打的
+// 「autocompact: fixed prefix ~N > threshold T」那一行，调试日志里的 tokens 也已脱敏成 [REDACTED]。
+func (f *fixture) actualThresholdIs(window int64, percent int, want int64) {
+	f.t.Helper()
+	at := f.compactProbe(window, percent, want)
+	if got := harness.Str(at, "trigger"); got != "auto" {
+		f.t.Fatalf("报 %d 时应自动压缩，压缩分界=%v", want, at)
+	}
+	pre, _ := harness.Int64(at, "pre_tokens")
+	extra := pre - want
+	if extra < 0 || extra >= 1_000 {
+		f.t.Fatalf("pre_tokens=%d，与报的 %d 差得不对", pre, want)
+	}
+	if below := f.compactProbe(window, percent, want-extra-1); below != nil {
+		f.t.Fatalf("比的数为 %d（差 1 到 %d）时不应压缩，压缩分界=%v", want-1, want, below)
+	}
+}
+
+// 带百分比时 Claude Code 实际用的压缩点：40 万窗口、70% 是 266000（2.1.340 与 2.1.341 实测一致）。
 // get_context_usage 报的压缩点不含百分比，Zeta 自己算（helper/usage 的 compactThreshold）；
 // usage 的 TestCompactPointAndFractions 用同一组数核对它，Claude Code 改了算法时两边一起改。
 func TestPercentOverrideThresholdForA400kWindowAt70(t *testing.T) {
-	f := newFixture(t)
-	got, ok := f.loggedThreshold(400_000, 70)
-	if !ok || got != 266_000 {
-		t.Fatalf("threshold=%d (ok=%t)，应为 266000", got, ok)
-	}
+	newFixture(t).actualThresholdIs(400_000, 70, 266_000)
 }
 
+// 不带百分比时实际压缩点就是 get_context_usage 报的那个：10 万窗口是 67000。
 func TestDefaultThresholdMatchesReported(t *testing.T) {
 	f := newFixture(t)
-	got, ok := f.loggedThreshold(100_000, 0)
-	if !ok || got != 67_000 {
-		t.Fatalf("threshold=%d (ok=%t)，应为 67000", got, ok)
+	c := f.startClaude(phoneSettings(100_000), autoCompactEnv(true, 0))
+	reported, _ := harness.Int64(contextUsage(c), "autoCompactThreshold")
+	c.Close()
+	if reported != 67_000 {
+		t.Fatalf("报的 autoCompactThreshold=%d，应为 67000", reported)
 	}
+	f.actualThresholdIs(100_000, 0, reported)
 }
