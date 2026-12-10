@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -15,7 +14,6 @@ import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /** [SessionList]：列表在界面上马上变，开着的对话跟着改名、删除时先收掉。读写会话记录要 root，这里不验。 */
@@ -168,11 +166,8 @@ class SessionListTest {
             onOpened = { openedCount++ },
             onMissing = { missingCount++ },
         )
-        val deadline = System.nanoTime() + 2_000_000_000L
-        while (missingCount == 0 && System.nanoTime() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(5)
-        }
+        // 读会话在后台线程上，结果投回主线程：等到回调为止（截止时间只防卡死）
+        awaitMain { missingCount > 0 }
         assertEquals(0, openedCount)
         assertEquals(1, missingCount)
         assertEquals(null, conversations.current.sessionId)

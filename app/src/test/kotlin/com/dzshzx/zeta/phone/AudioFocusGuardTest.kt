@@ -339,8 +339,7 @@ class AudioFocusGuardTest {
         assertEquals("ignore", phone.mode(music))
 
         guard.onWindowShown(music, 0) { 0 }
-        val deadline = System.currentTimeMillis() + 5_000
-        while (store.entries.isNotEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        joinThreadsNamed("zeta-audio-focus")
         assertEquals(usual, phone.mode(music))
         assertTrue(store.entries.isEmpty())
     }
