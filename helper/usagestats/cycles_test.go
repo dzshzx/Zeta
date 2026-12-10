@@ -547,6 +547,19 @@ func TestCycleReportBySession(t *testing.T) {
 			textHas:   []string{"按会话", "2 子代理", "≈7.5% 额度", "子代理 $"},
 		},
 		{
+			name:    "Codex 子线程按主线程号归入主线程",
+			source:  "codex",
+			limitID: "codex",
+			model:   "gpt-6.2-sol",
+			ukey:    "c",
+			events: []cycEv{
+				{"rollout-2026-12-11T04-50-17-01a261b8-9810-78d3-a6a8-48ef8e945b46.jsonl", "main", 2_000_000},
+				{"01a261b8-9810-78d3-a6a8-48ef8e945b46/subagents/rollout-2026-12-11T04-50-26-01a261b8-bd80-77f2-ac28-c2e110e536f5.jsonl", "pstack-read", 1_000_000},
+			},
+			want:    []cycSessionWant{{"01a261b8-9810-78d3-a6a8-48ef8e945b46", "main", 1, 2}},
+			wantSub: map[string]float64{"01a261b8-9810-78d3-a6a8-48ef8e945b46": 1.0 / 3},
+		},
+		{
 			// 不在 <会话>/subagents/ 下的子代理日志自成一个会话，名字后标角色
 			name:    "子代理日志不在 subagents 目录下时单列并标角色",
 			source:  "claude-b",
