@@ -10,7 +10,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

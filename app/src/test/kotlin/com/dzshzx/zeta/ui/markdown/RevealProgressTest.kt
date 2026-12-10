@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.runtime.MonotonicFrameClock
-import com.dzshzx.zeta.shots.FixedMotion
+import com.dzshzx.zeta.ui.FixedMotion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking

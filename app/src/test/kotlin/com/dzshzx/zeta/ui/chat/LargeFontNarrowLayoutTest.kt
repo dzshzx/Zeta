@@ -28,10 +28,10 @@ import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.shots.ShotNow
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
+import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.pane.SelectionHeader
@@ -43,7 +43,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 大字号和窄屏下各处文字不因固定高度或缺少省略号被裁切。 */
-class LargeFontNarrowLayoutTest : ShotTest() {
+class LargeFontNarrowLayoutTest : ComposeUiTest() {
     private val narrowWidth = 300.dp
 
     @Test
@@ -205,7 +205,7 @@ class LargeFontNarrowLayoutTest : ShotTest() {
             )
         runtime.conversations.current.core {
             it.copy(
-                lastActivity = ShotNow,
+                lastActivity = TestNow,
                 busy = true,
                 mode = ConvMode(user = "auto", shown = "auto"),
                 effort = "xhigh",

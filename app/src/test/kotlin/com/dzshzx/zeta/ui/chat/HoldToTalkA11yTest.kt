@@ -15,7 +15,7 @@ import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -24,7 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 按住说话手势给读屏用户的自定义操作与点击替代。 */
-class HoldToTalkA11yTest : ShotTest() {
+class HoldToTalkA11yTest : ComposeUiTest() {
     private class FakeTalkInput : TalkInput {
         override val state = MutableStateFlow(SpeechState())
         var starts = 0

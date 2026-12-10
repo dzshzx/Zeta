@@ -23,14 +23,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 在聊天列表上拖动调起、收起输入法（[SwipeKeyboard]）。输入法开没开由测试给，借截图测试的 Robolectric 环境，不出图。 */
-class SwipeKeyboardTest : ShotTest() {
+class SwipeKeyboardTest : ComposeUiTest() {
     private lateinit var list: LazyListState
     private lateinit var keyboard: SwipeKeyboard
     private var opened = 0

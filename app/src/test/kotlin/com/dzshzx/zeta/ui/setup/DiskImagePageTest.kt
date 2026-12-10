@@ -3,9 +3,9 @@ package com.dzshzx.zeta.ui.setup
 import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.DiskImageStatus
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.force
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.force
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
@@ -15,7 +15,7 @@ import org.junit.Test
  * 才查得到，这里直接摆上去。真的转换、检查、调整大小在模拟器上验（devicetest 的
  * DiskImageConvertTest、DiskImageMaintainTest、DiskImagePageTest）。
  */
-class DiskImagePageTest : ShotTest() {
+class DiskImagePageTest : ComposeUiTest() {
     private fun status(image: Boolean, sizeGb: Long) =
         DiskImageStatus(
             image = image,

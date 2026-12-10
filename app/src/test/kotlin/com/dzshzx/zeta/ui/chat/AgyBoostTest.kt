@@ -11,8 +11,8 @@ import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.Json
@@ -30,7 +30,7 @@ import org.junit.Test
  * helper/conv/boost_test.go、helper/agystore/boost_test.go 管，子代理的工具不进主对话由
  * helper/conv/boost_items_test.go 管。 借截图测试的 Robolectric 环境，不出图。
  */
-class AgyBoostTest : ShotTest() {
+class AgyBoostTest : ComposeUiTest() {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
     private fun show(runtime: ZetaRuntime) = compose.setContent {

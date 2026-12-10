@@ -29,7 +29,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.UserItem
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatBlurFreezeSignal
 import com.dzshzx.zeta.ui.chat.ChatLayoutSnapshot
@@ -47,7 +47,7 @@ import org.junit.Test
  * - 冻结态下内容重绘（如跳点/呼吸触发重画）跳过离屏重录，同时保持 backdropCoordinates 有效；
  * - 解冻、深浅色切换、容器尺寸变化、宿主恢复前台与图形资源重建均会自动重录有效帧。
  */
-class PageBlurFreezeTest : ShotTest() {
+class PageBlurFreezeTest : ComposeUiTest() {
     @Test
     fun frozenBeforeFirstFrameStillRecordsInitialValidFrame() {
         var backdrop: PageLayerBackdrop? = null
@@ -254,7 +254,7 @@ class PageBlurFreezeTest : ShotTest() {
         assertTrue("首帧渲染后应已完成有效录制", recorded.hasRecorded)
         assertFalse("刚渲染完未满稳定期不应冻结", frozenObserved)
 
-        // 即使 ShotTest 默认 motionScale=0，未满 150ms（推进 100ms + 1 帧）仍未进入冻结态
+        // 即使 ComposeUiTest 默认 motionScale=0，未满 150ms（推进 100ms + 1 帧）仍未进入冻结态
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
         assertFalse("动画倍率为 0 时也须等满 150ms 才冻结", frozenObserved)

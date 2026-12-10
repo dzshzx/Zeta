@@ -13,9 +13,9 @@ import com.dzshzx.zeta.core.hub.wire.SessionWire
 import com.dzshzx.zeta.core.hub.wire.SideWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.PaneShot
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.PaneShot
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
@@ -24,7 +24,7 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
 /** 侧栏读屏无障碍调序操作测试：常态主列表下各行通过自定义动作支持上移/下移，且保留已结束状态说明。 */
-class SessionReorderA11yTest : ShotTest() {
+class SessionReorderA11yTest : ComposeUiTest() {
     @Test
     fun customActionsMoveSessionsAndPreserveEndedState() {
         val sessions =

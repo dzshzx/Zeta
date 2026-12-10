@@ -27,9 +27,6 @@ import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.FixedMotion
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.PhoneQualifiers
 import com.dzshzx.zeta.ui.settings.SettingsLink
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -66,7 +63,7 @@ class AppPagesTest {
     private val readyRuntimeRule =
         object : ExternalResource() {
             override fun before() {
-                // Miuix 对话框和玻璃效果用的 View 动画直接跳到终点（同 ShotTest）
+                // Miuix 对话框和玻璃效果用的 View 动画直接跳到终点（同 ComposeUiTest）
                 ValueAnimator::class
                     .java
                     .getMethod("setDurationScale", Float::class.javaPrimitiveType)

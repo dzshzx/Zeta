@@ -31,8 +31,8 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.chat.pushChat
@@ -63,7 +63,7 @@ import org.robolectric.Shadows.shadowOf
  * - 离开页面销毁组合时清理本地缓存（处于停止态离开不重复退订）。
  */
 @Category(RobolectricTests::class)
-class DetailWatchLifecycleTest : ShotTest() {
+class DetailWatchLifecycleTest : ComposeUiTest() {
     private val transports = mutableListOf<InMemoryHubTransport>()
 
     @After

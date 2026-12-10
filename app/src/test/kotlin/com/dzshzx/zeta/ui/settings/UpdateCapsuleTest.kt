@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.update.UpdateStep
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.miuix.CapsuleLook
 import com.dzshzx.zeta.ui.components.miuix.ProgressCapsule
@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证更新进度胶囊的除零防护与不可点时不附加按钮语义。 */
-class UpdateCapsuleTest : ShotTest() {
+class UpdateCapsuleTest : ComposeUiTest() {
     @Test
     fun capsuleGuardsNonPositiveSizeAgainstDivideByZero() {
         val (zeroLabel, zeroLook, zeroProgress) = capsule(UpdateStep.Downloading(512L), 0L)

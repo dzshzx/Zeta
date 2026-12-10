@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.shots
+package com.dzshzx.zeta.ui
 
 import android.content.ClipboardManager
 import android.content.Context
@@ -30,7 +30,7 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
 /** 侧栏全局手动排序（「置顶 / 对话」两组、常态长按不松手直接拖动换位与跨组拖进/拖出置顶）及长按菜单测试。不出图，合入前检查照跑。 */
-class SessionPaneSortTest : ShotTest() {
+class SessionPaneSortTest : ComposeUiTest() {
     private fun session(title: String, pinned: Boolean = false, sessionLink: String = "") =
         SessionSummary(
             title,

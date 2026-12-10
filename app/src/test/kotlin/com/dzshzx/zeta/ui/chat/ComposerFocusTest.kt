@@ -17,7 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,7 +26,7 @@ import org.junit.Test
  * 软键盘收起时 [Composer] 自动清除输入框焦点（消除静止阅读态光标 2 fps 闪烁）；发送消息时不主动清焦点，避免打断连续输入排队消息。借截图测试的 Robolectric
  * 环境，不出图。
  */
-class ComposerFocusTest : ShotTest() {
+class ComposerFocusTest : ComposeUiTest() {
     private fun dispatchIme(visible: Boolean) {
         val keyboardPx = if (visible) with(compose.density) { 320.dp.roundToPx() } else 0
         dispatchWindowInsets(ime = Insets.of(0, 0, 0, keyboardPx), imeVisible = visible)

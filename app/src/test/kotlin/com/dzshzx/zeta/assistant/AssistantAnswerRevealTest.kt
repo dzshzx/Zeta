@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.AnswerBlock
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 回答区的流式状态：回答还在流式时留着，答完、逐字显现收尾后清掉，回答换成静态视图。借截图测试的 Robolectric 环境，不出图。 */
-class AssistantAnswerRevealTest : ShotTest() {
+class AssistantAnswerRevealTest : ComposeUiTest() {
     private val cache = StreamingMarkdownStateCache()
 
     /** 一帧一帧拨到 [done] 成立；Markdown 在后台解析，按真实时间设截止。 */

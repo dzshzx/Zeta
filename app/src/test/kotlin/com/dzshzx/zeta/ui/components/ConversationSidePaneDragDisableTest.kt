@@ -13,14 +13,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证侧栏拖动半途被禁用时自动回弹回锚点，不会永久卡在半开位置。 */
-class ConversationSidePaneDragDisableTest : ShotTest() {
+class ConversationSidePaneDragDisableTest : ComposeUiTest() {
     @Test
     fun disablingDragMidGestureSettlesBackToClosedAnchor() {
         var backEnabled by mutableStateOf(true)

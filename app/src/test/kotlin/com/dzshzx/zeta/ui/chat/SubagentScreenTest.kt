@@ -15,8 +15,8 @@ import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.JsonArray
@@ -29,7 +29,7 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** 子代理查看页：后台任务按 `id` 或 `toolUseId` 匹配，出错卡片按 `log.error` -> `task.error` -> 失败任务的 `summary` 顺序展示。 */
-class SubagentScreenTest : ShotTest() {
+class SubagentScreenTest : ComposeUiTest() {
     private fun task(state: TaskState, error: String? = null, summary: String? = null) =
         SubagentTask(
             task =

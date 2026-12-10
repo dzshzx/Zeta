@@ -10,7 +10,7 @@ import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.components.StatusTone
 import org.junit.After
 import org.junit.Assert.assertEquals

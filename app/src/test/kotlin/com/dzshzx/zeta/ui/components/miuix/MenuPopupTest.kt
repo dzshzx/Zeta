@@ -18,7 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -29,7 +29,7 @@ import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
  * 挂在元素上的玻璃菜单放在哪：元素比菜单窄时和它水平居中，宽时、挂在图标按钮上时和它右边对齐。借截图测试的 Robolectric 环境，不出图。弹出动画这里验不了： Robolectric
  * 截下的玻璃弹层打开、收起都是一帧之内整个变过去，要在真机上看。
  */
-class MenuPopupTest : ShotTest() {
+class MenuPopupTest : ComposeUiTest() {
     /** 打开挂在 [width] 宽、屏幕中间的元素上的菜单，返回元素和菜单项的位置。 */
     private fun openMenu(width: Dp, align: Alignment = Alignment.TopCenter): Pair<DpRect, DpRect> {
         var show by mutableStateOf(false)

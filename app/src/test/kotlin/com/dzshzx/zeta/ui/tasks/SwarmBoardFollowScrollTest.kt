@@ -11,12 +11,12 @@ import androidx.compose.ui.test.swipeDown
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Test
 
 /** 验证协同工作板消息板在用户拖动后立刻暂停跟随最新，新消息到达时不会把列表强行拉回底部。 */
-class SwarmBoardFollowScrollTest : ShotTest() {
+class SwarmBoardFollowScrollTest : ComposeUiTest() {
     @Test
     fun draggingUpCancelsFollowLatestBeforeNewMessagesArrive() {
         val baseMessages =

@@ -8,16 +8,16 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
  * [TextField] 和 [TextInputDialog] 的光标：带着文字显示时在末尾，文字从外面改了也到末尾。借截图测试的 Robolectric 环境，不出图。
- * 「点清除后打完第一个字光标跳回开头」要真的输入法才出现，这里复现不了，见 [com.dzshzx.zeta.shots.MiuixGapsTest]。
+ * 「点清除后打完第一个字光标跳回开头」要真的输入法才出现，这里复现不了，见 [com.dzshzx.zeta.ui.MiuixGapsTest]。
  */
-class TextFieldCursorTest : ShotTest() {
+class TextFieldCursorTest : ComposeUiTest() {
     private var text by mutableStateOf("")
 
     private fun field() = compose.onNode(hasSetTextAction())

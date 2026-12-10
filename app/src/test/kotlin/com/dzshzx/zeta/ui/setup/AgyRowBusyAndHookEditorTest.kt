@@ -16,7 +16,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -31,7 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证 Agy 列表行级加载态不锁整张表，以及钩子弹窗本地化字段与事件下拉选择。 */
-class AgyRowBusyAndHookEditorTest : ShotTest() {
+class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
     @Test
     fun sidecarRowBusyDoesNotLockOtherRows() {
         val started = CountDownLatch(1)

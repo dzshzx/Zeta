@@ -18,7 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,7 +26,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 对话框经公开接口的行为：说明按排出来的行数定对齐，确认只回调不自己关。 */
-class DialogsTest : ShotTest() {
+class DialogsTest : ComposeUiTest() {
     private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(results)

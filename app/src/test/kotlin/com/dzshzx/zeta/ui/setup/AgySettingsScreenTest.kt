@@ -23,7 +23,7 @@ import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -44,7 +44,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证 [AgySettingsScreen] 与 [AgyOrchestratorGroup] 整页草稿、完整结构化提交与未保存离开确认。 */
-class AgySettingsScreenTest : ShotTest() {
+class AgySettingsScreenTest : ComposeUiTest() {
     private var harness: TestDeviceHarness? = null
 
     /** 核心收到的每个 update 带的 base（打开或上次保存时读到的设置），按顺序记。 */

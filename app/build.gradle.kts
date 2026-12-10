@@ -141,7 +141,7 @@ android {
     }
 
     // JVM 单元测试里碰到 android.* 的调用返回默认值，不抛 “not mocked”；要真 Android 行为的放到手机上测。
-    // 截图测试（app/src/test/kotlin/com/dzshzx/zeta/shots）跑在 Robolectric 里，要用到应用的资源（字体、字符串）。
+    // Compose 界面测试跑在 Robolectric 里，要用到应用的资源（字体、字符串）。
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -394,7 +394,6 @@ val zetaHubHost =
 // Robolectric 的 Android 系统镜像（android-all，约 250 MB）交给 Gradle 下载，测试进程直接从 Gradle 缓存里离线取用：
 // 测试进程不走 Gradle 的代理和镜像设置，自己去 Maven Central 下载在本机和手机上都不可靠。
 val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
-val shotsDir = layout.buildDirectory.dir("shots").get().asFile.absolutePath
 val noRootPath =
     file("src/test/no-root").absolutePath +
         File.pathSeparator +
@@ -479,8 +478,8 @@ tasks.withType<Test>().configureEach {
     // 内存耗尽时测试进程直接退出、测试算失败；不加时 OutOfMemoryError 可能只打死某个后台协程（比如 Compose 的重组），测试照样通过
     jvmArgs("-XX:+ExitOnOutOfMemoryError")
     // 合入前检查（scripts/check.sh，没设 ZETA_GATE_FULL=1 时）传 -Pzeta.gate=fast：通过 JUnit 4 分类排除
-    // RobolectricTests（含 ShotTest 子类与全部 Robolectric 测试），仅跑纯 JVM 单元测试。
-    // 全部 Robolectric 与截图测试改由全量检查（每晚 CI、打开 --gate 的发版）覆盖。不传时全跑。
+    // RobolectricTests（含 ComposeUiTest 子类与全部 Robolectric 测试），仅跑纯 JVM 单元测试。
+    // 全部 Robolectric 测试改由全量检查（每晚 CI、打开 --gate 的发版）覆盖。不传时全跑。
     // 声明 zeta.gate 输入属性，确保在 fast 与 full 间切换时自动失效重跑并清空旧 TEST-*.xml，同时保留连续 fast 的增量跳过。
     val gate = providers.gradleProperty("zeta.gate").orNull
     require(gate == null || gate == "fast") { "zeta.gate 只认 fast（现在是 $gate）" }
@@ -488,22 +487,12 @@ tasks.withType<Test>().configureEach {
     if (gate == "fast") {
         useJUnit { excludeCategories("com.dzshzx.zeta.RobolectricTests") }
     }
-    // 截图测试（app/src/test/kotlin/com/dzshzx/zeta/shots）每次都把图写到 app/build/shots（不进 Git），全量检查因此也真的画一遍，
-    // 渲染崩溃会让测试失败。同时和上一次的同名图比：变了就在旁边多写一张 <名字>_compare.png
-    systemProperty("roborazzi.test.record", "true")
-    systemProperty("roborazzi.test.compare", "true")
-    systemProperty("roborazzi.compare.output.dir", shotsDir)
-    systemProperty("zeta.shots.dir", shotsDir)
-    // tools/shots --lang en：截图按这种界面语言画，图名后加 -<语言>（看译文挤不挤）；不传时是测试默认的简体中文
-    providers.gradleProperty("zeta.shots.lang").orNull?.let {
-        systemProperty("zeta.shots.lang", it)
-    }
     // Zeta 经 su 执行的命令在单元测试里一律失败，碰不到开发机或手机 Debian 自己的 su
     environment("PATH", noRootPath)
     // 测试结果不进构建缓存（编译结果照常进）。版本号随提交变、写进 BuildConfig 和清单，换个提交测试的输入就跟着变，
     // 能命中的只有同一个提交在别的树里重跑；只改文档和设备脚本的提交，检查已经不跑测试（scripts/check.sh）。
-    // 要缓存还得先声明一串本机输入：截图目录 app/build/shots，bash、jq、ssh 等系统命令
-    outputs.cacheIf("版本号随提交变，换个提交就不命中；截图目录和本机的 jq、ssh 等命令行都没声明") { false }
+    // 要缓存还得先声明一串本机输入：bash、jq、ssh 等系统命令
+    outputs.cacheIf("版本号随提交变，换个提交就不命中；本机的 jq、ssh 等命令行都没声明") { false }
     // 失败时在构建输出里打出完整的异常：断言的期望值与实际值、原因链、测试代码里的栈。不打时只有一行
     // 「ComparisonFailure at Xxx.kt:423」，细节只在检查目录的 HTML 报告里，下一次合入就被覆盖。
     // 跳过的也打：本机缺依赖时测试是失败，只有 CI 上会跳过（见测试里的 TestDeps）
@@ -514,11 +503,10 @@ tasks.withType<Test>().configureEach {
         showCauses = true
         showStackTraces = true
     }
-    // 卡死的测试（比如截图测试里在长页面上 performScrollTo）到点就失败，不把检查和构建名额一直挂着。
+    // 卡死的测试（比如在长页面上 performScrollTo）到点就失败，不把检查和构建名额一直挂着。
     // 不用 JUnit 的单用例超时：它把测试挪到别的线程跑，Robolectric 要求在主线程上
     timeout.set(Duration.ofMinutes(10))
-    // 按测试类分到几个进程并行跑：串行时全量要 4 分钟，大头是每例约 1 秒的截图测试。
-    // 每个进程峰值约 1.1G，算在单个构建的内存峰值里（tools/gradle 按这个峰值定同时构建数）
+    // 按测试类分到几个进程并行跑；每个进程峰值约 1.1G，算在单个构建的内存峰值里（tools/gradle 按这个峰值定同时构建数）
     maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
 }
 
@@ -575,8 +563,6 @@ dependencies {
     // 测试里的 SSH 服务器（Apache MINA SSHD）经 BouncyCastle 认 Ed25519 的主机密钥和客户端公钥；应用本身不再带它
     testImplementation(libs.bcprov)
     testImplementation(libs.robolectric)
-    testImplementation(libs.roborazzi)
-    testImplementation(libs.roborazzi.compose)
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.icu4j)

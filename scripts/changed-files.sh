@@ -13,13 +13,13 @@ changed_files() {
 }
 
 # outside_app <路径>：这个路径进不了测试版，构建、单元测试和设备脚本也都不读它：仓的说明与文档、CI 配置、别的端、
-# 发版工具和截图工具。合入前检查和成套验收都先问它，各自另外读不到的路径再各自列。拿不准的不往这里加。
+# 发版工具。合入前检查和成套验收都先问它，各自另外读不到的路径再各自列。拿不准的不往这里加。
 outside_app() {
   case $1 in
     AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | TODO.md | docs/*) ;;
     .github/* | .gitignore | .gitleaks-test-values.toml) ;;
     windows/*) ;;
-    tools/release/* | tools/shots) ;;
+    tools/release/*) ;;
     *) return 1 ;;
   esac
 }

@@ -46,9 +46,6 @@ import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotNow
-import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.browser.BrowserBottomBar
 import com.dzshzx.zeta.ui.browser.BrowserBottomBarBackgroundTag
@@ -99,7 +96,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
 /** 跨组件几何对齐契约测试：锁住顶栏/底栏高度、安全区、双按钮间距、卡片行内边距、弹窗区块间距、大字号与滚轮单位间距，避免重构或改样式时再次漂移。 */
-class UiAlignmentContractTest : ShotTest() {
+class UiAlignmentContractTest : ComposeUiTest() {
     private fun setThemedContent(fontScale: Float? = null, content: @Composable () -> Unit) {
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
@@ -136,7 +133,7 @@ class UiAlignmentContractTest : ShotTest() {
                     cwd = "/workspace/zeta",
                     title = "对齐检查",
                     preview = "",
-                    updated = ShotNow,
+                    updated = TestNow,
                     live = true,
                 ),
             )

@@ -44,10 +44,10 @@ import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.shots.ShotNow
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
+import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -62,7 +62,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 底部双胶囊泳道与待办进度环口径一致性测试。 */
-class ComposerStatusLaneTest : ShotTest() {
+class ComposerStatusLaneTest : ComposeUiTest() {
     @Test
     fun todoProgressFractionMatchesPositionOverTotal() {
         assertEquals(0f, todoProgressFraction(0, 0), 0.0001f)
@@ -182,7 +182,7 @@ class ComposerStatusLaneTest : ShotTest() {
                         kind = "tool",
                         prominent = true,
                         text = "正在运行探针",
-                        startedAt = ShotNow - 12_000L,
+                        startedAt = TestNow - 12_000L,
                     ),
             )
         }

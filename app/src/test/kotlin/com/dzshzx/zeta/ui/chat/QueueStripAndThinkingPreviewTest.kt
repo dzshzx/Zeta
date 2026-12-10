@@ -14,14 +14,14 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 排队条 3 态权限与可点性，以及折叠态工作组思考 1 行动态预览的 Robolectric 行为验证。 */
-class QueueStripAndThinkingPreviewTest : ShotTest() {
+class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     @Test
     fun nonCancellableSingleItemHidesDeleteAndDisablesRecall() {
         var steers = 0

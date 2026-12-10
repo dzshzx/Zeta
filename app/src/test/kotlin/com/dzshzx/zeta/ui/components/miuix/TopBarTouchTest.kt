@@ -20,7 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -29,7 +29,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 页面滚动后，露在玻璃顶栏下面的条目点得到：顶栏只在自己的按钮和下面固定的一块上接点按，空白处透给下面的列表。借截图测试的 Robolectric 环境，不出图。 */
-class TopBarTouchTest : ShotTest() {
+class TopBarTouchTest : ComposeUiTest() {
     private val state = LazyListState()
     private var clicked: Int? = null
     private var backs = 0

@@ -12,8 +12,8 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.UUID
@@ -26,7 +26,7 @@ import org.junit.Test
  * 核心推来的条目里只带位置、不带数据的图，聊天页经核心取回再画出来：实时图只带键（经 `conv.image`），Antigravity 的 read_file 读到的图只带会话记录里的位置（经
  * `sessions.image`）。取到了是一张「图片」，没有「图片无法显示」。借截图测试的 Robolectric 环境，不出图。
  */
-class ChatCoreImagesTest : ShotTest() {
+class ChatCoreImagesTest : ComposeUiTest() {
     /** 图片缓存是全进程共用的：每个用例用自己的键，不吃别的用例取过的图。 */
     private val tag = UUID.randomUUID().toString().take(8)
 

@@ -22,8 +22,8 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.io.File
@@ -42,7 +42,7 @@ import org.robolectric.shadows.ShadowDialog
  * 拍成了照片进输入栏；从输入栏移除时，复制进主机的那份经中枢删掉。相机由测试接手（换掉界面的 ActivityResultRegistry），真的系统相机打开、
  * 拍照在模拟器上验（devicetest 的 ComposerCameraTest）。借截图测试的 Robolectric 环境，不出图。
  */
-class ComposerPhotosTest : ShotTest() {
+class ComposerPhotosTest : ComposeUiTest() {
     /** 记下经中枢 `composer.upload` / `composer.remove_upload` 上传与删除的文件路径。 */
     private class UploadRecorder {
         val uploaded = LinkedBlockingQueue<String>()

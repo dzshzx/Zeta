@@ -22,7 +22,7 @@ import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -33,7 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证 Subagent 编辑页的快关快开重置、校验报错、未保存离开确认与转屏状态恢复。 */
-class ClaudeAgentsScreenTest : ShotTest() {
+class ClaudeAgentsScreenTest : ComposeUiTest() {
     private var harness: TestDeviceHarness? = null
 
     @After

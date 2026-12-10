@@ -5,14 +5,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 宽屏判断按系统密度换算窗口宽度，不跟界面缩放走；宽屏内容限在居中的 800dp。 */
-class AdaptivePageLayoutTest : ShotTest() {
+class AdaptivePageLayoutTest : ComposeUiTest() {
     @Test
     fun wideScreenUsesTheGivenDensity() {
         assertFalse(isWideScreen(1080, Density(2.75f)))

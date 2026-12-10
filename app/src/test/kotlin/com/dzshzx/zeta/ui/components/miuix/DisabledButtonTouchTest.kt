@@ -11,13 +11,13 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** 不能点的按钮盖在别的可点内容上时，点它不落到下面那层（[disabledButton]）。借截图测试的 Robolectric 环境，不出图。 */
-class DisabledButtonTouchTest : ShotTest() {
+class DisabledButtonTouchTest : ComposeUiTest() {
     private var under = 0
 
     private fun showOverLayer(button: @Composable () -> Unit) {

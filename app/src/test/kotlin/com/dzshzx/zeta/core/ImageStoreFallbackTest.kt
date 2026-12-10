@@ -4,7 +4,7 @@ import android.graphics.Color
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.shots.testPicture
+import com.dzshzx.zeta.ui.testPicture
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After

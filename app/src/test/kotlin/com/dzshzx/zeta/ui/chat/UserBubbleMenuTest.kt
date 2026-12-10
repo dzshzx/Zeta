@@ -10,8 +10,8 @@ import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertTrue
@@ -19,7 +19,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 用户消息长按菜单：只含图片或只含文件时也能呼出菜单（编辑、删除等适用项），且不显示无正文的复制/收藏。 */
-class UserBubbleMenuTest : ShotTest() {
+class UserBubbleMenuTest : ComposeUiTest() {
     @Test
     fun imageOnlyUserMessageOpensLongPressMenu() {
         val runtime = Fixtures.readyRuntime(app)

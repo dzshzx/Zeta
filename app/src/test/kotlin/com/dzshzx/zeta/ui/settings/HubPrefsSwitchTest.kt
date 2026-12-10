@@ -15,8 +15,8 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,7 +30,7 @@ import org.junit.Test
  * zeta.json、重启后重新读取由中枢的测试管（hub/mobile TestPrefs、hub/settings TestAutoLoadRemoteImagesKey）。 借截图测试的
  * Robolectric 环境，不出图。
  */
-class HubPrefsSwitchTest : ShotTest() {
+class HubPrefsSwitchTest : ComposeUiTest() {
     private fun showSettings(stored: Boolean): Pair<ZetaRuntime, InMemoryHubTransport> {
         val flag = AtomicBoolean(stored)
         val transport =

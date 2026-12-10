@@ -7,7 +7,7 @@ import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.BridgeFocus
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.phone.OverlayPhase
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
 import org.junit.After

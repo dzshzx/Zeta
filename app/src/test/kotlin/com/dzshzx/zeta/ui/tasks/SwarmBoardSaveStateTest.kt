@@ -14,15 +14,15 @@ import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** 协同看板配置变更（转屏）后保留当前标签页、频道筛选、已结束成员展开状态和打开的成员详情。 */
-class SwarmBoardSaveStateTest : ShotTest() {
+class SwarmBoardSaveStateTest : ComposeUiTest() {
     private fun sampleBoard(): SwarmPage {
         val workerA =
             SwarmBoardMember(

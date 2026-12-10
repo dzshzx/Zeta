@@ -5,8 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -17,7 +17,7 @@ import org.junit.Test
 /**
  * 回答结束时尾部的字还在逐字显现的场景。借截图测试的 Robolectric 环境，不出图；时钟一帧一帧地拨，显现的进度看得见。 [motionScale] 是系统动画时长倍率，逐字显现跟着它走。
  */
-abstract class AnswerRevealHarness(motionScale: Float) : ShotTest(motionScale) {
+abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionScale) {
     protected val cache = StreamingMarkdownStateCache()
     protected var item by mutableStateOf(AnswerItem("a1", "先看一下", streaming = true))
 

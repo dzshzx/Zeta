@@ -17,8 +17,8 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.ZetaApp
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
@@ -39,7 +39,7 @@ import org.robolectric.shadows.ShadowDialog
  * 产物清单、正文和图照核心的应答摆（`chat.artifact_read`、`sessions.image`）。借截图测试的 Robolectric 环境，不出图；样子见
  * ArtifactsShots。
  */
-class ArtifactsFlowTest : ShotTest() {
+class ArtifactsFlowTest : ComposeUiTest() {
     /** 图片缓存是全进程共用的：用自己的会话目录，不吃别的用例取过的图。 */
     private val brain = "/home/zeta/.gemini/antigravity-cli/brain/" + UUID.randomUUID()
 

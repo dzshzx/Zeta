@@ -11,7 +11,7 @@
   - 主界面 `ZetaTheme` 与悬浮窗一致默认设 `LocalSquircleEnabled = false`，普通卡片与控件统一走纯路径连续圆角，不分配着色器离屏缓冲区；全屏子页进场静止后经 `ProvidePageOcclusion` 挂起底层绘制与 `PageLayerBackdrop` 重录，收起态 `PaneDrawer` 不做后台空转测量与绘制；流式 Markdown `RevealModifier` 按整字素单次裁剪绘制，不用 `saveLayerAlpha`。
 - **配色层级**：成句说明、元信息、可点图标用 `onSurfaceVariantSummary`；较淡的 `onBackgroundVariant` 只用于分组小标题、字段名、占位文字/图标、路径分隔符与输入跳点。状态色仅用于图标、圆点或一两个字的状态词，不把整句染色；整句强调改用 `ListNotice` / `NoticeRow`。
 - **仅纵向局部滚动加 `overflowFade`**：横向滚动区（`horizontalScrollOnOverflow`、代码块、公式、宽表格与横向标签栏）直接在视口边界裁切、不加左右边缘渐隐；`Modifier.overflowFade` 仅用于有边界的纵向滚动区（`MonoBlock`、`ChatStrip`、对话框、底部面板、`PromptSheet`、`ResultCard`），纯实底容器传入 `fadeColor` 改走主画布渐变覆盖、跳过 `saveLayer`。
-- **图标选义不选名**：优先用 `MiuixSymbolIcons`（注意 `ExpandMore1` 是全屏四角，向下折角用 `ZetaIcons.ChevronDown`，玻璃顶栏返回用 `MiuixSymbolIcons.ChevronBackward`）；自绘图标放 `ZetaIcons.kt` 并用 `tools/shots Icons` 比对粗细。
+- **图标选义不选名**：优先用 `MiuixSymbolIcons`（注意 `ExpandMore1` 是全屏四角，向下折角用 `ZetaIcons.ChevronDown`，玻璃顶栏返回用 `MiuixSymbolIcons.ChevronBackward`）；自绘图标放 `ZetaIcons.kt`。
 
 ## 设置页信息密度
 
@@ -19,8 +19,8 @@
 - **首页行只写当前状态**：右侧值或一行状态摘要，不写功能说明、不加组下说明（仅「关于」组保留 `Strings.aboutUnofficial` 非官方声明）。
 - **子页行不放图标**：摘要最多一行，长说明放 `PreferenceGroup(footer = …)`；配置子页加载失败用 `loadPendingItem`，出错时不放顶栏刷新、读不出列表时不放添加。
 
-## 浮层与截图测试坑
+## 浮层与界面测试坑
 
 - **Scaffold 外用 `Window*` 版本**：悬浮层窗口与应用最外层不在 Miuix `Scaffold` 内，对话框/菜单/弹窗必须用 `Window*` 版本且不加页面毛玻璃。
 - **浮层面板不用 `surfaceContainer`**：深色模式下与面板底色一致无层次，玻璃面板内分组卡改用 `GlassSectionCard`。
-- **截图测试限制**：Robolectric 截图无法渲染平滑圆角着色器（会整块空白，截图里可临时关 `LocalSquircleEnabled`）与公式；`ScheduleStore`、`NotifyRuleStore` 为进程级单例，测试前须清空。
+- **进程级单例清理**：`ScheduleStore`、`NotifyRuleStore` 为进程级单例，Robolectric 测试前须清空。

@@ -20,7 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,7 +32,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 长按菜单的读屏自定义操作与分段标签栏禁用态无障碍语义。 */
-class AccessibilityControlsTest : ShotTest() {
+class AccessibilityControlsTest : ComposeUiTest() {
     @Test
     fun longPressMenuExposesCustomActionToOpenMenu() {
         compose.setContent {
