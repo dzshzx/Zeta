@@ -20,7 +20,7 @@ func TestUsagePopoverListsTurns(t *testing.T) {
 		`{"tokens":{"input":10,"output":2000,"cache_read":123456,"cache_write":0}},` +
 		`{"tokens":{"input":5,"output":300,"cache_read":26618,"cache_write":0},"cost_usd":1.5,"cost_estimated":true,"duration_ms":3000}],` +
 		`"total":{"input":1249,"output":2356,"cache_read":150074,"cache_write":7000},"total_cost":1.5123,"cost_partial":true,"cost_estimated":true}`)
-	f.click(t, "上下文 42%")
+	f.click(t, "上下文用量：42%")
 	f.see(t, "本对话累计 · 3 轮", "缓存读取", "缓存率", "94.8%", "缓存写入", "费用", "各轮",
 		"第 1 轮 · 1 分 05 秒", "$0.0123", "输入 1.2K · 缓存读 0 · 缓存写 7K · 输出 56",
 		"第 2 轮", "—", "输入 10 · 缓存读 123K（100.0%） · 缓存写 0 · 输出 2K",
@@ -41,7 +41,7 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		f.push(`"usage":{"level":"normal","total":{}}`)
-		f.click(t, "上下文")
+		f.click(t, "上下文用量")
 		f.see(t, "首轮后显示", "压缩上下文")
 		f.notSee(t, "本对话累计", "输入", "缓存读取", "缓存率", "缓存写入", "输出", "费用", "各轮", "第 1 轮")
 		noteRect, ok := f.tt.Find("首轮后显示")
@@ -78,7 +78,7 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		f.push(`"usage":{"level":"normal","total":{"input":1000,"output":200,"cache_read":9000}}`)
-		f.click(t, "上下文")
+		f.click(t, "上下文用量")
 		f.see(t, "本对话累计", "输入", "缓存读取", "缓存率", "90.0%", "输出")
 		f.notSee(t, "0 轮", "缓存写入", "各轮", "第 1 轮")
 	})
@@ -87,7 +87,7 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		f.push(`"earlier":5,"usage":{"level":"normal","total":{}}`)
-		f.click(t, "上下文")
+		f.click(t, "上下文用量")
 		f.see(t, "本对话累计", "未含更早的记录")
 		f.notSee(t, "0 轮", "缓存读取", "缓存率", "缓存写入", "各轮")
 	})
@@ -96,7 +96,7 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		f.push(`"usage":{"level":"normal","total":{"input":1000,"output":200},"total_cost":0.12,"cost_estimated":true}`)
-		f.click(t, "上下文")
+		f.click(t, "上下文用量")
 		f.see(t, "本对话累计", "费用", "≈$0.120")
 		f.notSee(t, "部分轮次的费用未计入", "未含更早的记录", "估算")
 	})
@@ -110,7 +110,7 @@ func TestUsagePopoverHidesUnusedCache(t *testing.T) {
 		f.push(`"usage":{"level":"normal",` +
 			`"turns":[{"tokens":{"input":2700,"output":500,"cache_read":97300,"cache_write":0}}],` +
 			`"total":{"input":2700,"output":500,"cache_read":97300,"cache_write":0}}`)
-		f.click(t, "上下文")
+		f.click(t, "上下文用量")
 		f.see(t, "本对话累计 · 1 轮", "缓存读取", "缓存率", "97.3%", "输入 2.7K · 缓存读 97.3K（97.3%） · 输出 500")
 		f.notSee(t, "缓存写入", "缓存写")
 	})
@@ -121,7 +121,7 @@ func TestUsagePopoverHidesUnusedCache(t *testing.T) {
 		f.push(`"usage":{"level":"normal",` +
 			`"turns":[{"tokens":{"input":1200,"output":300}},{"tokens":{}}],` +
 			`"total":{"input":1200,"output":300}}`)
-		f.click(t, "上下文")
+		f.click(t, "上下文用量")
 		f.see(t, "本对话累计 · 2 轮", "输入", "输出", "第 1 轮", "输入 1.2K · 输出 300", "第 2 轮")
 		f.notSee(t, "缓存读取", "缓存率", "缓存写入", "缓存读", "缓存写", "输入 0")
 	})
@@ -136,7 +136,7 @@ func TestUsageTurnsKeepsLatest(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"usage":{"level":"normal","total":{"input":1540},"turns":[` + strings.Join(turns, ",") + `]}`)
-	f.click(t, "上下文")
+	f.click(t, "上下文用量")
 	if !f.shows("第 55 轮") {
 		t.Fatalf("没有最新的一轮：%q", f.tt.Texts())
 	}
@@ -153,7 +153,7 @@ func TestUsagePopoverLeavesRoomForScrollbar(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"usage":{"context_tokens":42000,"context_window":100000,"fraction":0.42,"level":"normal","total":{}}`)
-	f.click(t, "上下文 42%")
+	f.click(t, "上下文用量：42%")
 	box, ok := f.tt.Access(locales.ComposerUsage())
 	if !ok {
 		t.Fatalf("没有用量的滚动区：%q", f.tt.Texts())

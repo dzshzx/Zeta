@@ -480,19 +480,19 @@ func TestModeModelEffortAndUsage(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.replay("turn")
-	f.see(t, "逐项确认", "默认（claude-fake）", "思考：默认（中）")
-	f.click(t, "逐项确认")
+	f.see(t, "逐项确认", "默认（claude-fake）", "思考强度：默认（中）")
+	f.click(t, "权限模式：逐项确认")
 	f.click(t, "计划模式")
-	f.click(t, "默认（claude-fake）")
+	f.click(t, "模型：默认（claude-fake）")
 	f.click(t, "Opus")
-	f.click(t, "思考：默认（中）")
+	f.click(t, "思考强度：默认（中）")
 	f.click(t, "超高")
 	got := f.link().Took()
 	if len(got) != 3 || got[0].JSON() != `{"conv":"w1","value":"plan"}` || got[1].JSON() != `{"conv":"w1","value":"opus"}` ||
 		got[2].Method != "conv.effort" || got[2].JSON() != `{"conv":"w1","value":"xhigh"}` {
 		t.Fatalf("选择：%+v", got)
 	}
-	f.click(t, "上下文 0%")
+	f.click(t, "上下文用量：0%")
 	f.see(t, "本对话累计 · 1 轮", "12.3K", "18")
 	f.click(t, "压缩上下文")
 	// 打开用量时顺带问了额度（conv.quota、quota.usage，在后台），这里只看压缩
@@ -599,7 +599,7 @@ func TestUsagePanelStaysShort(t *testing.T) {
 	f.newChat(t)
 	f.replay("turn")
 	f.push(manyTurnsUsage(30))
-	f.click(t, "上下文 40%")
+	f.click(t, "上下文用量：40%")
 	body, ok := f.tt.Find("用量")
 	if !ok {
 		t.Fatal("没有用量的滚动区")

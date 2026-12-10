@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -11,13 +10,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 输入栏上的负载标识（同手机版 HostLoad.kt）：对话所在主机整机的 CPU 使用率，经那台核心的 system.cpu 隔几秒问一次；
-// 对话里有了消息、聊天窗格开着时才问。忙时变色，悬停提示里写全。
+// 输入栏上的负载标识（同手机版 HostLoad.kt 的 HostCpuButton）：对话所在主机整机的 CPU 使用率，经那台核心的 system.cpu 隔几秒问一次；
+// 对话里有了消息、聊天窗格开着时才问。圆里只写百分数（和底栏一样单色），悬停提示与读屏名字里写全。
 
 const (
 	hostLoadEvery = 5 * time.Second // 隔多久问一次（Claude Code 状态栏是 15 秒，这里在眼前，快一些）
-	cpuWarning    = 70              // 到这么高算忙（变黄）
-	cpuCritical   = 90              // 到这么高算满（变红）
 )
 
 // hostLoad 是一个对话窗格的负载读数。
@@ -27,30 +24,20 @@ type hostLoad struct {
 	next   time.Time // 下次什么时候问
 }
 
-// hostLoadChip 是输入栏右下、上下文圆环左边的负载标识：「CPU 45%」，还不知道时是「CPU –」。
+// hostLoadChip 是输入栏底栏最后、上下文圆环右边的负载标识：圆里写 CPU 百分数（两位，满载写 99）。还没有数（没问到、问不成、
+// 那台不让读）时不画：这个圆钮只靠数字认得出，空着看不出是什么（同手机版）。
 func (a *Page) hostLoadChip(c *ui.Context, p *chatPane) {
 	if newChat(p) {
 		return
 	}
 	a.pollHostLoad(c, p)
-	k := widget.Of(c)
-	text, tip := "CPU –", locales.HostLoadUnknown()
-	color := k.Secondary
-	if cpu := p.load.cpu; cpu != nil && cpu.Percent != nil {
-		n := *cpu.Percent
-		text = "CPU " + strconv.Itoa(n) + "%"
-		tip = locales.HostLoadTip(a.hub.Name(p.src.Backend), n, cpu.Cores)
-		switch {
-		case n >= cpuCritical:
-			color = k.Error
-		case n >= cpuWarning:
-			color = k.Warning
-		}
-	} else if cpu != nil {
-		tip = locales.HostLoadDenied()
+	cpu := p.load.cpu
+	if cpu == nil || cpu.Percent == nil {
+		return
 	}
-	ui.Text(c, text).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(color).SingleLine().Padding(0, 4).
-		Tooltip(tip).Label(tip)
+	n := *cpu.Percent
+	tip := locales.HostLoadTip(a.hub.Name(p.src.Backend), n, cpu.Cores)
+	widget.BarBadge(c, tip, func(ink ui.Color) { widget.BarDigits(c, n, ink) })
 }
 
 // pollHostLoad 到点时在后台问一次，下一次排在这次问的时刻之后 hostLoadEvery。

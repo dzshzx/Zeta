@@ -36,7 +36,7 @@ func (f *chatFixture) allowAllItem(t *testing.T) ui.AccessInfo {
 // Antigravity 对话的权限菜单：「模式」四项单选，分隔线下「工具放行」一项可勾选的「本对话全部放行」；点它只发 conv.set_allow_all。
 func TestAgyModeMenuAllowAll(t *testing.T) {
 	f := agyChat(t, `{"on":false,"locked":false}`)
-	f.click(t, "自动判断")
+	f.click(t, "权限模式：自动判断")
 	f.see(t, "模式", "工具放行", "仅对此对话生效，不修改设置")
 	f.notSee(t, "完全放行")
 	var modes []string
@@ -56,7 +56,7 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 
 	// 核心报开着：打勾；再点是关掉
 	f.push(`"allow_all":{"on":true,"locked":false}`)
-	f.click(t, "自动判断")
+	f.click(t, "权限模式：自动判断")
 	if it := f.allowAllItem(t); !it.Checked || it.Disabled {
 		t.Fatalf("开着时：%+v", it)
 	}
@@ -66,7 +66,7 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 	}
 
 	// 选模式照旧只发 conv.mode
-	f.click(t, "自动判断")
+	f.click(t, "权限模式：自动判断")
 	f.click(t, "计划模式")
 	if got := f.sent("conv.mode"); !slices.Equal(got, []string{`{"conv":"w1","value":"plan"}`}) {
 		t.Fatalf("模式：%v", got)
@@ -76,7 +76,7 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 // 设置里默认工具放行已是全部放行：打勾、灰着，副文字说明，点了不发请求。
 func TestAgyModeMenuAllowAllLocked(t *testing.T) {
 	f := agyChat(t, `{"on":true,"locked":true}`)
-	f.click(t, "自动判断")
+	f.click(t, "权限模式：自动判断")
 	f.see(t, "设置中已全部放行")
 	f.notSee(t, "仅对此对话生效，不修改设置")
 	if it := f.allowAllItem(t); !it.Checked || !it.Disabled {
@@ -93,7 +93,7 @@ func TestClaudeModeMenuUnchanged(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.replay("turn")
-	f.click(t, "逐项确认")
+	f.click(t, "权限模式：逐项确认")
 	if n := len(f.menuItems(ui.RoleMenuItemRadio)); n != 6 {
 		t.Fatalf("模式 %d 项", n)
 	}
@@ -104,28 +104,25 @@ func TestClaudeModeMenuUnchanged(t *testing.T) {
 	f.notSee(t, "工具放行")
 }
 
-// 按钮样子：开着本对话全部放行时不论风险等级都是完全放行的红色感叹号；关着或没有时按风险等级（跨工具通用）。
+// 按钮上的盾牌：开着本对话全部放行时不论风险等级都是完全放行的感叹号；关着或没有时按风险等级（跨工具通用）。
 func TestModeIconAllowAll(t *testing.T) {
-	k := widget.For(false)
 	cases := []struct {
 		risk     string
 		allowAll *chat.AllowAll
 		icon     *ui.SVG
-		tint     ui.Color
 	}{
-		{"auto", &chat.AllowAll{On: true}, widget.IconShieldBypass, k.Error},
-		{"plan", &chat.AllowAll{On: true, Locked: true}, widget.IconShieldBypass, k.Error},
-		{"safe", &chat.AllowAll{On: true}, widget.IconShieldBypass, k.Error},
-		{"auto", &chat.AllowAll{}, widget.IconShieldAuto, k.Blue},
-		{"plan", nil, widget.IconShieldPlan, k.Cyan},
-		{"edits", nil, widget.IconShieldEdits, k.Purple},
-		{"danger", nil, widget.IconShieldBypass, k.Error},
-		{"safe", nil, widget.IconShieldDefault, ui.Color{}},
+		{"auto", &chat.AllowAll{On: true}, widget.IconShieldBypass},
+		{"plan", &chat.AllowAll{On: true, Locked: true}, widget.IconShieldBypass},
+		{"safe", &chat.AllowAll{On: true}, widget.IconShieldBypass},
+		{"auto", &chat.AllowAll{}, widget.IconShieldAuto},
+		{"plan", nil, widget.IconShieldPlan},
+		{"edits", nil, widget.IconShieldEdits},
+		{"danger", nil, widget.IconShieldBypass},
+		{"safe", nil, widget.IconShieldDefault},
 	}
 	for _, tc := range cases {
-		icon, tint := modeIcon(k, tc.risk, tc.allowAll)
-		if icon != tc.icon || tint != tc.tint {
-			t.Errorf("%s %+v：%v %v", tc.risk, tc.allowAll, icon, tint)
+		if icon := modeIcon(tc.risk, tc.allowAll); icon != tc.icon {
+			t.Errorf("%s %+v：%v", tc.risk, tc.allowAll, icon)
 		}
 	}
 }

@@ -16,8 +16,7 @@ import (
 )
 
 // composer 是输入栏（照 ChatGPT、Codex 客户端）：一圈细边的大圆角面板，上面一排待发的附件，再是多行输入框（Enter 发送，
-// Shift+Enter 换行；回答中发的进排队条；粘贴图片、文件收成附件），下面一排：左边添加附件和权限模式，右边模型、
-// 思考强度、上下文用量的圆环、停止和发送。权限、模型、思考强度是写着当前值的文字胶囊。
+// Shift+Enter 换行；回答中发的进排队条；粘贴图片、文件收成附件），下面一排按钮（composerToolbar）。
 func (a *Page) composer(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	ready := p.src.Conv != nil && p.src.CwdProblem == nil
@@ -48,31 +47,28 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 	})
 }
 
+// composerToolbar 是输入栏底下那排按钮（照手机版 ChatBottomBar 的次序与图标）：左边一排只画图标的圆钮，依次是添加附件、权限模式、
+// 新对话的设备与命令行工具（桌面版才有）、模型、思考强度、上下文用量和主机负载，当前值写在悬停提示与读屏名字里；右边是停止和发送。
 func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
-	var spec chat.ModelMenuSpec
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 			if ready {
 				a.attachMenu(c)
 			}
-			if p.src.Conv != nil {
-				a.modeMenu(c, p)
-				a.newChatHostPill(c, p)
+			if p.src.Conv == nil {
+				return
 			}
-			ui.Spacer(c)
-			if p.src.Conv != nil {
-				if p.canSwitchHarness() {
-					a.harnessMenu(c, p)
-				}
-				spec = a.modelMenu(c, p)
-				a.effortMenu(c, p, spec)
-				a.hostLoadChip(c, p)
+			a.modeMenu(c, p)
+			a.newChatHostButton(c, p)
+			if p.canSwitchHarness() {
+				a.harnessMenu(c, p)
 			}
+			spec := a.modelMenu(c, p)
+			a.effortMenu(c, p, spec)
+			a.usageButton(c, p, spec)
+			a.hostLoadChip(c, p)
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			if p.src.Conv != nil {
-				a.usageButton(c, p, spec)
-			}
 			if p.state.Busy {
 				widget.StopButton(c, locales.CommonStop()).OnClick(func() {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) })
@@ -105,9 +101,9 @@ func sendable(p *chatPane, text string) bool {
 	return comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
 }
 
-// attachMenu 是左下角的「+」（同 Composer.kt 的 attachMenu）：图片、文件、文件夹、输入路径一组，常用指令单独一组。
+// attachMenu 是左下角的「+」（同 Composer.kt 的 attachMenu，图标是 ZetaIcons.Plus）：图片、文件、文件夹、输入路径一组，常用指令单独一组。
 func (a *Page) attachMenu(c *ui.Context) {
-	widget.MenuButton(c.Key("attach"), func(t ui.Element) { widget.Chip(c, t, widget.IconAdd, locales.ComposerAddAttachment(), ui.Color{}) }, func(m *widget.Menu) {
+	widget.MenuButton(c.Key("attach"), func(t ui.Element) { widget.BarIcon(c, t, widget.IconPlus, locales.ComposerAddAttachment()) }, func(m *widget.Menu) {
 		if m.Add(widget.Entry{Icon: widget.IconImage, Label: locales.ComposerAttachImages()}) {
 			a.pickAttachments(true, false)
 		}
@@ -175,16 +171,17 @@ func (a *Page) sendWith(text string, clear func()) bool {
 	return true
 }
 
-// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单、风险等级与按钮文案均从工具描述读取；
+// modeMenu 是权限模式（同 Composer.kt 的 PermissionModeChip）：用户在这个对话里选的，没选过时是进程此刻用的。按钮上只画盾牌，
+// 模式名写在悬停提示和读屏名字里（「权限模式：逐项确认」）。模式清单、风险等级与模式名均从工具描述读取；
 // 工具描述里有「本对话全部放行」（caps.allow_all）的分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
 func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 	info := a.harness(p)
 	current := comp.EffectiveMode(p.state.Mode)
 	label := comp.ModeLabelForInfo(info, current)
 	allowAll := p.state.AllowAll
-	icon, tint := modeIcon(widget.Of(c), info.PermissionModeRisk(current), allowAll)
+	icon := modeIcon(info.PermissionModeRisk(current), allowAll)
 	allowAllGroup := info.Caps.AllowAll
-	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, tint) }, func(m *widget.Menu) {
+	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.BarIcon(c, t, icon, locales.ComposerPermissionMode(label)) }, func(m *widget.Menu) {
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
@@ -219,23 +216,24 @@ func allowAllEntry(s *chat.AllowAll) widget.CheckEntry {
 	return e
 }
 
-// modeIcon 是权限模式按钮上的盾牌和颜色（按工具描述里的风险等级）：safe/未指定为灰，
-// plan 为青，edits 为紫，auto 为蓝，danger 为红。开着本对话全部放行时一律显示红色危险盾牌。
-func modeIcon(k *widget.Colors, risk string, allowAll *chat.AllowAll) (*ui.SVG, ui.Color) {
+// modeIcon 是权限模式按钮上的盾牌（同 Composer.kt 的 permissionIcon，按工具描述里的风险等级，盾里是模式的头一个字母）：
+// safe/未指定是 M，plan 是 P，edits 是 E，auto 是 A，danger 是感叹号；开着本对话全部放行时一律是感叹号。
+// 和底栏别的图标一样单色，不按风险上色（同手机版去色后的底栏）。
+func modeIcon(risk string, allowAll *chat.AllowAll) *ui.SVG {
 	if allowAll != nil && allowAll.On {
-		return widget.IconShieldBypass, k.Error
+		return widget.IconShieldBypass
 	}
 	switch risk {
 	case sessionproto.RiskAuto:
-		return widget.IconShieldAuto, k.Blue
+		return widget.IconShieldAuto
 	case sessionproto.RiskPlan:
-		return widget.IconShieldPlan, k.Cyan
+		return widget.IconShieldPlan
 	case sessionproto.RiskEdits:
-		return widget.IconShieldEdits, k.Purple
+		return widget.IconShieldEdits
 	case sessionproto.RiskDanger:
-		return widget.IconShieldBypass, k.Error
+		return widget.IconShieldBypass
 	}
-	return widget.IconShieldDefault, ui.Color{}
+	return widget.IconShieldDefault
 }
 
 func composerHint(name string, busy bool) string {
@@ -245,12 +243,12 @@ func composerHint(name string, busy bool) string {
 	return locales.ComposerHint(name)
 }
 
-// harnessMenu 在尚未开始的新对话输入栏中切换工具，列的是这台设备的工具描述里本版认得的几种。
+// harnessMenu 在尚未开始的新对话输入栏中切换工具，列的是这台设备的工具描述里本版认得的几种。桌面版才有（手机版在模型菜单里换工具），
+// 按钮上画当前工具的标识（同手机版会话列表、设置里的 ZetaIcons.harness），工具名写在悬停提示和读屏名字里。
 func (a *Page) harnessMenu(c *ui.Context, p *chatPane) {
 	cur := p.tool()
 	widget.MenuButton(c.Key("harness"), func(t ui.Element) {
-		widget.ToolPill(c, t, HarnessIcon(cur), a.harness(p).Names.Title, ui.Color{})
-		t.Label(locales.ComposerHarness())
+		widget.BarIcon(c, t, HarnessIcon(cur), locales.ComposerHarness(a.harness(p).Names.Title))
 	}, func(m *widget.Menu) {
 		for _, h := range a.hub.Harnesses(p.src.Backend) {
 			if m.Choice(h.Names.Title, h.Name == cur) && h.Name != cur {

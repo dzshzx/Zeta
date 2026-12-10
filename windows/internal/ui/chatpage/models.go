@@ -123,6 +123,7 @@ type modelMenuCache struct {
 }
 
 // modelMenu 按对话所在设备与工具用中枢 chat.BuildModelMenu 算出模型菜单与按钮状态（输入未变时复用窗格缓存）。
+// 按钮上按中枢给的图标键画模型图标（同手机版 ModelButton），模型名写在悬停提示和读屏名字里；不能切换时变灰、不隐藏。
 func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 	id := p.src.Backend
 	tool := p.tool()
@@ -153,10 +154,11 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 		spec = s.BuildMenu(tool, p.state)
 		p.modelMenu = modelMenuCache{valid: true, key: cacheKey, spec: spec}
 	}
-	label := modelButtonLabel(spec)
+	label := locales.ComposerModelDescription(modelButtonLabel(spec))
+	mark := widget.ModelMarkFor(spec.IconKey)
 	widget.MenuButton(c.Key(key), func(t ui.Element) {
 		t.Disabled(!spec.CanOpen)
-		widget.ToolPill(c, t, nil, label, ui.Color{})
+		widget.BarButton(c, t, label, func(ink ui.Color) { widget.ModelIcon(c, mark, ink) })
 	}, func(m *widget.Menu) {
 		if !spec.Available {
 			return
@@ -179,6 +181,7 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 	return spec
 }
 
+// modelButtonLabel 是模型按钮提示里的模型名：选了的写选了的，没选时写「默认（在用的）」或在用的，都不知道时写「默认」。
 func modelButtonLabel(spec chat.ModelMenuSpec) string {
 	switch {
 	case spec.ChosenName != "":
@@ -214,7 +217,8 @@ func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen strin
 	}
 }
 
-// effortMenu 是思考强度：「默认」（实际生效的写在括号里）和当前模型支持的档位；模型明确不支持思考强度时隐藏。
+// effortMenu 是思考强度（同手机版 EffortChip）：按钮上只画表盘（几格是当前模型支持几档，亮到哪格是哪档），档位写在悬停提示和
+// 读屏名字里（「思考强度：高」）；菜单是「默认」（实际生效的写在括号里）和当前模型支持的档位；模型明确不支持思考强度时隐藏。
 func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	spec := chat.BuildEffortSpec(p.state, m.FallbackModel, m.LatestOptions, m.OlderOptions)
 	if !spec.Visible {
@@ -229,7 +233,7 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 		label = locales.ComposerEffortApplied(claudecfg.EffortLabel(spec.Applied))
 	}
 	icon := widget.Gauge(spec.ActiveIndex, len(spec.Levels))
-	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, ui.Color{}) }, func(m *widget.Menu) {
+	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.BarIcon(c, t, icon, label) }, func(m *widget.Menu) {
 		if m.Choice(locales.ComposerDefault(), chosen == "") {
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
 		}

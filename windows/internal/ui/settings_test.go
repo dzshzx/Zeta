@@ -324,9 +324,9 @@ func TestUsagePopoverShowsQuota(t *testing.T) {
 	for _, line := range hubtest.Recorded("turn", f.hub.Conv(f.hub.ForegroundID()).Conv.Name()) {
 		f.devices.Chat(x.ID).Push(line)
 	}
-	f.until(t, "答完一轮", func() bool { return f.shows("上下文 0%") })
+	f.until(t, "答完一轮", func() bool { return f.shows("上下文用量：0%") })
 	f.devices.Chat(x.ID).Took()
-	f.click(t, "上下文 0%")
+	f.click(t, "上下文用量：0%")
 	f.until(t, "额度", func() bool { return f.shows("每周 · 全部模型") && f.shows("刚刚更新") })
 	f.see(t, "订阅额度", "Max", "86%", "上下文", "本对话累计 · 1 轮")
 	var methods []string
@@ -406,9 +406,9 @@ func TestRelayHidesQuota(t *testing.T) {
 	for _, line := range hubtest.Recorded("turn", f.hub.Conv(f.hub.ForegroundID()).Conv.Name()) {
 		f.devices.Chat(x.ID).Push(line)
 	}
-	f.until(t, "答完一轮", func() bool { return f.shows("上下文 0%") })
+	f.until(t, "答完一轮", func() bool { return f.shows("上下文用量：0%") })
 	f.devices.Chat(x.ID).Took()
-	f.click(t, "上下文 0%")
+	f.click(t, "上下文用量：0%")
 	f.until(t, "读完", func() bool {
 		r := f.hub.Remote(x.ID)
 		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "cpa"
@@ -421,7 +421,7 @@ func TestRelayHidesQuota(t *testing.T) {
 		}
 	}
 
-	f.click(t, "上下文 0%")
+	f.click(t, "上下文用量：0%")
 	f.click(t, "设置")
 	f.until(t, "读到中转", func() bool { return f.shows("中转 cpa") })
 	f.notSee(t, "已用 86%")
