@@ -191,17 +191,24 @@ var eventFields = []string{
 
 var eventColumns = strings.Join(eventFields, ", ")
 
-// eventUpsert：同一消息再次写入时的合并规则。真改了行（输出更完整、补上角色或 effort）才换序号，同步时这一行再传一遍；
+// eventUpsert：同一消息再次写入时的合并规则。真改了行（输出更完整、模型修正、补上角色或 effort）才换序号，同步时这一行再传一遍；
 // 一行只由它的出处、记在它的账号下改：本机日志与同步来的同一消息互不覆盖，已记在别的账号下的消息不再记（各账号之间只计一次）。
 var eventUpsert = func() string {
 	const more = "excluded.output_tokens > events.output_tokens"
+	const modelChanged = "excluded.model IS NOT NULL AND events.model IS NOT excluded.model"
 	var sets []string
-	for _, f := range []string{"output_tokens", "reasoning_tokens", "cost", "price_id"} {
+	for _, f := range []string{"output_tokens", "reasoning_tokens"} {
 		sets = append(sets, f+"=CASE WHEN "+more+" THEN excluded."+f+" ELSE events."+f+" END")
+	}
+	for _, f := range []string{"model", "limit_id"} {
+		sets = append(sets, f+"=CASE WHEN "+modelChanged+" THEN excluded."+f+" ELSE events."+f+" END")
+	}
+	for _, f := range []string{"cost", "price_id"} {
+		sets = append(sets, f+"=CASE WHEN "+more+" OR "+modelChanged+" THEN excluded."+f+" ELSE events."+f+" END")
 	}
 	return " ON CONFLICT (ukey) DO UPDATE SET " + strings.Join(sets, ", ") +
 		", agent=COALESCE(events.agent, excluded.agent), effort=COALESCE(events.effort, excluded.effort), seq=excluded.seq " +
-		"WHERE (" + more + " OR (events.agent IS NULL AND excluded.agent IS NOT NULL) " +
+		"WHERE (" + more + " OR (" + modelChanged + ") OR (events.agent IS NULL AND excluded.agent IS NOT NULL) " +
 		"OR (events.effort IS NULL AND excluded.effort IS NOT NULL)) AND events.origin IS excluded.origin AND events.source = excluded.source"
 }()
 

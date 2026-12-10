@@ -205,6 +205,118 @@ func TestAgyIngestSubagentsSwarmCarbonDateAndPools(t *testing.T) {
 	}
 }
 
+func TestAgyOrchestratorWorkerModelBilling(t *testing.T) {
+	ctx := newTestContext(t)
+	carbonSID := "aaaa1111-2222-4333-8444-555555555555"
+	neonSID := "bbbb1111-2222-4333-8444-666666666666"
+
+	writeAgy := func(sid string, lines ...string) {
+		p := filepath.Join(ctx.Args.AgyHome, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+		writeFile(t, p, strings.Join(lines, "\n")+"\n")
+	}
+	writeAgy(carbonSID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:00:00Z","model":"gemini-pro-orchestrator","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:01:00Z","model":"gemini-flash-worker-agy","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+	)
+	writeAgy(neonSID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:02:00Z","model":"gemini-pro-orchestrator-neon","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:03:00Z","model":"gemini-flash-worker-agy","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+	)
+
+	if _, err := agyPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows := mustQuery(t, ctx, "SELECT ukey, model, limit_id, cost FROM events WHERE tool='agy' ORDER BY ts")
+	if len(rows) != 4 {
+		t.Fatalf("agy 事件数 = %d，期望 4: %+v", len(rows), rows)
+	}
+	want := []struct {
+		model string
+		cost  float64
+	}{
+		{"gemini-pro-orchestrator", 12.0},     // Carbon $4 * 3x
+		{"gemini-flash-worker-agy", 1.5},      // Hydrogen $1.5 * 1x
+		{"gemini-pro-orchestrator-neon", 3.0}, // Neon $3 * 1x
+		{"gemini-flash-worker-agy", 1.5},      // Hydrogen $1.5 * 1x
+	}
+	for i, w := range want {
+		if rows[i].Str("model") != w.model || rows[i].Str("limit_id") != "gemini" || !approx(rows[i].Float("cost"), w.cost) {
+			t.Errorf("row[%d] = model=%q limit_id=%q cost=%v，期望 model=%q limit_id=gemini cost=%v",
+				i, rows[i].Str("model"), rows[i].Str("limit_id"), rows[i].Float("cost"), w.model, w.cost)
+		}
+	}
+}
+
+func TestAgyOrchestratorWorkerModelRepairAndSync(t *testing.T) {
+	ctx := newTestContext(t)
+	sid := "cccc1111-2222-4333-8444-777777777777"
+	p := filepath.Join(ctx.Args.AgyHome, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+	content := strings.Join([]string{
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:00:00Z","model":"gemini-pro-orchestrator","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:01:00Z","model":"gemini-flash-worker-agy","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+	}, "\n") + "\n"
+	writeFile(t, p, content)
+
+	// 模拟升级前已扫完文件并将 worker 步骤错记为 gemini-pro-orchestrator（$12.0）
+	if _, err := agyPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	workerKey := "agy:" + sid + ":1"
+	if _, err := ctx.DB.Exec("UPDATE events SET model='gemini-pro-orchestrator', cost=12.0 WHERE ukey=?", workerKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", agyWorkerModelRepairMetaKey); err != nil {
+		t.Fatal(err)
+	}
+	oldSeq := mustQuery(t, ctx, "SELECT seq FROM events WHERE ukey=?", workerKey)[0].Int("seq")
+
+	// 首次同步应原地修复该文件的 worker 记录并分配新 seq
+	if _, err := agyPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	repaired := mustQuery(t, ctx, "SELECT model, cost, seq FROM events WHERE ukey=?", workerKey)[0]
+	if repaired.Str("model") != "gemini-flash-worker-agy" || !approx(repaired.Float("cost"), 1.5) {
+		t.Fatalf("修复后记录不符: %+v", repaired)
+	}
+	if repaired.Int("seq") <= oldSeq {
+		t.Errorf("修复后 seq=%d 应大于修复前 %d 以便跨机同步", repaired.Int("seq"), oldSeq)
+	}
+
+	// 再次同步应幂等，不重复改写也不推进 seq
+	if _, err := agyPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	afterSecond := mustQuery(t, ctx, "SELECT seq FROM events WHERE ukey=?", workerKey)[0].Int("seq")
+	if afterSecond != repaired.Int("seq") {
+		t.Errorf("二次同步 seq 变动: %d -> %d，期望幂等不变", repaired.Int("seq"), afterSecond)
+	}
+
+	// 模拟对端已有旧记录，经 eventUpsert 写入同出处同账号新记录时原地更新模型与金额
+	peer := newTestContext(t)
+	remoteOrigin := "peer-origin-1"
+	oldEv := &Event{
+		Source: "agy:agy-a", Tool: "agy", Account: "agy-a", Ukey: workerKey,
+		Ts: mustParseTs(t, "2026-12-10T10:01:00Z"), File: sid + "/transcript.jsonl",
+		Model: strp("gemini-pro-orchestrator"), Tier: "standard",
+		FreshInputTokens: 1_000_000, LimitID: strp("gemini"), Cost: floatp(12.0),
+		Origin: &remoteOrigin, Seq: oldSeq,
+	}
+	if _, err := peer.writeEvents([]*Event{oldEv}, true); err != nil {
+		t.Fatal(err)
+	}
+	newEv := *oldEv
+	newEv.Model = strp("gemini-flash-worker-agy")
+	newEv.Cost = floatp(1.5)
+	newEv.Seq = repaired.Int("seq")
+	if _, err := peer.writeEvents([]*Event{&newEv}, true); err != nil {
+		t.Fatal(err)
+	}
+	peerRow := mustQuery(t, peer, "SELECT model, cost, seq FROM events WHERE ukey=?", workerKey)[0]
+	if peerRow.Str("model") != "gemini-flash-worker-agy" || !approx(peerRow.Float("cost"), 1.5) || peerRow.Int("seq") != repaired.Int("seq") {
+		t.Fatalf("对端同步更新不符: %+v", peerRow)
+	}
+}
+
 func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 	ctx := newTestContext(t)
 	var resets int64 = 1_790_000_000
