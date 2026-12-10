@@ -19,6 +19,7 @@
 | `codex-parallel-running.json` | Codex | +15 秒 | 3 个子代理同时 `running` |
 | `agy-parallel-running.json` | Antigravity | +15 秒 | 4 个子代理同一秒开始、同时 `running`（Antigravity 的记录时间戳精确到秒） |
 | `claude-failed.json` | Claude Code | +223 秒，会话最后一条记录 | 4 个子代理中 1 个 `failed`（`failure.kind = error`），另外 3 个 `completed`，带 1 条告警 |
+| `codex-failed.json` | Codex | 会话最后一条记录 | 6 个子代理中 1 个 `failed`（`failure.kind = quota`，原文是模型容量不足，按 `codex_error_info = server_overloaded` 归类），另外 5 个 `completed`，带 1 条告警。取自新格式记录 |
 | `agy-failed.json` | Antigravity | +4769 秒，执行树最后一条记录 | 两层执行树：根节点与 1 个二级节点因配额 `failed`（`failure.kind = quota`），另外 2 个二级节点 `completed`，带 2 条告警 |
 | `claude-earlier-turn.json` | Claude Code | +593 秒，本轮开始后 1 秒 | 上一轮派出 4 个子代理且都已 `completed`，本轮没有派出 |
 | `codex-earlier-turn.json` | Codex | +214 秒，本轮开始后 60 秒 | 上一轮派出 2 个子代理且都已 `completed`，本轮没有派出 |
@@ -31,5 +32,4 @@
 
 ## 缺口
 
-- 没有 `codex-failed.json`：当前 `codexstore` 只能从旧格式的 Codex 记录中发现子代理（新格式的 `spawn_agent` 输出里没有子会话 ID），能读出执行树的真实 Codex 会话里没有失败节点。
-- Codex 的两个夹具都取自旧格式记录。
+- Codex 的 `parallel-running` 与 `earlier-turn` 两个夹具取自旧格式记录（`spawn_agent` 输出带子会话 ID）；`codex-failed.json` 取自新格式记录（子会话 ID 只在 `SubAgentActivity` 条目里）。

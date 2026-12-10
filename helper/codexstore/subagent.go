@@ -26,6 +26,64 @@ type subagentCallSpec struct {
 	model       string
 }
 
+// subAgentThreads 记下新格式 rollout 里 SubAgentActivity 条目给出的「调用 call_id → 子会话 ID」。
+// 新版 Codex 的 spawn_agent 输出只有 task_name、nickname，send_message 的 target 也只是任务名，都不带子会话 ID；
+// 子会话 ID 只在紧随调用写下的 event_msg item_completed 里（item.type 为 SubAgentActivity，item.id 是调用的 call_id，
+// agent_thread_id 是子会话 ID）。真实记录里每条 started 都写在对应 spawn_agent 输出之前，所以读到输出时查这张表即可。
+type subAgentThreads map[string]string
+
+// subAgentActivity 是一条 SubAgentActivity 条目：callID 是对应调用，threadID 是子会话，kind 是
+// started（派出）、interacted（发消息或等待）、completed、interrupted 等。
+type subAgentActivity struct {
+	callID, threadID, kind string
+}
+
+// parseSubAgentActivity 读一条 event_msg 的 payload，是带子会话 ID 的 SubAgentActivity 时返回它。
+func parseSubAgentActivity(payload json.RawMessage) (subAgentActivity, bool) {
+	if !bytes.Contains(payload, []byte(`"SubAgentActivity"`)) {
+		return subAgentActivity{}, false
+	}
+	var ev struct {
+		Type string `json:"type"`
+		Item struct {
+			Type          string `json:"type"`
+			ID            string `json:"id"`
+			Kind          string `json:"kind"`
+			AgentThreadID string `json:"agent_thread_id"`
+		} `json:"item"`
+	}
+	if json.Unmarshal(payload, &ev) != nil || ev.Type != "item_completed" || ev.Item.Type != "SubAgentActivity" ||
+		!IsSessionID(ev.Item.AgentThreadID) {
+		return subAgentActivity{}, false
+	}
+	return subAgentActivity{callID: ev.Item.ID, threadID: ev.Item.AgentThreadID, kind: ev.Item.Kind}, true
+}
+
+// observe 读一条 event_msg 的 payload，是 SubAgentActivity 时记下调用与子会话的对应。
+func (m *subAgentThreads) observe(payload json.RawMessage) {
+	if act, ok := parseSubAgentActivity(payload); ok {
+		m.record(act)
+	}
+}
+
+func (m *subAgentThreads) record(act subAgentActivity) {
+	if act.callID == "" {
+		return
+	}
+	if *m == nil {
+		*m = subAgentThreads{}
+	}
+	(*m)[act.callID] = act.threadID
+}
+
+// childOf 给出调用 callID 指向的子会话：旧格式从工具输出里读，新格式查 SubAgentActivity 记下的对应。
+func (m subAgentThreads) childOf(codexDir, callID, output string) string {
+	if cid := extractChildThreadID(codexDir, output); cid != "" {
+		return cid
+	}
+	return m[callID]
+}
+
 type subagentCallRecord struct {
 	callID  string
 	childID string
@@ -187,7 +245,8 @@ func (s *codexMetaScan) applyEventMsg(meta *conv.SubagentMeta, payload json.RawM
 		clearCodexMetaOutcome(meta)
 	case "task_complete":
 		s.inTurn = false
-		meta.Finished, meta.Stopped, meta.Failed = true, false, false
+		failed := ev.Error.text() != ""
+		meta.Finished, meta.Stopped, meta.Failed = !failed, false, failed
 	case "turn_aborted":
 		s.inTurn = false
 		meta.Finished, meta.Stopped, meta.Failed = false, true, false
@@ -434,6 +493,7 @@ type rolloutUsageAcc struct {
 	byModel   map[string][3]int64
 	pending   map[string]bool
 	children  []string
+	threads   subAgentThreads
 	model     string
 	prevTotal [3]int64
 	hasPrev   bool
@@ -447,6 +507,7 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 			a.model = tc.Model
 		}
 	case "event_msg":
+		a.threads.observe(rl.Payload)
 		a.consumeTokenCount(rl.Payload)
 	case "response_item":
 		a.consumeResponseItem(rl.Payload)
@@ -484,7 +545,7 @@ func (a *rolloutUsageAcc) consumeResponseItem(payload json.RawMessage) {
 	case "function_call_output", "custom_tool_call_output":
 		if a.pending[ri.CallID] {
 			delete(a.pending, ri.CallID)
-			if cid := extractChildThreadID(a.codexDir, decodeToolOutput(ri.Output)); cid != "" {
+			if cid := a.threads.childOf(a.codexDir, ri.CallID, decodeToolOutput(ri.Output)); cid != "" {
 				a.children = append(a.children, cid)
 			}
 		}

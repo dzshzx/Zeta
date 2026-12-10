@@ -162,6 +162,7 @@ type codexRolloutScan struct {
 	closedTargets     map[string]int64
 	childTerminals    map[string]codexParentTermSignal
 	sendStamps        map[string]codexParentStamp
+	threads           subAgentThreads
 }
 
 type codexTreeSnapEntry struct {
@@ -1063,6 +1064,7 @@ func cloneCodexScan(src *codexRolloutScan) codexRolloutScan {
 	cp.sendStamps = maps.Clone(src.sendStamps)
 	cp.spawns = slices.Clone(src.spawns)
 	cp.sends = slices.Clone(src.sends)
+	cp.threads = maps.Clone(src.threads)
 	return cp
 }
 
@@ -1145,12 +1147,59 @@ func scanCodexZstRollout(codexDir, path string, st fsutil.FileStat) *codexRollou
 }
 
 type codexTreeEventPayload struct {
-	Type             string `json:"type"`
-	Message          string `json:"message"`
-	Reason           string `json:"reason"`
-	Error            string `json:"error"`
-	WillRetry        bool   `json:"will_retry"`
-	LastAgentMessage string `json:"last_agent_message"`
+	Type             string          `json:"type"`
+	Message          string          `json:"message"`
+	Reason           string          `json:"reason"`
+	Error            codexEventError `json:"error"`
+	WillRetry        bool            `json:"will_retry"`
+	LastAgentMessage string          `json:"last_agent_message"`
+}
+
+// codexEventError 是 event_msg 里的 error 字段：旧格式是字符串；新格式的 task_complete 用它表示这一轮出错结束，形如
+// {"message": "...", "codex_error_info": "server_overloaded"} 或 {"codex_error_info": {"http_connection_failed": {...}}}。
+// 按字符串声明时新格式整行解析失败，task_complete 被丢掉，出错结束的子代理就一直显示运行中。
+type codexEventError struct {
+	message string
+	info    string // codex_error_info 的类别名
+}
+
+func (e *codexEventError) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		e.message = strings.TrimSpace(s)
+		return nil
+	}
+	var obj struct {
+		Message string          `json:"message"`
+		Info    json.RawMessage `json:"codex_error_info"`
+	}
+	if json.Unmarshal(b, &obj) != nil {
+		return nil // 认不出的形状不让整行作废
+	}
+	e.message = strings.TrimSpace(obj.Message)
+	if json.Unmarshal(obj.Info, &e.info) != nil {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(obj.Info, &m) == nil && len(m) > 0 {
+			e.info = slices.Sorted(maps.Keys(m))[0]
+		}
+	}
+	return nil
+}
+
+// text 是给人看的出错说明；类别（例如 server_overloaded）能看出是额度或容量问题而说明里看不出时，附在后面，让失败归类认得出。
+func (e codexEventError) text() string {
+	if e.message == "" {
+		return e.info
+	}
+	if e.info != "" && !agentQuotaLike(e.message) && agentQuotaLike(e.info) {
+		return e.message + " (" + e.info + ")"
+	}
+	return e.message
+}
+
+func agentQuotaLike(s string) bool {
+	f := sessionproto.ClassifyAgentFailure(s)
+	return f != nil && f.Kind == "quota"
 }
 
 func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codexRolloutScan) {
@@ -1162,6 +1211,10 @@ func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codex
 	case "turn_context":
 		applyCodexScanTurnContext(rl.Payload, st)
 	case "event_msg":
+		if act, ok := parseSubAgentActivity(rl.Payload); ok {
+			applyCodexSubAgentActivity(act, lineNo, tsMs, st)
+			return
+		}
 		consumedOnly = applyCodexScanEventMsg(rl.Payload, rl.Timestamp, lineNo, tsMs, st)
 	case "response_item":
 		consumedOnly = applyCodexResponseItem(codexDir, rl, lineNo, tsMs, st)
@@ -1223,6 +1276,13 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 			st.lastUserTs = tsMs
 		}
 	case "task_complete":
+		if errText := ev.Error.text(); errText != "" {
+			st.inTurn = false
+			st.failed = true
+			st.completed = false
+			st.errorText = errText
+			return false
+		}
 		st.inTurn = false
 		st.completed = true
 		st.aborted = false
@@ -1253,12 +1313,12 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 		st.inTurn = false
 		st.failed = true
 		st.completed = false
-		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), strings.TrimSpace(ev.Error), strings.TrimSpace(ev.Reason), "turn failed")
+		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), ev.Error.text(), strings.TrimSpace(ev.Reason), "turn failed")
 	case "turn_failed", "task_failed":
 		st.inTurn = false
 		st.failed = true
 		st.completed = false
-		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), strings.TrimSpace(ev.Error), strings.TrimSpace(ev.Reason), "turn failed")
+		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), ev.Error.text(), strings.TrimSpace(ev.Reason), "turn failed")
 	}
 	return false
 }
@@ -1302,6 +1362,24 @@ func updateCodexSendStamp(dst *map[string]codexParentStamp, target string, stamp
 	}
 	if prev, ok := (*dst)[key]; !ok || isNewerCodexStamp(stamp, prev) {
 		(*dst)[key] = stamp
+	}
+}
+
+// applyCodexSubAgentActivity 记下新格式父会话里的 SubAgentActivity：调用与子会话的对应，以及父会话看到的子代理终态
+// （completed、interrupted；与实时桥 codexbridge 的口径一致）。子会话自己的记录没写到终态（进程被杀、应用退出）时靠它收尾。
+func applyCodexSubAgentActivity(act subAgentActivity, lineNo, tsMs int64, st *codexRolloutScan) {
+	st.threads.record(act)
+	kind := ""
+	switch act.kind {
+	case "completed":
+		kind = "completed"
+	case "interrupted":
+		kind = "stopped"
+	case "failed", "errored":
+		kind = "failed"
+	}
+	if kind != "" {
+		recordCodexChildTerminal(st, act.threadID, codexParentTermSignal{tsMs: tsMs, lineNo: lineNo, kind: kind})
 	}
 }
 
@@ -1356,9 +1434,13 @@ func applyCodexToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int
 	case isSendInputToolName(ri.Name):
 		target, body := extractSendInputArgs(in)
 		stamp := codexParentStamp{tsMs: tsMs, lineNo: lineNo}
+		// 新格式 send_message 的 target 是任务名而不是子会话 ID，要等输出或 SubAgentActivity 给出 ID
+		byID := IsSessionID(target)
 		if target != "" {
+			// 不是 ID 时先按名字记（之后按标签对上节点），拿到 ID 后再按 ID 补记一次
 			updateCodexSendStamp(&st.sendStamps, target, stamp)
-		} else {
+		}
+		if !byID {
 			if st.pendingSendStamps == nil {
 				st.pendingSendStamps = map[string]codexParentStamp{}
 			}
@@ -1377,7 +1459,7 @@ func applyCodexToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int
 			tsMs:      tsMs,
 			timeStr:   timeStr,
 		})
-		if target == "" {
+		if !byID {
 			st.pendingSends[callID] = idx
 		}
 	case isWaitAgentToolName(ri.Name):
@@ -1407,7 +1489,7 @@ func applyCodexToolOutput(codexDir string, ri responseItemPayload, lineNo, tsMs 
 	var resolvedDone bool
 	resolveChildID := func() string {
 		if !resolvedDone {
-			resolvedCID = extractChildThreadID(codexDir, outText)
+			resolvedCID = st.threads.childOf(codexDir, callID, outText)
 			resolvedDone = true
 		}
 		return resolvedCID
@@ -1429,7 +1511,7 @@ func applyCodexToolOutput(codexDir string, ri responseItemPayload, lineNo, tsMs 
 	}
 	if idx, ok := st.pendingSends[callID]; ok {
 		delete(st.pendingSends, callID)
-		if idx >= 0 && idx < len(st.sends) && st.sends[idx].target == "" {
+		if idx >= 0 && idx < len(st.sends) && !IsSessionID(st.sends[idx].target) {
 			if cid := resolveChildID(); cid != "" {
 				st.sends[idx].target = cid
 			}
@@ -1829,6 +1911,7 @@ type codexMsgLookup struct {
 	lastAnswerTime string
 	pendingSend    *sessionproto.AgentTreeMessageContent
 	pendingSendID  string
+	threads        subAgentThreads
 }
 
 func newCodexMsgLookup(codexDir, nodeID, messageID string) codexMsgLookup {
@@ -1892,6 +1975,7 @@ func (lk *codexMsgLookup) inspectRaw(raw []byte, lineNo int64) (sessionproto.Age
 	tsMs := parseTimestampMillis(rl.Timestamp)
 	switch rl.Type {
 	case "event_msg":
+		lk.threads.observe(rl.Payload)
 		lk.inspectEventMsg(rl.Payload, rl.Timestamp, tsMs)
 	case "response_item":
 		return lk.inspectResponseItem(rl.Payload, rl.Timestamp, lineNo, tsMs)
@@ -1921,7 +2005,7 @@ func (lk *codexMsgLookup) inspectResponseItem(payload json.RawMessage, timeStr s
 		return lk.inspectToolCall(ri, timeStr, lineNo, tsMs)
 	case "function_call_output", "custom_tool_call_output":
 		if lk.pendingSend != nil && ri.CallID == lk.pendingSendID {
-			if cid := extractChildThreadID(lk.codexDir, decodeToolOutput(ri.Output)); cid != "" {
+			if cid := lk.threads.childOf(lk.codexDir, ri.CallID, decodeToolOutput(ri.Output)); cid != "" {
 				lk.pendingSend.ToID = cid
 			}
 			return *lk.pendingSend, true
@@ -1964,7 +2048,7 @@ func (lk *codexMsgLookup) inspectToolCall(ri responseItemPayload, timeStr string
 			Timestamp: tsMs,
 			Time:      timeStr,
 		}
-		if target != "" {
+		if IsSessionID(target) {
 			return res, true
 		}
 		lk.pendingSend = &res

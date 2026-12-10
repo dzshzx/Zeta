@@ -123,7 +123,7 @@ func TestEntryTableHub(t *testing.T) {
 			checkEntries(t, st, nodes, st.BackgroundStatus(true, 0), want)
 		})
 	}
-	for _, tool := range []string{"claude", "agy"} {
+	for _, tool := range []string{"claude", "codex", "agy"} {
 		tree, nodes := loadTreeFixture(t, tool+"-failed")
 		t.Run("有失败且空闲/"+tool, func(t *testing.T) {
 			st := State{Process: true, AgentTree: tree}
@@ -225,7 +225,7 @@ func mustJSON(t *testing.T, v any) string {
 // 底栏模型按钮按图标键绘制：三种工具真实快照里出现的模型都要落到各自的图标，不落到 generic。
 func TestEntryTableModelIconFromFixtures(t *testing.T) {
 	want := map[string]string{"claude": "claude.", "codex": "codex.", "agy": "agy."}
-	for _, name := range []string{"claude-parallel-running", "claude-failed", "codex-parallel-running", "agy-parallel-running", "agy-failed"} {
+	for _, name := range []string{"claude-parallel-running", "claude-failed", "codex-parallel-running", "codex-failed", "agy-parallel-running", "agy-failed"} {
 		_, nodes := loadTreeFixture(t, name)
 		tool, _, _ := strings.Cut(name, "-")
 		for _, n := range nodes {

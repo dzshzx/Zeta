@@ -255,6 +255,7 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 type timelineBuilder struct {
 	tl              *Timeline
 	codexDir        string
+	threads         subAgentThreads
 	seq             int
 	currentModel    string
 	currentEffort   string
@@ -339,6 +340,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			Raw:       json.RawMessage(`{"type":"system","subtype":"compact_boundary"}`),
 		})
 	case "event_msg":
+		b.threads.observe(rl.Payload)
 		b.consumeTokenCount(rl.Payload)
 	case "response_item":
 		b.consumeResponseItem(ts, rl.Payload)
@@ -461,7 +463,7 @@ func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
 		var res *transcript.ToolUseResult
 		if spec, ok := b.pendingSubagent[callID]; ok {
 			delete(b.pendingSubagent, callID)
-			if childID := extractChildThreadID(b.codexDir, outText); childID != "" {
+			if childID := b.threads.childOf(b.codexDir, callID, outText); childID != "" {
 				res = &transcript.ToolUseResult{AgentID: childID}
 				b.tl.subagentCalls = append(b.tl.subagentCalls, subagentCallRecord{
 					callID:  callID,
