@@ -12,8 +12,9 @@ func TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty(t *testing.T) {
 	dc := newDeltaClient(t, c)
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed)
+	waitModelCatalogReady(t, c, changed, id, "")
 	dc.pull(t, c)
 
 	l := d.Chat(id)
