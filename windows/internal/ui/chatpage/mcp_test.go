@@ -284,6 +284,21 @@ func hasMenuItem(all []ui.AccessInfo, name string) bool {
 	return slices.ContainsFunc(all, func(a ui.AccessInfo) bool { return a.Role == ui.RoleMenuItem && a.Name == name })
 }
 
+func findMenuItem(all []ui.AccessInfo, name string) (ui.AccessInfo, bool) {
+	for _, a := range all {
+		if a.Role == ui.RoleMenuItem && a.Name == name {
+			return a, true
+		}
+	}
+	return ui.AccessInfo{}, false
+}
+
+func (f *chatFixture) openLaunchDialog(t *testing.T) {
+	t.Helper()
+	f.click(t, "对话操作")
+	f.clickMenuItem(t, "启动项")
+}
+
 // Claude 新对话也有启动项（位于右上角对话操作菜单）：标题是 Claude Code 的，没有终端沙箱，保存只发子代理和附加目录；Claude 不看沙箱。
 func TestLaunchOptionsForClaude(t *testing.T) {
 	f := newChatFixture(t)
@@ -291,19 +306,19 @@ func TestLaunchOptionsForClaude(t *testing.T) {
 	f.push(`"sandbox":true`) // Claude 对话不看它
 	// 输入栏不再放启动项胶囊
 	f.notSee(t, "启动项")
-	if f.app.launchSet(f.app.pane) {
-		t.Fatal("Claude 对话不应将 sandbox 计为已设启动项")
-	}
 	f.click(t, "对话操作")
-	if !hasMenuItem(f.tt.AccessAll(), "启动项") {
-		t.Fatalf("新对话右上角菜单缺少启动项：%q", f.tt.Texts())
+	if it, ok := findMenuItem(f.tt.AccessAll(), "启动项"); !ok || it.Checked {
+		t.Fatalf("Claude 仅设 sandbox 时启动项不应打勾：ok=%v item=%+v", ok, it)
 	}
-	f.clickRole(t, ui.RoleMenuItem, "启动项")
+	f.clickMenuItem(t, "启动项")
 	f.see(t, "Claude Code 启动选项", "--agent", "--add-dir")
 	f.notSee(t, "终端沙箱", "Antigravity 启动选项")
 	f.tt.Type("code-reviewer") // 打开即聚焦 --agent，直接输入并 Enter 保存
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
+	if !f.tt.Focused("对话操作") {
+		t.Fatal("关闭启动项弹窗后焦点未恢复到「对话操作」按钮")
+	}
 	if got := f.sent("conv.set_agent"); len(got) != 1 || !strings.Contains(got[0], `"value":"code-reviewer"`) {
 		t.Fatalf("conv.set_agent：%v", got)
 	}
@@ -311,9 +326,12 @@ func TestLaunchOptionsForClaude(t *testing.T) {
 		t.Fatalf("Claude 对话发了 conv.set_sandbox：%v", got)
 	}
 	f.push(`"agent":"code-reviewer"`)
-	if !f.app.launchSet(f.app.pane) {
-		t.Fatal("设了 agent 后 launchSet 应为 true")
+	f.click(t, "对话操作")
+	if it, ok := findMenuItem(f.tt.AccessAll(), "启动项"); !ok || !it.Checked {
+		t.Fatalf("设了 agent 后菜单中启动项应打勾：ok=%v item=%+v", ok, it)
 	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
 	// 对话开始后右上角菜单不再显示启动项
 	f.push(`"session":"s9","process":true`)
 	f.click(t, "对话操作")
@@ -328,8 +346,7 @@ func TestLaunchOptionsForAntigravity(t *testing.T) {
 	f.newChat(t)
 	f.push(`"harness":"agy"`)
 	f.notSee(t, "启动项")
-	f.click(t, "对话操作")
-	f.clickRole(t, ui.RoleMenuItem, "启动项")
+	f.openLaunchDialog(t)
 	f.see(t, "Antigravity 启动选项", "终端沙箱")
 	f.clickRole(t, ui.RoleSwitch, "终端沙箱")
 	f.click(t, "保存")
@@ -337,8 +354,9 @@ func TestLaunchOptionsForAntigravity(t *testing.T) {
 		t.Fatalf("conv.set_sandbox：%v", got)
 	}
 	f.push(`"sandbox":true`)
-	if !f.app.launchSet(f.app.pane) {
-		t.Fatal("Antigravity 开了 sandbox 后 launchSet 应为 true")
+	f.click(t, "对话操作")
+	if it, ok := findMenuItem(f.tt.AccessAll(), "启动项"); !ok || !it.Checked {
+		t.Fatalf("Antigravity 开了 sandbox 后菜单中启动项应打勾：ok=%v item=%+v", ok, it)
 	}
 }
 
@@ -369,8 +387,7 @@ func init() {
 	chatScenes["launch-claude"] = func(t *testing.T, f *chatFixture) {
 		f.newChat(t)
 		f.push(`"agent":"code-reviewer","extra_dirs":["~/workspace/shared-lib","/srv/data"]`)
-		f.click(t, "对话操作")
-		f.clickRole(t, ui.RoleMenuItem, "启动项")
+		f.openLaunchDialog(t)
 	}
 }
 

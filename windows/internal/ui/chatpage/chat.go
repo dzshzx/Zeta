@@ -411,7 +411,7 @@ func (a *Page) harness(p *chatPane) sessionproto.HarnessInfo {
 	return Harness(a.hub, backend, p.tool())
 }
 
-// canSwitchHarness 报告当前是否处于尚未开始的新对话，可在输入栏切换 CLI 工具。
+// canSwitchHarness 报告当前是否处于尚未开始的新对话，可在输入栏切换 CLI 工具并在顶栏菜单编辑启动项。
 func (p *chatPane) canSwitchHarness() bool {
 	return p != nil && p.src != nil && p.src.Conv != nil && emptyChat(p) && p.state.CanSwitchHarness() && p.src.Conv.CanSwitchHarness()
 }
@@ -445,26 +445,36 @@ const (
 
 // chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
 func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
-	if p.src.Conv == nil {
+	if p.src.Conv == nil || a.hub.Off(p.src.Backend) {
 		return
 	}
 	ui.Box(c).Absolute().Top((headerHeight - chatMenuSize) / 2).Right(widget.EndInset(c, chatMenuInset)).Children(func() {
+		var trigger ui.Element
 		widget.MenuButton(c, func(t ui.Element) {
+			trigger = t
 			widget.IconButtonOf(c, t, widget.IconMore, locales.ChatActions())
 		}, func(m *widget.Menu) {
 			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
 				a.shell.NewChat()
 			}
 			if p.state.CanEnd() && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
+				trigger.Focus()
 				a.endChat(p, false)
 			}
 			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 				p.find.open, p.find.focus = true, true
 			}
-			if p.canSwitchHarness() && m.Add(widget.Entry{Icon: widget.IconSettings, Label: locales.ComposerLaunch(), On: a.launchSet(p)}) {
+			if p.canSwitchHarness() && m.Add(widget.Entry{
+				Icon:     widget.IconSettings,
+				Label:    locales.ComposerLaunch(),
+				On:       a.launchSet(p),
+				Disabled: !p.connected || p.src.CwdProblem != nil,
+			}) {
+				trigger.Focus()
 				a.openLaunch(p)
 			}
 			if a.harness(p).Caps.MCPPanel && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
+				trigger.Focus()
 				a.openMCP(p)
 			}
 			if n := len(p.state.Artifacts); n > 0 && m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}) {

@@ -28,10 +28,14 @@ func MenuButton(c *ui.Context, trigger func(t ui.Element), build func(m *Menu)) 
 }
 
 // Item 加一项，返回这一次是不是选了它（选了菜单就关上）。
-func (m *Menu) Item(label string) bool { return m.item(label, m.parts.Item(), false) }
+func (m *Menu) Item(label string) bool {
+	return m.entry(Entry{Label: label}, m.parts.Item())
+}
 
 // Choice 加单选的一项：on 时右边打勾。返回这一次是不是选了它。
-func (m *Menu) Choice(label string, on bool) bool { return m.item(label, m.parts.RadioItem(on), on) }
+func (m *Menu) Choice(label string, on bool) bool {
+	return m.entry(Entry{Label: label, On: on}, m.parts.RadioItem(on))
+}
 
 // Separator 加一条分隔线。
 func (m *Menu) Separator() {
@@ -84,11 +88,10 @@ type Entry struct {
 // Add 加一项，返回这一次是不是选了它。
 func (m *Menu) Add(e Entry) bool {
 	it := m.parts.Item().Disabled(e.Disabled)
-	return m.entry(e, it, e.On)
-}
-
-func (m *Menu) item(label string, it ui.Element, on bool) bool {
-	return m.entry(Entry{Label: label}, it, on)
+	if e.On {
+		it.Checked(true)
+	}
+	return m.entry(e, it)
 }
 
 func (m *Menu) styleItem(it ui.Element, disabled bool) ui.Element {
@@ -103,7 +106,7 @@ func (m *Menu) styleItem(it ui.Element, disabled bool) ui.Element {
 	return Surface{Shape: ShapePopup.Inner(4), Fill: fill}.Paint(it)
 }
 
-func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
+func (m *Menu) entry(e Entry, it ui.Element) bool {
 	c := m.c
 	k := Of(c)
 	m.styleItem(it.Label(e.Label).Padding(5, 10), e.Disabled)
@@ -119,7 +122,7 @@ func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 		if e.Shortcut != "" {
 			ui.Text(c, e.Shortcut).FontSize(SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
 		}
-		if on {
+		if e.On {
 			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary).Shrink(0)
 		}
 	})

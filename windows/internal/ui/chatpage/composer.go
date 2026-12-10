@@ -49,6 +49,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 }
 
 func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
+	var spec chat.ModelMenuSpec
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 			if ready {
@@ -63,13 +64,15 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 				if p.canSwitchHarness() {
 					a.harnessMenu(c, p)
 				}
-				spec := a.modelMenu(c, p)
+				spec = a.modelMenu(c, p)
 				a.effortMenu(c, p, spec)
 				a.hostLoadChip(c, p)
-				a.usageButton(c, p, spec)
 			}
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if p.src.Conv != nil {
+				a.usageButton(c, p, spec)
+			}
 			if p.state.Busy {
 				widget.StopButton(c, locales.CommonStop()).OnClick(func() {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) })
