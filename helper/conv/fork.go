@@ -40,6 +40,9 @@ func (c *Conversation) forkCutDone(p *process) {
 // deliver 把消息交给进程。分支的第一条消息要先在新进程里剪掉原会话的后几轮，剪成了再交；没剪成时消息放回输入框。
 func (c *Conversation) deliver(p *process, m *outgoing) {
 	if !c.forkPending() || c.fork.cut == "" {
+		if c.forkPending() && c.fork.cut == "" {
+			c.forkCutDone(p)
+		}
 		c.transmit(p, m)
 		return
 	}

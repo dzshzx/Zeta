@@ -89,8 +89,9 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	busyMode := m.resolvedBusyMode()
 	clearCmd := isClearCommand(text, m.Images, m.Files)
 	if wasBusy && clearCmd {
-		// /clear 覆盖此前暂扣在会话层、尚未写入进程的排队消息
+		// /clear 覆盖此前暂扣在会话层、尚未写入进程的排队消息，并清掉可能指向已丢弃项的插话标记
 		c.dropHeldQueued()
+		c.steeringUUID = ""
 		busyMode = sessionproto.BusySendAfterStep
 	}
 	out := c.stage(text, m.Images, m.Files, busyMode)
@@ -211,8 +212,8 @@ func (c *Conversation) stage(text string, images []Image, files []string, waitMo
 		c.queued = append(c.queued, m)
 	} else {
 		m.item = c.r.AddUser(text, m.inlineImages(), files, m.uuid)
+		c.interruptRequested = false
 	}
-	c.interruptRequested = false
 	c.status = locales.Msg{}
 	// 回答进行中排队的也算有动静（setBusy 只管一轮开始）
 	c.lastActivity = c.deps.now()
@@ -242,6 +243,7 @@ func (c *Conversation) dropHeldQueued() {
 			kept = append(kept, m)
 		}
 	}
+	clear(c.queued[len(kept):])
 	c.queued = kept
 }
 
@@ -294,19 +296,26 @@ func (c *Conversation) interrupt() {
 	if p == nil || !c.busy || c.rewind != nil {
 		return
 	}
-	kept := c.queued[:0]
-	for _, m := range c.queued {
-		if !m.delivered {
+	if len(c.queued) > 0 && !c.queued[0].delivered {
+		// 全部排队项均尚未投递给子进程，直接按原 FIFO 顺序退回输入框
+		for _, m := range c.queued {
 			c.recalled = merge(c.recalled, m)
-			continue
 		}
-		kept = append(kept, m)
-		c.recalling[m.sendUUID()] = true
-		if c.canCancelQueued(m) {
-			p.request(control("cancel_async_message", "message_uuid", m.sendUUID()), nil)
+		clear(c.queued)
+		c.queued = nil
+	} else {
+		// 队头已投递时保留队列顺序：已投递项逐条发 cancel_async_message 并在回执或 handleResult 按序退回，
+		// 排在后面的暂扣项留在 c.queued 尾部由 handleResult 紧随其后按原序退回。
+		for _, m := range c.queued {
+			if !m.delivered {
+				continue
+			}
+			c.recalling[m.sendUUID()] = true
+			if c.canCancelQueued(m) {
+				p.request(control("cancel_async_message", "message_uuid", m.sendUUID()), nil)
+			}
 		}
 	}
-	c.queued = kept
 	c.steeringUUID = ""
 	c.interruptRequested = true
 	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
@@ -356,6 +365,7 @@ func (c *Conversation) steer() {
 		if c.canCancelQueued(m) {
 			p.request(control("cancel_async_message", "message_uuid", oldWire), nil)
 		}
+		m.staleWireUUIDs = append(m.staleWireUUIDs, oldWire)
 		m.delivered = false
 		m.wireUUID = newUUID()
 	}

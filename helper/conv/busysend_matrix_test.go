@@ -184,4 +184,79 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 			t.Fatalf("init 后仍应保持 can_cancel=false：%v", qAfter)
 		}
 	})
+
+	t.Run("followup_during_inflight_steer_preserves_interrupt_flag", func(t *testing.T) {
+		h, c, l := openBusy(t, engines[0])
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "先打断", "busy_mode": "interrupt"})
+		// 旧轮 result 未返回前再追加一条消息，不得抹掉 interruptRequested
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "再补一句", "busy_mode": "after_turn"})
+		h.feed(c, l, resultOK)
+		if !slices.Contains(h.texts(1), "notice:已打断，先处理插话") {
+			t.Fatalf("旧轮结束应保留打断提示：%v", h.texts(1))
+		}
+		if !slices.Contains(h.texts(1), "user:先打断") {
+			t.Fatalf("应启动第一条插话：%v", h.texts(1))
+		}
+	})
+
+	t.Run("inflight_started_for_rotated_wire_uuid_dedups_and_keeps_steering_for_tail", func(t *testing.T) {
+		h, c, l := openBusy(t, engines[0])
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "单步一", "busy_mode": "after_step"})
+		oldWire := l.lines("user")[1]["uuid"].(string)
+		// 触发 steer（轮换 wireUUID）并追加第二条 interrupt 消息
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "打断二", "busy_mode": "interrupt"})
+		// 模拟旧 wireUUID 的 started 恰好在途到达：单步一应正常入流且不再重复重发；打断二仍保留为待启动新轮
+		h.feed(c, l, lifecycle(oldWire, "started"), resultOK)
+		got := h.texts(1)
+		if count := countText(got, "user:单步一"); count != 1 {
+			t.Fatalf("单步一不应重复发送，实际出现 %d 次：%v", count, got)
+		}
+		if !slices.Contains(got, "user:打断二") {
+			t.Fatalf("打断二应在旧轮结束后自动发出，而非被退回：%v", got)
+		}
+	})
+
+	t.Run("shell_finish_clears_steering_state_before_next_turn", func(t *testing.T) {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "!sleep 5"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.settle(c)
+		cmdID := l.lines("bash_command")[0]["uuid"].(string)
+		h.feed(c, l, lifecycle(cmdID, "started"))
+
+		// ! 命令运行期间发 interrupt 模式消息
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "命令后问一句", "busy_mode": "interrupt"})
+		h.feed(c, l, lifecycle(cmdID, "completed"))
+		// 下一轮正常收尾不应残留 steering=true 或误插 noticeSteered
+		if h.state(1, "steering") != false {
+			t.Fatal("finishShell 启动新轮前应清零 steering")
+		}
+		h.feed(c, l, initLine("s1"), resultOK)
+		if ts := h.client(1).turns; ts[len(ts)-1]["outcome"] != "done" {
+			t.Fatalf("新轮正常结束应为 done，实际 %v", ts[len(ts)-1])
+		}
+	})
+
+	t.Run("stop_recalls_mixed_delivered_and_held_queue_in_fifo_order", func(t *testing.T) {
+		h, c, l := openBusy(t, engines[1]) // codex: delivered after_step 不可单条撤回
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一条", "busy_mode": "after_step"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二条", "busy_mode": "after_turn"})
+		h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
+		h.feed(c, l, resultOK)
+		recalled := h.call(1, "conv.take_recalled", map[string]any{"conv": "a"}).(*messageView)
+		if recalled == nil || recalled.Text != "第一条\n第二条" {
+			t.Fatalf("停止退回顺序应保持 FIFO（第一条\\n第二条），实际 %v", recalled)
+		}
+	})
+}
+
+func countText(list []string, target string) int {
+	n := 0
+	for _, s := range list {
+		if s == target {
+			n++
+		}
+	}
+	return n
 }

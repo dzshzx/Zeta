@@ -558,10 +558,10 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		}
 		return false
 	}
-	i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.sendUUID() == id })
 	switch {
 	case lf.StartsTurn(false):
 		c.startTurn()
+		i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.matchesStartUUID(id) })
 		if i < 0 {
 			return false
 		}
@@ -575,6 +575,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		}
 		return true
 	case lf.State == "cancelled":
+		i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.sendUUID() == id })
 		if i < 0 {
 			return false
 		}
@@ -594,8 +595,16 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 }
 
 func (c *Conversation) clearSteeringIfDone(id string) {
-	if len(c.queued) == 0 || id == c.steeringUUID {
+	if len(c.queued) == 0 {
 		c.steeringUUID = ""
+		return
+	}
+	if id == c.steeringUUID {
+		if c.interruptRequested {
+			c.steeringUUID = c.queued[0].uuid
+		} else {
+			c.steeringUUID = ""
+		}
 	}
 }
 
@@ -642,12 +651,18 @@ func (c *Conversation) finishShell() {
 	}
 	if len(c.queued) > 0 {
 		if !c.queued[0].delivered {
+			if c.interruptRequested && c.steeringUUID != "" {
+				c.r.AddNoticeMsg(locales.M("noticeSteered"), false)
+			}
+			c.interruptRequested = false
+			c.steeringUUID = ""
 			c.startNextQueuedTurn()
 		}
 		return
 	}
 	c.busy = false
 	c.interruptRequested = false
+	c.steeringUUID = ""
 	c.r.FinishTurnAt(false, c.deps.now())
 	c.changed()
 }

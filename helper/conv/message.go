@@ -41,14 +41,15 @@ func orderImages(images []Image, files []string) []Image {
 
 // outgoing 是一条要发给引擎的用户消息：回答进行中时先排队（queued），按发送时机交给进程。
 type outgoing struct {
-	uuid      string
-	wireUUID  string // 实际写入进程 stdin 的 uuid；打断重发时换新值，避免 Claude Code 按 uuid 去重
-	text      string
-	images    []Image
-	files     []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
-	item      *transcript.Item
-	waitMode  sessionproto.BusySendMode
-	delivered bool // 是否已写入进程 stdin
+	uuid           string
+	wireUUID       string   // 实际写入进程 stdin 的 uuid；打断重发时换新值，避免 Claude Code 按 uuid 去重
+	staleWireUUIDs []string // 打断重发轮换前的旧 wireUUID；仅用于匹配已在途的 command_lifecycle/started 防止重复发送
+	text           string
+	images         []Image
+	files          []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
+	item           *transcript.Item
+	waitMode       sessionproto.BusySendMode
+	delivered      bool // 是否已写入进程 stdin
 }
 
 func (m *outgoing) sendUUID() string {
@@ -56,6 +57,10 @@ func (m *outgoing) sendUUID() string {
 		return m.wireUUID
 	}
 	return m.uuid
+}
+
+func (m *outgoing) matchesStartUUID(id string) bool {
+	return m.sendUUID() == id || slices.Contains(m.staleWireUUIDs, id)
 }
 
 func (m *outgoing) view() messageView {

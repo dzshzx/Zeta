@@ -341,9 +341,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		b.reviveSubagentOnSendMessage(callID, tr)
 	}
 	ts.AdvanceMsg()
-	if !ts.hasRunningTool() && len(b.pendingStepSteers) > 0 {
-		b.flushPendingStepSteersLocked()
-	}
+	b.flushHandedOffStepSteersLocked(ts)
 }
 
 func (b *bridge) emitBackgroundTasksChanged() {
