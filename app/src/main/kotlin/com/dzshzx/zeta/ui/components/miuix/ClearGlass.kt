@@ -122,20 +122,18 @@ object ClearGlass {
     /** 底部面板与弹层玻璃材质，直接对齐 Miuix `GlassBottomSheetDefaults.material()`。 */
     @Composable fun panelMaterial(): GlassMaterial = GlassBottomSheetDefaults.material()
 
-    /** 无法启用实时柔光着色器时，底部面板的实底回退色。 */
-    @Composable
-    @ReadOnlyComposable
-    fun panelFallbackColor(): Color = GlassBottomSheetDefaults.containerColor()
+    /** 无法启用实时柔光着色器或无背景可采样时，底部面板与对话框的实底回退色（对齐侧栏底板以与 `paneCardColor` 拉开明暗层次）。 */
+    @Composable @ReadOnlyComposable fun panelFallbackColor(): Color = paneBaseColor()
 
     /**
-     * 玻璃面板内的分组卡片底色：实时柔光开启时复用 Miuix `GlassCardDefaults.color()`，无背景或不支持着色器时使用 `surfaceContainer`
-     * 保持卡片边界清晰。
+     * 玻璃面板内的分组卡片底色：可实时采样玻璃背景时复用 Miuix `GlassCardDefaults.color()`；无背景、关闭毛玻璃或不支持着色器时改用
+     * [paneCardColor]，与 [panelFallbackColor] 保持清晰的深浅层次。
      */
     @Composable
     @ReadOnlyComposable
     fun panelCardColor(): Color =
-        if (LocalMiuixBlurEnabled.current && isRuntimeShaderSupported()) GlassCardDefaults.color()
-        else MiuixTheme.colorScheme.surfaceContainer
+        if (canSampleGlass(LocalPageBackdrop.current)) GlassCardDefaults.color()
+        else paneCardColor()
 
     /**
      * 弹出菜单外观：直接对齐 Miuix `GlassPopupDefaults.visuals()`（60dp `popupViewGlass` + `Small` 描边 + 柔和投影）。
@@ -215,8 +213,8 @@ private class PreDimmedBackdrop(
 
 /**
  * 柔光玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），固定走 `shading = false` 降采样模糊管线、官方磨砂叠色、[stroke] 与
- * [shadow]；[backdrop] 为 null 或处于玻璃面板内（[LocalOnGlassPanel]）时退回
- * [fallback]（未给时用默认按钮填充色），避免玻璃套玻璃穿透外层模糊。
+ * [shadow]；[backdrop] 为 null、关闭毛玻璃、运行期不支持着色器或处于玻璃面板内（[LocalOnGlassPanel]）时退回
+ * [fallback]（未给时用默认按钮填充色），避免玻璃套玻璃穿透外层模糊或漏走回退样式。
  */
 @Composable
 fun Modifier.clearGlass(
@@ -228,14 +226,14 @@ fun Modifier.clearGlass(
     shadow: GlassShadow? = ClearGlass.shadow(),
     fallback: (@Composable () -> Modifier)? = null,
 ): Modifier {
-    val onFallback = backdrop == null || LocalOnGlassPanel.current
-    if (onFallback && fallback != null) return then(fallback())
-    val resolvedEdge = edgeShape ?: remember(shape) { glassOutlineShape(shape) }
-    if (onFallback) {
+    val sampled = if (LocalOnGlassPanel.current) null else ClearGlass.sampleBackdrop(backdrop)
+    if (sampled == null) {
+        if (fallback != null) return then(fallback())
+        val resolvedEdge = edgeShape ?: remember(shape) { glassOutlineShape(shape) }
         return background(GlassTopAppBarDefaults.buttonFill(), resolvedEdge)
     }
     return glassPanel(
-        backdrop = backdrop,
+        backdrop = sampled,
         shape = shape,
         material = material,
         stroke = stroke,
@@ -284,10 +282,9 @@ fun Modifier.clearGlassCapsule(
     when {
         LocalOnGlassPanel.current ->
             background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
-        backdrop == null || !ClearGlass.canSampleGlass(backdrop) ->
-            background(
+        !ClearGlass.canSampleGlass(backdrop) ->
+            restingCapsuleSurface(
                 fallbackFill.takeOrElse { GlassTopAppBarDefaults.buttonFill() },
-                CircleShape,
             )
         LocalInGlassTopBar.current && !LocalGlassBarFloating.current ->
             restingCapsuleSurface(
@@ -405,9 +402,6 @@ fun ClearGlassButton(
     ) {
         Box(Modifier.matchParentSize().clearGlassCapsule(backdrop))
         Box(Modifier.matchParentSize().clip(CircleShape).indication(interaction, pressIndication))
-        if (holdDownState && active) {
-            Box(Modifier.matchParentSize().background(pressedOverlay, CircleShape))
-        }
         content()
     }
 }

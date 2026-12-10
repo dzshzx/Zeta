@@ -104,7 +104,7 @@ fun PageDialog(
     content: @Composable () -> Unit,
 ) {
     val backdrop = LocalPageBackdrop.current
-    val fallbackColor = GlassDialogDefaults.containerColor()
+    val fallbackColor = ClearGlass.panelFallbackColor()
     val material = GlassDialogDefaults.material()
     val stroke = GlassDialogDefaults.stroke()
     val sampled = ClearGlass.sampleBackdrop(backdrop)

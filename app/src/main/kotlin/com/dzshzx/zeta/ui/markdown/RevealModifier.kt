@@ -191,7 +191,7 @@ private class RevealNode(
         val edge =
             when {
                 shownEnd > lineStart -> layout.getHorizontalPosition(shownEnd, true)
-                rtl -> layout.getLineRight(line)
+                rtl -> size.width
                 else -> 0f
             }
         clipShown(top, bottom, edge, rtl)

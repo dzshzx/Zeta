@@ -109,7 +109,7 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
 
 private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Sheet)
 
-/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的 32dp 连续曲率轮廓，与底部面板、对话框一致并与液态玻璃轮廓重合。 */
+/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的 32dp 连续曲率轮廓，与底部面板、对话框一致并与柔光玻璃轮廓重合。 */
 val ChatPanelShape: Shape = glassOutlineShape(ChatPanelGlassShape)
 
 /** 聊天底栏输入浮岛与查找栏共享内边距：水平 14dp 与 32dp 外壳减 14dp 得到 18dp（36dp 底栏圆钮半径）同心，垂直 12dp 保持单行无截断。 */
@@ -136,7 +136,7 @@ fun Modifier.glassFloatSurface(
     )
 }
 
-/** 输入区浮在聊天列表上的液态玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
+/** 输入区浮在聊天列表上的柔光玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
 @Composable
 fun Modifier.chatPanelSurface(
     glassShape: GlassShape = ChatPanelGlassShape,

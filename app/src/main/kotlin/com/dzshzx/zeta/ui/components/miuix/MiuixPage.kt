@@ -29,6 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -91,7 +94,12 @@ fun MiuixPageScaffold(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (imeShown) 0.dp else navBottom
     Scaffold(
-        modifier = modifier.fillMaxSize().trackBlurInteraction(interaction).then(imePadding),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .trackBlurInteraction(interaction)
+                .imeInsetBackground(windowFocused)
+                .then(imePadding),
         containerColor = Color.Transparent,
         topBar = {
             MiuixPageTopBar(
@@ -135,6 +143,25 @@ fun MiuixPageScaffold(
                     }
                 PageBlurHost(pageBackdrop) { content(scope) }
             }
+        }
+    }
+}
+
+/** 在底层被遮挡停绘时仅对软键盘覆盖的底部条带补铺底色，避免悬浮/分屏或透明键盘露出裸窗口底而增加日常整屏重绘。 */
+@Composable
+private fun Modifier.imeInsetBackground(enabled: Boolean): Modifier {
+    if (!enabled) return this
+    val imeInsets = WindowInsets.ime
+    val surfaceColor = MiuixTheme.colorScheme.surface
+    return drawBehind {
+        val imePx = imeInsets.getBottom(this).toFloat()
+        if (imePx > 0f) {
+            val h = imePx.coerceAtMost(size.height)
+            drawRect(
+                color = surfaceColor,
+                topLeft = Offset(0f, size.height - h),
+                size = Size(size.width, h),
+            )
         }
     }
 }
