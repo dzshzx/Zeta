@@ -74,6 +74,7 @@ type Core struct {
 	queue    []job
 	wake     chan struct{}
 	closed   bool
+	closing  atomic.Bool
 	stopOnce sync.Once
 	loopDone chan struct{}
 
@@ -244,18 +245,29 @@ func (c *Core) Now() time.Time {
 }
 
 // DropAll 在核心 goroutine 上触发断开直连并把经 Debian 主连接清理排入底层回收器，
-// 在循环外等待清理完成后，再恢复已停止的订阅与前台失败对话（避免与异步 ControlMaster 清理竞态，也不影响 Close）。
+// 在循环外等待清理完成后，再恢复已停止的订阅与前台失败对话（避免与异步 ControlMaster 清理竞态，也不在 Close 期间泄漏新订阅）。
 func (c *Core) DropAll() {
+	if c.closing.Load() {
+		return
+	}
 	c.Do(c.hub.DropAll)
 	if w, ok := c.conn.(interface{ WaitCleanup() }); ok {
 		w.WaitCleanup()
 	}
-	c.Do(c.hub.RecoverDeadLinks)
+	if c.closing.Load() {
+		return
+	}
+	c.Do(func() {
+		if !c.closing.Load() {
+			c.hub.RecoverDeadLinks()
+		}
+	})
 }
 
 // Close 优雅关闭核心：关闭当前对话、断开连接、停止核心循环并等待底层回收器与草稿写盘收尾，幂等安全。
 func (c *Core) Close() {
 	c.stopOnce.Do(func() {
+		c.closing.Store(true)
 		c.dirPickers.closeAll()
 		c.Do(func() {
 			c.hub.CloseChat()

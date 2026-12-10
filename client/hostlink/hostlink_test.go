@@ -425,6 +425,37 @@ func TestServeRetryInitialRetriesUntilConnected(t *testing.T) {
 	}
 }
 
+func TestServeRetriesOnceWhenKickedDuringInitialConnect(t *testing.T) {
+	b := newBox(t)
+	ev := newEvents()
+	firstAttemptEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var opens atomic.Int32
+	s := StartServe(ServeOptions{
+		Open: func(context.Context) (*sshlink.Process, error) {
+			if opens.Add(1) == 1 {
+				close(firstAttemptEntered)
+				<-releaseFirst
+				return nil, errors.New("old network failed")
+			}
+			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":1}'; cat`)
+		},
+		Message: func(string, []byte) {},
+		Problem: ev.problem,
+		Backoff: func(int) time.Duration { return time.Hour },
+	})
+	defer s.Close()
+	<-firstAttemptEntered
+	s.Kick()
+	close(releaseFirst)
+	ev.waitFor(t, "connected after kick during initial connect", func() bool {
+		return len(ev.problems) >= 2 && ev.problems[len(ev.problems)-1] == ""
+	})
+	if got := opens.Load(); got != 2 {
+		t.Fatalf("首拨途中收到 Kick 应在新网络重拨一次，opens=%d problems=%q", got, ev.problems)
+	}
+}
+
 func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	b := newBox(t)
 	// 假的 serve：打招呼，把收到的请求记进文件

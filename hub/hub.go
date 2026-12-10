@@ -381,14 +381,14 @@ func (h *Hub) DropAll() {
 }
 
 // RecoverDeadLinks 在网络切换清理完成后恢复已停止的会话列表订阅并重试前台失败对话：
-// 仍在退避存活的 Serve 已由 DropAll 的 KickRemote 唤醒，不重复拆建。主线程上调用。
+// 仍在退避存活的 Serve 已由 DropAll 的 KickRemote 唤醒，不重复拆建；若真实 Serve 已 Ended，即便异步 Problem 尚未落盘也立即重建。主线程上调用。
 func (h *Hub) RecoverDeadLinks() {
 	if h.started {
 		for _, id := range h.Listed() {
 			if !h.shouldWatchHost(id) || !h.Usable(id) {
 				continue
 			}
-			if w, live := h.watches[id]; live && (h.problems[id] == nil || watchAlive(w)) {
+			if !watchNeedsRebuild(h.watches[id], h.problems[id] != nil) {
 				continue
 			}
 			h.unwatch(id)
@@ -398,11 +398,14 @@ func (h *Hub) RecoverDeadLinks() {
 	h.reopenFailedForeground("")
 }
 
-func watchAlive(w io.Closer) bool {
-	if s, ok := w.(interface{ Ended() bool }); ok {
-		return !s.Ended()
+func watchNeedsRebuild(w io.Closer, hasProblem bool) bool {
+	if w == nil {
+		return true
 	}
-	return false
+	if s, ok := w.(interface{ Ended() bool }); ok {
+		return s.Ended()
+	}
+	return hasProblem
 }
 
 func (h *Hub) clearLocal() {

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -81,6 +82,7 @@ type Serve struct {
 	writing sync.Mutex           // 写请求时拿着（不和 mu 合用：写卡住时 Close 不跟着卡）
 	stop    chan struct{}
 	kick    chan struct{} // 网络切换或恢复时唤醒退避等待并重置 attempt
+	kickSeq atomic.Uint64 // Kick 调用序号：首拨 connectOnce 途中收到 Kick 时在旧网络退出后再新试一轮
 	// loopDone 在连、读、重连的 goroutine 退出时关掉：回调都在它上面调，关掉以后不会再有回调
 	loopDone chan struct{}
 }
@@ -120,6 +122,7 @@ func (s *Serve) tag() string {
 
 // Kick 立刻打断重连退避并重置退避计数（换网或网络恢复后调用）；已连着或已关闭时无副作用。
 func (s *Serve) Kick() {
+	s.kickSeq.Add(1)
 	select {
 	case s.kick <- struct{}{}:
 	default:
@@ -397,6 +400,7 @@ func (s *Serve) loop() {
 			}
 		}
 		log.Printf("host: serve[%s] dial attempt=%d", s.tag(), attempt)
+		kicksBefore := s.kickSeq.Load()
 		connected, why := s.connectOnce()
 		if s.isClosed() {
 			return
@@ -404,8 +408,13 @@ func (s *Serve) loop() {
 		log.Printf("host: serve[%s] disconnected connected=%v why=%s", s.tag(), connected, why)
 		s.notifyProblem(why)
 		everConnected = everConnected || connected
-		// 一次都没连上（地址不对、设备关着）：未开启 RetryInitial 时报了原因就停，等调用方下次要时再新建
+		// 一次都没连上（地址不对、设备关着）：未开启 RetryInitial 时，若首拨途中收到网络切换 Kick 则在新网络上立即重拨一轮，否则报了原因就停
 		if !everConnected && !s.opts.RetryInitial {
+			if s.kickSeq.Load() != kicksBefore {
+				s.drainKick()
+				attempt = 0
+				continue
+			}
 			s.end(why)
 			return
 		}

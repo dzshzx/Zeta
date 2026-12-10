@@ -68,14 +68,28 @@ func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 		t.Fatal("Retain 不应清空历史连通端点记录")
 	}
 
-	// OpenBulk 即便对已连通端点也必须快速失败（RetryInitial=false），避免主机离线时阻塞至超时
+	// 自动选钥模式首次连通记下 key=""，随后 SetHostMatchedKey 回填 keyID 仍视为同端点；再改到另一把显式密钥才失效
+	autoHost := sshlink.Host{ID: "r-auto", Via: sshlink.ViaDirect, Target: "u@box:22", Key: "", HostKey: "hk1"}
+	d.markConnected(autoHost)
+	resolved := autoHost
+	resolved.Key = "k-matched"
+	if !d.hasConnected(resolved) {
+		t.Fatal("自动选钥首次回填 keyID 后应仍命中已连通端点")
+	}
+
+	// OpenChat 与 OpenBulk 即便对已连通端点也必须快速失败（RetryInitial=false），避免复用连接的目录/搜索/大块请求在主机离线时阻塞至超时
 	b := newBox(t)
 	b.server.Close()
-	bulkDevices := &Devices{Links: b.links}
-	bulkDevices.markConnected(b.host)
-	link := bulkDevices.OpenBulk(b.host)
-	defer link.Close()
-	if _, err := link.Call(context.Background(), "sessions.image", nil); err == nil {
+	offlineDevices := &Devices{Links: b.links}
+	offlineDevices.markConnected(b.host)
+	chatLink := offlineDevices.OpenChat(b.host, func([]byte) {}, nil, func(string) {})
+	defer chatLink.Close()
+	if _, err := chatLink.Call(context.Background(), "files.ls", nil); err == nil {
+		t.Fatal("离线主机上的 OpenChat.Call 应立即失败")
+	}
+	bulkLink := offlineDevices.OpenBulk(b.host)
+	defer bulkLink.Close()
+	if _, err := bulkLink.Call(context.Background(), "sessions.image", nil); err == nil {
 		t.Fatal("离线主机上的 OpenBulk.Call 应立即失败")
 	}
 }
