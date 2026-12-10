@@ -13,7 +13,7 @@ import (
 func agyChat(t *testing.T, allowAll string) *chatFixture {
 	t.Helper()
 	f := newChatFixture(t)
-	f.showTurn(t, false)
+	f.showTurn(t)
 	f.push(`"harness":"agy","reported_model":"gemini-4-neon","mode":{"user":"","process":"auto"},"allow_all":` + allowAll)
 	f.link().Took()
 	return f

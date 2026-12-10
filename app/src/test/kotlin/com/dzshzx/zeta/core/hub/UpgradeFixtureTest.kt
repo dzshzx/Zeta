@@ -27,8 +27,7 @@ import org.junit.Test
 /**
  * 从上一个正式版（v0.7.35）升上来：它的测试版在手机上存下的数据（hub/settings/testdata/upgrade-v0.7.35，来历见那里 Go 测试的
  * UpgradeFixture）照原样放进应用的数据目录，现在的应用和真的 `zeta-hub` 读得出 Android 自己的设置（zeta.xml：Linux 环境、
- * 屏幕常亮）、设备清单、本机的自定义名称、归中枢的设置、常用指令和草稿，设置首页上的设备列表和外观照着画。置顶记在 Debian 里 核心的文件中，由 helper 的 Go 测试读。借截图测试的
- * Robolectric 环境，不出图。
+ * 屏幕常亮）、设备清单、本机的自定义名称、归中枢的设置、常用指令和草稿，设置首页上的设备列表和外观照着画。置顶记在 Debian 里 核心的文件中，由 helper 的 Go 测试读。
  */
 class UpgradeFixtureTest : ComposeUiTest() {
     private val fixture = File("../hub/settings/testdata/upgrade-v0.7.35")

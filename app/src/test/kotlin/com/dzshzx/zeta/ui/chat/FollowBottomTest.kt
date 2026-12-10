@@ -34,14 +34,13 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.chatTurns
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 贴底跟随（[FollowBottom]）：聊天页一开始就跟，子代理查看页拉到底才跟；往上拖就停，恢复后接着跟。借截图测试的 Robolectric 环境，不出图。 */
+/** 贴底跟随（[FollowBottom]）：聊天页一开始就跟，子代理查看页拉到底才跟；往上拖就停，恢复后接着跟。 */
 class FollowBottomTest : ComposeUiTest() {
     private lateinit var list: LazyListState
     private lateinit var follow: FollowBottom

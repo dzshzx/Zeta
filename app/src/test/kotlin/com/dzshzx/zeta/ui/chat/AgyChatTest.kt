@@ -12,9 +12,9 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.PaneShot
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.pane.TestSessionPane
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -79,7 +79,7 @@ class AgyChatTest : ComposeUiTest() {
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme(windowBackdrop = false) {
-                    PaneShot(sessions = sessions)
+                    TestSessionPane(sessions = sessions)
                 }
             }
         }

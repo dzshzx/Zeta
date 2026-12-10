@@ -9,17 +9,17 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.testPicture
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.testPicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 全屏看图的双指缩放：张开放大，捏拢缩小。借截图测试的 Robolectric 环境，不出图。 */
+/** 全屏看图的双指缩放：张开放大，捏拢缩小。 */
 class ImageZoomTest : ComposeUiTest() {
     private fun zoom(): String =
         compose
@@ -56,7 +56,7 @@ class ImageZoomTest : ComposeUiTest() {
             listOf(
                 InlineImage(
                     "zoom:1",
-                    testPicture(800, 600, 0xFF3D7BF7.toInt(), "1").substringAfter(";base64,"),
+                    cachedZoomImageBase64,
                 ),
             )
         compose.setContent {
@@ -109,5 +109,11 @@ class ImageZoomTest : ComposeUiTest() {
         val small = scale()
         pinch(300f, 300f / small * 0.98f)
         assertEquals("松手时离原大不到 5% 该落回原大（缩放前 $small）", Strings.chatZoomActual(), zoom())
+    }
+
+    private companion object {
+        val cachedZoomImageBase64: String by lazy {
+            testPicture(800, 600, 0xFF3D7BF7.toInt(), "1").substringAfter(";base64,")
+        }
     }
 }

@@ -35,7 +35,7 @@ func newFixture(t *testing.T) *fixture {
 	app := newTestApp(t, h, sync, sync)
 	app.now = func() time.Time { return now }
 	h.Start()
-	return &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, 1280, 860)}
+	return &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, 860)}
 }
 
 // withHosts 先加好名叫 names 的几台。
@@ -252,7 +252,7 @@ func TestCheckingFindsAChangedHostKey(t *testing.T) {
 
 func TestRemovingADevice(t *testing.T) {
 	f := newFixture(t)
-	f.tt.SetSize(1280, 1800) // 删除设备在设备页最下面
+	f.tt.SetSize(uitest.WindowWidth, 1800) // 删除设备在设备页最下面
 	hosts := f.withHosts(t, "box", "lab")
 	f.app.device = hosts[0].ID
 	f.app.open(pageDevice)

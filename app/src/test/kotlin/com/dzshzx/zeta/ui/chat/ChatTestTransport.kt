@@ -1,10 +1,13 @@
 package com.dzshzx.zeta.ui.chat
 
+import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.DraftFile
 import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.wire.DraftFileWire
 import com.dzshzx.zeta.core.hub.wire.DraftImageWire
@@ -129,5 +132,13 @@ internal fun fullItemsChange(itemsJson: String): JsonArray = buildJsonArray {
             put("full", true)
             put("items", Json.parseToJsonElement(itemsJson).jsonArray)
         },
+    )
+}
+
+/** 每轮一条提问、一段几行的回答。 */
+internal fun chatTurns(prefix: String, range: IntRange): List<ChatItem> = range.flatMap { t ->
+    listOf(
+        UserItem("$prefix-u$t", "第 $t 轮的提问", uuid = "u$t"),
+        AnswerItem("$prefix-a$t", "第 $t 轮的回答。\n\n- 第一点\n- 第二点\n- 第三点", streaming = false),
     )
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/redact"
 	"github.com/dzshzx/Zeta/hub/runlog"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -25,12 +26,6 @@ import (
 func openDiag(t *testing.T, f *settingsFixture) {
 	t.Helper()
 	f.withHosts(t, "box")
-	showDiag(t, f)
-}
-
-// showDiag 是 openDiag 加好设备以后的几步。
-func showDiag(t *testing.T, f *settingsFixture) {
-	t.Helper()
 	f.ensureServe(t)
 	f.click(t, "设置")
 	if _, err := f.serve.Call(context.Background(), "diag.files", nil); err != nil {
@@ -191,7 +186,7 @@ func withRunLog(t *testing.T, f *settingsFixture) (*runlog.Log, string) {
 func TestDiagnosticsRunLog(t *testing.T) {
 	f := newSettingsFixture(t)
 	l, dir := withRunLog(t, f)
-	f.tt.SetSize(1280, 1400)
+	f.tt.SetSize(uitest.WindowWidth, 1400)
 	openDiag(t, f)
 	// 清单上：运行日志一行（共几条、几条警告，右边几条出错），环境一组
 	f.see(t, "运行日志", "查看运行日志", "共 3 条，1 条警告", "1 条错误", "环境", "Zeta 版本", "0.8.0（80）", "界面缩放", "100%")

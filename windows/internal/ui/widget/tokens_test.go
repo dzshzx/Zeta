@@ -52,14 +52,12 @@ func TestTokensAndWidgets(t *testing.T) {
 }
 
 func testListSwitchAndCheckRows(t *testing.T) {
-	on, checked, changes, clicks := false, true, 0, 0
+	on, clicks := false, 0
 	tt := ui.NewTester(func(c *ui.Context) {
 		widget.HeaderSubtitle(c, "Title", "Subtitle", nil, nil)
 		widget.Group(c, "Group", "Foot", func(l *widget.List) {
-			if l.SwitchRow("sw", "Auto Save", "Save on exit", &on, false) {
-				changes++
-			}
-			l.CheckRow("ck", "Option A", "Enabled", checked, func() { clicks++ })
+			l.SwitchRow("sw", "Auto Save", "Save on exit", &on, false)
+			l.CheckRow("ck", "Option A", "Enabled", true, func() { clicks++ })
 		})
 	}, 600, 320)
 	tt.Frame()
@@ -74,7 +72,6 @@ func testListSwitchAndCheckRows(t *testing.T) {
 	if sw, ok := tt.AccessByRole(ui.RoleSwitch, "Auto Save"); !ok || sw.Checked {
 		t.Fatalf("SwitchRow 无障碍状态异常: ok=%v checked=%v", ok, sw.Checked)
 	}
-	_ = changes
 }
 
 func testProgressBarAccess(t *testing.T) {

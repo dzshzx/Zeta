@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -22,18 +23,13 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.chatTurns
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.openChatFind
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 长对话往上翻：更早的一页接上来时正看着的那条不动；打开查找栏就去载剩下的，读不成时查找栏里说明。借截图测试的 Robolectric 环境，不出图； “更早的记录”那行的样子见
- * EarlierHistoryShots。
- */
+/** 长对话往上翻：更早的一页接上来时正看着的那条不动；打开查找栏就去载剩下的，读不成时查找栏里说明。 */
 class EarlierHistoryTest : ComposeUiTest() {
     /** 打开查找栏就去载更早的记录；读不成时停下，查找栏里说明没查到的部分。 */
     @Test
@@ -60,7 +56,7 @@ class EarlierHistoryTest : ComposeUiTest() {
         compose.setContent { Chat(runtime) }
         settle()
         assertEquals(EarlierState.Idle, conversation.earlierState)
-        compose.openChatFind()
+        openChatFind()
         // 读不成，状态从 Idle 变成可以重试的失败
         awaitMain { conversation.earlierState is EarlierState.Failed }
         val failed = conversation.earlierState as EarlierState.Failed
@@ -164,5 +160,11 @@ class EarlierHistoryTest : ComposeUiTest() {
             )
             conversation.setEarlierState(EarlierState.Idle)
         }
+    }
+
+    /** 从顶栏的「更多」菜单打开查找栏，复用基类菜单展开与空闲等待节奏。 */
+    private fun openChatFind() {
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.componentsMore()))
+        compose.tap(Strings.chatFindInChat())
     }
 }

@@ -48,11 +48,6 @@ const sampleBoostPushJSON = `{"type":"conv.agent_tree","conv":"w1","sessionId":"
 		{"id":"m4","nodeId":"dc-1","fromId":"system","fromLabel":"系统","toId":"dc-1","toLabel":"DeepCoder","kind":"error","preview":"Imp-1 在执行边界测试时退出：go test 检测到空指针解引用，请派发新一轮修复。","truncated":false,"time":"14:55:22"}
 	]}`
 
-func (f *chatFixture) pushAgentTree(payload string) {
-	f.link().Push(payload)
-	f.tt.Frame()
-}
-
 // 仅存在 /boost 执行树（含已被 AgentTree.Roots 覆盖的 DeepCoder 任务）时：
 // 右侧详情轨自动展开并一步直达看板，侧栏不重复计数；结束后/历史会话收起右轨，手动展开可看到已结束态并直达复盘。
 func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
@@ -73,7 +68,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("直接进看板应订阅 conv.agent_tree：%v", got)
 	}
-	f.pushAgentTree(sampleBoostPushJSON)
+	f.pushEvent(sampleBoostPushJSON)
 	f.see(t, "多代理执行树可视化改造", "总览与阶段（4）", "汇报与交接（4）", "编码")
 
 	// Esc 返回聊天页并退订 conv.agent_tree。
@@ -207,7 +202,7 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,` + sampleBoostStateJSON)
 	f.click(t, "查看多代理执行树")
-	f.pushAgentTree(sampleBoostPushJSON)
+	f.pushEvent(sampleBoostPushJSON)
 
 	// Tab 1「总览与阶段」：告警横幅、协调调度、第 1 轮、第 2 轮、阶段标签、模型与步数。
 	f.see(t,
@@ -268,7 +263,7 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 
 	// 切回总览并推送读盘失败（stale=true）：显示错误提示并保留已有数据。
 	f.click(t, "总览与阶段（4）")
-	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"readError":"disk busy","stale":true,
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"readError":"disk busy","stale":true,
 		"nodes":[{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"多代理执行树可视化改造","label":"DeepCoder","status":"waiting"}],
 		"messages":[]}`)
 	f.see(t, "读取最新数据失败，当前显示上次快照：disk busy", "多代理执行树可视化改造")
@@ -280,7 +275,7 @@ func TestAgentTreeGenericTreeMode(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,"key":"k-tree","agent_tree":{"totalNodes":3,"activeCount":1,"roots":[{"id":"r1","typeName":"research","role":"调研协议层","label":"Research-1","status":"waiting"},{"id":"r3","typeName":"worker","role":"最新修复任务","label":"Worker-3","status":"running"}]}`)
 	f.click(t, "查看多代理执行树")
-	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":3,"activeCount":1,"totalMessages":0,
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":3,"activeCount":1,"totalMessages":0,
 		"nodes":[
 			{"id":"r1","parentId":"s1","depth":1,"typeName":"research","role":"调研协议层","label":"Research-1","model":"claude-sonnet-4-5","status":"waiting","steps":5,"spawnStepIndex":10,"startedAt":1000},
 			{"id":"r3","parentId":"s1","depth":1,"typeName":"worker","role":"最新修复任务","label":"Worker-3","model":"claude-sonnet-4-5","status":"running","steps":2,"spawnStepIndex":50,"startedAt":5000},
@@ -308,7 +303,7 @@ func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,"key":"k-mix","agent_tree":{"totalNodes":4,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepInvestigator","role":"旧调查","label":"DeepInvestigator","status":"completed"},{"id":"gen-1","typeName":"worker","role":"后续修复任务","label":"Worker-New","status":"running"}]}`)
 	f.click(t, "查看多代理执行树")
-	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":4,"activeCount":1,"totalMessages":0,
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":4,"activeCount":1,"totalMessages":0,
 		"nodes":[
 			{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepInvestigator","role":"旧调查","label":"DeepInvestigator","status":"completed","steps":18,"spawnStepIndex":10,"startedAt":1000},
 			{"id":"l0-1","parentId":"dc-1","depth":2,"typeName":"DeepInvestigatorWorkerL0","role":"首轮排查","label":"L0","status":"completed","steps":50,"spawnStepIndex":2,"startedAt":1100},

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,7 +43,7 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 	tt := newTester(ch, 800, 400, false)
 	tt.Frame()
 	const summary = "已完成 30 个步骤"
-	mustClick(t, tt, summary)
+	uitest.Click(t, tt, summary)
 	tt.Scroll(350, 240, 0, 550)
 	tt.Frame()
 	// 展开态整行摘要吸顶停留在 ch.Top 处，不再叠加右上角独立「收起」按钮。
@@ -81,7 +82,7 @@ func TestWorkGroupExpands(t *testing.T) {
 			t.Errorf("折叠时没露出 %s 的改动", name)
 		}
 	}
-	mustClick(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "已完成 5 个步骤")
 	for _, title := range []string{"思考已完成 · 用时 4 秒", "读取 config.go", "跑配置包的测试", "编辑 config.go", "写入 env.go", "读取 screenshot.png"} {
 		if !tt.HasText(title) {
 			t.Errorf("展开后没有 %q：%q", title, tt.Texts())
@@ -102,17 +103,17 @@ func TestWorkGroupExpands(t *testing.T) {
 	if tt.HasText("config_test.go:12: port = 0, want 8080") {
 		t.Error("没点开就显示了结果")
 	}
-	mustClick(t, tt, "跑配置包的测试")
+	uitest.Click(t, tt, "跑配置包的测试")
 	if !tt.HasText("go test ./config/...") || !tt.HasText("config_test.go:12: port = 0, want 8080") {
 		t.Errorf("点开一步没看到命令和结果：%q", tt.Texts())
 	}
 	// 思考点开是 Markdown
-	mustClick(t, tt, "思考已完成 · 用时 4 秒")
+	uitest.Click(t, tt, "思考已完成 · 用时 4 秒")
 	if !tt.HasText("config.go") || !tt.HasText("现在怎么读配置") {
 		t.Errorf("点开思考没看到内容：%q", tt.Texts())
 	}
 	// 再点摘要收起
-	mustClick(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "已完成 5 个步骤")
 	if tt.HasText("跑配置包的测试") {
 		t.Error("收起后各步还在")
 	}
@@ -133,8 +134,8 @@ func TestRunningGroupAndSubagent(t *testing.T) {
 	if !tt.HasText(title) {
 		t.Fatalf("在跑的一组没有说明在做什么：%q", tt.Texts())
 	}
-	mustClick(t, tt, title)
-	mustClick(t, tt, "子代理：检查其他读取配置的地方")
+	uitest.Click(t, tt, title)
+	uitest.Click(t, tt, "子代理：检查其他读取配置的地方")
 	if !slices.Equal(opened, []string{"t7"}) {
 		t.Errorf("点子代理那一步：%q", opened)
 	}
@@ -149,7 +150,7 @@ func TestEditStepShowsDiff(t *testing.T) {
 	ch.SetItems(demoItems(t))
 	tt := newTester(ch, 900, 3000, false)
 	settleImages(ch, tt)
-	mustClick(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "已完成 5 个步骤")
 	if !tt.HasText("编辑 config.go") || !tt.HasText("+5") || !tt.HasText("−1") {
 		t.Fatalf("改文件那一步没有增删行数：%q", tt.Texts())
 	}
@@ -157,12 +158,12 @@ func TestEditStepShowsDiff(t *testing.T) {
 	if _, ok := tt.Access(line); ok {
 		t.Error("对比默认该收着")
 	}
-	mustClick(t, tt, "编辑 config.go")
+	uitest.Click(t, tt, "编辑 config.go")
 	added, ok := tt.Access(line)
 	if !ok || added.Role != ui.RoleInsertion {
 		t.Errorf("展开后对比里没有加上的行：%+v %v", added, ok)
 	}
-	mustClick(t, tt, "编辑 config.go")
+	uitest.Click(t, tt, "编辑 config.go")
 	if *ch.open["edit:t3"] {
 		t.Error("再点标题没收起")
 	}
@@ -191,11 +192,11 @@ func TestCollapsedChangeCardFolds(t *testing.T) {
 	if diffShown() {
 		t.Error("卡片默认该收成一行")
 	}
-	mustClick(t, tt, "编辑 file0.go")
+	uitest.Click(t, tt, "编辑 file0.go")
 	if !diffShown() {
 		t.Errorf("点了标题没展开：%q", tt.Texts())
 	}
-	mustClick(t, tt, "编辑 file0.go")
+	uitest.Click(t, tt, "编辑 file0.go")
 	if diffShown() {
 		t.Error("再点没收起")
 	}
@@ -213,7 +214,7 @@ func TestCollapsedChangesLimit(t *testing.T) {
 			t.Errorf("%s 露出：%v，应为 %v", name, !want, want)
 		}
 	}
-	mustClick(t, tt, "还有 2 处改动，展开查看")
+	uitest.Click(t, tt, "还有 2 处改动，展开查看")
 	if !*ch.open["work:w"] || !tt.HasText("编辑 file4.go") {
 		t.Errorf("点「还有」没展开整组：%q", tt.Texts())
 	}
@@ -248,15 +249,15 @@ func TestLongChangeExpands(t *testing.T) {
 	if shows("line A") {
 		t.Error("卡片默认该收成一行")
 	}
-	mustClick(t, tt, "写入 big.txt")
+	uitest.Click(t, tt, "写入 big.txt")
 	if !shows("line L") || shows("line M") {
 		t.Errorf("预览该只露前 %d 行", previewLines)
 	}
-	mustClick(t, tt, "展开全部改动 · 共 30 行")
+	uitest.Click(t, tt, "展开全部改动 · 共 30 行")
 	if !tt.HasText("收起") || !shows("line M") {
 		t.Errorf("展开后：%q", tt.Texts())
 	}
-	mustClick(t, tt, "收起")
+	uitest.Click(t, tt, "收起")
 	if shows("line M") {
 		t.Error("收起后还是全部")
 	}
@@ -268,7 +269,7 @@ func TestCopyAnswer(t *testing.T) {
 	ch.SetItems(demoItems(t))
 	tt := newTester(ch, 900, 3000, false)
 	settleImages(ch, tt)
-	mustClick(t, tt, "复制")
+	uitest.Click(t, tt, "复制")
 	if tt.Clipboard() != demoAnswer {
 		t.Errorf("复制到的是 %q", tt.Clipboard())
 	}
@@ -338,8 +339,8 @@ func TestExpandedStepFollowsSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
 	tt := newTester(ch, 900, 3000, false)
-	mustClick(t, tt, "已完成 5 个步骤")
-	mustClick(t, tt, "跑配置包的测试")
+	uitest.Click(t, tt, "已完成 5 个步骤")
+	uitest.Click(t, tt, "跑配置包的测试")
 	tt.Frame()
 	shows := func(part string) bool {
 		return slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, part) })
@@ -462,13 +463,13 @@ func TestEarlierRowClick(t *testing.T) {
 	loads := 0
 	ch.LoadEarlier = func() { loads++ }
 	tt := newTester(ch, 700, 900, false)
-	mustClick(t, tt, "载入更早的 7 条记录")
+	uitest.Click(t, tt, "载入更早的 7 条记录")
 	if loads != 1 {
 		t.Fatalf("点了载入 %d 次", loads)
 	}
 	ch.Earlier = Earlier{Skipped: 7, Failed: "连接断开了", Retry: true}
 	tt.Frame()
-	mustClick(t, tt, "连接断开了，点击重试")
+	uitest.Click(t, tt, "连接断开了，点击重试")
 	if loads != 2 {
 		t.Errorf("点重试后载入 %d 次", loads)
 	}
@@ -532,7 +533,7 @@ func TestImageWithoutLoader(t *testing.T) {
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"Read","status":"success",
 		"input":{"file_path":"/a.png"},"result":"","images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"},{"kind":"inline","key":"k","data":"不是base64"}]}]}]`))
 	tt := newTester(ch, 700, 900, false)
-	mustClick(t, tt, "读取 a.png")
+	uitest.Click(t, tt, "读取 a.png")
 	settleImages(ch, tt)
 	n := 0
 	for _, s := range tt.Texts() {
@@ -598,7 +599,7 @@ func TestAnswerLinksAndImages(t *testing.T) {
 		},
 	}})
 	tt := newTester(ch, 700, 600, false)
-	mustClick(t, tt, "文档")
+	uitest.Click(t, tt, "文档")
 	if !slices.Equal(opened, []string{"https://example.com/doc"}) {
 		t.Errorf("点链接：%q", opened)
 	}
@@ -688,7 +689,7 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 	}
 	unwrappedH := codeBox.Bounds.H
 
-	mustClick(t, tt, "自动折行")
+	uitest.Click(t, tt, "自动折行")
 	tt.Frame()
 	wrappedBox, ok := tt.Access("代码")
 	if !ok {
@@ -698,7 +699,7 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 		t.Errorf("开启代码折行后高度应变大：折行前 %v，折行后 %v", unwrappedH, wrappedBox.Bounds.H)
 	}
 
-	mustClick(t, tt, "取消折行")
+	uitest.Click(t, tt, "取消折行")
 	tt.Frame()
 	restoredBox, ok := tt.Access("代码")
 	if !ok {
@@ -708,7 +709,7 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 		t.Errorf("取消折行后高度应恢复：期望 %v，实际 %v", unwrappedH, restoredBox.Bounds.H)
 	}
 
-	mustClick(t, tt, "复制代码")
+	uitest.Click(t, tt, "复制代码")
 	if strings.TrimSpace(tt.Clipboard()) != longLine {
 		t.Errorf("复制的代码 = %q，期望 %q", tt.Clipboard(), longLine)
 	}
@@ -782,14 +783,14 @@ func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 	}})
 
 	tt := newTester(ch, 900, 800, false)
-	mustClick(t, tt, "正在处理第 2 步 · 运行一")
+	uitest.Click(t, tt, "正在处理第 2 步 · 运行一")
 	tt.Frame()
 	if !tt.HasText("运行一") || !tt.HasText("读取文件") {
 		t.Fatalf("步骤标题未显示：%q", tt.Texts())
 	}
 	// 运行中拿回空串时，变为完成后应允许重新拉取详情；先测报错重试与正常缓存。
 	setReply("", nil)
-	mustClick(t, tt, "运行一")
+	uitest.Click(t, tt, "运行一")
 	ch.detailPending.Wait()
 	tt.Frame()
 	if getCalls() != 1 {
@@ -826,7 +827,7 @@ func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 
 	// 失败后 2 秒内不重发，超过 2 秒后重试成功
 	setReply("", contextErr("timeout"))
-	mustClick(t, tt, "写入新文件")
+	uitest.Click(t, tt, "写入新文件")
 	ch.detailPending.Wait()
 	tt.Frame()
 	if getCalls() != 3 {
@@ -930,7 +931,7 @@ func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
 	if tt.HasText("已完成 1 个步骤") {
 		t.Fatalf("单步工作组不应展示父级摘要：%q", tt.Texts())
 	}
-	mustClick(t, tt, "跑第一步测试")
+	uitest.Click(t, tt, "跑第一步测试")
 	if !tt.HasText("go test ./...") {
 		t.Fatalf("展开单步后未看到命令详情：%q", tt.Texts())
 	}

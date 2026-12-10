@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -21,17 +22,19 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
+import com.dzshzx.zeta.phone.TouchMark
+import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.ComposeUiTest
-import com.dzshzx.zeta.ui.FakeOverlayFocus
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.NoCapsuleControls
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import kotlin.math.abs
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 展开的状态胶囊上有哪些按钮、胶囊摆在哪。借截图测试的 Robolectric 环境，不出图；胶囊的样子和外部入口那种见 CapsuleShots。 */
+/** 展开的状态胶囊上有哪些按钮、胶囊摆在哪。 */
 class StatusCapsuleTest : ComposeUiTest() {
     /** Zeta 里的对话展开后有“补充”和可点开的对话标题。 */
     @Test
@@ -206,5 +209,69 @@ class StatusCapsuleTest : ComposeUiTest() {
 
     private fun assertClose(expected: Dp, actual: Dp) {
         assertTrue("应是 $expected，实际 $actual", abs((expected - actual).value) <= 0.5f)
+    }
+
+    /** 状态胶囊测试用的假焦点：摆出某个阶段、哪一步、在想什么，按钮都不做事。 */
+    private class FakeOverlayFocus(
+        override val phase: OverlayPhase,
+        override val step: String,
+        override val thought: String,
+        override val screen: VirtualScreen? = null,
+        override val title: String = "整理相册里的截图",
+        override val inZeta: Boolean = true,
+    ) : OverlayFocus {
+        override val appName = "相册"
+        override val actingOnMain = false
+        override val userControlling = phase == OverlayPhase.CONTROLLING
+        override val touches: SharedFlow<TouchMark> = MutableSharedFlow()
+
+        override fun takeOver() = Unit
+
+        override fun resumeAuto() = Unit
+
+        override fun pause() = Unit
+
+        override fun resume() = Unit
+
+        override fun stop() = Unit
+
+        override fun supplement(text: String) = Unit
+
+        override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
+
+        override fun userSwipe(
+            startX: Float,
+            startY: Float,
+            endX: Float,
+            endY: Float,
+            durationMs: Int,
+        ) = Unit
+
+        override fun handoffToMain() = Unit
+
+        override fun openInZeta() = Unit
+    }
+
+    /** 胶囊的控制回调都不做事。 */
+    private object NoCapsuleControls : CapsuleControls {
+        override fun toggle() = Unit
+
+        override fun collapse() = Unit
+
+        override fun onCollapsedSettled() = Unit
+
+        override fun onExitSettled() = Unit
+
+        override fun setInputMode(enabled: Boolean) = Unit
+
+        override fun reportContentHeight(px: Int) = Unit
+
+        override fun onScreenChanged() = Unit
+
+        override fun takeOver() = Unit
+
+        override fun fullscreen(stage: Rect, frame: VirtualScreen.Frame?) = Unit
+
+        override fun openInZeta() = Unit
     }
 }

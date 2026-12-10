@@ -43,11 +43,6 @@ const sampleSwarmPushJSON = `{"type":"conv.swarm","conv":"w1","full":true,"id":"
 		{"seq":4,"agent":"beta","text":"@coordinator [done] beta-ok (ref #1)","time":"21:53","mentions":["coordinator"],"seqRefs":[1]}
 	]}`
 
-func (f *chatFixture) pushSwarm(payload string) {
-	f.link().Push(payload)
-	f.tt.Frame()
-}
-
 // 只有 swarm（无普通后台任务）时：侧栏计数纳入 WorkingCount；任务条显示工作数与告警并一步直达看板；
 // 后台任务面板顶部是可点击入口行，不再显示旧的静态成员列表，也不多画「暂无后台任务」空分组。
 func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
@@ -65,7 +60,7 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	if got := f.sent("conv.swarm"); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("直接进看板应订阅 conv.swarm：%v", got)
 	}
-	f.pushSwarm(sampleSwarmPushJSON)
+	f.pushEvent(sampleSwarmPushJSON)
 	f.see(t, "Sample Swarm", "总览与成员（4）", "消息板（4）")
 
 	// Esc 返回聊天页并取消订阅。
@@ -86,7 +81,7 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	if got := f.sent("conv.swarm"); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("后台任务页点入口应订阅 conv.swarm：%v", got)
 	}
-	f.pushSwarm(sampleSwarmPushJSON)
+	f.pushEvent(sampleSwarmPushJSON)
 	f.see(t, "目标与任务进度", "成员名册")
 }
 
@@ -118,7 +113,7 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "查看协同工作板")
-	f.pushSwarm(sampleSwarmPushJSON)
+	f.pushEvent(sampleSwarmPushJSON)
 
 	// 总览页内容：目标、任务线、告警条、成员名册。
 	f.see(t,
@@ -180,7 +175,7 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 	f.click(t, "查看协同工作板")
 
 	// 推送带省略区间的消息板（omitted=2，仅载入 #3、#4，#4 引用了省略区间里的 #1）；无非 main 频道。
-	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":4,"boardEpoch":1,"workingCount":1,"omitted":2,"total":4,"lastPostTime":"21:53",
 		"channels":[{"name":"main"}],
 		"members":[
@@ -227,7 +222,7 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 	}
 
 	// 推送包含非 main 频道与行内代码的更新：应出现频道筛选芯片并可按频道筛选，行内代码去掉反引号正常显示。
-	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":5,"boardEpoch":1,"omitted":0,"total":5,"lastPostTime":"21:54:09",
 		"channels":[{"name":"main"},{"name":"backend"}],
 		"members":[
@@ -250,7 +245,7 @@ func TestSwarmLocateSeqFailureShowsLocateError(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "查看协同工作板")
-	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":4,"boardEpoch":1,"omitted":2,"total":4,"lastPostTime":"21:53",
 		"members":[{"name":"alpha","role":"worker","status":"working"},{"name":"beta","role":"worker","status":"waiting"}],
 		"messages":[
@@ -279,7 +274,7 @@ func TestSwarmPendingScrollClearedByFilterAndFollow(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "查看协同工作板")
-	f.pushSwarm(sampleSwarmPushJSON)
+	f.pushEvent(sampleSwarmPushJSON)
 	f.click(t, "消息板（4）")
 	v := f.app.pane.pages.stack[0].swarm
 
@@ -309,11 +304,11 @@ func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	f.push(`"process":true,"swarm":{"title":"Cloud Swarm","remoteUnsupported":true,"backend":"cloud-vm","members":[]}`)
 	f.click(t, "展开会话详情")
 	f.click(t, "查看协同工作板")
-	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Cloud Swarm","backend":"cloud-vm","remoteUnsupported":true,"members":[],"messages":[]}`)
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Cloud Swarm","backend":"cloud-vm","remoteUnsupported":true,"members":[],"messages":[]}`)
 	f.see(t, "Cloud Swarm", "这个协同工作板的成员在远端环境 cloud-vm 上，Zeta 暂时只能查看本机的协同工作板")
 
 	// 读盘失败（stale=true）：显示错误提示同时保留成员数据。
-	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Sample Swarm","backend":"local",
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Sample Swarm","backend":"local",
 		"readError":"invalid json","stale":true,"members":[{"name":"alpha","role":"worker","status":"waiting","steps":4,"posts":1}],"messages":[]}`)
 	f.see(t, "读取最新数据失败，当前显示上次快照：invalid json", "alpha")
 }
@@ -329,7 +324,7 @@ func TestSwarmLoadEarlierAndFollowLatest(t *testing.T) {
 	for seq := 6; seq <= 30; seq++ {
 		msgs = append(msgs, `{"seq":`+strconv.Itoa(seq)+`,"agent":"alpha","text":"Message line `+strconv.Itoa(seq)+` with some extra body content to ensure scrolling.","time":"21:53"}`)
 	}
-	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":30,"boardEpoch":1,"omitted":5,"total":30,"lastPostTime":"21:53",
 		"members":[{"name":"alpha","role":"worker","status":"working"}],
 		"messages":[` + strings.Join(msgs, ",") + `]}`)
@@ -377,7 +372,7 @@ func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "查看协同工作板")
-	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":20,"boardEpoch":1,"omitted":0,"total":20,"lastPostTime":"21:53",
 		"members":[{"name":"alpha","role":"worker","status":"working"}],
 		"messages":[

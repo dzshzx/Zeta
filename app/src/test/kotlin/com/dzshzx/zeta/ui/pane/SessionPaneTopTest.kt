@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.ui
+package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performScrollToIndex
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.Calendar
@@ -18,7 +20,7 @@ import org.junit.Test
 
 /**
  * 侧栏列表停在最顶上时，后到的新会话插在上面也露出来：「全部设备」下各台主机的列表先后到，先到的那台只有较早的会话时， 列表的第一项是「更早」，另一台今天的会话随后插到它上面。
- * 用户往下翻过时不动，照旧停在原来看的那一项。不出图，合入前检查照跑。
+ * 用户往下翻过时不动，照旧停在原来看的那一项。
  */
 class SessionPaneTopTest : ComposeUiTest() {
     private val todayStart =
@@ -63,7 +65,7 @@ class SessionPaneTopTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                ProvideAppModules(runtime) { PaneShot(sessions) }
+                ProvideAppModules(runtime) { TestSessionPane(sessions) }
             }
         }
         settle()

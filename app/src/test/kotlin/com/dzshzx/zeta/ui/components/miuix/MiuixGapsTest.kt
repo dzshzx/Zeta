@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.ui
+package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

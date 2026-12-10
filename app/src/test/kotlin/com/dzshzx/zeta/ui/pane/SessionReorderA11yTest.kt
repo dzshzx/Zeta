@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.PaneShot
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
@@ -68,7 +67,7 @@ class SessionReorderA11yTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                ProvideAppModules(runtime) { PaneShot(runtime.sessionList.sessions) }
+                ProvideAppModules(runtime) { TestSessionPane(runtime.sessionList.sessions) }
             }
         }
         settle()

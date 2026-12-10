@@ -130,7 +130,7 @@ func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessag
 	app := newTestApp(t, h, run, post)
 	app.now = func() time.Time { return now }
 	h.Start()
-	f := &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, 1280, 1900)}
+	f := &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, 1900)}
 	x := f.withHosts(t, "box")[0]
 	return f, posts, x.ID
 }
