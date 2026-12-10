@@ -33,8 +33,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /** 展开的状态胶囊上有哪些按钮、胶囊摆在哪。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StatusCapsuleTest : ComposeUiTest() {
     /** Zeta 里的对话展开后有“补充”和可点开的对话标题。 */
     @Test
@@ -128,7 +130,7 @@ class StatusCapsuleTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
         val margin = CapsuleLayout.SIDE_MARGIN_DP.dp
 
         // 收起时点按区域是胶囊加两侧阴影边距
@@ -188,14 +190,14 @@ class StatusCapsuleTest : ComposeUiTest() {
             }
         compose.mainClock.autoAdvance = false
         compose.setContent { ZetaTheme(windowBackdrop = false) { StatusCapsule(state, controls) } }
-        settle(300)
+        advanceUi(300)
         compose.onNode(hasSetTextAction()).performTextInput("补充一句")
         compose.waitForIdle()
         compose.onNodeWithText(Strings.overlaySend()).performClick()
         // 80ms 尚未结束时再次点击发送
         compose.mainClock.advanceTimeBy(20)
         compose.onNodeWithText(Strings.overlaySend()).performClick()
-        settle(200)
+        advanceUi(200)
         assertEquals(listOf("补充一句"), sent)
     }
 

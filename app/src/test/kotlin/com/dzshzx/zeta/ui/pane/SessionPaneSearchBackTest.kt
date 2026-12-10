@@ -30,9 +30,11 @@ import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 侧栏搜索态按返回键的顺序与边界：展开且无上层页面时先清搜索再关侧栏；侧栏收起或上层有页时不偷吃返回键。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
     private val sessions =
         listOf(

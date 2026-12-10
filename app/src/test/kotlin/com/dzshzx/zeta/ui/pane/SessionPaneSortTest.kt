@@ -108,7 +108,7 @@ class SessionPaneSortTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
         return runtime
     }
 
@@ -146,7 +146,7 @@ class SessionPaneSortTest : ComposeUiTest() {
             compose.waitForIdle()
         }
         compose.onRoot().performTouchInput { if (commit) up() else cancel() }
-        settle()
+        advanceUi()
     }
 
     @Test
@@ -288,7 +288,7 @@ class SessionPaneSortTest : ComposeUiTest() {
     fun streamlinedContextMenuAndCopyLinkInMoreSubmenu() {
         show()
         compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
-        settle()
+        advanceUi()
         // 主菜单：置顶、选择、结束、归档 | 更多
         assertOrder(
             Strings.sidebarPin(),
@@ -340,7 +340,7 @@ class SessionPaneSortTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
         // 不渲染可见状态文字，通过读屏描述保留「等待确认」，且当前会话不降级为「回答中」
         compose.onNodeWithText(Strings.sidebarStatusWaiting()).assertDoesNotExist()
         compose.onNodeWithText(Strings.sidebarStatusAnswering()).assertDoesNotExist()

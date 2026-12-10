@@ -468,11 +468,11 @@ tasks.withType<Test>().configureEach {
         },
     )
     systemProperty("robolectric.offline", "true")
-    // Robolectric 的原生图形库经 System.load 载入，JDK 25 不加这一项会在每次测试时打一段警告
+    // Robolectric 的原生运行时（SDK 37 资源、SQLite 与 NATIVE 图形测试）经 System.load 载入，JDK 25 不加这一项会在每次测试时打一段警告
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     // 测试进程跑完一次测试就退出，按短命进程配：只用 C1 编译（省下 C2 的编译内存和一半代码缓存），用 Serial GC
-    // （省下 G1 约 70M 的记账结构），malloc 分配区限到 2 个（glibc 默认按核数开，Robolectric 原生图形库的本地内存
-    // 因此碎得厉害）。实测每个进程峰值从约 1.7G 降到约 1.1G，测试阶段没变慢
+    // （省下 G1 约 70M 的记账结构），malloc 分配区限到 2 个（glibc 默认按核数开，Robolectric 原生运行时的本地内存
+    // 因此碎得厉害）。ComposeUiTest 默认走 LEGACY 后，单个工作进程峰值约 0.8G–1.0G
     jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
     environment("MALLOC_ARENA_MAX", "2")
     // 内存耗尽时测试进程直接退出、测试算失败；不加时 OutOfMemoryError 可能只打死某个后台协程（比如 Compose 的重组），测试照样通过
@@ -506,7 +506,7 @@ tasks.withType<Test>().configureEach {
     // 卡死的测试（比如在长页面上 performScrollTo）到点就失败，不把检查和构建名额一直挂着。
     // 不用 JUnit 的单用例超时：它把测试挪到别的线程跑，Robolectric 要求在主线程上
     timeout.set(Duration.ofMinutes(10))
-    // 按测试类分到几个进程并行跑；每个进程峰值约 1.1G，算在单个构建的内存峰值里（tools/gradle 按这个峰值定同时构建数）
+    // 按测试类分到几个进程并行跑；每个进程峰值约 0.8G–1.0G，算在单个构建的内存峰值里（tools/gradle 按这个峰值定同时构建数）
     maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
 }
 

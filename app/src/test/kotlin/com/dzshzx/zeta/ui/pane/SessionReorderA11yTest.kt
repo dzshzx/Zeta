@@ -70,7 +70,7 @@ class SessionReorderA11yTest : ComposeUiTest() {
                 ProvideAppModules(runtime) { TestSessionPane(runtime.sessionList.sessions) }
             }
         }
-        settle()
+        advanceUi()
 
         val firstNode = compose.onNodeWithText("第一条活跃").fetchSemanticsNode()
         assertEquals(
@@ -89,7 +89,7 @@ class SessionReorderA11yTest : ComposeUiTest() {
         val moveUpAction = actions.firstOrNull { it.label == Strings.sidebarMoveUp() }
         assertNotNull(moveUpAction)
         compose.runOnIdle { moveUpAction!!.action() }
-        settle()
+        advanceUi()
         runtime.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()
 

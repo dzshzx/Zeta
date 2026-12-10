@@ -74,9 +74,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 底部双胶囊泳道与待办进度环口径一致性测试。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerStatusLaneTest : ComposeUiTest() {
     @Test
     fun todoProgressFractionMatchesPositionOverTotal() {
@@ -267,16 +269,16 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 Strings.chatTodoA11y(todos.done, todos.total, todos.current!!.activeFormSaid()),
             )
             .performClick()
-        settle()
+        advanceUi()
         compose.onNodeWithText(Strings.chatStatusTabTodos(2, 2)).assertIsDisplayed()
         compose.onNodeWithText("第一项").assertIsDisplayed()
 
         // 侧栏打开时抑制 StatusSheet
         compose.runOnUiThread { paneOpen = true }
-        settle()
+        advanceUi()
         compose.onAllNodesWithText(Strings.chatStatusTabTodos(2, 2)).assertCountEquals(0)
         compose.runOnUiThread { paneOpen = false }
-        settle()
+        advanceUi()
         compose.onNodeWithText(Strings.chatStatusTabTodos(2, 2)).assertIsDisplayed()
 
         // 新到达审批请求时立即抑制 StatusSheet，防止两层模态叠加遮挡审批
@@ -287,7 +289,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 input = JsonObject(emptyMap()),
             )
         compose.runOnUiThread { conv.core { it.copy(prompts = listOf(prompt)) } }
-        settle()
+        advanceUi()
         compose.onNodeWithText(Strings.composerAllowTitle()).assertIsDisplayed()
         compose.onAllNodesWithText(Strings.chatStatusTabTodos(2, 2)).assertCountEquals(0)
         compose.onAllNodesWithText("第一项").assertCountEquals(0)
@@ -302,15 +304,15 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 conv.phone.slot.agentDisplay = screen
                 conv.phone.slot.agentDisplayApp = "设置"
             }
-            settle()
+            advanceUi()
             compose.onNodeWithText(Strings.chatLaneBackground(1)).performClick()
-            settle()
+            advanceUi()
             compose.onNodeWithText(Strings.chatStatusVirtualScreenOpen()).performClick()
-            settle()
+            advanceUi()
             compose.onNodeWithText(Strings.chatCloseAgentDisplay()).assertIsDisplayed()
 
             compose.runOnUiThread { conv.core { it.copy(prompts = listOf(prompt)) } }
-            settle()
+            advanceUi()
             compose.onNodeWithText(Strings.composerAllowTitle()).assertIsDisplayed()
             compose.onAllNodesWithText(Strings.chatCloseAgentDisplay()).assertCountEquals(0)
         } finally {
@@ -446,7 +448,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
 
         compose.onNodeWithText("远端协同").assertIsDisplayed()
         compose.onNodeWithText(Strings.tasksSwarmRemoteShort()).assertIsDisplayed()
@@ -529,7 +531,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
         compose.onNodeWithText("3/4", substring = true).assertIsDisplayed()
         compose.onNodeWithText("正在复跑探针", substring = true).assertIsDisplayed()
     }
@@ -551,7 +553,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     }
                 }
             }
-            settle()
+            advanceUi()
             compose.mainClock.autoAdvance = true
             try {
                 compose.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput {
@@ -560,7 +562,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             } finally {
                 compose.mainClock.autoAdvance = false
             }
-            settle()
+            advanceUi()
             compose.onAllNodesWithText("3/4").assertCountEquals(0)
             compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).assertIsDisplayed()
         } finally {
@@ -583,13 +585,13 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
         compose
             .onNodeWithContentDescription(
                 Strings.chatTodoA11y(todos.done, todos.total, todos.current!!.activeFormSaid()),
             )
             .performClick()
-        settle()
+        advanceUi()
         compose.onNodeWithText(Strings.chatStatusOpenAgentTree()).assertIsDisplayed()
         compose.onNodeWithText("汇总三路对抗代理原始发现").assertIsDisplayed()
         compose.onNodeWithText("合并同源根因并输出终稿").assertIsDisplayed()

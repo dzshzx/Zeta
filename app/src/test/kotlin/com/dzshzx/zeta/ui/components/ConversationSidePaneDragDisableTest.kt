@@ -48,7 +48,7 @@ class ConversationSidePaneDragDisableTest : ComposeUiTest() {
                 )
             }
         }
-        settle(300)
+        advanceUi(300)
 
         assertTrue("初始关闭时聊天舞台应在左缘 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
 
@@ -68,7 +68,7 @@ class ConversationSidePaneDragDisableTest : ComposeUiTest() {
         backEnabled = false
         compose.mainClock.advanceTimeByFrame()
         compose.onRoot().performTouchInput { up() }
-        settle(800)
+        advanceUi(800)
 
         assertTrue(
             "禁用拖动后应回弹到关闭锚点 (chatLeftPx=$chatLeftPx, midDragLeft=$midDragLeft)",

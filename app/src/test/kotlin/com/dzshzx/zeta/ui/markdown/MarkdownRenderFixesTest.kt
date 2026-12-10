@@ -42,8 +42,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 
 /** 渲染层的几处边界：从右往左的逐字显现、折行状态的保存、块级公式复制原文、链接、占位尺寸、查找、公式引擎出错。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownRenderFixesTest : ComposeUiTest() {
     @After
     fun restoreEngine() {

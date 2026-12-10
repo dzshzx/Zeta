@@ -99,7 +99,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
 
         // 展开多条队列
         compose.onNodeWithText(Strings.chatQueuedCount(2)).performClick()
-        settle(400)
+        advanceUi(400)
         // 第 1 行不可撤回：行不可点且仅第 2 行有删除键
         compose.onNodeWithText("不可撤回的第一条").assertHasNoClickAction()
         compose.onNodeWithText("可撤回的第二条").performClick()
@@ -167,7 +167,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
 
         // 展开工作组后卡片头切回「思考中」
         compose.onNodeWithText("先检查 QueueStrip.kt 里的权限控制逻辑。").performClick()
-        settle(400)
+        advanceUi(400)
         compose.onNodeWithText("先检查 QueueStrip.kt 里的权限控制逻辑。").assertDoesNotExist()
     }
 

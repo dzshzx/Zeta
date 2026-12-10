@@ -24,11 +24,13 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * 新对话发出第一条、拿到会话号后，回答期间放进输入栏的截图和打的字记在会话号下；这一轮答完以后草稿里文字和图片都还在，输入栏里也还在。 中枢一侧（换键、存盘、冷启动后放回）见 hub/mobile
  * 的 TestDraftFromUIKeepsImagesWhenConversationGetsSession 等。
  */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerDraftTurnTest : ComposeUiTest() {
     private val store = InMemoryDraftServer()
 

@@ -238,10 +238,17 @@ class DiskImageController(
 
     @Volatile private var polling = false
 
+    /** 已完成的 [refresh] 次数（主线程落完 [show] 后递增），供界面测试确定性等待首轮状态查询结束。 */
+    internal var refreshCount: Int = 0
+        private set
+
     fun refresh() {
         thread(name = "zeta-image", isDaemon = true) {
             val s = service.status()
-            main.post { show(s) }
+            main.post {
+                show(s)
+                refreshCount++
+            }
         }
     }
 

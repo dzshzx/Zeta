@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,8 +23,10 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /** 验证文档阅读页的一键复制全文与整篇折行切换，以及代码块顶栏的单块折行开关。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownWrapCopyTest : ComposeUiTest() {
     @Test
     fun artifactDocumentCopiesAllAndTogglesWrap() {
@@ -52,7 +56,8 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
                 )
             }
         }
-        settle(600)
+        awaitNodes(hasContentDescription(Strings.markdownWrapLines()))
+        advanceUi()
 
         // 默认态：顶栏显示单个「更多」按钮，代码块默认不折行。
         compose.onNodeWithContentDescription(Strings.componentsMore()).assertIsDisplayed()
@@ -62,18 +67,18 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
 
         // 打开「更多」菜单点击「复制全文」，校验剪贴板内容。
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithText(Strings.markdownCopyAll()).performClick()
-        settle(600)
+        advanceUi(600)
 
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(body, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
         // 打开「更多」菜单点击「自动折行」，页面内代码块切为折行且高度变大。
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithText(Strings.markdownWrapLines()).performClick()
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithContentDescription(Strings.markdownUnwrapLines()).assertIsDisplayed()
         val afterBounds = compose.onNodeWithText(sampleCode).getUnclippedBoundsInRoot()
         val afterHeight = afterBounds.bottom - afterBounds.top
@@ -106,13 +111,14 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
                 }
             }
         }
-        settle(600)
+        awaitNodes(hasContentDescription(Strings.markdownWrapLines()))
+        advanceUi()
 
         val beforeBounds = compose.onNodeWithText(longCode).getUnclippedBoundsInRoot()
         val beforeHeight = beforeBounds.bottom - beforeBounds.top
 
         compose.onNodeWithContentDescription(Strings.markdownWrapLines()).performClick()
-        settle(300)
+        advanceUi(300)
         compose.onNodeWithContentDescription(Strings.markdownUnwrapLines()).assertIsDisplayed()
 
         val afterBounds = compose.onNodeWithText(longCode).getUnclippedBoundsInRoot()
@@ -150,9 +156,10 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
                 )
             }
         }
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithText("notes.md").performClick()
-        settle(600)
+        awaitNodes(hasText("从列表打开详情页。"))
+        advanceUi(600)
         compose.onNodeWithText("从列表打开详情页。").assertIsDisplayed()
         compose.onNodeWithContentDescription(Strings.componentsMore()).assertIsDisplayed()
     }

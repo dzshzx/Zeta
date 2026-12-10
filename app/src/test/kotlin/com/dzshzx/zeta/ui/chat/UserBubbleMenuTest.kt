@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -45,15 +46,15 @@ class UserBubbleMenuTest : ComposeUiTest() {
                 }
             }
         }
-        settle(400)
+        awaitNodes(hasContentDescription(Strings.chatImage()))
         compose.onNodeWithContentDescription(Strings.chatImage()).performTouchInput { longClick() }
-        settle(1000)
+        advanceUi(1000)
 
         compose.onAllNodesWithText(Strings.chatCopy()).assertCountEquals(0)
         compose.onAllNodesWithText(Strings.chatSaveAsPrompt()).assertCountEquals(0)
         compose.onAllNodesWithText(Strings.chatEdit()).assertCountEquals(1)
         compose.onNodeWithText(Strings.chatDelete()).performClick()
-        settle(400)
+        advanceUi(400)
         assertTrue("点击删除应触发回调", deleted)
     }
 
@@ -77,15 +78,15 @@ class UserBubbleMenuTest : ComposeUiTest() {
                 }
             }
         }
-        settle(400)
+        advanceUi(400)
         compose.onNodeWithText("report.pdf").performTouchInput { longClick() }
-        settle(1000)
+        advanceUi(1000)
 
         compose.onAllNodesWithText(Strings.chatCopy()).assertCountEquals(0)
         compose.onAllNodesWithText(Strings.chatSaveAsPrompt()).assertCountEquals(0)
         compose.onAllNodesWithText(Strings.chatDelete()).assertCountEquals(1)
         compose.onNodeWithText(Strings.chatEdit()).performClick()
-        settle(400)
+        advanceUi(400)
         assertTrue("点击编辑应触发回调", edited)
     }
 
@@ -103,9 +104,9 @@ class UserBubbleMenuTest : ComposeUiTest() {
                 }
             }
         }
-        settle(400)
+        advanceUi(400)
         compose.onNodeWithText("帮我查一下日志").performTouchInput { longClick() }
-        settle(1000)
+        advanceUi(1000)
 
         compose.onAllNodesWithText(Strings.chatCopy()).assertCountEquals(1)
         compose.onAllNodesWithText(Strings.chatSaveAsPrompt()).assertCountEquals(1)

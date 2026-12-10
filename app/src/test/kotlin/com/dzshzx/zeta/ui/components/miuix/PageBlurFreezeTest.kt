@@ -40,6 +40,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * [PageLayerBackdrop] 与 [pageBlurSource] 静止冻结的确定性契约测试：
@@ -47,6 +48,7 @@ import org.junit.Test
  * - 冻结态下内容重绘（如跳点/呼吸触发重画）跳过离屏重录，同时保持 backdropCoordinates 有效；
  * - 解冻、深浅色切换、容器尺寸变化、宿主恢复前台与图形资源重建均会自动重录有效帧。
  */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PageBlurFreezeTest : ComposeUiTest() {
     @Test
     fun frozenBeforeFirstFrameStillRecordsInitialValidFrame() {

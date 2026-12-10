@@ -86,7 +86,7 @@ class HubPrefsSwitchTest : ComposeUiTest() {
 
         switch.performClick()
         // 开关上的开没开跟着滑块动画走，等滑块滑到头
-        settle(1_000)
+        advanceUi(1_000)
         runtime.bridge.flush()
         if (stored) switch.assertIsOff() else switch.assertIsOn()
         val patches = transport.calls("prefs.set").map { it.params }

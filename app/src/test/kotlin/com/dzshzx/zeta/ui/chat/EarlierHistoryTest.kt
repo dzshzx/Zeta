@@ -4,12 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
@@ -24,6 +26,7 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,14 +57,14 @@ class EarlierHistoryTest : ComposeUiTest() {
         }
         awaitCore { conversation.earlier == 120 }
         compose.setContent { Chat(runtime) }
-        settle()
+        advanceUi()
         assertEquals(EarlierState.Idle, conversation.earlierState)
         openChatFind()
         // 读不成，状态从 Idle 变成可以重试的失败
         awaitMain { conversation.earlierState is EarlierState.Failed }
         val failed = conversation.earlierState as EarlierState.Failed
         assertTrue(failed.retry)
-        settle()
+        awaitNodes(hasText(Strings.chatFindHintEarlierFailed(failed.message, 120)))
         compose.onNodeWithText(Strings.chatFindHintEarlierFailed(failed.message, 120)).assertFound()
     }
 
@@ -80,7 +83,7 @@ class EarlierHistoryTest : ComposeUiTest() {
         conversation.setEarlierState(EarlierState.Loading)
         compose.mainClock.autoAdvance = false
         compose.setContent { Chat(runtime) }
-        settle()
+        advanceUi()
         val list = compose.onNode(hasScrollToIndexAction())
         // 用手指往上翻到顶（这样才会停掉贴底跟随）
         compose.mainClock.autoAdvance = true
@@ -90,7 +93,13 @@ class EarlierHistoryTest : ComposeUiTest() {
         }
         compose.mainClock.autoAdvance = false
         // 顶上拉过头的回弹放完再量
-        settle(3_000)
+        advanceUi(3_000)
+        val answer1000 =
+            (conversation.items.first { it is AnswerItem && it.text.contains("第 1000 轮的回答") }
+                    as AnswerItem)
+                .text
+        awaitUi { staticMarkdownDocumentCache.hasContent(answer1000) }
+        advanceUi()
         compose.onNodeWithText(Strings.chatLoadingEarlier()).assertFound()
         val first = compose.onNodeWithText("第 1000 轮的提问")
         val before = first.getBoundsInRoot().top
@@ -105,12 +114,13 @@ class EarlierHistoryTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = true
         list.performTouchInput { swipeUp(startY = centerY, endY = centerY - 200.dp.toPx()) }
         compose.mainClock.autoAdvance = false
-        settle()
+        advanceUi()
         val anchor = compose.onNodeWithText("第 1001 轮的提问")
         val top = anchor.getBoundsInRoot().top
         deliver(conversation, chatTurns("p2", 0 until 700), left = 0)
         // 这时正看着的那条就是屏上第一项：上面的回答解析完、高度变了也不挪，等排版都停下再量
-        settle()
+        awaitUi { staticMarkdownDocumentCache.hasContent(answer1000) }
+        advanceUi()
         assertEquals(top.value, anchor.getBoundsInRoot().top.value, 1f)
         assertEquals(null, conversation.earlier)
         assertEquals(1020 * 2, conversation.items.size)

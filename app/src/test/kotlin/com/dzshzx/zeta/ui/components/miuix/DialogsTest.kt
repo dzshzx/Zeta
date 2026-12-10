@@ -23,9 +23,11 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 对话框经公开接口的行为：说明按排出来的行数定对齐，确认只回调不自己关。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DialogsTest : ComposeUiTest() {
     private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()

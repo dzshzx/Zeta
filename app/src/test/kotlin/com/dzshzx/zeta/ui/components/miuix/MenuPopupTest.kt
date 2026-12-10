@@ -52,7 +52,7 @@ class MenuPopupTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         show = true
-        settle(1000)
+        advanceUi(1000)
         return compose.onNodeWithTag("anchor").getBoundsInRoot() to
             compose.onNodeWithText("复制").getBoundsInRoot()
     }
@@ -102,7 +102,7 @@ class MenuPopupTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("排序").performClick()
-        settle(1000)
+        advanceUi(1000)
         val anchor = compose.onNodeWithContentDescription("排序").getBoundsInRoot()
         val menu = compose.onNodeWithText("复制").getBoundsInRoot()
         // 窄锚上 Miuix 让面板比锚右边略多出一点（随锚宽变），差不过一个按下底色的内缩；居中时会多出约 100dp

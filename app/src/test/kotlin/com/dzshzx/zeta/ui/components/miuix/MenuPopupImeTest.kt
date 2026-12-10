@@ -58,7 +58,7 @@ class MenuPopupImeTest : ComposeUiTest() {
         val keyboardPx = with(compose.density) { KEYBOARD.roundToPx() }
         dispatchWindowInsets(ime = Insets.of(0, 0, 0, keyboardPx), imeVisible = true)
         show = true
-        settle(1000)
+        advanceUi(1000)
         val plus = compose.onNodeWithTag("plus").getBoundsInRoot()
         val keyboardTop = compose.onRoot().getBoundsInRoot().bottom - KEYBOARD
         assertTrue("+ 号在键盘上方：${plus.bottom} < $keyboardTop", plus.bottom < keyboardTop)
