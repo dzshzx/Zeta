@@ -261,6 +261,8 @@ private fun ConversationInput(
                     onAllowAll = conversation::setAllowAll,
                     modeLabel = shownModeLabel,
                 )
+                // 对话有内容时一直在；空对话页中央已有模型胶囊
+                if (hasItems) ModelButton(conversation)
                 // 载入历史期间不能改：载完要照会话记录恢复思考强度
                 EffortChip(
                     effort = conversation.effort,
@@ -270,7 +272,9 @@ private fun ConversationInput(
                     onChange = conversation::chooseEffort,
                 )
                 UsageButton(conversation.usage, onClick = flow::openUsage)
-                if (hasItems) HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
+                // 窄屏一行放不下时不画负载键（见 LocalComposerNarrow）
+                if (hasItems && !LocalComposerNarrow.current)
+                    HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
             },
             voice = voice,
             focus = composerFocus,

@@ -6,14 +6,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -24,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,16 +48,13 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.settings.harnessBadge
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -157,9 +152,11 @@ internal fun ChatTopBar(
 }
 
 /**
- * 顶栏中间：有标题或无标题但有高关注实时状态时显示两行结构（标题或「工具 · 模型」+ 副标题/实时状态与秒表），其余新对话显示模型胶囊； 点击弹出模型菜单。显示的是中枢推来的
- * [Conversation.shownModelName]。 接旧会话又没在这个对话里选过模型时，模型由工具照会话记录定，菜单不勾「默认」。菜单分层（Orchestrator / 最新 /
- * 更多模型）由中枢算好下发。
+ * 顶栏中间：只显示信息，不可点（切换模型在输入栏底栏的模型按钮，见 [ModelButton]）。两行结构：
+ * - 有标题：标题，副标题空闲时是「主机 · 工具 · 模型」、忙碌时是实时状态与秒表；
+ * - 没标题：标题位写「工具 · 模型」，副标题只放主机名（本机不放）或忙碌时的实时状态。
+ *
+ * 模型名是中枢推来的 [Conversation.shownModelName]。
  */
 @Composable
 private fun ChatHeader(conversation: Conversation) {
@@ -167,10 +164,6 @@ private fun ChatHeader(conversation: Conversation) {
         conversation.turnActivity?.takeIf {
             conversation.busy && it.prominent && it.text.isNotEmpty()
         }
-    if (conversation.title.isBlank() && liveActivity == null) {
-        AgentModelPill(conversation = conversation)
-        return
-    }
     val deviceSettings = LocalDeviceSettings.current
     val colors = MiuixTheme.colorScheme
     val harness = conversation.harness
@@ -179,36 +172,41 @@ private fun ChatHeader(conversation: Conversation) {
             conversation.backend != Backends.LOCAL
         }
     val modelName = conversation.shownModelName
-    val title = conversation.title.ifBlank { "${Harnesses.shortTitle(harness)} · $modelName" }
-    val staticSubtitle = listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")
-    AgentModelMenuBox(conversation = conversation) { openMenu ->
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier =
-                Modifier.clip(SquircleShape(ZetaCorner.Nested))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = openMenu,
-                    )
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-        ) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.headline2,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            ChatHeaderSubtitle(liveActivity = liveActivity, staticSubtitle = staticSubtitle)
-        }
+    val titled = conversation.title.isNotBlank()
+    val title = if (titled) conversation.title else "${Harnesses.shortTitle(harness)} · $modelName"
+    val staticSubtitle =
+        if (titled) listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")
+        else host.orEmpty()
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.headline2,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        ChatHeaderSubtitle(liveActivity = liveActivity, staticSubtitle = staticSubtitle)
     }
 }
 
-/** 顶栏副标题：忙碌且有高关注轮次状态时平滑切为带蓝点的单行实时状态，不改顶栏高度。 */
+/** 顶栏副标题：忙碌且有高关注轮次状态时平滑切为带蓝点的单行实时状态。行高固定为两者中较高的（带状态点的实时状态行）， 没有副标题时也占这一行：标题位置不随忙闲、有无主机名上下跳动。 */
 @Composable
 private fun ChatHeaderSubtitle(liveActivity: TurnActivity?, staticSubtitle: String) {
+    Box(contentAlignment = Alignment.Center) {
+        Row(Modifier.alpha(0f), verticalAlignment = Alignment.CenterVertically) {
+            StatusDot(tone = StatusTone.Running, breathing = false)
+            Text(text = " ", style = MiuixTheme.textStyles.footnote2)
+        }
+        ChatHeaderSubtitleContent(liveActivity, staticSubtitle)
+    }
+}
+
+@Composable
+private fun ChatHeaderSubtitleContent(liveActivity: TurnActivity?, staticSubtitle: String) {
     AnimatedContent(
         targetState = liveActivity,
         contentKey = { it != null },
@@ -264,26 +262,17 @@ private fun TopBarElapsedLabel(startedAt: Long, color: Color) {
 
 @Composable
 private fun StaticModelSubtitleRow(staticSubtitle: String) {
-    val colors = MiuixTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = staticSubtitle,
-            style = MiuixTheme.textStyles.footnote2,
-            color = colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Icon(
-            ZetaIcons.ChevronDown,
-            contentDescription = null,
-            modifier = Modifier.size(13.dp),
-            tint = colors.onSurfaceVariantActions,
-        )
-    }
+    if (staticSubtitle.isEmpty()) return
+    Text(
+        text = staticSubtitle,
+        style = MiuixTheme.textStyles.footnote2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
-/** 切换 Agent 与模型的胶囊控件：空对话页中央带前置图标，未出标题的进行中对话顶栏不带前置图标。 */
+/** 切换 Agent 与模型的胶囊控件：空对话页中央，带前置图标。 */
 @Composable
 internal fun AgentModelPill(
     conversation: Conversation,
@@ -337,7 +326,7 @@ private fun AgentModelMenuBox(
 }
 
 @Composable
-private fun rememberAgentModelEntries(
+internal fun rememberAgentModelEntries(
     conversation: Conversation,
     menu: ComposerModelMenu,
     show: Boolean,

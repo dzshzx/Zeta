@@ -242,6 +242,7 @@
   "composerEffortDefault": "Default",
   "composerEffortDefaultApplied": "Default ({level})",
   "composerEffortDescription": "Thinking effort: {level}",
+  "composerModelDescription": "Model: {name}",
   "composerContextUsage": "Context usage",
   "composerContextUsagePercent": "Context usage: {percent}%",
   "composerContextUsageTokens": "Context usage: {tokens} tokens",

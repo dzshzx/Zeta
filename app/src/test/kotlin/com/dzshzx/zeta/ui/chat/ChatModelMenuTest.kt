@@ -1,18 +1,24 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ReportedComposerModelMenu
 import com.dzshzx.zeta.core.ReportedModelChoices
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
@@ -23,6 +29,8 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
+import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.put
@@ -30,7 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 聊天页顶栏的模型菜单：在「更多模型」里选旧版本。 */
+/** 聊天页的模型菜单：空对话页从中央胶囊打开，有内容后从输入栏底栏的模型按钮打开；顶栏只显示信息。 */
 class ChatModelMenuTest : ComposeUiTest() {
     private fun composerJson(menu: ComposerModelMenu) =
         HubWireJson.encodeObject(
@@ -103,9 +111,9 @@ class ChatModelMenuTest : ComposeUiTest() {
         assertTrue("菜单收起了", compose.onAllNodesWithText("Opus 4.6").fetchSemanticsNodes().isEmpty())
     }
 
-    /** 顶栏模型菜单统一经 GlassTransformPopup 从锚点展开，选项很多时仍限高在底栏上方、不伸到底栏下面。 */
+    /** 底栏模型按钮打开的菜单经 GlassTransformPopup 从锚点展开（与同排思考强度菜单一样），选项很多时仍限高：第一项可见，不低于按钮底边。 */
     @Test
-    fun modelMenuOpensOverHeaderAndStaysAboveBottomBar() {
+    fun bottomBarModelMenuStaysAboveBottomBar() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         runtime.deviceSettings.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
@@ -153,9 +161,20 @@ class ChatModelMenuTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        val bottomAttach =
-            compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
+        // 顶栏只显示信息：点标题不弹菜单
         compose.tap("长菜单测试")
+        assertTrue(
+            "点顶栏标题不应弹出模型菜单",
+            compose
+                .onAllNodes(hasText("Model Choice 2") and IsPlaced)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        val button =
+            compose.onNodeWithContentDescription(Strings.composerModelDescription("Model Choice 1"))
+        val buttonBounds = button.getBoundsInRoot()
+        button.performClick()
+        compose.waitForIdle()
         val firstItem =
             compose
                 .onNode(hasText("Model Choice 1") and isSelected() and IsPlaced)
@@ -167,10 +186,64 @@ class ChatModelMenuTest : ComposeUiTest() {
                 .fetchSemanticsNodes()
         assertTrue("菜单里应有可见选项", visibleItems.isNotEmpty())
         val lowestBottom = visibleItems.maxOf { it.boundsInRoot.bottom }
-        val bottomBarTopPx = with(compose.density) { bottomAttach.top.toPx() }
+        val buttonBottomPx = with(compose.density) { buttonBounds.bottom.toPx() }
         assertTrue(
-            "菜单可见项底边不应伸到底栏下面：$lowestBottom <= $bottomBarTopPx",
-            lowestBottom <= bottomBarTopPx,
+            "菜单可见项不应低于模型按钮底边：$lowestBottom <= $buttonBottomPx",
+            lowestBottom <= buttonBottomPx,
         )
+    }
+
+    /** 顶栏忙碌时副标题是实时状态：点它（或标题）不弹模型菜单。没标题时标题位写「工具 · 模型」、没有 ⌄； 模型按钮在底栏，点开才是模型菜单。 */
+    @Test
+    fun headerIsInfoOnlyWhileBusy() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("", listOf(UserItem("u1", "开始排查")))
+        val conv = runtime.conversations.current
+        conv.core {
+            it.copy(
+                busy = true,
+                turnActivity =
+                    TurnActivity(
+                        kind = "tool",
+                        prominent = true,
+                        text = "正在运行探针",
+                        startedAt = TestNow - 12_000L,
+                    ),
+                composerModel = ReportedComposerModelMenu,
+            )
+        }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val header = "${Harnesses.shortTitle(conv.harness)} · ${conv.shownModelName}"
+        compose.onNodeWithText(header).assertExists()
+        for (target in listOf("正在运行探针", header)) {
+            compose.onNodeWithText(target).performClick()
+            compose.waitForIdle()
+            assertTrue(
+                "点顶栏「$target」不应弹出模型菜单",
+                compose
+                    .onAllNodesWithText(Strings.settingsModelMore())
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+        }
+        compose.onAllNodesWithContentDescription(Strings.chatSwitchModel()).assertCountEquals(0)
+
+        compose
+            .onNodeWithContentDescription(Strings.composerModelDescription(conv.shownModelName))
+            .performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.settingsModelMore()).assertExists()
     }
 }
