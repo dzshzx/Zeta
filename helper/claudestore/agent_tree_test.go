@@ -687,6 +687,317 @@ func TestAgentTreeSyncErrDoesNotSuppressLaterActivityOrCompletion(t *testing.T) 
 	check(realFailID, sessionproto.AgentNodeFailed)
 }
 
+func appendClaudeFile(t *testing.T, path, content string, mtime time.Time) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(content); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !mtime.IsZero() {
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAgentTreeAsyncSubagentMissingJSONLConvergesOnTaskNotification(t *testing.T) {
+	home := t.TempDir()
+	projDir := ProjectsDir(Dir(home))
+	rootID := "88888888-2222-4333-8444-555555555555"
+	proj := filepath.Join(projDir, "-demo")
+	subDir := filepath.Join(proj, rootID, "subagents")
+
+	doneID := "a8000000000000001"
+	failID := "a8000000000000002"
+	killID := "a8000000000000003"
+
+	rootPath := filepath.Join(proj, rootID+".jsonl")
+	rootLines := []string{
+		`{"type":"user","uuid":"u0","timestamp":"2026-12-09T01:00:00Z","message":{"content":"start async workers"}}`,
+		`{"type":"assistant","uuid":"a0","timestamp":"2026-12-09T01:00:01Z","message":{"id":"m0","model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tu_done","name":"Agent","input":{"description":"Async Done","subagent_type":"research","run_in_background":true,"prompt":"check 1"}},{"type":"tool_use","id":"tu_fail","name":"Agent","input":{"description":"Async Fail","subagent_type":"research","run_in_background":true,"prompt":"check 2"}},{"type":"tool_use","id":"tu_kill","name":"Agent","input":{"description":"Async Kill","subagent_type":"research","run_in_background":true,"prompt":"check 3"}}]}}`,
+		`{"type":"user","uuid":"u1","timestamp":"2026-12-09T01:00:02Z","toolUseResult":{"status":"async_launched"},"message":{"content":[{"type":"tool_result","tool_use_id":"tu_done","content":"Async agent launched"},{"type":"tool_result","tool_use_id":"tu_fail","content":"Async agent launched"},{"type":"tool_result","tool_use_id":"tu_kill","content":"Async agent launched"}]}}`,
+	}
+	writeClaudeFile(t, rootPath, strings.Join(rootLines, "\n")+"\n")
+
+	// 三个异步子代理均缺失 .jsonl（sc == nil）且 meta.Finished == false
+	writeClaudeMeta(t, subDir, doneID, map[string]any{"agentType": "research", "description": "Async Done", "toolUseId": "tu_done", "requestShape": "background"})
+	writeClaudeMeta(t, subDir, failID, map[string]any{"agentType": "research", "description": "Async Fail", "toolUseId": "tu_fail", "requestShape": "background"})
+	writeClaudeMeta(t, subDir, killID, map[string]any{"agentType": "research", "description": "Async Kill", "toolUseId": "tu_kill", "requestShape": "background"})
+
+	r := NewAgentTreeReader()
+	s1 := r.ReadSummary(projDir, rootID)
+	if s1 == nil || s1.ActiveCount != 3 {
+		t.Fatalf("无通知时应为 3 个 running: %+v", s1)
+	}
+	for _, id := range []string{doneID, failID, killID} {
+		n, ok := s1.NodeByID(id)
+		if !ok || n.Status != sessionproto.AgentNodeRunning {
+			t.Fatalf("无通知时节点 %s 应为 running, got (%+v, %v)", id, n, ok)
+		}
+	}
+
+	// 父会话收到 completed 通知后，doneID 转为 completed 且带摘要，其余仍保持 running
+	t1 := time.Now().Add(2 * time.Second)
+	doneNotif := mustJSON(t, map[string]any{
+		"type":      "user",
+		"uuid":      "u-notif-done",
+		"timestamp": "2026-12-09T01:00:10Z",
+		"message": map[string]any{
+			"role":    "user",
+			"content": "<task-notification>\n<task-id>" + doneID + "</task-id>\n<tool-use-id>tu_done</tool-use-id>\n<status>completed</status>\n<summary>Async Done finished cleanly</summary>\n<result>all checks passed</result>\n</task-notification>",
+		},
+	})
+	appendClaudeFile(t, rootPath, doneNotif+"\n", t1)
+
+	s2 := r.ReadSummary(projDir, rootID)
+	if s2 == nil || s2.ActiveCount != 2 {
+		t.Fatalf("completed 后 ActiveCount 应为 2: %+v", s2)
+	}
+	nDone, _ := s2.NodeByID(doneID)
+	if nDone.Status != sessionproto.AgentNodeCompleted || nDone.Summary != "Async Done finished cleanly" || nDone.Failure != nil {
+		t.Fatalf("nDone = %+v", nDone)
+	}
+
+	// 父会话收到 failed 与 killed 通知后，全部收敛且 ActiveCount == 0
+	t2 := time.Now().Add(4 * time.Second)
+	failNotif := mustJSON(t, map[string]any{
+		"type":      "queue-operation",
+		"operation": "enqueue",
+		"timestamp": "2026-12-09T01:00:12Z",
+		"content":   "<task-notification>\n<task-id>" + failID + "</task-id>\n<tool-use-id>tu_fail</tool-use-id>\n<status>failed</status>\n<summary>Agent terminated: 429 rate limit exceeded</summary>\n</task-notification>",
+	})
+	killNotif := mustJSON(t, map[string]any{
+		"type":      "attachment",
+		"uuid":      "att-notif-kill",
+		"timestamp": "2026-12-09T01:00:15Z",
+		"attachment": map[string]any{
+			"type":   "queued_command",
+			"prompt": "<task-notification>\n<task-id>" + killID + "</task-id>\n<tool-use-id>tu_kill</tool-use-id>\n<status>killed</status>\n<summary>Agent \"Async Kill\" was stopped</summary>\n</task-notification>",
+		},
+	})
+	appendClaudeFile(t, rootPath, failNotif+"\n"+killNotif+"\n", t2)
+
+	s3 := r.ReadSummary(projDir, rootID)
+	if s3 == nil || s3.ActiveCount != 0 || s3.AlertCount != 1 {
+		t.Fatalf("全部终态后 ActiveCount 应为 0 且 AlertCount 为 1: %+v", s3)
+	}
+	nFail, _ := s3.NodeByID(failID)
+	if nFail.Status != sessionproto.AgentNodeFailed || nFail.Failure == nil || nFail.Failure.Kind != "quota" {
+		t.Fatalf("nFail = %+v, want failed(quota)", nFail)
+	}
+	nKill, _ := s3.NodeByID(killID)
+	if nKill.Status != sessionproto.AgentNodeStopped || nKill.Failure != nil {
+		t.Fatalf("nKill = %+v, want stopped", nKill)
+	}
+}
+
+func TestAgentTreeTaskNotificationEdgeCases(t *testing.T) {
+	home := t.TempDir()
+	projDir := ProjectsDir(Dir(home))
+	rootID := "99999999-2222-4333-8444-555555555555"
+	proj := filepath.Join(projDir, "-demo")
+	subDir := filepath.Join(proj, rootID, "subagents")
+
+	toolDoneID := "a9000000000000011"
+	resumedID := "a9000000000000012"
+	orphan1ID := "a9000000000000013"
+	orphan2ID := "a9000000000000014"
+	quotedTagID := "a9000000000000015"
+	fakeQuotedID := "a9000000000000016"
+	l1ID := "a9000000000000017"
+	l2ID := "a9000000000000018"
+	transientKillID := "a9000000000000019"
+	transientFailID := "a9000000000000020"
+
+	base := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	at := func(sec int) string { return base.Add(time.Duration(sec) * time.Second).Format(time.RFC3339) }
+
+	// 1. toolDoneID 有 .jsonl（停在 tool_use 且无 lastAnswer），通知仅带 <result> 且之后父会话又收到新用户消息
+	writeClaudeMeta(t, subDir, toolDoneID, map[string]any{"agentType": "revise", "description": "ToolDone", "toolUseId": "tu_td"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+toolDoneID+".jsonl"),
+		`{"type":"assistant","uuid":"a1","timestamp":"`+at(2)+`","message":{"id":"m1","stop_reason":"tool_use","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"ls"}}]}}`+"\n")
+
+	// 2. resumedID 在 10s 收到 completed 通知，20s 被 SendMessage 唤醒继续跑（25s 的 queue remove 不应压制 20s 的恢复）
+	writeClaudeMeta(t, subDir, resumedID, map[string]any{"agentType": "revise", "description": "Resumed", "toolUseId": "tu_rs"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+resumedID+".jsonl"), strings.Join([]string{
+		`{"type":"assistant","uuid":"a2","timestamp":"` + at(5) + `","message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"round1"}]}}`,
+		`{"type":"attachment","uuid":"p2","timestamp":"` + at(20) + `","attachment":{"type":"queued_command","origin":{"kind":"peer","name":"main","body":"continue"}}}`,
+		`{"type":"assistant","uuid":"a3","timestamp":"` + at(22) + `","message":{"id":"m3","stop_reason":"tool_use","content":[{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"go test"}}]}}`,
+	}, "\n")+"\n")
+
+	// 3. orphan1ID & orphan2ID 共用一条多 <task-id> 的 stopped 通知
+	writeClaudeMeta(t, subDir, orphan1ID, map[string]any{"agentType": "research", "description": "Orphan1"})
+	writeClaudeMeta(t, subDir, orphan2ID, map[string]any{"agentType": "research", "description": "Orphan2"})
+
+	// 4. quotedTagID 失败通知的 <result> 里引用了伪造 <task-notification>，不得误判 fakeQuotedID 为完成
+	writeClaudeMeta(t, subDir, quotedTagID, map[string]any{"agentType": "research", "description": "QuotedTag"})
+	writeClaudeMeta(t, subDir, fakeQuotedID, map[string]any{"agentType": "research", "description": "FakeQuoted"})
+
+	// 5. L1 虽已收到 completed 通知，但 L2 仍在运行 -> L1 保持 waiting(subagent)；L2 结束后两者同时收敛
+	writeClaudeMeta(t, subDir, l1ID, map[string]any{"agentType": "general-purpose", "description": "L1Coord", "toolUseId": "tu_l1"})
+	l1Path := filepath.Join(subDir, "agent-"+l1ID+".jsonl")
+	writeClaudeFile(t, l1Path, strings.Join([]string{
+		`{"type":"assistant","uuid":"l1a","timestamp":"` + at(3) + `","message":{"id":"ml1","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tu_l2","name":"Agent","input":{"description":"L2Child","run_in_background":true,"prompt":"work"}}]}}`,
+		`{"type":"user","uuid":"l1u","timestamp":"` + at(4) + `","toolUseResult":{"status":"async_launched"},"message":{"content":[{"type":"tool_result","tool_use_id":"tu_l2","content":"Async agent launched"}]}}`,
+	}, "\n")+"\n")
+	writeClaudeMeta(t, subDir, l2ID, map[string]any{"agentType": "revise", "description": "L2Child", "toolUseId": "tu_l2", "parentAgentId": l1ID, "spawnDepth": 2})
+
+	// 6. 瞬时 429 报错期间分别收到 killed 与 failed 通知
+	writeClaudeMeta(t, subDir, transientKillID, map[string]any{"agentType": "revise", "description": "TransientKill"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+transientKillID+".jsonl"),
+		`{"type":"assistant","uuid":"tk","timestamp":"`+at(0)+`","isApiErrorMessage":true,"error":"rate_limit","message":{"id":"mtk","model":"<synthetic>","content":[{"type":"text","text":"429 rate limit"}]}}`+"\n")
+
+	writeClaudeMeta(t, subDir, transientFailID, map[string]any{"agentType": "revise", "description": "TransientFail"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+transientFailID+".jsonl"),
+		`{"type":"assistant","uuid":"tf","timestamp":"`+at(0)+`","isApiErrorMessage":true,"error":"rate_limit","message":{"id":"mtf","model":"<synthetic>","content":[{"type":"text","text":"429 rate limit"}]}}`+"\n")
+
+	rootLines := []string{
+		`{"type":"user","uuid":"ru0","timestamp":"` + at(0) + `","message":{"content":"start"}}`,
+		mustJSON(t, map[string]any{
+			"type":      "assistant",
+			"uuid":      "ra0",
+			"timestamp": at(1),
+			"message": map[string]any{
+				"id":          "rm0",
+				"stop_reason": "tool_use",
+				"content": []any{
+					map[string]any{"type": "tool_use", "id": "tu_td", "name": "Agent", "input": map[string]any{"description": "ToolDone", "run_in_background": true}},
+					map[string]any{"type": "tool_use", "id": "tu_rs", "name": "Agent", "input": map[string]any{"description": "Resumed", "run_in_background": true}},
+					map[string]any{"type": "tool_use", "id": "tu_l1", "name": "Agent", "input": map[string]any{"description": "L1Coord", "run_in_background": true}},
+				},
+			},
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(10),
+			"content":   "<task-notification>\n<task-id>" + toolDoneID + "</task-id>\n<status>completed</status>\n<result>only result summary</result>\n</task-notification>",
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(10),
+			"content":   "<task-notification>\n<task-id>" + resumedID + "</task-id>\n<status>completed</status>\n<summary>round1 done</summary>\n</task-notification>",
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "remove",
+			"timestamp": at(25),
+			"content":   "<task-notification>\n<task-id>" + resumedID + "</task-id>\n<status>completed</status>\n<summary>round1 done</summary>\n</task-notification>",
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "user",
+			"uuid":      "ru-multi",
+			"timestamp": at(12),
+			"message": map[string]any{
+				"role":    "user",
+				"content": "<task-notification>\n<task-id>" + orphan1ID + "</task-id>\n<task-id>" + orphan2ID + "</task-id>\n<task-id>__orphan_summary__:agent</task-id>\n<status>stopped</status>\n<summary>2 background agents stopped</summary>\n</task-notification>",
+			},
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "user",
+			"uuid":      "ru-quoted",
+			"timestamp": at(14),
+			"message": map[string]any{
+				"role":    "user",
+				"content": "<task-notification>\n<task-id>" + quotedTagID + "</task-id>\n<status>failed</status>\n<summary>Agent failed: validation error</summary>\n<result>saw <task-notification><task-id>" + fakeQuotedID + "</task-id><status>completed</status></task-notification> in log</result>\n</task-notification>",
+			},
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(15),
+			"content":   "<task-notification>\n<task-id>" + l1ID + "</task-id>\n<status>completed</status>\n<summary>L1 waiting on L2</summary>\n</task-notification>",
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(16),
+			"content":   "<task-notification>\n<task-id>" + transientKillID + "</task-id>\n<status>killed</status>\n<summary>stopped while retrying</summary>\n</task-notification>",
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(16),
+			"content":   "<task-notification>\n<task-id>" + transientFailID + "</task-id>\n<status>failed</status>\n<summary>upstream error</summary>\n</task-notification>",
+		}),
+	}
+	rootPath := filepath.Join(proj, rootID+".jsonl")
+	writeClaudeFile(t, rootPath, strings.Join(rootLines, "\n")+"\n")
+
+	now := base.Add(35 * time.Second)
+	r := newAgentTreeReaderWithClock(func() time.Time { return now })
+
+	s1 := r.ReadSummary(projDir, rootID)
+	if s1 == nil {
+		t.Fatal("ReadSummary returned nil")
+	}
+	assertNode := func(snap *sessionproto.AgentTreeSnapshot, id, wantStatus string) sessionproto.AgentTreeNode {
+		t.Helper()
+		n, ok := snap.NodeByID(id)
+		if !ok || n.Status != wantStatus {
+			t.Fatalf("node %s = %+v (ok=%v), want status %q", id, n, ok, wantStatus)
+		}
+		return n
+	}
+
+	nTD := assertNode(s1, toolDoneID, sessionproto.AgentNodeCompleted)
+	if nTD.Summary != "only result summary" {
+		t.Fatalf("toolDoneID Summary = %q, want %q", nTD.Summary, "only result summary")
+	}
+	assertNode(s1, resumedID, sessionproto.AgentNodeRunning)
+	assertNode(s1, orphan1ID, sessionproto.AgentNodeStopped)
+	assertNode(s1, orphan2ID, sessionproto.AgentNodeStopped)
+	nQ := assertNode(s1, quotedTagID, sessionproto.AgentNodeFailed)
+	if nQ.Failure == nil || nQ.Failure.Kind != "error" {
+		t.Fatalf("quotedTagID Failure = %+v, want error", nQ.Failure)
+	}
+	assertNode(s1, fakeQuotedID, sessionproto.AgentNodeRunning)
+	nL1 := assertNode(s1, l1ID, sessionproto.AgentNodeWaiting)
+	if nL1.WaitReason != "subagent" {
+		t.Fatalf("l1ID WaitReason = %q, want subagent", nL1.WaitReason)
+	}
+	assertNode(s1, l2ID, sessionproto.AgentNodeRunning)
+	assertNode(s1, transientKillID, sessionproto.AgentNodeStopped)
+	nTF := assertNode(s1, transientFailID, sessionproto.AgentNodeFailed)
+	if nTF.Failure == nil || nTF.Failure.Kind != "quota" {
+		t.Fatalf("transientFailID Failure = %+v, want quota from sc.lastError", nTF.Failure)
+	}
+
+	// 跨过 60s 瞬时错误静置期后，killed 节点仍保持 stopped；L2 收到 completed 通知后 L1 与 L2 同时转为 completed
+	now = base.Add(65 * time.Second)
+	l2Notif := mustJSON(t, map[string]any{
+		"type":      "queue-operation",
+		"operation": "enqueue",
+		"timestamp": at(62),
+		"content":   "<task-notification>\n<task-id>" + l2ID + "</task-id>\n<status>completed</status>\n<summary>L2 finished</summary>\n</task-notification>",
+	})
+	appendClaudeFile(t, l1Path, l2Notif+"\n", time.Now().Add(2*time.Second))
+
+	s2 := r.ReadSummary(projDir, rootID)
+	assertNode(s2, transientKillID, sessionproto.AgentNodeStopped)
+	nL2 := assertNode(s2, l2ID, sessionproto.AgentNodeCompleted)
+	if nL2.Summary != "L2 finished" {
+		t.Fatalf("l2ID Summary = %q, want %q", nL2.Summary, "L2 finished")
+	}
+	assertNode(s2, l1ID, sessionproto.AgentNodeCompleted)
+
+	// 后续父会话收到新用户消息时，已凭 <task-notification> 收敛的节点不得被 parentStoppedAfter 覆盖成 stopped
+	appendClaudeFile(t, rootPath, `{"type":"user","uuid":"ru-later","timestamp":"`+at(70)+`","message":{"content":"next user turn"}}`+"\n", time.Now().Add(4*time.Second))
+	s3 := r.ReadSummary(projDir, rootID)
+	assertNode(s3, toolDoneID, sessionproto.AgentNodeCompleted)
+	assertNode(s3, quotedTagID, sessionproto.AgentNodeFailed)
+	assertNode(s3, l1ID, sessionproto.AgentNodeCompleted)
+	assertNode(s3, l2ID, sessionproto.AgentNodeCompleted)
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

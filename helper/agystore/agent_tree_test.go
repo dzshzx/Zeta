@@ -821,3 +821,214 @@ func TestAgentTreeHistoricalNoticeDoesNotStopFreshUndiskedChild(t *testing.T) {
 		t.Fatalf("FindSubagent 对 SubagentStopped 应置 Meta.Stopped=true: ok=%v meta=%+v", fOK, found.Meta)
 	}
 }
+
+func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
+	now := time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC)
+	fixedNow := func() time.Time { return now }
+
+	t.Run("缺失brain与DB行但父会话messages已有回报时收敛为completed并带摘要", func(t *testing.T) {
+		agyDir := t.TempDir()
+		rootID := "70000000-0000-4000-8000-000000000001"
+		childID := "70000000-0000-4000-8000-000000000002"
+		writeSubagentReg(t, agyDir, rootID, childID, "research", "Ghost Worker", "SUBAGENT_STATE_ALIVE", 1)
+
+		t0 := now.Add(-5 * time.Minute)
+		t1 := now.Add(-2 * time.Minute)
+		longReply := strings.Repeat("已完成核查并产出结论。", 30)
+		wantSummary := strings.TrimSpace(longReply)
+		// 与 nodeTranscriptMetrics 一致裁剪到 200 字符
+		runes := []rune(wantSummary)
+		if len(runes) > 200 {
+			wantSummary = string(runes[:200]) + "…"
+		}
+
+		writeAgentMessage(t, agyDir, rootID, "msg-delegate.json", map[string]any{
+			"id": "msg-delegate", "sender": rootID, "recipient": childID,
+			"timestamp": t0.Format(time.RFC3339), "content": "**Task**: 核查并汇报",
+		})
+		writeAgentMessage(t, agyDir, rootID, "msg-reply-old.json", map[string]any{
+			"id": "msg-reply-old", "sender": childID, "recipient": rootID,
+			"timestamp": t0.Add(30 * time.Second).Format(time.RFC3339), "content": "阶段汇报",
+		})
+		writeAgentMessage(t, agyDir, rootID, "msg-reply-final.json", map[string]any{
+			"id": "msg-reply-final", "sender": childID, "recipient": rootID,
+			"timestamp": t1.Format(time.RFC3339), "content": longReply,
+		})
+
+		// 冷缓存 ReadSummary（includeMessages == false）路径
+		sumReader := NewAgentTreeReader(nil, fixedNow)
+		sum := sumReader.ReadSummary(agyDir, rootID)
+		if sum == nil || sum.ActiveCount != 0 || len(sum.Messages) != 0 {
+			t.Fatalf("ReadSummary 应收敛活跃数为 0 且不带消息体: %+v", sum)
+		}
+		sn, ok := sum.NodeByID(childID)
+		if !ok || sn.Status != sessionproto.AgentNodeCompleted || sn.Summary != wantSummary || sn.UpdatedAt != t1.UnixMilli() || sn.StartedAt != t1.UnixMilli() {
+			t.Fatalf("ReadSummary 节点状态/摘要/时间异常: ok=%v node=%+v", ok, sn)
+		}
+
+		// 冷缓存 Read（includeMessages == true）及其 Summary() 投影路径
+		fullReader := NewAgentTreeReader(nil, fixedNow)
+		full := fullReader.Read(agyDir, rootID)
+		if full == nil || full.ActiveCount != 0 || len(full.Messages) != 3 {
+			t.Fatalf("Read 应收敛活跃数为 0 并保留消息流: %+v", full)
+		}
+		fn, ok := full.NodeByID(childID)
+		if !ok || fn.Status != sessionproto.AgentNodeCompleted || fn.Summary != wantSummary || fn.UpdatedAt != t1.UnixMilli() {
+			t.Fatalf("Read 节点状态/摘要/时间异常: ok=%v node=%+v", ok, fn)
+		}
+		proj := full.Summary()
+		pn, _ := proj.NodeByID(childID)
+		if proj.ActiveCount != 0 || len(proj.Messages) != 0 || pn.Status != sessionproto.AgentNodeCompleted || pn.Summary != wantSummary {
+			t.Fatalf("Summary() 投影异常: proj=%+v node=%+v", proj, pn)
+		}
+
+		// 冷缓存 InspectProgress 路径（与 ProgressFromSnapshot）
+		progReader := NewAgentTreeReader(nil, fixedNow)
+		prog := progReader.InspectProgress(agyDir, rootID, childID)
+		if !prog.Known || prog.Running || prog.Stopped != "" || prog.Summary != wantSummary {
+			t.Fatalf("InspectProgress 应判定已完工并带摘要: %+v", prog)
+		}
+	})
+
+	t.Run("缺失brain与DB行且尚未回报时保持running", func(t *testing.T) {
+		agyDir := t.TempDir()
+		rootID := "71000000-0000-4000-8000-000000000001"
+		childID := "71000000-0000-4000-8000-000000000002"
+		writeSubagentReg(t, agyDir, rootID, childID, "research", "Pending Worker", "SUBAGENT_STATE_ALIVE", 1)
+		writeAgentMessage(t, agyDir, rootID, "msg-delegate.json", map[string]any{
+			"id": "msg-delegate", "sender": rootID, "recipient": childID,
+			"timestamp": now.Add(-time.Minute).Format(time.RFC3339), "content": "**Task**: 等待结果",
+		})
+
+		r := NewAgentTreeReader(nil, fixedNow)
+		sum := r.ReadSummary(agyDir, rootID)
+		full := r.Read(agyDir, rootID)
+		prog := r.InspectProgress(agyDir, rootID, childID)
+
+		sn, _ := sum.NodeByID(childID)
+		fn, _ := full.NodeByID(childID)
+		if sum.ActiveCount != 1 || sn.Status != sessionproto.AgentNodeRunning || sn.Summary != "" {
+			t.Fatalf("ReadSummary 尚未回报应保持 running: sum=%+v node=%+v", sum, sn)
+		}
+		if full.ActiveCount != 1 || fn.Status != sessionproto.AgentNodeRunning || fn.Summary != "" {
+			t.Fatalf("Read 尚未回报应保持 running: full=%+v node=%+v", full, fn)
+		}
+		if !prog.Known || !prog.Running || prog.Summary != "" {
+			t.Fatalf("InspectProgress 尚未回报应保持 running: %+v", prog)
+		}
+	})
+
+	t.Run("回报后父会话又发更新消息时回到running并可再次收敛", func(t *testing.T) {
+		agyDir := t.TempDir()
+		rootID := "72000000-0000-4000-8000-000000000001"
+		childID := "72000000-0000-4000-8000-000000000002"
+		writeSubagentReg(t, agyDir, rootID, childID, "DeepCoder", "Reentry Ghost", "SUBAGENT_STATE_ALIVE", 1)
+
+		t1 := now.Add(-4 * time.Minute)
+		t2 := now.Add(-3 * time.Minute)
+		t3 := now.Add(-2 * time.Minute)
+		t4 := now.Add(-1 * time.Minute)
+
+		writeAgentMessage(t, agyDir, rootID, "msg-1-reply.json", map[string]any{
+			"id": "msg-1-reply", "sender": childID, "recipient": rootID,
+			"timestamp": t1.Format(time.RFC3339), "content": "第一轮完成",
+		})
+
+		r := NewAgentTreeReader(nil, fixedNow)
+		if sum := r.ReadSummary(agyDir, rootID); sum.ActiveCount != 0 {
+			t.Fatalf("第一轮回报后应收敛 completed: %+v", sum)
+		}
+
+		// 父会话在 messages/ 发出更新消息（promptAt > replyAt）
+		writeAgentMessage(t, agyDir, rootID, "msg-2-followup.json", map[string]any{
+			"id": "msg-2-followup", "sender": rootID, "recipient": childID,
+			"timestamp": t2.Format(time.RFC3339), "content": "请继续补充测试",
+		})
+		bumpDirMtime := func(owner string, ts time.Time) {
+			_ = os.Chtimes(messagesDirPath(agyDir, owner), ts, ts)
+		}
+		bumpDirMtime(rootID, time.Now().Add(2*time.Second))
+
+		sum := r.ReadSummary(agyDir, rootID)
+		full := r.Read(agyDir, rootID)
+		prog := r.InspectProgress(agyDir, rootID, childID)
+		sn, _ := sum.NodeByID(childID)
+		fn, _ := full.NodeByID(childID)
+		if sum.ActiveCount != 1 || sn.Status != sessionproto.AgentNodeRunning || sn.Summary != "" {
+			t.Fatalf("ReadSummary 在父会话追问后应回到 running: sum=%+v node=%+v", sum, sn)
+		}
+		if full.ActiveCount != 1 || fn.Status != sessionproto.AgentNodeRunning || fn.Summary != "" {
+			t.Fatalf("Read 在父会话追问后应回到 running: full=%+v node=%+v", full, fn)
+		}
+		if !prog.Known || !prog.Running || prog.Summary != "" {
+			t.Fatalf("InspectProgress 在父会话追问后应回到 running: %+v", prog)
+		}
+
+		// 第二轮子代理再次回报后重新收敛 completed 并更新摘要
+		writeAgentMessage(t, agyDir, rootID, "msg-3-reply.json", map[string]any{
+			"id": "msg-3-reply", "sender": childID, "recipient": rootID,
+			"timestamp": t3.Format(time.RFC3339), "content": "第二轮补充完成",
+		})
+		bumpDirMtime(rootID, time.Now().Add(4*time.Second))
+
+		sum2 := r.ReadSummary(agyDir, rootID)
+		sn2, _ := sum2.NodeByID(childID)
+		if sum2.ActiveCount != 0 || sn2.Status != sessionproto.AgentNodeCompleted || sn2.Summary != "第二轮补充完成" || sn2.UpdatedAt != t3.UnixMilli() {
+			t.Fatalf("第二轮回报后应重新收敛 completed: sum=%+v node=%+v", sum2, sn2)
+		}
+
+		// 若更新消息落在子代理自身 messages/（仍无 transcript.jsonl 与 DB 行），同样回到 running
+		writeAgentMessage(t, agyDir, childID, "msg-4-followup.json", map[string]any{
+			"id": "msg-4-followup", "sender": rootID, "recipient": childID,
+			"timestamp": t4.Format(time.RFC3339), "content": "再查边界条件",
+		})
+		sum3 := r.ReadSummary(agyDir, rootID)
+		full3 := r.Read(agyDir, rootID)
+		prog3 := r.InspectProgress(agyDir, rootID, childID)
+		sn3, _ := sum3.NodeByID(childID)
+		fn3, _ := full3.NodeByID(childID)
+		if sum3.ActiveCount != 1 || sn3.Status != sessionproto.AgentNodeRunning || fn3.Status != sessionproto.AgentNodeRunning || !prog3.Running {
+			t.Fatalf("子目录收到更新消息后应回到 running: sum=%+v fullNode=%+v prog=%+v", sum3, fn3, prog3)
+		}
+	})
+}
+
+func TestAgentTreeDelegateToGrandchildDoesNotMarkMissingParentCompleted(t *testing.T) {
+	requireSQLite(t)
+	agyDir := t.TempDir()
+	rootID := "73000000-0000-4000-8000-000000000001"
+	coordID := "73000000-0000-4000-8000-000000000002"
+	l0ID := "73000000-0000-4000-8000-000000000003"
+	unknownID := "73000000-0000-4000-8000-000000000099"
+
+	now := time.Date(2026, 12, 10, 13, 10, 0, 0, time.UTC)
+	writeSubagentReg(t, agyDir, rootID, coordID, "DeepCoder", "Missing Coord", "SUBAGENT_STATE_ALIVE", 1)
+	seedBoostDB(t, agyDir,
+		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+l0ID+`','','',2,'2026-12-10T13:09:00Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,0,'');`,
+	)
+	// coordID 派发给 l0ID 的消息落在 l0ID/messages/（sender == coordID, recipient == l0ID），不是 coordID 给 rootID 的回报
+	writeAgentMessage(t, agyDir, l0ID, "msg-delegate-l0.json", map[string]any{
+		"id": "msg-delegate-l0", "sender": coordID, "recipient": l0ID,
+		"timestamp": now.Add(-time.Minute).Format(time.RFC3339), "content": "**Task**: 子任务",
+	})
+
+	r := NewAgentTreeReader(nil, func() time.Time { return now })
+	sum := r.ReadSummary(agyDir, rootID)
+	coordNode, ok := sum.NodeByID(coordID)
+	if !ok || coordNode.Status != sessionproto.AgentNodeRunning || sum.ActiveCount != 1 {
+		t.Fatalf("派发给下级子代理的消息不应误判缺失的协调者已完工: sum=%+v coord=%+v", sum, coordNode)
+	}
+	if prog := r.InspectProgress(agyDir, rootID, unknownID); prog.Known {
+		t.Fatalf("不存在的未知节点 InspectProgress 不应返回 Known=true: %+v", prog)
+	}
+
+	// 无 subagents/<id>.json 时（直走 loadStandaloneParentSignals + inspectStandaloneRoot），仅靠父会话 messages/ 回报也应收敛完成并带摘要
+	standaloneChild := "73000000-0000-4000-8000-000000000088"
+	writeAgentMessage(t, agyDir, rootID, "msg-standalone-reply.json", map[string]any{
+		"id": "msg-standalone-reply", "sender": standaloneChild, "recipient": rootID,
+		"timestamp": now.Format(time.RFC3339), "content": "独立回退路径回报摘要",
+	})
+	if prog := NewAgentTreeReader(nil, func() time.Time { return now }).InspectProgress(agyDir, rootID, standaloneChild); !prog.Known || prog.Running || prog.Summary != "独立回退路径回报摘要" {
+		t.Fatalf("standalone InspectProgress 回报收敛异常: %+v", prog)
+	}
+}
