@@ -426,10 +426,19 @@ func TestBlockerAndLogout(t *testing.T) {
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "终端里正开着 claude", "退出登录")
 
+	// 只有行尾按钮可点：点行标题不弹确认框，点按钮才弹。
 	click(t, tt, "退出登录")
 	tt.Frame()
+	if f.page.askLogout {
+		t.Fatalf("点退出登录那一行的标题不应弹出确认框")
+	}
+	if n := len(uitest.Buttons(tt, "退出登录")); n != 1 {
+		t.Fatalf("退出登录应只有一个按钮，got %d", n)
+	}
+	uitest.ClickButton(t, tt, "退出登录", 0)
+	tt.Frame()
 	if !f.page.askLogout {
-		t.Fatalf("点击退出登录后未弹出确认框")
+		t.Fatalf("点击退出登录按钮后未弹出确认框")
 	}
 	f.page.runLogout()
 	tt.Frame()

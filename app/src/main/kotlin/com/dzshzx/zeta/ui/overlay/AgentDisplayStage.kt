@@ -68,7 +68,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
-import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.AsleepFrameAlpha
@@ -261,17 +260,16 @@ internal fun AgentDisplayStage(
 
         Spacer(Modifier.height(10.dp))
 
-        StageControls(focus, accent, onTakeOver) {
+        StageControls(focus, onTakeOver) {
             openFullscreen(placement[0], view, frame.value, onFullscreen)
         }
     }
 }
 
-/** 画面下面一行：应用名和模式，“接管 / 继续”与“全屏”。 */
+/** 画面下面一行：应用名和模式，没接管时的“接管”与“全屏”。 */
 @Composable
 private fun StageControls(
     focus: OverlayFocus,
-    accent: Color,
     onTakeOver: () -> Unit,
     onFullscreen: () -> Unit,
 ) {
@@ -285,7 +283,7 @@ private fun StageControls(
         val app = focus.appName
         Text(
             text = if (!app.isNullOrBlank()) "$app · $mode" else mode,
-            // 状态色只在卡片头的接管图标和「继续」上，这一句是应用名和模式的说明，用说明灰
+            // 状态色只在卡片头的接管图标上，这一句是应用名和模式的说明，用说明灰
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
@@ -294,19 +292,11 @@ private fun StageControls(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        ActionPill(
-            text = if (held) Strings.overlayResume() else Strings.overlayTakeOver(),
-            primary = held,
-            primaryColor = accent,
-            onClick = {
-                when (phase) {
-                    OverlayPhase.CONTROLLING -> focus.resumeAuto()
-                    OverlayPhase.PAUSED -> focus.resume()
-                    else -> onTakeOver()
-                }
-            },
-        )
-        Spacer(Modifier.width(6.dp))
+        // 暂停或接管着时，「继续」「交还」只在胶囊操作栏里出现一次，画面下面不再放
+        if (!held) {
+            ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
+            Spacer(Modifier.width(6.dp))
+        }
         ActionPill(text = Strings.overlayFullscreen(), onClick = onFullscreen)
     }
 }

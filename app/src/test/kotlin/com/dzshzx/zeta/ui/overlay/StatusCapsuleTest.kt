@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.overlay
 
+import android.graphics.PixelFormat
+import android.media.ImageReader
+import android.os.HandlerThread
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
@@ -9,8 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +33,7 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.newFakeScreen
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -54,6 +61,65 @@ class StatusCapsuleTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
         compose.onNodeWithText("整理相册里的截图").assertExists()
     }
+
+    /** 有画面时暂停或接管着：「继续」「交还」只在操作栏里出现一次，画面下面只剩「全屏」；没接管时画面下面是「接管」。 */
+    @Test
+    fun stageWithFrameHasSingleResumeEntry() {
+        Fixtures.readyRuntime(app)
+        val worker = HandlerThread("capsule-test-screen").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        val state =
+            CapsuleState().apply {
+                focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.PAUSED,
+                        step = "在后台操作相册",
+                        thought = "",
+                        screen = screen,
+                    )
+                shown = true
+                expanded = true
+            }
+        try {
+            compose.setContent {
+                ZetaTheme(windowBackdrop = false) { StatusCapsule(state, NoCapsuleControls) }
+            }
+            entries(Strings.overlayResume()).assertCountEquals(1)
+            entries(Strings.overlayTakeOver()).assertCountEquals(0)
+            entries(Strings.overlayFullscreen()).assertCountEquals(1)
+
+            compose.runOnUiThread {
+                state.focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.CONTROLLING,
+                        step = "在后台操作相册",
+                        thought = "",
+                        screen = screen,
+                    )
+            }
+            entries(Strings.overlayHandBack()).assertCountEquals(1)
+            entries(Strings.overlayResume()).assertCountEquals(0)
+
+            compose.runOnUiThread {
+                state.focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.RUNNING,
+                        step = "在后台操作相册",
+                        thought = "",
+                        screen = screen,
+                    )
+            }
+            entries(Strings.overlayTakeOver()).assertCountEquals(1)
+        } finally {
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
+    /** 名叫 [label] 的入口：可见文字或读屏描述正好是它（操作栏按钮只有读屏描述）。 */
+    private fun entries(label: String) =
+        compose.onAllNodes(hasText(label) or hasContentDescription(label), useUnmergedTree = true)
 
     /** 外部客户端（inZeta = false）展开后只有暂停和停止，不显示“补充”与可点开的对话标题。 */
     @Test

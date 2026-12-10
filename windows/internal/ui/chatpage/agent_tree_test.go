@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -320,5 +321,23 @@ func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
 	f.click(t, "后续修复任务")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"gen-1","watch":true}` {
 		t.Fatalf("点击后续普通子代理应直达子代理详情：%v", got)
+	}
+}
+
+// 后台任务汇总页的执行树卡片：组标题已是「多代理执行树」，根节点没有名字时行标题回退为对话名，不再写一遍组标题。
+func TestAgentTreeEntryRowFallsBackToConversationName(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"title":"修登录页","process":true,"agent_tree":{"totalNodes":2,"roots":[{"id":"a","status":"completed"},{"id":"b","status":"completed"}]},"tasks":[]`)
+	f.click(t, "后台任务")
+	f.see(t, "多代理执行树", "共 2 个节点")
+	n := 0
+	for _, s := range f.tt.Texts() {
+		if s == "多代理执行树" {
+			n++
+		}
+	}
+	if n != 1 || !slices.Contains(f.tt.Texts(), "修登录页") {
+		t.Fatalf("组标题只出现一次、行标题是对话名：%q", f.tt.Texts())
 	}
 }

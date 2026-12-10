@@ -100,7 +100,8 @@ func (a *Page) agentTreeEntryCard(c *ui.Context, p *chatPane, s chat.State) {
 	if entry == nil {
 		return
 	}
-	rowTitle := cmp.Or(entry.PrimaryRootTitle, entry.Title)
+	// 行标题不与组标题（entry.Title）撞词：没有主根节点名时用对话名。
+	rowTitle := cmp.Or(entry.PrimaryRootTitle, a.chatTitle(p))
 	widget.Group(c, entry.Title, "", func(l *widget.List) {
 		row := widget.Row{
 			Key:     "agent-tree-entry",
