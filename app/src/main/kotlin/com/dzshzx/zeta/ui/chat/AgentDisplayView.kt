@@ -127,13 +127,13 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
         MiuixTheme(colors = dark) {
-            val pageBackdrop = rememberPageBackdrop()
+            val pageBackdrop = rememberPageBackdrop(backgroundColor = Color.Black)
             AnimatedVisibility(visible = entered, enter = fadeIn(tween(180))) {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize()) {
                     Column(
                         modifier =
                             Modifier.fillMaxSize()
-                                .pageBlurSource(pageBackdrop)
+                                .pageBlurSource(pageBackdrop, fallbackColor = Color.Black)
                                 .windowInsetsPadding(
                                     barSafeInsets()
                                         .only(

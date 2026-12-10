@@ -4,8 +4,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Measurable
@@ -23,18 +21,16 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
- * 逐字显现一段排好版的文字：只画已显现的字素，下一个字素按进度的小数部分淡入，其余不画； 测量出的高度是最后一个正在显现的字素所在行的底边。按字符区间裁剪，不重新排版。 文字的排版结果由文字组件的
+ * 逐字显现一段排好版的文字：按整字素步进单次裁剪绘制，不分配离屏透明图层；测量出的高度是最后一个已显现字素所在行的底边。按字符区间裁剪，不重新排版。文字的排版结果由文字组件的
  * onTextLayout 交给 [tracker]。要接在文字自己的修饰链前面，行内代码底块等画在它里面的东西一起被裁剪。
  */
 internal fun Modifier.revealText(tracker: RevealTracker, text: String, atoms: List<IntRange>) =
     this then RevealElement(tracker, text, atoms)
 
-/** 整块一步淡入（块级公式）：还没开始时高度为 0，开始后按进度的透明度画。 */
+/** 整块一步显现（块级公式）：未达整单位时高度为 0，达到后单次绘制。 */
 internal fun Modifier.revealAtomic(tracker: RevealTracker) =
     this then RevealElement(tracker, null, emptyList())
 
@@ -108,20 +104,15 @@ private class RevealNode(
         if (visibleLine() != measuredLine) invalidateMeasurement()
     }
 
-    /** 最后一个正在显现的字素所在的行；全部显现完为 [LINE_ALL]，一个都没有为 [LINE_NONE]。 */
+    /** 最后一个已显现字素所在的行；全部显现完为 [LINE_ALL]，一个都没有为 [LINE_NONE]。 */
     private fun visibleLine(): Int {
         val units = tracker.unitEnds
-        val revealed = tracker.revealed
-        val full = floor(revealed).toInt()
+        val full = floor(tracker.revealed).toInt()
         if (full >= units.size) return LINE_ALL
-        if (text == null) return if (revealed > 0f) LINE_ALL else LINE_NONE
+        if (text == null) return LINE_NONE
         val layout = tracker.layout ?: return LINE_NONE
-        val last =
-            when {
-                revealed > full -> units[full] - 1
-                full > 0 -> units[full - 1] - 1
-                else -> return LINE_NONE
-            }
+        if (full <= 0) return LINE_NONE
+        val last = units[full - 1] - 1
         val length = layout.layoutInput.text.length
         if (length == 0) return LINE_NONE
         return layout.getLineForOffset(last.coerceIn(0, length - 1))
@@ -170,33 +161,33 @@ private class RevealNode(
 
     override fun ContentDrawScope.draw() {
         val units = tracker.unitEnds
-        val revealed = tracker.revealed
-        val full = floor(revealed).toInt()
-        val fraction = revealed - full
+        val full = floor(tracker.revealed).toInt()
         when {
             full >= units.size -> drawContent()
-            text == null -> if (fraction > 0f) drawFaded(0f, 0f, size.width, size.height, fraction)
-            else -> tracker.layout?.let { drawPartial(it, units, full, fraction) }
+            text == null || full <= 0 -> Unit
+            else -> tracker.layout?.let { drawPartial(it, units, full) }
         }
     }
 
-    /** 画已显现的部分：当前行以上整行画，当前行画到已显现的最后一个字素为止，下一个字素淡入。 当前行按段落方向裁剪：从左往右的段落已显现的部分在左边，从右往左的在右边。 */
+    /** 按整字素单次裁剪绘制：当前行以上整行画，当前行画到已显现的最后一个字素为止。 */
     private fun ContentDrawScope.drawPartial(
         layout: TextLayoutResult,
         units: IntArray,
         full: Int,
-        fraction: Float,
     ) {
         val length = layout.layoutInput.text.length
         if (length == 0) return
-        val shownEnd = if (full == 0) 0 else min(units[full - 1], length)
-        val nextEnd = min(units[full], length)
-        val line = layout.getLineForOffset(min(shownEnd, length - 1))
+        val shownEnd = min(units[full - 1], length)
+        if (shownEnd >= length) {
+            drawContent()
+            return
+        }
+        val line = layout.getLineForOffset(shownEnd)
         val lineStart = layout.getLineStart(line)
         val rtl = layout.getParagraphDirection(lineStart) == ResolvedTextDirection.Rtl
         val top = layout.getLineTop(line)
         val bottom = layout.getLineBottom(line)
-        // 当前行已显现部分的内侧边缘；这一行还一个都没显现时取行首那一侧
+        // 当前行已显现部分的边缘；正好落在行首时取行首那一侧，完整保留上方各行
         val edge =
             when {
                 shownEnd > lineStart -> layout.getHorizontalPosition(shownEnd, true)
@@ -205,17 +196,6 @@ private class RevealNode(
             }
         clipShown(top, bottom, edge, rtl)
         if (!clip.isEmpty) clipPath(clip) { this@drawPartial.drawContent() }
-        if (fraction <= 0f || nextEnd <= shownEnd) return
-        val nextEdge =
-            when {
-                nextEnd < length && layout.getLineForOffset(nextEnd) == line ->
-                    layout.getHorizontalPosition(nextEnd, true)
-                rtl -> layout.getLineLeft(line)
-                else -> layout.getLineRight(line)
-            }
-        val left = min(edge, nextEdge)
-        val right = max(edge, nextEdge)
-        if (right > left) drawFaded(left, top, right, bottom, fraction)
     }
 
     /**
@@ -236,18 +216,5 @@ private class RevealNode(
         clip.lineTo(x, farY)
         clip.lineTo(0f, farY)
         clip.close()
-    }
-
-    private fun ContentDrawScope.drawFaded(
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-        alpha: Float,
-    ) {
-        val canvas = drawContext.canvas.nativeCanvas
-        val save = canvas.saveLayerAlpha(left, top, right, bottom, (alpha * 255f).roundToInt())
-        clipRect(left, top, right, bottom) { this@drawFaded.drawContent() }
-        canvas.restoreToCount(save)
     }
 }

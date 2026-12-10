@@ -199,8 +199,12 @@ val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
 /** 当前页面录下来的背景，由 [PageBlurHost] 提供，玻璃按钮、输入浮岛、对话框、底部面板与菜单直接用它做采样；毛玻璃关掉时为 null。 */
 val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
+/** 玻璃边栏的圆钮是否处于浮现态（顶栏为真时呈现柔光圆底，为假时仅画图标不跑模糊与阴影；底栏或固定条默认恒为真）。 */
+val LocalGlassBarFloating = staticCompositionLocalOf { true }
+
 /**
- * 录制范围：把这一块录进页面背景 [backdrop]（[rememberPageBackdrop]）。毛玻璃关掉时什么都不做。
+ * 录制范围：把这一块录进页面背景 [backdrop]（[rememberPageBackdrop]）。毛玻璃关掉且未指定 [fallbackColor] 时什么都不做， 指定了
+ * [fallbackColor] 时仅画一次实底，避免页面骨架与底层容器重复铺底。
  *
  * [frozen] 为 true 且 [backdrop] 已有同尺寸、同底色的有效录制时，直接把内容画到主屏并跳过重录离屏图层，
  * 断开静止列表内局部动画（如跳点、呼吸）对顶栏/底栏玻璃控件着色器的重算牵连。
@@ -208,7 +212,13 @@ val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 fun Modifier.pageBlurSource(
     backdrop: PageLayerBackdrop?,
     frozen: Boolean = false,
-): Modifier = backdrop?.let { this then PageBlurSourceElement(it, frozen) } ?: this
+    fallbackColor: Color = Color.Unspecified,
+): Modifier =
+    when {
+        backdrop != null -> this then PageBlurSourceElement(backdrop, frozen)
+        fallbackColor.isSpecified -> background(fallbackColor)
+        else -> this
+    }
 
 /**
  * 里面弹出的对话框、底部面板、菜单和玻璃按钮拿 [backdrop] 做采样。可以在录制范围之外（比如顶栏：它的按钮和菜单采样下面的页面）。
@@ -220,14 +230,22 @@ fun PageBlurHost(backdrop: Backdrop?, content: @Composable () -> Unit) {
         LocalPageBackdrop provides backdrop,
         LocalOnGlassPanel provides false,
         LocalInGlassTopBar provides false,
+        LocalGlassBarFloating provides true,
         content = content,
     )
 }
 
-/** 顶/底玻璃边栏内容容器：标记 [LocalInGlassTopBar]，让栏内按钮与胶囊按边栏玻璃样式呈现并直接采样 [LocalPageBackdrop]。 */
+/**
+ * 顶/底玻璃边栏内容容器：标记 [LocalInGlassTopBar] 与 [LocalGlassBarFloating]，让栏内按钮与胶囊按边栏柔光玻璃样式呈现并直接采样
+ * [LocalPageBackdrop]。
+ */
 @Composable
-fun EdgeBarHost(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalInGlassTopBar provides true, content = content)
+fun EdgeBarHost(floating: Boolean = true, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalInGlassTopBar provides true,
+        LocalGlassBarFloating provides floating,
+        content = content,
+    )
 }
 
 /** 顶栏渐变色带铺底：从顶边 [surface] 向下渐隐至透明。 */
@@ -334,17 +352,21 @@ fun GlassActionPillGroup(
  * ```
  */
 @Composable
-fun rememberPageBackdrop(parent: PageLayerBackdrop? = null): PageLayerBackdrop? {
+fun rememberPageBackdrop(
+    parent: PageLayerBackdrop? = null,
+    backgroundColor: Color = MiuixTheme.colorScheme.surface,
+): PageLayerBackdrop? {
     if (!LocalMiuixBlurEnabled.current || !isRuntimeShaderSupported()) return null
-    val background = MiuixTheme.colorScheme.surface
     // 复用 Miuix 的 rememberLayerBackdrop 获取 GraphicsLayer：在需要恢复重建图形资源的设备上，
     // Miuix 会在恢复后返回新 LayerBackdrop 实例，以它为 key 重建 PageLayerBackdrop 自动拿到新图层并强制重录。
-    val backing = rememberLayerBackdrop(backgroundColor = background)
+    val backing = rememberLayerBackdrop(backgroundColor = backgroundColor)
     val pageBackdrop =
-        remember(backing, parent) { PageLayerBackdrop(backing.graphicsLayer, background, parent) }
+        remember(backing, parent) {
+            PageLayerBackdrop(backing.graphicsLayer, backgroundColor, parent)
+        }
     SideEffect {
-        if (pageBackdrop.backgroundColor != background) {
-            pageBackdrop.backgroundColor = background
+        if (pageBackdrop.backgroundColor != backgroundColor) {
+            pageBackdrop.backgroundColor = backgroundColor
         }
     }
     return pageBackdrop

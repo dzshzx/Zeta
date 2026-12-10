@@ -1,11 +1,14 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,6 +31,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -37,6 +41,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.pane.hostIcon
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
@@ -64,25 +69,49 @@ internal fun SettingsScreen(
     val clearSubPages: () -> Unit = { subPages = emptyList() }
     // 正打开着的主机页（[Backends] 的编号）
     var host by rememberSaveable { mutableStateOf<String?>(null) }
+    val hostTransition = remember { MutableTransitionState(host != null) }
+    hostTransition.targetState = host != null
+    val settledSubPages = remember { mutableStateMapOf<SettingsSubPage, Boolean>() }
+    val activeSubSet = subPages.toHashSet()
+    LaunchedEffect(activeSubSet) { settledSubPages.keys.retainAll(activeSubSet) }
+    val subSettled = subPages.any { settledSubPages[it] == true }
+    val hostSettled =
+        host != null &&
+            hostTransition.currentState &&
+            hostTransition.targetState &&
+            hostTransition.isIdle
+    val retainedHost = rememberRetained(host)
     Box(Modifier.fillMaxSize()) {
-        SettingsHome(
-            onOpenHost = { host = it },
-            onBack = onBack,
-            onOpenSubPage = pushSubPage,
-        )
-        SlideInPage(host, onBack = { host = null }) { id ->
-            HostSettingsScreen(
-                backend = id,
-                onBack = { host = null },
-                onOpenLinux = onOpenLinux,
-                // 打开某次运行的对话：设置页整个关掉，回到聊天页
-                onShowChat = {
-                    host = null
-                    onShowChat()
-                },
+        ProvidePageOcclusion(occluded = hostSettled || subSettled) {
+            SettingsHome(
+                onOpenHost = { host = it },
+                onBack = onBack,
+                onOpenSubPage = pushSubPage,
             )
         }
-        SlideInPageStack(pages = subPages, onBack = popSubPage) { page ->
+        SlideInPage(hostTransition, onBack = { host = null }) {
+            retainedHost?.let { id ->
+                ProvidePageOcclusion(occluded = subSettled) {
+                    HostSettingsScreen(
+                        backend = id,
+                        onBack = { host = null },
+                        onOpenLinux = onOpenLinux,
+                        // 打开某次运行的对话：设置页整个关掉，回到聊天页
+                        onShowChat = {
+                            host = null
+                            onShowChat()
+                        },
+                    )
+                }
+            }
+        }
+        SlideInPageStack(
+            pages = subPages,
+            onBack = popSubPage,
+            onSettledChange = { page, settled ->
+                if (settled) settledSubPages[page] = true else settledSubPages.remove(page)
+            },
+        ) { page ->
             val closePage: () -> Unit = { if (subPages.lastOrNull() == page) popSubPage() }
             when (page) {
                 SettingsSubPage.Appearance -> AppearanceScreen(onBack = closePage)

@@ -106,14 +106,12 @@ fun PageDialog(
     content: @Composable () -> Unit,
 ) {
     val backdrop = LocalPageBackdrop.current
-    val fallbackColor = ClearGlass.panelFallbackColor()
-    val material = ClearGlass.panelMaterial()
-    val stroke = ClearGlass.stroke()
+    val fallbackColor = GlassDialogDefaults.containerColor()
+    val material = GlassDialogDefaults.material()
+    val stroke = GlassDialogDefaults.stroke()
     val surface: @Composable DialogSurfaceScope.() -> Modifier =
         if (backdrop != null && isRuntimeShaderSupported()) {
-            remember(backdrop, material, stroke, fallbackColor) {
-                { glassDialogSurface(backdrop, material, stroke, fallbackColor).invoke(this) }
-            }
+            glassDialogSurface(backdrop, material, stroke, fallbackColor)
         } else {
             remember(fallbackColor) {
                 { Modifier.clip(DialogFallbackShape).background(fallbackColor) }

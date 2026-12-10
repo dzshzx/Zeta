@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -187,7 +188,7 @@ internal fun BrowserScreen(
     }
 
     Scaffold(
-        containerColor = colors.surface,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             BrowserTopBar(
@@ -205,8 +206,10 @@ internal fun BrowserScreen(
             )
         },
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize().background(colors.surface)) {
-            Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop)) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize().pageBlurSource(pageBackdrop, fallbackColor = colors.surface),
+            ) {
                 BrowserPage(
                     modifier =
                         Modifier.fillMaxSize()

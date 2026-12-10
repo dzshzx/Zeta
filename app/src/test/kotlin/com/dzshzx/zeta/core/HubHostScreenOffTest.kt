@@ -1,20 +1,29 @@
 package com.dzshzx.zeta.core
 
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import java.io.File
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDisplayManager
 
 /**
  * [HubHost] 收到物理息屏广播（`ACTION_SCREEN_OFF`）时无条件调用离屏浏览器空闲释放回调（由 `AgentBrowser.releaseIfIdleNow`
@@ -90,5 +99,68 @@ class HubHostScreenOffTest {
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         shadowOf(app.mainLooper).idle()
         assertEquals(1, releaseCalls)
+    }
+
+    @Test
+    fun secondaryDisplayActivityKeepsHubUnsilencedWhilePhysicalScreenIsOff() {
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
+        val secondaryId = ShadowDisplayManager.addDisplay("w1220dp-h2656dp-xhdpi")
+        val secondaryDisplay =
+            app.getSystemService(DisplayManager::class.java).getDisplay(secondaryId)
+        val key = SshKey.generate("zeta-secondary-display-test")
+        val transport = InMemoryHubTransport()
+        val runtime =
+            testRuntime(
+                    app = app,
+                    attachHubBridge = false,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                )
+                .also(runtimes::add)
+        val host =
+            HubHost(
+                    app = app,
+                    settings = runtime.settings,
+                    deviceSettingsProvider = { runtime.deviceSettings },
+                    conversationsProvider = { runtime.conversations },
+                    sessionListProvider = { runtime.sessionList },
+                    draftsProvider = { runtime.drafts },
+                    accountsProvider = { runtime.accounts },
+                    platformProvider = { runtime.platform },
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    hubProgram = { File("/nonexistent/zeta-hub") },
+                    attachHubBridge = true,
+                    startAndroidServices = true,
+                    transportOverride = transport,
+                    activityDisplay = { secondaryDisplay },
+                )
+                .also(hosts::add)
+        host.start()
+
+        val controller = Robolectric.buildActivity(Activity::class.java).create().start()
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+
+        val startedAway = transport.lastCall("away")
+        assertTrue("虚拟屏界面启动时应通知中枢进入前台", startedAway != null)
+        assertEquals(false, startedAway?.params?.get("away")?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, startedAway?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
+
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        shadowOf(app.mainLooper).idle()
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+
+        val afterScreenOff = transport.lastCall("away")
+        assertEquals(false, afterScreenOff?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
+
+        controller.stop()
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+
+        val stoppedAway = transport.lastCall("away")
+        assertEquals(true, stoppedAway?.params?.get("away")?.jsonPrimitive?.booleanOrNull)
+        assertEquals(true, stoppedAway?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
     }
 }

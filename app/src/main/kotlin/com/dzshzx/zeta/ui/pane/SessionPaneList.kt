@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.pane
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -150,8 +149,7 @@ internal fun PaneListLayer(
         )
     Box(
         Modifier.fillMaxSize()
-            .pageBlurSource(activeBackdrop, frozen = blurFrozen)
-            .background(fadeColor),
+            .pageBlurSource(activeBackdrop, frozen = blurFrozen, fallbackColor = fadeColor),
     ) {
         LazyColumn(
             modifier =

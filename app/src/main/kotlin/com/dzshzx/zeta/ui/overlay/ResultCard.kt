@@ -80,6 +80,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -328,13 +329,14 @@ private suspend fun PointerInputScope.watchTouches(onPress: () -> Unit, onReleas
 /** 回答正文，超出卡片高度时可以滚动，底部渐隐提示还有。 */
 @Composable
 private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
+    val floatColor = floatSurfaceColor()
     StaticMarkdown(
         content = text,
         tone = MarkdownTone.Answer,
         modifier =
             Modifier.weight(1f, fill = false)
                 .fillMaxWidth()
-                .overflowFade(scroll, Orientation.Vertical)
+                .overflowFade(scroll, Orientation.Vertical, floatColor)
                 .verticalScroll(scroll)
                 .padding(
                     start = ContentPadding,

@@ -85,7 +85,7 @@ internal fun BoxScope.PaneTopOverlay(
             visible = isScrolled(),
             modifier = Modifier.matchParentSize(),
         )
-        EdgeBarHost {
+        EdgeBarHost(floating = isScrolled()) {
             Box(
                 Modifier.fillMaxWidth().windowInsetsPadding(barSafeInsets().only(topInsets)),
             ) {

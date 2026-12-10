@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -126,15 +127,18 @@ internal fun ChatScreenSheets(
 
 /** 对话所在设备的登录页（用量弹窗里「重新登录」打开）：返回时取消没走完的登录，和账号页一样。 */
 @Composable
-internal fun ChatReloginOverlay(conversation: Conversation, flow: ChatFlowState) {
+internal fun ChatReloginOverlay(
+    conversation: Conversation,
+    flow: ChatFlowState,
+    state: MutableTransitionState<Boolean>,
+) {
     val accounts = LocalAccounts.current
-    val visible = flow.overlay is ChatOverlay.Relogin
     val dismiss = { flow.dismissIf<ChatOverlay.Relogin>() }
     val leave = {
         accounts.accounts(conversation.backend, conversation.harness).login.cancel()
         dismiss()
     }
-    SlideInPage(visible, onBack = leave) {
+    SlideInPage(state, onBack = leave) {
         LoginScreen(
             backend = conversation.backend,
             harness = conversation.harness,
@@ -144,12 +148,16 @@ internal fun ChatReloginOverlay(conversation: Conversation, flow: ChatFlowState)
 }
 
 @Composable
-internal fun ChatRemoteDirPickerOverlay(conversation: Conversation, flow: ChatFlowState) {
+internal fun ChatRemoteDirPickerOverlay(
+    conversation: Conversation,
+    flow: ChatFlowState,
+    state: MutableTransitionState<Boolean>,
+) {
     val conversations = LocalConversations.current
     val picker = flow.overlay as? ChatOverlay.RemoteDirPicker
     val visible = picker != null
     val dismiss = { flow.dismissIf<ChatOverlay.RemoteDirPicker>() }
-    SlideInPage(visible, onBack = dismiss) {
+    SlideInPage(state, onBack = dismiss) {
         RemoteDirPickerScreen(
             backend = conversation.backend,
             mode = RemoteDirPickerMode.NewChat,

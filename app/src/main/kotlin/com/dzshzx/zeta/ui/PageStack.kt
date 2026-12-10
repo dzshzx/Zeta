@@ -8,6 +8,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SlideInPage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -71,6 +73,12 @@ sealed interface AppPage {
 class PageStack(pages: List<AppPage> = emptyList()) {
     var pages by mutableStateOf(pages)
         private set
+
+    internal val settledOpaquePages = mutableStateMapOf<AppPage, Boolean>()
+
+    /** 栈顶或当前活跃栈中是否存在已进场静止的不透明页面，退出瞬间随 [pages] 同步翻为 false。 */
+    val occludesUnderlying: Boolean
+        get() = pages.any { settledOpaquePages[it] == true }
 
     val any: Boolean
         get() = pages.isNotEmpty()
@@ -134,11 +142,15 @@ fun <T> drawOrder(shown: List<T>, pages: List<T>): List<T> {
     return result
 }
 
-/** 按 [pages] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 只有最上面那页里的返回键处理器与进度指示器生效：压在下面的页里开着的子页不抢返回键。 */
+/**
+ * 按 [pages] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 只有最上面那页里的返回键处理器与进度指示器生效：压在下面的页里开着的子页不抢返回键；
+ * 上层存在进场静止的不透明页面时自动挂起下层被完全遮挡页面的组合更新与绘制，退场开始瞬间同步恢复。
+ */
 @Composable
 fun <T : Any> SlideInPageStack(
     pages: List<T>,
     onBack: (() -> Unit)? = null,
+    onSettledChange: ((T, Boolean) -> Unit)? = null,
     page: @Composable (T) -> Unit,
 ) {
     // 进入组合时已经开着的页（界面重建后恢复的）直接显示，不再播进场动画
@@ -146,20 +158,41 @@ fun <T : Any> SlideInPageStack(
     var shown by remember { mutableStateOf(pages) }
     val order = drawOrder(shown, pages)
     SideEffect { if (shown != order) shown = order }
+    val states = remember { HashMap<T, MutableTransitionState<Boolean>>() }
+    states.keys.retainAll(order.toHashSet())
+    val entryStates = order.associateWith { entry ->
+        states
+            .getOrPut(entry) { MutableTransitionState(restored.remove(entry)) }
+            .also {
+                it.targetState = entry in pages
+            }
+    }
+    val highestOpaqueIndex = order.indexOfLast { entry ->
+        val s = entryStates.getValue(entry)
+        entry in pages && s.currentState && s.targetState && s.isIdle
+    }
     val top = pages.lastOrNull()
-    for (entry in order) {
+    order.forEachIndexed { index, entry ->
         key(entry) {
-            val visibility = remember { MutableTransitionState(restored.remove(entry)) }
-            visibility.targetState = entry in pages
+            val visibility = entryStates.getValue(entry)
             if (visibility.isIdle && !visibility.currentState)
                 LaunchedEffect(Unit) { shown = shown - entry }
+            val settledOpaque =
+                entry in pages &&
+                    visibility.currentState &&
+                    visibility.targetState &&
+                    visibility.isIdle
+            LaunchedEffect(settledOpaque) { onSettledChange?.invoke(entry, settledOpaque) }
+            val occluded = index < highestOpaqueIndex
             val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
-            val indicatorsActive = LocalIndicatorsActive.current && entry == top
+            val indicatorsActive = LocalIndicatorsActive.current && entry == top && !occluded
             CompositionLocalProvider(
                 LocalNavigationEventDispatcherOwner provides back,
                 LocalIndicatorsActive provides indicatorsActive,
             ) {
-                SlideInPage(visibility, onBack = onBack) { page(entry) }
+                SlideInPage(visibility, onBack = onBack) {
+                    ProvidePageOcclusion(occluded = occluded) { page(entry) }
+                }
             }
         }
     }
@@ -168,5 +201,14 @@ fun <T : Any> SlideInPageStack(
 /** 按 [stack] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 */
 @Composable
 fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
-    SlideInPageStack(pages = stack.pages, page = page)
+    val activeKeys = stack.pages.toHashSet()
+    LaunchedEffect(activeKeys) { stack.settledOpaquePages.keys.retainAll(activeKeys) }
+    SlideInPageStack(
+        pages = stack.pages,
+        onSettledChange = { entry, settled ->
+            if (settled) stack.settledOpaquePages[entry] = true
+            else stack.settledOpaquePages.remove(entry)
+        },
+        page = page,
+    )
 }

@@ -446,7 +446,10 @@ private fun ArtifactPreview(
                     .padding(start = 18.dp, end = 18.dp, top = 16.dp),
             ) {
                 if (item.kind == ArtifactKind.MARKDOWN) {
-                    StaticMarkdown(content = item.preview, tone = MarkdownTone.Answer)
+                    StaticMarkdown(
+                        content = item.preview,
+                        tone = MarkdownTone.Answer,
+                    )
                 } else {
                     Text(
                         text = item.preview,

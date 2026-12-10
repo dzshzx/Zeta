@@ -16,7 +16,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -213,7 +212,7 @@ fun ChatFindBar(
     BackHandler(enabled = backEnabled, onBack = find::close)
     val count = find.matches.size
     Box(modifier = modifier.fillMaxWidth()) {
-        Box(modifier = Modifier.matchParentSize().graphicsLayer().chatPanelSurface())
+        Box(modifier = Modifier.matchParentSize().chatPanelSurface())
         Column(
             modifier =
                 Modifier.fillMaxWidth().clip(ChatPanelShape).padding(ChatPanelContentPadding),

@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
@@ -16,253 +17,117 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.awaitCancellation
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BackdropEffectScope
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupVisuals
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.glass.glassPress
-import top.yukonga.miuix.kmp.material.EdgeLightSource
 import top.yukonga.miuix.kmp.material.EdgeStroke
-import top.yukonga.miuix.kmp.material.GlassBackground
-import top.yukonga.miuix.kmp.material.GlassBlend
-import top.yukonga.miuix.kmp.material.GlassBlur
-import top.yukonga.miuix.kmp.material.GlassColorBlendMode
-import top.yukonga.miuix.kmp.material.GlassColorLayer
-import top.yukonga.miuix.kmp.material.GlassEdge
-import top.yukonga.miuix.kmp.material.GlassInner
-import top.yukonga.miuix.kmp.material.GlassLight
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
-import top.yukonga.miuix.kmp.material.GlassReflect
-import top.yukonga.miuix.kmp.material.GlassRefract
+import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadow
+import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.MiuixIndication
 
-// 全应用唯一的液态玻璃材质：按 iOS 27 Liquid Glass「透明」档配置，不与 Miuix 默认的磨砂玻璃混用。
-// 特点：中央极轻模糊、边缘透镜折射、浅色下适度白亮提亮与清晰镜面亮边、外沿 0.5dp 极细轮廓线与紧贴边缘的短微托影（不铺大扩散灰晕）。
-// 玻璃只用于浮在内容之上的操作控件层（顶栏圆钮、操作胶囊、搜索/筛选胶囊、聊天底部面板、弹出菜单、弹层）。
+// 全应用统一的 Miuix / HyperOS 4 柔光玻璃体系：统一走 shading = false 与降采样模糊管线，配官方 GlassMaterials 与
+// GlassEdgeStrokes。
 
-private fun clearStyle(
-    lift: Float,
-    rimLight: Float,
-    tint: Color = Color.White,
-    blurSmall: Float = 4.5f,
-    brightness: Float = 0f,
-    colorWhite: Float = 0f,
-    darker: Float = 0f,
-    darkerStart: Float = 0.6f,
-    darkerEnd: Float = 0.8f,
-) =
-    GlassStyle(
-        blend =
-            GlassBlend(
-                curveA = 0.5f,
-                curveB = 1.0f,
-                curveC = 0.0f,
-                curveD = 1.0f,
-                amount = 0f,
-                saturation = 1.12f,
-                brightness = brightness,
-                darker = darker,
-                darkerStart = darkerStart,
-                darkerEnd = darkerEnd,
-            ),
-        inner =
-            GlassInner(
-                bottom = 0f,
-                tint = tint,
-                tintStrength = 1f,
-                colorWhite = colorWhite,
-                colorMix = lift,
-                colorPow = 1f,
-                alpha = 1f,
-            ),
-        // 折射带约 12dp、边缘陡：中间平、弯折集中在靠边处
-        edge = GlassEdge(width = 36f, pow = 4f, thickness = 70f, reflectOffset = 600f),
-        reflect = GlassReflect(lighten = 0.45f, strength = 0.35f),
-        light =
-            GlassLight(
-                directionX = -0.4f,
-                directionY = 0.6f,
-                directionZ = -0.8f,
-                intensity = rimLight,
-                oppositeIntensity = rimLight / 2,
-                angleRange = 1.0f,
-            ),
-        refract = GlassRefract(ior = 1.5f),
-        background = GlassBackground(saturation = 0f, brightness = 0f, burn = 0f, unShade = 0f),
-        blur = GlassBlur(small = blurSmall, big = 300f),
-    )
-
-// 小操作控件（圆钮、胶囊、搜索框）：高通透、约 1.5dp 极轻模糊，保留折射层次；
-// 浅色补暗底托亮、深色补亮底压暗，避免浮在反色图片或网页上时图标隐身
-private val LightStyle =
-    clearStyle(
-        lift = 0.52f,
-        rimLight = 1.25f,
-        brightness = 0.12f,
-        colorWhite = 1f,
-    )
-private val DarkStyle =
-    clearStyle(
-        lift = 0.18f,
-        rimLight = 1.3f,
-        darker = 0.68f,
-        darkerStart = 0.28f,
-        darkerEnd = 0.72f,
-    )
-
-private val DarkGlassBase = Color(0xFF1B1D20)
-
-// 输入浮岛面板（聊天输入栏、查找栏、外部会话卡与操作浮条）：14dp 高模糊配轻雾底，保持通透感同时把背后正文打散防叠字
-private val LightInputStyle =
-    clearStyle(lift = 0.48f, rimLight = 1.2f, tint = Color.White, blurSmall = 42f)
-private val DarkInputStyle =
-    clearStyle(lift = 0.54f, rimLight = 1.25f, tint = DarkGlassBase, blurSmall = 42f)
-
-private val LightStroke =
-    EdgeStroke(
-        width = 0.9.dp,
-        bevel = 1.1.dp,
-        color = Color(1f, 1f, 1f, 0.14f),
-        primary = EdgeLightSource(0.2f, 0.5f, 0f, Color(1f, 1f, 1f, 0.90f)),
-        secondary = EdgeLightSource(0.5f, 0.95f, -0.5f, Color(1f, 1f, 1f, 0.45f)),
-    )
-
-private val DarkStroke =
-    EdgeStroke(
-        width = 0.8.dp,
-        bevel = 1.0.dp,
-        color = Color(1f, 1f, 1f, 0.10f),
-        primary = EdgeLightSource(0.2f, 0.5f, 0f, Color(1f, 1f, 1f, 0.65f)),
-        secondary = EdgeLightSource(0.5f, 0.95f, -0.5f, Color(1f, 1f, 1f, 0.30f)),
-    )
-
-private val LightOuterEdge = Color(0f, 0f, 0f, 0.11f)
-private val DarkOuterEdge = Color(0f, 0f, 0f, 0.24f)
-private val OuterEdgeWidth = 0.5.dp
-
-// 小控件微托影（半径约 4.5dp、下移 1.3dp）：只托出玻璃立体感，不向外扩散灰晕
-private val LightTightShadow = GlassShadow(Color(0f, 0f, 0f, 0.055f), 0f, 4f, 14f, 0.35f)
-private val DarkTightShadow = GlassShadow(Color(0f, 0f, 0f, 0.24f), 0f, 4f, 14f, 0.35f)
-
-// 浮层悬浮托影（弹出菜单与输入浮岛共用）：在正文上清晰浮起一层
-private val LightFloatingShadow = GlassShadow(Color(0f, 0f, 0f, 0.11f), 0f, 8f, 26f, 0.52f)
-private val DarkFloatingShadow = GlassShadow(Color(0f, 0f, 0f, 0.34f), 0f, 8f, 26f, 0.52f)
-
-private fun frostedMaterial(
-    blur: Dp,
-    base: Color,
-    baseAlpha: Float,
-    highlightAlpha: Float,
-) =
-    GlassMaterial(
-        blurRadius = blur,
-        first = GlassColorLayer(base.copy(alpha = baseAlpha), GlassColorBlendMode.SrcOver),
-        second =
-            GlassColorLayer(
-                Color.White.copy(alpha = highlightAlpha),
-                GlassColorBlendMode.SoftLight,
-            ),
-    )
-
-// 弹出菜单：26dp 高模糊 + 约 50% 轻雾底，消除背后黑字/彩块花斑的同时保留轻盈透光感
-private val LightMenuMaterial =
-    frostedMaterial(blur = 26.dp, base = Color.White, baseAlpha = 0.48f, highlightAlpha = 0.16f)
-private val DarkMenuMaterial =
-    frostedMaterial(blur = 26.dp, base = DarkGlassBase, baseAlpha = 0.50f, highlightAlpha = 0.08f)
-
-// 半屏弹层与对话框是承载表单与大段文字的容器，使用厚磨砂 + 高不透明柔雾底隔离底层花斑文字；
-// 浅色底保持柔和冷灰，让内部纯白 GlassSectionCard 轮廓清晰可辨，与深色模式层次一致
-private val LightPanelBase = Color(0xFFEEEFF2)
-private val LightPanelMaterial =
-    frostedMaterial(blur = 28.dp, base = LightPanelBase, baseAlpha = 0.88f, highlightAlpha = 0.04f)
-private val DarkPanelMaterial =
-    frostedMaterial(blur = 28.dp, base = DarkGlassBase, baseAlpha = 0.87f, highlightAlpha = 0.094f)
-
-/** 全应用统一的透明液态玻璃参数出口。 */
+/** 全应用柔光玻璃参数出口。 */
 object ClearGlass {
+    /** 边栏小操作控件（顶/底栏圆钮、操作胶囊组、搜索与下拉胶囊）的轻薄柔光材质（20dp 降采样模糊）。 */
     @Composable
     @ReadOnlyComposable
-    fun style(): GlassStyle = if (MiuixTheme.colorScheme.isDark) DarkStyle else LightStyle
+    fun thinMaterial(): GlassMaterial = GlassMaterials.puredThinGlass(MiuixTheme.colorScheme.isDark)
 
-    /** 输入浮岛面板的微增厚磨砂液态玻璃档：保留边缘折射与高光边，同时隔绝背后清晰正文干扰。 */
+    /** 浮在正文或网页上的输入浮岛、状态横条与查找栏柔光材质，采用 Miuix 原生 `popupViewGlass`（60dp 降采样模糊）。 */
     @Composable
     @ReadOnlyComposable
-    fun inputStyle(): GlassStyle =
-        if (MiuixTheme.colorScheme.isDark) DarkInputStyle else LightInputStyle
+    fun floatPanelMaterial(): GlassMaterial =
+        GlassMaterials.popupViewGlass(MiuixTheme.colorScheme.isDark)
 
+    /** 边栏圆钮、胶囊、弹出菜单与对话框共用的轻量边缘光效。 */
     @Composable
     @ReadOnlyComposable
-    fun stroke(): EdgeStroke = if (MiuixTheme.colorScheme.isDark) DarkStroke else LightStroke
+    fun smallStroke(): EdgeStroke =
+        GlassEdgeStrokes.forTheme(
+            isDark = MiuixTheme.colorScheme.isDark,
+            light = GlassEdgeStrokes.SmallLight,
+            dark = GlassEdgeStrokes.SmallDark,
+        )
 
+    /** 底部面板与浮层卡片共用的中等边缘光效。 */
     @Composable
     @ReadOnlyComposable
-    fun shadow(): GlassShadow =
-        if (MiuixTheme.colorScheme.isDark) DarkTightShadow else LightTightShadow
+    fun middleStroke(): EdgeStroke =
+        GlassEdgeStrokes.forTheme(
+            isDark = MiuixTheme.colorScheme.isDark,
+            light = GlassEdgeStrokes.MiddleLight,
+            dark = GlassEdgeStrokes.MiddleDark,
+        )
 
-    /** 浮层面板（输入浮岛、弹出菜单）共用的悬浮托影。 */
-    @Composable
-    @ReadOnlyComposable
-    fun floatingShadow(): GlassShadow =
-        if (MiuixTheme.colorScheme.isDark) DarkFloatingShadow else LightFloatingShadow
+    /** 浮层控件共用的标准柔和投影。 */
+    fun shadow(): GlassShadow = GlassShadows.Regular
 
-    /** 对话框与半屏弹层的透明玻璃材质（背后已有暗幕）。 */
+    /** 顶栏静止在顶部时圆钮与胶囊的静态填充色（对齐 `puredThinGlass` 在浅色与深色纯底上的合成外观，免去实时背景模糊采样）。 */
     @Composable
     @ReadOnlyComposable
-    fun panelMaterial(): GlassMaterial =
-        if (MiuixTheme.colorScheme.isDark) DarkPanelMaterial else LightPanelMaterial
+    fun restingCapsuleFill(): Color =
+        if (MiuixTheme.colorScheme.isDark) Color(0xA0262626) else Color(0xCCFFFFFF)
 
-    /** 无法启用实时玻璃着色器时，半屏弹层的实底回退色（与 [panelMaterial] 柔雾基色同源）。 */
+    /** 底部面板与弹层玻璃材质，直接对齐 Miuix `GlassBottomSheetDefaults.material()`。 */
+    @Composable fun panelMaterial(): GlassMaterial = GlassBottomSheetDefaults.material()
+
+    /** 无法启用实时柔光着色器时，底部面板的实底回退色。 */
     @Composable
     @ReadOnlyComposable
-    fun panelFallbackColor(): Color =
-        if (MiuixTheme.colorScheme.isDark) DarkGlassBase else LightPanelBase
+    fun panelFallbackColor(): Color = GlassBottomSheetDefaults.containerColor()
 
     /**
-     * 玻璃面板内的分组卡片底色（与 [panelMaterial] 配对）：深色复用 Miuix `GlassCardDefaults.color()`，浅色用 92%
-     * 实白与冷灰磨砂底板拉开层次。
+     * 玻璃面板内的分组卡片底色：实时柔光开启时复用 Miuix `GlassCardDefaults.color()`，无背景或不支持着色器时使用 `surfaceContainer`
+     * 保持卡片边界清晰。
      */
     @Composable
     @ReadOnlyComposable
-    fun panelCardColor(): Color {
-        val scheme = MiuixTheme.colorScheme
-        return if (scheme.isDark) GlassCardDefaults.color()
-        else scheme.background.copy(alpha = 0.92f)
-    }
+    fun panelCardColor(): Color =
+        if (LocalMiuixBlurEnabled.current && isRuntimeShaderSupported()) GlassCardDefaults.color()
+        else MiuixTheme.colorScheme.surfaceContainer
 
-    /** 弹出菜单的透明玻璃外观（含折射、高光边、悬浮托影与 26dp 轻雾模糊）。 */
-    @Composable
-    fun popupVisuals(): GlassPopupVisuals =
-        GlassPopupDefaults.visuals(
-            style = style(),
-            stroke = stroke(),
-            shadow = floatingShadow(),
-            material = if (MiuixTheme.colorScheme.isDark) DarkMenuMaterial else LightMenuMaterial,
-        )
+    /**
+     * 弹出菜单外观：直接对齐 Miuix `GlassPopupDefaults.visuals()`（60dp `popupViewGlass` + `Small` 描边 + 柔和投影）。
+     */
+    @Composable fun popupVisuals(): GlassPopupVisuals = GlassPopupDefaults.visuals()
 }
 
 /** 当前内容是否处于玻璃面板容器（对话框、半屏弹层、输入浮岛等）内部：内部控件改用面板内样式且禁止二次采样底层背景。 */
@@ -271,7 +136,7 @@ val LocalOnGlassPanel = staticCompositionLocalOf { false }
 /**
  * 玻璃面板容器内部作用域：
  * - 标记 [LocalOnGlassPanel] 为 true，通知内部按钮、输入框与卡片改用面板内样式且禁止二次采样底层背景；
- * - 同时清除裸露边栏上下文（[LocalInGlassTopBar]），防止边栏样式泄漏进面板；
+ * - 同时清除裸露边栏上下文（[LocalInGlassTopBar]）与浮动标记（[LocalGlassBarFloating]），防止边栏样式泄漏进面板；
  * - 保留 [LocalPageBackdrop]，供面板内弹出的菜单或对话框正常取样整页背景。
  */
 @Composable
@@ -279,6 +144,7 @@ fun OnGlassPanel(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOnGlassPanel provides true,
         LocalInGlassTopBar provides false,
+        LocalGlassBarFloating provides true,
         content = content,
     )
 }
@@ -298,106 +164,166 @@ val CapsuleGlassShape: GlassShape =
 /** 非胶囊圆角玻璃卡片的统一连续曲率轮廓（沿用 Miuix 默认 `smoothing = 1f`）。 */
 fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius)
 
-/** 按 [GlassShape] 生成与之轮廓重合的 G2 连续圆角 [Shape]，供外描边、内容裁切与无着色器回退使用。 */
+/** 按 [GlassShape] 生成与之轮廓重合的 G2 连续圆角 [Shape]，供无着色器回退、内容裁切与描边使用。 */
 fun glassOutlineShape(shape: GlassShape): Shape =
     ContinuousRoundedShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart)
 
-/** 轮廓外侧 0.5dp 压暗细线：落在线外半个线宽，不遮盖玻璃内部高光边。 */
-@Composable
-private fun Modifier.outerEdge(edgeShape: Shape): Modifier {
-    val edge = if (MiuixTheme.colorScheme.isDark) DarkOuterEdge else LightOuterEdge
-    return drawWithCache {
-        val w = OuterEdgeWidth.toPx()
-        val outline =
-            if (size.width > 0f && size.height > 0f) {
-                edgeShape.createOutline(
-                    Size(size.width + w, size.height + w),
-                    layoutDirection,
-                    this,
-                )
-            } else {
-                null
-            }
-        val stroke = Stroke(w)
-        onDrawWithContent {
-            drawContent()
-            if (outline != null) {
-                translate(-w / 2, -w / 2) { drawOutline(outline, edge, style = stroke) }
-            }
+/** 采样 [backdrop] 前在降采样画布与扩散留边范围叠加窗口暗幕色，让对话与底部面板在模糊后保留与周围暗幕一致的通透明暗基准。 */
+private class PreDimmedBackdrop(
+    private val backdrop: Backdrop,
+    private val scrimColor: State<Color>,
+    private val scale: State<Float>? = null,
+) : Backdrop by backdrop {
+    private val scaleBlock: GraphicsLayerScope.() -> Unit = {
+        scale?.let {
+            scaleX *= it.value
+            scaleY *= it.value
+        }
+    }
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        with(backdrop) {
+            drawBackdrop(
+                density = density,
+                coordinates = coordinates,
+                layerBlock =
+                    when {
+                        scale == null -> layerBlock
+                        layerBlock == null -> scaleBlock
+                        else -> {
+                            {
+                                layerBlock()
+                                scaleBlock()
+                            }
+                        }
+                    },
+                downscaleFactor = downscaleFactor,
+            )
+        }
+        val color = scrimColor.value
+        if (color.alpha > 0f) {
+            val pad = ((density as? BackdropEffectScope)?.padding ?: 0f) / downscaleFactor
+            drawRect(
+                color = color,
+                topLeft = Offset(-pad, -pad),
+                size = Size(size.width + pad * 2f, size.height + pad * 2f),
+                blendMode = BlendMode.SrcAtop,
+            )
         }
     }
 }
 
 /**
- * 透明液态玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），按 [shape] 渲染折射、内高光边与托影， 并在轮廓外侧描一道 0.5dp 压暗细线；[backdrop] 为
- * null 或处于玻璃面板内（[LocalOnGlassPanel]）时退回 [fallback]（未给时用默认按钮浅底），避免玻璃套玻璃穿透外层模糊。
+ * 柔光玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），固定走 `shading = false` 降采样模糊管线、官方磨砂叠色、[stroke] 与
+ * [shadow]；[backdrop] 为 null 或处于玻璃面板内（[LocalOnGlassPanel]）时退回
+ * [fallback]（未给时用默认按钮填充色），避免玻璃套玻璃穿透外层模糊。
  */
 @Composable
 fun Modifier.clearGlass(
     backdrop: Backdrop?,
     shape: GlassShape,
     edgeShape: Shape? = null,
-    style: GlassStyle? = null,
-    shadow: GlassShadow? = null,
+    material: GlassMaterial = ClearGlass.thinMaterial(),
+    stroke: EdgeStroke? = ClearGlass.smallStroke(),
+    shadow: GlassShadow? = ClearGlass.shadow(),
+    alpha: Float = 1f,
     fallback: (@Composable () -> Modifier)? = null,
 ): Modifier {
     val onFallback = backdrop == null || LocalOnGlassPanel.current
     if (onFallback && fallback != null) return then(fallback())
     val resolvedEdge = edgeShape ?: remember(shape) { glassOutlineShape(shape) }
     if (onFallback) {
-        return background(GlassTopAppBarDefaults.buttonFill(), resolvedEdge).outerEdge(resolvedEdge)
+        return background(GlassTopAppBarDefaults.buttonFill(), resolvedEdge)
     }
     return glassPanel(
-            backdrop = backdrop,
-            shape = shape,
-            style = style ?: ClearGlass.style(),
-            stroke = ClearGlass.stroke(),
-            shadow = shadow ?: ClearGlass.shadow(),
-            fallback = null,
-        )
-        .outerEdge(resolvedEdge)
+        backdrop = backdrop,
+        shape = shape,
+        alpha = alpha,
+        material = material,
+        stroke = stroke,
+        shadow = shadow,
+        shading = false,
+        fallback = null,
+    )
 }
 
 /**
- * 磨砂玻璃面板容器表面（底部面板等承载大段内容与表单的弹层共用）：固定使用 [ClearGlass.panelMaterial] 与 `shading = false`， 避免深色模式叠加
- * Miuix 默认浅色高光材质发白；无背景图时退回 [fallback]。
+ * 底部面板柔光玻璃表面：配合宿主 [scrimColor] 对采样背景预压暗后渲染 `dialogGlass` 磨砂叠色与 `Middle` 边缘光效（`shading = false`）；
+ * 无背景图或不支持运行时着色器时退回 [fallback]。
  */
 @Composable
 fun Modifier.clearPanelGlass(
     backdrop: Backdrop?,
     shape: GlassShape,
     fallback: Modifier,
+    scrimColor: State<Color>? = null,
+    scale: State<Float>? = null,
+    stroke: EdgeStroke? = ClearGlass.middleStroke(),
 ): Modifier {
     if (backdrop == null || !isRuntimeShaderSupported()) return then(fallback)
+    val effectiveBackdrop =
+        if (scrimColor != null) {
+            remember(backdrop, scrimColor, scale) { PreDimmedBackdrop(backdrop, scrimColor, scale) }
+        } else {
+            backdrop
+        }
     return glassPanel(
-        backdrop = backdrop,
+        backdrop = effectiveBackdrop,
         shape = shape,
         material = ClearGlass.panelMaterial(),
-        stroke = ClearGlass.stroke(),
-        shadow = ClearGlass.shadow(),
+        stroke = stroke,
+        shadow = null,
         shading = false,
         fallback = fallback,
     )
 }
 
-/** 胶囊/圆形透明液态玻璃表面：圆钮、操作胶囊组、搜索胶囊共用；无背景图或处于玻璃面板内时退回带外沿细线的柔和浅底。 */
+/** 胶囊/圆形柔光玻璃表面：圆钮、操作胶囊组、搜索胶囊共用；停在顶部无需背景采样时以静态半透明圆底配合边缘光效和投影绘制，零模糊开销；位于玻璃面板内或不可用着色器时退回轻量实底填充。 */
 @Composable
 fun Modifier.clearGlassCapsule(
     backdrop: Backdrop?,
     fallbackFill: Color = Color.Unspecified,
-): Modifier {
-    val onPanel = LocalOnGlassPanel.current
-    if (backdrop == null || onPanel) {
-        val fill =
-            when {
-                fallbackFill != Color.Unspecified -> fallbackFill
-                onPanel -> MiuixTheme.colorScheme.tonalFill
-                else -> GlassTopAppBarDefaults.buttonFill()
-            }
-        return background(fill, CircleShape).outerEdge(CircleShape)
+    alpha: Float = 1f,
+): Modifier =
+    when {
+        LocalOnGlassPanel.current ->
+            background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
+        backdrop == null || !LocalMiuixBlurEnabled.current || !isRuntimeShaderSupported() ->
+            background(
+                fallbackFill.takeOrElse { GlassTopAppBarDefaults.buttonFill() },
+                CircleShape,
+            )
+        LocalInGlassTopBar.current && !LocalGlassBarFloating.current ->
+            restingCapsuleSurface(
+                fallbackFill.takeOrElse { ClearGlass.restingCapsuleFill() },
+                alpha,
+            )
+        else ->
+            clearGlass(
+                backdrop = backdrop,
+                shape = CapsuleGlassShape,
+                edgeShape = CircleShape,
+                alpha = alpha,
+            )
     }
-    return clearGlass(backdrop = backdrop, shape = CapsuleGlassShape, edgeShape = CircleShape)
-}
+
+@Composable
+private fun Modifier.restingCapsuleSurface(fill: Color, alpha: Float): Modifier =
+    glassPanel(
+        backdrop = null,
+        shape = CapsuleGlassShape,
+        alpha = alpha,
+        material = ClearGlass.thinMaterial(),
+        stroke = ClearGlass.smallStroke(),
+        shadow = ClearGlass.shadow(),
+        shading = false,
+        fallback = Modifier.clip(CircleShape).background(fill, CircleShape),
+    )
 
 /** 玻璃胶囊共用的按压缩放、点击/长按与禁用穿透拦截修饰符。 */
 @OptIn(ExperimentalFoundationApi::class)
@@ -405,6 +331,7 @@ fun Modifier.clearGlassCapsule(
 internal fun Modifier.glassClickable(
     enabled: Boolean,
     onClick: () -> Unit,
+    interaction: MutableInteractionSource = remember { MutableInteractionSource() },
     holdDownState: Boolean = false,
     busy: Boolean = false,
     busyLabel: String = "",
@@ -413,7 +340,6 @@ internal fun Modifier.glassClickable(
     if (!enabled || busy) {
         return disabledButton(active = false, busy = busy, label = busyLabel)
     }
-    val interaction = remember { MutableInteractionSource() }
     if (holdDownState) {
         LaunchedEffect(interaction) {
             val press = PressInteraction.Press(Offset.Zero)
@@ -445,7 +371,12 @@ internal fun Modifier.glassClickable(
     return glassPress(interaction).then(click)
 }
 
-/** 透明液态玻璃圆形操作钮：顶栏按钮、侧栏主按钮、输入底栏圆钮、回到底部圆钮与浏览器底栏圆钮共用，常驻可见且不随滚动状态消失。 */
+/**
+ * 柔光玻璃圆形操作钮：
+ * - 在顶栏（`LocalInGlassTopBar && !LocalOnGlassPanel`）内停在顶部（`LocalGlassBarFloating == false`）时经
+ *   [clearGlassCapsule] 保留静态半透明圆底、柔和投影与高光描边，不做背景采样与实时模糊；内容滚入顶栏下方后切至 `puredThinGlass` 实时柔光模糊。
+ * - 在底栏、侧栏外独立按钮及常驻浮现场景下默认始终呈现柔光圆底。
+ */
 @Composable
 fun ClearGlassButton(
     onClick: () -> Unit,
@@ -460,32 +391,40 @@ fun ClearGlassButton(
     content: @Composable () -> Unit,
 ) {
     val active = enabled && !busy
+    val interaction = remember { MutableInteractionSource() }
+    val pressedOverlay = GlassTopAppBarDefaults.buttonPressedOverlay()
+    val pressIndication =
+        remember(pressedOverlay) {
+            MiuixIndication(
+                color = pressedOverlay.copy(alpha = 1f),
+                pressAlpha = pressedOverlay.alpha,
+                hoverAlpha = 0f,
+            )
+        }
     Box(
         modifier
             .size(size)
             .glassClickable(
                 enabled = active,
                 onClick = onClick,
+                interaction = interaction,
                 holdDownState = holdDownState,
                 busy = busy,
                 busyLabel = busyLabel,
                 onLongClick = onLongClick,
-            )
-            .clearGlassCapsule(backdrop)
-            .then(
-                if (holdDownState && active) {
-                    Modifier.background(GlassTopAppBarDefaults.buttonPressedOverlay(), CircleShape)
-                } else {
-                    Modifier
-                },
             ),
         contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.matchParentSize().clearGlassCapsule(backdrop))
+        Box(Modifier.matchParentSize().clip(CircleShape).indication(interaction, pressIndication))
+        if (holdDownState && active) {
+            Box(Modifier.matchParentSize().background(pressedOverlay, CircleShape))
+        }
         content()
     }
 }
 
-/** 透明液态玻璃文字胶囊按钮：自适应文字宽度，与 [ClearGlassButton] 等高、同材质，适合空白页等独立主动作。 */
+/** 柔光玻璃文字胶囊按钮：自适应文字宽度，与 [ClearGlassButton] 等高、同材质，适合空白页等独立主动作。 */
 @Composable
 fun ClearGlassActionPill(
     text: String,
@@ -514,7 +453,7 @@ fun ClearGlassActionPill(
         top.yukonga.miuix.kmp.basic.Text(
             text = text,
             style = MiuixTheme.textStyles.button,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            fontWeight = FontWeight.Medium,
             color = textColor,
             maxLines = 1,
             softWrap = false,

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +52,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
-import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.withInlineBlock
 import com.dzshzx.zeta.ui.components.withInlineCode
@@ -171,10 +169,7 @@ private fun SwarmFeedFilterSection(
         ) {
             val scroll = rememberScrollState()
             Row(
-                modifier =
-                    Modifier.weight(1f)
-                        .overflowFade(scroll, Orientation.Horizontal)
-                        .horizontalScroll(scroll),
+                modifier = Modifier.weight(1f).horizontalScroll(scroll),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -223,11 +218,7 @@ private fun SwarmChannelFilterRow(
 ) {
     val scroll = rememberScrollState()
     Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .overflowFade(scroll, Orientation.Horizontal)
-                .horizontalScroll(scroll)
-                .padding(horizontal = 12.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

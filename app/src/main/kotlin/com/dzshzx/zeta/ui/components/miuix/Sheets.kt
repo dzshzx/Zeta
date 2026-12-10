@@ -39,10 +39,12 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -190,6 +192,7 @@ fun PageBottomSheet(
             allowDismiss = allowDismiss,
             scrollable = scrollable,
             onDismissFinished = onDismissFinished,
+            backdrop = backdrop,
             fallbackColor = fallbackColor,
             sheetSurface = sheetSurface,
             content = content,
@@ -223,6 +226,7 @@ fun PageBottomSheet(
         },
         backgroundColor = fallbackColor,
         cornerRadius = cornerRadius,
+        dimColor = GlassBottomSheetDefaults.ScrimColor,
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
         outsideMargin = DpSize(outsideMargin.width, 0.dp),
@@ -231,7 +235,18 @@ fun PageBottomSheet(
         allowDismiss = allowDismiss,
         enableNestedScroll = enableNestedScroll,
         overlayHeader = false,
-        surface = { sheetSurface() },
+        surface = {
+            if (backdrop == null || !isRuntimeShaderSupported()) {
+                sheetSurface()
+            } else {
+                Modifier.clearPanelGlass(
+                    backdrop = backdrop,
+                    shape = sheetShape,
+                    fallback = fallbackModifier,
+                    scrimColor = scrimColor,
+                )
+            }
+        },
     ) { padding ->
         SheetBody(
             padding = padding,
@@ -262,6 +277,7 @@ private fun FloatingCardSheet(
     allowDismiss: Boolean,
     scrollable: Boolean,
     onDismissFinished: (() -> Unit)?,
+    backdrop: Backdrop?,
     fallbackColor: Color,
     sheetSurface: @Composable () -> Modifier,
     content: @Composable ColumnScope.() -> Unit,
@@ -277,7 +293,20 @@ private fun FloatingCardSheet(
         maxWidth = SheetMaxWidth,
         largeScreen = false,
         cornerRadius = cornerRadius,
-        surface = { sheetSurface() },
+        dimColor = GlassBottomSheetDefaults.ScrimColor,
+        surface = {
+            if (backdrop == null || !isRuntimeShaderSupported()) {
+                sheetSurface()
+            } else {
+                Modifier.clearPanelGlass(
+                    backdrop = backdrop,
+                    shape = remember(cornerRadius) { clearGlassShape(cornerRadius) },
+                    fallback = sheetSurface(),
+                    scrimColor = scrimColor,
+                    scale = scale,
+                )
+            }
+        },
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             SheetHeaderRow(

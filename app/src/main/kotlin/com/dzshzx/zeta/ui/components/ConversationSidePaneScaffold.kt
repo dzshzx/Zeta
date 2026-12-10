@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -40,7 +39,6 @@ import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.rememberStaticBlurFrozen
 import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
@@ -114,12 +112,12 @@ private fun SidePaneDrawer(
 
     val backdrop = rememberPageBackdrop()
     val recording = rememberBlurRecording(drawer, visible)
-    val indicatorsActive = LocalIndicatorsActive.current
+    val paneActive = visible || revealed || drawer.dragging
     RecordedArea(drawer, backdrop, recording, Modifier.fillMaxSize().clipToBounds()) {
         PaneDrawerLayout(
             drawer = drawer,
             paneWidthPx = paneWidthPx,
-            paneColor = paneBaseColor(),
+            paneActive = paneActive,
             stageColor = baseSurfaceColor(),
             dark = MiuixTheme.colorScheme.isDark,
             modifier =
@@ -134,9 +132,7 @@ private fun SidePaneDrawer(
                     ),
             pane = {
                 PageBlurHost(backdrop) {
-                    CompositionLocalProvider(
-                        LocalIndicatorsActive provides (indicatorsActive && revealed),
-                    ) {
+                    ProvidePageOcclusion(occluded = !paneActive, fillMaxSize = false) {
                         pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
                     }
                 }

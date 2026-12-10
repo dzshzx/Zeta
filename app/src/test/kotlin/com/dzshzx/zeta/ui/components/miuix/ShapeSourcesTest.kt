@@ -5,9 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Android 端禁止引入固定曲率圆角、关闭液态玻璃连续曲率平滑或在页面里绕开语义圆角档位：
+ * Android 端禁止引入固定曲率圆角、折射着色器液态玻璃、关闭轻量化超椭圆限制或横向滚动边缘渐隐：
  * - Android 常规组件用 [SquircleShape] / [AbsoluteSquircleShape] / [drawSquircleRect] / Miuix
- *   `squircle*`， 液态玻璃层用 `GlassShape`（默认 `smoothing = 1f`）搭配 [ContinuousRoundedShape]；正圆与胶囊用
+ *   `squircle*`，柔光玻璃层用 `GlassShape`（默认 `smoothing = 1f`）搭配 [ContinuousRoundedShape]；正圆与胶囊用
  *   `CircleShape`。
  */
 class ShapeSourcesTest {
@@ -29,6 +29,15 @@ class ShapeSourcesTest {
 
     private val directGlassCard =
         Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(GlassCard|\*)$|\bGlassCard\s*\(""")
+
+    private val refractiveGlass = Regex("""\bshading\s*=\s*true\b|\bblurWithFullBackdrop\b""")
+
+    private val shaderSquircleEnabled = Regex("""\bLocalSquircleEnabled\s+provides\s+true\b""")
+
+    private val horizontalOverflowFade =
+        Regex("""\.overflowFade\s*\([^)]*Orientation\.Horizontal""")
+
+    private val revealOffscreenLayer = Regex("""\bsaveLayer(?:Alpha)?\b""")
 
     @Test
     fun noFixedCurvatureShapesInAppSources() =
@@ -68,5 +77,37 @@ class ShapeSourcesTest {
             "玻璃面板内分组卡片统一走 GlassSectionCard（与玻璃外壳同曲率并下发嵌套圆角），不直接调 Miuix GlassCard",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", directGlassCard),
+        )
+
+    @Test
+    fun noRefractiveShadingInAppSources() =
+        assertEquals(
+            "全应用已改用 Miuix 降采样柔光玻璃，禁止使用 shading = true 或 blurWithFullBackdrop",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin", refractiveGlass),
+        )
+
+    @Test
+    fun noShaderSquircleEnableInAppSources() =
+        assertEquals(
+            "ZetaTheme 默认关闭 LocalSquircleEnabled 走轻量路径圆角，禁止在主界面开启着色器超椭圆",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin", shaderSquircleEnabled),
+        )
+
+    @Test
+    fun noHorizontalOverflowFadeInAppSources() =
+        assertEquals(
+            "横向滚动区直接裁切、不画左右边缘渐隐（仅保留纵向 overflowFade）",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin", horizontalOverflowFade),
+        )
+
+    @Test
+    fun noOffscreenSaveLayerInRevealModifier() =
+        assertEquals(
+            "流式逐字显现走整字素单次裁剪，禁止在 markdown 显现修饰符分配 saveLayer / saveLayerAlpha",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin/com/dzshzx/zeta/ui/markdown", revealOffscreenLayer),
         )
 }

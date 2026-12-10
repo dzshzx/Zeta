@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
+import android.view.Display
 import android.widget.Toast
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
@@ -40,6 +41,7 @@ import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.ui.settings.hubExitCause
 import java.io.File
 import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.concurrent.thread
 
 /** 弹一句不用回应的提示（常规状态与成功提示默认短时，错误或需读完的说明设 [long] 为 true）。 */
@@ -75,6 +77,9 @@ internal constructor(
     private val startAndroidServices: Boolean = true,
     private val transportOverride: HubTransport? = null,
     private val releaseIdleBrowser: () -> Unit = AgentBrowser::releaseIfIdleNow,
+    private val activityDisplay: (Activity) -> Display? = {
+        runCatching { it.display }.getOrNull()
+    },
 ) {
     /** `zeta-hub` 状态与配置目录（`files/hub/`）。 */
     val hubDir: File
@@ -91,8 +96,8 @@ internal constructor(
     private var screenOffReceiver: BroadcastReceiver? = null
     private var started = false
 
-    /** 界面是否在前台；按实例记：界面重建时新旧实例的 onStart/onStop 会交错。 */
-    private val startedActivities = HashSet<Activity>()
+    /** 界面是否在前台；按实例记：界面重建时新旧实例的 onStart/onStop 会交错，使用并发集合供工作线程安全读取。 */
+    private val startedActivities = CopyOnWriteArraySet<Activity>()
 
     /** 系统设置里的设备名（「关于手机」里能改），取不到时是型号。Zeta 开着时改了系统里的名字，下次启动才跟上。 */
     val deviceName: String by lazy {
@@ -373,6 +378,20 @@ internal constructor(
     private fun isScreenInteractive(): Boolean =
         app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
+    private fun hasInteractiveSecondaryActivity(): Boolean = startedActivities.any { activity ->
+        val display = activityDisplay(activity)
+        display != null &&
+            display.displayId != Display.DEFAULT_DISPLAY &&
+            display.state != Display.STATE_OFF
+    }
+
+    private fun isUiInteractive(screenInteractive: Boolean = isScreenInteractive()): Boolean =
+        screenInteractive || hasInteractiveSecondaryActivity()
+
+    private fun syncSilentState(screenInteractive: Boolean = isScreenInteractive()) {
+        hubBridge?.sessions?.setSilent(!isUiInteractive(screenInteractive))
+    }
+
     private fun buildHubInitConfig(): HubInitConfig {
         val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
@@ -387,7 +406,7 @@ internal constructor(
             timeZone = TimeZone.getDefault().id,
             trackRunning = true,
             away = !conversationsProvider().foreground,
-            silent = !isScreenInteractive(),
+            silent = !isUiInteractive(),
             phoneConfig = phoneSpec,
         )
     }
@@ -401,11 +420,11 @@ internal constructor(
                         Intent.ACTION_SCREEN_OFF -> {
                             platformProvider().phoneHost.sleepIdleScreens()
                             releaseIdleBrowser()
-                            hubBridge?.sessions?.setSilent(true)
+                            syncSilentState(screenInteractive = false)
                             platformProvider().turnEvents.activityChanged()
                         }
                         Intent.ACTION_SCREEN_ON -> {
-                            hubBridge?.sessions?.setSilent(false)
+                            syncSilentState(screenInteractive = true)
                             platformProvider().turnEvents.activityChanged()
                         }
                     }
@@ -425,16 +444,19 @@ internal constructor(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
                     startedActivities.add(activity)
+                    syncSilentState()
                     conversationsProvider().foreground = true
                 }
 
                 override fun onActivityStopped(activity: Activity) {
                     startedActivities.remove(activity)
+                    syncSilentState()
                     conversationsProvider().foreground = startedActivities.isNotEmpty()
                 }
 
                 override fun onActivityDestroyed(activity: Activity) {
                     startedActivities.remove(activity)
+                    syncSilentState()
                     conversationsProvider().foreground = startedActivities.isNotEmpty()
                 }
 

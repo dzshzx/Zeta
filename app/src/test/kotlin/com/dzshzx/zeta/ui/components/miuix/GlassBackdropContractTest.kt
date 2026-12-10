@@ -1,25 +1,36 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -39,6 +50,7 @@ import com.dzshzx.zeta.ui.chat.UsageButton
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -46,6 +58,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 毛玻璃背景传递与图标按钮忙态的确定性契约测试：
@@ -599,24 +612,130 @@ class GlassBackdropContractTest : ShotTest() {
     }
 
     @Test
-    fun clearGlassStylesGuardContrastAgainstOppositeToneBackdrops() {
-        var lightBrightness = 0f
-        var lightColorWhite = 0f
-        var darkDarker = 0f
+    fun softGlowGlassMaterialsPairWithLightAndDarkThemes() {
+        var lightThinBlur = 0f
+        var darkThinBlur = 0f
+        var lightFloatBlur = 0f
+        var darkFloatBlur = 0f
+        var lightPanelBlur = 0f
+        var darkPanelBlur = 0f
+        var squircleEnabledInTheme = true
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                val light = ClearGlass.style()
-                lightBrightness = light.blend.brightness
-                lightColorWhite = light.inner.colorWhite
+                lightThinBlur = ClearGlass.thinMaterial().blurRadius.value
+                lightFloatBlur = ClearGlass.floatPanelMaterial().blurRadius.value
+                lightPanelBlur = ClearGlass.panelMaterial().blurRadius.value
+                squircleEnabledInTheme = top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled.current
             }
             ZetaTheme(darkTheme = true, windowBackdrop = true) {
-                val dark = ClearGlass.style()
-                darkDarker = dark.blend.darker
+                darkThinBlur = ClearGlass.thinMaterial().blurRadius.value
+                darkFloatBlur = ClearGlass.floatPanelMaterial().blurRadius.value
+                darkPanelBlur = ClearGlass.panelMaterial().blurRadius.value
             }
         }
         compose.waitForIdle()
 
-        assertTrue("浅色玻璃应配置暗背景托亮避免黑底黑图标", lightBrightness > 0f && lightColorWhite > 0f)
-        assertTrue("深色玻璃应开启亮背景自适应压暗避免白底白图标", darkDarker > 0f)
+        assertFalse("主界面默认应关闭着色器离屏超椭圆以走轻量路径圆角", squircleEnabledInTheme)
+        assertTrue(
+            "浅色/深色边栏均应启用 puredThinGlass 20dp 降采样模糊",
+            lightThinBlur == 20f && darkThinBlur == 20f,
+        )
+        assertTrue(
+            "输入浮岛应采用 popupViewGlass 60dp 柔光磨砂",
+            lightFloatBlur == 60f && darkFloatBlur == 60f,
+        )
+        assertTrue("底部面板应采用 dialogGlass 60dp 柔光磨砂", lightPanelBlur == 60f && darkPanelBlur == 60f)
+    }
+
+    @Test
+    fun pageTopBarEmitsFloatingStateOnlyWhenContentScrolled() {
+        var unscrolledFloating = true
+        var scrolledFloating = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+                val backdrop = rememberPageBackdrop()
+                PageTopBar(
+                    title = "顶栏浮动态",
+                    isContentScrolled = false,
+                    backdrop = backdrop,
+                    navigationIcon = { unscrolledFloating = LocalGlassBarFloating.current },
+                )
+                PageTopBar(
+                    title = "顶栏滚动态",
+                    isContentScrolled = true,
+                    backdrop = backdrop,
+                    navigationIcon = { scrolledFloating = LocalGlassBarFloating.current },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        assertFalse("停在顶部时顶栏圆钮浮动标记应为 false（走静态圆底、不跑实时模糊）", unscrolledFloating)
+        assertTrue("内容滚入顶栏下方时应浮现柔光圆底", scrolledFloating)
+    }
+
+    @Test
+    fun restingTopBarButtonRendersCircularPillWithoutSamplingBackdrop() {
+        var scrolled by mutableStateOf(false)
+        var drawBackdropCalls = 0
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+                val real = rememberPageBackdrop()!!
+                val countingBackdrop =
+                    object : Backdrop by real {
+                        override fun DrawScope.drawBackdrop(
+                            density: Density,
+                            coordinates: LayoutCoordinates?,
+                            layerBlock: (GraphicsLayerScope.() -> Unit)?,
+                            downscaleFactor: Float,
+                        ) {
+                            drawBackdropCalls++
+                            with(real) {
+                                drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
+                            }
+                        }
+                    }
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(MiuixTheme.colorScheme.surface)
+                            .pageBlurSource(real),
+                    )
+                    PageTopBar(
+                        title = "顶栏圆钮",
+                        isContentScrolled = scrolled,
+                        backdrop = countingBackdrop,
+                        navigationIcon = {
+                            IconActionButton(
+                                icon = ZetaIcons.Plus,
+                                contentDescription = "打开侧栏",
+                                onClick = {},
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertEquals("停在顶部时顶栏圆钮应使用静态圆底，零 drawBackdrop 背景采样", 0, drawBackdropCalls)
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val bounds = compose.onNodeWithContentDescription("打开侧栏").getBoundsInRoot()
+        val d = compose.density.density
+        val pillX = (((bounds.left + bounds.right) * 0.5f).value * d).toInt()
+        val pillY = ((bounds.top + 5.dp).value * d).toInt()
+        val bgX = ((bounds.right + 12.dp).value * d).toInt()
+        val bgY = pillY
+        val pillPixel = bitmap.getPixel(pillX, pillY)
+        val bgPixel = bitmap.getPixel(bgX, bgY)
+        assertNotEquals(
+            "停在顶部时顶栏圆钮仍应画出与页面底色区分的圆形底板：pill=#${Integer.toHexString(pillPixel)} bg=#${Integer.toHexString(bgPixel)}",
+            bgPixel,
+            pillPixel,
+        )
+
+        scrolled = true
+        compose.waitForIdle()
+        assertTrue("内容滚入顶栏下方后应开启实时背景采样柔光圆底", drawBackdropCalls > 0)
     }
 }

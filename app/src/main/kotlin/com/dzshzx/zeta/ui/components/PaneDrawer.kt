@@ -8,7 +8,6 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.FlingBehavior
@@ -176,7 +175,7 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
 internal fun PaneDrawerLayout(
     drawer: PaneDrawerState,
     paneWidthPx: Int,
-    paneColor: Color,
+    paneActive: Boolean = true,
     stageColor: Color,
     dark: Boolean,
     modifier: Modifier,
@@ -189,15 +188,13 @@ internal fun PaneDrawerLayout(
             listOf(
                 {
                     Box(
-                        Modifier.fillMaxSize()
-                            .paneTopSheet(drawer::progress, dark)
-                            .background(paneColor),
+                        Modifier.fillMaxSize().paneTopSheet(drawer::progress, dark),
                     ) {
                         pane()
                     }
                 },
                 {
-                    Box(Modifier.fillMaxSize().background(stageColor)) {
+                    Box(Modifier.fillMaxSize()) {
                         content()
                         Box(Modifier.fillMaxSize().paneDimScrim(drawer::progress, dark))
                     }
@@ -210,12 +207,13 @@ internal fun PaneDrawerLayout(
         val height = constraints.maxHeight
         val paneConstraints = Constraints.fixed(paneWidthPx, height)
         val contentConstraints = Constraints.fixed(width, height)
-        val panes = paneMeasurables.map { it.measure(paneConstraints) }
+        val panes =
+            if (paneActive) paneMeasurables.map { it.measure(paneConstraints) } else emptyList()
         val contents = contentMeasurables.map { it.measure(contentConstraints) }
         layout(width, height) {
             val d = offsetPx().roundToInt()
             contents.forEach { it.place(d, 0) }
-            panes.forEach { it.place(d - paneWidthPx, 0) }
+            if (paneActive) panes.forEach { it.place(d - paneWidthPx, 0) }
         }
     }
 }

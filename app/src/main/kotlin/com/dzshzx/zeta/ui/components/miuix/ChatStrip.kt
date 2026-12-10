@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -65,12 +64,11 @@ fun ChatStrip(
     below: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    // 玻璃底铺在独立兄弟背景层，与前景内容隔离渲染节点，避免条内呼吸点、转圈或秒表重绘牵连整条液态玻璃重算
+    // 玻璃底铺在独立兄弟背景层，与带 clip 的前景内容节点隔离，避免条内呼吸点、转圈或秒表重绘牵连柔光背景重算
     Box(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier =
                 Modifier.matchParentSize()
-                    .graphicsLayer()
                     .chatPanelSurface(
                         glassShape = ChatStripGlassShape,
                         fallbackShape = ChatStripOutlineShape,
