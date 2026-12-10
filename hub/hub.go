@@ -378,6 +378,10 @@ func (h *Hub) DropAll() {
 		}
 	}
 	h.conn.DropAll(targets...)
+	if h.started {
+		h.Refresh()
+	}
+	h.reopenFailedForeground("")
 }
 
 func (h *Hub) clearLocal() {

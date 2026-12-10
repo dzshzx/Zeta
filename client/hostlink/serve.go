@@ -49,6 +49,8 @@ type ServeOptions struct {
 	Ping time.Duration
 	// Name 是日志里标识这条连接的名字（如 "chat:r-1"），空时默认 "serve"。
 	Name string
+	// RetryInitial 为真时，首次拨号失败也按退避继续重连，不因一次瞬时网络未就绪而永久退出。
+	RetryInitial bool
 }
 
 // Hello 是 serve 连上时先发来的招呼（zeta_hello）里客户端要用的。
@@ -395,8 +397,8 @@ func (s *Serve) loop() {
 		log.Printf("host: serve[%s] disconnected connected=%v why=%s", s.tag(), connected, why)
 		s.notifyProblem(why)
 		everConnected = everConnected || connected
-		// 一次都没连上（地址不对、设备关着）：报了原因就停，等调用方下次要时再新建
-		if !everConnected {
+		// 一次都没连上（地址不对、设备关着）：未开启 RetryInitial 时报了原因就停，等调用方下次要时再新建
+		if !everConnected && !s.opts.RetryInitial {
 			s.end(why)
 			return
 		}

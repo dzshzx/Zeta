@@ -309,6 +309,26 @@ func (h *Hub) reattachParked() {
 		}
 		h.closeEntry(e, "idle_parked", nil)
 	}
+	h.reopenFailedForeground("")
+}
+
+// reopenFailedForeground 在前台可见且非息屏静默态下，重试因瞬时断网失败（非手动断开）的前台占位条目。
+// backend 非空时仅重试该主机，空串时重试任意可用主机。主线程上调用。
+func (h *Hub) reopenFailedForeground(backend string) {
+	if h.silent.Load() || h.effectiveAway() {
+		return
+	}
+	e := h.convs.foreground()
+	if e == nil || e.status != convFailed || e.problem == nil {
+		return
+	}
+	if backend != "" && e.backend != backend {
+		return
+	}
+	if h.Off(e.backend) || !h.Usable(e.backend) {
+		return
+	}
+	h.reopenEntry(e)
 }
 
 // syncConvAway 扫单表把有效后台与静默状态同步到所有活跃对话（含正在打开中的对话）。主线程上调用。

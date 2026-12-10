@@ -81,6 +81,8 @@ type Conversation struct {
 	drops int
 	// turnRunning：已收到 conv.turn(started) 或进行中整份状态、尚未完成 turnFinished 清理；保证 turnEnding 触发时 Busy() 仍为 true。
 	turnRunning bool
+	// busyBeforeDisconnect：断线前对话正处于 busy（含 turnRunning），在重连并拿到新状态前保持租约不因断线清 busy 误拆连接。
+	busyBeforeDisconnect bool
 	// forked：这是分支（conv.fork 来的），还没有会话号时按 key 重新打开。
 	forked bool
 	// 非破坏性有界条目与轮次变更日志（受 mu 保护）：ReadSince 按游标切片，绝不消费修改。
@@ -468,6 +470,7 @@ func (c *Conversation) markOpened(drops int, optSeq uint64) bool {
 		c.revs.Composer++
 	}
 	if c.connected {
+		c.busyBeforeDisconnect = false
 		c.needCloseBeforeReopen = false
 		if c.sentOptSeq < optSeq {
 			c.sentOptSeq = optSeq
@@ -491,6 +494,7 @@ func (c *Conversation) disconnected() {
 	c.connected = false
 	c.turnRunning = false
 	c.state.Busy = false
+	c.busyBeforeDisconnect = c.busyBeforeDisconnect || prevBusy
 	c.sentOptSeq = 0
 	c.drops++
 	c.stale = c.stale || c.opened
@@ -512,6 +516,13 @@ func (c *Conversation) needsReopen() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.stale
+}
+
+// ReconnectingBusy 报告该对话断线前正处于回答轮次中、且尚未在新连接上重开恢复。
+func (c *Conversation) ReconnectingBusy() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stale && c.busyBeforeDisconnect
 }
 
 // apply 合并一条推送，有变化时返回 true。
@@ -618,6 +629,7 @@ func (c *Conversation) applyState(line []byte) bool {
 	c.state = state
 	if msg.Full {
 		c.turnRunning = state.Busy
+		c.busyBeforeDisconnect = false
 	}
 	bumpStateRevs(&c.revs, prev, state, present, msg.Full)
 	c.mu.Unlock()

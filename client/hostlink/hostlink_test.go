@@ -2,6 +2,7 @@ package hostlink
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -396,6 +397,31 @@ func TestServeStopsWhenItNeverConnected(t *testing.T) {
 	<-s.loopDone // 停了：不会再连
 	if opens != 1 || !strings.HasPrefix(ev.problems[0], "连不上 ") {
 		t.Errorf("opens %d, problems %q", opens, ev.problems)
+	}
+}
+
+func TestServeRetryInitialRetriesUntilConnected(t *testing.T) {
+	b := newBox(t)
+	ev := newEvents()
+	var opens atomic.Int32
+	s := StartServe(ServeOptions{
+		RetryInitial: true,
+		Open: func(context.Context) (*sshlink.Process, error) {
+			if opens.Add(1) < 3 {
+				return nil, errors.New("network unreachable")
+			}
+			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":1}'; cat`)
+		},
+		Message: func(string, []byte) {},
+		Problem: ev.problem,
+		Backoff: func(int) time.Duration { return time.Millisecond },
+	})
+	defer s.Close()
+	ev.waitFor(t, "connected after initial retries", func() bool {
+		return len(ev.problems) >= 3 && ev.problems[len(ev.problems)-1] == ""
+	})
+	if got := opens.Load(); got < 3 {
+		t.Fatalf("RetryInitial 应持续重试直到连上，opens=%d problems=%q", got, ev.problems)
 	}
 }
 

@@ -746,6 +746,9 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	if ctx.Err() != nil || !c.isCurrentGen(gen) {
 		return
 	}
+	if h.silent.Load() && !h.grace.Load() {
+		h.post(func() { h.reconcileHost(c.id) })
+	}
 	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
 	defer qcancel()
 	c.syncQuotaWatch(qctx, func() bool { return !h.Silent() })

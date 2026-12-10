@@ -445,4 +445,103 @@ class ScreenOffThreeStateTest {
         assertTrue(phoneBusy.service.active)
         assertTrue(phoneBusy.service.wakeLock)
     }
+
+    @Test
+    fun lockedScreenOffAgainDoesNotReenterGraceOrExtendExistingGrace() {
+        var locked = false
+        var wakeAcquireCount = 0
+        var wakeReleaseCount = 0
+        val transport = InMemoryHubTransport()
+        val (runtime, host) =
+            createHost(
+                transport = transport,
+                keyguardLocked = { locked },
+                lockGraceMs = 10_000L,
+                acquireWakeLock = {
+                    wakeAcquireCount++
+                    { wakeReleaseCount++ }
+                },
+            )
+
+        val fg = Robolectric.buildActivity(Activity::class.java).create().start()
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+        val remote =
+            Conversation(
+                store = runtime.conversations,
+                cwd = "/w",
+                sessionId = "s-remote",
+                title = "远端",
+                backend = "r-1",
+            )
+        runtime.conversations.park(remote)
+        transport.clearCalls()
+
+        // 1. 首次息屏进入 10s 宽限并到期释放
+        locked = true
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        fg.stop()
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+        assertEquals(1, wakeAcquireCount)
+
+        shadowOf(app.mainLooper).idleFor(Duration.ofMillis(10_000L))
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+        assertEquals(1, wakeReleaseCount)
+        transport.clearCalls()
+
+        // 2. 锁屏通知亮屏后再次熄屏（全程未解锁）：绝不可重进 grace=true 或再次申请唤醒锁
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+
+        assertEquals("已锁屏息屏态再次熄屏不得重申短锁", 1, wakeAcquireCount)
+        assertTrue(
+            "已锁屏息屏态再次熄屏不得发送 grace=true",
+            transport.calls("away").none {
+                it.params["grace"]?.jsonPrimitive?.booleanOrNull == true
+            },
+        )
+
+        // 3. 解锁后再息屏，宽限第 6s 时锁屏闪亮再熄屏不得重置 10s 计时
+        locked = false
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+        transport.clearCalls()
+
+        locked = true
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+        assertEquals(2, wakeAcquireCount)
+
+        shadowOf(app.mainLooper).idleFor(Duration.ofMillis(6_000L))
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+        assertEquals("宽限期内锁屏再熄屏不得重申短锁", 2, wakeAcquireCount)
+
+        // 再推进 4s（累计 10s）应准时到期释放，而非被延长到 16s
+        shadowOf(app.mainLooper).idleFor(Duration.ofMillis(4_000L))
+        host.flushSync()
+        shadowOf(app.mainLooper).idle()
+        assertEquals("宽限期应按首次息屏准时到期释放", 2, wakeReleaseCount)
+        assertEquals(
+            false,
+            transport.lastCall("away")?.params?.get("grace")?.jsonPrimitive?.booleanOrNull,
+        )
+
+        fg.destroy()
+    }
 }

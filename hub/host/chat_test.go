@@ -3,6 +3,7 @@ package host
 import (
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/egoist/mygo/i18n"
 )
@@ -38,5 +39,26 @@ func TestCheckDirExplainsWhyItCannotEnter(t *testing.T) {
 	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
 	if got := locales.ErrorText(missing); got != locales.In("zh-Hans").HostDirMissing("box", "/srv/gone") {
 		t.Errorf("切回中文 missing：%q", got)
+	}
+}
+
+func TestDevicesTracksConnectedEndpointAndInvalidatesOnChangeOrRemoval(t *testing.T) {
+	d := &Devices{}
+	h := sshlink.Host{ID: "r-1", Via: sshlink.ViaDirect, Target: "u@box:22", Key: "k1"}
+	if d.hasConnected(h) {
+		t.Fatal("未连接过的设备不应标记为已连接")
+	}
+	d.markConnected(h)
+	if !d.hasConnected(h) {
+		t.Fatal("markConnected 后同端点应返回 true")
+	}
+	changed := h
+	changed.Target = "u@box2:22"
+	if d.hasConnected(changed) {
+		t.Fatal("修改目标地址后不应复用旧连接记录")
+	}
+	d.Retain([]string{"r-other"})
+	if d.hasConnected(h) {
+		t.Fatal("Retain 移除主机后应清理连接记录")
 	}
 }

@@ -31,12 +31,12 @@ type openRequest struct {
 	done          func(conv *chat.Conversation, convID string, err error)
 }
 
-// isConvActive 报告对话此刻是否仍在进行（在回答、等确认或还有运行中的后台任务）。
+// isConvActive 报告对话此刻是否仍在进行（在回答、等确认、有运行中的后台任务，或断线前仍在回答并等待重连恢复）。
 func isConvActive(conv *chat.Conversation) bool {
 	if conv == nil {
 		return false
 	}
-	if conv.Busy() {
+	if conv.Busy() || conv.ReconnectingBusy() {
 		return true
 	}
 	st := conv.State()
