@@ -128,11 +128,12 @@ internal constructor(
         return runCatching { client.call("image", params) as? JsonObject }.getOrNull()
     }
 
+    /**
+     * 中枢子进程起来了（首次或重启）。这里不清 [knownServerConvIds] 与 [awaitingFullSyncConvs]：新进程的整份快照到了时
+     * [trackServerConvIds] 与 [applyOnMain] 会照它重建。这个回调在启动的那个线程上、子进程已可用之后才执行，别的线程可能已经
+     * 拉到并解码了首份快照，这时再清就把刚记下的对话抹掉，重开这些已有对话时不再整份重同步，历史和命令补不上。 重启后到新快照之前留着的旧记录，最多让重开时多要一次整份快照。
+     */
     fun onStarted() {
-        synchronized(mapLock) {
-            knownServerConvIds.clear()
-            awaitingFullSyncConvs.clear()
-        }
         scheduleWatchingSync()
     }
 
