@@ -281,6 +281,20 @@ internal class InMemoryHubTransport(
         snapshotProvider = provider
     }
 
+    /** 模拟冷启动首份设备快照尚未就绪：[ready] 为假时返回非全量空增量，为真时返回空全量快照。 */
+    fun setPendingSnapshot(ready: () -> Boolean = { false }): InMemoryHubTransport =
+        setSnapshotProvider {
+            val isReady = ready()
+            ZetaHubProtocol.decodeDelta(
+                buildJsonObject {
+                    put("seq", if (isReady) 1L else 0L)
+                    put("base_seq", 0L)
+                    put("full", isReady)
+                    if (isReady) put("state", buildJsonObject { put("seq", 1L) })
+                },
+            )
+        }
+
     override fun start(): Long {
         if (closed.get()) throw HubException("zeta-hub is shut down")
         val newlyStarted =

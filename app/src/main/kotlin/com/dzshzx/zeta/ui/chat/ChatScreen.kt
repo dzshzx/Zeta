@@ -304,25 +304,11 @@ private fun SyncChatEntry(
     usable: Boolean,
 ) {
     // 须先拿到中枢首份设备快照再开空白新对话，避免冷启动时以默认 local 发 `new` 覆盖中枢保存的上次选中主机。
-    val synced = deviceSettings.devicesSynced
-    LaunchedEffect(conversation, usable, synced) {
-        if (usable && synced) conversation.ensureOpened()
-    }
-    LaunchedEffect(deviceSettings, conversation.backend, conversation.harness, usable, synced) {
-        if (usable && synced) {
-            deviceSettings.refreshClaudeDefaults(conversation.backend, conversation.harness)
-        }
-    }
+    if (!usable || !deviceSettings.devicesSynced) return
+    LaunchedEffect(conversation) { conversation.ensureOpened() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(
-        lifecycle,
-        deviceSettings,
-        conversation.backend,
-        conversation.harness,
-        usable,
-        synced,
-    ) {
-        if (!usable || !synced) return@LaunchedEffect
+    LaunchedEffect(lifecycle, deviceSettings, conversation.backend, conversation.harness) {
+        deviceSettings.refreshClaudeDefaults(conversation.backend, conversation.harness)
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             deviceSettings.ensureClaudeDefaults(conversation.backend, conversation.harness)
         }

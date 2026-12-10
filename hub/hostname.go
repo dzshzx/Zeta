@@ -11,7 +11,6 @@ func (h *Hub) greeted(id string, hello hostlink.Hello) {
 	h.setHostname(id, hello.Hostname)
 	h.pins.greeted[id] = true
 	h.migratePins(id)
-	h.reopenFailedForeground(id)
 }
 
 // setHostname 记下远程设备 id 报的主机名 name（没起名字的设备在侧栏、设置里就叫它）。name 是空的（那边查不到）、

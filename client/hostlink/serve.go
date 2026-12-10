@@ -346,6 +346,13 @@ func (s *Serve) isClosed() bool {
 	return s.closed
 }
 
+// Ended 报告该 Serve 循环是否已永久停止（主动 Close 或未开启 RetryInitial 且首次即失败）。
+func (s *Serve) Ended() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ended
+}
+
 func (s *Serve) waitBackoff(attempt int) (stopped, woken bool) {
 	delay := s.opts.Backoff(attempt)
 	log.Printf("host: serve[%s] backoff attempt=%d delay=%v", s.tag(), attempt, delay)

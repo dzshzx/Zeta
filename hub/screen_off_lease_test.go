@@ -387,14 +387,18 @@ func TestDropAllGreetedAndReattachRecoverFailedWatchAndForegroundConv(t *testing
 	d.Fail(id, "network unreachable")
 	openedBefore := d.Opened(id)
 
-	// 1. 网络恢复 DropAll：重建报错的 watch 并重开前台失败对话
+	// 1. 网络恢复 DropAll 仅断开旧连接（不误在关闭路径重拉订阅）；随后的 RecoverDeadLinks 重建报错的 watch 并重开前台失败对话
 	failOpen = false
 	h.DropAll()
+	if d.Opened(id) != openedBefore {
+		t.Fatalf("DropAll 本身不应重建 WatchSessions（避免 Close 泄漏）：opened %d -> %d", openedBefore, d.Opened(id))
+	}
+	h.RecoverDeadLinks()
 	if d.Opened(id) <= openedBefore {
-		t.Fatalf("DropAll 应重建失败的 WatchSessions：opened %d -> %d", openedBefore, d.Opened(id))
+		t.Fatalf("RecoverDeadLinks 应重建失败的 WatchSessions：opened %d -> %d", openedBefore, d.Opened(id))
 	}
 	if e := h.convs.get(fgID); e == nil || e.status != convReady {
-		t.Fatalf("DropAll 应自动重开前台失败对话，实际=%+v", e)
+		t.Fatalf("RecoverDeadLinks 应自动重开前台失败对话，实际=%+v", e)
 	}
 
 	// 2. 锁屏停泊后解锁首拨失败进入 convFailed，再次切后台回前台（reattachParked）应自动重开
@@ -424,16 +428,17 @@ func TestDropAllGreetedAndReattachRecoverFailedWatchAndForegroundConv(t *testing
 		t.Fatalf("WatchSessions 重连 greeted 后应自动重开前台 convFailed，实际=%+v", e)
 	}
 
-	// 4. 手动断开的主机绝不被 DropAll 或 greeted 自动重开
+	// 4. 手动断开的主机绝不被 DropAll / RecoverDeadLinks 自动重开
 	if err := h.SetConnected(id, false); err != nil {
 		t.Fatal(err)
 	}
 	openedOff := d.Opened(id)
 	h.DropAll()
+	h.RecoverDeadLinks()
 	if d.Opened(id) != openedOff {
-		t.Fatalf("手动断开的主机不应被 DropAll 重新 watch：%d -> %d", openedOff, d.Opened(id))
+		t.Fatalf("手动断开的主机不应被 RecoverDeadLinks 重新 watch：%d -> %d", openedOff, d.Opened(id))
 	}
 	if e := h.convs.get(fgID); e != nil && e.status == convReady {
-		t.Fatalf("手动断开的主机不应被 DropAll 重开对话: %+v", e)
+		t.Fatalf("手动断开的主机不应被 RecoverDeadLinks 重开对话: %+v", e)
 	}
 }

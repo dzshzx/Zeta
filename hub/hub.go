@@ -368,7 +368,7 @@ func (h *Hub) SetTimeZone(tz string) {
 	h.conn.SetTimeZone(tz)
 }
 
-// DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换时调用）。
+// DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换或关闭时调用）。
 func (h *Hub) DropAll() {
 	h.stopAwayParkTimer()
 	var targets []string
@@ -378,10 +378,31 @@ func (h *Hub) DropAll() {
 		}
 	}
 	h.conn.DropAll(targets...)
+}
+
+// RecoverDeadLinks 在网络切换清理完成后恢复已停止的会话列表订阅并重试前台失败对话：
+// 仍在退避存活的 Serve 已由 DropAll 的 KickRemote 唤醒，不重复拆建。主线程上调用。
+func (h *Hub) RecoverDeadLinks() {
 	if h.started {
-		h.Refresh()
+		for _, id := range h.Listed() {
+			if !h.shouldWatchHost(id) || !h.Usable(id) {
+				continue
+			}
+			if w, live := h.watches[id]; live && (h.problems[id] == nil || watchAlive(w)) {
+				continue
+			}
+			h.unwatch(id)
+			h.watch(id)
+		}
 	}
 	h.reopenFailedForeground("")
+}
+
+func watchAlive(w io.Closer) bool {
+	if s, ok := w.(interface{ Ended() bool }); ok {
+		return !s.Ended()
+	}
+	return false
 }
 
 func (h *Hub) clearLocal() {
@@ -618,6 +639,7 @@ func (h *Hub) watch(id string) {
 			h.post(func() {
 				if current() {
 					h.greeted(id, hello)
+					h.reopenFailedForeground(id)
 				}
 			})
 		},
