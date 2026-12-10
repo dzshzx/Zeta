@@ -9,7 +9,7 @@ import (
 
 // 整条链路（同 TestEditResendThroughCore：sshtest 上真起 zeta-helper serve 和核心，核心起 tools/fake-claude）走一遍收进核心的对话规则。
 
-// 假 Claude 调 TodoWrite 列出清单：核心归并成 conv.state 的 todos，输入栏上方的任务清单条照它画。
+// 假 Claude 调 TodoWrite 列出清单：核心归并成 conv.state 的 todos，右侧会话详情轨自动展开并展示完整任务进度。
 func TestTodosThroughCore(t *testing.T) {
 	f := newCoreFixture(t, 860)
 	f.fakeClaude(t, `{"steps":[{"tool":"TodoWrite","input":{"todos":[`+
@@ -24,14 +24,20 @@ func TestTodosThroughCore(t *testing.T) {
 	f.click(t, "消息")
 	f.tt.Type("把登录页修好")
 	f.tt.Key(0, ui.KeyEnter)
-	f.until(t, "清单条出现", func() bool { return f.shows("2/3") && f.shows("正在修表单校验") })
+	f.until(t, "任务进度在右侧轨自动展开", func() bool {
+		return f.shows("待办 2/3") && f.shows("任务进度") && f.shows("正在修表单校验")
+	})
 	if l := app.pane.state.Todos; len(l) != 3 || todoAt(l, sessionproto.TodoInProgress) != 1 || l[1].Content != "修表单校验" {
 		t.Fatalf("核心给的清单：%+v", l)
 	}
-	// 等这一轮答完再点：回答和状态行还在推来时布局会挪，算好位置的点击可能落空（偶发失败过）
-	f.until(t, "这一轮答完", func() bool { return !app.pane.state.Busy && f.shows("先列了清单") })
-	f.click(t, "展开任务清单")
 	f.see(t, "读登录页的代码", "跑测试")
+	// 等这一轮答完再点击顶栏胶囊验证收起与重新展开：回答和状态行还在推来时布局会挪。
+	f.until(t, "这一轮答完", func() bool { return !app.pane.state.Busy && f.shows("先列了清单") })
+	f.click(t, "收起会话详情")
+	f.notSee(t, "任务进度", "读登录页的代码", "跑测试")
+	f.see(t, "待办 2/3", "展开会话详情")
+	f.click(t, "展开会话详情")
+	f.see(t, "任务进度", "读登录页的代码", "跑测试")
 }
 
 // 重新生成：核心照原来那条消息原样重发（resend），列表里那一轮换成新的回答，提问不变。

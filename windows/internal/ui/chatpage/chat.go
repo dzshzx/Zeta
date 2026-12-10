@@ -54,8 +54,9 @@ type chatPane struct {
 	insert string
 	// acts 是消息操作（编辑、确认框，msgactions.go）。
 	acts msgActions
-	// todo 是输入栏上方的任务清单条（todostrip.go）。
-	todo todoStrip
+	// inspectorOpen 控制右侧「会话详情轨」是否展开；inspectorTouched 记录用户是否手动切换过展开态。
+	inspectorOpen    bool
+	inspectorTouched bool
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
 	pages chatPages
 	// artifactPreview 排对话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
@@ -137,6 +138,7 @@ func (a *Page) Sync() {
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
 	p.state, p.connected = u.State, u.Connected
 	p.list.WaitingPrompt = len(u.State.Prompts) > 0
+	syncInspectorOpen(p)
 	a.trackDraft(p)
 	applyConvItemChanges(p, c.Conv, u.Items)
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
@@ -241,7 +243,7 @@ func (a *Page) disconnected(c *ui.Context, p *chatPane) {
 	})
 }
 
-// View 是聊天窗格：顶上是标题栏，中间聊天列表，底下输入栏一带。
+// View 是聊天窗格：顶上是标题栏，中间聊天列表与右侧可折叠详情轨，底下输入栏一带。
 func (a *Page) View(c *ui.Context) {
 	if a.toast != "" {
 		c.Toast(a.toast)
@@ -251,7 +253,6 @@ func (a *Page) View(c *ui.Context) {
 	if a.chatSubpage(c, p) {
 		return
 	}
-	k := widget.Of(c)
 	page := ui.Column(c).Fill()
 	// 拖进窗口的文件、文件夹收成附件
 	if files := page.DroppedFiles(); len(files) > 0 && p.src.Conv != nil && p.src.CwdProblem == nil {
@@ -264,46 +265,76 @@ func (a *Page) View(c *ui.Context) {
 		a.savedPrompts(c, p)
 		a.paneDialogs(c, p)
 		a.chatHeader(c, p)
-		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-			switch {
-			case a.hub.Off(p.src.Backend):
-				a.disconnected(c, p)
-			case p.src.Opening:
-				waiting(c, locales.ChatOpening())
-			case p.src.Conv != nil && loadingHistory(p):
-				waiting(c, locales.ChatLoadingHistory())
-			case p.src.Conv == nil:
-				ui.Column(c).Grow(1).Center().Padding(32).Children(func() {
-					ui.Text(c, clientlocales.ErrorText(p.src.Problem)).FontSize(widget.SizeBodyM).TextColor(k.Secondary).MaxWidth(520).TextAlign(ui.Center)
-					a.newChatHost(c, p) // 新对话：也能换到别的设备上开（emptychat.go）
-				})
-			case emptyChat(p):
-				a.emptyState(c, p) // 新对话的空白页：标题和建议（emptychat.go）
-			default:
-				p.list.View(c).Grow(1).MinHeight(0)
-				backToBottom(c, p)
-			}
-			if p.find.open && p.src.Conv != nil {
-				a.findBar(c, p) // 浮在右上角
-			}
-		})
-		ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, 12, 12).Gap(6).Children(func() {
-			a.chatNotices(c, p)
-			ui.Column(c).FillWidth().Gap(0).Children(func() {
-				if p.src.Conv != nil {
-					a.dockTray(c, p)
-				}
-				switch {
-				case p.src.Conv != nil && len(p.state.Prompts) > 0:
-					a.promptCard(c, p) // 等你回应：卡片顶替输入栏（prompts.go）
-				case p.state.Blocked && p.src.Conv != nil:
-					a.handoffCard(c, p) // 别处运行：输入栏换成接管的卡片（handoff.go）
-				default:
-					a.composer(c, p)
-				}
+		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
+				a.chatStreamArea(c, p)
+				a.chatBottomArea(c, p)
 			})
+			if a.showInspectorRail(c, p) {
+				a.inspectorRail(c, p)
+			}
 		})
 	})
+}
+
+func (a *Page) chatStreamArea(c *ui.Context, p *chatPane) {
+	k := widget.Of(c)
+	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+		showingList := false
+		switch {
+		case a.hub.Off(p.src.Backend):
+			a.disconnected(c, p)
+		case p.src.Opening:
+			waiting(c, locales.ChatOpening())
+		case p.src.Conv != nil && loadingHistory(p):
+			waiting(c, locales.ChatLoadingHistory())
+		case p.src.Conv == nil:
+			ui.Column(c).Grow(1).Center().Padding(32).Children(func() {
+				ui.Text(c, clientlocales.ErrorText(p.src.Problem)).FontSize(widget.SizeBodyM).TextColor(k.Secondary).MaxWidth(520).TextAlign(ui.Center)
+				a.newChatHost(c, p) // 新对话：也能换到别的设备上开（emptychat.go）
+			})
+		case emptyChat(p):
+			a.emptyState(c, p) // 新对话的空白页：标题和建议（emptychat.go）
+		default:
+			showingList = true
+			a.syncStreamStatus(c, p)
+			p.list.View(c).Grow(1).MinHeight(0)
+			backToBottom(c, p)
+		}
+		if !showingList && p.src.Conv != nil {
+			clearStreamStatus(c, p)
+		}
+		if p.find.open && p.src.Conv != nil {
+			a.findBar(c, p) // 浮在右上角
+		}
+	})
+}
+
+func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
+	ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, 12, 12).Gap(6).Children(func() {
+		a.chatNotices(c, p)
+		ui.Column(c).FillWidth().Gap(0).Children(func() {
+			if p.src.Conv != nil {
+				a.dockTray(c, p)
+			}
+			switch {
+			case p.src.Conv != nil && len(p.state.Prompts) > 0:
+				a.promptCard(c, p) // 等你回应：卡片顶替输入栏（prompts.go）
+			case p.state.Blocked && p.src.Conv != nil:
+				a.handoffCard(c, p) // 别处运行：输入栏换成接管的卡片（handoff.go）
+			default:
+				a.composer(c, p)
+			}
+		})
+	})
+}
+
+func (a *Page) inspectorAvailable(p *chatPane) bool {
+	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p)
+}
+
+func (a *Page) showInspectorRail(c *ui.Context, p *chatPane) bool {
+	return p.inspectorOpen && a.inspectorAvailable(p) && a.inspectorFits(c)
 }
 
 // backToBottom 是往上翻看历史时浮在聊天列表底边、输入栏上方居中的「回到底部」（照 ChatGPT 客户端：一圈细边的白色小圆钮，
@@ -329,45 +360,55 @@ const chatWidth = 768 + 24
 // headerHeight 是聊天页顶栏的高度：它同时是标题栏。
 const headerHeight = widget.TitleBarHeight
 
-// chatHeader 是顶上的标题（照 Codex 客户端）：左上角的对话标题，下面一行小字是设备和工作目录（模型在输入栏右下）。
-// 它占顶部标题栏高度，与下方聊天列表上下分栏（不遮挡列表顶部拖选滚动触发区），空白处拖动窗口，右边让出按钮，窄了截断。
+// chatHeader 是顶上的标题（照 Codex 客户端）：左上角的对话标题，下面一行小字是设备和工作目录（模型在输入栏右下）；
+// 右侧是会话详情轨开关胶囊与对话菜单「…」，在系统按钮左侧让出空间。
 func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	cwd := a.chatCwd(p)
-	bar := ui.Column(c)
 	start := float32(20)
 	if a.shell.SidebarHidden() {
 		start = 96 // 让出左上角浮着的展开侧栏、新对话两个按钮
 	}
 	end := widget.EndInset(c, 20)
-	if p.src.Conv != nil {
-		end = widget.EndInset(c, chatMenuInset) + chatMenuSize + 8 // 让出右边的「…」
+	hasActions := p.src.Conv != nil && !a.hub.Off(p.src.Backend)
+	if hasActions {
+		end = widget.EndInset(c, chatMenuInset)
 	}
-	bar.FillWidth().Height(headerHeight).Shrink(0).Padding(0, end, 0, start).Justify(ui.Center).
-		Gap(1).DragWindow().Children(func() {
+	bar := ui.Row(c).FillWidth().Height(headerHeight).Shrink(0).Padding(0, end, 0, start).Gap(12).
+		AlignItems(ui.Center).DragWindow()
+	bar.Children(func() {
 		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(k.Divider)
-		a.chatMenu(c, p)
-		ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(k.Text).SingleLine().Ellipsis("…").
-			MaxWidthPercent(100)
-		sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
-		if !newChat(p) {
-			ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
-				Ellipsis("…").MaxWidthPercent(100)
-			return
-		}
-		// 新对话还没发消息：这一行能点，换一个工作目录重开
-		b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Padding(0, 3).
-			Margin(0, 0, 0, -3).MaxWidthPercent(100).AlignSelf(ui.Start) // 按钮默认居中，和上面靠左的标题对齐
-		var fill ui.Color
-		if b.Hovered() {
-			fill = k.Hover
-		}
-		widget.Surface{Shape: widget.ShapeMicro, Fill: fill}.Paint(b)
-		b.Children(func() {
-			ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
-				Ellipsis("…").Shrink(1)
+		ui.Column(c).Grow(1).MinWidth(0).Justify(ui.Center).Gap(1).Children(func() {
+			ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(k.Text).
+				SingleLine().Ellipsis("…").MaxWidthPercent(100)
+			sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
+			if !newChat(p) {
+				ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
+					Ellipsis("…").MaxWidthPercent(100)
+				return
+			}
+			// 新对话还没发消息：这一行能点，换一个工作目录重开
+			b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Padding(0, 3).
+				Margin(0, 0, 0, -3).MaxWidthPercent(100).AlignSelf(ui.Start) // 按钮默认居中，和上面靠左的标题对齐
+			var fill ui.Color
+			if b.Hovered() {
+				fill = k.Hover
+			}
+			widget.Surface{Shape: widget.ShapeMicro, Fill: fill}.Paint(b)
+			b.Children(func() {
+				ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
+					Ellipsis("…").Shrink(1)
+			})
+			b.OnClick(func() { a.openCwdPicker(p, cwd) })
 		})
-		b.OnClick(func() { a.openCwdPicker(p, cwd) })
+		if hasActions {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+				if a.inspectorAvailable(p) {
+					a.inspectorToggleButton(c, p)
+				}
+				a.chatMenuButton(c, p)
+			})
+		}
 	})
 }
 
@@ -437,54 +478,49 @@ func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
 	return true
 }
 
-// chatMenuSize 是顶栏右边「…」的大小，chatMenuInset 是它离右边（或系统按钮）多远。
-const (
-	chatMenuSize  = 32
-	chatMenuInset = 12
-)
+// chatMenuInset 是顶栏右侧操作区离右边（或系统按钮）多远。
+const chatMenuInset = 12
 
-// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
-func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
+// chatMenuButton 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
+func (a *Page) chatMenuButton(c *ui.Context, p *chatPane) {
 	if p.src.Conv == nil || a.hub.Off(p.src.Backend) {
 		return
 	}
-	ui.Box(c).Absolute().Top((headerHeight - chatMenuSize) / 2).Right(widget.EndInset(c, chatMenuInset)).Children(func() {
-		var trigger ui.Element
-		widget.MenuButton(c, func(t ui.Element) {
-			trigger = t
-			widget.IconButtonOf(c, t, widget.IconMore, locales.ChatActions())
-		}, func(m *widget.Menu) {
-			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
-				a.shell.NewChat()
-			}
-			if p.state.CanEnd() && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
-				trigger.Focus()
-				a.endChat(p, false)
-			}
-			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
-				p.find.open, p.find.focus = true, true
-			}
-			if p.canSwitchHarness() && m.Add(widget.Entry{
-				Icon:     widget.IconSettings,
-				Label:    locales.ComposerLaunch(),
-				On:       a.launchSet(p),
-				Disabled: !p.connected || p.src.CwdProblem != nil,
-			}) {
-				trigger.Focus()
-				a.openLaunch(p)
-			}
-			if a.harness(p).Caps.MCPPanel && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
-				trigger.Focus()
-				a.openMCP(p)
-			}
-			if n := len(p.state.Artifacts); n > 0 && m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}) {
-				p.openArtifacts()
-			}
-			if link := a.hub.ChatLink(p.src); link != "" && m.Add(widget.Entry{Icon: widget.IconLink, Label: locales.SessionCopyLink()}) {
-				c.Services().WriteClipboard(link)
-				c.Toast(locales.CommonCopied())
-			}
-		})
+	var trigger ui.Element
+	widget.MenuButton(c, func(t ui.Element) {
+		trigger = t
+		widget.IconButtonOf(c, t, widget.IconMore, locales.ChatActions())
+	}, func(m *widget.Menu) {
+		if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
+			a.shell.NewChat()
+		}
+		if p.state.CanEnd() && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
+			trigger.Focus()
+			a.endChat(p, false)
+		}
+		if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
+			p.find.open, p.find.focus = true, true
+		}
+		if p.canSwitchHarness() && m.Add(widget.Entry{
+			Icon:     widget.IconSettings,
+			Label:    locales.ComposerLaunch(),
+			On:       a.launchSet(p),
+			Disabled: !p.connected || p.src.CwdProblem != nil,
+		}) {
+			trigger.Focus()
+			a.openLaunch(p)
+		}
+		if a.harness(p).Caps.MCPPanel && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
+			trigger.Focus()
+			a.openMCP(p)
+		}
+		if n := len(p.state.Artifacts); n > 0 && m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}) {
+			p.openArtifacts()
+		}
+		if link := a.hub.ChatLink(p.src); link != "" && m.Add(widget.Entry{Icon: widget.IconLink, Label: locales.SessionCopyLink()}) {
+			c.Services().WriteClipboard(link)
+			c.Toast(locales.CommonCopied())
+		}
 	})
 }
 

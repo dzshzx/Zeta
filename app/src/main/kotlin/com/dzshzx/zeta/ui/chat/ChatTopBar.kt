@@ -1,12 +1,20 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -17,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,9 +34,13 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.TurnActivity
+import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.StatusDot
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -41,6 +54,8 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.settings.harnessBadge
@@ -135,12 +150,17 @@ internal fun ChatTopBar(
 }
 
 /**
- * 顶栏中间：有标题时是“标题 + 模型”两行，新对话时是模型胶囊；点击弹出模型菜单。显示的是中枢推来的 [Conversation.shownModelName]。
- * 接旧会话又没在这个对话里选过模型时，模型由工具照会话记录定，菜单不勾「默认」。菜单分层（Orchestrator / 最新 / 更多模型）由中枢算好下发。
+ * 顶栏中间：有标题或无标题但有高关注实时状态时显示两行结构（标题或「工具 · 模型」+ 副标题/实时状态与秒表），其余新对话显示模型胶囊； 点击弹出模型菜单。显示的是中枢推来的
+ * [Conversation.shownModelName]。 接旧会话又没在这个对话里选过模型时，模型由工具照会话记录定，菜单不勾「默认」。菜单分层（Orchestrator / 最新 /
+ * 更多模型）由中枢算好下发。
  */
 @Composable
 private fun ChatHeader(conversation: Conversation) {
-    if (conversation.title.isBlank()) {
+    val liveActivity =
+        conversation.turnActivity?.takeIf {
+            conversation.busy && it.prominent && it.text.isNotEmpty()
+        }
+    if (conversation.title.isBlank() && liveActivity == null) {
         AgentModelPill(conversation = conversation)
         return
     }
@@ -152,6 +172,8 @@ private fun ChatHeader(conversation: Conversation) {
             conversation.backend != Backends.LOCAL
         }
     val modelName = conversation.shownModelName
+    val title = conversation.title.ifBlank { "${Harnesses.shortTitle(harness)} · $modelName" }
+    val staticSubtitle = listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")
     AgentModelMenuBox(conversation = conversation) { openMenu ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -165,31 +187,92 @@ private fun ChatHeader(conversation: Conversation) {
                     .padding(horizontal = 10.dp, vertical = 3.dp),
         ) {
             Text(
-                text = conversation.title,
+                text = title,
                 style = MiuixTheme.textStyles.headline2,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text =
-                        listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Icon(
-                    ZetaIcons.ChevronDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = colors.onSurfaceVariantActions,
-                )
-            }
+            ChatHeaderSubtitle(liveActivity = liveActivity, staticSubtitle = staticSubtitle)
         }
+    }
+}
+
+/** 顶栏副标题：忙碌且有高关注轮次状态时平滑切为带蓝点的单行实时状态，不改顶栏高度。 */
+@Composable
+private fun ChatHeaderSubtitle(liveActivity: TurnActivity?, staticSubtitle: String) {
+    AnimatedContent(
+        targetState = liveActivity,
+        contentKey = { it != null },
+        transitionSpec = {
+            (fadeIn(tween(180)) togetherWith fadeOut(tween(120))).using(SizeTransform(clip = false))
+        },
+        label = "chat-header-subtitle",
+    ) { act ->
+        if (act != null) {
+            LiveTurnSubtitleRow(act)
+        } else {
+            StaticModelSubtitleRow(staticSubtitle)
+        }
+    }
+}
+
+@Composable
+private fun LiveTurnSubtitleRow(act: TurnActivity) {
+    val waiting = act.kind == "prompt"
+    val tone = if (waiting) StatusTone.Warning else StatusTone.Running
+    val textColor = statusTextColor(tone)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        StatusDot(tone = tone, breathing = !waiting)
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = act.text,
+            style = MiuixTheme.textStyles.footnote2,
+            fontWeight = FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (!waiting && act.startedAt > 0L) {
+            TopBarElapsedLabel(act.startedAt, textColor)
+        }
+    }
+}
+
+/** 独立秒表作用域：把每秒刷新的 [rememberNow] 限在单个数字文本内，避免整块顶栏每秒重组。 */
+@Composable
+private fun TopBarElapsedLabel(startedAt: Long, color: Color) {
+    val ms = (rememberNow() - startedAt).coerceAtLeast(0L)
+    Text(
+        text = " · ${formatElapsed(ms)}",
+        style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+        fontWeight = FontWeight.Medium,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+@Composable
+private fun StaticModelSubtitleRow(staticSubtitle: String) {
+    val colors = MiuixTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = staticSubtitle,
+            style = MiuixTheme.textStyles.footnote2,
+            color = colors.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Icon(
+            ZetaIcons.ChevronDown,
+            contentDescription = null,
+            modifier = Modifier.size(13.dp),
+            tint = colors.onSurfaceVariantActions,
+        )
     }
 }
 

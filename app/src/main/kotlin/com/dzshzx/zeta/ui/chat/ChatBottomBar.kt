@@ -48,7 +48,6 @@ import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
-import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -79,10 +78,6 @@ internal fun ConversationBottomOverlay(
     find: ChatFindState,
     paneOpen: Boolean,
     flow: ChatFlowState,
-    onOpenTasks: (String) -> Unit,
-    onOpenSwarm: (String) -> Unit,
-    onOpenAgentTree: (String) -> Unit,
-    onLocateWork: ((Int) -> Unit)? = null,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
@@ -152,10 +147,6 @@ internal fun ConversationBottomOverlay(
                         onTakePhoto = pickers.takePhoto,
                         onPickFiles = pickers.pickFiles,
                         onRemoveFile = sink::remove,
-                        onOpenTasks = onOpenTasks,
-                        onOpenSwarm = onOpenSwarm,
-                        onOpenAgentTree = onOpenAgentTree,
-                        onLocateWork = onLocateWork,
                         composerFocus = composerFocus,
                         onOpenClaudeConfig = onOpenClaudeConfig,
                         modifier = bottomModifier,
@@ -165,7 +156,7 @@ internal fun ConversationBottomOverlay(
     }
 }
 
-/** 输入区：后台屏幕、后台任务、待办、编辑和排队几条横条，下面是输入栏，加上用量对话框。 */
+/** 输入区：单行双胶囊泳道、编辑与排队提示条，下面是输入栏，加上用量对话框。 */
 @Composable
 private fun ConversationInput(
     conversation: Conversation,
@@ -180,10 +171,6 @@ private fun ConversationInput(
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
-    onOpenTasks: (String) -> Unit,
-    onOpenSwarm: (String) -> Unit,
-    onOpenAgentTree: (String) -> Unit,
-    onLocateWork: ((Int) -> Unit)? = null,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -198,18 +185,11 @@ private fun ConversationInput(
     Column(modifier = modifier) {
         // 负载标识只在对话里有了消息以后显示、去问：还没发过消息的新对话不为它连主机
         val hostCpu = rememberHostCpu(conversation.backend, active = hasItems)
-        AgentDisplayRow(conversation, Modifier.padding(bottom = 6.dp))
-        BackgroundTaskStrip(
-            conversation,
-            onOpen = { onOpenTasks(conversation.key) },
-            onOpenSwarm = { onOpenSwarm(conversation.key) },
-            onOpenAgentTree = { onOpenAgentTree(conversation.key) },
+        ComposerStatusLane(
+            conversation = conversation,
+            follow = follow,
+            flow = flow,
             modifier = Modifier.padding(bottom = 6.dp),
-        )
-        TodoStrip(
-            conversation.todos,
-            conversation.busy,
-            Modifier.padding(bottom = 6.dp),
         )
         actions.editing?.let {
             EditStrip(
@@ -225,14 +205,6 @@ private fun ConversationInput(
             onSteer = conversation::steerNow,
             onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
             onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-        TurnActivityStrip(
-            conversation = conversation,
-            onLocateWork = onLocateWork,
-            onOpenTasks = { onOpenTasks(conversation.key) },
-            onOpenSwarm = { onOpenSwarm(conversation.key) },
-            onOpenAgentTree = { onOpenAgentTree(conversation.key) },
             modifier = Modifier.padding(bottom = 6.dp),
         )
         val voice = rememberHoldToTalk()

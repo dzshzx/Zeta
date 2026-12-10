@@ -62,8 +62,8 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
 		t.Fatalf("侧栏入口：count=%q tip=%q", count, tip)
 	}
-	// 聊天页任务条显示工作中数与标题+告警，点一下直接进看板页。
-	f.see(t, "协同工作板 · 1 工作中", "Sample Swarm · 1 条告警")
+	// 顶栏胶囊与右侧详情轨展示工作成员、告警与入口，点一下直接进看板页。
+	f.see(t, "1 代理", "后台运行", "1 运行中", "alpha", "Sample Swarm", "1 条告警", "查看协同工作板")
 	f.click(t, "查看协同工作板")
 	if got := f.sent("conv.swarm"); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("直接进看板应订阅 conv.swarm：%v", got)
@@ -104,7 +104,7 @@ func TestSwarmWithOrdinaryTasks(t *testing.T) {
 	if count, tip := f.entry(t); count != "3" || tip != "1 个对话 · 2 个任务在运行" {
 		t.Fatalf("侧栏计数：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "后台任务 · 2 个在运行")
+	f.see(t, "2 任务", "后台运行", "2 运行中", "alpha", "监听构建日志", "查看后台任务")
 	f.click(t, "查看后台任务")
 	f.see(t, "Sample Swarm", "监听构建日志", "查找读配置的地方")
 	f.notSee(t, "暂无后台任务")
@@ -310,6 +310,7 @@ func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"swarm":{"title":"Cloud Swarm","remoteUnsupported":true,"backend":"cloud-vm","members":[]}`)
+	f.click(t, "展开会话详情")
 	f.click(t, "查看协同工作板")
 	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Cloud Swarm","backend":"cloud-vm","remoteUnsupported":true,"members":[],"messages":[]}`)
 	f.see(t, "Cloud Swarm", "这个协同工作板的成员在远端环境 cloud-vm 上，Zeta 暂时只能查看本机的协同工作板")

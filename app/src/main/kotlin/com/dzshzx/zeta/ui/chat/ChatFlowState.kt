@@ -9,6 +9,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.UserPrompt
 
+/** 统一状态半屏抽屉的页签：待办清单或后台与多代理。 */
+enum class StatusSheetTab {
+    Todos,
+    Agents,
+}
+
 /**
  * 聊天页互斥弹层与全屏流转态：同一时刻至多打开一个，避免多个弹窗或滑入页重叠。 [RemoteDirPicker] 携带单调递增的 [RemoteDirPicker.openKey]
  * 驱动目录选择器重置，[EndConfirm] 在打开瞬间锁定确认文案，[LocalCwd] 保存本机目录输入框草稿。
@@ -31,6 +37,10 @@ sealed interface ChatOverlay {
     data object HostCpu : ChatOverlay
 
     data class LocalCwd(val draft: String) : ChatOverlay
+
+    data class StatusSheet(val initialTab: StatusSheetTab) : ChatOverlay
+
+    data object AgentDisplayViewer : ChatOverlay
 }
 
 /** 跨对话单调递增的远程目录选择器打开序号，避免换对话后复用旧序号导致选择器跳过重置。 */
@@ -93,6 +103,14 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
         overlay = ChatOverlay.LocalCwd(initialCwd)
     }
 
+    fun openStatusSheet(tab: StatusSheetTab) {
+        overlay = ChatOverlay.StatusSheet(tab)
+    }
+
+    fun openAgentDisplayViewer() {
+        overlay = ChatOverlay.AgentDisplayViewer
+    }
+
     fun updateLocalCwdDraft(draft: String) {
         if (overlay is ChatOverlay.LocalCwd) {
             overlay = ChatOverlay.LocalCwd(draft)
@@ -126,13 +144,23 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
 
     fun isPromptOpen(pending: UserPrompt?): Boolean = pending != null && !isPromptMinimized(pending)
 
-    fun visibleOverlay(usable: Boolean, hasItems: Boolean, mcpAvailable: Boolean): ChatOverlay =
-        when (val current = overlay) {
+    fun visibleOverlay(
+        usable: Boolean,
+        hasItems: Boolean,
+        mcpAvailable: Boolean,
+        paneOpen: Boolean = false,
+        pending: UserPrompt? = null,
+    ): ChatOverlay {
+        val suppressed = paneOpen || isPromptOpen(pending)
+        return when (val current = overlay) {
             ChatOverlay.McpPanel -> if (mcpAvailable) current else ChatOverlay.None
             ChatOverlay.LaunchOptions -> if (usable) current else ChatOverlay.None
             is ChatOverlay.LocalCwd -> if (usable && !hasItems) current else ChatOverlay.None
+            is ChatOverlay.StatusSheet,
+            ChatOverlay.AgentDisplayViewer -> if (suppressed) ChatOverlay.None else current
             else -> current
         }
+    }
 
     fun isMcpOpen(mcpAvailable: Boolean): Boolean =
         visibleOverlay(usable = true, hasItems = false, mcpAvailable = mcpAvailable) is
@@ -151,7 +179,13 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
     ): Boolean =
         paneOpen ||
             isPromptOpen(pending) ||
-            visibleOverlay(usable, hasItems, mcpAvailable) != ChatOverlay.None
+            visibleOverlay(
+                usable = usable,
+                hasItems = hasItems,
+                mcpAvailable = mcpAvailable,
+                paneOpen = paneOpen,
+                pending = pending,
+            ) != ChatOverlay.None
 }
 
 /** 跨出 pageBlurSource 给外层回到底部按钮同步显示状态和底部栏高度。 */

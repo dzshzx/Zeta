@@ -59,8 +59,6 @@ import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 private const val MaxAttachments = 4
@@ -185,9 +183,6 @@ fun ChatScreen(
                                 onOpenInstall = onOpenInstall,
                                 onOpenRemoteHosts = onOpenRemoteHosts,
                                 onOpenSettings = onOpenSettings,
-                                onOpenTasks = onOpenTasks,
-                                onOpenSwarm = onOpenSwarm,
-                                onOpenAgentTree = onOpenAgentTree,
                                 onOpenSubagent = onOpenSubagent,
                                 onOpenClaudeConfig = onOpenClaudeConfig,
                                 backToBottom = backToBottom,
@@ -200,6 +195,9 @@ fun ChatScreen(
                                 mcp = mcp,
                                 mcpAvailable = mcpAvailable,
                                 usable = usable,
+                                onOpenTasks = onOpenTasks,
+                                onOpenSwarm = onOpenSwarm,
+                                onOpenAgentTree = onOpenAgentTree,
                             )
                             // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
                             BackToBottomOverlay(usable = usable, state = backToBottom)
@@ -232,9 +230,6 @@ private fun ChatMainContent(
     onOpenInstall: () -> Unit,
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenTasks: (String) -> Unit,
-    onOpenSwarm: (String) -> Unit,
-    onOpenAgentTree: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
@@ -258,9 +253,6 @@ private fun ChatMainContent(
                     find = find,
                     paneOpen = paneOpen,
                     flow = flow,
-                    onOpenTasks = onOpenTasks,
-                    onOpenSwarm = onOpenSwarm,
-                    onOpenAgentTree = onOpenAgentTree,
                     onOpenSubagent = onOpenSubagent,
                     onOpenClaudeConfig = onOpenClaudeConfig,
                     backToBottom = backToBottom,
@@ -336,9 +328,6 @@ private fun ConversationBody(
     find: ChatFindState,
     paneOpen: Boolean,
     flow: ChatFlowState,
-    onOpenTasks: (String) -> Unit,
-    onOpenSwarm: (String) -> Unit,
-    onOpenAgentTree: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
@@ -433,12 +422,6 @@ private fun ConversationBody(
                 find = find,
                 paneOpen = paneOpen,
                 flow = flow,
-                onOpenTasks = onOpenTasks,
-                onOpenSwarm = onOpenSwarm,
-                onOpenAgentTree = onOpenAgentTree,
-                onLocateWork = { row ->
-                    locateWorkRow(conversation, actions, follow, listState, scope, row)
-                },
                 composerFocus = composerFocus,
                 onOpenClaudeConfig = onOpenClaudeConfig,
                 backToBottom = backToBottom,
@@ -678,20 +661,4 @@ private fun ConversationMessagesLayer(
             rows = rows,
         )
     }
-}
-
-/** 点击轮次占用状态条的「定位」入口时，在可见列表范围内滚到对应工作组顶部。 */
-private fun locateWorkRow(
-    conversation: Conversation,
-    actions: MessageActions,
-    follow: FollowBottom,
-    listState: LazyListState,
-    scope: CoroutineScope,
-    row: Int,
-) {
-    val shownCount = actions.visible(conversation.items).size
-    if (row !in 0 until shownCount) return
-    val offset = if (conversation.earlier != null) 1 else 0
-    follow.pause()
-    scope.launch { listState.animateScrollToItem(row + offset) }
 }

@@ -15,12 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
@@ -30,9 +26,6 @@ import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.conv.ChatAgentTree
-import com.dzshzx.zeta.core.conv.SwarmMember
-import com.dzshzx.zeta.core.conv.SwarmState
-import com.dzshzx.zeta.core.conv.memberStatus
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
@@ -45,13 +38,10 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
-import com.dzshzx.zeta.ui.components.miuix.ChatStrip
-import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.ListRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -620,49 +610,6 @@ private fun outputText(output: TaskOutput?, text: String?, processAlive: Boolean
         else -> text
     }
 
-/** 输入卡片上方的单条状态条：归并后台任务、多代理执行树与协同工作板，始终只展示 1 条。单一来源时一步直达看板，多来源共存时进后台任务页。 */
-@Composable
-fun BackgroundTaskStrip(
-    conversation: Conversation,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-    onOpenSwarm: () -> Unit = onOpen,
-    onOpenAgentTree: () -> Unit = onOpen,
-) {
-    val colors = MiuixTheme.colorScheme
-    val model =
-        whileStarted {
-            buildTaskStripModel(
-                conversation = conversation,
-                namesColor = colors.onSurfaceVariantSummary,
-                onOpen = onOpen,
-                onOpenSwarm = onOpenSwarm,
-                onOpenAgentTree = onOpenAgentTree,
-            )
-        } ?: return
-    ChatStrip(modifier = modifier, onClick = model.onClick, onClickLabel = Strings.tasksOpen()) {
-        // 两行的内容上下各多留 3dp，和后台屏幕条的缩略图一样离边 6dp
-        ChatStripStatusLines(
-            tone = model.tone,
-            status = model.header,
-            detail = model.detail,
-            modifier = Modifier.weight(1f).padding(vertical = 3.dp),
-            breathing = model.breathing,
-        )
-        // 跳转箭头右缘和其它条行尾的图标键对齐
-        RowArrow()
-        Spacer(Modifier.width(IconButtonSize.Small.inset))
-    }
-}
-
-internal data class TaskStripModel(
-    val tone: StatusTone,
-    val header: String,
-    val detail: AnnotatedString,
-    val breathing: Boolean,
-    val onClick: () -> Unit,
-)
-
 /** 排除已在 `agentTree.roots` 或 `swarm.members` 里登记的代理任务，避免多代理执行树、协同工作板与普通后台任务重复计数或重复展示。 */
 internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTask> {
     val tasks = conversation.tasks.list
@@ -683,191 +630,6 @@ internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTa
 
 private fun treeDisplayTitle(tree: ChatAgentTree): String =
     tree.entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
-
-internal fun buildTaskStripModel(
-    conversation: Conversation,
-    namesColor: Color,
-    onOpen: () -> Unit,
-    onOpenSwarm: () -> Unit,
-    onOpenAgentTree: () -> Unit,
-): TaskStripModel? {
-    val swarm = conversation.swarm
-    val activeSwarm = swarm?.members.orEmpty().filterNot { memberStatus(it.status).terminated }
-    val hasSwarm = swarm?.hasBoard == true
-    val tree = conversation.agentTree
-    val hasTree = tree?.hasNonSwarm == true
-    val extraTasks = extraBackgroundTasks(conversation)
-    val runningExtra = extraTasks.filter { it.running }
-    if (runningExtra.isEmpty() && !hasSwarm && !hasTree) return null
-    val hasExtra = extraTasks.isNotEmpty()
-    val processAlive = conversation.isProcessAlive
-    return when {
-        hasTree && !hasSwarm && !hasExtra -> agentTreeStripModel(tree, onOpenAgentTree)
-        hasSwarm && !hasTree && !hasExtra ->
-            swarmOnlyStripModel(swarm, activeSwarm, processAlive, namesColor, onOpenSwarm)
-        runningExtra.isNotEmpty() && !hasSwarm && !hasTree ->
-            TaskStripModel(
-                tone = StatusTone.Running,
-                header = Strings.tasksStripRunning(runningExtra.size),
-                detail = AnnotatedString(stripDetail(runningExtra.first())),
-                breathing = true,
-                onClick = onOpen,
-            )
-        else ->
-            coexistStripModel(
-                conversation = conversation,
-                runningExtra = runningExtra,
-                swarm = swarm.takeIf { hasSwarm },
-                tree = tree.takeIf { hasTree },
-                onOpen = onOpen,
-            )
-    }
-}
-
-private fun agentTreeStripModel(
-    tree: ChatAgentTree,
-    onOpenAgentTree: () -> Unit,
-): TaskStripModel {
-    val entry = tree.entry
-    val tone = entry?.let { hubBoardTone(it.stripTone) } ?: StatusTone.Neutral
-    return TaskStripModel(
-        tone = tone,
-        header = entry?.stripHeadline?.ifBlank { null } ?: treeDisplayTitle(tree),
-        detail = AnnotatedString(entry?.stripDetail.orEmpty()),
-        breathing = entry?.running == true && tone == StatusTone.Running,
-        onClick = onOpenAgentTree,
-    )
-}
-
-private fun swarmOnlyStripModel(
-    swarm: SwarmState,
-    activeSwarm: List<SwarmMember>,
-    processAlive: Boolean,
-    namesColor: Color,
-    onOpenSwarm: () -> Unit,
-): TaskStripModel {
-    val (tone, header) = swarmStripStatus(swarm, processAlive)
-    return TaskStripModel(
-        tone = tone,
-        header = header,
-        detail = swarmStripDetail(swarm, activeSwarm, namesColor),
-        breathing = tone == StatusTone.Running,
-        onClick = onOpenSwarm,
-    )
-}
-
-private fun coexistStripModel(
-    conversation: Conversation,
-    runningExtra: List<BackgroundTask>,
-    swarm: SwarmState?,
-    tree: ChatAgentTree?,
-    onOpen: () -> Unit,
-): TaskStripModel {
-    val activeTotal = conversation.backgroundTasks
-    val alerts = (tree?.alertCount ?: 0) + (swarm?.alertCount ?: 0)
-    val tone =
-        when {
-            activeTotal > 0 && alerts > 0 -> StatusTone.Warning
-            activeTotal > 0 -> StatusTone.Running
-            else -> StatusTone.Neutral
-        }
-    val sources = buildList {
-        if (tree != null) add(treeDisplayTitle(tree))
-        if (swarm != null) add(Strings.tasksSwarmTitle())
-    }
-        .joinToString(Strings.tasksStripSourceJoin())
-    val header =
-        when {
-            activeTotal > 0 && sources.isNotEmpty() ->
-                Strings.tasksStripCoexistRunning(activeTotal, sources)
-            activeTotal > 0 -> Strings.tasksStripRunning(activeTotal)
-            else -> Strings.tasksStripCoexistIdle(sources)
-        }
-    return TaskStripModel(
-        tone = tone,
-        header = header,
-        detail =
-            AnnotatedString(
-                coexistStripDetail(runningExtra, tree, swarm, conversation.isProcessAlive),
-            ),
-        breathing = tone == StatusTone.Running,
-        onClick = onOpen,
-    )
-}
-
-private fun coexistStripDetail(
-    runningExtra: List<BackgroundTask>,
-    tree: ChatAgentTree?,
-    swarm: SwarmState?,
-    processAlive: Boolean,
-): String = buildList {
-    val entry = tree?.entry
-    if (entry != null && entry.running) {
-        entry.activeDetail.ifBlank { entry.idleDetail }.takeIf { it.isNotBlank() }?.let(::add)
-    }
-    runningExtra.firstOrNull()?.let { add(stripDetail(it)) }
-    swarmCoexistPart(swarm, processAlive, includeIdle = isEmpty())?.let(::add)
-    if (isEmpty()) entry?.idleDetail?.takeIf { it.isNotBlank() }?.let(::add)
-}
-    .joinToString(" · ")
-
-private fun swarmCoexistPart(
-    swarm: SwarmState?,
-    processAlive: Boolean,
-    includeIdle: Boolean,
-): String? {
-    if (swarm == null) return null
-    val label = swarm.title.singleLine().ifEmpty { Strings.tasksSwarmTitle() }
-    return when {
-        processAlive && swarm.workingCount > 0 ->
-            "$label · ${Strings.tasksStripSwarmWorking(swarm.workingCount)}"
-        includeIdle -> label
-        else -> null
-    }
-}
-
-/**
- * 只有协同工作板时条的第一行：和后台任务条一样是「种类 · 状态」，状态只放最要紧的一种，圆点取它的语义。有告警说告警（警告），否则有人在做说几个在做（进行中），
- * 都没有时说几位成员（中性）；多机看不了时说明这一点。
- */
-private fun swarmStripStatus(swarm: SwarmState, processAlive: Boolean): Pair<StatusTone, String> {
-    val (tone, status) =
-        when {
-            swarm.remoteUnsupported -> StatusTone.Neutral to Strings.tasksSwarmRemoteShort()
-            swarm.alertCount > 0 ->
-                StatusTone.Warning to Strings.tasksStripSwarmAlerts(swarm.alertCount)
-            processAlive && swarm.workingCount > 0 ->
-                StatusTone.Running to Strings.tasksStripSwarmWorking(swarm.workingCount)
-            else -> StatusTone.Neutral to Strings.tasksStripSwarmCount(swarm.members.size)
-        }
-    return tone to "${Strings.tasksSwarmTitle()} · $status"
-}
-
-/** 只有协同工作板时条的第二行，和后台任务条第二行的任务名对应：协同工作板的标题（默认字色），后面是没终止的成员名（说明灰）。没有标题时只列成员名。 */
-private fun swarmStripDetail(
-    swarm: SwarmState?,
-    activeSwarm: List<SwarmMember>,
-    namesColor: Color,
-): AnnotatedString = buildAnnotatedString {
-    val title = swarm?.title?.singleLine()?.takeIf { it.isNotEmpty() }
-    title?.let(::append)
-    if (swarm?.remoteUnsupported != true && activeSwarm.isNotEmpty()) {
-        withStyle(SpanStyle(color = namesColor)) {
-            append(
-                activeSwarm.joinToString(" · ", prefix = if (title != null) " · " else "") {
-                    it.name.singleLine()
-                },
-            )
-        }
-    }
-    if (length == 0) append(Strings.tasksSwarmTitle())
-}
-
-private fun stripDetail(task: BackgroundTask): String {
-    val title = TaskLabels.title(task)
-    val progress = task.progress?.singleLine().orEmpty()
-    return if (progress.isNotEmpty() && progress != title) "$title · $progress" else title
-}
 
 private fun isTaskCoveredByBoards(task: BackgroundTask, conversation: Conversation): Boolean {
     val id = task.id

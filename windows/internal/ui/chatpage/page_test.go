@@ -205,6 +205,8 @@ func (s *testShell) Window() Window { return s.window }
 
 func (s *testShell) SidebarHidden() bool { return s.hidden }
 
+func (s *testShell) SidebarWidth() float32 { return s.width }
+
 func (s *testShell) ShowTasks(on bool) { s.tasks = on }
 
 func (s *testShell) TasksShown() bool { return s.tasks }

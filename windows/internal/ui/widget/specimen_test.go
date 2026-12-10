@@ -166,8 +166,6 @@ func specimenPillsAndProgress(c *ui.Context) {
 		widget.FloatingButton(c, widget.IconArrowDown, "Latest")
 		widget.FoldChevron(c, false, 16)
 		widget.FoldChevron(c, true, 16)
-		widget.ExpandChevron(c, false, 16)
-		widget.ExpandChevron(c, true, 16)
 	})
 	widget.ProgressBar(c, 0.65, k.PrimaryText, "Upload progress")
 }

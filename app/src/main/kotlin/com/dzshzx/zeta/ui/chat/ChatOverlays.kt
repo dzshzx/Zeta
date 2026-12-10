@@ -60,6 +60,9 @@ internal fun ChatScreenSheets(
     mcp: McpPanelState,
     mcpAvailable: Boolean,
     usable: Boolean,
+    onOpenTasks: (String) -> Unit = {},
+    onOpenSwarm: (String) -> Unit = onOpenTasks,
+    onOpenAgentTree: (String) -> Unit = onOpenTasks,
 ) {
     val conversations = LocalConversations.current
     val visible =
@@ -67,6 +70,8 @@ internal fun ChatScreenSheets(
             usable = usable,
             hasItems = conversation.hasItems,
             mcpAvailable = mcpAvailable,
+            paneOpen = paneOpen,
+            pending = conversation.pending,
         )
     LaunchedEffect(conversation.hasItems) {
         if (conversation.hasItems) flow.dismissIf<ChatOverlay.LocalCwd>()
@@ -100,6 +105,30 @@ internal fun ChatScreenSheets(
         state = mcp,
         onDismissRequest = { flow.dismissIf<ChatOverlay.McpPanel>() },
     )
+    val statusSheet = visible as? ChatOverlay.StatusSheet
+    ComposerStatusSheet(
+        show = statusSheet != null,
+        initialTab = statusSheet?.initialTab ?: StatusSheetTab.Todos,
+        conversation = conversation,
+        onOpenTasks = {
+            flow.dismissIf<ChatOverlay.StatusSheet>()
+            onOpenTasks(conversation.key)
+        },
+        onOpenSwarm = {
+            flow.dismissIf<ChatOverlay.StatusSheet>()
+            onOpenSwarm(conversation.key)
+        },
+        onOpenAgentTree = {
+            flow.dismissIf<ChatOverlay.StatusSheet>()
+            onOpenAgentTree(conversation.key)
+        },
+        onOpenScreenViewer = flow::openAgentDisplayViewer,
+        onDismissRequest = { flow.dismissIf<ChatOverlay.StatusSheet>() },
+    )
+    val phoneTools = conversation.phoneTools
+    if (visible is ChatOverlay.AgentDisplayViewer && phoneTools != null) {
+        AgentDisplayViewer(phoneTools) { flow.dismissIf<ChatOverlay.AgentDisplayViewer>() }
+    }
     ConversationLaunchDialog(
         conversation = conversation,
         open = visible is ChatOverlay.LaunchOptions,

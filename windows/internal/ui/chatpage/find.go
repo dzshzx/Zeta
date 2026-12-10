@@ -51,8 +51,8 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 	index, count := p.list.FindCount()
 	left := p.state.Earlier
 	w := float32(400)
-	if winW, _ := c.Size(); winW > 40 {
-		w = min(w, winW-40)
+	if availW := a.chatStreamWidth(c, p); availW > 40 {
+		w = min(w, availW-40)
 	}
 	box := ui.Column(c.Key("find")).Absolute().Top(4).Right(20).Width(w).Gap(4).Padding(6, 6, 6, 6).Clip()
 	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(box), k)

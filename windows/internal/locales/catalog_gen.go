@@ -6055,90 +6055,6 @@ func (msgs Messages) EmptyChatHostLabel(name string) string {
 	return Catalog.Format(msgs.locale, "emptyChatHostLabel", map[string]any{"name": name})
 }
 
-// TodoNext says "下一项：{item}"
-// in the language the app shows.
-//
-// 任务清单条上的一行：没在做的时候写下一项。
-func TodoNext(item string) string { return In(i18n.Locale()).TodoNext(item) }
-
-// TodoNext says "下一项：{item}"
-// in the language of msgs.
-//
-// 任务清单条上的一行：没在做的时候写下一项。
-func (msgs Messages) TodoNext(item string) string {
-	return Catalog.Format(msgs.locale, "todoNext", map[string]any{"item": item})
-}
-
-// TodoAllDone says "全部完成"
-// in the language the app shows.
-//
-// 任务清单条上的一行：都做完了。
-func TodoAllDone() string { return In(i18n.Locale()).TodoAllDone() }
-
-// TodoAllDone says "全部完成"
-// in the language of msgs.
-//
-// 任务清单条上的一行：都做完了。
-func (msgs Messages) TodoAllDone() string {
-	return Catalog.Format(msgs.locale, "todoAllDone", nil)
-}
-
-// TodoExpand says "展开任务清单"
-// in the language the app shows.
-//
-// 任务清单条的读屏名字：点了展开。
-func TodoExpand() string { return In(i18n.Locale()).TodoExpand() }
-
-// TodoExpand says "展开任务清单"
-// in the language of msgs.
-//
-// 任务清单条的读屏名字：点了展开。
-func (msgs Messages) TodoExpand() string {
-	return Catalog.Format(msgs.locale, "todoExpand", nil)
-}
-
-// TodoCollapse says "收起任务清单"
-// in the language the app shows.
-//
-// 任务清单条的读屏名字：点了收起。
-func TodoCollapse() string { return In(i18n.Locale()).TodoCollapse() }
-
-// TodoCollapse says "收起任务清单"
-// in the language of msgs.
-//
-// 任务清单条的读屏名字：点了收起。
-func (msgs Messages) TodoCollapse() string {
-	return Catalog.Format(msgs.locale, "todoCollapse", nil)
-}
-
-// TodoProgress says "已完成 {done} 项，共 {total} 项"
-// in the language the app shows.
-//
-// 任务清单条的悬停提示。
-func TodoProgress(done int, total int) string { return In(i18n.Locale()).TodoProgress(done, total) }
-
-// TodoProgress says "已完成 {done} 项，共 {total} 项"
-// in the language of msgs.
-//
-// 任务清单条的悬停提示。
-func (msgs Messages) TodoProgress(done int, total int) string {
-	return Catalog.Format(msgs.locale, "todoProgress", map[string]any{"done": done, "total": total})
-}
-
-// TodoDismiss says "关闭任务清单"
-// in the language the app shows.
-//
-// 任务清单条右边的叉（读屏名字和悬停提示）。
-func TodoDismiss() string { return In(i18n.Locale()).TodoDismiss() }
-
-// TodoDismiss says "关闭任务清单"
-// in the language of msgs.
-//
-// 任务清单条右边的叉（读屏名字和悬停提示）。
-func (msgs Messages) TodoDismiss() string {
-	return Catalog.Format(msgs.locale, "todoDismiss", nil)
-}
-
 // TodoDone says "已完成"
 // in the language the app shows.
 //
@@ -7784,29 +7700,15 @@ func (msgs Messages) TasksDeviceAndState(device string, state string) string {
 // TasksView says "查看后台任务"
 // in the language the app shows.
 //
-// 聊天窗格里后台任务条的读屏名字：点了看这个对话的后台任务。
+// 右侧会话详情轨后台运行白卡与后台入口的跳转按钮：点了看这个对话的后台任务。
 func TasksView() string { return In(i18n.Locale()).TasksView() }
 
 // TasksView says "查看后台任务"
 // in the language of msgs.
 //
-// 聊天窗格里后台任务条的读屏名字：点了看这个对话的后台任务。
+// 右侧会话详情轨后台运行白卡与后台入口的跳转按钮：点了看这个对话的后台任务。
 func (msgs Messages) TasksView() string {
 	return Catalog.Format(msgs.locale, "tasksView", nil)
-}
-
-// TasksRunningStrip says "{count, plural, other {后台任务 · # 个在运行}}"
-// in the language the app shows.
-//
-// 聊天窗格里后台任务条上的一行。
-func TasksRunningStrip(count int) string { return In(i18n.Locale()).TasksRunningStrip(count) }
-
-// TasksRunningStrip says "{count, plural, other {后台任务 · # 个在运行}}"
-// in the language of msgs.
-//
-// 聊天窗格里后台任务条上的一行。
-func (msgs Messages) TasksRunningStrip(count int) string {
-	return Catalog.Format(msgs.locale, "tasksRunningStrip", map[string]any{"count": count})
 }
 
 // TasksListFooter says "…"
@@ -15624,57 +15526,15 @@ func (msgs Messages) ComposerAllowAllLocked() string {
 // SwarmOpen says "查看协同工作板"
 // in the language the app shows.
 //
-// 聊天页任务条直接打开协同工作板看板时的读屏名字。
+// 右侧会话详情轨后台运行白卡直接打开协同工作板看板时的按钮文案。
 func SwarmOpen() string { return In(i18n.Locale()).SwarmOpen() }
 
 // SwarmOpen says "查看协同工作板"
 // in the language of msgs.
 //
-// 聊天页任务条直接打开协同工作板看板时的读屏名字。
+// 右侧会话详情轨后台运行白卡直接打开协同工作板看板时的按钮文案。
 func (msgs Messages) SwarmOpen() string {
 	return Catalog.Format(msgs.locale, "swarmOpen", nil)
-}
-
-// SwarmStripWorking says "协同工作板 · {count} 工作中"
-// in the language the app shows.
-//
-// 聊天页任务条在有协同工作板成员正在工作时的首行文案。
-func SwarmStripWorking(count int) string { return In(i18n.Locale()).SwarmStripWorking(count) }
-
-// SwarmStripWorking says "协同工作板 · {count} 工作中"
-// in the language of msgs.
-//
-// 聊天页任务条在有协同工作板成员正在工作时的首行文案。
-func (msgs Messages) SwarmStripWorking(count int) string {
-	return Catalog.Format(msgs.locale, "swarmStripWorking", map[string]any{"count": count})
-}
-
-// SwarmStripActive says "协同工作板 · {count} 位活跃成员"
-// in the language the app shows.
-//
-// 聊天页任务条在协同工作板有活跃成员但当前无人工作中时的首行文案。
-func SwarmStripActive(count int) string { return In(i18n.Locale()).SwarmStripActive(count) }
-
-// SwarmStripActive says "协同工作板 · {count} 位活跃成员"
-// in the language of msgs.
-//
-// 聊天页任务条在协同工作板有活跃成员但当前无人工作中时的首行文案。
-func (msgs Messages) SwarmStripActive(count int) string {
-	return Catalog.Format(msgs.locale, "swarmStripActive", map[string]any{"count": count})
-}
-
-// SwarmStripMembers says "协同工作板 · {count} 位成员"
-// in the language the app shows.
-//
-// 聊天页任务条在协同工作板成员均已终止时的首行文案。
-func SwarmStripMembers(count int) string { return In(i18n.Locale()).SwarmStripMembers(count) }
-
-// SwarmStripMembers says "协同工作板 · {count} 位成员"
-// in the language of msgs.
-//
-// 聊天页任务条在协同工作板成员均已终止时的首行文案。
-func (msgs Messages) SwarmStripMembers(count int) string {
-	return Catalog.Format(msgs.locale, "swarmStripMembers", map[string]any{"count": count})
 }
 
 // SwarmAlertCount says "{count} 条告警"
@@ -15717,20 +15577,6 @@ func SwarmTabMessages(count int) string { return In(i18n.Locale()).SwarmTabMessa
 // 协同工作板看板的第二个页签：消息板，括号内为帖子总数。
 func (msgs Messages) SwarmTabMessages(count int) string {
 	return Catalog.Format(msgs.locale, "swarmTabMessages", map[string]any{"count": count})
-}
-
-// SwarmEscBack says "Esc 返回"
-// in the language the app shows.
-//
-// 协同工作板页签栏右侧的键盘返回提示。
-func SwarmEscBack() string { return In(i18n.Locale()).SwarmEscBack() }
-
-// SwarmEscBack says "Esc 返回"
-// in the language of msgs.
-//
-// 协同工作板页签栏右侧的键盘返回提示。
-func (msgs Messages) SwarmEscBack() string {
-	return Catalog.Format(msgs.locale, "swarmEscBack", nil)
 }
 
 // SwarmWatchFailed says "无法订阅协同工作板：{error}"
@@ -16795,48 +16641,6 @@ func (msgs Messages) SubagentStateKilled() string {
 	return Catalog.Format(msgs.locale, "subagentStateKilled", nil)
 }
 
-// TasksStripEnded says "后台任务 · 已结束"
-// in the language the app shows.
-//
-// 聊天页任务条在多来源后台记录均已结束时的首行文案。
-func TasksStripEnded() string { return In(i18n.Locale()).TasksStripEnded() }
-
-// TasksStripEnded says "后台任务 · 已结束"
-// in the language of msgs.
-//
-// 聊天页任务条在多来源后台记录均已结束时的首行文案。
-func (msgs Messages) TasksStripEnded() string {
-	return Catalog.Format(msgs.locale, "tasksStripEnded", nil)
-}
-
-// TasksStripViewRecords says "点击查看记录"
-// in the language the app shows.
-//
-// 聊天页任务条在多来源后台记录均已结束时的次行引导文案。
-func TasksStripViewRecords() string { return In(i18n.Locale()).TasksStripViewRecords() }
-
-// TasksStripViewRecords says "点击查看记录"
-// in the language of msgs.
-//
-// 聊天页任务条在多来源后台记录均已结束时的次行引导文案。
-func (msgs Messages) TasksStripViewRecords() string {
-	return Catalog.Format(msgs.locale, "tasksStripViewRecords", nil)
-}
-
-// AgentTreeOpen says "查看执行树"
-// in the language the app shows.
-//
-// 聊天页任务条直接打开多代理执行树看板时的读屏名字。
-func AgentTreeOpen() string { return In(i18n.Locale()).AgentTreeOpen() }
-
-// AgentTreeOpen says "查看执行树"
-// in the language of msgs.
-//
-// 聊天页任务条直接打开多代理执行树看板时的读屏名字。
-func (msgs Messages) AgentTreeOpen() string {
-	return Catalog.Format(msgs.locale, "agentTreeOpen", nil)
-}
-
 // AgentTreeTabOverview says "总览与阶段（{count}）"
 // in the language the app shows.
 //
@@ -17100,13 +16904,13 @@ func (msgs Messages) UpdateManifestBadSignature(host string) string {
 // ChatStatusLocate says "定位"
 // in the language the app shows.
 //
-// 聊天页底部运行状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。
+// 聊天页对话流末尾状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。
 func ChatStatusLocate() string { return In(i18n.Locale()).ChatStatusLocate() }
 
 // ChatStatusLocate says "定位"
 // in the language of msgs.
 //
-// 聊天页底部运行状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。
+// 聊天页对话流末尾状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。
 func (msgs Messages) ChatStatusLocate() string {
 	return Catalog.Format(msgs.locale, "chatStatusLocate", nil)
 }
@@ -17114,13 +16918,227 @@ func (msgs Messages) ChatStatusLocate() string {
 // ChatStatusView says "查看"
 // in the language the app shows.
 //
-// 聊天页底部运行状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。
+// 聊天页对话流末尾状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。
 func ChatStatusView() string { return In(i18n.Locale()).ChatStatusView() }
 
 // ChatStatusView says "查看"
 // in the language of msgs.
 //
-// 聊天页底部运行状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。
+// 聊天页对话流末尾状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。
 func (msgs Messages) ChatStatusView() string {
 	return Catalog.Format(msgs.locale, "chatStatusView", nil)
+}
+
+// InspectorToggle says "详情"
+// in the language the app shows.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊在无活跃后台任务和待办时的短标签。
+func InspectorToggle() string { return In(i18n.Locale()).InspectorToggle() }
+
+// InspectorToggle says "详情"
+// in the language of msgs.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊在无活跃后台任务和待办时的短标签。
+func (msgs Messages) InspectorToggle() string {
+	return Catalog.Format(msgs.locale, "inspectorToggle", nil)
+}
+
+// InspectorShow says "展开会话详情"
+// in the language the app shows.
+//
+// 聊天页顶栏右侧会话详情轨开关按钮在收起态的读屏名字和悬停提示。
+func InspectorShow() string { return In(i18n.Locale()).InspectorShow() }
+
+// InspectorShow says "展开会话详情"
+// in the language of msgs.
+//
+// 聊天页顶栏右侧会话详情轨开关按钮在收起态的读屏名字和悬停提示。
+func (msgs Messages) InspectorShow() string {
+	return Catalog.Format(msgs.locale, "inspectorShow", nil)
+}
+
+// InspectorHide says "收起会话详情"
+// in the language the app shows.
+//
+// 聊天页顶栏右侧会话详情轨开关按钮在展开态的读屏名字和悬停提示。
+func InspectorHide() string { return In(i18n.Locale()).InspectorHide() }
+
+// InspectorHide says "收起会话详情"
+// in the language of msgs.
+//
+// 聊天页顶栏右侧会话详情轨开关按钮在展开态的读屏名字和悬停提示。
+func (msgs Messages) InspectorHide() string {
+	return Catalog.Format(msgs.locale, "inspectorHide", nil)
+}
+
+// InspectorPillAgents says "{count} 代理"
+// in the language the app shows.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊上有活跃代理时的计数片段。
+func InspectorPillAgents(count int) string { return In(i18n.Locale()).InspectorPillAgents(count) }
+
+// InspectorPillAgents says "{count} 代理"
+// in the language of msgs.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊上有活跃代理时的计数片段。
+func (msgs Messages) InspectorPillAgents(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorPillAgents", map[string]any{"count": count})
+}
+
+// InspectorPillTasks says "{count} 任务"
+// in the language the app shows.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊上有运行中后台任务时的计数片段。
+func InspectorPillTasks(count int) string { return In(i18n.Locale()).InspectorPillTasks(count) }
+
+// InspectorPillTasks says "{count} 任务"
+// in the language of msgs.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊上有运行中后台任务时的计数片段。
+func (msgs Messages) InspectorPillTasks(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorPillTasks", map[string]any{"count": count})
+}
+
+// InspectorPillTodos says "待办 {progress}"
+// in the language the app shows.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊上仅有待办进度时的短标签。
+func InspectorPillTodos(progress string) string {
+	return In(i18n.Locale()).InspectorPillTodos(progress)
+}
+
+// InspectorPillTodos says "待办 {progress}"
+// in the language of msgs.
+//
+// 聊天页顶栏右侧会话详情轨开关胶囊上仅有待办进度时的短标签。
+func (msgs Messages) InspectorPillTodos(progress string) string {
+	return Catalog.Format(msgs.locale, "inspectorPillTodos", map[string]any{"progress": progress})
+}
+
+// InspectorTodoTitle says "任务进度"
+// in the language the app shows.
+//
+// 右侧会话详情轨中任务清单白卡的标题。
+func InspectorTodoTitle() string { return In(i18n.Locale()).InspectorTodoTitle() }
+
+// InspectorTodoTitle says "任务进度"
+// in the language of msgs.
+//
+// 右侧会话详情轨中任务清单白卡的标题。
+func (msgs Messages) InspectorTodoTitle() string {
+	return Catalog.Format(msgs.locale, "inspectorTodoTitle", nil)
+}
+
+// InspectorBackgroundTitle says "后台运行"
+// in the language the app shows.
+//
+// 右侧会话详情轨中后台代理与任务白卡的标题。
+func InspectorBackgroundTitle() string { return In(i18n.Locale()).InspectorBackgroundTitle() }
+
+// InspectorBackgroundTitle says "后台运行"
+// in the language of msgs.
+//
+// 右侧会话详情轨中后台代理与任务白卡的标题。
+func (msgs Messages) InspectorBackgroundTitle() string {
+	return Catalog.Format(msgs.locale, "inspectorBackgroundTitle", nil)
+}
+
+// InspectorRunningCount says "{count} 运行中"
+// in the language the app shows.
+//
+// 右侧会话详情轨后台运行白卡标题右侧的活跃数量徽章。
+func InspectorRunningCount(count int) string { return In(i18n.Locale()).InspectorRunningCount(count) }
+
+// InspectorRunningCount says "{count} 运行中"
+// in the language of msgs.
+//
+// 右侧会话详情轨后台运行白卡标题右侧的活跃数量徽章。
+func (msgs Messages) InspectorRunningCount(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorRunningCount", map[string]any{"count": count})
+}
+
+// InspectorEnded says "已结束"
+// in the language the app shows.
+//
+// 右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。
+func InspectorEnded() string { return In(i18n.Locale()).InspectorEnded() }
+
+// InspectorEnded says "已结束"
+// in the language of msgs.
+//
+// 右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。
+func (msgs Messages) InspectorEnded() string {
+	return Catalog.Format(msgs.locale, "inspectorEnded", nil)
+}
+
+// InspectorRecentAction says "最近动作：{action}"
+// in the language the app shows.
+//
+// 右侧会话详情轨后台运行白卡中展示运行中代理或任务的最近动作。
+func InspectorRecentAction(action string) string {
+	return In(i18n.Locale()).InspectorRecentAction(action)
+}
+
+// InspectorRecentAction says "最近动作：{action}"
+// in the language of msgs.
+//
+// 右侧会话详情轨后台运行白卡中展示运行中代理或任务的最近动作。
+func (msgs Messages) InspectorRecentAction(action string) string {
+	return Catalog.Format(msgs.locale, "inspectorRecentAction", map[string]any{"action": action})
+}
+
+// InspectorViewAgentTree says "查看多代理执行树"
+// in the language the app shows.
+//
+// 右侧会话详情轨后台运行白卡底部的可点击跳转行，点击打开多代理执行树看板。
+func InspectorViewAgentTree() string { return In(i18n.Locale()).InspectorViewAgentTree() }
+
+// InspectorViewAgentTree says "查看多代理执行树"
+// in the language of msgs.
+//
+// 右侧会话详情轨后台运行白卡底部的可点击跳转行，点击打开多代理执行树看板。
+func (msgs Messages) InspectorViewAgentTree() string {
+	return Catalog.Format(msgs.locale, "inspectorViewAgentTree", nil)
+}
+
+// InspectorWorkspaceTitle says "上下文与工作区"
+// in the language the app shows.
+//
+// 右侧会话详情轨中工作目录与上下文占用白卡的标题。
+func InspectorWorkspaceTitle() string { return In(i18n.Locale()).InspectorWorkspaceTitle() }
+
+// InspectorWorkspaceTitle says "上下文与工作区"
+// in the language of msgs.
+//
+// 右侧会话详情轨中工作目录与上下文占用白卡的标题。
+func (msgs Messages) InspectorWorkspaceTitle() string {
+	return Catalog.Format(msgs.locale, "inspectorWorkspaceTitle", nil)
+}
+
+// InspectorContextProgress says "上下文占用"
+// in the language the app shows.
+//
+// 右侧会话详情轨上下文进度条的读屏标签。
+func InspectorContextProgress() string { return In(i18n.Locale()).InspectorContextProgress() }
+
+// InspectorContextProgress says "上下文占用"
+// in the language of msgs.
+//
+// 右侧会话详情轨上下文进度条的读屏标签。
+func (msgs Messages) InspectorContextProgress() string {
+	return Catalog.Format(msgs.locale, "inspectorContextProgress", nil)
+}
+
+// InspectorTurnsCount says "{count} 轮"
+// in the language the app shows.
+//
+// 右侧会话详情轨上下文卡片摘要中的对话轮次数。
+func InspectorTurnsCount(count int) string { return In(i18n.Locale()).InspectorTurnsCount(count) }
+
+// InspectorTurnsCount says "{count} 轮"
+// in the language of msgs.
+//
+// 右侧会话详情轨上下文卡片摘要中的对话轮次数。
+func (msgs Messages) InspectorTurnsCount(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorTurnsCount", map[string]any{"count": count})
 }

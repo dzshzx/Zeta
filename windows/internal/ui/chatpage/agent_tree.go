@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,20 +91,6 @@ func agentTreeStatusTone(raw string) widget.StatusTone {
 		return widget.StatusDisabled
 	default:
 		return widget.StatusNeutral
-	}
-}
-
-func agentTreeStripInfo(s chat.State) taskStripInfo {
-	entry := s.AgentTreeEntry(i18n.Locale())
-	if entry == nil {
-		return taskStripInfo{}
-	}
-	return taskStripInfo{
-		headline: entry.StripHeadline,
-		detail:   entry.StripDetail,
-		label:    locales.AgentTreeOpen(),
-		direct:   stripDirectAgentTree,
-		tone:     agentTreeStatusTone(entry.StripTone),
 	}
 }
 
