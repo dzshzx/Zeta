@@ -108,6 +108,7 @@ fun PageDialog(
     val material = GlassDialogDefaults.material()
     val stroke = GlassDialogDefaults.stroke()
     val sampled = ClearGlass.sampleBackdrop(backdrop)
+    val liveGlass = sampled != null
     val surface: @Composable DialogSurfaceScope.() -> Modifier =
         if (sampled != null) {
             glassDialogSurface(sampled, material, stroke, fallbackColor)
@@ -139,12 +140,12 @@ fun PageDialog(
             ) {
                 if (title != null) DialogTitle(title)
                 if (summary != null || customContent != null) {
-                    DialogScrollArea(summary, customContent)
+                    DialogScrollArea(summary, customContent, liveGlass)
                 }
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
                 ) {
-                    OnGlassPanel(content)
+                    OnGlassPanel(liveGlass, content)
                 }
             }
         }
@@ -174,6 +175,7 @@ private fun DialogTitle(title: String) {
 private fun ColumnScope.DialogScrollArea(
     summary: String?,
     customContent: (@Composable () -> Unit)?,
+    liveGlass: Boolean,
 ) {
     val scroll = rememberScrollState()
     Column(
@@ -186,7 +188,7 @@ private fun ColumnScope.DialogScrollArea(
         if (summary != null) {
             DialogSummaryText(summary, Modifier.padding(horizontal = DialogContentPadding))
         }
-        if (customContent != null) OnGlassPanel(customContent)
+        if (customContent != null) OnGlassPanel(liveGlass, customContent)
     }
 }
 

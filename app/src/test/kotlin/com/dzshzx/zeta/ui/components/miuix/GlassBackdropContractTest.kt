@@ -59,8 +59,10 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -810,5 +812,142 @@ class GlassBackdropContractTest : ShotTest() {
         assertNotEquals("深色关闭毛玻璃回退模式下弹层分组卡不应与底板同色", darkBlurOffPanel, darkBlurOffCard)
         assertNotEquals("浅色无页面背景时弹层分组卡不应与底板同色", lightNullBackdropPanel, lightNullBackdropCard)
         assertNotEquals("深色无页面背景时弹层分组卡不应与底板同色", darkNullBackdropPanel, darkNullBackdropCard)
+    }
+
+    @Test
+    fun sheetsAndDialogsKeepLiveGlassCardColorAcrossRootScaffoldOverlay() {
+        var liveSheetCardColor = Color.Unspecified
+        var liveDialogCardColor = Color.Unspecified
+        var expectedLiveGlassCardColor = Color.Unspecified
+        var expectedPaneCardColor = Color.Unspecified
+        var blurOffSheetCardColor = Color.Unspecified
+        var blurOffDialogCardColor = Color.Unspecified
+        var blurOffPanelFallbackColor = Color.Unspecified
+        var nullBackdropSheetCardColor = Color.Unspecified
+        var nullBackdropDialogCardColor = Color.Unspecified
+        var nullBackdropPanelFallbackColor = Color.Unspecified
+
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+                expectedLiveGlassCardColor = GlassCardDefaults.color()
+                Scaffold {
+                    PageBlurHost(rememberPageBackdrop()) {
+                        Box(Modifier.fillMaxSize()) {
+                            PageBottomSheet(show = true, onDismissRequest = {}) {
+                                GlassSectionCard {
+                                    liveSheetCardColor = ClearGlass.panelCardColor()
+                                }
+                            }
+                            PageDialog(
+                                show = true,
+                                onDismissRequest = {},
+                                customContent = {
+                                    GlassSectionCard {
+                                        liveDialogCardColor = ClearGlass.panelCardColor()
+                                    }
+                                },
+                            ) {}
+                        }
+                    }
+                }
+            }
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                expectedPaneCardColor = paneCardColor()
+                blurOffPanelFallbackColor = ClearGlass.panelFallbackColor()
+                Scaffold {
+                    PageBlurHost(rememberPageBackdrop()) {
+                        Box(Modifier.fillMaxSize()) {
+                            PageBottomSheet(show = true, onDismissRequest = {}) {
+                                GlassSectionCard {
+                                    blurOffSheetCardColor = ClearGlass.panelCardColor()
+                                }
+                            }
+                            PageDialog(
+                                show = true,
+                                onDismissRequest = {},
+                                customContent = {
+                                    GlassSectionCard {
+                                        blurOffDialogCardColor = ClearGlass.panelCardColor()
+                                    }
+                                },
+                            ) {}
+                        }
+                    }
+                }
+            }
+            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+                nullBackdropPanelFallbackColor = ClearGlass.panelFallbackColor()
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        PageBottomSheet(show = true, onDismissRequest = {}) {
+                            GlassSectionCard {
+                                nullBackdropSheetCardColor = ClearGlass.panelCardColor()
+                            }
+                        }
+                        PageDialog(
+                            show = true,
+                            onDismissRequest = {},
+                            customContent = {
+                                GlassSectionCard {
+                                    nullBackdropDialogCardColor = ClearGlass.panelCardColor()
+                                }
+                            },
+                        ) {}
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertEquals(
+            "跨越根 Scaffold 后，有背景的实时柔光 BottomSheet 内分组卡应保持 GlassCardDefaults 半透明底色",
+            expectedLiveGlassCardColor,
+            liveSheetCardColor,
+        )
+        assertEquals(
+            "跨越根 Scaffold 后，有背景的实时柔光 PageDialog 内分组卡应保持 GlassCardDefaults 半透明底色",
+            expectedLiveGlassCardColor,
+            liveDialogCardColor,
+        )
+        assertEquals(
+            "关闭毛玻璃回退模式下 BottomSheet 分组卡应等于 paneCardColor",
+            expectedPaneCardColor,
+            blurOffSheetCardColor,
+        )
+        assertNotEquals(
+            "关闭毛玻璃回退模式下 BottomSheet 分组卡不应与底板同色",
+            blurOffPanelFallbackColor,
+            blurOffSheetCardColor,
+        )
+        assertEquals(
+            "关闭毛玻璃回退模式下 PageDialog 分组卡应等于 paneCardColor",
+            expectedPaneCardColor,
+            blurOffDialogCardColor,
+        )
+        assertNotEquals(
+            "关闭毛玻璃回退模式下 PageDialog 分组卡不应与底板同色",
+            blurOffPanelFallbackColor,
+            blurOffDialogCardColor,
+        )
+        assertEquals(
+            "无页面背景回退模式下 BottomSheet 分组卡应等于 paneCardColor",
+            expectedPaneCardColor,
+            nullBackdropSheetCardColor,
+        )
+        assertNotEquals(
+            "无页面背景回退模式下 BottomSheet 分组卡不应与底板同色",
+            nullBackdropPanelFallbackColor,
+            nullBackdropSheetCardColor,
+        )
+        assertEquals(
+            "无页面背景回退模式下 PageDialog 分组卡应等于 paneCardColor",
+            expectedPaneCardColor,
+            nullBackdropDialogCardColor,
+        )
+        assertNotEquals(
+            "无页面背景回退模式下 PageDialog 分组卡不应与底板同色",
+            nullBackdropPanelFallbackColor,
+            nullBackdropDialogCardColor,
+        )
     }
 }
