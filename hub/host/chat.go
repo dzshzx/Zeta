@@ -16,9 +16,10 @@ import (
 // OpenChat 起一条到设备 h 上 serve 的连接给对话用（和会话列表的订阅各用各的：对话开在哪台和侧栏列哪台无关）。
 // 推来的对话推送（type 以 conv. 开头的行）和搜索的命中（sessions.match）交给 push，每次连上时 serve 的招呼交给 hello（可以是 nil），
 // 连上（空）、断开或连不上（原因）交给 problem，都在读的 goroutine 上调用；
-// 请求用返回的连接（一个 *Serve）的 Call。从未连上过的设备首次失败即停，已连上过的端点冷拆后自动开启 RetryInitial。
+// 请求用返回的连接（一个 *Serve）的 Call。首次就没连上时保持快速失败（RetryInitial=false），避免复用的目录/搜索/侧栏操作在主机离线时长时间阻塞；
+// 成功后仍经 trackConnected 记录端点，供 WatchSessions 冷拆唤醒重试并通过 Hello 自动重开前台失败对话。
 func (d *Devices) OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) ChatLink {
-	return d.startServe(h, d.hasConnected(h), true, hostlink.ServeOptions{
+	return d.startServe(h, false, true, hostlink.ServeOptions{
 		Name:   "chat:" + h.ID,
 		Device: d.Device,
 		Hello:  hello,

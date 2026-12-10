@@ -45,7 +45,16 @@ func (d *Devices) hasConnected(h sshlink.Host) bool {
 	d.mu.Lock()
 	ep, ok := d.everConnected[h.ID]
 	d.mu.Unlock()
-	return ok && ep == endpointOf(h)
+	if !ok {
+		return false
+	}
+	cur := endpointOf(h)
+	if ep == cur {
+		return true
+	}
+	// 直连自动选钥模式首次连通时记下 key=""，随后 SetHostMatchedKey 回填真实 keyID 仍属同一端点
+	return ep.key == "" && cur.key != "" &&
+		ep.via == cur.via && ep.target == cur.target && ep.hostKey == cur.hostKey
 }
 
 func (d *Devices) markConnected(h sshlink.Host) {

@@ -442,3 +442,22 @@ func TestDropAllGreetedAndReattachRecoverFailedWatchAndForegroundConv(t *testing
 		t.Fatalf("手动断开的主机不应被 RecoverDeadLinks 重开对话: %+v", e)
 	}
 }
+
+type fakeEndedCloser struct{ ended bool }
+
+func (fakeEndedCloser) Close() error  { return nil }
+func (f fakeEndedCloser) Ended() bool { return f.ended }
+
+// TestWatchNeedsRebuildPrefersServeEndedOverProblemFlag 验证实现 Ended() 的真实 Serve 优先按 Ended() 判定，
+// 不被尚未落盘的异步 h.problems 掩盖，也不误拆仍在退避中的存活 Serve。
+func TestWatchNeedsRebuildPrefersServeEndedOverProblemFlag(t *testing.T) {
+	if !watchNeedsRebuild(fakeEndedCloser{ended: true}, false) {
+		t.Fatal("已 Ended 的 Serve 即使异步 Problem 尚未到达也必须重建")
+	}
+	if watchNeedsRebuild(fakeEndedCloser{ended: false}, true) {
+		t.Fatal("仍在退避存活的 Serve 即使有历史 Problem 也不应被 RecoverDeadLinks 重复拆建")
+	}
+	if !watchNeedsRebuild(nil, false) {
+		t.Fatal("缺失的 watch 必须重建")
+	}
+}

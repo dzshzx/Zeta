@@ -93,3 +93,16 @@ func TestParkedConversationDeltaClearsBusyAndPreservesItems(t *testing.T) {
 		t.Fatal("ApplyDelta wiped cached Composer on full snapshot of parked conv")
 	}
 }
+
+// TestCoreDropAllAfterCloseDoesNotRebuildWatches 验证 Core.Close() 已开始后并发或随后的 DropAll 绝不重建 WatchSessions。
+func TestCoreDropAllAfterCloseDoesNotRebuildWatches(t *testing.T) {
+	c, d, _, id := setupDeltaCore(t)
+	d.Fail(id, "offline")
+	openedBefore := d.Opened(id)
+
+	c.Close()
+	c.DropAll()
+	if got := d.Opened(id); got != openedBefore {
+		t.Fatalf("Close 后 DropAll 不应重建 WatchSessions：opened %d -> %d", openedBefore, got)
+	}
+}
