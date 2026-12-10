@@ -19,24 +19,37 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
+import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.ToolStatus
+import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
+import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.TurnActivity
@@ -54,6 +67,8 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -497,6 +512,276 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         )
         assertTrue("2x 大字号下待办文字不应超出泳道裁切", todoTextBounds.height <= laneBounds.height)
         assertTrue("2x 大字号下代理文字不应超出泳道裁切", agentTextBounds.height <= laneBounds.height)
+    }
+
+    @Test
+    fun dualCapsulesShowTodosAndRunningAgentTreeWhileFollowing() {
+        val (runtime, _) = coexistRuntimeAndTodos()
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        settle()
+        compose.onNodeWithText("3/4", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("正在复跑探针", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun scrollingUpHidesTodoCapsuleAndShowsScrollToBottom() {
+        val (runtime, _) = coexistRuntimeAndTodos()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                ProvideAppModules(runtime) {
+                    ZetaTheme(windowBackdrop = false) {
+                        ChatScreen(
+                            onOpenPane = {},
+                            onOpenSettings = {},
+                            onOpenInstall = {},
+                            onOpenLogin = {},
+                        )
+                    }
+                }
+            }
+            settle()
+            compose.mainClock.autoAdvance = true
+            try {
+                compose.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput {
+                    swipeDown()
+                }
+            } finally {
+                compose.mainClock.autoAdvance = false
+            }
+            settle()
+            compose.onAllNodesWithText("3/4").assertCountEquals(0)
+            compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun tappingTodoCapsuleOpensStatusSheetWithAgentTreeEntryAndTodos() {
+        val (runtime, todos) = coexistRuntimeAndTodos()
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        settle()
+        compose
+            .onNodeWithContentDescription(
+                Strings.chatTodoA11y(todos.done, todos.total, todos.current!!.activeFormSaid()),
+            )
+            .performClick()
+        settle()
+        compose.onNodeWithText(Strings.chatStatusOpenAgentTree()).assertIsDisplayed()
+        compose.onNodeWithText("汇总三路对抗代理原始发现").assertIsDisplayed()
+        compose.onNodeWithText("合并同源根因并输出终稿").assertIsDisplayed()
+    }
+
+    private fun coexistRuntimeAndTodos(): Pair<ZetaRuntime, TodoList> {
+        val sampleTodos =
+            TodoList(
+                listOf(
+                    TodoEntry(
+                        key = "todo-1",
+                        content = "汇总三路对抗代理原始发现",
+                        activeForm = "正在汇总三路对抗代理原始发现",
+                        status = TodoStatus.Completed,
+                    ),
+                    TodoEntry(
+                        key = "todo-2",
+                        content = "复跑第 1、2 路探针核对输出",
+                        activeForm = "正在复跑第 1、2 路探针核对输出",
+                        status = TodoStatus.Completed,
+                    ),
+                    TodoEntry(
+                        key = "todo-3",
+                        content = "主会话逐条复跑核验发现",
+                        activeForm = "主会话逐条复跑核验发现",
+                        status = TodoStatus.InProgress,
+                    ),
+                    TodoEntry(
+                        key = "todo-4",
+                        content = "合并同源根因并输出终稿",
+                        activeForm = "正在合并同源根因并输出终稿",
+                        status = TodoStatus.Pending,
+                    ),
+                ),
+            )
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat(
+            "Fixing Tailscale Background Tunnel Drops",
+            listOf(
+                UserItem(
+                    "u1",
+                    "排查 Android 退后台 15 分钟后 Tailscale 隧道断连的根因，分三路对抗代理并行核查：Doze 生命周期、本地转发与心跳、Go 中枢与 SSH 传输。",
+                ),
+                WorkItem(
+                    "w1",
+                    listOf(
+                        ToolStep(
+                            id = "s1",
+                            name = "Agent",
+                            input = buildJsonObject { put("description", "Android 生命周期与闹钟") },
+                            status = ToolStatus.Success,
+                            result = "ok",
+                            look = ToolLook("agent", "派生对抗代理 · Android Doze"),
+                        ),
+                        ToolStep(
+                            id = "s2",
+                            name = "Agent",
+                            input = buildJsonObject { put("description", "本地转发与心跳") },
+                            status = ToolStatus.Success,
+                            result = "ok",
+                            look = ToolLook("agent", "派生对抗代理 · 本地端口与心跳"),
+                        ),
+                        ToolStep(
+                            id = "s3",
+                            name = "Agent",
+                            input = buildJsonObject { put("description", "Go 中枢与 SSH 传输") },
+                            status = ToolStatus.Success,
+                            result = "ok",
+                            look = ToolLook("agent", "派生对抗代理 · Go Hub & SSH"),
+                        ),
+                    ),
+                ),
+                AnswerItem(
+                    "a1",
+                    "三路对抗代理已各自交卷：\n\n" +
+                        "- 第 1 路（Android 生命周期与闹钟）交回 7 条带实跑测试的发现，指出部分场景未在休眠唤醒窗补齐状态同步。\n" +
+                        "- 第 2 路（本地端口转发与心跳）回报 6 条发现，核心指向 `keepalive` 在息屏延迟唤醒后未触发主动重建。\n" +
+                        "- 第 3 路（Go Hub & SSH Transport Adversary）正在做最后一轮 SSH 断流探针复核。",
+                    streaming = false,
+                ),
+                UserItem(
+                    "u2",
+                    "按 /interrogate 的核验要求，先在主会话逐条复跑三路探针命令核对输出，剔除不成立条目并合并同源发现。",
+                ),
+                ThoughtItem(
+                    "t2",
+                    "先逐条复跑第 1、2 路给出的回归测试，核对日志时间戳与状态机边界，再把第 3 路 Go 中枢与 SSH 传输的发现并入最终根因清单。",
+                    streaming = false,
+                ),
+                WorkItem(
+                    "w2",
+                    listOf(
+                        ToolStep(
+                            id = "s4",
+                            name = "Read",
+                            input = buildJsonObject { put("file_path", "hub/chat/tunnel.go") },
+                            status = ToolStatus.Success,
+                            result = "ok",
+                            look = ToolLook("file", "读取 hub/chat/tunnel.go"),
+                        ),
+                        ToolStep(
+                            id = "s5",
+                            name = "Bash",
+                            input =
+                                buildJsonObject { put("command", "go test ./client/sshlink/...") },
+                            status = ToolStatus.Success,
+                            result = "ok",
+                            look = ToolLook("terminal", "复跑 go test ./client/sshlink/..."),
+                        ),
+                        ToolStep(
+                            id = "s6",
+                            name = "Bash",
+                            input = buildJsonObject { put("command", "go test ./hub/chat/...") },
+                            status = ToolStatus.Running,
+                            result = null,
+                            startedAt = TestNow - 42_000L,
+                            look = ToolLook("terminal", "复跑 go test ./hub/chat/..."),
+                        ),
+                    ),
+                ),
+                AnswerItem(
+                    "a2",
+                    "第 1、2 路共 13 条原始发现已完成主会话实跑核验（确认 9 条有效、剔除 4 条假阳性）。正在复跑第 3 路 `./hub/chat/...` 探针并合并同源根因。",
+                    streaming = true,
+                ),
+            ),
+        )
+        runtime.conversations.current.core {
+            it.copy(
+                harness = Harnesses.AGY,
+                process = true,
+                busy = true,
+                canEnd = true,
+                lastActivity = TestNow - 42_000L,
+                mode = ConvMode(user = "auto", shown = "auto"),
+                effort = "high",
+                appliedEffort = "high",
+                usage =
+                    UsageView(
+                        fraction = 148_000f / 400_000f,
+                        level = ContextLevel.Normal,
+                        context = "148K / 400K · 37.0%",
+                        contextKnown = true,
+                    ),
+                turnActivity =
+                    TurnActivity(
+                        kind = "tool",
+                        prominent = true,
+                        text = "正在复跑探针",
+                        startedAt = TestNow - 42_000L,
+                        workRow = 5,
+                        target = "work",
+                    ),
+                todos = sampleTodos,
+                activeTasks = 1,
+                agentTree =
+                    ChatAgentTree(
+                        mode = "tree",
+                        title = "多代理执行树",
+                        hasNonSwarm = true,
+                        totalNodes = 3,
+                        activeCount = 1,
+                        alertCount = 0,
+                        activeLabel = "Go Hub & SSH Transport Adversary",
+                        activeAction = "正在复跑 ./hub/chat 与 SSH 重连探针",
+                        roots =
+                            listOf(
+                                ChatAgentTreeRoot(
+                                    id = "node-go-hub-ssh",
+                                    typeName = "Adversary",
+                                    role = "Go Hub & SSH Transport Adversary",
+                                    label = "Go Hub & SSH Transport Adversary",
+                                    status = "running",
+                                    statusText = "运行中",
+                                ),
+                            ),
+                        entry =
+                            AgentTreeEntrySummary(
+                                title = "多代理执行树",
+                                primaryRootTitle = "Go Hub & SSH Transport Adversary",
+                                running = true,
+                                activeDetail = "Go Hub & SSH Transport Adversary · 正在复跑探针",
+                                idleDetail = "Go Hub & SSH Transport Adversary",
+                                stripHeadline = "多代理执行树 · 1 项运行中",
+                                stripDetail = "Go Hub & SSH Transport Adversary · 正在复跑探针",
+                                stripTone = "running",
+                                entrySummary = "共 3 个节点 · Go Hub & SSH Transport Adversary",
+                            ),
+                    ),
+            )
+        }
+        return runtime to sampleTodos
     }
 
     private fun newFakeScreen(reader: ImageReader, worker: HandlerThread): VirtualScreen {

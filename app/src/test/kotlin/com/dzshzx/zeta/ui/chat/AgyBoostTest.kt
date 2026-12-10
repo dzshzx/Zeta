@@ -28,7 +28,7 @@ import org.junit.Test
  * Antigravity 的 /boost 在聊天页上的样子：嵌套子代理发起的工具确认写明是哪个子代理，后台任务条显示子代理的进展、任务结束后收起，
  * 权限模式菜单切到「逐项确认」。核心给的确认和任务照核心的写法（JSON）读进来；核心那头由 helper/agybridge/boost_test.go、
  * helper/conv/boost_test.go、helper/agystore/boost_test.go 管，子代理的工具不进主对话由
- * helper/conv/boost_items_test.go 管。 借截图测试的 Robolectric 环境，不出图。
+ * helper/conv/boost_items_test.go 管。
  */
 class AgyBoostTest : ComposeUiTest() {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject

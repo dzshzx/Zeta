@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 自画图标（[ZetaIcons]）的图形边界。图标一览的图见 IconsShots。 */
+/** 自画图标（[ZetaIcons]）的图形边界。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

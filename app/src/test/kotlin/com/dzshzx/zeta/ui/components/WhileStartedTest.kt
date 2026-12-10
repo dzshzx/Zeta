@@ -15,10 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.experimental.categories.Category
 
-/**
- * 界面看不见时，经 [whileStarted] 读的状态变了也不重组；[WatchWhileStarted] 随 STARTED 生命周期配对启停订阅并取最新回调。借截图测试的
- * Robolectric 环境，不出图。
- */
+/** 界面看不见时，经 [whileStarted] 读的状态变了也不重组；[WatchWhileStarted] 随 STARTED 生命周期配对启停订阅并取最新回调。 */
 @Category(RobolectricTests::class)
 class WhileStartedTest : ComposeUiTest() {
     @Test

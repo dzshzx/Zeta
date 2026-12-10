@@ -45,7 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** 定时任务编辑页和它的对话框在退场动画期间的样子：页面滑出、对话框淡出时还画着，这段时间里不能重复保存，内容也不能跳。 动画按真实时长走（不用截图测试的零时长），时钟手动推。 */
+/** 定时任务编辑页和它的对话框在退场动画期间的样子：页面滑出、对话框淡出时还画着，这段时间里不能重复保存，内容也不能跳。 动画按真实时长走（不用界面测试基类的零时长），时钟手动推。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)

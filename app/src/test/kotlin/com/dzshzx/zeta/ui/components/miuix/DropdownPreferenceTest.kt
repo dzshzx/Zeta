@@ -8,7 +8,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 下拉选择行（[DropdownPreference]）的点按：选了一项菜单收起、值跟着变，再点还能打开。借截图测试的 Robolectric 环境，不出图。 */
+/** 下拉选择行（[DropdownPreference]）的点按：选了一项菜单收起、值跟着变，再点还能打开。 */
 class DropdownPreferenceTest : ComposeUiTest() {
     @Test
     fun pickThenReopen() {

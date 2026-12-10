@@ -532,6 +532,7 @@ func (f *chatFixture) clickField(t *testing.T, name string) {
 
 // showTurn 摆出一轮典型的对话：用户消息、折叠着的步骤卡、带列表和代码块的回答，侧栏多列两个会话。
 func (f *chatFixture) showTurn(t *testing.T) {
+	t.Helper()
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s2", Title: "看看日志", Cwd: "/srv/logs", Updated: at(1) - 3600*1000},
 	}})

@@ -26,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 验证 [MiuixPage] 的紧凑居中顶栏与列表顶部插项时的滚动锚定行为。借截图测试的 Robolectric 环境，不出图。 */
+/** 验证 [MiuixPage] 的紧凑居中顶栏与列表顶部插项时的滚动锚定行为。 */
 class MiuixPageCollapseTest : ComposeUiTest() {
     @Test
     fun rendersSingleCenteredCompactTitle() {

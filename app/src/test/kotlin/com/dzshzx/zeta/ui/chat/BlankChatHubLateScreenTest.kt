@@ -18,7 +18,7 @@ import org.junit.Test
 
 /**
  * 中枢晚于空白新对话起来：聊天页开新对话时中枢还没起来，`new` 没开成；中枢起来后推来第一份设备快照，[com.dzshzx.zeta.core.DeviceSettingsStore]
- * 触发换上一个新的空白对话，聊天页接着去开它，不用重新进聊天页、设备可用状态也不用变。借截图测试的 Robolectric 环境，不出图。
+ * 触发换上一个新的空白对话，聊天页接着去开它，不用重新进聊天页、设备可用状态也不用变。
  */
 class BlankChatHubLateScreenTest : ComposeUiTest() {
     private fun show(runtime: ZetaRuntime) = compose.setContent {

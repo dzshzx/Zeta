@@ -42,8 +42,7 @@ import org.junit.Test
 /**
  * 主机页把经 Debian 连的主机改成 Zeta 直连（从 Debian 的 ~/.ssh/config 迁移）：指纹和 known_hosts 里记的不符时弹「主机指纹与记录不符」，
  * 中枢存的设备清单（files/hub/zeta.json 的 remoteHosts）不动；探通以后设置页把结果交给中枢，设备清单里这台改成直连，记下解析出的地址、
- * 主机公钥和导入的私钥。中枢是真的 zeta-hub；单元测试里进不了 Debian，探测换成假的（[LocalDebianDirectProbe]）。 借截图测试的 Robolectric
- * 环境，不出图。
+ * 主机公钥和导入的私钥。中枢是真的 zeta-hub；单元测试里进不了 Debian，探测换成假的（[LocalDebianDirectProbe]）。
  */
 class DebianDirectSwitchTest : ComposeUiTest() {
     private val keyStore = MemorySshKeyStore()

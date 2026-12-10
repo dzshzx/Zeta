@@ -64,6 +64,8 @@
 - [ ] **发版时校验 APK 与 MSI 内嵌的 `zeta-helper` 为同一份构建产物。**（起点 `.github/workflows/release.yml`）
 - [ ] **只为定位控件或核对固定提示的测试改为调用取字函数断言，测试里的中文字面量只留给协议录音、格式拼装和文字表对照，并加检查防回退。**（起点 `windows/internal/locales/literals_test.go`）
 - [ ] **更新 `README.md` 与 `docs/screenshots/` 截图，待界面改造告一段落后补充多工具及桌面端画面。**
+- [ ] **核实移除 Roborazzi 后 `ComposeUiTest` 与 `HubComposerBridgeTest` 是否可退掉 `@GraphicsMode(NATIVE)` 以降低 Robolectric 测试开销。**（起点 `app/src/test/kotlin/com/dzshzx/zeta/ui/ComposeUiTest.kt`）
+- [ ] **用事件等待 `awaitUi` 替换 `ComposeUiTest.settle()` 中的固定 `Thread.sleep(20)` 轮询。**（起点 `app/src/test/kotlin/com/dzshzx/zeta/ui/ComposeUiTest.kt`）
 
 ## 延后
 

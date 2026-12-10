@@ -13,7 +13,7 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 回答区的流式状态：回答还在流式时留着，答完、逐字显现收尾后清掉，回答换成静态视图。借截图测试的 Robolectric 环境，不出图。 */
+/** 回答区的流式状态：回答还在流式时留着，答完、逐字显现收尾后清掉，回答换成静态视图。 */
 class AssistantAnswerRevealTest : ComposeUiTest() {
     private val cache = StreamingMarkdownStateCache()
 

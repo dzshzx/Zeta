@@ -26,7 +26,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 
 /**
- * 挂在元素上的玻璃菜单放在哪：元素比菜单窄时和它水平居中，宽时、挂在图标按钮上时和它右边对齐。借截图测试的 Robolectric 环境，不出图。弹出动画这里验不了： Robolectric
+ * 挂在元素上的玻璃菜单放在哪：元素比菜单窄时和它水平居中，宽时、挂在图标按钮上时和它右边对齐。弹出动画这里验不了： Robolectric
  * 截下的玻璃弹层打开、收起都是一帧之内整个变过去，要在真机上看。
  */
 class MenuPopupTest : ComposeUiTest() {

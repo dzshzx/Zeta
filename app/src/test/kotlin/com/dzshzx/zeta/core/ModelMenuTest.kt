@@ -17,7 +17,7 @@ import org.junit.Test
 /** 样例模型声明的思考强度档位。 */
 private val SampleEffortLevels = listOf("low", "medium", "high", "xhigh", "max", "ultra")
 
-/** 中枢 `claudecfg.models` 返回的 Claude Code 模型清单样例（按最新/旧版分好层）；截图（ModelMenuShots）也用它。 */
+/** 中枢 `claudecfg.models` 返回的 Claude Code 模型清单样例（按最新/旧版分好层）。 */
 internal val ReportedModelChoices: HubModelChoices =
     HubModelChoices(
         source = HubModelChoices.SOURCE_HARNESS,
@@ -61,7 +61,7 @@ internal val ReportedModelChoices: HubModelChoices =
                     },
     )
 
-/** 中枢 `composer.model` 推送的 Claude Code 模型菜单样例；截图（ModelMenuShots）也用它。 */
+/** 中枢 `composer.model` 推送的 Claude Code 模型菜单样例。 */
 internal val ReportedComposerModelMenu: ComposerModelMenu =
     ComposerModelMenu(
         available = true,

@@ -22,7 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 菜单开着时按系统返回键：只收起菜单，页面自己的返回不触发。借截图测试的 Robolectric 环境，不出图。 */
+/** 菜单开着时按系统返回键：只收起菜单，页面自己的返回不触发。 */
 class MenuBackTest : ComposeUiTest() {
     @Test
     fun backClosesMenuNotPage() {

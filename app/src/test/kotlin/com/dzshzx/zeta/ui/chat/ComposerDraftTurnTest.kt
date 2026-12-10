@@ -27,7 +27,7 @@ import org.junit.Test
 
 /**
  * 新对话发出第一条、拿到会话号后，回答期间放进输入栏的截图和打的字记在会话号下；这一轮答完以后草稿里文字和图片都还在，输入栏里也还在。 中枢一侧（换键、存盘、冷启动后放回）见 hub/mobile
- * 的 TestDraftFromUIKeepsImagesWhenConversationGetsSession 等。借截图测试的 Robolectric 环境，不出图。
+ * 的 TestDraftFromUIKeepsImagesWhenConversationGetsSession 等。
  */
 class ComposerDraftTurnTest : ComposeUiTest() {
     private val store = InMemoryDraftServer()

@@ -23,8 +23,8 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 
 /**
  * 键盘开着时挂在输入栏 + 号上的菜单整块在 + 号上方（各项的中心都比 + 号的中心高）、不被键盘盖住：Miuix
- * 的弹层只避开状态栏和导航栏，菜单往下展开会被键盘盖住，[AnchoredMenu] 让出键盘的高度。 键盘的高度照系统派给窗口的 IME insets 注入。借截图测试的 Robolectric
- * 环境，不出图。键盘真的弹出来、输入栏跟着上移、点 + 号键盘不收起， 在模拟器上验（devicetest 的 ImeMenuTest）。
+ * 的弹层只避开状态栏和导航栏，菜单往下展开会被键盘盖住，[AnchoredMenu] 让出键盘的高度。 键盘的高度照系统派给窗口的 IME insets
+ * 注入。键盘真的弹出来、输入栏跟着上移、点 + 号键盘不收起， 在模拟器上验（devicetest 的 ImeMenuTest）。
  */
 class MenuPopupImeTest : ComposeUiTest() {
     @Test

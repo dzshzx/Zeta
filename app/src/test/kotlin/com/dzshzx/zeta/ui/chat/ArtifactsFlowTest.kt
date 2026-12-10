@@ -36,8 +36,7 @@ import org.robolectric.shadows.ShadowDialog
 /**
  * Antigravity 对话产物从聊天页到产物页再回来：「更多」菜单里的「产物（4）」、产物页的图片卡片、文档卡片和不能预览的文件，
  * 点文档整篇打开（看得到预览里没有的末行），点图片看大图，返回键一层层退回产物页、聊天页。页面切换用应用最外层的 [ZetaApp]。
- * 产物清单、正文和图照核心的应答摆（`chat.artifact_read`、`sessions.image`）。借截图测试的 Robolectric 环境，不出图；样子见
- * ArtifactsShots。
+ * 产物清单、正文和图照核心的应答摆（`chat.artifact_read`、`sessions.image`）。
  */
 class ArtifactsFlowTest : ComposeUiTest() {
     /** 图片缓存是全进程共用的：用自己的会话目录，不吃别的用例取过的图。 */

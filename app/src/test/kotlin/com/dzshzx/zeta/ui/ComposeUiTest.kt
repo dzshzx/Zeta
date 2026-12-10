@@ -49,7 +49,7 @@ const val TestNow = 1_795_095_540_000L
 private val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
 
 /**
- * Robolectric + Compose 界面测试基类：固定时钟、时区与版本信息，提供 [compose] 规则以及等待、滚动、点按和安全区派发工具。
+ * Robolectric + Compose 界面测试基类：固定时钟与时区，提供 [compose] 规则以及等待、滚动、点按和安全区派发工具。
  *
  * SDK 使用 Robolectric 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、Claude 进程）不在此层模拟，见 [Fixtures]。
  */
@@ -134,22 +134,25 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == present
     }
 
-    /** 把节点滚进屏幕，代替 performScrollTo。时钟不自动前进时 performScrollTo 会不断重发滚动导致内存耗尽； 这里只在滚动这一下让时钟自动走，滚完再停住。 */
+    /**
+     * 把节点滚进屏幕，代替 performScrollTo。时钟不自动前进时 performScrollTo 会不断重发滚动导致内存耗尽；滚动期间临时开启时钟自动推进，结束后恢复原设置。
+     */
     fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
         withAutoAdvance { performScrollTo() }
         return this
     }
 
     private fun withAutoAdvance(scroll: () -> Unit) {
+        val previous = compose.mainClock.autoAdvance
         compose.mainClock.autoAdvance = true
         try {
             scroll()
         } finally {
-            compose.mainClock.autoAdvance = false
+            compose.mainClock.autoAdvance = previous
         }
     }
 
-    /** 把懒加载列表滚到文字是 [text] 的那一项，返回那个节点。和 [scrollIntoView] 一样只在滚动这一下让时钟自动走。 */
+    /** 把懒加载列表滚到文字是 [text] 的那一项，返回那个节点。和 [scrollIntoView] 一样在滚动期间临时开启时钟自动推进，结束后恢复原设置。 */
     fun AndroidComposeTestRule<*, *>.scrollListTo(text: String): SemanticsNodeInteraction {
         withAutoAdvance {
             onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))

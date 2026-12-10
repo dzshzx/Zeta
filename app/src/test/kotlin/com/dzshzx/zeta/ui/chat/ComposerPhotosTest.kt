@@ -40,7 +40,7 @@ import org.robolectric.shadows.ShadowDialog
 /**
  * 输入栏里待发的图片：分享来的一张点缩略图全屏看、返回后还在输入栏；附件菜单「拍照」交给相机，取消了输入栏里不多东西、照片文件删掉，
  * 拍成了照片进输入栏；从输入栏移除时，复制进主机的那份经中枢删掉。相机由测试接手（换掉界面的 ActivityResultRegistry），真的系统相机打开、
- * 拍照在模拟器上验（devicetest 的 ComposerCameraTest）。借截图测试的 Robolectric 环境，不出图。
+ * 拍照在模拟器上验（devicetest 的 ComposerCameraTest）。
  */
 class ComposerPhotosTest : ComposeUiTest() {
     /** 记下经中枢 `composer.upload` / `composer.remove_upload` 上传与删除的文件路径。 */

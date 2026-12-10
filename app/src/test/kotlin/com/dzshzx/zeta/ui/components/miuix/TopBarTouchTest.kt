@@ -28,7 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 页面滚动后，露在玻璃顶栏下面的条目点得到：顶栏只在自己的按钮和下面固定的一块上接点按，空白处透给下面的列表。借截图测试的 Robolectric 环境，不出图。 */
+/** 页面滚动后，露在玻璃顶栏下面的条目点得到：顶栏只在自己的按钮和下面固定的一块上接点按，空白处透给下面的列表。 */
 class TopBarTouchTest : ComposeUiTest() {
     private val state = LazyListState()
     private var clicked: Int? = null

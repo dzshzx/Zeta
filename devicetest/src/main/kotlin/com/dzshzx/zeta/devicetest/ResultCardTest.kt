@@ -15,7 +15,7 @@ import org.junit.Test
 /**
  * 结果卡片的窗口真的挂上、按返回键收起（悬浮窗挂在无障碍服务上，原生 Android 就能代表）：假 Claude 经 Zeta 调一次 open_app 在后台屏幕上开设置，
  * 测试把测试版压到后台再放标记让这一轮结束，主屏上应出现标题 ZetaResultCard 的窗口；按返回键后它收起。发出去就压到后台：这一轮整个在 Zeta 不在前台时跑完，
- * 和用户发完就切走一样。弹不弹、卡片上的按钮、往下拖收起由 app 的 ResultCardTest、ResultCardPolicyTest 管，样子见 ResultCardShots。
+ * 和用户发完就切走一样。弹不弹、卡片上的按钮、往下拖收起由 app 的 ResultCardTest、ResultCardPolicyTest 管。
  */
 class ResultCardTest {
     @get:Rule val zeta = ZetaRule()
