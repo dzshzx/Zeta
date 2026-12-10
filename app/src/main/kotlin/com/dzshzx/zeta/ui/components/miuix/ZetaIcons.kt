@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -530,6 +531,179 @@ object ZetaIcons {
         solid("M$cx ${cy}m-1.7 0a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0Z")
     }
 
+    // ── 输入栏底栏模型按钮的图标（按中枢的模型图标键选，见 ModelIconKey）。路径取自 2026-12 的模型图标定稿。
+
+    /** Codex 群星（gpt-*-astra）：主星、次星、小菱星和两点星光。 */
+    val ModelCodexAstra: ImageVector by lazy {
+        icon {
+            line(
+                "M14.8 3.1Q15.45 7.95 20.3 8.6Q15.45 9.25 14.8 14.1Q14.15 9.25 9.3 8.6Q14.15 7.95 14.8 3.1Z",
+                width = 1.6f,
+            )
+            line(
+                "M7.8 12.6Q8.25 15.85 11.5 16.3Q8.25 16.75 7.8 20Q7.35 16.75 4.1 16.3Q7.35 15.85 7.8 12.6Z",
+                width = 1.5f,
+            )
+            solid(
+                "M17.2 15.8Q17.5 17.7 19.4 18Q17.5 18.3 17.2 20.2Q16.9 18.3 15 18Q16.9 17.7 17.2 15.8Z",
+            )
+            solid("M5.1 6.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0 -2.2 0Z")
+            solid("M18.75 13.4a0.85 0.85 0 1 0 1.7 0a0.85 0.85 0 1 0 -1.7 0Z", alpha = 0.75f)
+        }
+    }
+
+    /** Codex 烈日（gpt-*-sol）：日轮加长短交替八芒。 */
+    val ModelCodexSol: ImageVector by lazy {
+        icon {
+            line("M7.8 12a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0 -8.4 0Z", width = 1.75f)
+            line(addPathNodes("M10.2 10.2a2.5 2.5 0 0 1 2.4-.6"), alpha = 0.45f, width = 1.2f)
+            line("M12 2.6v2.7M12 18.7v2.7M2.6 12h2.7M18.7 12h2.7", width = 1.75f)
+            line(
+                "M5.75 5.75l1.55 1.55M16.7 16.7l1.55 1.55M18.25 5.75l-1.55 1.55M7.3 16.7l-1.55 1.55",
+                width = 1.6f,
+            )
+        }
+    }
+
+    /** Codex 地球（gpt-*-terra）：球面加海陆轮廓。 */
+    val ModelCodexTerra: ImageVector by lazy {
+        icon {
+            line("M3.2 12a8.8 8.8 0 1 0 17.6 0a8.8 8.8 0 1 0 -17.6 0Z")
+            line(
+                "M5.2 9.2c1.6-.4 2.9.4 3.4 1.6c.5 1.1-.4 2.1.4 3.1c.7.8 2.1.6 2.5 1.8c.3 1-.4 2.5-1.2 4.6",
+                width = 1.55f,
+            )
+            line(
+                "M13.6 3.5c-.6 1.5-.3 3 .9 3.8c1.1.7 2.4.3 3.2 1.2c.7.8.5 2 1.4 2.7c.6.5 1.1.5 1.6.5",
+                width = 1.55f,
+            )
+            line("M14.3 13.6c1.2-.5 2.6-.1 3.3.9c.7 1 .4 2.5-.5 3.6", width = 1.55f)
+        }
+    }
+
+    /** Codex 新月（gpt-*-luna）：弯月加一颗伴星。 */
+    val ModelCodexLuna: ImageVector by lazy {
+        icon {
+            line("M18.9 14.9A7.9 7.9 0 1 1 10.6 3.6A6.45 6.45 0 0 0 18.9 14.9Z")
+            solid(
+                "M16.4 6.2Q16.75 8.15 18.7 8.5Q16.75 8.85 16.4 10.8Q16.05 8.85 14.1 8.5Q16.05 8.15 16.4 6.2Z",
+            )
+        }
+    }
+
+    /** Antigravity Orchestrator 的外框（方案 C）：两侧弧括加上下菱星，中间由调用方写元素符号。 */
+    val ModelOrchestratorHalo: ImageVector by lazy {
+        icon {
+            line(addPathNodes("M4.6 8A8.6 8.6 0 0 0 4.6 16"), alpha = 0.78f, width = 1.5f)
+            line(addPathNodes("M19.4 8A8.6 8.6 0 0 1 19.4 16"), alpha = 0.78f, width = 1.5f)
+            solid("M12 2.4L13.4 4.1L12 5.8L10.6 4.1Z")
+            solid("M12 18.2L13.4 19.9L12 21.6L10.6 19.9Z")
+        }
+    }
+
+    /** Claude Fable：花体 F。 */
+    val ModelClaudeFable: ImageVector by lazy {
+        icon {
+            solid(
+                "M13.6 5.2C12.1 9 10.4 14 9 17.8C8.4 19.5 7.2 20.4 5.7 20.2C4.5 20 4 19.1 4.4 18.2C4.7 17.5 5.6 17.4 6 17.9" +
+                    "C5.6 18.4 5.8 19 6.5 18.9C7.2 18.8 7.6 17.9 8 16.6C9.2 12.8 10.6 8.4 11.7 5.2Z",
+            )
+            solid(
+                "M6.4 7.8C6 6.5 7 4.9 9.3 4.3C11.9 3.6 15 4.6 17.4 4.4C18.6 4.3 19.4 3.8 19.7 3.2C20.2 3.8 19.8 5.2 18.2 5.9" +
+                    "C16.2 6.7 13 5.5 10 5.9C8.2 6.1 7.3 7 7.5 8.1C7 8.3 6.6 8.2 6.4 7.8Z",
+            )
+            solid(
+                "M7.6 12.5C9.4 11.8 12.4 11.7 14.7 11.6C15.5 11.55 16 11.1 16.3 10.6C16.6 11.2 16.1 12.3 14.9 12.7" +
+                    "C13 13.2 10.1 12.9 8 13.3C7.5 13.4 7.2 12.7 7.6 12.5Z",
+            )
+        }
+    }
+
+    /** Claude Opus：花体 O。 */
+    val ModelClaudeOpus: ImageVector by lazy {
+        icon {
+            addPath(
+                addPathNodes(
+                    "M13.8 3.6C17.5 3.6 19.6 6.5 19 10.9C18.4 15.8 14.8 20.3 10.1 20.3C6.3 20.3 4.4 17.3 5 12.9" +
+                        "C5.6 8 9.2 3.6 13.8 3.6ZM13.5 5C10.6 5 7.8 8.7 7.2 12.9C6.7 16.4 8 18.9 10.5 18.9" +
+                        "C13.5 18.9 16.2 15.2 16.8 11C17.3 7.5 16 5 13.5 5Z",
+                ),
+                fill = SolidColor(Color.Black),
+                pathFillType = PathFillType.EvenOdd,
+            )
+            solid(
+                "M15.8 5.4C14.2 5.4 12.5 6.8 12 8.5C11.6 9.8 12.2 10.7 13.3 10.7C14.3 10.7 15.1 9.9 15.1 9" +
+                    "C14.5 9.5 13.8 9.7 13.3 9.4C12.8 9.1 13 8.1 13.8 7.2C14.6 6.3 15.7 5.9 16.6 6.3Z",
+            )
+        }
+    }
+
+    /** Claude Sonnet：花体 S。 */
+    val ModelClaudeSonnet: ImageVector by lazy {
+        icon {
+            solid(
+                "M16.9 6.8C17.2 5.4 16.2 4.3 14.3 4.3C12.1 4.3 10.3 5.7 10.1 7.4C9.9 9 11.3 10.1 13.4 11.2" +
+                    "C15.9 12.5 17.5 13.9 17.1 16.2C16.7 18.6 14.1 20.4 10.6 20.4C7.6 20.4 5.6 18.9 5.7 16.9" +
+                    "C5.8 15.6 6.8 14.8 7.9 15.1C8.8 15.3 9.1 16.2 8.6 16.9C8.2 17.4 7.4 17.4 7.1 17" +
+                    "C7.1 18.3 8.6 19.2 10.6 19.2C12.9 19.2 14.7 17.8 15 16C15.2 14.3 14 13.3 11.8 12.2" +
+                    "C9.4 11 7.9 9.6 8.2 7.4C8.5 5.1 11 3.3 14.3 3.3C16.9 3.3 18.5 4.6 18.3 6.5" +
+                    "C18.2 7.5 17.3 8.1 16.5 7.8C16 7.6 16 7 16.9 6.8Z",
+            )
+        }
+    }
+
+    /** Claude Haiku：花体 H。 */
+    val ModelClaudeHaiku: ImageVector by lazy {
+        icon {
+            solid(
+                "M5.4 6.7C5.9 5 7.5 3.9 9.2 4.1C10.1 4.2 10.5 4.8 10.3 5.6C9.2 9.4 7.8 14.4 6.8 18.1" +
+                    "C6.4 19.4 5.6 20.1 4.7 20C4.1 19.9 3.8 19.4 4 18.9C4.4 19.1 4.8 18.7 5.1 17.7" +
+                    "C6.2 14 7.5 9.1 8.5 5.6C8.6 5.2 8.3 5 7.8 5.1C7 5.3 6.3 6 6 6.9C5.7 7.1 5.3 7 5.4 6.7Z",
+            )
+            solid(
+                "M18.1 4.2C18.7 4.2 19 4.7 18.8 5.5C17.8 9.2 16.4 14.2 15.5 17.6C15.3 18.4 15.6 18.9 16.3 18.9" +
+                    "C17.2 18.9 18.2 18.1 19 16.8C19.3 16.7 19.5 17 19.3 17.5C18.5 19.2 17.1 20.2 15.5 20.2" +
+                    "C14.1 20.2 13.4 19.2 13.8 17.5C14.8 13.9 16.2 8.9 17.1 5.3C17.3 4.6 17.6 4.2 18.1 4.2Z",
+            )
+            solid(
+                "M7.6 12.6C9.9 11.4 13.4 11.2 16.5 11.5C16.8 11.9 16.5 12.6 15.9 12.6C13.2 12.4 10.1 12.6 7.9 13.5" +
+                    "C7.4 13.6 7.2 12.9 7.6 12.6Z",
+            )
+        }
+    }
+
+    /** Claude Mythos：花体 M（候选方案 A，待维护者选定）。 */
+    val ModelClaudeMythos: ImageVector by lazy {
+        icon {
+            line("M3.6 18.7C3.3 19.4 3.9 19.9 4.6 19.6", width = 1.1f)
+            line("M4.6 19.6C5.8 15.5 7.6 8.6 9.2 4.8", width = 1.1f)
+            line("M9.2 4.8C9.8 8.2 10.6 11.6 11.6 14.6", width = 2.1f)
+            line("M11.6 14.6C13.2 11.2 15 7.6 16.6 4.8", width = 1.1f)
+            line(
+                "M16.6 4.8C15.9 9 15 13.4 14.7 16.8C14.5 18.8 15.6 19.6 17 18.8C17.8 18.3 18.6 17.4 19.2 16.4",
+                width = 2f,
+            )
+        }
+    }
+
+    /** 模型选「默认」时：花体 A（候选方案 A，待维护者选定）。 */
+    val ModelDefault: ImageVector by lazy {
+        icon {
+            line("M4.8 19.4C7.4 14 9.8 8.6 12.4 4.4", width = 1.1f)
+            line("M12.4 4.4C13.6 9.2 15.2 14.6 17.4 19.2C17.9 20 18.8 20 19.4 19.4", width = 2.1f)
+            line("M8.2 13.6C10.6 12.9 13.4 12.8 15.6 13.2", width = 1.1f)
+        }
+    }
+
+    /** 认不出的模型：四芒细腰星（候选方案 A，待维护者选定）。 */
+    val ModelGeneric: ImageVector by lazy {
+        icon {
+            solid(
+                "M12 3C12.6 8.6 15.4 11.4 21 12C15.4 12.6 12.6 15.4 12 21C11.4 15.4 8.6 12.6 3 12C8.6 11.4 11.4 8.6 12 3Z",
+            )
+        }
+    }
+
     private fun polar(cx: Float, cy: Float, r: Float, degrees: Float): Pair<Float, Float> {
         val rad = Math.toRadians(degrees.toDouble())
         return (cx + r * cos(rad)).toFloat() to (cy + r * sin(rad)).toFloat()
@@ -560,8 +734,8 @@ object ZetaIcons {
     }
 
     /** 填充：实心的部分（停止键的方块、圆点）。 */
-    private fun ImageVector.Builder.solid(d: String) {
-        addPath(addPathNodes(d), fill = SolidColor(Color.Black))
+    private fun ImageVector.Builder.solid(d: String, alpha: Float = 1f) {
+        addPath(addPathNodes(d), fill = SolidColor(Color.Black), fillAlpha = alpha)
     }
 
     private fun icon(block: ImageVector.Builder.() -> Unit): ImageVector =

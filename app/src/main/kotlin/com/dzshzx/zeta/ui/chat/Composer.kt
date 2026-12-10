@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -34,8 +35,10 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -259,36 +262,48 @@ private fun ComposerActionRow(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (talk.active) {
-            TalkHint(talk, cancelling, Modifier.weight(1f).padding(start = 6.dp))
-        } else {
-            BarMenuButton(
-                description = Strings.composerAttach(),
-                entries = attachEntries,
-                enabled = enabled,
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalComposerNarrow provides (maxWidth < ComposerFullRowWidth)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(ComposerToolGap),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
+                if (talk.active) {
+                    TalkHint(talk, cancelling, Modifier.weight(1f).padding(start = 6.dp))
+                } else {
+                    BarMenuButton(
+                        description = Strings.composerAttach(),
+                        entries = attachEntries,
+                        enabled = enabled,
+                    ) {
+                        Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
+                    }
+                    tools()
+                    Spacer(Modifier.weight(1f))
+                }
+                SendButton(
+                    state = state,
+                    talk = talk,
+                    busy = busy,
+                    canSend = canSend,
+                    enabled = enabled,
+                    voice = voice,
+                    onSend = onSend,
+                    onStop = onStop,
+                )
             }
-            tools()
-            Spacer(Modifier.weight(1f))
         }
-        SendButton(
-            state = state,
-            talk = talk,
-            busy = busy,
-            canSend = canSend,
-            enabled = enabled,
-            voice = voice,
-            onSend = onSend,
-            onStop = onStop,
-        )
     }
 }
+
+private val ComposerToolGap = 6.dp
+
+/** 底栏一行放满时要的宽度：附件键加五个工具键（权限、模型、强度、用量、负载）与发送键，各 36dp，中间各隔 [ComposerToolGap]。 */
+private val ComposerFullRowWidth = 36.dp * 7 + ComposerToolGap * 6
+
+/** 输入卡片底栏一行放不下全部工具键（约 340dp 以下的窄屏）：此时不画主机负载键，免得把发送键挤扁。 */
+internal val LocalComposerNarrow = compositionLocalOf { false }
 
 /** 输入卡片描边的目标颜色：说话时是主题色，滑进取消区换成红色，平时透明。 */
 @Composable

@@ -1284,6 +1284,16 @@
       }
     }
   },
+  "composerModelDescription": "模型：{name}",
+  "@composerModelDescription": {
+    "description": "输入栏底栏模型按钮的无障碍说明与长按提示，写模型全名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Opus 5.5"
+      }
+    }
+  },
   "composerContextUsage": "上下文用量",
   "@composerContextUsage": {
     "description": "输入栏上下文用量按钮的无障碍说明，还没有数时。"

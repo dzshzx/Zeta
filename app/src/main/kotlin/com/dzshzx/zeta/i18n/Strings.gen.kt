@@ -1702,6 +1702,13 @@ object Strings {
     fun composerEffortDescription(level: String): String = catalog.say("composerEffortDescription", mapOf("level" to level))
 
     /**
+     * 「模型：{name}」
+     *
+     * 输入栏底栏模型按钮的无障碍说明与长按提示，写模型全名。
+     */
+    fun composerModelDescription(name: String): String = catalog.say("composerModelDescription", mapOf("name" to name))
+
+    /**
      * 「上下文用量」
      *
      * 输入栏上下文用量按钮的无障碍说明，还没有数时。
