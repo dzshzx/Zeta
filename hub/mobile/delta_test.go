@@ -35,10 +35,11 @@ func setupDeltaCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}, strin
 	return c, d, changed, st.Devices[0].ID
 }
 
-func waitModelCatalogReady(t *testing.T, c *Core, changed chan struct{}) {
+func waitModelCatalogReady(t *testing.T, c *Core, changed chan struct{}, backend, tool string) {
 	t.Helper()
 	until(t, c, changed, func() bool {
-		return !c.hub.ModelsPending()
+		s := c.hub.CachedModelSource(backend, tool)
+		return s != nil && !s.Pending()
 	})
 }
 
@@ -138,7 +139,7 @@ func TestStateDeltaUnifiedConversationsIdempotencyAndFallbacks(t *testing.T) {
 	}
 
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed)
+	waitModelCatalogReady(t, c, changed, id, "")
 	dc.pull(t, c)
 
 	// 推来一轮条目：仅发 conversations 增量块；且用相同 (since, cursor) 连续读取两次结果完全一致（纯只读幂等）
@@ -220,8 +221,9 @@ func TestStateDeltaOmitsUnchangedLargeFieldsAndMeasuresBytes(t *testing.T) {
 	dc := newDeltaClient(t, c)
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed)
+	waitModelCatalogReady(t, c, changed, id, "")
 	dc.pull(t, c)
 
 	// 注入贴近手机真机大小的 80 条斜杠命令（~65 KB）+ tasks/todos/artifacts/prompts/usage/queued
@@ -383,8 +385,9 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	dc := newDeltaClient(t, c)
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed)
+	waitModelCatalogReady(t, c, changed, id, "")
 	l := d.Chat(id)
 	l.Push(`{"type":"conv.state","conv":"w1","busy":true,"process":true}`)
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"头","streaming":true}]}`)
@@ -491,8 +494,9 @@ func TestStateDeltaAccountsChangedFlag(t *testing.T) {
 	dc := newDeltaClient(t, c)
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed)
+	waitModelCatalogReady(t, c, changed, id, "")
 	l := d.Chat(id)
 	l.Push(`{"type":"conv.state","conv":"w1","busy":true,"process":true}`)
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"你好","streaming":true}]}`)
