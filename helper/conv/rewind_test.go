@@ -596,26 +596,37 @@ func TestBranchEnd(t *testing.T) {
 		{"nope", 0, "", false, "找不到"},
 	}
 	for _, tc := range cases {
-		end, cut, ok := branchEnd(items, tc.last, true)
-		if end != tc.end || cut != tc.cut || ok != tc.ok {
-			t.Fatalf("%s：%d %q %v", tc.comment, end, cut, ok)
+		end, cut, msgID, ok := branchEnd(items, tc.last, true, false)
+		if end != tc.end || cut != tc.cut || msgID != "" || ok != tc.ok {
+			t.Fatalf("%s：%d %q %q %v", tc.comment, end, cut, msgID, ok)
 		}
 	}
-	// 不支持剪会话时只能从最后一轮分支
-	if _, _, ok := branchEnd(items, id(1), false); ok {
+	// 不支持剪会话也不支持按点分叉时只能从最后一轮分支
+	if _, _, _, ok := branchEnd(items, id(1), false, false); ok {
 		t.Fatal("不能剪会话时中间轮不该给分支")
 	}
-	if end, cut, ok := branchEnd(items, id(3), false); !ok || end != 4 || cut != "" {
-		t.Fatalf("不能剪会话时最后一轮应可整段分支：end=%d cut=%q ok=%v", end, cut, ok)
+	if end, cut, msgID, ok := branchEnd(items, id(3), false, false); !ok || end != 4 || cut != "" || msgID != "" {
+		t.Fatalf("不能剪会话时最后一轮应可整段分支：end=%d cut=%q msgID=%q ok=%v", end, cut, msgID, ok)
+	}
+	// 支持按点分叉（Antigravity）时：有 ForkAnchor 的中间轮返回该锚点且不走 cut；无锚点则拒绝
+	if _, _, _, ok := branchEnd(items, id(1), false, true); ok {
+		t.Fatal("按点分叉缺少 ForkAnchor 时中间轮不该给分支")
+	}
+	items[0].ForkAnchor = "step-1"
+	if end, cut, msgID, ok := branchEnd(items, id(1), false, true); !ok || end != 2 || cut != "" || msgID != "step-1" {
+		t.Fatalf("按点分叉中间轮不对：end=%d cut=%q msgID=%q ok=%v", end, cut, msgID, ok)
+	}
+	if end, cut, msgID, ok := branchEnd(items, id(3), false, true); !ok || end != 4 || cut != "" || msgID != "" {
+		t.Fatalf("按点分叉最后一轮应整段分支：end=%d cut=%q msgID=%q ok=%v", end, cut, msgID, ok)
 	}
 	// 下一轮的消息没有 uuid：剪不准
 	items[2].UUID = ""
-	if _, _, ok := branchEnd(items, id(1), true); ok {
+	if _, _, _, ok := branchEnd(items, id(1), true, false); ok {
 		t.Fatal("剪不准也给分支")
 	}
 	// 第一条用户消息之前的内容不属于任何一轮
 	notice := &transcript.Item{Kind: "notice", ID: "n0", Text: "载入历史"}
-	if _, _, ok := branchEnd(slices.Insert(items, 0, notice), "n0", true); ok {
+	if _, _, _, ok := branchEnd(slices.Insert(items, 0, notice), "n0", true, false); ok {
 		t.Fatal("第一条用户消息之前也给分支")
 	}
 }

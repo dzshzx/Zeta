@@ -20,7 +20,7 @@ set -euo pipefail
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"}}}\n' "$id"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.28"}}}\n' "$id"
   elif [[ "$line" == *'"method":"session/new"'* ]]; then
     sid="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     mkdir -p "$HOME/.gemini/antigravity-cli/conversations" "$HOME/.gemini/antigravity-cli/brain/$sid"

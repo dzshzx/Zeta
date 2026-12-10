@@ -254,6 +254,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 	tb := &timelineBuilder{
 		tl:          &Timeline{steps: steps},
 		imagesByIdx: map[int][]SavedImage{},
+		curUserIdx:  -1,
 	}
 	var home, cwd string
 	if agyDir, sid, ok := ParseTranscriptPath(path); ok {
@@ -281,6 +282,7 @@ type timelineBuilder struct {
 	tl           *Timeline
 	imagesByIdx  map[int][]SavedImage
 	userTurn     int
+	curUserIdx   int
 	pendingCalls callQueue
 }
 
@@ -295,8 +297,18 @@ func (tb *timelineBuilder) apply(st rawStep) {
 		tb.applyUserInput(st, owner)
 	case "PLANNER_RESPONSE":
 		tb.applyPlanner(st, owner)
+		tb.bumpForkAnchor(owner)
 	case "GENERIC":
 		tb.applyGeneric(st, owner)
+		tb.bumpForkAnchor(owner)
+	default:
+		tb.bumpForkAnchor(owner)
+	}
+}
+
+func (tb *timelineBuilder) bumpForkAnchor(owner string) {
+	if tb.curUserIdx >= 0 && tb.curUserIdx < len(tb.tl.Events) {
+		tb.tl.Events[tb.curUserIdx].ForkAnchor = owner
 	}
 }
 
@@ -309,6 +321,7 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 	if text == "" && len(imgs) == 0 {
 		return
 	}
+	tb.curUserIdx = len(tb.tl.Events)
 	tb.tl.add(userEvent(text, imgs, owner), owner)
 }
 
@@ -413,8 +426,9 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(text)})
 	}
 	return conv.HistoryEvent{
-		Type: "user",
-		UUID: owner,
+		Type:       "user",
+		UUID:       owner,
+		ForkAnchor: owner,
 		Message: &transcript.Message{
 			Content: transcript.Content{Blocks: blocks},
 		},

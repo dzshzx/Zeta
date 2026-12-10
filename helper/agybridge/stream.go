@@ -20,7 +20,8 @@ type acpUpdateHeader struct {
 }
 
 type acpChunkUpdate struct {
-	Content struct {
+	MessageID string `json:"messageId"`
+	Content   struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"content"`
@@ -243,6 +244,9 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	var u acpChunkUpdate
 	if json.Unmarshal(raw, &u) != nil || u.Content.Text == "" {
 		return
+	}
+	if u.MessageID != "" {
+		b.lastMessageID = u.MessageID
 	}
 	ts := b.ensureActiveStreamLocked()
 	if ts == nil {

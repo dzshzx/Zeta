@@ -65,13 +65,14 @@ func (c *Conversation) deliver(p *process, m *outgoing) {
 // 模型不带进启动参数：--fork-session 复制出的会话由 Claude Code 照原会话的记录接着用原来的模型，
 // shownModel 只是 Claude Code 报来之前先显示的。思考强度 Claude Code 不恢复，effort 接着用；权限模式也一样。
 type forkPlan struct {
-	source   string
-	cut      string
-	lastSeen string
-	items    []*transcript.Item
-	cwd      string
-	title    string
-	harness  string
+	source        string
+	cut           string
+	forkMessageID string
+	lastSeen      string
+	items         []*transcript.Item
+	cwd           string
+	title         string
+	harness       string
 
 	earlier       int
 	earlierAnchor string
@@ -106,7 +107,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	case !c.canRewind():
 		return nil, errNotNow
 	}
-	end, cut, ok := branchEnd(c.r.Items, last, caps.Rewind)
+	end, cut, forkMsgID, ok := branchEnd(c.r.Items, last, caps.Rewind, caps.ForkAtTurn)
 	if !ok {
 		return nil, errForkHere
 	}
@@ -119,7 +120,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 		appliedEffort = c.usage.AppliedEffort()
 	}
 	return &forkPlan{
-		source: c.session, cut: cut, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
+		source: c.session, cut: cut, forkMessageID: forkMsgID, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
 		cwd: c.cwd, title: c.title, harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
@@ -136,6 +137,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.r.Items = plan.items
 	c.r.AddNoticeMsg(locales.M("noticeForkStarted"), false)
 	c.forkSource = plan.source
+	c.forkMessageID = plan.forkMessageID
 	c.fork = &forkState{cut: plan.cut, lastSeen: plan.lastSeen}
 	// 接着原会话的记录：选默认模型时要明说 default（见 chooseModel）
 	c.openedSession = plan.source
@@ -150,26 +152,45 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.changed()
 }
 
-// branchEnd 找条目 last 所在那一轮的末尾（下一条用户消息的位置，没有下一轮时是列表长度）和要剪掉的下一条用户消息的 uuid。
-// 第一条用户消息之前的内容不属于任何一轮；不支持剪会话的工具（canRewind 为假）只能从最后一轮末尾分支；
-// 下一条用户消息没有 uuid（剪不准）时 ok 为假。
-func branchEnd(items []*transcript.Item, last string, canRewind bool) (end int, cut string, ok bool) {
+// branchEnd 找条目 last 所在那一轮的末尾（下一条用户消息的位置，没有下一轮时是列表长度）：
+// - 第一条用户消息之前的内容不属于任何一轮；
+// - 支持原地撤回（canRewind）时返回要剪掉的下一条用户消息的 uuid（cut）；
+// - 支持按点分叉（canForkAtTurn）时返回本轮末尾的分叉锚点（forkMessageID，如 Antigravity 的 "step-<N>"）；
+// - 两者都不支持时只能从最后一轮末尾分支。
+func branchEnd(items []*transcript.Item, last string, canRewind, canForkAtTurn bool) (end int, cut, forkMessageID string, ok bool) {
 	i := slices.IndexFunc(items, func(it *transcript.Item) bool { return it.ID == last })
-	if i < 0 || !slices.ContainsFunc(items[:i+1], isUser) {
-		return 0, "", false
+	if i < 0 {
+		return 0, "", "", false
+	}
+	start := -1
+	for j := i; j >= 0; j-- {
+		if isUser(items[j]) {
+			start = j
+			break
+		}
+	}
+	if start < 0 {
+		return 0, "", "", false
 	}
 	end = len(items)
 	if next := slices.IndexFunc(items[i+1:], isUser); next >= 0 {
-		if !canRewind {
-			return 0, "", false
-		}
 		end = i + 1 + next
-		if !cuttableAt(items, end) {
-			return 0, "", false
+		switch {
+		case canRewind:
+			if !cuttableAt(items, end) {
+				return 0, "", "", false
+			}
+			cut = items[end].UUID
+		case canForkAtTurn:
+			if items[start].ForkAnchor == "" {
+				return 0, "", "", false
+			}
+			forkMessageID = items[start].ForkAnchor
+		default:
+			return 0, "", "", false
 		}
-		cut = items[end].UUID
 	}
-	return end, cut, true
+	return end, cut, forkMessageID, true
 }
 
 // copyItems 深拷贝条目：分支和原对话各在自己的 goroutine 里改自己的那份。
@@ -181,6 +202,9 @@ func copyItems(items []*transcript.Item) []*transcript.Item {
 	var out []*transcript.Item
 	if err := json.Unmarshal(b, &out); err != nil {
 		panic(fmt.Sprintf("条目解不回来：%v", err))
+	}
+	for i := range out {
+		out[i].ForkAnchor = items[i].ForkAnchor
 	}
 	return out
 }

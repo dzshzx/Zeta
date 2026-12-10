@@ -29,7 +29,7 @@ func roundLast(rest []*transcript.Item) string {
 }
 
 // markRounds 给各条用户消息算好这一轮能做什么，变了的随下次推送出去。分支还要有会话号（forkPlan 的核对）；
-// 不支持剪会话的工具（如 Antigravity）只能从最后一轮末尾分支。
+// 支持原地撤回（Caps.Rewind）或按点分叉（Caps.ForkAtTurn）的工具允许从带锚点的中间轮次分支，否则只能从最后一轮末尾分支。
 func (c *Conversation) markRounds() {
 	items := c.r.Items
 	caps := c.def().Caps()
@@ -39,7 +39,9 @@ func (c *Conversation) markRounds() {
 			continue
 		}
 		if start >= 0 {
-			canCut := i == len(items) || (caps.Rewind && cuttableAt(items, i))
+			canCut := i == len(items) ||
+				(caps.Rewind && cuttableAt(items, i)) ||
+				(caps.ForkAtTurn && items[start].ForkAnchor != "")
 			items[start].SetRound(transcript.Round{
 				Rewindable: caps.Rewind && rewindable(items[start]),
 				Forkable:   caps.Fork && c.session != "" && canCut,

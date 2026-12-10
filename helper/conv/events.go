@@ -78,6 +78,7 @@ type event struct {
 	Result        json.RawMessage   `json:"result"`
 	Errors        []json.RawMessage `json:"errors"`
 	FastModeState string            `json:"fast_mode_state"`
+	ForkMessageID string            `json:"fork_message_id"`
 
 	// control_request、control_response、permission_denied
 	RequestID string           `json:"request_id"`
@@ -707,6 +708,9 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 		c.queued = nil
 		clear(c.recalling)
 	}
+	if e.ForkMessageID != "" && (!failed || stopped) {
+		c.setLastUserForkAnchor(e.ForkMessageID)
+	}
 	// 插话会并进同一轮、只出一个 result，所以不按发出的条数算
 	if len(c.queued) == 0 {
 		switch {
@@ -727,6 +731,15 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 }
 
 // consumeUnopened 在新对话尚无会话号就结束一轮时弹出队头在途消息；仅失败时从列表移除气泡并放回输入框。
+func (c *Conversation) setLastUserForkAnchor(anchor string) {
+	for i := len(c.r.Items) - 1; i >= 0; i-- {
+		if isUser(c.r.Items[i]) {
+			c.r.Items[i].ForkAnchor = anchor
+			return
+		}
+	}
+}
+
 func (c *Conversation) consumeUnopened(recall bool) {
 	if c.session != "" || len(c.unopened) == 0 {
 		return

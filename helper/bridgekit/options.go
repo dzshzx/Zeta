@@ -13,6 +13,7 @@ type Options struct {
 	Cwd            string
 	Resume         string
 	ForkSession    bool
+	ForkMessageID  string
 	Model          string
 	PermissionMode string
 	Effort         string
@@ -47,6 +48,8 @@ func ParseFlags(args []string) Options {
 			o.Resume = next()
 		case "--fork-session":
 			o.ForkSession = true
+		case "--fork-message-id":
+			o.ForkMessageID = next()
 		case "--model":
 			o.Model = next()
 		case "--permission-mode":

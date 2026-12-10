@@ -866,3 +866,155 @@ func TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate(t *testing.T) 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
+
+func loadAgy1528ContractFrames(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "agy-1.5.28-per-turn-fork.jsonl"))
+	if err != nil {
+		t.Fatalf("读取 1.5.28 契约样本失败：%v", err)
+	}
+	frames := map[string]json.RawMessage{}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		var row struct {
+			Kind  string          `json:"kind"`
+			Frame json.RawMessage `json:"frame"`
+		}
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatalf("解析契约样本行失败：%v (%s)", err, line)
+		}
+		frames[row.Kind] = row.Frame
+	}
+	return frames
+}
+
+// TestSessionForkWithMessageIDContract 用真实 agy 1.5.28 抓包帧验证：
+// 1. agent_message_chunk/agent_thought_chunk 的 messageId 透出为 result.fork_message_id；
+// 2. session/fork 带 ForkMessageID 时构造 _meta.jetbrains.air.fork.messageId 且与 _meta.antigravity.systemPrompt.append 共存；
+// 3. session/fork 返回真实 -32602 错误时不污染 SessionID、不留空会话。
+func TestSessionForkWithMessageIDContract(t *testing.T) {
+	frames := loadAgy1528ContractFrames(t)
+
+	// 1. 流式 messageId 透出为 result.fork_message_id
+	t.Run("流式messageId透出为fork_message_id", func(t *testing.T) {
+		const sid = "d7873be6-6665-48ab-97ba-0e71f0ee16b9"
+		h := startInProcBridge(t, sid)
+		h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "turn1"}})
+		req := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+
+		var chunk map[string]any
+		if err := json.Unmarshal(frames["turn1_agent_message_chunk"], &chunk); err != nil {
+			t.Fatal(err)
+		}
+		h.sendACP(chunk)
+
+		var promptRes struct {
+			Result json.RawMessage `json:"result"`
+		}
+		if err := json.Unmarshal(frames["turn1_prompt_result"], &promptRes); err != nil {
+			t.Fatal(err)
+		}
+		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": promptRes.Result})
+
+		res := h.waitOut("turn1 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+		if got, _ := res["fork_message_id"].(string); got != "step-1" {
+			t.Fatalf("result.fork_message_id = %q，期望 step-1（res=%v）", got, res)
+		}
+	})
+
+	// 2. session/fork 带 ForkMessageID 与 SystemPrompt 共存，且成功消费后清空 opts.ForkMessageID
+	t.Run("session_fork携带jetbrains_air_fork与systemPrompt共存", func(t *testing.T) {
+		const srcSID = "d7873be6-6665-48ab-97ba-0e71f0ee16b9"
+		h := startInProcBridge(t, "")
+		h.b.agyDir = agystore.Dir(h.b.home)
+		h.b.opts.Resume = srcSID
+		h.b.opts.ForkSession = true
+		h.b.opts.ForkMessageID = "step-1"
+		h.b.opts.SystemPrompt = "extra instruction"
+		h.b.supportsAppendSystemPrompt = true
+
+		h.sendStdin(map[string]any{
+			"type":       "control_request",
+			"request_id": "init-fork",
+			"request":    map[string]any{"subtype": "initialize"},
+		})
+
+		forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
+		var fp struct {
+			SessionID string `json:"sessionId"`
+			Meta      struct {
+				Antigravity struct {
+					SystemPrompt struct {
+						Append string `json:"append"`
+					} `json:"systemPrompt"`
+				} `json:"antigravity"`
+				JetBrains struct {
+					Air struct {
+						Fork struct {
+							MessageID string `json:"messageId"`
+						} `json:"fork"`
+					} `json:"air"`
+				} `json:"jetbrains"`
+			} `json:"_meta"`
+		}
+		if err := json.Unmarshal(forkReq.Params, &fp); err != nil {
+			t.Fatalf("解析 session/fork 参数失败：%v", err)
+		}
+		if fp.SessionID != srcSID || fp.Meta.JetBrains.Air.Fork.MessageID != "step-1" || fp.Meta.Antigravity.SystemPrompt.Append != "extra instruction" {
+			t.Fatalf("session/fork _meta 不对：%+v", fp)
+		}
+
+		var forkRes struct {
+			Result json.RawMessage `json:"result"`
+		}
+		if err := json.Unmarshal(frames["fork_result"], &forkRes); err != nil {
+			t.Fatal(err)
+		}
+		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": forkReq.ID, "result": forkRes.Result})
+
+		initResp := h.waitOut("initialize 应答", func(ev map[string]any) bool { return ev["type"] == "control_response" })
+		resp, _ := initResp["response"].(map[string]any)
+		if resp["subtype"] != "success" {
+			t.Fatalf("initialize 失败：%v", initResp)
+		}
+		if got := h.b.SessionID(); got != "b54d1a1c-c9ac-4e44-84fa-ad1ee0396a4e" {
+			t.Fatalf("SessionID = %q，期望 b54d1a1c-c9ac-4e44-84fa-ad1ee0396a4e", got)
+		}
+		if h.b.opts.ForkMessageID != "" {
+			t.Fatalf("session/fork 消费后应清空 opts.ForkMessageID，实际 %q", h.b.opts.ForkMessageID)
+		}
+	})
+
+	// 3. session/fork 返回真实 -32602 错误时不设置 SessionID，不落盘空会话
+	for _, errKind := range []string{"fork_error_invalid_id", "fork_error_out_of_range"} {
+		t.Run(errKind, func(t *testing.T) {
+			const srcSID = "d7873be6-6665-48ab-97ba-0e71f0ee16b9"
+			h := startInProcBridge(t, "")
+			h.b.agyDir = agystore.Dir(h.b.home)
+			h.b.opts.Resume = srcSID
+			h.b.opts.ForkSession = true
+			h.b.opts.ForkMessageID = "nonexistent-msg-id-999"
+
+			h.sendStdin(map[string]any{"type": "user", "uuid": "u-fail", "message": map[string]any{"content": "try fork"}})
+			forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
+
+			var errFrame struct {
+				Error json.RawMessage `json:"error"`
+			}
+			if err := json.Unmarshal(frames[errKind], &errFrame); err != nil {
+				t.Fatal(err)
+			}
+			h.sendACP(map[string]any{"jsonrpc": "2.0", "id": forkReq.ID, "error": errFrame.Error})
+
+			res := h.waitOut("error result", func(ev map[string]any) bool { return ev["type"] == "result" })
+			if res["is_error"] != true {
+				t.Fatalf("预期失败 result，实际：%v", res)
+			}
+			if got := h.b.SessionID(); got != "" {
+				t.Fatalf("session/fork 失败后 SessionID 应为空，实际 %q", got)
+			}
+			if entries, err := os.ReadDir(filepath.Join(h.b.agyDir, "brain")); err == nil && len(entries) != 0 {
+				t.Fatalf("session/fork 失败不应残留空会话目录：%v", entries)
+			}
+		})
+	}
+}

@@ -174,6 +174,9 @@ func buildOutRows(groups []agyUsageGroup) []accounts.UsageRow {
 		scope := mapAgyGroupScope(rawName)
 		limitID := mapAgyGroupLimitID(rawName, scope)
 		for _, b := range g.Buckets {
+			if b.RemainingFraction == nil {
+				continue
+			}
 			rows = append(rows, bucketToOutRow(scope, limitID, b))
 		}
 	}
@@ -181,10 +184,7 @@ func buildOutRows(groups []agyUsageGroup) []accounts.UsageRow {
 }
 
 func bucketToOutRow(scope, limitID string, b agyUsageBucket) accounts.UsageRow {
-	rem := 1.0
-	if b.RemainingFraction != nil {
-		rem = *b.RemainingFraction
-	}
+	rem := *b.RemainingFraction
 	kind, group, winSec := mapAgyBucketWindow(b.Window, scope)
 	// Antigravity remaining_fraction 为连续浮点比例，显式步长为 0。
 	return accounts.NewUsageRow(kind, group, scope, winSec, (1.0-rem)*100.0, cleanAgyResetTime(b.ResetTime)).

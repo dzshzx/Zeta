@@ -176,6 +176,7 @@ type bridge struct {
 	queue               bridgekit.PromptQueue[queuedPrompt]
 
 	curStream            *turnStream
+	lastMessageID        string
 	subTools             map[string]*trackedTool
 	readersOnce          sync.Once
 	sharedCache          *agystore.SharedCache
@@ -371,6 +372,7 @@ func (b *bridge) openSessionOnce() error {
 	var alreadyReady bool
 	var resume string
 	var forkSession bool
+	var forkMessageID string
 	if !b.RunOnLoop(func() {
 		if b.SessionID() != "" {
 			alreadyReady = true
@@ -378,6 +380,7 @@ func (b *bridge) openSessionOnce() error {
 		}
 		resume = b.opts.Resume
 		forkSession = b.opts.ForkSession
+		forkMessageID = b.opts.ForkMessageID
 	}) {
 		return errors.New("agy bridge closed")
 	}
@@ -385,7 +388,7 @@ func (b *bridge) openSessionOnce() error {
 		return nil
 	}
 
-	method, params := b.sessionOpenRequest(resume, forkSession)
+	method, params := b.sessionOpenRequest(resume, forkSession, forkMessageID)
 	resRaw, err := b.acp.CallWithTimeout(method, params, defaultRPCTimeout(method), func(m bridgekit.RPCMessage) {
 		b.reapLateOpenedSession(m, method, resume)
 	})
@@ -423,6 +426,7 @@ func (b *bridge) openSessionOnce() error {
 		b.swarmOutputs.baseline(swarmBaseline)
 		b.opts.Resume = ""
 		b.opts.ForkSession = false
+		b.opts.ForkMessageID = ""
 		if b.defaultModel == "" {
 			b.defaultModel = b.currentModel
 		}
@@ -474,17 +478,33 @@ func (b *bridge) reapLateOpenedSession(m bridgekit.RPCMessage, method, resume st
 	closeAndDeleteSession(b.acp, b.agyDir, res.SessionID, true, deleteEmpty)
 }
 
-func (b *bridge) sessionOpenRequest(resume string, forkSession bool) (string, map[string]any) {
+func (b *bridge) sessionOpenRequest(resume string, forkSession bool, forkMessageID string) (string, map[string]any) {
 	params := map[string]any{
 		"cwd":        b.opts.Cwd,
 		"mcpServers": []any{},
 	}
+	var meta map[string]any
 	if sysPrompt := strings.TrimSpace(b.opts.SystemPrompt); b.supportsAppendSystemPrompt && sysPrompt != "" {
-		params["_meta"] = map[string]any{
+		meta = map[string]any{
 			"antigravity": map[string]any{
 				"systemPrompt": map[string]any{"append": sysPrompt},
 			},
 		}
+	}
+	if resume != "" && forkSession && forkMessageID != "" {
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta["jetbrains"] = map[string]any{
+			"air": map[string]any{
+				"fork": map[string]any{
+					"messageId": forkMessageID,
+				},
+			},
+		}
+	}
+	if meta != nil {
+		params["_meta"] = meta
 	}
 	if resume == "" {
 		return "session/new", params

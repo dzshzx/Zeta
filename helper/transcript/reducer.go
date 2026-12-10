@@ -385,6 +385,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock, at int64) {
 type UserOptions struct {
 	SessionFile string         // 这条消息所在的会话记录：历史里的图片只带位置，要靠它去取
 	UUID        string         // 这条消息在记录里的 uuid
+	ForkAnchor  string         // 这一轮末尾的分叉锚点（如 Antigravity 的 "step-<N>"）
 	Peer        string         // 另一个会话发来的（会话互通）时，发信会话的名字
 	Result      *ToolUseResult // 事件上的 tool_use_result
 	At          int64          // 这条消息的时刻（Unix 毫秒，0 表示未知），用来记工具调用结束时刻
@@ -455,7 +456,9 @@ func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 	files, text := splitAttachedFiles(raw)
 	PairOriginals(images, files)
 	if len(images) > 0 || len(files) > 0 || text != "" {
-		r.AddUser(text, images, files, opts.UUID).Peer = opts.Peer
+		u := r.AddUser(text, images, files, opts.UUID)
+		u.Peer = opts.Peer
+		u.ForkAnchor = opts.ForkAnchor
 	}
 	return false
 }
