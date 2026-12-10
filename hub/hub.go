@@ -51,6 +51,8 @@ type Connector interface {
 	Retain(ids []string, dropDebianTargets ...string)
 	// DropAll 统一断开所有直连 SSH 与经 Debian 建立的 OpenSSH ControlMaster 连接。
 	DropAll(targets ...string)
+	// DropIdle 静默清理无活跃租约远程主机的空闲直连 SSH 与经 Debian ControlMaster（不触发重连唤醒）。
+	DropIdle(ids ...string)
 	// SetTimeZone 更新设备连接使用的 IANA 时区。
 	SetTimeZone(tz string)
 }
@@ -155,21 +157,22 @@ type Hub struct {
 	run       func(func())
 	post      func(func())
 
-	local        *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面版行为）
-	started      bool         // Start 调用后为真
-	hosts        []sshlink.Host
-	pins         localPins                               // 本机设置里还没迁到核心的置顶（pins.go）
-	watches      map[string]io.Closer                    // 订阅着的设备
-	sessions     []hostlink.Session                      // 列着的各台的会话，合在一起，不按什么排（侧栏的先后见 sorted）
-	problems     map[string]func() string                // 各台没读成会话列表的原因（显示时按界面当前的语言出字）
-	activity     map[string]map[string]hostlink.Activity // 各台的核心报的各会话忙闲：设备 → 会话号 → 样子
-	unread       map[string]bool                         // 不在眼前时答完了一轮、还没点开看的会话（按 Key）
-	search       search                                  // 侧栏的搜索（search.go）
-	view         view                                    // 侧栏的分组和归档，算好的（Groups）
-	archiveGen   map[string]uint64                       // 会话归档状态变更代次，防在途乐观取消归档失败误回滚（按 Key，仅主线程读写）
-	unarchiving  map[string]int                          // 在途的乐观取消归档计数，防并发发送/置顶误判为已取消归档（按 Key，仅主线程读写）
-	rankSeq      uint64                                  // 在途乐观 Rank 变更单调序号（仅主线程读写）
-	pendingRanks map[string]pendingRank                  // 在途或待确认的乐观 Rank，防 sessions.watch 中间/迟到旧推送覆盖（按 Key，仅主线程读写）
+	local             *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面版行为）
+	started           bool         // Start 调用后为真
+	hosts             []sshlink.Host
+	pins              localPins                               // 本机设置里还没迁到核心的置顶（pins.go）
+	watches           map[string]io.Closer                    // 订阅着的设备
+	sessions          []hostlink.Session                      // 列着的各台的会话，合在一起，不按什么排（侧栏的先后见 sorted）
+	problems          map[string]func() string                // 各台没读成会话列表的原因（显示时按界面当前的语言出字）
+	activity          map[string]map[string]hostlink.Activity // 各台的核心报的各会话忙闲：设备 → 会话号 → 样子
+	lastKnownActivity map[string]map[string]hostlink.Activity // unwatch 断开订阅前保留的忙闲基线，用于重连比对补发 AlertFinished
+	unread            map[string]bool                         // 不在眼前时答完了一轮、还没点开看的会话（按 Key）
+	search            search                                  // 侧栏的搜索（search.go）
+	view              view                                    // 侧栏的分组和归档，算好的（Groups）
+	archiveGen        map[string]uint64                       // 会话归档状态变更代次，防在途乐观取消归档失败误回滚（按 Key，仅主线程读写）
+	unarchiving       map[string]int                          // 在途的乐观取消归档计数，防并发发送/置顶误判为已取消归档（按 Key，仅主线程读写）
+	rankSeq           uint64                                  // 在途乐观 Rank 变更单调序号（仅主线程读写）
+	pendingRanks      map[string]pendingRank                  // 在途或待确认的乐观 Rank，防 sessions.watch 中间/迟到旧推送覆盖（按 Key，仅主线程读写）
 
 	revs               StateRevs         // 各顶层块真实写点版本号（仅主线程读写）
 	connProblemRev     map[string]uint64 // 各设备对话连接问题变更版本号（仅主线程读写）
@@ -194,6 +197,7 @@ type Hub struct {
 	trackRunning    bool                // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
 	away            atomic.Bool         // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
 	silent          atomic.Bool         // 屏幕息屏静默：对话仅接收关键状态与回合结束，暂停流式增量与额度订阅（away.go）
+	grace           atomic.Bool         // 锁屏短宽限期：暂缓拆 WatchSessions 与空闲 chatConn（away.go）
 	bgWatching      bool                // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
 	awayParkMu      sync.Mutex          // 保护 awayParkTimer 启停
 	awayParkTimer   *time.Timer         // 退后台后延迟释放闲置前台对话远端句柄的定时器（away.go）
@@ -215,30 +219,31 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		panic("hub.New: Conn and Files ports are required")
 	}
 	return &Hub{
-		settings:       s,
-		conn:           gatedConn{p.Conn},
-		files:          gatedFiles{p.Files},
-		sshConfig:      p.SSHConfig,
-		localEnv:       p.Local,
-		run:            safeWrap("hub.run", run),
-		post:           safeWrap("hub.post", post),
-		hosts:          s.Hosts(),
-		pins:           loadPins(s),
-		watches:        map[string]io.Closer{},
-		problems:       map[string]func() string{},
-		conns:          map[string]*chatConn{},
-		remotes:        map[string]*Remote{},
-		connProblemRev: map[string]uint64{},
-		modelLists:     map[modelKey]*ModelSource{},
-		activity:       map[string]map[string]hostlink.Activity{},
-		unread:         map[string]bool{},
-		archiveGen:     map[string]uint64{},
-		unarchiving:    map[string]int{},
-		pendingRanks:   map[string]pendingRank{},
-		SearchDelay:    searchDelay,
-		bulks:          map[string]*bulkLink{},
-		bulkIdle:       bulkIdle,
-		convs:          newConvTable(),
+		settings:          s,
+		conn:              gatedConn{p.Conn},
+		files:             gatedFiles{p.Files},
+		sshConfig:         p.SSHConfig,
+		localEnv:          p.Local,
+		run:               safeWrap("hub.run", run),
+		post:              safeWrap("hub.post", post),
+		hosts:             s.Hosts(),
+		pins:              loadPins(s),
+		watches:           map[string]io.Closer{},
+		problems:          map[string]func() string{},
+		conns:             map[string]*chatConn{},
+		remotes:           map[string]*Remote{},
+		connProblemRev:    map[string]uint64{},
+		modelLists:        map[modelKey]*ModelSource{},
+		activity:          map[string]map[string]hostlink.Activity{},
+		lastKnownActivity: map[string]map[string]hostlink.Activity{},
+		unread:            map[string]bool{},
+		archiveGen:        map[string]uint64{},
+		unarchiving:       map[string]int{},
+		pendingRanks:      map[string]pendingRank{},
+		SearchDelay:       searchDelay,
+		bulks:             map[string]*bulkLink{},
+		bulkIdle:          bulkIdle,
+		convs:             newConvTable(),
 	}
 }
 
@@ -563,6 +568,12 @@ func (h *Hub) Refresh() {
 	for id := range h.activity {
 		if !slices.Contains(listed, id) {
 			h.dropActivity(id)
+			delete(h.lastKnownActivity, id)
+		}
+	}
+	for id := range h.lastKnownActivity {
+		if !slices.Contains(listed, id) {
+			delete(h.lastKnownActivity, id)
 		}
 	}
 	if rowsChanged {
@@ -571,8 +582,8 @@ func (h *Hub) Refresh() {
 		h.view.fresh = false
 	}
 	for _, id := range listed {
-		if h.away.Load() || h.Off(id) {
-			h.unwatch(id) // 会话留着上次的
+		if h.Off(id) || !h.shouldWatchHost(id) {
+			h.unwatch(id) // 会话留着上次的，忙闲基线记入 lastKnownActivity
 			delete(h.problems, id)
 			continue
 		}
@@ -643,7 +654,14 @@ func (h *Hub) watch(id string) {
 func (h *Hub) unwatch(id string) {
 	if w, ok := h.watches[id]; ok {
 		delete(h.watches, id)
-		h.dropActivity(id) // 断开了就不留过时的忙闲
+		if len(h.activity[id]) > 0 {
+			cp := make(map[string]hostlink.Activity, len(h.activity[id]))
+			for k, v := range h.activity[id] {
+				cp[k] = v
+			}
+			h.lastKnownActivity[id] = cp
+		}
+		h.dropActivity(id) // 断开了就不留过时的忙闲显示，但基线保留在 lastKnownActivity
 		_ = w.Close()
 	}
 }

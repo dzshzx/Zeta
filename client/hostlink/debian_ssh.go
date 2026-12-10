@@ -1,6 +1,7 @@
 package hostlink
 
 import (
+	"context"
 	"log"
 	"strings"
 	"time"
@@ -112,13 +113,45 @@ func (t DebianSSHTransport) Start(command string) (*sshlink.Process, error) {
 
 // StartPlain 同 Start，在远程主机上不起登录 shell（省去 ~/.profile 等加载开销）。
 func (t DebianSSHTransport) StartPlain(command string) (*sshlink.Process, error) {
-	return t.Local.Start(debianSSHCommand(t.Host.Target, RemoteCommand(command, t.Name, t.tz(), false)))
+	return t.StartPlainContext(context.Background(), command)
+}
+
+// StartPlainContext 同 StartPlain，ctx 取消时中断经 Debian 的在途启动。
+func (t DebianSSHTransport) StartPlainContext(ctx context.Context, command string) (*sshlink.Process, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cmd := debianSSHCommand(t.Host.Target, RemoteCommand(command, t.Name, t.tz(), false))
+	if ct, ok := t.Local.(ContextTransport); ok {
+		return ct.StartPlainContext(ctx, cmd)
+	}
+	p, err := t.Local.Start(cmd)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		p.Close()
+		return nil, err
+	}
+	return p, nil
 }
 
 // Run 经本机 Debian 的 OpenSSH 在远程主机上跑完短命令并收齐输出（对端与本机双层限时，防孤儿残留）。
 func (t DebianSSHTransport) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
+	return t.RunContext(context.Background(), command, stdin, timeout, plain)
+}
+
+// RunContext 同 Run，ctx 取消时中断经 Debian 的在途短命令。
+func (t DebianSSHTransport) RunContext(ctx context.Context, command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return sshlink.Result{}, err
+	}
 	remote := sshlink.Limited(RemoteCommand(command, t.Name, t.tz(), !plain), timeout)
-	return t.Local.Run(debianSSHCommand(t.Host.Target, remote), stdin, timeout, false)
+	cmd := debianSSHCommand(t.Host.Target, remote)
+	if ct, ok := t.Local.(ContextTransport); ok {
+		return ct.RunContext(ctx, cmd, stdin, timeout, false)
+	}
+	return t.Local.Run(cmd, stdin, timeout, false)
 }
 
 // LinkProblem 见 Transport。

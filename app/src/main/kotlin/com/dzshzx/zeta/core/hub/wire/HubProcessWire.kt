@@ -51,6 +51,7 @@ internal data class AwayParamsWire(
     val away: Boolean,
     val watching: Boolean,
     val silent: Boolean? = null,
+    val grace: Boolean? = null,
 )
 
 /** `state.delta` RPC 参数（`since` 始终显式写出，包括 `0`）。 */

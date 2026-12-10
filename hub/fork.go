@@ -96,7 +96,7 @@ func (h *Hub) finishFork(
 		if createdConv != nil {
 			h.convs.unbindConv(createdConv)
 		}
-		h.closeIdleConnsIfAway()
+		h.reconcileAllHosts()
 		finish("", err)
 		return
 	}
@@ -108,7 +108,7 @@ func (h *Hub) finishFork(
 		// 等待期间源对话已释放或焦点已切走：立即关闭孤立分支，绝不抢切当前焦点
 		h.convs.unbindConv(fork)
 		h.closeConv(fork, nil)
-		h.closeIdleConnsIfAway()
+		h.reconcileAllHosts()
 		finish("", chatNotOpenErr())
 		return
 	}

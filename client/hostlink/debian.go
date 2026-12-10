@@ -332,9 +332,19 @@ func (e *DebianEnv) StartPlain(command string) (*sshlink.Process, error) {
 	return e.Start(command)
 }
 
+// StartPlainContext 同 StartPlain，ctx 取消时中止启动或立即关闭进程。
+func (e *DebianEnv) StartPlainContext(ctx context.Context, command string) (*sshlink.Process, error) {
+	return debianNamedTransport{env: e}.StartPlainContext(ctx, command)
+}
+
 // Run 在本机 Debian 中执行短命令并收齐输出：自动套 LimitedBash 超时防孤儿残留，超时或关闭时经 `su -c` 递归查杀整棵子树。
 func (e *DebianEnv) Run(command string, stdin []byte, timeout time.Duration, quiet bool) (sshlink.Result, error) {
 	return debianNamedTransport{env: e}.Run(command, stdin, timeout, quiet)
+}
+
+// RunContext 同 Run，ctx 取消时立即关闭在途进程。
+func (e *DebianEnv) RunContext(ctx context.Context, command string, stdin []byte, timeout time.Duration, quiet bool) (sshlink.Result, error) {
+	return debianNamedTransport{env: e}.RunContext(ctx, command, stdin, timeout, quiet)
 }
 
 // LinkProblem 见 Transport：本机 Debian 不存在网络断连，恒返回空。
@@ -479,8 +489,38 @@ func (t debianNamedTransport) Start(command string) (*sshlink.Process, error) {
 func (t debianNamedTransport) StartPlain(command string) (*sshlink.Process, error) {
 	return t.Start(command)
 }
+func (t debianNamedTransport) StartPlainContext(ctx context.Context, command string) (*sshlink.Process, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p, err := t.Start(command)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		p.Close()
+		return nil, err
+	}
+	return p, nil
+}
 func (t debianNamedTransport) Run(command string, stdin []byte, timeout time.Duration, _ bool) (sshlink.Result, error) {
 	return t.env.runWith(command, stdin, timeout, t.linuxName)
+}
+func (t debianNamedTransport) RunContext(ctx context.Context, command string, stdin []byte, timeout time.Duration, _ bool) (sshlink.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return sshlink.Result{}, err
+	}
+	p, err := t.Start(LimitedBash(command, timeout))
+	if err != nil {
+		return sshlink.Result{}, err
+	}
+	stop := context.AfterFunc(ctx, p.Close)
+	defer stop()
+	r := p.Capture(stdin, timeout)
+	if err := ctx.Err(); err != nil {
+		return sshlink.Result{}, err
+	}
+	return r, nil
 }
 func (t debianNamedTransport) LinkProblem(sshlink.Result) string { return "" }
 

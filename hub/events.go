@@ -145,7 +145,7 @@ func (h *Hub) PhoneReply(backend, requestID string, response json.RawMessage, do
 		c.decPhoneInFlight()
 		h.post(func() {
 			finish(err)
-			h.closeIdleConnsIfAway()
+			h.reconcileHost(backend)
 		})
 	})
 }
@@ -368,7 +368,9 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		h.retryPendingActivity(backend)
 	}
 	h.reapIfIdle(convID)
-	if convID == h.convs.foregroundID && h.effectiveAway() {
+	if h.silent.Load() && !h.grace.Load() {
+		h.reconcileHost(backend)
+	} else if convID == h.convs.foregroundID && h.effectiveAway() {
 		h.scheduleAwayParkForeground()
 	}
 }
@@ -378,14 +380,22 @@ func (h *Hub) reapIfIdle(convID string) {
 		return
 	}
 	e := h.convs.get(convID)
-	if e == nil || e.keepAlive || !e.closeWhenIdle || e.conv == nil || isConvActive(e.conv) {
+	if e == nil || e.keepAlive || !e.closeWhenIdle {
+		return
+	}
+	if e.conv != nil && isConvActive(e.conv) {
+		return
+	}
+	if e.conv == nil && e.status != convParked {
 		return
 	}
 	if e.fromActivity && h.trackRunning && h.activityInProgress(e.backend, e.sessionID()) {
 		return
 	}
 	h.convs.remove(convID)
-	h.closeConv(e.conv, nil)
+	if e.conv != nil {
+		h.closeConv(e.conv, nil)
+	}
 }
 
 func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn chat.Turn, answer string, clearBusy func()) {
@@ -429,7 +439,9 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 		h.retryPendingActivity(backend)
 	}
 	h.reapIfIdle(convID)
-	if convID == h.convs.foregroundID && h.effectiveAway() {
+	if h.silent.Load() && !h.grace.Load() {
+		h.reconcileHost(backend)
+	} else if convID == h.convs.foregroundID && h.effectiveAway() {
 		h.scheduleAwayParkForeground()
 	}
 }

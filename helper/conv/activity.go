@@ -153,7 +153,7 @@ type sessionActivity struct {
 	Activity
 }
 
-// pushActivity 把整份忙闲推给订阅了的客户端。持着 m.mu 调用。
+// pushActivity 把整份忙闲推给全部订阅客户端。持着 m.mu 调用。
 func (m *Manager) pushActivity() {
 	if len(m.activityWatchers) == 0 {
 		return

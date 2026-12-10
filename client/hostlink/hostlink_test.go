@@ -1,6 +1,7 @@
 package hostlink
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -347,7 +348,7 @@ func TestServeReconnectsAfterTheLinkDrops(t *testing.T) {
 	program := testHelper(t)
 	ev := newEvents()
 	s := StartServe(ServeOptions{
-		Open:          func() (*sshlink.Process, error) { return OpenServe(b.shell, program) },
+		Open:          func(ctx context.Context) (*sshlink.Process, error) { return OpenServeContext(ctx, b.shell, program) },
 		Subscriptions: []string{"sessions.watch"},
 		Message: func(kind string, line []byte) {
 			if u, err := ParseSessions(line, "r-test"); err == nil && kind == "zeta_sessions" {
@@ -383,7 +384,10 @@ func TestServeStopsWhenItNeverConnected(t *testing.T) {
 	ev := newEvents()
 	opens := 0
 	s := StartServe(ServeOptions{
-		Open:    func() (*sshlink.Process, error) { opens++; return OpenServe(b.shell, program) },
+		Open: func(ctx context.Context) (*sshlink.Process, error) {
+			opens++
+			return OpenServeContext(ctx, b.shell, program)
+		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
 		Backoff: func(int) time.Duration { return time.Millisecond },
@@ -400,7 +404,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	// 假的 serve：打招呼，把收到的请求记进文件
 	ev := newEvents()
 	s := StartServe(ServeOptions{
-		Open: func() (*sshlink.Process, error) {
+		Open: func(context.Context) (*sshlink.Process, error) {
 			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":1}'; cat > "$HOME/requests"`)
 		},
 		Subscriptions: []string{"sessions.watch"},
@@ -428,7 +432,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 
 	other := newEvents()
 	StartServe(ServeOptions{
-		Open: func() (*sshlink.Process, error) {
+		Open: func(context.Context) (*sshlink.Process, error) {
 			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":99}'; cat`)
 		},
 		Message: func(string, []byte) {},

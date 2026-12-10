@@ -58,15 +58,27 @@ func (c *Conversation) block(known *sessionproto.Occupancy) {
 	c.blocked = true
 	c.occupant = known
 	c.changed()
-	if c.watchingOccupant || c.deps.Coord.Occupant == nil {
+	c.startOccupantWatch(known != nil)
+}
+
+func (c *Conversation) startOccupantWatch(wait bool) {
+	if c.watchingOccupant || c.deps.Coord.Occupant == nil || c.allHoldersSilent() {
 		return
 	}
 	c.watchingOccupant = true
 	c.bg.Add(1)
 	go func() {
 		defer c.bg.Done()
-		c.followOccupant(c.session, known != nil)
+		c.followOccupant(c.session, wait)
 	}()
+}
+
+// resumeOccupantWatch 在客户端退出静默且会话仍处于外部占用锁定时恢复轮询。
+func (c *Conversation) resumeOccupantWatch() {
+	if !c.blocked || c.watchingOccupant || c.deps.Coord.Occupant == nil || c.allHoldersSilent() {
+		return
+	}
+	c.startOccupantWatch(false)
 }
 
 // unblock：会话接过来了（或那边自己退出了），解开输入栏。fresh 是锁着期间别处写过会话记录时读出的最新一段历史
@@ -129,8 +141,26 @@ func (c *Conversation) recordAfterBlock() *freshRecord {
 	return &freshRecord{file, res, err}
 }
 
+func (c *Conversation) occupantPollAllowed() bool {
+	ch := make(chan bool, 1)
+	c.do(func() {
+		if !c.blocked || c.allHoldersSilent() {
+			c.watchingOccupant = false
+			ch <- false
+			return
+		}
+		ch <- true
+	})
+	select {
+	case ok := <-ch:
+		return ok
+	case <-c.quit:
+		return false
+	}
+}
+
 // followOccupant 在自己的 goroutine 里隔 occupantPoll 查一次占着会话 session 的进程（wait 为假时先马上查一次），
-// 交回对话的 goroutine 处理，直到不再 blocked 或对话关了。
+// 交回对话的 goroutine 处理，直到不再 blocked、全员静默或对话关了。
 func (c *Conversation) followOccupant(session string, wait bool) {
 	for {
 		if wait {
@@ -141,6 +171,9 @@ func (c *Conversation) followOccupant(session string, wait bool) {
 			}
 		}
 		wait = true
+		if !c.occupantPollAllowed() {
+			return
+		}
 		seen := c.deps.Coord.Occupant(session)
 		var fresh *freshRecord
 		if seen.Status == nil {
@@ -169,7 +202,7 @@ func (c *Conversation) occupantSeen(seen sessionproto.Occupancy, fresh *freshRec
 	default:
 		c.occupant = &seen
 		c.changed()
-		if c.session != "" {
+		if c.session != "" && !c.allHoldersSilent() {
 			return c.session
 		}
 	}

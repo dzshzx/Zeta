@@ -33,10 +33,11 @@ type Send func(client int, msg any)
 
 // clientCursor 维护单个持有客户端独立的推送基线与节流时钟，使不同节奏客户端各自产出轻量增量。
 type clientCursor struct {
-	lastState map[string]json.RawMessage
-	published publishedItems
-	lastPush  time.Time
-	dirty     bool
+	lastState     map[string]json.RawMessage
+	published     publishedItems
+	lastPush      time.Time
+	dirty         bool
+	needFullItems bool
 }
 
 // Conversation 是一个对话。
@@ -239,6 +240,8 @@ func (c *Conversation) initObservers() {
 		context: func() (bool, bool, bool, int) {
 			return c.proc != nil, c.busy, c.allHoldersAway(), len(c.holders)
 		},
+		allSilent: c.allHoldersSilent,
+		isSilent:  c.isClientSilent,
 		holderName: func(client int) (string, bool) {
 			name, ok := c.holders[client]
 			return name, ok
@@ -267,6 +270,8 @@ func (c *Conversation) initObservers() {
 		context: func() (bool, bool, bool, bool, bool, int) {
 			return c.proc != nil, c.busy, c.loadingHistory, c.blocked, c.allHoldersAway(), len(c.holders)
 		},
+		allSilent: c.allHoldersSilent,
+		isSilent:  c.isClientSilent,
 		holderName: func(client int) (string, bool) {
 			name, ok := c.holders[client]
 			return name, ok
@@ -421,6 +426,24 @@ func (c *Conversation) allHoldersAway() bool {
 	return true
 }
 
+// allHoldersSilent 报告是否有持有者且全部持有者当前都处于静默态（Silent）。
+func (c *Conversation) allHoldersSilent() bool {
+	if len(c.holders) == 0 {
+		return false
+	}
+	for client := range c.holders {
+		if !c.options[client].Silent {
+			return false
+		}
+	}
+	return true
+}
+
+// isClientSilent 报告给定客户端当前是否处于静默态（Silent）。
+func (c *Conversation) isClientSilent(client int) bool {
+	return c.options[client].Silent
+}
+
 // anyHolderAwayOrSilent 报告是否有任意持有者处于 Away 或 Silent。
 func (c *Conversation) anyHolderAwayOrSilent() bool {
 	for client := range c.holders {
@@ -463,7 +486,9 @@ func (c *Conversation) changedUrgent() {
 // flush 把攒下的变化推出去：先状态、再条目。忙闲先记进对话表再推：客户端看到回答就可能马上发 sessions.delete，
 // 核心拿对话表判断这一轮还在不在跑，表里得已经是回答中。
 func (c *Conversation) flush() {
-	c.syncRichItems()
+	if !c.allHoldersSilent() {
+		c.syncRichItems()
+	}
 	c.flushSynced()
 }
 
@@ -560,7 +585,11 @@ func (c *Conversation) pushClientDelta(
 		cur.lastState = nowState
 		c.sendStateToClient(client, name, delta, opts)
 	}
-	if d, ap, sp := cur.published.delta(c.r.Items); d != nil {
+	if cur.needFullItems {
+		c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
+		cur.published.update(c.r.Items, 0, 0)
+		cur.needFullItems = false
+	} else if d, ap, sp := cur.published.delta(c.r.Items); d != nil {
 		c.sendItemsDelta(client, name, opts, d, ap, sp)
 	}
 	cur.dirty = false
@@ -599,10 +628,18 @@ func (c *Conversation) initClientSnapshot(
 	state := maps.Clone(nowState)
 	state["full"] = raw(true)
 	c.sendStateToClient(client, name, state, opts)
+	if opts.Silent {
+		c.cursors[client] = &clientCursor{
+			lastState:     nowState,
+			dirty:         true,
+			needFullItems: true,
+		}
+		return
+	}
 	c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
 	cur := &clientCursor{lastState: nowState}
 	cur.published.update(c.r.Items, 0, 0)
-	if opts.Away && !opts.Silent {
+	if opts.Away {
 		cur.lastPush = now
 	}
 	c.cursors[client] = cur
@@ -666,6 +703,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 		c.swarm.syncPoll()
 		c.agentTree.ensureLoaded()
 		c.syncLiveUsagePoll()
+		c.resumeOccupantWatch()
 		return nil, nil
 	})
 	return err
@@ -673,7 +711,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 
 func isSilentCriticalField(k string, activeBgToggled bool) bool {
 	switch k {
-	case "prompts", "blocked", "occupant", "session", "title", "process", "busy", "status", "status_code", "status_args":
+	case "prompts", "blocked", "session", "title", "process", "busy", "status", "status_code", "status_args":
 		return true
 	case "tasks", "swarm", "agent_tree":
 		return activeBgToggled
@@ -702,13 +740,6 @@ func (c *Conversation) sendStateToClient(client int, name string, fields map[str
 		fields["prompts"] = raw(leanPrompts(c.prompts))
 	}
 	c.send(client, fields)
-}
-
-// broadcast 发给拿着这个对话的各个客户端；msg 按各客户端给这个对话起的名字做出消息。
-func (c *Conversation) broadcast(msg func(name string) any) {
-	for client, name := range c.holders {
-		c.send(client, msg(name))
-	}
 }
 
 // stateDeltaFrom 计算 now 相对于 prev 发生变化的字段。

@@ -25,8 +25,10 @@ const PingEvery = 30 * time.Second
 
 // ServeOptions 是一条到 zeta-helper serve 的连接要的东西。
 type ServeOptions struct {
-	// Open 起 serve 进程；起不来时的错误是给人看的原因。
-	Open func() (*sshlink.Process, error)
+	// Open 起 serve 进程；ctx 随 Serve.Close 取消，用于立即中断在途拨号与握手；起不来时的错误是给人看的原因。
+	Open func(ctx context.Context) (*sshlink.Process, error)
+	// HostID 是目标设备编号（如 "local" 或远程 ID），供按主机作用域的 KickHosts 筛选。
+	HostID string
 	// Subscriptions 是连上、收到招呼后各发一次的方法（重连后也再发一遍，所以先收到的总是整份）。
 	Subscriptions []string
 	// Device 是这个客户端是哪台设备（Windows 的计算机名）：每次连上都先发 core.client 报给核心，核心记下最近是哪台在用哪个对话，
@@ -59,7 +61,9 @@ type Hello struct {
 // 新建后就在自己的 goroutine 上连：连上过以后断了（网络、那边的进程没了）隔一会儿重连，重连后照样再订阅一遍；
 // 第一次就没连上的不重试，报了原因就停。Close 以后不再重连、不再回调。
 type Serve struct {
-	opts ServeOptions
+	opts   ServeOptions
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	mu      sync.Mutex
 	closed  bool
@@ -87,8 +91,11 @@ func StartServe(opts ServeOptions) *Serve {
 	if opts.Ping == 0 {
 		opts.Ping = PingEvery
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	s := &Serve{
 		opts:     opts,
+		ctx:      ctx,
+		cancel:   cancel,
 		stop:     make(chan struct{}),
 		loopDone: make(chan struct{}),
 		kick:     make(chan struct{}, 1),
@@ -137,6 +144,39 @@ func KickAll() {
 	}
 }
 
+// KickHosts 仅唤醒目标设备在 ids 集合中的 Serve 连接，避免误波及本机 local 或其他未断开的主机。
+func KickHosts(ids map[string]struct{}) {
+	if len(ids) == 0 {
+		return
+	}
+	live.Lock()
+	var matched []*Serve
+	for s := range live.serves {
+		if _, ok := ids[s.opts.HostID]; ok {
+			matched = append(matched, s)
+		}
+	}
+	live.Unlock()
+	for _, s := range matched {
+		s.Kick()
+	}
+}
+
+// KickRemote 仅唤醒非本机（HostID != LocalBackendID）的 Serve 连接，换网重连时绝不波及本机 Debian。
+func KickRemote() {
+	live.Lock()
+	var matched []*Serve
+	for s := range live.serves {
+		if s.opts.HostID != LocalBackendID {
+			matched = append(matched, s)
+		}
+	}
+	live.Unlock()
+	for _, s := range matched {
+		s.Kick()
+	}
+}
+
 // live 是还没结束的连接，换语言时 IntroduceAll 让它们都再报一次 core.client。
 var live = struct {
 	sync.Mutex
@@ -180,6 +220,7 @@ func (s *Serve) Close() error {
 	}
 	s.closed = true
 	close(s.stop)
+	s.cancel()
 	p := s.current
 	s.current = nil
 	s.mu.Unlock()
@@ -392,9 +433,11 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 			why = fmt.Sprintf("serve connect panic: %v", r)
 		}
 	}()
-	p, err := s.opts.Open()
+	p, err := s.opts.Open(s.ctx)
 	if err != nil {
-		log.Printf("host: serve[%s] open failed: %v", s.tag(), err)
+		if !s.isClosed() {
+			log.Printf("host: serve[%s] open failed: %v", s.tag(), err)
+		}
 		return false, err.Error()
 	}
 	s.mu.Lock()
@@ -582,8 +625,16 @@ func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 
 // EnsureProgram 确认 shell 那台上装好了 program（没装就装上，见 Program.Ensure）。装不上时的错误是给人看的原因。
 func EnsureProgram(shell Shell, program *Program) error {
-	r, err := program.Ensure(shell)
+	return EnsureProgramContext(context.Background(), shell, program)
+}
+
+// EnsureProgramContext 同 EnsureProgram，ctx 取消时中止在途检查与安装。
+func EnsureProgramContext(ctx context.Context, shell Shell, program *Program) error {
+	r, err := program.EnsureContext(ctx, shell)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return errors.New("连不上 " + shell.DisplayName() + "：" + err.Error())
 	}
 	if problem := shell.LinkProblem(r); problem != "" {
@@ -597,11 +648,19 @@ func EnsureProgram(shell Shell, program *Program) error {
 
 // OpenServe 在 shell 那台上起 serve：没装 zeta-helper 就先装上。装不上时的错误是给人看的原因。
 func OpenServe(shell Shell, program *Program) (*sshlink.Process, error) {
-	if err := EnsureProgram(shell, program); err != nil {
+	return OpenServeContext(context.Background(), shell, program)
+}
+
+// OpenServeContext 同 OpenServe，ctx 取消时立即中断在途拨号、安装与进程启动。
+func OpenServeContext(ctx context.Context, shell Shell, program *Program) (*sshlink.Process, error) {
+	if err := EnsureProgramContext(ctx, shell, program); err != nil {
 		return nil, err
 	}
-	p, err := shell.StartPlain(program.Command(shell.Name, "serve"))
+	p, err := shell.startPlainContext(ctx, program.Command(shell.Name, "serve"))
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("连不上 " + shell.DisplayName() + "：" + err.Error())
 	}
 	return p, nil

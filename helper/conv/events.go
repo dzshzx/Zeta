@@ -828,7 +828,12 @@ func (c *Conversation) setBusy() {
 	c.agentTree.syncPoll()
 	c.syncLiveUsagePoll()
 	c.flush()
-	c.broadcast(func(name string) any { return &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"} })
+	for client, name := range c.holders {
+		if c.isClientSilent(client) {
+			continue
+		}
+		c.send(client, &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"})
+	}
 }
 
 func (c *Conversation) endTurn(outcome string) {

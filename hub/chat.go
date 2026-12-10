@@ -588,7 +588,7 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 	conv := e.conv
 	e.conv = nil
 	if conv == nil {
-		h.closeIdleConnsIfAway()
+		h.reconcileAllHosts()
 		if done != nil {
 			done(nil)
 		}
@@ -614,7 +614,7 @@ func (h *Hub) closeConv(conv *chat.Conversation, done func(error)) {
 		return
 	}
 	h.runTimed(closeTimeout, conv.Close, func(err error) {
-		h.closeIdleConnsIfAway()
+		h.reconcileAllHosts()
 		if done != nil {
 			done(err)
 		} else if err != nil {

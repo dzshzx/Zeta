@@ -10,6 +10,7 @@ type liveUsageState struct {
 	timer   *time.Timer
 	reading bool
 	pending bool
+	dirty   bool
 	readGen int
 }
 
@@ -23,6 +24,7 @@ func (s *liveUsageState) stopTimer() {
 func (c *Conversation) stopLiveUsagePoll() {
 	c.liveUsage.readGen++
 	c.liveUsage.pending = false
+	c.liveUsage.dirty = false
 	c.liveUsage.stopTimer()
 }
 
@@ -64,11 +66,18 @@ func (c *Conversation) syncLiveUsagePoll() {
 // refreshLiveUsage 异步读一次磁盘上的主会话与子会话用量，写进 usage.Tracker 并同步轮询状态。
 // 若前一次读取尚未返回，登记 pending 并在其完成后立即补读，避免回合或任务结束时的终态刷新被丢弃。
 func (c *Conversation) refreshLiveUsage() {
+	if c.allHoldersAway() {
+		dirty := c.session != "" && c.tool().LiveUsage != nil
+		c.stopLiveUsagePoll()
+		c.liveUsage.dirty = dirty
+		return
+	}
 	read := c.tool().LiveUsage
 	if c.session == "" || read == nil {
 		c.syncLiveUsagePoll()
 		return
 	}
+	c.liveUsage.dirty = false
 	if c.liveUsage.reading {
 		c.liveUsage.pending = true
 		return

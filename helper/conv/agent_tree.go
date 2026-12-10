@@ -34,6 +34,8 @@ type agentTreeHost struct {
 	allSessions func() []string
 	reader      func() func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot
 	context     func() (hasProc, busy, loadingHistory, blocked, allAway bool, holderCount int)
+	allSilent   func() bool
+	isSilent    func(client int) bool
 	holderName  func(client int) (string, bool)
 	send        Send
 	onChanged   func()
@@ -60,7 +62,25 @@ func newAgentTreeObserver(h agentTreeHost) agentTreeObserver {
 	return agentTreeObserver{
 		host:      h,
 		stateJSON: json.RawMessage("null"),
+		watchers:  map[int]*agentTreeWatcher{},
 	}
+}
+
+func (a *agentTreeObserver) isAllSilent() bool {
+	return a.host.allSilent != nil && a.host.allSilent()
+}
+
+func (a *agentTreeObserver) isClientSilent(client int) bool {
+	return a.host.isSilent != nil && a.host.isSilent(client)
+}
+
+func (a *agentTreeObserver) hasNonSilentWatcher() bool {
+	for client := range a.watchers {
+		if !a.isClientSilent(client) {
+			return true
+		}
+	}
+	return false
 }
 
 // stateRaw 返回预序列化的 conv.state.agent_tree 字节切片，避免流式 flush 高频重复编码。
@@ -96,7 +116,7 @@ func (a *agentTreeObserver) ensureLoaded() {
 		return
 	}
 	if !a.loadedOnce && !a.reading {
-		a.readAsync(len(a.watchers) > 0)
+		a.readAsync(a.hasNonSilentWatcher())
 		return
 	}
 	a.syncPoll()
@@ -111,14 +131,30 @@ func (a *agentTreeObserver) wakeFromAway() {
 		return
 	}
 	hasProc, _, loadingHistory, blocked, allAway, _ := a.host.context()
-	if allAway || loadingHistory {
+	if a.isAllSilent() || loadingHistory || (allAway && !a.hasNonSilentWatcher()) {
 		return
 	}
-	if hasProc || blocked || !a.loadedOnce || len(a.watchers) > 0 {
+	if hasProc || blocked || !a.loadedOnce || a.hasNonSilentWatcher() {
 		a.refreshAsync()
 		return
 	}
 	a.syncPoll()
+}
+
+func (a *agentTreeObserver) republishWatcher(client int) {
+	if a.isClientSilent(client) || a.watchers[client] == nil || !a.hasApplied {
+		return
+	}
+	a.publishWatch(a.snap)
+}
+
+func (a *agentTreeObserver) wakeClient(client int) {
+	if a.isClientSilent(client) || a.watchers[client] == nil {
+		return
+	}
+	a.republishWatcher(client)
+	a.syncPoll()
+	a.wakeFromAway()
 }
 
 // refreshAsync 异步刷新一次执行树（进程事件、历史加载完成、回合结束等时机调用）；
@@ -136,7 +172,7 @@ func (a *agentTreeObserver) refreshAsync() {
 		a.pendingRead = true
 		return
 	}
-	a.readAsync(len(a.watchers) > 0)
+	a.readAsync(a.hasNonSilentWatcher())
 }
 
 // sessionChanged 在会话号变化时重置首读标记并重新异步加载。
@@ -157,6 +193,7 @@ func (a *agentTreeObserver) sessionChanged() {
 
 // processEnded 在托管进程退出后刷新一次终态，避免旧运行态滞留。
 func (a *agentTreeObserver) processEnded() {
+	a.loadedOnce = false
 	a.refreshAsync()
 }
 
@@ -171,6 +208,10 @@ func (a *agentTreeObserver) watch(client int, watch bool) error {
 		a.watchers = map[int]*agentTreeWatcher{}
 	}
 	a.watchers[client] = &agentTreeWatcher{}
+	if a.isClientSilent(client) {
+		a.syncPoll()
+		return nil
+	}
 	a.readGen++
 	if a.reading {
 		a.pendingRead = true
@@ -191,7 +232,10 @@ func (a *agentTreeObserver) pollInterval() (time.Duration, bool) {
 	if a.host.session() == "" || a.host.reader() == nil {
 		return 0, false
 	}
-	if len(a.watchers) > 0 {
+	if a.isAllSilent() {
+		return 0, false
+	}
+	if a.hasNonSilentWatcher() {
 		return firstPositive(a.host.poll.AgentTreeWatch, a.host.poll.AgentTree, defaultAgentTreeWatchPoll), true
 	}
 	hasProc, busy, loadingHistory, blocked, allAway, holders := a.host.context()
@@ -215,11 +259,15 @@ func (a *agentTreeObserver) pollInterval() (time.Duration, bool) {
 
 func (a *agentTreeObserver) syncPoll() {
 	a.diskPoller.syncPoll(a.host.do, a.pollInterval, func() {
-		a.readAsync(len(a.watchers) > 0)
+		a.readAsync(a.hasNonSilentWatcher())
 	})
 }
 
 func (a *agentTreeObserver) readAsync(includeMessages bool) {
+	if _, ok := a.pollInterval(); !ok {
+		a.stopPoll()
+		return
+	}
 	if a.host.session == nil || a.host.reader == nil {
 		return
 	}
@@ -246,7 +294,7 @@ func (a *agentTreeObserver) readAsync(includeMessages bool) {
 			}
 			if a.pendingRead {
 				a.pendingRead = false
-				a.readAsync(len(a.watchers) > 0)
+				a.readAsync(a.hasNonSilentWatcher())
 				return
 			}
 			a.syncPoll()
@@ -255,7 +303,10 @@ func (a *agentTreeObserver) readAsync(includeMessages bool) {
 }
 
 func (a *agentTreeObserver) allWatchersStarted() bool {
-	for _, w := range a.watchers {
+	for client, w := range a.watchers {
+		if a.isClientSilent(client) {
+			continue
+		}
 		if !w.started {
 			return false
 		}
@@ -320,7 +371,7 @@ func agentTreePushForConv(encoded []byte, convName string) json.RawMessage {
 }
 
 func (a *agentTreeObserver) publishWatch(snap *sessionproto.AgentTreeSnapshot) {
-	if len(a.watchers) == 0 {
+	if !a.hasNonSilentWatcher() {
 		return
 	}
 	if len(a.lastPushJSON) == 0 {
@@ -333,6 +384,9 @@ func (a *agentTreeObserver) publishWatch(snap *sessionproto.AgentTreeSnapshot) {
 	encoded := a.lastPushJSON
 	canSplice := bytes.HasPrefix(encoded, []byte(agentTreePushPrefix))
 	for client, w := range a.watchers {
+		if a.isClientSilent(client) {
+			continue
+		}
 		name, ok := a.host.holderName(client)
 		if !ok {
 			continue

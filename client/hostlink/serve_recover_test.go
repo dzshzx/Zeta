@@ -21,7 +21,7 @@ func TestServeRecoversFromCallbackPanics(t *testing.T) {
 	secondReceived := make(chan string, 1)
 
 	srv := StartServe(ServeOptions{
-		Open: func() (*sshlink.Process, error) {
+		Open: func(context.Context) (*sshlink.Process, error) {
 			return sshlink.NewProcess(inW, outR, errR, func() int {
 				<-done
 				return 0
