@@ -7,6 +7,7 @@ import (
 	"image/gif"
 	"image/png"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,22 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
+
+// TestMain 让本包的用例默认按「设置里关了半透明」画看大图的遮罩：不透明的深色，和用户关了半透明时走同一条路径。
+// 无窗口测试窗用 mygo 的软件着色器逐像素解释毛玻璃（背景模糊加着色），900×700 的一帧约 150 毫秒，关着约 1 毫秒；
+// 看大图的用例开合、缩放、等提示要画上百帧，整包在负载下逼近 scripts/check.sh 的 3 分钟超时。
+// 要看毛玻璃本身的用例先调用 frosted。
+func TestMain(m *testing.M) {
+	widget.SetTranslucent(false)
+	os.Exit(m.Run())
+}
+
+// frosted 让这个用例按半透明画遮罩（毛玻璃），结束时改回本包默认的不透明。
+func frosted(t *testing.T) {
+	t.Helper()
+	widget.SetTranslucent(true)
+	t.Cleanup(func() { widget.SetTranslucent(false) })
+}
 
 // viewing 是测试窗里照窗口那样接上的看大图：列表发出 OpenImages 时建一个，画在最上层，关上后丢掉。
 type viewing struct {
@@ -398,6 +415,7 @@ func TestZoomSnapsToFit(t *testing.T) {
 // 遮罩是毛玻璃，透出底下的聊天界面：浅色窗口里，遮罩上一点（窗口左边、标题栏以下）比底下暗，又远比深色主题的底色亮；
 // 系统要求减少透明（Windows 关了透明效果）时也一样，只有设置里关了半透明（widget.SetTranslucent）时是不透明的深色。
 func TestViewerBackdropCloses(t *testing.T) {
+	frosted(t)
 	ch := New()
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
 	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"}]}]`))
@@ -420,7 +438,6 @@ func TestViewerBackdropCloses(t *testing.T) {
 		}
 	}
 	widget.SetTranslucent(false)
-	t.Cleanup(func() { widget.SetTranslucent(true) })
 	tt.Frame()
 	if got, want := tt.Image().RGBAAt(30, 300), widget.For(true).Window; got.R != want.R || got.G != want.G || got.B != want.B {
 		t.Errorf("半透明关着：遮罩是 %v，要是不透明的深色窗口底色 %v", got, want)
