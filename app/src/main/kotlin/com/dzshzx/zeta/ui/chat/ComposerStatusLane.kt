@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -23,12 +24,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.i18n.Strings
@@ -42,6 +46,7 @@ import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
 import com.dzshzx.zeta.ui.components.miuix.CapsuleGlassShape
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
@@ -94,7 +99,7 @@ internal data class ComposerStatusSummary(
 /**
  * 输入框上方的严格单行泳道：只在中枢判定后台活跃、有本机后台虚拟屏（含休眠）或有未完成待办时显示，其余情况整行收起。
  * - 只有代理时，代理胶囊撑满整行（与待办胶囊同高同样式），写「● 代理 N」加当前在做的事；
- * - 与待办同时出现时左右并排：左侧紧凑的代理胶囊，右侧自适应的待办胶囊；
+ * - 与待办同时出现时左右并排：左侧自适应的待办胶囊，右侧只写个数的圆形代理标记（[AgentCountBadge]）；
  * - 上滑翻阅历史脱离底部（`!follow.following`）时自动收起，把阅读面积还给历史记录。
  */
 @Composable
@@ -117,18 +122,7 @@ internal fun ComposerStatusLane(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            summary.agents?.let { agents ->
-                val onClick = { flow.openStatusSheet(StatusSheetTab.Agents) }
-                if (summary.todos == null) {
-                    AgentStatusRow(
-                        agents = agents,
-                        onClick = onClick,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    AgentStatusPill(agents = agents, onClick = onClick)
-                }
-            }
+            val openAgents = { flow.openStatusSheet(StatusSheetTab.Agents) }
             summary.todos?.let { todos ->
                 TodoStatusPill(
                     todos = todos,
@@ -137,6 +131,17 @@ internal fun ComposerStatusLane(
                     onClick = { flow.openStatusSheet(StatusSheetTab.Todos) },
                     modifier = Modifier.weight(1f),
                 )
+            }
+            summary.agents?.let { agents ->
+                if (summary.todos == null) {
+                    AgentStatusRow(
+                        agents = agents,
+                        onClick = openAgents,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    AgentCountBadge(agents = agents, onClick = openAgents)
+                }
             }
         }
     }
@@ -226,9 +231,9 @@ internal fun buildBackgroundEntries(
     )
 }
 
-/** 与待办同时出现时左侧的紧凑代理胶囊（浅色状态底），只写「● 代理 N」。 */
+/** 与待办同时出现时右侧的代理标记：与泳道同高的固定正圆，只写个数，不写「代理」「后台」；两位数缩小字号仍是同一个圆，超过 99 写 99；读屏与长按提示给出完整的「代理 N」「后台 N」。 */
 @Composable
-private fun AgentStatusPill(agents: LaneAgentSummary, onClick: () -> Unit) {
+private fun AgentCountBadge(agents: LaneAgentSummary, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val accent = statusColor(agents.tone)
     val tintAlpha = if (colors.isDark) 0.24f else 0.13f
@@ -238,27 +243,50 @@ private fun AgentStatusPill(agents: LaneAgentSummary, onClick: () -> Unit) {
         else colors.tintFill(accent, tintAlpha)
     val borderColor =
         if (agents.tone == StatusTone.Neutral) colors.fill16 else accent.copy(alpha = borderAlpha)
-    Box(modifier = Modifier.heightIn(min = LanePillHeight)) {
+    val a11y = Strings.chatLaneAgentsA11y(agents.label)
+    val shown = agents.count.coerceIn(0, 99)
+    // 固定 dp 字号：圆的大小不随系统字号变，跟着放大会顶出圆
+    val digit =
+        with(LocalDensity.current) { (if (shown >= 10) BadgeTwoDigits else BadgeOneDigit).toSp() }
+    AnchoredTooltip(text = agents.label) {
         Box(
             modifier =
-                Modifier.matchParentSize()
+                Modifier.size(LanePillHeight)
                     .clearGlassCapsule(
                         backdrop = currentGlassBackdrop(),
                         fallbackFill = cardSurfaceColor(),
                     )
                     .background(tintFill, CircleShape)
-                    .border(0.75.dp, borderColor, CircleShape),
-        )
-        OnGlassPanel {
-            AgentPillContent(
-                agents = agents,
-                showActivity = false,
-                onClick = onClick,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    .border(0.75.dp, borderColor, CircleShape)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = a11y, onClick = onClick)
+                    .semantics { contentDescription = a11y }
+                    .testTag(LaneAgentBadgeTag),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = shown.toString(),
+                style =
+                    MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = digit,
+                        lineHeight = digit,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                        letterSpacing = 0.sp,
+                    ),
+                color = statusTextColor(agents.tone),
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
 }
+
+private val BadgeOneDigit = 15.dp
+private val BadgeTwoDigits = 12.5.dp
+
+/** 并排时右侧圆形代理标记的测试标签。 */
+internal const val LaneAgentBadgeTag = "lane-agent-badge"
 
 /** 只有代理、没有待办时撑满整行的代理胶囊：与待办胶囊同高同样式，写「● 代理 N」加当前在做的事。 */
 @Composable
@@ -279,7 +307,6 @@ private fun AgentStatusRow(
         OnGlassPanel {
             AgentPillContent(
                 agents = agents,
-                showActivity = true,
                 onClick = onClick,
                 modifier =
                     Modifier.fillMaxWidth()
@@ -292,12 +319,11 @@ private fun AgentStatusRow(
 @Composable
 private fun AgentPillContent(
     agents: LaneAgentSummary,
-    showActivity: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val activity = agents.activity.takeIf { showActivity && it.isNotBlank() }
+    val activity = agents.activity.takeIf { it.isNotBlank() }
     val a11y = Strings.chatLaneAgentsA11y(listOfNotNull(agents.label, activity).joinToString(" "))
     Row(
         modifier =
