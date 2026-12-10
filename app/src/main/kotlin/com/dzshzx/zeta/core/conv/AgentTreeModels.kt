@@ -13,6 +13,12 @@ data class ChatAgentTreeRoot(
     val killed: Boolean = false,
     val swarm: Boolean = false,
     val hasNonSwarmChild: Boolean = false,
+    /** 该根子树里最深一层运行中节点的当前动作（逐根进度句），无运行节点时为空。 */
+    val activity: String = "",
+    /** 该根子树里运行中的节点数。 */
+    val activeCount: Int = 0,
+    /** 根节点开始时刻（主机 Unix 毫秒），未知为 0。 */
+    val startedAt: Long = 0L,
     val statusText: String = "",
     val stageKind: String = "",
 )
@@ -28,9 +34,8 @@ data class AgentTreeEntrySummary(
     val running: Boolean = false,
     val activeDetail: String = "",
     val idleDetail: String = "",
-    val stripHeadline: String = "",
-    val stripDetail: String = "",
-    val stripTone: String = "",
+    /** 抽屉执行树卡片标题下的计数行（「共 N 个节点 · M 运行中」）。 */
+    val cardSubtitle: String = "",
     val entrySummary: String = "",
     val entryEndText: String = "",
     val entryEndTone: String = "",

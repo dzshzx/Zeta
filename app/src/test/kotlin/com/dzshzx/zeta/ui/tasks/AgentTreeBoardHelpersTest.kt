@@ -167,9 +167,6 @@ class AgentTreeBoardHelpersTest {
                         running = false,
                         activeDetail = "代码实现 · 编辑路由",
                         idleDetail = "DeepCoder",
-                        stripHeadline = "深度编码 · 共 3 个节点",
-                        stripDetail = "DeepCoder",
-                        stripTone = "neutral",
                         entrySummary = "共 3 个节点 · DeepCoder",
                     ),
             )

@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactKind
+import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.SubagentState
@@ -151,7 +152,7 @@ class HubChatDecoderTest {
                     delta(
                         """{"conv_id":"r1/w1","composer":{""" +
                             """"model":{"available":true,"can_open":true,"harness":true,"chosen":"opus","chosen_name":"Opus 5.5",""" +
-                            """"in_use":"Opus 5.5","in_use_default":true,""" +
+                            """"in_use":"Opus 5.5","in_use_default":true,"icon_key":"claude.opus",""" +
                             """"orchestrators":[{"value":"orch-a","name":"Neon"}],""" +
                             """"latest":[{"value":"opus","name":"Opus 5.5"}],""" +
                             """"older":[{"value":"claude-opus-4-6","name":"Opus 4.6"}]},""" +
@@ -172,6 +173,7 @@ class HubChatDecoderTest {
                 chosenName = "Opus 5.5",
                 inUse = "Opus 5.5",
                 inUseDefault = true,
+                iconKey = "claude.opus",
                 orchestrators = listOf(ComposerModelChoice("orch-a", "Neon")),
                 latest = listOf(ComposerModelChoice("opus", "Opus 5.5")),
                 older = listOf(ComposerModelChoice("claude-opus-4-6", "Opus 4.6")),
@@ -670,13 +672,13 @@ class HubChatDecoderTest {
         val fullChat =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":3,"watched_rev":7,""" +
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"lane":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
                             """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
                             """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
-                            """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","statusText":"运行中","stageKind":"coordinator"}],""" +
+                            """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","stageKind":"coordinator"}],""" +
                             """"entry":{"title":"深度编码","primaryRootTitle":"DeepCoder","running":true,""" +
-                            """"activeDetail":"初版实现 · 运行测试","idleDetail":"DeepCoder","stripHeadline":"深度编码 · 2 项运行中","stripDetail":"初版实现 · 运行测试 · 1 条告警",""" +
-                            """"stripTone":"warning","entrySummary":"共 4 个节点 · 初版实现 · 运行测试","entryEndText":"1 条告警","entryEndTone":"warning"},""" +
+                            """"activeDetail":"初版实现 · 运行测试","idleDetail":"DeepCoder",""" +
+                            """"entrySummary":"共 4 个节点 · 初版实现 · 运行测试","entryEndText":"1 条告警","entryEndTone":"warning"},""" +
                             """"fallback":{"mode":"boost","boostKind":"coding","title":"深度编码","subtitle":"正在读取执行树…","totalNodes":4,"filterChoices":[{"id":"n-root","label":"协调调度"}],"nodes":[{"id":"n-root","displayTitle":"DeepCoder"}]}}}""",
                     ),
                 )
@@ -685,6 +687,19 @@ class HubChatDecoderTest {
         assertTrue(conv.applyHubProjection(fullChat))
         assertEquals(3, conv.backgroundTasks)
         assertEquals(7L, conv.view.state.watchedRev)
+        assertEquals(
+            BackgroundStatus(
+                active = true,
+                running = 3,
+                lane = 3,
+                total = 5,
+                hasEntries = true,
+                agentsOnly = false,
+                tone = "warning",
+                activity = "初版实现 · 运行测试",
+            ),
+            conv.background,
+        )
         val tree = conv.agentTree!!
         assertEquals("boost", tree.mode)
         assertEquals("coding", tree.boostKind)
@@ -693,8 +708,10 @@ class HubChatDecoderTest {
         assertEquals(2, tree.activeCount)
         assertEquals(1, tree.alertCount)
         assertEquals("n-root", tree.roots.single().id)
-        assertEquals("深度编码 · 2 项运行中", tree.entry?.stripHeadline)
-        assertEquals("warning", tree.entry?.stripTone)
+        assertEquals(true, tree.entry?.running)
+        assertEquals("运行测试", tree.roots.single().activity)
+        assertEquals(2, tree.roots.single().activeCount)
+        assertEquals(1767225600000L, tree.roots.single().startedAt)
         assertEquals("正在读取执行树…", tree.fallback?.subtitle)
         assertEquals("协调调度", tree.fallback?.filterChoices?.single()?.label)
 

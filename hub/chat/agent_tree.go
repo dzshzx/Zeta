@@ -77,12 +77,11 @@ type AgentTreeEntrySummary struct {
 	Running          bool   `json:"running,omitempty"`
 	ActiveDetail     string `json:"activeDetail,omitempty"`
 	IdleDetail       string `json:"idleDetail,omitempty"`
-	StripHeadline    string `json:"stripHeadline"`
-	StripDetail      string `json:"stripDetail"`
-	StripTone        string `json:"stripTone"`
-	EntrySummary     string `json:"entrySummary"`
-	EntryEndText     string `json:"entryEndText,omitempty"`
-	EntryEndTone     string `json:"entryEndTone,omitempty"`
+	// CardSubtitle 是抽屉执行树卡片标题下那行计数（「共 N 个节点 · M 运行中」），不含根节点名，免得和下面的子项重复。
+	CardSubtitle string `json:"cardSubtitle,omitempty"`
+	EntrySummary string `json:"entrySummary"`
+	EntryEndText string `json:"entryEndText,omitempty"`
+	EntryEndTone string `json:"entryEndTone,omitempty"`
 }
 
 // AgentTreeBoard 是 conv.agent_tree 推送合并并无状态投影后的多代理执行树看板快照，
@@ -612,18 +611,19 @@ func AgentTreeEntryFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 	if running {
 		activeCount = s.ActiveCount
 	}
-	stripHeadline, stripDetail, stripTone := agentTreeStripProjection(msgs, title, nodeCount, activeCount, s.AlertCount, running, activeDetail, idleDetail)
 	entrySummary := agentTreeEntryCardSummary(msgs, nodeCount, running, activeDetail, rootNames)
 	endText, endTone := agentTreeEntryEndStatus(msgs, activeCount, s.AlertCount, running)
+	cardSubtitle := msgs.AgentTreeEntryNodes(nodeCount)
+	if activeCount > 0 {
+		cardSubtitle += " · " + msgs.AgentTreeEntryRunning(activeCount)
+	}
 	return &AgentTreeEntrySummary{
 		Title:            title,
 		PrimaryRootTitle: primaryRoot,
 		Running:          running,
 		ActiveDetail:     activeDetail,
 		IdleDetail:       idleDetail,
-		StripHeadline:    stripHeadline,
-		StripDetail:      stripDetail,
-		StripTone:        stripTone,
+		CardSubtitle:     cardSubtitle,
 		EntrySummary:     entrySummary,
 		EntryEndText:     endText,
 		EntryEndTone:     endTone,
@@ -647,25 +647,6 @@ func agentTreeDistinctRootNames(roots []coreapi.AgentTreeRootSummary) []string {
 		out = append(out, name)
 	}
 	return out
-}
-
-func agentTreeStripProjection(msgs locales.Messages, title string, nodeCount, activeCount, alertCount int, running bool, activeDetail, idleDetail string) (headline, detail, tone string) {
-	if running {
-		headline = msgs.AgentTreeStripRunning(title, activeCount)
-		detail = cmp.Or(activeDetail, idleDetail)
-		tone = "running"
-		if alertCount > 0 {
-			detail += " · " + msgs.AgentTreeEntryAlerts(alertCount)
-			tone = "warning"
-		}
-		return headline, detail, tone
-	}
-	headline = msgs.AgentTreeStripNodes(title, nodeCount)
-	detail = idleDetail
-	if alertCount > 0 {
-		detail = msgs.AgentTreeEntryAlerts(alertCount) + " · " + detail
-	}
-	return headline, detail, "neutral"
 }
 
 func agentTreeEntryCardSummary(msgs locales.Messages, nodeCount int, running bool, activeDetail string, rootNames []string) string {

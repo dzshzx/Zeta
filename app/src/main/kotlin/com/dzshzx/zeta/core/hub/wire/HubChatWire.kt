@@ -59,6 +59,7 @@ internal data class ChatWire(
     @SerialName("agent_tree")
     val agentTree: OptionalField<ChatAgentTreeWire?> = OptionalField.Absent,
     @SerialName("active_tasks") val activeTasks: Int = 0,
+    val background: BackgroundStatusWire? = null,
     @SerialName("watched_rev") val watchedRev: Long = 0L,
     val prompts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     @SerialName("raw_queued")
@@ -86,6 +87,9 @@ internal data class ChatAgentTreeRootWire(
     val killed: Boolean = false,
     val swarm: Boolean = false,
     val hasNonSwarmChild: Boolean = false,
+    val activity: String = "",
+    val activeCount: Int = 0,
+    val startedAt: Long = 0L,
     val statusText: String = "",
     val stageKind: String = "",
 )
@@ -97,9 +101,7 @@ internal data class AgentTreeEntrySummaryWire(
     val running: Boolean = false,
     val activeDetail: String = "",
     val idleDetail: String = "",
-    val stripHeadline: String = "",
-    val stripDetail: String = "",
-    val stripTone: String = "",
+    val cardSubtitle: String = "",
     val entrySummary: String = "",
     val entryEndText: String = "",
     val entryEndTone: String = "",
@@ -169,6 +171,7 @@ internal data class ComposerModelMenuWire(
     @SerialName("chosen_name") val chosenName: String = "",
     @SerialName("in_use") val inUse: String = "",
     @SerialName("in_use_default") val inUseDefault: Boolean = false,
+    @SerialName("icon_key") val iconKey: String = "",
     val orchestrators: List<ComposerChoiceWire>? = null,
     val latest: List<ComposerChoiceWire>? = null,
     val older: List<ComposerChoiceWire>? = null,
@@ -371,3 +374,15 @@ internal data class RewriteParamsWire(
 
 /** `composer.model` / `composer.effort` / `composer.mode` 参数（显式写出 `null` 表示恢复默认）。 */
 @Serializable internal data class ChoiceParamsWire(val value: String?)
+
+@Serializable
+internal data class BackgroundStatusWire(
+    val active: Boolean = false,
+    val running: Int = 0,
+    val lane: Int = 0,
+    val total: Int = 0,
+    val hasEntries: Boolean = false,
+    val agentsOnly: Boolean = false,
+    val tone: String = "",
+    val activity: String = "",
+)

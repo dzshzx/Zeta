@@ -55,7 +55,6 @@ import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.tasks.agentNodeDotTone
 import com.dzshzx.zeta.ui.tasks.agentNodeTextTone
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
-import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import com.dzshzx.zeta.ui.tasks.taskStateColor
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
@@ -382,8 +381,8 @@ private fun AgentTreeSectionCard(tree: ChatAgentTree, onOpenAgentTree: () -> Uni
     val colors = MiuixTheme.colorScheme
     val entry = tree.entry
     val headerTone =
-        entry?.stripTone?.let(::hubBoardTone)
-            ?: if (tree.activeCount > 0) StatusTone.Running else StatusTone.Neutral
+        if (entry?.running == true || tree.activeCount > 0) StatusTone.Running
+        else StatusTone.Neutral
     val title =
         entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
     GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
@@ -408,16 +407,6 @@ private fun AgentTreeSectionCard(tree: ChatAgentTree, onOpenAgentTree: () -> Uni
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val headline = entry?.stripHeadline?.ifBlank { null }
-                if (headline != null && headline != title) {
-                    Text(
-                        text = headline,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
             RowArrow()
         }

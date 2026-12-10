@@ -324,7 +324,7 @@ func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
 }
 
 func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
-	// 标签与动作相同时去重；含告警时切 warning 并附告警数。
+	// 标签与动作相同时去重；含告警时入口卡尾附告警数。
 	running := State{
 		Process: true,
 		AgentTree: &coreapi.AgentTreeState{
@@ -337,11 +337,11 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 		},
 	}
 	entry := running.AgentTreeEntry("zh-Hans")
-	if entry == nil || !entry.Running || entry.ActiveDetail != "初版实现" || entry.StripTone != "warning" {
+	if entry == nil || !entry.Running || entry.ActiveDetail != "初版实现" {
 		t.Fatalf("运行中入口摘要不对：%+v", entry)
 	}
-	if entry.StripHeadline != "深度编码 · 2 项运行中" || entry.StripDetail != "初版实现 · 1 条告警" {
-		t.Fatalf("运行中聊天条投影不对：%+v", entry)
+	if entry.CardSubtitle != "共 4 个节点 · 2 运行中" {
+		t.Fatalf("运行中卡片副标题不对：%q", entry.CardSubtitle)
 	}
 	if entry.EntrySummary != "共 4 个节点 · 初版实现" || entry.EntryEndText != "1 条告警" || entry.EntryEndTone != "warning" {
 		t.Fatalf("运行中入口卡投影不对：%+v", entry)
@@ -351,10 +351,13 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 	dead := running
 	dead.Process = false
 	deadEntry := dead.AgentTreeEntry("zh-Hans")
-	if deadEntry == nil || deadEntry.Running || deadEntry.StripTone != "neutral" {
+	if deadEntry == nil || deadEntry.Running {
 		t.Fatalf("死进程入口摘要应压制运行态：%+v", deadEntry)
 	}
-	if deadEntry.StripHeadline != "深度编码 · 共 4 个节点" || deadEntry.EntrySummary != "共 4 个节点 · 编码协调" {
+	if deadEntry.CardSubtitle != "共 4 个节点" {
+		t.Fatalf("死进程卡片副标题不应带运行数：%q", deadEntry.CardSubtitle)
+	}
+	if deadEntry.EntrySummary != "共 4 个节点 · 编码协调" {
 		t.Fatalf("死进程复盘投影不对：%+v", deadEntry)
 	}
 

@@ -578,11 +578,13 @@ type ModelMenuSpec struct {
 	InUse          string
 	InUseIsDefault bool
 	FallbackModel  string
-	Orchestrators  []MenuChoice
-	Latest         []MenuChoice
-	Older          []MenuChoice
-	LatestOptions  []ModelOption
-	OlderOptions   []ModelOption
+	// IconKey 是底栏模型按钮的图标键（ModelIconKey），按选的、在用的、「默认」指向的模型依次取。
+	IconKey       string
+	Orchestrators []MenuChoice
+	Latest        []MenuChoice
+	Older         []MenuChoice
+	LatestOptions []ModelOption
+	OlderOptions  []ModelOption
 }
 
 // BuildModelMenu 统一计算输入栏模型菜单的可用性、默认/当前模型展示与分组条目。
@@ -628,6 +630,7 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 			})
 		}
 	}
+	spec.IconKey = ModelIconKey(menuIconModel(spec, EffectiveReportedModel(in.State, in.Catalog), own))
 	spec.Latest = nonDefaultMenuChoices(flat)
 	spec.Older = nonDefaultMenuChoices(older)
 	return spec

@@ -180,6 +180,7 @@ type Chat struct {
 	Swarm            OptionalField[*ChatSwarm]             `json:"swarm,omitzero"`
 	AgentTree        OptionalField[*ChatAgentTree]         `json:"agent_tree,omitzero"`
 	ActiveTasks      int                                   `json:"active_tasks,omitempty"`
+	Background       *chat.BackgroundStatus                `json:"background,omitempty"`
 	WatchedRev       uint64                                `json:"watched_rev,omitempty"`
 	Process          bool                                  `json:"process"`
 	CanEnd           bool                                  `json:"can_end,omitempty"`
@@ -352,6 +353,8 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	}
 	out.CanSwitchHarness = ch.Session.ID == "" && u.CanSwitchHarness
 	out.ActiveTasks = s.ActiveBackgroundCount()
+	bg := u.Background
+	out.Background = &bg
 	out.WatchedRev = u.Revs.Watched
 
 	fillAndroidScalarFields(&out, s)

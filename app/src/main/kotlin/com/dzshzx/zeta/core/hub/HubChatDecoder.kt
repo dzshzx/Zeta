@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactInfo
+import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ConvImage
@@ -40,6 +41,7 @@ import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.hub.wire.ActionReplyWire
 import com.dzshzx.zeta.core.hub.wire.AllowAllWire
 import com.dzshzx.zeta.core.hub.wire.BackgroundInfoWire
+import com.dzshzx.zeta.core.hub.wire.BackgroundStatusWire
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
 import com.dzshzx.zeta.core.hub.wire.ComposerModelMenuWire
@@ -354,10 +356,23 @@ internal object HubChatDecoder {
             swarm = wire.swarm.valueOrNull()?.let(::decodeSwarm),
             agentTree = wire.agentTree.valueOrNull()?.let(HubAgentTreeDecoder::decodeChatAgentTree),
             activeTasks = wire.activeTasks,
+            background = wire.background?.let(::toBackgroundStatus) ?: BackgroundStatus(),
             watchedRev = wire.watchedRev,
             sessionLink = wire.sessionLink,
         )
     }
+
+    private fun toBackgroundStatus(wire: BackgroundStatusWire): BackgroundStatus =
+        BackgroundStatus(
+            active = wire.active,
+            running = wire.running,
+            lane = wire.lane,
+            total = wire.total,
+            hasEntries = wire.hasEntries,
+            agentsOnly = wire.agentsOnly,
+            tone = wire.tone,
+            activity = wire.activity,
+        )
 
     private fun toTurnActivity(wire: TurnActivityWire): TurnActivity? =
         if (wire.kind.isEmpty() && wire.text.isEmpty()) null
@@ -423,6 +438,7 @@ internal object HubChatDecoder {
             chosenName = menu.chosenName,
             inUse = menu.inUse,
             inUseDefault = menu.inUseDefault,
+            iconKey = menu.iconKey,
             orchestrators = toModelChoices(menu.orchestrators),
             latest = toModelChoices(menu.latest),
             older = toModelChoices(menu.older),

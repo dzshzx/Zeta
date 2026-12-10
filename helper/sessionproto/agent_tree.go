@@ -90,6 +90,12 @@ type AgentTreeRootSummary struct {
 	Killed           bool   `json:"killed,omitempty"`
 	Swarm            bool   `json:"swarm,omitempty"`
 	HasNonSwarmChild bool   `json:"hasNonSwarmChild,omitempty"`
+	// Activity 是该根子树里最深一层运行中节点的当前动作（同 AgentTreeState.ActiveAction 的取法，限本子树），无运行节点时为空。
+	Activity string `json:"activity,omitempty"`
+	// ActiveCount 是该根子树（含根本身）里运行中且未被结束的节点数。
+	ActiveCount int `json:"activeCount,omitempty"`
+	// StartedAt 是根节点的开始时刻（主机 Unix 毫秒，取自工具记录），未知时为 0。
+	StartedAt int64 `json:"startedAt,omitempty"`
 }
 
 // AgentTreeState 是随 conv.state.agent_tree 推送的引擎无关慢变摘要。
@@ -244,8 +250,17 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 		}
 	}
 	roots := []AgentTreeRootSummary{}
+	rootIDs := map[string]bool{}
 	for _, n := range s.Nodes {
-		if n.Depth == 1 || n.ParentID == s.SessionID {
+		if s.isRootNode(n) {
+			rootIDs[strings.TrimSpace(n.ID)] = true
+		}
+	}
+	subtrees := groupNodesByRoot(s.Nodes, rootIDs)
+	for _, n := range s.Nodes {
+		if s.isRootNode(n) {
+			id := strings.TrimSpace(n.ID)
+			count, _, action := summarizeActiveAgentNodes(subtrees[id])
 			roots = append(roots, AgentTreeRootSummary{
 				ID:               n.ID,
 				TypeName:         n.TypeName,
@@ -254,7 +269,10 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 				Status:           n.Status,
 				Killed:           n.Killed,
 				Swarm:            n.SwarmMember,
-				HasNonSwarmChild: hasNonSwarmChild[strings.TrimSpace(n.ID)],
+				HasNonSwarmChild: hasNonSwarmChild[id],
+				Activity:         action,
+				ActiveCount:      count,
+				StartedAt:        n.StartedAt,
 			})
 		}
 	}
@@ -266,6 +284,32 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 		ActiveLabel:  activeLabel,
 		ActiveAction: activeAction,
 	}
+}
+
+func (s *AgentTreeSnapshot) isRootNode(n AgentTreeNode) bool {
+	return n.Depth == 1 || n.ParentID == s.SessionID
+}
+
+// groupNodesByRoot 沿 ParentID 把每个节点归到它所在的顶层根节点下（含根本身，保持原顺序）；找不到根的节点不归入任何组。
+func groupNodesByRoot(nodes []AgentTreeNode, rootIDs map[string]bool) map[string][]AgentTreeNode {
+	parentByID := make(map[string]string, len(nodes))
+	for _, n := range nodes {
+		if id := strings.TrimSpace(n.ID); id != "" {
+			parentByID[id] = strings.TrimSpace(n.ParentID)
+		}
+	}
+	out := make(map[string][]AgentTreeNode, len(rootIDs))
+	for _, n := range nodes {
+		id := strings.TrimSpace(n.ID)
+		for hops := 0; id != "" && hops <= len(nodes); hops++ {
+			if rootIDs[id] {
+				out[id] = append(out[id], n)
+				break
+			}
+			id = parentByID[id]
+		}
+	}
+	return out
 }
 
 // NodeByID 按节点 ID 查找执行树中的节点。

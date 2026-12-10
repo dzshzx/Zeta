@@ -139,6 +139,8 @@ data class ConvState(
     val agentTree: ChatAgentTree? = null,
     /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑代理/协同/执行树节点）。 */
     val activeTasks: Int = 0,
+    /** 中枢算好的「后台与多代理」状态（泳道、「⋮」菜单项与抽屉标题共用）。 */
+    val background: BackgroundStatus = BackgroundStatus(),
     /** 订阅态单调序号（中枢 `watched_rev`），变化时触发已订阅看板/详情刷新。 */
     val watchedRev: Long = 0L,
     /** 「复制会话链接」的文字（`session_link`，中枢按对话状态给的）；还没有会话号时为空。 */
@@ -164,6 +166,8 @@ data class ComposerModelMenu(
     val chosenName: String = "",
     val inUse: String = "",
     val inUseDefault: Boolean = false,
+    /** 底栏模型按钮的图标键（中枢 `chat.ModelIconKey`），空串时按 generic 画。 */
+    val iconKey: String = "",
     val orchestrators: List<ComposerModelChoice> = emptyList(),
     val latest: List<ComposerModelChoice> = emptyList(),
     val older: List<ComposerModelChoice> = emptyList(),
@@ -591,3 +595,21 @@ data class SessionActivity(
 /** conv.code_changes 的 result（helper/conv/rewind.go 的 CodeChanges）。 */
 internal fun codeChangesOf(o: JsonObject): CodeRewind.Changes =
     CodeRewind.Changes(o.strings("files"), o.int("insertions") ?: 0, o.int("deletions") ?: 0)
+
+/**
+ * 中枢算好的「后台与多代理」状态（对应 `hub/chat.BackgroundStatus`）：泳道、「⋮」菜单项与抽屉标题都只读它。本机后台虚拟屏由端上另行并入。 [active]
+ * 后台活跃（有东西在跑，或本轮派出过子代理且本轮未结束；失败只影响 [tone]）；[running] 正在跑的个数；[total] 菜单项与抽屉标题的总数； [hasEntries]
+ * 对话里有执行树、工作板或普通后台任务；[agentsOnly] 全是代理时泳道写「代理 N」；[activity] 泳道里当前在做的事。
+ */
+@Immutable
+data class BackgroundStatus(
+    val active: Boolean = false,
+    val running: Int = 0,
+    /** 泳道胶囊上的数字：有在跑的是 [running]，都跑完了但本轮派出过时是本轮派出的根节点数。 */
+    val lane: Int = 0,
+    val total: Int = 0,
+    val hasEntries: Boolean = false,
+    val agentsOnly: Boolean = true,
+    val tone: String = "",
+    val activity: String = "",
+)
