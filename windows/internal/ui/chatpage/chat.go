@@ -443,7 +443,7 @@ const (
 	chatMenuInset = 12
 )
 
-// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
+// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
 func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 	if p.src.Conv == nil {
 		return
@@ -460,6 +460,9 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			}
 			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 				p.find.open, p.find.focus = true, true
+			}
+			if p.canSwitchHarness() && m.Add(widget.Entry{Icon: widget.IconSettings, Label: locales.ComposerLaunch(), On: a.launchSet(p)}) {
+				a.openLaunch(p)
 			}
 			if a.harness(p).Caps.MCPPanel && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
 				a.openMCP(p)

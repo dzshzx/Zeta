@@ -62,7 +62,6 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 			if p.src.Conv != nil {
 				if p.canSwitchHarness() {
 					a.harnessMenu(c, p)
-					a.launchButton(c, p)
 				}
 				spec := a.modelMenu(c, p)
 				a.effortMenu(c, p, spec)
