@@ -455,6 +455,60 @@ func TestCodexCreatorAccountIDMapsKnownSlotAndAvoidsConflict(t *testing.T) {
 	}
 }
 
+func TestCodexSingleSyncPreventsMultiAccountCollisionAndSwitchFallbackMisattribution(t *testing.T) {
+	// 1) 空库单轮扫描两份不同 creator_account_id 的无日志 rollout：第二份不得把异号 ID 也塞进 codex:codex
+	ctx1 := newTestContext(t)
+	id1 := slotstore.AccountKey("raw-first", "")
+	writeRollout := func(ctx *Context, day, sid, rawCreator string) {
+		p := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", day, "rollout-2026-12-"+day+"T10-00-00-"+sid+".jsonl")
+		writeFile(t, p, strings.Join([]string{
+			`{"timestamp":"2026-12-` + day + `T10:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `","creator_account_id":"` + rawCreator + `","thread_source":"user"}}`,
+			`{"timestamp":"2026-12-` + day + `T10:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4"}}`,
+			`{"timestamp":"2026-12-` + day + `T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":0,"output_tokens":1000,"total_tokens":11000}}}}`,
+		}, "\n")+"\n")
+	}
+	writeRollout(ctx1, "01", "77777777-7777-4777-8777-777777777701", "raw-first")
+	writeRollout(ctx1, "02", "77777777-7777-4777-8777-777777777702", "raw-second")
+	if _, err := codexPrimary.Sync(ctx1); err != nil {
+		t.Fatal(err)
+	}
+	ids := mustQuery(t, ctx1, "SELECT DISTINCT COALESCE(account_id, '') AS account_id FROM events WHERE source='codex:codex' ORDER BY account_id")
+	if len(ids) != 2 || ids[0].Str("account_id") != "" || ids[1].Str("account_id") != id1 {
+		t.Fatalf("单轮多账号 rollout 不应向 codex:codex 写入两个不同 account_id：%v", ids)
+	}
+
+	// 2) switches 停留在旧号 codex(idA)，外部登录未归档新号跳过 session 登记：
+	//    rollout 带有真实的 creator_account_id，不应被旧 switches 错归为 idA；已归档号应反查到 codex-b。
+	ctx2 := newTestContext(t)
+	idA := slotstore.AccountKey("raw-old-a", "")
+	idB := slotstore.AccountKey("raw-known-b", "")
+	if err := acctlog.AppendSwitch(ctx2.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "codex-b", AccountID: idB, Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := acctlog.AppendSwitch(ctx2.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000010, Tool: acctlog.ToolCodex, Account: "codex", AccountID: idA, Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	writeRollout(ctx2, "05", "77777777-7777-4777-8777-777777777703", "raw-known-b")
+	writeRollout(ctx2, "06", "77777777-7777-4777-8777-777777777704", "raw-unsaved-c")
+	if _, err := codexPrimary.Sync(ctx2); err != nil {
+		t.Fatal(err)
+	}
+	rows := mustQuery(t, ctx2, "SELECT source, COALESCE(account_id, '') AS account_id FROM events WHERE tool='codex' ORDER BY source")
+	if len(rows) != 2 {
+		t.Fatalf("期望 2 条事件，实际 %v", rows)
+	}
+	if rows[0].Str("source") != "codex:codex" || rows[0].Str("account_id") != "" {
+		t.Fatalf("未归档新号不应被 switches 兜底错记为旧号 idA：%v", rows[0])
+	}
+	if rows[1].Str("source") != "codex:codex-b" || rows[1].Str("account_id") != idB {
+		t.Fatalf("已知号 rollout 应优先按 creator_account_id 反查到 codex:codex-b：%v", rows[1])
+	}
+}
+
 func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 	ctx := newTestContext(t)
 	var resets int64 = 1_790_000_000

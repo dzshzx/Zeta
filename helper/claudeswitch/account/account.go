@@ -48,13 +48,22 @@ func Name() string {
 	return NameAt(home)
 }
 
-// NameAt 返回指定家目录 home（结合当前 CLAUDE_CONFIG_DIR）所属的账号或非账号目标名。
-func NameAt(home string) string {
+// CustomConfigDir 报告当前进程是否通过 CLAUDE_CONFIG_DIR 指向 ~/.claude 之外的独立配置目录；
+// 是时返回解析后的真实目录路径与 true。
+func CustomConfigDir(home string) (string, bool) {
 	if raw := os.Getenv("CLAUDE_CONFIG_DIR"); raw != "" {
 		resolved := ConfigDir(raw, home)
 		if resolved != ConfigDir(filepath.Join(home, ".claude"), home) {
-			return strings.TrimLeft(filepath.Base(resolved), ".")
+			return resolved, true
 		}
+	}
+	return "", false
+}
+
+// NameAt 返回指定家目录 home（结合当前 CLAUDE_CONFIG_DIR）所属的账号或非账号目标名。
+func NameAt(home string) string {
+	if resolved, custom := CustomConfigDir(home); custom {
+		return strings.TrimLeft(filepath.Base(resolved), ".")
 	}
 	return Current(home)
 }

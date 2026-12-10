@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -108,13 +107,44 @@ func CurrentAccountID(home string) string {
 // CurrentAccountIDForEnv 按当前进程的 CLAUDE_CONFIG_DIR 轻量读取对应 .claude.json 的 oauthAccount.accountUuid；
 // 当 CLAUDE_CONFIG_DIR 指向 ~/.claude 之外的独立配置目录时，只读该目录下的 .claude.json，不回退到主目录。
 func CurrentAccountIDForEnv(home string) string {
-	if raw := os.Getenv("CLAUDE_CONFIG_DIR"); raw != "" {
-		resolved := account.ConfigDir(raw, home)
-		if resolved != account.ConfigDir(filepath.Join(home, ".claude"), home) {
-			return readAccountUUID(filepath.Join(resolved, ".claude.json"))
-		}
+	if resolved, custom := account.CustomConfigDir(home); custom {
+		return readAccountUUID(filepath.Join(resolved, ".claude.json"))
 	}
 	return CurrentAccountID(home)
+}
+
+// CurrentAccount 返回默认配置目录下当前生效的 Claude 账号或非账号目标名称、稳定账号 ID 与是否为目标。
+func CurrentAccount(home string) (name, accountID string, isTarget bool) {
+	name = account.Current(home)
+	isTarget = account.IsTarget(home, name)
+	if !isTarget {
+		accountID = CurrentAccountID(home)
+		name = ResolveAccountName(home, name, accountID)
+	}
+	return name, accountID, isTarget
+}
+
+// CurrentSessionAccount 返回当前进程（结合 CLAUDE_CONFIG_DIR）所属的 Claude 账号或目标名称、稳定账号 ID 与是否为目标。
+// 独立 CLAUDE_CONFIG_DIR 只解析一次目录，不参与默认配置目录的 accounts.json 映射。
+func CurrentSessionAccount(home string) (name, accountID string, isTarget bool) {
+	if resolved, custom := account.CustomConfigDir(home); custom {
+		name = strings.TrimLeft(filepath.Base(resolved), ".")
+		isTarget = account.IsTarget(home, name)
+		if !isTarget {
+			accountID = readAccountUUID(filepath.Join(resolved, ".claude.json"))
+		}
+		return name, accountID, isTarget
+	}
+	return CurrentAccount(home)
+}
+
+// ResolveCurrentAccount 在已知当前登录 accountID 的场景下返回默认配置目录对应的槽位名与是否为非账号目标。
+func ResolveCurrentAccount(home, accountID string) (name string, isTarget bool) {
+	name = account.Current(home)
+	if account.IsTarget(home, name) {
+		return name, true
+	}
+	return ResolveAccountName(home, name, accountID), false
 }
 
 // ResolveAccountName 对照 accounts.json 校核 fallback 槽位与 accountID 的归属关系：
@@ -124,7 +154,7 @@ func ResolveAccountName(home, fallback, accountID string) string {
 	if home == "" || accountID == "" {
 		return fallback
 	}
-	data, err := os.ReadFile(filepath.Join(home, account.StateDir, "accounts.json"))
+	data, err := os.ReadFile(newPaths(home).accounts)
 	if err != nil {
 		return fallback
 	}
@@ -135,31 +165,19 @@ func ResolveAccountName(home, fallback, accountID string) string {
 	if known[fallback] == accountID {
 		return fallback
 	}
-	var matched []string
+	best := ""
 	for name, id := range known {
-		if id == accountID && account.Valid(name) {
-			matched = append(matched, name)
+		if id == accountID && account.Valid(name) && (best == "" || name < best) {
+			best = name
 		}
 	}
-	if len(matched) > 0 {
-		slices.Sort(matched)
-		return matched[0]
+	if best != "" {
+		return best
 	}
-	if existing := known[fallback]; existing != "" && existing != accountID {
+	if known[fallback] != "" {
 		return ""
 	}
 	return fallback
-}
-
-// ResolveAccountNameForEnv 在默认配置目录下按 accounts.json 校核槽位名；
-// 独立 CLAUDE_CONFIG_DIR 不参与默认配置目录的 accounts.json 映射，直接保留 fallback。
-func ResolveAccountNameForEnv(home, fallback, accountID string) string {
-	if raw := os.Getenv("CLAUDE_CONFIG_DIR"); raw != "" {
-		if account.ConfigDir(raw, home) != account.ConfigDir(filepath.Join(home, ".claude"), home) {
-			return fallback
-		}
-	}
-	return ResolveAccountName(home, fallback, accountID)
 }
 
 func readAccountUUID(path string) string {

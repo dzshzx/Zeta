@@ -255,7 +255,7 @@ func (s *Store) resolveAccountName(home string, ds DiskState, activeRef slotRef)
 	if matched := matchSlot(activeRef.key, ds.Current, slots); matched != "" {
 		return matched
 	}
-	if builtin, exists := slots[s.spec.Builtin]; exists && builtin.key != "" && builtin.key != activeRef.key {
+	if _, exists := slots[s.spec.Builtin]; exists {
 		return ""
 	}
 	return s.spec.Builtin

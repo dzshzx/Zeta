@@ -506,7 +506,8 @@ func newAccountMapper(ours, theirs []syncAccount) (*accountMapper, error) {
 		m.localByID[[2]string{a.Tool, a.AccountID}] = a.Account
 		m.localByName[[2]string{a.Tool, a.Account}] = a.AccountID
 	}
-	var conflicts, details []string
+	type conflictItem struct{ key, detail string }
+	var items []conflictItem
 	for _, a := range theirs {
 		if a.AccountID == "" {
 			continue
@@ -518,13 +519,19 @@ func newAccountMapper(ours, theirs []syncAccount) (*accountMapper, error) {
 		}
 		if myID, ok := m.localByName[[2]string{a.Tool, a.Account}]; ok && myID != a.AccountID {
 			key := sourceKey(a.Tool, a.Account)
-			conflicts = append(conflicts, key)
-			details = append(details, fmt.Sprintf("%s: 本机=%s 对端=%s", key, myID, a.AccountID))
+			items = append(items, conflictItem{
+				key:    key,
+				detail: fmt.Sprintf("%s: 本机=%s 对端=%s", key, myID, a.AccountID),
+			})
 		}
 	}
-	if len(conflicts) > 0 {
-		slices.Sort(conflicts)
-		slices.Sort(details)
+	if len(items) > 0 {
+		slices.SortFunc(items, func(a, b conflictItem) int { return cmp.Compare(a.key, b.key) })
+		conflicts := make([]string, len(items))
+		details := make([]string, len(items))
+		for i, it := range items {
+			conflicts[i], details[i] = it.key, it.detail
+		}
 		return nil, fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识（%s），没有导入；先在一边改名对齐后重试",
 			strings.Join(conflicts, "、"), strings.Join(details, "；"))
 	}

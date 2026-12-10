@@ -31,8 +31,8 @@ func runRecord(args *Args, stdin io.Reader, now time.Time) error {
 		}
 		return err
 	}
-	tool, name, acctID, target, err := resolveRecordTarget(args)
-	if err != nil || target {
+	tool, name, acctID, skip, err := resolveRecordTarget(args)
+	if err != nil || skip {
 		return err
 	}
 	entries := accounts.SnapshotReadingEntries(tool, name, acctID, snap)
@@ -44,7 +44,7 @@ func runRecord(args *Args, stdin io.Reader, now time.Time) error {
 	return nil
 }
 
-func resolveRecordTarget(args *Args) (tool, name, acctID string, target bool, err error) {
+func resolveRecordTarget(args *Args) (tool, name, acctID string, skip bool, err error) {
 	if args.Account != "" {
 		t, a, ok := parseSourceKey(args.Account)
 		if !ok {
@@ -52,13 +52,10 @@ func resolveRecordTarget(args *Args) (tool, name, acctID string, target bool, er
 		}
 		return t, a, "", false, nil
 	}
-	name, acctID, target = currentAccount()
-	if target {
-		return acctlog.ToolClaude, name, "", true, nil
-	}
-	// 有明确账号标识但未匹配已知槽位（且默认槽位已被另一账号占用）时跳过写入，避免张冠李戴。
-	if name == "" && acctID != "" {
-		return acctlog.ToolClaude, "", acctID, true, nil
+	name, acctID, isTarget := currentAccount()
+	// 非账号目标，或有明确账号标识但默认槽位已被他号占用时跳过写入。
+	if isTarget || (name == "" && acctID != "") {
+		return "", "", "", true, nil
 	}
 	if !isAccountName(name) {
 		return "", "", "", false, fmt.Errorf("record: 不是账号名: '%s'", name)
@@ -66,17 +63,11 @@ func resolveRecordTarget(args *Args) (tool, name, acctID string, target bool, er
 	return acctlog.ToolClaude, name, acctID, false, nil
 }
 
-// currentAccount 返回本进程所属的名字（account.NameAt）、稳定账号 ID（非目标时）与是否为非账号目标。
+// currentAccount 返回本进程所属的名字、稳定账号 ID（非目标时）与是否为非账号目标。
 func currentAccount() (name, accountID string, target bool) {
 	home, err := os.UserHomeDir()
-	name = account.NameAt(home)
 	if err != nil {
-		return name, "", false
+		return account.NameAt(home), "", false
 	}
-	target = account.IsTarget(home, name)
-	if !target {
-		accountID = claudeswitch.CurrentAccountIDForEnv(home)
-		name = claudeswitch.ResolveAccountNameForEnv(home, name, accountID)
-	}
-	return name, accountID, target
+	return claudeswitch.CurrentSessionAccount(home)
 }

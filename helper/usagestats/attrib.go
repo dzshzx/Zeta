@@ -89,16 +89,22 @@ func lookupAccountRow(rows []accountRow, ts float64) (accountRow, bool) {
 // resolve 返回在 ts 时刻该工具会话（先按 sessionID，再按备用 rootSessionID，最后按全局切换日志）归属的
 // (accountName, accountID, isTarget)；都没有记录时回退默认账号名 tool。
 func (a *toolAttribution) resolve(sessionID, rootSessionID string, ts float64) (account, accountID string, target bool) {
+	acct, id, isTarget, _ := a.resolveWithSource(sessionID, rootSessionID, ts)
+	return acct, id, isTarget
+}
+
+// resolveWithSource 与 resolve 相同，额外返回 exactSession 表示是否由精确会话登记命中（非全局切换日志或默认回退）。
+func (a *toolAttribution) resolveWithSource(sessionID, rootSessionID string, ts float64) (account, accountID string, target, exactSession bool) {
 	for _, sid := range []string{sessionID, rootSessionID} {
 		if sid == "" {
 			continue
 		}
 		if row, ok := lookupAccountRow(a.sessions[sid], ts); ok {
-			return row.account, row.accountID, row.target
+			return row.account, row.accountID, row.target, true
 		}
 	}
 	if row, ok := lookupAccountRow(a.switches, ts); ok {
-		return row.account, row.accountID, row.target
+		return row.account, row.accountID, row.target, false
 	}
-	return a.tool, "", false
+	return a.tool, "", false, false
 }
