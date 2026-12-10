@@ -248,7 +248,9 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if ts == nil {
 		return
 	}
-	b.flushHandedOffStepSteersLocked(ts)
+	if b.stepInjectHandedOff {
+		b.flushPendingStepSteersLocked()
+	}
 	if kind == "text" {
 		ts.waitingAfterText = true
 	} else {
@@ -288,14 +290,18 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	if ts == nil {
 		return
 	}
-	b.flushHandedOffStepSteersLocked(ts)
+	tr, exists := ts.tools[u.ToolCallID]
+	if !exists && b.stepInjectHandedOff {
+		b.flushPendingStepSteersLocked()
+	} else {
+		b.flushHandedOffStepSteersLocked(ts)
+	}
 	ts.waitingAfterText = false
 	ts.waitingAfterSwarmWait = false
 	if ts.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
 
-	tr, exists := ts.tools[u.ToolCallID]
 	if !exists {
 		tr = &trackedTool{name: b.inferToolName(u)}
 		ts.tools[u.ToolCallID] = tr

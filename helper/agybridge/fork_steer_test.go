@@ -638,3 +638,149 @@ func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p4Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.waitOut("P4 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
+
+// TestStepInjectFlushesWhileBackgroundToolStaysInProgress 验证长驻后台工具（如 schedule 定时器）
+// 保持 in_progress 期间发生单步插话：P1 在发出文字后交棒，应立即发出 u-2 的 command_lifecycle/started，
+// 不得把排队状态一路卡到后台工具完成或整轮结束。
+func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	p1Released := make(chan struct{}, 1)
+	h.b.RunOnLoop(func() {
+		h.b.onTurnReleased = func(ts *turnState) {
+			if ts.q.UUID == "u-1" {
+				select {
+				case p1Released <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "派子代理并挂定时"}})
+	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+
+	// 实测 agy acp：schedule 在定时器触发或被取消前一直保持 in_progress，同时模型继续输出文字并等待子代理。
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call",
+		"toolCallId":    "tc-sched",
+		"name":          "schedule",
+		"status":        "in_progress",
+		"rawInput":      map[string]any{"DurationSeconds": 480, "Prompt": "watchdog"},
+	}))
+	h.waitOut("schedule tool_use", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return ev["type"] == "assistant" && strings.Contains(string(b), `"id":"tc-sched"`)
+	})
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]any{"type": "text", "text": "等待子代理回报"},
+	}))
+	h.waitOut("P1 text", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return ev["type"] == "stream_event" && strings.Contains(string(b), `"等待子代理回报"`)
+	})
+
+	// P1 仍在挂起中，用户发单步插话 P2；P1 交棒后，即便 tc-sched 仍是 in_progress，也必须立即宣布 u-2 started。
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "扩大验收"}})
+	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+	})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	select {
+	case <-p1Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭，未等到 P1 交棒释放")
+	}
+
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "fence-bg-started", "request": map[string]any{"subtype": "get_settings"}})
+	var sawStarted bool
+	h.waitOut("fence-bg-started", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+			sawStarted = true
+		}
+		return isControlReply(ev, "fence-bg-started")
+	})
+	if !sawStarted {
+		t.Fatal("后台工具仍为 in_progress 时 P1 在文字后交棒，未立即发出 u-2 的 command_lifecycle/started")
+	}
+
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+}
+
+// TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning 验证无收尾文字时，
+// 若 P1 交棒后仍有后台工具保持 in_progress，P2 发出新工具调用或新正文前必须先发出 u-2 started。
+func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "挂后台定时"}})
+	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call",
+		"toolCallId":    "tc-sched",
+		"name":          "schedule",
+		"status":        "in_progress",
+		"rawInput":      map[string]any{"DurationSeconds": 480, "Prompt": "watchdog"},
+	}))
+	h.waitOut("schedule tool_use", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return ev["type"] == "assistant" && strings.Contains(string(b), `"id":"tc-sched"`)
+	})
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "先查文件再回复"}})
+	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+	})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	// P2 开始新工具调用并输出正文，此时 tc-sched 仍未完成。
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call",
+		"toolCallId":    "tc-p2-read",
+		"name":          "read_file",
+		"status":        "in_progress",
+		"rawInput":      map[string]any{"Path": "/tmp/a.md"},
+	}))
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call_update",
+		"toolCallId":    "tc-p2-read",
+		"status":        "completed",
+		"rawOutput":     map[string]any{"output": "ok"},
+	}))
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]any{"type": "text", "text": "已开始处理插话"},
+	}))
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	var order []string
+	h.waitOut("P2 result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		switch ev["type"] {
+		case "command_lifecycle":
+			if ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+				order = append(order, "u2_started")
+			}
+		case "assistant":
+			if strings.Contains(line, `"id":"tc-p2-read"`) {
+				order = append(order, "p2_tool")
+			}
+		case "stream_event":
+			if strings.Contains(line, `"已开始处理插话"`) {
+				order = append(order, "p2_text")
+			}
+		case "result":
+			order = append(order, "result")
+			return true
+		}
+		return false
+	})
+	want := []string{"u2_started", "p2_tool", "p2_text", "result"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("后台工具未完成期间 P2 输出事件顺序 = %v，期望 %v", order, want)
+	}
+}

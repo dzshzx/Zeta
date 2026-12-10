@@ -312,7 +312,7 @@ func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err er
 			b.accumulateUsageLocked(pr)
 			if err == nil && pr.StopReason != "cancelled" && !t.interrupted && (b.activeTurn == nil || !b.activeTurn.interrupted) && len(b.pendingStepSteers) > 0 {
 				b.stepInjectHandedOff = true
-				if b.curStream != nil && !b.curStream.hasRunningTool() {
+				if b.curStream != nil && (!b.curStream.hasRunningTool() || b.curStream.waitingAfterText) {
 					b.flushPendingStepSteersLocked()
 				}
 			}
