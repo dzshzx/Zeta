@@ -47,7 +47,7 @@ func syncCodexSource(ctx *Context) (SyncStats, error) {
 		return stats, err
 	}
 	ctx.toolSync[acctlog.ToolCodex] = &toolSyncStats{SyncStats: stats, added: addedBySource}
-	stats.EventsAdded = addedBySource[codexPrimary.name]
+	stats.EventsAdded = sumAdded(addedBySource)
 	return stats, nil
 }
 

@@ -84,7 +84,13 @@ const defaultAutoSyncMinutes = 60
 
 func loadConfig(args *Args) (*config, error) {
 	var cfg config
-	return &cfg, readJSONFile(args.ConfigPath, &cfg)
+	if err := readJSONFile(args.ConfigPath, &cfg); err != nil {
+		return nil, err
+	}
+	if err := validateArchivedDates(args.ConfigPath, cfg.Archived); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
 }
 
 // unreachableError：ssh 本身失败（退出码 255：连不上、认证失败），对端的 zeta-helper 没有跑起来。
@@ -117,12 +123,12 @@ func syncHosts(ctx *Context, hosts []string, result *syncResult) {
 }
 
 func runSync(args *Args) (*syncResult, error) {
+	cfg, err := loadConfig(args)
+	if err != nil {
+		return nil, err
+	}
 	hosts := args.Hosts
 	if len(hosts) == 0 {
-		cfg, err := loadConfig(args)
-		if err != nil {
-			return nil, err
-		}
 		if hosts = cfg.Peers; len(hosts) == 0 {
 			return nil, fmt.Errorf("没有给对端主机，%s 里也没有配置 peers", args.ConfigPath)
 		}

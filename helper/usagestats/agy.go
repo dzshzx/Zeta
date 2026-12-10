@@ -41,7 +41,7 @@ func syncAgySource(ctx *Context) (SyncStats, error) {
 		return stats, err
 	}
 	ctx.toolSync[acctlog.ToolAgy] = &toolSyncStats{SyncStats: stats, added: addedBySource}
-	stats.EventsAdded = addedBySource[agyPrimary.name]
+	stats.EventsAdded = sumAdded(addedBySource)
 	return stats, nil
 }
 

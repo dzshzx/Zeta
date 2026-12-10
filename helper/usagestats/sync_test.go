@@ -185,19 +185,19 @@ func TestMessageInternsRepeatedStrings(t *testing.T) {
 // 消息不完整、两边库编号相同或账号编号对不上时整份不写。
 func TestImportRejectsAndDedupes(t *testing.T) {
 	a := newTestContext(t)
-	syncAddEvent(t, a, "claude", "dup", 7200)
-	syncAddEvent(t, a, "claude", "fresh", 7200)
+	syncAddEvent(t, a, "claude-a", "dup", 7200)
+	syncAddEvent(t, a, "claude-a", "fresh", 7200)
 	grown := syncEvent("mine", 7200)
 	grown.OutputTokens = 900
-	mustAddEvent(t, a, accountSource("claude"), grown)
+	mustAddEvent(t, a, accountSource("claude-a"), grown)
 	data, _ := syncMessage(t, a, map[string]int64{})
 
 	b := newTestContext(t)
 	syncAddEvent(t, b, "claude-b", "dup", 7200)
-	syncAddEvent(t, b, "claude", "mine", 7200)
+	syncAddEvent(t, b, "claude-a", "mine", 7200)
 	stats := syncImport(t, b, data.Bytes())
-	if stats.EventsAdded != 1 || syncUkeys(t, b, "claude-b") != "dup" || syncUkeys(t, b, "claude") != "fresh,mine" {
-		t.Errorf("导入结果 %+v，claude-b = %q，claude = %q", stats, syncUkeys(t, b, "claude-b"), syncUkeys(t, b, "claude"))
+	if stats.EventsAdded != 1 || syncUkeys(t, b, "claude-b") != "dup" || syncUkeys(t, b, "claude-a") != "fresh,mine" {
+		t.Errorf("导入结果 %+v，claude-b = %q，claude-a = %q", stats, syncUkeys(t, b, "claude-b"), syncUkeys(t, b, "claude-a"))
 	}
 	if r := mustQuery(t, b, "SELECT output_tokens, origin FROM events WHERE ukey='mine'")[0]; r.Int("output_tokens") != 10 || !r.IsNull("origin") {
 		t.Errorf("外来的行改了本机的行: %v", r)
@@ -283,7 +283,7 @@ func TestBulkImportMatchesMerge(t *testing.T) {
 		b := newTestContext(t)
 		syncImport(t, b, early.Bytes())
 		syncAddEvent(t, b, "claude-b", "dup", 7200)
-		syncAddEvent(t, b, "claude", "mine", 7200)
+		syncAddEvent(t, b, "claude-a", "mine", 7200)
 		for i := range pad {
 			syncAddEvent(t, b, "pad", fmt.Sprintf("pad%d", i), 7200)
 		}
@@ -294,8 +294,8 @@ func TestBulkImportMatchesMerge(t *testing.T) {
 		return dump(b), stats
 	}
 	want, wantStats := run(n.Events) // 原有的不比收的少：逐批合并
-	if !strings.Contains(want, "claude-b:dup:10:1") || !strings.Contains(want, "claude:mine:10:1") ||
-		!strings.Contains(want, "claude:grow:900:0") || wantStats.EventsAdded != 6 {
+	if !strings.Contains(want, "claude-b:dup:10:1") || !strings.Contains(want, "claude-a:mine:10:1") ||
+		!strings.Contains(want, "claude-a:grow:900:0") || wantStats.EventsAdded != 6 {
 		t.Fatalf("逐批合并: %s %+v", want, wantStats)
 	}
 	if got, stats := run(0); got != want || stats.EventsAdded != wantStats.EventsAdded {
@@ -377,7 +377,7 @@ func syncMust(t *testing.T, ctx *Context, host string) *peerSync {
 // 包括从没直接同步过、各自经 B 拿到全部数据的 A 与 C。
 func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 	a, b, c := newTestContext(t), newTestContext(t), newTestContext(t)
-	syncAddEvent(t, a, "claude", "from_a", 7200)
+	syncAddEvent(t, a, "claude-a", "from_a", 7200)
 	syncAddEvent(t, b, "work", "from_b", 7200)
 	syncAddEvent(t, c, "claude-b", "from_c", 7200)
 	f := &fakePeers{peers: map[string]*Context{"a": a, "b": b, "c": c}}
@@ -392,7 +392,7 @@ func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 	syncMust(t, c, "b")
 	syncMust(t, a, "b")
 	for name, ctx := range map[string]*Context{"A": a, "B": b, "C": c} {
-		got := syncUkeys(t, ctx, "claude") + "|" + syncUkeys(t, ctx, "claude-b") + "|" + syncUkeys(t, ctx, "work")
+		got := syncUkeys(t, ctx, "claude-a") + "|" + syncUkeys(t, ctx, "claude-b") + "|" + syncUkeys(t, ctx, "work")
 		if got != "from_a|from_c|from_b" {
 			t.Errorf("%s 上的请求 = %q", name, got)
 		}
@@ -406,8 +406,8 @@ func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 // 之后新写的行，序号仍大于恢复前发出过的，对端照样收到。
 func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
-	syncAddEvent(t, a, "claude", "m1", 7200)
-	syncAddEvent(t, a, "claude", "m2", 7200)
+	syncAddEvent(t, a, "claude-a", "m1", 7200)
+	syncAddEvent(t, a, "claude-a", "m2", 7200)
 	f := &fakePeers{peers: map[string]*Context{"b": b}}
 	f.install(t)
 	syncMust(t, a, "b")
@@ -427,9 +427,9 @@ func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 	if r := mustQuery(t, a, "SELECT origin FROM events WHERE ukey='m2'"); len(r) != 1 || !r[0].IsNull("origin") {
 		t.Errorf("拿回的 m2 应按本机的行收下: %v", r)
 	}
-	syncAddEvent(t, a, "claude", "m3", 60)
+	syncAddEvent(t, a, "claude-a", "m3", 60)
 	syncMust(t, a, "b")
-	if got := syncUkeys(t, rebuilt, "claude"); got != "m1,m2,m3" {
+	if got := syncUkeys(t, rebuilt, "claude-a"); got != "m1,m2,m3" {
 		t.Errorf("恢复备份后新写的行没传过去: 对端 = %q", got)
 	}
 }
@@ -437,7 +437,7 @@ func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 // 自动同步：按上次尝试的时刻算到期，成败都算；离线的对端一个间隔里只试一次；连不上只记警告；0 关闭。
 func TestAutoSyncRespectsInterval(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
-	syncAddEvent(t, b, "claude", "from_b", 7200)
+	syncAddEvent(t, b, "claude-a", "from_b", 7200)
 	f := &fakePeers{peers: map[string]*Context{"b": b}, down: map[string]bool{"phone": true}}
 	f.install(t)
 	writeJSONL(t, a.Args.ConfigPath, obj{"peers": []string{"b", "phone"}, "auto_sync_minutes": 30})
@@ -451,7 +451,7 @@ func TestAutoSyncRespectsInterval(t *testing.T) {
 	if len(a.Warnings) != 1 || !strings.Contains(a.Warnings[0], "同步 phone：连不上") {
 		t.Errorf("警告 = %v", a.Warnings)
 	}
-	if syncUkeys(t, a, "claude") != "from_b" {
+	if syncUkeys(t, a, "claude-a") != "from_b" {
 		t.Error("自动同步没有拉回对端的请求")
 	}
 	f.calls = nil

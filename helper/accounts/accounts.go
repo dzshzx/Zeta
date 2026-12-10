@@ -282,13 +282,33 @@ func (h *Host) Save(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if name := st.Current.Name; name != "" {
-		if st.record == name || slices.Contains(st.targets, st.record) {
+		if slices.Contains(st.targets, st.record) {
+			return name, nil
+		}
+		if st.record == name && h.accountRecorded(name) {
 			return name, nil
 		}
 		return name, h.change(ctx, switchTo(name))
 	}
 	name := FreeName(st.taken)
 	return name, h.change(ctx, add(name))
+}
+
+func (h *Host) accountRecorded(name string) bool {
+	data, err := os.ReadFile(filepath.Join(h.Home, account.StateDir, "accounts.json"))
+	if err != nil {
+		return false
+	}
+	var accts map[string]string
+	if json.Unmarshal(data, &accts) != nil {
+		return false
+	}
+	got := accts[name]
+	if got == "" {
+		return false
+	}
+	uuid := claudeswitch.CurrentAccountID(h.Home)
+	return uuid == "" || got == uuid
 }
 
 // PrepareLogin 为登录另一个号做准备：挑个空闲的名字，把在用的号存档并退出登录，登录后的新号由账号逻辑下次读状态、换号时

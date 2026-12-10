@@ -161,7 +161,7 @@ func TestRelayValidation(t *testing.T) {
 		{RelayInput{Name: "-x", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
 		{RelayInput{Name: strings.Repeat("a", 33), BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
 		{RelayInput{Name: "claude", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
-		{RelayInput{Name: "claude-a", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayNameTaken"},
+		{RelayInput{Name: "claude-a", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
 		{RelayInput{Name: "x", BaseURL: "ftp://x", Key: testKey, Create: true}, "errRelayURL"},
 		{RelayInput{Name: "x", BaseURL: "https://", Key: testKey, Create: true}, "errRelayURL"},
 		{RelayInput{Name: "x", BaseURL: "relay.example.com", Key: testKey, Create: true}, "errRelayURL"},
@@ -178,7 +178,7 @@ func TestRelayValidation(t *testing.T) {
 		struct {
 			in   RelayInput
 			want string
-		}{RelayInput{Name: "claude-a", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayNameTaken"},
+		}{RelayInput{Name: "claude-a", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
 		struct {
 			in   RelayInput
 			want string

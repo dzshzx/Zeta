@@ -7,7 +7,19 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
 )
+
+// validateArchivedDates 校验 config.json 中 archived 条目的日期格式（YYYY-MM-DD）。
+func validateArchivedDates(configPath string, archived map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(archived)) {
+		if _, err := time.ParseInLocation("2006-01-02", archived[name], time.Local); err != nil {
+			return fmt.Errorf("%s: archived.%s 不是 YYYY-MM-DD 日期: %q", configPath, name, archived[name])
+		}
+	}
+	return nil
+}
 
 // reportNames 是这次报表列出的账号：--source 点名的照列；否则全部账号，history 以外去掉归档的。
 // archived 是配置里的归档账号 → 归档日期（本地日期）。
@@ -19,10 +31,14 @@ func reportNames(args *Args, archived map[string]string) []string {
 	if args.Command == "history" {
 		return names
 	}
-	return slices.DeleteFunc(names, func(name string) bool {
+	names = slices.DeleteFunc(names, func(name string) bool {
 		_, ok := archived[name]
 		return ok
 	})
+	if args.Command == "prices" && len(names) == 0 {
+		return []string{acctlog.FirstSlot(acctlog.ToolClaude)}
+	}
+	return names
 }
 
 // warnArchivedInUse：归档条目对不上现状时记警告，免得它悄悄藏掉还在用的账号；归档日期写得不对时报错。

@@ -355,6 +355,9 @@ func readLastState(dir, state, tool, acct, limitID string, winMins int) (Line, e
 	data, err := os.ReadFile(state)
 	if errors.Is(err, os.ErrNotExist) && tool == ToolClaude && limitID == Window && winMins == WeeklyMinutes {
 		data, err = os.ReadFile(legacyStatePath(dir, acct))
+		if errors.Is(err, os.ErrNotExist) && normalizeAccount(ToolClaude, acct) == acctlog.FirstSlot(ToolClaude) {
+			data, err = os.ReadFile(filepath.Join(dir, "rate-limits.state"))
+		}
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		return Line{}, nil
