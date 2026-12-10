@@ -59,7 +59,7 @@ type State struct {
 	Devices []Device `json:"devices"`
 	// LocalName 是本机的自定义设备名（无本机 Debian 环境、Devices 里不含 local 时也供 Android 端读取），空时省略。
 	LocalName string `json:"local_name,omitempty"`
-	// BusySendMode 是回复进行中发新消息的默认行为（queue / steer），零值省略。
+	// BusySendMode 是回复进行中发新消息的默认行为（after_step / interrupt / after_turn），零值省略。
 	BusySendMode string `json:"busy_send_mode,omitempty"`
 	// Listed 是会话列表列的哪台设备，空是全部设备；Backend 是新对话开在哪台。
 	Listed  string `json:"listed"`

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
@@ -47,7 +48,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 				ic = stepIcon(*running)
 			}
 			stepLeadIcon(c, ic, running != nil && !ch.WaitingPrompt)
-			stepTitleText(c, workTitle(tools, running, c.Locale())).Grow(1)
+			stepTitleText(c, workTitle(tools, running, c.Locale(), !*open)).Grow(1)
 			ch.runningStepElapsed(c, running)
 			widget.FoldChevronProgress(c, p.Progress(), 16)
 		})
@@ -162,9 +163,15 @@ func (ch *Chat) singleStepCard(c *ui.Context, s items.Step, row int) {
 		if *open {
 			trig.Sticky().Top(ch.Top).Background(ch.surface(c)).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider)
 		}
+		headerTitle := title
+		if s.Kind == items.Thinking && s.Thinking && !*open {
+			if preview := sessionproto.ThinkingPreviewLine(s.Text); preview != "" {
+				headerTitle = preview
+			}
+		}
 		trig.Children(func() {
 			stepLeadIcon(c, stepIcon(s), s.Running() && !ch.WaitingPrompt)
-			stepTitleText(c, title).Grow(1)
+			stepTitleText(c, headerTitle).Grow(1)
 			ch.statusMark(c, s)
 			widget.FoldChevronProgress(c, p.Progress(), 16)
 		})
@@ -224,11 +231,16 @@ func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
 	ch.imageGroupRow(c, "work-images", 4, 6, all, all, 0)
 }
 
-// workTitle 是工作组标题行的字：在跑的是哪一步，或者做完了几步。
-func workTitle(tools int, running *items.Step, locale string) string {
+// workTitle 是工作组标题行的字：在跑的是哪一步，或者做完了几步；折叠态正在思考时从思考正文提取最新 1 行动态摘要。
+func workTitle(tools int, running *items.Step, locale string, collapsed bool) string {
 	switch {
 	case running != nil && running.Kind == items.Tool:
 		return locales.ChatWorkRunningStep(tools, lookOf(*running, locale).title)
+	case running != nil && running.Kind == items.Thinking && collapsed:
+		if preview := sessionproto.ThinkingPreviewLine(running.Text); preview != "" {
+			return preview
+		}
+		return locales.ChatThinking()
 	case running != nil:
 		return locales.ChatThinking()
 	case tools > 0:

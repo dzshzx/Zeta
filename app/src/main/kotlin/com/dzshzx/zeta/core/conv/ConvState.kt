@@ -280,6 +280,8 @@ data class ConvMessage(
     val images: List<ConvImage> = emptyList(),
     /** 主机上的路径。 */
     val files: List<String> = emptyList(),
+    val waitMode: String = "",
+    val canCancel: Boolean = true,
 )
 
 /** 随消息发的一张图：base64 的数据和它的 MIME 类型（helper/conv/message.go 的 Image）。 */
@@ -336,6 +338,8 @@ internal fun convMessageOf(o: JsonObject): ConvMessage =
                 )
             },
         files = o.strings("files"),
+        waitMode = o.str("wait_mode").orEmpty(),
+        canCancel = o.bool("can_cancel") != false,
     )
 
 /** 后台任务（helper/tasks/task.go 的 Task）。running、readable 两项 [BackgroundTask] 自己算，不读。 */

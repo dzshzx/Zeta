@@ -279,5 +279,6 @@
   "turnQueueWaitSwarm": "Will send after swarm finishes",
   "turnQueueWaitBackground": "Will send after background command finishes",
   "turnQueueWaitTask": "Will send after background task finishes",
-  "turnQueueWaitReply": "Will send after this reply"
+  "turnQueueWaitReply": "Will send after this reply",
+  "turnQueueWaitFullTurn": "Waiting for full reply to finish"
 }

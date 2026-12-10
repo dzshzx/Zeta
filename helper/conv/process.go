@@ -240,7 +240,7 @@ func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 // processStarted：刚起或刚接上的进程，要模型清单、斜杠命令清单，问用量，顺便问订阅额度。控制请求按顺序处理，之后发的都排在它后面。
 // carried 是它带着的累计用量，不知道时为 nil。
 func (c *Conversation) processStarted(p *process, carried *usage.Carried, compactPercent int) {
-	c.sendNow = false
+	c.stepInjectNonCancellable = false
 	c.inited = false
 	p.request(initializeRequest(), func(r controlResponse) { c.initialized(r) })
 	if !c.def().Caps().AutoCompact {
@@ -299,8 +299,8 @@ func (c *Conversation) initialized(r controlResponse) {
 		if body.CurrentPermissionMode != "" {
 			c.modes.reportedAtStart(body.CurrentPermissionMode)
 		}
-		if slices.Contains(body.Capabilities, "interrupt_send_now_v1") {
-			c.sendNow = true
+		if slices.Contains(body.Capabilities, "step_inject_non_cancellable_v1") {
+			c.stepInjectNonCancellable = true
 		}
 		if body.FastModeState != "" {
 			c.fastModeState = body.FastModeState
@@ -316,7 +316,7 @@ func (c *Conversation) initialized(r controlResponse) {
 	if r.PendingElicitationRequests != nil {
 		c.reconcilePrompts(prompt.KindElicitation, r.PendingElicitationRequests)
 	}
-	c.steerNextPending()
+	c.syncQueuedCancelability()
 	c.changed()
 }
 

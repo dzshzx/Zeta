@@ -44,6 +44,7 @@ func previewScenes(t *testing.T) []previewScene {
 		{name: "user-markdown-find", items: userMarkdownItems, find: "gradle"},
 		{name: "earlier", items: func(*testing.T) []items.Item { return longConversation("", 2) }, earlier: Earlier{Skipped: 120}},
 		{name: "earlier-loading", items: func(*testing.T) []items.Item { return longConversation("", 2) }, earlier: Earlier{Skipped: 120, Loading: true}},
+		{name: "work-thinking-preview", items: workThinkingPreviewItems},
 	}
 	for name, list := range fixtures {
 		scenes = append(scenes, previewScene{name: "helper-" + name, items: func(*testing.T) []items.Item { return list }})
@@ -100,5 +101,20 @@ func answerImageItems(t *testing.T) []items.Item {
 				[{"kind":"file","path":"/tmp/p/page-0.png"},{"kind":"file","path":"/w/out/page-4.png"}],
 				[{"kind":"remote","url":"https://example.com/ref.png"}]
 			]}}
+	]`)
+}
+
+// workThinkingPreviewItems：折叠的思考单步与多步工作卡在思考进行中展示动态单行摘要。
+func workThinkingPreviewItems(t *testing.T) []items.Item {
+	return decodeItems(t, `[
+		{"kind":"user","id":"u1","text":"帮我排查三模式忙态发送的排队状态"},
+		{"kind":"work","id":"w1","steps":[
+			{"kind":"thinking","id":"th1","text":"## **检查状态同步**\n已确认消息结构与协议字段。正在核对 Codex 与 Antigravity 的不可撤回队列交互逻辑。","running":true}
+		]},
+		{"kind":"user","id":"u2","text":"继续检查多步工作组在思考阶段的标题表现"},
+		{"kind":"work","id":"w2","steps":[
+			{"kind":"tool","id":"t1","name":"Read","input":{"file_path":"/work/project/work.go"},"status":"success","result":"package chatview"},
+			{"kind":"thinking","id":"th2","text":"Checking bridge state. Evaluating the immediate interruption path.","running":true}
+		]}
 	]`)
 }

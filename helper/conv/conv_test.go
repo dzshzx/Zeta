@@ -409,91 +409,132 @@ func TestQueueInterruptAndRecall(t *testing.T) {
 	}
 }
 
-func TestSteerWithSendNow(t *testing.T) {
-	for _, answer := range []string{"stopped", "delivering"} {
-		t.Run(answer, func(t *testing.T) {
+func TestBusySendModesUnified(t *testing.T) {
+	t.Run("steer_interrupts_and_resends_with_fresh_wire_uuid", func(t *testing.T) {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l, initLine("s1"))
+
+		// 默认档（after_step）：立即写入进程，Claude Code 保持可撤回
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话"})
+		queued, _ := h.state(1, "queued").([]any)
+		if len(queued) != 1 {
+			t.Fatalf("queued=%v", queued)
+		}
+		q0 := queued[0].(map[string]any)
+		if q0["wait_mode"] != "after_step" || q0["can_cancel"] != true {
+			t.Fatalf("Claude after_step 元数据不对：%v", q0)
+		}
+		origUsers := l.lines("user")
+		if len(origUsers) != 2 {
+			t.Fatalf("after_step 应写入进程 stdin，实际 user 数=%d", len(origUsers))
+		}
+		origWireUUID := origUsers[1]["uuid"].(string)
+
+		// 点闪电图标（conv.steer）：统一发 cancel_async_message + interrupt(cancel_queued=true)，不再发 send_now
+		h.call(1, "conv.steer", map[string]any{"conv": "a"})
+		if h.state(1, "steering") != true {
+			t.Fatal("steer 后应标记 steering=true")
+		}
+		reqs := l.lines("control_request/interrupt")
+		if len(reqs) != 1 {
+			t.Fatalf("interrupt 请求数=%d", len(reqs))
+		}
+		body := reqs[0]["request"].(map[string]any)
+		if body["send_now"] != nil || body["cancel_queued"] != true {
+			t.Fatalf("不再发 send_now，应发 cancel_queued=true：%v", reqs[0])
+		}
+		// 迟到的旧 wireUUID cancelled 回执不应误删重发中的排队消息
+		h.feed(c, l, lifecycle(origWireUUID, "cancelled"), resultOK)
+
+		got := h.texts(1)
+		if !slices.Contains(got, "notice:已打断，先处理插话") {
+			t.Fatalf("打断后应提示已打断先处理插话：%v", got)
+		}
+		if !slices.Contains(got, "user:插话") {
+			t.Fatalf("result 后应自动用新轮发出插话：%v", got)
+		}
+		afterUsers := l.lines("user")
+		if len(afterUsers) != 3 {
+			t.Fatalf("result 后应重新写入 stdin，实际 user 数=%d", len(afterUsers))
+		}
+		if afterUsers[2]["uuid"].(string) == origWireUUID {
+			t.Fatalf("重发必须使用全新 wire UUID 避免 Claude 去重：%s", origWireUUID)
+		}
+		h.feed(c, l, resultOK)
+		if h.state(1, "busy") != false {
+			t.Fatal("新一轮结束后应回到空闲")
+		}
+	})
+
+	t.Run("busy_mode_interrupt_and_legacy_steer", func(t *testing.T) {
+		for _, params := range []map[string]any{
+			{"conv": "a", "text": "直接打断", "busy_mode": "interrupt"},
+			{"conv": "a", "text": "直接打断", "steer": true},
+		} {
 			h := newHarness(t)
 			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
 			c, l := h.conv(1, "a"), h.link(0)
-			h.feed(c, l, initLine("s1", "interrupt_send_now_v1"))
-			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话"})
-			h.call(1, "conv.steer", map[string]any{"conv": "a"})
+			h.feed(c, l, initLine("s1"))
+
+			h.call(1, "conv.send", params)
+			// 未先写入 stdin，直接发 interrupt(cancel_queued=true)
+			if n := len(l.lines("user")); n != 1 {
+				t.Fatalf("interrupt 模式在旧轮结束前不应提前写入 stdin，实际 %d", n)
+			}
 			reqs := l.lines("control_request/interrupt")
-			req := reqs[len(reqs)-1]
-			body := req["request"].(map[string]any)
-			if body["send_now"] != true || body["message_uuid"] == nil {
-				t.Fatalf("插话的请求：%v", req)
+			if len(reqs) != 1 || reqs[0]["request"].(map[string]any)["cancel_queued"] != true {
+				t.Fatalf("应发 1 次 cancel_queued=true 的 interrupt：%v", reqs)
 			}
-			h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+req["request_id"].(string)+
-				`","response":{"send_now":"`+answer+`"}}}`)
-			// 停下这一轮时先以 result 收尾、排队的消息再另起一轮；挪到后台时消息先并进这一轮
-			if answer == "stopped" {
-				h.feed(c, l, resultOK, lifecycle(body["message_uuid"].(string), "started"))
-			} else {
-				h.feed(c, l, lifecycle(body["message_uuid"].(string), "started"), resultOK)
+			h.feed(c, l, resultOK)
+			if n := len(l.lines("user")); n != 2 {
+				t.Fatalf("旧轮 result 后应自动写入新消息开启新一轮，实际 %d", n)
 			}
-			got := h.texts(1)
-			stopped := slices.Contains(got, "notice:已打断，先处理插话")
-			if stopped != (answer == "stopped") {
-				t.Fatalf("应答 %s 后的条目：%v", answer, got)
-			}
-		})
-	}
-}
+		}
+	})
 
-func TestSendWithAutoSteer(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1", "interrupt_send_now_v1"))
+	t.Run("busy_mode_after_turn_holds_and_cancels_locally", func(t *testing.T) {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l, initLine("s1", "step_inject_non_cancellable_v1"))
 
-	// 不带 steer 时只排队，不发 interrupt
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "先排队"})
-	if reqs := l.lines("control_request/interrupt"); len(reqs) != 0 {
-		t.Fatalf("未带 steer 不应触发插话：%v", reqs)
-	}
+		// 即使引擎声明了 step_inject_non_cancellable_v1，after_turn 暂扣在会话层仍 100% 可撤回
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "等整轮完", "busy_mode": "after_turn"})
+		if n := len(l.lines("user")); n != 1 {
+			t.Fatalf("after_turn 在整轮结束前不应写入进程 stdin，实际 %d", n)
+		}
+		queued := h.state(1, "queued").([]any)
+		q0 := queued[0].(map[string]any)
+		if q0["wait_mode"] != "after_turn" || q0["can_cancel"] != true {
+			t.Fatalf("after_turn 元数据不对：%v", q0)
+		}
+		// 撤回直接本地生效，不发 cancel_async_message
+		h.call(1, "conv.cancel", map[string]any{"conv": "a", "uuid": q0["uuid"], "recall": true})
+		if len(l.lines("control_request/cancel_async_message")) != 0 {
+			t.Fatal("本地暂扣消息撤回不应发 cancel_async_message")
+		}
+		if v := h.call(1, "conv.take_recalled", map[string]any{"conv": "a"}); v.(*messageView).Text != "等整轮完" {
+			t.Fatalf("撤回内容不对：%v", v)
+		}
 
-	// 带 steer 时发出后立刻触发针对该条消息的 send_now 插话
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "直接插话", "steer": true})
-	reqs := l.lines("control_request/interrupt")
-	if len(reqs) != 1 {
-		t.Fatalf("带 steer 应触发 1 次插话，实际 %d：%v", len(reqs), reqs)
-	}
-	body := reqs[0]["request"].(map[string]any)
-	if body["send_now"] != true || body["message_uuid"] == nil {
-		t.Fatalf("插话请求缺少 send_now 或 message_uuid：%v", reqs[0])
-	}
-}
-
-func TestSendWithAutoSteerWaitsForInit(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
-	c, l := h.conv(1, "a"), h.link(0)
-
-	// 冷启动 initialize 尚未返回时，发带 steer 的消息不应误降级为普通 interrupt。
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话", "steer": true})
-	if reqs := l.lines("control_request/interrupt"); len(reqs) != 0 {
-		t.Fatalf("initialize 返回前不应提前发 interrupt：%v", reqs)
-	}
-
-	// initialize 返回带 interrupt_send_now_v1 后，应自动补发 send_now 插话。
-	initReqs := l.lines("control_request/initialize")
-	if len(initReqs) == 0 {
-		t.Fatal("missing initialize control_request")
-	}
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqs[0]["request_id"].(string)+
-		`","response":{"capabilities":["interrupt_send_now_v1"]}}}`)
-	reqs := l.lines("control_request/interrupt")
-	if len(reqs) != 1 {
-		t.Fatalf("initialize 后应自动触发 1 次插话，实际 %d：%v", len(reqs), reqs)
-	}
-	body := reqs[0]["request"].(map[string]any)
-	if body["send_now"] != true {
-		t.Fatalf("initialize 后应走 send_now 插话，实际：%v", reqs[0])
-	}
+		// 再发一条 after_turn，不撤回，等 result 后自动发出
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "整轮后发", "busy_mode": "after_turn"})
+		if n := len(l.lines("user")); n != 1 {
+			t.Fatalf("未收 result 前不应发出，实际 %d", n)
+		}
+		h.feed(c, l, resultOK)
+		if n := len(l.lines("user")); n != 2 {
+			t.Fatalf("收到 result 后应自动发出，实际 %d", n)
+		}
+		if !slices.Contains(h.texts(1), "user:整轮后发") {
+			t.Fatalf("新轮气泡未入流：%v", h.texts(1))
+		}
+	})
 }
 
 func TestPermissionPrompt(t *testing.T) {

@@ -494,12 +494,12 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	if e.Capabilities != nil {
-		c.sendNow = slices.Contains(e.Capabilities, "interrupt_send_now_v1")
+		c.stepInjectNonCancellable = slices.Contains(e.Capabilities, "step_inject_non_cancellable_v1")
 	}
 	if !c.inited {
 		c.inited = true
-		c.steerNextPending()
 	}
+	c.syncQueuedCancelability()
 	// 每一轮开头都有 init。闲着时来的是 Claude Code 自己起的一轮：后台任务跑完（或后台子代理交回结果）后
 	// 它会接着处理，这一轮没有 Zeta 发的消息，也没有 command_lifecycle，同样以 result 结束。
 	// 交回去只进上下文的 ! 命令那一行也有一个 init（带它的 uuid），它不算一轮
@@ -561,7 +561,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		}
 		return false
 	}
-	i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.uuid == id })
+	i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.sendUUID() == id })
 	switch {
 	case lf.StartsTurn(false):
 		c.startTurn()
@@ -571,7 +571,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
 		delete(c.recalling, id)
-		c.clearSteeringIfDone(id)
+		c.clearSteeringIfDone(m.uuid)
 		m.item = c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
 		if c.session == "" {
 			c.unopened = append(c.unopened, m)
@@ -587,7 +587,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 			delete(c.recalling, id)
 			c.recalled = merge(c.recalled, m)
 		}
-		c.clearSteeringIfDone(id)
+		c.clearSteeringIfDone(m.uuid)
 		if !c.turnActive && len(c.queued) == 0 && len(c.shellCommands) == 0 && c.busy {
 			c.finishShell()
 		}
@@ -599,7 +599,6 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 func (c *Conversation) clearSteeringIfDone(id string) {
 	if len(c.queued) == 0 || id == c.steeringUUID {
 		c.steeringUUID = ""
-		c.steerNextPending()
 	}
 }
 
@@ -639,9 +638,15 @@ func (c *Conversation) onlyContextNotes(ids []string) bool {
 	return len(ids) > 0 && !slices.ContainsFunc(ids, func(id string) bool { return !c.contextNotes[id] })
 }
 
-// finishShell：! 命令做完了。它没有 result，做完且没有排队或进行中的模型轮时结束忙态。
+// finishShell：! 命令做完了。它没有 result，做完且没有排队或进行中的模型轮时结束忙态；若有暂扣排队消息则立即启动下一轮。
 func (c *Conversation) finishShell() {
-	if len(c.queued) > 0 || c.turnActive {
+	if c.turnActive {
+		return
+	}
+	if len(c.queued) > 0 {
+		if !c.queued[0].delivered {
+			c.startNextQueuedTurn()
+		}
 		return
 	}
 	c.busy = false
@@ -679,7 +684,17 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 		c.consumeUnopened(false)
 	}
 	stopped := c.interruptRequested
+	steered := c.interruptRequested && c.steeringUUID != ""
 	c.interruptRequested = false
+	c.steeringUUID = ""
+	if stopped && !steered && len(c.queued) > 0 {
+		// 停止当前轮时，尚未收到 cancelled 回执的残留排队消息一并退回输入框
+		for _, m := range c.queued {
+			c.recalled = merge(c.recalled, m)
+		}
+		c.queued = nil
+		clear(c.recalling)
+	}
 	// 插话会并进同一轮、只出一个 result，所以不按发出的条数算
 	if len(c.queued) == 0 {
 		switch {
@@ -690,6 +705,8 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 		default:
 			c.endTurn(outcomeDone)
 		}
+	} else if !c.queued[0].delivered {
+		c.startNextQueuedTurn()
 	}
 	c.swarm.refresh()
 	c.agentTree.refreshAsync()

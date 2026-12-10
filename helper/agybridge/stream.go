@@ -227,7 +227,7 @@ func (b *bridge) ensureActiveStreamLocked() *turnStream {
 	if b.curStream != nil {
 		return b.curStream
 	}
-	if b.activeTurn != nil {
+	if b.activeTurn != nil || b.inFlightTurns > 0 {
 		return nil
 	}
 	return b.startOutOfTurnStreamLocked()
@@ -241,6 +241,9 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	ts := b.ensureActiveStreamLocked()
 	if ts == nil {
 		return
+	}
+	if b.stepInjectHandedOff && b.curStream != nil && !b.curStream.hasRunningTool() && len(b.pendingStepSteers) > 0 {
+		b.flushPendingStepSteersLocked()
 	}
 	if kind == "text" {
 		ts.waitingAfterText = true
@@ -280,6 +283,9 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	ts := b.ensureActiveStreamLocked()
 	if ts == nil {
 		return
+	}
+	if b.stepInjectHandedOff && b.curStream != nil && !b.curStream.hasRunningTool() && len(b.pendingStepSteers) > 0 {
+		b.flushPendingStepSteersLocked()
 	}
 	ts.waitingAfterText = false
 	ts.waitingAfterSwarmWait = false
@@ -333,6 +339,9 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		b.reviveSubagentOnSendMessage(callID, tr)
 	}
 	ts.AdvanceMsg()
+	if !ts.hasRunningTool() && len(b.pendingStepSteers) > 0 {
+		b.flushPendingStepSteersLocked()
+	}
 }
 
 func (b *bridge) emitBackgroundTasksChanged() {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -59,6 +60,9 @@ func isProminentTurnKind(k TurnActivityKind) bool {
 func (s State) TurnActivity(list []items.Item, locale string) TurnActivity {
 	act := s.computeTurnActivity(list, locale)
 	act.Prominent = isProminentTurnKind(act.Kind)
+	if s.Busy && len(s.Queued) > 0 && s.Queued[0].WaitMode == string(sessionproto.BusySendAfterTurn) {
+		act.QueueNote = locales.In(locale).TurnQueueWaitFullTurn()
+	}
 	return act
 }
 

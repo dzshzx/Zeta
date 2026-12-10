@@ -130,3 +130,70 @@ func clipRunes(s string, limit int) string {
 	}
 	return s
 }
+
+const (
+	thinkingPreviewMinLineRunes     = 12
+	thinkingPreviewMinSentenceRunes = 16
+)
+
+// ThinkingPreviewLine 从流式思考正文中提取适合折叠卡片标题行展示的最新 1 行语义摘要。
+// 先逐行剥离 Markdown 标记并做最小长度滞回（避免刚起新行闪烁几个字），再在长段落中取最新一句。
+func ThinkingPreviewLine(text string) string {
+	var lines []string
+	for raw := range strings.SplitSeq(text, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			continue
+		}
+		line = stripPreviewLinePrefix(line)
+		if line == "" || isPreviewDivider(line) {
+			continue
+		}
+		line = cleanPreviewInline(line)
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	chosen := lines[len(lines)-1]
+	if len(lines) >= 2 && utf8.RuneCountInString(chosen) < thinkingPreviewMinLineRunes {
+		chosen = lines[len(lines)-2]
+	}
+	return latestThinkingSentence(chosen)
+}
+
+func latestThinkingSentence(line string) string {
+	var parts []string
+	start := 0
+	for i := 0; i < len(line); {
+		r, size := utf8.DecodeRuneInString(line[i:])
+		end := i + size
+		isCJKTerm := r == '。' || r == '！' || r == '？'
+		isASCIITerm := (r == '.' || r == '!' || r == '?') && end < len(line) && (line[end] == ' ' || line[end] == '\t')
+		if isCJKTerm || isASCIITerm {
+			if seg := strings.TrimSpace(line[start:end]); seg != "" {
+				parts = append(parts, seg)
+			}
+			start = end
+			for start < len(line) && (line[start] == ' ' || line[start] == '\t') {
+				start++
+			}
+			i = start
+			continue
+		}
+		i = end
+	}
+	if tail := strings.TrimSpace(line[start:]); tail != "" {
+		parts = append(parts, tail)
+	}
+	if len(parts) == 0 {
+		return line
+	}
+	last := parts[len(parts)-1]
+	if len(parts) >= 2 && utf8.RuneCountInString(last) < thinkingPreviewMinSentenceRunes {
+		return parts[len(parts)-2]
+	}
+	return last
+}

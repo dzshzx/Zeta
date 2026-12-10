@@ -18,7 +18,7 @@ var (
 )
 
 // Message 是 conv.send 的参数。Mode、AllowAll、Rules 是后台运行（定时任务、通知触发）这一条用的权限模式、全部放行开关和叠加的规则，用户自己发的不带。
-// Steer 为真且当前正在回复时，发出后立即插话。
+// BusyMode 指定回答进行中发新消息的时机（after_step / interrupt / after_turn）；旧版 Steer 为真且 BusyMode 为空时按 interrupt 处理。
 type Message struct {
 	Text     string          `json:"text"`
 	Images   []Image         `json:"images"`
@@ -26,7 +26,22 @@ type Message struct {
 	Mode     string          `json:"mode"`
 	AllowAll bool            `json:"allow_all,omitempty"`
 	Rules    json.RawMessage `json:"rules"`
+	BusyMode string          `json:"busy_mode,omitempty"`
 	Steer    bool            `json:"steer,omitempty"`
+}
+
+func (m Message) resolvedBusyMode() sessionproto.BusySendMode {
+	if strings.TrimSpace(m.BusyMode) != "" {
+		return sessionproto.ParseBusySendMode(m.BusyMode)
+	}
+	if m.Steer {
+		return sessionproto.BusySendInterrupt
+	}
+	return sessionproto.BusySendAfterStep
+}
+
+func isClearCommand(text string, images []Image, files []string) bool {
+	return strings.TrimSpace(text) == "/clear" && len(images) == 0 && len(files) == 0
 }
 
 // empty：没有字（只有空白也算没有）、没有图、没有文件。
@@ -71,12 +86,36 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		return nil
 	}
 	wasBusy := c.busy
-	out := c.stage(text, m.Images, m.Files)
-	c.deliver(p, out)
-	if wasBusy && m.Steer && !c.forkPending() {
-		out.steer = true
-		if c.inited {
-			c.steerMessage(out.uuid)
+	busyMode := m.resolvedBusyMode()
+	clearCmd := isClearCommand(text, m.Images, m.Files)
+	if wasBusy && clearCmd {
+		// /clear 覆盖此前暂扣在会话层、尚未写入进程的排队消息
+		c.dropHeldQueued()
+		busyMode = sessionproto.BusySendAfterStep
+	}
+	out := c.stage(text, m.Images, m.Files, busyMode)
+	if !wasBusy {
+		out.delivered = true
+		c.deliver(p, out)
+	} else {
+		switch {
+		case clearCmd:
+			out.delivered = true
+			out.canCancel = true
+			c.deliver(p, out)
+		case busyMode == sessionproto.BusySendAfterTurn:
+			// 暂扣在会话层，等整轮回复彻底结束（收到 result）再发
+		case busyMode == sessionproto.BusySendInterrupt:
+			if !c.forkPending() {
+				c.interruptAndResume()
+			}
+		default: // sessionproto.BusySendAfterStep
+			if !c.forkPending() && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out) {
+				out.delivered = true
+				out.canCancel = !c.isStepInjectNonCancellable()
+				c.deliver(p, out)
+				c.changed()
+			}
 		}
 	}
 	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
@@ -168,9 +207,16 @@ func (c *Conversation) addControlError(action, detail string) {
 	c.r.AddNotice(msg, true)
 }
 
-// stage：一条要发的消息先进列表（回答进行中时进排队，等 Claude Code 真正取走才进列表）。
-func (c *Conversation) stage(text string, images []Image, files []string) *outgoing {
-	m := &outgoing{uuid: newUUID(), text: text, images: orderImages(images, files), files: files}
+// stage：一条要发的消息先进列表（回答进行中时进排队，等消费时机到达再进列表）。
+func (c *Conversation) stage(text string, images []Image, files []string, waitMode sessionproto.BusySendMode) *outgoing {
+	m := &outgoing{
+		uuid:      newUUID(),
+		text:      text,
+		images:    orderImages(images, files),
+		files:     files,
+		waitMode:  waitMode,
+		canCancel: true,
+	}
 	if c.busy {
 		c.queued = append(c.queued, m)
 	} else {
@@ -185,6 +231,28 @@ func (c *Conversation) stage(text string, images []Image, files []string) *outgo
 	}
 	c.changed()
 	return m
+}
+
+func (c *Conversation) hasHeldQueuedBefore(target *outgoing) bool {
+	for _, m := range c.queued {
+		if m == target {
+			return false
+		}
+		if !m.delivered {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Conversation) dropHeldQueued() {
+	kept := c.queued[:0]
+	for _, m := range c.queued {
+		if m.delivered {
+			kept = append(kept, m)
+		}
+	}
+	c.queued = kept
 }
 
 func (c *Conversation) transmit(p *process, m *outgoing) {
@@ -236,9 +304,19 @@ func (c *Conversation) interrupt() {
 	if p == nil || !c.busy || c.rewind != nil {
 		return
 	}
+	kept := c.queued[:0]
 	for _, m := range c.queued {
-		c.cancelQueued(m.uuid, true)
+		if !m.delivered {
+			c.recalled = merge(c.recalled, m)
+			continue
+		}
+		kept = append(kept, m)
+		c.recalling[m.sendUUID()] = true
+		if m.canCancel {
+			p.request(control("cancel_async_message", "message_uuid", m.sendUUID()), nil)
+		}
 	}
+	c.queued = kept
 	c.steeringUUID = ""
 	c.interruptRequested = true
 	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
@@ -253,65 +331,90 @@ func (c *Conversation) cancelPhone() {
 	}
 }
 
-// steer 立即插话，同终端里排队提示上的 send now：排队的消息马上交给 Claude Code，不必等手上的工具跑完。
-// Claude Code 认 send_now 时由它决定怎么交：正在跑的工具能挪到后台就挪走，消息并进这一轮，这一轮不停（delivering）；
-// 挪不了就停下这一轮，排队的消息接着开始（stopped、interrupted），这时才提示「已打断」。不认的只能发普通的 interrupt。
+// steer 立即打断当前轮并在收到本轮 result 后以排队消息自动开启下一轮（三引擎统一路径）。
 func (c *Conversation) steer() {
-	if len(c.queued) == 0 {
-		return
-	}
-	c.steerMessage(c.queued[0].uuid)
+	c.interruptAndResume()
 }
 
-func (c *Conversation) steerNextPending() {
-	if !c.inited || !c.busy || c.steeringUUID != "" {
-		return
+// isStepInjectNonCancellable 报告当前引擎在单步插话递入子进程后是否不可单条撤回/删除。
+// initialize / system/init 到达后以能力声明为准，到达前按引擎类型给出一致默认值。
+func (c *Conversation) isStepInjectNonCancellable() bool {
+	if c.inited {
+		return c.stepInjectNonCancellable
 	}
+	return c.harness == "codex" || c.harness == "agy"
+}
+
+// syncQueuedCancelability 在 initialize / system/init 确定引擎能力后，同步更新已投递排队项的 canCancel。
+func (c *Conversation) syncQueuedCancelability() {
+	nonCancel := c.stepInjectNonCancellable
+	changed := false
 	for _, m := range c.queued {
-		if m.steer {
-			c.steerMessage(m.uuid)
-			return
+		if m.delivered && m.waitMode == sessionproto.BusySendAfterStep && m.canCancel == nonCancel {
+			m.canCancel = !nonCancel
+			changed = true
 		}
+	}
+	if changed {
+		c.changed()
 	}
 }
 
-func (c *Conversation) steerMessage(targetUUID string) {
+// interruptAndResume 统一三家引擎的「立即打断并发送」：
+// 撤回/作废所有已提前写入子进程 stdin 的排队消息并换新线协议 UUID，发 interrupt(cancel_queued=true) 中断当前轮，
+// 等当前轮 result 到达后由 handleResult 统一调用 startNextQueuedTurn 以新轮发出。
+func (c *Conversation) interruptAndResume() {
 	p := c.proc
-	if p == nil || !c.busy || targetUUID == "" || c.steeringUUID != "" {
+	if p == nil || !c.busy || len(c.queued) == 0 || c.steeringUUID != "" {
 		return
 	}
-	idx := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.uuid == targetUUID })
-	if idx < 0 {
-		return
+	c.steeringUUID = c.queued[0].uuid
+	c.stopForSteer()
+	for _, m := range c.queued {
+		if !m.delivered {
+			continue
+		}
+		oldWire := m.sendUUID()
+		if m.canCancel {
+			p.request(control("cancel_async_message", "message_uuid", oldWire), nil)
+		}
+		m.delivered = false
+		m.canCancel = true
+		m.wireUUID = newUUID()
 	}
-	c.queued[idx].steer = false
-	c.steeringUUID = targetUUID
+	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
 	c.changed()
-	if !c.sendNow {
-		c.stopForSteer()
-		p.request(control("interrupt"), nil)
+}
+
+// startNextQueuedTurn 在上一轮彻底结束后，从 c.queued 取出队头尚未投递的消息开启新一轮，
+// 并顺带投递紧随其后、同样允许单步插入的 after_step 排队消息。
+func (c *Conversation) startNextQueuedTurn() {
+	p := c.proc
+	if p == nil || len(c.queued) == 0 || c.queued[0].delivered {
 		return
 	}
-	body := control("interrupt", "send_now", true, "message_uuid", targetUUID)
-	p.request(body, func(r controlResponse) {
-		var answer struct {
-			SendNow string `json:"send_now"`
-		}
-		_ = json.Unmarshal(r.Response, &answer)
-		switch answer.SendNow {
-		case "delivering":
-		case "stopped", "interrupted":
-			if c.busy {
-				c.stopForSteer()
+	head := c.queued[0]
+	c.queued = c.queued[1:]
+	head.delivered = true
+	head.canCancel = true
+	head.item = c.r.AddUser(head.text, head.inlineImages(), head.files, head.uuid)
+	c.startTurn()
+	c.deliver(p, head)
+
+	if !isClearCommand(head.text, head.images, head.files) {
+		for _, m := range c.queued {
+			if m.delivered {
+				continue
 			}
-		default: // nothing_waiting（已经开始了，或已被撤回）、出错
-			if c.steeringUUID == targetUUID {
-				c.steeringUUID = ""
-				c.steerNextPending()
+			if m.waitMode != sessionproto.BusySendAfterStep {
+				break
 			}
+			m.delivered = true
+			m.canCancel = !c.isStepInjectNonCancellable()
+			c.deliver(p, m)
 		}
-		c.changed()
-	})
+	}
+	c.changed()
 }
 
 // stopForSteer：插话停下了这一轮，以「已打断，先处理插话」收尾；等着的确认和手机操作一并作废。
@@ -321,15 +424,36 @@ func (c *Conversation) stopForSteer() {
 	c.dismissPrompts()
 }
 
-// cancelQueued 撤回一条排队的消息；recall 时放回输入框，否则丢掉。已被取走的撤不回，照常出现在列表里。
+// cancelQueued 撤回一条排队的消息；recall 时放回输入框，否则丢掉。
+// 未写入子进程的消息直接本地撤回；已递入不可撤回子进程（Codex / Antigravity 单步等待）的消息拒绝撤回。
 func (c *Conversation) cancelQueued(id string, recall bool) {
-	if c.proc == nil || !slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.uuid == id }) {
+	i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.uuid == id })
+	if i < 0 {
 		return
 	}
-	if recall {
-		c.recalling[id] = true
+	m := c.queued[i]
+	if !m.delivered {
+		c.queued = slices.Delete(c.queued, i, i+1)
+		if recall {
+			c.recalled = merge(c.recalled, m)
+		}
+		if len(c.queued) == 0 {
+			c.steeringUUID = ""
+		}
+		if !c.turnActive && len(c.queued) == 0 && len(c.shellCommands) == 0 && c.busy {
+			c.finishShell()
+		}
+		c.changed()
+		return
 	}
-	c.proc.request(control("cancel_async_message", "message_uuid", id), nil)
+	if !m.canCancel || c.proc == nil {
+		return
+	}
+	wireID := m.sendUUID()
+	if recall {
+		c.recalling[wireID] = true
+	}
+	c.proc.request(control("cancel_async_message", "message_uuid", wireID), nil)
 }
 
 // takeRecalled：输入框取走了撤回的消息。

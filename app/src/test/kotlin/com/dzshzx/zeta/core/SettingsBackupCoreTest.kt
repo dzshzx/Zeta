@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.BusySendModes
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.settings.SettingsBackup
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -90,5 +93,78 @@ class SettingsBackupCoreTest {
             ),
             skippedKeys,
         )
+    }
+
+    @Test
+    fun busySendModeBackupAcceptsThreeModesAndLegacyAliases() {
+        fun parseMode(rawJsonValue: String): ParsedBackup.Valid {
+            val raw =
+                """
+                {
+                  "format": "zeta-settings",
+                  "version": 1,
+                  "settings": { "busySendMode": $rawJsonValue }
+                }
+                """
+                    .trimIndent()
+            return SettingsBackupCore.parse(raw) as ParsedBackup.Valid
+        }
+
+        // 新 3 档与旧别名 queue/steer 均规整通过
+        assertEquals(
+            JsonPrimitive(BusySendModes.AFTER_STEP),
+            parseMode(""""after_step"""").values["busySendMode"],
+        )
+        assertEquals(
+            JsonPrimitive(BusySendModes.AFTER_STEP),
+            parseMode(""""queue"""").values["busySendMode"],
+        )
+        assertEquals(
+            JsonPrimitive(BusySendModes.INTERRUPT),
+            parseMode(""""interrupt"""").values["busySendMode"],
+        )
+        assertEquals(
+            JsonPrimitive(BusySendModes.INTERRUPT),
+            parseMode(""""steer"""").values["busySendMode"],
+        )
+        assertEquals(
+            JsonPrimitive(BusySendModes.AFTER_TURN),
+            parseMode(""""after_turn"""").values["busySendMode"],
+        )
+
+        // 旧别名 queue 与当前默认 after_step 比对时视为无变化
+        val legacyQueue = parseMode(""""queue"""")
+        val queuePlan = SettingsBackupCore.plan(legacyQueue, mapOf("busySendMode" to "after_step"))
+        assertEquals(listOf("busySendMode"), queuePlan.unchangedKeys)
+        assertTrue(queuePlan.changes.isEmpty())
+
+        // 旧别名 steer 与当前默认比对时产生变为 interrupt 的变更
+        val legacySteer = parseMode(""""steer"""")
+        val steerPlan = SettingsBackupCore.plan(legacySteer, mapOf("busySendMode" to "after_step"))
+        assertEquals(
+            mapOf("busySendMode" to BusySendModes.INTERRUPT),
+            SettingsBackupCore.writes(legacySteer, steerPlan),
+        )
+
+        // 未知文本与非字符串被跳过
+        assertEquals(setOf("busySendMode"), parseMode(""""bogus"""").skipped.map { it.key }.toSet())
+        assertEquals(setOf("busySendMode"), parseMode("123").skipped.map { it.key }.toSet())
+
+        // 界面适配层展示文案覆盖全部 3 档
+        val item = SettingsBackup.items.first { it.key == "busySendMode" }
+        assertEquals(
+            Strings.settingsBusySendAfterStep(),
+            item.show(JsonPrimitive(BusySendModes.AFTER_STEP)),
+        )
+        assertEquals(
+            Strings.settingsBusySendInterrupt(),
+            item.show(JsonPrimitive(BusySendModes.INTERRUPT)),
+        )
+        assertEquals(
+            Strings.settingsBusySendAfterTurn(),
+            item.show(JsonPrimitive(BusySendModes.AFTER_TURN)),
+        )
+        assertEquals(Strings.settingsBusySendAfterStep(), item.show(JsonPrimitive("queue")))
+        assertEquals(Strings.settingsBusySendInterrupt(), item.show(JsonPrimitive("steer")))
     }
 }

@@ -1,13 +1,45 @@
 package chatpage
 
 import (
+	"fmt"
 	"image"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/i18n"
 )
+
+func init() {
+	setupQueuedWork := func(t *testing.T, f *chatFixture, queuedJSON string) {
+		f.newChat(t)
+		started := now.Add(-6 * time.Second).UnixMilli()
+		f.pushItems(fmt.Sprintf(`[{"kind":"user","id":"u1","text":"修一下排队和思考预览"},`+
+			`{"kind":"work","id":"w1","steps":[`+
+			`{"kind":"tool","id":"t1","name":"read_file","icon":"file","title":"读取 work.go","status":"success"},`+
+			`{"kind":"tool","id":"t2","name":"run_command","icon":"terminal","title":"go test ./windows/...","status":"running","started_at":%d}`+
+			`]}]`, started))
+		f.push(`"busy":true,"queued":` + queuedJSON)
+	}
+	chatScenes["queue-strip-after-step"] = func(t *testing.T, f *chatFixture) {
+		setupQueuedWork(t, f, `[{"uuid":"q-step","text":"先检查回归用例覆盖率","images":[],"files":[],"wait_mode":"after_step","can_cancel":true}]`)
+	}
+	chatScenes["queue-strip-non-cancellable"] = func(t *testing.T, f *chatFixture) {
+		setupQueuedWork(t, f, `[{"uuid":"q-nc","text":"优先修并发竞态问题","images":[],"files":[],"wait_mode":"after_step","can_cancel":false}]`)
+	}
+	chatScenes["queue-strip-after-turn"] = func(t *testing.T, f *chatFixture) {
+		f.newChat(t)
+		for _, name := range []string{"turn", "permission", "permission-answered"} {
+			f.replay(name)
+		}
+		lines := hubtest.Recorded("queued", "w1")
+		for _, line := range lines[:len(lines)-1] {
+			f.link().Push(line)
+		}
+		f.push(`"busy":true,"queued":[{"uuid":"q-turn","text":"整轮完成后再补充基准测试","images":[],"files":[],"wait_mode":"after_turn","can_cancel":true}]`)
+	}
+}
 
 // previewCoreLang 是摆预览场景时假核心出字用的语言（核心按客户端的语言写好的字，比如 MCP 面板的小字），
 // 和这次要画的样子一致；不画预览时为空，即源语言。

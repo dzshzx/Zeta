@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -39,7 +40,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val Whitespace = Regex("\\s+")
 
-/** 输入卡片正上方的排队条（交互照 Eta 的 AgentChatQueueStrip）： 点正文撤回到输入框接着改，⚡ 立即插话，× 删掉。多条时默认只露第一条，点计数展开。 */
+/**
+ * 输入卡片正上方的排队条（交互照 Eta 的 AgentChatQueueStrip）： 可撤回的条目点正文撤回到输入框接着改、× 删掉，不可撤回的已注入条目仅留 ⚡
+ * 立即打断并发送。多条时默认只露第一条，点计数展开。
+ */
 @Composable
 fun QueueStrip(
     queued: List<ConvMessage>,
@@ -59,16 +63,7 @@ fun QueueStrip(
     ChatStrip(
         modifier = modifier,
         below = {
-            if (note != null) {
-                Text(
-                    text = note,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 14.dp, end = 12.dp, bottom = 6.dp),
-                )
-            }
+            QueueWaitNote(note)
             ChatStripList(expanded && multiple, maxHeight = 148.dp) {
                 queued.forEachIndexed { index, message ->
                     ChatStripDivider()
@@ -77,21 +72,61 @@ fun QueueStrip(
             }
         },
     ) {
-        QueueTitle(queued.size, steering, expanded) { expanded = !expanded }
-        if (!expanded) {
-            Spacer(Modifier.width(6.dp))
-            Preview(
-                queued.first(),
-                onClick = { onRecall(queued.first()) },
-                modifier = Modifier.weight(1f),
-            )
-            Actions(steering, onSteer = onSteer, onRemove = { onRemove(queued.first()) })
-        } else {
-            Spacer(Modifier.weight(1f))
-            // 插话会让排队的消息依次开始，所以只放在标题行上，不分条
-            if (!steering)
-                ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
-        }
+        QueueStripHeader(
+            count = queued.size,
+            head = queued.first(),
+            steering = steering,
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+            onSteer = onSteer,
+            onRecall = onRecall,
+            onRemove = onRemove,
+        )
+    }
+}
+
+@Composable
+private fun QueueWaitNote(note: String?) {
+    if (note == null) return
+    Text(
+        text = note,
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 14.dp, end = 12.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun RowScope.QueueStripHeader(
+    count: Int,
+    head: ConvMessage,
+    steering: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSteer: () -> Unit,
+    onRecall: (ConvMessage) -> Unit,
+    onRemove: (ConvMessage) -> Unit,
+) {
+    QueueTitle(count, steering, expanded, onToggle)
+    if (!expanded) {
+        Spacer(Modifier.width(6.dp))
+        Preview(
+            head,
+            onClick = if (head.canCancel) ({ onRecall(head) }) else null,
+            modifier = Modifier.weight(1f),
+        )
+        Actions(
+            steering = steering,
+            canCancel = head.canCancel,
+            onSteer = onSteer,
+            onRemove = { onRemove(head) },
+        )
+    } else {
+        Spacer(Modifier.weight(1f))
+        // 插话会让排队的消息依次开始，所以只放在标题行上，不分条
+        if (!steering) ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
     }
 }
 
@@ -126,7 +161,7 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
     }
 }
 
-/** 展开后的一条排队消息：序号、正文（点整行撤回到输入框）和删除键。 */
+/** 展开后的一条排队消息：序号、正文（可撤回时点整行撤回到输入框）和可撤回时的删除键。 */
 @Composable
 private fun QueuedRow(
     index: Int,
@@ -143,26 +178,42 @@ private fun QueuedRow(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         },
-        onClick = { onRecall(message) },
-        onClickLabel = Strings.chatRecallToInput(),
-        trailing = {
-            ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatRemoveQueued()) {
-                onRemove(message)
-            }
-        },
+        onClick = if (message.canCancel) ({ onRecall(message) }) else null,
+        onClickLabel = if (message.canCancel) Strings.chatRecallToInput() else null,
+        trailing =
+            if (message.canCancel) {
+                {
+                    ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatRemoveQueued()) {
+                        onRemove(message)
+                    }
+                }
+            } else {
+                null
+            },
     ) { style ->
         PreviewText(message, style)
     }
 }
 
-/** 标题行上第一条排队消息的预览，点了撤回到输入框。 */
+/** 标题行上第一条排队消息的预览，可撤回时点了撤回到输入框。 */
 @Composable
-private fun Preview(message: ConvMessage, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun Preview(
+    message: ConvMessage,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier =
             modifier
                 .clip(SquircleShape(ZetaCorner.Control))
-                .clickable(onClickLabel = Strings.chatRecallToInput(), onClick = onClick)
+                .then(
+                    if (onClick != null)
+                        Modifier.clickable(
+                            onClickLabel = Strings.chatRecallToInput(),
+                            onClick = onClick,
+                        )
+                    else Modifier,
+                )
                 .padding(horizontal = 4.dp, vertical = 5.dp),
     ) {
         PreviewText(message, MiuixTheme.textStyles.body2)
@@ -206,9 +257,20 @@ private fun PreviewText(message: ConvMessage, style: TextStyle) {
 }
 
 @Composable
-private fun Actions(steering: Boolean, onSteer: () -> Unit, onRemove: () -> Unit) {
+private fun Actions(
+    steering: Boolean,
+    canCancel: Boolean,
+    onSteer: () -> Unit,
+    onRemove: () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (!steering) ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
-        ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatRemoveQueued(), onClick = onRemove)
+        if (canCancel) {
+            ChatStripAction(
+                MiuixSymbolIcons.Close1,
+                Strings.chatRemoveQueued(),
+                onClick = onRemove,
+            )
+        }
     }
 }

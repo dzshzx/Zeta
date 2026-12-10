@@ -146,6 +146,49 @@ func TestPrefs(t *testing.T) {
 	}
 }
 
+func TestBusySendModePrefsAndDelta(t *testing.T) {
+	c, _ := newCore(t)
+	dc := newDeltaClient(t, c)
+	if dc.state.BusySendMode != string(settings.BusySendAfterStep) {
+		t.Fatalf("initial BusySendMode = %q, want %q", dc.state.BusySendMode, settings.BusySendAfterStep)
+	}
+	if got := call[Prefs](t, c, "prefs", nil).BusySendMode; got != string(settings.BusySendAfterStep) {
+		t.Fatalf("prefs BusySendMode = %q, want %q", got, settings.BusySendAfterStep)
+	}
+
+	// 支持 3 档与历史值（"queue" -> "after_step"，"steer" -> "interrupt"）归整，并经 state.delta 增量下发。
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"steer", string(settings.BusySendInterrupt)},
+		{"after_turn", string(settings.BusySendAfterTurn)},
+		{"queue", string(settings.BusySendAfterStep)},
+		{"interrupt", string(settings.BusySendInterrupt)},
+		{"unknown", string(settings.BusySendAfterStep)},
+	} {
+		prev := dc.state.BusySendMode
+		call[OKReply](t, c, "prefs.set", map[string]any{"busy_send_mode": tc.in})
+		if got := call[Prefs](t, c, "prefs", nil).BusySendMode; got != tc.want {
+			t.Fatalf("prefs.set(%q) -> prefs %q, want %q", tc.in, got, tc.want)
+		}
+		d := dc.pull(t, c)
+		if d.Full {
+			t.Fatalf("prefs.set(%q) should not require full delta", tc.in)
+		}
+		if tc.want != prev {
+			if d.BusySendMode == nil || *d.BusySendMode != tc.want {
+				t.Fatalf("prefs.set(%q) delta BusySendMode = %v, want %q", tc.in, d.BusySendMode, tc.want)
+			}
+		} else if d.BusySendMode != nil {
+			t.Fatalf("unchanged prefs.set(%q) should not emit BusySendMode delta: %v", tc.in, *d.BusySendMode)
+		}
+		if dc.state.BusySendMode != tc.want {
+			t.Fatalf("applied BusySendMode = %q, want %q", dc.state.BusySendMode, tc.want)
+		}
+	}
+}
+
 // quotaAnswer 是 quota.get 的应答：relay 不空时在用中转，否则是用了 42% 的订阅额度。
 func quotaAnswer(relay string) json.RawMessage {
 	if relay != "" {

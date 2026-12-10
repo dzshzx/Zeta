@@ -555,3 +555,145 @@ func TestUnknownPermissionModeIsRejected(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "plan"}}}})
 	h.waitControlReply("m2")
 }
+
+// TestQueueStepInjectBarrierCancelledBeforePromptSent 验证 ConfigBarrier 阻塞期间单步插话被
+// interrupt(cancel_queued=true) 取消：立即发出 command_lifecycle/cancelled，且屏障放行后绝不再向 ACP 发 session/prompt。
+func TestQueueStepInjectBarrierCancelledBeforePromptSent(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	u2Released := make(chan struct{}, 1)
+	h.b.RunOnLoop(func() {
+		h.b.onTurnReleased = func(ts *turnState) {
+			if ts.q.UUID == "u-2" {
+				select {
+				case u2Released <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run"}})
+	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+
+	// 发起一个慢 set_permission_mode 占住 ConfigRPC 屏障
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "mode-slow", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}})
+	cfgReq := h.waitACP("set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
+
+	// 屏障阻塞期间收到 u-2（单步插话挂起在 WaitCh 上），随后立即 interrupt(cancel_queued=true)
+	h.sendStdin(
+		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "should not send"}},
+		map[string]any{"type": "control_request", "request_id": "int-1", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}},
+	)
+	h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
+	var sawCancelled, sawFalseStarted bool
+	h.waitOut("int-1 reply", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
+			switch ev["state"] {
+			case "cancelled":
+				sawCancelled = true
+			case "started":
+				sawFalseStarted = true
+			}
+		}
+		return isControlReply(ev, "int-1")
+	})
+
+	// 放行配置 RPC（解除 WaitBarrier）并等 u-2 协程释放，以及 P1 结束，确认 ACP 未收到 u-2 的 session/prompt
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": cfgReq.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "plan"}}}})
+	h.waitControlReply("mode-slow")
+	select {
+	case <-u2Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭")
+	}
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "cancelled"}})
+	h.waitOut("turn result", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+			sawFalseStarted = true
+		}
+		return ev["type"] == "result"
+	})
+	h.waitFenceNoPrompt("fence-after-barrier", "屏障解除后")
+
+	select {
+	case unexpected := <-h.acpInCh:
+		t.Fatalf("已取消的单步插话在屏障放行后不应再发给 ACP：%s %s", unexpected.Method, string(unexpected.Params))
+	default:
+	}
+	if !sawCancelled || sawFalseStarted {
+		t.Fatalf("取消状态异常：cancelled=%v falseStarted=%v", sawCancelled, sawFalseStarted)
+	}
+}
+
+// TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers 验证：
+// 1. interrupt(cancel_queued=true) 会取消仍在 b.queue 中等待的排队消息并清空队列；
+// 2. cancel_async_message 仅撤回 b.queue 中的消息，不影响已并发递交的 pendingStepSteers。
+func TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	p1Released := make(chan struct{}, 1)
+	h.b.RunOnLoop(func() {
+		h.b.onTurnReleased = func(ts *turnState) {
+			if ts.q.UUID == "u-1" {
+				select {
+				case p1Released <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "P1"}})
+	p1Req := h.waitACP("P1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+
+	// 发 P2（进入 pendingStepSteers），对 P2 发 cancel_async_message 应被忽略（不可单条撤回）
+	h.sendStdin(
+		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "P2"}},
+		map[string]any{"type": "control_request", "request_id": "can-p2", "request": map[string]any{"subtype": "cancel_async_message", "message_uuid": "u-2"}},
+	)
+	p2Req := h.waitACP("P2", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+	})
+	h.waitOut("can-p2 reply", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
+			t.Fatalf("pendingStepSteers 不可由 cancel_async_message 单条撤回：%v", ev)
+		}
+		return isControlReply(ev, "can-p2")
+	})
+
+	// P2 先完成并触发 u-2 started 与 result，同时 P1 仍在途（b.activeTurn == nil && b.inFlightTurns == 1）
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+
+	// 此时发 u-3 会进入 b.queue 等待 P1 释放；再发 interrupt(cancel_queued=true) 应撤回 u-3
+	h.sendStdin(
+		map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "queued-u3"}},
+		map[string]any{"type": "control_request", "request_id": "int-q", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}},
+	)
+	h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
+	var u3Cancelled bool
+	h.waitOut("int-q reply", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-3" && ev["state"] == "cancelled" {
+			u3Cancelled = true
+		}
+		return isControlReply(ev, "int-q")
+	})
+	if !u3Cancelled {
+		t.Fatal("interrupt(cancel_queued=true) 未撤回 b.queue 中的排队消息 u-3")
+	}
+
+	// P1 最终释放后，u-3 不得再启动
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "cancelled"}})
+	select {
+	case <-p1Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭")
+	}
+	h.waitFenceNoPrompt("fence-drained", "P1 释放后")
+	select {
+	case unexpected := <-h.acpInCh:
+		t.Fatalf("已取消的队列消息 u-3 不应发出：%s %s", unexpected.Method, string(unexpected.Params))
+	default:
+	}
+}

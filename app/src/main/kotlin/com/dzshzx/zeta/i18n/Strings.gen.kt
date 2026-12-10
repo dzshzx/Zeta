@@ -750,16 +750,16 @@ object Strings {
     fun chatTodoDismiss(): String = catalog.say("chatTodoDismiss")
 
     /**
-     * 「立即插话」
+     * 「立即打断并发送」
      *
-     * 排队消息右边的按钮（读屏说明）：不等这一轮结束，马上插进去。
+     * 排队消息右边的按钮（读屏说明）：立即打断当前回复并发送这条消息。
      */
     fun chatSteerNow(): String = catalog.say("chatSteerNow")
 
     /**
-     * 「插话中」
+     * 「正在打断并发送」
      *
-     * 排队条的状态：正在插话。
+     * 排队条的状态：正在打断并发送。
      */
     fun chatSteering(): String = catalog.say("chatSteering")
 
@@ -16026,23 +16026,30 @@ object Strings {
     /**
      * 「回复中发送新消息」
      *
-     * 设置首页「通用」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
+     * 设置首页「通用」分组里的全局发送模式：回答进行中发新消息时的默认时机。
      */
     fun settingsHomeBusySendMode(): String = catalog.say("settingsHomeBusySendMode")
 
     /**
-     * 「排队等待」
+     * 「当前步骤完成后发送」
      *
-     * 回复中发新消息选项 queue：先进排队条，需要时手动点立即插话。
+     * 回复中发新消息选项 after_step：不掐断当前步骤，在当前步骤刚完成时立即并入本轮。
      */
-    fun settingsBusySendQueue(): String = catalog.say("settingsBusySendQueue")
+    fun settingsBusySendAfterStep(): String = catalog.say("settingsBusySendAfterStep")
 
     /**
-     * 「立即插话」
+     * 「立即打断并发送」
      *
-     * 回复中发新消息选项 steer：发出后自动触发立即插话。
+     * 回复中发新消息选项 interrupt：立即打断当前回复并发送新消息。
      */
-    fun settingsBusySendSteer(): String = catalog.say("settingsBusySendSteer")
+    fun settingsBusySendInterrupt(): String = catalog.say("settingsBusySendInterrupt")
+
+    /**
+     * 「整轮回复完成后发送」
+     *
+     * 回复中发新消息选项 after_turn：暂扣到当前整轮回复结束后再发送。
+     */
+    fun settingsBusySendAfterTurn(): String = catalog.say("settingsBusySendAfterTurn")
 
     /**
      * 「双模型编排（Orchestrator）」

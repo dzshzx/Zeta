@@ -6,11 +6,14 @@ import (
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
 func TestProjectLaunchModeAndQueued(t *testing.T) {
+	cantCancel := false
+	canCancel := true
 	p := Project(ProjectionInput{
 		HasConv:       true,
 		EmptySession:  true,
@@ -18,7 +21,20 @@ func TestProjectLaunchModeAndQueued(t *testing.T) {
 		State: chat.State{
 			Mode: chat.Mode{Process: "plan"},
 			Queued: []coreapi.Message{
-				{UUID: "q1", Text: "first\n  line", Images: []coreapi.Image{{Original: "/a.png"}}, Files: []string{"/a.png", "/b.txt"}},
+				{
+					UUID:      "q1",
+					Text:      "first\n  line",
+					Images:    []coreapi.Image{{Original: "/a.png"}},
+					Files:     []string{"/a.png", "/b.txt"},
+					WaitMode:  string(sessionproto.BusySendAfterStep),
+					CanCancel: &cantCancel,
+				},
+				{
+					UUID:      "q2",
+					Text:      "second",
+					WaitMode:  string(sessionproto.BusySendAfterTurn),
+					CanCancel: &canCancel,
+				},
 			},
 		},
 	})
@@ -28,8 +44,12 @@ func TestProjectLaunchModeAndQueued(t *testing.T) {
 	if p.EffectiveMode != "plan" {
 		t.Fatalf("EffectiveMode = %q, want plan", p.EffectiveMode)
 	}
-	if len(p.Queued) != 1 || p.Queued[0].Preview != "first line" || p.Queued[0].Extra != 2 {
-		t.Fatalf("unexpected queued summary: %+v", p.Queued)
+	if len(p.Queued) != 2 || p.Queued[0].Preview != "first line" || p.Queued[0].Extra != 2 ||
+		p.Queued[0].WaitMode != string(sessionproto.BusySendAfterStep) || p.Queued[0].CanCancel == nil || *p.Queued[0].CanCancel {
+		t.Fatalf("unexpected first queued summary: %+v", p.Queued)
+	}
+	if p.Queued[1].WaitMode != string(sessionproto.BusySendAfterTurn) || p.Queued[1].CanCancel == nil || !*p.Queued[1].CanCancel {
+		t.Fatalf("unexpected second queued summary: %+v", p.Queued)
 	}
 	// 对话已有会话号时不能再改启动项
 	if Project(ProjectionInput{HasConv: true, ConvCanSwitch: true}).CanEditLaunch {

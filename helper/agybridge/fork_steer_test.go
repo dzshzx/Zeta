@@ -92,8 +92,11 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 	})
 	respBody := initResp["response"].(map[string]any)["response"].(map[string]any)
 	caps, _ := respBody["capabilities"].([]any)
-	if !slices.Contains(caps, any("interrupt_send_now_v1")) {
-		t.Fatalf("initialize 应声明 interrupt_send_now_v1，实际 %v", caps)
+	if !slices.Contains(caps, any("step_inject_non_cancellable_v1")) {
+		t.Fatalf("initialize 应声明 step_inject_non_cancellable_v1，实际 %v", caps)
+	}
+	if slices.Contains(caps, any("interrupt_send_now_v1")) {
+		t.Fatalf("initialize 不应再声明 interrupt_send_now_v1，实际 %v", caps)
 	}
 
 	// 核对 zeta-meta.json 保存的标题与继承模型
@@ -120,6 +123,10 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 	initEv := h.waitOut("system/init", func(ev map[string]any) bool {
 		return ev["type"] == "system" && ev["subtype"] == "init"
 	})
+	initCaps, _ := initEv["capabilities"].([]any)
+	if !slices.Contains(initCaps, any("step_inject_non_cancellable_v1")) {
+		t.Fatalf("system/init 应声明 step_inject_non_cancellable_v1，实际 %v", initCaps)
+	}
 	if initEv["session_id"] != forkSID || initEv["model"] != "gemini-inherited" {
 		t.Fatalf("system/init 不对：%v", initEv)
 	}
@@ -172,8 +179,22 @@ func TestSessionForkUnpromptedCleanupDoesNotDeleteSource(t *testing.T) {
 	}
 }
 
-func TestSteerConcurrentPromptHandoff(t *testing.T) {
+// TestStepInjectToolRunningDefersStartedUntilToolResult 验证单步插话完整时序：
+// 工具运行中收到新用户消息 -> 立即并发发送 session/prompt -> P1 返回 end_turn 交棒但工具仍在运行 ->
+// command_lifecycle/started 暂不发出 -> 工具完成发出 tool_result 后再推进消息号并发出 started -> 模型继续回复。
+func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
+	p1Released := make(chan struct{}, 1)
+	h.b.RunOnLoop(func() {
+		h.b.onTurnReleased = func(ts *turnState) {
+			if ts.q.UUID == "u-1" {
+				select {
+				case p1Released <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
 
 	// 1) 启动 P1，并让一个工具处于运行中
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "先跑工具"}})
@@ -222,23 +243,17 @@ func TestSteerConcurrentPromptHandoff(t *testing.T) {
 		return strings.Contains(string(b), `"id":"tc-1"`)
 	})
 
-	// 2) 运行中发 P2（先排队），再发 interrupt(send_now=true) 触发 steering
-	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "改看重点"}},
-		map[string]any{
-			"type":       "control_request",
-			"request_id": "steer-1",
-			"request":    map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-2"},
-		},
-	)
+	// 2) 工具运行中直接发 P2，无需 send_now：应立即并发发出 session/prompt，但不提前发出 command_lifecycle/started
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "改看重点"}})
 	p2Req := h.waitACP("P2 并发 session/prompt", func(m bridgekit.RPCMessage) bool {
 		if m.Method == "session/cancel" {
-			t.Fatal("并发 steering 不应退化为 session/cancel")
+			t.Fatal("自动单步插话不应退化为 session/cancel")
 		}
-		return m.Method == "session/prompt"
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
+	assertNoStartedOrResultBeforeFence(t, h, "fence-before-handoff", "u-2")
 
-	// 3) 模拟真实 agy 1.5.25 顺序：P1 约 3ms 后先返回 end_turn 交棒，原工具继续完成，最后模型输出并由 P2 返回 end_turn
+	// 3) P1 先返回 end_turn 交棒，此时 tc-1 仍在运行，started 仍不得发出
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      p1Req.ID,
@@ -247,6 +262,24 @@ func TestSteerConcurrentPromptHandoff(t *testing.T) {
 			"usage":      map[string]any{"inputTokens": 100, "outputTokens": 20},
 		},
 	})
+	select {
+	case <-p1Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭，未等到 P1 交棒释放")
+	}
+	assertNoStartedOrResultBeforeFence(t, h, "fence-after-handoff", "u-2")
+
+	var handedOff bool
+	var pendingLen int
+	h.b.RunOnLoop(func() {
+		handedOff = h.b.stepInjectHandedOff
+		pendingLen = len(h.b.pendingStepSteers)
+	})
+	if !handedOff || pendingLen != 1 {
+		t.Fatalf("P1 交棒且工具未完成时状态不对：handedOff=%v pendingLen=%d", handedOff, pendingLen)
+	}
+
+	// 4) 工具完成并输出新模型块，最后 P2 返回 end_turn
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "session/update",
@@ -280,9 +313,10 @@ func TestSteerConcurrentPromptHandoff(t *testing.T) {
 		},
 	})
 
-	summary := collectSteerUntilResult(h, "steer-1", "u-2", "tc-1", "tool-ok")
-	if !summary.delivering || !summary.u2Started || !summary.toolResult {
-		t.Fatalf("steering 关键事件缺失：%+v", summary)
+	summary := collectStepInjectUntilResult(h, "u-2", "tc-1", "tool-ok", "收到插话并结合工具结果")
+	wantOrder := []string{"tool_result", "u2_started", "msg_start", "msg_text", "result"}
+	if !slices.Equal(summary.order, wantOrder) {
+		t.Fatalf("单步插话事件顺序 = %v，期望 %v", summary.order, wantOrder)
 	}
 	if summary.msgID == "" || summary.msgID == msg1ID {
 		t.Fatalf("插话后输出应推进新消息号，msg1=%q msg2=%q", msg1ID, summary.msgID)
@@ -295,133 +329,296 @@ func TestSteerConcurrentPromptHandoff(t *testing.T) {
 	}
 }
 
-type steerEventSummary struct {
-	delivering bool
-	u2Started  bool
-	toolResult bool
-	msgID      string
-	result     map[string]any
+func assertNoStartedOrResultBeforeFence(t *testing.T, h *inProcBridge, fenceID, cmdUUID string) {
+	t.Helper()
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": fenceID, "request": map[string]any{"subtype": "get_settings"}})
+	h.waitOut("栅栏 "+fenceID, func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == cmdUUID && ev["state"] == "started" {
+			t.Fatalf("%s 期间不应提前发出 command_lifecycle/started：%v", fenceID, ev)
+		}
+		if ev["type"] == "result" {
+			t.Fatalf("%s 期间不应提前发出 result：%v", fenceID, ev)
+		}
+		return isControlReply(ev, fenceID)
+	})
 }
 
-func collectSteerUntilResult(h *inProcBridge, steerReqID, u2UUID, toolID, toolText string) steerEventSummary {
-	var out steerEventSummary
+type stepInjectEventSummary struct {
+	order  []string
+	msgID  string
+	result map[string]any
+}
+
+func collectStepInjectUntilResult(h *inProcBridge, u2UUID, toolID, toolText, replyText string) stepInjectEventSummary {
+	var out stepInjectEventSummary
 	for out.result == nil {
-		ev := h.waitOut("steering 后续事件", func(map[string]any) bool { return true })
+		ev := h.waitOut("单步插话后续事件", func(map[string]any) bool { return true })
 		switch ev["type"] {
-		case "control_response":
-			resp, _ := ev["response"].(map[string]any)
-			body, _ := resp["response"].(map[string]any)
-			if resp["request_id"] == steerReqID && body["send_now"] == "delivering" {
-				out.delivering = true
-			}
 		case "command_lifecycle":
 			if ev["command_uuid"] == u2UUID && ev["state"] == "started" {
-				out.u2Started = true
+				out.order = append(out.order, "u2_started")
 			}
 		case "user":
 			b, _ := json.Marshal(ev)
 			if strings.Contains(string(b), `"tool_use_id":"`+toolID+`"`) && strings.Contains(string(b), toolText) {
-				out.toolResult = true
+				out.order = append(out.order, "tool_result")
 			}
 		case "stream_event":
 			se, _ := ev["event"].(map[string]any)
 			msg, _ := se["message"].(map[string]any)
 			if se["type"] == "message_start" && msg != nil {
 				out.msgID, _ = msg["id"].(string)
+				out.order = append(out.order, "msg_start")
+			}
+			if se["type"] == "content_block_delta" {
+				if b, _ := json.Marshal(se); strings.Contains(string(b), replyText) {
+					out.order = append(out.order, "msg_text")
+				}
 			}
 		case "result":
+			out.order = append(out.order, "result")
 			out.result = ev
 		}
 	}
 	return out
 }
 
-func TestSteerCancelDuringDualPrompt(t *testing.T) {
+// TestStepInjectTextOnlyHandoffFlushesAtHandoff 验证无工具运行、模型仅输出文字期间收到单步插话：
+// 交棒前继续到达的旧片段仍落入旧消息号且不触发 started；P1 返回 end_turn 交棒时立即关闭旧块、推进消息号并冲刷 started。
+func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	p1Released := make(chan struct{}, 1)
+	h.b.RunOnLoop(func() {
+		h.b.onTurnReleased = func(ts *turnState) {
+			if ts.q.UUID == "u-1" {
+				select {
+				case p1Released <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "讲一下"}})
+	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]any{"type": "text", "text": "前半句"},
+	}))
+	msg1Start := h.waitOut("P1 message_start", func(ev map[string]any) bool {
+		se, _ := ev["event"].(map[string]any)
+		return ev["type"] == "stream_event" && se["type"] == "message_start"
+	})
+	msg1ID := msg1Start["event"].(map[string]any)["message"].(map[string]any)["id"].(string)
+
+	// 纯文字输出中发 P2：立即并发 session/prompt，暂不发 started
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "补充一句"}})
+	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+	})
+	// P1 交棒前又有尾巴文字到达：不应提前触发 started
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]any{"type": "text", "text": "尾巴"},
+	}))
+	h.waitOut("P1 尾巴 delta", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+			t.Fatal("P1 交棒前到达的旧文字不应触发 u-2 started")
+		}
+		b, _ := json.Marshal(ev)
+		return strings.Contains(string(b), `"尾巴"`)
+	})
+
+	// P1 返回 end_turn 交棒 -> 等待 P1 完成交棒后再发 P2 的新块，保证在单步边界后到达
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	select {
+	case <-p1Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭")
+	}
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]any{"type": "text", "text": "收到补充"},
+	}))
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	var order []string
+	var msg2ID string
+	h.waitOut("P2 result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		switch ev["type"] {
+		case "assistant":
+			if strings.Contains(line, "前半句尾巴") {
+				order = append(order, "p1_closed")
+			}
+		case "command_lifecycle":
+			if ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+				order = append(order, "u2_started")
+			}
+		case "stream_event":
+			se, _ := ev["event"].(map[string]any)
+			if se["type"] == "message_start" {
+				msg2ID, _ = se["message"].(map[string]any)["id"].(string)
+				order = append(order, "msg2_start")
+			} else if strings.Contains(line, `"收到补充"`) {
+				order = append(order, "p2_text")
+			}
+		case "result":
+			order = append(order, "result")
+			return true
+		}
+		return false
+	})
+	want := []string{"p1_closed", "u2_started", "msg2_start", "p2_text", "result"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("纯文字交棒事件顺序 = %v，期望 %v", order, want)
+	}
+	if msg2ID == "" || msg2ID == msg1ID {
+		t.Fatalf("交棒后消息号未推进：msg1=%q msg2=%q", msg1ID, msg2ID)
+	}
+}
+
+// TestStepInjectCancelWhileToolRunning 验证工具运行中单步插话挂起时收到 interrupt(cancel_queued=true)：
+// 立即发出 command_lifecycle/cancelled 与 session/cancel；即使取消中途工具完成或前轮返回，也绝不误发 started。
+func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "长任务"}})
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
-	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "插话"}},
-		map[string]any{
-			"type":       "control_request",
-			"request_id": "steer-cancel",
-			"request":    map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-2"},
-		},
-	)
-	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "tc-cancel", "name": "run_command",
+		"status": "in_progress", "rawInput": map[string]any{"command": "sleep 30"},
+	}))
+	h.waitOut("tc-cancel tool_use", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return ev["type"] == "assistant" && strings.Contains(string(b), `"tc-cancel"`)
+	})
 
-	// P1 先以 end_turn 交棒
-	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "待取消的插话"}})
+	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+	})
+	assertNoStartedOrResultBeforeFence(t, h, "fence-pending", "u-2")
 
-	// 用户发普通 interrupt 取消整轮
+	// 用户发 interrupt(cancel_queued=true) 取消本轮及未开始的插话
 	h.sendStdin(map[string]any{
 		"type":       "control_request",
 		"request_id": "cancel-1",
-		"request":    map[string]any{"subtype": "interrupt"},
+		"request":    map[string]any{"subtype": "interrupt", "cancel_queued": true},
 	})
-	h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
+	cancelMsg := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
+	if len(cancelMsg.ID) != 0 {
+		t.Fatalf("session/cancel 必须是单向通知，实际 id=%s", string(cancelMsg.ID))
+	}
 
-	// P2 返回 cancelled（正常 result）
+	var sawCancelled, sawFalseStarted, sawCancelReply bool
+	h.waitOut("interrupt 控制应答", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
+			switch ev["state"] {
+			case "cancelled":
+				sawCancelled = true
+			case "started":
+				sawFalseStarted = true
+			}
+		}
+		if isControlReply(ev, "cancel-1") {
+			sawCancelReply = true
+			return true
+		}
+		return false
+	})
+
+	// 模拟取消生效前 ACP 先推来前轮 end_turn、工具完成与尾块，然后 P2 返回 cancelled
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "tc-cancel",
+		"status": "completed", "rawOutput": map[string]any{"output": "aborted"},
+	}))
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "trailing"},
+	}))
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "cancelled"}})
 
-	res := h.waitOut("cancelled result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	res := h.waitOut("cancelled result", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
+			switch ev["state"] {
+			case "cancelled":
+				sawCancelled = true
+			case "started":
+				sawFalseStarted = true
+			}
+		}
+		return ev["type"] == "result"
+	})
+	if !sawCancelReply || !sawCancelled {
+		t.Fatalf("未收到取消应答或 command_lifecycle/cancelled：reply=%v cancelled=%v", sawCancelReply, sawCancelled)
+	}
+	if sawFalseStarted {
+		t.Fatal("已取消的待单步插话消息不应误发 command_lifecycle/started")
+	}
 	if res["stop_reason"] != "cancelled" {
 		t.Fatalf("取消后 stop_reason = %v，期望 cancelled", res["stop_reason"])
 	}
 
 	// 取消结束后，后续新消息应正常启动新轮次
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "下一轮"}})
-	p3Req := h.waitACP("P3 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	p3Req := h.waitACP("P3 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p2Req.ID)
+	})
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p3Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.waitOut("P3 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
 
-func TestSteerChainedReverseOrderAndNothingWaiting(t *testing.T) {
+// TestStepInjectChainedReverseOrderAndSerialAfterRelease 验证连续自动单步插话（P1 -> P2 -> P3）：
+// P3 先逆序返回时在 result 前补发 [u-2, u-3] started 且只发唯一 result；
+// 此时若在 P2/P1 尚未释放期间又来 u-4，必须排队等待 P2/P1 全部释放后再开启新一轮。
+func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
-	// 空队列时 send_now 应答 nothing_waiting
-	h.sendStdin(map[string]any{
-		"type":       "control_request",
-		"request_id": "empty-steer",
-		"request":    map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "missing"},
-	})
-	emptyResp := h.waitOut("nothing_waiting", func(ev map[string]any) bool {
-		if ev["type"] != "control_response" {
-			return false
-		}
-		resp, _ := ev["response"].(map[string]any)
-		return resp["request_id"] == "empty-steer"
-	})
-	if emptyResp["response"].(map[string]any)["response"].(map[string]any)["send_now"] != "nothing_waiting" {
-		t.Fatalf("空队列应答不对：%v", emptyResp)
-	}
-
-	// 连续交棒：P1 -> P2 -> P3，且另排队一条 P4；逆序返回 P3 -> P2 -> P1
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "P1"}})
 	p1Req := h.waitACP("P1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
-	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "P2"}},
-		map[string]any{"type": "control_request", "request_id": "s2", "request": map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-2"}},
-	)
-	p2Req := h.waitACP("P2", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "P2"}})
+	p2Req := h.waitACP("P2", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+	})
 
-	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "P3"}},
-		map[string]any{"type": "control_request", "request_id": "s3", "request": map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-3"}},
-	)
-	p3Req := h.waitACP("P3", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "P3"}})
+	p3Req := h.waitACP("P3", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p2Req.ID)
+	})
+	assertNoStartedOrResultBeforeFence(t, h, "fence-chain", "u-2")
 
-	// 排队 P4，不 steer；只有 P1/P2/P3 全部释放后才应发出 P4
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-4", "message": map[string]any{"content": "P4"}})
-
-	// 逆序先返回 P3（活跃轮次），发唯一 result；再返回 P2、P1（已交棒，不发 result）
+	// 逆序先返回 P3（活跃轮次）：result 前应依次补齐 u-2, u-3 的 started，并发出唯一 result
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p3Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("P3 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	var beforeResult []string
+	h.waitOut("P3 result", func(ev map[string]any) bool {
+		if ev["type"] == "command_lifecycle" && ev["state"] == "started" {
+			id, _ := ev["command_uuid"].(string)
+			beforeResult = append(beforeResult, id)
+		}
+		return ev["type"] == "result"
+	})
+	if !slices.Equal(beforeResult, []string{"u-2", "u-3"}) {
+		t.Fatalf("P3 提前返回时未按序冲刷 started：%v", beforeResult)
+	}
+
+	// P2、P1 尚未释放期间再发 P4：只能入队等待，不得在 P2/P1 返回前并发发出
+	h.sendStdin(
+		map[string]any{"type": "user", "uuid": "u-4", "message": map[string]any{"content": "P4"}},
+		map[string]any{"type": "control_request", "request_id": "fence-drain", "request": map[string]any{"subtype": "get_settings"}},
+	)
+	h.waitControlReply("fence-drain")
+	select {
+	case unexpected := <-h.acpInCh:
+		t.Fatalf("旧交棒轮次未释放前 P4 不应提前发出，却收到：%s %s", unexpected.Method, string(unexpected.Params))
+	default:
+	}
 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})

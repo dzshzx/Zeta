@@ -618,14 +618,13 @@ fun WorkGroup(
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
-    val runningTool = running as? ToolStep
     val headerText =
-        when {
-            runningTool != null -> Strings.chatWorkRunningStep(toolCount, runningTool.titleSaid())
-            running is ThinkingStep -> Strings.chatThinking()
-            else ->
-                if (toolCount > 0) Strings.chatStepsDone(toolCount) else Strings.chatThinkingDone()
-        }
+        rememberWorkGroupTitle(
+            expanded = expanded,
+            running = running,
+            toolCount = toolCount,
+            liveThinkingText = liveThinkingText,
+        )
     WorkCard(
         icon = workIcon(running),
         title = headerText,
@@ -650,6 +649,96 @@ fun WorkGroup(
             }
         }
     }
+}
+
+@Composable
+private fun rememberWorkGroupTitle(
+    expanded: Boolean,
+    running: WorkStep?,
+    toolCount: Int,
+    liveThinkingText: ((ThinkingStep) -> String)?,
+): String =
+    when {
+        running is ToolStep -> Strings.chatWorkRunningStep(toolCount, running.titleSaid())
+        running is ThinkingStep ->
+            if (!expanded) {
+                val liveCollapsedThinking =
+                    if (liveThinkingText != null) {
+                        key(running.id) { whileStarted { liveThinkingText(running) } }
+                    } else {
+                        running.text
+                    }
+                thinkingPreviewLine(liveCollapsedThinking).ifBlank { Strings.chatThinking() }
+            } else {
+                Strings.chatThinking()
+            }
+        else -> if (toolCount > 0) Strings.chatStepsDone(toolCount) else Strings.chatThinkingDone()
+    }
+
+private val ThinkingWhitespaceRegex = Regex("\\s+")
+private val ThinkingImageRegex = Regex("""!\[([^\]\n]*)]\([^)\n]*\)""")
+private val ThinkingLinkRegex = Regex("""\[([^\]\n]*)]\([^)\n]*\)""")
+private val ThinkingQuotePrefixRegex = Regex("""^(?:>\s*)+""")
+private val ThinkingHeadingPrefixRegex = Regex("""^#{1,6}(?:\s+|$)""")
+private val ThinkingListPrefixRegex = Regex("""^(?:[-*+]|\d+[.)])(?:\s+|$)""")
+private val ThinkingSentenceSplitRegex = Regex("""(?<=[。！？])\s*|(?<=[.!?])\s+""")
+
+private const val THINKING_MIN_LAST_LINE_CODE_POINTS = 12
+private const val THINKING_MIN_LAST_SENTENCE_CODE_POINTS = 16
+
+/** 从流式或完整思考文本提取适合收起态工作组卡片标题单行预览的最近一句摘要；全为空或仅格式符时返回空串。 */
+internal fun thinkingPreviewLine(text: String): String {
+    if (text.isBlank()) return ""
+    val lines = text.lineSequence().mapNotNull(::cleanThinkingPreviewLine).toList()
+    if (lines.isEmpty()) return ""
+    val chosen =
+        if (lines.size >= 2 && lines.last().codePointCount() < THINKING_MIN_LAST_LINE_CODE_POINTS) {
+            lines[lines.lastIndex - 1]
+        } else {
+            lines.last()
+        }
+    val sentences =
+        chosen.split(ThinkingSentenceSplitRegex).map(String::trim).filter(String::isNotEmpty)
+    if (sentences.isEmpty()) return chosen
+    return if (
+        sentences.size >= 2 &&
+            sentences.last().codePointCount() < THINKING_MIN_LAST_SENTENCE_CODE_POINTS
+    ) {
+        sentences[sentences.lastIndex - 1]
+    } else {
+        sentences.last()
+    }
+}
+
+private fun String.codePointCount(): Int = codePointCount(0, length)
+
+private fun cleanThinkingPreviewLine(rawLine: String): String? {
+    var s = rawLine.trim()
+    if (s.isEmpty() || isThinkingFenceOrDivider(s)) return null
+    s = stripThinkingBlockPrefixes(s)
+    if (s.isEmpty() || isThinkingFenceOrDivider(s)) return null
+    s =
+        s.replace(ThinkingImageRegex, "$1")
+            .replace(ThinkingLinkRegex, "$1")
+            .replace("**", "")
+            .replace("__", "")
+            .replace("`", "")
+            .replace(ThinkingWhitespaceRegex, " ")
+            .trim()
+    return s.ifEmpty { null }
+}
+
+private fun isThinkingFenceOrDivider(trimmed: String): Boolean =
+    trimmed.startsWith("```") ||
+        trimmed.startsWith("~~~") ||
+        (trimmed.length >= 3 && trimmed.all { it in "-*_|:= " } && trimmed.any { it in "-*_=" })
+
+private fun stripThinkingBlockPrefixes(line: String): String {
+    var s = line.replaceFirst(ThinkingQuotePrefixRegex, "").trimStart()
+    s = s.replaceFirst(ThinkingListPrefixRegex, "").trimStart()
+    s = s.replaceFirst(ThinkingQuotePrefixRegex, "").trimStart()
+    s = s.replaceFirst(ThinkingHeadingPrefixRegex, "").trimStart()
+    return s
 }
 
 /** 工作过程表头的图标：[running] 是在跑的那一步，工具用它自己的图标，思考是灯泡；都做完了（null）是对勾。数字助理浮窗也用。 */

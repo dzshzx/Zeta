@@ -87,18 +87,19 @@ type queuedPrompt struct {
 }
 
 type turnState struct {
-	seq      int
-	q        queuedPrompt
-	stream   *turnStream
-	start    time.Time
-	sid      string
-	steered  bool // 已被后续 steering prompt 接管，本 prompt 返回时不收尾整轮
-	finished bool
-	released bool
+	seq         int
+	q           queuedPrompt
+	stream      *turnStream
+	start       time.Time
+	sid         string
+	steered     bool // 已被后续单步插话（step-inject）接管，本 prompt 返回时不收尾整轮
+	interrupted bool // 整轮已被打断或 /clear 取消，不再触发后续单步插话或迟到开始事件
+	finished    bool
+	released    bool
 }
 
 // bridgeCapabilities 是桥向 helper/conv 声明的能力列表（出现在 initialize 应答与每轮 system/init 中）。
-var bridgeCapabilities = []string{"interrupt_send_now_v1"}
+var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
 
 type sessionOpenCall struct {
 	done chan struct{}
@@ -164,13 +165,15 @@ type bridge struct {
 	prompts bridgekit.PromptRegistry[pendingPrompt]
 	ids     bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
 
-	turnSeq        int
-	activeTurn     *turnState
-	inFlightTurns  int
-	preemptedTurn  *turnState
-	pendingTurn    *turnState
-	pendingUpdates []json.RawMessage
-	queue          bridgekit.PromptQueue[queuedPrompt]
+	turnSeq             int
+	activeTurn          *turnState
+	inFlightTurns       int
+	preemptedTurn       *turnState
+	pendingTurn         *turnState
+	pendingUpdates      []json.RawMessage
+	pendingStepSteers   []queuedPrompt
+	stepInjectHandedOff bool
+	queue               bridgekit.PromptQueue[queuedPrompt]
 
 	curStream            *turnStream
 	subTools             map[string]*trackedTool
@@ -181,6 +184,7 @@ type bridge struct {
 	swarmOutputs         swarmOutputBackfill
 	outOfTurnIdleTimeout time.Duration
 	afterFunc            func(timerKind, time.Duration, func()) func() bool
+	onTurnReleased       func(*turnState)
 	outOfTurnStop        func() bool
 }
 

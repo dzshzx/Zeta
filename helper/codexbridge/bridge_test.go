@@ -137,14 +137,22 @@ type testHarness struct {
 }
 
 type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu     sync.Mutex
+	buf    bytes.Buffer
+	notify chan struct{}
 }
 
 func (sb *syncBuffer) Write(p []byte) (int, error) {
 	sb.mu.Lock()
-	defer sb.mu.Unlock()
-	return sb.buf.Write(p)
+	n, err := sb.buf.Write(p)
+	sb.mu.Unlock()
+	if sb.notify != nil {
+		select {
+		case sb.notify <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
 }
 
 func (sb *syncBuffer) Lines() []map[string]any {
@@ -206,7 +214,7 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	if home == "" {
 		home = t.TempDir()
 	}
-	outBuf := &syncBuffer{}
+	outBuf := &syncBuffer{notify: make(chan struct{}, 1)}
 	b := &bridge{
 		Runtime:          bridgekit.NewRuntime(context.Background(), outBuf),
 		opts:             opts,
@@ -245,17 +253,21 @@ func (h *testHarness) sendInbound(v any) {
 
 func (h *testHarness) waitEvent(pred func(map[string]any) bool) map[string]any {
 	h.t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	for {
 		for _, m := range h.outBuf.Lines() {
 			if pred(m) {
 				return m
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-h.outBuf.notify:
+		case <-timer.C:
+			h.t.Fatalf("timeout waiting for event; got lines: %v", h.outBuf.Lines())
+			return nil
+		}
 	}
-	h.t.Fatalf("timeout waiting for event; got lines: %v", h.outBuf.Lines())
-	return nil
 }
 
 func TestBuildAppServerArgs(t *testing.T) {
@@ -329,6 +341,10 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 		return r["request_id"] == "init-1"
 	})
 	respBody := initResp["response"].(map[string]any)["response"].(map[string]any)
+	caps, _ := respBody["capabilities"].([]any)
+	if !slices.Contains(caps, any("step_inject_non_cancellable_v1")) {
+		t.Fatalf("unexpected capabilities in initialize response: %v", respBody["capabilities"])
+	}
 	models := respBody["models"].([]any)
 	if len(models) != 1 || models[0].(map[string]any)["value"] != "gpt-5.4" {
 		t.Fatalf("unexpected models in initialize response: %v", models)
@@ -517,12 +533,15 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 	var gotTurnParams map[string]any
 	turnStarted := make(chan struct{})
 	steeredCh := make(chan map[string]any, 1)
+	steerAcked := make(chan struct{}, 1)
 	interruptedCh := make(chan map[string]any, 1)
+	h.b.onSteerReply = func() { steerAcked <- struct{}{} }
 
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
 		_ = json.Unmarshal(params, &gotTurnParams)
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-plan-1", "status": "inProgress"}})
 		h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-plan-1"}})
+		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-plan-1", "item": map[string]any{"id": "um-init", "type": "userMessage"}})
 		close(turnStarted)
 	})
 	h.srv.on("turn/steer", func(id, params json.RawMessage) {
@@ -555,13 +574,13 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 	})
 	<-turnStarted
 
-	// 验证 system/init 携带 interrupt_send_now_v1，防止 conv.handleInit 把 sendNow 重置为 false。
+	// 验证 system/init 携带 step_inject_non_cancellable_v1，声明统一单步注入能力。
 	initEv := h.waitEvent(func(m map[string]any) bool {
 		return m["type"] == "system" && m["subtype"] == "init"
 	})
 	caps, _ := initEv["capabilities"].([]any)
-	if len(caps) == 0 || caps[0] != "interrupt_send_now_v1" {
-		t.Fatalf("expected system/init capabilities to include interrupt_send_now_v1, got %v", initEv["capabilities"])
+	if len(caps) == 0 || caps[0] != "step_inject_non_cancellable_v1" {
+		t.Fatalf("expected system/init capabilities to include step_inject_non_cancellable_v1, got %v", initEv["capabilities"])
 	}
 
 	// 验证 Plan 模式与 localImage 写入文件
@@ -579,21 +598,11 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatalf("localImage file mismatch: err=%v bytes=%q", err, diskBytes)
 	}
 
-	// 运行中发新消息先进排队，不自动 steer；收到 interrupt(send_now=true) 才走 turn/steer。
+	// 运行中发新消息直接自动通过 turn/steer 注入，等待 item/started(userMessage) 才发 command_lifecycle/started。
 	h.sendInbound(map[string]any{
 		"type":    "user",
 		"uuid":    "u-steer",
 		"message": map[string]any{"content": "also check edge cases"},
-	})
-	select {
-	case st := <-steeredCh:
-		t.Fatalf("queued message should wait before send_now, got premature steer: %v", st)
-	case <-time.After(100 * time.Millisecond):
-	}
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "steer-1",
-		"request":    map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-steer"},
 	})
 	select {
 	case st := <-steeredCh:
@@ -603,24 +612,28 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for turn/steer")
 	}
-	steerResp := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_response" {
-			return false
-		}
-		resp, _ := m["response"].(map[string]any)
-		return resp != nil && resp["request_id"] == "steer-1"
-	})
-	respBody, _ := steerResp["response"].(map[string]any)
-	inner, _ := respBody["response"].(map[string]any)
-	if inner["send_now"] != "delivering" {
-		t.Fatalf("expected send_now=delivering, got %v", steerResp)
+	select {
+	case <-steerAcked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for steer ack")
 	}
+	h.b.RunOnLoop(func() {})
+	for _, m := range h.outBuf.Lines() {
+		if m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" {
+			t.Fatalf("u-steer should not emit command_lifecycle before item/started(userMessage), got %v", m)
+		}
+	}
+
+	h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-plan-1", "item": map[string]any{"id": "um-steer", "type": "userMessage"}})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" && m["state"] == "started"
+	})
 
 	// 发送 interrupt 控制请求
 	h.sendInbound(map[string]any{
 		"type":       "control_request",
 		"request_id": "int-1",
-		"request":    map[string]any{"subtype": "interrupt"},
+		"request":    map[string]any{"subtype": "interrupt", "cancel_queued": true},
 	})
 	select {
 	case intr := <-interruptedCh:
@@ -1567,4 +1580,594 @@ func TestFallbackModelsEffortLevelsExcludeNone(t *testing.T) {
 	if full == 0 {
 		t.Errorf("没有一个回退模型用了 FallbackEffortLevels：%v", models)
 	}
+}
+
+func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) {
+	t.Run("after_tool_completion_and_notes", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+		steerReqCh := make(chan map[string]any, 4)
+		steerAcked := make(chan struct{}, 4)
+		h.b.onSteerReply = func() { steerAcked <- struct{}{} }
+
+		h.srv.on("turn/start", func(id, params json.RawMessage) {
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
+			h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1"}})
+			h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "um-init", "type": "userMessage"}})
+			h.srv.notify("item/started", map[string]any{
+				"threadId": "thr-1", "turnId": "turn-1",
+				"item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "sleep 1", "cwd": "/repo"},
+			})
+		})
+		h.srv.on("turn/steer", func(id, params json.RawMessage) {
+			var m map[string]any
+			_ = json.Unmarshal(params, &m)
+			steerReqCh <- m
+			h.srv.reply(id, map[string]any{"turnId": "turn-1"})
+		})
+
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run tool"}})
+		toolStartEv := h.waitEvent(func(m map[string]any) bool {
+			if m["type"] != "stream_event" {
+				return false
+			}
+			se, _ := m["event"].(map[string]any)
+			msg, _ := se["message"].(map[string]any)
+			return se["type"] == "message_start" && msg != nil
+		})
+		part1MsgID := toolStartEv["event"].(map[string]any)["message"].(map[string]any)["id"].(string)
+		h.waitEvent(func(m map[string]any) bool {
+			if m["type"] != "assistant" {
+				return false
+			}
+			b, _ := json.Marshal(m)
+			return strings.Contains(string(b), `"id":"cmd-1"`)
+		})
+
+		// 附带一条旁注 + 一条插话，验证 notes 被传入 turn/steer，且 RPC 应答前不发出 command_lifecycle/started。
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-note", "shouldQuery": false, "message": map[string]any{"content": "note context"}})
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-steer", "message": map[string]any{"content": "check edge"}})
+
+		var steerReq map[string]any
+		select {
+		case steerReq = <-steerReqCh:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for turn/steer")
+		}
+		steerInputs, _ := steerReq["input"].([]any)
+		if len(steerInputs) != 2 || steerInputs[0].(map[string]any)["text"] != "note context" || steerInputs[1].(map[string]any)["text"] != "check edge" {
+			t.Fatalf("turn/steer input 应含 context note 与插话正文，实得：%v", steerInputs)
+		}
+		select {
+		case <-steerAcked:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for turn/steer ack")
+		}
+		h.b.RunOnLoop(func() {})
+		for _, m := range h.outBuf.Lines() {
+			if m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" {
+				t.Fatalf("turn/steer 应答后尚未收到 item/started(userMessage)，不应提前发出 started：%v", m)
+			}
+		}
+
+		// 工具完成，仍不发 started；直到 item/started(userMessage) 到达后才发 started 且紧跟 tool_result 之后。
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "turn-1",
+			"item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "sleep 1", "status": "completed", "exitCode": 0, "aggregatedOutput": "ok"},
+		})
+		h.waitEvent(func(m map[string]any) bool {
+			if m["type"] != "user" {
+				return false
+			}
+			b, _ := json.Marshal(m)
+			return strings.Contains(string(b), `"tool_use_id":"cmd-1"`)
+		})
+		h.b.RunOnLoop(func() {})
+		for _, m := range h.outBuf.Lines() {
+			if m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" {
+				t.Fatalf("tool 刚完成、item/started(userMessage) 未到前不应发出 started：%v", m)
+			}
+		}
+
+		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "um-steer", "type": "userMessage"}})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" && m["state"] == "started"
+		})
+
+		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-after", "delta": "got steer"})
+		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "m-after", "type": "agentMessage", "text": "got steer"}})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "completed", "durationMs": 20}})
+		h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+
+		lines := h.outBuf.Lines()
+		var idxToolResult, idxSteerStarted, idxSecondMsgStart int = -1, -1, -1
+		var part2MsgID string
+		for i, m := range lines {
+			switch m["type"] {
+			case "user":
+				b, _ := json.Marshal(m)
+				if strings.Contains(string(b), `"tool_use_id":"cmd-1"`) {
+					idxToolResult = i
+				}
+			case "command_lifecycle":
+				if m["command_uuid"] == "u-steer" && m["state"] == "started" {
+					idxSteerStarted = i
+				}
+			case "stream_event":
+				se, _ := m["event"].(map[string]any)
+				msg, _ := se["message"].(map[string]any)
+				if se["type"] == "message_start" && msg != nil && i > idxSteerStarted && idxSteerStarted >= 0 && idxSecondMsgStart < 0 {
+					idxSecondMsgStart = i
+					part2MsgID, _ = msg["id"].(string)
+				}
+			}
+		}
+		if idxToolResult < 0 || idxSteerStarted <= idxToolResult || idxSecondMsgStart <= idxSteerStarted {
+			t.Fatalf("事件顺序不对：toolResult=%d steerStarted=%d secondMsgStart=%d", idxToolResult, idxSteerStarted, idxSecondMsgStart)
+		}
+		if part1MsgID == "" || part2MsgID == "" || part1MsgID == part2MsgID || !strings.HasSuffix(part1MsgID, "-1") || !strings.HasSuffix(part2MsgID, "-2") {
+			t.Fatalf("msgPart 未按预期从 -1 推进到 -2：part1=%q part2=%q", part1MsgID, part2MsgID)
+		}
+	})
+
+	t.Run("sequential_steers_and_text_block_close_advance", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+		steer1Called := make(chan json.RawMessage, 1)
+		steer2Called := make(chan string, 2)
+		steerAcked := make(chan struct{}, 4)
+		h.b.onSteerReply = func() { steerAcked <- struct{}{} }
+
+		h.srv.on("turn/start", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-seq", "status": "inProgress"}})
+			h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-seq"}})
+			h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "item": map[string]any{"id": "um-0", "type": "userMessage"}})
+			h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "itemId": "m-1", "delta": "working..."})
+		})
+		var seq int
+		var seqMu sync.Mutex
+		h.srv.on("turn/steer", func(id, params json.RawMessage) {
+			var p struct {
+				Input []struct {
+					Text string `json:"text"`
+				} `json:"input"`
+			}
+			_ = json.Unmarshal(params, &p)
+			seqMu.Lock()
+			seq++
+			cur := seq
+			seqMu.Unlock()
+			if cur == 1 {
+				steer1Called <- id
+				return
+			}
+			steer2Called <- p.Input[0].Text
+			h.srv.reply(id, map[string]any{"turnId": "turn-seq"})
+		})
+
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-0", "message": map[string]any{"content": "start"}})
+		h.waitEvent(func(m map[string]any) bool {
+			se, _ := m["event"].(map[string]any)
+			return m["type"] == "stream_event" && se["type"] == "content_block_delta"
+		})
+
+		// 连发两条插话：第 1 条 RPC 未返回前，第 2 条不得发出；放行第 1 条后才按顺序发出第 2 条。
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-s1", "message": map[string]any{"content": "steer-one"}})
+		var id1 json.RawMessage
+		select {
+		case id1 = <-steer1Called:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for first turn/steer")
+		}
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-s2", "message": map[string]any{"content": "steer-two"}})
+		h.b.RunOnLoop(func() {})
+		select {
+		case got := <-steer2Called:
+			t.Fatalf("first turn/steer still in flight, second should wait; got %q", got)
+		default:
+		}
+
+		h.srv.reply(id1, map[string]any{"turnId": "turn-seq"})
+		select {
+		case <-steerAcked:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for steer 1 ack")
+		}
+		select {
+		case got := <-steer2Called:
+			if got != "steer-two" {
+				t.Fatalf("second steer text = %q, want steer-two", got)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for second turn/steer")
+		}
+		select {
+		case <-steerAcked:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for steer 2 ack")
+		}
+
+		// 第一条 userMessage 到达：关闭开放中的 text 块（留在 -1）并推进到 -2，再发 u-s1 started。
+		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "item": map[string]any{"id": "um-1", "type": "userMessage"}})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-s1" && m["state"] == "started"
+		})
+		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "itemId": "m-2", "delta": "part2"})
+		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "item": map[string]any{"id": "um-2", "type": "userMessage"}})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-s2" && m["state"] == "started"
+		})
+		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "itemId": "m-3", "delta": "part3"})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-seq", "status": "completed"}})
+		h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+
+		var msgIDs []string
+		for _, m := range h.outBuf.Lines() {
+			if m["type"] == "assistant" {
+				msg, _ := m["message"].(map[string]any)
+				if id, _ := msg["id"].(string); id != "" {
+					msgIDs = append(msgIDs, id)
+				}
+			}
+		}
+		if len(msgIDs) != 3 || !strings.HasSuffix(msgIDs[0], "-1") || !strings.HasSuffix(msgIDs[1], "-2") || !strings.HasSuffix(msgIDs[2], "-3") {
+			t.Fatalf("expected 3 assistant parts (-1, -2, -3), got %v", msgIDs)
+		}
+	})
+}
+
+func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+
+	turnCount := 0
+	var turnMu sync.Mutex
+	steerAcked := make(chan struct{}, 4)
+	h.b.onSteerReply = func() { steerAcked <- struct{}{} }
+	steer1Done := make(chan struct{}, 1)
+	steer2IDCh := make(chan json.RawMessage, 1)
+	intrCh := make(chan map[string]any, 1)
+	turn2Started := make(chan map[string]any, 1)
+
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		var p map[string]any
+		_ = json.Unmarshal(params, &p)
+		turnMu.Lock()
+		turnCount++
+		n := turnCount
+		turnMu.Unlock()
+		if n == 1 {
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
+			h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1"}})
+			h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "um-1", "type": "userMessage"}})
+			h.srv.notify("item/started", map[string]any{
+				"threadId": "thr-1", "turnId": "turn-1",
+				"item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "sleep 5"},
+			})
+			return
+		}
+		turn2Started <- p
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-2", "status": "inProgress"}})
+		h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-2"}})
+		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-2", "item": map[string]any{"id": "um-next", "type": "userMessage"}})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-2", "status": "completed"}})
+	})
+
+	steerCalls := 0
+	var steerMu sync.Mutex
+	h.srv.on("turn/steer", func(id, _ json.RawMessage) {
+		steerMu.Lock()
+		steerCalls++
+		cur := steerCalls
+		steerMu.Unlock()
+		if cur == 1 {
+			h.srv.reply(id, map[string]any{"turnId": "turn-1"})
+			steer1Done <- struct{}{}
+			return
+		}
+		// 第 2 条保持在途，等 interrupt(cancel_queued=true) 发出后再回包。
+		steer2IDCh <- id
+	})
+	h.srv.on("turn/interrupt", func(id, params json.RawMessage) {
+		var m map[string]any
+		_ = json.Unmarshal(params, &m)
+		intrCh <- m
+		h.srv.reply(id, map[string]any{})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "interrupted"}})
+	})
+
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "start tool"}})
+	h.waitEvent(func(m map[string]any) bool {
+		b, _ := json.Marshal(m)
+		return m["type"] == "assistant" && strings.Contains(string(b), `"id":"cmd-1"`)
+	})
+
+	// 1. 已接收但尚未消费的 steer + 正在途中的 steer + b.queue 中的 /compact
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-s1", "message": map[string]any{"content": "steer accepted"}})
+	<-steer1Done
+	<-steerAcked
+
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-s2", "message": map[string]any{"content": "steer inflight"}})
+	var inflightID json.RawMessage
+	select {
+	case inflightID = <-steer2IDCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for second turn/steer")
+	}
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-cmp", "message": map[string]any{"content": "/compact"}})
+	h.b.RunOnLoop(func() {})
+
+	// 2. interrupt(cancel_queued=true) 应立即取消 u-s1, u-s2, u-cmp 并调用 turn/interrupt
+	h.sendInbound(map[string]any{
+		"type":       "control_request",
+		"request_id": "int-cq",
+		"request":    map[string]any{"subtype": "interrupt", "cancel_queued": true},
+	})
+	for _, uuid := range []string{"u-s1", "u-s2", "u-cmp"} {
+		want := uuid
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "command_lifecycle" && m["command_uuid"] == want && m["state"] == "cancelled"
+		})
+	}
+	select {
+	case intr := <-intrCh:
+		if intr["turnId"] != "turn-1" {
+			t.Fatalf("unexpected interrupt params: %v", intr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn/interrupt")
+	}
+
+	// 释放迟到的在途 turn/steer 应答：既不得发 started，也不得放回 b.queue。
+	h.srv.reply(inflightID, map[string]any{"turnId": "turn-1"})
+	<-steerAcked
+
+	h.waitControlResp("int-cq")
+	res1 := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["stop_reason"] == "cancelled" })
+	if res1 == nil {
+		t.Fatal("missing cancelled result")
+	}
+
+	// 3. 下一轮消息正常启动，不受已取消插话污染
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-next", "message": map[string]any{"content": "fresh turn"}})
+	select {
+	case p := <-turn2Started:
+		inp := p["input"].([]any)
+		if len(inp) != 1 || inp[0].(map[string]any)["text"] != "fresh turn" {
+			t.Fatalf("unexpected turn 2 input: %v", inp)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn 2")
+	}
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-next" && m["state"] == "started"
+	})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["stop_reason"] == "end_turn" })
+
+	for _, m := range h.outBuf.Lines() {
+		if m["type"] == "command_lifecycle" && m["state"] == "started" {
+			if m["command_uuid"] == "u-s1" || m["command_uuid"] == "u-s2" || m["command_uuid"] == "u-cmp" {
+				t.Fatalf("cancelled message must not emit started: %v", m)
+			}
+		}
+	}
+}
+
+func TestSteerBeforeTurnIDWaitsForTurnStarted(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+
+	turnStartIDCh := make(chan json.RawMessage, 1)
+	steerCh := make(chan map[string]any, 1)
+	steerAcked := make(chan struct{}, 1)
+	h.b.onSteerReply = func() { steerAcked <- struct{}{} }
+
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		turnStartIDCh <- id
+	})
+	h.srv.on("turn/steer", func(id, params json.RawMessage) {
+		var m map[string]any
+		_ = json.Unmarshal(params, &m)
+		steerCh <- m
+		h.srv.reply(id, map[string]any{"turnId": "turn-early-1"})
+	})
+
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "initial"}})
+	var startRPCID json.RawMessage
+	select {
+	case startRPCID = <-turnStartIDCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn/start")
+	}
+
+	// turnID 尚未填入前发新消息，必须先挂在 pendingSteers，暂不发 turn/steer。
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-early", "message": map[string]any{"content": "early steer"}})
+	h.b.RunOnLoop(func() {
+		if h.b.activeTurn == nil || h.b.activeTurn.turnID != "" || len(h.b.activeTurn.pendingSteers) != 1 || h.b.activeTurn.pendingSteers[0].sent {
+			t.Fatalf("expected unsent pendingSteer waiting for turnID, activeTurn=%+v", h.b.activeTurn)
+		}
+	})
+	select {
+	case st := <-steerCh:
+		t.Fatalf("turn/steer sent before turnID was ready: %v", st)
+	default:
+	}
+
+	// turn/started 到达回填 turnID，立即触发 turn/steer。
+	h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-early-1"}})
+	h.srv.reply(startRPCID, map[string]any{"turn": map[string]any{"id": "turn-early-1", "status": "inProgress"}})
+
+	select {
+	case st := <-steerCh:
+		if st["threadId"] != "thr-1" || st["expectedTurnId"] != "turn-early-1" {
+			t.Fatalf("unexpected turn/steer params: %v", st)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn/steer after turn/started")
+	}
+	<-steerAcked
+
+	h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-early-1", "item": map[string]any{"id": "um-init", "type": "userMessage"}})
+	h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-early-1", "item": map[string]any{"id": "um-early", "type": "userMessage"}})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-early" && m["state"] == "started"
+	})
+	h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-early-1", "status": "completed"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["stop_reason"] == "end_turn" })
+}
+
+func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
+	t.Run("rpc_error_preserves_fifo_order", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+
+		var (
+			turnMu     sync.Mutex
+			turnTexts  []string
+			steerCalls int
+		)
+		steer1Hold := make(chan json.RawMessage, 1)
+		steerAcked := make(chan struct{}, 2)
+		h.b.onSteerReply = func() { steerAcked <- struct{}{} }
+
+		h.srv.on("turn/start", func(id, params json.RawMessage) {
+			var p struct {
+				Input []struct {
+					Text string `json:"text"`
+				} `json:"input"`
+			}
+			_ = json.Unmarshal(params, &p)
+			turnMu.Lock()
+			turnTexts = append(turnTexts, p.Input[0].Text)
+			n := len(turnTexts)
+			turnMu.Unlock()
+			tid := "turn-fb-" + string(rune('0'+n))
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": tid, "status": "inProgress"}})
+			h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": tid}})
+			h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": tid, "item": map[string]any{"id": "um-" + tid, "type": "userMessage"}})
+			if n >= 2 {
+				h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": tid, "status": "completed"}})
+			}
+		})
+		h.srv.on("turn/steer", func(id, _ json.RawMessage) {
+			turnMu.Lock()
+			steerCalls++
+			turnMu.Unlock()
+			steer1Hold <- id
+		})
+
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "turn1"}})
+		h.waitEvent(func(m map[string]any) bool { return m["type"] == "system" && m["subtype"] == "init" })
+
+		// 在第 1 条 steer RPC 阻塞期间再发第 2 条，然后让第 1 条返回错误，两者应按 FIFO 退回 b.queue。
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-fb-1", "message": map[string]any{"content": "fallback-1"}})
+		var steerID json.RawMessage
+		select {
+		case steerID = <-steer1Hold:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout waiting for turn/steer")
+		}
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-fb-2", "message": map[string]any{"content": "fallback-2"}})
+		h.b.RunOnLoop(func() {})
+
+		h.srv.send(map[string]any{"id": steerID, "error": map[string]any{"code": -32000, "message": "steer rejected"}})
+		<-steerAcked
+
+		h.b.RunOnLoop(func() {
+			if h.b.queue.Len() != 2 {
+				t.Fatalf("expected 2 fallback items in b.queue, got %d", h.b.queue.Len())
+			}
+		})
+		for _, m := range h.outBuf.Lines() {
+			if m["type"] == "command_lifecycle" && (m["command_uuid"] == "u-fb-1" || m["command_uuid"] == "u-fb-2") {
+				t.Fatalf("fallback steers must not emit command_lifecycle before next turn starts: %v", m)
+			}
+		}
+
+		// 结束 turn 1，两条消息应按 fallback-1 -> fallback-2 依次作为新 turn 运行。
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-fb-1", "status": "completed"}})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-fb-1" && m["state"] == "started"
+		})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-fb-2" && m["state"] == "started"
+		})
+		h.waitEvent(func(m map[string]any) bool {
+			resCount := 0
+			for _, line := range h.outBuf.Lines() {
+				if line["type"] == "result" {
+					resCount++
+				}
+			}
+			return resCount == 3
+		})
+
+		turnMu.Lock()
+		gotTexts := slices.Clone(turnTexts)
+		gotSteerCalls := steerCalls
+		turnMu.Unlock()
+		if gotSteerCalls != 1 {
+			t.Fatalf("expected only 1 turn/steer attempt before fallback, got %d", gotSteerCalls)
+		}
+		if !slices.Equal(gotTexts, []string{"turn1", "fallback-1", "fallback-2"}) {
+			t.Fatalf("unexpected turn execution order: %v", gotTexts)
+		}
+	})
+
+	t.Run("unconsumed_accepted_steer_runs_after_turn_completed", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+
+		var (
+			turnMu    sync.Mutex
+			turnTexts []string
+		)
+		steerAcked := make(chan struct{}, 1)
+		h.b.onSteerReply = func() { steerAcked <- struct{}{} }
+
+		h.srv.on("turn/start", func(id, params json.RawMessage) {
+			var p struct {
+				Input []struct {
+					Text string `json:"text"`
+				} `json:"input"`
+			}
+			_ = json.Unmarshal(params, &p)
+			turnMu.Lock()
+			turnTexts = append(turnTexts, p.Input[0].Text)
+			n := len(turnTexts)
+			turnMu.Unlock()
+			tid := "turn-uc-" + string(rune('0'+n))
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": tid, "status": "inProgress"}})
+			h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": tid}})
+			h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": tid, "item": map[string]any{"id": "um-" + tid, "type": "userMessage"}})
+			if n >= 2 {
+				h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": tid, "status": "completed"}})
+			}
+		})
+		h.srv.on("turn/steer", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"turnId": "turn-uc-1"})
+		})
+
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "first"}})
+		h.waitEvent(func(m map[string]any) bool { return m["type"] == "system" && m["subtype"] == "init" })
+
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-uc", "message": map[string]any{"content": "unconsumed-steer"}})
+		<-steerAcked
+
+		// 不发 item/started(userMessage) 直接结束第 1 轮，未消费的 steer 必须兜底进入第 2 轮。
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-uc-1", "status": "completed"}})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-uc" && m["state"] == "started"
+		})
+		h.waitEvent(func(m map[string]any) bool {
+			resCount := 0
+			for _, line := range h.outBuf.Lines() {
+				if line["type"] == "result" {
+					resCount++
+				}
+			}
+			return resCount == 2
+		})
+
+		turnMu.Lock()
+		gotTexts := slices.Clone(turnTexts)
+		turnMu.Unlock()
+		if !slices.Equal(gotTexts, []string{"first", "unconsumed-steer"}) {
+			t.Fatalf("unexpected turn texts: %v", gotTexts)
+		}
+	})
 }

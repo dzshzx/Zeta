@@ -137,7 +137,7 @@ func TestComposerSendsWithEnter(t *testing.T) {
 		t.Fatalf("Shift+Enter 发出去了：%v", got)
 	}
 	f.tt.Key(0, ui.KeyEnter)
-	if got := f.sent("conv.send"); len(got) != 1 || got[0] != `{"conv":"w1","text":"第一行\n第二行"}` {
+	if got := f.sent("conv.send"); len(got) != 1 || got[0] != `{"busy_mode":"after_step","conv":"w1","text":"第一行\n第二行"}` {
 		t.Fatalf("Enter：%v", got)
 	}
 	if f.app.pane.draft != "" {
@@ -166,7 +166,9 @@ func TestQueueStrip(t *testing.T) {
 	f.replay("permission")
 	f.replay("permission-answered")
 	f.replay("queued")
-	f.click(t, "立即插话")
+	// 1. 可撤回 after_step 项：带撤回点击、删除按钮与「立即打断并发送」。
+	f.see(t, "排队中", "· 等待本轮回复完成后发送", "先说重点", "立即打断并发送")
+	f.click(t, "立即打断并发送")
 	f.click(t, "删除")
 	f.click(t, "先说重点")
 	got := f.link().Took()
@@ -180,9 +182,71 @@ func TestQueueStrip(t *testing.T) {
 	if f.app.pane.draft != "先说重点" || len(f.sent("conv.take_recalled")) != 1 {
 		t.Fatalf("撤回：输入框 %q", f.app.pane.draft)
 	}
+
+	// 2. 不可单条撤回/删除的 after_step 项（先从可撤回同 UUID 切到不可撤回，验证无残留交互状态）：
+	// 隐藏删除按钮、禁用点击撤回与悬停提示，保留头部「立即打断并发送」。
+	f.push(`"busy":true,"steering":false,"queued":[{"uuid":"nc-1","text":"已注入的消息","images":[],"files":[],"wait_mode":"after_step","can_cancel":true}]`)
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "已注入的消息"); !ok {
+		t.Fatal("可撤回排队项应具备按钮角色")
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "删除"); !ok {
+		t.Fatal("可撤回排队项应显示删除按钮")
+	}
+	f.push(`"busy":true,"steering":false,"queued":[{"uuid":"nc-1","text":"已注入的消息","images":[],"files":[],"wait_mode":"after_step","can_cancel":false}]`)
+	f.see(t, "已注入的消息", "立即打断并发送")
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "删除"); ok {
+		t.Fatal("不可撤回排队项不应渲染删除按钮")
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "已注入的消息"); ok {
+		t.Fatal("不可撤回排队项预览文本不应具备按钮角色")
+	}
+	r, ok := f.tt.Find("已注入的消息")
+	if !ok {
+		t.Fatal("找不到不可撤回排队项文本")
+	}
+	f.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	f.tt.Advance(time.Second)
+	if f.tt.HasText(locales.ChatUnqueue()) {
+		t.Fatalf("不可撤回排队项不应显示撤回提示：%q", f.tt.Texts())
+	}
+	f.link().Took()
+	f.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	f.tt.Frame()
+	if got := f.sent("conv.cancel"); len(got) != 0 {
+		t.Fatalf("点击不可撤回排队项不应触发 conv.cancel：%v", got)
+	}
+	steerBtn, ok := f.tt.AccessByRole(ui.RoleButton, "立即打断并发送")
+	if !ok || steerBtn.Disabled {
+		t.Fatalf("不可撤回状态应保留可用的「立即打断并发送」按钮：%v %+v", ok, steerBtn)
+	}
+	f.click(t, "立即打断并发送")
+	if got := f.sent("conv.steer"); len(got) != 1 {
+		t.Fatalf("点击立即打断并发送后 conv.steer = %v", got)
+	}
+
+	// 3. after_turn 项：头部显示「等待整轮回复完成后发送」，具备撤回、删除与「立即打断并发送」。
+	f.push(`"busy":true,"steering":false,"queued":[{"uuid":"at-1","text":"整轮后发送的消息","images":[],"files":[],"wait_mode":"after_turn","can_cancel":true}]`)
+	f.see(t, "· 等待整轮回复完成后发送", "整轮后发送的消息", "立即打断并发送")
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "整轮后发送的消息"); !ok {
+		t.Fatal("after_turn 排队项应支持点击撤回")
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "删除"); !ok {
+		t.Fatal("after_turn 排队项应显示删除按钮")
+	}
+	f.link().Took()
+	f.click(t, "删除")
+	f.click(t, "整轮后发送的消息")
+	f.click(t, "立即打断并发送")
+	got = f.link().Took()
+	if len(got) != 3 || got[0].JSON() != `{"conv":"w1","recall":false,"uuid":"at-1"}` ||
+		got[1].JSON() != `{"conv":"w1","recall":true,"uuid":"at-1"}` || got[2].Method != "conv.steer" {
+		t.Fatalf("after_turn 排队条操作：%v", got)
+	}
+
+	// 4. steering 状态：显示「正在打断并发送」，隐藏「立即打断并发送」。
 	f.push(`"steering":true,"queued":[{"uuid":"x","text":"另一条","images":[],"files":[]}]`)
-	f.see(t, "插话中")
-	f.notSee(t, "立即插话")
+	f.see(t, "正在打断并发送")
+	f.notSee(t, "立即打断并发送")
 }
 
 func TestToolPermissionCard(t *testing.T) {

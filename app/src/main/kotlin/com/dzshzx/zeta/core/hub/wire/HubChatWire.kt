@@ -151,6 +151,8 @@ internal data class ConvMessageWire(
     val text: String = "",
     val images: List<ConvImageWire>? = null,
     val files: List<String>? = null,
+    @SerialName("wait_mode") val waitMode: String = "",
+    @SerialName("can_cancel") val canCancel: Boolean? = null,
 )
 
 @Serializable internal data class AllowAllWire(val on: Boolean = false, val locked: Boolean = false)
@@ -208,7 +210,12 @@ internal data class ComposerUsageWire(
 )
 
 @Serializable
-internal data class ComposerQueuedPreviewWire(val uuid: String = "", val preview: String = "")
+internal data class ComposerQueuedPreviewWire(
+    val uuid: String = "",
+    val preview: String = "",
+    @SerialName("wait_mode") val waitMode: String = "",
+    @SerialName("can_cancel") val canCancel: Boolean? = null,
+)
 
 @Serializable
 internal data class ComposerWire(

@@ -265,63 +265,44 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	}
 }
 
-func TestAgySteerViaSendNowAndConsecutiveQueue(t *testing.T) {
+func TestAgyStepInjectNonCancellableAndInterruptUpgrade(t *testing.T) {
 	h := newAgyHarness(t, nil)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一问"})
 	c, l := h.conv(1, "a"), h.link(0)
-	// initialize 应答带 interrupt_send_now_v1 时即刻识别 send_now 能力
 	initReqs := l.lines("control_request/initialize")
 	if len(initReqs) == 0 {
 		t.Fatal("未发出 initialize 控制请求")
 	}
 	initReqID := initReqs[0]["request_id"].(string)
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"capabilities":["interrupt_send_now_v1"]}}}`)
+	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"capabilities":["step_inject_non_cancellable_v1"]}}}`)
 
-	// 连续排队两条消息，先 steer 第一条，不应打断原轮次；第一条 started 后 steering 复位，允许继续 steer 第二条
+	// 默认档（after_step）：已递入 agy 桥接，标记 can_cancel=false，拒绝单条撤回/删除
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话一"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话二"})
-	h.call(1, "conv.steer", map[string]any{"conv": "a"})
+	queued := h.state(1, "queued").([]any)
+	if len(queued) != 1 {
+		t.Fatalf("queued=%v", queued)
+	}
+	q0 := queued[0].(map[string]any)
+	if q0["wait_mode"] != "after_step" || q0["can_cancel"] != false {
+		t.Fatalf("agy after_step 应标记 can_cancel=false：%v", q0)
+	}
+	// 尝试单条撤回：后端必须拒绝，不发 cancel_async_message
+	h.call(1, "conv.cancel", map[string]any{"conv": "a", "uuid": q0["uuid"], "recall": true})
+	if len(l.lines("control_request/cancel_async_message")) != 0 {
+		t.Fatal("can_cancel=false 的消息不应发 cancel_async_message")
+	}
 
+	// 仍可点击闪电（conv.steer）升级为立即打断并重发
+	h.call(1, "conv.steer", map[string]any{"conv": "a"})
 	reqs := l.lines("control_request/interrupt")
-	if len(reqs) != 1 {
-		t.Fatalf("interrupt 请求数 = %d，期望 1", len(reqs))
+	if len(reqs) != 1 || reqs[0]["request"].(map[string]any)["cancel_queued"] != true {
+		t.Fatalf("steer 应发 cancel_queued=true 的 interrupt：%v", reqs)
 	}
-	body1 := reqs[0]["request"].(map[string]any)
-	if body1["send_now"] != true || body1["message_uuid"] == nil {
-		t.Fatalf("第一次 steer 请求不对：%v", reqs[0])
-	}
-	u1 := body1["message_uuid"].(string)
-	h.feed(c, l,
-		`{"type":"control_response","response":{"subtype":"success","request_id":"`+reqs[0]["request_id"].(string)+`","response":{"send_now":"delivering"}}}`,
-		lifecycle(u1, "started"),
-	)
-	if h.state(1, "steering") != false {
-		t.Fatalf("插话一已 started 后 steering 应复位，实际 %v", h.state(1, "steering"))
-	}
-
-	// 继续 steer 第二条
-	h.call(1, "conv.steer", map[string]any{"conv": "a"})
-	reqs = l.lines("control_request/interrupt")
-	if len(reqs) != 2 {
-		t.Fatalf("第二次 steer 未发出 interrupt，请求数 = %d", len(reqs))
-	}
-	body2 := reqs[1]["request"].(map[string]any)
-	u2 := body2["message_uuid"].(string)
-	if u2 == u1 {
-		t.Fatalf("第二次 steer 应指向第二条排队消息，仍指向 %s", u1)
-	}
-	h.feed(c, l,
-		`{"type":"control_response","response":{"subtype":"success","request_id":"`+reqs[1]["request_id"].(string)+`","response":{"send_now":"delivering"}}}`,
-		lifecycle(u2, "started"),
-		resultOK,
-	)
+	h.feed(c, l, resultOK)
 	got := h.texts(1)
-	if slices.Contains(got, "notice:已打断，先处理插话") {
-		t.Fatalf("并发 steering 不应提示已打断：%v", got)
-	}
-	if !slices.Contains(got, "user:插话一") || !slices.Contains(got, "user:插话二") {
-		t.Fatalf("插话消息未写入列表：%v", got)
+	if !slices.Contains(got, "notice:已打断，先处理插话") || !slices.Contains(got, "user:插话一") {
+		t.Fatalf("打断重发结果不对：%v", got)
 	}
 }
 
