@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.shots.testPicture
@@ -29,7 +30,10 @@ class ImageZoomTest : ShotTest() {
             .orEmpty()
 
     private fun scale(): Float =
-        zoom().let { if (it == "原大") 1f else it.substringAfter(" ").removeSuffix(" 倍").toFloat() }
+        zoom().let {
+            if (it == Strings.chatZoomActual()) 1f
+            else it.substringAfter(" ").removeSuffix(" 倍").toFloat()
+        }
 
     /** 以图的中心为中点，两指从相距 [from] 像素挪到相距 [to] 像素。 */
     private fun pinch(from: Float, to: Float) {
@@ -64,7 +68,7 @@ class ImageZoomTest : ShotTest() {
             compose.waitForIdle()
             runCatching { zoom() }.getOrDefault("").isNotEmpty()
         }
-        assertEquals("原大", zoom())
+        assertEquals(Strings.chatZoomActual(), zoom())
     }
 
     @Test
@@ -88,13 +92,13 @@ class ImageZoomTest : ShotTest() {
         val small = scale()
         assertTrue("原大时捏拢该缩小：$small", small < 0.8f)
         pinch(600f, 100f)
-        assertEquals("最小缩到一半", "缩小到 0.5 倍", zoom())
+        assertEquals("最小缩到一半", Strings.chatZoomOut("0.5"), zoom())
 
         compose.onNodeWithContentDescription("图片", useUnmergedTree = true).performTouchInput {
             doubleClick()
         }
         compose.waitForIdle()
-        assertEquals("双击回到原大", "原大", zoom())
+        assertEquals("双击回到原大", Strings.chatZoomActual(), zoom())
     }
 
     /** 捏回到离原大很近的地方松手，落回正好原大。 */
@@ -104,6 +108,6 @@ class ImageZoomTest : ShotTest() {
         pinch(600f, 300f)
         val small = scale()
         pinch(300f, 300f / small * 0.98f)
-        assertEquals("松手时离原大不到 5% 该落回原大（缩放前 $small）", "原大", zoom())
+        assertEquals("松手时离原大不到 5% 该落回原大（缩放前 $small）", Strings.chatZoomActual(), zoom())
     }
 }

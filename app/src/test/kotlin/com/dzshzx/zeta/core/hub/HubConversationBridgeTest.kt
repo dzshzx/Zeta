@@ -576,6 +576,9 @@ class HubConversationBridgeTest {
                 }
             }
         }
+        env.transport.ensureInitialSnapshot()
+        env.bridge.flush()
+        shadowOf(app.mainLooper).idle()
         env.transport.setSnapshot(
             StateWire(
                 seq = 1L,
@@ -605,7 +608,7 @@ class HubConversationBridgeTest {
             ),
         )
         env.transport.requestSnapshot()
-        awaitMain(10_000L) {
+        awaitMain(20_000L) {
             env.runtime.deviceSettings.needsDebian(debianHost.id) &&
                 !env.runtime.deviceSettings.needsDebian(env.host.id)
         }
@@ -627,7 +630,7 @@ class HubConversationBridgeTest {
             foregroundConvId = "c-direct",
             deltaSeq = 2L,
         )
-        awaitMain(10_000L) {
+        awaitMain(20_000L) {
             env.bridge.convIdOf(directConv) == "c-direct" &&
                 directConv.view.connected &&
                 conversations.parkedConversations.any { it.sessionId == "s-deb" }

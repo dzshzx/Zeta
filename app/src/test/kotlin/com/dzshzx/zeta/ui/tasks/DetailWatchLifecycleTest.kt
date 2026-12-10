@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentState
+import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -385,6 +386,7 @@ class DetailWatchLifecycleTest : ShotTest() {
                     loaded = true,
                     title = "协同看板测试",
                     total = 1,
+                    visibleChannels = listOf(SwarmChannel(name = "design")),
                     messages =
                         listOf(
                             SwarmMessage(

@@ -19,7 +19,7 @@ Zeta 本身按 Apache-2.0 授权（[LICENSE](LICENSE)、[NOTICE](NOTICE)），Co
 |---|---|---|
 | 2.1.0 | Apache-2.0 | https://github.com/suqi8/coui |
 
-长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。
+长按菜单的手势处理（按住满长按时长才弹出菜单，不拦截普通点击）复制自 COUI 2 后改写，按 Apache-2.0 使用。
 
     Copyright 2026, compose-coui-ui contributors
 
@@ -48,7 +48,7 @@ Zeta 本身按 Apache-2.0 授权（[LICENSE](LICENSE)、[NOTICE](NOTICE)），Co
 |---|---|---|
 | 随 RaTeX 0.1.16 | OFL-1.1 | https://github.com/KaTeX/KaTeX |
 
-RaTeX 0.1.16 排公式用的字体，随它的 AAR 打进 assets/fonts/（20 个 KaTeX_*.ttf），未修改。
+RaTeX 0.1.16 排版公式所用的字体，随其 AAR 打包进 assets/fonts/（20 个 KaTeX_*.ttf），未修改。
 
     Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>)
     Copyright (c) 2014-2018 Khan Academy (<www.khanacademy.org>),
@@ -60,7 +60,7 @@ RaTeX 0.1.16 排公式用的字体，随它的 AAR 打进 assets/fonts/（20 个
 |---|---|---|
 | 随 RaTeX 0.1.16 | Apache-2.0 AND MIT AND Unicode-3.0 | https://github.com/erweixin/RaTeX/blob/v0.1.16/Cargo.lock |
 
-RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库和 crate（RaTeX 自己的代码见 RaTeX Android 一条）。
+RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库和 crate（RaTeX 自己的代码见「RaTeX Android」条目）。
 
 | 部分 | 版本 | 许可证 | 版权行 |
 |---|---|---|---|
@@ -99,7 +99,7 @@ RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库�
 |---|---|---|
 | 1.27.4 | BSD-3-Clause | https://go.dev/ |
 
-zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/；共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_hub.so。都静态链接 Go 标准库和运行时。
+zeta-helper 是 Go 程序，编译为 linux 的 arm64、amd64 两个版本，打包进 assets/zeta-helper/；共用中枢 zeta-hub 同样是 Go 程序，编译为 android/arm64 版本，打包进 lib/arm64-v8a/libzeta_hub.so。两者都静态链接 Go 标准库和运行时。
 
     Copyright 2009 The Go Authors.
 
@@ -119,7 +119,7 @@ zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/z
 |---|---|---|
 | v0.11.1 | MIT | https://github.com/egoist/mygo |
 
-zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言出字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言输出文字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
 
     Copyright (c) 2026 MyGo contributors
 
