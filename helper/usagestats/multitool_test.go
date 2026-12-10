@@ -93,7 +93,7 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 	}
 	// 1) GPT-6 Astra fast 2.5x: fresh=100K, cached=200K, output=10K, reasoning=4K (不重复计价)
 	r0 := rows[0]
-	if r0.Str("source") != "codex:codex" || r0.Str("tier") != "fast" || r0.Str("limit_id") != "codex" ||
+	if r0.Str("source") != "codex:codex-a" || r0.Str("tier") != "fast" || r0.Str("limit_id") != "codex" ||
 		r0.Int("fresh_input_tokens") != 100000 || r0.Int("cached_input_tokens") != 200000 ||
 		r0.Int("output_tokens") != 10000 || r0.Int("reasoning_tokens") != 4000 {
 		t.Errorf("GPT-6 Astra fast 事件不符: %+v", r0)
@@ -200,7 +200,7 @@ func TestAgyIngestSubagentsSwarmCarbonDateAndPools(t *testing.T) {
 	}
 	// 3) claude_gpt 独立额度池
 	rCG := rows[3]
-	if rCG.Str("source") != "agy:agy" || rCG.Str("limit_id") != "claude_gpt" {
+	if rCG.Str("source") != "agy:agy-a" || rCG.Str("limit_id") != "claude_gpt" {
 		t.Errorf("claude_gpt 池不符: %+v", rCG)
 	}
 }
@@ -245,17 +245,18 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 	}
 
 	// 加入一条 0.1% 精度但恰为整数的读数，确认周期报告只含 seven_day（$20.90，不含 fast $8.00）且 RatioRange 按 +0.1 计算
-	if _, err := ctx.AddReadingFull("claude", "claude", "claude", "", "seven_day", weekMinutes, float64(begin+7200), 20.0, 0.1, resets, nil); err != nil {
+	claudeA := accountSource("claude-a")
+	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+7200), 20.0, 0.1, resets, nil); err != nil {
 		t.Fatal(err)
 	}
-	cycles, err := listCycles(ctx.DB, sources["claude"])
+	cycles, err := listCycles(ctx.DB, claudeA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(cycles) != 1 || cycles[0].LimitID != "seven_day" {
 		t.Fatalf("cycles 应只有 seven_day（不含 extra_usage）: %+v", cycles)
 	}
-	rep := cycReport(t, ctx, sources["claude"], cycles[0], false, false)
+	rep := cycReport(t, ctx, claudeA, cycles[0], false, false)
 	if !approx(rep.Cost, 20.90) {
 		t.Errorf("seven_day 周期金额 = %v，期望 20.90（排除 fast $8.00）", rep.Cost)
 	}
@@ -263,8 +264,8 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 		t.Errorf("0.1%% 整数点 RatioRange 不符: %+v（期望低端 20.90/20.1*100≈103.98）", rep.QuotaEstimate)
 	}
 	// 日报与 segments 仍保留 fast 请求（$20.90 + $8.00 = $28.90）
-	book, _ := ctx.Book(sources["claude"], false)
-	segs, err := segmentsReport(ctx.DB, book, sources["claude"], []float64{float64(begin), float64(resets)})
+	book, _ := ctx.Book(claudeA, false)
+	segs, err := segmentsReport(ctx.DB, book, claudeA, []float64{float64(begin), float64(resets)})
 	if err != nil || len(segs) != 1 || !approx(segs[0].Cost, 28.90) {
 		t.Errorf("segments 应包含 fast 请求总额 28.90，实际 %+v (%v)", segs, err)
 	}
@@ -387,7 +388,7 @@ func TestCodexCreatorAccountIDUsesSlotstoreShortHashAndSyncs(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := mustQuery(t, a, "SELECT source, account_id FROM events WHERE tool='codex'")
-	if len(rows) != 1 || rows[0].Str("source") != "codex:codex" || rows[0].Str("account_id") != wantKey {
+	if len(rows) != 1 || rows[0].Str("source") != "codex:codex-a" || rows[0].Str("account_id") != wantKey {
 		t.Fatalf("CreatorAccountID 未按 slotstore.AccountKey 归一: %+v (want %q)", rows, wantKey)
 	}
 
@@ -414,9 +415,9 @@ func TestCodexCreatorAccountIDMapsKnownSlotAndAvoidsConflict(t *testing.T) {
 	idB := slotstore.AccountKey("raw-codex-b", "")
 	idUnknown := slotstore.AccountKey("raw-codex-unknown", "")
 
-	// 已知 codex -> idA，codex-b -> idB（时间晚于下方 rollout，用于验证无归属日志时的反查与防冲突）
+	// 已知 codex-a -> idA，codex-b -> idB（时间晚于下方 rollout，用于验证无归属日志时的反查与防冲突）
 	if err := acctlog.AppendSwitch(ctx.Args.DataDir, acctlog.SwitchEntry{
-		TS: 1797000000, Tool: acctlog.ToolCodex, Account: "codex", AccountID: idA, Action: "switch",
+		TS: 1797000000, Tool: acctlog.ToolCodex, Account: "codex-a", AccountID: idA, Action: "switch",
 	}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -447,8 +448,8 @@ func TestCodexCreatorAccountIDMapsKnownSlotAndAvoidsConflict(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("期望 2 条事件，实际 %+v", rows)
 	}
-	if rows[0].Str("source") != "codex:codex" || rows[0].Str("account_id") != "" {
-		t.Fatalf("冲突未归档号不应把 %q 写入 codex:codex：%v", idUnknown, rows[0])
+	if rows[0].Str("source") != "codex:codex-a" || rows[0].Str("account_id") != "" {
+		t.Fatalf("冲突未归档号不应把 %q 写入 codex:codex-a：%v", idUnknown, rows[0])
 	}
 	if rows[1].Str("source") != "codex:codex-b" || rows[1].Str("account_id") != idB {
 		t.Fatalf("已知 account_id 应反查归入 codex:codex-b：%v", rows[1])
@@ -472,9 +473,9 @@ func TestCodexSingleSyncPreventsMultiAccountCollisionAndSwitchFallbackMisattribu
 	if _, err := codexPrimary.Sync(ctx1); err != nil {
 		t.Fatal(err)
 	}
-	ids := mustQuery(t, ctx1, "SELECT DISTINCT COALESCE(account_id, '') AS account_id FROM events WHERE source='codex:codex' ORDER BY account_id")
+	ids := mustQuery(t, ctx1, "SELECT DISTINCT COALESCE(account_id, '') AS account_id FROM events WHERE source='codex:codex-a' ORDER BY account_id")
 	if len(ids) != 2 || ids[0].Str("account_id") != "" || ids[1].Str("account_id") != id1 {
-		t.Fatalf("单轮多账号 rollout 不应向 codex:codex 写入两个不同 account_id：%v", ids)
+		t.Fatalf("单轮多账号 rollout 不应向 codex:codex-a 写入两个不同 account_id：%v", ids)
 	}
 
 	// 2) switches 停留在旧号 codex(idA)，外部登录未归档新号跳过 session 登记：
@@ -488,7 +489,7 @@ func TestCodexSingleSyncPreventsMultiAccountCollisionAndSwitchFallbackMisattribu
 		t.Fatal(err)
 	}
 	if err := acctlog.AppendSwitch(ctx2.Args.DataDir, acctlog.SwitchEntry{
-		TS: 1790000010, Tool: acctlog.ToolCodex, Account: "codex", AccountID: idA, Action: "switch",
+		TS: 1790000010, Tool: acctlog.ToolCodex, Account: "codex-a", AccountID: idA, Action: "switch",
 	}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +502,7 @@ func TestCodexSingleSyncPreventsMultiAccountCollisionAndSwitchFallbackMisattribu
 	if len(rows) != 2 {
 		t.Fatalf("期望 2 条事件，实际 %v", rows)
 	}
-	if rows[0].Str("source") != "codex:codex" || rows[0].Str("account_id") != "" {
+	if rows[0].Str("source") != "codex:codex-a" || rows[0].Str("account_id") != "" {
 		t.Fatalf("未归档新号不应被 switches 兜底错记为旧号 idA：%v", rows[0])
 	}
 	if rows[1].Str("source") != "codex:codex-b" || rows[1].Str("account_id") != idB {
@@ -514,16 +515,16 @@ func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 
-	mustAddEvent(t, ctx, toolSource(acctlog.ToolClaude, "claude"), testEvent("c1", float64(begin+1000), "c.jsonl", "claude-opus-5-5", "seven_day", 1_000_000))
-	mustAddEvent(t, ctx, toolSource(acctlog.ToolCodex, "codex"), testEvent("x1", float64(begin+1000), "x.jsonl", "gpt-5.4", "codex", 1_000_000))
-	mustAddEvent(t, ctx, toolSource(acctlog.ToolAgy, "agy"), testEvent("a1", float64(begin+1000), "a.jsonl", "gemini-4-neon-high", "gemini", 1_000_000))
-	if _, err := ctx.AddReadingFull("claude", "claude", "claude", "", "seven_day", weekMinutes, float64(begin+2000), 10, 0.1, resets, nil); err != nil {
+	mustAddEvent(t, ctx, toolSource(acctlog.ToolClaude, "claude-a"), testEvent("c1", float64(begin+1000), "c.jsonl", "claude-opus-5-5", "seven_day", 1_000_000))
+	mustAddEvent(t, ctx, toolSource(acctlog.ToolCodex, "codex-a"), testEvent("x1", float64(begin+1000), "x.jsonl", "gpt-5.4", "codex", 1_000_000))
+	mustAddEvent(t, ctx, toolSource(acctlog.ToolAgy, "agy-a"), testEvent("a1", float64(begin+1000), "a.jsonl", "gemini-4-neon-high", "gemini", 1_000_000))
+	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+2000), 10, 0.1, resets, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ctx.AddReadingFull("codex:codex", "codex", "codex", "", "codex", weekMinutes, float64(begin+2000), 20, 1, resets, nil); err != nil {
+	if _, err := ctx.AddReadingFull("codex:codex-a", "codex", "codex-a", "", "codex", weekMinutes, float64(begin+2000), 20, 1, resets, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ctx.AddReadingFull("agy:agy", "agy", "agy", "", "gemini", weekMinutes, float64(begin+2000), 25, 0, resets, nil); err != nil {
+	if _, err := ctx.AddReadingFull("agy:agy-a", "agy", "agy-a", "", "gemini", weekMinutes, float64(begin+2000), 25, 0, resets, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := ctx.DB.Close(); err != nil {
@@ -544,7 +545,7 @@ func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 		t.Fatalf("JSON 解析失败: %v", err)
 	}
 	text := textOut.String()
-	for _, want := range []string{"━━ claude (USD)", "━━ codex:codex (USD)", "━━ agy:agy (USD)", "seven_day", "codex", "gemini"} {
+	for _, want := range []string{"━━ claude-a (USD)", "━━ codex:codex-a (USD)", "━━ agy:agy-a (USD)", "seven_day", "codex", "gemini"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("--text 缺少 %q:\n%s", want, text)
 		}
@@ -552,7 +553,7 @@ func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 	if len(parsed.Sources) != 3 {
 		t.Errorf("JSON sources = %d，期望 3", len(parsed.Sources))
 	}
-	for _, key := range []string{"claude", "codex:codex", "agy:agy"} {
+	for _, key := range []string{"claude-a", "codex:codex-a", "agy:agy-a"} {
 		if b := parsed.Sources[key]; b == nil || len(b.Cycles) != 1 || b.Cycles[0].Cost <= 0 {
 			t.Errorf("JSON source %s 周期异常: %+v", key, b)
 		}
@@ -586,7 +587,7 @@ func TestCodexRolloutReadingsDedupeAndDetectDrop(t *testing.T) {
 	if _, err := codexPrimary.Sync(ctx); err != nil {
 		t.Fatalf("codex sync: %v", err)
 	}
-	rows, err := ctx.DB.Query("SELECT used_percent, dropped_from FROM readings WHERE source='codex:codex' AND limit_id='codex' ORDER BY ts")
+	rows, err := ctx.DB.Query("SELECT used_percent, dropped_from FROM readings WHERE source='codex:codex-a' AND limit_id='codex' ORDER BY ts")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -225,7 +225,7 @@ func TestUnanchoredWindowRollsIntoOneCycle(t *testing.T) {
 
 func TestRequestsFallIntoKnownAndInferredCycles(t *testing.T) {
 	ctx := newTestContext(t)
-	src := sources["claude"]
+	src := primary
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 	for _, ts := range []int64{begin - 10*86400, begin - 86400, begin + 3600, begin + 7200, resets + 3600} {
@@ -429,14 +429,14 @@ func TestHistoryExcludesSmallObservedSpanFromReference(t *testing.T) {
 	ctx := newTestContext(t)
 	resets := int64(now()) + 3*86400
 	begin := resets - cycWeek
-	cycAddEvent(t, ctx, "claude", begin+3600)
-	cycAddEvent(t, ctx, "claude", begin+7200)
+	cycAddEvent(t, ctx, "claude-a", begin+3600)
+	cycAddEvent(t, ctx, "claude-a", begin+7200)
 	// 中途才开始记读数：75% -> 80%，末条读数高但观测跨度仅 5%
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+5000), 75, resets)
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+8000), 80, resets)
+	mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+5000), 75, resets)
+	mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+8000), 80, resets)
 
-	out := cliRun(t, ctx, "history", "--offline", "--source", "claude")
-	block := cliSources(t, out)["claude"].(map[string]any)
+	out := cliRun(t, ctx, "history", "--offline", "--source", "claude-a")
+	block := cliSources(t, out)["claude-a"].(map[string]any)
 	if block["quota_reference"] != nil {
 		t.Fatalf("小观测跨度周期不应进入 quota_reference: %v", block["quota_reference"])
 	}
@@ -461,7 +461,7 @@ func TestHistoryExcludesSmallObservedSpanFromReference(t *testing.T) {
 
 func TestByAgentBreakdownSumsToCycle(t *testing.T) {
 	ctx := newTestContext(t)
-	src := sources["claude"]
+	src := primary
 	var resets int64 = 1_790_000_000
 	for i, ae := range [][2]string{{"main", "high"}, {"main", "high"}, {"reviewer", "medium"}} {
 		ev := testEvent(fmt.Sprintf("m%d", i), float64(resets-3600+int64(i)), "f"+ae[0], "claude-opus-5", "seven_day", 1_000_000)
@@ -630,18 +630,18 @@ func TestStatusMatchesHistory(t *testing.T) {
 	for k := range int64(11) {
 		resets := current - k*cycWeek
 		begin := resets - cycWeek
-		cycAddEvent(t, ctx, "claude", begin+3600)
-		cycAddEvent(t, ctx, "claude", begin+7200)
+		cycAddEvent(t, ctx, "claude-a", begin+3600)
+		cycAddEvent(t, ctx, "claude-a", begin+7200)
 		used := 30 + float64(k)*5
 		if k == 3 {
 			used = 25
 		}
-		mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+5000), 10, resets)
-		mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+8000), used, resets)
+		mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+5000), 10, resets)
+		mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+8000), used, resets)
 	}
-	cycAddEvent(t, ctx, "claude", current-12*cycWeek-86400)
+	cycAddEvent(t, ctx, "claude-a", current-12*cycWeek-86400)
 	block := func(cmd string) map[string]any {
-		return cliSources(t, cliRun(t, ctx, cmd, "--offline", "--source", "claude"))["claude"].(map[string]any)
+		return cliSources(t, cliRun(t, ctx, cmd, "--offline", "--source", "claude-a"))["claude-a"].(map[string]any)
 	}
 	status, history := block("status"), block("history")
 	ref, ok := history["quota_reference"].(map[string]any)

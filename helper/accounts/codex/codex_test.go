@@ -253,11 +253,11 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoginSubmit api key: %v", err)
 	}
-	if m, _ := res.(map[string]string); m["name"] != "codex" {
-		t.Fatalf("expected codex, got %v", res)
+	if m, _ := res.(map[string]string); m["name"] != "codex-a" {
+		t.Fatalf("expected codex-a, got %v", res)
 	}
 	// API Key 登录不经 Start，同样从登录状态机的出口记下（切换日志、额度推送都从这里走）
-	if saved := host2.loginFlow().Flow().LastSaved(); saved.Name != "codex" || saved.ID == "" {
+	if saved := host2.loginFlow().Flow().LastSaved(); saved.Name != "codex-a" || saved.ID == "" {
 		t.Fatalf("LastSaved after api key login = %+v", saved)
 	}
 }
@@ -380,7 +380,7 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 	v2 := `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-v2-refreshed"}}`
 	writeAuthFile(t, home1, v1)
 	name1, err := host1.Save(ctx)
-	if err != nil || name1 != "codex" {
+	if err != nil || name1 != "codex-a" {
 		t.Fatalf("Save = (%q, %v)", name1, err)
 	}
 	SaveCurrentMeta(home1, "dev@example.com", "ChatGPT Pro")

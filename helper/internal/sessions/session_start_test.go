@@ -72,10 +72,10 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 	if entries[0].EffectiveTool() != acctlog.ToolClaude || entries[0].Account != "work" || entries[0].AccountID != "uuid-c1" || entries[0].Source != "startup" {
 		t.Fatalf("claude entry mismatch: %+v", entries[0])
 	}
-	if entries[4].Tool != acctlog.ToolCodex || entries[4].Account != "codex" || entries[4].AccountID == "" || entries[4].Source != "startup" {
+	if entries[4].Tool != acctlog.ToolCodex || entries[4].Account != "codex-a" || entries[4].AccountID == "" || entries[4].Source != "startup" {
 		t.Fatalf("codex entry mismatch: %+v", entries[4])
 	}
-	if entries[6].Tool != acctlog.ToolAgy || entries[6].Account != "agy" || entries[6].AccountID == "" || entries[6].Source != "startup" {
+	if entries[6].Tool != acctlog.ToolAgy || entries[6].Account != "agy-a" || entries[6].AccountID == "" || entries[6].Source != "startup" {
 		t.Fatalf("agy entry mismatch: %+v", entries[6])
 	}
 

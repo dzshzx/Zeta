@@ -17,9 +17,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
-var commands = []string{"status", "history", "daily", "prices", "segments", "time", "sync", "export", "import", "peer", "record", "version"}
+var commands = []string{"status", "history", "daily", "prices", "segments", "time", "sync", "export", "import", "peer", "record", "migrate-slots", "version"}
 
-const usageLine = "usage: zeta-helper usage [status|history|daily|prices|segments|time|sync [主机…]|export|import|record|version] [选项]\n"
+const usageLine = "usage: zeta-helper usage [status|history|daily|prices|segments|time|sync [主机…]|export|import|record|migrate-slots|version] [选项]\n"
 
 func helpText() string {
 	return usageLine + `
@@ -39,6 +39,7 @@ Claude Code、Codex 与 Antigravity 各账号在限额周期内各模型的 toke
   peer                  sync 在对端执行的一边，经 stdin、stdout 与发起方交换数据
   record                从 stdin 读一份 Claude Code 交出的额度（stream-json 的 rate_limit_event、它的
                         rate_limit_info，或 get_usage 的应答），记下 7 天窗口的已用百分比
+  migrate-slots         将存量裸名账号（claude/codex/agy）幂等迁移至 <tool>-a（已归档无身份历史号迁至 <tool>-legacy）
   version               打印版本
 
 选项：

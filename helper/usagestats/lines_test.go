@@ -91,7 +91,7 @@ func TestClaudeLineAcceptanceRules(t *testing.T) {
 			if line == "" {
 				line = claudeLine(t, c.edit)
 			}
-			src := sources["claude"].(*claudeSource)
+			src := primary
 			n, err := src.ingestLine(ctx, filepath.Join(t.TempDir(), "s.jsonl"), "s.jsonl", []byte(line), &fileState{})
 			if err != nil && !isLineError(err) {
 				t.Fatalf("不是行错误: %v", err)
@@ -136,7 +136,7 @@ func TestReadingLineAcceptanceRules(t *testing.T) {
 		`[1]`, // 第 11 行
 	}
 	writeFile(t, ctx.Args.rateLimitLog("claude"), strings.Join(lines, "\n")+"\n")
-	if err := sources["claude"].CollectReadings(ctx); err != nil {
+	if err := primary.CollectReadings(ctx); err != nil {
 		t.Fatal(err)
 	}
 	type reading struct {
@@ -177,7 +177,7 @@ func TestNonStringSessionIDMatchesRegistration(t *testing.T) {
 		with(ingestClaudeMessage("m_null", 10), obj{"sessionId": nil}),
 	)
 	mustSync(t, ctx, "claude")
-	want := map[string]string{"m_num": "claude-b", "m_null": "claude"}
+	want := map[string]string{"m_num": "claude-b", "m_null": "claude-a"}
 	if got := acctSources(t, ctx); !reflect.DeepEqual(got, want) {
 		t.Errorf("归属 = %v，期望 %v", got, want)
 	}
@@ -189,7 +189,7 @@ func TestNonStringSessionIDMatchesRegistration(t *testing.T) {
 // 行错误写明字段与期望类型。
 func TestLineErrorsNameFieldAndType(t *testing.T) {
 	ctx := newTestContext(t)
-	src := sources["claude"].(*claudeSource)
+	src := primary
 	for _, c := range []struct{ line, want string }{
 		{claudeLine(t, func(_, _, u obj) { u["input_tokens"] = "5" }), "字段 input_tokens 应为数字，实际是字符串"},
 		{claudeLine(t, func(r, _, _ obj) { delete(r, "timestamp") }), "缺少字段 timestamp"},

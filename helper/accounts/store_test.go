@@ -145,7 +145,7 @@ func TestStoreRecordsWeeklyReadingsForAgentUsage(t *testing.T) {
 	if _, _, err := s.Event(event(0.25, "allowed", "allowed"), now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	lines, bad, err := reading.ReadLog(reading.LogPath(reading.Dir(h.home), "claude"))
+	lines, bad, err := reading.ReadLog(reading.LogPath(reading.Dir(h.home), "claude-a"))
 	if err != nil || bad != 0 {
 		t.Fatalf("ReadLog err=%v bad=%d", err, bad)
 	}
@@ -155,8 +155,8 @@ func TestStoreRecordsWeeklyReadingsForAgentUsage(t *testing.T) {
 			weekly = append(weekly, l)
 		}
 	}
-	if len(weekly) != 2 || weekly[0].Used != 86 || weekly[1].Used != 40 || weekly[0].AccountID != "uuid-a" || weekly[0].EffectiveStep() != 1 {
-		t.Fatalf("seven_day 读数 = %+v，期望 86%% 与 40%%（带 uuid-a 与 step=1）", weekly)
+	if len(weekly) != 2 || weekly[0].Used != 86 || weekly[1].Used != 40 || weekly[0].Account != "claude-a" || weekly[0].AccountID != "uuid-a" || weekly[0].EffectiveStep() != 1 {
+		t.Fatalf("seven_day 读数 = %+v，期望 86%% 与 40%%（带 claude-a、uuid-a 与 step=1）", weekly)
 	}
 
 	h.writeBytes(account.StateDir+"/current", []byte("claude-b\n"), 0o644)

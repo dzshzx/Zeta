@@ -16,14 +16,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
 // TargetsDir 是非账号目标的设置文件所在目录（相对 HOME），每个目标一份 <名字>.json。
 const TargetsDir = ".config/claude-switch/targets"
 
-// Default 是没有切换记录时的名字，也是默认配置目录里第一个登录的账号的名字。
-const Default = "claude"
+// Default 是没有切换记录时的名字，也是默认配置目录里第一个登录的账号的名字（claude-a）。
+var Default = acctlog.FirstSlot(acctlog.ToolClaude)
 
 // StateDir 是 claude-switch 的状态目录（相对 HOME），切换记录 current 在其中。
 const StateDir = ".local/state/claude-switch"

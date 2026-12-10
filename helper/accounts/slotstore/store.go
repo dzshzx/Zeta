@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -154,7 +155,7 @@ type Host struct {
 	EndIdle func()
 }
 
-// FreeName 挑第一个不在 taken 里的账号名（builtin、builtin-b……）。
+// FreeName 挑第一个不在 taken 里的账号名（builtin-a、builtin-b……）。
 func (s *Store) FreeName(taken map[string]bool) string {
 	return accounts.FreeNameWith(s.spec.Builtin, taken)
 }
@@ -255,10 +256,11 @@ func (s *Store) resolveAccountName(home string, ds DiskState, activeRef slotRef)
 	if matched := matchSlot(activeRef.key, ds.Current, slots); matched != "" {
 		return matched
 	}
-	if _, exists := slots[s.spec.Builtin]; exists {
+	first := acctlog.FirstSlot(s.spec.Builtin)
+	if _, exists := slots[first]; exists {
 		return ""
 	}
-	return s.spec.Builtin
+	return first
 }
 
 // LoadDiskState 读取 state.json；不存在或损坏时返回初始化好的空状态。

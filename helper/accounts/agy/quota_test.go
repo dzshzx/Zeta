@@ -73,7 +73,7 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 	if _, fresh, err := qs.Usage(raw, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)); err != nil || !fresh {
 		t.Fatalf("qs.Usage: fresh=%v err=%v", fresh, err)
 	}
-	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(home), "agy", "agy"))
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(home), "agy", "agy-a"))
 	if err != nil || bad != 0 || len(lines) != 4 {
 		t.Fatalf("agy ReadLog = %d 条 (bad=%d err=%v)", len(lines), bad, err)
 	}

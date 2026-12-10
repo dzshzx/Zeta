@@ -22,15 +22,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 )
 
 const (
-	// PrimaryAccount 是 Claude 默认主号名。
-	PrimaryAccount = account.Default
+	// PrimaryAccount 是历史上无后缀读数文件 rate-limits.jsonl 的兼容归属名（claude）。
+	PrimaryAccount = acctlog.ToolClaude
 	// ToolClaude 是 Claude Code 工具标识。
-	ToolClaude = "claude"
+	ToolClaude = acctlog.ToolClaude
 	// Window 是 Claude 7 天全模型限额的默认标识。
 	Window = "seven_day"
 	// FiveHourMinutes 与 WeeklyMinutes 是 5 小时与 7 天窗口的标准时长（分钟）。
@@ -130,14 +130,14 @@ func LogPath(dir, name string) string {
 func LogPathFor(dir, tool, acct string) string {
 	tool = normalizeTool(tool)
 	acct = strings.TrimSpace(acct)
+	if acct == "" {
+		acct = acctlog.FirstSlot(tool)
+	}
 	if tool == ToolClaude {
-		if acct == "" || acct == PrimaryAccount {
+		if acct == PrimaryAccount {
 			return filepath.Join(dir, "rate-limits.jsonl")
 		}
 		return filepath.Join(dir, "rate-limits."+acct+".jsonl")
-	}
-	if acct == "" {
-		acct = tool
 	}
 	return filepath.Join(dir, "rate-limits."+tool+"."+acct+".jsonl")
 }
@@ -217,10 +217,7 @@ func normalizeAccount(tool, acct string) string {
 	if s := strings.TrimSpace(acct); s != "" {
 		return s
 	}
-	if tool == ToolClaude {
-		return PrimaryAccount
-	}
-	return tool
+	return acctlog.FirstSlot(tool)
 }
 
 func inferWindowMinutes(limitID string) int {

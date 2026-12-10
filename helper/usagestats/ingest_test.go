@@ -26,7 +26,7 @@ func TestClaudeCountsEachMessageOnce(t *testing.T) {
 	)
 	writeJSONL(t, filepath.Join(projects, "proj", "session", "subagents", "agent-1.jsonl"), ingestClaudeMessage("msg_1", 90))
 	mustSync(t, ctx, "claude")
-	rows := mustQuery(t, ctx, "SELECT * FROM events WHERE source='claude'")
+	rows := mustQuery(t, ctx, "SELECT * FROM events WHERE source='claude-a'")
 	if len(rows) != 1 {
 		t.Fatalf("claude 请求 %d 行, want 1", len(rows))
 	}
@@ -63,7 +63,7 @@ func TestClaudeCacheWrite5mDefaultsToTotalMinus1h(t *testing.T) {
 	msg["message"].(obj)["usage"].(obj)["cache_creation"] = obj{"ephemeral_1h_input_tokens": 200}
 	writeJSONL(t, filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "session.jsonl"), msg)
 	mustSync(t, ctx, "claude")
-	rows := mustQuery(t, ctx, "SELECT * FROM events WHERE source='claude'")
+	rows := mustQuery(t, ctx, "SELECT * FROM events WHERE source='claude-a'")
 	if len(rows) != 1 {
 		t.Fatalf("claude 请求 %d 行, want 1", len(rows))
 	}
@@ -88,7 +88,7 @@ func TestClaudeReadingsFromReadingLog(t *testing.T) {
 	b.WriteString("not json\n")
 	writeFile(t, ctx.Args.rateLimitLog("claude"), b.String())
 	for range 2 {
-		if err := sources["claude"].CollectReadings(ctx); err != nil {
+		if err := primary.CollectReadings(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,14 +111,14 @@ func TestBadLinesAreSkippedWithLocationAndProgressKept(t *testing.T) {
 	syncAll := func() {
 		t.Helper()
 		mustSync(t, ctx, "claude")
-		if err := sources["claude"].CollectReadings(ctx); err != nil {
+		if err := primary.CollectReadings(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
 	syncAll()
 
-	if got := count(t, ctx, "events", "source='claude'"); got != 2 {
-		t.Errorf("claude events = %d, want 2", got)
+	if got := count(t, ctx, "events", "source='claude-a'"); got != 2 {
+		t.Errorf("claude-a events = %d, want 2", got)
 	}
 	if got := count(t, ctx, "readings", "source='claude'"); got != 1 {
 		t.Errorf("claude readings = %d, want 1", got)
@@ -139,8 +139,8 @@ func TestBadLinesAreSkippedWithLocationAndProgressKept(t *testing.T) {
 	if len(ctx.Warnings) != 0 {
 		t.Errorf("再次同步仍有警告: %q", ctx.Warnings)
 	}
-	if got := count(t, ctx, "events", "source='claude'"); got != 2 {
-		t.Errorf("再次同步后 claude events = %d, want 2", got)
+	if got := count(t, ctx, "events", "source='claude-a'"); got != 2 {
+		t.Errorf("再次同步后 claude-a events = %d, want 2", got)
 	}
 	info, err := os.Stat(claudeLog)
 	if err != nil {
@@ -173,7 +173,7 @@ func TestClaudeAgentAndEffort(t *testing.T) {
 	writeFile(t, filepath.Join(filepath.Dir(sub), "agent-x.meta.json"), `{"agentType": "reviewer"}`)
 	mustSync(t, ctx, "claude")
 
-	got := ingestAgentEffortRows(t, ctx, "SELECT ukey k, agent, effort FROM events WHERE source='claude' ORDER BY ukey")
+	got := ingestAgentEffortRows(t, ctx, "SELECT ukey k, agent, effort FROM events WHERE source='claude-a' ORDER BY ukey")
 	if want := []ingestAgentEffort{{"msg_main", "main", "xhigh"}, {"msg_sub", "reviewer", "high"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -191,7 +191,7 @@ func TestSubagentMetaThatIsNotAnObjectCountsAsNoMeta(t *testing.T) {
 			writeFile(t, filepath.Join(filepath.Dir(sub), "agent-x.meta.json"), meta)
 			mustSync(t, ctx, "claude")
 
-			got := ingestAgentEffortRows(t, ctx, "SELECT ukey k, agent, '' effort FROM events WHERE source='claude' ORDER BY ukey")
+			got := ingestAgentEffortRows(t, ctx, "SELECT ukey k, agent, '' effort FROM events WHERE source='claude-a' ORDER BY ukey")
 			if want := []ingestAgentEffort{{"msg_sub_1", "subagent", ""}, {"msg_sub_2", "subagent", ""}}; !reflect.DeepEqual(got, want) {
 				t.Errorf("got %v, want %v", got, want)
 			}

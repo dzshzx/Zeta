@@ -124,7 +124,7 @@ func TestSessionAccountAttribution(t *testing.T) {
 			files: func() []acctFile {
 				return []acctFile{{"s1.jsonl", []obj{acctMsg("m1", "s1", "2026-10-17T01:00:00Z")}, 0}}
 			},
-			want: map[string]string{"m1": "claude"},
+			want: map[string]string{"m1": "claude-a"},
 		},
 		{
 			// 非账号目标那段走 API Key：不进报表；同一会话 resume 换过号的，只计订阅账号那段
@@ -202,7 +202,7 @@ func TestSessionAccountAttribution(t *testing.T) {
 					{"sy.jsonl", []obj{acctMsg("m_y", "sy", "2026-10-17T01:00:00Z")}, 0},
 				}
 			},
-			want: map[string]string{"m_main": "claude-b", "m_sub": "claude-b", "m_a": "claude", "m_x": "work", "m_y": "claude"},
+			want: map[string]string{"m_main": "claude-b", "m_sub": "claude-b", "m_a": "claude", "m_x": "work", "m_y": "claude-a"},
 			check: func(t *testing.T, ctx *Context) {
 				rows := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey='m_main'")
 				if len(rows) != 1 || rows[0].IsNull("cost") { // 沿用 claude 的价格表
@@ -259,7 +259,7 @@ func TestSessionAccountAttribution(t *testing.T) {
 		{
 			name:               "copy_without_original_goes_to_claude",
 			copyBeforeOriginal: true,
-			want:               map[string]string{"m_copy": "claude"},
+			want:               map[string]string{"m_copy": "claude-a"},
 		},
 	}
 	for _, c := range cases {
@@ -383,7 +383,7 @@ func TestClaudeBSyncReusesClaudeScan(t *testing.T) {
 	ctx := newTestContext(t)
 	acctRegister(t, ctx, acctReg(t, "2026-10-17T00:00:00Z", "s", "claude-b"))
 	acctWriteFiles(t, ctx, []acctFile{{"s.jsonl", []obj{acctMsg("m", "s", "2026-10-17T01:00:00Z")}, 0}})
-	claude := sources["claude"].(*claudeSource)
+	claude := primary
 	before := claude.scans
 	first := mustSync(t, ctx, "claude-b") // 单独选 claude-b 时由 claude 扫一遍
 	if claude.scans-before != 1 || first.EventsAdded != 1 {
@@ -405,7 +405,7 @@ func TestIngestLineWithoutSyncDoesNotSwallow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := sources["claude"].(*claudeSource)
+	src := primary
 	n, err := src.ingestLine(ctx, filepath.Join(t.TempDir(), "s.jsonl"), "s.jsonl", line, &fileState{})
 	if err != nil {
 		t.Fatal(err)
@@ -475,12 +475,12 @@ func TestDeferredCopySurvivesFailureDuringFinish(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { testHookAddEvent = nil })
-	if _, err := sources["claude"].Sync(ctx); err == nil || !strings.Contains(err.Error(), "database is locked") {
+	if _, err := primary.Sync(ctx); err == nil || !strings.Contains(err.Error(), "database is locked") {
 		t.Fatalf("Sync err = %v, want database is locked", err)
 	}
 	testHookAddEvent = nil
 	mustSync(t, ctx, "claude")
-	if got, want := acctSources(t, ctx), map[string]string{"m_copy": "claude"}; !reflect.DeepEqual(got, want) {
+	if got, want := acctSources(t, ctx), map[string]string{"m_copy": "claude-a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("归属 = %v, want %v", got, want)
 	}
 }
@@ -490,14 +490,14 @@ func TestDeferredCopySurvivesFailureDuringFinish(t *testing.T) {
 func TestReportListsDiscoveredAccounts(t *testing.T) {
 	ctx := newTestContext(t)
 	writeJSONL(t, ctx.Args.rateLimitLog("work"), obj{"ts": 1790000100, "window": "seven_day", "used_percentage": 5.0, "resets_at": 1790442000})
-	writeJSONL(t, ctx.Args.rateLimitLogFor("agy", "agy"), obj{"ts": 1790000100, "tool": "agy", "account": "agy", "limit_id": "gemini", "window_minutes": 10080, "used_percentage": 12.5, "step": 0, "resets_at": 1790442000})
+	writeJSONL(t, ctx.Args.rateLimitLogFor("agy", "agy-a"), obj{"ts": 1790000100, "tool": "agy", "account": "agy-a", "limit_id": "gemini", "window_minutes": 10080, "used_percentage": 12.5, "step": 0, "resets_at": 1790442000})
 	syncAddEvent(t, ctx, "claude-b", "m_b", 7200)
 	syncAddEvent(t, ctx, "codex", "m_claude_named_codex", 7200)
 	syncAddEvent(t, ctx, targetSource, "m_target", 7200)
-	mustAddEvent(t, ctx, accountSource("codex:codex"), testEvent("m_codex", now()-7200, "f", "gpt-5.4", "codex", 10))
+	mustAddEvent(t, ctx, accountSource("codex:codex-a"), testEvent("m_codex", now()-7200, "f", "gpt-5.4", "codex", 10))
 	out := cliRun(t, ctx, "history", "--offline")
-	if got := strings.Join(slices.Sorted(maps.Keys(cliSources(t, out))), ","); got != "agy:agy,claude,claude-b,codex,codex:codex,work" {
-		t.Errorf("来源 = %s，want agy:agy,claude,claude-b,codex,codex:codex,work", got)
+	if got := strings.Join(slices.Sorted(maps.Keys(cliSources(t, out))), ","); got != "agy:agy-a,claude-b,codex,codex:codex-a,work" {
+		t.Errorf("来源 = %s，want agy:agy-a,claude-b,codex,codex:codex-a,work", got)
 	}
 }
 

@@ -108,6 +108,9 @@ type Context struct {
 	syncAccounts       []syncAccount
 	syncAccountsCache  bool
 	syncAccountsLoaded bool
+	// archivedLegacyCutoff 缓存各工具 <tool>-legacy 归档截止时间戳，防止删库重扫时旧无登记会话串入新首号 <tool>-a。
+	archivedLegacyLoaded bool
+	archivedLegacyCutoff map[string]float64
 }
 
 type toolSyncStats struct {

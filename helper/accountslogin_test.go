@@ -279,7 +279,7 @@ func TestAccountsLoginSavedNotifiesAndLogs(t *testing.T) {
 			logins = append(logins, s)
 		}
 	}
-	if len(logins) != 1 || logins[0].Account != "claude-b" || logins[0].Before != "claude" {
+	if len(logins) != 1 || logins[0].Account != "claude-b" || logins[0].Before != "claude-a" {
 		t.Fatalf("切换日志里的登录：%+v", logins)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 // toolAttribution 缓存单个工具的会话归属记录与全局账号切换时间线。
 type toolAttribution struct {
+	ctx      *Context
 	tool     string
 	sessions map[string][]accountRow
 	switches []accountRow
@@ -21,6 +22,7 @@ func (ctx *Context) loadToolAttribution(tool string) (*toolAttribution, error) {
 		return a, nil
 	}
 	a := &toolAttribution{
+		ctx:      ctx,
 		tool:     tool,
 		sessions: map[string][]accountRow{},
 	}
@@ -106,5 +108,8 @@ func (a *toolAttribution) resolveWithSource(sessionID, rootSessionID string, ts 
 	if row, ok := lookupAccountRow(a.switches, ts); ok {
 		return row.account, row.accountID, row.target, false
 	}
-	return a.tool, "", false, false
+	if a.ctx != nil {
+		return a.ctx.defaultAccountFor(a.tool, ts), "", false, false
+	}
+	return acctlog.FirstSlot(a.tool), "", false, false
 }

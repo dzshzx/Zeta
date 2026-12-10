@@ -439,7 +439,7 @@ func checkTarget(p paths, target string, adding bool, known *object, names []str
 	case p.isTarget(target):
 		_, err := readJSON(p.settings(target))
 		return err
-	case adding && slices.Contains(names, target):
+	case adding && slices.Contains(names, target) && (target != account.Default || recorded || exists(p.slot(target))):
 		return fail("已经有叫 %s 的账号，未改动；换到它用 claude-switch %s", target, target)
 	case !adding && !slices.Contains(names, target):
 		return notFound("没有叫 %s 的账号或非账号目标，未改动；加新账号用 claude-switch add %s", target, target)

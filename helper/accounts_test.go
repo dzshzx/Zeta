@@ -81,16 +81,16 @@ func TestServeAccounts(t *testing.T) {
 	e := accountsHome(t)
 	home := e.Home
 	list := mustAccounts(t, e, "accounts.list", `{"id":1,"method":"accounts.list"}`)
-	if currentName(list) != "claude" || len(list["accounts"].([]any)) != 1 || len(list["procs"].([]any)) != 0 {
+	if currentName(list) != "claude-a" || len(list["accounts"].([]any)) != 1 || len(list["procs"].([]any)) != 0 {
 		t.Fatalf("list：%v", list)
 	}
 	if got := mustAccounts(t, e, "accounts.prepare_login", ``); got["name"] != "claude-b" {
 		t.Fatalf("prepare_login：%v", got)
 	}
 	fakeLogin(t, home, "uuid-b", "b@example.com")
-	mustAccounts(t, e, "accounts.switch", `{"name":"claude"}`)
+	mustAccounts(t, e, "accounts.switch", `{"name":"claude-a"}`)
 	list = mustAccounts(t, e, "accounts.list", ``)
-	if currentName(list) != "claude" || len(list["accounts"].([]any)) != 2 {
+	if currentName(list) != "claude-a" || len(list["accounts"].([]any)) != 2 {
 		t.Fatalf("换回以后：%v", list)
 	}
 	mustAccounts(t, e, "accounts.remove", `{"name":"claude-b"}`)
@@ -149,7 +149,7 @@ func TestServeAccountsConcurrent(t *testing.T) {
 		}
 		want[m] = a
 	}
-	if list := mustAccounts(t, e, "accounts.list", ``); currentName(list) != "claude" || len(list["accounts"].([]any)) != 1 {
+	if list := mustAccounts(t, e, "accounts.list", ``); currentName(list) != "claude-a" || len(list["accounts"].([]any)) != 1 {
 		t.Fatalf("list：%v", list)
 	}
 	n := 0
@@ -209,7 +209,7 @@ func TestServeAccountsOverServe(t *testing.T) {
 		got[string(r["id"].(json.Number))] = r
 	}
 	result, _ := got["1"]["result"].(map[string]any)
-	if got["1"]["ok"] != true || currentName(result) != "claude" {
+	if got["1"]["ok"] != true || currentName(result) != "claude-a" {
 		t.Fatalf("accounts.list：%v", got["1"])
 	}
 	c.send(`{"id":3,"method":"accounts.switch","name":"nobody"}`)

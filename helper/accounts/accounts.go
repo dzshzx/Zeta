@@ -22,7 +22,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/claudeswitch"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -285,12 +287,12 @@ func (h *Host) Save(ctx context.Context) (string, error) {
 		}
 		return name, h.change(ctx, switchTo(name))
 	}
-	name := FreeName(withNames(st.taken, builtin))
+	name := FreeName(st.taken)
 	return name, h.change(ctx, add(name))
 }
 
 // PrepareLogin 为登录另一个号做准备：挑个空闲的名字，把在用的号存档并退出登录，登录后的新号由账号逻辑下次读状态、换号时
-// 记成这个名字（固定的 claude 用 Switch，别的用 Add）。在用的登录还没记过时先 Add 一个名字把它记下，不丢它的令牌。
+// 记成这个名字（默认首号用 Switch，别的用 Add）。在用的登录还没记过时先 Add 一个名字把它记下，不丢它的令牌。
 // 返回新号的名字；没登录时什么都不做，返回空。
 func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 	ctx, done, err := h.begin(ctx)
@@ -304,14 +306,14 @@ func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 	}
 	taken := st.taken
 	if st.Current.Name == "" {
-		name := FreeName(withNames(taken, builtin))
+		name := FreeName(taken)
 		if err := h.change(ctx, add(name)); err != nil {
 			return "", err
 		}
 		taken[name] = true
 	}
 	name := FreeName(taken)
-	if name == builtin {
+	if name == account.Default {
 		return name, h.change(ctx, switchTo(name))
 	}
 	return name, h.change(ctx, add(name))
@@ -385,40 +387,15 @@ func worthWaiting(procs []Proc, before []procID, pkg string) bool {
 // alive 是进程 p 还在：同一个进程（启动时刻对得上），不是僵尸（账号逻辑读不到僵尸的可执行文件，不算它）。
 func alive(p procID) bool { return ProcAlive(p.pid, p.start) }
 
-// builtin 是账号逻辑里总能用作目标的号（没有切换记录时默认配置目录里那个）：直接换过去，add 不收它。
-const builtin = "claude"
+// builtin 是 Claude 的工具前缀与中转保留名。
+const builtin = acctlog.ToolClaude
 
-// FreeName 是新号的名字：claude、claude-b……claude-z、claude-27……里第一个不在 taken 里的。
+// FreeName 是新号的名字：claude-a、claude-b……claude-z、claude-27……里第一个不在 taken 里的。
 func FreeName(taken map[string]bool) string { return FreeNameWith(builtin, taken) }
 
-// FreeNameWith 按 prefix 挑第一个不在 taken 里的账号名（prefix、prefix-b……prefix-z、prefix-27……）。
+// FreeNameWith 按 prefix 挑第一个不在 taken 里的账号名（prefix-a、prefix-b……prefix-z、prefix-27……）。
 func FreeNameWith(prefix string, taken map[string]bool) string {
-	for i := 0; ; i++ {
-		var name string
-		switch {
-		case i == 0:
-			name = prefix
-		case i < 26:
-			name = prefix + "-" + string(rune('a'+i))
-		default:
-			name = prefix + "-" + strconv.Itoa(i+1)
-		}
-		if !taken[name] {
-			return name
-		}
-	}
-}
-
-// withNames 复制 m，再加上 extra。
-func withNames(m map[string]bool, extra ...string) map[string]bool {
-	out := make(map[string]bool, len(m)+len(extra))
-	for k, v := range m {
-		out[k] = v
-	}
-	for _, k := range extra {
-		out[k] = true
-	}
-	return out
+	return acctlog.NextFreeSlot(prefix, taken)
 }
 
 // Blocker 说明别的 Claude Code 进程挡着换号；没有时 Key 为空。mine 是调用方的包：它自己的对话由它先收掉，闲着的不算阻碍；

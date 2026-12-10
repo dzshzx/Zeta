@@ -106,11 +106,11 @@ func TestRelayAddListSwitch(t *testing.T) {
 		t.Fatalf("删正在用的中转：%v", err)
 	}
 
-	if err := host.Switch(ctx(t), "claude"); err != nil {
+	if err := host.Switch(ctx(t), "claude-a"); err != nil {
 		t.Fatal(err)
 	}
 	st, _ = listJSON(t, host)
-	if st.Current == nil || st.Current.Name != "claude" || h.liveUUID() != "uuid-a" {
+	if st.Current == nil || st.Current.Name != "claude-a" || h.liveUUID() != "uuid-a" {
 		t.Fatalf("换回账号后 %+v", st.Current)
 	}
 	if r, _ := relayNamed(st, "gw"); r.Current || Settings(h.home) != "" {
@@ -161,6 +161,7 @@ func TestRelayValidation(t *testing.T) {
 		{RelayInput{Name: "-x", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
 		{RelayInput{Name: strings.Repeat("a", 33), BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
 		{RelayInput{Name: "claude", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayName"},
+		{RelayInput{Name: "claude-a", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayNameTaken"},
 		{RelayInput{Name: "x", BaseURL: "ftp://x", Key: testKey, Create: true}, "errRelayURL"},
 		{RelayInput{Name: "x", BaseURL: "https://", Key: testKey, Create: true}, "errRelayURL"},
 		{RelayInput{Name: "x", BaseURL: "relay.example.com", Key: testKey, Create: true}, "errRelayURL"},
@@ -173,10 +174,16 @@ func TestRelayValidation(t *testing.T) {
 	}
 	// 已记过的账号名也不能拿来当中转名
 	twoAccounts(t, h, host)
-	cases = append(cases, struct {
-		in   RelayInput
-		want string
-	}{RelayInput{Name: "claude-b", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayNameTaken"})
+	cases = append(cases,
+		struct {
+			in   RelayInput
+			want string
+		}{RelayInput{Name: "claude-a", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayNameTaken"},
+		struct {
+			in   RelayInput
+			want string
+		}{RelayInput{Name: "claude-b", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayNameTaken"},
+	)
 	for _, c := range cases {
 		err := host.SaveRelay(ctx(t), c.in)
 		var said *locales.Error

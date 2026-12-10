@@ -277,6 +277,7 @@ func priceOwner(src Source) Source {
 		if owner, ok := sources[from]; ok {
 			return owner
 		}
+		return specForTool(src.Tool()).primary
 	}
 	return src
 }
@@ -289,8 +290,7 @@ func sourceNames() []string { return slices.Sorted(maps.Keys(sources)) }
 
 func init() { resetSources() }
 
-// resetSources 把账号表清回只有主号；各工具与账号随后由 discoverAccounts 与入库重新登记。
+// resetSources 清空运行时账号表；各工具与账号随后由 discoverAccounts 与入库重新登记。
 func resetSources() {
 	clear(sources)
-	sources[primaryAccount] = primary
 }

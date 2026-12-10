@@ -63,7 +63,7 @@ func TestServeRelays(t *testing.T) {
 	if _, err := callAccounts(t, e, "accounts.relay_remove", `{"name":"gw"}`); err == nil {
 		t.Fatal("正在用的中转不该能删")
 	}
-	mustAccounts(t, e, "accounts.switch", `{"name":"claude"}`)
+	mustAccounts(t, e, "accounts.switch", `{"name":"claude-a"}`)
 	if got := harness.LaunchClaudeArgs(e.Home, []string{"-p"}); !slices.Equal(got, []string{"-p"}) {
 		t.Fatalf("换回账号后的参数 %q", got)
 	}

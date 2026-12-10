@@ -84,7 +84,7 @@ func TestSwitchCLIMultiToolLifecycleRelaysJSONAndLogs(t *testing.T) {
 	for _, tool := range Tools {
 		out := mustRunCLI(t, r, tool, "save", "--json")
 		var res ActionResult
-		if err := json.Unmarshal([]byte(out), &res); err != nil || res.Action != "save" || res.Name != tool {
+		if err := json.Unmarshal([]byte(out), &res); err != nil || res.Action != "save" || res.Name != tool+"-a" {
 			t.Fatalf("%s save json = %q (%v)", tool, out, err)
 		}
 	}
@@ -93,9 +93,9 @@ func TestSwitchCLIMultiToolLifecycleRelaysJSONAndLogs(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRunCLI(t, r, "--json")), &all); err != nil {
 		t.Fatalf("AllStatus unmarshal: %v", err)
 	}
-	if all.Claude.Current == nil || all.Claude.Current.Name != "claude" ||
-		all.Codex.Current == nil || all.Codex.Current.Name != "codex" ||
-		all.Agy.Current == nil || all.Agy.Current.Name != "agy" {
+	if all.Claude.Current == nil || all.Claude.Current.Name != "claude-a" ||
+		all.Codex.Current == nil || all.Codex.Current.Name != "codex-a" ||
+		all.Agy.Current == nil || all.Agy.Current.Name != "agy-a" {
 		t.Fatalf("AllStatus mismatch: %+v", all)
 	}
 
@@ -119,7 +119,7 @@ func verifyCodexSwitchFlow(t *testing.T, r *Runner, home, relaySecret string) {
 	}
 
 	var swRes ActionResult
-	if err := json.Unmarshal([]byte(mustRunCLI(t, r, "codex", "codex", "--json")), &swRes); err != nil || swRes.Target != "codex" || swRes.Relay || swRes.AccountID == "" {
+	if err := json.Unmarshal([]byte(mustRunCLI(t, r, "codex", "codex-a", "--json")), &swRes); err != nil || swRes.Target != "codex-a" || swRes.Relay || swRes.AccountID == "" {
 		t.Fatalf("codex switch res = %+v (%v)", swRes, err)
 	}
 	code, out, errOut := runCLI(t, r, "codex", "relay", "add", "gw", "--url", "https://relay.example.com", "--key", relaySecret, "--model", "gpt-5.4", "--json")
@@ -139,7 +139,7 @@ func verifyAgySwitchFlow(t *testing.T, r *Runner, relaySecret string) {
 	if out := mustRunCLI(t, r, "agy", "gem-gw"); !strings.Contains(out, "中转 gem-gw") {
 		t.Fatalf("agy switch relay out=%s", out)
 	}
-	mustRunCLI(t, r, "agy", "agy")
+	mustRunCLI(t, r, "agy", "agy-a")
 	mustRunCLI(t, r, "agy", "relay", "remove", "gem-gw", "--json")
 	if out := mustRunCLI(t, r, "agy", "logout", "--json"); !strings.Contains(out, `"logout"`) {
 		t.Fatalf("agy logout out=%s", out)
@@ -153,7 +153,7 @@ func verifyClaudeSwitchFlow(t *testing.T, r *Runner, relaySecret string) {
 	if out := mustRunCLI(t, r, "claude", "settings"); !strings.Contains(out, "cpa.json") {
 		t.Fatalf("claude settings out=%q", out)
 	}
-	mustRunCLI(t, r, "claude", "claude")
+	mustRunCLI(t, r, "claude", "claude-a")
 }
 
 func verifySwitchLogCoversAllTools(t *testing.T, home string) {
@@ -233,7 +233,7 @@ func TestSwitchCLIParityWithAcctRPC(t *testing.T) {
 		t.Fatalf("ReadSwitches(codex) = %+v (bad=%d err=%v)", switches, bad, err)
 	}
 	last := switches[len(switches)-1]
-	if last.Account != "r1" || !last.Target || last.Action != "switch" || last.Before != "codex" {
+	if last.Account != "r1" || !last.Target || last.Action != "switch" || last.Before != "codex-a" {
 		t.Fatalf("acctrpc 切换日志不符：%+v", last)
 	}
 }
@@ -372,7 +372,7 @@ func TestSwitchClaudeSettingsHonorsEnvOverrides(t *testing.T) {
 	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
 	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"tok-a","refreshToken":"ref-a"}}`, 0o600)
 	writeFile(t, filepath.Join(home, ".claude.json"), `{"oauthAccount":{"accountUuid":"uuid-a","emailAddress":"a@example.com"}}`, 0o600)
-	writeFile(t, filepath.Join(home, ".local", "state", "claude-switch", "current"), "claude\n", 0o600)
+	writeFile(t, filepath.Join(home, ".local", "state", "claude-switch", "current"), "claude-a\n", 0o600)
 	if code, _, errOut := runCLI(t, r, "claude", "cpa"); code != 0 {
 		t.Fatalf("claude switch cpa: %s", errOut)
 	}
@@ -380,7 +380,7 @@ func TestSwitchClaudeSettingsHonorsEnvOverrides(t *testing.T) {
 	if err != nil || bad != 0 || len(switches) != 1 {
 		t.Fatalf("ReadSwitches = %d (bad=%d err=%v): %+v", len(switches), bad, err, switches)
 	}
-	if switches[0].Account != "cpa" || switches[0].Before != "claude" || !switches[0].Target {
+	if switches[0].Account != "cpa" || switches[0].Before != "claude-a" || !switches[0].Target {
 		t.Fatalf("切号日志不应受 CLAUDE_CONFIG_DIR 污染：%+v", switches[0])
 	}
 }

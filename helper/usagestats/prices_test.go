@@ -48,7 +48,7 @@ func priceCost(t *testing.T, book *PriceBook, ev *Event) float64 {
 }
 
 func TestAnthropicCacheColumnsAndFastMode(t *testing.T) {
-	rows := priceByKey(sources["claude"].ParsePrices(fixtureText(t, "anthropic-pricing.md")))
+	rows := priceByKey(primary.ParsePrices(fixtureText(t, "anthropic-pricing.md")))
 	fable := priceRow(t, rows, "Claude Fable 5.1", "standard")
 	got := [5]float64{
 		fable.Input, priceF(t, "cache_write", fable.CacheWrite), priceF(t, "cache_write_1h", fable.CacheWrite1h),
@@ -74,7 +74,7 @@ func TestAnthropicCacheColumnsAndFastMode(t *testing.T) {
 }
 
 func TestClaudeModelKeyMatchesDisplayName(t *testing.T) {
-	key := sources["claude"].ModelKey
+	key := primary.ModelKey
 	cases := []struct{ logged, display string }{
 		{"claude-fable-5-1", "Claude Fable 5.1"},
 		{"claude-haiku-4-5-20251001", "Claude Haiku 4.5"},
@@ -96,7 +96,7 @@ func TestClaudeModelKeyMatchesDisplayName(t *testing.T) {
 
 func TestResolveMarksBorrowedPrices(t *testing.T) {
 	ctx := newTestContext(t)
-	book, err := ctx.Book(sources["claude"], false)
+	book, err := ctx.Book(primary, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func priceStrOrNil(p *string) string {
 
 func TestCostSplitsCacheTiers(t *testing.T) {
 	ctx := newTestContext(t)
-	book, err := ctx.Book(sources["claude"], false)
+	book, err := ctx.Book(primary, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func priceChangedPage(t *testing.T, model, from, to string) string {
 
 func TestPriceChangeCreatesNewVersion(t *testing.T) {
 	ctx := newTestContext(t)
-	src := sources["claude"]
+	src := primary
 	changed := priceChangedPage(t, "Claude Opus 5", "| $5 / MTok ", "| $6 / MTok ")
 	var warnings []string
 	if ok, err := refreshPrices(ctx.DB, src, fileURL(changed), &warnings); err != nil || !ok {
@@ -221,7 +221,7 @@ func TestTruncatedPageKeepsOldPrices(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warnings []string
-	ok, err := refreshPrices(ctx.DB, sources["claude"], fileURL(broken), &warnings)
+	ok, err := refreshPrices(ctx.DB, primary, fileURL(broken), &warnings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestTruncatedPageKeepsOldPrices(t *testing.T) {
 	if len(warnings) == 0 {
 		t.Fatal("截断的价格页应留下警告")
 	}
-	book, err := ctx.Book(sources["claude"], true)
+	book, err := ctx.Book(primary, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestTruncatedPageKeepsOldPrices(t *testing.T) {
 
 // 按提示长度分档的模型在价格页占两行，解析成一条：「up to」一行是基础价，「over」一行是超过阈值时的长上下文价。
 func TestPromptLengthRowsFoldIntoOneModel(t *testing.T) {
-	parsed := sources["claude"].ParsePrices(fixtureText(t, "anthropic-pricing.md"))
+	parsed := primary.ParsePrices(fixtureText(t, "anthropic-pricing.md"))
 	rows := priceByKey(parsed)
 	haiku := priceRow(t, rows, "Claude Haiku 5.5", "standard")
 	base := [5]float64{
@@ -269,7 +269,7 @@ func TestPromptLengthRowsFoldIntoOneModel(t *testing.T) {
 	}
 	names := map[string]string{}
 	for _, r := range parsed {
-		key := sources["claude"].ModelKey(r.Model)
+		key := primary.ModelKey(r.Model)
 		if prev, ok := names[key]; ok && prev != r.Model {
 			t.Errorf("%q 与 %q 对应同一个模型键 %s", prev, r.Model, key)
 		}
@@ -326,7 +326,7 @@ func TestRenamedPriceRowsAreReplaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warnings []string
-	if ok, err := refreshPrices(ctx.DB, sources["claude"], fileURL(fixturePath(t, "anthropic-pricing.md")), &warnings); err != nil || !ok {
+	if ok, err := refreshPrices(ctx.DB, primary, fileURL(fixturePath(t, "anthropic-pricing.md")), &warnings); err != nil || !ok {
 		t.Fatalf("refreshPrices = %v, %v %v", ok, err, warnings)
 	}
 	if n := count(t, ctx, "prices", "model LIKE '%(for prompts%'"); n != 0 {
@@ -362,7 +362,7 @@ func TestCollidingModelNamesKeepOldPrices(t *testing.T) {
 	}
 	before := mustQuery(t, ctx, "SELECT * FROM prices ORDER BY id")
 	var warnings []string
-	ok, err := refreshPrices(ctx.DB, sources["claude"], fileURL(path), &warnings)
+	ok, err := refreshPrices(ctx.DB, primary, fileURL(path), &warnings)
 	if err != nil {
 		t.Fatal(err)
 	}

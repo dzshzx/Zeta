@@ -74,7 +74,7 @@ func TestGateCloseWaitsForSwitchInProgress(t *testing.T) {
 		t.Fatal("没换成")
 	}
 	host.writeJSON = nil
-	if err := host.Switch(context.Background(), "claude"); !errors.Is(err, ErrClosing) {
+	if err := host.Switch(context.Background(), "claude-a"); !errors.Is(err, ErrClosing) {
 		t.Fatalf("关上以后换号：%v", err)
 	}
 	if _, err := host.PrepareLogin(context.Background()); !errors.Is(err, ErrClosing) {

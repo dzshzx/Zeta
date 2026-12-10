@@ -59,7 +59,7 @@ func loggedInAgy(t *testing.T) (string, *Host) {
 	t.Helper()
 	home, h := setupAgyHost(t)
 	writeFakeToken(t, home, "opaque-oauth-token-alpha")
-	if name, err := h.Save(context.Background()); err != nil || name != "agy" {
+	if name, err := h.Save(context.Background()); err != nil || name != "agy-a" {
 		t.Fatalf("Save = %q, %v", name, err)
 	}
 	return home, h
@@ -103,6 +103,11 @@ func TestRelaySettingsHooksRestoreAndValidate(t *testing.T) {
 	home, h := loggedInAgy(t)
 	ctx := context.Background()
 	writeAgySettings(t, home, `{"model":"user-model","ui":{"theme":"dark"}}`)
+	// 中转保留名仍为 "agy"
+	var said *locales.Error
+	if err := h.SaveRelay(ctx, accounts.RelayInput{Name: "agy", Key: "k-agy", Create: true}); !errors.As(err, &said) || said.Key != "errAgyRelayName" {
+		t.Fatalf("SaveRelay(\"agy\") = %v, want errAgyRelayName", err)
+	}
 	saveRelays(t, h,
 		accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"},
 		accounts.RelayInput{Name: "r2", Model: "gemini-2.5-flash"},
@@ -117,9 +122,9 @@ func TestRelaySettingsHooksRestoreAndValidate(t *testing.T) {
 	}{
 		{"r1", onRelay("gemini-2.5-pro")},
 		{"r2", onRelay("gemini-2.5-flash")},
-		{"agy", user},
+		{"agy-a", user},
 		{"r3", onRelay("user-model")},
-		{"agy", user},
+		{"agy-a", user},
 	} {
 		if err := h.Switch(ctx, step.to); err != nil {
 			t.Fatalf("Switch %s: %v", step.to, err)
@@ -134,7 +139,7 @@ func TestRelaySettingsHooksRestoreAndValidate(t *testing.T) {
 	if err := h.Switch(ctx, "r1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Switch(ctx, "agy"); err != nil {
+	if err := h.Switch(ctx, "agy-a"); err != nil {
 		t.Fatal(err)
 	}
 	if got := readAgySettings(t, home); !reflect.DeepEqual(got, map[string]any{"ui": map[string]any{"theme": "dark"}}) {
@@ -174,7 +179,7 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 	if got, _ := store.RelayDefaultModel(ctx, home); got != "gemini-2.5-pro" {
 		t.Fatalf("改不成时中转模型不应变：%q", got)
 	}
-	if err := h.Switch(ctx, "agy"); err != nil {
+	if err := h.Switch(ctx, "agy-a"); err != nil {
 		t.Fatalf("从中转换回账号时坏 settings.json 不应阻断：%v", err)
 	}
 
@@ -339,7 +344,7 @@ func TestLoginFlowPlainCodeAndCallbackURL(t *testing.T) {
 	orig := LoginCommandFunc
 	t.Cleanup(func() { LoginCommandFunc = orig })
 	for _, tc := range []struct{ code, want string }{
-		{"4/0AeanS0examplePlainCode", "agy"},
+		{"4/0AeanS0examplePlainCode", "agy-a"},
 		{"  https://antigravity.google/oauth-callback?code=4/0CallbackCode\n", "agy-b"},
 	} {
 		tokenPath := oauthTokenPath(home)
@@ -511,7 +516,7 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 	if got := readModel(); got != "gemini-2.5-flash" {
 		t.Fatalf("SaveRelay 写入模型后 model = %q, want gemini-2.5-flash", got)
 	}
-	if err := h.Switch(ctx, "agy"); err != nil {
+	if err := h.Switch(ctx, "agy-a"); err != nil {
 		t.Fatal(err)
 	}
 	if got := readModel(); got != "oauth-orig-model" {
@@ -577,19 +582,19 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 		}
 	}
 
-	// 1. 账号切账号：agy-b -> agy
+	// 1. 账号切账号：agy-b -> agy-a
 	seedAll(t)
-	if err := h.Switch(ctx, "agy"); err != nil {
-		t.Fatalf("Switch agy: %v", err)
+	if err := h.Switch(ctx, "agy-a"); err != nil {
+		t.Fatalf("Switch agy-a: %v", err)
 	}
-	assertState(t, "Switch agy-b -> agy")
+	assertState(t, "Switch agy-b -> agy-a")
 
-	// 2. 账号切中转：agy -> r1
+	// 2. 账号切中转：agy-a -> r1
 	seedAll(t)
 	if err := h.Switch(ctx, "r1"); err != nil {
 		t.Fatalf("Switch r1: %v", err)
 	}
-	assertState(t, "Switch agy -> r1")
+	assertState(t, "Switch agy-a -> r1")
 
 	// 3. PrepareLogin 与 FinishLogin
 	seedAll(t)
@@ -614,8 +619,8 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 	assertState(t, "Logout")
 
 	// 5. XDG_CONFIG_HOME 边界：仅当 HOME == home 时才清理 XDG_CONFIG_HOME 下的作用域文件，且保留其 plugin-secrets.json
-	if err := h.Switch(ctx, "agy"); err != nil {
-		t.Fatalf("Switch agy before XDG checks: %v", err)
+	if err := h.Switch(ctx, "agy-a"); err != nil {
+		t.Fatalf("Switch agy-a before XDG checks: %v", err)
 	}
 	customXDG := filepath.Join(t.TempDir(), "custom-xdg")
 	customScope := filepath.Join(customXDG, "antigravity", "credential-user-scope")
@@ -641,8 +646,8 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 	writeFile(outsideScope, "xdg-scope-outside")
 	t.Setenv("HOME", outsideHome)
 	t.Setenv("XDG_CONFIG_HOME", outsideXDG)
-	if err := h.Switch(ctx, "agy"); err != nil {
-		t.Fatalf("Switch agy (HOME!=home): %v", err)
+	if err := h.Switch(ctx, "agy-a"); err != nil {
+		t.Fatalf("Switch agy-a (HOME!=home): %v", err)
 	}
 	if got, err := os.ReadFile(outsideScope); err != nil || string(got) != "xdg-scope-outside" {
 		t.Fatalf("HOME != home 时不得删改外部 %s: got=%q err=%v", outsideScope, got, err)
@@ -658,7 +663,7 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 	tok2 := `{"id_token_email":"user@example.com","access_token":"agy-access-v2","refresh_token":"agy-rt"}`
 	writeFakeToken(t, home1, tok1)
 	name, err := h1.Save(ctx)
-	if err != nil || name != "agy" {
+	if err != nil || name != "agy-a" {
 		t.Fatalf("Save = (%q, %v)", name, err)
 	}
 	SaveCurrentPlan(home1, "Google AI Ultra")

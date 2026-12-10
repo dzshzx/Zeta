@@ -96,8 +96,8 @@ func TestStatusSyncsAndWarnsWithoutActiveCycle(t *testing.T) {
 	if !ok {
 		t.Fatalf("缺少 claude 块: %v", srcs)
 	}
-	if block["currency"] != sources["claude"].Currency() {
-		t.Errorf("currency = %v，期望 %v", block["currency"], sources["claude"].Currency())
+	if block["currency"] != primary.Currency() {
+		t.Errorf("currency = %v，期望 %v", block["currency"], primary.Currency())
 	}
 	if _, ok := block["sync"]; !ok {
 		t.Error("缺少 sync")
@@ -121,12 +121,12 @@ func TestStatusSyncsAndWarnsWithoutActiveCycle(t *testing.T) {
 func TestHistoryListsUnpricedModels(t *testing.T) {
 	ctx := newTestContext(t)
 	cliWriteSession(t, ctx, "mystery-9")
-	out := cliRun(t, ctx, "history", "--offline", "--source", "claude")
-	block := cliSources(t, out)["claude"].(map[string]any)
+	out := cliRun(t, ctx, "history", "--offline", "--source", "claude-a")
+	block := cliSources(t, out)["claude-a"].(map[string]any)
 	if cycles, ok := block["cycles"].([]any); !ok || len(cycles) != 1 {
 		t.Errorf("cycles 应有 1 个: %#v", block["cycles"])
 	}
-	want := []string{"claude: 以下模型在价格表中找不到，其请求未计入金额: mystery-9"}
+	want := []string{"claude-a: 以下模型在价格表中找不到，其请求未计入金额: mystery-9"}
 	if ws := cliWarnings(t, out); !slices.Equal(ws, want) {
 		t.Errorf("warnings = %q，期望 %q", ws, want)
 	}
@@ -214,7 +214,7 @@ func TestOldSchemaRebuildsAndReingestsLocalLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := ctx.Args.DataDir
-	cliRun(t, ctx, "history", "--offline", "--source", "claude")
+	cliRun(t, ctx, "history", "--offline", "--source", "claude-a")
 	db, err := openSQLite(filepath.Join(dir, "usage.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestOldSchemaRebuildsAndReingestsLocalLogs(t *testing.T) {
 	if v, err := db.userVersion(); err != nil || v != schemaVersion {
 		t.Errorf("user_version = %d (err=%v)，期望 %d", v, err, schemaVersion)
 	}
-	n, err := db.Scalar("SELECT COUNT(*) FROM events WHERE source='claude'")
+	n, err := db.Scalar("SELECT COUNT(*) FROM events WHERE source='claude-a'")
 	if err != nil || toInt(n) != 1 {
 		t.Errorf("删旧库重建后应从本地日志重新入库 1 条，实际 n=%v err=%v", n, err)
 	}
@@ -234,7 +234,7 @@ func TestNewUnknownModelAfterAlignmentTriggersRefresh(t *testing.T) {
 	cliMustExec(t, ctx, "UPDATE price_checks SET checked_at = checked_at - 7200")
 	cliMustExec(t, ctx, "INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, "+
 		"cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id) "+
-		"VALUES ('claude', 'claude', 'claude', 'u', 4102444800, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')")
+		"VALUES ('claude-a', 'claude', 'claude-a', 'u', 4102444800, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')")
 	var fetched []string
 	orig := fetchText
 	fetchText = func(url string) (string, error) {
@@ -242,8 +242,8 @@ func TestNewUnknownModelAfterAlignmentTriggersRefresh(t *testing.T) {
 		return "", nil
 	}
 	defer func() { fetchText = orig }()
-	cliRun(t, ctx, "prices", "--no-sync", "--source", "claude")
-	want := []string{sources["claude"].PricingURL()}
+	cliRun(t, ctx, "prices", "--no-sync", "--source", "claude-a")
+	want := []string{primary.PricingURL()}
 	if !slices.Equal(fetched, want) {
 		t.Errorf("fetched = %q，期望 %q", fetched, want)
 	}
@@ -265,7 +265,7 @@ func TestParseArgsRejectsBadArguments(t *testing.T) {
 		msg  string
 	}{
 		{[]string{"status", "daily"}, "unrecognized arguments: daily"},
-		{[]string{"bogus"}, "argument command: invalid choice: 'bogus' (choose from 'status', 'history', 'daily', 'prices', 'segments', 'time', 'sync', 'export', 'import', 'peer', 'record', 'version')"},
+		{[]string{"bogus"}, "argument command: invalid choice: 'bogus' (choose from 'status', 'history', 'daily', 'prices', 'segments', 'time', 'sync', 'export', 'import', 'peer', 'record', 'migrate-slots', 'version')"},
 		{[]string{"status", "--account", "claude"}, `参数 --account 只用于 record，且须为账号名："claude"`},
 		{[]string{"record", "--account", "@target"}, `参数 --account 只用于 record，且须为账号名："@target"`},
 		{[]string{"record", "--account", "add"}, `参数 --account 只用于 record，且须为账号名："add"`},
@@ -314,7 +314,7 @@ func TestDailyModelsOrderedByCostDescending(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	days, err := dailyReport(ctx.DB, sources["claude"], 1)
+	days, err := dailyReport(ctx.DB, primary, 1)
 	if err != nil || len(days) != 1 {
 		t.Fatalf("days = %v, err = %v", days, err)
 	}
