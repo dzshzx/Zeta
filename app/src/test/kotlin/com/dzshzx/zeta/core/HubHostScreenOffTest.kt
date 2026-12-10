@@ -5,8 +5,10 @@ import android.app.Application
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.PowerManager
+import android.view.Display
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -45,9 +47,14 @@ class HubHostScreenOffTest {
         runtimes.clear()
     }
 
-    @Test
-    fun screenOffReleasesIdleBrowserEvenWhileRemoteOrLocalConversationsAreBusy() {
-        val key = SshKey.generate("zeta-screen-off-test")
+    private fun createTestHost(
+        label: String,
+        attachHubBridge: Boolean = false,
+        transportOverride: HubTransport? = null,
+        releaseIdleBrowser: () -> Unit = {},
+        activityDisplay: (Activity) -> Display? = { null },
+    ): Pair<ZetaRuntime, HubHost> {
+        val key = SshKey.generate(label)
         val runtime =
             testRuntime(
                     app = app,
@@ -56,7 +63,6 @@ class HubHostScreenOffTest {
                     keyStore = MemorySshKeyStore(),
                 )
                 .also(runtimes::add)
-        var releaseCalls = 0
         val host =
             HubHost(
                     app = app,
@@ -70,12 +76,25 @@ class HubHostScreenOffTest {
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     hubProgram = { File("/nonexistent/zeta-hub") },
-                    attachHubBridge = false,
+                    attachHubBridge = attachHubBridge,
                     startAndroidServices = true,
-                    releaseIdleBrowser = { releaseCalls++ },
+                    transportOverride = transportOverride,
+                    releaseIdleBrowser = releaseIdleBrowser,
+                    activityDisplay = activityDisplay,
                 )
                 .also(hosts::add)
         host.start()
+        return runtime to host
+    }
+
+    @Test
+    fun screenOffReleasesIdleBrowserEvenWhileRemoteOrLocalConversationsAreBusy() {
+        var releaseCalls = 0
+        val (runtime, host) =
+            createTestHost(
+                label = "zeta-screen-off-test",
+                releaseIdleBrowser = { releaseCalls++ },
+            )
 
         // 远程对话和本机对话都在忙时息屏，仍直接触发离屏浏览器空闲释放
         val remote =
@@ -107,42 +126,21 @@ class HubHostScreenOffTest {
         val secondaryId = ShadowDisplayManager.addDisplay("w1220dp-h2656dp-xhdpi")
         val secondaryDisplay =
             app.getSystemService(DisplayManager::class.java).getDisplay(secondaryId)
-        val key = SshKey.generate("zeta-secondary-display-test")
         val transport = InMemoryHubTransport()
-        val runtime =
-            testRuntime(
-                    app = app,
-                    attachHubBridge = false,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                )
-                .also(runtimes::add)
-        val host =
-            HubHost(
-                    app = app,
-                    settings = runtime.settings,
-                    deviceSettingsProvider = { runtime.deviceSettings },
-                    conversationsProvider = { runtime.conversations },
-                    sessionListProvider = { runtime.sessionList },
-                    draftsProvider = { runtime.drafts },
-                    accountsProvider = { runtime.accounts },
-                    platformProvider = { runtime.platform },
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    hubProgram = { File("/nonexistent/zeta-hub") },
-                    attachHubBridge = true,
-                    startAndroidServices = true,
-                    transportOverride = transport,
-                    activityDisplay = { secondaryDisplay },
-                )
-                .also(hosts::add)
-        host.start()
+        val (_, host) =
+            createTestHost(
+                label = "zeta-secondary-display-test",
+                attachHubBridge = true,
+                transportOverride = transport,
+                activityDisplay = { secondaryDisplay },
+            )
 
         val controller = Robolectric.buildActivity(Activity::class.java).create().start()
         host.flushSync()
         shadowOf(app.mainLooper).idle()
 
         val startedAway = transport.lastCall("away")
+        assertEquals(1, transport.calls("away").size)
         assertTrue("虚拟屏界面启动时应通知中枢进入前台", startedAway != null)
         assertEquals(false, startedAway?.params?.get("away")?.jsonPrimitive?.booleanOrNull)
         assertEquals(false, startedAway?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -32,8 +31,10 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.isSettledVisible
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -71,18 +72,16 @@ internal fun SettingsScreen(
     var host by rememberSaveable { mutableStateOf<String?>(null) }
     val hostTransition = remember { MutableTransitionState(host != null) }
     hostTransition.targetState = host != null
-    val settledSubPages = remember { mutableStateMapOf<SettingsSubPage, Boolean>() }
-    val activeSubSet = subPages.toHashSet()
-    LaunchedEffect(activeSubSet) { settledSubPages.keys.retainAll(activeSubSet) }
-    val subSettled = subPages.any { settledSubPages[it] == true }
-    val hostSettled =
-        host != null &&
-            hostTransition.currentState &&
-            hostTransition.targetState &&
-            hostTransition.isIdle
+    val settledSubPages = remember { SettledPageSet<SettingsSubPage>() }
+    LaunchedEffect(subPages) { settledSubPages.retainOnly(subPages) }
     val retainedHost = rememberRetained(host)
     Box(Modifier.fillMaxSize()) {
-        ProvidePageOcclusion(occluded = hostSettled || subSettled) {
+        ProvidePageOcclusion(
+            occluded = {
+                (host != null && hostTransition.isSettledVisible) ||
+                    settledSubPages.anySettledIn(subPages)
+            },
+        ) {
             SettingsHome(
                 onOpenHost = { host = it },
                 onBack = onBack,
@@ -91,7 +90,7 @@ internal fun SettingsScreen(
         }
         SlideInPage(hostTransition, onBack = { host = null }) {
             retainedHost?.let { id ->
-                ProvidePageOcclusion(occluded = subSettled) {
+                ProvidePageOcclusion(occluded = { settledSubPages.anySettledIn(subPages) }) {
                     HostSettingsScreen(
                         backend = id,
                         onBack = { host = null },
@@ -108,9 +107,7 @@ internal fun SettingsScreen(
         SlideInPageStack(
             pages = subPages,
             onBack = popSubPage,
-            onSettledChange = { page, settled ->
-                if (settled) settledSubPages[page] = true else settledSubPages.remove(page)
-            },
+            onSettledChange = settledSubPages::setSettled,
         ) { page ->
             val closePage: () -> Unit = { if (subPages.lastOrNull() == page) popSubPage() }
             when (page) {

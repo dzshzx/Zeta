@@ -48,6 +48,7 @@ import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.isSettledVisible
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
@@ -114,26 +115,19 @@ fun ChatScreen(
     // 在 Scaffold 的 MiuixPopupHost 内渲染，放内侧会收不到这些会话级上下文。
     val remoteDirTransition = remember(conversation) { MutableTransitionState(false) }
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
-    val remoteDirVisible = flow.overlay is ChatOverlay.RemoteDirPicker
-    val reloginVisible = flow.overlay is ChatOverlay.Relogin
-    remoteDirTransition.targetState = remoteDirVisible
-    reloginTransition.targetState = reloginVisible
-    val overlayOccludesChat =
-        (remoteDirVisible &&
-            remoteDirTransition.currentState &&
-            remoteDirTransition.targetState &&
-            remoteDirTransition.isIdle) ||
-            (reloginVisible &&
-                reloginTransition.currentState &&
-                reloginTransition.targetState &&
-                reloginTransition.isIdle)
     CompositionLocalProvider(
         LocalChatBottomBarHeightPx provides bottomBarHeightPx,
         LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
         LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
     ) {
         Box(Modifier.fillMaxSize()) {
-            ProvidePageOcclusion(occluded = overlayOccludesChat) {
+            ProvidePageOcclusion(
+                occluded = {
+                    (flow.overlay is ChatOverlay.RemoteDirPicker &&
+                        remoteDirTransition.isSettledVisible) ||
+                        (flow.overlay is ChatOverlay.Relogin && reloginTransition.isSettledVisible)
+                },
+            ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = Color.Transparent,

@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -313,7 +312,7 @@ private fun PlanSheet(
             Box(
                 Modifier.fillMaxWidth()
                     .heightIn(max = PlanBlockMaxHeight)
-                    .overflowFade(scroll, Orientation.Vertical)
+                    .overflowFade(scroll)
                     .verticalScroll(scroll),
             ) {
                 StaticMarkdown(

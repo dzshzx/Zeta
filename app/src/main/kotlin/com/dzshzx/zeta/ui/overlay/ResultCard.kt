@@ -336,7 +336,7 @@ private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
         modifier =
             Modifier.weight(1f, fill = false)
                 .fillMaxWidth()
-                .overflowFade(scroll, Orientation.Vertical, floatColor)
+                .overflowFade(scroll, floatColor)
                 .verticalScroll(scroll)
                 .padding(
                     start = ContentPadding,

@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -59,7 +58,7 @@ fun MonoBlock(
                 color = MiuixTheme.colorScheme.onBackground,
                 softWrap = false,
                 modifier =
-                    Modifier.overflowFade(vertical, Orientation.Vertical, fadeColor)
+                    Modifier.overflowFade(vertical, fadeColor)
                         .verticalScroll(vertical)
                         .horizontalScrollOnOverflow(horizontal)
                         .padding(horizontal = 14.dp, vertical = 11.dp),

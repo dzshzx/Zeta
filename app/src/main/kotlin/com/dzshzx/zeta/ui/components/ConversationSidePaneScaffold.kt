@@ -132,7 +132,7 @@ private fun SidePaneDrawer(
                     ),
             pane = {
                 PageBlurHost(backdrop) {
-                    ProvidePageOcclusion(occluded = !paneActive, fillMaxSize = false) {
+                    ProvidePageOcclusion(occluded = { !paneActive }, modifier = Modifier) {
                         pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
                     }
                 }

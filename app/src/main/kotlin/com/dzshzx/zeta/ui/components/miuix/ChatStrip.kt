@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -141,7 +140,7 @@ fun ChatStripList(visible: Boolean, maxHeight: Dp, content: @Composable ColumnSc
         Column(
             Modifier.fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .overflowFade(scroll, Orientation.Vertical)
+                .overflowFade(scroll)
                 .verticalScroll(scroll)
                 .padding(bottom = 4.dp),
             content = content,

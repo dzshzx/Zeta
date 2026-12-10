@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -199,8 +200,8 @@ val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
 /** 当前页面录下来的背景，由 [PageBlurHost] 提供，玻璃按钮、输入浮岛、对话框、底部面板与菜单直接用它做采样；毛玻璃关掉时为 null。 */
 val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
-/** 玻璃边栏的圆钮是否处于浮现态（顶栏为真时呈现柔光圆底，为假时仅画图标不跑模糊与阴影；底栏或固定条默认恒为真）。 */
-val LocalGlassBarFloating = staticCompositionLocalOf { true }
+/** 玻璃边栏的圆钮是否处于浮现态（顶栏为真时采样背景呈现实时柔光圆底，为假时绘制静态半透明圆底与光效、不跑背景模糊；底栏或固定条默认恒为真）。 */
+val LocalGlassBarFloating = compositionLocalOf { true }
 
 /**
  * 录制范围：把这一块录进页面背景 [backdrop]（[rememberPageBackdrop]）。毛玻璃关掉且未指定 [fallbackColor] 时什么都不做， 指定了

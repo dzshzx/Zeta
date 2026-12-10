@@ -45,7 +45,6 @@ import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
-import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
@@ -89,10 +88,11 @@ fun SessionPane(
     /** 上层没有盖着别的页面时才允许侧栏拦截返回键。 */
     backHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    /** 侧栏是否处于展开、拖动或未完成收起的活跃态；用于首次拖出/打开前延迟挂载重子树。 */
+    active: Boolean = revealed,
 ) {
-    // 抽屉首次拖出或打开前延迟构建会话列表与顶底栏等重子树，同时保持外层占位供布局读取
-    var everActive by rememberSaveable { mutableStateOf(revealed) }
-    if (revealed || !LocalPageOccluded.current) everActive = true
+    var everActive by rememberSaveable { mutableStateOf(active) }
+    if (active) everActive = true
     if (!everActive) {
         Box(modifier.width(width).fillMaxSize())
         return
