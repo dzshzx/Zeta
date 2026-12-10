@@ -310,7 +310,7 @@ val GlassPillActionGap: Dp = 4.dp
 /** 玻璃操作胶囊两端到 Large 图标按钮外框的留白（使单钮胶囊呈正圆）。 */
 val GlassPillEndInset: Dp = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
 
-/** 透明液态玻璃操作胶囊外壳修饰符：统一高度、玻璃表面与禁用穿透触摸拦截。 */
+/** 柔光玻璃操作胶囊外壳修饰符：统一高度、玻璃表面与禁用穿透触摸拦截。 */
 @Composable
 fun Modifier.glassActionPillSurface(backdrop: Backdrop? = currentGlassBackdrop()): Modifier =
     this.height(GlassPillGroupHeight).clearGlassCapsule(backdrop).pointerInput(Unit) {
@@ -318,7 +318,7 @@ fun Modifier.glassActionPillSurface(backdrop: Backdrop? = currentGlassBackdrop()
     }
 
 /**
- * 透明液态玻璃操作胶囊容器：把一组操作按钮装进与 [ClearGlassButton] 同材质、同高光边、同高度的透明玻璃胶囊里， 默认经 [currentGlassBackdrop]
+ * 柔光玻璃操作胶囊容器：把一组操作按钮装进与 [ClearGlassButton] 同材质、同高光边、同高度的柔光玻璃胶囊里， 默认经 [currentGlassBackdrop]
  * 采样当前页面背景 [LocalPageBackdrop]。
  */
 @Composable

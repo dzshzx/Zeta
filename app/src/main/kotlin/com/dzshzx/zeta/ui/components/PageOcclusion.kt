@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -61,12 +62,13 @@ fun ProvidePageOcclusion(
 ) {
     val effectiveOccluded = occluded || LocalPageOccluded.current
     val parentOwner = LocalLifecycleOwner.current
-    val childOwner = remember(parentOwner) { OccludedLifecycleOwner(parentOwner.lifecycle) }
-    childOwner.setOccludedSync(effectiveOccluded)
+    val childOwner =
+        remember(parentOwner) { OccludedLifecycleOwner(parentOwner.lifecycle, effectiveOccluded) }
     DisposableEffect(parentOwner, childOwner) {
         childOwner.attach()
         onDispose { childOwner.detach() }
     }
+    SideEffect { childOwner.setOccludedSync(effectiveOccluded) }
     CompositionLocalProvider(
         LocalPageOccluded provides effectiveOccluded,
         LocalLifecycleOwner provides childOwner,
@@ -86,10 +88,17 @@ fun ProvidePageOcclusion(
     ProvidePageOcclusion(occluded = occluded(), modifier = modifier, content = content)
 }
 
-private class OccludedLifecycleOwner(private val parent: Lifecycle) : LifecycleOwner {
+private class OccludedLifecycleOwner(
+    private val parent: Lifecycle,
+    initialOccluded: Boolean,
+) : LifecycleOwner {
     private val registry = LifecycleRegistry(this)
-    private var occluded = false
+    private var occluded = initialOccluded
     private val observer = LifecycleEventObserver { _, _ -> sync() }
+
+    init {
+        sync()
+    }
 
     override val lifecycle: Lifecycle
         get() = registry

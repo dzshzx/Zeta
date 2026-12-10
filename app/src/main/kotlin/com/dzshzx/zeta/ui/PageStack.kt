@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -173,13 +174,14 @@ fun <T : Any> SlideInPageStack(
         }
     }
     val top = pages.lastOrNull()
+    val currentOnSettledChange by rememberUpdatedState(onSettledChange)
     order.forEachIndexed { index, entry ->
         key(entry) {
             val visibility = states.getValue(entry)
             if (visibility.isIdle && !visibility.currentState)
                 LaunchedEffect(Unit) { shown = shown - entry }
             val settledOpaque = entry in pages && visibility.isSettledVisible
-            LaunchedEffect(settledOpaque) { onSettledChange?.invoke(entry, settledOpaque) }
+            LaunchedEffect(settledOpaque) { currentOnSettledChange?.invoke(entry, settledOpaque) }
             val occluded = index < highestOpaqueIndex
             val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
             val indicatorsActive = LocalIndicatorsActive.current && entry == top && !occluded

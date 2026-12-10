@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -58,6 +60,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -737,5 +740,75 @@ class GlassBackdropContractTest : ShotTest() {
         scrolled = true
         compose.waitForIdle()
         assertTrue("内容滚入顶栏下方后应开启实时背景采样柔光圆底", drawBackdropCalls > 0)
+    }
+
+    @Test
+    fun clearGlassAndPanelCardsRespectBlurDisabledFallbackHierarchy() {
+        var drawBackdropCalls = 0
+        var fallbackInvoked = 0
+        var lightBlurOffCard = Color.Unspecified
+        var lightBlurOffPanel = Color.Unspecified
+        var darkBlurOffCard = Color.Unspecified
+        var darkBlurOffPanel = Color.Unspecified
+        var lightNullBackdropCard = Color.Unspecified
+        var lightNullBackdropPanel = Color.Unspecified
+        var darkNullBackdropCard = Color.Unspecified
+        var darkNullBackdropPanel = Color.Unspecified
+
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                lightBlurOffCard = ClearGlass.panelCardColor()
+                lightBlurOffPanel = ClearGlass.panelFallbackColor()
+                val raw = rememberLayerBackdrop()
+                val countingBackdrop =
+                    object : Backdrop by raw {
+                        override fun DrawScope.drawBackdrop(
+                            density: Density,
+                            coordinates: LayoutCoordinates?,
+                            layerBlock: (GraphicsLayerScope.() -> Unit)?,
+                            downscaleFactor: Float,
+                        ) {
+                            drawBackdropCalls++
+                            with(raw) {
+                                drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
+                            }
+                        }
+                    }
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.size(48.dp)
+                            .clearGlass(
+                                backdrop = countingBackdrop,
+                                shape = CapsuleGlassShape,
+                                fallback = {
+                                    fallbackInvoked++
+                                    Modifier.testTag("fallback-hit")
+                                },
+                            ),
+                    )
+                }
+            }
+            ZetaTheme(darkTheme = true, windowBackdrop = false) {
+                darkBlurOffCard = ClearGlass.panelCardColor()
+                darkBlurOffPanel = ClearGlass.panelFallbackColor()
+            }
+            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+                lightNullBackdropCard = ClearGlass.panelCardColor()
+                lightNullBackdropPanel = ClearGlass.panelFallbackColor()
+            }
+            ZetaTheme(darkTheme = true, windowBackdrop = true) {
+                darkNullBackdropCard = ClearGlass.panelCardColor()
+                darkNullBackdropPanel = ClearGlass.panelFallbackColor()
+            }
+        }
+        compose.waitForIdle()
+
+        assertTrue("关闭毛玻璃时即使传入非空 Backdrop 也应走调用方 fallback", fallbackInvoked > 0)
+        compose.onNodeWithTag("fallback-hit").fetchSemanticsNode()
+        assertEquals("关闭毛玻璃时不应对传入 Backdrop 发起实时 drawBackdrop 采样", 0, drawBackdropCalls)
+        assertNotEquals("浅色关闭毛玻璃回退模式下弹层分组卡不应与底板同色", lightBlurOffPanel, lightBlurOffCard)
+        assertNotEquals("深色关闭毛玻璃回退模式下弹层分组卡不应与底板同色", darkBlurOffPanel, darkBlurOffCard)
+        assertNotEquals("浅色无页面背景时弹层分组卡不应与底板同色", lightNullBackdropPanel, lightNullBackdropCard)
+        assertNotEquals("深色无页面背景时弹层分组卡不应与底板同色", darkNullBackdropPanel, darkNullBackdropCard)
     }
 }
