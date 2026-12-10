@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -26,8 +25,6 @@ import kotlin.math.min
 /** 单次离屏合成的最大边长（像素），远低于 GPU 16,384 px 纹理上限，避免超长内容分配离屏层失败退回主画布后被 DstIn 乘黑。 */
 internal const val MaxOffscreenTilePx = 4096f
 
-private val StartFadeStops = listOf(Color.Transparent, Color.Black)
-private val EndFadeStops = listOf(Color.Black, Color.Transparent)
 private val LayerPaint = Paint()
 
 /** 内容横向超出时启用水平滚动并在视口边界直接裁切（不画左右边缘渐隐），未超出时不拦截父级横滑手势。 */
@@ -47,22 +44,28 @@ fun Modifier.horizontalScrollOnOverflow(scrollState: ScrollState): Modifier {
  */
 fun Modifier.overflowFade(
     scrollState: ScrollState,
-    orientation: Orientation,
     fadeColor: Color = Color.Unspecified,
 ): Modifier =
     this.drawWithCache {
         val clip = android.graphics.Rect()
-        onDrawWithContent { drawOverflowFade(scrollState, orientation, fadeColor, clip) }
+        val solidBrushes =
+            if (shouldUseSolidFadeOverlay(fadeColor)) VerticalEdgeBrushCache(invert = false)
+            else null
+        val maskBrushes = if (solidBrushes == null) VerticalEdgeBrushCache(invert = true) else null
+        onDrawWithContent {
+            drawOverflowFade(scrollState, fadeColor, clip, solidBrushes, maskBrushes)
+        }
     }
 
 private fun ContentDrawScope.drawOverflowFade(
     scrollState: ScrollState,
-    orientation: Orientation,
     fadeColor: Color,
     clip: android.graphics.Rect,
+    solidBrushes: VerticalEdgeBrushCache?,
+    maskBrushes: VerticalEdgeBrushCache?,
 ) {
     val maxScroll = scrollState.maxValue
-    val extent = if (orientation == Orientation.Horizontal) size.width else size.height
+    val extent = size.height
     if (maxScroll !in 1 until Int.MAX_VALUE || extent <= 0f) {
         drawContent()
         return
@@ -74,43 +77,33 @@ private fun ContentDrawScope.drawOverflowFade(
         drawContent()
         return
     }
-    if (shouldUseSolidFadeOverlay(fadeColor)) {
+    if (solidBrushes != null) {
         drawContent()
-        drawSolidEdgeOverlay(orientation, startFade, atStart = true, fadeColor = fadeColor)
-        drawSolidEdgeOverlay(orientation, endFade, atStart = false, fadeColor = fadeColor)
+        drawSolidVerticalEdge(solidBrushes, fadeColor, startFade, atStart = true)
+        drawSolidVerticalEdge(solidBrushes, fadeColor, endFade, atStart = false)
         return
     }
     val visible = visibleDrawRect(clip)
     if (visible.width <= 0f || visible.height <= 0f) return
-    forEachOffscreenTile(visible) { tile -> drawFadedTile(tile, orientation, startFade, endFade) }
+    val mask = maskBrushes ?: return
+    forEachOffscreenTile(visible) { tile -> drawFadedTile(tile, mask, startFade, endFade) }
 }
 
 internal fun shouldUseSolidFadeOverlay(fadeColor: Color): Boolean = fadeColor.isSpecified
 
-private fun ContentDrawScope.drawSolidEdgeOverlay(
-    orientation: Orientation,
+private fun ContentDrawScope.drawSolidVerticalEdge(
+    brushes: VerticalEdgeBrushCache,
+    fadeColor: Color,
     length: Float,
     atStart: Boolean,
-    fadeColor: Color,
 ) {
     if (length <= 0.5f) return
-    val clear = fadeColor.copy(alpha = 0f)
-    val colors = if (atStart) listOf(fadeColor, clear) else listOf(clear, fadeColor)
-    if (orientation == Orientation.Horizontal) {
-        val from = if (atStart) 0f else size.width - length
-        drawRect(
-            brush = Brush.horizontalGradient(colors, startX = from, endX = from + length),
-            topLeft = Offset(from, 0f),
-            size = Size(length, size.height),
-        )
-    } else {
-        val from = if (atStart) 0f else size.height - length
-        drawRect(
-            brush = Brush.verticalGradient(colors, startY = from, endY = from + length),
-            topLeft = Offset(0f, from),
-            size = Size(size.width, length),
-        )
-    }
+    val from = if (atStart) 0f else size.height - length
+    drawRect(
+        brush = brushes.resolve(fadeColor, from, length, atStart),
+        topLeft = Offset(0f, from),
+        size = Size(size.width, length),
+    )
 }
 
 /** 当前画布裁剪边界与本节点范围的交集；裁剪区为空时返回 [Rect.Zero] 直接跳过绘制。 */
@@ -140,11 +133,11 @@ internal inline fun forEachOffscreenTile(area: Rect, block: (Rect) -> Unit) {
 /** 在单个 [tile] 离屏层里绘制内容，并用 DstIn 把落在该片内的边缘渐隐擦淡；完全不落入渐隐区的中间片直接绘制。 */
 private fun ContentDrawScope.drawFadedTile(
     tile: Rect,
-    orientation: Orientation,
+    brushes: VerticalEdgeBrushCache,
     startFade: Float,
     endFade: Float,
 ) {
-    val needsFade = tileNeedsFade(tile, orientation, startFade, endFade)
+    val needsFade = tileOverlapsFade(tile.top, tile.bottom, size.height, startFade, endFade)
     clipRect(tile.left, tile.top, tile.right, tile.bottom) {
         if (!needsFade) {
             this@drawFadedTile.drawContent()
@@ -153,25 +146,12 @@ private fun ContentDrawScope.drawFadedTile(
         drawContext.canvas.saveLayer(tile, LayerPaint)
         try {
             this@drawFadedTile.drawContent()
-            this@drawFadedTile.fadeEdge(orientation, startFade, atStart = true, tile = tile)
-            this@drawFadedTile.fadeEdge(orientation, endFade, atStart = false, tile = tile)
+            this@drawFadedTile.fadeVerticalEdge(brushes, startFade, atStart = true, tile = tile)
+            this@drawFadedTile.fadeVerticalEdge(brushes, endFade, atStart = false, tile = tile)
         } finally {
             drawContext.canvas.restore()
         }
     }
-}
-
-private fun ContentDrawScope.tileNeedsFade(
-    tile: Rect,
-    orientation: Orientation,
-    startFade: Float,
-    endFade: Float,
-): Boolean {
-    val horizontal = orientation == Orientation.Horizontal
-    val extent = if (horizontal) size.width else size.height
-    val tileStart = if (horizontal) tile.left else tile.top
-    val tileEnd = if (horizontal) tile.right else tile.bottom
-    return tileOverlapsFade(tileStart, tileEnd, extent, startFade, endFade)
 }
 
 internal fun tileOverlapsFade(
@@ -186,49 +166,58 @@ internal fun tileOverlapsFade(
     return hitsStart || hitsEnd
 }
 
-/** 把视口的一头（[atStart] 是左或上）[length] 像素在 [tile] 范围内擦成渐隐。 */
-private fun ContentDrawScope.fadeEdge(
-    orientation: Orientation,
+/** 把视口的一头（[atStart] 是上边）[length] 像素在 [tile] 范围内擦成渐隐。 */
+private fun ContentDrawScope.fadeVerticalEdge(
+    brushes: VerticalEdgeBrushCache,
     length: Float,
     atStart: Boolean,
     tile: Rect,
 ) {
     if (length <= 0.5f) return
-    val stops = if (atStart) StartFadeStops else EndFadeStops
-    if (orientation == Orientation.Horizontal) fadeHorizontalEdge(stops, length, atStart, tile)
-    else fadeVerticalEdge(stops, length, atStart, tile)
-}
-
-private fun ContentDrawScope.fadeHorizontalEdge(
-    stops: List<Color>,
-    length: Float,
-    atStart: Boolean,
-    tile: Rect,
-) {
-    val from = if (atStart) 0f else size.width - length
-    val to = from + length
-    if (tile.right <= from || tile.left >= to) return
-    drawRect(
-        brush = Brush.horizontalGradient(stops, startX = from, endX = to),
-        topLeft = Offset(from, tile.top),
-        size = Size(length, tile.height),
-        blendMode = BlendMode.DstIn,
-    )
-}
-
-private fun ContentDrawScope.fadeVerticalEdge(
-    stops: List<Color>,
-    length: Float,
-    atStart: Boolean,
-    tile: Rect,
-) {
     val from = if (atStart) 0f else size.height - length
     val to = from + length
     if (tile.bottom <= from || tile.top >= to) return
     drawRect(
-        brush = Brush.verticalGradient(stops, startY = from, endY = to),
+        brush = brushes.resolve(Color.Black, from, length, atStart),
         topLeft = Offset(tile.left, from),
         size = Size(tile.width, length),
         blendMode = BlendMode.DstIn,
     )
+}
+
+/** 缓存纵向渐隐所需的两端色彩数组与渐变画刷，避免滚动与局部动画重绘时每帧分配临时列表与着色器。 */
+private class VerticalEdgeBrushCache(private val invert: Boolean) {
+    private var cachedColor = Color.Unspecified
+    private var startColors = emptyList<Color>()
+    private var endColors = emptyList<Color>()
+    private var topLength = -1f
+    private var topBrush: Brush? = null
+    private var bottomFrom = -1f
+    private var bottomLength = -1f
+    private var bottomBrush: Brush? = null
+
+    fun resolve(color: Color, from: Float, length: Float, atStart: Boolean): Brush {
+        if (cachedColor != color) {
+            cachedColor = color
+            val edge = if (invert) Color.Transparent else color
+            val inner = if (invert) color else color.copy(alpha = 0f)
+            startColors = listOf(edge, inner)
+            endColors = listOf(inner, edge)
+            topBrush = null
+            bottomBrush = null
+        }
+        if (atStart) {
+            if (topBrush == null || topLength != length) {
+                topLength = length
+                topBrush = Brush.verticalGradient(startColors, startY = from, endY = from + length)
+            }
+            return topBrush!!
+        }
+        if (bottomBrush == null || bottomFrom != from || bottomLength != length) {
+            bottomFrom = from
+            bottomLength = length
+            bottomBrush = Brush.verticalGradient(endColors, startY = from, endY = from + length)
+        }
+        return bottomBrush!!
+    }
 }

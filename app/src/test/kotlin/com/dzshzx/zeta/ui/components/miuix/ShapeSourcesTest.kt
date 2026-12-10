@@ -35,7 +35,7 @@ class ShapeSourcesTest {
     private val shaderSquircleEnabled = Regex("""\bLocalSquircleEnabled\s+provides\s+true\b""")
 
     private val horizontalOverflowFade =
-        Regex("""\.overflowFade\s*\([^)]*Orientation\.Horizontal""")
+        Regex("""\.overflowFade\s*\([^)]*Orientation\.Horizontal|\bfadeHorizontalEdge\b""")
 
     private val revealOffscreenLayer = Regex("""\bsaveLayer(?:Alpha)?\b""")
 

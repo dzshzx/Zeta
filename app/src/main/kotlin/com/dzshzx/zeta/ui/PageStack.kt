@@ -8,7 +8,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -18,7 +17,9 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.isSettledVisible
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -74,11 +75,11 @@ class PageStack(pages: List<AppPage> = emptyList()) {
     var pages by mutableStateOf(pages)
         private set
 
-    internal val settledOpaquePages = mutableStateMapOf<AppPage, Boolean>()
+    internal val settledOpaquePages = SettledPageSet<AppPage>()
 
     /** 栈顶或当前活跃栈中是否存在已进场静止的不透明页面，退出瞬间随 [pages] 同步翻为 false。 */
     val occludesUnderlying: Boolean
-        get() = pages.any { settledOpaquePages[it] == true }
+        get() = settledOpaquePages.anySettledIn(pages)
 
     val any: Boolean
         get() = pages.isNotEmpty()
@@ -159,29 +160,25 @@ fun <T : Any> SlideInPageStack(
     val order = drawOrder(shown, pages)
     SideEffect { if (shown != order) shown = order }
     val states = remember { HashMap<T, MutableTransitionState<Boolean>>() }
-    states.keys.retainAll(order.toHashSet())
-    val entryStates = order.associateWith { entry ->
-        states
-            .getOrPut(entry) { MutableTransitionState(restored.remove(entry)) }
-            .also {
-                it.targetState = entry in pages
-            }
+    if (states.size > order.size) {
+        states.keys.retainAll(order.toHashSet())
     }
-    val highestOpaqueIndex = order.indexOfLast { entry ->
-        val s = entryStates.getValue(entry)
-        entry in pages && s.currentState && s.targetState && s.isIdle
+    var highestOpaqueIndex = -1
+    order.forEachIndexed { index, entry ->
+        val state = states.getOrPut(entry) { MutableTransitionState(restored.remove(entry)) }
+        val active = entry in pages
+        state.targetState = active
+        if (active && state.isSettledVisible) {
+            highestOpaqueIndex = index
+        }
     }
     val top = pages.lastOrNull()
     order.forEachIndexed { index, entry ->
         key(entry) {
-            val visibility = entryStates.getValue(entry)
+            val visibility = states.getValue(entry)
             if (visibility.isIdle && !visibility.currentState)
                 LaunchedEffect(Unit) { shown = shown - entry }
-            val settledOpaque =
-                entry in pages &&
-                    visibility.currentState &&
-                    visibility.targetState &&
-                    visibility.isIdle
+            val settledOpaque = entry in pages && visibility.isSettledVisible
             LaunchedEffect(settledOpaque) { onSettledChange?.invoke(entry, settledOpaque) }
             val occluded = index < highestOpaqueIndex
             val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
@@ -201,14 +198,10 @@ fun <T : Any> SlideInPageStack(
 /** 按 [stack] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 */
 @Composable
 fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
-    val activeKeys = stack.pages.toHashSet()
-    LaunchedEffect(activeKeys) { stack.settledOpaquePages.keys.retainAll(activeKeys) }
+    LaunchedEffect(stack.pages) { stack.settledOpaquePages.retainOnly(stack.pages) }
     SlideInPageStack(
         pages = stack.pages,
-        onSettledChange = { entry, settled ->
-            if (settled) stack.settledOpaquePages[entry] = true
-            else stack.settledOpaquePages.remove(entry)
-        },
+        onSettledChange = stack.settledOpaquePages::setSettled,
         page = page,
     )
 }

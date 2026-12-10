@@ -66,6 +66,19 @@ import top.yukonga.miuix.kmp.utils.MiuixIndication
 
 /** 全应用柔光玻璃参数出口。 */
 object ClearGlass {
+    /** 是否可以对 [backdrop] 采样渲染实时柔光模糊（背景有效、允许毛玻璃且运行期支持着色器）。 */
+    @Composable
+    @ReadOnlyComposable
+    fun canSampleGlass(backdrop: Backdrop?): Boolean =
+        backdrop != null && LocalMiuixBlurEnabled.current && isRuntimeShaderSupported()
+
+    /** 返回可采样的有效背景；不可采样时返回 null 以回退至静态实底填充。 */
+    @Composable
+    @ReadOnlyComposable
+    fun sampleBackdrop(backdrop: Backdrop?): Backdrop? = backdrop?.takeIf {
+        LocalMiuixBlurEnabled.current && isRuntimeShaderSupported()
+    }
+
     /** 边栏小操作控件（顶/底栏圆钮、操作胶囊组、搜索与下拉胶囊）的轻薄柔光材质（20dp 降采样模糊）。 */
     @Composable
     @ReadOnlyComposable
@@ -168,19 +181,11 @@ fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius)
 fun glassOutlineShape(shape: GlassShape): Shape =
     ContinuousRoundedShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart)
 
-/** 采样 [backdrop] 前在降采样画布与扩散留边范围叠加窗口暗幕色，让对话与底部面板在模糊后保留与周围暗幕一致的通透明暗基准。 */
+/** 采样 [backdrop] 前在降采样画布与扩散留边范围叠加窗口暗幕色，让底部面板在模糊后保留与周围暗幕一致的通透明暗基准。 */
 private class PreDimmedBackdrop(
     private val backdrop: Backdrop,
     private val scrimColor: State<Color>,
-    private val scale: State<Float>? = null,
 ) : Backdrop by backdrop {
-    private val scaleBlock: GraphicsLayerScope.() -> Unit = {
-        scale?.let {
-            scaleX *= it.value
-            scaleY *= it.value
-        }
-    }
-
     override fun DrawScope.drawBackdrop(
         density: Density,
         coordinates: LayoutCoordinates?,
@@ -191,17 +196,7 @@ private class PreDimmedBackdrop(
             drawBackdrop(
                 density = density,
                 coordinates = coordinates,
-                layerBlock =
-                    when {
-                        scale == null -> layerBlock
-                        layerBlock == null -> scaleBlock
-                        else -> {
-                            {
-                                layerBlock()
-                                scaleBlock()
-                            }
-                        }
-                    },
+                layerBlock = layerBlock,
                 downscaleFactor = downscaleFactor,
             )
         }
@@ -231,7 +226,6 @@ fun Modifier.clearGlass(
     material: GlassMaterial = ClearGlass.thinMaterial(),
     stroke: EdgeStroke? = ClearGlass.smallStroke(),
     shadow: GlassShadow? = ClearGlass.shadow(),
-    alpha: Float = 1f,
     fallback: (@Composable () -> Modifier)? = null,
 ): Modifier {
     val onFallback = backdrop == null || LocalOnGlassPanel.current
@@ -243,7 +237,6 @@ fun Modifier.clearGlass(
     return glassPanel(
         backdrop = backdrop,
         shape = shape,
-        alpha = alpha,
         material = material,
         stroke = stroke,
         shadow = shadow,
@@ -254,7 +247,7 @@ fun Modifier.clearGlass(
 
 /**
  * 底部面板柔光玻璃表面：配合宿主 [scrimColor] 对采样背景预压暗后渲染 `dialogGlass` 磨砂叠色与 `Middle` 边缘光效（`shading = false`）；
- * 无背景图或不支持运行时着色器时退回 [fallback]。
+ * 不可采样或不支持运行时着色器时退回 [fallback]。
  */
 @Composable
 fun Modifier.clearPanelGlass(
@@ -262,15 +255,14 @@ fun Modifier.clearPanelGlass(
     shape: GlassShape,
     fallback: Modifier,
     scrimColor: State<Color>? = null,
-    scale: State<Float>? = null,
     stroke: EdgeStroke? = ClearGlass.middleStroke(),
 ): Modifier {
-    if (backdrop == null || !isRuntimeShaderSupported()) return then(fallback)
+    val sampled = ClearGlass.sampleBackdrop(backdrop) ?: return then(fallback)
     val effectiveBackdrop =
         if (scrimColor != null) {
-            remember(backdrop, scrimColor, scale) { PreDimmedBackdrop(backdrop, scrimColor, scale) }
+            remember(sampled, scrimColor) { PreDimmedBackdrop(sampled, scrimColor) }
         } else {
-            backdrop
+            sampled
         }
     return glassPanel(
         backdrop = effectiveBackdrop,
@@ -288,12 +280,11 @@ fun Modifier.clearPanelGlass(
 fun Modifier.clearGlassCapsule(
     backdrop: Backdrop?,
     fallbackFill: Color = Color.Unspecified,
-    alpha: Float = 1f,
 ): Modifier =
     when {
         LocalOnGlassPanel.current ->
             background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
-        backdrop == null || !LocalMiuixBlurEnabled.current || !isRuntimeShaderSupported() ->
+        backdrop == null || !ClearGlass.canSampleGlass(backdrop) ->
             background(
                 fallbackFill.takeOrElse { GlassTopAppBarDefaults.buttonFill() },
                 CircleShape,
@@ -301,23 +292,20 @@ fun Modifier.clearGlassCapsule(
         LocalInGlassTopBar.current && !LocalGlassBarFloating.current ->
             restingCapsuleSurface(
                 fallbackFill.takeOrElse { ClearGlass.restingCapsuleFill() },
-                alpha,
             )
         else ->
             clearGlass(
                 backdrop = backdrop,
                 shape = CapsuleGlassShape,
                 edgeShape = CircleShape,
-                alpha = alpha,
             )
     }
 
 @Composable
-private fun Modifier.restingCapsuleSurface(fill: Color, alpha: Float): Modifier =
+private fun Modifier.restingCapsuleSurface(fill: Color): Modifier =
     glassPanel(
         backdrop = null,
         shape = CapsuleGlassShape,
-        alpha = alpha,
         material = ClearGlass.thinMaterial(),
         stroke = ClearGlass.smallStroke(),
         shadow = ClearGlass.shadow(),

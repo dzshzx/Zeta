@@ -132,6 +132,7 @@ internal fun ChatReloginOverlay(
     flow: ChatFlowState,
     state: MutableTransitionState<Boolean>,
 ) {
+    state.targetState = flow.overlay is ChatOverlay.Relogin
     val accounts = LocalAccounts.current
     val dismiss = { flow.dismissIf<ChatOverlay.Relogin>() }
     val leave = {
@@ -156,6 +157,7 @@ internal fun ChatRemoteDirPickerOverlay(
     val conversations = LocalConversations.current
     val picker = flow.overlay as? ChatOverlay.RemoteDirPicker
     val visible = picker != null
+    state.targetState = visible
     val dismiss = { flow.dismissIf<ChatOverlay.RemoteDirPicker>() }
     SlideInPage(state, onBack = dismiss) {
         RemoteDirPickerScreen(

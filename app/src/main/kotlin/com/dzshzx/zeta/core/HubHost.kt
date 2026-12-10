@@ -439,25 +439,33 @@ internal constructor(
         screenOffReceiver = receiver
     }
 
+    private fun onActivitiesChanged() {
+        val foreground = startedActivities.isNotEmpty()
+        val silent = !isUiInteractive()
+        if (conversationsProvider().foreground != foreground) {
+            hubBridge?.sessions?.cacheSilent(silent)
+            conversationsProvider().foreground = foreground
+        } else {
+            hubBridge?.sessions?.setSilent(silent)
+        }
+    }
+
     private fun registerLifecycleCallbacks() {
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
                     startedActivities.add(activity)
-                    syncSilentState()
-                    conversationsProvider().foreground = true
+                    onActivitiesChanged()
                 }
 
                 override fun onActivityStopped(activity: Activity) {
                     startedActivities.remove(activity)
-                    syncSilentState()
-                    conversationsProvider().foreground = startedActivities.isNotEmpty()
+                    onActivitiesChanged()
                 }
 
                 override fun onActivityDestroyed(activity: Activity) {
                     startedActivities.remove(activity)
-                    syncSilentState()
-                    conversationsProvider().foreground = startedActivities.isNotEmpty()
+                    onActivitiesChanged()
                 }
 
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) =

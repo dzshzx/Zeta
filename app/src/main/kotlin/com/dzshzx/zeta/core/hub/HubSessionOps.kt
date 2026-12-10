@@ -69,6 +69,10 @@ internal constructor(
     fun setAway(away: Boolean) =
         sendPresence(away = away, silent = silentState, startIfStopped = !away)
 
+    internal fun cacheSilent(silent: Boolean) {
+        silentState = silent
+    }
+
     fun setSilent(silent: Boolean) {
         if (silentState == silent) return
         silentState = silent

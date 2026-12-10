@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -60,7 +59,6 @@ import top.yukonga.miuix.kmp.glass.glassDialogSurface
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.layout.DialogMotion
 import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -109,9 +107,10 @@ fun PageDialog(
     val fallbackColor = GlassDialogDefaults.containerColor()
     val material = GlassDialogDefaults.material()
     val stroke = GlassDialogDefaults.stroke()
+    val sampled = ClearGlass.sampleBackdrop(backdrop)
     val surface: @Composable DialogSurfaceScope.() -> Modifier =
-        if (backdrop != null && isRuntimeShaderSupported()) {
-            glassDialogSurface(backdrop, material, stroke, fallbackColor)
+        if (sampled != null) {
+            glassDialogSurface(sampled, material, stroke, fallbackColor)
         } else {
             remember(fallbackColor) {
                 { Modifier.clip(DialogFallbackShape).background(fallbackColor) }
@@ -180,7 +179,7 @@ private fun ColumnScope.DialogScrollArea(
     Column(
         Modifier.weight(1f, fill = false)
             .fillMaxWidth()
-            .overflowFade(scroll, Orientation.Vertical)
+            .overflowFade(scroll)
             .verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
     ) {

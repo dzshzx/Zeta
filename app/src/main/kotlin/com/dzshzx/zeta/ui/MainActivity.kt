@@ -282,7 +282,7 @@ internal fun ZetaApp(conversationRequests: Int) {
             pages.open(AppPage.Settings)
     }
     CompositionLocalProvider(LocalIndicatorsActive provides !pages.any) {
-        ProvidePageOcclusion(occluded = pages.occludesUnderlying) {
+        ProvidePageOcclusion(occluded = { pages.occludesUnderlying }) {
             ConversationSidePaneScaffold(
                 visible = paneOpen,
                 backHandlerEnabled = !pages.any,
@@ -297,6 +297,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                         sessions = sessionList.sessions,
                         currentSessionId = conversations.current.sessionId,
                         revealed = revealed,
+                        active = paneOpen || revealed,
                         statusOf = sessionList::sessionStatus,
                         onNewChat = {
                             conversations.startNew()

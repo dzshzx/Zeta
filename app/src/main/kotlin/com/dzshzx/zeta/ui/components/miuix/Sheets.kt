@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,9 +41,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.glass.glassDialogSurface
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -153,10 +153,6 @@ fun PageBottomSheet(
         remember(fallbackShape, fallbackColor) {
             Modifier.clip(fallbackShape).background(fallbackColor)
         }
-    val sheetSurface: @Composable () -> Modifier =
-        remember(backdrop, sheetShape, fallbackModifier) {
-            { Modifier.clearPanelGlass(backdrop, sheetShape, fallbackModifier) }
-        }
     val resolvedStartAction = rememberGlassHeaderAction(startAction)
     val resolvedEndAction = rememberGlassHeaderAction(endAction)
     val resolvedHeaderBottom =
@@ -194,7 +190,7 @@ fun PageBottomSheet(
             onDismissFinished = onDismissFinished,
             backdrop = backdrop,
             fallbackColor = fallbackColor,
-            sheetSurface = sheetSurface,
+            fallbackModifier = fallbackModifier,
             content = content,
         )
         return
@@ -236,16 +232,12 @@ fun PageBottomSheet(
         enableNestedScroll = enableNestedScroll,
         overlayHeader = false,
         surface = {
-            if (backdrop == null || !isRuntimeShaderSupported()) {
-                sheetSurface()
-            } else {
-                Modifier.clearPanelGlass(
-                    backdrop = backdrop,
-                    shape = sheetShape,
-                    fallback = fallbackModifier,
-                    scrimColor = scrimColor,
-                )
-            }
+            Modifier.clearPanelGlass(
+                backdrop = backdrop,
+                shape = sheetShape,
+                fallback = fallbackModifier,
+                scrimColor = scrimColor,
+            )
         },
     ) { padding ->
         SheetBody(
@@ -279,9 +271,21 @@ private fun FloatingCardSheet(
     onDismissFinished: (() -> Unit)?,
     backdrop: Backdrop?,
     fallbackColor: Color,
-    sheetSurface: @Composable () -> Modifier,
+    fallbackModifier: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val sampled = ClearGlass.sampleBackdrop(backdrop)
+    val surface: @Composable DialogSurfaceScope.() -> Modifier =
+        if (sampled != null) {
+            glassDialogSurface(
+                backdrop = sampled,
+                material = ClearGlass.panelMaterial(),
+                stroke = ClearGlass.middleStroke(),
+                containerColor = fallbackColor,
+            )
+        } else {
+            remember(fallbackModifier) { { fallbackModifier } }
+        }
     OverlayDialog(
         show = show,
         modifier = modifier,
@@ -294,19 +298,7 @@ private fun FloatingCardSheet(
         largeScreen = false,
         cornerRadius = cornerRadius,
         dimColor = GlassBottomSheetDefaults.ScrimColor,
-        surface = {
-            if (backdrop == null || !isRuntimeShaderSupported()) {
-                sheetSurface()
-            } else {
-                Modifier.clearPanelGlass(
-                    backdrop = backdrop,
-                    shape = remember(cornerRadius) { clearGlassShape(cornerRadius) },
-                    fallback = sheetSurface(),
-                    scrimColor = scrimColor,
-                    scale = scale,
-                )
-            }
-        },
+        surface = surface,
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
             SheetHeaderRow(
@@ -413,7 +405,7 @@ private fun SheetBody(
             val scrollMod =
                 if (scrollable) {
                     val scroll = rememberScrollState()
-                    Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
+                    Modifier.overflowFade(scroll).verticalScroll(scroll)
                 } else {
                     Modifier
                 }
