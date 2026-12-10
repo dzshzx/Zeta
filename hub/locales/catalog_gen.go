@@ -4146,3 +4146,17 @@ func TurnQueueWaitReply() string { return In(i18n.Locale()).TurnQueueWaitReply()
 func (msgs Messages) TurnQueueWaitReply() string {
 	return Catalog.Format(msgs.locale, "turnQueueWaitReply", nil)
 }
+
+// TurnQueueWaitFullTurn says "等待整轮回复完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：排队消息设置为等待整轮回复彻底完成后再发送。
+func TurnQueueWaitFullTurn() string { return In(i18n.Locale()).TurnQueueWaitFullTurn() }
+
+// TurnQueueWaitFullTurn says "等待整轮回复完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：排队消息设置为等待整轮回复彻底完成后再发送。
+func (msgs Messages) TurnQueueWaitFullTurn() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitFullTurn", nil)
+}

@@ -272,8 +272,10 @@ type Composer struct {
 
 // Queued 是排队等发的一条：Preview 是正文的一行（空白并成一个空格）。
 type Queued struct {
-	UUID    string `json:"uuid"`
-	Preview string `json:"preview"`
+	UUID      string `json:"uuid"`
+	Preview   string `json:"preview"`
+	WaitMode  string `json:"wait_mode,omitempty"`
+	CanCancel *bool  `json:"can_cancel,omitempty"`
 }
 
 // SlashView 是输入框上方要提示的斜杠命令或 $ 技能：没在打时 typing 为假、commands 为空。
@@ -287,7 +289,17 @@ type SlashView struct {
 func queued(list []comp.QueuedItem) []Queued {
 	out := make([]Queued, 0, len(list))
 	for _, x := range list {
-		out = append(out, Queued{UUID: x.UUID, Preview: x.Preview})
+		var canCancel *bool
+		if x.CanCancel != nil {
+			v := *x.CanCancel
+			canCancel = &v
+		}
+		out = append(out, Queued{
+			UUID:      x.UUID,
+			Preview:   x.Preview,
+			WaitMode:  x.WaitMode,
+			CanCancel: canCancel,
+		})
 	}
 	return out
 }

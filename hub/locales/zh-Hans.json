@@ -1915,5 +1915,9 @@
   "turnQueueWaitReply": "等待本轮回复完成后发送",
   "@turnQueueWaitReply": {
     "description": "排队条副说明：当前正在回复或等待模型响应。"
+  },
+  "turnQueueWaitFullTurn": "等待整轮回复完成后发送",
+  "@turnQueueWaitFullTurn": {
+    "description": "排队条副说明：排队消息设置为等待整轮回复彻底完成后再发送。"
   }
 }

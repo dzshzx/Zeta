@@ -333,23 +333,76 @@ func TestBusySendMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.BusySendMode(); got != BusySendQueue {
-		t.Fatalf("default BusySendMode = %q, want %q", got, BusySendQueue)
+	if got := s.BusySendMode(); got != BusySendAfterStep {
+		t.Fatalf("default BusySendMode = %q, want %q", got, BusySendAfterStep)
 	}
-	if err := s.SetBusySendMode(BusySendSteer); err != nil {
+	for _, tc := range []struct {
+		in   string
+		want BusySendMode
+	}{
+		{"", BusySendAfterStep},
+		{"queue", BusySendAfterStep},
+		{"steer", BusySendInterrupt},
+		{" steer ", BusySendInterrupt},
+		{"after_step", BusySendAfterStep},
+		{"interrupt", BusySendInterrupt},
+		{"after_turn", BusySendAfterTurn},
+		{" after_turn ", BusySendAfterTurn},
+		{"unknown", BusySendAfterStep},
+	} {
+		if got := ParseBusySendMode(tc.in); got != tc.want {
+			t.Fatalf("ParseBusySendMode(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	for _, mode := range []BusySendMode{BusySendAfterStep, BusySendInterrupt, BusySendAfterTurn} {
+		if err := s.SetBusySendMode(mode); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := again.BusySendMode(); got != mode {
+			t.Fatalf("reloaded BusySendMode = %q, want %q", got, mode)
+		}
+	}
+	if err := s.SetBusySendMode(BusySendMode("unknown")); err != nil {
 		t.Fatal(err)
 	}
-	again, err := Load(dir)
+	if got := s.BusySendMode(); got != BusySendAfterStep {
+		t.Fatalf("invalid BusySendMode = %q, want %q", got, BusySendAfterStep)
+	}
+	// 从旧版配置读取 "queue" / "steer" 时自动迁移到新档位
+	for _, tc := range []struct {
+		stored string
+		want   BusySendMode
+	}{
+		{"", BusySendAfterStep},
+		{"queue", BusySendAfterStep},
+		{"steer", BusySendInterrupt},
+		{"after_turn", BusySendAfterTurn},
+		{"unknown", BusySendAfterStep},
+	} {
+		legacyDir := t.TempDir()
+		raw := `{"busySendMode":{"t":"s","v":` + jsonString(t, tc.stored) + `}}`
+		if err := os.WriteFile(filepath.Join(legacyDir, "zeta.json"), []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := Load(legacyDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := loaded.BusySendMode(); got != tc.want {
+			t.Fatalf("legacy stored %q -> %q, want %q", tc.stored, got, tc.want)
+		}
+	}
+}
+
+func jsonString(t *testing.T, v string) string {
+	t.Helper()
+	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := again.BusySendMode(); got != BusySendSteer {
-		t.Fatalf("reloaded BusySendMode = %q, want %q", got, BusySendSteer)
-	}
-	if err := again.SetBusySendMode(BusySendMode("unknown")); err != nil {
-		t.Fatal(err)
-	}
-	if got := again.BusySendMode(); got != BusySendQueue {
-		t.Fatalf("invalid BusySendMode = %q, want %q", got, BusySendQueue)
-	}
+	return string(b)
 }

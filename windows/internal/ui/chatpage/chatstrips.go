@@ -239,7 +239,7 @@ func (w *waitMark) idle(s chat.State, now time.Time) time.Duration {
 	return now.Sub(w.since)
 }
 
-// queueStrip 是附着托盘内的排队消息段：首行显示排队状态与「立即插话」，其下紧凑列出排队消息。
+// queueStrip 是附着托盘内的排队消息段：首行显示排队状态与「立即打断并发送」，其下紧凑列出排队消息；不可单条撤回/删除时隐藏删除按钮并禁用点击撤回。
 func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	queued := p.state.Queued
 	if len(queued) == 0 {
@@ -281,16 +281,24 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 			}
 		})
 		for _, m := range queued {
+			cancellable := m.Cancellable()
+			rightPad := stripContentX
+			if cancellable {
+				rightPad = stripEdgeX
+			}
 			ui.Box(c).FillWidth().Height(1).Margin(0, stripContentX).Background(k.Divider)
-			ui.Row(c.Key("queued/"+m.UUID)).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripEdgeX, 0, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("queued/"+m.UUID)).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, rightPad, 0, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
 				preview := ui.Text(c, queuedPreview(m)).FontSize(widget.SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").
-					Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
-				preview.OnClick(func() {
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, true) })
-				})
-				widget.FlatButton(c, widget.IconDelete, locales.CommonDelete(), widget.FlatSM, widget.FlatIconSM).OnClick(func() {
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, false) })
-				})
+					Grow(1).MinWidth(0)
+				if cancellable {
+					preview.Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
+					preview.OnClick(func() {
+						a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, true) })
+					})
+					widget.FlatButton(c, widget.IconDelete, locales.CommonDelete(), widget.FlatSM, widget.FlatIconSM).OnClick(func() {
+						a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, false) })
+					})
+				}
 			})
 		}
 	})

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -38,18 +39,40 @@ func orderImages(images []Image, files []string) []Image {
 	return append(own, shrunk...)
 }
 
-// outgoing 是一条要发给 Claude Code 的用户消息：回答进行中时先排队（queued），能发了再交给进程。
+// outgoing 是一条要发给引擎的用户消息：回答进行中时先排队（queued），按发送时机交给进程。
 type outgoing struct {
-	uuid   string
-	text   string
-	images []Image
-	files  []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
-	item   *transcript.Item
-	steer  bool // 标记该排队消息需要自动插话（待初始化完成或前一条插话落定后触发）
+	uuid      string
+	wireUUID  string // 实际写入进程 stdin 的 uuid；打断重发时换新值，避免 Claude Code 按 uuid 去重
+	text      string
+	images    []Image
+	files     []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
+	item      *transcript.Item
+	waitMode  sessionproto.BusySendMode
+	delivered bool // 是否已写入进程 stdin
+	canCancel bool // 排队期间是否允许单条撤回/删除
+}
+
+func (m *outgoing) sendUUID() string {
+	if m.wireUUID != "" {
+		return m.wireUUID
+	}
+	return m.uuid
 }
 
 func (m *outgoing) view() messageView {
 	return messageView{UUID: m.uuid, Text: m.text, Images: nonNilSlice(m.images), Files: nonNilSlice(m.files)}
+}
+
+func (m *outgoing) queuedView() messageView {
+	canCancel := m.canCancel
+	return messageView{
+		UUID:      m.uuid,
+		Text:      m.text,
+		Images:    nonNilSlice(m.images),
+		Files:     nonNilSlice(m.files),
+		WaitMode:  string(m.waitMode),
+		CanCancel: &canCancel,
+	}
 }
 
 func nonNilSlice[T any](s []T) []T {
@@ -87,7 +110,7 @@ func (m *outgoing) line() []byte {
 	if text := transcript.WithAttachedFiles(m.text, m.files); text != "" {
 		content = append(content, block{Type: "text", Text: text})
 	}
-	return userLine(m.uuid, content)
+	return userLine(m.sendUUID(), content)
 }
 
 // userMessage 是发给 Claude Code 的一条用户消息（stream-json 的 user 行）。

@@ -120,13 +120,13 @@ type Conversation struct {
 	proc      *process
 	lastReply string // 最近一条回复的消息 id，手机工具据此换控件编号
 	// openedSession 是打开时接着的会话号：接着已有会话时选默认模型要明说 default
-	openedSession string
-	sendNow       bool // 这个进程的 Claude Code 认 interrupt 的 send_now
-	inited        bool // 这个进程是否已收到 initialize 应答或首帧 system/init
-	autoName      autoTitle
-	userRenamed   bool                        // 用户已手动改名，不再被自动标题覆盖
-	subagents     subagentObserver            // 子代理观察器与查看页（subagent.go）
-	taskOutputs   map[string]*taskOutputWatch // 有客户端看着输出的后台任务（taskoutput.go）
+	openedSession            string
+	stepInjectNonCancellable bool // 当前引擎单步插话需提前递入子进程内部信箱，等待期间不可单条撤回/删除（Codex、Antigravity）
+	inited                   bool // 这个进程是否已收到 initialize 应答或首帧 system/init
+	autoName                 autoTitle
+	userRenamed              bool                        // 用户已手动改名，不再被自动标题覆盖
+	subagents                subagentObserver            // 子代理观察器与查看页（subagent.go）
+	taskOutputs              map[string]*taskOutputWatch // 有客户端看着输出的后台任务（taskoutput.go）
 
 	// forkSource 是分支的原会话号（子代理的记录可能还在原会话下面）；不是分支时为空
 	forkSource string

@@ -98,6 +98,9 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 			sid, tid := b.SessionID(), b.activeTurn.turnID
 			go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
 		}
+		if first && !b.activeTurn.interrupted && !b.activeTurn.finished {
+			b.pumpSteersLocked(b.activeTurn)
+		}
 	}
 }
 
@@ -249,11 +252,24 @@ type codexItem struct {
 	Path string `json:"path"`
 }
 
+func popNextSteerLocked(t *turnState) *queuedSteer {
+	for len(t.pendingSteers) > 0 {
+		st := t.pendingSteers[0]
+		t.pendingSteers = t.pendingSteers[1:]
+		if st.cancelled || st.consumed {
+			continue
+		}
+		st.consumed = true
+		return st
+	}
+	return nil
+}
+
 func (b *bridge) onItemStarted(raw json.RawMessage) {
 	var env struct {
 		Item codexItem `json:"item"`
 	}
-	if json.Unmarshal(raw, &env) != nil || env.Item.ID == "" {
+	if json.Unmarshal(raw, &env) != nil {
 		return
 	}
 	ts := b.curStream
@@ -261,6 +277,32 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 		return
 	}
 	it := env.Item
+	if it.Type == "userMessage" {
+		t := b.activeTurn
+		if t == nil || t.finished || t.stream != ts {
+			return
+		}
+		if !t.seenInitialUserMsg {
+			t.seenInitialUserMsg = true
+			return
+		}
+		if t.interrupted {
+			return
+		}
+		st := popNextSteerLocked(t)
+		if st == nil {
+			return
+		}
+		t.stream.CloseOpenBlock()
+		t.stream.AdvanceMsg()
+		if st.q.UUID != "" {
+			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
+		}
+		return
+	}
+	if it.ID == "" {
+		return
+	}
 	if it.Type == "contextCompaction" {
 		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.SessionID()})
 		return

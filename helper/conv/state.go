@@ -14,7 +14,7 @@ import (
 func (c *Conversation) stateFields() map[string]json.RawMessage {
 	queued := make([]messageView, len(c.queued))
 	for i, m := range c.queued {
-		queued[i] = m.view()
+		queued[i] = m.queuedView()
 	}
 	var recalled *messageView
 	if c.recalled != nil {
@@ -87,10 +87,12 @@ func nonNull(v json.RawMessage, empty string) json.RawMessage {
 
 // messageView 是排队的、撤回的消息在 conv.state 里的样子。
 type messageView struct {
-	UUID   string   `json:"uuid"`
-	Text   string   `json:"text"`
-	Images []Image  `json:"images"`
-	Files  []string `json:"files"`
+	UUID      string   `json:"uuid"`
+	Text      string   `json:"text"`
+	Images    []Image  `json:"images"`
+	Files     []string `json:"files"`
+	WaitMode  string   `json:"wait_mode,omitempty"`
+	CanCancel *bool    `json:"can_cancel,omitempty"`
 }
 
 // itemAppend 是单条流式文本/思考的追加增量：把下标 At 的条目（核对 ID）的 Text 追加 Text；

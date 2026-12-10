@@ -19,10 +19,17 @@ import kotlinx.serialization.json.JsonObject
 
 /** 回复进行中发新消息的默认行为常量与规整。 */
 object BusySendModes {
-    const val QUEUE = "queue"
-    const val STEER = "steer"
+    const val AFTER_STEP = "after_step"
+    const val INTERRUPT = "interrupt"
+    const val AFTER_TURN = "after_turn"
 
-    fun normalize(value: String?): String = if (value == STEER) STEER else QUEUE
+    fun normalize(raw: String?): String =
+        when (raw?.trim()) {
+            INTERRUPT,
+            "steer" -> INTERRUPT
+            AFTER_TURN -> AFTER_TURN
+            else -> AFTER_STEP
+        }
 }
 
 /** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项。 */
@@ -32,7 +39,7 @@ data class HubPrefs(
     val autoUpdateCheck: Boolean,
     val updateCheckedAt: Long,
     val updateNotified: Int,
-    val busySendMode: String = BusySendModes.QUEUE,
+    val busySendMode: String = BusySendModes.AFTER_STEP,
 )
 
 /** 发往 `zeta-hub` `prefs.set` 的局部更新补丁；[darkSet]=true 且 [dark]=null 表示清空回跟随系统。 */

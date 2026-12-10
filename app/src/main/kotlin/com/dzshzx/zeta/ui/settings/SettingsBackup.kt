@@ -106,10 +106,10 @@ internal object SettingsBackup {
             "autoLoadRemoteImages" to boolPresentation(Strings::settingsHomeAutoLoadImages),
             "busySendMode" to
                 Presentation(Strings::settingsHomeBusySendMode) { v ->
-                    if (BusySendModes.normalize(v.text()) == BusySendModes.STEER) {
-                        Strings.settingsBusySendSteer()
-                    } else {
-                        Strings.settingsBusySendQueue()
+                    when (BusySendModes.normalize(v.text())) {
+                        BusySendModes.INTERRUPT -> Strings.settingsBusySendInterrupt()
+                        BusySendModes.AFTER_TURN -> Strings.settingsBusySendAfterTurn()
+                        else -> Strings.settingsBusySendAfterStep()
                     }
                 },
             "autoReadAnswers" to boolPresentation(Strings::settingsHomeAutoRead),

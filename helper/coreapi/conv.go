@@ -65,7 +65,9 @@ type Outgoing struct {
 	Mode     string
 	AllowAll bool
 	Rules    json.RawMessage
-	// Steer：回答进行中发送时是否立即插话（触发 send_now），由客户端按用户的全局发送偏好设置；后台运行不带。
+	// BusyMode：回答进行中发送时的时机（"after_step" | "interrupt" | "after_turn"），为空时按默认 "after_step"；后台运行不带。
+	BusyMode string
+	// Steer：旧版兼容字段；当 BusyMode 为空且 Steer 为 true 时核心按 "interrupt" 处理。
 	Steer bool
 }
 
@@ -87,6 +89,9 @@ func (m Outgoing) put(p params) params {
 	if len(m.Rules) > 0 {
 		p["rules"] = m.Rules
 	}
+	if m.BusyMode != "" {
+		p["busy_mode"] = m.BusyMode
+	}
 	if m.Steer {
 		p["steer"] = true
 	}
@@ -95,10 +100,17 @@ func (m Outgoing) put(p params) params {
 
 // Message 是排队的、撤回的一条消息：conv.take_recalled 的 result，也是 conv.state 的 queued、recalled 的一项。
 type Message struct {
-	UUID   string   `json:"uuid"`
-	Text   string   `json:"text"`
-	Images []Image  `json:"images"`
-	Files  []string `json:"files"`
+	UUID      string   `json:"uuid"`
+	Text      string   `json:"text"`
+	Images    []Image  `json:"images"`
+	Files     []string `json:"files"`
+	WaitMode  string   `json:"wait_mode,omitempty"`
+	CanCancel *bool    `json:"can_cancel,omitempty"`
+}
+
+// Cancellable 报告这条排队消息是否支持单条撤回或删除（未声明时按可撤回处理）。
+func (m Message) Cancellable() bool {
+	return m.CanCancel == nil || *m.CanCancel
 }
 
 // ReplyKind 是对工具确认、计划审批、提问的哪种回应（Reply.Kind）。

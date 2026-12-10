@@ -77,7 +77,10 @@ func (b *bridge) hasActiveSwarm() bool {
 // canPreemptActiveTurn 判断当前是否允许并发发送新的 session/prompt 抢占挂起的前一轮：
 // 仅在存在活跃 swarm、协调者正停在等待成员阶段、且当前没有尚未完成的抢占交接或待执行 /clear 时为真。
 func (b *bridge) canPreemptActiveTurn() bool {
-	if b.activeTurn == nil || b.activeTurn.q.Clear || b.preemptedTurn != nil || b.pendingTurn != nil {
+	if b.activeTurn == nil || b.activeTurn.q.Clear || b.activeTurn.finished || b.activeTurn.interrupted {
+		return false
+	}
+	if b.preemptedTurn != nil || b.pendingTurn != nil || len(b.pendingStepSteers) > 0 {
 		return false
 	}
 	if b.SessionID() == "" || b.queue.HasClear() {

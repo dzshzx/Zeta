@@ -36,14 +36,25 @@ type queuedPrompt struct {
 	review  bool
 }
 
+type queuedSteer struct {
+	q         queuedPrompt
+	sent      bool
+	accepted  bool
+	cancelled bool
+	consumed  bool
+}
+
 type turnState struct {
-	turnID      string
-	q           queuedPrompt
-	stream      *turnStream
-	start       time.Time
-	sid         string
-	finished    bool
-	interrupted bool
+	turnID             string
+	q                  queuedPrompt
+	stream             *turnStream
+	start              time.Time
+	sid                string
+	finished           bool
+	interrupted        bool
+	seenInitialUserMsg bool
+	pendingSteers      []*queuedSteer
+	steerInFlight      bool
 }
 
 type bridge struct {
@@ -84,19 +95,13 @@ type bridge struct {
 	prompts     bridgekit.PromptRegistry[pendingPrompt]
 	activeTasks map[string]*bgTask
 
-	activeTurn *turnState
-	steering   *steeringPrompt
-	queue      bridgekit.PromptQueue[queuedPrompt]
-	curStream  *turnStream
+	activeTurn   *turnState
+	queue        bridgekit.PromptQueue[queuedPrompt]
+	curStream    *turnStream
+	onSteerReply func()
 }
 
-var bridgeCapabilities = []string{"interrupt_send_now_v1"}
-
-type steeringPrompt struct {
-	q         queuedPrompt
-	turnID    string
-	cancelled bool
-}
+var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
 
 func (b *bridge) rpcDone() <-chan struct{} {
 	return b.rpc.Done()
@@ -388,13 +393,13 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 
 func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	var req struct {
-		Subtype     string          `json:"subtype"`
-		Model       string          `json:"model"`
-		Mode        string          `json:"mode"`
-		Title       string          `json:"title"`
-		MessageUUID string          `json:"message_uuid"`
-		SendNow     bool            `json:"send_now"`
-		Settings    json.RawMessage `json:"settings"`
+		Subtype      string          `json:"subtype"`
+		Model        string          `json:"model"`
+		Mode         string          `json:"mode"`
+		Title        string          `json:"title"`
+		MessageUUID  string          `json:"message_uuid"`
+		CancelQueued bool            `json:"cancel_queued"`
+		Settings     json.RawMessage `json:"settings"`
 	}
 	if json.Unmarshal(rawReq, &req) != nil {
 		b.ReplyControlError(reqID, "invalid control request")
@@ -433,11 +438,9 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "apply_flag_settings":
 		b.controlApplyFlagSettings(reqID, req.Settings)
 	case "interrupt":
-		b.controlInterrupt(reqID, req.SendNow, req.MessageUUID)
+		b.controlInterrupt(reqID, req.CancelQueued)
 	case "cancel_async_message":
-		if !b.cancelSteeringLocked(req.MessageUUID) {
-			b.queue.Cancel(req.MessageUUID, b.Emit)
-		}
+		b.queue.Cancel(req.MessageUUID, b.Emit)
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	case "rename_session":
 		b.controlRename(reqID, req.Title)
@@ -539,12 +542,12 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 	})
 }
 
-func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
-	if sendNow {
-		b.controlSteer(reqID, msgUUID)
-		return
-	}
+func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	b.cancelPendingPrompts()
+	if cancelQueued {
+		b.cancelQueuedLocked()
+		b.cancelPendingSteersLocked(b.activeTurn)
+	}
 	sid := b.SessionID()
 	var turnID string
 	if b.activeTurn != nil {
@@ -561,73 +564,119 @@ func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
 	}()
 }
 
-func (b *bridge) cancelSteeringLocked(uuid string) bool {
-	if b.steering == nil || b.steering.cancelled || uuid == "" || b.steering.q.UUID != uuid {
+// cancelQueuedLocked 取消 b.queue 中全部尚未开始的排队消息，并逐条发出 command_lifecycle/cancelled。
+func (b *bridge) cancelQueuedLocked() {
+	for {
+		q, ok := b.queue.Pop()
+		if !ok {
+			break
+		}
+		if q.UUID != "" {
+			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "cancelled"})
+		}
+	}
+}
+
+// cancelPendingSteersLocked 取消 t 上所有尚未消费的待注入插话，发出 command_lifecycle/cancelled 并清空列表。
+func (b *bridge) cancelPendingSteersLocked(t *turnState) {
+	if t == nil || len(t.pendingSteers) == 0 {
+		return
+	}
+	steers := t.pendingSteers
+	t.pendingSteers = nil
+	for _, st := range steers {
+		if st.cancelled || st.consumed {
+			continue
+		}
+		st.cancelled = true
+		if st.q.UUID != "" {
+			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "cancelled"})
+		}
+	}
+}
+
+// fallbackSteersFromLocked 将从 target 起尚未消费且未取消的待注入插话按原始顺序放回 b.queue 队首，防止消息丢失或乱序。
+func (b *bridge) fallbackSteersFromLocked(t *turnState, target *queuedSteer) {
+	if t == nil || target == nil {
+		return
+	}
+	idx := slices.Index(t.pendingSteers, target)
+	if idx < 0 {
+		return
+	}
+	tail := t.pendingSteers[idx:]
+	t.pendingSteers = t.pendingSteers[:idx]
+	for i := len(tail) - 1; i >= 0; i-- {
+		st := tail[i]
+		if !st.cancelled && !st.consumed {
+			b.queue.PushFront(st.q)
+		}
+	}
+}
+
+func (b *bridge) canSteerActiveTurnLocked() bool {
+	t := b.activeTurn
+	if t == nil || t.finished || t.interrupted || t.q.Clear || t.q.compact {
 		return false
 	}
-	b.steering.cancelled = true
-	b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "cancelled"})
-	return true
+	return b.queue.Len() == 0
 }
 
-func (b *bridge) cancelActiveSteeringLocked() {
-	if b.steering == nil || b.steering.cancelled {
-		return
-	}
-	b.steering.cancelled = true
-	if b.steering.q.UUID != "" {
-		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": b.steering.q.UUID, "state": "cancelled"})
-	}
-}
-
-func (b *bridge) controlSteer(reqID, msgUUID string) {
-	if b.steering != nil || b.activeTurn == nil || b.activeTurn.finished || b.activeTurn.interrupted ||
-		b.activeTurn.q.Clear || b.activeTurn.turnID == "" || b.SessionID() == "" || b.queue.HasClear() {
-		b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
-		return
-	}
-	q, ok := b.queue.TakeMatch(func(item queuedPrompt) bool {
-		if item.Clear || item.compact || item.review {
-			return false
+func nextPendingSteerLocked(t *turnState) *queuedSteer {
+	for _, st := range t.pendingSteers {
+		if !st.cancelled && !st.consumed && !st.sent {
+			return st
 		}
-		return msgUUID == "" || item.UUID == msgUUID
-	})
-	if !ok {
-		b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
+	}
+	return nil
+}
+
+// pumpSteersLocked 按顺序每次向活跃轮次发送一条 turn/steer RPC，确保插话顺序不乱。
+// turnID 尚未就绪时等待 turn/started 或 turn/start 应答回填后再调用本方法；
+// command_lifecycle/started 延后至收到 item/started(userMessage) 时再发出。
+func (b *bridge) pumpSteersLocked(t *turnState) {
+	if t == nil || b.activeTurn != t || t.finished || t.interrupted || t.turnID == "" || t.steerInFlight {
 		return
 	}
-	sid, tid := b.SessionID(), b.activeTurn.turnID
-	st := &steeringPrompt{q: q, turnID: tid}
-	b.steering = st
+	sid := cmp.Or(t.sid, b.SessionID())
+	next := nextPendingSteerLocked(t)
+	if sid == "" || next == nil {
+		return
+	}
+	next.sent = true
+	t.steerInFlight = true
+	tid := t.turnID
 	go func() {
-		inputs := b.buildUserInputs(q.blocks, nil)
+		inputs := b.buildUserInputs(next.q.blocks, next.q.notes)
 		_, err := b.rpc.Call("turn/steer", map[string]any{
 			"threadId":       sid,
 			"expectedTurnId": tid,
 			"input":          inputs,
 		})
-		b.PostToLoop(func() {
-			if b.steering == st {
-				b.steering = nil
-			}
-			if st.cancelled {
-				b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
-				return
-			}
-			turnEnded := b.activeTurn == nil || b.activeTurn.finished || b.activeTurn.turnID != st.turnID
-			if err != nil || turnEnded {
-				// 旧 turn 已结束或 steer 失败时，放回队首保持原始顺序并调度新 turn。
-				b.queue.PushFront(st.q)
-				b.scheduleNextLocked()
-				b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
-				return
-			}
-			if st.q.UUID != "" {
-				b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
-			}
-			b.ReplyControlSuccess(reqID, map[string]any{"send_now": "delivering"})
-		})
+		b.PostToLoop(func() { b.handleSteerReplyLocked(t, next, tid, err) })
 	}()
+}
+
+func (b *bridge) handleSteerReplyLocked(t *turnState, next *queuedSteer, tid string, err error) {
+	t.steerInFlight = false
+	if b.onSteerReply != nil {
+		defer b.onSteerReply()
+	}
+	if next.cancelled || next.consumed {
+		b.pumpSteersLocked(t)
+		return
+	}
+	if t.interrupted {
+		return
+	}
+	turnEnded := b.activeTurn != t || t.finished || t.turnID != tid
+	if err != nil || turnEnded {
+		b.fallbackSteersFromLocked(t, next)
+		b.scheduleNextLocked()
+		return
+	}
+	next.accepted = true
+	b.pumpSteersLocked(t)
 }
 
 func (b *bridge) controlRename(reqID, title string) {
@@ -682,17 +731,24 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 		return
 	}
 
-	b.queue.Push(queuedPrompt{
+	q := queuedPrompt{
 		PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()},
 		blocks:     blocks,
 		text:       text,
 		notes:      b.TakeContextNotes(),
-	})
+	}
+	if b.canSteerActiveTurnLocked() {
+		st := &queuedSteer{q: q}
+		b.activeTurn.pendingSteers = append(b.activeTurn.pendingSteers, st)
+		b.pumpSteersLocked(b.activeTurn)
+		return
+	}
+	b.queue.Push(q)
 	b.scheduleNextLocked()
 }
 
 func (b *bridge) enqueueClear(uuid string) {
-	b.cancelActiveSteeringLocked()
+	b.cancelPendingSteersLocked(b.activeTurn)
 	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}}, b.Emit)
 	if b.activeTurn == nil {
 		b.scheduleNextLocked()
@@ -735,6 +791,11 @@ func (b *bridge) scheduleNextLocked() {
 func (b *bridge) releaseTurnLocked(t *turnState) {
 	if b.activeTurn != t {
 		return
+	}
+	if t.interrupted {
+		b.cancelPendingSteersLocked(t)
+	} else if len(t.pendingSteers) > 0 {
+		b.fallbackSteersFromLocked(t, t.pendingSteers[0])
 	}
 	b.activeTurn = nil
 	b.scheduleNextLocked()
@@ -800,34 +861,41 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		})
 		return
 	}
-	var res struct {
-		Turn struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
-			Error  *struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"turn"`
-	}
+	var res turnStartResult
 	if json.Unmarshal(resRaw, &res) == nil {
-		b.PostToLoop(func() {
-			if res.Turn.ID != "" && t.turnID == "" {
-				t.turnID = res.Turn.ID
-				if t.interrupted && b.SessionID() != "" && !t.finished {
-					sid, tid := b.SessionID(), t.turnID
-					go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
-				}
-			}
-			// 若服务端同步返回了终态（极少见），兜底收尾；正常流程由 turn/completed 通知收尾。
-			if res.Turn.Status != "" && res.Turn.Status != "inProgress" && !t.finished {
-				errMsg := ""
-				if res.Turn.Error != nil {
-					errMsg = res.Turn.Error.Message
-				}
-				dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
-				b.finishActiveTurnLocked(res.Turn.Status, errMsg, dur)
-			}
-		})
+		b.PostToLoop(func() { b.applyTurnStartResultLocked(t, res) })
+	}
+}
+
+type turnStartResult struct {
+	Turn struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+		Error  *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	} `json:"turn"`
+}
+
+func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
+	if res.Turn.ID != "" && t.turnID == "" {
+		t.turnID = res.Turn.ID
+		if t.interrupted && b.SessionID() != "" && !t.finished {
+			sid, tid := b.SessionID(), t.turnID
+			go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
+		}
+		if !t.interrupted && !t.finished && (res.Turn.Status == "" || res.Turn.Status == "inProgress") {
+			b.pumpSteersLocked(t)
+		}
+	}
+	// 若服务端同步返回了终态（极少见），兜底收尾；正常流程由 turn/completed 通知收尾。
+	if res.Turn.Status != "" && res.Turn.Status != "inProgress" && !t.finished {
+		errMsg := ""
+		if res.Turn.Error != nil {
+			errMsg = res.Turn.Error.Message
+		}
+		dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
+		b.finishActiveTurnLocked(res.Turn.Status, errMsg, dur)
 	}
 }
 
@@ -869,6 +937,11 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	}
 	if status == "failed" || status == "interrupted" {
 		b.cancelPendingPrompts()
+	}
+	if t.interrupted {
+		b.cancelPendingSteersLocked(t)
+	} else if len(t.pendingSteers) > 0 {
+		b.fallbackSteersFromLocked(t, t.pendingSteers[0])
 	}
 
 	subtype := "success"

@@ -37,12 +37,94 @@ func (b *bridge) enqueuePrompt(q queuedPrompt) {
 		b.startPreemptingTurnLocked(q)
 		return
 	}
+	if b.canStepInjectLocked() {
+		b.startStepInjectTurnLocked(q)
+		return
+	}
 	b.queue.Push(q)
 	b.scheduleNextLocked()
 }
 
+// canStepInjectLocked 判断当前是否可以将新消息并发注入正在进行中的轮次（单步插话）：
+// 要求已有活跃非 /clear、未结束且未被打断的轮次，会话已就绪、未排队 /clear、且不在 swarm 抢占交接期间。
+func (b *bridge) canStepInjectLocked() bool {
+	if b.activeTurn == nil || b.activeTurn.q.Clear || b.activeTurn.finished || b.activeTurn.interrupted {
+		return false
+	}
+	if b.SessionID() == "" || b.queue.HasClear() {
+		return false
+	}
+	if b.preemptedTurn != nil || b.pendingTurn != nil {
+		return false
+	}
+	ts := b.curStream
+	return ts != nil && !ts.outOfTurn && ts == b.activeTurn.stream
+}
+
+// startStepInjectTurnLocked 将当前活跃轮次的归属交棒给单步插话 prompt：
+// 立即并发发出 session/prompt 以便 agy acp 在当前步骤完成时接管，共享同一条 turnStream 以承接进行中的工具结果；
+// 此时暂不发出 command_lifecycle/started，先记入 pendingStepSteers，等当前步骤完成后再推进消息号并对外宣布开始。
+func (b *bridge) startStepInjectTurnLocked(q queuedPrompt) {
+	prev := b.activeTurn
+	prev.steered = true
+	t := &turnState{
+		seq:    prev.seq,
+		q:      q,
+		stream: prev.stream,
+		start:  prev.start,
+		sid:    b.SessionID(),
+	}
+	b.activeTurn = t
+	b.inFlightTurns++
+	b.pendingStepSteers = append(b.pendingStepSteers, q)
+	go b.runConcurrentPromptTurn(t)
+}
+
+// flushPendingStepSteersLocked 在步骤完成边界将尚未宣布开始的单步插话冲刷出去：
+// 先关闭开放块并推进消息号，再按到达顺序发出 command_lifecycle/started，使插话严格落在上一步结果与下一步输出之间。
+func (b *bridge) flushPendingStepSteersLocked() {
+	if len(b.pendingStepSteers) == 0 || b.curStream == nil {
+		return
+	}
+	b.curStream.CloseOpenBlock()
+	b.curStream.AdvanceMsg()
+	for _, q := range b.pendingStepSteers {
+		if q.UUID != "" {
+			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "started"})
+		}
+	}
+	b.pendingStepSteers = nil
+	b.stepInjectHandedOff = false
+}
+
+func (b *bridge) cancelQueueLocked() {
+	for {
+		q, ok := b.queue.Pop()
+		if !ok {
+			break
+		}
+		if q.UUID != "" {
+			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "cancelled"})
+		}
+	}
+}
+
+func (b *bridge) cancelPendingStepSteersLocked() {
+	for _, q := range b.pendingStepSteers {
+		if q.UUID != "" {
+			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "cancelled"})
+		}
+	}
+	b.pendingStepSteers = nil
+	b.stepInjectHandedOff = false
+}
+
 func (b *bridge) enqueueClear(uuid string) {
 	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}}, b.Emit)
+	b.cancelPendingStepSteersLocked()
+	if b.activeTurn != nil {
+		b.activeTurn.interrupted = true
+	}
 	wasOutOfTurn := b.curStream != nil && b.curStream.outOfTurn
 	if wasOutOfTurn {
 		b.finishOutOfTurnLocked("cancelled")
@@ -71,6 +153,7 @@ func (b *bridge) scheduleNextLocked() {
 	if !ok {
 		return
 	}
+	b.stepInjectHandedOff = false
 	if q.Clear {
 		b.turnSeq = 0
 		t := &turnState{q: q, start: b.Now()}
@@ -110,6 +193,9 @@ func (b *bridge) releaseTurnLocked(t *turnState) {
 	b.inFlightTurns--
 	if b.activeTurn == t {
 		b.activeTurn = nil
+	}
+	if b.onTurnReleased != nil {
+		b.onTurnReleased(t)
 	}
 	b.scheduleNextLocked()
 }
@@ -166,7 +252,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 			sysPrompt = ""
 		}
 		b.emitSystemInitLocked(sid, model)
-		if b.queue.HasClear() {
+		if b.queue.HasClear() || t.interrupted {
 			t.finished = true
 			b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, b.Now().Sub(t.start).Milliseconds())
 			cancelled = true
@@ -186,7 +272,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 	b.completePromptTurn(t, resRaw, err)
 }
 
-// runConcurrentPromptTurn 并发发出新的 session/prompt（用于运行中 steering 交棒或 swarm 等待期间抢占前轮）。
+// runConcurrentPromptTurn 并发发出新的 session/prompt（用于运行中单步插话交棒或 swarm 等待期间抢占前轮）。
 func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 	defer func() {
 		b.PostToLoop(func() { b.releaseTurnLocked(t) })
@@ -202,7 +288,7 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		b.prompted = true
 		sid = b.SessionID()
 		t.sid = sid
-		if b.queue.HasClear() {
+		if b.queue.HasClear() || t.interrupted {
 			cancelled = true
 		}
 	}) {
@@ -230,11 +316,18 @@ func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err er
 	var alreadyFinished bool
 	if !b.RunOnLoop(func() {
 		if t.steered {
-			// 本 prompt 已将活跃轮次交棒给后续 steering prompt：只累计用量并释放占位，
-			// 不关闭共享流、不取消进行中的权限确认、也不提前发出整轮 result。
+			// 本 prompt 已将活跃轮次交棒给后续单步插话：只累计用量并释放占位，
+			// 不关闭共享流、不取消进行中的权限确认、也不提前发出整轮 result；
+			// 若为正常交棒且未被打断，标记已交棒并在当前无运行中工具时立即冲刷待宣布的插话。
 			alreadyFinished = true
 			t.finished = true
 			b.accumulateUsageLocked(pr)
+			if err == nil && pr.StopReason != "cancelled" && !t.interrupted && (b.activeTurn == nil || !b.activeTurn.interrupted) && len(b.pendingStepSteers) > 0 {
+				b.stepInjectHandedOff = true
+				if b.curStream != nil && !b.curStream.hasRunningTool() {
+					b.flushPendingStepSteersLocked()
+				}
+			}
 			b.releaseTurnLocked(t)
 			return
 		}
@@ -248,6 +341,11 @@ func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err er
 			// 防御性兜底：若新轮早于被抢占的前轮返回，先收尾前轮再激活本轮。
 			b.forceFinishPreemptedLocked()
 			b.activatePendingTurnLocked()
+		}
+		if t.interrupted || err != nil || pr.StopReason == "cancelled" {
+			b.cancelPendingStepSteersLocked()
+		} else if len(b.pendingStepSteers) > 0 {
+			b.flushPendingStepSteersLocked()
 		}
 		t.stream.CloseOpenBlock()
 		if b.curStream == t.stream {
@@ -493,6 +591,8 @@ func (b *bridge) runClear(uuid string) {
 		b.claimedSubagents = nil
 		b.unresolvedSubagents = nil
 		b.subTools = nil
+		b.pendingStepSteers = nil
+		b.stepInjectHandedOff = false
 		b.turnSeq = 0
 		if b.swarmReader != nil && oldSID != "" {
 			b.swarmReader.Forget(b.agyDir, oldSID)

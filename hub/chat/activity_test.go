@@ -5,6 +5,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
@@ -134,6 +135,47 @@ func TestTurnActivityPriorityAndModes(t *testing.T) {
 		en := s.TurnActivity(nil, "en")
 		if en.Text != "Waiting for swarm · alpha, beta" {
 			t.Fatalf("en swarm text = %q", en.Text)
+		}
+	})
+
+	t.Run("after_turn_overrides_queue_note", func(t *testing.T) {
+		afterTurn := []coreapi.Message{{UUID: "q1", Text: "next", WaitMode: string(sessionproto.BusySendAfterTurn)}}
+		afterStep := []coreapi.Message{{UUID: "q1", Text: "next", WaitMode: string(sessionproto.BusySendAfterStep)}}
+
+		// 运行工具步骤时：after_step 保留步骤说明，after_turn 覆写为整轮等待说明
+		toolItems := []items.Item{
+			{Kind: items.Work, ID: "w1", Steps: []items.Step{
+				{Kind: items.Tool, ID: "t1", Name: "run_command", Icon: "terminal", Title: "go test", Status: items.ToolRunning, StartedAt: 1000},
+			}},
+		}
+		stepAct := (State{Busy: true, Queued: afterStep}).TurnActivity(toolItems, "zh-Hans")
+		if stepAct.Kind != TurnTool || stepAct.QueueNote != "等待当前命令完成后发送" {
+			t.Fatalf("after_step tool = %+v", stepAct)
+		}
+		turnActZh := (State{Busy: true, Queued: afterTurn}).TurnActivity(toolItems, "zh-Hans")
+		if turnActZh.Kind != TurnTool || turnActZh.WorkRow != 0 || turnActZh.Target != TurnTargetWork || turnActZh.StartedAt != 1000 ||
+			!turnActZh.Prominent || turnActZh.QueueNote != "等待整轮回复完成后发送" {
+			t.Fatalf("after_turn tool zh = %+v", turnActZh)
+		}
+		turnActEn := (State{Busy: true, Queued: afterTurn}).TurnActivity(toolItems, "en")
+		if turnActEn.QueueNote != "Waiting for full reply to finish" {
+			t.Fatalf("after_turn tool en = %+v", turnActEn)
+		}
+
+		// 等待模型响应 / 思考 / 确认时同样覆写为整轮等待说明
+		waitAct := (State{Busy: true, Queued: afterTurn}).TurnActivity(nil, "zh-Hans")
+		if waitAct.Kind != TurnWaiting || waitAct.QueueNote != "等待整轮回复完成后发送" {
+			t.Fatalf("after_turn waiting = %+v", waitAct)
+		}
+		promptAct := (State{Busy: true, Prompts: []prompt.Prompt{{RequestID: "p1"}}, Queued: afterTurn}).TurnActivity(nil, "zh-Hans")
+		if promptAct.Kind != TurnPrompt || promptAct.QueueNote != "等待整轮回复完成后发送" {
+			t.Fatalf("after_turn prompt = %+v", promptAct)
+		}
+
+		// 非 Busy 状态即使带 Queued 仍返回 TurnIdle 且无 QueueNote
+		idleAct := (State{Busy: false, Queued: afterTurn}).TurnActivity(nil, "zh-Hans")
+		if idleAct.Kind != TurnIdle || idleAct.QueueNote != "" {
+			t.Fatalf("idle with queued = %+v", idleAct)
 		}
 	})
 }

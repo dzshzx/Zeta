@@ -2,6 +2,7 @@ package settings_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -85,7 +86,53 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 			t.Errorf("%s：%+v，要 %+v", c.what, c.got, c.want)
 		}
 	}
+	if got := s.BusySendMode(); got != settings.BusySendAfterStep {
+		t.Errorf("busySendMode（v0.7.35 未设时默认）：%q，要 %q", got, settings.BusySendAfterStep)
+	}
 	checkDrafts(t, hub)
+}
+
+// 旧版 zeta.json 中的 busySendMode（""、"queue"、"steer"、"after_turn"、未知值）升级后按 3 档规则迁入。
+func TestUpgradeMigratesBusySendMode(t *testing.T) {
+	for _, tc := range []struct {
+		stored string
+		want   settings.BusySendMode
+	}{
+		{"", settings.BusySendAfterStep},
+		{"queue", settings.BusySendAfterStep},
+		{"steer", settings.BusySendInterrupt},
+		{"after_step", settings.BusySendAfterStep},
+		{"interrupt", settings.BusySendInterrupt},
+		{"after_turn", settings.BusySendAfterTurn},
+		{"unknown", settings.BusySendAfterStep},
+	} {
+		hub := filepath.Join(copyFixture(t), "files", "hub")
+		path := filepath.Join(hub, "zeta.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		val, _ := json.Marshal(tc.stored)
+		doc["busySendMode"] = json.RawMessage(`{"t":"s","v":` + string(val) + `}`)
+		updated, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, updated, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := settings.Load(hub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.BusySendMode(); got != tc.want {
+			t.Errorf("legacy busySendMode=%q -> %q, want %q", tc.stored, got, tc.want)
+		}
+	}
 }
 
 // checkDrafts：新对话的草稿和会话里带图的草稿都在，图片读得出来。

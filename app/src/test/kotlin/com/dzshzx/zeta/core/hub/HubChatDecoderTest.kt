@@ -838,4 +838,56 @@ class HubChatDecoderTest {
         assertFalse(conv.offline)
         assertEquals(null, conv.turnActivity)
     }
+
+    /** raw_queued 与 composer.queued 均正确解码 wait_mode 与 can_cancel（缺省或 null 时 canCancel=true）。 */
+    @Test
+    fun queuedMessagesDecodeWaitModeAndCanCancel() {
+        val raw =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","raw_queued":[""" +
+                            """{"uuid":"q1","text":"A","wait_mode":"after_step","can_cancel":false},""" +
+                            """{"uuid":"q2","text":"B","wait_mode":"after_turn","can_cancel":true},""" +
+                            """{"uuid":"q3","text":"C","wait_mode":"after_step","can_cancel":null},""" +
+                            """{"uuid":"q4","text":"D"}]}""",
+                    ),
+                )
+                .conversations
+                .single()
+                .state
+                .queued
+        assertEquals(4, raw.size)
+        assertEquals("after_step", raw[0].waitMode)
+        assertFalse(raw[0].canCancel)
+        assertEquals("after_turn", raw[1].waitMode)
+        assertTrue(raw[1].canCancel)
+        assertEquals("after_step", raw[2].waitMode)
+        assertTrue(raw[2].canCancel)
+        assertEquals("", raw[3].waitMode)
+        assertTrue(raw[3].canCancel)
+
+        val preview =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","composer":{"queued":[""" +
+                            """{"uuid":"p1","preview":"一","wait_mode":"after_step","can_cancel":false},""" +
+                            """{"uuid":"p2","preview":"二","wait_mode":"after_turn","can_cancel":true},""" +
+                            """{"uuid":"p3","preview":"三","can_cancel":null},""" +
+                            """{"uuid":"p4","preview":"四"}]}}""",
+                    ),
+                )
+                .conversations
+                .single()
+                .state
+                .queued
+        assertEquals(4, preview.size)
+        assertEquals("after_step", preview[0].waitMode)
+        assertFalse(preview[0].canCancel)
+        assertEquals("after_turn", preview[1].waitMode)
+        assertTrue(preview[1].canCancel)
+        assertEquals("", preview[2].waitMode)
+        assertTrue(preview[2].canCancel)
+        assertEquals("", preview[3].waitMode)
+        assertTrue(preview[3].canCancel)
+    }
 }

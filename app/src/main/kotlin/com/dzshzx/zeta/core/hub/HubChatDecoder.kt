@@ -533,7 +533,14 @@ internal object HubChatDecoder {
         val raw = wire.rawQueued.valueOrNull()
         if (raw != null) return raw.map(::toConvMessage)
         if (wire.rawQueued.isPresent) return emptyList()
-        return composer?.queued.orEmpty().map { ConvMessage(uuid = it.uuid, text = it.preview) }
+        return composer?.queued.orEmpty().map {
+            ConvMessage(
+                uuid = it.uuid,
+                text = it.preview,
+                waitMode = it.waitMode,
+                canCancel = it.canCancel != false,
+            )
+        }
     }
 
     private fun toConvMessage(wire: ConvMessageWire): ConvMessage =
@@ -545,6 +552,8 @@ internal object HubChatDecoder {
                     ConvImage(mediaType = it.mediaType, data = it.data, original = it.original)
                 },
             files = wire.files.orEmpty(),
+            waitMode = wire.waitMode,
+            canCancel = wire.canCancel != false,
         )
 
     internal fun toCommands(list: List<SlashCommandWire>?): List<SlashCommand> =

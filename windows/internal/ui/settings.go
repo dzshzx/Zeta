@@ -400,6 +400,16 @@ func (a *App) updateBar(c *ui.Context) {
 	})
 }
 
+// busySendOptions 是「回复中发送新消息」的三档，顺序对应设置下拉菜单，按界面语言动态取字。
+var busySendOptions = []struct {
+	mode  settings.BusySendMode
+	label func() string
+}{
+	{settings.BusySendAfterStep, locales.SettingsBusySendAfterStep},
+	{settings.BusySendInterrupt, locales.SettingsBusySendInterrupt},
+	{settings.BusySendAfterTurn, locales.SettingsBusySendAfterTurn},
+}
+
 // chatSection 是对话一组：自动加载网络图片与回复中发新消息的默认行为（键同手机版设置首页）。
 func (a *App) chatSection(c *ui.Context) {
 	s := a.hub.Settings()
@@ -407,17 +417,17 @@ func (a *App) chatSection(c *ui.Context) {
 		a.switchRow(c, l, "auto-load-images", widget.Row{Icon: widget.IconImage, Title: locales.SettingsAutoLoadImages(),
 			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages(), s.SetAutoLoadRemoteImages)
 		l.Row(widget.Row{Icon: widget.IconBolt, Title: locales.SettingsBusySendMode(), End: func() {
-			labels := []string{locales.SettingsBusySendQueue(), locales.SettingsBusySendSteer()}
+			cur := s.BusySendMode()
+			labels := make([]string, len(busySendOptions))
 			selected := 0
-			if s.BusySendMode() == settings.BusySendSteer {
-				selected = 1
+			for i, opt := range busySendOptions {
+				labels[i] = opt.label()
+				if opt.mode == cur {
+					selected = i
+				}
 			}
 			widget.SelectMenu(c, "busy-send-mode", locales.SettingsBusySendMode(), labels, selected, false, func(i int) {
-				mode := settings.BusySendQueue
-				if i == 1 {
-					mode = settings.BusySendSteer
-				}
-				if err := s.SetBusySendMode(mode); err != nil {
+				if err := s.SetBusySendMode(busySendOptions[i].mode); err != nil {
 					a.say(locales.CommonSaveFailed(), err.Error())
 				}
 			})

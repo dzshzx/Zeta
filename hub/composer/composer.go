@@ -279,11 +279,13 @@ func MergePutBackText(recalledText, currentText string) string {
 
 // QueuedItem 是排队条里一条消息的跨端统一摘要。
 type QueuedItem struct {
-	UUID    string `json:"uuid"`
-	Preview string `json:"preview"`
-	Images  int    `json:"images"`
-	Files   int    `json:"files"`
-	Extra   int    `json:"extra"`
+	UUID      string `json:"uuid"`
+	Preview   string `json:"preview"`
+	Images    int    `json:"images"`
+	Files     int    `json:"files"`
+	Extra     int    `json:"extra"`
+	WaitMode  string `json:"wait_mode,omitempty"`
+	CanCancel *bool  `json:"can_cancel,omitempty"`
 }
 
 // SummarizeQueued 计算单条排队消息的正文单行预览与附件计数（图片文件与其内联缩小图不重复计数）。
@@ -294,12 +296,19 @@ func SummarizeQueued(m coreapi.Message) QueuedItem {
 			extra++
 		}
 	}
+	var canCancel *bool
+	if m.CanCancel != nil {
+		v := *m.CanCancel
+		canCancel = &v
+	}
 	return QueuedItem{
-		UUID:    m.UUID,
-		Preview: strings.Join(strings.Fields(m.Text), " "),
-		Images:  len(m.Images),
-		Files:   len(m.Files),
-		Extra:   extra,
+		UUID:      m.UUID,
+		Preview:   strings.Join(strings.Fields(m.Text), " "),
+		Images:    len(m.Images),
+		Files:     len(m.Files),
+		Extra:     extra,
+		WaitMode:  m.WaitMode,
+		CanCancel: canCancel,
 	}
 }
 

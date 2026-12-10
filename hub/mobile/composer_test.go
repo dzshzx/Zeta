@@ -285,11 +285,28 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	if empty := composerOf(t, x.c).Usage; empty.ShowTotals || empty.ShowCacheRead || empty.ShowCacheWrite || empty.CacheHitRate != "" {
 		t.Fatalf("空对话用量标志异常：%+v", empty)
 	}
-	x.push(t, `"busy":true,"queued":[{"uuid":"q1","text":"再  看看","images":[],"files":["/h/a.txt"]}],`+
+	x.push(t, `"busy":true,"queued":[{"uuid":"q1","text":"再  看看","images":[],"files":["/h/a.txt"],"wait_mode":"after_turn","can_cancel":false}],`+
 		`"usage":{"context_tokens":50000,"context_window":200000,"fraction":0.25,"level":"normal","turns":[{"tokens":{"input":10,"output":5,"cache_read":0,"cache_write":0},"duration_ms":3000}],"total":{"input":10,"output":5,"cache_read":0,"cache_write":0}}`)
-	got := composerOf(t, x.c)
-	if len(got.Queued) != 1 || got.Queued[0].Preview != "再 看看" {
+	fg := fullState(t, x.c).ForegroundChat()
+	if fg == nil || fg.TurnActivity == nil || fg.TurnActivity.QueueNote != "等待整轮回复完成后发送" {
+		t.Fatalf("after_turn turn_activity = %+v", fg)
+	}
+	if !fg.RawQueued.Set || len(fg.RawQueued.Value) != 1 ||
+		fg.RawQueued.Value[0].WaitMode != "after_turn" ||
+		fg.RawQueued.Value[0].CanCancel == nil || *fg.RawQueued.Value[0].CanCancel {
+		t.Fatalf("raw_queued 未透传 wait_mode / can_cancel：%+v", fg.RawQueued)
+	}
+	got := fg.Composer.Value
+	if len(got.Queued) != 1 || got.Queued[0].Preview != "再 看看" ||
+		got.Queued[0].WaitMode != "after_turn" || got.Queued[0].CanCancel == nil || *got.Queued[0].CanCancel {
 		t.Fatalf("排队 %+v", got.Queued)
+	}
+	rawQueuedJSON, err := json.Marshal(got.Queued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawQueuedJSON), `"wait_mode":"after_turn"`) || !strings.Contains(string(rawQueuedJSON), `"can_cancel":false`) {
+		t.Fatalf("composer.queued JSON 未保留 wait_mode/can_cancel：%s", rawQueuedJSON)
 	}
 	if got.Usage.Context == "" || len(got.Usage.Turns) != 1 || got.Usage.Turns[0].N != 1 || got.Usage.Turns[0].Duration == "" {
 		t.Fatalf("用量 %+v", got.Usage)

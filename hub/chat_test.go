@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -558,5 +559,35 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 	}
 	if find(f.hub, "s2").Archived {
 		t.Fatal("RegenerateUser 后 s2 仍为 Archived")
+	}
+}
+
+func TestSendUserSetsBusyMode(t *testing.T) {
+	f := newChatFixture(t)
+	convID := f.hub.NewChat()
+	conv := f.hub.Conv(convID).Conv
+	f.link().Took()
+
+	for _, mode := range []settings.BusySendMode{
+		settings.BusySendAfterStep,
+		settings.BusySendInterrupt,
+		settings.BusySendAfterTurn,
+	} {
+		if err := f.hub.Settings().SetBusySendMode(mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.hub.SendUser(t.Context(), conv, coreapi.Outgoing{Text: "hi"}); err != nil {
+			t.Fatal(err)
+		}
+		calls := f.link().Took()
+		if len(calls) != 1 || calls[0].Method != "conv.send" {
+			t.Fatalf("mode=%q calls=%+v", mode, calls)
+		}
+		if got := calls[0].Str("busy_mode"); got != string(mode) {
+			t.Fatalf("mode=%q sent busy_mode=%q (%s)", mode, got, calls[0].JSON())
+		}
+		if strings.Contains(calls[0].JSON(), `"steer"`) {
+			t.Fatalf("mode=%q unexpectedly sent legacy steer field: %s", mode, calls[0].JSON())
+		}
 	}
 }

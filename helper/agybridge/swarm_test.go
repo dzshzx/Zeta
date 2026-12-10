@@ -360,9 +360,21 @@ func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 	})
 }
 
-// TestNonSwarmKeepsSerialQueue 验证普通非 swarm 对话仍严格串行排队，不会在第一轮未返回时并发发第二轮。
-func TestNonSwarmKeepsSerialQueue(t *testing.T) {
+// TestNonSwarmUsesStepInjectWithoutSwarmPreemption 验证普通非 swarm 对话收到忙碌新消息时：
+// 走同轮自动单步插话（立即并发发 session/prompt，等 P1 交棒后再发 started），不走 swarm 抢占（期间不提前发 result）。
+func TestNonSwarmUsesStepInjectWithoutSwarmPreemption(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
+	req1Released := make(chan struct{}, 1)
+	h.b.RunOnLoop(func() {
+		h.b.onTurnReleased = func(ts *turnState) {
+			if ts.q.UUID == "u-1" {
+				select {
+				case req1Released <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "first"}})
 	req1 := h.waitACP("第一轮 prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
@@ -375,24 +387,202 @@ func TestNonSwarmKeepsSerialQueue(t *testing.T) {
 		return strings.Contains(string(b), `"answering..."`)
 	})
 
-	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "second"}},
-		map[string]any{"type": "control_request", "request_id": "fence-serial", "request": map[string]any{"subtype": "get_settings"}},
-	)
-	h.waitControlReply("fence-serial")
-
-	select {
-	case unexpected := <-h.acpInCh:
-		t.Fatalf("非 swarm 对话不应并发发送第二轮请求，却收到：%s %s", unexpected.Method, string(unexpected.Params))
-	default:
-	}
+	// 收到第二条消息：非 swarm 不抢占（不提前发 result），而是直接走单步插话并发发 session/prompt
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "second"}})
+	req2 := h.waitACP("单步插话并发 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
+	})
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "fence-step", "request": map[string]any{"subtype": "get_settings"}})
+	h.waitOut("fence-step", func(ev map[string]any) bool {
+		if ev["type"] == "result" || (ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started") {
+			t.Fatalf("非 swarm 单步插话在 P1 交棒前不应发 result 或 u-2 started：%v", ev)
+		}
+		return isControlReply(ev, "fence-step")
+	})
 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req1.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	req2 := h.waitACP("第一轮结束后第二轮 prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	select {
+	case <-req1Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭")
+	}
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]any{"type": "text", "text": "second-reply"},
+	}))
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req2.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("第二轮 result", func(ev map[string]any) bool {
-		return ev["type"] == "result"
+
+	var order []string
+	var results int
+	h.waitOut("整轮 result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		switch ev["type"] {
+		case "command_lifecycle":
+			if ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+				order = append(order, "u2_started")
+			}
+		case "system":
+			if ev["subtype"] == "init" {
+				order = append(order, "init")
+			}
+		case "stream_event":
+			if strings.Contains(string(b), `"second-reply"`) {
+				order = append(order, "second_reply")
+			}
+		case "result":
+			results++
+			order = append(order, "result")
+			return true
+		}
+		return false
 	})
+	if results != 1 {
+		t.Fatalf("非 swarm 单步插话整轮只应发出 1 个 result，实际 %d", results)
+	}
+	want := []string{"u2_started", "second_reply", "result"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("非 swarm 单步插话事件顺序 = %v，期望 %v", order, want)
+	}
+}
+
+// TestSwarmIdlePreemptionAlongsideStepInject 验证同一 swarm 会话中两种并发机制并存：
+// 1. 协调者工具正在执行时（非 idle-wait）收到新消息 -> 自动走单步插话（工具完成后紧跟 tool_result 发出 started，不拆轮）；
+// 2. 随后 swarm_wait 完成进入闲置等待状态时再收到新消息 -> 仍走 /swarm 抢占（先发前轮 result 再起新轮 init）。
+func TestSwarmIdlePreemptionAlongsideStepInject(t *testing.T) {
+	h := startInProcBridge(t, testSwarmCoordSID)
+	agyDir := agystore.Dir(h.b.home)
+	h.b.agyDir = agyDir
+	writeSwarmRosterFixture(t, agyDir, testSwarmCoordSID, true)
+
+	m1Released := make(chan struct{}, 1)
+	m2Released := make(chan struct{}, 1)
+	h.b.RunOnLoop(func() {
+		h.b.onTurnReleased = func(ts *turnState) {
+			switch ts.q.UUID {
+			case "u-m1":
+				select {
+				case m1Released <- struct{}{}:
+				default:
+				}
+			case "u-m2":
+				select {
+				case m2Released <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+
+	// 1) M1 启动并处于 read_board 工具执行中
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m1", "message": map[string]any{"content": "/swarm run"}})
+	req1 := h.waitACP("M1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "rb-1", "name": "read_board",
+		"title": "read_board", "kind": "other", "status": "in_progress", "rawInput": map[string]any{"since": 0},
+	}))
+	h.waitOut("rb-1 tool_use", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return ev["type"] == "assistant" && strings.Contains(string(b), `"rb-1"`)
+	})
+
+	// 2) 工具运行中发 M2：应走单步插话而非 swarm 抢占
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m2", "message": map[string]any{"content": "顺便看下 alpha"}})
+	req2 := h.waitACP("M2 单步插话 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
+	})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req1.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	select {
+	case <-m1Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭")
+	}
+	// rb-1 尚未完成：M2 started 与 M1 result 均不得提前发出
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "fence-rb", "request": map[string]any{"subtype": "get_settings"}})
+	h.waitOut("fence-rb", func(ev map[string]any) bool {
+		if ev["type"] == "result" || (ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-m2" && ev["state"] == "started") {
+			t.Fatalf("read_board 运行中不应发出 result 或 u-m2 started：%v", ev)
+		}
+		return isControlReply(ev, "fence-rb")
+	})
+
+	// 3) read_board 完成 -> tool_result -> u-m2 started；随后 M2 执行并完成 swarm_wait 进入等待态
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "rb-1", "name": "read_board",
+		"status": "completed", "rawOutput": map[string]any{"output": `{"head":1}`},
+	}))
+	sendSwarmWaitTool(h, testSwarmCoordSID, "sw-wait-2")
+
+	var phase1 []string
+	h.waitOut("sw-wait-2 tool_result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		if ev["type"] == "result" {
+			t.Fatalf("同轮单步插话完成 swarm_wait 前不应发 result：%v", ev)
+		}
+		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-m2" && ev["state"] == "started" {
+			phase1 = append(phase1, "m2_started")
+		}
+		if ev["type"] == "user" {
+			if strings.Contains(line, `"rb-1"`) {
+				phase1 = append(phase1, "rb_result")
+			}
+			if strings.Contains(line, `"sw-wait-2"`) {
+				phase1 = append(phase1, "wait_result")
+				return true
+			}
+		}
+		return false
+	})
+	wantPhase1 := []string{"rb_result", "m2_started", "wait_result"}
+	if !slices.Equal(phase1, wantPhase1) {
+		t.Fatalf("阶段一单步插话顺序 = %v，期望 %v", phase1, wantPhase1)
+	}
+
+	// 4) swarm_wait 已完成且协调者等待中，发 M3：必须触发 /swarm 闲置抢占！
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m3", "message": map[string]any{"content": "改派 beta"}})
+	req3 := h.waitACP("M3 抢占 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req2.ID)
+	})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req2.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	select {
+	case <-m2Released:
+	case <-h.b.acpDone():
+		t.Fatal("ACP 提前关闭")
+	}
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "m3-reply"},
+	}))
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req3.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	var phase2 []string
+	var results int
+	h.waitOut("M3 result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		switch ev["type"] {
+		case "result":
+			phase2 = append(phase2, "result")
+			results++
+			return results == 2
+		case "command_lifecycle":
+			if ev["command_uuid"] == "u-m3" && ev["state"] == "started" {
+				phase2 = append(phase2, "m3_started")
+			}
+		case "system":
+			if ev["subtype"] == "init" {
+				phase2 = append(phase2, "init")
+			}
+		case "assistant":
+			if strings.Contains(line, `"m3-reply"`) {
+				phase2 = append(phase2, "m3_reply")
+			}
+		}
+		return false
+	})
+	wantPhase2 := []string{"result", "m3_started", "init", "m3_reply", "result"}
+	if !slices.Equal(phase2, wantPhase2) {
+		t.Fatalf("阶段二 swarm 抢占顺序 = %v，期望 %v", phase2, wantPhase2)
+	}
 }
 
 // TestOutOfTurnStreamLifecycle 验证无进行中 session/prompt 时收到协调者推送：

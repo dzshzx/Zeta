@@ -550,3 +550,28 @@ func TestAutoLoadRemoteImagesSwitch(t *testing.T) {
 		t.Fatal("开关没存上")
 	}
 }
+
+// 设置「常规」里的「回复中发送新消息」三档切换与选中态同步。
+func TestBusySendModeSetting(t *testing.T) {
+	f := newFixture(t)
+	if err := f.hub.Settings().SetBusySendMode(settings.BusySendAfterTurn); err != nil {
+		t.Fatal(err)
+	}
+	f.click(t, "设置")
+	f.see(t, "回复中发送新消息", "整轮回复完成后发送")
+
+	f.press(t, "回复中发送新消息")
+	f.see(t, "当前步骤完成后发送", "立即打断并发送", "整轮回复完成后发送")
+	f.clickMenuItem(t, "立即打断并发送")
+	if got := f.hub.Settings().BusySendMode(); got != settings.BusySendInterrupt {
+		t.Fatalf("BusySendMode = %q, want %q", got, settings.BusySendInterrupt)
+	}
+	f.see(t, "立即打断并发送")
+
+	f.press(t, "回复中发送新消息")
+	f.clickMenuItem(t, "当前步骤完成后发送")
+	if got := f.hub.Settings().BusySendMode(); got != settings.BusySendAfterStep {
+		t.Fatalf("BusySendMode = %q, want %q", got, settings.BusySendAfterStep)
+	}
+	f.see(t, "当前步骤完成后发送")
+}

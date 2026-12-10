@@ -430,9 +430,12 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		return strings.Contains(string(b), `"working..."`)
 	})
 
-	// 回答中途先排队一条消息，再发 /clear，再发清空后的新消息
+	// 回答中途先收到单步插话（u-queued 并发发给 ACP 但暂未宣布 started），再发 /clear，再发清空后的新消息
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "should be cancelled"}})
+	pStep := h.waitACP("step-inject session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1.ID)
+	})
 	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "should be dropped"}},
 		map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}},
 		map[string]any{"type": "user", "uuid": "u-after", "message": map[string]any{"content": "after clear"}},
 	)
@@ -442,6 +445,7 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		t.Fatalf("session/cancel should be notification for %s, got id=%s params=%s", sid1, cancelReq.ID, cancelReq.Params)
 	}
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1.ID, "result": map[string]any{"stopReason": "cancelled"}})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": pStep.ID, "result": map[string]any{"stopReason": "cancelled"}})
 
 	closeReq := h.waitACP("session/close", func(m bridgekit.RPCMessage) bool { return m.Method == "session/close" })
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": closeReq.ID, "result": map[string]any{}})
@@ -450,8 +454,8 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": new2.ID, "result": map[string]any{"sessionId": sid2, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-pro"}}}})
 
 	p2 := h.waitACP("post-clear session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	if strings.Contains(string(p2.Params), "should be dropped") {
-		t.Fatalf("queued message before /clear should not be sent to ACP: %s", p2.Params)
+	if strings.Contains(string(p2.Params), "should be cancelled") {
+		t.Fatalf("step-inject message before /clear should not run after /clear: %s", p2.Params)
 	}
 	if !strings.Contains(string(p2.Params), sid2) || !strings.Contains(string(p2.Params), "after clear") {
 		t.Fatalf("post-clear prompt should run on %s: %s", sid2, p2.Params)
@@ -463,11 +467,12 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
 	var (
-		idx             int
-		sawQueuedCancel bool
-		firstResultIdx  = -1
-		resetIdx        = -1
-		sid2Results     int
+		idx                 int
+		sawQueuedCancel     bool
+		sawQueuedFalseStart bool
+		firstResultIdx      = -1
+		resetIdx            = -1
+		sid2Results         int
 	)
 	h.waitOut("second turn result", func(ev map[string]any) bool {
 		noteMsg(ev)
@@ -478,6 +483,8 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		switch {
 		case strings.Contains(line, `"command_uuid":"u-queued"`) && strings.Contains(line, `"state":"cancelled"`):
 			sawQueuedCancel = true
+		case strings.Contains(line, `"command_uuid":"u-queued"`) && strings.Contains(line, `"state":"started"`):
+			sawQueuedFalseStart = true
 		case ev["type"] == "result" && strings.Contains(line, sid1):
 			firstResultIdx = cur
 		case ev["type"] == "conversation_reset":
@@ -493,6 +500,9 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 	})
 	if !sawQueuedCancel {
 		t.Fatal("queued message was not cancelled before /clear")
+	}
+	if sawQueuedFalseStart {
+		t.Fatal("step-inject message cancelled by /clear must not emit command_lifecycle/started")
 	}
 	if firstResultIdx < 0 || resetIdx < 0 || firstResultIdx > resetIdx {
 		t.Fatalf("expected old turn result (%d) strictly before conversation_reset (%d)", firstResultIdx, resetIdx)

@@ -294,9 +294,20 @@ private fun SettingsHome(
 
 @Composable
 private fun BusySendModeRow(deviceSettings: DeviceSettingsStore) {
-    val modes = listOf(BusySendModes.QUEUE, BusySendModes.STEER)
-    val labels = listOf(Strings.settingsBusySendQueue(), Strings.settingsBusySendSteer())
-    val selected = if (deviceSettings.busySendMode == BusySendModes.STEER) 1 else 0
+    val modes =
+        listOf(
+            BusySendModes.AFTER_STEP,
+            BusySendModes.INTERRUPT,
+            BusySendModes.AFTER_TURN,
+        )
+    val labels =
+        listOf(
+            Strings.settingsBusySendAfterStep(),
+            Strings.settingsBusySendInterrupt(),
+            Strings.settingsBusySendAfterTurn(),
+        )
+    val selected =
+        modes.indexOf(BusySendModes.normalize(deviceSettings.busySendMode)).coerceAtLeast(0)
     DropdownPreference(
         title = Strings.settingsHomeBusySendMode(),
         startAction = { SettingsIcon(ZetaIcons.Bolt) },

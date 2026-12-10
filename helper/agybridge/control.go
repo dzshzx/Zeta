@@ -25,15 +25,15 @@ func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 
 func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	var req struct {
-		Subtype     string          `json:"subtype"`
-		Model       string          `json:"model"`
-		Mode        string          `json:"mode"`
-		Title       string          `json:"title"`
-		TaskID      string          `json:"task_id"`
-		MessageUUID string          `json:"message_uuid"`
-		SendNow     bool            `json:"send_now"`
-		Settings    json.RawMessage `json:"settings"`
-		AllowAll    bool            `json:"allow_all"`
+		Subtype      string          `json:"subtype"`
+		Model        string          `json:"model"`
+		Mode         string          `json:"mode"`
+		Title        string          `json:"title"`
+		TaskID       string          `json:"task_id"`
+		MessageUUID  string          `json:"message_uuid"`
+		CancelQueued bool            `json:"cancel_queued"`
+		Settings     json.RawMessage `json:"settings"`
+		AllowAll     bool            `json:"allow_all"`
 	}
 	if json.Unmarshal(rawReq, &req) != nil {
 		b.ReplyControlError(reqID, "invalid control request")
@@ -65,7 +65,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "apply_flag_settings":
 		b.controlApplyFlagSettings(reqID, req.Settings)
 	case "interrupt":
-		b.controlInterrupt(reqID, req.SendNow, req.MessageUUID)
+		b.controlInterrupt(reqID, req.CancelQueued)
 	case "cancel_async_message":
 		b.queue.Cancel(req.MessageUUID, b.Emit)
 		b.ReplyControlSuccess(reqID, map[string]any{})
@@ -350,10 +350,13 @@ func (b *bridge) restoreDefaultEffort() {
 	}
 }
 
-func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
-	if sendNow {
-		b.controlSteer(reqID, msgUUID)
-		return
+func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
+	if cancelQueued {
+		b.cancelQueueLocked()
+		b.cancelPendingStepSteersLocked()
+		if b.activeTurn != nil {
+			b.activeTurn.interrupted = true
+		}
 	}
 	b.cancelPendingPrompts(true)
 	if b.curStream != nil && b.curStream.outOfTurn {
@@ -368,64 +371,6 @@ func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
 		_ = b.acp.Notify("session/cancel", map[string]any{"sessionId": sid})
 		b.PostToLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
 	}()
-}
-
-func (b *bridge) controlSteer(reqID, msgUUID string) {
-	if !b.canSteerActiveTurnLocked() {
-		b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
-		return
-	}
-	q, ok := b.queue.TakeMatch(func(item queuedPrompt) bool {
-		if item.Clear {
-			return false
-		}
-		return msgUUID == "" || item.UUID == msgUUID
-	})
-	if !ok {
-		b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
-		return
-	}
-	b.startSteeringTurnLocked(reqID, q)
-}
-
-// canSteerActiveTurnLocked 判断当前是否可以向进行中的轮次并发发送 steering prompt：
-// 要求已有活跃非 /clear 轮次、会话已就绪、未排队 /clear、且不在 swarm 抢占交接期间。
-func (b *bridge) canSteerActiveTurnLocked() bool {
-	if b.activeTurn == nil || b.activeTurn.q.Clear || b.activeTurn.finished {
-		return false
-	}
-	if b.SessionID() == "" || b.queue.HasClear() {
-		return false
-	}
-	if b.preemptedTurn != nil || b.pendingTurn != nil {
-		return false
-	}
-	ts := b.curStream
-	return ts != nil && !ts.outOfTurn && ts == b.activeTurn.stream
-}
-
-// startSteeringTurnLocked 将当前活跃轮次的归属交棒给 steering prompt：
-// 原 prompt 继续在后台等到 ACP 返回 end_turn（不收尾整轮），共享同一条 turnStream 以承接进行中的工具结果，
-// 先关闭当前文字/思考块并推进消息号，使插话后的模型输出排在插话用户消息之后。
-func (b *bridge) startSteeringTurnLocked(reqID string, q queuedPrompt) {
-	prev := b.activeTurn
-	prev.steered = true
-	prev.stream.CloseOpenBlock()
-	prev.stream.AdvanceMsg()
-	b.ReplyControlSuccess(reqID, map[string]any{"send_now": "delivering"})
-	if q.UUID != "" {
-		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "started"})
-	}
-	t := &turnState{
-		seq:    prev.seq,
-		q:      q,
-		stream: prev.stream,
-		start:  prev.start,
-		sid:    b.SessionID(),
-	}
-	b.activeTurn = t
-	b.inFlightTurns++
-	go b.runConcurrentPromptTurn(t)
 }
 
 func (b *bridge) controlRename(reqID, title string) {

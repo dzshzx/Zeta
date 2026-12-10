@@ -180,7 +180,7 @@ object SettingsBackupCore {
                 read = { prefs ->
                     JsonPrimitive(BusySendModes.normalize(prefs["busySendMode"] as? String))
                 },
-                check = { v -> choice(v, listOf(BusySendModes.QUEUE, BusySendModes.STEER)) },
+                check = ::busySendMode,
                 write = { v -> BusySendModes.normalize(v.text()) },
             ),
             boolSpec("autoReadAnswers", default = false),
@@ -452,6 +452,18 @@ object SettingsBackupCore {
         val text = v.text() ?: return Checked.Bad(Strings.settingsBackupBadText())
         return if (text in allowed) Checked.Ok(JsonPrimitive(text))
         else Checked.Bad(Strings.settingsBackupUnknownValue(text.take(40)))
+    }
+
+    private fun busySendMode(v: JsonElement): Checked {
+        val text = v.text() ?: return Checked.Bad(Strings.settingsBackupBadText())
+        return when (text) {
+            BusySendModes.AFTER_STEP,
+            "queue" -> Checked.Ok(JsonPrimitive(BusySendModes.AFTER_STEP))
+            BusySendModes.INTERRUPT,
+            "steer" -> Checked.Ok(JsonPrimitive(BusySendModes.INTERRUPT))
+            BusySendModes.AFTER_TURN -> Checked.Ok(JsonPrimitive(BusySendModes.AFTER_TURN))
+            else -> Checked.Bad(Strings.settingsBackupUnknownValue(text.take(40)))
+        }
     }
 
     private fun scale(v: JsonElement): Checked {

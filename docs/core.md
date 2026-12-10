@@ -6,6 +6,9 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 
 - **协议只做加法**：新方法、新字段可加，已有字段与语义不改不删；客户端忽略未知字段，核心对缺失字段按零值处理。非改不可的破坏性变更才递增 `protocol`（`helper/serve.go`），旧客户端连上时提示更新。
 - **公共协议类型放 `helper/sessionproto`**：只放类型、常量与纯函数，不依赖核心其余包，供核心与 Go 客户端共用，不各写一份。
+- **回复中发送与排队元数据（`conv.send` / `conv.state`）**：
+  - `conv.send` 的 `busy_mode` 可选值：`after_step`（默认，当前步骤完成后发送）、`interrupt`（立即打断当前轮并重开新轮）、`after_turn`（暂扣在核心会话层，整轮 `result` 后再开启新轮）；旧字段 `steer: true` 在 `busy_mode` 为空时按 `interrupt` 兼容。
+  - `conv.state` 的 `queued[]` 各项携带 `wait_mode`（`after_step` / `interrupt` / `after_turn`）与 `can_cancel`（布尔值，缺失按 `true`）：声明 `step_inject_non_cancellable_v1` 能力的引擎（Codex、Antigravity）在 `after_step` 提前递入子进程后标 `can_cancel: false`，两端据此隐藏/禁用单条撤回与删除入口，仅保留 `conv.steer`（立即打断并发送）。
 - **工具描述排序唯一来源**：`helper/harnessdef.Infos` 按 `names.title` 字母序排列并经 `system.harnesses` 下发，两端照此顺序展示；`harnessdef.All` 保持原序以决定钩子认领与默认推荐。
 
 ## 托管进程与核心交班

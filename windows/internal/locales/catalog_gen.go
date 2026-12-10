@@ -5929,30 +5929,30 @@ func (msgs Messages) ChatQueuedCount(count int) string {
 	return Catalog.Format(msgs.locale, "chatQueuedCount", map[string]any{"count": count})
 }
 
-// ChatSteering says "插话中"
+// ChatSteering says "正在打断并发送"
 // in the language the app shows.
 //
-// 排队条的标题：排着的消息正插进当前这一轮。
+// 排队条的标题：正在打断当前回复并发送排着的消息。
 func ChatSteering() string { return In(i18n.Locale()).ChatSteering() }
 
-// ChatSteering says "插话中"
+// ChatSteering says "正在打断并发送"
 // in the language of msgs.
 //
-// 排队条的标题：排着的消息正插进当前这一轮。
+// 排队条的标题：正在打断当前回复并发送排着的消息。
 func (msgs Messages) ChatSteering() string {
 	return Catalog.Format(msgs.locale, "chatSteering", nil)
 }
 
-// ChatSteerNow says "立即插话"
+// ChatSteerNow says "立即打断并发送"
 // in the language the app shows.
 //
-// 排队条右边的按钮：把排着的消息马上插进当前这一轮。
+// 排队条右边的按钮：立即打断当前回复并发送排着的消息。
 func ChatSteerNow() string { return In(i18n.Locale()).ChatSteerNow() }
 
-// ChatSteerNow says "立即插话"
+// ChatSteerNow says "立即打断并发送"
 // in the language of msgs.
 //
-// 排队条右边的按钮：把排着的消息马上插进当前这一轮。
+// 排队条右边的按钮：立即打断当前回复并发送排着的消息。
 func (msgs Messages) ChatSteerNow() string {
 	return Catalog.Format(msgs.locale, "chatSteerNow", nil)
 }
@@ -14256,45 +14256,63 @@ func (msgs Messages) ClaudecfgAgyUseG1Credits() string {
 // SettingsBusySendMode says "回复中发送新消息"
 // in the language the app shows.
 //
-// 设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
+// 设置「对话」分组里的全局发送模式：回答进行中发新消息时的默认发送时机。
 func SettingsBusySendMode() string { return In(i18n.Locale()).SettingsBusySendMode() }
 
 // SettingsBusySendMode says "回复中发送新消息"
 // in the language of msgs.
 //
-// 设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
+// 设置「对话」分组里的全局发送模式：回答进行中发新消息时的默认发送时机。
 func (msgs Messages) SettingsBusySendMode() string {
 	return Catalog.Format(msgs.locale, "settingsBusySendMode", nil)
 }
 
-// SettingsBusySendQueue says "排队等待"
+// SettingsBusySendAfterStep says "当前步骤完成后发送"
 // in the language the app shows.
 //
 // 回复中发新消息选项
-// queue：先进排队条，需要时手动点立即插话。
-func SettingsBusySendQueue() string { return In(i18n.Locale()).SettingsBusySendQueue() }
+// after_step：等待当前步骤（思考或工具调用）完成后发送。
+func SettingsBusySendAfterStep() string { return In(i18n.Locale()).SettingsBusySendAfterStep() }
 
-// SettingsBusySendQueue says "排队等待"
+// SettingsBusySendAfterStep says "当前步骤完成后发送"
 // in the language of msgs.
 //
 // 回复中发新消息选项
-// queue：先进排队条，需要时手动点立即插话。
-func (msgs Messages) SettingsBusySendQueue() string {
-	return Catalog.Format(msgs.locale, "settingsBusySendQueue", nil)
+// after_step：等待当前步骤（思考或工具调用）完成后发送。
+func (msgs Messages) SettingsBusySendAfterStep() string {
+	return Catalog.Format(msgs.locale, "settingsBusySendAfterStep", nil)
 }
 
-// SettingsBusySendSteer says "立即插话"
+// SettingsBusySendInterrupt says "立即打断并发送"
 // in the language the app shows.
 //
-// 回复中发新消息选项 steer：发出后自动触发立即插话。
-func SettingsBusySendSteer() string { return In(i18n.Locale()).SettingsBusySendSteer() }
+// 回复中发新消息选项
+// interrupt：立即打断当前回复并发送。
+func SettingsBusySendInterrupt() string { return In(i18n.Locale()).SettingsBusySendInterrupt() }
 
-// SettingsBusySendSteer says "立即插话"
+// SettingsBusySendInterrupt says "立即打断并发送"
 // in the language of msgs.
 //
-// 回复中发新消息选项 steer：发出后自动触发立即插话。
-func (msgs Messages) SettingsBusySendSteer() string {
-	return Catalog.Format(msgs.locale, "settingsBusySendSteer", nil)
+// 回复中发新消息选项
+// interrupt：立即打断当前回复并发送。
+func (msgs Messages) SettingsBusySendInterrupt() string {
+	return Catalog.Format(msgs.locale, "settingsBusySendInterrupt", nil)
+}
+
+// SettingsBusySendAfterTurn says "整轮回复完成后发送"
+// in the language the app shows.
+//
+// 回复中发新消息选项
+// after_turn：等待整轮回复完成后再发送。
+func SettingsBusySendAfterTurn() string { return In(i18n.Locale()).SettingsBusySendAfterTurn() }
+
+// SettingsBusySendAfterTurn says "整轮回复完成后发送"
+// in the language of msgs.
+//
+// 回复中发新消息选项
+// after_turn：等待整轮回复完成后再发送。
+func (msgs Messages) SettingsBusySendAfterTurn() string {
+	return Catalog.Format(msgs.locale, "settingsBusySendAfterTurn", nil)
 }
 
 // ClaudecfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"

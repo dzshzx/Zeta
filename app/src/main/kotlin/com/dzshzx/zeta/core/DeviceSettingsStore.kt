@@ -165,7 +165,7 @@ internal constructor(
     private var hubAutoUpdateCheck by mutableStateOf(true)
     private var hubUpdateCheckedAt by mutableStateOf(0L)
     private var hubUpdateNotified by mutableStateOf(0)
-    private var hubBusySendMode by mutableStateOf(BusySendModes.QUEUE)
+    private var hubBusySendMode by mutableStateOf(BusySendModes.AFTER_STEP)
     private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
@@ -195,7 +195,7 @@ internal constructor(
     val updateNotified: Int
         get() = hubUpdateNotified
 
-    /** 回复进行中发新消息的默认行为（queue 排队等待 / steer 立即插话）。 */
+    /** 回复进行中发新消息的默认行为（after_step 当前步骤完成后 / interrupt 立即打断 / after_turn 整轮回复完成后）。 */
     val busySendMode: String
         get() = hubBusySendMode
 
