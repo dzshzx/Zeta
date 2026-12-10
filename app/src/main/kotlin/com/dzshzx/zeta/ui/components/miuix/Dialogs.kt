@@ -131,21 +131,23 @@ fun PageDialog(
         motion = DialogMotion.Glass,
         surface = surface,
     ) {
-        OutsideEdgeBar {
-            CompositionLocalProvider(LocalPanelButtonCorner provides ZetaCorner.Card) {
+        // 对话框里的内容不在顶/底栏里：清掉 LocalInGlassTopBar，不继承边栏的玻璃样式
+        CompositionLocalProvider(
+            LocalInGlassTopBar provides false,
+            LocalPanelButtonCorner provides ZetaCorner.Card,
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
+            ) {
+                if (title != null) DialogTitle(title)
+                if (summary != null || customContent != null) {
+                    DialogScrollArea(summary, customContent)
+                }
                 Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
+                    Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
                 ) {
-                    if (title != null) DialogTitle(title)
-                    if (summary != null || customContent != null) {
-                        DialogScrollArea(summary, customContent)
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
-                    ) {
-                        OnGlassPanel(content)
-                    }
+                    OnGlassPanel(content)
                 }
             }
         }

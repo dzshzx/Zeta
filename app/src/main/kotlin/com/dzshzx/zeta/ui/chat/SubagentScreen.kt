@@ -114,8 +114,7 @@ fun SubagentScreen(
                 conversation.liveSubagentThinkingText(toolUseId, workId, step.id, step.text)
             }
         }
-    val liveBlurItems =
-        remember(conversation, toolUseId) { { conversation.subagent(toolUseId)?.items } }
+    val liveBlurVersion = remember(conversation) { { conversation.subagentLiveVersion() } }
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
@@ -158,7 +157,7 @@ fun SubagentScreen(
                     SubagentOwner(conversation.label()) { open(conversation.openKey) }
                 },
             liveThinkingText = liveThinkingText,
-            liveBlurItems = liveBlurItems,
+            liveBlurVersion = liveBlurVersion,
         )
     }
     // 它自己又派的子代理：记录在同一个会话的目录里，照样看
@@ -188,17 +187,17 @@ fun SubagentPage(
     modelName: (String) -> String = { it },
     /** 记录读不出来时重读一遍。 */
     onRetry: (() -> Unit)? = null,
-    /** 按工作组与思考步骤实时读取未过滤正文，仅在对应思考行展开时订阅。 */
+    /** 按工作组与思考步骤实时读取未过滤正文，仅在对应思考行展开且运行中时订阅。 */
     liveThinkingText: ((String, ThinkingStep) -> String)? = null,
-    /** 存在已展开思考行时供页面毛玻璃冻结状态监听的实时条目流。 */
-    liveBlurItems: (() -> List<ChatItem>?)? = null,
+    /** 存在已展开且运行中思考行时供页面毛玻璃冻结状态监听的轻量版本号。 */
+    liveBlurVersion: (() -> Int)? = null,
 ) {
     var confirmStop by remember { mutableStateOf(false) }
     // 核心的第一份还没推到时，指令先用任务清单里的那份
     val prompt = log.prompt.ifEmpty { task?.task?.command }
     val listState = rememberLazyListState()
     val markdownCache = remember { StreamingMarkdownStateCache() }
-    val expandedThinking = remember { ExpandedWorkTracker() }
+    val expandedThinking = remember { ExpandedThinkingTracker() }
     // 一开始停在概要上；拉到底以后跟着新步骤走，往上翻就不跟了
     val follow = rememberFollowBottom(listState, following = false)
     // 子代理还在跑时步骤随时变；界面看不见时这一页不跟着重组、测量
@@ -212,7 +211,7 @@ fun SubagentPage(
             listState = listState,
             listModifier = Modifier.followBottom(follow, listState),
             blurExtraKey = {
-                if (expandedThinking.hasAnyExpanded) liveBlurItems?.invoke() else null
+                if (expandedThinking.hasAnyExpanded) liveBlurVersion?.invoke() else null
             },
             dialogs = {
                 SubagentStopDialog(task, confirmStop) { confirmStop = false }
@@ -274,7 +273,7 @@ private fun LazyListScope.subagentStepsContent(
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
     onRetry: (() -> Unit)?,
-    expandedThinking: ExpandedWorkTracker,
+    expandedThinking: ExpandedThinkingTracker,
     liveThinkingText: ((String, ThinkingStep) -> String)?,
 ) {
     item(key = "steps-title") { SmallTitle(text = Strings.chatSteps()) }
@@ -432,7 +431,7 @@ private fun SubagentStep(
     item: ChatItem,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
-    expandedThinking: ExpandedWorkTracker,
+    expandedThinking: ExpandedThinkingTracker,
     liveThinkingText: ((String, ThinkingStep) -> String)?,
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))

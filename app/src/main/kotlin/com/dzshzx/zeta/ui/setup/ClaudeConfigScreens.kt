@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +47,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,7 +64,6 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
@@ -78,19 +77,17 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
+import com.dzshzx.zeta.ui.components.miuix.ScrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
-import com.dzshzx.zeta.ui.components.miuix.layoutGeometryFingerprint
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import com.dzshzx.zeta.ui.components.miuix.rememberStaticBlurFrozen
-import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
+import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
+import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -338,6 +335,11 @@ internal fun ConfigDocumentEditor(
     var saved by remember { mutableStateOf("") }
     var savedSha by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
+    var draftVersion by remember { mutableIntStateOf(0) }
+    fun updateDraft(next: String) {
+        draft = next
+        draftVersion++
+    }
     var mode by remember { mutableStateOf(DocumentMode.Preview) }
     var saving by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<ConfigNotice?>(null) }
@@ -358,7 +360,7 @@ internal fun ConfigDocumentEditor(
             result
                 .onSuccess {
                     saved = it.content
-                    draft = it.content
+                    updateDraft(it.content)
                     savedSha = it.baseSha()
                     mode = initialMode(it.content)
                 }
@@ -392,34 +394,42 @@ internal fun ConfigDocumentEditor(
     BackHandler(enabled = dirty) { confirmLeave = true }
     val leave = { if (dirty) confirmLeave = true else onBack() }
     val wrap = rememberDocumentWrapState(path)
-    val pageBackdrop = rememberPageBackdrop()
-    val interaction = remember { BlurInteractionTracker() }
     val previewListState = rememberLazyListState()
     val editorVerticalScroll = rememberScrollState()
     val editorHorizontalScroll = rememberScrollState()
-    val blurFrozen =
-        rememberDocumentEditorBlurFrozen(
-            backdrop = pageBackdrop,
-            interaction = interaction,
-            mode = mode,
-            loading = loading,
-            saving = saving,
-            loadError = loadError,
-            draft = draft,
-            wrapPreviewCode = wrap.previewCode,
-            wrapEditor = wrap.editor,
-            overlayOpen = hasEditorOverlay(conflict, confirmLeave, confirmDelete, notice),
-            previewListState = previewListState,
-            editorVerticalScroll = editorVerticalScroll,
-            editorHorizontalScroll = editorHorizontalScroll,
-        )
+    val isPreview = mode == DocumentMode.Preview
+    val activeHorizontalScroll = editorHorizontalScroll.takeUnless { wrap.editor }
 
     MiuixPageScaffold(
         title = title,
-        modifier = Modifier.trackBlurInteraction(interaction),
         onBack = leave,
-        pageBackdrop = pageBackdrop,
-        blurFrozen = blurFrozen,
+        blurBlocked = {
+            scrollableBlurBlocked(
+                usesLazyList = isPreview,
+                listState = previewListState,
+                verticalScroll = editorVerticalScroll,
+                horizontalScroll = activeHorizontalScroll,
+            )
+        },
+        blurExtraKey = {
+            DocumentEditorBlurKey(
+                mode = mode,
+                loading = loading,
+                saving = saving,
+                loadError = loadError,
+                draftVersion = draftVersion,
+                wrapPreviewCode = wrap.previewCode,
+                wrapEditor = wrap.editor,
+                overlayOpen = hasEditorOverlay(conflict, confirmLeave, confirmDelete, notice),
+                position =
+                    scrollableBlurPositionKey(
+                        usesLazyList = isPreview,
+                        listState = previewListState,
+                        verticalScroll = editorVerticalScroll,
+                        horizontalScroll = activeHorizontalScroll,
+                    ),
+            )
+        },
         actions = {
             DocumentEditorMenu(
                 loading = loading || loadError != null,
@@ -437,7 +447,7 @@ internal fun ConfigDocumentEditor(
                 visible = dirty || saving,
                 overLimit = overLimit,
                 saving = saving,
-                onDiscard = { draft = saved },
+                onDiscard = { updateDraft(saved) },
                 onSave = { save(force = false) },
             )
         },
@@ -471,8 +481,7 @@ internal fun ConfigDocumentEditor(
                     previewListState = previewListState,
                     editorVerticalScroll = editorVerticalScroll,
                     editorHorizontalScroll = editorHorizontalScroll,
-                    pageBackdrop = pageBackdrop,
-                    onContentChange = { draft = it },
+                    onContentChange = ::updateDraft,
                     modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
                 )
             }
@@ -646,71 +655,16 @@ private fun hasEditorOverlay(
 ): Boolean = conflict || confirmLeave || confirmDelete || notice != null
 
 private data class DocumentEditorBlurKey(
-    val windowFocused: Boolean,
     val mode: DocumentMode,
     val loading: Boolean,
     val saving: Boolean,
     val loadError: String?,
-    val draft: String,
+    val draftVersion: Int,
     val wrapPreviewCode: Boolean,
     val wrapEditor: Boolean,
     val overlayOpen: Boolean,
-    val layoutFingerprint: Long,
-    val scrollX: Int,
-    val scrollY: Int,
+    val position: ScrollableBlurPositionKey,
 )
-
-@Composable
-private fun rememberDocumentEditorBlurFrozen(
-    backdrop: PageLayerBackdrop?,
-    interaction: BlurInteractionTracker,
-    mode: DocumentMode,
-    loading: Boolean,
-    saving: Boolean,
-    loadError: String?,
-    draft: String,
-    wrapPreviewCode: Boolean,
-    wrapEditor: Boolean,
-    overlayOpen: Boolean,
-    previewListState: LazyListState,
-    editorVerticalScroll: ScrollState,
-    editorHorizontalScroll: ScrollState,
-): Boolean {
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    return rememberStaticBlurFrozen(
-        backdrop = backdrop,
-        interaction = interaction,
-        blocked = {
-            if (mode == DocumentMode.Preview) previewListState.isScrollInProgress
-            else
-                editorVerticalScroll.isScrollInProgress ||
-                    (!wrapEditor && editorHorizontalScroll.isScrollInProgress)
-        },
-        extraKey = {
-            DocumentEditorBlurKey(
-                windowFocused = windowFocused,
-                mode = mode,
-                loading = loading,
-                saving = saving,
-                loadError = loadError,
-                draft = draft,
-                wrapPreviewCode = wrapPreviewCode,
-                wrapEditor = wrapEditor,
-                overlayOpen = overlayOpen,
-                layoutFingerprint =
-                    if (mode == DocumentMode.Preview) {
-                        layoutGeometryFingerprint(previewListState.layoutInfo)
-                    } else {
-                        0L
-                    },
-                scrollX =
-                    if (mode == DocumentMode.Edit && !wrapEditor) editorHorizontalScroll.value
-                    else 0,
-                scrollY = if (mode == DocumentMode.Edit) editorVerticalScroll.value else 0,
-            )
-        },
-    )
-}
 
 @Composable
 private fun DocumentCard(
@@ -728,7 +682,6 @@ private fun DocumentCard(
     previewListState: LazyListState,
     editorVerticalScroll: ScrollState,
     editorHorizontalScroll: ScrollState,
-    pageBackdrop: PageLayerBackdrop?,
     onContentChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -754,7 +707,6 @@ private fun DocumentCard(
                             previewListState = previewListState,
                             editorVerticalScroll = editorVerticalScroll,
                             editorHorizontalScroll = editorHorizontalScroll,
-                            pageBackdrop = pageBackdrop,
                             onStartEditing = { onModeChange(DocumentMode.Edit) },
                             onContentChange = onContentChange,
                         )
@@ -823,7 +775,6 @@ private fun DocumentBody(
     previewListState: LazyListState,
     editorVerticalScroll: ScrollState,
     editorHorizontalScroll: ScrollState,
-    pageBackdrop: PageLayerBackdrop?,
     onStartEditing: () -> Unit,
     onContentChange: (String) -> Unit,
 ) {
@@ -834,7 +785,6 @@ private fun DocumentBody(
                 placeholder = placeholder,
                 wrapCode = wrapPreviewCode,
                 listState = previewListState,
-                pageBackdrop = pageBackdrop,
                 onStartEditing = onStartEditing,
             )
         DocumentMode.Edit ->
@@ -856,7 +806,6 @@ private fun DocumentPreview(
     placeholder: String,
     wrapCode: Boolean,
     listState: LazyListState,
-    pageBackdrop: PageLayerBackdrop?,
     onStartEditing: () -> Unit,
 ) {
     val body = remember(content) { stripFrontmatter(content) }
@@ -872,9 +821,7 @@ private fun DocumentPreview(
         content = body,
         tone = MarkdownTone.Answer,
         modifier =
-            Modifier.fillMaxSize()
-                .overScrollVertical()
-                .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
+            Modifier.fillMaxSize().overScrollVertical().invalidateBackdropOnLayoutChange(listState),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         wrapCode = wrapCode,
         listState = listState,

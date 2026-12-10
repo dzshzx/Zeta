@@ -59,8 +59,8 @@ internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean) {
 }
 
 /**
- * 聊天页顶栏：共用的玻璃小顶栏（[PageTopBar]；左边历史对话，右边“更多”菜单，都是玻璃圆钮），标题位置放 [title]。页面录进了 [backdrop]
- * 时是渐进模糊的玻璃，聊天列表离开顶部时显出（[listState] 为 null 时不显）。
+ * 聊天页顶栏：共用的玻璃小顶栏（[PageTopBar]；左边历史对话，右边“更多”菜单，都是玻璃圆钮），标题位置放 [title]。顶栏使用标准渐变色带，
+ * 聊天列表离开顶部时显出（[listState] 为 null 时不显），栏内玻璃按钮直接采样页面背景 [backdrop]。
  */
 @Composable
 internal fun ChatTopBar(

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -159,15 +160,9 @@ class Conversation(
             return if (notices.isEmpty()) base else base + notices
         }
 
-    /** 按工作组 id 取完整实时步骤（包含被 [listItems] 隔离的思考流式正文），仅在工作组展开时订阅。 */
-    internal fun liveWorkSteps(work: WorkItem): List<WorkStep> {
-        val live = items
-        val last = live.lastOrNull() as? WorkItem
-        val matched =
-            if (last != null && last.id == work.id) last
-            else live.firstOrNull { it is WorkItem && it.id == work.id } as? WorkItem
-        return matched?.steps ?: work.steps
-    }
+    /** 按工作组与思考步骤 id 取完整实时思考正文（包含被 [listItems] 隔离的流式追加），仅在思考行展开且运行中时订阅。 */
+    internal fun liveThinkingText(workId: String, stepId: String, fallback: String): String =
+        items.findThinkingText(workId, stepId, fallback)
 
     /** 有没有条目。只在空和非空之间翻转时变：界面上只看有没有的地方读它，不随流式回答的每次更新重组。 */
     val hasItems by derivedStateOf { listItems.isNotEmpty() }
@@ -416,6 +411,9 @@ class Conversation(
 
     /** 供子代理详情页列表订阅的过滤快照：隔离工作组内非空白 [ThinkingStep] 的纯正文流式追加。 */
     private var subagentListViews by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
+
+    /** 随 [subagents] 每次变更单调递增的轻量版本号，供展开态思考毛玻璃监听跳过整表深度比对。 */
+    private var subagentVersion by mutableIntStateOf(0)
 
     /** 看着的协同工作板快照（中枢 `swarm` 返回的合并并本地化好的只读快照）。 */
     var swarmBoard by mutableStateOf<SwarmPage?>(null)
@@ -856,22 +854,16 @@ class Conversation(
     /** 供子代理详情页列表订阅的过滤快照：折叠思考纯正文流式追加期间保持引用稳定。 */
     internal fun subagentListView(toolUseId: String): ConvSubagent? = subagentListViews[toolUseId]
 
-    /** 按工作组与步骤 id 取子代理的完整实时思考正文，仅在对应思考行展开时订阅。 */
+    /** 子代理实时快照的轻量版本号，仅在子代理页存在展开且运行中的思考行时由冻结监听读取。 */
+    internal fun subagentLiveVersion(): Int = subagentVersion
+
+    /** 按工作组与步骤 id 取子代理的完整实时思考正文，仅在对应思考行展开且运行中时订阅。 */
     internal fun liveSubagentThinkingText(
         toolUseId: String,
         workId: String,
         stepId: String,
         fallback: String,
-    ): String {
-        val live = subagents[toolUseId]?.items ?: return fallback
-        val last = live.lastOrNull() as? WorkItem
-        val work =
-            if (last != null && last.id == workId) last
-            else live.firstOrNull { it is WorkItem && it.id == workId } as? WorkItem
-        val step =
-            work?.steps?.firstOrNull { it is ThinkingStep && it.id == stepId } as? ThinkingStep
-        return step?.text ?: fallback
-    }
+    ): String = subagents[toolUseId]?.items?.findThinkingText(workId, stepId, fallback) ?: fallback
 
     /** 查看页可见（[watching]）时订阅或暂停这个子代理的远端推送；离开页面再调用 [clearSubagent] 清理本地缓存。 */
     fun watchSubagent(toolUseId: String, watching: Boolean) {
@@ -882,12 +874,14 @@ class Conversation(
     fun clearSubagent(toolUseId: String) {
         subagents = subagents - toolUseId
         subagentListViews = subagentListViews - toolUseId
+        subagentVersion++
     }
 
     /** 看着的子代理有了变化。 */
     internal fun coreSubagent(subagent: ConvSubagent) {
         main.post {
             subagents = subagents + (subagent.toolUseId to subagent)
+            subagentVersion++
             val prev = subagentListViews[subagent.toolUseId]
             if (prev == null || !isNonBlankThinkingTextUpdateOnly(prev, subagent)) {
                 subagentListViews = subagentListViews + (subagent.toolUseId to subagent)
@@ -1101,6 +1095,7 @@ class Conversation(
         if (effects.clearSubagentsAndSwarm) {
             subagents = emptyMap()
             subagentListViews = emptyMap()
+            subagentVersion++
             swarmBoard = null
             agentTreeBoard = null
             toolDetailCache.clear()
@@ -1316,22 +1311,48 @@ sealed interface EarlierState {
     data class Failed(val message: String, val retry: Boolean) : EarlierState
 }
 
-/** 判断子代理快照变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起。 */
+private fun List<ChatItem>.findWorkItem(workId: String): WorkItem? {
+    val last = lastOrNull() as? WorkItem
+    if (last != null && last.id == workId) return last
+    return lastOrNull { it is WorkItem && it.id == workId } as? WorkItem
+}
+
+private fun List<ChatItem>.findThinkingText(
+    workId: String,
+    stepId: String,
+    fallback: String,
+): String {
+    val work = findWorkItem(workId) ?: return fallback
+    val step = work.steps.lastOrNull { it is ThinkingStep && it.id == stepId } as? ThinkingStep
+    return step?.text ?: fallback
+}
+
+/** 判断子代理快照变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起（零分配并优先快速失败）。 */
 internal fun isNonBlankThinkingTextUpdateOnly(
     previous: ConvSubagent,
     current: ConvSubagent,
 ): Boolean =
-    previous.copy(items = current.items) == current &&
-        isNonBlankThinkingTextUpdateOnly(previous.items, current.items)
+    isNonBlankThinkingTextUpdateOnly(previous.items, current.items) &&
+        previous.toolUseId == current.toolUseId &&
+        previous.meta == current.meta &&
+        previous.state == current.state &&
+        previous.prompt == current.prompt &&
+        previous.toolUses == current.toolUses &&
+        previous.failure == current.failure &&
+        previous.error == current.error &&
+        previous.file == current.file &&
+        previous.skipped == current.skipped &&
+        previous.swarmStatusText == current.swarmStatusText &&
+        previous.modelName == current.modelName
 
-/** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起，用于隔离折叠态思考流式刷新。 */
+/** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起，用于隔离折叠态思考流式刷新（逆序扫描以在尾部回答流式时 O(1) 失败）。 */
 internal fun isNonBlankThinkingTextUpdateOnly(
     previous: List<ChatItem>,
     current: List<ChatItem>,
 ): Boolean {
     if (previous.size != current.size || previous.isEmpty()) return false
     var changed = false
-    for (i in previous.indices) {
+    for (i in previous.lastIndex downTo 0) {
         val p = previous[i]
         val c = current[i]
         if (p === c) continue
@@ -1346,7 +1367,7 @@ internal fun isNonBlankThinkingTextUpdateOnly(
 private fun isSameWorkExceptNonBlankThinkingText(prev: WorkItem, curr: WorkItem): Boolean {
     if (prev.id != curr.id || prev.steps.size != curr.steps.size) return false
     var changed = false
-    for (i in prev.steps.indices) {
+    for (i in prev.steps.lastIndex downTo 0) {
         val ps = prev.steps[i]
         val cs = curr.steps[i]
         if (ps === cs) continue
@@ -1360,7 +1381,8 @@ private fun isNonBlankThinkingTextAppend(a: WorkStep, b: WorkStep): Boolean =
     a is ThinkingStep &&
         b is ThinkingStep &&
         a.id == b.id &&
-        a.running == b.running &&
+        a.running &&
+        b.running &&
         a.seconds == b.seconds &&
         a.startedAt == b.startedAt &&
         a.text.isNotBlank() &&

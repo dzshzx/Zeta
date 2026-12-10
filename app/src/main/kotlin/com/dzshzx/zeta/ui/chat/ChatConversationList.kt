@@ -28,6 +28,7 @@ import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WallClock
@@ -57,7 +58,7 @@ internal class ChatRows(
     val prompts: PromptsUi,
     val markdownCache: StreamingMarkdownStateCache,
     val openSubagent: (String) -> Unit,
-    val expandedWork: ExpandedWorkTracker? = null,
+    val expandedThinking: ExpandedThinkingTracker? = null,
 )
 
 /** 消息 [key] 在聊天列表里是第几项（前面有 [leading] 项不是消息）；不在了是 -1。 */
@@ -295,19 +296,25 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
             }
         is WorkItem ->
             Column {
-                val liveSteps =
-                    remember(conversation, item) { { conversation.liveWorkSteps(item) } }
-                val onExpandedChange =
-                    rows.expandedWork?.let { tracker ->
+                val liveThinkingText =
+                    remember(conversation, item.id) {
+                        { step: ThinkingStep ->
+                            conversation.liveThinkingText(item.id, step.id, step.text)
+                        }
+                    }
+                val onThinkingExpandedChange =
+                    rows.expandedThinking?.let { tracker ->
                         remember(tracker, item.id) {
-                            { open: Boolean -> tracker.setExpanded(item.id, open) }
+                            { stepId: String, open: Boolean ->
+                                tracker.setExpanded("${item.id}:$stepId", open)
+                            }
                         }
                     }
                 WorkGroup(
                     item,
                     onOpenSubagent = rows.openSubagent,
-                    liveSteps = liveSteps,
-                    onExpandedChange = onExpandedChange,
+                    liveThinkingText = liveThinkingText,
+                    onThinkingExpandedChange = onThinkingExpandedChange,
                 )
                 TurnActionRow(item.id, turns, conversation, actions)
             }

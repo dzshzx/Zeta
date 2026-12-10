@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -49,7 +48,6 @@ import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -66,7 +64,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
@@ -76,10 +73,8 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
+import com.dzshzx.zeta.ui.components.miuix.layoutGeometryFingerprint
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
-import com.dzshzx.zeta.ui.components.miuix.rememberLazyListBlurFrozen
-import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlinx.coroutines.CoroutineScope
@@ -361,34 +356,23 @@ internal fun RemoteDirPickerScreen(
     LaunchedEffect(state) { syncDirPickerInput(deviceSettings, state) }
 
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
-    val pageBackdrop = rememberPageBackdrop()
-    val interaction = remember { BlurInteractionTracker() }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val blurFrozen =
-        rememberLazyListBlurFrozen(
-            backdrop = pageBackdrop,
-            listState = listState,
-            interaction = interaction,
-            extraKey = {
-                DirPickerBlurKey(
-                    windowFocused = windowFocused,
-                    loading = state.loading,
-                    checking = state.checking,
-                    input = state.input,
-                    showHidden = state.showHidden,
-                    snapshot = state.snapshot,
-                    unreachableReason = state.unreachableReason,
-                    askSaveOpen = askSave != null,
-                )
-            },
-        )
     MiuixPageScaffold(
         title = pickerTitle(mode),
-        modifier = Modifier.trackBlurInteraction(interaction),
         onBack = close,
         isContentScrolled = scrolled,
-        pageBackdrop = pageBackdrop,
-        blurFrozen = blurFrozen,
+        blurBlocked = { listState.isScrollInProgress },
+        blurExtraKey = {
+            DirPickerBlurKey(
+                layoutFingerprint = layoutGeometryFingerprint(listState.layoutInfo),
+                loading = state.loading,
+                checking = state.checking,
+                input = state.input,
+                showHidden = state.showHidden,
+                snapshot = state.snapshot,
+                unreachableReason = state.unreachableReason,
+                askSaveOpen = askSave != null,
+            )
+        },
         actions = {
             IconActionButton(
                 MiuixSymbolIcons.Refresh,
@@ -408,7 +392,6 @@ internal fun RemoteDirPickerScreen(
             PickerScaffoldBody(
                 pageScope = pageScope,
                 listState = listState,
-                pageBackdrop = pageBackdrop,
                 subtitle = pickerSubtitle(mode, deviceName),
                 state = state,
                 onGo = go,
@@ -513,7 +496,7 @@ private fun launchDirConfirm(
 }
 
 private data class DirPickerBlurKey(
-    val windowFocused: Boolean,
+    val layoutFingerprint: Long,
     val loading: Boolean,
     val checking: Boolean,
     val input: String,
@@ -527,7 +510,6 @@ private data class DirPickerBlurKey(
 private fun PickerScaffoldBody(
     pageScope: MiuixPageContentScope,
     listState: LazyListState,
-    pageBackdrop: PageLayerBackdrop?,
     subtitle: String,
     state: DirPickerAdapter,
     onGo: (PickerGoRequest) -> Unit,
@@ -547,7 +529,7 @@ private fun PickerScaffoldBody(
             modifier =
                 Modifier.fillMaxSize()
                     .miuixPageScroll()
-                    .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
+                    .invalidateBackdropOnLayoutChange(listState),
             contentPadding = listPadding,
         ) {
             item(key = "subtitle") { FooterHint(subtitle) }

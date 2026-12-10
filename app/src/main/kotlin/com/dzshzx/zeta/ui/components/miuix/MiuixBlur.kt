@@ -226,17 +226,9 @@ fun PageBlurHost(backdrop: Backdrop?, content: @Composable () -> Unit) {
 
 /** 顶/底玻璃边栏内容容器：标记 [LocalInGlassTopBar]，让栏内按钮与胶囊按边栏玻璃样式呈现并直接采样 [LocalPageBackdrop]。 */
 @Composable
-fun EdgeBarHost(
-    inGlassBar: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    CompositionLocalProvider(LocalInGlassTopBar provides inGlassBar, content = content)
+fun EdgeBarHost(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalInGlassTopBar provides true, content = content)
 }
-
-/** 弹层、对话框里的内容不在任何边栏里：清掉 [LocalInGlassTopBar]，从顶栏或底栏里弹出时不继承栏内的玻璃样式。 */
-@Composable
-fun OutsideEdgeBar(content: @Composable () -> Unit) =
-    EdgeBarHost(inGlassBar = false, content = content)
 
 /** 顶栏渐变色带铺底：从顶边 [surface] 向下渐隐至透明。 */
 @Composable
@@ -245,14 +237,6 @@ fun Modifier.topBarFallbackScrim(
     midAlpha: Float = EdgeFallbackMidAlpha,
     edgeAlpha: Float = 1f,
 ): Modifier = edgeFallbackScrim(surface, midAlpha, edgeAlpha, fromTop = true)
-
-/** 底栏渐变色带铺底：从透明向下渐隐至底边 [surface]（深色看图底栏等可按需覆盖透明度）。 */
-@Composable
-fun Modifier.bottomBarFallbackScrim(
-    surface: Color = MiuixTheme.colorScheme.surface,
-    midAlpha: Float = EdgeFallbackMidAlpha,
-    edgeAlpha: Float = 1f,
-): Modifier = edgeFallbackScrim(surface, midAlpha, edgeAlpha, fromTop = false)
 
 @Composable
 private fun Modifier.edgeFallbackScrim(
@@ -286,10 +270,9 @@ private fun Modifier.edgeFallbackScrim(
 @Composable
 fun Modifier.bottomBarSurface(
     surface: Color = MiuixTheme.colorScheme.surface,
-    visible: Boolean = true,
     midAlpha: Float = EdgeFallbackMidAlpha,
     edgeAlpha: Float = 1f,
-): Modifier = if (visible) bottomBarFallbackScrim(surface, midAlpha, edgeAlpha) else this
+): Modifier = edgeFallbackScrim(surface, midAlpha, edgeAlpha, fromTop = false)
 
 private const val EdgeFallbackMidAlpha = 0.85f
 

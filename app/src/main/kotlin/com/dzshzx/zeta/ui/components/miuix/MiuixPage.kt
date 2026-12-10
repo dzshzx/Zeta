@@ -46,8 +46,8 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-// 页面骨架：iOS 风格的居中紧凑玻璃顶栏，宽屏时内容限在居中的最大宽度内；顶栏是渐进模糊的玻璃，模糊的是录进页面背景
-// （[rememberPageBackdrop]）的页面。窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度。
+// 页面骨架：iOS 风格的居中紧凑顶栏，宽屏时内容限在居中的最大宽度内；顶栏使用标准渐变色带，
+// 栏内玻璃按钮与页面上弹出的对话框、菜单直接采样页面背景（[rememberPageBackdrop]）。窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度。
 
 /** 页面内容排版要用的东西：留白（已含顶栏、导航栏和宽屏两侧）。 */
 @Stable class MiuixPageContentScope(val contentPadding: PaddingValues)
@@ -57,7 +57,8 @@ fun Modifier.miuixPageScroll(): Modifier =
     this.scrollEndHaptic().overScrollVertical().fillMaxHeight()
 
 /**
- * Miuix 页面：居中紧凑玻璃顶栏；页面录进背景图（[rememberPageBackdrop]），顶栏和页面上弹出的对话框、菜单拿它做毛玻璃。内容随意排，列表页用 [MiuixPage]。
+ * Miuix 页面：居中紧凑玻璃顶栏；页面录进背景图（[rememberPageBackdrop]），顶栏和页面上弹出的对话框、菜单拿它做毛玻璃，并统一托管页面级毛玻璃静止冻结与触摸交互解冻。
+ * 内容随意排，列表页用 [MiuixPage]。
  */
 @Composable
 fun MiuixPageScaffold(
@@ -69,17 +70,26 @@ fun MiuixPageScaffold(
     bottomBar: (@Composable () -> Unit)? = null,
     isContentScrolled: Boolean = false,
     pageBackdrop: PageLayerBackdrop? = rememberPageBackdrop(),
-    blurFrozen: Boolean = false,
+    blurBlocked: () -> Boolean = { false },
+    blurExtraKey: () -> Any? = { null },
     content: @Composable (MiuixPageContentScope) -> Unit,
 ) {
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val interaction = remember { BlurInteractionTracker() }
+    val blurFrozen =
+        rememberStaticBlurFrozen(
+            backdrop = pageBackdrop,
+            interaction = interaction,
+            blocked = blurBlocked,
+            extraKey = { windowFocused to blurExtraKey() },
+        )
     val imePadding = if (windowFocused) Modifier.imePadding() else Modifier
     // 键盘弹出时页面已经让到键盘上面，导航栏在键盘后面，底部不再留导航栏的高度
     val imeShown = windowFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (imeShown) 0.dp else navBottom
     Scaffold(
-        modifier = modifier.fillMaxSize().then(imePadding),
+        modifier = modifier.fillMaxSize().trackBlurInteraction(interaction).then(imePadding),
         topBar = {
             MiuixPageTopBar(
                 title = title,
@@ -140,26 +150,16 @@ fun MiuixPage(
 ) {
     // 玻璃顶栏照列表实际的位置显出
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
-    val pageBackdrop = rememberPageBackdrop()
-    val interaction = remember { BlurInteractionTracker() }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val blurFrozen =
-        rememberLazyListBlurFrozen(
-            backdrop = pageBackdrop,
-            listState = listState,
-            interaction = interaction,
-            extraKey = { windowFocused to blurExtraKey() },
-        )
     MiuixPageScaffold(
         title = title,
-        modifier = modifier.trackBlurInteraction(interaction),
+        modifier = modifier,
         onBack = onBack,
         actions = actions,
         topBarBottomContent = topBarBottomContent,
         bottomBar = bottomBar,
         isContentScrolled = scrolled,
-        pageBackdrop = pageBackdrop,
-        blurFrozen = blurFrozen,
+        blurBlocked = { listState.isScrollInProgress },
+        blurExtraKey = { layoutGeometryFingerprint(listState.layoutInfo) to blurExtraKey() },
     ) { scope ->
         KeepTopOnPrepend(listState)
         Box(Modifier.fillMaxSize()) {
@@ -167,7 +167,7 @@ fun MiuixPage(
                 state = listState,
                 modifier =
                     Modifier.miuixPageScroll()
-                        .invalidateBackdropOnLayoutChange(pageBackdrop, listState)
+                        .invalidateBackdropOnLayoutChange(listState)
                         .then(listModifier),
                 contentPadding = scope.contentPadding,
             ) {

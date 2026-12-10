@@ -5,11 +5,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -219,19 +217,6 @@ private val BlockedChatBlurFreezeSignal =
         resumeToken = 0,
     )
 
-/** 追踪聊天页当前是否存在已展开的 [WorkGroup] 卡片，用于按需订阅思考实时全文并解冻页面毛玻璃。 */
-@Stable
-internal class ExpandedWorkTracker {
-    private val expandedIds = mutableStateMapOf<String, Boolean>()
-
-    val hasAnyExpanded: Boolean
-        get() = expandedIds.isNotEmpty()
-
-    fun setExpanded(id: String, expanded: Boolean) {
-        if (expanded) expandedIds[id] = true else expandedIds.remove(id)
-    }
-}
-
 /** 计算聊天内容区是否可进入页面毛玻璃静止冻结态；毛玻璃关闭（[backdrop] 为 null）时恒为 false 且不启协程。 */
 @Composable
 internal fun rememberChatBlurFrozen(
@@ -248,7 +233,7 @@ internal fun rememberChatBlurFrozen(
     markdownCache: StreamingMarkdownStateCache,
     bottomBarHeightPx: () -> Int,
     containerSize: IntSize,
-    expandedWork: ExpandedWorkTracker? = null,
+    expandedThinking: ExpandedThinkingTracker? = null,
 ): Boolean {
     if (backdrop == null) return false
     val resumeToken = rememberLifecycleResumeToken()
@@ -277,7 +262,7 @@ internal fun rememberChatBlurFrozen(
         pathAttach,
         sink,
         bottomBarHeightPx,
-        expandedWork,
+        expandedThinking,
     ) {
         val signals = snapshotFlow {
             val preBlocked =
@@ -289,7 +274,7 @@ internal fun rememberChatBlurFrozen(
             if (preBlocked) return@snapshotFlow BlockedChatBlurFreezeSignal
             val inputs = composeInputs.value
             val items =
-                if (expandedWork?.hasAnyExpanded == true) conversation.items
+                if (expandedThinking?.hasAnyExpanded == true) conversation.items
                 else conversation.listItems
             val shown = actions.visible(items)
             val layout = listState.layoutInfo.toChatLayoutSnapshot()

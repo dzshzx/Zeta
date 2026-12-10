@@ -191,7 +191,7 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
     }
 }
 
-/** 后台屏幕全屏查看器的玻璃顶栏，毛玻璃关闭时在后面铺往画面中间淡出的压暗渐变。 */
+/** 后台屏幕全屏查看器的玻璃顶栏，后面铺往画面中间淡出的压暗渐变。 */
 @Composable
 private fun AgentDisplayTopBar(
     title: String,
@@ -200,15 +200,7 @@ private fun AgentDisplayTopBar(
 ) {
     val backdrop = LocalPageBackdrop.current
     Box(
-        modifier
-            .fillMaxWidth()
-            .then(
-                if (backdrop == null) {
-                    Modifier.topBarFallbackScrim(midAlpha = 0.35f, edgeAlpha = 0.7f)
-                } else {
-                    Modifier
-                },
-            ),
+        modifier.fillMaxWidth().topBarFallbackScrim(midAlpha = 0.35f, edgeAlpha = 0.7f),
     ) {
         PageTopBar(
             title = title,
