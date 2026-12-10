@@ -148,9 +148,13 @@ func agySessionIDFromUkey(ukey string) string {
 	return sid
 }
 
+func isDedicatedWorkerRawModel(raw string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(raw)), "-worker-agy")
+}
+
 func agyStepBillingModel(step agystore.StepUsage) string {
-	if step.IsWorkerModel && step.RawModel != "" {
-		return step.RawModel
+	if step.IsWorkerModel && isDedicatedWorkerRawModel(step.RawModel) {
+		return strings.TrimSpace(step.RawModel)
 	}
 	return step.Model
 }
@@ -205,7 +209,7 @@ func ingestAgyStep(ctx *Context, attrib *toolAttribution, graph *agystore.Sessio
 		model = strp(billingModel)
 	}
 	var effort *string
-	if step.Effort != "" {
+	if !isDedicatedWorkerRawModel(step.RawModel) && step.Effort != "" {
 		effort = strp(step.Effort)
 	}
 	write5m := step.CacheWrite5mTokens

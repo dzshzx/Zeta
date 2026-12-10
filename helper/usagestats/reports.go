@@ -165,12 +165,14 @@ ORDER BY 1`, src.Name())
 			}
 			known = append(known, c)
 		}
-		inferred, err := inferredCycles(db, src, lid, known)
-		if err != nil {
-			return nil, err
-		}
 		cycles = append(cycles, known...)
-		cycles = append(cycles, inferred...)
+		if !isSubPoolLimit(lid) {
+			inferred, err := inferredCycles(db, src, lid, known)
+			if err != nil {
+				return nil, err
+			}
+			cycles = append(cycles, inferred...)
+		}
 	}
 	sort.SliceStable(cycles, func(i, j int) bool { return cycles[i].ResetsAt > cycles[j].ResetsAt })
 	return cycles, nil
@@ -242,9 +244,9 @@ type subPoolSpec struct {
 }
 
 var subPoolSpecs = map[string]subPoolSpec{
-	"seven_day_fable":  {parentLimitID: weekLimitID, modelCond: "(model LIKE 'claude-fable-%' OR model LIKE 'claude-mythos-%')"},
-	"seven_day_sonnet": {parentLimitID: weekLimitID, modelCond: "model LIKE 'claude-sonnet-%'"},
-	"seven_day_opus":   {parentLimitID: weekLimitID, modelCond: "model LIKE 'claude-opus-%'"},
+	"seven_day_fable":  {parentLimitID: weekLimitID, modelCond: "(LOWER(model) LIKE '%fable%' OR LOWER(model) LIKE '%mythos%')"},
+	"seven_day_sonnet": {parentLimitID: weekLimitID, modelCond: "LOWER(model) LIKE '%sonnet%'"},
+	"seven_day_opus":   {parentLimitID: weekLimitID, modelCond: "LOWER(model) LIKE '%opus%'"},
 }
 
 func isSubPoolLimit(limitID string) bool {
