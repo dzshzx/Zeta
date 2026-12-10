@@ -69,6 +69,7 @@ type Conversation struct {
 	urgentFlush    bool
 
 	busy               bool
+	turnStartedAt      int64                   // 本轮开始（忙碌由假变真）的主机 Unix 毫秒；接回进程时不知道，为 0
 	turnActive         bool                    // 模型回答轮正在进行（区分仅在跑 ! 命令与已有模型回答轮）
 	status             locales.Msg             // 等待指示旁的一句（正在压缩、正在重试），没有时 Key 为空；推送见 stateFields
 	blocked            bool                    // 会话正被 Zeta 之外的 Claude Code 占着
@@ -711,7 +712,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 
 func isSilentCriticalField(k string, activeBgToggled bool) bool {
 	switch k {
-	case "prompts", "blocked", "session", "title", "process", "busy", "status", "status_code", "status_args":
+	case "prompts", "blocked", "session", "title", "process", "busy", "turn_started_at", "status", "status_code", "status_args":
 		return true
 	case "tasks", "swarm", "agent_tree":
 		return activeBgToggled

@@ -85,6 +85,7 @@ func (m *Manager) attached(key string) bool {
 func (c *Conversation) adopt(h *Hosted) {
 	c.busy = h.Busy
 	c.turnActive = h.Busy
+	c.turnStartedAt = 0 // 接回时这一轮早已开始，开始时刻不知道
 	c.backgroundTasks = h.Tasks
 	now := c.deps.now()
 	c.lastActivity = now

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func loadTreeFixture(t *testing.T, name string) (*coreapi.AgentTreeState, []sess
 }
 
 type turnFixture struct {
-	PrevTurnRootIDs []string `json:"prevTurnRootIDs"`
+	TurnStartedAt int64 `json:"turnStartedAt"`
 }
 
 func loadTurnFixture(t *testing.T, name string) turnFixture {
@@ -102,11 +103,11 @@ func checkEntries(t *testing.T, st State, nodes []sessionproto.AgentTreeNode, bg
 func TestEntryTableHub(t *testing.T) {
 	t.Run("全部空闲", func(t *testing.T) {
 		st := State{Process: true}
-		checkEntries(t, st, nil, st.BackgroundStatus(false, 0), entryWant{tone: BackgroundToneNeutral})
+		checkEntries(t, st, nil, st.BackgroundStatus(false), entryWant{tone: BackgroundToneNeutral})
 	})
 	t.Run("只有待办", func(t *testing.T) {
 		st := State{Process: true, Busy: true, Todos: inProgressTodo}
-		checkEntries(t, st, nil, st.BackgroundStatus(true, 0), entryWant{tone: BackgroundToneNeutral})
+		checkEntries(t, st, nil, st.BackgroundStatus(true), entryWant{tone: BackgroundToneNeutral})
 	})
 	for _, tool := range []struct {
 		name    string
@@ -116,25 +117,25 @@ func TestEntryTableHub(t *testing.T) {
 		want := entryWant{active: true, lane: tool.running, tone: BackgroundToneRunning, hasEntries: true, total: len(nodes)}
 		t.Run("只有运行中代理/"+tool.name, func(t *testing.T) {
 			st := State{Process: true, Busy: true, AgentTree: tree}
-			checkEntries(t, st, nodes, st.BackgroundStatus(true, 0), want)
+			checkEntries(t, st, nodes, st.BackgroundStatus(true), want)
 		})
 		t.Run("两者都有/"+tool.name, func(t *testing.T) {
 			st := State{Process: true, Busy: true, AgentTree: tree, Todos: inProgressTodo}
-			checkEntries(t, st, nodes, st.BackgroundStatus(true, 0), want)
+			checkEntries(t, st, nodes, st.BackgroundStatus(true), want)
 		})
 	}
 	for _, tool := range []string{"claude", "codex", "agy"} {
 		tree, nodes := loadTreeFixture(t, tool+"-failed")
 		t.Run("有失败且空闲/"+tool, func(t *testing.T) {
 			st := State{Process: true, AgentTree: tree}
-			checkEntries(t, st, nodes, st.BackgroundStatus(false, 0), entryWant{tone: BackgroundToneNeutral, hasEntries: true, total: len(nodes)})
+			checkEntries(t, st, nodes, st.BackgroundStatus(false), entryWant{tone: BackgroundToneNeutral, hasEntries: true, total: len(nodes)})
 		})
 		t.Run("有失败、本轮在忙但没派出/"+tool, func(t *testing.T) {
 			st := State{Process: true, Busy: true, AgentTree: tree}
-			checkEntries(t, st, nodes, st.BackgroundStatus(true, 0), entryWant{tone: BackgroundToneNeutral, hasEntries: true, total: len(nodes)})
+			checkEntries(t, st, nodes, st.BackgroundStatus(true), entryWant{tone: BackgroundToneNeutral, hasEntries: true, total: len(nodes)})
 		})
 	}
-	// 上一轮派过、本轮没派：经 Conversation 走真实的轮次事件，本轮开始前推上一轮的根节点作为基线。
+	// 上一轮派过、本轮没派：经 Conversation 走真实的轮次事件，核心报的本轮开始时刻取夹具里主会话记录的本轮开始。
 	for _, tc := range []struct {
 		tool string
 		want func(nodes int) entryWant
@@ -148,15 +149,18 @@ func TestEntryTableHub(t *testing.T) {
 	} {
 		t.Run("上一轮派过本轮没派/"+tc.tool, func(t *testing.T) {
 			tree, nodes := loadTreeFixture(t, tc.tool+"-earlier-turn")
-			prev := loadTurnFixture(t, tc.tool+"-earlier-turn").PrevTurnRootIDs
-			conv := turnThrough(t, tree, prev)
+			conv := turnThrough(t, tree, loadTurnFixture(t, tc.tool+"-earlier-turn").TurnStartedAt)
 			checkEntries(t, conv.state, nodes, conv.Background(), tc.want(len(nodes)))
 		})
 	}
-	// 对照组：同一份 Claude 快照，若根节点都是本轮派出的（基线为空），本轮未结束时即使都已跑完也算活跃。
+	// 对照组：同一份 Claude 快照，若本轮开始早于全部根节点（根节点都是本轮派出的），本轮未结束时即使都已跑完也算活跃。
 	t.Run("本轮派出且已跑完/claude", func(t *testing.T) {
 		tree, nodes := loadTreeFixture(t, "claude-earlier-turn")
-		conv := turnThrough(t, tree, nil)
+		earliest := tree.Roots[0].StartedAt
+		for _, r := range tree.Roots {
+			earliest = min(earliest, r.StartedAt)
+		}
+		conv := turnThrough(t, tree, earliest)
 		checkEntries(t, conv.state, nodes, conv.Background(),
 			entryWant{active: true, lane: len(tree.Roots), tone: BackgroundToneRunning, hasEntries: true, total: len(nodes)})
 	})
@@ -193,23 +197,12 @@ func subtreeActivities(nodes []sessionproto.AgentTreeNode) map[string]map[string
 }
 
 // turnThrough 让对话先看到只含 prev 根节点的执行树，再开始一轮，随后推来完整执行树。
-func turnThrough(t *testing.T, tree *coreapi.AgentTreeState, prev []string) *Conversation {
+func turnThrough(t *testing.T, tree *coreapi.AgentTreeState, turnStartedAt int64) *Conversation {
 	t.Helper()
 	_, client, conv, _ := opened(t)
-	keep := make(map[string]bool, len(prev))
-	for _, id := range prev {
-		keep[id] = true
-	}
-	before := *tree
-	before.Roots = nil
-	for _, r := range tree.Roots {
-		if keep[r.ID] {
-			before.Roots = append(before.Roots, r)
-		}
-	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true,"agent_tree":` + mustJSON(t, before) + `}`))
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true}`))
 	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"started"}`))
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"busy":true,"agent_tree":` + mustJSON(t, tree) + `}`))
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"busy":true,"turn_started_at":` + strconv.FormatInt(turnStartedAt, 10) + `,"agent_tree":` + mustJSON(t, tree) + `}`))
 	return conv
 }
 
@@ -242,11 +235,11 @@ func TestEntryTableModelIconFromFixtures(t *testing.T) {
 // 等待中的根节点（在等子代理或工作板）算活跃：泳道数字在没有在跑、也没本轮派出时取等待中的根节点数。
 func TestBackgroundWaitingRootCountsActive(t *testing.T) {
 	tree := &coreapi.AgentTreeState{TotalNodes: 1, Roots: []coreapi.AgentTreeRootSummary{{ID: "r", Status: sessionproto.AgentNodeWaiting}}}
-	bg := State{Process: true, AgentTree: tree}.BackgroundStatus(false, 0)
+	bg := State{Process: true, AgentTree: tree}.BackgroundStatus(false)
 	if !bg.Active || bg.Lane != 1 || bg.Tone != BackgroundToneRunning {
 		t.Fatalf("等待中的根节点应算活跃，got %+v", bg)
 	}
-	if bg := (State{AgentTree: tree}).BackgroundStatus(false, 0); bg.Active {
+	if bg := (State{AgentTree: tree}).BackgroundStatus(false); bg.Active {
 		t.Fatalf("进程不在时等待中的根节点不算活跃，got %+v", bg)
 	}
 }

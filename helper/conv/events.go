@@ -808,9 +808,11 @@ type turnMsg struct {
 	Answer string `json:"answer,omitempty"`
 }
 
-// startTurn 标志一轮模型回答开始，与仅运行 ! 命令的忙态区分开。
+// startTurn 标志一轮模型回答开始，与仅运行 ! 命令的忙态区分开。排队消息接着上一轮开始时忙碌不会落下，
+// 本轮开始时刻也在这里更新。
 func (c *Conversation) startTurn() {
 	c.turnActive = true
+	c.turnStartedAt = c.deps.now()
 	c.setBusy()
 }
 
@@ -823,6 +825,7 @@ func (c *Conversation) setBusy() {
 	c.turnOutcome = ""
 	c.turnPreview = ""
 	c.lastActivity = c.deps.now()
+	c.turnStartedAt = c.lastActivity
 	// 协同工作板闲着时磁盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
 	c.swarm.syncPoll()
 	c.agentTree.syncPoll()
