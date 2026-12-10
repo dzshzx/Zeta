@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.os.Looper
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,6 +10,7 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.ConvSubagent
@@ -27,6 +29,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 
 /** 子代理查看页：后台任务按 `id` 或 `toolUseId` 匹配，出错卡片按 `log.error` -> `task.error` -> 失败任务的 `summary` 顺序展示。 */
 class SubagentScreenTest : ComposeUiTest() {
@@ -49,6 +52,15 @@ class SubagentScreenTest : ComposeUiTest() {
             canStop = false,
             onStop = {},
         )
+
+    /** 等待页面首次挂载触发的 watch/subagent 初始拉取回落主线程，避免晚到的 Loading 快照覆写测试注入状态。 */
+    private fun settleSubagentWatch(runtime: ZetaRuntime, transport: InMemoryHubTransport) {
+        compose.waitForIdle()
+        transport.awaitCall("subagent")
+        runtime.bridge.flush()
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.waitForIdle()
+    }
 
     @Test
     fun errorTextFollowsPriorityOrder() {
@@ -111,7 +123,7 @@ class SubagentScreenTest : ComposeUiTest() {
                 }
             }
         }
-        compose.waitForIdle()
+        settleSubagentWatch(runtime, transport)
         // 通过任务 id 匹配到后台任务，并在没有 task.error 时回退展示 failed 任务的 summary
         compose.onNodeWithText(Strings.tasksError()).assertExists()
         compose.onNodeWithText("仅任务摘要报错").assertExists()
@@ -126,6 +138,7 @@ class SubagentScreenTest : ComposeUiTest() {
                 ),
             )
         }
+        shadowOf(Looper.getMainLooper()).idle()
         compose.waitForIdle()
         compose.onNodeWithText("执行树节点失败").assertExists()
     }
@@ -162,6 +175,7 @@ class SubagentScreenTest : ComposeUiTest() {
                     ),
                 )
             }
+            shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()
         }
 
@@ -176,10 +190,11 @@ class SubagentScreenTest : ComposeUiTest() {
                 }
             }
         }
-        compose.waitForIdle()
+        settleSubagentWatch(runtime, transport)
 
         pushThinking("开始思考", running = true)
         val firstView = conversation.subagentListView("agent-1")
+        assertEquals(SubagentState.Running, firstView?.state)
 
         // 思考行未展开时追加非空白思考正文，列表过滤视图保持同一引用且不展示正文
         pushThinking("开始思考，继续分析渲染路径", running = true)
