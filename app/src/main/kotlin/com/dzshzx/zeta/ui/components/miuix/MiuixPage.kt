@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -43,6 +44,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -90,6 +92,7 @@ fun MiuixPageScaffold(
     val bottomInset = if (imeShown) 0.dp else navBottom
     Scaffold(
         modifier = modifier.fillMaxSize().trackBlurInteraction(interaction).then(imePadding),
+        containerColor = Color.Transparent,
         topBar = {
             MiuixPageTopBar(
                 title = title,
@@ -111,7 +114,14 @@ fun MiuixPageScaffold(
         },
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop, frozen = blurFrozen)) {
+        Box(
+            Modifier.fillMaxSize()
+                .pageBlurSource(
+                    pageBackdrop,
+                    frozen = blurFrozen,
+                    fallbackColor = MiuixTheme.colorScheme.surface,
+                ),
+        ) {
             WidePageContent { sidePadding ->
                 val top = innerPadding.calculateTopPadding() + 12.dp
                 val bottom = max(innerPadding.calculateBottomPadding(), bottomInset)

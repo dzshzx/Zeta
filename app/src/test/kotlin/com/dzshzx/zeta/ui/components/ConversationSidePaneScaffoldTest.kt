@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.click
@@ -196,5 +197,58 @@ class ConversationSidePaneScaffoldTest : ShotTest() {
         settle(800)
         compose.onNodeWithText("聊天页").assertExists()
         compose.onNodeWithText("会话栏").assertDoesNotExist()
+    }
+
+    @Test
+    fun collapsedPaneSkipsIdleMeasurementAndMountsWhenRevealed() {
+        var paneTick by mutableIntStateOf(0)
+        var paneMeasures = 0
+        visible = false
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ConversationSidePaneScaffold(
+                    visible = visible,
+                    backHandlerEnabled = backEnabled,
+                    onOpen = { visible = true },
+                    onDismiss = { visible = false },
+                    pane = { width, _, modifier ->
+                        Box(
+                            modifier.width(width).fillMaxSize().layout { measurable, constraints ->
+                                val tickRead = paneTick
+                                paneMeasures++
+                                val placeable = measurable.measure(constraints)
+                                layout(placeable.width + (tickRead and 0), placeable.height) {
+                                    placeable.place(0, 0)
+                                }
+                            },
+                        ) {
+                            Text("会话栏")
+                        }
+                    },
+                    content = { Box(Modifier.fillMaxSize()) { Text("聊天页") } },
+                )
+            }
+        }
+        settle(300)
+        paneMeasures = 0
+        repeat(3) {
+            paneTick++
+            settle(50)
+        }
+        assertEquals("侧栏完全收起时后台状态变化不应触发测量空转", 0, paneMeasures)
+
+        visible = true
+        settle(400)
+        assertTrue("侧栏展开时应挂载并测量侧栏内容", paneMeasures > 0)
+
+        visible = false
+        settle(800)
+        paneMeasures = 0
+        repeat(3) {
+            paneTick++
+            settle(50)
+        }
+        assertEquals("侧栏再次收起静止后应停止后台测量", 0, paneMeasures)
     }
 }

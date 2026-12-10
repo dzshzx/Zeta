@@ -10,6 +10,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.MonoFont
@@ -29,9 +31,19 @@ private const val MONO_BLOCK_MAX_CHARS = 4000
  * 代码块一样；不折行，太宽时左右滚，高过 [MonoBlockMaxHeight] 时上下滚，还有内容的那一头渐隐。能选中。
  */
 @Composable
-fun MonoBlock(text: String, modifier: Modifier = Modifier) {
+fun MonoBlock(
+    text: String,
+    modifier: Modifier = Modifier,
+    containerColor: Color = Color.Unspecified,
+) {
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
+    val fadeColor =
+        if (containerColor.isSpecified && !LocalOnGlassPanel.current) {
+            nestedBlockCompositeColor(containerColor)
+        } else {
+            Color.Unspecified
+        }
     Box(modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight).nestedBlock()) {
         SelectionContainer {
             Text(
@@ -47,7 +59,7 @@ fun MonoBlock(text: String, modifier: Modifier = Modifier) {
                 color = MiuixTheme.colorScheme.onBackground,
                 softWrap = false,
                 modifier =
-                    Modifier.overflowFade(vertical, Orientation.Vertical)
+                    Modifier.overflowFade(vertical, Orientation.Vertical, fadeColor)
                         .verticalScroll(vertical)
                         .horizontalScrollOnOverflow(horizontal)
                         .padding(horizontal = 14.dp, vertical = 11.dp),

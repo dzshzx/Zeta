@@ -188,9 +188,9 @@ fun Composer(
             lineHeight = 22.sp,
             lineHeightStyle = EditorialLineHeightStyle,
         )
-    // 玻璃底铺在独立兄弟背景层，避免输入框光标闪烁、语音光晕与边框颜色变化牵连整卡液态玻璃重算
+    // 玻璃底铺在独立兄弟背景层，与带 clip 的前景内容节点隔离，避免光标闪烁与边框变化牵连柔光背景重录
     Box(modifier = modifier.fillMaxWidth()) {
-        Box(modifier = Modifier.matchParentSize().graphicsLayer().chatPanelSurface())
+        Box(modifier = Modifier.matchParentSize().chatPanelSurface())
         Column(
             modifier =
                 Modifier.fillMaxWidth()

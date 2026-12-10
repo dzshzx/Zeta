@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +45,6 @@ import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.zetaSquircleSurface
-import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.tintFill
@@ -124,10 +122,7 @@ private fun AgentTreeMessageFilterBar(
     ) {
         val scroll = rememberScrollState()
         Row(
-            modifier =
-                Modifier.weight(1f)
-                    .overflowFade(scroll, Orientation.Horizontal)
-                    .horizontalScroll(scroll),
+            modifier = Modifier.weight(1f).horizontalScroll(scroll),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

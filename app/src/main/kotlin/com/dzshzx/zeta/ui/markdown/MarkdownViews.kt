@@ -130,7 +130,10 @@ fun StreamingMarkdown(
             }
         }
     }
-    val scope = remember(style, reveal) { MarkdownScope(style, reveal, wrapCode = false) }
+    val scope =
+        remember(style, reveal) {
+            MarkdownScope(style, reveal, wrapCode = false)
+        }
     ProvideMarkdownLinks {
         MarkdownBlocks(snapshot.document.blocks, scope, modifier, layered = reveal != null)
     }

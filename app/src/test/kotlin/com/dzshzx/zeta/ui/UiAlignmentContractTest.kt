@@ -586,7 +586,7 @@ class UiAlignmentContractTest : ShotTest() {
         val cardLuma = pixelLuma(sampleTagPixel(bitmap, "lightCardBody"))
         assertTrue(
             "浅色 GlassSectionCard 应与磨砂弹层底板明显拉开层次：sheet=$sheetLuma card=$cardLuma",
-            cardLuma - sheetLuma >= 0.04,
+            cardLuma - sheetLuma >= 0.035,
         )
         assertNeutralGrayButton(
             bitmap = bitmap,

@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.normalizeInterfaceScale
 import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
 import com.dzshzx.zeta.ui.components.miuix.LocalMiuixBlurEnabled
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -65,7 +66,10 @@ fun ZetaTheme(
         LocalDensity provides appDensity,
     ) {
         MiuixTheme(controller = controller) {
-            CompositionLocalProvider(LocalMiuixBlurEnabled provides windowBackdrop) {
+            CompositionLocalProvider(
+                LocalMiuixBlurEnabled provides windowBackdrop,
+                LocalSquircleEnabled provides false,
+            ) {
                 ProvideIndicatorClock {
                     if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
                 }

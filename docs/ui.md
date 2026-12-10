@@ -5,8 +5,12 @@
 ## 设计与配色判断
 
 - **上游对照**：组件参数以 `compose-miuix-ui/miuix` 源码为准（对照前先 `git pull`）；缺失组件与样式补在 `ui/components/miuix/`。
+- **Miuix 柔光玻璃与圆角**：
+  - 玻璃组件统一经 `ClearGlass` 走 `shading = false` 降采样模糊、`GlassMaterials`（边栏圆钮/胶囊用 `puredThinGlass` 20dp，输入浮岛/状态条/查找栏/弹出菜单用 `popupViewGlass` 60dp，对话框/底部面板用 `dialogGlass` 60dp）与 `GlassEdgeStrokes`，禁止手搓透镜折射着色器（`shading = true`、`blurWithFullBackdrop`）。
+  - 顶栏圆钮在列表停在顶部未滚入顶栏下方（`LocalInGlassTopBar && !LocalGlassBarFloating`）时，经 `clearGlassCapsule` 走静态半透明填充（`restingCapsuleFill()`）+ 边缘光效与投影，保持圆圈外观且零背景模糊采样；滚入内容后再切至实时背景采样柔光模糊；弹窗、面板内子控件通过 `LocalOnGlassPanel` 禁止二次采样。
+  - 主界面 `ZetaTheme` 与悬浮窗一致默认设 `LocalSquircleEnabled = false`，普通卡片与控件统一走纯路径连续圆角，不分配着色器离屏缓冲区；全屏子页进场静止后经 `ProvidePageOcclusion` 挂起底层绘制与 `PageLayerBackdrop` 重录，收起态 `PaneDrawer` 不做后台空转测量与绘制；流式 Markdown `RevealModifier` 按整字素单次裁剪绘制，不用 `saveLayerAlpha`。
 - **配色层级**：成句说明、元信息、可点图标用 `onSurfaceVariantSummary`；较淡的 `onBackgroundVariant` 只用于分组小标题、字段名、占位文字/图标、路径分隔符与输入跳点。状态色仅用于图标、圆点或一两个字的状态词，不把整句染色；整句强调改用 `ListNotice` / `NoticeRow`。
-- **整页滚动不加 `overflowFade`**：仅在有边界的局部滚动区（等宽块、横排胶囊、弹层列表）加 `Modifier.overflowFade`。
+- **仅纵向局部滚动加 `overflowFade`**：横向滚动区（`horizontalScrollOnOverflow`、代码块、公式、宽表格与横向标签栏）直接在视口边界裁切、不加左右边缘渐隐；`Modifier.overflowFade` 仅用于有边界的纵向滚动区（`MonoBlock`、`ChatStrip`、对话框、底部面板、`PromptSheet`、`ResultCard`），纯实底容器传入 `fadeColor` 改走主画布渐变覆盖、跳过 `saveLayer`。
 - **图标选义不选名**：优先用 `MiuixSymbolIcons`（注意 `ExpandMore1` 是全屏四角，向下折角用 `ZetaIcons.ChevronDown`，玻璃顶栏返回用 `MiuixSymbolIcons.ChevronBackward`）；自绘图标放 `ZetaIcons.kt` 并用 `tools/shots Icons` 比对粗细。
 
 ## 设置页信息密度

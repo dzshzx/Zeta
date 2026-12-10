@@ -80,6 +80,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.userBubble
@@ -469,8 +470,8 @@ private fun StreamingAnswerContent(
         contentProvider = contentProvider,
         isStreaming = isStreaming,
         tone = MarkdownTone.Answer,
-        onRevealCompleteChange = onRevealComplete,
         modifier = Modifier.fillMaxWidth(),
+        onRevealCompleteChange = onRevealComplete,
     )
 }
 
@@ -982,6 +983,6 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
             modifier = Modifier.fillMaxWidth(),
         )
     } else {
-        MonoBlock(detail)
+        MonoBlock(detail, containerColor = cardSurfaceColor())
     }
 }

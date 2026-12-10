@@ -61,7 +61,7 @@ fun PageTopBar(
 ) {
     val useCenteredTitle = centeredTitle || titleContent != null
     PageBlurHost(backdrop) {
-        EdgeBarHost {
+        EdgeBarHost(floating = isContentScrolled) {
             PageTopBarLayout(
                 modifier = modifier,
                 useCenteredTitle = useCenteredTitle,

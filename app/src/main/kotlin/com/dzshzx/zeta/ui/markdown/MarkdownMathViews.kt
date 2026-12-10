@@ -315,7 +315,9 @@ private fun MathSource(
     val style = scope.style
     val text = remember(block.source) { AnnotatedString(block.source) }
     val textStyle = remember(style) { codeTextStyle(style.tone, style.secondaryColor) }
-    Box(modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState())) {
+    Box(
+        modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState()),
+    ) {
         MarkdownPlainText(
             text = text,
             key = block.start,

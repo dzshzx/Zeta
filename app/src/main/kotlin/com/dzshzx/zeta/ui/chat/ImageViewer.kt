@@ -133,11 +133,16 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
         MiuixTheme(colors = dark) {
             val pageBackdrop = rememberPageBackdrop()
             AnimatedVisibility(shown, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
-                Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                Box(Modifier.fillMaxSize()) {
                     Box(
-                        Modifier.fillMaxSize().pageBlurSource(pageBackdrop).pointerInput(pager) {
-                            pinchGestures { zooms.getOrPut(pager.currentPage) { ZoomState() } }
-                        },
+                        Modifier.fillMaxSize()
+                            .pageBlurSource(
+                                pageBackdrop,
+                                fallbackColor = MiuixTheme.colorScheme.surface,
+                            )
+                            .pointerInput(pager) {
+                                pinchGestures { zooms.getOrPut(pager.currentPage) { ZoomState() } }
+                            },
                     ) {
                         HorizontalPager(
                             state = pager,

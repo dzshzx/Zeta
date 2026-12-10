@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -64,5 +65,12 @@ class OverflowFadeTest {
         assertTrue(tileOverlapsFade(8192f, 12_000f, extent, startFade = 48f, endFade = 48f))
         assertFalse(tileOverlapsFade(0f, 4096f, extent, startFade = 0f, endFade = 48f))
         assertFalse(tileOverlapsFade(8192f, 12_000f, extent, startFade = 48f, endFade = 0.5f))
+    }
+
+    @Test
+    fun solidFadeBranchOnlyRunsWhenFadeColorSpecified() {
+        assertFalse(shouldUseSolidFadeOverlay(Color.Unspecified))
+        assertTrue(shouldUseSolidFadeOverlay(Color.Black))
+        assertTrue(shouldUseSolidFadeOverlay(Color(0xFFF7F7F7)))
     }
 }

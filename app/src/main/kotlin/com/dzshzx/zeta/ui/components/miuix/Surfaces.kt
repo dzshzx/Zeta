@@ -71,7 +71,11 @@ fun Modifier.cardSurface(
 /** 内嵌块的圆角：比分组卡小一档。 */
 private val NestedBlockCorner = ZetaCorner.Nested
 
-/** 内嵌块的底色：正文色的淡底，放在分组卡上和直接放在底板上都看得出。 */
+/** 内嵌块的合成实底色（以已知实色底板 [backdrop] 为底），供纯实色容器内的 [overflowFade] 跳过 `saveLayer`。 */
+@Composable
+@ReadOnlyComposable
+fun nestedBlockCompositeColor(backdrop: Color): Color = nestedBlockColor().compositeOver(backdrop)
+
 @Composable
 @ReadOnlyComposable
 private fun nestedBlockColor(): Color {
@@ -112,7 +116,7 @@ val ChatPanelShape: Shape = glassOutlineShape(ChatPanelGlassShape)
 val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
 /**
- * 浮在正文或网页上的液态玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：统一走 14dp 高模糊轻雾底与悬浮托影， 无背景图或位于玻璃面板内时退回
+ * 浮在正文或网页上的柔光玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：走 `shading = false` 降采样模糊与官方柔光叠色，无背景图或位于玻璃面板内时退回
  * [floatSurface]。仅用于 [pageBlurSource] 录制范围之外的浮层，放在录制范围内会自采样。
  */
 @Composable
@@ -125,8 +129,9 @@ fun Modifier.glassFloatSurface(
         backdrop = currentGlassBackdrop(),
         shape = shape,
         edgeShape = resolvedOutline,
-        style = ClearGlass.inputStyle(),
-        shadow = ClearGlass.floatingShadow(),
+        material = ClearGlass.floatPanelMaterial(),
+        stroke = ClearGlass.middleStroke(),
+        shadow = ClearGlass.shadow(),
         fallback = { Modifier.floatSurface(resolvedOutline) },
     )
 }

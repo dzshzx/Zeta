@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
@@ -29,29 +30,35 @@ private val StartFadeStops = listOf(Color.Transparent, Color.Black)
 private val EndFadeStops = listOf(Color.Black, Color.Transparent)
 private val LayerPaint = Paint()
 
-/** 内容横向超出时才启用水平滚动并在溢出侧渐隐，未超出时不拦截父级横滑手势。 */
+/** 内容横向超出时启用水平滚动并在视口边界直接裁切（不画左右边缘渐隐），未超出时不拦截父级横滑手势。 */
 @Composable
 fun Modifier.horizontalScrollOnOverflow(scrollState: ScrollState): Modifier {
     val canScroll by
         remember(scrollState) { derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE } }
-    return overflowFade(scrollState, Orientation.Horizontal)
-        .horizontalScroll(scrollState, enabled = canScroll)
+    return horizontalScroll(scrollState, enabled = canScroll)
 }
 
 /**
- * 能滚动的内容在还有东西没露出来的那一头渐隐，提示可以往那边滚，也不让文字被边缘齐刷刷切掉一半。加在 `horizontalScroll`、`verticalScroll`
+ * 有边界的纵向滚动内容在还有东西没露出来的那一头渐隐，提示可以往那边滚。加在 `verticalScroll`
  * 的前面（画在视口上）。内容没超出时什么都不加，也不开离屏图层；滚动位置只在绘制时读，拖动中不重组。渐隐的长度最多 16dp，也不超过视口的 12%， 离那一头不到这么远时按实际距离缩短。
- * 只对当前可见裁剪区按 [MaxOffscreenTilePx] 分片做离屏合成，既不给整块超长内容分配巨型纹理，也在独立 RenderNode 隔断父级裁剪时守住纹理上限。
+ *
+ * - 传入确定实底色 [fadeColor] 时直接主画布单次绘制并叠画 [fadeColor] 边缘渐变，零离屏合成开销；
+ * - 未指定 [fadeColor]（半透明玻璃面板或多色行底容器）时，按 [MaxOffscreenTilePx] 分片做离屏擦淡合成。
  */
-fun Modifier.overflowFade(scrollState: ScrollState, orientation: Orientation): Modifier =
+fun Modifier.overflowFade(
+    scrollState: ScrollState,
+    orientation: Orientation,
+    fadeColor: Color = Color.Unspecified,
+): Modifier =
     this.drawWithCache {
         val clip = android.graphics.Rect()
-        onDrawWithContent { drawOverflowFade(scrollState, orientation, clip) }
+        onDrawWithContent { drawOverflowFade(scrollState, orientation, fadeColor, clip) }
     }
 
 private fun ContentDrawScope.drawOverflowFade(
     scrollState: ScrollState,
     orientation: Orientation,
+    fadeColor: Color,
     clip: android.graphics.Rect,
 ) {
     val maxScroll = scrollState.maxValue
@@ -67,9 +74,43 @@ private fun ContentDrawScope.drawOverflowFade(
         drawContent()
         return
     }
+    if (shouldUseSolidFadeOverlay(fadeColor)) {
+        drawContent()
+        drawSolidEdgeOverlay(orientation, startFade, atStart = true, fadeColor = fadeColor)
+        drawSolidEdgeOverlay(orientation, endFade, atStart = false, fadeColor = fadeColor)
+        return
+    }
     val visible = visibleDrawRect(clip)
     if (visible.width <= 0f || visible.height <= 0f) return
     forEachOffscreenTile(visible) { tile -> drawFadedTile(tile, orientation, startFade, endFade) }
+}
+
+internal fun shouldUseSolidFadeOverlay(fadeColor: Color): Boolean = fadeColor.isSpecified
+
+private fun ContentDrawScope.drawSolidEdgeOverlay(
+    orientation: Orientation,
+    length: Float,
+    atStart: Boolean,
+    fadeColor: Color,
+) {
+    if (length <= 0.5f) return
+    val clear = fadeColor.copy(alpha = 0f)
+    val colors = if (atStart) listOf(fadeColor, clear) else listOf(clear, fadeColor)
+    if (orientation == Orientation.Horizontal) {
+        val from = if (atStart) 0f else size.width - length
+        drawRect(
+            brush = Brush.horizontalGradient(colors, startX = from, endX = from + length),
+            topLeft = Offset(from, 0f),
+            size = Size(length, size.height),
+        )
+    } else {
+        val from = if (atStart) 0f else size.height - length
+        drawRect(
+            brush = Brush.verticalGradient(colors, startY = from, endY = from + length),
+            topLeft = Offset(0f, from),
+            size = Size(size.width, length),
+        )
+    }
 }
 
 /** 当前画布裁剪边界与本节点范围的交集；裁剪区为空时返回 [Rect.Zero] 直接跳过绘制。 */

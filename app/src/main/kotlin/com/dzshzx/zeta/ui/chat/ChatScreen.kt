@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +23,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeMeasureScope
@@ -46,6 +47,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
@@ -110,91 +112,113 @@ fun ChatScreen(
     val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
     // 挂在 Scaffold 外侧：Miuix 弹层（OverlayDialog / BottomSheetOverlayLayout，含计划审批页）
     // 在 Scaffold 的 MiuixPopupHost 内渲染，放内侧会收不到这些会话级上下文。
+    val remoteDirTransition = remember(conversation) { MutableTransitionState(false) }
+    val reloginTransition = remember(conversation) { MutableTransitionState(false) }
+    val remoteDirVisible = flow.overlay is ChatOverlay.RemoteDirPicker
+    val reloginVisible = flow.overlay is ChatOverlay.Relogin
+    remoteDirTransition.targetState = remoteDirVisible
+    reloginTransition.targetState = reloginVisible
+    val overlayOccludesChat =
+        (remoteDirVisible &&
+            remoteDirTransition.currentState &&
+            remoteDirTransition.targetState &&
+            remoteDirTransition.isIdle) ||
+            (reloginVisible &&
+                reloginTransition.currentState &&
+                reloginTransition.targetState &&
+                reloginTransition.isIdle)
     CompositionLocalProvider(
         LocalChatBottomBarHeightPx provides bottomBarHeightPx,
         LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
         LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
     ) {
         Box(Modifier.fillMaxSize()) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = baseSurfaceColor(),
-                contentWindowInsets =
-                    barSafeInsets()
-                        .only(
-                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                        ),
-                topBar = {
-                    val endAction =
-                        remember(conversations, flow) {
-                            {
-                                conversations.endCurrent(
-                                    confirmed = false,
-                                    onConfirm = flow::openEndConfirm,
-                                )
+            ProvidePageOcclusion(occluded = overlayOccludesChat) {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = Color.Transparent,
+                    contentWindowInsets =
+                        barSafeInsets()
+                            .only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                            ),
+                    topBar = {
+                        val endAction =
+                            remember(conversations, flow) {
+                                {
+                                    conversations.endCurrent(
+                                        confirmed = false,
+                                        onConfirm = flow::openEndConfirm,
+                                    )
+                                }
                             }
-                        }
-                    val openArtifactsAction =
-                        remember(onOpenArtifacts, conversation.key) {
-                            { onOpenArtifacts(conversation.key) }
-                        }
-                    ChatTopBar(
-                        backdrop = pageBackdrop,
-                        listState = listState.takeIf { usable },
-                        onOpenPane = onOpenPane,
-                        onNewChat = conversations::startNew,
-                        onEnd = endAction.takeIf { canEnd(usable, conversation) },
-                        onOpenSettings = onOpenSettings,
-                        onFind = find::open.takeIf { usable && conversation.hasItems },
-                        onLaunch = flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
-                        launchActive = conversation.hasLaunchOptions(),
-                        onMcp = flow::openMcp.takeIf { mcpAvailable },
-                        artifactCount = conversation.artifacts.size,
-                        onArtifacts = openArtifactsAction,
-                        onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
-                    ) {
-                        ChatTopBarTitle(conversation = conversation, usable = usable)
-                    }
-                },
-            ) { padding ->
-                PageBlurHost(pageBackdrop) {
-                    Box(Modifier.fillMaxSize()) {
-                        ChatMainContent(
-                            conversation = conversation,
-                            usable = usable,
-                            mcpAvailable = mcpAvailable,
-                            padding = padding,
-                            listState = listState,
-                            find = find,
-                            paneOpen = paneOpen,
-                            flow = flow,
-                            onOpenLogin = onOpenLogin,
-                            onOpenInstall = onOpenInstall,
-                            onOpenRemoteHosts = onOpenRemoteHosts,
+                        val openArtifactsAction =
+                            remember(onOpenArtifacts, conversation.key) {
+                                { onOpenArtifacts(conversation.key) }
+                            }
+                        ChatTopBar(
+                            backdrop = pageBackdrop,
+                            listState = listState.takeIf { usable },
+                            onOpenPane = onOpenPane,
+                            onNewChat = conversations::startNew,
+                            onEnd = endAction.takeIf { canEnd(usable, conversation) },
                             onOpenSettings = onOpenSettings,
-                            onOpenTasks = onOpenTasks,
-                            onOpenSwarm = onOpenSwarm,
-                            onOpenAgentTree = onOpenAgentTree,
-                            onOpenSubagent = onOpenSubagent,
-                            onOpenClaudeConfig = onOpenClaudeConfig,
-                            backToBottom = backToBottom,
-                            pageBackdrop = pageBackdrop,
-                        )
-                        ChatScreenSheets(
-                            conversation = conversation,
-                            paneOpen = paneOpen,
-                            flow = flow,
-                            mcp = mcp,
-                            mcpAvailable = mcpAvailable,
-                            usable = usable,
-                        )
-                        // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
-                        BackToBottomOverlay(usable = usable, state = backToBottom)
+                            onFind = find::open.takeIf { usable && conversation.hasItems },
+                            onLaunch =
+                                flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
+                            launchActive = conversation.hasLaunchOptions(),
+                            onMcp = flow::openMcp.takeIf { mcpAvailable },
+                            artifactCount = conversation.artifacts.size,
+                            onArtifacts = openArtifactsAction,
+                            onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
+                        ) {
+                            ChatTopBarTitle(conversation = conversation, usable = usable)
+                        }
+                    },
+                ) { padding ->
+                    PageBlurHost(pageBackdrop) {
+                        Box(Modifier.fillMaxSize()) {
+                            ChatMainContent(
+                                conversation = conversation,
+                                usable = usable,
+                                mcpAvailable = mcpAvailable,
+                                padding = padding,
+                                listState = listState,
+                                find = find,
+                                paneOpen = paneOpen,
+                                flow = flow,
+                                onOpenLogin = onOpenLogin,
+                                onOpenInstall = onOpenInstall,
+                                onOpenRemoteHosts = onOpenRemoteHosts,
+                                onOpenSettings = onOpenSettings,
+                                onOpenTasks = onOpenTasks,
+                                onOpenSwarm = onOpenSwarm,
+                                onOpenAgentTree = onOpenAgentTree,
+                                onOpenSubagent = onOpenSubagent,
+                                onOpenClaudeConfig = onOpenClaudeConfig,
+                                backToBottom = backToBottom,
+                                pageBackdrop = pageBackdrop,
+                            )
+                            ChatScreenSheets(
+                                conversation = conversation,
+                                paneOpen = paneOpen,
+                                flow = flow,
+                                mcp = mcp,
+                                mcpAvailable = mcpAvailable,
+                                usable = usable,
+                            )
+                            // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
+                            BackToBottomOverlay(usable = usable, state = backToBottom)
+                        }
                     }
                 }
             }
-            ChatRemoteDirPickerOverlay(conversation = conversation, flow = flow)
-            ChatReloginOverlay(conversation = conversation, flow = flow)
+            ChatRemoteDirPickerOverlay(
+                conversation = conversation,
+                flow = flow,
+                state = remoteDirTransition,
+            )
+            ChatReloginOverlay(conversation = conversation, flow = flow, state = reloginTransition)
         }
     }
 }
@@ -253,7 +277,9 @@ private fun ChatMainContent(
         return
     }
     val deviceSettings = LocalDeviceSettings.current
-    Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor())) {
+    Box(
+        Modifier.fillMaxSize().pageBlurSource(pageBackdrop, fallbackColor = baseSurfaceColor()),
+    ) {
         if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
             DisconnectedMessage(conversation.backend, padding)
         } else {
@@ -531,8 +557,7 @@ private fun ChatBlurSourceBox(
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { containerSize = it }
-            .pageBlurSource(backdrop, frozen = blurFrozen)
-            .background(baseSurfaceColor()),
+            .pageBlurSource(backdrop, frozen = blurFrozen, fallbackColor = baseSurfaceColor()),
         content = content,
     )
 }

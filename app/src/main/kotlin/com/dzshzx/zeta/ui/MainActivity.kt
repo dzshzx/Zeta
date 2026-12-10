@@ -46,6 +46,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.pane.SessionReveal
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -281,65 +282,68 @@ internal fun ZetaApp(conversationRequests: Int) {
             pages.open(AppPage.Settings)
     }
     CompositionLocalProvider(LocalIndicatorsActive provides !pages.any) {
-        ConversationSidePaneScaffold(
-            visible = paneOpen,
-            backHandlerEnabled = !pages.any,
-            onOpen = {
-                paneOpen = true
-                sessionList.refresh()
-            },
-            onDismiss = { paneOpen = false },
-            pane = { width, revealed, modifier ->
-                SessionPane(
-                    width = width,
-                    sessions = sessionList.sessions,
-                    currentSessionId = conversations.current.sessionId,
-                    revealed = revealed,
-                    statusOf = sessionList::sessionStatus,
-                    onNewChat = {
-                        conversations.startNew()
-                        paneOpen = false
-                    },
-                    onOpen = {
-                        conversations.open(it)
-                        paneOpen = false
-                    },
-                    onDelete = sessionList::delete,
-                    onRename = sessionList::rename,
-                    onOpenSettings = { pages.open(AppPage.Settings) },
-                    onOpenBackgroundTasks = {
-                        pages.open(AppPage.Tasks(AllConversations))
-                        paneOpen = false
-                    },
-                    backHandlerEnabled = !pages.any,
-                    modifier = modifier,
-                )
-            },
-        ) {
-            ChatScreen(
-                onOpenPane = {
+        ProvidePageOcclusion(occluded = pages.occludesUnderlying) {
+            ConversationSidePaneScaffold(
+                visible = paneOpen,
+                backHandlerEnabled = !pages.any,
+                onOpen = {
                     paneOpen = true
                     sessionList.refresh()
                 },
-                onOpenSettings = { pages.open(AppPage.Settings) },
-                onOpenInstall = { pages.open(AppPage.Install) },
-                onOpenLogin = { pages.open(AppPage.Login(it)) },
-                onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
-                onOpenTasks = { pages.open(AppPage.Tasks(it)) },
-                onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
-                onOpenAgentTree = { pages.open(AppPage.AgentTreeBoard(it)) },
-                onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
-                onOpenSubagent = { conversation, use ->
-                    pages.open(AppPage.Subagent(conversation, use))
-                },
-                paneOpen = paneOpen,
-                onOpenClaudeConfig = { conversation, command ->
-                    val cwd = conversation.cwd.takeIf { command == ClaudeConfigCommand.Permissions }
-                    pages.open(
-                        AppPage.ClaudeConfig(conversation.backend, cwd, conversation.harness),
+                onDismiss = { paneOpen = false },
+                pane = { width, revealed, modifier ->
+                    SessionPane(
+                        width = width,
+                        sessions = sessionList.sessions,
+                        currentSessionId = conversations.current.sessionId,
+                        revealed = revealed,
+                        statusOf = sessionList::sessionStatus,
+                        onNewChat = {
+                            conversations.startNew()
+                            paneOpen = false
+                        },
+                        onOpen = {
+                            conversations.open(it)
+                            paneOpen = false
+                        },
+                        onDelete = sessionList::delete,
+                        onRename = sessionList::rename,
+                        onOpenSettings = { pages.open(AppPage.Settings) },
+                        onOpenBackgroundTasks = {
+                            pages.open(AppPage.Tasks(AllConversations))
+                            paneOpen = false
+                        },
+                        backHandlerEnabled = !pages.any,
+                        modifier = modifier,
                     )
                 },
-            )
+            ) {
+                ChatScreen(
+                    onOpenPane = {
+                        paneOpen = true
+                        sessionList.refresh()
+                    },
+                    onOpenSettings = { pages.open(AppPage.Settings) },
+                    onOpenInstall = { pages.open(AppPage.Install) },
+                    onOpenLogin = { pages.open(AppPage.Login(it)) },
+                    onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
+                    onOpenTasks = { pages.open(AppPage.Tasks(it)) },
+                    onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
+                    onOpenAgentTree = { pages.open(AppPage.AgentTreeBoard(it)) },
+                    onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
+                    onOpenSubagent = { conversation, use ->
+                        pages.open(AppPage.Subagent(conversation, use))
+                    },
+                    paneOpen = paneOpen,
+                    onOpenClaudeConfig = { conversation, command ->
+                        val cwd =
+                            conversation.cwd.takeIf { command == ClaudeConfigCommand.Permissions }
+                        pages.open(
+                            AppPage.ClaudeConfig(conversation.backend, cwd, conversation.harness),
+                        )
+                    },
+                )
+            }
         }
     }
     // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键

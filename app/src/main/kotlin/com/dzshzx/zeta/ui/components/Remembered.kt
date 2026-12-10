@@ -58,8 +58,9 @@ fun rememberNow(): Long {
 @Composable
 fun <T> whileStarted(read: () -> T): T {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val occluded = LocalPageOccluded.current
     val last = remember { LastValue(read()) }
-    if (state.isAtLeast(Lifecycle.State.STARTED)) last.value = read()
+    if (state.isAtLeast(Lifecycle.State.STARTED) && !occluded) last.value = read()
     return last.value
 }
 

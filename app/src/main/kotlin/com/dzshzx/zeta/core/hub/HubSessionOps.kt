@@ -70,12 +70,12 @@ internal constructor(
         sendPresence(away = away, silent = silentState, startIfStopped = !away)
 
     fun setSilent(silent: Boolean) {
+        if (silentState == silent) return
         silentState = silent
         sendPresence(away = !isForeground(), silent = silent, startIfStopped = false)
     }
 
     private fun sendPresence(away: Boolean, silent: Boolean?, startIfStopped: Boolean) {
-        if (!startIfStopped && runtime.binding.running == null) return
         if (runtime.closed.get()) return
         runtime.executeOnControl {
             if (runtime.closed.get()) return@executeOnControl
@@ -84,7 +84,8 @@ internal constructor(
                 else runtime.binding.running
             if (client == null) return@executeOnControl
             val watching = isWatchingLive()
-            runCatching { client.setAway(away = away, watching = watching, silent = silent) }
+            val currentSilent = silent ?: silentState
+            runCatching { client.setAway(away = away, watching = watching, silent = currentSilent) }
                 .onFailure { err ->
                     handleRpcFailure(
                         client,

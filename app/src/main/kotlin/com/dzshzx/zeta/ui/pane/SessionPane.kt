@@ -45,6 +45,7 @@ import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
@@ -88,6 +89,47 @@ fun SessionPane(
     /** 上层没有盖着别的页面时才允许侧栏拦截返回键。 */
     backHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+) {
+    // 抽屉首次拖出或打开前延迟构建会话列表与顶底栏等重子树，同时保持外层占位供布局读取
+    var everActive by rememberSaveable { mutableStateOf(revealed) }
+    if (revealed || !LocalPageOccluded.current) everActive = true
+    if (!everActive) {
+        Box(modifier.width(width).fillMaxSize())
+        return
+    }
+    SessionPaneBody(
+        width = width,
+        sessions = sessions,
+        currentSessionId = currentSessionId,
+        revealed = revealed,
+        statusOf = statusOf,
+        onNewChat = onNewChat,
+        onOpen = onOpen,
+        onDelete = onDelete,
+        onRename = onRename,
+        onOpenSettings = onOpenSettings,
+        onOpenBackgroundTasks = onOpenBackgroundTasks,
+        backHandlerEnabled = backHandlerEnabled,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SessionPaneBody(
+    width: Dp,
+    sessions: List<SessionSummary>,
+    currentSessionId: String?,
+    revealed: Boolean,
+    statusOf: (String) -> SessionStatus?,
+    onNewChat: () -> Unit,
+    onOpen: (SessionSummary) -> Unit,
+    onDelete: (SessionSummary) -> Unit,
+    onRename: (SessionSummary, String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenBackgroundTasks: () -> Unit,
+    backHandlerEnabled: Boolean,
+    modifier: Modifier,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val conversations = LocalConversations.current
@@ -217,7 +259,8 @@ fun SessionPane(
         )
 
     val parentBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
-    val paneBackdrop = rememberPageBackdrop(parent = parentBackdrop)
+    val fadeColor = paneBaseColor()
+    val paneBackdrop = rememberPageBackdrop(parent = parentBackdrop, backgroundColor = fadeColor)
     val interaction = remember { BlurInteractionTracker() }
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
@@ -232,7 +275,6 @@ fun SessionPane(
                 bottomPx = { footerHeightPx },
             )
         }
-    val fadeColor = paneBaseColor()
     val effectiveSearchExpanded = flow.canExpandSearch(revealed)
     val topScrolled = remember(listState) { derivedStateOf { listState.canScrollBackward } }
     val isTopScrolled = remember(topScrolled) { { topScrolled.value } }
