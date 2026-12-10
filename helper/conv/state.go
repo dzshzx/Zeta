@@ -14,7 +14,7 @@ import (
 func (c *Conversation) stateFields() map[string]json.RawMessage {
 	queued := make([]messageView, len(c.queued))
 	for i, m := range c.queued {
-		queued[i] = m.queuedView()
+		queued[i] = m.queuedView(c.canCancelQueued(m))
 	}
 	var recalled *messageView
 	if c.recalled != nil {

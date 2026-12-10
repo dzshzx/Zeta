@@ -560,6 +560,7 @@ fun WorkCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    dynamicTitle: (@Composable () -> String)? = null,
     trailing: (@Composable () -> Unit)? = null,
     collapsed: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -571,7 +572,7 @@ fun WorkCard(
             header = {
                 FoldHeaderRow(
                     icon = icon,
-                    title = title,
+                    title = dynamicTitle?.invoke() ?: title,
                     expanded = expanded,
                     onClick = onToggle,
                     active = active,
@@ -619,16 +620,17 @@ fun WorkGroup(
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
-    val headerText =
-        rememberWorkGroupTitle(
-            expanded = expanded,
-            running = running,
-            toolCount = toolCount,
-            liveThinkingText = liveThinkingText,
-        )
     WorkCard(
         icon = workIcon(running),
-        title = headerText,
+        title = "",
+        dynamicTitle = {
+            rememberWorkGroupTitle(
+                expanded = expanded,
+                running = running,
+                toolCount = toolCount,
+                liveThinkingText = liveThinkingText,
+            )
+        },
         active = running != null,
         expanded = expanded,
         onToggle = { expanded = !expanded },
@@ -690,24 +692,47 @@ private const val THINKING_MIN_LAST_SENTENCE_CODE_POINTS = 16
 /** 从流式或完整思考文本提取适合收起态工作组卡片标题单行预览的最近一句摘要；全为空或仅格式符时返回空串。 */
 internal fun thinkingPreviewLine(text: String): String {
     if (text.isBlank()) return ""
-    val lines = text.lineSequence().mapNotNull(::cleanThinkingPreviewLine).toList()
-    if (lines.isEmpty()) return ""
-    val chosen =
-        if (lines.size >= 2 && lines.last().codePointCount() < THINKING_MIN_LAST_LINE_CODE_POINTS) {
-            lines[lines.lastIndex - 1]
-        } else {
-            lines.last()
+    val chosen = latestThinkingLine(text) ?: return ""
+    return latestThinkingSentence(chosen)
+}
+
+private fun latestThinkingLine(text: String): String? {
+    var latest: String? = null
+    var end = text.length
+    while (end > 0) {
+        val nl = text.lastIndexOf('\n', end - 1)
+        val line = cleanThinkingPreviewLine(text.substring(nl + 1, end))
+        if (line != null) {
+            if (latest != null) return line
+            if (line.codePointCount() >= THINKING_MIN_LAST_LINE_CODE_POINTS) return line
+            latest = line
         }
-    val sentences =
-        chosen.split(ThinkingSentenceSplitRegex).map(String::trim).filter(String::isNotEmpty)
-    if (sentences.isEmpty()) return chosen
-    return if (
-        sentences.size >= 2 &&
-            sentences.last().codePointCount() < THINKING_MIN_LAST_SENTENCE_CODE_POINTS
-    ) {
-        sentences[sentences.lastIndex - 1]
+        if (nl < 0) break
+        end = nl
+    }
+    return latest
+}
+
+private fun latestThinkingSentence(line: String): String {
+    var prev: String? = null
+    var last: String? = null
+    fun push(seg: String) {
+        val trimmed = seg.trim()
+        if (trimmed.isEmpty()) return
+        prev = last
+        last = trimmed
+    }
+    var start = 0
+    for (m in ThinkingSentenceSplitRegex.findAll(line)) {
+        push(line.substring(start, m.range.first))
+        start = m.range.last + 1
+    }
+    if (start <= line.length) push(line.substring(start))
+    val current = last ?: return line
+    return if (prev != null && current.codePointCount() < THINKING_MIN_LAST_SENTENCE_CODE_POINTS) {
+        prev!!
     } else {
-        sentences.last()
+        current
     }
 }
 

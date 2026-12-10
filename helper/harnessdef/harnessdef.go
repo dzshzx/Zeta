@@ -38,6 +38,8 @@ type Caps struct {
 	Fork bool
 	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
 	CarriedUsage bool
+	// StepInjectNonCancellable：回答进行中按单步插入（after_step）提前递入子进程后，等待期间不支持单条撤回/删除
+	StepInjectNonCancellable bool
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -163,7 +165,7 @@ type agy struct{}
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
-	return Caps{Fork: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		Effort:     sessionproto.EffortPerModel,
 		HookToggle: sessionproto.HookTogglePerEntry,
@@ -206,7 +208,7 @@ func (codex) Name() string        { return sessionproto.HarnessCodex }
 func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
-	return Caps{Fork: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
 		InProcessQuota: true, CatalogModels: true,
 		Effort:           sessionproto.EffortPerModel,

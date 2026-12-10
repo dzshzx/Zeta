@@ -143,16 +143,18 @@ func (q *PromptQueue[T]) ReplaceWithClear(clearItem T, emit func(any)) {
 	}
 }
 
-// TakeMatch 找到第一条满足 pred 的排队项并从队列移除返回。
-func (q *PromptQueue[T]) TakeMatch(pred func(T) bool) (T, bool) {
-	idx := slices.IndexFunc(q.items, pred)
-	if idx < 0 {
-		var zero T
-		return zero, false
+// CancelAll 清空全部尚未开始的排队消息，并对所有带 uuid 的项逐条发出 command_lifecycle/cancelled。
+func (q *PromptQueue[T]) CancelAll(emit func(any)) {
+	dropped := q.items
+	q.items = nil
+	if emit == nil {
+		return
 	}
-	item := q.items[idx]
-	q.items = slices.Delete(q.items, idx, idx+1)
-	return item, true
+	for _, item := range dropped {
+		if id := item.PromptUUID(); id != "" {
+			emit(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": "cancelled"})
+		}
+	}
 }
 
 // RegisteredPrompt 是挂在 PromptRegistry 中的一条待确认请求。

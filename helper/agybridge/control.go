@@ -352,7 +352,7 @@ func (b *bridge) restoreDefaultEffort() {
 
 func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	if cancelQueued {
-		b.cancelQueueLocked()
+		b.queue.CancelAll(b.Emit)
 		b.cancelPendingStepSteersLocked()
 		if b.activeTurn != nil {
 			b.activeTurn.interrupted = true
