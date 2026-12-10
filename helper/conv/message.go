@@ -49,7 +49,6 @@ type outgoing struct {
 	item      *transcript.Item
 	waitMode  sessionproto.BusySendMode
 	delivered bool // 是否已写入进程 stdin
-	canCancel bool // 排队期间是否允许单条撤回/删除
 }
 
 func (m *outgoing) sendUUID() string {
@@ -63,8 +62,7 @@ func (m *outgoing) view() messageView {
 	return messageView{UUID: m.uuid, Text: m.text, Images: nonNilSlice(m.images), Files: nonNilSlice(m.files)}
 }
 
-func (m *outgoing) queuedView() messageView {
-	canCancel := m.canCancel
+func (m *outgoing) queuedView(canCancel bool) messageView {
 	return messageView{
 		UUID:      m.uuid,
 		Text:      m.text,

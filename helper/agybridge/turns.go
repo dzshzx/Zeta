@@ -97,18 +97,6 @@ func (b *bridge) flushPendingStepSteersLocked() {
 	b.stepInjectHandedOff = false
 }
 
-func (b *bridge) cancelQueueLocked() {
-	for {
-		q, ok := b.queue.Pop()
-		if !ok {
-			break
-		}
-		if q.UUID != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "cancelled"})
-		}
-	}
-}
-
 func (b *bridge) cancelPendingStepSteersLocked() {
 	for _, q := range b.pendingStepSteers {
 		if q.UUID != "" {

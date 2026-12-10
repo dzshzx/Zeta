@@ -39,7 +39,6 @@ type queuedPrompt struct {
 type queuedSteer struct {
 	q         queuedPrompt
 	sent      bool
-	accepted  bool
 	cancelled bool
 	consumed  bool
 }
@@ -545,7 +544,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	b.cancelPendingPrompts()
 	if cancelQueued {
-		b.cancelQueuedLocked()
+		b.queue.CancelAll(b.Emit)
 		b.cancelPendingSteersLocked(b.activeTurn)
 	}
 	sid := b.SessionID()
@@ -562,19 +561,6 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 		_, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID})
 		b.PostToLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
 	}()
-}
-
-// cancelQueuedLocked 取消 b.queue 中全部尚未开始的排队消息，并逐条发出 command_lifecycle/cancelled。
-func (b *bridge) cancelQueuedLocked() {
-	for {
-		q, ok := b.queue.Pop()
-		if !ok {
-			break
-		}
-		if q.UUID != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "cancelled"})
-		}
-	}
 }
 
 // cancelPendingSteersLocked 取消 t 上所有尚未消费的待注入插话，发出 command_lifecycle/cancelled 并清空列表。
@@ -675,7 +661,6 @@ func (b *bridge) handleSteerReplyLocked(t *turnState, next *queuedSteer, tid str
 		b.scheduleNextLocked()
 		return
 	}
-	next.accepted = true
 	b.pumpSteersLocked(t)
 }
 
@@ -788,15 +773,19 @@ func (b *bridge) scheduleNextLocked() {
 	}
 }
 
-func (b *bridge) releaseTurnLocked(t *turnState) {
-	if b.activeTurn != t {
-		return
-	}
+func (b *bridge) settlePendingSteersLocked(t *turnState) {
 	if t.interrupted {
 		b.cancelPendingSteersLocked(t)
 	} else if len(t.pendingSteers) > 0 {
 		b.fallbackSteersFromLocked(t, t.pendingSteers[0])
 	}
+}
+
+func (b *bridge) releaseTurnLocked(t *turnState) {
+	if b.activeTurn != t {
+		return
+	}
+	b.settlePendingSteersLocked(t)
 	b.activeTurn = nil
 	b.scheduleNextLocked()
 }
@@ -938,11 +927,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	if status == "failed" || status == "interrupted" {
 		b.cancelPendingPrompts()
 	}
-	if t.interrupted {
-		b.cancelPendingSteersLocked(t)
-	} else if len(t.pendingSteers) > 0 {
-		b.fallbackSteersFromLocked(t, t.pendingSteers[0])
-	}
+	b.settlePendingSteersLocked(t)
 
 	subtype := "success"
 	isErr := false

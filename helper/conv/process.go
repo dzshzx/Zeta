@@ -316,7 +316,6 @@ func (c *Conversation) initialized(r controlResponse) {
 	if r.PendingElicitationRequests != nil {
 		c.reconcilePrompts(prompt.KindElicitation, r.PendingElicitationRequests)
 	}
-	c.syncQueuedCancelability()
 	c.changed()
 }
 

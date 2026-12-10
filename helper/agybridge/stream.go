@@ -233,6 +233,12 @@ func (b *bridge) ensureActiveStreamLocked() *turnStream {
 	return b.startOutOfTurnStreamLocked()
 }
 
+func (b *bridge) flushHandedOffStepSteersLocked(ts *turnStream) {
+	if b.stepInjectHandedOff && !ts.hasRunningTool() {
+		b.flushPendingStepSteersLocked()
+	}
+}
+
 func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	var u acpChunkUpdate
 	if json.Unmarshal(raw, &u) != nil || u.Content.Text == "" {
@@ -242,9 +248,7 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if ts == nil {
 		return
 	}
-	if b.stepInjectHandedOff && b.curStream != nil && !b.curStream.hasRunningTool() && len(b.pendingStepSteers) > 0 {
-		b.flushPendingStepSteersLocked()
-	}
+	b.flushHandedOffStepSteersLocked(ts)
 	if kind == "text" {
 		ts.waitingAfterText = true
 	} else {
@@ -284,9 +288,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	if ts == nil {
 		return
 	}
-	if b.stepInjectHandedOff && b.curStream != nil && !b.curStream.hasRunningTool() && len(b.pendingStepSteers) > 0 {
-		b.flushPendingStepSteersLocked()
-	}
+	b.flushHandedOffStepSteersLocked(ts)
 	ts.waitingAfterText = false
 	ts.waitingAfterSwarmWait = false
 	if ts.outOfTurn {

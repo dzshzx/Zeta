@@ -23,13 +23,17 @@ object BusySendModes {
     const val INTERRUPT = "interrupt"
     const val AFTER_TURN = "after_turn"
 
-    fun normalize(raw: String?): String =
+    fun parseOrNull(raw: String?): String? =
         when (raw?.trim()) {
+            AFTER_STEP,
+            "queue" -> AFTER_STEP
             INTERRUPT,
             "steer" -> INTERRUPT
             AFTER_TURN -> AFTER_TURN
-            else -> AFTER_STEP
+            else -> null
         }
+
+    fun normalize(raw: String?): String = parseOrNull(raw) ?: AFTER_STEP
 }
 
 /** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项。 */

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,12 +59,11 @@ fun QueueStrip(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val multiple = queued.size > 1
     LaunchedEffect(multiple) { if (!multiple) expanded = false }
-    val note = if (steering) null else waitNote()?.takeIf { it.isNotBlank() }
 
     ChatStrip(
         modifier = modifier,
         below = {
-            QueueWaitNote(note)
+            QueueWaitNote(steering, waitNote)
             ChatStripList(expanded && multiple, maxHeight = 148.dp) {
                 queued.forEachIndexed { index, message ->
                     ChatStripDivider()
@@ -86,10 +86,14 @@ fun QueueStrip(
 }
 
 @Composable
-private fun QueueWaitNote(note: String?) {
-    if (note == null) return
+private fun QueueWaitNote(steering: Boolean, waitNote: () -> String?) {
+    val note by
+        remember(steering, waitNote) {
+            derivedStateOf { if (steering) null else waitNote()?.takeIf { it.isNotBlank() } }
+        }
+    val text = note ?: return
     Text(
-        text = note,
+        text = text,
         style = MiuixTheme.textStyles.footnote1,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         maxLines = 1,

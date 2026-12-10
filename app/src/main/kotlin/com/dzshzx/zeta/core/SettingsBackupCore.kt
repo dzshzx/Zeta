@@ -456,14 +456,9 @@ object SettingsBackupCore {
 
     private fun busySendMode(v: JsonElement): Checked {
         val text = v.text() ?: return Checked.Bad(Strings.settingsBackupBadText())
-        return when (text) {
-            BusySendModes.AFTER_STEP,
-            "queue" -> Checked.Ok(JsonPrimitive(BusySendModes.AFTER_STEP))
-            BusySendModes.INTERRUPT,
-            "steer" -> Checked.Ok(JsonPrimitive(BusySendModes.INTERRUPT))
-            BusySendModes.AFTER_TURN -> Checked.Ok(JsonPrimitive(BusySendModes.AFTER_TURN))
-            else -> Checked.Bad(Strings.settingsBackupUnknownValue(text.take(40)))
-        }
+        val normalized = BusySendModes.parseOrNull(text)
+        return if (normalized != null) Checked.Ok(JsonPrimitive(normalized))
+        else Checked.Bad(Strings.settingsBackupUnknownValue(text.take(40)))
     }
 
     private fun scale(v: JsonElement): Checked {
