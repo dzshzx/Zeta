@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +76,7 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -86,6 +88,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
@@ -93,8 +96,13 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
+import com.dzshzx.zeta.ui.components.miuix.layoutGeometryFingerprint
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import com.dzshzx.zeta.ui.components.miuix.rememberStaticBlurFrozen
+import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -595,6 +603,21 @@ internal fun ArtifactDocumentPage(
         }
     val listState = rememberLazyListState()
     val verticalScrollState = rememberScrollState()
+    val horizontalScrollState = rememberScrollState()
+    val pageBackdrop = rememberPageBackdrop()
+    val interaction = remember { BlurInteractionTracker() }
+    val usesLazyList = ready?.content?.kind == ArtifactKind.MARKDOWN || wrapLines
+    val blurFrozen =
+        rememberArtifactDocumentBlurFrozen(
+            backdrop = pageBackdrop,
+            interaction = interaction,
+            state = state,
+            wrapLines = wrapLines,
+            usesLazyList = usesLazyList,
+            listState = listState,
+            verticalScrollState = verticalScrollState,
+            horizontalScrollState = horizontalScrollState,
+        )
     val scrolled by
         remember(ready, wrapLines, listState, verticalScrollState) {
             derivedStateOf {
@@ -608,8 +631,11 @@ internal fun ArtifactDocumentPage(
         }
     MiuixPageScaffold(
         title = item.name,
+        modifier = Modifier.trackBlurInteraction(interaction),
         onBack = onBack,
         isContentScrolled = scrolled,
+        pageBackdrop = pageBackdrop,
+        blurFrozen = blurFrozen,
         actions = {
             ArtifactDocumentTopBarMenu(
                 content = ready?.content?.content,
@@ -634,9 +660,59 @@ internal fun ArtifactDocumentPage(
                     )
                 }
             is DocumentState.Ready ->
-                ArtifactDocumentBody(current, scope, wrapLines, listState, verticalScrollState)
+                ArtifactDocumentBody(
+                    state = current,
+                    scope = scope,
+                    wrapLines = wrapLines,
+                    listState = listState,
+                    verticalScrollState = verticalScrollState,
+                    horizontalScrollState = horizontalScrollState,
+                    pageBackdrop = pageBackdrop,
+                )
         }
     }
+}
+
+private data class ArtifactDocumentBlurKey(
+    val windowFocused: Boolean,
+    val state: DocumentState,
+    val wrapLines: Boolean,
+    val layoutFingerprint: Long,
+    val scrollX: Int,
+    val scrollY: Int,
+)
+
+@Composable
+private fun rememberArtifactDocumentBlurFrozen(
+    backdrop: PageLayerBackdrop?,
+    interaction: BlurInteractionTracker,
+    state: DocumentState,
+    wrapLines: Boolean,
+    usesLazyList: Boolean,
+    listState: LazyListState,
+    verticalScrollState: ScrollState,
+    horizontalScrollState: ScrollState,
+): Boolean {
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    return rememberStaticBlurFrozen(
+        backdrop = backdrop,
+        interaction = interaction,
+        blocked = {
+            if (usesLazyList) listState.isScrollInProgress
+            else verticalScrollState.isScrollInProgress || horizontalScrollState.isScrollInProgress
+        },
+        extraKey = {
+            ArtifactDocumentBlurKey(
+                windowFocused = windowFocused,
+                state = state,
+                wrapLines = wrapLines,
+                layoutFingerprint =
+                    if (usesLazyList) layoutGeometryFingerprint(listState.layoutInfo) else 0L,
+                scrollX = if (usesLazyList) 0 else horizontalScrollState.value,
+                scrollY = if (usesLazyList) 0 else verticalScrollState.value,
+            )
+        },
+    )
 }
 
 @Composable
@@ -646,6 +722,8 @@ private fun ArtifactDocumentBody(
     wrapLines: Boolean,
     listState: LazyListState,
     verticalScrollState: ScrollState,
+    horizontalScrollState: ScrollState,
+    pageBackdrop: PageLayerBackdrop?,
 ) {
     val padding = documentPadding(scope.contentPadding)
     val truncated =
@@ -660,7 +738,9 @@ private fun ArtifactDocumentBody(
         LazyStaticMarkdown(
             content = body,
             tone = MarkdownTone.Answer,
-            modifier = Modifier.miuixPageScroll(),
+            modifier =
+                Modifier.miuixPageScroll()
+                    .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
             contentPadding = padding,
             wrapCode = wrapLines,
             listState = listState,
@@ -668,13 +748,15 @@ private fun ArtifactDocumentBody(
         return
     }
     ArtifactPlainTextBody(
-        state.lines,
-        truncated,
-        scope,
-        padding,
-        wrapLines,
-        listState,
-        verticalScrollState,
+        lines = state.lines,
+        truncated = truncated,
+        scope = scope,
+        padding = padding,
+        wrapLines = wrapLines,
+        listState = listState,
+        verticalScrollState = verticalScrollState,
+        horizontalScrollState = horizontalScrollState,
+        pageBackdrop = pageBackdrop,
     )
 }
 
@@ -687,6 +769,8 @@ private fun ArtifactPlainTextBody(
     wrapLines: Boolean,
     listState: LazyListState,
     verticalScrollState: ScrollState,
+    horizontalScrollState: ScrollState,
+    pageBackdrop: PageLayerBackdrop?,
 ) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
@@ -694,7 +778,9 @@ private fun ArtifactPlainTextBody(
     if (wrapLines) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.miuixPageScroll(),
+            modifier =
+                Modifier.miuixPageScroll()
+                    .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
             contentPadding = padding,
         ) {
             items(lines) { chunk -> Text(text = chunk, style = mono, color = colors.onBackground) }
@@ -716,7 +802,7 @@ private fun ArtifactPlainTextBody(
             modifier =
                 Modifier.fillMaxSize()
                     .verticalScroll(verticalScrollState)
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(horizontalScrollState),
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                 lines.forEach { chunk ->

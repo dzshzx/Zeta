@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
+import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
@@ -106,7 +107,15 @@ fun SubagentScreen(
     }
     val models = deviceSettings.modelChoices(conversation.backend, conversation.harness)
     val context = LocalContext.current
-    val log = whileStarted { conversation.subagent(toolUseId) } ?: ConvSubagent(toolUseId)
+    val log = whileStarted { conversation.subagentListView(toolUseId) } ?: ConvSubagent(toolUseId)
+    val liveThinkingText =
+        remember(conversation, toolUseId) {
+            { workId: String, step: ThinkingStep ->
+                conversation.liveSubagentThinkingText(toolUseId, workId, step.id, step.text)
+            }
+        }
+    val liveBlurItems =
+        remember(conversation, toolUseId) { { conversation.subagent(toolUseId)?.items } }
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
@@ -148,6 +157,8 @@ fun SubagentScreen(
                 onOpenConversation?.let { open ->
                     SubagentOwner(conversation.label()) { open(conversation.openKey) }
                 },
+            liveThinkingText = liveThinkingText,
+            liveBlurItems = liveBlurItems,
         )
     }
     // 它自己又派的子代理：记录在同一个会话的目录里，照样看
@@ -177,12 +188,17 @@ fun SubagentPage(
     modelName: (String) -> String = { it },
     /** 记录读不出来时重读一遍。 */
     onRetry: (() -> Unit)? = null,
+    /** 按工作组与思考步骤实时读取未过滤正文，仅在对应思考行展开时订阅。 */
+    liveThinkingText: ((String, ThinkingStep) -> String)? = null,
+    /** 存在已展开思考行时供页面毛玻璃冻结状态监听的实时条目流。 */
+    liveBlurItems: (() -> List<ChatItem>?)? = null,
 ) {
     var confirmStop by remember { mutableStateOf(false) }
     // 核心的第一份还没推到时，指令先用任务清单里的那份
     val prompt = log.prompt.ifEmpty { task?.task?.command }
     val listState = rememberLazyListState()
     val markdownCache = remember { StreamingMarkdownStateCache() }
+    val expandedThinking = remember { ExpandedWorkTracker() }
     // 一开始停在概要上；拉到底以后跟着新步骤走，往上翻就不跟了
     val follow = rememberFollowBottom(listState, following = false)
     // 子代理还在跑时步骤随时变；界面看不见时这一页不跟着重组、测量
@@ -195,6 +211,9 @@ fun SubagentPage(
             onBack = onBack,
             listState = listState,
             listModifier = Modifier.followBottom(follow, listState),
+            blurExtraKey = {
+                if (expandedThinking.hasAnyExpanded) liveBlurItems?.invoke() else null
+            },
             dialogs = {
                 SubagentStopDialog(task, confirmStop) { confirmStop = false }
             },
@@ -213,7 +232,15 @@ fun SubagentPage(
                     collapsible = true,
                 )
             }
-            subagentStepsContent(log, items, markdownCache, onOpenSubagent, onRetry)
+            subagentStepsContent(
+                log = log,
+                items = items,
+                markdownCache = markdownCache,
+                onOpenSubagent = onOpenSubagent,
+                onRetry = onRetry,
+                expandedThinking = expandedThinking,
+                liveThinkingText = liveThinkingText,
+            )
         }
     }
 }
@@ -247,6 +274,8 @@ private fun LazyListScope.subagentStepsContent(
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
     onRetry: (() -> Unit)?,
+    expandedThinking: ExpandedWorkTracker,
+    liveThinkingText: ((String, ThinkingStep) -> String)?,
 ) {
     item(key = "steps-title") { SmallTitle(text = Strings.chatSteps()) }
     if (log.skipped > 0) {
@@ -271,7 +300,15 @@ private fun LazyListScope.subagentStepsContent(
         contentType = { _, item -> item::class },
     ) { index, item ->
         // 和聊天页一样直接排在底板上：工作组自己是分组卡，再套一层卡片就超过两层了
-        SubagentStep(index, count, item, markdownCache, onOpenSubagent)
+        SubagentStep(
+            index = index,
+            count = count,
+            item = item,
+            markdownCache = markdownCache,
+            onOpenSubagent = onOpenSubagent,
+            expandedThinking = expandedThinking,
+            liveThinkingText = liveThinkingText,
+        )
     }
     if (tail) {
         item(key = "working") {
@@ -395,17 +432,31 @@ private fun SubagentStep(
     item: ChatItem,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
+    expandedThinking: ExpandedWorkTracker,
+    liveThinkingText: ((String, ThinkingStep) -> String)?,
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))
     when (item) {
         is AnswerItem -> AnswerBlock(item, markdownCache)
         is ThoughtItem -> ThoughtBlock(item, markdownCache)
-        is WorkItem ->
+        is WorkItem -> {
+            val stepLiveText = liveThinkingText?.let { reader ->
+                remember(reader, item.id) { { step: ThinkingStep -> reader(item.id, step) } }
+            }
+            val onThinkingExpanded =
+                remember(expandedThinking, item.id) {
+                    { stepId: String, open: Boolean ->
+                        expandedThinking.setExpanded("${item.id}:$stepId", open)
+                    }
+                }
             WorkGroup(
                 item,
                 expandedByDefault = true,
                 onOpenSubagent = onOpenSubagent,
+                liveThinkingText = stepLiveText,
+                onThinkingExpandedChange = onThinkingExpanded,
             )
+        }
         // 之后续派给它的消息
         is UserItem -> UserBubble(item)
         is NoticeItem -> NoticeRow(item)
