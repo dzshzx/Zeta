@@ -604,7 +604,7 @@ class ConversationReducerTest {
         assertNotSame("首次出现非空白思考应更新 listItems", afterBlank, afterFirstNonBlank)
         assertEquals("先想", ((conv.items[1] as WorkItem).steps.single() as ThinkingStep).text)
 
-        // 后续连续思考正文追加时 listItems 保持同一引用，而 items 与 liveWorkSteps 保持最新正文
+        // 后续连续思考正文追加时 listItems 保持同一引用，而 items 与 liveThinkingText 保持最新正文
         appendThinking(3L, "一步")
         assertSame(afterFirstNonBlank, conv.listItems)
         appendThinking(4L, "，再算")
@@ -617,7 +617,7 @@ class ConversationReducerTest {
         )
         assertEquals(
             "先想一步，再算一下",
-            (conv.liveWorkSteps(conv.listItems[1] as WorkItem).single() as ThinkingStep).text,
+            conv.liveThinkingText("w1", "t1", fallback = ""),
         )
 
         // 思考结束（running 翻转与耗时写入）时立即同步进 listItems
@@ -657,6 +657,46 @@ class ConversationReducerTest {
         assertFalse(finishedStep.running)
         assertEquals(4, finishedStep.seconds)
         assertEquals("先想一步，再算一下", finishedStep.text)
+
+        // 已结束的 ThinkingStep 若因重连或历史重同步补全正文，不得被 listItems 吞掉
+        val afterFinish = conv.listItems
+        assertTrue(
+            conv.applyHubProjection(
+                chatState(
+                    busy = false,
+                    items =
+                        listOf(
+                            ItemsChange(
+                                full = true,
+                                at = 0,
+                                remove = 0,
+                                items =
+                                    listOf(
+                                        UserItem("u1", "你好"),
+                                        WorkItem(
+                                            "w1",
+                                            listOf(
+                                                ThinkingStep(
+                                                    "t1",
+                                                    "先想一步，再算一下（历史补全）",
+                                                    running = false,
+                                                    seconds = 4,
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                            ),
+                        ),
+                ),
+                seq = 7L,
+                full = true,
+            ),
+        )
+        assertNotSame("已结束的 ThinkingStep 正文更新必须同步进 listItems", afterFinish, conv.listItems)
+        assertEquals(
+            "先想一步，再算一下（历史补全）",
+            ((conv.listItems[1] as WorkItem).steps.single() as ThinkingStep).text,
+        )
     }
 
     @Test

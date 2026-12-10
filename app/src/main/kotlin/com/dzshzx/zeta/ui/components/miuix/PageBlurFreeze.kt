@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -17,8 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -179,6 +182,36 @@ internal fun rememberStaticBlurFrozen(
     return frozen
 }
 
+/** 支持在 `LazyListState` 与单/双向 `ScrollState` 间切换的页面共用冻结位置键。 */
+internal data class ScrollableBlurPositionKey(
+    val layoutFingerprint: Long,
+    val scrollX: Int,
+    val scrollY: Int,
+)
+
+/** 判断当前活跃滚动容器是否正在滚动（用于阻断页面毛玻璃静止冻结）。 */
+internal fun scrollableBlurBlocked(
+    usesLazyList: Boolean,
+    listState: LazyListState,
+    verticalScroll: ScrollState,
+    horizontalScroll: ScrollState? = null,
+): Boolean =
+    if (usesLazyList) listState.isScrollInProgress
+    else verticalScroll.isScrollInProgress || horizontalScroll?.isScrollInProgress == true
+
+/** 读取当前活跃滚动容器的位置指纹或偏移量（用于静止冻结状态机探测滚动变化）。 */
+internal fun scrollableBlurPositionKey(
+    usesLazyList: Boolean,
+    listState: LazyListState,
+    verticalScroll: ScrollState,
+    horizontalScroll: ScrollState? = null,
+): ScrollableBlurPositionKey =
+    if (usesLazyList) {
+        ScrollableBlurPositionKey(layoutGeometryFingerprint(listState.layoutInfo), 0, 0)
+    } else {
+        ScrollableBlurPositionKey(0L, horizontalScroll?.value ?: 0, verticalScroll.value)
+    }
+
 /**
  * 列表布局或滚动位置发生变化时在绘制前立刻失效静止冻结的离屏录制，避免折叠展开或滚动首帧先画出一帧旧毛玻璃。
  * 空闲态仅发生重绘（如跳点/呼吸）不改布局几何，不触发失效，保持静止冻结省电语义；活跃非冻结态跳过失效调用。
@@ -188,8 +221,12 @@ internal fun Modifier.invalidateBackdropOnLayoutChange(
     listState: LazyListState,
 ): Modifier = backdrop?.let { this then BackdropLayoutInvalidateElement(it, listState) } ?: this
 
+/** 默认读取当前 [LocalPageBackdrop] 的重载，供 [MiuixPageScaffold] 子树直接挂载而无需层层透传 backdrop。 */
+internal fun Modifier.invalidateBackdropOnLayoutChange(listState: LazyListState): Modifier =
+    this then BackdropLayoutInvalidateElement(backdrop = null, listState = listState)
+
 private data class BackdropLayoutInvalidateElement(
-    private val backdrop: PageLayerBackdrop,
+    private val backdrop: PageLayerBackdrop?,
     private val listState: LazyListState,
 ) : ModifierNodeElement<BackdropLayoutInvalidateNode>() {
     override fun create(): BackdropLayoutInvalidateNode =
@@ -205,17 +242,31 @@ private data class BackdropLayoutInvalidateElement(
 }
 
 private class BackdropLayoutInvalidateNode(
-    private var backdrop: PageLayerBackdrop,
+    private var explicitBackdrop: PageLayerBackdrop?,
     private var listState: LazyListState,
-) : Modifier.Node(), GlobalPositionAwareModifierNode {
+) : Modifier.Node(), GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
+    private var resolvedBackdrop: PageLayerBackdrop? = explicitBackdrop
     private var hasFingerprint = false
     private var lastFingerprint = 0L
 
-    fun updateTarget(newBackdrop: PageLayerBackdrop, newListState: LazyListState) {
-        val targetChanged = backdrop !== newBackdrop || listState !== newListState
-        backdrop = newBackdrop
+    private fun activeBackdrop(): PageLayerBackdrop? {
+        val current =
+            explicitBackdrop
+                ?: if (isAttached) currentValueOf(LocalPageBackdrop) as? PageLayerBackdrop else null
+        if (current !== resolvedBackdrop) {
+            resolvedBackdrop = current
+            hasFingerprint = false
+            lastFingerprint = 0L
+        }
+        return current
+    }
+
+    fun updateTarget(newBackdrop: PageLayerBackdrop?, newListState: LazyListState) {
+        val targetChanged = explicitBackdrop !== newBackdrop || listState !== newListState
+        explicitBackdrop = newBackdrop
         listState = newListState
         if (targetChanged) {
+            resolvedBackdrop = newBackdrop
             hasFingerprint = false
             lastFingerprint = 0L
         }
@@ -223,6 +274,7 @@ private class BackdropLayoutInvalidateNode(
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (!coordinates.isAttached) return
+        val backdrop = activeBackdrop() ?: return
         val current = layoutGeometryFingerprint(listState.layoutInfo)
         val shouldInvalidate = !hasFingerprint || current != lastFingerprint
         hasFingerprint = true
@@ -233,9 +285,11 @@ private class BackdropLayoutInvalidateNode(
     }
 
     override fun onDetach() {
-        if (backdrop.isFrozen && backdrop.hasRecorded) {
+        val backdrop = resolvedBackdrop
+        if (backdrop != null && backdrop.isFrozen && backdrop.hasRecorded) {
             backdrop.invalidateRecording()
         }
+        resolvedBackdrop = null
         hasFingerprint = false
         lastFingerprint = 0L
     }

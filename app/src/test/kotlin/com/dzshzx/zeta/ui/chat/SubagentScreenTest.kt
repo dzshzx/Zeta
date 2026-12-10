@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitCore
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -196,11 +197,18 @@ class SubagentScreenTest : ShotTest() {
 
         // 展开思考行后直接读到实时全文，且后续增量实时刷新展示
         compose.onAllNodesWithText(Strings.chatThinking())[1].performClick()
-        compose.waitForIdle()
+        awaitMain {
+            compose.waitForIdle()
+            compose.onAllNodesWithText("开始思考，继续分析渲染路径").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("开始思考，继续分析渲染路径").assertExists()
 
         pushThinking("开始思考，继续分析渲染路径并收敛", running = true)
         assertSame("展开态实时读取期间列表过滤视图仍保持隔离", firstView, conversation.subagentListView("agent-1"))
+        awaitMain {
+            compose.waitForIdle()
+            compose.onAllNodesWithText("开始思考，继续分析渲染路径并收敛").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("开始思考，继续分析渲染路径并收敛").assertExists()
 
         // 思考结束后状态翻转必须立刻更新列表视图

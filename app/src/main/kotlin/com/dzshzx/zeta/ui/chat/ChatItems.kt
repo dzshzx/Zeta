@@ -23,8 +23,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -81,6 +83,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.userBubble
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
@@ -584,6 +587,19 @@ fun WorkCard(
     }
 }
 
+/** 追踪当前页面是否存在已展开且仍在流式运行中的 [ThinkingStep] 行，供聊天页与子代理页按需解冻页面毛玻璃。 */
+@Stable
+internal class ExpandedThinkingTracker {
+    private val expandedStepIds = mutableStateMapOf<String, Boolean>()
+
+    val hasAnyExpanded: Boolean
+        get() = expandedStepIds.isNotEmpty()
+
+    fun setExpanded(stepKey: String, expanded: Boolean) {
+        if (expanded) expandedStepIds[stepKey] = true else expandedStepIds.remove(stepKey)
+    }
+}
+
 /**
  * 一组连续的思考与工具调用：默认折叠成一行摘要，点开是逐步的时间线（[expandedByDefault] 时一开始就展开）。 给了 [onOpenSubagent]
  * 时，发起子代理的那一步点了进子代理查看页（参数是那一步的 tool_use id）。
@@ -596,19 +612,10 @@ fun WorkGroup(
     onOpenSubagent: ((String) -> Unit)? = null,
     /** 卡片左右离页面边的距离：默认取 [LocalChatItemInsets]，聊天页 20dp，子代理页 12dp。 */
     inset: Dp = LocalChatItemInsets.current.card,
-    liveSteps: (() -> List<WorkStep>)? = null,
-    onExpandedChange: ((Boolean) -> Unit)? = null,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
     onThinkingExpandedChange: ((String, Boolean) -> Unit)? = null,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
-    if (expanded && onExpandedChange != null) {
-        val latestOnExpandedChange by rememberUpdatedState(onExpandedChange)
-        DisposableEffect(item.id) {
-            latestOnExpandedChange(true)
-            onDispose { latestOnExpandedChange(false) }
-        }
-    }
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
     val runningTool = running as? ToolStep
@@ -630,11 +637,10 @@ fun WorkGroup(
         // 折叠着也直接露出改了哪些文件
         collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },
     ) {
-        val steps = liveSteps?.invoke() ?: item.steps
         Column {
             WorkCardDivider()
             Spacer(Modifier.height(4.dp))
-            steps.forEach { step ->
+            item.steps.forEach { step ->
                 WorkStepRow(
                     step = step,
                     onOpenSubagent = onOpenSubagent,
@@ -691,11 +697,12 @@ private fun TrackThinkingStepExpanded(
     expanded: Boolean,
     onThinkingExpandedChange: ((String, Boolean) -> Unit)?,
 ) {
-    if (step !is ThinkingStep || !expanded || onThinkingExpandedChange == null) return
-    val latestOnChange by rememberUpdatedState(onThinkingExpandedChange)
-    DisposableEffect(step.id) {
-        latestOnChange(step.id, true)
-        onDispose { latestOnChange(step.id, false) }
+    if (step !is ThinkingStep || !expanded || !step.running || onThinkingExpandedChange == null) {
+        return
+    }
+    DisposableEffect(step.id, onThinkingExpandedChange) {
+        onThinkingExpandedChange(step.id, true)
+        onDispose { onThinkingExpandedChange(step.id, false) }
     }
 }
 
@@ -707,7 +714,11 @@ private fun rememberWorkStepDetail(
 ): String =
     when (step) {
         is ThinkingStep ->
-            if (expanded && liveThinkingText != null) liveThinkingText(step) else step.text
+            if (expanded && step.running && liveThinkingText != null) {
+                whileStarted { liveThinkingText(step) }
+            } else {
+                step.text
+            }
         // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
         is ToolStep -> {
             val presented = rememberToolDetail(step, load = expanded)
