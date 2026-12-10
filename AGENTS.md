@@ -49,3 +49,12 @@
 - 应用进程无法直接给 `su` 子进程发信号（uid 不同），必须通过 root 结束（`RootExec.kill`）。
 - Compose 在界面退到后台后仍会重组，流式高频状态须通过 `whileStarted`（`ui/components/Remembered.kt`）订阅。
 - Kotlin 在 `VirtualDisplay.() -> Unit` 等带接收者的 lambda 中裸写 `surface` 会解析为 `VirtualDisplay.getSurface()`，而非外层字段。
+
+## 规则与强制执行
+
+| 规则 | 强制执行位置 |
+|---|---|
+| 禁止手工写入或覆盖设备端 `~/.cache/<zeta\|zeta-dev>/bin/zeta-helper*` 与 `zeta-phone-use`；须经正式发版（`rollout release Zeta`）或测试版装机（`tools/install.sh`）由客户端 `Program.Ensure` 部署 | `dotfiles/programs/internal/hooks/worktreeguard/zetahelper.go`（三端 `PreToolUse` 钩子 `agent-hooks worktree-guard`）与 `client/hostlink/program.go` |
+| 禁止跨目录反向依赖及 `windows/` 直连 CLI 协议包 | `scripts/check.sh`（`check_main_deps`、`check_desktop_no_cli_protocol`） |
+| 禁止在仓内引入 Python 脚本、禁用 `--resume-session-at` 等源码约束 | `scripts/check.sh`、`scripts/source-rules.sh` |
+| Go/Kotlin 认知复杂度上限与格式化/多语言表一致性 | `scripts/check.sh`（`gate_gocognit`、`format.sh`、`mygo i18n check`） |
