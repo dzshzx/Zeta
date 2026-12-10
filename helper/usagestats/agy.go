@@ -11,7 +11,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-const agyDefaultAccount = acctlog.ToolAgy
+const (
+	agyDefaultAccount           = acctlog.ToolAgy
+	agyWorkerModelRepairMetaKey = "agy_worker_model_repaired"
+)
 
 var (
 	agyPrimary   = newBuiltInToolSource(acctlog.ToolAgy, agyDefaultAccount, true, nil)
@@ -53,6 +56,10 @@ type agyPendingFile struct {
 }
 
 func syncAgyFiles(ctx *Context, root string, paths []string, attrib *toolAttribution, addedBySource map[string]int, stats *SyncStats) error {
+	needMarkRepaired, err := resetAgyOrchestratorFilesOnce(ctx)
+	if err != nil {
+		return err
+	}
 	states, err := loadToolFileStates(ctx.DB, agyPrimary.name)
 	if err != nil {
 		return err
@@ -96,7 +103,56 @@ func syncAgyFiles(ctx *Context, root string, paths []string, attrib *toolAttribu
 			}
 		}
 	}
+	if needMarkRepaired {
+		return ctx.DB.setMeta(agyWorkerModelRepairMetaKey, "1")
+	}
 	return nil
+}
+
+// resetAgyOrchestratorFilesOnce 首次升级时重置含 Orchestrator 记录的本机会话游标，
+// 以便把先前归并到规划器下的内部执行器步骤按原始模型原地重算。
+func resetAgyOrchestratorFilesOnce(ctx *Context) (bool, error) {
+	if v, err := ctx.DB.meta(agyWorkerModelRepairMetaKey); err != nil || v != nil {
+		return false, err
+	}
+	rows, err := ctx.DB.Query(
+		"SELECT DISTINCT ukey FROM events WHERE tool=? AND origin IS NULL AND model LIKE 'gemini-pro-orchestrator%'",
+		acctlog.ToolAgy,
+	)
+	if err != nil {
+		return false, err
+	}
+	seen := map[string]bool{}
+	for _, r := range rows {
+		sid := agySessionIDFromUkey(r.Str("ukey"))
+		if sid == "" || seen[sid] {
+			continue
+		}
+		seen[sid] = true
+		if _, err := ctx.DB.Exec("DELETE FROM files WHERE source=? AND name=?", agyPrimary.name, sid+"/transcript.jsonl"); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func agySessionIDFromUkey(ukey string) string {
+	rest, ok := strings.CutPrefix(ukey, "agy:")
+	if !ok {
+		return ""
+	}
+	sid, _, ok := strings.Cut(rest, ":")
+	if !ok {
+		return ""
+	}
+	return sid
+}
+
+func agyStepBillingModel(step agystore.StepUsage) string {
+	if step.IsWorkerModel && step.RawModel != "" {
+		return step.RawModel
+	}
+	return step.Model
 }
 
 func agySessionIDFromKey(key string) string {
@@ -134,7 +190,8 @@ func ingestAgyStep(ctx *Context, attrib *toolAttribution, graph *agystore.Sessio
 	} else {
 		dst = toolSource(acctlog.ToolAgy, acct)
 	}
-	pool := usage.PoolOf(acctlog.ToolAgy, step.Model, "standard")
+	billingModel := agyStepBillingModel(step)
+	pool := usage.PoolOf(acctlog.ToolAgy, billingModel, "standard")
 	file := step.File
 	if parentID != "" && rootID != "" && rootID != step.SessionID {
 		file = rootID + "/subagents/" + step.SessionID
@@ -144,8 +201,8 @@ func ingestAgyStep(ctx *Context, attrib *toolAttribution, graph *agystore.Sessio
 		ukey = "agy:" + ukey
 	}
 	var model *string
-	if step.Model != "" {
-		model = strp(step.Model)
+	if billingModel != "" {
+		model = strp(billingModel)
 	}
 	var effort *string
 	if step.Effort != "" {

@@ -36,4 +36,4 @@
 
 ### 实测依据
 
-- 在干净无杂波窗口内按连续 `remaining_fraction` 成对实测：`Neon` 对照一致（约 `0.0417` 百分点/美元），定为基准 `×1`；`Hydrogen`（含 `hydrogen-tiered`）实测同为 `×1`；`flash-worker` 暂缺独立实测，按 Hydrogen 基础单价与 `×1` 计；`Carbon`（含 `Orchestrator (Carbon)`）自 `2026-12-01` 起调整为 `×3`（`2026-11-30` 及之前按 `×1.5`）。
+- 在干净无杂波窗口内按连续 `remaining_fraction` 成对实测：`Neon` 对照一致（约 `0.0417` 百分点/美元），定为基准 `×1`；`Hydrogen`（含 `hydrogen-tiered`）实测同为 `×1`；`flash-worker`（`gemini-flash-worker-agy`）在 Orchestrator 连续 4 小时窗口（48 个读数区间、合计扣额 `20.58%`）内实测与 Hydrogen `×1` 一致（约 `0.95×`），独立按 Hydrogen 基础单价与 `×1` 计价，不并入规划器；`Carbon`（含 `Orchestrator (Carbon)` 规划步骤）自 `2026-12-01` 起调整为 `×3`（`2026-11-30` 及之前按 `×1.5`）。
