@@ -528,3 +528,222 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 		t.Fatalf("inspectChildRollout(will_retry) = %+v, want neither failed nor finished", retryOnlyMeta)
 	}
 }
+
+func appendRolloutLines(t *testing.T, path string, mtime time.Time, lines []string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, werr := f.WriteString(strings.Join(lines, "\n") + "\n")
+	cerr := f.Close()
+	if werr != nil {
+		t.Fatal(werr)
+	}
+	if cerr != nil {
+		t.Fatal(cerr)
+	}
+	if !mtime.IsZero() {
+		_ = os.Chtimes(path, mtime, mtime)
+	}
+}
+
+func TestAgentTreeMissingRolloutParentTerminalAndReopen(t *testing.T) {
+	home := t.TempDir()
+	codexDir := Dir(home)
+	rootID := "019c6666-0000-7000-8000-000000000001"
+	doneWaitID := "019c6666-0000-7000-8000-000000000002"
+	doneNotifID := "019c6666-0000-7000-8000-000000000003"
+	errWaitID := "019c6666-0000-7000-8000-000000000004"
+	stopNotifID := "019c6666-0000-7000-8000-000000000005"
+	notFoundID := "019c6666-0000-7000-8000-000000000006"
+	stillRunID := "019c6666-0000-7000-8000-000000000007"
+
+	// 1. 刚派生且缺失子代理 rollout（sc == nil）：wait_agent 超时或返回 running 不算终态，全部保持 AgentNodeRunning
+	rootPath := writeRollout(t, codexDir, "09", rootID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-09T01:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"run workers"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-09T01:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"sp1","name":"spawn_agent","arguments":"{\"nickname\":\"WaitDone\",\"prompt\":\"p1\"}"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-09T01:00:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sp1","output":"{\"agent_id\":\"` + doneWaitID + `\"}"}}`,
+		`{"ordinal":4,"timestamp":"2026-12-09T01:00:02Z","type":"response_item","payload":{"type":"function_call","call_id":"sp2","name":"spawn_agent","arguments":"{\"nickname\":\"NotifDone\",\"prompt\":\"p2\"}"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-09T01:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sp2","output":"{\"agent_id\":\"` + doneNotifID + `\"}"}}`,
+		`{"ordinal":6,"timestamp":"2026-12-09T01:00:03Z","type":"response_item","payload":{"type":"function_call","call_id":"sp3","name":"spawn_agent","arguments":"{\"nickname\":\"WaitErr\",\"prompt\":\"p3\"}"}}`,
+		`{"ordinal":7,"timestamp":"2026-12-09T01:00:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sp3","output":"{\"agent_id\":\"` + errWaitID + `\"}"}}`,
+		`{"ordinal":8,"timestamp":"2026-12-09T01:00:04Z","type":"response_item","payload":{"type":"function_call","call_id":"sp4","name":"spawn_agent","arguments":"{\"nickname\":\"NotifStop\",\"prompt\":\"p4\"}"}}`,
+		`{"ordinal":9,"timestamp":"2026-12-09T01:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sp4","output":"{\"agent_id\":\"` + stopNotifID + `\"}"}}`,
+		`{"ordinal":10,"timestamp":"2026-12-09T01:00:05Z","type":"response_item","payload":{"type":"function_call","call_id":"sp5","name":"spawn_agent","arguments":"{\"nickname\":\"WaitMissing\",\"prompt\":\"p5\"}"}}`,
+		`{"ordinal":11,"timestamp":"2026-12-09T01:00:05Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sp5","output":"{\"agent_id\":\"` + notFoundID + `\"}"}}`,
+		`{"ordinal":12,"timestamp":"2026-12-09T01:00:06Z","type":"response_item","payload":{"type":"function_call","call_id":"sp6","name":"spawn_agent","arguments":"{\"nickname\":\"StillRun\",\"prompt\":\"p6\"}"}}`,
+		`{"ordinal":13,"timestamp":"2026-12-09T01:00:06Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sp6","output":"{\"agent_id\":\"` + stillRunID + `\"}"}}`,
+		`{"ordinal":14,"timestamp":"2026-12-09T01:00:07Z","type":"response_item","payload":{"type":"function_call","call_id":"w_init","name":"wait_agent","arguments":"{\"timeout_ms\":1000}"}}`,
+		`{"ordinal":15,"timestamp":"2026-12-09T01:00:08Z","type":"response_item","payload":{"type":"function_call_output","call_id":"w_init","output":` + mustCodexJSON(t, mustCodexJSON(t, map[string]any{
+			"status":    map[string]any{stillRunID: "running", doneWaitID: "pending_init"},
+			"timed_out": true,
+		})) + `}}`,
+	})
+
+	r := NewAgentTreeReader()
+	s1 := r.ReadSummary(codexDir, rootID)
+	if s1 == nil || len(s1.Nodes) != 6 || s1.ActiveCount != 6 {
+		t.Fatalf("s1 = %+v, want 6 active running nodes", s1)
+	}
+	for _, n := range s1.Nodes {
+		if n.Status != sessionproto.AgentNodeRunning {
+			t.Fatalf("initial node %s = %+v, want running", n.ID, n)
+		}
+	}
+
+	// 2. 父会话收到 wait_agent 终态与 <subagent_notification> 用户注入终态，无 close_agent 也应收敛
+	waitOut := mustCodexJSON(t, map[string]any{
+		"status": map[string]any{
+			doneWaitID: map[string]any{"completed": "wait_agent 完成摘要"},
+			errWaitID:  map[string]any{"errored": "429 rate limit exceeded"},
+			notFoundID: "not_found",
+			stillRunID: "running",
+		},
+		"timed_out": false,
+	})
+	notifDone := `<subagent_notification>` + "\n" + mustCodexJSON(t, map[string]any{
+		"agent_path": doneNotifID,
+		"status":     map[string]any{"completed": "notification 完成摘要"},
+	}) + "\n</subagent_notification>"
+	notifStop := `<subagent_notification>` + "\n" + mustCodexJSON(t, map[string]any{
+		"agent_id": stopNotifID,
+		"status":   "shutdown",
+	}) + "\n</subagent_notification>"
+
+	baseMtime := time.Now().Add(2 * time.Second)
+	appendRolloutLines(t, rootPath, baseMtime, []string{
+		`{"ordinal":16,"timestamp":"2026-12-09T01:00:10Z","type":"response_item","payload":{"type":"function_call","call_id":"w_done","name":"wait_agent","arguments":"{}"}}`,
+		`{"ordinal":17,"timestamp":"2026-12-09T01:00:12Z","type":"response_item","payload":{"type":"function_call_output","call_id":"w_done","output":` + mustCodexJSON(t, waitOut) + `}}`,
+		`{"ordinal":18,"timestamp":"2026-12-09T01:00:13Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":` + mustCodexJSON(t, notifDone) + `}]}}`,
+		`{"ordinal":19,"timestamp":"2026-12-09T01:00:14Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":` + mustCodexJSON(t, notifStop) + `}]}}`,
+	})
+
+	s2 := r.ReadSummary(codexDir, rootID)
+	if s2 == nil || s2.ActiveCount != 1 {
+		t.Fatalf("s2 ActiveCount = %d, want 1 (stillRunID only): %+v", s2.ActiveCount, s2)
+	}
+	assertNode := func(snap *sessionproto.AgentTreeSnapshot, id, wantStatus, wantSummary string) sessionproto.AgentTreeNode {
+		t.Helper()
+		n, ok := snap.NodeByID(id)
+		if !ok || n.Status != wantStatus {
+			t.Fatalf("node %s = %+v (ok=%v), want status %q", id, n, ok, wantStatus)
+		}
+		if wantSummary != "" && n.Summary != wantSummary {
+			t.Fatalf("node %s summary = %q, want %q", id, n.Summary, wantSummary)
+		}
+		return n
+	}
+	assertNode(s2, doneWaitID, sessionproto.AgentNodeCompleted, "wait_agent 完成摘要")
+	assertNode(s2, doneNotifID, sessionproto.AgentNodeCompleted, "notification 完成摘要")
+	nErr := assertNode(s2, errWaitID, sessionproto.AgentNodeFailed, "")
+	if nErr.Failure == nil || nErr.Failure.Kind != "quota" || nErr.Failure.Text != "429 rate limit exceeded" {
+		t.Fatalf("errWait failure = %+v", nErr.Failure)
+	}
+	if s2.AlertCount != 1 || len(s2.Alerts) != 1 || s2.Alerts[0].NodeID != errWaitID {
+		t.Fatalf("s2 alerts = %+v", s2.Alerts)
+	}
+	assertNode(s2, stopNotifID, sessionproto.AgentNodeStopped, "")
+	assertNode(s2, notFoundID, sessionproto.AgentNodeStopped, "")
+	assertNode(s2, stillRunID, sessionproto.AgentNodeRunning, "")
+
+	// 最后一个运行中节点也收到 <subagent_notification> 完成后，ActiveCount 归零
+	notifStill := `<subagent_notification>` + "\n" + mustCodexJSON(t, map[string]any{
+		"agent_path": stillRunID,
+		"status":     map[string]any{"completed": "全部收尾"},
+	}) + "\n</subagent_notification>"
+	appendRolloutLines(t, rootPath, baseMtime.Add(2*time.Second), []string{
+		`{"ordinal":20,"timestamp":"2026-12-09T01:00:15Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":` + mustCodexJSON(t, notifStill) + `}]}}`,
+	})
+	s3 := r.ReadSummary(codexDir, rootID)
+	if s3 == nil || s3.ActiveCount != 0 {
+		t.Fatalf("s3 ActiveCount = %d, want 0: %+v", s3.ActiveCount, s3)
+	}
+	assertNode(s3, stillRunID, sessionproto.AgentNodeCompleted, "全部收尾")
+
+	// 3. 终态之后父会话再发 send_input（含同秒后续行与跨时间戳）-> 恢复 AgentNodeRunning
+	appendRolloutLines(t, rootPath, baseMtime.Add(4*time.Second), []string{
+		`{"ordinal":21,"timestamp":"2026-12-09T01:00:15Z","type":"response_item","payload":{"type":"function_call","call_id":"si_same_sec","name":"send_input","arguments":` + mustCodexJSON(t, map[string]any{"id": stillRunID, "message": "继续补充"}) + `}}`,
+		`{"ordinal":22,"timestamp":"2026-12-09T01:00:20Z","type":"response_item","payload":{"type":"function_call","call_id":"si_later","name":"sendInput","arguments":` + mustCodexJSON(t, map[string]any{"target": "WaitDone", "input": "再查一遍"}) + `}}`,
+	})
+	s4 := r.ReadSummary(codexDir, rootID)
+	if s4 == nil || s4.ActiveCount != 2 {
+		t.Fatalf("after send_input s4 ActiveCount = %d, want 2: %+v", s4.ActiveCount, s4)
+	}
+	nWaitReopen := assertNode(s4, doneWaitID, sessionproto.AgentNodeRunning, "")
+	nStillReopen := assertNode(s4, stillRunID, sessionproto.AgentNodeRunning, "")
+	if nWaitReopen.Summary != "" || nStillReopen.Summary != "" {
+		t.Fatalf("reopened running nodes should clear summary: wait=%q still=%q", nWaitReopen.Summary, nStillReopen.Summary)
+	}
+
+	// 4. 再次收到新终态后重新收敛为 completed 且更新摘要
+	appendRolloutLines(t, rootPath, baseMtime.Add(6*time.Second), []string{
+		`{"ordinal":23,"timestamp":"2026-12-09T01:00:25Z","type":"response_item","payload":{"type":"function_call","call_id":"w_re","name":"wait_agent","arguments":"{}"}}`,
+		`{"ordinal":24,"timestamp":"2026-12-09T01:00:26Z","type":"response_item","payload":{"type":"function_call_output","call_id":"w_re","output":` + mustCodexJSON(t, mustCodexJSON(t, map[string]any{
+			"status": map[string]any{
+				doneWaitID: map[string]any{"completed": "二次完成"},
+				stillRunID: map[string]any{"completed": "二次收尾"},
+			},
+		})) + `}}`,
+	})
+	s5 := r.ReadSummary(codexDir, rootID)
+	if s5 == nil || s5.ActiveCount != 0 {
+		t.Fatalf("s5 ActiveCount = %d, want 0: %+v", s5.ActiveCount, s5)
+	}
+	assertNode(s5, doneWaitID, sessionproto.AgentNodeCompleted, "二次完成")
+	assertNode(s5, stillRunID, sessionproto.AgentNodeCompleted, "二次收尾")
+}
+
+func TestAgentTreePartialChildRolloutAndEmptyErrorParentTerminal(t *testing.T) {
+	home := t.TempDir()
+	codexDir := Dir(home)
+	rootID := "019c7777-0000-7000-8000-000000000001"
+	partialDoneID := "019c7777-0000-7000-8000-000000000002"
+	resumedID := "019c7777-0000-7000-8000-000000000003"
+	emptyErrID := "019c7777-0000-7000-8000-000000000004"
+
+	writeRollout(t, codexDir, "09", rootID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-09T02:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"c1","name":"spawn_agent","arguments":"{\"nickname\":\"PartialDone\",\"prompt\":\"p1\"}"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-09T02:00:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"agent_id\":\"` + partialDoneID + `\"}"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-09T02:00:02Z","type":"response_item","payload":{"type":"function_call","call_id":"c2","name":"spawn_agent","arguments":"{\"nickname\":\"ResumedChild\",\"prompt\":\"p2\"}"}}`,
+		`{"ordinal":4,"timestamp":"2026-12-09T02:00:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c2","output":"{\"agent_id\":\"` + resumedID + `\"}"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-09T02:00:04Z","type":"response_item","payload":{"type":"function_call","call_id":"c3","name":"spawn_agent","arguments":"{\"nickname\":\"EmptyErr\",\"prompt\":\"p3\"}"}}`,
+		`{"ordinal":6,"timestamp":"2026-12-09T02:00:05Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c3","output":"{\"agent_id\":\"` + emptyErrID + `\"}"}}`,
+		`{"ordinal":7,"timestamp":"2026-12-09T02:00:10Z","type":"response_item","payload":{"type":"function_call","call_id":"w1","name":"wait_agent","arguments":"{}"}}`,
+		`{"ordinal":8,"timestamp":"2026-12-09T02:00:12Z","type":"response_item","payload":{"type":"function_call_output","call_id":"w1","output":` + mustCodexJSON(t, mustCodexJSON(t, map[string]any{
+			"status": map[string]any{
+				partialDoneID: map[string]any{"completed": "父侧兜底摘要"},
+				resumedID:     "shutdown",
+				emptyErrID:    map[string]any{"errored": ""},
+			},
+		})) + `}}`,
+	})
+
+	// partialDoneID 自身 rollout 停在 task_started（sc.updatedAt <= term.tsMs 且无 lastAnswer），应采用父侧 completed 与摘要
+	writeRollout(t, codexDir, "09", partialDoneID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-09T02:00:02Z","type":"event_msg","payload":{"type":"task_started"}}`,
+	})
+	// resumedID 在父侧 shutdown 之后又产生了更新的 rollout 活动（sc.updatedAt > term.tsMs），应保持 AgentNodeRunning
+	writeRollout(t, codexDir, "09", resumedID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-09T02:00:03Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-09T02:00:15Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"t1","name":"exec_command","input":{"cmd":"pwd"}}}`,
+	})
+
+	r := NewAgentTreeReader()
+	snap := r.ReadSummary(codexDir, rootID)
+	if snap == nil || snap.ActiveCount != 1 {
+		t.Fatalf("snap = %+v, want ActiveCount=1", snap)
+	}
+	nPartial, _ := snap.NodeByID(partialDoneID)
+	if nPartial.Status != sessionproto.AgentNodeCompleted || nPartial.Summary != "父侧兜底摘要" {
+		t.Fatalf("partialDone = %+v", nPartial)
+	}
+	nResumed, _ := snap.NodeByID(resumedID)
+	if nResumed.Status != sessionproto.AgentNodeRunning {
+		t.Fatalf("resumed = %+v, want running", nResumed)
+	}
+	nEmptyErr, _ := snap.NodeByID(emptyErrID)
+	if nEmptyErr.Status != sessionproto.AgentNodeFailed || nEmptyErr.Failure == nil || nEmptyErr.Failure.Kind != "error" {
+		t.Fatalf("emptyErr = %+v, want failed with classified failure", nEmptyErr)
+	}
+}

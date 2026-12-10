@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,7 +23,6 @@ const (
 	maxSubagentRegBytes      = 64 * 1024
 	maxAgentMsgReadMapBytes  = 256 * 1024
 	maxAgentMsgBytes         = 2 * 1024 * 1024
-	agentMsgProbeBytes       = 65536
 	agentMsgPreviewMaxRunes  = 400
 	agentMsgCacheMaxNodes    = 1024
 	agentRegCacheMaxEntries  = 2048
@@ -84,8 +82,6 @@ type cachedAgentMsg struct {
 	errorText       string
 	isStopAllNotice bool
 	skip            bool
-	// deferred 为真表示轻量摘要模式仅探测了文件头、确认非 system 报错/全停通知，尚未解析正文预览。
-	deferred bool
 }
 
 type nodeMessagesCache struct {
@@ -323,6 +319,7 @@ type agyDiscoveredTree struct {
 
 type agyCollectedSignals struct {
 	msgErrors      map[string]subagentError
+	nodeSignals    map[string]nodeMessageSignal
 	stopAllByOwner map[string]time.Time
 	rawTreeMsgs    []collectedTreeMsg
 }
@@ -349,14 +346,14 @@ func (r *AgentTreeReader) buildSessionTree(
 	}
 
 	allTreeIDs, inTree := buildTreeMembership(sessionID, tree.order)
-	signals := r.collectTreeSignals(agyDir, allTreeIDs, includeMessages, entry)
+	signals := r.collectTreeSignals(agyDir, tree.nodes, allTreeIDs, includeMessages, entry)
 	parentEndsMap := collectParentEnds(agyDir, sessionID, allTreeIDs, tree.childrenByParent)
 	trByID := r.readTreeTranscripts(agyDir, tree.order)
 	stops := propagateTreeStops(sessionID, tree, db.rows, parentEndsMap, signals.stopAllByOwner)
 
 	builtByID, alerts, nextAlertAt := evaluateTreeNodes(
 		agyDir, tree, db.rows, trByID, tree.scans,
-		swarmMembers, parentEndsMap, signals.msgErrors, stops, now,
+		swarmMembers, parentEndsMap, signals.msgErrors, signals.nodeSignals, stops, now,
 	)
 
 	snap := assembleSessionSnapshot(sessionID, db.rows, tree, inTree, builtByID, alerts, signals.rawTreeMsgs, includeMessages)
@@ -479,13 +476,21 @@ func buildTreeMembership(sessionID string, order []string) ([]string, map[string
 
 func (r *AgentTreeReader) collectTreeSignals(
 	agyDir string,
+	nodes map[string]*discoveredNode,
 	allTreeIDs []string,
 	includeMessages bool,
 	entry *agentTreeSnapEntry,
 ) agyCollectedSignals {
 	sig := agyCollectedSignals{
 		msgErrors:      map[string]subagentError{},
+		nodeSignals:    map[string]nodeMessageSignal{},
 		stopAllByOwner: map[string]time.Time{},
+	}
+	parentOf := func(id string) string {
+		if dn := nodes[id]; dn != nil {
+			return dn.parentID
+		}
+		return ""
 	}
 	for _, nid := range allTreeIDs {
 		msgDir := messagesDirPath(agyDir, nid)
@@ -494,13 +499,14 @@ func (r *AgentTreeReader) collectTreeSignals(
 		if includeMessages {
 			entry.readMapStats[filepath.Join(msgDir, "read.json")] = readStat
 		}
-		recordNodeMessages(nid, msgs, readMap, includeMessages, &sig)
+		recordNodeMessages(nid, parentOf, msgs, readMap, includeMessages, &sig)
 	}
 	return sig
 }
 
 func recordNodeMessages(
 	nid string,
+	parentOf func(string) string,
 	msgs []*cachedAgentMsg,
 	readMap map[string]bool,
 	includeMessages bool,
@@ -510,16 +516,14 @@ func recordNodeMessages(
 	var onKeep func(*cachedAgentMsg)
 	if includeMessages {
 		onKeep = func(m *cachedAgentMsg) {
-			if !m.deferred {
-				sig.rawTreeMsgs = append(sig.rawTreeMsgs, collectedTreeMsg{
-					ownerID: nid,
-					msg:     m,
-					read:    readMap[m.id],
-				})
-			}
+			sig.rawTreeMsgs = append(sig.rawTreeMsgs, collectedTreeMsg{
+				ownerID: nid,
+				msg:     m,
+				read:    readMap[m.id],
+			})
 		}
 	}
-	accumulateMessageSignals(msgs, "", sig.msgErrors, &stopAllAt, onKeep)
+	accumulateMessageSignals(msgs, nid, "", parentOf, sig.msgErrors, sig.nodeSignals, &stopAllAt, onKeep)
 	if !stopAllAt.IsZero() {
 		sig.stopAllByOwner[nid] = stopAllAt
 	}
@@ -590,6 +594,7 @@ func evaluateTreeNodes(
 	swarmMembers map[string]bool,
 	parentEndsMap map[string]subagentEnds,
 	msgErrors map[string]subagentError,
+	nodeSignals map[string]nodeMessageSignal,
 	stops agyStopPropagation,
 	now time.Time,
 ) (map[string]sessionproto.AgentTreeNode, []sessionproto.AgentTreeAlert, time.Time) {
@@ -612,20 +617,22 @@ func evaluateTreeNodes(
 		pid := dn.parentID
 		row, hasRow := rows[nid]
 		tr := trByID[nid]
+		nodeSig := nodeSignals[nid]
 
-		lastStepAt := nodeLastStepAt(tr, row, hasRow)
+		lastStepAt := nodeEffectiveLastStepAt(tr, row, hasRow, nodeSig)
 		stop := resolveNodeStop(rows, parentEndsMap[pid], msgErrors[nid], nid, lastStepAt, stops.killed[nid])
 		failure, failNextAt := resolveAgentFailure(tr, stop, stops.killed[nid], now)
 		recordNext(failNextAt)
 		terminalFailure := resolveTerminalAgentFailure(tr, stop, stops.killed[nid], failure)
 
-		ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr)
+		ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr, nodeSig)
 		stopAllAt := stops.effectiveStopAll[nid]
-		resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, dn.regMtimeNs, dn.spawnAt, stopAllAt)
+		resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, dn.regMtimeNs, dn.spawnAt, stopAllAt) ||
+			(!stopAllAt.IsZero() && nodeSig.promptAt.After(stopAllAt))
 		hasAnyDesc := hasRunningDesc[nid] || hasWaitingDesc[nid] || hasStoppedDesc[nid]
 		stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasAnyDesc)
 
-		cleanlyCompleted := tr != nil && !tr.Unreadable && tr.Idle && !tr.SwarmWait &&
+		cleanlyCompleted := ((tr != nil && !tr.Unreadable && tr.Idle && !tr.SwarmWait) || (!hasRow && tr == nil && ownTurnIdle)) &&
 			!hasAnyDesc && failure == nil && stop.stopped != SubagentFailed && !stoppedByNotice
 
 		status, waitReason := computeNodeStatus(
@@ -635,7 +642,7 @@ func evaluateTreeNodes(
 		)
 		propagateDescendantFlags(pid, nid, status, hasRunningDesc, hasWaitingDesc, hasStoppedDesc)
 
-		node := assembleTreeNode(agyDir, dn, row, hasRow, tr, scans[nid], swarmMembers[nid], status, waitReason, stops.killed[nid], failure)
+		node := assembleTreeNode(agyDir, dn, row, hasRow, tr, scans[nid], swarmMembers[nid], nodeSig, status, waitReason, stops.killed[nid], failure)
 		builtByID[nid] = node
 		if alert, ok, nextAt := nodeAlertOf(node, tr, now); ok {
 			alerts = append(alerts, alert)
@@ -676,6 +683,16 @@ func isResumedAfterStopAll(lastStepAt string, regMtimeNs int64, spawnAt string, 
 		return true
 	}
 	return isAfterTime(spawnAt, stopAllAt)
+}
+
+func nodeEffectiveLastStepAt(tr *transcriptSummary, row dbSummaryRow, hasRow bool, sig nodeMessageSignal) string {
+	if s := nodeLastStepAt(tr, row, hasRow); s != "" {
+		return s
+	}
+	if !hasRow && tr == nil && !sig.replyAt.IsZero() {
+		return sig.replyAt.Format(time.RFC3339Nano)
+	}
+	return ""
 }
 
 func nodeLastStepAt(tr *transcriptSummary, row dbSummaryRow, hasRow bool) string {
@@ -792,7 +809,7 @@ func resolveNodeStop(
 	return stop
 }
 
-func nodeOwnTurnIdle(row dbSummaryRow, hasRow bool, tr *transcriptSummary) bool {
+func nodeOwnTurnIdle(row dbSummaryRow, hasRow bool, tr *transcriptSummary, sig nodeMessageSignal) bool {
 	if hasRow && isRowRunning(row) {
 		return false
 	}
@@ -802,7 +819,10 @@ func nodeOwnTurnIdle(row dbSummaryRow, hasRow bool, tr *transcriptSummary) bool 
 		}
 		return tr.Idle
 	}
-	return hasRow && row.StepCount > 0
+	if hasRow {
+		return row.StepCount > 0
+	}
+	return !sig.replyAt.IsZero() && !sig.promptAt.After(sig.replyAt)
 }
 
 func computeNodeStatus(
@@ -896,12 +916,21 @@ func assembleTreeNode(
 	tr *transcriptSummary,
 	scan *transcriptScanSnapshot,
 	isSwarm bool,
+	nodeSig nodeMessageSignal,
 	status, waitReason string,
 	isKilled bool,
 	failure *sessionproto.AgentFailure,
 ) sessionproto.AgentTreeNode {
 	typeName, role, label, model := resolveNodeIdentity(agyDir, dn, row, hasRow, tr)
 	steps, activity, activityKind, summary, trMtimeMs, updatedAt := nodeTranscriptMetrics(row, hasRow, tr, status)
+	if status == sessionproto.AgentNodeCompleted {
+		if summary == "" && nodeSig.replySummary != "" {
+			summary = nodeSig.replySummary
+		}
+		if updatedAt == 0 && !nodeSig.replyAt.IsZero() {
+			updatedAt = nodeSig.replyAt.UnixMilli()
+		}
+	}
 
 	toolUses := 0
 	var startedAt int64
@@ -1043,24 +1072,6 @@ func readNodeReadMap(nc *nodeMessagesCache, readPath string) (map[string]bool, f
 	nc.readMap = m
 	nc.mu.Unlock()
 	return m, realStat
-}
-
-// probeAgentMessageSignals 在轻量摘要模式下只读取文件前缀探测系统报错与全停通知；
-// 普通节点间消息标记 deferred=true，不读取大段正文也不分配预览内存。
-func probeAgentMessageSignals(path, filename string) *cachedAgentMsg {
-	f, err := os.Open(path)
-	if err != nil {
-		return &cachedAgentMsg{skip: true}
-	}
-	var headBuf [agentMsgProbeBytes]byte
-	n, _ := io.ReadFull(f, headBuf[:])
-	_ = f.Close()
-	head := headBuf[:n]
-	if !bytes.Contains(head, []byte("encountered an error")) &&
-		!bytes.Contains(head, []byte("All your subagents and background tasks have been stopped")) {
-		return &cachedAgentMsg{deferred: true}
-	}
-	return parseAgentMessageFile(path, filename)
 }
 
 func parseAgentMessageFile(path, filename string) *cachedAgentMsg {
@@ -1392,9 +1403,9 @@ func (r *AgentTreeReader) ProgressFromSnapshot(agyDir, parentID, rootID string, 
 
 func (r *AgentTreeReader) loadStandaloneParentSignals(
 	agyDir, parentID, rootID string,
-) (pEnds subagentEnds, msgErr subagentError, stopAllAt time.Time, reg *rawSubagentReg, regMtimeNs int64) {
+) (pEnds subagentEnds, msgErr subagentError, nodeSig nodeMessageSignal, stopAllAt time.Time, reg *rawSubagentReg, regMtimeNs int64) {
 	if !IsSessionID(parentID) {
-		return pEnds, msgErr, stopAllAt, nil, 0
+		return pEnds, msgErr, nodeSig, stopAllAt, nil, 0
 	}
 	pEnds = parentSubagentEnds(agyDir, parentID)
 	subFile := filepath.Join(subagentsDirPath(agyDir, parentID), rootID+".json")
@@ -1404,11 +1415,23 @@ func (r *AgentTreeReader) loadStandaloneParentSignals(
 			regMtimeNs = st.MtimeNs
 		}
 	}
-	msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, parentID), false)
 	errs := map[string]subagentError{}
-	accumulateMessageSignals(msgs, rootID, errs, &stopAllAt, nil)
-	msgErr = errs[rootID]
-	return pEnds, msgErr, stopAllAt, reg, regMtimeNs
+	nodeSigs := map[string]nodeMessageSignal{}
+	parentOf := func(id string) string {
+		if id == rootID {
+			return parentID
+		}
+		return ""
+	}
+	if msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, parentID), false); len(msgs) > 0 {
+		accumulateMessageSignals(msgs, parentID, rootID, parentOf, errs, nodeSigs, &stopAllAt, nil)
+	}
+	if IsSessionID(rootID) && rootID != parentID {
+		if msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, rootID), false); len(msgs) > 0 {
+			accumulateMessageSignals(msgs, rootID, rootID, nil, nil, nodeSigs, nil, nil)
+		}
+	}
+	return pEnds, errs[rootID], nodeSigs[rootID], stopAllAt, reg, regMtimeNs
 }
 
 func summarizeChildSnapStatuses(childSnap *sessionproto.AgentTreeSnapshot) (descendants []sessionproto.AgentTreeNode, hasRunning, hasWaiting, hasStopped bool) {
@@ -1432,27 +1455,34 @@ func summarizeChildSnapStatuses(childSnap *sessionproto.AgentTreeSnapshot) (desc
 func (r *AgentTreeReader) inspectStandaloneRoot(agyDir, parentID, rootID string) SubagentProgress {
 	db := readDB(agyDir)
 	row, hasRow := db.rows[rootID]
-	if !hasRow && !fileExists(TranscriptPath(agyDir, rootID)) {
-		return SubagentProgress{}
-	}
 	if parentID == "" && hasRow && IsSessionID(row.ParentID) {
 		parentID = row.ParentID
+	}
+	hasTranscript := fileExists(TranscriptPath(agyDir, rootID))
+	if !hasRow && !hasTranscript && !IsSessionID(parentID) {
+		return SubagentProgress{}
+	}
+
+	pEnds, msgErr, nodeSig, stopAllAt, reg, regMtimeNs := r.loadStandaloneParentSignals(agyDir, parentID, rootID)
+	if !hasRow && !hasTranscript && reg == nil && !pEnds.killed[rootID] &&
+		msgErr.at.IsZero() && nodeSig.replyAt.IsZero() && nodeSig.promptAt.IsZero() {
+		return SubagentProgress{}
 	}
 
 	childSnap := r.ReadSummary(agyDir, rootID)
 	tr, _ := r.cache.ReadTranscriptSummary(agyDir, rootID)
 	scan := r.cache.ReadIncrementalScan(agyDir, rootID)
-	pEnds, msgErr, stopAllAt, reg, regMtimeNs := r.loadStandaloneParentSignals(agyDir, parentID, rootID)
 
-	lastStepAt := nodeLastStepAt(tr, row, hasRow)
+	lastStepAt := nodeEffectiveLastStepAt(tr, row, hasRow, nodeSig)
 	isKilled := (reg != nil && reg.State == "SUBAGENT_STATE_KILLED") || (hasRow && bool(row.Killed)) || pEnds.killed[rootID]
 	stop := resolveNodeStop(db.rows, pEnds, msgErr, rootID, lastStepAt, isKilled)
 	failure, _ := resolveAgentFailure(tr, stop, isKilled, r.now())
 	terminalFailure := resolveTerminalAgentFailure(tr, stop, isKilled, failure)
 
 	descendants, hasRunningDesc, hasWaitingDesc, hasStoppedDesc := summarizeChildSnapStatuses(childSnap)
-	ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr)
-	resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, regMtimeNs, "", stopAllAt)
+	ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr, nodeSig)
+	resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, regMtimeNs, "", stopAllAt) ||
+		(!stopAllAt.IsZero() && nodeSig.promptAt.After(stopAllAt))
 	stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasRunningDesc || hasWaitingDesc || hasStoppedDesc)
 
 	status, waitReason := computeNodeStatus(
@@ -1462,7 +1492,7 @@ func (r *AgentTreeReader) inspectStandaloneRoot(agyDir, parentID, rootID string)
 	)
 
 	dn := &discoveredNode{id: rootID, parentID: parentID, depth: 1, reg: reg}
-	rootNode := assembleTreeNode(agyDir, dn, row, hasRow, tr, scan, false, status, waitReason, isKilled, failure)
+	rootNode := assembleTreeNode(agyDir, dn, row, hasRow, tr, scan, false, nodeSig, status, waitReason, isKilled, failure)
 	all := make([]sessionproto.AgentTreeNode, 0, 1+len(descendants))
 	all = append(all, rootNode)
 	all = append(all, descendants...)

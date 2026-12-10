@@ -516,7 +516,7 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*ca
 		readMap, readStat = readNodeReadMap(nc, filepath.Join(msgDir, "read.json"))
 	}
 
-	// 筛出尚未缓存（或曾以轻量模式跳过正文预览、现需补读预览）的不可变消息文件
+	// 筛出尚未缓存的不可变消息文件
 	var needRead []string
 	var cached []*cachedAgentMsg
 	nc.mu.Lock()
@@ -524,7 +524,7 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*ca
 		if name == "read.json" {
 			continue
 		}
-		if hit := nc.msgs[name]; hit != nil && (!includeBodies || !hit.deferred) {
+		if hit := nc.msgs[name]; hit != nil {
 			cached = append(cached, hit)
 			continue
 		}
@@ -540,12 +540,7 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*ca
 	loaded := make(map[string]*cachedAgentMsg, len(needRead))
 	for _, name := range needRead {
 		path := filepath.Join(msgDir, name)
-		var m *cachedAgentMsg
-		if includeBodies {
-			m = parseAgentMessageFile(path, name)
-		} else {
-			m = probeAgentMessageSignals(path, name)
-		}
+		m := parseAgentMessageFile(path, name)
 		loaded[name] = m
 		cached = append(cached, m)
 	}
@@ -558,12 +553,21 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*ca
 	return cached, readMap, readStat
 }
 
-// accumulateMessageSignals 从一组缓存消息中归并最新子代理报错与全停通知时刻；
-// filterTarget 非空时仅归并该目标节点的报错，onKeep 非 nil 时对每条非跳过消息回调一次。
+type nodeMessageSignal struct {
+	replyAt      time.Time
+	replySummary string
+	promptAt     time.Time
+}
+
+// accumulateMessageSignals 从一组缓存消息中归并最新子代理报错、全停通知与节点回报/投递时刻；
+// filterTarget 非空时仅归并该目标节点的信号，parentOf 用于校验回报归属的直接父会话，onKeep 非 nil 时对每条非跳过消息回调一次。
 func accumulateMessageSignals(
 	msgs []*cachedAgentMsg,
+	ownerID string,
 	filterTarget string,
+	parentOf func(string) string,
 	msgErrors map[string]subagentError,
+	nodeSignals map[string]nodeMessageSignal,
 	stopAllAt *time.Time,
 	onKeep func(*cachedAgentMsg),
 ) {
@@ -571,16 +575,55 @@ func accumulateMessageSignals(
 		if m == nil || m.skip {
 			continue
 		}
-		if m.isError && m.errorTargetID != "" && (filterTarget == "" || m.errorTargetID == filterTarget) {
-			if prev, ok := msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
-				msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
+		switch {
+		case m.isError:
+			recordMsgErrorSignal(m, filterTarget, msgErrors)
+		case m.isStopAllNotice:
+			if stopAllAt != nil && m.tsTime.After(*stopAllAt) {
+				*stopAllAt = m.tsTime
 			}
-		}
-		if m.isStopAllNotice && stopAllAt != nil && m.tsTime.After(*stopAllAt) {
-			*stopAllAt = m.tsTime
+		case nodeSignals != nil && !m.tsTime.IsZero():
+			recordInterAgentMessageSignal(m, ownerID, filterTarget, parentOf, nodeSignals)
 		}
 		if onKeep != nil {
 			onKeep(m)
+		}
+	}
+}
+
+func recordMsgErrorSignal(m *cachedAgentMsg, filterTarget string, msgErrors map[string]subagentError) {
+	if msgErrors == nil || m.errorTargetID == "" || (filterTarget != "" && m.errorTargetID != filterTarget) {
+		return
+	}
+	if prev, ok := msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
+		msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
+	}
+}
+
+func recordInterAgentMessageSignal(
+	m *cachedAgentMsg,
+	ownerID, filterTarget string,
+	parentOf func(string) string,
+	nodeSignals map[string]nodeMessageSignal,
+) {
+	toID := cmp.Or(m.recipient, ownerID)
+	if toID != "" && toID != m.sender && (filterTarget == "" || toID == filterTarget) {
+		sig := nodeSignals[toID]
+		if m.tsTime.After(sig.promptAt) {
+			sig.promptAt = m.tsTime
+			nodeSignals[toID] = sig
+		}
+	}
+	if ownerID != "" && m.sender != "" && m.sender != ownerID && toID == ownerID &&
+		(filterTarget == "" || m.sender == filterTarget) &&
+		parentOf != nil && parentOf(m.sender) == ownerID {
+		sig := nodeSignals[m.sender]
+		if !m.tsTime.Before(sig.replyAt) {
+			sig.replyAt = m.tsTime
+			if summary := fsutil.TruncateRunes(strings.TrimSpace(m.preview), 200); summary != "" {
+				sig.replySummary = summary
+			}
+			nodeSignals[m.sender] = sig
 		}
 	}
 }
