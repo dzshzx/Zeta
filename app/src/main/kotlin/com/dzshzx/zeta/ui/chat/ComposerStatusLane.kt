@@ -158,6 +158,7 @@ internal fun rememberComposerStatusSummary(conversation: Conversation): Composer
         conversation = conversation,
         hasScreen = screen != null,
         screenAsleep = screenAsleep,
+        screenApp = conversation.phoneTools?.agentDisplayApp.takeIf { screen != null },
     )
 }
 
@@ -165,6 +166,7 @@ internal fun buildComposerStatusSummary(
     conversation: Conversation,
     hasScreen: Boolean,
     screenAsleep: Boolean,
+    screenApp: String? = null,
 ): ComposerStatusSummary {
     val todos = conversation.todos?.takeUnless { it.allDone }
     val current = todos?.current
@@ -179,7 +181,7 @@ internal fun buildComposerStatusSummary(
                     ?: Strings.chatTodoAllDone()
         }
     return ComposerStatusSummary(
-        agents = buildLaneAgentSummary(conversation, hasScreen, screenAsleep),
+        agents = buildLaneAgentSummary(conversation, hasScreen, screenAsleep, screenApp),
         background = buildBackgroundEntries(conversation, hasScreen),
         todos = todos,
         todoPosition = position,
@@ -187,11 +189,15 @@ internal fun buildComposerStatusSummary(
     )
 }
 
-/** 泳道代理胶囊：中枢判定后台活跃或有本机后台虚拟屏时才有；数字是正在跑的个数（中枢的 `background.lane`，虚拟屏另加一）。 */
+/**
+ * 泳道代理胶囊：中枢判定后台活跃或有本机后台虚拟屏时才有；数字是正在跑的个数（中枢的 `background.lane`，虚拟屏另加一）。
+ * 后面那句在做的事取中枢的进度；只有虚拟屏时写虚拟屏上最近打开的应用名 [screenApp]。
+ */
 internal fun buildLaneAgentSummary(
     conversation: Conversation,
     hasScreen: Boolean,
     screenAsleep: Boolean,
+    screenApp: String? = null,
 ): LaneAgentSummary? {
     val bg = conversation.background
     if (!bg.active && !hasScreen) return null
@@ -208,7 +214,7 @@ internal fun buildLaneAgentSummary(
         else Strings.chatLaneBackground(count)
     return LaneAgentSummary(
         label = label,
-        activity = if (bg.active) bg.activity else "",
+        activity = if (bg.active) bg.activity else screenApp.takeIf { hasScreen }.orEmpty(),
         tone = tone,
         breathing = tone == StatusTone.Running,
         count = count,

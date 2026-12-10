@@ -154,15 +154,18 @@ internal fun ChatTopBar(
 /**
  * 顶栏中间：只显示信息，不可点（切换模型在输入栏底栏的模型按钮，见 [ModelButton]）。两行结构：
  * - 有标题：标题，副标题空闲时是「主机 · 工具 · 模型」、忙碌时是实时状态与秒表；
- * - 没标题：标题位写「工具 · 模型」，副标题只放主机名（本机不放）或忙碌时的实时状态。
+ * - 没标题：标题位写「工具 · 模型」，副标题只放主机名（本机不放）或忙碌时的实时状态；
+ * - 输入框上方的泳道（[ComposerStatusLane]）有内容时副标题留空：后台与待办只在泳道里说一次。
  *
  * 模型名是中枢推来的 [Conversation.shownModelName]。
  */
 @Composable
 private fun ChatHeader(conversation: Conversation) {
+    val lane =
+        rememberComposerStatusSummary(conversation).let { it.agents != null || it.todos != null }
     val liveActivity =
         conversation.turnActivity?.takeIf {
-            conversation.busy && it.prominent && it.text.isNotEmpty()
+            !lane && conversation.busy && it.prominent && it.text.isNotEmpty()
         }
     val deviceSettings = LocalDeviceSettings.current
     val colors = MiuixTheme.colorScheme
@@ -175,8 +178,11 @@ private fun ChatHeader(conversation: Conversation) {
     val titled = !conversation.untitled
     val title = if (titled) conversation.title else "${Harnesses.shortTitle(harness)} · $modelName"
     val staticSubtitle =
-        if (titled) listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")
-        else host.orEmpty()
+        when {
+            lane -> ""
+            titled -> listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")
+            else -> host.orEmpty()
+        }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),

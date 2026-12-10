@@ -65,6 +65,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.newFakeScreen
+import com.dzshzx.zeta.ui.settings.harnessBadge
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -353,6 +354,65 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         assertEquals(3, buildBackgroundEntries(conv, hasScreen = false)?.total)
     }
 
+    /** 泳道有内容时顶栏副标题留空：实时状态与「工具 · 模型」都不写，后台与待办只在泳道里说一次；泳道收起后副标题回来。 只有虚拟屏时泳道写虚拟屏上最近打开的应用名。 */
+    @Test
+    fun laneShownKeepsHeaderSubtitleQuietAndScreenOnlyLaneNamesApp() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("排查断连", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        val live =
+            TurnActivity(
+                kind = "tool",
+                prominent = true,
+                text = "正在运行探针",
+                startedAt = TestNow - 5_000L,
+            )
+        conv.core { it.copy(busy = true, process = true, turnActivity = live) }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        advanceUi()
+        compose.onNodeWithText("正在运行探针").assertIsDisplayed()
+
+        val worker = HandlerThread("lane-header-screen").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        try {
+            compose.runOnUiThread {
+                conv.phone.slot.agentDisplay = screen
+                conv.phone.slot.agentDisplayApp = "计算器"
+            }
+            advanceUi()
+            compose.onNodeWithText(Strings.chatLaneBackground(1)).assertIsDisplayed()
+            compose.onNodeWithText("计算器").assertIsDisplayed()
+            compose.onAllNodesWithText("正在运行探针").assertCountEquals(0)
+
+            // 闲下来、泳道还在：「工具 · 模型」也不写
+            compose.runOnUiThread { conv.core { it.copy(busy = false, turnActivity = null) } }
+            advanceUi()
+            val subtitle =
+                listOfNotNull(harnessBadge(conv.harness), conv.shownModelName).joinToString(" · ")
+            compose.onAllNodesWithText(subtitle).assertCountEquals(0)
+
+            // 虚拟屏关掉、泳道收起：副标题回来
+            compose.runOnUiThread { conv.phone.slot.agentDisplay = null }
+            advanceUi()
+            compose.onNodeWithText(subtitle).assertIsDisplayed()
+        } finally {
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
     @Test
     fun swarmSectionCardShowsRemoteUnsupported() {
         val runtime = Fixtures.readyRuntime(app)
@@ -525,7 +585,9 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         }
         advanceUi()
         compose.onNodeWithText("3/4", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("正在复跑探针", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag(LaneAgentBadgeTag).assertIsDisplayed()
+        // 泳道在时顶栏不再重复实时状态
+        compose.onAllNodesWithText("正在复跑探针", substring = true).assertCountEquals(0)
     }
 
     @Test
