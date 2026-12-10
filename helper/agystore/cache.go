@@ -503,7 +503,7 @@ func (c *SharedCache) getOrCreateMsgNode(msgDir string) *nodeMessagesCache {
 	return nc
 }
 
-func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*cachedAgentMsg, map[string]bool, fsutil.FileStat) {
+func (c *SharedCache) readNodeMessages(msgDir string, includeReadMap bool) ([]*cachedAgentMsg, map[string]bool, fsutil.FileStat) {
 	names, exists := c.ReadDirJSONNames(msgDir)
 	if !exists {
 		return nil, nil, fsutil.FileStat{}
@@ -512,7 +512,7 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*ca
 
 	var readMap map[string]bool
 	var readStat fsutil.FileStat
-	if includeBodies {
+	if includeReadMap {
 		readMap, readStat = readNodeReadMap(nc, filepath.Join(msgDir, "read.json"))
 	}
 
@@ -553,21 +553,12 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*ca
 	return cached, readMap, readStat
 }
 
-type nodeMessageSignal struct {
-	replyAt      time.Time
-	replySummary string
-	promptAt     time.Time
-}
-
-// accumulateMessageSignals 从一组缓存消息中归并最新子代理报错、全停通知与节点回报/投递时刻；
-// filterTarget 非空时仅归并该目标节点的信号，parentOf 用于校验回报归属的直接父会话，onKeep 非 nil 时对每条非跳过消息回调一次。
+// accumulateMessageSignals 从一组缓存消息中归并最新子代理报错与全停通知；
+// filterTarget 非空时仅归并该目标节点的报错信号，onKeep 非 nil 时对每条非跳过消息回调一次。
 func accumulateMessageSignals(
 	msgs []*cachedAgentMsg,
-	ownerID string,
 	filterTarget string,
-	parentOf func(string) string,
 	msgErrors map[string]subagentError,
-	nodeSignals map[string]nodeMessageSignal,
 	stopAllAt *time.Time,
 	onKeep func(*cachedAgentMsg),
 ) {
@@ -582,8 +573,6 @@ func accumulateMessageSignals(
 			if stopAllAt != nil && m.tsTime.After(*stopAllAt) {
 				*stopAllAt = m.tsTime
 			}
-		case nodeSignals != nil && !m.tsTime.IsZero():
-			recordInterAgentMessageSignal(m, ownerID, filterTarget, parentOf, nodeSignals)
 		}
 		if onKeep != nil {
 			onKeep(m)
@@ -597,34 +586,6 @@ func recordMsgErrorSignal(m *cachedAgentMsg, filterTarget string, msgErrors map[
 	}
 	if prev, ok := msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
 		msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
-	}
-}
-
-func recordInterAgentMessageSignal(
-	m *cachedAgentMsg,
-	ownerID, filterTarget string,
-	parentOf func(string) string,
-	nodeSignals map[string]nodeMessageSignal,
-) {
-	toID := cmp.Or(m.recipient, ownerID)
-	if toID != "" && toID != m.sender && (filterTarget == "" || toID == filterTarget) {
-		sig := nodeSignals[toID]
-		if m.tsTime.After(sig.promptAt) {
-			sig.promptAt = m.tsTime
-			nodeSignals[toID] = sig
-		}
-	}
-	if ownerID != "" && m.sender != "" && m.sender != ownerID && toID == ownerID &&
-		(filterTarget == "" || m.sender == filterTarget) &&
-		parentOf != nil && parentOf(m.sender) == ownerID {
-		sig := nodeSignals[m.sender]
-		if !m.tsTime.Before(sig.replyAt) {
-			sig.replyAt = m.tsTime
-			if summary := fsutil.TruncateRunes(strings.TrimSpace(m.preview), 200); summary != "" {
-				sig.replySummary = summary
-			}
-			nodeSignals[m.sender] = sig
-		}
 	}
 }
 

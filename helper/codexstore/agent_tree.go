@@ -1,6 +1,7 @@
 package codexstore
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,7 @@ const (
 	codexScanCacheMaxEntries = 1024
 	codexSnapCacheMaxEntries = 256
 	codexMsgPreviewMaxRunes  = 400
-	codexSummaryMaxRunes     = 200
+	codexNotifErrorMaxRunes  = 512
 )
 
 func isSendInputToolName(name string) bool {
@@ -685,11 +686,11 @@ func buildCodexTreeNode(
 			activityKind = sc.lastActivityKind
 		}
 		if sc.lastAnswer != "" {
-			summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), codexSummaryMaxRunes)
+			summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), sessionproto.AgentNodeSummaryMaxRunes)
 		}
 	}
 	if status == sessionproto.AgentNodeCompleted && summary == "" && strings.TrimSpace(term.summary) != "" {
-		summary = fsutil.TruncateRunes(strings.TrimSpace(term.summary), codexSummaryMaxRunes)
+		summary = fsutil.TruncateRunes(strings.TrimSpace(term.summary), sessionproto.AgentNodeSummaryMaxRunes)
 	}
 	label := cmp.Or(role, typeName, ReadTitle(codexDir, dn.id), dn.id)
 	if startedAt == 0 {
@@ -789,24 +790,14 @@ func codexStatusFromParentTerm(term codexParentTermSignal) (status, waitReason s
 	}
 }
 
-func computeCodexMissingScanStatus(
-	closeTs int64,
-	parentStoppedAfter, hasRunningDesc, hasWaitingDesc bool,
-	term codexParentTermSignal,
-	termActive bool,
-	lastSend codexParentStamp,
-) (status, waitReason string, failure *sessionproto.AgentFailure) {
-	if hasRunningDesc || hasWaitingDesc {
-		return sessionproto.AgentNodeWaiting, "subagent", nil
+func isCodexClosedByParent(sc *codexRolloutScan, closeTs int64, lastSend codexParentStamp) bool {
+	if closeTs <= 0 {
+		return false
 	}
-	if termActive {
-		return codexStatusFromParentTerm(term)
+	if sc != nil && sc.updatedAt > closeTs {
+		return false
 	}
-	closed := closeTs > 0 && (lastSend.tsMs == 0 || lastSend.tsMs <= closeTs)
-	if closed || parentStoppedAfter {
-		return sessionproto.AgentNodeStopped, "", nil
-	}
-	return sessionproto.AgentNodeRunning, "", nil
+	return lastSend.tsMs == 0 || lastSend.tsMs <= closeTs
 }
 
 func computeCodexNodeStatus(
@@ -818,8 +809,18 @@ func computeCodexNodeStatus(
 	lastSend codexParentStamp,
 ) (status, waitReason string, failure *sessionproto.AgentFailure) {
 	termActive := isCodexParentTermActive(sc, term, lastSend, hasRunningDesc, hasWaitingDesc)
+	closedByParent := isCodexClosedByParent(sc, closeTs, lastSend)
 	if sc == nil {
-		return computeCodexMissingScanStatus(closeTs, parentStoppedAfter, hasRunningDesc, hasWaitingDesc, term, termActive, lastSend)
+		if hasRunningDesc || hasWaitingDesc {
+			return sessionproto.AgentNodeWaiting, "subagent", nil
+		}
+		if termActive {
+			return codexStatusFromParentTerm(term)
+		}
+		if closedByParent || parentStoppedAfter {
+			return sessionproto.AgentNodeStopped, "", nil
+		}
+		return sessionproto.AgentNodeRunning, "", nil
 	}
 	if sc.failed && sc.errorText != "" {
 		return sessionproto.AgentNodeFailed, "", sessionproto.ClassifyAgentFailure(sc.errorText)
@@ -827,7 +828,6 @@ func computeCodexNodeStatus(
 	if sc.aborted {
 		return sessionproto.AgentNodeStopped, "", nil
 	}
-	closedByParent := closeTs > 0 && (sc.updatedAt == 0 || sc.updatedAt <= closeTs) && (lastSend.tsMs == 0 || lastSend.tsMs <= closeTs)
 	if closedByParent {
 		if sc.completed && !sc.inTurn {
 			return sessionproto.AgentNodeCompleted, "", nil
@@ -1040,16 +1040,12 @@ func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st fsutil.FileS
 
 func newCodexScan() codexRolloutScan {
 	return codexRolloutScan{
-		pendingTools:      map[string]string{},
-		pendingToolNames:  map[string]string{},
-		pendingSpawns:     map[string]codexPendingSpawn{},
-		pendingSends:      map[string]int{},
-		pendingSendStamps: map[string]codexParentStamp{},
-		pendingCloses:     map[string]int64{},
-		pendingWaits:      map[string]int64{},
-		closedTargets:     map[string]int64{},
-		childTerminals:    map[string]codexParentTermSignal{},
-		sendStamps:        map[string]codexParentStamp{},
+		pendingTools:     map[string]string{},
+		pendingToolNames: map[string]string{},
+		pendingSpawns:    map[string]codexPendingSpawn{},
+		pendingSends:     map[string]int{},
+		pendingCloses:    map[string]int64{},
+		closedTargets:    map[string]int64{},
 	}
 }
 
@@ -1159,24 +1155,24 @@ type codexTreeEventPayload struct {
 
 func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codexRolloutScan) {
 	tsMs := parseTimestampMillis(rl.Timestamp)
-	if tsMs > 0 {
-		if st.startedAt == 0 || tsMs < st.startedAt {
-			st.startedAt = tsMs
-		}
-		if tsMs > st.updatedAt {
-			st.updatedAt = tsMs
-		}
-	}
-
+	consumedOnly := false
 	switch rl.Type {
 	case "session_meta":
 		applyCodexScanSessionMeta(rl.Payload, st)
 	case "turn_context":
 		applyCodexScanTurnContext(rl.Payload, st)
 	case "event_msg":
-		applyCodexScanEventMsg(rl.Payload, rl.Timestamp, lineNo, tsMs, st)
+		consumedOnly = applyCodexScanEventMsg(rl.Payload, rl.Timestamp, lineNo, tsMs, st)
 	case "response_item":
-		applyCodexResponseItem(codexDir, rl, lineNo, tsMs, st)
+		consumedOnly = applyCodexResponseItem(codexDir, rl, lineNo, tsMs, st)
+	}
+	if !consumedOnly && tsMs > 0 {
+		if st.startedAt == 0 || tsMs < st.startedAt {
+			st.startedAt = tsMs
+		}
+		if tsMs > st.updatedAt {
+			st.updatedAt = tsMs
+		}
 	}
 }
 
@@ -1203,10 +1199,10 @@ func applyCodexScanTurnContext(payload json.RawMessage, st *codexRolloutScan) {
 	}
 }
 
-func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) {
+func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) bool {
 	var ev codexTreeEventPayload
 	if json.Unmarshal(payload, &ev) != nil {
-		return
+		return false
 	}
 	switch ev.Type {
 	case "task_started":
@@ -1217,7 +1213,7 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 		st.errorText = ""
 	case "user_message":
 		if consumeCodexSubagentNotifications(ev.Message, lineNo, tsMs, st) {
-			return
+			return true
 		}
 		st.completed = false
 		st.aborted = false
@@ -1252,7 +1248,7 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 		}
 	case "error":
 		if ev.WillRetry {
-			return
+			return false
 		}
 		st.inTurn = false
 		st.failed = true
@@ -1264,12 +1260,13 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, lineNo, tsM
 		st.completed = false
 		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), strings.TrimSpace(ev.Error), strings.TrimSpace(ev.Reason), "turn failed")
 	}
+	return false
 }
 
-func applyCodexResponseItem(codexDir string, rl rolloutLine, lineNo, tsMs int64, st *codexRolloutScan) {
+func applyCodexResponseItem(codexDir string, rl rolloutLine, lineNo, tsMs int64, st *codexRolloutScan) bool {
 	var ri responseItemPayload
 	if json.Unmarshal(rl.Payload, &ri) != nil {
-		return
+		return false
 	}
 	switch ri.Type {
 	case "function_call", "custom_tool_call":
@@ -1290,17 +1287,21 @@ func applyCodexResponseItem(codexDir string, rl rolloutLine, lineNo, tsMs int64,
 			st.lastActivityKind = "thinking"
 		}
 	case "message":
-		applyCodexMessageItem(ri, rl.Timestamp, lineNo, tsMs, st)
+		return applyCodexMessageItem(ri, rl.Timestamp, lineNo, tsMs, st)
 	}
+	return false
 }
 
-func updateCodexSendStamp(dst map[string]codexParentStamp, target string, stamp codexParentStamp) {
+func updateCodexSendStamp(dst *map[string]codexParentStamp, target string, stamp codexParentStamp) {
 	key := strings.ToLower(strings.TrimSpace(target))
 	if key == "" {
 		return
 	}
-	if prev, ok := dst[key]; !ok || isNewerCodexStamp(stamp, prev) {
-		dst[key] = stamp
+	if *dst == nil {
+		*dst = map[string]codexParentStamp{}
+	}
+	if prev, ok := (*dst)[key]; !ok || isNewerCodexStamp(stamp, prev) {
+		(*dst)[key] = stamp
 	}
 }
 
@@ -1308,6 +1309,15 @@ func recordCodexChildTerminal(st *codexRolloutScan, target string, sig codexPare
 	key := strings.ToLower(strings.TrimSpace(target))
 	if key == "" || sig.kind == "" {
 		return
+	}
+	if st.childTerminals == nil {
+		st.childTerminals = map[string]codexParentTermSignal{}
+	}
+	if sig.summary != "" {
+		sig.summary = strings.Clone(fsutil.TruncateRunes(strings.TrimSpace(sig.summary), sessionproto.AgentNodeSummaryMaxRunes))
+	}
+	if sig.errorText != "" {
+		sig.errorText = strings.Clone(fsutil.TruncateRunes(strings.TrimSpace(sig.errorText), codexNotifErrorMaxRunes))
 	}
 	cur := codexParentStamp{tsMs: sig.tsMs, lineNo: sig.lineNo}
 	if prev, ok := st.childTerminals[key]; !ok || isNewerCodexStamp(cur, codexParentStamp{tsMs: prev.tsMs, lineNo: prev.lineNo}) {
@@ -1347,8 +1357,11 @@ func applyCodexToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int
 		target, body := extractSendInputArgs(in)
 		stamp := codexParentStamp{tsMs: tsMs, lineNo: lineNo}
 		if target != "" {
-			updateCodexSendStamp(st.sendStamps, target, stamp)
+			updateCodexSendStamp(&st.sendStamps, target, stamp)
 		} else {
+			if st.pendingSendStamps == nil {
+				st.pendingSendStamps = map[string]codexParentStamp{}
+			}
 			st.pendingSendStamps[callID] = stamp
 		}
 		if body == "" {
@@ -1368,12 +1381,16 @@ func applyCodexToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int
 			st.pendingSends[callID] = idx
 		}
 	case isWaitAgentToolName(ri.Name):
+		if st.pendingWaits == nil {
+			st.pendingWaits = map[string]int64{}
+		}
 		st.pendingWaits[callID] = tsMs
 	case isCloseAgentToolName(ri.Name):
 		target, _ := extractSendInputArgs(in)
 		if IsSessionID(target) {
-			if tsMs > st.closedTargets[target] {
-				st.closedTargets[target] = tsMs
+			key := strings.ToLower(strings.TrimSpace(target))
+			if tsMs > st.closedTargets[key] {
+				st.closedTargets[key] = tsMs
 			}
 		} else {
 			st.pendingCloses[callID] = tsMs
@@ -1386,9 +1403,18 @@ func applyCodexToolOutput(codexDir string, ri responseItemPayload, lineNo, tsMs 
 	delete(st.pendingTools, callID)
 	delete(st.pendingToolNames, callID)
 	outText := decodeToolOutput(ri.Output)
+	var resolvedCID string
+	var resolvedDone bool
+	resolveChildID := func() string {
+		if !resolvedDone {
+			resolvedCID = extractChildThreadID(codexDir, outText)
+			resolvedDone = true
+		}
+		return resolvedCID
+	}
 	if ps, ok := st.pendingSpawns[callID]; ok {
 		delete(st.pendingSpawns, callID)
-		if cid := extractChildThreadID(codexDir, outText); cid != "" {
+		if cid := resolveChildID(); cid != "" {
 			st.spawns = append(st.spawns, codexSpawnEdge{
 				callID:    ps.callID,
 				childID:   cid,
@@ -1404,20 +1430,20 @@ func applyCodexToolOutput(codexDir string, ri responseItemPayload, lineNo, tsMs 
 	if idx, ok := st.pendingSends[callID]; ok {
 		delete(st.pendingSends, callID)
 		if idx >= 0 && idx < len(st.sends) && st.sends[idx].target == "" {
-			if cid := extractChildThreadID(codexDir, outText); cid != "" {
+			if cid := resolveChildID(); cid != "" {
 				st.sends[idx].target = cid
 			}
 		}
 	}
 	if stamp, ok := st.pendingSendStamps[callID]; ok {
 		delete(st.pendingSendStamps, callID)
-		if cid := extractChildThreadID(codexDir, outText); cid != "" {
-			updateCodexSendStamp(st.sendStamps, cid, stamp)
+		if cid := resolveChildID(); cid != "" {
+			updateCodexSendStamp(&st.sendStamps, cid, stamp)
 		}
 	}
 	if closeTs, ok := st.pendingCloses[callID]; ok {
 		delete(st.pendingCloses, callID)
-		if cid := extractChildThreadID(codexDir, outText); cid != "" && closeTs > st.closedTargets[cid] {
+		if cid := strings.ToLower(strings.TrimSpace(resolveChildID())); cid != "" && closeTs > st.closedTargets[cid] {
 			st.closedTargets[cid] = closeTs
 		}
 	}
@@ -1453,58 +1479,64 @@ func applyCodexWaitAgentOutput(outText string, tsMs, lineNo int64, st *codexRoll
 	}
 }
 
+func mapCodexParentStatusKind(name string) (string, bool) {
+	switch strings.TrimSpace(name) {
+	case "completed":
+		return "completed", true
+	case "errored", "failed":
+		return "failed", true
+	case "shutdown", "not_found", "notFound", "interrupted":
+		return "stopped", true
+	default:
+		return "", false
+	}
+}
+
 func parseCodexParentAgentStatus(raw json.RawMessage) (kind, summary, errorText string, ok bool) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return "", "", "", false
 	}
-	if strings.HasPrefix(trimmed, `"`) {
+	if trimmed[0] == '"' {
 		var s string
-		if json.Unmarshal([]byte(trimmed), &s) != nil {
+		if json.Unmarshal(trimmed, &s) != nil {
 			return "", "", "", false
 		}
-		switch strings.TrimSpace(s) {
-		case "completed":
-			return "completed", "", "", true
-		case "errored", "failed":
-			return "failed", "", "", true
-		case "shutdown", "not_found", "notFound", "interrupted":
-			return "stopped", "", "", true
-		default:
-			return "", "", "", false
-		}
+		k, matched := mapCodexParentStatusKind(s)
+		return k, "", "", matched
 	}
-	if !strings.HasPrefix(trimmed, "{") {
+	if trimmed[0] != '{' {
 		return "", "", "", false
 	}
 	var obj map[string]json.RawMessage
-	if json.Unmarshal([]byte(trimmed), &obj) != nil {
+	if json.Unmarshal(trimmed, &obj) != nil {
 		return "", "", "", false
 	}
-	if v, has := obj["completed"]; has {
-		return "completed", decodeCodexStatusText(v), "", true
-	}
-	if v, has := obj["errored"]; has {
-		return "failed", "", decodeCodexStatusText(v), true
-	}
-	if v, has := obj["failed"]; has {
-		return "failed", "", decodeCodexStatusText(v), true
-	}
-	for _, k := range []string{"shutdown", "not_found", "notFound", "interrupted"} {
-		if _, has := obj[k]; has {
-			return "stopped", "", "", true
+	for _, key := range []string{"completed", "errored", "failed", "shutdown", "not_found", "notFound", "interrupted"} {
+		v, has := obj[key]
+		if !has {
+			continue
+		}
+		k, _ := mapCodexParentStatusKind(key)
+		switch k {
+		case "completed":
+			return k, decodeCodexStatusText(v), "", true
+		case "failed":
+			return k, "", decodeCodexStatusText(v), true
+		default:
+			return k, "", "", true
 		}
 	}
 	return "", "", "", false
 }
 
 func decodeCodexStatusText(raw json.RawMessage) string {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return ""
 	}
 	var s string
-	if json.Unmarshal([]byte(trimmed), &s) == nil {
+	if json.Unmarshal(trimmed, &s) == nil {
 		return strings.TrimSpace(s)
 	}
 	var obj struct {
@@ -1514,7 +1546,7 @@ func decodeCodexStatusText(raw json.RawMessage) string {
 		Error   string `json:"error"`
 		Reason  string `json:"reason"`
 	}
-	if json.Unmarshal([]byte(trimmed), &obj) == nil {
+	if json.Unmarshal(trimmed, &obj) == nil {
 		return cmp.Or(
 			strings.TrimSpace(obj.Message),
 			strings.TrimSpace(obj.Text),
@@ -1598,15 +1630,15 @@ func parseCodexSubagentNotificationJSON(body string, lineNo, tsMs int64, st *cod
 	})
 }
 
-func applyCodexMessageItem(ri responseItemPayload, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) {
+func applyCodexMessageItem(ri responseItemPayload, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) bool {
 	txt := extractContentText(ri.Content)
 	if txt == "" {
-		return
+		return false
 	}
 	switch ri.Role {
 	case "user":
 		if consumeCodexSubagentNotifications(txt, lineNo, tsMs, st) {
-			return
+			return true
 		}
 		if !isInternalUserContext(txt) {
 			st.completed = false
@@ -1633,6 +1665,7 @@ func applyCodexMessageItem(ri responseItemPayload, timeStr string, lineNo, tsMs 
 			st.lastActivityKind = ""
 		}
 	}
+	return false
 }
 
 func codexToolActivity(name string, in map[string]any) string {

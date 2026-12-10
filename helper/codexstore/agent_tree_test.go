@@ -747,3 +747,54 @@ func TestAgentTreePartialChildRolloutAndEmptyErrorParentTerminal(t *testing.T) {
 		t.Fatalf("emptyErr = %+v, want failed with classified failure", nEmptyErr)
 	}
 }
+
+func TestAgentTreePureNotificationDoesNotBumpUpdatedAtAndCaseCloseTargets(t *testing.T) {
+	codexDir := t.TempDir()
+	rootID := "019a0000-0000-7000-8000-000000000101"
+	l1ID := "019a0000-0000-7000-8000-000000000102"
+	l2ID := "019a0000-0000-7000-8000-000000000103"
+	caseClosedUpper := "019A0000-0000-7000-8000-000000000104"
+	caseClosedLower := "019a0000-0000-7000-8000-000000000104"
+
+	// root 在 t=10 对 L1 收到 wait_agent completed，并在 t=10 对 caseClosedUpper（全大写入参）调用 close_agent
+	writeRollout(t, codexDir, "10", rootID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-10T03:00:00Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-10T03:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"c-l1","name":"spawn_agent","arguments":"{\"nickname\":\"L1\",\"prompt\":\"p1\"}"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-10T03:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c-l1","output":"{\"agent_id\":\"` + l1ID + `\"}"}}`,
+		`{"ordinal":4,"timestamp":"2026-12-10T03:00:03Z","type":"response_item","payload":{"type":"function_call","call_id":"c-cu","name":"spawn_agent","arguments":"{\"nickname\":\"CaseClose\",\"prompt\":\"p2\"}"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-10T03:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c-cu","output":"{\"agent_id\":\"` + caseClosedLower + `\"}"}}`,
+		`{"ordinal":6,"timestamp":"2026-12-10T03:00:10Z","type":"response_item","payload":{"type":"function_call","call_id":"w-l1","name":"wait_agent","arguments":"{}"}}`,
+		`{"ordinal":7,"timestamp":"2026-12-10T03:00:10Z","type":"response_item","payload":{"type":"function_call_output","call_id":"w-l1","output":` + mustCodexJSON(t, mustCodexJSON(t, map[string]any{
+			"status": map[string]any{l1ID: map[string]any{"completed": "L1 done"}},
+		})) + `}}`,
+		`{"ordinal":8,"timestamp":"2026-12-10T03:00:10Z","type":"response_item","payload":{"type":"function_call","call_id":"cl-cu","name":"close_agent","arguments":"{\"id\":\"` + caseClosedUpper + `\"}"}}`,
+	})
+
+	// L1 自身停在 t=05（无 task_complete），但在 t=20 收到一条纯 L2 <subagent_notification>（不应推高 L1 的 updatedAt 破坏 root 的 t=10 终态信号）
+	writeRollout(t, codexDir, "10", l1ID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-10T03:00:02Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-10T03:00:03Z","type":"response_item","payload":{"type":"function_call","call_id":"c-l2","name":"spawn_agent","arguments":"{\"nickname\":\"L2\",\"prompt\":\"p2\"}"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-10T03:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c-l2","output":"{\"agent_id\":\"` + l2ID + `\"}"}}`,
+		`{"ordinal":4,"timestamp":"2026-12-10T03:00:05Z","type":"response_item","payload":{"type":"function_call","call_id":"w-l2","name":"wait_agent","arguments":"{}"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-10T03:00:05Z","type":"response_item","payload":{"type":"function_call_output","call_id":"w-l2","output":` + mustCodexJSON(t, mustCodexJSON(t, map[string]any{
+			"status": map[string]any{l2ID: "completed"},
+		})) + `}}`,
+		`{"ordinal":6,"timestamp":"2026-12-10T03:00:20Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":` + mustCodexJSON(t, "<subagent_notification>"+mustCodexJSON(t, map[string]any{
+			"agent_id": l2ID, "status": "completed",
+		})+"</subagent_notification>") + `}]}}`,
+	})
+
+	r := NewAgentTreeReader()
+	snap := r.ReadSummary(codexDir, rootID)
+	if snap == nil || snap.ActiveCount != 0 {
+		t.Fatalf("L1 纯子代理通知与大写 close_agent 场景应无活跃节点: snap=%+v", snap)
+	}
+	nL1, _ := snap.NodeByID(l1ID)
+	if nL1.Status != sessionproto.AgentNodeCompleted || nL1.Summary != "L1 done" {
+		t.Fatalf("L1 纯子代理通知不应推高 updatedAt 使父侧终态失效: %+v", nL1)
+	}
+	nCase, _ := snap.NodeByID(caseClosedLower)
+	if nCase.Status != sessionproto.AgentNodeStopped {
+		t.Fatalf("大写 close_agent target 应命中停止状态: %+v", nCase)
+	}
+}

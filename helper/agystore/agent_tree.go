@@ -513,9 +513,11 @@ func recordNodeMessages(
 	sig *agyCollectedSignals,
 ) {
 	stopAllAt := sig.stopAllByOwner[nid]
-	var onKeep func(*cachedAgentMsg)
-	if includeMessages {
-		onKeep = func(m *cachedAgentMsg) {
+	onKeep := func(m *cachedAgentMsg) {
+		if !m.tsTime.IsZero() {
+			recordInterAgentMessageSignal(m, nid, "", parentOf, sig.nodeSignals)
+		}
+		if includeMessages {
 			sig.rawTreeMsgs = append(sig.rawTreeMsgs, collectedTreeMsg{
 				ownerID: nid,
 				msg:     m,
@@ -523,9 +525,46 @@ func recordNodeMessages(
 			})
 		}
 	}
-	accumulateMessageSignals(msgs, nid, "", parentOf, sig.msgErrors, sig.nodeSignals, &stopAllAt, onKeep)
+	accumulateMessageSignals(msgs, "", sig.msgErrors, &stopAllAt, onKeep)
 	if !stopAllAt.IsZero() {
 		sig.stopAllByOwner[nid] = stopAllAt
+	}
+}
+
+type nodeMessageSignal struct {
+	replyAt      time.Time
+	replySummary string
+	promptAt     time.Time
+}
+
+func recordInterAgentMessageSignal(
+	m *cachedAgentMsg,
+	ownerID, filterTarget string,
+	parentOf func(string) string,
+	nodeSignals map[string]nodeMessageSignal,
+) {
+	if nodeSignals == nil || m == nil || m.tsTime.IsZero() || m.isError || m.isStopAllNotice || !IsSessionID(m.sender) {
+		return
+	}
+	toID := cmp.Or(m.recipient, ownerID)
+	if toID != "" && toID != m.sender && (filterTarget == "" || toID == filterTarget) {
+		sig := nodeSignals[toID]
+		if m.tsTime.After(sig.promptAt) {
+			sig.promptAt = m.tsTime
+			nodeSignals[toID] = sig
+		}
+	}
+	if ownerID != "" && m.sender != "" && m.sender != ownerID && toID == ownerID &&
+		(filterTarget == "" || m.sender == filterTarget) &&
+		parentOf != nil && parentOf(m.sender) == ownerID {
+		sig := nodeSignals[m.sender]
+		if !m.tsTime.Before(sig.replyAt) {
+			sig.replyAt = m.tsTime
+			if summary := fsutil.TruncateRunes(strings.TrimSpace(m.preview), sessionproto.AgentNodeSummaryMaxRunes); summary != "" {
+				sig.replySummary = summary
+			}
+			nodeSignals[m.sender] = sig
+		}
 	}
 }
 
@@ -620,29 +659,16 @@ func evaluateTreeNodes(
 		nodeSig := nodeSignals[nid]
 
 		lastStepAt := nodeEffectiveLastStepAt(tr, row, hasRow, nodeSig)
-		stop := resolveNodeStop(rows, parentEndsMap[pid], msgErrors[nid], nid, lastStepAt, stops.killed[nid])
-		failure, failNextAt := resolveAgentFailure(tr, stop, stops.killed[nid], now)
-		recordNext(failNextAt)
-		terminalFailure := resolveTerminalAgentFailure(tr, stop, stops.killed[nid], failure)
-
-		ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr, nodeSig)
-		stopAllAt := stops.effectiveStopAll[nid]
-		resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, dn.regMtimeNs, dn.spawnAt, stopAllAt) ||
-			(!stopAllAt.IsZero() && nodeSig.promptAt.After(stopAllAt))
-		hasAnyDesc := hasRunningDesc[nid] || hasWaitingDesc[nid] || hasStoppedDesc[nid]
-		stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasAnyDesc)
-
-		cleanlyCompleted := ((tr != nil && !tr.Unreadable && tr.Idle && !tr.SwarmWait) || (!hasRow && tr == nil && ownTurnIdle)) &&
-			!hasAnyDesc && failure == nil && stop.stopped != SubagentFailed && !stoppedByNotice
-
-		status, waitReason := computeNodeStatus(
-			stops.killed[nid], stops.ancestorKilled[nid], cleanlyCompleted,
-			terminalFailure, stoppedByNotice, ownTurnIdle,
-			tr, hasRunningDesc[nid], hasWaitingDesc[nid],
+		res := evaluateSingleNode(
+			nid, lastStepAt, dn.regMtimeNs, dn.spawnAt,
+			rows, row, hasRow, tr, parentEndsMap[pid], msgErrors[nid], nodeSig,
+			stops.killed[nid], stops.ancestorKilled[nid], stops.effectiveStopAll[nid],
+			hasRunningDesc[nid], hasWaitingDesc[nid], hasStoppedDesc[nid], now,
 		)
-		propagateDescendantFlags(pid, nid, status, hasRunningDesc, hasWaitingDesc, hasStoppedDesc)
+		recordNext(res.failNextAt)
+		propagateDescendantFlags(pid, nid, res.status, hasRunningDesc, hasWaitingDesc, hasStoppedDesc)
 
-		node := assembleTreeNode(agyDir, dn, row, hasRow, tr, scans[nid], swarmMembers[nid], nodeSig, status, waitReason, stops.killed[nid], failure)
+		node := assembleTreeNode(agyDir, dn, row, hasRow, tr, scans[nid], swarmMembers[nid], nodeSig, res.status, res.waitReason, stops.killed[nid], res.failure)
 		builtByID[nid] = node
 		if alert, ok, nextAt := nodeAlertOf(node, tr, now); ok {
 			alerts = append(alerts, alert)
@@ -652,6 +678,56 @@ func evaluateTreeNodes(
 	}
 	slices.Reverse(alerts)
 	return builtByID, alerts, nextAlertAt
+}
+
+type evaluatedNodeState struct {
+	stop       subagentStopState
+	failure    *sessionproto.AgentFailure
+	failNextAt time.Time
+	status     string
+	waitReason string
+}
+
+func evaluateSingleNode(
+	nid, lastStepAt string,
+	regMtimeNs int64,
+	spawnAt string,
+	rows map[string]dbSummaryRow,
+	row dbSummaryRow,
+	hasRow bool,
+	tr *transcriptSummary,
+	parentEnds subagentEnds,
+	msgErr subagentError,
+	nodeSig nodeMessageSignal,
+	isKilled, ancestorKilled bool,
+	stopAllAt time.Time,
+	hasRunningDesc, hasWaitingDesc, hasStoppedDesc bool,
+	now time.Time,
+) evaluatedNodeState {
+	stop := resolveNodeStop(rows, parentEnds, msgErr, nid, lastStepAt, isKilled)
+	failure, failNextAt := resolveAgentFailure(tr, stop, isKilled, now)
+	terminalFailure := resolveTerminalAgentFailure(tr, stop, isKilled, failure)
+
+	ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr, nodeSig)
+	resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, regMtimeNs, spawnAt, nodeSig.promptAt, stopAllAt)
+	hasAnyDesc := hasRunningDesc || hasWaitingDesc || hasStoppedDesc
+	stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasAnyDesc)
+
+	cleanlyCompleted := ((tr != nil && !tr.Unreadable && tr.Idle && !tr.SwarmWait) || (tr == nil && ownTurnIdle)) &&
+		!hasAnyDesc && failure == nil && stop.stopped != SubagentFailed && !stoppedByNotice
+
+	status, waitReason := computeNodeStatus(
+		isKilled, ancestorKilled, cleanlyCompleted,
+		terminalFailure, stoppedByNotice, ownTurnIdle,
+		tr, hasRunningDesc, hasWaitingDesc,
+	)
+	return evaluatedNodeState{
+		stop:       stop,
+		failure:    failure,
+		failNextAt: failNextAt,
+		status:     status,
+		waitReason: waitReason,
+	}
 }
 
 // resolveTerminalAgentFailure 仅在存在权威停止信号或不可重试的 ERROR_MESSAGE 时返回终态失败，
@@ -672,9 +748,12 @@ func resolveTerminalAgentFailure(tr *transcriptSummary, stop subagentStopState, 
 	return nil
 }
 
-func isResumedAfterStopAll(lastStepAt string, regMtimeNs int64, spawnAt string, stopAllAt time.Time) bool {
+func isResumedAfterStopAll(lastStepAt string, regMtimeNs int64, spawnAt string, promptAt, stopAllAt time.Time) bool {
 	if stopAllAt.IsZero() {
 		return false
+	}
+	if !promptAt.IsZero() && promptAt.After(stopAllAt) {
+		return true
 	}
 	if lastStepAt != "" {
 		return isAfterTime(lastStepAt, stopAllAt)
@@ -689,7 +768,7 @@ func nodeEffectiveLastStepAt(tr *transcriptSummary, row dbSummaryRow, hasRow boo
 	if s := nodeLastStepAt(tr, row, hasRow); s != "" {
 		return s
 	}
-	if !hasRow && tr == nil && !sig.replyAt.IsZero() {
+	if tr == nil && !sig.replyAt.IsZero() {
 		return sig.replyAt.Format(time.RFC3339Nano)
 	}
 	return ""
@@ -820,7 +899,10 @@ func nodeOwnTurnIdle(row dbSummaryRow, hasRow bool, tr *transcriptSummary, sig n
 		return tr.Idle
 	}
 	if hasRow {
-		return row.StepCount > 0
+		if row.StepCount > 0 {
+			return true
+		}
+		return !sig.replyAt.IsZero() && !sig.promptAt.After(sig.replyAt)
 	}
 	return !sig.replyAt.IsZero() && !sig.promptAt.After(sig.replyAt)
 }
@@ -982,7 +1064,7 @@ func nodeTranscriptMetrics(
 			activityKind = tr.ActivityKind
 		}
 		if tr.LastAnswer != "" {
-			summary = fsutil.TruncateRunes(strings.TrimSpace(tr.LastAnswer), 200)
+			summary = fsutil.TruncateRunes(strings.TrimSpace(tr.LastAnswer), sessionproto.AgentNodeSummaryMaxRunes)
 		}
 	}
 	if steps == 0 && hasRow && row.StepCount > 0 {
@@ -1424,11 +1506,15 @@ func (r *AgentTreeReader) loadStandaloneParentSignals(
 		return ""
 	}
 	if msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, parentID), false); len(msgs) > 0 {
-		accumulateMessageSignals(msgs, parentID, rootID, parentOf, errs, nodeSigs, &stopAllAt, nil)
+		accumulateMessageSignals(msgs, rootID, errs, &stopAllAt, func(m *cachedAgentMsg) {
+			recordInterAgentMessageSignal(m, parentID, rootID, parentOf, nodeSigs)
+		})
 	}
 	if IsSessionID(rootID) && rootID != parentID {
 		if msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, rootID), false); len(msgs) > 0 {
-			accumulateMessageSignals(msgs, rootID, rootID, nil, nil, nodeSigs, nil, nil)
+			accumulateMessageSignals(msgs, rootID, nil, nil, func(m *cachedAgentMsg) {
+				recordInterAgentMessageSignal(m, rootID, rootID, nil, nodeSigs)
+			})
 		}
 	}
 	return pEnds, errs[rootID], nodeSigs[rootID], stopAllAt, reg, regMtimeNs
@@ -1475,29 +1561,21 @@ func (r *AgentTreeReader) inspectStandaloneRoot(agyDir, parentID, rootID string)
 
 	lastStepAt := nodeEffectiveLastStepAt(tr, row, hasRow, nodeSig)
 	isKilled := (reg != nil && reg.State == "SUBAGENT_STATE_KILLED") || (hasRow && bool(row.Killed)) || pEnds.killed[rootID]
-	stop := resolveNodeStop(db.rows, pEnds, msgErr, rootID, lastStepAt, isKilled)
-	failure, _ := resolveAgentFailure(tr, stop, isKilled, r.now())
-	terminalFailure := resolveTerminalAgentFailure(tr, stop, isKilled, failure)
-
 	descendants, hasRunningDesc, hasWaitingDesc, hasStoppedDesc := summarizeChildSnapStatuses(childSnap)
-	ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr, nodeSig)
-	resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, regMtimeNs, "", stopAllAt) ||
-		(!stopAllAt.IsZero() && nodeSig.promptAt.After(stopAllAt))
-	stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasRunningDesc || hasWaitingDesc || hasStoppedDesc)
-
-	status, waitReason := computeNodeStatus(
-		isKilled, false, false,
-		terminalFailure, stoppedByNotice, ownTurnIdle,
-		tr, hasRunningDesc, hasWaitingDesc,
+	res := evaluateSingleNode(
+		rootID, lastStepAt, regMtimeNs, "",
+		db.rows, row, hasRow, tr, pEnds, msgErr, nodeSig,
+		isKilled, false, stopAllAt,
+		hasRunningDesc, hasWaitingDesc, hasStoppedDesc, r.now(),
 	)
 
 	dn := &discoveredNode{id: rootID, parentID: parentID, depth: 1, reg: reg}
-	rootNode := assembleTreeNode(agyDir, dn, row, hasRow, tr, scan, false, nodeSig, status, waitReason, isKilled, failure)
+	rootNode := assembleTreeNode(agyDir, dn, row, hasRow, tr, scan, false, nodeSig, res.status, res.waitReason, isKilled, res.failure)
 	all := make([]sessionproto.AgentTreeNode, 0, 1+len(descendants))
 	all = append(all, rootNode)
 	all = append(all, descendants...)
 
-	return buildSubagentProgress(rootNode, all, stop)
+	return buildSubagentProgress(rootNode, all, res.stop)
 }
 
 func buildSubagentProgress(rootNode sessionproto.AgentTreeNode, subtree []sessionproto.AgentTreeNode, stop subagentStopState) SubagentProgress {

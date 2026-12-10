@@ -19,6 +19,9 @@ const (
 	AgentNodeKilled    = "killed"
 )
 
+// AgentNodeSummaryMaxRunes 是执行树节点完成摘要的统一最大字符数。
+const AgentNodeSummaryMaxRunes = 200
+
 // AgentFailure 是执行树节点失败时的归类详情（与协同工作板一致，仅含 error / quota）。
 type AgentFailure struct {
 	Kind string `json:"kind"` // "error" | "quota"
