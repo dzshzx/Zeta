@@ -239,13 +239,14 @@ type SessionWatch struct {
 // WatchSessions 订阅设备 h 的会话列表和各会话的忙闲（同一条连接，同 Kotlin 版的 SessionList）。
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	return hostlink.StartServe(hostlink.ServeOptions{
-		Name: "sessions:" + h.ID,
-		Open: func() (*sshlink.Process, error) {
+		Name:   "sessions:" + h.ID,
+		HostID: h.ID,
+		Open: func(ctx context.Context) (*sshlink.Process, error) {
 			shell, err := d.shell(h)
 			if err != nil {
 				return nil, err
 			}
-			return hostlink.OpenServe(shell, d.Helper)
+			return hostlink.OpenServeContext(ctx, shell, d.Helper)
 		},
 		Subscriptions: []string{"sessions.watch", "conv.activity"},
 		Lang:          i18n.Locale,
@@ -358,8 +359,53 @@ func (d *Devices) DropAll(targets ...string) {
 	queued := d.enqueueCleanupLocked(local, all, true)
 	d.mu.Unlock()
 	if !queued {
-		hostlink.KickAll()
+		hostlink.KickRemote()
 	}
+}
+
+// DropIdle 静默清理无活跃租约的远程主机底层连接：关闭直连 SSH 空闲池（sshlink.Links.DropIdle）
+// 以及对应 ViaDebian 主机的 OpenSSH ControlMaster（kickAfter=false，绝不唤醒退避中的 Serve）。
+func (d *Devices) DropIdle(idleHostIDs ...string) {
+	if d.Links != nil {
+		d.Links.DropIdle(idleHostIDs...)
+	}
+	d.CloseIdleDebianMasters(idleHostIDs)
+}
+
+// CloseIdleDebianMasters 仅对 idleHostIDs 中不再被其他非空闲主机共享目标的 ViaDebian 设备执行静默 ControlMaster 回收
+// （kickAfter=false，绝不调用 KickAll）。
+func (d *Devices) CloseIdleDebianMasters(idleHostIDs []string) {
+	if len(idleHostIDs) == 0 {
+		return
+	}
+	idleSet := make(map[string]struct{}, len(idleHostIDs))
+	for _, id := range idleHostIDs {
+		if id != "" && id != hostlink.LocalBackendID {
+			idleSet[id] = struct{}{}
+		}
+	}
+	if len(idleSet) == 0 {
+		return
+	}
+	d.mu.Lock()
+	busyTargets := make(map[string]bool)
+	for id, target := range d.debianTargets {
+		if target == "" {
+			continue
+		}
+		if _, idle := idleSet[id]; !idle {
+			busyTargets[target] = true
+		}
+	}
+	var targets []string
+	for id := range idleSet {
+		if target := d.debianTargets[id]; target != "" && !busyTargets[target] {
+			targets = append(targets, target)
+		}
+	}
+	local := d.Local
+	d.enqueueCleanupLocked(local, targets, false)
+	d.mu.Unlock()
 }
 
 // WaitCleanup 阻塞等待当前已排队的经 Debian OpenSSH ControlMaster 回收任务全部完成（供停机与测试同步使用）。
@@ -466,7 +512,7 @@ func (d *Devices) runCleanupWorker() {
 			})
 		}
 		if job.kickAfter {
-			hostlink.KickAll()
+			hostlink.KickRemote()
 		}
 
 		d.mu.Lock()

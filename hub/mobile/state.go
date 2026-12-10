@@ -162,6 +162,7 @@ type Chat struct {
 	Cwd              string                                `json:"cwd"`
 	Off              bool                                  `json:"off,omitempty"`
 	Opening          bool                                  `json:"opening"`
+	Parked           bool                                  `json:"parked,omitempty"`
 	Problem          string                                `json:"problem"`
 	LinkProblem      string                                `json:"link_problem"`
 	Connected        bool                                  `json:"connected"`
@@ -312,6 +313,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 		Cwd:            ch.Session.Cwd,
 		Off:            h.Off(ch.Backend),
 		Opening:        ch.Opening,
+		Parked:         ch.Parked,
 		Problem:        cmp.Or(locales.ErrorText(ch.Problem), locales.ErrorText(ch.CwdProblem)),
 		LinkProblem:    h.ConvLinkProblem(ch.ConvID),
 		Handing:        ch.Handoff.Handing,
@@ -320,7 +322,9 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 		Items:          []chat.ItemsChange{},
 	}
 	if ch.Conv == nil || u == nil {
-		if fullItems {
+		// 对话处于停泊态（Parked）或增量重接（fullItems=false）时保持 Items 为空切片 []，绝不下发 [{Full:true, Items:[]}] 清空客户端本地缓存；
+		// 仅首次新建/切入离线占位（!Parked && fullItems）下发空全量以清空上一对话。
+		if fullItems && !ch.Parked {
 			out.Items = []chat.ItemsChange{{Full: true, Items: []items.Item{}}}
 		}
 		fillEmptyChatFields(&out, mask)

@@ -308,19 +308,25 @@ internal object ConversationReducer {
         nextRev: Long,
     ): ConversationSnapshot {
         val chat = event.chat
-        val nextPhase = resolveOpenPhase(cur, chat, mergedState)
+        val parkedBlank = isParkedUnstartedBlank(cur, chat, mergedState)
+        val nextPhase = resolveOpenPhase(cur, chat, mergedState, parkedBlank)
         val everOpened =
-            cur.everOpened ||
-                nextView.connected ||
-                (!chat.opening && (chat.connected || chat.convId.isNotEmpty()))
+            if (parkedBlank) false
+            else
+                cur.everOpened ||
+                    nextView.connected ||
+                    (!chat.opening && (chat.connected || chat.convId.isNotEmpty()))
         val sending =
-            if (mergedState.busy || (chat.connected && !chat.opening)) false else cur.sending
+            if (chat.parked || mergedState.busy || (chat.connected && !chat.opening)) false
+            else cur.sending
+        val turnRunning =
+            if (chat.parked && !mergedState.busy) false else nextTurnRunning(cur, nextView)
         return cur.copy(
             view = nextView,
             openPhase = nextPhase,
             everOpened = everOpened,
             sending = sending,
-            turnRunning = nextTurnRunning(cur, nextView),
+            turnRunning = turnRunning,
             hubItemsStale = !itemsFit,
             lastProjectionSeq = resolveProjectionSeq(cur.lastProjectionSeq, event.seq, event.full),
             revision = nextRev,
@@ -329,11 +335,25 @@ internal object ConversationReducer {
         )
     }
 
+    private fun isParkedUnstartedBlank(
+        cur: ConversationSnapshot,
+        chat: HubChatState,
+        mergedState: ConvState,
+    ): Boolean =
+        chat.parked &&
+            chat.convId.isEmpty() &&
+            cur.initialSession == null &&
+            mergedState.session == null &&
+            cur.view.items.isEmpty() &&
+            !mergedState.busy
+
     private fun resolveOpenPhase(
         cur: ConversationSnapshot,
         chat: HubChatState,
         mergedState: ConvState,
+        parkedBlank: Boolean,
     ): ConversationOpenPhase {
+        if (parkedBlank) return ConversationOpenPhase.Idle
         if (!chat.opening) return ConversationOpenPhase.Attached
         return if (cur.initialSession != null || mergedState.session != null) {
             ConversationOpenPhase.OpeningSession

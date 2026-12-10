@@ -311,7 +311,7 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 		} else if created := att.conv.Load(); created != nil {
 			h.convs.unbindConv(created)
 		}
-		h.closeIdleConnsIfAway()
+		h.reconcileAllHosts()
 		if wasUnnamed {
 			h.retryPendingActivity(e.backend)
 		}
@@ -351,7 +351,7 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 		h.convs.remove(e.id)
 		h.convs.unbindConv(conv)
 		h.closeConv(conv, nil)
-		h.closeIdleConnsIfAway()
+		h.reconcileAllHosts()
 		if wasUnnamed {
 			h.retryPendingActivity(e.backend)
 		}
@@ -415,14 +415,14 @@ func (h *Hub) finishFailedOpening(e *convEntry, conn *chatConn, cwdProblem error
 
 	if !inForeground {
 		h.convs.remove(e.id)
-		h.closeIdleConnsIfAway()
+		h.reconcileAllHosts()
 		return
 	}
 	e.status = convFailed
 	e.problem = wrapped
 	e.cwdProblem = cwdProblem
 	e.touchUrgent(h.convs)
-	h.closeIdleConnsIfAway()
+	h.reconcileAllHosts()
 }
 
 func (h *Hub) activityInProgress(backend, sid string) bool {

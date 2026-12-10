@@ -3,6 +3,7 @@ package hostlink
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -147,7 +148,12 @@ const (
 // 太慢）再由这一头把带着的那一份压缩后传过去；那边就在这台设备上（Shell.SameDevice）时不下载，直接传。同一台上同时要装的排队，后到的等前一个装完直接用：不然会话列表、对话的几条连接各传一遍，
 // 挤在同一条上行上。
 func (p *Program) Ensure(s Shell) (sshlink.Result, error) {
-	check := func() (sshlink.Result, error) { return s.Run(p.check(s.Name), nil, checkLimit, true) }
+	return p.EnsureContext(context.Background(), s)
+}
+
+// EnsureContext 同 Ensure，ctx 取消时中止在途探测与安装。
+func (p *Program) EnsureContext(ctx context.Context, s Shell) (sshlink.Result, error) {
+	check := func() (sshlink.Result, error) { return s.runContext(ctx, p.check(s.Name), nil, checkLimit, true) }
 	first, err := check()
 	if err != nil {
 		return first, err
@@ -171,15 +177,15 @@ func (p *Program) Ensure(s Shell) (sshlink.Result, error) {
 	if binary == nil {
 		return sshlink.Result{Code: Missing, Stderr: p.Name + " 没有这台机器（" + machine + "）能用的版本"}, nil
 	}
-	if installed, err := p.install(s, arch, binary); err != nil || installed.Code != 0 {
+	if installed, err := p.installContext(ctx, s, arch, binary); err != nil || installed.Code != 0 {
 		return installed, err
 	}
 	return check()
 }
 
-// install 在 s 那台上装 binary（架构 arch 的那一份）：先让那边自己下载，不成再传。没装成时结果的 Stderr 是给人看的原因
+// installContext 在 s 那台上装 binary（架构 arch 的那一份）：先让那边自己下载，不成再传。没装成时结果的 Stderr 是给人看的原因
 // （连接断了的原样返回，由调用方说连不上）。
-func (p *Program) install(s Shell, arch string, binary []byte) (sshlink.Result, error) {
+func (p *Program) installContext(ctx context.Context, s Shell, arch string, binary []byte) (sshlink.Result, error) {
 	packed, err := gzipped(binary)
 	if err != nil {
 		return sshlink.Result{}, err
@@ -188,7 +194,7 @@ func (p *Program) install(s Shell, arch string, binary []byte) (sshlink.Result, 
 		if url := p.Download(arch); url != "" {
 			// 时限跟着要下的大小走：按 curl 不放弃的最低速度也下得完，不在快下完时被结束、白等一场再改由这一头传
 			limit := downloadSetup + time.Duration(len(packed))*time.Second/slowestDownload
-			r, err := s.Run(p.DownloadCommand(s.Name, binary, url), nil, limit, false)
+			r, err := s.runContext(ctx, p.DownloadCommand(s.Name, binary, url), nil, limit, false)
 			if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
 				return r, err
 			}
@@ -196,7 +202,7 @@ func (p *Program) install(s Shell, arch string, binary []byte) (sshlink.Result, 
 		}
 	}
 	limit := time.Minute + time.Duration(len(packed))*time.Second/slowestUplink
-	r, err := s.Run(p.InstallCommand(s.Name, binary), packed, limit, true)
+	r, err := s.runContext(ctx, p.InstallCommand(s.Name, binary), packed, limit, true)
 	if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
 		return r, err
 	}

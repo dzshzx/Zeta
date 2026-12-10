@@ -81,6 +81,8 @@ type swarmHost struct {
 	session     func() string
 	reader      func() func(string) *sessionproto.SwarmSnapshot
 	context     func() (hasProc, busy, allAway bool, holderCount int)
+	allSilent   func() bool
+	isSilent    func(client int) bool
 	holderName  func(client int) (string, bool)
 	send        Send
 	onChanged   func()
@@ -93,12 +95,34 @@ type swarmObserver struct {
 	diskPoller
 	host     swarmHost
 	state    *sessionproto.SwarmState
+	snap     *sessionproto.SwarmSnapshot
 	toolIDs  map[string]bool
 	watchers map[int]*swarmWatcher
 }
 
 func newSwarmObserver(h swarmHost) swarmObserver {
-	return swarmObserver{host: h, toolIDs: map[string]bool{}}
+	return swarmObserver{
+		host:     h,
+		toolIDs:  map[string]bool{},
+		watchers: map[int]*swarmWatcher{},
+	}
+}
+
+func (s *swarmObserver) isAllSilent() bool {
+	return s.host.allSilent != nil && s.host.allSilent()
+}
+
+func (s *swarmObserver) isClientSilent(client int) bool {
+	return s.host.isSilent != nil && s.host.isSilent(client)
+}
+
+func (s *swarmObserver) hasNonSilentWatcher() bool {
+	for client := range s.watchers {
+		if !s.isClientSilent(client) {
+			return true
+		}
+	}
+	return false
 }
 
 // view 是推出去的工作板慢变状态；只有工具读得到工作板（Harness.Swarm）时才会有。
@@ -212,6 +236,10 @@ func (s *swarmObserver) watch(client int, watch bool) error {
 		s.watchers = map[int]*swarmWatcher{}
 	}
 	s.watchers[client] = &swarmWatcher{}
+	if s.isClientSilent(client) {
+		s.syncPoll()
+		return nil
+	}
 	s.refresh()
 	return nil
 }
@@ -241,14 +269,33 @@ func (s *swarmObserver) wakeFromAway() {
 		return
 	}
 	_, _, allAway, _ := s.host.context()
-	if allAway || s.state == nil {
+	if s.isAllSilent() || (allAway && !s.hasNonSilentWatcher()) {
+		return
+	}
+	if s.state == nil && !s.hasNonSilentWatcher() {
 		return
 	}
 	s.readAsync()
 }
 
+func (s *swarmObserver) republishWatcher(client int) {
+	if s.isClientSilent(client) || s.watchers[client] == nil || s.snap == nil {
+		return
+	}
+	s.publishWatch(s.snap)
+}
+
+func (s *swarmObserver) wakeClient(client int) {
+	if s.isClientSilent(client) || s.watchers[client] == nil {
+		return
+	}
+	s.republishWatcher(client)
+	s.syncPoll()
+	s.wakeFromAway()
+}
+
 // pollInterval 返回当前应采用的 swarm 磁盘轮询间隔：
-// 有看板订阅者时用看板高频间隔；否则在磁盘已有 swarm 记录且进程存活或有客户端看着时用低频间隔，
+// 有非静默看板订阅者时用看板高频间隔；全员静默时立即暂停；否则在磁盘已有 swarm 记录且进程存活或有客户端看着时用低频间隔，
 // 其中没有成员在干活、协调者也没在回答时，全员退后台则暂停轮询，前台持有者则放慢到空闲间隔；其余情况停轮询。
 // 没人拿着时不放慢：对话闲着满 releaseAfter 就会连进程一起收掉，被唤醒的成员要赶在那之前发现。
 func (s *swarmObserver) pollInterval() (time.Duration, bool) {
@@ -258,7 +305,10 @@ func (s *swarmObserver) pollInterval() (time.Duration, bool) {
 	if s.host.session() == "" || s.host.reader() == nil {
 		return 0, false
 	}
-	if len(s.watchers) > 0 {
+	if s.isAllSilent() {
+		return 0, false
+	}
+	if s.hasNonSilentWatcher() {
 		return firstPositive(s.host.poll.SwarmWatch, s.host.poll.Swarm, defaultSwarmWatchPoll), true
 	}
 	hasProc, busy, allAway, holders := s.host.context()
@@ -317,6 +367,7 @@ func (s *swarmObserver) readAsync() {
 // applySnapshot 用最新磁盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
 // 慢变状态有变化时返回 true。
 func (s *swarmObserver) applySnapshot(snap *sessionproto.SwarmSnapshot) bool {
+	s.snap = snap
 	next := snap.State()
 	stateChanged := !swarmStateEqual(s.state, next)
 	if stateChanged {
@@ -346,12 +397,15 @@ func swarmStateEqual(a, b *sessionproto.SwarmState) bool {
 }
 
 func (s *swarmObserver) publishWatch(snap *sessionproto.SwarmSnapshot) {
-	if len(s.watchers) == 0 {
+	if !s.hasNonSilentWatcher() {
 		return
 	}
 	meta := buildSwarmBoardMeta(snap)
 	metaJSON := raw(meta)
 	for client, w := range s.watchers {
+		if s.isClientSilent(client) {
+			continue
+		}
 		name, ok := s.host.holderName(client)
 		if !ok {
 			continue

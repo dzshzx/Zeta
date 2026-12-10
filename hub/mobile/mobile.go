@@ -493,6 +493,7 @@ type (
 		Away     bool  `json:"away"`
 		Watching *bool `json:"watching,omitempty"`
 		Silent   *bool `json:"silent,omitempty"`
+		Grace    *bool `json:"grace,omitempty"`
 	}
 	openParams struct {
 		Backend string `json:"backend"`
@@ -544,7 +545,7 @@ func init() {
 		return ok, nil
 	})
 	onLoop("away", func(c *Core, p awayParams) (any, error) {
-		c.hub.SetPresence(p.Away, p.Watching, p.Silent)
+		c.hub.SetPresence(p.Away, p.Watching, p.Silent, p.Grace)
 		return ok, nil
 	})
 	registerChatRoutes()

@@ -108,6 +108,7 @@ internal data class HubChatState(
     val state: ConvState,
     val itemChanges: List<ItemsChange>,
     val omittedFields: Set<ChatOmittedField> = emptySet(),
+    val parked: Boolean = false,
 ) {
     /** 把本次增量里因未变化而省略的大字段从上一份 [previous] 保留下来；全量快照或未省略时直接返回 [state]。 */
     fun mergeState(previous: ConvState): ConvState {
@@ -259,6 +260,7 @@ internal object HubChatDecoder {
             state = convState,
             itemChanges = toItemChanges(wire.items, wire.key),
             omittedFields = if (isDelta) detectOmittedFields(wire) else emptySet(),
+            parked = wire.parked,
         )
     }
 

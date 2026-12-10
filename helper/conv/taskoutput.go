@@ -64,15 +64,52 @@ func (c *Conversation) watchTaskOutput(client int, id string, watch bool) error 
 	return nil
 }
 
-func (c *Conversation) unwatchTaskOutput(id string, w *taskOutputWatch, client int) {
-	delete(w.watchers, client)
-	if len(w.watchers) > 0 {
-		return
-	}
+func stopTaskOutputTimer(w *taskOutputWatch) {
 	if w.timer != nil {
 		w.timer.Stop()
+		w.timer = nil
 	}
-	delete(c.taskOutputs, id)
+}
+
+func (c *Conversation) hasNonSilentTaskWatcher(w *taskOutputWatch) bool {
+	if w == nil {
+		return false
+	}
+	for client := range w.watchers {
+		if !c.isClientSilent(client) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Conversation) syncTaskOutputSilent(client int, leftSilent bool) {
+	for id, w := range c.taskOutputs {
+		if !c.hasNonSilentTaskWatcher(w) {
+			stopTaskOutputTimer(w)
+			continue
+		}
+		if leftSilent && w.watchers[client] && !c.isClientSilent(client) {
+			if w.last != nil {
+				c.sendTaskOutput(client, id, w.output)
+			}
+			if !w.settled {
+				c.readTaskOutput(id, w)
+			}
+		}
+	}
+}
+
+func (c *Conversation) unwatchTaskOutput(id string, w *taskOutputWatch, client int) {
+	delete(w.watchers, client)
+	if len(w.watchers) == 0 {
+		stopTaskOutputTimer(w)
+		delete(c.taskOutputs, id)
+		return
+	}
+	if !c.hasNonSilentTaskWatcher(w) {
+		stopTaskOutputTimer(w)
+	}
 }
 
 // unwatchTaskOutputs：客户端 client 放开了这个对话（或断开了），它看着的输出都不再推给它。
@@ -96,6 +133,10 @@ func (c *Conversation) taskRunning(id string) bool {
 // 没有进程时读不了：还没推过就推一份说明原因的。
 func (c *Conversation) readTaskOutput(id string, w *taskOutputWatch) {
 	if w.reading || w.settled || c.taskOutputs[id] != w {
+		return
+	}
+	if !c.hasNonSilentTaskWatcher(w) {
+		stopTaskOutputTimer(w)
 		return
 	}
 	p := c.proc
@@ -125,6 +166,10 @@ func (c *Conversation) scheduleTaskOutput(id string, w *taskOutputWatch) {
 	if c.taskOutputs[id] != w {
 		return
 	}
+	if !c.hasNonSilentTaskWatcher(w) {
+		stopTaskOutputTimer(w)
+		return
+	}
 	var t *time.Timer
 	t = time.AfterFunc(taskOutputPoll, func() {
 		c.do(func() {
@@ -151,6 +196,9 @@ func (c *Conversation) publishTaskOutput(id string, w *taskOutputWatch, o tasks.
 }
 
 func (c *Conversation) sendTaskOutput(client int, id string, o tasks.Output) {
+	if c.isClientSilent(client) {
+		return
+	}
 	if name, ok := c.holders[client]; ok {
 		c.send(client, &taskOutputMsg{Type: "conv.task_output", Conv: name, Task: id, Output: o})
 	}

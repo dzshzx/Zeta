@@ -120,24 +120,32 @@ func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Proc
 		return nil, &Error{Code: CodeMissingHostKey, Arg: h.Name()}
 	}
 	lk := l.link(h, key.Marshal())
+	startGen := lk.currentDropGen()
 	client, reused, err := lk.client(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		lk.idleIfUnused(client)
+		if !reused || lk.currentDropGen() != startGen {
+			lk.dropIfIdle(client)
+		} else {
+			lk.idleIfUnused(client)
+		}
 		return nil, err
 	}
 	p, err := lk.open(ctx, client, command)
 	if err != nil && reused && ctx.Err() == nil {
 		lk.drop(client)
-		if client, _, err = lk.client(ctx); err != nil {
+		if client, reused, err = lk.client(ctx); err != nil {
 			return nil, err
 		}
 		p, err = lk.open(ctx, client, command)
 	}
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
+			if !reused || lk.currentDropGen() != startGen {
+				lk.dropIfIdle(client)
+			}
 			return nil, ctxErr
 		}
 		return nil, Classify(err)
@@ -307,6 +315,36 @@ func (l *Links) DropAll() {
 	}
 }
 
+// DropIdle 断开当前无活跃通道（active == 0）的空闲直连 SSH 连接，返回实际关闭的连接数。
+// 传入 ids 时仅检查这些设备编号；不传时检查全部连接。正在使用的连接不受影响。
+func (l *Links) DropIdle(ids ...string) int {
+	var filter map[string]struct{}
+	if len(ids) > 0 {
+		filter = make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			filter[id] = struct{}{}
+		}
+	}
+	l.mu.Lock()
+	targets := make([]*link, 0, len(l.links))
+	for id, lk := range l.links {
+		if filter != nil {
+			if _, ok := filter[id]; !ok {
+				continue
+			}
+		}
+		targets = append(targets, lk)
+	}
+	l.mu.Unlock()
+	dropped := 0
+	for _, lk := range targets {
+		if lk.dropIdle() {
+			dropped++
+		}
+	}
+	return dropped
+}
+
 // DropKey 断开正在使用指定私钥 key（含自动模式下通过该 key 建的连接）的主机连接。
 func (l *Links) DropKey(key string) {
 	if key == "" {
@@ -386,12 +424,52 @@ type link struct {
 	wake             chan struct{} // active 从 0 变为大于 0 时唤醒保活协程
 	active           int           // 开着或正在打开的通道
 	idle             idleTimer     // 最后一个通道关掉后断开的定时器
+	dropGen          uint64        // DropIdle 代次，消除在途拨号取消与 DropIdle 的竞态
+}
+
+func (lk *link) currentDropGen() uint64 {
+	lk.mu.Lock()
+	defer lk.mu.Unlock()
+	return lk.dropGen
+}
+
+// dropIdle 仅在当前无活跃通道时立刻关闭连接，并递增 dropGen 通知并发取消的拨号立即自清。
+func (lk *link) dropIdle() bool {
+	lk.mu.Lock()
+	lk.dropGen++
+	if lk.conn == nil || lk.active > 0 {
+		lk.mu.Unlock()
+		return false
+	}
+	c := lk.conn
+	lk.forgetLocked(c)
+	lk.mu.Unlock()
+	_ = c.Close()
+	return true
+}
+
+// dropIfIdle 在无活跃通道时立即关闭指定连接 c（用于 ctx 取消后的自清）。
+func (lk *link) dropIfIdle(c *ssh.Client) {
+	lk.mu.Lock()
+	if lk.conn != c || lk.active > 0 {
+		lk.mu.Unlock()
+		return
+	}
+	lk.forgetLocked(c)
+	lk.mu.Unlock()
+	_ = c.Close()
 }
 
 // client 是连着的连接，没有就连上。reused 是不是早就连着的（那样它可能刚好断了还没发现）。
 func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	lk.dialing.Lock()
 	defer lk.dialing.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	lk.mu.Lock()
 	c = lk.conn
 	key := lk.key
@@ -411,6 +489,10 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 	}
 	c, _, matched, err = dial(ctx, lk.owner.auth, tcp, lk.target, key, lk.hostKey)
 	if err != nil {
+		return nil, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		_ = c.Close()
 		return nil, false, err
 	}
 	lk.mu.Lock()
@@ -660,6 +742,10 @@ func (lk *link) probeKeepalive(c *ssh.Client, line *heardConn, wait time.Duratio
 func (lk *link) forget(c *ssh.Client) {
 	lk.mu.Lock()
 	defer lk.mu.Unlock()
+	lk.forgetLocked(c)
+}
+
+func (lk *link) forgetLocked(c *ssh.Client) {
 	if lk.conn == c {
 		lk.conn = nil
 		lk.wake = nil

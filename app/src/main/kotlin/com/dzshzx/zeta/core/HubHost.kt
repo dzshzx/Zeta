@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Activity
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.view.Display
@@ -80,6 +83,13 @@ internal constructor(
     private val activityDisplay: (Activity) -> Display? = {
         runCatching { it.display }.getOrNull()
     },
+    private val isKeyguardLocked: () -> Boolean = {
+        app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    },
+    private val lockGraceMs: Long = LOCK_GRACE_MS,
+    private val acquireLockGraceWakeLock: () -> (() -> Unit)? = {
+        acquireDefaultLockGraceWakeLock(app)
+    },
 ) {
     /** `zeta-hub` 状态与配置目录（`files/hub/`）。 */
     val hubDir: File
@@ -95,6 +105,10 @@ internal constructor(
 
     private var screenOffReceiver: BroadcastReceiver? = null
     private var started = false
+    private val lockGraceHandler = Handler(Looper.getMainLooper())
+    private var lockGraceRunnable: Runnable? = null
+    private var lockGraceWakeLockRelease: (() -> Unit)? = null
+    @Volatile private var lockGraceActive: Boolean = false
 
     /** 界面是否在前台；按实例记：界面重建时新旧实例的 onStart/onStop 会交错，使用并发集合供工作线程安全读取。 */
     private val startedActivities = CopyOnWriteArraySet<Activity>()
@@ -265,6 +279,7 @@ internal constructor(
 
     /** 优雅关闭已创建的 `zeta-hub` 子进程与统一中枢桥；尚未创建时不做任何操作。 */
     fun shutdown() {
+        cancelLockGrace()
         screenOffReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
             screenOffReceiver = null
@@ -386,10 +401,113 @@ internal constructor(
     }
 
     private fun isUiInteractive(screenInteractive: Boolean = isScreenInteractive()): Boolean =
-        screenInteractive || hasInteractiveSecondaryActivity()
+        (screenInteractive && !isKeyguardLocked()) || hasInteractiveSecondaryActivity()
 
-    private fun syncSilentState(screenInteractive: Boolean = isScreenInteractive()) {
-        hubBridge?.sessions?.setSilent(!isUiInteractive(screenInteractive))
+    private fun hasReleasableRemoteConnection(): Boolean {
+        val hubRunning =
+            transportOverride != null ||
+                (zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning)
+        if (!hubRunning) return false
+        if (deviceSettingsProvider().remoteHosts.isNotEmpty()) return true
+        val convs = conversationsProvider()
+        return convs.current.backend != Backends.LOCAL ||
+            convs.parkedConversations.any { it.backend != Backends.LOCAL }
+    }
+
+    private fun startLockGrace() {
+        cancelLockGrace()
+        lockGraceActive = true
+        lockGraceWakeLockRelease = runCatching { acquireLockGraceWakeLock() }.getOrNull()
+        val task = Runnable {
+            lockGraceRunnable = null
+            lockGraceActive = false
+            hubBridge
+                ?.sessions
+                ?.setPresence(
+                    away = true,
+                    silent = true,
+                    grace = false,
+                    startIfStopped = false,
+                )
+            releaseLockGraceWakeLock()
+            platformProvider().turnEvents.activityChanged()
+        }
+        lockGraceRunnable = task
+        lockGraceHandler.postDelayed(task, lockGraceMs)
+    }
+
+    private fun cancelLockGrace() {
+        lockGraceRunnable?.let(lockGraceHandler::removeCallbacks)
+        lockGraceRunnable = null
+        lockGraceActive = false
+        releaseLockGraceWakeLock()
+    }
+
+    private fun releaseLockGraceWakeLock() {
+        val release = lockGraceWakeLockRelease ?: return
+        lockGraceWakeLockRelease = null
+        runCatching { release() }
+    }
+
+    private fun handleScreenOff() {
+        platformProvider().phoneHost.sleepIdleScreens()
+        releaseIdleBrowser()
+        if (hasInteractiveSecondaryActivity()) {
+            cancelLockGrace()
+            hubBridge
+                ?.sessions
+                ?.setPresence(
+                    away = false,
+                    silent = false,
+                    grace = false,
+                    startIfStopped = false,
+                )
+            platformProvider().turnEvents.activityChanged()
+            return
+        }
+        if (hasReleasableRemoteConnection()) {
+            startLockGrace()
+            hubBridge
+                ?.sessions
+                ?.setPresence(
+                    away = true,
+                    silent = true,
+                    grace = true,
+                    startIfStopped = false,
+                )
+        } else {
+            cancelLockGrace()
+            hubBridge
+                ?.sessions
+                ?.setPresence(
+                    away = true,
+                    silent = true,
+                    grace = false,
+                    startIfStopped = false,
+                )
+        }
+        platformProvider().turnEvents.activityChanged()
+    }
+
+    private fun handleScreenOnOrUnlocked(isUserPresent: Boolean) {
+        if (!isUserPresent && !isUiInteractive(screenInteractive = true)) {
+            return
+        }
+        cancelLockGrace()
+        val foreground = startedActivities.isNotEmpty()
+        hubBridge?.sessions?.cachePresence(silent = false, grace = false)
+        if (conversationsProvider().foreground != foreground) {
+            conversationsProvider().foreground = foreground
+        }
+        hubBridge
+            ?.sessions
+            ?.setPresence(
+                away = !foreground,
+                silent = false,
+                grace = false,
+                startIfStopped = foreground,
+            )
+        platformProvider().turnEvents.activityChanged()
     }
 
     private fun buildHubInitConfig(): HubInitConfig {
@@ -417,16 +535,9 @@ internal constructor(
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     when (intent.action) {
-                        Intent.ACTION_SCREEN_OFF -> {
-                            platformProvider().phoneHost.sleepIdleScreens()
-                            releaseIdleBrowser()
-                            syncSilentState(screenInteractive = false)
-                            platformProvider().turnEvents.activityChanged()
-                        }
-                        Intent.ACTION_SCREEN_ON -> {
-                            syncSilentState(screenInteractive = true)
-                            platformProvider().turnEvents.activityChanged()
-                        }
+                        Intent.ACTION_SCREEN_OFF -> handleScreenOff()
+                        Intent.ACTION_SCREEN_ON -> handleScreenOnOrUnlocked(isUserPresent = false)
+                        Intent.ACTION_USER_PRESENT -> handleScreenOnOrUnlocked(isUserPresent = true)
                     }
                 }
             }
@@ -434,19 +545,35 @@ internal constructor(
             IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
             }
         app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         screenOffReceiver = receiver
     }
 
     private fun onActivitiesChanged() {
+        val interactive = isUiInteractive()
         val foreground = startedActivities.isNotEmpty()
-        val silent = !isUiInteractive()
+        if (!interactive) {
+            if (conversationsProvider().foreground) {
+                hubBridge?.sessions?.cachePresence(silent = true, grace = lockGraceActive)
+                conversationsProvider().foreground = false
+            }
+            return
+        }
+        cancelLockGrace()
         if (conversationsProvider().foreground != foreground) {
-            hubBridge?.sessions?.cacheSilent(silent)
+            hubBridge?.sessions?.cachePresence(silent = false, grace = false)
             conversationsProvider().foreground = foreground
         } else {
-            hubBridge?.sessions?.setSilent(silent)
+            hubBridge
+                ?.sessions
+                ?.setPresence(
+                    away = !foreground,
+                    silent = false,
+                    grace = false,
+                    startIfStopped = foreground,
+                )
         }
     }
 
@@ -521,6 +648,28 @@ internal constructor(
 
     companion object {
         private const val TAG = "Zeta"
+
+        /** 锁屏短宽限时长（10s）：赶在 15s keepalive 与 HyperOS 15s inactive_to 之前干净断连。 */
+        const val LOCK_GRACE_MS = 10_000L
+
+        /** 锁屏短宽限最长 WakeLock 超时（12s）：保证 10s 计时器准时触发并自动兜底释放。 */
+        const val LOCK_GRACE_WAKELOCK_MS = 12_000L
+
+        private const val LOCK_GRACE_WAKELOCK_TAG = "zeta:lock-grace"
+
+        private fun acquireDefaultLockGraceWakeLock(app: Application): (() -> Unit)? {
+            val pm = app.getSystemService(PowerManager::class.java) ?: return null
+            val wl =
+                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, LOCK_GRACE_WAKELOCK_TAG).apply {
+                    setReferenceCounted(false)
+                    acquire(LOCK_GRACE_WAKELOCK_MS)
+                }
+            return {
+                if (wl.isHeld) {
+                    runCatching { wl.release() }
+                }
+            }
+        }
 
         /** Zeta 直连用的公钥那一行（authorized_keys 的写法），在应用私有目录 files/ 下；密钥第一次用时写出。 */
         const val PUBLIC_KEY_FILE = "zeta_ssh.pub"

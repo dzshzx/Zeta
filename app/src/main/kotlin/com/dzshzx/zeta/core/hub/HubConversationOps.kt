@@ -1213,6 +1213,7 @@ internal constructor(
         val incomplete =
             !patch.full &&
                 needsFullSync &&
+                !chat.parked &&
                 (chat.itemChanges.firstOrNull()?.full != true || chat.omittedFields.isNotEmpty())
         if (incomplete) {
             DiagLog.warn(

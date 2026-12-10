@@ -73,6 +73,10 @@ func (h *Hub) Status(s hostlink.Session, local Local) Status {
 // 等着回应时从这份里没了的（核心放手了：对话结束）也是不再等了。
 func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity) {
 	before := h.activity[id]
+	if len(before) == 0 && len(h.lastKnownActivity[id]) > 0 {
+		before = h.lastKnownActivity[id]
+	}
+	delete(h.lastKnownActivity, id)
 	h.activity[id] = sessions
 	h.revs.Sessions++
 	h.revs.Side++
@@ -98,6 +102,9 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 		if e.closeWhenIdle {
 			h.reapIfIdle(e.id)
 		}
+	}
+	if h.silent.Load() && !h.grace.Load() {
+		h.reconcileHost(id)
 	}
 }
 

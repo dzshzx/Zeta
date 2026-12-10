@@ -47,7 +47,8 @@ type Manager struct {
 func NewManager(deps Deps, send Send) *Manager {
 	m := &Manager{deps: deps, send: send, all: map[*Conversation]bool{}, bySession: map[string]*Conversation{},
 		byName: map[int]map[string]*Conversation{}, activity: map[*Conversation]sessionActivity{},
-		activityWatchers: map[int]bool{}, stopSweep: make(chan struct{}), sweepDone: make(chan struct{})}
+		activityWatchers: map[int]bool{},
+		stopSweep:        make(chan struct{}), sweepDone: make(chan struct{})}
 	m.deps.Coord.SessionChanged = m.sessionChanged
 	m.deps.Coord.ActivityChanged = m.activityChanged
 	go func() {
@@ -306,42 +307,7 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		if r.Options == nil {
 			return nil, nil
 		}
-		prev := c.options[client]
-		next := *r.Options
-		wasAway := c.allHoldersAway()
-		c.options[client] = next
-		c.syncLiveUsagePoll()
-		c.agentTree.syncPoll()
-		c.swarm.syncPoll()
-		if wasAway && !c.allHoldersAway() {
-			if c.dirty {
-				c.flush()
-			}
-			c.agentTree.wakeFromAway()
-			c.swarm.wakeFromAway()
-			if _, ok := c.liveUsagePollInterval(); ok {
-				c.refreshLiveUsage()
-			}
-		}
-		leftSilent := prev.Silent && !next.Silent
-		leftAway := prev.Away && !next.Away && !next.Silent
-		if leftSilent || leftAway {
-			if c.dirty {
-				c.flush()
-			}
-			if cur := c.cursors[client]; cur != nil && cur.dirty {
-				if name, ok := c.holders[client]; ok {
-					c.pushClientDelta(client, name, next, cur, c.stateFields(), time.UnixMilli(c.deps.now()))
-				}
-			}
-		}
-		if cur := c.cursors[client]; cur != nil {
-			if !next.Away && !next.Silent {
-				cur.lastPush = time.Time{}
-			} else if next.Away && !next.Silent && (prev.Silent || !prev.Away) {
-				cur.lastPush = time.UnixMilli(c.deps.now())
-			}
-		}
+		c.applyOptions(client, *r.Options)
 		return nil, nil
 	},
 	"conv.send": func(c *Conversation, client int, r request) (any, error) {
@@ -544,6 +510,73 @@ func (m *Manager) Gone(client int) {
 	m.mu.Unlock()
 	for name, c := range held {
 		m.release(client, name, c)
+	}
+}
+
+func (c *Conversation) applyOptions(client int, next Options) {
+	prev := c.options[client]
+	wasAway := c.allHoldersAway()
+	wasSilent := c.allHoldersSilent()
+	c.options[client] = next
+	c.syncLiveUsagePoll()
+	c.agentTree.syncPoll()
+	c.swarm.syncPoll()
+	c.subagents.syncSilent()
+	leftSilent := prev.Silent && !next.Silent
+	c.syncTaskOutputSilent(client, leftSilent)
+
+	wokeFromAway := wasAway && !c.allHoldersAway()
+	if wokeFromAway {
+		if c.dirty {
+			c.flush()
+		}
+		c.agentTree.wakeFromAway()
+		c.swarm.wakeFromAway()
+		if _, ok := c.liveUsagePollInterval(); ok || c.liveUsage.dirty {
+			c.refreshLiveUsage()
+		}
+	}
+	leftAway := prev.Away && !next.Away && !next.Silent
+	if leftSilent || leftAway {
+		c.wakeClientOnOptions(client, next, wasSilent, leftSilent, wokeFromAway)
+	}
+	c.updateClientCursorPushTime(client, prev, next)
+}
+
+func (c *Conversation) wakeClientOnOptions(client int, next Options, wasSilent, leftSilent, wokeFromAway bool) {
+	if c.dirty {
+		c.flush()
+	} else if wasSilent && !c.allHoldersSilent() {
+		c.syncRichItems()
+	}
+	if cur := c.cursors[client]; cur != nil && (cur.dirty || cur.needFullItems) {
+		if name, ok := c.holders[client]; ok {
+			c.pushClientDelta(client, name, next, cur, c.stateFields(), time.UnixMilli(c.deps.now()))
+		}
+	}
+	if !leftSilent {
+		return
+	}
+	c.subagents.wakeClient(client)
+	if wokeFromAway {
+		c.agentTree.republishWatcher(client)
+		c.swarm.republishWatcher(client)
+	} else {
+		c.agentTree.wakeClient(client)
+		c.swarm.wakeClient(client)
+	}
+	c.resumeOccupantWatch()
+}
+
+func (c *Conversation) updateClientCursorPushTime(client int, prev, next Options) {
+	cur := c.cursors[client]
+	if cur == nil {
+		return
+	}
+	if !next.Away && !next.Silent {
+		cur.lastPush = time.Time{}
+	} else if next.Away && !next.Silent && (prev.Silent || !prev.Away) {
+		cur.lastPush = time.UnixMilli(c.deps.now())
 	}
 }
 

@@ -372,12 +372,55 @@ func (s *subagentObserver) currentPace() subagentPace {
 	return s.pace
 }
 
+func stopSubagentTimer(l *subagentLog) {
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
+	}
+}
+
+func (s *subagentObserver) isClientSilent(client int) bool {
+	return s.host.holderOpts != nil && s.host.holderOpts(client).Silent
+}
+
+func (s *subagentObserver) hasNonSilentWatcher(l *subagentLog) bool {
+	if l == nil {
+		return false
+	}
+	for client := range l.watchers {
+		if !s.isClientSilent(client) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *subagentObserver) stopTimers() {
 	for _, l := range s.logs {
-		if l.timer != nil {
-			l.timer.Stop()
-			l.timer = nil
+		stopSubagentTimer(l)
+	}
+}
+
+// syncSilent 停止当前已无非静默订阅者的子代理轮询定时器。
+func (s *subagentObserver) syncSilent() {
+	for _, l := range s.logs {
+		if !s.hasNonSilentWatcher(l) {
+			stopSubagentTimer(l)
 		}
+	}
+}
+
+// wakeClient 在客户端退出静默后补发其关注的子代理状态并恢复增量读盘。
+func (s *subagentObserver) wakeClient(client int) {
+	if s.isClientSilent(client) {
+		return
+	}
+	for _, l := range s.logs {
+		if l.watchers[client] == nil {
+			continue
+		}
+		s.publish(l)
+		s.readNow(l)
 	}
 }
 
@@ -527,9 +570,8 @@ func (s *subagentObserver) isNormalSubagent(toolUseID string) bool {
 
 func (s *subagentObserver) unwatch(l *subagentLog, client int) {
 	delete(l.watchers, client)
-	if len(l.watchers) == 0 && l.timer != nil {
-		l.timer.Stop()
-		l.timer = nil
+	if !s.hasNonSilentWatcher(l) {
+		stopSubagentTimer(l)
 	}
 }
 
@@ -750,7 +792,11 @@ func agentFailureText(f *sessionproto.AgentFailure) string {
 // follow：输出流里有了它的消息、结局之后，有人看着、又还没收齐的子代理已经停下不读的，重新开始读
 // （比如停下读以后它又被续派了消息）。还在按节奏读的不打乱。
 func (s *subagentObserver) follow(l *subagentLog) {
-	if len(l.watchers) == 0 || l.reading || l.timer != nil || subagentSettled(l) {
+	if !s.hasNonSilentWatcher(l) {
+		stopSubagentTimer(l)
+		return
+	}
+	if l.reading || l.timer != nil || subagentSettled(l) {
 		return
 	}
 	s.read(l)
@@ -758,7 +804,11 @@ func (s *subagentObserver) follow(l *subagentLog) {
 
 // readNow：有人看着的子代理马上读一次；正在读的等它读完再定下一次，排着下一次的提前到现在。
 func (s *subagentObserver) readNow(l *subagentLog) {
-	if len(l.watchers) == 0 || l.reading {
+	if !s.hasNonSilentWatcher(l) {
+		stopSubagentTimer(l)
+		return
+	}
+	if l.reading {
 		return
 	}
 	if l.timer != nil {
@@ -778,7 +828,8 @@ func subagentSettled(l *subagentLog) bool {
 // read 在后台增量读一次子代理 l 的记录（从上次读到的地方接着读），读完排回对话的 goroutine。
 // 还不知道会话号时只更新状态。
 func (s *subagentObserver) read(l *subagentLog) {
-	if len(l.watchers) == 0 {
+	if !s.hasNonSilentWatcher(l) {
+		stopSubagentTimer(l)
 		return
 	}
 	sessions := s.allSessions()
@@ -814,25 +865,31 @@ func (s *subagentObserver) read(l *subagentLog) {
 	go func() {
 		res, err := readFn(req)
 		s.host.do(func() {
-			l.reading = false
-			if s.logs[l.key] != l || len(l.watchers) == 0 {
-				return
-			}
-			if err != nil {
-				l.failure = err.Error()
-			} else {
-				if res.Meta.AgentID != "" {
-					l = s.promoteToCanonical(l, res.Meta.AgentID)
-					if s.logs[l.key] != l || len(l.watchers) == 0 {
-						return
-					}
-				}
-				applySubagentReadResult(l, req.Offset, res)
-			}
-			s.publish(l)
-			s.schedule(l)
+			s.handleReadDone(l, req.Offset, res, err)
 		})
 	}()
+}
+
+func (s *subagentObserver) handleReadDone(l *subagentLog, reqOffset int64, res SubagentResult, err error) {
+	l.reading = false
+	if s.logs[l.key] != l || !s.hasNonSilentWatcher(l) {
+		stopSubagentTimer(l)
+		return
+	}
+	if err != nil {
+		l.failure = err.Error()
+	} else {
+		if res.Meta.AgentID != "" {
+			l = s.promoteToCanonical(l, res.Meta.AgentID)
+			if s.logs[l.key] != l || !s.hasNonSilentWatcher(l) {
+				stopSubagentTimer(l)
+				return
+			}
+		}
+		applySubagentReadResult(l, reqOffset, res)
+	}
+	s.publish(l)
+	s.schedule(l)
 }
 
 func applySubagentReadResult(l *subagentLog, reqOffset int64, res SubagentResult) {
@@ -864,7 +921,8 @@ func (s *subagentObserver) schedule(l *subagentLog) {
 	} else {
 		l.idle++
 	}
-	if len(l.watchers) == 0 {
+	if !s.hasNonSilentWatcher(l) {
+		stopSubagentTimer(l)
 		return
 	}
 	if l.t.more {
@@ -962,7 +1020,7 @@ func (s *subagentObserver) outcomeAndRunning(l *subagentLog) (string, bool) {
 func (s *subagentObserver) publish(l *subagentLog) {
 	outcome, running := s.outcomeAndRunning(l)
 	l.running = running
-	if len(l.watchers) == 0 {
+	if !s.hasNonSilentWatcher(l) {
 		return
 	}
 	items := l.t.items(l.running)
@@ -984,6 +1042,9 @@ func (s *subagentObserver) publish(l *subagentLog) {
 	encoded := raw(status)
 	var leanItems []json.RawMessage
 	for client, w := range l.watchers {
+		if s.isClientSilent(client) {
+			continue
+		}
 		name, ok := s.host.holderName(client)
 		if !ok {
 			continue

@@ -66,7 +66,7 @@ func (h *Hub) Remote(id string) *Remote {
 		dead: func() { h.post(func() { h.dropDeadConn(id, conn) }) },
 		done: func() {
 			if h.away.Load() {
-				h.post(func() { h.closeIdleConnsIfAway() })
+				h.post(func() { h.reconcileAllHosts() })
 			}
 		},
 	}

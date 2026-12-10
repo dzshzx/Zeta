@@ -250,12 +250,12 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 	// 新对话或底层 *chat.Conversation 实例更换（Opening->Ready / 重连重建）：整份交付该对话
 	if !existed || prevCC.Gen != curGen {
 		if ch.Conv == nil {
-			// 退后台停泊或重接打开期间保留客户端现有条目与大字段，避免下发空全量 Items 清空界面。
-			if existed && prevCC.Gen != 0 && (ch.Parked || ch.Opening) {
-				nextConvs[ch.ConvID] = prevCC
-				return Chat{}, false
-			}
 			nextConvs[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
+			// 退后台/锁屏停泊或重接打开期间：下发轻量状态变更（Connected=false, Parked/Opening, Busy=false）
+			// 且省略大字段与 Items，既避免卡死 busy=true，又保留客户端本地缓存消息。
+			if existed && prevCC.Gen != 0 && (ch.Parked || ch.Opening) {
+				return c.buildChat(ch, isFG, nil, chatFieldMask{}, false, locale), true
+			}
 			return c.buildChat(ch, isFG, nil, allChatFields, true, locale), true
 		}
 		u := ch.Conv.ReadSinceIn(0, 0, true, locale)
@@ -369,7 +369,11 @@ func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale
 			if cursors != nil {
 				cursors[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
 			}
-			st.Conversations = append(st.Conversations, c.buildChat(ch, isFG, nil, allChatFields, true, locale))
+			mask := allChatFields
+			if ch.Parked {
+				mask = chatFieldMask{}
+			}
+			st.Conversations = append(st.Conversations, c.buildChat(ch, isFG, nil, mask, true, locale))
 			continue
 		}
 		u := ch.Conv.ReadSinceIn(0, 0, true, locale)
@@ -387,7 +391,7 @@ func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale
 // Chat 中被省略的 OptionalField 沿用 prev 中对应字段的值，RemovedConvIDs 中的对话从集合中移除。
 func ApplyDelta(prev State, d StateDelta) State {
 	if d.Full && d.State != nil {
-		return *d.State
+		return applyFullStateSnapshot(prev, *d.State)
 	}
 	next := prev
 	next.Seq = d.Seq
@@ -436,18 +440,43 @@ func applyOptional[T any](dst *OptionalField[T], prev OptionalField[T]) {
 	}
 }
 
+func applyFullStateSnapshot(prev, full State) State {
+	if len(prev.Conversations) == 0 || len(full.Conversations) == 0 {
+		return full
+	}
+	full.Conversations = slices.Clone(full.Conversations)
+	for i := range full.Conversations {
+		ch := &full.Conversations[i]
+		old := prev.ConvByID(ch.ConvID)
+		if old == nil {
+			continue
+		}
+		if ch.Parked {
+			copyOmittedChatFields(ch, old)
+		}
+		if len(ch.Items) == 0 && (ch.Parked || ch.Opening) && len(old.Items) > 0 {
+			ch.Items = slices.Clone(old.Items)
+		}
+	}
+	return full
+}
+
+func copyOmittedChatFields(dst, prev *Chat) {
+	applyOptional(&dst.Commands, prev.Commands)
+	applyOptional(&dst.Composer, prev.Composer)
+	applyOptional(&dst.Tasks, prev.Tasks)
+	applyOptional(&dst.Todos, prev.Todos)
+	applyOptional(&dst.Artifacts, prev.Artifacts)
+	applyOptional(&dst.Swarm, prev.Swarm)
+	applyOptional(&dst.AgentTree, prev.AgentTree)
+	applyOptional(&dst.Prompts, prev.Prompts)
+	applyOptional(&dst.RawQueued, prev.RawQueued)
+}
+
 func applyChatDelta(prev *Chat, delta Chat) Chat {
 	merged := delta
 	if prev != nil {
-		applyOptional(&merged.Commands, prev.Commands)
-		applyOptional(&merged.Composer, prev.Composer)
-		applyOptional(&merged.Tasks, prev.Tasks)
-		applyOptional(&merged.Todos, prev.Todos)
-		applyOptional(&merged.Artifacts, prev.Artifacts)
-		applyOptional(&merged.Swarm, prev.Swarm)
-		applyOptional(&merged.AgentTree, prev.AgentTree)
-		applyOptional(&merged.Prompts, prev.Prompts)
-		applyOptional(&merged.RawQueued, prev.RawQueued)
+		copyOmittedChatFields(&merged, prev)
 		merged.Items = mergeChatItems(prev.Items, delta.Items)
 	}
 	return merged

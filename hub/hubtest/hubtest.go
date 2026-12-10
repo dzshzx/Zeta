@@ -93,6 +93,7 @@ type Devices struct {
 	retained        []string
 	retainedDropped [][]string
 	dropped         [][]string
+	idleDropped     [][]string
 	sharedFolders   []hostlink.SharedFolder
 	timeZone        string
 	probed          []string
@@ -305,6 +306,24 @@ func (d *Devices) Dropped() [][]string {
 	defer d.mu.Unlock()
 	out := make([][]string, len(d.dropped))
 	for i, item := range d.dropped {
+		out[i] = slices.Clone(item)
+	}
+	return out
+}
+
+// DropIdle 见 hub.Connector。
+func (d *Devices) DropIdle(ids ...string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.idleDropped = append(d.idleDropped, slices.Clone(ids))
+}
+
+// IdleDropped 返回每次 DropIdle 收到的空闲主机编号清单，按先后。
+func (d *Devices) IdleDropped() [][]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([][]string, len(d.idleDropped))
+	for i, item := range d.idleDropped {
 		out[i] = slices.Clone(item)
 	}
 	return out

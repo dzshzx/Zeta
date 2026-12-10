@@ -490,6 +490,7 @@ func (c *Conversation) disconnected() {
 	prevBusy := c.state.Busy || c.turnRunning
 	c.connected = false
 	c.turnRunning = false
+	c.state.Busy = false
 	c.sentOptSeq = 0
 	c.drops++
 	c.stale = c.stale || c.opened
@@ -499,7 +500,7 @@ func (c *Conversation) disconnected() {
 		c.revs.Core++
 		c.revs.Composer++
 	}
-	if prevBusy && !c.state.Busy {
+	if prevBusy {
 		c.revs.Core++
 		c.revs.StateUrgent++
 		c.revs.Composer++
