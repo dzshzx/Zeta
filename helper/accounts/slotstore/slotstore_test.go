@@ -1156,3 +1156,55 @@ func TestQuotaStoreMigratesLegacyCreditsLimitMinor(t *testing.T) {
 		t.Fatalf("旧积分缓存应归一到 BalanceMin 且保留默认小数位语义：%+v", snap.Extra)
 	}
 }
+
+func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testing.T) {
+	rig := newAccountIDTestRig(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 9, 17, 50, 0, 0, time.UTC)
+
+	// 先归档默认槽位 eng（对应 acct-a）
+	rig.writeCred(t, `{"account_id":"acct-a","access_token":"tok-a"}`)
+	savedA, err := rig.host.Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if savedA != "eng" {
+		t.Fatalf("首次归档槽位 = %q, want eng", savedA)
+	}
+
+	// 外部登录了尚未归档的新账号 acct-b：默认槽位 eng 已被 acct-a 占用，不得冒名回退为 eng
+	rig.writeCred(t, `{"account_id":"acct-b","access_token":"tok-b"}`)
+	name, acctID, isRelay := rig.store.CurrentAccount(rig.home)
+	if name != "" || acctID != AccountKey("acct-b", "") || isRelay {
+		t.Fatalf("未归档新号 CurrentAccount = (%q, %q, %v), want (\"\", %q, false)", name, acctID, isRelay, AccountKey("acct-b", ""))
+	}
+
+	// 此时上报额度不应把 acct-b 的读数写入 rate-limits.eng.eng.jsonl
+	resetsAt := now.Add(7 * 24 * time.Hour).Format(time.RFC3339)
+	usageB := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"weekly","group":"eng","percent":0,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	if _, _, err := rig.quota.Usage(usageB, now); err != nil {
+		t.Fatal(err)
+	}
+	builtinLog := reading.LogPathFor(reading.Dir(rig.home), "eng", "eng")
+	if data, err := os.ReadFile(builtinLog); err == nil && len(data) > 0 {
+		t.Fatalf("未归档新号的读数污染了默认槽位日志：%s", string(data))
+	}
+
+	// 归档新号后应正确落入 eng-b 槽位日志
+	savedB, err := rig.host.Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if savedB != "eng-b" {
+		t.Fatalf("新号归档槽位 = %q, want eng-b", savedB)
+	}
+	usageB2 := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"weekly","group":"eng","percent":8,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	if _, _, err := rig.quota.Usage(usageB2, now.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	slotBLog := reading.LogPathFor(reading.Dir(rig.home), "eng", "eng-b")
+	data, err := os.ReadFile(slotBLog)
+	if err != nil || !strings.Contains(string(data), AccountKey("acct-b", "")) {
+		t.Fatalf("归档后未写入 eng-b 日志：err=%v data=%q", err, string(data))
+	}
+}

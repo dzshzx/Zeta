@@ -37,10 +37,14 @@ func syncCodexSource(ctx *Context) (SyncStats, error) {
 	if err != nil {
 		return SyncStats{}, err
 	}
+	known, err := loadCodexAccountIndex(ctx)
+	if err != nil {
+		return SyncStats{}, err
+	}
 	addedBySource := map[string]int{}
 	var stats SyncStats
 	err = ctx.DB.Tx(func() error {
-		return syncCodexFiles(ctx, paths, attrib, addedBySource, &stats)
+		return syncCodexFiles(ctx, paths, attrib, known, addedBySource, &stats)
 	})
 	if err != nil {
 		return stats, err
@@ -50,7 +54,31 @@ func syncCodexSource(ctx *Context) (SyncStats, error) {
 	return stats, nil
 }
 
-func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, addedBySource map[string]int, stats *SyncStats) error {
+type codexAccountIndex struct {
+	byID   map[string]string
+	byAcct map[string]string
+}
+
+func loadCodexAccountIndex(ctx *Context) (codexAccountIndex, error) {
+	idx := codexAccountIndex{
+		byID:   map[string]string{},
+		byAcct: map[string]string{},
+	}
+	accts, err := localSyncAccounts(ctx)
+	if err != nil {
+		return idx, err
+	}
+	for _, a := range accts {
+		if a.Tool != acctlog.ToolCodex || a.AccountID == "" {
+			continue
+		}
+		idx.byID[a.AccountID] = a.Account
+		idx.byAcct[a.Account] = a.AccountID
+	}
+	return idx, nil
+}
+
+func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, known codexAccountIndex, addedBySource map[string]int, stats *SyncStats) error {
 	states, err := loadToolFileStates(ctx.DB, codexPrimary.name)
 	if err != nil {
 		return err
@@ -75,7 +103,7 @@ func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, added
 				len(res.BadLines), path, res.BadLines[0].Line, truncateRunes(res.BadLines[0].Err, 160)))
 		}
 		for _, re := range res.Events {
-			if err := ingestCodexEvent(ctx, attrib, re, addedBySource, &pendingReadings); err != nil {
+			if err := ingestCodexEvent(ctx, attrib, known, re, addedBySource, &pendingReadings); err != nil {
 				return err
 			}
 		}
@@ -105,12 +133,18 @@ type pendingCodexReading struct {
 	resetsAt      int64
 }
 
-func ingestCodexEvent(ctx *Context, attrib *toolAttribution, re codexstore.RolloutUsageEvent, addedBySource map[string]int, pending *[]pendingCodexReading) error {
+func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known codexAccountIndex, re codexstore.RolloutUsageEvent, addedBySource map[string]int, pending *[]pendingCodexReading) error {
 	acct, acctID, isTarget := attrib.resolve(re.ThreadID, re.RootSessionID, re.Ts)
-	if acctID == "" && re.CreatorAccountID != "" {
+	if !isTarget && acctID == "" && re.CreatorAccountID != "" {
 		// rollout 里的 creator_account_id 是原始账号 ID，须按 slotstore.AccountKey 归一为 16 位短哈希，
-		// 与 slotstore / acctlog / reading 保持同一口径，避免跨机同步误判为同名异号。
-		acctID = slotstore.AccountKey(re.CreatorAccountID, "")
+		// 与 slotstore / acctlog / reading 保持同一口径；先按已知 account_id 反查槽位，
+		// 未命中且目标槽位已被另一账号占用时不强塞冲突标识。
+		creatorID := slotstore.AccountKey(re.CreatorAccountID, "")
+		if mapped, ok := known.byID[creatorID]; ok {
+			acct, acctID = mapped, creatorID
+		} else if existing, ok := known.byAcct[acct]; !ok || existing == creatorID {
+			acctID = creatorID
+		}
 	}
 	var dst Source
 	if isTarget {

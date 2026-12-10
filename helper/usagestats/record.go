@@ -56,6 +56,10 @@ func resolveRecordTarget(args *Args) (tool, name, acctID string, target bool, er
 	if target {
 		return acctlog.ToolClaude, name, "", true, nil
 	}
+	// 有明确账号标识但未匹配已知槽位（且默认槽位已被另一账号占用）时跳过写入，避免张冠李戴。
+	if name == "" && acctID != "" {
+		return acctlog.ToolClaude, "", acctID, true, nil
+	}
 	if !isAccountName(name) {
 		return "", "", "", false, fmt.Errorf("record: 不是账号名: '%s'", name)
 	}
@@ -72,6 +76,7 @@ func currentAccount() (name, accountID string, target bool) {
 	target = account.IsTarget(home, name)
 	if !target {
 		accountID = claudeswitch.CurrentAccountIDForEnv(home)
+		name = claudeswitch.ResolveAccountNameForEnv(home, name, accountID)
 	}
 	return name, accountID, target
 }

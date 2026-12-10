@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/claudeswitch"
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
@@ -235,6 +236,10 @@ func recordClaudeReadings(home, accountID string, snap Snapshot, now time.Time) 
 	}
 	acct := account.Current(home)
 	if account.IsTarget(home, acct) {
+		return
+	}
+	acct = claudeswitch.ResolveAccountName(home, acct, accountID)
+	if acct == "" {
 		return
 	}
 	dir := reading.Dir(home)

@@ -506,7 +506,7 @@ func newAccountMapper(ours, theirs []syncAccount) (*accountMapper, error) {
 		m.localByID[[2]string{a.Tool, a.AccountID}] = a.Account
 		m.localByName[[2]string{a.Tool, a.Account}] = a.AccountID
 	}
-	var conflicts []string
+	var conflicts, details []string
 	for _, a := range theirs {
 		if a.AccountID == "" {
 			continue
@@ -517,13 +517,16 @@ func newAccountMapper(ours, theirs []syncAccount) (*accountMapper, error) {
 			continue
 		}
 		if myID, ok := m.localByName[[2]string{a.Tool, a.Account}]; ok && myID != a.AccountID {
-			conflicts = append(conflicts, sourceKey(a.Tool, a.Account))
+			key := sourceKey(a.Tool, a.Account)
+			conflicts = append(conflicts, key)
+			details = append(details, fmt.Sprintf("%s: 本机=%s 对端=%s", key, myID, a.AccountID))
 		}
 	}
 	if len(conflicts) > 0 {
 		slices.Sort(conflicts)
-		return nil, fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识，没有导入；先在一边改名对齐后重试",
-			strings.Join(conflicts, "、"))
+		slices.Sort(details)
+		return nil, fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识（%s），没有导入；先在一边改名对齐后重试",
+			strings.Join(conflicts, "、"), strings.Join(details, "；"))
 	}
 	return m, nil
 }
@@ -538,7 +541,8 @@ func (m *accountMapper) resolve(tool, remoteAcct, rowAcctID string) (localAcct, 
 			return mapped, acctID, nil
 		}
 		if myID, ok := m.localByName[[2]string{tool, remoteAcct}]; ok && myID != acctID {
-			return "", "", fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识，没有导入", sourceKey(tool, remoteAcct))
+			return "", "", fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识（本机 %s，对端 %s），没有导入",
+				sourceKey(tool, remoteAcct), myID, acctID)
 		}
 	}
 	return remoteAcct, acctID, nil
