@@ -57,13 +57,10 @@ private fun rememberAssistantOwner(
         .value
 }
 
-/**
- * 设置首页的「数字助理」：默认数字助理是谁（[AssistantOwner.summary]），点开是 [AssistantSettingsScreen]（默认助理、模型、思考强度）。
- * [owner] 给了就不查（截图测试用）。
- */
+/** 设置首页的「数字助理」：默认数字助理是谁（[AssistantOwner.summary]），点开是 [AssistantSettingsScreen]（默认助理、模型、思考强度）。 */
 @Composable
-internal fun AssistantEntry(owner: AssistantOwner? = null, onOpen: () -> Unit) {
-    val current = owner ?: rememberAssistantOwner(AssistantRole::owner)
+internal fun AssistantEntry(onOpen: () -> Unit) {
+    val current = rememberAssistantOwner(AssistantRole::owner)
     ArrowPreference(
         title = Strings.settingsAssistantTitle(),
         startAction = { SettingsIcon(MiuixSymbolIcons.Mic) },
@@ -75,17 +72,14 @@ internal fun AssistantEntry(owner: AssistantOwner? = null, onOpen: () -> Unit) {
     )
 }
 
-/**
- * 数字助理页：默认数字助理是谁，以及数字助理新开的对话用的模型和思考强度（跟随 Claude Code 的默认，或单独定一个； 只影响数字助理开的对话）。[owner] 给了就不查（截图测试用）。
- */
+/** 数字助理页：默认数字助理是谁，以及数字助理新开的对话用的模型和思考强度（跟随 Claude Code 的默认，或单独定一个； 只影响数字助理开的对话）。 */
 @Composable
 internal fun AssistantSettingsScreen(
     onBack: () -> Unit,
-    owner: AssistantOwner? = null,
 ) {
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
-    val current = owner ?: rememberAssistantOwner(AssistantRole::owner)
+    val current = rememberAssistantOwner(AssistantRole::owner)
     var harness by remember { mutableStateOf(settings.assistantHarness) }
     val effectiveHarness = harness ?: deviceSettings.defaultHarness(Backends.LOCAL)
     MiuixPage(title = Strings.settingsAssistantTitle(), onBack = onBack) {
@@ -265,24 +259,20 @@ private fun DefaultAssistantPreference(current: AssistantOwner?) {
     )
 }
 
-/** 诊断页的「数字助理」：默认助理是谁、电源键接管模块装没装上，以及模块最近的记录（每次长按电源键走了哪条路）。 [status] 给了就不读日志（截图测试用）。 */
+/** 诊断页的「数字助理」：默认助理是谁、电源键接管模块装没装上，以及模块最近的记录（每次长按电源键走了哪条路）。 */
 @Composable
 internal fun AssistantDiagnosticsGroup(
     reloads: Int,
-    owner: AssistantOwner? = null,
-    status: PowerKeyStatus? = null,
-    loaded: Boolean = status != null,
 ) {
-    val current = owner ?: rememberAssistantOwner(AssistantRole::owner)
-    var reading by remember { mutableStateOf(!loaded) }
+    val current = rememberAssistantOwner(AssistantRole::owner)
+    var reading by remember { mutableStateOf(true) }
     val log =
-        status
-            ?: produceState<PowerKeyStatus?>(null, reloads) {
-                    reading = true
-                    value = withContext(Dispatchers.IO) { PowerKeyLog.read() }
-                    reading = false
-                }
-                .value
+        produceState<PowerKeyStatus?>(null, reloads) {
+                reading = true
+                value = withContext(Dispatchers.IO) { PowerKeyLog.read() }
+                reading = false
+            }
+            .value
     val recent = log?.recent.orEmpty()
     // HyperOS 长按电源键默认直接拉起小爱，要交给本包得在 LSPosed 里启用本包的模块（作用域「系统框架」）并重启；
     // 正式版、测试版的模块各管各的。记录取自 LSPosed 的模块日志和 logcat，标签 AppVariant.powerKeyTag

@@ -11,10 +11,10 @@ object ZetaInfo {
     /** Zeta 自己的许可证（SPDX 标识）：仓根 LICENSE 是它的全文，构建时拷进 assets 的 licenses/ 下。 */
     const val LICENSE = "Apache-2.0"
 
-    /** 界面上显示的本包版本名和版本号，取自构建。测试版的版本名带提交号，截图测试换成固定值，图不随提交变。检查更新、比较新旧仍直接用构建里的值。 */
-    @Volatile var versionName: String = BuildConfig.VERSION_NAME
+    /** 界面上显示的本包版本名和版本号，直接取自构建。 */
+    val versionName: String = BuildConfig.VERSION_NAME
 
-    @Volatile var versionCode: Int = BuildConfig.VERSION_CODE
+    val versionCode: Int = BuildConfig.VERSION_CODE
 
     /**
      * 这个版本的源码在 GitHub 上的哪个 tag 或提交：正式版（版本名是 0.7.1 这样的）是它的 tag v0.7.1，测试版和别的预发布

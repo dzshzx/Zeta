@@ -356,7 +356,7 @@ internal class AppUpdates private constructor(private val app: Context) {
         }
     }
 
-    /** 截图测试用：不读签名、不联网，直接摆出 [state]。 */
+    /** 测试用：不读签名、不联网，直接摆出 [state]。 */
     @VisibleForTesting
     fun preview(enabled: Boolean, state: UpdateState) {
         enabledOverride = enabled

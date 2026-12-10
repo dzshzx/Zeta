@@ -95,11 +95,6 @@ private sealed interface DiagPage {
 @Composable
 internal fun DiagnosticsScreen(
     onBack: () -> Unit,
-    // 截图测试换成假数据；平时本机版本走 Debian 探测，日志文件走核心 diag.*
-    probeLoader: (suspend () -> LinuxProbe?)? = null,
-    filesLoader: (suspend (String) -> Result<List<LogFile>>)? = null,
-    tailLoader: (suspend (String, LogFile) -> String?)? = null,
-    hubExitLog: HubExitLog = HubExitLog.shared,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
@@ -115,9 +110,9 @@ internal fun DiagnosticsScreen(
         selectedBackend = DiagnosticsCore.defaultLogBackend(deviceSettings)
     }
 
-    val loadProbe = probeLoader ?: defaultProbeLoader(settings, environment)
-    val loadFiles = filesLoader ?: defaultFilesLoader(deviceSettings, bridge)
-    val loadTail = tailLoader ?: defaultTailLoader(bridge)
+    val loadProbe = defaultProbeLoader(settings, environment)
+    val loadFiles = defaultFilesLoader(deviceSettings, bridge)
+    val loadTail = defaultTailLoader(bridge)
 
     var reloads by remember { mutableIntStateOf(0) }
     var probe by remember { mutableStateOf<LinuxProbe?>(null) }
@@ -138,8 +133,8 @@ internal fun DiagnosticsScreen(
 
     val revision by DiagLog.revision.collectAsState()
     val entries = remember(revision) { DiagLog.entries() }
-    val hubRevision by hubExitLog.revision.collectAsState()
-    val hubExits = remember(hubRevision) { hubExitLog.snapshot() }
+    val hubRevision by HubExitLog.shared.revision.collectAsState()
+    val hubExits = remember(hubRevision) { HubExitLog.shared.snapshot() }
     val snapshot = rememberPermissionSnapshot()
     var page by remember { mutableStateOf<DiagPage?>(null) }
     var exporting by remember { mutableStateOf(false) }

@@ -168,7 +168,7 @@ internal class SwarmBoardUiState(
     }
 }
 
-/** 无状态可测试的协同工作板界面（供生产与截图测试共用）。 */
+/** 无状态可测试的协同工作板界面（供生产与界面测试共用）。 */
 @Composable
 fun SwarmBoardPage(
     board: SwarmPage,

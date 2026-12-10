@@ -23,13 +23,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.ZetaRuntime
-import com.dzshzx.zeta.core.about.ZetaInfo
-import com.dzshzx.zeta.core.notify.NotifyRules
-import com.dzshzx.zeta.ui.settings.rulePreviewNonce
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.Rule
@@ -76,13 +72,10 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
                 val app = ApplicationProvider.getApplicationContext<Application>()
                 Shadows.shadowOf(app.packageManager)
                     .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
-                // 每次运行都会变的内容换成固定值：当前时刻与时区、版本名里的提交号、通知规则预览的随机标记
+                // 每次运行都会变的内容换成固定值：当前时刻与时区
                 defaultZone = TimeZone.getDefault()
                 TimeZone.setDefault(TimeZone.getTimeZone(TestZone))
                 WallClock.source = { TestNow }
-                ZetaInfo.versionName = "0.7.36-dev.12+g1a2b3c4"
-                ZetaInfo.versionCode = 1700
-                rulePreviewNonce = { "k7m2p9qx" }
             }
 
             override fun after() {
@@ -90,9 +83,6 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
                 ZetaRuntime.setForTest(null)
                 TimeZone.setDefault(defaultZone)
                 WallClock.source = System::currentTimeMillis
-                ZetaInfo.versionName = BuildConfig.VERSION_NAME
-                ZetaInfo.versionCode = BuildConfig.VERSION_CODE
-                rulePreviewNonce = NotifyRules::nonce
             }
         }
 

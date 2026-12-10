@@ -302,7 +302,7 @@ private fun MenuPopup(
     LaunchedEffect(show) {
         if (!show) {
             childOpen = false
-            // 等的是收起动画，跟动画一样按动画时长缩放（系统的动画速度设置；截图测试里是 0）：撤下之前这一层盖在页面和随后弹出的对话框上面，挡着点按
+            // 等的是收起动画，跟动画一样按动画时长缩放（系统的动画速度设置；界面测试默认 0）：撤下之前这一层盖在页面和随后弹出的对话框上面，挡着点按
             scaledDelay(MENU_EXIT_MILLIS)
             child = null
             mounted.value = false

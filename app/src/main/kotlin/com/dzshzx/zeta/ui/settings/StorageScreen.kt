@@ -83,7 +83,7 @@ internal fun StorageEntry(onClick: () -> Unit) {
 }
 
 /** 存储页上显示的全部数据（统计结果和进行中的操作）。 */
-internal data class StorageView(
+private data class StorageView(
     /** Linux 环境就绪；没就绪时 Linux 一侧的项都看不了。 */
     val ready: Boolean,
     val report: StorageReport? = null,
@@ -269,9 +269,9 @@ private suspend fun scanAppCache(context: Context): StorageUsage =
         StorageUsage(total, freeable + web, if (freeable + web > 0) 1 else 0)
     }
 
-/** 存储页本身（不取数据，截图测试直接给它数据）。[dialogs] 是页面上另外的对话框。 */
+/** 存储页本身，[dialogs] 是页面上另外的对话框。 */
 @Composable
-internal fun StoragePage(
+private fun StoragePage(
     view: StorageView,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
