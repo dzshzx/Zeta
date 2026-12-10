@@ -74,6 +74,8 @@ func TestIsAgySessionCmdline(t *testing.T) {
 		{[]string{"agy", "usage"}, false},
 		{[]string{"agy", "models"}, false},
 		{[]string{"agy", "mcp", "list"}, false},
+		{[]string{"agy", "login", "--no-browser"}, false},
+		{[]string{"agy", "login"}, false},
 		{[]string{"agy", "acp", "--login"}, false},
 	}
 	for _, tc := range cases {

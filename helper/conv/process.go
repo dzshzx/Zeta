@@ -129,7 +129,7 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 		model = *c.model
 	}
 	return c.def().LaunchArgs(harnessdef.Launch{
-		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource, ForkMessageID: c.forkMessageID,
+		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource, ForkMessageID: c.forkMessageID(),
 		Model: model, Mode: mode, Effort: c.effort, SystemPrompt: o.SystemPrompt + " " + c.launchHint,
 		Agent: c.agent, ExtraDirs: c.extraDirs, Sandbox: c.sandbox, AllowAll: c.allow.process,
 	})

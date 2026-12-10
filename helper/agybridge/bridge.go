@@ -176,7 +176,7 @@ type bridge struct {
 	queue               bridgekit.PromptQueue[queuedPrompt]
 
 	curStream            *turnStream
-	lastMessageID        string
+	lastReportedStep     int
 	subTools             map[string]*trackedTool
 	readersOnce          sync.Once
 	sharedCache          *agystore.SharedCache
@@ -241,15 +241,16 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 		opts.PermissionMode = ""
 	}
 	b := &bridge{
-		Runtime:       bridgekit.NewRuntime(ctx, stdout),
-		opts:          opts,
-		home:          opts.Home,
-		agyDir:        agyDir,
-		stderr:        stderr,
-		userMode:      opts.PermissionMode,
-		allowAll:      opts.AllowAll,
-		title:         opts.Title,
-		commandsReady: make(chan struct{}, 1),
+		Runtime:          bridgekit.NewRuntime(ctx, stdout),
+		opts:             opts,
+		home:             opts.Home,
+		agyDir:           agyDir,
+		stderr:           stderr,
+		userMode:         opts.PermissionMode,
+		allowAll:         opts.AllowAll,
+		title:            opts.Title,
+		commandsReady:    make(chan struct{}, 1),
+		lastReportedStep: -1,
 	}
 	b.initReaders()
 	if err := b.start(); err != nil {

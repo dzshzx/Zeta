@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -43,13 +44,7 @@ func defaultLoginCommand(home string) *exec.Cmd {
 	}
 	cmd := exec.Command("bash", "-lc", harnessdef.ShellPath+`exec `+harnessdef.AgyBin+` login --no-browser`)
 	cmd.Dir = home
-	env := make([]string, 0, len(os.Environ())+1)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") {
-			env = append(env, kv)
-		}
-	}
-	cmd.Env = append(env, "HOME="+home)
+	cmd.Env = bridgekit.ReplaceEnvHome(os.Environ(), home)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
 }

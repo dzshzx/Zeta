@@ -971,7 +971,7 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 		}
 		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": forkReq.ID, "result": forkRes.Result})
 
-		initResp := h.waitOut("initialize 应答", func(ev map[string]any) bool { return ev["type"] == "control_response" })
+		initResp := h.waitControlReply("init-fork")
 		resp, _ := initResp["response"].(map[string]any)
 		if resp["subtype"] != "success" {
 			t.Fatalf("initialize 失败：%v", initResp)
