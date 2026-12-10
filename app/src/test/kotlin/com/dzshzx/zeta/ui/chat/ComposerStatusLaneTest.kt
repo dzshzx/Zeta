@@ -30,8 +30,10 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ContextLevel
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ThoughtItem
@@ -390,8 +392,66 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
     @Test
     fun statusLaneExpandsUnderLargeFontWithoutClipping() {
+        sideBySideLane(lane = 1, fontScale = 2f)
+
+        val laneBounds = compose.onNodeWithTag(SideBySideLaneTag).getBoundsInRoot()
+        val todoTextBounds = compose.onNodeWithText("1/2").getBoundsInRoot()
+        val badgeBounds = compose.onNodeWithTag(LaneAgentBadgeTag).getBoundsInRoot()
+        assertTrue(
+            "2x 大字号下状态泳道胶囊应自适应撑高超过 36dp：${laneBounds.height}",
+            laneBounds.height > 36.dp,
+        )
+        assertTrue("2x 大字号下待办文字不应超出泳道裁切", todoTextBounds.height <= laneBounds.height)
+        assertTrue("2x 大字号下代理标记不应超出泳道", badgeBounds.height <= laneBounds.height)
+        assertEquals("2x 大字号下代理标记仍是正圆", badgeBounds.width, badgeBounds.height)
+    }
+
+    /** 与待办并排时：待办在左，右侧圆形标记只写个数，不写「代理」；两位数与超过 99 时仍是正圆（超过 99 写 99），读屏仍给出「代理 N」，点击打开后台页签。 */
+    @Test
+    fun sideBySideAgentBadgeSitsRightOfTodosAsCircleWithCountOnly() {
+        val flow = ChatFlowState()
+        val conv = sideBySideLane(lane = 2, flow = flow)
+        for ((lane, shown) in listOf(2 to "2", 12 to "12", 150 to "99")) {
+            conv.core { it.copy(background = it.background.copy(running = lane, lane = lane)) }
+            flow.dismiss()
+            compose.waitForIdle()
+
+            val badge = compose.onNodeWithTag(LaneAgentBadgeTag)
+            val badgeBounds = badge.getBoundsInRoot()
+            val todoBounds = compose.onNodeWithText("1/2").getBoundsInRoot()
+            assertTrue("代理标记应在待办右侧（$lane）", badgeBounds.left >= todoBounds.right)
+            assertEquals("代理标记应是正圆（$lane）", badgeBounds.width, badgeBounds.height)
+            assertEquals(36.dp, badgeBounds.height)
+            compose.onNodeWithText(shown, useUnmergedTree = true).assertIsDisplayed()
+            compose
+                .onAllNodesWithText(Strings.chatLaneAgents(lane), substring = true)
+                .assertCountEquals(0)
+            val digitBounds =
+                compose.onNodeWithText(shown, useUnmergedTree = true).getBoundsInRoot()
+            assertTrue(
+                "数字不应超出圆（$lane）",
+                digitBounds.left >= badgeBounds.left && digitBounds.right <= badgeBounds.right,
+            )
+            compose
+                .onNodeWithContentDescription(
+                    Strings.chatLaneAgentsA11y(Strings.chatLaneAgents(lane)),
+                )
+                .assertExists()
+
+            badge.performClick()
+            compose.waitForIdle()
+            assertEquals(ChatOverlay.StatusSheet(StatusSheetTab.Agents), flow.overlay)
+        }
+    }
+
+    /** 并排泳道：两条待办（一条进行中）加 [lane] 个在跑的子代理。 */
+    private fun sideBySideLane(
+        lane: Int,
+        fontScale: Float = 1f,
+        flow: ChatFlowState = ChatFlowState(),
+    ): Conversation {
         val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("大字号泳道", listOf(UserItem("u1", "开始")))
+        runtime.showChat("并排泳道", listOf(UserItem("u1", "开始")))
         val conv = runtime.conversations.current
         val todos =
             TodoList(
@@ -404,10 +464,16 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             it.copy(
                 busy = true,
                 process = true,
-                activeTasks = 1,
+                activeTasks = lane,
                 todos = todos,
                 background =
-                    BackgroundStatus(active = true, running = 1, lane = 1, tone = "running"),
+                    BackgroundStatus(
+                        active = true,
+                        running = lane,
+                        lane = lane,
+                        tone = "running",
+                        agentsOnly = true,
+                    ),
                 agentTree =
                     ChatAgentTree(
                         hasNonSwarm = true,
@@ -417,12 +483,11 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ),
             )
         }
-
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
                 val base = LocalDensity.current
                 CompositionLocalProvider(
-                    LocalDensity provides Density(base.density, fontScale = 2f),
+                    LocalDensity provides Density(base.density, fontScale = fontScale),
                 ) {
                     ProvideAppModules(runtime) {
                         Box(Modifier.width(340.dp)) {
@@ -431,8 +496,8 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                             ComposerStatusLane(
                                 conversation = conv,
                                 follow = follow,
-                                flow = ChatFlowState(),
-                                modifier = Modifier.testTag("status-lane-large-font"),
+                                flow = flow,
+                                modifier = Modifier.testTag(SideBySideLaneTag),
                             )
                         }
                     }
@@ -440,16 +505,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-
-        val laneBounds = compose.onNodeWithTag("status-lane-large-font").getBoundsInRoot()
-        val todoTextBounds = compose.onNodeWithText("1/2").getBoundsInRoot()
-        val agentTextBounds = compose.onNodeWithText(Strings.chatLaneAgents(1)).getBoundsInRoot()
-        assertTrue(
-            "2x 大字号下状态泳道胶囊应自适应撑高超过 36dp：${laneBounds.height}",
-            laneBounds.height > 36.dp,
-        )
-        assertTrue("2x 大字号下待办文字不应超出泳道裁切", todoTextBounds.height <= laneBounds.height)
-        assertTrue("2x 大字号下代理文字不应超出泳道裁切", agentTextBounds.height <= laneBounds.height)
+        return conv
     }
 
     @Test
@@ -728,5 +784,9 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             )
         }
         return runtime to sampleTodos
+    }
+
+    private companion object {
+        const val SideBySideLaneTag = "status-lane-side-by-side"
     }
 }
