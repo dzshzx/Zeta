@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -835,12 +836,7 @@ func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
 		t0 := now.Add(-5 * time.Minute)
 		t1 := now.Add(-2 * time.Minute)
 		longReply := strings.Repeat("已完成核查并产出结论。", 30)
-		wantSummary := strings.TrimSpace(longReply)
-		// 与 nodeTranscriptMetrics 一致裁剪到 200 字符
-		runes := []rune(wantSummary)
-		if len(runes) > 200 {
-			wantSummary = string(runes[:200]) + "…"
-		}
+		wantSummary := fsutil.TruncateRunes(strings.TrimSpace(longReply), sessionproto.AgentNodeSummaryMaxRunes)
 
 		writeAgentMessage(t, agyDir, rootID, "msg-delegate.json", map[string]any{
 			"id": "msg-delegate", "sender": rootID, "recipient": childID,
@@ -1031,4 +1027,91 @@ func TestAgentTreeDelegateToGrandchildDoesNotMarkMissingParentCompleted(t *testi
 	if prog := NewAgentTreeReader(nil, func() time.Time { return now }).InspectProgress(agyDir, rootID, standaloneChild); !prog.Known || prog.Running || prog.Summary != "独立回退路径回报摘要" {
 		t.Fatalf("standalone InspectProgress 回报收敛异常: %+v", prog)
 	}
+}
+
+func TestAgentTreeSystemMessagesAndZeroStepDBFallback(t *testing.T) {
+	requireSQLite(t)
+	now := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	fixedNow := func() time.Time { return now }
+
+	t.Run("系统报错与全停通知不污染promptAt也不误判未知节点Known", func(t *testing.T) {
+		agyDir := t.TempDir()
+		rootID := "74000000-0000-4000-8000-000000000001"
+		doneChild := "74000000-0000-4000-8000-000000000002"
+		stoppedChild := "74000000-0000-4000-8000-000000000003"
+		unknownID := "74000000-0000-4000-8000-000000000099"
+		pinReg := func(id, role string, stepIdx int) {
+			p := writeSubagentReg(t, agyDir, rootID, id, "explore", role, "SUBAGENT_STATE_ALIVE", stepIdx)
+			preStop := now.Add(-11 * time.Minute)
+			if err := os.Chtimes(p, preStop, preStop); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pinReg(doneChild, "Done Worker", 1)
+		pinReg(stoppedChild, "Stopped Worker", 2)
+
+		t0 := now.Add(-10 * time.Minute)
+		t1 := now.Add(-5 * time.Minute)
+		t2 := now.Add(-2 * time.Minute)
+		// doneChild 在 t1 回报，随后 t2 收到一条无归属报错的系统全停通知（recipient=doneChild，或未指明）
+		writeAgentMessage(t, agyDir, rootID, "msg-done-reply.json", map[string]any{
+			"id": "msg-done-reply", "sender": doneChild, "recipient": rootID,
+			"timestamp": t1.Format(time.RFC3339), "content": "子代理已完成并返回结果",
+		})
+		writeAgentMessage(t, agyDir, doneChild, "msg-sys-stop.json", map[string]any{
+			"id": "msg-sys-stop", "sender": "system", "recipient": doneChild,
+			"timestamp": t2.Format(time.RFC3339), "content": stopAllSubagentsNotice,
+		})
+		// stoppedChild 仍处于运行中（刚派发），root 收到 t0 全停通知，stoppedChild 目录下系统消息在 t2 不应伪造为全停后恢复
+		writeAgentMessage(t, agyDir, rootID, "msg-root-stopall.json", map[string]any{
+			"id": "msg-root-stopall", "sender": "system", "recipient": rootID,
+			"timestamp": t0.Format(time.RFC3339), "content": stopAllSubagentsNotice,
+		})
+		writeAgentMessage(t, agyDir, stoppedChild, "msg-child-stopall.json", map[string]any{
+			"id": "msg-child-stopall", "sender": "system", "recipient": stoppedChild,
+			"timestamp": t2.Format(time.RFC3339), "content": stopAllSubagentsNotice,
+		})
+		// unknownID 仅存在发往其的 system 错误通知时，InspectProgress 不应仅凭 promptAt 误判 Known=true
+		writeAgentMessage(t, agyDir, unknownID, "msg-unk-sys.json", map[string]any{
+			"id": "msg-unk-sys", "sender": "system", "recipient": unknownID,
+			"timestamp": t2.Format(time.RFC3339), "content": stopAllSubagentsNotice,
+		})
+
+		r := NewAgentTreeReader(nil, fixedNow)
+		snap := r.ReadSummary(agyDir, rootID)
+		if snap == nil || snap.ActiveCount != 0 {
+			t.Fatalf("系统通知不应把已完成/全停节点变回 running: snap=%+v", snap)
+		}
+		nDone, _ := snap.NodeByID(doneChild)
+		if nDone.Status != sessionproto.AgentNodeCompleted || nDone.Summary != "子代理已完成并返回结果" {
+			t.Fatalf("doneChild 应维持 completed: %+v", nDone)
+		}
+		nStopped, _ := snap.NodeByID(stoppedChild)
+		if nStopped.Status != sessionproto.AgentNodeStopped {
+			t.Fatalf("stoppedChild 不应被系统消息误判为全停后恢复: %+v", nStopped)
+		}
+		if prog := r.InspectProgress(agyDir, rootID, unknownID); prog.Known {
+			t.Fatalf("仅含系统消息的未知节点 InspectProgress 不应返回 Known=true: %+v", prog)
+		}
+	})
+
+	t.Run("缺失transcript但DB仅余StepCount为0的空闲行时回退采信messages回报", func(t *testing.T) {
+		agyDir := t.TempDir()
+		rootID := "75000000-0000-4000-8000-000000000001"
+		childID := "75000000-0000-4000-8000-000000000002"
+		writeSubagentReg(t, agyDir, rootID, childID, "explore", "ZeroStep DB Child", "SUBAGENT_STATE_ALIVE", 1)
+		seedBoostDB(t, agyDir,
+			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+childID+`','','',0,'','','CASCADE_RUN_STATUS_IDLE','`+rootID+`',0,0,'');`,
+		)
+		writeAgentMessage(t, agyDir, rootID, "msg-reply.json", map[string]any{
+			"id": "msg-reply", "sender": childID, "recipient": rootID,
+			"timestamp": now.Add(-time.Minute).Format(time.RFC3339), "content": "零步空闲行回报结果",
+		})
+		r := NewAgentTreeReader(nil, fixedNow)
+		snap := r.ReadSummary(agyDir, rootID)
+		n, ok := snap.NodeByID(childID)
+		if !ok || n.Status != sessionproto.AgentNodeCompleted || n.Summary != "零步空闲行回报结果" || snap.ActiveCount != 0 {
+			t.Fatalf("StepCount=0 空闲行回退 messages 回报失败: snap=%+v node=%+v", snap, n)
+		}
+	})
 }

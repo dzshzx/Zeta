@@ -28,7 +28,7 @@ const (
 	claudeFileCacheMaxEntries  = 1024
 	claudeSnapCacheMaxEntries  = 256
 	claudeMsgPreviewMaxRunes   = 400
-	claudeSummaryMaxRunes      = 200
+	claudeNotifResultMaxRunes  = 512
 	claudeTransientErrorSettle = 60 * time.Second
 )
 
@@ -629,12 +629,15 @@ func computeClaudeNodesAndAlerts(
 		if pScan != nil && rec.meta.ToolUseID != "" {
 			parentRes, hasParentRes = pScan.toolResults[rec.meta.ToolUseID]
 		}
-		parentNotif, hasParentNotif := lookupClaudeTaskNotif(id, pScan, rootScan)
+		parentNotif := lookupClaudeTaskNotif(id, pScan, rootScan)
+		if !isClaudeParentNotifActive(rec.scan, parentNotif) {
+			parentNotif = claudeTaskNotif{}
+		}
 		childRefTs := claudeChildRefTs(rec, pScan)
 		parentStoppedAfter := childRefTs > 0 && ancestorCutoffTs[pid] > childRefTs
 		status, waitReason, failure, recheckAt := computeClaudeNodeStatus(
 			rec.meta, rec.scan, jsonlStats[rec.jsonlPath],
-			parentRes, hasParentRes, parentNotif, hasParentNotif,
+			parentRes, hasParentRes, parentNotif,
 			parentStoppedAfter, hasRunningDesc[id], hasWaitingDesc[id], now,
 		)
 		recordNext(recheckAt)
@@ -646,7 +649,7 @@ func computeClaudeNodesAndAlerts(
 		}
 
 		node := buildClaudeTreeNode(
-			rec, pid, topo.depthOf[id], pScan, parentNotif, hasParentNotif,
+			rec, pid, topo.depthOf[id], pScan, parentNotif,
 			jsonlStats[rec.jsonlPath], metaStats[rec.metaPath], status, waitReason, failure,
 		)
 		builtByID[id] = node
@@ -664,27 +667,29 @@ func computeClaudeNodesAndAlerts(
 	return builtByID, alerts, nextRecheckAt
 }
 
-func lookupClaudeTaskNotif(id string, pScan, rootScan *claudeTranscriptScan) (claudeTaskNotif, bool) {
+func lookupClaudeTaskNotif(id string, pScan, rootScan *claudeTranscriptScan) claudeTaskNotif {
 	var best claudeTaskNotif
-	found := false
 	if pScan != nil {
 		if n, ok := pScan.taskNotifs[id]; ok {
-			best, found = n, true
+			best = n
 		}
 	}
 	if rootScan != nil && rootScan != pScan {
-		if n, ok := rootScan.taskNotifs[id]; ok && (!found || n.tsMs >= best.tsMs) {
-			best, found = n, true
+		if n, ok := rootScan.taskNotifs[id]; ok && (best.status == "" || n.tsMs >= best.tsMs) {
+			best = n
 		}
 	}
-	return best, found
+	return best
 }
 
-func isClaudeParentNotifActive(sc *claudeTranscriptScan, notif claudeTaskNotif, hasNotif bool) bool {
-	if !hasNotif {
+func isClaudeParentNotifActive(sc *claudeTranscriptScan, notif claudeTaskNotif) bool {
+	if notif.status == "" {
 		return false
 	}
-	return sc == nil || notif.tsMs == 0 || sc.updatedAt <= notif.tsMs
+	if sc == nil || sc.updatedAt == 0 {
+		return true
+	}
+	return notif.tsMs > 0 && sc.updatedAt <= notif.tsMs
 }
 
 func buildClaudeTreeNode(
@@ -693,7 +698,6 @@ func buildClaudeTreeNode(
 	depth int,
 	pScan *claudeTranscriptScan,
 	parentNotif claudeTaskNotif,
-	hasParentNotif bool,
 	st, metaStat fsutil.FileStat,
 	status, waitReason string,
 	failure *sessionproto.AgentFailure,
@@ -719,13 +723,13 @@ func buildClaudeTreeNode(
 			activityKind = sc.lastActivityKind
 		}
 		if sc.lastAnswer != "" {
-			summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), claudeSummaryMaxRunes)
+			summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), sessionproto.AgentNodeSummaryMaxRunes)
 		}
 	}
-	notifActive := isClaudeParentNotifActive(sc, parentNotif, hasParentNotif)
-	if status == sessionproto.AgentNodeCompleted && summary == "" && notifActive && parentNotif.status == "completed" {
+	notifActive := parentNotif.status != ""
+	if status == sessionproto.AgentNodeCompleted && summary == "" && parentNotif.status == "completed" {
 		if notifSummary := strings.TrimSpace(cmp.Or(parentNotif.summary, parentNotif.result)); notifSummary != "" {
-			summary = fsutil.TruncateRunes(notifSummary, claudeSummaryMaxRunes)
+			summary = fsutil.TruncateRunes(notifSummary, sessionproto.AgentNodeSummaryMaxRunes)
 		}
 	}
 	startedAt := claudeNodeStartTs(rec, pScan, st, metaStat)
@@ -841,21 +845,19 @@ func resolveClaudeNodeError(
 func claudeParentNotifOutcome(
 	sc *claudeTranscriptScan,
 	notif claudeTaskNotif,
-) (status string, failure *sessionproto.AgentFailure, ok bool) {
+) (status string, failure *sessionproto.AgentFailure) {
 	switch notif.status {
 	case "completed":
-		return sessionproto.AgentNodeCompleted, nil, true
+		return sessionproto.AgentNodeCompleted, nil
 	case "failed":
 		var scErr string
 		if sc != nil && sc.lastError != "" && sc.lastError != "API error" {
 			scErr = sc.lastError
 		}
 		errMsg := cmp.Or(scErr, notif.summary, notif.result, "subagent failed")
-		return sessionproto.AgentNodeFailed, sessionproto.ClassifyAgentFailure(errMsg), true
-	case "killed", "stopped":
-		return sessionproto.AgentNodeStopped, nil, true
+		return sessionproto.AgentNodeFailed, sessionproto.ClassifyAgentFailure(errMsg)
 	default:
-		return "", nil, false
+		return sessionproto.AgentNodeStopped, nil
 	}
 }
 
@@ -866,7 +868,7 @@ func computeClaudeNodeStatus(
 	parentRes claudeToolResultInfo,
 	hasParentRes bool,
 	parentNotif claudeTaskNotif,
-	hasParentNotif, parentStoppedAfter bool,
+	parentStoppedAfter bool,
 	hasRunningDesc, hasWaitingDesc bool,
 	now time.Time,
 ) (status, waitReason string, failure *sessionproto.AgentFailure, nextRecheckAt time.Time) {
@@ -874,7 +876,7 @@ func computeClaudeNodeStatus(
 		return sessionproto.AgentNodeStopped, "", nil, time.Time{}
 	}
 
-	notifActive := isClaudeParentNotifActive(sc, parentNotif, hasParentNotif)
+	notifActive := parentNotif.status != ""
 	noLaterChildActivity := (sc == nil || parentRes.tsMs == 0 || sc.updatedAt <= parentRes.tsMs) &&
 		(!notifActive || parentNotif.tsMs <= parentRes.tsMs)
 	syncDone := hasParentRes && !parentRes.isAsync && (parentRes.hasContent || parentRes.isError) && noLaterChildActivity
@@ -895,9 +897,8 @@ func computeClaudeNodeStatus(
 	}
 
 	if notifActive {
-		if st, fail, ok := claudeParentNotifOutcome(sc, parentNotif); ok {
-			return st, "", fail, time.Time{}
-		}
+		st, fail := claudeParentNotifOutcome(sc, parentNotif)
+		return st, "", fail, time.Time{}
 	}
 	if (meta.Finished && errSettled) || syncDone {
 		return sessionproto.AgentNodeCompleted, "", nil, time.Time{}
@@ -1207,7 +1208,6 @@ func newClaudeScan() claudeTranscriptScan {
 		pendingToolNames: map[string]string{},
 		spawns:           map[string]claudeSpawnInfo{},
 		toolResults:      map[string]claudeToolResultInfo{},
-		taskNotifs:       map[string]claudeTaskNotif{},
 	}
 }
 
@@ -1270,13 +1270,9 @@ func scanClaudeTranscriptFrom(path string, state claudeTranscriptScan) (committe
 	return &state, &state
 }
 
-func hasClaudeTaskNotifRaw(raw []byte) bool {
-	return fsutil.HasAny(raw, "<task-notification>", "<task-notification ", `<task-notification\u003e`, `\u003ctask-notification`)
-}
-
 func applyClaudeTranscriptLine(raw []byte, lineNo int64, st *claudeTranscriptScan) {
-	if !fsutil.HasAny(raw, `"type":"user"`, `"type":"assistant"`, `"type":"attachment"`, `"queued_command"`) &&
-		!(hasClaudeTaskNotifRaw(raw) && !fsutil.HasAny(raw, `"type":"api-request`, `"type": "api-request`, `"prompt_snapshot"`)) {
+	if !fsutil.HasAny(raw, `"type":"user"`, `"type":"assistant"`, `"type":"attachment"`, `"type":"queue-operation"`, `"type": "queue-operation"`, `"queued_command"`) &&
+		!(fsutil.HasAny(raw, "<task-notification", `\u003ctask-notification`) && !fsutil.HasAny(raw, `"type":"api-request`, `"type": "api-request`, `"prompt_snapshot"`)) {
 		return
 	}
 	o, ok := fsutil.ParseObject(raw)
@@ -1568,18 +1564,48 @@ func splitClaudeTaskNotifBlock(s string) (block, tail string) {
 	inner := s[gt+1:]
 	const closeNotif = "</task-notification>"
 	closeIdx := strings.Index(inner, closeNotif)
-	if resOpen := strings.Index(inner, "<result>"); resOpen >= 0 && (closeIdx < 0 || resOpen < closeIdx) {
-		if resClose := strings.Index(inner[resOpen+len("<result>"):], "</result>"); resClose >= 0 {
-			afterRes := resOpen + len("<result>") + resClose + len("</result>")
-			if nextClose := strings.Index(inner[afterRes:], closeNotif); nextClose >= 0 {
-				closeIdx = afterRes + nextClose
-			}
-		}
-	}
 	if closeIdx < 0 {
 		return inner, ""
 	}
+	// 若首处 </task-notification> 之后紧跟新块开头，则不把前文（如 <summary>）里的孤立 <result> 跨块吞并进后续通知。
+	if !hasClaudeTaskNotifPrefix(strings.TrimSpace(inner[closeIdx+len(closeNotif):])) {
+		resMin := 0
+		if _, _, _, sumCloseEnd, hasSum := findXMLTagSpan(inner[:closeIdx], "summary", false); hasSum {
+			resMin = sumCloseEnd
+		}
+		if resRel := strings.Index(inner[resMin:closeIdx], "<result>"); resRel >= 0 {
+			if endClose, ok := findTaskNotifResultClose(inner, resMin+resRel, closeNotif); ok {
+				closeIdx = endClose
+			}
+		}
+	}
 	return inner[:closeIdx], inner[closeIdx+len(closeNotif):]
+}
+
+// findTaskNotifResultClose 顺序定位与外层通知配对的 </result> 后的 </task-notification> 偏移，
+// 要求两标签间不再出现新的 <task-notification> 且闭合后为空或紧接下一块，防止多块均有 <result> 时跨块吞并。
+func findTaskNotifResultClose(inner string, resOpen int, closeNotif string) (int, bool) {
+	const closeResult = "</result>"
+	pos := resOpen + len("<result>")
+	for pos < len(inner) {
+		rel := strings.Index(inner[pos:], closeResult)
+		if rel < 0 {
+			return 0, false
+		}
+		afterRes := pos + rel + len(closeResult)
+		nextClose := strings.Index(inner[afterRes:], closeNotif)
+		if nextClose < 0 {
+			return 0, false
+		}
+		if !strings.Contains(inner[afterRes:afterRes+nextClose], "<task-notification") {
+			rest := strings.TrimSpace(inner[afterRes+nextClose+len(closeNotif):])
+			if rest == "" || hasClaudeTaskNotifPrefix(rest) {
+				return afterRes + nextClose, true
+			}
+		}
+		pos = afterRes
+	}
+	return 0, false
 }
 
 func findXMLTagSpan(s, tag string, lastClose bool) (start, openEnd, closeStart, closeEnd int, ok bool) {
@@ -1609,7 +1635,7 @@ func extractXMLTag(s, tag string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return strings.TrimSpace(s[openEnd:closeStart]), true
+	return strings.Clone(strings.TrimSpace(s[openEnd:closeStart])), true
 }
 
 func extractAllXMLTags(s, tag string) []string {
@@ -1620,7 +1646,7 @@ func extractAllXMLTags(s, tag string) []string {
 			break
 		}
 		if v := strings.TrimSpace(s[openEnd:closeStart]); v != "" {
-			out = append(out, v)
+			out = append(out, strings.Clone(v))
 		}
 		s = s[closeEnd:]
 	}
@@ -1631,7 +1657,7 @@ func parseClaudeTaskNotifBlock(block string, tsMs int64, st *claudeTranscriptSca
 	var result string
 	metaText := block
 	if start, openEnd, closeStart, closeEnd, ok := findXMLTagSpan(block, "result", true); ok {
-		result = strings.TrimSpace(block[openEnd:closeStart])
+		result = strings.Clone(fsutil.TruncateRunes(strings.TrimSpace(block[openEnd:closeStart]), claudeNotifResultMaxRunes))
 		metaText = block[:start] + block[closeEnd:]
 	}
 	statusRaw, ok := extractXMLTag(metaText, "status")
@@ -1644,10 +1670,14 @@ func parseClaudeTaskNotifBlock(block string, tsMs int64, st *claudeTranscriptSca
 	default:
 		return
 	}
-	summary, _ := extractXMLTag(metaText, "summary")
+	summaryRaw, _ := extractXMLTag(metaText, "summary")
+	summary := strings.Clone(fsutil.TruncateRunes(strings.TrimSpace(summaryRaw), sessionproto.AgentNodeSummaryMaxRunes))
 	for _, taskID := range extractAllXMLTags(metaText, "task-id") {
 		if strings.HasPrefix(taskID, "__orphan_summary__:") {
 			continue
+		}
+		if st.taskNotifs == nil {
+			st.taskNotifs = map[string]claudeTaskNotif{}
 		}
 		notif := claudeTaskNotif{
 			status:  status,

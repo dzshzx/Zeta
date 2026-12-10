@@ -998,6 +998,107 @@ func TestAgentTreeTaskNotificationEdgeCases(t *testing.T) {
 	assertNode(s3, l2ID, sessionproto.AgentNodeCompleted)
 }
 
+func TestAgentTreeReviewEdgeRegressions(t *testing.T) {
+	projDir := t.TempDir()
+	rootID := "9a999999-2222-4333-8444-555555555555"
+	proj := filepath.Join(projDir, "demo")
+	subDir := filepath.Join(proj, rootID, "subagents")
+	base := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC)
+	at := func(sec int) string { return base.Add(time.Duration(sec) * time.Second).Format(time.RFC3339) }
+
+	// 1) queue-operation 正文含 "prompt_snapshot" 仍应被解析（不能被外层预过滤误丢）
+	kwChildID := "a9a00000000000001"
+	// 2) 多块连续通知中前块 <summary> 含孤立 <result> 且后块带 </result>，不得跨块吞并第 2 块
+	block1ID := "a9a00000000000002"
+	block2ID := "a9a00000000000003"
+	// 3) 无时间戳通知（notif.tsMs == 0）遇有活动时间戳的子代理（sc.updatedAt > 0），不得压制其运行态
+	zeroTsActiveID := "a9a00000000000004"
+	// 4) 连续两块均带 <result> 且前块 <result> 内嵌引号化 <task-notification> 时，两块不得跨块合并
+	resBlock1ID := "a9a00000000000005"
+	resBlock2ID := "a9a00000000000006"
+
+	writeClaudeMeta(t, subDir, kwChildID, map[string]any{"agentType": "explore", "description": "KW Child", "toolUseId": "tu-kw"})
+	writeClaudeMeta(t, subDir, block1ID, map[string]any{"agentType": "explore", "description": "Block1", "toolUseId": "tu-b1"})
+	writeClaudeMeta(t, subDir, block2ID, map[string]any{"agentType": "explore", "description": "Block2", "toolUseId": "tu-b2"})
+	writeClaudeMeta(t, subDir, zeroTsActiveID, map[string]any{"agentType": "explore", "description": "ZeroTs Active", "toolUseId": "tu-zt"})
+	writeClaudeMeta(t, subDir, resBlock1ID, map[string]any{"agentType": "explore", "description": "ResBlock1", "toolUseId": "tu-rb1"})
+	writeClaudeMeta(t, subDir, resBlock2ID, map[string]any{"agentType": "explore", "description": "ResBlock2", "toolUseId": "tu-rb2"})
+
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+zeroTsActiveID+".jsonl"), strings.Join([]string{
+		`{"type":"assistant","timestamp":"` + at(10) + `","message":{"id":"m-zt","content":[{"type":"tool_use","id":"zt1","name":"Bash","input":{"command":"sleep 1"}}]}}`,
+	}, "\n")+"\n")
+
+	rootLines := []string{
+		`{"type":"assistant","timestamp":"` + at(1) + `","message":{"id":"rm1","content":[` +
+			`{"type":"tool_use","id":"tu-kw","name":"Agent","input":{"description":"KW Child","prompt":"p1"}},` +
+			`{"type":"tool_use","id":"tu-b1","name":"Agent","input":{"description":"Block1","prompt":"p2"}},` +
+			`{"type":"tool_use","id":"tu-b2","name":"Agent","input":{"description":"Block2","prompt":"p3"}},` +
+			`{"type":"tool_use","id":"tu-zt","name":"Agent","input":{"description":"ZeroTs Active","prompt":"p4"}},` +
+			`{"type":"tool_use","id":"tu-rb1","name":"Agent","input":{"description":"ResBlock1","prompt":"p5"}},` +
+			`{"type":"tool_use","id":"tu-rb2","name":"Agent","input":{"description":"ResBlock2","prompt":"p6"}}` +
+			`]}}`,
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(12),
+			"content":   "<task-notification>\n<task-id>" + kwChildID + "</task-id>\n<status>completed</status>\n<summary>analyzed prompt_snapshot and type:api-request</summary>\n</task-notification>",
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(15),
+			"content": "<task-notification>\n<task-id>" + block1ID + "</task-id>\n<status>failed</status>\n<summary>literal <result> tag without closing</summary>\n</task-notification>\n" +
+				"<task-notification>\n<task-id>" + block2ID + "</task-id>\n<status>completed</status>\n<summary>block2 ok</summary>\n<result>done</result>\n</task-notification>",
+		}),
+		// 无时间戳的通知不得覆盖 sc.updatedAt > 0 的活跃子代理
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"content":   "<task-notification>\n<task-id>" + zeroTsActiveID + "</task-id>\n<status>completed</status>\n<summary>stale no-ts notif</summary>\n</task-notification>",
+		}),
+		mustJSON(t, map[string]any{
+			"type":      "queue-operation",
+			"operation": "enqueue",
+			"timestamp": at(18),
+			"content": "<task-notification>\n<task-id>" + resBlock1ID + "</task-id>\n<status>failed</status>\n<summary>res1 fail</summary>\n<result>quoted <task-notification><task-id>quoted</task-id></task-notification> text</result>\n</task-notification>\n" +
+				"<task-notification>\n<task-id>" + resBlock2ID + "</task-id>\n<status>completed</status>\n<summary>res2 ok</summary>\n<result>res2 done</result>\n</task-notification>",
+		}),
+	}
+	writeClaudeFile(t, filepath.Join(proj, rootID+".jsonl"), strings.Join(rootLines, "\n")+"\n")
+
+	r := NewAgentTreeReader()
+	snap := r.ReadSummary(projDir, rootID)
+	if snap == nil {
+		t.Fatal("ReadSummary returned nil")
+	}
+	assertStatus := func(id, want string) sessionproto.AgentTreeNode {
+		t.Helper()
+		n, ok := snap.NodeByID(id)
+		if !ok || n.Status != want {
+			t.Fatalf("node %s = %+v (ok=%v), want %q", id, n, ok, want)
+		}
+		return n
+	}
+	nKW := assertStatus(kwChildID, sessionproto.AgentNodeCompleted)
+	if !strings.Contains(nKW.Summary, "prompt_snapshot") {
+		t.Fatalf("kwChildID Summary = %q", nKW.Summary)
+	}
+	assertStatus(block1ID, sessionproto.AgentNodeFailed)
+	nB2 := assertStatus(block2ID, sessionproto.AgentNodeCompleted)
+	if nB2.Summary != "block2 ok" {
+		t.Fatalf("block2ID 跨块吞并回归: %+v", nB2)
+	}
+	assertStatus(zeroTsActiveID, sessionproto.AgentNodeRunning)
+	nRB1 := assertStatus(resBlock1ID, sessionproto.AgentNodeFailed)
+	if nRB1.Failure == nil || nRB1.Failure.Text != "res1 fail" {
+		t.Fatalf("resBlock1ID Failure = %+v, want Text %q", nRB1.Failure, "res1 fail")
+	}
+	nRB2 := assertStatus(resBlock2ID, sessionproto.AgentNodeCompleted)
+	if nRB2.Summary != "res2 ok" {
+		t.Fatalf("resBlock2ID 连续 <result> 跨块吞并回归: %+v", nRB2)
+	}
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

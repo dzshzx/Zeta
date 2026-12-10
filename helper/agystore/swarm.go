@@ -489,7 +489,7 @@ func (r *SwarmReader) readParentMessageSignals(agyDir, sessionID string) (map[st
 	}
 	msgErrors := map[string]subagentError{}
 	var stopAllAt time.Time
-	accumulateMessageSignals(msgs, sessionID, "", nil, msgErrors, nil, &stopAllAt, nil)
+	accumulateMessageSignals(msgs, "", msgErrors, &stopAllAt, nil)
 	return msgErrors, stopAllAt
 }
 
@@ -573,7 +573,7 @@ func buildMemberDetail(
 	}
 	stoppedByNotice := !killed && stop.stopped != SubagentFailed &&
 		m.ConversationID != "" && m.ConversationID != sessionID && role != "coordinator" &&
-		!stopAllAt.IsZero() && !isResumedAfterStopAll(lastStepAt, regMtimeNs, "", stopAllAt)
+		!stopAllAt.IsZero() && !isResumedAfterStopAll(lastStepAt, regMtimeNs, "", time.Time{}, stopAllAt)
 	status := memberStatusOf(killed, stop.stopped, m.WakeMode, tr, stoppedByNotice)
 
 	unread := max(0, head-m.LastReadSeq)
