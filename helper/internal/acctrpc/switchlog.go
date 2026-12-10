@@ -9,7 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/claudeswitch"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -34,13 +33,7 @@ func CurrentAccount(home, tool string) (name, accountID string, isTarget bool) {
 	case acctlog.ToolAgy:
 		return agy.CurrentAccount(home)
 	default:
-		name = account.Current(home)
-		isTarget = account.IsTarget(home, name)
-		if !isTarget {
-			accountID = claudeswitch.CurrentAccountID(home)
-			name = claudeswitch.ResolveAccountName(home, name, accountID)
-		}
-		return name, accountID, isTarget
+		return claudeswitch.CurrentAccount(home)
 	}
 }
 
@@ -53,13 +46,7 @@ func CurrentSessionAccount(home, tool string) (name, accountID string, isTarget 
 	case acctlog.ToolAgy:
 		return agy.CurrentAccount(home)
 	default:
-		name = account.NameAt(home)
-		isTarget = account.IsTarget(home, name)
-		if !isTarget {
-			accountID = claudeswitch.CurrentAccountIDForEnv(home)
-			name = claudeswitch.ResolveAccountNameForEnv(home, name, accountID)
-		}
-		return name, accountID, isTarget
+		return claudeswitch.CurrentSessionAccount(home)
 	}
 }
 

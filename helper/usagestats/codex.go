@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -37,14 +38,10 @@ func syncCodexSource(ctx *Context) (SyncStats, error) {
 	if err != nil {
 		return SyncStats{}, err
 	}
-	known, err := loadCodexAccountIndex(ctx)
-	if err != nil {
-		return SyncStats{}, err
-	}
 	addedBySource := map[string]int{}
 	var stats SyncStats
 	err = ctx.DB.Tx(func() error {
-		return syncCodexFiles(ctx, paths, attrib, known, addedBySource, &stats)
+		return syncCodexFiles(ctx, paths, attrib, addedBySource, &stats)
 	})
 	if err != nil {
 		return stats, err
@@ -55,34 +52,92 @@ func syncCodexSource(ctx *Context) (SyncStats, error) {
 }
 
 type codexAccountIndex struct {
+	loaded bool
 	byID   map[string]string
 	byAcct map[string]string
 }
 
-func loadCodexAccountIndex(ctx *Context) (codexAccountIndex, error) {
-	idx := codexAccountIndex{
-		byID:   map[string]string{},
-		byAcct: map[string]string{},
+// ensure 在首次需要通过 creator_account_id 反查槽位时懒加载 Codex 已知映射：
+// 先查库中 Codex 记录，再叠加内存中已读的会话与切换归属日志，避免稳态无新事件时全量扫表重读磁盘。
+func (idx *codexAccountIndex) ensure(ctx *Context, attrib *toolAttribution) error {
+	if idx.loaded {
+		return nil
 	}
-	accts, err := localSyncAccounts(ctx)
-	if err != nil {
-		return idx, err
-	}
-	for _, a := range accts {
-		if a.Tool != acctlog.ToolCodex || a.AccountID == "" {
-			continue
+	byAcct := map[string]string{}
+	set := func(acct, id string) {
+		if id == "" || !validToolAccount(acctlog.ToolCodex, acct) {
+			return
 		}
-		idx.byID[a.AccountID] = a.Account
-		idx.byAcct[a.Account] = a.AccountID
+		byAcct[acct] = id
 	}
-	return idx, nil
+	rows, err := ctx.DB.Query(`SELECT account, account_id FROM (
+		SELECT account, account_id, MAX(ts) AS max_ts FROM events WHERE tool = ? AND account_id IS NOT NULL AND account_id != '' GROUP BY account, account_id
+		UNION ALL
+		SELECT account, account_id, MAX(ts) AS max_ts FROM readings WHERE tool = ? AND account_id IS NOT NULL AND account_id != '' GROUP BY account, account_id
+	) GROUP BY account, account_id ORDER BY MAX(max_ts) ASC, account ASC, account_id ASC`,
+		acctlog.ToolCodex, acctlog.ToolCodex)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		set(r.Str("account"), r.Str("account_id"))
+	}
+	var sessionRows []accountRow
+	for _, list := range attrib.sessions {
+		for _, r := range list {
+			if !r.target && r.accountID != "" {
+				sessionRows = append(sessionRows, r)
+			}
+		}
+	}
+	sortAccountRows(sessionRows)
+	for _, r := range sessionRows {
+		set(r.account, r.accountID)
+	}
+	for _, r := range attrib.switches {
+		if !r.target {
+			set(r.account, r.accountID)
+		}
+	}
+	byID := make(map[string]string, len(byAcct))
+	for _, acct := range slices.Sorted(maps.Keys(byAcct)) {
+		id := byAcct[acct]
+		if byID[id] == "" {
+			byID[id] = acct
+		}
+	}
+	idx.byID, idx.byAcct, idx.loaded = byID, byAcct, true
+	return nil
 }
 
-func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, known codexAccountIndex, addedBySource map[string]int, stats *SyncStats) error {
+// resolveCreator 用 rollout 中的 rawCreatorID 反查已知槽位；
+// 未命中且目标槽位未被他号占用时回填内存索引，已被他号占用时返回空 ID 避免错归。
+func (idx *codexAccountIndex) resolveCreator(ctx *Context, attrib *toolAttribution, acct, rawCreatorID string) (string, string, error) {
+	if err := idx.ensure(ctx, attrib); err != nil {
+		return acct, "", err
+	}
+	creatorID := slotstore.AccountKey(rawCreatorID, "")
+	if mapped, ok := idx.byID[creatorID]; ok {
+		return mapped, creatorID, nil
+	}
+	if existing, occupied := idx.byAcct[acct]; occupied && existing != creatorID {
+		return acct, "", nil
+	}
+	if validToolAccount(acctlog.ToolCodex, acct) {
+		idx.byAcct[acct] = creatorID
+		if idx.byID[creatorID] == "" {
+			idx.byID[creatorID] = acct
+		}
+	}
+	return acct, creatorID, nil
+}
+
+func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, addedBySource map[string]int, stats *SyncStats) error {
 	states, err := loadToolFileStates(ctx.DB, codexPrimary.name)
 	if err != nil {
 		return err
 	}
+	var known codexAccountIndex
 	var pendingReadings []pendingCodexReading
 	for _, path := range paths {
 		stats.FilesScanned++
@@ -103,7 +158,7 @@ func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, known
 				len(res.BadLines), path, res.BadLines[0].Line, truncateRunes(res.BadLines[0].Err, 160)))
 		}
 		for _, re := range res.Events {
-			if err := ingestCodexEvent(ctx, attrib, known, re, addedBySource, &pendingReadings); err != nil {
+			if err := ingestCodexEvent(ctx, attrib, &known, re, addedBySource, &pendingReadings); err != nil {
 				return err
 			}
 		}
@@ -133,17 +188,13 @@ type pendingCodexReading struct {
 	resetsAt      int64
 }
 
-func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known codexAccountIndex, re codexstore.RolloutUsageEvent, addedBySource map[string]int, pending *[]pendingCodexReading) error {
-	acct, acctID, isTarget := attrib.resolve(re.ThreadID, re.RootSessionID, re.Ts)
-	if !isTarget && acctID == "" && re.CreatorAccountID != "" {
-		// rollout 里的 creator_account_id 是原始账号 ID，须按 slotstore.AccountKey 归一为 16 位短哈希，
-		// 与 slotstore / acctlog / reading 保持同一口径；先按已知 account_id 反查槽位，
-		// 未命中且目标槽位已被另一账号占用时不强塞冲突标识。
-		creatorID := slotstore.AccountKey(re.CreatorAccountID, "")
-		if mapped, ok := known.byID[creatorID]; ok {
-			acct, acctID = mapped, creatorID
-		} else if existing, ok := known.byAcct[acct]; !ok || existing == creatorID {
-			acctID = creatorID
+func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known *codexAccountIndex, re codexstore.RolloutUsageEvent, addedBySource map[string]int, pending *[]pendingCodexReading) error {
+	acct, acctID, isTarget, exactSession := attrib.resolveWithSource(re.ThreadID, re.RootSessionID, re.Ts)
+	if !isTarget && re.CreatorAccountID != "" && (!exactSession || acctID == "") {
+		var err error
+		acct, acctID, err = known.resolveCreator(ctx, attrib, acct, re.CreatorAccountID)
+		if err != nil {
+			return err
 		}
 	}
 	var dst Source

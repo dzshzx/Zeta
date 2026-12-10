@@ -14,7 +14,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/claudeswitch"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
@@ -234,12 +233,8 @@ func recordClaudeReadings(home, accountID string, snap Snapshot, now time.Time) 
 	if home == "" || snap.Unavailable || len(snap.Windows) == 0 {
 		return
 	}
-	acct := account.Current(home)
-	if account.IsTarget(home, acct) {
-		return
-	}
-	acct = claudeswitch.ResolveAccountName(home, acct, accountID)
-	if acct == "" {
+	acct, isTarget := claudeswitch.ResolveCurrentAccount(home, accountID)
+	if isTarget || acct == "" {
 		return
 	}
 	dir := reading.Dir(home)
