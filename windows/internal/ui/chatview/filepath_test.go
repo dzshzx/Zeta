@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,7 +24,7 @@ func TestFileLinkCopiesPath(t *testing.T) {
 	tt := newTester(ch, 700, 500, false)
 	tt.SetClipboard("")
 
-	mustClick(t, tt, "main.go")
+	uitest.Click(t, tt, "main.go")
 	if got := tt.Clipboard(); got != "/home/u/proj/main.go" {
 		t.Fatalf("点击 file:// 链接后剪贴板 = %q, want %q", got, "/home/u/proj/main.go")
 	}
@@ -31,7 +32,7 @@ func TestFileLinkCopiesPath(t *testing.T) {
 		t.Fatalf("file:// 链接不该走 OpenLink：%v", opened)
 	}
 
-	mustClick(t, tt, "官网")
+	uitest.Click(t, tt, "官网")
 	if len(opened) != 1 || opened[0] != "https://example.com/doc" {
 		t.Fatalf("普通链接 OpenLink = %v", opened)
 	}
@@ -48,12 +49,12 @@ func TestUnsafeLinksBlockedWithoutOpenLink(t *testing.T) {
 	tt := newTester(ch, 700, 500, false)
 	tt.SetClipboard("")
 
-	mustClick(t, tt, "脚本")
-	mustClick(t, tt, "本页")
+	uitest.Click(t, tt, "脚本")
+	uitest.Click(t, tt, "本页")
 	if got := tt.Clipboard(); got != "" {
 		t.Fatalf("非 file:// 链接不该写剪贴板：%q", got)
 	}
-	mustClick(t, tt, "本地")
+	uitest.Click(t, tt, "本地")
 	if got := tt.Clipboard(); got != "/tmp/demo.txt" {
 		t.Fatalf("file:// 链接剪贴板 = %q, want /tmp/demo.txt", got)
 	}
@@ -100,16 +101,16 @@ func TestStepAndDiffCopyFilePath(t *testing.T) {
 	tt := newTester(ch, 700, 600, false)
 	tt.SetClipboard("")
 
-	mustClick(t, tt, "读取 app.go")
-	mustClick(t, tt, "复制路径")
+	uitest.Click(t, tt, "读取 app.go")
+	uitest.Click(t, tt, "复制路径")
 	if got := tt.Clipboard(); got != "/workspace/src/app.go" {
 		t.Fatalf("Read 步骤复制路径 = %q, want %q", got, "/workspace/src/app.go")
 	}
 
 	// 收起 Read 再展开 Edit，验证文件改动卡片的路径栏复制按钮。
-	mustClick(t, tt, "读取 app.go")
-	mustClick(t, tt, "编辑 main.go")
-	mustClick(t, tt, "复制路径")
+	uitest.Click(t, tt, "读取 app.go")
+	uitest.Click(t, tt, "编辑 main.go")
+	uitest.Click(t, tt, "复制路径")
 	if got := tt.Clipboard(); got != "/workspace/src/main.go" {
 		t.Fatalf("Edit 步骤复制路径 = %q, want %q", got, "/workspace/src/main.go")
 	}
@@ -138,8 +139,8 @@ func TestConversationLinkAndThoughtRenderedText(t *testing.T) {
 	})
 	tt := newTester(ch, 700, 500, false)
 
-	mustClick(t, tt, "原会话")
-	mustClick(t, tt, "目标对话")
+	uitest.Click(t, tt, "原会话")
+	uitest.Click(t, tt, "目标对话")
 	if len(openedLinks) != 0 {
 		t.Fatalf("conversation:// 不应走 OpenLink：%v", openedLinks)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -15,61 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
-
-func setupTurnLongImages(t *testing.T, f *chatFixture) {
-	t.Helper()
-	f.newChat(t)
-	imgData := base64.StdEncoding.EncodeToString(picture(240, 340, color.NRGBA{235, 241, 248, 255}, color.NRGBA{214, 226, 238, 255}))
-	steps := make([]items.Step, 0, 7)
-	for i := 1; i <= 6; i++ {
-		steps = append(steps, items.Step{
-			Kind:   items.Tool,
-			ID:     fmt.Sprintf("img-%d", i),
-			Name:   "read_file",
-			Icon:   "file",
-			Title:  fmt.Sprintf("读取图片 %d", i),
-			Status: items.ToolSuccess,
-			Images: []items.Image{{Kind: items.Inline, Key: fmt.Sprintf("img-%d", i), Data: imgData}},
-		})
-	}
-	steps = append(steps, items.Step{
-		Kind:      items.Tool,
-		ID:        "cmd-7",
-		Name:      "run_command",
-		Icon:      "terminal",
-		Title:     "Inspect formulas in salary template",
-		Status:    items.ToolRunning,
-		StartedAt: now.Add(-6 * time.Second).UnixMilli(),
-	})
-	raw, err := json.Marshal([]items.Item{
-		{Kind: items.User, ID: "u1", Text: "核对工资模板公式"},
-		{Kind: items.Work, ID: "w1", Steps: steps},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.push(`"busy":true,"process":true`)
-	f.pushItems(string(raw))
-}
-
-func setupDockFullLoad(t *testing.T, f *chatFixture) {
-	t.Helper()
-	f.newChat(t)
-	f.pushItems(`[` +
-		`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +
-		`{"kind":"answer","id":"a1","text":"已将任务进度与后台运行收口到右侧可折叠会话详情轨，底部仅在排队或编辑时保留精简控制条。"},` +
-		`{"kind":"user","id":"u2","uuid":"uu2","rewindable":true,"text":"继续核对排队与编辑控制条间距"}` +
-		`]`)
-	f.push(`"process":true,"busy":true,"can_rewind":true,"status":"正在压缩上下文",` +
-		`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
-		`"todos":[{"key":"todo-1","content":"收敛侧栏色阶","active_form":"正在收敛侧栏色阶","status":"completed"},` +
-		`{"key":"todo-2","content":"重构底部 Dock","active_form":"正在重构底部 Dock","status":"in_progress"},` +
-		`{"key":"todo-3","content":"实机验收","active_form":"正在实机验收","status":"pending"}],` +
-		`"queued":[{"uuid":"q1","text":"完成后跑全量检查"}]`)
-	_ = f.tt.RightClick("继续核对排队与编辑控制条间距")
-	_ = f.tt.ChooseMenuItem("编辑")
-	f.tt.Frame()
-}
 
 // longChat 推来一段翻不完一屏的对话（20 轮），等跟到底部的动画走完。
 func (f *chatFixture) longChat() {
@@ -322,7 +268,38 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 	// 2b. 工作组标题被下方多张长图顶出视口上方、流尾在视口底部可见时：流尾浮现步骤状态、秒表与「定位」，点击「定位」滚回工作组并抑制重复播报。
 	t.Run("work_long_images_locate", func(t *testing.T) {
 		f := newChatFixture(t)
-		setupTurnLongImages(t, f)
+		f.newChat(t)
+		imgData := base64.StdEncoding.EncodeToString(picture(240, 340, color.NRGBA{235, 241, 248, 255}, color.NRGBA{214, 226, 238, 255}))
+		steps := make([]items.Step, 0, 7)
+		for i := 1; i <= 6; i++ {
+			steps = append(steps, items.Step{
+				Kind:   items.Tool,
+				ID:     fmt.Sprintf("img-%d", i),
+				Name:   "read_file",
+				Icon:   "file",
+				Title:  fmt.Sprintf("读取图片 %d", i),
+				Status: items.ToolSuccess,
+				Images: []items.Image{{Kind: items.Inline, Key: fmt.Sprintf("img-%d", i), Data: imgData}},
+			})
+		}
+		steps = append(steps, items.Step{
+			Kind:      items.Tool,
+			ID:        "cmd-7",
+			Name:      "run_command",
+			Icon:      "terminal",
+			Title:     "Inspect formulas in salary template",
+			Status:    items.ToolRunning,
+			StartedAt: now.Add(-6 * time.Second).UnixMilli(),
+		})
+		raw, err := json.Marshal([]items.Item{
+			{Kind: items.User, ID: "u1", Text: "核对工资模板公式"},
+			{Kind: items.Work, ID: "w1", Steps: steps},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.push(`"busy":true,"process":true`)
+		f.pushItems(string(raw))
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
 		f.see(t, "正在执行第 7 步 · Inspect formulas in salary template", "定位")
@@ -407,8 +384,19 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 
 	// 2. dockTray 满载（排队 + 编辑同时存在）：仅 1px Divider 间隔，紧贴底座，居中对齐，衔接处无窗口底色透缝。
 	f = newChatFixture(t)
-	setupDockFullLoad(t, f)
-	f.tt.Frame()
+	f.newChat(t)
+	f.pushItems(`[` +
+		`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +
+		`{"kind":"answer","id":"a1","text":"已将任务进度与后台运行收口到右侧可折叠会话详情轨，底部仅在排队或编辑时保留精简控制条。"},` +
+		`{"kind":"user","id":"u2","uuid":"uu2","rewindable":true,"text":"继续核对排队与编辑控制条间距"}` +
+		`]`)
+	f.push(`"process":true,"busy":true,"can_rewind":true,"status":"正在压缩上下文",` +
+		`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
+		`"todos":[{"key":"todo-1","content":"收敛侧栏色阶","active_form":"正在收敛侧栏色阶","status":"completed"},` +
+		`{"key":"todo-2","content":"重构底部 Dock","active_form":"正在重构底部 Dock","status":"in_progress"},` +
+		`{"key":"todo-3","content":"实机验收","active_form":"正在实机验收","status":"pending"}],` +
+		`"queued":[{"uuid":"q1","text":"完成后跑全量检查"}]`)
+	f.menu(t, "继续核对排队与编辑控制条间距", "编辑")
 
 	queueHeader, ok := f.tt.Find("立即打断并发送")
 	if !ok {
@@ -455,11 +443,7 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	}
 	// 校验托盘水平居中于主底座（左右对称内缩，绝不偏右悬空）。
 	composerMid := composerInput.X + composerInput.W/2
-	trayMid := queueItem.X + (editCancel.X+editCancel.W-queueItem.X)/2
-	// 通过排队项与编辑项对称定位：queueItem 左边距 stripContentX，editCancel 右边距 stripEdgeX+按钮自身留白；
-	// 更直接校验整个托盘区域底边与底座顶边像素无缝衔接。
-	_ = trayMid
-	if mathAbs(float64((queueHeader.X+queueHeader.W/2)-composerMid)) > 40 {
+	if math.Abs(float64((queueHeader.X+queueHeader.W/2)-composerMid)) > 40 {
 		// 仅检查 queueHeader 处于主底座范围内且左侧对称内缩
 		if queueHeader.X < composerInput.X || queueHeader.X+queueHeader.W > composerInput.X+composerInput.W {
 			t.Errorf("排队行 %v 超出主底座 %v 水平范围", queueHeader, composerInput)
@@ -482,23 +466,10 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	}
 }
 
-func mathAbs(v float64) float64 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
 // 会话被外部占用弹出 handoffCard 替换输入栏时，互斥隐藏 editStrip；解除占用后恢复编辑态提示条。
 func TestHandoffCardHidesEditStrip(t *testing.T) {
 	f := openedForActions(t)
-	if err := f.tt.RightClick("看看有什么文件"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
+	f.menu(t, "看看有什么文件", "编辑")
 	f.see(t, "编辑消息", "发送后将替换这条消息及之后的内容", "消息")
 
 	f.push(`"blocked":true,"occupant":{"status":"idle","waiting_for":null,"hands_over":true}`)

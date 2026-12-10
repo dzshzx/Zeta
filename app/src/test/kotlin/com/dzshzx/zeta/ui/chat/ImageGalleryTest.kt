@@ -14,16 +14,16 @@ import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.testPicture
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.awaitImages
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
-import com.dzshzx.zeta.ui.testPicture
 import org.junit.Test
 
-/** 流式输出时图片组里多了图：翻到的那一页留着，页码跟着变成新的总数。借截图测试的 Robolectric 环境，不出图。 */
+/** 流式输出时图片组里多了图：翻到的那一页留着，页码跟着变成新的总数。 */
 class ImageGalleryTest : ComposeUiTest() {
     @Test
     fun growingGroupKeepsCurrentPage() {
@@ -82,5 +82,13 @@ class ImageGalleryTest : ComposeUiTest() {
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    /** 等回答里的图取出来（在后台线程上解码）：每轮时钟走一帧，5 秒内等不到就失败。 */
+    private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.awaitImages() =
+        awaitMain(5_000) {
+            mainClock.advanceTimeByFrame()
+            waitForIdle()
+            onAllNodesWithContentDescription(Strings.chatImage()).fetchSemanticsNodes().isNotEmpty()
         }
 }

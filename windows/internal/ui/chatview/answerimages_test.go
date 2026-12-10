@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -83,7 +84,7 @@ func TestRemoteAnswerImageWaitsForTap(t *testing.T) {
 	if len(asked) != 0 {
 		t.Fatal("没点就取了网络图")
 	}
-	mustClick(t, tt, "加载图片 · img.example.com")
+	uitest.Click(t, tt, "加载图片 · img.example.com")
 	settleImages(ch, tt)
 	if got := <-asked; got != "https://img.example.com/a/b.png" {
 		t.Errorf("取图：%q", got)

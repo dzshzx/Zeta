@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.PaneShot
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.CopyOnWriteArrayList
@@ -81,7 +80,7 @@ class PaneEndTest : ComposeUiTest() {
         runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { PaneShot(sessions) }
+                ZetaTheme(windowBackdrop = false) { TestSessionPane(sessions) }
             }
         }
     }

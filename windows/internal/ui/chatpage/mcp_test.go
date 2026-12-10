@@ -12,10 +12,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// mcpSample 是一个 Claude 对话连着的几台 MCP 服务器，照核心（helper/conv 的 parseMCPStatus）给的样子、用语言 lang 出小字：
+// mcpSample 是一个 Claude 对话连着的几台 MCP 服务器，照核心（helper/conv 的 parseMCPStatus）给的样子出小字：
 // 五种状态各一台、用户级 stdio 手机工具（zeta-phone-use），加上一台 Zeta 内置服务器（builtin）。
-func mcpSample(lang string) []coreapi.MCPServer {
-	say := func(key string, args ...any) string { return corelocales.M(key, args...).In(lang) }
+func mcpSample() []coreapi.MCPServer {
+	say := func(key string, args ...any) string { return corelocales.M(key, args...).String() }
 	return []coreapi.MCPServer{
 		{Name: "github", Status: "connected", Action: coreapi.MCPActionToggle, CanLogout: true,
 			Summary: say("mcpRowConnected", "tools", 3, "scope", corelocales.M("mcpScopeUser"))},
@@ -40,7 +40,7 @@ func mcpJSON(servers []coreapi.MCPServer) string {
 
 // mcpWith 是 mcpSample 把名叫 name 的那台换成 srv 以后的 result。
 func mcpWith(name string, srv coreapi.MCPServer) string {
-	all := mcpSample("")
+	all := mcpSample()
 	for i := range all {
 		if all[i].Name == name {
 			all[i] = srv
@@ -57,7 +57,7 @@ type mcpCore struct {
 
 // fakeMCP 换上答 MCP 请求的假核心（对话已经打开以后）。
 func (f *chatFixture) fakeMCP() *mcpCore {
-	m := &mcpCore{answers: map[string]string{"conv.mcp_status": mcpJSON(mcpSample(""))}, fail: map[string]error{}}
+	m := &mcpCore{answers: map[string]string{"conv.mcp_status": mcpJSON(mcpSample())}, fail: map[string]error{}}
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if err := m.fail[c.Method]; err != nil {
 			return nil, err

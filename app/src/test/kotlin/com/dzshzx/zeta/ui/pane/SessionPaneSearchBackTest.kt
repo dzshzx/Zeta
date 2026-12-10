@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.ui
+package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -20,11 +20,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
-import com.dzshzx.zeta.ui.pane.SessionPane
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

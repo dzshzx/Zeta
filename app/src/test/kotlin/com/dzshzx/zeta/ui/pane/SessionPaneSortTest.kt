@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.ui
+package com.dzshzx.zeta.ui.pane
 
 import android.content.ClipboardManager
 import android.content.Context
@@ -22,6 +22,8 @@ import com.dzshzx.zeta.core.hub.wire.SessionWire
 import com.dzshzx.zeta.core.hub.wire.SideWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
@@ -29,7 +31,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
-/** 侧栏全局手动排序（「置顶 / 对话」两组、常态长按不松手直接拖动换位与跨组拖进/拖出置顶）及长按菜单测试。不出图，合入前检查照跑。 */
+/** 侧栏全局手动排序（「置顶 / 对话」两组、常态长按不松手直接拖动换位与跨组拖进/拖出置顶）及长按菜单测试。 */
 class SessionPaneSortTest : ComposeUiTest() {
     private fun session(title: String, pinned: Boolean = false, sessionLink: String = "") =
         SessionSummary(
@@ -102,7 +104,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
                 ProvideAppModules(runtime) {
-                    PaneShot(if (onMove != null) runtime.sessionList.sessions else items)
+                    TestSessionPane(if (onMove != null) runtime.sessionList.sessions else items)
                 }
             }
         }
@@ -330,7 +332,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
                 ProvideAppModules(runtime) {
-                    PaneShot(
+                    TestSessionPane(
                         sessions = listOf(item),
                         currentSessionId = item.id,
                         statusOf = { SessionStatus(SessionStatus.Activity.Waiting) },

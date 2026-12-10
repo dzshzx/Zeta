@@ -62,7 +62,7 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	app.now = func() time.Time { return now }
 	app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: f.updates, Prefs: s}
 	h.Start()
-	f.fixture = &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, 1280, 860)}
+	f.fixture = &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, 860)}
 	return f
 }
 
@@ -264,7 +264,7 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	f.ensureServe(t)
 	f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet"}`)
 	x := f.withHosts(t, "box")[0]
-	f.tt.SetSize(1280, 1800)
+	f.tt.SetSize(uitest.WindowWidth, 1800)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
 	if f.app.page != pageDevice || f.app.device != x.ID {

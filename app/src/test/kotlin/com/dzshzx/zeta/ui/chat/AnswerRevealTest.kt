@@ -14,9 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 回答结束时尾部的字还在逐字显现的场景。借截图测试的 Robolectric 环境，不出图；时钟一帧一帧地拨，显现的进度看得见。 [motionScale] 是系统动画时长倍率，逐字显现跟着它走。
- */
+/** 回答结束时尾部的字还在逐字显现的场景。时钟一帧一帧地拨，显现的进度看得见。[motionScale] 是系统动画时长倍率，逐字显现跟着它走。 */
 abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionScale) {
     protected val cache = StreamingMarkdownStateCache()
     protected var item by mutableStateOf(AnswerItem("a1", "先看一下", streaming = true))

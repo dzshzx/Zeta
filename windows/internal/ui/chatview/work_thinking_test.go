@@ -5,6 +5,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 )
 
 func TestCollapsedSingleStepThinkingPreview(t *testing.T) {
@@ -58,11 +59,11 @@ func TestCollapsedSingleStepThinkingPreview(t *testing.T) {
 	}
 
 	// 展开单步卡片后标题恢复为「正在思考」并显示思考正文；再次收起恢复动态单行预览。
-	mustClick(t, tt, "接下来检查双端队列渲染与撤回逻辑。")
+	uitest.Click(t, tt, "接下来检查双端队列渲染与撤回逻辑。")
 	if !tt.HasText(locales.ChatThinking()) || !tt.HasText("先核对协议定义。") {
 		t.Fatalf("展开后应恢复「正在思考」并显示正文：%q", tt.Texts())
 	}
-	mustClick(t, tt, locales.ChatThinking())
+	uitest.Click(t, tt, locales.ChatThinking())
 	if !tt.HasText("接下来检查双端队列渲染与撤回逻辑。") || tt.HasText(locales.ChatThinking()) {
 		t.Fatalf("收起后应恢复动态单行预览：%q", tt.Texts())
 	}
@@ -118,11 +119,11 @@ func TestCollapsedMultiStepWorkCardThinkingPreviewAndRevert(t *testing.T) {
 	}
 
 	// 展开多步工作组后标题恢复「正在思考」，收起后恢复动态单行预览。
-	mustClick(t, tt, "Evaluating the immediate interruption path.")
+	uitest.Click(t, tt, "Evaluating the immediate interruption path.")
 	if !tt.HasText(locales.ChatThinking()) || tt.HasText("Evaluating the immediate interruption path.") {
 		t.Fatalf("展开多步工作组后标题应恢复「正在思考」：%q", tt.Texts())
 	}
-	mustClick(t, tt, locales.ChatThinking())
+	uitest.Click(t, tt, locales.ChatThinking())
 	if !tt.HasText("Evaluating the immediate interruption path.") || tt.HasText(locales.ChatThinking()) {
 		t.Fatalf("收起多步工作组后未恢复动态单行预览：%q", tt.Texts())
 	}

@@ -50,7 +50,7 @@ const val PhoneQualifiers = "w375dp-h817dp-port-520dpi"
 const val TestNow = 1_795_095_540_000L
 
 /** 界面测试使用的固定时区：钟点和「今天」不随运行机器的时区变化。 */
-val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
+private val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
 
 /**
  * Robolectric + Compose 界面测试基类：固定时钟、时区与版本信息，提供 [compose] 规则以及等待、滚动、点按和安全区派发工具。

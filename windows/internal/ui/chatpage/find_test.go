@@ -12,7 +12,7 @@ import (
 
 func TestFindInConversation(t *testing.T) {
 	f := newChatFixture(t)
-	f.showTurn(t, false)
+	f.showTurn(t)
 	f.tt.Key(ui.Cmd, ui.KeyF)
 	f.tt.Frame()
 	f.see(t, "查找提问与回答，不含工具步骤和思考过程")
@@ -45,7 +45,7 @@ func TestFindInConversation(t *testing.T) {
 
 func TestFindLoadsEarlierRecords(t *testing.T) {
 	f := newChatFixture(t)
-	f.showTurn(t, false)
+	f.showTurn(t)
 	f.push(`"earlier":120`)
 	f.tt.Key(ui.Cmd, ui.KeyF)
 	f.tt.Frame()
@@ -119,7 +119,7 @@ const stale = "会话记录在别处改过，重新打开这个对话再看更�
 // 载不下去时只查载入了的，说明原因（和列表顶上的同一句），不反复去要。
 func TestFindSaysWhyEarlierRecordsAreMissing(t *testing.T) {
 	f := newChatFixture(t)
-	f.showTurn(t, false)
+	f.showTurn(t)
 	f.failWith("conv.earlier", replyErr{sessionproto.CodeHistoryChanged, stale})
 	f.push(`"earlier":120`)
 	f.tt.Key(ui.Cmd, ui.KeyF)
@@ -135,7 +135,7 @@ func TestFindSaysWhyEarlierRecordsAreMissing(t *testing.T) {
 // 查找栏顶部图标按钮悬停时，提示气泡严格浮在查找栏顶边框之上，不压顶边。
 func TestFindBarTooltipClearsTopEdge(t *testing.T) {
 	f := newChatFixture(t)
-	f.showTurn(t, false)
+	f.showTurn(t)
 	f.tt.Key(ui.Cmd, ui.KeyF)
 	f.tt.Frame()
 

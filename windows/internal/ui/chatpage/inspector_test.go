@@ -197,7 +197,7 @@ func TestTodoPositionAndRingFraction(t *testing.T) {
 // 窄窗下自动隐藏右侧详情轨（同时考虑侧栏占用宽度确保聊天主区保留 >= 420 DIP），顶栏按钮同步退出激活态；findBar 宽度扣除展开的右轨避免左溢。
 func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	f := newChatFixture(t)
-	f.showTurn(t, false)
+	f.showTurn(t)
 	f.push(`"busy":true,` + todoList)
 	f.tt.Key(ui.Cmd, ui.KeyF)
 	f.tt.Frame()

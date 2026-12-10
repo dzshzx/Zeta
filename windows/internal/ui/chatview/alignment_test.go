@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -61,7 +62,7 @@ func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
 	}
 
 	check("不折行")
-	mustClick(t, tt, "自动折行")
+	uitest.Click(t, tt, "自动折行")
 	tt.Frame()
 	check("折行")
 }
@@ -75,7 +76,7 @@ func TestThinkingCodeBlockAlignment(t *testing.T) {
 		{"kind":"thinking","id":"th","text":"`+"```go\\n"+codeLine+"\\n```"+`","running":false,"seconds":2}
 	]}]`))
 	tt := newTester(ch, 700, 700, false)
-	mustClick(t, tt, "思考已完成 · 用时 2 秒")
+	uitest.Click(t, tt, "思考已完成 · 用时 2 秒")
 	tt.Frame()
 
 	lang, ok := tt.Find("go")
@@ -179,7 +180,7 @@ func TestStepDetailFilePathAlignment(t *testing.T) {
 		}},
 	}})
 	tt := newTester(ch, 700, 600, false)
-	mustClick(t, tt, "读取 app.go")
+	uitest.Click(t, tt, "读取 app.go")
 	tt.Frame()
 
 	title, ok := tt.Find("读取 app.go")
@@ -224,7 +225,7 @@ func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 		}},
 	}})
 	tt := newTester(ch, 800, 600, true)
-	mustClick(t, tt, "编辑 main.go")
+	uitest.Click(t, tt, "编辑 main.go")
 	tt.Frame()
 
 	tailLine, ok := tt.Access("// tail")
