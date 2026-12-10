@@ -164,13 +164,17 @@ private class OpenedTask {
 fun BackgroundTasksScreen(
     scope: String,
     onBack: () -> Unit,
+    task: String? = null,
     onOpenConversation: (String) -> Unit,
 ) {
     val conversations = LocalConversations.current
     val live = conversations.liveConversations
     val all = scope == AllConversations
     val shown = if (all) live else live.filter { it.key == scope }
-    val opened = remember { OpenedTask() }
+    val opened =
+        remember(task) {
+            OpenedTask().apply { if (!all && task != null) viewing = TaskRef(scope, task) }
+        }
     val withTasks = shown.mapNotNull { c ->
         extraBackgroundTasks(c).takeIf { it.isNotEmpty() }?.let { c to it }
     }

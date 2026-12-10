@@ -2338,7 +2338,7 @@
   "setupAgySidecarsEmpty": "No sidecars discovered",
   "composerLaunch": "Launch",
   "composerLaunchAgentPlaceholder": "Optional subagent name",
-  "chatArtifactsCount": "Artifacts ({count})",
+  "chatArtifactsCount": "Artifacts · {count}",
   "chatArtifactsTitle": "Conversation artifacts",
   "chatArtifactsEmpty": "No artifacts in this conversation yet",
   "chatArtifactsOther": "Files that can't be previewed here",
@@ -2546,8 +2546,6 @@
   "chatStatusTabTodos": "Todos · {current}/{total}",
   "chatStatusTabAgents": "Background & agents · {count}",
   "chatStatusOpenAgentTree": "Open agent tree board",
-  "chatStatusOpenSwarm": "Open swarm board",
   "chatStatusOpenTasks": "Open background tasks",
-  "chatStatusTodoInProgress": "In progress",
-  "chatStatusVirtualScreenOpen": "View screen"
+  "chatStatusTodoInProgress": "In progress"
 }

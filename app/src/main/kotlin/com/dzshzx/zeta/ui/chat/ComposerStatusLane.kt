@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -24,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,10 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TodoList
-import com.dzshzx.zeta.core.conv.ChatAgentTree
-import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
@@ -49,7 +44,6 @@ import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CapsuleGlassShape
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
@@ -58,19 +52,30 @@ import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
+import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val LanePillHeight = 36.dp
 
+/** 泳道左侧的代理胶囊：[label] 是「代理 N」或「后台 N」，[activity] 是当前在做的事（只在撑满整行时显示）。 */
 @Immutable
 internal data class LaneAgentSummary(
     val label: String,
+    val activity: String,
     val tone: StatusTone,
     val breathing: Boolean,
     val count: Int,
+)
+
+/**
+ * 「后台与多代理」的入口：对话里有执行树、工作板、普通后台任务或本机后台虚拟屏时非空。「⋮」菜单项与抽屉页签都只认它，[total] 是固定总数（中枢的
+ * `background.total`，有虚拟屏时加一），运行与否都不变。
+ */
+@Immutable
+internal data class BackgroundEntries(
+    val total: Int,
     val hasTree: Boolean,
     val hasSwarm: Boolean,
     val hasExtraTasks: Boolean,
@@ -80,15 +85,16 @@ internal data class LaneAgentSummary(
 @Immutable
 internal data class ComposerStatusSummary(
     val agents: LaneAgentSummary?,
+    val background: BackgroundEntries?,
     val todos: TodoList?,
     val todoPosition: Int,
     val todoSummary: String,
 )
 
 /**
- * 输入框上方的严格单行水平双胶囊泳道：
- * - 左侧紧凑蓝色胶囊（存在多代理执行树 / 协同工作板 / 后台任务 / 后台虚拟屏时显示）
- * - 右侧自适应白色胶囊（存在待办清单时显示，展示进度环、计数、当前项单行省略与展开箭头）
+ * 输入框上方的严格单行泳道：只在中枢判定后台活跃、有本机后台虚拟屏（含休眠）或有未完成待办时显示，其余情况整行收起。
+ * - 只有代理时，代理胶囊撑满整行（与待办胶囊同高同样式），写「● 代理 N」加当前在做的事；
+ * - 与待办同时出现时左右并排：左侧紧凑的代理胶囊，右侧自适应的待办胶囊；
  * - 上滑翻阅历史脱离底部（`!follow.following`）时自动收起，把阅读面积还给历史记录。
  */
 @Composable
@@ -112,17 +118,22 @@ internal fun ComposerStatusLane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             summary.agents?.let { agents ->
-                AgentStatusPill(
-                    agents = agents,
-                    onClick = { flow.openStatusSheet(StatusSheetTab.Agents) },
-                )
+                val onClick = { flow.openStatusSheet(StatusSheetTab.Agents) }
+                if (summary.todos == null) {
+                    AgentStatusRow(
+                        agents = agents,
+                        onClick = onClick,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    AgentStatusPill(agents = agents, onClick = onClick)
+                }
             }
             summary.todos?.let { todos ->
                 TodoStatusPill(
                     todos = todos,
                     position = summary.todoPosition,
                     summary = summary.todoSummary,
-                    sheetOpen = flow.overlay is ChatOverlay.StatusSheet,
                     onClick = { flow.openStatusSheet(StatusSheetTab.Todos) },
                     modifier = Modifier.weight(1f),
                 )
@@ -145,98 +156,81 @@ internal fun rememberComposerStatusSummary(conversation: Conversation): Composer
     )
 }
 
-private fun buildComposerStatusSummary(
+internal fun buildComposerStatusSummary(
     conversation: Conversation,
     hasScreen: Boolean,
     screenAsleep: Boolean,
 ): ComposerStatusSummary {
-    val agents = buildLaneAgentSummary(conversation, hasScreen, screenAsleep)
-    val rawTodos = conversation.todos
-    val todos = rawTodos?.takeUnless { it.allDone && !conversation.busy }
+    val todos = conversation.todos?.takeUnless { it.allDone }
     val current = todos?.current
     val position =
         if (todos != null) minOf(todos.done + if (current != null) 1 else 0, todos.total) else 0
     val todoSummary =
         when {
             todos == null -> ""
-            todos.allDone -> Strings.chatTodoAllDone()
             current != null -> current.activeFormSaid()
             else ->
                 todos.next?.let { Strings.chatTodoNext(it.contentSaid()) }
                     ?: Strings.chatTodoAllDone()
         }
     return ComposerStatusSummary(
-        agents = agents,
+        agents = buildLaneAgentSummary(conversation, hasScreen, screenAsleep),
+        background = buildBackgroundEntries(conversation, hasScreen),
         todos = todos,
         todoPosition = position,
         todoSummary = todoSummary,
     )
 }
 
+/** 泳道代理胶囊：中枢判定后台活跃或有本机后台虚拟屏时才有；数字是正在跑的个数（中枢的 `background.lane`，虚拟屏另加一）。 */
 internal fun buildLaneAgentSummary(
     conversation: Conversation,
     hasScreen: Boolean,
     screenAsleep: Boolean,
 ): LaneAgentSummary? {
-    val tree = conversation.agentTree?.takeIf { it.hasNonSwarm }
-    val swarm = conversation.swarm?.takeIf { it.hasBoard }
-    val extraTasks = extraBackgroundTasks(conversation)
-    val runningExtra = extraTasks.filter { it.running }
-    if (tree == null && swarm == null && runningExtra.isEmpty() && !hasScreen) return null
-
-    val runningCount = conversation.backgroundTasks + (if (hasScreen && !screenAsleep) 1 else 0)
-    val count = resolveLaneBadgeCount(runningCount, tree, swarm, hasScreen)
-    val alerts = (tree?.alertCount ?: 0) + (swarm?.alertCount ?: 0)
-    val tone = resolveLaneTone(runningCount, alerts, tree)
-    val pureAgents =
-        !hasScreen &&
-            runningExtra.none { it.kind != TaskKind.Agent } &&
-            (tree != null || swarm != null || runningExtra.isNotEmpty())
-    val label = if (pureAgents) Strings.chatLaneAgents(count) else Strings.chatLaneBackground(count)
-
+    val bg = conversation.background
+    if (!bg.active && !hasScreen) return null
+    val screenAwake = hasScreen && !screenAsleep
+    val count = (if (bg.active) bg.lane else 0) + (if (hasScreen) 1 else 0)
+    val tone =
+        when {
+            bg.active -> hubBoardTone(bg.tone) ?: StatusTone.Running
+            screenAwake -> StatusTone.Running
+            else -> StatusTone.Neutral
+        }
+    val label =
+        if (bg.agentsOnly && !hasScreen) Strings.chatLaneAgents(count)
+        else Strings.chatLaneBackground(count)
     return LaneAgentSummary(
         label = label,
+        activity = if (bg.active) bg.activity else "",
         tone = tone,
-        breathing = tone == StatusTone.Running && runningCount > 0,
+        breathing = tone == StatusTone.Running,
         count = count,
-        hasTree = tree != null,
-        hasSwarm = swarm != null,
-        hasExtraTasks = extraTasks.isNotEmpty(),
+    )
+}
+
+/** 「⋮」菜单项与抽屉「后台与多代理」页签的入口；什么都没有时为 null。 */
+internal fun buildBackgroundEntries(
+    conversation: Conversation,
+    hasScreen: Boolean,
+): BackgroundEntries? {
+    val bg = conversation.background
+    if (!bg.hasEntries && !hasScreen) return null
+    return BackgroundEntries(
+        total = bg.total + if (hasScreen) 1 else 0,
+        hasTree = conversation.agentTree?.hasNonSwarm == true,
+        hasSwarm = conversation.swarm?.hasBoard == true,
+        hasExtraTasks = extraBackgroundTasks(conversation).isNotEmpty(),
         hasScreen = hasScreen,
     )
 }
 
-private fun resolveLaneBadgeCount(
-    runningCount: Int,
-    tree: ChatAgentTree?,
-    swarm: SwarmState?,
-    hasScreen: Boolean,
-): Int =
-    if (runningCount > 0) {
-        runningCount
-    } else {
-        maxOf(tree?.totalNodes ?: 0, swarm?.members?.size ?: 0, if (hasScreen) 1 else 0)
-    }
-
-private fun resolveLaneTone(
-    runningCount: Int,
-    alerts: Int,
-    tree: ChatAgentTree?,
-): StatusTone {
-    val entryTone = if (tree?.entry?.running == true) StatusTone.Running else null
-    return when {
-        alerts > 0 -> StatusTone.Warning
-        runningCount > 0 -> StatusTone.Running
-        entryTone != null -> entryTone
-        else -> StatusTone.Neutral
-    }
-}
-
+/** 与待办同时出现时左侧的紧凑代理胶囊（浅色状态底），只写「● 代理 N」。 */
 @Composable
 private fun AgentStatusPill(agents: LaneAgentSummary, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val accent = statusColor(agents.tone)
-    val textColor = statusTextColor(agents.tone)
     val tintAlpha = if (colors.isDark) 0.24f else 0.13f
     val borderAlpha = if (colors.isDark) 0.38f else 0.24f
     val tintFill =
@@ -244,7 +238,6 @@ private fun AgentStatusPill(agents: LaneAgentSummary, onClick: () -> Unit) {
         else colors.tintFill(accent, tintAlpha)
     val borderColor =
         if (agents.tone == StatusTone.Neutral) colors.fill16 else accent.copy(alpha = borderAlpha)
-    val a11y = Strings.chatLaneAgentsA11y(agents.label)
     Box(modifier = Modifier.heightIn(min = LanePillHeight)) {
         Box(
             modifier =
@@ -257,29 +250,86 @@ private fun AgentStatusPill(agents: LaneAgentSummary, onClick: () -> Unit) {
                     .border(0.75.dp, borderColor, CircleShape),
         )
         OnGlassPanel {
-            Row(
+            AgentPillContent(
+                agents = agents,
+                showActivity = false,
+                onClick = onClick,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** 只有代理、没有待办时撑满整行的代理胶囊：与待办胶囊同高同样式，写「● 代理 N」加当前在做的事。 */
+@Composable
+private fun AgentStatusRow(
+    agents: LaneAgentSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.heightIn(min = LanePillHeight)) {
+        Box(
+            modifier =
+                Modifier.matchParentSize()
+                    .chatPanelSurface(
+                        glassShape = CapsuleGlassShape,
+                        fallbackShape = CircleShape,
+                    ),
+        )
+        OnGlassPanel {
+            AgentPillContent(
+                agents = agents,
+                showActivity = true,
+                onClick = onClick,
                 modifier =
-                    Modifier.heightIn(min = LanePillHeight)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = a11y, onClick = onClick)
-                        .semantics { contentDescription = a11y }
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                StatusDot(tone = agents.tone, breathing = agents.breathing)
-                Text(
-                    text = agents.label,
-                    style =
-                        MiuixTheme.textStyles.footnote1.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    color = textColor,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+                    Modifier.fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AgentPillContent(
+    agents: LaneAgentSummary,
+    showActivity: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val activity = agents.activity.takeIf { showActivity && it.isNotBlank() }
+    val a11y = Strings.chatLaneAgentsA11y(listOfNotNull(agents.label, activity).joinToString(" "))
+    Row(
+        modifier =
+            Modifier.heightIn(min = LanePillHeight)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = a11y, onClick = onClick)
+                .semantics { contentDescription = a11y }
+                .then(modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        StatusDot(tone = agents.tone, breathing = agents.breathing)
+        Text(
+            text = agents.label,
+            style =
+                MiuixTheme.textStyles.footnote1.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
+            color = statusTextColor(agents.tone),
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (activity != null) {
+            Text(
+                text = activity,
+                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -289,17 +339,10 @@ private fun TodoStatusPill(
     todos: TodoList,
     position: Int,
     summary: String,
-    sheetOpen: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val chevronRotation by
-        animateFloatAsState(
-            targetValue = if (sheetOpen) 180f else 0f,
-            animationSpec = tween(180),
-            label = "todo-lane-chevron",
-        )
     val a11y = Strings.chatTodoA11y(todos.done, todos.total, summary)
     Box(modifier = modifier.heightIn(min = LanePillHeight)) {
         Box(
@@ -322,7 +365,7 @@ private fun TodoStatusPill(
                             onClick = onClick,
                         )
                         .semantics { contentDescription = a11y }
-                        .padding(start = 11.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TodoProgressRing(
@@ -353,13 +396,6 @@ private fun TodoStatusPill(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    imageVector = ZetaIcons.ChevronDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = chevronRotation },
-                    tint = colors.onSurfaceVariantActions,
                 )
             }
         }

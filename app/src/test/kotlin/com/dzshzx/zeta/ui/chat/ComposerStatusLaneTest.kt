@@ -47,10 +47,10 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
+import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvMode
-import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.core
@@ -71,7 +71,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
@@ -142,8 +141,9 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         compose.onNodeWithText("阶段一").assertIsDisplayed()
     }
 
+    /** 只在有未完成待办时显示待办胶囊：全部完成即使还在回答也整行收起（没有别的东西时）。 */
     @Test
-    fun completedListShowsCheckmarkWhileBusyAndHidesWhenIdle() {
+    fun completedListHidesLaneEvenWhileBusy() {
         val done =
             TodoList(
                 listOf(
@@ -168,22 +168,8 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-
-        compose.onNodeWithText("2/2").assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatTodoAllDone()).assertIsDisplayed()
-        assertEquals(
-            0,
-            compose
-                .onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo(1f, 0f..1f)))
-                .fetchSemanticsNodes()
-                .size,
-        )
-
-        compose.runOnUiThread {
-            runtime.conversations.current.core { it.copy(busy = false) }
-        }
-        compose.waitForIdle()
         compose.onAllNodesWithText("2/2").assertCountEquals(0)
+        compose.onAllNodesWithText(Strings.chatTodoAllDone()).assertCountEquals(0)
     }
 
     @Test
@@ -307,7 +293,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             advanceUi()
             compose.onNodeWithText(Strings.chatLaneBackground(1)).performClick()
             advanceUi()
-            compose.onNodeWithText(Strings.chatStatusVirtualScreenOpen()).performClick()
+            compose.onNodeWithText(Strings.chatAgentDisplay()).performClick()
             advanceUi()
             compose.onNodeWithText(Strings.chatCloseAgentDisplay()).assertIsDisplayed()
 
@@ -321,99 +307,51 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         }
     }
 
+    /** 泳道颜色、数字与「代理/后台」字样都照中枢的 background；失败只影响颜色。 */
     @Test
-    fun activeAlertsKeepWarningToneAboveRunning() {
+    fun laneFollowsHubBackgroundToneAndCount() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("告警优先级", listOf(UserItem("u1", "开始")))
         val conv = runtime.conversations.current
         conv.core {
             it.copy(
                 process = true,
-                activeTasks = 1,
-                agentTree =
-                    ChatAgentTree(
-                        hasNonSwarm = true,
-                        totalNodes = 2,
-                        activeCount = 1,
-                        alertCount = 1,
-                        roots = listOf(ChatAgentTreeRoot(id = "r1", status = "running")),
-                        entry = AgentTreeEntrySummary(running = true),
-                    ),
+                background =
+                    BackgroundStatus(active = true, running = 1, lane = 1, tone = "warning"),
             )
         }
+        val summary = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
+        assertEquals(StatusTone.Warning, summary?.tone)
+        assertFalse(summary!!.breathing)
+        assertEquals(Strings.chatLaneAgents(1), summary.label)
 
-        val treeSummary = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
-        assertNotNull(treeSummary)
-        assertEquals(StatusTone.Warning, treeSummary?.tone)
-        assertFalse(treeSummary!!.breathing)
-        assertEquals(1, treeSummary.count)
-
-        conv.core {
-            it.copy(
-                agentTree = null,
-                swarm =
-                    SwarmState(
-                        title = "协同板",
-                        workingCount = 1,
-                        alertCount = 1,
-                        members = listOf(SwarmMember(name = "alpha", status = "working")),
-                    ),
-            )
-        }
-        val swarmSummary = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
-        assertNotNull(swarmSummary)
-        assertEquals(StatusTone.Warning, swarmSummary?.tone)
-        assertFalse(swarmSummary!!.breathing)
+        conv.core { it.copy(background = BackgroundStatus(hasEntries = true, total = 3)) }
+        assertEquals(null, buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
     }
 
+    /** 休眠的虚拟屏仍让泳道出现，数字只数在跑的与虚拟屏；菜单与抽屉的总数是执行树节点等加虚拟屏。 */
     @Test
-    fun asleepVirtualScreenWithIdleTreePreservesNodeCount() {
+    fun asleepVirtualScreenKeepsLaneAndAddsToTotal() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("休眠虚拟屏与空闲节点", listOf(UserItem("u1", "开始")))
         val conv = runtime.conversations.current
         conv.core {
             it.copy(
-                process = false,
-                activeTasks = 0,
                 agentTree =
                     ChatAgentTree(
                         hasNonSwarm = true,
                         totalNodes = 3,
-                        activeCount = 0,
                         roots = listOf(ChatAgentTreeRoot(id = "r1", status = "completed")),
                     ),
+                background = BackgroundStatus(hasEntries = true, total = 3),
             )
         }
-
-        val withTree = buildLaneAgentSummary(conv, hasScreen = true, screenAsleep = true)
-        assertNotNull(withTree)
-        assertEquals(3, withTree?.count)
-        assertEquals(Strings.chatLaneBackground(3), withTree?.label)
-
-        conv.core {
-            it.copy(
-                agentTree = null,
-                swarm =
-                    SwarmState(
-                        title = "协同板",
-                        members =
-                            listOf(
-                                SwarmMember("a"),
-                                SwarmMember("b"),
-                                SwarmMember("c"),
-                                SwarmMember("d"),
-                            ),
-                    ),
-            )
-        }
-        val withSwarm = buildLaneAgentSummary(conv, hasScreen = true, screenAsleep = true)
-        assertNotNull(withSwarm)
-        assertEquals(4, withSwarm?.count)
-
-        conv.core { it.copy(swarm = null) }
-        val screenOnly = buildLaneAgentSummary(conv, hasScreen = true, screenAsleep = true)
-        assertNotNull(screenOnly)
-        assertEquals(1, screenOnly?.count)
+        val lane = buildLaneAgentSummary(conv, hasScreen = true, screenAsleep = true)
+        assertEquals(1, lane?.count)
+        assertEquals(Strings.chatLaneBackground(1), lane?.label)
+        assertEquals(StatusTone.Neutral, lane?.tone)
+        assertEquals(4, buildBackgroundEntries(conv, hasScreen = true)?.total)
+        assertEquals(3, buildBackgroundEntries(conv, hasScreen = false)?.total)
     }
 
     @Test
@@ -427,6 +365,8 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 process = true,
                 activeTasks = 1,
                 swarm = SwarmState(title = "远端协同", remoteUnsupported = true),
+                background =
+                    BackgroundStatus(active = true, running = 1, lane = 1, hasEntries = true),
             )
         }
 
@@ -438,10 +378,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                             show = true,
                             initialTab = StatusSheetTab.Agents,
                             conversation = conv,
-                            onOpenTasks = {},
-                            onOpenSwarm = {},
-                            onOpenAgentTree = {},
-                            onOpenScreenViewer = {},
+                            onOpen = {},
                             onDismissRequest = {},
                         )
                     }
@@ -472,6 +409,8 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 process = true,
                 activeTasks = 1,
                 todos = todos,
+                background =
+                    BackgroundStatus(active = true, running = 1, lane = 1, tone = "running"),
                 agentTree =
                     ChatAgentTree(
                         hasNonSwarm = true,
@@ -592,8 +531,9 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             )
             .performClick()
         advanceUi()
-        compose.onNodeWithText(Strings.chatStatusOpenAgentTree()).assertIsDisplayed()
         compose.onNodeWithText("汇总三路对抗代理原始发现").assertIsDisplayed()
+        // 待办页签底部不再附看板跳转卡片：执行树入口只在「后台与多代理」页签里出现一次
+        compose.onAllNodesWithText(Strings.chatStatusOpenAgentTree()).assertCountEquals(0)
         compose.onNodeWithText("合并同源根因并输出终稿").assertIsDisplayed()
     }
 
@@ -747,6 +687,16 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     ),
                 todos = sampleTodos,
                 activeTasks = 1,
+                background =
+                    BackgroundStatus(
+                        active = true,
+                        running = 1,
+                        lane = 1,
+                        total = 3,
+                        hasEntries = true,
+                        tone = "running",
+                        activity = "Go Hub & SSH Transport Adversary · 正在复跑探针",
+                    ),
                 agentTree =
                     ChatAgentTree(
                         mode = "tree",

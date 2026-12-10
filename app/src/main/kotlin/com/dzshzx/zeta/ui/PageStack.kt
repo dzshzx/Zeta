@@ -54,8 +54,8 @@ sealed interface AppPage {
     /** 远程主机（没有 Debian 环境时从聊天页直接来）。 */
     @Serializable data object RemoteHosts : AppPage
 
-    /** 后台任务面板：[scope] 是对话的 key（只看它的），或 AllConversations。 */
-    @Serializable data class Tasks(val scope: String) : AppPage
+    /** 后台任务面板：[scope] 是对话的 key（只看它的），或 AllConversations；[task] 非空时直接盖上这个任务的详情。 */
+    @Serializable data class Tasks(val scope: String, val task: String? = null) : AppPage
 
     /** 子代理查看页：哪个对话（key）里哪一步（tool_use id）发起的子代理。 */
     @Serializable data class Subagent(val conversation: String, val toolUse: String) : AppPage

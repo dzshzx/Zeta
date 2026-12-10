@@ -335,6 +335,9 @@ internal fun ZetaApp(conversationRequests: Int) {
                     onOpenSubagent = { conversation, use ->
                         pages.open(AppPage.Subagent(conversation, use))
                     },
+                    onOpenTask = { conversation, task ->
+                        pages.open(AppPage.Tasks(conversation, task))
+                    },
                     paneOpen = paneOpen,
                     onOpenClaudeConfig = { conversation, command ->
                         val cwd =
@@ -395,6 +398,7 @@ internal fun ZetaApp(conversationRequests: Int) {
             is AppPage.Tasks ->
                 BackgroundTasksScreen(
                     scope = page.scope,
+                    task = page.task,
                     onBack = { pages.close(page) },
                     onOpenConversation = { key ->
                         conversations.openConversation(key)

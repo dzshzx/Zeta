@@ -92,6 +92,9 @@ internal fun ChatTopBar(
     launchActive: Boolean,
     /** 打开 MCP 服务器面板；不是 Claude Code 对话时为 null，菜单里没有这一项。 */
     onMcp: (() -> Unit)?,
+    /** 「后台与多代理 · N」的 N；对话里有执行树、工作板、后台任务或虚拟屏时非空，菜单里才有打开抽屉后台页签 [onBackground] 的那一项。 */
+    backgroundCount: Int?,
+    onBackground: () -> Unit,
     /** 对话产物的个数；有产物时菜单里才有打开产物页 [onArtifacts] 的那一项。 */
     artifactCount: Int,
     onArtifacts: () -> Unit,
@@ -126,6 +129,8 @@ internal fun ChatTopBar(
                     onLaunch,
                     launchActive,
                     onMcp,
+                    backgroundCount,
+                    onBackground,
                     artifactCount,
                     onArtifacts,
                     onCopyLink,
@@ -138,6 +143,8 @@ internal fun ChatTopBar(
                         onLaunch = onLaunch,
                         launchActive = launchActive,
                         onMcp = onMcp,
+                        backgroundCount = backgroundCount,
+                        onBackground = onBackground,
                         artifactCount = artifactCount,
                         onArtifacts = onArtifacts,
                         onCopyLink = onCopyLink,
@@ -393,6 +400,8 @@ private fun overflowEntries(
     onLaunch: (() -> Unit)?,
     launchActive: Boolean,
     onMcp: (() -> Unit)?,
+    backgroundCount: Int?,
+    onBackground: () -> Unit,
     artifactCount: Int,
     onArtifacts: () -> Unit,
     onCopyLink: (() -> Unit)?,
@@ -418,6 +427,13 @@ private fun overflowEntries(
                         )
                     },
                     onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
+                    backgroundCount?.let {
+                        MenuItem(
+                            Strings.chatStatusTabAgents(it),
+                            MiuixSymbolIcons.Tasks,
+                            onBackground,
+                        )
+                    },
                     MenuItem(
                             Strings.chatArtifactsCount(artifactCount),
                             MiuixSymbolIcons.Folder,

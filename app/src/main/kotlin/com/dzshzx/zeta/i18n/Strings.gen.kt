@@ -16374,7 +16374,7 @@ object Strings {
     fun composerLaunchAgentPlaceholder(): String = catalog.say("composerLaunchAgentPlaceholder")
 
     /**
-     * 「产物（{count}）」
+     * 「产物 · {count}」
      *
      * 聊天页「更多」菜单里打开对话产物页的一项，带产物个数。
      */
@@ -17830,13 +17830,6 @@ object Strings {
     fun chatStatusOpenAgentTree(): String = catalog.say("chatStatusOpenAgentTree")
 
     /**
-     * 「进入协同工作板」
-     *
-     * 统一状态抽屉底部或列表跳转行：进入协同工作板。
-     */
-    fun chatStatusOpenSwarm(): String = catalog.say("chatStatusOpenSwarm")
-
-    /**
      * 「进入后台任务面板」
      *
      * 统一状态抽屉底部或列表跳转行：进入后台任务面板。
@@ -17849,11 +17842,4 @@ object Strings {
      * 统一状态抽屉里当前正在执行的待办项行尾状态标签。
      */
     fun chatStatusTodoInProgress(): String = catalog.say("chatStatusTodoInProgress")
-
-    /**
-     * 「查看画面」
-     *
-     * 统一状态抽屉里后台虚拟屏行打开全屏查看器的操作胶囊。
-     */
-    fun chatStatusVirtualScreenOpen(): String = catalog.say("chatStatusVirtualScreenOpen")
 }
