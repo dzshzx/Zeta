@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 新对话的启动项（Claude Code 和 Antigravity 都有）：输入栏的「启动项」胶囊点开弹框，填子代理（--agent）和附加目录（--add-dir）；
+// 新对话的启动项（Claude Code 和 Antigravity 都有）：顶栏右上角菜单的「启动项」点开弹框，填子代理（--agent）和附加目录（--add-dir）；
 // 终端沙箱（--sandbox）只有 Antigravity 有，Claude 对话不显示也不发 conv.set_sandbox（核心会答 errSandboxAgyOnly）。
 // 只在还能换工具的新对话里显示：对话开始后核心答 errLaunchLocked。
 
@@ -24,31 +24,23 @@ type launchState struct {
 	agents  []string
 }
 
-// launchSet：对话已经设了启动项（胶囊上标 ●）；工具没有启动沙箱时只看子代理和附加目录。
+// launchSet：对话已经设了启动项（菜单项右侧打勾）；工具没有启动沙箱时只看子代理和附加目录。
 func (a *Page) launchSet(p *chatPane) bool {
 	h := a.harness(p)
 	return (h.Caps.Sandbox && p.state.Sandbox) || (p.state.Agent != nil && *p.state.Agent != "") || len(p.state.ExtraDirs) > 0
 }
 
-func (a *Page) launchButton(c *ui.Context, p *chatPane) {
+func (a *Page) openLaunch(p *chatPane) {
 	if !p.canSwitchHarness() {
 		return
 	}
-	label := locales.ComposerLaunch()
-	if a.launchSet(p) {
-		label += " ●"
+	p.prepareModal()
+	init := launchState{dirsRaw: strings.Join(p.state.ExtraDirs, "\n"), sandbox: p.state.Sandbox}
+	if p.state.Agent != nil {
+		init.agent = *p.state.Agent
 	}
-	b := ui.ButtonBase(c.Key("launch")).Cursor(ui.CursorPointer).Label(locales.ComposerLaunch())
-	widget.ToolPill(c, b, nil, label, ui.Color{})
-	b.OnClick(func() {
-		p.prepareModal()
-		init := launchState{dirsRaw: strings.Join(p.state.ExtraDirs, "\n"), sandbox: p.state.Sandbox}
-		if p.state.Agent != nil {
-			init.agent = *p.state.Agent
-		}
-		target := p.dialog.openLaunch(init)
-		a.loadLaunchAgents(p, target)
-	})
+	target := p.dialog.openLaunch(init)
+	a.loadLaunchAgents(p, target)
 }
 
 // loadLaunchAgents 拉取设备已有 Subagent 名称列表供 --agent 候选点选；不支持或拉取失败时静默留空，不影响手填。

@@ -71,11 +71,12 @@ func (m *Menu) Check(e CheckEntry) bool {
 	return it.Clicked()
 }
 
-// Entry 是菜单的一项：前面的图标（可以没有）、名字和右侧快捷键提示（可以没有）；Disabled 时灰着点不了，Danger 时红字（删除这类）。
+// Entry 是菜单的一项：前面的图标（可以没有）、名字和右侧快捷键提示（可以没有）；On 时右侧打勾（用于表示已配置/已启用项），Disabled 时灰着点不了，Danger 时红字（删除这类）。
 type Entry struct {
 	Icon     *ui.SVG
 	Label    string
 	Shortcut string
+	On       bool
 	Disabled bool
 	Danger   bool
 }
@@ -83,7 +84,7 @@ type Entry struct {
 // Add 加一项，返回这一次是不是选了它。
 func (m *Menu) Add(e Entry) bool {
 	it := m.parts.Item().Disabled(e.Disabled)
-	return m.entry(e, it, false)
+	return m.entry(e, it, e.On)
 }
 
 func (m *Menu) item(label string, it ui.Element, on bool) bool {
