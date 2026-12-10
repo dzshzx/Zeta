@@ -18,6 +18,7 @@ func TestModelIconKey(t *testing.T) {
 		"claude-instant-1":              ModelIconGeneric,
 		"gemini-4-neon":                 "agy.neon",
 		"gemini-4-neon-high":            "agy.neon",
+		"gemini-4-hydrogen-tiered-high": "agy.hydrogen",
 		"gemini-4-hydrogen-low":         "agy.hydrogen",
 		"gemini-4-carbon":               "agy.carbon",
 		"gemini-4-argon":                "agy.argon",

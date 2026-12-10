@@ -1,0 +1,36 @@
+{
+  "sessionId": "session-1",
+  "nodes": [
+    {
+      "id": "node-1",
+      "parentId": "session-1",
+      "depth": 1,
+      "role": "Worker A",
+      "label": "Worker A",
+      "model": "gpt-5.5",
+      "status": "completed",
+      "steps": 12,
+      "toolUses": 17,
+      "summary": "Finished the assigned review and reported findings.",
+      "startedAt": 1767225600000,
+      "updatedAt": 1767225716369,
+      "transcriptMtime": 1767225716369
+    },
+    {
+      "id": "node-2",
+      "parentId": "session-1",
+      "depth": 1,
+      "role": "Worker B",
+      "label": "Worker B",
+      "model": "gpt-5.5",
+      "status": "completed",
+      "steps": 11,
+      "toolUses": 12,
+      "summary": "Completed the requested analysis.",
+      "startedAt": 1767225600142,
+      "updatedAt": 1767225657641,
+      "transcriptMtime": 1767225657641
+    }
+  ],
+  "totalNodes": 2
+}
