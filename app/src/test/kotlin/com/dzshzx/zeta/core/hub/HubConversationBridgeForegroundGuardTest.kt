@@ -10,7 +10,6 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.awaitMain
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -468,16 +467,13 @@ class HubConversationBridgeForegroundGuardTest {
         assertEquals("c-fork-1", targetBridge.convIdOf(okChild))
     }
 
-    /**
-     * 边执行主线程排队的消息边等 [latch]。B 是否被 A 卡住由闸门决定：sendGate 放开前 A 的慢 send 不会返回， 被它卡住的 B
-     * 永远等不到；所以这里只等事件，截止时间（[awaitMain] 默认 20 秒）只防卡死，不拿来量快慢。
-     */
     private fun awaitLatchWithIdle(latch: CountDownLatch, message: String) {
-        try {
-            awaitMain { latch.count == 0L }
-        } catch (err: AssertionError) {
-            throw AssertionError(message, err)
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (latch.count > 0 && System.currentTimeMillis() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
         }
+        assertTrue(message, latch.count == 0L)
     }
 
     @Test
