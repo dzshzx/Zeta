@@ -141,7 +141,7 @@ func claudeSubscriptionRule(norm, normTier string) SubscriptionRule {
 	case "claude-sonnet-5-5":
 		rule.ModelFactor = 1.35
 	case "claude-fable-5-2":
-		rule.ModelFactor = 1.75
+		rule.ModelFactor = 2.6
 	}
 	return rule
 }
@@ -154,6 +154,9 @@ func codexSubscriptionRule(norm, normTier string) SubscriptionRule {
 		CacheWriteFactor:     0,
 		LongContextPremium:   false,
 		FreeWhenAutoApproved: true,
+	}
+	if norm == "gpt-6.2-astra" {
+		rule.ModelFactor = 1.8
 	}
 	switch normTier {
 	case "fast":

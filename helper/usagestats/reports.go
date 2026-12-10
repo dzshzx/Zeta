@@ -235,17 +235,39 @@ func splitGap(g gap, step float64) [][2]float64 {
 	return bounds
 }
 
+// subPoolSpec 描述按模型过滤的子限额池：读数落在独立 limit_id，事件仍记在总池 parentLimitID 下，报表查询时按模型前缀筛出。
+type subPoolSpec struct {
+	parentLimitID string
+	modelCond     string
+}
+
+var subPoolSpecs = map[string]subPoolSpec{
+	"seven_day_fable":  {parentLimitID: weekLimitID, modelCond: "(model LIKE 'claude-fable-%' OR model LIKE 'claude-mythos-%')"},
+	"seven_day_sonnet": {parentLimitID: weekLimitID, modelCond: "model LIKE 'claude-sonnet-%'"},
+	"seven_day_opus":   {parentLimitID: weekLimitID, modelCond: "model LIKE 'claude-opus-%'"},
+}
+
+func isSubPoolLimit(limitID string) bool {
+	_, ok := subPoolSpecs[limitID]
+	return ok
+}
+
 // memberSQL 是周期内全部请求的子查询：日志自带读数的请求在入库时已定好周期；其余按时间落进周期区间。
-// 拆成两段各走 events_cycle 索引，写成 OR 会退化为按来源全表扫描。参数见 memberArgs。
+// 拆成两段各走 events_cycle 索引，写成 OR 会退化为按来源全表扫描。参数见 memberQuery。
 const memberSQL = "(SELECT * FROM events WHERE source=? AND limit_id=? AND cycle_resets=? UNION ALL " +
 	"SELECT * FROM events WHERE source=? AND limit_id=? AND cycle_resets IS NULL AND ts>=? AND ts<?)"
 
-func memberArgs(src Source, c Cycle) []any {
+func memberQuery(src Source, c Cycle) (string, []any) {
 	var resets any
 	if !c.Inferred {
 		resets = c.ResetsAt
 	}
-	return []any{src.Name(), c.LimitID, resets, src.Name(), c.LimitID, c.Begin, c.End}
+	if spec, ok := subPoolSpecs[c.LimitID]; ok {
+		q := "(SELECT * FROM events WHERE source=? AND limit_id=? AND cycle_resets=? AND " + spec.modelCond + " UNION ALL " +
+			"SELECT * FROM events WHERE source=? AND limit_id=? AND cycle_resets IS NULL AND ts>=? AND ts<? AND " + spec.modelCond + ")"
+		return q, []any{src.Name(), spec.parentLimitID, resets, src.Name(), spec.parentLimitID, c.Begin, c.End}
+	}
+	return memberSQL, []any{src.Name(), c.LimitID, resets, src.Name(), c.LimitID, c.Begin, c.End}
 }
 
 // CycleReport 是一个限额周期的报告。
@@ -287,8 +309,9 @@ type cycleQuota struct {
 
 func loadCycleQuota(db *DB, src Source, c Cycle) (*cycleQuota, error) {
 	q := &cycleQuota{}
+	query, args := memberQuery(src, c)
 	// 一个周期几万行：逐行按列取值，不经 Query 给每行建 map
-	err := db.Each("SELECT ts, cost FROM "+memberSQL, memberArgs(src, c), func(scan func(...any) error) error {
+	err := db.Each("SELECT ts, cost FROM "+query, args, func(scan func(...any) error) error {
 		var ts float64
 		var cost sql.NullFloat64
 		if err := scan(&ts, &cost); err != nil {
@@ -319,12 +342,12 @@ func (c Cycle) active() bool {
 
 // cycleReport 是周期 c 的完整报告；q 是已经读好的这个周期的读数与请求金额（见 loadCycleQuota）。
 func cycleReport(db *DB, ctx *Context, src Source, c Cycle, q *cycleQuota, byAgent, bySession bool) (*CycleReport, error) {
-	key := memberArgs(src, c)
+	query, key := memberQuery(src, c)
 	book, err := ctx.Book(src, false)
 	if err != nil {
 		return nil, err
 	}
-	models, err := modelBreakdown(db, book, key)
+	models, err := modelBreakdown(db, book, query, key)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +382,7 @@ func cycleReport(db *DB, ctx *Context, src Source, c Cycle, q *cycleQuota, byAge
 		report.UnpricedRequests += m.UnpricedRequests
 	}
 	if byAgent {
-		agents, err := agentBreakdown(db, key, total)
+		agents, err := agentBreakdown(db, query, key, total)
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +393,7 @@ func cycleReport(db *DB, ctx *Context, src Source, c Cycle, q *cycleQuota, byAge
 		if report.QuotaEstimate != nil {
 			quota = floatp(report.QuotaEstimate.Estimate)
 		}
-		sessions, err := sessionBreakdown(db, key, total, quota)
+		sessions, err := sessionBreakdown(db, query, key, total, quota)
 		if err != nil {
 			return nil, err
 		}

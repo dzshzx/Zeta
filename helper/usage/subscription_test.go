@@ -165,9 +165,9 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 		t.Fatalf("codex-auto-review = %v (ok=%v), want %v", gotReview, ok, want54)
 	}
 
-	// 6. GPT-6.2 现役模型按官方 Standard 单价计（fast 档为 2x）
+	// 6. GPT-6.2 现役模型：gpt-6.2-astra 订阅倍率 1.8x，gpt-6.2-sol 按 1x 计
 	got62Astra, ok := EstimateSubscriptionCost("codex", "gpt-6.2-astra", "standard", solToks, at, false)
-	want62Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6
+	want62Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6 * 1.8
 	if !ok || math.Abs(got62Astra-want62Astra) > 1e-12 {
 		t.Fatalf("gpt-6.2-astra = %v (ok=%v), want %v", got62Astra, ok, want62Astra)
 	}
@@ -202,11 +202,11 @@ func TestClaudeSubscriptionMultipliersAndExtraUsage(t *testing.T) {
 		t.Fatalf("Sonnet 5.5 = %v (ok=%v), want %v", gotSonnet, ok, sonnetAPI*1.35)
 	}
 
-	// Fable 5.2 x1.75
+	// Fable 5.2 x2.6（按 4 周期高缓存真实长会话纯净区间实测校准）
 	fableAPI := (100_000*8.0 + 1_000_000*0.20 + 10_000*10.0 + 20_000*16.0 + 50_000*40.0) / 1e6
 	gotFable, ok := EstimateSubscriptionCost("claude", "claude-fable-5-2", "standard", toks, at, false)
-	if !ok || math.Abs(gotFable-fableAPI*1.75) > 1e-12 {
-		t.Fatalf("Fable 5.2 = %v (ok=%v), want %v", gotFable, ok, fableAPI*1.75)
+	if !ok || math.Abs(gotFable-fableAPI*2.6) > 1e-12 {
+		t.Fatalf("Fable 5.2 = %v (ok=%v), want %v", gotFable, ok, fableAPI*2.6)
 	}
 
 	// 旧系 4.x 保留 API 0.1x 缓存读价（Opus 4.8 input=$5 cached=$0.5）

@@ -140,8 +140,10 @@ func addCycles(block *SourceBlock, db *DB, ctx *Context, src Source, onlyActive 
 			}
 			reports = append(reports, r)
 		}
-		if est, ok := q.reference(); ok && len(picked) < referenceCycles {
-			picked = append(picked, est)
+		if !isSubPoolLimit(c.LimitID) {
+			if est, ok := q.reference(); ok && len(picked) < referenceCycles {
+				picked = append(picked, est)
+			}
 		}
 	}
 	block.hasQuota = true
