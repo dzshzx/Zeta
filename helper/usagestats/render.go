@@ -198,10 +198,14 @@ func renderSessions(sessions []SessionRow, sym string) []string {
 		if s.Agent != nil && *s.Agent != mainAgent {
 			role = " " + *s.Agent
 		}
-		lines = append(lines, fmt.Sprintf("    %-24.24s%s %s → %s%4d 子代理%6d 次  入 %7s  缓存 %7s  出 %7s  %s%10.2f (%s)%s",
+		sub := ""
+		if s.Subagents > 0 {
+			sub = fmt.Sprintf("  子代理 %s%.2f", sym, s.SubagentCost)
+		}
+		lines = append(lines, fmt.Sprintf("    %-24.24s%s %s → %s%4d 子代理%6d 次  入 %7s  缓存 %7s  出 %7s  %s%10.2f (%s)%s%s",
 			tail, role, sliceRunes(s.FirstRequestAt, 5, 16), sliceRunes(s.LastRequestAt, 11, 16),
 			s.Subagents, s.Requests, fmtTokens(s.InputTokens), fmtTokens(s.CachedInputTokens), fmtTokens(s.OutputTokens),
-			sym, s.Cost, formatPct(s.Share), quota))
+			sym, s.Cost, formatPct(s.Share), quota, sub))
 	}
 	return lines
 }
