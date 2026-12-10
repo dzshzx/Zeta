@@ -2,6 +2,7 @@
 package usagestats
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -95,16 +96,22 @@ func share(amount, total float64) *float64 {
 	return floatp(roundTo(amount/total, 4))
 }
 
-// sessionOf 返回 (会话名, 是否子代理文件)。Claude Code 的子代理日志在 <会话>/subagents/ 下，归入所在主会话；
-// 其余文件（主会话日志）各自一个会话。
+// sessionOf 返回 (会话名, 是否子代理文件)。子代理日志记作 <主会话>/subagents/<文件>，归入所在主会话；
+// 其余文件（主会话日志）各自一个会话。Codex 子线程用主线程号作前缀，主线程自己的文件名却是
+// rollout-<时间>-<线程号>，所以 Codex 主线程也按线程号命名，两边才对得上。
 func sessionOf(file string) (string, bool) {
 	if head, _, ok := strings.Cut(file, "/subagents/"); ok {
 		return head, true
 	}
 	name := strings.TrimSuffix(file, ".jsonl.zst")
 	name = strings.TrimSuffix(name, ".jsonl")
+	if m := codexRolloutName.FindStringSubmatch(name); m != nil {
+		return m[1], false
+	}
 	return name, false
 }
+
+var codexRolloutName = regexp.MustCompile(`^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
 
 // SessionRow 是 --by-session 的一个会话。
 type SessionRow struct {
