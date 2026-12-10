@@ -42,24 +42,13 @@ import kotlin.math.sin
 import kotlinx.coroutines.flow.first
 
 /** 流光头部落到轨道终点、底部光场升满的时刻（秒）。 */
-internal const val WakeHandoffSeconds: Float = 0.42f
+private const val WakeHandoffSeconds: Float = 0.42f
 
 /** 唤起光效整段时间轴的长度（秒）。 */
 private const val WakeTotalSeconds = 0.64f
 
 /** 放完或浮窗要关时，整层淡出的时长。 */
 private const val WakeFadeMillis = 260
-
-/** 唤起光效停在第 [seconds] 秒的一帧，整层不透明。截图测试用它看光效某一刻的样子。 */
-@Composable
-internal fun AssistantEdgeGlowFrame(
-    seconds: Float,
-    modifier: Modifier = Modifier,
-    bottomCornerRadius: Float = 0f,
-) {
-    val time by rememberUpdatedState(seconds)
-    Spacer(modifier.fillMaxSize().wakeGlow(bottomCornerRadius, { time }, { 1f }))
-}
 
 /**
  * 浮窗唤起时播一次的光效：第一次组合时开始，时间轴线性走完 [WakeTotalSeconds]；放完或 [visible] 变假时（先到者为准）停在当时那一帧淡出， 淡到 0

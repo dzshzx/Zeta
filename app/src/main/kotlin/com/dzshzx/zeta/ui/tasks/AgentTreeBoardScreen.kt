@@ -139,7 +139,7 @@ internal class AgentTreeBoardUiState(
     }
 }
 
-/** 无状态可测试的多代理执行树看板界面（供生产与截图测试共用）。 */
+/** 无状态可测试的多代理执行树看板界面（供生产与界面测试共用）。 */
 @Composable
 fun AgentTreeBoardPage(
     board: AgentTreePage,

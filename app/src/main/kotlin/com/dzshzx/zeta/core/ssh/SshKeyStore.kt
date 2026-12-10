@@ -99,7 +99,7 @@ interface ImportedKeyStore {
     }
 }
 
-/** 内存版导入密钥库，供单元测试与截图测试使用。 */
+/** 内存版导入密钥库，供单元测试使用。 */
 class MemorySshKeyStore : ImportedKeyStore {
     private val lock = Any()
     private val meta = ArrayList<ImportedKey>()

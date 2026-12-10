@@ -97,7 +97,7 @@ internal class AgentDisplaySlot(
     /** 主线程记录的当前后台屏幕句柄（含单元测试假屏）。 */
     private var uiDisplay by mutableStateOf<AgentDisplay?>(null)
 
-    /** 这个对话的后台屏幕（界面渲染用，只在主线程上改；internal set 是给截图测试摆状态的）。 */
+    /** 这个对话的后台屏幕（界面渲染用，只在主线程上改；internal set 供界面测试摆状态用）。 */
     var agentDisplay: VirtualScreen?
         get() = uiDisplay as? VirtualScreen
         internal set(value) {

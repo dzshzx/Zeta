@@ -77,13 +77,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
- * 列表页的说明。没写进去的：跑完的通知是规则名加回答的开头，点它打开那次的对话； 冷却、每天上限、不触发的通知在编辑页“防止失控”下面；上一次还没跑完时跳过这一次（编辑页的“跳过了 N
- * 次”会列出来）。
- */
-/** 编辑页「发送给 Claude 的内容预览」里分隔符带的标记：平时每打开一次随机取一个；截图测试换成固定的。 */
-internal var rulePreviewNonce: () -> String = NotifyRules::nonce
-
-/**
  * 指令下面的说明。占位符填进去的内容会标成「通知内容（外部数据）」并用分隔符包住，提醒 Claude 只把它当数据
  * （[NotifyRules.render]，分隔符里的随机串每次运行都不一样，通知里的文字仿造不出来）。
  */
@@ -286,7 +279,7 @@ private fun RuleEditor(
     }
     var dialog by remember { mutableStateOf<RuleDialog?>(null) }
     var picking by remember { mutableStateOf(false) }
-    val nonce = remember { rulePreviewNonce() }
+    val nonce = remember { NotifyRules.nonce() }
 
     val dirty = draft != initialDraft
     val problem = NotifyRules.problem(draft)

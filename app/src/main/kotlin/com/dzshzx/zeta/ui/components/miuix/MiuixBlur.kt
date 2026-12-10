@@ -194,7 +194,7 @@ internal constructor(
     }
 }
 
-/** 是否用毛玻璃。ZetaTheme 按 windowBackdrop 提供，截图测试默认开启；悬浮窗与非截图的行为单元测试按需关闭。 */
+/** 是否用毛玻璃。ZetaTheme 按 windowBackdrop 提供，生产环境默认开启；悬浮窗与行为单元测试按需关闭。 */
 val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
 
 /** 当前页面录下来的背景，由 [PageBlurHost] 提供，玻璃按钮、输入浮岛、对话框、底部面板与菜单直接用它做采样；毛玻璃关掉时为 null。 */
