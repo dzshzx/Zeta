@@ -354,9 +354,9 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	if cancelQueued {
 		b.queue.CancelAll(b.Emit)
 		b.cancelPendingStepSteersLocked()
-		if b.activeTurn != nil {
-			b.activeTurn.interrupted = true
-		}
+	}
+	if b.activeTurn != nil {
+		b.activeTurn.interrupted = true
 	}
 	b.cancelPendingPrompts(true)
 	if b.curStream != nil && b.curStream.outOfTurn {
