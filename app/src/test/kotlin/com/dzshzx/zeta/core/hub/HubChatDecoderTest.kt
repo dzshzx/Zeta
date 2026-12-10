@@ -672,7 +672,7 @@ class HubChatDecoderTest {
         val fullChat =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"lane":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","title":"新对话","untitled":true,"connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"lane":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
                             """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
                             """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
                             """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","stageKind":"coordinator"}],""" +
@@ -687,6 +687,7 @@ class HubChatDecoderTest {
         assertTrue(conv.applyHubProjection(fullChat))
         assertEquals(3, conv.backgroundTasks)
         assertEquals(7L, conv.view.state.watchedRev)
+        assertTrue("占位标题带 untitled", conv.untitled)
         assertEquals(
             BackgroundStatus(
                 active = true,

@@ -141,6 +141,8 @@ data class ConvState(
     val activeTasks: Int = 0,
     /** 中枢算好的「后台与多代理」状态（泳道、「⋮」菜单项与抽屉标题共用）。 */
     val background: BackgroundStatus = BackgroundStatus(),
+    /** 对话还没有标题：[title] 是中枢补的占位字（「新对话」），顶栏改写「工具 · 模型」。 */
+    val untitled: Boolean = false,
     /** 订阅态单调序号（中枢 `watched_rev`），变化时触发已订阅看板/详情刷新。 */
     val watchedRev: Long = 0L,
     /** 「复制会话链接」的文字（`session_link`，中枢按对话状态给的）；还没有会话号时为空。 */

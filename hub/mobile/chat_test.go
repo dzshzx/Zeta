@@ -52,6 +52,10 @@ func TestChatItemsAndAnswer(t *testing.T) {
 	if fg == nil || fg.Opening || !fg.Connected || len(fg.Items) != 1 || !fg.Items[0].Full {
 		t.Fatalf("打开后 %+v", fg)
 	}
+	// 还没有标题：标题是补的占位字，另带 untitled 让顶栏改写「工具 · 模型」
+	if !fg.Untitled || fg.Title == "" {
+		t.Fatalf("无标题时应带占位标题与 untitled：title=%q untitled=%v", fg.Title, fg.Untitled)
+	}
 	shown := applyChatItems(t, nil, fg)
 
 	l := d.Chat(id)
@@ -67,6 +71,9 @@ func TestChatItemsAndAnswer(t *testing.T) {
 		t.Fatalf("一轮里交的不是变化：%+v", dTurn)
 	}
 	shown = applyChatItems(t, shown, &dTurn.Conversations[0])
+	if ct := dTurn.Conversations[0]; ct.Untitled || ct.Title == "" {
+		t.Fatalf("有了标题以后不再带 untitled：title=%q untitled=%v", ct.Title, ct.Untitled)
+	}
 	// since=0 整份重交，和套出来的一样
 	full := fullState(t, c).ForegroundChat()
 	if full == nil || len(full.Items) != 1 || !full.Items[0].Full || len(shown) == 0 || !reflect.DeepEqual(shown, full.Items[0].Items) {

@@ -172,7 +172,7 @@ private fun ChatHeader(conversation: Conversation) {
             conversation.backend != Backends.LOCAL
         }
     val modelName = conversation.shownModelName
-    val titled = conversation.title.isNotBlank()
+    val titled = !conversation.untitled
     val title = if (titled) conversation.title else "${Harnesses.shortTitle(harness)} · $modelName"
     val staticSubtitle =
         if (titled) listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")

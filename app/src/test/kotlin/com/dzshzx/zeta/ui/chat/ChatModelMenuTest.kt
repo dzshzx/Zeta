@@ -200,7 +200,10 @@ class ChatModelMenuTest : ComposeUiTest() {
         runtime.showChat("", listOf(UserItem("u1", "开始排查")))
         val conv = runtime.conversations.current
         conv.core {
+            // 真机上无标题时中枢补占位字「新对话」并带 untitled
             it.copy(
+                title = "新对话",
+                untitled = true,
                 busy = true,
                 turnActivity =
                     TurnActivity(
@@ -227,6 +230,7 @@ class ChatModelMenuTest : ComposeUiTest() {
         compose.waitForIdle()
         val header = "${Harnesses.shortTitle(conv.harness)} · ${conv.shownModelName}"
         compose.onNodeWithText(header).assertExists()
+        compose.onAllNodesWithText("新对话").assertCountEquals(0)
         for (target in listOf("正在运行探针", header)) {
             compose.onNodeWithText(target).performClick()
             compose.waitForIdle()
