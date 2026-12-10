@@ -108,18 +108,20 @@ func sessionOf(file string) (string, bool) {
 
 // SessionRow 是 --by-session 的一个会话。
 type SessionRow struct {
-	Session           string   `json:"session"`
-	Agent             *string  `json:"agent"`
-	FirstRequestAt    string   `json:"first_request_at"`
-	LastRequestAt     string   `json:"last_request_at"`
-	Subagents         int      `json:"subagents"`
-	Requests          int64    `json:"requests"`
-	InputTokens       int64    `json:"input_tokens"`
-	CachedInputTokens int64    `json:"cached_input_tokens"`
-	OutputTokens      int64    `json:"output_tokens"`
-	Cost              float64  `json:"cost"`
-	Share             *float64 `json:"share"`
-	QuotaPercent      *float64 `json:"quota_percent"`
+	Session           string  `json:"session"`
+	Agent             *string `json:"agent"`
+	FirstRequestAt    string  `json:"first_request_at"`
+	LastRequestAt     string  `json:"last_request_at"`
+	Subagents         int     `json:"subagents"`
+	Requests          int64   `json:"requests"`
+	InputTokens       int64   `json:"input_tokens"`
+	CachedInputTokens int64   `json:"cached_input_tokens"`
+	OutputTokens      int64   `json:"output_tokens"`
+	Cost              float64 `json:"cost"`
+	// SubagentCost 是 Cost 里记在子代理日志上的部分。
+	SubagentCost float64  `json:"subagent_cost"`
+	Share        *float64 `json:"share"`
+	QuotaPercent *float64 `json:"quota_percent"`
 }
 
 type sessionAcc struct {
@@ -131,6 +133,7 @@ type sessionAcc struct {
 	last      float64
 	i, c, o   int64
 	amount    float64
+	subAmount float64
 }
 
 // sessionBreakdown 按会话汇总：请求数、子代理数、token、金额、占周期金额的 share，以及按周期额度估算折成的
@@ -155,6 +158,7 @@ func sessionBreakdown(db *DB, query string, key []any, total float64, quota *flo
 		}
 		if subagent {
 			s.subagents++
+			s.subAmount += r.Float("amount")
 		} else {
 			s.agent = r.StrP("agent") // 会话自己的角色：主会话 main
 		}
@@ -172,7 +176,7 @@ func sessionBreakdown(db *DB, query string, key []any, total float64, quota *flo
 		row := SessionRow{
 			Session: s.name, Agent: s.agent, FirstRequestAt: isoOf(s.first), LastRequestAt: isoOf(s.last),
 			Subagents: s.subagents, Requests: s.requests, InputTokens: s.i, CachedInputTokens: s.c, OutputTokens: s.o,
-			Cost: roundTo(s.amount, 4), Share: share(s.amount, total),
+			Cost: roundTo(s.amount, 4), SubagentCost: roundTo(s.subAmount, 4), Share: share(s.amount, total),
 		}
 		if quota != nil && *quota != 0 {
 			row.QuotaPercent = floatp(roundTo(s.amount / *quota * 100, 2))

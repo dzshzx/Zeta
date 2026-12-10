@@ -64,7 +64,7 @@ func rendSampleResult() *Result {
 	c1.Agents = &agents
 	c1.Sessions = &[]SessionRow{
 		{Session: "/home/u/.claude/projects/中文会话目录/会话甲乙丙丁戊己庚辛壬癸-0123456789abcdef", Agent: strp("reviewer"),
-			FirstRequestAt: "2026-10-18T09:05:00+08:00", LastRequestAt: "2026-10-18T10:45:30+08:00", Subagents: 2, Requests: 15,
+			FirstRequestAt: "2026-10-18T09:05:00+08:00", LastRequestAt: "2026-10-18T10:45:30+08:00", Subagents: 2, Requests: 15, SubagentCost: 345.67,
 			InputTokens: 12_345, CachedInputTokens: 0, OutputTokens: 678, Cost: 1234.567, Share: floatp(0.255), QuotaPercent: floatp(7.5)},
 		{Session: "short", Agent: strp("main"), FirstRequestAt: "2026-10", LastRequestAt: "", Requests: 1, Cost: 0.004},
 	}

@@ -524,6 +524,7 @@ func TestCycleReportBySession(t *testing.T) {
 		want      []cycSessionWant // 金额降序
 		wantShare map[string]float64
 		wantQuota map[string]float64
+		wantSub   map[string]float64 // 会话 → 子代理金额占该会话金额的比例
 		textHas   []string
 	}{
 		{
@@ -542,7 +543,8 @@ func TestCycleReportBySession(t *testing.T) {
 			wantShare: map[string]float64{"proj/s1": 3.0 / 4},
 			// ratio 口径：周期金额 / 10% 为总额度，s1 占其 7.5%
 			wantQuota: map[string]float64{"proj/s1": 7.5},
-			textHas:   []string{"按会话", "2 子代理", "≈7.5% 额度"},
+			wantSub:   map[string]float64{"proj/s1": 2.0 / 3, "proj/s2": 0},
+			textHas:   []string{"按会话", "2 子代理", "≈7.5% 额度", "子代理 $"},
 		},
 		{
 			// 不在 <会话>/subagents/ 下的子代理日志自成一个会话，名字后标角色
@@ -588,6 +590,11 @@ func TestCycleReportBySession(t *testing.T) {
 				t.Fatalf("sessions = %+v，期望 %+v", got, tc.want)
 			}
 			checkSessionPercents(t, byName, tc.wantShare, tc.wantQuota)
+			for name, want := range tc.wantSub {
+				if s := byName[name]; !approx(s.SubagentCost, want*s.Cost) {
+					t.Errorf("%s 子代理金额 %v，期望会话金额 %v 的 %v", name, s.SubagentCost, s.Cost, want)
+				}
+			}
 			if !approx(sum, report.Cost) {
 				t.Errorf("会话金额合计 %v ≠ 周期金额 %v", sum, report.Cost)
 			}

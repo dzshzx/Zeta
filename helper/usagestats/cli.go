@@ -53,7 +53,7 @@ Claude Code、Codex 与 Antigravity 各账号在限额周期内各模型的 toke
   --max-price-age DAYS  价格超过该天数自动对齐（默认 ` + strconv.FormatFloat(defaultMaxPriceAgeDays, 'g', -1, 64) + `）
   --text                输出给人看的文本而非 JSON
   --by-agent            status/history 另按角色（主会话 main 或子代理角色）、模型、effort、服务档位分组
-  --by-session          status/history 另按会话分组（子代理归入主会话），按金额降序，有额度估算时折成额度百分比
+  --by-session          status/history 另按会话分组（子代理归入主会话，另列其中子代理的金额），按金额降序，有额度估算时折成额度百分比
   --since TIME          segments、time 的起点（本地时间 YYYY-MM-DD[ HH:MM] 或 RFC 3339；默认 --until 前 7 天）
   --until TIME          segments、time 的终点（默认现在）
   --split TIME          segments、time 的切点，可重复；不给则整段一段
