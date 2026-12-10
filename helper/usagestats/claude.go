@@ -439,7 +439,7 @@ func (s *claudeSource) loadAccountLine(line []byte, out map[string][]accountRow)
 	return nil
 }
 
-// accountOf：该会话在 ts 及之前的最后一条登记；会话没有登记（含登记开始前的会话）归主号。
+// accountOf：该会话在 ts 及之前的最后一条登记；会话没有登记（含登记开始前的会话）按默认首号（或已归档历史名）归属。
 // 会话有登记但都晚于 ts 时返回 nil：这条只可能是 resume 从别的会话复制来的旧消息。
 func accountOf(ctx *Context, sessionID string, ts float64) (*accountRow, bool) {
 	rows := ctx.sessionAccounts[sessionID]
@@ -451,7 +451,7 @@ func accountOf(ctx *Context, sessionID string, ts float64) (*accountRow, bool) {
 	if len(rows) > 0 {
 		return nil, false
 	}
-	return &accountRow{account: primaryAccount}, true
+	return &accountRow{account: ctx.defaultAccountFor(acctlog.ToolClaude, ts)}, true
 }
 
 // settleDeferred：复制件等到本轮全部文件扫完再定归属：原件一定比复制件先写，同一轮里看得到复制件就看得到原件。
@@ -462,7 +462,7 @@ func (s *claudeSource) settleDeferred(ctx *Context) error {
 		if err != nil {
 			return err
 		}
-		name := primaryAccount
+		name := ctx.defaultAccountFor(acctlog.ToolClaude, ev.Ts)
 		if account != nil {
 			name = *account
 		}

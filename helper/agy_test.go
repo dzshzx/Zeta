@@ -115,10 +115,10 @@ func TestAgyAccountsAndQuotaWatch(t *testing.T) {
 	}
 
 	saved := mustAccounts(t, e, "accounts.save", `{"harness":"agy"}`)
-	if saved["name"] != "agy" {
+	if saved["name"] != "agy-a" {
 		t.Fatalf("保存 agy 账号后 name = %v", saved["name"])
 	}
-	if afterSave := mustAccounts(t, e, "accounts.list", `{"harness":"agy"}`); currentName(afterSave) != "agy" {
+	if afterSave := mustAccounts(t, e, "accounts.list", `{"harness":"agy"}`); currentName(afterSave) != "agy-a" {
 		t.Fatalf("保存后 accounts.list current = %v", afterSave)
 	}
 
@@ -128,7 +128,7 @@ func TestAgyAccountsAndQuotaWatch(t *testing.T) {
 	if afterRelay["current"] != nil || !strings.Contains(fmt.Sprint(afterRelay["relays"]), "gw") {
 		t.Fatalf("切到 agy 中转后 accounts.list = %v", afterRelay)
 	}
-	mustAccounts(t, e, "accounts.switch", `{"harness":"agy","name":"agy"}`)
+	mustAccounts(t, e, "accounts.switch", `{"harness":"agy","name":"agy-a"}`)
 
 	inProcessCore(t, e, fastWatch)
 	c := startServe(t, e, testIdle)

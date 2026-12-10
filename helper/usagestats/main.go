@@ -252,6 +252,8 @@ func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Write
 		err = runPeer(args, stdin, stdout)
 	case "record":
 		err = runRecord(args, stdin, time.Now())
+	case "migrate-slots":
+		result, err = runMigrateSlots(args)
 	case "version":
 		ver := version
 		if ver == "" {
@@ -299,6 +301,15 @@ func openContext(args *Args, local bool) (*DB, *Context, error) {
 		return nil, nil, err
 	}
 	ctx, err := newContext(db, args)
+	if err == nil {
+		if warns, merr := maybeMigrateBareSlots(db, args); merr != nil {
+			err = merr
+		} else {
+			for _, w := range warns {
+				ctx.warn(w)
+			}
+		}
+	}
 	if err == nil {
 		resetSources()
 		err = discoverAccounts(ctx)

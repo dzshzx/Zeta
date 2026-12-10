@@ -216,7 +216,7 @@ func registerSessionAccount(home string, target harness.SessionStartInfo, now ti
 		if accountID != "" {
 			return nil
 		}
-		name = tool
+		name = acctlog.FirstSlot(tool)
 	}
 	return acctlog.AppendSession(acctlog.DataDir(home), acctlog.SessionEntry{
 		Tool:      tool,

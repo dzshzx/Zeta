@@ -36,8 +36,9 @@ func TestDefaultConfigDirReadsTheSwitchRecord(t *testing.T) {
 	if got := Name(); got != Default {
 		t.Errorf("no record: %q", got)
 	}
-	// 合写法的名字照用（账号名或非账号目标名），不合写法或保留的回落 Default
+	// 合写法的名字照用（账号名、历史有效名 claude 或非账号目标名），不合写法或保留的回落 Default
 	for content, want := range map[string]string{"second\n": "second", "gateway": "gateway", "work-2\n": "work-2",
+		"claude\n": "claude", "claude-a\n": "claude-a",
 		"../x": Default, "": Default, "Work": Default, "accounts": Default, "pending": Default, "add": Default} {
 		switchedTo(t, dir, content)
 		if got := Name(); got != want {

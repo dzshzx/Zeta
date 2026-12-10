@@ -18,7 +18,7 @@ func TestReadingDropIsStoredFromReadingLog(t *testing.T) {
 		with(line(1790000200, 2.0), obj{"dropped_from": 34.0}),
 		with(line(1790000300, 3.0), obj{"dropped_from": "34"}), // 不是数字：整行跳过
 	)
-	if err := sources["claude"].CollectReadings(ctx); err != nil {
+	if err := primary.CollectReadings(ctx); err != nil {
 		t.Fatal(err)
 	}
 	rows := mustQuery(t, ctx, "SELECT used_percent, dropped_from FROM readings ORDER BY ts")
@@ -32,7 +32,7 @@ func TestReadingDropIsStoredFromReadingLog(t *testing.T) {
 
 func TestCycleReportSplitsAtDrop(t *testing.T) {
 	ctx := newTestContext(t)
-	src := sources["claude"]
+	src := primary
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 	for i := int64(1); i <= 6; i++ { // 每条请求 $5

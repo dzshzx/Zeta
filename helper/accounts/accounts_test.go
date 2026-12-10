@@ -168,7 +168,7 @@ func names(accounts []Account) []string {
 	return out
 }
 
-// twoAccounts 摆好两个号：a 是 claude（在用），b 是 claude-b（有存档、记过）。
+// twoAccounts 摆好两个号：a 是 claude-a（在用），b 是 claude-b（有存档、记过）。
 func twoAccounts(t *testing.T, h *testHost, host *Host) {
 	t.Helper()
 	h.login("uuid-a", "a@example.com", "max")
@@ -176,12 +176,12 @@ func twoAccounts(t *testing.T, h *testHost, host *Host) {
 		t.Fatalf("准备登录：%q %v", name, err)
 	}
 	st, err := host.List(ctx(t))
-	if err != nil || st.Current != nil || !slices.Equal(names(st.Accounts), []string{"claude"}) {
-		t.Fatalf("准备好以后应是未登录、claude 有存档：%+v %v", st, err)
+	if err != nil || st.Current != nil || !slices.Equal(names(st.Accounts), []string{"claude-a"}) {
+		t.Fatalf("准备好以后应是未登录、claude-a 有存档：%+v %v", st, err)
 	}
 	h.login("uuid-b", "b@example.com", "pro")
 	// 新登录的号在下一次换号时才记进账号记录
-	if err := host.Switch(ctx(t), "claude"); err != nil {
+	if err := host.Switch(ctx(t), "claude-a"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -210,7 +210,7 @@ func TestListAndSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Current == nil || st.Current.Name != "claude" || st.Current.Title() != "a@example.com" || st.Current.Subscription != "max" {
+	if st.Current == nil || st.Current.Name != "claude-a" || st.Current.Title() != "a@example.com" || st.Current.Subscription != "max" {
 		t.Fatalf("在用的：%+v", st.Current)
 	}
 	if st.Current.Organization != "Org uuid-a" || st.Current.RefreshExpiresAt != 1_900_000_000_000 || st.Current.LoginEnded || st.Blocker != "" {
@@ -222,7 +222,7 @@ func TestListAndSwitch(t *testing.T) {
 		t.Fatalf("换回以后在用的是 %s", h.liveUUID())
 	}
 	st, _ = host.List(ctx(t))
-	if got := names(st.Accounts); !slices.Equal(got, []string{"claude", "claude-b"}) {
+	if got := names(st.Accounts); !slices.Equal(got, []string{"claude-a", "claude-b"}) {
 		t.Fatalf("在用的排前面：%q", got)
 	}
 	if err := host.Switch(ctx(t), "claude-b"); err != nil || h.liveUUID() != "uuid-b" {
@@ -302,9 +302,9 @@ func TestLoginEndedAndLoginAgain(t *testing.T) {
 		t.Fatalf("LoginEnded = %v %v", out, err)
 	}
 	st, err := host.List(ctx(t))
-	if err != nil || st.Current == nil || !st.Current.LoginEnded || st.Accounts[0].Name != "claude" || !st.Accounts[0].LoginEnded ||
+	if err != nil || st.Current == nil || !st.Current.LoginEnded || st.Accounts[0].Name != "claude-a" || !st.Accounts[0].LoginEnded ||
 		st.Accounts[1].LoginEnded {
-		t.Fatalf("失效的是在用的 claude：%+v %v", st, err)
+		t.Fatalf("失效的是在用的 claude-a：%+v %v", st, err)
 	}
 
 	name, err := host.PrepareLogin(ctx(t))
@@ -312,21 +312,21 @@ func TestLoginEndedAndLoginAgain(t *testing.T) {
 		t.Fatalf("准备登录：%q %v", name, err)
 	}
 	st, _ = host.List(ctx(t))
-	if i := slices.IndexFunc(st.Accounts, func(a Account) bool { return a.Name == "claude" }); i < 0 || !st.Accounts[i].LoginEnded {
-		t.Fatalf("存着档的 claude 也报失效：%+v", st.Accounts)
+	if i := slices.IndexFunc(st.Accounts, func(a Account) bool { return a.Name == "claude-a" }); i < 0 || !st.Accounts[i].LoginEnded {
+		t.Fatalf("存着档的 claude-a 也报失效：%+v", st.Accounts)
 	}
 	h.login("uuid-a", "a@example.com", "max") // 登回同一个号
 	// 授权期间别处起了一个 Claude Code：改回切换记录不搬令牌，不被它挡住
 	h.spawn("claude")
-	if name, err := host.Save(ctx(t)); err != nil || name != "claude" {
+	if name, err := host.Save(ctx(t)); err != nil || name != "claude-a" {
 		t.Fatalf("登回来记在原来的名字下：%q %v", name, err)
 	}
 	status, err := claudeswitch.New(h.home).Status()
-	if err != nil || status.Current != "claude" || status.Live == nil || status.Live.Name != "claude" || status.Live.LoginEnded {
-		t.Fatalf("切换记录改回 claude：%+v %v", status, err)
+	if err != nil || status.Current != "claude-a" || status.Live == nil || status.Live.Name != "claude-a" || status.Live.LoginEnded {
+		t.Fatalf("切换记录改回 claude-a：%+v %v", status, err)
 	}
 	st, _ = host.List(ctx(t))
-	if got := names(st.Accounts); !slices.Equal(got, []string{"claude", "claude-b"}) || st.Accounts[0].Parked {
+	if got := names(st.Accounts); !slices.Equal(got, []string{"claude-a", "claude-b"}) || st.Accounts[0].Parked {
 		t.Fatalf("重新登录以后：%+v", st.Accounts)
 	}
 	if out, err := LoginEnded(h.home); err != nil || out {
@@ -338,14 +338,14 @@ func TestRemove(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
 	twoAccounts(t, h, host)
-	if err := host.Remove(ctx(t), "claude"); err == nil || !strings.Contains(err.Error(), "在用") {
+	if err := host.Remove(ctx(t), "claude-a"); err == nil || !strings.Contains(err.Error(), "在用") {
 		t.Fatalf("删在用的号：%v", err)
 	}
 	if err := host.Remove(ctx(t), "claude-b"); err != nil {
 		t.Fatal(err)
 	}
 	st, _ := host.List(ctx(t))
-	if got := names(st.Accounts); !slices.Equal(got, []string{"claude"}) {
+	if got := names(st.Accounts); !slices.Equal(got, []string{"claude-a"}) {
 		t.Fatalf("删掉以后：%q", got)
 	}
 	if err := host.Remove(ctx(t), "claude-b"); !errors.Is(err, ErrMissing) {
@@ -473,9 +473,10 @@ func TestFreeName(t *testing.T) {
 		taken []string
 		want  string
 	}{
-		{nil, "claude"},
-		{[]string{"claude-b"}, "claude"},
-		{[]string{"claude", "claude-b"}, "claude-c"},
+		{nil, "claude-a"},
+		{[]string{"claude"}, "claude-a"},
+		{[]string{"claude-b"}, "claude-a"},
+		{[]string{"claude-a", "claude-b"}, "claude-c"},
 	}
 	for _, c := range cases {
 		taken := map[string]bool{}
@@ -486,8 +487,8 @@ func TestFreeName(t *testing.T) {
 			t.Errorf("FreeName(%v) = %q，要 %q", c.taken, got, c.want)
 		}
 	}
-	all := map[string]bool{"claude": true}
-	for c := 'b'; c <= 'z'; c++ {
+	all := map[string]bool{}
+	for c := 'a'; c <= 'z'; c++ {
 		all["claude-"+string(c)] = true
 	}
 	if got := FreeName(all); got != "claude-27" {
@@ -497,14 +498,14 @@ func TestFreeName(t *testing.T) {
 
 // 非账号目标的名字不能再给新账号用；刚 add、还没登录的号不列。
 func TestTargetNamesAreTaken(t *testing.T) {
-	live := claudeswitch.Account{Name: "claude", Current: true, Email: "a@example.com"}
-	st := stateFrom(claudeswitch.Status{Current: "claude", Live: &live,
+	live := claudeswitch.Account{Name: "claude-a", Current: true, Email: "a@example.com"}
+	st := stateFrom(claudeswitch.Status{Current: "claude-a", Live: &live,
 		Accounts: []claudeswitch.Account{live, {Name: "claude-c"}},
 		Targets:  []claudeswitch.Target{{Name: "claude-b", Settings: "/x/claude-b.json"}}})
 	if got := FreeName(st.taken); got != "claude-d" {
 		t.Fatalf("新名字 %q", got)
 	}
-	if got := names(st.Accounts); !slices.Equal(got, []string{"claude"}) {
+	if got := names(st.Accounts); !slices.Equal(got, []string{"claude-a"}) {
 		t.Fatalf("列出的 %q", got)
 	}
 }
@@ -521,7 +522,7 @@ func TestChangesEndIdleHostedFirst(t *testing.T) {
 	}
 	h.login("uuid-b", "b@example.com", "pro")
 	before := calls
-	if err := host.Switch(ctx(t), "claude"); err != nil || calls != before+1 {
+	if err := host.Switch(ctx(t), "claude-a"); err != nil || calls != before+1 {
 		t.Fatalf("换号：%v，叫了 %d 次", err, calls-before)
 	}
 }
@@ -537,7 +538,7 @@ func TestSwitchWaitsForOwnProcessAfterRegistrationGone(t *testing.T) {
 	if err := host.SaveRelay(ctx(t), RelayInput{Name: "gw", BaseURL: "https://relay.example.com", Key: testKey, Create: true}); err != nil {
 		t.Fatal(err)
 	}
-	for i, target := range []string{"gw", "claude", "claude-b"} {
+	for i, target := range []string{"gw", "claude-a", "claude-b"} {
 		mine := h.spawn("claude", fmt.Sprintf("ZETA_HOST=zeta/host-%d", i))
 		h.register(mine, "idle")
 		var killed atomic.Bool

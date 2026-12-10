@@ -58,7 +58,7 @@ func TestSegmentBounds(t *testing.T) {
 // 样本价（Claude Opus 5，每 1M）：输入 5、读缓存 0.5、5 分钟写缓存 6.25、输出 25。
 func TestSegmentReportSplitsCostContextAndSubagents(t *testing.T) {
 	ctx := newTestContext(t)
-	src := sources["claude"]
+	src := primary
 	base := mustParseTs(t, "2026-09-02T00:00:00Z")
 	main := testEvent("a", base, "p/s.jsonl", "claude-opus-5", "", 10_000)
 	main.CachedInputTokens, main.CacheWrite5mTokens, main.OutputTokens = 100_000, 40_000, 1_000
@@ -124,7 +124,7 @@ func TestSegmentReportSplitsCostContextAndSubagents(t *testing.T) {
 
 func TestSegmentActiveHours(t *testing.T) {
 	ctx := newTestContext(t)
-	src := sources["claude"]
+	src := primary
 	base := mustParseTs(t, "2026-09-02T00:00:00Z")
 	for i := range activeHourMinRequests {
 		ev := testEvent("busy"+string(rune('a'+i)), base+float64(i*60), "p/s.jsonl", "claude-opus-5", "", 0)

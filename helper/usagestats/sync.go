@@ -195,10 +195,14 @@ func syncPeer(ctx *Context, host string) (*peerSync, error) {
 
 // renderAny 是 --text 的输出：报表与 sync 结果各有写法。
 func renderAny(result any) string {
-	if s, ok := result.(*syncResult); ok {
-		return renderSync(s)
+	switch r := result.(type) {
+	case *syncResult:
+		return renderSync(r)
+	case *MigrateReport:
+		return renderMigrate(r)
+	default:
+		return renderText(result.(*Result))
 	}
-	return renderText(result.(*Result))
 }
 
 func renderSync(s *syncResult) string {

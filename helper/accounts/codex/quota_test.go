@@ -215,7 +215,7 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		stored.Windows[3].LimitID != "codex_bengalfox" || stored.Windows[3].WindowMinutes != 10080 || stored.Windows[3].Step != 1 {
 		t.Fatalf("Codex 窗口元数据不符：%+v", stored.Windows)
 	}
-	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(home), "codex", "codex"))
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(home), "codex", "codex-a"))
 	if err != nil || bad != 0 || len(lines) != 4 {
 		t.Fatalf("Codex ReadLog = %d 条 (bad=%d err=%v): %+v", len(lines), bad, err, lines)
 	}

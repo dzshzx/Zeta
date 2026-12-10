@@ -313,8 +313,8 @@ func TestRateLimitEventsAndGetUsageCarryTheWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if savedName != "claude" {
-		t.Fatalf("Save = %q, want claude", savedName)
+	if savedName != "claude-a" {
+		t.Fatalf("Save = %q, want claude-a", savedName)
 	}
 	err = host.Switch(ctx, "claude-b")
 	var busy *accounts.BusyError
@@ -385,7 +385,7 @@ func TestSwitchedLoginIsWhatTheNextProcessUses(t *testing.T) {
 	host := f.accountHost()
 	ctx := context.Background()
 
-	mustSave(t, host, "claude")
+	mustSave(t, host, "claude-a")
 	if prepared, err := host.PrepareLogin(ctx); err != nil || prepared != "claude-b" {
 		t.Fatalf("PrepareLogin = (%q, %v), want (claude-b, nil)", prepared, err)
 	}
@@ -398,10 +398,10 @@ func TestSwitchedLoginIsWhatTheNextProcessUses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := accountNames(st.Accounts); !slices.Equal(names, []string{"claude-b", "claude"}) {
-		t.Fatalf("Accounts = %v, want [claude-b claude]", names)
+	if names := accountNames(st.Accounts); !slices.Equal(names, []string{"claude-b", "claude-a"}) {
+		t.Fatalf("Accounts = %v, want [claude-b claude-a]", names)
 	}
-	if err := host.Switch(ctx, "claude"); err != nil {
+	if err := host.Switch(ctx, "claude-a"); err != nil {
 		t.Fatal(err)
 	}
 

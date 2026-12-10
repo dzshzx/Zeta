@@ -112,11 +112,11 @@ func newTestContext(t *testing.T) *Context {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	url, rows, err := cachedFixturePrices(sources["claude"])
+	url, rows, err := cachedFixturePrices(primary)
 	if err != nil {
 		t.Fatalf("载入 claude 价格失败: %v", err)
 	}
-	if err := db.Tx(func() error { return storePrices(db, sources["claude"], url, now(), rows) }); err != nil {
+	if err := db.Tx(func() error { return storePrices(db, primary, url, now(), rows) }); err != nil {
 		t.Fatalf("写入 claude 价格失败: %v", err)
 	}
 	args := &Args{

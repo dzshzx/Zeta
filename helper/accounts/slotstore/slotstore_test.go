@@ -170,10 +170,10 @@ func TestAccountLifecycleSwitchRestoreAndLogout(t *testing.T) {
 		t.Fatalf("List before Save = %+v (%v)", st.Current, err)
 	}
 	nameA, err := rig.host.Save(ctx)
-	if err != nil || nameA != "eng" {
-		t.Fatalf("Save = (%q, %v), want eng", nameA, err)
+	if err != nil || nameA != "eng-a" {
+		t.Fatalf("Save = (%q, %v), want eng-a", nameA, err)
 	}
-	if fi, err := os.Stat(rig.store.SlotPath(rig.home, "eng")); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(rig.store.SlotPath(rig.home, "eng-a")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("slot perm = %v (%v)", fi, err)
 	}
 
@@ -364,7 +364,7 @@ func TestQuotaStoreIsolationAndEligibility(t *testing.T) {
 	}
 
 	// 切回 A，应恢复 A 的额度缓存
-	if err := rig.host.Switch(ctx, "eng"); err != nil {
+	if err := rig.host.Switch(ctx, "eng-a"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := rig.quota.Get(); err != nil || got == nil || coreapi.FormatPercent(got.Windows[0].Used*100, got.Windows[0].Step) != "15" {
@@ -423,7 +423,7 @@ func TestGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
 	<-closeDone
 
 	// Gate 关闭后所有写操作立即返回 ErrClosing
-	if err := rig.host.Switch(ctx, "eng"); !errors.Is(err, accounts.ErrClosing) {
+	if err := rig.host.Switch(ctx, "eng-a"); !errors.Is(err, accounts.ErrClosing) {
 		t.Fatalf("关闭后 Switch = %v, want ErrClosing", err)
 	}
 	if _, err := rig.host.Save(ctx); !errors.Is(err, accounts.ErrClosing) {
@@ -435,7 +435,7 @@ func TestGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
 	if err := rig.host.Logout(ctx); !errors.Is(err, accounts.ErrClosing) {
 		t.Fatalf("关闭后 Logout = %v, want ErrClosing", err)
 	}
-	if err := rig.host.Remove(ctx, "eng"); !errors.Is(err, accounts.ErrClosing) {
+	if err := rig.host.Remove(ctx, "eng-a"); !errors.Is(err, accounts.ErrClosing) {
 		t.Fatalf("关闭后 Remove = %v, want ErrClosing", err)
 	}
 	if err := rig.host.SaveRelay(ctx, accounts.RelayInput{Name: "r2", Key: "k2", Create: true}); !errors.Is(err, accounts.ErrClosing) {
@@ -514,7 +514,7 @@ func TestBlockerAndWaitForOwnProcesses(t *testing.T) {
 	rig.mu.Unlock()
 	rig.host.Wait = time.Hour
 	rig.host.EndIdle = func() { go rig.host.Gate.Close() }
-	if err := rig.host.Switch(ctx, "eng"); !errors.Is(err, accounts.ErrClosing) {
+	if err := rig.host.Switch(ctx, "eng-a"); !errors.Is(err, accounts.ErrClosing) {
 		t.Fatalf("等待期间 Gate 关闭应返回 ErrClosing，got %v", err)
 	}
 }
@@ -614,8 +614,8 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 
 	rig.writeCred(t, credA1)
 	nameA, err := rig.host.Save(ctx)
-	if err != nil || nameA != "eng" {
-		t.Fatalf("Save A = (%q, %v)", nameA, err)
+	if err != nil || nameA != "eng-a" {
+		t.Fatalf("Save A = (%q, %v), want eng-a", nameA, err)
 	}
 	rig.store.SaveCurrentMeta(rig.home, "alpha@example.com", "Pro Plan")
 
@@ -817,7 +817,7 @@ func verifyExistingNewKeyMigration(t *testing.T, oldTime, newTime time.Time, wan
 	if _, err := rig.host.Save(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	fp, ok := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng"))
+	fp, ok := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng-a"))
 	if !ok {
 		t.Fatal("missing fp")
 	}
@@ -956,12 +956,12 @@ func TestQuotaStoreRecordsStructuredReadings(t *testing.T) {
 		t.Fatalf("Event: changed=%v err=%v", changed, err)
 	}
 
-	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(rig.home), "eng", "eng"))
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(rig.home), "eng", "eng-a"))
 	if err != nil || bad != 0 || len(lines) != 3 {
 		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v): %+v", len(lines), bad, err, lines)
 	}
 	wantKey := AccountKey("acct-read-1", "")
-	if lines[0].Tool != "eng" || lines[0].Account != "eng" || lines[0].AccountID != wantKey ||
+	if lines[0].Tool != "eng" || lines[0].Account != "eng-a" || lines[0].AccountID != wantKey ||
 		lines[0].EffectiveLimitID() != "pool_a" || lines[0].EffectiveWindowMinutes() != 300 || lines[0].EffectiveStep() != 0 {
 		t.Fatalf("line[0] 不符：%+v", lines[0])
 	}
@@ -1007,7 +1007,7 @@ func TestQuotaStoreEventUpgradesLegacyCacheStep(t *testing.T) {
 		t.Fatalf("升级后的快照元数据不对：%+v", snap.Windows)
 	}
 
-	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(rig.home), "eng", "eng"))
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(rig.home), "eng", "eng-a"))
 	if err != nil || bad != 0 || len(lines) != 1 {
 		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v): %+v", len(lines), bad, err, lines)
 	}
@@ -1162,30 +1162,30 @@ func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testin
 	ctx := context.Background()
 	now := time.Date(2026, 12, 9, 17, 50, 0, 0, time.UTC)
 
-	// 先归档默认槽位 eng（对应 acct-a）
+	// 先归档默认槽位 eng-a（对应 acct-a）
 	rig.writeCred(t, `{"account_id":"acct-a","access_token":"tok-a"}`)
 	savedA, err := rig.host.Save(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if savedA != "eng" {
-		t.Fatalf("首次归档槽位 = %q, want eng", savedA)
+	if savedA != "eng-a" {
+		t.Fatalf("首次归档槽位 = %q, want eng-a", savedA)
 	}
 
-	// 外部登录了尚未归档的新账号 acct-b：默认槽位 eng 已被 acct-a 占用，不得冒名回退为 eng
+	// 外部登录了尚未归档的新账号 acct-b：默认槽位 eng-a 已被 acct-a 占用，不得冒名回退为 eng-a
 	rig.writeCred(t, `{"account_id":"acct-b","access_token":"tok-b"}`)
 	name, acctID, isRelay := rig.store.CurrentAccount(rig.home)
 	if name != "" || acctID != AccountKey("acct-b", "") || isRelay {
 		t.Fatalf("未归档新号 CurrentAccount = (%q, %q, %v), want (\"\", %q, false)", name, acctID, isRelay, AccountKey("acct-b", ""))
 	}
 
-	// 此时上报额度不应把 acct-b 的读数写入 rate-limits.eng.eng.jsonl
+	// 此时上报额度不应把 acct-b 的读数写入 rate-limits.eng.eng-a.jsonl
 	resetsAt := now.Add(7 * 24 * time.Hour).Format(time.RFC3339)
 	usageB := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"weekly","group":"eng","percent":0,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
 	if _, _, err := rig.quota.Usage(usageB, now); err != nil {
 		t.Fatal(err)
 	}
-	builtinLog := reading.LogPathFor(reading.Dir(rig.home), "eng", "eng")
+	builtinLog := reading.LogPathFor(reading.Dir(rig.home), "eng", "eng-a")
 	if data, err := os.ReadFile(builtinLog); err == nil && len(data) > 0 {
 		t.Fatalf("未归档新号的读数污染了默认槽位日志：%s", string(data))
 	}
@@ -1206,5 +1206,140 @@ func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testin
 	data, err := os.ReadFile(slotBLog)
 	if err != nil || !strings.Contains(string(data), AccountKey("acct-b", "")) {
 		t.Fatalf("归档后未写入 eng-b 日志：err=%v data=%q", err, string(data))
+	}
+}
+
+func TestDemoAgentSlotNamingContract(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
+	ctx := context.Background()
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+
+	newDemoRig := func() *testRig {
+		return newTestRig(t, func(s *Spec) {
+			s.StateRelDir = ".local/state/zeta-demo-accounts"
+			s.Builtin = "demo"
+			s.QuotaPrefix = "" // 验证 New 自动回落为 Spec.Builtin
+			s.ActiveCredPath = func(h string) string { return filepath.Join(h, ".demo", "cred") }
+			s.ParseCred = func(data []byte) CredInfo {
+				var c jsonTestCred
+				if json.Unmarshal(data, &c) != nil || c.Token == "" {
+					return CredInfo{}
+				}
+				return CredInfo{
+					Valid:         true,
+					QuotaEligible: true,
+					AccountID:     c.AccountID,
+					DisplayName:   "Demo OAuth",
+					DefaultPlan:   "DemoPlan",
+				}
+			}
+		})
+	}
+	wantSlot := func(idx int) string {
+		if idx < 26 {
+			return "demo-" + string(rune('a'+idx))
+		}
+		return "demo-" + strconv.Itoa(idx+1)
+	}
+	demoCred := func(idx int) string {
+		return fmt.Sprintf(`{"account_id":"demo-acct-%d","access_token":"tok-%d"}`, idx, idx)
+	}
+
+	// 1. 中转保留名仍拒绝裸 "demo"，且 relays/demo.json 被忽略；QuotaPrefix 自动继承 "demo"。
+	rig := newDemoRig()
+	wantLocaleKey(t, rig.host.SaveRelay(ctx, accounts.RelayInput{Name: "demo", Key: "secret-1", Create: true}), "errCodexRelayName")
+	if err := os.MkdirAll(rig.store.RelaysDir(rig.home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rig.store.RelayConfigPath(rig.home, "demo"), []byte(`{"name":"demo"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := rig.host.List(ctx); err != nil || len(st.Relays) != 0 {
+		t.Fatalf("List relays = %+v (%v), want bare demo filtered", st.Relays, err)
+	}
+	if got := rig.store.CurrentRelay(rig.home); got != "" {
+		t.Fatalf("CurrentRelay = %q, want empty", got)
+	}
+
+	// 2. 空环境下首次 PrepareLogin 天然产出 "demo-a"，取消后不落槽。
+	pending0, err := rig.host.PrepareLogin(ctx)
+	if err != nil || pending0 != "demo-a" {
+		t.Fatalf("first PrepareLogin = (%q, %v), want demo-a", pending0, err)
+	}
+	rig.host.RestorePendingLogin()
+
+	// 3. 首次未归档登录时 resolveAccountName / CurrentAccount 与读数日志均产出 "demo-a"，首次 Save 产出 "demo-a"。
+	rig.writeCred(t, demoCred(0))
+	ref0, info0 := rig.store.inspectActiveCred(rig.home)
+	if !info0.Valid {
+		t.Fatal("demo-0 cred invalid")
+	}
+	if got := rig.store.resolveAccountName(rig.home, rig.store.LoadDiskState(rig.home), ref0); got != "demo-a" {
+		t.Fatalf("resolveAccountName(first) = %q, want demo-a", got)
+	}
+	if name, _, isRelay := rig.store.CurrentAccount(rig.home); name != "demo-a" || isRelay {
+		t.Fatalf("CurrentAccount(first) = (%q, %v), want (demo-a, false)", name, isRelay)
+	}
+	resetsAt := now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	usage0 := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"session","group":"session","percent":12,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	if _, fresh, err := rig.quota.Usage(usage0, now); err != nil || !fresh {
+		t.Fatalf("Usage(demo-0): fresh=%v err=%v", fresh, err)
+	}
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(rig.home), "demo", "demo-a"))
+	if err != nil || bad != 0 || len(lines) != 1 || lines[0].Tool != "demo" || lines[0].Account != "demo-a" {
+		t.Fatalf("demo-a ReadLog = %+v (bad=%d err=%v)", lines, bad, err)
+	}
+	saved0, err := rig.host.Save(ctx)
+	if err != nil || saved0 != "demo-a" {
+		t.Fatalf("first Save = (%q, %v), want demo-a", saved0, err)
+	}
+
+	// 4. 顺延产出 demo-b..demo-z，再验证第 27 个账号（demo-27）在 resolveAccountName / PrepareLogin / Save 下均一致。
+	for i := 1; i < 26; i++ {
+		want := wantSlot(i)
+		pending, err := rig.host.PrepareLogin(ctx)
+		if err != nil || pending != want {
+			t.Fatalf("PrepareLogin[%d] = (%q, %v), want %q", i, pending, err, want)
+		}
+		rig.writeCred(t, demoCred(i))
+		finished, err := rig.host.FinishLogin(ctx, "")
+		if err != nil || finished != want {
+			t.Fatalf("FinishLogin[%d] = (%q, %v), want %q", i, finished, err, want)
+		}
+		ref, _ := rig.store.inspectActiveCred(rig.home)
+		if got := rig.store.resolveAccountName(rig.home, rig.store.LoadDiskState(rig.home), ref); got != want {
+			t.Fatalf("resolveAccountName[%d] = %q, want %q", i, got, want)
+		}
+	}
+
+	// demo-a..demo-z 均已占用时：PrepareLogin 产出 demo-27；未归档新凭据不回退到 demo-a，Save 也直接产出 demo-27。
+	pending27, err := rig.host.PrepareLogin(ctx)
+	if err != nil || pending27 != "demo-27" {
+		t.Fatalf("PrepareLogin[26] = (%q, %v), want demo-27", pending27, err)
+	}
+	rig.host.RestorePendingLogin()
+
+	rig.writeCred(t, demoCred(26))
+	ref27, _ := rig.store.inspectActiveCred(rig.home)
+	if got := rig.store.resolveAccountName(rig.home, rig.store.LoadDiskState(rig.home), ref27); got != "" {
+		t.Fatalf("resolveAccountName(unsaved when demo-a taken) = %q, want empty", got)
+	}
+	saved27, err := rig.host.Save(ctx)
+	if err != nil || saved27 != "demo-27" {
+		t.Fatalf("Save[26] = (%q, %v), want demo-27", saved27, err)
+	}
+	if name, _, _ := rig.store.CurrentAccount(rig.home); name != "demo-27" {
+		t.Fatalf("CurrentAccount[26] = %q, want demo-27", name)
+	}
+
+	// 5. 独立验证：未归档首个凭据直接走 PrepareLogin 时先归档为 demo-a，再为新号分配 demo-b。
+	rig2 := newDemoRig()
+	rig2.writeCred(t, demoCred(0))
+	next, err := rig2.host.PrepareLogin(ctx)
+	if err != nil || next != "demo-b" {
+		t.Fatalf("PrepareLogin from unsaved first cred = (%q, %v), want demo-b", next, err)
+	}
+	if _, err := os.Stat(rig2.store.SlotPath(rig2.home, "demo-a")); err != nil {
+		t.Fatalf("first cred should be archived as demo-a: %v", err)
 	}
 }
