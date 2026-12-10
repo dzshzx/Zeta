@@ -3,8 +3,8 @@ package com.dzshzx.zeta.ui.app
 import android.view.WindowManager
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.core
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,7 +13,7 @@ import org.junit.Test
  * [KeepScreenOnWhileRunning] 仅在当前正看着的对话（`conversations.current`）在回答且开关打开时加
  * `FLAG_KEEP_SCREEN_ON`；切到后台的对话即使在忙也不阻止当前静止页熄屏。
  */
-class KeepScreenOnTest : ShotTest() {
+class KeepScreenOnTest : ComposeUiTest() {
     private fun hasKeepScreenOn(): Boolean =
         (compose.activity.window.attributes.flags and
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0

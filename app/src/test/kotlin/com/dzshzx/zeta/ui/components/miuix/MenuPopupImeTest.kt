@@ -15,7 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,7 +26,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
  * 的弹层只避开状态栏和导航栏，菜单往下展开会被键盘盖住，[AnchoredMenu] 让出键盘的高度。 键盘的高度照系统派给窗口的 IME insets 注入。借截图测试的 Robolectric
  * 环境，不出图。键盘真的弹出来、输入栏跟着上移、点 + 号键盘不收起， 在模拟器上验（devicetest 的 ImeMenuTest）。
  */
-class MenuPopupImeTest : ShotTest() {
+class MenuPopupImeTest : ComposeUiTest() {
     @Test
     fun menuOpensAboveTheAnchorWhenTheKeyboardIsUp() {
         var show by mutableStateOf(false)

@@ -10,14 +10,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.requestFocus
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** 验证内置浏览器系统返回键行为：先退出地址编辑态，其次网页后退，且不抢占确认弹窗。 */
-class BrowserBackHandlerTest : ShotTest() {
+class BrowserBackHandlerTest : ComposeUiTest() {
     @Test
     fun backExitsAddressEditingBeforeGoingBack() {
         var goBackCount = 0

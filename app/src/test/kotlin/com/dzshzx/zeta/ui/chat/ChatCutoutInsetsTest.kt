@@ -8,8 +8,8 @@ import androidx.core.graphics.Insets
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.put
@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 聊天页在横屏存在屏幕挖孔（displayCutout）时，顶栏、消息列表和输入栏均避开水平挖孔区域；竖屏无挖孔时布局不变。 */
-class ChatCutoutInsetsTest : ShotTest() {
+class ChatCutoutInsetsTest : ComposeUiTest() {
     private fun dispatchCutout(leftPx: Int, rightPx: Int) =
         dispatchWindowInsets(displayCutout = Insets.of(leftPx, 0, rightPx, 0))
 

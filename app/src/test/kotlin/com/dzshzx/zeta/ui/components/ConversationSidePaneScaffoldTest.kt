@@ -19,7 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,7 +28,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 聊天页侧栏抽屉经公开接口的行为：首帧位置、拖动打开与回弹、点遮罩和返回键收起、读屏屏蔽。 */
-class ConversationSidePaneScaffoldTest : ShotTest() {
+class ConversationSidePaneScaffoldTest : ComposeUiTest() {
     private var visible by mutableStateOf(false)
     private var backEnabled by mutableStateOf(true)
     private var opened by mutableIntStateOf(0)

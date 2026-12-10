@@ -10,8 +10,8 @@ import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.UUID
@@ -22,7 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 看图页在图片尚未下载/解码完成时显示加载指示器；加载完成显示图片，加载失败显示不可用提示。 */
-class ImageViewerLoadingTest : ShotTest() {
+class ImageViewerLoadingTest : ComposeUiTest() {
     private val tag = UUID.randomUUID().toString().take(8)
 
     private fun runViewerCase(reply: String?): Unit {

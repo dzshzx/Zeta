@@ -40,7 +40,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.BackToBottomButton
 import com.dzshzx.zeta.ui.chat.BarButton
@@ -71,7 +71,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * - 保证在 PageBlurHost 下脱离顶栏的玻璃 IconActionButton 自动拿到 LocalPageBackdrop 且正常响应点击；
  * - 保证 IconActionButton 的 busy 态保持原尺寸并拦截点击。
  */
-class GlassBackdropContractTest : ShotTest() {
+class GlassBackdropContractTest : ComposeUiTest() {
     @Test
     fun miuixPageTopBarActionsReceiveSameBackdropAsContent() {
         var topBarBackdrop: Backdrop? = null

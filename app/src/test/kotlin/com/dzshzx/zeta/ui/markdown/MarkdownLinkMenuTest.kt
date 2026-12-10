@@ -25,7 +25,7 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,7 +33,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 验证 Markdown 超链接长按/右键复制菜单：命中链接时弹出复制项、不误打开链接、不干扰短按和普通文字。 */
-class MarkdownLinkMenuTest : ShotTest() {
+class MarkdownLinkMenuTest : ComposeUiTest() {
     private data class Harness(
         val openedUris: MutableList<String>,
         val clipboardText: () -> String,

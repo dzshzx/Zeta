@@ -10,7 +10,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

@@ -8,7 +8,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals

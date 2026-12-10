@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatFind
 import com.dzshzx.zeta.ui.chat.FindSegment
@@ -44,7 +44,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
 /** 渲染层的几处边界：从右往左的逐字显现、折行状态的保存、块级公式复制原文、链接、占位尺寸、查找、公式引擎出错。 */
-class MarkdownRenderFixesTest : ShotTest() {
+class MarkdownRenderFixesTest : ComposeUiTest() {
     @After
     fun restoreEngine() {
         MathTypesetter.engine = RaTeXMathEngine

@@ -15,7 +15,7 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.phone.PhoneToolCatalog
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

@@ -22,10 +22,10 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.force
-import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.force
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,7 +38,7 @@ import org.robolectric.Shadows
  * 一轮结束后屏幕底部的结果卡片怎么收起（没碰多久、碰了重新计时、下滑、按钮），hub 那边卡片跟着哪些状态走，一轮结束时弹不弹、 完成通知响不响。借截图测试的 Robolectric
  * 环境，不出图；卡片的样子见 ResultCardShots。弹、留的规则本身见 core 的 ResultCardPolicyTest。
  */
-class ResultCardTest : ShotTest() {
+class ResultCardTest : ComposeUiTest() {
     @Test
     fun dismissesAfterIdle() {
         var dismissed = 0

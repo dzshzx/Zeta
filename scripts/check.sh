@@ -6,7 +6,7 @@
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、
 # vet、staticcheck、测试、认知复杂度、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
-# 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 与截图测试（依据见 app/build.gradle.kts 的测试任务）。
+# 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务）。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。
@@ -211,7 +211,7 @@ elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   rm -f "$results"/TEST-*.xml
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest
 else
-  echo "gate: 合入前检查仅跑纯 JVM 单元测试，Robolectric 与截图测试在 ZETA_GATE_FULL=1 时全跑"
+  echo "gate: 合入前检查仅跑纯 JVM 单元测试，Robolectric 测试在 ZETA_GATE_FULL=1 时全跑"
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
 fi
 if [[ -z $skip_gradle ]]; then
@@ -220,14 +220,12 @@ if [[ -z $skip_gradle ]]; then
   awk -v dir="$results" -v full="${ZETA_GATE_FULL:-}" '
     FNR == 1 {
       kind = ""
-      if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.shots\.[^\/]*Shots\.xml$/) kind = "shots"
-      else if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.ui\.AppPagesTest\.xml$/) kind = "app_pages"
+      if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.ui\.AppPagesTest\.xml$/) kind = "app_pages"
       else if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.core\.hub\.HubConversationBridgeTest\.xml$/) kind = "conv_bridge"
     }
     match($0, /<testcase name="[^"]*" classname="[^"]*" time="[0-9.]+"/) {
       n++
-      if (kind == "shots") shots_ran++
-      else if (kind == "app_pages") app_pages_ran++
+      if (kind == "app_pages") app_pages_ran++
       else if (kind == "conv_bridge") conv_bridge_ran++
       split(substr($0, RSTART, RLENGTH), f, "\"")
       if (f[6] + 0 > 60) slow = slow sprintf("  %s.%s：%s 秒\n", f[4], f[2], f[6])
@@ -244,8 +242,8 @@ if [[ -z $skip_gradle ]]; then
         printf "gate: 这些单元测试用例超过 60 秒（先查是不是在白等，见 app/build.gradle.kts 的测试任务）：\n%s", slow > "/dev/stderr"
         exit 1
       }
-      if (full == "1" && (shots_ran == 0 || app_pages_ran == 0 || conv_bridge_ran == 0 || guard_skipped > 0)) {
-        printf "gate: 全量检查里的目标守门套件没有完整跑到：Shots=%d，AppPagesTest=%d，HubConversationBridgeTest=%d，跳过=%d\n", shots_ran + 0, app_pages_ran + 0, conv_bridge_ran + 0, guard_skipped + 0 > "/dev/stderr"
+      if (full == "1" && (app_pages_ran == 0 || conv_bridge_ran == 0 || guard_skipped > 0)) {
+        printf "gate: 全量检查里的目标守门套件没有完整跑到：AppPagesTest=%d，HubConversationBridgeTest=%d，跳过=%d\n", app_pages_ran + 0, conv_bridge_ran + 0, guard_skipped + 0 > "/dev/stderr"
         exit 1
       }
     }' "$results"/TEST-*.xml

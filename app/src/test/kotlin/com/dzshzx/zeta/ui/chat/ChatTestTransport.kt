@@ -13,7 +13,7 @@ import com.dzshzx.zeta.core.hub.wire.DraftSaveParamsWire
 import com.dzshzx.zeta.core.hub.wire.DraftsReplyWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.str
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray

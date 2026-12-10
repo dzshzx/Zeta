@@ -12,13 +12,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证全屏看图双指缩放松手时消费后续单指残留移动与抬起，避免误翻页或误触发单击。 */
-class ImageViewerPinchGestureTest : ShotTest() {
+class ImageViewerPinchGestureTest : ComposeUiTest() {
     @Test
     fun pinchReleaseWithLingeringFingerDoesNotTapOrSwipePage() {
         var tapCount = 0

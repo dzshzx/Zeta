@@ -27,8 +27,8 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.PhoneQualifiers
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.PhoneQualifiers
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage

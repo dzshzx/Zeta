@@ -5,7 +5,7 @@ import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import kotlinx.coroutines.CoroutineScope
@@ -18,7 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 验证 SSH 私钥导入在口令输错时保留待导入状态，以及弹窗错误提示与取消清理行为。 */
-class SshKeyImportControllerTest : ShotTest() {
+class SshKeyImportControllerTest : ComposeUiTest() {
     private val sampleImported =
         ImportedKey(
             id = "k1",

@@ -23,7 +23,7 @@ import com.dzshzx.zeta.core.ssh.DebianDirectMigration.Outcome
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -45,7 +45,7 @@ import org.junit.Test
  * 主机公钥和导入的私钥。中枢是真的 zeta-hub；单元测试里进不了 Debian，探测换成假的（[LocalDebianDirectProbe]）。 借截图测试的 Robolectric
  * 环境，不出图。
  */
-class DebianDirectSwitchTest : ShotTest() {
+class DebianDirectSwitchTest : ComposeUiTest() {
     private val keyStore = MemorySshKeyStore()
     private val runtime by lazy {
         ZetaRuntime(
@@ -93,7 +93,7 @@ class DebianDirectSwitchTest : ShotTest() {
                 .also(runtime.deviceSettings::onRemoteHostAdded)
                 .host
         val id = added.id
-        // 探测后的接续跑在页面的协程作用域里，等它的结果用 awaitUi（推 Compose 时钟），见 ShotTest.awaitUi
+        // 探测后的接续跑在页面的协程作用域里，等它的结果用 awaitUi（推 Compose 时钟），见 ComposeUiTest.awaitUi
         awaitUi(20_000) { storedHosts().any { it.str("id") == id } }
         assertEquals("debian", storedHosts().single().str("via"))
 

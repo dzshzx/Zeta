@@ -13,7 +13,7 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.SettingsScreen
@@ -30,7 +30,7 @@ import org.junit.Test
  * 屏幕常亮）、设备清单、本机的自定义名称、归中枢的设置、常用指令和草稿，设置首页上的设备列表和外观照着画。置顶记在 Debian 里 核心的文件中，由 helper 的 Go 测试读。借截图测试的
  * Robolectric 环境，不出图。
  */
-class UpgradeFixtureTest : ShotTest() {
+class UpgradeFixtureTest : ComposeUiTest() {
     private val fixture = File("../hub/settings/testdata/upgrade-v0.7.35")
     private val runtimes = mutableListOf<ZetaRuntime>()
 

@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.shots
+package com.dzshzx.zeta.ui
 
 import android.app.Application
 import androidx.compose.runtime.MutableState
@@ -26,7 +26,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 
 /**
- * 截图用的假数据。界面读的是真的 [ZetaRuntime] 独立模块：先把设置写成“环境已装好”的样子再建 runtime， 只有 root
+ * Compose 界面测试用的假数据。界面读的是真的 [ZetaRuntime] 独立模块：先把设置写成“环境已装好”的样子再建 runtime， 只有 root
  * 才查得到的状态（环境就绪、账号已登录）和对话内容直接摆进去，不起 Claude 与 `zeta-hub` 子进程。
  *
  * 单元测试的 PATH 里有一个总是失败的 `su`（app/src/test/no-root），所以界面里要经 root 查的东西 （共享文件夹的子目录、权限健康里的 root
@@ -142,7 +142,7 @@ object Fixtures {
     }
 
     /**
-     * 一个环境已就绪、账号已登录的 [ZetaRuntime]，默认登记成进程级实例。传入 [transport] 时挂载统一中枢桥接并走内存传输；默认不挂桥接，避免纯静态截图触发后台调用。
+     * 一个环境已就绪、账号已登录的 [ZetaRuntime]，默认登记成进程级实例。传入 [transport] 时挂载统一中枢桥接并走内存传输；默认不挂桥接，避免静态测试触发后台调用。
      */
     internal fun readyRuntime(
         app: Application,

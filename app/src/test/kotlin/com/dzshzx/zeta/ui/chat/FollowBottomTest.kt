@@ -30,11 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.shots.ShotTest
-import com.dzshzx.zeta.shots.chatTurns
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chatTurns
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,7 +42,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 贴底跟随（[FollowBottom]）：聊天页一开始就跟，子代理查看页拉到底才跟；往上拖就停，恢复后接着跟。借截图测试的 Robolectric 环境，不出图。 */
-class FollowBottomTest : ShotTest() {
+class FollowBottomTest : ComposeUiTest() {
     private lateinit var list: LazyListState
     private lateinit var follow: FollowBottom
     private val rows = mutableStateListOf<Int>()

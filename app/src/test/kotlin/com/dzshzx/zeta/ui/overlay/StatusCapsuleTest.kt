@@ -21,10 +21,10 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
-import com.dzshzx.zeta.shots.FakeOverlayFocus
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.NoCapsuleControls
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.FakeOverlayFocus
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.NoCapsuleControls
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -32,7 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 展开的状态胶囊上有哪些按钮、胶囊摆在哪。借截图测试的 Robolectric 环境，不出图；胶囊的样子和外部入口那种见 CapsuleShots。 */
-class StatusCapsuleTest : ShotTest() {
+class StatusCapsuleTest : ComposeUiTest() {
     /** Zeta 里的对话展开后有“补充”和可点开的对话标题。 */
     @Test
     fun conversationHasSupplementAndTitle() {

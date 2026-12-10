@@ -26,7 +26,7 @@ import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.OptionalField
 import com.dzshzx.zeta.core.hub.wire.SideWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.CountDownLatch

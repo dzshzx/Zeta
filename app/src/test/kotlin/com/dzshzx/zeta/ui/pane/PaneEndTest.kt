@@ -15,9 +15,9 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.SessionRef
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.PaneShot
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.PaneShot
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.CopyOnWriteArrayList
@@ -29,7 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** 侧栏里结束对话：由中枢 `end` RPC 判定并下发确认文案（空闲直接结束，进行中返回确认框，确认后带 confirmed=true 重发）。 */
-class PaneEndTest : ShotTest() {
+class PaneEndTest : ComposeUiTest() {
     private fun session(id: String, title: String) =
         SessionSummary(
             id,

@@ -21,8 +21,8 @@ import com.dzshzx.zeta.core.hub.wire.ComposerWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.put
@@ -31,7 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 聊天页顶栏的模型菜单：在「更多模型」里选旧版本。借截图测试的 Robolectric 环境，不出图；菜单的样子见 ModelMenuShots。 */
-class ChatModelMenuTest : ShotTest() {
+class ChatModelMenuTest : ComposeUiTest() {
     private fun composerJson(menu: ComposerModelMenu) =
         HubWireJson.encodeObject(
             ComposerWire.serializer(),

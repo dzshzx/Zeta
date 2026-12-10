@@ -14,17 +14,17 @@ import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
-import com.dzshzx.zeta.shots.awaitImages
-import com.dzshzx.zeta.shots.testPicture
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.awaitImages
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import com.dzshzx.zeta.ui.testPicture
 import org.junit.Test
 
 /** 流式输出时图片组里多了图：翻到的那一页留着，页码跟着变成新的总数。借截图测试的 Robolectric 环境，不出图。 */
-class ImageGalleryTest : ShotTest() {
+class ImageGalleryTest : ComposeUiTest() {
     @Test
     fun growingGroupKeepsCurrentPage() {
         val runtime = Fixtures.readyRuntime(app)

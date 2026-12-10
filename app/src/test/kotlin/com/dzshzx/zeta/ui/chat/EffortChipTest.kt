@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -24,7 +24,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** [EffortChip]、[effortGauge] 与 [effortMenuEntries] 的刻度缩放、全部档位包含（没声明档位时不含不思考）与超范围值勾选。 */
-class EffortChipTest : ShotTest() {
+class EffortChipTest : ComposeUiTest() {
     @Test
     fun effortGaugeScalesToStepCountAndCaches() {
         for (steps in listOf(3, 4, 5, 6)) {

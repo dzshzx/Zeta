@@ -46,9 +46,9 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
@@ -75,7 +75,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 聊天页展开/收起工作组与任务清单条时的逐帧布局与同帧贴底回归测试。 */
-class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
+class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
     @Test
     fun midAndTrailingWorkGroupExpandCollapseKeepBottomAnchoredEveryFrame() {
         lateinit var listState: LazyListState

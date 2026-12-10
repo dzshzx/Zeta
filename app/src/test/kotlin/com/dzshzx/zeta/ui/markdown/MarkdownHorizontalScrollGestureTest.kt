@@ -17,14 +17,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /** 会横向滚动的块（代码块、表格）只在内容超宽时才自己消费横滑并在块内滚动；不超宽时横滑完整交给外层（例如侧栏的右滑打开手势）。 外层是一个横向 draggable，记下它累计收到的拖动量。 */
-class MarkdownHorizontalScrollGestureTest : ShotTest() {
+class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
     private var outer = 0f
 
     /** 画 [content]，[padded] 时 Markdown 放在带 16dp 内边距的列里，否则宿主自己带内边距。等后台解析出 [shown] 这段文字。 */

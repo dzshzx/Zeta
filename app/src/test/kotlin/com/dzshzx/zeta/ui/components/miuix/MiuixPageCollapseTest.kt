@@ -18,7 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -27,7 +27,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 验证 [MiuixPage] 的紧凑居中顶栏与列表顶部插项时的滚动锚定行为。借截图测试的 Robolectric 环境，不出图。 */
-class MiuixPageCollapseTest : ShotTest() {
+class MiuixPageCollapseTest : ComposeUiTest() {
     @Test
     fun rendersSingleCenteredCompactTitle() {
         compose.setContent {

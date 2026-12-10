@@ -13,9 +13,9 @@ import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
@@ -23,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证文档阅读页的一键复制全文与整篇折行切换，以及代码块顶栏的单块折行开关。 */
-class MarkdownWrapCopyTest : ShotTest() {
+class MarkdownWrapCopyTest : ComposeUiTest() {
     @Test
     fun artifactDocumentCopiesAllAndTogglesWrap() {
         val sampleCode = "val sample = \"long-code-line-for-wrap-check-0123456789-abcdef-ghijkl\""

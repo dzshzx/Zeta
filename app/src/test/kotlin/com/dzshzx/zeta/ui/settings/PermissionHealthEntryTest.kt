@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.StatusTone
 import org.junit.Assert.assertEquals
@@ -15,7 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 验证设置首页「权限健康」入口的警示色调判定与读屏状态语义。 */
-class PermissionHealthEntryTest : ShotTest() {
+class PermissionHealthEntryTest : ComposeUiTest() {
     private fun item(id: PermissionId, status: PermissionStatus) =
         PermissionItem(
             id = id,

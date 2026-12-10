@@ -9,8 +9,8 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSettings
@@ -24,7 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 主机级「手机工具（zeta-phone-use）」管理页：读取状态、按工具更新、以及旧版规则迁移引导跳转。 */
-class PhoneMcpScreenTest : ShotTest() {
+class PhoneMcpScreenTest : ComposeUiTest() {
     private fun present(matcher: SemanticsMatcher) =
         compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
 

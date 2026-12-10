@@ -17,8 +17,8 @@ import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertFalse
@@ -26,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证定时任务、通知触发、中转三个编辑页的转屏保输入、报错提示与未保存退出确认。 */
-class FormEditorsSafetyTest : ShotTest() {
+class FormEditorsSafetyTest : ComposeUiTest() {
     @Test
     fun scheduleEditorKeepsInputAndConfirmsUnsavedExit() {
         ScheduleStore.update(app) { emptyList() }

@@ -10,7 +10,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -20,7 +20,7 @@ import org.junit.experimental.categories.Category
  * Robolectric 环境，不出图。
  */
 @Category(RobolectricTests::class)
-class WhileStartedTest : ShotTest() {
+class WhileStartedTest : ComposeUiTest() {
     @Test
     fun followsOnlyWhileTheScreenIsStarted() {
         val owner = TestOwner()

@@ -29,7 +29,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.MainActivity
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put

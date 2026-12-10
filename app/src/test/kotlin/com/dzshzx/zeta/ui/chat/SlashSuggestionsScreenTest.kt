@@ -22,8 +22,8 @@ import com.dzshzx.zeta.core.hub.fakeHubAssets
 import com.dzshzx.zeta.core.hub.realHubClient
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.io.File
@@ -37,7 +37,7 @@ import org.junit.Test
  * 输入栏的斜杠命令与 `$` 技能提示：通过真实 `zeta-hub` 的 `composer.suggest` / `composer.complete` /
  * `composer.settings_command` 驱动，覆盖句中空一格触发、光标中段替换、本地设置命令能力门控与 Codex `$` 技能。
  */
-class SlashSuggestionsScreenTest : ShotTest() {
+class SlashSuggestionsScreenTest : ComposeUiTest() {
     @get:Rule val tempDirRule = TestDir("slash-suggestions-screen")
     private var realHub: ZetaHubClient? = null
 

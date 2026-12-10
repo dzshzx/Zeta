@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.shots
+package com.dzshzx.zeta.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 /**
  * Miuix 的几处缺口，Zeta 在本地补着（见 docs/ui.md「补上游缺口」）。这里断言缺口还在：升级 Miuix 后哪条失败，说明上游已经补上，删掉对应的本地补丁，再删掉这条断言。
  */
-class MiuixGapsTest : ShotTest() {
+class MiuixGapsTest : ComposeUiTest() {
     /** 补丁在 `IconActionButton`：不能点时自己把图标染成 disabledOnSurface，并补上按钮角色和「已停用」。 */
     @Test
     fun iconButtonLeavesDisabledLookToCaller() {

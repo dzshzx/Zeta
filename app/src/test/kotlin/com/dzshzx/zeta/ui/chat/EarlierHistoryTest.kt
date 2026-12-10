@@ -18,13 +18,13 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.shots.ShotTest
-import com.dzshzx.zeta.shots.chatTurns
-import com.dzshzx.zeta.shots.openChatFind
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chatTurns
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.openChatFind
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +34,7 @@ import org.junit.Test
  * 长对话往上翻：更早的一页接上来时正看着的那条不动；打开查找栏就去载剩下的，读不成时查找栏里说明。借截图测试的 Robolectric 环境，不出图； “更早的记录”那行的样子见
  * EarlierHistoryShots。
  */
-class EarlierHistoryTest : ShotTest() {
+class EarlierHistoryTest : ComposeUiTest() {
     /** 打开查找栏就去载更早的记录；读不成时停下，查找栏里说明没查到的部分。 */
     @Test
     fun openingFindLoadsTheRest() {

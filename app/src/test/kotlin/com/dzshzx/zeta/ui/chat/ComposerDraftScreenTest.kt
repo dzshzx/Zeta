@@ -17,8 +17,8 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
@@ -29,7 +29,7 @@ import org.junit.Test
  *
  * 测试时钟一次拨很久时，输入框的改动要到这一段末尾的那一帧才被看到，停手的计时从那时才开始：一小段一小段地拨。
  */
-class ComposerDraftScreenTest : ShotTest() {
+class ComposerDraftScreenTest : ComposeUiTest() {
     private val store = InMemoryDraftServer()
 
     private fun readyRuntimeWithDrafts(): ZetaRuntime {

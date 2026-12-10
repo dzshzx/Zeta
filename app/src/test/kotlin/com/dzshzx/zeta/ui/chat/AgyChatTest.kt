@@ -10,9 +10,9 @@ import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
-import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.PaneShot
-import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.PaneShot
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -20,7 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** Antigravity 在聊天里的几处：新对话工具切换、会话角标与主机设置页切换。 */
-class AgyChatTest : ShotTest() {
+class AgyChatTest : ComposeUiTest() {
 
     @Test
     fun newChatHarnessSwitcherUpdatesConversationAndHeader() {
