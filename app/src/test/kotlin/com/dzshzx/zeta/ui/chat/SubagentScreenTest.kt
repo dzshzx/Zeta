@@ -1,10 +1,14 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
+import com.dzshzx.zeta.core.ThinkingStep
+import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentState
@@ -18,7 +22,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** 子代理查看页：后台任务按 `id` 或 `toolUseId` 匹配，出错卡片按 `log.error` -> `task.error` -> 失败任务的 `summary` 顺序展示。 */
@@ -121,5 +127,88 @@ class SubagentScreenTest : ShotTest() {
         }
         compose.waitForIdle()
         compose.onNodeWithText("执行树节点失败").assertExists()
+    }
+
+    @Test
+    fun collapsedThinkingStreamKeepsListViewStableUntilStepExpanded() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
+        conversation.prepare()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+
+        fun pushThinking(text: String, running: Boolean, seconds: Int? = null) {
+            compose.runOnUiThread {
+                conversation.coreSubagent(
+                    ConvSubagent(
+                        toolUseId = "agent-1",
+                        state = SubagentState.Running,
+                        items =
+                            listOf(
+                                WorkItem(
+                                    "w1",
+                                    listOf(
+                                        ThinkingStep(
+                                            "t1",
+                                            text,
+                                            running = running,
+                                            seconds = seconds,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                    ),
+                )
+            }
+            compose.waitForIdle()
+        }
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    SubagentScreen(
+                        conversationKey = conversation.key,
+                        toolUseId = "agent-1",
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        pushThinking("开始思考", running = true)
+        val firstView = conversation.subagentListView("agent-1")
+
+        // 思考行未展开时追加非空白思考正文，列表过滤视图保持同一引用且不展示正文
+        pushThinking("开始思考，继续分析渲染路径", running = true)
+        assertSame(
+            "折叠思考纯文本追加不应刷新 subagentListView",
+            firstView,
+            conversation.subagentListView("agent-1"),
+        )
+        val liveAfterAppend =
+            ((conversation.subagent("agent-1")?.items?.single() as WorkItem).steps.single()
+                    as ThinkingStep)
+                .text
+        assertEquals("开始思考，继续分析渲染路径", liveAfterAppend)
+        compose.onNodeWithText("开始思考，继续分析渲染路径").assertDoesNotExist()
+
+        // 展开思考行后直接读到实时全文，且后续增量实时刷新展示
+        compose.onAllNodesWithText(Strings.chatThinking())[1].performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("开始思考，继续分析渲染路径").assertExists()
+
+        pushThinking("开始思考，继续分析渲染路径并收敛", running = true)
+        assertSame("展开态实时读取期间列表过滤视图仍保持隔离", firstView, conversation.subagentListView("agent-1"))
+        compose.onNodeWithText("开始思考，继续分析渲染路径并收敛").assertExists()
+
+        // 思考结束后状态翻转必须立刻更新列表视图
+        pushThinking("开始思考，继续分析渲染路径并收敛", running = false, seconds = 3)
+        assertNotSame(
+            "思考结束必须更新 subagentListView",
+            firstView,
+            conversation.subagentListView("agent-1"),
+        )
     }
 }

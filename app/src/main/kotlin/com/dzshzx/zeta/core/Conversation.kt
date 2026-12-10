@@ -414,6 +414,9 @@ class Conversation(
     /** 看着的子代理（发起它的 Agent 调用 → 核心推来的样子）。 */
     private var subagents by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
 
+    /** 供子代理详情页列表订阅的过滤快照：隔离工作组内非空白 [ThinkingStep] 的纯正文流式追加。 */
+    private var subagentListViews by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
+
     /** 看着的协同工作板快照（中枢 `swarm` 返回的合并并本地化好的只读快照）。 */
     var swarmBoard by mutableStateOf<SwarmPage?>(null)
         private set
@@ -850,6 +853,26 @@ class Conversation(
     /** 子代理查看页要看的那个子代理此刻的样子；还没推来时为 null。可观察。 */
     fun subagent(toolUseId: String): ConvSubagent? = subagents[toolUseId]
 
+    /** 供子代理详情页列表订阅的过滤快照：折叠思考纯正文流式追加期间保持引用稳定。 */
+    internal fun subagentListView(toolUseId: String): ConvSubagent? = subagentListViews[toolUseId]
+
+    /** 按工作组与步骤 id 取子代理的完整实时思考正文，仅在对应思考行展开时订阅。 */
+    internal fun liveSubagentThinkingText(
+        toolUseId: String,
+        workId: String,
+        stepId: String,
+        fallback: String,
+    ): String {
+        val live = subagents[toolUseId]?.items ?: return fallback
+        val last = live.lastOrNull() as? WorkItem
+        val work =
+            if (last != null && last.id == workId) last
+            else live.firstOrNull { it is WorkItem && it.id == workId } as? WorkItem
+        val step =
+            work?.steps?.firstOrNull { it is ThinkingStep && it.id == stepId } as? ThinkingStep
+        return step?.text ?: fallback
+    }
+
     /** 查看页可见（[watching]）时订阅或暂停这个子代理的远端推送；离开页面再调用 [clearSubagent] 清理本地缓存。 */
     fun watchSubagent(toolUseId: String, watching: Boolean) {
         hubBridge?.watchSubagent(this, toolUseId, watching)
@@ -858,11 +881,18 @@ class Conversation(
     /** 离开子代理查看页或重试重读时清理本地缓存。 */
     fun clearSubagent(toolUseId: String) {
         subagents = subagents - toolUseId
+        subagentListViews = subagentListViews - toolUseId
     }
 
     /** 看着的子代理有了变化。 */
     internal fun coreSubagent(subagent: ConvSubagent) {
-        main.post { subagents = subagents + (subagent.toolUseId to subagent) }
+        main.post {
+            subagents = subagents + (subagent.toolUseId to subagent)
+            val prev = subagentListViews[subagent.toolUseId]
+            if (prev == null || !isNonBlankThinkingTextUpdateOnly(prev, subagent)) {
+                subagentListViews = subagentListViews + (subagent.toolUseId to subagent)
+            }
+        }
     }
 
     /** 看板可见（[watching]）时订阅或暂停协同工作板远端推送；离开页面再调用 [clearSwarmBoard] 清理本地缓存。 */
@@ -1070,6 +1100,7 @@ class Conversation(
     private fun applyEffects(effects: ConversationEffects, suppressStateBroadcast: Boolean) {
         if (effects.clearSubagentsAndSwarm) {
             subagents = emptyMap()
+            subagentListViews = emptyMap()
             swarmBoard = null
             agentTreeBoard = null
             toolDetailCache.clear()
@@ -1284,6 +1315,14 @@ sealed interface EarlierState {
     /** 没读到。[retry] 为 false 时重试也没用（会话记录在别处改过，要重新打开对话）。 */
     data class Failed(val message: String, val retry: Boolean) : EarlierState
 }
+
+/** 判断子代理快照变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起。 */
+internal fun isNonBlankThinkingTextUpdateOnly(
+    previous: ConvSubagent,
+    current: ConvSubagent,
+): Boolean =
+    previous.copy(items = current.items) == current &&
+        isNonBlankThinkingTextUpdateOnly(previous.items, current.items)
 
 /** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起，用于隔离折叠态思考流式刷新。 */
 internal fun isNonBlankThinkingTextUpdateOnly(

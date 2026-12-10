@@ -134,6 +134,7 @@ fun MiuixPage(
     bottomBar: (@Composable () -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     listModifier: Modifier = Modifier,
+    blurExtraKey: () -> Any? = { null },
     dialogs: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
@@ -147,7 +148,7 @@ fun MiuixPage(
             backdrop = pageBackdrop,
             listState = listState,
             interaction = interaction,
-            extraKey = { windowFocused },
+            extraKey = { windowFocused to blurExtraKey() },
         )
     MiuixPageScaffold(
         title = title,

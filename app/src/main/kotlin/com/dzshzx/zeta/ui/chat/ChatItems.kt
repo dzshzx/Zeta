@@ -598,6 +598,8 @@ fun WorkGroup(
     inset: Dp = LocalChatItemInsets.current.card,
     liveSteps: (() -> List<WorkStep>)? = null,
     onExpandedChange: ((Boolean) -> Unit)? = null,
+    liveThinkingText: ((ThinkingStep) -> String)? = null,
+    onThinkingExpandedChange: ((String, Boolean) -> Unit)? = null,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
     if (expanded && onExpandedChange != null) {
@@ -632,7 +634,14 @@ fun WorkGroup(
         Column {
             WorkCardDivider()
             Spacer(Modifier.height(4.dp))
-            steps.forEach { step -> WorkStepRow(step, onOpenSubagent) }
+            steps.forEach { step ->
+                WorkStepRow(
+                    step = step,
+                    onOpenSubagent = onOpenSubagent,
+                    liveThinkingText = liveThinkingText,
+                    onThinkingExpandedChange = onThinkingExpandedChange,
+                )
+            }
         }
     }
 }
@@ -649,14 +658,17 @@ fun workIcon(running: WorkStep?): ImageVector =
 fun WorkStepRow(
     step: WorkStep,
     onOpenSubagent: ((String) -> Unit)?,
+    liveThinkingText: ((ThinkingStep) -> String)? = null,
+    onThinkingExpandedChange: ((String, Boolean) -> Unit)? = null,
 ) {
     // 改文件的一步直接画成红绿对比
     if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
     // 发起子代理的一步：点了看它在做什么，不在这里展开
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
+    TrackThinkingStepExpanded(step, expanded, onThinkingExpandedChange)
     val summary = stepSummary(step)
-    val detail = rememberWorkStepDetail(step, expanded)
+    val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
     FoldBlock(
@@ -674,9 +686,28 @@ fun WorkStepRow(
 }
 
 @Composable
-private fun rememberWorkStepDetail(step: WorkStep, expanded: Boolean): String =
+private fun TrackThinkingStepExpanded(
+    step: WorkStep,
+    expanded: Boolean,
+    onThinkingExpandedChange: ((String, Boolean) -> Unit)?,
+) {
+    if (step !is ThinkingStep || !expanded || onThinkingExpandedChange == null) return
+    val latestOnChange by rememberUpdatedState(onThinkingExpandedChange)
+    DisposableEffect(step.id) {
+        latestOnChange(step.id, true)
+        onDispose { latestOnChange(step.id, false) }
+    }
+}
+
+@Composable
+private fun rememberWorkStepDetail(
+    step: WorkStep,
+    expanded: Boolean,
+    liveThinkingText: ((ThinkingStep) -> String)?,
+): String =
     when (step) {
-        is ThinkingStep -> step.text
+        is ThinkingStep ->
+            if (expanded && liveThinkingText != null) liveThinkingText(step) else step.text
         // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
         is ToolStep -> {
             val presented = rememberToolDetail(step, load = expanded)

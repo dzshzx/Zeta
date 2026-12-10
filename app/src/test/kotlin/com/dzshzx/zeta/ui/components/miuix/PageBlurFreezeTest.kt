@@ -485,6 +485,65 @@ class PageBlurFreezeTest : ShotTest() {
         assertTrue("解冻后应重录一帧", recorded.recordCount > countAtFreeze)
     }
 
+    @Test
+    fun miuixPageBlurExtraKeyStaysFrozenWhenUnusedAndUnfreezesWhenSubscribed() {
+        compose.mainClock.autoAdvance = false
+        var backdrop: PageLayerBackdrop? = null
+        var expanded by mutableStateOf(false)
+        var liveToken by mutableIntStateOf(0)
+
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                MiuixPage(
+                    title = "子代理详情",
+                    blurExtraKey = { if (expanded) liveToken else null },
+                ) {
+                    item(key = "probe") {
+                        backdrop = LocalPageBackdrop.current as? PageLayerBackdrop
+                        Box(Modifier.fillMaxWidth().height(120.dp))
+                    }
+                }
+            }
+        }
+
+        compose.mainClock.advanceTimeBy(164)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val recorded = checkNotNull(backdrop)
+        assertTrue("稳定后 MiuixPage 应进入冻结态", recorded.isFrozen)
+        val countAtFreeze = recorded.recordCount
+
+        // 未展开时 blurExtraKey 不读取 liveToken，后台流式增量不打断冻结
+        compose.runOnUiThread {
+            liveToken++
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertTrue("未展开时后台增量不应打断 MiuixPage 冻结", recorded.isFrozen)
+        assertEquals(countAtFreeze, recorded.recordCount)
+
+        // 展开后订阅 liveToken，后续增量立刻解冻并重录
+        compose.runOnUiThread {
+            expanded = true
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(164)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertTrue("展开后无新增量时静置满 150ms 重新冻结", recorded.isFrozen)
+        val countAfterExpandSettle = recorded.recordCount
+
+        compose.runOnUiThread {
+            liveToken++
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertFalse("展开后实时增量变化应立即解冻", recorded.isFrozen)
+        assertTrue("解冻后应重录最新画面", recorded.recordCount > countAfterExpandSettle)
+    }
+
     private class FakeLifecycleOwner : LifecycleOwner {
         val registry =
             LifecycleRegistry(this).apply {
