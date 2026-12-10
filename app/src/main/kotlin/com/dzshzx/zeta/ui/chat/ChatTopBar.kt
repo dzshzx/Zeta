@@ -428,9 +428,10 @@ private fun overflowEntries(
                     },
                     onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
                     backgroundCount?.let {
+                        // 与工具卡片里「子代理」同一个线条图标（Tasks 是已勾选的复选框，像开关）
                         MenuItem(
                             Strings.chatStatusTabAgents(it),
-                            MiuixSymbolIcons.Tasks,
+                            MiuixSymbolIcons.MindMap,
                             onBackground,
                         )
                     },
