@@ -28,13 +28,59 @@ type cleanupJob struct {
 }
 
 type hostEndpoint struct {
-	via    string
-	target string
-	key    string
+	via     string
+	target  string
+	key     string
+	hostKey string
 }
 
 func endpointOf(h sshlink.Host) hostEndpoint {
-	return hostEndpoint{via: h.Via, target: h.Target, key: h.Key}
+	return hostEndpoint{via: h.Via, target: h.Target, key: h.Key, hostKey: h.HostKey}
+}
+
+func (d *Devices) hasConnected(h sshlink.Host) bool {
+	if h.ID == "" {
+		return false
+	}
+	d.mu.Lock()
+	ep, ok := d.everConnected[h.ID]
+	d.mu.Unlock()
+	return ok && ep == endpointOf(h)
+}
+
+func (d *Devices) markConnected(h sshlink.Host) {
+	if h.ID == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.everConnected == nil {
+		d.everConnected = map[string]hostEndpoint{}
+	}
+	d.everConnected[h.ID] = endpointOf(h)
+	d.mu.Unlock()
+}
+
+func (d *Devices) startServe(h sshlink.Host, retryInitial, trackConnected bool, opts hostlink.ServeOptions) *hostlink.Serve {
+	opts.HostID = h.ID
+	opts.RetryInitial = retryInitial
+	opts.Open = func(ctx context.Context) (*sshlink.Process, error) {
+		shell, err := d.shell(h)
+		if err != nil {
+			return nil, err
+		}
+		return hostlink.OpenServeContext(ctx, shell, d.Helper)
+	}
+	opts.Lang = i18n.Locale
+	hello := opts.Hello
+	if trackConnected {
+		opts.Hello = func(greet hostlink.Hello) {
+			d.markConnected(h)
+			if hello != nil {
+				hello(greet)
+			}
+		}
+	}
+	return hostlink.StartServe(opts)
 }
 
 // Devices 是中枢碰设备的真实现：探测、会话列表订阅、对话与大块连接、文件传输，以及可选的手机本机 Debian 环境。
@@ -249,25 +295,10 @@ type SessionWatch struct {
 
 // WatchSessions 订阅设备 h 的会话列表和各会话的忙闲（同一条连接，同 Kotlin 版的 SessionList）。
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
-	return hostlink.StartServe(hostlink.ServeOptions{
-		Name:         "sessions:" + h.ID,
-		HostID:       h.ID,
-		RetryInitial: d.hasConnected(h),
-		Open: func(ctx context.Context) (*sshlink.Process, error) {
-			shell, err := d.shell(h)
-			if err != nil {
-				return nil, err
-			}
-			return hostlink.OpenServeContext(ctx, shell, d.Helper)
-		},
+	return d.startServe(h, d.hasConnected(h), true, hostlink.ServeOptions{
+		Name:          "sessions:" + h.ID,
 		Subscriptions: []string{"sessions.watch", "conv.activity"},
-		Lang:          i18n.Locale,
-		Hello: func(hello hostlink.Hello) {
-			d.markConnected(h)
-			if w.Hello != nil {
-				w.Hello(hello)
-			}
-		},
+		Hello:         w.Hello,
 		Message: func(kind string, line []byte) {
 			switch kind {
 			case "zeta_sessions":
@@ -321,11 +352,6 @@ func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 		keep[id] = true
 	}
 	d.mu.Lock()
-	for id := range d.everConnected {
-		if !keep[id] {
-			delete(d.everConnected, id)
-		}
-	}
 	activeTargets := make(map[string]bool, len(d.debianTargets))
 	for id, target := range d.debianTargets {
 		if keep[id] && target != "" {

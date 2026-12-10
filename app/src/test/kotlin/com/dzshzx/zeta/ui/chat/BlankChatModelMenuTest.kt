@@ -68,16 +68,7 @@ class BlankChatModelMenuTest : ComposeUiTest() {
         val up = AtomicBoolean(false)
         val transport =
             InMemoryHubTransport()
-                .setSnapshotProvider {
-                    com.dzshzx.zeta.core.hub.ZetaHubProtocol.decodeDelta(
-                        buildJsonObject {
-                            put("seq", 1L)
-                            put("base_seq", 0L)
-                            put("full", up.get())
-                            if (up.get()) put("state", buildJsonObject { put("seq", 1L) })
-                        },
-                    )
-                }
+                .setPendingSnapshot { up.get() }
                 .onCall("new") {
                     if (!up.get()) throw HubException("hub not ready")
                     buildJsonObject { put("conv_id", "c-model") }

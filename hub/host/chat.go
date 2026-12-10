@@ -11,55 +11,17 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/egoist/mygo/i18n"
 )
 
 // OpenChat 起一条到设备 h 上 serve 的连接给对话用（和会话列表的订阅各用各的：对话开在哪台和侧栏列哪台无关）。
 // 推来的对话推送（type 以 conv. 开头的行）和搜索的命中（sessions.match）交给 push，每次连上时 serve 的招呼交给 hello（可以是 nil），
 // 连上（空）、断开或连不上（原因）交给 problem，都在读的 goroutine 上调用；
-// 请求用返回的连接（一个 *Serve）的 Call。第一次就没连上时 Serve 停掉，Call 返回那次的原因，要再用得重新 OpenChat。
-func (d *Devices) hasConnected(h sshlink.Host) bool {
-	if h.ID == "" {
-		return false
-	}
-	d.mu.Lock()
-	ep, ok := d.everConnected[h.ID]
-	d.mu.Unlock()
-	return ok && ep == endpointOf(h)
-}
-
-func (d *Devices) markConnected(h sshlink.Host) {
-	if h.ID == "" {
-		return
-	}
-	d.mu.Lock()
-	if d.everConnected == nil {
-		d.everConnected = map[string]hostEndpoint{}
-	}
-	d.everConnected[h.ID] = endpointOf(h)
-	d.mu.Unlock()
-}
-
+// 请求用返回的连接（一个 *Serve）的 Call。从未连上过的设备首次失败即停，已连上过的端点冷拆后自动开启 RetryInitial。
 func (d *Devices) OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) ChatLink {
-	return hostlink.StartServe(hostlink.ServeOptions{
-		Name:         "chat:" + h.ID,
-		HostID:       h.ID,
-		RetryInitial: d.hasConnected(h),
-		Open: func(ctx context.Context) (*sshlink.Process, error) {
-			shell, err := d.shell(h)
-			if err != nil {
-				return nil, err
-			}
-			return hostlink.OpenServeContext(ctx, shell, d.Helper)
-		},
+	return d.startServe(h, d.hasConnected(h), true, hostlink.ServeOptions{
+		Name:   "chat:" + h.ID,
 		Device: d.Device,
-		Lang:   i18n.Locale,
-		Hello: func(greet hostlink.Hello) {
-			d.markConnected(h)
-			if hello != nil {
-				hello(greet)
-			}
-		},
+		Hello:  hello,
 		Message: func(kind string, line []byte) {
 			if strings.HasPrefix(kind, "conv.") || strings.HasPrefix(kind, "phone.") || kind == "sessions.match" || kind == "quota.snapshot" {
 				push(line)
@@ -77,9 +39,15 @@ func ThisDevice() string {
 }
 
 // OpenBulk 另起一条到设备 h 上 serve 的连接，只取大块数据（sessions.image、sessions.export）：应答是一整行，几 MB 的
-// 和对话的推送挤在 OpenChat 那条上时，流式输出要排在它后面。两条是同一个 SSH 连接上的两个通道，各走各的。不收推送。
+// 和对话的推送挤在 OpenChat 那条上时，流式输出要排在它后面。两条是同一个 SSH 连接上的两个通道，各走各的。不收推送；
+// 按需大块连接保持快速失败（RetryInitial=false），避免主机离线时阻塞至 ctx 超时并滞留空闲回收器。
 func (d *Devices) OpenBulk(h sshlink.Host) ChatLink {
-	return d.OpenChat(h, func([]byte) {}, nil, func(string) {})
+	return d.startServe(h, false, false, hostlink.ServeOptions{
+		Name:    "bulk:" + h.ID,
+		Device:  d.Device,
+		Message: func(string, []byte) {},
+		Problem: func(string) {},
+	})
 }
 
 // dirCheckTimeout 是查一个目录最多等多久。

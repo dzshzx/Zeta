@@ -40,16 +40,7 @@ class BlankChatHubLateScreenTest : ComposeUiTest() {
         val up = AtomicBoolean(false)
         val transport =
             InMemoryHubTransport()
-                .setSnapshotProvider {
-                    com.dzshzx.zeta.core.hub.ZetaHubProtocol.decodeDelta(
-                        buildJsonObject {
-                            put("seq", 1L)
-                            put("base_seq", 0L)
-                            put("full", up.get())
-                            if (up.get()) put("state", buildJsonObject { put("seq", 1L) })
-                        },
-                    )
-                }
+                .setPendingSnapshot { up.get() }
                 .onCall("new") {
                     if (!up.get()) throw HubException("hub not ready")
                     buildJsonObject { put("conv_id", "c-late") }
@@ -80,20 +71,9 @@ class BlankChatHubLateScreenTest : ComposeUiTest() {
     @Test
     fun coldStartDoesNotSendLocalNewBeforeRemoteBackendSynced() {
         val transport =
-            InMemoryHubTransport()
-                .setSnapshotProvider {
-                    // 模拟冷启动时 state.delta(since=0) 尚在途中、首份设备快照还未落回主线程
-                    com.dzshzx.zeta.core.hub.ZetaHubProtocol.decodeDelta(
-                        buildJsonObject {
-                            put("seq", 0L)
-                            put("base_seq", 0L)
-                            put("full", false)
-                        },
-                    )
-                }
-                .onCall("new") {
-                    buildJsonObject { put("conv_id", "r-conv-1") }
-                }
+            InMemoryHubTransport().setPendingSnapshot().onCall("new") {
+                buildJsonObject { put("conv_id", "r-conv-1") }
+            }
         val runtime = Fixtures.readyRuntime(app, transport = transport, syncInitialSnapshot = false)
         show(runtime)
         compose.waitForIdle()

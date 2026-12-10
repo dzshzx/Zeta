@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -42,9 +43,9 @@ func TestCheckDirExplainsWhyItCannotEnter(t *testing.T) {
 	}
 }
 
-func TestDevicesTracksConnectedEndpointAndInvalidatesOnChangeOrRemoval(t *testing.T) {
+func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 	d := &Devices{}
-	h := sshlink.Host{ID: "r-1", Via: sshlink.ViaDirect, Target: "u@box:22", Key: "k1"}
+	h := sshlink.Host{ID: "r-1", Via: sshlink.ViaDirect, Target: "u@box:22", Key: "k1", HostKey: "hk1"}
 	if d.hasConnected(h) {
 		t.Fatal("未连接过的设备不应标记为已连接")
 	}
@@ -52,13 +53,29 @@ func TestDevicesTracksConnectedEndpointAndInvalidatesOnChangeOrRemoval(t *testin
 	if !d.hasConnected(h) {
 		t.Fatal("markConnected 后同端点应返回 true")
 	}
-	changed := h
-	changed.Target = "u@box2:22"
-	if d.hasConnected(changed) {
-		t.Fatal("修改目标地址后不应复用旧连接记录")
+	for _, mutated := range []sshlink.Host{
+		{ID: h.ID, Via: h.Via, Target: "u@box2:22", Key: h.Key, HostKey: h.HostKey},
+		{ID: h.ID, Via: h.Via, Target: h.Target, Key: "k2", HostKey: h.HostKey},
+		{ID: h.ID, Via: h.Via, Target: h.Target, Key: h.Key, HostKey: "hk2"},
+	} {
+		if d.hasConnected(mutated) {
+			t.Fatalf("修改端点属性后不应复用旧连接记录: %+v", mutated)
+		}
 	}
+	// 手动断开触发 Retain 不应抹掉历史连通记录，重新开启连接时仍保留冷拆自动重试能力
 	d.Retain([]string{"r-other"})
-	if d.hasConnected(h) {
-		t.Fatal("Retain 移除主机后应清理连接记录")
+	if !d.hasConnected(h) {
+		t.Fatal("Retain 不应清空历史连通端点记录")
+	}
+
+	// OpenBulk 即便对已连通端点也必须快速失败（RetryInitial=false），避免主机离线时阻塞至超时
+	b := newBox(t)
+	b.server.Close()
+	bulkDevices := &Devices{Links: b.links}
+	bulkDevices.markConnected(b.host)
+	link := bulkDevices.OpenBulk(b.host)
+	defer link.Close()
+	if _, err := link.Call(context.Background(), "sessions.image", nil); err == nil {
+		t.Fatal("离线主机上的 OpenBulk.Call 应立即失败")
 	}
 }

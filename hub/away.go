@@ -325,7 +325,7 @@ func (h *Hub) reopenFailedForeground(backend string) {
 	if backend != "" && e.backend != backend {
 		return
 	}
-	if h.Off(e.backend) || !h.Usable(e.backend) {
+	if !h.Usable(e.backend) {
 		return
 	}
 	h.reopenEntry(e)
