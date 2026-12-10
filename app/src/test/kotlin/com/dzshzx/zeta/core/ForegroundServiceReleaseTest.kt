@@ -12,8 +12,8 @@ import java.time.Duration
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Zeta 离开屏幕、没有对话在忙时，前台服务 [AgentService] 在 15 秒内停下：闲着的 Claude Code 进程不用它保着（托管的进程不在本应用的进程组里），
- * 当前对话随后也放开（IdleRetireTest）。 进程的去留由 Go 的 helper/conv TestReleaseWhenIdle 与 helper/hosttest
+ * 普通闲置前台当前对话切后台也不误释放（IdleRetireTest）。 进程的去留由 Go 的 helper/conv TestReleaseWhenIdle 与 helper/hosttest
  * 管，强行停掉测试版后托管进程还在由设备测试 ReleaseWhenUnwatchedTest 核对。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -98,7 +98,7 @@ class ForegroundServiceReleaseTest {
                 service,
                 shadowOf(app).nextStoppedService?.component,
             )
-            assertFalse("当前对话也放开了", runtime.conversations.current.isProcessAlive)
+            assertTrue("普通闲置前台当前对话切后台不误释放", runtime.conversations.current.isProcessAlive)
             assertNull("没再叫起", shadowOf(app).nextStartedService)
         } finally {
             runtime.host.shutdown()
