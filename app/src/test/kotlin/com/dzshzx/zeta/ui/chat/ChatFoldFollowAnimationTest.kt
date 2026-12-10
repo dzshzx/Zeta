@@ -29,6 +29,7 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
@@ -236,7 +238,17 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
                 },
             )
         runtime.showChat("折叠动画回归", history)
-        runtime.conversations.current.core { it.copy(todos = todos, busy = true) }
+        runtime.conversations.current.core {
+            it.copy(
+                todos = todos,
+                busy = true,
+                queued =
+                    listOf(
+                        ConvMessage("q1", "排队追问 1：确认折叠区首帧对齐"),
+                        ConvMessage("q2", "排队追问 2：确认收起后间距一致"),
+                    ),
+            )
+        }
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -270,7 +282,7 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
         }
 
         val expectedGap = measureGapPx()
-        assertTrue("初始末项应在任务清单条上方留出正间距：gap=$expectedGap", expectedGap > 0)
+        assertTrue("初始末项应在状态泳道上方留出正间距：gap=$expectedGap", expectedGap > 0)
 
         fun assertGapAcrossFrames(phase: String, frames: Int) {
             repeat(frames) { frame ->
@@ -289,13 +301,31 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
             }
         }
 
-        // 1. 展开底栏任务清单条
-        compose.onNodeWithText("1/7", substring = true).performClick()
-        assertGapAcrossFrames("todo-expand", 16)
+        // 1. 展开与收起底栏排队条（直接位于状态泳道下方）
+        compose.onNodeWithText(Strings.chatQueuedCount(2)).performClick()
+        assertGapAcrossFrames("queue-expand", 16)
+        compose.onNodeWithText(Strings.chatQueuedCount(2)).performClick()
+        assertGapAcrossFrames("queue-collapse", 14)
 
-        // 2. 收起底栏任务清单条
-        compose.onNodeWithText("1/7", substring = true).performClick()
-        assertGapAcrossFrames("todo-collapse", 14)
+        // 2. 点开与关闭待办半屏抽屉，底栏高度与间距保持不变
+        compose
+            .onNodeWithContentDescription(
+                Strings.chatTodoA11y(
+                    todos.done,
+                    todos.total,
+                    todos.current!!.activeFormSaid(),
+                ),
+            )
+            .performClick()
+        settle(200)
+        compose.onNodeWithText(Strings.chatStatusTabTodos(1, 7)).assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        settle(200)
+        val gapAfterSheet = measureGapPx()
+        assertTrue(
+            "关闭待办抽屉后末项与底栏间距跳变：actual=$gapAfterSheet expected=$expectedGap",
+            abs(gapAfterSheet - expectedGap) <= 2,
+        )
 
         // 3. 展开再收起中间工作组
         compose.onNodeWithText(Strings.chatStepsDone(8)).performClick()

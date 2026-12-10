@@ -246,7 +246,7 @@ class ChatScreenPartsShots : ShotTest() {
         }
     }
 
-    /** 这个对话开着后台屏幕：输入栏上方的缩略图条。 */
+    /** 这个对话开着后台屏幕：输入栏上方状态泳道显示后台胶囊。 */
     @Test
     fun agentDisplay() {
         val runtime = chatRuntime()
@@ -256,7 +256,7 @@ class ChatScreenPartsShots : ShotTest() {
         shoot("chat-agent-display") { Chat(runtime) }
     }
 
-    /** 点开后台屏幕条：全屏查看。 */
+    /** 点开后台胶囊里的「查看画面」：全屏查看。 */
     @Test
     fun agentDisplayViewer() {
         val runtime = chatRuntime()
@@ -266,7 +266,11 @@ class ChatScreenPartsShots : ShotTest() {
         shoot(
             "chat-agent-display-viewer",
             target = isDialog(),
-            prepare = { onNodeWithText(Strings.chatAgentDisplay()).performClick() },
+            prepare = {
+                onNodeWithText(Strings.chatLaneBackground(1)).performClick()
+                settle()
+                onNodeWithText(Strings.chatStatusVirtualScreenOpen()).performClick()
+            },
         ) {
             Chat(runtime)
         }

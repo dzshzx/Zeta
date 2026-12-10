@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.chat.buildLaneAgentSummary
 import com.dzshzx.zeta.ui.components.StatusTone
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -138,7 +139,7 @@ class AgentTreeBoardHelpersTest {
     }
 
     @Test
-    fun deadProcessSuppressesRunningStripAndEntryStatusForTreeAndSwarm() {
+    fun deadProcessSuppressesRunningLaneAndEntryStatusForTreeAndSwarm() {
         val runtime = Fixtures.readyRuntime(app)
         val conv = Conversation(runtime.conversations, "/workspace/demo", "s-hist", "History Tree")
         val tree =
@@ -180,21 +181,13 @@ class AgentTreeBoardHelpersTest {
             )
         }
         assertEquals(0, conv.backgroundTasks)
-        val strip =
-            buildTaskStripModel(
-                conversation = conv,
-                namesColor = androidx.compose.ui.graphics.Color.Unspecified,
-                onOpen = {},
-                onOpenSwarm = {},
-                onOpenAgentTree = {},
-            )
-        assertNotNull(strip)
-        assertEquals(StatusTone.Neutral, strip?.tone)
-        assertFalse(strip!!.breathing)
-        assertEquals("深度编码 · 共 3 个节点", strip.header)
-        assertEquals("DeepCoder", strip.detail.text)
+        val treeLane = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
+        assertNotNull(treeLane)
+        assertEquals(StatusTone.Neutral, treeLane?.tone)
+        assertFalse(treeLane!!.breathing)
+        assertEquals(3, treeLane.count)
 
-        // 同样验证无存活进程时的纯协同工作板聊天条与摘要不展示运行态
+        // 同样验证无存活进程时的纯协同工作板状态胶囊与摘要不展示运行态
         val swarm =
             SwarmState(
                 title = "History Swarm",
@@ -211,17 +204,11 @@ class AgentTreeBoardHelpersTest {
         }
         assertEquals(0, conv.swarmWorkingCount)
         assertEquals(0, conv.backgroundTasks)
-        val swarmStrip =
-            buildTaskStripModel(
-                conversation = conv,
-                namesColor = androidx.compose.ui.graphics.Color.Unspecified,
-                onOpen = {},
-                onOpenSwarm = {},
-                onOpenAgentTree = {},
-            )
-        assertNotNull(swarmStrip)
-        assertEquals(StatusTone.Neutral, swarmStrip?.tone)
-        assertFalse(swarmStrip!!.breathing)
+        val swarmLane = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
+        assertNotNull(swarmLane)
+        assertEquals(StatusTone.Neutral, swarmLane?.tone)
+        assertFalse(swarmLane!!.breathing)
+        assertEquals(1, swarmLane.count)
         assertFalse(
             swarmEntrySummary(swarm, conversation = null, processAlive = false).contains("1 工作中"),
         )

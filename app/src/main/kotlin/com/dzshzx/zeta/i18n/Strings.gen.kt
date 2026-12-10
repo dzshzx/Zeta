@@ -722,13 +722,6 @@ object Strings {
     fun chatTodoNext(item: String): String = catalog.say("chatTodoNext", mapOf("item" to item))
 
     /**
-     * 「收起任务清单」
-     *
-     * 任务清单条的点按说明（读屏）。
-     */
-    fun chatTodoCollapse(): String = catalog.say("chatTodoCollapse")
-
-    /**
      * 「展开任务清单」
      *
      * 任务清单条的点按说明（读屏）。
@@ -741,13 +734,6 @@ object Strings {
      * 任务清单条的读屏说明：summary 是条上显示的那句。
      */
     fun chatTodoA11y(done: Int, total: Int, summary: String): String = catalog.say("chatTodoA11y", mapOf("done" to done, "total" to total, "summary" to summary))
-
-    /**
-     * 「关闭任务清单」
-     *
-     * 任务清单条右边的关闭按钮（读屏说明）。
-     */
-    fun chatTodoDismiss(): String = catalog.say("chatTodoDismiss")
 
     /**
      * 「立即打断并发送」
@@ -804,13 +790,6 @@ object Strings {
      * 排队消息的点按说明（读屏）：放回输入框里改。
      */
     fun chatRecallToInput(): String = catalog.say("chatRecallToInput")
-
-    /**
-     * 「查看后台屏幕」
-     *
-     * 聊天页后台屏幕条的点按说明（读屏）。
-     */
-    fun chatViewAgentDisplay(): String = catalog.say("chatViewAgentDisplay")
 
     /**
      * 「后台屏幕」
@@ -2617,20 +2596,6 @@ object Strings {
      * 任务还没有输出时。
      */
     fun tasksOutputEmpty(): String = catalog.say("tasksOutputEmpty")
-
-    /**
-     * 「查看后台任务」
-     *
-     * 聊天页后台任务条的无障碍点击说明。
-     */
-    fun tasksOpen(): String = catalog.say("tasksOpen")
-
-    /**
-     * 「后台任务 · {count} 个运行中」
-     *
-     * 聊天页输入框上方后台任务条的第一行。
-     */
-    fun tasksStripRunning(count: Int): String = catalog.say("tasksStripRunning", mapOf("count" to count))
 
     /**
      * 「{count} 个对话」
@@ -17690,27 +17655,6 @@ object Strings {
     fun tasksAgentTreeTitle(): String = catalog.say("tasksAgentTreeTitle")
 
     /**
-     * 「{count} 项运行中 · 含{sources}」
-     *
-     * 聊天页任务条多来源共存且有活跃任务时的归并标题。
-     */
-    fun tasksStripCoexistRunning(count: Int, sources: String): String = catalog.say("tasksStripCoexistRunning", mapOf("count" to count, "sources" to sources))
-
-    /**
-     * 「后台运行 · 含{sources}」
-     *
-     * 聊天页任务条多来源共存且当前无运行中任务时的归并标题。
-     */
-    fun tasksStripCoexistIdle(sources: String): String = catalog.say("tasksStripCoexistIdle", mapOf("sources" to sources))
-
-    /**
-     * 「与」
-     *
-     * 聊天页多来源共存标题里连接两个来源名称的连词。
-     */
-    fun tasksStripSourceJoin(): String = catalog.say("tasksStripSourceJoin")
-
-    /**
      * 「{count} 个执行树」
      *
      * 侧栏后台运行入口里多代理执行树的个数。
@@ -17842,4 +17786,74 @@ object Strings {
      * 子代理通用状态：已终止。
      */
     fun agentTreeStatusKilled(): String = catalog.say("agentTreeStatusKilled")
+
+    /**
+     * 「代理 {count}」
+     *
+     * 输入栏上方双胶囊泳道左侧蓝色代理胶囊的简短计数文案。
+     */
+    fun chatLaneAgents(count: Int): String = catalog.say("chatLaneAgents", mapOf("count" to count))
+
+    /**
+     * 「后台 {count}」
+     *
+     * 输入栏上方双胶囊泳道左侧蓝色后台任务或后台屏幕胶囊的简短计数文案。
+     */
+    fun chatLaneBackground(count: Int): String = catalog.say("chatLaneBackground", mapOf("count" to count))
+
+    /**
+     * 「查看后台与多代理，当前为{label}」
+     *
+     * 输入栏上方双胶囊泳道左侧代理与后台胶囊的读屏说明。
+     */
+    fun chatLaneAgentsA11y(label: String): String = catalog.say("chatLaneAgentsA11y", mapOf("label" to label))
+
+    /**
+     * 「待办清单 · {current}/{total}」
+     *
+     * 统一状态抽屉顶部第一个页签标题：待办清单与当前进度。
+     */
+    fun chatStatusTabTodos(current: Int, total: Int): String = catalog.say("chatStatusTabTodos", mapOf("current" to current, "total" to total))
+
+    /**
+     * 「后台与多代理 · {count}」
+     *
+     * 统一状态抽屉顶部第二个页签标题：后台任务与多代理计数。
+     */
+    fun chatStatusTabAgents(count: Int): String = catalog.say("chatStatusTabAgents", mapOf("count" to count))
+
+    /**
+     * 「进入多代理执行树看板」
+     *
+     * 统一状态抽屉底部跳转行：进入多代理执行树看板。
+     */
+    fun chatStatusOpenAgentTree(): String = catalog.say("chatStatusOpenAgentTree")
+
+    /**
+     * 「进入协同工作板」
+     *
+     * 统一状态抽屉底部或列表跳转行：进入协同工作板。
+     */
+    fun chatStatusOpenSwarm(): String = catalog.say("chatStatusOpenSwarm")
+
+    /**
+     * 「进入后台任务面板」
+     *
+     * 统一状态抽屉底部或列表跳转行：进入后台任务面板。
+     */
+    fun chatStatusOpenTasks(): String = catalog.say("chatStatusOpenTasks")
+
+    /**
+     * 「进行中」
+     *
+     * 统一状态抽屉里当前正在执行的待办项行尾状态标签。
+     */
+    fun chatStatusTodoInProgress(): String = catalog.say("chatStatusTodoInProgress")
+
+    /**
+     * 「查看画面」
+     *
+     * 统一状态抽屉里后台虚拟屏行打开全屏查看器的操作胶囊。
+     */
+    fun chatStatusVirtualScreenOpen(): String = catalog.say("chatStatusVirtualScreenOpen")
 }

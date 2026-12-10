@@ -2359,43 +2359,6 @@
       }
     }
   },
-  "todoNext": "下一项：{item}",
-  "@todoNext": {
-    "description": "任务清单条上的一行：没在做的时候写下一项。",
-    "placeholders": {
-      "item": {
-        "type": "String"
-      }
-    }
-  },
-  "todoAllDone": "全部完成",
-  "@todoAllDone": {
-    "description": "任务清单条上的一行：都做完了。"
-  },
-  "todoExpand": "展开任务清单",
-  "@todoExpand": {
-    "description": "任务清单条的读屏名字：点了展开。"
-  },
-  "todoCollapse": "收起任务清单",
-  "@todoCollapse": {
-    "description": "任务清单条的读屏名字：点了收起。"
-  },
-  "todoProgress": "已完成 {done} 项，共 {total} 项",
-  "@todoProgress": {
-    "description": "任务清单条的悬停提示。",
-    "placeholders": {
-      "done": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "todoDismiss": "关闭任务清单",
-  "@todoDismiss": {
-    "description": "任务清单条右边的叉（读屏名字和悬停提示）。"
-  },
   "todoDone": "已完成",
   "@todoDone": {
     "description": "展开的任务清单里一项前面记号的读屏名字：做完了。"
@@ -3062,17 +3025,7 @@
   },
   "tasksView": "查看后台任务",
   "@tasksView": {
-    "description": "聊天窗格里后台任务条的读屏名字：点了看这个对话的后台任务。"
-  },
-  "tasksRunningStrip": "{count, plural, other {后台任务 · # 个在运行}}",
-  "@tasksRunningStrip": {
-    "description": "聊天窗格里后台任务条上的一行。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
+    "description": "右侧会话详情轨后台运行白卡与后台入口的跳转按钮：点了看这个对话的后台任务。"
   },
   "tasksListFooter": "对话中启动的后台命令、监视器和子代理。它们运行在当前对话进程内：对话因闲置被释放或进程结束时，未完成的任务也会随之终止。已结束的任务最多保留最近 20 条。",
   "@tasksListFooter": {
@@ -6035,37 +5988,7 @@
   },
   "swarmOpen": "查看协同工作板",
   "@swarmOpen": {
-    "description": "聊天页任务条直接打开协同工作板看板时的读屏名字。"
-  },
-  "swarmStripWorking": "协同工作板 · {count} 工作中",
-  "@swarmStripWorking": {
-    "description": "聊天页任务条在有协同工作板成员正在工作时的首行文案。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "swarmStripActive": "协同工作板 · {count} 位活跃成员",
-  "@swarmStripActive": {
-    "description": "聊天页任务条在协同工作板有活跃成员但当前无人工作中时的首行文案。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
-  },
-  "swarmStripMembers": "协同工作板 · {count} 位成员",
-  "@swarmStripMembers": {
-    "description": "聊天页任务条在协同工作板成员均已终止时的首行文案。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
+    "description": "右侧会话详情轨后台运行白卡直接打开协同工作板看板时的按钮文案。"
   },
   "swarmAlertCount": "{count} 条告警",
   "@swarmAlertCount": {
@@ -6096,10 +6019,6 @@
         "example": "4"
       }
     }
-  },
-  "swarmEscBack": "Esc 返回",
-  "@swarmEscBack": {
-    "description": "协同工作板页签栏右侧的键盘返回提示。"
   },
   "swarmWatchFailed": "无法订阅协同工作板：{error}",
   "@swarmWatchFailed": {
@@ -6509,18 +6428,6 @@
   "@subagentStateKilled": {
     "description": "子代理页概要右边的状态：已被终止。"
   },
-  "tasksStripEnded": "后台任务 · 已结束",
-  "@tasksStripEnded": {
-    "description": "聊天页任务条在多来源后台记录均已结束时的首行文案。"
-  },
-  "tasksStripViewRecords": "点击查看记录",
-  "@tasksStripViewRecords": {
-    "description": "聊天页任务条在多来源后台记录均已结束时的次行引导文案。"
-  },
-  "agentTreeOpen": "查看执行树",
-  "@agentTreeOpen": {
-    "description": "聊天页任务条直接打开多代理执行树看板时的读屏名字。"
-  },
   "agentTreeTabOverview": "总览与阶段（{count}）",
   "@agentTreeTabOverview": {
     "description": "执行树看板第一个页签：总览与阶段，括号内为节点数。",
@@ -6625,10 +6532,106 @@
   },
   "chatStatusLocate": "定位",
   "@chatStatusLocate": {
-    "description": "聊天页底部运行状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。"
+    "description": "聊天页对话流末尾状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。"
   },
   "chatStatusView": "查看",
   "@chatStatusView": {
-    "description": "聊天页底部运行状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。"
+    "description": "聊天页对话流末尾状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。"
+  },
+  "inspectorToggle": "详情",
+  "@inspectorToggle": {
+    "description": "聊天页顶栏右侧会话详情轨开关胶囊在无活跃后台任务和待办时的短标签。"
+  },
+  "inspectorShow": "展开会话详情",
+  "@inspectorShow": {
+    "description": "聊天页顶栏右侧会话详情轨开关按钮在收起态的读屏名字和悬停提示。"
+  },
+  "inspectorHide": "收起会话详情",
+  "@inspectorHide": {
+    "description": "聊天页顶栏右侧会话详情轨开关按钮在展开态的读屏名字和悬停提示。"
+  },
+  "inspectorPillAgents": "{count} 代理",
+  "@inspectorPillAgents": {
+    "description": "聊天页顶栏右侧会话详情轨开关胶囊上有活跃代理时的计数片段。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "inspectorPillTasks": "{count} 任务",
+  "@inspectorPillTasks": {
+    "description": "聊天页顶栏右侧会话详情轨开关胶囊上有运行中后台任务时的计数片段。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "inspectorPillTodos": "待办 {progress}",
+  "@inspectorPillTodos": {
+    "description": "聊天页顶栏右侧会话详情轨开关胶囊上仅有待办进度时的短标签。",
+    "placeholders": {
+      "progress": {
+        "type": "String",
+        "example": "3/4"
+      }
+    }
+  },
+  "inspectorTodoTitle": "任务进度",
+  "@inspectorTodoTitle": {
+    "description": "右侧会话详情轨中任务清单白卡的标题。"
+  },
+  "inspectorBackgroundTitle": "后台运行",
+  "@inspectorBackgroundTitle": {
+    "description": "右侧会话详情轨中后台代理与任务白卡的标题。"
+  },
+  "inspectorRunningCount": "{count} 运行中",
+  "@inspectorRunningCount": {
+    "description": "右侧会话详情轨后台运行白卡标题右侧的活跃数量徽章。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "inspectorEnded": "已结束",
+  "@inspectorEnded": {
+    "description": "右侧会话详情轨后台运行白卡在无运行中项目时的状态标签。"
+  },
+  "inspectorRecentAction": "最近动作：{action}",
+  "@inspectorRecentAction": {
+    "description": "右侧会话详情轨后台运行白卡中展示运行中代理或任务的最近动作。",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "send_message"
+      }
+    }
+  },
+  "inspectorViewAgentTree": "查看多代理执行树",
+  "@inspectorViewAgentTree": {
+    "description": "右侧会话详情轨后台运行白卡底部的可点击跳转行，点击打开多代理执行树看板。"
+  },
+  "inspectorWorkspaceTitle": "上下文与工作区",
+  "@inspectorWorkspaceTitle": {
+    "description": "右侧会话详情轨中工作目录与上下文占用白卡的标题。"
+  },
+  "inspectorContextProgress": "上下文占用",
+  "@inspectorContextProgress": {
+    "description": "右侧会话详情轨上下文进度条的读屏标签。"
+  },
+  "inspectorTurnsCount": "{count} 轮",
+  "@inspectorTurnsCount": {
+    "description": "右侧会话详情轨上下文卡片摘要中的对话轮次数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
   }
 }

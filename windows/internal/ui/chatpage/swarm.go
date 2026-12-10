@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -71,68 +70,11 @@ func hasSwarmEntry(s *coreapi.SwarmState) bool {
 	return len(s.Members) > 0 || s.RemoteUnsupported || strings.TrimSpace(s.ReadError) != ""
 }
 
-// swarmWorkingCount 返回当前协同工作板正在工作的成员数（直接采信核心算好的 WorkingCount，排除角色型成员）。
-func swarmWorkingCount(s *coreapi.SwarmState) int {
-	if s == nil || s.WorkingCount <= 0 {
-		return 0
-	}
-	return s.WorkingCount
-}
-
-// swarmActiveCount 返回未终止的协同工作板成员数。
-func swarmActiveCount(s *coreapi.SwarmState) int {
-	if s == nil {
-		return 0
-	}
-	n := 0
-	for _, m := range s.Members {
-		if !chat.IsSwarmTerminated(m.Status) {
-			n++
-		}
-	}
-	return n
-}
-
 func swarmStateTitle(s *coreapi.SwarmState) string {
 	if s == nil {
 		return ""
 	}
 	return strings.TrimSpace(s.Title)
-}
-
-func swarmStripHeadline(s *coreapi.SwarmState, processAlive bool) string {
-	if processAlive {
-		if w := swarmWorkingCount(s); w > 0 {
-			return locales.SwarmStripWorking(w)
-		}
-	}
-	if active := swarmActiveCount(s); active > 0 {
-		return locales.SwarmStripActive(active)
-	}
-	if len(s.Members) > 0 {
-		return locales.SwarmStripMembers(len(s.Members))
-	}
-	return locales.TasksSwarmTitle()
-}
-
-func swarmStripDetail(s *coreapi.SwarmState) string {
-	detail := swarmStateTitle(s)
-	if detail == "" {
-		switch {
-		case s.RemoteUnsupported:
-			detail = chat.SwarmRemoteNotice(s.Backend, i18n.Locale())
-		case strings.TrimSpace(s.ReadError) != "":
-			detail = chat.SwarmReadNotice(s.ReadError, false, false, i18n.Locale())
-		case len(s.Members) > 0:
-			detail = s.Members[0].Name
-		default:
-			detail = locales.TasksSwarmTitle()
-		}
-	}
-	if s.AlertCount > 0 {
-		detail += " · " + locales.SwarmAlertCount(s.AlertCount)
-	}
-	return detail
 }
 
 // swarmEntryCard 是后台任务页顶部的一行协同工作板入口：展示标题、状态计数与告警数，点击压栈进看板页。

@@ -57,7 +57,7 @@ func (f *chatFixture) pushAgentTree(payload string) {
 }
 
 // 仅存在 /boost 执行树（含已被 AgentTree.Roots 覆盖的 DeepCoder 任务）时：
-// 运行中聊天条一步直达看板，侧栏不重复计数；结束后/历史会话保留同位置静默复盘条并一步直达。
+// 右侧详情轨自动展开并一步直达看板，侧栏不重复计数；结束后/历史会话收起右轨，手动展开可看到已结束态并直达复盘。
 func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -69,10 +69,10 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
 		t.Fatalf("侧栏入口应去重计数：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "深度编码 · 1 项运行中", "初版实现 · 运行单元测试：go test ./windows/internal/ui/chatpage · 1 条告警")
+	f.see(t, "1 代理", "后台运行", "1 运行中", "初版实现", "1 分 30 秒", "最近动作：运行单元测试：go test ./windows/internal/ui/chatpage", "1 条告警", "查看多代理执行树")
 
-	// 点击任务条一步直达执行树看板，订阅 conv.agent_tree。
-	f.click(t, "查看执行树")
+	// 点击详情轨入口一步直达执行树看板，订阅 conv.agent_tree。
+	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("直接进看板应订阅 conv.agent_tree：%v", got)
 	}
@@ -87,15 +87,18 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	}
 	f.see(t, "消息")
 
-	// 历史会话（process=false、tasks=[]、activeCount=0）：保留同位置静默复盘条并一步直达。
+	// 历史会话（process=false、tasks=[]、activeCount=0）：无活跃项时详情轨默认收起，点顶栏胶囊展开后可见「已结束」并一步直达看板。
 	f.push(sampleBoostHistoryStateJSON + `,"tasks":[]`)
 	if count, _ := f.entry(t); count != "" {
 		t.Fatalf("历史会话不应有活跃计数：count=%q", count)
 	}
-	f.see(t, "深度编码 · 共 4 个节点", "多代理执行树可视化改造")
-	f.click(t, "查看执行树")
+	f.see(t, "详情", "展开会话详情")
+	f.notSee(t, "查看多代理执行树")
+	f.click(t, "展开会话详情")
+	f.see(t, "后台运行", "已结束", "多代理执行树可视化改造", "共 4 个节点 · 多代理执行树可视化改造", "查看多代理执行树")
+	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
-		t.Fatalf("历史复盘条应一步直达看板：%v", got)
+		t.Fatalf("历史复盘入口应一步直达看板：%v", got)
 	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
@@ -107,8 +110,8 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	f.notSee(t, "暂无后台任务")
 }
 
-// /swarm + /boost + 普通后台命令共存时：聊天条单条归并去重计数，点进后台任务汇总页同时展示双入口卡与普通命令；
-// 全部结束后显示静默复盘汇总条。
+// /swarm + /boost + 普通后台命令共存时：侧栏与顶栏胶囊合并去重计数，右侧详情轨并列运行项与入口；
+// 全部结束后详情轨自动收起，展开后显示「已结束」并可进后台任务汇总页。
 func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -121,9 +124,9 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	if count, tip := f.entry(t); count != "3" || tip != "3 个任务在运行" {
 		t.Fatalf("共存侧栏计数应为 3：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "后台任务 · 3 个在运行", "监听构建日志 · 深度编码 · Sample Swarm · 2 条告警")
+	f.see(t, "3 任务", "后台运行", "3 运行中", "初版实现", "alpha", "Sample Swarm", "监听构建日志", "查看多代理执行树", "查看后台任务")
 
-	// 点聊天条进入后台任务汇总页，顶部并列深度编码与协同工作板入口卡，下方不再重复列出已被覆盖的 dc-1。
+	// 点右侧详情轨「查看后台任务」进入后台任务汇总页，顶部并列深度编码与协同工作板入口卡，下方不再重复列出已被覆盖的 dc-1。
 	f.click(t, "查看后台任务")
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm", "监听构建日志")
 	f.notSee(t, "暂无后台任务", "子代理 · DeepCoder")
@@ -139,9 +142,11 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 
-	// 全部结束时：聊天条保留单条静默复盘提示，点击进入后台任务汇总页。
+	// 全部结束时：无活跃项自动收起右轨，手动展开后见「已结束」态与双入口，点击进入后台任务汇总页。
 	f.push(`"process":false,"tasks":[],"agent_tree":{"totalNodes":4,"activeCount":0,"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"多代理执行树可视化改造","status":"completed"}]},"swarm":{"title":"Sample Swarm","workingCount":0,"members":[{"name":"alpha","role":"worker","status":"killed","conversationId":"conv_alpha"}]}`)
-	f.see(t, "后台任务 · 已结束", "深度编码 · Sample Swarm · 点击查看记录")
+	f.see(t, "详情", "展开会话详情")
+	f.click(t, "展开会话详情")
+	f.see(t, "后台运行", "已结束", "多代理执行树可视化改造", "Sample Swarm", "查看多代理执行树", "查看后台任务")
 	f.click(t, "查看后台任务")
 	f.see(t, "深度编码", "协同工作板")
 }
@@ -151,7 +156,7 @@ func TestAgentTreeSwitchConversationUnwatches(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleBoostStateJSON)
-	f.click(t, "查看执行树")
+	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("进看板应订阅 conv.agent_tree：%v", got)
 	}
@@ -204,7 +209,7 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 
 	f.newChat(t)
 	f.push(`"process":true,` + sampleBoostStateJSON)
-	f.click(t, "查看执行树")
+	f.click(t, "查看多代理执行树")
 	f.pushAgentTree(sampleBoostPushJSON)
 
 	// Tab 1「总览与阶段」：告警横幅、协调调度、第 1 轮、第 2 轮、阶段标签、模型与步数。
@@ -277,7 +282,7 @@ func TestAgentTreeGenericTreeMode(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"key":"k-tree","agent_tree":{"totalNodes":3,"activeCount":1,"roots":[{"id":"r1","typeName":"research","role":"调研协议层","label":"Research-1","status":"waiting"},{"id":"r3","typeName":"worker","role":"最新修复任务","label":"Worker-3","status":"running"}]}`)
-	f.click(t, "查看执行树")
+	f.click(t, "查看多代理执行树")
 	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":3,"activeCount":1,"totalMessages":0,
 		"nodes":[
 			{"id":"r1","parentId":"s1","depth":1,"typeName":"research","role":"调研协议层","label":"Research-1","model":"claude-sonnet-4-5","status":"waiting","steps":5,"spawnStepIndex":10,"startedAt":1000},
@@ -305,7 +310,7 @@ func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"key":"k-mix","agent_tree":{"totalNodes":4,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepInvestigator","role":"旧调查","label":"DeepInvestigator","status":"completed"},{"id":"gen-1","typeName":"worker","role":"后续修复任务","label":"Worker-New","status":"running"}]}`)
-	f.click(t, "查看执行树")
+	f.click(t, "查看多代理执行树")
 	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":4,"activeCount":1,"totalMessages":0,
 		"nodes":[
 			{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepInvestigator","role":"旧调查","label":"DeepInvestigator","status":"completed","steps":18,"spawnStepIndex":10,"startedAt":1000},
@@ -353,14 +358,14 @@ func TestAgentTreePreviews(t *testing.T) {
 		{"kind":"answer","id":"a1","text":"已启动深度编码流水线与协同工作板验证任务，目前正在执行第 2 轮单元测试与截图验收。可以点击下方状态条进入后台任务汇总页或执行树看板查看实时进度。"}
 	]`
 
-	// 1. 聊天页：/swarm + /boost + 后台命令共存的单条归并状态条
+	// 1. 聊天页：/swarm + /boost + 后台命令共存时在右侧详情轨并列展示
 	t.Run("coexist", func(t *testing.T) {
 		i18n.SetLocaleFunc(nil)
 		f := newChatFixture(t)
 		f.newChat(t)
 		f.pushItems(previewChatItems)
 		f.push(coexistState)
-		f.see(t, "后台任务 · 3 个在运行", "监听构建日志 · 深度编码 · Sample Swarm · 2 条告警")
+		f.see(t, "3 任务", "后台运行", "3 运行中", "监听构建日志", "查看多代理执行树", "查看后台任务")
 		save(t, f, "win-agent-tree-coexist-light.png")
 	})
 
@@ -381,7 +386,7 @@ func TestAgentTreePreviews(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		f.push(`"process":true,` + sampleBoostStateJSON)
-		f.click(t, "查看执行树")
+		f.click(t, "查看多代理执行树")
 		f.pushAgentTree(sampleBoostPushJSON)
 		f.see(t, "协调调度", "第 1 轮", "第 2 轮")
 		save(t, f, "win-agent-tree-overview-light.png")
@@ -405,7 +410,7 @@ func TestAgentTreePreviews(t *testing.T) {
 		})
 		f.newChat(t)
 		f.push(`"process":true,` + sampleBoostStateJSON)
-		f.click(t, "查看执行树")
+		f.click(t, "查看多代理执行树")
 		f.pushAgentTree(sampleBoostPushJSON)
 		f.click(t, "汇报与交接（4）")
 		// 展开第 2 条截断消息（m3），使截图中同时呈现未展开截断汇报（m2）和已展开全文汇报（m3）

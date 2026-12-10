@@ -36,6 +36,8 @@ type Shell interface {
 	Window() Window
 	// SidebarHidden 报告侧栏收起了没有（收起时左上角浮着展开侧栏、新对话两个按钮）。
 	SidebarHidden() bool
+	// SidebarWidth 报告侧栏当前展开时的目标宽度（DIP）。
+	SidebarWidth() float32
 	// ShowTasks 让主区域换成后台任务面板（true）或回到聊天（false）；TasksShown 报告它这一帧在不在显示。
 	ShowTasks(on bool)
 	TasksShown() bool

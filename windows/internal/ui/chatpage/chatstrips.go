@@ -28,41 +28,20 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	}
 }
 
-// dockTray 将任务条、待办清单、排队消息、编辑提示与需展示的运行状态统一收口到主底座上方的单一无阴影附着托盘，
-// 各段之间用 1px Divider 分隔，消除多面板堆叠与多重阴影。
+// dockTray 仅在存在排队消息或正在编辑消息时在输入栏上方渲染精简输入控制条，无输入态堆叠时保持输入框上方完全清空。
 func (a *Page) dockTray(c *ui.Context, p *chatPane) {
-	act := p.state.TurnActivity(p.list.Items(), c.Locale())
-	taskInfo, taskShown := taskStripSummary(p.state)
-	todoList := p.todo.list(p.state)
 	hasQueued := len(p.state.Queued) > 0
-	hasEdit := len(p.state.Prompts) == 0 && p.acts.editing != nil
-	showStatus := p.state.Busy && !shouldSuppressChatStatus(p, act, taskShown, taskInfo)
-	if !taskShown && todoList == nil && !hasQueued && !hasEdit && !showStatus {
-		// 即使不渲染状态条，也推进 waitMark 以免离开忙碌态后残留旧计时起点。
-		p.wait.idle(p.state, c.Now())
+	hasEdit := len(p.state.Prompts) == 0 && !p.state.Blocked && p.acts.editing != nil
+	if !hasQueued && !hasEdit {
 		return
 	}
 	var sections []func()
-	if taskShown {
-		var taskElapsed string
-		if p.state.Busy && taskStripMatchesTurn(p.state, taskInfo, act.Target) {
-			taskElapsed = a.turnElapsedText(c, act, false, c.Locale())
-		}
-		sections = append(sections, func() { a.taskStrip(c, p, taskInfo, taskElapsed) })
-	}
-	if todoList != nil {
-		sections = append(sections, func() { a.todoStrip(c, p, todoList) })
-	}
 	if hasQueued {
+		act := p.state.TurnActivity(p.list.Items(), c.Locale())
 		sections = append(sections, func() { a.queueStrip(c, p, act) })
 	}
 	if hasEdit {
 		sections = append(sections, func() { a.editStrip(c, p) })
-	}
-	if showStatus {
-		sections = append(sections, func() { a.chatStatus(c, p, act) })
-	} else {
-		p.wait.idle(p.state, c.Now())
 	}
 	k := widget.Of(c)
 	widget.DockTray(c, func() {
@@ -75,15 +54,50 @@ func (a *Page) dockTray(c *ui.Context, p *chatPane) {
 	})
 }
 
-// chatStatus 是附着托盘内的运行状态单行（34 DIP）：由中枢的 TurnActivity 统一给出当前轮次占用原因，
-// 高关注阻塞态展示当前步骤、等宽弱字秒表与定位/查看入口；普通流式出字或短暂等首字保持轻量弱字单行。
-func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
+func clearStreamStatus(c *ui.Context, p *chatPane) {
+	p.wait.idle(p.state, c.Now())
+	p.list.Header, p.list.Footer = nil, nil
+}
+
+// syncStreamStatus 在对话忙碌时将当前轮次运行状态与秒表挂到对话流列表尾（列表为空时挂在列表头），空闲或已由屏内元素覆盖时清理。
+func (a *Page) syncStreamStatus(c *ui.Context, p *chatPane) {
+	if !p.state.Busy {
+		clearStreamStatus(c, p)
+		return
+	}
+	act := p.state.TurnActivity(p.list.Items(), c.Locale())
+	if shouldSuppressStreamStatus(p, act) {
+		clearStreamStatus(c, p)
+		return
+	}
+	if p.list.ShownRows() > 0 {
+		p.list.Header = nil
+		p.list.Footer = func(c *ui.Context) { a.turnStreamStatus(c, p, act) }
+		return
+	}
+	p.list.Footer = nil
+	p.list.Header = func(c *ui.Context) { a.turnStreamStatus(c, p, act) }
+}
+
+// shouldSuppressStreamStatus 避免在对话流末尾重复播报：底部已弹出确认卡片或列表末尾运行中的工作组卡片已在可视区内时不重复展示。
+func shouldSuppressStreamStatus(p *chatPane, act chat.TurnActivity) bool {
+	if act.Kind == chat.TurnPrompt && len(p.state.Prompts) > 0 {
+		return true
+	}
+	if act.Target == chat.TurnTargetWork && p.list.WorkRunningVisible(act.WorkRow) {
+		return true
+	}
+	return false
+}
+
+// turnStreamStatus 在对话流末尾渲染轻量的当前轮次运行状态、秒表与快速跳转入口。
+func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	s := p.state
-	now := c.Now()
-	idle := p.wait.idle(s, now)
 	if !s.Busy {
 		return
 	}
+	now := c.Now()
+	idle := p.wait.idle(s, now)
 	locale := c.Locale()
 	waiting := act.Kind == chat.TurnPrompt
 	status := act.Text
@@ -96,38 +110,47 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 			c.After(idleHint - idle)
 		}
 	}
-	if !act.Prominent {
-		a.chatStatusCompact(c, status)
-		return
+	k := widget.Of(c)
+	tone := widget.StatusRunning
+	if waiting {
+		tone = widget.StatusWarning
 	}
-	a.chatStatusBar(c, p, act, status, elapsedText, waiting)
-}
-
-// shouldSuppressChatStatus 判断当前运行状态条是否与界面已有承载物重复，避免多处重复播报。
-func shouldSuppressChatStatus(p *chatPane, act chat.TurnActivity, taskShown bool, taskInfo taskStripInfo) bool {
-	if act.Kind == chat.TurnPrompt && len(p.state.Prompts) > 0 {
-		return true
+	textColor := k.Secondary
+	weight := 0
+	if act.Prominent {
+		textColor = k.Text
+		weight = widget.Medium
 	}
-	if act.Target == chat.TurnTargetWork && p.list.WorkRunningVisible(act.WorkRow) {
-		return true
-	}
-	if taskShown && taskStripMatchesTurn(p.state, taskInfo, act.Target) {
-		return true
-	}
-	return false
-}
-
-// taskStripMatchesTurn 报告当前已渲染的 taskStrip 是否覆盖了 act.Target 对应的后台运行来源。
-func taskStripMatchesTurn(s chat.State, info taskStripInfo, target chat.TurnActivityTarget) bool {
-	switch target {
-	case chat.TurnTargetAgentTree:
-		return info.direct == stripDirectAgentTree || (info.direct == stripDirectTasks && hasAgentTreeEntry(s))
-	case chat.TurnTargetSwarm:
-		return info.direct == stripDirectSwarm || (info.direct == stripDirectTasks && hasSwarmEntry(s.Swarm))
-	case chat.TurnTargetTasks:
-		return info.direct == stripDirectTasks && s.ActiveBackgroundCount() > 0
-	}
-	return false
+	actionText, onClick := a.turnStatusAction(p, act)
+	ui.Row(c.Key("turn-stream-status")).FillWidth().Padding(10, 4, 4, 4).Gap(8).AlignItems(ui.Center).Children(func() {
+		if waiting {
+			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
+		} else {
+			widget.SpinnerColored(c, widget.StatusColor(k, tone)).Size(widget.SpinnerXS, widget.SpinnerXS)
+		}
+		ui.Text(c, status).FontSize(widget.SizeBodyS).FontWeight(weight).TextColor(textColor).
+			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		if elapsedText != "" {
+			ui.Text(c, elapsedText).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
+				TextColor(k.Secondary).SingleLine().Shrink(0)
+		}
+		if actionText != "" && onClick != nil {
+			b := ui.ButtonBase(c.Key("turn-stream-action")).Label(actionText).Padding(3, 8).
+				Radius(widget.RadiusPill).Gap(2).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
+			switch {
+			case b.Pressed():
+				b.Background(k.Press)
+			case b.Hovered():
+				b.Background(k.Hover)
+			}
+			b.Children(func() {
+				ui.Text(c, actionText).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).
+					TextColor(widget.StatusTextColor(k, tone)).SingleLine()
+				ui.Icon(c, widget.IconForward).Size(12, 12).TextColor(widget.StatusTextColor(k, tone))
+			})
+			b.OnClick(onClick)
+		}
+	})
 }
 
 func (a *Page) turnElapsedText(c *ui.Context, act chat.TurnActivity, waiting bool, locale string) string {
@@ -137,66 +160,6 @@ func (a *Page) turnElapsedText(c *ui.Context, act chat.TurnActivity, waiting boo
 	ms := max(a.now().UnixMilli()-act.StartedAt, 0)
 	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
 	return tasks.FormatElapsedIn(locale, ms)
-}
-
-func (a *Page) chatStatusCompact(c *ui.Context, status string) {
-	k := widget.Of(c)
-	ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Gap(8).AlignItems(ui.Center).Padding(0, stripContentX).Children(func() {
-		widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
-		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-	})
-}
-
-func (a *Page) chatStatusBar(c *ui.Context, p *chatPane, act chat.TurnActivity, status, elapsed string, waiting bool) {
-	k := widget.Of(c)
-	tone := widget.StatusRunning
-	if waiting {
-		tone = widget.StatusWarning
-	}
-	actionText, onClick := a.turnStatusAction(p, act)
-	drawContent := func() {
-		if waiting {
-			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
-		} else {
-			widget.SpinnerColored(c, widget.StatusColor(k, tone)).Size(widget.SpinnerXS, widget.SpinnerXS)
-		}
-		ui.Text(c, status).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).
-			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if elapsed != "" {
-			ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
-				TextColor(k.Secondary).SingleLine().Shrink(0)
-		}
-		if actionText != "" {
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, actionText).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).
-					TextColor(widget.StatusTextColor(k, tone)).SingleLine()
-				ui.Icon(c, widget.IconForward).Size(14, 14).TextColor(widget.StatusTextColor(k, tone))
-			})
-		}
-	}
-	if onClick != nil {
-		b := ui.ButtonBase(c).Label(status).FillWidth().MinHeight(widget.DockRowHeight).
-			Padding(0, stripContentX).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2)
-		paintDockRowInteractive(c, b)
-		b.Children(drawContent)
-		b.OnClick(onClick)
-		return
-	}
-	ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripContentX).Gap(8).AlignItems(ui.Center).Children(drawContent)
-}
-
-func paintDockRowInteractive(c *ui.Context, b ui.Element) {
-	if b.IsDisabled() {
-		return
-	}
-	k := widget.Of(c)
-	b.Cursor(ui.CursorPointer)
-	switch {
-	case b.Pressed():
-		b.Background(k.Press)
-	case b.Hovered():
-		b.Background(k.Hover)
-	}
 }
 
 func (a *Page) turnStatusAction(p *chatPane, act chat.TurnActivity) (string, func()) {

@@ -8,15 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,24 +29,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.VirtualScreen
-import com.dzshzx.zeta.ui.components.AsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
-import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.ChatStrip
-import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
-import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -64,48 +55,6 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
-
-/** 输入卡片上方的“后台屏幕”条：这个对话的后台屏幕在用时出现，带实时缩略图和上面的应用名。 休眠时缩略图是休眠前那一帧，调暗显示。点它打开全屏查看（会唤醒）；右边是“移到主屏”和“关闭”。 */
-@Composable
-internal fun AgentDisplayStrip(
-    phone: PhoneTools,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val screen = phone.agentDisplay ?: return
-    val asleep by screen.asleep.collectAsState()
-    ChatStrip(
-        modifier = modifier,
-        onClick = onOpen,
-        onClickLabel = Strings.chatViewAgentDisplay(),
-    ) {
-        // 缩略图上下各多留 3dp，离条的上下边 6dp
-        LiveScreen(
-            screen = screen,
-            rate = FrameRate.Thumbnail,
-            dim = asleep,
-            modifier =
-                Modifier.padding(vertical = 3.dp)
-                    .height(40.dp)
-                    .aspectRatio(screen.width / screen.height.toFloat())
-                    .clip(SquircleShape(ZetaCorner.Micro)),
-        )
-        Spacer(Modifier.width(10.dp))
-        ChatStripStatusLines(
-            tone = if (asleep) StatusTone.Neutral else StatusTone.Running,
-            status = if (asleep) Strings.chatAgentDisplayAsleep() else Strings.chatAgentDisplay(),
-            detail = AnnotatedString(phone.agentDisplayApp ?: Strings.chatNoAppOpen()),
-            modifier = Modifier.weight(1f),
-        )
-        // 两个图标键同色：颜色只给状态（前面的圆点），不给操作
-        ChatStripAction(MiuixSymbolIcons.ExpandMore1, Strings.chatMoveToMain()) {
-            phone.moveToMainByUser()
-        }
-        ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatCloseAgentDisplay()) {
-            phone.closeAgentDisplayByUser()
-        }
-    }
-}
 
 /**
  * 全屏查看后台屏幕的实时画面（只能看）。开着时后台屏幕保持醒着（在休眠就唤醒，关掉后睡回去）。后台屏幕没了自动关闭。 是一个全屏的黑底窗口，像看图那样，不随深浅色变；Miuix
@@ -218,20 +167,17 @@ private fun AgentDisplayTopBar(
     }
 }
 
-/** 后台屏幕的实时画面；在屏上的时候才登记要帧，离开就停。[keepAwake]：看的期间让它醒着。[dim]：调暗（休眠时）。 */
+/** 后台屏幕的实时画面；在屏上的时候才登记要帧，离开就停。[keepAwake]：看的期间让它醒着。 */
 @Composable
 private fun LiveScreen(
     screen: VirtualScreen,
     rate: FrameRate,
     modifier: Modifier = Modifier,
     keepAwake: Boolean = false,
-    dim: Boolean = false,
 ) {
     LiveFrames(screen, rate, keepAwake)
     val frame by screen.frames.collectAsState()
     Canvas(modifier.background(Color.Black)) {
-        frame?.let {
-            drawFrame(it, Rect(Offset.Zero, size), alpha = if (dim) AsleepFrameAlpha else 1f)
-        }
+        frame?.let { drawFrame(it, Rect(Offset.Zero, size)) }
     }
 }

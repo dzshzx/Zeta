@@ -293,4 +293,69 @@ class ChatFlowStateTest {
         delete.kind = RewindConfirmKind.Delete(DeleteScope.ConversationOnly)
         assertEquals(RewindResolution.DeleteConversation(restoreCode = false), delete.resolve())
     }
+
+    @Test
+    fun visibleOverlaySuppressesStatusSheetAndAgentDisplayViewerWhenPromptOpenOrPaneOpen() {
+        val state = ChatFlowState()
+        val req = prompt("req-1")
+
+        state.openStatusSheet(StatusSheetTab.Todos)
+        assertEquals(
+            ChatOverlay.StatusSheet(StatusSheetTab.Todos),
+            state.visibleOverlay(usable = true, hasItems = true, mcpAvailable = true),
+        )
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(
+                usable = true,
+                hasItems = true,
+                mcpAvailable = true,
+                paneOpen = true,
+            ),
+        )
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(
+                usable = true,
+                hasItems = true,
+                mcpAvailable = true,
+                pending = req,
+            ),
+        )
+        state.minimizePrompt(req)
+        assertEquals(
+            ChatOverlay.StatusSheet(StatusSheetTab.Todos),
+            state.visibleOverlay(
+                usable = true,
+                hasItems = true,
+                mcpAvailable = true,
+                pending = req,
+            ),
+        )
+
+        state.openAgentDisplayViewer()
+        val nextReq = prompt("req-2")
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(
+                usable = true,
+                hasItems = true,
+                mcpAvailable = true,
+                pending = nextReq,
+            ),
+        )
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(
+                usable = true,
+                hasItems = true,
+                mcpAvailable = true,
+                paneOpen = true,
+            ),
+        )
+        assertEquals(
+            ChatOverlay.AgentDisplayViewer,
+            state.visibleOverlay(usable = true, hasItems = true, mcpAvailable = true),
+        )
+    }
 }

@@ -103,7 +103,7 @@ func TestRuntimeFrameRates(t *testing.T) {
 	}
 
 	// 3. 权限等待：Busy=true + ToolRunning + Prompts 非空。
-	// chatStatus 转圈、侧栏旋转态与待批工具呼吸/计时均应停止，不再挂着任何待画帧。
+	// 流尾状态行转圈、侧栏旋转态与待批工具呼吸/计时均应停止，不再挂着任何待画帧。
 	pushState(`"busy":true,"status":"等待确认","prompts":[{"request_id":"req1","kind":"permission","tool":"Bash","detail":"go test ./..."}]`)
 	d.PushActivity(host.ID, map[string]hostlink.Activity{"s1": {State: "waiting"}})
 	tt.Frame()

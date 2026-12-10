@@ -114,10 +114,12 @@ class AgyBoostTest : ShotTest() {
         }
         awaitCore { runtime.conversations.current.tasks.list.any { it.running } }
         show(runtime)
-        compose.onNodeWithText(Strings.tasksStripRunning(1)).assertExists()
-        compose
-            .onNodeWithText("Zeta Boost Adapter · Layer 0 Coding Worker · Run unit tests")
-            .assertExists()
+        compose.onNodeWithText(Strings.chatLaneAgents(1)).assertExists()
+        compose.onNodeWithText(Strings.chatLaneAgents(1)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Zeta Boost Adapter").assertExists()
+        compose.onNodeWithText(Strings.tasksKindAgentType("DeepCoder")).assertExists()
+        compose.onNodeWithText(Strings.tasksStateRunning()).assertExists()
 
         transport.pushChat(conv, full = false, harness = Harnesses.AGY) {
             put("title", "Boost Calc Fix")
@@ -126,8 +128,8 @@ class AgyBoostTest : ShotTest() {
         }
         awaitCore { runtime.conversations.current.tasks.list.none { it.running } }
         compose.waitForIdle()
-        compose.onAllNodesWithText(Strings.tasksStripRunning(1)).assertCountEquals(0)
-        compose.onAllNodesWithText("Layer 0 Coding Worker", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText(Strings.chatLaneAgents(1)).assertCountEquals(0)
+        compose.onAllNodesWithText("Zeta Boost Adapter").assertCountEquals(0)
     }
 
     /** 权限模式菜单里点「逐项确认」：发给中枢的是 default，中枢推回来以后按钮上写着「权限模式：逐项确认」。 */

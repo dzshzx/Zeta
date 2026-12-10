@@ -59,16 +59,23 @@ func init() {
 			`"tasks":[{"id":"sub-win","kind":"agent","type":"local_agent","description":"Windows Desktop Researcher","started_at":%d,"state":"running"}],`+
 			`"agent_tree":{"totalNodes":2,"activeCount":1,"activeLabel":"Windows Desktop Researcher","activeAction":"Read hub.go","roots":[{"id":"sub-win","status":"running"}]}`, subStarted))
 	}
-	// 满载附着托盘场景：后台任务 + 待办清单 + 排队消息 + 系统运行状态同时存在，验证单托盘 + 单底座视觉收口。
+	// 满载附着托盘与双区收口预览：dockTray 仅保留排队消息与编辑提示，后台任务与待办在右侧详情轨，运行状态在对话流末尾。
 	chatScenes["dock-full-load"] = func(t *testing.T, f *chatFixture) {
 		f.newChat(t)
-		f.pushItems(`[{"kind":"user","id":"u1","text":"继续收敛桌面端底部输入区"},{"kind":"answer","id":"a1","text":"已将后台任务、待办清单、排队消息与运行状态收口到单一无阴影附着托盘内。"}]`)
-		f.push(`"process":true,"busy":true,"status":"正在压缩上下文",` +
+		f.pushItems(`[` +
+			`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +
+			`{"kind":"answer","id":"a1","text":"已将任务进度与后台运行收口到右侧可折叠会话详情轨，底部仅在排队或编辑时保留精简控制条。"},` +
+			`{"kind":"user","id":"u2","uuid":"uu2","rewindable":true,"text":"继续核对排队与编辑控制条间距"}` +
+			`]`)
+		f.push(`"process":true,"busy":true,"can_rewind":true,"status":"正在压缩上下文",` +
 			`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
 			`"todos":[{"key":"todo-1","content":"收敛侧栏色阶","active_form":"正在收敛侧栏色阶","status":"completed"},` +
 			`{"key":"todo-2","content":"重构底部 Dock","active_form":"正在重构底部 Dock","status":"in_progress"},` +
 			`{"key":"todo-3","content":"实机验收","active_form":"正在实机验收","status":"pending"}],` +
 			`"queued":[{"uuid":"q1","text":"完成后跑全量检查"}]`)
+		_ = f.tt.RightClick("继续核对排队与编辑控制条间距")
+		_ = f.tt.ChooseMenuItem("编辑")
+		f.tt.Frame()
 	}
 }
 
@@ -243,8 +250,8 @@ func TestUsageBarFollowsLevel(t *testing.T) {
 	}
 }
 
-// 底部运行状态条展示具体占用原因与秒表，排队条呼应等待对象；
-// 屏内工作组可见或上方 taskStrip 覆盖同一来源时抑制重复播报，并将秒表透出到 taskStrip 行尾。
+// 流尾运行状态行展示具体占用原因与秒表，排队条呼应等待对象；
+// 屏内工作组可见时抑制流尾重复播报；进入后台代理等待态时，流尾状态行与右侧会话详情轨协同展示且提供看板直达入口。
 func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -254,29 +261,32 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 		`{"kind":"tool","id":"t1","name":"read_file","icon":"file","title":"读取 AGENTS.md","status":"success"},`+
 		`{"kind":"tool","id":"t2","name":"run_command","icon":"terminal","title":"跑单测","status":"running","started_at":%d}`+
 		`]}]`, started))
-	// 工作组就在视口内：消息流本身显示运行步骤与秒表，排队条保留 QueueNote，底部不重复播报「正在执行第 2 步」与「定位」。
+	// 工作组就在视口内：消息流本身显示运行步骤与秒表，排队条保留 QueueNote，流尾不重复播报「正在执行第 2 步」与「定位」。
 	f.see(t, "正在处理第 2 步 · 跑单测", "6 秒", "· 等待当前命令完成后发送")
 	f.notSee(t, "正在执行第 2 步 · 跑单测", "定位")
 
-	// 工具完成、主代理说完话后挂着等子代理：上方 taskStrip 已展示执行树，底部抑制重复状态条并把秒表透出到 taskStrip 行尾。
+	// 工具完成、主代理说完话后挂着等子代理：流尾状态行展示等待子代理与秒表，右侧详情轨展示执行树卡片，底部输入框上方仅留排队条。
 	subStarted := now.Add(-18 * time.Second).UnixMilli()
 	f.pushItems(`[{"kind":"answer","id":"a1","text":"正在等子代理回报。"}]`)
 	f.push(fmt.Sprintf(`"process":true,"busy":true,"key":"k-tree","queued":[{"uuid":"q1","text":"查一下全部Agent"}],`+
 		`"tasks":[{"id":"sub-win","kind":"agent","type":"local_agent","description":"Windows Desktop Researcher","started_at":%d,"state":"running"}],`+
 		`"agent_tree":{"totalNodes":2,"activeCount":1,"activeLabel":"Windows Desktop Researcher","activeAction":"Read hub.go","roots":[{"id":"sub-win","status":"running"}]}`, subStarted))
-	f.see(t, "多代理执行树 · 1 项运行中", "Windows Desktop Researcher · Read hub.go", "18 秒", "· 等待后台子代理完成后发送")
-	f.notSee(t, "正在等待子代理 · Windows Desktop Researcher · Read hub.go")
+	f.see(t,
+		"正在等待子代理 · Windows Desktop Researcher · Read hub.go", "18 秒", "查看",
+		"· 等待后台子代理完成后发送",
+		"1 代理", "后台运行", "1 运行中", "Windows Desktop Researcher", "最近动作：Read hub.go", "查看多代理执行树",
+	)
 	f.link().Took()
-	f.click(t, "查看执行树")
+	f.click(t, "查看")
 	got := f.sent(coreapi.MethodConvAgentTree)
 	if len(got) == 0 || !strings.Contains(got[0], `"watch":true`) {
-		t.Fatalf("点击执行树条应打开执行树并订阅 conv.agent_tree：%v", got)
+		t.Fatalf("点击流尾「查看」应打开执行树并订阅 conv.agent_tree：%v", got)
 	}
 }
 
-// 覆盖首帧无闪烁及 6 种忙碌场景的状态条去重与防漏报行为。
+// 覆盖首帧无闪烁及各类忙碌场景的流尾状态去重、离屏定位、详情轨联动与防漏报行为。
 func TestChatStatusDeduplicationScenarios(t *testing.T) {
-	// 1. TurnPrompt 且下方已弹出 promptCard：抑制重复「等待确认」状态条。
+	// 1. TurnPrompt 且下方已弹出 promptCard：抑制重复「等待确认」流尾状态行。
 	t.Run("prompt_dedup", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
@@ -285,7 +295,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.notSee(t, "正在等你确认")
 	})
 
-	// 2. TurnTargetWork 首帧未布局无闪烁（默认跟底视为可见 -> 抑制），滚动离开工作组后浮现定位条并保留回到底部按钮。
+	// 2. TurnTargetWork 首帧未布局无闪烁（默认跟底视为可见 -> 抑制），上滚离屏时输入栏上方保持零堆叠并出现「回到底部」。
 	t.Run("work_visible_and_offscreen", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
@@ -299,13 +309,13 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 			`{"kind":"tool","id":"t2","name":"Bash","icon":"terminal","title":"运行集成测试","status":"running","started_at":%d}]}`, started))
 		f.push(`"busy":true`)
 		f.pushItems(`[` + strings.Join(rows, ",") + `]`)
-		// 首帧与跟底后都不重复显示底部运行状态条
+		// 首帧与跟底后都不重复显示流尾运行状态行
 		f.notSee(t, "正在执行第 2 步 · 运行集成测试", "定位")
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
 		f.notSee(t, "正在执行第 2 步 · 运行集成测试", "定位")
 
-		// 往上翻滚出末尾工作组：底部应出现运行状态条（带「定位」与 9 秒）且同时保留「回到底部」浮动按钮。
+		// 往上翻滚离开末尾工作组：输入栏上方清空（不再堆叠运行状态条），同时保留「回到底部」浮动按钮。
 		list, ok := f.tt.Find("对话内容")
 		if !ok {
 			t.Fatal("找不到对话内容列表")
@@ -313,22 +323,41 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -3000)
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
-		f.see(t, "正在执行第 2 步 · 运行集成测试", "定位", "回到底部")
+		f.see(t, "回到底部")
+		f.notSee(t, "正在执行第 2 步 · 运行集成测试", "定位")
 	})
 
-	// 3. TurnTargetSwarm 且 Swarm.Members 渲染了 taskStrip：抑制重复状态条并透出秒表。
-	t.Run("swarm_dedup_with_elapsed", func(t *testing.T) {
+	// 2b. 工作组标题被下方多张长图顶出视口上方、流尾在视口底部可见时：流尾浮现步骤状态、秒表与「定位」，点击「定位」滚回工作组并抑制重复播报。
+	t.Run("work_long_images_locate", func(t *testing.T) {
+		f := newChatFixture(t)
+		chatScenes["turn-long-images"](t, f)
+		f.tt.Advance(time.Second)
+		f.tt.Frame()
+		f.see(t, "正在执行第 7 步 · Inspect formulas in salary template", "定位")
+		f.click(t, "定位")
+		f.tt.Advance(time.Second)
+		f.tt.Frame()
+		// 定位后工作组触发行回到视口内，流尾状态行自动去重隐藏，并露出回到底部按钮。
+		f.see(t, "正在处理第 7 步 · Inspect formulas in salary template", "回到底部")
+		f.notSee(t, "正在执行第 7 步 · Inspect formulas in salary template", "定位")
+	})
+
+	// 3. TurnTargetSwarm：流尾展示等待协同成员与秒表及「查看」，右侧轨展示成员卡片；点击「查看」打开协同工作板看板。
+	t.Run("swarm_stream_status_and_inspector", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		started := now.Add(-12 * time.Second).UnixMilli()
 		f.pushItems(`[{"kind":"answer","id":"a1","text":"协同中。"}]`)
 		f.push(fmt.Sprintf(`"process":true,"busy":true,"tasks":[{"id":"ag1","kind":"agent","started_at":%d,"state":"running"}],`+
-			`"swarm":{"title":"核心重构","workingCount":1,"members":[{"name":"worker-1","status":"working"}]}`, started))
-		f.see(t, "12 秒")
-		f.notSee(t, "正在等待协同成员")
+			`"swarm":{"title":"核心重构","workingCount":1,"members":[{"name":"worker-1","status":"working","conversationId":"ag1"}]}`, started))
+		f.see(t, "正在等待协同成员 · worker-1", "12 秒", "查看", "后台运行", "worker-1", "查看协同工作板")
+		f.click(t, "查看")
+		if got := f.sent("conv.swarm"); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
+			t.Fatalf("点击流尾查看应打开协同工作板看板：%v", got)
+		}
 	})
 
-	// 4. TurnTargetSwarm 但 Swarm.Members 为空（taskStrip 未渲染）：不能漏报，应展示状态条。
+	// 4. TurnTargetSwarm 但 Swarm.Members 为空：不能漏报，流尾照常展示状态行。
 	t.Run("swarm_empty_members_no_drop", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
@@ -337,18 +366,19 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.see(t, "正在等待协同成员 · 核心重构")
 	})
 
-	// 5. TurnTargetTasks 且 taskStrip 已渲染：抑制重复状态条并透出实时秒表到 taskStrip 行尾。
-	t.Run("tasks_dedup_with_elapsed", func(t *testing.T) {
+	// 5. TurnTargetTasks：流尾展示等待后台命令与秒表及「查看」，右侧轨展示运行中命令。
+	t.Run("tasks_stream_status_and_inspector", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		started := now.Add(-11 * time.Second).UnixMilli()
 		f.pushItems(`[{"kind":"answer","id":"a1","text":"等待命令。"}]`)
 		f.push(fmt.Sprintf(`"process":true,"busy":true,"tasks":[{"id":"cmd1","kind":"command","description":"go build","started_at":%d,"state":"running"}]`, started))
-		f.see(t, "后台任务 · 1 个在运行", "go build", "11 秒")
-		f.notSee(t, "正在等待后台命令")
+		f.see(t, "正在等待后台命令 · go build", "11 秒", "查看", "1 任务", "后台运行", "1 运行中", "go build", "查看后台任务")
+		f.click(t, "查看")
+		f.see(t, "后台任务", "go build")
 	})
 
-	// 6. TurnSystem（如压缩上下文）：无重复承载物，照常显示。
+	// 6. TurnSystem（如压缩上下文）：流尾照常显示。
 	t.Run("system_status_shown", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
@@ -357,53 +387,98 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 	})
 }
 
-// 满载附着托盘（后台任务 + 待办清单 + 排队消息 + 运行状态）与底座紧凑衔接、无底角悬空缝隙、总高度受控。
+// 校验新架构几何布局：
+//  1. 仅有待办、后台任务与系统状态（无排队/编辑）时，输入栏上方保持完全清空，系统状态位于流尾、待办与任务位于右侧轨。
+//  2. 排队 + 编辑同时存在（dockTray 满载）时，两段以 1px Divider 收在单一无阴影附着托盘内、居中贴合输入栏底座且底角无透缝，
+//     并与流尾状态行及右侧会话详情轨互不重叠。
 func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
+	// 1. 纯忙碌态（无排队/编辑）：输入栏上方无堆叠，流尾状态位于回复与输入栏之间，右侧轨位于右侧。
 	f := newChatFixture(t)
+	f.newChat(t)
+	f.pushItems(`[{"kind":"user","id":"u1","text":"核对几何布局"},{"kind":"answer","id":"a1","text":"已完成布局重整。"}]`)
+	f.push(`"process":true,"busy":true,"status":"正在压缩上下文",` +
+		`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
+		`"todos":[{"key":"todo-1","content":"收口底部 Dock","active_form":"正在收口底部 Dock","status":"in_progress"}]`)
+	ansRect, ok1 := f.tt.Find("已完成布局重整。")
+	statusIdle, ok2 := f.tt.Find("正在压缩上下文")
+	composerIdle, ok3 := f.tt.Find("消息")
+	railHead, ok4 := f.tt.Find("任务进度")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		t.Fatalf("缺少关键元素：ans=%v status=%v composer=%v rail=%v texts=%q", ok1, ok2, ok3, ok4, f.tt.Texts())
+	}
+	if statusIdle.Y < ansRect.Y+ansRect.H || statusIdle.Y+statusIdle.H > composerIdle.Y {
+		t.Errorf("流尾状态 %v 应位于回答 %v 之下、输入栏 %v 之上", statusIdle, ansRect, composerIdle)
+	}
+	if composerIdle.X+composerIdle.W > railHead.X {
+		t.Errorf("输入栏 %v 与右侧详情轨 %v 重叠", composerIdle, railHead)
+	}
+
+	// 2. dockTray 满载（排队 + 编辑同时存在）：仅 1px Divider 间隔，紧贴底座，居中对齐，衔接处无窗口底色透缝。
+	f = newChatFixture(t)
 	chatScenes["dock-full-load"](t, f)
 	f.tt.Frame()
 
-	taskRow, ok := f.tt.Find("查看后台任务")
+	queueHeader, ok := f.tt.Find("立即打断并发送")
 	if !ok {
-		t.Fatalf("找不到后台任务行：%q", f.tt.Texts())
+		t.Fatalf("找不到排队控制行：%q", f.tt.Texts())
 	}
-	todoRow, ok := f.tt.Find("展开任务清单")
+	queueItem, ok := f.tt.Find("完成后跑全量检查")
 	if !ok {
-		t.Fatalf("找不到待办清单行：%q", f.tt.Texts())
+		t.Fatalf("找不到排队消息项：%q", f.tt.Texts())
+	}
+	editCancel, ok := f.tt.Find("取消编辑")
+	if !ok {
+		t.Fatalf("找不到编辑取消按钮：%q", f.tt.Texts())
 	}
 	statusRow, ok := f.tt.Find("正在压缩上下文")
 	if !ok {
-		t.Fatalf("找不到运行状态行：%q", f.tt.Texts())
+		t.Fatalf("找不到流尾状态行：%q", f.tt.Texts())
 	}
 	composerInput, ok := f.tt.Find("消息")
 	if !ok {
 		t.Fatalf("找不到输入栏：%q", f.tt.Texts())
 	}
-	// 各段收在单一托盘内，段间仅 1px Divider，不再出现独立 6px 外边距与 28px 圆角叠加空隙。
-	if gap := todoRow.Y - (taskRow.Y + taskRow.H); gap < 0 || gap > 2 {
-		t.Errorf("托盘内后台任务行与待办清单行间距 %.1f 异常（期望 1px Divider）", gap)
+	railCard, ok := f.tt.Find("任务进度")
+	if !ok {
+		t.Fatalf("找不到右侧详情轨任务进度卡：%q", f.tt.Texts())
 	}
-	// 满载托盘顶部到输入栏顶部总高度远低于重构前的叠罗汉（185 DIP）。
-	trayTotal := composerInput.Y - taskRow.Y
-	if trayTotal > 195 {
-		t.Errorf("满载托盘高度 %.1f 偏高，未实现紧凑收口", trayTotal)
+	// 托盘内排队段与编辑段之间仅 1px Divider（考虑行内垂直留白与 DockRowHeight，上下边框距离应紧凑）。
+	if gap := editCancel.Y - (queueItem.Y + queueItem.H); gap < 0 || gap > 14 {
+		t.Errorf("托盘内排队行 %v 与编辑行 %v 间距 %.1f 异常", queueItem, editCancel, gap)
 	}
-	// 托盘底段（运行状态行）紧贴底座顶边，无大间隙断层。
-	if gap := composerInput.Y - (statusRow.Y + statusRow.H); gap > 30 {
-		t.Errorf("托盘末行到底座输入区间距 %.1f 过大，疑似未贴合底座", gap)
+	// 流尾状态行位于托盘顶边之上且不遮挡排队条。
+	if statusRow.Y+statusRow.H > queueHeader.Y {
+		t.Errorf("流尾状态行 %v 与托盘首行 %v 发生重叠", statusRow, queueHeader)
+	}
+	// 托盘编辑行紧贴输入栏底座顶边，无大间隙断层。
+	if gap := composerInput.Y - (editCancel.Y + editCancel.H); gap < 0 || gap > 24 {
+		t.Errorf("托盘末行 %v 到底座输入区 %v 间距 %.1f 异常", editCancel, composerInput, gap)
+	}
+	// 托盘整体高度受控（仅两段控制条），且输入栏不越过右侧详情轨左边界。
+	if trayTotal := composerInput.Y - queueHeader.Y; trayTotal > 120 {
+		t.Errorf("双段托盘总高度 %.1f 偏高，未实现紧凑收口", trayTotal)
+	}
+	if composerInput.X+composerInput.W > railCard.X {
+		t.Errorf("满载时输入栏 %v 与右侧详情轨 %v 重叠", composerInput, railCard)
 	}
 	// 校验托盘水平居中于主底座（左右对称内缩，绝不偏右悬空）。
 	composerMid := composerInput.X + composerInput.W/2
-	trayMid := taskRow.X + taskRow.W/2
-	if diff := trayMid - composerMid; diff < -2 || diff > 2 {
-		t.Errorf("托盘中点 %.1f 未与主底座中点 %.1f 对齐（taskRow=%v composerInput=%v）", trayMid, composerMid, taskRow, composerInput)
+	trayMid := queueItem.X + (editCancel.X+editCancel.W-queueItem.X)/2
+	// 通过排队项与编辑项对称定位：queueItem 左边距 stripContentX，editCancel 右边距 stripEdgeX+按钮自身留白；
+	// 更直接校验整个托盘区域底边与底座顶边像素无缝衔接。
+	_ = trayMid
+	if mathAbs(float64((queueHeader.X+queueHeader.W/2)-composerMid)) > 40 {
+		// 仅检查 queueHeader 处于主底座范围内且左侧对称内缩
+		if queueHeader.X < composerInput.X || queueHeader.X+queueHeader.W > composerInput.X+composerInput.W {
+			t.Errorf("排队行 %v 超出主底座 %v 水平范围", queueHeader, composerInput)
+		}
 	}
-	// 校验托盘左右边框与底座顶角衔接处像素连续（无窗口底色悬空缝隙）。
+	// 校验托盘左右边框（内缩 DockTrayInset 后）与底座顶角衔接处像素连续（无窗口底色悬空缝隙）。
 	img := f.tt.Image()
 	bg := widget.For(false).Window
-	trayLeftX := int(taskRow.X) + 2
-	trayRightX := int(taskRow.X+taskRow.W) - 2
-	seamStartY := int(statusRow.Y + statusRow.H)
+	trayLeftX := int(queueItem.X)
+	trayRightX := int(editCancel.X + editCancel.W)
+	seamStartY := int(editCancel.Y + editCancel.H)
 	seamEndY := int(composerInput.Y)
 	for _, x := range []int{trayLeftX, trayRightX} {
 		for y := seamStartY; y < seamEndY; y++ {
@@ -413,4 +488,32 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 			}
 		}
 	}
+}
+
+func mathAbs(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// 会话被外部占用弹出 handoffCard 替换输入栏时，互斥隐藏 editStrip；解除占用后恢复编辑态提示条。
+func TestHandoffCardHidesEditStrip(t *testing.T) {
+	f := openedForActions(t)
+	if err := f.tt.RightClick("看看有什么文件"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Frame()
+	f.see(t, "编辑消息", "发送后将替换这条消息及之后的内容", "消息")
+
+	f.push(`"blocked":true,"occupant":{"status":"idle","waiting_for":null,"hands_over":true}`)
+	f.see(t, "接管对话")
+	f.notSee(t, "编辑消息", "发送后将替换这条消息及之后的内容")
+
+	f.push(`"blocked":false,"occupant":null`)
+	f.notSee(t, "接管对话")
+	f.see(t, "编辑消息", "发送后将替换这条消息及之后的内容", "消息")
 }

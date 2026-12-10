@@ -19,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -59,6 +60,12 @@ func (f *chatFixture) replay(name string) {
 // push 推一行 conv.state 的变化（fields 是 JSON 对象里的各项，不带大括号）。
 func (f *chatFixture) push(fields string) {
 	f.link().Push(`{"type":"conv.state","conv":"w1",` + fields + `}`)
+	f.tt.Frame()
+}
+
+// pushItems 推一份整份的条目。
+func (f *chatFixture) pushItems(list string) {
+	f.link().Push(uitest.ToolLooks(`{"type":"conv.items","conv":"w1","full":true,"items":` + list + `}`))
 	f.tt.Frame()
 }
 

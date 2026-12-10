@@ -569,10 +569,6 @@
       }
     }
   },
-  "chatTodoCollapse": "收起任务清单",
-  "@chatTodoCollapse": {
-    "description": "任务清单条的点按说明（读屏）。"
-  },
   "chatTodoExpand": "展开任务清单",
   "@chatTodoExpand": {
     "description": "任务清单条的点按说明（读屏）。"
@@ -591,10 +587,6 @@
         "type": "String"
       }
     }
-  },
-  "chatTodoDismiss": "关闭任务清单",
-  "@chatTodoDismiss": {
-    "description": "任务清单条右边的关闭按钮（读屏说明）。"
   },
   "chatSteerNow": "立即打断并发送",
   "@chatSteerNow": {
@@ -642,10 +634,6 @@
   "chatRecallToInput": "撤回到输入框",
   "@chatRecallToInput": {
     "description": "排队消息的点按说明（读屏）：放回输入框里改。"
-  },
-  "chatViewAgentDisplay": "查看后台屏幕",
-  "@chatViewAgentDisplay": {
-    "description": "聊天页后台屏幕条的点按说明（读屏）。"
   },
   "chatAgentDisplay": "后台屏幕",
   "@chatAgentDisplay": {
@@ -2005,19 +1993,6 @@
   "tasksOutputEmpty": "（暂无输出）",
   "@tasksOutputEmpty": {
     "description": "任务还没有输出时。"
-  },
-  "tasksOpen": "查看后台任务",
-  "@tasksOpen": {
-    "description": "聊天页后台任务条的无障碍点击说明。"
-  },
-  "tasksStripRunning": "后台任务 · {count} 个运行中",
-  "@tasksStripRunning": {
-    "description": "聊天页输入框上方后台任务条的第一行。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
   },
   "tasksEntryConversations": "{count} 个对话",
   "@tasksEntryConversations": {
@@ -12938,31 +12913,6 @@
   "@tasksAgentTreeTitle": {
     "description": "后台任务页与执行树看板默认标题。"
   },
-  "tasksStripCoexistRunning": "{count} 项运行中 · 含{sources}",
-  "@tasksStripCoexistRunning": {
-    "description": "聊天页任务条多来源共存且有活跃任务时的归并标题。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "sources": {
-        "type": "String"
-      }
-    }
-  },
-  "tasksStripCoexistIdle": "后台运行 · 含{sources}",
-  "@tasksStripCoexistIdle": {
-    "description": "聊天页任务条多来源共存且当前无运行中任务时的归并标题。",
-    "placeholders": {
-      "sources": {
-        "type": "String"
-      }
-    }
-  },
-  "tasksStripSourceJoin": "与",
-  "@tasksStripSourceJoin": {
-    "description": "聊天页多来源共存标题里连接两个来源名称的连词。"
-  },
   "tasksEntryAgentTree": "{count} 个执行树",
   "@tasksEntryAgentTree": {
     "description": "侧栏后台运行入口里多代理执行树的个数。",
@@ -13053,5 +13003,73 @@
   "agentTreeStatusKilled": "已终止",
   "@agentTreeStatusKilled": {
     "description": "子代理通用状态：已终止。"
+  },
+  "chatLaneAgents": "代理 {count}",
+  "@chatLaneAgents": {
+    "description": "输入栏上方双胶囊泳道左侧蓝色代理胶囊的简短计数文案。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatLaneBackground": "后台 {count}",
+  "@chatLaneBackground": {
+    "description": "输入栏上方双胶囊泳道左侧蓝色后台任务或后台屏幕胶囊的简短计数文案。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatLaneAgentsA11y": "查看后台与多代理，当前为{label}",
+  "@chatLaneAgentsA11y": {
+    "description": "输入栏上方双胶囊泳道左侧代理与后台胶囊的读屏说明。",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStatusTabTodos": "待办清单 · {current}/{total}",
+  "@chatStatusTabTodos": {
+    "description": "统一状态抽屉顶部第一个页签标题：待办清单与当前进度。",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStatusTabAgents": "后台与多代理 · {count}",
+  "@chatStatusTabAgents": {
+    "description": "统一状态抽屉顶部第二个页签标题：后台任务与多代理计数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStatusOpenAgentTree": "进入多代理执行树看板",
+  "@chatStatusOpenAgentTree": {
+    "description": "统一状态抽屉底部跳转行：进入多代理执行树看板。"
+  },
+  "chatStatusOpenSwarm": "进入协同工作板",
+  "@chatStatusOpenSwarm": {
+    "description": "统一状态抽屉底部或列表跳转行：进入协同工作板。"
+  },
+  "chatStatusOpenTasks": "进入后台任务面板",
+  "@chatStatusOpenTasks": {
+    "description": "统一状态抽屉底部或列表跳转行：进入后台任务面板。"
+  },
+  "chatStatusTodoInProgress": "进行中",
+  "@chatStatusTodoInProgress": {
+    "description": "统一状态抽屉里当前正在执行的待办项行尾状态标签。"
+  },
+  "chatStatusVirtualScreenOpen": "查看画面",
+  "@chatStatusVirtualScreenOpen": {
+    "description": "统一状态抽屉里后台虚拟屏行打开全屏查看器的操作胶囊。"
   }
 }

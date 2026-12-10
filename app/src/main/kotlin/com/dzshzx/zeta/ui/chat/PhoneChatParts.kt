@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.CameraPhotos
-import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.PickedFile
@@ -35,7 +34,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 
-// 手机上聊天页的本地能力组件：本机 Debian 用不了时的说明、输入栏上方的后台屏幕条、系统附件选择器与相机。
+// 手机上聊天页的本地能力组件：本机 Debian 用不了时的说明、系统附件选择器与相机。
 
 /** 附件菜单里“图片”“拍照”“文件”的系统选择器与相机入口。 */
 internal class AttachmentPickers(
@@ -123,21 +122,6 @@ internal fun PhoneUnavailable(
                 onOpenSettings,
             )
     }
-}
-
-/** 后台屏幕条：顶部胶囊正显示这个对话时，后台屏幕在胶囊里看和接管，这里不再重复一条。 */
-@Composable
-internal fun AgentDisplayRow(conversation: Conversation, modifier: Modifier) {
-    val alerts = LocalPlatform.current.alerts
-    var viewingScreen by remember { mutableStateOf(false) }
-    if (alerts.overlayFocus !== conversation.overlay) {
-        AgentDisplayStrip(
-            phone = conversation.phone,
-            onOpen = { viewingScreen = true },
-            modifier = modifier,
-        )
-    }
-    if (viewingScreen) AgentDisplayViewer(conversation.phone) { viewingScreen = false }
 }
 
 /** 没有 root 时的说明：去 root 管理器授权后重新检查，或连远程设备。 */

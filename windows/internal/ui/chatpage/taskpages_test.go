@@ -29,10 +29,10 @@ func (f *chatFixture) pushOutput(task, fields string) {
 func TestBackgroundTasksPage(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.notSee(t, "后台任务 · 1 个在运行")
+	f.notSee(t, "1 运行中", "后台运行")
 	f.push(twoTasks)
-	// 输入栏上方的任务条：几个在运行，第二行是在跑的那个在做什么（结束了的子代理不算）
-	f.see(t, "后台任务 · 1 个在运行", "监听构建日志")
+	// 顶栏胶囊与右侧详情轨只展示在跑的任务（结束了的子代理不算），不把已完成任务推上详情轨运行列表。
+	f.see(t, "1 任务", "后台运行", "1 运行中", "监听构建日志", "查看后台任务")
 	f.notSee(t, "查找读配置的地方")
 	f.click(t, "查看后台任务")
 	f.see(t, "后台任务", "监听构建日志", "后台命令 · 已运行 2 分 05 秒", "查找读配置的地方", "子代理 · Explore · 已完成 · 用时 6 秒")
@@ -212,9 +212,9 @@ func TestBackUnwatchesWhenNoPageBelowWatches(t *testing.T) {
 	}
 }
 
-func TestTaskStripShowsLiveProgress(t *testing.T) {
+func TestInspectorShowsLiveTaskProgress(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"Zeta Boost\nAdapter","agent_type":"DeepCoder","tool_use_id":"call_1","started_at":` + ms(now) + `,"state":"running","progress":"Layer 0 Coding Worker\nRun unit tests","running":true,"readable":false}]`)
-	f.see(t, "后台任务 · 1 个在运行", "Zeta Boost Adapter · Layer 0 Coding Worker Run unit tests")
+	f.see(t, "1 代理", "后台运行", "1 运行中", "Zeta Boost Adapter", "Layer 0 Coding Worker Run unit tests", "查看后台任务")
 }
