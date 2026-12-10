@@ -2,7 +2,6 @@ package sessions
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -212,7 +211,13 @@ func CmdSessionStartWithStderr(e *harness.Env, o *fsutil.Emitter, in io.Reader, 
 func registerSessionAccount(home string, target harness.SessionStartInfo, now time.Time) error {
 	tool := acctrpc.NormalizeTool(target.Harness)
 	name, accountID, isTarget := acctrpc.CurrentSessionAccount(home, tool)
-	name = cmp.Or(name, tool)
+	if name == "" {
+		// 有明确账号标识却未命中已知槽位时说明默认槽位已被其他账号占用，不强行回退默认槽位。
+		if accountID != "" {
+			return nil
+		}
+		name = tool
+	}
 	return acctlog.AppendSession(acctlog.DataDir(home), acctlog.SessionEntry{
 		Tool:      tool,
 		SessionID: target.ID,

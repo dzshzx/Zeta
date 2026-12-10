@@ -242,7 +242,9 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 	writeJSONL(t, filepath.Join(a.Args.SwitchStateDir, "accounts.json"), obj{"claude": "uuid-1", "work": "uuid-w"})
 	writeJSONL(t, filepath.Join(c.Args.SwitchStateDir, "accounts.json"), obj{"claude": "uuid-2"})
 	data, _ = syncMessage(t, a, map[string]int64{})
-	if _, _, err := readMessage(c, newFrameReader(data)); err == nil || !strings.Contains(err.Error(), "账号 claude 在两台机器上") {
+	if _, _, err := readMessage(c, newFrameReader(data)); err == nil ||
+		!strings.Contains(err.Error(), "账号 claude 在两台机器上") ||
+		!strings.Contains(err.Error(), "uuid-2") || !strings.Contains(err.Error(), "uuid-1") {
 		t.Errorf("账号编号不同: err = %v", err)
 	}
 	if n := count(t, c, "events", ""); n != 0 {

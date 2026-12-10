@@ -1219,3 +1219,22 @@ func TestSwitchDoesNotLeakNewAccountKeys(t *testing.T) {
 		e.same(restored[k], want, "切回 claude 后的键 "+k)
 	}
 }
+
+func TestResolveAccountName(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.write(filepath.Join(e.state, "accounts.json"), obj{"claude": "uuid-a", "claude-b": "uuid-b"})
+
+	if got := ResolveAccountName(e.home, "claude", "uuid-a"); got != "claude" {
+		t.Errorf("匹配当前槽位 = %q, want claude", got)
+	}
+	if got := ResolveAccountName(e.home, "claude", "uuid-b"); got != "claude-b" {
+		t.Errorf("按 UUID 纠正过期 current = %q, want claude-b", got)
+	}
+	if got := ResolveAccountName(e.home, "claude", "uuid-new"); got != "" {
+		t.Errorf("默认槽位已被占用时未归档新号 = %q, want empty", got)
+	}
+	if got := ResolveAccountName(e.home, "work", "uuid-new"); got != "work" {
+		t.Errorf("未绑定的新槽位 = %q, want work", got)
+	}
+}

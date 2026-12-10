@@ -408,6 +408,53 @@ func TestCodexCreatorAccountIDUsesSlotstoreShortHashAndSyncs(t *testing.T) {
 	}
 }
 
+func TestCodexCreatorAccountIDMapsKnownSlotAndAvoidsConflict(t *testing.T) {
+	ctx := newTestContext(t)
+	idA := slotstore.AccountKey("raw-codex-a", "")
+	idB := slotstore.AccountKey("raw-codex-b", "")
+	idUnknown := slotstore.AccountKey("raw-codex-unknown", "")
+
+	// 已知 codex -> idA，codex-b -> idB（时间晚于下方 rollout，用于验证无归属日志时的反查与防冲突）
+	if err := acctlog.AppendSwitch(ctx.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1797000000, Tool: acctlog.ToolCodex, Account: "codex", AccountID: idA, Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := acctlog.AppendSwitch(ctx.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1797000010, Tool: acctlog.ToolCodex, Account: "codex-b", AccountID: idB, Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 早于切换日志（无归属记录）的 rollout：
+	// 1) creator_account_id 属于已知 codex-b，应直接归入 codex:codex-b；
+	// 2) creator_account_id 是未归档新号且默认槽位 codex 已属于 idA，不得把冲突 ID 塞给 codex:codex。
+	writeRollout := func(sid, rawCreator string) {
+		p := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "01", "rollout-2026-12-01T10-00-00-"+sid+".jsonl")
+		writeFile(t, p, strings.Join([]string{
+			`{"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `","creator_account_id":"` + rawCreator + `","thread_source":"user"}}`,
+			`{"timestamp":"2026-12-01T10:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4"}}`,
+			`{"timestamp":"2026-12-01T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":0,"output_tokens":1000,"total_tokens":11000}}}}`,
+		}, "\n")+"\n")
+	}
+	writeRollout("66666666-6666-4666-8666-666666666661", "raw-codex-b")
+	writeRollout("66666666-6666-4666-8666-666666666662", "raw-codex-unknown")
+
+	if _, err := codexPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows := mustQuery(t, ctx, "SELECT source, account, COALESCE(account_id, '') AS account_id FROM events WHERE tool='codex' ORDER BY source")
+	if len(rows) != 2 {
+		t.Fatalf("期望 2 条事件，实际 %+v", rows)
+	}
+	if rows[0].Str("source") != "codex:codex" || rows[0].Str("account_id") != "" {
+		t.Fatalf("冲突未归档号不应把 %q 写入 codex:codex：%v", idUnknown, rows[0])
+	}
+	if rows[1].Str("source") != "codex:codex-b" || rows[1].Str("account_id") != idB {
+		t.Fatalf("已知 account_id 应反查归入 codex:codex-b：%v", rows[1])
+	}
+}
+
 func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 	ctx := newTestContext(t)
 	var resets int64 = 1_790_000_000

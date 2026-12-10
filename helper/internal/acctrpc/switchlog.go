@@ -38,6 +38,7 @@ func CurrentAccount(home, tool string) (name, accountID string, isTarget bool) {
 		isTarget = account.IsTarget(home, name)
 		if !isTarget {
 			accountID = claudeswitch.CurrentAccountID(home)
+			name = claudeswitch.ResolveAccountName(home, name, accountID)
 		}
 		return name, accountID, isTarget
 	}
@@ -56,6 +57,7 @@ func CurrentSessionAccount(home, tool string) (name, accountID string, isTarget 
 		isTarget = account.IsTarget(home, name)
 		if !isTarget {
 			accountID = claudeswitch.CurrentAccountIDForEnv(home)
+			name = claudeswitch.ResolveAccountNameForEnv(home, name, accountID)
 		}
 		return name, accountID, isTarget
 	}

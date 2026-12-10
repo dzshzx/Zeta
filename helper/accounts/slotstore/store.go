@@ -239,7 +239,8 @@ func (s *Store) CurrentAccount(home string) (name, accountID string, isRelay boo
 	return s.resolveAccountName(home, ds, ref), ref.key, false
 }
 
-// resolveAccountName 先检验 ds.Current 对应单个槽位，未命中时再回退扫描 slots/ 目录。
+// resolveAccountName 先检验 ds.Current 对应单个槽位，未命中时再回退扫描 slots/ 目录；
+// 若当前活跃账号未匹配到任何已归档槽位，且默认槽位已被其他账号占用，返回空串以避免同名异号污染。
 func (s *Store) resolveAccountName(home string, ds DiskState, activeRef slotRef) string {
 	if ValidAccountName(ds.Current) {
 		slotRef, info := s.inspectCredFile(s.SlotPath(home, ds.Current))
@@ -247,9 +248,17 @@ func (s *Store) resolveAccountName(home string, ds DiskState, activeRef slotRef)
 			return ds.Current
 		}
 	}
-	slots, _ := s.readSlots(home)
-	matched := matchSlot(activeRef.key, ds.Current, slots)
-	return cmp.Or(matched, s.spec.Builtin)
+	slots, ok := s.readSlots(home)
+	if !ok {
+		return ""
+	}
+	if matched := matchSlot(activeRef.key, ds.Current, slots); matched != "" {
+		return matched
+	}
+	if builtin, exists := slots[s.spec.Builtin]; exists && builtin.key != "" && builtin.key != activeRef.key {
+		return ""
+	}
+	return s.spec.Builtin
 }
 
 // LoadDiskState 读取 state.json；不存在或损坏时返回初始化好的空状态。

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -114,6 +115,51 @@ func CurrentAccountIDForEnv(home string) string {
 		}
 	}
 	return CurrentAccountID(home)
+}
+
+// ResolveAccountName 对照 accounts.json 校核 fallback 槽位与 accountID 的归属关系：
+// 若 accountID 已登记在某个已知槽位则返回该槽位名；若未命中但 fallback 已被另一账号占用，
+// 返回空串以避免未归档新号污染旧槽位。无 accountID 或无 accounts.json 时保持 fallback。
+func ResolveAccountName(home, fallback, accountID string) string {
+	if home == "" || accountID == "" {
+		return fallback
+	}
+	data, err := os.ReadFile(filepath.Join(home, account.StateDir, "accounts.json"))
+	if err != nil {
+		return fallback
+	}
+	var known map[string]string
+	if json.Unmarshal(data, &known) != nil || len(known) == 0 {
+		return fallback
+	}
+	if known[fallback] == accountID {
+		return fallback
+	}
+	var matched []string
+	for name, id := range known {
+		if id == accountID && account.Valid(name) {
+			matched = append(matched, name)
+		}
+	}
+	if len(matched) > 0 {
+		slices.Sort(matched)
+		return matched[0]
+	}
+	if existing := known[fallback]; existing != "" && existing != accountID {
+		return ""
+	}
+	return fallback
+}
+
+// ResolveAccountNameForEnv 在默认配置目录下按 accounts.json 校核槽位名；
+// 独立 CLAUDE_CONFIG_DIR 不参与默认配置目录的 accounts.json 映射，直接保留 fallback。
+func ResolveAccountNameForEnv(home, fallback, accountID string) string {
+	if raw := os.Getenv("CLAUDE_CONFIG_DIR"); raw != "" {
+		if account.ConfigDir(raw, home) != account.ConfigDir(filepath.Join(home, ".claude"), home) {
+			return fallback
+		}
+	}
+	return ResolveAccountName(home, fallback, accountID)
 }
 
 func readAccountUUID(path string) string {
