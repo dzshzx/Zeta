@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -41,8 +42,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /** 大字号和窄屏下各处文字不因固定高度或缺少省略号被裁切。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LargeFontNarrowLayoutTest : ComposeUiTest() {
     private val narrowWidth = 300.dp
 
@@ -233,7 +236,8 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        awaitNodes(hasContentDescription(Strings.chatDeviceLoadCpu(50)))
+        advanceUi()
 
         val screen = compose.onRoot().getBoundsInRoot()
         val stop = compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()

@@ -44,7 +44,7 @@ class MenuBackTest : ComposeUiTest() {
                 pageBacks++
             }
         compose.tap("更多选项")
-        settle(1000)
+        advanceUi(1000)
         assertEquals(1, placed("子项"))
         pressBack()
         assertEquals("返回键没有收起二级菜单", 0, placed("子项"))
@@ -76,15 +76,15 @@ class MenuBackTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("target").performTouchInput { longClick() }
-        settle(1000)
+        advanceUi(1000)
         assertEquals("长按后应弹出菜单", 1, placed("删除"))
 
         enabled = false
-        settle(1000)
+        advanceUi(1000)
         assertEquals("禁用后菜单应收起", 0, placed("删除"))
 
         enabled = true
-        settle(1000)
+        advanceUi(1000)
         assertEquals("重新启用后不应凭空弹出菜单", 0, placed("删除"))
     }
 
@@ -94,7 +94,7 @@ class MenuBackTest : ComposeUiTest() {
 
     private fun pressBack() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        settle(1000)
+        advanceUi(1000)
     }
 
     private fun openMenu(entries: List<MenuEntry>, onPageBack: () -> Unit): MenuState {
@@ -119,7 +119,7 @@ class MenuBackTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         menu.show = true
-        settle(1000)
+        advanceUi(1000)
         return menu
     }
 }

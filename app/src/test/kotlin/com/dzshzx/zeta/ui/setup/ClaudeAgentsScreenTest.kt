@@ -67,20 +67,20 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
 
         // 打开新建页并输入名称
         compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
-        settle(400)
+        advanceUi(400)
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("stale-agent")
-        settle(100)
+        advanceUi(100)
         assertTrue(
             compose.onAllNodesWithText("stale-agent").fetchSemanticsNodes().isNotEmpty(),
         )
 
         // 有未保存改动：按系统返回弹出确认框，点放弃触发关闭，并在退场动画尚未完成时立刻再次点「+」新建
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        settle(400)
+        advanceUi(400)
         compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
         compose.mainClock.advanceTimeBy(40)
         compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
-        settle(400)
+        advanceUi(400)
 
         assertTrue(
             "快关快开新建 Subagent 不应残留上次输入的名称",

@@ -39,9 +39,9 @@ class DiskImagePageTest : ComposeUiTest() {
                 ZetaTheme(windowBackdrop = false) { DiskImageScreen(onBack = {}) }
             }
         }
-        settle()
+        awaitUi { runtime.platform.environment.image.refreshCount > 0 }
         runtime.platform.environment.image.force("status", status)
-        settle()
+        advanceUi()
     }
 
     @Test

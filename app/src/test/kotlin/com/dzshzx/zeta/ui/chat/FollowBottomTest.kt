@@ -181,9 +181,9 @@ class FollowBottomTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
         compose.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeDown() }
-        settle()
+        advanceUi()
 
         val down =
             compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()

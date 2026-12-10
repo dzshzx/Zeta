@@ -1,9 +1,11 @@
 package com.dzshzx.zeta.core.hub
 
 import android.app.Application
-import android.graphics.Bitmap
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.colorspace.ColorSpace
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Attachment
@@ -22,7 +24,6 @@ import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
 import kotlinx.serialization.json.jsonObject
@@ -38,7 +39,6 @@ import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * 端到端验证 [HubComposerOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务：
@@ -48,7 +48,6 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37])
 class HubComposerBridgeTest {
     @get:Rule val tempDirRule = TestDir("zeta-hub-composer-bridge")
@@ -128,16 +127,32 @@ class HubComposerBridgeTest {
             cwd = "/tmp",
         )
 
+    private fun stubImageBitmap(): ImageBitmap =
+        object : ImageBitmap {
+            override val width: Int = 16
+            override val height: Int = 16
+            override val config: ImageBitmapConfig = ImageBitmapConfig.Argb8888
+            override val colorSpace: ColorSpace = ColorSpaces.Srgb
+            override val hasAlpha: Boolean = false
+
+            override fun readPixels(
+                buffer: IntArray,
+                startX: Int,
+                startY: Int,
+                width: Int,
+                height: Int,
+                bufferOffset: Int,
+                stride: Int,
+            ) = Unit
+
+            override fun prepareToDraw() = Unit
+        }
+
     private fun sampleAttachment(id: String, color: Int): Attachment {
-        val bitmap =
-            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
-        val bytes =
-            ByteArrayOutputStream()
-                .also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-                .toByteArray()
+        val bytes = "draft-image-$id-${color.toUInt().toString(16)}".toByteArray(Charsets.UTF_8)
         return Attachment(
             id = id,
-            preview = bitmap.asImageBitmap(),
+            preview = stubImageBitmap(),
             mediaType = "image/jpeg",
             base64 = Base64.getEncoder().encodeToString(bytes),
         )

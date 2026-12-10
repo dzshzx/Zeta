@@ -82,7 +82,7 @@ class SwarmBoardFollowScrollTest : ComposeUiTest() {
                 )
             }
         }
-        settle(600)
+        advanceUi(600)
 
         // 初始开启跟随最新，已滚到最底部（第 25 条可见）
         compose.onNodeWithText(baseMessages.last().text, substring = true).assertIsDisplayed()
@@ -90,7 +90,7 @@ class SwarmBoardFollowScrollTest : ComposeUiTest() {
         // 向下滑（向上翻看较早消息），拖动开始即取消跟随最新
         repeat(4) {
             compose.onRoot().performTouchInput { swipeDown() }
-            settle(300)
+            advanceUi(300)
         }
 
         // 此时到达新消息，列表不应被强行拉回底部
@@ -109,7 +109,7 @@ class SwarmBoardFollowScrollTest : ComposeUiTest() {
                 total = 26,
                 messages = baseMessages + newest,
             )
-        settle(500)
+        advanceUi(500)
 
         compose.onNodeWithText(newest.text, substring = true).assertDoesNotExist()
     }

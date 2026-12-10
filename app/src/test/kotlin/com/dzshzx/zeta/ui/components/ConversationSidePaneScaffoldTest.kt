@@ -86,13 +86,13 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
             }
             up()
         }
-        settle(800)
+        advanceUi(800)
     }
 
     @Test
     fun dragPastHalfOpensAndCallsOnOpenOnce() {
         show(initiallyVisible = false)
-        settle(300)
+        advanceUi(300)
         assertTrue(chatLeftPx < 0.5f)
         drag(paneWidthPx() * 0.7f)
         assertEquals(1, opened)
@@ -103,7 +103,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
     @Test
     fun shortDragSettlesBackWithoutCallbacks() {
         show(initiallyVisible = false)
-        settle(300)
+        advanceUi(300)
         drag(paneWidthPx() * 0.3f)
         assertTrue(chatLeftPx < 0.5f)
         assertFalse(revealed)
@@ -113,9 +113,9 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
     @Test
     fun tapOnChatClosesPane() {
         show(initiallyVisible = true)
-        settle(300)
+        advanceUi(300)
         compose.onRoot().performTouchInput { click(Offset(right - 10f, center.y)) }
-        settle(800)
+        advanceUi(800)
         assertEquals(1, dismissed)
         assertTrue(chatLeftPx < 0.5f)
         assertFalse(revealed)
@@ -124,17 +124,17 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
     @Test
     fun backClosesPaneOnlyWhenEnabled() {
         show(initiallyVisible = true)
-        settle(300)
+        advanceUi(300)
         backEnabled = false
-        settle(300)
+        advanceUi(300)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        settle(300)
+        advanceUi(300)
         assertEquals(1, outerBack)
         assertEquals(0, dismissed)
         backEnabled = true
-        settle(300)
+        advanceUi(300)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        settle(800)
+        advanceUi(800)
         assertEquals(1, dismissed)
         assertTrue(chatLeftPx < 0.5f)
     }
@@ -153,14 +153,14 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
     @Test
     fun disablingDragBeforeHalfWithoutLiftingSettlesBack() {
         show(initiallyVisible = false)
-        settle(300)
+        advanceUi(300)
         dragAndHold(paneWidthPx() * 0.3f)
         assertTrue(chatLeftPx > 10f)
         backEnabled = false
-        settle(800)
+        advanceUi(800)
         assertTrue("不抬手也要归位 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
         compose.onRoot().performTouchInput { up() }
-        settle(800)
+        advanceUi(800)
         assertTrue(chatLeftPx < 0.5f)
         assertEquals(0, opened + dismissed)
     }
@@ -183,18 +183,18 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
                 }
             }
         }
-        settle(800)
+        advanceUi(800)
         assertEquals(0, opened + dismissed)
     }
 
     @Test
     fun hiddenSlotIsSkippedByScreenReaders() {
         show(initiallyVisible = true)
-        settle(300)
+        advanceUi(300)
         compose.onNodeWithText("会话栏").assertExists()
         compose.onNodeWithText("聊天页").assertDoesNotExist()
         visible = false
-        settle(800)
+        advanceUi(800)
         compose.onNodeWithText("聊天页").assertExists()
         compose.onNodeWithText("会话栏").assertDoesNotExist()
     }
@@ -230,24 +230,24 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
                 )
             }
         }
-        settle(300)
+        advanceUi(300)
         paneMeasures = 0
         repeat(3) {
             paneTick++
-            settle(50)
+            advanceUi(50)
         }
         assertEquals("侧栏完全收起时后台状态变化不应触发测量空转", 0, paneMeasures)
 
         visible = true
-        settle(400)
+        advanceUi(400)
         assertTrue("侧栏展开时应挂载并测量侧栏内容", paneMeasures > 0)
 
         visible = false
-        settle(800)
+        advanceUi(800)
         paneMeasures = 0
         repeat(3) {
             paneTick++
-            settle(50)
+            advanceUi(50)
         }
         assertEquals("侧栏再次收起静止后应停止后台测量", 0, paneMeasures)
     }

@@ -35,6 +35,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 /**
@@ -42,6 +43,7 @@ import org.robolectric.shadows.ShadowDialog
  * 拍成了照片进输入栏；从输入栏移除时，复制进主机的那份经中枢删掉。相机由测试接手（换掉界面的 ActivityResultRegistry），真的系统相机打开、
  * 拍照在模拟器上验（devicetest 的 ComposerCameraTest）。
  */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerPhotosTest : ComposeUiTest() {
     /** 记下经中枢 `composer.upload` / `composer.remove_upload` 上传与删除的文件路径。 */
     private class UploadRecorder {

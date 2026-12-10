@@ -24,16 +24,16 @@ class DropdownPreferenceTest : ComposeUiTest() {
                 }
             }
         }
-        settle()
+        advanceUi()
         compose.tap("一行")
-        settle()
+        advanceUi()
         assertEquals("菜单没打开", 1, placed("乙项"))
         compose.tap("乙项")
-        settle()
+        advanceUi()
         assertEquals(1, selected)
         assertEquals("菜单没收起", 0, placed("甲项"))
         compose.tap("一行")
-        settle()
+        advanceUi()
         assertEquals("再点没打开", 1, placed("甲项"))
     }
 }

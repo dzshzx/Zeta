@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -71,10 +72,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 聊天页展开/收起工作组与任务清单条时的逐帧布局与同帧贴底回归测试。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
     @Test
     fun midAndTrailingWorkGroupExpandCollapseKeepBottomAnchoredEveryFrame() {
@@ -146,7 +149,7 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        settle(1_000)
+        advanceUi(1_000)
 
         val baselineBottom = lastCoords.attachedBounds().bottom.toInt()
 
@@ -263,7 +266,8 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        settle(1_000)
+        awaitUi { staticMarkdownDocumentCache.hasContent("末尾可见回答，应始终贴着任务清单条上方。") }
+        advanceUi(1_000)
 
         fun findLiveNodeByText(substring: String): SemanticsNode {
             val root =
@@ -317,10 +321,10 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
                 ),
             )
             .performClick()
-        settle(200)
+        advanceUi(200)
         compose.onNodeWithText(Strings.chatStatusTabTodos(1, 7)).assertExists()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        settle(200)
+        advanceUi(200)
         val gapAfterSheet = measureGapPx()
         assertTrue(
             "关闭待办抽屉后末项与底栏间距跳变：actual=$gapAfterSheet expected=$expectedGap",
@@ -386,14 +390,14 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        settle(1_000)
+        advanceUi(1_000)
 
         // 向上翻阅历史：暂停贴底跟随并停在中间工作组附近
         compose.runOnUiThread {
             follow.pause()
             listState.requestScrollToItem(8, 0)
         }
-        settle(200)
+        advanceUi(200)
         assertFalse(follow.following)
         assertTrue(listState.canScrollForward)
         val headerTopBefore = midHeaderCoords.attachedBounds().top.toInt()

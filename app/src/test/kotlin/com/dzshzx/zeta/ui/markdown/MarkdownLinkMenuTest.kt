@@ -14,6 +14,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -30,9 +33,11 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 验证 Markdown 超链接长按/右键复制菜单：命中链接时弹出复制项、不误打开链接、不干扰短按和普通文字。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownLinkMenuTest : ComposeUiTest() {
     private data class Harness(
         val openedUris: MutableList<String>,
@@ -69,8 +74,15 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
                 }
             }
         }
-        // StaticMarkdown 后台解析后切到最终排版
-        settle(1000)
+        // StaticMarkdown 后台解析后切到含 LinkAnnotation 的最终排版
+        awaitNodes(
+            SemanticsMatcher("has link annotation") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any {
+                    it.getLinkAnnotations(0, it.length).isNotEmpty()
+                } == true
+            },
+        )
+        compose.waitForIdle()
         return Harness(
             openedUris = opened,
             clipboardText = {
@@ -86,11 +98,11 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         val harness = mountMarkdown("[工作月报]($url)")
 
         compose.onNodeWithText("工作月报").performTouchInput { longClick(Offset(32f, 16f)) }
-        settle(600)
+        advanceUi(600)
 
         assertTrue("长按超链接不应触发打开链接", harness.openedUris.isEmpty())
         compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
-        settle(500)
+        advanceUi(500)
         assertEquals(url, harness.clipboardText())
     }
 
@@ -99,11 +111,11 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         val harness = mountMarkdown("[main.go](file:///home/u/proj/main.go#L10)")
 
         compose.onNodeWithText("main.go").performTouchInput { longClick(Offset(28f, 16f)) }
-        settle(600)
+        advanceUi(600)
 
         assertTrue("长按 file 链接不应触发打开链接", harness.openedUris.isEmpty())
         compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed().performClick()
-        settle(500)
+        advanceUi(500)
         assertEquals("/home/u/proj/main.go", harness.clipboardText())
     }
 
@@ -113,7 +125,7 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         val harness = mountMarkdown("[点我打开]($url)")
 
         compose.onNodeWithText("点我打开").performTouchInput { click(Offset(32f, 16f)) }
-        settle(500)
+        advanceUi(500)
 
         assertEquals(listOf(url), harness.openedUris)
         compose.onNodeWithText(Strings.chatCopyLink()).assertDoesNotExist()
@@ -127,12 +139,12 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         val node = compose.onNodeWithText("普通前缀 链接", substring = true)
         // 长按行首普通文字不应弹出复制链接菜单
         node.performTouchInput { longClick(Offset(16f, 16f)) }
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithText(Strings.chatCopyLink()).assertDoesNotExist()
 
         // 长按第二行短链接右侧的大片空白区域不应误命中行末链接
         node.performTouchInput { longClick(Offset(right - 8f, bottom - 16f)) }
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithText(Strings.chatCopyLink()).assertDoesNotExist()
     }
 
@@ -145,11 +157,11 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
             moveTo(Offset(36f, 16f))
             rightClick()
         }
-        settle(600)
+        advanceUi(600)
 
         assertTrue("鼠标右键不应触发打开链接", harness.openedUris.isEmpty())
         compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
-        settle(500)
+        advanceUi(500)
         assertEquals(url, harness.clipboardText())
     }
 
@@ -161,7 +173,7 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         compose.onNodeWithText("滑动取消").performTouchInput {
             swipeDown(startY = 16f, endY = 160f, durationMillis = 120L)
         }
-        settle(600)
+        advanceUi(600)
 
         assertTrue("滑动链接不应打开链接", harness.openedUris.isEmpty())
         compose.onNodeWithText(Strings.chatCopyLink()).assertDoesNotExist()
@@ -175,15 +187,15 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         val node = compose.onNodeWithText("甲链 与 乙链")
 
         node.performTouchInput { longClick(Offset(20f, 16f)) }
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
-        settle(500)
+        advanceUi(500)
         assertEquals(firstUrl, harness.clipboardText())
 
         node.performTouchInput { longClick(Offset(right - 20f, 16f)) }
-        settle(600)
+        advanceUi(600)
         compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
-        settle(500)
+        advanceUi(500)
         assertEquals(secondUrl, harness.clipboardText())
     }
 
@@ -194,10 +206,10 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         val node = compose.onNodeWithText("🔗")
 
         node.performTouchInput { longClick(Offset(right - 2f, centerY)) }
-        settle(600)
+        advanceUi(600)
         assertTrue("长按 Emoji 链接不应打开链接", harness.openedUris.isEmpty())
         compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
-        settle(500)
+        advanceUi(500)
         assertEquals(url, harness.clipboardText())
     }
 
@@ -207,10 +219,10 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         val harness = mountMarkdown("| 栏目 | 链接 |\n| --- | --- |\n| 月报 | [查看]($url) |")
 
         compose.onNodeWithText("查看").performTouchInput { longClick(Offset(20f, 16f)) }
-        settle(600)
+        advanceUi(600)
         assertTrue("长按表格单元格链接不应打开链接", harness.openedUris.isEmpty())
         compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
-        settle(500)
+        advanceUi(500)
         assertEquals(url, harness.clipboardText())
     }
 }

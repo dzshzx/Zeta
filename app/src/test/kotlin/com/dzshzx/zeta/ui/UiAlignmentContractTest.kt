@@ -92,10 +92,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
 /** 跨组件几何对齐契约测试：锁住顶栏/底栏高度、安全区、双按钮间距、卡片行内边距、弹窗区块间距、大字号与滚轮单位间距，避免重构或改样式时再次漂移。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UiAlignmentContractTest : ComposeUiTest() {
     private fun setThemedContent(fontScale: Float? = null, content: @Composable () -> Unit) {
         compose.setContent {

@@ -58,6 +58,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -71,6 +72,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * - 保证在 PageBlurHost 下脱离顶栏的玻璃 IconActionButton 自动拿到 LocalPageBackdrop 且正常响应点击；
  * - 保证 IconActionButton 的 busy 态保持原尺寸并拦截点击。
  */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassBackdropContractTest : ComposeUiTest() {
     @Test
     fun miuixPageTopBarActionsReceiveSameBackdropAsContent() {

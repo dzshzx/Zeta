@@ -37,7 +37,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 和手机（Xiaomi 17：1220×2656 像素，520 dpi）一样大的屏。 */
 const val PhoneQualifiers = "w375dp-h817dp-port-520dpi"
@@ -51,11 +50,13 @@ private val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
 /**
  * Robolectric + Compose 界面测试基类：固定时钟与时区，提供 [compose] 规则以及等待、滚动、点按和安全区派发工具。
  *
- * SDK 使用 Robolectric 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、Claude 进程）不在此层模拟，见 [Fixtures]。
+ * 默认走 Robolectric 的 `LEGACY` 图形模式以省去 HWUI/FreeType
+ * 渲染与缓存开销；断言真实文字折行/字号缩放（`fontScale`）、像素采样（`captureToImage`）、 毛玻璃背景录制（`rememberPageBackdrop`）或真实
+ * `Bitmap` 编解码的子类须显式标注 `@GraphicsMode(GraphicsMode.Mode.NATIVE)`（由 [UiTestSourcesTest] 守门）。 SDK 使用
+ * Robolectric 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、Claude 进程）不在此层模拟，见 [Fixtures]。
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
 abstract class ComposeUiTest(motionScale: Float = 0f) {
     private val setup =
@@ -98,17 +99,13 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         get() = ApplicationProvider.getApplicationContext()
 
     /**
-     * 把时钟往前拨 [ms] 毫秒（延时、去抖之类到点）。后台线程（Dispatchers.Default、IO）上的活（Markdown 解析、读设置）不算在 Compose
-     * 测试的空闲判断里，再等几轮真实时间，让它们的结果落到界面上。
+     * 把 Compose 虚拟时钟往前拨 [ms] 毫秒（动画、弹窗、去抖到点）并排空主线程消息，不做真实时间休眠。 等待后台线程（`Dispatchers.Default`/`IO`、中枢
+     * RPC 等）投回界面的结果一律改用 [awaitUi] 或 [awaitNodes]。
      */
-    fun settle(ms: Long = 500) {
+    fun advanceUi(ms: Long = 500) {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(ms)
-        repeat(5) {
-            compose.waitForIdle()
-            Thread.sleep(20)
-            compose.mainClock.advanceTimeByFrame()
-        }
+        shadowOf(Looper.getMainLooper()).idle()
         compose.waitForIdle()
     }
 

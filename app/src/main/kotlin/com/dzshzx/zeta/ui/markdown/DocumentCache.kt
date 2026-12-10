@@ -20,6 +20,10 @@ class StaticMarkdownDocumentCache internal constructor() {
     fun get(content: String, style: MarkdownInlineStyle): MarkdownDocument? =
         cache[Key(content, style)]
 
+    /** 缓存中是否已有 [content] 对应的已解析文档（不限行内样式），供测试等待后台解析落盘。 */
+    internal fun hasContent(content: String): Boolean =
+        cache.snapshot().keys.any { it.content == content }
+
     /** 收下流式输出的终态结果；非终态的直接忽略。 */
     fun put(snapshot: StreamingGfmSnapshot) {
         if (!snapshot.isComplete) return

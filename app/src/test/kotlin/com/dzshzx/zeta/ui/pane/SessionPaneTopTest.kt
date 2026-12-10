@@ -68,7 +68,7 @@ class SessionPaneTopTest : ComposeUiTest() {
                 ProvideAppModules(runtime) { TestSessionPane(sessions) }
             }
         }
-        settle()
+        advanceUi()
         return runtime to { sessions = it }
     }
 
@@ -77,7 +77,7 @@ class SessionPaneTopTest : ComposeUiTest() {
         val (_, update) = show()
         compose.onNodeWithText(Strings.sidebarChats()).assertIsDisplayed()
         update((newer + earlier).sortedByDescending { it.updated })
-        settle()
+        advanceUi()
         compose.onNodeWithText(Strings.sidebarChats()).assertIsDisplayed()
         compose.onNodeWithText("今天的对话 1").assertIsDisplayed()
     }
@@ -88,10 +88,10 @@ class SessionPaneTopTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = true
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
         compose.mainClock.autoAdvance = false
-        settle()
+        advanceUi()
         compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
         update((newer + earlier).sortedByDescending { it.updated })
-        settle()
+        advanceUi()
         compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
         compose.onNodeWithText("今天的对话 1").assertIsNotDisplayed()
     }

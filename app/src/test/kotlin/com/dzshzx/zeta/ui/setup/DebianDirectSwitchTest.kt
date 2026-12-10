@@ -151,11 +151,11 @@ class DebianDirectSwitchTest : ComposeUiTest() {
         }
 
         fun chooseDirect() {
-            settle()
+            advanceUi()
             compose.onAllNodes(hasScrollToKeyAction()).onFirst().performScrollToKey("host")
-            settle()
+            advanceUi()
             compose.onNodeWithText(Strings.setupRemoteVia()).performClick()
-            settle()
+            advanceUi()
             compose.onNodeWithText(RemoteHost.Via.Direct.label).performClick()
         }
 
@@ -171,7 +171,7 @@ class DebianDirectSwitchTest : ComposeUiTest() {
         assertEquals("debian", storedHosts().single().str("via"))
         assertEquals(RemoteHost.Via.Debian, runtime.deviceSettings.remoteHost(id)?.via)
         compose.onNodeWithText(Strings.commonCancel()).performClick()
-        settle()
+        advanceUi()
         assertEquals("取消后不该接着探测", 1, probed.size)
         assertEquals("debian", storedHosts().single().str("via"))
 

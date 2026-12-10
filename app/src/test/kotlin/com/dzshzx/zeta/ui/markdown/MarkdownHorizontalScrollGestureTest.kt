@@ -21,9 +21,11 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /** 会横向滚动的块（代码块、表格）只在内容超宽时才自己消费横滑并在块内滚动；不超宽时横滑完整交给外层（例如侧栏的右滑打开手势）。 外层是一个横向 draggable，记下它累计收到的拖动量。 */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
     private var outer = 0f
 
@@ -55,7 +57,7 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
             }
         }
         awaitNodes(hasText(shown))
-        settle()
+        advanceUi(32)
     }
 
     /**
