@@ -60,6 +60,7 @@ internal data class ChatWire(
     val agentTree: OptionalField<ChatAgentTreeWire?> = OptionalField.Absent,
     @SerialName("active_tasks") val activeTasks: Int = 0,
     val background: BackgroundStatusWire? = null,
+    val untitled: Boolean = false,
     @SerialName("watched_rev") val watchedRev: Long = 0L,
     val prompts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     @SerialName("raw_queued")

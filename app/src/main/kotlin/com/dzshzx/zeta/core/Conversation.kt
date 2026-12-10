@@ -193,6 +193,10 @@ class Conversation(
     val background: BackgroundStatus
         get() = if (slots.released) BackgroundStatus() else slots.background
 
+    /** 对话还没有标题（[title] 是占位字或空串）：顶栏标题位改写「工具 · 模型」。 */
+    val untitled: Boolean
+        get() = slots.untitled || title.isBlank()
+
     /** 后台任务的清单和读到的输出，给后台任务面板看。 */
     val tasks = BackgroundTasks { if (slots.released) emptyList() else slots.tasks }
 
@@ -1186,6 +1190,7 @@ class Conversation(
         var agentTree by mutableStateOf(initial.view.state.agentTree)
         var activeTasks by mutableStateOf(initial.view.state.activeTasks)
         var background by mutableStateOf(initial.view.state.background)
+        var untitled by mutableStateOf(initial.view.state.untitled)
 
         var model by mutableStateOf(initial.view.state.model)
         var modelFromSession by mutableStateOf(initial.view.state.modelFromSession)
@@ -1271,6 +1276,7 @@ class Conversation(
             setIfChanged(agentTree, st.agentTree) { agentTree = it }
             setIfChanged(activeTasks, st.activeTasks) { activeTasks = it }
             setIfChanged(background, st.background) { background = it }
+            setIfChanged(untitled, st.untitled) { untitled = it }
         }
 
         private fun publishComposer(st: ConvState) {

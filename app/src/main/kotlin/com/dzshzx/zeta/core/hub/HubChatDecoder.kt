@@ -357,6 +357,7 @@ internal object HubChatDecoder {
             agentTree = wire.agentTree.valueOrNull()?.let(HubAgentTreeDecoder::decodeChatAgentTree),
             activeTasks = wire.activeTasks,
             background = wire.background?.let(::toBackgroundStatus) ?: BackgroundStatus(),
+            untitled = wire.untitled,
             watchedRev = wire.watchedRev,
             sessionLink = wire.sessionLink,
         )

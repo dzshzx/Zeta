@@ -153,12 +153,14 @@ type Session struct {
 // 9 个可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、AgentTree、Composer、Commands、RawQueued）
 // 统一使用 OptionalField + omitzero：全量快照与发生变更时显式写出（清空写出 [] 或 null），未变化时从 JSON 中省略。
 type Chat struct {
-	ConvID           string                                `json:"conv_id,omitempty"`
-	Backend          string                                `json:"backend"`
-	Session          string                                `json:"session"`
-	Harness          string                                `json:"harness"`
-	CanSwitchHarness bool                                  `json:"can_switch_harness"`
-	Title            string                                `json:"title"`
+	ConvID           string `json:"conv_id,omitempty"`
+	Backend          string `json:"backend"`
+	Session          string `json:"session"`
+	Harness          string `json:"harness"`
+	CanSwitchHarness bool   `json:"can_switch_harness"`
+	Title            string `json:"title"`
+	// Untitled：对话还没有标题，Title 是中枢补的占位字（「新对话」）；顶栏据此改写「工具 · 模型」。
+	Untitled         bool                                  `json:"untitled,omitempty"`
 	Cwd              string                                `json:"cwd"`
 	Off              bool                                  `json:"off,omitempty"`
 	Opening          bool                                  `json:"opening"`
@@ -340,6 +342,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.Title = cmp.Or(s.Title, out.Title)
 	if out.Title == "" {
 		out.Title = locales.ChatNewTitle()
+		out.Untitled = true
 	}
 	out.Cwd = cmp.Or(s.Cwd, out.Cwd)
 	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, u.Busy, s.Blocked, s.Earlier
