@@ -155,19 +155,21 @@ type Hub struct {
 	run       func(func())
 	post      func(func())
 
-	local       *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面版行为）
-	started     bool         // Start 调用后为真
-	hosts       []sshlink.Host
-	pins        localPins                               // 本机设置里还没迁到核心的置顶（pins.go）
-	watches     map[string]io.Closer                    // 订阅着的设备
-	sessions    []hostlink.Session                      // 列着的各台的会话，合在一起，不按什么排（侧栏的先后见 sorted）
-	problems    map[string]func() string                // 各台没读成会话列表的原因（显示时按界面当前的语言出字）
-	activity    map[string]map[string]hostlink.Activity // 各台的核心报的各会话忙闲：设备 → 会话号 → 样子
-	unread      map[string]bool                         // 不在眼前时答完了一轮、还没点开看的会话（按 Key）
-	search      search                                  // 侧栏的搜索（search.go）
-	view        view                                    // 侧栏的分组和归档，算好的（Groups）
-	archiveGen  map[string]uint64                       // 会话归档状态变更代次，防在途乐观取消归档失败误回滚（按 Key，仅主线程读写）
-	unarchiving map[string]int                          // 在途的乐观取消归档计数，防并发发送/置顶误判为已取消归档（按 Key，仅主线程读写）
+	local        *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面版行为）
+	started      bool         // Start 调用后为真
+	hosts        []sshlink.Host
+	pins         localPins                               // 本机设置里还没迁到核心的置顶（pins.go）
+	watches      map[string]io.Closer                    // 订阅着的设备
+	sessions     []hostlink.Session                      // 列着的各台的会话，合在一起，不按什么排（侧栏的先后见 sorted）
+	problems     map[string]func() string                // 各台没读成会话列表的原因（显示时按界面当前的语言出字）
+	activity     map[string]map[string]hostlink.Activity // 各台的核心报的各会话忙闲：设备 → 会话号 → 样子
+	unread       map[string]bool                         // 不在眼前时答完了一轮、还没点开看的会话（按 Key）
+	search       search                                  // 侧栏的搜索（search.go）
+	view         view                                    // 侧栏的分组和归档，算好的（Groups）
+	archiveGen   map[string]uint64                       // 会话归档状态变更代次，防在途乐观取消归档失败误回滚（按 Key，仅主线程读写）
+	unarchiving  map[string]int                          // 在途的乐观取消归档计数，防并发发送/置顶误判为已取消归档（按 Key，仅主线程读写）
+	rankSeq      uint64                                  // 在途乐观 Rank 变更单调序号（仅主线程读写）
+	pendingRanks map[string]pendingRank                  // 在途或待确认的乐观 Rank，防 sessions.watch 中间/迟到旧推送覆盖（按 Key，仅主线程读写）
 
 	revs               StateRevs         // 各顶层块真实写点版本号（仅主线程读写）
 	connProblemRev     map[string]uint64 // 各设备对话连接问题变更版本号（仅主线程读写）
@@ -232,6 +234,7 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		unread:         map[string]bool{},
 		archiveGen:     map[string]uint64{},
 		unarchiving:    map[string]int{},
+		pendingRanks:   map[string]pendingRank{},
 		SearchDelay:    searchDelay,
 		bulks:          map[string]*bulkLink{},
 		bulkIdle:       bulkIdle,
@@ -664,6 +667,7 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 		upsert[i].Harness = sessionproto.NormalizeHarness(upsert[i].Harness)
 		dropped[upsert[i].ID] = true
 		k := Key(upsert[i])
+		upsert[i].Rank = h.reconcilePendingRank(k, upsert[i].Rank)
 		if !upsert[i].Archived {
 			h.archiveGen[k]++
 		}
@@ -675,6 +679,7 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	}
 	for _, sid := range u.Remove {
 		dropped[sid] = true
+		delete(h.pendingRanks, Key(hostlink.Session{Backend: id, ID: sid}))
 	}
 	kept := slices.DeleteFunc(slices.Clone(h.sessions), func(s hostlink.Session) bool {
 		return s.Backend == id && (u.Full || dropped[s.ID])

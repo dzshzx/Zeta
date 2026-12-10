@@ -65,10 +65,19 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 	return true
 }
 
+// pendingRank 记录在途或刚落盘待 watch 确认的乐观 Rank，防止 sessions.watch 的中间或迟到旧推送把顺序冲回原位。
+type pendingRank struct {
+	oldRank   float64
+	rank      float64
+	gen       uint64
+	committed bool
+}
+
 // rankBatch 是一次排序变动里待持久化与可回滚的会话集合（moved 中的每项保留改动前的旧 Rank）。
 type rankBatch struct {
 	moved []hostlink.Session
 	ranks map[string]float64
+	gens  map[string]uint64
 }
 
 func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
@@ -78,22 +87,66 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 	b := rankBatch{
 		moved: make([]hostlink.Session, 0, len(changes)),
 		ranks: make(map[string]float64, len(changes)),
+		gens:  make(map[string]uint64, len(changes)),
 	}
 	for _, c := range changes {
-		b.ranks[Key(c.s)] = c.rank
+		key := Key(c.s)
+		h.rankSeq++
+		gen := h.rankSeq
+		b.ranks[key] = c.rank
+		b.gens[key] = gen
 		b.moved = append(b.moved, c.s)
+		h.pendingRanks[key] = pendingRank{oldRank: c.s.Rank, rank: c.rank, gen: gen}
 		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
 	}
 	return b
 }
 
 func (b rankBatch) commit(h *Hub, failed func(error)) {
-	h.orderMoved(b.moved, b.ranks, failed)
+	h.orderMoved(b.moved, b.ranks, b.gens, failed)
 }
 
 func (b rankBatch) revert(h *Hub) {
 	for _, m := range b.moved {
-		h.revertRank(m, b.ranks[Key(m)], m.Rank)
+		b.revertOne(h, m)
+	}
+}
+
+func (b rankBatch) revertOne(h *Hub, s hostlink.Session) {
+	key := Key(s)
+	rank, ok := b.ranks[key]
+	if !ok {
+		return
+	}
+	h.clearPendingRank(key, b.gens[key])
+	h.revertRank(s, rank, s.Rank)
+}
+
+func (h *Hub) reconcilePendingRank(key string, incoming float64) float64 {
+	pr, ok := h.pendingRanks[key]
+	if !ok {
+		return incoming
+	}
+	if !pr.committed {
+		return pr.rank
+	}
+	if incoming == pr.oldRank && incoming != pr.rank {
+		return pr.rank
+	}
+	delete(h.pendingRanks, key)
+	return incoming
+}
+
+func (h *Hub) clearPendingRank(key string, gen uint64) {
+	if pr, ok := h.pendingRanks[key]; ok && pr.gen == gen {
+		delete(h.pendingRanks, key)
+	}
+}
+
+func (h *Hub) commitPendingRank(key string, gen uint64) {
+	if pr, ok := h.pendingRanks[key]; ok && pr.gen == gen {
+		pr.committed = true
+		h.pendingRanks[key] = pr
 	}
 }
 
@@ -226,16 +279,20 @@ func lastLiveIndex(list []hostlink.Session) int {
 	return -1
 }
 
-func (h *Hub) orderMoved(moved []hostlink.Session, ranks map[string]float64, failed func(error)) {
+func (h *Hub) orderMoved(moved []hostlink.Session, ranks map[string]float64, gens map[string]uint64, failed func(error)) {
 	if len(moved) == 0 {
 		return
 	}
 	h.each(moved, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		return core.OrderSession(ctx, s.ID, ranks[Key(s)])
 	}, func(s hostlink.Session, err error) {
+		key := Key(s)
 		if err != nil {
-			h.revertRank(s, ranks[Key(s)], s.Rank)
+			h.clearPendingRank(key, gens[key])
+			h.revertRank(s, ranks[key], s.Rank)
+			return
 		}
+		h.commitPendingRank(key, gens[key])
 	}, failed)
 }
 
