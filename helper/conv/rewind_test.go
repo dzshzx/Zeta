@@ -624,6 +624,13 @@ func TestBranchEnd(t *testing.T) {
 	if _, _, _, ok := branchEnd(items, id(1), true, false); ok {
 		t.Fatal("剪不准也给分支")
 	}
+	// 两种方式都支持时，剪不准就退到分叉锚点；界面上的「可分支」与实际分支用同一个判断，不会一边能点一边报错
+	if end, cut, msgID, ok := branchEnd(items, id(1), true, true); !ok || end != 2 || cut != "" || msgID != "step-1" {
+		t.Fatalf("剪不准时应退到分叉锚点：end=%d cut=%q msgID=%q ok=%v", end, cut, msgID, ok)
+	}
+	if _, _, ok := roundCut(items, 0, 2, true, true); !ok {
+		t.Fatal("界面判断与实际分支不一致")
+	}
 	// 第一条用户消息之前的内容不属于任何一轮
 	notice := &transcript.Item{Kind: "notice", ID: "n0", Text: "载入历史"}
 	if _, _, _, ok := branchEnd(slices.Insert(items, 0, notice), "n0", true, false); ok {

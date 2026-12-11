@@ -17,6 +17,21 @@ func cuttableAt(items []*transcript.Item, end int) bool {
 	return end == len(items) || items[end].UUID != ""
 }
 
+// roundCut 判断从第 start 项（用户消息）到第 end 项（下一条用户消息，最后一轮为列表长度）的这一轮能否在末尾分支：
+// 最后一轮总能；中间轮次支持原地撤回时剪掉下一条用户消息（cut，须带 uuid），否则支持按点分叉时带上本轮的分叉锚点（anchor）。
+// 界面上的「可分支」（markRounds）与实际分支（branchEnd）共用这一个判断，免得按钮能点、点了却报错。
+func roundCut(items []*transcript.Item, start, end int, canRewind, canForkAtTurn bool) (cut, anchor string, ok bool) {
+	switch {
+	case end == len(items):
+		return "", "", true
+	case canRewind && cuttableAt(items, end):
+		return items[end].UUID, "", true
+	case canForkAtTurn && items[start].ForkAnchor != "":
+		return "", items[start].ForkAnchor, true
+	}
+	return "", "", false
+}
+
 // roundLast 是一轮里操作行挂的那一项：最后一项不是灰色提示的（回答、工作过程、出错提示）；只有灰色提示时为空。
 // rest 是这一轮用户消息之后的各项。
 func roundLast(rest []*transcript.Item) string {
@@ -39,9 +54,7 @@ func (c *Conversation) markRounds() {
 			continue
 		}
 		if start >= 0 {
-			canCut := i == len(items) ||
-				(caps.Rewind && cuttableAt(items, i)) ||
-				(caps.ForkAtTurn && items[start].ForkAnchor != "")
+			_, _, canCut := roundCut(items, start, i, caps.Rewind, caps.ForkAtTurn)
 			items[start].SetRound(transcript.Round{
 				Rewindable: caps.Rewind && rewindable(items[start]),
 				Forkable:   caps.Fork && c.session != "" && canCut,

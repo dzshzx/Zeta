@@ -182,20 +182,10 @@ func branchEnd(items []*transcript.Item, last string, canRewind, canForkAtTurn b
 	end = len(items)
 	if next := slices.IndexFunc(items[i+1:], isUser); next >= 0 {
 		end = i + 1 + next
-		switch {
-		case canRewind:
-			if !cuttableAt(items, end) {
-				return 0, "", "", false
-			}
-			cut = items[end].UUID
-		case canForkAtTurn:
-			if items[start].ForkAnchor == "" {
-				return 0, "", "", false
-			}
-			forkMessageID = items[start].ForkAnchor
-		default:
-			return 0, "", "", false
-		}
+	}
+	cut, forkMessageID, ok = roundCut(items, start, end, canRewind, canForkAtTurn)
+	if !ok {
+		return 0, "", "", false
 	}
 	return end, cut, forkMessageID, true
 }
