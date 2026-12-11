@@ -24,3 +24,13 @@
 3. **超长截断**：超过 10000 字符的段写成 `<persisted-output>` 预览，原文存 `tool-results/`。
 4. **去重范围**：最后一次压缩之后出现过的段按段去重（含被 `rewind_conversation` 剪掉的轮次）；压缩前出现过的会重写；`--fork-session` 继承原会话已写段。
 5. **`/clear`**：`/clear` 之前尚未随用户消息写下的附加上下文不带入新会话。
+
+## 会话互通（2.1.341 实测）
+
+隔离 `HOME` 与 `XDG_RUNTIME_DIR` 实测 `-p --input-format stream-json --output-format stream-json --verbose`：
+
+- **默认注册**：启动即监听 `$XDG_RUNTIME_DIR/cc-socks/<pid>.sock` 并在 `~/.claude/sessions/<pid>.json` 登记 `kind: "interactive"`、`entrypoint: "sdk-cli"`、`peerProtocol: 1`、`messagingSocketPath` 与 `name`。
+- **`set_peer_delivery`**：发送 `{"shows_held_messages":true}`（可选带 `"session":{"session_id":...,"scope":...,"made_in":...}`），应答返回 `{"always_deliver":{"session":...,"account":false}}`。
+- **`system/peer_message_hold`**：扣留时带 `state:"held"`、`hold_id`、`message_uuid`、`from`（`uds:...`）、`from_name`、`cause`、`can_deliver`、`always_scope`、`session_class`、`verified_pid`、`preview:{text,total_chars,other_blocks,is_whole}`；后续状态变化（如过期 `outcome:"expired"`）同 `hold_id` 再发一帧撤回。
+- **`decide_held_peer_message`**：发 `hold_id`、`decision`（`"deliver"` | `"drop"`）及可选 `always:{scope,made_in}`。
+- **跨会话与子代理区分**：会话记录里跨会话与子代理交回都是 `queued_command` + `origin.kind == "peer"`，跨会话的 `origin.from` 以 `uds:` 开头或带 `<cross-session-message>` 外壳；子代理交回带 `handback:true` 与 `<agent-message>` 外壳。

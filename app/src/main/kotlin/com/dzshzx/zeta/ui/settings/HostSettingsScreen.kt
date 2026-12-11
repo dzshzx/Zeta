@@ -33,15 +33,17 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.setup.LocalHostSetup
+import com.dzshzx.zeta.ui.setup.PeerMcpScreen
 import com.dzshzx.zeta.ui.setup.PhoneMcpScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
 import com.dzshzx.zeta.ui.setup.problem
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 设备页往下的一层（整台设备的，不分工具）：手机工具、定时任务、通知触发。 */
+/** 设备页往下的一层（整台设备的，不分工具）：手机工具、跨对话互通、定时任务、通知触发。 */
 private enum class HostPage {
     PhoneMcp,
+    PeerMcp,
     Schedules,
     NotifyTriggers,
 }
@@ -155,6 +157,7 @@ private fun HostSubPage(
                 onBack = close,
                 onOpenToolPermissions = onOpenToolPermissions,
             )
+        HostPage.PeerMcp -> PeerMcpScreen(backend = backend, onBack = close)
         HostPage.Schedules ->
             ScheduleScreen(backend, onBack = close, onShowChat, defaultHarness = defaultHarness)
         HostPage.NotifyTriggers ->
@@ -215,6 +218,14 @@ private fun LazyListScope.hostCliItems(
                     summary = Strings.setupPhoneMcpEntrySummary(),
                     enabled = ready,
                     onClick = { onOpen(HostPage.PhoneMcp) },
+                )
+            }
+            item {
+                ArrowPreference(
+                    title = Strings.setupPeerMcpTitle(),
+                    summary = Strings.setupPeerMcpEntrySummary(),
+                    enabled = ready,
+                    onClick = { onOpen(HostPage.PeerMcp) },
                 )
             }
             item { IdleEndPreference(backend, ready, problem?.text) }

@@ -42,6 +42,8 @@ type Caps struct {
 	CarriedUsage bool
 	// StepInjectNonCancellable：回答进行中按单步插入（after_step）提前递入子进程后，等待期间不支持单条撤回/删除
 	StepInjectNonCancellable bool
+	// PeerDelivery：引擎原生支持 stream-json 对等消息扣留审批控制面（set_peer_delivery / decide_held_peer_message）
+	PeerDelivery bool
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -130,7 +132,7 @@ func (claude) Name() string        { return sessionproto.HarnessClaude }
 func (claude) DisplayName() string { return "Claude Code" }
 
 func (claude) Caps() Caps {
-	return Caps{Rewind: true, Fork: true, CarriedUsage: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
 		PermissionRules: true, PermissionExtras: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
 		HookToggle: sessionproto.HookToggleGlobal,

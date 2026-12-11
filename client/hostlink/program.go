@@ -21,6 +21,9 @@ const ZetaHelper = "zeta-helper"
 // ZetaPhoneUse 是独立手机工具 MCP 服务器软链接名，与 zeta-helper 指向同一份最新可执行文件。
 const ZetaPhoneUse = "zeta-phone-use"
 
+// ZetaPeers 是跨对话互通 MCP 服务器软链接名，与 zeta-helper 指向同一份最新可执行文件。
+const ZetaPeers = "zeta-peers"
+
 // KeptVersions 是装新版时每个程序留几份（连刚装的在内，按装的先后留最近的，见 InstallCommand）。
 const KeptVersions = 2
 
@@ -121,7 +124,8 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 	if p.Name == ZetaHelper {
 		target := p.Name + "-" + p.Version
 		link = `l="$d/.` + p.Name + `.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/` + p.Name + `"; ` +
-			`l="$d/.` + ZetaPhoneUse + `.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/` + ZetaPhoneUse + `"; `
+			`l="$d/.` + ZetaPhoneUse + `.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/` + ZetaPhoneUse + `"; ` +
+			`l="$d/.` + ZetaPeers + `.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/` + ZetaPeers + `"; `
 	}
 	return "d=" + p.dir(linuxName) + `; mkdir -p "$d" && t=$(mktemp "$d/.` + p.Name + `.XXXXXX") || exit 1; ` +
 		`trap 'rm -f "$t"' EXIT; trap 'exit 1' HUP INT TERM; ` +

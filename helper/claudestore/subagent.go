@@ -167,7 +167,7 @@ func subagentEvent(o fsutil.Obj, number int64, markPrompt bool) (conv.SubagentEv
 		if attachment["type"] != "queued_command" {
 			return conv.SubagentEvent{}, false
 		}
-		if _, body, ok := PeerMessage(attachment); ok {
+		if _, body, ok := AgentPeerMessage(attachment); ok {
 			if body == "" {
 				return conv.SubagentEvent{}, false
 			}

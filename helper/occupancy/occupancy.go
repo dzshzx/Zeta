@@ -25,15 +25,17 @@ const (
 
 // Holder 表示一个正在占用某个会话的存活进程。
 type Holder struct {
-	PID        int
-	Start      string
-	Session    string
-	Status     string
-	WaitingFor string
-	HostDir    string
-	Entrypoint string
-	Harness    string
-	OwnHost    bool
+	PID             int
+	Start           string
+	Session         string
+	Name            string
+	MessagingSocket string
+	Status          string
+	WaitingFor      string
+	HostDir         string
+	Entrypoint      string
+	Harness         string
+	OwnHost         bool
 }
 
 // ScanOptions 控制扫描存活占用时的附加查询开关。

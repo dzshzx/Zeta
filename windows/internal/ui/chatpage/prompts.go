@@ -25,6 +25,7 @@ const (
 	promptKindPlan
 	promptKindQuestion
 	promptKindElicit
+	promptKindPeerHold
 )
 
 // promptForm 是确认、提问对话框里填的东西，跟着一个请求（id），换了请求就重来。
@@ -39,6 +40,12 @@ type promptForm struct {
 	plan     *planPromptState
 	question *questionPromptState
 	elicit   *elicitPromptState
+	peerHold *peerHoldPromptState
+}
+
+// peerHoldPromptState 是跨对话入站消息扣留确认卡的填写状态。
+type peerHoldPromptState struct {
+	always bool
 }
 
 // toolPromptState 是工具确认卡的填写状态。
@@ -85,6 +92,8 @@ func (s *planPromptState) approveReply() prompt.Reply {
 
 func promptKindOf(pr prompt.Prompt) promptKind {
 	switch {
+	case pr.Kind == prompt.KindPeerHold:
+		return promptKindPeerHold
 	case pr.Kind == prompt.KindElicitation:
 		return promptKindElicit
 	case len(pr.Questions) > 0:
@@ -112,6 +121,8 @@ func (f *promptForm) sync(pr prompt.Prompt) {
 		f.question = newQuestionPromptState(len(pr.Questions))
 	case promptKindElicit:
 		f.elicit = newElicitPromptState(pr.Fields)
+	case promptKindPeerHold:
+		f.peerHold = &peerHoldPromptState{}
 	}
 }
 
@@ -126,6 +137,8 @@ func (a *Page) promptCard(c *ui.Context, p *chatPane) {
 	f.sync(pr)
 	c = c.Key("prompt/" + pr.RequestID)
 	switch f.kind {
+	case promptKindPeerHold:
+		a.peerHoldCard(c, p, pr, f.peerHold)
 	case promptKindElicit:
 		a.elicitCard(c, p, pr, f.elicit)
 	case promptKindQuestion:
@@ -289,6 +302,40 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPr
 		cardButton(c, locales.PromptPlanApprove(), true, f.sending, func() {
 			a.answer(p, pr, ps.approveReply())
 		})
+	})
+}
+
+func (a *Page) peerHoldCard(c *ui.Context, p *chatPane, pr prompt.Prompt, hs *peerHoldPromptState) {
+	from := locales.ChatFromSession(pr.PeerFrom)
+	if pr.PeerHarness != "" {
+		if info, ok := sessionproto.FindHarness(a.hub.Harnesses(p.src.Backend), pr.PeerHarness); ok && info.Names.Short != "" {
+			from = locales.ChatFromSessionWithHarness(info.Names.Short, pr.PeerFrom)
+		}
+	}
+	summary := []string{from, locales.PromptPeerHoldCause(pr.PeerCause)}
+	if pr.PeerTruncated {
+		summary = append(summary, locales.PromptPeerHoldTruncated())
+	}
+	f := &p.form
+	widget.Panel(c, locales.PromptPeerHoldTitle(), strings.Join(summary, "\n"), 460, func() {
+		detailBlock(c, pr.PeerPreview)
+		if pr.PeerCanAlways {
+			widget.Choice(c, locales.PromptPeerHoldAlways(), "", widget.MarkCheck, hs.always).
+				OnClick(func() { hs.always = !hs.always })
+		}
+	}, func() {
+		cardButton(c, locales.PromptPeerHoldDrop(), false, f.sending, func() {
+			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
+		})
+		if pr.PeerCanDeliver {
+			cardButton(c, locales.PromptPeerHoldDeliver(), true, f.sending, func() {
+				kind := prompt.ReplyAllow
+				if hs.always && pr.PeerCanAlways {
+					kind = prompt.ReplyAllowAlways
+				}
+				a.answer(p, pr, prompt.Reply{Kind: kind})
+			})
+		}
 	})
 }
 

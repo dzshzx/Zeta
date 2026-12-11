@@ -121,6 +121,10 @@
   "claudecfgAutoTitle": "Auto-generate conversation titles",
   "claudecfgAutoTitleSummary": "{name} writes a short title after the first reply; renamed conversations are left alone",
   "claudecfgIdleTimeout": "Idle timeout",
+  "claudecfgPeerMcp": "Conversation peers (zeta-peers)",
+  "claudecfgPeerMcpInstalled": "Installed {configured}/{total}",
+  "claudecfgPeerMcpInstalledNeedsUpdate": "Installed {configured}/{total} · Update available",
+  "claudecfgPeerMcpNotInstalled": "Not installed",
   "claudecfgClaudeVersionFailed": "Couldn't read the version: {error}",
   "claudecfgClaudeUpdating": "Updating…",
   "claudecfgClaudeInstalling": "Installing…",
@@ -1179,5 +1183,13 @@
   "inspectorViewAgentTree": "View agent tree",
   "inspectorWorkspaceTitle": "Context & workspace",
   "inspectorContextProgress": "Context usage",
-  "inspectorTurnsCount": "{count, plural, one {# turn} other {# turns}}"
+  "inspectorTurnsCount": "{count, plural, one {# turn} other {# turns}}",
+  "chatFromSessionWithHarness": "From {harness} conversation {peer}",
+  "chatOpenPeerConversation": "Open",
+  "promptPeerHoldTitle": "Incoming conversation message",
+  "promptPeerHoldAlways": "Always allow in this conversation",
+  "promptPeerHoldDeliver": "Deliver",
+  "promptPeerHoldDrop": "Drop",
+  "promptPeerHoldTruncated": "Preview truncated; full content is delivered on approval",
+  "promptPeerHoldCause": "{cause, select, permissionMismatch {The sending conversation has lower permissions than this one. Review before delivering to the model.} noModeAsserted {The sending conversation did not attest its permission mode. Review before delivering to the model.} loopGuard {Automatic cross-conversation replies reached the safety limit. Confirm to continue.} other {Another conversation sent a message. Review before delivering to the model.}}"
 }

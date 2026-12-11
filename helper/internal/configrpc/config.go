@@ -115,6 +115,10 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.phone_mcp.install":   withParams(installPhoneMcp),
 	"config.phone_mcp.uninstall": withParams(uninstallPhoneMcp),
 
+	"config.peer_mcp.status":    noParams(peerMcpStatus),
+	"config.peer_mcp.install":   withParams(installPeerMcp),
+	"config.peer_mcp.uninstall": withParams(uninstallPeerMcp),
+
 	"config.agy.settings.read": noParams(func(ctx context.Context, s *claudecfg.Store) (any, error) {
 		return s.ReadAgySettings(ctx)
 	}),
@@ -521,4 +525,16 @@ func installPhoneMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnesse
 
 func uninstallPhoneMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
 	return s.UninstallPhoneMcp(ctx, p.Harnesses)
+}
+
+func peerMcpStatus(ctx context.Context, s *claudecfg.Store) (any, error) {
+	return s.PeerMcpStatus(ctx)
+}
+
+func installPeerMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+	return s.InstallPeerMcp(ctx, p.Harnesses)
+}
+
+func uninstallPeerMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+	return s.UninstallPeerMcp(ctx, p.Harnesses)
 }

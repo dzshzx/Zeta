@@ -17,12 +17,10 @@
 - [ ] **重新测试 `/clear` 后记录的会话 ID 与实际记录文件是否稳定不一致并确定切换时机。**（起点 `helper/conv/events.go`）
 - [ ] **在真实 Claude Code 会话中带缓存实测订阅缓存读权重（验证约 0.031 vs 官方 API 0.05），并更新计价系数表。** [docs/usage-pricing.md](docs/usage-pricing.md)
 - [ ] **在 WSL 镜像网络下实测 MCP 服务器 OAuth 回调直接到达本机时，登录面板是否停在「粘贴网址」、服务器是否要手动重连。**（起点 `helper/conv/mcp.go`）
-- [ ] **取样会话互通的扣留审批帧与送达帧（`set_peer_delivery`、`peer_message_hold`、`decide_held_peer_message`），用临时 `HOME` 与临时 `XDG_RUNTIME_DIR`。** [docs/task/26-12-11-conversation-peers.md](docs/task/26-12-11-conversation-peers.md)
 
 ### 在真实 Antigravity 上取样
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
-- [ ] **实测两个独立 `agy acp --process-per-session` 进程之间 `agy agentapi send-message` 能否投递并唤醒（带与不带 `--sandbox`）。** [docs/task/26-12-11-conversation-peers.md](docs/task/26-12-11-conversation-peers.md)
 
 ## 排队
 
@@ -35,7 +33,6 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
-- [ ] **同机对话互通：Claude Code 原生互通的审批与实时展示适配，跨工具与无原生互通的部分走核心通道与 `zeta-peers` MCP。** [docs/task/26-12-11-conversation-peers.md](docs/task/26-12-11-conversation-peers.md)
 
 ### 跨端界面、侧栏与交互
 

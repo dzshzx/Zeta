@@ -103,11 +103,11 @@ func (c *Conversation) dropAnsweredPrompts(toolResultIDs []string) {
 	}
 }
 
-// dropMainPrompts：一轮结束（result）时收起主对话未答的待确认请求，保留后台子代理（AgentID 非空）的确认。
+// dropMainPrompts：一轮结束（result）时收起主对话未答的待确认请求，保留后台子代理（AgentID 非空）与跨对话入站扣留（KindPeerHold）的确认。
 func (c *Conversation) dropMainPrompts() {
 	n := len(c.prompts)
 	c.prompts = slices.DeleteFunc(c.prompts, func(p *prompt.Prompt) bool {
-		return p.AgentID == ""
+		return p.AgentID == "" && p.Kind != prompt.KindPeerHold
 	})
 	if len(c.prompts) != n {
 		c.changedUrgent()
@@ -124,8 +124,11 @@ func (c *Conversation) findPrompt(requestID string, kind prompt.Kind) *prompt.Pr
 	return c.prompts[i]
 }
 
-// answer 回应一次 can_use_tool（工具确认、计划审批、提问）。
+// answer 回应一次 can_use_tool（工具确认、计划审批、提问）或跨对话入站扣留（KindPeerHold）。
 func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
+	if p := c.findPrompt(requestID, prompt.KindPeerHold); p != nil {
+		return c.answerPeerHold(p, reply)
+	}
 	p := c.findPrompt(requestID, prompt.KindPermission)
 	if p == nil {
 		return errNoPrompt

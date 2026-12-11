@@ -110,6 +110,24 @@ data class ElicitationRequest(
     override val asksInput: Boolean = true,
 ) : UserPrompt
 
+/** 跨对话入站消息被扣留（Claude 原生 peer_message_hold 与 Zeta 核心权限对等扣留共用），等待用户放行或丢弃。 */
+@Immutable
+data class PeerHoldRequest(
+    override val requestId: String,
+    val peerFrom: String,
+    val peerSession: String? = null,
+    val peerHarness: String? = null,
+    val peerCause: String = "",
+    val peerPreview: String = "",
+    val peerTruncated: Boolean = false,
+    val peerCanDeliver: Boolean = true,
+    val peerCanAlways: Boolean = false,
+    override val notice: String = "",
+    override val noticeCode: String = "",
+    override val noticeArgs: JsonObject? = null,
+    override val asksInput: Boolean = false,
+) : UserPrompt
+
 /** 表单里的一项，按 MCP 的 requestedSchema（只有一层、只有基本类型）读出来。 */
 @Immutable
 data class ElicitField(

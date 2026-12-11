@@ -268,6 +268,14 @@ func (e *Env) Occupancy(id string) sessionproto.Occupancy {
 	return e.OccupancyManager().Query(id)
 }
 
+func (e *Env) ResolveClaudePeer(pid int, procStart, from string) (sessionID, displayName string) {
+	return e.OccupancyManager().ResolveClaudePeer(pid, procStart, from)
+}
+
+func (e *Env) LiveClaudePeers() map[string]bool {
+	return e.OccupancyManager().LiveClaudePeers()
+}
+
 func (e *Env) HandOff(id string) sessionproto.Handoff {
 	return e.OccupancyManager().HandOff(id)
 }

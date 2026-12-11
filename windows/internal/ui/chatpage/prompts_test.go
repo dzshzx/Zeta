@@ -90,6 +90,21 @@ func TestPromptFormSyncSwitchesMutuallyExclusiveKinds(t *testing.T) {
 	if got := f.elicit.values["env"]; !slices.Equal(got, []string{"prod"}) {
 		t.Fatalf("表单默认值未深拷贝：%v", got)
 	}
+
+	// 5. 切到跨对话入站扣留卡：清空 elicit 状态并初始化 peerHold。
+	peerPr := prompt.NewPeerHold(prompt.PeerHoldParams{
+		RequestID:  "peer:h1",
+		From:       "Codex 助手",
+		Harness:    "codex",
+		Cause:      "permission-mismatch",
+		Preview:    "请核对接口",
+		CanDeliver: true,
+		CanAlways:  true,
+	})
+	f.sync(*peerPr)
+	if f.kind != promptKindPeerHold || f.peerHold == nil || f.elicit != nil {
+		t.Fatalf("切到跨对话扣留卡状态不对：%+v", f)
+	}
 }
 
 func TestQuestionPromptStateTransitions(t *testing.T) {

@@ -88,6 +88,7 @@ internal fun ChatScreenSheets(
             harness = conversation.harness,
             minimized = flow.isPromptMinimized(conversation.pending),
             onMinimize = { conversation.pending?.let(flow::minimizePrompt) },
+            onReplyPeerHold = conversation::replyPeerHold,
         )
     }
     val endConfirm = visible as? ChatOverlay.EndConfirm

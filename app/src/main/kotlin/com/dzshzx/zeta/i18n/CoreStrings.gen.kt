@@ -421,6 +421,41 @@ object CoreStrings {
     fun promptTool(tool: String): String = catalog.say("promptTool", mapOf("tool" to tool))
 
     /**
+     * 「来自对话 {peer} 的消息待放行」
+     *
+     * 等你回应的通知：另一个对话发来的消息被扣留，待用户放行或丢弃，peer 是发信对话名称。
+     */
+    fun promptPeerHold(peer: String): String = catalog.say("promptPeerHold", mapOf("peer" to peer))
+
+    /**
+     * 「其他对话」
+     *
+     * 跨对话消息未知发信名时的兜底称呼。
+     */
+    fun peerOtherSession(): String = catalog.say("peerOtherSession")
+
+    /**
+     * 「来自对话 {peer} 的待放行消息已超时失效」
+     *
+     * 灰色提示：被扣留的对等跨对话消息未及时处理而超时失效。
+     */
+    fun noticePeerHoldExpired(peer: String): String = catalog.say("noticePeerHoldExpired", mapOf("peer" to peer))
+
+    /**
+     * 「查看可互通对话」
+     *
+     * 步骤标题：zeta-peers 列出本机可互通对话。
+     */
+    fun toolPeerList(): String = catalog.say("toolPeerList")
+
+    /**
+     * 「向对话 {target} 发消息」
+     *
+     * 步骤标题：zeta-peers 向另一个对话发送消息，target 是目标会话标识。
+     */
+    fun toolPeerSend(target: String): String = catalog.say("toolPeerSend", mapOf("target" to target))
+
+    /**
      * 「后台子代理」
      *
      * 确认卡上发起确认的后台子代理的叫法：找不到它的说明时用。

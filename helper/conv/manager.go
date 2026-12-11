@@ -449,7 +449,16 @@ func (m *Manager) open(client int, r request) error {
 	if r.Options != nil {
 		opts = *r.Options
 	}
-	return c.Hold(client, r.Conv, opts)
+	if err := c.Hold(client, r.Conv, opts); err != nil {
+		return err
+	}
+	if r.Session != "" {
+		_, _ = c.Call(func() (any, error) {
+			c.drainQueuedPeers()
+			return nil, nil
+		})
+	}
+	return nil
 }
 
 // byKey 是标识为 key 的对话（conv.state 的 key）；持着 m.mu 调用。

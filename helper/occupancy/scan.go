@@ -69,15 +69,17 @@ func (m *Manager) parseClaudeRegistration(path string, opts ScanOptions) (Holder
 		hostDir, _ = m.HostDirOf(pid, session)
 	}
 	return Holder{
-		PID:        pid,
-		Start:      st.Start,
-		Session:    session,
-		Status:     asString(info["status"]),
-		WaitingFor: asString(info["waitingFor"]),
-		HostDir:    hostDir,
-		Entrypoint: asString(info["entrypoint"]),
-		Harness:    sessionproto.HarnessClaude,
-		OwnHost:    m.isOwnHost(hostDir),
+		PID:             pid,
+		Start:           st.Start,
+		Session:         session,
+		Name:            asString(info["name"]),
+		MessagingSocket: asString(info["messagingSocketPath"]),
+		Status:          asString(info["status"]),
+		WaitingFor:      asString(info["waitingFor"]),
+		HostDir:         hostDir,
+		Entrypoint:      asString(info["entrypoint"]),
+		Harness:         sessionproto.HarnessClaude,
+		OwnHost:         m.isOwnHost(hostDir),
 	}, true
 }
 

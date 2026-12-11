@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PeerHoldRequest
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
@@ -83,12 +84,14 @@ fun PromptSheet(
     harness: String = Harnesses.DEFAULT,
     minimized: Boolean = false,
     onMinimize: (() -> Unit)? = null,
+    onReplyPeerHold: (PeerHoldRequest, PermissionReply) -> Unit = { _, _ -> },
 ) {
     // 关闭动画或临时收起期间保留当前请求及其填写草稿
     val current = rememberRetained(prompt) ?: return
     val visible = prompt != null && prompt.requestId == current.requestId && !minimized
     when (current) {
         is ElicitationRequest -> ElicitationSheet(visible, current, onElicit, onMinimize)
+        is PeerHoldRequest -> PeerHoldSheet(visible, current, onReplyPeerHold, onMinimize)
         is PermissionRequest ->
             when {
                 current.questions.isNotEmpty() ->
@@ -182,6 +185,7 @@ private fun pendingPromptTitle(prompt: UserPrompt): String =
         is ElicitationRequest ->
             if (prompt.url != null) Strings.chatElicitUrl(prompt.server)
             else Strings.chatElicitForm(prompt.server)
+        is PeerHoldRequest -> Strings.promptPeerHoldTitle()
         is PermissionRequest ->
             when {
                 prompt.questions.isNotEmpty() -> Strings.composerQuestionTitle()
@@ -193,6 +197,8 @@ private fun pendingPromptTitle(prompt: UserPrompt): String =
 private fun pendingPromptDetail(prompt: UserPrompt): String =
     when (prompt) {
         is ElicitationRequest -> prompt.message.ifBlank { Strings.promptMinimizedHint() }
+        is PeerHoldRequest ->
+            prompt.peerPreview.ifBlank { Strings.chatFromSession(prompt.peerFrom) }
         is PermissionRequest ->
             when {
                 prompt.questions.isNotEmpty() ->
@@ -201,6 +207,72 @@ private fun pendingPromptDetail(prompt: UserPrompt): String =
                 else -> prompt.titleSaid().ifBlank { Strings.promptMinimizedHint() }
             }
     }
+
+@Composable
+private fun PeerHoldSheet(
+    visible: Boolean,
+    request: PeerHoldRequest,
+    onReply: (PeerHoldRequest, PermissionReply) -> Unit,
+    onMinimize: (() -> Unit)? = null,
+) {
+    var always by remember(request.requestId) { mutableStateOf(false) }
+    val from =
+        request.peerHarness
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+                Strings.chatFromSessionWithHarness(Harnesses.shortTitle(it), request.peerFrom)
+            } ?: Strings.chatFromSession(request.peerFrom)
+    val summary =
+        listOfNotNull(
+                from,
+                Strings.promptPeerHoldCause(request.peerCause),
+                Strings.promptPeerHoldTruncated().takeIf { request.peerTruncated },
+            )
+            .joinToString("\n")
+    PromptCardSheet(
+        visible = visible,
+        prompt = request,
+        onMinimize = onMinimize,
+        bottomBar = {
+            val actions = buildList {
+                add(
+                    ButtonBarAction(
+                        Strings.promptPeerHoldDrop(),
+                        onClick = { onReply(request, PermissionReply.Deny("")) },
+                    ),
+                )
+                if (request.peerCanDeliver) {
+                    add(
+                        ButtonBarAction(
+                            Strings.promptPeerHoldDeliver(),
+                            role = ButtonRole.Primary,
+                            onClick = {
+                                val r =
+                                    if (always && request.peerCanAlways) PermissionReply.AllowAlways
+                                    else PermissionReply.Allow
+                                onReply(request, r)
+                            },
+                        ),
+                    )
+                }
+            }
+            ButtonBar(*actions.toTypedArray())
+        },
+    ) {
+        DialogSummaryText(summary)
+        if (request.peerPreview.isNotBlank()) MonoBlock(request.peerPreview)
+        if (request.peerCanAlways) {
+            GlassSectionCard {
+                DialogOptionRow(
+                    title = Strings.promptPeerHoldAlways(),
+                    checked = always,
+                    onCheckedChange = { always = it },
+                    kind = DialogOptionKind.Checkbox,
+                )
+            }
+        }
+    }
+}
 
 /** TUI 的工具确认：允许、允许并以后不再问（Claude Code 给了建议时）、拒绝（可以写理由让工具换个做法）。 */
 private fun denyHintFor(harness: String): String =

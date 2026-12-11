@@ -183,6 +183,62 @@ object Strings {
     fun chatFromSession(peer: String): String = catalog.say("chatFromSession", mapOf("peer" to peer))
 
     /**
+     * 「来自 {harness} 对话 {peer}」
+     *
+     * 跨 CLI 会话互通消息上方的标签，标出对方工具名与发信对话名。
+     */
+    fun chatFromSessionWithHarness(harness: String, peer: String): String = catalog.say("chatFromSessionWithHarness", mapOf("harness" to harness, "peer" to peer))
+
+    /**
+     * 「查看对话」
+     *
+     * 跨对话消息卡片跳转到发信对话的链接文案。
+     */
+    fun chatOpenPeerConversation(): String = catalog.say("chatOpenPeerConversation")
+
+    /**
+     * 「跨对话消息待放行」
+     *
+     * 跨对话入站消息被扣留时的确认弹层标题。
+     */
+    fun promptPeerHoldTitle(): String = catalog.say("promptPeerHoldTitle")
+
+    /**
+     * 「本对话始终放行」
+     *
+     * 跨对话入站扣留确认弹层的始终放行选项。
+     */
+    fun promptPeerHoldAlways(): String = catalog.say("promptPeerHoldAlways")
+
+    /**
+     * 「放行」
+     *
+     * 跨对话入站扣留确认弹层的放行按钮文案。
+     */
+    fun promptPeerHoldDeliver(): String = catalog.say("promptPeerHoldDeliver")
+
+    /**
+     * 「丢弃」
+     *
+     * 跨对话入站扣留确认弹层的丢弃按钮文案。
+     */
+    fun promptPeerHoldDrop(): String = catalog.say("promptPeerHoldDrop")
+
+    /**
+     * 「预览已截断，放行后交付完整内容」
+     *
+     * 跨对话入站扣留确认弹层在预览不完整时的提示。
+     */
+    fun promptPeerHoldTruncated(): String = catalog.say("promptPeerHoldTruncated")
+
+    /**
+     * 「{cause, select, permissionMismatch {发信对话的权限等级低于当前对话，需确认后才交付模型} noModeAsserted {发信对话未声明权限等级，需确认后才交付模型} loopGuard {跨对话自动往返已达上限，需人工确认以防死循环} other {收到另一对话发来的消息，需确认后才交付模型}}」
+     *
+     * 跨对话入站消息被扣留的原因说明。
+     */
+    fun promptPeerHoldCause(cause: String): String = catalog.say("promptPeerHoldCause", mapOf("cause" to cause))
+
+    /**
      * 「复制」
      *
      * 提问气泡长按菜单：复制。
@@ -17254,6 +17310,62 @@ object Strings {
      * 主机设置页与子页标题：在该设备上管理独立手机工具 MCP（zeta-phone-use）的安装与卸载。
      */
     fun setupPhoneMcpTitle(): String = catalog.say("setupPhoneMcpTitle")
+
+    /**
+     * 「跨对话互通（zeta-peers）」
+     *
+     * 主机设置页与子页标题：在该设备上管理跨对话互通 MCP（zeta-peers）的安装与卸载。
+     */
+    fun setupPeerMcpTitle(): String = catalog.say("setupPeerMcpTitle")
+
+    /**
+     * 「为同机不同工具或无原生互通的对话启用跨对话消息路由」
+     *
+     * 主机设置页里「跨对话互通（zeta-peers）」入口行的副标题说明。
+     */
+    fun setupPeerMcpEntrySummary(): String = catalog.say("setupPeerMcpEntrySummary")
+
+    /**
+     * 「读取跨对话互通安装状态失败」
+     *
+     * 跨对话互通 MCP 页读取 config.peer_mcp.status 失败时的错误行标题。
+     */
+    fun setupPeerMcpLoadFailed(): String = catalog.say("setupPeerMcpLoadFailed")
+
+    /**
+     * 「安装后会写入各工具的用户级 MCP 配置，仅在 Zeta 托管的对话内生效（普通终端会话不暴露工具，不增加上下文）。」
+     *
+     * 跨对话互通 MCP 页概览分组的底部说明。
+     */
+    fun setupPeerMcpOverviewFooter(): String = catalog.say("setupPeerMcpOverviewFooter")
+
+    /**
+     * 「从全部工具卸载跨对话互通 MCP？」
+     *
+     * 确认框标题：卸载全部工具上的 zeta-peers。
+     */
+    fun setupPeerMcpUninstallAllTitle(): String = catalog.say("setupPeerMcpUninstallAllTitle")
+
+    /**
+     * 「会从各工具的用户级 MCP 配置中移除 zeta-peers，已启动的对话在下次重启后生效。」
+     *
+     * 确认框正文：卸载全部工具上的 zeta-peers。
+     */
+    fun setupPeerMcpUninstallAllSummary(): String = catalog.say("setupPeerMcpUninstallAllSummary")
+
+    /**
+     * 「从 {harness} 卸载跨对话互通 MCP？」
+     *
+     * 确认框标题：卸载单个工具上的 zeta-peers。
+     */
+    fun setupPeerMcpUninstallOneTitle(harness: String): String = catalog.say("setupPeerMcpUninstallOneTitle", mapOf("harness" to harness))
+
+    /**
+     * 「会从 {harness} 的用户级 MCP 配置中移除 zeta-peers。」
+     *
+     * 确认框正文：卸载单个工具上的 zeta-peers。
+     */
+    fun setupPeerMcpUninstallOneSummary(harness: String): String = catalog.say("setupPeerMcpUninstallOneSummary", mapOf("harness" to harness))
 
     /**
      * 「为 Claude Code、Antigravity 与 Codex 安装手机工具 MCP」

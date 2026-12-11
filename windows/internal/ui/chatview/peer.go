@@ -26,6 +26,11 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 		card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column(c)).MaxWidthPercent(bubbleWidthPercent).Clip()
 		card.Children(func() {
 			title := locales.ChatFromSession(it.Peer)
+			if it.PeerHarness != "" && ch.HarnessShort != nil {
+				if short := strings.TrimSpace(ch.HarnessShort(it.PeerHarness)); short != "" {
+					title = locales.ChatFromSessionWithHarness(short, it.Peer)
+				}
+			}
 			var head ui.Element
 			if long {
 				head = ui.ButtonBase(c).Label(title).Description(locales.ChatToggleFullText()).Cursor(ui.CursorPointer).FocusRingOffset(-2)
@@ -39,6 +44,14 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 			head.MinHeight(34).Padding(0, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, iconAgent).Size(15, 15).TextColor(k.Tertiary)
 				ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).Grow(1)
+				if it.PeerSession != "" && ch.OpenConversation != nil {
+					peerID := it.PeerSession
+					ui.ButtonBase(c).Label(locales.ChatOpenPeerConversation()).Cursor(ui.CursorPointer).Padding(2, 6).OnClick(func() {
+						ch.OpenConversation(peerID)
+					}).Children(func() {
+						ui.Text(c, locales.ChatOpenPeerConversation()).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).SingleLine()
+					})
+				}
 				if long {
 					widget.FoldChevron(c, expanded, 16)
 				}

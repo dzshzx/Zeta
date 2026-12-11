@@ -239,6 +239,12 @@ control() {
         out "$(refuse "$rid" "get_task_output: no shell or Monitor task with that task_id in this session")"
       fi
       ;;
+    set_peer_delivery)
+      out "$(reply "$rid" "$(jq -nc --argjson s "$(jq '.request.session // null' <<<"$line")" --argjson a "$(jq '.request.account // false' <<<"$line")" '{always_deliver: {session: $s, account: $a}}')")"
+      ;;
+    decide_held_peer_message)
+      out "$(reply "$rid" '{}')"
+      ;;
     *) out "$(refuse "$rid" "Unsupported control request subtype: $sub" unsupported_request)" ;;
   esac
 }

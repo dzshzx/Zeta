@@ -72,7 +72,7 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 	if res.Stale {
 		return errEarlierStale
 	}
-	read := readHistory(res, file, "p"+strconv.Itoa(skipped)+"-", false)
+	read := readHistoryWithLedger(res, file, "p"+strconv.Itoa(skipped)+"-", false, c.deps.Store.PeerLedger)
 	stamps := applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, res.FileVersions)
 	if c.answerImages == nil {
 		c.answerImages = stamps

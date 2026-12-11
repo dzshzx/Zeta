@@ -37,6 +37,8 @@ data class UserItem(
     val forkable: Boolean = false,
     val roundLast: String? = null,
     val peer: String? = null,
+    val peerSession: String? = null,
+    val peerHarness: String? = null,
 ) : ChatItem
 
 /** 聊天里的一张图片，显示时才载入；[key] 兼作缓存键。 */

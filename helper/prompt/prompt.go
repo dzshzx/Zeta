@@ -23,6 +23,7 @@ type Kind string
 const (
 	KindPermission  Kind = "permission"  // can_use_tool：工具确认、计划审批、提问
 	KindElicitation Kind = "elicitation" // MCP 服务器的表单或网址
+	KindPeerHold    Kind = "peer_hold"   // 另一个对话发来的消息被扣留，待用户放行或丢弃
 )
 
 // 几个有专门界面的工具（兼容 Claude Code 与 Antigravity 工具名）。
@@ -74,6 +75,16 @@ type Prompt struct {
 	// URL 不为空时是网址模式（去网页上做），否则是表单，Fields 是要填的各项。
 	URL    string  `json:"url,omitempty"`
 	Fields []Field `json:"fields,omitempty"`
+
+	// 下面是 peer_hold 的（跨对话入站消息待放行：Claude 原生 peer_message_hold 与 Zeta 核心权限对等扣留共用）。
+	PeerFrom       string `json:"peer_from,omitempty"`
+	PeerSession    string `json:"peer_session,omitempty"`
+	PeerHarness    string `json:"peer_harness,omitempty"`
+	PeerCause      string `json:"peer_cause,omitempty"`
+	PeerPreview    string `json:"peer_preview,omitempty"`
+	PeerTruncated  bool   `json:"peer_truncated,omitempty"`
+	PeerCanDeliver bool   `json:"peer_can_deliver,omitempty"`
+	PeerCanAlways  bool   `json:"peer_can_always,omitempty"`
 
 	// 两种都有的。
 
@@ -242,6 +253,8 @@ func elicitation(r *requestBody) *Prompt {
 
 func (p *Prompt) notice() locales.Msg {
 	switch {
+	case p.Kind == KindPeerHold:
+		return locales.M("promptPeerHold", "peer", p.PeerFrom)
 	case p.Kind == KindElicitation && p.URL != "":
 		return locales.M("promptMcpUrl", "server", p.Server)
 	case p.Kind == KindElicitation:
@@ -252,6 +265,55 @@ func (p *Prompt) notice() locales.Msg {
 		return locales.M("promptQuestion")
 	default:
 		return locales.M("promptTool", "tool", p.ToolName)
+	}
+}
+
+// PeerHoldParams 是构造 KindPeerHold 确认卡所需的参数。
+type PeerHoldParams struct {
+	RequestID  string
+	From       string
+	Session    string
+	Harness    string
+	Cause      string
+	Preview    string
+	Truncated  bool
+	CanDeliver bool
+	CanAlways  bool
+}
+
+// NewPeerHold 构造一条跨对话入站扣留确认请求。
+func NewPeerHold(in PeerHoldParams) *Prompt {
+	from := strings.TrimSpace(in.From)
+	if from == "" {
+		from = locales.M("peerOtherSession").String()
+	}
+	p := &Prompt{
+		Kind:           KindPeerHold,
+		RequestID:      in.RequestID,
+		PeerFrom:       from,
+		PeerSession:    strings.TrimSpace(in.Session),
+		PeerHarness:    strings.TrimSpace(in.Harness),
+		PeerCause:      normalizePeerCause(in.Cause),
+		PeerPreview:    strings.TrimSpace(in.Preview),
+		PeerTruncated:  in.Truncated,
+		PeerCanDeliver: in.CanDeliver,
+		PeerCanAlways:  in.CanDeliver && in.CanAlways,
+	}
+	notice := p.notice()
+	p.Notice, p.NoticeCode, p.NoticeArgs = notice.String(), notice.Key, notice.Args
+	return p
+}
+
+func normalizePeerCause(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case "permission-mismatch", "permissionMismatch":
+		return "permissionMismatch"
+	case "no-mode-asserted", "noModeAsserted":
+		return "noModeAsserted"
+	case "loop-guard", "loopGuard":
+		return "loopGuard"
+	default:
+		return strings.ReplaceAll(strings.TrimSpace(raw), "-", "_")
 	}
 }
 

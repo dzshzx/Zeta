@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ChatItem
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.ThinkingStep
@@ -71,6 +72,7 @@ import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -87,6 +89,7 @@ import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
+import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -173,14 +176,30 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset:
                         .width(IntrinsicSize.Max)
                         .animateContentSize(FoldResize),
             ) {
-                // 标题行：消息气泡图标（另一个对话发来的一条消息）和「来自对话 名字」；正文长时末尾带展开箭头，点整行展开或收起
+                val peerTitle =
+                    item.peerHarness
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let {
+                            Strings.chatFromSessionWithHarness(Harnesses.shortTitle(it), peer)
+                        } ?: Strings.chatFromSession(peer)
+                val openConversation = LocalOpenConversationLink.current
+                val peerSession = item.peerSession
+                // 标题行：消息气泡图标和「来自对话 名字」；正文长时末尾带展开箭头，点整行展开或收起
                 FoldHeaderRow(
                     icon = MiuixSymbolIcons.Community,
-                    title = Strings.chatFromSession(peer),
+                    title = peerTitle,
                     expanded = open.takeIf { long },
                     onClick = if (long) ({ expanded = !expanded }) else null,
                 )
                 PeerBody(item, open, onOverflow = { long = true })
+                if (peerSession != null && openConversation != null) {
+                    Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
+                        LinkText(
+                            text = Strings.chatOpenPeerConversation(),
+                            onClick = { openConversation(peerSession) },
+                        )
+                    }
+                }
             }
         }
     }

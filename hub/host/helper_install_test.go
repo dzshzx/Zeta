@@ -102,13 +102,16 @@ func checkInstalled(t *testing.T, bin string, program *hostlink.Program) {
 		names = append(names, e.Name())
 	}
 	current := hostlink.ZetaHelper + "-" + program.Version
-	want := []string{hostlink.ZetaHelper, hostlink.ZetaPhoneUse, "zeta-helper-1111111111111111", current}
+	want := []string{hostlink.ZetaHelper, hostlink.ZetaPeers, hostlink.ZetaPhoneUse, "zeta-helper-1111111111111111", current}
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
 		t.Errorf("bin 里是 %v，要 %v（最近两份加链接）", names, want)
 	}
 	if link, err := os.Readlink(filepath.Join(bin, hostlink.ZetaHelper)); err != nil || link != current {
 		t.Errorf("链接：%q %v，要指向 %q", link, err, current)
+	}
+	if link, err := os.Readlink(filepath.Join(bin, hostlink.ZetaPeers)); err != nil || link != current {
+		t.Errorf("zeta-peers 链接：%q %v，要指向 %q", link, err, current)
 	}
 	if link, err := os.Readlink(filepath.Join(bin, hostlink.ZetaPhoneUse)); err != nil || link != current {
 		t.Errorf("zeta-phone-use 链接：%q %v，要指向 %q", link, err, current)

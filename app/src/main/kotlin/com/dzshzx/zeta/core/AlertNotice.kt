@@ -69,13 +69,23 @@ internal object AlertNotice {
         val step = waitingStep(prompt).text
         // MCP 服务器要填表或去网页：通知上只说是哪台服务器、要什么，点开对话处理
         val request =
-            prompt as? PermissionRequest
-                ?: return WaitingNotice(
-                    text = prompt.noticeSaid(),
-                    subject = prompt.noticeSaid(),
-                    detail = (prompt as ElicitationRequest).message.clipChars(DETAIL_CHARS, "…"),
-                    replies = emptyList(),
-                )
+            when (prompt) {
+                is PermissionRequest -> prompt
+                is ElicitationRequest ->
+                    return WaitingNotice(
+                        text = prompt.noticeSaid(),
+                        subject = prompt.noticeSaid(),
+                        detail = prompt.message.clipChars(DETAIL_CHARS, "…"),
+                        replies = emptyList(),
+                    )
+                is PeerHoldRequest ->
+                    return WaitingNotice(
+                        text = prompt.noticeSaid(),
+                        subject = prompt.noticeSaid(),
+                        detail = prompt.peerPreview.clipChars(DETAIL_CHARS, "…"),
+                        replies = emptyList(),
+                    )
+            }
         if (request.questions.isNotEmpty()) {
             val question = request.questions.singleOrNull()?.question?.takeIf { it.isNotBlank() }
             return WaitingNotice(

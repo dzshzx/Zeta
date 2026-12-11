@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -385,9 +386,22 @@ func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 		if isInternalUserContext(text) {
 			return
 		}
+		var peerMeta sessionproto.PeerMeta
+		var rawEnvelope string
+		if meta, body, ok := sessionproto.ParsePeerEnvelope(text); ok {
+			peerMeta = meta
+			rawEnvelope = text
+			text = body
+		}
 		b.addEvent(conv.HistoryEvent{
-			Type:      "user",
-			Timestamp: ts,
+			Type:            "user",
+			Timestamp:       ts,
+			Peer:            peerMeta.Name,
+			PeerSession:     peerMeta.Session,
+			PeerHarness:     peerMeta.Harness,
+			PeerMsgID:       peerMeta.MsgID,
+			PeerIsZeta:      peerMeta.IsZeta,
+			RawPeerEnvelope: rawEnvelope,
 			Message: &transcript.Message{
 				Content: transcript.Content{
 					Blocks: []transcript.Block{{Type: "text", Text: text}},

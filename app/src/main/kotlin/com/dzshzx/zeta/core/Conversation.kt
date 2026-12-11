@@ -812,6 +812,11 @@ class Conversation(
         hubBridge?.answer(this, request.requestId, reply)
     }
 
+    /** 回应一次跨对话入站扣留确认（放行、始终放行或丢弃）。 */
+    fun replyPeerHold(request: PeerHoldRequest, reply: PermissionReply) {
+        hubBridge?.answer(this, request.requestId, reply)
+    }
+
     /** 回应一次 MCP 服务器的表单或网址。 */
     fun answerElicitation(
         request: ElicitationRequest,

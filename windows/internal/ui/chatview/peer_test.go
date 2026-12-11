@@ -94,3 +94,28 @@ func TestPeerMessageFindExpandsTemporarily(t *testing.T) {
 		t.Fatalf("手动展开的消息被意外折叠：%v → %v", manual.Bounds, after.Bounds)
 	}
 }
+
+// 跨 CLI 对等消息卡片显示对方来源工具名，带 peer_session 时可点击跳转对应对话。
+func TestPeerMessageHarnessBadgeAndOpenLink(t *testing.T) {
+	ch := New()
+	var opened string
+	ch.OpenConversation = func(id string) { opened = id }
+	ch.HarnessShort = func(h string) string {
+		if h == "codex" {
+			return "Codex"
+		}
+		return ""
+	}
+	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"p1","peer":"后端审查","peer_session":"55555555-5555-4555-8555-555555555555","peer_harness":"codex","text":"已补单测"}]`))
+	tt := newTester(ch, 900, 1400, false)
+	tt.Frame()
+	if !tt.HasText("来自 Codex 对话 后端审查") {
+		t.Fatalf("应显示跨 CLI 工具来源标题：%q", tt.Texts())
+	}
+	if err := tt.Click("查看对话"); err != nil {
+		t.Fatal(err)
+	}
+	if opened != "55555555-5555-4555-8555-555555555555" {
+		t.Fatalf("点击应跳转目标会话，got=%q", opened)
+	}
+}
