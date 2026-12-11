@@ -352,9 +352,8 @@ func (c *Client) call(method string, params any, timeout time.Duration, onLate f
 		delete(c.pending, key)
 		c.pendM.Unlock()
 		if !stillPending {
-			// 读循环已取走这一项（进程刚好退出），由它负责回调，这里只等它交付。
-			<-ch
-			return nil, err
+			// 读循环已取走这一项（进程刚好退出），由它负责回调，这里按它交付的结果返回，保持回调与返回值一致。
+			return replyOf(<-ch)
 		}
 		return fail(err)
 	}
