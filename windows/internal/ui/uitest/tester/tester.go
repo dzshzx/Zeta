@@ -52,18 +52,28 @@ var pinFonts = sync.OnceFunc(func() {
 			panic(fmt.Sprintf("tester: 缺字体 %s，先装：sudo apt install fonts-noto-cjk", p))
 		}
 	}
-	if err := useConf(bytes.ReplaceAll(confTemplate, []byte("@NOTO_DIR@"), []byte(notoDir))); err != nil {
+	if err := useConf(renderConf()); err != nil {
 		panic(fmt.Sprintf("tester: 交不出 fontconfig 配置：%v", err))
 	}
 })
 
-// useConf 把 conf 写进临时目录并设为 FONTCONFIG_FILE。按内容取名：内容不变时各测试进程共用一份，
-// 改了配置自然换新文件；原子写入，并行的测试进程不会读到半截。
+// renderConf 把 notoDir 填进 fonts.conf 的 <dir>。
+func renderConf() []byte {
+	return bytes.ReplaceAll(confTemplate, []byte("@NOTO_DIR@"), []byte(notoDir))
+}
+
+// useConf 把 conf 写进本用户的缓存目录并设为 FONTCONFIG_FILE。放在各用户自己的目录里：本机与每晚 CI 的 gh-ci
+// 在同一台机器上，共用 /tmp 时可能读到对方建的、权限或内容不对的文件。按内容取名，内容相同的已有文件直接用，
+// 否则原子写入，并行的测试进程不会读到半截。
 func useConf(conf []byte) error {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
 	sum := sha256.Sum256(conf)
-	path := filepath.Join(os.TempDir(), "zeta-uifonts-"+hex.EncodeToString(sum[:6])+".conf")
-	if _, err := os.Stat(path); err != nil {
-		if err := atomicfile.WriteAtomic(path, conf); err != nil {
+	path := filepath.Join(dir, "zeta", "uitest-fonts-"+hex.EncodeToString(sum[:6])+".conf")
+	if have, err := os.ReadFile(path); err != nil || !bytes.Equal(have, conf) {
+		if err := atomicfile.Write(path, conf, 0o644); err != nil {
 			return err
 		}
 	}

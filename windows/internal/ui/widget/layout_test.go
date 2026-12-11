@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
@@ -202,7 +203,7 @@ func TestFixedHeightControlsIgnoreLineHeight(t *testing.T) {
 		h    float32
 	}{
 		{"小按钮", ControlSM}, {"高小按钮", ControlLG}, {"大按钮", ControlMD}, {"复制", ControlSM},
-		{"甲", ControlSM - 4}, {"下拉值", 30}, {"单行", ControlLG}, {"密钥", ControlLG}, {"显示", ControlLG},
+		{"甲", ControlSM - 4}, {"下拉值", 30}, {"单行", ControlLG}, {"密钥", ControlLG}, {locales.AccountsRelayShowKey(), ControlLG},
 	} {
 		got, ok := tt.Access(want.name)
 		if !ok {
