@@ -1326,6 +1326,24 @@
       }
     }
   },
+  "composerEffortDescriptionUltracode": "思考强度：{level}，Ultracode 已开",
+  "@composerEffortDescriptionUltracode": {
+    "description": "输入栏思考强度按钮的无障碍说明，Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）开着时用。Ultracode 是产品名，不翻译。",
+    "placeholders": {
+      "level": {
+        "type": "String",
+        "example": "高"
+      }
+    }
+  },
+  "composerUltracodeOn": "已开",
+  "@composerUltracodeOn": {
+    "description": "思考强度菜单里 Ultracode 一项的读屏状态：开着。"
+  },
+  "composerUltracodeOff": "已关",
+  "@composerUltracodeOff": {
+    "description": "思考强度菜单里 Ultracode 一项的读屏状态：关着。"
+  },
   "composerModelDescription": "模型：{name}",
   "@composerModelDescription": {
     "description": "输入栏底栏模型按钮的无障碍说明与长按提示，写模型全名。",

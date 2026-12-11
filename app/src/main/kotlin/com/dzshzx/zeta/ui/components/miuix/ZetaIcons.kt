@@ -474,6 +474,38 @@ object ZetaIcons {
         }
     }
 
+    /** 思考强度菜单里的 Ultracode 开着：实心闪电。 */
+    val UltracodeOn: ImageVector by lazy {
+        icon {
+            // 整道闪电（顺时针：顶尖、左折角外、左折角内、下尖、右折角外、右折角内），描一圈同色的边让尖角圆一点
+            addPath(
+                addPathNodes("M13.4 2.5L5.5 13.2H11.6L10.6 21.5L18.5 10.8H12.4Z"),
+                fill = SolidColor(Color.Black),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = BOLT_STROKE,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }
+
+    /**
+     * 思考强度菜单里的 Ultracode 关着：[UltracodeOn] 那道闪电的虚线轮廓。Compose 的矢量图不支持虚线，按边切好一段段： 每条边各自实线、空隙相间（实线约
+     * 2.2，空隙 1.8），两头都是实线。
+     */
+    val UltracodeOff: ImageVector by lazy {
+        icon {
+            line(
+                "M13.4 2.5L12.23 4.09M11.16 5.54L9.98 7.13M8.92 8.57L7.74 10.16M6.67 11.61L5.5 13.2" +
+                    "M5.5 13.2L7.65 13.2M9.45 13.2L11.6 13.2" +
+                    "M11.6 13.2L11.41 14.78M11.19 16.56L11.01 18.14M10.79 19.92L10.6 21.5" +
+                    "M10.6 21.5L11.77 19.91M12.84 18.46L14.02 16.87M15.08 15.43L16.26 13.84M17.33 12.39L18.5 10.8" +
+                    "M18.5 10.8L16.35 10.8M14.55 10.8L12.4 10.8" +
+                    "M12.4 10.8L12.59 9.22M12.81 7.44L12.99 5.86M13.21 4.08L13.4 2.5",
+                width = 1.5f,
+            )
+        }
+    }
+
     /** 代码与配置文件（`</>`）：按 Miuix 线条符号的视觉比例收紧边界。 */
     val Code: ImageVector by lazy {
         icon {
@@ -495,8 +527,10 @@ object ZetaIcons {
      * 刻度表：240° 的仪表弧上 [steps] 格刻度，亮几格是第几档（从 1 数），指针指着当前那格；[level] 为 0 是不知道档位，刻度全暗、指针朝上。
      * 弧从左下（150°）经正上方到右下（30°）。圆心就在画布正中，和外面的圆形按钮同心（圆弧按圆心对齐，不按外接框）； 连线宽的外径是
      * [ROUND_OUTER]，和输入栏的上下文圆环（UsageControls 的 ContextRing）一样大。每次调用都新建，调用方自己缓存（思考强度按钮按档位建好一组）。
+     * [ultracode] 时表盘压在一道描边大闪电上：闪电只从表盘下方开口露出下半截（[ULTRACODE_UNDER_GAUGE]）。
      */
-    fun gauge(level: Int, steps: Int): ImageVector = icon {
+    fun gauge(level: Int, steps: Int, ultracode: Boolean = false): ImageVector = icon {
+        if (ultracode) line(ULTRACODE_UNDER_GAUGE, width = BOLT_STROKE)
         val count = steps.coerceAtLeast(1)
         val cx = 12f
         val cy = 12f
@@ -716,6 +750,15 @@ object ZetaIcons {
     }
 
     private const val STROKE = 1.7f
+
+    /** 闪电的线宽：比默认细一点，压在表盘下面时不和刻度抢。 */
+    private const val BOLT_STROKE = 1.5f
+
+    /**
+     * 表盘下面那道大闪电露出来的下半截（左上斜边、左折角、下尖、右斜边），斜率同 [UltracodeOn] 那道闪电；上端截在表盘下方开口的上沿（y 14.4）， 和指针的轴心隔开。桌面版
+     * widget.gaugeSVG 用同一组数（TestGaugeUltracodeBoltMatchesAndroid 核对）。
+     */
+    private const val ULTRACODE_UNDER_GAUGE = "M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4"
 
     /** 圆形图形（刻度表、输入栏的上下文圆环）连线宽的外径，在 24 的画布里：和盾牌这类图标看上去一样大。 */
     const val ROUND_OUTER = 19.5f

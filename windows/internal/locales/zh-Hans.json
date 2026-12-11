@@ -2108,6 +2108,16 @@
       }
     }
   },
+  "composerEffortUltracode": "{effort}，Ultracode 已开",
+  "@composerEffortUltracode": {
+    "description": "思考强度按钮的悬停提示和读屏名字，Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）开着时在原来那句后面补上。Ultracode 是产品名，不翻译。",
+    "placeholders": {
+      "effort": {
+        "type": "String",
+        "example": "思考强度：高"
+      }
+    }
+  },
   "composerEffortMeta": "思考 {level}",
   "@composerEffortMeta": {
     "description": "用量弹出框上下文一节最后一行「模型 · 思考强度」里的思考强度。",

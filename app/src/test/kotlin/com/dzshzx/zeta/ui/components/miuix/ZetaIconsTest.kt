@@ -32,7 +32,12 @@ class ZetaIconsTest {
     fun drawnIconsStayInsideTheMargin() {
         val gauges =
             listOf(3, 4, 5, 6).flatMap { steps ->
-                (0..steps).map { level -> "强度 $level/$steps" to effortGauge(level, steps) }
+                (0..steps).flatMap { level ->
+                    listOf(
+                        "强度 $level/$steps" to effortGauge(level, steps),
+                        "强度 $level/$steps Ultracode" to effortGauge(level, steps, ultracode = true),
+                    )
+                }
             }
         val icons = drawnZetaIcons() + gauges
         assertTrue("没有列出任何自画图标", icons.size > gauges.size)

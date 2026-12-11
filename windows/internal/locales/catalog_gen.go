@@ -5423,6 +5423,28 @@ func (msgs Messages) ComposerEffortApplied(level string) string {
 	return Catalog.Format(msgs.locale, "composerEffortApplied", map[string]any{"level": level})
 }
 
+// ComposerEffortUltracode says "{effort}，Ultracode 已开"
+// in the language the app shows.
+//
+// 思考强度按钮的悬停提示和读屏名字，Ultracode（Claude
+// Code 每个任务都用 Workflow
+// 编排多个子代理的模式）开着时在原来那句后面补上。Ultracode
+// 是产品名，不翻译。
+func ComposerEffortUltracode(effort string) string {
+	return In(i18n.Locale()).ComposerEffortUltracode(effort)
+}
+
+// ComposerEffortUltracode says "{effort}，Ultracode 已开"
+// in the language of msgs.
+//
+// 思考强度按钮的悬停提示和读屏名字，Ultracode（Claude
+// Code 每个任务都用 Workflow
+// 编排多个子代理的模式）开着时在原来那句后面补上。Ultracode
+// 是产品名，不翻译。
+func (msgs Messages) ComposerEffortUltracode(effort string) string {
+	return Catalog.Format(msgs.locale, "composerEffortUltracode", map[string]any{"effort": effort})
+}
+
 // ComposerEffortMeta says "思考 {level}"
 // in the language the app shows.
 //

@@ -270,6 +270,8 @@ private fun ConversationInput(
                     enabled = !conversation.loadingHistory,
                     allowed = conversation.effortLevels.orEmpty(),
                     onChange = conversation::chooseEffort,
+                    ultracode = conversation.ultracode,
+                    onUltracode = conversation::setUltracode,
                 )
                 UsageButton(conversation.usage, onClick = flow::openUsage)
                 // 窄屏一行放不下时不画负载键（见 LocalComposerNarrow）

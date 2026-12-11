@@ -10,8 +10,9 @@ import (
 // 新对话的启动项：--agent、可重复的 --add-dir（两种工具都有），--sandbox（只有 Antigravity）。只在对话还没开始时能改。
 
 var (
-	errLaunchLocked   = locales.Err("errLaunchLocked")
-	errSandboxAgyOnly = locales.Err("errSandboxAgyOnly")
+	errLaunchLocked         = locales.Err("errLaunchLocked")
+	errSandboxAgyOnly       = locales.Err("errSandboxAgyOnly")
+	errUltracodeUnsupported = locales.Err("errUltracodeUnsupported")
 )
 
 // editLaunch 在对话还没开始时照 set 改启动项。为斜杠命令、MCP 面板预先起好的进程（还没有会话号、没有条目、

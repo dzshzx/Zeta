@@ -260,6 +260,7 @@ type Composer struct {
 	Effort        string         `json:"effort"`
 	AppliedEffort string         `json:"applied_effort"`
 	EffortLevels  []string       `json:"effort_levels"`
+	Ultracode     *bool          `json:"ultracode,omitempty"` // 思考强度菜单里的 Ultracode 开关：没有时不给开关，否则是开着没有
 	Mode          string         `json:"mode"`
 	ModeLabel     string         `json:"mode_label"`
 	Modes         []Choice       `json:"modes"`
@@ -325,7 +326,7 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	supportsAutoCompact := harnessdef.For(cmp.Or(s.Harness, ch.Harness())).Caps().AutoCompact
 	v := &Composer{
 		Model:  menu,
-		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels,
+		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels, Ultracode: effort.Ultracode,
 		Mode: proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, supportsAutoCompact, locale, s.Models, latest, older),
@@ -507,6 +508,11 @@ func init() {
 	})
 	inChat("composer.effort", func(p choiceParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, p.Value) }, nil
+	})
+	inChat("composer.ultracode", func(p struct {
+		On bool `json:"on"`
+	}) (convDo, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetUltracode(ctx, p.On) }, nil
 	})
 	inChat("composer.mode", func(p choiceParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, p.Value) }, nil

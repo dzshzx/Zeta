@@ -135,8 +135,8 @@ func (claude) Caps() Caps {
 	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
 		PermissionRules: true, PermissionExtras: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
-		HookToggle: sessionproto.HookToggleGlobal,
-		Pages:      []string{sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks},
+		Ultracode: true, HookToggle: sessionproto.HookToggleGlobal,
+		Pages: []string{sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks},
 	}}
 }
 

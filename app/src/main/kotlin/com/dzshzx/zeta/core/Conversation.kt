@@ -287,6 +287,10 @@ class Conversation(
     val effortLevels: List<String>?
         get() = slots.effortLevels
 
+    /** 思考强度菜单里的 Ultracode 开关（中枢 `composer.ultracode`）：null 是不给开关，否则是开着没有。 */
+    val ultracode: Boolean?
+        get() = slots.ultracode
+
     /** 用户在这个对话里的权限模式；null 是还没选过、也还没报过。 */
     val permissionMode: String?
         get() = slots.mode.user.ifEmpty { null }
@@ -730,6 +734,11 @@ class Conversation(
     /** 思考强度：只管这个对话，null 回到默认设置。 */
     fun chooseEffort(value: String?) {
         hubBridge?.setEffort(this, value)
+    }
+
+    /** 用户在思考强度菜单里开关 Ultracode（每个任务都用 Workflow 编排多个子代理）：只管这个对话。 */
+    fun setUltracode(on: Boolean) {
+        hubBridge?.setUltracode(this, on)
     }
 
     /** 用户在输入栏选的权限模式：只管这个对话，之后按它跑。 */
@@ -1205,6 +1214,7 @@ class Conversation(
         var effort by mutableStateOf(initial.view.state.effort)
         var appliedEffort by mutableStateOf(initial.view.state.appliedEffort)
         var effortLevels by mutableStateOf(initial.view.state.effortLevels)
+        var ultracode by mutableStateOf(initial.view.state.ultracode)
         var mode by mutableStateOf(initial.view.state.mode)
         var modeLabel by mutableStateOf(initial.view.state.modeLabel)
         var modes by mutableStateOf(initial.view.state.modes)
@@ -1293,6 +1303,7 @@ class Conversation(
             setIfChanged(effort, st.effort) { effort = it }
             setIfChanged(appliedEffort, st.appliedEffort) { appliedEffort = it }
             setIfChanged(effortLevels, st.effortLevels) { effortLevels = it }
+            setIfChanged(ultracode, st.ultracode) { ultracode = it }
             setIfChanged(mode, st.mode) { mode = it }
             setIfChanged(modeLabel, st.modeLabel) { modeLabel = it }
             setIfChanged(modes, st.modes) { modes = it }

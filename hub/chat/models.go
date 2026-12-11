@@ -713,6 +713,9 @@ type EffortSpec struct {
 	Active      string
 	ActiveIndex int
 	Levels      []string
+	// Ultracode 是思考强度菜单里的 Ultracode 开关（同 Claude Code 终端把它放在思考强度里）：nil 是不给开关
+	// （不是 Claude Code 的对话，或这个进程用不了），否则是开着没有。
+	Ultracode *bool
 }
 
 // EffortLevelIndex 返回思考强度档位在给定档位列表中的 1-based 索引，不在列表中时返回 0。
@@ -726,7 +729,7 @@ func EffortLevelIndex(level string, levels []string) int {
 	return 0
 }
 
-// BuildEffortSpec 统一计算当前模型的思考强度可见性、允许档位、选中值与生效值。
+// BuildEffortSpec 统一计算当前模型的思考强度可见性、允许档位、选中值与生效值，以及菜单里的 Ultracode 开关。
 func BuildEffortSpec(s State, fallbackModel string, lists ...[]ModelOption) EffortSpec {
 	levels := s.EffortLevels(fallbackModel, lists...)
 	chosen := ""
@@ -738,8 +741,14 @@ func BuildEffortSpec(s State, fallbackModel string, lists ...[]ModelOption) Effo
 	if active == "" {
 		active = applied
 	}
+	var ultracode *bool
+	if u := s.Ultracode; u != nil && u.Available {
+		on := u.On
+		ultracode = &on
+	}
 	return EffortSpec{
-		Visible:     len(levels) > 0,
+		Visible:     len(levels) > 0 || ultracode != nil,
+		Ultracode:   ultracode,
 		Chosen:      chosen,
 		Applied:     applied,
 		Active:      active,

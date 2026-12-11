@@ -47,7 +47,7 @@ func TestAModelChosenOnlineGoesWithTheReopenAfterTheCoreLostIt(t *testing.T) {
 	}
 }
 
-func TestSetHarnessClearsAgentAndSandboxBeforeReopen(t *testing.T) {
+func TestSetHarnessClearsLaunchChoicesBeforeReopen(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
 	conv, err := client.Open(context.Background(), Spec{Cwd: "/h/p"})
@@ -61,8 +61,15 @@ func TestSetHarnessClearsAgentAndSandboxBeforeReopen(t *testing.T) {
 	if err := conv.SetSandbox(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","ultracode":{"on":false,"available":true}}`))
+	if err := conv.SetUltracode(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
 	if err := conv.SetHarness(context.Background(), "agy"); err != nil {
 		t.Fatal(err)
+	}
+	if u := conv.State().Ultracode; u != nil {
+		t.Fatalf("切工具后不该留着 Ultracode：%+v", u)
 	}
 	link.took()
 
@@ -83,8 +90,8 @@ func TestSetHarnessClearsAgentAndSandboxBeforeReopen(t *testing.T) {
 		t.Fatalf("重连应先按 key 打开再以新对话重开：%v", calls)
 	}
 	reopen := calls[1]
-	if reopen.method != "conv.open" || strings.Contains(reopen.params, `"agent"`) || strings.Contains(reopen.params, `"sandbox"`) {
-		t.Fatalf("切引擎后重开不应残留旧 agent 或 sandbox：%v", reopen)
+	if reopen.method != "conv.open" || strings.Contains(reopen.params, `"agent"`) || strings.Contains(reopen.params, `"sandbox"`) || strings.Contains(reopen.params, `"ultracode"`) {
+		t.Fatalf("切引擎后重开不应残留旧 agent、sandbox 或 ultracode：%v", reopen)
 	}
 	if !strings.Contains(reopen.params, `"harness":"agy"`) {
 		t.Fatalf("切引擎后重开应保留新 harness：%v", reopen)

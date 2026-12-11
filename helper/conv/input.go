@@ -587,6 +587,8 @@ type Choices struct {
 	Sandbox   *bool     `json:"sandbox,omitempty"`
 	// AllowAll 是 Antigravity 对话的「本对话全部放行」（conv.set_allow_all）
 	AllowAll *bool `json:"allow_all,omitempty"`
+	// Ultracode 是 Claude Code 对话的 Ultracode 开关（conv.ultracode）
+	Ultracode *bool `json:"ultracode,omitempty"`
 }
 
 // chooseHarness 在对话尚未开始时切换引擎（claude / agy）。
@@ -613,6 +615,7 @@ func (c *Conversation) chooseHarness(value string) error {
 	c.agent = ""
 	c.sandbox = false
 	c.allow.user = false
+	c.ultracode = ultracode{}
 	c.changed()
 	return nil
 }
@@ -633,6 +636,9 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	}
 	if v := ch.Mode; v != nil && *v != c.modes.user {
 		c.chooseMode(*v)
+	}
+	if v := ch.Ultracode; v != nil && (c.ultracode.chosen == nil || *c.ultracode.chosen != *v) {
+		_ = c.chooseUltracode(*v)
 	}
 	if v := ch.Hint; v != nil {
 		c.launchHint = *v

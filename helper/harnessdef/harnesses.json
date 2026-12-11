@@ -382,6 +382,7 @@
         "permission_extras": true,
         "subagent_effort": true,
         "auto_title": true,
+        "ultracode": true,
         "effort": "fixed",
         "effort_levels": [
           "low",

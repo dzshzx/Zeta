@@ -403,3 +403,62 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatalf("exact match without declared effort should not strip suffix to base model: (%v, %v)", levels, ok)
 	}
 }
+
+// Ultracode 开关跟着思考强度菜单：核心报了且这个进程用得了才给；模型不支持思考强度时菜单也照样露出来放开关。
+func TestEffortSpecUltracodeToggle(t *testing.T) {
+	f := false
+	noEffort := []ModelOption{{Value: "plain", DisplayName: "Plain", ResolvedModel: "plain", SupportsEffort: &f}}
+	claude := sessionproto.HarnessClaude
+	cases := []struct {
+		name      string
+		harness   string
+		ultracode *Ultracode
+		models    []ModelOption
+		want      *bool
+		visible   bool
+	}{
+		{"别的工具不推", claude, nil, nil, nil, true},
+		{"用不了不给", claude, &Ultracode{On: false, Available: false}, nil, nil, true},
+		{"关着", claude, &Ultracode{On: false, Available: true}, nil, &f, true},
+		{"开着", claude, &Ultracode{On: true, Available: true}, nil, new(true), true},
+		{"模型不支持思考强度也给", claude, &Ultracode{On: true, Available: true}, noEffort, new(true), true},
+		{"模型不支持思考强度且用不了时菜单藏起来", claude, &Ultracode{Available: false}, noEffort, nil, false},
+	}
+	for _, c := range cases {
+		s := State{Harness: c.harness, ReportedModel: "plain", Ultracode: c.ultracode, Models: c.models}
+		if c.models == nil {
+			s.ReportedModel = "claude-opus-5-5"
+		}
+		spec := BuildEffortSpec(s, "")
+		if (spec.Ultracode == nil) != (c.want == nil) || (spec.Ultracode != nil && *spec.Ultracode != *c.want) || spec.Visible != c.visible {
+			t.Errorf("%s：Ultracode=%v Visible=%v，应为 %v %v", c.name, spec.Ultracode, spec.Visible, c.want, c.visible)
+		}
+	}
+}
+
+// 核心推来的增量里每个状态字段都得分好类：输入栏（手机端 Composer、桌面输入栏）读到的字段要推进输入栏版本号，
+// 不然只变这个字段时手机端增量里不带输入栏、一直显示旧值（Ultracode 开关就漏过）。新加字段时在这里归一类。
+func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
+	composer := []string{
+		"usage", "queued", "models", "effort", "ultracode", "agent", "extra_dirs", "sandbox", "allow_all", "steering",
+		"process", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier",
+	}
+	other := []string{
+		"title", "cwd", "status", "status_code", "status_args", "blocked", "earlier_loading", "recalled", "artifacts",
+		"swarm", "agent_tree", "prompts", "tasks", "commands", "todos", "occupant", "key", "can_rewind", "rewinding",
+		"last_activity", "turn_started_at",
+	}
+	for key := range stateFields {
+		if !slices.Contains(composer, key) && !slices.Contains(other, key) {
+			t.Errorf("状态字段 %q 没归类：输入栏读它就放进 composer，不读放进 other", key)
+		}
+	}
+	_, client, conv, _ := opened(t)
+	for _, key := range composer {
+		before, _, _ := conv.Versions()
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"` + key + `":null}`))
+		if after, _, _ := conv.Versions(); after.Composer <= before.Composer {
+			t.Errorf("只变 %q 时输入栏版本号没推进", key)
+		}
+	}
+}

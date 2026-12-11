@@ -121,8 +121,11 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.AllowAll = nil
 	c.spec.Choices.Agent = nil
 	c.spec.Choices.Sandbox = nil
+	c.spec.Choices.Ultracode = nil
 	if c.state.Session == "" {
 		c.state.Harness = h
+		// 核心切工具时也清掉；先在这边清，核心推来新状态前不留着上一个工具的开关
+		c.state.Ultracode = nil
 		c.revs.Core++
 		c.revs.Composer++
 	}
@@ -156,6 +159,14 @@ func (c *Conversation) SetSandbox(ctx context.Context, sandbox bool) error {
 	c.spec.Choices.Sandbox = &sandbox
 	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetSandbox(ctx, sandbox) })
+}
+
+// SetUltracode 开关 Claude Code 对话的 Ultracode，只管这个对话；没有会话号时也记进 Choices，重新打开时补回。
+func (c *Conversation) SetUltracode(ctx context.Context, on bool) error {
+	c.mu.Lock()
+	c.spec.Choices.Ultracode = &on
+	c.mu.Unlock()
+	return c.do(func(v coreapi.Conv) error { return v.SetUltracode(ctx, on) })
 }
 
 // Artifacts 列出 Antigravity 对话产物摘要。
