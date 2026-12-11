@@ -127,7 +127,7 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
 
 ## 从源码构建
 
-工具链：JDK 25、Android SDK、Go（版本见 `go.mod`）；打包 Windows MSI 另需 `wixl`。开发规范与测试细节见 [AGENTS.md](AGENTS.md)（契约测试默认需要本机安装 `claude`），发版流程见 [docs/release.md](docs/release.md)。
+工具链：JDK 25、Android SDK、Go（版本见 `go.mod`）；打包 Windows MSI 另需 `wixl`，在 Linux 上跑 Windows 端界面测试另需 `fonts-noto-cjk`（测试固定用它排字，见 `windows/internal/ui/uitest/uifonts`）。开发规范与测试细节见 [AGENTS.md](AGENTS.md)（契约测试默认需要本机安装 `claude`），发版流程见 [docs/release.md](docs/release.md)。
 
 - **Android**：`tools/gradle :app:assembleDebug`（测试版包名 `com.dzshzx.zeta.dev`，可与正式版共存）。
 - **Windows**：在 Linux 上执行 `hub/scripts/assets.sh && windows/installer/build.sh` 生成 `Zeta-v<版本>.msi`（见 [docs/desktop.md](docs/desktop.md)）。
