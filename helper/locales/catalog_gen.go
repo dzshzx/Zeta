@@ -344,6 +344,518 @@ func (msgs Messages) NoticeModelFallbackTrigger(notice string, trigger string) s
 	return Catalog.Format(msgs.locale, "noticeModelFallbackTrigger", map[string]any{"notice": notice, "trigger": trigger})
 }
 
+// ListJoin says "{head}、{tail}"
+// in the language the app shows.
+//
+// 推给客户端的话里几项并列时两两连起来（可层层嵌套，见
+// locales.List）：head 是前面已连好的几项，tail
+// 是下一项。中间的分隔与 listSeparator 一致。
+func ListJoin(head string, tail string) string { return In(i18n.Locale()).ListJoin(head, tail) }
+
+// ListJoin says "{head}、{tail}"
+// in the language of msgs.
+//
+// 推给客户端的话里几项并列时两两连起来（可层层嵌套，见
+// locales.List）：head 是前面已连好的几项，tail
+// 是下一项。中间的分隔与 listSeparator 一致。
+func (msgs Messages) ListJoin(head string, tail string) string {
+	return Catalog.Format(msgs.locale, "listJoin", map[string]any{"head": head, "tail": tail})
+}
+
+// NoticeCompactFailed says "压缩上下文失败"
+// in the language the app shows.
+//
+// 对话里的出错提示：压缩上下文失败，Claude Code
+// 没给原因。
+func NoticeCompactFailed() string { return In(i18n.Locale()).NoticeCompactFailed() }
+
+// NoticeCompactFailed says "压缩上下文失败"
+// in the language of msgs.
+//
+// 对话里的出错提示：压缩上下文失败，Claude Code
+// 没给原因。
+func (msgs Messages) NoticeCompactFailed() string {
+	return Catalog.Format(msgs.locale, "noticeCompactFailed", nil)
+}
+
+// NoticeCompactFailedDetail says "压缩上下文失败：{detail}"
+// in the language the app shows.
+//
+// 对话里的出错提示：压缩上下文失败，detail 是 Claude Code
+// 给的原因原文。
+func NoticeCompactFailedDetail(detail string) string {
+	return In(i18n.Locale()).NoticeCompactFailedDetail(detail)
+}
+
+// NoticeCompactFailedDetail says "压缩上下文失败：{detail}"
+// in the language of msgs.
+//
+// 对话里的出错提示：压缩上下文失败，detail 是 Claude Code
+// 给的原因原文。
+func (msgs Messages) NoticeCompactFailedDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "noticeCompactFailedDetail", map[string]any{"detail": detail})
+}
+
+// NoticeMcpAuthDone says "MCP 授权已完成"
+// in the language the app shows.
+//
+// 对话里的灰色提示：MCP
+// 服务器要的授权（如浏览器里登录）已完成，没说是哪个服务器。
+func NoticeMcpAuthDone() string { return In(i18n.Locale()).NoticeMcpAuthDone() }
+
+// NoticeMcpAuthDone says "MCP 授权已完成"
+// in the language of msgs.
+//
+// 对话里的灰色提示：MCP
+// 服务器要的授权（如浏览器里登录）已完成，没说是哪个服务器。
+func (msgs Messages) NoticeMcpAuthDone() string {
+	return Catalog.Format(msgs.locale, "noticeMcpAuthDone", nil)
+}
+
+// NoticeMcpServerAuthDone says "MCP 服务器 {server} 授权已完成"
+// in the language the app shows.
+//
+// 对话里的灰色提示：MCP 服务器要的授权已完成，server
+// 是服务器名原样。
+func NoticeMcpServerAuthDone(server string) string {
+	return In(i18n.Locale()).NoticeMcpServerAuthDone(server)
+}
+
+// NoticeMcpServerAuthDone says "MCP 服务器 {server} 授权已完成"
+// in the language of msgs.
+//
+// 对话里的灰色提示：MCP 服务器要的授权已完成，server
+// 是服务器名原样。
+func (msgs Messages) NoticeMcpServerAuthDone(server string) string {
+	return Catalog.Format(msgs.locale, "noticeMcpServerAuthDone", map[string]any{"server": server})
+}
+
+// NoticeWritesLost says "本地持久化写入丢失（{reason}）"
+// in the language the app shows.
+//
+// 对话里的出错提示：Claude Code
+// 没能把数据写到本机磁盘，reason
+// 是原因（下面几句之一，或错误码原样）。
+func NoticeWritesLost(reason string) string { return In(i18n.Locale()).NoticeWritesLost(reason) }
+
+// NoticeWritesLost says "本地持久化写入丢失（{reason}）"
+// in the language of msgs.
+//
+// 对话里的出错提示：Claude Code
+// 没能把数据写到本机磁盘，reason
+// 是原因（下面几句之一，或错误码原样）。
+func (msgs Messages) NoticeWritesLost(reason string) string {
+	return Catalog.Format(msgs.locale, "noticeWritesLost", map[string]any{"reason": reason})
+}
+
+// NoticeWritesLostTargets says "本地持久化写入丢失（{reason}）：{targets}"
+// in the language the app shows.
+//
+// 同上，targets
+// 是丢了的几样东西（会话记录、全局配置，或 Claude Code
+// 给的名称原样）。
+func NoticeWritesLostTargets(reason string, targets string) string {
+	return In(i18n.Locale()).NoticeWritesLostTargets(reason, targets)
+}
+
+// NoticeWritesLostTargets says "本地持久化写入丢失（{reason}）：{targets}"
+// in the language of msgs.
+//
+// 同上，targets
+// 是丢了的几样东西（会话记录、全局配置，或 Claude Code
+// 给的名称原样）。
+func (msgs Messages) NoticeWritesLostTargets(reason string, targets string) string {
+	return Catalog.Format(msgs.locale, "noticeWritesLostTargets", map[string]any{"reason": reason, "targets": targets})
+}
+
+// NoticeWritesLostFailed says "写入失败"
+// in the language the app shows.
+//
+// 本地持久化写入丢失提示里的原因：Claude Code
+// 没给错误码。
+func NoticeWritesLostFailed() string { return In(i18n.Locale()).NoticeWritesLostFailed() }
+
+// NoticeWritesLostFailed says "写入失败"
+// in the language of msgs.
+//
+// 本地持久化写入丢失提示里的原因：Claude Code
+// 没给错误码。
+func (msgs Messages) NoticeWritesLostFailed() string {
+	return Catalog.Format(msgs.locale, "noticeWritesLostFailed", nil)
+}
+
+// NoticeWritesLostNoSpace says "磁盘空间不足"
+// in the language the app shows.
+//
+// 本地持久化写入丢失提示里的原因：错误码 ENOSPC。
+func NoticeWritesLostNoSpace() string { return In(i18n.Locale()).NoticeWritesLostNoSpace() }
+
+// NoticeWritesLostNoSpace says "磁盘空间不足"
+// in the language of msgs.
+//
+// 本地持久化写入丢失提示里的原因：错误码 ENOSPC。
+func (msgs Messages) NoticeWritesLostNoSpace() string {
+	return Catalog.Format(msgs.locale, "noticeWritesLostNoSpace", nil)
+}
+
+// NoticeWritesLostQuota says "磁盘配额已满"
+// in the language the app shows.
+//
+// 本地持久化写入丢失提示里的原因：错误码 EDQUOT。
+func NoticeWritesLostQuota() string { return In(i18n.Locale()).NoticeWritesLostQuota() }
+
+// NoticeWritesLostQuota says "磁盘配额已满"
+// in the language of msgs.
+//
+// 本地持久化写入丢失提示里的原因：错误码 EDQUOT。
+func (msgs Messages) NoticeWritesLostQuota() string {
+	return Catalog.Format(msgs.locale, "noticeWritesLostQuota", nil)
+}
+
+// NoticeWritesLostTranscript says "会话记录"
+// in the language the app shows.
+//
+// 本地持久化写入丢失提示里丢了的东西：会话记录文件。
+func NoticeWritesLostTranscript() string { return In(i18n.Locale()).NoticeWritesLostTranscript() }
+
+// NoticeWritesLostTranscript says "会话记录"
+// in the language of msgs.
+//
+// 本地持久化写入丢失提示里丢了的东西：会话记录文件。
+func (msgs Messages) NoticeWritesLostTranscript() string {
+	return Catalog.Format(msgs.locale, "noticeWritesLostTranscript", nil)
+}
+
+// NoticeWritesLostGlobalConfig says "全局配置"
+// in the language the app shows.
+//
+// 本地持久化写入丢失提示里丢了的东西：Claude Code
+// 的全局配置（~/.claude.json）。
+func NoticeWritesLostGlobalConfig() string { return In(i18n.Locale()).NoticeWritesLostGlobalConfig() }
+
+// NoticeWritesLostGlobalConfig says "全局配置"
+// in the language of msgs.
+//
+// 本地持久化写入丢失提示里丢了的东西：Claude Code
+// 的全局配置（~/.claude.json）。
+func (msgs Messages) NoticeWritesLostGlobalConfig() string {
+	return Catalog.Format(msgs.locale, "noticeWritesLostGlobalConfig", nil)
+}
+
+// NoticeApiError says "接口请求出错"
+// in the language the app shows.
+//
+// 对话里的出错提示：请求模型接口出错，Claude Code
+// 没给原因。
+func NoticeApiError() string { return In(i18n.Locale()).NoticeApiError() }
+
+// NoticeApiError says "接口请求出错"
+// in the language of msgs.
+//
+// 对话里的出错提示：请求模型接口出错，Claude Code
+// 没给原因。
+func (msgs Messages) NoticeApiError() string {
+	return Catalog.Format(msgs.locale, "noticeApiError", nil)
+}
+
+// NoticeApiErrorHints says "接口请求出错：{hints}"
+// in the language the app shows.
+//
+// 对话里的出错提示：请求模型接口出错，hints
+// 是看得出的线索（网络断开、证书校验失败、限流，下面几句）。
+func NoticeApiErrorHints(hints string) string { return In(i18n.Locale()).NoticeApiErrorHints(hints) }
+
+// NoticeApiErrorHints says "接口请求出错：{hints}"
+// in the language of msgs.
+//
+// 对话里的出错提示：请求模型接口出错，hints
+// 是看得出的线索（网络断开、证书校验失败、限流，下面几句）。
+func (msgs Messages) NoticeApiErrorHints(hints string) string {
+	return Catalog.Format(msgs.locale, "noticeApiErrorHints", map[string]any{"hints": hints})
+}
+
+// NoticeApiErrorHintsDetail says "接口请求出错（{hints}）：{detail}"
+// in the language the app shows.
+//
+// 同上，detail 是 Claude Code 给的报错原文。
+func NoticeApiErrorHintsDetail(hints string, detail string) string {
+	return In(i18n.Locale()).NoticeApiErrorHintsDetail(hints, detail)
+}
+
+// NoticeApiErrorHintsDetail says "接口请求出错（{hints}）：{detail}"
+// in the language of msgs.
+//
+// 同上，detail 是 Claude Code 给的报错原文。
+func (msgs Messages) NoticeApiErrorHintsDetail(hints string, detail string) string {
+	return Catalog.Format(msgs.locale, "noticeApiErrorHintsDetail", map[string]any{"hints": hints, "detail": detail})
+}
+
+// NoticeApiErrorNetworkDown says "网络连接断开"
+// in the language the app shows.
+//
+// 接口请求出错提示里的线索：网络断了。
+func NoticeApiErrorNetworkDown() string { return In(i18n.Locale()).NoticeApiErrorNetworkDown() }
+
+// NoticeApiErrorNetworkDown says "网络连接断开"
+// in the language of msgs.
+//
+// 接口请求出错提示里的线索：网络断了。
+func (msgs Messages) NoticeApiErrorNetworkDown() string {
+	return Catalog.Format(msgs.locale, "noticeApiErrorNetworkDown", nil)
+}
+
+// NoticeApiErrorSSL says "SSL 证书校验失败"
+// in the language the app shows.
+//
+// 接口请求出错提示里的线索：SSL 证书校验没通过。
+func NoticeApiErrorSSL() string { return In(i18n.Locale()).NoticeApiErrorSSL() }
+
+// NoticeApiErrorSSL says "SSL 证书校验失败"
+// in the language of msgs.
+//
+// 接口请求出错提示里的线索：SSL 证书校验没通过。
+func (msgs Messages) NoticeApiErrorSSL() string {
+	return Catalog.Format(msgs.locale, "noticeApiErrorSSL", nil)
+}
+
+// NoticeApiErrorRateLimited says "触发限流，恢复时间 {resetsAt}"
+// in the language the app shows.
+//
+// 接口请求出错提示里的线索：被限流了，resetsAt 是 Claude
+// Code 给的恢复时刻原样。
+func NoticeApiErrorRateLimited(resetsAt string) string {
+	return In(i18n.Locale()).NoticeApiErrorRateLimited(resetsAt)
+}
+
+// NoticeApiErrorRateLimited says "触发限流，恢复时间 {resetsAt}"
+// in the language of msgs.
+//
+// 接口请求出错提示里的线索：被限流了，resetsAt 是 Claude
+// Code 给的恢复时刻原样。
+func (msgs Messages) NoticeApiErrorRateLimited(resetsAt string) string {
+	return Catalog.Format(msgs.locale, "noticeApiErrorRateLimited", map[string]any{"resetsAt": resetsAt})
+}
+
+// NoticeToolDeniedReason says "工具 {tool} 已被拒绝：{reason}"
+// in the language the app shows.
+//
+// 对话里的出错提示：工具调用被拒绝，tool
+// 是工具名，reason 是 Claude Code 给的原因原样。
+func NoticeToolDeniedReason(tool string, reason string) string {
+	return In(i18n.Locale()).NoticeToolDeniedReason(tool, reason)
+}
+
+// NoticeToolDeniedReason says "工具 {tool} 已被拒绝：{reason}"
+// in the language of msgs.
+//
+// 对话里的出错提示：工具调用被拒绝，tool
+// 是工具名，reason 是 Claude Code 给的原因原样。
+func (msgs Messages) NoticeToolDeniedReason(tool string, reason string) string {
+	return Catalog.Format(msgs.locale, "noticeToolDeniedReason", map[string]any{"tool": tool, "reason": reason})
+}
+
+// NoticeToolDenied says "工具 {tool} 已被权限规则拒绝"
+// in the language the app shows.
+//
+// 对话里的出错提示：工具调用被权限规则拒绝，tool
+// 是工具名，没给原因。
+func NoticeToolDenied(tool string) string { return In(i18n.Locale()).NoticeToolDenied(tool) }
+
+// NoticeToolDenied says "工具 {tool} 已被权限规则拒绝"
+// in the language of msgs.
+//
+// 对话里的出错提示：工具调用被权限规则拒绝，tool
+// 是工具名，没给原因。
+func (msgs Messages) NoticeToolDenied(tool string) string {
+	return Catalog.Format(msgs.locale, "noticeToolDenied", map[string]any{"tool": tool})
+}
+
+// NoticeToolCallDeniedReason says "工具调用已被拒绝：{reason}"
+// in the language the app shows.
+//
+// 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason
+// 是 Claude Code 给的原因原样。
+func NoticeToolCallDeniedReason(reason string) string {
+	return In(i18n.Locale()).NoticeToolCallDeniedReason(reason)
+}
+
+// NoticeToolCallDeniedReason says "工具调用已被拒绝：{reason}"
+// in the language of msgs.
+//
+// 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason
+// 是 Claude Code 给的原因原样。
+func (msgs Messages) NoticeToolCallDeniedReason(reason string) string {
+	return Catalog.Format(msgs.locale, "noticeToolCallDeniedReason", map[string]any{"reason": reason})
+}
+
+// NoticeToolCallDenied says "工具调用已被权限规则拒绝"
+// in the language the app shows.
+//
+// 对话里的出错提示：工具调用被权限规则拒绝，没说工具和原因。
+func NoticeToolCallDenied() string { return In(i18n.Locale()).NoticeToolCallDenied() }
+
+// NoticeToolCallDenied says "工具调用已被权限规则拒绝"
+// in the language of msgs.
+//
+// 对话里的出错提示：工具调用被权限规则拒绝，没说工具和原因。
+func (msgs Messages) NoticeToolCallDenied() string {
+	return Catalog.Format(msgs.locale, "noticeToolCallDenied", nil)
+}
+
+// NoticeInstructionTooLargeSize says "指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断"
+// in the language the app shows.
+//
+// 对话里的出错提示：CLAUDE.md
+// 这类指令文件超过大小上限，file 是路径，size
+// 是字符数，limit 是上限。
+func NoticeInstructionTooLargeSize(file string, size string, limit string) string {
+	return In(i18n.Locale()).NoticeInstructionTooLargeSize(file, size, limit)
+}
+
+// NoticeInstructionTooLargeSize says "指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断"
+// in the language of msgs.
+//
+// 对话里的出错提示：CLAUDE.md
+// 这类指令文件超过大小上限，file 是路径，size
+// 是字符数，limit 是上限。
+func (msgs Messages) NoticeInstructionTooLargeSize(file string, size string, limit string) string {
+	return Catalog.Format(msgs.locale, "noticeInstructionTooLargeSize", map[string]any{"file": file, "size": size, "limit": limit})
+}
+
+// NoticeInstructionTooLargeFile says "指令文件 {file} 过大，部分内容可能被截断"
+// in the language the app shows.
+//
+// 同上，没给字符数。
+func NoticeInstructionTooLargeFile(file string) string {
+	return In(i18n.Locale()).NoticeInstructionTooLargeFile(file)
+}
+
+// NoticeInstructionTooLargeFile says "指令文件 {file} 过大，部分内容可能被截断"
+// in the language of msgs.
+//
+// 同上，没给字符数。
+func (msgs Messages) NoticeInstructionTooLargeFile(file string) string {
+	return Catalog.Format(msgs.locale, "noticeInstructionTooLargeFile", map[string]any{"file": file})
+}
+
+// NoticeInstructionTooLarge says "指令文件过大，部分内容可能被截断"
+// in the language the app shows.
+//
+// 同上，没给路径和字符数。
+func NoticeInstructionTooLarge() string { return In(i18n.Locale()).NoticeInstructionTooLarge() }
+
+// NoticeInstructionTooLarge says "指令文件过大，部分内容可能被截断"
+// in the language of msgs.
+//
+// 同上，没给路径和字符数。
+func (msgs Messages) NoticeInstructionTooLarge() string {
+	return Catalog.Format(msgs.locale, "noticeInstructionTooLarge", nil)
+}
+
+// NoticeControlFailed says "{action}：{detail}"
+// in the language the app shows.
+//
+// 对话里的出错提示：发给 Claude Code
+// 的控制请求失败，action
+// 是下面几句之一（做什么失败了），detail 是报错原文。
+func NoticeControlFailed(action string, detail string) string {
+	return In(i18n.Locale()).NoticeControlFailed(action, detail)
+}
+
+// NoticeControlFailed says "{action}：{detail}"
+// in the language of msgs.
+//
+// 对话里的出错提示：发给 Claude Code
+// 的控制请求失败，action
+// 是下面几句之一（做什么失败了），detail 是报错原文。
+func (msgs Messages) NoticeControlFailed(action string, detail string) string {
+	return Catalog.Format(msgs.locale, "noticeControlFailed", map[string]any{"action": action, "detail": detail})
+}
+
+// NoticeApplyRulesFailed says "应用权限规则失败"
+// in the language the app shows.
+//
+// 控制请求出错：把权限规则交给 Claude Code 失败。
+func NoticeApplyRulesFailed() string { return In(i18n.Locale()).NoticeApplyRulesFailed() }
+
+// NoticeApplyRulesFailed says "应用权限规则失败"
+// in the language of msgs.
+//
+// 控制请求出错：把权限规则交给 Claude Code 失败。
+func (msgs Messages) NoticeApplyRulesFailed() string {
+	return Catalog.Format(msgs.locale, "noticeApplyRulesFailed", nil)
+}
+
+// NoticeSetModeFailed says "切换权限模式失败"
+// in the language the app shows.
+//
+// 控制请求出错：切换权限模式失败。
+func NoticeSetModeFailed() string { return In(i18n.Locale()).NoticeSetModeFailed() }
+
+// NoticeSetModeFailed says "切换权限模式失败"
+// in the language of msgs.
+//
+// 控制请求出错：切换权限模式失败。
+func (msgs Messages) NoticeSetModeFailed() string {
+	return Catalog.Format(msgs.locale, "noticeSetModeFailed", nil)
+}
+
+// NoticeSetModelFailed says "切换模型失败"
+// in the language the app shows.
+//
+// 控制请求出错：切换模型失败。
+func NoticeSetModelFailed() string { return In(i18n.Locale()).NoticeSetModelFailed() }
+
+// NoticeSetModelFailed says "切换模型失败"
+// in the language of msgs.
+//
+// 控制请求出错：切换模型失败。
+func (msgs Messages) NoticeSetModelFailed() string {
+	return Catalog.Format(msgs.locale, "noticeSetModelFailed", nil)
+}
+
+// NoticeSetEffortFailed says "调整思考强度失败"
+// in the language the app shows.
+//
+// 控制请求出错：调整思考强度失败。
+func NoticeSetEffortFailed() string { return In(i18n.Locale()).NoticeSetEffortFailed() }
+
+// NoticeSetEffortFailed says "调整思考强度失败"
+// in the language of msgs.
+//
+// 控制请求出错：调整思考强度失败。
+func (msgs Messages) NoticeSetEffortFailed() string {
+	return Catalog.Format(msgs.locale, "noticeSetEffortFailed", nil)
+}
+
+// NoticePeerHandleFailed says "处理跨对话消息失败"
+// in the language the app shows.
+//
+// 控制请求出错：放行或丢弃另一个对话发来的消息失败。
+func NoticePeerHandleFailed() string { return In(i18n.Locale()).NoticePeerHandleFailed() }
+
+// NoticePeerHandleFailed says "处理跨对话消息失败"
+// in the language of msgs.
+//
+// 控制请求出错：放行或丢弃另一个对话发来的消息失败。
+func (msgs Messages) NoticePeerHandleFailed() string {
+	return Catalog.Format(msgs.locale, "noticePeerHandleFailed", nil)
+}
+
+// NoticePeerDeliverFailed says "投递待打开的跨对话消息失败"
+// in the language the app shows.
+//
+// 控制请求出错：对话打开后，把之前别的对话发给它、还没送到的消息送进去失败。
+func NoticePeerDeliverFailed() string { return In(i18n.Locale()).NoticePeerDeliverFailed() }
+
+// NoticePeerDeliverFailed says "投递待打开的跨对话消息失败"
+// in the language of msgs.
+//
+// 控制请求出错：对话打开后，把之前别的对话发给它、还没送到的消息送进去失败。
+func (msgs Messages) NoticePeerDeliverFailed() string {
+	return Catalog.Format(msgs.locale, "noticePeerDeliverFailed", nil)
+}
+
 // StatusCompacting says "正在压缩上下文"
 // in the language the app shows.
 //
