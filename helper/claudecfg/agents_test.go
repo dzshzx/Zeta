@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/internal/testfs"
 )
 
 func TestAgentsSaveKeepsUnknownKeysAndRenames(t *testing.T) {
@@ -153,9 +155,7 @@ func TestAgentsCarryToolLabels(t *testing.T) {
 func TestCodexAgentsTOML(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(home, "repo")
-	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testfs.PinProjectRoot(t, ws)
 	userDir := filepath.Join(home, ".codex", "agents")
 	projDir := filepath.Join(ws, ".codex", "agents")
 	write(t, filepath.Join(userDir, "reviewer.toml"),

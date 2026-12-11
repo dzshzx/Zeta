@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/dzshzx/Zeta/helper/internal/testfs"
 )
 
 func TestCodexDefaultsAndPreserveUnknownFields(t *testing.T) {
@@ -341,9 +343,7 @@ X-Custom = "1"
 func TestCodexMemoryRulesAndSkills(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(home, "repo")
-	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testfs.PinProjectRoot(t, ws)
 	write(t, filepath.Join(home, ".codex", "AGENTS.md"), "# Global Codex Rules\n")
 	write(t, filepath.Join(home, ".codex", "rules", "default.rules"), "allow(git status)\n")
 	write(t, filepath.Join(home, ".codex", "rules", "notes.md"), "# Extra Rule\n")
@@ -586,9 +586,7 @@ func TestCodexSkillToggleAndDelete(t *testing.T) {
 func TestCodexHooksCRUDAndGlobalToggle(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(home, "repo")
-	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testfs.PinProjectRoot(t, ws)
 	cfgPath := filepath.Join(home, ".codex", "config.toml")
 	write(t, cfgPath, "model = \"gpt-5.4\"\n")
 	write(t, filepath.Join(home, ".codex", "hooks.json"), `{"description":"keep me","hooks":{}}`)

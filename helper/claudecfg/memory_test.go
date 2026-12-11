@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
+	"github.com/dzshzx/Zeta/helper/internal/testfs"
 )
 
 func TestJSONKeepsOrderAndFormat(t *testing.T) {
@@ -69,7 +69,7 @@ func TestMemoryOverviewAndEditing(t *testing.T) {
 	otherKey := projectKey(other)
 	write(t, filepath.Join(home, ".claude", "projects", otherKey, "memory", "a.md"), "x")
 	write(t, filepath.Join(home, ".claude", "projects", otherKey, "s.jsonl"), `{"cwd":"`+other+`","type":"user"}`+"\n")
-	harness.PinProjectRoot(t, work)
+	testfs.PinProjectRoot(t, work)
 
 	m := c.Memory(work, "")
 	if m.AutoMemory || m.ForcedOff || m.CustomDir != "" {
