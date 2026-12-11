@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.FileImage
+import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ToolLook
@@ -140,6 +141,8 @@ class AssistantEntryTest {
         } finally {
             runtime.host.shutdown()
             ZetaRuntime.setForTest(null)
+            // 取不到的图记在全局的 ImageStore 里，不清掉的话同一进程里再跑会直接判失败、不再发请求
+            ImageStore.clearMemory()
         }
     }
 

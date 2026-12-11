@@ -429,6 +429,10 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	if d, want := editMid-queueMid, widget.DockRowHeight+1; math.Abs(float64(d-want)) > 0.5 {
 		t.Errorf("托盘内排队行 %v 与编辑行 %v 中心距 %.1f，应为一行加分隔线 %.1f", queueItem, editCancel, d, want)
 	}
+	// 中心距对上了，排队文字溢出本行（例如折成多行）时仍会压住编辑行，单独守住不重叠。
+	if gap := editCancel.Y - (queueItem.Y + queueItem.H); gap < 0 {
+		t.Errorf("托盘内排队行 %v 与编辑行 %v 重叠 %.1f", queueItem, editCancel, -gap)
+	}
 	// 流尾状态行位于托盘顶边之上且不遮挡排队条。
 	if statusRow.Y+statusRow.H > queueHeader.Y {
 		t.Errorf("流尾状态行 %v 与托盘首行 %v 发生重叠", statusRow, queueHeader)
