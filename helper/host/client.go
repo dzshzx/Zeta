@@ -379,11 +379,9 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 			return nil
 		}
 		select {
-		case waitErr := <-exited:
-			reason := "exit status 0" // Wait 返回 nil：没准备好就正常退出了
-			if waitErr != nil {
-				reason = waitErr.Error()
-			}
+		case <-exited:
+			// Wait 已返回：正常退出是 exit status 0（Wait 给的是 nil），出错是 exit status N，被信号终止是 signal: …
+			reason := cmd.ProcessState.String()
 			errTail := readStderrTail(filepath.Join(HostDir(m.home(), m.name(), opts.Key), ErrFile), exitStderrMaxBytes)
 			if errTail != "" {
 				return locales.Err("errHostExitedOutput", "reason", reason, "output", errTail)
