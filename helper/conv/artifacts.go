@@ -1,8 +1,7 @@
 package conv
 
 import (
-	"errors"
-
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -22,7 +21,7 @@ func (c *Conversation) listArtifacts() []sessionproto.ArtifactInfo {
 func (c *Conversation) readArtifact(name string) (sessionproto.ArtifactContent, error) {
 	read := c.tool().ReadArtifact
 	if c.session == "" || read == nil {
-		return sessionproto.ArtifactContent{}, errors.New("当前对话没有可读取的产物")
+		return sessionproto.ArtifactContent{}, locales.Err("errNoArtifacts")
 	}
 	return read(c.session, name)
 }

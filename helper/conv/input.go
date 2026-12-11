@@ -195,7 +195,7 @@ func (c *Conversation) switchModeWithRollback(p *process, mode string, onFail fu
 	}
 }
 
-// addControlError 加一条控制请求出错的提示：action 是做什么失败了，detail（Claude Code 或 Go 给的原文）非空时原样跟在后面。
+// addControlError 加一条控制请求出错的提示：action 是做什么失败了，detail（Claude Code 给的原文）非空时原样跟在后面。
 func (c *Conversation) addControlError(action locales.Msg, detail string) {
 	if d := strings.TrimSpace(detail); d != "" {
 		action = locales.M("noticeControlFailed", "action", action, "detail", d)

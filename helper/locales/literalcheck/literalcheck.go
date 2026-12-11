@@ -1,4 +1,4 @@
-// Package literalcheck 是「界面上的字从文字表来」的检查（docs/i18n.md「怎么加一句话」），给 hub/locales 和
+// Package literalcheck 是「界面上的字从文字表来」的检查（docs/i18n.md「怎么加一句话」），给 helper/locales、hub/locales 和
 // windows/internal/locales 的测试用：扫给定目录下的非测试 Go 文件，含汉字的字符串字面量只能是例外清单里的。
 package literalcheck
 

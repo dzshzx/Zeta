@@ -2,12 +2,14 @@ package conv
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -613,4 +615,45 @@ func TestParseDeniedPeerRules(t *testing.T) {
 	if !all || tools != nil {
 		t.Fatalf("整服规则解析错误：all=%v tools=%v", all, tools)
 	}
+}
+
+// 用户打开对话后补投递暂存消息，目标进程起不来：对话里提示「投递待打开的跨对话消息失败」，后面的原因按界面语言说。
+func TestQueuedPeerStartFailureNotice(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	const targetSid = "55555555-5555-4555-8555-555555555555"
+	m := NewManager(Deps{Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)}}, func(int, any) {})
+	defer m.Release()
+	res, err := m.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{Name: "Codex 助手", Session: "66666666-6666-4666-8666-666666666666", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		Text:            "帮我核对接口",
+	})
+	if err != nil || res.Status != "queued_for_open" {
+		t.Fatalf("目标未打开时应暂存：res=%+v err=%v", res, err)
+	}
+
+	m2 := NewManager(Deps{
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return nil, errors.New("boom") }},
+		Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)},
+	}, func(int, any) {})
+	defer m2.Release()
+	if _, err := m2.Request(1, "conv.open", []byte(`{"conv":"t","session":"`+targetSid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	c := m2.bySession[targetSid]
+	var notice []noticeCase
+	_, _ = c.Call(func() (any, error) {
+		for _, it := range c.r.Items {
+			if it.Code == "noticeControlFailed" {
+				notice = append(notice, noticeCase{"补投递失败", locales.Msg{Key: it.Code, Args: it.Args}, "noticeControlFailed",
+					"投递待打开的跨对话消息失败：启动目标对话进程失败",
+					"Failed to deliver a pending cross-conversation message: Failed to start the target conversation process"})
+			}
+		}
+		return nil, nil
+	})
+	if len(notice) != 1 {
+		t.Fatalf("应有一条补投递失败提示，得到 %d 条", len(notice))
+	}
+	checkNotices(t, notice)
 }
