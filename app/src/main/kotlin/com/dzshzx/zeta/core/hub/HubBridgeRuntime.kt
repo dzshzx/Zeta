@@ -211,15 +211,9 @@ internal class HubBridgeRuntime(
     fun awaitIdle(timeoutMs: Long = 10_000L): String? {
         if (closed.get()) return null
         val deadline = System.currentTimeMillis() + timeoutMs
-        val busy = inFlightLock.withLock {
-            while (inFlightCount > 0 && !closed.get()) {
-                val remain = deadline - System.currentTimeMillis()
-                if (remain <= 0L) break
-                runCatching { inFlightIdle.await(remain, TimeUnit.MILLISECONDS) }
-            }
-            if (closed.get()) 0 else inFlightCount
+        awaitInFlight(deadline)?.let {
+            return it
         }
-        if (busy > 0) return "还有 $busy 个在途任务（控制队列、分桶或紧急工作池）未跑完"
         val remain = (deadline - System.currentTimeMillis()).coerceAtLeast(1L)
         val failure = runCatching {
             controlExecutor.submit {}.get(remain, TimeUnit.MILLISECONDS)
@@ -232,6 +226,32 @@ internal class HubBridgeRuntime(
                 "等待控制队列时线程被中断"
             }
             else -> "控制队列此前排队的任务未跑完（${failure.javaClass.simpleName}）"
+        }
+    }
+
+    /** 等在途任务跑完到 deadline 为止：跑完或桥已关闭返回 null，否则返回还剩什么；被中断就不再等，恢复中断标志交给调用方，免得白等到时限。 */
+    private fun awaitInFlight(deadline: Long): String? {
+        var interrupted = false
+        val busy = inFlightLock.withLock {
+            while (inFlightCount > 0 && !closed.get()) {
+                val remain = deadline - System.currentTimeMillis()
+                if (remain <= 0L) break
+                try {
+                    inFlightIdle.await(remain, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                    break
+                }
+            }
+            if (closed.get()) 0 else inFlightCount
+        }
+        return when {
+            interrupted -> {
+                Thread.currentThread().interrupt()
+                "等待在途任务时线程被中断"
+            }
+            busy > 0 -> "还有 $busy 个在途任务（控制队列、分桶或紧急工作池）未跑完"
+            else -> null
         }
     }
 
