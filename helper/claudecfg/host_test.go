@@ -23,7 +23,7 @@ func runTests(m *testing.M) int {
 			return 1
 		}
 	}
-	if path := os.Getenv(fakeClaudeEnv); path != "" {
+	if path := os.Getenv(fakeClaudeEnv); path != "" && os.Getenv(nestedRunEnv) != "" {
 		// 嵌套重跑（TestProjectTestsIgnoreGitAboveTempDir）复用父进程编好的假 claude，不再编一遍
 		fakeClaude = path
 		return m.Run()

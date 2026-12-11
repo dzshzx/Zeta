@@ -248,11 +248,11 @@ internal class HubBridgeRuntime(
             }
             if (closed.get()) 0 else inFlightCount
         }
+        if (interrupted) Thread.currentThread().interrupt()
         return when {
-            interrupted -> {
-                Thread.currentThread().interrupt()
-                "等待在途任务时线程被中断"
-            }
+            // 桥已关闭就算排空，与下面等控制队列时的判断一致
+            closed.get() -> null
+            interrupted -> "等待在途任务时线程被中断"
             busy > 0 -> "还有 $busy 个在途任务（控制队列、分桶或紧急工作池）未跑完"
             else -> null
         }
