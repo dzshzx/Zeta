@@ -380,11 +380,15 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 		}
 		select {
 		case waitErr := <-exited:
+			reason := "exit status 0" // Wait 返回 nil：没准备好就正常退出了
+			if waitErr != nil {
+				reason = waitErr.Error()
+			}
 			errTail := readStderrTail(filepath.Join(HostDir(m.home(), m.name(), opts.Key), ErrFile), exitStderrMaxBytes)
 			if errTail != "" {
-				return locales.Err("errHostExitedOutput", "reason", waitErr.Error(), "output", errTail)
+				return locales.Err("errHostExitedOutput", "reason", reason, "output", errTail)
 			}
-			return locales.Err("errHostExited", "reason", waitErr.Error())
+			return locales.Err("errHostExited", "reason", reason)
 		case <-time.After(startPollStep):
 		}
 	}
