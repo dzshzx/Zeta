@@ -29,7 +29,10 @@
 ### 已定案订阅规则
 
 - **25× credit 全局缩放约去**：订阅 credit 对 standard 档各模型等比缩放，取相对等值美元时约去全局常数，其余 standard 档模型按官方 API 单价 `×1`；`gpt-6.2-astra` 在官方 API 将缓存读单价从 `gpt-6-astra` 的 `$1.00` 降至 `$0.40` 后，同档位纯净区间实测（28 区间、合计 `38%` vs `gpt-6-astra` 40 区间、合计 `77%`）每等值美元扣额为 `gpt-6-astra` 的 `1.83×`，据此设 `gpt-6.2-astra` 订阅倍率为 `1.8×`。
-- **`gpt-6.3-astra` 暂用估算倍率**：官方 API 单价与 `gpt-6.2-astra` 相同；OpenAI 发布时称 Plus、Pro、Business 订阅可用量约为 `gpt-6.2-astra` 的 3 倍，暂按 `1.8 / 3 = 0.6×` 计，待同档位纯净区间成对实测后以实测值替换。
+
+### 待实测项
+
+- **`gpt-6.3-astra` 订阅倍率**：官方 API 单价与 `gpt-6.2-astra` 相同；OpenAI 发布时称 Plus、Pro、Business 订阅可用量约为 `gpt-6.2-astra` 的 3 倍，暂按 `1.8 / 3 = 0.6×` 计。待同档位纯净区间成对实测后替换；替换时须在 `helper/usagestats/db.go` 仿照 `runCalibrationRepairsOnce` 新增一次修复，清空该模型已记金额交由 `RepriceMissing` 重算，否则历史用量仍按 `0.6×` 计。
 
 ---
 
