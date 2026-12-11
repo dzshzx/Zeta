@@ -81,3 +81,12 @@ func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
 }
+
+// pinProjectRoot 建好 dir 并在里面放一个空的 .git 目录，把它钉成项目根。产品从工作目录往上找第一个 .git（与 Claude Code 一致），
+// 测试的项目目录不钉的话会越出测试目录，临时目录上层残留的 .git（例如 /tmp/.git）就会被当成项目根。
+func pinProjectRoot(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}

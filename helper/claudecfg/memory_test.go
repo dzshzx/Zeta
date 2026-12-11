@@ -67,9 +67,7 @@ func TestMemoryOverviewAndEditing(t *testing.T) {
 	otherKey := projectKey(other)
 	write(t, filepath.Join(home, ".claude", "projects", otherKey, "memory", "a.md"), "x")
 	write(t, filepath.Join(home, ".claude", "projects", otherKey, "s.jsonl"), `{"cwd":"`+other+`","type":"user"}`+"\n")
-	if err := os.MkdirAll(work, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	pinProjectRoot(t, work)
 
 	m := c.Memory(work, "")
 	if m.AutoMemory || m.ForcedOff || m.CustomDir != "" {

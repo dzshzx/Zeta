@@ -127,7 +127,17 @@ func InitHome(t *testing.T) string {
 		}
 	}
 	WriteFile(t, filepath.Join(dir, ".claude", "settings.json"), "{}", 0o644)
+	PinProjectRoot(t, filepath.Join(dir, "proj"))
 	return dir
+}
+
+// PinProjectRoot 在 dir 放一个空的 .git 目录，把它钉成项目根：Claude Code 与配置读取都从工作目录往上找第一个 .git，
+// 不钉的话会越出测试目录，临时目录上层残留的 .git（例如 /tmp/.git）就会被当成项目根，改变项目键与项目级配置的位置。
+func PinProjectRoot(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // NewHome 建临时隔离 HOME（含 .claude、proj 与空 settings.json），收尾时杀掉仍占用该目录的进程。
