@@ -62,14 +62,6 @@ func (a *Page) openSwarm(p *chatPane) {
 	}, func(err error) { v.watchFailed = err.Error() })
 }
 
-// hasSwarmEntry 报告当前对话是否有可展示的协同工作板入口。
-func hasSwarmEntry(s *coreapi.SwarmState) bool {
-	if s == nil {
-		return false
-	}
-	return len(s.Members) > 0 || s.RemoteUnsupported || strings.TrimSpace(s.ReadError) != ""
-}
-
 func swarmStateTitle(s *coreapi.SwarmState) string {
 	if s == nil {
 		return ""
