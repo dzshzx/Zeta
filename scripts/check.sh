@@ -113,10 +113,12 @@ check_go_version() {
 }
 
 check_ktfmt() {
-  local java_home jar dest dir tmp status=1 f
+  local java_home jar dir tmp status=1 f
   local kts=()
   while IFS= read -r -d '' f; do
-    [ -f "$f" ] && [ ! -L "$f" ] && kts+=("$f")
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+      kts+=("$f")
+    fi
   done < <(git ls-files -z --cached --others --exclude-standard -- '*.kt' '*.kts' ':(exclude,glob)**/*.gen.kt')
   [ ${#kts[@]} -gt 0 ] || return 0
 
@@ -152,7 +154,9 @@ check_gofmt() {
   local gofmt_bin=$1 f bad rc=0
   local gos=()
   while IFS= read -r -d '' f; do
-    [ -f "$f" ] && [ ! -L "$f" ] && gos+=("$f")
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+      gos+=("$f")
+    fi
   done < <(git ls-files -z --cached --others --exclude-standard -- '*.go')
   [ ${#gos[@]} -gt 0 ] || return 0
   bad=$("$gofmt_bin" -l -- "${gos[@]}") || rc=$?
@@ -163,12 +167,16 @@ check_gofmt() {
 check_sh_syntax() {
   local f
   while IFS= read -r -d '' f; do
-    [ -f "$f" ] && [ ! -L "$f" ] && bash -n "$f"
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+      bash -n "$f"
+    fi
   done < <(git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bash')
 }
 
 run_go_test_tmpdir() {
-  local dir="$TEST_TMPFS/$(id -u)"
+  local uid dir
+  uid=$(id -u)
+  dir="$TEST_TMPFS/$uid"
   local env_args=()
   if [ -d "$TEST_TMPFS" ] && [ ! -L "$dir" ] && { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && [ -O "$dir" ]; then
     env_args+=(TMPDIR="$dir")
