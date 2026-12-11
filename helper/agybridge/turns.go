@@ -286,7 +286,7 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 	if cancelled {
 		settled := make(chan promptSettlement, 1)
 		b.postPromptSettle(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil, settled)
-		b.completePromptTurn(t, nil, settled)
+		b.completePromptTurn(t, settled)
 		return
 	}
 	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes, "")
@@ -301,10 +301,11 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 // 与它前后的 session/update 通知保持子进程原本的次序；等在 Call 上的协程醒得早晚不再影响交棒与插话宣布的先后。
 func (b *bridge) callPrompt(t *turnState, params map[string]any) {
 	settled := make(chan promptSettlement, 1)
-	_, err := b.acp.CallOrdered("session/prompt", params, func(raw json.RawMessage, err error) {
+	// 应答与错误只经 onReply 进结算，调用协程从 settled 取，免得两条路各拿一份
+	_, _ = b.acp.CallOrdered("session/prompt", params, func(raw json.RawMessage, err error) {
 		b.postPromptSettle(t, raw, err, settled)
 	})
-	b.completePromptTurn(t, err, settled)
+	b.completePromptTurn(t, settled)
 }
 
 // postPromptSettle 把应答的结算投进事件循环，结算结果写入 settled；队列已关闭时关闭 settled。
@@ -325,6 +326,7 @@ func promptResultOf(resRaw json.RawMessage, err error) acpPromptResult {
 // promptSettlement 是事件循环结算 session/prompt 应答的结果，交给调用协程收尾。
 type promptSettlement struct {
 	pr               acpPromptResult
+	err              error  // 应答出错（含进程退出、发送失败、超时）
 	finished         bool   // 本轮已收尾，调用协程无需再发 result
 	forkMsgID        string // 本轮最后一条消息号，作为逐轮分叉锚点
 	canDiskFallback  bool   // 没拿到消息号时，可按磁盘记录里新增的最大步号补锚点
@@ -332,7 +334,7 @@ type promptSettlement struct {
 }
 
 // completePromptTurn 在调用协程上等事件循环结算完应答，再做需要离开事件循环的收尾（核对子代理任务、补分叉锚点、发出整轮 result）。
-func (b *bridge) completePromptTurn(t *turnState, err error, settled <-chan promptSettlement) {
+func (b *bridge) completePromptTurn(t *turnState, settled <-chan promptSettlement) {
 	if b.afterPromptReply != nil {
 		b.afterPromptReply(t)
 	}
@@ -340,7 +342,7 @@ func (b *bridge) completePromptTurn(t *turnState, err error, settled <-chan prom
 	if !ok || st.finished {
 		return
 	}
-	pr := st.pr
+	pr, err := st.pr, st.err
 	if err != nil {
 		b.reconcileActiveTasksAfterTurn("", err)
 		b.RunOnLoop(func() {
@@ -395,7 +397,7 @@ func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err e
 		b.flushPendingStepSteersLocked()
 	}
 	t.stream.CloseOpenBlock()
-	st := promptSettlement{pr: pr, forkMsgID: t.stream.lastMessageID, prevReportedStep: b.lastReportedStep}
+	st := promptSettlement{pr: pr, err: err, forkMsgID: t.stream.lastMessageID, prevReportedStep: b.lastReportedStep}
 	st.canDiskFallback = st.forkMsgID == "" && t.sid != "" && err == nil && pr.StopReason != "cancelled" && b.pendingTurn == nil && b.preemptedTurn == nil
 	if b.curStream == t.stream {
 		b.curStream = nil
