@@ -408,6 +408,54 @@ class ChatEntryTableTest : ComposeUiTest() {
             ),
             kinds(emptyList()),
         )
+        // 顺序里没有的卡片（几份状态没同时到齐）接在后面，不消失
+        assertEquals(
+            listOf(
+                SheetCardKind.Swarm,
+                SheetCardKind.AgentTree,
+                SheetCardKind.Tasks,
+                SheetCardKind.Screen,
+            ),
+            kinds(listOf("swarm", "tree")),
+        )
+    }
+
+    /** 结束的后台任务不再逐行列出，但失败的个数带在标题下、圆点是出错色；还有在跑的时只列在跑的。 */
+    @Test
+    fun failedTasksStayVisible() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("失败任务", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        fun task(id: String, state: TaskState) =
+            BackgroundTask(
+                id = id,
+                type = "local_bash",
+                kind = TaskKind.Command,
+                description = "任务 $id",
+                command = "make $id",
+                agentType = null,
+                toolUseId = null,
+                startedAt = 0L,
+                state = state,
+            )
+        conv.core {
+            it.copy(tasks = listOf(task("a", TaskState.Failed), task("b", TaskState.Completed)))
+        }
+        val collapsed = buildAgentsSheetCards(conv, null).single()
+        assertTrue(collapsed.rows.isEmpty())
+        assertEquals(
+            "${Strings.tasksEntryFinished(2)} · ${Strings.tasksFailedCount(1)}",
+            collapsed.subtitle,
+        )
+        assertEquals(StatusTone.Error, collapsed.dotTone)
+
+        conv.core {
+            it.copy(tasks = listOf(task("c", TaskState.Running), task("a", TaskState.Failed)))
+        }
+        val open = buildAgentsSheetCards(conv, null).single()
+        assertEquals(listOf("任务 c"), open.rows.map { it.title })
+        assertEquals(Strings.tasksFailedCount(1), open.subtitle)
+        assertEquals(StatusTone.Error, open.dotTone)
     }
 
     /** 「⋮」菜单项「后台与多代理 · N」：有后台入口时才有，N 是总数；点击打开抽屉的后台页签。 */

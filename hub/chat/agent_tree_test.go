@@ -787,3 +787,12 @@ func TestAgentTreeRootOngoing(t *testing.T) {
 		}
 	}
 }
+
+func TestHasSwarmBoardIgnoresBlankReadError(t *testing.T) {
+	if HasSwarmBoard(&coreapi.SwarmState{ReadError: "  \n"}) {
+		t.Fatal("读盘错误只有空白时不算有工作板")
+	}
+	if !HasSwarmBoard(&coreapi.SwarmState{ReadError: "读不到 swarm.json"}) || HasSwarmBoard(nil) {
+		t.Fatal("有读盘错误算有工作板，nil 不算")
+	}
+}

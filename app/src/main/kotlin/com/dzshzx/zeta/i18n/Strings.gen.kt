@@ -2682,6 +2682,13 @@ object Strings {
     fun tasksEntryFinished(count: Int): String = catalog.say("tasksEntryFinished", mapOf("count" to count))
 
     /**
+     * 「{count} 个失败」
+     *
+     * 「后台与多代理」抽屉里后台任务卡片标题下的失败数：结束的任务不再逐行列出，有失败时在这里带上个数。
+     */
+    fun tasksFailedCount(count: Int): String = catalog.say("tasksFailedCount", mapOf("count" to count))
+
+    /**
      * 「查看后台运行的对话和任务」
      *
      * 侧栏「后台运行」入口的无障碍点击说明。

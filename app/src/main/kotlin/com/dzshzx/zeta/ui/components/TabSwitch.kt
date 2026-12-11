@@ -121,6 +121,7 @@ fun rememberTabSwitchMotion(): TabSwitchMotion {
 
 /**
  * 转交给外层列表，只是每行外面多套一层带进场效果的 [Column]（一行里有几个节点时懒加载列表本来就竖着排，换成 Column 不变；行内容照旧拿外层的 [LazyItemScope]）。
+ * 包进来的行不能用 `Modifier.animateItem()`：它要挂在行的根节点上才交得到列表，隔着这层 Column 会悄悄失效（现在两个看板的行都没用）。
  */
 private class EnterScope(private val base: LazyListScope, private val motion: TabSwitchMotion) :
     LazyListScope {
