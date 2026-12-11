@@ -16,11 +16,9 @@ import (
 // SessionEntry 描述磁盘或内存中可被跨对话发现的一条本机会话。
 type SessionEntry struct {
 	SessionID string
-	File      string
 	Harness   string
 	Title     string
 	Cwd       string
-	Updated   int64
 }
 
 // Options 是建 Hub 时的依赖注入配置。
@@ -28,11 +26,11 @@ type Options struct {
 	ZetaName        string
 	SenderByHostKey func(hostKey string) (conv.PeerConvSummary, bool)
 	ActiveConvs     func() []conv.PeerConvSummary
-	ListSessions    func(limit int) []SessionEntry
+	ListSessions    func(wantHarness string, limit int) []SessionEntry
 	LookupSession   func(sessionID string) (SessionEntry, bool)
+	ScanOccupancy   func() (liveClaude, blocked map[string]bool)
 	LiveClaudePeers func() map[string]bool
-	IsBlocked       func(sessionID string) bool
-	Deliver         func(sessionID, file, cwd, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error)
+	Deliver         func(sessionID, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error)
 }
 
 // Hub 挂在 core.Mux 的 "peer." 前缀上，处理 zeta-peers 发来的 peer.call。
@@ -156,16 +154,17 @@ func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage
 	}
 	includeOffline := p.IncludeOffline == nil || *p.IncludeOffline
 	limit := clampLimit(p.Limit, 20, 50)
+	skipNative, blockedSet := h.scanListOccupancy(sender.Harness, p.IncludeNativeClaude, includeOffline)
 	filter := listFilter{
 		selfSid:     sender.SessionID,
 		wantHarness: strings.TrimSpace(p.Harness),
-		skipNative:  h.nativeSkipSet(sender.Harness, p.IncludeNativeClaude),
+		skipNative:  skipNative,
 	}
 
 	seen := map[string]bool{}
 	out := h.collectActivePeers(filter, seen)
 	if includeOffline && len(out) < limit {
-		out = h.appendOfflinePeers(out, filter, seen, limit)
+		out = h.appendOfflinePeers(out, filter, seen, blockedSet, limit)
 	}
 	if len(out) > limit {
 		out = out[:limit]
@@ -199,11 +198,22 @@ func (f listFilter) accept(sid, harness string) bool {
 	return !f.skipNative[sid]
 }
 
-func (h *Hub) nativeSkipSet(callerHarness string, includeNative bool) map[string]bool {
-	if callerHarness != sessionproto.HarnessClaude || includeNative || h.opts.LiveClaudePeers == nil {
-		return nil
+func (h *Hub) scanListOccupancy(callerHarness string, includeNative, includeOffline bool) (skipNative, blocked map[string]bool) {
+	needNative := callerHarness == sessionproto.HarnessClaude && !includeNative
+	if !needNative && !includeOffline {
+		return nil, nil
 	}
-	return h.opts.LiveClaudePeers()
+	if h.opts.ScanOccupancy != nil {
+		live, ext := h.opts.ScanOccupancy()
+		if needNative {
+			skipNative = live
+		}
+		return skipNative, ext
+	}
+	if needNative && h.opts.LiveClaudePeers != nil {
+		skipNative = h.opts.LiveClaudePeers()
+	}
+	return skipNative, nil
 }
 
 func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool) []listedPeer {
@@ -229,11 +239,11 @@ func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool) []listedPee
 	return out
 }
 
-func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen map[string]bool, limit int) []listedPeer {
+func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen, blocked map[string]bool, limit int) []listedPeer {
 	if h.opts.ListSessions == nil {
 		return out
 	}
-	for _, s := range h.opts.ListSessions(limit * 2) {
+	for _, s := range h.opts.ListSessions(f.wantHarness, limit*2) {
 		if len(out) >= limit {
 			break
 		}
@@ -247,7 +257,7 @@ func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen map[string
 			Title:     s.Title,
 			Cwd:       s.Cwd,
 			State:     "offline",
-			Blocked:   h.opts.IsBlocked != nil && h.opts.IsBlocked(s.SessionID),
+			Blocked:   blocked[s.SessionID],
 		})
 	}
 	return out
@@ -282,7 +292,7 @@ func (h *Hub) sendToConversation(sender conv.PeerConvSummary, raw json.RawMessag
 		return nil, fmt.Errorf("未在本机找到会话 %s", target)
 	}
 	fromName := cmp.Or(strings.TrimSpace(sender.Title), sessionproto.ShortConversationID(sender.SessionID), sender.Harness)
-	return h.opts.Deliver(entry.SessionID, entry.File, entry.Cwd, entry.Harness, entry.Title, conv.PeerDeliveryRequest{
+	return h.opts.Deliver(entry.SessionID, entry.Harness, entry.Title, conv.PeerDeliveryRequest{
 		From: sessionproto.PeerMeta{
 			Name:    fromName,
 			Session: sender.SessionID,
@@ -299,21 +309,12 @@ func (h *Hub) findTargetMeta(sessionID string) SessionEntry {
 	if h.opts.ActiveConvs != nil {
 		for _, c := range h.opts.ActiveConvs() {
 			if c.SessionID == sessionID {
-				entry := SessionEntry{
+				return SessionEntry{
 					SessionID: c.SessionID,
 					Harness:   c.Harness,
 					Title:     c.Title,
 					Cwd:       c.Cwd,
 				}
-				if h.opts.LookupSession != nil {
-					if disk, ok := h.opts.LookupSession(sessionID); ok {
-						entry.File = disk.File
-						entry.Title = cmp.Or(entry.Title, disk.Title)
-						entry.Cwd = cmp.Or(entry.Cwd, disk.Cwd)
-						entry.Harness = cmp.Or(entry.Harness, disk.Harness)
-					}
-				}
-				return entry
 			}
 		}
 	}

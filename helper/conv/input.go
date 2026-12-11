@@ -202,13 +202,16 @@ func (c *Conversation) addControlError(action, detail string) {
 
 // stage：一条要发的消息先进列表（回答进行中时进排队，等消费时机到达再进列表）。
 func (c *Conversation) stage(text string, images []Image, files []string, waitMode sessionproto.BusySendMode) *outgoing {
-	m := &outgoing{
+	return c.stageOutgoing(&outgoing{
 		uuid:     newUUID(),
 		text:     text,
 		images:   orderImages(images, files),
 		files:    files,
 		waitMode: waitMode,
-	}
+	})
+}
+
+func (c *Conversation) stageOutgoing(m *outgoing) *outgoing {
 	if c.busy {
 		c.queued = append(c.queued, m)
 	} else {

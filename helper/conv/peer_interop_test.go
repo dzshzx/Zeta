@@ -313,7 +313,7 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 	}
 
 	// 1. 目标未打开（无运行进程）：绝不由核心自行拉起，写入台账并返回 queued_for_open
-	res, err := m.DeliverPeer(targetSid, "", "/repo", sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
+	res, err := m.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
 		From:            from,
 		FromAutoApprove: true,
 		Text:            "帮我核对接口",
@@ -380,7 +380,7 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 		c.modes.user = "bypassPermissions"
 		return nil, nil
 	})
-	held, err := m2.DeliverPeer(targetSid, "", "/repo", sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
+	held, err := m2.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
 		From:            from,
 		FromAutoApprove: false,
 		Text:            "低权限发来的消息",
@@ -393,7 +393,7 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 	}
 
 	// 3. 超过 MaxPeerAutoHops 应触发 loop-guard 扣留
-	loopHeld, err := m2.DeliverPeer(targetSid, "", "/repo", sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
+	loopHeld, err := m2.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
 		From:            from,
 		FromAutoApprove: true,
 		FromHop:         MaxPeerAutoHops,

@@ -85,12 +85,7 @@ func isPeerMCPServer(name string) bool {
 
 // PeerToolSuffix 识别跨对话互通 MCP 工具名，命中时返回去掉前缀后的短工具名。
 func PeerToolSuffix(name string) (string, bool) {
-	for _, prefix := range []string{"mcp__zeta-peers__", "mcp__zeta_peers__"} {
-		if tool, ok := strings.CutPrefix(name, prefix); ok && tool != "" {
-			return tool, true
-		}
-	}
-	return "", false
+	return mcpToolSuffix(name, "mcp__zeta-peers__", "mcp__zeta_peers__")
 }
 
 // isPhoneMCPServer 识别手机工具 MCP 服务器名：当前名 zeta-phone-use、Codex 转写后的 zeta_phone_use 与旧历史 phone。
@@ -106,7 +101,11 @@ func isPhoneMCPServer(srv string) bool {
 // 返回去掉前缀后的工具名。Antigravity 的 MCP 工具名是 mcp_<服务器>_<工具>，只凭名字分不出服务器名在哪结束（服务器 phone_x 的工具 y
 // 和手机工具 x_y 同名），所以不认这种写法；Antigravity 的工具名由 helper/agystore 按配的服务器名规范成 mcp__<服务器>__<工具> 后才到这里。
 func PhoneToolSuffix(name string) (string, bool) {
-	for _, prefix := range []string{"mcp__zeta-phone-use__", "mcp__zeta_phone_use__", "mcp__phone__"} {
+	return mcpToolSuffix(name, "mcp__zeta-phone-use__", "mcp__zeta_phone_use__", "mcp__phone__")
+}
+
+func mcpToolSuffix(name string, prefixes ...string) (string, bool) {
+	for _, prefix := range prefixes {
 		if rest, ok := strings.CutPrefix(name, prefix); ok && rest != "" {
 			return rest, true
 		}

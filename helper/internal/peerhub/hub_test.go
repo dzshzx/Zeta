@@ -155,7 +155,7 @@ func TestSendAndRulesDeny(t *testing.T) {
 			}
 			return SessionEntry{}, false
 		},
-		Deliver: func(sid, _, _, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
+		Deliver: func(sid, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
 			deliveredTo = sid
 			delivered = req
 			return conv.PeerDeliveryResult{Status: "queued_for_open", SessionID: sid, Harness: harness, Title: title}, nil

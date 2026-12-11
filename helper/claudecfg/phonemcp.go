@@ -47,7 +47,11 @@ func (s *Store) zetaName() string {
 
 // PhoneMcpCommand 返回该主机上 zeta-phone-use 的展开后绝对路径（不含字面量 ~）。
 func (s *Store) PhoneMcpCommand() string {
-	return filepath.Join(s.Home(), ".cache", s.zetaName(), "bin", PhoneMcpServerName)
+	return s.mcpToolCommand(PhoneMcpServerName)
+}
+
+func (s *Store) mcpToolCommand(serverName string) string {
+	return filepath.Join(s.Home(), ".cache", s.zetaName(), "bin", serverName)
 }
 
 func (s *Store) phoneCachePath() string {
@@ -62,7 +66,11 @@ func (s *Store) phoneCachePath() string {
 
 // EnsurePhoneMcpSymlink 防御性原子确保 ~/.cache/<ZETA_NAME>/bin/zeta-phone-use 指向当前 zeta-helper 可执行文件。
 func (s *Store) EnsurePhoneMcpSymlink() (string, error) {
-	linkPath := s.PhoneMcpCommand()
+	return s.ensureMcpSymlink(PhoneMcpServerName)
+}
+
+func (s *Store) ensureMcpSymlink(serverName string) (string, error) {
+	linkPath := s.mcpToolCommand(serverName)
 	binDir := filepath.Dir(linkPath)
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return "", err
@@ -79,10 +87,10 @@ func (s *Store) EnsurePhoneMcpSymlink() (string, error) {
 		exe = resolved
 	}
 	target := exe
-	if filepath.Dir(exe) == binDir && filepath.Base(exe) != PhoneMcpServerName {
+	if filepath.Dir(exe) == binDir && filepath.Base(exe) != serverName {
 		target = filepath.Base(exe)
 	}
-	tmpLink := filepath.Join(binDir, fmt.Sprintf(".%s.link.%d.%d", PhoneMcpServerName, os.Getpid(), time.Now().UnixNano()))
+	tmpLink := filepath.Join(binDir, fmt.Sprintf(".%s.link.%d.%d", serverName, os.Getpid(), time.Now().UnixNano()))
 	_ = os.Remove(tmpLink)
 	if err := os.Symlink(target, tmpLink); err != nil {
 		return "", err
@@ -102,61 +110,16 @@ func (s *Store) PhoneMcpStatus(ctx context.Context) (PhoneMcpStatus, error) {
 // InstallPhoneMcp 在指定（或全部已安装）的 Agent 工具用户级配置中幂等安装 zeta-phone-use。
 // 单个工具失败或未安装 CLI 时记录分工具状态，不阻断其余工具。
 func (s *Store) InstallPhoneMcp(ctx context.Context, harnesses []string) (PhoneMcpStatus, error) {
-	cmdPath, err := s.EnsurePhoneMcpSymlink()
+	installedMap, actions, errs, err := s.installHostMcpTargets(ctx, PhoneMcpServerName, harnesses)
 	if err != nil {
-		return PhoneMcpStatus{}, fmt.Errorf("准备 %s 入口失败: %w", PhoneMcpServerName, err)
-	}
-	targets, explicit := resolvePhoneMcpTargets(harnesses)
-	installedMap := s.detectInstalledCLIs(ctx)
-	actions := map[harnessdef.Harness]string{}
-	errs := map[harnessdef.Harness]string{}
-
-	for _, h := range targets {
-		if !installedMap[h] && (!explicit || h == harnessdef.Claude) {
-			actions[h] = "skipped"
-			continue
-		}
-		if err := s.installPhoneMcpForHarness(ctx, h, cmdPath); err != nil {
-			actions[h] = "error"
-			errs[h] = err.Error()
-			continue
-		}
-		actions[h] = "installed"
+		return PhoneMcpStatus{}, err
 	}
 	return s.statusWithActions(ctx, installedMap, actions, errs), nil
 }
 
 // UninstallPhoneMcp 从指定（或全部已配置）的 Agent 工具用户级配置中幂等移除 zeta-phone-use。
 func (s *Store) UninstallPhoneMcp(ctx context.Context, harnesses []string) (PhoneMcpStatus, error) {
-	targets, _ := resolvePhoneMcpTargets(harnesses)
-	installedMap := s.detectInstalledCLIs(ctx)
-	actions := map[harnessdef.Harness]string{}
-	errs := map[harnessdef.Harness]string{}
-
-	for _, h := range targets {
-		sub := s.ForHarness(h.Name())
-		_, found, err := sub.findUserPhoneMcp()
-		if err != nil {
-			actions[h] = "error"
-			errs[h] = err.Error()
-			continue
-		}
-		if !found {
-			actions[h] = "skipped"
-			continue
-		}
-		if h == harnessdef.Claude && !installedMap[h] {
-			actions[h] = "error"
-			errs[h] = "未找到 claude 命令，无法移除用户级 MCP 配置"
-			continue
-		}
-		if err := sub.RemoveMcp(ctx, "user", PhoneMcpServerName, s.Home()); err != nil {
-			actions[h] = "error"
-			errs[h] = err.Error()
-			continue
-		}
-		actions[h] = "uninstalled"
-	}
+	installedMap, actions, errs := s.uninstallHostMcpTargets(ctx, PhoneMcpServerName, harnesses)
 	return s.statusWithActions(ctx, installedMap, actions, errs), nil
 }
 
@@ -246,12 +209,16 @@ func phoneMcpEntryUpToDate(requiredEnvVars []string, cfg *object, wantCmd string
 }
 
 func (s *Store) findUserPhoneMcp() (mcpEntry, bool, error) {
+	return s.findUserMcp(PhoneMcpServerName)
+}
+
+func (s *Store) findUserMcp(serverName string) (mcpEntry, bool, error) {
 	entries, err := s.scanMcp(s.Home())
 	if err != nil {
 		return mcpEntry{}, false, err
 	}
 	for _, e := range entries {
-		if e.scope == "user" && e.name == PhoneMcpServerName {
+		if e.scope == "user" && e.name == serverName {
 			return e, true, nil
 		}
 	}
@@ -259,6 +226,10 @@ func (s *Store) findUserPhoneMcp() (mcpEntry, bool, error) {
 }
 
 func (s *Store) installPhoneMcpForHarness(ctx context.Context, h harnessdef.Harness, cmdPath string) error {
+	return s.installHostMcpForHarness(ctx, h, PhoneMcpServerName, cmdPath)
+}
+
+func (s *Store) installHostMcpForHarness(ctx context.Context, h harnessdef.Harness, serverName, cmdPath string) error {
 	sub := s.ForHarness(h.Name())
 	cfg := newObject()
 	cfg.set("type", "stdio")
@@ -267,7 +238,71 @@ func (s *Store) installPhoneMcpForHarness(ctx context.Context, h harnessdef.Harn
 	if len(sub.spec.mcp.phoneEnvVars) > 0 {
 		cfg.set("env_vars", toAnySlice(sub.spec.mcp.phoneEnvVars))
 	}
-	return sub.spec.mcp.upsertUser(sub, ctx, PhoneMcpServerName, cfg)
+	return sub.spec.mcp.upsertUser(sub, ctx, serverName, cfg)
+}
+
+func (s *Store) installHostMcpTargets(
+	ctx context.Context,
+	serverName string,
+	harnesses []string,
+) (installedMap map[harnessdef.Harness]bool, actions, errs map[harnessdef.Harness]string, err error) {
+	cmdPath, err := s.ensureMcpSymlink(serverName)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("准备 %s 入口失败: %w", serverName, err)
+	}
+	targets, explicit := resolvePhoneMcpTargets(harnesses)
+	installedMap = s.detectInstalledCLIs(ctx)
+	actions = map[harnessdef.Harness]string{}
+	errs = map[harnessdef.Harness]string{}
+	for _, h := range targets {
+		if !installedMap[h] && (!explicit || h == harnessdef.Claude) {
+			actions[h] = "skipped"
+			continue
+		}
+		if err := s.installHostMcpForHarness(ctx, h, serverName, cmdPath); err != nil {
+			actions[h] = "error"
+			errs[h] = err.Error()
+			continue
+		}
+		actions[h] = "installed"
+	}
+	return installedMap, actions, errs, nil
+}
+
+func (s *Store) uninstallHostMcpTargets(
+	ctx context.Context,
+	serverName string,
+	harnesses []string,
+) (installedMap map[harnessdef.Harness]bool, actions, errs map[harnessdef.Harness]string) {
+	targets, _ := resolvePhoneMcpTargets(harnesses)
+	installedMap = s.detectInstalledCLIs(ctx)
+	actions = map[harnessdef.Harness]string{}
+	errs = map[harnessdef.Harness]string{}
+	for _, h := range targets {
+		sub := s.ForHarness(h.Name())
+		_, found, err := sub.findUserMcp(serverName)
+		if err != nil {
+			actions[h] = "error"
+			errs[h] = err.Error()
+			continue
+		}
+		if !found {
+			actions[h] = "skipped"
+			continue
+		}
+		if h == harnessdef.Claude && !installedMap[h] {
+			actions[h] = "error"
+			errs[h] = "未找到 claude 命令，无法移除用户级 MCP 配置"
+			continue
+		}
+		if err := sub.RemoveMcp(ctx, "user", serverName, s.Home()); err != nil {
+			actions[h] = "error"
+			errs[h] = err.Error()
+			continue
+		}
+		actions[h] = "uninstalled"
+	}
+	return installedMap, actions, errs
 }
 
 // detectInstalledCLIs 通过单次登录 shell 批量探测全部工具的 CLI 二进制，避免串行拉起多次 bash -lc。

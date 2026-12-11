@@ -276,6 +276,11 @@ func (e *Env) LiveClaudePeers() map[string]bool {
 	return e.OccupancyManager().LiveClaudePeers()
 }
 
+// PeerOccupancy 单次扫描本机占用，返回原生可达的在线 Claude Code 会话集合与被外部终端占用的会话集合。
+func (e *Env) PeerOccupancy() (liveClaude, external map[string]bool) {
+	return e.OccupancyManager().PeerOccupancy()
+}
+
 func (e *Env) HandOff(id string) sessionproto.Handoff {
 	return e.OccupancyManager().HandOff(id)
 }

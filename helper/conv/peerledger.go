@@ -51,7 +51,8 @@ type peerLedgerFile struct {
 type PeerLedger struct {
 	path string
 
-	mu            sync.Mutex
+	mu            sync.RWMutex
+	saveMu        sync.Mutex
 	order         []string
 	entries       map[string]PeerLedgerEntry
 	pending       map[string][]QueuedPeerMessage
@@ -97,13 +98,18 @@ func LoadPeerLedger(path string) *PeerLedger {
 	return l
 }
 
-// Record 登记一条已由核心或 Claude 原生互通送达的消息。
+// Record 登记一条已由核心或 Claude 原生互通送达的消息；内容未变时跳过落盘。
 func (l *PeerLedger) Record(e PeerLedgerEntry) {
 	if l == nil || e.MsgID == "" {
 		return
 	}
 	l.mu.Lock()
-	if _, exists := l.entries[e.MsgID]; !exists {
+	if cur, exists := l.entries[e.MsgID]; exists {
+		if cur == e {
+			l.mu.Unlock()
+			return
+		}
+	} else {
 		l.order = append(l.order, e.MsgID)
 	}
 	l.entries[e.MsgID] = e
@@ -112,8 +118,9 @@ func (l *PeerLedger) Record(e PeerLedgerEntry) {
 		l.order = l.order[1:]
 		delete(l.entries, old)
 	}
-	l.saveLocked()
+	raw := l.marshalLocked()
 	l.mu.Unlock()
+	l.writeDisk(raw)
 }
 
 // Lookup 按消息号查询台账记录；未登记时 ok 为假（历史中同形信封按普通文本处理）。
@@ -121,9 +128,9 @@ func (l *PeerLedger) Lookup(msgID string) (PeerLedgerEntry, bool) {
 	if l == nil || msgID == "" {
 		return PeerLedgerEntry{}, false
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.mu.RLock()
 	e, ok := l.entries[msgID]
+	l.mu.RUnlock()
 	return e, ok
 }
 
@@ -146,8 +153,9 @@ func (l *PeerLedger) EnqueuePending(targetSession string, q QueuedPeerMessage) {
 		Hop:         q.FromHop + 1,
 		Status:      "queued_for_open",
 	}
-	l.saveLocked()
+	raw := l.marshalLocked()
 	l.mu.Unlock()
+	l.writeDisk(raw)
 }
 
 // DrainPending 取出并清空某会话在台账中待打开投递的全部消息。
@@ -162,24 +170,35 @@ func (l *PeerLedger) DrainPending(sessionID string) []QueuedPeerMessage {
 		return nil
 	}
 	delete(l.pending, sessionID)
-	l.saveLocked()
+	raw := l.marshalLocked()
 	l.mu.Unlock()
+	l.writeDisk(raw)
 	return list
 }
 
-// SetAlwaysDeliver 持久化某会话的「本对话始终放行」记录；rec 为零值时清除。
+// SetAlwaysDeliver 持久化某会话的「本对话始终放行」记录；rec 为零值时清除，无变更时跳过落盘。
 func (l *PeerLedger) SetAlwaysDeliver(sessionID string, rec AlwaysDeliverRecord) {
 	if l == nil || sessionID == "" {
 		return
 	}
 	l.mu.Lock()
+	cur, existed := l.alwaysDeliver[sessionID]
 	if rec == (AlwaysDeliverRecord{}) {
+		if !existed {
+			l.mu.Unlock()
+			return
+		}
 		delete(l.alwaysDeliver, sessionID)
 	} else {
+		if existed && cur == rec {
+			l.mu.Unlock()
+			return
+		}
 		l.alwaysDeliver[sessionID] = rec
 	}
-	l.saveLocked()
+	raw := l.marshalLocked()
 	l.mu.Unlock()
+	l.writeDisk(raw)
 }
 
 // AlwaysDeliver 读取某会话的「本对话始终放行」记录。
@@ -187,9 +206,9 @@ func (l *PeerLedger) AlwaysDeliver(sessionID string) (AlwaysDeliverRecord, bool)
 	if l == nil || sessionID == "" {
 		return AlwaysDeliverRecord{}, false
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.mu.RLock()
 	rec, ok := l.alwaysDeliver[sessionID]
+	l.mu.RUnlock()
 	return rec, ok
 }
 
@@ -198,9 +217,9 @@ func (l *PeerLedger) ClearAlwaysDeliver(sessionID string) {
 	l.SetAlwaysDeliver(sessionID, AlwaysDeliverRecord{})
 }
 
-func (l *PeerLedger) saveLocked() {
+func (l *PeerLedger) marshalLocked() []byte {
 	if l.path == "" {
-		return
+		return nil
 	}
 	disk := peerLedgerFile{
 		Entries:       make([]PeerLedgerEntry, 0, len(l.order)),
@@ -214,8 +233,17 @@ func (l *PeerLedger) saveLocked() {
 	}
 	raw, err := json.Marshal(disk)
 	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+func (l *PeerLedger) writeDisk(raw []byte) {
+	if len(raw) == 0 || l.path == "" {
 		return
 	}
+	l.saveMu.Lock()
+	defer l.saveMu.Unlock()
 	_ = os.MkdirAll(filepath.Dir(l.path), 0o700)
 	_ = atomicfile.Write(l.path, raw, 0o600)
 }

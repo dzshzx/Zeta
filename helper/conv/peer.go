@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -17,7 +18,6 @@ const MaxPeerAutoHops = 8
 
 type peerHoldPreview struct {
 	Text        string `json:"text"`
-	TotalChars  int    `json:"total_chars"`
 	OtherBlocks int    `json:"other_blocks"`
 	IsWhole     bool   `json:"is_whole"`
 }
@@ -35,13 +35,10 @@ type coreHeldPeer struct {
 	from     sessionproto.PeerMeta
 	text     string
 	busyMode sessionproto.BusySendMode
-	hop      int
 }
 
 // PeerConvSummary 是供核心跨对话路由使用的单条活跃对话快照。
 type PeerConvSummary struct {
-	ConvKey     string
-	HostKey     string
 	SessionID   string
 	Harness     string
 	Title       string
@@ -359,13 +356,7 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 		return PeerDeliveryResult{}, errors.New("消息内容不能为空")
 	}
 	if c.blocked {
-		return PeerDeliveryResult{
-			Status:    "blocked_elsewhere",
-			SessionID: c.session,
-			Harness:   c.harness,
-			Title:     c.title,
-			Detail:    errBlocked.Error(),
-		}, nil
+		return blockedPeerResult(c.session, c.harness, c.title), nil
 	}
 	if c.rewind != nil {
 		return PeerDeliveryResult{}, errRewinding
@@ -390,26 +381,40 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 			Text:            body,
 			BusyMode:        busyMode,
 		})
-		return PeerDeliveryResult{
-			Status:    "queued_for_open",
-			SessionID: c.session,
-			Harness:   c.harness,
-			Title:     c.title,
-		}, nil
+		return queuedForOpenResult(c.session, c.harness, c.title), nil
 	}
 	nextHop := req.FromHop + 1
 	if nextHop > MaxPeerAutoHops {
 		c.recordZetaPeer(req.From, nextHop, "held_for_approval")
-		return c.holdCorePeer(req.From, body, busyMode, nextHop, "loop-guard", false), nil
+		return c.holdCorePeer(req.From, body, busyMode, "loop-guard", false), nil
 	}
 	if !req.FromAutoApprove && c.isAutoApproveMode() && !c.allowPeerAlways {
 		c.recordZetaPeer(req.From, nextHop, "held_for_approval")
-		return c.holdCorePeer(req.From, body, busyMode, nextHop, "permission-mismatch", true), nil
+		return c.holdCorePeer(req.From, body, busyMode, "permission-mismatch", true), nil
 	}
 	return c.deliverPeerNow(req.From, body, busyMode, nextHop)
 }
 
-func (c *Conversation) holdCorePeer(from sessionproto.PeerMeta, body string, busyMode sessionproto.BusySendMode, hop int, cause string, canAlways bool) PeerDeliveryResult {
+func blockedPeerResult(sessionID, harness, title string) PeerDeliveryResult {
+	return PeerDeliveryResult{
+		Status:    "blocked_elsewhere",
+		SessionID: sessionID,
+		Harness:   harness,
+		Title:     title,
+		Detail:    errBlocked.Error(),
+	}
+}
+
+func queuedForOpenResult(sessionID, harness, title string) PeerDeliveryResult {
+	return PeerDeliveryResult{
+		Status:    "queued_for_open",
+		SessionID: sessionID,
+		Harness:   harness,
+		Title:     title,
+	}
+}
+
+func (c *Conversation) holdCorePeer(from sessionproto.PeerMeta, body string, busyMode sessionproto.BusySendMode, cause string, canAlways bool) PeerDeliveryResult {
 	holdID := newUUID()
 	reqID := "zpeer:" + holdID
 	if c.coreHeldPeers == nil {
@@ -419,7 +424,6 @@ func (c *Conversation) holdCorePeer(from sessionproto.PeerMeta, body string, bus
 		from:     from,
 		text:     body,
 		busyMode: busyMode,
-		hop:      hop,
 	}
 	preview, truncated := truncatePeerPreview(body, 600)
 	p := prompt.NewPeerHold(prompt.PeerHoldParams{
@@ -445,11 +449,21 @@ func (c *Conversation) holdCorePeer(from sessionproto.PeerMeta, body string, bus
 }
 
 func truncatePeerPreview(text string, limit int) (string, bool) {
-	runes := []rune(strings.TrimSpace(text))
-	if len(runes) <= limit {
-		return string(runes), false
+	trimmed := strings.TrimSpace(text)
+	if len(trimmed) <= limit {
+		return trimmed, false
 	}
-	return string(runes[:limit]), true
+	count := 0
+	for i := range trimmed {
+		if count == limit {
+			return trimmed[:i], true
+		}
+		count++
+	}
+	if utf8.RuneCountInString(trimmed) <= limit {
+		return trimmed, false
+	}
+	return trimmed, false
 }
 
 func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, body string, busyMode sessionproto.BusySendMode, hop int) (PeerDeliveryResult, error) {
@@ -493,26 +507,13 @@ func (c *Conversation) stagePeer(from sessionproto.PeerMeta, body string, waitMo
 	if meta.Name == "" {
 		meta.Name = cmp.Or(sessionproto.ShortConversationID(meta.Session), locales.M("peerOtherSession").String())
 	}
-	m := &outgoing{
+	return c.stageOutgoing(&outgoing{
 		uuid:     newUUID(),
 		text:     body,
 		wireText: sessionproto.FormatPeerEnvelope(meta, body),
 		peer:     meta,
 		waitMode: waitMode,
-	}
-	if c.busy {
-		c.queued = append(c.queued, m)
-	} else {
-		m.item = c.addUserItem(m)
-		c.interruptRequested = false
-	}
-	c.status = locales.Msg{}
-	c.lastActivity = c.deps.now()
-	if !c.busy {
-		c.startTurn()
-	}
-	c.changed()
-	return m
+	})
 }
 
 // drainQueuedPeers 在用户打开对话（且历史加载完成、未被外部占用）时取出台账里待打开的跨对话消息并投递。
@@ -537,8 +538,6 @@ func (c *Conversation) drainQueuedPeers() {
 
 func (c *Conversation) peerSummaryLocked() PeerConvSummary {
 	return PeerConvSummary{
-		ConvKey:     c.ID,
-		HostKey:     c.currentHostKey(),
 		SessionID:   c.session,
 		Harness:     c.harness,
 		Title:       c.title,
@@ -557,13 +556,7 @@ func (m *Manager) PeerSenderByHostKey(hostKey string) (PeerConvSummary, bool) {
 	if hostKey == "" {
 		return PeerConvSummary{}, false
 	}
-	m.mu.Lock()
-	convs := make([]*Conversation, 0, len(m.all))
-	for c := range m.all {
-		convs = append(convs, c)
-	}
-	m.mu.Unlock()
-	for _, c := range convs {
+	for _, c := range m.allConversations() {
 		v, err := c.Call(func() (any, error) {
 			if c.currentHostKey() != hostKey {
 				return nil, nil
@@ -579,12 +572,7 @@ func (m *Manager) PeerSenderByHostKey(hostKey string) (PeerConvSummary, bool) {
 
 // PeerSnapshots 返回当前核心内存里所有对话的摘要列表。
 func (m *Manager) PeerSnapshots() []PeerConvSummary {
-	m.mu.Lock()
-	convs := make([]*Conversation, 0, len(m.all))
-	for c := range m.all {
-		convs = append(convs, c)
-	}
-	m.mu.Unlock()
+	convs := m.allConversations()
 	out := make([]PeerConvSummary, 0, len(convs))
 	for _, c := range convs {
 		v, err := c.Call(func() (any, error) {
@@ -598,9 +586,24 @@ func (m *Manager) PeerSnapshots() []PeerConvSummary {
 }
 
 // DeliverPeer 向指定本机会话投递一条跨对话消息；目标进程未运行时不由核心自行拉起，改为写入台账排队等待用户打开后投递。
-func (m *Manager) DeliverPeer(sessionID, _, _, harness, title string, req PeerDeliveryRequest) (PeerDeliveryResult, error) {
+func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDeliveryRequest) (PeerDeliveryResult, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return PeerDeliveryResult{}, errors.New("缺目标会话号")
+	}
+	if m.occupancy(sessionID).Status != nil {
+		return blockedPeerResult(sessionID, harness, title), nil
+	}
+	m.mu.Lock()
+	c := m.bySession[sessionID]
+	m.mu.Unlock()
+	if c != nil {
+		v, err := c.Call(func() (any, error) {
+			return c.receivePeerMessage(req, false)
+		})
+		if err != nil {
+			return PeerDeliveryResult{}, err
+		}
+		return v.(PeerDeliveryResult), nil
 	}
 	body := strings.TrimSpace(req.Text)
 	if body == "" {
@@ -609,47 +612,20 @@ func (m *Manager) DeliverPeer(sessionID, _, _, harness, title string, req PeerDe
 	if req.From.Session != "" && req.From.Session == sessionID {
 		return PeerDeliveryResult{}, errors.New("不能向当前对话自身发送跨对话消息")
 	}
-	if m.occupancy(sessionID).Status != nil {
-		return PeerDeliveryResult{
-			Status:    "blocked_elsewhere",
-			SessionID: sessionID,
-			Harness:   harness,
-			Title:     title,
-			Detail:    errBlocked.Error(),
-		}, nil
-	}
 	if req.From.MsgID == "" {
 		req.From.MsgID = newUUID()
 	}
 	req.From.IsZeta = true
-	req.Text = body
 	if req.BusyMode == "" {
 		req.BusyMode = sessionproto.BusySendAfterTurn
 	}
-	m.mu.Lock()
-	c := m.bySession[sessionID]
-	m.mu.Unlock()
-	if c == nil {
-		m.deps.Store.PeerLedger.EnqueuePending(sessionID, QueuedPeerMessage{
-			MsgID:           req.From.MsgID,
-			From:            req.From,
-			FromAutoApprove: req.FromAutoApprove,
-			FromHop:         req.FromHop,
-			Text:            req.Text,
-			BusyMode:        req.BusyMode,
-		})
-		return PeerDeliveryResult{
-			Status:    "queued_for_open",
-			SessionID: sessionID,
-			Harness:   harness,
-			Title:     title,
-		}, nil
-	}
-	v, err := c.Call(func() (any, error) {
-		return c.receivePeerMessage(req, false)
+	m.deps.Store.PeerLedger.EnqueuePending(sessionID, QueuedPeerMessage{
+		MsgID:           req.From.MsgID,
+		From:            req.From,
+		FromAutoApprove: req.FromAutoApprove,
+		FromHop:         req.FromHop,
+		Text:            body,
+		BusyMode:        req.BusyMode,
 	})
-	if err != nil {
-		return PeerDeliveryResult{}, err
-	}
-	return v.(PeerDeliveryResult), nil
+	return queuedForOpenResult(sessionID, harness, title), nil
 }
