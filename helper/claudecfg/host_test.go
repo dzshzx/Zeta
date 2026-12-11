@@ -23,6 +23,11 @@ func runTests(m *testing.M) int {
 			return 1
 		}
 	}
+	if path := os.Getenv(fakeClaudeEnv); path != "" {
+		// 嵌套重跑（TestProjectTestsIgnoreGitAboveTempDir）复用父进程编好的假 claude，不再编一遍
+		fakeClaude = path
+		return m.Run()
+	}
 	dir, err := os.MkdirTemp("", "claudecfg-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
