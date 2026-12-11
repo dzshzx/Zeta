@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/internal/testfs"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -21,9 +23,7 @@ func TestMCPConfigFilesAndServerNamesScopes(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(t.TempDir(), "repo")
 	sub := filepath.Join(ws, "pkg", "sub")
-	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testfs.PinProjectRoot(t, ws)
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
