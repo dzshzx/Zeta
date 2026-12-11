@@ -150,16 +150,9 @@ object CoreStrings {
     /**
      * 「压缩上下文失败」
      *
-     * 对话里的出错提示：压缩上下文失败，Claude Code 没给原因。
+     * 对话里的出错提示：压缩上下文失败；Claude Code 给了原因时用 noticeActionFailed 接在后面。
      */
     fun noticeCompactFailed(): String = catalog.say("noticeCompactFailed")
-
-    /**
-     * 「压缩上下文失败：{detail}」
-     *
-     * 对话里的出错提示：压缩上下文失败，detail 是 Claude Code 给的原因原文。
-     */
-    fun noticeCompactFailedDetail(detail: String): String = catalog.say("noticeCompactFailedDetail", mapOf("detail" to detail))
 
     /**
      * 「MCP 授权已完成」
@@ -318,9 +311,9 @@ object CoreStrings {
     /**
      * 「{action}：{detail}」
      *
-     * 对话里的出错提示：发给 Claude Code 的控制请求失败，action 是下面几句之一（做什么失败了），detail 是报错原文。
+     * 对话里的出错提示：做什么失败了，后面接原因。action 是那句「X 失败」（如 noticeCompactFailed 或下面几句控制请求失败），detail 是报错原文。
      */
-    fun noticeControlFailed(action: String, detail: String): String = catalog.say("noticeControlFailed", mapOf("action" to action, "detail" to detail))
+    fun noticeActionFailed(action: String, detail: String): String = catalog.say("noticeActionFailed", mapOf("action" to action, "detail" to detail))
 
     /**
      * 「应用权限规则失败」
@@ -855,11 +848,18 @@ object CoreStrings {
     fun errHelperBinNotFound(): String = catalog.say("errHelperBinNotFound")
 
     /**
-     * 「托管进程启动失败：{reason}」
+     * 「托管进程提前退出（{reason}）」
      *
-     * 出错：对话的托管进程（host-run）没起来就退出了，reason 是退出原因和它最后输出的报错原文。会跟在「启动失败」提示后面。
+     * 出错：对话的托管进程（host-run）没准备好就退出了，reason 是退出原因原文（如 exit status 1）。跟在「启动失败」提示后面。
      */
-    fun errHostStartFailed(reason: String): String = catalog.say("errHostStartFailed", mapOf("reason" to reason))
+    fun errHostExited(reason: String): String = catalog.say("errHostExited", mapOf("reason" to reason))
+
+    /**
+     * 「托管进程提前退出（{reason}）：{output}」
+     *
+     * 同上，output 是它最后写进报错文件的原文。
+     */
+    fun errHostExitedOutput(reason: String, output: String): String = catalog.say("errHostExitedOutput", mapOf("reason" to reason, "output" to output))
 
     /**
      * 「等待托管进程就绪超时」

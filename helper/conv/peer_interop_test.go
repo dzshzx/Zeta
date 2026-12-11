@@ -641,19 +641,19 @@ func TestQueuedPeerStartFailureNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := m2.bySession[targetSid]
-	var notice []noticeCase
+	var got []locales.Msg
 	_, _ = c.Call(func() (any, error) {
 		for _, it := range c.r.Items {
-			if it.Code == "noticeControlFailed" {
-				notice = append(notice, noticeCase{"补投递失败", locales.Msg{Key: it.Code, Args: it.Args}, "noticeControlFailed",
-					"投递待打开的跨对话消息失败：启动目标对话进程失败",
-					"Failed to deliver a pending cross-conversation message: Failed to start the target conversation process"})
+			if it.Code == "noticeActionFailed" {
+				got = append(got, locales.Msg{Key: it.Code, Args: it.Args})
 			}
 		}
 		return nil, nil
 	})
-	if len(notice) != 1 {
-		t.Fatalf("应有一条补投递失败提示，得到 %d 条", len(notice))
+	if len(got) != 1 {
+		t.Fatalf("应有一条补投递失败提示，得到 %d 条", len(got))
 	}
-	checkNotices(t, notice)
+	checkNotices(t, []noticeCase{{"补投递失败", got[0], "noticeActionFailed",
+		"投递待打开的跨对话消息失败：启动目标对话进程失败",
+		"Failed to deliver a pending cross-conversation message: Failed to start the target conversation process"}})
 }

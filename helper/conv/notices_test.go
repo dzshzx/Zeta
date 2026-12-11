@@ -106,18 +106,30 @@ func TestInstructionSizeMsg(t *testing.T) {
 	})
 }
 
-// addControlError：原文细节原样跟在后面；空细节只说做什么失败了。
+// addActionError：原文细节原样跟在后面；空细节只说做什么失败了。
 func TestAddControlError(t *testing.T) {
 	c := &Conversation{r: transcript.New("p")}
-	c.addControlError(locales.M("noticeSetModelFailed"), " model not found ")
-	c.addControlError(locales.M("noticeSetEffortFailed"), "  ")
+	c.addActionError(locales.M("noticeSetModelFailed"), " model not found ")
+	c.addActionError(locales.M("noticeSetEffortFailed"), "  ")
 	items := c.r.Items
 	if len(items) != 2 {
 		t.Fatalf("应有 2 条提示，得到 %d 条", len(items))
 	}
 	msg := func(i int) locales.Msg { return locales.Msg{Key: items[i].Code, Args: items[i].Args} }
 	checkNotices(t, []noticeCase{
-		{"原文细节", msg(0), "noticeControlFailed", "切换模型失败：model not found", "Failed to switch model: model not found"},
+		{"原文细节", msg(0), "noticeActionFailed", "切换模型失败：model not found", "Failed to switch model: model not found"},
 		{"空细节", msg(1), "noticeSetEffortFailed", "调整思考强度失败", "Failed to change thinking effort"},
+	})
+}
+
+// 托管进程没起来：「启动失败」只说一遍，后面是托管进程的原因，冒号按语言统一。
+func TestStartFailedNoticeFromHost(t *testing.T) {
+	checkNotices(t, []noticeCase{
+		{"提前退出带输出", startFailedNotice(locales.Err("errHostExitedOutput", "reason", "exit status 1", "output", "boom"), "/w", "Claude Code"),
+			"noticeStartFailed", "启动失败：托管进程提前退出（exit status 1）：boom", "Couldn't start: the hosted process exited early (exit status 1): boom"},
+		{"提前退出", startFailedNotice(locales.Err("errHostExited", "reason", "signal: killed"), "/w", "Claude Code"),
+			"noticeStartFailed", "启动失败：托管进程提前退出（signal: killed）", "Couldn't start: the hosted process exited early (signal: killed)"},
+		{"就绪超时", startFailedNotice(locales.Err("errHostReadyTimeout"), "/w", "Claude Code"),
+			"noticeStartFailed", "启动失败：等待托管进程就绪超时", "Couldn't start: timed out waiting for the hosted process to be ready"},
 	})
 }

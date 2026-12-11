@@ -165,7 +165,7 @@ func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.Ra
 		if r.ok() || p != c.proc {
 			return
 		}
-		c.addControlError(locales.M("noticeApplyRulesFailed"), r.Error)
+		c.addActionError(locales.M("noticeApplyRulesFailed"), r.Error)
 		c.changed()
 	})
 	return p
@@ -189,16 +189,16 @@ func (c *Conversation) switchModeWithRollback(p *process, mode string, onFail fu
 			if onFail != nil {
 				onFail()
 			}
-			c.addControlError(locales.M("noticeSetModeFailed"), r.Error)
+			c.addActionError(locales.M("noticeSetModeFailed"), r.Error)
 			c.changed()
 		})
 	}
 }
 
-// addControlError 加一条控制请求出错的提示：action 是做什么失败了，detail（Claude Code 给的原文）非空时原样跟在后面。
-func (c *Conversation) addControlError(action locales.Msg, detail string) {
+// addActionError 加一条「做什么失败了」的出错提示：action 是做什么失败了，detail（Claude Code 给的原文）非空时原样跟在后面。
+func (c *Conversation) addActionError(action locales.Msg, detail string) {
 	if d := strings.TrimSpace(detail); d != "" {
-		action = locales.M("noticeControlFailed", "action", action, "detail", d)
+		action = locales.M("noticeActionFailed", "action", action, "detail", d)
 	}
 	c.r.AddNoticeMsg(action, true)
 }
@@ -499,7 +499,7 @@ func (c *Conversation) chooseModel(value string) {
 					c.querySettings(p)
 				}
 			}
-			c.addControlError(locales.M("noticeSetModelFailed"), r.Error)
+			c.addActionError(locales.M("noticeSetModelFailed"), r.Error)
 			c.changed()
 		})
 		if effortCleared {
@@ -683,7 +683,7 @@ func (c *Conversation) chooseEffort(value string) {
 			c.effort = prevEffort
 			c.saveSessionEffort()
 		}
-		c.addControlError(locales.M("noticeSetEffortFailed"), r.Error)
+		c.addActionError(locales.M("noticeSetEffortFailed"), r.Error)
 		c.changed()
 	})
 	c.querySettings(p)
@@ -727,7 +727,7 @@ func (c *Conversation) preset(model, effort, hint string) {
 				if sameModel(c.model, nextModel) {
 					c.model = prevModel
 				}
-				c.addControlError(locales.M("noticeSetModelFailed"), r.Error)
+				c.addActionError(locales.M("noticeSetModelFailed"), r.Error)
 				c.changed()
 			})
 		}

@@ -168,29 +168,12 @@ func TestMsgInOrNested(t *testing.T) {
 	}
 }
 
-// List 连几项：经 JSON 推给客户端、解回来后按语言出字一样；分隔与 listSeparator 一致；不认 listJoin 的旧客户端整句用原文。
+// List 连几项：分隔与 listSeparator 一致；不认 listJoin 的旧客户端整句用原文（经 JSON 往返的出字见 helper/conv 的 notices_test.go）。
 func TestList(t *testing.T) {
-	m := M("noticeWritesLostTargets", "reason", "EIO", "targets", List(M("noticeWritesLostTranscript"), "plans", M("noticeWritesLostGlobalConfig")))
-	raw, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded Msg
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatal(err)
-	}
 	for _, lang := range []string{"", "en"} {
 		sep := M("listSeparator").In(lang)
 		if got, want := M("listJoin", "head", "a", "tail", "b").In(lang), "a"+sep+"b"; got != want {
 			t.Errorf("%q：listJoin 出 %q，与 listSeparator 不一致（想要 %q）", lang, got, want)
-		}
-		targets := M("noticeWritesLostTranscript").In(lang) + sep + "plans" + sep + M("noticeWritesLostGlobalConfig").In(lang)
-		want := M("noticeWritesLostTargets", "reason", "EIO", "targets", targets).In(lang)
-		if got := m.In(lang); got != want {
-			t.Errorf("%q：核心出字 %q，想要 %q", lang, got, want)
-		}
-		if got := decoded.InOr(lang, "?"); got != want {
-			t.Errorf("%q：经 JSON 后出字 %q，想要 %q", lang, got, want)
 		}
 	}
 	if got := List(); got != "" {

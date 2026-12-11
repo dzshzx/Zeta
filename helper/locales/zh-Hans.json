@@ -82,11 +82,7 @@
   },
   "noticeCompactFailed": "压缩上下文失败",
   "@noticeCompactFailed": {
-    "description": "对话里的出错提示：压缩上下文失败，Claude Code 没给原因。"
-  },
-  "noticeCompactFailedDetail": "压缩上下文失败：{detail}",
-  "@noticeCompactFailedDetail": {
-    "description": "对话里的出错提示：压缩上下文失败，detail 是 Claude Code 给的原因原文。"
+    "description": "对话里的出错提示：压缩上下文失败；Claude Code 给了原因时用 noticeActionFailed 接在后面。"
   },
   "noticeMcpAuthDone": "MCP 授权已完成",
   "@noticeMcpAuthDone": {
@@ -176,9 +172,9 @@
   "@noticeInstructionTooLarge": {
     "description": "同上，没给路径和字符数。"
   },
-  "noticeControlFailed": "{action}：{detail}",
-  "@noticeControlFailed": {
-    "description": "对话里的出错提示：发给 Claude Code 的控制请求失败，action 是下面几句之一（做什么失败了），detail 是报错原文。"
+  "noticeActionFailed": "{action}：{detail}",
+  "@noticeActionFailed": {
+    "description": "对话里的出错提示：做什么失败了，后面接原因。action 是那句「X 失败」（如 noticeCompactFailed 或下面几句控制请求失败），detail 是报错原文。"
   },
   "noticeApplyRulesFailed": "应用权限规则失败",
   "@noticeApplyRulesFailed": {
@@ -484,9 +480,13 @@
   "@errHelperBinNotFound": {
     "description": "出错：要启动对话的托管进程时找不到 zeta-helper 程序本身。会跟在「启动失败」提示后面。"
   },
-  "errHostStartFailed": "托管进程启动失败：{reason}",
-  "@errHostStartFailed": {
-    "description": "出错：对话的托管进程（host-run）没起来就退出了，reason 是退出原因和它最后输出的报错原文。会跟在「启动失败」提示后面。"
+  "errHostExited": "托管进程提前退出（{reason}）",
+  "@errHostExited": {
+    "description": "出错：对话的托管进程（host-run）没准备好就退出了，reason 是退出原因原文（如 exit status 1）。跟在「启动失败」提示后面。"
+  },
+  "errHostExitedOutput": "托管进程提前退出（{reason}）：{output}",
+  "@errHostExitedOutput": {
+    "description": "同上，output 是它最后写进报错文件的原文。"
   },
   "errHostReadyTimeout": "等待托管进程就绪超时",
   "@errHostReadyTimeout": {

@@ -12,7 +12,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"net"
 	"os"
@@ -383,9 +382,9 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 		case waitErr := <-exited:
 			errTail := readStderrTail(filepath.Join(HostDir(m.home(), m.name(), opts.Key), ErrFile), exitStderrMaxBytes)
 			if errTail != "" {
-				return locales.Err("errHostStartFailed", "reason", fmt.Sprintf("%v: %s", waitErr, errTail))
+				return locales.Err("errHostExitedOutput", "reason", waitErr.Error(), "output", errTail)
 			}
-			return locales.Err("errHostStartFailed", "reason", waitErr.Error())
+			return locales.Err("errHostExited", "reason", waitErr.Error())
 		case <-time.After(startPollStep):
 		}
 	}
