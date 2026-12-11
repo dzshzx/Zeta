@@ -742,3 +742,48 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 		t.Fatalf("嵌套协调者不应混入父流水线轮次：%+v", nested.Pipelines)
 	}
 }
+
+func TestBackgroundOrderNewestFirst(t *testing.T) {
+	swarm := &coreapi.SwarmState{Members: []coreapi.SwarmMember{{Name: "m", ConversationID: "member-conv"}}}
+	tree := &coreapi.AgentTreeState{TotalNodes: 2, Roots: []coreapi.AgentTreeRootSummary{
+		{ID: "plain-old", StartedAt: 1000},
+		{ID: "member-conv", StartedAt: 5000},
+		// 带非 swarm 后代的 swarm 根节点归执行树
+		{ID: "swarm-with-child", Swarm: true, HasNonSwarmChild: true, StartedAt: 4000},
+	}}
+	order := func(taskAt int64) []string {
+		return State{AgentTree: tree, Swarm: swarm, Tasks: []tasks.Task{{ID: "t", Kind: tasks.KindCommand, StartedAt: taskAt}}}.
+			BackgroundStatus(false).Order
+	}
+	if got, want := order(500), []string{BackgroundEntrySwarm, BackgroundEntryTree, BackgroundEntryTasks}; !slices.Equal(got, want) {
+		t.Fatalf("order=%v，想要 %v", got, want)
+	}
+	if got, want := order(9000), []string{BackgroundEntryTasks, BackgroundEntrySwarm, BackgroundEntryTree}; !slices.Equal(got, want) {
+		t.Fatalf("order=%v，想要 %v", got, want)
+	}
+	// 时刻都不知道时保持执行树、工作板、后台任务的先后
+	unknown := &coreapi.AgentTreeState{TotalNodes: 2, Roots: []coreapi.AgentTreeRootSummary{{ID: "a"}, {ID: "member-conv"}}}
+	got := State{AgentTree: unknown, Swarm: swarm, Tasks: []tasks.Task{{ID: "t", Kind: tasks.KindCommand}}}.BackgroundStatus(false).Order
+	if want := []string{BackgroundEntryTree, BackgroundEntrySwarm, BackgroundEntryTasks}; !slices.Equal(got, want) {
+		t.Fatalf("order=%v，想要 %v", got, want)
+	}
+}
+
+func TestAgentTreeRootOngoing(t *testing.T) {
+	for _, tc := range []struct {
+		r     coreapi.AgentTreeRootSummary
+		alive bool
+		want  bool
+	}{
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning}, true, true},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeWaiting}, true, true},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning}, false, false},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeRunning, Killed: true}, true, false},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeFailed}, true, false},
+		{coreapi.AgentTreeRootSummary{Status: sessionproto.AgentNodeCompleted}, true, false},
+	} {
+		if got := AgentTreeRootOngoing(tc.r, tc.alive); got != tc.want {
+			t.Errorf("%+v alive=%v：got %v", tc.r, tc.alive, got)
+		}
+	}
+}

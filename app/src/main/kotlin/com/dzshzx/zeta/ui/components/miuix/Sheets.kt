@@ -74,7 +74,7 @@ private val SheetTopClearanceIme = 16.dp
 private val SheetMinMaxHeight = 180.dp
 
 /** 面板内容块之间的竖向间距。 */
-private val SheetBlockGap = 12.dp
+internal val SheetBlockGap = 12.dp
 
 /** 面板底部内部留白（与左右内边距 12dp 等距，保证 32dp 外壳与 20dp 底部按钮同心）。 */
 private val SheetBottomPadding = CardGroupHorizontalPadding

@@ -438,3 +438,32 @@ func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 		t.Fatalf("已有消息副标题右键复制路径 = %q，期望 /home/box/Zeta", got)
 	}
 }
+
+// 详情轨「后台运行」里执行树与协同工作板按各自最近开始的根节点排，新的在上。
+func TestInspectorNewerOfTreeAndSwarmOnTop(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		swarmStart int
+		swarmFirst bool
+	}{
+		{"swarm_newer", 5000, true},
+		{"tree_newer", 500, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChatFixture(t)
+			f.newChat(t)
+			f.push(fmt.Sprintf(`"process":true,"busy":false,`+
+				`"swarm":{"title":"协同重构","workingCount":0,"members":[{"name":"worker-1","role":"worker","status":"stopped","conversationId":"ag1"}]},`+
+				`"agent_tree":{"totalNodes":1,"roots":[`+
+				`{"id":"plain","typeName":"research","role":"旧调研","status":"completed","startedAt":1000},`+
+				`{"id":"ag1","swarm":true,"status":"stopped","startedAt":%d}]}`, tc.swarmStart))
+			f.click(t, "展开会话详情")
+			f.see(t, "旧调研", "协同重构")
+			tree, _ := f.tt.Access("旧调研")
+			swarm, _ := f.tt.Access("协同重构")
+			if got := swarm.Bounds.Y < tree.Bounds.Y; got != tc.swarmFirst {
+				t.Fatalf("工作板在上=%v，想要 %v（工作板 y=%v，执行树 y=%v）", got, tc.swarmFirst, swarm.Bounds.Y, tree.Bounds.Y)
+			}
+		})
+	}
+}

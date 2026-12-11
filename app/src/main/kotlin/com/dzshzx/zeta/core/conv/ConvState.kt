@@ -631,4 +631,6 @@ data class BackgroundStatus(
     val agentsOnly: Boolean = true,
     val tone: String = "",
     val activity: String = "",
+    /** 执行树、工作板、后台任务几类入口从上到下的顺序（`tree`、`swarm`、`tasks`），中枢按最近开始的时刻排好，新的在上。 */
+    val order: List<String> = emptyList(),
 )

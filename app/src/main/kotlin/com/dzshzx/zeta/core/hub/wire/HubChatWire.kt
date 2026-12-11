@@ -93,6 +93,7 @@ internal data class ChatAgentTreeRootWire(
     val startedAt: Long = 0L,
     val statusText: String = "",
     val stageKind: String = "",
+    val ongoing: Boolean = false,
 )
 
 @Serializable
@@ -386,4 +387,5 @@ internal data class BackgroundStatusWire(
     val agentsOnly: Boolean = false,
     val tone: String = "",
     val activity: String = "",
+    val order: List<String> = emptyList(),
 )

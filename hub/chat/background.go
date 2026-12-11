@@ -2,6 +2,7 @@ package chat
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -14,6 +15,13 @@ const (
 	BackgroundToneRunning = "running"
 	BackgroundToneWarning = "warning"
 	BackgroundToneNeutral = "neutral"
+)
+
+// 「后台与多代理」里的几类入口（BackgroundStatus.Order 的取值）。
+const (
+	BackgroundEntryTree  = "tree"
+	BackgroundEntrySwarm = "swarm"
+	BackgroundEntryTasks = "tasks"
 )
 
 // BackgroundStatus 是聊天页「后台与多代理」各入口共用的投影：输入框上方泳道、「⋮」菜单项与抽屉标题都只读它。
@@ -36,13 +44,16 @@ type BackgroundStatus struct {
 	Tone string `json:"tone"`
 	// Activity 是泳道「代理 N」后面那句当前在做的事（单行），没有时为空。
 	Activity string `json:"activity,omitempty"`
+	// Order 是对话里有的几类入口（BackgroundEntry*）从上到下的顺序：按各自最近开始的时刻排，新的在上，不知道时刻的沉底。
+	// 端上只按它排，本机后台虚拟屏不是代理，手机端固定放在最后。
+	Order []string `json:"order,omitempty"`
 }
 
 // BackgroundStatus 按对话状态算出后台状态投影；busy 是本轮是否仍在进行（含中枢这边已知开始、核心状态还没到的那一会儿）。
 func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	roots := NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
 	hasTree := len(roots) > 0
-	hasSwarm := s.Swarm != nil && (len(s.Swarm.Members) > 0 || s.Swarm.RemoteUnsupported || s.Swarm.ReadError != "")
+	hasSwarm := hasSwarmBoard(s.Swarm)
 	extra := s.ExtraTasks()
 
 	total := 0
@@ -71,12 +82,52 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 		AgentsOnly: !hasNonAgentTask(extra),
 		Tone:       BackgroundToneNeutral,
 		Activity:   s.backgroundActivity(roots, extra),
+		Order:      s.backgroundOrder(hasTree, hasSwarm, extra),
 	}
 	if active {
 		out.Tone = BackgroundToneRunning
 		if s.hasFailedAgent(roots) {
 			out.Tone = BackgroundToneWarning
 		}
+	}
+	return out
+}
+
+// BackgroundOrder 同 BackgroundStatus.Order，给只要顺序的桌面端详情轨用。
+func (s State) BackgroundOrder() []string {
+	return s.backgroundOrder(HasNonSwarmAgentTree(s.AgentTree, s.Swarm), hasSwarmBoard(s.Swarm), s.ExtraTasks())
+}
+
+// hasSwarmBoard 报告协同工作板有东西可看：有成员、多机不支持或读盘出错。
+func hasSwarmBoard(sw *coreapi.SwarmState) bool {
+	return sw != nil && (len(sw.Members) > 0 || sw.RemoteUnsupported || sw.ReadError != "")
+}
+
+// backgroundOrder 按最近开始的时刻排执行树、工作板与普通后台任务三类入口，新的在上；时刻相同时保持执行树、工作板、后台任务的先后。
+func (s State) backgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []string {
+	type entry struct {
+		kind string
+		at   int64
+	}
+	treeAt, swarmAt := agentTreeLatestStarts(s.AgentTree, s.Swarm)
+	var list []entry
+	if hasTree {
+		list = append(list, entry{BackgroundEntryTree, treeAt})
+	}
+	if hasSwarm {
+		list = append(list, entry{BackgroundEntrySwarm, swarmAt})
+	}
+	if len(extra) > 0 {
+		var at int64
+		for _, t := range extra {
+			at = max(at, t.StartedAt)
+		}
+		list = append(list, entry{BackgroundEntryTasks, at})
+	}
+	slices.SortStableFunc(list, func(a, b entry) int { return cmp.Compare(b.at, a.at) })
+	out := make([]string, len(list))
+	for i, e := range list {
+		out[i] = e.kind
 	}
 	return out
 }

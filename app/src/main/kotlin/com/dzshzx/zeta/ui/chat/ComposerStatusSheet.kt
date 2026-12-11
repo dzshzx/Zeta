@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,11 +44,13 @@ import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.TabContent
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
 import com.dzshzx.zeta.ui.components.miuix.dialogOptionSelectedColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.tasks.TaskLabels
@@ -96,8 +99,8 @@ internal enum class SheetCardKind {
 }
 
 /**
- * 「后台与多代理」页签里的一张卡片。执行树与后台任务卡片：顶部只是标题（不可点、没有箭头），子项行各自直达，底部一个「进入……」；工作板与虚拟屏卡片：整行可点
- * （[rowTarget]）加行尾箭头。
+ * 「后台与多代理」页签里的一张卡片。执行树与后台任务卡片有还没完的子项时：顶部只是标题（不可点、没有箭头），子项行各自直达，底部一个「进入……」；
+ * 子项都结束了、工作板与虚拟屏卡片：整行可点（[rowTarget]）加行尾箭头。
  */
 @Immutable
 internal data class SheetCard(
@@ -179,11 +182,16 @@ internal fun ComposerStatusSheet(
         title = model.sheetTitle,
         headerBottomContent = headerTabs,
     ) {
-        val todos = summary.todos
-        if (model.effectiveTab == StatusSheetTab.Todos && todos != null) {
-            TodoSheetBody(todos)
-        } else {
-            AgentsSheetBody(conversation = conversation, onOpen = onOpen)
+        TabContent(tab = model.effectiveTab, label = "status-sheet-tab") { tab ->
+            // 面板正文本来按 SheetBlockGap 隔开各张卡片，动画容器里补回同样的间距
+            Column(verticalArrangement = Arrangement.spacedBy(SheetBlockGap)) {
+                val todos = summary.todos
+                when (tab) {
+                    StatusSheetTab.Todos -> todos?.let { TodoSheetBody(it) }
+                    StatusSheetTab.Agents ->
+                        AgentsSheetBody(conversation = conversation, onOpen = onOpen)
+                }
+            }
         }
     }
 }
@@ -303,33 +311,62 @@ private fun AgentsSheetBody(conversation: Conversation, onOpen: (SheetTarget) ->
 /** 本机后台虚拟屏的样子（端上才知道）：[app] 是屏上开着的应用名。 */
 @Immutable internal data class SheetScreen(val asleep: Boolean, val app: String?)
 
-/** 按对话状态算出「后台与多代理」页签的卡片（纯函数，对照表测试直接调）。 */
+/**
+ * 按对话状态算出「后台与多代理」页签的卡片（纯函数，对照表测试直接调）。执行树、工作板与后台任务按中枢给的顺序（`background.order`，新开始的在上）；
+ * 中枢还没给顺序的卡片接在后面，本机后台虚拟屏不是代理，固定在最后。
+ */
 internal fun buildAgentsSheetCards(
     conversation: Conversation,
     screen: SheetScreen?,
-): List<SheetCard> =
-    listOfNotNull(
-        conversation.agentTree?.takeIf { it.hasNonSwarm }?.let(::agentTreeCard),
-        conversation.swarm
-            ?.takeIf { it.hasBoard }
-            ?.let { swarmCard(it, conversation.isProcessAlive) },
-        extraBackgroundTasks(conversation).takeIf { it.isNotEmpty() }?.let(::tasksCard),
-        screen?.let(::screenCard),
-    )
+): List<SheetCard> {
+    val extra = extraBackgroundTasks(conversation)
+    val byKind =
+        listOfNotNull(
+                conversation.agentTree
+                    ?.takeIf { it.hasNonSwarm }
+                    ?.let { "tree" to agentTreeCard(it) },
+                conversation.swarm
+                    ?.takeIf { it.hasBoard }
+                    ?.let { "swarm" to swarmCard(it, conversation.isProcessAlive) },
+                extra.takeIf { it.isNotEmpty() }?.let { "tasks" to tasksCard(it) },
+            )
+            .toMap()
+    val order = conversation.background.order
+    return order.mapNotNull(byKind::get) +
+        byKind.filterKeys { it !in order }.values +
+        listOfNotNull(screen?.let(::screenCard))
+}
 
+/**
+ * 执行树卡片只逐行列出还没完的根节点（新的在上、是否还没完都由中枢算好）；已完成、出错、被结束的不占地方，进看板看。 全部结束时整张卡片收成一行，点了进看板，跟工作板卡片一个样；
+ * 有告警时标题下带上告警数、收起时圆点是告警色，出错不会因为收起而看不见。
+ */
 private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
     val entry = tree.entry
     val title =
         entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
+    val rows =
+        tree.roots.filter { (!it.swarm || it.hasNonSwarmChild) && it.ongoing }.map(::agentRootRow)
+    val collapsed = rows.isEmpty()
+    val alertText = entry?.entryEndText?.takeIf { entry.entryEndTone == "warning" }.orEmpty()
+    val subtitle =
+        listOf(entry?.cardSubtitle.orEmpty(), alertText)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
     return SheetCard(
         kind = SheetCardKind.AgentTree,
         title = title.singleLine(),
-        subtitle = entry?.cardSubtitle.orEmpty().takeIf { it != title }.orEmpty(),
-        dotTone = null,
-        rowTarget = null,
-        rows = tree.roots.filter { !it.swarm || it.hasNonSwarmChild }.map(::agentRootRow),
-        footer = Strings.chatStatusOpenAgentTree(),
-        footerTarget = SheetTarget.AgentTreeBoard,
+        subtitle = subtitle.takeIf { it != title }.orEmpty(),
+        dotTone =
+            when {
+                !collapsed -> null
+                alertText.isNotEmpty() -> StatusTone.Warning
+                else -> StatusTone.Neutral
+            },
+        rowTarget = SheetTarget.AgentTreeBoard.takeIf { collapsed },
+        rows = rows,
+        footer = Strings.chatStatusOpenAgentTree().takeIf { !collapsed },
+        footerTarget = SheetTarget.AgentTreeBoard.takeIf { !collapsed },
     )
 }
 
@@ -381,29 +418,33 @@ private fun swarmCard(swarm: SwarmState, processAlive: Boolean): SheetCard {
     )
 }
 
-private fun tasksCard(tasks: List<BackgroundTask>): SheetCard =
-    SheetCard(
+/** 后台任务卡片只列在跑的（中枢已按在跑优先、新的在前排好）；都结束了就收成一行「N 个任务已结束」，点了进后台任务面板。 */
+private fun tasksCard(tasks: List<BackgroundTask>): SheetCard {
+    val running = tasks.filter { it.running }
+    val collapsed = running.isEmpty()
+    return SheetCard(
         kind = SheetCardKind.Tasks,
         title = Strings.tasksTitle(),
-        subtitle = "",
+        subtitle = if (collapsed) Strings.tasksEntryFinished(tasks.size) else "",
         dotTone = null,
-        rowTarget = null,
+        rowTarget = SheetTarget.TasksPanel.takeIf { collapsed },
         rows =
-            tasks.map { task ->
+            running.map { task ->
                 val tone = taskStateTone(task.state) ?: StatusTone.Neutral
                 SheetRow(
                     title = TaskLabels.title(task),
                     detail = TaskLabels.kind(task),
                     status = TaskLabels.state(task),
                     statusTone = tone,
-                    dotTone = if (task.running) StatusTone.Running else StatusTone.Neutral,
-                    breathing = task.running,
+                    dotTone = StatusTone.Running,
+                    breathing = true,
                     target = taskTarget(task),
                 )
             },
-        footer = Strings.chatStatusOpenTasks(),
-        footerTarget = SheetTarget.TasksPanel,
+        footer = Strings.chatStatusOpenTasks().takeIf { !collapsed },
+        footerTarget = SheetTarget.TasksPanel.takeIf { !collapsed },
     )
+}
 
 /** 子代理任务（知道是哪一步发起的）进子代理查看页，其余进任务详情。 */
 private fun taskTarget(task: BackgroundTask): SheetTarget {

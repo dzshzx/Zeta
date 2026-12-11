@@ -187,6 +187,10 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 	if fb == nil || len(fb.Nodes) != 2 || fb.Nodes[0].ID != "new-1" || fb.Nodes[1].ID != "old-1" {
 		t.Fatalf("兜底看板节点顺序不对：%+v", fb)
 	}
+	// 抽屉逐行列出的根节点也是新的在前，只有在跑的算还没完。
+	if roots := dc.state.ForegroundChat().AgentTree.Value.Roots; len(roots) != 2 || roots[0].ID != "new-1" || roots[1].ID != "old-1" || !roots[0].Ongoing || roots[1].Ongoing {
+		t.Fatalf("根节点顺序不对：%+v", roots)
+	}
 
 	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
 	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvAgentTree) })

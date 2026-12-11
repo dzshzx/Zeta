@@ -27,6 +27,7 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -34,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.rememberTabSwitchMotion
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -236,6 +238,7 @@ fun SwarmBoardPage(
         )
 
     val activeListState = if (ui.tab == SwarmTab.Overview) overviewState else feedState
+    val tabMotion = rememberTabSwitchMotion()
     MiuixPage(
         title = board.title.ifBlank { Strings.tasksSwarmTitle() },
         onBack = onBack,
@@ -244,6 +247,7 @@ fun SwarmBoardPage(
         swarmPageItems(
             board = board,
             ui = ui,
+            tabMotion = tabMotion,
             displayedMessages = displayedMessages,
             feedCallbacks = feedCallbacks,
             onOpenMember = onOpenMember,
@@ -348,6 +352,7 @@ private fun triggerLocateSeq(
 private fun LazyListScope.swarmPageItems(
     board: SwarmPage,
     ui: SwarmBoardUiState,
+    tabMotion: TabSwitchMotion,
     displayedMessages: List<SwarmMessage>,
     feedCallbacks: SwarmFeedCallbacks,
     onOpenMember: (String) -> Unit,
@@ -378,7 +383,10 @@ private fun LazyListScope.swarmPageItems(
                     Strings.swarmTabFeed(messageCount),
                 ),
             selectedIndex = ui.tab.ordinal,
-            onSelect = { idx -> ui.tab = SwarmTab.entries.getOrElse(idx) { SwarmTab.Overview } },
+            onSelect = { idx ->
+                val next = SwarmTab.entries.getOrElse(idx) { SwarmTab.Overview }
+                tabMotion.select(ui.tab, next) { ui.tab = it }
+            },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
@@ -390,20 +398,22 @@ private fun LazyListScope.swarmPageItems(
             )
         }
     }
-    when (ui.tab) {
-        SwarmTab.Overview ->
-            swarmOverviewItems(
-                board = board,
-                terminatedExpanded = ui.terminatedExpanded,
-                onToggleTerminated = { ui.terminatedExpanded = !ui.terminatedExpanded },
-                onOpenMember = onOpenMember,
-            )
-        SwarmTab.Feed ->
-            swarmFeedItems(
-                board = board,
-                displayedMessages = displayedMessages,
-                callbacks = feedCallbacks,
-            )
+    tabMotion.enter(this) {
+        when (ui.tab) {
+            SwarmTab.Overview ->
+                swarmOverviewItems(
+                    board = board,
+                    terminatedExpanded = ui.terminatedExpanded,
+                    onToggleTerminated = { ui.terminatedExpanded = !ui.terminatedExpanded },
+                    onOpenMember = onOpenMember,
+                )
+            SwarmTab.Feed ->
+                swarmFeedItems(
+                    board = board,
+                    displayedMessages = displayedMessages,
+                    callbacks = feedCallbacks,
+                )
+        }
     }
 }
 
