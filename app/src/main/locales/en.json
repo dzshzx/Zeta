@@ -382,6 +382,7 @@
   "tasksEntryConversations": "{count, plural, one {# conversation} other {# conversations}}",
   "tasksEntryRunning": "{count, plural, one {# task} other {# tasks}}",
   "tasksEntryFinished": "{count, plural, one {# task finished} other {# tasks finished}}",
+  "tasksFailedCount": "{count} failed",
   "tasksEntryOpen": "View background conversations and tasks",
   "tasksEntry": "Background",
   "sidebarStatusWaiting": "Needs you",

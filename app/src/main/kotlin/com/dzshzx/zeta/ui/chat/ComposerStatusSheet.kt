@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TaskKind
+import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
@@ -313,7 +314,7 @@ private fun AgentsSheetBody(conversation: Conversation, onOpen: (SheetTarget) ->
 
 /**
  * 按对话状态算出「后台与多代理」页签的卡片（纯函数，对照表测试直接调）。执行树、工作板与后台任务按中枢给的顺序（`background.order`，新开始的在上）；
- * 中枢还没给顺序的卡片接在后面，本机后台虚拟屏不是代理，固定在最后。
+ * 顺序里没有的卡片（还没算出后台状态，或几份状态没在同一次推送里到齐）按执行树、工作板、后台任务的先后接在后面，宁可排得不准也不让卡片消失； 本机后台虚拟屏不是代理，固定在最后。
  */
 internal fun buildAgentsSheetCards(
     conversation: Conversation,
@@ -331,15 +332,15 @@ internal fun buildAgentsSheetCards(
                 extra.takeIf { it.isNotEmpty() }?.let { "tasks" to tasksCard(it) },
             )
             .toMap()
-    // 顺序只认中枢；中枢没给（还没算出后台状态）时才按执行树、工作板、后台任务的固定先后
     val order = conversation.background.order
-    val cards = if (order.isEmpty()) byKind.values.toList() else order.mapNotNull(byKind::get)
-    return cards + listOfNotNull(screen?.let(::screenCard))
+    return order.mapNotNull(byKind::get) +
+        byKind.filterKeys { it !in order }.values +
+        listOfNotNull(screen?.let(::screenCard))
 }
 
 /**
  * 执行树卡片只逐行列出还没完的根节点（新的在上、是否还没完都由中枢算好）；已完成、出错、被结束的不占地方，进看板看。 全部结束时整张卡片收成一行，点了进看板，跟工作板卡片一个样；
- * 有告警时标题下带上告警数、收起时圆点是告警色，出错不会因为收起而看不见。
+ * 有告警时标题下带上告警数、圆点是告警色，出错不会因为不逐行列出而看不见。
  */
 private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
     val entry = tree.entry
@@ -361,11 +362,8 @@ private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
         kind = SheetCardKind.AgentTree,
         title = title.singleLine(),
         subtitle = subtitle.takeIf { it != title }.orEmpty(),
-        dotTone =
-            when {
-                !collapsed -> null
-                else -> alertTone ?: StatusTone.Neutral
-            },
+        // 有告警时圆点总是告警色（展开时失败的根节点也已不逐行列出）；没告警时只有收起成一行才给中性圆点
+        dotTone = alertTone ?: StatusTone.Neutral.takeIf { collapsed },
         rowTarget = SheetTarget.AgentTreeBoard.takeIf { collapsed },
         rows = rows,
         footer = Strings.chatStatusOpenAgentTree().takeIf { !collapsed },
@@ -421,15 +419,25 @@ private fun swarmCard(swarm: SwarmState, processAlive: Boolean): SheetCard {
     )
 }
 
-/** 后台任务卡片只列在跑的（中枢已按在跑优先、新的在前排好）；都结束了就收成一行「N 个任务已结束」，点了进后台任务面板。 */
+/**
+ * 后台任务卡片只列在跑的（中枢已按在跑优先、新的在前排好）；都结束了就收成一行「N 个任务已结束」，点了进后台任务面板。
+ * 失败的任务不再逐行列出，标题下带上失败数、圆点标成出错色，不会因为收起而看不见。
+ */
 private fun tasksCard(tasks: List<BackgroundTask>): SheetCard {
     val running = tasks.filter { it.running }
     val collapsed = running.isEmpty()
+    val failed = tasks.count { it.state == TaskState.Failed }
+    val subtitle =
+        listOfNotNull(
+                Strings.tasksEntryFinished(tasks.size).takeIf { collapsed },
+                Strings.tasksFailedCount(failed).takeIf { failed > 0 },
+            )
+            .joinToString(" · ")
     return SheetCard(
         kind = SheetCardKind.Tasks,
         title = Strings.tasksTitle(),
-        subtitle = if (collapsed) Strings.tasksEntryFinished(tasks.size) else "",
-        dotTone = null,
+        subtitle = subtitle,
+        dotTone = StatusTone.Error.takeIf { failed > 0 },
         rowTarget = SheetTarget.TasksPanel.takeIf { collapsed },
         rows =
             running.map { task ->

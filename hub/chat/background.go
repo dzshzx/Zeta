@@ -93,9 +93,9 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	return out
 }
 
-// HasSwarmBoard 报告协同工作板有东西可看：有成员、多机不支持或读盘出错。
+// HasSwarmBoard 报告协同工作板有东西可看：有成员、多机不支持或读盘出错（错误只有空白不算）。
 func HasSwarmBoard(sw *coreapi.SwarmState) bool {
-	return sw != nil && (len(sw.Members) > 0 || sw.RemoteUnsupported || sw.ReadError != "")
+	return sw != nil && (len(sw.Members) > 0 || sw.RemoteUnsupported || strings.TrimSpace(sw.ReadError) != "")
 }
 
 // BackgroundOrder 按最近开始的时刻排执行树、工作板与普通后台任务三类入口（即 BackgroundStatus.Order），新的在上；

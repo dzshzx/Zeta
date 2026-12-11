@@ -276,7 +276,7 @@ data class SwarmState(
 ) {
     /** 是否有可展示的协同工作板状态（含成员、多机不支持或读盘错误）。 */
     val hasBoard: Boolean
-        get() = members.isNotEmpty() || remoteUnsupported || readError.isNotEmpty()
+        get() = members.isNotEmpty() || remoteUnsupported || readError.isNotBlank()
 }
 
 /** 排队的、撤回的一条消息（helper/conv/state.go 的 messageView）。 */

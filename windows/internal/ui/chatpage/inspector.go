@@ -299,25 +299,27 @@ func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 		ui.Column(c).FillWidth().Padding(10, 14, 12, 14).Gap(10).Children(func() {
 			hasTree := hasAgentTreeEntry(s)
 			hasSwarm := chat.HasSwarmBoard(s.Swarm)
-			extra := s.ExtraTasks()
-			runningExtra := 0
+			// 详情轨只画在跑的后台任务，排位也只按在跑的算，免得刚结束的任务把这一组顶上去
+			var running []tasks.Task
+			for _, t := range s.ExtraTasks() {
+				if t.Running() {
+					running = append(running, t)
+				}
+			}
 			// 执行树、工作板与在跑的后台任务按中枢的顺序，新开始的在上
-			for _, kind := range s.BackgroundOrder(hasTree, hasSwarm, extra) {
+			for _, kind := range s.BackgroundOrder(hasTree, hasSwarm, running) {
 				switch kind {
 				case chat.BackgroundEntryTree:
 					a.inspectorAgentTreeItem(c, s)
 				case chat.BackgroundEntrySwarm:
 					a.inspectorSwarmItem(c, s)
 				case chat.BackgroundEntryTasks:
-					for _, t := range extra {
-						if t.Running() {
-							runningExtra++
-							a.inspectorTaskItem(c, p, t)
-						}
+					for _, t := range running {
+						a.inspectorTaskItem(c, p, t)
 					}
 				}
 			}
-			if !hasTree && !hasSwarm && runningExtra == 0 {
+			if !hasTree && !hasSwarm && len(running) == 0 {
 				if finished := s.FinishedExtraTasksCount(); finished > 0 {
 					ui.Text(c, locales.TasksSummaryFinishedTasks(finished)).FontSize(widget.SizeBodyXS).
 						TextColor(k.Secondary).SingleLine().Ellipsis("…").FillWidth()
