@@ -54,6 +54,14 @@ internal object ScreenLock {
         state.value = false
     }
 
+    /**
+     * 有窗口切换时，还当作锁着就按系统当前状态重读一次：HyperOS 不给冻结过的应用派发 `ACTION_USER_PRESENT`，只靠广播会在解锁后一直收着悬浮层和结果卡片。
+     * 读的是系统真值，锁屏上不会因此放出悬浮层。
+     */
+    fun onWindowChanged() {
+        if (state.value) refresh()
+    }
+
     /** [displayId] 上的悬浮层此刻该不该收起。 */
     fun hides(displayId: Int): Boolean = overlayHiddenByLock(displayId, locked = state.value)
 

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Looper
 import android.os.PowerManager
 import android.view.Display
+import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -140,6 +141,34 @@ class ScreenLockTest {
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
         idle()
         assertFalse(ScreenLock.locked.value)
+    }
+
+    @Test
+    fun windowChangeRereadsUnlockWhenUserPresentNeverArrives() {
+        testRuntime(app, attachHubBridge = false, registerProcess = true).also(runtimes::add)
+        val controller = Robolectric.buildService(ZetaAccessibilityService::class.java).create()
+        val service = controller.get()
+        val windowChanged = AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        try {
+            ScreenLock.attach(app)
+            shadowOf(powerManager).setIsInteractive(false)
+            shadowOf(keyguardManager).setKeyguardLocked(true)
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            idle()
+            assertTrue(ScreenLock.locked.value)
+
+            // 锁屏上亮屏后的窗口变化：系统仍报锁着，不得放出悬浮层
+            shadowOf(powerManager).setIsInteractive(true)
+            service.onAccessibilityEvent(windowChanged)
+            assertTrue(ScreenLock.locked.value)
+
+            // 解锁了但 USER_PRESENT 没来（HyperOS 冻结过的应用收不到），下一次窗口变化按系统真值解除
+            shadowOf(keyguardManager).setKeyguardLocked(false)
+            service.onAccessibilityEvent(windowChanged)
+            assertFalse(ScreenLock.locked.value)
+        } finally {
+            controller.destroy()
+        }
     }
 
     @Test
