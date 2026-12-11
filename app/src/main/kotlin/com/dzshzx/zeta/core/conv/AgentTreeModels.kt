@@ -21,6 +21,8 @@ data class ChatAgentTreeRoot(
     val startedAt: Long = 0L,
     val statusText: String = "",
     val stageKind: String = "",
+    /** 这一摊活还没完（中枢按进程在不在、是否被结束、在跑或在等算好），「后台与多代理」抽屉只逐行列出这些。 */
+    val ongoing: Boolean = false,
 )
 
 /** 汇报流节点筛选芯片项（同角色重名节点已由中枢消歧，对应 `hub/chat.AgentTreeFilterChoice`）。 */
@@ -53,6 +55,7 @@ data class ChatAgentTree(
     val alertCount: Int = 0,
     val activeLabel: String = "",
     val activeAction: String = "",
+    /** 顶层根节点，新开始的在前。 */
     val roots: List<ChatAgentTreeRoot> = emptyList(),
     val entry: AgentTreeEntrySummary? = null,
     val fallback: AgentTreePage? = null,

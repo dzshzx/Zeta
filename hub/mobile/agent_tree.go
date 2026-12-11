@@ -36,22 +36,25 @@ type ChatAgentTreeRoot struct {
 	coreapi.AgentTreeRootSummary
 	StatusText string `json:"statusText"`
 	StageKind  string `json:"stageKind,omitempty"`
+	// Ongoing：这一摊活还没完（见 chat.AgentTreeRootOngoing），「后台与多代理」抽屉只逐行列出这些。
+	Ongoing bool `json:"ongoing,omitempty"`
 }
 
 // ChatAgentTree 是对话状态里的多代理执行树慢变摘要（Chat.AgentTree）。
 type ChatAgentTree struct {
-	Mode         string                      `json:"mode"` // "boost" | "tree"
-	BoostKind    string                      `json:"boostKind,omitempty"`
-	Title        string                      `json:"title,omitempty"`
-	HasNonSwarm  bool                        `json:"hasNonSwarm"`
-	TotalNodes   int                         `json:"totalNodes"`
-	ActiveCount  int                         `json:"activeCount,omitempty"`
-	AlertCount   int                         `json:"alertCount,omitempty"`
-	ActiveLabel  string                      `json:"activeLabel,omitempty"`
-	ActiveAction string                      `json:"activeAction,omitempty"`
-	Roots        []ChatAgentTreeRoot         `json:"roots"`
-	Entry        *chat.AgentTreeEntrySummary `json:"entry,omitempty"`
-	Fallback     *AgentTreePage              `json:"fallback,omitempty"`
+	Mode         string `json:"mode"` // "boost" | "tree"
+	BoostKind    string `json:"boostKind,omitempty"`
+	Title        string `json:"title,omitempty"`
+	HasNonSwarm  bool   `json:"hasNonSwarm"`
+	TotalNodes   int    `json:"totalNodes"`
+	ActiveCount  int    `json:"activeCount,omitempty"`
+	AlertCount   int    `json:"alertCount,omitempty"`
+	ActiveLabel  string `json:"activeLabel,omitempty"`
+	ActiveAction string `json:"activeAction,omitempty"`
+	// Roots 新开始的在前（见 chat.AgentTreeRootsNewestFirst）。
+	Roots    []ChatAgentTreeRoot         `json:"roots"`
+	Entry    *chat.AgentTreeEntrySummary `json:"entry,omitempty"`
+	Fallback *AgentTreePage              `json:"fallback,omitempty"`
 }
 
 // chatAgentTree 把核心的 conv.state.agent_tree 投影为移动端慢变摘要（roots 至少是空数组），同时带出中枢算好的入口摘要与兜底看板。
@@ -60,12 +63,14 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 		return nil
 	}
 	mode, boostKind := chat.AgentTreeModeFromState(s)
-	roots := make([]ChatAgentTreeRoot, len(s.Roots))
-	for i, r := range s.Roots {
+	newest := chat.AgentTreeRootsNewestFirst(s)
+	roots := make([]ChatAgentTreeRoot, len(newest))
+	for i, r := range newest {
 		roots[i] = ChatAgentTreeRoot{
 			AgentTreeRootSummary: r,
 			StatusText:           chat.AgentTreeStatusText(r.Status, locale),
 			StageKind:            chat.BoostStageKindOf(r.TypeName),
+			Ongoing:              chat.AgentTreeRootOngoing(r, processAlive),
 		}
 	}
 	nonSwarmRoots := chat.NonSwarmAgentTreeRoots(s, swarm)

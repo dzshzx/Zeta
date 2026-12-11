@@ -299,17 +299,21 @@ func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 		ui.Column(c).FillWidth().Padding(10, 14, 12, 14).Gap(10).Children(func() {
 			hasTree := hasAgentTreeEntry(s)
 			hasSwarm := hasSwarmEntry(s.Swarm)
-			if hasTree {
-				a.inspectorAgentTreeItem(c, s)
-			}
-			if hasSwarm {
-				a.inspectorSwarmItem(c, s)
-			}
 			runningExtra := 0
-			for _, t := range s.ExtraTasks() {
-				if t.Running() {
-					runningExtra++
-					a.inspectorTaskItem(c, p, t)
+			// 执行树、工作板与在跑的后台任务按中枢给的顺序，新开始的在上
+			for _, kind := range s.BackgroundOrder() {
+				switch kind {
+				case chat.BackgroundEntryTree:
+					a.inspectorAgentTreeItem(c, s)
+				case chat.BackgroundEntrySwarm:
+					a.inspectorSwarmItem(c, s)
+				case chat.BackgroundEntryTasks:
+					for _, t := range s.ExtraTasks() {
+						if t.Running() {
+							runningExtra++
+							a.inspectorTaskItem(c, p, t)
+						}
+					}
 				}
 			}
 			if !hasTree && !hasSwarm && runningExtra == 0 {

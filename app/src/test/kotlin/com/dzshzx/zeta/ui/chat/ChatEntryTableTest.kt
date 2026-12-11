@@ -18,6 +18,8 @@ import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvState
+import com.dzshzx.zeta.core.conv.SwarmMember
+import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -83,6 +85,7 @@ class ChatEntryTableTest : ComposeUiTest() {
                 statusText = "运行中",
                 activity = "检索界面入口",
                 activeCount = 1,
+                ongoing = true,
             ),
             ChatAgentTreeRoot(
                 id = "b",
@@ -91,6 +94,7 @@ class ChatEntryTableTest : ComposeUiTest() {
                 statusText = "运行中",
                 activity = "读取设置页",
                 activeCount = 1,
+                ongoing = true,
             ),
             ChatAgentTreeRoot(
                 id = "c",
@@ -173,7 +177,16 @@ class ChatEntryTableTest : ComposeUiTest() {
                                     ),
                                     running = false,
                                 )
-                                .copy(alertCount = 1),
+                                .copy(
+                                    alertCount = 1,
+                                    entry =
+                                        AgentTreeEntrySummary(
+                                            title = "多代理执行树",
+                                            cardSubtitle = "共 2 个节点",
+                                            entryEndText = "1 条告警",
+                                            entryEndTone = "warning",
+                                        ),
+                                ),
                         background =
                             BackgroundStatus(hasEntries = true, total = 2, tone = "neutral"),
                     )
@@ -274,18 +287,20 @@ class ChatEntryTableTest : ComposeUiTest() {
         }
     }
 
-    /** 失败只在抽屉卡片的状态字里显示（错误色），泳道不显示。 */
+    /** 失败只在抽屉里显示，泳道不显示：根节点都结束了时执行树卡片收成一行，圆点是告警色，副标题带告警数。 */
     @Test
-    fun failureOnlyInSheetStatusText() {
+    fun failureOnlyInSheet() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("失败", listOf(UserItem("u1", "开始")))
         val conv = runtime.conversations.current
         val failedRow = rows.single { it.name == "有失败且空闲" }
         conv.core { failedRow.state(it) }
         assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
-        val failed = buildAgentsSheetCards(conv, null).single().rows.first { it.title == "Probe" }
-        assertEquals("失败", failed.status)
-        assertEquals(StatusTone.Error, failed.statusTone)
+        val card = buildAgentsSheetCards(conv, null).single()
+        assertTrue("结束了的根节点不逐行列出", card.rows.isEmpty())
+        assertEquals(SheetTarget.AgentTreeBoard, card.rowTarget)
+        assertEquals(StatusTone.Warning, card.dotTone)
+        assertEquals("共 2 个节点 · 1 条告警", card.subtitle)
     }
 
     /** 只有代理时泳道那句当前在做的事来自中枢；抽屉里每个根节点各带自己的进度句。 */
@@ -303,6 +318,83 @@ class ChatEntryTableTest : ComposeUiTest() {
             buildAgentsSheetCards(conv, null).single().rows.associate { it.title to it.detail }
         assertEquals("检索界面入口", details["Android Chat Auditor"])
         assertEquals("读取设置页", details["Android Pages Auditor"])
+    }
+
+    /** 抽屉只逐行列出中枢标成还没完的根节点（已完成、出错、被结束的进看板看）；都结束了卡片收成一行。 */
+    @Test
+    fun endedRootsLeaveSheetRows() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("收起", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        conv.core { rows.single { r -> r.name == "只有运行中代理" }.state(it) }
+        assertEquals(
+            listOf("Android Chat Auditor", "Android Pages Auditor"),
+            buildAgentsSheetCards(conv, null).single().rows.map { it.title },
+        )
+        conv.core { s ->
+            s.copy(
+                agentTree =
+                    s.agentTree?.let { t ->
+                        t.copy(roots = t.roots.map { it.copy(ongoing = false) })
+                    },
+            )
+        }
+        val card = buildAgentsSheetCards(conv, null).single()
+        assertTrue(card.rows.isEmpty())
+        assertEquals(SheetTarget.AgentTreeBoard, card.rowTarget)
+        assertNull(card.footerTarget)
+    }
+
+    /** 执行树、工作板、后台任务三张卡片按中枢给的顺序（新开始的在上）；中枢没给顺序的接在后面，虚拟屏固定在最后。 */
+    @Test
+    fun sheetCardsFollowHubOrder() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("排序", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        val task =
+            BackgroundTask(
+                id = "t9",
+                type = "local_bash",
+                kind = TaskKind.Command,
+                description = "npm run build",
+                command = "npm run build",
+                agentType = null,
+                toolUseId = null,
+                startedAt = 0L,
+            )
+        fun kinds(order: List<String>): List<SheetCardKind> {
+            conv.core {
+                it.copy(
+                    process = true,
+                    agentTree = tree(*runningRoots, running = true),
+                    swarm =
+                        SwarmState(members = listOf(SwarmMember(name = "m", status = "working"))),
+                    tasks = listOf(task),
+                    background = runningBg.copy(order = order),
+                )
+            }
+            return buildAgentsSheetCards(conv, SheetScreen(asleep = false, app = null)).map {
+                it.kind
+            }
+        }
+        assertEquals(
+            listOf(
+                SheetCardKind.Swarm,
+                SheetCardKind.AgentTree,
+                SheetCardKind.Tasks,
+                SheetCardKind.Screen,
+            ),
+            kinds(listOf("swarm", "tree", "tasks")),
+        )
+        assertEquals(
+            listOf(
+                SheetCardKind.Tasks,
+                SheetCardKind.AgentTree,
+                SheetCardKind.Swarm,
+                SheetCardKind.Screen,
+            ),
+            kinds(listOf("tasks")),
+        )
     }
 
     /** 「⋮」菜单项「后台与多代理 · N」：有后台入口时才有，N 是总数；点击打开抽屉的后台页签。 */

@@ -145,14 +145,44 @@ func isPureSwarmRoot(r coreapi.AgentTreeRootSummary, swarm *coreapi.SwarmState) 
 	return r.Swarm || swarmHasConversationID(swarm, r.ID)
 }
 
-// NonSwarmAgentTreeRoots 返回 conv.state.agent_tree 中除纯 /swarm 成员外的顶层根节点（新节点在前，旧节点在后）。
-func NonSwarmAgentTreeRoots(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) []coreapi.AgentTreeRootSummary {
+// agentTreeLatestStarts 返回执行树（非纯 swarm 根节点）与协同工作板（纯 swarm 根节点）各自最近一个根节点的开始时刻（主机 Unix 毫秒），
+// 没有或不知道时为 0。
+func agentTreeLatestStarts(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) (tree, swarmAt int64) {
+	if s == nil {
+		return 0, 0
+	}
+	for _, r := range s.Roots {
+		if isPureSwarmRoot(r, swarm) {
+			swarmAt = max(swarmAt, r.StartedAt)
+		} else {
+			tree = max(tree, r.StartedAt)
+		}
+	}
+	return tree, swarmAt
+}
+
+// AgentTreeRootsNewestFirst 按新开始的在前列出 conv.state.agent_tree 的顶层根节点（核心按开始先后给，这里倒过来）；
+// 执行树看板的同级顺序也是新的在前。
+func AgentTreeRootsNewestFirst(s *coreapi.AgentTreeState) []coreapi.AgentTreeRootSummary {
 	if s == nil || len(s.Roots) == 0 {
 		return nil
 	}
+	out := slices.Clone(s.Roots)
+	slices.Reverse(out)
+	return out
+}
+
+// AgentTreeRootOngoing 报告根节点这一摊活还没完：进程在、没被结束、根节点在跑或在等（等子代理、等工作板）。
+// 已完成、出错、被结束的根节点在「后台与多代理」里不逐行列出。
+func AgentTreeRootOngoing(r coreapi.AgentTreeRootSummary, processAlive bool) bool {
+	return processAlive && !r.Killed &&
+		(r.Status == sessionproto.AgentNodeRunning || r.Status == sessionproto.AgentNodeWaiting)
+}
+
+// NonSwarmAgentTreeRoots 返回 conv.state.agent_tree 中除纯 /swarm 成员外的顶层根节点（新节点在前，旧节点在后）。
+func NonSwarmAgentTreeRoots(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) []coreapi.AgentTreeRootSummary {
 	var out []coreapi.AgentTreeRootSummary
-	for i := len(s.Roots) - 1; i >= 0; i-- {
-		r := s.Roots[i]
+	for _, r := range AgentTreeRootsNewestFirst(s) {
 		if !isPureSwarmRoot(r, swarm) {
 			out = append(out, r)
 		}

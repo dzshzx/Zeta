@@ -97,7 +97,7 @@ class AgyBoostTest : ComposeUiTest() {
     }
 
     @Test
-    fun taskStripShowsSubagentProgressAndLeavesLaneWhenDone() {
+    fun taskStripShowsSubagentProgressAndCollapsesWhenDone() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val conv = agyChat(runtime, transport)
@@ -142,10 +142,10 @@ class AgyBoostTest : ComposeUiTest() {
         }
         awaitCore { runtime.conversations.current.tasks.list.none { it.running } }
         compose.waitForIdle()
-        // 跑完后泳道胶囊退场；任务仍是后台入口（菜单 N 不变），开着的抽屉留着并显示已完成。
+        // 跑完后泳道胶囊退场；任务仍是后台入口（菜单 N 不变），开着的抽屉留着，但结束的任务不再逐行占地方，收成一行「1 个任务已结束」。
         compose.onAllNodesWithText(Strings.chatLaneAgents(1)).assertCountEquals(0)
-        compose.onNodeWithText("Zeta Boost Adapter").assertExists()
-        compose.onNodeWithText(Strings.tasksStateCompleted()).assertExists()
+        compose.onAllNodesWithText("Zeta Boost Adapter").assertCountEquals(0)
+        compose.onNodeWithText(Strings.tasksEntryFinished(1)).assertExists()
     }
 
     /** 权限模式菜单里点「逐项确认」：发给中枢的是 default，中枢推回来以后按钮上写着「权限模式：逐项确认」。 */
