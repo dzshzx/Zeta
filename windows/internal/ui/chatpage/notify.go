@@ -138,6 +138,8 @@ func (a *Page) openListed(s hostlink.Session) {
 // waitingText 是等回应的请求在通知上的一句（同手机版 AlertNotice：提问和 MCP 表单要你回答，别的要你确认）。
 func waitingText(pr prompt.Prompt) string {
 	switch {
+	case pr.Kind == prompt.KindPeerHold:
+		return pr.NoticeIn(i18n.Locale())
 	case pr.Kind == prompt.KindElicitation && pr.URL != "":
 		return locales.NotifyElicitationUrl(pr.Server)
 	case pr.Kind == prompt.KindElicitation:

@@ -105,7 +105,7 @@ func (r *exportReader) user(content any, line []byte) {
 		return
 	}
 	raw := UserText(content)
-	if meta, body, ok := sessionproto.ParsePeerEnvelope(raw); ok && body != "" {
+	if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(raw); ok && body != "" {
 		r.add(ExportBlock{Kind: "peer", Name: meta.Name, Text: body})
 		return
 	}

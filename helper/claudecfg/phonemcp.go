@@ -225,10 +225,6 @@ func (s *Store) findUserMcp(serverName string) (mcpEntry, bool, error) {
 	return mcpEntry{}, false, nil
 }
 
-func (s *Store) installPhoneMcpForHarness(ctx context.Context, h harnessdef.Harness, cmdPath string) error {
-	return s.installHostMcpForHarness(ctx, h, PhoneMcpServerName, cmdPath)
-}
-
 func (s *Store) installHostMcpForHarness(ctx context.Context, h harnessdef.Harness, serverName, cmdPath string) error {
 	sub := s.ForHarness(h.Name())
 	cfg := newObject()

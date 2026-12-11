@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -32,9 +33,12 @@ type claudeHeldPeer struct {
 }
 
 type coreHeldPeer struct {
-	from     sessionproto.PeerMeta
-	text     string
-	busyMode sessionproto.BusySendMode
+	from            sessionproto.PeerMeta
+	fromAutoApprove bool
+	fromHop         int
+	cause           string
+	text            string
+	busyMode        sessionproto.BusySendMode
 }
 
 // PeerConvSummary 是供核心跨对话路由使用的单条活跃对话快照。
@@ -230,10 +234,27 @@ func (c *Conversation) answerClaudePeerHold(p *prompt.Prompt, h claudeHeldPeer, 
 }
 
 func (c *Conversation) answerCorePeerHold(p *prompt.Prompt, h *coreHeldPeer, reply prompt.Reply) error {
-	delete(c.coreHeldPeers, p.RequestID)
-	c.dropPrompt(p.RequestID)
 	if reply.Kind == prompt.ReplyDeny {
+		delete(c.coreHeldPeers, p.RequestID)
+		c.dropPrompt(p.RequestID)
 		return nil
+	}
+	if c.blocked {
+		return errBlocked
+	}
+	if c.rewind != nil {
+		return errRewinding
+	}
+	// 仅在「本对话始终放行」时重置跳数基线；「允许这一次」保留跳数，防止单次放行意外重启完整 8 跳自动额度
+	hop := min(h.fromHop+1, MaxPeerAutoHops)
+	if h.cause == "loop-guard" {
+		hop = MaxPeerAutoHops
+	}
+	if reply.Kind == prompt.ReplyAllowAlways && p.PeerCanAlways {
+		hop = 0
+	}
+	if _, err := c.deliverPeerNow(h.from, h.text, h.busyMode, hop); err != nil {
+		return err
 	}
 	if reply.Kind == prompt.ReplyAllowAlways && p.PeerCanAlways {
 		c.allowPeerAlways = true
@@ -241,9 +262,9 @@ func (c *Conversation) answerCorePeerHold(p *prompt.Prompt, h *coreHeldPeer, rep
 		rec.CoreAlways = true
 		c.deps.Store.PeerLedger.SetAlwaysDeliver(c.session, rec)
 	}
-	// 用户手动放行后重置自动跳数基线，允许后续正常协作
-	_, err := c.deliverPeerNow(h.from, h.text, h.busyMode, 0)
-	return err
+	delete(c.coreHeldPeers, p.RequestID)
+	c.dropPrompt(p.RequestID)
+	return nil
 }
 
 // handleLivePeerUser 在实时流中识别 Claude 原生 <cross-session-message> 对等消息并直接渲染为「来自对话」卡片。
@@ -259,10 +280,15 @@ func (c *Conversation) handleLivePeerUser(e event) bool {
 	if !ok {
 		return false
 	}
-	// Zeta 核心注入的信封只有在投递台账登记过才视为已由 stagePeer 上屏，否则按普通用户输入处理以防伪造
+	// Zeta 核心注入的信封只有在投递台账登记过且目标会话一致才视为已由 stagePeer 上屏，否则按普通用户输入处理以防伪造
 	if meta.IsZeta {
-		_, known := c.deps.Store.PeerLedger.Lookup(meta.MsgID)
-		return known
+		entry, known := c.deps.Store.PeerLedger.Lookup(meta.MsgID)
+		return known && peerEntryMatchesTarget(entry, c.session)
+	}
+	// 原生 <cross-session-message> 仅限 Claude Code 且来源为本地 uds: 套接字，防非 Claude 工具或手工粘贴伪造
+	fromAddr := sessionproto.ParseClaudePeerFrom(raw)
+	if c.harness != sessionproto.HarnessClaude || !strings.HasPrefix(fromAddr, "uds:") {
+		return false
 	}
 	dedupKey := cmp.Or(e.UUID, meta.Name+"\x00"+body)
 	if c.seenLivePeers[dedupKey] {
@@ -272,8 +298,8 @@ func (c *Conversation) handleLivePeerUser(e event) bool {
 		c.seenLivePeers = map[string]bool{}
 	}
 	c.seenLivePeers[dedupKey] = true
-	if meta.Session == "" && meta.Harness == sessionproto.HarnessClaude {
-		sessID, resolvedName := c.resolveClaudePeer(0, "", sessionproto.ParseClaudePeerFrom(raw), meta.Name)
+	if meta.Session == "" {
+		sessID, resolvedName := c.resolveClaudePeer(0, "", fromAddr, meta.Name)
 		meta.Session = sessID
 		if resolvedName != "" {
 			meta.Name = resolvedName
@@ -315,24 +341,85 @@ func rawMessageText(m *transcript.Message) string {
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
-// isAutoApproveMode 报告对话当前是否处于免人工逐项审批的执行模式（用于跨对话权限对等检查）。
+// isAutoApproveMode 按各工具 harnessdef 声明的权限档位与全放行开关判断对话是否免人工逐项审批（进程态与用户态任一为免审批即判真）。
 func (c *Conversation) isAutoApproveMode() bool {
+	if c.allow.process {
+		return true
+	}
 	if v := c.allowAllView(); v != nil && v.On {
 		return true
 	}
-	switch strings.TrimSpace(cmp.Or(c.modes.process, c.modes.view().Shown)) {
-	case "bypassPermissions", "auto", "danger-full-access", "never":
+	h := c.def()
+	if c.modes.process != "" && harnessdef.IsAutoApproveMode(h, c.modes.process) {
 		return true
 	}
-	return false
+	return harnessdef.IsAutoApproveMode(h, c.modes.view().Shown)
+}
+
+func isPeerOutgoing(m *outgoing) bool {
+	return m != nil && (m.peer.Name != "" || m.peer.Session != "")
 }
 
 // addUserItem 按是否为对等消息把 outgoing 写入聊天时间线。
 func (c *Conversation) addUserItem(m *outgoing) *transcript.Item {
-	if m.peer.Name != "" {
+	if isPeerOutgoing(m) {
 		return c.r.AddPeerUser(m.text, m.inlineImages(), m.files, m.uuid, m.peer)
 	}
 	return c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
+}
+
+// recallOrRequeueOutgoing 处理被打断/退出的排队消息：普通用户消息退回输入框草稿，跨对话消息绝不污染人类草稿（退出/交接时回写台账待打开队列）。
+func (c *Conversation) recallOrRequeueOutgoing(m *outgoing, requeuePeer bool) {
+	if !isPeerOutgoing(m) {
+		c.recalled = merge(c.recalled, m)
+		return
+	}
+	if !requeuePeer || c.session == "" {
+		return
+	}
+	msgID := cmp.Or(m.peer.MsgID, m.uuid)
+	meta := m.peer
+	meta.MsgID = msgID
+	meta.IsZeta = true
+	c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
+		MsgID:    msgID,
+		From:     meta,
+		FromHop:  max(c.peerHopCount-1, 0),
+		Text:     m.text,
+		BusyMode: m.waitMode,
+	})
+}
+
+// requeueHeldPeersOnExit 在进程退出清空 c.prompts 前清理原生扣留并把核心待审批消息回写台账，防止丢失与泄漏。
+func (c *Conversation) requeueHeldPeersOnExit() {
+	clear(c.claudeHeldPeers)
+	if len(c.coreHeldPeers) == 0 {
+		return
+	}
+	if c.session != "" {
+		for _, p := range c.prompts {
+			if p.Kind != prompt.KindPeerHold {
+				continue
+			}
+			h, ok := c.coreHeldPeers[p.RequestID]
+			if !ok {
+				continue
+			}
+			msgID := cmp.Or(h.from.MsgID, newUUID())
+			meta := h.from
+			meta.MsgID = msgID
+			meta.IsZeta = true
+			c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
+				MsgID:           msgID,
+				From:            meta,
+				FromAutoApprove: h.fromAutoApprove,
+				FromHop:         h.fromHop,
+				Text:            h.text,
+				BusyMode:        h.busyMode,
+			})
+		}
+	}
+	clear(c.coreHeldPeers)
 }
 
 func (c *Conversation) recordZetaPeer(from sessionproto.PeerMeta, hop int, status string) {
@@ -372,7 +459,9 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 		req.From.MsgID = newUUID()
 	}
 	req.From.IsZeta = true
-	if c.proc == nil && !allowStart {
+	// 无客户端持有或历史仍在载入时不由核心自行拉起进程，写入台账等待打开后投递；用户已打开且历史已载完时直接起进程投递
+	canStart := allowStart || (len(c.holders) > 0 && !c.loadingHistory)
+	if c.proc == nil && !canStart {
 		c.deps.Store.PeerLedger.EnqueuePending(c.session, QueuedPeerMessage{
 			MsgID:           req.From.MsgID,
 			From:            req.From,
@@ -386,11 +475,11 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 	nextHop := req.FromHop + 1
 	if nextHop > MaxPeerAutoHops {
 		c.recordZetaPeer(req.From, nextHop, "held_for_approval")
-		return c.holdCorePeer(req.From, body, busyMode, "loop-guard", false), nil
+		return c.holdCorePeer(req.From, req.FromAutoApprove, req.FromHop, body, busyMode, "loop-guard", false), nil
 	}
 	if !req.FromAutoApprove && c.isAutoApproveMode() && !c.allowPeerAlways {
 		c.recordZetaPeer(req.From, nextHop, "held_for_approval")
-		return c.holdCorePeer(req.From, body, busyMode, "permission-mismatch", true), nil
+		return c.holdCorePeer(req.From, req.FromAutoApprove, req.FromHop, body, busyMode, "permission-mismatch", true), nil
 	}
 	return c.deliverPeerNow(req.From, body, busyMode, nextHop)
 }
@@ -414,16 +503,27 @@ func queuedForOpenResult(sessionID, harness, title string) PeerDeliveryResult {
 	}
 }
 
-func (c *Conversation) holdCorePeer(from sessionproto.PeerMeta, body string, busyMode sessionproto.BusySendMode, cause string, canAlways bool) PeerDeliveryResult {
+func (c *Conversation) holdCorePeer(
+	from sessionproto.PeerMeta,
+	fromAutoApprove bool,
+	fromHop int,
+	body string,
+	busyMode sessionproto.BusySendMode,
+	cause string,
+	canAlways bool,
+) PeerDeliveryResult {
 	holdID := newUUID()
 	reqID := "zpeer:" + holdID
 	if c.coreHeldPeers == nil {
 		c.coreHeldPeers = map[string]*coreHeldPeer{}
 	}
 	c.coreHeldPeers[reqID] = &coreHeldPeer{
-		from:     from,
-		text:     body,
-		busyMode: busyMode,
+		from:            from,
+		fromAutoApprove: fromAutoApprove,
+		fromHop:         fromHop,
+		cause:           cause,
+		text:            body,
+		busyMode:        busyMode,
 	}
 	preview, truncated := truncatePeerPreview(body, 600)
 	p := prompt.NewPeerHold(prompt.PeerHoldParams{
@@ -467,7 +567,8 @@ func truncatePeerPreview(text string, limit int) (string, bool) {
 }
 
 func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, body string, busyMode sessionproto.BusySendMode, hop int) (PeerDeliveryResult, error) {
-	p := c.ensureProcess(c.modes.forUser())
+	// 通过 authorize("", false, nil) 复用或拉起进程，确保清理上一轮后台任务可能残留的 rules 与权限覆盖
+	p := c.authorize("", false, nil)
 	if p == nil {
 		return PeerDeliveryResult{}, errors.New("启动目标对话进程失败")
 	}
@@ -516,23 +617,32 @@ func (c *Conversation) stagePeer(from sessionproto.PeerMeta, body string, waitMo
 	})
 }
 
-// drainQueuedPeers 在用户打开对话（且历史加载完成、未被外部占用）时取出台账里待打开的跨对话消息并投递。
+// drainQueuedPeers 在用户打开对话（且历史加载完成、未在回退、未被外部占用）时取出台账里待打开的跨对话消息并投递；
+// 任一条失败或中途受阻时把未投递项放回台账头部，不丢消息。
 func (c *Conversation) drainQueuedPeers() {
-	if c.blocked || c.loadingHistory || c.session == "" || len(c.holders) == 0 {
+	if c.blocked || c.loadingHistory || c.rewind != nil || c.session == "" || len(c.holders) == 0 {
 		return
 	}
 	if rec, ok := c.deps.Store.PeerLedger.AlwaysDeliver(c.session); ok && rec.CoreAlways {
 		c.allowPeerAlways = true
 	}
 	queued := c.deps.Store.PeerLedger.DrainPending(c.session)
-	for _, q := range queued {
-		_, _ = c.receivePeerMessage(PeerDeliveryRequest{
+	for i, q := range queued {
+		res, err := c.receivePeerMessage(PeerDeliveryRequest{
 			From:            q.From,
 			FromAutoApprove: q.FromAutoApprove,
 			FromHop:         q.FromHop,
 			Text:            q.Text,
 			BusyMode:        q.BusyMode,
 		}, true)
+		if err != nil || res.Status == "blocked_elsewhere" {
+			c.deps.Store.PeerLedger.PrependPending(c.session, queued[i:])
+			if err != nil {
+				c.addControlError("投递待打开的跨对话消息失败", err.Error())
+				c.changed()
+			}
+			return
+		}
 	}
 }
 
@@ -585,7 +695,7 @@ func (m *Manager) PeerSnapshots() []PeerConvSummary {
 	return out
 }
 
-// DeliverPeer 向指定本机会话投递一条跨对话消息；目标进程未运行时不由核心自行拉起，改为写入台账排队等待用户打开后投递。
+// DeliverPeer 向指定本机会话投递一条跨对话消息；目标进程未运行且无客户端持有时不由核心自行拉起，改为写入台账排队等待用户打开后投递。
 func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDeliveryRequest) (PeerDeliveryResult, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return PeerDeliveryResult{}, errors.New("缺目标会话号")
@@ -600,10 +710,12 @@ func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDelivery
 		v, err := c.Call(func() (any, error) {
 			return c.receivePeerMessage(req, false)
 		})
-		if err != nil {
+		if err == nil {
+			return v.(PeerDeliveryResult), nil
+		}
+		if !errors.Is(err, errClosed) {
 			return PeerDeliveryResult{}, err
 		}
-		return v.(PeerDeliveryResult), nil
 	}
 	body := strings.TrimSpace(req.Text)
 	if body == "" {

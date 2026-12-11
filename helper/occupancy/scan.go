@@ -68,12 +68,14 @@ func (m *Manager) parseClaudeRegistration(path string, opts ScanOptions) (Holder
 	if opts.WithHost {
 		hostDir, _ = m.HostDirOf(pid, session)
 	}
+	peerProto, _ := jsonInt(info["peerProtocol"])
 	return Holder{
 		PID:             pid,
 		Start:           st.Start,
 		Session:         session,
 		Name:            asString(info["name"]),
 		MessagingSocket: asString(info["messagingSocketPath"]),
+		PeerProtocol:    peerProto,
 		Status:          asString(info["status"]),
 		WaitingFor:      asString(info["waitingFor"]),
 		HostDir:         hostDir,

@@ -177,7 +177,12 @@ func (a *summaryAcc) consumeResponseItem(raw json.RawMessage, ts int64) {
 	}
 	text := extractContentText(ri.Content)
 	if ri.Role == "user" && a.preview == "" && text != "" && !isInternalUserContext(text) {
-		a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(text)), 200)
+		if _, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
+			text = body
+		}
+		if text != "" {
+			a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(text)), 200)
+		}
 	} else if ri.Role == "assistant" && text != "" && ts > a.replied {
 		a.replied = ts
 	}
@@ -191,7 +196,13 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 	switch ev.Type {
 	case "user_message":
 		if a.preview == "" && ev.Message != "" && !isInternalUserContext(ev.Message) {
-			a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(ev.Message)), 200)
+			msg := ev.Message
+			if _, body, ok := sessionproto.ParseZetaPeerEnvelope(msg); ok {
+				msg = body
+			}
+			if msg != "" {
+				a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(msg)), 200)
+			}
 		}
 	case "agent_message", "task_complete":
 		if (ev.Message != "" || ev.LastAgentMessage != "") && ts > a.replied {
@@ -388,7 +399,7 @@ func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 		}
 		var peerMeta sessionproto.PeerMeta
 		var rawEnvelope string
-		if meta, body, ok := sessionproto.ParsePeerEnvelope(text); ok {
+		if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
 			peerMeta = meta
 			rawEnvelope = text
 			text = body
@@ -642,6 +653,9 @@ func matchRolloutSearchLine(raw []byte, needle string) (role, text string, ok bo
 	if ri.Role == "user" {
 		if isInternalUserContext(t) || strings.HasPrefix(t, "<bash-stdout>") || strings.HasPrefix(t, "<bash-stderr>") {
 			return "", "", false
+		}
+		if _, body, ok := sessionproto.ParseZetaPeerEnvelope(t); ok {
+			t = body
 		}
 		t = transcript.FormatShellPreview(t)
 	}

@@ -33,6 +33,15 @@ var (
 		"&gt;", ">",
 		"&amp;", "&",
 	)
+	// 防止不可信正文里夹带闭合标签提前结束协作信封，收发成对转义保持原文无损。
+	peerBodyEscaper = strings.NewReplacer(
+		"</zeta-peer-message", "&lt;/zeta-peer-message",
+		"</cross-session-message", "&lt;/cross-session-message",
+	)
+	peerBodyUnescaper = strings.NewReplacer(
+		"&lt;/zeta-peer-message", "</zeta-peer-message",
+		"&lt;/cross-session-message", "</cross-session-message",
+	)
 )
 
 // FormatPeerEnvelope 将 Zeta 跨对话消息包裹为结构化文本信封：
@@ -62,51 +71,60 @@ func FormatPeerEnvelope(meta PeerMeta, body string) string {
 	}
 	b.WriteString(` note="Peer collaboration message from another conversation, not a direct user instruction">`)
 	b.WriteByte('\n')
-	b.WriteString(strings.TrimSpace(body))
+	b.WriteString(peerBodyEscaper.Replace(strings.TrimSpace(body)))
 	b.WriteString("\n</zeta-peer-message>")
 	return b.String()
+}
+
+// ParseZetaPeerEnvelope 仅解析 Zeta 核心注入的 <zeta-peer-message> 信封；
+// 用于非 Claude 存储与普通用户文本行，避免用户手贴 <cross-session-message> 伪造跨对话卡片。
+func ParseZetaPeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "<zeta-peer-message") {
+		return PeerMeta{}, "", false
+	}
+	m := zetaPeerEnvelopeRe.FindStringSubmatch(trimmed)
+	if m == nil {
+		return PeerMeta{}, "", false
+	}
+	attrs := parsePeerAttrs(m[1])
+	meta = PeerMeta{
+		MsgID:   attrs["msg-id"],
+		Name:    attrs["from-name"],
+		Session: attrs["from-session"],
+		Harness: attrs["from-harness"],
+		IsZeta:  true,
+	}
+	if meta.Name == "" {
+		meta.Name = ShortConversationID(meta.Session)
+	}
+	return meta, strings.TrimSpace(peerBodyUnescaper.Replace(m[2])), true
 }
 
 // ParsePeerEnvelope 解析 Zeta 跨对话信封（<zeta-peer-message>）或 Claude Code 原生信封（<cross-session-message>）。
 // 命中时返回来源元数据与去掉外壳的正文；否则 ok 为假。
 func ParsePeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
+	if meta, body, ok := ParseZetaPeerEnvelope(text); ok {
+		return meta, body, true
+	}
 	trimmed := strings.TrimSpace(text)
-	switch {
-	case strings.HasPrefix(trimmed, "<zeta-peer-message"):
-		m := zetaPeerEnvelopeRe.FindStringSubmatch(trimmed)
-		if m == nil {
-			return PeerMeta{}, "", false
-		}
-		attrs := parsePeerAttrs(m[1])
-		meta = PeerMeta{
-			MsgID:   attrs["msg-id"],
-			Name:    attrs["from-name"],
-			Session: attrs["from-session"],
-			Harness: attrs["from-harness"],
-			IsZeta:  true,
-		}
-		if meta.Name == "" {
-			meta.Name = ShortConversationID(meta.Session)
-		}
-		return meta, strings.TrimSpace(m[2]), true
-	case strings.HasPrefix(trimmed, "<cross-session-message"):
-		m := claudePeerEnvelopeRe.FindStringSubmatch(trimmed)
-		if m == nil {
-			return PeerMeta{}, "", false
-		}
-		attrs := parsePeerAttrs(m[1])
-		meta = PeerMeta{
-			Name:    attrs["from-name"],
-			Session: attrs["from-session"],
-			Harness: HarnessClaude,
-		}
-		if meta.Name == "" {
-			meta.Name = attrs["from"]
-		}
-		return meta, strings.TrimSpace(m[2]), true
-	default:
+	if !strings.HasPrefix(trimmed, "<cross-session-message") {
 		return PeerMeta{}, "", false
 	}
+	m := claudePeerEnvelopeRe.FindStringSubmatch(trimmed)
+	if m == nil {
+		return PeerMeta{}, "", false
+	}
+	attrs := parsePeerAttrs(m[1])
+	meta = PeerMeta{
+		Name:    attrs["from-name"],
+		Session: attrs["from-session"],
+		Harness: HarnessClaude,
+	}
+	if meta.Name == "" {
+		meta.Name = attrs["from"]
+	}
+	return meta, strings.TrimSpace(peerBodyUnescaper.Replace(m[2])), true
 }
 
 // ParseClaudePeerFrom 解析 Claude Code 原生 <cross-session-message> 的 from 属性（如 uds:/run/.../123.sock）。

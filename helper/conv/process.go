@@ -382,7 +382,7 @@ func (c *Conversation) closeProcess(end bool) {
 func (c *Conversation) endTurnState() {
 	wasBusy := c.busy
 	for _, m := range c.queued {
-		c.recalled = merge(c.recalled, m)
+		c.recallOrRequeueOutgoing(m, true)
 	}
 	c.queued = nil
 	clear(c.recalling)
@@ -392,6 +392,7 @@ func (c *Conversation) endTurnState() {
 	c.backgroundTasks = 0
 	c.tasks.ProcessEnded(c.deps.now())
 	c.status = locales.Msg{}
+	c.requeueHeldPeersOnExit()
 	c.prompts = nil
 	clear(c.shellCommands)
 	clear(c.contextNotes)
@@ -466,7 +467,7 @@ func (c *Conversation) handedAway(released bool) {
 		if m.item != nil {
 			c.r.Remove(m.item)
 		}
-		c.recalled = merge(c.recalled, m)
+		c.recallOrRequeueOutgoing(m, true)
 	}
 	c.unsent = nil
 	c.unopened = nil

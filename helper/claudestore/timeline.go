@@ -402,7 +402,7 @@ func (r *historyReader) user(o fsutil.Obj, content any, number int, row string) 
 	var peerMeta sessionproto.PeerMeta
 	var rawEnvelope string
 	if text != "" {
-		if meta, body, ok := sessionproto.ParsePeerEnvelope(text); ok {
+		if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
 			peerMeta = meta
 			rawEnvelope = text
 			text = body
@@ -415,7 +415,7 @@ func (r *historyReader) user(o fsutil.Obj, content any, number int, row string) 
 	}
 	blocks := imageRefs(content, number)
 	blocks = append(blocks, documentRefs(content)...)
-	if text != "" {
+	if text != "" || rawEnvelope != "" {
 		blocks = append(blocks, transcript.Block{Type: "text", Text: text})
 	}
 	if len(blocks) == 0 {

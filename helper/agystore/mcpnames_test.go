@@ -75,6 +75,9 @@ func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	if got := NormalizeMCPToolNameFor("mcp_zeta-phone-use_long_press", "", ""); got != "mcp__zeta-phone-use__long_press" {
 		t.Errorf("没有配置时新手机工具 = %q", got)
 	}
+	if got := NormalizeMCPToolNameFor("mcp_zeta-peers_send_to_conversation", "", ""); got != "mcp__zeta-peers__send_to_conversation" {
+		t.Errorf("没有配置时跨对话工具 = %q", got)
+	}
 	if got := NormalizeMCPToolNameFor("mcp_phone_tap", "", ""); got != "mcp__phone__tap" {
 		t.Errorf("没有配置时手机工具 = %q", got)
 	}

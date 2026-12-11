@@ -729,9 +729,9 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	c.interruptRequested = false
 	c.steeringUUID = ""
 	if stopped && !steered && len(c.queued) > 0 {
-		// 停止当前轮时，尚未收到 cancelled 回执的残留排队消息一并退回输入框
+		// 停止当前轮时，尚未收到 cancelled 回执的残留排队消息一并退回输入框（跨对话消息不并入人类草稿）
 		for _, m := range c.queued {
-			c.recalled = merge(c.recalled, m)
+			c.recallOrRequeueOutgoing(m, false)
 		}
 		c.queued = nil
 		clear(c.recalling)

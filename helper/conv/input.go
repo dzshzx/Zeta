@@ -72,7 +72,10 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		return nil
 	}
 	c.startedBy(client)
-	c.peerHopCount = 0
+	// 仅真实人工输入重置自动跳数基线，后台无人值守任务不重置
+	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
+		c.peerHopCount = 0
+	}
 	// ! 开头的一行：直接执行命令并回放，随后由 shellIntoContext 交回上下文并触发模型接着回复
 	if m.Mode == "" && !m.AllowAll && len(m.Images) == 0 && len(m.Files) == 0 && len(text) > 1 && text[0] == '!' {
 		c.runShell(strings.TrimSpace(text[1:]), m.Text)
@@ -301,9 +304,9 @@ func (c *Conversation) interrupt() {
 		return
 	}
 	if len(c.queued) > 0 && !c.queued[0].delivered {
-		// 全部排队项均尚未投递给子进程，直接按原 FIFO 顺序退回输入框
+		// 全部排队项均尚未投递给子进程，直接按原 FIFO 顺序退回输入框（跨对话消息不并入人类草稿）
 		for _, m := range c.queued {
-			c.recalled = merge(c.recalled, m)
+			c.recallOrRequeueOutgoing(m, false)
 		}
 		clear(c.queued)
 		c.queued = nil
@@ -386,7 +389,7 @@ func (c *Conversation) startNextQueuedTurn() {
 	}
 	head := c.queued[0]
 	c.queued = c.queued[1:]
-	head.item = c.r.AddUser(head.text, head.inlineImages(), head.files, head.uuid)
+	head.item = c.addUserItem(head)
 	c.startTurn()
 	c.deliver(p, head)
 
@@ -423,7 +426,7 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 	if !m.delivered {
 		c.queued = slices.Delete(c.queued, i, i+1)
 		if recall {
-			c.recalled = merge(c.recalled, m)
+			c.recallOrRequeueOutgoing(m, false)
 		}
 		if len(c.queued) == 0 {
 			c.steeringUUID = ""

@@ -51,8 +51,9 @@ type peerLedgerFile struct {
 type PeerLedger struct {
 	path string
 
-	mu            sync.RWMutex
+	// 锁序恒定：saveMu -> mu（先抢写盘锁再短暂 RLock 拍最新快照，杜绝旧快照乱序覆盖新快照）。
 	saveMu        sync.Mutex
+	mu            sync.RWMutex
 	order         []string
 	entries       map[string]PeerLedgerEntry
 	pending       map[string][]QueuedPeerMessage
@@ -118,9 +119,8 @@ func (l *PeerLedger) Record(e PeerLedgerEntry) {
 		l.order = l.order[1:]
 		delete(l.entries, old)
 	}
-	raw := l.marshalLocked()
 	l.mu.Unlock()
-	l.writeDisk(raw)
+	l.persist()
 }
 
 // Lookup 按消息号查询台账记录；未登记时 ok 为假（历史中同形信封按普通文本处理）。
@@ -153,9 +153,23 @@ func (l *PeerLedger) EnqueuePending(targetSession string, q QueuedPeerMessage) {
 		Hop:         q.FromHop + 1,
 		Status:      "queued_for_open",
 	}
-	raw := l.marshalLocked()
 	l.mu.Unlock()
-	l.writeDisk(raw)
+	l.persist()
+}
+
+// PrependPending 在投递失败或中途受阻时把未投递的队列项按原序放回待打开队列头部。
+func (l *PeerLedger) PrependPending(targetSession string, items []QueuedPeerMessage) {
+	if l == nil || targetSession == "" || len(items) == 0 {
+		return
+	}
+	l.mu.Lock()
+	existing := l.pending[targetSession]
+	combined := make([]QueuedPeerMessage, 0, len(items)+len(existing))
+	combined = append(combined, items...)
+	combined = append(combined, existing...)
+	l.pending[targetSession] = combined
+	l.mu.Unlock()
+	l.persist()
 }
 
 // DrainPending 取出并清空某会话在台账中待打开投递的全部消息。
@@ -170,9 +184,8 @@ func (l *PeerLedger) DrainPending(sessionID string) []QueuedPeerMessage {
 		return nil
 	}
 	delete(l.pending, sessionID)
-	raw := l.marshalLocked()
 	l.mu.Unlock()
-	l.writeDisk(raw)
+	l.persist()
 	return list
 }
 
@@ -196,9 +209,8 @@ func (l *PeerLedger) SetAlwaysDeliver(sessionID string, rec AlwaysDeliverRecord)
 		}
 		l.alwaysDeliver[sessionID] = rec
 	}
-	raw := l.marshalLocked()
 	l.mu.Unlock()
-	l.writeDisk(raw)
+	l.persist()
 }
 
 // AlwaysDeliver 读取某会话的「本对话始终放行」记录。
@@ -217,10 +229,23 @@ func (l *PeerLedger) ClearAlwaysDeliver(sessionID string) {
 	l.SetAlwaysDeliver(sessionID, AlwaysDeliverRecord{})
 }
 
-func (l *PeerLedger) marshalLocked() []byte {
+func (l *PeerLedger) persist() {
 	if l.path == "" {
-		return nil
+		return
 	}
+	l.saveMu.Lock()
+	defer l.saveMu.Unlock()
+	l.mu.RLock()
+	raw := l.marshalLocked()
+	l.mu.RUnlock()
+	if len(raw) == 0 {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(l.path), 0o700)
+	_ = atomicfile.Write(l.path, raw, 0o600)
+}
+
+func (l *PeerLedger) marshalLocked() []byte {
 	disk := peerLedgerFile{
 		Entries:       make([]PeerLedgerEntry, 0, len(l.order)),
 		Pending:       l.pending,
@@ -236,14 +261,4 @@ func (l *PeerLedger) marshalLocked() []byte {
 		return nil
 	}
 	return raw
-}
-
-func (l *PeerLedger) writeDisk(raw []byte) {
-	if len(raw) == 0 || l.path == "" {
-		return
-	}
-	l.saveMu.Lock()
-	defer l.saveMu.Unlock()
-	_ = os.MkdirAll(filepath.Dir(l.path), 0o700)
-	_ = atomicfile.Write(l.path, raw, 0o600)
 }

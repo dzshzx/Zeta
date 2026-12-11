@@ -119,6 +119,22 @@ func TestDecodeMissingFields(t *testing.T) {
 	}
 }
 
+func TestDecodePeerFieldsDefaultAndExplicit(t *testing.T) {
+	list, err := Decode([]byte(`[
+		{"kind":"user","id":"u1","text":"hi","peer":"旧版对等"},
+		{"kind":"user","id":"u2","text":"跨工具","peer":"Codex 助手","peer_session":"11111111-1111-4111-8111-111111111111","peer_harness":"codex"}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list[0].Peer != "旧版对等" || list[0].PeerSession != "" || list[0].PeerHarness != "" {
+		t.Fatalf("缺省对等字段应兼容为零值：%+v", list[0])
+	}
+	if list[1].Peer != "Codex 助手" || list[1].PeerSession != "11111111-1111-4111-8111-111111111111" || list[1].PeerHarness != "codex" {
+		t.Fatalf("显式对等字段解析不对：%+v", list[1])
+	}
+}
+
 func TestStepElapsedMs(t *testing.T) {
 	running := Step{Kind: Tool, Status: ToolRunning, StartedAt: 10_000}
 	if ms, ok := running.ElapsedMs(15_200); !ok || ms != 5_200 {
