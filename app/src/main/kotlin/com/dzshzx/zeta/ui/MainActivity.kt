@@ -45,7 +45,6 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.LocalSessionList
-import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.pane.SessionReveal
@@ -99,9 +98,7 @@ class MainActivity : ComponentActivity() {
             SystemBarsFollowTheme(darkTheme)
             // 系统画启动窗口（冷启动、Android 12 起的启动画面）时按应用自己选的深浅色，不只看系统的；跟随系统时不覆盖
             LaunchedEffect(darkTheme) { applyNightMode(darkTheme) }
-            ProvideAppModules(runtime) {
-                ZetaWindowRoot(runtime.deviceSettings) { ZetaApp(conversationRequests) }
-            }
+            ZetaWindowRoot(runtime) { ZetaApp(conversationRequests) }
         }
     }
 

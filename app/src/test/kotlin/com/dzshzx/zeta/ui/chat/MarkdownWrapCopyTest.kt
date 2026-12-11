@@ -30,7 +30,6 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
-import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,16 +119,14 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
             }
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ProvideAppModules(runtime) {
-                // 和真实入口一样经 ZetaWindowRoot 接上全局折行设置
-                ZetaWindowRoot(runtime.deviceSettings, windowBackdrop = false) {
-                    ChatScreen(
-                        onOpenPane = {},
-                        onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
-                    )
-                }
+            // 和真实入口一样经 ZetaWindowRoot 接上全局折行设置
+            ZetaWindowRoot(runtime, windowBackdrop = false) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
             }
         }
         awaitNodes(hasContentDescription(Strings.markdownUnwrapLines()))
