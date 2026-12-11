@@ -273,7 +273,7 @@ internal constructor(
         }
     }
 
-    /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
+    /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待），超时直接失败。 */
     fun flushSync(timeoutMs: Long = 10_000L) {
         hubBridge?.flush(timeoutMs)
     }

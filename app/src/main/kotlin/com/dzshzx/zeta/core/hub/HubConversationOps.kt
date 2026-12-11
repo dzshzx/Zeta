@@ -145,7 +145,8 @@ internal constructor(
         futures.forEach { it.complete(Unit) }
     }
 
-    fun flush(timeoutMs: Long = 10_000L) = runtime.flush(timeoutMs)
+    /** 尽力等待控制队列与在途任务完成，到时限就返回（对话收尾用，等不完也照常往下走）。 */
+    fun awaitIdle(timeoutMs: Long = 10_000L): String? = runtime.awaitIdle(timeoutMs)
 
     fun openSession(
         conversation: Conversation,

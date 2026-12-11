@@ -207,22 +207,37 @@ internal class HubBridgeRuntime(
         return true
     }
 
-    /** 等待控制队列与全部在途工作池任务执行完毕（供测试与关机确定性等待）。 */
-    fun flush(timeoutMs: Long = 10_000L) {
-        if (closed.get()) return
+    /** 尽力等待控制队列与全部在途工作池任务执行完毕，到时限就返回（关机收尾用，等不完也要往下走）。返回 null 表示已排空或桥已关闭，否则返回还在等的内容。 */
+    fun awaitIdle(timeoutMs: Long = 10_000L): String? {
+        if (closed.get()) return null
         val deadline = System.currentTimeMillis() + timeoutMs
-        inFlightLock.withLock {
+        val busy = inFlightLock.withLock {
             while (inFlightCount > 0 && !closed.get()) {
                 val remain = deadline - System.currentTimeMillis()
                 if (remain <= 0L) break
                 runCatching { inFlightIdle.await(remain, TimeUnit.MILLISECONDS) }
             }
+            if (closed.get()) 0 else inFlightCount
         }
+        if (busy > 0) return "还有 $busy 个在途任务（控制队列、分桶或紧急工作池）未跑完"
         val remain = (deadline - System.currentTimeMillis()).coerceAtLeast(1L)
-        runCatching { controlExecutor.submit {}.get(remain, TimeUnit.MILLISECONDS) }
-            .onFailure {
-                if (it is InterruptedException) Thread.currentThread().interrupt()
+        val failure = runCatching {
+            controlExecutor.submit {}.get(remain, TimeUnit.MILLISECONDS)
+        }
+            .exceptionOrNull()
+        return when {
+            failure == null || closed.get() -> null
+            failure is InterruptedException -> {
+                Thread.currentThread().interrupt()
+                "等待控制队列时线程被中断"
             }
+            else -> "控制队列此前排队的任务未跑完（${failure.javaClass.simpleName}）"
+        }
+    }
+
+    /** 等待控制队列与全部在途工作池任务执行完毕（供测试确定性等待）；超时直接失败并说明在等什么，免得后面的断言读到半成品状态。 */
+    fun flush(timeoutMs: Long = 10_000L) {
+        awaitIdle(timeoutMs)?.let { error("中枢桥 flush 等待 ${timeoutMs}ms 超时：$it") }
     }
 
     fun close() {
