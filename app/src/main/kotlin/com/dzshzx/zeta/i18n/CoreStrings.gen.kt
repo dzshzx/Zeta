@@ -36,6 +36,13 @@ object CoreStrings {
     fun stepInterrupted(): String = catalog.say("stepInterrupted")
 
     /**
+     * 「已跳过」
+     *
+     * 工具那一步的结果：同一条回复里这次调用排在提问后面，Claude Code 停下等回答，没有执行它（没出错，也没被拒绝）。
+     */
+    fun stepSkipped(): String = catalog.say("stepSkipped")
+
+    /**
      * 「（无输出）」
      *
      * 输入栏里 ! 命令那一步的结果：命令什么也没输出。
@@ -104,6 +111,34 @@ object CoreStrings {
      * 对话里的出错提示：一轮出错结束，Claude Code 没给原因，subtype 是 result 的 subtype 原样。
      */
     fun noticeTurnAbnormal(subtype: String): String = catalog.say("noticeTurnAbnormal", mapOf("subtype" to subtype))
+
+    /**
+     * 「模型已从 {from} 降级为 {to}」
+     *
+     * 对话里的出错提示：Claude Code 自动换成了备用模型，from 和 to 是模型 ID 原样，如 claude-opus-5-5。
+     */
+    fun noticeModelFallback(from: String, to_: String): String = catalog.say("noticeModelFallback", mapOf("from" to from, "to" to to_))
+
+    /**
+     * 「模型已降级为 {to}」
+     *
+     * 对话里的出错提示：Claude Code 自动换成了备用模型，没说原来是哪个，to 是模型 ID 原样。
+     */
+    fun noticeModelFallbackTo(to_: String): String = catalog.say("noticeModelFallbackTo", mapOf("to" to to_))
+
+    /**
+     * 「模型已触发降级」
+     *
+     * 对话里的出错提示：Claude Code 说换了备用模型，但没说换成哪个。
+     */
+    fun noticeModelFallbackUnknown(): String = catalog.say("noticeModelFallbackUnknown")
+
+    /**
+     * 「{notice}（{trigger}）」
+     *
+     * 上面三句模型降级提示后面带上原因：notice 是那句提示，trigger 是 Claude Code 给的原因原样，如 overloaded。
+     */
+    fun noticeModelFallbackTrigger(notice: String, trigger: String): String = catalog.say("noticeModelFallbackTrigger", mapOf("notice" to notice, "trigger" to trigger))
 
     /**
      * 「正在压缩上下文」

@@ -306,7 +306,11 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		if e.FallbackModel != "" {
 			c.reportedModel = e.FallbackModel
 		}
-		c.r.AddNotice(formatModelFallback(e), true)
+		if content := strings.TrimSpace(e.Content); content != "" {
+			c.r.AddNotice(content, true) // Claude Code 自己写好的说明，原样显示
+		} else {
+			c.r.AddNoticeMsg(modelFallbackMsg(e), true)
+		}
 		return true
 	case "api_error":
 		c.status = locales.Msg{}
@@ -423,23 +427,21 @@ func formatSessionWritesLost(e event) string {
 	return fmt.Sprintf("本地持久化写入丢失（%s）", reason)
 }
 
-func formatModelFallback(e event) string {
-	if content := strings.TrimSpace(e.Content); content != "" {
-		return content
-	}
-	var base string
+// modelFallbackMsg 是 model_fallback 没带说明（content）时核心自己出的提示；模型 ID 与原因（trigger）原样放进去。
+func modelFallbackMsg(e event) locales.Msg {
+	var notice locales.Msg
 	switch {
 	case e.OriginalModel != "" && e.FallbackModel != "":
-		base = fmt.Sprintf("模型已从 %s 降级为 %s", e.OriginalModel, e.FallbackModel)
+		notice = locales.M("noticeModelFallback", "from", e.OriginalModel, "to", e.FallbackModel)
 	case e.FallbackModel != "":
-		base = fmt.Sprintf("模型已降级为 %s", e.FallbackModel)
+		notice = locales.M("noticeModelFallbackTo", "to", e.FallbackModel)
 	default:
-		base = "模型已触发降级"
+		notice = locales.M("noticeModelFallbackUnknown")
 	}
 	if trigger := strings.TrimSpace(e.Trigger); trigger != "" {
-		return fmt.Sprintf("%s（%s）", base, trigger)
+		return locales.M("noticeModelFallbackTrigger", "notice", notice, "trigger", trigger)
 	}
-	return base
+	return notice
 }
 
 func formatAPIError(e event) string {

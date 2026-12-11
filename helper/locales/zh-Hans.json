@@ -16,6 +16,10 @@
   "@stepInterrupted": {
     "description": "工具那一步的结果：这一轮停了或进程没了，工具没跑完。"
   },
+  "stepSkipped": "已跳过",
+  "@stepSkipped": {
+    "description": "工具那一步的结果：同一条回复里这次调用排在提问后面，Claude Code 停下等回答，没有执行它（没出错，也没被拒绝）。"
+  },
   "stepShellNoOutput": "（无输出）",
   "@stepShellNoOutput": {
     "description": "输入栏里 ! 命令那一步的结果：命令什么也没输出。"
@@ -55,6 +59,22 @@
   "noticeTurnAbnormal": "本轮未正常结束（{subtype}）",
   "@noticeTurnAbnormal": {
     "description": "对话里的出错提示：一轮出错结束，Claude Code 没给原因，subtype 是 result 的 subtype 原样。"
+  },
+  "noticeModelFallback": "模型已从 {from} 降级为 {to}",
+  "@noticeModelFallback": {
+    "description": "对话里的出错提示：Claude Code 自动换成了备用模型，from 和 to 是模型 ID 原样，如 claude-opus-5-5。"
+  },
+  "noticeModelFallbackTo": "模型已降级为 {to}",
+  "@noticeModelFallbackTo": {
+    "description": "对话里的出错提示：Claude Code 自动换成了备用模型，没说原来是哪个，to 是模型 ID 原样。"
+  },
+  "noticeModelFallbackUnknown": "模型已触发降级",
+  "@noticeModelFallbackUnknown": {
+    "description": "对话里的出错提示：Claude Code 说换了备用模型，但没说换成哪个。"
+  },
+  "noticeModelFallbackTrigger": "{notice}（{trigger}）",
+  "@noticeModelFallbackTrigger": {
+    "description": "上面三句模型降级提示后面带上原因：notice 是那句提示，trigger 是 Claude Code 给的原因原样，如 overloaded。"
   },
   "statusCompacting": "正在压缩上下文",
   "@statusCompacting": {

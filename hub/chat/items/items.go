@@ -153,7 +153,7 @@ type Step struct {
 	// StartedAt、EndedAt：工具调用开始和结束的时刻（Unix 毫秒），0 表示未知或还没结束。
 	StartedAt int64 `json:"started_at"`
 	EndedAt   int64 `json:"ended_at"`
-	// ResultCode、ResultArgs：结果是核心自己写的（已中断、! 命令没有输出或退出码不为 0）时它的种类码和参数，
+	// ResultCode、ResultArgs：结果是核心自己写的（已中断、已跳过、! 命令没有输出或退出码不为 0）时它的种类码和参数，
 	// 按界面语言出字（ResultSaid）；Result 是源语言
 	ResultCode string         `json:"result_code"`
 	ResultArgs map[string]any `json:"result_args"`
