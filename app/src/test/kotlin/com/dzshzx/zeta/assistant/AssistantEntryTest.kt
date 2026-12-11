@@ -6,6 +6,7 @@ import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -29,6 +30,7 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.MainActivity
 import kotlinx.serialization.json.buildJsonObject
@@ -104,8 +106,8 @@ class AssistantEntryTest {
         assertTrue("别的应用和系统要能打开它", assist.exported)
     }
 
-    @Test
-    fun askStreamStopAndContinueInZeta() {
+    /** 带着输入框里的「hello」打开数字助理面板并点发送，[block] 里核对之后的事；结束时关掉运行时。 */
+    private fun askHello(block: (ZetaRuntime, InMemoryHubTransport) -> Unit) {
         Settings.of(app).apply {
             env = Fixtures.env
             assistantModel = "haiku"
@@ -131,55 +133,76 @@ class AssistantEntryTest {
                 compose.onNodeWithText("hello").assertExists()
                 compose.onNode(hasContentDescription("发送")).performClick()
                 compose.mainClock.advanceTimeBy(500)
-
-                // 新开的对话，模型和思考强度随打开一起交给中枢
-                val sent = transport.awaitCall("bg.open_and_send")
-                assertEquals("haiku", sent.params.str("model"))
-                assertEquals("low", sent.params.str("effort"))
-                assertEquals("hello", sent.params.str("text")?.substringBefore('\n'))
-                val asked = asking(runtime)
-                val convId = checkNotNull(runtime.bridge.convIdOf(asked))
-                // 核心推来：这一轮在进行
-                asked.core { it.copy(busy = true) }
-
-                // 面板跟着条目流式出字、显示工具步骤
-                asked.coreItems(listOf(AnswerItem("a1", "assistant-thi", streaming = true)))
-                shows("assistant-thi")
-                val tool =
-                    ToolStep(
-                        "t1",
-                        "Bash",
-                        buildJsonObject { put("command", "echo hi") },
-                        ToolStatus.Running,
-                        null,
-                        look = ToolLook(icon = "terminal", title = "echo hi"),
-                    )
-                asked.coreItems(
-                    listOf(
-                        WorkItem("w1", listOf(tool)),
-                        AnswerItem("a1", "assistant-thinking", streaming = true),
-                    ),
-                )
-                shows("assistant-thinking")
-                shows("第 1 步")
-
-                // 回答中的停止键打断的是这个对话
-                compose.onNode(hasContentDescription("停止")).performClick()
-                assertEquals(convId, transport.awaitCall("interrupt").params.str("conv_id"))
-
-                // 「在 Zeta 中继续」：打开 Zeta，切到这个对话
-                compose.onNodeWithText("在 Zeta 中继续").performClick()
-                val next = shadowOf(app).nextStartedActivity
-                assertEquals(component(MainActivity::class.java), next.component)
-                assertEquals(
-                    asked.openKey,
-                    next.getStringExtra("com.dzshzx.zeta.extra.CONVERSATION"),
-                )
+                block(runtime, transport)
             }
         } finally {
             runtime.host.shutdown()
             ZetaRuntime.setForTest(null)
         }
+    }
+
+    /** 浮窗不在主界面的应用壳里：回答里的代码块照样跟着全局折行设置，点开关写回设置。 */
+    @Test
+    fun answerCodeBlockFollowsGlobalWrap() = askHello { runtime, transport ->
+        transport.awaitCall("bg.open_and_send")
+        // 中枢连上时会推来设置（默认折行），等它到了再关掉
+        runtime.deviceSettings.setWrapLines(false)
+        asking(runtime)
+            .coreItems(listOf(AnswerItem("a1", "```kotlin\nval x = 1\n```", streaming = false)))
+        // 解析完以前显示的是原文占位，等代码块画出来（有了「复制代码」按钮）
+        awaits(hasContentDescription(Strings.markdownCopyCode()), "代码块")
+        // 全局关着折行，按钮是「自动折行」；漏接设置时会退回默认的折行，按钮变成「取消折行」
+        compose.onNode(hasContentDescription(Strings.markdownWrapLines())).performClick()
+        settle()
+        assertTrue("点开关写回全局设置", runtime.deviceSettings.wrapLines)
+        compose.onNode(hasContentDescription(Strings.markdownUnwrapLines())).assertExists()
+    }
+
+    @Test
+    fun askStreamStopAndContinueInZeta() = askHello { runtime, transport ->
+        // 新开的对话，模型和思考强度随打开一起交给中枢
+        val sent = transport.awaitCall("bg.open_and_send")
+        assertEquals("haiku", sent.params.str("model"))
+        assertEquals("low", sent.params.str("effort"))
+        assertEquals("hello", sent.params.str("text")?.substringBefore('\n'))
+        val asked = asking(runtime)
+        val convId = checkNotNull(runtime.bridge.convIdOf(asked))
+        // 核心推来：这一轮在进行
+        asked.core { it.copy(busy = true) }
+
+        // 面板跟着条目流式出字、显示工具步骤
+        asked.coreItems(listOf(AnswerItem("a1", "assistant-thi", streaming = true)))
+        shows("assistant-thi")
+        val tool =
+            ToolStep(
+                "t1",
+                "Bash",
+                buildJsonObject { put("command", "echo hi") },
+                ToolStatus.Running,
+                null,
+                look = ToolLook(icon = "terminal", title = "echo hi"),
+            )
+        asked.coreItems(
+            listOf(
+                WorkItem("w1", listOf(tool)),
+                AnswerItem("a1", "assistant-thinking", streaming = true),
+            ),
+        )
+        shows("assistant-thinking")
+        shows("第 1 步")
+
+        // 回答中的停止键打断的是这个对话
+        compose.onNode(hasContentDescription("停止")).performClick()
+        assertEquals(convId, transport.awaitCall("interrupt").params.str("conv_id"))
+
+        // 「在 Zeta 中继续」：打开 Zeta，切到这个对话
+        compose.onNodeWithText("在 Zeta 中继续").performClick()
+        val next = shadowOf(app).nextStartedActivity
+        assertEquals(component(MainActivity::class.java), next.component)
+        assertEquals(
+            asked.openKey,
+            next.getStringExtra("com.dzshzx.zeta.extra.CONVERSATION"),
+        )
     }
 
     /** 数字助理开的那个对话：发出去以后放在后台跑（不是聊天页上的当前对话）。 */
@@ -196,13 +219,14 @@ class AssistantEntryTest {
         }
     }
 
-    /** 等面板上出现含 [text] 的字。回答的 Markdown 在后台线程上解析、不算在 Compose 的空闲判断里，所以按真实时间设截止，边等边拨时钟。 */
-    private fun shows(text: String) {
+    /** 等面板上出现含 [text] 的字。 */
+    private fun shows(text: String) = awaits(hasText(text, substring = true), "「$text」")
+
+    /** 等面板上出现符合 [matcher] 的节点。回答的 Markdown 在后台线程上解析、不算在 Compose 的空闲判断里，所以按真实时间设截止，边等边拨时钟。 */
+    private fun awaits(matcher: SemanticsMatcher, what: String) {
         val deadline = System.currentTimeMillis() + 10_000
-        while (
-            compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()
-        ) {
-            check(System.currentTimeMillis() < deadline) { "10 秒内面板上没出现「$text」" }
+        while (compose.onAllNodes(matcher).fetchSemanticsNodes().isEmpty()) {
+            check(System.currentTimeMillis() < deadline) { "10 秒内面板上没出现$what" }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             Thread.sleep(5)

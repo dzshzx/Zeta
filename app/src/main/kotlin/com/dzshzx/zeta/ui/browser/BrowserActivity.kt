@@ -69,7 +69,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.phone.browser.BrowserUrls
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
-import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -114,7 +114,7 @@ class BrowserActivity : ComponentActivity() {
         val deviceSettings = ZetaRuntime.get(application).deviceSettings
         setContent {
             SystemBarsFollowTheme(deviceSettings.darkTheme)
-            ZetaTheme(darkTheme = deviceSettings.darkTheme) { BrowserScreen(onExit = ::finish) }
+            ZetaWindowRoot(deviceSettings) { BrowserScreen(onExit = ::finish) }
         }
     }
 

@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.UriHandler
@@ -32,6 +36,8 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatFind
 import com.dzshzx.zeta.ui.chat.FindSegment
+import com.dzshzx.zeta.ui.components.LocalSetWrapLines
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import io.ratex.DisplayList
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -86,20 +92,27 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
             (0 until bitmap.height).any { y -> AndroidColor.red(bitmap.getPixel(x, y)) < INK_RED }
         }
 
-    /** 懒加载列表里，代码块的折行开关滚出视野再滚回来还是原样。 */
+    /** 懒加载列表里，代码块滚出视野再滚回来（条目离开组合又重建），折行开关仍跟着改过的全局设置，不回到初始值。 */
     @Test
     fun wrapToggleSurvivesScrollingAway() {
         val listState = LazyListState()
         val filler = (1..60).joinToString("\n\n") { "第 $it 段" }
         val content = "```kotlin\nval x = 1\n```\n\n$filler"
+        var wrapLines by mutableStateOf(false)
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                LazyStaticMarkdown(content, MarkdownTone.Answer, listState = listState)
+            CompositionLocalProvider(
+                LocalWrapLines provides wrapLines,
+                LocalSetWrapLines provides { wrapLines = it },
+            ) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    LazyStaticMarkdown(content, MarkdownTone.Answer, listState = listState)
+                }
             }
         }
         awaitNodes(hasText("val x = 1"))
         compose.onNodeWithContentDescription(Strings.markdownWrapLines()).performClick()
         compose.waitForIdle()
+        assertTrue("点开关写回全局设置", wrapLines)
         compose.runOnIdle { runBlocking { listState.scrollToItem(50) } }
         compose.waitForIdle()
         compose.runOnIdle { runBlocking { listState.scrollToItem(0) } }

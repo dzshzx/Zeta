@@ -48,7 +48,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
-import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.chat.LocalToolDetailContext
 import com.dzshzx.zeta.ui.chat.ToolDetailContext
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
@@ -107,7 +107,7 @@ class AssistantActivity : ComponentActivity() {
         val bottomCorner = cornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT)
         setContent {
             SystemBarsFollowTheme(deviceSettings.darkTheme)
-            ZetaTheme(darkTheme = deviceSettings.darkTheme) {
+            ZetaWindowRoot(deviceSettings) {
                 // 浮窗里没有 Miuix Scaffold，统一关闭长按菜单
                 CompositionLocalProvider(
                     LocalLongPressMenuEnabled provides false,
