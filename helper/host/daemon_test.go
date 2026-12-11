@@ -862,17 +862,19 @@ func TestDaemonTermGraceEscalatesToSIGKILL(t *testing.T) {
 
 // host-run 没准备好就退出：正常退出（退出码 0、Wait 返回 nil）和出错退出都报 errHostExited，不崩溃。
 func TestStartReportsEarlyExit(t *testing.T) {
+	mgr, home := setupDaemonTest(t, true)
 	for _, tc := range []struct{ bin, reason string }{{"true", "exit status 0"}, {"false", "exit status 1"}} {
-		mgr, home := setupDaemonTest(t, true)
-		bin, err := exec.LookPath(tc.bin)
-		if err != nil {
-			t.Fatalf("找不到 %s：%v", tc.bin, err)
-		}
-		mgr.HelperBin = bin
-		_, err = mgr.Start(StartOptions{Key: "early-" + tc.bin, Cwd: home})
-		said, ok := errors.AsType[*locales.Error](err)
-		if !ok || said.Key != "errHostExited" || said.Args["reason"] != tc.reason {
-			t.Fatalf("%s：期望 errHostExited（%s），得到 %#v", tc.bin, tc.reason, err)
-		}
+		t.Run(tc.bin, func(t *testing.T) {
+			bin, err := exec.LookPath(tc.bin)
+			if err != nil {
+				t.Fatalf("找不到 %s：%v", tc.bin, err)
+			}
+			mgr.HelperBin = bin
+			_, err = mgr.Start(StartOptions{Key: "early-" + tc.bin, Cwd: home})
+			said, ok := errors.AsType[*locales.Error](err)
+			if !ok || said.Key != "errHostExited" || said.Args["reason"] != tc.reason {
+				t.Fatalf("期望 errHostExited（%s），得到 %#v", tc.reason, err)
+			}
+		})
 	}
 }

@@ -147,7 +147,7 @@ func (e *Error) Error() string { return e.String() }
 // Code 是种类码，客户端按它判断是哪种出错，不比对文字。
 func (e *Error) Code() string { return e.Key }
 
-// ErrArg 是把 err 放进另一句话的参数时的值：错误链里有 *Error 时是它那句话（按出字的语言说），否则是 err.Error() 原文。
+// ErrArg 是把 err（不能为 nil）放进另一句话的参数时的值：错误链里有 *Error 时是它那句话（按出字的语言说），否则是 err.Error() 原文。
 func ErrArg(err error) any {
 	if said, ok := errors.AsType[*Error](err); ok {
 		return said.Msg

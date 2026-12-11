@@ -107,7 +107,7 @@ func TestInstructionSizeMsg(t *testing.T) {
 }
 
 // addActionError：原文细节原样跟在后面；空细节只说做什么失败了。
-func TestAddControlError(t *testing.T) {
+func TestAddActionError(t *testing.T) {
 	c := &Conversation{r: transcript.New("p")}
 	c.addActionError(locales.M("noticeSetModelFailed"), " model not found ")
 	c.addActionError(locales.M("noticeSetEffortFailed"), "  ")
