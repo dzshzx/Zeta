@@ -8,12 +8,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
 func TestClaudeHooksIsolationAndCRUD(t *testing.T) {
 	home, c := newHost(t)
 	project := filepath.Join(home, "proj")
-	pinProjectRoot(t, project)
+	harness.PinProjectRoot(t, project)
 	// 先在 agy 目录放一条钩子，确认 claude 上下文完全隔离、不会读取或修改它。
 	agyHooks := filepath.Join(agyConfigDir(home), "hooks.json")
 	write(t, agyHooks, `{"agy-only":{"SessionStart":[{"type":"command","command":"echo agy"}]}}`)
@@ -294,7 +296,7 @@ func TestMcpNotCheckedAndProjectDisabled(t *testing.T) {
 func TestClaudeMemoryHierarchyRulesAndAutoDream(t *testing.T) {
 	home, c := newHost(t)
 	project := filepath.Join(home, "work", "demo")
-	pinProjectRoot(t, project)
+	harness.PinProjectRoot(t, project)
 	write(t, filepath.Join(home, ".claude", "settings.json"), "{\n  \"autoDreamEnabled\": true\n}\n")
 	write(t, filepath.Join(home, ".claude", "rules", "style.md"), "---\nname: 风格\n---\n")
 	write(t, filepath.Join(project, "CLAUDE.md"), "# 项目指令\n")
@@ -349,7 +351,7 @@ func TestClaudeMemoryHierarchyRulesAndAutoDream(t *testing.T) {
 func TestClaudeProjectSkillsAgentsAndCommands(t *testing.T) {
 	home, c := newHost(t)
 	project := filepath.Join(home, "repo")
-	pinProjectRoot(t, project)
+	harness.PinProjectRoot(t, project)
 	write(t, filepath.Join(home, ".claude", "commands", "review.md"), "---\ndescription: 代码审查\n---\n检查改动\n")
 	write(t, filepath.Join(project, ".claude", "commands", "ops", "deploy.md"), "---\ndescription: 部署\n---\n执行部署\n")
 	write(t, filepath.Join(project, ".claude", "skills", "local-skill", "SKILL.md"), "---\nname: Local Skill\ndescription: 项目技能\n---\n")
