@@ -227,7 +227,7 @@ func (c *Conversation) answerClaudePeerHold(p *prompt.Prompt, h claudeHeldPeer, 
 		if r.ok() || proc != c.proc {
 			return
 		}
-		c.addControlError(locales.M("noticePeerHandleFailed"), r.Error)
+		c.addActionError(locales.M("noticePeerHandleFailed"), r.Error)
 		c.changed()
 	})
 	return nil
@@ -638,7 +638,7 @@ func (c *Conversation) drainQueuedPeers() {
 		if err != nil || res.Status == "blocked_elsewhere" {
 			c.deps.Store.PeerLedger.PrependPending(c.session, queued[i:])
 			if err != nil {
-				c.r.AddNoticeMsg(locales.M("noticeControlFailed", "action", locales.M("noticePeerDeliverFailed"), "detail", locales.ErrArg(err)), true)
+				c.r.AddNoticeMsg(locales.M("noticeActionFailed", "action", locales.M("noticePeerDeliverFailed"), "detail", locales.ErrArg(err)), true)
 				c.changed()
 			}
 			return

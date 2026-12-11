@@ -350,11 +350,7 @@ func (c *Conversation) handleSystemStatus(e event, lf host.LifecycleFrame) bool 
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	if e.CompactResult == "failed" || strings.TrimSpace(e.CompactError) != "" {
 		c.status = locales.Msg{}
-		msg := locales.M("noticeCompactFailed")
-		if detail := strings.TrimSpace(e.CompactError); detail != "" {
-			msg = locales.M("noticeCompactFailedDetail", "detail", detail)
-		}
-		c.r.AddNoticeMsg(msg, true)
+		c.addActionError(locales.M("noticeCompactFailed"), e.CompactError)
 		return true
 	}
 	if e.Status != nil && *e.Status == "compacting" {

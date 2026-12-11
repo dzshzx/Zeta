@@ -9,6 +9,8 @@ import (
 // 核心推给客户端的话从文字表来（docs/i18n.md「怎么加一句话」）：扫对话链路上的包（对话、条目、确认卡、托管进程）的非测试 Go 文件，
 // 含汉字的字符串字面量只能是下面例外清单里的。推给客户端的提示和出错用种类码（locales.M、locales.Err）；
 // 确实不该翻译的（日志、只在有缺陷时出现的内部错误、认 Claude Code 文字的正则）加一条例外，写明理由。
+//
+// 这是 hub、windows、app 已有同类检查在核心的延伸：那三处只扫各自的界面代码，核心推给客户端的文字由这里管。
 
 // scanned 是要扫的目录（相对 helper/，含子目录）。
 var scanned = []string{"conv", "transcript", "prompt", "host"}
@@ -58,6 +60,7 @@ var literalExceptions = []literalcheck.Exception{
 	{"prompt/option_display.go", `(?i)^\s*[(\x{FF08}]\s*(?:Recommended|推荐)\s*[)\x{FF09}]\s*`, whyMatch},
 	{"prompt/reply.go", "这个请求不是工具确认，不能这样回应", whyBadRequest},
 	{"prompt/reply.go", "认不出的回应 %q", whyBadRequest},
+	{"prompt/reply.go", "批准计划要带 mode", whyBadRequest},
 	{"host/client.go", "托管标识无效：", whyHostInner},
 	{"host/client.go", "未返回快照", whyHostInner},
 	{"host/client.go", "未返回元信息", whyHostInner},
@@ -68,7 +71,6 @@ var literalExceptions = []literalcheck.Exception{
 	{"host/proc.go", "进不去工作目录", whyNoWorkDir},
 	{"host/proc.go", "不是目录", whyNoWorkDir},
 	{"host/stderr.go", "# zeta: %s 退出码 %d，%s\n", whyHostStderr},
-	{"prompt/reply.go", "批准计划要带 mode", whyBadRequest},
 }
 
 func TestNoHanLiteralsOutsideTheCatalog(t *testing.T) {

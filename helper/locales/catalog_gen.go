@@ -365,35 +365,17 @@ func (msgs Messages) ListJoin(head string, tail string) string {
 // NoticeCompactFailed says "压缩上下文失败"
 // in the language the app shows.
 //
-// 对话里的出错提示：压缩上下文失败，Claude Code
-// 没给原因。
+// 对话里的出错提示：压缩上下文失败；Claude Code
+// 给了原因时用 noticeActionFailed 接在后面。
 func NoticeCompactFailed() string { return In(i18n.Locale()).NoticeCompactFailed() }
 
 // NoticeCompactFailed says "压缩上下文失败"
 // in the language of msgs.
 //
-// 对话里的出错提示：压缩上下文失败，Claude Code
-// 没给原因。
+// 对话里的出错提示：压缩上下文失败；Claude Code
+// 给了原因时用 noticeActionFailed 接在后面。
 func (msgs Messages) NoticeCompactFailed() string {
 	return Catalog.Format(msgs.locale, "noticeCompactFailed", nil)
-}
-
-// NoticeCompactFailedDetail says "压缩上下文失败：{detail}"
-// in the language the app shows.
-//
-// 对话里的出错提示：压缩上下文失败，detail 是 Claude Code
-// 给的原因原文。
-func NoticeCompactFailedDetail(detail string) string {
-	return In(i18n.Locale()).NoticeCompactFailedDetail(detail)
-}
-
-// NoticeCompactFailedDetail says "压缩上下文失败：{detail}"
-// in the language of msgs.
-//
-// 对话里的出错提示：压缩上下文失败，detail 是 Claude Code
-// 给的原因原文。
-func (msgs Messages) NoticeCompactFailedDetail(detail string) string {
-	return Catalog.Format(msgs.locale, "noticeCompactFailedDetail", map[string]any{"detail": detail})
 }
 
 // NoticeMcpAuthDone says "MCP 授权已完成"
@@ -752,24 +734,24 @@ func (msgs Messages) NoticeInstructionTooLarge() string {
 	return Catalog.Format(msgs.locale, "noticeInstructionTooLarge", nil)
 }
 
-// NoticeControlFailed says "{action}：{detail}"
+// NoticeActionFailed says "{action}：{detail}"
 // in the language the app shows.
 //
-// 对话里的出错提示：发给 Claude Code
-// 的控制请求失败，action
-// 是下面几句之一（做什么失败了），detail 是报错原文。
-func NoticeControlFailed(action string, detail string) string {
-	return In(i18n.Locale()).NoticeControlFailed(action, detail)
+// 对话里的出错提示：做什么失败了，后面接原因。action
+// 是那句「X 失败」（如 noticeCompactFailed
+// 或下面几句控制请求失败），detail 是报错原文。
+func NoticeActionFailed(action string, detail string) string {
+	return In(i18n.Locale()).NoticeActionFailed(action, detail)
 }
 
-// NoticeControlFailed says "{action}：{detail}"
+// NoticeActionFailed says "{action}：{detail}"
 // in the language of msgs.
 //
-// 对话里的出错提示：发给 Claude Code
-// 的控制请求失败，action
-// 是下面几句之一（做什么失败了），detail 是报错原文。
-func (msgs Messages) NoticeControlFailed(action string, detail string) string {
-	return Catalog.Format(msgs.locale, "noticeControlFailed", map[string]any{"action": action, "detail": detail})
+// 对话里的出错提示：做什么失败了，后面接原因。action
+// 是那句「X 失败」（如 noticeCompactFailed
+// 或下面几句控制请求失败），detail 是报错原文。
+func (msgs Messages) NoticeActionFailed(action string, detail string) string {
+	return Catalog.Format(msgs.locale, "noticeActionFailed", map[string]any{"action": action, "detail": detail})
 }
 
 // NoticeApplyRulesFailed says "应用权限规则失败"
@@ -1940,20 +1922,38 @@ func (msgs Messages) ErrHelperBinNotFound() string {
 	return Catalog.Format(msgs.locale, "errHelperBinNotFound", nil)
 }
 
-// ErrHostStartFailed says "托管进程启动失败：{reason}"
+// ErrHostExited says "托管进程提前退出（{reason}）"
 // in the language the app shows.
 //
-// 出错：对话的托管进程（host-run）没起来就退出了，reason
-// 是退出原因和它最后输出的报错原文。会跟在「启动失败」提示后面。
-func ErrHostStartFailed(reason string) string { return In(i18n.Locale()).ErrHostStartFailed(reason) }
+// 出错：对话的托管进程（host-run）没准备好就退出了，reason
+// 是退出原因原文（如 exit status
+// 1）。跟在「启动失败」提示后面。
+func ErrHostExited(reason string) string { return In(i18n.Locale()).ErrHostExited(reason) }
 
-// ErrHostStartFailed says "托管进程启动失败：{reason}"
+// ErrHostExited says "托管进程提前退出（{reason}）"
 // in the language of msgs.
 //
-// 出错：对话的托管进程（host-run）没起来就退出了，reason
-// 是退出原因和它最后输出的报错原文。会跟在「启动失败」提示后面。
-func (msgs Messages) ErrHostStartFailed(reason string) string {
-	return Catalog.Format(msgs.locale, "errHostStartFailed", map[string]any{"reason": reason})
+// 出错：对话的托管进程（host-run）没准备好就退出了，reason
+// 是退出原因原文（如 exit status
+// 1）。跟在「启动失败」提示后面。
+func (msgs Messages) ErrHostExited(reason string) string {
+	return Catalog.Format(msgs.locale, "errHostExited", map[string]any{"reason": reason})
+}
+
+// ErrHostExitedOutput says "托管进程提前退出（{reason}）：{output}"
+// in the language the app shows.
+//
+// 同上，output 是它最后写进报错文件的原文。
+func ErrHostExitedOutput(reason string, output string) string {
+	return In(i18n.Locale()).ErrHostExitedOutput(reason, output)
+}
+
+// ErrHostExitedOutput says "托管进程提前退出（{reason}）：{output}"
+// in the language of msgs.
+//
+// 同上，output 是它最后写进报错文件的原文。
+func (msgs Messages) ErrHostExitedOutput(reason string, output string) string {
+	return Catalog.Format(msgs.locale, "errHostExitedOutput", map[string]any{"reason": reason, "output": output})
 }
 
 // ErrHostReadyTimeout says "等待托管进程就绪超时"
