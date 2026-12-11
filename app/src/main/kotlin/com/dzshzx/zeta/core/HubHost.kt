@@ -113,6 +113,7 @@ internal constructor(
 
     /** 界面是否在前台；按实例记：界面重建时新旧实例的 onStart/onStop 会交错，使用并发集合供工作线程安全读取。 */
     private val startedActivities = CopyOnWriteArraySet<Activity>()
+    private val resumedActivities = CopyOnWriteArraySet<Activity>()
 
     /** 系统设置里的设备名（「关于手机」里能改），取不到时是型号。Zeta 开着时改了系统里的名字，下次启动才跟上。 */
     val deviceName: String by lazy {
@@ -403,8 +404,18 @@ internal constructor(
         secondaryDisplayOf(activity)?.let { it.state != Display.STATE_OFF } == true
     }
 
+    /**
+     * 主屏上有已恢复的 Zeta 界面，即已越过锁屏：系统只在撤锁屏之后才恢复不在锁屏上显示的界面，而解锁时界面恢复早于 `isKeyguardLocked` 翻成假，HyperOS
+     * 又不给冻结过的应用派发 `ACTION_USER_PRESENT`，不认这一条就会一直停在静默。前提是 Zeta 没有在锁屏上显示的界面， 由
+     * NoLockScreenActivityTest 守着。
+     */
+    private fun hasResumedMainActivity(): Boolean = resumedActivities.any {
+        secondaryDisplayOf(it) == null
+    }
+
     private fun isUiInteractive(screenInteractive: Boolean = isScreenInteractive()): Boolean =
-        (screenInteractive && !isKeyguardLocked()) || hasInteractiveSecondaryActivity()
+        (screenInteractive && (hasResumedMainActivity() || !isKeyguardLocked())) ||
+            hasInteractiveSecondaryActivity()
 
     private fun hasReleasableRemoteConnection(): Boolean {
         val hubRunning =
@@ -589,17 +600,6 @@ internal constructor(
         }
     }
 
-    /**
-     * 主屏上的 Zeta 界面恢复即视为已越过锁屏，按解锁处理：系统只在撤锁屏之后才恢复不在锁屏上显示的界面，而这时 `isKeyguardLocked` 还没翻成假，
-     * [onActivitiesChanged] 判为锁屏中；HyperOS 又不给冻结过的应用派发 `ACTION_USER_PRESENT`。已判为可交互的交给
-     * [onActivitiesChanged]，副屏上的界面锁屏时也会恢复，都不算。前提是 Zeta 没有在锁屏上显示的界面，以后加 `showWhenLocked` 须改这里。
-     */
-    private fun onActivityResumedPastKeyguard(activity: Activity) {
-        if (secondaryDisplayOf(activity) != null) return
-        if (!isScreenInteractive() || isUiInteractive(screenInteractive = true)) return
-        handleScreenOnOrUnlocked(isUserPresent = true)
-    }
-
     private fun registerLifecycleCallbacks() {
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
@@ -615,16 +615,25 @@ internal constructor(
 
                 override fun onActivityDestroyed(activity: Activity) {
                     startedActivities.remove(activity)
+                    resumedActivities.remove(activity)
                     onActivitiesChanged()
                 }
 
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) =
                     Unit
 
-                override fun onActivityResumed(activity: Activity) =
-                    onActivityResumedPastKeyguard(activity)
+                // 解锁回到 Zeta 时只有这里能知道已越过锁屏（见 hasResumedMainActivity）；平常切回已在 onActivitiesChanged 报过
+                override fun onActivityResumed(activity: Activity) {
+                    val wasInteractive = isUiInteractive()
+                    resumedActivities.add(activity)
+                    if (!wasInteractive && isUiInteractive()) {
+                        handleScreenOnOrUnlocked(isUserPresent = true)
+                    }
+                }
 
-                override fun onActivityPaused(activity: Activity) = Unit
+                override fun onActivityPaused(activity: Activity) {
+                    resumedActivities.remove(activity)
+                }
 
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) =
                     Unit

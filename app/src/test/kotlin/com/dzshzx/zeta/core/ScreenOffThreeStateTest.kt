@@ -260,6 +260,15 @@ class ScreenOffThreeStateTest {
         assertEquals(false, afterResume?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
         assertEquals(false, afterResume?.params?.get("grace")?.jsonPrimitive?.booleanOrNull)
         assertTrue(runtime.conversations.foreground)
+
+        // 锁屏状态翻过来之前又有别的界面起停：仍算已越过锁屏，不得退回静默
+        Robolectric.buildActivity(Activity::class.java).create().start().stop().destroy()
+        flushMain(host)
+        assertEquals(
+            false,
+            transport.lastCall("away")?.params?.get("silent")?.jsonPrimitive?.booleanOrNull,
+        )
+        assertTrue(runtime.conversations.foreground)
         fg.pause().stop().destroy()
     }
 
