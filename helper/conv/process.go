@@ -354,9 +354,8 @@ func (c *Conversation) queryUsage(p *process) {
 
 func (c *Conversation) querySettings(p *process) {
 	p.request(control("get_settings"), func(r controlResponse) {
-		answer := raw(r)
-		effortChanged := c.usage.SettingsAnswered(answer)
-		if c.ultracodeAnswered(answer) || effortChanged {
+		effortChanged := c.usage.SettingsAnswered(raw(r))
+		if c.ultracodeAnswered(r) || effortChanged {
 			c.changed()
 		}
 	})

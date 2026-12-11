@@ -97,6 +97,24 @@ func TestBarIconsMatchAndroid(t *testing.T) {
 	}
 }
 
+// Ultracode 开着的实心闪电和立即插话的闪电是同一道（只换填实和线宽），全应用只维护一份闪电的形状。
+func TestUltracodeBoltIsSteerBolt(t *testing.T) {
+	d := func(file string) string {
+		svg, err := os.ReadFile("icons/" + file + ".svg")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(` d="([^"]*)"`).FindSubmatch(svg)
+		if m == nil {
+			t.Fatalf("%s.svg 没有路径", file)
+		}
+		return string(m[1])
+	}
+	if on, bolt := d("ultracode-on"), d("bolt"); on != bolt {
+		t.Errorf("ultracode-on.svg 的闪电 %q 和 bolt.svg 的 %q 不是同一道", on, bolt)
+	}
+}
+
 var (
 	ktLiteral = regexp.MustCompile(`"([^"]*)"`)
 	ktWidth   = regexp.MustCompile(`width = ([0-9.]+)f`)
