@@ -33,7 +33,7 @@ import com.dzshzx.zeta.core.fromIntent
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.update.AppUpdates
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
-import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.chat.ArtifactsScreen
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.ClaudeConfigCommand
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
             // 系统画启动窗口（冷启动、Android 12 起的启动画面）时按应用自己选的深浅色，不只看系统的；跟随系统时不覆盖
             LaunchedEffect(darkTheme) { applyNightMode(darkTheme) }
             ProvideAppModules(runtime) {
-                ZetaTheme(darkTheme = darkTheme) { ZetaApp(conversationRequests) }
+                ZetaWindowRoot(runtime.deviceSettings) { ZetaApp(conversationRequests) }
             }
         }
     }

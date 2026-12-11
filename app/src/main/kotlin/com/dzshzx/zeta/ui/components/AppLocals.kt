@@ -44,14 +44,19 @@ val LocalPlatform = compositionLocalOf<PlatformCoordinator> { error("未提供 L
 /** 可选 Android 平台协调模块（供纯组件/无运行时截图读取图片缓存与本地 shell）。 */
 val LocalOptionalPlatform = compositionLocalOf<PlatformCoordinator?> { null }
 
-/** 是否自动加载回答中的网络图片（未提供完整运行时时默认 false，由用户点按确认）。 */
+// 下面三项跟着设备设置走，由界面入口的根 ZetaWindowRoot（ui/app）统一提供；默认值只留给不带运行时的组件测试。
+
+/** 是否自动加载回答中的网络图片（未提供时默认 false，由用户点按确认）。 */
 val LocalAutoLoadRemoteImages = compositionLocalOf { false }
 
 /** 代码块、改动对比与等宽文本框是否自动折行（全局设置，默认 true）。 */
 val LocalWrapLines = compositionLocalOf { true }
 
-/** 修改全局自动折行设置；快捷折行按钮直接调用，写回中枢设置并同步所有视图。 */
-val LocalSetWrapLines = compositionLocalOf<(Boolean) -> Unit> { {} }
+/** 修改全局自动折行设置；快捷折行按钮直接调用，写回中枢设置并同步所有视图。没提供时点了就报错，不悄悄没反应。 */
+val LocalSetWrapLines =
+    compositionLocalOf<(Boolean) -> Unit> {
+        { error("未提供 LocalSetWrapLines：界面入口要包 ZetaWindowRoot，组件测试要自己提供") }
+    }
 
 /** 唯一统一中枢桥接（在未装配桥接的纯离线单元测试中可为 null）。 */
 val LocalHubBridge = compositionLocalOf<HubBridge?> { null }
@@ -76,9 +81,6 @@ fun ProvideAppModules(
         LocalAccounts provides runtime.accounts,
         LocalPlatform provides runtime.platform,
         LocalOptionalPlatform provides runtime.platform,
-        LocalAutoLoadRemoteImages provides runtime.deviceSettings.autoLoadRemoteImages,
-        LocalWrapLines provides runtime.deviceSettings.wrapLines,
-        LocalSetWrapLines provides runtime.deviceSettings::setWrapLines,
         LocalHubBridge provides runtime.host.hubBridge,
         LocalSsh provides runtime.host.ssh,
         *extra,

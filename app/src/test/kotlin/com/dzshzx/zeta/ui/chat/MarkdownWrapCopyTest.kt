@@ -27,6 +27,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ProvideAppModules
@@ -120,7 +121,8 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                // 和真实入口一样经 ZetaWindowRoot 接上全局折行设置
+                ZetaWindowRoot(runtime.deviceSettings, windowBackdrop = false) {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},

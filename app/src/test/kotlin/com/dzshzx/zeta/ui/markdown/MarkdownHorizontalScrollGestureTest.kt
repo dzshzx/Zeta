@@ -19,6 +19,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
@@ -29,12 +30,19 @@ import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
     private var outer = 0f
 
-    /** 画 [content]，[padded] 时 Markdown 放在带 16dp 内边距的列里，否则宿主自己带内边距。等后台解析出 [shown] 这段文字。 */
-    private fun show(content: String, shown: String, padded: Boolean) {
+    /**
+     * 画 [content]，[padded] 时 Markdown 放在带 16dp 内边距的列里，否则宿主自己带内边距。等后台解析出 [shown] 这段文字。
+     *
+     * [wrap] 是全局自动折行设置（应用里默认打开）：代码块折行时不会超宽，测块内横向滚动要显式关掉。
+     */
+    private fun show(content: String, shown: String, padded: Boolean, wrap: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalSquircleEnabled provides false) {
+                CompositionLocalProvider(
+                    LocalSquircleEnabled provides false,
+                    LocalWrapLines provides wrap,
+                ) {
                     val drag = rememberDraggableState { outer += it }
                     val host =
                         Modifier.fillMaxSize().testTag(HOST).draggable(drag, Orientation.Horizontal)
@@ -101,6 +109,15 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
         swipeAcross(line, fromLeft = false)
         assertTrue("超宽代码块要自己消费左滑：外层位移 $outer", outer > -5f)
         assertTrue("代码块自己滚动了：左边缘 $before → ${leftOf(line)}", leftOf(line) < before - 40f)
+    }
+
+    /** 打开自动折行时，再长的代码行也折进块宽：块不超宽，横滑完整交给外层。 */
+    @Test
+    fun wrappedWideCodeBlockLeavesSwipeToOuter() {
+        val line = "val longValue = \"" + "abcdefghij".repeat(12) + "\""
+        show("```kotlin\n$line\n```", line, padded = true, wrap = true)
+        swipeAcross(line, fromLeft = true)
+        assertTrue("折行后的代码块不该吞掉右滑：外层位移 $outer", outer > 40f)
     }
 
     @Test
