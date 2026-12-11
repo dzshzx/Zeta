@@ -490,6 +490,9 @@ func applyRecordedItemChanges(t *testing.T, stage string, shown []items.Item, ch
 
 func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) recordedStageSnapshot {
 	st.LastActivity = 0
+	// 本轮开始时刻和 last_activity 一样取主机的钟，每次跑都不同；
+	// 忙时是否下发由 helper/conv 的 TestTurnStartedAt 覆盖
+	st.TurnStartedAt = 0
 	if len(st.Usage.Turns) > 0 {
 		turns := slices.Clone(st.Usage.Turns)
 		for i := range turns {
