@@ -207,6 +207,63 @@ class ScreenOffThreeStateTest {
         fg.destroy()
     }
 
+    /**
+     * 宽限期过后解锁回到 Zeta：系统先撤锁屏（keyguardGoingAway）、恢复 Zeta 界面，`isKeyguardLocked` 稍后才翻成假；HyperOS
+     * 冻结过的应用还收不到这次 `ACTION_USER_PRESENT`（真机广播记录里 Zeta
+     * 的接收器不在派发名单上）。只凭主屏界面恢复也得报回前台、退出静默，否则中枢一直不订阅会话列表， 侧栏只剩当前对话有状态。
+     */
+    @Test
+    fun resumeWhileKeyguardStillReportedLockedRestoresPresenceWithoutUserPresent() {
+        var locked = false
+        val transport = InMemoryHubTransport()
+        val (runtime, host) =
+            createHost(transport = transport, keyguardLocked = { locked }, lockGraceMs = 10_000L)
+
+        val fg = Robolectric.buildActivity(Activity::class.java).create().start().resume()
+        flushMain(host)
+        runtime.conversations.park(
+            Conversation(
+                store = runtime.conversations,
+                cwd = "/w",
+                sessionId = "s-remote-resume",
+                title = "远端",
+                backend = "r-1",
+            ),
+        )
+
+        // 在 Zeta 里按电源键：进入宽限，满 10s 断开
+        locked = true
+        setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
+        fg.pause().stop()
+        flushMain(host)
+        shadowOf(app.mainLooper).idleFor(Duration.ofMillis(10_000L))
+        flushMain(host)
+        val afterGrace = transport.lastCall("away")
+        assertEquals(true, afterGrace?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, afterGrace?.params?.get("grace")?.jsonPrimitive?.booleanOrNull)
+        transport.clearCalls()
+
+        // 亮屏解锁：界面先 onStart（锁屏还报着上锁，不能报回前台），再 onResume；USER_PRESENT 不来
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+        fg.restart()
+        flushMain(host)
+        assertTrue(
+            "界面只 onStart、锁屏仍在时不得报 silent=false",
+            transport.calls("away").none {
+                it.params["silent"]?.jsonPrimitive?.booleanOrNull == false
+            },
+        )
+        fg.resume()
+        flushMain(host)
+
+        val afterResume = transport.lastCall("away")
+        assertEquals(false, afterResume?.params?.get("away")?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, afterResume?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, afterResume?.params?.get("grace")?.jsonPrimitive?.booleanOrNull)
+        assertTrue(runtime.conversations.foreground)
+        fg.pause().stop().destroy()
+    }
+
     @Test
     fun lockGraceCancelledOnEarlyUnlockAndSkippedWithoutRemote() {
         var locked = false
