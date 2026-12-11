@@ -19,7 +19,7 @@ sealed interface UserPrompt {
     /** 通知里的一句：在等什么（源语言；有 [noticeCode] 时按它出字，见 [noticeSaid]）。 */
     val notice: String
 
-    /** [notice] 的种类码和参数（docs/i18n.md「核心种类码清单」）；没有时为空。 */
+    /** [notice] 的种类码和参数（种类码即 helper/locales/zh-Hans.json 的键）；没有时为空。 */
     val noticeCode: String
     val noticeArgs: JsonObject?
 

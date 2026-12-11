@@ -67,7 +67,7 @@ data class ConvState(
     val busy: Boolean = false,
     /** 等待指示旁的一句，比如正在重试（源语言；有 [statusCode] 时按它出字，见 [statusSaid]）。 */
     val status: String = "",
-    /** [status] 的种类码和参数（docs/i18n.md「核心种类码清单」）；没有时为空。 */
+    /** [status] 的种类码和参数（种类码即 helper/locales/zh-Hans.json 的键）；没有时为空。 */
     val statusCode: String = "",
     val statusArgs: JsonObject? = null,
     /** 中枢算好的当前轮次占用原因摘要（执行工具、思考、等子代理/后台命令、流式回复等）。 */
