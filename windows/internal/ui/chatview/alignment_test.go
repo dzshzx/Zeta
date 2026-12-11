@@ -308,7 +308,7 @@ func TestActionRowTopGapUniform(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到工作组操作按钮")
 	}
-	// 单步卡片高 42，文字居中（约 17 高，下方距卡底 ~12.5），再加 6 DIP 间距，按钮距标题底约 17~22 DIP。
+	// 单步卡片高 42、标题竖直居中，按钮在卡片下方 6 DIP：按钮距标题底 = (42 - 标题行高) / 2 + 6，行高 6~24 时落在 15~24。
 	if workGap := workBtn.Bounds.Y - (workTitle.Y + workTitle.H); workGap < 15 || workGap > 24 {
 		t.Errorf("workGroup 操作排距标题底 %v 超出预期范围（15~24 DIP）", workGap)
 	}

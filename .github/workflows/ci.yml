@@ -65,7 +65,7 @@ jobs:
 
       - name: 安装测试依赖
         if: runner.environment == 'github-hosted'
-        run: sudo apt-get update && sudo apt-get install -y wixl msitools sqlite3 jq
+        run: sudo apt-get update && sudo apt-get install -y wixl msitools sqlite3 jq fonts-noto-cjk
 
       - name: 全量检查
         env:

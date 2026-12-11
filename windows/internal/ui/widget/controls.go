@@ -388,17 +388,19 @@ func Switch(c *ui.Context, on *bool) ui.Element {
 // Input 是一行输入框：白底（深色是卡片底）、8 的圆角、一圈细边，有焦点时边变主题色；字 14，34 高。
 // 占位、读屏名字、提交照 mygo 的写法接着调。
 func Input(c *ui.Context, value *string) ui.Element {
-	return field(c, ui.TextInputBase(c, value))
+	return field(c, ui.TextInputBase(c, value), 0)
 }
 
-// field 给输入框 in 一行输入框的样子（Input、LineInput 共用）。
-func field(c *ui.Context, in ui.Element) ui.Element {
+// field 给输入框 in 输入框的样子（Input、LineInput、TextArea 共用）。padY 是上下内边距：单行的传 0，
+// 由 mygo 把那一行在 ControlLG 里竖直居中，高度不随字体行高变，与同一行里 ControlLG 高的按钮对齐
+// （内边距加行高时，行距大的字体会把输入框撑高，旁边的按钮不跟着变）；多行的留出上下边距。
+func field(c *ui.Context, in ui.Element, padY float32) ui.Element {
 	k := Of(c)
 	edge := k.Divider
 	if in.Focused() {
 		edge = k.Primary
 	}
-	in.Padding(7, 10).MinHeight(ControlLG).FontSize(SizeBodyM).PlaceholderColor(k.Tertiary).FocusRing(false)
+	in.Padding(padY, 10).MinHeight(ControlLG).FontSize(SizeBodyM).PlaceholderColor(k.Tertiary).FocusRing(false)
 	return Surface{Shape: ShapeControl, Fill: k.Card, Edge: edge}.Paint(in)
 }
 
@@ -428,7 +430,7 @@ func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 
 // TextArea 是多行的输入框：样子同 Input，最少 minLines 行、最多 maxLines 行，多了在里面滚动。
 func TextArea(c *ui.Context, value *string, minLines, maxLines int) ui.Element {
-	return field(c, ui.TextAreaBase(c, value).Lines(minLines, maxLines))
+	return field(c, ui.TextAreaBase(c, value).Lines(minLines, maxLines), 7)
 }
 
 // LineInput 是对话框、表单里的输入框：样子同 Input，占满一行。lines 大于 1 时是多行，最多 lines 行。
@@ -436,7 +438,7 @@ func LineInput(c *ui.Context, value *string, lines int) ui.Element {
 	if lines > 1 {
 		return TextArea(c, value, 1, lines).FillWidth()
 	}
-	return field(c, ui.TextInputBase(c, value)).FillWidth()
+	return field(c, ui.TextInputBase(c, value), 0).FillWidth()
 }
 
 // SearchField 是侧栏顶上的搜索框：34 高、8 的圆角，左内边距 10 DIP 与图标尺寸对齐 NavItem，左边放大镜，有字时右边是清除键。
