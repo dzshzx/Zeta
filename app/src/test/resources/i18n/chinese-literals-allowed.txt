@@ -84,6 +84,9 @@ app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 的值不是字符串 | �
 app/src/main/kotlin/com/dzshzx/zeta/core/Harnesses.kt | 包里没有工具描述 | 构建出错时的断言
 app/src/main/kotlin/com/dzshzx/zeta/core/about/Licenses.kt | * | 许可证表达式写错时的断言（ThirdPartyTest 核对）
 app/src/main/kotlin/com/dzshzx/zeta/core/ssh/SshKey.kt | 不是 Ed25519 公钥 | 密钥不对时的断言
+app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubBridgeRuntime.kt | 在途任务 | 中枢桥等不完时说明在等什么：测试失败信息与收尾诊断，不显示在界面上
+app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubBridgeRuntime.kt | 控制队列 | 中枢桥等不完时说明在等什么：测试失败信息与收尾诊断，不显示在界面上
+app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubBridgeRuntime.kt | flush 等待 | 测试用 flush 超时的断言
 
 # 交给 Linux 一侧的脚本和标记（docs/i18n.md「哪些不翻译」）。
 app/src/main/kotlin/com/dzshzx/zeta/core/LinuxEnv.kt | 共享文件夹 | 进 Debian 的脚本里的注释

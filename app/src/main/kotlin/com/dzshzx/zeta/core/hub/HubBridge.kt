@@ -65,7 +65,7 @@ class HubBridge private constructor(private val parts: Parts) {
     /** 显式激活中枢桥并拉取首份全量状态快照。 */
     fun start(): Boolean = parts.sessionOps.start()
 
-    /** 等待控制队列与全部在途工作池任务完成（供测试确定性等待）。 */
+    /** 等待控制队列与全部在途工作池任务完成（供测试确定性等待），超时直接失败。 */
     fun flush(timeoutMs: Long = 10_000L) = parts.runtime.flush(timeoutMs)
 
     /** 构造传给 `zeta-hub` `init` 的当前手机工具配置。 */

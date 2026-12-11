@@ -488,7 +488,8 @@ class Conversation(
         val bridge = hubBridge
         release(end = true)
         thread(name = "zeta-conv-after", isDaemon = true) {
-            bridge?.flush()
+            // 尽力等结束请求发出去再收尾，等不完也照常执行 after
+            bridge?.awaitIdle()
             runCatching(after)
         }
     }

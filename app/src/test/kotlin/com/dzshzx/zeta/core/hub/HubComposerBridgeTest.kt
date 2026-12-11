@@ -199,7 +199,7 @@ class HubComposerBridgeTest {
         drafts.save(draftA)
         bridge.flush()
 
-        awaitMain(5) { drafts.preview("s-comp-a") == "会话 A 修改后的文字" }
+        awaitMain(5_000L) { drafts.preview("s-comp-a") == "会话 A 修改后的文字" }
         assertEquals("会话 A 修改后的文字\n第二行", drafts.of(convA).input.text.toString())
         assertTrue("应落盘到 hubDir/zeta_drafts.json", File(hubDir, "zeta_drafts.json").isFile)
         assertTrue("草稿图片应落盘到 hubDir/drafts/", File(File(hubDir, "drafts"), imgA.id).isFile)
@@ -211,7 +211,7 @@ class HubComposerBridgeTest {
         // 3. 改号（rekey）：草稿、磁盘图片与侧栏预览跟着改到新会话号
         drafts.rekey(convA, "s-comp-a", "s-comp-b")
         bridge.flush()
-        awaitMain(5) {
+        awaitMain(5_000L) {
             drafts.preview("s-comp-a") == null && drafts.preview("s-comp-b") == "会话 A 修改后的文字"
         }
         assertTrue("rekey 后磁盘图片应保留", File(File(hubDir, "drafts"), imgA.id).isFile)
@@ -219,7 +219,7 @@ class HubComposerBridgeTest {
         // 4. 显式 forget：草稿、磁盘图片与预览一起清空
         drafts.forget(listOf("s-comp-b"))
         bridge.flush()
-        awaitMain(5) { drafts.preview("s-comp-b") == null }
+        awaitMain(5_000L) { drafts.preview("s-comp-b") == null }
         assertFalse("forget 后磁盘图片应清理", File(File(hubDir, "drafts"), imgA.id).exists())
     }
 
@@ -331,7 +331,7 @@ class HubComposerBridgeTest {
         val afterRemove = bridge.composer.removePrompt(addedId)
         assertEquals(1, afterRemove.size)
         assertEquals("prompt-1", afterRemove[0].id)
-        awaitMain(5) { bridge.composer.observedPrompts.map { it.id } == listOf("prompt-1") }
+        awaitMain(5_000L) { bridge.composer.observedPrompts.map { it.id } == listOf("prompt-1") }
     }
 
     @Test
