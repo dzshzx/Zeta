@@ -11,8 +11,8 @@
 
 ## 后台任务入口统一
 
-- **现状**：后台任务入口计数与显隐口径目前分散在各端统计，`helper/tasks/labels.go` 尚未汇总 `swarmBoards`，`hub/mobile/state.go` 未统一改用 `SessionTitle`。
-- **做法**：在 `helper/tasks/labels.go` 补齐 `swarmBoards` 汇总并经 `hub/mobile` 统一下发后台入口计数与显隐口径，各端不再各自统计；`hub/mobile/state.go` 改用 `SessionTitle`。
+- **现状**：后台任务入口计数与显隐口径目前分散在各端统计，`helper/tasks/labels.go` 尚未汇总 `swarmBoards`，`hub/mobile/state.go` 未统一改用 `SessionTitle`。哪些任务算「普通后台任务」（不在执行树根节点或工作板成员里）Android 端 `ui/tasks/BackgroundTasksScreen.kt` 的 `extraBackgroundTasks` 与中枢 `hub/chat` 的 `State.ExtraTasks()` 各算一份，「后台与多代理」抽屉的任务卡片读前者、卡片顺序 `background.order` 按后者算。
+- **做法**：在 `helper/tasks/labels.go` 补齐 `swarmBoards` 汇总并经 `hub/mobile` 统一下发后台入口计数与显隐口径，各端不再各自统计；`hub/mobile/state.go` 改用 `SessionTitle`；中枢给每个任务标出是否算普通后台任务，Android 删掉 `extraBackgroundTasks` 的去重。
 - **验收**：核心与中枢单元测试覆盖含 `swarmBoards` 的入口计数和显隐，各端消费统一字段。
 
 ## Android 侧栏切 pinKey 与导出迁中枢
