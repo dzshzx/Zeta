@@ -588,6 +588,20 @@ internal constructor(
         }
     }
 
+    /**
+     * 主屏上的 Zeta 界面恢复了，说明用户已经越过锁屏：Zeta 没有声明在锁屏上显示的界面，系统只在撤锁屏（keyguardGoingAway）之后才恢复它。 解锁时界面的
+     * onStart、onResume 都早于 `isKeyguardLocked` 翻成假，[onActivitiesChanged] 那时判为锁屏中、不上报；而 HyperOS
+     * 冻结过的应用收不到这次 `ACTION_USER_PRESENT`（真机广播记录里 Zeta 的接收器不在派发名单上）。这里按解锁处理，免得中枢一直停在 「不在眼前 +
+     * 静默」、不订阅会话列表。已经判为可交互的（平常切回 Zeta）由 [onActivitiesChanged] 处理，这里不重复上报。
+     * 副屏（后台虚拟屏）上的界面锁屏时也会恢复，不算；取不到所在屏幕的同 [hasInteractiveSecondaryActivity] 一样按主屏算。
+     */
+    private fun onActivityResumedPastKeyguard(activity: Activity) {
+        val display = activityDisplay(activity)
+        if (display != null && display.displayId != Display.DEFAULT_DISPLAY) return
+        if (!isScreenInteractive() || isUiInteractive()) return
+        handleScreenOnOrUnlocked(isUserPresent = true)
+    }
+
     private fun registerLifecycleCallbacks() {
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
@@ -609,7 +623,9 @@ internal constructor(
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) =
                     Unit
 
-                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityResumed(activity: Activity) {
+                    onActivityResumedPastKeyguard(activity)
+                }
 
                 override fun onActivityPaused(activity: Activity) = Unit
 
