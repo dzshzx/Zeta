@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -88,9 +89,7 @@ func TestIsAgySessionCmdline(t *testing.T) {
 func TestTimelineParityItemsNormalizedToolsAndUsage(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(t.TempDir(), "proj")
-	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testfs.PinProjectRoot(t, ws)
 	plugCfg := filepath.Join(ws, ".agents", "plugins", "demo_plug", "mcp_config.json")
 	if err := os.MkdirAll(filepath.Dir(plugCfg), 0o755); err != nil {
 		t.Fatal(err)

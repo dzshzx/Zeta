@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -110,9 +111,7 @@ func TestNormalizeMCPToolNamePluginsAndWorkspace(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(t.TempDir(), "ws")
 	sub := filepath.Join(ws, "a", "b")
-	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testfs.PinProjectRoot(t, ws)
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
