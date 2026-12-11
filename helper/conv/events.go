@@ -198,7 +198,9 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 	case "conversation_reset":
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
-		c.clearPeerAlwaysOnReset()
+		if lf.SessionID == "" || lf.SessionID == c.session {
+			c.clearPeerAlwaysOnReset()
+		}
 		c.stopLiveUsagePoll()
 		for _, it := range c.r.Items {
 			it.ForkAnchor = ""

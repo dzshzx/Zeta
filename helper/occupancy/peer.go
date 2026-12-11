@@ -49,3 +49,23 @@ func (m *Manager) LiveClaudePeers() map[string]bool {
 	}
 	return out
 }
+
+// PeerOccupancy 单次扫描本机占用，同时返回原生可达的在线 Claude Code 会话集合与被外部终端占用的会话集合。
+func (m *Manager) PeerOccupancy() (liveClaude, external map[string]bool) {
+	if m == nil {
+		return nil, nil
+	}
+	liveClaude, external = map[string]bool{}, map[string]bool{}
+	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
+		if h.Session == "" {
+			continue
+		}
+		if h.MessagingSocket != "" {
+			liveClaude[h.Session] = true
+		}
+		if !h.OwnHost {
+			external[h.Session] = true
+		}
+	}
+	return liveClaude, external
+}

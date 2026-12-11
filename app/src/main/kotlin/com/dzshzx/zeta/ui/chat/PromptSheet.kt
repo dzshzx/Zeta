@@ -216,12 +216,7 @@ private fun PeerHoldSheet(
     onMinimize: (() -> Unit)? = null,
 ) {
     var always by remember(request.requestId) { mutableStateOf(false) }
-    val from =
-        request.peerHarness
-            ?.takeIf { it.isNotBlank() }
-            ?.let {
-                Strings.chatFromSessionWithHarness(Harnesses.shortTitle(it), request.peerFrom)
-            } ?: Strings.chatFromSession(request.peerFrom)
+    val from = peerSenderTitle(request.peerFrom, request.peerHarness)
     val summary =
         listOfNotNull(
                 from,

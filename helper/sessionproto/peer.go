@@ -15,9 +15,24 @@ type PeerMeta struct {
 }
 
 var (
-	zetaPeerEnvelopeRe   = regexp.MustCompile(`(?s)^\s*<zeta-peer-message([^>]*)>\s*(.*?)\s*</zeta-peer-message>\s*$`)
-	claudePeerEnvelopeRe = regexp.MustCompile(`(?s)^\s*<cross-session-message([^>]*)>\s*(.*?)\s*</cross-session-message>\s*$`)
+	zetaPeerEnvelopeRe   = regexp.MustCompile(`(?s)^<zeta-peer-message([^>]*)>\s*(.*?)\s*</zeta-peer-message>$`)
+	claudePeerEnvelopeRe = regexp.MustCompile(`(?s)^<cross-session-message([^>]*)>\s*(.*?)\s*</cross-session-message>$`)
 	peerAttrRe           = regexp.MustCompile(`([A-Za-z0-9_-]+)="([^"]*)"`)
+
+	peerAttrEscaper = strings.NewReplacer(
+		"&", "&amp;",
+		`"`, "&quot;",
+		"<", "&lt;",
+		">", "&gt;",
+		"\r", " ",
+		"\n", " ",
+	)
+	peerAttrUnescaper = strings.NewReplacer(
+		"&quot;", `"`,
+		"&lt;", "<",
+		"&gt;", ">",
+		"&amp;", "&",
+	)
 )
 
 // FormatPeerEnvelope 将 Zeta 跨对话消息包裹为结构化文本信封：
@@ -55,7 +70,13 @@ func FormatPeerEnvelope(meta PeerMeta, body string) string {
 // ParsePeerEnvelope 解析 Zeta 跨对话信封（<zeta-peer-message>）或 Claude Code 原生信封（<cross-session-message>）。
 // 命中时返回来源元数据与去掉外壳的正文；否则 ok 为假。
 func ParsePeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
-	if m := zetaPeerEnvelopeRe.FindStringSubmatch(text); m != nil {
+	trimmed := strings.TrimSpace(text)
+	switch {
+	case strings.HasPrefix(trimmed, "<zeta-peer-message"):
+		m := zetaPeerEnvelopeRe.FindStringSubmatch(trimmed)
+		if m == nil {
+			return PeerMeta{}, "", false
+		}
 		attrs := parsePeerAttrs(m[1])
 		meta = PeerMeta{
 			MsgID:   attrs["msg-id"],
@@ -68,8 +89,11 @@ func ParsePeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
 			meta.Name = ShortConversationID(meta.Session)
 		}
 		return meta, strings.TrimSpace(m[2]), true
-	}
-	if m := claudePeerEnvelopeRe.FindStringSubmatch(text); m != nil {
+	case strings.HasPrefix(trimmed, "<cross-session-message"):
+		m := claudePeerEnvelopeRe.FindStringSubmatch(trimmed)
+		if m == nil {
+			return PeerMeta{}, "", false
+		}
 		attrs := parsePeerAttrs(m[1])
 		meta = PeerMeta{
 			Name:    attrs["from-name"],
@@ -80,13 +104,18 @@ func ParsePeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
 			meta.Name = attrs["from"]
 		}
 		return meta, strings.TrimSpace(m[2]), true
+	default:
+		return PeerMeta{}, "", false
 	}
-	return PeerMeta{}, "", false
 }
 
 // ParseClaudePeerFrom 解析 Claude Code 原生 <cross-session-message> 的 from 属性（如 uds:/run/.../123.sock）。
 func ParseClaudePeerFrom(text string) string {
-	m := claudePeerEnvelopeRe.FindStringSubmatch(text)
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "<cross-session-message") {
+		return ""
+	}
+	m := claudePeerEnvelopeRe.FindStringSubmatch(trimmed)
 	if m == nil {
 		return ""
 	}
@@ -106,23 +135,9 @@ func escapePeerAttr(s string) string {
 	if s == "" {
 		return ""
 	}
-	repl := strings.NewReplacer(
-		"&", "&amp;",
-		`"`, "&quot;",
-		"<", "&lt;",
-		">", "&gt;",
-		"\r", " ",
-		"\n", " ",
-	)
-	return repl.Replace(s)
+	return peerAttrEscaper.Replace(s)
 }
 
 func unescapePeerAttr(s string) string {
-	repl := strings.NewReplacer(
-		"&quot;", `"`,
-		"&lt;", "<",
-		"&gt;", ">",
-		"&amp;", "&",
-	)
-	return strings.TrimSpace(repl.Replace(s))
+	return strings.TrimSpace(peerAttrUnescaper.Replace(s))
 }

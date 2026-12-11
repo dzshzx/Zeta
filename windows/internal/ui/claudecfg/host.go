@@ -120,9 +120,6 @@ func peerMcpSummary(st *coreapi.PeerMcpStatus) (summary string, installed, needs
 	if configured == 0 {
 		return locales.ClaudecfgPeerMcpNotInstalled(), false, false
 	}
-	if total == 0 {
-		total = configured
-	}
 	if needsUpdate {
 		return locales.ClaudecfgPeerMcpInstalledNeedsUpdate(configured, total), true, true
 	}

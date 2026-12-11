@@ -82,17 +82,17 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 		ZetaName:        e.Name,
 		SenderByHostKey: mgr.PeerSenderByHostKey,
 		ActiveConvs:     mgr.PeerSnapshots,
-		LiveClaudePeers: e.LiveClaudePeers,
-		IsBlocked: func(sessionID string) bool {
-			return e.Occupancy(sessionID).Status != nil
-		},
-		ListSessions: func(limit int) []peerhub.SessionEntry {
+		ScanOccupancy:   e.PeerOccupancy,
+		ListSessions: func(wantHarness string, limit int) []peerhub.SessionEntry {
 			files := sessions.ListedFiles(e, nil)
-			if len(files) > limit {
-				files = files[:limit]
-			}
-			out := make([]peerhub.SessionEntry, 0, len(files))
+			out := make([]peerhub.SessionEntry, 0, min(len(files), limit))
 			for _, f := range files {
+				if len(out) >= limit {
+					break
+				}
+				if wantHarness != "" && harness.HarnessOfPath(f) != wantHarness {
+					continue
+				}
 				if s, ok, err := harness.Summarize(f); err == nil && ok {
 					out = append(out, summaryToPeerEntry(s))
 				}
@@ -122,10 +122,8 @@ func summaryToPeerEntry(s harness.Summary) peerhub.SessionEntry {
 	cwd, _ := s.Cwd.(string)
 	return peerhub.SessionEntry{
 		SessionID: s.ID,
-		File:      s.File,
 		Harness:   s.Harness,
 		Title:     title,
 		Cwd:       cwd,
-		Updated:   s.Updated,
 	}
 }

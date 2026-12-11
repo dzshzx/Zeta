@@ -1,8 +1,10 @@
 package peeruse
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"net"
 	"path/filepath"
 	"strings"
@@ -111,28 +113,40 @@ func TestForwardToolCallOverCoreSock(t *testing.T) {
 		}
 		_ = json.Unmarshal(bytes.TrimSpace(buf[:n]), &req)
 		if req.Method == "peer.call" && req.Host == "zeta/hk-9" {
-			_, _ = conn.Write([]byte(`{"id":1,"result":{"response":{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"ok-peer"}]}}}}` + "\n"))
+			_, _ = conn.Write([]byte(`{"type":"zeta_reply","id":1,"ok":true,"result":{"response":{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"ok-peer"}]}}}}` + "\n"))
 		}
 	}()
 
-	var out bytes.Buffer
-	code := Run(Options{
-		Version:            "test",
-		HandoverRetryDelay: 10 * time.Millisecond,
-		Getenv: func(k string) string {
-			switch k {
-			case "ZETA_CORE_DIR":
-				return tmp
-			case "ZETA_HOST":
-				return "zeta/hk-9"
-			}
-			return ""
-		},
-	}, strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_conversations","arguments":{}}}`+"\n"), &out, &bytes.Buffer{})
-	if code != 0 {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Version:            "test",
+			HandoverRetryDelay: 10 * time.Millisecond,
+			Getenv: func(k string) string {
+				switch k {
+				case "ZETA_CORE_DIR":
+					return tmp
+				case "ZETA_HOST":
+					return "zeta/hk-9"
+				}
+				return ""
+			},
+		}, inR, outW, &bytes.Buffer{})
+		_ = outW.Close()
+	}()
+
+	_, _ = inW.Write([]byte(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_conversations","arguments":{}}}` + "\n"))
+	line, err := bufio.NewReader(outR).ReadString('\n')
+	if err != nil {
+		t.Fatalf("读取应答失败: %v", err)
+	}
+	_ = inW.Close()
+	if code := <-done; code != 0 {
 		t.Fatalf("退出码应为 0，got=%d", code)
 	}
-	if !strings.Contains(out.String(), "ok-peer") {
-		t.Fatalf("应收到核心返回的正文，got=%s", out.String())
+	if !strings.Contains(line, "ok-peer") {
+		t.Fatalf("应收到核心返回的正文，got=%s", line)
 	}
 }

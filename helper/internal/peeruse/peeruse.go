@@ -67,12 +67,45 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	s := &server{
-		opts:    opts,
-		paths:   paths,
-		hostEnv: strings.TrimSpace(opts.Getenv("ZETA_HOST")),
-		stdout:  stdout,
+		opts:     opts,
+		paths:    paths,
+		hostEnv:  strings.TrimSpace(opts.Getenv("ZETA_HOST")),
+		stdout:   stdout,
+		inFlight: map[string]*activeCall{},
 	}
 	return s.serve(stdin)
+}
+
+type activeCall struct {
+	mu       sync.Mutex
+	canceled bool
+	conn     net.Conn
+}
+
+func (a *activeCall) setConn(conn net.Conn) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.canceled {
+		return false
+	}
+	a.conn = conn
+	return true
+}
+
+func (a *activeCall) cancel() {
+	a.mu.Lock()
+	a.canceled = true
+	conn := a.conn
+	a.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
+}
+
+func (a *activeCall) isCanceled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.canceled
 }
 
 type server struct {
@@ -82,7 +115,10 @@ type server struct {
 
 	writeMu sync.Mutex
 	stdout  io.Writer
-	wg      sync.WaitGroup
+
+	mu       sync.Mutex
+	inFlight map[string]*activeCall
+	wg       sync.WaitGroup
 }
 
 type rpcEnvelope struct {
@@ -104,6 +140,7 @@ func (s *server) serve(stdin io.Reader) int {
 			break
 		}
 	}
+	s.cancelAll()
 	s.wg.Wait()
 	return 0
 }
@@ -127,8 +164,10 @@ func (s *server) handleLine(raw []byte) {
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return
 	}
-	// 无 id 的是通知，直接忽略。
 	if len(bytes.TrimSpace(env.ID)) == 0 {
+		if env.Method == "notifications/cancelled" {
+			s.handleCancelled(env.Params)
+		}
 		return
 	}
 	switch env.Method {
@@ -149,10 +188,26 @@ func (s *server) handleLine(raw []byte) {
 	case "tools/call":
 		rawCopy := bytes.Clone(raw)
 		idCopy := bytes.Clone(env.ID)
+		key := canonicalID(idCopy)
+		ac := &activeCall{}
+		s.mu.Lock()
+		if key != "" {
+			s.inFlight[key] = ac
+		}
+		s.mu.Unlock()
 		s.wg.Add(1)
 		go func() {
-			defer s.wg.Done()
-			s.forwardToolCall(idCopy, rawCopy)
+			defer func() {
+				if key != "" {
+					s.mu.Lock()
+					if s.inFlight[key] == ac {
+						delete(s.inFlight, key)
+					}
+					s.mu.Unlock()
+				}
+				s.wg.Done()
+			}()
+			s.forwardToolCall(ac, idCopy, rawCopy)
 		}()
 	default:
 		// 统一对 server/discover、resources/list、resources/templates/list 等未实现方法返回 -32601。
@@ -161,6 +216,37 @@ func (s *server) handleLine(raw []byte) {
 			"id":      env.ID,
 			"error":   map[string]any{"code": -32601, "message": "Method not found"},
 		})
+	}
+}
+
+func (s *server) handleCancelled(params json.RawMessage) {
+	var p struct {
+		RequestID json.RawMessage `json:"requestId"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return
+	}
+	key := canonicalID(p.RequestID)
+	if key == "" {
+		return
+	}
+	s.mu.Lock()
+	ac := s.inFlight[key]
+	s.mu.Unlock()
+	if ac != nil {
+		ac.cancel()
+	}
+}
+
+func (s *server) cancelAll() {
+	s.mu.Lock()
+	calls := make([]*activeCall, 0, len(s.inFlight))
+	for _, ac := range s.inFlight {
+		calls = append(calls, ac)
+	}
+	s.mu.Unlock()
+	for _, ac := range calls {
+		ac.cancel()
 	}
 }
 
@@ -187,8 +273,11 @@ func (s *server) replyInitialize(id, params json.RawMessage) {
 	})
 }
 
-func (s *server) forwardToolCall(id, rawMsg []byte) {
-	resp, err := s.callCore(rawMsg)
+func (s *server) forwardToolCall(ac *activeCall, id, rawMsg []byte) {
+	resp, err := s.callCore(ac, rawMsg)
+	if ac.isCanceled() {
+		return
+	}
 	if err != nil {
 		s.writeJSON(map[string]any{
 			"jsonrpc": "2.0",
@@ -203,8 +292,8 @@ func (s *server) forwardToolCall(id, rawMsg []byte) {
 	s.writeRaw(resp)
 }
 
-func (s *server) callCore(rawMsg []byte) ([]byte, error) {
-	conn, br, err := s.dialCoreWithRetry()
+func (s *server) callCore(ac *activeCall, rawMsg []byte) ([]byte, error) {
+	conn, err := s.dialCoreWithRetry(ac)
 	if err != nil {
 		return nil, fmt.Errorf("未连接到 Zeta 核心（%v）", err)
 	}
@@ -223,23 +312,28 @@ func (s *server) callCore(rawMsg []byte) ([]byte, error) {
 	if _, err := conn.Write(append(reqBytes, '\n')); err != nil {
 		return nil, fmt.Errorf("发送 peer.call 失败: %w", err)
 	}
+	br := bufio.NewReaderSize(conn, 64*1024)
 	for {
 		line, err := readLine(br)
 		if err != nil {
 			return nil, fmt.Errorf("等待 Zeta 核心应答失败: %w", err)
 		}
 		var reply struct {
-			ID     *int `json:"id"`
+			Type   string `json:"type"`
+			OK     bool   `json:"ok"`
 			Result *struct {
 				Response json.RawMessage `json:"response"`
 			} `json:"result"`
 			Error string `json:"error"`
 		}
-		if json.Unmarshal(line, &reply) != nil || reply.ID == nil || *reply.ID != 1 {
+		if json.Unmarshal(line, &reply) != nil || reply.Type != "zeta_reply" {
 			continue
 		}
-		if reply.Error != "" {
-			return nil, errors.New(reply.Error)
+		if !reply.OK || reply.Error != "" {
+			if reply.Error != "" {
+				return nil, errors.New(reply.Error)
+			}
+			return nil, errors.New("核心拒绝跨对话调用")
 		}
 		if reply.Result == nil || len(bytes.TrimSpace(reply.Result.Response)) == 0 {
 			return nil, errors.New("核心返回空应答")
@@ -248,37 +342,26 @@ func (s *server) callCore(rawMsg []byte) ([]byte, error) {
 	}
 }
 
-func (s *server) dialCoreWithRetry() (net.Conn, *bufio.Reader, error) {
-	conn, br, err := s.dialCoreOnce()
-	if err == nil {
-		return conn, br, nil
+func (s *server) dialCoreWithRetry(ac *activeCall) (net.Conn, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if ac.isCanceled() {
+			return nil, errors.New("canceled")
+		}
+		conn, _, err := core.DialExisting(s.paths)
+		if err == nil {
+			if !ac.setConn(conn) {
+				_ = conn.Close()
+				return nil, errors.New("canceled")
+			}
+			return conn, nil
+		}
+		lastErr = err
+		if attempt == 0 {
+			time.Sleep(s.opts.HandoverRetryDelay)
+		}
 	}
-	// 仅在建连与 core_hello 握手阶段遇短暂交班重试一次；已发出调用后绝不重发。
-	time.Sleep(s.opts.HandoverRetryDelay)
-	return s.dialCoreOnce()
-}
-
-func (s *server) dialCoreOnce() (net.Conn, *bufio.Reader, error) {
-	conn, err := net.DialTimeout("unix", s.paths.Socket, 2*time.Second)
-	if err != nil {
-		return nil, nil, err
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	br := bufio.NewReaderSize(conn, 64*1024)
-	hello, err := readLine(br)
-	if err != nil {
-		_ = conn.Close()
-		return nil, nil, err
-	}
-	var h struct {
-		Type string `json:"type"`
-	}
-	if json.Unmarshal(hello, &h) != nil || h.Type != "core_hello" {
-		_ = conn.Close()
-		return nil, nil, errors.New("core_hello 握手失败")
-	}
-	_ = conn.SetReadDeadline(time.Time{})
-	return conn, br, nil
+	return nil, lastErr
 }
 
 func (s *server) writeJSON(v any) {
@@ -296,4 +379,20 @@ func (s *server) writeRaw(b []byte) {
 		return
 	}
 	_, _ = s.stdout.Write(append(bytes.TrimSpace(b), '\n'))
+}
+
+func canonicalID(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	var v any
+	if json.Unmarshal(trimmed, &v) != nil {
+		return string(trimmed)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return string(trimmed)
+	}
+	return string(b)
 }

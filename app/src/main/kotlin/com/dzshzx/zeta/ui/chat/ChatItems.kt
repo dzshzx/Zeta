@@ -176,12 +176,7 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset:
                         .width(IntrinsicSize.Max)
                         .animateContentSize(FoldResize),
             ) {
-                val peerTitle =
-                    item.peerHarness
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let {
-                            Strings.chatFromSessionWithHarness(Harnesses.shortTitle(it), peer)
-                        } ?: Strings.chatFromSession(peer)
+                val peerTitle = peerSenderTitle(peer, item.peerHarness)
                 val openConversation = LocalOpenConversationLink.current
                 val peerSession = item.peerSession
                 // 标题行：消息气泡图标和「来自对话 名字」；正文长时末尾带展开箭头，点整行展开或收起
@@ -204,6 +199,12 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset:
         }
     }
 }
+
+internal fun peerSenderTitle(peer: String, harness: String?): String =
+    harness
+        ?.takeIf { it.isNotBlank() }
+        ?.let { Strings.chatFromSessionWithHarness(Harnesses.shortTitle(it), peer) }
+        ?: Strings.chatFromSession(peer)
 
 /**
  * 会话消息的正文：展开时是能被查找高亮的全文；收着时最多 [PeerCollapsedLines] 行，排不下时报 [onOverflow]。 不像用户自己的气泡那样按 Markdown
