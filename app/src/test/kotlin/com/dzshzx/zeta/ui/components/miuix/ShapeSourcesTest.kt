@@ -50,7 +50,7 @@ class ShapeSourcesTest {
     @Test
     fun noDirectMiuixGlassDialogButton() =
         assertEquals(
-            "Miuix GlassDialogButton 使用固定圆弧，改用 ButtonBar",
+            "玻璃对话框按钮统一走 ButtonBar（LocalSquircleEnabled 关闭时 Miuix GlassDialogButton 回退固定圆弧，开启时嵌套着色器蒙版）",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", directGlassDialogButton),
         )

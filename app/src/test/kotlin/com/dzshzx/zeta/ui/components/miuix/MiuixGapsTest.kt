@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -111,22 +110,6 @@ class MiuixGapsTest : ComposeUiTest() {
         assertTrue(
             "Miuix 的 GlassShape.createOutline 已经输出连续曲率 Path：评估删掉本地 ContinuousRoundedShape 外描边补丁",
             outline is Outline.Rounded,
-        )
-    }
-
-    /**
-     * 补丁在 `ButtonBar.kt`（`GlassBarButton`）：上游 `GlassDialogButton` 仍使用固定曲率的 `RoundedCornerShape`。
-     */
-    @Test
-    fun glassDialogButtonStillUsesFixedRoundedCornerShape() {
-        val usesFixedShape =
-            Class.forName("top.yukonga.miuix.kmp.glass.GlassDialogButtonKt").declaredMethods.any {
-                method ->
-                method.parameterTypes.any { it == RoundedCornerShape::class.java }
-            }
-        assertTrue(
-            "Miuix 的 GlassDialogButton 已经切到连续曲率：可评估恢复直接调用 GlassDialogButton",
-            usesFixedShape,
         )
     }
 }

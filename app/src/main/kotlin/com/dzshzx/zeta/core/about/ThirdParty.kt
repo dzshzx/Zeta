@@ -365,7 +365,7 @@ internal object ThirdParty {
                 ),
                 Component(
                     name = Strings.thirdPartyGoStd(),
-                    version = "1.27.4",
+                    version = "1.27.5",
                     license = "BSD-3-Clause",
                     url = "https://go.dev/",
                     copyright = listOf("Copyright 2009 The Go Authors."),
