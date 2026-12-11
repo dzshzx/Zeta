@@ -2,6 +2,7 @@ package agybridge
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1016,5 +1017,91 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 				t.Fatalf("session/fork 失败不应残留空会话目录：%v", entries)
 			}
 		})
+	}
+}
+
+// TestStepInjectDropsForkAnchorFromBeforeHandoff 验证单步插话交棒后，整轮结果挂在插话那条用户消息上，
+// 分叉锚点只能取插话之后的消息号；插话后没有新消息号时不得沿用交棒前那一步。
+func TestStepInjectDropsForkAnchorFromBeforeHandoff(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		p2MsgID string
+		want    string
+	}{
+		{name: "插话后没有新消息号", p2MsgID: "", want: ""},
+		{name: "插话后有新消息号", p2MsgID: "step-5", want: "step-5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := startInProcBridge(t, testQueueSID)
+			h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "先讲一段"}})
+			p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+			h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+				"sessionUpdate": "agent_message_chunk",
+				"messageId":     "step-3",
+				"content":       map[string]any{"type": "text", "text": "第一步"},
+			}))
+			h.waitOut("P1 text", func(ev map[string]any) bool {
+				b, _ := json.Marshal(ev)
+				return ev["type"] == "stream_event" && strings.Contains(string(b), `"第一步"`)
+			})
+
+			h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "换个方向"}})
+			p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
+				return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+			})
+			h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+			h.waitOut("u-2 started", func(ev map[string]any) bool {
+				return ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started"
+			})
+			if tc.p2MsgID != "" {
+				h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+					"sessionUpdate": "agent_message_chunk",
+					"messageId":     tc.p2MsgID,
+					"content":       map[string]any{"type": "text", "text": "第二步"},
+				}))
+			}
+			h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+			res := h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+			if got, _ := res["fork_message_id"].(string); got != tc.want {
+				t.Fatalf("result.fork_message_id = %q，期望 %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestForkAnchorFallsBackToNewTranscriptStep 验证流里没带消息号时，按磁盘记录里新增的最大步号补分叉锚点；
+// 记录没有新步号时不重复挂上一轮已报过的那一步。
+func TestForkAnchorFallsBackToNewTranscriptStep(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	agyDir := t.TempDir()
+	h.b.RunOnLoop(func() { h.b.agyDir = agyDir })
+	tp := agystore.TranscriptPath(agyDir, testQueueSID)
+	if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSteps := func(maxStep int) {
+		var lines []string
+		for i := 0; i <= maxStep; i++ {
+			lines = append(lines, fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"}`, i))
+		}
+		if err := os.WriteFile(tp, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := func(uuid string) string {
+		h.sendStdin(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": uuid}})
+		req := h.waitACP(uuid+" session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+		res := h.waitOut(uuid+" result", func(ev map[string]any) bool { return ev["type"] == "result" })
+		got, _ := res["fork_message_id"].(string)
+		return got
+	}
+
+	writeSteps(7)
+	if got := turn("u-1"); got != "step-7" {
+		t.Fatalf("第一轮 fork_message_id = %q，期望按磁盘记录补成 step-7", got)
+	}
+	if got := turn("u-2"); got != "" {
+		t.Fatalf("记录没有新步号时 fork_message_id = %q，期望为空", got)
 	}
 }
