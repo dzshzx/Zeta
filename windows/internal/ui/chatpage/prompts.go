@@ -165,8 +165,9 @@ func (a *Page) answer(p *chatPane, pr prompt.Prompt, reply prompt.Reply) {
 	})
 }
 
-// detailBlock 是对话框里一段等宽的原文（命令、参数、预览，同手机版 DetailBlock）：淡灰底、12 的平滑圆角，太长时在框里滚动。
-func detailBlock(c *ui.Context, text string) {
+// detailBlock 是对话框里一段等宽的原文（命令、参数、预览，同手机版 MonoBlock）：淡灰底、12 的平滑圆角，
+// 太长时在框里滚动；wrapLines 跟随全局折行设置，关闭时改为横竖双向滚动。
+func detailBlock(c *ui.Context, text string, wrapLines bool) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -175,9 +176,18 @@ func detailBlock(c *ui.Context, text string) {
 	}
 	k := widget.Of(c)
 	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
-		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(ui.Scroll(c)).FillWidth().MaxHeight(260).Selectable()
+		var sc ui.Element
+		if wrapLines {
+			sc = ui.Scroll(c.Key("detail-wrap"))
+		} else {
+			sc = ui.ScrollBoth(c.Key("detail-nowrap"))
+		}
+		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(sc).FillWidth().MaxHeight(260).Selectable()
 		box.Children(func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Secondary).Padding(10, 12)
+			el := ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Secondary).Padding(10, 12)
+			if !wrapLines {
+				el.NoWrap()
+			}
 		})
 	})
 }
@@ -219,7 +229,7 @@ func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ts *toolPr
 	}
 	f := &p.form
 	widget.Panel(c, locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
-		detailBlock(c, detail)
+		detailBlock(c, detail, a.wrapLines())
 		if len(pr.SuggestionLines) > 0 {
 			widget.Choice(c, locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, ts.remember).
 				OnClick(func() { ts.remember = !ts.remember })
@@ -248,16 +258,35 @@ var (
 	planTheme    markdown.Theme
 	planCtx      *ui.Context
 	planOpenConv func(string)
+	planGetWrap  func() bool
+	planSetWrap  func(bool)
 )
 
-func stylePlan(c *ui.Context, openConv func(string)) {
+func stylePlan(c *ui.Context, openConv func(string), getWrap func() bool, setWrap func(bool)) {
 	planCtx = c
 	planOpenConv = openConv
+	planGetWrap = getWrap
+	planSetWrap = setWrap
 	planTheme = widget.MarkdownBaseTheme(c, widget.SizeBodyS)
 	for i := range planTheme.Headings {
 		planTheme.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: widget.SemiBold, Top: 0.6, Bottom: 0.3}
 	}
 	planMarkdown.Theme = &planTheme
+	if getWrap != nil {
+		planMarkdown.WrapCode = getWrap()
+	}
+	if planMarkdown.CodeBlock == nil {
+		planMarkdown.CodeBlock = chatview.CodeBlockHandler(&planMarkdown, func() bool {
+			if planGetWrap != nil {
+				return planGetWrap()
+			}
+			return true
+		}, func(on bool) {
+			if planSetWrap != nil {
+				planSetWrap(on)
+			}
+		})
+	}
 	if planMarkdown.OnLink == nil {
 		docLink := chatview.DocumentLinkHandler(&planMarkdown, &planCtx)
 		planMarkdown.OnLink = func(raw string) {
@@ -286,7 +315,7 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPr
 	f := &p.form
 	widget.Panel(c, locales.PromptPlanTitle(), "", 520, func() {
 		ui.Box(c).FillWidth().Padding(4, widget.DialogPadding).Children(func() {
-			stylePlan(c, func(id string) { a.openConversationLink(p, id) })
+			stylePlan(c, func(id string) { a.openConversationLink(p, id) }, a.wrapLines, a.setWrapLines)
 			markdown.View(c, planText, &planMarkdown).FillWidth()
 		})
 		for _, m := range []struct{ value, label string }{{"acceptEdits", locales.PromptPlanAcceptEdits()}, {"default", locales.PromptPlanAskEach()}} {
@@ -318,7 +347,7 @@ func (a *Page) peerHoldCard(c *ui.Context, p *chatPane, pr prompt.Prompt, hs *pe
 	}
 	f := &p.form
 	widget.Panel(c, locales.PromptPeerHoldTitle(), strings.Join(summary, "\n"), 460, func() {
-		detailBlock(c, pr.PeerPreview)
+		detailBlock(c, pr.PeerPreview, a.wrapLines())
 		if pr.PeerCanAlways {
 			widget.Choice(c, locales.PromptPeerHoldAlways(), "", widget.MarkCheck, hs.always).
 				OnClick(func() { hs.always = !hs.always })

@@ -13560,6 +13560,13 @@ object Strings {
     fun settingsHomeAutoLoadImages(): String = catalog.say("settingsHomeAutoLoadImages")
 
     /**
+     * 「代码与文本框自动折行」
+     *
+     * 设置首页的开关：代码块、改动对比、命令输出与文本页是否按宽度自动折行，关着时横向滚动。
+     */
+    fun settingsHomeWrapLines(): String = catalog.say("settingsHomeWrapLines")
+
+    /**
      * 「自动朗读回答」
      *
      * 设置首页的开关：一轮回答完了用系统朗读引擎念出来。

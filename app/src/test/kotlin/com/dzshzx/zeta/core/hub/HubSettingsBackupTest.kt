@@ -125,6 +125,7 @@ class HubSettingsBackupTest {
         // 1. 修改归属中枢的设置与排序：写入 files/hub/zeta.json，不写进 zeta.xml（dark 除外，仅单向首帧缓存）
         deviceSettings.setDarkTheme(true)
         deviceSettings.setAutoLoadRemoteImages(true)
+        deviceSettings.setWrapLines(false)
         deviceSettings.setAutoUpdateCheck(false)
         deviceSettings.setUpdateCheckedAt(1_795_000_300_000L)
         deviceSettings.setUpdateNotified(905)
@@ -161,6 +162,7 @@ class HubSettingsBackupTest {
 
         deviceSettings.setDarkTheme(null)
         deviceSettings.setAutoLoadRemoteImages(false)
+        deviceSettings.setWrapLines(true)
         deviceSettings.setAutoUpdateCheck(true)
         deviceSettings.setLocalClaude(
             Backends.LOCAL,
@@ -181,6 +183,7 @@ class HubSettingsBackupTest {
             listOf(
                 "dark",
                 "autoLoadRemoteImages",
+                "wrapLines",
                 "autoUpdateCheck",
                 "autoCompact",
                 "autoCompactPercent",
@@ -204,6 +207,7 @@ class HubSettingsBackupTest {
         assertEquals(true, prefsAfter.dark)
         assertEquals(true, runtime.settings.darkThemeCache)
         assertTrue(prefsAfter.autoLoadRemoteImages)
+        assertFalse(prefsAfter.wrapLines)
         assertFalse(prefsAfter.autoUpdateCheck)
         val claudeAfter = runtime.bridge.config.readLocalClaude(Backends.LOCAL)!!
         assertFalse(claudeAfter.autoCompact)

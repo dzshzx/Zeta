@@ -89,6 +89,9 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	if got := s.BusySendMode(); got != settings.BusySendAfterStep {
 		t.Errorf("busySendMode（v0.7.35 未设时默认）：%q，要 %q", got, settings.BusySendAfterStep)
 	}
+	if !s.WrapLines() {
+		t.Errorf("wrapLines（v0.7.35 未设时默认）：false，要 true")
+	}
 	checkDrafts(t, hub)
 }
 

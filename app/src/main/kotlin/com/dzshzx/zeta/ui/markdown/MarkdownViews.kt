@@ -29,7 +29,7 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 已经写完的内容。解析在后台做，静态缓存命中时第一帧就是最终排版；没命中时先用正文样式显示原文占位， 解析完换成排版结果。内容或主题变了，新结果就绪前继续显示上一份排版。 [findItem]
- * 是这段内容属于哪条消息（给了才能被页面内查找高亮），[wrapCode] 是代码块默认是否自动折行。
+ * 是这段内容属于哪条消息（给了才能被页面内查找高亮）。
  */
 @Composable
 fun StaticMarkdown(
@@ -37,7 +37,6 @@ fun StaticMarkdown(
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
     findItem: String? = null,
-    wrapCode: Boolean = false,
 ) {
     val style = rememberMarkdownStyle(tone)
     val document = rememberStaticDocument(content, style.inline)
@@ -45,7 +44,7 @@ fun StaticMarkdown(
         Text(text = content, modifier = modifier, style = style.body)
         return
     }
-    val scope = remember(style, wrapCode) { MarkdownScope(style, null, wrapCode) }
+    val scope = remember(style) { MarkdownScope(style, null) }
     ProvideMarkdownLinks {
         CompositionLocalProvider(LocalFindItem provides findItem) {
             MarkdownBlocks(document.blocks, scope, modifier)
@@ -60,12 +59,11 @@ fun LazyStaticMarkdown(
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
-    wrapCode: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val style = rememberMarkdownStyle(tone)
     val document = rememberStaticDocument(content, style.inline) ?: return
-    val scope = remember(style, wrapCode) { MarkdownScope(style, null, wrapCode) }
+    val scope = remember(style) { MarkdownScope(style, null) }
     val entries = remember(document, style) { lazyEntries(document, style) }
     ProvideMarkdownLinks {
         CompositionLocalProvider(LocalFindItem provides null) {
@@ -132,7 +130,7 @@ fun StreamingMarkdown(
     }
     val scope =
         remember(style, reveal) {
-            MarkdownScope(style, reveal, wrapCode = false)
+            MarkdownScope(style, reveal)
         }
     ProvideMarkdownLinks {
         MarkdownBlocks(snapshot.document.blocks, scope, modifier, layered = reveal != null)

@@ -248,6 +248,24 @@ func TestAutoLoadRemoteImagesKey(t *testing.T) {
 	}
 }
 
+// 代码与文本框自动折行：键 wrapLines（布尔），没设过是开着，关了能重新读取。
+func TestWrapLinesKey(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Load(dir)
+	if !s.WrapLines() {
+		t.Fatal("没设过应该是开着")
+	}
+	if err := s.SetWrapLines(false); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(readRaw(t, dir)["wrapLines"]); got != `{"t":"b","v":false}` {
+		t.Fatalf("写出来的：%s", got)
+	}
+	if again, _ := Load(dir); again.WrapLines() {
+		t.Fatal("重新读回来不对")
+	}
+}
+
 // 半透明：桌面版自己的键 desktopTranslucent（布尔），没设过是开着，关了能重新读取。
 func TestTranslucentKey(t *testing.T) {
 	dir := t.TempDir()

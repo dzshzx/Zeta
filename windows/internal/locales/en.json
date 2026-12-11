@@ -603,6 +603,8 @@
   "settingsChat": "Conversations",
   "settingsAutoLoadImages": "Load web images automatically",
   "settingsAutoLoadImagesSummary": "When off, web images in replies show “Load image” first and are fetched only when you click it. Fetching an image reveals this computer's IP address to the site that hosts it.",
+  "settingsWrapLines": "Wrap long lines",
+  "settingsWrapLinesSummary": "When on, code blocks, diffs, command output, and text views wrap to the container width; when off, they scroll horizontally.",
   "layoutShowSidebar": "Show sidebar (Ctrl+B)",
   "layoutNewChat": "New conversation (Ctrl+N)",
   "shortcutsTitle": "Keyboard shortcuts",

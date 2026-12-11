@@ -368,6 +368,7 @@ internal fun backupSnapshot(
     val dark = if (prefs != null) prefs.dark else deviceSettings.darkTheme
     if (dark != null) out["dark"] = dark
     out["autoLoadRemoteImages"] = prefs?.autoLoadRemoteImages ?: deviceSettings.autoLoadRemoteImages
+    out["wrapLines"] = prefs?.wrapLines ?: deviceSettings.wrapLines
     out["busySendMode"] = prefs?.busySendMode ?: deviceSettings.busySendMode
     out["autoUpdateCheck"] = prefs?.autoUpdateCheck ?: deviceSettings.autoUpdateCheck
 
@@ -575,10 +576,9 @@ private val HUB_CLAUDE_KEYS = setOf("autoCompact", "autoCompactPercent", "autoTi
 /** 写中枢的各步，按先后排。 */
 private val HUB_STEPS =
     listOf(
-        HubStep(setOf("dark", "autoLoadRemoteImages", "busySendMode", "autoUpdateCheck")) {
-            _,
-            bridge,
-            writes ->
+        HubStep(
+            setOf("dark", "autoLoadRemoteImages", "wrapLines", "busySendMode", "autoUpdateCheck"),
+        ) { _, bridge, writes ->
             restoreHubPrefs(bridge, writes)
         },
         HubStep(HUB_CLAUDE_KEYS) { _, bridge, writes -> restoreHubClaude(bridge, writes) },
@@ -620,6 +620,7 @@ private fun hubPrefsPatch(writes: Map<String, Any?>) =
         darkSet = "dark" in writes,
         dark = writes["dark"] as? Boolean,
         autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
+        wrapLines = writes["wrapLines"] as? Boolean,
         busySendMode = writes["busySendMode"] as? String,
         autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
     )

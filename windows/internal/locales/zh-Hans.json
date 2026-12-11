@@ -3465,6 +3465,14 @@
   "@settingsAutoLoadImagesSummary": {
     "description": "自动加载网络图片开关下面的说明。「加载图片」是聊天里图片位置上的按钮。"
   },
+  "settingsWrapLines": "代码与文本框自动折行",
+  "@settingsWrapLines": {
+    "description": "设置「常规」对话一组的开关：全局控制代码块、改动对比、命令输出与文本页是否自动折行。"
+  },
+  "settingsWrapLinesSummary": "开启时，代码块、改动对比、命令输出与文本页按宽度自动折行；关闭时改为横向滚动",
+  "@settingsWrapLinesSummary": {
+    "description": "代码与文本框自动折行开关下面的说明。"
+  },
   "layoutShowSidebar": "展开侧栏 (Ctrl+B)",
   "@layoutShowSidebar": {
     "description": "侧栏收起时左上角浮着的按钮（读屏名字和悬停提示）。"

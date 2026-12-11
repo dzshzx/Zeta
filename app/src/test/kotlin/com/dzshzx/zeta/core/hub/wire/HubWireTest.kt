@@ -281,11 +281,12 @@ class HubWireTest {
         val decodedPrefs =
             HubConfigDecoder.decodePrefs(
                 HubWireJson.parseObject(
-                    """{"dark":null,"auto_load_remote_images":true,"auto_update_check":false,"update_checked_at":42,"update_notified":3}""",
+                    """{"dark":null,"auto_load_remote_images":true,"wrap_lines":false,"auto_update_check":false,"update_checked_at":42,"update_notified":3}""",
                 ),
             )
         assertNull(decodedPrefs.dark)
         assertTrue(decodedPrefs.autoLoadRemoteImages)
+        assertFalse(decodedPrefs.wrapLines)
         assertFalse(decodedPrefs.autoUpdateCheck)
         assertEquals(42L, decodedPrefs.updateCheckedAt)
         assertEquals(3, decodedPrefs.updateNotified)

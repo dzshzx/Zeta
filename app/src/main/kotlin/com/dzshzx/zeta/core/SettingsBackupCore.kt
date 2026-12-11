@@ -105,6 +105,7 @@ object SettingsBackupCore {
         setOf(
             "dark",
             "autoLoadRemoteImages",
+            "wrapLines",
             "busySendMode",
             "autoTitle",
             "autoCompact",
@@ -175,6 +176,7 @@ object SettingsBackupCore {
             ),
             boolSpec("keepScreenOn", default = true),
             boolSpec("autoLoadRemoteImages", default = false),
+            boolSpec("wrapLines", default = true),
             BackupKeySpec(
                 key = "busySendMode",
                 read = { prefs ->

@@ -294,6 +294,15 @@ private fun SettingsHome(
                         onCheckedChange = { deviceSettings.setAutoLoadRemoteImages(it) },
                     )
                 }
+                item {
+                    // 全局控制代码块、改动对比、命令输出与文本页是否自动折行
+                    SwitchPreference(
+                        title = Strings.settingsHomeWrapLines(),
+                        startAction = { SettingsIcon(ZetaIcons.WrapText) },
+                        checked = deviceSettings.wrapLines,
+                        onCheckedChange = { deviceSettings.setWrapLines(it) },
+                    )
+                }
                 item { BusySendModeRow(deviceSettings) }
                 item {
                     // 一轮回答完了用系统的朗读引擎念出来，锁屏也接着读

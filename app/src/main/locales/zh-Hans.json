@@ -10196,6 +10196,10 @@
   "@settingsHomeAutoLoadImages": {
     "description": "设置首页的开关：回答里的网络图片自动取来显示，关着时点一下才取。"
   },
+  "settingsHomeWrapLines": "代码与文本框自动折行",
+  "@settingsHomeWrapLines": {
+    "description": "设置首页的开关：代码块、改动对比、命令输出与文本页是否按宽度自动折行，关着时横向滚动。"
+  },
   "settingsHomeAutoRead": "自动朗读回答",
   "@settingsHomeAutoRead": {
     "description": "设置首页的开关：一轮回答完了用系统朗读引擎念出来。"

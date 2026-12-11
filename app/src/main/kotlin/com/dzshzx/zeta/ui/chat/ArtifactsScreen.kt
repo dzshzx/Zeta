@@ -42,7 +42,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +71,8 @@ import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalSetWrapLines
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
@@ -596,10 +597,8 @@ internal fun ArtifactDocumentPage(
         }
     val ready = state as? DocumentState.Ready
     val docPath = item.path.ifEmpty { ready?.content?.path.orEmpty() }
-    var wrapLines by
-        rememberSaveable(item.name, item.kind) {
-            mutableStateOf(item.kind != ArtifactKind.MARKDOWN)
-        }
+    val wrapLines = LocalWrapLines.current
+    val setWrapLines = LocalSetWrapLines.current
     val listState = rememberLazyListState()
     val verticalScrollState = rememberScrollState()
     val horizontalScrollState = rememberScrollState()
@@ -644,7 +643,7 @@ internal fun ArtifactDocumentPage(
                 content = ready?.content?.content,
                 docPath = docPath,
                 wrapLines = wrapLines,
-                onToggleWrap = { wrapLines = !wrapLines },
+                onToggleWrap = { setWrapLines(!wrapLines) },
             )
         },
     ) { scope ->
@@ -705,7 +704,6 @@ private fun ArtifactDocumentBody(
             tone = MarkdownTone.Answer,
             modifier = Modifier.miuixPageScroll().invalidateBackdropOnLayoutChange(listState),
             contentPadding = padding,
-            wrapCode = wrapLines,
             listState = listState,
         )
         return

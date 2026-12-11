@@ -1,10 +1,13 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,7 +21,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -41,13 +46,21 @@ fun LazyListScope.textBlock(
     mono: Boolean = false,
     chunked: Boolean = false,
     collapsible: Boolean = false,
+    horizontalScroll: ScrollState? = null,
 ) {
     if (!chunked) {
         item(key = key) {
             PreferenceGroup(title = title) {
                 item {
-                    if (collapsible) CollapsibleText(text, mono)
-                    else BlockText(text, mono, first = true, last = true)
+                    if (collapsible) CollapsibleText(text, mono, horizontalScroll)
+                    else
+                        BlockText(
+                            text,
+                            mono,
+                            first = true,
+                            last = true,
+                            horizontalScroll = horizontalScroll,
+                        )
                 }
             }
         }
@@ -57,14 +70,20 @@ fun LazyListScope.textBlock(
     // 几段连成一张卡片，中间不留缝
     cardListGroup(key = key, title = title) {
         items(parts, key = { index, _ -> index }) { index, part ->
-            BlockText(part, mono, first = index == 0, last = index == parts.lastIndex)
+            BlockText(
+                part,
+                mono,
+                first = index == 0,
+                last = index == parts.lastIndex,
+                horizontalScroll = horizontalScroll,
+            )
         }
     }
 }
 
 /** 收起时只露 [CollapsedLines] 行；真的放不下（或已经展开）时下面才有展开、收起那一行。 */
 @Composable
-private fun CollapsibleText(text: String, mono: Boolean) {
+private fun CollapsibleText(text: String, mono: Boolean, horizontalScroll: ScrollState?) {
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var overflows by remember(text) { mutableStateOf(false) }
     val toggle = overflows || expanded
@@ -76,6 +95,7 @@ private fun CollapsibleText(text: String, mono: Boolean) {
             last = !toggle,
             maxLines = if (expanded) Int.MAX_VALUE else CollapsedLines,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+            horizontalScroll = horizontalScroll,
         )
         if (toggle) {
             FoldToggleRow(
@@ -89,7 +109,7 @@ private fun CollapsibleText(text: String, mono: Boolean) {
     }
 }
 
-/** 卡片里的一段文字：左右 16，只在整张卡片的头尾留 12。 */
+/** 卡片里的一段文字：左右 16，只在整张卡片的头尾留 12。等宽块（[mono]）跟随全局设置 [LocalWrapLines]，关着时在卡片内横向滚动。 */
 @Composable
 private fun BlockText(
     text: String,
@@ -98,29 +118,49 @@ private fun BlockText(
     last: Boolean,
     maxLines: Int = Int.MAX_VALUE,
     onTextLayout: (TextLayoutResult) -> Unit = {},
+    horizontalScroll: ScrollState? = null,
 ) {
-    SelectionContainer {
-        Text(
-            text = text,
-            style =
-                if (mono) {
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontFamily = MonoFont,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                    )
-                } else {
-                    MiuixTheme.textStyles.body2.copy(lineHeight = 21.sp)
-                },
-            color = MiuixTheme.colorScheme.onBackground,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = onTextLayout,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = if (first) 12.dp else 0.dp, bottom = if (last) 12.dp else 0.dp),
-        )
+    val wrap = !mono || LocalWrapLines.current
+    val style =
+        if (mono) {
+            MiuixTheme.textStyles.footnote1.copy(
+                fontFamily = MonoFont,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+        } else {
+            MiuixTheme.textStyles.body2.copy(lineHeight = 21.sp)
+        }
+    val paddingModifier =
+        Modifier.padding(horizontal = 16.dp)
+            .padding(top = if (first) 12.dp else 0.dp, bottom = if (last) 12.dp else 0.dp)
+    if (wrap) {
+        SelectionContainer {
+            Text(
+                text = text,
+                style = style,
+                color = MiuixTheme.colorScheme.onBackground,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = onTextLayout,
+                modifier = Modifier.fillMaxWidth().then(paddingModifier),
+            )
+        }
+        return
+    }
+    val scroll = horizontalScroll ?: rememberScrollState()
+    Box(Modifier.fillMaxWidth().horizontalScrollOnOverflow(scroll)) {
+        SelectionContainer {
+            Text(
+                text = text,
+                style = style,
+                color = MiuixTheme.colorScheme.onBackground,
+                softWrap = false,
+                maxLines = maxLines,
+                onTextLayout = onTextLayout,
+                modifier = paddingModifier,
+            )
+        }
     }
 }
 

@@ -104,6 +104,7 @@ internal object SettingsBackup {
                 },
             "keepScreenOn" to boolPresentation(Strings::settingsBackupKeepScreenOn),
             "autoLoadRemoteImages" to boolPresentation(Strings::settingsHomeAutoLoadImages),
+            "wrapLines" to boolPresentation(Strings::settingsHomeWrapLines),
             "busySendMode" to
                 Presentation(Strings::settingsHomeBusySendMode) { v ->
                     when (BusySendModes.normalize(v.text())) {

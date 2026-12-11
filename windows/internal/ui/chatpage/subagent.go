@@ -40,6 +40,8 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v.list.LoadToolDetail = a.hub.ToolDetailLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
+	v.list.WrapLines = p.list.WrapLines
+	v.list.SetWrapLines = p.list.SetWrapLines
 	v.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
 	v.list.OpenConversation = p.list.OpenConversation
 	v.list.OpenImages = func(list []items.Image, index int) { a.openImages(v.list, list, index) }
@@ -174,7 +176,7 @@ func (a *Page) subagentHead(c *ui.Context, p *chatPane, v *subagentView, s chat.
 	meta.Description = cmp.Or(meta.Description, locales.SubagentTitle())
 	a.subagentSummary(c, p, s, meta, task)
 	if s.Error != "" {
-		textBlock(c, locales.TasksError(), s.Error, false)
+		textBlock(c, locales.TasksError(), s.Error, false, true)
 	}
 	if s.Prompt != "" {
 		promptBlock(c, v, s.Prompt)

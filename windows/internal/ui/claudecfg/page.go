@@ -32,6 +32,9 @@ type Options struct {
 	OnCLIChanged   func()       // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
 	// Describe 是这台设备上工具 name 的描述（hub.Hub 的 Harness，叫法是源语言），每次用时调，那台的核心换了描述也跟着变
 	Describe func(name string) sessionproto.HarnessInfo
+	// WrapLines / SetWrapLines：全局控制文档预览代码块与纯文本编辑框的自动折行开关；未提供时回退默认开启。
+	WrapLines    func() bool
+	SetWrapLines func(bool)
 }
 
 // Model 是默认模型下拉的一项，直接复用 hub/chat.ModelChoice，消除与中枢之间的重复结构拷贝。
@@ -160,9 +163,10 @@ type stackEntry struct {
 
 // Page 是一台设备上的这部分界面的状态。
 type Page struct {
-	opts  Options
-	scope *async.Scope // 页面级作用域：承载已提交的写/删操作，不随子页关闭取消
-	stack []stackEntry // 点进去的子页，最后一个在显示
+	opts         Options
+	scope        *async.Scope // 页面级作用域：承载已提交的写/删操作，不随子页关闭取消
+	stack        []stackEntry // 点进去的子页，最后一个在显示
+	wrapFallback bool
 
 	defaults       *coreapi.Defaults
 	defaultsErr    string
@@ -201,13 +205,27 @@ func New(opts Options) *Page {
 	if opts.OpenZip == nil {
 		opts.OpenZip = openZipDialog
 	}
-	p := &Page{opts: opts}
+	p := &Page{opts: opts, wrapFallback: true}
 	p.scope = async.NewScope(async.FromRunPost(
 		func(fn func()) { p.opts.Run(fn) },
 		func(fn func()) { p.opts.Post(fn) },
 	))
 	p.defaultsSlot = p.scope.Slot()
 	return p
+}
+
+func (p *Page) wrapLines() bool {
+	if p.opts.WrapLines != nil {
+		return p.opts.WrapLines()
+	}
+	return p.wrapFallback
+}
+
+func (p *Page) setWrapLines(on bool) {
+	p.wrapFallback = on
+	if p.opts.SetWrapLines != nil {
+		p.opts.SetWrapLines(on)
+	}
 }
 
 // Load 读这种工具的新对话默认（可能在那边的终端里改过）和 CLI 版本（设备首页的工具列表读过就不再读）：打开工具页时调。

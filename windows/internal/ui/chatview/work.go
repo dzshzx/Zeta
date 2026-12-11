@@ -465,8 +465,16 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 		return
 	}
 	k := widget.Of(c)
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Box(c)).FillWidth().Padding(8, 10).Selectable().Children(func() {
-		ui.Text(c, detail).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).FillWidth()
+	if ch.wrapLines() {
+		widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Box(c)).FillWidth().Padding(8, 10).Selectable().Children(func() {
+			ui.Text(c, detail).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).FillWidth()
+		})
+		return
+	}
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.ScrollHorizontal(c.Key("step-detail"))).FillWidth().Selectable().Children(func() {
+		ui.Box(c).Padding(8, 10).Children(func() {
+			ui.Text(c, detail).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).NoWrap()
+		})
 	})
 }
 

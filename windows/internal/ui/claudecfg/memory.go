@@ -254,27 +254,28 @@ type document struct {
 }
 
 type documentState struct {
-	doc             document
-	loading         bool
-	saved           string // 读到或存下的内容
-	sha             string // 写回时比对的版本；原来不存在时是空串
-	draft           string
-	saving          bool
-	conflict        bool // 正问着：文件在编辑期间被改过了，覆盖不覆盖
-	leaving         bool // 正问着：放弃未保存的更改吗
-	deleting        bool
-	preview         bool // 在看排好的样子（预览），不是在编辑；有内容的打开时先预览
-	wrapPreviewCode bool // 预览模式：代码块是否自动折行（默认 false）
-	noWrapEdit      bool // 编辑模式：输入框是否关闭折行（默认 false，即默认折行）
-	copiedAt        time.Time
-	md              *chatview.Document
-	scope           *async.Scope // 这次打开的作用域：离开再打开就换一个新的
-	readSlot        *async.Slot
+	doc      document
+	loading  bool
+	saved    string // 读到或存下的内容
+	sha      string // 写回时比对的版本；原来不存在时是空串
+	draft    string
+	saving   bool
+	conflict bool // 正问着：文件在编辑期间被改过了，覆盖不覆盖
+	leaving  bool // 正问着：放弃未保存的更改吗
+	deleting bool
+	preview  bool // 在看排好的样子（预览），不是在编辑；有内容的打开时先预览
+	copiedAt time.Time
+	md       *chatview.Document
+	scope    *async.Scope // 这次打开的作用域：离开再打开就换一个新的
+	readSlot *async.Slot
 }
 
 func (p *Page) openDocument(d document) {
 	sc := p.push(viewDocument)
-	p.doc = documentState{doc: d, loading: true, md: chatview.NewDocument(), scope: sc, readSlot: sc.Slot()}
+	md := chatview.NewDocument()
+	md.WrapLines = p.wrapLines
+	md.SetWrapLines = p.setWrapLines
+	p.doc = documentState{doc: d, loading: true, md: md, scope: sc, readSlot: sc.Slot()}
 	p.doc.readSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		got, err := p.opts.Core.ReadMemoryFile(ctx, d.path)
 		return func() {
@@ -355,7 +356,7 @@ func (p *Page) documentPage(c *ui.Context) {
 				editor := ui.TextAreaBase(c.Key("document"), &s.draft).Placeholder(s.doc.placeholder).Label(s.doc.file).
 					Disabled(s.saving).Grow(1).FillWidth().Padding(14, 16).FontSize(widget.SizeBodyL).LineHeight(1.55).
 					PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
-				if s.noWrapEdit {
+				if !p.wrapLines() {
 					editor.NoWrap()
 				}
 				widget.CardSurface(k).Paint(editor)
@@ -369,20 +370,13 @@ func (p *Page) documentPage(c *ui.Context) {
 
 func (p *Page) documentTitleActions(c *ui.Context) {
 	s := &p.doc
-	wrapped := !s.noWrapEdit
-	if s.preview {
-		wrapped = s.wrapPreviewCode
-	}
+	wrapped := p.wrapLines()
 	wrapLabel := locales.ChatWrapLines()
 	if wrapped {
 		wrapLabel = locales.ChatUnwrapLines()
 	}
 	if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Disabled(s.loading).Clicked() {
-		if s.preview {
-			s.wrapPreviewCode = !s.wrapPreviewCode
-		} else {
-			s.noWrapEdit = !s.noWrapEdit
-		}
+		p.setWrapLines(!wrapped)
 	}
 	widget.CopyIconButton(c, &s.copiedAt, locales.ChatCopyAll(), s.draft, !s.loading && s.draft != "")
 	if s.doc.deletable {
@@ -432,7 +426,7 @@ func (p *Page) documentPreview(c *ui.Context) {
 	box := ui.Scroll(c.Key("preview")).Grow(1).MinHeight(0).FillWidth()
 	widget.CardSurface(k).Paint(box)
 	box.Children(func() {
-		ui.Column(c).FillWidth().Padding(14, 16).Children(func() { s.md.ViewWithCodeWrap(c, body, s.wrapPreviewCode).FillWidth() })
+		ui.Column(c).FillWidth().Padding(14, 16).Children(func() { s.md.View(c, body).FillWidth() })
 	})
 }
 

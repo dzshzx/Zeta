@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +48,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalSettings
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -64,6 +67,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -538,9 +542,22 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         failed = loaded == null
     }
     val zone = ZoneId.systemDefault()
+    val wrapLines = LocalWrapLines.current
+    val setWrapLines = LocalSetWrapLines.current
+    val horizontalScroll = rememberScrollState()
     MiuixPage(
         title = if (file.kind == LogKind.Running) file.title.ifBlank { file.name } else file.name,
         onBack = onBack,
+        actions = {
+            IconActionButton(
+                icon = ZetaIcons.WrapText,
+                contentDescription =
+                    if (wrapLines) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
+                holdDownState = wrapLines,
+            ) {
+                setWrapLines(!wrapLines)
+            }
+        },
     ) {
         item(key = "info") {
             Column(
@@ -590,7 +607,14 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
             loaded == null -> item(key = "loading") { PreferenceGroup { item { LoadingRow() } } }
             loaded.isBlank() ->
                 item(key = "blank") { FooterHint(summary = Strings.diagFileEmpty()) }
-            else -> textBlock("log", loaded, mono = true, chunked = true)
+            else ->
+                textBlock(
+                    "log",
+                    loaded,
+                    mono = true,
+                    chunked = true,
+                    horizontalScroll = horizontalScroll,
+                )
         }
     }
 }

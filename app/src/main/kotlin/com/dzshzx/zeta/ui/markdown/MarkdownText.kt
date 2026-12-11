@@ -14,18 +14,17 @@ import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 画一份文档时一路往下传的东西：样式、逐字显现（流式回答才有，静态显示为 null）、代码块默认折行， 以及当前所在的引用深度和列表层级。 */
+/** 画一份文档时一路往下传的东西：样式、逐字显现（流式回答才有，静态显示为 null），以及当前所在的引用深度和列表层级。 */
 @Immutable
 internal class MarkdownScope(
     val style: MarkdownStyle,
     val reveal: RevealCoordinator?,
-    val wrapCode: Boolean,
     val quoteDepth: Int = 0,
     val listLevel: Int = 0,
 ) {
-    fun inQuote() = MarkdownScope(style, reveal, wrapCode, quoteDepth + 1, listLevel)
+    fun inQuote() = MarkdownScope(style, reveal, quoteDepth + 1, listLevel)
 
-    fun inList() = MarkdownScope(style, reveal, wrapCode, quoteDepth, listLevel + 1)
+    fun inList() = MarkdownScope(style, reveal, quoteDepth, listLevel + 1)
 }
 
 /**

@@ -98,6 +98,16 @@ func (a *Page) leavePane(p *chatPane) {
 	a.leaveDraft(p)
 }
 
+// wrapLines 读取全局代码与文本框自动折行开关。
+func (a *Page) wrapLines() bool { return a.hub.Settings().WrapLines() }
+
+// setWrapLines 写入全局代码与文本框自动折行开关。
+func (a *Page) setWrapLines(on bool) {
+	if err := a.hub.Settings().SetWrapLines(on); err != nil && a.shell != nil {
+		a.shell.Say(locales.CommonSaveFailed(), err.Error())
+	}
+}
+
 // Sync 在每一帧开头跟上中枢的对话：换了对话换一个新的窗格（开着的看大图一起关上）；取走协议层的变化，套给聊天列表；
 // 一轮结束而窗口不在前台时发通知；有撤回放回输入框的消息时取过来。
 func (a *Page) Sync() {
@@ -123,6 +133,8 @@ func (a *Page) Sync() {
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
 		p.list.Files = a.images
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages
+		p.list.WrapLines = a.wrapLines
+		p.list.SetWrapLines = a.setWrapLines
 		a.messageCallbacks(p)
 		a.pane, a.viewer = p, nil
 		a.enterDraft(p)

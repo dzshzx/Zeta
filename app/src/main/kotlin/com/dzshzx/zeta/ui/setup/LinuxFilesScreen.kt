@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.ChatImage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalSettings
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
@@ -199,6 +202,9 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
     }
 
     val shown = preview
+    val wrapLines = LocalWrapLines.current
+    val setWrapLines = LocalSetWrapLines.current
+    val previewHorizontalScroll = rememberScrollState()
     // 列表和预览共用一个页面骨架（顶栏标题随之变），列表状态分开记，从预览回来还在原来的位置
     MiuixPage(
         title = shown?.entry?.name ?: Strings.setupLinuxFilesTitle(),
@@ -218,6 +224,9 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
             } else {
                 PreviewMenu(
                     exportable = shown.entry.regular,
+                    showWrapToggle = content is LinuxPreview.Text,
+                    wrapLines = wrapLines,
+                    onToggleWrap = { setWrapLines(!wrapLines) },
                     onExport = { export(shown.path, shown.entry) },
                     onCopyPath = { copyLinuxPath(context, shown.path) },
                 )
@@ -230,6 +239,7 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
                 context = context,
                 shown = shown,
                 content = content,
+                horizontalScroll = previewHorizontalScroll,
                 onRetry = {
                     content = null
                     previewReload += 1
@@ -369,9 +379,16 @@ private fun BrowserActions(
     )
 }
 
-/** 预览时右上角的菜单：导出到手机（普通文件才有）、复制路径。 */
+/** 预览时右上角的菜单：导出到手机（普通文件才有）、复制路径、自动折行（文本预览时）。 */
 @Composable
-private fun PreviewMenu(exportable: Boolean, onExport: () -> Unit, onCopyPath: () -> Unit) {
+private fun PreviewMenu(
+    exportable: Boolean,
+    showWrapToggle: Boolean,
+    wrapLines: Boolean,
+    onToggleWrap: () -> Unit,
+    onExport: () -> Unit,
+    onCopyPath: () -> Unit,
+) {
     TopBarMoreMenu(
         listOf(
             MenuEntry(
@@ -389,6 +406,13 @@ private fun PreviewMenu(exportable: Boolean, onExport: () -> Unit, onCopyPath: (
                             MiuixSymbolIcons.Copy,
                             onCopyPath,
                         ),
+                        MenuItem(
+                                text = Strings.markdownWrapLines(),
+                                icon = ZetaIcons.WrapText,
+                                selected = wrapLines,
+                                onClick = onToggleWrap,
+                            )
+                            .takeIf { showWrapToggle },
                     ),
             ),
         ),
@@ -458,6 +482,7 @@ private fun LazyListScope.previewItems(
     context: Context,
     shown: Previewing,
     content: LinuxPreview?,
+    horizontalScroll: ScrollState,
     onRetry: () -> Unit,
 ) {
     item(key = "info") {
@@ -515,7 +540,13 @@ private fun LazyListScope.previewItems(
                 }
             if (content.text.isEmpty())
                 item(key = "blank") { FooterHint(Strings.setupLinuxFilesEmptyFile()) }
-            textBlock("text", content.text, mono = true, chunked = true)
+            textBlock(
+                "text",
+                content.text,
+                mono = true,
+                chunked = true,
+                horizontalScroll = horizontalScroll,
+            )
         }
     }
 }
