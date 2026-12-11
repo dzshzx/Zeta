@@ -121,10 +121,21 @@ var (
 	IconShieldBypass  = icon("shield-alert")
 )
 
-// gauges 是思考强度的表盘，按 steps、level 记着，画过的不再画。
+// 思考强度菜单里的 Ultracode 开关（同手机版 ZetaIcons.UltracodeOn、UltracodeOff）：开着是实心闪电，关着是同一道闪电的虚线轮廓。
+var (
+	IconUltracodeOn  = icon("ultracode-on")
+	IconUltracodeOff = icon("ultracode-off")
+)
+
+// gauges 是思考强度的表盘，按 steps、level、Ultracode 开没开记着，画过的不再画。
 var gauges struct {
 	sync.Mutex
-	m map[[2]int]*ui.SVG
+	m map[gaugeKey]*ui.SVG
+}
+
+type gaugeKey struct {
+	level, steps int
+	ultracode    bool
 }
 
 // 表盘与输入栏上下文圆环的尺寸（同 ZetaIcons）：roundOuter 是连线宽的外径，iconStroke 是默认线宽，都在 24 的画布里。
@@ -135,26 +146,30 @@ const (
 
 // Gauge 是思考强度的表盘（照搬 ZetaIcons.gauge）：240° 的仪表弧上 steps 格刻度，从左下（150°）经正上方到右下（30°），
 // 亮 level 格，指针指着最后亮的那格；level 为 0 是不知道档位，刻度全暗、指针朝上。圆心在画布正中，和外面的圆钮同心，
-// 连线宽的外径和上下文圆环一样大。
-func Gauge(level, steps int) *ui.SVG {
+// 连线宽的外径和上下文圆环一样大。ultracode 时表盘压在一道描边大闪电上，闪电只从表盘下方开口露出下半截。
+func Gauge(level, steps int, ultracode bool) *ui.SVG {
 	steps = max(steps, 1)
 	level = max(0, min(level, steps))
-	key := [2]int{level, steps}
+	key := gaugeKey{level, steps, ultracode}
 	gauges.Lock()
 	defer gauges.Unlock()
 	if g, ok := gauges.m[key]; ok {
 		return g
 	}
-	g := ui.MustParseSVG([]byte(gaugeSVG(level, steps)))
+	g := ui.MustParseSVG([]byte(gaugeSVG(level, steps, ultracode)))
 	if gauges.m == nil {
-		gauges.m = map[[2]int]*ui.SVG{}
+		gauges.m = map[gaugeKey]*ui.SVG{}
 	}
 	gauges.m[key] = g
 	return g
 }
 
 // gaugeSVG 是 Gauge 的 SVG 原文（level 已在 0 到 steps 之间）。
-func gaugeSVG(level, steps int) string {
+// ultracodeUnderGauge 是表盘下面那道大闪电露出来的下半截（同手机版 ZetaIcons 的 ULTRACODE_UNDER_GAUGE）：
+// 左上斜边、左折角、下尖、右斜边，上端截在表盘下方开口的上沿（y 14.4），和指针的轴心隔开。线宽 1.5，比刻度细一点。
+const ultracodeUnderGauge = `<path d="M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4" stroke-width="1.5"/>`
+
+func gaugeSVG(level, steps int, ultracode bool) string {
 	const cx, cy, r = 12.0, 12.0, (roundOuter - iconStroke) / 2
 	const span, first = 240.0, 150.0
 	polar := func(radius, deg float64) (float64, float64) {
@@ -165,6 +180,9 @@ func gaugeSVG(level, steps int) string {
 	gap := max(6.0*5/float64(steps), 6.8)
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round">`, iconStroke)
+	if ultracode {
+		b.WriteString(ultracodeUnderGauge)
+	}
 	for i := range steps {
 		start, end := first+float64(i)*step+gap, first+float64(i+1)*step-gap
 		x0, y0 := polar(r, start)

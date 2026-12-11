@@ -59,6 +59,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 思考强度按钮，对应 Eta 输入栏里的“思考 / 深度思考”。Claude Code 的思考由 effort 控制（自适应思考，强度越高想得越多），
  * 所以这里列的是它的档位。按钮上只有一个刻度表（[ZetaIcons.gauge]，格数就是档位数），亮几格是第几档；没指定时画 Claude Code
  * 实际生效的档位，统一单色绘制。档位名在读屏说明、长按提示和点开的单选菜单里。
+ *
+ * [ultracode] 不为 null 时菜单末尾另有一组 Ultracode 开关（同 Claude Code 终端把它放在思考强度里）：只有闪电图标和名字，不打勾，
+ * 开着是实心闪电、关着是虚线闪电；开着时按钮上的表盘压在一道描边大闪电上。
  */
 @Composable
 fun EffortChip(
@@ -67,25 +70,43 @@ fun EffortChip(
     enabled: Boolean = true,
     allowed: List<String>,
     onChange: (String?) -> Unit,
+    ultracode: Boolean? = null,
+    onUltracode: (Boolean) -> Unit = {},
 ) {
     val lang = UiLanguage.current
     val shownLevels = remember(allowed, lang) { filterEffortLevels(allowed) }
-    if (shownLevels.isEmpty()) return
+    if (shownLevels.isEmpty() && ultracode == null) return
     val choose by rememberUpdatedState(onChange)
+    val toggleUltracode by rememberUpdatedState(onUltracode)
     val defaultText =
         if (effort == null && applied != null)
             Strings.composerEffortDefaultApplied(effortLabel(applied).orEmpty())
         else Strings.composerEffortDefault()
     val entries =
-        remember(defaultText, effort, shownLevels, lang) {
-            effortMenuEntries(defaultText, effort, shownLevels) { choose(it) }
+        remember(defaultText, effort, shownLevels, ultracode, lang) {
+            effortMenuEntries(
+                defaultText,
+                effort,
+                shownLevels,
+                ultracode,
+                { toggleUltracode(it) },
+            ) {
+                choose(it)
+            }
         }
     // 第几档，从 1 数；不知道是哪档时为 0
     val active = effort ?: applied
     val level = shownLevels.indexOfFirst { it.first == active } + 1
-    val gauge = remember(level, shownLevels.size) { effortGauge(level, shownLevels.size) }
+    val ultracodeOn = ultracode == true
+    val gauge =
+        remember(level, shownLevels.size, ultracodeOn) {
+            effortGauge(level, shownLevels.size, ultracodeOn)
+        }
+    val levelText = effortLabel(effort) ?: defaultText
     BarMenuButton(
-        description = Strings.composerEffortDescription(effortLabel(effort) ?: defaultText),
+        description =
+            if (ultracodeOn) Strings.composerEffortDescriptionUltracode(levelText)
+            else Strings.composerEffortDescription(levelText),
         entries = entries,
         enabled = enabled,
     ) {
@@ -97,6 +118,8 @@ internal fun effortMenuEntries(
     defaultText: String,
     effort: String?,
     shownLevels: List<Pair<String, String>>,
+    ultracode: Boolean? = null,
+    onUltracode: (Boolean) -> Unit = {},
     onPick: (String?) -> Unit,
 ): List<MenuEntry> {
     val items = buildList {
@@ -114,17 +137,30 @@ internal fun effortMenuEntries(
             )
         }
     }
-    return listOf(MenuEntry(items = items))
+    val levels = MenuEntry(items = items)
+    if (ultracode == null) return listOf(levels)
+    val toggle =
+        MenuItem(
+            text = ULTRACODE,
+            icon = if (ultracode) ZetaIcons.UltracodeOn else ZetaIcons.UltracodeOff,
+            stateDescription =
+                if (ultracode) Strings.composerUltracodeOn() else Strings.composerUltracodeOff(),
+            onClick = { onUltracode(!ultracode) },
+        )
+    return listOf(levels, MenuEntry(items = listOf(toggle)))
 }
+
+/** Claude Code 的产品名，各语言都不翻译。 */
+private const val ULTRACODE = "Ultracode"
 
 private val EffortGaugeCache = ConcurrentHashMap<Long, ImageVector>()
 
-/** 思考强度的刻度表（按格数与档位缓存）：[steps] 格刻度，亮 [level] 格（0 是不知道档位）。 */
-fun effortGauge(level: Int, steps: Int): ImageVector {
+/** 思考强度的刻度表（按格数、档位与 Ultracode 缓存）：[steps] 格刻度，亮 [level] 格（0 是不知道档位），[ultracode] 时压在闪电上。 */
+fun effortGauge(level: Int, steps: Int, ultracode: Boolean = false): ImageVector {
     val count = steps.coerceAtLeast(1)
     val clamped = level.coerceIn(0, count)
-    val key = (count.toLong() shl 32) or (clamped.toLong() and 0xffffffffL)
-    return EffortGaugeCache.computeIfAbsent(key) { ZetaIcons.gauge(clamped, count) }
+    val key = (count.toLong() shl 32) or (clamped.toLong() shl 1) or (if (ultracode) 1L else 0L)
+    return EffortGaugeCache.computeIfAbsent(key) { ZetaIcons.gauge(clamped, count, ultracode) }
 }
 
 /** 上下文用了多少的颜色，三档固定：够用是成功色，快满是警告色，马上要压缩或发不出去了是出错色。供用量弹窗里的进度条使用。 */

@@ -40,6 +40,8 @@ MODEL=claude-fake
 WINDOW=200000
 
 SESSION='' FORK='' MODE='' EFFORT=medium PHONE=''
+# 本进程的 Ultracode：apply_flag_settings 的 ultracode 改，get_settings 报（同 Claude Code 2.1.345，总是用得了）
+ULTRACODE=false
 PHONE_SERVER=zeta-phone-use
 PHONE_BIN=${FAKE_CLAUDE_PHONE_BIN:-${HOME:-/nonexistent}/.cache/${ZETA_NAME:-zeta-dev}/bin/zeta-phone-use}
 while [ $# -gt 0 ]; do
@@ -167,7 +169,8 @@ control() {
       out "$(reply "$rid" "{\"totalTokens\":$CTX,\"maxTokens\":$WINDOW,\"rawMaxTokens\":$WINDOW,\"percentage\":$((CTX * 100 / WINDOW)),\"model\":\"$MODEL\",\"categories\":[],\"memoryFiles\":[],\"mcpTools\":[],\"agents\":[],\"autoCompactThreshold\":$((WINDOW - 33000)),\"isAutoCompactEnabled\":true,\"apiUsage\":null}")"
       ;;
     get_settings)
-      out "$(reply "$rid" "$(jq -nc --arg m "$MODEL" --arg e "$EFFORT" '{effective: {}, sources: [], applied: {model: $m, effort: $e}}')")"
+      out "$(reply "$rid" "$(jq -nc --arg m "$MODEL" --arg e "$EFFORT" --argjson u "$ULTRACODE" \
+        '{effective: {}, sources: [], applied: {model: $m, effort: $e, ultracode: $u, ultracodeAvailable: true, ultracodeRequested: $u}}')")"
       ;;
     get_usage) out "$(refuse "$rid" "假 Claude 不查订阅额度")" ;;
     set_model)
@@ -189,6 +192,10 @@ control() {
     apply_flag_settings)
       value=$(jq -r '.request.settings.effortLevel // empty' <<<"$line")
       case $value in *[!A-Za-z]*) ;; ?*) EFFORT=$value ;; esac
+      case $(jq -r '.request.settings.ultracode | select(type == "boolean")' <<<"$line") in
+        true) ULTRACODE=true ;;
+        false) ULTRACODE=false ;;
+      esac
       out "$(ok "$rid")"
       ;;
     generate_session_title) out "$(reply "$rid" "$(jq -nc --arg t "${TITLE:-假 Claude 对话}" '{title: $t}')")" ;;

@@ -34,3 +34,7 @@
 - **`system/peer_message_hold`**：扣留时带 `state:"held"`、`hold_id`、`message_uuid`、`from`（`uds:...`）、`from_name`、`cause`、`can_deliver`、`always_scope`、`session_class`、`verified_pid`、`preview:{text,total_chars,other_blocks,is_whole}`；后续状态变化（如过期 `outcome:"expired"`）同 `hold_id` 再发一帧撤回。
 - **`decide_held_peer_message`**：发 `hold_id`、`decision`（`"deliver"` | `"drop"`）及可选 `always:{scope,made_in}`。
 - **跨会话与子代理区分**：会话记录里跨会话与子代理交回都是 `queued_command` + `origin.kind == "peer"`，跨会话的 `origin.from` 以 `uds:` 开头或带 `<cross-session-message>` 外壳；子代理交回带 `handback:true` 与 `<agent-message>` 外壳。
+
+## Ultracode（2.1.345 实测）
+
+开关、状态与 `/effort ultracode on|off` 的协议面已由 `helper/tests/contract/ultracode` 锁定。契约外的一条：提示词里写关键词 `ultracode` 只在终端交互输入框里触发，`-p --input-format stream-json` 下即使设置了 `workflowKeywordTriggerEnabled: true` 也不触发（发给模型的请求里没有确认提醒），所以 Zeta 只给会话开关，不识别关键词。

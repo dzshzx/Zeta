@@ -79,6 +79,8 @@ type event struct {
 	Errors        []json.RawMessage `json:"errors"`
 	FastModeState string            `json:"fast_mode_state"`
 	ForkMessageID string            `json:"fork_message_id"`
+	// LocalCommand：这一轮是不用模型的本地斜杠命令时是它的名字（如 "effort"）
+	LocalCommand string `json:"local_command"`
 
 	// control_request、control_response、permission_denied
 	RequestID string           `json:"request_id"`
@@ -186,6 +188,10 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 	case "command_lifecycle":
 		return c.handleLifecycle(lf)
 	case "result":
+		// /effort（含 /effort ultracode on|off）改了思考强度或 Ultracode 也不另发事件，问一次实际生效的
+		if e.LocalCommand == "effort" {
+			c.querySettings(p)
+		}
 		return c.handleResult(e, lf)
 	case "control_request":
 		c.handleControlRequest(e, lf, line)
@@ -256,6 +262,16 @@ func (c *Conversation) handleApplyFlagSettings(settings map[string]json.RawMessa
 			}
 			if next != c.fastModeState {
 				c.fastModeState = next
+				changed = true
+			}
+		}
+	}
+	if rawUltracode, ok := settings["ultracode"]; ok && c.def().Caps().Ultracode {
+		var on bool
+		if json.Unmarshal(rawUltracode, &on) == nil {
+			c.ultracode.chosen = &on
+			if on != c.ultracode.on {
+				c.ultracode.on = on
 				changed = true
 			}
 		}

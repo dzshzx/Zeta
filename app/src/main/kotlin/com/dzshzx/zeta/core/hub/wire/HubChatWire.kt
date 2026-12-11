@@ -230,6 +230,8 @@ internal data class ComposerWire(
     val effort: String = "",
     @SerialName("applied_effort") val appliedEffort: String = "",
     @SerialName("effort_levels") val effortLevels: List<String>? = null,
+    /** 思考强度菜单里的 Ultracode 开关：null 是不给开关，否则是开着没有。 */
+    val ultracode: Boolean? = null,
     val mode: String = "",
     @SerialName("mode_label") val modeLabel: String = "",
     val modes: List<ComposerChoiceWire>? = null,

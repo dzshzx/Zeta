@@ -239,6 +239,10 @@ func TestComposerModelsAndChoices(t *testing.T) {
 	}
 	call[map[string]bool](t, x.c, "composer.effort", map[string]any{"value": nil})
 	x.waitCall(t, "conv.effort")
+	call[map[string]bool](t, x.c, "composer.ultracode", map[string]any{"on": true})
+	if m := x.waitCall(t, "conv.ultracode"); !strings.Contains(m.JSON(), `"on":true`) {
+		t.Fatalf("Ultracode %s", m.JSON())
+	}
 	call[map[string]bool](t, x.c, "composer.mode", map[string]any{"value": "auto"})
 	x.waitCall(t, "conv.mode")
 	if got.AllowAll != nil {

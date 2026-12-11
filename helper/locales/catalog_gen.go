@@ -810,6 +810,26 @@ func (msgs Messages) NoticeSetEffortFailed() string {
 	return Catalog.Format(msgs.locale, "noticeSetEffortFailed", nil)
 }
 
+// NoticeSetUltracodeFailed says "开关 Ultracode 失败"
+// in the language the app shows.
+//
+// 控制请求出错：在对话里开关 Ultracode（Claude Code
+// 每个任务都用 Workflow
+// 编排多个子代理的模式）失败。Ultracode
+// 是产品名，不翻译。
+func NoticeSetUltracodeFailed() string { return In(i18n.Locale()).NoticeSetUltracodeFailed() }
+
+// NoticeSetUltracodeFailed says "开关 Ultracode 失败"
+// in the language of msgs.
+//
+// 控制请求出错：在对话里开关 Ultracode（Claude Code
+// 每个任务都用 Workflow
+// 编排多个子代理的模式）失败。Ultracode
+// 是产品名，不翻译。
+func (msgs Messages) NoticeSetUltracodeFailed() string {
+	return Catalog.Format(msgs.locale, "noticeSetUltracodeFailed", nil)
+}
+
 // NoticePeerHandleFailed says "处理跨对话消息失败"
 // in the language the app shows.
 //
@@ -2316,6 +2336,22 @@ func ErrSandboxAgyOnly() string { return In(i18n.Locale()).ErrSandboxAgyOnly() }
 // 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
 func (msgs Messages) ErrSandboxAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errSandboxAgyOnly", nil)
+}
+
+// ErrUltracodeUnsupported says "仅 Claude Code 对话有 Ultracode"
+// in the language the app shows.
+//
+// 出错应答：在不是 Claude Code 的对话里开关
+// Ultracode。Ultracode 是产品名，不翻译。
+func ErrUltracodeUnsupported() string { return In(i18n.Locale()).ErrUltracodeUnsupported() }
+
+// ErrUltracodeUnsupported says "仅 Claude Code 对话有 Ultracode"
+// in the language of msgs.
+//
+// 出错应答：在不是 Claude Code 的对话里开关
+// Ultracode。Ultracode 是产品名，不翻译。
+func (msgs Messages) ErrUltracodeUnsupported() string {
+	return Catalog.Format(msgs.locale, "errUltracodeUnsupported", nil)
 }
 
 // ErrAllowAllAgyOnly says "仅 Antigravity 对话有「本对话全部放行」"

@@ -157,7 +157,7 @@ class HubChatDecoderTest {
                             """"latest":[{"value":"opus","name":"Opus 5.5"}],""" +
                             """"older":[{"value":"claude-opus-4-6","name":"Opus 4.6"}]},""" +
                             """"applied_effort":"high","can_edit_launch":true,""" +
-                            """"effort_levels":["low","medium","high"],""" +
+                            """"effort_levels":["low","medium","high"],"ultracode":true,""" +
                             """"usage":{"model":"Opus 5.5","context":"50K / 200K · 25.0%","context_known":true,"fraction":0.25}}}""",
                     ),
                 )
@@ -184,6 +184,7 @@ class HubChatDecoderTest {
         assertEquals("high", state.appliedEffort)
         assertTrue(state.canEditLaunch)
         assertEquals(listOf("low", "medium", "high"), state.effortLevels)
+        assertEquals(true, state.ultracode)
         assertEquals("Opus 5.5", state.usage.model)
         assertEquals("50K / 200K · 25.0%", state.usage.context)
         assertTrue(state.usage.contextKnown)

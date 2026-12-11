@@ -110,6 +110,7 @@ type Conversation struct {
 	switchedInTerminal     string  // 终端里 /model 换的、之后还没回答过的模型
 	effort                 string  // 这个对话显式覆盖的思考强度；空串为跟随默认
 	effortTouched          bool    // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
+	ultracode              ultracode
 	fastModeState          string
 	fastModeDisabledReason string
 	agent                  string

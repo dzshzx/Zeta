@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -41,6 +42,45 @@ class EffortChipTest : ComposeUiTest() {
                 )
             }
         }
+    }
+
+    /** Ultracode 是菜单末尾单独一组的开关：不打勾（菜单里只有档位一个勾），图标分开关，读屏念开没开；开着时表盘压在闪电上。 */
+    @Test
+    fun ultracodeToggleGroupAndBoltGauge() {
+        val levels = EffortLevels.filter { it.first in listOf("low", "high") }
+        assertEquals(1, effortMenuEntries("默认", "high", levels, ultracode = null, onPick = {}).size)
+        val toggled = mutableListOf<Boolean>()
+        for (on in listOf(false, true)) {
+            val groups =
+                effortMenuEntries(
+                    "默认",
+                    "high",
+                    levels,
+                    ultracode = on,
+                    onUltracode = { toggled += it },
+                    onPick = {},
+                )
+            assertEquals(2, groups.size)
+            val item = groups[1].items.single()
+            assertEquals("Ultracode", item.text)
+            assertSame(if (on) ZetaIcons.UltracodeOn else ZetaIcons.UltracodeOff, item.icon)
+            assertEquals(
+                if (on) Strings.composerUltracodeOn() else Strings.composerUltracodeOff(),
+                item.stateDescription,
+            )
+            assertEquals(1, groups.sumOf { g -> g.items.count { it.selected } })
+            item.onClick?.invoke()
+        }
+        assertEquals(listOf(true, false), toggled)
+
+        val plain = effortGauge(2, 4)
+        val bolt = effortGauge(2, 4, ultracode = true)
+        assertTrue(plain !== bolt)
+        assertSame(bolt, effortGauge(2, 4, ultracode = true))
+        assertEquals(
+            plain.root.filterIsInstance<VectorPath>().size + 1,
+            bolt.root.filterIsInstance<VectorPath>().size,
+        )
     }
 
     @Test

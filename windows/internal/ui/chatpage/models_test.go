@@ -265,7 +265,7 @@ func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
 // 思考强度表盘格数按当前模型支持档位数缩放，且已选中档位超出当前模型允许范围时菜单仍保留勾选条目。
 func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	// Gauge(level, 0) 不除零崩溃
-	if g := widget.Gauge(0, 0); g == nil {
+	if g := widget.Gauge(0, 0, false); g == nil {
 		t.Fatal("Gauge(0, 0) should return valid SVG")
 	}
 
@@ -287,7 +287,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	if len(spec.Levels) != 3 || spec.ActiveIndex != 3 {
 		t.Fatalf("3-level spec = %+v", spec)
 	}
-	if got := widget.Gauge(spec.ActiveIndex, len(spec.Levels)); got != widget.Gauge(3, 3) || got == widget.Gauge(3, 6) {
+	if got := widget.Gauge(spec.ActiveIndex, len(spec.Levels), false); got != widget.Gauge(3, 3, false) || got == widget.Gauge(3, 6, false) {
 		t.Fatalf("gauge icon should scale steps to len(spec.Levels)=3")
 	}
 
@@ -299,5 +299,56 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == locales.ClaudecfgEffortMax() })
 	if idx < 0 || !radios[idx].Checked {
 		t.Fatalf("超出档位范围的已选值应在菜单中保留勾选：%#v", radios)
+	}
+}
+
+// Claude Code 对话的思考强度菜单：核心报了能用才在分隔线下多一项 Ultracode；读屏看到的是勾选框项（开着时勾着），档位那组照旧只有一个勾；
+// 点它只发 conv.ultracode；开着时按钮名字补一句。这个进程用不了时没有这一项。
+func TestComposerUltracodeToggle(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.replay("turn")
+	ultracodeItems := func() []ui.AccessInfo {
+		return slices.DeleteFunc(f.menuItems(ui.RoleMenuItemCheckBox), func(a ui.AccessInfo) bool { return a.Name != "Ultracode" })
+	}
+
+	// 没有这一项（录音里的核心报了能用，这里推成没报）
+	f.push(`"ultracode":null`)
+	f.click(t, "思考强度：默认（中）")
+	if got := ultracodeItems(); len(got) != 0 {
+		t.Fatalf("没报 ultracode 时不该有开关：%+v", got)
+	}
+	f.click(t, "中")
+	f.link().Took()
+
+	f.push(`"ultracode":{"on":false,"available":true}`)
+	f.click(t, "思考强度：默认（中）")
+	if got := ultracodeItems(); len(got) != 1 || got[0].Checked {
+		t.Fatalf("关着时：%+v", got)
+	}
+	f.click(t, "Ultracode")
+	if got := f.sent("conv.ultracode"); !slices.Equal(got, []string{`{"conv":"w1","on":true}`}) {
+		t.Fatalf("打开：%v", got)
+	}
+
+	f.push(`"ultracode":{"on":true,"available":true}`)
+	label := locales.ComposerEffortUltracode("思考强度：默认（中）")
+	f.see(t, label)
+	f.click(t, label)
+	if got := ultracodeItems(); len(got) != 1 || !got[0].Checked {
+		t.Fatalf("开着时：%+v", got)
+	}
+	if n := len(slices.DeleteFunc(f.menuItems(ui.RoleMenuItemRadio), func(a ui.AccessInfo) bool { return !a.Checked })); n != 1 {
+		t.Fatalf("档位那组应只有一个勾：%d", n)
+	}
+	f.click(t, "Ultracode")
+	if got := f.sent("conv.ultracode"); !slices.Equal(got, []string{`{"conv":"w1","on":false}`}) {
+		t.Fatalf("关掉：%v", got)
+	}
+
+	f.push(`"ultracode":{"on":false,"available":false}`)
+	f.click(t, "思考强度：默认（中）")
+	if got := ultracodeItems(); len(got) != 0 {
+		t.Fatalf("用不了时不该有开关：%+v", got)
 	}
 }

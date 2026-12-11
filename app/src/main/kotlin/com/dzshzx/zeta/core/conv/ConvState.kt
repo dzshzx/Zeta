@@ -115,6 +115,8 @@ data class ConvState(
     val composerModel: ComposerModelMenu = ComposerModelMenu(),
     /** 当前模型支持的思考强度档位（`composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
     val effortLevels: List<String>? = null,
+    /** 思考强度菜单里的 Ultracode 开关（`composer.ultracode`）：null 是不给开关（不是 Claude Code，或这个进程用不了），否则是开着没有。 */
+    val ultracode: Boolean? = null,
     val usage: UsageView = UsageView(),
     /** 这个对话能否切换命令行工具（中枢 `can_switch_harness`）。 */
     val canSwitchHarness: Boolean = false,

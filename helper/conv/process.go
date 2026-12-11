@@ -247,6 +247,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	if !c.def().Caps().AutoCompact {
 		compactPercent = 0
 	}
+	c.applyChosenUltracode(p)
 	c.usage.ProcessStarted(carried, compactPercent)
 	c.queryUsage(p)
 	c.autoQueryQuota(p)
@@ -353,7 +354,9 @@ func (c *Conversation) queryUsage(p *process) {
 
 func (c *Conversation) querySettings(p *process) {
 	p.request(control("get_settings"), func(r controlResponse) {
-		if c.usage.SettingsAnswered(raw(r)) {
+		answer := raw(r)
+		effortChanged := c.usage.SettingsAnswered(answer)
+		if c.ultracodeAnswered(answer) || effortChanged {
 			c.changed()
 		}
 	})

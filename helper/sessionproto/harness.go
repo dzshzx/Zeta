@@ -146,6 +146,8 @@ type HarnessCaps struct {
 	SubagentEffort bool `json:"subagent_effort,omitempty"`
 	// AutoTitle：新对话一轮答完后请工具起标题（设备设置的自动标题对它起作用）
 	AutoTitle bool `json:"auto_title,omitempty"`
+	// Ultracode：有 Claude Code 的 Ultracode（每个任务都用 Workflow 工具编排多个子代理），对话里能开关（conv.ultracode）
+	Ultracode bool `json:"ultracode,omitempty"`
 	// InProcessQuota：额度由核心在对话进程里问（conv.quota），客户端不自己读账号状态
 	InProcessQuota bool `json:"in_process_quota,omitempty"`
 	// CatalogModels：模型目录（config.models.read）就是工具自己的模型清单：设备设置与还没报清单的对话都用它，对话报的清单只用在该对话自己的输入栏

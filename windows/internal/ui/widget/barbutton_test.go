@@ -82,6 +82,7 @@ func TestBarIconsMatchAndroid(t *testing.T) {
 		"model-codex-astra": "ModelCodexAstra", "model-codex-sol": "ModelCodexSol", "model-codex-terra": "ModelCodexTerra",
 		"model-codex-luna": "ModelCodexLuna", "model-orchestrator-halo": "ModelOrchestratorHalo",
 		"model-default": "ModelDefault", "model-generic": "ModelGeneric",
+		"ultracode-on": "UltracodeOn", "ultracode-off": "UltracodeOff",
 	}
 	for file, name := range files {
 		svg, err := os.ReadFile("icons/" + file + ".svg")
@@ -235,24 +236,48 @@ func ktJoin(s string) string {
 // 思考强度的表盘照手机版 ZetaIcons.gauge：圆心在画布正中，半径 (19.5−1.7)/2，240° 的弧从左下起；
 // 一格时这一格是左右对称的半圈（150°+30° 到 390°−30°），亮着时指针朝正上方，长 5.5；不知道档位时那格是暗的。
 func TestGaugeMatchesAndroid(t *testing.T) {
-	one := gaugeSVG(1, 1)
+	one := gaugeSVG(1, 1, false)
 	for _, want := range []string{`M3.100 12.000A8.9 8.9 0 0 1 20.900 12.000" stroke-opacity="1.0"`, `M12 12L12.000 6.500`, `cx="12" cy="12" r="1.7"`} {
 		if !strings.Contains(one, want) {
 			t.Errorf("一格亮着的表盘没有 %q：%s", want, one)
 		}
 	}
-	if dim := gaugeSVG(0, 1); !strings.Contains(dim, `stroke-opacity="0.4"`) || !strings.Contains(dim, `L12.000 6.500`) {
+	if dim := gaugeSVG(0, 1, false); !strings.Contains(dim, `stroke-opacity="0.4"`) || !strings.Contains(dim, `L12.000 6.500`) {
 		t.Errorf("不知道档位时格子应是暗的、指针朝上：%s", dim)
 	}
 	// 四格亮两格：每格 60°，指针指着第二格的正中 150+1.5×60=240°
-	two := gaugeSVG(2, 4)
+	two := gaugeSVG(2, 4, false)
 	if n := strings.Count(two, `stroke-opacity="1.0"`); n != 2 || strings.Count(two, `stroke-opacity="0.4"`) != 2 {
 		t.Errorf("四格亮两格：亮 %d 格：%s", n, two)
 	}
 	if !strings.Contains(two, `L9.250 7.237`) {
 		t.Errorf("四格亮两格的指针没指着 240°：%s", two)
 	}
-	if Gauge(5, 4) != Gauge(4, 4) || Gauge(-1, 4) != Gauge(0, 4) {
+	if Gauge(5, 4, false) != Gauge(4, 4, false) || Gauge(-1, 4, false) != Gauge(0, 4, false) {
 		t.Error("档位超出格数时应按满格、负数按不知道画")
+	}
+}
+
+// Ultracode 开着时表盘压在闪电上：先画闪电（在刻度底下），路径和手机版 ZetaIcons 的 ULTRACODE_UNDER_GAUGE 一字不差；按开没开分开缓存。
+func TestGaugeUltracodeBoltMatchesAndroid(t *testing.T) {
+	kt, err := os.ReadFile(zetaIconsKt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`ULTRACODE_UNDER_GAUGE = "([^"]*)"`).FindSubmatch(kt)
+	if m == nil {
+		t.Fatal("ZetaIcons.kt 里没有 ULTRACODE_UNDER_GAUGE")
+	}
+	want := `<path d="` + string(m[1]) + `" stroke-width="1.5"/>`
+	on := gaugeSVG(2, 4, true)
+	if i := strings.Index(on, want); i < 0 || i > strings.Index(on, `stroke-opacity`) {
+		t.Errorf("开着时应先画和手机版一样的闪电 %q：%s", want, on)
+	}
+	if strings.Contains(gaugeSVG(2, 4, false), want) {
+		t.Error("关着时不该画闪电")
+	}
+	bolt := Gauge(2, 4, true)
+	if bolt == Gauge(2, 4, false) || bolt != Gauge(2, 4, true) {
+		t.Error("表盘应按 Ultracode 开没开分开缓存")
 	}
 }

@@ -344,6 +344,13 @@ object CoreStrings {
     fun noticeSetEffortFailed(): String = catalog.say("noticeSetEffortFailed")
 
     /**
+     * 「开关 Ultracode 失败」
+     *
+     * 控制请求出错：在对话里开关 Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）失败。Ultracode 是产品名，不翻译。
+     */
+    fun noticeSetUltracodeFailed(): String = catalog.say("noticeSetUltracodeFailed")
+
+    /**
      * 「处理跨对话消息失败」
      *
      * 控制请求出错：放行或丢弃另一个对话发来的消息失败。
@@ -1028,6 +1035,13 @@ object CoreStrings {
      * 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
      */
     fun errSandboxAgyOnly(): String = catalog.say("errSandboxAgyOnly")
+
+    /**
+     * 「仅 Claude Code 对话有 Ultracode」
+     *
+     * 出错应答：在不是 Claude Code 的对话里开关 Ultracode。Ultracode 是产品名，不翻译。
+     */
+    fun errUltracodeUnsupported(): String = catalog.say("errUltracodeUnsupported")
 
     /**
      * 「仅 Antigravity 对话有「本对话全部放行」」

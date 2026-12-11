@@ -110,6 +110,7 @@ type request struct {
 	Resend      bool                `json:"resend"`       // conv.rewrite、conv.restore_code：照 target 原样重发
 	ExtraDirs   []string            `json:"extra_dirs"`   // conv.set_extra_dirs
 	Sandbox     bool                `json:"sandbox"`      // conv.set_sandbox
+	On          bool                `json:"on"`           // conv.ultracode
 	Name        string              `json:"name"`         // conv.artifact_read；conv.mcp_* 的服务器名
 	Enabled     bool                `json:"enabled"`      // conv.mcp_toggle
 	CallbackURL string              `json:"callback_url"` // conv.mcp_login_callback：登录后浏览器最后跳到的网址
@@ -330,10 +331,11 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		}
 		return nil, err
 	},
-	"conv.model":   func(c *Conversation, _ int, r request) (any, error) { c.chooseModel(value(r)); return nil, nil },
-	"conv.effort":  func(c *Conversation, _ int, r request) (any, error) { c.chooseEffort(value(r)); return nil, nil },
-	"conv.mode":    func(c *Conversation, _ int, r request) (any, error) { c.chooseMode(value(r)); return nil, nil },
-	"conv.harness": func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseHarness(value(r)) },
+	"conv.model":     func(c *Conversation, _ int, r request) (any, error) { c.chooseModel(value(r)); return nil, nil },
+	"conv.effort":    func(c *Conversation, _ int, r request) (any, error) { c.chooseEffort(value(r)); return nil, nil },
+	"conv.ultracode": func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseUltracode(r.On) },
+	"conv.mode":      func(c *Conversation, _ int, r request) (any, error) { c.chooseMode(value(r)); return nil, nil },
+	"conv.harness":   func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseHarness(value(r)) },
 	"conv.preset": func(c *Conversation, _ int, r request) (any, error) {
 		c.preset(r.Model, r.Effort, r.Hint)
 		return nil, nil

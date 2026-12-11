@@ -711,6 +711,9 @@ internal constructor(
     fun setMode(conversation: Conversation, value: String?) =
         submitChatRpc(conversation, "composer.mode", HubConvParams.choiceParams(value))
 
+    fun setUltracode(conversation: Conversation, on: Boolean) =
+        submitChatRpc(conversation, "composer.ultracode", buildJsonObject { put("on", on) })
+
     fun setAllowAll(conversation: Conversation, on: Boolean) =
         submitChatRpc(
             conversation,

@@ -54,6 +54,8 @@ type State struct {
 	Mode          Mode                    `json:"mode"`
 	// AllowAll 是 Antigravity 对话的「本对话全部放行」；Claude Code 的对话没有（nil）。
 	AllowAll *AllowAll `json:"allow_all"`
+	// Ultracode 是 Claude Code 对话的 Ultracode（每个任务都用 Workflow 工具编排多个子代理）；别的工具的对话没有（nil）。
+	Ultracode *Ultracode `json:"ultracode"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
 	Prompts []prompt.Prompt `json:"prompts"`
 	Tasks   []tasks.Task    `json:"tasks"`
@@ -97,6 +99,12 @@ type Mode struct {
 type AllowAll struct {
 	On     bool `json:"on"`
 	Locked bool `json:"locked"`
+}
+
+// Ultracode：On 是实际开着没有；Available 为假是这个进程用不了（关了 Workflow 或 Claude Code 版本太旧），界面不给开关。
+type Ultracode struct {
+	On        bool `json:"on"`
+	Available bool `json:"available"`
 }
 
 // stateFields 是 State 各字段的 json 名 → 字段下标（applyState 清掉增量里出现的字段用）。

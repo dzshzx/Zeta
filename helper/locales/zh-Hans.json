@@ -192,6 +192,10 @@
   "@noticeSetEffortFailed": {
     "description": "控制请求出错：调整思考强度失败。"
   },
+  "noticeSetUltracodeFailed": "开关 Ultracode 失败",
+  "@noticeSetUltracodeFailed": {
+    "description": "控制请求出错：在对话里开关 Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）失败。Ultracode 是产品名，不翻译。"
+  },
   "noticePeerHandleFailed": "处理跨对话消息失败",
   "@noticePeerHandleFailed": {
     "description": "控制请求出错：放行或丢弃另一个对话发来的消息失败。"
@@ -591,6 +595,10 @@
   "errSandboxAgyOnly": "仅 Antigravity 对话支持终端沙箱",
   "@errSandboxAgyOnly": {
     "description": "出错应答：在 Claude Code 对话里设了 --sandbox 启动项。"
+  },
+  "errUltracodeUnsupported": "仅 Claude Code 对话有 Ultracode",
+  "@errUltracodeUnsupported": {
+    "description": "出错应答：在不是 Claude Code 的对话里开关 Ultracode。Ultracode 是产品名，不翻译。"
   },
   "errAllowAllAgyOnly": "仅 Antigravity 对话有「本对话全部放行」",
   "@errAllowAllAgyOnly": {

@@ -48,6 +48,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"model":           raw(c.model),
 		"reported_model":  raw(c.reportedModel),
 		"effort":          raw(nilIfEmpty(c.effort)),
+		"ultracode":       raw(c.ultracodeView()),
 		"agent":           raw(nilIfEmpty(c.agent)),
 		"extra_dirs":      raw(nonNilSlice(c.extraDirs)),
 		"sandbox":         raw(c.sandbox),

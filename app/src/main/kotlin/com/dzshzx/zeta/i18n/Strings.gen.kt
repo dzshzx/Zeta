@@ -1758,6 +1758,27 @@ object Strings {
     fun composerEffortDescription(level: String): String = catalog.say("composerEffortDescription", mapOf("level" to level))
 
     /**
+     * 「思考强度：{level}，Ultracode 已开」
+     *
+     * 输入栏思考强度按钮的无障碍说明，Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）开着时用。Ultracode 是产品名，不翻译。
+     */
+    fun composerEffortDescriptionUltracode(level: String): String = catalog.say("composerEffortDescriptionUltracode", mapOf("level" to level))
+
+    /**
+     * 「已开」
+     *
+     * 思考强度菜单里 Ultracode 一项的读屏状态：开着。
+     */
+    fun composerUltracodeOn(): String = catalog.say("composerUltracodeOn")
+
+    /**
+     * 「已关」
+     *
+     * 思考强度菜单里 Ultracode 一项的读屏状态：关着。
+     */
+    fun composerUltracodeOff(): String = catalog.say("composerUltracodeOff")
+
+    /**
      * 「模型：{name}」
      *
      * 输入栏底栏模型按钮的无障碍说明与长按提示，写模型全名。

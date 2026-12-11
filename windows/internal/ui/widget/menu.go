@@ -75,6 +75,12 @@ func (m *Menu) Check(e CheckEntry) bool {
 	return it.Clicked()
 }
 
+// Toggle 加一项开关（思考强度菜单里的 Ultracode 这种）：样子同 Add 带图标的一项，开没开只看调用方给的图标，名字后面不打勾，
+// 免得和同一个菜单里单选的勾混在一起；读屏看到的是勾选框菜单项，on 是勾着。返回这一次是不是点了它（点了菜单就关上，调用方把开关翻过来）。
+func (m *Menu) Toggle(icon *ui.SVG, label string, on bool) bool {
+	return m.entry(Entry{Icon: icon, Label: label}, m.parts.CheckItem(on))
+}
+
 // Entry 是菜单的一项：前面的图标（可以没有）、名字和右侧快捷键提示（可以没有）；On 时右侧打勾（用于表示已配置/已启用项），Disabled 时灰着点不了，Danger 时红字（删除这类）。
 type Entry struct {
 	Icon     *ui.SVG

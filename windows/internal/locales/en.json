@@ -368,6 +368,7 @@
   "composerEffortDefault": "Thinking effort: default",
   "composerEffortChosen": "Thinking effort: {level}",
   "composerEffortApplied": "Thinking effort: default ({level})",
+  "composerEffortUltracode": "{effort}, Ultracode on",
   "composerEffortMeta": "{level} effort",
   "composerContext": "Context",
   "composerContextPercent": "Context usage: {percent}%",
