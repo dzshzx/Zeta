@@ -352,11 +352,17 @@ func (c *Conversation) queryUsage(p *process) {
 	c.querySettings(p)
 }
 
-func (c *Conversation) querySettings(p *process) {
+func (c *Conversation) querySettings(p *process) { c.querySettingsThen(p, nil) }
+
+// querySettingsThen 同 querySettings，记下应答后再调 then（可以是 nil）。
+func (c *Conversation) querySettingsThen(p *process, then func()) {
 	p.request(control("get_settings"), func(r controlResponse) {
 		effortChanged := c.usage.SettingsAnswered(raw(r))
 		if c.ultracodeAnswered(r) || effortChanged {
 			c.changed()
+		}
+		if then != nil {
+			then()
 		}
 	})
 }

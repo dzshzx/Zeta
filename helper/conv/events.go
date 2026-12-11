@@ -188,9 +188,8 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 	case "command_lifecycle":
 		return c.handleLifecycle(lf)
 	case "result":
-		// /effort（含 /effort ultracode on|off）改了思考强度或 Ultracode 也不另发事件，问一次实际生效的
 		if e.LocalCommand == "effort" {
-			c.querySettings(p)
+			c.slashEffortDone(p)
 		}
 		return c.handleResult(e, lf)
 	case "control_request":

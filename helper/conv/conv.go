@@ -146,12 +146,13 @@ type Conversation struct {
 	device  Device          // starter 是哪台设备（Deps.Coord.ClientDevice）；原子同步到托管元信息见 device.go
 	// syncedMeta 记录上次已同步到托管进程的元信息，仅在有变化时做一次原子更新
 	syncedMeta struct {
-		key        string
-		userMode   string
-		userEffort string
-		allowAll   bool
-		device     Device
-		valid      bool
+		key           string
+		userMode      string
+		userEffort    string
+		userUltracode string // ultracode.meta()
+		allowAll      bool
+		device        Device
+		valid         bool
 	}
 	holders        map[int]string  // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
 	deniedAllPhone bool            // 当前回合 conv.send 的 rules 是否整服禁用手机工具

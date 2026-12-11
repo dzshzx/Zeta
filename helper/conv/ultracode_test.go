@@ -141,6 +141,22 @@ func TestUltracodeApplyFailureRollsBack(t *testing.T) {
 	}
 }
 
+// 开关失败只退回选的和开没开，不把中间报来的「用不了」也退回去。
+func TestUltracodeApplyFailureKeepsReportedAvailability(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+	// 起进程时问的设置还没答，用户先开
+	_, startID := lastRequest(t, l, "get_settings")
+	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
+	h.respond(c, l, startID, `{"applied":{"ultracode":false,"ultracodeAvailable":false}}`, "")
+	_, applyID := lastRequest(t, l, "apply_flag_settings")
+	h.respond(c, l, applyID, "", "策略不允许")
+	wantUltracode(t, h, false, false)
+}
+
 // 输入框里发 /effort ultracode on：Claude Code 不另发事件，本地命令的 result 之后问一次设置。
 func TestUltracodeSlashEffortRefreshesSettings(t *testing.T) {
 	h := newHarness(t)
@@ -155,6 +171,36 @@ func TestUltracodeSlashEffortRefreshesSettings(t *testing.T) {
 	}
 	answerSettings(h, c, l, `{"ultracode":true,"ultracodeAvailable":true}`)
 	wantUltracode(t, h, true, true)
+
+	// 命令开的当作这个对话选的：闲置进程收掉再起时照样下发
+	l.emit(host.Exit{Code: 0})
+	h.settle(c)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	l2 := h.link(1)
+	h.feed(c, l2, initLine("s1"))
+	if got := ultracodeRequests(l2); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("/effort ultracode on 开的应在再起进程时下发：%v", got)
+	}
+}
+
+// 只改思考强度的 /effort 没动 Ultracode，不当作选过：再起进程不下发。
+func TestUltracodeSlashEffortLevelOnlyNotChosen(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/effort high"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+	answerSettings(h, c, l, `{"effort":"medium","ultracode":false,"ultracodeAvailable":true}`)
+	h.feed(c, l, `{"type":"result","subtype":"success","is_error":false,"local_command":"effort","result":"Set effort level to high"}`)
+	answerSettings(h, c, l, `{"effort":"high","ultracode":false,"ultracodeAvailable":true}`)
+	l.emit(host.Exit{Code: 0})
+	h.settle(c)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	l2 := h.link(1)
+	h.feed(c, l2, initLine("s1"))
+	if got := ultracodeRequests(l2); len(got) != 0 {
+		t.Fatalf("只改思考强度不该记成选过 Ultracode：%v", got)
+	}
 }
 
 // 进程报来的 apply_flag_settings（如远程控制改的）同步开关，并当作这个对话选的。
@@ -223,4 +269,45 @@ func TestUltracodeClearedOnHarnessSwitch(t *testing.T) {
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "agy"})
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "claude"})
 	wantUltracode(t, h, false, true)
+}
+
+// 选过的记进托管目录的 meta.json（user_ultracode）：核心重启接管还在跑的进程时照它恢复，闲置进程收掉再起时照样下发。
+func TestUltracodeChosenSurvivesAdopt(t *testing.T) {
+	h := newHarness(t)
+	var patches []host.MetaPatch
+	h.m.deps.Host.UpdateMeta = func(_ string, p host.MetaPatch) error {
+		patches = append(patches, p)
+		return nil
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"), resultOK)
+	h.settle(c)
+	synced := ""
+	for _, p := range patches {
+		if p.UserUltracode != nil {
+			synced = *p.UserUltracode
+		}
+	}
+	if synced != "on" {
+		t.Fatalf("选过的应同步到托管元信息 user_ultracode=on：%+v", patches)
+	}
+
+	h2 := newHarness(t)
+	h2.m.Adopt([]Hosted{{Key: "k", Session: "s2", Harness: "claude", Cwd: "/w", Busy: true, UserUltracode: "on"}})
+	waitAttachCount(t, h2, 1)
+	h2.call(1, "conv.open", map[string]any{"conv": "b", "session": "s2", "cwd": "/w"})
+	c2 := h2.conv(1, "b")
+	h2.settle(c2)
+	l2 := h2.link(0)
+	l2.emit(host.Exit{Code: 0})
+	h2.settle(c2)
+	h2.call(1, "conv.send", map[string]any{"conv": "b", "text": "二"})
+	l3 := h2.link(1)
+	h2.feed(c2, l3, initLine("s2"))
+	if got := ultracodeRequests(l3); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("接管后再起的进程应照托管元信息下发 ultracode：%v", got)
+	}
 }
