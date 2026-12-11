@@ -45,6 +45,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/peerhub"
+	"github.com/dzshzx/Zeta/helper/internal/peeruse"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 	"github.com/dzshzx/Zeta/helper/internal/phoneuse"
@@ -70,8 +72,14 @@ func main() {
 	if len(os.Args) > 0 && filepath.Base(os.Args[0]) == phonehub.ServerName {
 		os.Exit(phoneuse.Run(phoneuse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 0 && filepath.Base(os.Args[0]) == peerhub.ServerName {
+		os.Exit(peeruse.Run(peeruse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "phone-use" {
 		os.Exit(phoneuse.Run(phoneuse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "peers-mcp" {
+		os.Exit(peeruse.Run(peeruse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
 		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

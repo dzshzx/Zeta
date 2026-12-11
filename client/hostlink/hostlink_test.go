@@ -180,7 +180,7 @@ func (b *box) installedOnly(t *testing.T, program *Program) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if want := []string{ZetaHelper, ZetaHelper + "-" + program.Version, ZetaPhoneUse}; !slices.Equal(names, want) {
+	if want := []string{ZetaHelper, ZetaHelper + "-" + program.Version, ZetaPeers, ZetaPhoneUse}; !slices.Equal(names, want) {
 		t.Errorf("bin 目录里是 %q，要 %q", names, want)
 	}
 }
@@ -247,7 +247,7 @@ func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 			for _, e := range entries {
 				names = append(names, e.Name())
 			}
-			if want := []string{ZetaHelper, ZetaHelper + "-" + program.Version, ZetaPhoneUse}; !slices.Equal(names, want) {
+			if want := []string{ZetaHelper, ZetaHelper + "-" + program.Version, ZetaPeers, ZetaPhoneUse}; !slices.Equal(names, want) {
 				t.Errorf("bin 目录里是 %q，要 %q", names, want)
 			}
 			if link.sent.Load() != wantSent {

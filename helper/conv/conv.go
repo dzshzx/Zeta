@@ -98,6 +98,11 @@ type Conversation struct {
 	unopened           []*outgoing     // 新对话拿到会话号前已离开 queued 的在途消息；建会话失败或进程提前退出时按序放回输入框
 	hookSeen           map[string]bool // 这个会话的记录里已有的 hook 附加上下文（HookContextKey），见 hookcontext.go
 	prompts            []*prompt.Prompt
+	claudeHeldPeers    map[string]claudeHeldPeer // Claude 原生 peer_message_hold 待决项（键为 requestID）
+	coreHeldPeers      map[string]*coreHeldPeer  // Zeta 核心跨对话权限对等扣留待决项（键为 requestID）
+	allowPeerAlways    bool                      // 本对话已授权始终放行跨对话入站消息
+	peerHopCount       int                       // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
+	seenLivePeers      map[string]bool           // 实时流已上屏的对等消息去重集合
 	launchHint         string
 
 	model                  *string // 这个对话指定的模型；nil 是不指定
@@ -150,6 +155,8 @@ type Conversation struct {
 	holders        map[int]string  // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
 	deniedAllPhone bool            // 当前回合 conv.send 的 rules 是否整服禁用手机工具
 	deniedPhone    map[string]bool // 当前回合 conv.send 的 rules 禁用的手机工具短名集合
+	deniedAllPeer  bool            // 当前回合 conv.send 的 rules 是否整服禁用跨对话互通工具
+	deniedPeer     map[string]bool // 当前回合 conv.send 的 rules 禁用的跨对话互通工具短名集合
 	idleFrom       time.Time       // 没人拿着、又闲着的起点；不是这样时为零
 
 	turnEnd         int64    // 最后一轮结束的时刻（Unix 毫秒）

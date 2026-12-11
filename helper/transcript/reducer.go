@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // Reducer 把 stream-json 事件归并成 Items。
@@ -71,6 +72,15 @@ func touchAppend(it *Item) {
 func (r *Reducer) AddUser(text string, images []Image, files []string, uuid string) *Item {
 	it := &Item{Kind: KindUser, ID: r.nextID("u"), Text: text, Images: images, Files: files, UUID: uuid}
 	r.Items = append(r.Items, it)
+	return it
+}
+
+// AddPeerUser 加一条来自另一个对话的对等消息。
+func (r *Reducer) AddPeerUser(text string, images []Image, files []string, uuid string, peer sessionproto.PeerMeta) *Item {
+	it := r.AddUser(text, images, files, uuid)
+	it.Peer = peer.Name
+	it.PeerSession = peer.Session
+	it.PeerHarness = peer.Harness
 	return it
 }
 
@@ -386,7 +396,9 @@ type UserOptions struct {
 	SessionFile string         // 这条消息所在的会话记录：历史里的图片只带位置，要靠它去取
 	UUID        string         // 这条消息在记录里的 uuid
 	ForkAnchor  string         // 这一轮末尾的分叉锚点（如 Antigravity 的 "step-<N>"）
-	Peer        string         // 另一个会话发来的（会话互通）时，发信会话的名字
+	Peer        string         // 另一个对话发来的（会话互通）时，发信对话的名字
+	PeerSession string         // 另一个对话发来的（会话互通）时，发信对话的会话号
+	PeerHarness string         // 另一个对话发来的（会话互通）时，发信对话的工具标识
 	Result      *ToolUseResult // 事件上的 tool_use_result
 	At          int64          // 这条消息的时刻（Unix 毫秒，0 表示未知），用来记工具调用结束时刻
 }
@@ -458,6 +470,8 @@ func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 	if len(images) > 0 || len(files) > 0 || text != "" {
 		u := r.AddUser(text, images, files, opts.UUID)
 		u.Peer = opts.Peer
+		u.PeerSession = opts.PeerSession
+		u.PeerHarness = opts.PeerHarness
 		u.ForkAnchor = opts.ForkAnchor
 	}
 	return false

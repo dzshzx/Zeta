@@ -940,6 +940,80 @@ func (msgs Messages) PromptTool(tool string) string {
 	return Catalog.Format(msgs.locale, "promptTool", map[string]any{"tool": tool})
 }
 
+// PromptPeerHold says "来自对话 {peer} 的消息待放行"
+// in the language the app shows.
+//
+// 等你回应的通知：另一个对话发来的消息被扣留，待用户放行或丢弃，peer
+// 是发信对话名称。
+func PromptPeerHold(peer string) string { return In(i18n.Locale()).PromptPeerHold(peer) }
+
+// PromptPeerHold says "来自对话 {peer} 的消息待放行"
+// in the language of msgs.
+//
+// 等你回应的通知：另一个对话发来的消息被扣留，待用户放行或丢弃，peer
+// 是发信对话名称。
+func (msgs Messages) PromptPeerHold(peer string) string {
+	return Catalog.Format(msgs.locale, "promptPeerHold", map[string]any{"peer": peer})
+}
+
+// PeerOtherSession says "其他对话"
+// in the language the app shows.
+//
+// 跨对话消息未知发信名时的兜底称呼。
+func PeerOtherSession() string { return In(i18n.Locale()).PeerOtherSession() }
+
+// PeerOtherSession says "其他对话"
+// in the language of msgs.
+//
+// 跨对话消息未知发信名时的兜底称呼。
+func (msgs Messages) PeerOtherSession() string {
+	return Catalog.Format(msgs.locale, "peerOtherSession", nil)
+}
+
+// NoticePeerHoldExpired says "来自对话 {peer} 的待放行消息已超时失效"
+// in the language the app shows.
+//
+// 灰色提示：被扣留的对等跨对话消息未及时处理而超时失效。
+func NoticePeerHoldExpired(peer string) string { return In(i18n.Locale()).NoticePeerHoldExpired(peer) }
+
+// NoticePeerHoldExpired says "来自对话 {peer} 的待放行消息已超时失效"
+// in the language of msgs.
+//
+// 灰色提示：被扣留的对等跨对话消息未及时处理而超时失效。
+func (msgs Messages) NoticePeerHoldExpired(peer string) string {
+	return Catalog.Format(msgs.locale, "noticePeerHoldExpired", map[string]any{"peer": peer})
+}
+
+// ToolPeerList says "查看可互通对话"
+// in the language the app shows.
+//
+// 步骤标题：zeta-peers 列出本机可互通对话。
+func ToolPeerList() string { return In(i18n.Locale()).ToolPeerList() }
+
+// ToolPeerList says "查看可互通对话"
+// in the language of msgs.
+//
+// 步骤标题：zeta-peers 列出本机可互通对话。
+func (msgs Messages) ToolPeerList() string {
+	return Catalog.Format(msgs.locale, "toolPeerList", nil)
+}
+
+// ToolPeerSend says "向对话 {target} 发消息"
+// in the language the app shows.
+//
+// 步骤标题：zeta-peers 向另一个对话发送消息，target
+// 是目标会话标识。
+func ToolPeerSend(target string) string { return In(i18n.Locale()).ToolPeerSend(target) }
+
+// ToolPeerSend says "向对话 {target} 发消息"
+// in the language of msgs.
+//
+// 步骤标题：zeta-peers 向另一个对话发送消息，target
+// 是目标会话标识。
+func (msgs Messages) ToolPeerSend(target string) string {
+	return Catalog.Format(msgs.locale, "toolPeerSend", map[string]any{"target": target})
+}
+
 // PromptBackgroundSubagent says "后台子代理"
 // in the language the app shows.
 //

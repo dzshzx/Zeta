@@ -93,6 +93,22 @@ type event struct {
 	HookEvent string `json:"hook_event"`
 	HookName  string `json:"hook_name"`
 	Stdout    string `json:"stdout"`
+
+	// system peer_message_hold 与实时用户消息标识
+	UUID              string           `json:"uuid"`
+	MessageUUID       string           `json:"message_uuid"`
+	State             string           `json:"state"`
+	HoldID            string           `json:"hold_id"`
+	From              string           `json:"from"`
+	FromName          string           `json:"from_name"`
+	Cause             string           `json:"cause"`
+	CanDeliver        bool             `json:"can_deliver"`
+	AlwaysScope       string           `json:"always_scope"`
+	SessionClass      string           `json:"session_class"`
+	VerifiedPID       int              `json:"verified_pid"`
+	VerifiedProcStart string           `json:"verified_proc_start"`
+	Outcome           string           `json:"outcome"`
+	Preview           *peerHoldPreview `json:"preview"`
 }
 
 type apiErrorDetail struct {
@@ -182,11 +198,13 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 	case "conversation_reset":
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
+		c.clearPeerAlwaysOnReset()
 		c.stopLiveUsagePoll()
 		for _, it := range c.r.Items {
 			it.ForkAnchor = ""
 		}
 		c.setSession(lf.SessionID)
+		c.sendPeerDeliveryConfig(p)
 		c.hookContextCleared(p)
 		c.title = ""
 		c.queryUsage(p)
@@ -302,6 +320,8 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 	case "instruction_size_warning":
 		c.r.AddNotice(formatInstructionSizeWarning(e), true)
 		return true
+	case "peer_message_hold":
+		return c.handlePeerMessageHold(e)
 	}
 	return false
 }
@@ -518,6 +538,9 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 	if fromSubagent {
 		return false
 	}
+	if c.handleLivePeerUser(e) {
+		return true
+	}
 	// Zeta 不让进程回放普通用户消息，回放出来的只有 ! 命令和它的输出
 	if e.IsReplay {
 		if e.Message.Content.Blocks != nil || !c.r.ApplyShellAt(e.Message.Content.Text, c.deps.now()) {
@@ -573,7 +596,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		c.queued = slices.Delete(c.queued, i, i+1)
 		delete(c.recalling, id)
 		c.clearSteeringIfDone(m.uuid)
-		m.item = c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
+		m.item = c.addUserItem(m)
 		if c.session == "" {
 			c.unopened = append(c.unopened, m)
 		}
@@ -996,6 +1019,10 @@ func (c *Conversation) setSession(id string) {
 	}
 	before := c.session
 	c.session = id
+	if before != "" {
+		c.allowPeerAlways = false
+		c.deps.Store.PeerLedger.ClearAlwaysDeliver(before)
+	}
 	c.unopened = nil
 	if c.effort != "" {
 		c.saveSessionEffort()

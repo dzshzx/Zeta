@@ -12,18 +12,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Host 是一台主机上不分工具、整台一份的设置（现在是闲置超时 system.idle，存在那台主机上，各工具的进程共用），
-// 画在设备页「这台设备」一组里；各工具自己的设置在 Page。
+// Host 是一台主机上不分工具、整台一份的设置（闲置超时 system.idle 与跨对话互通 MCP config.peer_mcp.*，
+// 存在那台主机上，各工具的进程共用），画在设备页「这台设备」一组里；各工具自己的设置在 Page。
 type Host struct {
-	core        *coreapi.Client
-	run, post   func(func()) // 同 Options 的 Run、Post
-	scope       *async.Scope
-	idle        *int // 闲置超时（分钟），还没读到时是 nil
-	idleWorking bool // 正在改闲置超时
-	notice      *notice
+	core           *coreapi.Client
+	run, post      func(func()) // 同 Options 的 Run、Post
+	scope          *async.Scope
+	idle           *int                   // 闲置超时（分钟），还没读到时是 nil
+	idleWorking    bool                   // 正在改闲置超时
+	peerMcp        *coreapi.PeerMcpStatus // 主机级 zeta-peers 安装状态，还没读到时是 nil
+	peerMcpWorking bool                   // 正在安装或卸载 zeta-peers
+	notice         *notice
 }
 
-// NewHost 建一台主机的整台设置；core 是那台的核心（用哪种工具的都行，system.idle 不分工具），run、post 同 Options。
+// NewHost 建一台主机的整台设置；core 是那台的核心（用哪种工具的都行，system.idle 与 config.peer_mcp.* 不分工具），run、post 同 Options。
 func NewHost(core *coreapi.Client, run, post func(func())) *Host {
 	h := &Host{core: core, run: run, post: post}
 	h.scope = async.NewScope(async.FromRunPost(
@@ -33,7 +35,7 @@ func NewHost(core *coreapi.Client, run, post func(func())) *Host {
 	return h
 }
 
-// Load 读那台的闲置超时（可能在别的客户端上改过）。读不到（那边的 Zeta 服务比这个旧）时那一项灰着。
+// Load 读那台的闲置超时与 zeta-peers 状态（可能在别的客户端上改过）。读不到（那边的 Zeta 服务比这个旧）时对应项灰着。
 func (h *Host) Load() {
 	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
 		m, err := h.core.IdleMinutes(ctx)
@@ -43,6 +45,88 @@ func (h *Host) Load() {
 			}
 		}
 	})
+	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
+		st, err := h.core.PeerMcpStatus(ctx)
+		return func() {
+			if err == nil {
+				h.peerMcp = &st
+			}
+		}
+	})
+}
+
+// PeerMcpRow 是「跨对话互通（zeta-peers）」：展示本机各工具的安装数量，并提供一键启停与更新。
+func (h *Host) PeerMcpRow(l *widget.List) {
+	c := l.Context()
+	summary, installed, needsUpdate := peerMcpSummary(h.peerMcp)
+	item(l, locales.ClaudecfgPeerMcp(), summary, func() {
+		on := installed
+		if needsUpdate && installed {
+			widget.SmallButton(c, locales.ClaudecfgClaudeUpdate()).Disabled(h.peerMcpWorking).OnClick(func() {
+				h.applyPeerMcp(true)
+			})
+		}
+		if widget.Switch(c.Key("peer-mcp"), &on).Label(locales.ClaudecfgPeerMcp()).Disabled(h.peerMcp == nil || h.peerMcpWorking).Changed() {
+			h.applyPeerMcp(on)
+		}
+	})
+}
+
+func (h *Host) applyPeerMcp(enable bool) {
+	if h.peerMcpWorking {
+		return
+	}
+	h.peerMcpWorking = true
+	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
+		var (
+			st  coreapi.PeerMcpStatus
+			err error
+		)
+		if enable {
+			st, err = h.core.InstallPeerMcp(ctx, nil)
+		} else {
+			st, err = h.core.UninstallPeerMcp(ctx, nil)
+		}
+		return func() {
+			h.peerMcpWorking = false
+			if err != nil {
+				h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
+				return
+			}
+			h.peerMcp = &st
+		}
+	})
+}
+
+func peerMcpSummary(st *coreapi.PeerMcpStatus) (summary string, installed, needsUpdate bool) {
+	if st == nil {
+		return "", false, false
+	}
+	configured, total := 0, 0
+	for _, it := range st.Harnesses {
+		if it.CLIInstalled || it.Configured {
+			total++
+		}
+		if it.Configured {
+			configured++
+			if !it.UpToDate && it.CLIInstalled {
+				needsUpdate = true
+			}
+		}
+	}
+	if !st.BinaryReady && configured > 0 {
+		needsUpdate = true
+	}
+	if configured == 0 {
+		return locales.ClaudecfgPeerMcpNotInstalled(), false, false
+	}
+	if total == 0 {
+		total = configured
+	}
+	if needsUpdate {
+		return locales.ClaudecfgPeerMcpInstalledNeedsUpdate(configured, total), true, true
+	}
+	return locales.ClaudecfgPeerMcpInstalled(configured, total), true, false
 }
 
 // IdleRow 是「闲置超时」：存着的值不在几档里时（在别的客户端上设的）也列出来；还没读到时灰着。

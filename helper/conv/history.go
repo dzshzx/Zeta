@@ -47,17 +47,22 @@ type SubagentUsageModel struct {
 // HistoryEvent 是读出的历史里的一条事件（user、assistant、system 或 subagent_usage）。
 // 展示与归约走强类型字段；Raw 保留原始（或精简的）JSON 字节供 usage.CompactNotice 与 usage.ObserveHistory 使用。
 type HistoryEvent struct {
-	Type          string
-	Subtype       string
-	HookEvent     string
-	Text          string
-	UUID          string
-	ForkAnchor    string
-	Peer          string
-	Effort        string
-	Timestamp     int64
-	Message       *transcript.Message
-	ToolUseResult *transcript.ToolUseResult
+	Type            string
+	Subtype         string
+	HookEvent       string
+	Text            string
+	UUID            string
+	ForkAnchor      string
+	Peer            string
+	PeerSession     string
+	PeerHarness     string
+	PeerMsgID       string
+	PeerIsZeta      bool
+	RawPeerEnvelope string
+	Effort          string
+	Timestamp       int64
+	Message         *transcript.Message
+	ToolUseResult   *transcript.ToolUseResult
 	// ToolUseID、Models 用于 subagent_usage 事件。
 	ToolUseID string
 	Models    []SubagentUsageModel
@@ -95,6 +100,10 @@ var rawUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":
 
 // readHistory 把读出的历史归并成条目（编号以 prefix 开头）。keepRunningTools：载入后还要接着跟读进程，最后那几步其实还在跑。
 func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) historyRead {
+	return readHistoryWithLedger(res, file, prefix, keepRunningTools, nil)
+}
+
+func readHistoryWithLedger(res HistoryResult, file, prefix string, keepRunningTools bool, ledger *PeerLedger) historyRead {
 	r := transcript.New(prefix)
 	for _, ev := range res.Events {
 		switch {
@@ -105,11 +114,68 @@ func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) 
 		case ev.Type == "assistant" && ev.Message != nil:
 			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
 		case ev.Type == "user" && ev.Message != nil:
-			r.ApplyUser(*ev.Message, true, transcript.UserOptions{SessionFile: file, UUID: ev.UUID, ForkAnchor: ev.ForkAnchor, Peer: ev.Peer, Result: ev.ToolUseResult, At: ev.Timestamp})
+			msg, opts := resolvePeerHistoryEvent(ev, file, ledger)
+			r.ApplyUser(msg, true, opts)
 		}
 	}
 	r.FinishTurn(keepRunningTools)
 	return historyRead{res: res, reducer: r}
+}
+
+// resolvePeerHistoryEvent 按投递台账校验 Zeta 信封（防用户手贴伪造）并补齐发信进程退出后的跳转会话号。
+func resolvePeerHistoryEvent(ev HistoryEvent, file string, ledger *PeerLedger) (transcript.Message, transcript.UserOptions) {
+	msg := *ev.Message
+	opts := transcript.UserOptions{
+		SessionFile: file,
+		UUID:        ev.UUID,
+		ForkAnchor:  ev.ForkAnchor,
+		Peer:        ev.Peer,
+		PeerSession: ev.PeerSession,
+		PeerHarness: ev.PeerHarness,
+		Result:      ev.ToolUseResult,
+		At:          ev.Timestamp,
+	}
+	if ev.PeerIsZeta {
+		entry, ok := ledger.Lookup(ev.PeerMsgID)
+		if !ok {
+			// 未在投递台账登记的 Zeta 同形信封一律按普通用户文本还原，不渲染成「来自对话」卡片。
+			opts.Peer, opts.PeerSession, opts.PeerHarness = "", "", ""
+			if ev.RawPeerEnvelope != "" {
+				msg = restoreRawEnvelopeText(msg, ev.RawPeerEnvelope)
+			}
+			return msg, opts
+		}
+		if opts.PeerSession == "" {
+			opts.PeerSession = entry.FromSession
+		}
+		if opts.PeerHarness == "" {
+			opts.PeerHarness = entry.FromHarness
+		}
+		return msg, opts
+	}
+	if opts.Peer != "" && opts.PeerSession == "" && ev.PeerMsgID != "" {
+		if entry, ok := ledger.Lookup(ev.PeerMsgID); ok && entry.FromSession != "" {
+			opts.PeerSession = entry.FromSession
+		}
+	}
+	return msg, opts
+}
+
+func restoreRawEnvelopeText(msg transcript.Message, raw string) transcript.Message {
+	blocks := slices.Clone(msg.Content.Blocks)
+	replaced := false
+	for i := range blocks {
+		if blocks[i].Type == "text" {
+			blocks[i].Text = raw
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		blocks = append(blocks, transcript.Block{Type: "text", Text: raw})
+	}
+	msg.Content.Blocks = blocks
+	return msg
 }
 
 // usage 是这段历史的用量。
@@ -154,7 +220,7 @@ func (c *Conversation) loadHistory(file string) {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
-		read := readHistory(res, file, "h", c.busy && (c.proc != nil || attach != nil))
+		read := readHistoryWithLedger(res, file, "h", c.busy && (c.proc != nil || attach != nil), c.deps.Store.PeerLedger)
 		stamps := applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, res.FileVersions)
 		if c.answerImages == nil {
 			c.answerImages = stamps
@@ -190,6 +256,7 @@ func (c *Conversation) loadHistory(file string) {
 		if attach != nil {
 			c.attach(attach)
 		}
+		c.drainQueuedPeers()
 		c.swarm.refresh()
 		c.agentTree.refreshAsync()
 		c.syncLiveUsagePoll()
@@ -217,7 +284,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 		c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(fresh.err)), true)
 		return
 	}
-	read := readHistory(fresh.res, fresh.file, "h", false)
+	read := readHistoryWithLedger(fresh.res, fresh.file, "h", false, c.deps.Store.PeerLedger)
 	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
 	c.convLinks = applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)
 	c.r = read.reducer

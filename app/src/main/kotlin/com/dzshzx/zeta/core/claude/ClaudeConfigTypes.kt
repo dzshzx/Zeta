@@ -197,6 +197,24 @@ data class PhoneMcpStatus(
     val harnesses: List<PhoneMcpHarnessStatus>,
 )
 
+/** 单个工具上跨对话互通 MCP（zeta-peers）的安装与配置状态。 */
+data class PeerMcpHarnessStatus(
+    val harness: String,
+    val cliInstalled: Boolean,
+    val configured: Boolean,
+    val command: String = "",
+    val upToDate: Boolean = false,
+    val action: String = "",
+    val error: String = "",
+)
+
+/** 主机级 zeta-peers 可执行入口与三家工具配置的汇总状态（config.peer_mcp.*）。 */
+data class PeerMcpStatus(
+    val command: String,
+    val binaryReady: Boolean,
+    val harnesses: List<PeerMcpHarnessStatus>,
+)
+
 // ---------- 工具权限 ----------
 
 /** settings.json 里 permissions 的三张表。 */

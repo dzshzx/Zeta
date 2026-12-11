@@ -49,6 +49,8 @@ type Chat struct {
 	OpenSubagent func(toolUseID string)
 	// OpenConversation：给了时，回答或思考里点击了 conversation://<id> 链接，传给它验证并在当前主机打开该会话。
 	OpenConversation func(sessionID string)
+	// HarnessShort 把工具标识转成短名（如跨 CLI 对等消息卡片显示对方来源工具）；没给时只显示对话名。
+	HarnessShort func(harness string) string
 	// ExpandWork：思考与工具调用的卡片默认展开（子代理页看它的步骤时）。
 	ExpandWork bool
 	// WaitingPrompt：当前对话正在等待用户回应权限确认或提问；为真时暂停待批工具的呼吸动画与每秒耗时刷新。

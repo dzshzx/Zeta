@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
+import com.dzshzx.zeta.core.PeerHoldRequest
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionOption
@@ -424,6 +425,22 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 noticeCode = o.str("notice_code").orEmpty(),
                 noticeArgs = o.obj("notice_args"),
                 asksInput = o.bool("asks_input") != false,
+            )
+        "peer_hold" ->
+            PeerHoldRequest(
+                requestId = id,
+                peerFrom = o.str("peer_from").orEmpty(),
+                peerSession = o.textOrNull("peer_session"),
+                peerHarness = o.textOrNull("peer_harness"),
+                peerCause = o.str("peer_cause").orEmpty(),
+                peerPreview = o.str("peer_preview").orEmpty(),
+                peerTruncated = o.bool("peer_truncated") == true,
+                peerCanDeliver = o.bool("peer_can_deliver") != false,
+                peerCanAlways = o.bool("peer_can_always") == true,
+                notice = o.str("notice").orEmpty(),
+                noticeCode = o.str("notice_code").orEmpty(),
+                noticeArgs = o.obj("notice_args"),
+                asksInput = false,
             )
         else -> null
     }

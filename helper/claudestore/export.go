@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // ExportBlock 是会话导出里的一块。工具调用的结果在后面几行，先记下调用，最后一起写。
@@ -104,6 +105,10 @@ func (r *exportReader) user(content any, line []byte) {
 		return
 	}
 	raw := UserText(content)
+	if meta, body, ok := sessionproto.ParsePeerEnvelope(raw); ok && body != "" {
+		r.add(ExportBlock{Kind: "peer", Name: meta.Name, Text: body})
+		return
+	}
 	if raw == "" && fsutil.Has(line, `"[Request interrupted`) {
 		r.add(ExportBlock{Kind: "notice", Notice: locales.M("noticeStopped")})
 		return

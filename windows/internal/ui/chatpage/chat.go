@@ -114,6 +114,12 @@ func (a *Page) Sync() {
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
 		p.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
 		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }
+		p.list.HarnessShort = func(h string) string {
+			if info, ok := sessionproto.FindHarness(a.hub.Harnesses(p.src.Backend), h); ok {
+				return info.Names.Short
+			}
+			return ""
+		}
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
 		p.list.Files = a.images
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages

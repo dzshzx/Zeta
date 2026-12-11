@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // space 是 Unicode 的空白，与 strings.TrimSpace、strings.Fields 同一口径。
@@ -106,16 +107,36 @@ func UserText(content any) string {
 	return text
 }
 
-// PeerMessage 是另一个 Claude Code 会话发来的消息（会话互通）：Claude Code 把它记成 queued_command 附件。
-// 不是这种附件时 ok 为假。
+// PeerMessage 是另一个 Claude Code 会话发来的跨会话消息：Claude Code 把它记成 queued_command 附件。
+// 仅识别跨会话消息（origin.from 以 uds: 开头或外壳为 <cross-session-message>），
+// 子代理交回的消息（origin.kind == "peer" 但带 handback 或 <agent-message> 外壳）不归入此类。
 func PeerMessage(attachment fsutil.Obj) (name, body string, ok bool) {
 	origin := fsutil.AsObj(attachment["origin"])
 	if attachment["type"] != "queued_command" || origin["kind"] != "peer" {
 		return "", "", false
 	}
+	from := fsutil.AsString(origin["from"])
+	prompt := fsutil.AsString(attachment["prompt"])
+	isCrossSession := strings.HasPrefix(from, "uds:") || peerWrapper.MatchString(prompt)
+	if !isCrossSession || fsutil.Truthy(origin["handback"]) {
+		return "", "", false
+	}
+	return extractPeerBody(origin, prompt)
+}
+
+// AgentPeerMessage 识别子代理记录（agent-*.jsonl）里由协调者或同级代理发来的 peer 附件消息。
+func AgentPeerMessage(attachment fsutil.Obj) (name, body string, ok bool) {
+	origin := fsutil.AsObj(attachment["origin"])
+	if attachment["type"] != "queued_command" || origin["kind"] != "peer" {
+		return "", "", false
+	}
+	return extractPeerBody(origin, fsutil.AsString(attachment["prompt"]))
+}
+
+func extractPeerBody(origin fsutil.Obj, prompt string) (name, body string, ok bool) {
 	body = fsutil.AsString(origin["body"])
 	if body == "" {
-		body = fsutil.AsString(attachment["prompt"])
+		body = prompt
 		if m := peerWrapper.FindStringSubmatch(body); m != nil {
 			body = m[1]
 		}
@@ -194,7 +215,11 @@ func SpokenText(o fsutil.Obj, lang string) (role, text string) {
 		if fsutil.Truthy(o["isCompactSummary"]) || HasToolResult(content) {
 			return "", ""
 		}
-		return "user", UserText(content)
+		raw := UserText(content)
+		if meta, body, ok := sessionproto.ParsePeerEnvelope(raw); ok {
+			return "user", locales.M("searchPeerMessage", "name", meta.Name, "body", body).In(lang)
+		}
+		return "user", raw
 	case "assistant":
 		list, ok := content.([]any)
 		if !ok {

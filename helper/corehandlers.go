@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/configrpc"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/peerhub"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
@@ -40,6 +41,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	})
 	m.Handle("conv.", convs)
 	m.Handle("phone.", phone)
+	m.HandleAsync("peer.", newPeerHub(e, convs.Manager))
 
 	sessWatch := sessions.NewSessionsHandler(e, watch)
 	m.Handle("sessions.watch", sessWatch)
@@ -73,4 +75,57 @@ func phoneCacheFile(e *harness.Env) string {
 		return phonehub.CachePath(filepath.Join(e.Home, ".cache", e.Name, "core"))
 	}
 	return phonehub.CachePath(filepath.Dir(p.Socket))
+}
+
+func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
+	return peerhub.New(peerhub.Options{
+		ZetaName:        e.Name,
+		SenderByHostKey: mgr.PeerSenderByHostKey,
+		ActiveConvs:     mgr.PeerSnapshots,
+		LiveClaudePeers: e.LiveClaudePeers,
+		IsBlocked: func(sessionID string) bool {
+			return e.Occupancy(sessionID).Status != nil
+		},
+		ListSessions: func(limit int) []peerhub.SessionEntry {
+			files := sessions.ListedFiles(e, nil)
+			if len(files) > limit {
+				files = files[:limit]
+			}
+			out := make([]peerhub.SessionEntry, 0, len(files))
+			for _, f := range files {
+				if s, ok, err := harness.Summarize(f); err == nil && ok {
+					out = append(out, summaryToPeerEntry(s))
+				}
+			}
+			return out
+		},
+		LookupSession: func(sessionID string) (peerhub.SessionEntry, bool) {
+			f := e.SessionFile(sessionID)
+			if f == "" {
+				return peerhub.SessionEntry{}, false
+			}
+			s, ok, err := harness.Summarize(f)
+			if err != nil || !ok {
+				return peerhub.SessionEntry{}, false
+			}
+			return summaryToPeerEntry(s), true
+		},
+		Deliver: mgr.DeliverPeer,
+	})
+}
+
+func summaryToPeerEntry(s harness.Summary) peerhub.SessionEntry {
+	title := s.Title
+	if title == "" {
+		title = s.Preview
+	}
+	cwd, _ := s.Cwd.(string)
+	return peerhub.SessionEntry{
+		SessionID: s.ID,
+		File:      s.File,
+		Harness:   s.Harness,
+		Title:     title,
+		Cwd:       cwd,
+		Updated:   s.Updated,
+	}
 }

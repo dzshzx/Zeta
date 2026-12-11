@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -434,6 +435,13 @@ func parseHookStep(st rawStep) (conv.HistoryEvent, bool) {
 }
 
 func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
+	var peerMeta sessionproto.PeerMeta
+	var rawEnvelope string
+	if meta, body, ok := sessionproto.ParsePeerEnvelope(text); ok {
+		peerMeta = meta
+		rawEnvelope = text
+		text = body
+	}
 	blocks := make([]transcript.Block, 0, len(imgs)+1)
 	for _, img := range imgs {
 		blocks = append(blocks, transcript.Block{Type: "image", Ref: "agy:" + img.File})
@@ -442,8 +450,14 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(text)})
 	}
 	return conv.HistoryEvent{
-		Type: "user",
-		UUID: owner,
+		Type:            "user",
+		UUID:            owner,
+		Peer:            peerMeta.Name,
+		PeerSession:     peerMeta.Session,
+		PeerHarness:     peerMeta.Harness,
+		PeerMsgID:       peerMeta.MsgID,
+		PeerIsZeta:      peerMeta.IsZeta,
+		RawPeerEnvelope: rawEnvelope,
 		Message: &transcript.Message{
 			Content: transcript.Content{Blocks: blocks},
 		},

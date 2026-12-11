@@ -243,6 +243,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	c.stepInjectNonCancellable = false
 	c.inited = false
 	p.request(initializeRequest(), func(r controlResponse) { c.initialized(r) })
+	c.sendPeerDeliveryConfig(p)
 	if !c.def().Caps().AutoCompact {
 		compactPercent = 0
 	}

@@ -629,6 +629,47 @@ func (cl *Client) UninstallPhoneMcp(ctx context.Context, harnesses []string) (Ph
 	return get[PhoneMcpStatus](ctx, cl.c, "config.phone_mcp.uninstall", p)
 }
 
+// PeerMcpHarnessStatus 是单个工具上跨对话互通 MCP（zeta-peers）的配置与安装状态。
+type PeerMcpHarnessStatus struct {
+	Harness      string `json:"harness"`
+	CLIInstalled bool   `json:"cliInstalled"`
+	Configured   bool   `json:"configured"`
+	Command      string `json:"command,omitempty"`
+	UpToDate     bool   `json:"upToDate"`
+	Action       string `json:"action,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
+// PeerMcpStatus 是主机级 zeta-peers 安装与配置总览（config.peer_mcp.*）。
+type PeerMcpStatus struct {
+	Command     string                 `json:"command"`
+	BinaryReady bool                   `json:"binaryReady"`
+	Harnesses   []PeerMcpHarnessStatus `json:"harnesses"`
+}
+
+// PeerMcpStatus 查询这台主机上 zeta-peers 的软链接及各工具配置状态（config.peer_mcp.status）。
+func (cl *Client) PeerMcpStatus(ctx context.Context) (PeerMcpStatus, error) {
+	return get[PeerMcpStatus](ctx, cl.c, "config.peer_mcp.status", nil)
+}
+
+// InstallPeerMcp 在指定（或全部已安装）的工具用户级配置中幂等安装 zeta-peers（慢；config.peer_mcp.install）。
+func (cl *Client) InstallPeerMcp(ctx context.Context, harnesses []string) (PeerMcpStatus, error) {
+	p := params{}
+	if len(harnesses) > 0 {
+		p["harnesses"] = harnesses
+	}
+	return get[PeerMcpStatus](ctx, cl.c, "config.peer_mcp.install", p)
+}
+
+// UninstallPeerMcp 从指定（或全部已配置）的工具用户级配置中幂等移除 zeta-peers（慢；config.peer_mcp.uninstall）。
+func (cl *Client) UninstallPeerMcp(ctx context.Context, harnesses []string) (PeerMcpStatus, error) {
+	p := params{}
+	if len(harnesses) > 0 {
+		p["harnesses"] = harnesses
+	}
+	return get[PeerMcpStatus](ctx, cl.c, "config.peer_mcp.uninstall", p)
+}
+
 // ---------- Antigravity 专有配置 ----------
 
 // AgyOrchestrator 是 Antigravity 规划/执行双模型设置。

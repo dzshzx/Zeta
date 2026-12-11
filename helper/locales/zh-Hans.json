@@ -236,6 +236,26 @@
   "@promptTool": {
     "description": "等你回应的通知：工具确认，tool 是工具名。"
   },
+  "promptPeerHold": "来自对话 {peer} 的消息待放行",
+  "@promptPeerHold": {
+    "description": "等你回应的通知：另一个对话发来的消息被扣留，待用户放行或丢弃，peer 是发信对话名称。"
+  },
+  "peerOtherSession": "其他对话",
+  "@peerOtherSession": {
+    "description": "跨对话消息未知发信名时的兜底称呼。"
+  },
+  "noticePeerHoldExpired": "来自对话 {peer} 的待放行消息已超时失效",
+  "@noticePeerHoldExpired": {
+    "description": "灰色提示：被扣留的对等跨对话消息未及时处理而超时失效。"
+  },
+  "toolPeerList": "查看可互通对话",
+  "@toolPeerList": {
+    "description": "步骤标题：zeta-peers 列出本机可互通对话。"
+  },
+  "toolPeerSend": "向对话 {target} 发消息",
+  "@toolPeerSend": {
+    "description": "步骤标题：zeta-peers 向另一个对话发送消息，target 是目标会话标识。"
+  },
   "promptBackgroundSubagent": "后台子代理",
   "@promptBackgroundSubagent": {
     "description": "确认卡上发起确认的后台子代理的叫法：找不到它的说明时用。"

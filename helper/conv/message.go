@@ -45,6 +45,8 @@ type outgoing struct {
 	wireUUID       string   // 实际写入进程 stdin 的 uuid；打断重发时换新值，避免 Claude Code 按 uuid 去重
 	staleWireUUIDs []string // 打断重发轮换前的旧 wireUUID；仅用于匹配已在途的 command_lifecycle/started 防止重复发送
 	text           string
+	wireText       string                // 发往引擎 stdin 的原文（如跨对话信封）；为空时使用 text
+	peer           sessionproto.PeerMeta // 非空时表示另一对话发来的对等消息
 	images         []Image
 	files          []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
 	item           *transcript.Item
@@ -110,7 +112,11 @@ func (m *outgoing) line() []byte {
 	for _, im := range m.images {
 		content = append(content, block{Type: "image", Source: &source{"base64", im.MediaType, im.Data}})
 	}
-	if text := transcript.WithAttachedFiles(m.text, m.files); text != "" {
+	body := m.text
+	if m.wireText != "" {
+		body = m.wireText
+	}
+	if text := transcript.WithAttachedFiles(body, m.files); text != "" {
 		content = append(content, block{Type: "text", Text: text})
 	}
 	return userLine(m.sendUUID(), content)

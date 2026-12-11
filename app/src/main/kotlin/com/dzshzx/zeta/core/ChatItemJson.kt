@@ -23,6 +23,8 @@ fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem {
                 forkable = o.bool("forkable") == true,
                 roundLast = o.str("round_last")?.ifEmpty { null },
                 peer = o.str("peer")?.ifEmpty { null },
+                peerSession = o.str("peer_session")?.ifEmpty { null },
+                peerHarness = o.str("peer_harness")?.ifEmpty { null },
             )
         "answer" ->
             AnswerItem(

@@ -1,12 +1,14 @@
 package claudestore
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -107,9 +109,14 @@ func (r *historyReader) record(o fsutil.Obj, number int) {
 			return
 		}
 		if name, body, ok := PeerMessage(attachment); ok {
+			origin := fsutil.AsObj(attachment["origin"])
+			meta, _, _ := sessionproto.ParsePeerEnvelope(fsutil.AsString(attachment["prompt"]))
 			r.add(conv.HistoryEvent{
-				Type: "user",
-				Peer: name,
+				Type:        "user",
+				Peer:        name,
+				PeerSession: meta.Session,
+				PeerHarness: sessionproto.HarnessClaude,
+				PeerMsgID:   cmp.Or(fsutil.AsString(origin["msg_id"]), fsutil.AsString(o["uuid"])),
 				Message: &transcript.Message{
 					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: body}}},
 				},
@@ -392,7 +399,14 @@ func (r *historyReader) user(o fsutil.Obj, content any, number int, row string) 
 		r.compacted = false
 		return
 	}
+	var peerMeta sessionproto.PeerMeta
+	var rawEnvelope string
 	if text != "" {
+		if meta, body, ok := sessionproto.ParsePeerEnvelope(text); ok {
+			peerMeta = meta
+			rawEnvelope = text
+			text = body
+		}
 		r.compacted = false
 		if o["type"] == "user" {
 			r.prompt = fsutil.AsString(o["promptId"])
@@ -408,7 +422,13 @@ func (r *historyReader) user(o fsutil.Obj, content any, number int, row string) 
 		return
 	}
 	ev := conv.HistoryEvent{
-		Type: "user",
+		Type:            "user",
+		Peer:            peerMeta.Name,
+		PeerSession:     peerMeta.Session,
+		PeerHarness:     peerMeta.Harness,
+		PeerMsgID:       peerMeta.MsgID,
+		PeerIsZeta:      peerMeta.IsZeta,
+		RawPeerEnvelope: rawEnvelope,
 		Message: &transcript.Message{
 			Content: transcript.Content{Blocks: blocks},
 		},

@@ -78,6 +78,21 @@ type ToolPresentation struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// isPeerMCPServer 识别跨对话互通 MCP 服务器名（含 Codex 转写后的下划线形式）。
+func isPeerMCPServer(name string) bool {
+	return name == "zeta-peers" || name == "zeta_peers"
+}
+
+// PeerToolSuffix 识别跨对话互通 MCP 工具名，命中时返回去掉前缀后的短工具名。
+func PeerToolSuffix(name string) (string, bool) {
+	for _, prefix := range []string{"mcp__zeta-peers__", "mcp__zeta_peers__"} {
+		if tool, ok := strings.CutPrefix(name, prefix); ok && tool != "" {
+			return tool, true
+		}
+	}
+	return "", false
+}
+
 // isPhoneMCPServer 识别手机工具 MCP 服务器名：当前名 zeta-phone-use、Codex 转写后的 zeta_phone_use 与旧历史 phone。
 func isPhoneMCPServer(srv string) bool {
 	switch srv {
@@ -349,6 +364,9 @@ func presentCallMcpTool(in map[string]any, pretty func() string, lang string) To
 	if isPhoneMCPServer(srv) && tool != "" {
 		return presentPhoneTool(tool, in, pretty, lang)
 	}
+	if isPeerMCPServer(srv) && tool != "" {
+		return presentPeerTool(tool, in, pretty, lang)
+	}
 	switch {
 	case srv != "" && tool != "":
 		return lookText(IconPuzzle, srv+" · "+tool, pretty())
@@ -553,6 +571,9 @@ func presentMcpOrGenericTool(name string, in map[string]any, pretty func() strin
 	if tool, ok := PhoneToolSuffix(name); ok {
 		return presentPhoneTool(tool, in, pretty, lang)
 	}
+	if tool, ok := PeerToolSuffix(name); ok {
+		return presentPeerTool(tool, in, pretty, lang)
+	}
 	if label, ok := sessionproto.McpToolLabel(name); ok {
 		return lookText(IconPuzzle, label, pretty())
 	}
@@ -564,6 +585,23 @@ func presentMcpOrGenericTool(name string, in map[string]any, pretty func() strin
 		return lookMsg(IconWrench, locales.M("chatToolGeneric"), pretty(), lang)
 	}
 	return lookText(IconWrench, name, pretty())
+}
+
+func presentPeerTool(tool string, in map[string]any, pretty func() string, lang string) ToolPresentation {
+	args, _ := phoneToolArgs(in)
+	target := sessionproto.ShortConversationID(strOf(args, "target_session_id"))
+	switch tool {
+	case "list_conversations":
+		return lookMsg(IconAgent, locales.M("toolPeerList"), pretty(), lang)
+	case "send_to_conversation":
+		detail := strOf(args, "message")
+		if detail == "" {
+			detail = pretty()
+		}
+		return lookMsg(IconAgent, locales.M("toolPeerSend", "target", target), detail, lang)
+	default:
+		return lookText(IconAgent, "zeta-peers · "+tool, pretty())
+	}
 }
 
 func phoneToolArgs(in map[string]any) (args, nested map[string]any) {

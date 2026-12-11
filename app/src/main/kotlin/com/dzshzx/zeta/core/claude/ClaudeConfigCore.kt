@@ -426,6 +426,27 @@ class ClaudeConfigCore(
             },
         )
 
+    // ---------- 主机级跨对话互通 MCP（zeta-peers） ----------
+
+    /** 查询这台主机上 zeta-peers 的软链接及三家工具配置状态（config.peer_mcp.status）。 */
+    fun peerMcpStatus(): PeerMcpStatus = parsePeerMcpStatus(hostResult("config.peer_mcp.status"))
+
+    /** 在指定（或全部已安装）工具用户级配置中幂等安装/更新 zeta-peers（config.peer_mcp.install）。 */
+    fun installPeerMcp(harnesses: List<String> = emptyList()): PeerMcpStatus =
+        parsePeerMcpStatus(
+            hostResult("config.peer_mcp.install") {
+                if (harnesses.isNotEmpty()) put("harnesses", jsonStrings(harnesses))
+            },
+        )
+
+    /** 从指定（或全部已配置）工具用户级配置中幂等卸载 zeta-peers（config.peer_mcp.uninstall）。 */
+    fun uninstallPeerMcp(harnesses: List<String> = emptyList()): PeerMcpStatus =
+        parsePeerMcpStatus(
+            hostResult("config.peer_mcp.uninstall") {
+                if (harnesses.isNotEmpty()) put("harnesses", jsonStrings(harnesses))
+            },
+        )
+
     // ---------- 工具权限 ----------
 
     fun permissions(query: PermissionsQuery): PermissionsView =
@@ -598,6 +619,24 @@ private fun parsePhoneMcpStatus(o: JsonObject): PhoneMcpStatus =
                     command = it.str("command").orEmpty(),
                     upToDate = it.bool("upToDate") == true,
                     legacyRulesCount = it.int("legacyRulesCount") ?: 0,
+                    action = it.str("action").orEmpty(),
+                    error = it.str("error").orEmpty(),
+                )
+            },
+    )
+
+private fun parsePeerMcpStatus(o: JsonObject): PeerMcpStatus =
+    PeerMcpStatus(
+        command = o.str("command").orEmpty(),
+        binaryReady = o.bool("binaryReady") == true,
+        harnesses =
+            o.arr("harnesses").objects().map {
+                PeerMcpHarnessStatus(
+                    harness = it.str("harness").orEmpty(),
+                    cliInstalled = it.bool("cliInstalled") == true,
+                    configured = it.bool("configured") == true,
+                    command = it.str("command").orEmpty(),
+                    upToDate = it.bool("upToDate") == true,
                     action = it.str("action").orEmpty(),
                     error = it.str("error").orEmpty(),
                 )

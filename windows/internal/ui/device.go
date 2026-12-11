@@ -238,6 +238,7 @@ func (a *App) thisDeviceSection(c *ui.Context) {
 		return
 	}
 	widget.Group(c, locales.DeviceThisDevice(), locales.DeviceThisDeviceFooter(), func(l *widget.List) {
+		a.edit.host.PeerMcpRow(l)
 		a.edit.host.IdleRow(l)
 	})
 }

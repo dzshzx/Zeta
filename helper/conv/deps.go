@@ -60,6 +60,8 @@ type SessionStore struct {
 	Windows *usage.Windows
 	// Efforts 按会话号持久化的显式思考强度覆盖表（区别于历史记录里工具实际运行的默认档位）；可以是 nil。
 	Efforts *EffortStore
+	// PeerLedger 跨对话互通的持久化投递台账（防伪造信封、卡片跳转、待打开队列与本对话始终放行）；可以是 nil。
+	PeerLedger *PeerLedger
 	// Commands 记着这台主机上各工作目录最近一次拿到的斜杠命令，还没起进程时打开对话也给得出来；可以是 nil。
 	Commands *CommandStore
 	// Home 是这台主机的用户家目录，用于回答内 Markdown 图片路径的 ~/ 展开；为空时保留 ~/。
@@ -85,6 +87,8 @@ type SessionCoord struct {
 	ActivityChanged func(c *Conversation, session string, a Activity)
 	// PhoneCancel：当前回合被打断或插话，通知主机级手机提供端取消挂起等待；可以是 nil。
 	PhoneCancel func(ev PhoneHostEvent)
+	// ResolveClaudePeer 按 PID（校验 procStart）或对等来源（uds:<sock>）反查存活 Claude 会话号与展示名；可以是 nil。
+	ResolveClaudePeer func(pid int, procStart, from string) (sessionID, displayName string)
 }
 
 // PollConfig 是磁盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。

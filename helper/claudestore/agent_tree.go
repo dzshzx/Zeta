@@ -1305,7 +1305,7 @@ func applyClaudeTranscriptLine(raw []byte, lineNo int64, st *claudeTranscriptSca
 		applyClaudeTaskNotificationText(RawUserText(o["content"]), tsMs, st)
 	case "attachment":
 		att := fsutil.AsObj(o["attachment"])
-		if name, body, ok := PeerMessage(att); ok && body != "" {
+		if name, body, ok := AgentPeerMessage(att); ok && body != "" {
 			st.lastError = ""
 			st.lastErrorTransient = false
 			st.lastErrorTs = 0
@@ -1840,7 +1840,7 @@ func (lk *claudeMsgLookup) inspectPeer(o fsutil.Obj, lineNo, tsMs int64, timeStr
 	if !lk.isPeer {
 		return sessionproto.AgentTreeMessageContent{}, false
 	}
-	name, body, ok := PeerMessage(fsutil.AsObj(o["attachment"]))
+	name, body, ok := AgentPeerMessage(fsutil.AsObj(o["attachment"]))
 	if !ok || body == "" {
 		return sessionproto.AgentTreeMessageContent{}, false
 	}

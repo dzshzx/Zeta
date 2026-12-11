@@ -1803,6 +1803,66 @@ func (msgs Messages) ClaudecfgIdleTimeout() string {
 	return Catalog.Format(msgs.locale, "claudecfgIdleTimeout", nil)
 }
 
+// ClaudecfgPeerMcp says "跨对话互通（zeta-peers）"
+// in the language the app shows.
+//
+// 设备页「这台设备」里跨对话互通 MCP 的行标题。
+func ClaudecfgPeerMcp() string { return In(i18n.Locale()).ClaudecfgPeerMcp() }
+
+// ClaudecfgPeerMcp says "跨对话互通（zeta-peers）"
+// in the language of msgs.
+//
+// 设备页「这台设备」里跨对话互通 MCP 的行标题。
+func (msgs Messages) ClaudecfgPeerMcp() string {
+	return Catalog.Format(msgs.locale, "claudecfgPeerMcp", nil)
+}
+
+// ClaudecfgPeerMcpInstalled says "已安装 {configured}/{total}"
+// in the language the app shows.
+//
+// 设备页跨对话互通 MCP 已安装工具数量摘要。
+func ClaudecfgPeerMcpInstalled(configured int, total int) string {
+	return In(i18n.Locale()).ClaudecfgPeerMcpInstalled(configured, total)
+}
+
+// ClaudecfgPeerMcpInstalled says "已安装 {configured}/{total}"
+// in the language of msgs.
+//
+// 设备页跨对话互通 MCP 已安装工具数量摘要。
+func (msgs Messages) ClaudecfgPeerMcpInstalled(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "claudecfgPeerMcpInstalled", map[string]any{"configured": configured, "total": total})
+}
+
+// ClaudecfgPeerMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// in the language the app shows.
+//
+// 设备页跨对话互通 MCP 已安装但可更新时的摘要。
+func ClaudecfgPeerMcpInstalledNeedsUpdate(configured int, total int) string {
+	return In(i18n.Locale()).ClaudecfgPeerMcpInstalledNeedsUpdate(configured, total)
+}
+
+// ClaudecfgPeerMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// in the language of msgs.
+//
+// 设备页跨对话互通 MCP 已安装但可更新时的摘要。
+func (msgs Messages) ClaudecfgPeerMcpInstalledNeedsUpdate(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "claudecfgPeerMcpInstalledNeedsUpdate", map[string]any{"configured": configured, "total": total})
+}
+
+// ClaudecfgPeerMcpNotInstalled says "未安装"
+// in the language the app shows.
+//
+// 设备页跨对话互通 MCP 尚未安装到任何工具时的摘要。
+func ClaudecfgPeerMcpNotInstalled() string { return In(i18n.Locale()).ClaudecfgPeerMcpNotInstalled() }
+
+// ClaudecfgPeerMcpNotInstalled says "未安装"
+// in the language of msgs.
+//
+// 设备页跨对话互通 MCP 尚未安装到任何工具时的摘要。
+func (msgs Messages) ClaudecfgPeerMcpNotInstalled() string {
+	return Catalog.Format(msgs.locale, "claudecfgPeerMcpNotInstalled", nil)
+}
+
 // ClaudecfgClaudeVersionFailed says "无法读取版本：{error}"
 // in the language the app shows.
 //
@@ -12579,6 +12639,122 @@ func ChatFromSession(peer string) string { return In(i18n.Locale()).ChatFromSess
 // 别的会话发来的消息卡片顶上一行。
 func (msgs Messages) ChatFromSession(peer string) string {
 	return Catalog.Format(msgs.locale, "chatFromSession", map[string]any{"peer": peer})
+}
+
+// ChatFromSessionWithHarness says "来自 {harness} 对话 {peer}"
+// in the language the app shows.
+//
+// 跨 CLI
+// 会话互通消息卡片顶上一行，标出对方工具名与发信对话名。
+func ChatFromSessionWithHarness(harness string, peer string) string {
+	return In(i18n.Locale()).ChatFromSessionWithHarness(harness, peer)
+}
+
+// ChatFromSessionWithHarness says "来自 {harness} 对话 {peer}"
+// in the language of msgs.
+//
+// 跨 CLI
+// 会话互通消息卡片顶上一行，标出对方工具名与发信对话名。
+func (msgs Messages) ChatFromSessionWithHarness(harness string, peer string) string {
+	return Catalog.Format(msgs.locale, "chatFromSessionWithHarness", map[string]any{"harness": harness, "peer": peer})
+}
+
+// ChatOpenPeerConversation says "查看对话"
+// in the language the app shows.
+//
+// 跨对话消息卡片顶栏跳转到发信对话的按钮文案。
+func ChatOpenPeerConversation() string { return In(i18n.Locale()).ChatOpenPeerConversation() }
+
+// ChatOpenPeerConversation says "查看对话"
+// in the language of msgs.
+//
+// 跨对话消息卡片顶栏跳转到发信对话的按钮文案。
+func (msgs Messages) ChatOpenPeerConversation() string {
+	return Catalog.Format(msgs.locale, "chatOpenPeerConversation", nil)
+}
+
+// PromptPeerHoldTitle says "跨对话消息待放行"
+// in the language the app shows.
+//
+// 跨对话入站消息被扣留时的确认卡标题。
+func PromptPeerHoldTitle() string { return In(i18n.Locale()).PromptPeerHoldTitle() }
+
+// PromptPeerHoldTitle says "跨对话消息待放行"
+// in the language of msgs.
+//
+// 跨对话入站消息被扣留时的确认卡标题。
+func (msgs Messages) PromptPeerHoldTitle() string {
+	return Catalog.Format(msgs.locale, "promptPeerHoldTitle", nil)
+}
+
+// PromptPeerHoldAlways says "本对话始终放行"
+// in the language the app shows.
+//
+// 跨对话入站扣留确认卡的复选框文案。
+func PromptPeerHoldAlways() string { return In(i18n.Locale()).PromptPeerHoldAlways() }
+
+// PromptPeerHoldAlways says "本对话始终放行"
+// in the language of msgs.
+//
+// 跨对话入站扣留确认卡的复选框文案。
+func (msgs Messages) PromptPeerHoldAlways() string {
+	return Catalog.Format(msgs.locale, "promptPeerHoldAlways", nil)
+}
+
+// PromptPeerHoldDeliver says "放行"
+// in the language the app shows.
+//
+// 跨对话入站扣留确认卡的放行按钮文案。
+func PromptPeerHoldDeliver() string { return In(i18n.Locale()).PromptPeerHoldDeliver() }
+
+// PromptPeerHoldDeliver says "放行"
+// in the language of msgs.
+//
+// 跨对话入站扣留确认卡的放行按钮文案。
+func (msgs Messages) PromptPeerHoldDeliver() string {
+	return Catalog.Format(msgs.locale, "promptPeerHoldDeliver", nil)
+}
+
+// PromptPeerHoldDrop says "丢弃"
+// in the language the app shows.
+//
+// 跨对话入站扣留确认卡的丢弃按钮文案。
+func PromptPeerHoldDrop() string { return In(i18n.Locale()).PromptPeerHoldDrop() }
+
+// PromptPeerHoldDrop says "丢弃"
+// in the language of msgs.
+//
+// 跨对话入站扣留确认卡的丢弃按钮文案。
+func (msgs Messages) PromptPeerHoldDrop() string {
+	return Catalog.Format(msgs.locale, "promptPeerHoldDrop", nil)
+}
+
+// PromptPeerHoldTruncated says "预览已截断，放行后交付完整内容"
+// in the language the app shows.
+//
+// 跨对话入站扣留确认卡在预览不完整时的提示。
+func PromptPeerHoldTruncated() string { return In(i18n.Locale()).PromptPeerHoldTruncated() }
+
+// PromptPeerHoldTruncated says "预览已截断，放行后交付完整内容"
+// in the language of msgs.
+//
+// 跨对话入站扣留确认卡在预览不完整时的提示。
+func (msgs Messages) PromptPeerHoldTruncated() string {
+	return Catalog.Format(msgs.locale, "promptPeerHoldTruncated", nil)
+}
+
+// PromptPeerHoldCause says "{cause, select, permissionMismatch {发信对话的权限等级低于当前对话，需确认后才交付模型} noMo…"
+// in the language the app shows.
+//
+// 跨对话入站消息被扣留的原因说明。
+func PromptPeerHoldCause(cause string) string { return In(i18n.Locale()).PromptPeerHoldCause(cause) }
+
+// PromptPeerHoldCause says "{cause, select, permissionMismatch {发信对话的权限等级低于当前对话，需确认后才交付模型} noMo…"
+// in the language of msgs.
+//
+// 跨对话入站消息被扣留的原因说明。
+func (msgs Messages) PromptPeerHoldCause(cause string) string {
+	return Catalog.Format(msgs.locale, "promptPeerHoldCause", map[string]any{"cause": cause})
 }
 
 // ChatConversationNotFound says "当前设备上找不到该对话"

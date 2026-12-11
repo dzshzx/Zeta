@@ -58,9 +58,65 @@ func (c *Conversation) phoneHostEvent() PhoneHostEvent {
 	}
 }
 
-// setPhoneDenied 按本回合 conv.send 下发的权限规则更新核心侧的手机工具拒绝集合；rules 为空或 null 时清空。
+// setPhoneDenied 按本回合 conv.send 下发的权限规则更新核心侧的手机工具与跨对话互通工具拒绝集合；rules 为空或 null 时清空。
 func (c *Conversation) setPhoneDenied(rules json.RawMessage) {
 	c.deniedAllPhone, c.deniedPhone = ParseDeniedPhoneRules(rules)
+	c.deniedAllPeer, c.deniedPeer = ParseDeniedPeerRules(rules)
+}
+
+// ParseDeniedPeerRules 从 conv.send 的 rules（{"deny":[...]}）里提取被禁用的跨对话互通工具集合。
+func ParseDeniedPeerRules(raw json.RawMessage) (all bool, tools map[string]bool) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return false, nil
+	}
+	var payload struct {
+		Deny []string `json:"deny"`
+	}
+	if json.Unmarshal(raw, &payload) != nil || len(payload.Deny) == 0 {
+		return false, nil
+	}
+	for _, rule := range payload.Deny {
+		s := strings.TrimSpace(rule)
+		if s == "" {
+			continue
+		}
+		if matchAllPeerRule(s) {
+			return true, nil
+		}
+		if name, ok := extractPeerToolRule(s); ok {
+			if tools == nil {
+				tools = map[string]bool{}
+			}
+			tools[name] = true
+		}
+	}
+	return false, tools
+}
+
+func matchAllPeerRule(s string) bool {
+	switch s {
+	case "mcp__zeta-peers", "mcp__zeta-peers__*",
+		"mcp__zeta_peers", "mcp__zeta_peers__*",
+		"mcp(zeta-peers)", "mcp(zeta-peers/*)",
+		"mcp(zeta_peers)", "mcp(zeta_peers/*)":
+		return true
+	}
+	return false
+}
+
+func extractPeerToolRule(s string) (string, bool) {
+	if name, ok := transcript.PeerToolSuffix(s); ok && !strings.Contains(name, "*") {
+		return name, true
+	}
+	for _, prefix := range []string{"mcp(zeta-peers/", "mcp(zeta_peers/"} {
+		if rest, ok := strings.CutPrefix(s, prefix); ok {
+			if name, ok2 := strings.CutSuffix(rest, ")"); ok2 && name != "" && !strings.Contains(name, "*") {
+				return name, true
+			}
+		}
+	}
+	return "", false
 }
 
 // ParseDeniedPhoneRules 从 conv.send 的 rules（{"deny":[...]}）里提取被禁用的手机工具集合。

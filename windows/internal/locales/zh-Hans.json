@@ -786,6 +786,42 @@
   "@claudecfgIdleTimeout": {
     "description": "设备页 Claude 一组的下拉：对话进程闲多久后结束。"
   },
+  "claudecfgPeerMcp": "跨对话互通（zeta-peers）",
+  "@claudecfgPeerMcp": {
+    "description": "设备页「这台设备」里跨对话互通 MCP 的行标题。"
+  },
+  "claudecfgPeerMcpInstalled": "已安装 {configured}/{total}",
+  "@claudecfgPeerMcpInstalled": {
+    "description": "设备页跨对话互通 MCP 已安装工具数量摘要。",
+    "placeholders": {
+      "configured": {
+        "type": "int",
+        "example": "2"
+      },
+      "total": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "claudecfgPeerMcpInstalledNeedsUpdate": "已安装 {configured}/{total} · 可更新",
+  "@claudecfgPeerMcpInstalledNeedsUpdate": {
+    "description": "设备页跨对话互通 MCP 已安装但可更新时的摘要。",
+    "placeholders": {
+      "configured": {
+        "type": "int",
+        "example": "2"
+      },
+      "total": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "claudecfgPeerMcpNotInstalled": "未安装",
+  "@claudecfgPeerMcpNotInstalled": {
+    "description": "设备页跨对话互通 MCP 尚未安装到任何工具时的摘要。"
+  },
   "claudecfgClaudeVersionFailed": "无法读取版本：{error}",
   "@claudecfgClaudeVersionFailed": {
     "description": "设备页 Claude Code 一行的说明。",
@@ -4960,6 +4996,46 @@
         "type": "String"
       }
     }
+  },
+  "chatFromSessionWithHarness": "来自 {harness} 对话 {peer}",
+  "@chatFromSessionWithHarness": {
+    "description": "跨 CLI 会话互通消息卡片顶上一行，标出对方工具名与发信对话名。",
+    "placeholders": {
+      "harness": {
+        "type": "String"
+      },
+      "peer": {
+        "type": "String"
+      }
+    }
+  },
+  "chatOpenPeerConversation": "查看对话",
+  "@chatOpenPeerConversation": {
+    "description": "跨对话消息卡片顶栏跳转到发信对话的按钮文案。"
+  },
+  "promptPeerHoldTitle": "跨对话消息待放行",
+  "@promptPeerHoldTitle": {
+    "description": "跨对话入站消息被扣留时的确认卡标题。"
+  },
+  "promptPeerHoldAlways": "本对话始终放行",
+  "@promptPeerHoldAlways": {
+    "description": "跨对话入站扣留确认卡的复选框文案。"
+  },
+  "promptPeerHoldDeliver": "放行",
+  "@promptPeerHoldDeliver": {
+    "description": "跨对话入站扣留确认卡的放行按钮文案。"
+  },
+  "promptPeerHoldDrop": "丢弃",
+  "@promptPeerHoldDrop": {
+    "description": "跨对话入站扣留确认卡的丢弃按钮文案。"
+  },
+  "promptPeerHoldTruncated": "预览已截断，放行后交付完整内容",
+  "@promptPeerHoldTruncated": {
+    "description": "跨对话入站扣留确认卡在预览不完整时的提示。"
+  },
+  "promptPeerHoldCause": "{cause, select, permissionMismatch {发信对话的权限等级低于当前对话，需确认后才交付模型} noModeAsserted {发信对话未声明权限等级，需确认后才交付模型} loopGuard {跨对话自动往返已达上限，需人工确认以防死循环} other {收到另一对话发来的消息，需确认后才交付模型}}",
+  "@promptPeerHoldCause": {
+    "description": "跨对话入站消息被扣留的原因说明。"
   },
   "chatConversationNotFound": "当前设备上找不到该对话",
   "@chatConversationNotFound": {

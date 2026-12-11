@@ -43,6 +43,29 @@ func TestHistoryPeerMessages(t *testing.T) {
 	}
 }
 
+// 子代理交回（origin.kind == "peer" 但带 handback 与 <agent-message> 外壳）不得识别为「来自对话」
+func TestHistorySubagentHandbackNotPeer(t *testing.T) {
+	e := testEnv(t)
+	file := e.Root + "/-p/66666666-6666-4666-8666-666666666667.jsonl"
+	handback := `{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","isMeta":true,"origin":{"kind":"peer","from":"agent-12","name":"worker-1","handback":true},"prompt":"<agent-message from=\"agent-12\">子代理交回内容</agent-message>"},"uuid":"hb-1"}`
+	writeLines(t, file, handback, peerLine("home-repo-e8", "跨会话消息", true))
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	for _, ev := range res.Events {
+		if ev.Peer == "worker-1" {
+			t.Fatalf("子代理交回不应识别为跨会话 Peer 条目：%+v", ev)
+		}
+	}
+	foundPeer := false
+	for _, ev := range res.Events {
+		if ev.Peer == "home-repo-e8" && msgText(ev.Message) == "跨会话消息" {
+			foundPeer = true
+		}
+	}
+	if !foundPeer {
+		t.Fatalf("真实跨会话消息应正常识别为 Peer 条目")
+	}
+}
+
 // 搜索按正文搜，正文前加「来自对话 名字：」（片段围着命中处截，开头可能截掉），没有外壳；导出写成「来自对话」一节
 func TestPeerMessageSearchAndExport(t *testing.T) {
 	e := testEnv(t)
