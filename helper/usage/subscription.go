@@ -155,8 +155,12 @@ func codexSubscriptionRule(norm, normTier string) SubscriptionRule {
 		LongContextPremium:   false,
 		FreeWhenAutoApproved: true,
 	}
-	if norm == "gpt-6.2-astra" {
+	switch norm {
+	case "gpt-6.2-astra":
 		rule.ModelFactor = 1.8
+	case "gpt-6.3-astra":
+		// 尚未成对实测：按官方「订阅可用量约为 gpt-6.2-astra 的 3 倍」从 1.8 折算，实测后以实测值替换。
+		rule.ModelFactor = 0.6
 	}
 	switch normTier {
 	case "fast":

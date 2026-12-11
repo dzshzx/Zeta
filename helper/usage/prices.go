@@ -125,6 +125,7 @@ var basePrices = map[string][]versionedPrice{
 	// gpt-5.6-sol 已于 2026-12-02 下架，下架前价格按实测修正为 5 / 0.5 / 30（非旧促销价 4 / 0.4 / 20）。
 	// gpt-5.2-codex / gpt-5.1-codex / gpt-5-codex 分别沿用同代 gpt-5.2 / gpt-5.1 / gpt-5 公开单价。
 	// gpt-5.3-codex-spark（codex_bengalfox 独立桶）在官方 API 价目表无公开单价，暂不强行估算。
+	"gpt-6.3-astra":     {{price: openaiLongPrice(8.0, 0.40, 10.0, 40.0, 272_000, 16.0, 0.80, 20.0, 60.0)}},
 	"gpt-6.2-astra":     {{price: openaiLongPrice(8.0, 0.40, 10.0, 40.0, 272_000, 16.0, 0.80, 20.0, 60.0)}},
 	"gpt-6.2-sol":       {{price: openaiLongPrice(2.0, 0.10, 2.50, 10.0, 272_000, 4.0, 0.20, 5.0, 15.0)}},
 	"gpt-6.1-sol":       {{price: openaiLongPrice(2.0, 0.10, 2.50, 10.0, 272_000, 4.0, 0.20, 5.0, 15.0)}},

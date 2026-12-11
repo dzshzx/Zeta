@@ -176,6 +176,13 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 	if !ok || math.Abs(got62Sol-want62Sol) > 1e-12 {
 		t.Fatalf("gpt-6.2-sol = %v (ok=%v), want %v", got62Sol, ok, want62Sol)
 	}
+
+	// 7. gpt-6.3-astra 与 6.2 同价，官方称订阅可用量约为 6.2 的 3 倍，倍率按 1.8 / 3 = 0.6x 计
+	got63Astra, ok := EstimateSubscriptionCost("codex", "gpt-6.3-astra", "standard", solToks, at, false)
+	want63Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6 * 0.6
+	if !ok || math.Abs(got63Astra-want63Astra) > 1e-12 {
+		t.Fatalf("gpt-6.3-astra = %v (ok=%v), want %v", got63Astra, ok, want63Astra)
+	}
 }
 
 func TestClaudeSubscriptionMultipliersAndExtraUsage(t *testing.T) {
