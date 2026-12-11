@@ -169,25 +169,20 @@ check_sh_syntax() {
 
 run_go_test_tmpdir() {
   local dir="$TEST_TMPFS/$(id -u)"
-  local run_cmd=("$@")
-  if [ "${GITHUB_ACTIONS:-}" = true ]; then
-    if [ -d "$TEST_TMPFS" ] && [ ! -L "$dir" ] && { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && [ -O "$dir" ]; then
-      TMPDIR=$dir GOFLAGS="$(go env GOFLAGS) -count=1" "${run_cmd[@]}"
-    else
-      GOFLAGS="$(go env GOFLAGS) -count=1" "${run_cmd[@]}"
-    fi
-  else
-    if [ -d "$TEST_TMPFS" ] && [ ! -L "$dir" ] && { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && [ -O "$dir" ]; then
-      TMPDIR=$dir "${run_cmd[@]}"
-    else
-      "${run_cmd[@]}"
-    fi
+  local env_args=()
+  if [ -d "$TEST_TMPFS" ] && [ ! -L "$dir" ] && { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && [ -O "$dir" ]; then
+    env_args+=(TMPDIR="$dir")
   fi
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    env_args+=(GOFLAGS="$(go env GOFLAGS) -count=1")
+  fi
+  env "${env_args[@]}" "$@"
 }
 
 # Go 模块的版本只由仓根 go.mod 的 go 行定；之后用这份工具链的绝对路径。
 check_go_version .
 go_root=$(go env GOROOT)
+staticcheck_goproxy="file://$("$go_root/bin/go" env GOMODCACHE)/cache/download,$("$go_root/bin/go" env GOPROXY)"
 main_mod=$(go list -m)
 main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./client/... ./hub/... ./windows/...)
 
@@ -266,9 +261,9 @@ check_desktop_no_cli_protocol() {
 }
 
 par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
-par_start "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
+par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
 par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./client/... ./hub/... ./windows/...
-par_start "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
+par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start check_main_deps helper linux helper
