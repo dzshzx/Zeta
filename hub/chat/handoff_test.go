@@ -22,7 +22,7 @@ func TestOccupantPlace(t *testing.T) {
 	}{
 		{"terminal", "claude", "", true, "本机终端中"},
 		{"terminal", "claude", "work-pc", false, "work-pc 的终端中"},
-		{"terminal", "claude", "100.64.0.9", false, "100.64.0.9 的终端中"},
+		{"terminal", "claude", "192.0.2.9", false, "192.0.2.9 的终端中"},
 		{"terminal", "agy", "", false, "终端中"},
 		{"zeta", "claude", "", true, "本机的 Zeta 中"},
 		{"zeta", "claude", "DESKTOP-7", false, "DESKTOP-7 的 Zeta 中"},

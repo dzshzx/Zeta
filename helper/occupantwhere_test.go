@@ -9,8 +9,8 @@ import (
 
 // serve 给 core.client 补上自己的 SSH_CONNECTION，客户端自己写的换掉；不经 SSH 时去掉。
 func TestServeAddsTheSSHSource(t *testing.T) {
-	got := string(withSSHSource([]byte(`{"id":1,"method":"core.client","device":"d","ssh":"伪造"}`), "100.64.0.4 1 100.64.0.2 22"))
-	if got != `{"device":"d","id":1,"method":"core.client","ssh":"100.64.0.4 1 100.64.0.2 22"}` {
+	got := string(withSSHSource([]byte(`{"id":1,"method":"core.client","device":"d","ssh":"伪造"}`), "192.0.2.4 1 192.0.2.2 22"))
+	if got != `{"device":"d","id":1,"method":"core.client","ssh":"192.0.2.4 1 192.0.2.2 22"}` {
 		t.Fatalf("got %s", got)
 	}
 	if got := string(withSSHSource([]byte(`{"id":1,"method":"core.client","ssh":"伪造"}`), "")); got != `{"id":1,"method":"core.client"}` {

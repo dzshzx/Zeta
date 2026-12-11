@@ -19,7 +19,7 @@ const (
 	testSessA = "aaaaaaaa-1111-4222-8333-444444444444"
 	testSessB = "bbbbbbbb-1111-4222-8333-444444444444"
 	testSessC = "cccccccc-1111-4222-8333-444444444444"
-	tailnet   = `{"Self":{"HostName":"build-box","TailscaleIPs":["100.64.0.2","fd7a:115c:a1e0::2"]},"Peer":{"nodekey:a":{"HostName":"work-pc","TailscaleIPs":["100.64.0.4","fd7a:115c:a1e0::4"]}}}`
+	tailnet   = `{"Self":{"HostName":"build-box","TailscaleIPs":["192.0.2.2","2001:db8::2"]},"Peer":{"nodekey:a":{"HostName":"work-pc","TailscaleIPs":["192.0.2.4","2001:db8::4"]}}}`
 )
 
 type fakeProcEntry struct {
@@ -352,7 +352,7 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 	rig.proc.add(210, &fakeProcEntry{
 		cmdline:   []string{"agy"},
 		fdTargets: []string{filepath.Join(presenceDir, testSessB+".lock")},
-		env:       map[string]string{"SSH_CONNECTION": "100.64.0.4 51234 100.64.0.2 22"},
+		env:       map[string]string{"SSH_CONNECTION": "192.0.2.4 51234 192.0.2.2 22"},
 	})
 	rig.agyStatus[testSessB] = sessionproto.StatusIdle
 
@@ -453,7 +453,7 @@ func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 
 	rig.proc.add(132, &fakeProcEntry{
 		cmdline: []string{"claude"},
-		env:     map[string]string{"SSH_CONNECTION": "fd7a:115c:a1e0::4 51234 fd7a:115c:a1e0::2 22"},
+		env:     map[string]string{"SSH_CONNECTION": "2001:db8::4 51234 2001:db8::2 22"},
 	})
 	rig.writeClaudeReg(132, `{"pid":132,"sessionId":"`+testSessA+`","status":"busy","entrypoint":"cli"}`)
 
@@ -463,7 +463,7 @@ func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 	}
 
 	// Tailscale 1 分钟内只查一次，超时后刷新
-	_ = rig.mgr.PlaceOf("100.64.0.4 1 100.64.0.2 22", "DESKTOP")
+	_ = rig.mgr.PlaceOf("192.0.2.4 1 192.0.2.2 22", "DESKTOP")
 	if rig.tsRuns != 1 {
 		t.Fatalf("1 分钟内 tailscale 应只调用 1 次，实际 %d", rig.tsRuns)
 	}
@@ -486,7 +486,7 @@ func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta-dev", PID: 133, Harness: sessionproto.HarnessClaude, Session: testSessB}
 	rig.proc.add(133, &fakeProcEntry{
 		cmdline: []string{"claude"},
-		env:     map[string]string{HostMark: "zeta-dev/k-no-client", "SSH_CONNECTION": "100.64.0.4 1 100.64.0.2 22"},
+		env:     map[string]string{HostMark: "zeta-dev/k-no-client", "SSH_CONNECTION": "192.0.2.4 1 192.0.2.2 22"},
 	})
 	if got := rig.mgr.DeviceOf(Holder{PID: 133, HostDir: dir}); got != (Device{}) {
 		t.Fatalf("托管进程不应读取环境 SSH_CONNECTION：%+v", got)
@@ -494,7 +494,7 @@ func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 
 	// 主机未装 tailscale 时退回 IP 不报错
 	noTS := NewTailscaleResolver(func(context.Context) ([]byte, error) { return nil, errors.New("not found") })
-	if got := noTS.PlaceOf("100.64.0.4 1 100.64.0.2 22", ""); got != (Device{Name: "100.64.0.4"}) {
+	if got := noTS.PlaceOf("192.0.2.4 1 192.0.2.2 22", ""); got != (Device{Name: "192.0.2.4"}) {
 		t.Fatalf("无 tailscale 应返回 IP：%+v", got)
 	}
 }
