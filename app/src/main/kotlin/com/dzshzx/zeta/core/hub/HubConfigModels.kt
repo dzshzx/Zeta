@@ -44,6 +44,7 @@ data class HubPrefs(
     val updateCheckedAt: Long,
     val updateNotified: Int,
     val busySendMode: String = BusySendModes.AFTER_STEP,
+    val wrapLines: Boolean = true,
 )
 
 /** 发往 `zeta-hub` `prefs.set` 的局部更新补丁；[darkSet]=true 且 [dark]=null 表示清空回跟随系统。 */
@@ -55,6 +56,7 @@ data class HubPrefsPatch(
     val updateCheckedAt: Long? = null,
     val updateNotified: Int? = null,
     val busySendMode: String? = null,
+    val wrapLines: Boolean? = null,
 ) {
     val isEmpty: Boolean
         get() =
@@ -63,7 +65,8 @@ data class HubPrefsPatch(
                 autoUpdateCheck == null &&
                 updateCheckedAt == null &&
                 updateNotified == null &&
-                busySendMode == null
+                busySendMode == null &&
+                wrapLines == null
 }
 
 /** 从 `zeta-hub` 的 `claudecfg.local` 返回的单台设备本地 Claude 设置。 */
@@ -207,6 +210,7 @@ internal object HubConfigDecoder {
             updateCheckedAt = wire.updateCheckedAt,
             updateNotified = wire.updateNotified,
             busySendMode = BusySendModes.normalize(wire.busySendMode),
+            wrapLines = wire.wrapLines,
         )
     }
 
@@ -221,6 +225,7 @@ internal object HubConfigDecoder {
                 updateCheckedAt = patch.updateCheckedAt,
                 updateNotified = patch.updateNotified,
                 busySendMode = patch.busySendMode,
+                wrapLines = patch.wrapLines,
             ),
         )
 

@@ -364,10 +364,14 @@ func TestMemoryDocumentPreview(t *testing.T) {
 	}
 }
 
-// 记忆文档页顶栏支持一键复制全文与切换折行（预览与编辑共用）。
+// 记忆文档页顶栏支持一键复制全文与全局折行开关（默认开启，预览与编辑共用并写回全局配置）。
 func TestMemoryDocumentCopyAndWrap(t *testing.T) {
 	const content = "# 规矩\n\n这是一段较长的规则说明，用来验证记忆文档页关闭折行和一键复制全文的功能。\n"
-	f := newFixture(t, Options{})
+	globalWrap := true
+	f := newFixture(t, Options{
+		WrapLines:    func() bool { return globalWrap },
+		SetWrapLines: func(on bool) { globalWrap = on },
+	})
 	f.serve.Write(t, ".claude/CLAUDE.md", content)
 	f.press("打开记忆")
 	f.press("打开CLAUDE.md")
@@ -377,8 +381,14 @@ func TestMemoryDocumentCopyAndWrap(t *testing.T) {
 	if f.tt.Clipboard() != content {
 		t.Errorf("复制全文 = %q，期望 %q", f.tt.Clipboard(), content)
 	}
-	f.press("自动折行")
 	f.press("取消折行")
+	if globalWrap {
+		t.Fatal("点取消折行后应写回全局开关为 false")
+	}
+	f.press("自动折行")
+	if !globalWrap {
+		t.Fatal("点自动折行后应写回全局开关为 true")
+	}
 }
 
 // 空文件打开时直接编辑；预览里没有内容时点一下去编辑。

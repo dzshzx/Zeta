@@ -30,11 +30,13 @@ type Options struct {
 	Run     func(func())    // 在后台跑
 	Post    func(func())    // 交回主线程跑（窗口的 Update）
 	// Save 弹保存对话框把诊断包存下，返回存到哪；取消了是空的。阻塞，在后台调用。
-	Save func(name string, data []byte) (string, error)
-	Env  func() []Line // 这台电脑上 Zeta 的环境（版本、Windows 版本、设备清单），放进诊断包；主线程上调用
-	Dir  string        // 这台电脑上 Zeta 自己的诊断目录（设置目录的 diag：运行日志、崩溃记录、安装记录），里面的文件放进诊断包；空是没有
-	Log  *runlog.Log   // Zeta 自己的运行日志；nil 时不列这一组
-	Now  func() time.Time
+	Save         func(name string, data []byte) (string, error)
+	Env          func() []Line // 这台电脑上 Zeta 的环境（版本、Windows 版本、设备清单），放进诊断包；主线程上调用
+	Dir          string        // 这台电脑上 Zeta 自己的诊断目录（设置目录的 diag：运行日志、崩溃记录、安装记录），里面的文件放进诊断包；空是没有
+	Log          *runlog.Log   // Zeta 自己的运行日志；nil 时不列这一组
+	Now          func() time.Time
+	WrapLines    func() bool // 全局自动折行开关；nil 时默认开启
+	SetWrapLines func(bool)
 }
 
 // timeout 是一次读日志最多等多久。
@@ -60,10 +62,11 @@ type file struct {
 
 // Page 是诊断页。只在主线程上用。
 type Page struct {
-	o       Options
-	devices map[string]*device
-	open    *file // 点开在看的，没有时为 nil
-	log     logState
+	o            Options
+	devices      map[string]*device
+	open         *file // 点开在看的，没有时为 nil
+	log          logState
+	wrapFallback bool
 
 	exporting bool
 	saved     string // 上次导出存到哪
@@ -75,7 +78,21 @@ func New(o Options) *Page {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Page{o: o, devices: map[string]*device{}}
+	return &Page{o: o, devices: map[string]*device{}, wrapFallback: true}
+}
+
+func (p *Page) wrapLines() bool {
+	if p.o.WrapLines != nil {
+		return p.o.WrapLines()
+	}
+	return p.wrapFallback
+}
+
+func (p *Page) setWrapLines(on bool) {
+	p.wrapFallback = on
+	if p.o.SetWrapLines != nil {
+		p.o.SetWrapLines(on)
+	}
 }
 
 // Load 读一遍各台的日志清单（打开这一页、点「刷新」时）。「连接」关着的不读。
@@ -353,7 +370,16 @@ func when(t, now time.Time) string {
 func (p *Page) fileView(c *ui.Context) {
 	v := p.open
 	k := widget.Of(c)
+	wrapped := p.wrapLines()
 	widget.HeaderWith(c, fileTitle(v.f), func() { p.open = nil }, func() {
+		wrapLabel := locales.ChatWrapLines()
+		if wrapped {
+			wrapLabel = locales.ChatUnwrapLines()
+		}
+		if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Disabled(v.loading).Clicked() {
+			wrapped = !wrapped
+			p.setWrapLines(wrapped)
+		}
 		widget.CopyIconButton(c, &v.copiedAt, locales.CommonCopy(), v.tail.Text, !v.loading && v.err == nil && v.tail.Text != "")
 		widget.SmallButton(c, locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(p.reload)
 	})
@@ -377,10 +403,18 @@ func (p *Page) fileView(c *ui.Context) {
 			case v.tail.Text == "":
 				widget.Group(c, "", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
-				box := ui.Scroll(c.Key("diag-tail/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16).Selectable()
+				var box ui.Element
+				if wrapped {
+					box = ui.Scroll(c.Key("diag-tail/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16).Selectable()
+				} else {
+					box = ui.ScrollBoth(c.Key("diag-tail-nowrap/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16).Selectable()
+				}
 				widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(box)
 				box.Children(func() {
-					ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).Padding(12, 16)
+					el := ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).Padding(12, 16)
+					if !wrapped {
+						el.NoWrap()
+					}
 				})
 			}
 		})

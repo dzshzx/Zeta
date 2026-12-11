@@ -450,6 +450,24 @@ func TestAutoLoadRemoteImagesSwitch(t *testing.T) {
 	}
 }
 
+// 设置「常规」里的「代码与文本框自动折行」默认开启，点击后持久写进全局设置。
+func TestWrapLinesSwitch(t *testing.T) {
+	f := newFixture(t)
+	if !f.hub.Settings().WrapLines() {
+		t.Fatal("默认应开启代码与文本框自动折行")
+	}
+	f.click(t, "设置")
+	f.see(t, "对话", "代码与文本框自动折行")
+	f.press(t, "代码与文本框自动折行")
+	if f.hub.Settings().WrapLines() {
+		t.Fatal("关闭后全局设置应持久为 false")
+	}
+	f.press(t, "代码与文本框自动折行")
+	if !f.hub.Settings().WrapLines() {
+		t.Fatal("再次开启后全局设置应持久为 true")
+	}
+}
+
 // 设置「常规」里的「回复中发送新消息」三档切换与选中态同步。
 func TestBusySendModeSetting(t *testing.T) {
 	f := newFixture(t)

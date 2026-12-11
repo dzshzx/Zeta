@@ -22,10 +22,12 @@ func (a *App) startDiag() {
 		Save: func(name string, data []byte) (string, error) {
 			return a.sys.SaveFile(locales.DiagExport(), name, []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}}, data)
 		},
-		Env: a.diagEnv,
-		Dir: a.DiagDir,
-		Log: a.RunLog,
-		Now: a.now,
+		Env:          a.diagEnv,
+		Dir:          a.DiagDir,
+		Log:          a.RunLog,
+		Now:          a.now,
+		WrapLines:    a.hub.Settings().WrapLines,
+		SetWrapLines: a.setWrapLines,
 	})
 	a.diag.Load()
 }

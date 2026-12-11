@@ -139,7 +139,7 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 					widget.Tag(c, locales.PromptQuestionMultiHint(), widget.StatusNeutral).AlignSelf(ui.Start)
 				}
 			})
-			questionOptions(c, activeQ, &qsState.answers[activeIdx])
+			questionOptions(c, activeQ, &qsState.answers[activeIdx], a.wrapLines())
 		})
 		if !pr.NoClarify {
 			clarify := ui.Text(c, locales.PromptQuestionClarify()).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).
@@ -186,7 +186,7 @@ func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState
 }
 
 // questionOptions 是一个问题的选项：单选题点一项换成它，多选题各项开关；最后一项「其他」是自己写。
-func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer) {
+func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer, wrapLines bool) {
 	mark := widget.MarkRadio
 	if q.MultiSelect {
 		mark = widget.MarkCheck
@@ -223,7 +223,7 @@ func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer) {
 	}
 	i := slices.IndexFunc(q.Options, func(o prompt.Option) bool { return o.Label == qa.chosen[0] })
 	if i >= 0 && q.Options[i].Preview != nil {
-		detailBlock(c, *q.Options[i].Preview)
+		detailBlock(c, *q.Options[i].Preview, wrapLines)
 	}
 	if q.TakesNotes {
 		field("notes", &qa.notes, locales.PromptNotes(), locales.PromptNotesPlaceholder(), 3)

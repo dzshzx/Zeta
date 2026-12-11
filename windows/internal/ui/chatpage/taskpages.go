@@ -236,22 +236,23 @@ func (a *Page) taskPage(c *ui.Context, p *chatPane, v *taskView) {
 	widget.Body(c, "task/"+t.ID, func() {
 		a.taskInfo(c, p, t)
 		agent := t.Kind == tasks.KindAgent
+		wrapLines := a.wrapLines()
 		if t.Error != "" {
-			textBlock(c, locales.TasksError(), t.Error, false)
+			textBlock(c, locales.TasksError(), t.Error, false, wrapLines)
 		}
 		if t.Command != "" {
 			title := locales.TasksCommand()
 			if agent {
 				title = locales.CommonPrompt()
 			}
-			textBlock(c, title, t.Command, !agent)
+			textBlock(c, title, t.Command, !agent, wrapLines)
 		}
 		if t.Summary != "" {
 			title := locales.TasksResult()
 			if agent {
 				title = locales.TasksReport()
 			}
-			textBlock(c, title, t.Summary, false)
+			textBlock(c, title, t.Summary, false, wrapLines)
 		}
 		if v.watching {
 			a.outputBlock(c, p, v)
@@ -343,7 +344,7 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	}
 	text := strings.TrimRight(out.Text, " \t\r\n")
 	if v.failed == "" && got && out.Error == "" && text != "" {
-		textBlock(c, outputHeader(out), text, true)
+		textBlock(c, outputHeader(out), text, true, a.wrapLines())
 		return
 	}
 	title := locales.TasksOutput()
@@ -366,8 +367,8 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	})
 }
 
-// textBlock 是一段可以选中的文字：命令、输出、报告。mono 时用等宽字与代码块表面。
-func textBlock(c *ui.Context, title, text string, mono bool) {
+// textBlock 是一段可以选中的文字：命令、输出、报告。mono 时用等宽字与代码块表面，并按 wrapLines 决定自动折行或横向滚动。
+func textBlock(c *ui.Context, title, text string, mono, wrapLines bool) {
 	k := widget.Of(c)
 	if !mono {
 		widget.Group(c, title, "", func(l *widget.List) {
@@ -383,10 +384,19 @@ func textBlock(c *ui.Context, title, text string, mono bool) {
 				widget.SectionHeading(c, title).Grow(1)
 			})
 		}
-		widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
-			Paint(ui.Box(c)).Margin(0, 16).Clip().Padding(12, 16).Selectable().Children(func() {
-			ui.Text(c, text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).FillWidth()
-		})
+		if wrapLines {
+			widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
+				Paint(ui.Box(c)).Margin(0, 16).Clip().Padding(12, 16).Selectable().Children(func() {
+				ui.Text(c, text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).FillWidth()
+			})
+		} else {
+			widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
+				Paint(ui.ScrollHorizontal(c.Key("mono-nowrap"))).Margin(0, 16).Clip().Selectable().Children(func() {
+				ui.Box(c).Padding(12, 16).Children(func() {
+					ui.Text(c, text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).NoWrap()
+				})
+			})
+		}
 		ui.Box(c).Height(16)
 	})
 }

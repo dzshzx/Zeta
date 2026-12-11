@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -26,8 +27,8 @@ private val MonoBlockMaxHeight = 260.dp
 private const val MONO_BLOCK_MAX_CHARS = 4000
 
 /**
- * 等宽块：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览）。外框是内嵌块（[nestedBlock]），字号和留白跟思考里的 Markdown
- * 代码块一样；不折行，太宽时左右滚，高过 [MonoBlockMaxHeight] 时上下滚，还有内容的那一头渐隐。能选中。
+ * 等宽块：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览、SSH 公钥）。外框是内嵌块（[nestedBlock]），字号和留白跟思考里的 Markdown
+ * 代码块一样；折行行为跟随全局设置 [LocalWrapLines]（开启时按宽度折行，关闭时块内横向滚），高过 [MonoBlockMaxHeight] 时上下滚，还有内容的那一头渐隐。能选中。
  */
 @Composable
 fun MonoBlock(
@@ -35,6 +36,7 @@ fun MonoBlock(
     modifier: Modifier = Modifier,
     containerColor: Color = Color.Unspecified,
 ) {
+    val wrap = LocalWrapLines.current
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
     val fadeColor =
@@ -43,6 +45,11 @@ fun MonoBlock(
         } else {
             Color.Unspecified
         }
+    val textModifier =
+        Modifier.overflowFade(vertical, fadeColor)
+            .verticalScroll(vertical)
+            .let { if (wrap) it.fillMaxWidth() else it.horizontalScrollOnOverflow(horizontal) }
+            .padding(horizontal = 14.dp, vertical = 11.dp)
     Box(modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight).nestedBlock()) {
         SelectionContainer {
             Text(
@@ -56,12 +63,8 @@ fun MonoBlock(
                         lineHeight = 18.sp,
                     ),
                 color = MiuixTheme.colorScheme.onBackground,
-                softWrap = false,
-                modifier =
-                    Modifier.overflowFade(vertical, fadeColor)
-                        .verticalScroll(vertical)
-                        .horizontalScrollOnOverflow(horizontal)
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                softWrap = wrap,
+                modifier = textModifier,
             )
         }
     }

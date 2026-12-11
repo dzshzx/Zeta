@@ -55,9 +55,10 @@ func (v *changeView) limit() int {
 	return previewLines
 }
 
-// state 是给对比视图的状态，画的行数变了时照新的行数重建。
-func (v *changeView) state() *editor.DiffState {
+// state 是给对比视图的状态，画的行数或折行设置变了时更新。
+func (v *changeView) state(wrap bool) *editor.DiffState {
 	if v.diff != nil && v.shown == v.limit() {
+		v.diff.Wrap = wrap
 		return v.diff
 	}
 	shown := takeLines(v.change.Hunks, v.limit())
@@ -66,7 +67,7 @@ func (v *changeView) state() *editor.DiffState {
 		Layout:        editor.DiffUnified,
 		Indicators:    editor.DiffClassic,
 		FitContent:    true,
-		Wrap:          true,
+		Wrap:          wrap,
 		NoLineNumbers: !numbered,
 		LineHeight:    1.45,
 	}
@@ -197,7 +198,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 			if bar := filePathBar(c, v.change.Path, diffLabel(v.change)); bar.Valid() {
 				bar.Padding(4, 6, 2, 10)
 			}
-			changeBody(c, v)
+			changeBody(c, v, ch.wrapLines())
 			return
 		}
 		p := ui.CollapsibleBase(c, ch.editOpen(id))
@@ -210,7 +211,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 			if bar := filePathBar(c, v.change.Path, ""); bar.Valid() {
 				bar.Padding(4, 6, 2, 10)
 			}
-			changeBody(c, v)
+			changeBody(c, v, ch.wrapLines())
 		})
 		if panel.Valid() {
 			panel.FillWidth()
@@ -219,7 +220,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 }
 
 // changeBody 是卡片里的对比本身，长的底下带展开全部的一行。
-func changeBody(c *ui.Context, v *changeView) {
+func changeBody(c *ui.Context, v *changeView, wrap bool) {
 	k := widget.Of(c)
 	d := v.change
 	if v.total == 0 {
@@ -229,7 +230,7 @@ func changeBody(c *ui.Context, v *changeView) {
 		}
 		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(8, 10)
 	} else {
-		st := v.state()
+		st := v.state(wrap)
 		if st.Theme == nil || st.Theme.Background != k.NestedBlock {
 			st.Theme = widget.EditorTheme(c, k.NestedBlock)
 		}

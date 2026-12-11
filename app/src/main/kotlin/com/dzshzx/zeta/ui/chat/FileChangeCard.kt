@@ -49,6 +49,7 @@ import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
@@ -430,7 +431,9 @@ private fun HunkGap(palette: DiffPalette) {
     }
 }
 
-/** 一段对比画成两块文字：左边行号和记号固定不动，右边内容不折行、可以横向滑动。 每行的底色画在整行后面，按右边文字的排版结果取每行的上下边。 */
+/**
+ * 一段对比：跟随全局设置 [LocalWrapLines]。开启折行时逐行排布，行号与增删底色精确对齐折行后的逻辑行高； 关闭折行时画成两块文字（左边行号和记号固定不动，右边内容横向滑动）。
+ */
 @Composable
 private fun HunkText(
     lines: List<DiffLine>,
@@ -440,6 +443,10 @@ private fun HunkText(
 ) {
     val style = remember {
         TextStyle(fontFamily = MonoFont, fontSize = 11.5.sp, lineHeight = 17.sp)
+    }
+    if (LocalWrapLines.current) {
+        WrappedHunkText(lines, numbered, numberWidth, palette, style)
+        return
     }
     val gutter =
         remember(lines, numbered, numberWidth, palette) {
@@ -475,6 +482,58 @@ private fun HunkText(
     }
 }
 
+@Composable
+private fun WrappedHunkText(
+    lines: List<DiffLine>,
+    numbered: Boolean,
+    numberWidth: Int,
+    palette: DiffPalette,
+    style: TextStyle,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        lines.forEach { line ->
+            val bg =
+                when (line.kind) {
+                    DiffKind.Added -> palette.addedBackground
+                    DiffKind.Removed -> palette.removedBackground
+                    DiffKind.Context -> null
+                }
+            val gutter =
+                remember(line, numbered, numberWidth, palette) {
+                    gutterLine(line, numbered, numberWidth, palette)
+                }
+            val text = remember(line.text) { displayLine(line.text) }
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth().let { if (bg != null) it.background(bg) else it },
+            ) {
+                Text(
+                    gutter,
+                    style = style,
+                    color = palette.text,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 8.dp, end = 6.dp),
+                )
+                Text(
+                    text = text,
+                    style = style,
+                    color = palette.text,
+                    softWrap = true,
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 单行对比左边的行号（删掉的行用旧行号）与增删记号。 */
+private fun gutterLine(
+    line: DiffLine,
+    numbered: Boolean,
+    numberWidth: Int,
+    palette: DiffPalette,
+): AnnotatedString = buildAnnotatedString { appendGutterLine(line, numbered, numberWidth, palette) }
+
 /** 一段对比左边固定的那块：每行的行号（删掉的行用旧行号）和增删记号。 */
 private fun gutterText(
     lines: List<DiffLine>,
@@ -484,18 +543,27 @@ private fun gutterText(
 ): AnnotatedString = buildAnnotatedString {
     lines.forEachIndexed { index, line ->
         if (index > 0) append('\n')
-        if (numbered) {
-            val number = if (line.kind == DiffKind.Removed) line.oldLine else line.newLine
-            withStyle(SpanStyle(color = palette.number)) {
-                append((number?.toString() ?: "").padStart(numberWidth))
-            }
-            append(' ')
+        appendGutterLine(line, numbered, numberWidth, palette)
+    }
+}
+
+private fun AnnotatedString.Builder.appendGutterLine(
+    line: DiffLine,
+    numbered: Boolean,
+    numberWidth: Int,
+    palette: DiffPalette,
+) {
+    if (numbered) {
+        val number = if (line.kind == DiffKind.Removed) line.oldLine else line.newLine
+        withStyle(SpanStyle(color = palette.number)) {
+            append((number?.toString() ?: "").padStart(numberWidth))
         }
-        when (line.kind) {
-            DiffKind.Added -> withStyle(SpanStyle(color = palette.added)) { append('+') }
-            DiffKind.Removed -> withStyle(SpanStyle(color = palette.removed)) { append('-') }
-            DiffKind.Context -> append(' ')
-        }
+        append(' ')
+    }
+    when (line.kind) {
+        DiffKind.Added -> withStyle(SpanStyle(color = palette.added)) { append('+') }
+        DiffKind.Removed -> withStyle(SpanStyle(color = palette.removed)) { append('-') }
+        DiffKind.Context -> append(' ')
     }
 }
 

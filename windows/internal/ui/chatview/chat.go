@@ -65,6 +65,10 @@ type Chat struct {
 	// AutoLoadRemote：为真时回答里的网络图直接取，不先显示「加载图片」等用户点（设置「常规」里的「自动加载网络图片」）。
 	// 每帧问一次，改了设置马上跟着变；没给时等用户点。
 	AutoLoadRemote func() bool
+	// WrapLines / SetWrapLines：全局控制代码块、文件改动对比与工具详情是否自动折行；每帧读取，快捷按钮点击直接写回全局设置。
+	// 没给时默认开启自动折行并落到组件内的回退值（便于离线单测）。
+	WrapLines    func() bool
+	SetWrapLines func(bool)
 	// LoadMarkdownImage 取回答的 Markdown 里写的图片（核心拆解进 AnswerImages 的 file 路径或 remote 网址）：
 	// 返回图片文件的内容。在单独的 goroutine 里调，同一缓存键只调一次。没给时这些图显示为取不到。
 	LoadMarkdownImage func(url string) ([]byte, error)
@@ -133,6 +137,8 @@ type Chat struct {
 	find finder
 	// linkCtx 记着最近一帧绘图的上下文，供构造时复用的链接回调使用，避免每帧分配闭包。
 	linkCtx *ui.Context
+	// wrapFallback 是未提供 WrapLines 回调时的回退折行状态（默认 true）。
+	wrapFallback bool
 }
 
 // loadAhead：往上翻到离顶这么多行以内时载入更早的。
@@ -143,7 +149,8 @@ const loadAhead = 3
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, marks: map[string]*widget.MarkdownCache{},
-		saved: map[string]string{}, placed: map[string]ui.Rect{}, workLen: map[string]int{}, workRunning: map[int]ui.Rect{}, workRow: -1}
+		saved: map[string]string{}, placed: map[string]ui.Rect{}, workLen: map[string]int{}, workRunning: map[int]ui.Rect{}, workRow: -1,
+		wrapFallback: true}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
@@ -153,8 +160,8 @@ func New() *Chat {
 	noRevealAnim := &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
 	ch.answer.Reveal = noRevealAnim
 	ch.thinking.Reveal = noRevealAnim
-	ch.answer.CodeBlock = codeBlockFor(&ch.answer)
-	ch.thinking.CodeBlock = codeBlockFor(&ch.thinking)
+	ch.answer.CodeBlock = codeBlockFor(&ch.answer, ch.wrapLines, ch.setWrapLines)
+	ch.thinking.CodeBlock = codeBlockFor(&ch.thinking, ch.wrapLines, ch.setWrapLines)
 	onLink := func(raw string) {
 		if ch.linkCtx == nil {
 			return
@@ -179,6 +186,20 @@ func New() *Chat {
 
 // Items 返回现在显示的条目。
 func (ch *Chat) Items() []items.Item { return ch.items }
+
+func (ch *Chat) wrapLines() bool {
+	if ch.WrapLines != nil {
+		return ch.WrapLines()
+	}
+	return ch.wrapFallback
+}
+
+func (ch *Chat) setWrapLines(on bool) {
+	ch.wrapFallback = on
+	if ch.SetWrapLines != nil {
+		ch.SetWrapLines(on)
+	}
+}
 
 // SetItems 整份换掉条目（打开会话、重新取了一份时）。折叠卡展开与否按 id 留着。
 func (ch *Chat) SetItems(list []items.Item) {
@@ -316,6 +337,9 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 	ch.findFrame()
 	ch.anchorFrame(c)
 	ch.linkCtx = c
+	wrap := ch.wrapLines()
+	ch.answer.WrapCode = wrap
+	ch.thinking.WrapCode = wrap
 	styleMarkdown(c, &ch.answerTheme, &ch.thinkingTheme)
 	list := ui.List(c, &ch.list, rows, func(row int) {
 		if ch.paging.built(row) && ch.Earlier.idle() {

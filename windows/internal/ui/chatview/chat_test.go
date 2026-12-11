@@ -673,11 +673,14 @@ func TestThoughtShowsInline(t *testing.T) {
 	}
 }
 
-// 代码块顶栏提供折行开关和复制按钮：点折行后长代码折成多行（代码块高度变高），再点恢复单行横向滚动；点复制把代码写入剪贴板。
+// 代码块顶栏提供折行开关和复制按钮：默认开启自动折行，点取消折行后恢复单行横向滚动（高度变小），再点开启折行恢复原高度，且多个代码块、工具详情与 Diff 共用同一全局开关；点复制把代码写入剪贴板。
 func TestCodeBlockWrapToggle(t *testing.T) {
 	longLine := "const message = \"" + strings.Repeat("alpha-beta-gamma-", 12) + "end\""
 	answer := "看这段代码：\n\n```go\n" + longLine + "\n```\n"
+	globalWrap := true
 	ch := New()
+	ch.WrapLines = func() bool { return globalWrap }
+	ch.SetWrapLines = func(on bool) { globalWrap = on }
 	ch.SetItems([]items.Item{{Kind: items.Answer, ID: "a1", Text: answer}})
 	tt := newTester(ch, 500, 800, false)
 	tt.Frame()
@@ -687,31 +690,103 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到代码块")
 	}
-	unwrappedH := codeBox.Bounds.H
-
-	uitest.Click(t, tt, "自动折行")
-	tt.Frame()
-	wrappedBox, ok := tt.Access("代码")
-	if !ok {
-		t.Fatal("折行后找不到代码块")
-	}
-	if wrappedBox.Bounds.H <= unwrappedH {
-		t.Errorf("开启代码折行后高度应变大：折行前 %v，折行后 %v", unwrappedH, wrappedBox.Bounds.H)
-	}
+	wrappedH := codeBox.Bounds.H
 
 	uitest.Click(t, tt, "取消折行")
 	tt.Frame()
-	restoredBox, ok := tt.Access("代码")
+	if globalWrap {
+		t.Fatal("点取消折行后应同步写回全局开关为 false")
+	}
+	unwrappedBox, ok := tt.Access("代码")
 	if !ok {
 		t.Fatal("取消折行后找不到代码块")
 	}
-	if restoredBox.Bounds.H != unwrappedH {
-		t.Errorf("取消折行后高度应恢复：期望 %v，实际 %v", unwrappedH, restoredBox.Bounds.H)
+	if unwrappedBox.Bounds.H >= wrappedH {
+		t.Errorf("取消代码折行后高度应变小：折行时 %v，不折行时 %v", wrappedH, unwrappedBox.Bounds.H)
+	}
+
+	uitest.Click(t, tt, "自动折行")
+	tt.Frame()
+	if !globalWrap {
+		t.Fatal("点自动折行后应同步写回全局开关为 true")
+	}
+	restoredBox, ok := tt.Access("代码")
+	if !ok {
+		t.Fatal("重新折行后找不到代码块")
+	}
+	if restoredBox.Bounds.H != wrappedH {
+		t.Errorf("重新开启折行后高度应恢复：期望 %v，实际 %v", wrappedH, restoredBox.Bounds.H)
 	}
 
 	uitest.Click(t, tt, "复制代码")
 	if strings.TrimSpace(tt.Clipboard()) != longLine {
 		t.Errorf("复制的代码 = %q，期望 %q", tt.Clipboard(), longLine)
+	}
+}
+
+// 全局折行开关同步控制工具详情等宽块与文件改动对比视图，修改全局值后两处立即随宽度折行或取消折行。
+func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
+	longText := strings.Repeat("segment-0123456789-", 14) + "end"
+	globalWrap := true
+	ch := New()
+	ch.ExpandWork = true
+	ch.WrapLines = func() bool { return globalWrap }
+	ch.SetWrapLines = func(on bool) { globalWrap = on }
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w1",
+		Steps: []items.Step{
+			{
+				Kind:   items.Tool,
+				ID:     "t1",
+				Name:   "Bash",
+				Title:  "运行命令",
+				Status: items.ToolSuccess,
+				Result: longText,
+			},
+			{
+				Kind:   items.Tool,
+				ID:     "t2",
+				Name:   "Edit",
+				Title:  "编辑 main.go",
+				Status: items.ToolSuccess,
+				Diff: &items.Diff{
+					Path:     "main.go",
+					Numbered: true,
+					Hunks: []items.Hunk{{
+						Lines: []items.Line{{Kind: items.Added, New: 1, Text: longText}},
+					}},
+				},
+			},
+		},
+	}})
+	tt := newTester(ch, 420, 900, false)
+	tt.Frame()
+	uitest.Click(t, tt, "运行命令")
+	tt.Frame()
+	uitest.Click(t, tt, "编辑 main.go")
+	tt.Frame()
+
+	wrappedDetail, ok := tt.Find(longText)
+	if !ok {
+		t.Fatalf("展开工具详情后找不到长文本：%q", tt.Texts())
+	}
+	wrappedDiff := ch.changes["t2"].diff
+	if wrappedDiff == nil || !wrappedDiff.Wrap {
+		t.Fatalf("默认开启折行时 DiffState.Wrap 应为 true：%v", wrappedDiff)
+	}
+
+	globalWrap = false
+	tt.Frame()
+	unwrappedDetail, ok := tt.Find(longText)
+	if !ok {
+		t.Fatalf("关闭折行后找不到长文本：%q", tt.Texts())
+	}
+	if unwrappedDetail.H >= wrappedDetail.H {
+		t.Errorf("关闭全局折行后工具详情高度应变小：折行 %v，不折行 %v", wrappedDetail.H, unwrappedDetail.H)
+	}
+	if ch.changes["t2"].diff.Wrap {
+		t.Error("关闭全局折行后 DiffState.Wrap 应切为 false")
 	}
 }
 

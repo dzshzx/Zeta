@@ -111,15 +111,22 @@ func TestDeviceCwd(t *testing.T) {
 func TestPrefs(t *testing.T) {
 	c, _ := newCore(t)
 	init := call[Prefs](t, c, "prefs", nil)
-	if init.Dark != nil || init.AutoLoadRemoteImages || !init.AutoUpdateCheck || init.UpdateCheckedAt != 0 || init.UpdateNotified != 0 {
+	if init.Dark != nil || init.AutoLoadRemoteImages || !init.AutoUpdateCheck || init.UpdateCheckedAt != 0 || init.UpdateNotified != 0 || !init.WrapLines {
 		t.Fatalf("默认 prefs 异常：%+v", init)
 	}
 
 	// 只传单个字段，其他字段保持不变。
 	call[OKReply](t, c, "prefs.set", map[string]any{"auto_load_remote_images": true})
 	afterImg := call[Prefs](t, c, "prefs", nil)
-	if !afterImg.AutoLoadRemoteImages || !afterImg.AutoUpdateCheck || afterImg.Dark != nil {
+	if !afterImg.AutoLoadRemoteImages || !afterImg.AutoUpdateCheck || afterImg.Dark != nil || !afterImg.WrapLines {
 		t.Fatalf("只改图片开关后：%+v", afterImg)
+	}
+
+	// 改自动折行开关并确认不影响其他字段。
+	call[OKReply](t, c, "prefs.set", map[string]any{"wrap_lines": false})
+	afterWrap := call[Prefs](t, c, "prefs", nil)
+	if afterWrap.WrapLines || !afterWrap.AutoLoadRemoteImages || !afterWrap.AutoUpdateCheck {
+		t.Fatalf("只改自动折行后：%+v", afterWrap)
 	}
 
 	// 同时改 dark 与更新三项，再局部改一个字段不覆盖 dark。

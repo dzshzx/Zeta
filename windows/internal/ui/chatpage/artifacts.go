@@ -22,15 +22,14 @@ import (
 // artifactDoc 是点开的一份文档产物：name 是文件名，content 是读到的正文，读不到时 failed 是原因，两样都还没有就是在读。
 // chunks 是纯文字按块切好的正文（Markdown 整篇交给 md 排）。
 type artifactDoc struct {
-	name      string
-	path      string
-	content   *coreapi.ArtifactContent
-	chunks    []string
-	failed    error
-	round     uint64
-	md        *chatview.Document
-	wrapLines bool // Markdown 产物控制代码块折行（默认 false）；纯文本产物控制正文折行（默认 true）
-	copiedAt  time.Time
+	name     string
+	path     string
+	content  *coreapi.ArtifactContent
+	chunks   []string
+	failed   error
+	round    uint64
+	md       *chatview.Document
+	copiedAt time.Time
 }
 
 // openArtifacts 打开对话产物页。
@@ -43,7 +42,10 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	if p.src == nil || p.src.Conv == nil {
 		return
 	}
-	d := &artifactDoc{name: art.Name, path: art.Path, md: chatview.NewDocument()}
+	md := chatview.NewDocument()
+	md.WrapLines = a.wrapLines
+	md.SetWrapLines = a.setWrapLines
+	d := &artifactDoc{name: art.Name, path: art.Path, md: md}
 	p.pages.stack = append(p.pages.stack, subpage{doc: d})
 	a.loadArtifactDoc(p, d)
 }
@@ -76,7 +78,6 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 			if d.path == "" {
 				d.path = got.Path
 			}
-			d.wrapLines = got.Kind != coreapi.ArtifactMarkdown
 			if got.Kind != coreapi.ArtifactMarkdown {
 				d.chunks = textChunks(got.Content)
 			}
@@ -188,6 +189,8 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 func (a *Page) artifactDocs(c *ui.Context, p *chatPane, docs []coreapi.ArtifactInfo) {
 	if p.artifactPreview == nil {
 		p.artifactPreview = chatview.NewDocument()
+		p.artifactPreview.WrapLines = a.wrapLines
+		p.artifactPreview.SetWrapLines = a.setWrapLines
 	}
 	ui.Column(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Children(func() {
 		for i := 0; i < len(docs); i += 2 {
@@ -267,6 +270,7 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 // artifactDocPage 是一份文档产物：Markdown 照回答的样子排，别的文字用等宽字；顶栏带折行开关与复制全文。
 func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
+	wrapped := a.wrapLines()
 	var right func()
 	if d.path != "" || d.content != nil {
 		right = func() {
@@ -276,11 +280,12 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 			}
 			if d.content != nil {
 				wrapLabel := locales.ChatWrapLines()
-				if d.wrapLines {
+				if wrapped {
 					wrapLabel = locales.ChatUnwrapLines()
 				}
-				if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, d.wrapLines).Clicked() {
-					d.wrapLines = !d.wrapLines
+				if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Clicked() {
+					wrapped = !wrapped
+					a.setWrapLines(wrapped)
 				}
 				widget.CopyIconButton(c, &d.copiedAt, locales.ChatCopyAll(), d.content.Content, true)
 			}
@@ -295,7 +300,7 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 			})
 		})
 	case d.content != nil:
-		artifactDocBody(c, d)
+		artifactDocBody(c, d, wrapped)
 	default:
 		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			widget.LoadingCenter(c, "")
@@ -303,16 +308,16 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	}
 }
 
-func artifactDocBody(c *ui.Context, d *artifactDoc) {
+func artifactDocBody(c *ui.Context, d *artifactDoc, wrapLines bool) {
 	k := widget.Of(c)
 	isMarkdown := d.content.Kind == coreapi.ArtifactMarkdown
 	renderBody := func() {
 		if isMarkdown {
-			d.md.ViewWithCodeWrap(c, d.content.Content, d.wrapLines).FillWidth()
+			d.md.View(c, d.content.Content).FillWidth()
 		} else {
 			for i, chunk := range d.chunks {
 				el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text)
-				if !d.wrapLines {
+				if !wrapLines {
 					el.NoWrap()
 				}
 			}
@@ -330,7 +335,7 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 	}
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Children(func() {
 		var box ui.Element
-		if d.wrapLines {
+		if wrapLines {
 			box = ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).FillWidth().Selectable()
 		} else {
 			box = ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth().Selectable()
@@ -338,7 +343,7 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 		widget.CardSurface(k).Paint(box)
 		box.Children(func() {
 			col := ui.Column(c).Padding(16, 20)
-			if d.wrapLines {
+			if wrapLines {
 				col.FillWidth()
 			}
 			col.Children(renderBody)

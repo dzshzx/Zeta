@@ -71,6 +71,7 @@ type (
 		UpdateCheckedAt      *int64  `json:"update_checked_at,omitempty"`
 		UpdateNotified       *int    `json:"update_notified,omitempty"`
 		BusySendMode         *string `json:"busy_send_mode,omitempty"`
+		WrapLines            *bool   `json:"wrap_lines,omitempty"`
 	}
 	pinsImportParams struct {
 		Pins []string `json:"pins"`
@@ -105,6 +106,7 @@ type Prefs struct {
 	UpdateCheckedAt      int64  `json:"update_checked_at"`
 	UpdateNotified       int    `json:"update_notified"`
 	BusySendMode         string `json:"busy_send_mode"`
+	WrapLines            bool   `json:"wrap_lines"`
 }
 
 // PinsReply 是 pins.list 的结果。
@@ -464,6 +466,7 @@ func (c *Core) prefs() Prefs {
 		UpdateCheckedAt:      checkedAt,
 		UpdateNotified:       s.UpdateNotified(),
 		BusySendMode:         string(s.BusySendMode()),
+		WrapLines:            s.WrapLines(),
 	}
 }
 
@@ -476,6 +479,11 @@ func (c *Core) setPrefs(p prefsParams) error {
 	}
 	if p.AutoLoadRemoteImages != nil {
 		if err := s.SetAutoLoadRemoteImages(*p.AutoLoadRemoteImages); err != nil {
+			return err
+		}
+	}
+	if p.WrapLines != nil {
+		if err := s.SetWrapLines(*p.WrapLines); err != nil {
 			return err
 		}
 	}

@@ -102,7 +102,7 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	}
 }
 
-// 文档产物页支持一键复制全文与代码块折行切换：开启折行后代码块高度变大且保持完整圆角框，取消后恢复。
+// 文档产物页支持一键复制全文与全局折行切换：默认开启折行，取消后高度变小并持久化到全局设置，再次开启后恢复。
 func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 	f := newChatFixture(t)
 	f.openArtifactsPage(t)
@@ -114,27 +114,33 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 		t.Errorf("复制全文 = %q，期望 %q", f.tt.Clipboard(), artifactPlan)
 	}
 
-	beforeBox, ok := f.tt.Access("代码")
+	wrappedBox, ok := f.tt.Access("代码")
 	if !ok {
 		t.Fatal("找不到代码块")
 	}
-	f.click(t, "自动折行")
-	f.tt.Frame()
-	afterBox, ok := f.tt.Access("代码")
-	if !ok {
-		t.Fatal("折行后找不到代码块")
-	}
-	if afterBox.Bounds.H <= beforeBox.Bounds.H {
-		t.Errorf("开启自动折行后代码块高度应变大：前 %v，后 %v", beforeBox.Bounds.H, afterBox.Bounds.H)
-	}
 	f.click(t, "取消折行")
 	f.tt.Frame()
-	restoredBox, ok := f.tt.Access("代码")
+	if f.hub.Settings().WrapLines() {
+		t.Fatal("产物页取消折行后全局设置应持久变为 false")
+	}
+	unwrappedBox, ok := f.tt.Access("代码")
 	if !ok {
 		t.Fatal("取消折行后找不到代码块")
 	}
-	if restoredBox.Bounds.H != beforeBox.Bounds.H {
-		t.Errorf("取消折行后高度应恢复：期望 %v，实际 %v", beforeBox.Bounds.H, restoredBox.Bounds.H)
+	if unwrappedBox.Bounds.H >= wrappedBox.Bounds.H {
+		t.Errorf("取消自动折行后代码块高度应变小：折行时 %v，不折行时 %v", wrappedBox.Bounds.H, unwrappedBox.Bounds.H)
+	}
+	f.click(t, "自动折行")
+	f.tt.Frame()
+	if !f.hub.Settings().WrapLines() {
+		t.Fatal("产物页开启折行后全局设置应持久变为 true")
+	}
+	restoredBox, ok := f.tt.Access("代码")
+	if !ok {
+		t.Fatal("重新折行后找不到代码块")
+	}
+	if restoredBox.Bounds.H != wrappedBox.Bounds.H {
+		t.Errorf("重新开启折行后高度应恢复：期望 %v，实际 %v", wrappedBox.Bounds.H, restoredBox.Bounds.H)
 	}
 }
 

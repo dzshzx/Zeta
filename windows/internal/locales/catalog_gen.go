@@ -8779,6 +8779,34 @@ func (msgs Messages) SettingsAutoLoadImagesSummary() string {
 	return Catalog.Format(msgs.locale, "settingsAutoLoadImagesSummary", nil)
 }
 
+// SettingsWrapLines says "代码与文本框自动折行"
+// in the language the app shows.
+//
+// 设置「常规」对话一组的开关：全局控制代码块、改动对比、命令输出与文本页是否自动折行。
+func SettingsWrapLines() string { return In(i18n.Locale()).SettingsWrapLines() }
+
+// SettingsWrapLines says "代码与文本框自动折行"
+// in the language of msgs.
+//
+// 设置「常规」对话一组的开关：全局控制代码块、改动对比、命令输出与文本页是否自动折行。
+func (msgs Messages) SettingsWrapLines() string {
+	return Catalog.Format(msgs.locale, "settingsWrapLines", nil)
+}
+
+// SettingsWrapLinesSummary says "开启时，代码块、改动对比、命令输出与文本页按宽度自动折行；关闭时改为横向滚动"
+// in the language the app shows.
+//
+// 代码与文本框自动折行开关下面的说明。
+func SettingsWrapLinesSummary() string { return In(i18n.Locale()).SettingsWrapLinesSummary() }
+
+// SettingsWrapLinesSummary says "开启时，代码块、改动对比、命令输出与文本页按宽度自动折行；关闭时改为横向滚动"
+// in the language of msgs.
+//
+// 代码与文本框自动折行开关下面的说明。
+func (msgs Messages) SettingsWrapLinesSummary() string {
+	return Catalog.Format(msgs.locale, "settingsWrapLinesSummary", nil)
+}
+
 // LayoutShowSidebar says "展开侧栏 (Ctrl+B)"
 // in the language the app shows.
 //

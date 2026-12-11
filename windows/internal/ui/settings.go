@@ -345,13 +345,15 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	a.edit.host = claudecfg.NewHost(r.CoreFor(a.hub.DefaultHarness(x.ID)), a.run, a.post)
 	makeCfg := func(tool string) *claudecfg.Page {
 		return claudecfg.New(claudecfg.Options{
-			Core:     r.CoreFor(tool),
-			Harness:  tool,
-			Describe: func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
-			Cwd:      x.DefaultCwd,
-			Device:   cfg.DeviceSettings(a.hub.Settings().Store(), x.ID),
-			Run:      a.run,
-			Post:     a.post,
+			Core:         r.CoreFor(tool),
+			Harness:      tool,
+			Describe:     func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
+			Cwd:          x.DefaultCwd,
+			Device:       cfg.DeviceSettings(a.hub.Settings().Store(), x.ID),
+			Run:          a.run,
+			Post:         a.post,
+			WrapLines:    a.hub.Settings().WrapLines,
+			SetWrapLines: a.setWrapLines,
 			OnDefaultModel: func(model string) {
 				a.hub.SetDefaultModel(x.ID, tool, r, model)
 			},
@@ -410,12 +412,20 @@ var busySendOptions = []struct {
 	{settings.BusySendAfterTurn, locales.SettingsBusySendAfterTurn},
 }
 
-// chatSection 是对话一组：自动加载网络图片与回复中发新消息的默认行为（键同手机版设置首页）。
+func (a *App) setWrapLines(on bool) {
+	if err := a.hub.Settings().SetWrapLines(on); err != nil {
+		a.say(locales.CommonSaveFailed(), err.Error())
+	}
+}
+
+// chatSection 是对话一组：自动加载网络图片、代码与文本框自动折行与回复中发新消息的默认行为（键同手机版设置首页）。
 func (a *App) chatSection(c *ui.Context) {
 	s := a.hub.Settings()
 	widget.Group(c, locales.SettingsChat(), "", func(l *widget.List) {
 		a.switchRow(c, l, "auto-load-images", widget.Row{Icon: widget.IconImage, Title: locales.SettingsAutoLoadImages(),
 			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages(), s.SetAutoLoadRemoteImages)
+		a.switchRow(c, l, "wrap-lines", widget.Row{Icon: widget.IconWrapText, Title: locales.SettingsWrapLines(),
+			Summary: locales.SettingsWrapLinesSummary()}, s.WrapLines(), s.SetWrapLines)
 		l.Row(widget.Row{Icon: widget.IconBolt, Title: locales.SettingsBusySendMode(), End: func() {
 			cur := s.BusySendMode()
 			labels := make([]string, len(busySendOptions))

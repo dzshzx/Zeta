@@ -61,10 +61,10 @@ func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
 		}
 	}
 
-	check("不折行")
-	uitest.Click(t, tt, "自动折行")
-	tt.Frame()
 	check("折行")
+	uitest.Click(t, tt, "取消折行")
+	tt.Frame()
+	check("不折行")
 }
 
 // 思考步骤内嵌的代码块同样保持语言标签与代码正文左缘对齐 14 DIP。

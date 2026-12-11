@@ -232,6 +232,19 @@ func (s *Settings) SetAutoLoadRemoteImages(on bool) error {
 	return s.store.SetBool(keyAutoLoadRemoteImages, on)
 }
 
+// keyWrapLines 是代码块、改动对比与等宽文本框默认自动折行的全局开关（跨端统一），没设过是开着。
+const keyWrapLines = "wrapLines"
+
+// WrapLines 是代码与等宽文本框是否按容器宽度自动折行。
+func (s *Settings) WrapLines() bool {
+	return s.store.BoolOr(keyWrapLines, true)
+}
+
+// SetWrapLines 存代码与等宽文本框自动折行的全局开关。
+func (s *Settings) SetWrapLines(on bool) error {
+	return s.store.SetBool(keyWrapLines, on)
+}
+
 // keyTranslucent 是半透明（桌面版自己的）：毛玻璃（widget.Frost）透不透出底下的界面，没设过是开着。
 const keyTranslucent = "desktopTranslucent"
 

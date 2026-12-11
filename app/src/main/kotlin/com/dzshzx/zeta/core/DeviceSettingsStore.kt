@@ -30,6 +30,7 @@ data class HubImportedSettings(
     val darkSet: Boolean = false,
     val dark: Boolean? = null,
     val autoLoadRemoteImages: Boolean? = null,
+    val wrapLines: Boolean? = null,
     val busySendMode: String? = null,
     val autoUpdateCheck: Boolean? = null,
     val pinnedSessions: Set<String>? = null,
@@ -44,6 +45,7 @@ data class HubImportedSettings(
         get() =
             darkSet ||
                 autoLoadRemoteImages != null ||
+                wrapLines != null ||
                 busySendMode != null ||
                 autoUpdateCheck != null
 
@@ -57,6 +59,7 @@ data class HubImportedSettings(
                 darkSet = "dark" in writes,
                 dark = writes["dark"] as? Boolean,
                 autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
+                wrapLines = writes["wrapLines"] as? Boolean,
                 busySendMode = (writes["busySendMode"] as? String)?.let(BusySendModes::normalize),
                 autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
                 pinnedSessions =
@@ -161,6 +164,7 @@ internal constructor(
     private var rawPaneAll by mutableStateOf(false)
     private var hubDarkTheme by mutableStateOf(settings.darkThemeCache)
     private var hubAutoLoadRemoteImages by mutableStateOf(false)
+    private var hubWrapLines by mutableStateOf(true)
     private var hubAutoUpdateCheck by mutableStateOf(true)
     private var hubUpdateCheckedAt by mutableStateOf(0L)
     private var hubUpdateNotified by mutableStateOf(0)
@@ -181,6 +185,10 @@ internal constructor(
     /** 回答里的网络图片是否自动加载。 */
     val autoLoadRemoteImages: Boolean
         get() = hubAutoLoadRemoteImages
+
+    /** 代码块、改动对比与等宽文本框是否自动折行。 */
+    val wrapLines: Boolean
+        get() = hubWrapLines
 
     /** 是否每天最多自动检查一次更新。 */
     val autoUpdateCheck: Boolean
@@ -262,6 +270,12 @@ internal constructor(
         bridgeProvider()?.config?.setPrefs(HubPrefsPatch(autoLoadRemoteImages = enabled))
     }
 
+    fun setWrapLines(enabled: Boolean) {
+        writeGens.advance(SettingsWriteGenerations.PREFS)
+        hubWrapLines = enabled
+        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(wrapLines = enabled))
+    }
+
     fun setAutoUpdateCheck(enabled: Boolean) {
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubAutoUpdateCheck = enabled
@@ -297,6 +311,7 @@ internal constructor(
         hubDarkTheme = prefs.dark
         settings.updateDarkThemeCache(prefs.dark)
         hubAutoLoadRemoteImages = prefs.autoLoadRemoteImages
+        hubWrapLines = prefs.wrapLines
         hubAutoUpdateCheck = prefs.autoUpdateCheck
         hubUpdateCheckedAt = prefs.updateCheckedAt
         hubUpdateNotified = prefs.updateNotified
@@ -383,6 +398,7 @@ internal constructor(
             settings.updateDarkThemeCache(imported.dark)
         }
         imported.autoLoadRemoteImages?.let { hubAutoLoadRemoteImages = it }
+        imported.wrapLines?.let { hubWrapLines = it }
         imported.busySendMode?.let { hubBusySendMode = BusySendModes.normalize(it) }
         imported.autoUpdateCheck?.let { hubAutoUpdateCheck = it }
         onApplyImportedSessionState(imported.pinnedSessions)

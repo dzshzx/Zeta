@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,7 +35,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -58,6 +56,8 @@ import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.TextDocument
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalSetWrapLines
+import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
@@ -393,12 +393,13 @@ internal fun ConfigDocumentEditor(
     val context = LocalContext.current
     BackHandler(enabled = dirty) { confirmLeave = true }
     val leave = { if (dirty) confirmLeave = true else onBack() }
-    val wrap = rememberDocumentWrapState(path)
+    val wrapLines = LocalWrapLines.current
+    val setWrapLines = LocalSetWrapLines.current
     val previewListState = rememberLazyListState()
     val editorVerticalScroll = rememberScrollState()
     val editorHorizontalScroll = rememberScrollState()
     val isPreview = mode == DocumentMode.Preview
-    val activeHorizontalScroll = editorHorizontalScroll.takeUnless { wrap.editor }
+    val activeHorizontalScroll = editorHorizontalScroll.takeUnless { wrapLines }
 
     MiuixPageScaffold(
         title = title,
@@ -418,8 +419,7 @@ internal fun ConfigDocumentEditor(
                 saving = saving,
                 loadError = loadError,
                 draftVersion = draftVersion,
-                wrapPreviewCode = wrap.previewCode,
-                wrapEditor = wrap.editor,
+                wrapLines = wrapLines,
                 overlayOpen = hasEditorOverlay(conflict, confirmLeave, confirmDelete, notice),
                 position =
                     scrollableBlurPositionKey(
@@ -435,9 +435,9 @@ internal fun ConfigDocumentEditor(
                 loading = loading || loadError != null,
                 saving = saving,
                 canCopy = draft.isNotEmpty(),
-                wrapLines = wrap.isWrapped(mode),
+                wrapLines = wrapLines,
                 onCopy = { copyText(context, "document", draft) },
-                onToggleWrap = { wrap.toggle(mode) },
+                onToggleWrap = { setWrapLines(!wrapLines) },
                 deleteTitle = deleteTitle,
                 onDelete = onDelete?.let { { confirmDelete = true } },
             )
@@ -476,8 +476,7 @@ internal fun ConfigDocumentEditor(
                     content = draft,
                     placeholder = placeholder,
                     editable = !saving,
-                    wrapPreviewCode = wrap.previewCode,
-                    wrapEditor = wrap.editor,
+                    wrapLines = wrapLines,
                     previewListState = previewListState,
                     editorVerticalScroll = editorVerticalScroll,
                     editorHorizontalScroll = editorHorizontalScroll,
@@ -525,33 +524,6 @@ private fun initialMode(content: String): DocumentMode =
     if (content.isBlank()) DocumentMode.Edit else DocumentMode.Preview
 
 /** 文档编辑页预览与编辑两种模式的折行状态：预览默认代码不折行，编辑默认折行。 */
-@Stable
-private class DocumentWrapState(
-    private val previewState: MutableState<Boolean>,
-    private val editorState: MutableState<Boolean>,
-) {
-    val previewCode: Boolean
-        get() = previewState.value
-
-    val editor: Boolean
-        get() = editorState.value
-
-    fun isWrapped(mode: DocumentMode): Boolean =
-        if (mode == DocumentMode.Preview) previewCode else editor
-
-    fun toggle(mode: DocumentMode) {
-        if (mode == DocumentMode.Preview) previewState.value = !previewState.value
-        else editorState.value = !editorState.value
-    }
-}
-
-@Composable
-private fun rememberDocumentWrapState(path: String): DocumentWrapState {
-    val previewCode = rememberSaveable(path, "preview") { mutableStateOf(false) }
-    val editor = rememberSaveable(path, "editor") { mutableStateOf(true) }
-    return remember(previewCode, editor) { DocumentWrapState(previewCode, editor) }
-}
-
 /** 文档编辑页右上角「更多」菜单：复制全文、自动折行开关，以及（可删除时）警示分组里的删除。 */
 @Composable
 private fun DocumentEditorMenu(
@@ -660,8 +632,7 @@ private data class DocumentEditorBlurKey(
     val saving: Boolean,
     val loadError: String?,
     val draftVersion: Int,
-    val wrapPreviewCode: Boolean,
-    val wrapEditor: Boolean,
+    val wrapLines: Boolean,
     val overlayOpen: Boolean,
     val position: ScrollableBlurPositionKey,
 )
@@ -677,8 +648,7 @@ private fun DocumentCard(
     content: String,
     placeholder: String,
     editable: Boolean,
-    wrapPreviewCode: Boolean,
-    wrapEditor: Boolean,
+    wrapLines: Boolean,
     previewListState: LazyListState,
     editorVerticalScroll: ScrollState,
     editorHorizontalScroll: ScrollState,
@@ -702,8 +672,7 @@ private fun DocumentCard(
                             content = content,
                             placeholder = placeholder,
                             editable = editable,
-                            wrapPreviewCode = wrapPreviewCode,
-                            wrapEditor = wrapEditor,
+                            wrapLines = wrapLines,
                             previewListState = previewListState,
                             editorVerticalScroll = editorVerticalScroll,
                             editorHorizontalScroll = editorHorizontalScroll,
@@ -770,8 +739,7 @@ private fun DocumentBody(
     content: String,
     placeholder: String,
     editable: Boolean,
-    wrapPreviewCode: Boolean,
-    wrapEditor: Boolean,
+    wrapLines: Boolean,
     previewListState: LazyListState,
     editorVerticalScroll: ScrollState,
     editorHorizontalScroll: ScrollState,
@@ -783,7 +751,6 @@ private fun DocumentBody(
             DocumentPreview(
                 content = content,
                 placeholder = placeholder,
-                wrapCode = wrapPreviewCode,
                 listState = previewListState,
                 onStartEditing = onStartEditing,
             )
@@ -792,7 +759,7 @@ private fun DocumentBody(
                 value = content,
                 placeholder = placeholder,
                 enabled = editable,
-                wrapLines = wrapEditor,
+                wrapLines = wrapLines,
                 verticalScroll = editorVerticalScroll,
                 horizontalScroll = editorHorizontalScroll,
                 onValueChange = onContentChange,
@@ -804,7 +771,6 @@ private fun DocumentBody(
 private fun DocumentPreview(
     content: String,
     placeholder: String,
-    wrapCode: Boolean,
     listState: LazyListState,
     onStartEditing: () -> Unit,
 ) {
@@ -823,7 +789,6 @@ private fun DocumentPreview(
         modifier =
             Modifier.fillMaxSize().overScrollVertical().invalidateBackdropOnLayoutChange(listState),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        wrapCode = wrapCode,
         listState = listState,
     )
 }

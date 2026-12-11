@@ -1936,6 +1936,7 @@
   "settingsHomeGeneral": "General",
   "settingsHomeKeepScreenOn": "Keep screen on during conversations",
   "settingsHomeAutoLoadImages": "Load web images automatically",
+  "settingsHomeWrapLines": "Wrap long lines",
   "settingsHomeAutoRead": "Read answers aloud",
   "settingsHomeDisconnected": "Disconnected",
   "settingsHomeDebianNotReady": "Debian not ready",
