@@ -10,4 +10,4 @@
 ## 界面与测试判断
 
 - **快捷键对齐 ChatGPT 桌面版**：新增快捷键先核对 ChatGPT 客户端默认键（`resources/app.asar` 的 `platformDefaultKeybindings.default`），同功能保持一致，Zeta 独有功能避让其键位。小键盘 `+` 不被 mygo 识别。
-- **线程与测试**：后台 goroutine 更新状态后须经窗口 `Update` 在主线程生效；界面测试用 `ui.NewTester` + `hub/hubtest` 断言状态与布局、不做像素比对。
+- **线程与测试**：后台 goroutine 更新状态后须经窗口 `Update` 在主线程生效；界面测试用 `windows/internal/ui/uitest/tester` 的 `tester.New` / `tester.NewWith`（建 `ui.Tester` 前固定 Linux 上排字用的字体）+ `hub/hubtest` 断言状态与布局、不做像素比对。
