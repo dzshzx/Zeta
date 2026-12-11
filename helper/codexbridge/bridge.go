@@ -634,12 +634,14 @@ func (b *bridge) pumpSteersLocked(t *turnState) {
 	tid := t.turnID
 	go func() {
 		inputs := b.buildUserInputs(next.q.blocks, next.q.notes)
-		_, err := b.rpc.Call("turn/steer", map[string]any{
+		// 应答按到达顺序投进事件循环，不会落到紧随其后的 item/started、turn/completed 通知之后。
+		_, _ = b.rpc.CallOrdered("turn/steer", map[string]any{
 			"threadId":       sid,
 			"expectedTurnId": tid,
 			"input":          inputs,
+		}, func(_ json.RawMessage, err error) {
+			b.PostToLoop(func() { b.handleSteerReplyLocked(t, next, tid, err) })
 		})
-		b.PostToLoop(func() { b.handleSteerReplyLocked(t, next, tid, err) })
 	}()
 }
 
@@ -790,7 +792,9 @@ func (b *bridge) releaseTurnLocked(t *turnState) {
 	b.scheduleNextLocked()
 }
 
-func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode string, notes []string) (json.RawMessage, error)) {
+// runStreamTurn 发出开轮请求（turn/start 或 review/start）。call 须用 CallOrdered 并把 onReply 原样传入：
+// 应答由读 app-server 输出的协程按到达顺序投进事件循环，不会落到紧随其后的 turn/completed 等通知之后。
+func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error))) {
 	if t.q.UUID != "" {
 		if !b.RunOnLoop(func() {
 			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})
@@ -842,17 +846,20 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		return
 	}
 
-	resRaw, err := call(sid, model, effort, mode, notes)
+	call(sid, model, effort, mode, notes, func(resRaw json.RawMessage, err error) {
+		b.PostToLoop(func() { b.handleTurnStartReplyLocked(t, resRaw, err) })
+	})
+}
+
+func (b *bridge) handleTurnStartReplyLocked(t *turnState, resRaw json.RawMessage, err error) {
 	if err != nil {
-		b.PostToLoop(func() {
-			dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
-			b.finishActiveTurnLocked("failed", err.Error(), dur)
-		})
+		dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
+		b.finishActiveTurnLocked("failed", err.Error(), dur)
 		return
 	}
 	var res turnStartResult
 	if json.Unmarshal(resRaw, &res) == nil {
-		b.PostToLoop(func() { b.applyTurnStartResultLocked(t, res) })
+		b.applyTurnStartResultLocked(t, res)
 	}
 }
 
@@ -889,7 +896,7 @@ func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
 }
 
 func (b *bridge) runPromptTurn(t *turnState) {
-	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string) (json.RawMessage, error) {
+	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error)) {
 		inputs := b.buildUserInputs(t.q.blocks, notes)
 		pol := buildTurnPolicy(mode, b.opts.Cwd, b.opts.ExtraDirs, model, effort, b.opts.SystemPrompt, b.opts.Sandbox)
 		params := map[string]any{
@@ -908,7 +915,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		if pol.collaborationMode != nil {
 			params["collaborationMode"] = pol.collaborationMode
 		}
-		return b.rpc.Call("turn/start", params)
+		_, _ = b.rpc.CallOrdered("turn/start", params, onReply)
 	})
 }
 
@@ -1064,12 +1071,12 @@ func (b *bridge) runCompactTurn(t *turnState) {
 }
 
 func (b *bridge) runReviewTurn(t *turnState) {
-	b.runStreamTurn(t, func(sid, _, _, _ string, _ []string) (json.RawMessage, error) {
-		return b.rpc.Call("review/start", map[string]any{
+	b.runStreamTurn(t, func(sid, _, _, _ string, _ []string, onReply func(json.RawMessage, error)) {
+		_, _ = b.rpc.CallOrdered("review/start", map[string]any{
 			"threadId": sid,
 			"delivery": "inline",
 			"target":   map[string]any{"type": "uncommittedChanges"},
-		})
+		}, onReply)
 	})
 }
 

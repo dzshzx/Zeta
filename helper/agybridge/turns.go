@@ -253,11 +253,10 @@ func (b *bridge) runPromptTurn(t *turnState) {
 
 	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes, sysPrompt)
 	b.savePromptImages(sid, t.q.blocks)
-	resRaw, err := b.acp.Call("session/prompt", map[string]any{
+	b.callPrompt(t, map[string]any{
 		"sessionId": sid,
 		"prompt":    blocks,
 	})
-	b.completePromptTurn(t, resRaw, err)
 }
 
 // runConcurrentPromptTurn 并发发出新的 session/prompt（用于运行中单步插话交棒或 swarm 等待期间抢占前轮）。
@@ -283,68 +282,53 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		return
 	}
 	if cancelled {
-		b.completePromptTurn(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil)
+		settled := make(chan bool, 1)
+		b.postPromptSettle(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil, settled)
+		b.completePromptTurn(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil, settled)
 		return
 	}
 	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes, "")
 	b.savePromptImages(sid, t.q.blocks)
-	resRaw, err := b.acp.Call("session/prompt", map[string]any{
+	b.callPrompt(t, map[string]any{
 		"sessionId": sid,
 		"prompt":    blocks,
 	})
-	b.completePromptTurn(t, resRaw, err)
 }
 
-func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err error) {
+// callPrompt 发出 session/prompt 并收尾本轮。应答由读 agy 输出的协程按到达顺序投进事件循环先行结算，
+// 与它前后的 session/update 通知保持子进程原本的次序；等在 Call 上的协程醒得早晚不再影响交棒与插话宣布的先后。
+func (b *bridge) callPrompt(t *turnState, params map[string]any) {
+	settled := make(chan bool, 1)
+	resRaw, err := b.acp.CallOrdered("session/prompt", params, func(raw json.RawMessage, err error) {
+		b.postPromptSettle(t, raw, err, settled)
+	})
+	b.completePromptTurn(t, resRaw, err, settled)
+}
+
+// postPromptSettle 把应答的结算投进事件循环，结算结果（本轮是否已收尾）写入 settled；队列已关闭时关闭 settled。
+func (b *bridge) postPromptSettle(t *turnState, resRaw json.RawMessage, err error, settled chan<- bool) {
+	if !b.PostToLoop(func() { settled <- b.settlePromptReplyLocked(t, promptResultOf(resRaw, err), err) }) {
+		close(settled)
+	}
+}
+
+func promptResultOf(resRaw json.RawMessage, err error) acpPromptResult {
 	var pr acpPromptResult
 	if err == nil {
 		_ = json.Unmarshal(resRaw, &pr)
 	}
-	// 先在事件队列里关闭本轮的流（并仅在 curStream 仍指向本轮时置 nil），绝不误关新轮的流。
-	var alreadyFinished bool
-	if !b.RunOnLoop(func() {
-		if t.steered {
-			// 本 prompt 已将活跃轮次交棒给后续单步插话：只累计用量并释放占位，
-			// 不关闭共享流、不取消进行中的权限确认、也不提前发出整轮 result；
-			// 若为正常交棒且未被打断，标记已交棒并在当前无运行中工具时立即冲刷待宣布的插话。
-			alreadyFinished = true
-			t.finished = true
-			b.accumulateUsageLocked(pr)
-			if err == nil && pr.StopReason != "cancelled" && !t.interrupted && (b.activeTurn == nil || !b.activeTurn.interrupted) && len(b.pendingStepSteers) > 0 {
-				b.stepInjectHandedOff = true
-				if b.curStream != nil && (!b.curStream.hasRunningTool() || b.curStream.waitingAfterText) {
-					b.flushPendingStepSteersLocked()
-				}
-			}
-			b.releaseTurnLocked(t)
-			return
-		}
-		if t.finished {
-			alreadyFinished = true
-			b.accumulateUsageLocked(pr)
-			b.releaseTurnLocked(t)
-			return
-		}
-		if b.pendingTurn == t {
-			// 防御性兜底：若新轮早于被抢占的前轮返回，先收尾前轮再激活本轮。
-			b.forceFinishPreemptedLocked()
-			b.activatePendingTurnLocked()
-		}
-		if t.interrupted || err != nil || pr.StopReason == "cancelled" {
-			b.cancelPendingStepSteersLocked()
-		} else if len(b.pendingStepSteers) > 0 {
-			b.flushPendingStepSteersLocked()
-		}
-		t.stream.CloseOpenBlock()
-		if b.curStream == t.stream {
-			b.curStream = nil
-		}
-		cancelAll := err != nil || pr.StopReason == "cancelled"
-		b.cancelPendingPrompts(cancelAll)
-	}) || alreadyFinished {
+	return pr
+}
+
+// completePromptTurn 在调用协程上等事件循环结算完应答，再做需要离开事件循环的收尾（核对子代理任务、发出整轮 result）。
+func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err error, settled <-chan bool) {
+	if b.afterPromptReply != nil {
+		b.afterPromptReply(t)
+	}
+	if alreadyFinished, ok := <-settled; !ok || alreadyFinished {
 		return
 	}
-
+	pr := promptResultOf(resRaw, err)
 	if err != nil {
 		b.reconcileActiveTasksAfterTurn("", err)
 		b.RunOnLoop(func() {
@@ -357,6 +341,48 @@ func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err er
 	b.RunOnLoop(func() {
 		b.emitTurnSuccessAndFinishLocked(t, pr)
 	})
+}
+
+// settlePromptReplyLocked 在事件循环上结算 session/prompt 应答：关闭本轮的流（仅在 curStream 仍指向本轮时置 nil，
+// 绝不误关新轮的流）、冲刷或取消待宣布的插话。返回真表示本轮已收尾，调用协程无需再发 result。
+func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err error) bool {
+	if t.steered {
+		// 本 prompt 已将活跃轮次交棒给后续单步插话：只累计用量并释放占位，
+		// 不关闭共享流、不取消进行中的权限确认、也不提前发出整轮 result；
+		// 若为正常交棒且未被打断，标记已交棒并在当前无运行中工具时立即冲刷待宣布的插话。
+		t.finished = true
+		b.accumulateUsageLocked(pr)
+		if err == nil && pr.StopReason != "cancelled" && !t.interrupted && (b.activeTurn == nil || !b.activeTurn.interrupted) && len(b.pendingStepSteers) > 0 {
+			b.stepInjectHandedOff = true
+			if b.curStream != nil && (!b.curStream.hasRunningTool() || b.curStream.waitingAfterText) {
+				b.flushPendingStepSteersLocked()
+			}
+		}
+		b.releaseTurnLocked(t)
+		return true
+	}
+	if t.finished {
+		b.accumulateUsageLocked(pr)
+		b.releaseTurnLocked(t)
+		return true
+	}
+	if b.pendingTurn == t {
+		// 防御性兜底：若新轮早于被抢占的前轮返回，先收尾前轮再激活本轮。
+		b.forceFinishPreemptedLocked()
+		b.activatePendingTurnLocked()
+	}
+	if t.interrupted || err != nil || pr.StopReason == "cancelled" {
+		b.cancelPendingStepSteersLocked()
+	} else if len(b.pendingStepSteers) > 0 {
+		b.flushPendingStepSteersLocked()
+	}
+	t.stream.CloseOpenBlock()
+	if b.curStream == t.stream {
+		b.curStream = nil
+	}
+	cancelAll := err != nil || pr.StopReason == "cancelled"
+	b.cancelPendingPrompts(cancelAll)
+	return false
 }
 
 func (b *bridge) emitTurnErrorAndFinishLocked(t *turnState, err error) {

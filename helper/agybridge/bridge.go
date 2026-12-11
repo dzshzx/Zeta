@@ -185,7 +185,9 @@ type bridge struct {
 	outOfTurnIdleTimeout time.Duration
 	afterFunc            func(timerKind, time.Duration, func()) func() bool
 	onTurnReleased       func(*turnState)
-	outOfTurnStop        func() bool
+	// afterPromptReply 仅供测试：session/prompt 的调用协程拿到应答后、继续收尾前回调，用来摆出调用协程晚醒的次序。
+	afterPromptReply func(*turnState)
+	outOfTurnStop    func() bool
 }
 
 // timerKind 是桥里一个定时器的用途：测试换上自己的定时器时按它认是哪一个。

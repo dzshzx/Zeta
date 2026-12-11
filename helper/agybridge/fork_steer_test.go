@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -783,4 +784,85 @@ func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.
 	if !slices.Equal(order, want) {
 		t.Fatalf("后台工具未完成期间 P2 输出事件顺序 = %v，期望 %v", order, want)
 	}
+}
+
+// TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate 验证 P1 的 session/prompt 应答与 P2 的后续通知背靠背到达时，
+// 桥按到达顺序处理：即便等在 Call 上的协程醒得晚（用闸门拦住），P1 交棒也必须先于 P2 的工具调用生效，
+// 使 u-2 的 started 排在 P2 新输出之前。
+func TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	gate := make(chan struct{})
+	var gateOnce sync.Once
+	openGate := func() { gateOnce.Do(func() { close(gate) }) }
+	t.Cleanup(openGate)
+	h.b.RunOnLoop(func() {
+		h.b.afterPromptReply = func(ts *turnState) {
+			if ts.q.UUID == "u-1" {
+				<-gate
+			}
+		}
+	})
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "挂后台定时"}})
+	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call",
+		"toolCallId":    "tc-sched",
+		"name":          "schedule",
+		"status":        "in_progress",
+		"rawInput":      map[string]any{"DurationSeconds": 480, "Prompt": "watchdog"},
+	}))
+	h.waitOut("schedule tool_use", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return ev["type"] == "assistant" && strings.Contains(string(b), `"id":"tc-sched"`)
+	})
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "先查文件再回复"}})
+	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
+	})
+
+	// 子进程背靠背发来 P1 结束与 P2 的工具调用、正文；P1 的调用协程被闸门拦住，模拟负载下晚醒。
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "tool_call",
+		"toolCallId":    "tc-p2-read",
+		"name":          "read_file",
+		"status":        "in_progress",
+		"rawInput":      map[string]any{"Path": "a.md"},
+	}))
+	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk",
+		"content":       map[string]any{"type": "text", "text": "已开始处理插话"},
+	}))
+
+	var order []string
+	h.waitOut("P2 text", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		switch ev["type"] {
+		case "command_lifecycle":
+			if ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+				order = append(order, "u2_started")
+			}
+		case "assistant":
+			if strings.Contains(line, `"id":"tc-p2-read"`) {
+				order = append(order, "p2_tool")
+			}
+		case "stream_event":
+			if strings.Contains(line, `"已开始处理插话"`) {
+				order = append(order, "p2_text")
+				return true
+			}
+		}
+		return false
+	})
+	openGate()
+	if want := []string{"u2_started", "p2_tool", "p2_text"}; !slices.Equal(order, want) {
+		t.Fatalf("P1 调用协程晚醒时事件顺序 = %v，期望 %v", order, want)
+	}
+
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
