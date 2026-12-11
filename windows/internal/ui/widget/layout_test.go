@@ -5,12 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
 // 弹出菜单与触发按钮之间保留 6 DIP 间距，不再因上下 Margin 抵消而零间距粘连。
 func TestMenuButtonPopupGap(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(40).Children(func() {
 			MenuButton(c, func(tr ui.Element) {
 				tr.Label("打开菜单").Size(80, 32)
@@ -43,7 +44,7 @@ func TestMenuButtonPopupGap(t *testing.T) {
 
 // Menu.Add 传入 Entry{On: true} 时同步无障碍 Checked 状态，供读屏与端到端测试感知已配置态。
 func TestMenuEntryOnAccessibility(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(40).Children(func() {
 			MenuButton(c, func(tr ui.Element) {
 				tr.Label("更多").Size(40, 32)
@@ -80,7 +81,7 @@ func TestMenuEntryOnAccessibility(t *testing.T) {
 
 // 卡片内可点击行与不可点击行的文字左缘精确对齐，可点击行相对外框缩进 4 DIP 不盖细边。
 func TestGroupClickableAndPlainRowAlign(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		Group(c, "", "", func(l *List) {
 			l.Row(Row{Title: "可点击项", OnClick: func() {}})
 			l.Row(Row{Title: "只读项"})
@@ -114,7 +115,7 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 	query := "abc"
 	secret := "123456"
 	show := false
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		ui.Column(c).FillWidth().Padding(80, 20, 20, 20).Gap(16).Children(func() {
 			SearchField(c, &query, "搜索")
 			PasswordInput(c, "pw", &secret, &show, "密钥", "输入密钥", false)
@@ -153,7 +154,7 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 
 // Tooltip 额外间距辅助确保气泡底边严格高于容器顶边。
 func TestTooltipExtraGap(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(80).Children(func() {
 			b := ui.ButtonBase(c).Label("操作").Size(80, 32)
 			Tooltip(c, b, "额外留白提示", 8)
@@ -173,5 +174,42 @@ func TestTooltipExtraGap(t *testing.T) {
 	}
 	if tip.Y+tip.H > btn.Y-8-4 {
 		t.Errorf("提示气泡 %v 未让出额外间距（btn=%v）", tip, btn)
+	}
+}
+
+// 有固定高度的单行控件按自己的高度常量排，文字在里面竖直居中，高度不随字体行高变：
+// 测试字体 Noto Sans CJK 的行高比 Windows 的微软雅黑 UI 大，按「上下内边距 + 行高」排的控件在这里会被撑高，
+// 与同一行别的控件不齐（密码框曾比旁边的按钮高 2）。
+func TestFixedHeightControlsIgnoreLineHeight(t *testing.T) {
+	sel := 0
+	value, secret, show := "值", "123456", false
+	var copiedAt time.Time
+	tt := tester.New(func(c *ui.Context) {
+		ui.Column(c).Padding(20).Gap(10).AlignItems(ui.Start).Children(func() {
+			SmallButton(c, "小按钮")
+			SmallButton(c, "高小按钮", ButtonHeight(ControlLG))
+			DialogButton(c, "大按钮", Plain)
+			CopyButton(c, &copiedAt, "复制", "文字", true)
+			Segmented(c, "seg", "分段", &sel, "甲", "乙")
+			Dropdown(c, ui.ButtonBase(c), "下拉值")
+			Input(c, &value).Label("单行")
+			PasswordInput(c, "pw", &secret, &show, "密钥", "", false)
+		})
+	}, 600, 600)
+	tt.Frame()
+	for _, want := range []struct {
+		name string
+		h    float32
+	}{
+		{"小按钮", ControlSM}, {"高小按钮", ControlLG}, {"大按钮", ControlMD}, {"复制", ControlSM},
+		{"甲", ControlSM - 4}, {"下拉值", 30}, {"单行", ControlLG}, {"密钥", ControlLG}, {"显示", ControlLG},
+	} {
+		got, ok := tt.Access(want.name)
+		if !ok {
+			t.Fatalf("找不到 %s：%q", want.name, tt.Texts())
+		}
+		if math.Abs(float64(got.Bounds.H-want.h)) > 0.5 {
+			t.Errorf("%s 高 %.1f，应为 %.1f", want.name, got.Bounds.H, want.h)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -34,7 +35,7 @@ func TestAnsweringMarkRepaintsInSteps(t *testing.T) {
 		widget.SetAnimationsSlow(false)
 	})
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		statusLabel(c, hub.Status{Activity: hub.Answering})
 	}, 40, 40)
 	tt.Frame()
@@ -54,7 +55,7 @@ func TestCombinedIndicatorsShareSingleTickAndPause(t *testing.T) {
 	})
 
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		builds++
 		ui.Row(c).Gap(8).Children(func() {
 			statusLabel(c, hub.Status{Activity: hub.Answering})

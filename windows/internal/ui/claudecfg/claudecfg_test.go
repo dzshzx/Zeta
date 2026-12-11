@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -89,7 +90,7 @@ func newFixture(t *testing.T, opts Options) *fixture {
 			})
 		})
 	}
-	f := &fixture{t: t, serve: serve, base: base, prefs: prefs, page: page, host: host, tt: ui.NewTester(view, 1280, 1600)}
+	f := &fixture{t: t, serve: serve, base: base, prefs: prefs, page: page, host: host, tt: tester.New(view, 1280, 1600)}
 	f.tt.Frame()
 	return f
 }

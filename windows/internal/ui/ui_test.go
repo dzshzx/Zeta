@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,7 +36,7 @@ func newFixture(t *testing.T) *fixture {
 	app := newTestApp(t, h, sync, sync)
 	app.now = func() time.Time { return now }
 	h.Start()
-	return &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, 860)}
+	return &fixture{devices: d, hub: h, app: app, tt: tester.New(app.View, uitest.WindowWidth, 860)}
 }
 
 // withHosts 先加好名叫 names 的几台。

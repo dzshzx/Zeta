@@ -424,7 +424,7 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	}
 	// 托盘内排队段与编辑段之间仅 1px Divider：两行都按 DockRowHeight 垂直居中，所以排队文字与取消按钮的中心距
 	// 恰好是一行加一条分隔线。比中心不比边框：文字框高度随字体行高变，
-	// 测试字体虽已固定（uifonts），换字体后中心距照样成立，边框距离不成立。
+	// 测试字体虽已固定（uitest/tester），换字体后中心距照样成立，边框距离不成立。
 	queueMid, editMid := queueItem.Y+queueItem.H/2, editCancel.Y+editCancel.H/2
 	if d, want := editMid-queueMid, widget.DockRowHeight+1; math.Abs(float64(d-want)) > 0.5 {
 		t.Errorf("托盘内排队行 %v 与编辑行 %v 中心距 %.1f，应为一行加分隔线 %.1f", queueItem, editCancel, d, want)

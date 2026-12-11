@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -37,7 +38,7 @@ func TestTileShowsThumbnail(t *testing.T) {
 	w := &viewing{}
 	ch.OpenImages = func(list []items.Image, index int) { w.v = NewViewer(ch, list, index) }
 	list := []items.Image{{Kind: items.Session, File: "/brain/s/transcript.jsonl", Ref: "agy-artifact:a.png/1"}}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := tester.NewWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
 			ch.Tile(c, list, 0, 200, 150, "", nil)

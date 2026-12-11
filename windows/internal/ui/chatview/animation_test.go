@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -28,7 +29,7 @@ func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
 	})
 
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		builds++
 		ch.View(c)
 	}, 800, 600)
@@ -90,7 +91,7 @@ func TestEditStepPausesAnimationWhileWaitingPrompt(t *testing.T) {
 		},
 	})
 
-	tt := ui.NewTester(func(c *ui.Context) { ch.View(c) }, 800, 600)
+	tt := tester.New(func(c *ui.Context) { ch.View(c) }, 800, 600)
 	tt.Frame()
 	if !tt.HasText("编辑 main.go") {
 		t.Fatalf("未渲染文件编辑步骤：%q", tt.Texts())

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -476,7 +477,7 @@ func TestViewerOpenCloseMotion(t *testing.T) {
 
 // flightTester 只画 v 的开合进度（挂在一个空的框上），每帧把 animate 返回的样子记进 f；big 是看大图里的位置。
 func flightTester(v *Viewer, key string, big ui.Rect, f *flight) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return tester.New(func(c *ui.Context) {
 		if !v.motion.done {
 			*f = v.animate(c, ui.Box(c).Size(10, 10), key, big)
 		}

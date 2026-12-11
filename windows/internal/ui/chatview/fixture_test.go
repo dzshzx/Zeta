@@ -15,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -150,7 +151,7 @@ func newTester(ch *Chat, w, h int, dark bool) *ui.Tester {
 			ch.View(c).Grow(1).FillWidth()
 		})
 	}
-	return ui.NewTesterWith(view, w, h, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	return tester.NewWith(view, w, h, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
 }
 
 // settleImages 等图片都载入完，再画一帧。

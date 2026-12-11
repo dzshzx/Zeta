@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -202,7 +203,7 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 func TestDocumentLinkContextMenu(t *testing.T) {
 	const url = "https://example.com/report"
 	doc := NewDocument()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		ui.Column(c).Fill().Children(func() {
 			doc.View(c, "文档链接：[工作月报]("+url+")")

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -65,7 +66,7 @@ func TestAnswerSourceMarksHits(t *testing.T) {
 	if count != 3 || index != 2 {
 		t.Fatalf("第 %d 个，共 %d 个", index, count)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		got := ch.answerSource(c, answer)
 		want := "改成 **<mark>粗体</mark>** 和 `tools/gradle`，<mark><u>粗体</u></mark>就好"
 		if got != want {
@@ -78,7 +79,7 @@ func TestAnswerSourceMarksHits(t *testing.T) {
 	if index, count := ch.FindCount(); count != 1 || index != 0 {
 		t.Fatalf("gradle：%d/%d", index, count)
 	}
-	tt = ui.NewTester(func(c *ui.Context) {
+	tt = tester.New(func(c *ui.Context) {
 		if got := ch.answerSource(c, answer); got != "改成 **粗体** 和 <mark><u>`tools/gradle`</u></mark>，粗体就好" {
 			t.Errorf("代码：%s", got)
 		}
@@ -101,7 +102,7 @@ func TestMarkSourceInlineCodeMultipleHits(t *testing.T) {
 		t.Fatalf("命中：%d/%d，期望 1/2", index, count)
 	}
 	var got string
-	tt := ui.NewTester(func(c *ui.Context) { got = ch.answerSource(c, answer) }, 400, 300)
+	tt := tester.New(func(c *ui.Context) { got = ch.answerSource(c, answer) }, 400, 300)
 	tt.Frame()
 	want := "检查 <mark><u>`foo bar foo`</u></mark> 和 baz"
 	if got != want {
@@ -144,7 +145,7 @@ func TestFindMarksFollowTheCurrentMatch(t *testing.T) {
 		t.Fatalf("共 %d 处", count)
 	}
 	var got string
-	tt := ui.NewTester(func(c *ui.Context) { got = ch.answerSource(c, answer) }, 400, 300)
+	tt := tester.New(func(c *ui.Context) { got = ch.answerSource(c, answer) }, 400, 300)
 	tt.Frame()
 	if got != "先 **<mark>粗体</mark>**，再<mark><u>粗体</u></mark>" {
 		t.Fatalf("当前那一处在回答里：%q", got)
@@ -211,7 +212,7 @@ func TestFindHighlightsRewrittenThoughtLinks(t *testing.T) {
 	shown := thought
 	shown.Text = thought.DisplayText()
 	var got string
-	tt := ui.NewTester(func(c *ui.Context) { got = ch.answerSource(c, shown) }, 400, 300)
+	tt := tester.New(func(c *ui.Context) { got = ch.answerSource(c, shown) }, 400, 300)
 	tt.Frame()
 	if got != "先看 <mark><u>deadbeef</u></mark>" {
 		t.Fatalf("思考条目改写文本高亮 = %q", got)

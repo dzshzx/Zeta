@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/egoist/mygo/ui"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
 
 const testKey = "sk-test-relay-0000000000000001"
@@ -58,7 +58,7 @@ func relayFixture() *fixture {
 
 func TestRelayGroup(t *testing.T) {
 	f := relayFixture()
-	tt := ui.NewTester(f.page.View, 640, 1400)
+	tt := tester.New(f.page.View, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "中转", "cpa", "https://relay.example.com/cpa2 · 默认模型 gpt-5", "编辑", "添加中转")
 }
@@ -66,7 +66,7 @@ func TestRelayGroup(t *testing.T) {
 // 点一行先问，确认了才换；换好后中转那一行写「当前」，没有订阅额度一组，也不再问 Claude Code。
 func TestRelaySwitch(t *testing.T) {
 	f := relayFixture()
-	tt := ui.NewTester(f.page.View, 640, 1400)
+	tt := tester.New(f.page.View, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	asked := f.src.asked.Load()
 	click(t, tt, "cpa")
@@ -88,7 +88,7 @@ func TestRelaySwitch(t *testing.T) {
 // 行尾「编辑」打开编辑页，不触发换过去；编辑页 Back 回到账号页。
 func TestRelayEditOpens(t *testing.T) {
 	f := relayFixture()
-	tt := ui.NewTester(f.page.View, 640, 1400)
+	tt := tester.New(f.page.View, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "编辑")
 	if f.page.edit == nil || f.page.askSwitchRelay {
@@ -106,7 +106,7 @@ func TestRelayEditOpens(t *testing.T) {
 // 添加：填好后拉模型列表、点一个选上，保存交的参数照草稿；保存成了回到账号页，新的中转在列表里。
 func TestRelayAdd(t *testing.T) {
 	f := relayFixture()
-	tt := ui.NewTester(f.page.View, 640, 1600)
+	tt := tester.New(f.page.View, 640, 1600)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "添加中转")
 	d := f.page.edit
@@ -148,7 +148,7 @@ func TestRelayAdd(t *testing.T) {
 // 删除先确认（危险样式），删成了回到账号页；在用的中转删不了，说明先换走。
 func TestRelayRemove(t *testing.T) {
 	f := relayFixture()
-	tt := ui.NewTester(f.page.View, 640, 1400)
+	tt := tester.New(f.page.View, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "编辑")
 	click(t, tt, "删除")
@@ -166,7 +166,7 @@ func TestRelayRemove(t *testing.T) {
 
 	f = relayFixture()
 	f.host.current, f.host.relay = "", "cpa"
-	tt = ui.NewTester(f.page.View, 640, 1400)
+	tt = tester.New(f.page.View, 640, 1400)
 	f.until(t, tt, "读完", func() bool { _, ok := f.page.Accounts.State(); return ok && !f.page.Quota.Refreshing() })
 	click(t, tt, "编辑")
 	hasAll(t, tt, "当前正在使用该中转：修改仅对新启动的对话进程生效。如需删除，请先切换至其他账号或中转。")
@@ -180,7 +180,7 @@ func TestRelayRemove(t *testing.T) {
 func TestRelayKeyReadOnly(t *testing.T) {
 	f := relayFixture()
 	f.host.relays[0].KeyEditable = false
-	tt := ui.NewTester(f.page.View, 640, 1400)
+	tt := tester.New(f.page.View, 640, 1400)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "编辑")
 	hasAll(t, tt, "该密钥并非从密钥文件读取，Zeta 无法修改，请在其配置文件中更改")

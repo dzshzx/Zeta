@@ -19,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -217,7 +218,7 @@ func hasAll(t *testing.T, tt *ui.Tester, texts ...string) {
 
 func TestPageShowsQuotaAndAccounts(t *testing.T) {
 	f := newFixture()
-	tt := ui.NewTester(f.page.View, 560, 900)
+	tt := tester.New(f.page.View, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "订阅额度", "每周 · 全部模型", "86%", "每周 · Fable", "40%", "2 小时后重置", "刚刚更新",
 		"账号", "a@example.com", "claude · Org A · Max", "当前", "b@example.com", "claude-b · Pro", "切换", "移除")
@@ -231,7 +232,7 @@ func TestPageShowsQuotaAndAccounts(t *testing.T) {
 
 func TestSwitchAsksFirst(t *testing.T) {
 	f := newFixture()
-	tt := ui.NewTester(f.page.View, 560, 900)
+	tt := tester.New(f.page.View, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "切换")
 	hasAll(t, tt, "切换到 b@example.com？")
@@ -255,7 +256,7 @@ func TestSwitchAsksFirst(t *testing.T) {
 
 func TestRemoveAsksFirst(t *testing.T) {
 	f := newFixture()
-	tt := ui.NewTester(f.page.View, 560, 900)
+	tt := tester.New(f.page.View, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "移除")
 	hasAll(t, tt, "移除 b@example.com？")
@@ -266,7 +267,7 @@ func TestRemoveAsksFirst(t *testing.T) {
 func TestProblemIsShown(t *testing.T) {
 	f := newFixture()
 	f.convs.busy = true
-	tt := ui.NewTester(f.page.View, 560, 900)
+	tt := tester.New(f.page.View, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "切换")
 	click(t, tt, "切换")
@@ -277,7 +278,7 @@ func TestUnknownLoginCanBeSaved(t *testing.T) {
 	f := newFixture()
 	f.host.current = ""
 	f.host.unknown = &coreapi.Account{Email: "x@example.com", Subscription: "pro"}
-	tt := ui.NewTester(f.page.View, 560, 900)
+	tt := tester.New(f.page.View, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "x@example.com", "Pro · 未保存名称", "保存")
 	click(t, tt, "保存")
@@ -296,7 +297,7 @@ func shows(tt *ui.Tester, s string) bool { return slices.Contains(tt.Texts(), s)
 // 添加账号：点「添加」后主机把在用的号存档、给出授权网址；缺 # 的码不发，不完整的码退回、登录接着等，对的码登录成新号。
 func TestAddAccount(t *testing.T) {
 	f := newFixture()
-	tt := ui.NewTester(f.page.View, 560, 1200)
+	tt := tester.New(f.page.View, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "添加")
 	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
@@ -338,7 +339,7 @@ func TestAddAccount(t *testing.T) {
 // 登录中途取消：登录结束，回到能再添加的样子。
 func TestAddAccountCancel(t *testing.T) {
 	f := newFixture()
-	tt := ui.NewTester(f.page.View, 560, 1200)
+	tt := tester.New(f.page.View, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "添加")
 	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
@@ -354,7 +355,7 @@ func TestAddAccountCancel(t *testing.T) {
 func TestLoginEnded(t *testing.T) {
 	f := newFixture()
 	f.host.ended, f.host.quota = true, true
-	tt := ui.NewTester(f.page.View, 560, 1200)
+	tt := tester.New(f.page.View, 560, 1200)
 	f.until(t, tt, "读完", func() bool {
 		_, ok := f.page.Accounts.State()
 		return ok && f.page.Quota.LoginEnded() && !f.page.Quota.Refreshing()
@@ -368,7 +369,7 @@ func TestLoginEnded(t *testing.T) {
 	if f.src.asked.Load() != 0 || f.host.called("quota.usage") {
 		t.Errorf("登录结束时问了额度：%d 次", f.src.asked.Load())
 	}
-	details := ui.NewTester(func(c *ui.Context) { QuotaDetails(c, f.page.Quota) }, 360, 400)
+	details := tester.New(func(c *ui.Context) { QuotaDetails(c, f.page.Quota) }, 360, 400)
 	details.Frame()
 	if !details.HasText("登录已失效") || details.HasText("刷新") {
 		t.Errorf("用量弹出框的额度：%q", details.Texts())
@@ -393,7 +394,7 @@ func TestLoginEnded(t *testing.T) {
 
 func TestUsageBarZeroHasNoFill(t *testing.T) {
 	fill := ui.RGB(0x25, 0x63, 0xeb)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		ui.Column(c).FillWidth().Padding(16, 16, 16, 16).Children(func() {
 			widget.ProgressBar(c, 0, fill, "零进度")
 		})
@@ -422,7 +423,7 @@ func TestBlockerAndLogout(t *testing.T) {
 		logoutCalls++
 		done(logoutErr)
 	}
-	tt := ui.NewTester(f.page.View, 560, 1200)
+	tt := tester.New(f.page.View, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "终端里正开着 claude", "退出登录")
 
