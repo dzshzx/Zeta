@@ -56,6 +56,19 @@ class HubBridgeRuntimeFlushTest {
     }
 
     @Test
+    fun awaitIdleStopsWaitingAndKeepsInterruptFlagWhenInterrupted() {
+        occupyWorker()
+        Thread.currentThread().interrupt()
+        val started = System.nanoTime()
+        val reason = runtime.awaitIdle(5_000L)
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        val stillInterrupted = Thread.interrupted()
+        assertTrue(reason.orEmpty(), reason.orEmpty().contains("中断"))
+        assertTrue("中断后应立即返回，实际等了 ${elapsedMs}ms", elapsedMs < 1_000L)
+        assertTrue("应恢复中断标志", stillInterrupted)
+    }
+
+    @Test
     fun flushReturnsOnceQueuesDrain() {
         runtime.executeTracked(runtime.workerPool) {}
         runtime.flush(5_000L)
