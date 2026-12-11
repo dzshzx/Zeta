@@ -207,7 +207,10 @@ internal class HubBridgeRuntime(
         return true
     }
 
-    /** 尽力等待控制队列与全部在途工作池任务执行完毕，到时限就返回（关机收尾用，等不完也要往下走）。返回 null 表示已排空或桥已关闭，否则返回还在等的内容。 */
+    /**
+     * 尽力等待控制队列与全部在途工作池任务执行完毕，到时限就返回（关机收尾用，等不完也要往下走）。返回 null
+     * 表示已排空或桥已关闭，否则返回还在等的内容；线程被中断时立即返回原因并保留中断标志。
+     */
     fun awaitIdle(timeoutMs: Long = 10_000L): String? {
         if (closed.get()) return null
         val deadline = System.currentTimeMillis() + timeoutMs
