@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // noticeCase 是一条提示的期望：种类码、简体中文与英文出字。
@@ -102,5 +103,21 @@ func TestInstructionSizeMsg(t *testing.T) {
 		{"只有路径", instructionSizeMsg(event{FilePath: "CLAUDE.md", Size: 50000}), "noticeInstructionTooLargeFile",
 			"指令文件 CLAUDE.md 过大，部分内容可能被截断", "Instruction file CLAUDE.md is too large; some content may be cut off"},
 		{"什么都没有", instructionSizeMsg(event{}), "noticeInstructionTooLarge", "指令文件过大，部分内容可能被截断", "Instruction file is too large; some content may be cut off"},
+	})
+}
+
+// addControlError：原文细节原样跟在后面；空细节只说做什么失败了。
+func TestAddControlError(t *testing.T) {
+	c := &Conversation{r: transcript.New("p")}
+	c.addControlError(locales.M("noticeSetModelFailed"), " model not found ")
+	c.addControlError(locales.M("noticeSetEffortFailed"), "  ")
+	items := c.r.Items
+	if len(items) != 2 {
+		t.Fatalf("应有 2 条提示，得到 %d 条", len(items))
+	}
+	msg := func(i int) locales.Msg { return locales.Msg{Key: items[i].Code, Args: items[i].Args} }
+	checkNotices(t, []noticeCase{
+		{"原文细节", msg(0), "noticeControlFailed", "切换模型失败：model not found", "Failed to switch model: model not found"},
+		{"空细节", msg(1), "noticeSetEffortFailed", "调整思考强度失败", "Failed to change thinking effort"},
 	})
 }

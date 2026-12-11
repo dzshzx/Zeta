@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -125,7 +126,7 @@ func (m *Manager) helperBin() (string, error) {
 	if envBin := os.Getenv("ZETA_HELPER_BIN"); envBin != "" {
 		return envBin, nil
 	}
-	return "", errors.New("无法定位 zeta-helper 可执行文件")
+	return "", locales.Err("errHelperBinNotFound")
 }
 
 func (m *Manager) sockPath(key string) string {
@@ -382,13 +383,13 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 		case waitErr := <-exited:
 			errTail := readStderrTail(filepath.Join(HostDir(m.home(), m.name(), opts.Key), ErrFile), exitStderrMaxBytes)
 			if errTail != "" {
-				return fmt.Errorf("托管进程启动失败: %w: %s", waitErr, errTail)
+				return locales.Err("errHostStartFailed", "reason", fmt.Sprintf("%v: %s", waitErr, errTail))
 			}
-			return fmt.Errorf("托管进程启动失败: %w", waitErr)
+			return locales.Err("errHostStartFailed", "reason", waitErr.Error())
 		case <-time.After(startPollStep):
 		}
 	}
-	return errors.New("等待托管进程就绪超时")
+	return locales.Err("errHostReadyTimeout")
 }
 
 // buildSpawnCmd 构造起 host-run 的命令。ZETA_HOST=<包>/<托管标识> 在这里就放进 host-run 的环境：桥接（agy、codex）跑在

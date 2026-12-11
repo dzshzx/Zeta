@@ -3,7 +3,7 @@ package locales
 import (
 	"testing"
 
-	"github.com/dzshzx/Zeta/hub/locales/literalcheck"
+	"github.com/dzshzx/Zeta/helper/locales/literalcheck"
 )
 
 // 界面上的字从文字表来（docs/i18n.md「怎么加一句话」）：扫客户端共用的中枢一侧（桌面版和手机版都用）的非测试 Go 文件，

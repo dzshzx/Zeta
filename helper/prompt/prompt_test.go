@@ -161,7 +161,12 @@ func TestDescribeSuggestions(t *testing.T) {
 			{"type":"removeRules","rules":[{"toolName":"Edit"}],"destination":"userSettings"},
 			{"type":"removeDirectories","directories":["/w/tmp"],"destination":"projectSettings"}]`,
 			[]string{"替换规则为允许 Bash(git status)（仅当前对话）", "移除规则 Edit（所有项目）", "移除目录访问 /w/tmp（当前项目，纳入 Git）"},
-			[]string{"替换规则为允许 Bash(git status)（仅当前对话）", "移除规则 Edit（所有项目）", "移除目录访问 /w/tmp（当前项目，纳入 Git）"}},
+			[]string{"Replace rules with: Allow Bash(git status) (this conversation only)", "Remove rule Edit (all projects)",
+				"Remove access to /w/tmp (this project, checked into Git)"}},
+		{"替换与移除没给具体规则、其他行为", `[{"type":"replaceRules","rules":[{"toolName":"Read"}],"behavior":"deny","destination":"localSettings"},
+			{"type":"replaceRules","rules":[],"behavior":"ask","destination":"userSettings"},{"type":"removeRules","destination":"session"}]`,
+			[]string{"替换规则为一律拒绝 Read", "替换权限规则（所有项目）", "移除权限规则（仅当前对话）"},
+			[]string{"Replace rules with: Always deny Read", "Replace permission rules (all projects)", "Remove permission rules (this conversation only)"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

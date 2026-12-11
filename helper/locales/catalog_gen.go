@@ -1700,6 +1700,92 @@ func (msgs Messages) SuggestOther(type_ string) string {
 	return Catalog.Format(msgs.locale, "suggestOther", map[string]any{"type": type_})
 }
 
+// SuggestReplaceRule says "替换规则为{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, user…"
+// in the language the app shows.
+//
+// 确认卡「以后不再询问」列的一条：用一条规则替换原有的权限规则，behavior、target、where
+// 同 suggestRule。
+func SuggestReplaceRule(behavior string, target string, where string) string {
+	return In(i18n.Locale()).SuggestReplaceRule(behavior, target, where)
+}
+
+// SuggestReplaceRule says "替换规则为{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, user…"
+// in the language of msgs.
+//
+// 确认卡「以后不再询问」列的一条：用一条规则替换原有的权限规则，behavior、target、where
+// 同 suggestRule。
+func (msgs Messages) SuggestReplaceRule(behavior string, target string, where string) string {
+	return Catalog.Format(msgs.locale, "suggestReplaceRule", map[string]any{"behavior": behavior, "target": target, "where": where})
+}
+
+// SuggestReplaceRules says "替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
+// in the language the app shows.
+//
+// 确认卡「以后不再询问」列的一条：替换权限规则，Claude
+// Code 没给具体规则，where 同 suggestRule。
+func SuggestReplaceRules(where string) string { return In(i18n.Locale()).SuggestReplaceRules(where) }
+
+// SuggestReplaceRules says "替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
+// in the language of msgs.
+//
+// 确认卡「以后不再询问」列的一条：替换权限规则，Claude
+// Code 没给具体规则，where 同 suggestRule。
+func (msgs Messages) SuggestReplaceRules(where string) string {
+	return Catalog.Format(msgs.locale, "suggestReplaceRules", map[string]any{"where": where})
+}
+
+// SuggestRemoveRule says "移除规则 {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git…"
+// in the language the app shows.
+//
+// 确认卡「以后不再询问」列的一条：移除一条权限规则，target、where
+// 同 suggestRule。
+func SuggestRemoveRule(target string, where string) string {
+	return In(i18n.Locale()).SuggestRemoveRule(target, where)
+}
+
+// SuggestRemoveRule says "移除规则 {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git…"
+// in the language of msgs.
+//
+// 确认卡「以后不再询问」列的一条：移除一条权限规则，target、where
+// 同 suggestRule。
+func (msgs Messages) SuggestRemoveRule(target string, where string) string {
+	return Catalog.Format(msgs.locale, "suggestRemoveRule", map[string]any{"target": target, "where": where})
+}
+
+// SuggestRemoveRules says "移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
+// in the language the app shows.
+//
+// 确认卡「以后不再询问」列的一条：移除权限规则，Claude
+// Code 没给具体规则，where 同 suggestRule。
+func SuggestRemoveRules(where string) string { return In(i18n.Locale()).SuggestRemoveRules(where) }
+
+// SuggestRemoveRules says "移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
+// in the language of msgs.
+//
+// 确认卡「以后不再询问」列的一条：移除权限规则，Claude
+// Code 没给具体规则，where 同 suggestRule。
+func (msgs Messages) SuggestRemoveRules(where string) string {
+	return Catalog.Format(msgs.locale, "suggestRemoveRules", map[string]any{"where": where})
+}
+
+// SuggestRemoveDirectory says "移除目录访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 G…"
+// in the language the app shows.
+//
+// 确认卡「以后不再询问」列的一条：不再允许访问一个目录，where
+// 同 suggestRule。
+func SuggestRemoveDirectory(dir string, where string) string {
+	return In(i18n.Locale()).SuggestRemoveDirectory(dir, where)
+}
+
+// SuggestRemoveDirectory says "移除目录访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 G…"
+// in the language of msgs.
+//
+// 确认卡「以后不再询问」列的一条：不再允许访问一个目录，where
+// 同 suggestRule。
+func (msgs Messages) SuggestRemoveDirectory(dir string, where string) string {
+	return Catalog.Format(msgs.locale, "suggestRemoveDirectory", map[string]any{"dir": dir, "where": where})
+}
+
 // TodoUntitled says "任务 #{id}"
 // in the language the app shows.
 //
@@ -1836,6 +1922,112 @@ func ErrConvBlocked() string { return In(i18n.Locale()).ErrConvBlocked() }
 // 出错应答：发消息时会话正被别处的 Claude Code 占着。
 func (msgs Messages) ErrConvBlocked() string {
 	return Catalog.Format(msgs.locale, "errConvBlocked", nil)
+}
+
+// ErrHelperBinNotFound says "无法定位 zeta-helper 可执行文件"
+// in the language the app shows.
+//
+// 出错：要启动对话的托管进程时找不到 zeta-helper
+// 程序本身。会跟在「启动失败」提示后面。
+func ErrHelperBinNotFound() string { return In(i18n.Locale()).ErrHelperBinNotFound() }
+
+// ErrHelperBinNotFound says "无法定位 zeta-helper 可执行文件"
+// in the language of msgs.
+//
+// 出错：要启动对话的托管进程时找不到 zeta-helper
+// 程序本身。会跟在「启动失败」提示后面。
+func (msgs Messages) ErrHelperBinNotFound() string {
+	return Catalog.Format(msgs.locale, "errHelperBinNotFound", nil)
+}
+
+// ErrHostStartFailed says "托管进程启动失败：{reason}"
+// in the language the app shows.
+//
+// 出错：对话的托管进程（host-run）没起来就退出了，reason
+// 是退出原因和它最后输出的报错原文。会跟在「启动失败」提示后面。
+func ErrHostStartFailed(reason string) string { return In(i18n.Locale()).ErrHostStartFailed(reason) }
+
+// ErrHostStartFailed says "托管进程启动失败：{reason}"
+// in the language of msgs.
+//
+// 出错：对话的托管进程（host-run）没起来就退出了，reason
+// 是退出原因和它最后输出的报错原文。会跟在「启动失败」提示后面。
+func (msgs Messages) ErrHostStartFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "errHostStartFailed", map[string]any{"reason": reason})
+}
+
+// ErrHostReadyTimeout says "等待托管进程就绪超时"
+// in the language the app shows.
+//
+// 出错：对话的托管进程起来了，但规定时间内没准备好接连接。会跟在「启动失败」提示后面。
+func ErrHostReadyTimeout() string { return In(i18n.Locale()).ErrHostReadyTimeout() }
+
+// ErrHostReadyTimeout says "等待托管进程就绪超时"
+// in the language of msgs.
+//
+// 出错：对话的托管进程起来了，但规定时间内没准备好接连接。会跟在「启动失败」提示后面。
+func (msgs Messages) ErrHostReadyTimeout() string {
+	return Catalog.Format(msgs.locale, "errHostReadyTimeout", nil)
+}
+
+// ErrRelayUnknown says "无法确认登录环境使用的中转"
+// in the language the app shows.
+//
+// 出错应答：读模型目录时，用户配置的中转判断脚本没给出明确结果，不知道当前用的是哪个中转。
+func ErrRelayUnknown() string { return In(i18n.Locale()).ErrRelayUnknown() }
+
+// ErrRelayUnknown says "无法确认登录环境使用的中转"
+// in the language of msgs.
+//
+// 出错应答：读模型目录时，用户配置的中转判断脚本没给出明确结果，不知道当前用的是哪个中转。
+func (msgs Messages) ErrRelayUnknown() string {
+	return Catalog.Format(msgs.locale, "errRelayUnknown", nil)
+}
+
+// ErrNoArtifacts says "当前对话没有可读取的产物"
+// in the language the app shows.
+//
+// 出错应答：读对话的产物时，这个对话还没有会话号，或它的工具没有产物。
+func ErrNoArtifacts() string { return In(i18n.Locale()).ErrNoArtifacts() }
+
+// ErrNoArtifacts says "当前对话没有可读取的产物"
+// in the language of msgs.
+//
+// 出错应答：读对话的产物时，这个对话还没有会话号，或它的工具没有产物。
+func (msgs Messages) ErrNoArtifacts() string {
+	return Catalog.Format(msgs.locale, "errNoArtifacts", nil)
+}
+
+// ErrPeerDeliverForbidden says "当前配置禁止直接放行该跨对话消息"
+// in the language the app shows.
+//
+// 出错应答：放行另一个对话发来、被扣下的消息时，当前设置不允许直接放行（只能丢弃）。
+func ErrPeerDeliverForbidden() string { return In(i18n.Locale()).ErrPeerDeliverForbidden() }
+
+// ErrPeerDeliverForbidden says "当前配置禁止直接放行该跨对话消息"
+// in the language of msgs.
+//
+// 出错应答：放行另一个对话发来、被扣下的消息时，当前设置不允许直接放行（只能丢弃）。
+func (msgs Messages) ErrPeerDeliverForbidden() string {
+	return Catalog.Format(msgs.locale, "errPeerDeliverForbidden", nil)
+}
+
+// ErrPeerStartFailed says "启动目标对话进程失败"
+// in the language the app shows.
+//
+// 出错：给另一个对话投递消息时，没能把那个对话的
+// Claude Code
+// 进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
+func ErrPeerStartFailed() string { return In(i18n.Locale()).ErrPeerStartFailed() }
+
+// ErrPeerStartFailed says "启动目标对话进程失败"
+// in the language of msgs.
+//
+// 出错：给另一个对话投递消息时，没能把那个对话的
+// Claude Code
+// 进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
+func (msgs Messages) ErrPeerStartFailed() string {
+	return Catalog.Format(msgs.locale, "errPeerStartFailed", nil)
 }
 
 // ErrHistoryLoading says "历史记录正在加载"

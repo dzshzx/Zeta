@@ -177,7 +177,7 @@ func (c *Conversation) answerPeerHold(p *prompt.Prompt, reply prompt.Reply) erro
 		return errors.New("跨对话消息确认只支持放行、始终放行或丢弃")
 	}
 	if reply.Kind != prompt.ReplyDeny && !p.PeerCanDeliver {
-		return errors.New("当前配置禁止直接放行该跨对话消息")
+		return locales.Err("errPeerDeliverForbidden")
 	}
 	if h, ok := c.claudeHeldPeers[p.RequestID]; ok {
 		return c.answerClaudePeerHold(p, h, reply)
@@ -570,7 +570,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, body string, b
 	// 通过 authorize("", false, nil) 复用或拉起进程，确保清理上一轮后台任务可能残留的 rules 与权限覆盖
 	p := c.authorize("", false, nil)
 	if p == nil {
-		return PeerDeliveryResult{}, errors.New("启动目标对话进程失败")
+		return PeerDeliveryResult{}, locales.Err("errPeerStartFailed")
 	}
 	wasBusy := c.busy
 	c.peerHopCount = hop
@@ -638,7 +638,7 @@ func (c *Conversation) drainQueuedPeers() {
 		if err != nil || res.Status == "blocked_elsewhere" {
 			c.deps.Store.PeerLedger.PrependPending(c.session, queued[i:])
 			if err != nil {
-				c.addControlError(locales.M("noticePeerDeliverFailed"), err.Error())
+				c.r.AddNoticeMsg(locales.M("noticeControlFailed", "action", locales.M("noticePeerDeliverFailed"), "detail", locales.ErrArg(err)), true)
 				c.changed()
 			}
 			return

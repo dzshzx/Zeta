@@ -146,7 +146,7 @@ func effectiveRelay(ctx context.Context, home string) (string, error) {
 			return name, nil
 		}
 	}
-	return "", errors.New("无法确认登录环境使用的中转")
+	return "", locales.Err("errRelayUnknown")
 }
 
 // SetRelayDefaultModel 只改生效目标的 model。没有生效目标时返回 false，由调用方改用户级配置。

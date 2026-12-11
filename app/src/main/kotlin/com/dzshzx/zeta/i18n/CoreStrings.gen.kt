@@ -750,6 +750,41 @@ object CoreStrings {
     fun suggestOther(type: String): String = catalog.say("suggestOther", mapOf("type" to type))
 
     /**
+     * 「替换规则为{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}」
+     *
+     * 确认卡「以后不再询问」列的一条：用一条规则替换原有的权限规则，behavior、target、where 同 suggestRule。
+     */
+    fun suggestReplaceRule(behavior: String, target: String, where: String): String = catalog.say("suggestReplaceRule", mapOf("behavior" to behavior, "target" to target, "where" to where))
+
+    /**
+     * 「替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}」
+     *
+     * 确认卡「以后不再询问」列的一条：替换权限规则，Claude Code 没给具体规则，where 同 suggestRule。
+     */
+    fun suggestReplaceRules(where: String): String = catalog.say("suggestReplaceRules", mapOf("where" to where))
+
+    /**
+     * 「移除规则 {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}」
+     *
+     * 确认卡「以后不再询问」列的一条：移除一条权限规则，target、where 同 suggestRule。
+     */
+    fun suggestRemoveRule(target: String, where: String): String = catalog.say("suggestRemoveRule", mapOf("target" to target, "where" to where))
+
+    /**
+     * 「移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}」
+     *
+     * 确认卡「以后不再询问」列的一条：移除权限规则，Claude Code 没给具体规则，where 同 suggestRule。
+     */
+    fun suggestRemoveRules(where: String): String = catalog.say("suggestRemoveRules", mapOf("where" to where))
+
+    /**
+     * 「移除目录访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}」
+     *
+     * 确认卡「以后不再询问」列的一条：不再允许访问一个目录，where 同 suggestRule。
+     */
+    fun suggestRemoveDirectory(dir: String, where: String): String = catalog.say("suggestRemoveDirectory", mapOf("dir" to dir, "where" to where))
+
+    /**
      * 「任务 #{id}」
      *
      * 任务清单里的一项：Claude 没给标题时的兜底标题，id 是任务号。
@@ -811,6 +846,55 @@ object CoreStrings {
      * 出错应答：发消息时会话正被别处的 Claude Code 占着。
      */
     fun errConvBlocked(): String = catalog.say("errConvBlocked")
+
+    /**
+     * 「无法定位 zeta-helper 可执行文件」
+     *
+     * 出错：要启动对话的托管进程时找不到 zeta-helper 程序本身。会跟在「启动失败」提示后面。
+     */
+    fun errHelperBinNotFound(): String = catalog.say("errHelperBinNotFound")
+
+    /**
+     * 「托管进程启动失败：{reason}」
+     *
+     * 出错：对话的托管进程（host-run）没起来就退出了，reason 是退出原因和它最后输出的报错原文。会跟在「启动失败」提示后面。
+     */
+    fun errHostStartFailed(reason: String): String = catalog.say("errHostStartFailed", mapOf("reason" to reason))
+
+    /**
+     * 「等待托管进程就绪超时」
+     *
+     * 出错：对话的托管进程起来了，但规定时间内没准备好接连接。会跟在「启动失败」提示后面。
+     */
+    fun errHostReadyTimeout(): String = catalog.say("errHostReadyTimeout")
+
+    /**
+     * 「无法确认登录环境使用的中转」
+     *
+     * 出错应答：读模型目录时，用户配置的中转判断脚本没给出明确结果，不知道当前用的是哪个中转。
+     */
+    fun errRelayUnknown(): String = catalog.say("errRelayUnknown")
+
+    /**
+     * 「当前对话没有可读取的产物」
+     *
+     * 出错应答：读对话的产物时，这个对话还没有会话号，或它的工具没有产物。
+     */
+    fun errNoArtifacts(): String = catalog.say("errNoArtifacts")
+
+    /**
+     * 「当前配置禁止直接放行该跨对话消息」
+     *
+     * 出错应答：放行另一个对话发来、被扣下的消息时，当前设置不允许直接放行（只能丢弃）。
+     */
+    fun errPeerDeliverForbidden(): String = catalog.say("errPeerDeliverForbidden")
+
+    /**
+     * 「启动目标对话进程失败」
+     *
+     * 出错：给另一个对话投递消息时，没能把那个对话的 Claude Code 进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
+     */
+    fun errPeerStartFailed(): String = catalog.say("errPeerStartFailed")
 
     /**
      * 「历史记录正在加载」
