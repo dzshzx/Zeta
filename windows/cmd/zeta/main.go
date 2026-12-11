@@ -63,8 +63,6 @@ func main() {
 	}
 	devices := host.NewDevices(config, helper)
 	devices.Device = host.ThisDevice()
-	// 交给设备的时区用系统的 IANA 名字（同手机版交给中枢的设备时区），见 systemTimeZone
-	devices.SetTimeZone(systemTimeZone())
 
 	// 后台 goroutine 的结果经窗口的 Update 回到主线程，改完重画；窗口就绪前先暂存，就绪后按序排空
 	var uiPost poster
