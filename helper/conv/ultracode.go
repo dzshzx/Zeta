@@ -1,10 +1,6 @@
 package conv
 
-import (
-	"encoding/json"
-
-	"github.com/dzshzx/Zeta/helper/locales"
-)
+import "github.com/dzshzx/Zeta/helper/locales"
 
 // ultracode 是 Claude Code 的 Ultracode（每个任务都用 Workflow 工具编排多个子代理）在这个对话里的状态。
 // Claude Code 只把它当本进程的开关（settings 的 ultracode，经 apply_flag_settings 改，不写进设置文件）；
@@ -72,24 +68,22 @@ func (c *Conversation) applyChosenUltracode(p *process) {
 
 // ultracodeSettings 是 get_settings 应答里 Ultracode 的两项。
 type ultracodeSettings struct {
-	Response *struct {
-		Applied *struct {
-			Ultracode          bool  `json:"ultracode"`
-			UltracodeAvailable *bool `json:"ultracodeAvailable"`
-		} `json:"applied"`
-	} `json:"response"`
+	Applied *struct {
+		Ultracode          bool  `json:"ultracode"`
+		UltracodeAvailable *bool `json:"ultracodeAvailable"`
+	} `json:"applied"`
 }
 
 // ultracodeAnswered 照 get_settings 的应答记下 Ultracode 实际开着没有、用不用得了。返回有没有变化。
-func (c *Conversation) ultracodeAnswered(answer []byte) bool {
+func (c *Conversation) ultracodeAnswered(r controlResponse) bool {
 	if !c.def().Caps().Ultracode {
 		return false
 	}
 	var s ultracodeSettings
-	if json.Unmarshal(answer, &s) != nil || s.Response == nil || s.Response.Applied == nil {
+	if !decodeAnswer(r, &s) || s.Applied == nil {
 		return false
 	}
-	a := s.Response.Applied
+	a := s.Applied
 	next := c.ultracode
 	next.on = a.Ultracode
 	next.unavailable = a.UltracodeAvailable == nil || !*a.UltracodeAvailable
