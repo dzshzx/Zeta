@@ -97,7 +97,7 @@ RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库�
 
 | 版本 | 许可证 | 上游 |
 |---|---|---|
-| 1.27.4 | BSD-3-Clause | https://go.dev/ |
+| 1.27.5 | BSD-3-Clause | https://go.dev/ |
 
 zeta-helper 是 Go 程序，编译为 linux 的 arm64、amd64 两个版本，打包进 assets/zeta-helper/；共用中枢 zeta-hub 同样是 Go 程序，编译为 android/arm64 版本，打包进 lib/arm64-v8a/libzeta_hub.so。两者都静态链接 Go 标准库和运行时。
 
@@ -320,7 +320,7 @@ Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附�
 | Lifecycle-Common | 2.11.1 | Apache-2.0 | `androidx.lifecycle:lifecycle-common`<br>`androidx.lifecycle:lifecycle-common-jvm` | https://cs.android.com/androidx/platform/frameworks/support |
 | markdown | 0.7.18 | Apache-2.0 | `org.jetbrains:markdown`<br>`org.jetbrains:markdown-jvm` | https://github.com/JetBrains/markdown |
 | MaterialKolor | 6.1.0 | Apache-2.0 OR MIT | `com.materialkolor:material-color-utilities`<br>`com.materialkolor:material-color-utilities-android` | https://github.com/jordond/materialkolor |
-| Miuix | 0.9.5-rc05 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-blur`<br>`top.yukonga.miuix.kmp:miuix-blur-android`<br>`top.yukonga.miuix.kmp:miuix-core`<br>`top.yukonga.miuix.kmp:miuix-core-android`<br>`top.yukonga.miuix.kmp:miuix-glass-android`<br>`top.yukonga.miuix.kmp:miuix-icons-symbol`<br>`top.yukonga.miuix.kmp:miuix-icons-symbol-android`<br>`top.yukonga.miuix.kmp:miuix-material`<br>`top.yukonga.miuix.kmp:miuix-material-android`<br>`top.yukonga.miuix.kmp:miuix-preference-android`<br>`top.yukonga.miuix.kmp:miuix-squircle`<br>`top.yukonga.miuix.kmp:miuix-squircle-android`<br>`top.yukonga.miuix.kmp:miuix-ui`<br>`top.yukonga.miuix.kmp:miuix-ui-android` | https://github.com/compose-miuix-ui/miuix |
+| Miuix | 0.9.5-rc06 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-blur`<br>`top.yukonga.miuix.kmp:miuix-blur-android`<br>`top.yukonga.miuix.kmp:miuix-core`<br>`top.yukonga.miuix.kmp:miuix-core-android`<br>`top.yukonga.miuix.kmp:miuix-glass-android`<br>`top.yukonga.miuix.kmp:miuix-icons-symbol`<br>`top.yukonga.miuix.kmp:miuix-icons-symbol-android`<br>`top.yukonga.miuix.kmp:miuix-material`<br>`top.yukonga.miuix.kmp:miuix-material-android`<br>`top.yukonga.miuix.kmp:miuix-preference-android`<br>`top.yukonga.miuix.kmp:miuix-squircle`<br>`top.yukonga.miuix.kmp:miuix-squircle-android`<br>`top.yukonga.miuix.kmp:miuix-ui`<br>`top.yukonga.miuix.kmp:miuix-ui-android` | https://github.com/compose-miuix-ui/miuix |
 | Navigation Event | 1.2.0 | Apache-2.0 | `androidx.navigationevent:navigationevent`<br>`androidx.navigationevent:navigationevent-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | NavigationEvent Compose | 1.2.0 | Apache-2.0 | `androidx.navigationevent:navigationevent-compose`<br>`androidx.navigationevent:navigationevent-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Poko Annotations | 0.23.2 | Apache-2.0 | `dev.drewhamilton.poko:poko-annotations`<br>`dev.drewhamilton.poko:poko-annotations-jvm` | https://github.com/drewhamilton/Poko/tree/main |
