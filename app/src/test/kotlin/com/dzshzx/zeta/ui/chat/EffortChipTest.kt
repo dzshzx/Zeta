@@ -73,6 +73,14 @@ class EffortChipTest : ComposeUiTest() {
         }
         assertEquals(listOf(true, false), toggled)
 
+        // 模型不支持思考强度：只有 Ultracode 那组；选过的档位照列，好退回默认
+        val toggleOnly = effortMenuEntries("默认", null, emptyList(), ultracode = false, onPick = {})
+        assertEquals(listOf("Ultracode"), toggleOnly.flatMap { g -> g.items.map { it.text } })
+        assertEquals(
+            2,
+            effortMenuEntries("默认", "high", emptyList(), ultracode = false, onPick = {}).size,
+        )
+
         val plain = effortGauge(2, 4)
         val bolt = effortGauge(2, 4, ultracode = true)
         assertTrue(plain !== bolt)

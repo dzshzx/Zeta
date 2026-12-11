@@ -351,4 +351,16 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	if got := ultracodeItems(); len(got) != 0 {
 		t.Fatalf("用不了时不该有开关：%+v", got)
 	}
+	f.click(t, "中")
+	f.link().Took()
+
+	// 模型不支持思考强度：按钮只为 Ultracode 露出来，菜单里没有档位那组
+	f.push(`"ultracode":{"on":false,"available":true},"reported_model":"plain","models":[{"value":"plain","displayName":"Plain","resolvedModel":"plain","supportsEffort":false}]`)
+	f.click(t, "思考强度：默认（中）")
+	if got := ultracodeItems(); len(got) != 1 {
+		t.Fatalf("模型不支持思考强度时应仍有 Ultracode 开关：%+v", got)
+	}
+	if radios := f.menuItems(ui.RoleMenuItemRadio); len(radios) != 0 {
+		t.Fatalf("模型不支持思考强度时不该列档位：%+v", radios)
+	}
 }

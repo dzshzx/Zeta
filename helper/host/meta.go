@@ -27,24 +27,26 @@ type Device struct {
 
 // Meta 是托管目录 meta.json 的完整内容，由 host-run 经原子替换写入。
 type Meta struct {
-	PID        int    `json:"pid"`
-	Harness    string `json:"harness"`
-	Session    string `json:"session,omitempty"`
-	Cwd        string `json:"cwd"`
-	Title      string `json:"title,omitempty"`
-	UserMode   string `json:"user_mode,omitempty"`
-	UserEffort string `json:"user_effort,omitempty"`
-	AllowAll   bool   `json:"allow_all,omitempty"`
-	Client     Device `json:"client,omitempty"`
+	PID           int    `json:"pid"`
+	Harness       string `json:"harness"`
+	Session       string `json:"session,omitempty"`
+	Cwd           string `json:"cwd"`
+	Title         string `json:"title,omitempty"`
+	UserMode      string `json:"user_mode,omitempty"`
+	UserEffort    string `json:"user_effort,omitempty"`
+	UserUltracode string `json:"user_ultracode,omitempty"` // 对话选过的 Ultracode："on"、"off"，没选过为空
+	AllowAll      bool   `json:"allow_all,omitempty"`
+	Client        Device `json:"client,omitempty"`
 }
 
 // MetaPatch 是对 Meta 的增量补丁，nil 字段保持原值不变。
 type MetaPatch struct {
-	UserMode   *string `json:"user_mode,omitempty"`
-	UserEffort *string `json:"user_effort,omitempty"`
-	AllowAll   *bool   `json:"allow_all,omitempty"`
-	Client     *Device `json:"client,omitempty"`
-	Title      *string `json:"title,omitempty"`
+	UserMode      *string `json:"user_mode,omitempty"`
+	UserEffort    *string `json:"user_effort,omitempty"`
+	UserUltracode *string `json:"user_ultracode,omitempty"`
+	AllowAll      *bool   `json:"allow_all,omitempty"`
+	Client        *Device `json:"client,omitempty"`
+	Title         *string `json:"title,omitempty"`
 }
 
 // Apply 把非空补丁字段合并到 m，并返回是否有字段发生变更。
@@ -56,6 +58,10 @@ func (m *Meta) Apply(p MetaPatch) bool {
 	}
 	if p.UserEffort != nil && m.UserEffort != *p.UserEffort {
 		m.UserEffort = *p.UserEffort
+		changed = true
+	}
+	if p.UserUltracode != nil && m.UserUltracode != *p.UserUltracode {
+		m.UserUltracode = *p.UserUltracode
 		changed = true
 	}
 	if p.AllowAll != nil && m.AllowAll != *p.AllowAll {

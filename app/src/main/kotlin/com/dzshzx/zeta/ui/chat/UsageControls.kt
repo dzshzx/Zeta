@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 实际生效的档位，统一单色绘制。档位名在读屏说明、长按提示和点开的单选菜单里。
  *
  * [ultracode] 不为 null 时菜单末尾另有一组 Ultracode 开关（同 Claude Code 终端把它放在思考强度里）：只有闪电图标和名字，不打勾，
- * 开着是实心闪电、关着是虚线闪电；开着时按钮上的表盘压在一道描边大闪电上。
+ * 开着是实心闪电、关着是虚线闪电；开着时按钮上的表盘压在一道描边大闪电上。模型不支持思考强度时菜单里只有这一组。
  */
 @Composable
 fun EffortChip(
@@ -139,6 +139,8 @@ internal fun effortMenuEntries(
     }
     val levels = MenuEntry(items = items)
     if (ultracode == null) return listOf(levels)
+    // 模型不支持思考强度、只为 Ultracode 露出来时不列档位（选过的照列，好退回默认）
+    val showLevels = shownLevels.isNotEmpty() || effort != null
     val toggle =
         MenuItem(
             text = ULTRACODE,
@@ -147,7 +149,8 @@ internal fun effortMenuEntries(
                 if (ultracode) Strings.composerUltracodeOn() else Strings.composerUltracodeOff(),
             onClick = { onUltracode(!ultracode) },
         )
-    return listOf(levels, MenuEntry(items = listOf(toggle)))
+    val toggleGroup = MenuEntry(items = listOf(toggle))
+    return if (showLevels) listOf(levels, toggleGroup) else listOf(toggleGroup)
 }
 
 /** Claude Code 的产品名，各语言都不翻译。 */

@@ -218,9 +218,10 @@ func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen strin
 }
 
 // effortMenu 是思考强度（同手机版 EffortChip）：按钮上只画表盘（几格是当前模型支持几档，亮到哪格是哪档），档位写在悬停提示和
-// 读屏名字里（「思考强度：高」）；菜单是「默认」（实际生效的写在括号里）和当前模型支持的档位；模型明确不支持思考强度时隐藏。
+// 读屏名字里（「思考强度：高」）；菜单是「默认」（实际生效的写在括号里）和当前模型支持的档位。
 // Claude Code 对话另有 Ultracode 开关（同 Claude Code 终端把它放在思考强度里）：分隔线下一项，只有闪电图标和名字、不打勾，
 // 开着是实心闪电、关着是虚线闪电；开着时按钮上的表盘压在一道描边大闪电上，悬停提示补一句。
+// 模型明确不支持思考强度时：有 Ultracode 开关就只列这一项，没有就整个按钮隐藏。
 func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	spec := chat.BuildEffortSpec(p.state, m.FallbackModel, m.LatestOptions, m.OlderOptions)
 	if !spec.Visible {
@@ -239,24 +240,16 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 		label = locales.ComposerEffortUltracode(label)
 	}
 	icon := widget.Gauge(spec.ActiveIndex, len(spec.Levels), ultracodeOn)
+	// 模型不支持思考强度、只为 Ultracode 露出来时不列档位（选过的照列，好退回默认）
+	levels := len(spec.Levels) > 0 || chosen != ""
 	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.BarIcon(c, t, icon, label) }, func(m *widget.Menu) {
-		if m.Choice(locales.ComposerDefault(), chosen == "") {
-			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
-		}
-		for _, l := range claudecfg.EffortLevels {
-			if !slices.Contains(spec.Levels, l.Value) {
-				continue
-			}
-			if m.Choice(l.Label(), l.Value == chosen) {
-				value := l.Value
-				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
-			}
-		}
-		if chosen != "" && !slices.Contains(spec.Levels, chosen) {
-			m.Choice(claudecfg.EffortLabel(chosen), true)
+		if levels {
+			a.effortLevelItems(m, spec.Levels, chosen)
 		}
 		if spec.Ultracode != nil {
-			m.Separator()
+			if levels {
+				m.Separator()
+			}
 			icon := widget.IconUltracodeOff
 			if ultracodeOn {
 				icon = widget.IconUltracodeOn
@@ -266,6 +259,25 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 			}
 		}
 	})
+}
+
+// effortLevelItems 是思考强度菜单的档位那组：「默认」和当前模型支持的档位，选过但当前模型不支持的照列着勾上。
+func (a *Page) effortLevelItems(m *widget.Menu, levels []string, chosen string) {
+	if m.Choice(locales.ComposerDefault(), chosen == "") {
+		a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
+	}
+	for _, l := range claudecfg.EffortLevels {
+		if !slices.Contains(levels, l.Value) {
+			continue
+		}
+		if m.Choice(l.Label(), l.Value == chosen) {
+			value := l.Value
+			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
+		}
+	}
+	if chosen != "" && !slices.Contains(levels, chosen) {
+		m.Choice(claudecfg.EffortLabel(chosen), true)
+	}
 }
 
 // ultracodeName 是 Claude Code 的产品名，各语言都不翻译。

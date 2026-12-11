@@ -35,7 +35,7 @@ func (c *Conversation) chooseUltracode(on bool) error {
 	if !c.def().Caps().Ultracode {
 		return errUltracodeUnsupported
 	}
-	prev := c.ultracode
+	prevChosen, prevOn := c.ultracode.chosen, c.ultracode.on
 	c.ultracode.chosen = &on
 	c.ultracode.on = on
 	c.changed()
@@ -47,8 +47,9 @@ func (c *Conversation) chooseUltracode(on bool) error {
 		if r.ok() || p != c.proc {
 			return
 		}
+		// 只退回选的和开没开：用不用得了以进程报的为准，中间报来的不能被旧值盖掉
 		if ch := c.ultracode.chosen; ch != nil && *ch == on {
-			c.ultracode = prev
+			c.ultracode.chosen, c.ultracode.on = prevChosen, prevOn
 		}
 		c.addActionError(locales.M("noticeSetUltracodeFailed"), r.Error)
 		c.changed()
@@ -56,6 +57,38 @@ func (c *Conversation) chooseUltracode(on bool) error {
 	// 应答 success 不等于开上了（这个进程用不了时照样回 success），以 get_settings 报的为准
 	c.querySettings(p)
 	return nil
+}
+
+// slashEffortDone：输入框里的 /effort 跑完了。它改了思考强度或 Ultracode（/effort ultracode on|off）都不另发事件，问一次实际生效的；
+// Ultracode 因此变了就当作这个对话选的（同输入栏里开关），闲置进程收掉再起时照样下发。只改思考强度时 Ultracode 不变，不记。
+func (c *Conversation) slashEffortDone(p *process) {
+	before := c.ultracode.on
+	c.querySettingsThen(p, func() {
+		if u := c.ultracode; c.def().Caps().Ultracode && !u.unavailable && u.on != before {
+			on := u.on
+			c.ultracode.chosen = &on
+		}
+	})
+}
+
+// meta 是记进托管目录 meta.json 的 user_ultracode：选过的 "on"、"off"，没选过为空。
+func (u ultracode) meta() string {
+	switch {
+	case u.chosen == nil:
+		return ""
+	case *u.chosen:
+		return "on"
+	}
+	return "off"
+}
+
+// restoreUltracodeMeta：核心重启后接管还在跑的进程，照托管目录记的恢复这个对话选过的（闲置进程收掉再起时照它下发）。
+func (c *Conversation) restoreUltracodeMeta(v string) {
+	if !c.def().Caps().Ultracode || (v != "on" && v != "off") {
+		return
+	}
+	on := v == "on"
+	c.ultracode.chosen = &on
 }
 
 // applyChosenUltracode：刚起或刚接上的进程，照这个对话选过的开关 Ultracode。排在 initialize 之后、get_settings 之前。

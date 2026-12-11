@@ -58,15 +58,6 @@ func (f *fixture) start(env map[string]string) *harness.Claude {
 	return c
 }
 
-func (f *fixture) lastRequest() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.requests) == 0 {
-		f.t.Fatal("没有收到模型请求")
-	}
-	return f.requests[len(f.requests)-1]
-}
-
 // applied 问一次 get_settings，返回 applied 里的 ultracode 与 ultracodeAvailable（没有这一项时 present 为假）。
 func applied(t *testing.T, c *harness.Claude) (on, available, present bool) {
 	t.Helper()
@@ -91,11 +82,26 @@ func applyUltracode(t *testing.T, c *harness.Claude, on bool) {
 // 开上后才有的系统提醒（Workflow 工具说明里另有 "Ultracode is on for the session"，不能拿它判断）。
 const onReminder = "Ultracode is on: optimize"
 
-func (f *fixture) ask(c *harness.Claude) string {
+// ask 发一条消息、等这一轮结束，看这一轮发给模型的各次请求里有没有 Ultracode 的提醒（同一轮可能另有起标题之类的辅助请求，
+// 先后不定，所以不只看最后一次）。
+func (f *fixture) ask(c *harness.Claude) (reminded bool) {
 	f.t.Helper()
+	f.mu.Lock()
+	from := len(f.requests)
+	f.mu.Unlock()
 	c.User("hi", "", nil)
 	c.Until(60*time.Second, func(o map[string]any) bool { return harness.Str(o, "type") == "result" })
-	return f.lastRequest()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.requests) == from {
+		f.t.Fatal("这一轮没有收到模型请求")
+	}
+	for _, body := range f.requests[from:] {
+		if strings.Contains(body, onReminder) {
+			return true
+		}
+	}
+	return false
 }
 
 // 默认关着、用得了；开上后发给模型的请求里才有 Ultracode 的系统提醒。
@@ -105,14 +111,14 @@ func TestApplyFlagSettingsTogglesUltracode(t *testing.T) {
 	if on, available, present := applied(t, c); on || !available || !present {
 		t.Fatalf("起来时应关着且可用：on=%v available=%v present=%v", on, available, present)
 	}
-	if strings.Contains(f.ask(c), onReminder) {
+	if f.ask(c) {
 		t.Fatal("关着时发给模型的请求里不该有 Ultracode 的提醒")
 	}
 	applyUltracode(t, c, true)
 	if on, _, _ := applied(t, c); !on {
 		t.Fatal("apply_flag_settings 开了之后 applied.ultracode 应为 true")
 	}
-	if !strings.Contains(f.ask(c), onReminder) {
+	if !f.ask(c) {
 		t.Fatal("开着时发给模型的请求里应有 Ultracode 的提醒")
 	}
 	applyUltracode(t, c, false)
