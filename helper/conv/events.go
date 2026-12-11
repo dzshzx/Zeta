@@ -2,8 +2,8 @@ package conv
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/host"
@@ -300,31 +300,27 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		c.lastActivity = c.deps.now()
 		c.changed()
 	case "session_writes_lost":
-		c.r.AddNotice(formatSessionWritesLost(e), true)
+		c.r.AddNoticeMsg(sessionWritesLostMsg(e), true)
 		return true
 	case "model_fallback":
 		if e.FallbackModel != "" {
 			c.reportedModel = e.FallbackModel
 		}
-		if content := strings.TrimSpace(e.Content); content != "" {
-			c.r.AddNotice(content, true) // Claude Code 自己写好的说明，原样显示
-		} else {
-			c.r.AddNoticeMsg(modelFallbackMsg(e), true)
-		}
+		c.addErrorNotice(modelFallbackMsg(e), strings.TrimSpace(e.Content))
 		return true
 	case "api_error":
 		c.status = locales.Msg{}
-		c.r.AddNotice(formatAPIError(e), true)
+		c.addErrorNotice(apiErrorNotice(e))
 		return true
 	case "permission_denied":
-		c.r.AddNotice(formatPermissionDenied(e), true)
+		c.r.AddNoticeMsg(permissionDeniedMsg(e), true)
 		return true
 	case "elicitation_complete":
 		return c.handleElicitationComplete(e, lf)
 	case "session_state_changed":
 		c.handleSessionStateChanged(lf)
 	case "instruction_size_warning":
-		c.r.AddNotice(formatInstructionSizeWarning(e), true)
+		c.addErrorNotice(instructionSizeMsg(e), strings.TrimSpace(e.Content))
 		return true
 	case "peer_message_hold":
 		return c.handlePeerMessageHold(e)
@@ -354,11 +350,11 @@ func (c *Conversation) handleSystemStatus(e event, lf host.LifecycleFrame) bool 
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	if e.CompactResult == "failed" || strings.TrimSpace(e.CompactError) != "" {
 		c.status = locales.Msg{}
-		msg := "压缩上下文失败"
+		msg := locales.M("noticeCompactFailed")
 		if detail := strings.TrimSpace(e.CompactError); detail != "" {
-			msg += "：" + detail
+			msg = locales.M("noticeCompactFailedDetail", "detail", detail)
 		}
-		c.r.AddNotice(msg, true)
+		c.r.AddNoticeMsg(msg, true)
 		return true
 	}
 	if e.Status != nil && *e.Status == "compacting" {
@@ -375,11 +371,11 @@ func (c *Conversation) handleElicitationComplete(e event, lf host.LifecycleFrame
 	if id := lf.DropsPromptID(); id != "" {
 		c.dropPrompt(id)
 	}
-	msg := "MCP 授权已完成"
+	msg := locales.M("noticeMcpAuthDone")
 	if srv := strings.TrimSpace(e.MCPServerName); srv != "" {
-		msg = fmt.Sprintf("MCP 服务器 %s 授权已完成", srv)
+		msg = locales.M("noticeMcpServerAuthDone", "server", srv)
 	}
-	c.r.AddNotice(msg, false)
+	c.r.AddNoticeMsg(msg, false)
 	return true
 }
 
@@ -396,25 +392,27 @@ func (c *Conversation) handleSessionStateChanged(lf host.LifecycleFrame) {
 	}
 }
 
-func formatSessionWritesLost(e event) string {
-	reason := "写入失败"
+// sessionWritesLostMsg 是 session_writes_lost 的提示：原因认得的（写入失败、磁盘满、配额满）按语言说，别的错误码原样；
+// 丢了的东西认得的（会话记录、全局配置）按语言说，别的原样。
+func sessionWritesLostMsg(e event) locales.Msg {
+	var reason any = locales.M("noticeWritesLostFailed")
 	switch e.ErrorCode {
 	case "ENOSPC":
-		reason = "磁盘空间不足"
+		reason = locales.M("noticeWritesLostNoSpace")
 	case "EDQUOT":
-		reason = "磁盘配额已满"
+		reason = locales.M("noticeWritesLostQuota")
 	default:
 		if code := strings.TrimSpace(e.ErrorCode); code != "" {
 			reason = code
 		}
 	}
-	var targets []string
+	var targets []any
 	for _, item := range e.Lost {
 		switch item {
 		case "transcript":
-			targets = append(targets, "会话记录")
+			targets = append(targets, locales.M("noticeWritesLostTranscript"))
 		case "global_config":
-			targets = append(targets, "全局配置")
+			targets = append(targets, locales.M("noticeWritesLostGlobalConfig"))
 		default:
 			if item != "" {
 				targets = append(targets, item)
@@ -422,9 +420,18 @@ func formatSessionWritesLost(e event) string {
 		}
 	}
 	if len(targets) > 0 {
-		return fmt.Sprintf("本地持久化写入丢失（%s）：%s", reason, strings.Join(targets, "、"))
+		return locales.M("noticeWritesLostTargets", "reason", reason, "targets", locales.List(targets...))
 	}
-	return fmt.Sprintf("本地持久化写入丢失（%s）", reason)
+	return locales.M("noticeWritesLost", "reason", reason)
+}
+
+// addErrorNotice 加一条出错提示：raw（Claude Code 给的原文）非空时原样显示，否则按 m 出字。
+func (c *Conversation) addErrorNotice(m locales.Msg, raw string) {
+	if raw != "" {
+		c.r.AddNotice(raw, true)
+		return
+	}
+	c.r.AddNoticeMsg(m, true)
 }
 
 // modelFallbackMsg 是 model_fallback 没带说明（content）时核心自己出的提示；模型 ID 与原因（trigger）原样放进去。
@@ -444,7 +451,9 @@ func modelFallbackMsg(e event) locales.Msg {
 	return notice
 }
 
-func formatAPIError(e event) string {
+// apiErrorNotice 是 api_error 的提示：只有 Claude Code 给的报错原文时原样显示（返回原文，这时不用前一个返回值）；
+// 有网络、证书、限流线索时按语言说，原文放在后面。
+func apiErrorNotice(e event) (locales.Msg, string) {
 	var detail string
 	if e.Error != nil {
 		detail = strings.TrimSpace(e.Error.Formatted)
@@ -452,29 +461,30 @@ func formatAPIError(e event) string {
 			detail = strings.TrimSpace(e.Error.Message)
 		}
 	}
-	var hints []string
+	var hints []any
 	if e.IsNetworkDown {
-		hints = append(hints, "网络连接断开")
+		hints = append(hints, locales.M("noticeApiErrorNetworkDown"))
 	}
 	if e.Connection != nil && e.Connection.IsSSLError {
-		hints = append(hints, "SSL 证书校验失败")
+		hints = append(hints, locales.M("noticeApiErrorSSL"))
 	}
 	if e.RateLimits != nil && strings.TrimSpace(e.RateLimits.ResetsAt) != "" {
-		hints = append(hints, "触发限流，恢复时间 "+strings.TrimSpace(e.RateLimits.ResetsAt))
+		hints = append(hints, locales.M("noticeApiErrorRateLimited", "resetsAt", strings.TrimSpace(e.RateLimits.ResetsAt)))
 	}
 	switch {
 	case detail != "" && len(hints) > 0:
-		return fmt.Sprintf("接口请求出错（%s）：%s", strings.Join(hints, "，"), detail)
+		return locales.M("noticeApiErrorHintsDetail", "hints", locales.List(hints...), "detail", detail), ""
 	case detail != "":
-		return detail
+		return locales.Msg{}, detail
 	case len(hints) > 0:
-		return "接口请求出错：" + strings.Join(hints, "，")
+		return locales.M("noticeApiErrorHints", "hints", locales.List(hints...)), ""
 	default:
-		return "接口请求出错"
+		return locales.M("noticeApiError"), ""
 	}
 }
 
-func formatPermissionDenied(e event) string {
+// permissionDeniedMsg 是 permission_denied 的提示；工具名与拒绝原因原样放进去。
+func permissionDeniedMsg(e event) locales.Msg {
 	reason := strings.TrimSpace(e.DenialReason)
 	if reason == "" {
 		reason = strings.TrimSpace(e.Reason)
@@ -485,28 +495,26 @@ func formatPermissionDenied(e event) string {
 	tool := strings.TrimSpace(e.ToolName)
 	switch {
 	case tool != "" && reason != "":
-		return fmt.Sprintf("工具 %s 已被拒绝：%s", tool, reason)
+		return locales.M("noticeToolDeniedReason", "tool", tool, "reason", reason)
 	case tool != "":
-		return fmt.Sprintf("工具 %s 已被权限规则拒绝", tool)
+		return locales.M("noticeToolDenied", "tool", tool)
 	case reason != "":
-		return "工具调用已被拒绝：" + reason
+		return locales.M("noticeToolCallDeniedReason", "reason", reason)
 	default:
-		return "工具调用已被权限规则拒绝"
+		return locales.M("noticeToolCallDenied")
 	}
 }
 
-func formatInstructionSizeWarning(e event) string {
-	if content := strings.TrimSpace(e.Content); content != "" {
-		return content
-	}
+// instructionSizeMsg 是 instruction_size_warning 没带说明（content）时核心自己出的提示；文件路径原样放进去。
+func instructionSizeMsg(e event) locales.Msg {
 	file := strings.TrimSpace(e.FilePath)
 	switch {
 	case file != "" && e.Size > 0 && e.Limit > 0:
-		return fmt.Sprintf("指令文件 %s 过大（%d / %d 字符），部分内容可能被截断", file, e.Size, e.Limit)
+		return locales.M("noticeInstructionTooLargeSize", "file", file, "size", strconv.Itoa(e.Size), "limit", strconv.Itoa(e.Limit))
 	case file != "":
-		return fmt.Sprintf("指令文件 %s 过大，部分内容可能被截断", file)
+		return locales.M("noticeInstructionTooLargeFile", "file", file)
 	default:
-		return "指令文件过大，部分内容可能被截断"
+		return locales.M("noticeInstructionTooLarge")
 	}
 }
 
@@ -802,11 +810,7 @@ func (c *Conversation) recallAllUnopened() {
 
 // addFailure 加一轮出错结束时的提示：result 的文字，没有就把 errors 连起来（都是 Claude Code 的原文），都没有就报 subtype。
 func (c *Conversation) addFailure(e event) {
-	if text := failureText(e); text != "" {
-		c.r.AddNotice(text, true)
-		return
-	}
-	c.r.AddNoticeMsg(locales.M("noticeTurnAbnormal", "subtype", e.Subtype), true)
+	c.addErrorNotice(locales.M("noticeTurnAbnormal", "subtype", e.Subtype), failureText(e))
 }
 
 // failureText 是一轮出错结束时 Claude Code 给的原文：result 的文字，没有就把 errors 连起来；都没有时为空。

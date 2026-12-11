@@ -165,7 +165,7 @@ func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.Ra
 		if r.ok() || p != c.proc {
 			return
 		}
-		c.addControlError("应用权限规则失败", r.Error)
+		c.addControlError(locales.M("noticeApplyRulesFailed"), r.Error)
 		c.changed()
 	})
 	return p
@@ -189,18 +189,18 @@ func (c *Conversation) switchModeWithRollback(p *process, mode string, onFail fu
 			if onFail != nil {
 				onFail()
 			}
-			c.addControlError("切换权限模式失败", r.Error)
+			c.addControlError(locales.M("noticeSetModeFailed"), r.Error)
 			c.changed()
 		})
 	}
 }
 
-func (c *Conversation) addControlError(action, detail string) {
-	msg := action
+// addControlError 加一条控制请求出错的提示：action 是做什么失败了，detail（Claude Code 或 Go 给的原文）非空时原样跟在后面。
+func (c *Conversation) addControlError(action locales.Msg, detail string) {
 	if d := strings.TrimSpace(detail); d != "" {
-		msg += "：" + d
+		action = locales.M("noticeControlFailed", "action", action, "detail", d)
 	}
-	c.r.AddNotice(msg, true)
+	c.r.AddNoticeMsg(action, true)
 }
 
 // stage：一条要发的消息先进列表（回答进行中时进排队，等消费时机到达再进列表）。
@@ -499,7 +499,7 @@ func (c *Conversation) chooseModel(value string) {
 					c.querySettings(p)
 				}
 			}
-			c.addControlError("切换模型失败", r.Error)
+			c.addControlError(locales.M("noticeSetModelFailed"), r.Error)
 			c.changed()
 		})
 		if effortCleared {
@@ -683,7 +683,7 @@ func (c *Conversation) chooseEffort(value string) {
 			c.effort = prevEffort
 			c.saveSessionEffort()
 		}
-		c.addControlError("调整思考强度失败", r.Error)
+		c.addControlError(locales.M("noticeSetEffortFailed"), r.Error)
 		c.changed()
 	})
 	c.querySettings(p)
@@ -727,7 +727,7 @@ func (c *Conversation) preset(model, effort, hint string) {
 				if sameModel(c.model, nextModel) {
 					c.model = prevModel
 				}
-				c.addControlError("切换模型失败", r.Error)
+				c.addControlError(locales.M("noticeSetModelFailed"), r.Error)
 				c.changed()
 			})
 		}

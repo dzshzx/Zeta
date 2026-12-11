@@ -13,7 +13,8 @@ import (
 // Msg 是一句按语言出字的话：文字表里的键和参数。推给客户端时 Key 是种类码（code），Args 是参数（args）。
 //
 // 参数可以是另一句话（Msg，编成 JSON 是 {"code","args"} 对象，客户端解回来是带 code 的 map）或几句话（[]Msg，按这种语言的
-// 顿号连起来，只用在核心自己出字的地方），出字时按同一种语言先说出来。
+// 顿号连起来，只用在核心自己出字的地方），出字时按同一种语言先说出来。推给客户端的几项并列用 List，不用 []Msg：
+// 中枢与桌面版解回 JSON 的数组不展开。
 type Msg struct {
 	Key  string         `json:"code"`
 	Args map[string]any `json:"args,omitempty"`
@@ -116,6 +117,19 @@ func joinIn(lang string, msgs []Msg) string {
 		parts[i] = m.In(lang)
 	}
 	return strings.Join(parts, M("listSeparator").In(lang))
+}
+
+// List 把几项连成一个参数，推给客户端的话里几项并列时用它：listJoin 两两嵌套，客户端按界面语言的顿号出字，不认
+// listJoin 的旧客户端整句退回源语言原文。项是一句话（Msg）或原样的文字；没有项时是空串。
+func List(items ...any) any {
+	if len(items) == 0 {
+		return ""
+	}
+	joined := items[0]
+	for _, it := range items[1:] {
+		joined = M("listJoin", "head", joined, "tail", it)
+	}
+	return joined
 }
 
 // String 是这句话的源语言，写日志、给不认种类码的旧客户端。

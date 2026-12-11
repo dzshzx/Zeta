@@ -227,7 +227,7 @@ func (c *Conversation) answerClaudePeerHold(p *prompt.Prompt, h claudeHeldPeer, 
 		if r.ok() || proc != c.proc {
 			return
 		}
-		c.addControlError("处理跨对话消息失败", r.Error)
+		c.addControlError(locales.M("noticePeerHandleFailed"), r.Error)
 		c.changed()
 	})
 	return nil
@@ -638,7 +638,7 @@ func (c *Conversation) drainQueuedPeers() {
 		if err != nil || res.Status == "blocked_elsewhere" {
 			c.deps.Store.PeerLedger.PrependPending(c.session, queued[i:])
 			if err != nil {
-				c.addControlError("投递待打开的跨对话消息失败", err.Error())
+				c.addControlError(locales.M("noticePeerDeliverFailed"), err.Error())
 				c.changed()
 			}
 			return

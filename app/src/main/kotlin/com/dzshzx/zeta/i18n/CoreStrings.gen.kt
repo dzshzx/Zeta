@@ -141,6 +141,230 @@ object CoreStrings {
     fun noticeModelFallbackTrigger(notice: String, trigger: String): String = catalog.say("noticeModelFallbackTrigger", mapOf("notice" to notice, "trigger" to trigger))
 
     /**
+     * 「{head}、{tail}」
+     *
+     * 推给客户端的话里几项并列时两两连起来（可层层嵌套，见 locales.List）：head 是前面已连好的几项，tail 是下一项。中间的分隔与 listSeparator 一致。
+     */
+    fun listJoin(head: String, tail: String): String = catalog.say("listJoin", mapOf("head" to head, "tail" to tail))
+
+    /**
+     * 「压缩上下文失败」
+     *
+     * 对话里的出错提示：压缩上下文失败，Claude Code 没给原因。
+     */
+    fun noticeCompactFailed(): String = catalog.say("noticeCompactFailed")
+
+    /**
+     * 「压缩上下文失败：{detail}」
+     *
+     * 对话里的出错提示：压缩上下文失败，detail 是 Claude Code 给的原因原文。
+     */
+    fun noticeCompactFailedDetail(detail: String): String = catalog.say("noticeCompactFailedDetail", mapOf("detail" to detail))
+
+    /**
+     * 「MCP 授权已完成」
+     *
+     * 对话里的灰色提示：MCP 服务器要的授权（如浏览器里登录）已完成，没说是哪个服务器。
+     */
+    fun noticeMcpAuthDone(): String = catalog.say("noticeMcpAuthDone")
+
+    /**
+     * 「MCP 服务器 {server} 授权已完成」
+     *
+     * 对话里的灰色提示：MCP 服务器要的授权已完成，server 是服务器名原样。
+     */
+    fun noticeMcpServerAuthDone(server: String): String = catalog.say("noticeMcpServerAuthDone", mapOf("server" to server))
+
+    /**
+     * 「本地持久化写入丢失（{reason}）」
+     *
+     * 对话里的出错提示：Claude Code 没能把数据写到本机磁盘，reason 是原因（下面几句之一，或错误码原样）。
+     */
+    fun noticeWritesLost(reason: String): String = catalog.say("noticeWritesLost", mapOf("reason" to reason))
+
+    /**
+     * 「本地持久化写入丢失（{reason}）：{targets}」
+     *
+     * 同上，targets 是丢了的几样东西（会话记录、全局配置，或 Claude Code 给的名称原样）。
+     */
+    fun noticeWritesLostTargets(reason: String, targets: String): String = catalog.say("noticeWritesLostTargets", mapOf("reason" to reason, "targets" to targets))
+
+    /**
+     * 「写入失败」
+     *
+     * 本地持久化写入丢失提示里的原因：Claude Code 没给错误码。
+     */
+    fun noticeWritesLostFailed(): String = catalog.say("noticeWritesLostFailed")
+
+    /**
+     * 「磁盘空间不足」
+     *
+     * 本地持久化写入丢失提示里的原因：错误码 ENOSPC。
+     */
+    fun noticeWritesLostNoSpace(): String = catalog.say("noticeWritesLostNoSpace")
+
+    /**
+     * 「磁盘配额已满」
+     *
+     * 本地持久化写入丢失提示里的原因：错误码 EDQUOT。
+     */
+    fun noticeWritesLostQuota(): String = catalog.say("noticeWritesLostQuota")
+
+    /**
+     * 「会话记录」
+     *
+     * 本地持久化写入丢失提示里丢了的东西：会话记录文件。
+     */
+    fun noticeWritesLostTranscript(): String = catalog.say("noticeWritesLostTranscript")
+
+    /**
+     * 「全局配置」
+     *
+     * 本地持久化写入丢失提示里丢了的东西：Claude Code 的全局配置（~/.claude.json）。
+     */
+    fun noticeWritesLostGlobalConfig(): String = catalog.say("noticeWritesLostGlobalConfig")
+
+    /**
+     * 「接口请求出错」
+     *
+     * 对话里的出错提示：请求模型接口出错，Claude Code 没给原因。
+     */
+    fun noticeApiError(): String = catalog.say("noticeApiError")
+
+    /**
+     * 「接口请求出错：{hints}」
+     *
+     * 对话里的出错提示：请求模型接口出错，hints 是看得出的线索（网络断开、证书校验失败、限流，下面几句）。
+     */
+    fun noticeApiErrorHints(hints: String): String = catalog.say("noticeApiErrorHints", mapOf("hints" to hints))
+
+    /**
+     * 「接口请求出错（{hints}）：{detail}」
+     *
+     * 同上，detail 是 Claude Code 给的报错原文。
+     */
+    fun noticeApiErrorHintsDetail(hints: String, detail: String): String = catalog.say("noticeApiErrorHintsDetail", mapOf("hints" to hints, "detail" to detail))
+
+    /**
+     * 「网络连接断开」
+     *
+     * 接口请求出错提示里的线索：网络断了。
+     */
+    fun noticeApiErrorNetworkDown(): String = catalog.say("noticeApiErrorNetworkDown")
+
+    /**
+     * 「SSL 证书校验失败」
+     *
+     * 接口请求出错提示里的线索：SSL 证书校验没通过。
+     */
+    fun noticeApiErrorSSL(): String = catalog.say("noticeApiErrorSSL")
+
+    /**
+     * 「触发限流，恢复时间 {resetsAt}」
+     *
+     * 接口请求出错提示里的线索：被限流了，resetsAt 是 Claude Code 给的恢复时刻原样。
+     */
+    fun noticeApiErrorRateLimited(resetsAt: String): String = catalog.say("noticeApiErrorRateLimited", mapOf("resetsAt" to resetsAt))
+
+    /**
+     * 「工具 {tool} 已被拒绝：{reason}」
+     *
+     * 对话里的出错提示：工具调用被拒绝，tool 是工具名，reason 是 Claude Code 给的原因原样。
+     */
+    fun noticeToolDeniedReason(tool: String, reason: String): String = catalog.say("noticeToolDeniedReason", mapOf("tool" to tool, "reason" to reason))
+
+    /**
+     * 「工具 {tool} 已被权限规则拒绝」
+     *
+     * 对话里的出错提示：工具调用被权限规则拒绝，tool 是工具名，没给原因。
+     */
+    fun noticeToolDenied(tool: String): String = catalog.say("noticeToolDenied", mapOf("tool" to tool))
+
+    /**
+     * 「工具调用已被拒绝：{reason}」
+     *
+     * 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason 是 Claude Code 给的原因原样。
+     */
+    fun noticeToolCallDeniedReason(reason: String): String = catalog.say("noticeToolCallDeniedReason", mapOf("reason" to reason))
+
+    /**
+     * 「工具调用已被权限规则拒绝」
+     *
+     * 对话里的出错提示：工具调用被权限规则拒绝，没说工具和原因。
+     */
+    fun noticeToolCallDenied(): String = catalog.say("noticeToolCallDenied")
+
+    /**
+     * 「指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断」
+     *
+     * 对话里的出错提示：CLAUDE.md 这类指令文件超过大小上限，file 是路径，size 是字符数，limit 是上限。
+     */
+    fun noticeInstructionTooLargeSize(file: String, size: String, limit: String): String = catalog.say("noticeInstructionTooLargeSize", mapOf("file" to file, "size" to size, "limit" to limit))
+
+    /**
+     * 「指令文件 {file} 过大，部分内容可能被截断」
+     *
+     * 同上，没给字符数。
+     */
+    fun noticeInstructionTooLargeFile(file: String): String = catalog.say("noticeInstructionTooLargeFile", mapOf("file" to file))
+
+    /**
+     * 「指令文件过大，部分内容可能被截断」
+     *
+     * 同上，没给路径和字符数。
+     */
+    fun noticeInstructionTooLarge(): String = catalog.say("noticeInstructionTooLarge")
+
+    /**
+     * 「{action}：{detail}」
+     *
+     * 对话里的出错提示：发给 Claude Code 的控制请求失败，action 是下面几句之一（做什么失败了），detail 是报错原文。
+     */
+    fun noticeControlFailed(action: String, detail: String): String = catalog.say("noticeControlFailed", mapOf("action" to action, "detail" to detail))
+
+    /**
+     * 「应用权限规则失败」
+     *
+     * 控制请求出错：把权限规则交给 Claude Code 失败。
+     */
+    fun noticeApplyRulesFailed(): String = catalog.say("noticeApplyRulesFailed")
+
+    /**
+     * 「切换权限模式失败」
+     *
+     * 控制请求出错：切换权限模式失败。
+     */
+    fun noticeSetModeFailed(): String = catalog.say("noticeSetModeFailed")
+
+    /**
+     * 「切换模型失败」
+     *
+     * 控制请求出错：切换模型失败。
+     */
+    fun noticeSetModelFailed(): String = catalog.say("noticeSetModelFailed")
+
+    /**
+     * 「调整思考强度失败」
+     *
+     * 控制请求出错：调整思考强度失败。
+     */
+    fun noticeSetEffortFailed(): String = catalog.say("noticeSetEffortFailed")
+
+    /**
+     * 「处理跨对话消息失败」
+     *
+     * 控制请求出错：放行或丢弃另一个对话发来的消息失败。
+     */
+    fun noticePeerHandleFailed(): String = catalog.say("noticePeerHandleFailed")
+
+    /**
+     * 「投递待打开的跨对话消息失败」
+     *
+     * 控制请求出错：对话打开后，把之前别的对话发给它、还没送到的消息送进去失败。
+     */
+    fun noticePeerDeliverFailed(): String = catalog.say("noticePeerDeliverFailed")
+
+    /**
      * 「正在压缩上下文」
      *
      * 等待指示旁的一句：正在压缩上下文。
