@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -100,10 +101,10 @@ var rawUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":
 
 // readHistory 把读出的历史归并成条目（编号以 prefix 开头）。keepRunningTools：载入后还要接着跟读进程，最后那几步其实还在跑。
 func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) historyRead {
-	return readHistoryWithLedger(res, file, prefix, keepRunningTools, nil)
+	return readHistoryWithLedger(res, file, "", prefix, keepRunningTools, nil)
 }
 
-func readHistoryWithLedger(res HistoryResult, file, prefix string, keepRunningTools bool, ledger *PeerLedger) historyRead {
+func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, keepRunningTools bool, ledger *PeerLedger) historyRead {
 	r := transcript.New(prefix)
 	for _, ev := range res.Events {
 		switch {
@@ -114,7 +115,7 @@ func readHistoryWithLedger(res HistoryResult, file, prefix string, keepRunningTo
 		case ev.Type == "assistant" && ev.Message != nil:
 			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
 		case ev.Type == "user" && ev.Message != nil:
-			msg, opts := resolvePeerHistoryEvent(ev, file, ledger)
+			msg, opts := resolvePeerHistoryEvent(ev, file, sessionID, ledger)
 			r.ApplyUser(msg, true, opts)
 		}
 	}
@@ -122,8 +123,8 @@ func readHistoryWithLedger(res HistoryResult, file, prefix string, keepRunningTo
 	return historyRead{res: res, reducer: r}
 }
 
-// resolvePeerHistoryEvent 按投递台账校验 Zeta 信封（防用户手贴伪造）并补齐发信进程退出后的跳转会话号。
-func resolvePeerHistoryEvent(ev HistoryEvent, file string, ledger *PeerLedger) (transcript.Message, transcript.UserOptions) {
+// resolvePeerHistoryEvent 按投递台账校验 Zeta 信封（防用户手贴伪造与跨会话冒充）并补齐发信进程退出后的跳转会话号。
+func resolvePeerHistoryEvent(ev HistoryEvent, file, sessionID string, ledger *PeerLedger) (transcript.Message, transcript.UserOptions) {
 	msg := *ev.Message
 	opts := transcript.UserOptions{
 		SessionFile: file,
@@ -137,28 +138,30 @@ func resolvePeerHistoryEvent(ev HistoryEvent, file string, ledger *PeerLedger) (
 	}
 	if ev.PeerIsZeta {
 		entry, ok := ledger.Lookup(ev.PeerMsgID)
-		if !ok {
-			// 未在投递台账登记的 Zeta 同形信封一律按普通用户文本还原，不渲染成「来自对话」卡片。
+		if !ok || !peerEntryMatchesTarget(entry, sessionID) {
+			// 未在投递台账登记或目标会话号不符的 Zeta 同形信封一律按普通用户文本还原，不渲染成「来自对话」卡片。
 			opts.Peer, opts.PeerSession, opts.PeerHarness = "", "", ""
 			if ev.RawPeerEnvelope != "" {
 				msg = restoreRawEnvelopeText(msg, ev.RawPeerEnvelope)
 			}
 			return msg, opts
 		}
-		if opts.PeerSession == "" {
-			opts.PeerSession = entry.FromSession
-		}
-		if opts.PeerHarness == "" {
-			opts.PeerHarness = entry.FromHarness
-		}
+		// 强制以可信台账元数据覆盖信封文本中的发信属性，防止复制已知 msg-id 冒充来源名或会话号。
+		opts.Peer = cmp.Or(entry.FromName, opts.Peer)
+		opts.PeerSession = entry.FromSession
+		opts.PeerHarness = cmp.Or(entry.FromHarness, opts.PeerHarness)
 		return msg, opts
 	}
 	if opts.Peer != "" && opts.PeerSession == "" && ev.PeerMsgID != "" {
-		if entry, ok := ledger.Lookup(ev.PeerMsgID); ok && entry.FromSession != "" {
+		if entry, ok := ledger.Lookup(ev.PeerMsgID); ok && entry.FromSession != "" && peerEntryMatchesTarget(entry, sessionID) {
 			opts.PeerSession = entry.FromSession
 		}
 	}
 	return msg, opts
+}
+
+func peerEntryMatchesTarget(entry PeerLedgerEntry, sessionID string) bool {
+	return entry.ToSession == "" || sessionID == "" || entry.ToSession == sessionID
 }
 
 func restoreRawEnvelopeText(msg transcript.Message, raw string) transcript.Message {
@@ -220,7 +223,7 @@ func (c *Conversation) loadHistory(file string) {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
-		read := readHistoryWithLedger(res, file, "h", c.busy && (c.proc != nil || attach != nil), c.deps.Store.PeerLedger)
+		read := readHistoryWithLedger(res, file, c.session, "h", c.busy && (c.proc != nil || attach != nil), c.deps.Store.PeerLedger)
 		stamps := applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, res.FileVersions)
 		if c.answerImages == nil {
 			c.answerImages = stamps
@@ -284,7 +287,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 		c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(fresh.err)), true)
 		return
 	}
-	read := readHistoryWithLedger(fresh.res, fresh.file, "h", false, c.deps.Store.PeerLedger)
+	read := readHistoryWithLedger(fresh.res, fresh.file, c.session, "h", false, c.deps.Store.PeerLedger)
 	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
 	c.convLinks = applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)
 	c.r = read.reducer

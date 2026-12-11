@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/lastline"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // ImagePreview 是只发了图的那条消息在预览里的样子（源语言）。
@@ -217,6 +218,9 @@ func (s *summaryScan) user(line []byte) {
 	}
 	content := fsutil.AsObj(o["message"])["content"]
 	text := UserText(content)
+	if _, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
+		text = body
+	}
 	if text == "" && ImageCount(content) > 0 {
 		text = ImagePreview
 	}

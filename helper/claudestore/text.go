@@ -216,7 +216,7 @@ func SpokenText(o fsutil.Obj, lang string) (role, text string) {
 			return "", ""
 		}
 		raw := UserText(content)
-		if meta, body, ok := sessionproto.ParsePeerEnvelope(raw); ok {
+		if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(raw); ok {
 			return "user", locales.M("searchPeerMessage", "name", meta.Name, "body", body).In(lang)
 		}
 		return "user", raw

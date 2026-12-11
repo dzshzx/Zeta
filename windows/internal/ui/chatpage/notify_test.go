@@ -210,6 +210,21 @@ func TestFinishedNotificationPreview(t *testing.T) {
 	}
 }
 
+func TestWaitingTextPeerHold(t *testing.T) {
+	pr := prompt.NewPeerHold(prompt.PeerHoldParams{
+		RequestID:  "peer:h-notify",
+		From:       "Codex 助手",
+		Harness:    "codex",
+		Cause:      "permission-mismatch",
+		Preview:    "请核对接口",
+		CanDeliver: true,
+	})
+	got := waitingText(*pr)
+	if !strings.Contains(got, "Codex 助手") {
+		t.Fatalf("KindPeerHold 托盘通知应包含发信对话名，got=%q", got)
+	}
+}
+
 // listSample 推一份会话列表：正开着的 s1，今天的 s2，三天前的 s3。
 func (f *chatFixture) listSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{

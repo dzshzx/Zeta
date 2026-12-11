@@ -90,7 +90,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 				if len(out) >= limit {
 					break
 				}
-				if wantHarness != "" && harness.HarnessOfPath(f) != wantHarness {
+				if wantHarness != "" && harness.RecordHarness(f).Name() != wantHarness {
 					continue
 				}
 				if s, ok, err := harness.Summarize(f); err == nil && ok {

@@ -90,6 +90,7 @@ func (c *Conversation) unblock(fresh *freshRecord) {
 	}
 	c.blocked = false
 	c.occupant = nil
+	c.drainQueuedPeers()
 	c.changed()
 }
 

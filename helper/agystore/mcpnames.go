@@ -11,8 +11,8 @@ import (
 // 服务器名和工具名都可能带下划线，只凭名字分不出服务器名在哪结束。这里按这台主机与工作区里生效的服务器名切：
 // 用户级配置 ~/.gemini/config/mcp_config.json、未停用的用户级插件、工作区 .agents/plugins/*/mcp_config.json，加上内置保留的 zeta-phone-use 与旧 phone。
 
-// builtinPhoneServers 同时保留当前名 zeta-phone-use 与旧历史名 phone，即使已卸载配置，历史日志仍能正确切分。
-var builtinPhoneServers = []string{"zeta-phone-use", "phone"}
+// builtinPhoneServers 同时保留内置 Zeta MCP 服务器名（zeta-phone-use、zeta-peers 与旧历史名 phone），即使已卸载配置，历史日志仍能正确切分。
+var builtinPhoneServers = []string{"zeta-phone-use", "zeta-peers", "zeta_peers", "phone"}
 
 // configuredMCPServers 返回家目录 home（为空时取当前用户主目录）与工作区 cwd 下生效的 MCP 服务器名列表。
 func configuredMCPServers(home, cwd string) []string {
@@ -54,6 +54,9 @@ func (r *mcpNameResolver) normalizeMCP(name string) string {
 	}
 	if rest, ok := strings.CutPrefix(name, "zeta-phone-use:"); ok && rest != "" {
 		return "mcp__zeta-phone-use__" + rest
+	}
+	if rest, ok := strings.CutPrefix(name, "zeta-peers:"); ok && rest != "" {
+		return "mcp__zeta-peers__" + rest
 	}
 	if rest, ok := strings.CutPrefix(name, "phone:"); ok && rest != "" {
 		return "mcp__phone__" + rest

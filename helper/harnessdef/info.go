@@ -148,6 +148,25 @@ const (
 // Info 同 claude.Info。
 func (codex) Info() sessionproto.HarnessInfo { return codexInfo() }
 
+// IsAutoApproveMode 按工具各自声明的 PermissionModeOptions 判断 mode 是否属于免逐项人工审批模式（RiskAuto / RiskDanger）；
+// mode 为空时回退该工具的 DefaultMode。
+func IsAutoApproveMode(h Harness, mode string) bool {
+	if h == nil {
+		return false
+	}
+	info := h.Info()
+	m := strings.TrimSpace(mode)
+	if m == "" {
+		m = info.DefaultMode
+	}
+	for _, opt := range info.PermissionModeOptions {
+		if opt.Value == m {
+			return opt.Risk == sessionproto.RiskAuto || opt.Risk == sessionproto.RiskDanger
+		}
+	}
+	return false
+}
+
 var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	c := codex{}
 	modeOpts := []sessionproto.HarnessOption{

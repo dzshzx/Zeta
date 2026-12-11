@@ -497,7 +497,11 @@ func (hs *headState) observeUserInput(content string) {
 	if hs.cwd == "" {
 		hs.cwd = ExtractWorkspaceFromContent(content)
 	}
-	txt := transcript.FormatShellPreview(ExtractUserRequest(content))
+	raw := ExtractUserRequest(content)
+	if _, body, ok := sessionproto.ParseZetaPeerEnvelope(raw); ok {
+		raw = body
+	}
+	txt := transcript.FormatShellPreview(raw)
 	if txt == "" {
 		return
 	}
@@ -724,6 +728,9 @@ func matchTranscriptLine(line []byte, needle string) (role, text string, ok bool
 		u := strings.TrimSpace(ExtractUserRequest(st.Content))
 		if strings.HasPrefix(u, "<bash-stdout>") || strings.HasPrefix(u, "<bash-stderr>") {
 			return "", "", false
+		}
+		if _, body, ok := sessionproto.ParseZetaPeerEnvelope(u); ok {
+			u = body
 		}
 		u = transcript.FormatShellPreview(u)
 		if u != "" && strings.Contains(strings.ToLower(u), needle) {

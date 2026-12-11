@@ -437,7 +437,7 @@ func parseHookStep(st rawStep) (conv.HistoryEvent, bool) {
 func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 	var peerMeta sessionproto.PeerMeta
 	var rawEnvelope string
-	if meta, body, ok := sessionproto.ParsePeerEnvelope(text); ok {
+	if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
 		peerMeta = meta
 		rawEnvelope = text
 		text = body
@@ -446,7 +446,7 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 	for _, img := range imgs {
 		blocks = append(blocks, transcript.Block{Type: "image", Ref: "agy:" + img.File})
 	}
-	if text != "" {
+	if text != "" || rawEnvelope != "" {
 		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(text)})
 	}
 	return conv.HistoryEvent{

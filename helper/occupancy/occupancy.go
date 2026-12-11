@@ -30,6 +30,7 @@ type Holder struct {
 	Session         string
 	Name            string
 	MessagingSocket string
+	PeerProtocol    int
 	Status          string
 	WaitingFor      string
 	HostDir         string

@@ -23,6 +23,8 @@ internal fun chatItemJson(item: ChatItem): JsonObject =
                 put("forkable", item.forkable)
                 put("round_last", item.roundLast)
                 put("peer", item.peer)
+                put("peer_session", item.peerSession)
+                put("peer_harness", item.peerHarness)
             }
         is AnswerItem ->
             buildJsonObject {

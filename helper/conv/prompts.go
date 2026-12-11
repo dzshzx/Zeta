@@ -168,13 +168,16 @@ func (c *Conversation) respond(requestID string, response any) {
 	}
 }
 
-// dismissPrompts：停止时把在等的都答掉。工具确认按 Esc 那样拒绝（这一轮停下），MCP 表单取消。
+// dismissPrompts：停止时把在等的工具确认按 Esc 拒绝、MCP 表单取消；跨对话入站扣留（KindPeerHold）不受本轮打断影响，继续保留待用户决定。
 func (c *Conversation) dismissPrompts() {
 	for _, p := range slices.Clone(c.prompts) {
-		if p.Kind == prompt.KindPermission {
+		switch p.Kind {
+		case prompt.KindPermission:
 			_ = c.answer(p.RequestID, prompt.Reply{Kind: prompt.ReplyDeny})
-		} else {
+		case prompt.KindElicitation:
 			_, _ = c.elicit(0, p.RequestID, prompt.ElicitCancel, nil)
+		case prompt.KindPeerHold:
+			// 跨对话入站扣留独立于当前回合，不随打断/插话自动拒绝
 		}
 	}
 }

@@ -435,7 +435,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 peerCause = o.str("peer_cause").orEmpty(),
                 peerPreview = o.str("peer_preview").orEmpty(),
                 peerTruncated = o.bool("peer_truncated") == true,
-                peerCanDeliver = o.bool("peer_can_deliver") != false,
+                peerCanDeliver = o.bool("peer_can_deliver") == true,
                 peerCanAlways = o.bool("peer_can_always") == true,
                 notice = o.str("notice").orEmpty(),
                 noticeCode = o.str("notice_code").orEmpty(),
