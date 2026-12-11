@@ -174,7 +174,8 @@ func NewShellWithTransport(t Transport, name string) Shell {
 }
 
 // LocalTimeZone 是交给那边的时区：TZ 环境变量，或系统时区的 IANA 名字；Windows 上 Go 拿不到 IANA 名字，
-// 换成 POSIX 写法的固定偏移（如 <+08>-8），时刻对、夏令时不跟。
+// 换成 POSIX 写法的固定偏移（如 <+08>-8），时刻对、夏令时不跟。这种写法 bash、glibc 认，那边的 Go 程序
+// （agy、zeta-helper）不认、按 UTC 算，所以只作退路：桌面版启动时问系统要 IANA 名字，经 SetTimeZone 交给中枢。
 func LocalTimeZone() string {
 	if tz := os.Getenv("TZ"); tz != "" {
 		return tz
