@@ -53,7 +53,7 @@ type BackgroundStatus struct {
 func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	roots := NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
 	hasTree := len(roots) > 0
-	hasSwarm := hasSwarmBoard(s.Swarm)
+	hasSwarm := HasSwarmBoard(s.Swarm)
 	extra := s.ExtraTasks()
 
 	total := 0
@@ -82,7 +82,7 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 		AgentsOnly: !hasNonAgentTask(extra),
 		Tone:       BackgroundToneNeutral,
 		Activity:   s.backgroundActivity(roots, extra),
-		Order:      s.backgroundOrder(hasTree, hasSwarm, extra),
+		Order:      s.BackgroundOrder(hasTree, hasSwarm, extra),
 	}
 	if active {
 		out.Tone = BackgroundToneRunning
@@ -93,18 +93,14 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	return out
 }
 
-// BackgroundOrder 同 BackgroundStatus.Order，给只要顺序的桌面端详情轨用。
-func (s State) BackgroundOrder() []string {
-	return s.backgroundOrder(HasNonSwarmAgentTree(s.AgentTree, s.Swarm), hasSwarmBoard(s.Swarm), s.ExtraTasks())
-}
-
-// hasSwarmBoard 报告协同工作板有东西可看：有成员、多机不支持或读盘出错。
-func hasSwarmBoard(sw *coreapi.SwarmState) bool {
+// HasSwarmBoard 报告协同工作板有东西可看：有成员、多机不支持或读盘出错。
+func HasSwarmBoard(sw *coreapi.SwarmState) bool {
 	return sw != nil && (len(sw.Members) > 0 || sw.RemoteUnsupported || sw.ReadError != "")
 }
 
-// backgroundOrder 按最近开始的时刻排执行树、工作板与普通后台任务三类入口，新的在上；时刻相同时保持执行树、工作板、后台任务的先后。
-func (s State) backgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []string {
+// BackgroundOrder 按最近开始的时刻排执行树、工作板与普通后台任务三类入口（即 BackgroundStatus.Order），新的在上；
+// 时刻相同时保持执行树、工作板、后台任务的先后。三类入口有没有由调用方算好传进来，桌面端详情轨每帧画时不必再算一遍。
+func (s State) BackgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []string {
 	type entry struct {
 		kind string
 		at   int64

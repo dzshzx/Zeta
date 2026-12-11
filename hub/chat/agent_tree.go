@@ -138,7 +138,9 @@ func BoostStageKindOf(typeName string) string {
 	}
 }
 
-func isPureSwarmRoot(r coreapi.AgentTreeRootSummary, swarm *coreapi.SwarmState) bool {
+// IsPureSwarmRoot 报告根节点只是协同工作板的成员（带 swarm 标记或会话 ID 是工作板成员，且没有非 swarm 的后代）：
+// 它归工作板，不在执行树里列出。
+func IsPureSwarmRoot(r coreapi.AgentTreeRootSummary, swarm *coreapi.SwarmState) bool {
 	if r.HasNonSwarmChild {
 		return false
 	}
@@ -152,7 +154,7 @@ func agentTreeLatestStarts(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState)
 		return 0, 0
 	}
 	for _, r := range s.Roots {
-		if isPureSwarmRoot(r, swarm) {
+		if IsPureSwarmRoot(r, swarm) {
 			swarmAt = max(swarmAt, r.StartedAt)
 		} else {
 			tree = max(tree, r.StartedAt)
@@ -181,9 +183,13 @@ func AgentTreeRootOngoing(r coreapi.AgentTreeRootSummary, processAlive bool) boo
 
 // NonSwarmAgentTreeRoots 返回 conv.state.agent_tree 中除纯 /swarm 成员外的顶层根节点（新节点在前，旧节点在后）。
 func NonSwarmAgentTreeRoots(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) []coreapi.AgentTreeRootSummary {
+	if s == nil {
+		return nil
+	}
 	var out []coreapi.AgentTreeRootSummary
-	for _, r := range AgentTreeRootsNewestFirst(s) {
-		if !isPureSwarmRoot(r, swarm) {
+	// 倒着走就是新的在前（同 AgentTreeRootsNewestFirst），不必先复制一份
+	for _, r := range slices.Backward(s.Roots) {
+		if !IsPureSwarmRoot(r, swarm) {
 			out = append(out, r)
 		}
 	}
@@ -196,7 +202,7 @@ func HasNonSwarmAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) 
 		return false
 	}
 	for _, r := range s.Roots {
-		if !isPureSwarmRoot(r, swarm) {
+		if !IsPureSwarmRoot(r, swarm) {
 			return true
 		}
 	}
@@ -214,7 +220,7 @@ func agentTreeModeFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState
 		return AgentTreeModeTree, ""
 	}
 	for i := len(s.Roots) - 1; i >= 0; i-- {
-		if isPureSwarmRoot(s.Roots[i], swarm) {
+		if IsPureSwarmRoot(s.Roots[i], swarm) {
 			continue
 		}
 		if k := BoostKindOf(s.Roots[i].TypeName); k != "" {

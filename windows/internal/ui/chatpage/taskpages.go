@@ -160,7 +160,7 @@ func (a *Page) chatTasksBody(c *ui.Context, p *chatPane, groupTitle string) (run
 		return false
 	}
 	hasTree := hasAgentTreeEntry(p.state)
-	hasSwarm := hasSwarmEntry(p.state.Swarm)
+	hasSwarm := chat.HasSwarmBoard(p.state.Swarm)
 	if hasTree {
 		a.agentTreeEntryCard(c, p, p.state)
 	}

@@ -331,6 +331,19 @@ class ChatEntryTableTest : ComposeUiTest() {
             listOf("Android Chat Auditor", "Android Pages Auditor"),
             buildAgentsSheetCards(conv, null).single().rows.map { it.title },
         )
+        // 中枢标成只是工作板成员的根节点归工作板，即使还没完也不在执行树卡片里
+        conv.core { s ->
+            s.copy(
+                agentTree =
+                    s.agentTree?.let { t ->
+                        t.copy(roots = t.roots.map { it.copy(pureSwarm = it.id == "a") })
+                    },
+            )
+        }
+        assertEquals(
+            listOf("Android Pages Auditor"),
+            buildAgentsSheetCards(conv, null).single().rows.map { it.title },
+        )
         conv.core { s ->
             s.copy(
                 agentTree =
@@ -345,7 +358,7 @@ class ChatEntryTableTest : ComposeUiTest() {
         assertNull(card.footerTarget)
     }
 
-    /** 执行树、工作板、后台任务三张卡片按中枢给的顺序（新开始的在上）；中枢没给顺序的接在后面，虚拟屏固定在最后。 */
+    /** 执行树、工作板、后台任务三张卡片只按中枢给的顺序（新开始的在上）；中枢还没给时按固定先后，虚拟屏固定在最后。 */
     @Test
     fun sheetCardsFollowHubOrder() {
         val runtime = Fixtures.readyRuntime(app)
@@ -388,12 +401,12 @@ class ChatEntryTableTest : ComposeUiTest() {
         )
         assertEquals(
             listOf(
-                SheetCardKind.Tasks,
                 SheetCardKind.AgentTree,
                 SheetCardKind.Swarm,
+                SheetCardKind.Tasks,
                 SheetCardKind.Screen,
             ),
-            kinds(listOf("tasks")),
+            kinds(emptyList()),
         )
     }
 

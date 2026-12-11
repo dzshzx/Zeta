@@ -57,6 +57,7 @@ import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.tasks.agentNodeDotTone
 import com.dzshzx.zeta.ui.tasks.agentNodeTextTone
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
+import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import com.dzshzx.zeta.ui.tasks.taskStateTone
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
@@ -185,9 +186,8 @@ internal fun ComposerStatusSheet(
         TabContent(tab = model.effectiveTab, label = "status-sheet-tab") { tab ->
             // 面板正文本来按 SheetBlockGap 隔开各张卡片，动画容器里补回同样的间距
             Column(verticalArrangement = Arrangement.spacedBy(SheetBlockGap)) {
-                val todos = summary.todos
                 when (tab) {
-                    StatusSheetTab.Todos -> todos?.let { TodoSheetBody(it) }
+                    StatusSheetTab.Todos -> summary.todos?.let { TodoSheetBody(it) }
                     StatusSheetTab.Agents ->
                         AgentsSheetBody(conversation = conversation, onOpen = onOpen)
                 }
@@ -331,10 +331,10 @@ internal fun buildAgentsSheetCards(
                 extra.takeIf { it.isNotEmpty() }?.let { "tasks" to tasksCard(it) },
             )
             .toMap()
+    // 顺序只认中枢；中枢没给（还没算出后台状态）时才按执行树、工作板、后台任务的固定先后
     val order = conversation.background.order
-    return order.mapNotNull(byKind::get) +
-        byKind.filterKeys { it !in order }.values +
-        listOfNotNull(screen?.let(::screenCard))
+    val cards = if (order.isEmpty()) byKind.values.toList() else order.mapNotNull(byKind::get)
+    return cards + listOfNotNull(screen?.let(::screenCard))
 }
 
 /**
@@ -345,10 +345,14 @@ private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
     val entry = tree.entry
     val title =
         entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
-    val rows =
-        tree.roots.filter { (!it.swarm || it.hasNonSwarmChild) && it.ongoing }.map(::agentRootRow)
+    val rows = tree.roots.filter { !it.pureSwarm && it.ongoing }.map(::agentRootRow)
     val collapsed = rows.isEmpty()
-    val alertText = entry?.entryEndText?.takeIf { entry.entryEndTone == "warning" }.orEmpty()
+    // 中枢给的告警（警告或出错）才带进副标题、给收起后的圆点上色；「N 运行中」已在 cardSubtitle 里
+    val alertTone =
+        entry
+            ?.let { hubBoardTone(it.entryEndTone) }
+            ?.takeIf { it == StatusTone.Warning || it == StatusTone.Error }
+    val alertText = entry?.entryEndText?.takeIf { alertTone != null }.orEmpty()
     val subtitle =
         listOf(entry?.cardSubtitle.orEmpty(), alertText)
             .filter { it.isNotBlank() }
@@ -360,8 +364,7 @@ private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
         dotTone =
             when {
                 !collapsed -> null
-                alertText.isNotEmpty() -> StatusTone.Warning
-                else -> StatusTone.Neutral
+                else -> alertTone ?: StatusTone.Neutral
             },
         rowTarget = SheetTarget.AgentTreeBoard.takeIf { collapsed },
         rows = rows,

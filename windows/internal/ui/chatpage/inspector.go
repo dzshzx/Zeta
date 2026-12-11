@@ -269,7 +269,7 @@ func inspectorTodoMark(c *ui.Context, s string) {
 }
 
 func hasInspectorBackground(s chat.State) bool {
-	return hasAgentTreeEntry(s) || hasSwarmEntry(s.Swarm) || hasExtraBackgroundTasks(s)
+	return hasAgentTreeEntry(s) || chat.HasSwarmBoard(s.Swarm) || hasExtraBackgroundTasks(s)
 }
 
 func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
@@ -298,17 +298,18 @@ func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 		ui.Box(c).FillWidth().Height(1).Background(k.Divider)
 		ui.Column(c).FillWidth().Padding(10, 14, 12, 14).Gap(10).Children(func() {
 			hasTree := hasAgentTreeEntry(s)
-			hasSwarm := hasSwarmEntry(s.Swarm)
+			hasSwarm := chat.HasSwarmBoard(s.Swarm)
+			extra := s.ExtraTasks()
 			runningExtra := 0
-			// 执行树、工作板与在跑的后台任务按中枢给的顺序，新开始的在上
-			for _, kind := range s.BackgroundOrder() {
+			// 执行树、工作板与在跑的后台任务按中枢的顺序，新开始的在上
+			for _, kind := range s.BackgroundOrder(hasTree, hasSwarm, extra) {
 				switch kind {
 				case chat.BackgroundEntryTree:
 					a.inspectorAgentTreeItem(c, s)
 				case chat.BackgroundEntrySwarm:
 					a.inspectorSwarmItem(c, s)
 				case chat.BackgroundEntryTasks:
-					for _, t := range s.ExtraTasks() {
+					for _, t := range extra {
 						if t.Running() {
 							runningExtra++
 							a.inspectorTaskItem(c, p, t)
@@ -488,7 +489,7 @@ func (a *Page) inspectorTaskItem(c *ui.Context, p *chatPane, t tasks.Task) {
 
 func (a *Page) inspectorBackgroundJumps(c *ui.Context, p *chatPane, s chat.State) {
 	hasTree := hasAgentTreeEntry(s)
-	hasSwarm := hasSwarmEntry(s.Swarm)
+	hasSwarm := chat.HasSwarmBoard(s.Swarm)
 	hasExtra := hasExtraBackgroundTasks(s)
 	switch {
 	case hasTree:
