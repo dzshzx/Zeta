@@ -75,7 +75,7 @@ fun interface MessageFormatter {
 }
 
 /**
- * 核心给的一句话（种类码 [code] 和参数 [args]，docs/i18n.md「核心种类码清单」）用界面语言说出来。没有码，或码、嵌着的码这边不认识时是
+ * 核心给的一句话（种类码 [code] 和参数 [args]，种类码即 helper/locales/zh-Hans.json 的键）用界面语言说出来。没有码，或码、嵌着的码这边不认识时是
  * [fallback]：核心附带的源语言文字，或 Claude Code 的原文。
  */
 fun coreSaid(code: String?, args: JsonObject?, fallback: String): String =

@@ -237,7 +237,7 @@ data class ToolStep(
     val diff: FileDiff? = null,
     /** 参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。 */
     val clipped: Boolean = false,
-    /** [result] 是核心写的话（已中断、命令没输出）时的种类码和参数（docs/i18n.md 的核心种类码清单），按界面语言出字用。 */
+    /** [result] 是核心写的话（已中断、命令没输出）时的种类码和参数（种类码即 helper/locales/zh-Hans.json 的键），按界面语言出字用。 */
     val resultCode: String = "",
     val resultArgs: JsonObject? = null,
     /** 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的。 */
