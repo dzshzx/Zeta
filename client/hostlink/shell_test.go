@@ -125,6 +125,30 @@ func assertAnonymousFallback(t *testing.T, anon *time.Location) {
 	}
 }
 
+// 换掉 systemZoneName，在各平台上都走到两条分支：系统给了名字就原样交出，没给才退回 posixZone。
+func TestLocalTimeZoneSystemZoneOrPosix(t *testing.T) {
+	saveAndRestoreLocalTimeZone(t)
+	orig := systemZoneName
+	t.Cleanup(func() { systemZoneName = orig })
+	t.Setenv("TZ", "")
+	for _, anon := range []*time.Location{
+		time.FixedZone("Local", 8*3600),
+		time.FixedZone("", 5*3600+2700),
+	} {
+		time.Local = anon
+		for _, sys := range []string{"Asia/Shanghai", ""} {
+			systemZoneName = func() string { return sys }
+			want := sys
+			if want == "" {
+				want = posixZone(time.Now())
+			}
+			if got := LocalTimeZone(); got != want {
+				t.Fatalf("time.Local=%q systemZoneName()=%q: LocalTimeZone() = %q, want %q", anon, sys, got, want)
+			}
+		}
+	}
+}
+
 func TestOrLocalTimeZone(t *testing.T) {
 	saveAndRestoreLocalTimeZone(t)
 	time.Local = time.FixedZone("Local", 0)
