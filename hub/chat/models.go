@@ -630,7 +630,8 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 			})
 		}
 	}
-	spec.IconKey = ModelIconKey(menuIconModel(spec, EffectiveReportedModel(in.State, in.Catalog), own))
+	iconModel := menuIconModel(spec, EffectiveReportedModel(in.State, in.Catalog), own)
+	spec.IconKey = modelIconKeyWithName(iconModel, resolveModelName(iconModel, nameLists, in.Catalog.Models))
 	spec.Latest = nonDefaultMenuChoices(flat)
 	spec.Older = nonDefaultMenuChoices(older)
 	return spec

@@ -189,11 +189,11 @@ func TestComposerModelButtonDrawsIconKey(t *testing.T) {
 	if r, ok := f.tt.Find("Ne"); !ok || !f.within(t, r, name) {
 		t.Fatalf("模型按钮上没写 Ne：%q", f.tt.Texts())
 	}
-	f.push(`"reported_model":"gemini-pro-orchestrator-carbon"`)
-	name = locales.ComposerModelDescription("默认（gemini-pro-orchestrator-carbon）")
+	f.push(`"reported_model":"gemini-pro-orchestrator"`)
+	name = locales.ComposerModelDescription("默认（gemini-pro-orchestrator）")
 	f.checkIconsOnly(t, []string{name}, []string{"C"}, []string{"Ne"})
 	if r, ok := f.tt.Find("C"); !ok || !f.within(t, r, name) {
-		t.Fatalf("Orchestrator 外框中间没写 C：%q", f.tt.Texts())
+		t.Fatalf("Orchestrator (Carbon) 外框中间没写 C：%q", f.tt.Texts())
 	}
 }
 

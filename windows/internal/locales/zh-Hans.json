@@ -6706,23 +6706,5 @@
   "inspectorViewAgentTree": "查看多代理执行树",
   "@inspectorViewAgentTree": {
     "description": "右侧会话详情轨后台运行白卡底部的可点击跳转行，点击打开多代理执行树看板。"
-  },
-  "inspectorWorkspaceTitle": "上下文与工作区",
-  "@inspectorWorkspaceTitle": {
-    "description": "右侧会话详情轨中工作目录与上下文占用白卡的标题。"
-  },
-  "inspectorContextProgress": "上下文占用",
-  "@inspectorContextProgress": {
-    "description": "右侧会话详情轨上下文进度条的读屏标签。"
-  },
-  "inspectorTurnsCount": "{count} 轮",
-  "@inspectorTurnsCount": {
-    "description": "右侧会话详情轨上下文卡片摘要中的对话轮次数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
   }
 }
