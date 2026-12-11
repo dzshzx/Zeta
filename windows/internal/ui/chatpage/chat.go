@@ -336,7 +336,7 @@ func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
 }
 
 func (a *Page) inspectorAvailable(p *chatPane) bool {
-	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p)
+	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && hasInspectorContent(p.state)
 }
 
 func (a *Page) showInspectorRail(c *ui.Context, p *chatPane) bool {
@@ -390,12 +390,14 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 			sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
 			if !newChat(p) {
 				ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
-					Ellipsis("…").MaxWidthPercent(100)
+					Ellipsis("…").MaxWidthPercent(100).
+					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, cwd) })
 				return
 			}
-			// 新对话还没发消息：这一行能点，换一个工作目录重开
+			// 新对话还没发消息：这一行能点，换一个工作目录重开；右键可复制工作目录路径
 			b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Padding(0, 3).
-				Margin(0, 0, 0, -3).MaxWidthPercent(100).AlignSelf(ui.Start) // 按钮默认居中，和上面靠左的标题对齐
+				Margin(0, 0, 0, -3).MaxWidthPercent(100).AlignSelf(ui.Start).
+				ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, cwd) })
 			var fill ui.Color
 			if b.Hovered() {
 				fill = k.Hover

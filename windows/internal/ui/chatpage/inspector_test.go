@@ -34,9 +34,8 @@ func TestInspectorTodosFollowState(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.pushItems(todoItems)
-	// 条目里有 TodoWrite，但核心没给 conv.state.todos：右侧详情轨保持收起、无任务进度卡。
-	f.see(t, "详情", "展开会话详情")
-	f.notSee(t, "任务进度", "正在修表单校验")
+	// 条目里有 TodoWrite，但核心没给 conv.state.todos 且无后台项：顶栏详情开关与右侧轨一并隐藏。
+	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度", "正在修表单校验")
 
 	// 核心推来 todos：详情轨自动展开，顶栏胶囊显示待办进度，卡片展示完整清单。
 	f.push(`"busy":true,` + todoList)
@@ -56,7 +55,7 @@ func TestInspectorTodosFollowState(t *testing.T) {
 	f.click(t, "展开会话详情")
 	f.see(t, "任务进度", "2/3", "读登录页的代码", "修表单校验", "跑测试")
 
-	// 全部做完：轮次结束时右侧轨仍展示任务进度；空清单时移除任务进度卡，胶囊回到「详情」。
+	// 全部做完：轮次结束时右侧轨仍展示任务进度；空清单且无后台项时移除任务进度卡并隐藏顶栏详情开关。
 	f.push(`"todos":[{"key":"1","content":"读登录页的代码","active_form":"读登录页的代码","status":"completed"},
 		{"key":"2","content":"修表单校验","active_form":"修表单校验","status":"completed"}]`)
 	f.see(t, "待办 2/2", "任务进度", "2/2")
@@ -64,8 +63,7 @@ func TestInspectorTodosFollowState(t *testing.T) {
 	f.see(t, "待办 2/2", "任务进度")
 
 	f.push(`"busy":true,"todos":[]`)
-	f.see(t, "详情")
-	f.notSee(t, "任务进度", "待办 2/2")
+	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度", "待办 2/2")
 }
 
 // 右侧详情轨展开/收起、顶栏开关胶囊对齐与悬停提示、任务卡图标中心垂直对齐、与主聊天区不重叠。
@@ -75,23 +73,24 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	f.tt.SetTitleBar(uitest.WindowTitleBar)
 	f.tt.Frame()
 
-	// 默认无待办无后台项：右侧轨收起。
-	f.notSee(t, "上下文与工作区")
+	// 默认无待办无后台项：顶栏详情开关与右侧轨一并隐藏。
+	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度")
 	composerClosed, ok := f.tt.Find("消息")
 	if !ok {
 		t.Fatalf("找不到输入栏：%q", f.tt.Texts())
 	}
+	closedMid := composerClosed.X + composerClosed.W/2
 
-	// 手动点击展开：右侧轨占右边缘 300 DIP，输入栏向左让出空间且不重叠。
-	f.click(t, "展开会话详情")
-	f.see(t, "收起会话详情", "上下文与工作区")
+	// 推入待办清单后右侧轨自动展开：占右边缘 300 DIP，输入栏向左让出空间且不重叠。
+	f.push(`"busy":true,` + todoList)
+	f.see(t, "收起会话详情", "任务进度")
 	composerOpen, ok := f.tt.Find("消息")
 	if !ok {
 		t.Fatalf("展开后找不到输入栏：%q", f.tt.Texts())
 	}
-	railCard, ok := f.tt.Find("上下文与工作区")
+	railCard, ok := f.tt.Find("任务进度")
 	if !ok {
-		t.Fatalf("找不到上下文与工作区卡：%q", f.tt.Texts())
+		t.Fatalf("找不到任务进度卡：%q", f.tt.Texts())
 	}
 	railLeft := float32(uitest.WindowWidth) - inspectorRailWidth
 	if railCard.X < railLeft || railCard.X+railCard.W > uitest.WindowWidth {
@@ -100,7 +99,6 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	if composerOpen.X+composerOpen.W > railLeft {
 		t.Errorf("展开详情轨后输入栏 %v 越过右轨边界 %.1f", composerOpen, railLeft)
 	}
-	closedMid := composerClosed.X + composerClosed.W/2
 	openMid := composerOpen.X + composerOpen.W/2
 	if math.Abs(float64((closedMid-openMid)-inspectorRailWidth/2)) > 4 {
 		t.Errorf("展开 300 DIP 右轨后输入栏中心应左移约 150 DIP：closedMid=%.1f openMid=%.1f", closedMid, openMid)
@@ -148,8 +146,7 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 		t.Fatalf("悬停开关胶囊后未出现提示文本：%q", f.tt.Texts())
 	}
 
-	// 推入待办清单后校验任务卡内三行状态图标中心水平对齐（误差 <= 1 DIP）。
-	f.push(`"busy":true,` + todoList)
+	// 校验任务卡内三行状态图标中心水平对齐（误差 <= 1 DIP）。
 	doneMark, ok1 := f.tt.Find("已完成")
 	progMark, ok2 := f.tt.Find("进行中")
 	pendMark, ok3 := f.tt.Find("待处理")
@@ -163,13 +160,15 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 		t.Errorf("任务进度卡状态图标中心未对齐：done=%.1f prog=%.1f pend=%.1f", doneCx, progCx, pendCx)
 	}
 
-	// 再次点击收起，详情轨消失、输入栏恢复居中。
+	// 再次点击收起，详情轨消失、输入栏恢复居中；手动重新展开后仍能看到任务进度。
 	f.click(t, "收起会话详情")
-	f.notSee(t, "上下文与工作区", "任务进度")
+	f.notSee(t, "任务进度")
 	composerReclosed, _ := f.tt.Find("消息")
 	if math.Abs(float64((composerReclosed.X+composerReclosed.W/2)-closedMid)) > 2 {
 		t.Errorf("收起详情轨后输入栏未恢复原中心 %.1f：%v", closedMid, composerReclosed)
 	}
+	f.click(t, "展开会话详情")
+	f.see(t, "收起会话详情", "任务进度")
 }
 
 // 清单进度计算：「第几项/共几项」和环形比例与边界处理。
@@ -204,7 +203,7 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	f.tt.Frame()
 
 	// 宽窗下正常展开右轨，顶栏按钮呈激活态。
-	f.see(t, "任务进度", "上下文与工作区", "收起会话详情")
+	f.see(t, "任务进度", "收起会话详情")
 	btn, ok := f.tt.AccessByRole(ui.RoleButton, "收起会话详情")
 	if !ok || !btn.Expanded || btn.Disabled {
 		t.Fatalf("宽窗下顶栏开关状态异常：ok=%v info=%+v", ok, btn)
@@ -212,7 +211,7 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 
 	// 侧栏展开（280 DIP）并将窗口缩窄到 800：聊天页仅余 519 DIP < 720 DIP，自动隐藏右轨且 findBar 不向左溢出到侧栏区域。
 	f.tt.SetSize(800, 860)
-	f.notSee(t, "任务进度", "上下文与工作区", "收起会话详情")
+	f.notSee(t, "任务进度", "收起会话详情")
 	btn, ok = f.tt.AccessByRole(ui.RoleButton, "展开会话详情")
 	if !ok || btn.Expanded || !btn.Disabled {
 		t.Fatalf("窄窗下顶栏开关应退出激活态并禁用：ok=%v info=%+v", ok, btn)
@@ -225,8 +224,8 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	// 收起侧栏并将窗口设为恰好 720 DIP：聊天主区保留 420 DIP 与 300 DIP 右轨并存，findBar 宽度扣除右轨且不左溢。
 	f.shell.hidden = true
 	f.tt.SetSize(720, 860)
-	f.see(t, "任务进度", "上下文与工作区", "收起会话详情")
-	railCard, ok := f.tt.Find("上下文与工作区")
+	f.see(t, "任务进度", "收起会话详情")
+	railCard, ok := f.tt.Find("任务进度")
 	if !ok || railCard.X < inspectorMainMinWidth {
 		t.Fatalf("720 DIP 下未给聊天主区保留至少 %.0f DIP：ok=%v rail=%+v", inspectorMainMinWidth, ok, railCard)
 	}
@@ -238,14 +237,14 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 
 	// 再缩窄 1 DIP（719 < 720）：右轨自动隐藏。
 	f.tt.SetSize(719, 860)
-	f.notSee(t, "任务进度", "上下文与工作区", "收起会话详情")
+	f.notSee(t, "任务进度", "收起会话详情")
 	if btn, ok := f.tt.AccessByRole(ui.RoleButton, "展开会话详情"); !ok || btn.Expanded || !btn.Disabled {
 		t.Fatalf("719 DIP 下顶栏开关应退出激活态并禁用：ok=%v info=%+v", ok, btn)
 	}
 
 	// 恢复宽窗后自动恢复右轨。
 	f.tt.SetSize(1280, 860)
-	f.see(t, "任务进度", "上下文与工作区", "收起会话详情")
+	f.see(t, "任务进度", "收起会话详情")
 }
 
 // 已结束普通后台任务不自动弹出右侧轨，但手动展开详情轨后仍保留后台运行卡片与跳转入口。
@@ -257,7 +256,7 @@ func TestInspectorRetainsEndedExtraTasksWithoutAutoOpen(t *testing.T) {
 
 	// 默认不自动弹出右轨。
 	f.see(t, "详情", "展开会话详情")
-	f.notSee(t, "上下文与工作区", "后台运行", "查看后台任务")
+	f.notSee(t, "后台运行", "查看后台任务")
 
 	// 手动展开后保留后台运行卡片与「查看后台任务」入口，并能跳入列表查看已结束记录。
 	f.click(t, "展开会话详情")
@@ -281,16 +280,16 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	}
 	f.click(t, "修登录页")
 	f.see(t, locales.ChatLoadingHistory(), "对话操作")
-	f.notSee(t, "任务进度", "上下文与工作区", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
+	f.notSee(t, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 
 	// loading_history 结束但条目尚未到齐（historyDue && earlier > 0）时，开关与右轨仍保持隐藏。
 	f.push(`"loading_history":false,"earlier":120`)
 	f.see(t, locales.ChatLoadingHistory(), "对话操作")
-	f.notSee(t, "任务进度", "上下文与工作区", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
+	f.notSee(t, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 
 	// 条目抵达后恢复显示。
 	f.pushItems(`[{"kind":"user","id":"u1","text":"把登录页修好"}]`)
-	f.see(t, "待办 2/3", "收起会话详情", "任务进度", "上下文与工作区")
+	f.see(t, "待办 2/3", "收起会话详情", "任务进度")
 
 	// 处于 Opening（如断线重开阶段 Conv 仍保留）时，顶栏详情开关与右轨同样同步隐藏。
 	src := *f.app.pane.src
@@ -301,7 +300,7 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 		f.app.View(c)
 	}, uitest.WindowWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	uitest.See(t, openingTester, locales.ChatOpening(), "对话操作")
-	uitest.NotSee(t, openingTester, "任务进度", "上下文与工作区", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
+	uitest.NotSee(t, openingTester, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 }
 
 // 进程已死或协同成员仅为协调者/观察者时，右侧轨协同卡片不渲染假转圈。
@@ -394,12 +393,48 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 
 	f.see(t,
 		"1 代理 · 3/4", "收起会话详情",
-		"任务进度", "后台运行", "上下文与工作区",
+		"任务进度", "后台运行",
 		"Go Hub & SSH Transport Adversary", "主会话逐条复跑核验发现", "查看多代理执行树",
 		"正在等待子代理 · Go Hub & SSH Transport Adversary · send_message", "18 分", "查看",
 	)
+	f.notSee(t, "上下文与工作区")
 
 	f.click(t, "收起会话详情")
 	f.see(t, "1 代理 · 3/4", "展开会话详情", "正在等待子代理 · Go Hub & SSH Transport Adversary · send_message")
-	f.notSee(t, "任务进度", "上下文与工作区", "查看多代理执行树")
+	f.notSee(t, "任务进度", "查看多代理执行树")
+}
+
+// 顶栏副标题（新对话按钮态与已有消息文本态）右键均可复制当前工作目录路径。
+func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"cwd":"/home/box/Zeta"`)
+
+	subText := "box · Claude Code · /home/box/Zeta"
+	r, ok := f.tt.Find(subText)
+	if !ok {
+		t.Fatalf("找不到新对话顶栏副标题 %q：%q", subText, f.tt.Texts())
+	}
+	f.tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	if err := f.tt.ChooseMenuItem(locales.ChatCopyFilePath()); err != nil {
+		t.Fatalf("新对话副标题选择右键菜单项失败（菜单=%q）：%v", f.tt.Menu(), err)
+	}
+	if got := f.tt.Clipboard(); got != "/home/box/Zeta" {
+		t.Fatalf("新对话副标题右键复制路径 = %q，期望 /home/box/Zeta", got)
+	}
+
+	// 有了消息后副标题退回普通文本，右键同样可复制工作目录路径。
+	f.tt.SetClipboard("")
+	f.pushItems(`[{"kind":"user","id":"u1","text":"你好"}]`)
+	r, ok = f.tt.Find(subText)
+	if !ok {
+		t.Fatalf("找不到已有消息顶栏副标题 %q：%q", subText, f.tt.Texts())
+	}
+	f.tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	if err := f.tt.ChooseMenuItem(locales.ChatCopyFilePath()); err != nil {
+		t.Fatalf("已有消息副标题选择右键菜单项失败（菜单=%q）：%v", f.tt.Menu(), err)
+	}
+	if got := f.tt.Clipboard(); got != "/home/box/Zeta" {
+		t.Fatalf("已有消息副标题右键复制路径 = %q，期望 /home/box/Zeta", got)
+	}
 }

@@ -52,6 +52,7 @@ func TestModelMarkFor(t *testing.T) {
 		"claude-opus-5-5":                {Icon: IconModelClaudeOpus},
 		"gpt-6.2-astra":                  {Icon: IconModelCodexAstra},
 		"gemini-4-hydrogen-tiered-high":  {Symbol: "H"},
+		"gemini-pro-orchestrator":        {Halo: true, Symbol: "C"},
 		"gemini-pro-orchestrator-carbon": {Halo: true, Symbol: "C"},
 		"":                               {Icon: IconModelDefault},
 		"gpt-5.4":                        {Icon: IconModelGeneric},
@@ -231,16 +232,16 @@ func ktJoin(s string) string {
 	return b.String()
 }
 
-// 思考强度的表盘照手机版 ZetaIcons.gauge：圆心在画布正中，半径 (19.5−1.7)/2，240° 的弧从左下起；
+// 思考强度的表盘照手机版 ZetaIcons.gauge：圆心在 (12, 14.2) 使底部缺口的弧视觉垂直居中，半径 (19.5−1.7)/2，240° 的弧从左下起；
 // 一格时这一格是左右对称的半圈（150°+30° 到 390°−30°），亮着时指针朝正上方，长 5.5；不知道档位时那格是暗的。
 func TestGaugeMatchesAndroid(t *testing.T) {
 	one := gaugeSVG(1, 1)
-	for _, want := range []string{`M3.100 12.000A8.9 8.9 0 0 1 20.900 12.000" stroke-opacity="1.0"`, `M12 12L12.000 6.500`, `cx="12" cy="12" r="1.7"`} {
+	for _, want := range []string{`M3.100 14.200A8.9 8.9 0 0 1 20.900 14.200" stroke-opacity="1.0"`, `M12 14.2L12.000 8.700`, `cx="12" cy="14.2" r="1.7"`} {
 		if !strings.Contains(one, want) {
 			t.Errorf("一格亮着的表盘没有 %q：%s", want, one)
 		}
 	}
-	if dim := gaugeSVG(0, 1); !strings.Contains(dim, `stroke-opacity="0.4"`) || !strings.Contains(dim, `L12.000 6.500`) {
+	if dim := gaugeSVG(0, 1); !strings.Contains(dim, `stroke-opacity="0.4"`) || !strings.Contains(dim, `L12.000 8.700`) {
 		t.Errorf("不知道档位时格子应是暗的、指针朝上：%s", dim)
 	}
 	// 四格亮两格：每格 60°，指针指着第二格的正中 150+1.5×60=240°
@@ -248,7 +249,7 @@ func TestGaugeMatchesAndroid(t *testing.T) {
 	if n := strings.Count(two, `stroke-opacity="1.0"`); n != 2 || strings.Count(two, `stroke-opacity="0.4"`) != 2 {
 		t.Errorf("四格亮两格：亮 %d 格：%s", n, two)
 	}
-	if !strings.Contains(two, `L9.250 7.237`) {
+	if !strings.Contains(two, `L9.250 9.437`) {
 		t.Errorf("四格亮两格的指针没指着 240°：%s", two)
 	}
 	if Gauge(5, 4) != Gauge(4, 4) || Gauge(-1, 4) != Gauge(0, 4) {

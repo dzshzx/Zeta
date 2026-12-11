@@ -67,7 +67,7 @@ func BarRing(c *ui.Context, fraction float32, ink ui.Color) ui.Element {
 func BarDigits(c *ui.Context, n int, ink ui.Color) ui.Element {
 	size := 14 * barScale
 	return ui.Text(c, itoa(max(0, min(n, 99)))).FontSize(size).FixedLineHeight(size).FontWeight(Medium).FontFeatures("tnum").
-		TextColor(ink).SingleLine()
+		TextColor(ink).SingleLine().Translate(0, -0.35)
 }
 
 // ModelMark 是模型按钮上画什么（同手机版 ModelButton 的 ModelIcon）：Icon 不为空时画它；否则 Halo 时先画 Orchestrator 的外框，
@@ -120,7 +120,8 @@ func ModelIcon(c *ui.Context, m ModelMark, ink ui.Color) {
 		if m.Symbol == "" {
 			return
 		}
-		t := ui.Text(c, m.Symbol).FontSize(size).FixedLineHeight(size).FontWeight(SemiBold).TextColor(ink).SingleLine()
+		t := ui.Text(c, m.Symbol).FontSize(size).FixedLineHeight(size).FontWeight(SemiBold).TextColor(ink).SingleLine().
+			Translate(0, -0.03*size)
 		if len(m.Symbol) > 1 {
 			t.LetterSpacing(-0.025 * size)
 		}

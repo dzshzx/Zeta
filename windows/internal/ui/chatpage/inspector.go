@@ -9,11 +9,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
-	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
-	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -61,6 +58,11 @@ func (a *Page) chatStreamWidth(c *ui.Context, p *chatPane) float32 {
 		avail = max(avail-inspectorRailWidth, 0)
 	}
 	return avail
+}
+
+// hasInspectorContent 报告当前对话是否存在待办或后台运行/历史记录；两者都没有时隐藏顶栏详情开关，不留空轨。
+func hasInspectorContent(s chat.State) bool {
+	return len(s.Todos) > 0 || hasInspectorBackground(s)
 }
 
 // shouldAutoOpenInspector 报告当前对话状态是否存在待办或活跃后台项，用于默认展开右侧详情轨。
@@ -176,7 +178,7 @@ func (a *Page) inspectorToggleButton(c *ui.Context, p *chatPane) {
 	})
 }
 
-// inspectorRail 是右侧可折叠的「会话详情轨」：宽 300 DIP、Sidebar 底色、左侧 1px 分隔线，内部分三张白卡展示进度、后台运行与上下文工作区。
+// inspectorRail 是右侧可折叠的「会话详情轨」：宽 300 DIP、Sidebar 底色、左侧 1px 分隔线，展示任务进度与后台运行卡片。
 func (a *Page) inspectorRail(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	ui.Column(c.Key("inspector-rail")).Width(inspectorRailWidth).FillHeight().Shrink(0).
@@ -189,7 +191,6 @@ func (a *Page) inspectorRail(c *ui.Context, p *chatPane) {
 				if hasInspectorBackground(p.state) {
 					a.inspectorBackgroundCard(c, p)
 				}
-				a.inspectorWorkspaceCard(c, p)
 			})
 		})
 	})
@@ -515,71 +516,6 @@ func inspectorJumpRow(c *ui.Context, key, label string, onClick func()) {
 		ui.Icon(c, widget.IconForward).Size(14, 14).TextColor(k.PrimaryText).Shrink(0)
 	})
 	b.OnClick(onClick)
-}
-
-func (a *Page) inspectorWorkspaceCard(c *ui.Context, p *chatPane) {
-	k := widget.Of(c)
-	cwd := a.chatCwd(p)
-	host := a.hub.Name(p.src.Backend)
-	tool := a.harness(p).Names.Title
-	u := p.state.Usage
-	contextText := cmp.Or(comp.FormatContextSummary(u), locales.ComposerContextNotYet())
-	card := widget.CardSurface(k).Paint(ui.Column(c)).FillWidth().Clip()
-	card.Children(func() {
-		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.InspectorWorkspaceTitle()).FontSize(widget.SizeBodyS).FontWeight(widget.SemiBold).
-				TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			if host != "" {
-				ui.Text(c, host).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
-			}
-		})
-		ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-		ui.Column(c).FillWidth().Padding(10, 14, 12, 14).Gap(10).Children(func() {
-			inspectorCwdBlock(c, cwd, tool)
-			ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-			a.inspectorContextBlock(c, p, u, contextText)
-		})
-	})
-}
-
-func inspectorCwdBlock(c *ui.Context, cwd, tool string) {
-	k := widget.Of(c)
-	ui.Column(c).FillWidth().Gap(4).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, cwd) }).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, widget.IconFolder).Size(14, 14).TextColor(k.Secondary).Shrink(0)
-			ui.Text(c, locales.ChatCwdTitle()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Grow(1).MinWidth(0)
-			if tool != "" {
-				ui.Text(c, tool).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
-			}
-		})
-		ui.Text(c, cwd).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).
-			TextColor(k.Text).MaxLines(2).Ellipsis("…").FillWidth().Tooltip(cwd)
-	})
-}
-
-func (a *Page) inspectorContextBlock(c *ui.Context, p *chatPane, u usage.Usage, contextText string) {
-	k := widget.Of(c)
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		widget.StatLine(c, locales.ComposerContext(), contextText)
-		if u.Fraction != nil {
-			widget.ProgressBar(c, float32(*u.Fraction), contextColor(k, u.Level), locales.InspectorContextProgress())
-		}
-		var meta []string
-		modelID := cmp.Or(u.Model, p.state.ReportedModel)
-		if modelID != "" {
-			meta = append(meta, a.modelDisplayName(p, modelID))
-		}
-		if len(u.Turns) > 0 {
-			meta = append(meta, locales.InspectorTurnsCount(len(u.Turns)))
-		}
-		if u.TotalCost != nil {
-			meta = append(meta, comp.FormatCost(u.TotalCost, u.CostEstimated))
-		}
-		if len(meta) > 0 {
-			ui.Text(c, strings.Join(meta, " · ")).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
-				TextColor(k.Tertiary).SingleLine().Ellipsis("…").FillWidth()
-		}
-	})
 }
 
 func (a *Page) formatElapsedSince(c *ui.Context, startedAt int64) string {

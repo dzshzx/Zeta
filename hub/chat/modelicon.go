@@ -21,7 +21,7 @@ var (
 
 // ModelIconKey 按模型 ID 或别名给出图标键（沿用 modelSeries 的分系列规则），例如：
 //   - claude-opus-5-5、opus、opus[1m] → claude.opus
-//   - gemini-4-neon-high → agy.neon；gemini-4-hydrogen-tiered-high → agy.hydrogen；gemini-pro-orchestrator-neon → agy.orch.neon；gemini-pro-orchestrator → agy.orch
+//   - gemini-4-neon-high → agy.neon；gemini-4-hydrogen-tiered-high → agy.hydrogen；gemini-pro-orchestrator-neon → agy.orch.neon；gemini-pro-orchestrator → agy.orch.carbon
 //   - gpt-6.2-astra → codex.astra；gpt-5.4、gpt-5.3-codex → codex.gpt
 //
 // 空串与 DefaultModel 返回 ModelIconDefault；其余认不出的返回 ModelIconGeneric。
@@ -41,7 +41,8 @@ func ModelIconKey(id string) string {
 			return "agy.orch." + el
 		}
 		if rest == "" {
-			return "agy.orch"
+			// Antigravity 的 Orchestrator (Carbon) 模型 ID 不带 -carbon 后缀。
+			return "agy.orch.carbon"
 		}
 		return ModelIconGeneric
 	}
@@ -78,6 +79,17 @@ func claudeIconKey(series string) string {
 		return "claude." + series
 	}
 	return ModelIconGeneric
+}
+
+// modelIconKeyWithName 在 ID 未写明 Orchestrator 元素（如无后缀或自定义显示名）时，优先按目录显示名里的预设元素解析。
+func modelIconKeyWithName(id, displayName string) string {
+	norm := strings.ToLower(strings.TrimSpace(id))
+	if strings.HasPrefix(norm, "gemini-pro-orchestrator") && displayName != "" {
+		if preset := strings.ToLower(OrchestratorPresetLabel(displayName, id)); agyIconElements[preset] {
+			return "agy.orch." + preset
+		}
+	}
+	return ModelIconKey(id)
 }
 
 // menuIconModel 是模型按钮该画哪个模型：选了就是选的，没选时是在用的，都没有时是「默认」现在指向的。

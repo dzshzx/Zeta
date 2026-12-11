@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -116,11 +117,12 @@ private fun modelVector(key: String): ImageVector? =
         else -> null
     }
 
-/** 元素符号：固定 dp 字号，双字母稍收字距。 */
+/** 元素符号：固定 dp 字号，双字母稍收字距；按字号微调上移抵消行高里的降部留白，使字符视觉垂直居中。 */
 @Composable
 private fun ElementGlyph(symbol: String, size: Dp) {
     val fontSize = with(LocalDensity.current) { size.toSp() }
     Text(
+        modifier = Modifier.offset(y = -(size * 0.032f)),
         text = symbol,
         color = LocalContentColor.current,
         style =

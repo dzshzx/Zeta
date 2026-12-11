@@ -134,8 +134,8 @@ const (
 )
 
 // Gauge 是思考强度的表盘（照搬 ZetaIcons.gauge）：240° 的仪表弧上 steps 格刻度，从左下（150°）经正上方到右下（30°），
-// 亮 level 格，指针指着最后亮的那格；level 为 0 是不知道档位，刻度全暗、指针朝上。圆心在画布正中，和外面的圆钮同心，
-// 连线宽的外径和上下文圆环一样大。
+// 亮 level 格，指针指着最后亮的那格；level 为 0 是不知道档位，刻度全暗、指针朝上。圆心下移到 y=14.2 使底部缺口的弧
+// 在圆钮里视觉垂直居中，连线宽的外径和上下文圆环一样大。
 func Gauge(level, steps int) *ui.SVG {
 	steps = max(steps, 1)
 	level = max(0, min(level, steps))
@@ -155,7 +155,7 @@ func Gauge(level, steps int) *ui.SVG {
 
 // gaugeSVG 是 Gauge 的 SVG 原文（level 已在 0 到 steps 之间）。
 func gaugeSVG(level, steps int) string {
-	const cx, cy, r = 12.0, 12.0, (roundOuter - iconStroke) / 2
+	const cx, cy, r = 12.0, 14.2, (roundOuter - iconStroke) / 2
 	const span, first = 240.0, 150.0
 	polar := func(radius, deg float64) (float64, float64) {
 		rad := deg * math.Pi / 180

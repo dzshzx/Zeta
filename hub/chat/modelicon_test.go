@@ -4,38 +4,39 @@ import "testing"
 
 func TestModelIconKey(t *testing.T) {
 	cases := map[string]string{
-		"":                              ModelIconDefault,
-		"default":                       ModelIconDefault,
-		"opus":                          "claude.opus",
-		"opus[1m]":                      "claude.opus",
-		"fable":                         "claude.fable",
-		"claude-opus-5-5":               "claude.opus",
-		"claude-opus-5-5[1m]":           "claude.opus",
-		"claude-haiku-4-5-20251001":     "claude.haiku",
-		"claude-sonnet-5-5-thinking":    "claude.sonnet",
-		"claude-3-5-sonnet-20241022":    "claude.sonnet",
-		"claude-mythos-1":               "claude.mythos",
-		"claude-instant-1":              ModelIconGeneric,
-		"gemini-4-neon":                 "agy.neon",
-		"gemini-4-neon-high":            "agy.neon",
-		"gemini-4-hydrogen-tiered-high": "agy.hydrogen",
-		"gemini-4-hydrogen-low":         "agy.hydrogen",
-		"gemini-4-carbon":               "agy.carbon",
-		"gemini-4-argon":                "agy.argon",
-		"gemini-4-pro":                  ModelIconGeneric,
-		"gemini-pro-orchestrator-neon":  "agy.orch.neon",
-		"gemini-pro-orchestrator-argon": "agy.orch.argon",
-		"gemini-pro-orchestrator":       "agy.orch",
-		"gemini-pro-orchestrator-xenon": ModelIconGeneric,
-		"gpt-6.2-astra":                 "codex.astra",
-		"gpt-6-sol":                     "codex.sol",
-		"gpt-6.1-terra":                 "codex.terra",
-		"gpt-6-luna":                    "codex.luna",
-		"gpt-5.4":                       "codex.gpt",
-		"gpt-5.3-codex":                 "codex.gpt",
-		"deepseek-v3":                   ModelIconGeneric,
-		"some-relay-model":              ModelIconGeneric,
-		"Q":                             ModelIconGeneric,
+		"":                               ModelIconDefault,
+		"default":                        ModelIconDefault,
+		"opus":                           "claude.opus",
+		"opus[1m]":                       "claude.opus",
+		"fable":                          "claude.fable",
+		"claude-opus-5-5":                "claude.opus",
+		"claude-opus-5-5[1m]":            "claude.opus",
+		"claude-haiku-4-5-20251001":      "claude.haiku",
+		"claude-sonnet-5-5-thinking":     "claude.sonnet",
+		"claude-3-5-sonnet-20241022":     "claude.sonnet",
+		"claude-mythos-1":                "claude.mythos",
+		"claude-instant-1":               ModelIconGeneric,
+		"gemini-4-neon":                  "agy.neon",
+		"gemini-4-neon-high":             "agy.neon",
+		"gemini-4-hydrogen-tiered-high":  "agy.hydrogen",
+		"gemini-4-hydrogen-low":          "agy.hydrogen",
+		"gemini-4-carbon":                "agy.carbon",
+		"gemini-4-argon":                 "agy.argon",
+		"gemini-4-pro":                   ModelIconGeneric,
+		"gemini-pro-orchestrator-neon":   "agy.orch.neon",
+		"gemini-pro-orchestrator-argon":  "agy.orch.argon",
+		"gemini-pro-orchestrator-carbon": "agy.orch.carbon",
+		"gemini-pro-orchestrator":        "agy.orch.carbon",
+		"gemini-pro-orchestrator-xenon":  ModelIconGeneric,
+		"gpt-6.2-astra":                  "codex.astra",
+		"gpt-6-sol":                      "codex.sol",
+		"gpt-6.1-terra":                  "codex.terra",
+		"gpt-6-luna":                     "codex.luna",
+		"gpt-5.4":                        "codex.gpt",
+		"gpt-5.3-codex":                  "codex.gpt",
+		"deepseek-v3":                    ModelIconGeneric,
+		"some-relay-model":               ModelIconGeneric,
+		"Q":                              ModelIconGeneric,
 	}
 	for id, want := range cases {
 		if got := ModelIconKey(id); got != want {
@@ -66,5 +67,31 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 		if spec.IconKey != c.want {
 			t.Errorf("%s: IconKey = %q, want %q", c.name, spec.IconKey, c.want)
 		}
+	}
+
+	// Antigravity Orchestrator (Carbon) 的真实模型 ID 不带 -carbon 后缀；若目录显示名指明了别的元素预设，则以目录显示名为准。
+	orchModels := []ModelOption{
+		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Carbon)"},
+		{Value: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
+	}
+	orchChosen := "gemini-pro-orchestrator"
+	spec := BuildModelMenu(ModelMenuInput{
+		State: State{Models: orchModels, Model: &orchChosen},
+		Tool:  "antigravity",
+		Ready: true,
+	})
+	if spec.IconKey != "agy.orch.carbon" {
+		t.Errorf("Orchestrator (Carbon) IconKey = %q, want agy.orch.carbon", spec.IconKey)
+	}
+	hydrogenModels := []ModelOption{
+		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Hydrogen)"},
+	}
+	specH := BuildModelMenu(ModelMenuInput{
+		State: State{Models: hydrogenModels, Model: &orchChosen},
+		Tool:  "antigravity",
+		Ready: true,
+	})
+	if specH.IconKey != "agy.orch.hydrogen" {
+		t.Errorf("Orchestrator (Hydrogen) IconKey = %q, want agy.orch.hydrogen", specH.IconKey)
 	}
 }
