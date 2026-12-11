@@ -208,9 +208,8 @@ class ScreenOffThreeStateTest {
     }
 
     /**
-     * 宽限期过后解锁回到 Zeta：系统先撤锁屏（keyguardGoingAway）、恢复 Zeta 界面，`isKeyguardLocked` 稍后才翻成假；HyperOS
-     * 冻结过的应用还收不到这次 `ACTION_USER_PRESENT`（真机广播记录里 Zeta
-     * 的接收器不在派发名单上）。只凭主屏界面恢复也得报回前台、退出静默，否则中枢一直不订阅会话列表， 侧栏只剩当前对话有状态。
+     * 宽限期过后解锁回到 Zeta：界面恢复时锁屏还报着上锁、`ACTION_USER_PRESENT` 也不来（HyperOS 冻结过的应用收不到），主屏界面 onResume
+     * 也得退出静默，否则中枢不订阅会话列表、侧栏只剩当前对话有状态。
      */
     @Test
     fun resumeWhileKeyguardStillReportedLockedRestoresPresenceWithoutUserPresent() {
@@ -243,8 +242,8 @@ class ScreenOffThreeStateTest {
         assertEquals(false, afterGrace?.params?.get("grace")?.jsonPrimitive?.booleanOrNull)
         transport.clearCalls()
 
-        // 亮屏解锁：界面先 onStart（锁屏还报着上锁，不能报回前台），再 onResume；USER_PRESENT 不来
-        shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+        // 亮屏解锁：亮屏时锁屏还在，界面先 onStart（不能报回前台），再 onResume；USER_PRESENT 不来
+        setScreenInteractive(true, Intent.ACTION_SCREEN_ON)
         fg.restart()
         flushMain(host)
         assertTrue(
