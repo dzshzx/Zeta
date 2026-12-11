@@ -33,7 +33,7 @@
 
 - `TODO.md` 是待办看板，登记、删除与 `docs/task/` 建档规则见其开头。
 - 合入主分支用 `wt land`；涉及设备行为的改动按 `docs/testing.md`「完工标准」跑 `tools/acceptance` 并汇报命中的手动验项。
-- 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（流程与选项见 `docs/release.md`）。
+- 发版由维护者发起：`gh workflow run release.yml --repo dzshzx/Zeta --ref master -f bump=patch`（本机 runner 不在线时加什么、怎么等结果见 `docs/release.md`「发版命令」）。
 
 ## 操作规范
 
@@ -54,7 +54,6 @@
 
 | 规则 | 强制执行位置 |
 |---|---|
-| 禁止手工写入或覆盖设备端 `~/.cache/<zeta\|zeta-dev>/bin/zeta-helper*` 与 `zeta-phone-use`；须经正式发版（`rollout release Zeta`）或测试版装机（`tools/install.sh`）由客户端 `Program.Ensure` 部署 | `dotfiles/programs/internal/hooks/worktreeguard/zetahelper.go`（三端 `PreToolUse` 钩子 `agent-hooks worktree-guard`）与 `client/hostlink/program.go` |
 | 禁止跨目录反向依赖及 `windows/` 直连 CLI 协议包 | `scripts/check.sh`（`check_main_deps`、`check_desktop_no_cli_protocol`） |
 | 禁止在仓内引入 Python 脚本、禁用 `--resume-session-at` 等源码约束 | `scripts/check.sh`、`scripts/source-rules.sh` |
 | Go/Kotlin 认知复杂度上限与格式化/多语言表一致性 | `scripts/check.sh`（`gate_gocognit`、`format.sh`、`mygo i18n check`） |

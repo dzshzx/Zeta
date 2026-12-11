@@ -1,4 +1,4 @@
-// release：Zeta 的发版工具，由 .github/workflows/release.yml 调用（发版经 fleet-state 的 rollout release Zeta 派发它），做法与出错后怎么办见 docs/release.md。
+// release：Zeta 的发版工具，由 .github/workflows/release.yml 调用（派发命令见 docs/release.md「发版命令」），做法与出错后怎么办见 docs/release.md。
 // 在仓里任何目录下运行都行：它往上找仓根（有 go.mod 且有 tools/release 目录的那一层），读 release/ 下登记的签名证书与 lineage。
 //
 //	next-version -bump patch|minor|major -branch <默认分支> [-dry-run]
