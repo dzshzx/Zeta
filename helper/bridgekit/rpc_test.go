@@ -340,3 +340,115 @@ wait`
 	}
 	t.Fatalf("grandchild process %d survived process-group kill", childPID)
 }
+
+// TestRPCClientCallOrderedRepliesInWireOrder 验证 CallOrdered 的 onReply 在读循环上按到达顺序触发：
+// 应答后紧跟的通知必须排在 onReply 之后；onReply 在 CallOrdered 返回前完成，且只调用一次。
+func TestRPCClientCallOrderedRepliesInWireOrder(t *testing.T) {
+	srvR, cliW := io.Pipe()
+	cliR, srvW := io.Pipe()
+	t.Cleanup(func() {
+		_ = cliW.Close()
+		_ = srvW.Close()
+		_ = srvR.Close()
+		_ = cliR.Close()
+	})
+	var (
+		mu  sync.Mutex
+		log []string
+	)
+	record := func(s string) {
+		mu.Lock()
+		log = append(log, s)
+		mu.Unlock()
+	}
+	notified := make(chan struct{})
+	c := NewClient(cliW, cliR, ClientConfig{
+		Name: "ordered",
+		OnNotify: func(method string, _ json.RawMessage) {
+			record("notify:" + method)
+			close(notified)
+		},
+	})
+	defer c.Close()
+
+	go func() {
+		line, err := bufio.NewReader(srvR).ReadString('\n')
+		if err != nil {
+			return
+		}
+		var m RPCMessage
+		if json.Unmarshal([]byte(line), &m) == nil {
+			// 应答与通知背靠背写出，模拟子进程连续输出。
+			_, _ = io.WriteString(srvW, `{"id":`+string(m.ID)+`,"result":{"stopReason":"end_turn"}}`+"\n"+`{"method":"after/reply"}`+"\n")
+		}
+	}()
+	var calls int
+	raw, err := c.CallOrdered("session/prompt", nil, func(raw json.RawMessage, err error) {
+		calls++
+		if err != nil || !strings.Contains(string(raw), "end_turn") {
+			t.Errorf("onReply 收到 raw=%s err=%v", raw, err)
+		}
+		record("reply")
+	})
+	if err != nil || !strings.Contains(string(raw), "end_turn") {
+		t.Fatalf("CallOrdered 返回 raw=%s err=%v", raw, err)
+	}
+	if calls != 1 {
+		t.Fatalf("onReply 调用 %d 次，期望 1 次", calls)
+	}
+	<-notified
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(log, ",") != "reply,notify:after/reply" {
+		t.Fatalf("回调顺序 = %v，期望应答在后续通知之前", log)
+	}
+}
+
+// TestRPCClientCallOrderedFailurePathsCallOnReplyOnce 验证没收到应答的几种失败（子进程退出、已退出后再调用、超时）
+// 都恰好补调一次 onReply 并带上同一个错误。
+func TestRPCClientCallOrderedFailurePathsCallOnReplyOnce(t *testing.T) {
+	srvR, cliW := io.Pipe()
+	cliR, srvW := io.Pipe()
+	c := NewClient(cliW, cliR, ClientConfig{
+		Name: "ordered",
+		DefaultTimeout: func(method string) time.Duration {
+			return map[string]time.Duration{"slow": 20 * time.Millisecond}[method]
+		},
+	})
+	t.Cleanup(func() {
+		_ = cliW.Close()
+		_ = srvR.Close()
+		c.Close()
+	})
+	rd := bufio.NewReader(srvR)
+	callOnce := func(method string) ([]error, error) {
+		var got []error
+		_, err := c.CallOrdered(method, nil, func(_ json.RawMessage, err error) { got = append(got, err) })
+		return got, err
+	}
+	check := func(what string, err error, got []error, want string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s：返回错误 %v，期望含 %q", what, err, want)
+		}
+		if len(got) != 1 || got[0] == nil || got[0].Error() != err.Error() {
+			t.Fatalf("%s：onReply 收到 %v，期望恰好一次且错误相同", what, got)
+		}
+	}
+
+	// 同一个服务端协程依次读两条请求：第一条（slow）不回，第二条读到后关掉输出，模拟子进程退出。
+	go func() {
+		_, _ = rd.ReadString('\n')
+		_, _ = rd.ReadString('\n')
+		_ = srvW.Close()
+	}()
+	got, err := callOnce("slow")
+	check("超时", err, got, "timed out")
+
+	got, err = callOnce("session/prompt")
+	check("子进程退出", err, got, "ordered exited")
+
+	<-c.Done()
+	got, err = callOnce("session/prompt")
+	check("退出后再调用", err, got, "ordered exited")
+}

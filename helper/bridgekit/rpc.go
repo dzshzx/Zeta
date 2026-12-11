@@ -83,7 +83,7 @@ type Client struct {
 
 	seq          atomic.Int64
 	pendM        sync.Mutex
-	pending      map[string]chan RPCMessage
+	pending      map[string]pendingCall
 	lateHandlers map[string]func(RPCMessage)
 
 	onNotify  func(method string, params json.RawMessage)
@@ -144,7 +144,7 @@ func newClient(cmd *exec.Cmd, stdin io.WriteCloser, stdout io.Reader, cfg Client
 		timeoutOf:    cfg.DefaultTimeout,
 		closeGrace:   grace,
 		killWait:     killWait,
-		pending:      map[string]chan RPCMessage{},
+		pending:      map[string]pendingCall{},
 		lateHandlers: map[string]func(RPCMessage){},
 		onNotify:     cfg.OnNotify,
 		onRequest:    cfg.OnRequest,
@@ -224,16 +224,16 @@ func (c *Client) dispatchLine(line []byte) {
 	case hasID:
 		key := IDKey(m.ID)
 		c.pendM.Lock()
-		ch := c.pending[key]
+		p, ok := c.pending[key]
 		delete(c.pending, key)
 		var onLate func(RPCMessage)
-		if ch == nil {
+		if !ok {
 			onLate = c.lateHandlers[key]
 			delete(c.lateHandlers, key)
 		}
 		c.pendM.Unlock()
-		if ch != nil {
-			ch <- m
+		if ok {
+			p.deliver(m)
 		} else if onLate != nil {
 			go onLate(m)
 		}
@@ -248,13 +248,35 @@ func (c *Client) failAllPending() {
 		close(c.done)
 	}
 	all := c.pending
-	c.pending = map[string]chan RPCMessage{}
+	c.pending = map[string]pendingCall{}
 	c.lateHandlers = map[string]func(RPCMessage){}
 	c.pendM.Unlock()
 	msg := c.exitedMessage()
-	for _, ch := range all {
-		ch <- RPCMessage{Error: &RPCError{Code: -32000, Message: msg}}
+	for _, p := range all {
+		// 仍在读循环协程上：进程退出排在它此前的全部输出之后，按序应答的回调也照此顺序触发。
+		p.deliver(RPCMessage{Error: &RPCError{Code: -32000, Message: msg}})
 	}
+}
+
+// pendingCall 是一次等待应答的请求：ch 唤醒调用协程；onReply 非空时（CallOrdered）先在读循环上同步回调。
+type pendingCall struct {
+	ch      chan RPCMessage
+	onReply func(json.RawMessage, error)
+}
+
+func (p pendingCall) deliver(m RPCMessage) {
+	if p.onReply != nil {
+		p.onReply(replyOf(m))
+	}
+	p.ch <- m
+}
+
+// replyOf 把应答消息拆成结果与错误。
+func replyOf(m RPCMessage) (json.RawMessage, error) {
+	if m.Error != nil {
+		return nil, errors.New(m.Error.Message)
+	}
+	return m.Result, nil
 }
 
 // Notify 发送无 id 的单向 JSON-RPC 通知。
@@ -280,40 +302,61 @@ func (c *Client) Call(method string, params any) (json.RawMessage, error) {
 	return c.CallWithTimeout(method, params, c.defaultTimeout(method), nil)
 }
 
+// CallOrdered 与 Call 相同，但应答到达时先在读循环协程上同步调用 onReply，再唤醒调用协程。
+// 读循环也是 OnNotify 的回调协程，所以 onReply 与通知严格按子进程输出顺序触发；
+// 调用协程醒来的早晚不影响次序。onReply 恰好调用一次，且在 CallOrdered 返回前完成：
+// 没收到应答就失败（进程已退出、发送失败、超时）时由调用协程补调。onReply 与 OnNotify 一样只做非阻塞入队。
+func (c *Client) CallOrdered(method string, params any, onReply func(json.RawMessage, error)) (json.RawMessage, error) {
+	return c.call(method, params, c.defaultTimeout(method), nil, onReply)
+}
+
 // CallWithTimeout 以显式超时与可选迟到应答处理器发起 JSON-RPC 请求。
 // 若超时后对端仍发回该请求 ID 的应答，客户端会在独立 goroutine 中回调 onLate，避免阻塞读循环并方便清理孤立远端资源。
 func (c *Client) CallWithTimeout(method string, params any, timeout time.Duration, onLate func(RPCMessage)) (json.RawMessage, error) {
+	return c.call(method, params, timeout, onLate, nil)
+}
+
+func (c *Client) call(method string, params any, timeout time.Duration, onLate func(RPCMessage), onReply func(json.RawMessage, error)) (json.RawMessage, error) {
+	fail := func(err error) (json.RawMessage, error) {
+		if onReply != nil {
+			onReply(nil, err)
+		}
+		return nil, err
+	}
 	id := c.seq.Add(1)
 	rawID := json.RawMessage(strconv.FormatInt(id, 10))
 	key := strconv.FormatInt(id, 10)
 	ch := make(chan RPCMessage, 1)
 
+	var pBytes json.RawMessage
+	if params != nil {
+		var err error
+		if pBytes, err = json.Marshal(params); err != nil {
+			return fail(err)
+		}
+	}
+
 	c.pendM.Lock()
 	select {
 	case <-c.done:
 		c.pendM.Unlock()
-		return nil, errors.New(c.exitedMessage())
+		return fail(errors.New(c.exitedMessage()))
 	default:
 	}
-	c.pending[key] = ch
+	c.pending[key] = pendingCall{ch: ch, onReply: onReply}
 	c.pendM.Unlock()
 
-	var pBytes json.RawMessage
-	if params != nil {
-		var err error
-		pBytes, err = json.Marshal(params)
-		if err != nil {
-			c.pendM.Lock()
-			delete(c.pending, key)
-			c.pendM.Unlock()
-			return nil, err
-		}
-	}
 	if err := c.sendRaw(RPCMessage{JSONRPC: c.jsonrpcField(), ID: rawID, Method: method, Params: pBytes}); err != nil {
 		c.pendM.Lock()
+		_, stillPending := c.pending[key]
 		delete(c.pending, key)
 		c.pendM.Unlock()
-		return nil, err
+		if !stillPending {
+			// 读循环已取走这一项（进程刚好退出），由它负责回调，这里只等它交付。
+			<-ch
+			return nil, err
+		}
+		return fail(err)
 	}
 	var timeoutCh <-chan time.Time
 	if timeout > 0 {
@@ -323,26 +366,39 @@ func (c *Client) CallWithTimeout(method string, params any, timeout time.Duratio
 	}
 	select {
 	case resp := <-ch:
-		if resp.Error != nil {
-			return nil, errors.New(resp.Error.Message)
-		}
-		return resp.Result, nil
+		return replyOf(resp)
 	case <-timeoutCh:
-		c.pendM.Lock()
-		_, stillPending := c.pending[key]
-		delete(c.pending, key)
-		if stillPending && onLate != nil {
-			if c.lateHandlers == nil {
-				c.lateHandlers = map[string]func(RPCMessage){}
-			}
-			c.lateHandlers[key] = onLate
+		return c.afterTimeout(key, ch, method, timeout, onLate, onReply)
+	}
+}
+
+// afterTimeout 收尾超时的请求：应答若已被读循环取走，按序应答的请求照常返回它，其余交给 onLate；
+// 仍未到达时登记 onLate 等迟到应答，并对按序应答的请求补调 onReply。
+func (c *Client) afterTimeout(key string, ch chan RPCMessage, method string, timeout time.Duration, onLate func(RPCMessage), onReply func(json.RawMessage, error)) (json.RawMessage, error) {
+	c.pendM.Lock()
+	_, stillPending := c.pending[key]
+	delete(c.pending, key)
+	if stillPending && onLate != nil {
+		if c.lateHandlers == nil {
+			c.lateHandlers = map[string]func(RPCMessage){}
 		}
-		c.pendM.Unlock()
-		if !stillPending && onLate != nil {
+		c.lateHandlers[key] = onLate
+	}
+	c.pendM.Unlock()
+	if !stillPending {
+		if onReply != nil {
+			// 读循环已回调 onReply，等它交付后按到达的应答返回，保持回调与返回值一致。
+			return replyOf(<-ch)
+		}
+		if onLate != nil {
 			go onLate(<-ch)
 		}
-		return nil, fmt.Errorf("%s %s timed out after %s", c.name, method, timeout)
 	}
+	err := fmt.Errorf("%s %s timed out after %s", c.name, method, timeout)
+	if stillPending && onReply != nil {
+		onReply(nil, err)
+	}
+	return nil, err
 }
 
 // Reply 向对端发来的 JSON-RPC 请求回复成功结果。
