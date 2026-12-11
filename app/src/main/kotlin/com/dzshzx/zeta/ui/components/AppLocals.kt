@@ -44,7 +44,7 @@ val LocalPlatform = compositionLocalOf<PlatformCoordinator> { error("未提供 L
 /** 可选 Android 平台协调模块（供纯组件/无运行时截图读取图片缓存与本地 shell）。 */
 val LocalOptionalPlatform = compositionLocalOf<PlatformCoordinator?> { null }
 
-// 下面三项跟着设备设置走，由界面入口的根 ZetaWindowRoot（ui/app）统一提供；默认值只留给不带运行时的组件测试。
+// 下面三项跟着设备设置走，由界面入口的根 ZetaWindowRoot（ui/app）统一提供；前两项的默认值只留给不带运行时的组件测试。
 
 /** 是否自动加载回答中的网络图片（未提供时默认 false，由用户点按确认）。 */
 val LocalAutoLoadRemoteImages = compositionLocalOf { false }

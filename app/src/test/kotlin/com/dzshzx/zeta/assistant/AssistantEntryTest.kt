@@ -15,8 +15,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ToolLook
@@ -159,6 +161,28 @@ class AssistantEntryTest {
     }
 
     @Test
+    fun answerFileImageFetchesThroughHub() = askHello { runtime, transport ->
+        transport.awaitCall("bg.open_and_send")
+        val asked = asking(runtime)
+        val path = "/workspace/assistant-entry/shot.png"
+        asked.coreItems(
+            listOf(
+                AnswerItem(
+                    "a1",
+                    "截好了",
+                    streaming = false,
+                    answerImages = AnswerImages("截好了", listOf(listOf(FileImage(path)))),
+                ),
+            ),
+        )
+        // 浮窗漏接中枢桥接时取图悄悄失败、一直显示取不到，不会发这个请求
+        awaits("取图请求") { transport.calls("image").isNotEmpty() }
+        val call = transport.calls("image").first().params
+        assertEquals(path, call.str("path"))
+        assertEquals(runtime.bridge.convIdOf(asked), call.str("conv_id"))
+    }
+
+    @Test
     fun askStreamStopAndContinueInZeta() = askHello { runtime, transport ->
         // 新开的对话，模型和思考强度随打开一起交给中枢
         val sent = transport.awaitCall("bg.open_and_send")
@@ -222,11 +246,15 @@ class AssistantEntryTest {
     /** 等面板上出现含 [text] 的字。 */
     private fun shows(text: String) = awaits(hasText(text, substring = true), "「$text」")
 
-    /** 等面板上出现符合 [matcher] 的节点。回答的 Markdown 在后台线程上解析、不算在 Compose 的空闲判断里，所以按真实时间设截止，边等边拨时钟。 */
-    private fun awaits(matcher: SemanticsMatcher, what: String) {
+    /** 等面板上出现符合 [matcher] 的节点。 */
+    private fun awaits(matcher: SemanticsMatcher, what: String) =
+        awaits("面板上出现$what") { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+
+    /** 等到 [done] 成立。解析回答的 Markdown、取图都在后台线程上，不算在 Compose 的空闲判断里，所以按真实时间设截止，边等边拨时钟。 */
+    private fun awaits(what: String, done: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 10_000
-        while (compose.onAllNodes(matcher).fetchSemanticsNodes().isEmpty()) {
-            check(System.currentTimeMillis() < deadline) { "10 秒内面板上没出现$what" }
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "10 秒内没等到$what" }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             Thread.sleep(5)

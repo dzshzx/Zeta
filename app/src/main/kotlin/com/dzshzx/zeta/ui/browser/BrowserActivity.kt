@@ -111,10 +111,10 @@ class BrowserActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val deviceSettings = ZetaRuntime.get(application).deviceSettings
+        val runtime = ZetaRuntime.get(application)
         setContent {
-            SystemBarsFollowTheme(deviceSettings.darkTheme)
-            ZetaWindowRoot(deviceSettings) { BrowserScreen(onExit = ::finish) }
+            SystemBarsFollowTheme(runtime.deviceSettings.darkTheme)
+            ZetaWindowRoot(runtime) { BrowserScreen(onExit = ::finish) }
         }
     }
 

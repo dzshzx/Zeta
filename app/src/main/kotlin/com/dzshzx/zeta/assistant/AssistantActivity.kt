@@ -49,6 +49,9 @@ import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
+import com.dzshzx.zeta.ui.chat.ImageLoadContext
+import com.dzshzx.zeta.ui.chat.LocalBackend
+import com.dzshzx.zeta.ui.chat.LocalImageContext
 import com.dzshzx.zeta.ui.chat.LocalToolDetailContext
 import com.dzshzx.zeta.ui.chat.ToolDetailContext
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
@@ -107,10 +110,14 @@ class AssistantActivity : ComponentActivity() {
         val bottomCorner = cornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT)
         setContent {
             SystemBarsFollowTheme(deviceSettings.darkTheme)
-            ZetaWindowRoot(deviceSettings) {
+            ZetaWindowRoot(runtime) {
                 // 浮窗里没有 Miuix Scaffold，统一关闭长按菜单
                 CompositionLocalProvider(
                     LocalLongPressMenuEnabled provides false,
+                    // 回答里的会话图、文件图从这个对话所在的主机取，与聊天页一致
+                    LocalBackend provides (chat.conversation?.backend ?: deviceSettings.backend),
+                    LocalImageContext provides
+                        remember(chat.conversation) { ImageLoadContext(chat.conversation) },
                     LocalToolDetailContext provides
                         remember(chat.conversation) { ToolDetailContext(chat.conversation) },
                     LocalOpenConversationLink provides
