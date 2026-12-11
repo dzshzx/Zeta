@@ -1,9 +1,6 @@
 package hostlink
 
 import (
-	"os"
-	"runtime"
-	"strings"
 	"testing"
 	"time"
 )
@@ -100,7 +97,7 @@ func TestLocalTimeZoneFromTimeLocalAndFallback(t *testing.T) {
 		})
 	}
 
-	// TZ 为空且 time.Local 名为 "Local" 或空串时：非 Windows 读取 zoneinfo 符号链接，否则回退 posixZone。
+	// TZ 为空且 time.Local 名为 "Local" 或空串时：取系统时区的 IANA 名字（systemZoneName），拿不到才回退 posixZone。
 	for _, anon := range []*time.Location{
 		time.FixedZone("Local", 8*3600),
 		time.FixedZone("", 5*3600+2700),
@@ -117,27 +114,15 @@ func assertAnonymousFallback(t *testing.T, anon *time.Location) {
 	if got == "" {
 		t.Fatalf("LocalTimeZone() fallback for %q returned empty string", anon.String())
 	}
-	if want, ok := systemZoneInfoName(); ok {
+	if want := systemZoneName(); want != "" {
 		if got != want {
-			t.Fatalf("LocalTimeZone() = %q, want %q from /etc/localtime", got, want)
+			t.Fatalf("LocalTimeZone() = %q, want %q from the system time zone", got, want)
 		}
 		return
 	}
 	if want := posixZone(time.Now()); got != want {
 		t.Fatalf("LocalTimeZone() fallback = %q, want %q", got, want)
 	}
-}
-
-func systemZoneInfoName() (string, bool) {
-	if runtime.GOOS == "windows" {
-		return "", false
-	}
-	link, err := os.Readlink("/etc/localtime")
-	if err != nil {
-		return "", false
-	}
-	_, name, ok := strings.Cut(link, "zoneinfo/")
-	return name, ok
 }
 
 func TestOrLocalTimeZone(t *testing.T) {
