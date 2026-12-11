@@ -443,11 +443,18 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
 		if b.IsError {
 			s.Status = ToolFailed
+			if strings.HasPrefix(strings.TrimSpace(s.Result), skippedResultPrefix) {
+				s.setResult(locales.M("stepSkipped"))
+			}
 		}
 		s.deriveResult()
 		touchStep(ref.item, s)
 	}
 }
+
+// skippedResultPrefix 是 Claude Code 给没执行的工具调用补的结果开头：同一条回复里排在提问（AskUserQuestion）后面的调用，
+// 这一轮停下等回答时不再执行，补一条 is_error 的结果（2.1.345 实测，tool_use_result 是同一句纯文字）。
+const skippedResultPrefix = "[Tool call skipped:"
 
 // replayUser 把会话记录里用户当时的输入加成一条用户消息；是 ! 命令的那两行时画成命令那一步，返回 true（这条消息到此为止）。
 func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {

@@ -304,7 +304,7 @@ func skillOutcome(items []*transcript.Item, toolUseID string) string {
 			case transcript.ToolSuccess:
 				return sessionproto.SubagentCompleted
 			case transcript.ToolFailed:
-				// 带 ResultCode 的是核心自己写的「已中断」，没等到它的结局
+				// 带 ResultCode 的是核心自己写的「已中断」「已跳过」：没等到它的结局，或根本没执行
 				if s.ResultCode == "" {
 					return sessionproto.SubagentFailed
 				}

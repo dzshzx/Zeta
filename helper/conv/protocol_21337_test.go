@@ -112,6 +112,11 @@ func TestSystemEvents21337(t *testing.T) {
 	if !hasNoticeContaining(h.texts(1), "claude-opus-5-5") || !hasNoticeContaining(h.texts(1), "claude-sonnet-5-5") {
 		t.Fatalf("缺少模型降级提示：%v", h.texts(1))
 	}
+	// 带了说明（content）时原样显示 Claude Code 的说明
+	h.feed(c, l, `{"type":"system","subtype":"model_fallback","fallback_model":"claude-opus-5","content":"Switched to Opus 5 for this message"}`)
+	if !hasNoticeContaining(h.texts(1), "Switched to Opus 5 for this message") {
+		t.Fatalf("缺少 Claude Code 给的降级说明：%v", h.texts(1))
+	}
 
 	// api_error
 	h.feed(c, l, `{"type":"system","subtype":"api_retry","attempt":1}`)

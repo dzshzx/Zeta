@@ -92,6 +92,24 @@ func (msgs Messages) StepInterrupted() string {
 	return Catalog.Format(msgs.locale, "stepInterrupted", nil)
 }
 
+// StepSkipped says "已跳过"
+// in the language the app shows.
+//
+// 工具那一步的结果：同一条回复里这次调用排在提问后面，Claude
+// Code
+// 停下等回答，没有执行它（没出错，也没被拒绝）。
+func StepSkipped() string { return In(i18n.Locale()).StepSkipped() }
+
+// StepSkipped says "已跳过"
+// in the language of msgs.
+//
+// 工具那一步的结果：同一条回复里这次调用排在提问后面，Claude
+// Code
+// 停下等回答，没有执行它（没出错，也没被拒绝）。
+func (msgs Messages) StepSkipped() string {
+	return Catalog.Format(msgs.locale, "stepSkipped", nil)
+}
+
 // StepShellNoOutput says "（无输出）"
 // in the language the app shows.
 //
@@ -252,6 +270,78 @@ func NoticeTurnAbnormal(subtype string) string { return In(i18n.Locale()).Notice
 // 没给原因，subtype 是 result 的 subtype 原样。
 func (msgs Messages) NoticeTurnAbnormal(subtype string) string {
 	return Catalog.Format(msgs.locale, "noticeTurnAbnormal", map[string]any{"subtype": subtype})
+}
+
+// NoticeModelFallback says "模型已从 {from} 降级为 {to}"
+// in the language the app shows.
+//
+// 对话里的出错提示：Claude Code 自动换成了备用模型，from
+// 和 to 是模型 ID 原样，如 claude-opus-5-5。
+func NoticeModelFallback(from string, to string) string {
+	return In(i18n.Locale()).NoticeModelFallback(from, to)
+}
+
+// NoticeModelFallback says "模型已从 {from} 降级为 {to}"
+// in the language of msgs.
+//
+// 对话里的出错提示：Claude Code 自动换成了备用模型，from
+// 和 to 是模型 ID 原样，如 claude-opus-5-5。
+func (msgs Messages) NoticeModelFallback(from string, to string) string {
+	return Catalog.Format(msgs.locale, "noticeModelFallback", map[string]any{"from": from, "to": to})
+}
+
+// NoticeModelFallbackTo says "模型已降级为 {to}"
+// in the language the app shows.
+//
+// 对话里的出错提示：Claude Code
+// 自动换成了备用模型，没说原来是哪个，to 是模型 ID
+// 原样。
+func NoticeModelFallbackTo(to string) string { return In(i18n.Locale()).NoticeModelFallbackTo(to) }
+
+// NoticeModelFallbackTo says "模型已降级为 {to}"
+// in the language of msgs.
+//
+// 对话里的出错提示：Claude Code
+// 自动换成了备用模型，没说原来是哪个，to 是模型 ID
+// 原样。
+func (msgs Messages) NoticeModelFallbackTo(to string) string {
+	return Catalog.Format(msgs.locale, "noticeModelFallbackTo", map[string]any{"to": to})
+}
+
+// NoticeModelFallbackUnknown says "模型已触发降级"
+// in the language the app shows.
+//
+// 对话里的出错提示：Claude Code
+// 说换了备用模型，但没说换成哪个。
+func NoticeModelFallbackUnknown() string { return In(i18n.Locale()).NoticeModelFallbackUnknown() }
+
+// NoticeModelFallbackUnknown says "模型已触发降级"
+// in the language of msgs.
+//
+// 对话里的出错提示：Claude Code
+// 说换了备用模型，但没说换成哪个。
+func (msgs Messages) NoticeModelFallbackUnknown() string {
+	return Catalog.Format(msgs.locale, "noticeModelFallbackUnknown", nil)
+}
+
+// NoticeModelFallbackTrigger says "{notice}（{trigger}）"
+// in the language the app shows.
+//
+// 上面三句模型降级提示后面带上原因：notice
+// 是那句提示，trigger 是 Claude Code 给的原因原样，如
+// overloaded。
+func NoticeModelFallbackTrigger(notice string, trigger string) string {
+	return In(i18n.Locale()).NoticeModelFallbackTrigger(notice, trigger)
+}
+
+// NoticeModelFallbackTrigger says "{notice}（{trigger}）"
+// in the language of msgs.
+//
+// 上面三句模型降级提示后面带上原因：notice
+// 是那句提示，trigger 是 Claude Code 给的原因原样，如
+// overloaded。
+func (msgs Messages) NoticeModelFallbackTrigger(notice string, trigger string) string {
+	return Catalog.Format(msgs.locale, "noticeModelFallbackTrigger", map[string]any{"notice": notice, "trigger": trigger})
 }
 
 // StatusCompacting says "正在压缩上下文"
