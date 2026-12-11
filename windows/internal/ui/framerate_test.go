@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -35,7 +36,7 @@ func TestRuntimeFrameRates(t *testing.T) {
 	}})
 
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		builds++
 		app.View(c)
 	}, 1280, 860)
@@ -143,7 +144,7 @@ func TestUnfocusedSlowsIndicators(t *testing.T) {
 		widget.SetAnimationsSlow(false)
 	})
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		statusLabel(c, hub.Status{Activity: hub.Answering})
 	}, 40, 40)
 	tt.Frame()

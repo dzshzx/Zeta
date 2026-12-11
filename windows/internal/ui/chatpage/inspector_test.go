@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -295,7 +296,7 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	src := *f.app.pane.src
 	src.Opening = true
 	f.app.pane.src = &src
-	openingTester := ui.NewTesterWith(func(c *ui.Context) {
+	openingTester := tester.NewWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(false))
 		f.app.View(c)
 	}, uitest.WindowWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})

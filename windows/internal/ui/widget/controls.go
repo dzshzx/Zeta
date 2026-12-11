@@ -79,14 +79,14 @@ func button(c *ui.Context, label string, kind buttonKind, large bool, opts ...Bu
 		if cfg.minHeight > 0 {
 			minH = cfg.minHeight
 		}
-		b.MinWidth(72).MinHeight(minH).Padding(5, 16)
+		b.MinWidth(72).MinHeight(minH).Padding(0, 16)
 		size = SizeBodyM
 	} else {
 		minH := ControlSM
 		if cfg.minHeight > 0 {
 			minH = cfg.minHeight
 		}
-		b.MinWidth(48).MinHeight(minH).Padding(4, 12)
+		b.MinWidth(48).MinHeight(minH).Padding(0, 12)
 	}
 	// 照 ChatGPT：主按钮实心（浅色黑底、深色白底），危险操作红底白字，别的透明底、一圈细边（危险的小按钮是红字细边）
 	fill, text, edge := k.Button, k.Text, k.Divider
@@ -158,7 +158,7 @@ func CopyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled 
 
 func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 	k := Of(c)
-	b.Label(shown).Radius(RadiusPill).MinWidth(48).MinHeight(ControlSM).Padding(4, 12).Gap(6).
+	b.Label(shown).Radius(RadiusPill).MinWidth(48).MinHeight(ControlSM).Padding(0, 12).Gap(6).
 		Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	fill := k.Button
 	if !b.IsDisabled() {
@@ -420,7 +420,7 @@ func RingArc(c *ui.Context, size, fraction float32, color ui.Color) ui.Element {
 // 右边一个向下的箭头。
 func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 	k := Of(c)
-	trigger.Label(value).Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 10).MinHeight(30)
+	trigger.Label(value).Gap(6).AlignItems(ui.Center).Padding(0, 8, 0, 10).MinHeight(30)
 	Surface{Shape: ShapeCompact, Edge: k.Divider}.PaintInteractive(c, trigger)
 	trigger.Children(func() {
 		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
@@ -438,7 +438,7 @@ func LineInput(c *ui.Context, value *string, lines int) ui.Element {
 	if lines > 1 {
 		return TextArea(c, value, 1, lines).FillWidth()
 	}
-	return field(c, ui.TextInputBase(c, value), 0).FillWidth()
+	return Input(c, value).FillWidth()
 }
 
 // SearchField 是侧栏顶上的搜索框：34 高、8 的圆角，左内边距 10 DIP 与图标尺寸对齐 NavItem，左边放大镜，有字时右边是清除键。
@@ -477,7 +477,7 @@ func Segmented(c *ui.Context, key, name string, selected *int, labels ...string)
 	}
 	track.Children(func() {
 		for i, label := range labels {
-			s := parts.Segment(i).Label(label).MinHeight(ControlSM-4).Padding(3, 12).Justify(ui.Center).AlignItems(ui.Center)
+			s := parts.Segment(i).Label(label).MinHeight(ControlSM-4).Padding(0, 12).Justify(ui.Center).AlignItems(ui.Center)
 			color := k.Secondary
 			if !s.IsDisabled() {
 				s.Cursor(ui.CursorPointer)

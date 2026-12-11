@@ -3,6 +3,7 @@ package widget_test
 import (
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -53,7 +54,7 @@ func TestTokensAndWidgets(t *testing.T) {
 
 func testListSwitchAndCheckRows(t *testing.T) {
 	on, clicks := false, 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		widget.HeaderSubtitle(c, "Title", "Subtitle", nil, nil)
 		widget.Group(c, "Group", "Foot", func(l *widget.List) {
 			l.SwitchRow("sw", "Auto Save", "Save on exit", &on, false)
@@ -75,7 +76,7 @@ func testListSwitchAndCheckRows(t *testing.T) {
 }
 
 func testProgressBarAccess(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		widget.ProgressBar(c, 0.25, ui.Color{}, "Sync")
 		widget.LoadingCenter(c, "Loading")
 	}, 400, 200)

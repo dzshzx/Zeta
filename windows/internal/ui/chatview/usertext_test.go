@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,7 +51,7 @@ func TestPeerTextNotMarked(t *testing.T) {
 	peer := items.Item{Kind: items.User, ID: "p1", Peer: "home-repo-e8", Text: "**已合入**"}
 	ch.SetItems([]items.Item{peer})
 	var plain bool
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		ch.bubbleText(c, peer)
 		plain = len(ch.marks) == 0
 	}, 400, 300)

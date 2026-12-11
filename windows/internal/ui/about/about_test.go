@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/testinput"
 	"github.com/dzshzx/Zeta/hub/appversion"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/ui"
 )
@@ -52,7 +53,7 @@ func newPage(v appversion.Version, st update.Status) (*Page, *updates, *prefs, *
 	u := &updates{enabled: v.Release(), status: st}
 	pr := &prefs{auto: true}
 	p := &Page{Version: v, Updates: u, Prefs: pr}
-	tt := ui.NewTester(func(c *ui.Context) { ui.Scroll(c).Fill().Children(func() { p.View(c) }) }, 720, 2000)
+	tt := tester.New(func(c *ui.Context) { ui.Scroll(c).Fill().Children(func() { p.View(c) }) }, 720, 2000)
 	return p, u, pr, tt
 }
 

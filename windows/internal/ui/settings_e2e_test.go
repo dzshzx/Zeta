@@ -11,7 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/coretest"
-	"github.com/egoist/mygo/ui"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
 
 // 整条链路：设置页经 SSH（sshtest，命令在临时家目录里真跑 bash）起 zeta-helper serve 和核心，账号一行读一次账号列表，
@@ -66,7 +66,7 @@ func newCoreFixture(t *testing.T, height int) *coreFixture {
 	t.Helper()
 	core := coretest.NewCore(t)
 	app := newTestApp(t, core.Hub, core.Run, core.Post)
-	return &coreFixture{fixture: &fixture{hub: core.Hub, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, height)},
+	return &coreFixture{fixture: &fixture{hub: core.Hub, app: app, tt: tester.New(app.View, uitest.WindowWidth, height)},
 		server: core.Server, host: core.Host, posts: core.Posts}
 }
 

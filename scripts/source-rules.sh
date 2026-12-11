@@ -100,10 +100,8 @@ ban_code '别调 setRequestPromotedOngoing（HyperOS 前台通知栏会空白并
 ban_code '别用 --resume-session-at（不写裁剪标记），回退对话统一走 rewind_conversation' \
   '--resume-session-at' helper
 
-# Windows 端界面测试在 Linux 上的排版与机器无关：建 ui.Tester 的测试包都先固定字体。没固定时本机读用户字体配置、
-# 每晚 CI 用空 HOME 读系统默认，行高不同，TestComposerDockTrayFullLoadGeometry 曾因此只在 CI 上失败。
-unpinned=$(git grep -lE --untracked 'ui\.NewTester(With)?\(' -- 'windows/*_test.go' | xargs -r -n1 dirname | sort -u |
-  while read -r dir; do grep -qs 'uifonts\.Pin()' "$dir"/*_test.go || echo "$dir"; done)
-report '建 ui.Tester 的测试包要在 TestMain 开头调 uifonts.Pin()，固定 Linux 上排字用的字体（windows/internal/ui/uitest/uifonts）' "$unpinned"
+# Windows 端界面测试经 uitest/tester 建 ui.Tester，它先固定 Linux 上排字用的字体（原因见该包文档）。
+ban_code '界面测试用 tester.New / tester.NewWith（windows/internal/ui/uitest/tester）建 Tester，别直接调 ui.NewTester：要先固定排字用的字体' \
+  'ui\.NewTester(With)?\(' windows ':!windows/internal/ui/uitest/tester'
 
 exit "$fail"

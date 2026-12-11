@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/ui"
@@ -62,7 +63,7 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	app.now = func() time.Time { return now }
 	app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: f.updates, Prefs: s}
 	h.Start()
-	f.fixture = &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, 860)}
+	f.fixture = &fixture{devices: d, hub: h, app: app, tt: tester.New(app.View, uitest.WindowWidth, 860)}
 	return f
 }
 

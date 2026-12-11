@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -57,7 +58,7 @@ func TestSpinnerRepaintsAtStepTickAndPauses(t *testing.T) {
 	t.Cleanup(func() { SetAnimationsPaused(false) })
 
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := tester.New(func(c *ui.Context) {
 		builds++
 		Spinner(c).Size(14, 14).Label("加载中")
 	}, 80, 80)

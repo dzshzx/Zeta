@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,7 +55,7 @@ func newPickerFixture(t *testing.T) *pickerFixture {
 		t.Fatal(err)
 	}
 	f := &pickerFixture{devices: d, hub: h, hostID: x.ID}
-	f.tt = ui.NewTester(func(c *ui.Context) {
+	f.tt = tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill()
 		f.dlg.View(c)
 	}, 900, 720)
@@ -331,7 +332,7 @@ func TestDirPickerGeometryAlignment(t *testing.T) {
 // 矮窄窗口下 WideDialog 按窗口夹紧宽度并收缩列表区，底部确认按钮保持在视口内不被裁切。
 func TestDirPickerCompactWindowKeepsFooterVisible(t *testing.T) {
 	f := newPickerFixture(t)
-	f.tt = ui.NewTester(func(c *ui.Context) {
+	f.tt = tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill()
 		f.dlg.View(c)
 	}, 500, 460)

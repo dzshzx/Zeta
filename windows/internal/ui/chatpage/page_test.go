@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -47,7 +48,7 @@ func newWindow(t *testing.T, h *hub.Hub, run, post func(func()), height int) *fi
 	f.shell = &testShell{hub: h, window: &testWindow{front: true}, width: settings.DefaultSidebarWidth}
 	f.app = newTestPage(t, h, run, post, f.shell)
 	h.OnAlert(f.app.Alert)
-	f.tt = ui.NewTesterWith(f.view, uitest.WindowWidth, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	f.tt = tester.NewWith(f.view, uitest.WindowWidth, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	return f
 }
 

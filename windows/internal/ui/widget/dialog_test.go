@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +21,7 @@ func TestAlertEnterClicksTheFocusedAction(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			open, chosen := true, -1
-			tt := ui.NewTester(func(ctx *ui.Context) {
+			tt := tester.New(func(ctx *ui.Context) {
 				if i := Alert(ctx, &open, "确认", "", c.actions...); i >= 0 {
 					chosen = i
 				}
@@ -38,7 +39,7 @@ func TestAlertEnterClicksTheFocusedAction(t *testing.T) {
 // 填一行字的对话框：还不能提交（ok 为假）时在框里按 Enter 不提交、不关；能提交时 Enter 提交并关上。
 func TestInputDialogEnterSubmitsOnlyWhenOK(t *testing.T) {
 	open, value, submitted := true, "", 0
-	tt := ui.NewTester(func(ctx *ui.Context) {
+	tt := tester.New(func(ctx *ui.Context) {
 		if InputDialog(ctx, &open, "改名", "", &value, "名字", "确定", value != "") {
 			submitted++
 		}
@@ -62,7 +63,7 @@ func TestInputDialogEnterSubmitsOnlyWhenOK(t *testing.T) {
 func TestAlertLongMessageKeepsButtonsVisible(t *testing.T) {
 	open, chosen := true, -1
 	longMsg := strings.Repeat("这是一段用于验证弹窗内容滚动的长说明文本。\n", 80)
-	tt := ui.NewTester(func(ctx *ui.Context) {
+	tt := tester.New(func(ctx *ui.Context) {
 		if i := Alert(ctx, &open, "长内容提示", longMsg, Action{"取消", Plain}, Action{"确定", Recommend}); i >= 0 {
 			chosen = i
 		}

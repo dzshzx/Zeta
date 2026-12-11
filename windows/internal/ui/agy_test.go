@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -130,7 +131,7 @@ func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessag
 	app := newTestApp(t, h, run, post)
 	app.now = func() time.Time { return now }
 	h.Start()
-	f := &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, uitest.WindowWidth, 1900)}
+	f := &fixture{devices: d, hub: h, app: app, tt: tester.New(app.View, uitest.WindowWidth, 1900)}
 	x := f.withHosts(t, "box")[0]
 	return f, posts, x.ID
 }

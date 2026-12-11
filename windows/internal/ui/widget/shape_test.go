@@ -3,6 +3,7 @@ package widget_test
 import (
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -10,7 +11,7 @@ import (
 // TestSurfaceNoTileSeamOnFractionalOffset 核对宽或高超过瓦片上限的大圆角卡片放在小数像素起点时，
 // 内部填充颜色完全均匀，不因瓦片拼缝出现 1 像素竖向暗缝。
 func TestSurfaceNoTileSeamOnFractionalOffset(t *testing.T) {
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := tester.NewWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(true))
 		k := widget.Of(c)
 		// 高度 4200 超过 mygo 单张掩码上限（4095），强制切瓦片绘制；左边距 395.5 对齐 1280 宽预览里的大卡片起点。
@@ -34,7 +35,7 @@ func TestSurfaceNoTileSeamOnFractionalOffset(t *testing.T) {
 func TestSurfaceBlurPosition(t *testing.T) {
 	widget.SetTranslucent(true)
 	t.Cleanup(func() { widget.SetTranslucent(true) })
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := tester.NewWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(true))
 		k := widget.Of(c)
 		ui.Box(c).Fill().Background(k.Window).Children(func() {
