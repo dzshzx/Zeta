@@ -67,7 +67,7 @@
 
 - [ ] **发版时校验 APK 与 MSI 内嵌的 `zeta-helper` 为同一份构建产物。**（起点 `.github/workflows/release.yml`）
 - [ ] **只为定位控件或核对固定提示的测试改为调用取字函数断言，测试里的中文字面量只留给协议录音、格式拼装和文字表对照，并加检查防回退。**（起点 `windows/internal/locales/literals_test.go`）
-- [ ] **固定 Windows 端界面测试在 Linux 上的语言环境与字体，让本机与每晚 CI 排出相同行高，再把按文字框边缘比像素阈值的几何断言改为比行容器或中心距。**（起点 `windows/internal/ui/chatview/alignment_test.go`）
+- [ ] **固定 Windows 端界面测试在 Linux 上的语言环境与字体，让本机与每晚 CI 排出相同行高。**（起点 `windows/internal/ui/chatview/alignment_test.go`）
 - [ ] **更新 `README.md` 与 `docs/screenshots/` 截图，待界面改造告一段落后补充多工具及桌面端画面。**
 
 ## 延后
