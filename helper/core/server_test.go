@@ -307,8 +307,8 @@ func TestCoreClientRemembersTheDeviceOfThatConnection(t *testing.T) {
 	if r := b.call(`{"id":3,"method":"conv.device"}`); r["result"] != "-" {
 		t.Fatalf("没报过的 b：%v", r)
 	}
-	b.call(`{"id":4,"method":"core.client","device":"` + strings.Repeat("长", deviceMax+5) + `","ssh":"100.64.0.4 1 100.64.0.2 22"}`)
-	if r := b.call(`{"id":5,"method":"conv.device"}`); r["result"] != strings.Repeat("长", deviceMax)+"|100.64.0.4 1 100.64.0.2 22" {
+	b.call(`{"id":4,"method":"core.client","device":"` + strings.Repeat("长", deviceMax+5) + `","ssh":"192.0.2.4 1 192.0.2.2 22"}`)
+	if r := b.call(`{"id":5,"method":"conv.device"}`); r["result"] != strings.Repeat("长", deviceMax)+"|192.0.2.4 1 192.0.2.2 22" {
 		t.Fatalf("太长的设备名 %v", r)
 	}
 	if r := a.call(`{"id":6,"method":"core.client","device":3}`); r["ok"] != false {

@@ -675,7 +675,7 @@ func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 
 // 用户直接输入、在子代理里跑的斜杠命令（/code-review）：Claude Code 2.1.333 不发 Skill 调用，task_started 不带 tool_use_id，
 // 子代理的消息挂在「forked-command-<命令名>」下，结果是一段 local_command 输出。核心补出技能那一步，标成起了子代理、点得进查看页，
-// 结局到了收尾。事件的字段照 2.1.333 在手机真机上对 nerv-wsl 取到的。
+// 结局到了收尾。事件的字段照 2.1.333 在手机真机实测取到的。
 func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
 		res := foundSubagent(50, 1, false, 0, promptEvent)

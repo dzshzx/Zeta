@@ -23,13 +23,13 @@ class CatalogTest {
 
     @Test
     fun saysInTheLanguageWithPluralsAndNamedArgs() {
-        val args = { n: Int -> mapOf("count" to n, "host" to "nerv") }
-        assertEquals("nerv 上选了 1 个文件", test.say("files", args(1), "zh-Hans"))
-        assertEquals("1 file selected on nerv", test.say("files", args(1), "en"))
-        assertEquals("3 files selected on nerv", test.say("files", args(3), "en"))
+        val args = { n: Int -> mapOf("count" to n, "host" to "work-pc") }
+        assertEquals("work-pc 上选了 1 个文件", test.say("files", args(1), "zh-Hans"))
+        assertEquals("1 file selected on work-pc", test.say("files", args(1), "en"))
+        assertEquals("3 files selected on work-pc", test.say("files", args(3), "en"))
         // 不传语言时按界面语言
         UiLanguage.current = "en"
-        assertEquals("2 files selected on nerv", test.say("files", args(2)))
+        assertEquals("2 files selected on work-pc", test.say("files", args(2)))
     }
 
     @Test
@@ -37,8 +37,8 @@ class CatalogTest {
         assertEquals("只有中文", test.say("onlyChinese", lang = "en"))
         // 不认识的语言也用源语言
         assertEquals(
-            "nerv 上选了 2 个文件",
-            test.say("files", mapOf("count" to 2, "host" to "nerv"), "de"),
+            "work-pc 上选了 2 个文件",
+            test.say("files", mapOf("count" to 2, "host" to "work-pc"), "de"),
         )
         assertNull(test.sayOrNull("missing"))
         assertEquals("missing", test.say("missing"))

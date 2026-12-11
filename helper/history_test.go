@@ -338,7 +338,7 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 }
 
 // 用户直接输入、在子代理里跑的命令（/code-review）：Claude Code 2.1.333 的记录里没有 Skill 调用，只有命令那条用户消息和
-// 一段 local_command 输出，子代理记录第一条的 promptId 和命令那条的相同、meta 里没有 toolUseId（手机真机对 nerv-wsl 取到的）。
+// 一段 local_command 输出，子代理记录第一条的 promptId 和命令那条的相同、meta 里没有 toolUseId（手机真机实测取到的）。
 // 历史在输出前补出技能那一步和带子代理 id 的结果；不起子代理的命令（/context）和 Agent 发起的子代理不受影响。
 func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 	e := testEnv(t)

@@ -56,4 +56,4 @@
 |---|---|
 | 禁止跨目录反向依赖及 `windows/` 直连 CLI 协议包 | `scripts/check.sh`（`check_main_deps`、`check_desktop_no_cli_protocol`） |
 | 禁止在仓内引入 Python 脚本、禁用 `--resume-session-at` 等源码约束 | `scripts/check.sh`、`scripts/source-rules.sh` |
-| Go/Kotlin 认知复杂度上限与格式化/多语言表一致性 | `scripts/check.sh`（`gate_gocognit`、`format.sh`、`mygo i18n check`） |
+| Go/Kotlin 格式化、基础静态检查与多语言表一致性 | `scripts/check.sh`（`gofmt`、`ktfmt`、`vet`、`staticcheck`、`mygo i18n check`） |
