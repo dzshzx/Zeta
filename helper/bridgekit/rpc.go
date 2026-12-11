@@ -395,7 +395,7 @@ func (c *Client) afterTimeout(key string, ch chan RPCMessage, method string, tim
 		}
 	}
 	err := fmt.Errorf("%s %s timed out after %s", c.name, method, timeout)
-	if stillPending && onReply != nil {
+	if onReply != nil {
 		onReply(nil, err)
 	}
 	return nil, err
