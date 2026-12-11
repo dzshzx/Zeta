@@ -4,13 +4,26 @@
 
 ## 发版命令
 
-在运维仓 `fleet-state` 执行（始终发远端 `master` 最新提交）：
+在任意目录执行，发的是远端 `master` 最新提交：
 
 ```sh
-tools/rollout/rollout release Zeta                  # 升 patch；用户要求才加 --bump minor
-tools/rollout/rollout release Zeta --gate           # 发版前先跑全量检查
-tools/rollout/rollout release Zeta --dry-run        # 仅验证构建、签名与核对，不打 tag/发布
+gh workflow run release.yml --repo dzshzx/Zeta --ref master -f bump=patch   # 用户要求才改成 bump=minor 或 major
 ```
+
+按需在命令末尾加输入：
+
+- `-f gate=true`：发版前先跑全量检查（`ci.yml`），没过就不发布。
+- `-f dry_run=true`：只构建、签名并核对，不打 tag、不发布。
+- `-f hosted_gate=true`：本机 runner 不在线时加。不加时构建等本机 runner 上线才开始。先用 `gh api repos/dzshzx/Zeta/actions/runners --jq '.runners[] | [.name, .status] | @tsv'` 查：有登记的 runner 且全部是 `offline` 才算不在线。
+
+`gh workflow run` 打印这次运行的网址，末尾的数字是运行编号。用它等运行结束，再看发布的版本：
+
+```sh
+gh run watch <运行编号> --repo dzshzx/Zeta --exit-status
+gh release view --repo dzshzx/Zeta --json tagName,url
+```
+
+运行失败时，用 `gh run view <运行编号> --repo dzshzx/Zeta --log-failed` 看失败的 job，修好后用同一条命令重跑。头提交上已有 tag 但 Release 没发布时，重跑沿用这个版本续发。两次发版按 `concurrency` 排队，同一个提交已发过版时第二次在 `version` 一步失败，不会重复发布。
 
 已发布的 tag 不移动、不删除、不复用；发版后出问题向前修并发下一个 patch。
 

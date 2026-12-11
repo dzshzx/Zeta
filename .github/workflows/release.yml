@@ -1,11 +1,11 @@
 name: Release
 
-# 发版经 fleet-state 的 tools/rollout/rollout release Zeta [--bump …] [--dry-run] [--gate] 派发它并等它跑完。
+# 发版：gh workflow run release.yml --ref master -f bump=patch [-f gate=true] [-f dry_run=true] [-f hosted_gate=true]。
 # 做法、签名、Secrets 与出错后怎么办见 docs/release.md。
 # version：最高的纯 vX.Y.Z tag 按 bump 升一档；这个提交已发过版就失败，有 tag 没发布就沿用那个版本续发。
-# gate：输入 gate 打开时才调 ci.yml 跑全量检查（rollout 的 --gate），没过就不发布；默认不跑：每个提交合入时已过 wt land 的检查，
+# gate：输入 gate 打开时才调 ci.yml 跑全量检查，没过就不发布；默认不跑：每个提交合入时已过 wt land 的检查，
 # 每晚或手动的 ci.yml 跑全量。
-# build：本机 runner 上构建未签名的正式版（不在线时 hosted_gate=true 改到托管机，rollout 自己判断）；desktop 同时在那里打 Go 桌面版（windows/）的 MSI（不签名）。sign：在 environment release 里用正式发版密钥签名、核对、打包，
+# build：本机 runner 上构建未签名的正式版（本机 runner 不在线时派发者加 hosted_gate=true 改到托管机）；desktop 同时在那里打 Go 桌面版（windows/）的 MSI（不签名）。sign：在 environment release 里用正式发版密钥签名、核对、打包，
 # 构建（跑第三方的 Gradle 插件和依赖）和碰密钥分在两个 job。publish：建草稿、打 tag、发布，只有它能写仓库。
 # dry_run 只到 sign 为止：构建、签名、核对、写运行摘要，不打 tag、不发布。任何分支都能跑，但 environment release
 # 只放 master 时，别的分支到 sign 就停。
@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       hosted_gate:
-        description: 检查（打开 gate 时）和构建改到 GitHub 托管机 ubuntu-latest；默认在本机 runner 上，它不在线时 rollout 传 true
+        description: 检查（打开 gate 时）和构建改到 GitHub 托管机 ubuntu-latest；默认在本机 runner 上，它不在线时派发者传 true（查法见 docs/release.md）
         type: boolean
         default: false
       gate:
