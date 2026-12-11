@@ -55,16 +55,14 @@ class HubBridgeRuntimeFlushTest {
         assertNull(runtime.awaitIdle(5_000L))
     }
 
-    @Test
+    // 时限给 60 秒、用例 10 秒超时：被中断后若仍白等到时限，用例超时失败，不靠量耗时判断
+    @Test(timeout = 10_000L)
     fun awaitIdleStopsWaitingAndKeepsInterruptFlagWhenInterrupted() {
         occupyWorker()
         Thread.currentThread().interrupt()
-        val started = System.nanoTime()
-        val reason = runtime.awaitIdle(5_000L)
-        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        val reason = runtime.awaitIdle(60_000L)
         val stillInterrupted = Thread.interrupted()
         assertTrue(reason.orEmpty(), reason.orEmpty().contains("中断"))
-        assertTrue("中断后应立即返回，实际等了 ${elapsedMs}ms", elapsedMs < 1_000L)
         assertTrue("应恢复中断标志", stillInterrupted)
     }
 

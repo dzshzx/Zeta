@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +29,18 @@ func TestProjectTestsIgnoreGitAboveTempDir(t *testing.T) {
 	if err := os.Mkdir(inner, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run", ".", "-test.count=1", "-test.v")
+	// 父进程的 -short 与时限一并带下去：-short 时子进程也跳过长测试，父进程到时限时子进程随之结束
+	args := []string{"-test.run", ".", "-test.count=1", "-test.v"}
+	if testing.Short() {
+		args = append(args, "-test.short")
+	}
+	ctx := t.Context()
+	if deadline, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "TMPDIR="+inner, nestedRunEnv+"=1", fakeClaudeEnv+"="+fakeClaude)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
