@@ -422,9 +422,12 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到右侧详情轨任务进度卡：%q", f.tt.Texts())
 	}
-	// 托盘内排队段与编辑段之间仅 1px Divider（考虑行内垂直留白与 DockRowHeight，上下边框距离应紧凑）。
-	if gap := editCancel.Y - (queueItem.Y + queueItem.H); gap < 0 || gap > 14 {
-		t.Errorf("托盘内排队行 %v 与编辑行 %v 间距 %.1f 异常", queueItem, editCancel, gap)
+	// 托盘内排队段与编辑段之间仅 1px Divider：两行都按 DockRowHeight 垂直居中，所以排队文字与取消按钮的中心距
+	// 恰好是一行加一条分隔线。比中心不比边框：文字框高度随字体变（英文语言环境且无用户字体配置时 17，中文环境 18～20），
+	// 比边框会因字体差半像素而误报。
+	queueMid, editMid := queueItem.Y+queueItem.H/2, editCancel.Y+editCancel.H/2
+	if d, want := editMid-queueMid, widget.DockRowHeight+1; math.Abs(float64(d-want)) > 0.5 {
+		t.Errorf("托盘内排队行 %v 与编辑行 %v 中心距 %.1f，应为一行加分隔线 %.1f", queueItem, editCancel, d, want)
 	}
 	// 流尾状态行位于托盘顶边之上且不遮挡排队条。
 	if statusRow.Y+statusRow.H > queueHeader.Y {
