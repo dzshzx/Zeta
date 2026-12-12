@@ -427,9 +427,13 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 		c.handedAway(e.Reason == host.ReasonReleased)
 		return
 	}
-	wasBusy := c.busy
+	wasBusy, ultracodeOn := c.busy, c.ultracode.on
 	c.recallAllUnopened()
 	c.endTurnState()
+	if e.Code == host.ExitDisconnected && c.session != "" {
+		// 进程可能还活着：Ultracode 先照旧显示，清扫时核对（recheckUltracode）
+		c.ultracode.on = ultracodeOn
+	}
 	if wasBusy || e.Code != 0 {
 		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.def().DisplayName()), true)
 	}
@@ -465,7 +469,12 @@ func startFailedNotice(err error, cwd, tool string) locales.Msg {
 // handedAway：会话到了别处（终端里接回去了，或要起进程时它正被别处占着）。没送到的消息放回输入框，输入栏锁住，
 // 等客户端经交接把会话接过来（conv.handoff，见 handOff）。
 func (c *Conversation) handedAway(released bool) {
+	ultracode := c.ultracode
 	c.endTurnState()
+	if !released && ultracode.picked != nil {
+		// 没起成进程，用户选的还没用上：留着，接管后起进程时下发
+		c.ultracode = ultracode
+	}
 	for _, m := range c.unsent {
 		if m.item != nil {
 			c.r.Remove(m.item)

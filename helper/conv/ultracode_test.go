@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // ultracodeRequests 是写进 l 的各次 apply_flag_settings 里 ultracode 的值（不带这一项的不算）。
@@ -175,20 +176,32 @@ func TestUltracodeReportedFlagChange(t *testing.T) {
 	wantUltracode(t, h, true, true)
 }
 
-// 分支出的新对话沿用原对话的，起它自己的进程时下发。
+// 分支出的新对话沿用原对话的，起它自己的进程时下发；明确选的关也带过去（设置文件里可能默认开着），/effort 改过的照改后的。
 func TestUltracodeCarriedIntoFork(t *testing.T) {
-	h, c, l := startedChat(t, "一")
-	h.feed(c, l, answerLines("m1", "好的")...)
-	h.feed(c, l, resultOK)
-	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
-	b := h.forkFrom(h.item(1, "answer", "好的")["id"])
-	if !b.ultracode.on {
-		t.Fatalf("分支没沿用 Ultracode：%+v", b.ultracode)
-	}
-	n := len(h.starts)
-	h.call(1, "conv.prepare", map[string]any{"conv": "b"})
-	if got := ultracodeRequests(h.link(n)); !slices.Equal(got, []bool{true}) {
-		t.Fatalf("分支的进程应下发打开：%v", got)
+	const on, off = `{"ultracode":true,"ultracodeAvailable":true}`, `{"ultracode":false,"ultracodeAvailable":true}`
+	for name, tc := range map[string]struct {
+		pick     bool
+		reported string // 选完后 get_settings 报的
+		want     bool
+	}{
+		"开着":          {true, on, true},
+		"选了关":         {false, off, false},
+		"选了开又用命令关掉":   {true, off, false},
+		"选了开但这个模型用不了": {true, `{"ultracode":false,"ultracodeAvailable":false}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, c, l := startedChat(t, "一")
+			h.feed(c, l, answerLines("m1", "好的")...)
+			h.feed(c, l, resultOK)
+			h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": tc.pick})
+			answerSettings(h, c, l, tc.reported)
+			h.forkFrom(h.item(1, "answer", "好的")["id"])
+			n := len(h.starts)
+			h.call(1, "conv.prepare", map[string]any{"conv": "b"})
+			if got := ultracodeRequests(h.link(n)); !slices.Equal(got, []bool{tc.want}) {
+				t.Fatalf("分支的进程应下发 %v：%v", tc.want, got)
+			}
+		})
 	}
 }
 
@@ -308,4 +321,126 @@ func TestUltracodeKeptUntilSessionStarts(t *testing.T) {
 			t.Fatalf("起会话的进程应照选的 %v 下发：%v", on, got)
 		}
 	}
+}
+
+// 会话还没开始时，进程报来的不改用户选的：选了开、这个模型用不了（报来关），收掉再起的进程仍照选的下发。
+func TestUltracodeReportKeepsPick(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	c := h.conv(1, "a")
+	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
+	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
+	answerSettings(h, c, h.link(0), `{"ultracode":false,"ultracodeAvailable":false}`)
+	wantUltracode(t, h, false, false)
+	h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "reviewer"})
+	h.settle(c)
+	if !c.ultracode.on {
+		t.Fatal("进程收掉后应显示用户选的")
+	}
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	if got := ultracodeRequests(h.link(1)); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("应照用户选的下发：%v", got)
+	}
+}
+
+// 下发失败的那次当没选过；失败前又选过的照最后选的。
+func TestUltracodeFailedPickForgotten(t *testing.T) {
+	for name, tc := range map[string]struct{ picks, want []bool }{
+		"只选过一次":  {[]bool{true}, nil},
+		"失败前又选过": {[]bool{true, false}, []bool{false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+			c := h.conv(1, "a")
+			h.call(1, "conv.prepare", map[string]any{"conv": "a"})
+			var first string
+			for i, on := range tc.picks {
+				h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": on})
+				if i == 0 {
+					_, first = lastRequest(t, h.link(0), "apply_flag_settings")
+				}
+			}
+			h.respond(c, h.link(0), first, "", "策略不允许")
+			h.link(0).emit(host.Exit{})
+			h.settle(c)
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+			if got := ultracodeRequests(h.link(1)); !slices.Equal(got, tc.want) {
+				t.Fatalf("再起的进程应下发 %v：%v", tc.want, got)
+			}
+		})
+	}
+}
+
+// 重连补回选择时进程已起、设置还没报来：记着的关要下发，不能当成已经关着；已经照着选过的不重发。
+func TestUltracodeChoiceRestoredBeforeReport(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
+	c := h.conv(1, "a")
+	for range 2 {
+		_, _ = c.Call(func() (any, error) { off := false; c.restoreChoices(Choices{Ultracode: &off}); return nil, nil })
+	}
+	if got := ultracodeRequests(h.link(0)); !slices.Equal(got, []bool{false}) {
+		t.Fatalf("记着的关应下发一次：%v", got)
+	}
+}
+
+// 发消息时才发现会话被别处占着，没起成进程：用户选的留着，接管后重发时下发。
+func TestUltracodeKeptWhenHeldElsewhere(t *testing.T) {
+	h, c, l := startedChat(t, "一")
+	h.m.deps.Coord.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
+	h.feed(c, l, resultOK)
+	l.emit(host.Exit{})
+	h.settle(c)
+	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	h.link(1).emit(host.Exit{Reason: host.ReasonHeldElsewhere})
+	waitFor(t, "发现被占着后锁上", func() bool { return h.state(1, "blocked") == true })
+	wantUltracode(t, h, true, true)
+	h.call(1, "conv.handoff", map[string]any{"conv": "a"})
+	h.settle(c)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	if got := ultracodeRequests(h.link(2)); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("接管后应照选的下发：%v", got)
+	}
+}
+
+// 进程里开着，会话被终端接走：进程已结束，跟着关，接管回来也不补开。
+func TestUltracodeEndsWhenReleasedToTerminal(t *testing.T) {
+	h, c, l := startedChat(t, "一")
+	h.feed(c, l, resultOK)
+	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
+	l.emit(host.Exit{Reason: host.ReasonReleased})
+	waitFor(t, "锁上", func() bool { return h.state(1, "blocked") == true })
+	wantUltracode(t, h, false, true)
+}
+
+// 没接着进程时显示的开着，清扫时向托管层核对：进程还在照旧显示，没了就关；用户选的不动。
+func TestUltracodeRecheckedWithoutProcess(t *testing.T) {
+	h := newHarness(t)
+	running := true
+	h.m.deps.Host.Running = func(string) (host.Meta, bool) { return host.Meta{Ultracode: true}, running }
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
+	c := h.conv(1, "a")
+	sweep := func() { h.m.sweep(); h.settle(c) }
+	sweep()
+	wantUltracode(t, h, true, true)
+	running = false
+	sweep()
+	wantUltracode(t, h, false, true)
+	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
+	sweep()
+	wantUltracode(t, h, true, true)
+
+	// 到托管进程的连接意外断开时进程可能还活着：先照旧显示，由清扫核对
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	running = true
+	h.link(0).emit(host.Exit{Code: host.ExitDisconnected})
+	h.settle(c)
+	sweep()
+	wantUltracode(t, h, true, true)
+	running = false
+	sweep()
+	wantUltracode(t, h, false, true)
 }
