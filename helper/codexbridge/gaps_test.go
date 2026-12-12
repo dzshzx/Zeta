@@ -379,7 +379,7 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 	}
 	h.b.RunOnLoop(func() {
 		if len(h.b.activeTasks) != 0 {
-			t.Fatalf("/clear 后 activeTasks 应清空，实得 %+v", h.b.activeTasks)
+			t.Errorf("/clear 后 activeTasks 应清空，实得 %+v", h.b.activeTasks)
 		}
 	})
 }

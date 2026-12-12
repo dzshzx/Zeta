@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -135,7 +136,7 @@ func TestSystemEvents21337(t *testing.T) {
 	}
 	if _, err := c.Call(func() (any, error) {
 		if c.fastModeState != "on" {
-			t.Fatalf("apply_flag_settings 未同步 fastMode：%q", c.fastModeState)
+			return nil, fmt.Errorf("apply_flag_settings 未同步 fastMode：%q", c.fastModeState)
 		}
 		return nil, nil
 	}); err != nil {
@@ -214,7 +215,7 @@ func TestPendingElicitationReconcileAndFastMode(t *testing.T) {
 	}
 	if _, err := c.Call(func() (any, error) {
 		if c.fastModeState != "off" || c.fastModeDisabledReason != "sdk_opt_in_required" {
-			t.Fatalf("fast_mode 状态未解析：%q %q", c.fastModeState, c.fastModeDisabledReason)
+			return nil, fmt.Errorf("fast_mode 状态未解析：%q %q", c.fastModeState, c.fastModeDisabledReason)
 		}
 		return nil, nil
 	}); err != nil {
@@ -225,7 +226,7 @@ func TestPendingElicitationReconcileAndFastMode(t *testing.T) {
 	h.feed(c, l, `{"type":"result","subtype":"success","fast_mode_state":"cooldown"}`)
 	if _, err := c.Call(func() (any, error) {
 		if c.fastModeState != "cooldown" {
-			t.Fatalf("result 未更新 fast_mode_state：%q", c.fastModeState)
+			return nil, fmt.Errorf("result 未更新 fast_mode_state：%q", c.fastModeState)
 		}
 		return nil, nil
 	}); err != nil {

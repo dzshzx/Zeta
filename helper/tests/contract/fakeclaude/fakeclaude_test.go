@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
@@ -730,7 +731,7 @@ func TestFakeMatchesRealClaudeCode(t *testing.T) {
 		run(&results[i].faked, &homes[i*2+1], tc, true)
 	}
 	wg.Wait()
-	t.Cleanup(func() { harness.CleanupDirProcesses(t, homes...) })
+	t.Cleanup(func() { proctest.KillUsing(t, homes...) })
 	if t.Failed() {
 		return
 	}

@@ -56,6 +56,24 @@ func until(t *testing.T, c *Core, changed chan struct{}, ok func() bool) {
 	}
 }
 
+// settle 等到此前排进核心的事都处理完、该发的「有变化了」也发了。核心按批处理、整批做完才通知，
+// 所以读两次：第一次可能与前面的事同一批，第二次必在下一批。读不算变化，自己不会引出通知。
+func settle(t *testing.T, c *Core) {
+	t.Helper()
+	for range 2 {
+		_ = call[Prompts](t, c, "prompts", nil)
+	}
+}
+
+// drainChanged 等核心安静下来，取走已有的「有变化了」。
+func drainChanged(t *testing.T, c *Core, changed <-chan struct{}) {
+	t.Helper()
+	settle(t, c)
+	for len(changed) > 0 {
+		<-changed
+	}
+}
+
 func call[T any](t *testing.T, c *Core, method string, params any) T {
 	t.Helper()
 	raw, _ := json.Marshal(params)

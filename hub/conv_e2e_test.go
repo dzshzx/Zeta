@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -34,11 +33,6 @@ import (
 // 起按剧本回话的假 Claude（tools/fake-claude，放成 ~/.local/bin/claude）。走一遍：新对话、流式回答、工具确认、
 // 回答中排队再插话、停止、断线重连后重新打开。设了 ZETA_RECORD_DIR 时把各段收到的推送写成 hubtest/recorded 的样子。
 func TestConversationThroughCore(t *testing.T) {
-	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Fatalf("假 Claude 要 %s：%v", tool, err)
-		}
-	}
 	e := newE2E(t, `{"title":"假 Claude 起的标题","steps":[{"thinking":"想一想"},{"text":"你好，我是按剧本回话的假 Claude","chunk":4,"delay":5}]}
 {"steps":[{"tool":"Bash","input":{"command":"ls","description":"列出文件"},"result":"a.txt","ask":true},{"text":"有一个 a.txt"}]}
 {"steps":[{"text":"慢慢说","chunk":2,"delay":200},{"pause":20000}]}
@@ -171,21 +165,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 	program := hubtest.LoadProgram(t, hostlink.ZetaHelper)
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
-	fake, err := os.ReadFile("../tools/fake-claude/fake-claude.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := filepath.Join(server.Home, ".local/bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// 登录 shell 的 PATH 补上了 ~/.local/bin，host-run 起的 claude 就是它；剧本放在它旁边（fake-claude 默认在自己的目录里找）
-	if err := os.WriteFile(filepath.Join(bin, "claude"), fake, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "scenario.jsonl"), []byte(scenario), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	hubtest.InstallFakeClaude(t, "../tools/fake-claude/fake-claude.sh", server.Home, scenario)
 	x := sshlink.Host{ID: "r-e2e", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
 		DefaultCwd: server.Home, Via: sshlink.ViaDirect, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	s, err := settings.Load(t.TempDir())

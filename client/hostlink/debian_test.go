@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,6 +72,20 @@ func waitFileLines(t *testing.T, path string, want int) []string {
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
+}
+
+// waitPIDs 等 path 里写下 want 个各不相同的进程号。
+func waitPIDs(t *testing.T, path string, want int) []int {
+	t.Helper()
+	var pids []int
+	for _, s := range waitFileLines(t, path, want) {
+		pid, err := strconv.Atoi(s)
+		if err != nil || slices.Contains(pids, pid) {
+			t.Fatalf("进程号 %q 不对或重复（已有 %v）", s, pids)
+		}
+		pids = append(pids, pid)
+	}
+	return pids
 }
 
 func nonEmptyLines(s string) []string {
@@ -222,11 +237,10 @@ func TestDebianKillSubtreeKillsAllDescendantsAndTrappedSIGTERM(t *testing.T) {
 (
   (
     trap '' TERM
-    echo $$ >> ` + Quote(pidFile) + `
+    echo $BASHPID >> ` + Quote(pidFile) + `
     while true; do sleep 30; done
   ) &
-  echo $! >/dev/null
-  echo $$ >> ` + Quote(pidFile) + `
+  echo $BASHPID >> ` + Quote(pidFile) + `
   wait
 ) &
 echo $$ >> ` + Quote(pidFile) + `
@@ -243,15 +257,7 @@ wait
 	if err != nil || strings.TrimSpace(line) != "ready" {
 		t.Fatalf("expected ready, got %q err=%v", line, err)
 	}
-	rawPIDs := waitFileLines(t, pidFile, 3)
-	var pids []int
-	for _, s := range rawPIDs {
-		pid, err := strconv.Atoi(s)
-		if err != nil {
-			t.Fatalf("bad pid %q: %v", s, err)
-		}
-		pids = append(pids, pid)
-	}
+	pids := waitPIDs(t, pidFile, 3)
 
 	p.Close()
 	_ = p.Wait()
@@ -276,25 +282,22 @@ func TestDebianRunTimeoutKillsSubtreeAndLeavesNoOrphans(t *testing.T) {
 	cmd := `
 (
   trap '' TERM
-  echo $$ >> ` + Quote(pidFile) + `
+  echo $BASHPID >> ` + Quote(pidFile) + `
   while true; do sleep 30; done
 ) &
 echo $$ >> ` + Quote(pidFile) + `
 wait
 `
-	r, err := f.env.Run(cmd, nil, 300*time.Millisecond, true)
+	// 时限留够让两个进程都起来写下进程号，不然到点时没有子树可回收
+	r, err := f.env.Run(cmd, nil, time.Second, true)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if !r.TimedOut {
 		t.Fatalf("expected TimedOut=true, got %+v", r)
 	}
-	if data, err := os.ReadFile(pidFile); err == nil {
-		for _, s := range nonEmptyLines(string(data)) {
-			if pid, err := strconv.Atoi(s); err == nil {
-				waitPIDDead(t, pid)
-			}
-		}
+	for _, pid := range waitPIDs(t, pidFile, 2) {
+		waitPIDDead(t, pid)
 	}
 }
 

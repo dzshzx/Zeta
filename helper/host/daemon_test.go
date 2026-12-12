@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -456,6 +457,46 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 	_ = mgr.Stop("snap1", true)
 }
 
+// 闲置只数没有接入方、也没在忙的周期，数满 idle-minutes 才退出；中途有动静就重新数，idle-minutes 为 0 时从不退出。
+func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
+	const turnStart, turnEnd = `{"type":"system","subtype":"init","session_id":"s1"}`, `{"type":"result","subtype":"success","session_id":"s1"}`
+	synctest.Test(t, func(t *testing.T) {
+		home := t.TempDir()
+		idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
+		writeFile(t, idleFile, "0\n", 0o644)
+		d := &daemon{home: home, name: testName, tracker: NewTracker("s1"), doneCh: make(chan struct{}), idleStep: time.Minute, unopenedIdle: time.Minute}
+		d.stopOnce.Do(func() {}) // 这里只看它决定停的时刻，不走结束进程的步骤
+		stopped := false
+		go func() { d.idleLoop(); stopped = true }()
+		set := func(f func()) { d.mu.Lock(); f(); d.mu.Unlock() }
+		alive := func(what string, after time.Duration) {
+			t.Helper()
+			time.Sleep(after)
+			synctest.Wait()
+			if stopped {
+				t.Fatalf("%s时不该退出", what)
+			}
+		}
+		alive("idle-minutes 为 0", time.Hour+time.Second) // 错开半拍，之后每分钟恰好过一拍
+		writeFile(t, idleFile, "2\n", 0o644)
+		set(func() { d.attachers = 1 })
+		alive("有接入方", time.Hour)
+		set(func() { d.attachers = 0; d.tracker.Observe([]byte(turnStart)) })
+		alive("正在回答", time.Hour)
+		set(func() { d.tracker.Observe([]byte(turnEnd)) })
+		alive("只闲了一拍", time.Minute)
+		set(func() { d.attachers = 1 })
+		alive("又有人接入", time.Minute)
+		set(func() { d.attachers = 0 })
+		alive("重新只闲了一拍", time.Minute)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if !stopped {
+			t.Fatal("闲满两拍没退出")
+		}
+	})
+}
+
 func TestDaemonIdleExit(t *testing.T) {
 	mgr, home := setupDaemonTest(t, true)
 	t.Setenv("ZETA_IDLE_STEP", "0.05")
@@ -469,22 +510,12 @@ func TestDaemonIdleExit(t *testing.T) {
 	_ = waitEvent(t, s.Events()) // Attached
 	_ = waitEvent(t, s.Events()) // hello
 
-	// 仍在 attach 时即使超过 2 个周期也不退出
-	time.Sleep(180 * time.Millisecond)
-	if _, err := mgr.Snapshot("idle1"); err != nil {
-		t.Fatalf("attach 期间不应闲置退出: %v", err)
-	}
-
-	// 进入 busy 状态后断开 attach，也不应闲置退出
+	// 先进入 busy 状态再断开 attach（接入中、忙着时不退出见 TestIdleLoopCountsOnlyQuietTicks）
 	s.Send([]byte(`{"cmd":"emit_state"}`))
 	for i := 0; i < 6; i++ {
 		_ = waitEvent(t, s.Events())
 	}
 	s.Leave()
-	time.Sleep(180 * time.Millisecond)
-	if _, err := mgr.Snapshot("idle1"); err != nil {
-		t.Fatalf("busy 期间不应闲置退出: %v", err)
-	}
 
 	// 结束这一轮后断开，应在闲置超时后自动退出并清理目录
 	s2, err := mgr.Attach("idle1", 8)
@@ -793,11 +824,6 @@ func TestDaemonUnopenedIdleLimitAndZeroIdleMinutes(t *testing.T) {
 
 	// idle-minutes=0 表示禁用空闲回收：即使未建会话且已越过 unopenedIdle，也必须保持存活。
 	s.Leave()
-	select {
-	case <-runDone:
-		t.Fatalf("idle-minutes=0 时不应自动退出（退出码 %d）", *exitCode)
-	case <-time.After(60 * time.Millisecond):
-	}
 	if _, err := mgr.Snapshot("unopened0"); err != nil {
 		t.Fatalf("idle-minutes=0 下守护进程应仍在运行: %v", err)
 	}

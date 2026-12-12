@@ -324,14 +324,7 @@ func terminalClaude(t *testing.T, home, session string) (int, <-chan struct{}) {
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(ready); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("终端里的进程没起来")
-		}
-	}
+	waitUntil(t, 10*time.Second, "终端里的进程起来", func() bool { _, err := os.Stat(ready); return err == nil })
 	pid := cmd.Process.Pid
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {

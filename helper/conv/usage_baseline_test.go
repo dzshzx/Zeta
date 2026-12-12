@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -99,19 +98,7 @@ func TestReopenedConversationContinuesTheRunningProcess(t *testing.T) {
 	}
 	h.history = HistoryResult{}
 	h.m.Adopt([]Hosted{{Key: "run", Session: "s1", Cwd: "/w", Lines: 2, Busy: true}})
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		h.mu.Lock()
-		n := len(h.attaches)
-		h.mu.Unlock()
-		if n == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("没有接回后台进程")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitAttachCount(t, h, 1)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	l := linkOf(t, h, "run")

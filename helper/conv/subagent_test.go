@@ -173,6 +173,18 @@ func coreSubagentItems(c *Conversation, toolUse string) []any {
 	return out
 }
 
+// waitSubagentStopped 等子代理 toolUseID 停读：既没有在读，也没有排着的下一次。
+func waitSubagentStopped(t *testing.T, c *Conversation, toolUseID, what string) {
+	t.Helper()
+	waitFor(t, what, func() bool {
+		v, _ := c.Call(func() (any, error) {
+			l := c.subagents.resolveLog(toolUseID)
+			return l != nil && !l.reading && l.timer == nil, nil
+		})
+		return v == true
+	})
+}
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -347,11 +359,7 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 	mu.Lock()
 	idle = subagentSettleMs
 	mu.Unlock()
-	waitFor(t, "记录停下后不再读", func() bool {
-		n := fake.count()
-		time.Sleep(50 * time.Millisecond)
-		return fake.count() == n
-	})
+	waitSubagentStopped(t, c, "toolu_1", "记录停下后不再读")
 }
 
 // 做完的子代理被 SendMessage 续派：Claude Code 对同一个任务再发一次 task_started（带的是那次 SendMessage 调用，
@@ -432,11 +440,7 @@ func TestSubagentMissingAndFailure(t *testing.T) {
 	})
 	// 不在跑又没找到：不再读
 	h.feed(c, h.link(0), resultOK)
-	waitFor(t, "没找到又不在跑时停下", func() bool {
-		n := fake.count()
-		time.Sleep(50 * time.Millisecond)
-		return fake.count() == n
-	})
+	waitSubagentStopped(t, c, "toolu_1", "没找到又不在跑时停下")
 }
 
 func TestSubagentUnwatchAndRelease(t *testing.T) {
@@ -460,11 +464,7 @@ func TestSubagentUnwatchAndRelease(t *testing.T) {
 	h.call(2, "conv.close", map[string]any{"conv": "b"})
 	a, b := len(h.subagentPushes(1, "toolu_1")), len(h.subagentPushes(2, "toolu_1"))
 	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}`)
-	waitFor(t, "没人看时不读", func() bool {
-		n := fake.count()
-		time.Sleep(50 * time.Millisecond)
-		return fake.count() == n
-	})
+	waitSubagentStopped(t, c, "toolu_1", "没人看时不读")
 	if len(h.subagentPushes(1, "toolu_1")) != a || len(h.subagentPushes(2, "toolu_1")) != b {
 		t.Fatal("停止看以后还在推")
 	}

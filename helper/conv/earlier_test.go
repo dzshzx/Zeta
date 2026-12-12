@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestEarlierPage(t *testing.T) {
@@ -89,14 +88,7 @@ func TestEarlierStaleAndRest(t *testing.T) {
 
 func waitLoaded(t *testing.T, h *harness, c *Conversation) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for h.state(1, "loading_history") != false {
-		if time.Now().After(deadline) {
-			t.Fatal("历史没载完")
-		}
-		h.settle(c)
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitFor(t, "历史载完", func() bool { h.settle(c); return h.state(1, "loading_history") == false })
 }
 
 // 剪的期间读出来的更早一页等剪完再接上：接在剪完以后的列表前面。
@@ -133,10 +125,14 @@ func TestEarlierWaitsForRewind(t *testing.T) {
 		_, err := h.m.Request(1, "conv.earlier", []byte(`{"conv":"a"}`))
 		done <- err
 	}()
+	waitFor(t, "更早一页读完、等剪完再接", func() bool {
+		v, _ := c.Call(func() (any, error) { return c.deferredEarlier != nil, nil })
+		return v == true
+	})
 	select {
 	case err := <-done:
 		t.Fatalf("剪完之前就接上了：%v", err)
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	h.respond(c, l, id, `{"rewound":true}`, "")
 	if err := <-done; err != nil {

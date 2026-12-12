@@ -395,23 +395,15 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	dc.pull(t, c)
 
 	// 退后台（无 watching）
-	drainChanged := func() {
-		// reading("prompts") 在下一批 loop 跑，确保上一批的 maybeNotifyChanged 已执行完再清通道。
-		_ = call[Prompts](t, c, "prompts", nil)
-		for len(changed) > 0 {
-			<-changed
-		}
-	}
 	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": false})
-	drainChanged()
+	drainChanged(t, c, changed)
 
 	// 推送流式文本追加 + last_activity：不应触发 changed 唤醒
 	for i := range 3 {
 		l.Push(fmt.Sprintf(`{"type":"conv.state","conv":"w1","last_activity":%d}`, 1700000010000+i*1000))
 		l.Push(fmt.Sprintf(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"+%d"}}`, i))
 	}
-	// 使用 reading 方法同步消化队列（reading 是 quiet，不触发 changed）
-	_ = call[Prompts](t, c, "prompts", nil)
+	settle(t, c)
 	select {
 	case <-changed:
 		t.Fatal("退后台且 watching=false 时，纯流式 conv.items 不应唤醒 changed")
@@ -420,7 +412,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 
 	// 等待确认到达（prompts 从 0 -> 1）：必须立即唤醒 changed
 	l.Push(`{"type":"conv.state","conv":"w1","prompts":[{"request_id":"req1","kind":"permission","tool_name":"Bash"}]}`)
-	_ = call[Prompts](t, c, "prompts", nil)
+	settle(t, c)
 	select {
 	case <-changed:
 	case <-time.After(2 * time.Second):
@@ -435,9 +427,9 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	}
 
 	// 退后台期间切换工具步骤（itemsStructRev）或 status 变化（stateUrgentRev）必须立即唤醒 changed
-	drainChanged()
+	drainChanged(t, c, changed)
 	l.Push(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[{"kind":"work","id":"w:t1","steps":[{"kind":"tool","id":"t1","name":"Bash","status":"running"}]}]}`)
-	_ = call[Prompts](t, c, "prompts", nil)
+	settle(t, c)
 	select {
 	case <-changed:
 	case <-time.After(2 * time.Second):
@@ -445,9 +437,9 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	}
 	dc.pull(t, c)
 
-	drainChanged()
+	drainChanged(t, c, changed)
 	l.Push(`{"type":"conv.state","conv":"w1","status":"正在压缩"}`)
-	_ = call[Prompts](t, c, "prompts", nil)
+	settle(t, c)
 	select {
 	case <-changed:
 	case <-time.After(2 * time.Second):
@@ -456,9 +448,9 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	dc.pull(t, c)
 
 	// 再推流式被抑制，切回前台（away=false）后立即唤醒并一次性同步最新状态
-	drainChanged()
+	drainChanged(t, c, changed)
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"尾"}}`)
-	_ = call[Prompts](t, c, "prompts", nil)
+	settle(t, c)
 	select {
 	case <-changed:
 		t.Fatal("退后台流式追加不应唤醒 changed")
@@ -477,9 +469,9 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 
 	// away{away:true, watching:true} 时退后台不抑制 changed
 	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": true})
-	drainChanged()
+	drainChanged(t, c, changed)
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"!"}}`)
-	_ = call[Prompts](t, c, "prompts", nil)
+	settle(t, c)
 	select {
 	case <-changed:
 	case <-time.After(2 * time.Second):

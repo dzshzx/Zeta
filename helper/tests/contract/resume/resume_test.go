@@ -2,7 +2,6 @@ package resume
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,18 +45,8 @@ func (f *fixture) lastRequest() (string, string) {
 }
 
 func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
-	if !harness.IsMessagesRequest(r) {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	body, ok := harness.ParseObj(string(raw))
+	body, ok := harness.ReadMessagesRequest(w, r)
 	if !ok {
-		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	model := harness.Str(body, "model")

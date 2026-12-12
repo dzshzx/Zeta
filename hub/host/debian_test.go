@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/debiantest"
@@ -350,10 +351,11 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 // Retain / DropAll 通过内部串行后台回收器异步关闭 ControlMaster，不阻塞调用方；
 // 同 target 快速断连再连时，尚未开始的旧回收按代次跳过，已在途的旧回收与新连接串行互斥不误杀新主连接。
 func TestDevicesSerialMasterRecyclerGenerationAndClose(t *testing.T) {
-	f := newFakeDebianHost(t)
-	devices := &Devices{}
-	devices.SetLocal(f.env)
-	devices.SetTimeZone("Asia/Shanghai")
+	synctest.Test(t, testSerialMasterRecycler)
+}
+
+func testSerialMasterRecycler(t *testing.T) {
+	devices := &Devices{Local: &hostlink.DebianEnv{}}
 	t.Cleanup(devices.Close)
 
 	entered := make(chan []string, 4)
@@ -387,10 +389,11 @@ func TestDevicesSerialMasterRecyclerGenerationAndClose(t *testing.T) {
 		devices.beginDebianUse("slow-box")
 		close(reused)
 	}()
+	synctest.Wait() // 它已经跑到等在途关闭那一步
 	select {
 	case <-reused:
 		t.Fatal("beginDebianUse(slow-box) should wait for in-flight CloseMasters")
-	case <-time.After(30 * time.Millisecond):
+	default:
 	}
 
 	// 放行在途关闭：slow-box 的重连立即解除阻塞，且排在后面的 reconnect-box 因代次已推进被跳过

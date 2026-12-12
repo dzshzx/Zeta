@@ -2,11 +2,11 @@ package conv
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -269,13 +269,7 @@ func (h *harness) codeChangesAsync(target any) <-chan any {
 // waitRequest 等 l 里出现第 n 个 subtype 控制请求，返回它的 request 一项和请求号。
 func waitRequest(t *testing.T, l *fakeLink, subtype string, n int) (map[string]any, string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(l.lines("control_request/"+subtype)) < n {
-		if time.Now().After(deadline) {
-			t.Fatalf("没等到第 %d 个 %s", n, subtype)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitFor(t, fmt.Sprintf("第 %d 个 %s", n, subtype), func() bool { return len(l.lines("control_request/"+subtype)) >= n })
 	return lastRequest(t, l, subtype)
 }
 

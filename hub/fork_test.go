@@ -131,17 +131,9 @@ func (fx *gatedForkFixture) armFork(err error) (entered, release chan struct{}) 
 	return entered, release
 }
 
-func waitCloseCall(l *hubtest.ChatLink) []string {
-	var methods []string
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		methods = append(methods, l.Methods()...)
-		if slices.Contains(methods, "conv.close") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	return methods
+func waitCloseCall(t *testing.T, l *hubtest.ChatLink, desc string) {
+	t.Helper()
+	waitUntil(t, 5*time.Second, desc, func() bool { return slices.Contains(l.Methods(), "conv.close") })
 }
 
 // Fork 不做抢先占位：等待远端 conv.fork 期间焦点留在原对话，成功后再切焦点并关闭原对话，失败直接留在原对话返错。
@@ -213,9 +205,7 @@ func TestForkWaitsBeforeSwitchingAndKeepsSourceOnFailure(t *testing.T) {
 			t.Fatalf("foreground after fork success = %+v, want %q", ch, res.id)
 		}
 	})
-	if m := waitCloseCall(fx.link); !slices.Contains(m, "conv.close") {
-		t.Fatalf("source conv should close on fork success, got %v", m)
-	}
+	waitCloseCall(t, fx.link, "source conv closed on fork success")
 	fx.evMu.Lock()
 	hasClosedSrc := slices.Contains(fx.sawEvents, EventConvClosed+":"+srcID)
 	fx.evMu.Unlock()
@@ -260,9 +250,7 @@ func TestForkAbortsAndClosesOrphanWhenFocusMoves(t *testing.T) {
 	if res.err == nil || res.id != "" {
 		t.Fatalf("fork after focus change should fail with empty id, got %+v", res)
 	}
-	if m := waitCloseCall(fx.link); !slices.Contains(m, "conv.close") {
-		t.Fatalf("orphan fork must be closed via conv.close, got %v", m)
-	}
+	waitCloseCall(t, fx.link, "orphan fork closed via conv.close")
 	fx.ah.do(func() {
 		if fx.ah.hub.ForegroundID() != s2ID {
 			t.Fatalf("foreground stolen: got %q want %q", fx.ah.hub.ForegroundID(), s2ID)

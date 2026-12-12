@@ -337,14 +337,7 @@ func TestAdoptSwitchesOldCodexMode(t *testing.T) {
 		Busy: true, Mode: "read-only", UserMode: "read-only"}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w", "harness": sessionproto.HarnessCodex})
 	c := h.conv(1, "a")
-	deadline := time.Now().Add(5 * time.Second)
-	for h.state(1, "process") != true {
-		if time.Now().After(deadline) {
-			t.Fatal("没接上")
-		}
-		time.Sleep(5 * time.Millisecond)
-		h.settle(c)
-	}
+	waitProcess(t, h, c)
 	mode := h.state(1, "mode").(map[string]any)
 	if mode["user"] != "full-auto" || mode["process"] != "full-auto" || mode["shown"] != "full-auto" {
 		t.Fatalf("权限模式：%v", mode)
@@ -384,14 +377,7 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 		Pending: []json.RawMessage{pending}, Tasks: 1, TaskEvents: []json.RawMessage{started}}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
-	deadline := time.Now().Add(5 * time.Second)
-	for h.state(1, "process") != true {
-		if time.Now().After(deadline) {
-			t.Fatal("没接上")
-		}
-		time.Sleep(5 * time.Millisecond)
-		h.settle(c)
-	}
+	waitProcess(t, h, c)
 	mode := h.state(1, "mode").(map[string]any)
 	if mode["user"] != "plan" || mode["process"] != "acceptEdits" || mode["shown"] != "plan" {
 		t.Fatalf("权限模式：%v", mode)

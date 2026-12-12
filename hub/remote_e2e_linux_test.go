@@ -112,7 +112,7 @@ func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 	program := hubtest.LoadProgram(t, hostlink.ZetaHelper)
 	key, keyPEM := sshtest.NewKeyPEM(t, "")
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
-	installFakeClaude(t, server.Home, scenario)
+	hubtest.InstallFakeClaude(t, "../tools/fake-claude/fake-claude.sh", server.Home, scenario)
 
 	d := &viaDebian{debiantest.New(t)}
 	d.installOpenSSH(t, sshPath, keyPEM)
@@ -146,25 +146,6 @@ func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 	e.hub.SetLocalEnv(env)
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	return e, d
-}
-
-// installFakeClaude 把按剧本回话的假 Claude 放成 home 下的 ~/.local/bin/claude，剧本放在它旁边（同 newE2E）。
-func installFakeClaude(t *testing.T, home, scenario string) {
-	t.Helper()
-	fake, err := os.ReadFile("../tools/fake-claude/fake-claude.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := filepath.Join(home, ".local/bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "claude"), fake, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "scenario.jsonl"), []byte(scenario), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // installOpenSSH 在假 Debian 里放好 ssh：私钥、配置和 known_hosts 都在它的家目录。OpenSSH 按 passwd 里的家目录展开 ~，

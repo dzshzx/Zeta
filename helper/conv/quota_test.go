@@ -30,18 +30,11 @@ func TestQuota(t *testing.T) {
 		v, err := h.m.Request(1, "conv.quota", []byte(`{"conv":"a"}`))
 		done <- result{v, err}
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(l.lines("control_request/get_usage")) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("没发 get_usage")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	req := l.lines("control_request/get_usage")[0]
-	if req["request"].(map[string]any)["skip_behaviors"] != true {
+	req, id := waitRequest(t, l, "get_usage", 1)
+	if req["skip_behaviors"] != true {
 		t.Fatalf("请求：%v", req)
 	}
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+req["request_id"].(string)+
+	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+id+
 		`","response":{"five_hour":{"utilization":42}}}}`)
 	r := <-done
 	b, _ := json.Marshal(r.v)
@@ -210,15 +203,8 @@ func TestQuotaNotAskedOnRelay(t *testing.T) {
 		_, err := h.m.Request(1, "conv.quota", []byte(`{"conv":"a"}`))
 		done <- err
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(l.lines("control_request/get_usage")) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("换回账号后没问额度")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	req := l.lines("control_request/get_usage")[0]
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+req["request_id"].(string)+`","response":{}}}`)
+	_, id := waitRequest(t, l, "get_usage", 1) // 换回账号后重新问额度
+	h.respond(c, l, id, `{}`, "")
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -285,13 +271,7 @@ func TestQuotaAnswersNoProcessWhenProcessEndsFirst(t *testing.T) {
 		_, err := h.m.Request(1, "conv.quota", []byte(`{"conv":"a"}`))
 		done <- err
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(l.lines("control_request/get_usage")) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("没发 get_usage")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitRequest(t, l, "get_usage", 1)
 	h.call(1, "conv.end", map[string]any{"conv": "a"})
 	select {
 	case err := <-done:

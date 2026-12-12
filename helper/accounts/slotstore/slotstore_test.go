@@ -18,6 +18,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
@@ -47,26 +48,8 @@ func spawnFakeProc(t *testing.T) fakeProc {
 	}
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), fakeProcEnv+"=1")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	buf := make([]byte, len("ready\n"))
-	if _, err := io.ReadFull(stdout, buf); err != nil || string(buf) != "ready\n" {
-		t.Fatalf("假进程未就绪：%q %v", buf, err)
-	}
-	return fakeProc{pid: cmd.Process.Pid, stdin: stdin}
+	pid, stdin := proctest.Start(t, cmd)
+	return fakeProc{pid: pid, stdin: stdin}
 }
 
 type testRig struct {
@@ -410,10 +393,21 @@ func TestGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
 		close(closeDone)
 	}()
 
+	// 闸门已经关上（新来的一律拒绝）、换号还没做完：Close 不能返回
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		_, leave, err := rig.host.Gate.Enter(ctx)
+		if errors.Is(err, accounts.ErrClosing) {
+			break
+		}
+		leave()
+		if time.Now().After(deadline) {
+			t.Fatal("Close 一直没关上闸门")
+		}
+	}
 	select {
 	case <-closeDone:
 		t.Fatal("Gate.Close 不应在换号落盘结束前返回")
-	case <-time.After(30 * time.Millisecond):
+	default:
 	}
 
 	close(release)

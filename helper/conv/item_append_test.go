@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -173,100 +175,81 @@ func TestItemAppendProtocolAndBackwardCompat(t *testing.T) {
 // TestAwayPausesLiveUsagePollAndKeepsPromptsImmediate 验证所有持有者 Away 时暂停 live_usage 轮询、
 // 切回前台恢复轮询，且等待用户确认在 Away 时依然零延迟立即推出。
 func TestAwayPausesLiveUsagePollAndKeepsPromptsImmediate(t *testing.T) {
-	liveCalls := make(chan struct{}, 8)
-	promptPushed := make(chan struct{}, 4)
-	itemPushed := make(chan struct{}, 4)
-	send := func(_ int, msg any) {
-		b, _ := json.Marshal(msg)
-		if strings.Contains(string(b), `"req-away-1"`) {
-			select {
-			case promptPushed <- struct{}{}:
-			default:
-			}
-		}
-		if strings.Contains(string(b), `"后台攒下的字"`) {
-			select {
-			case itemPushed <- struct{}{}:
-			default:
-			}
-		}
+	synctest.Test(t, testAwayLiveUsageAndPrompts)
+}
+
+func testAwayLiveUsageAndPrompts(t *testing.T) {
+	var liveCalls atomic.Int32
+	var mu sync.Mutex
+	var sent strings.Builder
+	// pushed 在不让时间走动的前提下看 text 推出去没有：等各 goroutine 都停下，延时推出的这时还没到点。
+	pushed := func(text string) bool {
+		synctest.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(sent.String(), text)
+	}
+	polled := func(d time.Duration) int32 {
+		synctest.Wait()
+		before := liveCalls.Load()
+		time.Sleep(d)
+		synctest.Wait()
+		return liveCalls.Load() - before
 	}
 	deps := Deps{
-		Poll: PollConfig{LiveUsage: 30 * time.Millisecond},
+		Poll: PollConfig{LiveUsage: time.Minute},
 		Harnesses: map[string]*Harness{
-			"agy": {
-				LiveUsage: func(string) *usage.ExternalUsage {
-					select {
-					case liveCalls <- struct{}{}:
-					default:
-					}
-					return nil
-				},
-			},
+			"agy": {LiveUsage: func(string) *usage.ExternalUsage { liveCalls.Add(1); return nil }},
 		},
 	}
-	c := New("c-away", Spec{Cwd: "/w", Harness: "agy", Session: "s1"}, deps, send)
+	c := New("c-away", Spec{Cwd: "/w", Harness: "agy", Session: "s1"}, deps, func(_ int, msg any) {
+		b, _ := json.Marshal(msg)
+		mu.Lock()
+		defer mu.Unlock()
+		sent.Write(b)
+	})
 	defer c.close()
+	setAway := func(away bool) {
+		c.do(func() { _, _ = handlers["conv.options"](c, 1, request{Options: &Options{Away: away}}) })
+	}
 
 	if err := c.Hold(1, "w1", Options{Away: false}); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = c.Call(func() (any, error) {
+	c.do(func() {
 		c.busy = true
 		c.syncLiveUsagePoll()
-		return nil, nil
 	})
-
-	// 前台时 live_usage 轮询正常触发
-	select {
-	case <-liveCalls:
-	case <-time.After(time.Second):
-		t.Fatal("前台未触发 live_usage 轮询")
+	if n := polled(time.Hour); n < 2 {
+		t.Fatalf("前台一小时只轮询了 %d 次 live_usage", n)
 	}
 
-	// 切换为 Away=true：轮询停止
-	_, _ = c.Call(func() (any, error) {
-		opts := Options{Away: true}
-		_, err := handlers["conv.options"](c, 1, request{Options: &opts})
-		return nil, err
-	})
-	_, _ = c.Call(func() (any, error) {
-		if _, ok := c.liveUsagePollInterval(); ok {
-			t.Fatal("全部持有者 Away 时应暂停 live_usage 轮询")
-		}
-		return nil, nil
-	})
+	setAway(true)
+	if n := polled(time.Hour); n != 0 {
+		t.Fatalf("全部持有者 Away 时又轮询了 %d 次 live_usage", n)
+	}
 
-	// Away 时收到等待用户确认：必须立即 flush（不等 2 秒 awayPublishDelay）
+	// Away 时收到等待用户确认：必须立即 flush（不等 awayPublishDelay）
 	c.do(func() {
 		c.enqueuePrompt(&prompt.Prompt{RequestID: "req-away-1", Kind: prompt.KindPermission, ToolName: "Bash"})
 	})
-	select {
-	case <-promptPushed:
-	case <-time.After(500 * time.Millisecond):
+	if !pushed("req-away-1") {
 		t.Fatal("Away 时等待确认未立即推出")
 	}
 
-	// Away 时产生流式脏数据（挂在 2s awayPublishDelay 上），切回前台 Away=false 须零延迟冲刷推出并恢复 live_usage 轮询
+	// Away 时产生流式脏数据（挂在 awayPublishDelay 上），切回前台须零延迟冲刷推出并恢复 live_usage 轮询
 	c.do(func() {
 		c.r.AddUser("后台攒下的字", nil, nil, "")
 		c.changed()
 	})
-	for len(liveCalls) > 0 {
-		<-liveCalls
+	if pushed("后台攒下的字") {
+		t.Fatal("Away 时条目应攒着，不该立即推出")
 	}
-	c.do(func() {
-		opts := Options{Away: false}
-		_, _ = handlers["conv.options"](c, 1, request{Options: &opts})
-	})
-	select {
-	case <-itemPushed:
-	case <-time.After(500 * time.Millisecond):
+	setAway(false)
+	if !pushed("后台攒下的字") {
 		t.Fatal("切回前台后未立即冲刷后台攒下的脏条目")
 	}
-	select {
-	case <-liveCalls:
-	case <-time.After(time.Second):
-		t.Fatal("切回前台后未恢复 live_usage 轮询")
+	if n := polled(time.Hour); n < 2 {
+		t.Fatalf("切回前台一小时只轮询了 %d 次 live_usage", n)
 	}
 }

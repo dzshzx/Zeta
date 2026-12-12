@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -23,18 +24,21 @@ func TestFlowAbortCalledOnceUnderConcurrentCancelAndTimeout(t *testing.T) {
 	}, Timeouts{
 		URLWait:  5 * time.Second,
 		CodeWait: 5 * time.Second,
-		Life:     40 * time.Millisecond,
+		Life:     time.Minute,
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	// 几个取消和 Life 到点同时发生（到点时定时器调的就是 stop）：合计只触发一次 OnAbort
+	run := f.cur
+	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Go(func() { f.Cancel() })
+		wg.Go(func() { <-start; f.Cancel() })
 	}
+	wg.Go(func() { <-start; f.stop(run) })
+	close(start)
 	wg.Wait()
-	// 等超过 Life 时限，确认定时器和并发 Cancel 合计最多触发一次 OnAbort。
-	time.Sleep(80 * time.Millisecond)
 	if got := aborts.Load(); got != 1 {
 		t.Fatalf("OnAbort called %d times, want 1", got)
 	}
@@ -118,7 +122,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 func TestFlowFinishesWhenLoginExitsOnItsOwn(t *testing.T) {
 	var p loginProbe
 	var f Flow
-	_, err := f.Start(context.Background(), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`),
+	_, err := f.Start(context.Background(), p.hooks(`printf "https://example.com/auth\n"`),
 		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -170,7 +174,7 @@ func TestFlowSubmitFinishesOnce(t *testing.T) {
 func TestFlowAbortsWhenLoginFailsOnItsOwn(t *testing.T) {
 	var p loginProbe
 	var f Flow
-	_, err := f.Start(context.Background(), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05; exit 1`),
+	_, err := f.Start(context.Background(), p.hooks(`printf "https://example.com/auth\n"; exit 1`),
 		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -191,29 +195,36 @@ func TestFlowAbortsWhenLoginFailsOnItsOwn(t *testing.T) {
 	}
 }
 
-// 登录进程收到码后先往错误输出写一行（如提示）再以 0 退出，保存比 ComplaintSettle 慢：仍答保存的账号名，不当成码没收完。
-// ComplaintSettle 留 400ms 余量给负载高时的进程退出判定，保存用时须长过它才测得出差别。
+// 登录进程收到码后先往错误输出写一行（如提示）再退出，保存比 ComplaintSettle 慢得多：仍等收尾做完、答保存的账号名，
+// 不当成码没收完。
 func TestFlowSubmitWaitsForSlowFinishAfterComplaint(t *testing.T) {
-	var p loginProbe
-	var f Flow
-	hooks := p.hooks(`printf "https://example.com/auth\n"; IFS= read -r _; echo "warning: something" >&2; exit 0`)
-	finish := hooks.Finish
-	hooks.Finish = func(ctx context.Context, name string) (string, error) {
-		time.Sleep(800 * time.Millisecond)
-		return finish(ctx, name)
-	}
-	_, err := f.Start(context.Background(), hooks,
-		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute, ComplaintSettle: 400 * time.Millisecond})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	res, err := f.Submit(context.Background(), "ok")
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	if res["name"] != "acct-b-saved" {
-		t.Fatalf("name = %q, want acct-b-saved", res["name"])
-	}
+	synctest.Test(t, func(t *testing.T) {
+		run := &loginRun{
+			timeouts:   Timeouts{}.withDefaults(),
+			complaints: make(chan string, 1),
+			done:       make(chan struct{}),
+			settled:    make(chan struct{}),
+		}
+		run.complaints <- "warning: something"
+		var f Flow
+		var res map[string]string
+		var err error
+		answered := false
+		go func() { res, err = f.waitResult(t.Context(), run); answered = true }()
+		synctest.Wait() // 已经读到那行提示，正等着看进程退不退
+		close(run.done)
+		time.Sleep(10 * run.timeouts.ComplaintSettle)
+		synctest.Wait()
+		if answered {
+			t.Fatalf("还在保存就答了：%v %v", res, err)
+		}
+		run.saved = "acct-b-saved"
+		close(run.settled)
+		synctest.Wait()
+		if !answered || err != nil || res["name"] != "acct-b-saved" {
+			t.Fatalf("answered=%v name=%q err=%v, want acct-b-saved", answered, res["name"], err)
+		}
+	})
 }
 
 // 登录进程自己完成登录但保存失败：之后贴码答保存失败的原因，不笼统说没有在等的登录。
@@ -221,7 +232,7 @@ func TestFlowLastResultKeepsFinishError(t *testing.T) {
 	var p loginProbe
 	var f Flow
 	saveErr := errors.New("存档失败")
-	hooks := p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`)
+	hooks := p.hooks(`printf "https://example.com/auth\n"`)
 	hooks.Finish = func(context.Context, string) (string, error) { return "", saveErr }
 	_, err := f.Start(context.Background(), hooks,
 		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute})
@@ -470,7 +481,7 @@ func TestFlowOnSavedReportsStartID(t *testing.T) {
 	waitUntil(t, "失败的登录中止", func() bool { return failed.aborts.Load() == 1 })
 
 	var p loginProbe
-	res, err := f.Start(WithBefore(context.Background(), func() string { return "acct-a" }), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`),
+	res, err := f.Start(WithBefore(context.Background(), func() string { return "acct-a" }), p.hooks(`printf "https://example.com/auth\n"`),
 		Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -533,7 +544,7 @@ func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	var p loginProbe
-	if _, err := f.Start(WithBefore(context.Background(), read), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`),
+	if _, err := f.Start(WithBefore(context.Background(), read), p.hooks(`printf "https://example.com/auth\n"`),
 		Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
 		t.Fatalf("second Start: %v", err)
 	}
