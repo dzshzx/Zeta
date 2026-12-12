@@ -613,6 +613,9 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 	switch {
 	case lf.StartsTurn(false):
 		c.startTurn()
+		if c.starting != nil && c.starting.matchesStartUUID(id) {
+			c.starting = nil
+		}
 		i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.matchesStartUUID(id) })
 		if i < 0 {
 			return false
@@ -626,6 +629,9 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 			c.unopened = append(c.unopened, m)
 		}
 		return true
+	case lf.State == "cancelled" && c.starting != nil && c.starting.sendUUID() == id:
+		c.withdrawStarting()
+		return true
 	case lf.State == "cancelled":
 		i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.sendUUID() == id })
 		if i < 0 {
@@ -638,12 +644,37 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 			c.recalled = merge(c.recalled, m)
 		}
 		c.clearSteeringIfDone(m.uuid)
-		if !c.turnActive && len(c.queued) == 0 && len(c.shellCommands) == 0 && c.busy {
-			c.finishShell()
-		}
+		c.endWithdrawn()
 		c.changed()
 	}
 	return false
+}
+
+// withdrawStarting：开一轮的那条还没开始就被撤回了（停止和它一起被 Claude Code 读到）。这一轮不会有 result，
+// 消息移出列表放回输入框，后面排着的也处理完就结束。
+func (c *Conversation) withdrawStarting() {
+	m := c.starting
+	c.starting = nil
+	c.r.Remove(m.item)
+	c.unopened = slices.DeleteFunc(c.unopened, func(u *outgoing) bool { return u == m })
+	c.recallOrRequeueOutgoing(m, false)
+	c.turnActive = false
+	if len(c.queued) > 0 && len(c.shellCommands) == 0 {
+		c.finishShell() // 立即插话的那条还扣着，接着发；已交出去的等它自己的 started 或 cancelled
+		return
+	}
+	c.endWithdrawn()
+}
+
+// endWithdrawn：没有开始的一轮，排队的也都撤回了，按停止结束。
+func (c *Conversation) endWithdrawn() {
+	if c.turnActive || len(c.queued) > 0 || len(c.shellCommands) > 0 || !c.busy {
+		return
+	}
+	c.interruptRequested = false
+	c.steeringUUID = ""
+	c.r.FinishTurnAt(false, c.deps.now())
+	c.endTurn(outcomeStopped)
 }
 
 func (c *Conversation) clearSteeringIfDone(id string) {
@@ -731,6 +762,7 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	if !lf.EndsTurn(notes) {
 		return false
 	}
+	c.starting = nil
 	c.dropMainPrompts()
 	c.r.FinishTurnAt(false, c.deps.now())
 	failed := e.IsError || e.Subtype != "success"

@@ -76,6 +76,7 @@ func allCases() []scenarioCase {
 		{mode: "think", scenario: []string{`{"steps":[{"thinking":"Let me think. Done thinking.","chunk":14},` + helloStep + `]}`}},
 		{mode: "error", scenario: []string{`{"steps":[{"error":"API Error: 400 fake bad request","status":400}]}`}},
 		{mode: "slow", scenario: []string{`{"steps":[{"text":"Hello from the fake API.","chunk":6,"delay":3000}]}`}},
+		{mode: "early", scenario: []string{`{"steps":[` + helloStep + `]}`}},
 		{mode: "queue", scenario: []string{`{"steps":[{"text":"Hello from the fake API.","chunk":6,"delay":3000}]}`, `{"steps":[` + helloStep + `]}`}},
 		{mode: "endslow", scenario: []string{`{"steps":[{"text":"Hello from the fake API.","chunk":6,"delay":3000}]}`}},
 		{mode: "endtool", scenario: []string{`{"steps":[{"text":"Opening it."},` + openAppStep + `},` + helloStep + `]}`}, permissionMode: "bypassPermissions"},
@@ -351,15 +352,19 @@ func (d *driver) control(req map[string]any) string {
 	return id
 }
 
-func (d *driver) user(uuid, text string) {
-	d.send(map[string]any{
+func userLine(uuid, text string) map[string]any {
+	return map[string]any{
 		"type": "user",
 		"uuid": uuid,
 		"message": map[string]any{
 			"role":    "user",
 			"content": []map[string]any{harness.TextBlock(text)},
 		},
-	})
+	}
+}
+
+func (d *driver) user(uuid, text string) {
+	d.send(userLine(uuid, text))
 }
 
 func (d *driver) answer(id string, resp map[string]any) {
@@ -533,6 +538,9 @@ func (d *driver) play() runResult {
 		return runResult{err: fmt.Errorf("30s 内没等到 stdio MCP tools/list")}
 	}
 	const firstUUID = "11111111-2222-4333-8444-555555555555"
+	if d.mode == "early" {
+		return d.playEarlyInterrupt(firstUUID)
+	}
 	d.user(firstUUID, "hi")
 
 	if err := d.runModeAction(); err != nil {
@@ -554,6 +562,26 @@ func (d *driver) play() runResult {
 	}
 	if d.mode == "text" {
 		return d.playTextControls()
+	}
+	return runResult{events: d.events, requests: d.requests}
+}
+
+// playEarlyInterrupt 把消息和停止一次写进去：Claude Code 读到停止时这一轮还没开始，只报撤回，没有 started 也没有 result。
+func (d *driver) playEarlyInterrupt(uuid string) runResult {
+	const id = "zeta-early"
+	d.requests[id] = "interrupt"
+	d.claude.SendRaw(harness.MustJSON(userLine(uuid, "hi")) + "\n" + harness.MustJSON(map[string]any{
+		"type":       "control_request",
+		"request_id": id,
+		"request":    map[string]any{"subtype": "interrupt", "cancel_queued": true, "reason": "interrupt"},
+	}))
+	if err := d.until(15*time.Second, isResponse(id)); err != nil {
+		return runResult{err: err}
+	}
+	// 撤回后不再有这一轮的输出
+	d.read(time.Second, func(map[string]any) bool { return false })
+	if d.hasEvent(isLifecycle(uuid, "started")) || d.hasEvent(isResult) || !d.hasEvent(isLifecycle(uuid, "cancelled")) {
+		return runResult{err: fmt.Errorf("消息和停止一起到时应只报撤回：%v", d.events)}
 	}
 	return runResult{events: d.events, requests: d.requests}
 }

@@ -389,6 +389,7 @@ func (c *Conversation) endTurnState() {
 		c.recallOrRequeueOutgoing(m, true)
 	}
 	c.queued = nil
+	c.starting = nil
 	clear(c.recalling)
 	c.steeringUUID = ""
 	c.busy = false

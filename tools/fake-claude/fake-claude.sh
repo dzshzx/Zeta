@@ -203,6 +203,13 @@ control() {
       # 这一轮进行中的，收尾时再答（真 Claude Code 先发 notifications/cancelled 之类，再答 interrupt）
       if [ -n "$BUSY" ] && [ -z "$INTERRUPTED" ]; then
         INTERRUPTED=${rid:-interrupt}
+      elif [ -z "$BUSY" ] && [ ${#QUEUE[@]} -gt 0 ] && [ "$(jq -r '.request.cancel_queued // false' <<<"$line")" = true ]; then
+        # 还没开始的一轮：只报撤回，不开始，也没有 result
+        local withdrawn
+        withdrawn=$(queued_json)
+        for value in "${QUEUE[@]}"; do lifecycle "$value" cancelled; done
+        QUEUE=()
+        out "$(reply "$rid" "{\"cancelled\":$withdrawn,\"still_queued\":[]}")"
       else
         out "$(reply "$rid" "{\"still_queued\":$(queued_json)}")"
       fi
@@ -756,6 +763,9 @@ fi
 
 while :; do
   if [ ${#QUEUE[@]} -gt 0 ]; then
+    # 真 Claude Code 先读完已经到了的输入再开始一轮：紧跟着消息的停止会把它撤回
+    while [ -z "$EOF" ] && read -r -t 0; do poll 1; done
+    [ ${#QUEUE[@]} -gt 0 ] || continue
     turn
   elif [ -n "$EOF" ]; then
     exit 0

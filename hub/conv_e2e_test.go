@@ -97,9 +97,9 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 	e.record("steered")
 
-	// 停止
+	// 停止：等假 Claude 开始了这一轮再停（没开始就停会直接撤回，剧本的这一行就留给了下一条）
 	e.send(t, "等一下")
-	e.until(t, "开始", func() bool { return e.state.Busy })
+	e.until(t, "开始", func() bool { return e.state.Busy && e.scenarioTurn(t) == 5 })
 	e.turns = nil
 	e.do(t, func(conv *chat.Conversation) error { return conv.Interrupt(e.ctx()) })
 	e.until(t, "停下", func() bool { return e.finished(t, chat.OutcomeStopped) })
@@ -296,6 +296,17 @@ func (e *e2e) finished(t *testing.T, outcome string) bool {
 		}
 	}
 	return false
+}
+
+// scenarioTurn 是假 Claude 取到了剧本的第几行。
+func (e *e2e) scenarioTurn(t *testing.T) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(e.server.Home, ".local/bin/scenario.jsonl.turn"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(data))) // 正在改写时读到空的，下一轮再看
+	return n
 }
 
 func (e *e2e) texts() []string {
