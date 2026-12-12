@@ -44,12 +44,12 @@ func (l Link) String() string {
 	b.WriteString(sessionproto.SessionLinkHead(l.Harness))
 	b.WriteString(session)
 	field := func(key, value string) {
-		if value = oneLine(value); value != "" {
+		if value != "" {
 			b.WriteString(" | " + key + ": " + value)
 		}
 	}
-	field("cwd", l.Cwd)
-	field("host", l.Host)
+	field("cwd", oneLine(l.Cwd))
+	field("host", oneLine(l.Host))
 	field("title", clip(oneLine(l.Title), linkTitleMax))
 	return b.String()
 }
