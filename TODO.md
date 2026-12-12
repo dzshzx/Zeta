@@ -35,6 +35,7 @@
 
 ### 跨端界面、侧栏与交互
 
+- [ ] **查清本机对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **桌面版添加账号因登录完成而结束时说明登录成功（如「已登录 X」），与手机版一致。**（起点 `windows/internal/ui/accounts/accounts.go`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
 - [ ] **开始登录还没拿到授权网址时点取消要真正取消：现在中枢不发取消，网址到了「添加账号」对话框又弹回来。**（起点 `hub/accounts/login.go`）
