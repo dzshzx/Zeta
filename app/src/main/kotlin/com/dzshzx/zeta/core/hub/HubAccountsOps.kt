@@ -215,6 +215,18 @@ internal constructor(
         submitRpc("accounts.open", targetParams(target), target)
     }
 
+    fun consumeResetCredit(backend: String, harness: String, key: String) {
+        val target = track(backend, harness)
+        submitRpc(
+            "accounts.consumeResetCredit",
+            buildJsonObject {
+                putTarget(target)
+                put("key", key)
+            },
+            target,
+        )
+    }
+
     fun refreshQuota(backend: String, harness: String, force: Boolean) {
         val target = track(backend, harness)
         paused.remove(target)

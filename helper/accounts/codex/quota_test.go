@@ -70,7 +70,7 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	for range 20 {
-		raw, email, plan, err := FormatUsageAndMetaFromRaw(acctRaw, limitsRaw)
+		raw, email, plan, err := FormatUsageAndMetaFromRaw("", acctRaw, limitsRaw)
 		if err != nil || email != "dev@example.com" || plan != "ChatGPT Pro 200" {
 			t.Fatalf("FormatUsageAndMetaFromRaw: email=%q plan=%q err=%v", email, plan, err)
 		}
@@ -107,7 +107,7 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 }
 
 func TestRateLimitsTopLevelNonDefaultDoesNotOverwriteDefaultBucket(t *testing.T) {
-	raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+	raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex_bengalfox",
 			"limitName": "GPT-5.3-Codex-Spark",
@@ -148,7 +148,7 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 
 	// 1. 初始默认桶快照
-	initUsage, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+	initUsage, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex",
 			"primary": {"usedPercent": 15, "resetsAt": 1893456000, "windowDurationMins": 300},
@@ -225,7 +225,7 @@ func TestCodexCreditsParsing(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 
 	t.Run("字符串余额四舍五入并透传 credits 单位", func(t *testing.T) {
-		raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+		raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
 			"rateLimits": {
 				"limitId": "codex",
 				"primary": {"usedPercent": 4, "windowDurationMins": 300, "resetsAt": 1796795118},
@@ -245,7 +245,7 @@ func TestCodexCreditsParsing(t *testing.T) {
 	})
 
 	t.Run("unlimited 与仅 credits 无窗口均有效", func(t *testing.T) {
-		raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+		raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
 			"rateLimits": {
 				"limitId": "codex",
 				"credits": {"hasCredits": true, "unlimited": true, "balance": null},
@@ -265,7 +265,7 @@ func TestCodexCreditsParsing(t *testing.T) {
 	})
 
 	t.Run("hasCredits 为假时显式标记未启用", func(t *testing.T) {
-		raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+		raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
 			"rateLimits": {
 				"limitId": "codex",
 				"primary": {"usedPercent": 10, "windowDurationMins": 300},
@@ -381,7 +381,7 @@ func TestUnknownPlanReplacesSavedPlan(t *testing.T) {
 		{"plus", "ChatGPT Plus", ""},
 		{"unknown", "Codex", accounts.PlanUnknown},
 	} {
-		usage, email, plan, err := FormatUsageAndMetaFromRaw(
+		usage, email, plan, err := FormatUsageAndMetaFromRaw("",
 			json.RawMessage(`{"account":{"type":"chatgpt","email":"a@example.com","planType":"`+c.raw+`"}}`),
 			json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}}}`),
 		)

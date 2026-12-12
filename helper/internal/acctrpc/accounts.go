@@ -60,8 +60,9 @@ type QuotaBackend struct {
 	LoginEnded   func() bool
 	LoginStamp   func() string
 	// LastLogin 报最近一次收尾记下了新号的登录，进额度推送（QuotaPush.Login）；可以为 nil。
-	LastLogin  func() clilogin.Saved
-	FetchUsage func(context.Context) (json.RawMessage, error)
+	ConsumeResetCredit func(context.Context, string) (string, error)
+	LastLogin          func() clilogin.Saved
+	FetchUsage         func(context.Context) (json.RawMessage, error)
 	// RefreshBalance 另问一次余额并进已存的额度（Claude 的预付余额不在 get_usage 里）；没有时不问。changed 为真时返回现在的额度。
 	RefreshBalance func(context.Context) (accounts.Snapshot, bool, error)
 }
@@ -143,6 +144,18 @@ func Handle(ctx context.Context, r Resolver, method, lang string, params json.Ra
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, errors.New("bad params: " + err.Error())
 		}
+	}
+	if method == "quota.consumeResetCredit" {
+		b := r.Quota(p.Harness)
+		if b.ConsumeResetCredit == nil || p.Key == "" || b.CurrentRelay() != "" || b.isLoginEnded() {
+			return nil, locales.Err("errNoSubscription")
+		}
+		ctx, leave, err := r.Gate.Enter(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer leave()
+		return b.ConsumeResetCredit(ctx, p.Key)
 	}
 	if strings.HasPrefix(method, "quota.") {
 		return HandleQuota(ctx, r.Quota(p.Harness), method, p.Response, p.Info)

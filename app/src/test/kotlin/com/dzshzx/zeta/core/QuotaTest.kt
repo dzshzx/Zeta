@@ -29,6 +29,18 @@ class QuotaTest {
         )
 
     @Test
+    fun resetCreditIsOptionalAndPreservesConfirmationKey() {
+        assertNull(HubAccountsDecoder.decodeQuota(hub)!!.resetCredit)
+        val v =
+            HubAccountsDecoder.decodeQuota(
+                obj(
+                    """{"reset_credit":{"label":"剩余 2 张","action":"使用","title":"确认","confirm":"使用一张","key":"request","note":""}}""",
+                ),
+            )
+        assertEquals(ResetCredit("剩余 2 张", "使用", "确认", "使用一张", "request", ""), v?.resetCredit)
+    }
+
+    @Test
     fun hubTextIsShownAsSent() {
         val v = HubAccountsDecoder.decodeQuota(hub)!!
         assertEquals("Max", v.plan)

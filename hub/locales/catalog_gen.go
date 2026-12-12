@@ -941,6 +941,146 @@ func (msgs Messages) AccountsLoginFailed(error string) string {
 	return Catalog.Format(msgs.locale, "accountsLoginFailed", map[string]any{"error": error})
 }
 
+// ResetCreditCount says "重置卡 · 剩余 {count} 张"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditCount(count int) string { return In(i18n.Locale()).ResetCreditCount(count) }
+
+// ResetCreditCount says "重置卡 · 剩余 {count} 张"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditCount(count int) string {
+	return Catalog.Format(msgs.locale, "resetCreditCount", map[string]any{"count": count})
+}
+
+// ResetCreditUse says "使用"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditUse() string { return In(i18n.Locale()).ResetCreditUse() }
+
+// ResetCreditUse says "使用"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditUse() string {
+	return Catalog.Format(msgs.locale, "resetCreditUse", nil)
+}
+
+// ResetCreditTitle says "使用 1 张重置卡？"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditTitle() string { return In(i18n.Locale()).ResetCreditTitle() }
+
+// ResetCreditTitle says "使用 1 张重置卡？"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditTitle() string {
+	return Catalog.Format(msgs.locale, "resetCreditTitle", nil)
+}
+
+// ResetCreditConfirm says "将重置当前账号的 Codex 额度。重置成功后会消耗 1 张卡。"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditConfirm() string { return In(i18n.Locale()).ResetCreditConfirm() }
+
+// ResetCreditConfirm says "将重置当前账号的 Codex 额度。重置成功后会消耗 1 张卡。"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditConfirm() string {
+	return Catalog.Format(msgs.locale, "resetCreditConfirm", nil)
+}
+
+// ResetCreditBusy says "正在重置额度…"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditBusy() string { return In(i18n.Locale()).ResetCreditBusy() }
+
+// ResetCreditBusy says "正在重置额度…"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditBusy() string {
+	return Catalog.Format(msgs.locale, "resetCreditBusy", nil)
+}
+
+// ResetCreditSuccess says "已使用 1 张重置卡，额度已重置。"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditSuccess() string { return In(i18n.Locale()).ResetCreditSuccess() }
+
+// ResetCreditSuccess says "已使用 1 张重置卡，额度已重置。"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditSuccess() string {
+	return Catalog.Format(msgs.locale, "resetCreditSuccess", nil)
+}
+
+// ResetCreditUnused says "当前额度无需重置，未消耗重置卡。"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditUnused() string { return In(i18n.Locale()).ResetCreditUnused() }
+
+// ResetCreditUnused says "当前额度无需重置，未消耗重置卡。"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditUnused() string {
+	return Catalog.Format(msgs.locale, "resetCreditUnused", nil)
+}
+
+// ResetCreditNone says "没有可用的重置卡。"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditNone() string { return In(i18n.Locale()).ResetCreditNone() }
+
+// ResetCreditNone says "没有可用的重置卡。"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditNone() string {
+	return Catalog.Format(msgs.locale, "resetCreditNone", nil)
+}
+
+// ResetCreditRedeemed says "这张重置卡已使用。"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditRedeemed() string { return In(i18n.Locale()).ResetCreditRedeemed() }
+
+// ResetCreditRedeemed says "这张重置卡已使用。"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditRedeemed() string {
+	return Catalog.Format(msgs.locale, "resetCreditRedeemed", nil)
+}
+
+// ResetCreditUnknown says "未能确认重置结果，请核对最新额度和卡数。"
+// in the language the app shows.
+//
+// Codex 订阅额度中的重置卡操作。
+func ResetCreditUnknown() string { return In(i18n.Locale()).ResetCreditUnknown() }
+
+// ResetCreditUnknown says "未能确认重置结果，请核对最新额度和卡数。"
+// in the language of msgs.
+//
+// Codex 订阅额度中的重置卡操作。
+func (msgs Messages) ResetCreditUnknown() string {
+	return Catalog.Format(msgs.locale, "resetCreditUnknown", nil)
+}
+
 // AccountsQuotaTimedOut says "等待超时，未返回结果"
 // in the language the app shows.
 //

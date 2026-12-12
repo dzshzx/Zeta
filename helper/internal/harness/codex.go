@@ -37,13 +37,17 @@ func (codexHarness) Accounts(e *Env, lang string) acctrpc.Host {
 
 func (h codexHarness) Quota(e *Env) acctrpc.QuotaBackend {
 	home := e.Tilde()
-	return acctrpc.NewQuotaBackend(
+	b := acctrpc.NewQuotaBackend(
 		h.Name(),
 		codex.NewQuotaStore(home),
 		func() string { return codex.CurrentRelay(home) },
 		nil,
 		func(ctx context.Context) (json.RawMessage, error) { return codex.QueryUsageJSON(ctx, home) },
 	)
+	b.ConsumeResetCredit = func(ctx context.Context, key string) (string, error) {
+		return codex.ConsumeResetCredit(ctx, home, key)
+	}
+	return b
 }
 
 func (codexHarness) Launch(e *Env, args []string, env map[string]string) ([]string, map[string]string) {

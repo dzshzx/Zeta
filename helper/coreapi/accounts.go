@@ -365,8 +365,11 @@ func (s QuotaSnapshot) PlanLabelIn(locale string) string {
 
 // QuotaSnapshot 是一个账号的订阅额度（quota.* 结果里的 snapshot，同 helper/accounts 的 Snapshot）。
 type QuotaSnapshot struct {
-	Windows []QuotaWindow `json:"windows"`
-	Extra   *QuotaExtra   `json:"extra,omitempty"`
+	// ResetCredits 是 Codex 返回的可用重置卡数，未提供时为 nil。ResetKey 只对这次读取的账号和额度有效。
+	ResetCredits *int          `json:"resetCredits,omitempty"`
+	ResetKey     string        `json:"resetKey,omitempty"`
+	Windows      []QuotaWindow `json:"windows"`
+	Extra        *QuotaExtra   `json:"extra,omitempty"`
 	// Subscription 是订阅类型；Max 与 Ultra 都是 max，分不开。
 	Subscription string `json:"subscription,omitempty"`
 	// Plan 是套餐的展示名（Pro、Max、Ultra…）；旧的快照里没有时为空。显示用 PlanLabelIn。
@@ -496,6 +499,11 @@ func (cl *Client) Quota(ctx context.Context) (QuotaState, error) {
 // WatchQuota 订阅（on 为真）或退订额度的推送 quota.snapshot（quota.watch）；推送由客户端自己解。
 func (cl *Client) WatchQuota(ctx context.Context, on bool) error {
 	return call(ctx, cl.c, "quota.watch", params{"watch": on})
+}
+
+// ConsumeResetCredit 只提交确认时的幂等键，回传 Codex 的操作结果。
+func (cl *Client) ConsumeResetCredit(ctx context.Context, key string) (string, error) {
+	return get[string](ctx, cl.c, "quota.consumeResetCredit", params{"key": key})
 }
 
 // QuotaUsage 是 quota.usage 的结果。

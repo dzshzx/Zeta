@@ -202,8 +202,11 @@ func equalPtr[T comparable](a, b *T) bool {
 
 // Snapshot 是一个账号的订阅额度。
 type Snapshot struct {
-	Windows []Window `json:"windows"`
-	Extra   *Extra   `json:"extra,omitempty"`
+	// ResetCredits 是 Codex 返回的可用重置卡数，未提供时为 nil。ResetKey 只对这次读取的账号和额度有效。
+	ResetCredits *int     `json:"resetCredits,omitempty"`
+	ResetKey     string   `json:"resetKey,omitempty"`
+	Windows      []Window `json:"windows"`
+	Extra        *Extra   `json:"extra,omitempty"`
 	// Subscription 是 Claude Code 报的订阅类型（pro、max…）；Max 与 Ultra 都是 max，分不开。
 	Subscription string `json:"subscription,omitempty"`
 	// Plan 是套餐的展示名（Pro、Max、Ultra…），由 QuotaStore 取在用登录的资料（见 QuotaStore.login）；没有时省略，界面回落到
@@ -261,6 +264,7 @@ func (s Snapshot) At(now time.Time) Snapshot {
 
 // usage 是控制请求 get_usage 的应答（control_response 的 response.response，Claude Code 2.1.328 实测）。
 type usage struct {
+	ResetCredits *int   `json:"reset_credits"`
 	LoginStamp   string `json:"login_stamp"`
 	Available    *bool  `json:"rate_limits_available"`
 	Subscription string `json:"subscription_type"`
@@ -363,7 +367,7 @@ func ParseStampedUsage(raw []byte, now time.Time) (Snapshot, string, error) {
 	if err := json.Unmarshal(raw, &u); err != nil || u.Available == nil {
 		return Snapshot{}, "", ErrNotUsage
 	}
-	s := Snapshot{Subscription: u.Subscription, Unavailable: !*u.Available, UpdatedAt: now}
+	s := Snapshot{ResetCredits: u.ResetCredits, Subscription: u.Subscription, Unavailable: !*u.Available, UpdatedAt: now}
 	l := u.Limits
 	if l == nil {
 		return s, u.LoginStamp, nil

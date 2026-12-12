@@ -27,13 +27,15 @@ const (
 
 // AppServerSnapshot 是经 `codex app-server` 只读查询 account/read 与 account/rateLimits/read 的结构化结果。
 type AppServerSnapshot struct {
-	AccountType string
-	Email       string
-	PlanType    string
-	Primary     *RateLimitWindow
-	Secondary   *RateLimitWindow
-	Credits     *CreditsSnapshot
-	Buckets     []RateLimitBucket
+	AccountID    string
+	AccountType  string
+	Email        string
+	PlanType     string
+	Primary      *RateLimitWindow
+	Secondary    *RateLimitWindow
+	ResetCredits *int
+	Credits      *CreditsSnapshot
+	Buckets      []RateLimitBucket
 }
 
 // CreditsSnapshot 对应 app-server `account/rateLimits/read` 中的额外积分余额快照。
@@ -73,6 +75,7 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if !st.LoggedIn || st.Mode == AuthAPIKey {
 		return nil, locales.Err("errNoSubscription")
 	}
+	stamp := NewQuotaStore(home).LoginStamp()
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
 	defer cancel()
 
@@ -83,28 +86,28 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if snap.Email != "" || snap.PlanType != "" {
 		SaveCurrentMeta(home, snap.Email, formatPlanType(snap.PlanType))
 	}
-	return FormatUsageSnapshot(snap)
+	return formatUsageSnapshot(snap, stamp)
 }
 
-// FormatUsageSnapshot 将 AppServerSnapshot 归一化为 accounts.ParseUsage 兼容的 JSON 载荷。
-func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
-	// FormatUsageSnapshot 仅在既无窗口也无启用的额外额度时判定无订阅额度。
+// formatUsageSnapshot 将 AppServerSnapshot 归一化为 accounts.ParseUsage 兼容的 JSON 载荷。
+func formatUsageSnapshot(snap AppServerSnapshot, stamp string) (json.RawMessage, error) {
+	// formatUsageSnapshot 仅在既无窗口也无启用的额外额度时判定无订阅额度。
 	rows := buildUsageRows(snap, true)
 	extra := buildUsageExtra(snap.Credits)
 	if len(rows) == 0 && (extra == nil || !extra.Enabled) {
 		return nil, locales.Err("errNoSubscription")
 	}
-	return accounts.MarshalUsagePayload("codex", formatPlanType(snap.PlanType), rows, extra)
+	return accounts.MarshalQuota("codex", formatPlanType(snap.PlanType), rows, extra, stamp, snap.ResetCredits)
 }
 
 // FormatUsageAndMetaFromRaw 一次解析 account/read 与 account/rateLimits/read 原始 JSON，
 // 同时返回 accounts.ParseUsage 兼容的载荷与规范化后的邮箱、套餐名。
-func FormatUsageAndMetaFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (formatted json.RawMessage, email, plan string, err error) {
+func FormatUsageAndMetaFromRaw(stamp string, accountRaw, rateLimitsRaw json.RawMessage) (formatted json.RawMessage, email, plan string, err error) {
 	snap, err := parseRawUsageSnapshot(accountRaw, rateLimitsRaw)
 	if err != nil {
 		return nil, "", "", err
 	}
-	formatted, err = FormatUsageSnapshot(snap)
+	formatted, err = formatUsageSnapshot(snap, stamp)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -156,11 +159,19 @@ func FormatRateLimitEventInfo(rateLimitsRaw json.RawMessage) (json.RawMessage, e
 
 func applyRateLimitsResult(snap *AppServerSnapshot, raw json.RawMessage) error {
 	var rlResp struct {
+		AccountID    string `json:"accountId"`
+		ResetCredits *struct {
+			AvailableCount *int `json:"availableCount"`
+		} `json:"rateLimitResetCredits"`
 		RateLimits          *RateLimitBucket            `json:"rateLimits"`
 		RateLimitsByLimitID map[string]*RateLimitBucket `json:"rateLimitsByLimitId"`
 	}
 	if err := json.Unmarshal(raw, &rlResp); err != nil {
 		return err
+	}
+	snap.AccountID = rlResp.AccountID
+	if summary := rlResp.ResetCredits; summary != nil && summary.AvailableCount != nil && *summary.AvailableCount >= 0 {
+		snap.ResetCredits = summary.AvailableCount
 	}
 	byID := map[string]RateLimitBucket{}
 	addBucket := func(mapKey string, b *RateLimitBucket) {
@@ -494,6 +505,11 @@ func formatResetAt(v any) string {
 
 // queryCodexAppServer 启动隔离的 `codex app-server --listen stdio://`，执行握手并只读查询 account/read 与 account/rateLimits/read。
 func queryCodexAppServer(ctx context.Context, home string) (AppServerSnapshot, error) {
+	return withAppServer(ctx, home, runAppServerQuery)
+}
+
+func withAppServer[T any](ctx context.Context, home string, run func(context.Context, io.Writer, io.Reader) (T, error)) (T, error) {
+	var zero T
 	if home == "" {
 		home = "/"
 	}
@@ -513,14 +529,14 @@ func queryCodexAppServer(ctx context.Context, home string) (AppServerSnapshot, e
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return AppServerSnapshot{}, err
+		return zero, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return AppServerSnapshot{}, err
+		return zero, err
 	}
 	if err := cmd.Start(); err != nil {
-		return AppServerSnapshot{}, err
+		return zero, err
 	}
 	defer func() {
 		_ = stdin.Close()
@@ -530,7 +546,7 @@ func queryCodexAppServer(ctx context.Context, home string) (AppServerSnapshot, e
 		_ = cmd.Wait()
 	}()
 
-	return runAppServerQuery(ctx, stdin, stdout)
+	return run(ctx, stdin, stdout)
 }
 
 func sendAppServerMsg(w io.Writer, msg any) error {
@@ -584,7 +600,7 @@ func applyAccountReadResult(snap *AppServerSnapshot, raw json.RawMessage) {
 	}
 }
 
-func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServerSnapshot, error) {
+func startAccountSession(ctx context.Context, w io.Writer, r io.Reader) (*bufio.Scanner, AppServerSnapshot, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 
@@ -596,13 +612,13 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 			"capabilities": map[string]any{"experimentalApi": true},
 		},
 	}); err != nil {
-		return AppServerSnapshot{}, err
+		return nil, AppServerSnapshot{}, err
 	}
 	if _, err := readAppServerResp(ctx, scanner, 1); err != nil {
-		return AppServerSnapshot{}, err
+		return nil, AppServerSnapshot{}, err
 	}
 	if err := sendAppServerMsg(w, map[string]any{"method": "initialized"}); err != nil {
-		return AppServerSnapshot{}, err
+		return nil, AppServerSnapshot{}, err
 	}
 
 	var snap AppServerSnapshot
@@ -619,16 +635,67 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 	if err := sendAppServerMsg(w, map[string]any{
 		"id":     3,
 		"method": "account/rateLimits/read",
-		"params": map[string]any{},
+		"params": map[string]any{"excludeResetCreditDetails": true},
 	}); err != nil {
-		return snap, err
+		return nil, snap, err
 	}
 	raw, err := readAppServerResp(ctx, scanner, 3)
 	if err != nil {
-		return snap, err
+		return nil, snap, err
 	}
 	if err := applyRateLimitsResult(&snap, raw); err != nil {
-		return snap, err
+		return nil, snap, err
 	}
-	return snap, nil
+	return scanner, snap, nil
+}
+
+func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServerSnapshot, error) {
+	_, snap, err := startAccountSession(ctx, w, r)
+	return snap, err
+}
+
+// ConsumeResetCredit 仅由用户确认后的请求调用。由 Codex 选择下一张可用卡。
+func ConsumeResetCredit(ctx context.Context, home, key string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
+	defer cancel()
+	return NewQuotaStore(home).WithResetCredit(key, func() (string, error) {
+		return withAppServer(ctx, home, func(ctx context.Context, w io.Writer, r io.Reader) (string, error) {
+			return runResetCredit(ctx, w, r, key, ReadAuthStatus(home).AccountID)
+		})
+	})
+}
+
+func runResetCredit(ctx context.Context, w io.Writer, r io.Reader, key, accountID string) (string, error) {
+	scanner, snap, err := startAccountSession(ctx, w, r)
+	if err != nil {
+		return "", err
+	}
+	// 工作区资料缺失时 account/read 可能失败，额度响应本身也能核对账号。
+	verified := snap.AccountType == "chatgpt"
+	if snap.AccountID != "" {
+		verified = snap.AccountID == accountID && (snap.AccountType == "" || snap.AccountType == "chatgpt")
+	}
+	if !verified || key == "" || snap.ResetCredits == nil {
+		return "", locales.Err("errNoSubscription")
+	}
+	if *snap.ResetCredits == 0 {
+		return "noCredit", nil
+	}
+	if err := sendAppServerMsg(w, map[string]any{
+		"id": 4, "method": "account/rateLimitResetCredit/consume",
+		"params": map[string]string{"idempotencyKey": key},
+	}); err != nil {
+		return "", err
+	}
+	raw, err := readAppServerResp(ctx, scanner, 4)
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		Outcome string `json:"outcome"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", err
+	}
+	return result.Outcome, nil
 }

@@ -119,6 +119,11 @@ func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow, ext
 
 // MarshalUsageForAccount 给经过桥接和中枢转交的额度附上查询时的账号标识，供写缓存时核对。
 func MarshalUsageForAccount(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra, stamp string) (json.RawMessage, error) {
+	return MarshalQuota(subscriptionType, planName, rows, extra, stamp, nil)
+}
+
+// MarshalQuota 生成按账号归属的额度应答。重置卡与额外积分是两种独立的余额。
+func MarshalQuota(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra, stamp string, resetCredits *int) (json.RawMessage, error) {
 	if rows == nil {
 		rows = []UsageRow{}
 	}
@@ -130,6 +135,9 @@ func MarshalUsageForAccount(subscriptionType, planName string, rows []UsageRow, 
 		"rate_limits_available": true,
 		"subscription_type":     subscriptionType,
 		"rate_limits":           limits,
+	}
+	if resetCredits != nil {
+		payload["reset_credits"] = *resetCredits
 	}
 	if stamp != "" {
 		payload["login_stamp"] = stamp

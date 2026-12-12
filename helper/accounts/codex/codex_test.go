@@ -231,7 +231,7 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 	}
 
 	// FormatUsageAndMetaFromRaw + sk- API Key 登录
-	out, email, plan, err := FormatUsageAndMetaFromRaw(
+	out, email, plan, err := FormatUsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@b.com","planType":"plus"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":12.5,"windowDurationMins":300},"planType":"plus"}}`),
 	)
@@ -427,21 +427,21 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 	}
 
 	// FormatUsageAndMetaFromRaw 正确规范化套餐名并兼容仅 rateLimits 携带 planType。
-	_, email, plan, err := FormatUsageAndMetaFromRaw(
+	_, email, plan, err := FormatUsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"from-rpc@example.com","planType":"plus"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
 	)
 	if err != nil || email != "from-rpc@example.com" || plan != "ChatGPT Plus" {
 		t.Fatalf("FormatUsageAndMetaFromRaw = (%q, %q, %v)", email, plan, err)
 	}
-	if _, email2, plan2, err := FormatUsageAndMetaFromRaw(
+	if _, email2, plan2, err := FormatUsageAndMetaFromRaw("",
 		nil,
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
 	); err != nil || email2 != "" || plan2 != "ChatGPT Pro 200" {
 		t.Fatalf("FormatUsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
 	}
 	// 账号接口认不出套餐时，用额度接口报的。
-	if _, _, plan3, err := FormatUsageAndMetaFromRaw(
+	if _, _, plan3, err := FormatUsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@example.com","planType":"unknown"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"prolite"}}`),
 	); err != nil || plan3 != "ChatGPT Pro 100" {

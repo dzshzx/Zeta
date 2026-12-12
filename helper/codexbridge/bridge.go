@@ -532,9 +532,10 @@ func (b *bridge) controlInitialize(reqID string) {
 func (b *bridge) controlGetUsage(reqID string) {
 	// 优先复用当前 app-server 连接查询额度并转换为 accounts.ParseUsage 兼容格式，避免多起子进程。
 	if b.rpc != nil {
+		stamp := codexacct.NewQuotaStore(b.home).LoginStamp()
 		acctRaw, _ := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
-		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{}); err == nil {
-			if formatted, email, plan, ferr := codexacct.FormatUsageAndMetaFromRaw(acctRaw, limitsRaw); ferr == nil {
+		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}); err == nil {
+			if formatted, email, plan, ferr := codexacct.FormatUsageAndMetaFromRaw(stamp, acctRaw, limitsRaw); ferr == nil {
 				if email != "" || plan != "" {
 					codexacct.SaveCurrentMeta(b.home, email, plan)
 				}
