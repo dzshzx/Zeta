@@ -4,8 +4,10 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.ui.CrewSamples
 import com.dzshzx.zeta.ui.Fixtures
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.buildJsonObject
@@ -341,6 +343,43 @@ class ConversationEndTest {
             assertFalse("中枢移除对话后 canEnd 必须清零", chat.canEnd)
             assertFalse("中枢移除对话后 active 必须清零", chat.active)
             assertNull("归档当前活跃对话后不应作为僵尸对话滞留在 parked", h.conversations.findConversation("s-live"))
+        }
+    }
+
+    @Test
+    fun closingOnlyKeepsRecordsWithFinishedWorkflows() {
+        harness().use { h ->
+            val chat = h.opened("s-records", connect = true)
+            val done = CrewSamples.finished
+            val active = CrewSamples.run.copy(id = "running")
+            val retained = CrewGroup(workflows = listOf(done.id), hidden = listOf("w1"))
+            chat.core {
+                it.copy(
+                    workflows = listOf(done, active),
+                    swarmCrew = CrewSamples.crew,
+                    crewRecords =
+                        mapOf(
+                            "ended" to retained,
+                            "active" to
+                                CrewGroup(workflows = listOf(active.id), hidden = listOf("w2")),
+                            "team" to CrewGroup(swarm = true, hidden = listOf("s1")),
+                            "later" to CrewGroup(hidden = listOf("s2")),
+                            "mixed" to
+                                CrewGroup(
+                                    workflows = listOf(done.id, active.id),
+                                    swarm = true,
+                                    hidden = listOf("s3"),
+                                ),
+                        ),
+                )
+            }
+            chat.applyHubClosed()
+            assertEquals(listOf(done), chat.workflows)
+            assertNull(chat.swarmCrew)
+            assertEquals(
+                mapOf("ended" to retained, "mixed" to CrewGroup(workflows = listOf(done.id))),
+                chat.crewRecords,
+            )
         }
     }
 }

@@ -60,7 +60,7 @@ func (s State) crewGroups(list []items.Item) map[string]CrewGroup {
 				if len(it.Steps) == 1 {
 					g.Hidden = append(g.Hidden, step.ID)
 				}
-			} else if team && step.Swarm {
+			} else if team && successfulAdd(step) {
 				// 首次建队留一行，后来加成员只去掉重复的步骤。
 				if !placed {
 					g.Swarm = true
@@ -87,9 +87,12 @@ func changesRecordSteps(before []items.Step, patch items.StepPatch) bool {
 	}
 	for _, u := range patch.Updates {
 		prev := before[u.Index]
-		if prev.ID != u.Step.ID || prev.Swarm != u.Step.Swarm {
+		if prev.ID != u.Step.ID || successfulAdd(prev) != successfulAdd(u.Step) {
 			return true
 		}
 	}
 	return false
 }
+
+// 加人失败时要保留步骤卡上的错误，未完成时也还没有可替代的记录。
+func successfulAdd(step items.Step) bool { return step.Swarm && step.Status == items.ToolSuccess }
