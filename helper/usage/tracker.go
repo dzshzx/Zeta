@@ -34,6 +34,9 @@ type Tracker struct {
 	modelWindow       *int64
 	model             string
 	turns             []Turn
+	codexTotal        Tokens
+	codexTurn         string
+	pendingCodex      []event
 	compactions       int
 	appliedEffort     string
 	autoCompact       *bool
@@ -141,13 +144,15 @@ type compactMetadata struct {
 
 // event 是一行输出事件里用量要看的部分。
 type event struct {
+	CodexTurnID     string  `json:"codex_turn_id"`
 	Type            string  `json:"type"`
 	Subtype         string  `json:"subtype"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	Event           *struct {
-		Type    string    `json:"type"`
-		Message *message  `json:"message"` // message_start
-		Usage   *apiUsage `json:"usage"`   // message_delta
+		CodexUsage *CodexUsage `json:"codex_usage"`
+		Type       string      `json:"type"`
+		Message    *message    `json:"message"` // message_start
+		Usage      *apiUsage   `json:"usage"`   // message_delta
 	} `json:"event"` // stream_event
 	Message         *message         `json:"message"` // assistant、user
 	CompactMetadata *compactMetadata `json:"compact_metadata"`
@@ -168,6 +173,13 @@ func (t *Tracker) Observe(line []byte) bool {
 		return false
 	}
 	main := e.ParentToolUseID == nil
+	if main && (e.CodexTurnID != "" || (e.Event != nil && e.Event.CodexUsage != nil)) {
+		if t.pendingCodex != nil {
+			t.pendingCodex = append(t.pendingCodex, e)
+			return false
+		}
+		return t.observeCodexEvent(e)
+	}
 	switch e.Type {
 	case "stream_event":
 		return main && e.Event != nil && t.observeStream(e.Event.Type, e.Event.Message, e.Event.Usage)
@@ -192,6 +204,7 @@ func (t *Tracker) Observe(line []byte) bool {
 		t.contextTokens = nil
 		t.estimated = true
 		t.baseTokens, t.baseCost = nil, nil
+		t.codexTotal, t.codexTurn = Tokens{}, ""
 		clear(t.liveMsgs)
 		t.mainSettled, t.extMainTotal, t.extMainModel = Tokens{}, Tokens{}, ""
 		clear(t.childBase)
@@ -610,6 +623,12 @@ func (t *Tracker) flushHistoryTurn() {
 
 // PrependHistory 把载入的历史接到前面：历史的轮次在前；上下文占用、模型以已经收到的实时数据为准。
 func (t *Tracker) PrependHistory(history *Tracker) {
+	if t.codexTurn == "" && history.codexTotal.Total() > 0 {
+		t.codexTotal, t.codexTurn = history.codexTotal, history.codexTurn
+	}
+	if t.modelWindow == nil {
+		t.modelWindow = history.modelWindow
+	}
 	t.turns = append(append([]Turn(nil), history.turns...), t.turns...)
 	if t.contextTokens == nil {
 		t.contextTokens = history.contextTokens
@@ -619,6 +638,10 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 		t.model = history.model
 	}
 	t.compactions += history.compactions
+	for _, e := range t.pendingCodex {
+		t.observeCodexEvent(e)
+	}
+	t.pendingCodex = nil
 	t.changed()
 }
 

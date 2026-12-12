@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // collectSessionExists 从候选文本块中提取 conversation:// 会话 ID，并在 I/O 边界统一检查目标会话文件是否存在。
@@ -168,6 +169,13 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 	subagents := historySubagents(e, t, rec, t.Events[start:end], end == n)
 	if end == n {
 		res.UsageBaseline = subagents.Baseline()
+	}
+	if t.FullUsage != nil {
+		if req.Paging {
+			res.FullUsage = usage.New()
+		} else {
+			res.FullUsage = t.FullUsage(subagents.Event)
+		}
 	}
 	events := make([]conv.HistoryEvent, 0, end-start)
 	for _, ev := range t.Events[start:end] {

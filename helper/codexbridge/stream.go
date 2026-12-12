@@ -9,6 +9,7 @@ import (
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 type tokenBreakdown struct {
@@ -18,6 +19,16 @@ type tokenBreakdown struct {
 	OutputTokens          int64 `json:"outputTokens"`
 	ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
 	TotalTokens           int64 `json:"totalTokens"`
+}
+
+func (u *tokenBreakdown) tokens() *usage.Tokens {
+	if u == nil {
+		return nil
+	}
+	return &usage.Tokens{
+		Input: max(u.InputTokens-u.CachedInputTokens, 0), Output: u.OutputTokens,
+		CacheRead: u.CachedInputTokens, CacheWrite: u.CacheWriteInputTokens,
+	}
 }
 
 type bgTask struct {
@@ -755,35 +766,44 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 
 func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 	var p struct {
+		ThreadID   string `json:"threadId"`
+		TurnID     string `json:"turnId"`
 		TokenUsage struct {
 			ModelContextWindow int64           `json:"modelContextWindow"`
 			Last               *tokenBreakdown `json:"last"`
 			Total              *tokenBreakdown `json:"total"`
 		} `json:"tokenUsage"`
 	}
-	if json.Unmarshal(raw, &p) != nil {
+	t := b.activeTurn
+	if json.Unmarshal(raw, &p) != nil || t == nil || t.finished || t.sid == "" ||
+		(p.ThreadID != "" && p.ThreadID != t.sid) ||
+		(p.TurnID != "" && t.turnID != "" && p.TurnID != t.turnID) {
 		return
 	}
 	if p.TokenUsage.ModelContextWindow > 0 {
 		b.windowSize = p.TokenUsage.ModelContextWindow
 	}
-	if p.TokenUsage.Last != nil {
-		b.lastUsage = p.TokenUsage.Last
-		used := p.TokenUsage.Last.InputTokens
-		if used <= 0 {
-			used = p.TokenUsage.Last.TotalTokens
-		}
-		if used > 0 {
-			b.contextTokens = used
-			b.Emit(bridgekit.StreamEvent(map[string]any{
-				"type":  "message_delta",
-				"usage": map[string]any{"input_tokens": used},
-			}))
+	if p.TokenUsage.Last == nil && p.TokenUsage.Total == nil {
+		return
+	}
+	t.lastUsage, t.totalUsage = p.TokenUsage.Last, p.TokenUsage.Total
+	if t.usageTurnID == "" {
+		t.usageTurnID = cmp.Or(p.TurnID, t.turnID)
+		if t.usageTurnID == "" {
+			t.usageTurnID = b.ids.Next("codex-usage-")
 		}
 	}
-	if p.TokenUsage.Total != nil {
-		b.totalUsage = p.TokenUsage.Total
+	if t.lastUsage != nil {
+		b.contextTokens = cmp.Or(t.lastUsage.InputTokens, t.lastUsage.TotalTokens)
 	}
+	b.Emit(bridgekit.StreamEvent(map[string]any{
+		"type":  "message_delta",
+		"usage": map[string]any{"input_tokens": b.contextTokens},
+		"codex_usage": usage.CodexUsage{
+			TurnID: t.usageTurnID, Model: b.currentModel, Window: b.windowSize,
+			Last: t.lastUsage.tokens(), Total: t.totalUsage.tokens(),
+		},
+	}))
 }
 
 func (b *bridge) onThreadNameUpdated(raw json.RawMessage) {

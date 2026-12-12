@@ -744,3 +744,34 @@ func TestCodexResultEstimatesCostFromModelUsageKey(t *testing.T) {
 	eq(t, "cost estimated", snap.CostEstimated, true)
 	eq(t, "cost partial", snap.CostPartial, false)
 }
+
+func TestCodexUsageDuringHistoryLoadAndResume(t *testing.T) {
+	history := New()
+	history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-6.3-astra", Total: &Tokens{Input: 100, CacheRead: 500, Output: 50}})
+	history.AddCodexChild("a", "gpt-5.4", Tokens{Input: 40, Output: 10})
+	tracker := New()
+	tracker.AwaitHistory()
+	const update = `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"a","total":{"input":150,"cache_read":600,"output":60},"last":{"input":50,"cache_read":100,"output":10}}}}`
+	const result = `{"type":"result","codex_turn_id":"a","duration_ms":500,"usage":{"input_tokens":50,"output_tokens":10},"modelUsage":{"gpt-6.3-astra":{"inputTokens":150,"cacheReadInputTokens":600,"outputTokens":60}}}`
+	tracker.Observe([]byte(update))
+	tracker.Observe([]byte(result))
+	tracker.PrependHistory(history)
+	tracker.ProcessStarted(nil, 0)
+	if tracker.Observe([]byte(update)) {
+		t.Fatal("重复的累计通知不应再次计入")
+	}
+	u := tracker.Snapshot(nil)
+	if len(u.Turns) != 1 || u.Total != (Tokens{Input: 190, CacheRead: 600, Output: 70}) || *u.Turns[0].DurationMs != 500 || *u.ContextTokens != 150 || u.CostPartial {
+		t.Fatalf("恢复时重复计入或丢失用量: %+v", u)
+	}
+	tracker.ObserveCodex(CodexUsage{TurnID: "b", Total: &Tokens{Input: 180, CacheRead: 680, Output: 72}})
+	v := tracker.Snapshot(nil)
+	if len(v.Turns) != 2 || v.Turns[1].Tokens != (Tokens{Input: 30, CacheRead: 80, Output: 12}) {
+		t.Fatalf("第二轮未按主会话增量计入: %+v", v)
+	}
+	tracker.Observe([]byte(`{"type":"conversation_reset"}`))
+	tracker.ObserveCodex(CodexUsage{TurnID: "c", Model: "gpt-5.4", Total: &Tokens{Input: 8}})
+	if got := tracker.Snapshot(nil); len(got.Turns) != 3 || got.Turns[2].Tokens.Input != 8 {
+		t.Fatalf("清空后没有从零开始统计: %+v", got)
+	}
+}

@@ -45,6 +45,9 @@ type queuedSteer struct {
 
 type turnState struct {
 	turnID             string
+	usageTurnID        string
+	lastUsage          *tokenBreakdown
+	totalUsage         *tokenBreakdown
 	q                  queuedPrompt
 	stream             *turnStream
 	start              time.Time
@@ -83,8 +86,6 @@ type bridge struct {
 	models           json.RawMessage
 	windowSize       int64
 	contextTokens    int64
-	lastUsage        *tokenBreakdown
-	totalUsage       *tokenBreakdown
 	deniedTools      []string
 
 	ids         bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
@@ -935,31 +936,32 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	}
 
 	res := map[string]any{
-		"type":        "result",
-		"subtype":     subtype,
-		"is_error":    isErr,
-		"session_id":  cmp.Or(t.sid, b.SessionID()),
-		"duration_ms": durationMs,
-		"stop_reason": stopReason,
+		"type":          "result",
+		"codex_turn_id": t.usageTurnID,
+		"subtype":       subtype,
+		"is_error":      isErr,
+		"session_id":    cmp.Or(t.sid, b.SessionID()),
+		"duration_ms":   durationMs,
+		"stop_reason":   stopReason,
 	}
 	if isErr && errMsg != "" {
 		res["result"] = errMsg
 	}
 	model := cmp.Or(b.currentModel, "codex")
-	if b.lastUsage != nil {
+	if t.lastUsage != nil {
 		res["usage"] = map[string]any{
-			"input_tokens":                max(b.lastUsage.InputTokens-b.lastUsage.CachedInputTokens, 0),
-			"output_tokens":               b.lastUsage.OutputTokens,
-			"cache_read_input_tokens":     b.lastUsage.CachedInputTokens,
-			"cache_creation_input_tokens": b.lastUsage.CacheWriteInputTokens,
+			"input_tokens":                max(t.lastUsage.InputTokens-t.lastUsage.CachedInputTokens, 0),
+			"output_tokens":               t.lastUsage.OutputTokens,
+			"cache_read_input_tokens":     t.lastUsage.CachedInputTokens,
+			"cache_creation_input_tokens": t.lastUsage.CacheWriteInputTokens,
 		}
 	}
-	if b.totalUsage != nil {
+	if t.totalUsage != nil {
 		mu := map[string]any{
-			"inputTokens":              max(b.totalUsage.InputTokens-b.totalUsage.CachedInputTokens, 0),
-			"outputTokens":             b.totalUsage.OutputTokens,
-			"cacheReadInputTokens":     b.totalUsage.CachedInputTokens,
-			"cacheCreationInputTokens": b.totalUsage.CacheWriteInputTokens,
+			"inputTokens":              max(t.totalUsage.InputTokens-t.totalUsage.CachedInputTokens, 0),
+			"outputTokens":             t.totalUsage.OutputTokens,
+			"cacheReadInputTokens":     t.totalUsage.CachedInputTokens,
+			"cacheCreationInputTokens": t.totalUsage.CacheWriteInputTokens,
 		}
 		if b.windowSize > 0 {
 			mu["contextWindow"] = b.windowSize
@@ -981,8 +983,6 @@ func (b *bridge) runClearTurn(t *turnState) {
 		b.stopAllActiveTasks()
 		b.SetSessionID("")
 		b.contextTokens = 0
-		b.lastUsage = nil
-		b.totalUsage = nil
 		b.ResetContextNotes()
 		if t.q.UUID != "" {
 			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})

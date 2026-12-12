@@ -537,3 +537,51 @@ func TestZeroSubagentUsagesSafe(t *testing.T) {
 		t.Fatalf("zero SubagentUsages.Event = %+v, want nil", got)
 	}
 }
+
+func TestCodexUsageAcrossPagesAndInterruptedTurns(t *testing.T) {
+	e := testEnv(t)
+	file := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "06", "rollout-2026-12-06T22-28-10-019b1234-5678-7abc-def0-111111111111.jsonl")
+	const user = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"continue"}]}}`
+	const count = `{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":150,"cached_input_tokens":80,"output_tokens":18},"last_token_usage":{"input_tokens":50,"cached_input_tokens":40,"output_tokens":8}}}}`
+	lines := []string{
+		`{"type":"turn_context","payload":{"turn_id":"one","model":"gpt-6.3-astra"}}`, user,
+		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10}}}}`,
+		user, count, count,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"one"}}`,
+		`{"type":"event_msg","payload":{"type":"task_started","turn_id":"two"}}`, user, count,
+	}
+	// 连续工具调用没有文字回复，最新页看不到第一轮。最后一笔用量在回答之后到达。
+	for i := 0; i < sessions.MaxEvents*2; i++ {
+		lines = append(lines, `{"type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"next"}]}}`)
+	}
+	lines = append(lines,
+		`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","info":{"model_context_window":475000,"total_token_usage":{"input_tokens":350,"cached_input_tokens":210,"output_tokens":38},"last_token_usage":{"input_tokens":200,"cached_input_tokens":130,"output_tokens":20}}}}`,
+		`{"type":"turn_context","payload":{"turn_id":"three","model":"gpt-6.3-astra"}}`, user,
+		`{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":210,"cached_input_tokens":200,"output_tokens":7}}}}`,
+	)
+	writeLines(t, file, lines...)
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	if res.Skipped == 0 || res.FullUsage == nil {
+		t.Fatal("缺少分页或完整用量")
+	}
+	tracker := ctxusage.New()
+	tracker.PrependHistory(res.FullUsage)
+	check := func() {
+		t.Helper()
+		u := tracker.Snapshot(nil)
+		want := []ctxusage.Tokens{{Input: 70, CacheRead: 80, Output: 18}, {Input: 70, CacheRead: 130, Output: 20}, {Input: 10, CacheRead: 200, Output: 7}}
+		if len(u.Turns) != len(want) || u.CostPartial || u.TotalCost == nil || !u.CostEstimated || *u.ContextTokens != 210 || *u.ContextWindow != 475000 {
+			t.Fatalf("用量 = %+v", u)
+		}
+		for i, w := range want {
+			if u.Turns[i].Tokens != w {
+				t.Fatalf("第 %d 轮 = %+v，预期 %+v", i+1, u.Turns[i], w)
+			}
+		}
+	}
+	check()
+	earlier := mustHistory(t, e, conv.HistoryRequest{File: file, Paging: true, End: res.Skipped, Anchor: res.Anchor, Rest: true})
+	tracker.PrependHistory(earlier.FullUsage)
+	check()
+}

@@ -271,6 +271,7 @@ func (r codexRecord) ReadTimeline() (*Timeline, error) {
 		Owners:     tl.Owners,
 		MetaModel:  tl.Model,
 		MetaEffort: tl.Effort,
+		FullUsage:  tl.FullUsage,
 		Usages: func(*Env) SubagentUsages {
 			return SubagentUsages{NewModelSubagents("codex-children", tl.HistoryUsage(r.codexDir, r.path))}
 		},

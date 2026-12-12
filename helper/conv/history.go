@@ -82,7 +82,9 @@ type HistoryResult struct {
 	SwitchedModel string
 	HookSeen      []string
 	UsageBaseline *HistoryUsageBaseline
-	Events        []HistoryEvent
+	// FullUsage 已按整份记录统计用量，翻到更早的页时传空统计，避免重复计入。
+	FullUsage *usage.Tracker
+	Events    []HistoryEvent
 	// FileVersions 是读历史时在 I/O 边界为回答内本地 Markdown 图片采集好的版本表（路径 → 版本串）；
 	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复 Stat。
 	FileVersions map[string]string
@@ -183,6 +185,9 @@ func restoreRawEnvelopeText(msg transcript.Message, raw string) transcript.Messa
 
 // usage 是这段历史的用量。
 func (read historyRead) usage() *usage.Tracker {
+	if read.res.FullUsage != nil {
+		return read.res.FullUsage
+	}
 	t := usage.New()
 	for _, ev := range read.res.Events {
 		switch {
