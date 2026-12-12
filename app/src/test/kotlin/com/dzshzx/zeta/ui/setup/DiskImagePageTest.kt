@@ -5,16 +5,10 @@ import com.dzshzx.zeta.core.DiskImageStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.Fixtures.force
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
 
-/**
- * 「磁盘镜像」页：环境在镜像里时显示挂没挂上和镜像上限（按 GB 整数），还是普通目录时给转换的入口。 状态要 root
- * 才查得到，这里直接摆上去。真的转换、检查、调整大小在模拟器上验（devicetest 的
- * DiskImageConvertTest、DiskImageMaintainTest、DiskImagePageTest）。
- */
 class DiskImagePageTest : ComposeUiTest() {
     private fun status(image: Boolean, sizeGb: Long) =
         DiskImageStatus(
@@ -30,17 +24,16 @@ class DiskImagePageTest : ComposeUiTest() {
             op = null,
         )
 
-    /** 页面每次打开都会重新查一遍（没有 root，查出来是空的），查完再把 [status] 摆上去。 */
     private fun open(status: DiskImageStatus) {
         val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
-                ZetaTheme(windowBackdrop = false) { DiskImageScreen(onBack = {}) }
+                ZetaTheme(windowBackdrop = false) {
+                    DiskImageContent(runtime.platform.environment.image, status, onBack = {})
+                }
             }
         }
-        awaitUi { runtime.platform.environment.image.refreshCount > 0 }
-        runtime.platform.environment.image.force("status", status)
         advanceUi()
     }
 

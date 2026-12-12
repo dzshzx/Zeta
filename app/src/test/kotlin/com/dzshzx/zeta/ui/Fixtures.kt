@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui
 
 import android.app.Application
-import androidx.compose.runtime.MutableState
 import com.dzshzx.zeta.core.AccountStatus
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.EffortLevels
@@ -41,11 +40,9 @@ object Fixtures {
             defaultCwd = "/workspace/claude",
         )
 
-    /** 一台经手机 Debian 连的远程主机。 */
     val workstation =
         RemoteHost("r-00000001", "工作站", "dev-box", "/home/user", "/home/user/workspace")
 
-    /** 中枢 `claudecfg.models` 返回的模型清单样例：别名、完整 ID 与它的可读名，每个都能选全部几档思考强度。 */
     val modelChoices: HubModelChoices by lazy {
         val all = EffortLevels.map { it.first }
         HubModelChoices(
@@ -138,9 +135,6 @@ object Fixtures {
         return runtime
     }
 
-    /**
-     * 一个环境已就绪、账号已登录的 [ZetaRuntime]，默认登记成进程级实例。传入 [transport] 时挂载统一中枢桥接并走内存传输；默认不挂桥接，避免静态测试触发后台调用。
-     */
     internal fun readyRuntime(
         app: Application,
         transport: InMemoryHubTransport? = null,
@@ -160,7 +154,6 @@ object Fixtures {
                 )
             }
 
-    /** 手机上没有 Debian 环境的 [ZetaRuntime]（[state] 是检查的结果），默认登记成进程级实例。 */
     internal fun bareRuntime(
         app: Application,
         state: SetupState = SetupState.NoEnvironment,
@@ -173,33 +166,8 @@ object Fixtures {
             syncInitialSnapshot = true,
         )
 
-    /** 把当前对话换成这些聊天内容（标题 [title]）。 */
     fun ZetaRuntime.showChat(title: String, items: List<ChatItem>) {
         conversations.current.core { it.copy(title = title) }
         conversations.current.coreItems(items)
-    }
-
-    /**
-     * 改 setter 是 private 的属性：`var x by mutableStateOf(...)` 写它背后的 MutableState，普通字段直接写。
-     * 属性改名后这里会报找不到字段，照新名字改测试即可。
-     */
-    fun Any.force(property: String, value: Any?) {
-        val types = generateSequence<Class<*>>(javaClass) { it.superclass }
-        types
-            .firstNotNullOfOrNull { type ->
-                type.declaredFields.firstOrNull { it.name == "$property\$delegate" }
-            }
-            ?.let { field ->
-                field.isAccessible = true
-                @Suppress("UNCHECKED_CAST")
-                (field.get(this) as MutableState<Any?>).value = value
-                return
-            }
-        val field =
-            types.firstNotNullOfOrNull { type ->
-                type.declaredFields.firstOrNull { it.name == property }
-            } ?: error("${javaClass.simpleName} 没有属性 $property")
-        field.isAccessible = true
-        field.set(this, value)
     }
 }

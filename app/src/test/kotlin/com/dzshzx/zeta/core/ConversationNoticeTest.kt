@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.Fixtures.force
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -29,11 +28,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 全应用唯一通知在一轮里的流转：有对话在忙时前台服务通知（id=1）直接承接超级岛（进行中走秒、等你确认自动弹岛并带回答按钮）；
- * 全部结束后前台服务停掉，换成唯一一条普通完成通知（id=2，不上岛、不带按钮）；哪一条都不申请 Android 16 实时通知；
- * 顶部胶囊显示着这个对话时退回普通保活通知、不上岛。任意时刻全应用最多 1 条通知。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -89,14 +83,12 @@ class ConversationNoticeTest {
     private fun todos(vararg statuses: TodoStatus) =
         TodoList(statuses.mapIndexed { i, s -> TodoEntry("$i", "第 $i 项", "正在做第 $i 项", s) })
 
-    /** 一轮里每次发出的通知都记下来。 */
     private val posted = mutableListOf<Notification>()
 
     private fun record(n: Notification?) {
         n?.let(posted::add)
     }
 
-    /** 按钮的 PendingIntent 发到 [AlertReplyReceiver]，收到后照按钮回答那个请求。 */
     @Test
     fun buttonBroadcastAnswersTheRequest() {
         val (rt, transport) = runtime(InMemoryHubTransport().installDefaultConvHandlers())
@@ -115,7 +107,6 @@ class ConversationNoticeTest {
         assertEquals("allow", answered.params.obj("reply")?.str("kind"))
     }
 
-    /** 等你那一次要提醒：首次在「对话进展」渠道响铃并弹岛；同一个请求再发时入静音组、不弹岛。 */
     @Test
     fun waitingAlertsAndFloatsTheIsland() {
         val (rt, _) = runtime()
@@ -138,7 +129,6 @@ class ConversationNoticeTest {
         assertFalse(focus(again)["enableFloat"]!!.jsonPrimitive.boolean)
     }
 
-    /** 一轮从进行中、等你确认（带按钮）、又进行中，到全部结束换成普通「已完成」通知；全程任意时刻最多 1 条通知，且不申请实时通知。 */
     @Test
     fun oneTurnOnOneNotificationWithoutPromotion() {
         val (rt, _) = runtime()
@@ -193,7 +183,6 @@ class ConversationNoticeTest {
         assertFalse(Manifest.permission.POST_PROMOTED_NOTIFICATIONS in requested)
     }
 
-    /** 顶部胶囊显示着这个对话时，前台服务通知退回普通保活（不上岛）；胶囊一退场就恢复超级岛。 */
     @Test
     fun capsuleShowingThisConversationDropsItsNotice() {
         val (rt, _) = runtime()
@@ -203,7 +192,8 @@ class ConversationNoticeTest {
         rt.platform.alerts.sync()
         assertTrue("没用手机、没有胶囊：上岛", statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
 
-        chat.phone.force("engagedThisTurn", true)
+        chat.phone.engage()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
         OverlayBridge.capsuleBounds = Rect(0, 0, 400, 120)
         assertEquals(chat.overlay, rt.platform.alerts.overlayFocus)
         rt.platform.alerts.sync()

@@ -31,7 +31,6 @@ class RemoteNetworkChangeTest {
         FakeClaude.play(turn("假 Claude · 远程", Step.text("远程主机上的假 Claude 答一轮。")))
         LoopbackHost.use("r-phonetest", via = "debian")
         try {
-            // 远程主机的设置只在测试版起来时读：显式冷启动
             Zeta.coldStart()
             val before =
                 waitFor("Debian 里有 Zeta 的 ssh 主连接（经 Debian 的 OpenSSH 连那台主机）", 30_000, 300) {
@@ -49,8 +48,7 @@ class RemoteNetworkChangeTest {
     /** 开一次飞行模式，等测试版自己收到默认网络断开的回调，再关掉：系统在恢复时报 onAvailable，Zeta 据此断开重连。 */
     private fun toggleAirplaneMode() {
         try {
-            // 设备的时钟按秒取，往前退一秒：日志里比它晚的「默认网络断开」只能是这次开飞行模式报的
-            val since = (Device.sh("date +%s").trim().toLong() - 1) * 1000
+            val since = System.currentTimeMillis()
             Device.sh("cmd connectivity airplane-mode enable")
             waitUntil("测试版收到默认网络断开的回调（运行日志「默认网络断开」）", 15_000) {
                 lostSince(since)
@@ -60,7 +58,6 @@ class RemoteNetworkChangeTest {
         }
     }
 
-    /** 测试版运行日志（每行 `{"t":毫秒,…,"m":"…"}`）里有 [since] 毫秒以后报的默认网络断开。 */
     private fun lostSince(since: Long): Boolean =
         Zeta.events(100).lines().any { line ->
             val e = runCatching { JSONObject(line) }.getOrNull()
