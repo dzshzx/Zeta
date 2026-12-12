@@ -16,12 +16,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/storage"
 )
 
-// 等着回应的请求：主对话和后台子代理的确认可以同时挂着，按到达顺序全列出来；有了结果、被撤回或这一轮结束（子代理的除外）就去掉。
 func TestTrackerListsEveryUnansweredPrompt(t *testing.T) {
 	cases := []struct {
 		name  string
 		lines []string
-		want  []string // 留下的 request_id
+		want  []string
 	}{
 		{"两个同时等", []string{
 			`{"type":"system","subtype":"init","session_id":"s"}`,
@@ -74,7 +73,6 @@ func TestTrackerListsEveryUnansweredPrompt(t *testing.T) {
 	}
 }
 
-// 存储页只清无效托管目录，不清 start 用的锁 hosts/.lock。
 func TestStorageLeavesTheStartLockAlone(t *testing.T) {
 	e := testEnv(t)
 	lock := filepath.Join(e.Hosts, ".lock")
@@ -95,7 +93,6 @@ func TestStorageLeavesTheStartLockAlone(t *testing.T) {
 	}
 }
 
-// hostItem 从 host.Snapshot 映射 user_mode、mode、allow_all。
 func TestHostItemMapsSnapshotFields(t *testing.T) {
 	e := testEnv(t)
 	snap := host.Snapshot{
@@ -112,9 +109,18 @@ func TestHostItemMapsSnapshotFields(t *testing.T) {
 	if item.UserMode != "plan" || item.Mode != "acceptEdits" || !item.AllowAll || item.Harness != "agy" {
 		t.Fatalf("hostItem 映射异常：%+v", item)
 	}
+
+	path := filepath.Join(e.Root, "-w", sessionA+".jsonl")
+	writeLines(t, path, `{"type":"user","cwd":"/w","message":{"content":"整理文档"}}`)
+	if summary, ok, err := harness.Summarize(path); err != nil || !ok || summary.Preview != "整理文档" {
+		t.Fatalf("首句预览 %q，ok=%v，err=%v", summary.Preview, ok, err)
+	}
+	snap.Meta = host.Meta{Harness: "claude", Session: sessionA}
+	if got := e.HostItem(snap); got.File != path || got.Title != "" {
+		t.Fatalf("无标题的会话不应以首句命名：file=%q title=%q", got.File, got.Title)
+	}
 }
 
-// settings.json 的默认权限模式：没变时用记着的，改了（大小或修改时刻变了）重读，删了为空。
 func TestDefaultModeCacheRereadsWhenSettingsChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	c := &harness.DefaultModeCache{Path: path}
@@ -138,7 +144,6 @@ func TestDefaultModeCacheRereadsWhenSettingsChange(t *testing.T) {
 	}
 }
 
-// Start 正在建目录且持着 hosts/.lock 时，hostedProcesses 不把它当残留删掉；锁放开以后照常删。
 func TestHostsLeavesADirBeingStarted(t *testing.T) {
 	e := testEnv(t)
 	dir := filepath.Join(e.Hosts, "k-starting")
@@ -164,7 +169,6 @@ func TestHostsLeavesADirBeingStarted(t *testing.T) {
 	}
 }
 
-// 续派的子代理同一个任务有两条 task_started：重放第一条，它带着发起它的 Agent 调用。
 func TestTrackerReplaysTheFirstTaskStarted(t *testing.T) {
 	tr := host.NewTracker("")
 	for _, line := range []string{
