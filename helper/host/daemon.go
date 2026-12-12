@@ -130,7 +130,7 @@ type daemon struct {
 	inQueue  [][]byte
 	inClosed bool
 
-	stopOnce     sync.Once
+	stopStarted  bool
 	workers      sync.WaitGroup
 	conns        map[net.Conn]struct{}
 	acceptDone   chan struct{}
@@ -407,7 +407,10 @@ func (d *daemon) requestStop(released bool) {
 	if released {
 		d.released = true
 	}
-	d.stopOnce.Do(func() { d.workers.Go(d.runStopSequence) })
+	if !d.stopStarted {
+		d.stopStarted = true
+		d.workers.Go(d.runStopSequence)
+	}
 }
 
 func (d *daemon) runStopSequence() {

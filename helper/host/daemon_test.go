@@ -466,8 +466,8 @@ func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
 		idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
 		writeFile(t, idleFile, "0\n", 0o644)
 		d := &daemon{home: home, name: testName, tracker: NewTracker("s1"), doneCh: make(chan struct{}), idleStep: time.Minute, unopenedIdle: time.Minute}
-		d.stopOnce.Do(func() {}) // 这里只看它决定停的时刻，不走结束进程的步骤
-		defer close(d.doneCh)    // 断言失败时也让 idleLoop 结束，不然气泡里留着它会让整个包崩溃
+		d.stopStarted = true  // 这里只看它决定停的时刻，不走结束进程的步骤
+		defer close(d.doneCh) // 断言失败时也让 idleLoop 结束，不然气泡里留着它会让整个包崩溃
 		var stopped atomic.Bool
 		go func() { d.idleLoop(); stopped.Store(true) }()
 		set := func(f func()) { d.mu.Lock(); f(); d.mu.Unlock() }
@@ -506,7 +506,7 @@ func TestIdleLoopUnopenedSession(t *testing.T) {
 		idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
 		writeFile(t, idleFile, "0\n", 0o644)
 		d := &daemon{home: home, name: testName, tracker: NewTracker(""), written: 1, doneCh: make(chan struct{}), idleStep: time.Minute, unopenedIdle: 3 * time.Minute}
-		d.stopOnce.Do(func() {})
+		d.stopStarted = true
 		defer close(d.doneCh)
 		var stopped atomic.Bool
 		go func() { d.idleLoop(); stopped.Store(true) }()

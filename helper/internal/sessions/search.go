@@ -191,17 +191,16 @@ func matchSummary(sum harness.Summary, needle string) (role, snip string, ok boo
 	return "", "", false
 }
 
-func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, older, allFiles []SessionFileMeta, needle string, scanned *int, matched *int, found func(SearchMatch)) bool {
+func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, older, allFiles []SessionFileMeta, needle string, done *SearchDone, found func(SearchMatch)) {
 	dbRows := map[string]map[string]string{}
 	var marks SessionMarks
 	hasMarks := false
-	complete := true
 	for _, f := range older {
-		if ctx.Err() != nil || *matched >= e.SearchLimit {
-			complete = false
+		if ctx.Err() != nil || done.Matched >= e.SearchLimit {
+			done.Complete = false
 			break
 		}
-		*scanned++
+		done.Scanned++
 		sum, ok := cache.get(f, dbRows)
 		if !ok {
 			continue
@@ -215,7 +214,7 @@ func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCach
 			marks = ReadSessionMarks(e)
 			hasMarks = true
 		}
-		*matched++
+		done.Matched++
 		found(SearchMatch{
 			ID:      cmp.Or(sum.ID, harness.SessionIDOfPath(f.Path)),
 			Role:    role,
@@ -224,7 +223,6 @@ func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCach
 		})
 	}
 	cache.pruneMissing(allFiles)
-	return complete
 }
 
 // SearchSessions 在当前侧栏会话正文与更早会话概要中搜索关键词。
@@ -270,13 +268,11 @@ func SearchSessions(parent context.Context, e *harness.Env, cache *SummaryCache,
 	finished := make(chan struct{})
 	stop := context.AfterFunc(recent, func() {
 		defer close(finished)
-		searchOlderSessions(ctx, e, cache, older, files, needle, &earlier.Scanned, &earlier.Matched, func(m SearchMatch) { pending = append(pending, m) })
+		searchOlderSessions(ctx, e, cache, older, files, needle, &earlier, func(m SearchMatch) { pending = append(pending, m) })
 	})
 	searchRecent(recent, e, top, needle, lang, &done, found)
 	if stop() {
-		if !searchOlderSessions(ctx, e, cache, older, files, needle, &done.Scanned, &done.Matched, found) {
-			done.Complete = false
-		}
+		searchOlderSessions(ctx, e, cache, older, files, needle, &done, found)
 		return done, nil
 	}
 	<-finished

@@ -187,6 +187,7 @@ func (w *SessionWatch) loop(events <-chan bool) {
 	defer poll.Stop()
 	var settle <-chan time.Time
 	for {
+		full := false
 		select {
 		case <-w.stop:
 			return
@@ -211,14 +212,10 @@ func (w *SessionWatch) loop(events <-chan bool) {
 				continue
 			}
 		case <-w.again:
-			w.ensureWatches(w.wantedDirs)
-			if w.publish(true) != nil {
-				return
-			}
-			continue
+			full = true
 		}
 		w.ensureWatches(w.wantedDirs)
-		if w.publish(false) != nil {
+		if w.publish(full) != nil {
 			return
 		}
 	}
@@ -232,15 +229,15 @@ func (w *SessionWatch) open() <-chan bool {
 	}
 	w.notify = os.NewFile(uintptr(fd), "inotify")
 	events := make(chan bool, 1)
-	go w.readEvents(events)
+	go readEvents(w.notify, events)
 	return events
 }
 
-func (w *SessionWatch) readEvents(events chan<- bool) {
+func readEvents(notify *os.File, events chan<- bool) {
 	defer close(events)
 	buf := make([]byte, 64*1024)
 	for {
-		n, err := w.notify.Read(buf)
+		n, err := notify.Read(buf)
 		if err != nil {
 			return
 		}
