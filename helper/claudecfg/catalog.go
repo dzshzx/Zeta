@@ -184,16 +184,15 @@ func (st *Store) agyModelCatalog(ctx context.Context) ModelCatalog {
 	}
 	// 设置未指定时，沿用新会话探测到的活动模型。
 	model := cat.DefaultModel
+	var efforts map[string]string
 	if s, err := st.readSettings(); err == nil {
 		d := agyDefaultsWithCatalog(s, cat)
 		if d.Model != "" {
 			model = d.Model
 		}
-		for i := range models {
-			if models[i].ID == model && d.Effort != "" {
-				models[i].DefaultEffort = d.Effort
-			}
+		if model != "" && d.Effort != "" {
+			efforts = map[string]string{model: d.Effort}
 		}
 	}
-	return ModelCatalog{Models: models, Model: model}
+	return ModelCatalog{Models: models, Model: model, ModelEfforts: efforts}
 }

@@ -101,6 +101,10 @@ func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 		t.Fatalf("legacy ID resolve = %+v, err=%v", d, err)
 	}
 
+	if got := s.agyModelCatalog(ctx); got.ModelEfforts[d.Model] != "xhigh" {
+		t.Fatalf("对话使用自己的模型清单时也应继承用户的默认强度，得到 %v", got.ModelEfforts)
+	}
+
 	// 改档位：只改 model 键为原生展示名，不写 effortLevel / modelSettings。
 	d, err = s.SetDefaultEffort(ctx, "", "low")
 	if err != nil || d.Model != "gemini-4-neon" || d.Effort != "low" {
