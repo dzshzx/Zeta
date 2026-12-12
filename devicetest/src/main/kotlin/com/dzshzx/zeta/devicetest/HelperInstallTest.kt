@@ -77,7 +77,7 @@ class HelperInstallTest {
         /** 冒充旧版本的假文件。 */
         const val OLD = "zeta-helper-0000000000000000"
 
-        /** 指向最新版的链接名（client/hostlink 的 InstallCommand 建的）。 */
+        /** 指向最新版的链接名（client/hostlink 的 HelperLinks，由 Go 的 TestHelperLinksMatchDeviceTest 核对）。 */
         val LINKS = listOf("zeta-helper", "zeta-phone-use", "zeta-peers")
     }
 }
