@@ -161,7 +161,7 @@ func (c *Conversation) SetSandbox(ctx context.Context, sandbox bool) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetSandbox(ctx, sandbox) })
 }
 
-// SetUltracode 开关 Claude Code 对话的 Ultracode，只管这个对话；没有会话号时也记进 Choices，重新打开时补回。
+// SetUltracode 开关 Claude Code 对话的 Ultracode，只管本次会话进程，进程结束就关；还没有会话号时也记进 Choices，重新打开时补回。
 func (c *Conversation) SetUltracode(ctx context.Context, on bool) error {
 	c.mu.Lock()
 	c.spec.Choices.Ultracode = &on

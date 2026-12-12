@@ -303,7 +303,7 @@ func (v Conv) SetEffort(ctx context.Context, value *string) error {
 	return call(ctx, v.c, "conv.effort", v.p(params{"value": value}))
 }
 
-// SetUltracode 开关这个对话的 Ultracode（conv.ultracode）：每个任务都用 Workflow 工具编排多个子代理，只有 Claude Code 有。
+// SetUltracode 开关这个对话的 Ultracode（conv.ultracode）：每个任务都用 Workflow 工具编排多个子代理，只有 Claude Code 有；只管本次会话进程，进程结束就关。
 func (v Conv) SetUltracode(ctx context.Context, on bool) error {
 	return call(ctx, v.c, "conv.ultracode", v.p(params{"on": on}))
 }

@@ -88,10 +88,11 @@ func TestReattachFails(t *testing.T) {
 	h := newHarness(t)
 	h.m.deps.Host.Attach = func(string, int) (Link, error) { return nil, errors.New("输出日志没了") }
 	pending := json.RawMessage(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
-	h.m.Adopt([]Hosted{{Key: "asking", Session: "s1", Cwd: "/w", Lines: 7, Busy: true, Pending: []json.RawMessage{pending}}})
+	h.m.Adopt([]Hosted{{Key: "asking", Session: "s1", Cwd: "/w", Lines: 7, Busy: true, Ultracode: true, Pending: []json.RawMessage{pending}}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	h.settle(c)
+	wantUltracode(t, h, false, true)
 	prompts, _ := h.state(1, "prompts").([]any)
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"notice:重新连接后台进程失败：输出日志没了"}) ||
 		h.state(1, "busy") != false || h.state(1, "process") != false || len(prompts) != 0 {

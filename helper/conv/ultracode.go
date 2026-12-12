@@ -3,11 +3,11 @@ package conv
 import "github.com/dzshzx/Zeta/helper/locales"
 
 // ultracode 是 Claude Code 的 Ultracode（每个任务都用 Workflow 工具编排多个子代理）在这个对话里的状态。
-// Claude Code 只把它当本进程的开关（settings 的 ultracode，经 apply_flag_settings 改，不写进设置文件）；
-// Zeta 的对话比进程活得长（闲置的进程会被收掉、下一条消息再起），所以用户在这个对话里选过的记在 chosen，每次起进程或接上进程时重新下发。
+// 它只管本次会话进程（settings 的 ultracode，经 apply_flag_settings 改，不写进设置文件）：进程结束就关，--resume 接上也不恢复。
+// 这里照做，显示的就是进程实际的；没接着进程时先记着用户选的，起进程时下发。
 type ultracode struct {
-	chosen *bool // 用户在这个对话里选的；nil 是没选过，跟着 Claude Code 自己的设置
-	on     bool  // 实际开着没有：Claude Code 最近一次 get_settings 报的 applied.ultracode，选了还没报时先按选的
+	on     bool // 开着没有：Claude Code 最近一次 get_settings 报的 applied.ultracode；改了还没报、还没起进程时是选的
+	picked bool // 用户选过：起进程时照 on 下发，关着也发（设置文件里可能默认开着）；看到的、没选过的不发
 	// unavailable：Claude Code 报了这个进程用不了（applied.ultracodeAvailable 为假，如设了 CLAUDE_CODE_DISABLE_WORKFLOWS），
 	// 或者报设置时根本没有这一项（还不认 Ultracode 的旧版本）。没报过时不算用不了。
 	unavailable bool
@@ -30,14 +30,13 @@ func ultracodeControl(on bool) map[string]any {
 	return control("apply_flag_settings", "settings", map[string]any{"ultracode": on})
 }
 
-// chooseUltracode：用户在输入栏开关 Ultracode，只管这个对话。进程已经起来就当场改，没起来时等起进程后下发（processStarted）。
+// chooseUltracode：用户在输入栏开关 Ultracode。进程已经起来就当场改，没起来时等起进程后下发（processStarted）。
 func (c *Conversation) chooseUltracode(on bool) error {
 	if !c.def().Caps().Ultracode {
 		return errUltracodeUnsupported
 	}
-	prevChosen, prevOn := c.ultracode.chosen, c.ultracode.on
-	c.ultracode.chosen = &on
-	c.ultracode.on = on
+	prev := c.ultracode.on
+	c.ultracode.on, c.ultracode.picked = on, true
 	c.changed()
 	p := c.proc
 	if p == nil {
@@ -47,9 +46,8 @@ func (c *Conversation) chooseUltracode(on bool) error {
 		if r.ok() || p != c.proc {
 			return
 		}
-		// 只退回选的和开没开：用不用得了以进程报的为准，中间报来的不能被旧值盖掉
-		if ch := c.ultracode.chosen; ch != nil && *ch == on {
-			c.ultracode.chosen, c.ultracode.on = prevChosen, prevOn
+		if c.ultracode.on == on {
+			c.ultracode.on = prev
 		}
 		c.addActionError(locales.M("noticeSetUltracodeFailed"), r.Error)
 		c.changed()
@@ -59,43 +57,18 @@ func (c *Conversation) chooseUltracode(on bool) error {
 	return nil
 }
 
-// slashEffortDone：输入框里的 /effort 跑完了。它改了思考强度或 Ultracode（/effort ultracode on|off）都不另发事件，问一次实际生效的；
-// Ultracode 因此变了就当作这个对话选的（同输入栏里开关），闲置进程收掉再起时照样下发。只改思考强度时 Ultracode 不变，不记。
-func (c *Conversation) slashEffortDone(p *process) {
-	before := c.ultracode.on
-	c.querySettingsThen(p, func() {
-		if u := c.ultracode; c.def().Caps().Ultracode && !u.unavailable && u.on != before {
-			on := u.on
-			c.ultracode.chosen = &on
-		}
-	})
-}
-
-// meta 是记进托管目录 meta.json 的 user_ultracode：选过的 "on"、"off"，没选过为空。
-func (u ultracode) meta() string {
-	switch {
-	case u.chosen == nil:
-		return ""
-	case *u.chosen:
-		return "on"
+// applyUltracode：刚起或刚接上的进程，照用户选的开关 Ultracode；没选过时不发，以 get_settings 报的为准。
+// 排在 initialize 之后、get_settings 之前。
+func (c *Conversation) applyUltracode(p *process) {
+	if c.ultracode.picked {
+		p.request(ultracodeControl(c.ultracode.on), nil)
 	}
-	return "off"
 }
 
-// restoreUltracodeMeta：核心重启后接管还在跑的进程，照托管目录记的恢复这个对话选过的（闲置进程收掉再起时照它下发）。
-func (c *Conversation) restoreUltracodeMeta(v string) {
-	if !c.def().Caps().Ultracode || (v != "on" && v != "off") {
-		return
-	}
-	on := v == "on"
-	c.ultracode.chosen = &on
-}
-
-// applyChosenUltracode：刚起或刚接上的进程，照这个对话选过的开关 Ultracode。排在 initialize 之后、get_settings 之前。
-// 选过的只会在有 Ultracode 的工具里记下（chooseUltracode、handleApplyFlagSettings 守着，切工具时清掉）。
-func (c *Conversation) applyChosenUltracode(p *process) {
-	if ch := c.ultracode.chosen; ch != nil {
-		p.request(ultracodeControl(*ch), nil)
+// ultracodeProcessEnded：会话开始过的，Ultracode 随进程结束；还没开始的（进程是为斜杠命令、MCP 面板预先起的）留着用户选的，起会话时下发。
+func (c *Conversation) ultracodeProcessEnded() {
+	if c.session != "" {
+		c.ultracode.on, c.ultracode.picked = false, false
 	}
 }
 

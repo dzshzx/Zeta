@@ -70,7 +70,12 @@ func (c *Conversation) end() bool {
 		c.attachAfterHistory = nil
 		c.endTurnState()
 	}
-	return c.session != "" && c.deps.Host.EndHosted != nil && c.deps.Host.EndHosted(c.session)
+	if c.session == "" || c.deps.Host.EndHosted == nil || !c.deps.Host.EndHosted(c.session) {
+		return false
+	}
+	c.ultracodeProcessEnded()
+	c.changed()
+	return true
 }
 
 // SessionActivity 是核心里开着的会话 session 眼下的忙闲（同 conv.activity 推的那一项）；没开着时是零值。

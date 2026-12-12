@@ -37,4 +37,4 @@
 
 ## Ultracode（2.1.345 实测）
 
-开关、状态与 `/effort ultracode on|off` 的协议面已由 `helper/tests/contract/ultracode` 锁定。契约外的一条：提示词里写关键词 `ultracode` 只在终端交互输入框里触发，`-p --input-format stream-json` 下即使设置了 `workflowKeywordTriggerEnabled: true` 也不触发（发给模型的请求里没有确认提醒），所以 Zeta 只给会话开关，不识别关键词。
+开关、状态与 `/effort ultracode on|off` 的协议面已由 `helper/tests/contract/ultracode` 锁定。Ultracode 只管本次会话进程，进程结束就关，`--resume` 也不恢复（设置项说明：interactive toggles never persist it），这是 Claude Code 的设计，Zeta 照此显示，不替用户补开。契约外的一条：提示词里写关键词 `ultracode` 只在终端交互输入框里触发，`-p --input-format stream-json` 下即使设置了 `workflowKeywordTriggerEnabled: true` 也不触发（发给模型的请求里没有确认提醒），所以 Zeta 只给会话开关，不识别关键词。

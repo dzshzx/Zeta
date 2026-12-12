@@ -736,7 +736,7 @@ class Conversation(
         hubBridge?.setEffort(this, value)
     }
 
-    /** 用户在思考强度菜单里开关 Ultracode（每个任务都用 Workflow 编排多个子代理）：只管这个对话。 */
+    /** 用户在思考强度菜单里开关 Ultracode（每个任务都用 Workflow 编排多个子代理）：只管本次会话进程，进程结束就关。 */
     fun setUltracode(on: Boolean) {
         hubBridge?.setUltracode(this, on)
     }

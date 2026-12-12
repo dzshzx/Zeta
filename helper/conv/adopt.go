@@ -32,8 +32,8 @@ type Hosted struct {
 	UserMode string `json:"user_mode"`
 	// UserEffort 是用户在这个对话里显式覆盖的思考强度（核心记在托管目录的 user_effort）；未覆盖时为空
 	UserEffort string `json:"user_effort"`
-	// UserUltracode 是用户在这个对话里选的 Ultracode（核心记在托管目录的 user_ultracode："on"、"off"）；没选过时为空
-	UserUltracode string `json:"user_ultracode"`
+	// Ultracode 是这个进程开着 Ultracode 没有（核心记在托管目录的 ultracode）
+	Ultracode bool `json:"ultracode"`
 	// AllowAll 是 Antigravity 对话的本对话全部放行开没开（核心记在托管目录的 allow_all，经 Deps.Host.UpdateMeta）；没记过时为假
 	AllowAll bool `json:"allow_all"`
 	// Tasks 是还在跑的后台任务数；TaskEvents 是它们的事件（task_started、最后一条 background_tasks_changed、最近的 task_progress）
@@ -105,13 +105,13 @@ func (c *Conversation) adopt(h *Hosted) {
 	if slices.Contains(sessionproto.KnownEffortLevels, h.UserEffort) {
 		c.effort = h.UserEffort
 	}
-	c.restoreUltracodeMeta(h.UserUltracode)
+	c.ultracode.on = h.Ultracode
 	// 托管目录记的是用户的开关；进程的可能被后台运行切成了别的，记成未知，用户或后台运行的下一条照它自己的开关发 set_allow_all
 	c.allow.user, c.allow.process, c.allow.processUnknown = h.AllowAll, h.AllowAll, true
 	c.syncedMeta.key = h.Key
 	c.syncedMeta.userMode = h.UserMode
 	c.syncedMeta.userEffort = c.effort
-	c.syncedMeta.userUltracode = c.ultracode.meta()
+	c.syncedMeta.ultracode = h.Ultracode
 	c.syncedMeta.allowAll = h.AllowAll
 	c.syncedMeta.valid = true
 	if h.File != "" {

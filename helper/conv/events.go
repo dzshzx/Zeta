@@ -188,8 +188,9 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 	case "command_lifecycle":
 		return c.handleLifecycle(lf)
 	case "result":
+		// /effort（含 /effort ultracode on|off）改了思考强度或 Ultracode 也不另发事件，问一次实际生效的
 		if e.LocalCommand == "effort" {
-			c.slashEffortDone(p)
+			c.querySettings(p)
 		}
 		return c.handleResult(e, lf)
 	case "control_request":
@@ -267,12 +268,9 @@ func (c *Conversation) handleApplyFlagSettings(settings map[string]json.RawMessa
 	}
 	if rawUltracode, ok := settings["ultracode"]; ok && c.def().Caps().Ultracode {
 		var on bool
-		if json.Unmarshal(rawUltracode, &on) == nil {
-			c.ultracode.chosen = &on
-			if on != c.ultracode.on {
-				c.ultracode.on = on
-				changed = true
-			}
+		if json.Unmarshal(rawUltracode, &on) == nil && on != c.ultracode.on {
+			c.ultracode.on = on
+			changed = true
 		}
 	}
 	if changed {
