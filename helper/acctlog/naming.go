@@ -32,8 +32,3 @@ func NextFreeSlot(prefix string, taken map[string]bool) string {
 		}
 	}
 }
-
-// IsBarePrefix 报告 name 是否为工具 tool 的历史裸名（与工具前缀同名）。
-func IsBarePrefix(tool, name string) bool {
-	return tool != "" && name == tool
-}

@@ -361,20 +361,6 @@ class ClaudeConfigCore(
         }
     }
 
-    fun addStdioServer(
-        name: String,
-        command: String,
-        args: List<String>,
-        env: Map<String, String>,
-    ) {
-        request("config.mcp.addStdio") {
-            put("name", name)
-            put("command", command)
-            put("args", jsonStrings(args))
-            putJsonObject("env") { env.forEach { (k, v) -> put(k, v) } }
-        }
-    }
-
     fun removeMcp(server: McpServer, cwd: String) {
         request("config.mcp.remove") { serverParams(server, cwd) }
     }

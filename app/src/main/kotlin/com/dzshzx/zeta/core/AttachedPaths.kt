@@ -14,8 +14,6 @@ import com.dzshzx.zeta.i18n.Strings
  * 带引号的写法里路径可以有空格，结尾的标点也不会被当成句读剥掉，所以路径里不能有双引号。
  */
 object AttachedPaths {
-    private const val FilePrefix = "[Attached file: "
-    private const val FolderPrefix = "[Attached folder: "
 
     /** 引用 Linux 里的 [path]（已归一化的绝对路径）。 */
     fun reference(path: String, folder: Boolean): String =
@@ -43,14 +41,6 @@ object AttachedPaths {
     /** 附件小标签上显示的名字：路径的最后一段。 */
     fun label(entry: String): String =
         path(entry).trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
-
-    /** 写进消息开头的那一行。 */
-    fun header(entry: String): String =
-        when {
-            isFolder(entry) -> FolderPrefix + "@\"" + path(entry) + "\"]"
-            isReference(entry) -> FilePrefix + "@\"" + path(entry) + "\"]"
-            else -> "$FilePrefix$entry]"
-        }
 
     /**
      * 用户输入的 Linux 路径：去掉首尾空白，`~` 换成家目录，按字面消掉 `.` 和 `..`，去掉结尾的 /。 不是绝对路径、带控制字符或双引号（写不进 @"…"）的返回 null。

@@ -430,7 +430,7 @@ func (d *Devices) DropIdle(idleHostIDs ...string) {
 }
 
 // CloseIdleDebianMasters 仅对 idleHostIDs 中不再被其他非空闲主机共享目标的 ViaDebian 设备执行静默 ControlMaster 回收
-// （kickAfter=false，绝不调用 KickAll）。
+// （kickAfter=false，绝不打断重连退避）。
 func (d *Devices) CloseIdleDebianMasters(idleHostIDs []string) {
 	if len(idleHostIDs) == 0 {
 		return

@@ -168,24 +168,7 @@ func agySessionIDFromKey(key string) string {
 }
 
 func ingestAgyStep(ctx *Context, attrib *toolAttribution, graph *agystore.SessionGraph, step agystore.StepUsage, addedBySource map[string]int) error {
-	rootID := step.RootSessionID
-	if rootID == "" && graph != nil {
-		rootID = graph.RootOf(step.SessionID)
-	}
-	if rootID == "" {
-		rootID = step.SessionID
-	}
-	parentID := step.ParentSessionID
-	if parentID == "" && graph != nil {
-		parentID = graph.ParentOf(step.SessionID)
-	}
-	agentName := step.Agent
-	if agentName == "" && graph != nil {
-		agentName = graph.AgentOf(step.SessionID)
-	}
-	if agentName == "" {
-		agentName = mainAgent
-	}
+	rootID, parentID, agentName := graph.RootOf(step.SessionID), graph.ParentOf(step.SessionID), graph.AgentOf(step.SessionID)
 
 	acct, acctID, isTarget := attrib.resolve(step.SessionID, rootID, step.Ts)
 	var dst Source

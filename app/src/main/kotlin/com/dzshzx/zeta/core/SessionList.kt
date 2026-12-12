@@ -311,11 +311,6 @@ class SessionList(
             else -> 0
         }
 
-    /** 主机 [backend] 推来了各会话的忙闲（供测试或离线状态投射）。在主线程上调用。 */
-    fun activityReceived(backend: String, sessions: Map<String, SessionActivity>) {
-        activity = activity + (backend to sessions)
-    }
-
     /** 界面退到后台：中枢断开会话列表订阅（设备那边的 zeta-helper serve 随之退出），列表留着上次的。在主线程上调用。 */
     fun pause() {
         away = true

@@ -74,33 +74,3 @@ func TestNextFreeSlot(t *testing.T) {
 		})
 	}
 }
-
-func TestIsBarePrefix(t *testing.T) {
-	tools := []string{ToolClaude, ToolCodex, ToolAgy, "demo"}
-	for _, tool := range tools {
-		if !IsBarePrefix(tool, tool) {
-			t.Errorf("IsBarePrefix(%q, %q) = false, want true", tool, tool)
-		}
-		for _, nonBare := range []string{
-			"",
-			FirstSlot(tool),
-			LegacyArchivedSlot(tool),
-			tool + "-b",
-			tool + "-27",
-		} {
-			if IsBarePrefix(tool, nonBare) {
-				t.Errorf("IsBarePrefix(%q, %q) = true, want false", tool, nonBare)
-			}
-		}
-		for _, other := range tools {
-			if other != tool && IsBarePrefix(tool, other) {
-				t.Errorf("IsBarePrefix(%q, %q) = true, want false", tool, other)
-			}
-		}
-	}
-	for _, name := range []string{"", ToolClaude, "demo"} {
-		if IsBarePrefix("", name) {
-			t.Errorf("IsBarePrefix(\"\", %q) = true, want false", name)
-		}
-	}
-}

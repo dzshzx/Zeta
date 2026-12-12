@@ -28,7 +28,7 @@ const PingEvery = 30 * time.Second
 type ServeOptions struct {
 	// Open 起 serve 进程；ctx 随 Serve.Close 取消，用于立即中断在途拨号与握手；起不来时的错误是给人看的原因。
 	Open func(ctx context.Context) (*sshlink.Process, error)
-	// HostID 是目标设备编号（如 "local" 或远程 ID），供按主机作用域的 KickHosts 筛选。
+	// HostID 是目标设备编号（如 "local" 或远程 ID），供 KickRemote 分出本机。
 	HostID string
 	// Subscriptions 是连上、收到招呼后各发一次的方法（重连后也再发一遍，所以先收到的总是整份）。
 	Subscriptions []string
@@ -133,37 +133,6 @@ func (s *Serve) drainKick() {
 	select {
 	case <-s.kick:
 	default:
-	}
-}
-
-// KickAll 唤醒所有处于重连退避中的 Serve 连接，立即重新拨号（换网或 DropAll 后调用）。
-func KickAll() {
-	live.Lock()
-	all := make([]*Serve, 0, len(live.serves))
-	for s := range live.serves {
-		all = append(all, s)
-	}
-	live.Unlock()
-	for _, s := range all {
-		s.Kick()
-	}
-}
-
-// KickHosts 仅唤醒目标设备在 ids 集合中的 Serve 连接，避免误波及本机 local 或其他未断开的主机。
-func KickHosts(ids map[string]struct{}) {
-	if len(ids) == 0 {
-		return
-	}
-	live.Lock()
-	var matched []*Serve
-	for s := range live.serves {
-		if _, ok := ids[s.opts.HostID]; ok {
-			matched = append(matched, s)
-		}
-	}
-	live.Unlock()
-	for _, s := range matched {
-		s.Kick()
 	}
 }
 

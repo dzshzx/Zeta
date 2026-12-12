@@ -42,33 +42,6 @@ class AttachedPathsTest {
     }
 
     @Test
-    fun headersUseQuotedMentions() {
-        assertEquals(
-            "[Attached folder: @\"/mnt/shared/Download\"]",
-            AttachedPaths.header("@/mnt/shared/Download/"),
-        )
-        assertEquals("[Attached file: @\"/a b/c.txt\"]", AttachedPaths.header("@/a b/c.txt"))
-        assertEquals("[Attached file: /x/y.pdf]", AttachedPaths.header("/x/y.pdf"))
-    }
-
-    @Test
-    fun withAttachedFilesFormatsHeadersAndBody() {
-        val files =
-            listOf(
-                "/home/u/.cache/zeta/files/1/a.txt",
-                "@/workspace/claude/zeta/",
-                "@/etc/hostname",
-            )
-        val text = withAttachedFiles("看看这些", files)
-        assertEquals(
-            "[Attached file: /home/u/.cache/zeta/files/1/a.txt]\n[Attached folder: @\"/workspace/claude/zeta\"]\n" +
-                "[Attached file: @\"/etc/hostname\"]\n\n看看这些",
-            text,
-        )
-        assertEquals("[Attached folder: @\"/x\"]", withAttachedFiles("", listOf("@/x/")))
-    }
-
-    @Test
     fun normalizeTypedPaths() {
         assertEquals("/workspace/claude", AttachedPaths.normalize("  /workspace//claude/ "))
         assertEquals("/workspace", AttachedPaths.normalize("/workspace/claude/.."))

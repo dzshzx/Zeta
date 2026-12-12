@@ -43,8 +43,8 @@ func TestServeCloseCancelsInFlightOpen(t *testing.T) {
 	}
 }
 
-// TestKickRemoteAndKickHostsExcludeLocal 验证 KickRemote 与 KickHosts 按主机作用域唤醒，不波及本机 local 或集合外主机。
-func TestKickRemoteAndKickHostsExcludeLocal(t *testing.T) {
+// KickRemote 唤醒各台远端设备的连接，不波及本机 local。
+func TestKickRemoteExcludesLocal(t *testing.T) {
 	var localOpens, remote1Opens, remote2Opens atomic.Int32
 	mk := func(hostID string, counter *atomic.Int32) (*Serve, chan struct{}) {
 		inBackoff := make(chan struct{}, 4)
@@ -81,20 +81,6 @@ func TestKickRemoteAndKickHostsExcludeLocal(t *testing.T) {
 	<-r1Backoff
 	<-r2Backoff
 
-	// KickHosts 仅唤醒 r-1
-	KickHosts(map[string]struct{}{"r-1": {}})
-	select {
-	case <-r1Backoff:
-	case <-time.After(2 * time.Second):
-		t.Fatal("KickHosts did not wake r-1")
-	}
-	if got := localOpens.Load(); got != 1 {
-		t.Fatalf("KickHosts(r-1) must not wake local, opens=%d", got)
-	}
-	if got := remote2Opens.Load(); got != 1 {
-		t.Fatalf("KickHosts(r-1) must not wake r-2, opens=%d", got)
-	}
-
 	// KickRemote 唤醒 r-1 与 r-2，但绝不唤醒 local
 	KickRemote()
 	select {
@@ -107,8 +93,8 @@ func TestKickRemoteAndKickHostsExcludeLocal(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("KickRemote did not wake r-2")
 	}
-	if got := localOpens.Load(); got != 1 {
-		t.Fatalf("KickRemote must not wake local, opens=%d", got)
+	if got := sLocal.kickSeq.Load(); got != 0 {
+		t.Fatalf("KickRemote must not wake local, kicked %d times", got)
 	}
 }
 

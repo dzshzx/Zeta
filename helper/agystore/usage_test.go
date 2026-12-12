@@ -2,11 +2,11 @@ package agystore
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -137,7 +137,7 @@ func TestUsageReaderResolvesWorkerModelAndSkipsZeroTokens(t *testing.T) {
 	}
 }
 
-func TestWalkUsageStepsTreeWorkerModelAndThoughtTokens(t *testing.T) {
+func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 	agyDir := t.TempDir()
 	rootID := "11111111-1111-1111-1111-111111111111"
 	subID := "22222222-2222-2222-2222-222222222222"
@@ -192,68 +192,66 @@ func TestWalkUsageStepsTreeWorkerModelAndThoughtTokens(t *testing.T) {
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:09Z","model":"gemini-flash-worker-agy","input_tokens":300,"output_tokens":30}`,
 	)
 
-	if files := AllTranscriptFiles(agyDir); len(files) != 7 {
+	files := AllTranscriptFiles(agyDir)
+	if len(files) != 7 {
 		t.Fatalf("AllTranscriptFiles = %d, want 7", len(files))
 	}
-
-	treeSteps, err := ReadSessionTreeUsage(agyDir, rootID)
-	if err != nil {
-		t.Fatalf("ReadSessionTreeUsage: %v", err)
+	// 同用量入库：逐个文件扫出步骤与派出的子代理，再按会话关系图归属
+	steps := map[string]StepUsage{}
+	invoked := map[string][]ChildSessionRef{}
+	for _, p := range files {
+		res, err := ScanTranscriptUsage(agyDir, p, TranscriptUsageState{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range res.Steps {
+			steps[s.Ukey] = s
+		}
+		_, sid, _ := ParseTranscriptPath(p)
+		invoked[sid] = res.State.InvokedChildren
 	}
-	if len(treeSteps) != 7 {
-		t.Fatalf("ReadSessionTreeUsage len = %d, want 7: %+v", len(treeSteps), treeSteps)
+	if len(steps) != 8 {
+		t.Fatalf("扫出 %d 步，要 8 步（零用量的那步跳过）：%v", len(steps), slices.Sorted(maps.Keys(steps)))
 	}
-
-	byKey := map[string]StepUsage{}
-	var allSteps []StepUsage
-	if err := WalkUsageSteps(agyDir, func(su StepUsage) error {
-		allSteps = append(allSteps, su)
-		byKey[su.Ukey] = su
-		return nil
-	}); err != nil {
-		t.Fatalf("WalkUsageSteps: %v", err)
+	g := BuildSessionGraph(agyDir, invoked)
+	belongs := func(sid, root, parent, agent string) {
+		t.Helper()
+		if g.RootOf(sid) != root || g.ParentOf(sid) != parent || g.AgentOf(sid) != agent {
+			t.Fatalf("%s 归属 root=%q parent=%q agent=%q，要 %q %q %q", sid, g.RootOf(sid), g.ParentOf(sid), g.AgentOf(sid), root, parent, agent)
+		}
 	}
-	if len(allSteps) != 8 || len(byKey) != 8 {
-		t.Fatalf("WalkUsageSteps got %d steps (%d unique keys), want 8", len(allSteps), len(byKey))
-	}
+	belongs(rootID, rootID, "", "main")
+	belongs(subID, rootID, rootID, "research")
+	belongs(nestedID, rootID, subID, "reviewer") // 嵌套子代理归到最上面那个会话
+	belongs(alphaID, rootID, rootID, "worker")   // swarm 成员，含已结束的
+	belongs(betaID, rootID, rootID, "beta")
+	belongs(zetaChildID, rootID, rootID, "subagent") // 只靠 .zeta_meta.json 挂接
+	belongs(bareWorkerID, bareWorkerID, "", "main")
 
 	// 验证 worker 模型从 ZetaMeta 继承且不重复叠加 ThoughtTokens
-	s1 := byKey["agy:"+rootID+":1"]
+	s1 := steps["agy:"+rootID+":1"]
 	if s1.Model != "gemini-pro-orchestrator-neon" || s1.RawModel != "gemini-flash-worker-agy" || !s1.IsWorkerModel ||
-		s1.Agent != "main" || s1.RootSessionID != rootID || s1.ParentSessionID != "" ||
 		s1.OutputTokens != 30 || s1.ReasoningTokens != 10 {
 		t.Fatalf("root step 1 = %+v", s1)
 	}
 	// OutputTokens 已包含 ThoughtTokens（413 != 413+95）
-	s2 := byKey["agy:"+rootID+":2"]
+	s2 := steps["agy:"+rootID+":2"]
 	if s2.Model != "gemini-4-carbon-high" || s2.OutputTokens != 413 || s2.ReasoningTokens != 95 || s2.Effort != "high" {
 		t.Fatalf("root step 2 = %+v", s2)
 	}
 	// OutputTokens == 0 回退取 ThoughtTokens
-	sSub := byKey["agy:"+subID+":0"]
-	if sSub.RootSessionID != rootID || sSub.ParentSessionID != rootID || sSub.Agent != "research" ||
-		sSub.OutputTokens != 80 || sSub.ReasoningTokens != 80 {
+	sSub := steps["agy:"+subID+":0"]
+	if sSub.OutputTokens != 80 || sSub.ReasoningTokens != 80 {
 		t.Fatalf("sub step = %+v", sSub)
 	}
-	// 嵌套子代理归属到 rootID，负输入归零，保留 5m/1h cache write
-	sNested := byKey["agy:"+nestedID+":0"]
-	if sNested.RootSessionID != rootID || sNested.ParentSessionID != subID || sNested.Agent != "reviewer" ||
-		sNested.FreshInputTokens != 0 || sNested.CachedInputTokens != 1000 ||
+	// 负输入归零，保留 5m/1h cache write
+	sNested := steps["agy:"+nestedID+":0"]
+	if sNested.FreshInputTokens != 0 || sNested.CachedInputTokens != 1000 ||
 		sNested.CacheWrite5mTokens != 120 || sNested.CacheWrite1hTokens != 30 || sNested.CacheWriteTokens != 150 {
 		t.Fatalf("nested step = %+v", sNested)
 	}
-	// swarm 成员与 ZetaMeta 子会话归属到 rootID
-	if got := byKey["agy:"+alphaID+":0"]; got.RootSessionID != rootID || got.Agent != "worker" {
-		t.Fatalf("swarm alpha = %+v", got)
-	}
-	if got := byKey["agy:"+betaID+":0"]; got.RootSessionID != rootID || got.Agent != "beta" {
-		t.Fatalf("swarm beta = %+v", got)
-	}
-	if got := byKey["agy:"+zetaChildID+":0"]; got.RootSessionID != rootID || got.ParentSessionID != rootID {
-		t.Fatalf("zeta child = %+v", got)
-	}
 	// 无 ZetaMeta 的裸 worker 会话保留原模型名
-	if got := byKey["agy:"+bareWorkerID+":0"]; got.RootSessionID != bareWorkerID || got.Model != "gemini-flash-worker-agy" || !got.IsWorkerModel {
+	if got := steps["agy:"+bareWorkerID+":0"]; got.Model != "gemini-flash-worker-agy" || !got.IsWorkerModel {
 		t.Fatalf("bare worker = %+v", got)
 	}
 }
@@ -277,8 +275,7 @@ func TestScanTranscriptUsageIncrementalAndSessionGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ScanTranscriptUsage 1: %v", err)
 	}
-	if !res1.FilesRead || len(res1.Steps) != 1 || len(res1.State.InvokedChildren) != 0 ||
-		res1.Steps[0].RootSessionID != "" || res1.Steps[0].Agent != "" {
+	if !res1.FilesRead || len(res1.Steps) != 1 || len(res1.State.InvokedChildren) != 0 {
 		t.Fatalf("res1 = %+v", res1)
 	}
 	if StableFileKey(rootPath) != rootID+"/transcript.jsonl" {
@@ -323,15 +320,10 @@ func TestScanTranscriptUsageIncrementalAndSessionGraph(t *testing.T) {
 	if g.RootOf(childID) != rootID || g.ParentOf(childID) != rootID || g.AgentOf(childID) != "builder" {
 		t.Fatalf("graph mismatch: root=%s parent=%s agent=%s", g.RootOf(childID), g.ParentOf(childID), g.AgentOf(childID))
 	}
-	if !slices.Equal(g.DescendantsOf(rootID), []string{childID}) {
-		t.Fatalf("DescendantsOf = %v", g.DescendantsOf(rootID))
-	}
 }
 
 func TestBuildSessionGraphSQLiteDBChildrenAndCycleGuard(t *testing.T) {
-	if sqlite3Path() == "" {
-		t.Skip("sqlite3 not installed")
-	}
+	requireSQLite(t)
 	agyDir := t.TempDir()
 	rootID := "11111111-aaaa-bbbb-cccc-000000000001"
 	dbChildID := "22222222-aaaa-bbbb-cccc-000000000002"
@@ -366,9 +358,6 @@ INSERT INTO conversation_summaries (conversation_id, step_count, parent_conversa
 	g := BuildSessionGraph(agyDir, nil)
 	if g.RootOf(dbChildID) != rootID || g.ParentOf(dbChildID) != rootID {
 		t.Fatalf("dbChild graph = root:%s parent:%s", g.RootOf(dbChildID), g.ParentOf(dbChildID))
-	}
-	if !strings.Contains(strings.Join(g.DescendantsOf(rootID), ","), dbChildID) {
-		t.Fatalf("root descendants = %v", g.DescendantsOf(rootID))
 	}
 	// cycA -> cycB 形成后，cycB -> cycA 的反向环边被拦截，确保存在明确根
 	if g.RootOf(cycA) != g.RootOf(cycB) {

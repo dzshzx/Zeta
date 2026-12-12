@@ -287,13 +287,10 @@ type StepUsage struct {
 	Ts                 float64
 	File               string
 	SessionID          string
-	ParentSessionID    string
-	RootSessionID      string
 	Model              string
 	RawModel           string
 	IsWorkerModel      bool
 	Effort             string
-	Agent              string
 	FreshInputTokens   int64
 	CachedInputTokens  int64
 	CacheWrite5mTokens int64
@@ -653,12 +650,9 @@ func parseAgyTimestampSeconds(s string) float64 {
 
 // SessionGraph 描述 agyDir 下全部顶层会话与 invoke_subagent / swarm / 数据库 / .zeta_meta.json 后代拓扑。
 type SessionGraph struct {
-	parents     map[string]string
-	roots       map[string]string
-	agents      map[string]string
-	children    map[string][]string
-	rootOrder   []string
-	descendants map[string][]string
+	parents map[string]string
+	roots   map[string]string
+	agents  map[string]string
 }
 
 // RootOf 返回会话 sessionID 所属的顶层根会话 ID；若本身为顶层会话则返回 sessionID。
@@ -688,22 +682,6 @@ func (g *SessionGraph) AgentOf(sessionID string) string {
 	return cmp.Or(g.agents[sessionID], "subagent")
 }
 
-// RootSessions 返回全部有本地记录的顶层会话 ID 列表。
-func (g *SessionGraph) RootSessions() []string {
-	if g == nil {
-		return nil
-	}
-	return slices.Clone(g.rootOrder)
-}
-
-// DescendantsOf 返回根会话 rootID 下按广度优先顺序排列的全部后代会话 ID（不含 rootID 自身）。
-func (g *SessionGraph) DescendantsOf(rootID string) []string {
-	if g == nil {
-		return nil
-	}
-	return slices.Clone(g.descendants[rootID])
-}
-
 // BuildSessionGraph 结合 AgentTreeReader 公共底座（subagents/*.json 与增量 invoke_subagent 扫描）、
 // swarm/members.json、conversation_summaries.db 与 brain/*/.zeta_meta.json 构建完整会话拓扑；
 // 当 invokedByParent 为 nil 时经共享缓存增量扫描本地记录提取 invoke_subagent 边。
@@ -713,11 +691,9 @@ func BuildSessionGraph(agyDir string, invokedByParent map[string][]ChildSessionR
 
 func buildSessionGraphWithReader(agyDir string, invokedByParent map[string][]ChildSessionRef, tree *AgentTreeReader) *SessionGraph {
 	g := &SessionGraph{
-		parents:     map[string]string{},
-		roots:       map[string]string{},
-		agents:      map[string]string{},
-		children:    map[string][]string{},
-		descendants: map[string][]string{},
+		parents: map[string]string{},
+		roots:   map[string]string{},
+		agents:  map[string]string{},
 	}
 	if agyDir == "" {
 		return g
@@ -731,7 +707,9 @@ func buildSessionGraphWithReader(agyDir string, invokedByParent map[string][]Chi
 	applyInvokedEdges(agyDir, allIDs, hasTranscript, invokedByParent, tree, addEdge)
 	applySwarmEdges(agyDir, allIDs, tree.cache, addEdge)
 	applyDBAndMetaEdges(agyDir, allIDs, addEdge)
-	g.finalizeGraph(allIDs, hasTranscript)
+	for _, id := range allIDs {
+		g.roots[id] = resolveRootID(g.parents, id)
+	}
 	return g
 }
 
@@ -772,18 +750,12 @@ func collectSessionIDs(agyDir string, invokedByParent map[string][]ChildSessionR
 }
 
 func (g *SessionGraph) makeEdgeAdder() func(parent, child, agent string) {
-	childSeen := map[string]bool{}
 	return func(parent, child, agent string) {
 		if !IsSessionID(parent) || !IsSessionID(child) || parent == child {
 			return
 		}
 		if g.parents[child] == "" && !wouldCreateCycle(g.parents, parent, child) {
 			g.parents[child] = parent
-			key := parent + "\x00" + child
-			if !childSeen[key] {
-				childSeen[key] = true
-				g.children[parent] = append(g.children[parent], child)
-			}
 		}
 		if agent != "" && g.agents[child] == "" {
 			g.agents[child] = agent
@@ -860,37 +832,6 @@ func applyDBAndMetaEdges(agyDir string, allIDs []string, addEdge func(parent, ch
 	}
 }
 
-func (g *SessionGraph) finalizeGraph(allIDs []string, hasTranscript map[string]bool) {
-	for _, id := range allIDs {
-		g.roots[id] = resolveRootID(g.parents, id)
-	}
-	for _, id := range allIDs {
-		if g.parents[id] == "" && hasTranscript[id] {
-			g.rootOrder = append(g.rootOrder, id)
-		}
-	}
-	for _, root := range allIDs {
-		if g.parents[root] != "" {
-			continue
-		}
-		queue := append([]string(nil), g.children[root]...)
-		seen := map[string]bool{root: true}
-		var desc []string
-		for i := 0; i < len(queue); i++ {
-			cur := queue[i]
-			if seen[cur] {
-				continue
-			}
-			seen[cur] = true
-			desc = append(desc, cur)
-			queue = append(queue, g.children[cur]...)
-		}
-		if len(desc) > 0 {
-			g.descendants[root] = desc
-		}
-	}
-}
-
 func resolveRootID(parents map[string]string, id string) string {
 	cur := id
 	seen := map[string]bool{cur: true}
@@ -902,118 +843,4 @@ func resolveRootID(parents map[string]string, id string) string {
 		seen[p] = true
 		cur = p
 	}
-}
-
-// ReadSessionTreeUsage 读取根会话 rootID 及其全部后代会话（invoke_subagent、/swarm、数据库、.zeta_meta.json）的步骤用量。
-func ReadSessionTreeUsage(agyDir, rootID string) ([]StepUsage, error) {
-	if agyDir == "" || !IsSessionID(rootID) {
-		return nil, nil
-	}
-	g := BuildSessionGraph(agyDir, nil)
-	ids := append([]string{rootID}, g.DescendantsOf(rootID)...)
-	var out []StepUsage
-	for _, sid := range ids {
-		steps, err := readWholeSessionUsage(agyDir, sid, g)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
-		}
-		out = append(out, steps...)
-	}
-	return out, nil
-}
-
-// WalkUsageSteps 扫描 agyDir 下全部顶层会话及其后代会话，逐条回调每个非零步骤用量（每个会话仅读取一次，已归属到根会话）。
-func WalkUsageSteps(agyDir string, fn func(StepUsage) error) error {
-	if agyDir == "" || fn == nil {
-		return nil
-	}
-	stepsByID, invokedByParent, fileOrder, err := scanAllTranscriptSteps(agyDir)
-	if err != nil {
-		return err
-	}
-	g := BuildSessionGraph(agyDir, invokedByParent)
-	visited := map[string]bool{}
-	visit := func(sid string) error {
-		if visited[sid] {
-			return nil
-		}
-		visited[sid] = true
-		return emitSessionSteps(stepsByID[sid], g.ParentOf(sid), g.RootOf(sid), g.AgentOf(sid), fn)
-	}
-	for _, root := range g.RootSessions() {
-		if err := visit(root); err != nil {
-			return err
-		}
-		for _, child := range g.DescendantsOf(root) {
-			if err := visit(child); err != nil {
-				return err
-			}
-		}
-	}
-	for _, sid := range fileOrder {
-		if err := visit(sid); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func scanAllTranscriptSteps(agyDir string) (map[string][]StepUsage, map[string][]ChildSessionRef, []string, error) {
-	files := AllTranscriptFiles(agyDir)
-	stepsByID := make(map[string][]StepUsage, len(files))
-	invokedByParent := make(map[string][]ChildSessionRef, len(files))
-	fileOrder := make([]string, 0, len(files))
-	for _, p := range files {
-		_, sid, ok := ParseTranscriptPath(p)
-		if !ok {
-			continue
-		}
-		steps, err := readSteps(p)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, nil, nil, err
-		}
-		res := extractStepsUsage(agyDir, sid, p, steps, TranscriptUsageState{})
-		stepsByID[sid] = res.Steps
-		if len(res.State.InvokedChildren) > 0 {
-			invokedByParent[sid] = res.State.InvokedChildren
-		}
-		fileOrder = append(fileOrder, sid)
-	}
-	return stepsByID, invokedByParent, fileOrder, nil
-}
-
-func emitSessionSteps(steps []StepUsage, parent, root, agent string, fn func(StepUsage) error) error {
-	for _, su := range steps {
-		su.ParentSessionID = parent
-		su.RootSessionID = root
-		su.Agent = agent
-		if err := fn(su); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func readWholeSessionUsage(agyDir, sid string, g *SessionGraph) ([]StepUsage, error) {
-	p := TranscriptPath(agyDir, sid)
-	steps, err := readSteps(p)
-	if err != nil {
-		return nil, err
-	}
-	res := extractStepsUsage(agyDir, sid, p, steps, TranscriptUsageState{})
-	parent := g.ParentOf(sid)
-	root := g.RootOf(sid)
-	agent := g.AgentOf(sid)
-	for i := range res.Steps {
-		res.Steps[i].ParentSessionID = parent
-		res.Steps[i].RootSessionID = root
-		res.Steps[i].Agent = agent
-	}
-	return res.Steps, nil
 }
