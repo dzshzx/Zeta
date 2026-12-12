@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -19,28 +20,43 @@ func (c *Conversation) refreshMCP() {
 	if c.harness != sessionproto.HarnessClaude || !c.r.PendingMCP() {
 		return
 	}
-	if c.mcpReading {
+	c.mcpRetries = 5
+	c.mcpPoll.stopPoll()
+	if c.mcpPoll.reading {
 		c.mcpReadAgain = true
 		return
 	}
-	c.mcpReading = true
+	c.readMCP()
+}
+
+func (c *Conversation) readMCP() {
 	r, session, store := c.r, c.session, c.deps.Store
-	c.bg.Go(func() {
-		notices := mcpNotices(store.sessionFile(session))
-		c.do(func() {
-			c.mcpReading = false
-			if c.r == r && c.session == session {
-				for _, text := range notices {
-					if r.ApplyMCPNotice(text) {
-						c.changed()
-					}
+	var notices []string
+	c.mcpPoll.startAsync(c.do, c.bg.Add, c.bg.Done, func() {
+		notices = mcpNotices(store.sessionFile(session))
+	}, func(_ uint64) {
+		if c.r == r && c.session == session {
+			for _, text := range notices {
+				if r.ApplyMCPNotice(text) {
+					c.changed()
 				}
 			}
-			if c.mcpReadAgain {
-				c.mcpReadAgain = false
-				c.refreshMCP()
-			}
-		})
+		}
+		if c.mcpReadAgain {
+			c.mcpReadAgain = false
+			c.refreshMCP()
+			return
+		}
+		// 完成通知可能先于会话记录到达。仅在仍有未结任务时退避重读。
+		if c.r == r && c.session == session && r.PendingMCP() && c.mcpRetries > 0 {
+			delay := (200 * time.Millisecond) << (5 - c.mcpRetries)
+			c.mcpRetries--
+			c.mcpPoll.syncPoll(c.do, func() (time.Duration, bool) { return delay, true }, func() {
+				if c.r == r && c.session == session && r.PendingMCP() {
+					c.readMCP()
+				}
+			})
+		}
 	})
 }
 

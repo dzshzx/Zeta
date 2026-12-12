@@ -174,6 +174,11 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		res.Effort = t.MetaEffort
 	}
 	page := t.Events[start:end]
+	for _, ev := range t.Events[end:] {
+		if ev.Type == "system" && ev.Subtype == "mcp_result" {
+			res.LaterMCPNotices = append(res.LaterMCPNotices, ev.Text)
+		}
+	}
 	if t.FullUsage != nil && req.Paging {
 		res.Events = slices.Clone(page)
 		res.UsageAlreadyCounted = true

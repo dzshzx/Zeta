@@ -60,7 +60,8 @@ type Conversation struct {
 	file    string // 会话记录，载入历史用
 
 	r              *transcript.Reducer
-	mcpReading     bool
+	mcpPoll        diskPoller
+	mcpRetries     int
 	mcpReadAgain   bool
 	answerImages   map[*transcript.Item]answerImageStamp
 	convLinks      map[*transcript.Item]convLinkStamp
@@ -389,6 +390,7 @@ func (c *Conversation) loop() {
 				c.awayFlushTimer.Stop()
 				c.awayFlushTimer = nil
 			}
+			c.mcpPoll.stopPoll()
 			c.swarm.stopPoll()
 			c.agentTree.stopPoll()
 			c.subagents.stopTimers()
