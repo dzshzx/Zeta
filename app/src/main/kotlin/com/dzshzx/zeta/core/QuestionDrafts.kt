@@ -52,8 +52,24 @@ class QuestionDrafts {
             }
             .second
 
-    internal fun submitted(request: PermissionRequest) {
-        request.questions.forEach { entries.remove(it.answerKey) }
+    private val sending = mutableSetOf<String>()
+    internal var revision by mutableStateOf(0)
+        private set
+
+    internal fun submit(request: PermissionRequest, send: ((Boolean) -> Unit) -> Unit) {
+        val keys = request.questions.map { it.answerKey }
+        if (keys.any { it in sending }) return
+        val submitted = keys.associateWith { entries[it]?.second?.other }
+        sending.addAll(keys)
+        send { success ->
+            sending.removeAll(keys.toSet())
+            if (success) {
+                for ((key, text) in submitted) {
+                    if (entries[key]?.second?.other == text) entries.remove(key)
+                }
+            }
+            revision++
+        }
     }
 
     internal fun recover(prompts: List<UserPrompt>): String {
@@ -63,7 +79,7 @@ class QuestionDrafts {
                 .filter { it.asyncQuestion }
                 .flatMap { it.questions }
                 .mapTo(mutableSetOf()) { it.answerKey }
-        return (entries.keys - active)
+        return (entries.keys - active - sending)
             .mapNotNull { key ->
                 val (title, a) = entries.remove(key) ?: return@mapNotNull null
                 if (a.skipped || a.other.isBlank()) null

@@ -845,8 +845,12 @@ class Conversation(
     // ---- 回应确认、提问、MCP 表单
 
     /** 回应一次工具确认、计划审批或提问。 */
-    fun reply(request: PermissionRequest, reply: PermissionReply) {
-        hubBridge?.answer(this, request.requestId, reply)
+    fun reply(
+        request: PermissionRequest,
+        reply: PermissionReply,
+        onDone: ((Boolean) -> Unit)? = null,
+    ) {
+        hubBridge?.answer(this, request.requestId, reply, onDone) ?: onDone?.invoke(false)
     }
 
     /** 回应一次跨对话入站扣留确认（放行、始终放行或丢弃）。 */

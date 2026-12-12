@@ -140,7 +140,7 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 	if pr.AsyncQuestion {
 		if f.minimized {
 			widget.DockTray(c, func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 16).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(locales.NotifyQuestions()).OnClick(func() { f.minimized = false }).Children(func() {
+				ui.ButtonBase(c.Key("expandQuestions")).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 16).Cursor(ui.CursorPointer).Expanded(false).Label(locales.NotifyQuestions()).OnClick(func() { f.minimized = false }).Children(func() {
 					ui.Text(c, locales.NotifyQuestions()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 					ui.Text(c, activeQ.Question).Grow(1).MinWidth(0).MaxLines(1).FontSize(widget.SizeBodyM).TextColor(k.Text)
 					ui.Icon(c, widget.IconChevronUp).Size(16, 16).TextColor(k.Tertiary)
