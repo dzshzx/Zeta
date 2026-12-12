@@ -54,7 +54,7 @@
 - [ ] **两端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **默认配置写入统一经中枢返回最新 `EffortConfig` 投影，移除 `claudecfg.effort` 与移动端二次同步状态机。**（起点 `hub/mobile/claudecfg.go`）
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，删掉投影未到时按自己的规则推算的回退（现不看 `model_efforts`，换模型时据此清掉已选档位）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
-- [ ] **核实 Codex 子代理实际接受的思考强度档位并写进工具描述（现在工具级菜单 `effort_menu` 按全集给 6 档，含 max、ultra）。**（起点 `helper/harnessdef/info.go`）
+- [ ] **核实 Codex 子代理实际接受的思考强度档位并写进工具描述（现在工具级菜单 `effort_menu` 给 low 到 max 五档）。**（起点 `helper/harnessdef/info.go`）
 
 ### 安全、配置与远端连接
 

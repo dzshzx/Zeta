@@ -179,14 +179,14 @@ class ChatUsageTest {
     }
 
     @Test
-    fun effortLevelsIncludeNoneAndUltraAndEffortLabelMapsAllLevels() {
+    fun ordinaryEffortsExcludeCodexModes() {
         assertEquals(
-            listOf("none", "low", "medium", "high", "xhigh", "max", "ultra"),
+            listOf("none", "low", "medium", "high", "xhigh", "max"),
             EffortLevels.map { it.first },
         )
         // 工具级思考强度菜单照打包的工具描述（核心按工具算好），不含 none（不思考只有模型声明了才列）
         assertEquals(
-            listOf("low", "medium", "high", "xhigh", "max", "ultra"),
+            listOf("low", "medium", "high", "xhigh", "max"),
             defaultEffortLevels(Harnesses.CODEX).map { it.first },
         )
         assertEquals(
@@ -194,12 +194,12 @@ class ChatUsageTest {
             defaultEffortLevels(Harnesses.CLAUDE).map { it.first },
         )
         assertEquals(
-            listOf("none", "medium", "ultra"),
+            listOf("none", "medium"),
             filterEffortLevels(listOf("ultra", "medium", "none")).map { it.first },
         )
         UiLanguage.within(UiLanguage.SOURCE) {
             assertEquals("不思考", effortLabel("none"))
-            assertEquals("极致", effortLabel("ultra"))
+            assertEquals("ultra", effortLabel("ultra"))
             assertEquals("最高", effortLabel("max"))
             assertEquals("custom", effortLabel("custom"))
             assertNull(effortLabel(null))
@@ -210,7 +210,7 @@ class ChatUsageTest {
         }
         UiLanguage.within(UiLanguage.ENGLISH) {
             assertEquals("None", effortLabel("none"))
-            assertEquals("Ultra", effortLabel("ultra"))
+            assertEquals("persistent", effortLabel("persistent"))
             assertEquals("Max", effortLabel("max"))
         }
     }

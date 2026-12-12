@@ -2,7 +2,6 @@ package conv
 
 import (
 	"encoding/json"
-	"slices"
 	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -103,7 +102,7 @@ func (c *Conversation) adopt(h *Hosted) {
 	c.modes.process = c.modes.normalize(h.Mode)
 	c.modes.resend = c.modes.process != h.Mode
 	c.modes.user = c.modes.normalize(h.UserMode)
-	if slices.Contains(sessionproto.KnownEffortLevels, h.UserEffort) {
+	if sessionproto.ValidEffort(c.harness, h.UserEffort) {
 		c.effort = h.UserEffort
 	}
 	c.ultracode.on = h.Ultracode

@@ -86,7 +86,9 @@ type bridge struct {
 	title            string
 	currentModel     string
 	defaultModel     string
+	efforts          map[string]modelEffort
 	defaultEffort    string
+	sentEffort       string
 	currentEffort    string
 	effortOverridden bool
 	speed            speedState
@@ -222,6 +224,7 @@ func (b *bridge) loadModels() {
 	var list []map[string]any
 	var defModel string
 	tiers := map[string][]string{}
+	efforts := map[string]modelEffort{}
 	params := map[string]any{"includeHidden": true} // 隐藏的模型不进菜单，但要知道它们的速度档
 	for range maxModelPages {
 		raw, err := b.rpc.Call("model/list", params)
@@ -231,6 +234,7 @@ func (b *bridge) loadModels() {
 		page := parseModelList(raw)
 		list, defModel = append(list, page.models...), cmp.Or(defModel, page.defModel)
 		maps.Copy(tiers, page.tiers)
+		maps.Copy(efforts, page.efforts)
 		if page.next == "" {
 			break
 		}
@@ -246,6 +250,7 @@ func (b *bridge) loadModels() {
 	b.RunOnLoop(func() {
 		b.models = encoded
 		b.speed.tiers = tiers
+		b.efforts = efforts
 		b.defaultModel = cmp.Or(b.defaultModel, defModel)
 		if b.currentModel == "default" {
 			b.currentModel = b.defaultModel
@@ -258,6 +263,7 @@ const maxModelPages = 20
 
 // modelPage 是一页模型清单。
 type modelPage struct {
+	efforts  map[string]modelEffort
 	models   []map[string]any
 	tiers    map[string][]string // 各模型标准以外能用的速度档；隐藏的模型不进 models，速度档照记（config.toml 可能正用着它）
 	defModel string              // 标为默认的那个
@@ -273,6 +279,7 @@ func parseModelList(raw json.RawMessage) modelPage {
 			Description               string `json:"description"`
 			Hidden                    bool   `json:"hidden"`
 			IsDefault                 bool   `json:"isDefault"`
+			DefaultReasoningEffort    string `json:"defaultReasoningEffort"`
 			SupportedReasoningEfforts []struct {
 				ReasoningEffort string `json:"reasoningEffort"`
 			} `json:"supportedReasoningEfforts"`
@@ -283,32 +290,34 @@ func parseModelList(raw json.RawMessage) modelPage {
 	if json.Unmarshal(raw, &res) != nil {
 		return modelPage{}
 	}
-	page := modelPage{models: make([]map[string]any, 0, len(res.Data)), tiers: make(map[string][]string, len(res.Data)), next: res.NextCursor}
+	page := modelPage{efforts: map[string]modelEffort{}, models: make([]map[string]any, 0, len(res.Data)), tiers: make(map[string][]string, len(res.Data)), next: res.NextCursor}
 	for _, m := range res.Data {
 		val := cmp.Or(m.Model, m.ID)
 		if val == "" {
 			continue
 		}
 		page.tiers[val] = m.ServiceTiers.Speeds()
-		if m.Hidden {
-			continue
-		}
-		if m.IsDefault && page.defModel == "" {
-			page.defModel = val
-		}
 		levels := make([]string, 0, len(m.SupportedReasoningEfforts))
 		for _, e := range m.SupportedReasoningEfforts {
 			if e.ReasoningEffort != "" {
 				levels = append(levels, e.ReasoningEffort)
 			}
 		}
+		page.efforts[val] = modelEffort{m.DefaultReasoningEffort, levels}
+		if m.Hidden {
+			continue
+		}
+		if m.IsDefault && page.defModel == "" {
+			page.defModel = val
+		}
 		entry := map[string]any{
-			"value":       val,
-			"displayName": cmp.Or(m.DisplayName, val),
-			"description": m.Description,
+			"value":          val,
+			"defaultEffort":  m.DefaultReasoningEffort,
+			"supportsEffort": len(levels) > 0,
+			"displayName":    cmp.Or(m.DisplayName, val),
+			"description":    m.Description,
 		}
 		if len(levels) > 0 {
-			entry["supportsEffort"] = true
 			entry["supportedEffortLevels"] = levels
 		}
 		if len(page.tiers[val]) > 0 {
@@ -433,6 +442,7 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	b.currentModel = cmp.Or(b.currentModel, model, b.defaultModel)
 	// 清空会话后新线程的强度照配置，和续接来的旧会话可能不同，每次都以这次的应答为准
 	b.defaultEffort = reasoningEffort
+	b.sentEffort = reasoningEffort
 	if !b.effortOverridden {
 		b.currentEffort = reasoningEffort
 	}
@@ -463,7 +473,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "get_settings":
 		b.AfterConfigOnLoop(func() {
 			b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{
-				"effort": b.currentEffort, "serviceTier": b.speed.wanted(b.currentModel),
+				"effort": b.effectiveEffort(), "serviceTier": b.speed.wanted(b.currentModel),
 			}})
 		})
 	case "get_usage":
@@ -873,6 +883,24 @@ func (b *bridge) releaseTurnLocked(t *turnState) {
 	b.scheduleNextLocked()
 }
 
+type modelEffort struct {
+	fallback string
+	levels   []string
+}
+
+// Codex 会沿用上一轮的强度，即使新模型没声明该模式。切换时必须显式覆盖。
+// 未指定过强度的线程让 Codex 继承配置，界面按 model/list 的默认值显示。
+func (b *bridge) effectiveEffort() string {
+	m, ok := b.efforts[b.currentModel]
+	if b.currentEffort == "" {
+		return m.fallback
+	}
+	if ok && !slices.Contains(m.levels, b.currentEffort) && (len(m.levels) > 0 || sessionproto.IsCodexMode(b.currentEffort)) {
+		return m.fallback
+	}
+	return b.currentEffort
+}
+
 // turnChoices 是开轮时用的会话号、模型、思考强度、速度档和权限模式。model、effort、speed 为空时不发，由 Codex 照会话的来。
 type turnChoices struct {
 	sid, model, effort, speed, mode string
@@ -880,8 +908,11 @@ type turnChoices struct {
 
 func (b *bridge) turnChoicesLocked() turnChoices {
 	c := turnChoices{sid: b.SessionID(), model: b.currentModel, speed: b.speed.override(b.currentModel), mode: b.userMode}
-	if b.effortOverridden {
-		c.effort = b.currentEffort
+	if active := b.effectiveEffort(); b.effortOverridden || (b.sentEffort != "" && b.sentEffort != active) {
+		c.effort = active
+	}
+	if c.effort != "" {
+		b.sentEffort = c.effort
 	}
 	return c
 }

@@ -1239,20 +1239,6 @@ func (msgs Messages) ClaudecfgEffortMax() string {
 	return Catalog.Format(msgs.locale, "claudecfgEffortMax", nil)
 }
 
-// ClaudecfgEffortUltra says "极致"
-// in the language the app shows.
-//
-// 思考强度的一档（Codex 最高思考与自动委派）。
-func ClaudecfgEffortUltra() string { return In(i18n.Locale()).ClaudecfgEffortUltra() }
-
-// ClaudecfgEffortUltra says "极致"
-// in the language of msgs.
-//
-// 思考强度的一档（Codex 最高思考与自动委派）。
-func (msgs Messages) ClaudecfgEffortUltra() string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortUltra", nil)
-}
-
 // ClaudecfgBehaviorAllow says "允许"
 // in the language the app shows.
 //
@@ -5341,22 +5327,6 @@ func (msgs Messages) ComposerDefault() string {
 	return Catalog.Format(msgs.locale, "composerDefault", nil)
 }
 
-// ComposerModelDefault says "默认（{model}）"
-// in the language the app shows.
-//
-// 模型按钮悬停提示里的模型名：没选模型，括号里是
-// Claude Code 报的实际在用的模型。
-func ComposerModelDefault(model string) string { return In(i18n.Locale()).ComposerModelDefault(model) }
-
-// ComposerModelDefault says "默认（{model}）"
-// in the language of msgs.
-//
-// 模型按钮悬停提示里的模型名：没选模型，括号里是
-// Claude Code 报的实际在用的模型。
-func (msgs Messages) ComposerModelDefault(model string) string {
-	return Catalog.Format(msgs.locale, "composerModelDefault", map[string]any{"model": model})
-}
-
 // ComposerModelDescription says "模型：{name}"
 // in the language the app shows.
 //
@@ -5393,22 +5363,6 @@ func (msgs Messages) ComposerPermissionMode(mode string) string {
 	return Catalog.Format(msgs.locale, "composerPermissionMode", map[string]any{"mode": mode})
 }
 
-// ComposerEffortDefault says "思考强度：默认"
-// in the language the app shows.
-//
-// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，Claude
-// Code 也还没报实际用的。
-func ComposerEffortDefault() string { return In(i18n.Locale()).ComposerEffortDefault() }
-
-// ComposerEffortDefault says "思考强度：默认"
-// in the language of msgs.
-//
-// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，Claude
-// Code 也还没报实际用的。
-func (msgs Messages) ComposerEffortDefault() string {
-	return Catalog.Format(msgs.locale, "composerEffortDefault", nil)
-}
-
 // ComposerEffortChosen says "思考强度：{level}"
 // in the language the app shows.
 //
@@ -5421,24 +5375,6 @@ func ComposerEffortChosen(level string) string { return In(i18n.Locale()).Compos
 // 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：这个对话选了的一档。
 func (msgs Messages) ComposerEffortChosen(level string) string {
 	return Catalog.Format(msgs.locale, "composerEffortChosen", map[string]any{"level": level})
-}
-
-// ComposerEffortApplied says "思考强度：默认（{level}）"
-// in the language the app shows.
-//
-// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，括号里是
-// Claude Code 报的实际在用的一档。
-func ComposerEffortApplied(level string) string {
-	return In(i18n.Locale()).ComposerEffortApplied(level)
-}
-
-// ComposerEffortApplied says "思考强度：默认（{level}）"
-// in the language of msgs.
-//
-// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，括号里是
-// Claude Code 报的实际在用的一档。
-func (msgs Messages) ComposerEffortApplied(level string) string {
-	return Catalog.Format(msgs.locale, "composerEffortApplied", map[string]any{"level": level})
 }
 
 // ComposerEffortUltracode says "{effort}，Ultracode 已开"

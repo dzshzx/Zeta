@@ -186,7 +186,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupClaudeEdit()).performClick()
         compose.waitForIdle()
 
-        // Claude 未下发 ultra，但文件里已有 ultra 时仍按「极致」展示
+        // Claude 未下发 ultra，但文件里已有 ultra 时仍显示原值
         compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
     }
 
@@ -217,8 +217,8 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupAgentsEffort()).performClick()
         compose.waitForIdle()
 
-        // Codex 为 per_model（caps.effortLevels 为空），回退完整 6 档含极致，不含不思考
-        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+        // 子代理的普通档位不含 Codex 特殊模式。
+        compose.onNodeWithText("ultra").assertDoesNotExist()
         compose.onAllNodes(hasText(effortLabel("none")!!)).assertCountEquals(0)
     }
 

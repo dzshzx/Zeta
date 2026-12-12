@@ -47,7 +47,6 @@ internal data class ChatWire(
     val key: String = "",
     @SerialName("loading_history") val loadingHistory: Boolean = false,
     @SerialName("chosen_model") val chosenModel: String = "",
-    @SerialName("model_from_session") val modelFromSession: Boolean = false,
     @SerialName("conv_mode") val convMode: ConvModeWire? = null,
     @SerialName("last_activity") val lastActivity: Long = 0L,
     val recalled: ConvMessageWire? = null,
@@ -176,11 +175,8 @@ internal data class ConvMessageWire(
 internal data class ComposerModelMenuWire(
     val available: Boolean = false,
     @SerialName("can_open") val canOpen: Boolean = false,
-    val harness: Boolean = false,
     val chosen: String = "",
     @SerialName("chosen_name") val chosenName: String = "",
-    @SerialName("in_use") val inUse: String = "",
-    @SerialName("in_use_default") val inUseDefault: Boolean = false,
     @SerialName("icon_key") val iconKey: String = "",
     val orchestrators: List<ComposerChoiceWire>? = null,
     val latest: List<ComposerChoiceWire>? = null,
@@ -242,6 +238,7 @@ internal data class ComposerWire(
     val model: ComposerModelMenuWire? = null,
     val effort: String = "",
     @SerialName("applied_effort") val appliedEffort: String = "",
+    @SerialName("effort_modes") val effortModes: List<ComposerChoiceWire>? = null,
     @SerialName("effort_levels") val effortLevels: List<String>? = null,
     /** 思考强度菜单里的 Ultracode 开关：null 是不给开关，否则是开着没有。 */
     val ultracode: Boolean? = null,

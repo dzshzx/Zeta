@@ -100,7 +100,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			RawQueued: SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
 			Composer: SomeField(&Composer{
 				Model: ModelMenu{
-					Available: true, CanOpen: true, Harness: true, Chosen: "opus", ChosenName: "Opus 4.6", InUse: "Opus 4.6",
+					Available: true, CanOpen: true, Chosen: "opus", ChosenName: "Opus 4.6",
 					Latest: []Choice{{Value: "opus", Name: "Opus 4.6"}}, Older: []Choice{},
 				},
 				Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
@@ -200,7 +200,7 @@ func TestJSONContractFixtures(t *testing.T) {
 	}
 }
 
-// androidBackgroundChat 是 state_android.json 里统一 conversations 通道中的后台对话：会话号来自会话记录（model_from_session）。
+// androidBackgroundChat 是 state_android.json 里统一 conversations 通道中的后台对话：会话号来自会话记录。
 func androidBackgroundChat() Chat {
 	return Chat{
 		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
@@ -209,8 +209,7 @@ func androidBackgroundChat() Chat {
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*coreapi.SwarmState](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 		Composer: SomeField[*Composer](nil), Commands: SomeSlice[chat.Command](nil),
-		RawQueued:        SomeSlice[coreapi.Message](nil),
-		ModelFromSession: true,
+		RawQueued: SomeSlice[coreapi.Message](nil),
 	}
 }
 
@@ -229,7 +228,7 @@ func androidState() State {
 		Process: true, CanEnd: true,
 		Composer: SomeField(&Composer{
 			Model: ModelMenu{
-				Available: true, CanOpen: true, Harness: true, InUse: "Gemini 3 Pro", InUseDefault: true,
+				Available: true, CanOpen: true, Chosen: "gemini-3-pro", ChosenName: "Gemini 3 Pro",
 				Orchestrators: []Choice{{Value: "gemini-3-pro", Name: "Gemini 3 Pro"}},
 				Latest:        []Choice{{Value: "gemini-3-flash", Name: "Gemini 3 Flash"}}, Older: []Choice{},
 			},
@@ -293,7 +292,7 @@ func androidDelta() StateDelta {
 	localName := "新手机名"
 	bg := Chat{
 		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
-		Connected: true, Busy: false, Items: []chat.ItemsChange{}, ModelFromSession: true,
+		Connected: true, Busy: false, Items: []chat.ItemsChange{},
 	}
 	return StateDelta{
 		Seq:            8,

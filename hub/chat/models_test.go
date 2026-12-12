@@ -291,24 +291,24 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 	}
 
 	xhigh := "xhigh"
-	specNeon := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gemini-4-neon-xhigh", Effort: &xhigh, Models: agyModels}, "")
+	specNeon := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gemini-4-neon-xhigh", Effort: &xhigh, Models: agyModels}, "", "")
 	if !slices.Equal(specNeon.Levels, []string{"low", "medium", "high", "xhigh"}) || specNeon.ActiveIndex != 4 {
 		t.Fatalf("neon xhigh spec = %+v", specNeon)
 	}
 
 	high := "high"
-	specOpus := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "claude-opus-5-5-high", Effort: &high, Models: agyModels}, "")
+	specOpus := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "claude-opus-5-5-high", Effort: &high, Models: agyModels}, "", "")
 	if !slices.Equal(specOpus.Levels, []string{"low", "medium", "high"}) || specOpus.ActiveIndex != 3 {
 		t.Fatalf("opus 3-level spec = %+v", specOpus)
 	}
 
 	// 单变体模型 gpt-oss-120b-medium 必须精确匹配自身，不能被剥离成 gpt-oss-120b
-	specOSS := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gpt-oss-120b-medium", Models: agyModels}, "")
+	specOSS := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gpt-oss-120b-medium", Models: agyModels}, "", "")
 	if specOSS.Visible || len(specOSS.Levels) != 0 {
 		t.Fatalf("gpt-oss-120b-medium should not strip to gpt-oss-120b: %+v", specOSS)
 	}
 
-	// agy 未知/下线模型回退只允许 low..xhigh（不含 max/ultra），Codex 未知模型给没声明档位时的全部 6 档（不含 none）
+	// agy 未知/下线模型回退只允许 low..xhigh（不含 max/ultra），Codex 未知模型给没声明档位时的五个普通档位
 	retiredAgy := State{Harness: sessionproto.HarnessAgy, ReportedModel: "gemini-2-retired", Models: agyModels}.EffortLevels("")
 	if want := []string{"low", "medium", "high", "xhigh"}; !slices.Equal(retiredAgy, want) {
 		t.Fatalf("retired agy fallback = %v, want %v", retiredAgy, want)
@@ -360,7 +360,7 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		ReportedModel: "m5",
 		Effort:        &maxLv,
 		Models:        []ModelOption{{Value: "m5", SupportedEffortLevels: []string{"low", "medium", "high", "xhigh", "max"}}},
-	}, "")
+	}, "", "")
 	if spec5.ActiveIndex != 5 {
 		t.Fatalf("5-level model ActiveIndex = %d, want 5", spec5.ActiveIndex)
 	}
@@ -370,18 +370,9 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		ReportedModel: "m6",
 		Effort:        &ultraLv,
 		Models:        []ModelOption{{Value: "m6", SupportedEffortLevels: []string{"low", "medium", "high", "xhigh", "max", "ultra"}}},
-	}, "")
-	if spec6.ActiveIndex != 6 {
-		t.Fatalf("6-level model ActiveIndex = %d, want 6", spec6.ActiveIndex)
-	}
-
-	// IsDefaultTarget 支持变体后缀匹配
-	withDefault := []ModelOption{{Value: DefaultModel, DisplayName: "Default", ResolvedModel: "gemini-4-neon"}}
-	if !IsDefaultTarget("gemini-4-neon-xhigh", withDefault) {
-		t.Fatal("IsDefaultTarget should match variant suffix against DefaultModel.ResolvedModel")
-	}
-	if IsDefaultTarget("claude-opus-5-5-high", withDefault) {
-		t.Fatal("IsDefaultTarget should not match unrelated model variant")
+	}, "", "")
+	if spec6.ActiveIndex != 0 || len(spec6.Levels) != 5 || len(spec6.Modes) != 1 || spec6.Active != "ultra" {
+		t.Fatalf("Ultra 不应占刻度：%+v", spec6)
 	}
 
 	// DeclaredEffortLevels 按认得的档位表过滤并规范排序：模型声明的 none 认得、排在最前，不认得的（Codex 的 minimal）过滤掉，避免表盘与菜单错位
@@ -429,7 +420,7 @@ func TestEffortSpecUltracodeToggle(t *testing.T) {
 		if c.models == nil {
 			s.ReportedModel = "claude-opus-5-5"
 		}
-		spec := BuildEffortSpec(s, "")
+		spec := BuildEffortSpec(s, "", "")
 		if (spec.Ultracode == nil) != (c.want == nil) || (spec.Ultracode != nil && *spec.Ultracode != *c.want) || spec.Visible != c.visible {
 			t.Errorf("%s：Ultracode=%v Visible=%v，应为 %v %v", c.name, spec.Ultracode, spec.Visible, c.want, c.visible)
 		}

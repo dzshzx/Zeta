@@ -373,6 +373,7 @@ type ModelOption struct {
 	ResolvedModel string `json:"resolvedModel"`
 	// SupportsEffort 与 SupportedEffortLevels 是模型支持的思考强度档位（未报时按默认规则推断）。
 	SupportsEffort        *bool    `json:"supportsEffort,omitempty"`
+	DefaultEffort         string   `json:"defaultEffort,omitempty"`
 	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
 	// SupportsFastMode 表示模型是否支持 Fast Mode。
 	SupportsFastMode *bool `json:"supportsFastMode,omitempty"`

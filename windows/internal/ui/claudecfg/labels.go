@@ -27,7 +27,7 @@ func fixed(s string) func() string { return func() string { return s } }
 // 还不知道是哪个模型时的几档是工具描述里的 EffortMenu。
 var EffortLevels = []Option{
 	{"none", locales.ClaudecfgEffortNone}, {"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
-	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},
+	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax},
 }
 
 // EffortLabel 返回思考强度档位 v 对应的界面标签，未知值原样返回。

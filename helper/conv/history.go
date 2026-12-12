@@ -261,7 +261,7 @@ func (c *Conversation) loadHistory(file string) {
 			c.restoreSpeed(read.res.Speed)
 			if attach == nil {
 				c.restoreEffort(read.res.Effort)
-			} else if c.effort == "" && !c.effortTouched && c.model == nil && slices.Contains(sessionproto.KnownEffortLevels, read.res.Effort) {
+			} else if c.effort == "" && !c.effortTouched && c.model == nil && sessionproto.ValidEffort(c.harness, read.res.Effort) {
 				c.usage.SeedAppliedEffort(read.res.Effort)
 			}
 		}
@@ -334,11 +334,11 @@ func (c *Conversation) restoreEffort(recorded string) {
 	if c.proc != nil || c.effort != "" || c.effortTouched {
 		return
 	}
-	if explicit := c.deps.Store.Efforts.Get(c.session); slices.Contains(sessionproto.KnownEffortLevels, explicit) {
+	if explicit := c.deps.Store.Efforts.Get(c.session); sessionproto.ValidEffort(c.harness, explicit) {
 		c.effort = explicit
 		return
 	}
-	if c.model == nil && slices.Contains(sessionproto.KnownEffortLevels, recorded) {
+	if c.model == nil && sessionproto.ValidEffort(c.harness, recorded) {
 		c.usage.SeedAppliedEffort(recorded)
 	}
 }

@@ -48,9 +48,8 @@ class BlankChatModelMenuTest : ComposeUiTest() {
                     ComposerModelMenuWire(
                         available = ReportedComposerModelMenu.available,
                         canOpen = ReportedComposerModelMenu.canOpen,
-                        harness = ReportedComposerModelMenu.harness,
-                        inUse = ReportedComposerModelMenu.inUse,
-                        inUseDefault = ReportedComposerModelMenu.inUseDefault,
+                        chosen = ReportedComposerModelMenu.chosen,
+                        chosenName = ReportedComposerModelMenu.chosenName,
                         latest =
                             ReportedComposerModelMenu.latest.map {
                                 ComposerChoiceWire(it.value, it.name)

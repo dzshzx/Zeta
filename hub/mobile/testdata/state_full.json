@@ -139,11 +139,8 @@
         "model": {
           "available": true,
           "can_open": true,
-          "harness": true,
           "chosen": "opus",
           "chosen_name": "Opus 4.6",
-          "in_use": "Opus 4.6",
-          "in_use_default": false,
           "latest": [
             {
               "value": "opus",

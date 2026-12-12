@@ -524,10 +524,6 @@
   "@claudecfgEffortMax": {
     "description": "思考强度的一档。"
   },
-  "claudecfgEffortUltra": "极致",
-  "@claudecfgEffortUltra": {
-    "description": "思考强度的一档（Codex 最高思考与自动委派）。"
-  },
   "claudecfgBehaviorAllow": "允许",
   "@claudecfgBehaviorAllow": {
     "description": "工具权限的一张表，也是下拉里的选项。"
@@ -2067,15 +2063,6 @@
   "@composerDefault": {
     "description": "模型菜单、思考强度菜单里的「默认」一项：用 Claude Code 的设置。"
   },
-  "composerModelDefault": "默认（{model}）",
-  "@composerModelDefault": {
-    "description": "模型按钮悬停提示里的模型名：没选模型，括号里是 Claude Code 报的实际在用的模型。",
-    "placeholders": {
-      "model": {
-        "type": "String"
-      }
-    }
-  },
   "composerModelDescription": "模型：{name}",
   "@composerModelDescription": {
     "description": "输入栏底栏模型按钮（只画图标）的悬停提示和读屏名字：name 是选了的或在用的模型名。",
@@ -2094,22 +2081,9 @@
       }
     }
   },
-  "composerEffortDefault": "思考强度：默认",
-  "@composerEffortDefault": {
-    "description": "思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，Claude Code 也还没报实际用的。"
-  },
   "composerEffortChosen": "思考强度：{level}",
   "@composerEffortChosen": {
     "description": "思考强度按钮（只画表盘图标）的悬停提示和读屏名字：这个对话选了的一档。",
-    "placeholders": {
-      "level": {
-        "type": "String"
-      }
-    }
-  },
-  "composerEffortApplied": "思考强度：默认（{level}）",
-  "@composerEffortApplied": {
-    "description": "思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，括号里是 Claude Code 报的实际在用的一档。",
     "placeholders": {
       "level": {
         "type": "String"

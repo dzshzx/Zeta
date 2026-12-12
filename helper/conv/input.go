@@ -465,7 +465,7 @@ func (c *Conversation) chooseModel(value string) {
 	}
 	effortCleared := false
 	if c.effort != "" {
-		if known, levels := c.modelSupportedEfforts(value); known && !slices.Contains(levels, c.effort) {
+		if known, levels := c.modelSupportedEfforts(value); (known || sessionproto.IsCodexMode(c.effort)) && !slices.Contains(levels, c.effort) {
 			c.effort = ""
 			effortCleared = true
 			if c.proc == nil {
@@ -664,6 +664,18 @@ func sameModel(a, b *string) bool {
 // chooseEffort：思考强度只管这个对话，空是回到工具自己的设置。进程已经起来就当场改，没起来时起进程的参数带上；
 // 未连接进程期间从显式覆盖切回默认时会清掉持久化覆盖，后续接回空闲托管进程时由 OnJoinFor 对照 meta.json 的 user_effort 按需下发 effortLevel: null。
 func (c *Conversation) chooseEffort(value string) {
+	if sessionproto.IsCodexMode(value) {
+		if c.harness != sessionproto.HarnessCodex {
+			return
+		}
+		model := c.reportedModel
+		if c.model != nil {
+			model = *c.model
+		}
+		if known, levels := c.modelSupportedEfforts(model); known && !slices.Contains(levels, value) {
+			return
+		}
+	}
 	prevEffort := c.effort
 	c.effort = value
 	if c.proc == nil {

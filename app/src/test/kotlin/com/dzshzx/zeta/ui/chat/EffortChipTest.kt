@@ -49,12 +49,11 @@ class EffortChipTest : ComposeUiTest() {
     @Test
     fun ultracodeToggleGroupAndBoltGauge() {
         val levels = EffortLevels.filter { it.first in listOf("low", "high") }
-        assertEquals(1, effortMenuEntries("默认", "high", levels, ultracode = null, onPick = {}).size)
+        assertEquals(1, effortMenuEntries("high", levels, ultracode = null, onPick = {}).size)
         val toggled = mutableListOf<Boolean>()
         for (on in listOf(false, true)) {
             val groups =
                 effortMenuEntries(
-                    "默认",
                     "high",
                     levels,
                     ultracode = on,
@@ -75,11 +74,11 @@ class EffortChipTest : ComposeUiTest() {
         assertEquals(listOf(true, false), toggled)
 
         // 模型不支持思考强度：只有 Ultracode 那组；选过的档位照列，好退回默认
-        val toggleOnly = effortMenuEntries("默认", null, emptyList(), ultracode = false, onPick = {})
+        val toggleOnly = effortMenuEntries(null, emptyList(), ultracode = false, onPick = {})
         assertEquals(listOf("Ultracode"), toggleOnly.flatMap { g -> g.items.map { it.text } })
         assertEquals(
-            2,
-            effortMenuEntries("默认", "high", emptyList(), ultracode = false, onPick = {}).size,
+            1,
+            effortMenuEntries("high", emptyList(), ultracode = false, onPick = {}).size,
         )
 
         val plain = effortGauge(2, 4)
@@ -108,7 +107,6 @@ class EffortChipTest : ComposeUiTest() {
         val picked = mutableListOf<String>()
         val groups =
             effortMenuEntries(
-                "默认",
                 "high",
                 levels,
                 speed = speed,
@@ -122,13 +120,13 @@ class EffortChipTest : ComposeUiTest() {
             listOf(ZetaIcons.UltracodeOff, ZetaIcons.UltracodeOn, ZetaIcons.BoltDouble),
             groups[1].items.map { it.icon },
         )
-        // 档位前面是对应格数的刻度表，「默认」刻度全暗；整个菜单都不打勾
-        assertEquals(List(3) { effortGauge(it, 2) }, groups[0].items.map { it.icon })
+        // 档位前面是对应格数的刻度表；整个菜单都不打勾
+        assertEquals(List(2) { effortGauge(it + 1, 2) }, groups[0].items.map { it.icon })
         assertTrue(groups.all { g -> g.items.none { it.check } })
         groups[1].items.forEach { it.onClick?.invoke() }
         assertEquals(listOf("default", "priority", "ultrafast"), picked)
 
-        val speedOnly = effortMenuEntries("默认", null, emptyList(), speed = speed, onPick = {})
+        val speedOnly = effortMenuEntries(null, emptyList(), speed = speed, onPick = {})
         assertEquals(speed.choices.map { it.second }, speedOnly.single().items.map { it.text })
     }
 
@@ -143,7 +141,6 @@ class EffortChipTest : ComposeUiTest() {
                     Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                         EffortChip(
                             effort = "high",
-                            applied = "high",
                             allowed = listOf("low", "high"),
                             onChange = {},
                             speed = speed,
@@ -163,43 +160,28 @@ class EffortChipTest : ComposeUiTest() {
     }
 
     @Test
-    fun effortMenuEntriesIncludeUltraAndOutOfRangeSelectedFallback() {
-        val threeLevels = EffortLevels.filter { it.first in listOf("low", "medium", "high") }
-        val picked = mutableListOf<String?>()
-        val outOfRange =
+    fun modesShareTheRadioSelectionAndKeepSpeedIndependent() {
+        val picks = mutableListOf<String>()
+        val modes = listOf("ultra" to "Ultra", "persistent" to "Persistent")
+        val groups =
             effortMenuEntries(
-                    defaultText = "默认",
-                    effort = "ultra",
-                    shownLevels = threeLevels,
-                    onPick = { picked += it },
-                )
-                .single()
-                .items
-        assertEquals(listOf("默认", "低", "中", "高", "极致"), outOfRange.map { it.text })
-        assertEquals(listOf(false, false, false, false, true), outOfRange.map { it.selected })
-        outOfRange.last().onClick?.invoke()
-        outOfRange[1].onClick?.invoke()
-        assertEquals(listOf<String?>("ultra", "low"), picked)
-
-        val all =
-            effortMenuEntries(
-                    defaultText = "默认",
-                    effort = "ultra",
-                    shownLevels = EffortLevels,
-                    onPick = {},
-                )
-                .single()
-                .items
+                "persistent",
+                listOf("medium" to "中"),
+                modes = modes,
+                speed = ComposerSpeed("priority", listOf("priority" to "Fast")),
+                onPick = { picks += it },
+            )
         assertEquals(
-            listOf("默认", "不思考", "低", "中", "高", "超高", "最高", "极致"),
-            all.map { it.text },
+            listOf("Persistent", "Fast"),
+            groups.flatMap { it.items }.filter { it.selected }.map { it.text },
         )
-        assertEquals(1, all.count { it.selected })
-        assertTrue(all.last().selected)
+        assertEquals(listOf(ZetaIcons.Ultra, ZetaIcons.Persistent), groups[1].items.map { it.icon })
+        groups.take(2).flatMap { it.items }.forEach { it.onClick?.invoke() }
+        assertEquals(listOf("medium", "ultra", "persistent"), picks)
     }
 
     @Test
-    fun effortChipOpensMenuWithOutOfRangeFallbackAndSixLevels() {
+    fun switchFromUltraToOrdinaryLevel() {
         val chosen = mutableListOf<String?>()
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
@@ -207,7 +189,7 @@ class EffortChipTest : ComposeUiTest() {
                     Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                         EffortChip(
                             effort = "ultra",
-                            applied = "high",
+                            modes = listOf("ultra" to "Ultra"),
                             allowed = listOf("low", "medium", "high"),
                             onChange = { chosen += it },
                         )
@@ -219,7 +201,7 @@ class EffortChipTest : ComposeUiTest() {
         compose.onNode(hasContentDescription(Strings.chatEffort(), substring = true)).performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+        compose.onNodeWithText("Ultra").assertExists()
         compose.onNodeWithText(effortLabel("medium")!!).performClick()
         compose.waitForIdle()
         assertEquals(listOf<String?>("medium"), chosen)
@@ -233,7 +215,6 @@ class EffortChipTest : ComposeUiTest() {
                     Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                         EffortChip(
                             effort = "high",
-                            applied = "high",
                             allowed = emptyList(),
                             onChange = {},
                         )

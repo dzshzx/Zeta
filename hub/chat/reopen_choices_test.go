@@ -97,3 +97,25 @@ func TestSetHarnessClearsLaunchChoicesBeforeReopen(t *testing.T) {
 		t.Fatalf("切引擎后重开应保留新 harness：%v", reopen)
 	}
 }
+
+// 本地连接可以先收到核心切好工具后的状态，再收到操作成功。此时不能清掉新工具的速度。
+func TestHarnessReplyKeepsReportedSpeed(t *testing.T) {
+	link := &fakeLink{}
+	client := NewClient(link, nil)
+	conv, err := client.Open(context.Background(), Spec{Cwd: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":true,"harness":"claude"}`))
+	link.onCall = func(method string, _ map[string]any) {
+		if method == "conv.harness" {
+			client.Handle(line(`{"type":"conv.state","conv":"w1","harness":"codex","speed":"default"}`))
+		}
+	}
+	if err := conv.SetHarness(context.Background(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if s := conv.State(); s.Speed == nil || *s.Speed != "default" {
+		t.Fatalf("切到 %s 后速度丢失", s.Harness)
+	}
+}

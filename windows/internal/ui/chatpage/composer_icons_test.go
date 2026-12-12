@@ -81,8 +81,8 @@ func TestComposerToolbarIconsOnly(t *testing.T) {
 		locales.ComposerPermissionMode("默认权限"),
 		locales.EmptyChatHostLabel("box"),
 		locales.ComposerHarness("Claude Code"),
-		locales.ComposerModelDescription("默认"),
-		locales.ComposerEffortDefault(),
+		locales.ClaudecfgAgentModel(),
+		locales.ClaudecfgAgentEffort(),
 		locales.ComposerContextUsage(),
 	}, nil, []string{"默认权限", "默认", "思考：默认", "上下文"})
 
@@ -93,17 +93,17 @@ func TestComposerToolbarIconsOnly(t *testing.T) {
 	f.checkIconsOnly(t, []string{
 		locales.ComposerAddAttachment(),
 		locales.ComposerPermissionMode("逐项确认"),
-		locales.ComposerModelDescription("默认（claude-fake）"),
-		locales.ComposerEffortApplied("中"),
+		locales.ComposerModelDescription("claude-fake"),
+		locales.ComposerEffortChosen("中"),
 		locales.ComposerContextPercent(0),
 		tip,
-	}, []string{"93"}, []string{"逐项确认", "默认（claude-fake）", "思考：默认（中）", "上下文 0%", "CPU 93%"})
+	}, []string{"93"}, []string{"逐项确认", "claude-fake", "思考：默认（中）", "上下文 0%", "CPU 93%"})
 	if f.shows(locales.ComposerHarness("Claude Code")) || f.shows(locales.EmptyChatHostLabel("box")) {
 		t.Errorf("有了消息还能换设备或工具：%q", f.tt.Texts())
 	}
 
 	// 悬停在圆钮上一会儿，提示气泡里是完整说明
-	model := f.toolbarButtons(t, locales.ComposerModelDescription("默认（claude-fake）"))[0]
+	model := f.toolbarButtons(t, locales.ComposerModelDescription("claude-fake"))[0]
 	before := countText(f.tt.Texts(), model.Name)
 	f.tt.Move(model.Bounds.X+model.Bounds.W/2, model.Bounds.Y+model.Bounds.H/2)
 	f.tt.Advance(time.Second)
@@ -162,7 +162,7 @@ func darkestLuma(img *image.RGBA, r ui.Rect) int {
 func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	open := f.toolbarButtons(t, locales.ComposerModelDescription("默认"))[0]
+	open := f.toolbarButtons(t, locales.ClaudecfgAgentModel())[0]
 	if open.Disabled {
 		t.Fatalf("能切换时模型按钮点不了：%+v", open)
 	}
@@ -171,7 +171,7 @@ func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 	f = newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","models":[]}`
 	f.newChat(t)
-	locked := f.toolbarButtons(t, locales.ComposerModelDescription("默认"))[0]
+	locked := f.toolbarButtons(t, locales.ClaudecfgAgentModel())[0]
 	if !locked.Disabled {
 		t.Fatalf("中转没有模型时模型按钮还能点：%+v", locked)
 	}
@@ -184,13 +184,13 @@ func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 // 模型按钮按中枢的图标键画：Antigravity 的元素写符号，Orchestrator 的外框中间写它用的元素（同手机版 ModelIcon）。
 func TestComposerModelButtonDrawsIconKey(t *testing.T) {
 	f := agyChat(t, `{"on":false,"locked":false}`)
-	name := locales.ComposerModelDescription("默认（gemini-4-neon）")
+	name := locales.ComposerModelDescription("gemini-4-neon")
 	f.checkIconsOnly(t, []string{name}, []string{"Ne"}, nil)
 	if r, ok := f.tt.Find("Ne"); !ok || !f.within(t, r, name) {
 		t.Fatalf("模型按钮上没写 Ne：%q", f.tt.Texts())
 	}
 	f.push(`"reported_model":"gemini-pro-orchestrator"`)
-	name = locales.ComposerModelDescription("默认（gemini-pro-orchestrator）")
+	name = locales.ComposerModelDescription("gemini-pro-orchestrator")
 	f.checkIconsOnly(t, []string{name}, []string{"C"}, []string{"Ne"})
 	if r, ok := f.tt.Find("C"); !ok || !f.within(t, r, name) {
 		t.Fatalf("Orchestrator (Carbon) 外框中间没写 C：%q", f.tt.Texts())

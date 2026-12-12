@@ -1730,20 +1730,6 @@ object Strings {
     fun composerContinueThis(): String = catalog.say("composerContinueThis")
 
     /**
-     * 「默认」
-     *
-     * 思考强度菜单的第一项：不指定，用默认的。
-     */
-    fun composerEffortDefault(): String = catalog.say("composerEffortDefault")
-
-    /**
-     * 「默认（{level}）」
-     *
-     * 思考强度菜单的第一项，已知默认实际是哪档时。
-     */
-    fun composerEffortDefaultApplied(level: String): String = catalog.say("composerEffortDefaultApplied", mapOf("level" to level))
-
-    /**
      * 「思考强度：{level}」
      *
      * 输入栏思考强度按钮的无障碍说明。
@@ -4901,13 +4887,6 @@ object Strings {
     fun coreEffortMax(): String = catalog.say("coreEffortMax")
 
     /**
-     * 「极致」
-     *
-     * 思考强度的一档（Codex 最高思考与自动委派）。 ¦
-     */
-    fun coreEffortUltra(): String = catalog.say("coreEffortUltra")
-
-    /**
      * 「经手机 Debian」
      *
      * 远程设备的连法：经手机 Debian 里的 OpenSSH。也接在「已改成」「正在……连接」这类句子里。 ¦
@@ -5074,13 +5053,6 @@ object Strings {
      * 共享文件夹的挂载名重了。 ¦
      */
     fun coreSharedNameTaken(): String = catalog.say("coreSharedNameTaken")
-
-    /**
-     * 「默认」
-     *
-     * 模型选择器里的默认模型（还说不出指向哪个时）。 ¦
-     */
-    fun coreModelDefault(): String = catalog.say("coreModelDefault")
 
     /**
      * 「Linux 环境没有响应（超时）」

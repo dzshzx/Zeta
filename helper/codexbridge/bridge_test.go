@@ -947,7 +947,7 @@ func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
 		return len(turnParams) == 1
 	})
 
-	// 3) 传入 effortLevel: null 恢复 defaultEffort -> get_settings 返回 medium，turn/start 省略 effort
+	// 3) 传入 effortLevel: null 恢复 defaultEffort -> get_settings 返回 medium，turn/start 明确恢复 medium
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "af-null", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}})
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-3", "request": map[string]any{"subtype": "get_settings"}})
 	waitCtrl("af-null")
@@ -970,8 +970,8 @@ func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
 	if turnParams[0]["effort"] != "high" {
 		t.Fatalf("first turn effort = %v, want high", turnParams[0]["effort"])
 	}
-	if _, has := turnParams[1]["effort"]; has {
-		t.Fatalf("reset turn should omit effort, got %v", turnParams[1]["effort"])
+	if turnParams[1]["effort"] != "medium" {
+		t.Fatalf("恢复时应覆盖上轮的强度, got %v", turnParams[1]["effort"])
 	}
 }
 
@@ -2200,5 +2200,31 @@ func TestCodexUsageKeepsTurnModel(t *testing.T) {
 	}
 	if got := meter.Snapshot(nil); got.Model != "gpt-5.4" || got.Total.Input != 200 {
 		t.Fatalf("本轮模型不对：%+v", got)
+	}
+}
+
+// Codex CLI 0.177.3 上 thread/resume 返回模式原值。只切模型、不发 effort 时，
+// 即使目标模型不支持 Persistent，下一轮请求仍然携带该模式的指令。
+func TestCodexModeModelSwitch(t *testing.T) {
+	page := parseModelList(json.RawMessage(`{"data":[
+ {"model":"astra","defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"medium"},{"reasoningEffort":"ultra"},{"reasoningEffort":"persistent"}]},
+ {"model":"sol","defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"ultra"}]}]}`))
+	for _, mode := range []string{"persistent", "ultra"} {
+		b := &bridge{efforts: page.efforts, currentModel: "astra", currentEffort: mode, defaultEffort: mode, sentEffort: mode}
+		b.speed.chosen = "priority"
+		if b.effectiveEffort() != mode {
+			t.Fatal(mode)
+		}
+		b.currentModel = "sol"
+		p := b.turnChoicesLocked().params()
+		if p["serviceTier"] != "priority" {
+			t.Fatal(p)
+		}
+		if mode == "persistent" && p["effort"] != "low" {
+			t.Fatal(p)
+		}
+		if mode == "ultra" && b.effectiveEffort() != mode {
+			t.Fatal(p)
+		}
 	}
 }

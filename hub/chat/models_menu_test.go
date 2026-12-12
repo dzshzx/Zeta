@@ -27,7 +27,7 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 	if !spec.Available || !spec.Harness || !spec.CanOpen {
 		t.Fatalf("unexpected availability: %+v", spec)
 	}
-	if spec.Chosen != "opus" || spec.ChosenName != "Opus 4.6" || spec.InUse != "Opus 4.6" {
+	if spec.Chosen != "opus" || spec.ChosenName != "Opus 4.6" {
 		t.Fatalf("unexpected model labels: %+v", spec)
 	}
 	if len(spec.Latest) != 2 || len(spec.Older) != 1 || spec.Older[0].Value != "claude-opus-4-5" {
@@ -41,18 +41,18 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 		Tool:    sessionproto.HarnessClaude,
 		Ready:   true,
 	})
-	if !relaySpec.Available || relaySpec.Harness || !relaySpec.CanOpen || relaySpec.InUse != "GPT-5" {
+	if !relaySpec.Available || relaySpec.Harness || !relaySpec.CanOpen || relaySpec.ChosenName != "GPT-5" {
 		t.Fatalf("unexpected relay spec: %+v", relaySpec)
 	}
 
 	// 思考强度可见性
 	haiku := "haiku"
-	eff := BuildEffortSpec(State{Model: &haiku, Models: models}, "")
+	eff := BuildEffortSpec(State{Model: &haiku, Models: models}, "", "")
 	if eff.Visible || len(eff.Levels) != 0 {
 		t.Fatalf("haiku with supportsEffort=false should hide effort: %+v", eff)
 	}
 	high := "high"
-	effOpus := BuildEffortSpec(State{Model: &chosen, Effort: &high, Models: models}, "")
+	effOpus := BuildEffortSpec(State{Model: &chosen, Effort: &high, Models: models}, "", "")
 	if !effOpus.Visible || effOpus.Active != "high" || effOpus.ActiveIndex != 3 {
 		t.Fatalf("unexpected opus effort spec: %+v", effOpus)
 	}
@@ -72,30 +72,12 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 }
 
 // 没选模型的两个对话：一个用的就是「默认」现在指向的，一个照会话记录接着别的模型，后者不能也写成默认。
-func TestBuildModelMenuInUseIsDefault(t *testing.T) {
-	models := []ModelOption{
-		{Value: DefaultModel, DisplayName: "Default (recommended)", ResolvedModel: "claude-opus-5-5"},
-		{Value: "claude-opus-5-5", DisplayName: "Opus 5.5"},
-		{Value: "claude-fable-5-2", DisplayName: "Fable 5.2"},
-	}
-	for _, tc := range []struct {
-		name     string
-		reported string
-		models   []ModelOption
-		want     bool
-	}{
-		{"用的是默认指向的", "claude-opus-5-5", models, true},
-		{"接着别的模型", "claude-fable-5-2", models, false},
-		{"清单没报默认指向谁", "claude-fable-5-2", []ModelOption{{Value: DefaultModel, DisplayName: "Default"}}, true},
-	} {
-		spec := BuildModelMenu(ModelMenuInput{
-			State:         State{ReportedModel: tc.reported, Process: true},
-			HarnessModels: tc.models,
-			Tool:          sessionproto.HarnessClaude,
-			Ready:         true,
-		})
-		if spec.InUseIsDefault != tc.want || spec.InUse == "" {
-			t.Errorf("%s：InUse=%q InUseIsDefault=%v，要 %v", tc.name, spec.InUse, spec.InUseIsDefault, tc.want)
+func TestBuildModelMenuCheckedAlias(t *testing.T) {
+	models := []ModelOption{{Value: DefaultModel, ResolvedModel: "claude-opus-5-5"}, {Value: "opus", ResolvedModel: "claude-opus-5-5"}, {Value: "sonnet", ResolvedModel: "claude-sonnet-5-5"}}
+	for reported, want := range map[string]string{"": "opus", "claude-sonnet-5-5": "sonnet"} {
+		spec := BuildModelMenu(ModelMenuInput{State: State{ReportedModel: reported}, HarnessModels: models, Tool: sessionproto.HarnessClaude, Ready: true})
+		if spec.Chosen != want || len(spec.Latest) != 2 {
+			t.Fatalf("实际模型 %s：%+v", reported, spec)
 		}
 	}
 }
@@ -114,8 +96,8 @@ func TestBuildModelMenuResolvesDisplayNameBeforeReady(t *testing.T) {
 		Tool:  sessionproto.HarnessAgy,
 		Ready: false,
 	})
-	if spec.InUse != "Gemini 4 Neon" {
-		t.Fatalf("Ready=false 时 InUse = %q，期望 Gemini 4 Neon", spec.InUse)
+	if spec.ChosenName != "Gemini 4 Neon" {
+		t.Fatalf("Ready=false 时 InUse = %q，期望 Gemini 4 Neon", spec.ChosenName)
 	}
 	if spec.ChosenName != "Gemini 4 Neon" {
 		t.Fatalf("Ready=false 时 ChosenName = %q，期望 Gemini 4 Neon", spec.ChosenName)
@@ -130,8 +112,8 @@ func TestBuildModelMenuResolvesDisplayNameBeforeReady(t *testing.T) {
 		Tool:  sessionproto.HarnessAgy,
 		Ready: false,
 	})
-	if specFromCatalog.InUse != "Gemini 4 Neon" {
-		t.Fatalf("从缓存 Catalog 解析 InUse = %q，期望 Gemini 4 Neon", specFromCatalog.InUse)
+	if specFromCatalog.ChosenName != "Gemini 4 Neon" {
+		t.Fatalf("从缓存 Catalog 解析 InUse = %q，期望 Gemini 4 Neon", specFromCatalog.ChosenName)
 	}
 }
 
@@ -151,8 +133,8 @@ func TestBuildModelMenuDefaultVariantAndEffortFallbackLists(t *testing.T) {
 		Tool:          sessionproto.HarnessAgy,
 		Ready:         true,
 	})
-	if !spec.InUseIsDefault || spec.InUse != "Gemini 4 Neon" {
-		t.Fatalf("expected InUseIsDefault=true and InUse=Gemini 4 Neon, got %+v", spec)
+	if spec.Chosen != "gemini-4-neon" || spec.ChosenName != "Gemini 4 Neon" {
+		t.Fatalf("应选中 Gemini 4 Neon, got %+v", spec)
 	}
 	xhigh := "xhigh"
 	eff := BuildEffortSpec(State{
@@ -160,8 +142,43 @@ func TestBuildModelMenuDefaultVariantAndEffortFallbackLists(t *testing.T) {
 		ReportedModel: "gemini-4-neon-xhigh",
 		Effort:        &xhigh,
 		Models:        []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}},
-	}, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions)
+	}, spec.FallbackModel, "", spec.LatestOptions, spec.OlderOptions)
 	if !slices.Equal(eff.Levels, []string{"low", "medium", "high", "xhigh"}) || eff.ActiveIndex != 4 {
 		t.Fatalf("BuildEffortSpec across State.Models and menu fallback = %+v", eff)
+	}
+}
+
+// 同一个模型目录分别交给三个工具，只有 Codex 能识别特殊模式。
+// 即使配置继承了 Persistent，普通刻度也只计算五档。
+func TestCodexEffortModes(t *testing.T) {
+	for _, tool := range []string{sessionproto.HarnessCodex, sessionproto.HarnessAgy, sessionproto.HarnessClaude} {
+		o := ModelOption{Value: "astra", DefaultEffort: "medium", SupportedEffortLevels: []string{"persistent", "low", "medium", "high", "xhigh", "max", "ultra", "ultra"}}
+		s := State{Harness: tool, Models: []ModelOption{o}}
+		spec := BuildModelMenu(ModelMenuInput{Tool: tool, State: s, Ready: true, Catalog: coreapi.ModelCatalog{Model: "astra", Effort: "persistent"}})
+		e := spec.EffortMenu(s)
+		if !slices.Equal(e.Levels, sessionproto.EffortLevels) || spec.Chosen != "astra" || s.Model != nil || s.Effort != nil {
+			t.Fatalf("%s：%+v / %+v", tool, spec, e)
+		}
+		if tool != sessionproto.HarnessCodex {
+			if len(e.Modes) != 0 || e.Active != "medium" {
+				t.Fatal(tool, e)
+			}
+			continue
+		}
+		if !slices.Equal(e.Modes, []MenuChoice{{"ultra", "Ultra"}, {"persistent", "Persistent"}}) || e.Active != "persistent" || e.ActiveIndex != 0 {
+			t.Fatal(e)
+		}
+		s.Usage.AppliedEffort = "ultra"
+		if got := spec.EffortMenu(s); got.Active != "ultra" {
+			t.Fatal(got)
+		}
+		s.Models[0].SupportedEffortLevels = []string{"medium", "persistent"}
+		if got := spec.EffortMenu(s); len(got.Modes) != 1 || got.Modes[0].Value != "persistent" {
+			t.Fatal(got)
+		}
+		s.Models[0].SupportedEffortLevels = []string{"medium"}
+		if got := spec.EffortMenu(s); len(got.Modes) != 0 || got.Active != "medium" || got.ActiveIndex != 1 {
+			t.Fatal(got)
+		}
 	}
 }

@@ -133,12 +133,18 @@ func (st *Store) setCodexDefaultEffort(ctx context.Context, level string) (Defau
 
 // codexModelCatalog 从 ~/.codex/models_cache.json 读取本地缓存的模型清单。
 func (st *Store) codexModelCatalog(ctx context.Context) ModelCatalog {
-	models := readCodexModelsCache(codexModelsCachePath(st.Home()))
+	models := CodexCachedModels(st.Home())
 	d, _ := st.localDefaults(ctx)
-	return ModelCatalog{Models: models, Model: d.Model}
+	// 与 Codex 的 mark_default_by_picker_visibility 一致，未配置时取首个可见模型。
+	if d.Model == "" && len(models) != 0 {
+		d.Model = models[0].ID
+	}
+	return ModelCatalog{Models: models, Model: d.Model, Effort: d.Effort}
 }
 
 type codexCachedModel struct {
+	Priority                 int                       `json:"priority"`
+	DefaultEffort            string                    `json:"default_reasoning_level"`
 	Slug                     string                    `json:"slug"`
 	ID                       string                    `json:"id"`
 	DisplayName              string                    `json:"display_name"`
@@ -148,8 +154,9 @@ type codexCachedModel struct {
 	ServiceTiers             sessionproto.ServiceTiers `json:"service_tiers"`
 }
 
-func readCodexModelsCache(path string) []RelayModel {
-	data, _, ok := readHead(path, 2<<20)
+// CodexCachedModels 是首轮前供对话和模型目录共用的可见模型清单。
+func CodexCachedModels(home string) []RelayModel {
+	data, _, ok := readHead(codexModelsCachePath(home), 2<<20)
 	if !ok || len(data) == 0 {
 		return []RelayModel{}
 	}
@@ -162,6 +169,7 @@ func readCodexModelsCache(path string) []RelayModel {
 	} else if json.Unmarshal(data, &entries) != nil {
 		return []RelayModel{}
 	}
+	slices.SortStableFunc(entries, func(a, b codexCachedModel) int { return cmp.Compare(a.Priority, b.Priority) })
 	out := make([]RelayModel, 0, len(entries))
 	seen := map[string]bool{}
 	for _, m := range entries {
@@ -176,7 +184,7 @@ func readCodexModelsCache(path string) []RelayModel {
 		levels := parseCodexEffortLevels(m.SupportedReasoningLevels)
 		supports := len(levels) > 0
 		out = append(out, RelayModel{
-			ID:                    id,
+			ID: id, DefaultEffort: m.DefaultEffort,
 			DisplayName:           cmp.Or(strings.TrimSpace(m.DisplayName), strings.TrimSpace(m.Name), id),
 			SupportsEffort:        &supports,
 			SupportedEffortLevels: levels,

@@ -79,16 +79,12 @@ func draftKey(ch *hub.Chat, s chat.State) string {
 // Choice 是菜单里的一项（复用 hub/composer.Choice）。
 type Choice = comp.Choice
 
-// ModelMenu 是模型按钮：Chosen 是这个对话选的（空是默认），InUse 是 Claude Code（或中转）报的在用的那个的名字，InUseDefault 是它就是「默认」现在指向的（为假时按钮只写 InUse）；
-// Harness 时菜单最上面有「默认」；Latest 直接列，Older 收进「更多模型」。CanOpen 为假时按钮不能点（没有可用账号，或菜单里一项也没有）。
+// ModelMenu 中 Chosen 是实际勾选的选项。会话显式选择另由 chosen_model 传递。
 type ModelMenu struct {
-	Available    bool   `json:"available"`
-	CanOpen      bool   `json:"can_open"`
-	Harness      bool   `json:"harness"`
-	Chosen       string `json:"chosen"`
-	ChosenName   string `json:"chosen_name"`
-	InUse        string `json:"in_use"`
-	InUseDefault bool   `json:"in_use_default"`
+	Available  bool   `json:"available"`
+	CanOpen    bool   `json:"can_open"`
+	Chosen     string `json:"chosen"`
+	ChosenName string `json:"chosen_name"`
 	// IconKey 是底栏模型按钮的图标键（chat.ModelIconKey）。
 	IconKey       string   `json:"icon_key,omitempty"`
 	Orchestrators []Choice `json:"orchestrators,omitempty"`
@@ -96,11 +92,11 @@ type ModelMenu struct {
 	Older         []Choice `json:"older"`
 }
 
-func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, fallbackModel string, latest, older []chat.ModelOption) {
+func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, spec chat.ModelMenuSpec) {
 	out = ModelMenu{Latest: []Choice{}, Older: []Choice{}}
 	r := c.hub.Remote(backend)
 	if r == nil {
-		return out, "", nil, nil
+		return out, spec
 	}
 	h := sessionproto.NormalizeHarness(s.Harness)
 	tok := c.modelTokens[convID]
@@ -119,19 +115,16 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, f
 	}
 	src := c.hub.ModelSourceFor(backend, h, r, tok.harness == nil)
 	src.ObserveConversation(&tok.harness, h, s.Models)
-	spec := src.BuildMenu(h, s)
+	spec = src.BuildMenu(h, s)
 	out.Available = spec.Available
 	out.CanOpen = spec.CanOpen
-	out.Harness = spec.Harness
 	out.Chosen = spec.Chosen
 	out.ChosenName = spec.ChosenName
-	out.InUse = spec.InUse
-	out.InUseDefault = spec.InUseIsDefault
 	out.IconKey = spec.IconKey
 	out.Orchestrators = toMenuChoices(spec.Orchestrators)
 	out.Latest = toMenuChoices(spec.Latest)
 	out.Older = toMenuChoices(spec.Older)
-	return out, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions
+	return out, spec
 }
 
 // modelLists 返回用于解析模型显示名的有序候选列表（对话已报清单与已缓存的设备目录/清单），不触发新的网络请求。
@@ -247,6 +240,7 @@ type Composer struct {
 	Model         ModelMenu      `json:"model"`
 	Effort        string         `json:"effort"`
 	AppliedEffort string         `json:"applied_effort"`
+	EffortModes   []Choice       `json:"effort_modes,omitempty"`
 	EffortLevels  []string       `json:"effort_levels"`
 	Ultracode     *bool          `json:"ultracode,omitempty"` // 思考强度菜单里的 Ultracode 开关：没有时不给开关，否则是开着没有
 	Speed         chat.SpeedSpec `json:"speed"`               // 思考强度菜单里的速度档（Codex）：choices 为空时不列
@@ -302,8 +296,8 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	if ch == nil || ch.Conv == nil {
 		return nil
 	}
-	menu, fallbackModel, latest, older := c.modelMenu(ch.ConvID, ch.Backend, s)
-	effort := chat.BuildEffortSpec(s, fallbackModel, latest, older)
+	menu, spec := c.modelMenu(ch.ConvID, ch.Backend, s)
+	effort := spec.EffortMenu(s)
 
 	proj := comp.Project(comp.ProjectionInput{
 		HasConv:       true,
@@ -314,12 +308,18 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	})
 	supportsAutoCompact := harnessdef.For(cmp.Or(s.Harness, ch.Harness())).Caps().AutoCompact
 	v := &Composer{
-		Model:  menu,
-		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels, Ultracode: effort.Ultracode,
-		Speed: chat.BuildSpeedSpec(s, menu.Harness, fallbackModel, latest, older),
-		Mode:  proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes,
+		Model:         menu,
+		AppliedEffort: effort.Active,
+		EffortModes:   toMenuChoices(effort.Modes),
+		EffortLevels:  effort.Levels,
+		Ultracode:     effort.Ultracode,
+		Speed:         chat.BuildSpeedSpec(s, spec.Harness, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions),
+		Mode:          proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
-		Usage: usageView(s.Usage, s.Earlier, supportsAutoCompact, locale, s.Models, latest, older),
+		Usage: usageView(s.Usage, s.Earlier, supportsAutoCompact, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
+	}
+	if s.Effort != nil {
+		v.Effort = *s.Effort
 	}
 	if s.Agent != nil {
 		v.Agent = *s.Agent

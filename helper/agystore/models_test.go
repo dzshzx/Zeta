@@ -159,16 +159,16 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 		t.Error("EffortLevels on empty catalog should be false")
 	}
 
-	// 兜底归并（无 configOptions）时，EffortOrder 与 SplitEffortVariant 一致识别 ultra 变体
+	// 兜底归并（无 configOptions）时，EffortOrder 与 SplitEffortVariant 不能把 ultra 识别为普通强度
 	ultraCat := BuildModelCatalog(nil, []ModelVariant{
 		{ID: "future-pro-high", DisplayName: "Future Pro (High)"},
 		{ID: "future-pro-ultra", DisplayName: "Future Pro (Ultra)"},
 	}, "", "")
-	if levels, ok := ultraCat.EffortLevels("future-pro"); !ok || !slices.Equal(levels, []string{"high", "ultra"}) {
-		t.Errorf("EffortLevels(future-pro) = (%v, %v), want ([high ultra], true)", levels, ok)
+	if levels, ok := ultraCat.EffortLevels("future-pro"); !ok || !slices.Equal(levels, []string{"high"}) {
+		t.Errorf("EffortLevels(future-pro) = (%v, %v), want ([high], true)", levels, ok)
 	}
-	if bm, ok := ultraCat.FindBase("future-pro"); !ok || !slices.Equal(bm.SupportedEffortLevels, []string{"high", "ultra"}) {
-		t.Errorf("FindBase(future-pro) = (%+v, %v)", bm, ok)
+	if _, ok := ultraCat.FindBase("future-pro"); ok {
+		t.Fatal("只有一个普通变体，不应和 ultra 合并")
 	}
 }
 

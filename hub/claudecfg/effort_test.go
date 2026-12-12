@@ -48,7 +48,7 @@ func TestBuildEffortConfigFixed(t *testing.T) {
 	}
 
 	wantRows := []claudecfg.EffortRow{
-		{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "xhigh", Levels: []string{"low", "high", "xhigh", "ultra"}},
+		{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "xhigh", Levels: []string{"low", "high", "xhigh"}},
 		{Model: "claude-fable-5-2", Title: "Fable 5.2", Value: "", Levels: []string{"low", "high"}},
 		{Model: "claude-legacy-off-1", Title: "Legacy Off", Value: "high", Levels: []string{}},
 		{Model: "claude-opus-4-6", Title: "Opus 4.6", Value: "high", Levels: claudeDefault},

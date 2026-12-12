@@ -704,8 +704,7 @@
         "medium",
         "high",
         "xhigh",
-        "max",
-        "ultra"
+        "max"
       ],
       "subagent_models": [
         {

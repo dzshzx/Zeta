@@ -91,19 +91,3 @@ func modelIconKeyWithName(id, displayName string) string {
 	}
 	return ModelIconKey(id)
 }
-
-// menuIconModel 是模型按钮该画哪个模型：选了就是选的，没选时是在用的，都没有时是「默认」现在指向的。
-func menuIconModel(spec ModelMenuSpec, reported string, own []ModelOption) string {
-	if spec.Chosen != "" {
-		return spec.Chosen
-	}
-	if reported != "" {
-		return reported
-	}
-	for _, o := range own {
-		if o.Value == DefaultModel {
-			return o.ResolvedModel
-		}
-	}
-	return ""
-}

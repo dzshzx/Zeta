@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"context"
-	"slices"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -113,6 +112,13 @@ func modelsHash(list []chat.ModelOption) uint64 {
 		add(m.Value)
 		add(m.DisplayName)
 		add(m.ResolvedModel)
+		add(m.DefaultEffort)
+		for _, level := range m.SupportedEffortLevels {
+			add(level)
+		}
+		for _, tier := range m.SpeedTiers {
+			add(tier)
+		}
 	}
 	return h
 }
@@ -155,7 +161,10 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 		spec = s.BuildMenu(tool, p.state)
 		p.modelMenu = modelMenuCache{valid: true, key: cacheKey, spec: spec}
 	}
-	label := locales.ComposerModelDescription(modelButtonLabel(spec))
+	label := locales.ClaudecfgAgentModel()
+	if spec.ChosenName != "" {
+		label = locales.ComposerModelDescription(spec.ChosenName)
+	}
 	mark := widget.ModelMarkFor(spec.IconKey)
 	widget.MenuButton(c.Key(key), func(t ui.Element) {
 		t.Disabled(!spec.CanOpen)
@@ -164,9 +173,7 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 		if !spec.Available {
 			return
 		}
-		if spec.Harness && m.Choice(locales.ComposerDefault(), spec.Chosen == "") {
-			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, nil) })
-		}
+
 		if len(spec.Orchestrators) > 0 {
 			m.Sub("Orchestrator", menuChoiceHint(spec.Orchestrators, spec.Chosen), func(sm *widget.Menu) {
 				a.menuChoices(sm, spec.Orchestrators, spec.Chosen)
@@ -180,20 +187,6 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 		}
 	})
 	return spec
-}
-
-// modelButtonLabel 是模型按钮提示里的模型名：选了的写选了的，没选时写「默认（在用的）」或在用的，都不知道时写「默认」。
-func modelButtonLabel(spec chat.ModelMenuSpec) string {
-	switch {
-	case spec.ChosenName != "":
-		return spec.ChosenName
-	case spec.InUse != "" && spec.InUseIsDefault:
-		return locales.ComposerModelDefault(spec.InUse)
-	case spec.InUse != "":
-		return spec.InUse
-	default:
-		return locales.ComposerDefault()
-	}
 }
 
 func menuChoiceHint(items []chat.MenuChoice, chosen string) string {
@@ -218,26 +211,20 @@ func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen strin
 	}
 }
 
-// effortMenu 是思考强度（同手机版 EffortChip）：按钮上只画表盘（几格是当前模型支持几档，亮到哪格是哪档），档位写在悬停提示和
-// 读屏名字里（「思考强度：高」）；菜单是「默认」（实际生效的写在括号里）和当前模型支持的档位。
-// Claude Code 对话另有 Ultracode 开关（同 Claude Code 终端把它放在思考强度里）：分隔线下一项，只有闪电图标和名字、不打勾，
-// 开着是实心闪电、关着是虚线闪电；开着时按钮上的表盘压在一道描边大闪电上，悬停提示补一句。
-// Codex 对话在同一个位置列速度档（标准、Fast、Ultrafast：虚线、实心、一道叠半道的闪电），比标准快时按钮同样压上闪电。
-// 档位前面都有图标（思考强度是对应格数的表盘），选中的不打勾，图标和名字用主题蓝。
-// 模型明确不支持思考强度时：有 Ultracode 开关或速度档就只列它们，没有就整个按钮隐藏。
+// effortMenu 普通档位与特殊模式共同单选，速度和 Ultracode 独立。
 func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
-	spec := chat.BuildEffortSpec(p.state, m.FallbackModel, m.LatestOptions, m.OlderOptions)
+	spec := m.EffortMenu(p.state)
 	speed := chat.BuildSpeedSpec(p.state, m.Harness, m.FallbackModel, m.LatestOptions, m.OlderOptions)
 	if !spec.Visible && len(speed.Choices) == 0 {
 		return
 	}
-	chosen := spec.Chosen
-	label := locales.ComposerEffortDefault()
-	switch {
-	case chosen != "":
-		label = locales.ComposerEffortChosen(claudecfg.EffortLabel(chosen))
-	case spec.Applied != "":
-		label = locales.ComposerEffortApplied(claudecfg.EffortLabel(spec.Applied))
+	label := locales.ClaudecfgAgentEffort()
+	if spec.Active != "" {
+		name := claudecfg.EffortLabel(spec.Active)
+		if mode := menuChoiceHint(spec.Modes, spec.Active); mode != "" {
+			name = mode
+		}
+		label = locales.ComposerEffortChosen(name)
 	}
 	ultracodeOn := spec.Ultracode != nil && *spec.Ultracode
 	if ultracodeOn {
@@ -246,14 +233,26 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	if speed.Faster() {
 		label = locales.ComposerEffortSpeed(label, speed.ActiveName())
 	}
-	icon := widget.Gauge(spec.ActiveIndex, len(spec.Levels), ultracodeOn || speed.Faster())
-	// 模型不支持思考强度、只为 Ultracode 露出来时不列档位（选过的照列，好退回默认）
-	levels := len(spec.Levels) > 0 || chosen != ""
+	icon := effortModeIcon(spec.Active)
+	if icon == nil {
+		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), ultracodeOn || speed.Faster())
+	}
 	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.BarIcon(c, t, icon, label) }, func(m *widget.Menu) {
-		if levels {
-			a.effortLevelItems(m, spec.Levels, chosen)
+		pick := func(icon *ui.SVG, name, value string) {
+			if m.Pick(icon, name, value == spec.Active) {
+				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
+			}
 		}
-		if (spec.Ultracode != nil || len(speed.Choices) > 0) && levels {
+		for i, v := range spec.Levels {
+			pick(widget.Gauge(i+1, len(spec.Levels), false), claudecfg.EffortLabel(v), v)
+		}
+		if len(spec.Levels) > 0 && len(spec.Modes) > 0 {
+			m.Separator()
+		}
+		for _, mode := range spec.Modes {
+			pick(effortModeIcon(mode.Value), mode.Name, mode.Value)
+		}
+		if (spec.Ultracode != nil || len(speed.Choices) > 0) && len(spec.Levels)+len(spec.Modes) > 0 {
 			m.Separator()
 		}
 		for _, o := range speed.Choices {
@@ -283,27 +282,14 @@ func speedIcon(value string) *ui.SVG {
 	return widget.IconUltracodeOn
 }
 
-// effortLevelItems 是思考强度菜单的档位那组：「默认」和当前模型支持的档位，选过但当前模型不支持的照列着选中。
-// 图标是对应格数的表盘；「默认」和不支持的档位不知道是第几档，刻度全暗。
-func (a *Page) effortLevelItems(m *widget.Menu, levels []string, chosen string) {
-	gauge := func(level string) *ui.SVG {
-		return widget.Gauge(chat.EffortLevelIndex(level, levels), len(levels), false)
+func effortModeIcon(value string) *ui.SVG {
+	switch value {
+	case sessionproto.CodexUltra:
+		return widget.IconUltra
+	case sessionproto.CodexPersistent:
+		return widget.IconPersistent
 	}
-	if m.Pick(gauge(""), locales.ComposerDefault(), chosen == "") {
-		a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
-	}
-	for _, l := range claudecfg.EffortLevels {
-		if !slices.Contains(levels, l.Value) {
-			continue
-		}
-		if m.Pick(gauge(l.Value), l.Label(), l.Value == chosen) {
-			value := l.Value
-			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
-		}
-	}
-	if chosen != "" && !slices.Contains(levels, chosen) {
-		m.Pick(gauge(chosen), claudecfg.EffortLabel(chosen), true)
-	}
+	return nil
 }
 
 // ultracodeName 是 Claude Code 的产品名，各语言都不翻译。

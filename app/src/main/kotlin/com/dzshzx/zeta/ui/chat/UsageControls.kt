@@ -28,8 +28,8 @@ import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.contextNotes
 import com.dzshzx.zeta.core.conv.ComposerSpeed
+import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
-import com.dzshzx.zeta.core.filterEffortLevels
 import com.dzshzx.zeta.core.totalsNotes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -56,111 +56,99 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 思考强度按钮，对应 Eta 输入栏里的“思考 / 深度思考”。Claude Code 的思考由 effort 控制（自适应思考，强度越高想得越多），
- * 所以这里列的是它的档位。按钮上只有一个刻度表（[ZetaIcons.gauge]，格数就是档位数），亮几格是第几档；没指定时画 Claude Code
- * 实际生效的档位，统一单色绘制。档位名在读屏说明、长按提示和点开的单选菜单里。
- *
- * [ultracode] 不为 null 时菜单末尾另有一组 Ultracode 开关（同 Claude Code 终端把它放在思考强度里）：只有闪电图标和名字，不打勾，
- * 开着是实心闪电、关着是虚线闪电；开着时按钮上的表盘压在一道描边大闪电上。模型不支持思考强度时菜单里只有这一组。
- *
- * [speed] 有可选的档位时（Codex）菜单末尾另有一组速度档；比标准快时按钮同样压上闪电。
- *
- * 菜单每一档前面都有图标（思考强度是对应格数的刻度表，速度档是虚线、实心、一道叠半道的闪电），选中的不打勾，图标和文字用主题色。
- */
+/** 普通档位和特殊模式共同单选，速度与 Ultracode 独立。各组由中枢按模型能力提供。 */
 @Composable
 fun EffortChip(
     effort: String?,
-    applied: String?,
     enabled: Boolean = true,
     allowed: List<String>,
-    onChange: (String?) -> Unit,
+    onChange: (String) -> Unit,
+    modes: List<Pair<String, String>> = emptyList(),
     ultracode: Boolean? = null,
     onUltracode: (Boolean) -> Unit = {},
     speed: ComposerSpeed = ComposerSpeed(),
     onSpeed: (String) -> Unit = {},
 ) {
     val lang = UiLanguage.current
-    val shownLevels = remember(allowed, lang) { filterEffortLevels(allowed) }
-    if (shownLevels.isEmpty() && ultracode == null && speed.choices.isEmpty()) return
+    val levels = remember(allowed, lang) { effortChoices(allowed) }
     val choose by rememberUpdatedState(onChange)
-    val toggleUltracode by rememberUpdatedState(onUltracode)
-    val chooseSpeed by rememberUpdatedState(onSpeed)
-    val defaultText =
-        if (effort == null && applied != null)
-            Strings.composerEffortDefaultApplied(effortLabel(applied).orEmpty())
-        else Strings.composerEffortDefault()
+    val toggle by rememberUpdatedState(onUltracode)
+    val setSpeed by rememberUpdatedState(onSpeed)
     val entries =
-        remember(defaultText, effort, shownLevels, ultracode, speed, lang) {
+        remember(effort, levels, modes, ultracode, speed, lang) {
             effortMenuEntries(
-                defaultText,
                 effort,
-                shownLevels,
+                levels,
                 ultracode,
-                { toggleUltracode(it) },
+                { toggle(it) },
                 speed,
-                { chooseSpeed(it) },
+                { setSpeed(it) },
+                modes,
             ) {
                 choose(it)
             }
         }
-    // 第几档，从 1 数；不知道是哪档时为 0
-    val active = effort ?: applied
-    val level = shownLevels.indexOfFirst { it.first == active } + 1
-    val ultracodeOn = ultracode == true
+    if (entries.isEmpty()) return
+    val mode = modes.firstOrNull { it.first == effort }
+    val level = allowed.indexOfFirst { it == effort } + 1
     val faster = speed.fasterLabel
-    val bolt = ultracodeOn || faster != null
-    val gauge =
-        remember(level, shownLevels.size, bolt) { effortGauge(level, shownLevels.size, bolt) }
-    val levelText = effortLabel(effort) ?: defaultText
+    val icon =
+        mode?.let { modeIcon(it.first) }
+            ?: effortGauge(level, levels.size, ultracode == true || faster != null)
+    val name = mode?.second ?: effortLabel(effort)
     BarMenuButton(
         description =
             when {
-                ultracodeOn -> Strings.composerEffortDescriptionUltracode(levelText)
-                faster != null -> Strings.composerEffortDescriptionSpeed(levelText, faster)
-                else -> Strings.composerEffortDescription(levelText)
+                name == null -> Strings.chatEffort()
+                ultracode == true -> Strings.composerEffortDescriptionUltracode(name)
+                faster != null -> Strings.composerEffortDescriptionSpeed(name, faster)
+                else -> Strings.composerEffortDescription(name)
             },
         entries = entries,
         enabled = enabled,
     ) {
-        Icon(imageVector = gauge, contentDescription = null)
+        Icon(imageVector = icon, contentDescription = null)
     }
 }
 
+private fun modeIcon(value: String) =
+    when (value) {
+        "ultra" -> ZetaIcons.Ultra
+        "persistent" -> ZetaIcons.Persistent
+        else -> effortGauge(0, 1)
+    }
+
 internal fun effortMenuEntries(
-    defaultText: String,
     effort: String?,
     shownLevels: List<Pair<String, String>>,
     ultracode: Boolean? = null,
     onUltracode: (Boolean) -> Unit = {},
     speed: ComposerSpeed = ComposerSpeed(),
     onSpeed: (String) -> Unit = {},
-    onPick: (String?) -> Unit,
-): List<MenuEntry> {
-    // 第几档的刻度表，从 1 数；「默认」和当前模型不支持的档位不知道是第几档，刻度全暗
-    fun choice(value: String?, label: String, level: Int = 0) =
+    modes: List<Pair<String, String>> = emptyList(),
+    onPick: (String) -> Unit,
+): List<MenuEntry> = buildList {
+    fun choice(value: String, label: String, icon: ImageVector) =
         MenuItem(
             text = label,
-            icon = effortGauge(level, shownLevels.size),
+            icon = icon,
             selected = value == effort,
             check = false,
             onClick = { onPick(value) },
         )
-    val items = buildList {
-        add(choice(null, defaultText))
-        shownLevels.forEachIndexed { index, (value, label) -> add(choice(value, label, index + 1)) }
-        if (effort != null && shownLevels.none { it.first == effort }) {
-            add(choice(effort, effortLabel(effort) ?: effort))
-        }
-    }
-    val levels = MenuEntry(items = items)
-    val extra = buildList {
-        if (speed.choices.isNotEmpty()) add(speedGroup(speed, onSpeed))
-        if (ultracode != null) add(ultracodeGroup(ultracode, onUltracode))
-    }
-    // 模型不支持思考强度、只为 Ultracode 或速度档露出来时不列档位（选过的照列，好退回默认）
-    val showLevels = shownLevels.isNotEmpty() || effort != null || extra.isEmpty()
-    return if (showLevels) listOf(levels) + extra else extra
+    if (shownLevels.isNotEmpty())
+        add(
+            MenuEntry(
+                items =
+                    shownLevels.mapIndexed { index, (v, label) ->
+                        choice(v, label, effortGauge(index + 1, shownLevels.size))
+                    },
+            ),
+        )
+    if (modes.isNotEmpty())
+        add(MenuEntry(items = modes.map { (v, label) -> choice(v, label, modeIcon(v)) }))
+    if (speed.choices.isNotEmpty()) add(speedGroup(speed, onSpeed))
+    if (ultracode != null) add(ultracodeGroup(ultracode, onUltracode))
 }
 
 private fun speedGroup(speed: ComposerSpeed, onSpeed: (String) -> Unit): MenuEntry =

@@ -344,13 +344,11 @@ internal fun rememberAgentModelEntries(
     if (!opened[0]) return emptyList()
     val harness = conversation.harness
     val canSwitchHarness = conversation.canSwitchHarness
-    val modelFromSession = conversation.modelFromSession
-    return remember(menu, harness, canSwitchHarness, modelFromSession, conversation) {
+    return remember(menu, harness, canSwitchHarness, conversation) {
         buildAgentModelEntries(
             menu = menu,
             harness = harness,
             canSwitchHarness = canSwitchHarness,
-            modelFromSession = modelFromSession,
             onSelectHarness = conversation::setHarness,
             onSelectModel = conversation::chooseModel,
         )
@@ -361,27 +359,18 @@ internal fun buildAgentModelEntries(
     menu: ComposerModelMenu,
     harness: String,
     canSwitchHarness: Boolean,
-    modelFromSession: Boolean,
     onSelectHarness: (String) -> Unit,
     onSelectModel: (String?) -> Unit,
 ): List<MenuEntry> {
     val harnessMenu =
         if (canSwitchHarness) harnessMenuEntries(harness, onSelectHarness) else emptyList()
     if (!menu.canOpen) return harnessMenu
-    val lead = if (menu.harness) listOf("" to Strings.coreModelDefault()) else emptyList()
-    val selected =
-        when {
-            menu.chosen.isNotEmpty() -> menu.chosen
-            !modelFromSession -> ""
-            else -> null
-        }
     val modelMenu =
         choiceEntries(
             latest = menu.latest.map { it.value to it.name },
             older = menu.older.map { it.value to it.name },
-            selected = selected,
-            onPick = { value -> onSelectModel(value.ifEmpty { null }) },
-            lead = lead,
+            selected = menu.chosen,
+            onPick = onSelectModel,
             orchestrators = menu.orchestrators.map { it.value to it.name },
         )
     return harnessMenu + modelMenu

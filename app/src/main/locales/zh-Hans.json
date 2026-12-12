@@ -1303,20 +1303,6 @@
   "@composerContinueThis": {
     "description": "「放进哪个对话」的按钮：放进刚才的对话。"
   },
-  "composerEffortDefault": "默认",
-  "@composerEffortDefault": {
-    "description": "思考强度菜单的第一项：不指定，用默认的。"
-  },
-  "composerEffortDefaultApplied": "默认（{level}）",
-  "@composerEffortDefaultApplied": {
-    "description": "思考强度菜单的第一项，已知默认实际是哪档时。",
-    "placeholders": {
-      "level": {
-        "type": "String",
-        "example": "高"
-      }
-    }
-  },
   "composerEffortDescription": "思考强度：{level}",
   "@composerEffortDescription": {
     "description": "输入栏思考强度按钮的无障碍说明。",
@@ -3864,10 +3850,6 @@
   "@coreEffortMax": {
     "description": "思考强度的一档。 ¦"
   },
-  "coreEffortUltra": "极致",
-  "@coreEffortUltra": {
-    "description": "思考强度的一档（Codex 最高思考与自动委派）。 ¦"
-  },
   "coreHostViaDebian": "经手机 Debian",
   "@coreHostViaDebian": {
     "description": "远程设备的连法：经手机 Debian 里的 OpenSSH。也接在「已改成」「正在……连接」这类句子里。 ¦"
@@ -3987,10 +3969,6 @@
   "coreSharedNameTaken": "挂载名已被使用",
   "@coreSharedNameTaken": {
     "description": "共享文件夹的挂载名重了。 ¦"
-  },
-  "coreModelDefault": "默认",
-  "@coreModelDefault": {
-    "description": "模型选择器里的默认模型（还说不出指向哪个时）。 ¦"
   },
   "coreHelperTimeout": "Linux 环境没有响应（超时）",
   "@coreHelperTimeout": {

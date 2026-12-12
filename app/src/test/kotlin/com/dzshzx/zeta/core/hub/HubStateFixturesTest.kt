@@ -120,7 +120,7 @@ class HubStateFixturesTest {
         assertTrue(state.process)
         assertTrue(state.canEnd)
         assertEquals("claude-opus-4-6", state.reportedModel)
-        assertEquals("输入栏选的模型", "opus", state.model)
+        assertNull("继承模型不写成显式选择", state.model)
         assertEquals("high", state.effort)
         assertEquals("high", state.appliedEffort)
         assertFalse(state.canSwitchHarness)
@@ -132,10 +132,10 @@ class HubStateFixturesTest {
         assertEquals(listOf("default" to "默认"), state.modes)
         assertNull("Claude Code 对话没有全部放行开关", state.allowAll)
         val menu = state.composerModel
-        assertTrue(menu.available && menu.canOpen && menu.harness)
+        assertTrue(menu.available && menu.canOpen)
         assertEquals("opus", menu.chosen)
         assertEquals("Opus 4.6", menu.chosenName)
-        assertEquals("Opus 4.6", menu.inUse)
+
         assertEquals(listOf(ComposerModelChoice("opus", "Opus 4.6")), menu.latest)
         assertEquals(emptyList<ComposerModelChoice>(), menu.older)
         assertEquals(listOf(ConvMessage(uuid = "q1", text = "接着检查测试")), state.queued)
@@ -286,8 +286,6 @@ class HubStateFixturesTest {
         val background = checkNotNull(patch.conversation("c-8"))
         assertEquals("conversations[].conv_id", "c-8", background.convId)
         assertFalse("background without process/blocked has can_end=false", background.state.canEnd)
-        assertTrue("model_from_session", background.state.modelFromSession)
-        assertFalse(state.modelFromSession)
     }
 
     @Test

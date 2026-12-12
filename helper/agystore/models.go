@@ -41,9 +41,10 @@ type BaseModel struct {
 
 // ModelCatalog 是从 ACP session/new 解析并缓存的 Antigravity 模型目录。
 type ModelCatalog struct {
-	UpdatedAt int64          `json:"updatedAt"`
-	Models    []BaseModel    `json:"models"`
-	Variants  []ModelVariant `json:"variants,omitempty"`
+	DefaultModel string         `json:"defaultModel,omitempty"`
+	UpdatedAt    int64          `json:"updatedAt"`
+	Models       []BaseModel    `json:"models"`
+	Variants     []ModelVariant `json:"variants,omitempty"`
 }
 
 // BuildModelCatalog 结合 ACP configOptions[id="model"] 与 models.availableModels 生成统一的模型目录。
@@ -71,9 +72,10 @@ func BuildModelCatalog(baseOpts []BaseModelInput, avail []ModelVariant, currentB
 		models = append(models, buildBaseModel(opt, id, availByID, currentBaseID, currentEffort))
 	}
 	return ModelCatalog{
-		UpdatedAt: time.Now().Unix(),
-		Models:    models,
-		Variants:  cleanAvail,
+		DefaultModel: currentBaseID,
+		UpdatedAt:    time.Now().Unix(),
+		Models:       models,
+		Variants:     cleanAvail,
 	}
 }
 
