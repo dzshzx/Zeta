@@ -22,7 +22,7 @@ const maxSocketPath = 107
 var ErrRunning = errors.New("another core is already listening")
 
 // lockWait 是锁被占着、套接字却连不上（那个核心正在起或正在退出）时最多等多久。
-var lockWait = 5 * time.Second
+const lockWait = 5 * time.Second
 
 // Paths 是核心用的几个文件，都在同一个只有本人能进的目录里。
 type Paths struct {
@@ -83,20 +83,21 @@ func (p Paths) acquire() (*os.File, error) {
 		case !errors.Is(err, syscall.EWOULDBLOCK):
 			_ = f.Close()
 			return nil, fmt.Errorf("lock %s: %w", p.Lock, err)
-		case listening(p.Socket):
+		case listening(p.Socket, deadline):
 			_ = f.Close()
 			return nil, ErrRunning
-		case time.Now().After(deadline):
+		case !time.Now().Before(deadline):
 			_ = f.Close()
 			return nil, fmt.Errorf("lock %s is held but nobody listens on %s", p.Lock, p.Socket)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(min(20*time.Millisecond, time.Until(deadline)))
 	}
 }
 
 // listening：有人在这个套接字上听（连得上）。
-func listening(socket string) bool {
-	c, err := net.Dial("unix", socket)
+func listening(socket string, deadline time.Time) bool {
+	d := net.Dialer{Deadline: deadline}
+	c, err := d.Dial("unix", socket)
 	if err != nil {
 		return false
 	}

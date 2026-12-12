@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -141,6 +142,10 @@ func assertServerNotifyAndRequest(t *testing.T, c *Client, rd *bufio.Reader, srv
 }
 
 func TestRPCClientTimeoutLateHandlerAndRecovery(t *testing.T) {
+	synctest.Test(t, testRPCClientTimeoutLateHandlerAndRecovery)
+}
+
+func testRPCClientTimeoutLateHandlerAndRecovery(t *testing.T) {
 	srvR, cliW := io.Pipe()
 	cliR, srvW := io.Pipe()
 	t.Cleanup(func() {
@@ -407,6 +412,10 @@ func TestRPCClientCallOrderedRepliesInWireOrder(t *testing.T) {
 // TestRPCClientCallOrderedFailurePathsCallOnReplyOnce 验证没收到应答的几种失败（子进程退出、已退出后再调用、超时）
 // 都恰好补调一次 onReply 并带上同一个错误。
 func TestRPCClientCallOrderedFailurePathsCallOnReplyOnce(t *testing.T) {
+	synctest.Test(t, testRPCClientCallOrderedFailurePathsCallOnReplyOnce)
+}
+
+func testRPCClientCallOrderedFailurePathsCallOnReplyOnce(t *testing.T) {
 	srvR, cliW := io.Pipe()
 	cliR, srvW := io.Pipe()
 	c := NewClient(cliW, cliR, ClientConfig{

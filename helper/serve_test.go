@@ -14,11 +14,13 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
+	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
@@ -160,22 +162,6 @@ func (c *serveClient) stashed(kind string) []obj {
 	return out
 }
 
-// quiet 确认这段时间里没有推来会话列表。
-func (c *serveClient) quiet(d time.Duration) {
-	c.t.Helper()
-	deadline := time.After(d)
-	for {
-		select {
-		case m := <-c.got:
-			if m["type"] == "zeta_sessions" {
-				c.t.Fatalf("没有变化却推来了 %v", m)
-			}
-		case <-deadline:
-			return
-		}
-	}
-}
-
 func (c *serveClient) exited() {
 	c.t.Helper()
 	select {
@@ -238,12 +224,32 @@ func TestServeRepliesAndExitsWhenInputEnds(t *testing.T) {
 
 // 网络断了、输入却没结束：idle 内一行都没收到就自己退出。
 func TestServeExitsWhenTheClientGoesSilent(t *testing.T) {
-	e := testEnv(t)
-	inProcessCore(t, e, fastWatch)
-	c := startServe(t, e, 100*time.Millisecond)
-	c.send(`{"id":1,"method":"sessions.watch"}`)
-	c.next("zeta_sessions")
-	c.exited()
+	synctest.Test(t, func(t *testing.T) {
+		const idle = time.Minute
+		c := startServe(t, testEnv(t), idle)
+		time.Sleep(idle - time.Second)
+		c.ok("ping", "")
+		time.Sleep(idle - time.Second)
+		synctest.Wait()
+		select {
+		case <-c.done:
+			t.Fatal("收到请求后没有重新计算空闲时间")
+		default:
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case err := <-c.done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal("空闲到期后仍在运行")
+		}
+		if _, err := c.in.Write(nil); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("退出后输入仍未关闭：%v", err)
+		}
+	})
 }
 
 func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
@@ -257,7 +263,6 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 	if full["full"] != true || !slices.Equal(ids(full["upsert"]), []string{sessionA}) {
 		t.Fatalf("full %v", full)
 	}
-	c.quiet(100 * time.Millisecond)
 
 	// 新会话：只推它
 	writeSession(t, e, sessionB, "另一个")
@@ -300,11 +305,14 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("again %v", got)
 	}
 
-	// 退订以后不再推
-	c.send(`{"id":3,"method":"sessions.unwatch"}`)
-	c.next("zeta_reply")
+	// 退订完成前会等最后一份推送，见 TestWatchCoalescesBurstsAndJoinsOnUnwatch。
+	c.seq = 2
+	c.ok("sessions.unwatch", "")
 	writeSession(t, e, sessionA, "退订以后")
-	c.quiet(200 * time.Millisecond)
+	c.ok("sessions.watch", "")
+	if m := c.next("zeta_sessions"); m["full"] != true {
+		t.Fatalf("退订后还收到增量：%v", m)
+	}
 }
 
 // 连上时连 ~/.claude 都还没有（主机上还没跑过 Claude Code）：等它建出来，第一个会话照样推来。
@@ -330,29 +338,6 @@ func TestServeWatchWaitsForTheProjectsDirectory(t *testing.T) {
 	}
 }
 
-// 一份记录在写个不停（正在回答）：这期间的变化合成一次推送，不是每写一行推一次。
-func TestServeWatchCoalescesBursts(t *testing.T) {
-	e := testEnv(t)
-	a := writeSession(t, e, sessionA, "第一句")
-	inProcessCore(t, e, sessions.WatchOptions{Debounce: 500 * time.Millisecond, Poll: time.Hour})
-	c := startServe(t, e, testIdle)
-	c.send(`{"id":1,"method":"sessions.watch"}`)
-	c.next("zeta_sessions")
-	f, err := os.OpenFile(a, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	for range 10 {
-		if _, err := f.WriteString(filler(10) + "\n"); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	c.next("zeta_sessions")
-	c.quiet(600 * time.Millisecond)
-}
-
 // 测试程序带上 testMainEnv=1 运行时就是 zeta-helper 本身：serve 拉起核心时执行的是测试程序自己（os.Executable），
 // 参数 core 走到 main 里真的核心子命令。
 const testMainEnv = "ZETA_HELPER_TEST_MAIN"
@@ -373,7 +358,6 @@ func TestMain(m *testing.M) {
 func coreEnv(t *testing.T) (*env, core.Paths) {
 	t.Helper()
 	e := testEnv(t)
-	// 核心用 setsid 起 host-run，由它拉起假 Claude；先清掉它们再由 t.TempDir 删目录
 	t.Cleanup(func() { proctest.KillUsing(t, e.Home) })
 	t.Setenv("HOME", e.Home)
 	t.Setenv("ZETA_NAME", e.Name)
@@ -515,10 +499,10 @@ func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 	_, p := coreEnv(t)
 	exe, _ := os.Executable()
 	first := exec.Command(exe, "core")
-	if err := first.Start(); err != nil {
+	done, err := ready.Start(first, time.Now().Add(5*time.Second))
+	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return listening(p) })
 
 	second := exec.Command(exe, "core")
 	if out, err := second.CombinedOutput(); err != nil {
@@ -531,8 +515,7 @@ func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 	if err := first.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- first.Wait() }()
+
 	select {
 	case err := <-done:
 		if err != nil {

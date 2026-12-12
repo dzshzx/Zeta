@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -233,6 +234,10 @@ func TestActiveBackgroundCountDeduplicatedByAgentID(t *testing.T) {
 }
 
 func TestAgentTreeHistoryStopsPollingAndWakesFromAway(t *testing.T) {
+	synctest.Test(t, testAgentTreeHistoryStopsPollingAndWakesFromAway)
+}
+
+func testAgentTreeHistoryStopsPollingAndWakesFromAway(t *testing.T) {
 	const rootSID = "30000000-0000-4000-8000-000000000001"
 	const childID = "30000000-0000-4000-8000-000000000002"
 
@@ -264,6 +269,14 @@ func TestAgentTreeHistoryStopsPollingAndWakesFromAway(t *testing.T) {
 		})
 		return v == true
 	})
+	synctest.Wait()
+	countAfterLoad := reads.Load()
+	time.Sleep(80 * time.Millisecond)
+	synctest.Wait()
+	if got := reads.Load(); got != countAfterLoad {
+		t.Fatalf("历史会话无进程不应继续轮询: before=%d after=%d", countAfterLoad, got)
+	}
+
 	// 外部占用（blocked）下切后台暂停、切前台立即唤醒刷新
 	_, _ = c.Call(func() (any, error) {
 		c.blocked = true
@@ -277,7 +290,10 @@ func TestAgentTreeHistoryStopsPollingAndWakesFromAway(t *testing.T) {
 	})
 	beforeWake := reads.Load()
 	h.call(1, "conv.options", map[string]any{"conv": "a", "options": map[string]any{"away": false}})
-	waitFor(t, "切回前台同步唤醒执行树刷新", func() bool { return reads.Load() > beforeWake })
+	synctest.Wait()
+	if reads.Load() <= beforeWake {
+		t.Fatal("切回前台没有立即刷新执行树")
+	}
 }
 
 func TestAgentTreeMessageRPCAndDeterministicCap(t *testing.T) {

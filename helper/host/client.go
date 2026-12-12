@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -31,7 +32,6 @@ const (
 	dialTimeout     = 2 * time.Second
 	rpcTimeout      = 5 * time.Second
 	startReadyLimit = 10 * time.Second
-	startPollStep   = 25 * time.Millisecond
 )
 
 // StartOptions 是启动一个托管进程所需的参数。
@@ -164,7 +164,7 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 					onJoin = append(slices.Clone(onJoin), extra...)
 				}
 			}
-			return m.attach(existing.Key, existing.Lines+1, true, onJoin)
+			return m.attach(existing.Key, existing.Lines+1, true, onJoin, time.Now().Add(dialTimeout))
 		}
 		if heldCheck != nil && heldCheck(harness, parsed.resume) {
 			unlock()
@@ -172,12 +172,14 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 		}
 	}
 
-	if err := m.spawnDaemon(opts, harness); err != nil {
+	// 启动和首次附着共享时限，为附着留出一次拨号的时间。
+	deadline := time.Now().Add(startReadyLimit)
+	if err := m.spawnDaemon(opts, harness, deadline.Add(-dialTimeout)); err != nil {
 		unlock()
 		return nil, err
 	}
 	unlock()
-	return m.attach(opts.Key, 1, false, nil)
+	return m.attach(opts.Key, 1, false, nil, deadline)
 }
 
 // Attach 连接到已运行的托管进程 key，从输出日志第 from 行（从 1 起）开始读取。
@@ -185,7 +187,7 @@ func (m *Manager) Attach(key string, from int) (*Link, error) {
 	if !validKey(key) {
 		return nil, errors.New("托管标识无效：" + key)
 	}
-	return m.attach(key, from, false, nil)
+	return m.attach(key, from, false, nil, time.Now().Add(dialTimeout))
 }
 
 // Snapshot 经 host.sock 获取托管进程 key 的实时状态快照。
@@ -348,7 +350,7 @@ func (m *Manager) lockHosts() (func(), error) {
 	}, nil
 }
 
-func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
+func (m *Manager) spawnDaemon(opts StartOptions, harness string, deadline time.Time) error {
 	bin, err := m.helperBin()
 	if err != nil {
 		return err
@@ -366,35 +368,19 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 	// 不在这里给它开新会话：登录 shell 读 profile 时用 & 起的后台进程会落进那个会话，停止时被当成托管的后代一起杀掉。
 	// host-run 起来后自己开（detachSession），那时 shell 已经 exec 成它，之后拉起的才算它的。
 	cmd := m.buildSpawnCmd(bin, daemonArgs, opts.Env, harness, opts.Key)
-	if err := cmd.Start(); err != nil {
-		return err
+	_, err = ready.Start(cmd, deadline)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return locales.Err("errHostReadyTimeout")
 	}
-
-	exited := make(chan error, 1)
-	go func() {
-		exited <- cmd.Wait()
-	}()
-
-	sock := m.sockPath(opts.Key)
-	deadline := time.Now().Add(startReadyLimit)
-	for time.Now().Before(deadline) {
-		if c, err := dialUnixSocket(sock, 200*time.Millisecond); err == nil {
-			_ = c.Close()
-			return nil
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		reason := exit.ProcessState.String()
+		errTail := readStderrTail(filepath.Join(HostDir(m.home(), m.name(), opts.Key), ErrFile), exitStderrMaxBytes)
+		if errTail != "" {
+			return locales.Err("errHostExitedOutput", "reason", reason, "output", errTail)
 		}
-		select {
-		case <-exited:
-			// Wait 已返回：正常退出是 exit status 0（Wait 给的是 nil），出错是 exit status N，被信号终止是 signal: …
-			reason := cmd.ProcessState.String()
-			errTail := readStderrTail(filepath.Join(HostDir(m.home(), m.name(), opts.Key), ErrFile), exitStderrMaxBytes)
-			if errTail != "" {
-				return locales.Err("errHostExitedOutput", "reason", reason, "output", errTail)
-			}
-			return locales.Err("errHostExited", "reason", reason)
-		case <-time.After(startPollStep):
-		}
+		return locales.Err("errHostExited", "reason", reason)
 	}
-	return locales.Err("errHostReadyTimeout")
+	return err
 }
 
 // buildSpawnCmd 构造起 host-run 的命令。ZETA_HOST=<包>/<托管标识> 在这里就放进 host-run 的环境：桥接（agy、codex）跑在
@@ -432,12 +418,17 @@ func mergeSpawnEnv(base []string, home, name, harness, key string, extra map[str
 }
 
 func callSockRPC(sockPath string, req sockReq, timeout time.Duration) (sockResp, error) {
-	conn, err := dialUnixSocket(sockPath, dialTimeout)
+	deadline := time.Now().Add(timeout)
+	conn, err := dialUnixSocket(sockPath, deadline)
 	if err != nil {
 		return sockResp{}, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(timeout))
+	return exchange(conn, req, deadline)
+}
+
+func exchange(conn net.Conn, req sockReq, deadline time.Time) (sockResp, error) {
+	_ = conn.SetDeadline(deadline)
 	if err := writeFrame(conn, req); err != nil {
 		return sockResp{}, err
 	}
@@ -478,18 +469,20 @@ type Link struct {
 	closeOnce sync.Once
 }
 
-func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte) (*Link, error) {
+func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte, deadline time.Time) (*Link, error) {
 	if from < 1 {
 		from = 1
 	}
-	conn, err := dialUnixSocket(m.sockPath(key), dialTimeout)
+	conn, err := dialUnixSocket(m.sockPath(key), deadline)
 	if err != nil {
 		return nil, err
 	}
+	_ = conn.SetWriteDeadline(deadline)
 	if err := writeFrame(conn, sockReq{Type: frameAttach, From: from}); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
+	_ = conn.SetWriteDeadline(time.Time{})
 	s := &Link{
 		mgr:    m,
 		conn:   conn,

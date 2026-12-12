@@ -151,6 +151,7 @@ func (s *keepaliveStub) serve(conn net.Conn) {
 		s.blockNextCh = nil
 		s.mu.Unlock()
 		if gate != nil {
+			gate <- struct{}{}
 			select {
 			case <-gate:
 			case <-s.shutdownChan:
@@ -350,15 +351,23 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 		})
 		stub.blockNextOpen(gate)
 
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		start := time.Now()
-		_, err := links.StartContext(ctx, h, "ok")
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("StartContext err = %v, want context.DeadlineExceeded", err)
+		result := make(chan error, 1)
+		go func() { _, err := links.StartContext(ctx, h, "ok"); result <- err }()
+		select {
+		case <-gate:
+			cancel()
+		case <-time.After(5 * time.Second):
+			t.Fatal("没有收到打开通道的请求")
 		}
-		if elapsed := time.Since(start); elapsed > time.Second {
-			t.Fatalf("ctx 取消后 session 等待过久：%v", elapsed)
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("StartContext err = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("取消后仍在等通道")
 		}
 		close(gate)
 

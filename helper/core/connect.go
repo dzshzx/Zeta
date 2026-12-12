@@ -2,12 +2,15 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"syscall"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/ready"
 )
 
 // startWait 是拉起核心后最多等多久它听上。
@@ -19,49 +22,44 @@ const maxLog = 1 << 20
 // DialExisting 连上已在运行的 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。
 // 没人在听时直接返回错误，不拉起新核心进程。
 func DialExisting(p Paths) (net.Conn, Info, error) {
-	c, err := net.Dial("unix", p.Socket)
+	return dialBefore(p, time.Now().Add(startWait))
+}
+
+func dialBefore(p Paths, deadline time.Time) (net.Conn, Info, error) {
+	d := net.Dialer{Deadline: deadline}
+	c, err := d.Dial("unix", p.Socket)
 	if err != nil {
 		return nil, Info{}, err
 	}
-	return greeted(c)
+	return greeted(c, deadline)
 }
 
 // Connect 连上 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。没人在听时拉起一个（exe core：新会话 setsid，
 // 标准输入输出接 /dev/null，标准错误追加到 p.Log），等它听上，最多等 startWait。几个 serve 同时拉起时由核心的锁保证只留一个，
 // 其余的看到有人在听就退出，大家连上的是同一个。
 func Connect(p Paths, exe string) (net.Conn, Info, error) {
-	if c, err := net.Dial("unix", p.Socket); err == nil {
-		return greeted(c)
-	}
-	exited, err := start(p, exe)
-	if err != nil {
-		return nil, Info{}, err
-	}
 	deadline := time.Now().Add(startWait)
-	for {
-		c, err := net.Dial("unix", p.Socket)
-		if err == nil {
-			return greeted(c)
-		}
-		select {
-		case werr := <-exited:
-			// 退出码 0 是别人的核心先听上了，接着连；不是 0 的是起不来
-			if werr != nil {
-				return nil, Info{}, fmt.Errorf("core exited (%v), see %s", werr, p.Log)
-			}
-			exited = nil
-		default:
-		}
-		if time.Now().After(deadline) {
-			return nil, Info{}, fmt.Errorf("core is not listening on %s after %v (see %s): %w", p.Socket, startWait, p.Log, err)
-		}
-		time.Sleep(20 * time.Millisecond)
+	d := net.Dialer{Deadline: deadline}
+	if c, err := d.Dial("unix", p.Socket); err == nil {
+		return greeted(c, deadline)
 	}
+	// 为重连和读取 core_hello 留出四分之一的时间。
+	if err := start(p, exe, deadline.Add(-startWait/4)); err != nil {
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		if !ok {
+			return nil, Info{}, fmt.Errorf("start core (see %s): %w", p.Log, err)
+		}
+		if !exit.Success() {
+			return nil, Info{}, fmt.Errorf("core exited (%v), see %s", err, p.Log)
+		}
+		// 已有核心先拿到锁并监听。
+	}
+	return dialBefore(p, deadline)
 }
 
 // greeted 读掉核心连上时发的 core_hello。一个字节一个字节地读到换行，不多读：之后的行由调用方自己读。
-func greeted(c net.Conn) (net.Conn, Info, error) {
-	_ = c.SetReadDeadline(time.Now().Add(startWait))
+func greeted(c net.Conn, deadline time.Time) (net.Conn, Info, error) {
+	_ = c.SetReadDeadline(deadline)
 	var line []byte
 	b := make([]byte, 1)
 	for len(line) < 4096 {
@@ -86,10 +84,9 @@ func greeted(c net.Conn) (net.Conn, Info, error) {
 	return c, hello.Info, nil
 }
 
-// start 拉起 exe core，返回它退出时送来结果的通道（顺带收掉退出的子进程）。
-func start(p Paths, exe string) (<-chan error, error) {
+func start(p Paths, exe string, deadline time.Time) error {
 	if err := p.makeDir(); err != nil {
-		return nil, err
+		return err
 	}
 	flags := os.O_WRONLY | os.O_CREATE | os.O_APPEND
 	if st, err := os.Stat(p.Log); err == nil && st.Size() > maxLog {
@@ -97,17 +94,13 @@ func start(p Paths, exe string) (<-chan error, error) {
 	}
 	log, err := os.OpenFile(p.Log, flags, 0o600)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer log.Close()
 	cmd := exec.Command(exe, "core")
 	cmd.Dir = "/"
 	cmd.Stderr = log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start core: %w", err)
-	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	return exited, nil
+	_, err = ready.Start(cmd, deadline)
+	return err
 }

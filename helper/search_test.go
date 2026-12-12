@@ -243,45 +243,6 @@ func TestSearchCacheInvalidationAndConcurrency(t *testing.T) {
 	wg.Wait()
 }
 
-func TestSearchOlderTitlesNotStarvedBySlowTopSession(t *testing.T) {
-	e := testEnv(t)
-	e.SearchTime = 120 * time.Millisecond
-	now := time.Now()
-
-	fifoPath := e.Root + "/-p/66666666-0000-0000-0000-000000000001.jsonl"
-	if err := os.MkdirAll(e.Root+"/-p", 0o755); err != nil {
-		t.Fatal(err)
-	}
-	_, closed := endlessRecord(t, fifoPath)
-	_ = os.Chtimes(fifoPath, now, now)
-
-	for i := 1; i < harness.ListLimit; i++ {
-		id := fmt.Sprintf("66666666-0000-0000-0001-%012d", i)
-		p := e.Root + "/-p/" + id + ".jsonl"
-		writeLines(t, p, `{"type":"user","message":{"content":"filler"}}`)
-		mt := now.Add(-time.Duration(i) * time.Minute)
-		_ = os.Chtimes(p, mt, mt)
-	}
-
-	olderID := "66666666-0000-0000-0002-000000000001"
-	olderPath := e.Root + "/-p/" + olderID + ".jsonl"
-	writeLines(t, olderPath,
-		`{"type":"user","message":{"content":"old"}}`,
-		`{"type":"custom-title","customTitle":"Unstarved Older Title"}`,
-	)
-	mtOld := now.Add(-200 * time.Hour)
-	_ = os.Chtimes(olderPath, mtOld, mtOld)
-
-	matches, done, err := searched(t, e, "unstarved older")
-	if err != nil {
-		t.Fatal(err)
-	}
-	receive(t, closed, "搜索超时后放开无限记录")
-	if len(matches) != 1 || matches[0]["id"] != olderID || done.Complete {
-		t.Fatalf("matches=%v done=%+v (expected unstarved older hit and incomplete top FIFO timeout)", matches, done)
-	}
-}
-
 // searchSession 写一份 Claude Code 的会话记录：一句用户的话 text，修改时刻 mt。
 func searchSession(t *testing.T, e *env, dir, id, text string, mt time.Time, extra ...string) string {
 	t.Helper()

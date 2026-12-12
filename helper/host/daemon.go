@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -85,13 +86,14 @@ func RunDaemon(cfg DaemonConfig) int {
 	}
 
 	detachSession()
+	notify := ready.Take()
 	dir := HostDir(home, name, cfg.Key)
 	d, err := newDaemon(home, name, dir, harness, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "zeta: 启动托管进程失败: %v\n", err)
 		return 98
 	}
-	return d.run()
+	return d.run(notify)
 }
 
 type daemon struct {
@@ -129,7 +131,9 @@ type daemon struct {
 	inClosed bool
 
 	stopOnce     sync.Once
-	connWG       sync.WaitGroup // 套接字上还没处理完的连接；退出前等它们收尾，带 wait 的停止请求才回得出「完成」
+	workers      sync.WaitGroup
+	conns        map[net.Conn]struct{}
+	acceptDone   chan struct{}
 	stopGrace    time.Duration
 	termGrace    time.Duration
 	unopenedIdle time.Duration
@@ -235,22 +239,23 @@ func launchChild(home, name, cwd, harness, mark string, parsed parsedLaunchArgs,
 	return startExecChild(bin, args, cwd, env, errLog, mark)
 }
 
-func (d *daemon) run() int {
+func (d *daemon) run(notify func()) int {
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(sigCh)
-	go func() {
+	d.workers.Go(func() {
 		select {
 		case <-sigCh:
 			d.requestStop(false)
 		case <-d.doneCh:
 		}
-	}()
+	})
 
-	go d.stdinLoop()
-	go d.stdoutLoop()
-	go d.idleLoop()
-	go d.acceptLoop()
+	d.workers.Go(d.stdinLoop)
+	d.workers.Go(d.stdoutLoop)
+	d.workers.Go(d.idleLoop)
+	d.startAccepting()
+	notify()
 
 	<-d.stdoutDone
 	code := d.child.Wait()
@@ -268,24 +273,30 @@ func (d *daemon) run() int {
 	d.cond.Broadcast()
 	d.mu.Unlock()
 
-	_ = d.ln.Close()
-	d.waitConns(detachGrace)
+	d.shutdown(detachGrace)
 	_ = d.outFile.Close()
 	_ = os.RemoveAll(d.dir)
 	return 0
 }
 
-// waitConns 等套接字上的连接都处理完（附着的把剩下的输出和退出事件送完，带 wait 的停止请求回完「完成」），最多等 timeout。
-func (d *daemon) waitConns(timeout time.Duration) {
-	done := make(chan struct{})
-	go func() {
-		d.connWG.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(timeout):
+func (d *daemon) startAccepting() {
+	d.acceptDone = make(chan struct{})
+	d.conns = make(map[net.Conn]struct{})
+	go func() { defer close(d.acceptDone); d.acceptLoop() }()
+}
+
+// 先等 Accept 返回的最后一条连接登记完。给尾帧和停止回执留出时间，
+// 到期用连接期限打断读写，等所有处理协程退出后才允许删除托管目录。
+func (d *daemon) shutdown(grace time.Duration) {
+	_ = d.ln.Close()
+	<-d.acceptDone
+	deadline := time.Now().Add(grace)
+	d.mu.Lock()
+	for conn := range d.conns {
+		_ = conn.SetDeadline(deadline)
 	}
+	d.mu.Unlock()
+	d.workers.Wait()
 }
 
 func (d *daemon) enqueueInput(line []byte, priority bool) {
@@ -388,14 +399,15 @@ func (d *daemon) idleLoop() {
 }
 
 func (d *daemon) requestStop(released bool) {
-	if released {
-		d.mu.Lock()
-		d.released = true
-		d.mu.Unlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.exited {
+		return
 	}
-	d.stopOnce.Do(func() {
-		go d.runStopSequence()
-	})
+	if released {
+		d.released = true
+	}
+	d.stopOnce.Do(func() { d.workers.Go(d.runStopSequence) })
 }
 
 func (d *daemon) runStopSequence() {
@@ -420,11 +432,15 @@ func (d *daemon) acceptLoop() {
 		if err != nil {
 			return
 		}
-		d.connWG.Add(1)
-		go func() {
-			defer d.connWG.Done()
+		d.mu.Lock()
+		d.conns[conn] = struct{}{}
+		d.mu.Unlock()
+		d.workers.Go(func() {
 			d.handleConn(conn)
-		}()
+			d.mu.Lock()
+			delete(d.conns, conn)
+			d.mu.Unlock()
+		})
 	}
 }
 

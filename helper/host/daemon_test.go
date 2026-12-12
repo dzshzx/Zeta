@@ -821,10 +821,11 @@ func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGr
 	if idleStep > 0 {
 		d.idleStep = idleStep
 	}
+	ready := make(chan struct{})
 	runDone := make(chan struct{})
 	exitCode := new(int)
 	go func() {
-		*exitCode = d.run()
+		*exitCode = d.run(func() { close(ready) })
 		close(runDone)
 	}()
 	t.Cleanup(func() {
@@ -835,6 +836,7 @@ func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGr
 			d.child.Kill()
 		}
 	})
+	<-ready
 	return d, runDone, exitCode
 }
 

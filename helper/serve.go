@@ -88,7 +88,7 @@ type serveSession struct {
 	core *coreLink
 }
 
-func cmdServe(e *harness.Env, idle time.Duration, in io.Reader, out io.Writer) error {
+func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Writer) error {
 	s := &serveSession{e: e, o: newServeOut(out)}
 	info := buildInfo()
 	hostname, _ := os.Hostname()
@@ -98,7 +98,14 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.Reader, out io.Writer) e
 	}
 	defer s.close()
 	lines := make(chan []byte)
-	go readRequests(in, lines)
+	stop := make(chan struct{})
+	go readRequests(in, lines, stop)
+	defer func() {
+		close(stop)
+		_ = in.Close()
+		for range lines {
+		}
+	}()
 	timer := time.NewTimer(idle)
 	defer timer.Stop()
 	for {
@@ -134,12 +141,16 @@ func (s *serveSession) coreGone() <-chan struct{} {
 	return s.core.gone
 }
 
-func readRequests(in io.Reader, lines chan<- []byte) {
+func readRequests(in io.Reader, lines chan<- []byte, stop <-chan struct{}) {
 	defer close(lines)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64*1024), core.MaxLine)
 	for sc.Scan() {
-		lines <- append([]byte(nil), sc.Bytes()...)
+		select {
+		case lines <- append([]byte(nil), sc.Bytes()...):
+		case <-stop:
+			return
+		}
 	}
 }
 
@@ -247,4 +258,4 @@ func (l *coreLink) write(line []byte) error {
 	return err
 }
 
-func (l *coreLink) close() { _ = l.conn.Close() }
+func (l *coreLink) close() { _ = l.conn.Close(); <-l.gone }

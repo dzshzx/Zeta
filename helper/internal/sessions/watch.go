@@ -47,12 +47,16 @@ func (h *SessionsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		return nil, errors.New("unknown method: " + r.Method)
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if w := h.watches[c]; w != nil {
+	w := h.watches[c]
+	if w == nil {
+		w = StartSessionWatch(h.e, h.opts, c.Send)
+		h.watches[c] = w
+	} else {
 		w.Resend()
-		return nil, nil
 	}
-	h.watches[c] = StartSessionWatch(h.e, h.opts, c.Send)
+	h.mu.Unlock()
+	// 等首次登记完成再确认订阅。目录扫描时其他客户端仍能操作自己的订阅。
+	<-w.ready
 	return nil, nil
 }
 
@@ -80,6 +84,7 @@ type SessionWatch struct {
 	e     *harness.Env
 	opts  WatchOptions
 	send  func(any) error
+	ready chan struct{}
 	again chan struct{}
 	now   chan struct{}
 	stop  chan struct{}
@@ -118,7 +123,7 @@ const (
 func StartSessionWatch(e *harness.Env, opts WatchOptions, send func(any) error) *SessionWatch {
 	w := &SessionWatch{
 		e: e, opts: opts, send: send,
-		again: make(chan struct{}, 1), now: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
+		ready: make(chan struct{}), again: make(chan struct{}, 1), now: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
 		watched: map[string]watch{}, cache: map[string]cached{},
 	}
 	go w.run()
@@ -165,9 +170,16 @@ func (w *SessionWatch) run() {
 	defer func() {
 		if w.notify != nil {
 			_ = w.notify.Close()
+			for range events {
+			}
 		}
 	}()
+	w.loop(events)
+}
+
+func (w *SessionWatch) loop(events <-chan bool) {
 	w.ensureWatches(w.wantedDirs)
+	close(w.ready)
 	if w.publish(true) != nil {
 		return
 	}
@@ -181,6 +193,10 @@ func (w *SessionWatch) run() {
 		case ok := <-events:
 			if !ok {
 				events = nil
+				if w.notify != nil {
+					_ = w.notify.Close()
+					w.notify = nil
+				}
 				w.blind = true
 			}
 			if settle == nil {
@@ -286,6 +302,11 @@ func (w *SessionWatch) ensureWatches(wanted func() map[string]uint32) {
 		w.blind = false
 		if !w.syncWatches(wanted()) {
 			return
+		}
+		select {
+		case <-w.stop:
+			return
+		default:
 		}
 	}
 }
