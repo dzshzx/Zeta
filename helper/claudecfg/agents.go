@@ -51,9 +51,6 @@ var (
 	agentNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 )
 
-// agentKeys 是这个工具的 Subagent 前言里 Zeta 改写的键。
-func (s *Store) agentKeys() []string { return s.spec.paths.agentKeys }
-
 // agentExt 是这个工具的 Subagent 文件扩展名（Codex 为 .toml，其余为 .md）。
 func (s *Store) agentExt() string {
 	if s.spec.paths.tomlAgents {
@@ -73,9 +70,7 @@ func (s *Store) Agents() []Subagent { return s.AgentsIn("") }
 // AgentsIn 列出 Subagent；若传入 cwd，则一并列出工作区下的项目级 Subagent（标为只读）。
 func (s *Store) AgentsIn(cwd string) []Subagent {
 	dir := s.agentsRoot()
-	known := s.agentKeys()
-	tomlFmt := s.spec.paths.tomlAgents
-	out := readAgentDir(dir, "", "user", false, tomlFmt, known)
+	out := s.readAgentDir(dir, "", "user", false)
 	if cwd != "" && s.spec.paths.workspaceRoot != nil && s.spec.paths.workspaceAgentsRel != "" {
 		wsRoot := s.spec.paths.workspaceRoot(cwd, s.Home())
 		if wsRoot != "" && wsRoot != s.Home() {
@@ -84,7 +79,7 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 				seen[a.Name] = true
 			}
 			rel := s.spec.paths.workspaceAgentsRel
-			for _, a := range readAgentDir(wsRoot+"/"+rel, rel+"/", "project", true, tomlFmt, known) {
+			for _, a := range s.readAgentDir(wsRoot+"/"+rel, rel+"/", "project", true) {
 				if !seen[a.Name] {
 					out = append(out, a)
 				}
@@ -108,23 +103,22 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 	return out
 }
 
-func readAgentDir(dir, filePrefix, scope string, readOnly, tomlFormat bool, known []string) []Subagent {
-	ext := ".md"
-	if tomlFormat {
-		ext = ".toml"
+func (s *Store) decodeAgent(file string, data []byte) Subagent {
+	paths := s.spec.paths
+	if paths.tomlAgents {
+		return parseTOMLAgent(file, data, paths.agentKeys)
 	}
+	return parseAgent(file, string(data), paths.agentKeys)
+}
+
+func (s *Store) readAgentDir(dir, filePrefix, scope string, readOnly bool) []Subagent {
 	out := []Subagent{}
-	for _, rel := range agentFilesExt(dir, "", 0, ext) {
+	for _, rel := range agentFilesExt(dir, "", 0, s.agentExt()) {
 		data, size, ok := readHead(dir+"/"+rel, MaxText+1)
 		if !ok || size > MaxText {
 			continue
 		}
-		var a Subagent
-		if tomlFormat {
-			a = parseTOMLAgent(filePrefix+rel, data, known)
-		} else {
-			a = parseAgent(filePrefix+rel, string(data), known)
-		}
+		a := s.decodeAgent(filePrefix+rel, data)
 		a.Scope = scope
 		a.ReadOnly = readOnly
 		a.SHA = sha256Hex(data)
@@ -247,17 +241,11 @@ func agentTargetFor(original, name, ext string) string {
 }
 
 // effortProblem：思考强度只能不写或是合法档位；文件里原来写的别的值没改动时照原样留着。
-func effortProblem(effort, originalText string, tool string) error {
-	if effort == "" || sessionproto.ValidAgentEffort(tool, effort) {
+func (s *Store) effortProblem(effort, originalText string) error {
+	if effort == "" || !s.spec.Caps().SubagentEffort || sessionproto.ValidAgentEffort(s.spec.Name(), effort) {
 		return nil
 	}
-	if tool == sessionproto.HarnessCodex {
-		if o, err := parseTOMLObject([]byte(originalText)); err == nil && nonBlank(o, "model_reasoning_effort") == effort {
-			return nil
-		}
-		return locales.Err("cfgAgentBadEffort", "value", effort)
-	}
-	if frontText, _, ok := splitFront(originalText); ok && parseFront(frontText).get("effort") == effort {
+	if s.decodeAgent("", []byte(originalText)).Effort == effort {
 		return nil
 	}
 	return locales.Err("cfgAgentBadEffort", "value", effort)
@@ -354,15 +342,11 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 			removeAfter = dir + "/" + original.File
 		}
 	}
-	known := s.agentKeys()
-	tomlFmt := s.spec.paths.tomlAgents
-	if slices.Contains(known, "effort") || slices.Contains(known, "model_reasoning_effort") {
-		if err := effortProblem(d.Effort, originalText, s.spec.Name()); err != nil {
-			return "", err
-		}
+	if err := s.effortProblem(d.Effort, originalText); err != nil {
+		return "", err
 	}
 	var payload []byte
-	if tomlFmt {
+	if s.spec.paths.tomlAgents {
 		var err error
 		payload, err = renderTOMLAgent(d, originalText)
 		if err != nil {

@@ -30,7 +30,6 @@ import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ListNotice
-import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -54,24 +53,13 @@ import com.dzshzx.zeta.ui.components.rememberJsonState
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import com.dzshzx.zeta.ui.settings.heldWhileLeaving
+import com.dzshzx.zeta.ui.settings.rememberDeviceModelChoices
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** 对支持指定具体模型的工具，复用设备设置的清单。 */
-@Composable
-private fun agentModels(backend: String, desc: HarnessDesc): List<HubModelChoice> {
-    if (!desc.caps.subagentDeviceModels) return emptyList()
-    val settings = LocalDeviceSettings.current
-    val usable = settings.usable(backend)
-    LaunchedEffect(settings, backend, desc.name, usable) {
-        if (usable) settings.ensureModelChoices(backend, desc.name)
-    }
-    return settings.modelChoices(backend, desc.name).agentModels
-}
 
 /** 编辑页上逐个勾选的常用工具（工具描述里标了 common 的）；别的（比如 MCP 工具 mcp__服务器__工具）写进“其他工具”。 */
 private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
@@ -105,7 +93,10 @@ internal fun ClaudeAgentsScreen(
 
     LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
     val desc = Harnesses.desc(harness)
-    val models = agentModels(backend, desc)
+    val models =
+        if (desc.caps.subagentDeviceModels)
+            rememberDeviceModelChoices(backend, desc.name).agentModels
+        else emptyList()
     fun modelLabel(value: String) =
         models.firstOrNull { it.value.equals(value, true) }?.label ?: desc.subagentModelLabel(value)
 
@@ -503,11 +494,15 @@ private fun AgentModelGroup(
             else Strings.setupAgentsModelFooter(),
     ) {
         item {
+            val lang = UiLanguage.current
+            val options =
+                remember(desc.subagentModels, models, lang) {
+                    desc.subagentModels.map { it.value to it.label } +
+                        models.map { it.value to it.label }
+                }
             OptionDropdown(
                 title = Strings.setupAgentsModel(),
-                baseOptions =
-                    desc.subagentModels.map { it.value to it.label } +
-                        models.map { it.value to it.label },
+                baseOptions = options,
                 value = model,
                 enabled = enabled,
                 onChange = onModelChange,

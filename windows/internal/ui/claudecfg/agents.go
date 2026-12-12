@@ -64,8 +64,8 @@ func (p *Page) agentToolList() []Option {
 	return out
 }
 
-func (p *Page) agentModelLabel(model string) string {
-	for _, m := range p.agentModelList() {
+func agentModelLabel(models []Option, model string) string {
+	for _, m := range models {
 		if strings.EqualFold(m.Value, model) {
 			return m.Label()
 		}
@@ -160,7 +160,9 @@ func (p *Page) agentsPage(c *ui.Context) {
 			}
 			if len(a.list) == 0 {
 				emptyRow(l, locales.ClaudecfgAgentsEmpty(), locales.ClaudecfgAgentsEmptyHint())
+				return
 			}
+			models := p.agentModelList()
 			for i := range a.list {
 				ag := a.list[i]
 				name := ag.Name
@@ -168,7 +170,7 @@ func (p *Page) agentsPage(c *ui.Context) {
 					name = ag.File
 				}
 				ui.Column(c.Key(ag.File)).Children(func() {
-					entry(l, ag.File, name, clipLine(ag.Description, 90), p.agentModelLabel(ag.Model), true, func() { p.openAgent(&ag) })
+					entry(l, ag.File, name, clipLine(ag.Description, 90), agentModelLabel(models, ag.Model), true, func() { p.openAgent(&ag) })
 				})
 			}
 		})
@@ -299,36 +301,34 @@ func (p *Page) agentModelSection(c *ui.Context) {
 	d := &p.agents.draft
 	saving := p.agents.saving
 	widget.Group(c, locales.ClaudecfgAgentModel(), locales.ClaudecfgAgentModelFooter(), func(l *widget.List) {
-		item(l, locales.ClaudecfgAgentModel(), "", func() {
-			// 模型别名不分大小写
-			agentChoice(c, "model", locales.ClaudecfgAgentModel(), p.agentModelList(), d.model, strings.EqualFold, saving, func(model string) {
-				if model != d.model && !slices.Contains(p.agentLevels(model), d.effort) {
-					d.effort = ""
-				}
-				d.model = model
-			})
+		models := p.agentModelList()
+		current := d.model
+		// 模型别名不分大小写，仅调整菜单选中项，保留草稿原值。
+		for _, m := range models {
+			if strings.EqualFold(m.Value, current) {
+				current = m.Value
+				break
+			}
+		}
+		agentChoice(l, "model", locales.ClaudecfgAgentModel(), models, current, saving, func(model string) {
+			if model != d.model && !slices.Contains(p.agentLevels(model), d.effort) {
+				d.effort = ""
+			}
+			d.model = model
 		})
-		if h := p.harness(); h.Caps.SubagentEffort {
-			item(l, locales.ClaudecfgAgentEffort(), "", func() {
-				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts(p.agentLevels(d.model)), d.effort, func(a, b string) bool { return a == b }, saving, func(v string) { d.effort = v })
-			})
+		if p.harness().Caps.SubagentEffort {
+			levels := agentEfforts(p.agentLevels(d.model))
+			agentChoice(l, "effort", locales.ClaudecfgAgentEffort(), levels, d.effort, saving, func(v string) { d.effort = v })
 		}
 	})
 }
 
-// agentChoice 是编辑页的一个下拉；value 不在 list 里时加在最后，显示原值。
-func agentChoice(c *ui.Context, key, name string, list []Option, value string, same func(a, b string) bool, disabled bool, set func(string)) {
-	values := []string{}
-	labels := []string{}
-	for _, m := range list {
-		values, labels = append(values, m.Value), append(labels, m.Label())
+func agentChoice(l *widget.List, key, name string, list []Option, value string, disabled bool, set func(string)) {
+	values, labels := make([]string, len(list)), make([]string, len(list))
+	for i, m := range list {
+		values[i], labels[i] = m.Value, m.Label()
 	}
-	selected := slices.IndexFunc(values, func(v string) bool { return same(v, value) })
-	if selected < 0 {
-		values, labels = append(values, value), append(labels, value)
-		selected = len(values) - 1
-	}
-	choice(c, key, name, labels, selected, disabled, func(i int) { set(values[i]) })
+	valueChoice(l, key, name, values, labels, value, disabled, set)
 }
 
 func (p *Page) agentToolsSection(c *ui.Context) {

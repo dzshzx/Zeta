@@ -66,10 +66,11 @@ func TestAgentModelsFollowDeviceCatalog(t *testing.T) {
 		t.Fatalf("子代理模型选项：%q", got)
 	}
 	f.page.SetModelChoices([]Model{{Value: "relay-id", Label: "Relay"}}, ModelSourceRelay, false)
-	if got := f.page.agentModelList(); len(got) != 2 || got[1].Value != "relay-id" || f.page.agentModelLabel("relay-id") != "Relay" {
-		t.Fatalf("切换中转后子代理应只列出当前中转的模型：%q", labels(got))
+	models := f.page.agentModelList()
+	if len(models) != 2 || models[1].Value != "relay-id" || agentModelLabel(models, "relay-id") != "Relay" {
+		t.Fatalf("切换中转后子代理应只列出当前中转的模型：%q", labels(models))
 	}
-	if got := f.page.agentModelLabel("gpt-6.2-sol"); got != "gpt-6.2-sol" {
+	if got := agentModelLabel(models, "gpt-6.2-sol"); got != "gpt-6.2-sol" {
 		t.Fatalf("目录外的模型应保留原值，得到 %q", got)
 	}
 }
