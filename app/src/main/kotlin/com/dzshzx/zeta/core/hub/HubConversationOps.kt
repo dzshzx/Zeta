@@ -71,6 +71,8 @@ internal constructor(
     private val pendingOpenIds = IdentityHashMap<Conversation, Long>()
     private val pendingOpenFutures = IdentityHashMap<Conversation, CompletableFuture<Unit>>()
     private val convWriteLanes = IdentityHashMap<Conversation, HubBridgeRuntime.SerialLane>()
+    // 各对话还没送到中枢的消息条数
+    private val pendingSends = IdentityHashMap<Conversation, Int>()
     private var nextOpenSeq: Long = 0L
 
     // 等在途打开的上限；测试里调小以便确定性地复现超时
@@ -357,7 +359,7 @@ internal constructor(
     ) {
         val params = HubConvParams.sendParams(text, images, files, attachmentCount)
         val unavailable = { runtime.main.post { onFailed(Strings.coreConvHostLost()) } }
-        submitConvWrite(conversation, onUnavailable = unavailable) { client ->
+        submitSend(conversation, onUnavailable = unavailable) { client ->
             runCatching {
                 val reply =
                     client.call("chat.send", params.onConv(chatTarget(client, conversation)))
@@ -376,6 +378,35 @@ internal constructor(
         }
     }
 
+    /** 在写通道上送一条消息，送到（或送不出去）之前记在 [pendingSends] 里，供 [interrupt] 判断。 */
+    private fun submitSend(
+        conversation: Conversation,
+        awaitControl: Boolean = false,
+        onUnavailable: () -> Unit,
+        block: (HubTransport) -> Unit,
+    ) {
+        synchronized(mapLock) {
+            pendingSends[conversation] = (pendingSends[conversation] ?: 0) + 1
+        }
+        val settled = {
+            synchronized(mapLock) {
+                val left = (pendingSends[conversation] ?: 0) - 1
+                if (left > 0) pendingSends[conversation] = left else pendingSends -= conversation
+            }
+        }
+        val unavailable = {
+            settled()
+            onUnavailable()
+        }
+        submitConvWrite(conversation, awaitControl, unavailable) { client ->
+            try {
+                block(client)
+            } finally {
+                settled()
+            }
+        }
+    }
+
     fun openBackgroundAndSend(
         conversation: Conversation,
         spec: HubBackgroundSendSpec,
@@ -383,7 +414,7 @@ internal constructor(
     ) {
         val baseRev = conversation.stateRevision
         val unavailable = { runtime.main.post { onDone(null, Strings.coreConvHostLost()) } }
-        submitConvWrite(conversation, awaitControl = true, onUnavailable = unavailable) { client ->
+        submitSend(conversation, awaitControl = true, onUnavailable = unavailable) { client ->
             runCatching { openBackgroundFor(client, conversation, spec, baseRev) }
                 .onSuccess { info ->
                     val err = if (info == null) Strings.coreConvCantOpen() else null
@@ -460,10 +491,11 @@ internal constructor(
     fun prepare(conversation: Conversation) = submitChatRpc(conversation, "chat.prepare")
 
     /**
-     * 停止。走紧急通道，进行中的回答马上停；[sendInFlight]（这个对话有消息还在往中枢送）时在写通道上、那条消息之后再停一次：
+     * 停止。走紧急通道，进行中的回答马上停；这个对话有消息还在往中枢送时，在写通道上、那条消息之后再停一次：
      * 紧急的那次可能先到，核心看到的是还没有这一轮、没有可停的，那条消息随后照样开始一轮。
      */
-    fun interrupt(conversation: Conversation, sendInFlight: Boolean = false) {
+    fun interrupt(conversation: Conversation) {
+        val sendInFlight = synchronized(mapLock) { conversation in pendingSends }
         submitUrgentOnConv(conversation) { client, convId ->
             client.call("interrupt", JsonObject(emptyMap()).onConv(convId))
         }

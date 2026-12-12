@@ -32,6 +32,7 @@ var (
 type pendingRewind struct {
 	done   func()
 	failed func(reason locales.Msg)
+	stop   bool // 等着的时候点了停止
 }
 
 // canRewind：现在能编辑、重新生成、删除一轮、还原代码或分支。这一轮已经结束，也没有别的事在等。
@@ -217,6 +218,9 @@ func (c *Conversation) finishRewind(pending *pendingRewind, reason locales.Msg) 
 	c.rewind = nil
 	if reason.Key == "" {
 		pending.done()
+		if pending.stop {
+			c.interrupt()
+		}
 	} else {
 		pending.failed(reason)
 	}

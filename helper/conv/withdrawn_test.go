@@ -66,6 +66,31 @@ func TestInterruptBeforeTheTurnStartsWithdrawsQueued(t *testing.T) {
 	}
 }
 
+// 后面还有一条等这一轮做完才发的（没交出去）：停止时三条按发送的先后一并放回，不另起一轮；Claude Code 先撤哪条都一样。
+func TestInterruptBeforeTheTurnStartsRecallsHeld(t *testing.T) {
+	for _, order := range [][2]int{{0, 1}, {1, 0}} {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三", "busy_mode": "after_turn"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.settle(c)
+		users := l.lines("user")
+		if len(users) != 2 {
+			t.Fatalf("第三条要扣着，交出去了 %d 条", len(users))
+		}
+		h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
+		for _, i := range order {
+			h.feed(c, l, lifecycle(users[i]["uuid"].(string), "cancelled"))
+		}
+		recalled, _ := h.state(1, "recalled").(map[string]any)
+		if recalled["text"] != "一\n二\n三" || h.state(1, "busy") != false || len(l.lines("user")) != 2 {
+			t.Fatalf("先撤 %v：撤回的 %v，busy %v，交出去 %d 条", order, recalled, h.state(1, "busy"), len(l.lines("user")))
+		}
+	}
+}
+
 // 已经开始的一轮被打断后，收尾的 cancelled 在 result 之后到：消息留在列表里，不放回输入框。
 func TestCancelledAfterTheTurnStartedKeepsTheMessage(t *testing.T) {
 	h := newHarness(t)
