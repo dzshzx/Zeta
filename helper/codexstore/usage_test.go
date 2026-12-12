@@ -2,6 +2,7 @@ package codexstore
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -246,5 +247,24 @@ func TestReadRolloutUsageDedupForkReplayTiersAutoReviewAndRateLimits(t *testing.
 	if !evG.IsAutoReview || evG.Agent != "guardian" || evG.Model != "codex-auto-review" ||
 		!evG.AccountScoped || evG.CreatorAccountID != "acct-1" || evG.RootSessionID != parentID || evG.ApprovalPolicy != "never" {
 		t.Fatalf("unexpected guardian event: %+v", evG)
+	}
+}
+
+// 会话设置是完整的一份：里面没有 service_tier 就是切回了标准，之后的请求不再按上一档的倍率计。
+func TestReadRolloutUsageTierClearedBySettings(t *testing.T) {
+	p := filepath.Join(Dir(t.TempDir()), "sessions", "2026", "12", "06", "rollout-2026-12-06T08-00-00-"+testSID1+".jsonl.zst")
+	tokens := func(total int) string {
+		return fmt.Sprintf(`{"timestamp":"2026-12-06T08:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":%d,"total_tokens":%d},"last_token_usage":{"input_tokens":100,"total_tokens":100}}}}`, total, total)
+	}
+	writeZst(t, p, strings.Join([]string{
+		`{"timestamp":"2026-12-06T08:00:00Z","type":"session_meta","payload":{"id":"` + testSID1 + `","session_id":"` + testSID1 + `","thread_source":"user"}}`,
+		`{"timestamp":"2026-12-06T08:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol","service_tier":"ultrafast"}}}`,
+		tokens(100),
+		`{"timestamp":"2026-12-06T08:00:06Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol"}}}`,
+		tokens(200),
+	}, "\n")+"\n")
+	res, err := ReadRolloutUsage(p, RolloutUsageState{})
+	if err != nil || len(res.Events) != 2 || res.Events[0].Tier != "ultrafast" || res.Events[1].Tier != "standard" {
+		t.Fatalf("速度档：%+v（%v）", res.Events, err)
 	}
 }

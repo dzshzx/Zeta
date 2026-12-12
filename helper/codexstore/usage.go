@@ -488,10 +488,13 @@ func applyUsageThreadSettings(payload map[string]any, state *RolloutUsageState) 
 	}{
 		{"model", &state.Model},
 		{"reasoning_effort", &state.Effort},
-		{"service_tier", &state.ServiceTier},
 		{"approval_policy", &state.ApprovalPolicy},
 		{"approvals_reviewer", &state.ApprovalsReviewer},
 	}); err != nil {
+		return err
+	}
+	// 这里是完整的设置，没有 service_tier 就是标准，不沿用之前的
+	if state.ServiceTier, err = optStr(ts, "service_tier"); err != nil {
 		return err
 	}
 	if state.ModelProvider == "" {
