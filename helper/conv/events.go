@@ -551,6 +551,8 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 	// 交回去只进上下文的 ! 命令那一行也有一个 init（带它的 uuid），它不算一轮
 	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
 		c.startTurn()
+		// 自己那一轮的 init 在 started 之后，starting 已经清了；还在就是别的一轮
+		c.startingBehind = c.starting != nil && !slices.Contains(lf.UserMessageUUIDs, c.starting.sendUUID())
 	}
 	c.changed()
 }
@@ -605,7 +607,11 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 	if c.shellCommands[id] {
 		if lf.State == "completed" || lf.State == "cancelled" {
 			delete(c.shellCommands, id)
-			c.finishShell()
+			if c.interruptRequested && len(c.queued) > 0 {
+				c.endWithdrawn(false)
+			} else {
+				c.finishShell()
+			}
 			return true
 		}
 		return false
@@ -644,7 +650,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 			c.recalled = merge(c.recalled, m)
 		}
 		c.clearSteeringIfDone(m.uuid)
-		c.endWithdrawn()
+		c.endWithdrawn(false)
 		c.changed()
 	}
 	return false
@@ -655,25 +661,32 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 func (c *Conversation) withdrawStarting() {
 	m := c.starting
 	c.starting = nil
-	c.r.Remove(m.item)
-	c.unopened = slices.DeleteFunc(c.unopened, func(u *outgoing) bool { return u == m })
-	later := c.recalled // 排在后面的可能先撤回了，这条发得早，放在它们前面
-	c.recalled = nil
-	c.recallOrRequeueOutgoing(m, false)
-	if later != nil {
-		c.recalled = merge(c.recalled, later)
+	if m.item != nil { // 一键压缩不在列表里，也不放回输入框
+		c.r.Remove(m.item)
+		c.unopened = slices.DeleteFunc(c.unopened, func(u *outgoing) bool { return u == m })
+		later := c.recalled // 排在后面的可能先撤回了，这条发得早，放在它们前面
+		c.recalled = nil
+		c.recallOrRequeueOutgoing(m, false)
+		if later != nil {
+			c.recalled = merge(c.recalled, later)
+		}
 	}
+	if c.startingBehind {
+		return // 在跑的是 Claude Code 自己起的一轮，等它的 result
+	}
+	c.status = locales.Msg{}
 	c.turnActive = false
-	c.endWithdrawn()
+	c.endWithdrawn(true)
 }
 
 // endWithdrawn：一轮没有开始就撤回了，不会有 result，收尾在这里做。已交出去的还在排队时等它自己的 started 或 cancelled；
-// 只剩暂扣的时，停止就一并放回输入框、按停止结束，插话就接着发。
-func (c *Conversation) endWithdrawn() {
+// 只剩暂扣的时，停止就一并放回输入框、按停止结束，插话就接着发。turn：撤回的是开一轮的那条（客户端已经收到这一轮开始），
+// 为假且没点停止时只是撤掉了排队的，不说「已停止」。
+func (c *Conversation) endWithdrawn(turn bool) {
 	if c.turnActive || len(c.shellCommands) > 0 || !c.busy || slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.delivered }) {
 		return
 	}
-	if len(c.queued) > 0 && (!c.interruptRequested || c.steeringUUID != "") {
+	if !turn && !c.interruptRequested || len(c.queued) > 0 && (!c.interruptRequested || c.steeringUUID != "") {
 		c.finishShell()
 		return
 	}
@@ -772,7 +785,10 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	if !lf.EndsTurn(notes) {
 		return false
 	}
-	c.starting = nil
+	if !c.startingBehind {
+		c.starting = nil
+	}
+	c.startingBehind = false
 	c.dropMainPrompts()
 	c.r.FinishTurnAt(false, c.deps.now())
 	failed := e.IsError || e.Subtype != "success"

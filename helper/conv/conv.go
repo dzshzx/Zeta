@@ -96,6 +96,7 @@ type Conversation struct {
 	contextNotes       map[string]bool // 交回去只进上下文的 ! 命令那一行（shouldQuery 为假的用户消息的 uuid）：它不算一轮
 	unsent             []*outgoing     // 交给了新起的进程、还没见它有任何输出的消息
 	starting           *outgoing       // 开一轮的那条，已交给进程、还没报 started；这时被撤回就没有 result，见 withdrawStarting
+	startingBehind     bool            // starting 交出去时 Claude Code 已自己起了别的一轮，starting 排在它后面
 	unopened           []*outgoing     // 新对话拿到会话号前已离开 queued 的在途消息；建会话失败或进程提前退出时按序放回输入框
 	hookSeen           map[string]bool // 这个会话的记录里已有的 hook 附加上下文（HookContextKey），见 hookcontext.go
 	prompts            []*prompt.Prompt

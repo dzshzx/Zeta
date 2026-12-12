@@ -260,7 +260,7 @@ func (c *Conversation) transmit(p *process, m *outgoing) {
 	}
 	c.unsent = append(c.unsent, m)
 	if m.item != nil {
-		c.starting = m
+		c.starting, c.startingBehind = m, false
 	}
 	if c.session == "" && m.item != nil {
 		c.unopened = append(c.unopened, m)
@@ -437,7 +437,7 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 		if len(c.queued) == 0 {
 			c.steeringUUID = ""
 		}
-		c.endWithdrawn()
+		c.endWithdrawn(false)
 		c.changed()
 		return
 	}
@@ -781,7 +781,9 @@ func (c *Conversation) compact(client int) error {
 	c.interruptRequested = false
 	c.status = locales.M("statusCompacting")
 	c.startTurn()
-	p.link.Send(userLine(newUUID(), []map[string]string{{"type": "text", "text": "/compact"}}))
+	m := &outgoing{uuid: newUUID(), text: "/compact"}
+	c.starting, c.startingBehind = m, false
+	p.link.Send(userLine(m.uuid, []map[string]string{{"type": "text", "text": m.text}}))
 	c.changed()
 	return nil
 }
