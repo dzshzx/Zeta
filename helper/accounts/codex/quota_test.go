@@ -361,6 +361,8 @@ func TestFormatPlanType(t *testing.T) {
 		"promax":      "ChatGPT Pro 500",
 		"team":        "ChatGPT Business",
 		"business":    "ChatGPT Enterprise",
+		"finserv":     "ChatGPT Enterprise",
+		"sci_plus":    "ChatGPT Academic Researchers Plus",
 		"future_plan": "future_plan",
 		"":            "",
 	} {
