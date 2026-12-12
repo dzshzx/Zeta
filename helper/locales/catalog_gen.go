@@ -4852,13 +4852,27 @@ func (msgs Messages) CfgAgentNoDescription(tool string) string {
 	return Catalog.Format(msgs.locale, "cfgAgentNoDescription", map[string]any{"tool": tool})
 }
 
-// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话"
+// CfgAgentNoPrompt says "请填写系统提示词，否则 Codex 无法加载这个子代理。"
+// in the language the app shows.
+//
+// 保存 Codex 子代理时缺少必填的 developer_instructions。
+func CfgAgentNoPrompt() string { return In(i18n.Locale()).CfgAgentNoPrompt() }
+
+// CfgAgentNoPrompt says "请填写系统提示词，否则 Codex 无法加载这个子代理。"
+// in the language of msgs.
+//
+// 保存 Codex 子代理时缺少必填的 developer_instructions。
+func (msgs Messages) CfgAgentNoPrompt() string {
+	return Catalog.Format(msgs.locale, "cfgAgentNoPrompt", nil)
+}
+
+// CfgAgentBadEffort says "思考强度「{value}」无效。请选择可用档位，或留空跟随对话。"
 // in the language the app shows.
 //
 // Subagent 页出错：effort 不是认得的档位。
 func CfgAgentBadEffort(value string) string { return In(i18n.Locale()).CfgAgentBadEffort(value) }
 
-// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话"
+// CfgAgentBadEffort says "思考强度「{value}」无效。请选择可用档位，或留空跟随对话。"
 // in the language of msgs.
 //
 // Subagent 页出错：effort 不是认得的档位。

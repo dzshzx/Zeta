@@ -265,6 +265,9 @@ func effortProblem(effort, originalText string, tool string) error {
 
 // renderTOMLAgent 按草稿更新 Codex 的 .toml 子代理定义，保留原文件中的未知键（如 sandbox_mode）。
 func renderTOMLAgent(d SubagentDraft, original string) ([]byte, error) {
+	if strings.TrimSpace(d.Prompt) == "" {
+		return nil, locales.Err("cfgAgentNoPrompt")
+	}
 	o, err := parseTOMLObject([]byte(original))
 	if err != nil {
 		o = newObject()
@@ -273,7 +276,7 @@ func renderTOMLAgent(d SubagentDraft, original string) ([]byte, error) {
 	o.set("description", strings.TrimSpace(d.Description))
 	setOrDelete(o, "model", optional(strings.TrimSpace(d.Model)))
 	setOrDelete(o, "model_reasoning_effort", optional(strings.TrimSpace(d.Effort)))
-	setOrDelete(o, "developer_instructions", optional(strings.Trim(d.Prompt, "\n")))
+	o.set("developer_instructions", strings.Trim(d.Prompt, "\n"))
 	return renderTOML(o)
 }
 

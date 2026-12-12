@@ -2241,7 +2241,14 @@ object CoreStrings {
     fun cfgAgentNoDescription(tool: String): String = catalog.say("cfgAgentNoDescription", mapOf("tool" to tool))
 
     /**
-     * 「思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话」
+     * 「请填写系统提示词，否则 Codex 无法加载这个子代理。」
+     *
+     * 保存 Codex 子代理时缺少必填的 developer_instructions。
+     */
+    fun cfgAgentNoPrompt(): String = catalog.say("cfgAgentNoPrompt")
+
+    /**
+     * 「思考强度「{value}」无效。请选择可用档位，或留空跟随对话。」
      *
      * Subagent 页出错：effort 不是认得的档位。
      */
