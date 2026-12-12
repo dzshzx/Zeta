@@ -176,22 +176,19 @@ func TestStateActiveBackgroundCountDeduplicated(t *testing.T) {
 	}
 }
 
-func TestStateCoveredTaskIDsAndExtraTasks(t *testing.T) {
-	// 两者均空时 CoveredTaskIDs 返回 nil，ExtraTasks 直接返回原切片。
+func TestStateExtraTasks(t *testing.T) {
+	// 两者均空时直接返回原切片。
 	plain := State{
 		Tasks: []tasks.Task{
 			{ID: "sh-1", Kind: tasks.KindCommand},
 			{ID: "ag-1", Kind: tasks.KindAgent},
 		},
 	}
-	if got := plain.CoveredTaskIDs(); got != nil {
-		t.Fatalf("无执行树和协同成员时 CoveredTaskIDs 应为 nil：%v", got)
-	}
 	if got := plain.ExtraTasks(); len(got) != 2 || &got[0] != &plain.Tasks[0] {
 		t.Fatalf("无覆盖时 ExtraTasks 应直接返回原切片：got=%+v", got)
 	}
 
-	// 覆盖集合同时包含 AgentTree.Roots 与 Swarm.Members，按 ID 或 ToolUseID 过滤并保持顺序。
+	// 执行树的根和协同成员都算，按 ID 或 ToolUseID 过滤并保持顺序。
 	mixed := State{
 		Tasks: []tasks.Task{
 			{ID: "sh-1", Kind: tasks.KindCommand},
@@ -205,10 +202,6 @@ func TestStateCoveredTaskIDsAndExtraTasks(t *testing.T) {
 		Swarm: &coreapi.SwarmState{
 			Members: []coreapi.SwarmMember{{Name: "w1", ConversationID: "sw-1"}, {Name: "empty"}},
 		},
-	}
-	covered := mixed.CoveredTaskIDs()
-	if len(covered) != 2 || !covered["dc-1"] || !covered["sw-1"] {
-		t.Fatalf("CoveredTaskIDs 不对：%v", covered)
 	}
 	extra := mixed.ExtraTasks()
 	if len(extra) != 2 || extra[0].ID != "sh-1" || extra[1].ID != "sh-2" {
@@ -611,7 +604,7 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 
 func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
 	// 1. 先用过 /boost，再发起普通子代理，且 /boost 阶段下还有第 3 层孙子节点：
-	//    - 普通子代理不在 Pipelines 中但经 UnpipelinedNodes 保留，且因更新而排在前面（UnpipelinedFirst=true）；
+	//    - 普通子代理不在 Pipelines 中但经 PartitionUnpipelined 保留，且因更新而排在前面（UnpipelinedFirst=true）；
 	//    - 顶栏模式回退为 tree，不黏滞在旧 /boost；
 	//    - /boost 阶段下的孙子节点展开跟在对应阶段之后；
 	//    - 父节点被 kill 前已正常完成的子节点不标为 Terminated。
@@ -630,7 +623,7 @@ func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
 	if !board.UnpipelinedFirst() {
 		t.Fatal("新发起的普通子代理应排在旧 /boost 流水线之前")
 	}
-	extra := board.UnpipelinedNodes()
+	extra, _ := board.PartitionUnpipelined()
 	if len(extra) != 1 || extra[0].ID != "gen-1" {
 		t.Fatalf("未归入流水线的普通子代理丢失：%+v", extra)
 	}
