@@ -26,7 +26,7 @@ class SessionList(
     private val deviceSettings: DeviceSettingsStore,
     private val currentSessionId: () -> String? = { null },
     private val onStartNew: () -> Unit = {},
-    private val onCloseSessions: (Set<String>) -> Unit = {},
+    private val onCloseSessions: (Set<SessionRef>) -> Unit = {},
 ) {
     private val main = MainHandler()
 
@@ -459,15 +459,15 @@ class SessionList(
 
     /** 删除会话：开着的对话与置顶标记马上收掉，草稿待中枢确认删除后由中枢清理并回推。 */
     fun delete(summaries: List<SessionSummary>) {
-        val ids = summaries.mapTo(HashSet()) { it.id }
-        if (ids.isEmpty()) return
-        onCloseSessions(ids)
+        val refs = summaries.mapTo(linkedSetOf()) { SessionRef(it.backend, it.id) }
+        if (refs.isEmpty()) return
+        onCloseSessions(refs)
         val pinKeys = summaries.mapTo(HashSet()) { it.pinKey }
         summaries.forEach { freshTitles.remove(SessionRef(it.backend, it.id)) }
         sessions = sessions.filterNot { it.pinKey in pinKeys }
         hubPinnedKeys = hubPinnedKeys - pinKeys
         if (searching) searchResults = searchResults.filterNot { it.pinKey in pinKeys }
-        sessionOps?.delete(summaries.map { SessionRef(it.backend, it.id) })
+        sessionOps?.delete(refs.toList())
     }
 
     /** 结束进行中的会话（经中枢单次 `end` RPC 转发，需要确认时经 [onConfirm] 交回确认文案）。 */

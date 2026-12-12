@@ -495,10 +495,12 @@ internal constructor(
         }
     }
 
-    fun closeSessions(ids: Set<String>) {
-        if (current.sessionId in ids) replaceCurrent(blank(), end = true)
-        parked.filter { it.openKey in ids }.forEach(::closeParked)
-        phoneRegistry.prune(ids)
+    fun closeSessions(refs: Set<SessionRef>) {
+        fun matches(c: Conversation) = SessionRef(c.backend, c.openKey) in refs
+        if (matches(current)) replaceCurrent(blank(), end = true)
+        parked.filter(::matches).forEach(::closeParked)
+        val kept = liveConversations.mapTo(hashSetOf()) { it.openKey }
+        phoneRegistry.prune(refs.mapTo(hashSetOf()) { it.id } - kept)
     }
 
     private fun closeParked(conversation: Conversation) {

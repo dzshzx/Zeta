@@ -165,6 +165,8 @@ class SessionListTest {
         list.replacePinnedKeys(setOf("a", "b"))
         conversations.open(list.sessions.first())
         val opened = conversations.current
+        list.delete(list.sessions.first().copy(backend = "other"))
+        assertTrue(opened === conversations.current)
         list.delete(list.sessions.first())
         assertEquals(listOf("b"), list.sessions.map { it.id })
         assertEquals(setOf("b"), list.pinnedKeys)
