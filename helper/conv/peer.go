@@ -582,7 +582,6 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, body string, b
 	out := c.stagePeer(from, body, busyMode)
 	switch {
 	case !wasBusy:
-		out.delivered = true
 		c.deliver(p, out)
 	case busyMode == sessionproto.BusySendInterrupt:
 		if !c.forkPending() {
@@ -590,7 +589,6 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, body string, b
 		}
 	case busyMode == sessionproto.BusySendAfterStep:
 		if !c.forkPending() && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out) {
-			out.delivered = true
 			c.deliver(p, out)
 			c.changed()
 		}

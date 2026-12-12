@@ -132,7 +132,9 @@ func (c *Conversation) receive(p *process, line []byte) {
 		return
 	}
 	// 进程有了输出：交给它的消息已经送到了
-	c.unsent = nil
+	if m := c.pendingStart(); m != nil && m.phase == handed {
+		m.phase = awaitingStart
+	}
 	now := c.deps.now()
 	if c.usage.Observe(line) {
 		c.changed()
@@ -551,8 +553,10 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 	// 交回去只进上下文的 ! 命令那一行也有一个 init（带它的 uuid），它不算一轮
 	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
 		c.startTurn()
-		// 自己那一轮的 init 在 started 之后，starting 已经清了；还在就是别的一轮
-		c.startingBehind = c.starting != nil && !slices.Contains(lf.UserMessageUUIDs, c.starting.sendUUID())
+		// 自己那一轮的 init 在 started 之后，仍在等开始回执的消息排在这一轮后面。
+		if m := c.pendingStart(); m != nil && !slices.Contains(lf.UserMessageUUIDs, m.sendUUID()) {
+			m.phase = behindTurn
+		}
 	}
 	c.changed()
 }
@@ -601,6 +605,7 @@ func hasImageRef(m *transcript.Message) bool {
 // handleLifecycle：排队的消息开始处理（并进当前一轮或另起一轮）或被撤回；返回聊天列表有没有变。
 func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 	id := lf.CommandUUID
+	pending := c.pendingStart()
 	if id == "" || c.contextNotes[id] {
 		return false
 	}
@@ -619,8 +624,8 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 	switch {
 	case lf.StartsTurn(false):
 		c.startTurn()
-		if c.starting != nil && c.starting.matchesStartUUID(id) {
-			c.starting = nil
+		if pending != nil && pending.matchesStartUUID(id) {
+			c.markStarted(pending)
 		}
 		i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.matchesStartUUID(id) })
 		if i < 0 {
@@ -628,15 +633,15 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		}
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
-		delete(c.recalling, id)
 		c.clearSteeringIfDone(m.uuid)
 		m.item = c.addUserItem(m)
 		if c.session == "" {
-			c.unopened = append(c.unopened, m)
+			m.phase = started
+			c.inFlight = append(c.inFlight, m)
 		}
 		return true
-	case lf.State == "cancelled" && c.starting != nil && c.starting.sendUUID() == id:
-		c.withdrawStarting()
+	case lf.State == "cancelled" && pending != nil && pending.sendUUID() == id:
+		c.withdrawStarting(pending)
 		return true
 	case lf.State == "cancelled":
 		i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.sendUUID() == id })
@@ -645,8 +650,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		}
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
-		if c.recalling[id] {
-			delete(c.recalling, id)
+		if m.phase == recalling {
 			c.recalled = merge(c.recalled, m)
 		}
 		c.clearSteeringIfDone(m.uuid)
@@ -658,12 +662,10 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 
 // withdrawStarting：开一轮的那条还没开始就被撤回了（停止和它一起被 Claude Code 读到）。这一轮不会有 result，
 // 消息移出列表放回输入框，后面排着的也处理完就结束。
-func (c *Conversation) withdrawStarting() {
-	m := c.starting
-	c.starting = nil
+func (c *Conversation) withdrawStarting(m *outgoing) {
+	c.inFlight = slices.DeleteFunc(c.inFlight, func(u *outgoing) bool { return u == m })
 	if m.item != nil { // 一键压缩不在列表里，也不放回输入框
 		c.r.Remove(m.item)
-		c.unopened = slices.DeleteFunc(c.unopened, func(u *outgoing) bool { return u == m })
 		later := c.recalled // 排在后面的可能先撤回了，这条发得早，放在它们前面
 		c.recalled = nil
 		c.recallOrRequeueOutgoing(m, false)
@@ -671,7 +673,7 @@ func (c *Conversation) withdrawStarting() {
 			c.recalled = merge(c.recalled, later)
 		}
 	}
-	if c.startingBehind {
+	if m.phase == behindTurn {
 		return // 在跑的是 Claude Code 自己起的一轮，等它的 result
 	}
 	c.status = locales.Msg{}
@@ -683,7 +685,7 @@ func (c *Conversation) withdrawStarting() {
 // 只剩暂扣的时，停止就一并放回输入框、按停止结束，插话就接着发。turn：撤回的是开一轮的那条（客户端已经收到这一轮开始），
 // 为假且没点停止时只是撤掉了排队的，不说「已停止」。
 func (c *Conversation) endWithdrawn(turn bool) {
-	if c.turnActive || len(c.shellCommands) > 0 || !c.busy || slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.delivered }) {
+	if c.turnActive || len(c.shellCommands) > 0 || !c.busy || slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.phase != held }) {
 		return
 	}
 	if !turn && !c.interruptRequested || len(c.queued) > 0 && (!c.interruptRequested || c.steeringUUID != "") {
@@ -756,7 +758,7 @@ func (c *Conversation) finishShell() {
 		return
 	}
 	if len(c.queued) > 0 {
-		if !c.queued[0].delivered {
+		if c.queued[0].phase == held {
 			if c.interruptRequested && c.steeringUUID != "" {
 				c.r.AddNoticeMsg(locales.M("noticeSteered"), false)
 			}
@@ -785,10 +787,13 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	if !lf.EndsTurn(notes) {
 		return false
 	}
-	if !c.startingBehind {
-		c.starting = nil
+	if m := c.pendingStart(); m != nil {
+		if m.phase == behindTurn {
+			m.phase = awaitingStart
+		} else {
+			c.markStarted(m)
+		}
 	}
-	c.startingBehind = false
 	c.dropMainPrompts()
 	c.r.FinishTurnAt(false, c.deps.now())
 	failed := e.IsError || e.Subtype != "success"
@@ -815,7 +820,6 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 			c.recallOrRequeueOutgoing(m, false)
 		}
 		c.queued = nil
-		clear(c.recalling)
 	}
 	if e.ForkMessageID != "" && (!failed || stopped) {
 		c.setLastUserForkAnchor(e.ForkMessageID)
@@ -830,7 +834,7 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 		default:
 			c.endTurn(outcomeDone)
 		}
-	} else if !c.queued[0].delivered {
+	} else if c.queued[0].phase == held {
 		c.startNextQueuedTurn()
 	}
 	c.swarm.refresh()
@@ -850,11 +854,11 @@ func (c *Conversation) setLastUserForkAnchor(anchor string) {
 
 // consumeUnopened 在新对话尚无会话号就结束一轮时弹出队头在途消息；仅失败时从列表移除气泡并放回输入框。
 func (c *Conversation) consumeUnopened(recall bool) {
-	if c.session != "" || len(c.unopened) == 0 {
+	if c.session != "" || len(c.inFlight) == 0 || c.inFlight[0].phase != started {
 		return
 	}
-	m := c.unopened[0]
-	c.unopened = c.unopened[1:]
+	m := c.inFlight[0]
+	c.inFlight = c.inFlight[1:]
 	if !recall {
 		return
 	}
@@ -866,17 +870,17 @@ func (c *Conversation) consumeUnopened(recall bool) {
 
 // recallAllUnopened 在新对话尚未拿到会话号、进程提前退出时，把全部在途消息按发送顺序移出列表并放回输入框。
 func (c *Conversation) recallAllUnopened() {
-	if c.session != "" || len(c.unopened) == 0 {
-		c.unopened = nil
+	if c.session != "" || len(c.inFlight) == 0 {
+		c.inFlight = nil
 		return
 	}
-	for _, m := range c.unopened {
+	for _, m := range c.inFlight {
 		if m.item != nil {
 			c.r.Remove(m.item)
+			c.recallOrRequeueOutgoing(m, true)
 		}
-		c.recalled = merge(c.recalled, m)
 	}
-	c.unopened = nil
+	c.inFlight = nil
 }
 
 // addFailure 加一轮出错结束时的提示：result 的文字，没有就把 errors 连起来（都是 Claude Code 的原文），都没有就报 subtype。
@@ -1102,7 +1106,7 @@ func (c *Conversation) setSession(id string) {
 		c.allowPeerAlways = false
 		c.deps.Store.PeerLedger.ClearAlwaysDeliver(before)
 	}
-	c.unopened = nil
+	c.inFlight = slices.DeleteFunc(c.inFlight, func(m *outgoing) bool { return m.phase == started })
 	if c.effort != "" {
 		c.saveSessionEffort()
 	}

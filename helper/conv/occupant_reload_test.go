@@ -192,3 +192,18 @@ func (h *harness) lastTurnPhase(client int) string {
 	phase, _ := turns[len(turns)-1]["phase"].(string)
 	return phase
 }
+
+func TestHeldElsewhereReturnsEachMessageOnce(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	for _, text := range []string{"一", "二"} {
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": text})
+	}
+	c, l := h.conv(1, "a"), h.link(0)
+	h.settle(c)
+	l.emit(host.Exit{Reason: host.ReasonHeldElsewhere})
+	waitFor(t, "等待会话被占用", func() bool { return h.state(1, "blocked") == true })
+	if got, _ := h.state(1, "recalled").(map[string]any); got["text"] != "一\n二" {
+		t.Fatal(got)
+	}
+}

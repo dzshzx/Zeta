@@ -51,7 +51,7 @@ type outgoing struct {
 	files          []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
 	item           *transcript.Item
 	waitMode       sessionproto.BusySendMode
-	delivered      bool // 是否已写入进程 stdin
+	phase          messagePhase
 }
 
 func (m *outgoing) sendUUID() string {
@@ -155,4 +155,42 @@ func newUUID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// 消息只在 queued 或 inFlight 中出现一次。已开始的消息拿到会话号后不再需要跟踪。
+type messagePhase uint8
+
+const (
+	held          messagePhase = iota // 扣在核心
+	handed                            // 已交给进程，还没见到输出
+	awaitingStart                     // 已有输出，等待 started
+	behindTurn                        // 排在工具自行发起的一轮之后
+	started                           // 已经开始，cancelled 不再撤回它
+	recalling                         // 已要求撤回到输入框
+	discarding                        // 已要求删除
+)
+
+func (c *Conversation) pendingStart() *outgoing {
+	for _, m := range c.inFlight {
+		switch m.phase {
+		case handed, awaitingStart, behindTurn:
+			return m
+		}
+	}
+	return nil
+}
+
+func (c *Conversation) markStarted(m *outgoing) {
+	m.phase = started
+	if c.session != "" || m.item == nil {
+		c.inFlight = slices.DeleteFunc(c.inFlight, func(u *outgoing) bool { return u == m })
+	}
+}
+
+// 有的工具不报 started。接着发起新一轮时，上一轮的消息不再等开始回执。
+func (c *Conversation) trackStart(m *outgoing) {
+	if prev := c.pendingStart(); prev != nil {
+		c.markStarted(prev)
+	}
+	c.inFlight = append(c.inFlight, m)
 }

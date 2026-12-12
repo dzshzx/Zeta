@@ -86,7 +86,6 @@ func (c *Conversation) rewrite(client int, target string, m Message) error {
 		func() {
 			// 在还没发过消息的分支里改写：这一刀已经把分支要剪的部分一起剪掉了
 			c.forkCutDone(p)
-			msg.delivered = true
 			c.transmit(p, msg)
 			c.recordCommandUsage(text)
 		},
