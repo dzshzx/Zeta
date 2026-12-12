@@ -18,7 +18,8 @@ func TestLinkString(t *testing.T) {
 		{"工具没给时按 Claude Code", Link{Session: id, Cwd: "/w/p"}, "Claude Code session " + id + " | cwd: /w/p"},
 		{"Antigravity", Link{Harness: "agy", Session: id, Cwd: "/w/p"}, "Antigravity conversation " + id + " | cwd: /w/p"},
 		{"空字段不写", Link{Harness: "claude", Session: id}, "Claude Code session " + id},
-		{"Codex 字段内换行", Link{Harness: "codex", Session: "s1\r\n", Cwd: "/w\np", Host: " \n ", Title: "修复"}, "Codex session s1 | cwd: /w p | title: 修复"},
+		{"目录连续空格", Link{Session: "s", Cwd: "/work/a  b"}, "Claude Code session s | cwd: \"/work/a  b\""},
+		{"Codex 字段内换行", Link{Harness: "codex", Session: "s1\r\n", Cwd: "/w\np", Host: " \n ", Title: "修复"}, "Codex session s1 | cwd: \"/w\\np\" | title: 修复"},
 		{"标题并成一行", Link{Session: id, Title: " 第一行\n\t第二行  "}, "Claude Code session " + id + " | title: 第一行 第二行"},
 	}
 	for _, c := range cases {
