@@ -14,7 +14,7 @@ import (
 // cleanupRun 是一次在跑的工作流：改完了，正在审查（一个失败、两个在跑、一个在排队），返修还没开始。
 var cleanupRun = `{"id":"wf1","type":"local_workflow","kind":"agent","description":"按清单清理四个仓并审查返修","tool_use_id":"toolu_wf1",
  "started_at":` + ms(now.Add(-226*time.Second)) + `,"state":"running","running":true,"workflow":{"name":"history-cleanup-followups","tokens":715000,"phases":[
- {"title":"修改","total":4,"done":4},{"title":"审查","total":6,"done":2,"failed":1,"running":2,"queued":1,"queuedLabels":["审查:保留期安全"]},{"title":"返修","total":0}]}}`
+ {"title":"修改","total":4,"done":4},{"title":"审查","total":6,"done":2,"failed":1,"running":2,"queued":["审查:保留期安全"]},{"title":"返修","total":0}]}}`
 
 // cleanupEnded 是同一次工作流做完以后。
 var cleanupEnded = `"process":true,"tasks":[],"agent_tree":{"roots":[],"totalNodes":0,"workflows":[{"id":"wf1","toolUseId":"toolu_wf1",
@@ -194,7 +194,7 @@ func TestSwarmCrewInRailAndStream(t *testing.T) {
 	f.pushItems(powerChat)
 	f.push(powerState)
 	f.see(t, "协同 2", "coordinator", "协调者", "bg-power", "后台耗电治理作者", "hub-delta", "正在运行 go test ./helper/conv", "monitor", "巡检员", "打开消息板与分工", "进行中")
-	f.notSee(t, "后台运行", "工作中", "等待")
+	f.notSee(t, "后台运行", "工作中", "等待", "swarm add bg-power", "swarm add monitor")
 	if n := f.rows("前后台耗电治理与渲染优化"); n != 1 {
 		t.Fatalf("聊天里要正好一行记录，有 %d 行", n)
 	}

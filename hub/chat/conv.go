@@ -60,9 +60,11 @@ type Revs struct {
 // Conversation 是 Client 上打开的一个对话。界面按游标用 ReadSince 无副作用地读取推送带来的变化；别的方法把用户的操作发给核心，
 // 结果照样经推送回来（发出的消息、改了的模式都从 conv.state、conv.items 里看到）。
 type Conversation struct {
-	client *Client
-	name   string
-	gen    uint64
+	recordKey recordKey
+	records   map[string]CrewGroup
+	client    *Client
+	name      string
+	gen       uint64
 	// api 是发请求用的句柄，自动带上 name。
 	api  coreapi.Conv
 	spec Spec
@@ -112,6 +114,7 @@ func (c *Conversation) ClaimCloseNotify() bool {
 
 // Update 是 ReadSince 在同一把锁内原子读出的状态、版本号与游标增量。
 type Update struct {
+	CrewRecords map[string]CrewGroup
 	// State 是此刻的状态（整份，每次推送都是新解的，界面拿着不会被后来的推送改掉；只读）。
 	State State
 	// Connected：连接在、核心那边这个对话开着。断线重连期间为假，界面照旧显示，但操作会失败。
@@ -243,6 +246,7 @@ func (c *Conversation) readSince(itemCursor, turnCursor uint64, forceFull, withA
 		TurnSeq:          c.turnSeq,
 	}
 	u.Background = c.backgroundLocked()
+	u.CrewRecords = c.recordsLocked()
 	if withActivity && busy {
 		s := c.state
 		s.Busy = true

@@ -23,8 +23,7 @@ type paneCrews struct {
 	active []chat.WorkflowRun // runs 里还在跑的，新的在前
 	crew   *chat.SwarmCrew
 	key    crewsKey
-	// swarmItem 是聊天里第一个给队伍加成员的条目，队伍的记录行画在它后面。
-	swarmItem string
+	groups map[string]chat.CrewGroup
 	// openRuns、openCrew：输入框上方的固定条展开着。
 	openRuns, openCrew bool
 }
@@ -37,6 +36,7 @@ type crewsKey struct {
 }
 
 func (w *paneCrews) sync(conv *chat.Conversation, u chat.Update, lang string) {
+	w.groups = u.CrewRecords
 	key := crewsKey{conv, u.Revs.Tasks, u.Revs.AgentTree, u.Revs.Swarm, lang}
 	if w.key == key {
 		return
@@ -46,19 +46,6 @@ func (w *paneCrews) sync(conv *chat.Conversation, u chat.Update, lang string) {
 	for _, r := range w.runs {
 		if r.Running() {
 			w.active = append(w.active, r)
-		}
-	}
-}
-
-// findSwarmItem 在条目变了以后重新找 swarmItem。
-func (w *paneCrews) findSwarmItem(list []items.Item) {
-	w.swarmItem = ""
-	for _, it := range list {
-		for _, s := range it.Steps {
-			if s.Swarm {
-				w.swarmItem = it.ID
-				return
-			}
 		}
 	}
 }
@@ -79,19 +66,21 @@ func (w *paneCrews) boardProblem(s chat.State) bool {
 }
 
 // records 是条目 it 后面的记录行：它发起的各次工作流，和它组建的协同队伍。
-func (a *Page) records(p *chatPane, it items.Item) []chatview.Record {
+func (a *Page) records(p *chatPane, it items.Item) (items.Item, []chatview.Record) {
+	g := p.crews.groups[it.ID]
 	var out []chatview.Record
-	for _, s := range it.Steps {
+	for _, id := range g.Workflows {
 		for _, r := range p.crews.runs {
-			if r.ToolUseID != "" && r.ToolUseID == s.ID {
-				out = append(out, chatview.Record{Icon: widget.IconFlow, Title: r.Title, End: r.Record, Step: s.ID, Open: func() { a.openWorkflow(p, r.ID) }})
+			if r.ID == id {
+				out = append(out, chatview.Record{Icon: widget.IconFlow, Title: r.Title, End: r.Record, Open: func() { a.openWorkflow(p, id) }})
+				break
 			}
 		}
 	}
-	if crew := p.crews.crew; crew != nil && it.ID == p.crews.swarmItem {
+	if crew := p.crews.crew; g.Swarm && crew != nil {
 		out = append(out, chatview.Record{Icon: widget.IconTeam, Title: crew.Title, End: crew.Record, Open: func() { a.openSwarm(p) }})
 	}
-	return out
+	return g.Visible(it), out
 }
 
 // crewCards 是右侧栏上的各张卡：一次在跑的工作流一张，协同队伍一张。

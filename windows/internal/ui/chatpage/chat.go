@@ -127,7 +127,7 @@ func (a *Page) Sync() {
 		p.list.Now = a.now
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
 		p.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
-		p.list.Records = func(it items.Item) []chatview.Record { return a.records(p, it) }
+		p.list.Records = func(it items.Item) (items.Item, []chatview.Record) { return a.records(p, it) }
 		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }
 		p.list.HarnessShort = func(h string) string {
 			if info, ok := sessionproto.FindHarness(a.hub.Harnesses(p.src.Backend), h); ok {
@@ -165,9 +165,6 @@ func (a *Page) Sync() {
 	syncInspectorOpen(p)
 	a.trackDraft(p)
 	applyConvItemChanges(p, c.Conv, u.Items)
-	if len(u.Items) > 0 {
-		p.crews.findSwarmItem(p.list.Items())
-	}
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
 	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,

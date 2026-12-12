@@ -310,17 +310,19 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
                             }
                         }
                     }
-                val runs = launchedWorkflows(item, conversation)
-                // 整组只有启动工作流这一步时，记录行代替那张步骤卡
-                if (runs.isEmpty() || item.steps.size > 1) {
+                val group = conversation.crewRecords[item.id]
+                val visible =
+                    if (group == null || group.hidden.isEmpty()) item
+                    else item.copy(steps = item.steps.filterNot { it.id in group.hidden })
+                if (visible.steps.isNotEmpty()) {
                     WorkGroup(
-                        item,
+                        visible,
                         onOpenSubagent = rows.openSubagent,
                         liveThinkingText = liveThinkingText,
                         onThinkingExpandedChange = onThinkingExpandedChange,
                     )
                 }
-                CrewRecords(item, runs, conversation)
+                if (group != null) CrewRecords(group, conversation)
                 TurnActionRow(item.id, turns, conversation, actions)
             }
         is NoticeItem ->
