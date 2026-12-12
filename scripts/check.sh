@@ -92,6 +92,7 @@ scripts/source-rules.sh
 # 任一项失败都会等完同批并打印全部输出再退出。Gradle 阶段单独留在后面串行，避免叠加内存峰值。
 par_dir=$(mktemp -d)
 par_max=${ZETA_CHECK_PAR_MAX:-4}
+((par_max < 1)) && par_max=1
 mkfifo "$par_dir/sem"
 exec 9<>"$par_dir/sem"
 for ((_par_i = 0; _par_i < par_max; _par_i++)); do printf '\n' >&9; done
@@ -103,8 +104,8 @@ par_start() {
   local log="$par_dir/${#par_pids[@]}.log"
   (
     IFS= read -r -u 9
-    trap 'printf "\n" >&9' EXIT
-    "$@" 9>&-
+    trap 'printf "\n" >&9 2>/dev/null || true' EXIT
+    ( exec 9>&-; "$@" )
   ) >"$log" 2>&1 &
   par_pids+=("$!")
   par_logs+=("$log")
@@ -264,7 +265,7 @@ check_main_deps() {
     rm -f "$got_deps.sorted"
   fi
   rm -f "$want_deps" "$got_deps"
-  [ "$status" -eq 0 ] || exit 1
+  [ "$status" -eq 0 ] || return 1
 
   want=$(printf '%s\n' "$@" | LC_ALL=C sort -u)
   got=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps -test \
@@ -280,7 +281,7 @@ check_main_deps() {
     ' | LC_ALL=C sort -u)
   if [[ $got != "$want" ]]; then
     printf 'check: %s（GOOS=%s）链接的本仓目录与预期不符：\n期望：\n%s\n实际：\n%s\n' "$dir" "$goos" "$want" "$got" >&2
-    exit 1
+    return 1
   fi
 }
 
@@ -292,7 +293,7 @@ check_desktop_no_cli_protocol() {
     sed 's/ \[.*\]$//' | grep -E "^$main_mod/helper/(bridgekit|agybridge|codexbridge|conv|host)(/|$)" | LC_ALL=C sort -u || true)
   if [[ -n $hit ]]; then
     printf 'check: windows/ 不直接链接 CLI 协议桥与对话、托管进程，跟 CLI 说话经核心与 host-run（docs/desktop.md）：\n%s\n' "$hit" >&2
-    exit 1
+    return 1
   fi
 }
 
@@ -318,19 +319,19 @@ check_catalogs() {
   local out
   if ! out=$(go tool mygo i18n check "$1" 2>&1) || grep -q 'warning:' <<<"$out"; then
     printf 'check: %s 的文字表没过核对：\n%s\n' "$1" "$out" >&2
-    exit 1
+    return 1
   fi
   [[ ${2:-} == go ]] || return 0
   if ! out=$(go tool mygo generate "$1" 2>&1); then
     printf 'check: %s 的取字代码生成失败：\n%s\n' "$1" "$out" >&2
-    exit 1
+    return 1
   fi
 }
 check_ktlocales() {
   local out
   if ! out=$(go run ./helper/cmd/ktlocales 2>&1); then
     printf 'check: 手机版的取字代码生成失败：\n%s\n' "$out" >&2
-    exit 1
+    return 1
   fi
 }
 par_start check_catalogs windows go

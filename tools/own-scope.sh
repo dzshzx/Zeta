@@ -13,14 +13,21 @@
 # 关掉它对命令行的 $ 展开，参数（比如 --tests 'Foo$Bar'）原样交给命令。
 own_scope() {
   OWN_SCOPE=()
-  local bus=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus cg rel quota_file max_us period_us quota_arg=()
-  read -r cg </proc/self/cgroup && [[ $cg =~ /app-agent\.slice/agent-(cpu|acp)-[^/]*\.scope$ ]] || return 0
+  local bus=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus line cg="" rel quota_file max_us period_us quota_pct quota_arg=()
+  while IFS= read -r line; do
+    if [[ $line == 0::* ]]; then
+      cg=$line
+      break
+    fi
+  done </proc/self/cgroup
+  [[ $cg =~ /app-agent\.slice/agent-(cpu|acp)-[^/]*\.scope$ ]] || return 0
   [[ -S $bus ]] && command -v systemd-run >/dev/null || return 0
   rel=${cg#*::}
   quota_file=/sys/fs/cgroup${rel%/*}/cpu.max
   if [[ -r $quota_file ]] && read -r max_us period_us <"$quota_file" &&
     [[ $max_us =~ ^[0-9]+$ && $period_us =~ ^[0-9]+$ && $period_us -gt 0 ]]; then
-    quota_arg=(-p "CPUQuota=$((max_us * 100 / period_us))%")
+    quota_pct=$((max_us * 100 / period_us))
+    ((quota_pct > 0)) && quota_arg=(-p "CPUQuota=${quota_pct}%")
   fi
   # shellcheck disable=SC2034 # 由 source 本文件的脚本使用
   OWN_SCOPE=(systemd-run --user --scope --quiet --collect --expand-environment=no --slice=app-agent.slice --unit="$1-$$"
