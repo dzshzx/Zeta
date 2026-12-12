@@ -515,7 +515,7 @@ class HubConversationOrderingTest {
         settle()
         assertEquals("c-new", transport.calls("chat.send").last().params.str("conv_id"))
 
-        conversations.closeSessions(setOf("s-old"))
+        conversations.closeSessions(setOf(SessionRef(oldConv.backend, "s-old")))
         settle()
         assertNull("关掉旧对话后应彻底解绑", bridge.convIdOf(oldConv))
         assertEquals("c-new", bridge.convIdOf(newConv))
