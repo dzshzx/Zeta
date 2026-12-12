@@ -370,7 +370,6 @@ func (c *Conversation) closeProcess(end bool) {
 		return
 	}
 	c.proc = nil
-	c.unopened = nil
 	p.dropUnanswered()
 	c.abortRewind(errClosed.Msg)
 	if end {
@@ -389,8 +388,7 @@ func (c *Conversation) endTurnState() {
 		c.recallOrRequeueOutgoing(m, true)
 	}
 	c.queued = nil
-	c.starting, c.startingBehind = nil, false
-	clear(c.recalling)
+	c.inFlight = nil
 	c.steeringUUID = ""
 	c.busy = false
 	c.turnActive = false
@@ -473,19 +471,17 @@ func startFailedNotice(err error, cwd, tool string) locales.Msg {
 // 等客户端经交接把会话接过来（conv.handoff，见 handOff）。
 func (c *Conversation) handedAway(released bool) {
 	ultracode := c.ultracode
+	for _, m := range c.inFlight {
+		if m.phase == handed && m.item != nil {
+			c.r.Remove(m.item)
+			c.recallOrRequeueOutgoing(m, true)
+		}
+	}
 	c.endTurnState()
 	if !released && ultracode.picked != nil {
 		// 没起成进程，用户选的还没用上：留着，接管后起进程时下发
 		c.ultracode = ultracode
 	}
-	for _, m := range c.unsent {
-		if m.item != nil {
-			c.r.Remove(m.item)
-		}
-		c.recallOrRequeueOutgoing(m, true)
-	}
-	c.unsent = nil
-	c.unopened = nil
 	if released {
 		c.r.AddNoticeMsg(locales.M("noticeHandedToTerminal"), false)
 	}

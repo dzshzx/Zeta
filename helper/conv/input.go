@@ -101,7 +101,6 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	out := c.stage(text, m.Images, m.Files, busyMode)
 	switch {
 	case !wasBusy, clearCmd:
-		out.delivered = true
 		c.deliver(p, out)
 	case busyMode == sessionproto.BusySendInterrupt:
 		if !c.forkPending() {
@@ -109,7 +108,6 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		}
 	case busyMode == sessionproto.BusySendAfterStep:
 		if !c.forkPending() && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out) {
-			out.delivered = true
 			c.deliver(p, out)
 			c.changed()
 		}
@@ -236,7 +234,7 @@ func (c *Conversation) hasHeldQueuedBefore(target *outgoing) bool {
 		if m == target {
 			return false
 		}
-		if !m.delivered {
+		if m.phase == held {
 			return true
 		}
 	}
@@ -246,7 +244,7 @@ func (c *Conversation) hasHeldQueuedBefore(target *outgoing) bool {
 func (c *Conversation) dropHeldQueued() {
 	kept := c.queued[:0]
 	for _, m := range c.queued {
-		if m.delivered {
+		if m.phase != held {
 			kept = append(kept, m)
 		}
 	}
@@ -258,12 +256,9 @@ func (c *Conversation) transmit(p *process, m *outgoing) {
 	if p != c.proc {
 		return
 	}
-	c.unsent = append(c.unsent, m)
+	m.phase = handed
 	if m.item != nil {
-		c.starting, c.startingBehind = m, false
-	}
-	if c.session == "" && m.item != nil {
-		c.unopened = append(c.unopened, m)
+		c.trackStart(m)
 	}
 	p.link.Send(m.line())
 }
@@ -309,7 +304,7 @@ func (c *Conversation) interrupt() {
 		c.rewind.stop = true // 消息还在等 Claude Code 剪会话，没有可打断的：剪完交出去再停
 		return
 	}
-	if len(c.queued) > 0 && !c.queued[0].delivered {
+	if len(c.queued) > 0 && c.queued[0].phase == held {
 		// 全部排队项均尚未投递给子进程，直接按原 FIFO 顺序退回输入框（跨对话消息不并入人类草稿）
 		for _, m := range c.queued {
 			c.recallOrRequeueOutgoing(m, false)
@@ -320,10 +315,10 @@ func (c *Conversation) interrupt() {
 		// 队头已投递时保留队列顺序：已投递项逐条发 cancel_async_message 并在回执或 handleResult 按序退回，
 		// 排在后面的暂扣项留在 c.queued 尾部由 handleResult（这一轮没开始就撤回时是 endWithdrawn）紧随其后按原序退回。
 		for _, m := range c.queued {
-			if !m.delivered {
+			if m.phase == held {
 				continue
 			}
-			c.recalling[m.sendUUID()] = true
+			m.phase = recalling
 			if c.canCancelQueued(m) {
 				p.request(control("cancel_async_message", "message_uuid", m.sendUUID()), nil)
 			}
@@ -354,7 +349,7 @@ func (c *Conversation) isStepInjectNonCancellable() bool {
 
 // canCancelQueued 推导排队项 m 当前是否允许单条撤回/删除。
 func (c *Conversation) canCancelQueued(m *outgoing) bool {
-	if !m.delivered || m.waitMode != sessionproto.BusySendAfterStep || isClearCommand(m.text, m.images, m.files) {
+	if m.phase == held || m.waitMode != sessionproto.BusySendAfterStep || isClearCommand(m.text, m.images, m.files) {
 		return true
 	}
 	return !c.isStepInjectNonCancellable()
@@ -371,7 +366,7 @@ func (c *Conversation) steer() {
 	c.steeringUUID = c.queued[0].uuid
 	c.stopForSteer()
 	for _, m := range c.queued {
-		if !m.delivered {
+		if m.phase == held {
 			continue
 		}
 		oldWire := m.sendUUID()
@@ -379,7 +374,7 @@ func (c *Conversation) steer() {
 			p.request(control("cancel_async_message", "message_uuid", oldWire), nil)
 		}
 		m.staleWireUUIDs = append(m.staleWireUUIDs, oldWire)
-		m.delivered = false
+		m.phase = held
 		m.wireUUID = newUUID()
 	}
 	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
@@ -390,7 +385,7 @@ func (c *Conversation) steer() {
 // 并顺带投递紧随其后、同样允许单步插入的 after_step 排队消息。
 func (c *Conversation) startNextQueuedTurn() {
 	p := c.proc
-	if p == nil || len(c.queued) == 0 || c.queued[0].delivered {
+	if p == nil || len(c.queued) == 0 || c.queued[0].phase != held {
 		return
 	}
 	head := c.queued[0]
@@ -401,13 +396,12 @@ func (c *Conversation) startNextQueuedTurn() {
 
 	if !isClearCommand(head.text, head.images, head.files) {
 		for _, m := range c.queued {
-			if m.delivered {
+			if m.phase != held {
 				continue
 			}
 			if m.waitMode != sessionproto.BusySendAfterStep {
 				break
 			}
-			m.delivered = true
 			c.deliver(p, m)
 		}
 	}
@@ -429,7 +423,7 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 		return
 	}
 	m := c.queued[i]
-	if !m.delivered {
+	if m.phase == held {
 		c.queued = slices.Delete(c.queued, i, i+1)
 		if recall {
 			c.recallOrRequeueOutgoing(m, false)
@@ -445,8 +439,9 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 		return
 	}
 	wireID := m.sendUUID()
+	m.phase = discarding
 	if recall {
-		c.recalling[wireID] = true
+		m.phase = recalling
 	}
 	c.proc.request(control("cancel_async_message", "message_uuid", wireID), nil)
 }
@@ -782,7 +777,8 @@ func (c *Conversation) compact(client int) error {
 	c.status = locales.M("statusCompacting")
 	c.startTurn()
 	m := &outgoing{uuid: newUUID(), text: "/compact"}
-	c.starting, c.startingBehind = m, false
+	m.phase = awaitingStart
+	c.trackStart(m)
 	p.link.Send(userLine(m.uuid, []map[string]string{{"type": "text", "text": m.text}}))
 	c.changed()
 	return nil
