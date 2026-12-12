@@ -29,6 +29,7 @@
 - [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
+- [ ] **看正在跑的 Codex 子代理时接着上次的位置还原，不再每次有新内容都从记录开头重读。**（起点 `helper/codexstore/subagent.go` 的 `seedSubagentState`）
 - [ ] **Codex 对话的默认权限档、分支会话与恢复默认后的思考强度，界面显示和实际跑的保持一致。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 
 ### 跨端界面、侧栏与交互

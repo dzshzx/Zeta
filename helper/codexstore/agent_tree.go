@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -1217,10 +1218,13 @@ func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codex
 			applyCodexSubAgentActivity(act, lineNo, tsMs, st)
 			return
 		}
-		if st.nested && bytes.Contains(rl.Payload, []byte(`"item_completed"`)) {
-			countCodexStep(rl.Payload, st)
+		if bytes.Contains(rl.Payload, []byte(`"item_completed"`)) {
+			if st.nested {
+				countCodexStep(rl.Payload, st)
+			}
+		} else {
+			consumedOnly = applyCodexScanEventMsg(rl.Payload, rl.Timestamp, lineNo, tsMs, st)
 		}
-		consumedOnly = applyCodexScanEventMsg(rl.Payload, rl.Timestamp, lineNo, tsMs, st)
 	case "response_item":
 		consumedOnly = applyCodexResponseItem(codexDir, rl, lineNo, tsMs, st)
 	}
@@ -1234,15 +1238,23 @@ func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codex
 	}
 }
 
-// countCodexStep 数 exec 脚本里做的一步；直接调用的工具另有 response_item，由 applyCodexToolCall 数。
+// countCodexStep 数一条步骤条目：一次改几个文件算几步，和对话里的卡片一致；直接调用的工具由 applyCodexToolCall 数过一步。
 func countCodexStep(payload json.RawMessage, st *codexRolloutScan) {
-	it, ok := parseItemEvent(payload)
-	if !ok || it.Type == "collabAgentToolCall" || len(it.Steps()) == 0 {
+	var ev struct {
+		Item json.RawMessage `json:"item"`
+	}
+	if json.Unmarshal(payload, &ev) != nil {
 		return
 	}
-	if _, direct := st.pendingTools[it.ID]; !direct {
-		st.toolUses++
+	it := codexitem.ParseHead(ev.Item)
+	if it.Type == "collabAgentToolCall" {
+		return
 	}
+	n := len(it.Steps())
+	if _, direct := st.pendingTools[it.ID]; direct && n > 0 {
+		n--
+	}
+	st.toolUses += n
 }
 
 func applyCodexScanSessionMeta(payload json.RawMessage, st *codexRolloutScan) {
@@ -1423,7 +1435,7 @@ func recordCodexChildTerminal(st *codexRolloutScan, target string, sig codexPare
 func applyCodexToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) {
 	callID := cmp.Or(ri.CallID, "l"+strconv.FormatInt(lineNo, 10))
 	in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
-	if !st.nested || (ri.Name != "exec" && ri.Name != "wait") {
+	if !hiddenCall(ri.Name, st.nested) {
 		st.toolUses++
 	}
 	st.completed = false
@@ -1503,7 +1515,7 @@ func applyCodexToolOutput(codexDir string, ri responseItemPayload, lineNo, tsMs 
 	callID := ri.CallID
 	delete(st.pendingTools, callID)
 	delete(st.pendingToolNames, callID)
-	outText := decodeToolOutput(ri.Output)
+	outText := outputText(ri.Output)
 	var resolvedCID string
 	var resolvedDone bool
 	resolveChildID := func() string {
@@ -2031,7 +2043,7 @@ func (lk *codexMsgLookup) inspectResponseItem(payload json.RawMessage, timeStr s
 		return lk.inspectToolCall(ri, timeStr, lineNo, tsMs)
 	case "function_call_output", "custom_tool_call_output":
 		if lk.pendingSend != nil && ri.CallID == lk.pendingSendID {
-			if cid := lk.threads.childOf(lk.codexDir, ri.CallID, decodeToolOutput(ri.Output)); cid != "" {
+			if cid := lk.threads.childOf(lk.codexDir, ri.CallID, outputText(ri.Output)); cid != "" {
 				lk.pendingSend.ToID = cid
 			}
 			return *lk.pendingSend, true

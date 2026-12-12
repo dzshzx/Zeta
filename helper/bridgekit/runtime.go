@@ -176,6 +176,15 @@ func (r *Runtime) Emit(v any) {
 	}
 }
 
+// EmitPromptCancel 收回弹给用户的确认 reqID；reason 非空时随通知带上。
+func (r *Runtime) EmitPromptCancel(reqID, reason string) {
+	ev := map[string]any{"type": "control_cancel_request", "request_id": reqID}
+	if reason != "" {
+		ev["reason"] = reason
+	}
+	r.Emit(ev)
+}
+
 // EmitRaw 写出原始 JSON 行（事件循环上调用）。
 func (r *Runtime) EmitRaw(data []byte) {
 	if r.Out != nil {

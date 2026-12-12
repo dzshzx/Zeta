@@ -336,7 +336,7 @@ func (b *bridge) cancelPendingPrompts() {
 	list := b.prompts.DrainAll()
 	for _, reg := range list {
 		pp := reg.Data
-		b.Emit(map[string]any{"type": "control_cancel_request", "request_id": reg.ReqID})
+		b.EmitPromptCancel(reg.ReqID, "")
 		switch pp.kind {
 		case "elicitation":
 			_ = b.rpc.Reply(pp.rpcID, map[string]any{"action": "cancel"})

@@ -76,14 +76,12 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 		b.onTurnStarted(params)
 	case "turn/completed":
 		b.onTurnCompleted(params)
-	case "item/agentMessage/delta":
+	case "item/agentMessage/delta", "item/plan/delta":
 		b.onTextDelta(params, "text")
 	case "item/reasoning/textDelta", "item/reasoning/summaryTextDelta":
 		b.onTextDelta(params, "thinking")
 	case "item/reasoning/summaryPartAdded":
 		b.onReasoningPartAdded(params)
-	case "item/plan/delta":
-		b.onTextDelta(params, "text")
 	case "item/commandExecution/outputDelta", "item/fileChange/outputDelta":
 		b.onToolOutputDelta(params)
 	case "item/started":
@@ -142,11 +140,10 @@ func (b *bridge) onSubagentTurnCompleted(threadID string, raw json.RawMessage) {
 
 func (b *bridge) compactBoundary(raw json.RawMessage, itemID string) {
 	var p struct {
-		ThreadID string `json:"threadId"`
-		TurnID   string `json:"turnId"`
+		TurnID string `json:"turnId"`
 	}
 	t := b.activeTurn
-	if json.Unmarshal(raw, &p) != nil || !t.matches(p.ThreadID, p.TurnID) {
+	if json.Unmarshal(raw, &p) != nil || !t.matches(p.TurnID) {
 		return
 	}
 	if t.lastCompactID != "" && (itemID == "" || itemID == t.lastCompactID) {
@@ -160,15 +157,15 @@ func (b *bridge) compactBoundary(raw json.RawMessage, itemID string) {
 	b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": t.sid})
 }
 
-func (t *turnState) matches(threadID, turnID string) bool {
-	return t != nil && !t.finished && t.sid != "" && (threadID == "" || threadID == t.sid) &&
+// matches 报告通知里的轮次 turnID 是不是正在跑的 t；别的线程的通知已由 otherThread 滤掉。
+func (t *turnState) matches(turnID string) bool {
+	return t != nil && !t.finished && t.sid != "" &&
 		(turnID == "" || t.turnID == "" || turnID == t.turnID)
 }
 
 func (b *bridge) onTurnStarted(raw json.RawMessage) {
 	var p struct {
-		ThreadID string `json:"threadId"`
-		Turn     struct {
+		Turn struct {
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
@@ -176,7 +173,7 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 		return
 	}
 	// 轮次编号以开轮请求的应答为准，通知只在还不知道时补上：审查时这条通知带的是内部子线程的编号
-	if t := b.activeTurn; p.Turn.ID != "" && t.matches(p.ThreadID, p.Turn.ID) && t.turnID == "" {
+	if t := b.activeTurn; p.Turn.ID != "" && t.matches(p.Turn.ID) && t.turnID == "" {
 		b.setTurnIDLocked(t, p.Turn.ID)
 	}
 }
@@ -188,16 +185,20 @@ func (b *bridge) setTurnIDLocked(t *turnState, id string) {
 	switch {
 	case t.finished || sid == "":
 	case t.interrupted:
-		go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": id}) }()
+		b.interruptAsync(sid, id)
 	default:
 		b.pumpSteersLocked(t)
 	}
 }
 
+// interruptAsync 让 Codex 停下这一轮，不等结果：停下后由 turn/completed 收尾。
+func (b *bridge) interruptAsync(sid, turnID string) {
+	go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID}) }()
+}
+
 func (b *bridge) onTurnCompleted(raw json.RawMessage) {
 	var p struct {
-		ThreadID string `json:"threadId"`
-		Turn     struct {
+		Turn struct {
 			ID         string `json:"id"`
 			Status     string `json:"status"`
 			DurationMs int64  `json:"durationMs"`
@@ -210,7 +211,7 @@ func (b *bridge) onTurnCompleted(raw json.RawMessage) {
 		return
 	}
 	t := b.activeTurn
-	if !t.matches(p.ThreadID, p.Turn.ID) {
+	if !t.matches(p.Turn.ID) {
 		return
 	}
 	errMsg := ""
@@ -239,7 +240,7 @@ func (b *bridge) onErrorNotification(raw json.RawMessage) {
 		b.emitRetrying(p.Error.Message)
 		return
 	}
-	if t := b.activeTurn; t != nil && !t.finished && (p.TurnID == "" || t.turnID == "" || p.TurnID == t.turnID) {
+	if t := b.activeTurn; t.matches(p.TurnID) {
 		dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
 		b.finishActiveTurnLocked("failed", cmp.Or(p.Error.Message, "codex turn failed"), dur)
 	}
@@ -427,24 +428,15 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 	ts.AdvanceMsg()
 }
 
-// toolResultContent 是工具结果的内容：没有图片时就是文字，有图片时是内容块。
+// toolResultContent 是步骤结果的内容，图片读成数据。
 func toolResultContent(s codexitem.Step) any {
-	var blocks []any
+	var images []any
 	for _, img := range s.Images {
 		if mediaType, data, ok := img.Load(); ok {
-			blocks = append(blocks, map[string]any{
-				"type":   "image",
-				"source": map[string]any{"type": "base64", "media_type": mediaType, "data": data},
-			})
+			images = append(images, bridgekit.ImageBlock(mediaType, data))
 		}
 	}
-	if len(blocks) == 0 {
-		return s.Result
-	}
-	if s.Result != "" {
-		blocks = append([]any{map[string]any{"type": "text", "text": s.Result}}, blocks...)
-	}
-	return blocks
+	return bridgekit.ResultContent(s.Result, images)
 }
 
 // trackCollab 按协作工具的结果更新在跑的子代理；派出了新的子代理时返回它的会话 ID。
@@ -547,15 +539,14 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 	if ts == nil {
 		return
 	}
-	callID := b.ids.Next("codex-plan-")
-	b.startStep(ts, codexitem.Step{ID: callID, Tool: "update_plan", Input: codexitem.PlanInput(p.Plan)}).done = true
-	b.Emit(bridgekit.ToolResultEvent("", callID, false, cmp.Or(p.Explanation, "plan updated")))
-	ts.AdvanceMsg()
+	b.finishStep(ts, codexitem.Item{}, codexitem.Step{
+		ID: b.ids.Next("codex-plan-"), Tool: "update_plan", Input: codexitem.PlanInput(p.Plan),
+		Result: cmp.Or(p.Explanation, "plan updated"),
+	})
 }
 
 func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 	var p struct {
-		ThreadID   string `json:"threadId"`
 		TurnID     string `json:"turnId"`
 		TokenUsage struct {
 			ModelContextWindow int64           `json:"modelContextWindow"`
@@ -564,7 +555,7 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 		} `json:"tokenUsage"`
 	}
 	t := b.activeTurn
-	if json.Unmarshal(raw, &p) != nil || !t.matches(p.ThreadID, p.TurnID) {
+	if json.Unmarshal(raw, &p) != nil || !t.matches(p.TurnID) {
 		return
 	}
 	if p.TokenUsage.ModelContextWindow > 0 {

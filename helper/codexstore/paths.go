@@ -271,6 +271,15 @@ func (rr *rolloutReader) nextLine() ([]byte, error) {
 	return line, nil
 }
 
+// skipLine 跳过一行，不把它读进内存。
+func (rr *rolloutReader) skipLine() error {
+	for {
+		if _, err := rr.r.ReadSlice('\n'); err != bufio.ErrBufferFull {
+			return err
+		}
+	}
+}
+
 func (rr *rolloutReader) Close() error {
 	if rr.dec != nil {
 		if rr.dec.Reset(nil) == nil {

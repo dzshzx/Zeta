@@ -98,7 +98,7 @@ type Tool struct {
 	Label []string
 	// Extra 是第二个参数：搜索限定的网站、对网页提的要求、命令搜的词、改名前的路径。
 	Extra []string
-	// Image：读的是图片时结果里带着那张图（ToolRead）。
+	// Image：结果里带着 Path 那张图（读的是图片时的 ToolRead、ToolImageGen）。
 	Image bool
 
 	// shown 是 Subagent 编辑页上的叫法（工具描述的 Tools），为空的不列进描述；common 的是那页上逐个勾选的常用工具。

@@ -36,7 +36,7 @@ type Item struct {
 
 	Changes []Change
 
-	// mcpToolCall、dynamicToolCall、collabAgentToolCall
+	// mcpToolCall、dynamicToolCall、collabAgentToolCall；ErrorText 另有 imageGeneration
 	Server      string
 	Namespace   string
 	Tool        string
@@ -51,7 +51,7 @@ type Item struct {
 	WebAction WebAction
 	Results   []WebResult
 
-	// collabAgentToolCall
+	// collabAgentToolCall；Prompt 另有 imageGeneration
 	Prompt            string
 	ReceiverThreadIDs []string
 	AgentsStates      map[string]AgentState
@@ -179,16 +179,36 @@ var extensionKinds = map[string]string{
 	"web.search":           "webSearch",
 }
 
+func itemType(typ, kind string) string {
+	if t := camel(typ); t != "extension" {
+		return t
+	}
+	return extensionKinds[kind]
+}
+
+// ParseHead 只读出 Steps 用来定有几步的字段，不碰可能很大的输出与图片；只要步数时用它。
+func ParseHead(raw json.RawMessage) Item {
+	var head struct {
+		ID      string          `json:"id"`
+		Type    string          `json:"type"`
+		Kind    string          `json:"kind"`
+		Changes json.RawMessage `json:"changes"`
+	}
+	_ = json.Unmarshal(raw, &head)
+	it := Item{ID: head.ID, Type: itemType(head.Type, head.Kind), Kind: head.Kind}
+	if it.Type == "fileChange" {
+		it.Changes = parseChanges(head.Changes)
+	}
+	return it
+}
+
 // Parse 解析一条步骤；不是 JSON 对象或没有类型时 ok 为 false。
 func Parse(raw json.RawMessage) (it Item, ok bool) {
 	f := parseFields(raw)
-	it.Type = camel(get[string](f, "type"))
-	if it.Type == "" {
+	if get[string](f, "type") == "" {
 		return Item{}, false
 	}
-	if it.Type == "extension" {
-		it.Type = extensionKinds[get[string](f, "kind")]
-	}
+	it.Type = itemType(get[string](f, "type"), get[string](f, "kind"))
 	it.ID = get[string](f, "id")
 	it.Status = camel(get[string](f, "status"))
 	switch it.Type {

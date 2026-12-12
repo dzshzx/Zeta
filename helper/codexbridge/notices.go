@@ -111,6 +111,6 @@ func (b *bridge) onRequestResolved(raw json.RawMessage) {
 	}
 	key := bridgekit.IDKey(p.RequestID)
 	for _, reg := range b.prompts.TakeWhere(func(pp pendingPrompt) bool { return bridgekit.IDKey(pp.rpcID) == key }) {
-		b.Emit(map[string]any{"type": "control_cancel_request", "request_id": reg.ReqID})
+		b.EmitPromptCancel(reg.ReqID, "")
 	}
 }

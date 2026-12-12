@@ -538,26 +538,15 @@ func (b *bridge) settleSubagentCall(tr *trackedTool, resText string) {
 // emitToolResult 发出已完成的调用 callID 的结果：文字、图（存到磁盘的只带位置）和结构化的改动。同一次调用可以发不止一遍，
 // 核心按调用号用后一份盖掉前一份。
 func (b *bridge) emitToolResult(callID string, tr *trackedTool) {
-	resText := strings.Join(tr.texts, "\n")
-	var content any = resText
-	if len(tr.images) > 0 {
-		blocks := make([]any, 0, len(tr.images)+1)
-		if resText != "" {
-			blocks = append(blocks, map[string]any{"type": "text", "text": resText})
+	var images []any
+	for _, img := range tr.images {
+		if img.ref != "" {
+			images = append(images, map[string]any{"type": "image", "ref": img.ref})
+		} else {
+			images = append(images, bridgekit.ImageBlock(img.mediaType, img.data))
 		}
-		for _, img := range tr.images {
-			if img.ref != "" {
-				blocks = append(blocks, map[string]any{"type": "image", "ref": img.ref})
-				continue
-			}
-			blocks = append(blocks, map[string]any{
-				"type":   "image",
-				"source": map[string]any{"type": "base64", "media_type": img.mediaType, "data": img.data},
-			})
-		}
-		content = blocks
 	}
-	ev := bridgekit.ToolResultEvent("", callID, tr.failed, content)
+	ev := bridgekit.ToolResultEvent("", callID, tr.failed, bridgekit.ResultContent(strings.Join(tr.texts, "\n"), images))
 	if tr.patch != nil {
 		ev["tool_use_result"] = tr.patch
 	} else if tr.name == "invoke_subagent" && tr.subagentID != "" {

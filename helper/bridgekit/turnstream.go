@@ -207,3 +207,22 @@ func ToolResultEvent(parentToolUseID, callID string, isError bool, content any) 
 	}
 	return ev
 }
+
+// ImageBlock 是带数据的图片内容块，data 是 base64。
+func ImageBlock(mediaType, data string) map[string]any {
+	return map[string]any{
+		"type":   "image",
+		"source": map[string]any{"type": "base64", "media_type": mediaType, "data": data},
+	}
+}
+
+// ResultContent 是工具结果的内容：没有图片时就是文字，有图片时是内容块，文字在前。
+func ResultContent(text string, images []any) any {
+	if len(images) == 0 {
+		return text
+	}
+	if text == "" {
+		return images
+	}
+	return append([]any{map[string]any{"type": "text", "text": text}}, images...)
+}

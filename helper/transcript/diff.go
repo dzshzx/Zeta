@@ -74,7 +74,7 @@ func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {
 }
 
 // diffOf 算出一次工具调用改了什么、客户端该怎么画；不是改文件的工具、参数还没到、没什么可画时为 nil。
-// 工具按两种工具的表认（harnessdef.ToolNamed），参数键也从表里取。patch 是 Claude Code 给的 structuredPatch（Step.Patch）：
+// 工具按两种工具的表认（harnessdef.ToolNamed），参数键也从表里取。patch 是工具结果里的 structuredPatch（Step.Patch）：
 // 有改动（或说新建了文件）时照它画，带真实行号；否则按参数里的新旧内容对比：
 //
 //   - 整份写（harnessdef.ToolWrite）：Content 是整份新内容。还不知道是不是新建的先当作新文件画，结果说是改写已有的文件时换成
@@ -154,21 +154,21 @@ func wholeText(text, kind string) []Hunk {
 }
 
 func deletedFile(t harnessdef.Tool, path string, input map[string]any, clipped bool) *Diff {
-	raw, ok := firstStrPresent(input, t.Content...)
-	if !ok {
-		return nil
-	}
-	content, truncated := unclipText(raw, clipped)
-	return &Diff{Path: path, Numbered: true, Truncated: truncated, Hunks: wholeText(content, DiffRemoved)}
+	return wholeFile(t, path, input, clipped, DiffRemoved)
 }
 
 func writeAsNewFile(t harnessdef.Tool, path string, input map[string]any, clipped bool) *Diff {
+	return wholeFile(t, path, input, clipped, DiffAdded)
+}
+
+// wholeFile 是整个文件加上（新建）或去掉（删除）的改动，内容在参数里；没给内容时为 nil。
+func wholeFile(t harnessdef.Tool, path string, input map[string]any, clipped bool, kind string) *Diff {
 	raw, ok := firstStrPresent(input, t.Content...)
 	if !ok {
 		return nil
 	}
 	content, truncated := unclipText(raw, clipped)
-	return &Diff{Path: path, Created: true, Numbered: true, Truncated: truncated, Hunks: wholeText(content, DiffAdded)}
+	return &Diff{Path: path, Created: kind == DiffAdded, Numbered: true, Truncated: truncated, Hunks: wholeText(content, kind)}
 }
 
 // editPair 是一处改动的新旧内容：pairs（旧内容键、新内容键）里有旧内容的第一对；新内容没给时是空串（删掉旧内容）。

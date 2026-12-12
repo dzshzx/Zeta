@@ -787,10 +787,7 @@ func (b *bridge) enqueueClear(uuid string) {
 	b.cancelPendingPrompts()
 	b.activeTurn.interrupted = true
 	if b.SessionID() != "" && b.activeTurn.turnID != "" {
-		sid, tid := b.SessionID(), b.activeTurn.turnID
-		go func() {
-			_, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid})
-		}()
+		b.interruptAsync(b.SessionID(), b.activeTurn.turnID)
 	}
 }
 

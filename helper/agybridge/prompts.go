@@ -638,11 +638,7 @@ func (b *bridge) cancelPendingPromptsFor(all bool, reason string) {
 		} else {
 			_ = b.acp.Reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
 		}
-		ev := map[string]any{"type": "control_cancel_request", "request_id": reg.ReqID}
-		if reason != "" {
-			ev["reason"] = reason
-		}
-		b.Emit(ev)
+		b.EmitPromptCancel(reg.ReqID, reason)
 	}
 }
 
