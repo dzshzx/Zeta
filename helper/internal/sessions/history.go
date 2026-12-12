@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/claudestore"
@@ -11,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
-	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // collectSessionExists 从候选文本块中提取 conversation:// 会话 ID，并在 I/O 边界统一检查目标会话文件是否存在。
@@ -166,19 +166,30 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		res.Model = t.MetaModel
 		res.Effort = t.MetaEffort
 	}
-	subagents := historySubagents(e, t, rec, t.Events[start:end], end == n)
-	if end == n {
-		res.UsageBaseline = subagents.Baseline()
-	}
-	if t.FullUsage != nil {
-		if req.Paging {
-			res.FullUsage = usage.New()
+	page := t.Events[start:end]
+	if t.FullUsage != nil && req.Paging {
+		res.Events = slices.Clone(page)
+		res.UsageAlreadyCounted = true
+	} else {
+		var subagents harness.SubagentUsages
+		if t.FullUsage != nil {
+			res.FullUsage, subagents = t.FullUsage()
 		} else {
-			res.FullUsage = t.FullUsage(subagents.Event)
+			subagents = historySubagents(e, t, rec, page, end == n)
 		}
+		if end == n {
+			res.UsageBaseline = subagents.Baseline()
+		}
+		res.Events = withSubagentUsage(page, subagents, end == n)
 	}
-	events := make([]conv.HistoryEvent, 0, end-start)
-	for _, ev := range t.Events[start:end] {
+	res.FileVersions = collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromHistory(res.Events))
+	res.SessionExists = collectSessionExists(e, assistantLinkTextsFromHistory(res.Events))
+	return res, nil
+}
+
+func withSubagentUsage(page []conv.HistoryEvent, subagents harness.SubagentUsages, atEnd bool) []conv.HistoryEvent {
+	events := make([]conv.HistoryEvent, 0, len(page))
+	for _, ev := range page {
 		events = append(events, ev)
 		for _, call := range subagents.SubagentCalls(ev) {
 			if u := subagents.Event(call); u != nil {
@@ -186,15 +197,12 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 			}
 		}
 	}
-	if end == n {
+	if atEnd {
 		if u := subagents.UnmatchedEvent(); u != nil {
 			events = append(events, *u)
 		}
 	}
-	res.Events = events
-	res.FileVersions = collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromHistory(events))
-	res.SessionExists = collectSessionExists(e, assistantLinkTextsFromHistory(events))
-	return res, nil
+	return events
 }
 
 func historySubagents(e *harness.Env, t *harness.Timeline, rec harness.Record, page []conv.HistoryEvent, atEnd bool) harness.SubagentUsages {

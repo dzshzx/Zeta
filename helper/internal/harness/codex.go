@@ -23,6 +23,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 const CodexStorageProjectDir = "__codex__"
@@ -271,9 +272,9 @@ func (r codexRecord) ReadTimeline() (*Timeline, error) {
 		Owners:     tl.Owners,
 		MetaModel:  tl.Model,
 		MetaEffort: tl.Effort,
-		FullUsage:  tl.FullUsage,
-		Usages: func(*Env) SubagentUsages {
-			return SubagentUsages{NewModelSubagents("codex-children", tl.HistoryUsage(r.codexDir, r.path))}
+		FullUsage: func() (*usage.Tracker, SubagentUsages) {
+			u := tl.HistoryUsage(r.codexDir, r.path)
+			return tl.FullUsage(u.ByCall), SubagentUsages{NewModelSubagents("codex-children", u)}
 		},
 	}, nil
 }
