@@ -798,6 +798,17 @@ func (s *Store) matchedSlotForKey(home, current, key string) string {
 
 // SaveCurrentMeta 将上游报出的真实邮箱与套餐名按活跃凭据的稳定身份键持久化到 state.json。
 func (s *Store) SaveCurrentMeta(home, email, plan string) {
+	s.saveMeta(home, "", email, plan)
+}
+
+// SaveMetaForAccount 只在查询时的账号仍然在用时写入。
+func (s *Store) SaveMetaForAccount(home, account, email, plan string) {
+	if account != "" {
+		s.saveMeta(home, account, email, plan)
+	}
+}
+
+func (s *Store) saveMeta(home, account, email, plan string) {
 	email = strings.TrimSpace(email)
 	plan = strings.TrimSpace(plan)
 	if home == "" || (email == "" && plan == "") {
@@ -809,7 +820,7 @@ func (s *Store) SaveCurrentMeta(home, email, plan string) {
 		return
 	}
 	ref, info := s.inspectActiveCred(home)
-	if !info.Valid || ref.key == "" {
+	if !info.Valid || ref.key == "" || (account != "" && account != ref.key) {
 		return
 	}
 	matched := ""
@@ -820,7 +831,7 @@ func (s *Store) SaveCurrentMeta(home, email, plan string) {
 		return
 	}
 	_ = s.withStateLock(home, func() error {
-		return s.saveCurrentMetaLocked(home, email, plan)
+		return s.saveCurrentMetaLocked(home, ref.key, email, plan)
 	})
 }
 
@@ -830,13 +841,13 @@ func metaNeedsUpdate(ds DiskState, key, matched, email, plan string) bool {
 	return planChanged || emailChanged
 }
 
-func (s *Store) saveCurrentMetaLocked(home, email, plan string) error {
+func (s *Store) saveCurrentMetaLocked(home, account, email, plan string) error {
 	cur := s.LoadDiskState(home)
 	if s.activeRelayFromState(home, cur) != "" {
 		return nil
 	}
 	ref, info := s.inspectActiveCred(home)
-	if !info.Valid || ref.key == "" {
+	if !info.Valid || ref.key != account {
 		return nil
 	}
 	matched := ""

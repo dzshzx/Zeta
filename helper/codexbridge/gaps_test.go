@@ -31,6 +31,7 @@ func TestInProcessUsageNormalization(t *testing.T) {
 	})
 	h.srv.on("account/rateLimits/read", func(id, params json.RawMessage) {
 		h.srv.reply(id, map[string]any{
+			"accountId": "acct-bridge-1",
 			"rateLimits": map[string]any{
 				"primary":   map[string]any{"usedPercent": 15.0, "windowDurationMins": 300},
 				"secondary": map[string]any{"usedPercent": 30.0, "windowDurationMins": 10080},

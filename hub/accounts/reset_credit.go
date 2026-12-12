@@ -60,13 +60,15 @@ func (q *Quota) ConsumeResetCredit(key string) {
 	gen := q.gen
 	q.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), askTimeout)
-		defer cancel()
 		outcome, err := q.core.ConsumeResetCredit(ctx, key)
+		cancel()
 		if err != nil || outcome == "" {
 			outcome = "unknown"
 		}
 		// 直接查主机，不受普通刷新间隔和聊天进程缓存影响。
-		usage, refreshErr := q.core.SubmitQuotaUsage(ctx, nil)
+		refresh, stop := context.WithTimeout(context.Background(), askTimeout)
+		defer stop()
+		usage, refreshErr := q.core.SubmitQuotaUsage(refresh, nil)
 		q.loop.Post(func() {
 			if q.gen != gen {
 				return

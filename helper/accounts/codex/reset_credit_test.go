@@ -7,7 +7,27 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 )
+
+func TestQuotaIdentityAfterSwitch(t *testing.T) {
+	home := t.TempDir()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"account-a"}}`)
+	q := NewQuotaStore(home)
+	old := q.LoginStamp()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"account-b"}}`)
+	current := q.LoginStamp()
+	SaveCurrentMeta(home, old, "old@example.com", "old plan")
+	ds := store.LoadDiskState(home)
+	if old == "" || current == "" || current == old || ds.Emails[current] != "" || ds.Plans[current] != "" {
+		t.Fatal("旧请求写入了新账号的资料")
+	}
+	_, _, _, err := FormatUsageAndMetaFromRaw(current, nil, json.RawMessage(`{"accountId":"account-a","rateLimits":{"primary":{"usedPercent":100}}}`))
+	if err == nil {
+		t.Fatal("桥接进程返回了另一个账号的额度")
+	}
+}
 
 func TestResetCreditSnapshot(t *testing.T) {
 	home := t.TempDir()
@@ -17,7 +37,7 @@ func TestResetCreditSnapshot(t *testing.T) {
 	save := func(summary string) string {
 		t.Helper()
 		raw, _, _, err := FormatUsageAndMetaFromRaw(stamp, nil, json.RawMessage(`{
-			"rateLimits":{"primary":{"usedPercent":100},"credits":{"hasCredits":true,"balance":42}},
+			"accountId":"account-a","rateLimits":{"primary":{"usedPercent":100},"credits":{"hasCredits":true,"balance":42}},
 			"rateLimitResetCredits":`+summary+`}`))
 		if err != nil {
 			t.Fatal(err)
@@ -43,7 +63,7 @@ func TestResetCreditSnapshot(t *testing.T) {
 	if key == "" {
 		t.Fatal("卡数应取 availableCount，不取明细条数")
 	}
-	fail := func() (string, error) { t.Fatal("不该消费"); return "", nil }
+	fail := func(string) (string, error) { t.Fatal("不该消费"); return "", nil }
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"account-b"}}`)
 	if _, err := q.WithResetCredit(key, fail); err == nil {
 		t.Fatal("换号后确认仍生效")
@@ -56,7 +76,12 @@ func TestResetCreditSnapshot(t *testing.T) {
 	if err != nil || s == nil || !s.Blocked || s.ResetKey != key || *s.ResetCredits != 2 {
 		t.Fatalf("推送后丢失读数：%+v %v", s, err)
 	}
-	if out, err := q.WithResetCredit(key, func() (string, error) { return "reset", nil }); err != nil || out != "reset" {
+	if out, err := q.WithResetCredit(key, func(account string) (string, error) {
+		if account != stamp {
+			t.Fatal("确认与消费的账号不一致")
+		}
+		return "reset", nil
+	}); err != nil || out != "reset" {
 		t.Fatal(out, err)
 	}
 	s, err = q.Get()
@@ -69,35 +94,37 @@ func TestResetCreditSnapshot(t *testing.T) {
 }
 
 func TestResetCreditAppServer(t *testing.T) {
+	stamp := slotstore.AccountKey("test-account", "")
 	const init = `{"id":1,"result":{}}
 {"id":2,"result":{"account":{"type":"chatgpt"}}}
 {"id":3,"result":{"accountId":"test-account","rateLimitResetCredits":{"availableCount":2}}}
 `
 	for _, outcome := range []string{"reset", "nothingToReset", "noCredit", "alreadyRedeemed"} {
 		var buf bytes.Buffer
-		got, err := runResetCredit(context.Background(), &buf, strings.NewReader(init+`{"id":4,"result":{"outcome":"`+outcome+`"}}`), "attempt", "test-account")
+		got, err := runResetCredit(context.Background(), &buf, strings.NewReader(init+`{"id":4,"result":{"outcome":"`+outcome+`"}}`), "attempt", stamp)
 		if err != nil || got != outcome || strings.Count(buf.String(), "account/rateLimitResetCredit/consume") != 1 || !strings.Contains(buf.String(), `"idempotencyKey":"attempt"`) {
 			t.Fatal(got, err, buf.String())
 		}
 	}
 	for _, input := range []string{
+		strings.Replace(init, `"accountId":"test-account",`, "", 1),
 		strings.Replace(init, "chatgpt", "apiKey", 1),
 		strings.Replace(init, "test-account", "other-account", 1),
 		strings.Replace(init, "availableCount", "unknown", 1),
 	} {
 		var buf bytes.Buffer
-		if _, err := runResetCredit(context.Background(), &buf, strings.NewReader(input), "attempt", "test-account"); err == nil || strings.Contains(buf.String(), "consume") {
+		if _, err := runResetCredit(context.Background(), &buf, strings.NewReader(input), "attempt", stamp); err == nil || strings.Contains(buf.String(), "consume") {
 			t.Fatal("账号或卡数不符时仍提交了消费")
 		}
 	}
 	var buf bytes.Buffer
 	none := strings.Replace(init, `"availableCount":2`, `"availableCount":0`, 1)
-	if got, err := runResetCredit(context.Background(), &buf, strings.NewReader(none), "attempt", "test-account"); err != nil || got != "noCredit" || strings.Contains(buf.String(), "consume") {
+	if got, err := runResetCredit(context.Background(), &buf, strings.NewReader(none), "attempt", stamp); err != nil || got != "noCredit" || strings.Contains(buf.String(), "consume") {
 		t.Fatal("零张卡时仍发送了消费请求")
 	}
 	// Codex 0.177.3 的账号资料缺少工作区时，额度查询仍能给出账号标识和可用卡数。
 	noWorkspace := strings.Replace(init, `"result":{"account":{"type":"chatgpt"}}`, `"error":{"code":-32603,"message":"missing workspace"}`, 1)
-	got, err := runResetCredit(context.Background(), &buf, strings.NewReader(noWorkspace+`{"id":4,"result":{"outcome":"reset"}}`), "attempt", "test-account")
+	got, err := runResetCredit(context.Background(), &buf, strings.NewReader(noWorkspace+`{"id":4,"result":{"outcome":"reset"}}`), "attempt", stamp)
 	if err != nil || got != "reset" {
 		t.Fatal(got, err)
 	}

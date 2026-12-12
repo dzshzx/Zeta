@@ -166,7 +166,7 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 }
 
 // WithResetCredit 在账号切换锁内核对确认时的读数，防止旧弹窗用掉另一个账号的卡。
-func (q QuotaStore) WithResetCredit(key string, consume func() (string, error)) (string, error) {
+func (q QuotaStore) WithResetCredit(key string, consume func(account string) (string, error)) (string, error) {
 	var outcome string
 	err := q.Store.withStateLock(q.Home, func() error {
 		account, plan, ok := q.activeEligible()
@@ -178,7 +178,7 @@ func (q QuotaStore) WithResetCredit(key string, consume func() (string, error)) 
 			return err
 		}
 		var err error
-		outcome, err = consume()
+		outcome, err = consume(account)
 		if err == nil && outcome == "reset" {
 			// 完整额度查询会保留拒绝标志。收到明确的重置成功后，旧的拒绝才失效。
 			q.Store.quotaMu.Lock()

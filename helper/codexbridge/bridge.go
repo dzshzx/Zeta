@@ -547,13 +547,12 @@ func (b *bridge) controlInitialize(reqID string) {
 
 func (b *bridge) controlGetUsage(reqID string) {
 	// 优先复用当前 app-server 连接查询额度并转换为 accounts.ParseUsage 兼容格式，避免多起子进程。
-	if b.rpc != nil {
-		stamp := codexacct.NewQuotaStore(b.home).LoginStamp()
+	if stamp := codexacct.NewQuotaStore(b.home).LoginStamp(); b.rpc != nil && stamp != "" {
 		acctRaw, _ := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
 		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}); err == nil {
 			if formatted, email, plan, ferr := codexacct.FormatUsageAndMetaFromRaw(stamp, acctRaw, limitsRaw); ferr == nil {
 				if email != "" || plan != "" {
-					codexacct.SaveCurrentMeta(b.home, email, plan)
+					codexacct.SaveCurrentMeta(b.home, stamp, email, plan)
 				}
 				b.PostToLoop(func() { b.ReplyControlSuccess(reqID, formatted) })
 				return
@@ -917,9 +916,6 @@ func (b *bridge) turnChoicesLocked() turnChoices {
 	if active := b.effectiveEffort(); b.effortOverridden || (b.sentEffort != "" && b.sentEffort != active) {
 		c.effort = active
 	}
-	if c.effort != "" {
-		b.sentEffort = c.effort
-	}
 	return c
 }
 
@@ -940,7 +936,14 @@ func (b *bridge) callWithSettings(c turnChoices, method string, params map[strin
 		onReply(nil, err)
 		return
 	}
+	b.RunOnLoop(func() { b.rememberEffort(c) })
 	_, _ = b.rpc.CallOrdered(method, params, onReply)
+}
+
+func (b *bridge) rememberEffort(c turnChoices) {
+	if c.effort != "" && c.sid == b.SessionID() {
+		b.sentEffort = c.effort
+	}
 }
 
 // runStreamTurn 发出开轮请求（普通、审查或压缩）。call 须用 CallOrdered 并把 onReply 原样传入：
@@ -1045,7 +1048,12 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		params["approvalPolicy"] = harnessdef.CodexApprovalOnRequest
 		params["approvalsReviewer"] = harnessdef.CodexReviewer(c.mode)
 		params["sandboxPolicy"] = map[string]any{"type": "dangerFullAccess"}
-		_, _ = b.rpc.CallOrdered("turn/start", params, onReply)
+		_, _ = b.rpc.CallOrdered("turn/start", params, func(raw json.RawMessage, err error) {
+			if err == nil {
+				b.PostToLoop(func() { b.rememberEffort(c) })
+			}
+			onReply(raw, err)
+		})
 	})
 }
 

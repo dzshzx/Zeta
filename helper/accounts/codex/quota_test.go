@@ -388,7 +388,7 @@ func TestUnknownPlanReplacesSavedPlan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		SaveCurrentMeta(home, email, plan)
+		SaveCurrentMeta(home, NewQuotaStore(home).LoginStamp(), email, plan)
 		listed, err := host.List(t.Context())
 		if err != nil || listed.Current == nil || listed.Current.Plan != c.plan || listed.Current.PlanCode != c.code {
 			t.Errorf("%s：账号 = %+v (%v)，应为 %q/%q", c.raw, listed.Current, err, c.plan, c.code)
