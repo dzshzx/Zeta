@@ -83,6 +83,8 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 	c.r.Items = append(read.reducer.Items, c.r.Items...)
 	c.earlier, c.earlierAnchor = res.Skipped, res.Anchor
 	c.todoSeed = res.TodoSeed
-	c.usage.PrependHistory(read.usage())
+	if !res.UsageAlreadyCounted {
+		c.usage.PrependHistory(read.usage())
+	}
 	return nil
 }

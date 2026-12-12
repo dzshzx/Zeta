@@ -786,23 +786,21 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 	if p.TokenUsage.Last == nil && p.TokenUsage.Total == nil {
 		return
 	}
-	t.lastUsage, t.totalUsage = p.TokenUsage.Last, p.TokenUsage.Total
-	if t.usageTurnID == "" {
-		t.usageTurnID = cmp.Or(p.TurnID, t.turnID)
-		if t.usageTurnID == "" {
-			t.usageTurnID = b.ids.Next("codex-usage-")
-		}
+	id := cmp.Or(t.usage.TurnID, p.TurnID, t.turnID)
+	if id == "" {
+		id = b.ids.Next("codex-usage-")
 	}
-	if t.lastUsage != nil {
-		b.contextTokens = cmp.Or(t.lastUsage.InputTokens, t.lastUsage.TotalTokens)
+	if last := p.TokenUsage.Last; last != nil {
+		b.contextTokens = cmp.Or(last.InputTokens, last.TotalTokens)
+	}
+	t.usage = usage.CodexUsage{
+		TurnID: id, Model: b.currentModel, Window: b.windowSize,
+		Last: p.TokenUsage.Last.tokens(), Total: p.TokenUsage.Total.tokens(),
 	}
 	b.Emit(bridgekit.StreamEvent(map[string]any{
-		"type":  "message_delta",
-		"usage": map[string]any{"input_tokens": b.contextTokens},
-		"codex_usage": usage.CodexUsage{
-			TurnID: t.usageTurnID, Model: b.currentModel, Window: b.windowSize,
-			Last: t.lastUsage.tokens(), Total: t.totalUsage.tokens(),
-		},
+		"type":        "message_delta",
+		"usage":       map[string]any{"input_tokens": b.contextTokens},
+		"codex_usage": t.usage,
 	}))
 }
 

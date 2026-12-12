@@ -73,18 +73,18 @@ type HistoryEvent struct {
 
 // HistoryResult 是 Deps.Store.History 读出的一段历史及其表头信息。
 type HistoryResult struct {
-	Stale         bool
-	Skipped       int
-	Anchor        string
-	TodoSeed      []*transcript.Step
-	Model         string
-	Effort        string // 历史记录中最后一次真实回答实际使用的思考强度（含工具默认）
-	SwitchedModel string
-	HookSeen      []string
-	UsageBaseline *HistoryUsageBaseline
-	// FullUsage 已按整份记录统计用量，翻到更早的页时传空统计，避免重复计入。
-	FullUsage *usage.Tracker
-	Events    []HistoryEvent
+	Stale               bool
+	Skipped             int
+	Anchor              string
+	TodoSeed            []*transcript.Step
+	Model               string
+	Effort              string // 历史记录中最后一次真实回答实际使用的思考强度（含工具默认）
+	SwitchedModel       string
+	HookSeen            []string
+	UsageBaseline       *HistoryUsageBaseline
+	FullUsage           *usage.Tracker // 首次加载时按整份记录统计的用量。
+	UsageAlreadyCounted bool           // 这一页已在首次加载时计入。
+	Events              []HistoryEvent
 	// FileVersions 是读历史时在 I/O 边界为回答内本地 Markdown 图片采集好的版本表（路径 → 版本串）；
 	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复 Stat。
 	FileVersions map[string]string

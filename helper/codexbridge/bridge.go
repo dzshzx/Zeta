@@ -18,6 +18,7 @@ import (
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // RunOptions 是进程内启动 codex 桥接的完整配置，不依赖包级全局变量。
@@ -45,9 +46,7 @@ type queuedSteer struct {
 
 type turnState struct {
 	turnID             string
-	usageTurnID        string
-	lastUsage          *tokenBreakdown
-	totalUsage         *tokenBreakdown
+	usage              usage.CodexUsage
 	q                  queuedPrompt
 	stream             *turnStream
 	start              time.Time
@@ -953,7 +952,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 
 	res := map[string]any{
 		"type":          "result",
-		"codex_turn_id": t.usageTurnID,
+		"codex_turn_id": t.usage.TurnID,
 		"subtype":       subtype,
 		"is_error":      isErr,
 		"session_id":    cmp.Or(t.sid, b.SessionID()),
@@ -964,20 +963,17 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 		res["result"] = errMsg
 	}
 	model := cmp.Or(b.currentModel, "codex")
-	if t.lastUsage != nil {
-		res["usage"] = map[string]any{
-			"input_tokens":                max(t.lastUsage.InputTokens-t.lastUsage.CachedInputTokens, 0),
-			"output_tokens":               t.lastUsage.OutputTokens,
-			"cache_read_input_tokens":     t.lastUsage.CachedInputTokens,
-			"cache_creation_input_tokens": t.lastUsage.CacheWriteInputTokens,
+	if last := t.usage.Last; last != nil {
+		res["usage"] = usage.APITokens{
+			Input: last.Input, Output: last.Output, CacheRead: last.CacheRead, CacheWrite: last.CacheWrite,
 		}
 	}
-	if t.totalUsage != nil {
+	if total := t.usage.Total; total != nil {
 		mu := map[string]any{
-			"inputTokens":              max(t.totalUsage.InputTokens-t.totalUsage.CachedInputTokens, 0),
-			"outputTokens":             t.totalUsage.OutputTokens,
-			"cacheReadInputTokens":     t.totalUsage.CachedInputTokens,
-			"cacheCreationInputTokens": t.totalUsage.CacheWriteInputTokens,
+			"inputTokens":              total.Input,
+			"outputTokens":             total.Output,
+			"cacheReadInputTokens":     total.CacheRead,
+			"cacheCreationInputTokens": total.CacheWrite,
 		}
 		if b.windowSize > 0 {
 			mu["contextWindow"] = b.windowSize

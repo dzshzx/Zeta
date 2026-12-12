@@ -567,21 +567,18 @@ func TestCodexUsageAcrossPagesAndInterruptedTurns(t *testing.T) {
 	}
 	tracker := ctxusage.New()
 	tracker.PrependHistory(res.FullUsage)
-	check := func() {
-		t.Helper()
-		u := tracker.Snapshot(nil)
-		want := []ctxusage.Tokens{{Input: 70, CacheRead: 80, Output: 18}, {Input: 70, CacheRead: 130, Output: 20}, {Input: 10, CacheRead: 200, Output: 7}}
-		if len(u.Turns) != len(want) || u.CostPartial || u.TotalCost == nil || !u.CostEstimated || *u.ContextTokens != 210 || *u.ContextWindow != 475000 {
-			t.Fatalf("用量 = %+v", u)
-		}
-		for i, w := range want {
-			if u.Turns[i].Tokens != w {
-				t.Fatalf("第 %d 轮 = %+v，预期 %+v", i+1, u.Turns[i], w)
-			}
+	u := tracker.Snapshot(nil)
+	want := []ctxusage.Tokens{{Input: 70, CacheRead: 80, Output: 18}, {Input: 70, CacheRead: 130, Output: 20}, {Input: 10, CacheRead: 200, Output: 7}}
+	if len(u.Turns) != len(want) || u.CostPartial || u.TotalCost == nil || !u.CostEstimated || *u.ContextTokens != 210 || *u.ContextWindow != 475000 {
+		t.Fatalf("用量 = %+v", u)
+	}
+	for i, w := range want {
+		if u.Turns[i].Tokens != w {
+			t.Fatalf("第 %d 轮 = %+v，预期 %+v", i+1, u.Turns[i], w)
 		}
 	}
-	check()
 	earlier := mustHistory(t, e, conv.HistoryRequest{File: file, Paging: true, End: res.Skipped, Anchor: res.Anchor, Rest: true})
-	tracker.PrependHistory(earlier.FullUsage)
-	check()
+	if !earlier.UsageAlreadyCounted || earlier.FullUsage != nil || earlier.UsageBaseline != nil {
+		t.Fatal("翻页不应重新汇总用量")
+	}
 }

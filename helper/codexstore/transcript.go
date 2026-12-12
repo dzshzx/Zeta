@@ -39,7 +39,7 @@ type Timeline struct {
 	Effort        string
 	codexDir      string
 	sessionID     string
-	mainTokens    [3]int64
+	mainTokens    usage.Tokens
 	usageEvents   []usageEvent
 	subagentCalls []subagentCallRecord
 }
@@ -270,6 +270,7 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 }
 
 type timelineBuilder struct {
+	collectUsage    bool
 	tl              *Timeline
 	codexDir        string
 	threads         subAgentThreads
@@ -287,21 +288,18 @@ type usageEvent struct {
 	compact   bool
 }
 
+const compactBoundary = `{"type":"system","subtype":"compact_boundary"}`
+
 // FullUsage 汇总所有轮次，不受消息列表分页影响。
-func (tl *Timeline) FullUsage(child func(string) *conv.HistoryEvent) *usage.Tracker {
+func (tl *Timeline) FullUsage(children map[string]map[string][3]int64) *usage.Tracker {
 	t := usage.New()
 	for _, ev := range tl.usageEvents {
 		switch {
 		case ev.compact:
-			t.ObserveHistory([]byte(`{"type":"system","subtype":"compact_boundary"}`))
+			t.ObserveHistory([]byte(compactBoundary))
 		case ev.childCall != "":
-			if child == nil {
-				continue
-			}
-			if u := child(ev.childCall); u != nil {
-				for _, m := range u.Models {
-					t.AddCodexChild(ev.sample.TurnID, m.Model, m.Usage.Tokens())
-				}
+			for model, v := range children[ev.childCall] {
+				t.AddCodexChild(ev.sample.TurnID, model, usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
 			}
 		default:
 			t.ObserveCodex(ev.sample)
@@ -375,16 +373,20 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			}
 		}
 	case "compacted":
-		b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{compact: true})
+		if b.collectUsage {
+			b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{compact: true})
+		}
 		b.addEvent(conv.HistoryEvent{
 			Type:      "system",
 			Subtype:   "compact_boundary",
 			Timestamp: ts,
-			Raw:       json.RawMessage(`{"type":"system","subtype":"compact_boundary"}`),
+			Raw:       json.RawMessage(compactBoundary),
 		})
 	case "event_msg":
 		b.threads.observe(rl.Payload)
-		b.consumeTokenCount(rl.Payload)
+		if b.collectUsage {
+			b.consumeTokenCount(rl.Payload)
+		}
 	case "response_item":
 		b.consumeResponseItem(ts, rl.Payload)
 	}
@@ -409,15 +411,16 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 	if ev.Type != "token_count" || ev.Info == nil {
 		return
 	}
-	if total := ev.Info.TotalTokenUsage; total != nil {
-		b.tl.mainTokens = normalizeCodexTokens(total)
-	} else if last := ev.Info.LastTokenUsage; last != nil {
-		b.tl.mainTokens = addTriplet(b.tl.mainTokens, normalizeCodexTokens(last))
-	}
-	b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: usage.CodexUsage{
+	sample := usage.CodexUsage{
 		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.currentModel, Window: ev.Info.ModelContextWindow,
 		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
-	}})
+	}
+	if sample.Total != nil {
+		b.tl.mainTokens = *sample.Total
+	} else if sample.Last != nil {
+		b.tl.mainTokens = b.tl.mainTokens.Add(*sample.Last)
+	}
+	b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: sample})
 }
 
 func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
@@ -502,7 +505,9 @@ func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
 		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq+1))
 		in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
 		if isSubagentToolName(ri.Name) {
-			b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: usage.CodexUsage{TurnID: b.turnID}, childCall: callID})
+			if b.collectUsage {
+				b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: usage.CodexUsage{TurnID: b.turnID}, childCall: callID})
+			}
 			if b.pendingSubagent == nil {
 				b.pendingSubagent = map[string]subagentCallSpec{}
 			}
@@ -611,8 +616,9 @@ func ReadTimeline(path string) (*Timeline, error) {
 
 	codexDir, sid, _ := ParseTranscriptPath(path)
 	b := &timelineBuilder{
-		tl:       &Timeline{codexDir: codexDir, sessionID: sid},
-		codexDir: codexDir,
+		collectUsage: true,
+		tl:           &Timeline{codexDir: codexDir, sessionID: sid},
+		codexDir:     codexDir,
 	}
 	for {
 		raw, rerr := rr.nextLine()

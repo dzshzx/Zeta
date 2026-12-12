@@ -439,7 +439,7 @@ func (tl *Timeline) HistoryUsage(codexDir, parentPath string) conv.SessionHistor
 		codexDir = tl.codexDir
 	}
 	out := emptyHistoryUsage()
-	out.MainTotal = tl.mainTokens
+	out.MainTotal = [3]int64{tl.mainTokens.Input, tl.mainTokens.Output, tl.mainTokens.CacheRead}
 	if codexDir == "" || len(tl.subagentCalls) == 0 {
 		return out
 	}
