@@ -267,7 +267,7 @@ func NewAgentSpawnOrder(group []*AgentTreeNode) AgentSpawnOrder {
 	return o
 }
 
-// Compare 比较两个节点的产生先后；分不出先后时为 0（同一步批量派出且时刻相同），由调用方按原有次序定。
+// Compare 比较两个节点的产生先后；分不出先后时为 0，由调用方按原有次序定。
 func (o AgentSpawnOrder) Compare(a, b *AgentTreeNode) int {
 	if o.spawnStep {
 		if c := cmp.Compare(a.SpawnStepIndex, b.SpawnStepIndex); c != 0 {
@@ -282,7 +282,7 @@ func (o AgentSpawnOrder) Compare(a, b *AgentTreeNode) int {
 	return cmp.Or(cmp.Compare(aTier, bTier), cmp.Compare(aTs, bTs))
 }
 
-// startKey：在跑却还没有开始时刻的是刚派出、尚未落盘的，算最新；已不在跑又不知道开始时刻的算最旧。
+// startKey：在跑却还没有开始时刻的是刚派出、尚未落盘的，算最新；其余状态不知道开始时刻的算最旧，彼此按更新时刻排。
 func (n *AgentTreeNode) startKey() (tier int, ts int64) {
 	if n.StartedAt > 0 {
 		return 1, n.StartedAt

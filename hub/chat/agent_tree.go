@@ -47,7 +47,7 @@ type AgentTreeBoardNode struct {
 	Terminated    bool   `json:"terminated,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
 	DurationMs    int64  `json:"durationMs,omitempty"`
-	chronOrder    int    // 投影前按发现先后记录的 1-based 序号，仅用于重名筛选芯片稳定编号
+	chronOrder    int    // 投影前按发现先后记录的 1-based 序号，分不出产生先后时按它排
 }
 
 // BoostRound 表示单个 /boost 协调者的一轮执行阶段（支持多轮重入分组）。
@@ -163,7 +163,7 @@ func agentTreeLatestStarts(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState)
 	return tree, swarmAt
 }
 
-// AgentTreeRootsNewestFirst 按新开始的在前列出 conv.state.agent_tree 的顶层根节点（核心按开始先后给，这里倒过来）；
+// AgentTreeRootsNewestFirst 按新派出的在前列出 conv.state.agent_tree 的顶层根节点（核心按 sessionproto.AgentSpawnOrder 旧的在前给，这里倒过来）；
 // 执行树看板的同级顺序也是新的在前。
 func AgentTreeRootsNewestFirst(s *coreapi.AgentTreeState) []coreapi.AgentTreeRootSummary {
 	if s == nil || len(s.Roots) == 0 {
@@ -452,7 +452,7 @@ func (b AgentTreeBoard) FilterChoices(lang string) []AgentTreeFilterChoice {
 		}
 	}
 	for base, group := range dups {
-		sortFilterChoiceChronAsc(group, nodes)
+		sortAgentNodesOldestFirst(group, func(i int) *AgentTreeBoardNode { return nodes[i] })
 		for rank, idx := range group {
 			out[idx].Label = base + " #" + strconv.Itoa(rank+1)
 		}
@@ -573,22 +573,6 @@ func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
 		appendNode(&b.Nodes[i])
 	}
 	return out
-}
-
-func sortFilterChoiceChronAsc(group []int, nodes []*AgentTreeBoardNode) {
-	order, allChronOrder := agentNodeOrder(group, func(i int) *AgentTreeBoardNode { return nodes[i] })
-	slices.SortFunc(group, func(aIdx, bIdx int) int {
-		a, b := nodes[aIdx], nodes[bIdx]
-		if c := order.Compare(&a.AgentTreeNode, &b.AgentTreeNode); c != 0 {
-			return c
-		}
-		if allChronOrder {
-			if c := cmp.Compare(a.chronOrder, b.chronOrder); c != 0 {
-				return c
-			}
-		}
-		return cmp.Compare(aIdx, bIdx)
-	})
 }
 
 // AgentTreeStateTitle 返回 conv.state.agent_tree 对应的模式本地化标题。
@@ -1028,28 +1012,24 @@ func visitUnvisitedAgentNodes(nodes []AgentTreeBoardNode, visited []bool, visit 
 }
 
 func sortAgentTreeSiblingIndices(indices []int, nodes []AgentTreeBoardNode) {
+	sortAgentNodesOldestFirst(indices, func(i int) *AgentTreeBoardNode { return &nodes[i] })
+	slices.Reverse(indices)
+}
+
+// sortAgentNodesOldestFirst 按产生先后（旧在前，见 sessionproto.AgentSpawnOrder）排一组节点的下标，分不出先后时按发现序号。
+func sortAgentNodesOldestFirst(indices []int, nodeAt func(int) *AgentTreeBoardNode) {
 	if len(indices) <= 1 {
 		return
 	}
-	order, _ := agentNodeOrder(indices, func(i int) *AgentTreeBoardNode { return &nodes[i] })
-	slices.SortFunc(indices, func(aIdx, bIdx int) int {
-		if c := order.Compare(&nodes[aIdx].AgentTreeNode, &nodes[bIdx].AgentTreeNode); c != 0 {
-			return -c
-		}
-		return cmp.Compare(bIdx, aIdx)
-	})
-}
-
-// agentNodeOrder 给出这组节点按产生先后比较的口径，并报告它们是否都带发现序号。
-func agentNodeOrder(indices []int, nodeAt func(int) *AgentTreeBoardNode) (order sessionproto.AgentSpawnOrder, allChronOrder bool) {
 	group := make([]*sessionproto.AgentTreeNode, len(indices))
-	allChronOrder = true
 	for i, idx := range indices {
-		n := nodeAt(idx)
-		group[i] = &n.AgentTreeNode
-		allChronOrder = allChronOrder && n.chronOrder > 0
+		group[i] = &nodeAt(idx).AgentTreeNode
 	}
-	return sessionproto.NewAgentSpawnOrder(group), allChronOrder
+	order := sessionproto.NewAgentSpawnOrder(group)
+	slices.SortStableFunc(indices, func(aIdx, bIdx int) int {
+		a, b := nodeAt(aIdx), nodeAt(bIdx)
+		return cmp.Or(order.Compare(&a.AgentTreeNode, &b.AgentTreeNode), cmp.Compare(a.chronOrder, b.chronOrder))
+	})
 }
 
 func projectAgentTreeMessages(raw []coreapi.AgentTreeMessage, nodeMap map[string]AgentTreeBoardNode, hadRawNodes bool) []AgentTreeBoardMessage {
@@ -1179,19 +1159,7 @@ func sortBoostChildrenAsc(src []AgentTreeBoardNode) []AgentTreeBoardNode {
 	for i := range indices {
 		indices[i] = i
 	}
-	order, allChronOrder := agentNodeOrder(indices, func(i int) *AgentTreeBoardNode { return &src[i] })
-	slices.SortStableFunc(indices, func(aIdx, bIdx int) int {
-		a, b := &src[aIdx], &src[bIdx]
-		if c := order.Compare(&a.AgentTreeNode, &b.AgentTreeNode); c != 0 {
-			return c
-		}
-		if allChronOrder {
-			if c := cmp.Compare(a.chronOrder, b.chronOrder); c != 0 {
-				return c
-			}
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
+	sortAgentNodesOldestFirst(indices, func(i int) *AgentTreeBoardNode { return &src[i] })
 	out := make([]AgentTreeBoardNode, len(src))
 	for i, idx := range indices {
 		out[i] = src[idx]
