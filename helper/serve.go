@@ -207,7 +207,7 @@ type coreLink struct {
 }
 
 func dialCore(e *harness.Env, o *serveOut) (*coreLink, error) {
-	exe, err := os.Executable()
+	exe, err := coreExecutable()
 	if err != nil {
 		return nil, err
 	}

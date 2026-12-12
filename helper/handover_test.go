@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"net"
 	"os"
+	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -16,7 +18,7 @@ import (
 func startCoreBuilt(t *testing.T, p core.Paths, n string) int {
 	t.Helper()
 	t.Setenv(testBuildEnv, n)
-	exe, err := os.Executable()
+	exe, err := coreExecutable()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,4 +128,27 @@ func TestHandoverWaitsForCleanupAfterEOF(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestUninstalledHelperLeavesRunningCoreAlone(t *testing.T) {
+	e, p := coreEnv(t)
+	if e.Name != "zeta" {
+		t.Fatal(e.Name)
+	}
+	pid := startCoreBuilt(t, p, "5")
+	t.Setenv(testBuildEnv, "9")
+	outside, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"serve", "core", "core-takeover"} {
+		cmd := exec.Command(outside, command)
+		cmd.Stdin = strings.NewReader("{\"id\":1,\"method\":\"sessions.watch\"}\n")
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "拒绝启动") {
+			t.Fatalf("%s 未拒绝启动：%s %v", command, out, err)
+		}
+		if pid == 0 || corePid(p) != pid || !listening(p) {
+			t.Fatalf("%s 影响了原核心", command)
+		}
+	}
 }

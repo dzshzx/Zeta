@@ -68,6 +68,15 @@ var (
 )
 
 func main() {
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "serve", "core", "core-takeover":
+			if err := checkInstallDir(harness.NewEnv()); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+		}
+	}
 	info := buildInfo()
 	agybridge.ClientVersion = info.Version
 	if len(os.Args) > 0 && filepath.Base(os.Args[0]) == phonehub.ServerName {
@@ -265,3 +274,18 @@ func dispatch(e *harness.Env, o *fsutil.Emitter, args []string) error {
 	}
 	return errUsage
 }
+
+// 交班会让正在运行的核心退出，必须在连接它之前核对当前程序的真实位置。
+func checkInstallDir(e *harness.Env) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(e.Home, ".cache", e.Name, "bin")
+	if !filepath.IsAbs(e.Home) || !filepath.IsLocal(e.Name) || filepath.Base(e.Name) != e.Name || e.Name == "." || filepath.Dir(exe) != dir {
+		return fmt.Errorf("拒绝启动，请从 %s 运行 zeta-helper", dir)
+	}
+	return nil
+}
+
+var coreExecutable = os.Executable
