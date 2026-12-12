@@ -427,7 +427,11 @@ func (s *Store) makeAccount(name string, meta SavedMeta, plan string, current, p
 
 // resolvePlan 定下账号的套餐名与种类码：存过的套餐名 plan 不为空就用它；否则用兜底名 def（登录方式自带的，如
 // API Key），兜底名是占位的 DefaultPlan 时还不知道套餐，种类码为 accounts.PlanUnknown。
+// 上游明说不认识这个套餐时，存的套餐名就是 accounts.PlanUnknown，换回占位名。
 func (s *Store) resolvePlan(plan, def string) (string, string) {
+	if plan == accounts.PlanUnknown {
+		return s.spec.DefaultPlan, accounts.PlanUnknown
+	}
 	if plan != "" {
 		return plan, ""
 	}

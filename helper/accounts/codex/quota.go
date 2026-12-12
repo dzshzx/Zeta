@@ -324,7 +324,8 @@ func sortBuckets(in []RateLimitBucket) []RateLimitBucket {
 }
 
 // formatPlanType 把 Codex 的套餐代号换成 OpenAI 对外用的名称，与 Codex 自己 /status 的叫法一致
-// （openai/codex 的 codex-rs/tui/src/subscription.rs）。没收录的代号原样返回。
+// （openai/codex 的 codex-rs/tui/src/subscription.rs）。没收录的代号原样返回；
+// 本机 Codex 不认识的套餐一律报成 unknown，换成 accounts.PlanUnknown 存下，界面说「套餐未知」，不留着上一个套餐名。
 func formatPlanType(raw string) string {
 	s := strings.TrimSpace(raw)
 	switch strings.ToLower(s) {
@@ -358,6 +359,8 @@ func formatPlanType(raw string) string {
 		return "ChatGPT Academic Researchers"
 	case "sci_plus":
 		return "ChatGPT Academic Researchers Plus"
+	case "unknown":
+		return accounts.PlanUnknown
 	default:
 		return s
 	}

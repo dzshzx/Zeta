@@ -371,3 +371,31 @@ func TestFormatPlanType(t *testing.T) {
 		}
 	}
 }
+
+// 换到本机 Codex 不认识的套餐后，账号列表与额度都说套餐未知，不留着上一个套餐名。
+func TestUnknownPlanReplacesSavedPlan(t *testing.T) {
+	home := t.TempDir()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`)
+	host := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	for _, c := range []struct{ raw, plan, code string }{
+		{"plus", "ChatGPT Plus", ""},
+		{"unknown", "Codex", accounts.PlanUnknown},
+	} {
+		usage, email, plan, err := FormatUsageAndMetaFromRaw(
+			json.RawMessage(`{"account":{"type":"chatgpt","email":"a@example.com","planType":"`+c.raw+`"}}`),
+			json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}}}`),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		SaveCurrentMeta(home, email, plan)
+		listed, err := host.List(t.Context())
+		if err != nil || listed.Current == nil || listed.Current.Plan != c.plan || listed.Current.PlanCode != c.code {
+			t.Errorf("%s：账号 = %+v (%v)，应为 %q/%q", c.raw, listed.Current, err, c.plan, c.code)
+		}
+		snap, _, err := NewQuotaStore(home).Usage(usage, time.Now())
+		if err != nil || snap.Plan != c.plan || snap.PlanCode != c.code {
+			t.Errorf("%s：额度 = %q/%q (%v)，应为 %q/%q", c.raw, snap.Plan, snap.PlanCode, err, c.plan, c.code)
+		}
+	}
+}
