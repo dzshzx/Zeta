@@ -64,11 +64,15 @@ class TestHelperServe(
     private val writer: BufferedWriter
 
     init {
-        val builder = ProcessBuilder(TestHelper.binary.path, "serve").directory(home)
+        val bin = TestHelper.binary.copyTo(File(home, ".cache/zeta-dev/bin/zeta-helper"))
+        check(bin.setExecutable(true))
+        val builder = ProcessBuilder(bin.path, "serve").directory(home)
         builder.environment().apply {
             put("HOME", home.path)
             put("LANG", "C.UTF-8")
-            put(AppVariant.LINUX_NAME_ENV, "zeta")
+            remove("ZETA_CORE_DIR")
+            remove("ZETA_HOST")
+            put(AppVariant.LINUX_NAME_ENV, "zeta-dev")
             putAll(extraEnv)
         }
         process = builder.start()
