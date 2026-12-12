@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -544,14 +544,7 @@ func firstWorkspacePath(raw string) string {
 }
 
 func cleanWorkspaceItem(s string) string {
-	s = strings.TrimSpace(strings.Trim(s, `"`))
-	if strings.HasPrefix(s, "file://") {
-		if u, err := url.Parse(s); err == nil && u.Path != "" {
-			return u.Path
-		}
-		return strings.TrimPrefix(s, "file://")
-	}
-	return s
+	return fsutil.LocalPath(strings.TrimSpace(strings.Trim(s, `"`)))
 }
 
 func truncateRunes(s string, max int) string {

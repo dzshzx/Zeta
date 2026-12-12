@@ -5,9 +5,11 @@
 ## 进度
 
 - [x] 权限收成「自动审批」「完全放行」两档（见「权限模式」）
-- [ ] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
-- [ ] 修正 `/review`、图片失败处理与模型分页（见「命令、输入与模型列表」）
-- [ ] 补齐历史用户图片恢复（见「历史用户图片恢复」）
+- [ ] 默认档与思考强度的三处不一致（见「权限模式」的「未做」）
+- [x] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
+- [x] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
+- [x] 补齐历史用户图片恢复（见「历史用户图片恢复」）
+- [x] 步骤与消息照 Codex 的真实格式解析，实时与历史一致（见「步骤与消息格式」）
 
 ## 权限模式
 
@@ -22,27 +24,26 @@
 
 ## 控制应答与通知隔离
 
-- **现状**：
-  - `helper/codexbridge/bridge.go` 的 `controlInterrupt`（`turn/interrupt`）与 `controlRename`（`thread/name/set`）丢弃 RPC 错误并无条件向客户端回复成功；改名失败时本地 `b.title` 已被改写。
-  - `helper/codexbridge/stream.go` 的 `onErrorNotification` 未解析或校验 `threadId` 与 `turnId`（`ErrorNotification` 协议必填字段），收到其他线程或轮次的非重试错误通知时会错误结束当前活跃轮次。
-- **做法**：`controlInterrupt` 与 `controlRename` 在 RPC 返回错误时回复控制错误，改名仅在成功后更新本地标题；`onErrorNotification` 校验 `threadId` 与 `turnId` 匹配当前会话与活跃轮次后再结束轮次，并同步核查 `onTurnStarted` / `onTurnCompleted` 等通知的 `threadId` 过滤。
-- **验收**：模拟 Codex 服务拒绝 `turn/interrupt` 与 `thread/name/set` 时桥接返回错误且不污染本地标题；投递其他线程或轮次的 `error` 通知不影响当前轮次。
+- `turn/interrupt`、`thread/name/set` 失败时回控制错误，标题只在改成后更新；中断失败时这一轮照常继续。
+- 子代理的通知和主对话走同一条连接，`stream.go` 的 `otherThread` 按 `threadId` 滤掉别的会话的全部通知；`error` 通知另核对 `turnId`。
+- 轮次编号以开轮请求的应答为准：`/review` 的 `turn/started` 带的是内部子会话的编号，和应答、`turn/completed` 的不同。
 
 ## 命令、输入与模型列表
 
-手动压缩和普通请求共用轮次生命周期。用量只取本轮通知，收到 `turn/completed` 后结算。
-
-- **现状**：
-  - `helper/codexbridge/bridge.go` 的 `runReviewTurn` 忽略 `/review` 后的目标参数，始终写死 `target: {type: "uncommittedChanges"}`（协议 `ReviewStartParams.target` 支持 `uncommittedChanges` / `baseBranch` / `commit` / `custom`）。
-  - `buildUserInputs` 在图片解码或写临时文件失败时静默跳过图片并继续提交文字，用户收不到失败原因。
-  - `loadModels` 只请求第一页 `model/list`，未读取 `nextCursor` 继续翻页。
-- **做法**：
-  - `/review` 按以下规则解析参数：无参走 `uncommittedChanges`、`--base <分支>` 走 `baseBranch`、`--commit <sha>` 走 `commit`、其余文字走 `custom`（`instructions`）。
-  - 图片准备失败时中止本轮并向用户返回错误。 `loadModels` 按 `nextCursor` 循环拉取全部模型页。
-- **验收**：使用模拟 Codex 服务逐项覆盖上述 3 个场景的单元测试全部通过。
+- `/review` 后面没写时审查未提交的改动，`--base <分支>` 审查与那个分支的差异，`--commit <提交>` 审查那次提交，其余文字当作审查要求。
+- `/compact` 当成一轮等到 `turn/completed`，压缩标记跟 `contextCompaction` 步骤走。
+- 图片解码或存临时文件失败时这条消息不发，把原因报给用户；用量只取本轮的通知，收到 `turn/completed` 后结算；模型清单按 `nextCursor` 读完各页。
 
 ## 历史用户图片恢复
 
-- **现状**：`helper/codexstore/transcript.go` 的 `consumeMessage` 与 `extractContentText` 只提取 `text` 字段，图文消息恢复后丢图、纯图片消息被整条跳过；`helper/internal/harness/codex.go` 的 `codexRecord.Image` 直接返回未实现错误。`codex-cli 0.174.0` 实测 rollout 记录的 `response_item`（`role: "user"`）中，图片已通过 `{"type": "input_image", "image_url": "data:image/...;base64,..."}` 内嵌存储，不依赖临时文件，且其前会附带一条 `{"type": "input_text", "text": "<image name=[Image #1] path=\"...\">"}` 占位标签。
-- **做法**：在 `helper/codexstore` 解析 `input_image` 块为历史图片块并过滤 Codex 自动插入的 `<image name=... path="...">` 占位文本，同时实现 `codexRecord.Image` 按记录内嵌的 data URL 返回图片数据。
-- **验收**：含图与纯图的 Codex 历史会话重开后可正常展示图片，且用户气泡中不出现 `<image ...>` 占位标签。
+- 图片数据在 `response_item` 用户消息的 `input_image` 里，用户写的文字在紧跟的 `UserMessage` 条目里，两边合起来还原；`codexstore.ReadSessionImage` 按「行号.序号」取图。
+
+## 步骤与消息格式
+
+`codex-cli 0.177.3` 用 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.3-astra` 各跑真实会话，并抽查 0.128 到 0.177 的会话记录，结论：
+
+- **同一种步骤两种写法**：实时通知是驼峰字段，会话记录是蛇形字段，命令、改动、路径的写法都不同，统一由 `helper/codexitem` 解析；样本见它的 `testdata`。
+- **命令的外壳**：Codex 给的命令是 `/usr/bin/zsh -lc '…'` 拼成的一行，`codexitem.Unwrap` 拆掉。Codex 不给命令说明，标题按它认出的读文件、搜索来写。
+- **历史以条目为准**：记录标了 `history_mode: paginated` 时按 `item_completed` 还原。`response_item` 是发给模型的原文，夹着 `AGENTS.md`、环境说明和包着多条命令的 `exec` 脚本。0.149 之前脚本里的命令没有另存条目，只能显示脚本本身。
+- **分叉与子代理**：分叉出来的会话只记新增的部分，之前的由 `history_base` 指到原会话；子代理的记录开头是父会话的上下文，`subagent_history_start_ordinal` 之后才是它自己的。分叉会话的累计用量接着原会话的往上加，历史与实时都连原会话的轮次一起算；子代理的则减去从父会话带来的。
+- **看不到的**：补丁校验不通过时 Codex 不发步骤；MCP 结果太大时记录里被截断，其中的图片重开对话后取不回；派给子代理的正文在记录里是密文。

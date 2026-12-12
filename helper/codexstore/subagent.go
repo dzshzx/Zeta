@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
@@ -43,20 +44,11 @@ func parseSubAgentActivity(payload json.RawMessage) (subAgentActivity, bool) {
 	if !bytes.Contains(payload, []byte(`"SubAgentActivity"`)) {
 		return subAgentActivity{}, false
 	}
-	var ev struct {
-		Type string `json:"type"`
-		Item struct {
-			Type          string `json:"type"`
-			ID            string `json:"id"`
-			Kind          string `json:"kind"`
-			AgentThreadID string `json:"agent_thread_id"`
-		} `json:"item"`
-	}
-	if json.Unmarshal(payload, &ev) != nil || ev.Type != "item_completed" || ev.Item.Type != "SubAgentActivity" ||
-		!IsSessionID(ev.Item.AgentThreadID) {
+	it, ok := parseItemEvent(payload)
+	if !ok || it.Type != "subAgentActivity" || !IsSessionID(it.AgentThreadID) {
 		return subAgentActivity{}, false
 	}
-	return subAgentActivity{callID: ev.Item.ID, threadID: ev.Item.AgentThreadID, kind: ev.Item.Kind}, true
+	return subAgentActivity{callID: it.ID, threadID: it.AgentThreadID, kind: it.Kind}, true
 }
 
 // observe 读一条 event_msg 的 payload，是 SubAgentActivity 时记下调用与子会话的对应。
@@ -105,7 +97,7 @@ func extractSpawnSpec(name string, in map[string]any) subagentCallSpec {
 	}
 	return subagentCallSpec{
 		agentType:   str("agent_type", "agentType", "role"),
-		description: str("description", "nickname", "agent_nickname", "prompt", "message"),
+		description: str("description", "nickname", "agent_nickname", "task_name", "prompt", "message"),
 		model:       str("model"),
 	}
 }
@@ -202,11 +194,15 @@ func isActiveCodexHolder(id string) bool {
 }
 
 type codexMetaScan struct {
+	own          ownLines
 	inTurn       bool
 	pendingTools map[string]bool
 }
 
 func (s *codexMetaScan) apply(meta *conv.SubagentMeta, rl rolloutLine) {
+	if s.own.inherited(rl) && rl.Type != "turn_context" {
+		return
+	}
 	switch rl.Type {
 	case "session_meta":
 		var sm sessionMetaPayload
@@ -326,6 +322,9 @@ func ReadSubagentZst(path string) ([]byte, error) {
 // SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流；
 // 当 startLine > 0 时先从 path 前序行恢复当前模型、思考强度与首条指令状态。
 func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
+	if len(data) == 0 {
+		return nil, startLine // 查看页会反复来问，没有新内容时不重读前面的
+	}
 	codexDir, sid, _ := ParseTranscriptPath(path)
 	b := &timelineBuilder{
 		tl:       &Timeline{codexDir: codexDir, sessionID: sid},
@@ -337,8 +336,8 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 	}
 	b.tl.Events = nil
 	b.tl.Owners = nil
+	b.line = int(startLine)
 
-	line := startLine
 	for len(data) > 0 {
 		nl := bytes.IndexByte(data, '\n')
 		var raw []byte
@@ -347,15 +346,7 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 		} else {
 			raw, data = data, nil
 		}
-		line++
-		raw = bytes.TrimSpace(raw)
-		if len(raw) == 0 {
-			continue
-		}
-		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) == nil {
-			b.consumeLine(rl)
-		}
+		b.consumeRaw(raw, 0)
 	}
 	events := make([]conv.SubagentEvent, 0, len(b.tl.Events))
 	for _, he := range b.tl.Events {
@@ -374,7 +365,7 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 		}
 		events = append(events, ev)
 	}
-	return events, line
+	return events, int64(b.line)
 }
 
 func isUserPromptEvent(he conv.HistoryEvent) bool {
@@ -398,27 +389,14 @@ func seedSubagentState(b *timelineBuilder, path string, stopLine int64) bool {
 		return false
 	}
 	defer rr.Close()
-	hasPrompt := false
 	for i := int64(0); i < stopLine; i++ {
 		raw, rerr := rr.nextLine()
 		if rerr != nil {
 			break
 		}
-		before := len(b.tl.Events)
-		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) == nil {
-			b.consumeLine(rl)
-		}
-		if !hasPrompt {
-			for _, he := range b.tl.Events[before:] {
-				if isUserPromptEvent(he) {
-					hasPrompt = true
-					break
-				}
-			}
-		}
+		b.consumeRaw(raw, 0)
 	}
-	return hasPrompt
+	return slices.ContainsFunc(b.tl.Events, isUserPromptEvent)
 }
 
 // HistoryUsage 统计父会话历史回放所需的 Codex 子线程用量。
@@ -489,6 +467,7 @@ func sumSubagentTreeUsage(codexDir, rootID string, seen map[string]bool) map[str
 }
 
 type rolloutUsageAcc struct {
+	own       ownLines
 	codexDir  string
 	byModel   map[string][3]int64
 	pending   map[string]bool
@@ -500,6 +479,7 @@ type rolloutUsageAcc struct {
 }
 
 func (a *rolloutUsageAcc) consume(rl rolloutLine) {
+	inherited := a.own.inherited(rl)
 	switch rl.Type {
 	case "turn_context":
 		var tc turnContextPayload
@@ -508,13 +488,17 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 		}
 	case "event_msg":
 		a.threads.observe(rl.Payload)
-		a.consumeTokenCount(rl.Payload)
+		if bytes.Contains(rl.Payload, []byte(`"token_count"`)) {
+			a.consumeTokenCount(rl.Payload, inherited)
+		}
 	case "response_item":
-		a.consumeResponseItem(rl.Payload)
+		if !inherited {
+			a.consumeResponseItem(rl.Payload)
+		}
 	}
 }
 
-func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage) {
+func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage, inherited bool) {
 	var ev eventMsgPayload
 	if json.Unmarshal(payload, &ev) != nil || ev.Type != "token_count" || ev.Info == nil {
 		return
@@ -527,7 +511,7 @@ func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage) {
 	} else if ev.Info.LastTokenUsage != nil {
 		delta = normalizeCodexTokens(ev.Info.LastTokenUsage)
 	}
-	if delta != [3]int64{} && a.model != "" {
+	if !inherited && delta != [3]int64{} && a.model != "" {
 		a.byModel[a.model] = addTriplet(a.byModel[a.model], delta)
 	}
 }

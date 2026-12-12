@@ -1142,6 +1142,13 @@ object CoreStrings {
     fun errResendImage(reason: String): String = catalog.say("errResendImage", mapOf("reason" to reason))
 
     /**
+     * 「图片没能交给 Codex：{reason}」
+     *
+     * 出错应答：发给 Codex 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
+     */
+    fun errCodexImage(reason: String): String = catalog.say("errCodexImage", mapOf("reason" to reason))
+
+    /**
      * 「这条消息没有可重发的内容」
      *
      * 出错应答：重新生成的那条消息是空的。
@@ -2862,6 +2869,34 @@ object CoreStrings {
      * 工具步骤的标题：编辑文件，name 是文件名。
      */
     fun chatToolEdit(name: String): String = catalog.say("chatToolEdit", mapOf("name" to name))
+
+    /**
+     * 「删除 {name}」
+     *
+     * 工具步骤的标题：删除文件，name 是文件名。
+     */
+    fun chatToolDelete(name: String): String = catalog.say("chatToolDelete", mapOf("name" to name))
+
+    /**
+     * 「重命名 {from} → {to}」
+     *
+     * 工具步骤的标题：改名或移动文件，from、to 是原来和现在的文件名。
+     */
+    fun chatToolMove(from: String, to_: String): String = catalog.say("chatToolMove", mapOf("from" to from, "to" to to_))
+
+    /**
+     * 「代码审查」
+     *
+     * 工具步骤的标题：开始代码审查（Codex 的 /review）。
+     */
+    fun chatToolReview(): String = catalog.say("chatToolReview")
+
+    /**
+     * 「生成图片」
+     *
+     * 工具步骤的标题：生成一张图片。
+     */
+    fun chatToolImageGen(): String = catalog.say("chatToolImageGen")
 
     /**
      * 「搜索 {pattern}」

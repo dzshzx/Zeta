@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -27,8 +26,6 @@ import (
 )
 
 const CodexStorageProjectDir = "__codex__"
-
-var errCodexNotImplemented = errors.New("codex backend not yet implemented")
 
 type codexHarness struct{ harnessdef.Harness }
 
@@ -311,8 +308,12 @@ func (r codexRecord) MetaStamp(dbRows map[string]map[string]string) string {
 	return rows[r.id]
 }
 
-func (r codexRecord) Image(string) (files.RecordImage, error) {
-	return files.RecordImage{}, errCodexNotImplemented
+func (r codexRecord) Image(position string) (files.RecordImage, error) {
+	mt, data, err := codexstore.ReadSessionImage(r.path, position)
+	if err != nil {
+		return files.RecordImage{}, err
+	}
+	return files.RecordImage{MediaType: mt, Data: data}, nil
 }
 
 func (r codexRecord) SubagentUsages(*Env) SubagentUsages {

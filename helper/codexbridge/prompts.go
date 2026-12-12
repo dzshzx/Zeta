@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
@@ -124,7 +125,7 @@ func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMess
 		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
-	input := map[string]any{"command": p.Command}
+	input := map[string]any{"command": codexitem.Unwrap(p.Command)}
 	if p.Cwd != "" {
 		input["cwd"] = p.Cwd
 	}
