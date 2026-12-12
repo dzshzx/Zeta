@@ -118,7 +118,7 @@ type AgentTreeRootSummary struct {
 
 // AgentTreeState 是随 conv.state.agent_tree 推送的引擎无关慢变摘要。
 type AgentTreeState struct {
-	Roots        []AgentTreeRootSummary `json:"roots"`
+	Roots        []AgentTreeRootSummary `json:"roots"` // 按产生先后，旧的在前（见 AgentSpawnOrder）
 	TotalNodes   int                    `json:"totalNodes"`
 	ActiveCount  int                    `json:"activeCount,omitempty"`
 	AlertCount   int                    `json:"alertCount,omitempty"`
@@ -246,6 +246,69 @@ func FilterNonSwarmAgentTreeNodes(src []AgentTreeNode) (filtered []AgentTreeNode
 	return filtered, hasNonSwarmChild
 }
 
+// AgentSpawnOrder 是一组节点按产生先后（旧在前）比较的口径，由 NewAgentSpawnOrder 按整组节点定下；
+// conv.state.agent_tree 的根节点与看板的同级节点都用它，两处顺序才一致。
+type AgentSpawnOrder struct {
+	spawnStep bool // 同一个父节点派出且都有派发步号：先比步号
+	started   bool // 有节点知道开始时刻：再比时刻
+}
+
+// NewAgentSpawnOrder 按整组节点有哪些信息定下比较口径。
+func NewAgentSpawnOrder(group []*AgentTreeNode) AgentSpawnOrder {
+	o := AgentSpawnOrder{spawnStep: true}
+	for _, n := range group {
+		if n.SpawnStepIndex <= 0 || strings.TrimSpace(n.ParentID) != strings.TrimSpace(group[0].ParentID) {
+			o.spawnStep = false
+		}
+		if n.StartedAt > 0 {
+			o.started = true
+		}
+	}
+	return o
+}
+
+// Compare 比较两个节点的产生先后；分不出先后时为 0（同一步批量派出且时刻相同），由调用方按原有次序定。
+func (o AgentSpawnOrder) Compare(a, b *AgentTreeNode) int {
+	if o.spawnStep {
+		if c := cmp.Compare(a.SpawnStepIndex, b.SpawnStepIndex); c != 0 {
+			return c
+		}
+	}
+	if !o.started {
+		return 0
+	}
+	aTier, aTs := a.startKey()
+	bTier, bTs := b.startKey()
+	return cmp.Or(cmp.Compare(aTier, bTier), cmp.Compare(aTs, bTs))
+}
+
+// startKey：在跑却还没有开始时刻的是刚派出、尚未落盘的，算最新；已不在跑又不知道开始时刻的算最旧。
+func (n *AgentTreeNode) startKey() (tier int, ts int64) {
+	if n.StartedAt > 0 {
+		return 1, n.StartedAt
+	}
+	if n.Status == AgentNodeRunning {
+		return 2, 0
+	}
+	return 0, cmp.Or(n.UpdatedAt, n.TranscriptMtime)
+}
+
+// rootsInSpawnOrder 按产生先后（旧在前）列出根节点。比较口径只按非 swarm 的根节点定，和只展示它们的看板一致。
+func (s *AgentTreeSnapshot) rootsInSpawnOrder(nonSwarm []AgentTreeNode) []*AgentTreeNode {
+	rootsOf := func(list []AgentTreeNode) []*AgentTreeNode {
+		var out []*AgentTreeNode
+		for i := range list {
+			if s.isRootNode(list[i]) {
+				out = append(out, &list[i])
+			}
+		}
+		return out
+	}
+	roots := rootsOf(s.Nodes)
+	slices.SortStableFunc(roots, NewAgentSpawnOrder(rootsOf(nonSwarm)).Compare)
+	return roots
+}
+
 // State 投影出适合随 conv.state.agent_tree 推送的慢变摘要；无节点时返回 nil。
 // 汇总计数、告警与活跃动作仅统计非 swarm 子树（与看板 FilterNonSwarmAgentTreeNodes 同口径），
 // 同时在 Roots 中标记拥有非 swarm 后代的 swarm 根节点。
@@ -267,32 +330,29 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 			}
 		}
 	}
-	roots := []AgentTreeRootSummary{}
-	rootIDs := map[string]bool{}
-	for _, n := range s.Nodes {
-		if s.isRootNode(n) {
-			rootIDs[strings.TrimSpace(n.ID)] = true
-		}
+	ordered := s.rootsInSpawnOrder(nonSwarmNodes)
+	roots := make([]AgentTreeRootSummary, 0, len(ordered))
+	rootIDs := make(map[string]bool, len(ordered))
+	for _, n := range ordered {
+		rootIDs[strings.TrimSpace(n.ID)] = true
 	}
 	subtrees := groupNodesByRoot(s.Nodes, rootIDs)
-	for _, n := range s.Nodes {
-		if s.isRootNode(n) {
-			id := strings.TrimSpace(n.ID)
-			count, _, action := summarizeActiveAgentNodes(subtrees[id])
-			roots = append(roots, AgentTreeRootSummary{
-				ID:               n.ID,
-				TypeName:         n.TypeName,
-				Role:             n.Role,
-				Label:            n.Label,
-				Status:           n.Status,
-				Killed:           n.Killed,
-				Swarm:            n.SwarmMember,
-				HasNonSwarmChild: hasNonSwarmChild[id],
-				Activity:         action,
-				ActiveCount:      count,
-				StartedAt:        n.StartedAt,
-			})
-		}
+	for _, n := range ordered {
+		id := strings.TrimSpace(n.ID)
+		count, _, action := summarizeActiveAgentNodes(subtrees[id])
+		roots = append(roots, AgentTreeRootSummary{
+			ID:               n.ID,
+			TypeName:         n.TypeName,
+			Role:             n.Role,
+			Label:            n.Label,
+			Status:           n.Status,
+			Killed:           n.Killed,
+			Swarm:            n.SwarmMember,
+			HasNonSwarmChild: hasNonSwarmChild[id],
+			Activity:         action,
+			ActiveCount:      count,
+			StartedAt:        n.StartedAt,
+		})
 	}
 	return &AgentTreeState{
 		Roots:        roots,

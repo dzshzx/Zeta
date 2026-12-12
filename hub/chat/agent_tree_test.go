@@ -457,6 +457,48 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 	}
 }
 
+// 「后台与多代理」抽屉（取 conv.state.agent_tree 的根节点）与执行树看板（取完整节点）对同一份快照给出同一顺序。
+func TestAgentTreeRootsMatchBoardOrder(t *testing.T) {
+	const done, running = sessionproto.AgentNodeCompleted, sessionproto.AgentNodeRunning
+	for _, tc := range []struct {
+		name  string
+		nodes []sessionproto.AgentTreeNode
+		want  []string
+	}{
+		{"同一步批量派出的按开始时刻", []sessionproto.AgentTreeNode{
+			{ID: "a", SpawnStepIndex: 20, StartedAt: 3000, Status: done},
+			{ID: "b", SpawnStepIndex: 20, StartedAt: 1000, Status: done},
+			{ID: "c", SpawnStepIndex: 20, StartedAt: 2000, Status: done},
+			{ID: "d", SpawnStepIndex: 5, StartedAt: 9000, Status: done},
+		}, []string{"a", "c", "b", "d"}},
+		{"刚派出还没落盘的在最上", []sessionproto.AgentTreeNode{
+			{ID: "fresh", Status: running},
+			{ID: "old", StartedAt: 1000, Status: done},
+			{ID: "new", StartedAt: 2000, Status: running},
+		}, []string{"fresh", "new", "old"}},
+		{"swarm 成员没有派发步号不影响其余节点", []sessionproto.AgentTreeNode{
+			{ID: "late-step", SpawnStepIndex: 30, StartedAt: 1000, Status: done},
+			{ID: "member", SwarmMember: true, StartedAt: 1500, Status: running},
+			{ID: "early-step", SpawnStepIndex: 10, StartedAt: 2000, Status: done},
+		}, []string{"late-step", "early-step"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for i := range tc.nodes {
+				tc.nodes[i].ParentID, tc.nodes[i].Depth = "s1", 1
+			}
+			st := sessionproto.NewAgentTreeSnapshot("s1", tc.nodes, nil, nil, 0).State()
+			var sheet []string
+			for _, r := range NonSwarmAgentTreeRoots(st, nil) {
+				sheet = append(sheet, r.ID)
+			}
+			board := nodeIDs(ProjectAgentTree(coreapi.AgentTreePush{SessionID: "s1", Nodes: tc.nodes}, 1).Nodes)
+			if !slices.Equal(sheet, tc.want) || !slices.Equal(board, tc.want) {
+				t.Fatalf("抽屉=%v 看板=%v，想要 %v", sheet, board, tc.want)
+			}
+		})
+	}
+}
+
 func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 	// 1. 多根节点慢变摘要：兜底列表与静默入口优先最新根节点，模式识别取最新 /boost 类型。
 	st := &coreapi.AgentTreeState{

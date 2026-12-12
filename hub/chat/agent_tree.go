@@ -576,10 +576,10 @@ func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
 }
 
 func sortFilterChoiceChronAsc(group []int, nodes []*AgentTreeBoardNode) {
-	useSpawnStep, anyStarted, allChronOrder := agentNodeOrderFlags(group, func(i int) *AgentTreeBoardNode { return nodes[i] }, true)
+	order, allChronOrder := agentNodeOrder(group, func(i int) *AgentTreeBoardNode { return nodes[i] })
 	slices.SortFunc(group, func(aIdx, bIdx int) int {
 		a, b := nodes[aIdx], nodes[bIdx]
-		if c := compareAgentNodeChronAsc(a, b, useSpawnStep, anyStarted); c != 0 {
+		if c := order.Compare(&a.AgentTreeNode, &b.AgentTreeNode); c != 0 {
 			return c
 		}
 		if allChronOrder {
@@ -1031,62 +1031,25 @@ func sortAgentTreeSiblingIndices(indices []int, nodes []AgentTreeBoardNode) {
 	if len(indices) <= 1 {
 		return
 	}
-	useSpawnStep, anyStarted, _ := agentNodeOrderFlags(indices, func(i int) *AgentTreeBoardNode { return &nodes[i] }, false)
+	order, _ := agentNodeOrder(indices, func(i int) *AgentTreeBoardNode { return &nodes[i] })
 	slices.SortFunc(indices, func(aIdx, bIdx int) int {
-		if c := compareAgentNodeChronAsc(&nodes[aIdx], &nodes[bIdx], useSpawnStep, anyStarted); c != 0 {
+		if c := order.Compare(&nodes[aIdx].AgentTreeNode, &nodes[bIdx].AgentTreeNode); c != 0 {
 			return -c
 		}
 		return cmp.Compare(bIdx, aIdx)
 	})
 }
 
-func agentNodeOrderFlags(indices []int, nodeAt func(int) *AgentTreeBoardNode, checkSameParent bool) (useSpawnStep, anyStarted, allChronOrder bool) {
-	firstParent := strings.TrimSpace(nodeAt(indices[0]).ParentID)
-	useSpawnStep = true
+// agentNodeOrder 给出这组节点按产生先后比较的口径，并报告它们是否都带发现序号。
+func agentNodeOrder(indices []int, nodeAt func(int) *AgentTreeBoardNode) (order sessionproto.AgentSpawnOrder, allChronOrder bool) {
+	group := make([]*sessionproto.AgentTreeNode, len(indices))
 	allChronOrder = true
-	for _, idx := range indices {
+	for i, idx := range indices {
 		n := nodeAt(idx)
-		if n.SpawnStepIndex <= 0 || (checkSameParent && strings.TrimSpace(n.ParentID) != firstParent) {
-			useSpawnStep = false
-		}
-		if n.StartedAt > 0 {
-			anyStarted = true
-		}
-		if n.chronOrder <= 0 {
-			allChronOrder = false
-		}
+		group[i] = &n.AgentTreeNode
+		allChronOrder = allChronOrder && n.chronOrder > 0
 	}
-	return useSpawnStep, anyStarted, allChronOrder
-}
-
-func agentNodeStartKey(n *AgentTreeBoardNode) (tier int, ts int64) {
-	if n.StartedAt > 0 {
-		return 1, n.StartedAt
-	}
-	if n.Status == sessionproto.AgentNodeRunning {
-		return 2, 0
-	}
-	return 0, cmp.Or(n.UpdatedAt, n.TranscriptMtime)
-}
-
-// compareAgentNodeChronAsc 按产生先后升序比较两个节点（旧在前、新在后）；仅在给定开关为真时启用对应维度。
-func compareAgentNodeChronAsc(a, b *AgentTreeBoardNode, useSpawnStep, anyStarted bool) int {
-	if useSpawnStep {
-		if c := cmp.Compare(a.SpawnStepIndex, b.SpawnStepIndex); c != 0 {
-			return c
-		}
-	}
-	if anyStarted {
-		aTier, aTs := agentNodeStartKey(a)
-		bTier, bTs := agentNodeStartKey(b)
-		if c := cmp.Compare(aTier, bTier); c != 0 {
-			return c
-		}
-		if c := cmp.Compare(aTs, bTs); c != 0 {
-			return c
-		}
-	}
-	return 0
+	return sessionproto.NewAgentSpawnOrder(group), allChronOrder
 }
 
 func projectAgentTreeMessages(raw []coreapi.AgentTreeMessage, nodeMap map[string]AgentTreeBoardNode, hadRawNodes bool) []AgentTreeBoardMessage {
@@ -1216,10 +1179,10 @@ func sortBoostChildrenAsc(src []AgentTreeBoardNode) []AgentTreeBoardNode {
 	for i := range indices {
 		indices[i] = i
 	}
-	useSpawnStep, anyStarted, allChronOrder := agentNodeOrderFlags(indices, func(i int) *AgentTreeBoardNode { return &src[i] }, false)
+	order, allChronOrder := agentNodeOrder(indices, func(i int) *AgentTreeBoardNode { return &src[i] })
 	slices.SortStableFunc(indices, func(aIdx, bIdx int) int {
 		a, b := &src[aIdx], &src[bIdx]
-		if c := compareAgentNodeChronAsc(a, b, useSpawnStep, anyStarted); c != 0 {
+		if c := order.Compare(&a.AgentTreeNode, &b.AgentTreeNode); c != 0 {
 			return c
 		}
 		if allChronOrder {
