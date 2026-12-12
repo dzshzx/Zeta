@@ -32,7 +32,7 @@ counts() {
   echo "android $n"
   n=$(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'windows/*.go' ':!windows/*_test.go') || return 1
   echo "windows $n"
-  n=$(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'hub/*.go' ':!hub/*_test.go') || return 1
+  n=$(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'hub/*.go' ':!hub/*_test.go' ':!hub/hubtest/*') || return 1
   echo "hub $n"
 }
 

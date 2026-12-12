@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -361,12 +362,6 @@ func TestExitsWhenIdleLongEnough(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("5 秒内没收到 Gone")
 	}
-	// 处理器还忙着（比如有接着的对话），没有连接也不退
-	select {
-	case <-r.done:
-		t.Fatal("处理器不闲时退出了")
-	case <-time.After(3 * idle):
-	}
 	start := time.Now()
 	h.busy.Store(false)
 	r.exited()
@@ -379,47 +374,49 @@ func TestExitsWhenIdleLongEnough(t *testing.T) {
 	}
 }
 
-// slowIdle 是第一次被问闲不闲时卡住、等测试放行才答「闲着」的处理器（负载高时处理器答得慢，或 ticker 的那一拍在通道里等了一阵）。
-type slowIdle struct {
+// idleFunc 是只答闲不闲的处理器。
+type idleFunc struct {
 	*fakeHandler
-	asked, answer chan struct{}
-	once          sync.Once
+	idle func() bool
 }
 
-func (h *slowIdle) Idle() bool {
-	h.once.Do(func() {
-		close(h.asked)
-		<-h.answer
+func (h idleFunc) Idle() bool { return h.idle() }
+
+// 空闲只在没有客户端、处理器也闲着时累计，从处理器答「闲着」的那一刻算起：处理器答得慢，不能把它答之前的时间算进去。
+func TestIdleSince(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		busy := false
+		var slow time.Duration
+		h := idleFunc{newFakeHandler(), func() bool { time.Sleep(slow); return !busy }}
+		s := &Server{clients: map[*Client]struct{}{}}
+		want := func(what string, want time.Duration) {
+			t.Helper()
+			if got := s.idleSince(h); got != want {
+				t.Fatalf("%s：闲了 %v，要 %v", what, got, want)
+			}
+		}
+		slow = time.Hour
+		want("处理器一小时后才答闲着", 0)
+		slow = 0
+		time.Sleep(time.Minute)
+		want("又过一分钟", time.Minute)
+
+		c := &Client{}
+		s.clients[c] = struct{}{}
+		want("有客户端连着", 0)
+		time.Sleep(time.Hour)
+		want("客户端连着一小时", 0)
+		delete(s.clients, c)
+		want("客户端刚走", 0)
+
+		busy = true
+		time.Sleep(time.Hour)
+		want("处理器忙着", 0)
+		busy = false
+		want("处理器刚闲下来", 0)
+		time.Sleep(time.Minute)
+		want("闲下来一分钟", time.Minute)
 	})
-	return true
-}
-
-// 空闲从核心问到处理器闲着的那一刻算起，不从 ticker 那一拍的时刻算：处理器答得慢了，核心照样在它答完之后满 idle 才退出。
-func TestIdleCountsFromWhenTheHandlerAnswered(t *testing.T) {
-	p := testPaths(t)
-	h := &slowIdle{fakeHandler: newFakeHandler(), asked: make(chan struct{}), answer: make(chan struct{})}
-	const idle = 200 * time.Millisecond
-	r := serve(t, p, h, idle)
-	<-h.asked
-	time.Sleep(idle) // 处理器答得慢：比空闲时长还久
-	start := time.Now()
-	close(h.answer)
-	r.exited()
-	if d := time.Since(start); d < idle {
-		t.Errorf("处理器答闲以后 %v 就退出了，不到 %v", d, idle)
-	}
-}
-
-func TestConnectedClientKeepsCoreAlive(t *testing.T) {
-	p := testPaths(t)
-	const idle = 100 * time.Millisecond
-	r := serve(t, p, newFakeHandler(), idle)
-	dial(t, p).call(`{"id":1,"method":"conv.echo"}`)
-	select {
-	case <-r.done:
-		t.Fatal("有客户端连着时退出了")
-	case <-time.After(5 * idle):
-	}
 }
 
 func TestOnlyOneCoreListens(t *testing.T) {

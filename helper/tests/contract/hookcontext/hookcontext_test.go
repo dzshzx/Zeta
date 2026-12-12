@@ -5,7 +5,6 @@ package hookcontext
 import (
 	"bufio"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,12 +31,10 @@ var settings = settingsWith("仓库信息")
 
 // serve 是假的 Messages API：压缩的请求回一段摘要，别的回 ok。
 func serve(w http.ResponseWriter, r *http.Request) {
-	if !harness.IsMessagesRequest(r) {
-		w.WriteHeader(http.StatusNotFound)
+	body, ok := harness.ReadMessagesRequest(w, r)
+	if !ok {
 		return
 	}
-	raw, _ := io.ReadAll(r.Body)
-	body, _ := harness.ParseObj(string(raw))
 	text := "ok"
 	if msgs := harness.Arr(body, "messages"); len(msgs) > 0 {
 		last, _ := msgs[len(msgs)-1].(map[string]any)

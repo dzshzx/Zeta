@@ -526,15 +526,20 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 	sc, _ := newCore(t)
 	sc.keys = importedKeys{"imp-1"}
 	var hostID string
+	var addErr error
 	sc.Do(func() {
 		h, err := sc.hub.AddHost("me@box", "", host.Found{
 			Home: "/home/me", System: "Linux x86_64", HostKey: sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey()),
 		})
 		if err != nil {
-			t.Fatal(err)
+			addErr = err
+			return
 		}
 		hostID = h.ID
 	})
+	if addErr != nil {
+		t.Fatal(addErr)
+	}
 	call[OKReply](t, sc, "device.setkey", map[string]string{"id": hostID, "key": "imp-1"})
 	if got := device(t, sc, hostID); got.Key != "imp-1" {
 		t.Fatalf("device key = %q, want imp-1", got.Key)

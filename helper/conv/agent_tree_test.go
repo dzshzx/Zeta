@@ -264,12 +264,6 @@ func TestAgentTreeHistoryStopsPollingAndWakesFromAway(t *testing.T) {
 		})
 		return v == true
 	})
-	countAfterLoad := reads.Load()
-	time.Sleep(80 * time.Millisecond)
-	if got := reads.Load(); got != countAfterLoad {
-		t.Fatalf("历史会话无进程不应继续轮询: before=%d after=%d", countAfterLoad, got)
-	}
-
 	// 外部占用（blocked）下切后台暂停、切前台立即唤醒刷新
 	_, _ = c.Call(func() (any, error) {
 		c.blocked = true

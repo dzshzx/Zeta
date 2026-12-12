@@ -1,9 +1,6 @@
 package coretest
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -61,27 +58,8 @@ func LoadProgram(t *testing.T, name string) *hostlink.Program {
 	return hubtest.LoadProgram(t, name)
 }
 
-// FakeClaude 把假 Claude（tools/fake-claude，script 是它的脚本相对测试包目录的路径）装成设备上的 claude，
-// 按 scenario 一行一轮回话。
+// FakeClaude 把假 Claude 装成设备上的 claude，见 hubtest.InstallFakeClaude。
 func (c *Core) FakeClaude(t *testing.T, script, scenario string) {
 	t.Helper()
-	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Fatalf("假 Claude 要 %s：%v", tool, err)
-		}
-	}
-	fake, err := os.ReadFile(script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := filepath.Join(c.Server.Home, ".local/bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "claude"), fake, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "scenario.jsonl"), []byte(scenario), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	hubtest.InstallFakeClaude(t, script, c.Server.Home, scenario)
 }

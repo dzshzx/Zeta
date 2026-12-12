@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -216,16 +218,25 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 // TestSwarmIdlePollingStopsWhenAllHoldersAwayAndWakesOnReturn 验证无活跃 swarm 成员且全员退后台时停止磁盘轮询，
 // 客户端切回前台时立即恢复轮询并异步刷新。
 func TestSwarmIdlePollingStopsWhenAllHoldersAwayAndWakesOnReturn(t *testing.T) {
-	readCh := make(chan struct{}, 16)
+	synctest.Test(t, testSwarmIdlePollingAway)
+}
+
+func testSwarmIdlePollingAway(t *testing.T) {
+	var reads atomic.Int32
+	// after 让时间走过 d，返回这期间读了几次盘。
+	after := func(d time.Duration) int32 {
+		synctest.Wait()
+		before := reads.Load()
+		time.Sleep(d)
+		synctest.Wait()
+		return reads.Load() - before
+	}
 	deps := Deps{
-		Poll: PollConfig{Swarm: 25 * time.Millisecond, SwarmIdle: 25 * time.Millisecond},
+		Poll: PollConfig{Swarm: time.Minute, SwarmIdle: time.Minute},
 		Harnesses: map[string]*Harness{
 			"agy": {
 				Swarm: func(string) *sessionproto.SwarmSnapshot {
-					select {
-					case readCh <- struct{}{}:
-					default:
-					}
+					reads.Add(1)
 					return &sessionproto.SwarmSnapshot{
 						Title:        "Swarm",
 						WorkingCount: 0,
@@ -241,9 +252,8 @@ func TestSwarmIdlePollingStopsWhenAllHoldersAwayAndWakesOnReturn(t *testing.T) {
 	if err := c.Hold(1, "w1", Options{Away: false}); err != nil {
 		t.Fatal(err)
 	}
-	// 清空 Hold 时的首次读取
-	for len(readCh) > 0 {
-		<-readCh
+	if n := after(time.Hour); n < 2 {
+		t.Fatalf("前台一小时只读了 %d 次盘，应按间隔轮询", n)
 	}
 
 	// 切为 Away=true：无活跃成员时应停止轮询
@@ -252,31 +262,22 @@ func TestSwarmIdlePollingStopsWhenAllHoldersAwayAndWakesOnReturn(t *testing.T) {
 		_, err := handlers["conv.options"](c, 1, request{Options: &opts})
 		return nil, err
 	})
-	_, _ = c.Call(func() (any, error) {
-		if _, ok := c.swarm.pollInterval(); ok {
-			t.Fatal("全员退后台且无活跃成员时应停止 swarm 磁盘轮询")
-		}
-		return nil, nil
-	})
-	// 清空竞态残余后等待 80ms 确认无新读盘
-	for len(readCh) > 0 {
-		<-readCh
-	}
-	select {
-	case <-readCh:
-		t.Fatal("全员退后台且无活跃成员期间不应继续读盘")
-	case <-time.After(80 * time.Millisecond):
+	if n := after(time.Hour); n != 0 {
+		t.Fatalf("全员退后台且无活跃成员期间又读了 %d 次盘", n)
 	}
 
 	// 切回前台：立即唤醒异步读盘并恢复轮询
+	before := reads.Load()
 	_, _ = c.Call(func() (any, error) {
 		opts := Options{Away: false}
 		_, err := handlers["conv.options"](c, 1, request{Options: &opts})
 		return nil, err
 	})
-	select {
-	case <-readCh:
-	case <-time.After(time.Second):
+	synctest.Wait()
+	if reads.Load() == before {
 		t.Fatal("切回前台后应立即唤醒 swarm 刷新")
+	}
+	if n := after(time.Hour); n < 2 {
+		t.Fatalf("切回前台一小时只读了 %d 次盘，应恢复轮询", n)
 	}
 }

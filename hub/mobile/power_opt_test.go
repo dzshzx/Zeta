@@ -2,7 +2,6 @@ package mobile
 
 import (
 	"testing"
-	"time"
 )
 
 // TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty 验证 quota.snapshot 推送只置 AccountsChanged，
@@ -24,17 +23,14 @@ func TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty(t *testing.T) {
 
 	// 退后台后推送 quota.snapshot：不得穿透 awayWakeDigest 唤醒 changed
 	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": false})
-	_ = call[Prompts](t, c, "prompts", nil)
-	for len(changed) > 0 {
-		<-changed
-	}
+	drainChanged(t, c, changed)
 
 	l.Push(`{"type":"quota.snapshot","harness":"claude","five_hour":{"utilization":0.25}}`)
-	_ = call[Prompts](t, c, "prompts", nil)
+	settle(t, c)
 	select {
 	case <-changed:
 		t.Fatal("quota.snapshot 推送不应穿透 awayWakeDigest 唤醒后台")
-	case <-time.After(80 * time.Millisecond):
+	default:
 	}
 
 	// 回到前台拉增量：AccountsChanged 为 true，但不会因为额度推送而误标前台对话 composerDirty

@@ -4,7 +4,6 @@ package accounts
 // 令牌是随手写的字符串，不碰任何人真实的 ~/.claude。冒充 Claude Code 进程的是本测试程序改名的一份（见 TestMain）。
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +18,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/claudeswitch"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/proctest"
 )
 
 // sleeper 设为 1 时本测试程序在标准输出写一行 ready 后睡两分钟：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
@@ -116,32 +115,13 @@ func (h *testHost) writeBytes(rel string, data []byte, mode os.FileMode) {
 }
 
 // spawn 起一个睡着的进程，名字是 name，带着临时 HOME 和 env；测试结束按记下的 PID 结束它。
-// 等它自己报 ready 才返回：cmd.Start 返回时子进程的 exec 可能还没做完，/proc/<pid>/environ 会读出空内容（不报错），
-// 紧接着登记、换号会把它当成不带 ZETA_HOST 记号的别人的进程、不等它退出。真 Claude Code 是起来后自己登记的，碰不到这一下。
 func (h *testHost) spawn(name string, env ...string) int {
 	h.t.Helper()
-	bin := filepath.Join(h.t.TempDir(), name)
-	if err := fsutil.LinkExecutable(bin); err != nil {
-		h.t.Fatal(err)
-	}
-	cmd := exec.Command(bin)
+	cmd := exec.Command(proctest.Link(h.t, name))
 	cmd.Dir = h.home
 	cmd.Env = append([]string{"HOME=" + h.home, "PATH=" + os.Getenv("PATH"), sleeper + "=1"}, env...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		h.t.Fatal(err)
-	}
-	h.t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	if line, err := bufio.NewReader(stdout).ReadString('\n'); line != "ready\n" {
-		h.t.Fatalf("假 Claude Code 没报 ready：%q %v", line, err)
-	}
-	return cmd.Process.Pid
+	pid, _ := proctest.Start(h.t, cmd)
+	return pid
 }
 
 // register 在 ~/.claude/sessions 里登记进程 pid，同 Claude Code 自己登记的样子。

@@ -21,7 +21,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -264,32 +264,9 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 
 func spawnFakeCodex(t *testing.T, home string, args []string, env ...string) (int, io.Closer) {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "codex")
-	if err := fsutil.LinkExecutable(bin); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, args...)
+	cmd := exec.Command(proctest.Link(t, "codex"), args...)
 	cmd.Env = append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), fakeCodexEnv + "=1"}, env...)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	buf := make([]byte, len("ready\n"))
-	if _, err := io.ReadFull(stdout, buf); err != nil || string(buf) != "ready\n" {
-		t.Fatalf("假 codex 未就绪：%q %v", buf, err)
-	}
-	return cmd.Process.Pid, stdin
+	return proctest.Start(t, cmd)
 }
 
 // 回归验证 Codex 活跃进程冲突检测与 Blocker 阻断（终端、其他 Zeta、本包退出等待、短命令/探针排除）。
@@ -334,15 +311,8 @@ func TestScanCodexProcsBlocksAndWaits(t *testing.T) {
 	}
 	_ = otherStdin.Close()
 	_ = otherZetaStdin.Close()
-	for _, pid := range []int{otherPID, otherZetaPID} {
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
-			if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+	proctest.WaitExit(t, otherPID)
+	proctest.WaitExit(t, otherZetaPID)
 
 	// 3. 只有本包进程 -> EndIdle 后等待其退出再完成切换
 	_, mineStdin := spawnFakeCodex(t, home, []string{"app-server"}, "ZETA_HOST=zeta-test/k1")

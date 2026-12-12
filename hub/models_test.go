@@ -194,7 +194,8 @@ func TestModelSourceFailedCatalogRetriesOnReopenAndRetryTTL(t *testing.T) {
 	calls := 0
 	d.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method != "config.models.read" {
-			t.Fatalf("意外调用：%s", c.Method)
+			t.Errorf("意外调用：%s", c.Method)
+			return nil, nil
 		}
 		calls++
 		if calls <= 2 {
@@ -393,40 +394,9 @@ func TestModelSourceForgetSetDefaultAndModelLists(t *testing.T) {
 // Probe 通过临时 conv.prepare 探测工具模型清单，同时并发调用去重共用同一完成通道，探测成功后更新 HarnessModels 与 Gen。
 func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
 	// 用独立主循环 goroutine 模拟真实并发调度（同 mobile.Core / 桌面窗口）
-	var loopMu sync.Mutex
-	var loopClosed bool
-	loopCh := make(chan func(), 64)
-	doneLoop := make(chan struct{})
-	go func() {
-		defer close(doneLoop)
-		for fn := range loopCh {
-			fn()
-		}
-	}()
-	post := func(fn func()) {
-		loopMu.Lock()
-		defer loopMu.Unlock()
-		if loopClosed {
-			return
-		}
-		loopCh <- fn
-	}
-	do := func(fn func()) {
-		ch := make(chan struct{})
-		post(func() {
-			fn()
-			close(ch)
-		})
-		<-ch
-	}
-	h, d := newModelCacheHub(t, func(fn func()) { go fn() }, post)
-	t.Cleanup(func() {
-		loopMu.Lock()
-		loopClosed = true
-		close(loopCh)
-		loopMu.Unlock()
-		<-doneLoop
-	})
+	loop := hubtest.NewLoop(t)
+	do := loop.Do
+	h, d := newModelCacheHub(t, func(fn func()) { go fn() }, loop.Post)
 
 	var xID string
 	var r *Remote

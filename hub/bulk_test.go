@@ -78,13 +78,7 @@ func TestBulkLinkOpensLazilyAndClosesWhenIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := f.devices.Bulks()[0]
-	deadline := time.Now().Add(5 * time.Second)
-	for !first.Closed() {
-		if time.Now().After(deadline) {
-			t.Fatal("闲着没关")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, 5*time.Second, "闲着的连接关掉", first.Closed)
 	f.hub.bulks[f.id].idle = time.Hour
 	f.hub.Export(f.listed()[:1], time.Now(), func(Exported) {}, func(err error) { t.Error(err) })
 	if bulks := f.devices.Bulks(); len(bulks) != 2 || bulks[1].Closed() {

@@ -374,7 +374,7 @@ func TestViewAndSaveImage(t *testing.T) {
 	if !slices.Equal(f.win.buttons, []bool{true}) {
 		t.Fatalf("看大图时系统按钮没换成深色底的画法：%v", f.win.buttons)
 	}
-	f.click(t, "保存")
+	f.clickWhenEnabled(t, "保存")
 	waitFor(t, f, func() bool {
 		return slices.ContainsFunc(f.tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "已保存到 ") })
 	})
@@ -446,6 +446,16 @@ func waitFor(t *testing.T, f *chatFixture, done func() bool) {
 	t.Fatalf("没等到；界面上：%q", f.tt.Texts())
 }
 
+// clickWhenEnabled 等按钮 name 出现并且能点再点：图片在后台解码，没解好之前点「保存」不起作用。
+func (f *chatFixture) clickWhenEnabled(t *testing.T, name string) {
+	t.Helper()
+	waitFor(t, f, func() bool {
+		a, ok := f.tt.AccessByRole(ui.RoleButton, name)
+		return ok && !a.Disabled
+	})
+	f.click(t, name)
+}
+
 // testImagePNG 是一张 64×48 的渐变 PNG。
 func testImagePNG(t *testing.T) []byte {
 	t.Helper()
@@ -487,7 +497,7 @@ func TestAnswerImagesFromTheHost(t *testing.T) {
 	if f.app.viewer == nil {
 		t.Fatal("没打开看大图")
 	}
-	f.click(t, "保存")
+	f.clickWhenEnabled(t, "保存")
 	waitFor(t, f, func() bool { return bytes.Equal(saved, shot) })
 }
 

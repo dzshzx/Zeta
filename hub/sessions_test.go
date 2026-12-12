@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -406,7 +407,8 @@ func TestOnlyTheLatestSearchCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	posts := make(chan func(), 100)
-	h := New(s, testPorts(d), func(f func()) { go f() }, func(f func()) { posts <- f })
+	var background sync.WaitGroup
+	h := New(s, testPorts(d), background.Go, func(f func()) { posts <- f })
 	h.SearchDelay = 0
 	x, err := h.AddHost("box", "", d.Found("box"))
 	if err != nil {
@@ -418,7 +420,7 @@ func TestOnlyTheLatestSearchCounts(t *testing.T) {
 			select {
 			case f := <-posts:
 				f()
-			case <-time.After(50 * time.Millisecond):
+			default:
 				return
 			}
 		}
@@ -452,6 +454,7 @@ func TestOnlyTheLatestSearchCounts(t *testing.T) {
 	}
 	close(afterNew)
 	<-oldDone
+	background.Wait()
 	drain()
 	r := h.Results(hostlink.Session{}, time.Now())
 	if len(r) != 1 || r[0].ID != "fresh" || h.Snippet(r[0]) != "new 的命中" || h.SearchProgress() != SearchDone {

@@ -1,7 +1,6 @@
 package agystore
 
 import (
-	"bufio"
 	"cmp"
 	"io"
 	"os"
@@ -11,7 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/proctest"
 )
 
 type lockHolder struct {
@@ -29,25 +29,8 @@ func holdLocks(t *testing.T, paths []string, args []string, env ...string) lockH
 	}
 	cmd := exec.Command(self, args...)
 	cmd.Env = append([]string{holdEnv + "=" + strings.Join(paths, ":")}, env...)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	if line, err := bufio.NewReader(stdout).ReadString('\n'); line != "ready\n" {
-		t.Fatalf("开锁文件的进程没报 ready：%q %v", line, err)
-	}
-	return lockHolder{pid: cmd.Process.Pid, stdin: stdin}
+	pid, stdin := proctest.Start(t, cmd)
+	return lockHolder{pid: pid, stdin: stdin}
 }
 
 // holders 是 ActiveHolders 的结果，按进程号、会话排好，只留进程号以外要核对的几项。
@@ -114,16 +97,7 @@ func TestActiveHolders(t *testing.T) {
 
 	// 开着被删锁文件的那个退出：等它成了僵尸或没了，就不再算
 	_ = deleted.stdin.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, state, ok := ReadProcStat(deleted.pid); !ok || state == 'Z' {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("进程没退出")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	proctest.WaitExit(t, deleted.pid)
 	if got := holders(t, agyDir, sidD); len(got) != 0 {
 		t.Fatalf("退出的进程还算着：%+v", got)
 	}

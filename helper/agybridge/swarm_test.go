@@ -611,7 +611,7 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	})
 	h.b.RunOnLoop(func() {
 		if h.b.curStream != nil {
-			t.Fatalf("子代理工具不应开启协调者轮外流")
+			t.Errorf("子代理工具不应开启协调者轮外流")
 		}
 	})
 
@@ -629,7 +629,7 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	}
 	h.b.RunOnLoop(func() {
 		if h.b.curStream == nil || !h.b.curStream.outOfTurn {
-			t.Fatal("工具未完成时轮外流不应关闭")
+			t.Error("工具未完成时轮外流不应关闭")
 		}
 	})
 
@@ -659,7 +659,7 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	}
 	h.b.RunOnLoop(func() {
 		if h.b.curStream != nil {
-			t.Fatal("轮外流收尾后 curStream 应为 nil")
+			t.Error("轮外流收尾后 curStream 应为 nil")
 		}
 	})
 }

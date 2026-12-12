@@ -596,14 +596,7 @@ func TestHistoryAndSharing(t *testing.T) {
 	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
-	deadline := time.Now().Add(5 * time.Second)
-	for h.state(1, "loading_history") != false {
-		if time.Now().After(deadline) {
-			t.Fatal("历史没载完")
-		}
-		h.settle(c)
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitLoaded(t, h, c)
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:旧问题", "answer:旧回答"}) || h.state(1, "earlier") != float64(12) {
 		t.Fatalf("条目 %v，earlier %v", got, h.state(1, "earlier"))
 	}

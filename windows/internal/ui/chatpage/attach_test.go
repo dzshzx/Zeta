@@ -174,8 +174,7 @@ func TestDraftPictureOpensOriginalAndRemovalDeletesUpload(t *testing.T) {
 		return name, nil
 	}
 	f.click(t, fileLabel(pic))
-	waitFor(t, f, func() bool { return f.app.viewer != nil })
-	f.click(t, "保存")
+	f.clickWhenEnabled(t, "保存")
 	waitFor(t, f, func() bool { return got != nil })
 	if !bytes.Equal(got, original) {
 		t.Fatalf("看的不是本机原文件：%d 字节，原文件 %d 字节", len(got), len(original))

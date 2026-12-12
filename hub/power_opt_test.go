@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -129,18 +130,10 @@ func TestSilentPausesAndResumesQuotaWatch(t *testing.T) {
 
 	waitWatch := func(want bool, minCount int) {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
+		waitUntil(t, 10*time.Second, fmt.Sprintf("quota.watch=%v", want), func() bool {
 			ws := link.QuotaWatches()
-			if len(ws) >= minCount {
-				last, _ := ws[len(ws)-1].Params["watch"].(bool)
-				if last == want {
-					return
-				}
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("等待 quota.watch=%v 超时，已收到 %+v", want, link.QuotaWatches())
+			return len(ws) >= minCount && ws[len(ws)-1].Params["watch"] == want
+		})
 	}
 
 	// 初始连接订阅 quota.watch=true
@@ -160,73 +153,44 @@ func TestSilentPausesAndResumesQuotaWatch(t *testing.T) {
 // TestAwayParksIdleForegroundAndReattachesOnReturn 验证退后台后闲置前台对话在宽限期满后释放远端句柄并关闭空闲连接，
 // 回前台时沿用原 convID 无缝重接。
 func TestAwayParksIdleForegroundAndReattachesOnReturn(t *testing.T) {
-	f := newChatFixture(t)
-	h := f.hub
-	uiCh := make(chan func(), 128)
-	uiQuit := make(chan struct{})
-	uiDone := make(chan struct{})
-	go func() {
-		defer close(uiDone)
-		for {
-			select {
-			case fn := <-uiCh:
-				fn()
-			case <-uiQuit:
-				return
-			}
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+	ah := newAsyncHub(t, testPorts(d))
+	h := ah.hub
+	t.Cleanup(func() { ah.do(h.stopAwayParkTimer) })
+	var hostID string
+	ah.do(func() {
+		x, err := h.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
-	h.post = func(fn func()) {
-		select {
-		case uiCh <- fn:
-		case <-uiQuit:
-		}
-	}
-	onUI := func(fn func()) {
-		done := make(chan struct{})
-		select {
-		case uiCh <- func() {
-			defer close(done)
-			fn()
-		}:
-			<-done
-		case <-uiQuit:
-		}
-	}
-	t.Cleanup(func() {
-		onUI(func() { h.stopAwayParkTimer() })
-		close(uiQuit)
-		<-uiDone
+		hostID = x.ID
 	})
 	h.awayParkDelay = 30 * time.Millisecond
-	onUI(func() { h.Start() })
+	ah.do(func() { h.Start() })
 	var fgID string
-	onUI(func() {
-		fgID = h.OpenSession(hostlink.Session{Backend: f.id, ID: "sid-fg-idle", Cwd: "/w"})
+	ah.do(func() {
+		fgID = h.OpenSession(hostlink.Session{Backend: hostID, ID: "sid-fg-idle", Cwd: "/w"})
 	})
-	link := f.link()
+	ready := func() bool {
+		ch := h.Conv(fgID)
+		return ch != nil && ch.Conv != nil && !ch.Opening
+	}
+	ah.waitFor(t, 10*time.Second, "前台对话打开", ready)
+	link := d.Chat(hostID)
 	if link == nil || link.Closed() {
 		t.Fatal("预期前台对话打开后连接处于存活状态")
 	}
 
 	var beforeParkHash uint64
-	onUI(func() {
+	ah.do(func() {
 		beforeParkHash = h.AwayUrgentHash()
 		h.SetAway(true)
 	})
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if link.Closed() {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !link.Closed() {
-		t.Fatal("退后台宽限期满后闲置前台对话应释放远端句柄并关闭空闲连接")
-	}
+	waitUntil(t, 10*time.Second, "退后台宽限期满后闲置前台对话释放远端句柄并关闭空闲连接", link.Closed)
 	var gotFG string
 	var afterParkHash uint64
-	onUI(func() {
+	ah.do(func() {
 		gotFG = h.ForegroundID()
 		afterParkHash = h.AwayUrgentHash()
 	})
@@ -238,51 +202,20 @@ func TestAwayParksIdleForegroundAndReattachesOnReturn(t *testing.T) {
 	}
 
 	// 回到前台：沿用同一 convID 无缝重接
-	onUI(func() { h.SetAway(false) })
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		var ready bool
-		onUI(func() {
-			ch := h.Conv(fgID)
-			ready = ch != nil && ch.Conv != nil && !ch.Opening
-		})
-		if ready {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	onUI(func() {
-		ch := h.Conv(fgID)
-		if ch == nil || ch.Conv == nil || ch.Opening {
-			t.Fatalf("回前台后应沿用原 convID 无缝重接，实际 %+v", ch)
-		}
-	})
+	ah.do(func() { h.SetAway(false) })
+	ah.waitFor(t, 10*time.Second, "回前台后沿用原 convID 无缝重接", ready)
 
 	// 再次退后台停泊后，即使尚未 SetAway(false)，WaitReady 也应触发无缝重接并返回就绪会话
-	onUI(func() { h.SetAway(true) })
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		var parked bool
-		onUI(func() {
-			ch := h.Conv(fgID)
-			parked = ch != nil && ch.Conv == nil
-		})
-		if parked {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	onUI(func() {
+	ah.do(func() { h.SetAway(true) })
+	ah.waitFor(t, 10*time.Second, "再次退后台宽限期满后进入 convParked", func() bool {
 		ch := h.Conv(fgID)
-		if ch == nil || ch.Conv != nil {
-			t.Fatalf("再次退后台宽限期满后应进入 convParked，实际 %+v", ch)
-		}
+		return ch != nil && ch.Conv == nil
 	})
 	waitRes := make(chan struct {
 		conv *chat.Conversation
 		err  error
 	}, 1)
-	onUI(func() {
+	ah.do(func() {
 		h.WaitReady(context.Background(), fgID, func(c *chat.Conversation, err error) {
 			waitRes <- struct {
 				conv *chat.Conversation

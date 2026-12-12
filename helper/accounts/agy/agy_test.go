@@ -20,7 +20,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -324,19 +324,13 @@ func waitPIDGone(t *testing.T, pidFile string) {
 	t.Helper()
 	raw, err := os.ReadFile(pidFile)
 	if err != nil {
-		return
+		t.Fatal(err)
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 	if err != nil {
-		return
+		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	proctest.WaitExit(t, pid)
 }
 
 func TestLoginFlowPlainCodeAndCallbackURL(t *testing.T) {
@@ -404,32 +398,9 @@ func TestLoginFlowCancelAndTimeoutRestore(t *testing.T) {
 
 func spawnFakeAgy(t *testing.T, home string, args []string, env ...string) (int, io.Closer) {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "agy")
-	if err := fsutil.LinkExecutable(bin); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, args...)
+	cmd := exec.Command(proctest.Link(t, "agy"), args...)
 	cmd.Env = append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), fakeAgyEnv + "=1"}, env...)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	buf := make([]byte, len("ready\n"))
-	if _, err := io.ReadFull(stdout, buf); err != nil || string(buf) != "ready\n" {
-		t.Fatalf("假 agy 未就绪：%q %v", buf, err)
-	}
-	return cmd.Process.Pid, stdin
+	return proctest.Start(t, cmd)
 }
 
 func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {

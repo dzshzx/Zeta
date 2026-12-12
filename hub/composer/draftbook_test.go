@@ -315,10 +315,10 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 // 并发压力测试：主循环连续 SaveRecord / Forget / RowPreview / AutoTimer 与后台写盘循环、并发 Wait 交错，零数据竞争且盘上结果一致。
 func TestDraftBookConcurrentForgetPreviewAndBackgroundWrites(t *testing.T) {
 	store, _ := openTestDraftStore(t)
-	loop := newTestLoop(t)
+	loop := hubtest.NewLoop(t)
 	b := NewDraftBook(DraftBookOptions{
 		Store:     store,
-		Runner:    loop.Runner(),
+		Runner:    loopRunner(loop),
 		Delay:     5 * time.Millisecond,
 		AutoTimer: true,
 	})

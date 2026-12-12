@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,8 +17,8 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
@@ -374,7 +373,8 @@ func TestMain(m *testing.M) {
 func coreEnv(t *testing.T) (*env, core.Paths) {
 	t.Helper()
 	e := testEnv(t)
-	t.Cleanup(func() { cleanupDirProcesses(t, e.Home) })
+	// 核心用 setsid 起 host-run，由它拉起假 Claude；先清掉它们再由 t.TempDir 删目录
+	t.Cleanup(func() { proctest.KillUsing(t, e.Home) })
 	t.Setenv("HOME", e.Home)
 	t.Setenv("ZETA_NAME", e.Name)
 	dir, err := os.MkdirTemp("", "zs")
@@ -544,105 +544,4 @@ func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 	if _, err := os.Lstat(p.Socket); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("套接字文件还在：%v", err)
 	}
-}
-
-var serveTestSelfStart = func() int64 {
-	if s, _, ok := fsutil.ProcStat(os.Getpid()); ok {
-		v, _ := strconv.ParseInt(s, 10, 64)
-		return v
-	}
-	return 0
-}()
-
-// cleanupDirProcesses 结束所有当前目录或环境变量指向 dirs 的晚起进程，并等它们退出。
-// coreEnv 起的测试里核心用 setsid 起 host-run（helper/host 的 spawnDaemon），由它拉起假 Claude；收尾前把它们清掉再由 t.TempDir 删目录。
-func cleanupDirProcesses(t *testing.T, dirs ...string) {
-	t.Helper()
-	if serveTestSelfStart == 0 {
-		return
-	}
-	roots := collectDirRoots(dirs)
-	inside := func(p string) bool {
-		for _, r := range roots {
-			if p == r || strings.HasPrefix(p, r+"/") {
-				return true
-			}
-		}
-		return false
-	}
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		left := procsUsingDir(inside)
-		if len(left) == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%v 还有进程用着：%v", dirs, left)
-		}
-		for _, pid := range left {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func collectDirRoots(dirs []string) []string {
-	var roots []string
-	seen := map[string]bool{}
-	add := func(p string) {
-		if p == "" {
-			return
-		}
-		if abs, err := filepath.Abs(p); err == nil && !seen[abs] {
-			seen[abs] = true
-			roots = append(roots, abs)
-		}
-	}
-	for _, d := range dirs {
-		add(d)
-		add(evalSymlinksOrEmpty(d))
-	}
-	return roots
-}
-
-func procsUsingDir(inside func(string) bool) []int {
-	var left []int
-	for _, pid := range fsutil.ProcIDs() {
-		start, state, ok := fsutil.ProcStat(pid)
-		if !ok || state == 'Z' {
-			continue
-		}
-		if v, _ := strconv.ParseInt(start, 10, 64); v > serveTestSelfStart && procUsesDir(pid, inside) {
-			left = append(left, pid)
-		}
-	}
-	return left
-}
-
-func evalSymlinksOrEmpty(p string) string {
-	r, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		return ""
-	}
-	return r
-}
-
-func procUsesDir(pid int, inside func(string) bool) bool {
-	base := "/proc/" + strconv.Itoa(pid)
-	if cwd, err := os.Readlink(base + "/cwd"); err == nil && inside(strings.TrimSuffix(cwd, " (deleted)")) {
-		return true
-	}
-	if exe, err := os.Readlink(base + "/exe"); err == nil && inside(strings.TrimSuffix(exe, " (deleted)")) {
-		return true
-	}
-	data, err := os.ReadFile(base + "/environ")
-	if err != nil {
-		return false
-	}
-	for _, kv := range strings.Split(string(data), "\x00") {
-		if _, val, ok := strings.Cut(kv, "="); ok && inside(val) {
-			return true
-		}
-	}
-	return false
 }

@@ -1977,7 +1977,7 @@ func TestSteerBeforeTurnIDWaitsForTurnStarted(t *testing.T) {
 	h.sendInbound(map[string]any{"type": "user", "uuid": "u-early", "message": map[string]any{"content": "early steer"}})
 	h.b.RunOnLoop(func() {
 		if h.b.activeTurn == nil || h.b.activeTurn.turnID != "" || len(h.b.activeTurn.pendingSteers) != 1 || h.b.activeTurn.pendingSteers[0].sent {
-			t.Fatalf("expected unsent pendingSteer waiting for turnID, activeTurn=%+v", h.b.activeTurn)
+			t.Errorf("expected unsent pendingSteer waiting for turnID, activeTurn=%+v", h.b.activeTurn)
 		}
 	})
 	select {
@@ -2067,7 +2067,7 @@ func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
 
 		h.b.RunOnLoop(func() {
 			if h.b.queue.Len() != 2 {
-				t.Fatalf("expected 2 fallback items in b.queue, got %d", h.b.queue.Len())
+				t.Errorf("expected 2 fallback items in b.queue, got %d", h.b.queue.Len())
 			}
 		})
 		for _, m := range h.outBuf.Lines() {

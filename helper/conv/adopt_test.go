@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
 )
@@ -24,19 +24,7 @@ func TestAdoptHosts(t *testing.T) {
 	})
 
 	// 闲着的不接也不动（留给看门狗），历史载完才接：两个都接上了，各从日志的下一行读起
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		h.mu.Lock()
-		n := len(h.attaches)
-		h.mu.Unlock()
-		if n == 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("接上的：%v", h.attaches)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitAttachCount(t, h, 2)
 	if got := slices.Sorted(slices.Values(h.attaches)); !reflect.DeepEqual(got, []string{"asking@8", "tasks@4"}) {
 		t.Fatalf("接上的：%v", got)
 	}
@@ -201,19 +189,17 @@ func runAdoptedParitySample(t *testing.T, name, harnessName string, lines []stri
 
 func waitAttachCount(t *testing.T, h *harness, want int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	waitFor(t, fmt.Sprintf("接上 %d 个托管进程", want), func() bool {
 		h.mu.Lock()
-		n := len(h.attaches)
-		h.mu.Unlock()
-		if n == want {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("Adopt 未接上托管进程：%v", h.attaches)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		defer h.mu.Unlock()
+		return len(h.attaches) == want
+	})
+}
+
+// waitProcess 等对话 c 接上托管进程。
+func waitProcess(t *testing.T, h *harness, c *Conversation) {
+	t.Helper()
+	waitFor(t, "对话接上托管进程", func() bool { h.settle(c); return h.state(1, "process") == true })
 }
 
 // 同一批录制 stream-json 样本：实时 conv 消费与 host.Tracker -> conv.Adopt 交班恢复后的核心状态完全一致。

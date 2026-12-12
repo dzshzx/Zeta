@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -24,55 +23,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-type testLoop struct {
-	mu     sync.Mutex
-	closed bool
-	ch     chan func()
-	done   chan struct{}
-}
-
-func newTestLoop(t *testing.T) *testLoop {
-	t.Helper()
-	l := &testLoop{ch: make(chan func(), 128), done: make(chan struct{})}
-	go func() {
-		defer close(l.done)
-		for fn := range l.ch {
-			fn()
-		}
-	}()
-	t.Cleanup(func() {
-		l.mu.Lock()
-		l.closed = true
-		close(l.ch)
-		l.mu.Unlock()
-		<-l.done
-	})
-	return l
-}
-
-func (l *testLoop) Post(fn func()) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed {
-		return
-	}
-	l.ch <- fn
-}
-
-func (l *testLoop) Do(fn func()) {
-	ch := make(chan struct{})
-	l.Post(func() {
-		fn()
-		close(ch)
-	})
-	<-ch
-}
-
-func (l *testLoop) Runner() Runner {
-	return Runner{
-		Run:  func(fn func()) { go fn() },
-		Post: l.Post,
-	}
+// loopRunner 让后台任务各跑一个 goroutine，结果交回 loop。
+func loopRunner(loop *hubtest.Loop) Runner {
+	return Runner{Run: func(fn func()) { go fn() }, Post: loop.Post}
 }
 
 func makePNG(w, h int, c color.NRGBA) []byte {
@@ -89,7 +42,7 @@ func makePNG(w, h int, c color.NRGBA) []byte {
 
 // 上传进度按百分之一回报、超限自动移出并记原因、失败记在文件上、移除未发送文件时取消在途上传并删除已传的远端文件（放回的不删）。
 func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
-	loop := newTestLoop(t)
+	loop := hubtest.NewLoop(t)
 	d := hubtest.NewDevices()
 	h := sshlink.Host{ID: "box", Home: "/home/box"}
 	var at Attachments
@@ -126,7 +79,7 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 	var pct int
 	loop.Do(func() {
 		pct = at.Files[0].Percent()
-		at.RemoveFile(upID, loop.Runner(), func(path string) { d.RemoveUploaded(h, path) })
+		at.RemoveFile(upID, loopRunner(loop), func(path string) { d.RemoveUploaded(h, path) })
 	})
 	<-canceledCh
 	if pct != 50 {
@@ -144,7 +97,7 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 	// 2. 服务端报 ErrTooLarge：自动移出并记 TooLarge
 	loop.Do(func() {
 		at.UploadFile(host.Upload{Name: "huge.bin", Data: []byte("x")}, "huge.bin", 10, UploadOptions{
-			Runner: loop.Runner(),
+			Runner: loopRunner(loop),
 			Upload: func(context.Context, host.Upload, func(int64)) (string, error) {
 				return "", hostlink.ErrTooLarge
 			},
@@ -161,7 +114,7 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 	// 3. 普通上传失败：留在列表并记 Failed，不再处于 Uploading
 	loop.Do(func() {
 		at.UploadFile(host.Upload{Name: "err.txt", Data: []byte("x")}, "err.txt", 1, UploadOptions{
-			Runner: loop.Runner(),
+			Runner: loopRunner(loop),
 			Upload: func(context.Context, host.Upload, func(int64)) (string, error) {
 				return "", errors.New("network down")
 			},
@@ -179,7 +132,7 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 	var uploadedID, entryID int
 	loop.Do(func() {
 		f := at.UploadFile(host.Upload{Name: "a.txt", Data: []byte("hello")}, "a.txt", 5, UploadOptions{
-			Runner: loop.Runner(),
+			Runner: loopRunner(loop),
 			Upload: func(ctx context.Context, u host.Upload, progress func(int64)) (string, error) {
 				return d.Upload(ctx, h, u, progress)
 			},
@@ -189,8 +142,8 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 	})
 	waitUploadIdle(loop, &at)
 	loop.Do(func() {
-		at.Remove(entryID, loop.Runner(), func(path string) { d.RemoveUploaded(h, path) })
-		at.Remove(uploadedID, loop.Runner(), func(path string) { d.RemoveUploaded(h, path) })
+		at.Remove(entryID, loopRunner(loop), func(path string) { d.RemoveUploaded(h, path) })
+		at.Remove(uploadedID, loopRunner(loop), func(path string) { d.RemoveUploaded(h, path) })
 	})
 	removed := d.WaitRemoved(1)
 	if len(removed) != 1 || !strings.HasSuffix(removed[0], "/a.txt") {
@@ -198,7 +151,7 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 	}
 }
 
-func waitUploadIdle(loop *testLoop, at *Attachments) {
+func waitUploadIdle(loop *hubtest.Loop, at *Attachments) {
 	for {
 		var uploading bool
 		loop.Do(func() { uploading = at.Uploading() })
@@ -233,7 +186,7 @@ func makeAttachmentFixtures(t *testing.T) (dir, img1, img2, badImg, subDir strin
 
 // 并发上传多张图片、坏图与文件夹：正常图生成缩小图并触发 BuildThumb，坏图回退为普通文件，文件夹生成 @路径/ 引用。
 func TestAttachmentsImageShrinkAndFolder(t *testing.T) {
-	loop := newTestLoop(t)
+	loop := hubtest.NewLoop(t)
 	d := hubtest.NewDevices()
 	h := sshlink.Host{ID: "box", Home: "/home/box"}
 	_, img1, img2, badImg, subDir := makeAttachmentFixtures(t)
@@ -241,7 +194,7 @@ func TestAttachmentsImageShrinkAndFolder(t *testing.T) {
 	var thumbCalls atomic.Int32
 	var at Attachments
 	opts := UploadOptions{
-		Runner: loop.Runner(),
+		Runner: loopRunner(loop),
 		Upload: func(ctx context.Context, u host.Upload, p func(int64)) (string, error) {
 			return d.Upload(ctx, h, u, p)
 		},

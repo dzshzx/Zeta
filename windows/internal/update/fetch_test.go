@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
+	"testing/synctest"
 )
 
 // serve 起一个测试用的 HTTP 服务器，路径到内容；没有的路径回 404。
@@ -107,28 +108,31 @@ func TestManifestUnreachable(t *testing.T) {
 
 // 连上了却一直不给数据：Stall 到点算超时，换下一个地址。
 func TestManifestStalls(t *testing.T) {
-	release := make(chan struct{})
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
+	synctest.Test(t, func(t *testing.T) {
+		files := signedFiles(manifestJSON(nil))
+		c := &Client{Key: testPub(), HTTP: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host == "slow" {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(files[r.URL.Path]))}, nil
+		})}}
+		c.Mirrors = func(string) []string { return []string{"http://slow", "http://slow"} }
+		_, err := c.Manifest(context.Background())
+		if want := "连接 slow 超时；连接 slow 超时"; err == nil || err.Error() != want {
+			t.Errorf("error %v, want %s", err, want)
 		}
-	}))
-	defer slow.Close()
-	defer close(release)
-	good := serve(t, signedFiles(manifestJSON(nil)))
-
-	c := &Client{Key: testPub(), Stall: 50 * time.Millisecond, Mirrors: func(string) []string { return []string{slow.URL, slow.URL} }}
-	_, err := c.Manifest(context.Background())
-	want := "连接 " + host(slow.URL) + " 超时；连接 " + host(slow.URL) + " 超时"
-	if err == nil || err.Error() != want {
-		t.Errorf("error %v, want %s", err, want)
-	}
-	c.Mirrors = func(string) []string { return []string{slow.URL, good.URL + "/update.json"} }
-	if _, err := c.Manifest(context.Background()); err != nil {
-		t.Errorf("after a stall: %v", err)
-	}
+		c.Mirrors = func(string) []string { return []string{"http://slow", "http://good/update.json"} }
+		if _, err := c.Manifest(context.Background()); err != nil {
+			t.Errorf("after a stall: %v", err)
+		}
+	})
 }
+
+// roundTrip 是用函数答请求的假网络。
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestDownload(t *testing.T) {
 	body := strings.Repeat("msi!", 5000)
