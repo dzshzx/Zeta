@@ -324,3 +324,92 @@ func TestSubagentEndsAfterMainTurn(t *testing.T) {
 		}
 	}
 }
+
+// 停止没成功时这一轮接着跑：期间 Codex 已经收下的追加消息不再发一遍，没发的接着发。
+func TestFailedInterruptKeepsSteersOnce(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	steered, starts := make(chan string, 4), make(chan struct{}, 4)
+	h.srv.on("turn/steer", func(id, params json.RawMessage) {
+		var p struct {
+			Input []struct{ Text string } `json:"input"`
+		}
+		_ = json.Unmarshal(params, &p)
+		h.srv.reply(id, map[string]any{"turnId": "t-1"})
+		steered <- p.Input[0].Text
+	})
+	h.srv.on("turn/interrupt", func(id, _ json.RawMessage) {
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-2"}}`)
+		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "busy"}})
+	})
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		starts <- struct{}{}
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-1"}}`)
+	})
+	user := func(uuid, text string) {
+		h.sendInbound(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": text}})
+	}
+	user("u-1", "开始")
+	<-starts
+	user("u-2", "追加")
+	if got := <-steered; got != "追加" {
+		t.Fatalf("追加的是 %q", got)
+	}
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "int", "request": map[string]any{"subtype": "interrupt"}})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-2" && m["state"] == "started"
+	})
+	h.waitEvent(func(m map[string]any) bool {
+		r, _ := m["response"].(map[string]any)
+		return m["type"] == "control_response" && r["request_id"] == "int" && r["subtype"] == "error"
+	})
+	user("u-3", "再追加")
+	if got := <-steered; got != "再追加" {
+		t.Fatalf("停止失败后追加的是 %q", got)
+	}
+	h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-3"}}`)
+	h.notifyRaw("turn/completed", turnDone)
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.b.RunOnLoop(func() {
+		if h.b.activeTurn != nil || h.b.queue.Len() != 0 {
+			t.Error("已经收下的追加消息又排了一遍")
+		}
+	})
+}
+
+func TestSubagentApprovalNamesTheSubagent(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	h.runTurn(func() { h.notifyRaw("turn/completed", turnDone) })
+	for i, tc := range []struct{ thread, want string }{{"thr-1", ""}, {"child", "child"}} {
+		id := 900 + i
+		h.srv.send(map[string]any{"id": id, "method": "item/commandExecution/requestApproval",
+			"params": map[string]any{"threadId": tc.thread, "turnId": "t", "itemId": "c", "command": "rm -rf x"}})
+		ev := h.waitEvent(func(m map[string]any) bool {
+			r, _ := m["request"].(map[string]any)
+			return m["type"] == "control_request" && r["subtype"] == "can_use_tool" && m["request_id"] != nil && (r["agent_id"] != nil) == (tc.want != "")
+		})
+		if got, _ := ev["request"].(map[string]any)["agent_id"].(string); got != tc.want {
+			t.Errorf("线程 %s 的确认标成了子代理 %q", tc.thread, got)
+		}
+	}
+}
+
+func TestCommandFinishedAfterTurnStillReports(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	h.runTurn(func() {
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"bg","command":"make","status":"inProgress"}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"bg","command":"make","status":"completed","exitCode":0,"aggregatedOutput":"做完了"}}`)
+	h.waitEvent(func(m map[string]any) bool {
+		b, _ := json.Marshal(m)
+		return m["type"] == "user" && strings.Contains(string(b), "做完了") && strings.Contains(string(b), `"bg"`)
+	})
+}
+
+func TestLateNoticeOfPreviousTurn(t *testing.T) {
+	cur := &turnState{sid: "thr-1", prevTurnID: "t-1"}
+	if cur.matches("t-1") || !cur.matches("t-2") || !cur.matches("") {
+		t.Error("上一轮迟到的通知不该算到还没拿到编号的这一轮")
+	}
+}

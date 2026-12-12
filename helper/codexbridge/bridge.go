@@ -47,6 +47,8 @@ type queuedSteer struct {
 
 type turnState struct {
 	turnID             string
+	prevTurnID         string // 上一轮的编号：它迟到的通知不算这一轮的
+	clearing           bool   // 为了清空会话而停，停不成也不接着跑
 	usage              usage.CodexUsage
 	lastCompactID      string
 	q                  queuedPrompt
@@ -89,6 +91,7 @@ type bridge struct {
 	models           json.RawMessage
 	windowSize       int64
 	contextTokens    int64
+	lastTurnID       string // 最近结束的一轮
 	deniedTools      []string
 
 	ids         bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
@@ -585,7 +588,10 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 		b.PostToLoop(func() {
 			// 应答回来前这一轮已经结束的，目的已达到
 			if err != nil && !t.finished {
-				t.interrupted = false
+				if !t.clearing {
+					t.interrupted = false
+					b.pumpSteersLocked(t)
+				}
 				b.ReplyControlError(reqID, err.Error())
 				return
 			}
@@ -691,6 +697,8 @@ func (b *bridge) handleSteerReplyLocked(t *turnState, next *queuedSteer, tid str
 		return
 	}
 	if t.interrupted {
+		// 停下来了就随这一轮取消；没停成时接着发，这条没发成的重发
+		next.sent = err == nil
 		return
 	}
 	turnEnded := b.activeTurn != t || t.finished || t.turnID != tid
@@ -785,7 +793,7 @@ func (b *bridge) enqueueClear(uuid string) {
 		return
 	}
 	b.cancelPendingPrompts()
-	b.activeTurn.interrupted = true
+	b.activeTurn.interrupted, b.activeTurn.clearing = true, true
 	if b.SessionID() != "" && b.activeTurn.turnID != "" {
 		b.interruptAsync(b.SessionID(), b.activeTurn.turnID)
 	}
@@ -799,7 +807,7 @@ func (b *bridge) scheduleNextLocked() {
 	if !ok {
 		return
 	}
-	t := &turnState{q: q, start: b.Now()}
+	t := &turnState{q: q, start: b.Now(), prevTurnID: b.lastTurnID}
 	b.activeTurn = t
 	switch {
 	case q.Clear:
@@ -964,6 +972,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 		return
 	}
 	t.finished = true
+	b.lastTurnID = t.turnID
 	if t.stream != nil {
 		t.stream.CloseOpenBlock()
 		if b.curStream == t.stream {

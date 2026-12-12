@@ -3,7 +3,6 @@ package codexbridge
 import (
 	"cmp"
 	"encoding/json"
-	"path"
 	"slices"
 	"strings"
 
@@ -160,7 +159,7 @@ func (b *bridge) compactBoundary(raw json.RawMessage, itemID string) {
 // matches 报告通知里的轮次 turnID 是不是正在跑的 t；别的线程的通知已由 otherThread 滤掉。
 func (t *turnState) matches(turnID string) bool {
 	return t != nil && !t.finished && t.sid != "" &&
-		(turnID == "" || t.turnID == "" || turnID == t.turnID)
+		(turnID == "" || turnID == t.turnID || (t.turnID == "" && turnID != t.prevTurnID))
 }
 
 func (b *bridge) onTurnStarted(raw json.RawMessage) {
@@ -336,9 +335,6 @@ func (b *bridge) onUserMessageStarted(ts *turnStream) {
 		t.seenInitialUserMsg = true
 		return
 	}
-	if t.interrupted {
-		return
-	}
 	st := popNextSteerLocked(t)
 	if st == nil {
 		return
@@ -358,6 +354,12 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	b.endActivity(it)
 	ts := b.curStream
 	if ts == nil {
+		// 后台命令在这一轮结束之后才做完：卡片还在，补上结果
+		if it.Type == "commandExecution" {
+			for _, s := range it.Steps() {
+				b.Emit(stepResult(s))
+			}
+		}
 		return
 	}
 	switch it.Type {
@@ -409,17 +411,14 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 	if s.Result == "" {
 		s.Result = tr.outputBuf.String()
 	}
-	ev := bridgekit.ToolResultEvent("", s.ID, s.IsErr, toolResultContent(s))
-	if s.Extra != nil {
-		ev["tool_use_result"] = s.Extra
-	}
+	ev := stepResult(s)
 	agentID := ""
 	switch {
 	case it.Type == "collabAgentToolCall" && !s.IsErr:
 		agentID = b.trackCollab(it, s.Tool)
 	case it.Type == "subAgentActivity" && it.Kind == "started":
 		agentID = it.AgentThreadID
-		b.trackSubagentStarted(it.ID, agentID, path.Base(it.AgentPath))
+		b.trackSubagentStarted(it.ID, agentID, it.AgentName())
 	}
 	if agentID != "" {
 		ev["tool_use_result"] = map[string]any{"agentId": agentID}
@@ -428,15 +427,19 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 	ts.AdvanceMsg()
 }
 
-// toolResultContent 是步骤结果的内容，图片读成数据。
-func toolResultContent(s codexitem.Step) any {
+// stepResult 是步骤的结果，图片读成数据。
+func stepResult(s codexitem.Step) map[string]any {
 	var images []any
 	for _, img := range s.Images {
 		if mediaType, data, ok := img.Load(); ok {
 			images = append(images, bridgekit.ImageBlock(mediaType, data))
 		}
 	}
-	return bridgekit.ResultContent(s.Result, images)
+	ev := bridgekit.ToolResultEvent("", s.ID, s.IsErr, bridgekit.ResultContent(s.Result, images))
+	if s.Extra != nil {
+		ev["tool_use_result"] = s.Extra
+	}
+	return ev
 }
 
 // trackCollab 按协作工具的结果更新在跑的子代理；派出了新的子代理时返回它的会话 ID。

@@ -91,7 +91,7 @@ func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, param
 	}
 }
 
-func (b *bridge) registerPermissionPrompt(rpcID json.RawMessage, kind, toolName, itemID, reason string, input map[string]any, suggestAllow bool, perms json.RawMessage) {
+func (b *bridge) registerPermissionPrompt(rpcID, rawParams json.RawMessage, kind, toolName, itemID, reason string, input map[string]any, suggestAllow bool, perms json.RawMessage) {
 	reqID := b.ids.Next("codex-perm-")
 	reqBody := map[string]any{
 		"subtype":     "can_use_tool",
@@ -112,7 +112,15 @@ func (b *bridge) registerPermissionPrompt(rpcID json.RawMessage, kind, toolName,
 	if strings.TrimSpace(reason) != "" {
 		reqBody["decision_reason"] = reason
 	}
-	b.prompts.Register(reqID, reqBody, pendingPrompt{rpcID: rpcID, kind: kind, permissions: perms}, b.EmitRaw)
+	b.registerPrompt(reqID, rawParams, reqBody, pendingPrompt{rpcID: rpcID, kind: kind, permissions: perms})
+}
+
+// registerPrompt 把一个请求弹给用户；rawParams 是它的参数，子代理发起的带上是哪个子代理，主对话这一轮结束时不跟着收起。
+func (b *bridge) registerPrompt(reqID string, rawParams json.RawMessage, reqBody map[string]any, pp pendingPrompt) {
+	if agent := b.otherThread(rawParams); agent != "" {
+		reqBody["agent_id"] = agent
+	}
+	b.prompts.Register(reqID, reqBody, pp, b.EmitRaw)
 }
 
 func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -129,7 +137,7 @@ func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMess
 	if p.Cwd != "" {
 		input["cwd"] = p.Cwd
 	}
-	b.registerPermissionPrompt(rpcID, "command", "exec_command", p.ItemID, p.Reason, input, true, nil)
+	b.registerPermissionPrompt(rpcID, rawParams, "command", "exec_command", p.ItemID, p.Reason, input, true, nil)
 }
 
 func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -149,7 +157,7 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 	if p.GrantRoot != "" {
 		input["path"] = p.GrantRoot
 	}
-	b.registerPermissionPrompt(rpcID, "fileChange", "file_change", p.ItemID, p.Reason, input, true, nil)
+	b.registerPermissionPrompt(rpcID, rawParams, "fileChange", "file_change", p.ItemID, p.Reason, input, true, nil)
 }
 
 func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -165,7 +173,7 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 	if len(p.Permissions) > 0 {
 		input["permissions"] = p.Permissions
 	}
-	b.registerPermissionPrompt(rpcID, "permissions", "exec_command", p.ItemID, p.Reason, input, false, p.Permissions)
+	b.registerPermissionPrompt(rpcID, rawParams, "permissions", "exec_command", p.ItemID, p.Reason, input, false, p.Permissions)
 }
 
 func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -199,7 +207,7 @@ func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMes
 		"no_clarify":  true,
 		"input":       map[string]any{"questions": qs},
 	}
-	b.prompts.Register(reqID, reqBody, pendingPrompt{rpcID: rpcID, kind: "userInput", questions: p.Questions}, b.EmitRaw)
+	b.registerPrompt(reqID, rawParams, reqBody, pendingPrompt{rpcID: rpcID, kind: "userInput", questions: p.Questions})
 }
 
 func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -222,7 +230,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 	if len(p.RequestedSchema) > 0 {
 		reqBody["requested_schema"] = p.RequestedSchema
 	}
-	b.prompts.Register(reqID, reqBody, pendingPrompt{rpcID: rpcID, kind: "elicitation"}, b.EmitRaw)
+	b.registerPrompt(reqID, rawParams, reqBody, pendingPrompt{rpcID: rpcID, kind: "elicitation"})
 }
 
 func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {

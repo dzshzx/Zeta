@@ -230,7 +230,7 @@ func (r *Reducer) ApplyAssistantAt(m Message, history bool, at int64) {
 	}
 	order := r.order[id]
 	for _, b := range m.Content.Blocks {
-		lb := r.claim(id, order, b.Type)
+		lb := r.claim(id, order, b)
 		switch {
 		case b.Type == "text":
 			r.finalizeText(id, b, lb, history)
@@ -244,10 +244,20 @@ func (r *Reducer) ApplyAssistantAt(m Message, history bool, at int64) {
 	}
 }
 
-// claim 是这条消息里下一个还没收到终稿、种类为 kind 的增量块；找到就记下认领到了哪里。
-func (r *Reducer) claim(id string, order []*liveBlock, kind string) *liveBlock {
+// claim 是这条消息里终稿 b 对应的增量块；找到就记下认领到了哪里。工具按调用号对：同时开着几个时，参数先到的不一定是先开的；
+// 没有编号的和文字、思考取下一个还没收到终稿的同类块。
+func (r *Reducer) claim(id string, order []*liveBlock, b Block) *liveBlock {
+	if ref, known := r.tools[b.ID]; known && b.ID != "" {
+		for i, lb := range order {
+			if lb.step == ref.step {
+				r.claimed[id] = max(r.claimed[id], i+1)
+				return lb
+			}
+		}
+		return nil
+	}
 	for i := r.claimed[id]; i < len(order); i++ {
-		if order[i].kind == kind {
+		if order[i].kind == b.Type {
 			r.claimed[id] = i + 1
 			return order[i]
 		}

@@ -348,6 +348,7 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 		}
 		b.consumeRaw(raw, 0)
 	}
+	b.showPending()
 	events := make([]conv.SubagentEvent, 0, len(b.tl.Events))
 	for _, he := range b.tl.Events {
 		ev := conv.SubagentEvent{
