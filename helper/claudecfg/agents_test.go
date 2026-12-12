@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 )
 
@@ -166,6 +167,66 @@ func TestAgyAgentToolsUseYAMLSequence(t *testing.T) {
 	}
 	if got := c.Agents()[0]; !slices.Equal(got.Tools, draft.Tools) || got.Model != draft.Model {
 		t.Fatalf("重新读取子代理：%+v", got)
+	}
+}
+
+func TestAgyToolListSurvivesCommentsAndRepeatedEdits(t *testing.T) {
+	home := t.TempDir()
+	c := New(home).ForHarness("agy")
+	file := filepath.Join(home, ".gemini", "config", "agents", "review.md")
+	write(t, file, "---\n# 工具说明\nname: review\ndescription: test\ntools:\n  - read_file\n  # 只读\n  - grep_search\n---\n\n检查\n")
+	for range 2 {
+		a := c.Agents()[0]
+		if !slices.Equal(a.Tools, []string{"read_file", "grep_search"}) {
+			t.Fatalf("工具限制丢失：%+v", a)
+		}
+		if _, err := c.SaveAgent(&a, SubagentDraft{Name: a.Name, Description: a.Description, Tools: a.Tools, Prompt: a.Prompt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := read(t, file); !strings.Contains(got, "# 工具说明") || !strings.Contains(got, "  - grep_search") {
+		t.Fatal(got)
+	}
+}
+
+func TestAgentSaveRejectsMissingSourceAndInvalidTOML(t *testing.T) {
+	home := t.TempDir()
+	c := New(home).ForHarness("codex")
+	file := filepath.Join(home, ".codex", "agents", "review.toml")
+	const broken = "name = ["
+	write(t, file, broken)
+	a := c.Agents()[0]
+	d := SubagentDraft{Name: "review", Description: "检查", Prompt: "检查改动。"}
+	if _, err := c.SaveAgent(&a, d); err == nil || read(t, file) != broken {
+		t.Fatal("解析失败时不得覆盖原文件")
+	}
+	if err := c.DeleteAgent(a.File); err != nil {
+		t.Fatal(err)
+	}
+	d.Name = "other"
+	if _, err := c.SaveAgent(&a, d); err == nil || len(c.Agents()) != 0 {
+		t.Fatal("源文件已删除时不得按旧草稿另存")
+	}
+}
+
+func TestCodexAgentInheritPlaceholder(t *testing.T) {
+	for _, relay := range []bool{false, true} {
+		home := t.TempDir()
+		c := NewWithOptions(home, Options{Relay: func(harnessdef.Harness, string) RelayOps {
+			return RelayOps{Active: func() bool { return relay }}
+		}}).ForHarness("codex")
+		file := filepath.Join(home, ".codex", "agents", "review.toml")
+		write(t, file, "name = 'review'\ndescription = 'check'\nmodel = 'inherit'\ndeveloper_instructions = 'read'\n")
+		a := c.Agents()[0]
+		if (a.Model == "inherit") != relay {
+			t.Fatalf("中转=%v，读取的模型为 %q", relay, a.Model)
+		}
+		if _, err := c.SaveAgent(&a, SubagentDraft{Name: a.Name, Description: a.Description, Model: a.Model, Prompt: a.Prompt}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(read(t, file), "model =") != relay {
+			t.Fatalf("中转=%v，模型字段写入不符", relay)
+		}
 	}
 }
 

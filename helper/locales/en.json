@@ -319,6 +319,7 @@
   "cfgZipFileTooBig": "{name} is too large",
   "cfgAgentBadName": "Names can only contain lowercase letters, digits and hyphens, and must start with a letter or digit",
   "cfgAgentNoDescription": "Describe when to use it (description). {tool} relies on it to decide whether to hand work to this Subagent.",
+  "cfgAgentInvalidToml": "The subagent file contains invalid TOML. Fix the original file before saving.",
   "cfgAgentNoPrompt": "Enter a system prompt so Codex can load this subagent.",
   "cfgAgentBadEffort": "Invalid thinking effort \"{value}\". Choose an available level or leave it empty to follow the conversation.",
   "cfgRuleEmpty": "The rule can't be empty",

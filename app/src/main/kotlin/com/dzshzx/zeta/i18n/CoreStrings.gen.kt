@@ -2241,6 +2241,13 @@ object CoreStrings {
     fun cfgAgentNoDescription(tool: String): String = catalog.say("cfgAgentNoDescription", mapOf("tool" to tool))
 
     /**
+     * 「子代理文件的 TOML 格式有误。请先修复原文件，再保存。」
+     *
+     * 编辑 Codex 子代理时无法解析原文件。
+     */
+    fun cfgAgentInvalidToml(): String = catalog.say("cfgAgentInvalidToml")
+
+    /**
      * 「请填写系统提示词，否则 Codex 无法加载这个子代理。」
      *
      * 保存 Codex 子代理时缺少必填的 developer_instructions。

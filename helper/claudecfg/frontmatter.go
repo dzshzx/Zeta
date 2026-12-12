@@ -109,7 +109,8 @@ func blockValue(b frontBlock) frontValue {
 	tail := b.lines[1:]
 	var rest []string
 	for _, l := range tail {
-		if strings.TrimSpace(l) != "" {
+		trimmed := strings.TrimSpace(l)
+		if trimmed != "" && (blockIndicators[first] || !strings.HasPrefix(trimmed, "#")) {
 			rest = append(rest, l)
 		}
 	}

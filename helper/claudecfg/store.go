@@ -179,6 +179,11 @@ func storeFile(path string, content []byte, expected, removeAfter string, privat
 	// 核对和改名之间不让本进程里别的请求插进来（核心并发处理请求）；和 Claude Code 之间照旧是尽力而为
 	storeMu.Lock()
 	defer storeMu.Unlock()
+	return storeFileLocked(path, content, expected, removeAfter, private)
+}
+
+// storeFileLocked 由持有 storeMu 的调用方使用，子代理改名还需在同一把锁内读取并核对原文件。
+func storeFileLocked(path string, content []byte, expected, removeAfter string, private bool) (string, error) {
 	target := path
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		target = real
@@ -230,7 +235,9 @@ func storeFile(path string, content []byte, expected, removeAfter string, privat
 		return "", locales.Err("cfgReplaceFailed")
 	}
 	if removeAfter != "" && removeAfter != path {
-		_ = os.Remove(removeAfter)
+		if err := os.Remove(removeAfter); err != nil && !os.IsNotExist(err) {
+			return "", locales.Err("cfgDeleteFailed", "reason", pathReason(err))
+		}
 	}
 	return sha256Hex(content), nil
 }
