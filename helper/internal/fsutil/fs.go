@@ -431,15 +431,24 @@ func StatDir(dir string) FileStat {
 	return StatFromInfo(fi)
 }
 
-// OpenRegularFile 打开普通文件并原子读取其元数据；非普通文件或出错时关闭句柄并返回错误。
-func OpenRegularFile(path string) (*os.File, FileStat, error) {
-	f, err := os.Open(path)
+// OpenForScan 先以非阻塞方式打开再检查类型，避免把没有写端的管道当作记录而卡在打开操作上。
+func OpenForScan(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|nonblock, 0)
 	if err != nil {
-		return nil, FileStat{}, err
+		return nil, nil, err
 	}
 	fi, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
+		return nil, nil, err
+	}
+	return f, fi, nil
+}
+
+// OpenRegularFile 打开普通文件并原子读取其元数据；非普通文件或出错时关闭句柄并返回错误。
+func OpenRegularFile(path string) (*os.File, FileStat, error) {
+	f, fi, err := OpenForScan(path)
+	if err != nil {
 		return nil, FileStat{}, err
 	}
 	st := StatFromInfo(fi)

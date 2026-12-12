@@ -167,3 +167,12 @@ func TestAttachDeadlineEndsAtConfirmation(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseWhileExitPending(t *testing.T) {
+	d := &daemon{exited: true}
+	d.requestStop(true)
+	_, _, _, reason, _ := d.waitForLine(0, nil)
+	if reason != ReasonReleased || d.stopStarted {
+		t.Fatalf("退出帧原因 %q，重复停止 %t", reason, d.stopStarted)
+	}
+}

@@ -86,7 +86,11 @@ func RunDaemon(cfg DaemonConfig) int {
 	}
 
 	detachSession()
-	notify := ready.Take()
+	notify, err := ready.Take()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 98
+	}
 	dir := HostDir(home, name, cfg.Key)
 	d, err := newDaemon(home, name, dir, harness, cfg)
 	if err != nil {
@@ -401,11 +405,11 @@ func (d *daemon) idleLoop() {
 func (d *daemon) requestStop(released bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.exited {
-		return
-	}
 	if released {
 		d.released = true
+	}
+	if d.exited {
+		return
 	}
 	if !d.stopStarted {
 		d.stopStarted = true

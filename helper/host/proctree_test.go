@@ -194,3 +194,49 @@ func findMarkedPIDs(mark string) []int {
 	}
 	return pids
 }
+
+// 模拟 host-run 拉起 CLI 后还没通知就被终止。子进程用标准输出报告已启动，随后保持管道打开。
+func TestAbortedDaemonReapsStartedCLI(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	idle, release, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idle.Close()
+	defer release.Close()
+	cmd := exec.Command("bash", "-c", `/bin/sh -c 'echo $$; read -r line <&3' & wait`)
+	cmd.ExtraFiles = []*os.File{idle}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdout = w
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	_ = w.Close()
+	if err := r.SetReadDeadline(time.Now().Add(waitLimit)); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(r)
+	_, _, ok := readPID(br)
+	if !ok {
+		t.Fatal("未收到 CLI 就绪通知")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	killAbortedSession(cmd.Process.Pid)
+	if _, err := br.ReadByte(); err != io.EOF {
+		t.Fatalf("启动失败后 CLI 仍持有管道：%v", err)
+	}
+}

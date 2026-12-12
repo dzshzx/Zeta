@@ -3,6 +3,7 @@ package claudestore
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -40,11 +41,19 @@ func SearchTranscript(ctx context.Context, path, needle, escaped, lang string) (
 		quoted := fsutil.AppendQuoted(nil, needle)
 		escaped = string(quoted[1 : len(quoted)-1])
 	}
-	f, err := fsutil.OpenFile(path)
+	f, fi, err := fsutil.OpenForScan(path)
 	if err != nil {
 		return "", "", false
 	}
 	defer f.Close()
+	if !fi.Mode().IsRegular() {
+		if fi.Mode()&os.ModeNamedPipe == 0 || ctx == nil {
+			return "", "", false
+		}
+		// 流式记录的写端可能一直没有下一行，取消时主动唤醒读取。
+		stop := context.AfterFunc(ctx, func() { _ = f.Close() })
+		defer stop()
+	}
 	lr := fsutil.NewLineReader(f)
 	var owners []string
 	var hit *searchHit

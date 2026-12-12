@@ -370,6 +370,9 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string, deadline time.T
 	cmd := m.buildSpawnCmd(bin, daemonArgs, opts.Env, harness, opts.Key)
 	_, err = ready.Start(cmd, deadline)
 	if errors.Is(err, os.ErrDeadlineExceeded) {
+		if cmd.Process != nil {
+			killAbortedSession(cmd.Process.Pid)
+		}
 		return locales.Err("errHostReadyTimeout")
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {

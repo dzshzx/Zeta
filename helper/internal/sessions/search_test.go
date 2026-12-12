@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -220,4 +221,33 @@ func TestGoneJoinsSupersededSearch(t *testing.T) {
 			t.Error("搜索都已退出，客户端仍未释放")
 		}
 	})
+}
+
+func TestSearchSkipsUnopenedPipe(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	dir := e.Root + "/-p"
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := dir + "/88888888-0000-0000-0000-000000000001.jsonl"
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = SearchSessions(t.Context(), e, NewSummaryCache(), "needle", "", func(SearchMatch) { t.Error("管道不应产生匹配") })
+		if _, ok, _ := harness.Summarize(path); ok {
+			t.Error("管道不应产生摘要")
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		// 给阻塞在打开操作上的旧实现放行。
+		if w, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+			_ = w.Close()
+		}
+		t.Fatal("没有写端的管道阻塞了搜索或摘要")
+	}
 }

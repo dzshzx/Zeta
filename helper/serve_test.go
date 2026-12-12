@@ -528,3 +528,26 @@ func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 		t.Errorf("套接字文件还在：%v", err)
 	}
 }
+
+func TestClosingServeInterruptsBlockedRelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer server.Close()
+		r, w := io.Pipe()
+		defer r.Close()
+		s := &serveSession{o: newServeOut(w), core: &coreLink{conn: client, gone: make(chan struct{})}}
+		go s.core.relay(s.o)
+		if _, err := io.WriteString(server, "pending\n"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		done := make(chan struct{})
+		go func() { s.close(w); close(done) }()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("客户端不读输出时转发协程无法退出")
+		}
+	})
+}

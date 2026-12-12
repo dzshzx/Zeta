@@ -3,6 +3,7 @@ package main
 import (
 	"net"
 	"os"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -25,11 +26,15 @@ func cmdCoreTakeover(e *harness.Env, o *fsutil.Emitter) error {
 		return err
 	}
 	replaced := false
-	if conn, err := net.Dial("unix", p.Socket); err == nil {
-		handOver(conn)
+	end := time.Now().Add(handoverWait)
+	dialer := net.Dialer{Deadline: end}
+	if conn, err := dialer.Dial("unix", p.Socket); err == nil {
+		if err := handOver(conn, p, end); err != nil {
+			return err
+		}
 		replaced = true
 	}
-	conn, info, err := core.Connect(p, exe)
+	conn, info, err := core.ConnectBefore(p, exe, end.Add(core.StartWait))
 	if err != nil {
 		return err
 	}

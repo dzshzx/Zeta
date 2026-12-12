@@ -68,7 +68,7 @@ type keepaliveStub struct {
 
 	mu           sync.Mutex
 	conns        []net.Conn
-	blockNextCh  chan struct{}
+	blockNextCh  *openGate
 	closed       bool
 	shutdownChan chan struct{}
 	wg           sync.WaitGroup
@@ -151,9 +151,9 @@ func (s *keepaliveStub) serve(conn net.Conn) {
 		s.blockNextCh = nil
 		s.mu.Unlock()
 		if gate != nil {
-			gate <- struct{}{}
+			close(gate.entered)
 			select {
-			case <-gate:
+			case <-gate.release:
 			case <-s.shutdownChan:
 				return
 			}
@@ -203,7 +203,12 @@ func sendExitStatus(ch ssh.Channel, code uint32) {
 	_, _ = ch.SendRequest("exit-status", false, status)
 }
 
-func (s *keepaliveStub) blockNextOpen(gate chan struct{}) {
+type openGate struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *keepaliveStub) blockNextOpen(gate *openGate) {
 	s.mu.Lock()
 	s.blockNextCh = gate
 	s.mu.Unlock()
@@ -341,14 +346,9 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 		if r := run(t, links, h, "ok"); r.Code != 0 || r.Stdout != "ok\n" {
 			t.Fatalf("第一次执行失败：%+v", r)
 		}
-		gate := make(chan struct{})
-		t.Cleanup(func() {
-			select {
-			case <-gate:
-			default:
-				close(gate)
-			}
-		})
+		gate := &openGate{entered: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(gate.release) })
+		t.Cleanup(release)
 		stub.blockNextOpen(gate)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -356,7 +356,7 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 		result := make(chan error, 1)
 		go func() { _, err := links.StartContext(ctx, h, "ok"); result <- err }()
 		select {
-		case <-gate:
+		case <-gate.entered:
 			cancel()
 		case <-time.After(5 * time.Second):
 			t.Fatal("没有收到打开通道的请求")
@@ -369,7 +369,7 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("取消后仍在等通道")
 		}
-		close(gate)
+		release()
 
 		// 取消的是本次开通道，健康的复用连接应继续保留给后续命令
 		if r := run(t, links, h, "ok"); r.Code != 0 || r.Stdout != "ok\n" {

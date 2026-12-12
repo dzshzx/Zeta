@@ -412,7 +412,7 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 }
 
 func readHeadAndTail(path string, limit int64) (head, tail []byte, err error) {
-	f, err := os.Open(path)
+	f, _, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -685,7 +685,7 @@ func deleteSQLiteSummaries(agyDir string, ids []string) {
 // SearchTranscript 在一份 agy transcript.jsonl 里按小写关键词 needle 搜索第一处用户或模型发言命中；
 // 用 bufio.Reader 逐行读取（无单行长度上限）并响应 ctx 取消。
 func SearchTranscript(ctx context.Context, path, needle string) (role, text string, ok bool) {
-	f, err := os.Open(path)
+	f, _, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return "", "", false
 	}

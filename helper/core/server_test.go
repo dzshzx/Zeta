@@ -49,7 +49,10 @@ func runChild() int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
-	notify := ready.Take()
+	notify, err := ready.Take()
+	if err != nil {
+		return 1
+	}
 	notify()
 	if s.Serve(ctx, pidHandler{}, time.Minute) != nil {
 		return 1

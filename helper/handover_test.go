@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bufio"
+	"net"
 	"os"
 	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
 )
@@ -89,4 +93,37 @@ func TestCoreTakeoverReplacesTheCore(t *testing.T) {
 		t.Fatalf("同版本的核心也该交班换新：%v，旧 %d，现在 %d", got, old, fresh)
 	}
 	waitFor(t, func() bool { return syscall.Kill(old, 0) != nil })
+}
+
+func TestHandoverWaitsForCleanupAfterEOF(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := core.Paths{Lock: t.TempDir() + "/lock", Socket: t.TempDir() + "/s"}
+		lock, err := os.Create(p.Lock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+			t.Fatal(err)
+		}
+		client, old := net.Pipe()
+		done := make(chan error, 1)
+		deadline := time.Now().Add(handoverWait)
+		go func() { done <- handOver(client, p, deadline) }()
+		if _, err := bufio.NewReader(old).ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		_ = old.Close()
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("旧核心仍持锁就开始接班：%v", err)
+		default:
+		}
+		_ = lock.Close()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
