@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ConvState
+import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -116,7 +117,17 @@ class CrewDockTest : ComposeUiTest() {
     fun finishedWorkflowLeavesOneRecordLine() {
         val runtime =
             show(listOf(UserItem("u0", "开始"), step("tu-wf"))) {
-                it.copy(workflows = listOf(CrewSamples.run))
+                it.copy(
+                    workflows = listOf(CrewSamples.run),
+                    crewRecords =
+                        mapOf(
+                            "work-tu-wf" to
+                                CrewGroup(
+                                    workflows = listOf(CrewSamples.run.id),
+                                    hidden = listOf("tu-wf"),
+                                ),
+                        ),
+                )
             }
         compose.onNodeWithText("进行中").assertIsDisplayed()
         // 发起它的那一步由记录行代替，不再单独画一张步骤卡
@@ -150,9 +161,17 @@ class CrewDockTest : ComposeUiTest() {
         show(
             listOf(UserItem("u0", "开始"), step("s1", swarm = true), step("s2", swarm = true)),
         ) {
-            it.copy(swarmCrew = CrewSamples.crew)
+            it.copy(
+                swarmCrew = CrewSamples.crew,
+                crewRecords =
+                    mapOf(
+                        "work-s1" to CrewGroup(swarm = true, hidden = listOf("s1")),
+                        "work-s2" to CrewGroup(hidden = listOf("s2")),
+                    ),
+            )
         }
         compose.onAllNodesWithText("进行中").assertCountEquals(1)
+        compose.onAllNodesWithText("启动").assertCountEquals(0)
         compose.onAllNodes(hasText("hub-delta")).assertCountEquals(0)
 
         compose.onNodeWithTag(SwarmDockTag).performClick()
