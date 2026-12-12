@@ -21,7 +21,6 @@ import (
 	"github.com/tetratelabs/wazero/api"
 )
 
-// cacheLimit 是缓存最多留几条：满了整个清掉重来（一个对话里的公式远没有这么多）。
 const cacheLimit = 2048
 
 // memoryPages 是 wasm 内存的上限（64 KiB 一页，共 256 MiB）：公式出了毛病也不至于吃光内存。
@@ -40,7 +39,7 @@ type cached struct {
 var eng struct {
 	mu    sync.Mutex
 	rt    *runtime
-	err   error // 起 wasm 失败（assets 坏了）：之后都不再试
+	err   error
 	cache map[cacheKey]cached
 }
 
@@ -81,18 +80,16 @@ func Layout(tex string, display bool) (*List, error) {
 	return l, err
 }
 
-// runtime 是一个跑着的 RaTeX 实例。
 type runtime struct {
 	ctx                      context.Context
 	rt                       wazero.Runtime
 	mod                      api.Module
-	sp                       api.Function // __wbindgen_add_to_stack_pointer
+	sp                       api.Function
 	alloc, free, renderLatex api.Function
 	// thrown 是 wasm 交给宿主的上一个字符串：renderLatex 出错时 JsValue::from_str 的说明就是它
 	thrown string
 }
 
-// crashError 是 wasm 自己停了（trap），不是公式排不出。
 type crashError struct{ err error }
 
 func (e *crashError) Error() string { return "RaTeX 停了：" + e.err.Error() }
@@ -197,13 +194,18 @@ func boolWord(b bool) uint64 {
 
 // render 照 ratex_wasm.js 的 renderLatex 调一次，返回绘制清单的 JSON。默认色传全透明：
 // 没用 \color 的部分在清单里是透明的，画的时候换成正文的颜色（同手机版 RaTeXMath 的做法）。
-func (r *runtime) render(tex string, display bool) (string, error) {
+func (r *runtime) render(tex string, display bool) (result string, err error) {
 	res, err := r.sp.Call(r.ctx, api.EncodeI32(-16))
 	if err != nil {
 		return "", &crashError{err}
 	}
 	ret := uint32(res[0])
-	defer r.sp.Call(r.ctx, 16) //nolint:errcheck // 只是还原栈指针
+	defer func() {
+		if _, restoreErr := r.sp.Call(r.ctx, 16); restoreErr != nil {
+			result = ""
+			err = errors.Join(err, &crashError{restoreErr})
+		}
+	}()
 	texPtr, texLen, err := r.put(tex)
 	if err != nil {
 		return "", err
@@ -264,7 +266,6 @@ func unhashed(name string) string {
 	return name[:i]
 }
 
-// decode 解 renderLatex 的 JSON（ratex-types 的 DisplayList，带 version）。
 func decode(s string) (*List, error) {
 	var raw struct {
 		Version int       `json:"version"`

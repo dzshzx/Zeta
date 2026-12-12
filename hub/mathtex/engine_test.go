@@ -1,11 +1,48 @@
 package mathtex
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/tetratelabs/wazero/api"
 )
 
-// 常见的写法都排得出：上下标、分数、根号、求和积分、矩阵、分段、\text 里的中文、\color。
+type failingStackRestore struct {
+	api.Function
+	err error
+}
+
+func (f failingStackRestore) Call(ctx context.Context, params ...uint64) ([]uint64, error) {
+	if params[0] == 16 {
+		return nil, f.err
+	}
+	return f.Function.Call(ctx, params...)
+}
+
+func TestRenderStackRestoreFailure(t *testing.T) {
+	for _, tex := range []string{"x", `\frac{`} {
+		t.Run(tex, func(t *testing.T) {
+			r, err := start()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.close()
+			restoreErr := errors.New("stack restore failed")
+			r.sp = failingStackRestore{r.sp, restoreErr}
+			out, err := r.render(tex, false)
+			var crash *crashError
+			if out != "" || !errors.As(err, &crash) || !errors.Is(err, restoreErr) {
+				t.Fatalf("render returned %d bytes, error %v", len(out), err)
+			}
+			if tex != "x" && !strings.Contains(err.Error(), "Unexpected end of input") {
+				t.Fatalf("lost formula error: %v", err)
+			}
+		})
+	}
+}
+
 func TestLayout(t *testing.T) {
 	for _, tex := range []string{
 		`x^2 + y^2 = z^2`, `\frac{a+b}{2}`, `\sqrt[3]{x}`, `\sum_{i=1}^{n} i = \frac{n(n+1)}{2}`, `\int_0^1 x\,dx`,
@@ -26,7 +63,6 @@ func TestLayout(t *testing.T) {
 	}
 }
 
-// 字形带字体、字符和缩放，分数线带粗细；没写 \color 的部分用正文的颜色（排的时候默认色传的是全透明），写了的照它。
 func TestLayoutItemsAndInk(t *testing.T) {
 	l, err := Layout(`x + \color{red} \frac{1}{2}`, false)
 	if err != nil {
@@ -52,7 +88,6 @@ func TestLayoutItemsAndInk(t *testing.T) {
 	}
 }
 
-// 排不出的返回错误（调用方照原文显示），带 RaTeX 的说明；之后照常能排。
 func TestLayoutErrors(t *testing.T) {
 	for tex, want := range map[string]string{`\frac{`: "Unexpected end of input", `\notacommand`: "Undefined control sequence"} {
 		if _, err := Layout(tex, false); err == nil || !strings.Contains(err.Error(), want) {
@@ -64,7 +99,6 @@ func TestLayoutErrors(t *testing.T) {
 	}
 }
 
-// 同一条公式第二次直接取缓存。
 func TestLayoutCached(t *testing.T) {
 	a, err := Layout(`\alpha`, false)
 	if err != nil {
