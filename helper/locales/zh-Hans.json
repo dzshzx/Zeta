@@ -1977,45 +1977,13 @@
   "@harnessModeBypass": {
     "description": "权限模式选项：跳过全部权限确认与沙箱限制。"
   },
-  "harnessModeCodexOnRequest": "按需询问",
-  "@harnessModeCodexOnRequest": {
-    "description": "Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=user，要审批时问用户，不改沙箱。"
-  },
   "harnessModeCodexAutoReview": "自动审批",
   "@harnessModeCodexAutoReview": {
-    "description": "Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=auto_review，要审批时交给 Codex 的自动审核，不改沙箱。"
+    "description": "Codex 权限模式：要审批的操作（内置的高危命令等）不问用户，交给 Codex 的自动审核，可能同意也可能拒绝。"
   },
-  "harnessModeCodexNever": "从不询问",
-  "@harnessModeCodexNever": {
-    "description": "Codex 对话的审批方式：approval_policy=never，不审批，沙箱挡下的直接失败，不改沙箱。与设置页审批策略的「从不询问」同词。"
-  },
-  "harnessCodexApprovalOnRequest": "按需询问",
-  "@harnessCodexApprovalOnRequest": {
-    "description": "Codex config.toml approval_policy=on-request：由模型在需要时请求用户审批。"
-  },
-  "harnessCodexApprovalNever": "从不询问",
-  "@harnessCodexApprovalNever": {
-    "description": "Codex config.toml approval_policy=never：不弹窗审批，按沙箱策略直接执行。"
-  },
-  "harnessCodexReviewerUser": "你本人",
-  "@harnessCodexReviewerUser": {
-    "description": "Codex config.toml approvals_reviewer=user：要审批的操作由用户本人确认。"
-  },
-  "harnessCodexReviewerAuto": "自动审批",
-  "@harnessCodexReviewerAuto": {
-    "description": "Codex config.toml approvals_reviewer=auto_review：要审批的操作交给 Codex 的自动审核。"
-  },
-  "harnessCodexSandboxReadOnly": "只读",
-  "@harnessCodexSandboxReadOnly": {
-    "description": "Codex config.toml sandbox_mode=read-only：仅允许读取文件，不允许写入。"
-  },
-  "harnessCodexSandboxWorkspaceWrite": "工作区可写",
-  "@harnessCodexSandboxWorkspaceWrite": {
-    "description": "Codex config.toml sandbox_mode=workspace-write：允许在工作区内读写文件与运行命令。"
-  },
-  "harnessCodexSandboxDangerFullAccess": "完全访问",
-  "@harnessCodexSandboxDangerFullAccess": {
-    "description": "Codex config.toml sandbox_mode=danger-full-access：关闭沙箱隔离，允许完全访问主机。"
+  "harnessModeCodexFullAccess": "完全放行",
+  "@harnessModeCodexFullAccess": {
+    "description": "Codex 权限模式：内置的高危命令（rm -rf 一类）弹出来问用户，其余全部放行。"
   },
   "harnessAgyToolPermRequestReview": "逐项审核",
   "@harnessAgyToolPermRequestReview": {

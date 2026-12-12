@@ -127,12 +127,7 @@ func (p *Page) defaultsSection(c *ui.Context) {
 		case sessionproto.EffortFixed:
 			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(p.effortConfig(*d), h.Names.Title), "", true, func() { p.push(viewEffort) })
 		}
-		if h.HasOrthogonalPermissions() {
-			p.approvalPolicyRow(l, *d, disabled)
-			p.sandboxModeRow(l, *d, disabled)
-		} else {
-			p.permissionModeRow(l, *d, disabled)
-		}
+		p.permissionModeRow(l, *d, disabled)
 		if h.Caps.ToolPermission {
 			p.toolPermissionRow(l, *d, disabled)
 		}
@@ -314,20 +309,6 @@ func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bo
 	})
 }
 
-func (p *Page) approvalPolicyRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	p.orthogonalChoiceRow(l, "default-approval-policy", locales.ClaudecfgApprovalPolicy(), p.harness().ApprovalPolicies, d.ApprovalPolicy, disabled,
-		func(ctx context.Context, v string) (coreapi.Defaults, error) {
-			return p.opts.Core.SetDefaultApprovalPolicy(ctx, v)
-		})
-}
-
-func (p *Page) sandboxModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	p.orthogonalChoiceRow(l, "default-sandbox-mode", locales.ClaudecfgSandboxMode(), p.harness().SandboxModes, d.SandboxMode, disabled,
-		func(ctx context.Context, v string) (coreapi.Defaults, error) {
-			return p.opts.Core.SetDefaultSandboxMode(ctx, v)
-		})
-}
-
 // optionChoices 把结构化选项列表按当前界面语言拆成 values/labels；defaultLabel 非空时在首项插入空值默认项。
 func optionChoices(opts []sessionproto.HarnessOption, defaultLabel string) (values, labels []string) {
 	loc := i18n.Locale()
@@ -346,13 +327,6 @@ func optionChoices(opts []sessionproto.HarnessOption, defaultLabel string) (valu
 		labels = append(labels, o.In(loc).Label)
 	}
 	return values, labels
-}
-
-func (p *Page) orthogonalChoiceRow(l *widget.List, key, title string, opts []sessionproto.HarnessOption, current string, disabled bool, set func(context.Context, string) (coreapi.Defaults, error)) {
-	values, labels := optionChoices(opts, locales.ClaudecfgModelBuiltin(p.harness().Names.Title))
-	valueChoice(l, key, title, values, labels, current, disabled, func(v string) {
-		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return set(ctx, v) })
-	})
 }
 
 // toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时取首项；改它不动模式。

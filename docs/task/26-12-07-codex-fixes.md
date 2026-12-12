@@ -1,20 +1,20 @@
 # Codex 权限模型重整与桥接缺陷修复
 
-目标：将 Codex 权限适配拆清为「设置页原生三项 + 聊天页审批三档」，消除有损归约，并修补已核实的 Codex 桥接与记录解析缺陷（`codex-cli 0.174.0`）。敏感提问（`isSecret`）遮罩输入已由 `TODO.md`「延后」独立跟踪，不在此重复。
+目标：Codex 权限收成设置页与聊天页同一组两档，并修补已核实的 Codex 桥接与记录解析缺陷（`codex-cli 0.174.0`）。敏感提问（`isSecret`）遮罩输入已由 `TODO.md`「延后」独立跟踪，不在此重复。
 
 ## 进度
 
-- [x] 权限模型按沙箱与审批分离适配（见「权限模型分离」）
+- [x] 权限收成「自动审批」「完全放行」两档（见「权限模式」）
 - [ ] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
 - [ ] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
 - [ ] 补齐历史用户图片恢复（见「历史用户图片恢复」）
 
-## 权限模型分离
+## 权限模式
 
-- **设置页**：`approval_policy`（`on-request` / `never`）、`approvals_reviewer`（`user` / `auto_review`）、`sandbox_mode` 三项分开设，直接读写 `~/.codex/config.toml`。不提供 `untrusted`：`codex-cli 0.177.3` 已不支持，写了整个 Codex 起不来。审批人没设时 Zeta 按用户本人审批，所以显示「你本人」，不列「内置默认」。
-- **聊天页**：一个审批方式选择器，三档「按需询问」「自动审批」「从不询问」，与设置页同词，只定审批策略与审批人，不动沙箱。
-- **桥接**：`helper/codexbridge/modes.go` 启动时经 `config/read` 读生效配置作基线，沙箱一直照配置（含 `[sandbox_workspace_write]`，再叠加 `--sandbox` 收紧与 `--add-dir`）；审批方式等于配置对应的那种时审批策略照配置原值，按类别细分的不丢。
-- **旧档名**：`harnessdef.NormalizeCodexMode` 把 `read-only`、`full-auto`、`danger-full-access` 换成不比原来宽的审批方式，供接回旧版本起的进程与旧版客户端用。
+- **两档**：设置页「默认权限模式」与聊天页菜单同一组，都不开沙箱、都让 Codex 来问（`approval_policy=on-request`），差别在由谁答。「完全放行」（默认）把 Codex 内置拦下的高危命令和用户规则里写了要问的命令留给用户，别的确认由 `helper/codexbridge/modes.go` 的 `autoAccept` 当场同意；「自动审批」交给 Codex 的自动审核（`approvals_reviewer=auto_review`），可能同意也可能拒绝。
+- **不用 `never`**：`codex-cli 0.177.3` 实测，`approval_policy=never`（含 `--yolo`）遇到 `rm -rf` 一类内置高危命令不问就直接拒绝；`on-request` 加不开沙箱时，命令里只有它们会来问，`git reset --hard`、`sudo`、`chmod -R` 等直接执行。`untrusted` 已不支持，写了整个 Codex 起不来。
+- **配置**：设置页写 `~/.codex/config.toml` 的 `approval_policy`、`approvals_reviewer`、`sandbox_mode` 三项，终端里的 `codex` 同样生效；读的时候只看前两项，`sandbox_mode` 不影响 Zeta。附加目录经 `runtimeWorkspaceRoots` 告诉 Codex。
+- **旧名字**：`harnessdef.NormalizeCodexMode` 认得旧档名与别的工具的模式名，原来就全部放行的换成完全放行，其余换成自动审批。
 
 ## 控制应答与通知隔离
 

@@ -143,15 +143,13 @@ func builtin(t *testing.T, name string) sessionproto.HarnessInfo {
 	return info
 }
 
-// Codex 把审批策略、审批人和沙箱模式分开设，不显示单一下拉「默认权限模式」，显示「上下文窗口」，且隐藏「工具权限」入口。
-func TestCodexOrthogonalDefaultsAndPermissionsHidden(t *testing.T) {
+// Codex 只有「默认权限模式」一行管权限，没设时是完全放行；隐藏「工具权限」入口。
+func TestCodexDefaultModeAndPermissionsHidden(t *testing.T) {
 	codex := builtin(t, sessionproto.HarnessCodex)
 	f := newMemFixture(t, Options{Harness: sessionproto.HarnessCodex, Describe: func(string) sessionproto.HarnessInfo { return codex }})
-	f.see(locales.ClaudecfgApprovalPolicy(), locales.ClaudecfgApprovalsReviewer(), codex.ApprovalsReviewers[0].Label, locales.ClaudecfgSandboxMode(), locales.ClaudecfgContextWindow(),
+	f.see(locales.ClaudecfgDefaultMode(), "完全放行", locales.ClaudecfgContextWindow(),
 		locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactScope())
-	for _, absent := range []string{locales.ClaudecfgDefaultMode(), locales.ClaudecfgPermissions()} {
-		if f.tt.HasText(absent) {
-			t.Errorf("Codex 不应显示 %q；%q", absent, f.tt.Texts())
-		}
+	if f.tt.HasText(locales.ClaudecfgPermissions()) {
+		t.Errorf("Codex 不应显示「工具权限」；%q", f.tt.Texts())
 	}
 }

@@ -587,9 +587,6 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 			CompactWindow:              200_000,
 			AutoCompactEnabled:         &autoCompact,
 			ToolPermission:             "proceed-in-sandbox",
-			ApprovalPolicy:             "on-request",
-			ApprovalsReviewer:          "auto_review",
-			SandboxMode:                "workspace-write",
 			AutoCompactTokenLimit:      250_000,
 			AutoCompactTokenLimitScope: "total",
 		},
@@ -718,15 +715,6 @@ func contractSystemHarnesses() sessionproto.HarnessesReply {
 			}},
 			AutoCompactLimitScopes: []sessionproto.HarnessOption{{
 				Value: "total", Label: "总上下文", LabelCode: "compactScopeTotal",
-			}},
-			ApprovalPolicies: []sessionproto.HarnessOption{{
-				Value: "on-request", Label: "按需审批", LabelCode: "approvalOnRequest",
-			}},
-			ApprovalsReviewers: []sessionproto.HarnessOption{{
-				Value: "auto_review", Label: "自动审批", LabelCode: "approvalsReviewerAuto",
-			}},
-			SandboxModes: []sessionproto.HarnessOption{{
-				Value: "workspace-write", Label: "工作区可写", LabelCode: "sandboxWorkspaceWrite",
 			}},
 			FallbackModels: []sessionproto.HarnessOption{{Value: "gemini-3-pro", Label: "Gemini 3 Pro"}},
 			ModelEfforts:   []sessionproto.HarnessModelEffort{{Match: "gemini-3", Levels: []string{"low", "high"}}},

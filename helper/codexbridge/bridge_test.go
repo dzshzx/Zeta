@@ -1180,7 +1180,7 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 	t.Run("resume", func(t *testing.T) {
 		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{
-			Cwd: "/repo", Resume: "thr-old", Title: "忽略标题", SystemPrompt: "stay concise", PermissionMode: "default",
+			Cwd: "/repo", Resume: "thr-old", Title: "忽略标题", SystemPrompt: "stay concise",
 		}})
 		var (
 			gotParams map[string]any

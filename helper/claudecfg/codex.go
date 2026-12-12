@@ -46,26 +46,40 @@ func codexDefaultsOf(s *object) Defaults {
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
 		CompactWindow:              readCompactWindow(s, "model_context_window"),
 		PermissionMode:             codexModeOf(s),
-		ApprovalPolicy:             nonBlank(s, "approval_policy"),
-		ApprovalsReviewer:          nonBlank(s, "approvals_reviewer"),
-		SandboxMode:                nonBlank(s, "sandbox_mode"),
 		AutoCompactTokenLimit:      readPositiveInt64(s, "model_auto_compact_token_limit"),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Efforts:                    []ModelEffort{},
 	}
 }
 
+// codexModeOf 是配置对应的权限模式；两个键都没设时是空串。
 func codexModeOf(s *object) string {
-	return harnessdef.CodexPolicyToMode(nonBlank(s, "approval_policy"), nonBlank(s, "approvals_reviewer"))
+	approval, reviewer := nonBlank(s, "approval_policy"), nonBlank(s, "approvals_reviewer")
+	if approval == "" && reviewer == "" {
+		return ""
+	}
+	return harnessdef.CodexConfigMode(approval, reviewer)
 }
 
-// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析新对话默认的审批方式；文件无效或未设时返回空串。
+// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析新对话默认的权限模式；文件无效或未设时返回空串。
 func CodexDefaultModeFromConfig(data []byte) string {
 	o, err := parseTOMLObject(data)
 	if err != nil {
 		return ""
 	}
 	return codexModeOf(o)
+}
+
+// applyCodexDefaultMode 把权限模式写成 ~/.codex/config.toml 的三项，终端里的 codex 也照它：不开沙箱，高危命令问用户或交给自动审核。
+func applyCodexDefaultMode(s *object, mode string) error {
+	norm, ok := harnessdef.NormalizeCodexMode(mode)
+	if !ok {
+		return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())
+	}
+	s.set("approval_policy", harnessdef.CodexApprovalOnRequest)
+	s.set("approvals_reviewer", harnessdef.CodexReviewer(norm))
+	s.set("sandbox_mode", harnessdef.CodexSandboxOff)
+	return nil
 }
 
 func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaults, error) {

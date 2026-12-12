@@ -32,7 +32,6 @@ class HarnessesTest {
         assertTrue(HarnessCaps.PAGE_AGY_PLUGINS in claude.caps.pages)
         assertTrue(HarnessCaps.PAGE_AGY_HOOKS in claude.caps.pages)
         assertEquals(25, claude.hookEvents.size)
-        assertFalse(claude.hasOrthogonalPermissions)
         assertTrue(claude.loginCodeHasState)
         assertTrue("bypassPermissions" in claude.permissionModes)
         assertEquals(claude.permissionModes, claude.permissionModeOptions.map { it.value })
@@ -50,7 +49,6 @@ class HarnessesTest {
         assertFalse(agy.caps.permissionExtras)
         assertEquals(HarnessCaps.HOOK_TOGGLE_PER_ENTRY, agy.caps.hookToggle)
         assertEquals(6, agy.hookEvents.size)
-        assertFalse(agy.hasOrthogonalPermissions)
         assertTrue(agy.caps.sandbox)
         assertTrue(agy.caps.effortPerModel)
         assertFalse(agy.caps.effortStandalone)
@@ -80,7 +78,6 @@ class HarnessesTest {
         assertEquals("Codex CLI", Harnesses.cliName(Harnesses.CODEX))
         assertEquals("codex", codex.command)
         assertEquals("OpenAI", codex.provider)
-        assertTrue(codex.caps.sandbox)
         assertTrue(codex.caps.contextWindow)
         assertTrue(codex.caps.autoCompactLimit)
         assertTrue(codex.caps.skillToggle)
@@ -93,33 +90,21 @@ class HarnessesTest {
         assertTrue(HarnessCaps.PAGE_AGY_PLUGINS in codex.caps.pages)
         assertTrue(HarnessCaps.PAGE_AGY_HOOKS in codex.caps.pages)
         assertEquals(14, codex.hookEvents.size)
-        assertTrue(codex.hasOrthogonalPermissions)
         assertEquals(HarnessCaps.EFFORT_PER_MODEL, codex.caps.effort)
         assertTrue(codex.caps.effortStandalone)
         assertEquals(
-            listOf("on-request", "auto-review", "never"),
+            listOf("auto-review", "full-access"),
             codex.permissionModes,
         )
-        assertEquals("on-request", codex.defaultMode)
-        assertEquals(
-            listOf("on-request", "never"),
-            codex.approvalPolicies.map { it.value },
-        )
-        assertEquals(
-            listOf("user", "auto_review"),
-            codex.approvalsReviewers.map { it.value },
-        )
-        assertEquals(
-            listOf("read-only", "workspace-write", "danger-full-access"),
-            codex.sandboxModes.map { it.value },
-        )
+        assertEquals("full-access", codex.defaultMode)
+        assertFalse(codex.caps.sandbox)
         assertEquals(
             listOf("total", "body_after_prefix"),
             codex.autoCompactLimitScopes.map { it.value },
         )
         assertTrue(codex.autoCompactLimitScopes.all { it.labelCode.isNotEmpty() })
         assertEquals(HarnessOption.RISK_AUTO, codex.permissionModeRisk("auto-review"))
-        assertEquals(HarnessOption.RISK_DANGER, codex.permissionModeRisk("never"))
+        assertEquals(HarnessOption.RISK_DANGER, codex.permissionModeRisk("full-access"))
         assertTrue(codex.relayUrlOptional)
         assertTrue(codex.loginTakesUrl)
         assertEquals("~/.codex/AGENTS.md", codex.globalRulesFile)
@@ -214,11 +199,15 @@ class HarnessesTest {
             Harnesses.normalizePermission(Harnesses.CODEX, "auto", false),
         )
         assertEquals(
-            "on-request" to false,
+            "auto-review" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "plan", false),
         )
         assertEquals(
-            "never" to false,
+            "auto-review" to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "default", false),
+        )
+        assertEquals(
+            "full-access" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bypassPermissions", true),
         )
         assertEquals(

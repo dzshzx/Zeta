@@ -1,53 +1,30 @@
 package codexbridge
 
 import (
-	"cmp"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// validPermissionMode 判断是不是 Codex 认得的审批方式（空串等同按需询问）。
+// validPermissionMode 判断是不是 Codex 认得的权限模式（空串等同完全放行）。
 func validPermissionMode(mode string) bool {
 	_, ok := harnessdef.NormalizeCodexMode(mode)
 	return ok
 }
 
+// normalizePermissionMode 把 mode 规整成 Codex 的权限模式；不认识的按自动审批。
 func normalizePermissionMode(mode string) string {
-	norm, ok := harnessdef.NormalizeCodexMode(mode)
-	if !ok {
-		return harnessdef.CodexModeOnRequest
+	if norm, ok := harnessdef.NormalizeCodexMode(mode); ok {
+		return norm
 	}
-	return norm
+	return harnessdef.CodexModeAutoReview
 }
 
-// codexConfig 是启动时从 Codex 生效配置读到的权限设置，没设的为零值。
-type codexConfig struct {
-	// ApprovalPolicy 通常是字符串，也可能是按类别细分的对象（granular）
-	ApprovalPolicy    any             `json:"approval_policy"`
-	ApprovalsReviewer string          `json:"approvals_reviewer"`
-	SandboxMode       string          `json:"sandbox_mode"`
-	WorkspaceWrite    *workspaceWrite `json:"sandbox_workspace_write"`
-}
-
-// workspaceWrite 是配置里的 [sandbox_workspace_write]；config/read 已把表里没写的键补成 Codex 的默认。
-type workspaceWrite struct {
-	WritableRoots       []string `json:"writable_roots"`
-	NetworkAccess       bool     `json:"network_access"`
-	ExcludeTmpdirEnvVar bool     `json:"exclude_tmpdir_env_var"`
-	ExcludeSlashTmp     bool     `json:"exclude_slash_tmp"`
-}
-
-// mode 是配置对应的审批方式；没设时是按需询问，审批策略按类别细分时只看审批人。
-func (c codexConfig) mode() string {
-	approval, _ := c.ApprovalPolicy.(string)
-	return normalizePermissionMode(harnessdef.CodexPolicyToMode(approval, c.ApprovalsReviewer))
-}
-
-// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：权限设置留作沙箱与审批的基线；
-// 没带 --permission-mode 时审批方式照它定；默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时都按没设处理。
+// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：没带 --permission-mode 时权限模式照它定；
+// 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时都按没设处理。
 func (b *bridge) loadConfig() {
 	params := map[string]any{}
 	if b.opts.Cwd != "" {
@@ -59,65 +36,49 @@ func (b *bridge) loadConfig() {
 	}
 	var res struct {
 		Config struct {
-			codexConfig
-			Model string `json:"model"`
+			Model             string `json:"model"`
+			ApprovalsReviewer string `json:"approvals_reviewer"`
+			// ApprovalPolicy 通常是字符串，也可能是按类别细分的对象，那时只看审批人
+			ApprovalPolicy any `json:"approval_policy"`
 		} `json:"config"`
 	}
 	if json.Unmarshal(raw, &res) != nil {
 		return
 	}
+	approval, _ := res.Config.ApprovalPolicy.(string)
 	b.RunOnLoop(func() {
-		b.config = res.Config.codexConfig
 		b.defaultModel = strings.TrimSpace(res.Config.Model)
 		if b.opts.PermissionMode == "" {
-			b.userMode = b.config.mode()
+			b.userMode = harnessdef.CodexConfigMode(approval, res.Config.ApprovalsReviewer)
 		}
 	})
 }
 
-// permissions 是打开会话与每轮开始时显式带给 Codex 的权限：审批按对话的审批方式，沙箱按配置。
-type permissions struct {
-	approvalPolicy    any
-	approvalsReviewer string
-	sandbox           string
-}
-
-// permissionsFor 是审批方式 mode 下的权限。mode 就是配置对应的那种时审批策略照配置原值，按类别细分的不丢。
-// 审批人没设时按用户本人：Codex 0.175 起没设这个键时，符合条件的 OpenAI 会话默认交给自动审核，而 Zeta 的按需询问要的是用户确认。
-// 沙箱没设时是工作区可写；起进程带 --sandbox 时不放开到完全访问。
-func (b *bridge) permissionsFor(mode string) permissions {
-	approval, reviewer := harnessdef.CodexModeToPolicy(mode)
-	p := permissions{approvalPolicy: approval, approvalsReviewer: reviewer,
-		sandbox: cmp.Or(strings.TrimSpace(b.config.SandboxMode), harnessdef.CodexSandboxWorkspaceWrite)}
-	if b.config.ApprovalPolicy != nil && normalizePermissionMode(mode) == b.config.mode() {
-		p.approvalPolicy = b.config.ApprovalPolicy
+// workspaceRoots 是会话目录加上 --add-dir 的目录，都是绝对路径；没有附加目录时为空，由 Codex 照会话目录定。
+func (b *bridge) workspaceRoots() []string {
+	if len(b.opts.ExtraDirs) == 0 {
+		return nil
 	}
-	if b.opts.Sandbox && p.sandbox == harnessdef.CodexSandboxDangerFullAccess {
-		p.sandbox = harnessdef.CodexSandboxWorkspaceWrite
-	}
-	return p
-}
-
-// sandboxPolicy 是 turn/start 要的沙箱写法。工作区可写时加上 --add-dir 的目录；配置没写 [sandbox_workspace_write] 时放开网络。
-func (b *bridge) sandboxPolicy(sandbox string) map[string]any {
-	switch sandbox {
-	case harnessdef.CodexSandboxReadOnly:
-		return map[string]any{"type": "readOnly", "networkAccess": false}
-	case harnessdef.CodexSandboxDangerFullAccess:
-		return map[string]any{"type": "dangerFullAccess"}
-	}
-	ws := workspaceWrite{NetworkAccess: true}
-	if b.config.WorkspaceWrite != nil {
-		ws = *b.config.WorkspaceWrite
-	}
-	roots := []string{}
-	for _, d := range slices.Concat([]string{b.opts.Cwd}, ws.WritableRoots, b.opts.ExtraDirs) {
-		if d = strings.TrimSpace(d); d != "" && !slices.Contains(roots, d) {
+	roots := []string{b.opts.Cwd}
+	for _, d := range b.opts.ExtraDirs {
+		if rest, ok := strings.CutPrefix(d, "~/"); ok {
+			d = filepath.Join(b.home, rest)
+		} else if !filepath.IsAbs(d) {
+			d = filepath.Join(b.opts.Cwd, d)
+		}
+		if !slices.Contains(roots, d) {
 			roots = append(roots, d)
 		}
 	}
-	return map[string]any{
-		"type": "workspaceWrite", "writableRoots": roots, "networkAccess": ws.NetworkAccess,
-		"excludeTmpdirEnvVar": ws.ExcludeTmpdirEnvVar, "excludeSlashTmp": ws.ExcludeSlashTmp,
+	return roots
+}
+
+// autoAccept：完全放行时替用户用 reply 答复 Codex 的确认请求，返回答了没有。执行命令的确认不在内：
+// 不开沙箱时 Codex 只为内置拦下的高危命令和用户规则里写了要问的命令来问，这些留给用户。
+func (b *bridge) autoAccept(rpcID json.RawMessage, reply map[string]any) bool {
+	if b.userMode != harnessdef.CodexModeFullAccess {
+		return false
 	}
+	_ = b.rpc.Reply(rpcID, reply)
+	return true
 }

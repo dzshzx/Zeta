@@ -207,13 +207,7 @@ private fun PreferenceGroupScope.permissionDefaultItems(
     harness: String,
     desc: HarnessDesc,
 ) {
-    if (desc.hasOrthogonalPermissions) {
-        item { DefaultApprovalPolicyPreference(backend, harness) }
-        item { DefaultApprovalsReviewerPreference(backend, harness) }
-        item { DefaultSandboxModePreference(backend, harness) }
-    } else {
-        item { DefaultPermissionModePreference(backend, harness) }
-    }
+    item { DefaultPermissionModePreference(backend, harness) }
     if (desc.caps.toolPermission) {
         item { DefaultToolPermissionPreference(backend, harness) }
     }

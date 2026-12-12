@@ -101,9 +101,6 @@ internal data class HarnessInfoWire(
     val artifactReviewPolicies: List<HarnessOptionWire>? = null,
     @SerialName("auto_compact_limit_scopes")
     val autoCompactLimitScopes: List<HarnessOptionWire>? = null,
-    @SerialName("approval_policies") val approvalPolicies: List<HarnessOptionWire>? = null,
-    @SerialName("approvals_reviewers") val approvalsReviewers: List<HarnessOptionWire>? = null,
-    @SerialName("sandbox_modes") val sandboxModes: List<HarnessOptionWire>? = null,
     @SerialName("subagent_models") val subagentModels: List<HarnessOptionWire>? = null,
     val tools: List<HarnessToolWire>? = null,
     @SerialName("hook_events") val hookEvents: List<String>? = null,

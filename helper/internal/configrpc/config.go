@@ -57,18 +57,15 @@ func Handle(ctx context.Context, s *claudecfg.Store, method string, params json.
 }
 
 var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawMessage) (any, error){
-	"config.models.read":                   noParams(readModelCatalog),
-	"config.defaults.read":                 noParams(readDefaults),
-	"config.defaults.setModel":             withParams(setDefaultModel),
-	"config.defaults.setPermissionMode":    withParams(setDefaultPermissionMode),
-	"config.defaults.setToolPermission":    withParams(setDefaultToolPermission),
-	"config.defaults.setApprovalPolicy":    withParams(setDefaultApprovalPolicy),
-	"config.defaults.setApprovalsReviewer": withParams(setDefaultApprovalsReviewer),
-	"config.defaults.setSandboxMode":       withParams(setDefaultSandboxMode),
-	"config.defaults.setEffort":            withParams(setDefaultEffort),
-	"config.defaults.setCompactWindow":     withParams(setCompactWindow),
-	"config.defaults.setAutoCompact":       withParams(setAutoCompact),
-	"config.defaults.setAutoCompactLimit":  withParams(setAutoCompactLimit),
+	"config.models.read":                  noParams(readModelCatalog),
+	"config.defaults.read":                noParams(readDefaults),
+	"config.defaults.setModel":            withParams(setDefaultModel),
+	"config.defaults.setPermissionMode":   withParams(setDefaultPermissionMode),
+	"config.defaults.setToolPermission":   withParams(setDefaultToolPermission),
+	"config.defaults.setEffort":           withParams(setDefaultEffort),
+	"config.defaults.setCompactWindow":    withParams(setCompactWindow),
+	"config.defaults.setAutoCompact":      withParams(setAutoCompact),
+	"config.defaults.setAutoCompactLimit": withParams(setAutoCompactLimit),
 
 	"config.memory.read":         withParams(readMemory),
 	"config.memory.readFile":     withParams(readMemoryFile),
@@ -241,18 +238,6 @@ func setDefaultPermissionMode(ctx context.Context, s *claudecfg.Store, p valuePa
 
 func setDefaultToolPermission(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
 	return s.SetDefaultToolPermission(ctx, p.Value)
-}
-
-func setDefaultApprovalPolicy(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
-	return s.SetDefaultApprovalPolicy(ctx, p.Value)
-}
-
-func setDefaultApprovalsReviewer(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
-	return s.SetDefaultApprovalsReviewer(ctx, p.Value)
-}
-
-func setDefaultSandboxMode(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
-	return s.SetDefaultSandboxMode(ctx, p.Value)
 }
 
 func setDefaultEffort(ctx context.Context, s *claudecfg.Store, p struct {

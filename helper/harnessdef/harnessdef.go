@@ -232,7 +232,7 @@ func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
 	return Caps{Fork: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
-		Sandbox: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
+		ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
 		InProcessQuota: true, CatalogModels: true,
 		Effort:           sessionproto.EffortPerModel,
 		EffortStandalone: true,
@@ -257,11 +257,7 @@ func (codex) LaunchArgs(l Launch) []string {
 	if strings.TrimSpace(l.Title) != "" {
 		args = append(args, "--title", l.Title)
 	}
-	args = choices(args, l)
-	if l.Sandbox {
-		args = append(args, "--sandbox")
-	}
-	return args
+	return choices(args, l)
 }
 
 func (codex) LaunchEnv() map[string]string { return nil }

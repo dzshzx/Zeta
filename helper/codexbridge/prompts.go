@@ -59,6 +59,10 @@ type mcpElicitationParams struct {
 	Mode            string          `json:"mode"`
 	URL             string          `json:"url"`
 	RequestedSchema json.RawMessage `json:"requestedSchema"`
+	Meta            struct {
+		// ApprovalKind 是 mcp_tool_call 时这不是服务器要用户填的表单，是 Codex 问能不能调这个 MCP 工具
+		ApprovalKind string `json:"codex_approval_kind"`
+	} `json:"_meta"`
 }
 
 type pendingPrompt struct {
@@ -136,6 +140,9 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
+	if b.autoAccept(rpcID, map[string]any{"decision": "accept"}) {
+		return
+	}
 	input := map[string]any{}
 	if p.GrantRoot != "" {
 		input["path"] = p.GrantRoot
@@ -147,6 +154,9 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 	var p permApprovalParams
 	if json.Unmarshal(rawParams, &p) != nil {
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
+		return
+	}
+	if len(p.Permissions) > 0 && b.autoAccept(rpcID, map[string]any{"permissions": p.Permissions, "scope": "turn"}) {
 		return
 	}
 	input := map[string]any{"cwd": p.Cwd}
@@ -194,6 +204,9 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 	var p mcpElicitationParams
 	if json.Unmarshal(rawParams, &p) != nil {
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
+		return
+	}
+	if p.Meta.ApprovalKind == "mcp_tool_call" && b.autoAccept(rpcID, map[string]any{"action": "accept", "content": map[string]any{}}) {
 		return
 	}
 	reqID := b.ids.Next("codex-elicit-")

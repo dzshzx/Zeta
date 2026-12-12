@@ -789,18 +789,6 @@
   "@settingsDefaultsAgyToolPerm": {
     "description": "设备页 Antigravity「新对话默认」的一行：toolPermission。"
   },
-  "settingsDefaultsApprovalPolicy": "审批策略",
-  "@settingsDefaultsApprovalPolicy": {
-    "description": "设备页 Codex「新对话默认」的一行：approval_policy。"
-  },
-  "settingsDefaultsApprovalsReviewer": "审批人",
-  "@settingsDefaultsApprovalsReviewer": {
-    "description": "设备页 Codex「新对话默认」的一行：approvals_reviewer。"
-  },
-  "settingsDefaultsSandboxMode": "沙箱模式",
-  "@settingsDefaultsSandboxMode": {
-    "description": "设备页 Codex「新对话默认」的一行：sandbox_mode。"
-  },
   "composerPermissionMode": "权限模式：{mode}",
   "@composerPermissionMode": {
     "description": "输入栏权限模式按钮的无障碍说明。",

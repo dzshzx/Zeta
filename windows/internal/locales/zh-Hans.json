@@ -6067,18 +6067,6 @@
   "@claudecfgDefaultToolPerm": {
     "description": "设备页「新对话默认」组里选默认工具放行的那一行（工具描述的 tool_permission）。"
   },
-  "claudecfgApprovalPolicy": "审批策略",
-  "@claudecfgApprovalPolicy": {
-    "description": "设备页「新对话默认」组里选 Codex 审批策略（approval_policy）的那一行。"
-  },
-  "claudecfgApprovalsReviewer": "审批人",
-  "@claudecfgApprovalsReviewer": {
-    "description": "设备页「新对话默认」组里选 Codex 审批人（approvals_reviewer）的那一行。"
-  },
-  "claudecfgSandboxMode": "沙箱模式",
-  "@claudecfgSandboxMode": {
-    "description": "设备页「新对话默认」组里选 Codex 沙箱模式（sandbox_mode）的那一行。"
-  },
   "composerModeGroup": "模式",
   "@composerModeGroup": {
     "description": "对话权限菜单分两组时（工具描述的 allow_all）第一组的小标题。"

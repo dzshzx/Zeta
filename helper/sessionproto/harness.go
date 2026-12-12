@@ -41,11 +41,6 @@ type HarnessInfo struct {
 	ArtifactReviewPolicies []HarnessOption `json:"artifact_review_policies,omitempty"`
 	// AutoCompactLimitScopes 是新对话默认值里「自动压缩计数范围」的非空选项（Caps.AutoCompactLimit 为真时才有）；空串表示清除恢复默认
 	AutoCompactLimitScopes []HarnessOption `json:"auto_compact_limit_scopes,omitempty"`
-	// ApprovalPolicies、ApprovalsReviewers 与 SandboxModes 是把审批策略、审批人和沙箱模式分开设的工具（如 Codex CLI）的默认设置选项；
-	// 审批策略与沙箱模式均非空时配置页直接列这几个下拉，不用单一的默认权限模式下拉。审批人没设时按首项显示
-	ApprovalPolicies   []HarnessOption `json:"approval_policies,omitempty"`
-	ApprovalsReviewers []HarnessOption `json:"approvals_reviewers,omitempty"`
-	SandboxModes       []HarnessOption `json:"sandbox_modes,omitempty"`
 	// FallbackModels 是工具还没报模型清单、模型目录也不是清单（Caps.CatalogModels 为假）时，输入栏和设备设置的模型菜单列的
 	// 模型（别名），按菜单里的先后；没有时省略，菜单要等工具报了清单
 	FallbackModels []HarnessOption `json:"fallback_models,omitempty"`
@@ -314,19 +309,11 @@ func (h HarnessInfo) In(lang string) HarnessInfo {
 	h.ToolPermissionOptions = mapped(h.ToolPermissionOptions, optIn)
 	h.ArtifactReviewPolicies = mapped(h.ArtifactReviewPolicies, optIn)
 	h.AutoCompactLimitScopes = mapped(h.AutoCompactLimitScopes, optIn)
-	h.ApprovalPolicies = mapped(h.ApprovalPolicies, optIn)
-	h.ApprovalsReviewers = mapped(h.ApprovalsReviewers, optIn)
-	h.SandboxModes = mapped(h.SandboxModes, optIn)
 	h.SubagentModels = mapped(h.SubagentModels, optIn)
 	h.ModeUnset = h.ModeUnset.In(lang)
 	h.FallbackModels = mapped(h.FallbackModels, optIn)
 	h.Tools = mapped(h.Tools, func(t HarnessTool) HarnessTool { return t.In(lang) })
 	return h
-}
-
-// HasOrthogonalPermissions 报告该工具的配置页是否采用正交的「审批策略 + 沙箱模式」两个原生字段。
-func (h HarnessInfo) HasOrthogonalPermissions() bool {
-	return len(h.ApprovalPolicies) > 0 && len(h.SandboxModes) > 0
 }
 
 // ResolvedToolPermissionOptions 返回默认工具放行选项；旧版核心未下发结构化选项时从 ToolPermissions 构造兜底。
