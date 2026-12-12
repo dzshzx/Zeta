@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// node 是一个带文字或说明的控件，坐标是它在所在屏上的中心。
 type node struct {
 	x, y       int
 	text, desc string
@@ -21,10 +20,8 @@ func (n node) String() string {
 // 含 Zeta 自己的悬浮层：那是无障碍服务画的窗口，系统不报给别的读取方，uiautomator 读不到。清单在广播的结果里交回。
 const uiNodes = "com.dzshzx.zeta.core.diag.UiNodes"
 
-// completed 是 am broadcast 等接收方做完后打的那一行（AOSP ActivityManagerShellCommand.IntentReceiver）。
 const completed = "Broadcast completed: result="
 
-// parseBroadcast 从 am broadcast 的输出里取结果码和结果数据（data="…" 里原样的文字，可以跨行）。
 func parseBroadcast(out string) (code int, data string, err error) {
 	_, rest, ok := strings.Cut(out, completed)
 	if !ok {
@@ -40,7 +37,6 @@ func parseBroadcast(out string) (code int, data string, err error) {
 	return code, data, nil
 }
 
-// parseNodes 解析 UiNodes 交回的清单：一行一个控件，中心 x、y、文字、说明，以制表符分隔；最上层窗口的在前。
 func parseNodes(data string) ([]node, error) {
 	var out []node
 	for line := range strings.Lines(data) {
@@ -62,7 +58,6 @@ func parseNodes(data string) ([]node, error) {
 	return out, nil
 }
 
-// matching 是文字或说明对得上 re 的控件。
 func matching(nodes []node, re *regexp.Regexp) []node {
 	var out []node
 	for _, n := range nodes {
@@ -73,7 +68,6 @@ func matching(nodes []node, re *regexp.Regexp) []node {
 	return out
 }
 
-// screenNodes 在一次远端调用里找到虚拟屏（main 时是主屏，屏号 0）、让测试版列出屏上的控件（am broadcast 等接收方做完才返回），交回屏号和控件。
 func (v *vd) screenNodes(main bool) (string, []node) {
 	display, out, _ := strings.Cut(v.onScreen(main, fmt.Sprintf(`echo "$d"; am broadcast -n %s/%s --ei display "$d"`, v.pkg, uiNodes)), "\n")
 	code, data, err := parseBroadcast(out)

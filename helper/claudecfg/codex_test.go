@@ -74,7 +74,6 @@ command = "echo hi"
 	}
 	assertCodexUnknownFieldsPreserved(t, doc)
 
-	// 清除 model 和 effort
 	if _, err := st.SetDefaultModel(ctx, ""); err != nil {
 		t.Fatalf("clear model: %v", err)
 	}
@@ -98,7 +97,6 @@ func TestCodexCompactWindow(t *testing.T) {
 	st := New(home).ForHarness("codex")
 	ctx := context.Background()
 
-	// 小于 MinCompactWindow 的值视为未设
 	d, err := st.Defaults(ctx)
 	if err != nil {
 		t.Fatalf("Defaults: %v", err)
@@ -107,7 +105,6 @@ func TestCodexCompactWindow(t *testing.T) {
 		t.Fatalf("CompactWindow = %d, want 0", d.CompactWindow)
 	}
 
-	// 小于下限时拒绝写入
 	if _, err := st.SetCompactWindow(ctx, MinCompactWindow-1); err == nil {
 		t.Fatal("SetCompactWindow(<MinCompactWindow) 应失败")
 	}
@@ -135,7 +132,6 @@ func TestCodexCompactWindow(t *testing.T) {
 		t.Fatalf("model_auto_compact_token_limit 丢失：%#v", doc["model_auto_compact_token_limit"])
 	}
 
-	// 设为 0 删除 model_context_window，恢复模型默认窗口
 	d, err = st.SetCompactWindow(ctx, 0)
 	if err != nil || d.CompactWindow != 0 {
 		t.Fatalf("SetCompactWindow(0) = %+v, err=%v", d, err)
@@ -263,7 +259,6 @@ X-Custom = "1"
 		t.Fatalf("remote_api mismatch: %+v", foundRemote)
 	}
 
-	// 新增一个 http MCP 和一个 stdio MCP
 	if err := st.AddHTTPServer(ctx, "docs", "http", "https://docs.example.com/mcp", "tok-1234567890"); err != nil {
 		t.Fatalf("AddHTTPServer: %v", err)
 	}
@@ -271,16 +266,13 @@ X-Custom = "1"
 		t.Fatalf("AddStdioServer: %v", err)
 	}
 
-	// 更新 token
 	if err := st.SetMcpToken(ctx, "user", "docs", home, "tok-updated-9999"); err != nil {
 		t.Fatalf("SetMcpToken: %v", err)
 	}
-	// stdio 不允许设 token
 	if err := st.SetMcpToken(ctx, "user", "local_tool", home, "nope"); err == nil {
 		t.Fatalf("expected error setting token on stdio server")
 	}
 
-	// 核对写入的 TOML 使用了 http_headers 且保留了 model
 	raw := read(t, cfgPath)
 	if !strings.Contains(raw, `model = 'gpt-5.4'`) && !strings.Contains(raw, `model = "gpt-5.4"`) {
 		t.Fatalf("model lost after MCP edits:\n%s", raw)
@@ -289,7 +281,6 @@ X-Custom = "1"
 		t.Fatalf("expected http_headers with updated token:\n%s", raw)
 	}
 
-	// 删除
 	if err := st.RemoveMcp(ctx, "user", "docs", home); err != nil {
 		t.Fatalf("RemoveMcp docs: %v", err)
 	}
@@ -304,7 +295,6 @@ X-Custom = "1"
 		t.Fatalf("expected 2 servers after remove, got %d", len(afterList))
 	}
 
-	// 状态解析
 	entries, err := st.scanCodexMcp(home)
 	if err != nil {
 		t.Fatalf("scanCodexMcp: %v", err)
@@ -341,7 +331,6 @@ func TestCodexMemoryRulesAndSkills(t *testing.T) {
 		t.Fatalf("workspace Index=%+v", wsMem.Index)
 	}
 
-	// 校验可编辑路径
 	for _, okPath := range []string{
 		filepath.Join(home, ".codex", "AGENTS.md"),
 		filepath.Join(home, ".codex", "rules", "default.rules"),
@@ -584,7 +573,6 @@ func TestCodexSkillToggleAndDelete(t *testing.T) {
 		t.Fatalf("启用后应清理空 skills.config 并保留其余节：\n%s", raw)
 	}
 
-	// 禁用后删除 skill，应同步清理 config.toml 条目
 	if err := st.SetSkillEnabled(sk.User[0], false); err != nil {
 		t.Fatal(err)
 	}
@@ -622,7 +610,6 @@ func TestCodexHooksCRUDAndGlobalToggle(t *testing.T) {
 	if err != nil || len(view.Hooks) != 2 {
 		t.Fatalf("SaveHook project: %+v (%v)", view, err)
 	}
-	// 确认 hooks.json 保留 description
 	if raw := read(t, filepath.Join(home, ".codex", "hooks.json")); !strings.Contains(raw, `"description"`) {
 		t.Fatalf("hooks.json 丢失 description:\n%s", raw)
 	}
@@ -646,7 +633,6 @@ func TestCodexHooksCRUDAndGlobalToggle(t *testing.T) {
 	if err != nil || view.Disabled || !view.Hooks[0].Enabled {
 		t.Fatalf("全局开启失败：%+v (%v)", view, err)
 	}
-	// 删除项目级钩子
 	view, err = st.DeleteHook(ws, "project", "Interrupt#1")
 	if err != nil || len(view.Hooks) != 1 {
 		t.Fatalf("DeleteHook: %+v (%v)", view, err)
@@ -706,7 +692,6 @@ func TestCodexPluginsCRUDAndToggle(t *testing.T) {
 	if _, err := st.UpdatePlugin(ctx, "demo@local"); err != nil {
 		t.Fatalf("UpdatePlugin: %v", err)
 	}
-	// 验证实际调用了 add / remove / marketplace upgrade
 	var verbs []string
 	for _, c := range calls {
 		verbs = append(verbs, strings.Join(c, " "))

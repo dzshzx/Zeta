@@ -1,8 +1,5 @@
 package accounts
 
-// 在本机一个临时 HOME 里直接调账号逻辑（helper/claudeswitch 包）。登录状态是假的：邮箱用 example.com，
-// 令牌是随手写的字符串，不碰任何人真实的 ~/.claude。冒充 Claude Code 进程的是本测试程序改名的一份（见 TestMain）。
-
 import (
 	"context"
 	"encoding/json"
@@ -22,7 +19,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
 )
 
-// sleeper 设为 1 时本测试程序在标准输出写一行 ready 后等输入关闭：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
 const sleeper = "ZETA_ACCOUNTS_TEST_SLEEPER"
 
 func TestMain(m *testing.M) {
@@ -34,7 +30,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// testHost 是临时 HOME 上的一台「主机」。
 type testHost struct {
 	t    *testing.T
 	home string
@@ -53,7 +48,6 @@ func (h *testHost) host() *Host {
 	return &Host{Home: h.home, Package: "zeta", Gate: NewGate(), Wait: time.Second}
 }
 
-// login 写一份假的登录：~/.claude.json 里的账号身份，凭据里假的令牌和订阅类型。
 func (h *testHost) login(uuid, email, subscription string) {
 	h.t.Helper()
 	config := map[string]any{"theme": "dark"}
@@ -85,7 +79,6 @@ func (h *testHost) setPlan(plan string) {
 	h.write(".claude.json", config)
 }
 
-// liveUUID 是 ~/.claude.json 里在用的登录编号（假数据）。
 func (h *testHost) liveUUID() string {
 	h.t.Helper()
 	in, err := QuotaStore{Home: h.home}.login()
@@ -115,7 +108,6 @@ func (h *testHost) writeBytes(rel string, data []byte, mode os.FileMode) {
 	}
 }
 
-// spawn 启动假进程并等它报告就绪，供测试登记。
 func (h *testHost) spawn(name string, env ...string) int {
 	h.t.Helper()
 	return h.spawnCmd(name, env...).Process.Pid
@@ -130,7 +122,6 @@ func (h *testHost) spawnCmd(name string, env ...string) *exec.Cmd {
 	return cmd
 }
 
-// 让进程停在退出之前，换号必须等它真正退出。Wait 确认它退出后再让虚拟时钟走到下一次检查。
 func switchAfterExit(t *testing.T, host *Host, cmd *exec.Cmd, target string) {
 	t.Helper()
 	done := make(chan error, 1)
@@ -174,7 +165,6 @@ func names(accounts []Account) []string {
 	return out
 }
 
-// twoAccounts 摆好两个号：a 是 claude-a（在用），b 是 claude-b（有存档、记过）。
 func twoAccounts(t *testing.T, h *testHost, host *Host) {
 	t.Helper()
 	h.login("uuid-a", "a@example.com", "max")
@@ -186,13 +176,11 @@ func twoAccounts(t *testing.T, h *testHost, host *Host) {
 		t.Fatalf("准备好以后应是未登录、claude-a 有存档：%+v %v", st, err)
 	}
 	h.login("uuid-b", "b@example.com", "pro")
-	// 新登录的号在下一次换号时才记进账号记录
 	if err := host.Switch(ctx(t), "claude-a"); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// 账号的套餐展示名取账号逻辑报的 Plan（Max 20x 现在叫 Ultra，订阅类型仍是 max），没有时为空。
 func TestListReportsPlanName(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -253,7 +241,6 @@ func TestLoggedOut(t *testing.T) {
 	}
 }
 
-// 在终端里 /login 了一个没记过的号：换号被拒，记下以后就能换。
 func TestSaveUnknownLogin(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -297,8 +284,6 @@ func (h *testHost) endLogin() {
 	}})
 }
 
-// 登录已结束的号：列出来带着 LoginEnded（在用的和存着档的都带）；重新登录走 PrepareLogin 加登录加 Save，登回同一个号时
-// 仍记在原来的名字下，切换记录也改回它、它登录前那份失效的存档不留。
 func TestLoginEndedAndLoginAgain(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -321,8 +306,7 @@ func TestLoginEndedAndLoginAgain(t *testing.T) {
 	if i := slices.IndexFunc(st.Accounts, func(a Account) bool { return a.Name == "claude-a" }); i < 0 || !st.Accounts[i].LoginEnded {
 		t.Fatalf("存着档的 claude-a 也报失效：%+v", st.Accounts)
 	}
-	h.login("uuid-a", "a@example.com", "max") // 登回同一个号
-	// 授权期间别处起了一个 Claude Code：改回切换记录不搬令牌，不被它挡住
+	h.login("uuid-a", "a@example.com", "max")
 	h.spawn("claude")
 	if name, err := host.Save(ctx(t)); err != nil || name != "claude-a" {
 		t.Fatalf("登回来记在原来的名字下：%q %v", name, err)
@@ -359,7 +343,6 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-// 同一配置目录上有没登记的 Claude Code 在跑（一个改名叫 claude 的进程）：账号逻辑不换，说它看到的进程。
 func TestSwitchRefusedWhileClaudeRuns(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -375,7 +358,6 @@ func TestSwitchRefusedWhileClaudeRuns(t *testing.T) {
 	}
 }
 
-// 登记了的进程按身上的 ZETA_HOST 分包：别的包和终端里的挡着，说清是谁；本包的不算，换号前先等它退出。
 func TestProcessOwnersAndBlocker(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -386,7 +368,6 @@ func TestProcessOwnersAndBlocker(t *testing.T) {
 	h.register(dev, "busy")
 	h.register(mine, "idle")
 	h.register(term, "idle")
-	// 启动时刻对不上的登记（pid 被复用了）不算
 	h.write(".claude/sessions/stale.json", map[string]any{"pid": term, "procStart": "1", "status": "busy"})
 
 	st, err := host.List(ctx(t))
@@ -410,7 +391,6 @@ func TestProcessOwnersAndBlocker(t *testing.T) {
 	if st.Blocker != blocker {
 		t.Fatalf("挡着的：%q", st.Blocker)
 	}
-	// 别人的进程不会自己退，不等它们，直接交给账号逻辑拒绝
 	host.Wait = time.Minute
 	start := time.Now()
 	err = host.Switch(ctx(t), "claude-b")
@@ -422,7 +402,6 @@ func TestProcessOwnersAndBlocker(t *testing.T) {
 	}
 }
 
-// 只剩本包自己的对话（调用方刚叫停）：等它退出再换，换得成。
 func TestSwitchWaitsForOwnConversations(t *testing.T) {
 	synctest.Test(t, testSwitchWaitsForOwnConversations)
 }
@@ -448,7 +427,6 @@ func TestBlockerIgnoresOwnPackage(t *testing.T) {
 	if got.String() != "另一个 Zeta（正式版）打开了 2 个对话，请先在对应应用中结束对话或关闭应用。" {
 		t.Fatalf("%q", got.String())
 	}
-	// 按客户端的语言说：包的叫法、个数的单复数跟着换
 	got = Blocker([]Proc{{PID: 1, Owner: "zeta", Status: "busy"}, {PID: 2, Owner: "zeta-dev", Status: "idle"}, {PID: 3, Status: "idle"}}, "mine")
 	if en := got.In("en"); en != "Another Zeta (release, dev) has 2 conversations open, 1 in progress. End them there or close it. "+
 		"1 Claude Code is also open elsewhere (such as claude in a terminal). Exit them first." {
@@ -491,7 +469,6 @@ func TestFreeName(t *testing.T) {
 	}
 }
 
-// 非账号目标的名字不能再给新账号用；刚 add、还没登录的号不列。
 func TestTargetNamesAreTaken(t *testing.T) {
 	live := claudeswitch.Account{Name: "claude-a", Current: true, Email: "a@example.com"}
 	st := stateFrom(claudeswitch.Status{Current: "claude-a", Live: &live,
@@ -505,7 +482,6 @@ func TestTargetNamesAreTaken(t *testing.T) {
 	}
 }
 
-// 换号、准备登录前（改登录的每一处）都先叫 EndIdle：本包闲着的托管进程平常留给看门狗，开着时换不了号。
 func TestChangesEndIdleHostedFirst(t *testing.T) {
 	h := newHost(t)
 	host := h.host()

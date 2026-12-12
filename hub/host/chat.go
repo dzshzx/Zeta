@@ -51,7 +51,6 @@ func (d *Devices) OpenBulk(h sshlink.Host) ChatLink {
 	})
 }
 
-// dirCheckTimeout 是查一个目录最多等多久。
 const dirCheckTimeout = 20 * time.Second
 
 // CheckDir 看设备 h 上进不进得去目录 path（Claude Code 要在那里启动）：进不去时返回给人看的本地化错误（展示时按当前语言出字），

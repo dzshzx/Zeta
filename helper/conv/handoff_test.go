@@ -9,7 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 会话正被别处占着：打开时输入栏就锁着，发不了消息；接不过来时还锁着，接过来以后解开。
 func TestHandoffUnblocks(t *testing.T) {
 	h := newHarness(t)
 	busy, idle := "busy", "idle"
@@ -54,7 +53,6 @@ func TestHandoffUnblocks(t *testing.T) {
 	}
 }
 
-// 要等的请求不挡着同一个客户端后面的请求：Start 把交接发出去就返回，交接还没完时同一条连接照样能发消息。
 func TestPendingDoesNotHoldTheClient(t *testing.T) {
 	h := newHarness(t)
 	release := make(chan sessionproto.Handoff)
@@ -89,7 +87,6 @@ func TestPendingDoesNotHoldTheClient(t *testing.T) {
 	}
 }
 
-// host_key：接着进程时是托管标识，没有进程时为空。
 func TestStateHostKey(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -102,8 +99,6 @@ func TestStateHostKey(t *testing.T) {
 	waitFor(t, "接着进程时是托管标识", func() bool { return h.state(1, "host_key") == key })
 }
 
-// 核心里已有的对话再被打开时，背后没有自己的进程就再查一次别处占用：结束了的对话，终端里又接着它（claude --resume），
-// 再打开就锁上，已经拿着它的客户端也跟着锁上。接着自己进程的不查：别处接回时 SessionStart hook 会让这边的进程退出。
 func TestReopenChecksOccupant(t *testing.T) {
 	h := newHarness(t)
 	idle := "idle"

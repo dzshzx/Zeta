@@ -180,7 +180,6 @@ class AgyConfigCore(
             }
     }
 
-    /** 请求的发法（带 `harness`、超时、坏回复报错）与 Claude Code 配置共用一套。 */
     private val core = ClaudeConfigCore(this.harness, call)
 
     fun settings(): AgySettings = parseAgySettings(core.result("config.agy.settings.read"))

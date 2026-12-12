@@ -11,8 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 回归测试：id == "local" 时 settings.PinKey("local", "") 返回空前缀，
-// migratePins 只迁移无 "/" 的本机置顶键，不能把远程设备的 "r-xxxx/sid" 误迁到 local。
 func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
@@ -39,7 +37,6 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 重新加载 Hub 以加载预置的本地置顶键，并启用 local 与全部设备列表
 	h = New(s, testPorts(d), syncRun, syncRun)
 	h.SetLocal(hostlink.DebianConfig{
 		Rootfs: hostlink.DebianOwnRootfs,
@@ -49,7 +46,6 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	h.ListAll()
 	h.Start()
 
-	// 置顶的请求每台设备同时发几个（fanOut），回调在各自的 goroutine 上
 	var mu sync.Mutex
 	var localPinned, r1Pinned []string
 	d.Handle("sessions.pin", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
@@ -64,7 +60,6 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 		return json.RawMessage(`{}`), nil
 	})
 
-	// local 收到招呼：只迁移 local-1、local-2，绝不碰 r1/r2 的键
 	d.Greet(settings.Local, "phone")
 	slices.Sort(localPinned)
 	if !slices.Equal(localPinned, []string{"local-1", "local-2"}) {
@@ -78,7 +73,6 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 		t.Fatalf("settings.Pins after local migrate = %v, want %v", remaining, wantAfterLocal)
 	}
 
-	// r1 收到招呼：只迁移 remote-1，r2 的键仍留着
 	d.Greet(r1.ID, "srv1")
 	if !slices.Equal(r1Pinned, []string{"remote-1"}) {
 		t.Fatalf("r1 migrated pins = %v, want [remote-1]", r1Pinned)

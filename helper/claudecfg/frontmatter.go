@@ -9,11 +9,10 @@ import (
 // Markdown 开头 --- 包起来的 YAML 前言（SKILL.md、记忆文件、Subagent 文件都用它）。只认顶层的 key: value，够读这几种文件；
 // 改写时按原文行保留不认识的键，不经过 YAML 库重排。
 
-// frontValue 是前言里一个键的值：普通文字、列表（[a, b] 或逐行 - a），或下一层的 key: value。
 type frontValue struct {
 	text   string
-	items  []string          // 列表
-	fields map[string]string // 下一层的键值
+	items  []string
+	fields map[string]string
 	isList bool
 }
 
@@ -25,7 +24,6 @@ func (v frontValue) String() string {
 	return v.text
 }
 
-// front 是解析好的前言：键按原文的顺序。
 type front struct {
 	keys   []string
 	values map[string]frontValue
@@ -38,7 +36,6 @@ func (f front) has(key string) bool {
 	return ok
 }
 
-// splitFront 把文件分成前言的原文（不含两条 ---）和正文；没有前言时 ok 为 false，body 是整个文件。
 func splitFront(text string) (frontText, body string, ok bool) {
 	if !strings.HasPrefix(text, "---") {
 		return "", text, false
@@ -55,7 +52,6 @@ func splitFront(text string) (frontText, body string, ok bool) {
 	return "", text, false
 }
 
-// frontBlock 是前言里的一个顶层键和它占的原文行；key 为空是第一个键之前的行（注释之类）。
 type frontBlock struct {
 	key   string
 	lines []string
@@ -86,7 +82,6 @@ func frontBlocks(text string) []frontBlock {
 
 func startsWithSpace(s string) bool { return s != "" && (s[0] == ' ' || s[0] == '\t') }
 
-// parseFront 解析前言的原文。
 func parseFront(text string) front {
 	f := front{values: map[string]frontValue{}}
 	for _, b := range frontBlocks(text) {

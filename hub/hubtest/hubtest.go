@@ -28,7 +28,7 @@ type cachedProgram struct {
 	err  error
 }
 
-var programCache sync.Map // string -> *cachedProgram
+var programCache sync.Map
 
 // LoadProgram 按需从磁盘读取中枢测试用的程序 name（hub/scripts/assets.sh 放好的），返回独立克隆实例。
 func LoadProgram(t interface {
@@ -226,7 +226,6 @@ func (d *Devices) Found(name string) host.Found {
 	return host.Found{Home: "/home/" + name, Claude: "2.1.330", System: "Linux x86_64", Hostname: name, HostKey: d.hostKey}
 }
 
-// FetchHostKey 见 hub.Connector。
 func (d *Devices) FetchHostKey(_ context.Context, target string) (sshlink.HostKeyInfo, error) {
 	d.mu.Lock()
 	p, ok := d.Probes[target]
@@ -241,12 +240,10 @@ func (d *Devices) FetchHostKey(_ context.Context, target string) (sshlink.HostKe
 	return sshlink.HostKeyInfo{HostKey: hk, Fingerprint: sshlink.Fingerprint(hk)}, nil
 }
 
-// Probe 见 hub.Connector。
 func (d *Devices) Probe(target, expected, key string) (host.Found, error) {
 	return d.ProbeVia(target, sshlink.ViaDirect, expected, key)
 }
 
-// ProbeVerified 见 hub.Connector。
 func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string) (host.Found, error) {
 	if strings.TrimSpace(expected) == "" {
 		return host.Found{}, errors.New("expected host key is required")
@@ -261,7 +258,6 @@ func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string)
 	return f, nil
 }
 
-// ProbeVia 见 hub.Connector。
 func (d *Devices) ProbeVia(target, via, _, key string) (host.Found, error) {
 	d.mu.Lock()
 	d.probed = append(d.probed, target)
@@ -293,7 +289,6 @@ func (d *Devices) ProbedVias() []string {
 	return slices.Clone(d.probedVias)
 }
 
-// DropAll 见 hub.Connector。
 func (d *Devices) DropAll(targets ...string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -311,7 +306,6 @@ func (d *Devices) Dropped() [][]string {
 	return out
 }
 
-// DropIdle 见 hub.Connector。
 func (d *Devices) DropIdle(ids ...string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -329,13 +323,10 @@ func (d *Devices) IdleDropped() [][]string {
 	return out
 }
 
-// SetLocal 见 hub.LocalEnv。
 func (d *Devices) SetLocal(*hostlink.DebianEnv) {}
 
-// SetLocalConfig 见 hub.LocalEnv。
 func (d *Devices) SetLocalConfig(hostlink.DebianConfig) {}
 
-// SetLocalSharedFolders 见 hub.LocalEnv。
 func (d *Devices) SetLocalSharedFolders(folders []hostlink.SharedFolder) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -349,7 +340,6 @@ func (d *Devices) SharedFolders() []hostlink.SharedFolder {
 	return slices.Clone(d.sharedFolders)
 }
 
-// SetTimeZone 见 hub.Connector。
 func (d *Devices) SetTimeZone(tz string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -378,10 +368,8 @@ func (d *Devices) EnsureLocalHelper() (string, error) {
 	return ".cache/zeta-dev/bin/zeta-helper-0000000000000000", nil
 }
 
-// Keys 见 hub.SSHConfig。
 func (d *Devices) Keys() []string { return slices.Clone(d.KeyList) }
 
-// Retain 见 hub.Connector。
 func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	d.mu.Lock()
 	d.retained = slices.Clone(ids)
@@ -445,7 +433,6 @@ func (d *Devices) Opened(id string) int {
 	return d.opened[id]
 }
 
-// last 是设备 id 最近的订阅；open 时只找还开着的。
 func (d *Devices) last(id string, open bool) *watcher {
 	d.mu.Lock()
 	defer d.mu.Unlock()

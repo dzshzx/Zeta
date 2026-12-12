@@ -18,13 +18,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// nextConvGen 为每个新建的 *Conversation 分配全局单调递增的实例代次，供游标识别重连/重建换对象。
 var nextConvGen atomic.Uint64
 
 const (
-	// maxItemLogEntries 是有界条目变更日志最多保留的条数；消费者游标落后超出窗口时自动回退 Full: true。
 	maxItemLogEntries = 512
-	// maxTurnLogEntries 是有界轮次事件日志最多保留的条数。
 	maxTurnLogEntries = 64
 )
 
@@ -64,48 +61,34 @@ type Conversation struct {
 	client *Client
 	name   string
 	gen    uint64
-	// api 是发请求用的句柄，自动带上 name。
-	api  coreapi.Conv
-	spec Spec
+	api    coreapi.Conv
+	spec   Spec
 
-	mu sync.Mutex
-	// state 是核心推来的 conv.state 合并到现在的样子（applyState）。
-	state     State
-	items     []items.Item
-	recordKey recordKey
-	records   map[string]CrewGroup
-	// connected：连接在、核心那边这个对话开着；opened：打开成过。
-	connected, opened bool
-	// stale：打开成它的那条连接已经断了，Reconnected 要重新打开它；在当前连接上打开成的不是。
-	stale bool
-	// needCloseBeforeReopen：同一条连接上上次 reopen 失败（如超时或同名占位），下次重试前先 conv.close 清掉残留名字。
+	mu                    sync.Mutex
+	state                 State
+	items                 []items.Item
+	recordKey             recordKey
+	records               map[string]CrewGroup
+	connected, opened     bool
+	stale                 bool
 	needCloseBeforeReopen bool
-	// drops 是 disconnected 调过的次数：conv.open 发出到应答记下之间它变了，应答可能是断掉的那条连接上的。
-	drops int
-	// turnRunning：已收到 conv.turn(started) 或进行中整份状态、尚未完成 turnFinished 清理；保证 turnEnding 触发时 Busy() 仍为 true。
-	turnRunning bool
-	// busyBeforeDisconnect：断线前对话正处于 busy（含 turnRunning），在重连并拿到新状态前保持租约不因断线清 busy 误拆连接。
-	busyBeforeDisconnect bool
-	// forked：这是分支（conv.fork 来的），还没有会话号时按 key 重新打开。
-	forked bool
-	// 非破坏性有界条目与轮次变更日志（受 mu 保护）：ReadSince 按游标切片，绝不消费修改。
-	itemSeq     uint64
-	itemLogBase uint64
-	itemLog     []itemLogEntry
-	turnSeq     uint64
-	turnLogBase uint64
-	turnLog     []turnLogEntry
-	revs        Revs
-	// watched 是看着的东西（watch.go）和它们最近推来的样子（*Subagent、*tasks.Output、*SwarmBoard），还没推来时为 nil。
-	watched map[Target]any
-	// wake 在每次推送带来变化时关上、换一个新的，Wait 等它。
-	wake chan struct{}
-	// closeNotified 确保每个对话只发一次关闭清理事件（即使主线程先同步通知、后台 Close 再触发 OnClose）。
-	closeNotified atomic.Bool
-	// optMu 串行化 conv.options 下发，配合 optSeq/sentOptSeq（受 mu 保护）保证并发切换时始终发出最新 Options 快照且失败可重试。
-	optMu      sync.Mutex
-	optSeq     uint64
-	sentOptSeq uint64
+	drops                 int
+	turnRunning           bool
+	busyBeforeDisconnect  bool
+	forked                bool
+	itemSeq               uint64
+	itemLogBase           uint64
+	itemLog               []itemLogEntry
+	turnSeq               uint64
+	turnLogBase           uint64
+	turnLog               []turnLogEntry
+	revs                  Revs
+	watched               map[Target]any
+	wake                  chan struct{}
+	closeNotified         atomic.Bool
+	optMu                 sync.Mutex
+	optSeq                uint64
+	sentOptSeq            uint64
 }
 
 // ClaimCloseNotify 原子抢占本对话的关闭通知资格，仅首次调用返回 true。
@@ -175,7 +158,6 @@ func OutcomeSaid(outcome, locale string) string {
 	return sessionproto.TurnOutcomeSaid(outcome, locale)
 }
 
-// conv.turn 的 phase 和 outcome。
 const (
 	TurnStarted  = "started"
 	TurnFinished = "finished"
@@ -186,8 +168,6 @@ const (
 	OutcomeInterrupted = sessionproto.TurnOutcomeInterrupted
 )
 
-// newConversation：spec.Harness 只记调用方说了的工具（规范化过的名字），没说时留空，打开时照传，由核心按会话记录认
-// （列表外的会话不知道是哪种工具，补成默认工具会让核心照默认工具打开）；状态里的工具名补成默认工具，界面照它画。
 func newConversation(client *Client, name string, spec Spec) *Conversation {
 	if spec.Choices.Harness != nil {
 		spec.Harness = *spec.Choices.Harness
@@ -211,7 +191,6 @@ func (c *Conversation) CanSwitchHarness() bool {
 	return c.state.CanSwitchHarness()
 }
 
-// Name 是这个对话在这条连接上的名字（conv）。
 func (c *Conversation) Name() string { return c.name }
 
 // AwayRevs 返回用于退后台唤醒判定的三个正交版本号（可在任意 goroutine 调用）。
@@ -281,8 +260,6 @@ func (c *Conversation) readItemsLocked(itemCursor uint64, forceFull bool) []Item
 		return []ItemsChange{{Full: true, Items: cp}}
 	}
 	var out []ItemsChange
-	// merged 攒着 out 末项正在合并的连续 Append 文本，换条目或读完时一次写回，避免逐段拼接的平方级复制。
-	// out 末项的 Append 指针仍指向日志里的原件，写回时换成新的副本，不改日志。
 	var merged strings.Builder
 	merging := false
 	flush := func() {
@@ -381,7 +358,6 @@ func (c *Conversation) HasItems() bool {
 
 const closeBeforeReopenTimeout = 5 * time.Second
 
-// reopen 在重连后重新打开本对话；同一连接上先前重试失败过时先尽力 conv.close 清掉核心可能残留的同名占位。
 func (c *Conversation) reopen(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -418,7 +394,6 @@ func (c *Conversation) reopen(ctx context.Context) error {
 	return err
 }
 
-// open 发 conv.open。重连后再发一次时，接着的是此前收到的会话号（新对话第一轮以后才有）。
 func (c *Conversation) open(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -426,11 +401,9 @@ func (c *Conversation) open(ctx context.Context) error {
 	c.mu.Lock()
 	spec := c.spec
 	if c.state.Session != "" && c.state.Session != spec.Session {
-		// 换过会话号时由核心按新号查记录，不能再传原会话的文件、标题和预览。
 		spec.Session = c.state.Session
 		spec.File, spec.Title, spec.Preview = "", "", ""
 	}
-	// 还没有会话号时按核心给的 key 接回核心里那一个（连接重建后），不另开一个：它可能正在回答第一条消息
 	key := ""
 	if spec.Session == "" {
 		key = cmp.Or(c.state.Key, spec.Key)
@@ -442,7 +415,6 @@ func (c *Conversation) open(ctx context.Context) error {
 		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices}
 	err := c.api.Open(ctx, open)
 	if err != nil && key != "" && !c.forked && !spec.KeyOnly && codeOf(err) == codeConversationGone {
-		// 按 key 接回的对话核心里已经没有了（没人拿着、闲着时被收掉）：照新对话打开，核心推来新的 key 后以后按新的接回
 		c.mu.Lock()
 		c.spec.Key = ""
 		if c.state.Key == key {
@@ -465,9 +437,6 @@ func (c *Conversation) open(ctx context.Context) error {
 	return nil
 }
 
-// markOpened 记下打开成了，drops 是发 conv.open 之前的 c.drops。这期间连接断过时应答是断掉的那条连接上的
-// （hostlink 断开时在途的请求出错返回、不重发；断开总是在重连之前报，重连至少隔一秒）：标成没连上、留给 Reconnected
-// 重新打开，返回 false。
 func (c *Conversation) markOpened(drops int, optSeq uint64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -496,7 +465,6 @@ func (c *Conversation) hasPendingOptions() bool {
 	return c.optSeq > c.sentOptSeq
 }
 
-// disconnected 标成没连上；打开成过的要在重连后重新打开。
 func (c *Conversation) disconnected() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -522,7 +490,6 @@ func (c *Conversation) disconnected() {
 	}
 }
 
-// needsReopen：打开成它的那条连接断了，还没在新连接上重新打开。
 func (c *Conversation) needsReopen() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -536,7 +503,6 @@ func (c *Conversation) ReconnectingBusy() bool {
 	return c.stale && c.busyBeforeDisconnect
 }
 
-// apply 合并一条推送，有变化时返回 true。
 func (c *Conversation) apply(kind string, line []byte) bool {
 	switch kind {
 	case "conv.state":
@@ -796,7 +762,6 @@ func (c *Conversation) applyItems(line []byte) bool {
 	}
 	next, err := items.Splice(c.items, msg.At, msg.Remove, msg.Items)
 	if err != nil {
-		// 和核心那份对不上了（不该发生）：重新打开，核心再推一份整份的
 		log.Printf("chat: %s：%v，重新打开", c.name, err)
 		go c.resync()
 		return false
@@ -815,7 +780,6 @@ func (c *Conversation) applyItems(line []byte) bool {
 	return true
 }
 
-// resync 关掉再打开这个对话，拿到整份的状态和条目。
 func (c *Conversation) resync() {
 	ctx, cancel := context.WithTimeout(context.Background(), OpenTimeout)
 	defer cancel()
@@ -858,7 +822,6 @@ func (c *Conversation) Connected() bool {
 	return c.connected
 }
 
-// changed 叫醒在 Wait 的：推送带来了变化。
 func (c *Conversation) changed() {
 	c.mu.Lock()
 	close(c.wake)
@@ -884,10 +847,8 @@ func (c *Conversation) Wait(ctx context.Context, done func(s State, list []items
 	}
 }
 
-// codeConversationGone 是 conv.open 带的 key 指的对话已经不在核心里时应答的 code（docs/core.md「对话」）。
 const codeConversationGone = "conversation_gone"
 
-// codeOf 是核心应答出错带的 code（hostlink.ReplyError），别的错误为空。
 func codeOf(err error) string {
 	var coded interface{ Code() string }
 	if errors.As(err, &coded) {

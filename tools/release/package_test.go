@@ -18,7 +18,6 @@ func sampleUpdate() update {
 		Notes: formatNotes([]string{"feat(a): 一", "fix(b): 二"}), Certificate: newCert, SourceCommit: "c0ffee"}
 }
 
-// sampleAPK 在临时目录里写一个带两份 zeta-helper 的 APK（只有这两个文件的 zip），返回路径和字节数。
 func sampleAPK(t *testing.T) (string, int64) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "signed.apk")
@@ -49,7 +48,6 @@ func sampleAPK(t *testing.T) (string, int64) {
 	return path, info.Size()
 }
 
-// writeSample 在临时目录里写一套资产，APK 是 sampleAPK，MSI 的内容是 "msi"。
 func writeSample(t *testing.T) (string, update) {
 	t.Helper()
 	apk, _ := sampleAPK(t)

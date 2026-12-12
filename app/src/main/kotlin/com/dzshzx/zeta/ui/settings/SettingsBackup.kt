@@ -23,7 +23,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 
-/** 一项可备份设置在界面上的展示定义（底层读写与校验见 [BackupKeySpec]）。 */
 internal class BackupItem(
     private val spec: BackupKeySpec,
     private val labelOf: () -> String,
@@ -32,18 +31,14 @@ internal class BackupItem(
     val key: String
         get() = spec.key
 
-    /** 给人看的名字：按界面语言现取。 */
     val label: String
         get() = labelOf()
 }
 
-/** 导入时没用上的一项，及原因。 */
 internal data class SkippedItem(val key: String, val label: String, val reason: String)
 
-/** 导入会改的一项：从什么改成什么（都是给人看的文字）。 */
 internal data class ItemChange(val key: String, val label: String, val from: String, val to: String)
 
-/** 读备份文件的结果。 */
 internal sealed interface BackupFile {
     data class Invalid(val reason: String) : BackupFile
 
@@ -58,7 +53,6 @@ internal sealed interface BackupFile {
     ) : BackupFile
 }
 
-/** 导入前给人确认的清单：要改的、和当前一样的、跳过的。 */
 internal data class ImportPlan(
     val changes: List<ItemChange>,
     val unchanged: List<String>,
@@ -66,9 +60,6 @@ internal data class ImportPlan(
     internal val core: BackupPlan,
 )
 
-/**
- * Zeta 设置备份与恢复的界面适配层：白名单、校验与导入计划在 [SettingsBackupCore]， 这里只负责各项的名称与展示文字（包括 `compactPercentLabel`）。
- */
 internal object SettingsBackup {
     const val FORMAT = SettingsBackupCore.FORMAT
     const val VERSION = SettingsBackupCore.VERSION

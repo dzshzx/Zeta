@@ -51,7 +51,6 @@ internal data class ChatWire(
     @SerialName("last_activity") val lastActivity: Long = 0L,
     val recalled: ConvMessageWire? = null,
     val items: List<ItemsChangeWire>? = null,
-    // 11 个可省略大字段（OptionalField 三态语义）
     val commands: OptionalField<List<SlashCommandWire>?> = OptionalField.Absent,
     val composer: OptionalField<ComposerWire?> = OptionalField.Absent,
     val tasks: OptionalField<List<JsonObject>?> = OptionalField.Absent,
@@ -287,7 +286,6 @@ internal data class ItemsChangeWire(
     @SerialName("step_patch") val stepPatch: StepPatchWire? = null,
 )
 
-/** `bg.open_and_send` 的应答载荷。 */
 @Serializable
 internal data class BackgroundInfoWire(
     @SerialName("conv_id") val convId: String = "",
@@ -300,8 +298,6 @@ internal data class BackgroundInfoWire(
     val busy: Boolean = false,
     val prompts: List<JsonObject>? = null,
 )
-
-// ---- 对话 RPC 参数 DTO ----
 
 @Serializable internal data class ConvRefParamsWire(@SerialName("conv_id") val convId: String)
 

@@ -12,7 +12,6 @@ class AppVariantTest {
 
     @Test
     fun releaseKeepsItsNamesUnchanged() {
-        // 正式版升级到这一版后，名字和以前完全一样：已启用的无障碍服务、排好的闹钟、跑着的后台对话都接得上
         assertFalse(release.isDev)
         assertEquals("zeta", release.linuxName)
         assertEquals("/home/dzshzx/.cache/zeta", release.cacheDir("/home/dzshzx"))
@@ -27,7 +26,6 @@ class AppVariantTest {
         assertTrue(dev.isDev)
         assertEquals("zeta-dev", dev.linuxName)
         assertEquals("/home/dzshzx/.cache/zeta-dev", dev.cacheDir("/home/dzshzx/"))
-        // 类在 com.dzshzx.zeta 命名空间里不变，只有包名那一半不同
         assertEquals("com.dzshzx.zeta.dev/$service", dev.component(service))
         assertEquals("com.dzshzx.zeta.dev.background", dev.authority("background"))
         assertEquals("com.dzshzx.zeta.dev.action.STOP", dev.action("STOP"))
@@ -39,7 +37,6 @@ class AppVariantTest {
         assertTrue(release.linuxName != dev.linuxName)
         assertTrue(release.component(service) != dev.component(service))
         assertTrue(release.authority("background") != dev.authority("background"))
-        // 无障碍启用列表按 “:” 分隔、整项比较：测试版的组件名里不含正式版那一整项，反过来也一样
         assertFalse(":${dev.component(service)}:".contains(":${release.component(service)}:"))
         assertEquals("zeta-dev-x", AppVariant("com.dzshzx.zeta.dev.x").linuxName)
     }
@@ -54,7 +51,6 @@ class AppVariantTest {
 
     @Test
     fun unitTestsBuildTheTestPackage() {
-        // testDebugUnitTest 跑的是 debug，也就是测试版：正式版的包名加 applicationIdSuffix
         assertEquals(AppVariant.RELEASE_PACKAGE + ".dev", AppVariant.current.packageName)
     }
 

@@ -17,7 +17,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 验证 SSH 私钥导入在口令输错时保留待导入状态，以及弹窗错误提示与取消清理行为。 */
 class SshKeyImportControllerTest : ComposeUiTest() {
     private val sampleImported =
         ImportedKey(
@@ -70,7 +69,6 @@ class SshKeyImportControllerTest : ComposeUiTest() {
         assertNull(controller.passphraseError)
         assertNull(controller.errorNotice)
 
-        // 输错口令：保留待导入密钥，弹出内联错误而非全局弹窗
         controller.updatePassphraseDraft("wrong-pass")
         controller.submitPassphrase()
         assertFalse(controller.busy)
@@ -80,7 +78,6 @@ class SshKeyImportControllerTest : ComposeUiTest() {
         assertNull(controller.errorNotice)
         assertNull(imported)
 
-        // 修改草稿清除错误，再输正确口令应成功保存并清理状态
         controller.updatePassphraseDraft("right-pass")
         assertNull(controller.passphraseError)
         controller.submitPassphrase()

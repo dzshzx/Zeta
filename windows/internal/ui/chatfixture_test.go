@@ -73,7 +73,6 @@ func newTestApp(t *testing.T, h *hub.Hub, run, post func(func())) *App {
 	return newApp(h, run, post, &uitest.System{}, t.TempDir())
 }
 
-// testSystem 是 newTestApp 建的 app 的 uitest.System。
 func testSystem(app *App) *uitest.System { return app.sys.(*uitest.System) }
 
 // testWindow 是测试里的窗口：前台与否由测试定，记下发出的通知、撤掉的通知编号和交代过的系统按钮深浅。

@@ -49,34 +49,24 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 悬浮圆角玻璃底部面板的四周大圆角。 */
 private val SheetCornerRadius = ZetaCorner.Sheet
 
-/** 悬浮面板最大宽度（与 Miuix BottomSheet 默认最大宽度一致）。 */
 private val SheetMaxWidth = 640.dp
 
-/** 悬浮面板左右外边距（与卡片分组、对话框和底栏一致）。 */
 private val SheetOutsideMargin = DpSize(CardGroupHorizontalPadding, 0.dp)
 
-/** 无键盘时悬浮面板底边在系统手势条之上的额外呼吸留白（与对话框和聊天底栏一致）。 */
 private val SheetFloatingNavGap = BottomBarVerticalPadding
 
-/** 键盘弹出时悬浮面板底边与键盘顶沿的呼吸留白。 */
 private val SheetFloatingImeGap = 10.dp
 
-/** 无键盘时悬浮面板顶边在状态栏之下保留的呼吸空间（刚好让出顶栏，避免贴进状态栏）。 */
 private val SheetTopClearance = 64.dp
 
-/** 键盘弹出时悬浮面板顶边在状态栏之下保留的最小留白。 */
 private val SheetTopClearanceIme = 16.dp
 
-/** 悬浮面板限高时的最小兜底高度，防止极端矮屏把标题和按钮栏压塌。 */
 private val SheetMinMaxHeight = 180.dp
 
-/** 面板内容块之间的竖向间距。 */
 internal val SheetBlockGap = 12.dp
 
-/** 面板底部内部留白（与左右内边距 12dp 等距，保证 32dp 外壳与 20dp 底部按钮同心）。 */
 private val SheetBottomPadding = CardGroupHorizontalPadding
 
 @Immutable
@@ -197,11 +187,6 @@ fun PageBottomSheet(
         )
         return
     }
-    // Miuix GlassBottomSheet 写死了底角 0dp 且外边距忽略垂直高度；这里直接调用其底层的公开
-    // BottomSheetOverlayLayout，以四边大圆角 GlassShape + 底部悬浮留白实现独立悬浮卡片形态。
-    // Miuix TitleAndActionsRow 的居中标题未预留左右按钮避让空间也未限行省略，统一由 SheetHeaderRow 渲染顶栏。
-    // BottomSheetColumn 会把调用方 modifier 套在内部 imePadding() 外侧，因此外层限高补回 imeBottom，
-    // 让内部扣完软键盘后的卡片净高与 FloatingCardSheet 严格一致且顶边不挤进状态栏。
     BottomSheetOverlayLayout(
         show = show,
         modifier =
@@ -253,7 +238,6 @@ fun PageBottomSheet(
     }
 }
 
-/** 无顶部拖拽条的悬浮圆角卡片弹层：固定停靠屏幕底部，与 [PageBottomSheet] 共用同一套玻璃材质、标题栏与底部固定操作栏。 */
 @Composable
 private fun FloatingCardSheet(
     show: Boolean,
@@ -328,7 +312,6 @@ private fun FloatingCardSheet(
     }
 }
 
-/** 底部弹层共用顶栏：居中标题按操作钮预留 48dp 左右避让并单行省略，避免长标题或大字号遮挡左右按钮。 */
 @Composable
 private fun SheetHeaderRow(
     title: String?,
@@ -386,7 +369,6 @@ private fun rememberGlassHeaderAction(
         action?.let { block -> { SheetHeaderActionHost(liveGlass, block) } }
     }
 
-/** 底部弹层顶栏按钮槽：保持顶栏圆形按钮样式，同时标记 [LocalOnGlassPanel] 禁止按钮在磨砂弹层内二次采样底层页面背景。 */
 @Composable
 private fun SheetHeaderActionHost(liveGlass: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(

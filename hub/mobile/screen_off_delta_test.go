@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// TestParkedConversationDeltaClearsBusyAndPreservesItems 验证停泊对话的增量与全量 state.delta 均下发 Parked/Busy 变更且保留客户端缓存消息与可选字段，同时验证省略 grace 的 away RPC 不覆盖宽限期。
 func TestParkedConversationDeltaClearsBusyAndPreservesItems(t *testing.T) {
 	c, d, changed, id := setupDeltaCore(t)
 
@@ -30,14 +29,12 @@ func TestParkedConversationDeltaClearsBusyAndPreservesItems(t *testing.T) {
 	}
 	origCount := len(d0.State.ForegroundChat().Items[0].Items)
 
-	// 锁屏宽限期中收到省略 grace 的 away RPC（例如后台观看切换）不得提前撤销宽限期
 	call[map[string]any](t, c, "away", map[string]any{"away": true, "watching": false, "silent": true, "grace": true})
 	call[map[string]any](t, c, "away", map[string]any{"away": true, "watching": true})
 	if !c.hub.Grace() {
 		t.Fatal("omitting grace in away RPC must not clear active lock grace")
 	}
 
-	// 锁屏到期（away=true, silent=true, grace=false）：立即停泊并关闭空闲连接
 	call[map[string]any](t, c, "away", map[string]any{"away": true, "watching": false, "silent": true, "grace": false})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -50,7 +47,6 @@ func TestParkedConversationDeltaClearsBusyAndPreservesItems(t *testing.T) {
 		t.Fatal("expected foreground conversation to park and close idle link")
 	}
 
-	// 1. 增量 state.delta 不得吞掉 Parked 状态变更，且 Items 必须省略
 	d1 := call[StateDelta](t, c, "state.delta", map[string]any{"since": d0.Seq, "cursor": d0.Cursor})
 	if d1.Full {
 		t.Fatalf("expected incremental delta, got full")
@@ -67,7 +63,6 @@ func TestParkedConversationDeltaClearsBusyAndPreservesItems(t *testing.T) {
 		t.Fatalf("parked delta must omit Items so client cache is preserved, got %+v", patch.Items)
 	}
 
-	// 2. 全量 state.delta(since=0) 对 Parked 对话也不得下发 [{Full:true, Items:[]}]
 	dFull := call[StateDelta](t, c, "state.delta", map[string]any{"since": 0})
 	if !dFull.Full || dFull.State == nil {
 		t.Fatalf("expected full delta")
@@ -94,7 +89,6 @@ func TestParkedConversationDeltaClearsBusyAndPreservesItems(t *testing.T) {
 	}
 }
 
-// TestCoreDropAllAfterCloseDoesNotRebuildWatches 验证 Core.Close() 已开始后并发或随后的 DropAll 绝不重建 WatchSessions。
 func TestCoreDropAllAfterCloseDoesNotRebuildWatches(t *testing.T) {
 	c, d, _, id := setupDeltaCore(t)
 	d.Fail(id, "offline")

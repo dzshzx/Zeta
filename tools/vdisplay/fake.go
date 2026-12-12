@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// scenario 核对剧本（每行一个带 steps 数组的 JSON 对象，空行不算），返回各轮那一行。
 func scenario(data []byte, name string) ([]string, error) {
 	var lines []string
 	for line := range strings.Lines(string(data)) {

@@ -22,7 +22,6 @@ import (
 //
 // 已结束的只读那份整份结果，不去扫各子代理动辄上百 MB 的记录；还在跑的才看 journal 和记录。
 
-// workflowRunDirs 是 subagents 目录 subDir 底下各次工作流运行的目录，按名字排。
 func workflowRunDirs(subDir string) []string {
 	root := fsutil.JoinPath(subDir, "workflows")
 	names := fsutil.GlobNames(root, true, func(n string) bool { return strings.HasPrefix(n, "wf_") })
@@ -37,7 +36,6 @@ func workflowRunDirs(subDir string) []string {
 	return dirs
 }
 
-// agentRecordDirs 是 subagents 目录 subDir 连同工作流各次运行的目录，子代理的记录都在这些目录里。
 func agentRecordDirs(subDir string) []string {
 	return append([]string{subDir}, workflowRunDirs(subDir)...)
 }
@@ -80,7 +78,6 @@ type workflowResult struct {
 	Progress     []tasks.WorkflowItem `json:"workflowProgress"`
 }
 
-// workflowRun 是一次工作流运行；res 不为 nil 时已经结束，否则看 agents。
 type workflowRun struct {
 	id     string
 	res    *workflowResult
@@ -201,8 +198,6 @@ func readWorkflowJournal(path string) workflowJournal {
 	}
 }
 
-// addWorkflowRuns 把各次运行接进执行树：每次运行是主对话下的一个节点，底下是它派出的子代理。
-// 次序和原来一样逐层排：顶层的按开始先后，更深的在后面。
 func addWorkflowRuns(snap *sessionproto.AgentTreeSnapshot, runs []workflowRun, rootScan *claudeTranscriptScan) *sessionproto.AgentTreeSnapshot {
 	if len(runs) == 0 {
 		return snap
@@ -235,7 +230,6 @@ func addWorkflowRuns(snap *sessionproto.AgentTreeSnapshot, runs []workflowRun, r
 	return sessionproto.NewAgentTreeSnapshot(snap.SessionID, append(top, deeper...), snap.Messages, alerts, snap.TotalMessages)
 }
 
-// nodes 是这次运行的节点：第一个是运行本身，后面是各子代理。
 func (w workflowRun) nodes(sessionID string, launch claudeWorkflowLaunch, notif claudeTaskNotif) []sessionproto.AgentTreeNode {
 	res := cmp.Or(w.res, &workflowResult{TaskID: launch.taskID, WorkflowName: launch.name, Summary: launch.summary, StartTime: launch.tsMs})
 	self := sessionproto.AgentTreeNode{
@@ -289,13 +283,11 @@ func (w workflowRun) nodes(sessionID string, launch claudeWorkflowLaunch, notif 
 	case running:
 		self.Status, self.WaitReason = sessionproto.AgentNodeWaiting, "subagent"
 	default:
-		self.Status = sessionproto.AgentNodeRunning // 脚本自己在跑：还没派、或在两批之间
+		self.Status = sessionproto.AgentNodeRunning
 	}
 	return append([]sessionproto.AgentTreeNode{self}, agents...)
 }
 
-// workflowOfNodes 从已经开始的子代理 nodes 归出各阶段的进度：还在跑的运行没有整份清单，排队的和没开始的阶段这里看不到。
-// 不带用量：它每条消息都变，运行中的用量看后台任务的进度。
 func workflowOfNodes(name string, nodes []sessionproto.AgentTreeNode) *sessionproto.Workflow {
 	w := tasks.WorkflowOf(name, nil)
 	at := map[string]int{}
@@ -320,7 +312,6 @@ func workflowOfNodes(name string, nodes []sessionproto.AgentTreeNode) *sessionpr
 	return w
 }
 
-// agentNodes 是已结束的运行里各子代理的节点；排到了没开始的没有记录，不列。
 func (w *workflowResult) agentNodes() []sessionproto.AgentTreeNode {
 	var out []sessionproto.AgentTreeNode
 	for _, it := range w.Progress {
@@ -346,14 +337,13 @@ func (w *workflowResult) agentNodes() []sessionproto.AgentTreeNode {
 			n.Status = sessionproto.AgentNodeFailed
 			n.Failure = sessionproto.ClassifyAgentFailure(cmp.Or(it.Error, "subagent error"))
 		default:
-			n.Status = sessionproto.AgentNodeStopped // 运行结束时还没做完
+			n.Status = sessionproto.AgentNodeStopped
 		}
 		out = append(out, n)
 	}
 	return out
 }
 
-// node 是还没写结果的运行里一个子代理的节点；ended 是主对话已经收到这次运行的结局。
 func (a workflowAgent) node(ended bool) sessionproto.AgentTreeNode {
 	n := sessionproto.AgentTreeNode{
 		ID:     a.id,

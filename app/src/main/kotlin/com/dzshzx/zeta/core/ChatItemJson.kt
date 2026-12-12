@@ -105,7 +105,6 @@ private fun toolStatusOf(status: String?): ToolStatus =
 private fun imagesOf(o: JsonObject, conv: String): List<ImageRef> =
     o.arr("images").orEmpty().mapNotNull { (it as? JsonObject)?.let { im -> imageRefOf(im, conv) } }
 
-/** [conv] 是条目所在的对话在核心里的标识：只带了键没带数据的实时图（[CoreImage]）要靠它去取。 */
 private fun imageRefOf(o: JsonObject, conv: String): ImageRef? {
     val original = o.str("original")?.ifEmpty { null }
     val readFrom = o.str("read_from")?.ifEmpty { null }

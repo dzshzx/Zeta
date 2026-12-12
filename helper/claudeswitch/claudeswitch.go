@@ -50,7 +50,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 )
 
-// builtinAccounts 是总能用作目标的账号，状态显示时排在最前。
 var builtinAccounts = []string{account.Default}
 
 // sharedCredentialKeys 是凭据里各号共用的字段：Claude Code 完整退出登录时只写回 coworkRemoteDevice，
@@ -104,7 +103,6 @@ func (e *BusyError) Error() string {
 	return "还有 Claude Code 进程在跑，先全部退出再换号：\n  " + strings.Join(lines, "\n  ")
 }
 
-// failure 是其余的拒绝或错误：msg 是给人看的说明，kind 不为空时 errors.Is 认得出它（ErrNotFound）。
 type failure struct {
 	msg  string
 	kind error
@@ -174,16 +172,12 @@ func newPaths(home string) paths {
 
 func (p paths) slot(name string) string { return filepath.Join(p.state, name+".json") }
 
-// settings 是非账号目标 name 的设置文件。
 func (p paths) settings(name string) string { return filepath.Join(p.targets, name+".json") }
 
-// isTarget：name 是非账号目标（account.IsTarget）。
 func (p paths) isTarget(name string) bool { return account.IsTarget(p.home, name) }
 
-// isAccountName：能当 claude.ai 账号名（非账号目标的名字不算）。
 func (p paths) isAccountName(name string) bool { return account.Valid(name) && !p.isTarget(name) }
 
-// targetNames 是全部非账号目标，按文件名排。
 func targetNames(p paths) ([]string, error) {
 	entries, err := os.ReadDir(p.targets)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -206,7 +200,6 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// readJSON 读一个 JSON 对象文件；文件不存在时是空对象。
 func readJSON(path string) (*object, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -225,7 +218,6 @@ func readJSON(path string) (*object, error) {
 	return o, nil
 }
 
-// writeJSON 以两格缩进写 JSON，整份替换并同步写盘，权限正好是 mode。
 func writeJSON(path string, data any, mode os.FileMode) error {
 	text, err := pretty(data)
 	if err != nil {
@@ -241,7 +233,6 @@ func (s *Switcher) write(path string, data any, mode os.FileMode) error {
 	return writeJSON(path, data, mode)
 }
 
-// oauthField 取 oauthAccount 里的字段；oauthAccount 不是对象或没有该字段时为 nil。
 func oauthField(config *object, key string) json.RawMessage {
 	acct, err := config.child("oauthAccount")
 	if err != nil {
@@ -254,9 +245,8 @@ func oauthField(config *object, key string) json.RawMessage {
 // accountUUID 是登录身份 oauthAccount.accountUuid；没有或不是字符串时为空串。
 func accountUUID(config *object) string { return str(oauthField(config, "accountUuid")) }
 
-// setUUID 把账号名 name 记成编号 uuid（写成 JSON 字符串，不转义 <、>、&）。
 func setUUID(known *object, name, uuid string) {
-	raw, _ := marshal(uuid) // 字符串编码不会出错
+	raw, _ := marshal(uuid)
 	known.set(name, raw)
 }
 
@@ -268,7 +258,6 @@ func whoIs(config *object) string {
 	return "已登录（没有邮箱记录）"
 }
 
-// nameFor 是编号为 uuid 的账号名，没有为空串。
 func nameFor(uuid string, known *object) string {
 	if uuid == "" {
 		return ""
@@ -281,8 +270,6 @@ func nameFor(uuid string, known *object) string {
 	return ""
 }
 
-// accountNames 是已知的账号名：总能用的号，再依次是 accounts.json 里记过的、切换记录里的（刚 add、还没记下编号的号）、
-// 状态目录里有存档的（按文件名排）。非账号目标的名字不算。
 func accountNames(p paths, recorded *object) ([]string, error) {
 	var names []string
 	add := func(name string) {
@@ -309,7 +296,6 @@ func accountNames(p paths, recorded *object) ([]string, error) {
 	return names, nil
 }
 
-// knownAccounts 是账号名 → accountUuid（各存档里的登录身份，再叠上 accounts.json）与全部已知账号名。
 func knownAccounts(p paths) (*object, []string, error) {
 	recorded, err := readJSON(p.accounts)
 	if err != nil {
@@ -345,7 +331,6 @@ func (pt part) MarshalJSON() ([]byte, error) {
 	return fields{{"credentials", pt.credentials}, {"config", pt.config}}.MarshalJSON()
 }
 
-// unidentified：有跟账号走的凭据却没有账号身份时认不出是哪个号，拒绝，免得这些凭据被丢掉或载错。
 func unidentified(where string, pt part) error {
 	if pt.credentials.len() > 0 && accountUUID(pt.config) == "" {
 		return fail("%s 有登录令牌，但没有账号身份，认不出是哪个号，未改动；先手工核对这个文件", where)
@@ -353,7 +338,6 @@ func unidentified(where string, pt part) error {
 	return nil
 }
 
-// liveAccount 是在用的号；未登录为空串。没记过的登录先归切换记录里还没记过的当前号，adding 时再归 target（Switcher.Add）。
 func liveAccount(p paths, config, known *object, target string, adding bool) (string, error) {
 	uuid := accountUUID(config)
 	if uuid == "" {
@@ -364,10 +348,10 @@ func liveAccount(p paths, config, known *object, target string, adding bool) (st
 	}
 	current := account.Current(p.home)
 	if _, recorded := known.get(current); !recorded && !p.isTarget(current) {
-		return current, nil // 还没记过当前号：第一次见到的登录就是它
+		return current, nil
 	}
 	if adding {
-		return target, nil // 当前号已有主：这个没记过的登录就是要加的号
+		return target, nil
 	}
 	listed := strings.Join(known.keys, "、")
 	if listed == "" {
@@ -379,10 +363,9 @@ func liveAccount(p paths, config, known *object, target string, adding bool) (st
 		whoIs(config), listed, target)
 }
 
-// plan 是换号计划，整份写进 pending.json。
 type plan struct {
 	target, live string
-	park         *part // 在用的号要存成的档；nil 为不存
+	park         *part
 	load         part
 	accounts     *object
 }
@@ -410,7 +393,6 @@ func livePart(p paths) (part, *object, error) {
 	return part{credentials: credentials.filter(isAccountCredential), config: config.filter(isAccountKey)}, config, nil
 }
 
-// parkedPart 读目标号的存档；没有存档时两部分都是空的。
 func parkedPart(p paths, target string) (part, error) {
 	slot, err := readJSON(p.slot(target))
 	if err != nil {
@@ -427,8 +409,6 @@ func parkedPart(p paths, target string) (part, error) {
 	return part{credentials: credentials, config: config}, nil
 }
 
-// checkTarget 核对要换到（adding 时是要加）的名字：非账号目标不能再当账号名，设置文件要是 JSON 对象；
-// 换到的账号要已知，加的账号不能已有。
 func checkTarget(p paths, target string, adding bool, known *object, names []string) error {
 	_, recorded := known.get(target)
 	switch {
@@ -503,7 +483,6 @@ func (s *Switcher) relabel(p paths, pl plan) error {
 	return nil
 }
 
-// apply 按计划写入磁盘，最后删掉 pending.json。
 func (s *Switcher) apply(p paths, pl plan) error {
 	if pl.park != nil {
 		if err := s.write(p.slot(pl.live), pl.park, 0o600); err != nil {
@@ -542,7 +521,6 @@ func (s *Switcher) apply(p paths, pl plan) error {
 	return nil
 }
 
-// pendingTarget 是没做完的那次换号要换到的名字；读不出时是「未知」。
 func pendingTarget(p paths) string {
 	if pending, err := readJSON(p.pending); err == nil {
 		if raw, ok := pending.get("target"); ok {
@@ -609,7 +587,6 @@ func (s *Switcher) locked(locks []lockDir, run func() error) error {
 	return s.locked(locks[1:], run)
 }
 
-// stale 是锁目录已经过期：修改时间早于「现在减 l.stale」。读不到（刚被放掉）时不算。
 func stale(l lockDir) bool {
 	info, err := os.Stat(l.path)
 	return err == nil && info.ModTime().Before(time.Now().Add(-l.stale))
@@ -697,7 +674,6 @@ func (s *Switcher) switchTo(p paths, target string, adding bool) (Result, error)
 	return r, nil
 }
 
-// mkdirState 建状态目录：上级按默认权限，状态目录本身新建时为 0700。
 func mkdirState(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o777); err != nil {
 		return err

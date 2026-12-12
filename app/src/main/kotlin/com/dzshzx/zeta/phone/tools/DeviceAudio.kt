@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone.tools
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** media：各路音量、响铃模式、音频输出、正在播放的内容，以及媒体按键。 */
 internal object DeviceAudio {
     /** 工具里的名字 → AudioManager.STREAM_*。 */
     val STREAMS =

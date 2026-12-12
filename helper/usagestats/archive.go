@@ -41,7 +41,6 @@ func reportNames(args *Args, archived map[string]string) []string {
 	return names
 }
 
-// warnArchivedInUse：归档条目对不上现状时记警告，免得它悄悄藏掉还在用的账号；归档日期写得不对时报错。
 func warnArchivedInUse(db *DB, ctx *Context, archived map[string]string) error {
 	for _, name := range slices.Sorted(maps.Keys(archived)) {
 		day, err := time.ParseInLocation("2006-01-02", archived[name], time.Local)

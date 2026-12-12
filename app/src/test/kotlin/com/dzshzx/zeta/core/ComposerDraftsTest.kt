@@ -46,10 +46,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * 输入栏草稿按对话保管（[ComposerDrafts]）：换对话、新对话拿到会话号、发出后清空、中枢删会话回推清理、Zeta 重开后经中枢恢复。 经 [InMemoryHubTransport]
- * 挂载内存草稿后端并穿过真实 [HubBridge] 与 `@Serializable` 编解码；“重开”是在同一份内存 [DraftBackend] 上重建模块。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -259,7 +255,6 @@ class ComposerDraftsTest {
 
     private fun ComposerDraft.type(text: String) = input.setTextAndPlaceCursorAtEnd(text)
 
-    /** 核心报来了会话号（conv.state 的 session）。 */
     private fun Conversation.receiveSessionId(id: String) = core { it.copy(session = id) }
 
     @Test
@@ -278,7 +273,6 @@ class ComposerDraftsTest {
             b.type("给乙的")
             h.drafts.save(b)
             h.flush()
-            // 切走以后对话对象收掉了，重新打开是新建的对象：按会话号找回同一份
             assertSame(a, h.drafts.of(h.session("s-a", cwd)))
             assertEquals("给甲的", h.drafts.of(h.session("s-a", cwd)).input.text.toString())
             assertEquals("给乙的", h.drafts.of(h.session("s-b", cwd)).input.text.toString())
@@ -295,14 +289,12 @@ class ComposerDraftsTest {
             fresh.type("还没想好怎么问")
             h.drafts.save(fresh)
             h.flush()
-            // 切去别的会话再点“新对话”：没发出的字还在
             h.conversations.park(h.session("s-other", cwd))
             h.conversations.openConversation("s-other")
             assertTrue(h.drafts.of(h.conversations.current).input.text.isEmpty())
             h.conversations.startNew()
             assertSame(fresh, h.drafts.of(h.conversations.current))
             assertEquals(listOf(ComposerDrafts.NEW), h.backend.stored().map { it.key })
-            // 新对话不进侧栏
             assertNull(h.drafts.preview(ComposerDrafts.NEW))
         }
     }
@@ -313,7 +305,6 @@ class ComposerDraftsTest {
             h.flush()
             val started = h.conversations.current
             val draft = h.drafts.of(started)
-            // 第一条发出去了（输入框清空），回答期间又写了半句；然后 Claude Code 报来了会话号
             started.coreItems(listOf(UserItem("u1", "第一条")))
             draft.type("接着想问")
             h.drafts.save(draft)
@@ -324,7 +315,6 @@ class ComposerDraftsTest {
             assertEquals(listOf("s-new"), h.backend.stored().map { it.key })
             assertEquals("接着想问", h.drafts.preview("s-new"))
             assertSame(draft, h.drafts.of(h.session("s-new", cwd)))
-            // 下一个新对话从空的开始
             h.conversations.startNew()
             val next = h.drafts.of(h.conversations.current)
             assertNotSame(draft, next)
@@ -341,7 +331,6 @@ class ComposerDraftsTest {
             draft.type("/compact")
             h.drafts.save(draft)
             h.flush()
-            // 打斜杠命令时提前起了进程，会话号先到
             conversation.receiveSessionId("s-early")
             h.flush()
             assertEquals(listOf("s-early"), h.backend.stored().map { it.key })
@@ -360,7 +349,6 @@ class ComposerDraftsTest {
             draft.type("清空上下文以后接着问")
             h.drafts.save(draft)
             h.flush()
-            // /clear 换了新会话：草稿跟着这个对话走
             conversation.receiveSessionId("s-cleared")
             h.flush()
             assertEquals(listOf("s-cleared"), h.backend.stored().map { it.key })
@@ -382,7 +370,6 @@ class ComposerDraftsTest {
                 it.path = "/tmp/IMG_1.jpg"
                 it.inline = copy
             }
-        // 还在复制的原图：缩小图也先不发（附件行里还没有它）
         draft.uploads += FileUpload("u3", "IMG_2.jpg").also { it.inline = pending }
         val sent = draft.outgoingImages()
         assertEquals(listOf(shot.base64, copy.base64), sent.map { it.base64 })
@@ -395,7 +382,6 @@ class ComposerDraftsTest {
         val draft = ComposerDraft()
         val shot = jpeg(0xFFFF0000.toInt())
         val copy = jpeg(0xFF0000FF.toInt()).withOriginal("/tmp/IMG_1.jpg")
-        // 文件已经不在输入栏里的：当单独的图
         val stray = jpeg(0xFF00FF00.toInt()).withOriginal("/tmp/gone.jpg")
         for (path in listOf("/tmp/a.txt", "/tmp/IMG_1.jpg")) {
             draft.uploads += FileUpload(path, path).also { it.path = path }
@@ -415,7 +401,6 @@ class ComposerDraftsTest {
             h.drafts.save(draft)
             h.flush()
             assertEquals(1, h.backend.stored().size)
-            // 输入栏发送：先清空输入框和附件，再存
             draft.type("")
             draft.uploads.clear()
             h.drafts.save(draft)
@@ -455,7 +440,6 @@ class ComposerDraftsTest {
             h.drafts.of(h.session("s-kept", cwd)).also { it.type("留着") }.let(h.drafts::save)
             h.flush()
 
-            // SessionList.delete 不再本地直接忘掉草稿，待中枢确认删除后回推清理
             h.sessionList.delete(
                 listOf(
                     SessionSummary(
@@ -472,7 +456,6 @@ class ComposerDraftsTest {
             assertEquals("这个会话要删了", h.drafts.preview("s-gone"))
             assertEquals(setOf("s-gone", "s-kept"), h.backend.stored().map { it.key }.toSet())
 
-            // 中枢确认删除并经 gone 回调清草稿后回推 drafts_forgotten：本机内存预览、索引与 live 同步清干净
             h.backend.forget(listOf("s-gone"))
             h.transport.pushDelta(
                 StateDeltaWire(
@@ -485,7 +468,6 @@ class ComposerDraftsTest {
             assertNull(h.drafts.preview("s-gone"))
             assertEquals(listOf("s-kept"), h.backend.stored().map { it.key })
             assertTrue(h.drafts.of(h.session("s-gone", cwd)).input.text.isEmpty())
-            // 界面离开时再存一次已经删掉的那份：不会写回去
             h.drafts.save(draft)
             h.flush()
             assertEquals(listOf("s-kept"), h.backend.stored().map { it.key })
@@ -515,14 +497,12 @@ class ComposerDraftsTest {
             before.flush()
         }
 
-        // Zeta 被杀后重开：新的模块接上同一份中枢草稿库
         harness(backend).use { after ->
             after.flush()
             assertEquals("第一行", after.drafts.preview("s-a"))
             val restored = after.drafts.of(after.session("s-a", cwd))
             assertEquals("第一行\n第二行", restored.input.text.toString())
             assertEquals(TextRange(2, 5), restored.input.selection)
-            // 查不了文件在不在（PathKind.Unknown）时照原样留着
             awaitMain { true }
             assertEquals(listOf("报告.pdf (1.2 MB)", "docs"), restored.uploads.map { it.name })
             assertEquals(
@@ -556,7 +536,6 @@ class ComposerDraftsTest {
                 Base64.decode(kept.base64, Base64.NO_WRAP).toList(),
                 backend.images[kept.id]!!.toList(),
             )
-            // 模拟磁盘上其中一张图片丢失
             backend.images.remove(lost.id)
         }
 
@@ -568,7 +547,6 @@ class ComposerDraftsTest {
                 restored.attachments.isNotEmpty() &&
                     backend.stored().single().images.orEmpty().size == 1
             }
-            // drafts.save 先写 backend.records 再向主线程回推新 previews，这里排空控制队列与主线程后再核对预览
             after.flush()
             assertEquals(listOf(kept.id), restored.attachments.map { it.id })
             assertEquals(kept.base64, restored.attachments.single().base64)
@@ -596,7 +574,6 @@ class ComposerDraftsTest {
     @Test
     fun applyHubDraftsHydratesPreAllocatedEmptyDraftsInPlace() {
         harness(attachBridge = false).use { h ->
-            // 冷启动首帧：界面在中枢 drafts.list 返回前先分配了空的 fresh 与 live 草稿
             val fresh = h.drafts.of(h.conversations.current)
             val open = h.drafts.of(h.session("s-open", cwd))
             assertTrue(fresh.isEmpty())
@@ -686,13 +663,11 @@ class ComposerDraftsTest {
             a.type("给甲的")
             h.drafts.save(a)
             h.flush()
-            // 乙这边超时当作失败，其实中枢已经存下了
             h.backend.failNextSaveAfterApply = true
             b.type("给乙的")
             h.drafts.save(b)
             h.flush()
             assertEquals(setOf("s-a", "s-b"), h.backend.stored().map { it.key }.toSet())
-            // 清空乙：乙的写入没确认过，要发一次删除，中枢里那份不留
             b.type("")
             h.drafts.save(b)
             h.flush()
@@ -728,17 +703,14 @@ class ComposerDraftsTest {
             .use { h ->
                 try {
                     assertTrue(listStarted.await(5, TimeUnit.SECONDS))
-                    // 冷启动：中枢 drafts.list 还没回来，输入栏先拿到空的草稿
                     val sent = h.drafts.of(h.session("s-sent", cwd))
                     val untouched = h.drafts.of(h.session("s-untouched", cwd))
                     sent.type("刚发出的话")
                     sent.type("")
                     h.drafts.save(sent, cleared = true)
-                    // 只是离开、没动过的那份照常回填
                     h.drafts.save(untouched)
                     releaseList.countDown()
                     h.flush()
-                    // 本机还没读到中枢那份也发一次删除
                     assertEquals(1, h.transport.calls("drafts.save").size)
                     assertEquals(
                         "s-sent",

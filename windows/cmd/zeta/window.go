@@ -17,7 +17,6 @@ const (
 	winNotifyMaxBodyUTF16  = 255
 )
 
-// desktopWindow 是界面碰的真窗口（ui.Window）；show 把它叫回来（藏在托盘里的也显示出来，见 tray.go）。
 type desktopWindow struct {
 	win    *mygo.Window
 	show   func()
@@ -88,7 +87,6 @@ type mygoLanguage struct{}
 func (mygoLanguage) Chosen() string    { return mygo.App.ChosenLocale() }
 func (mygoLanguage) Choose(tag string) { mygo.App.SetLocale(tag) }
 
-// clipUTF16 按 UTF-16 码元上限截断字符串，保证停在完整 Unicode 码点边界并追加省略号。
 func clipUTF16(s string, maxUnits int) string {
 	if maxUnits <= 0 || len(s) <= maxUnits {
 		return s

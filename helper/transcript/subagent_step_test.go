@@ -18,7 +18,6 @@ func toolResult(r *Reducer, id string, result *ToolUseResult) {
 	}}}, false, UserOptions{Result: result})
 }
 
-// 发起子代理的工具那一步一开始就标着能点进子代理查看页；技能要等 Claude Code 报了它在子代理里跑才标上。
 func TestStepMarksSubagentLaunch(t *testing.T) {
 	r := New("p")
 	toolUse(r, "m1", "agent1", "Agent")

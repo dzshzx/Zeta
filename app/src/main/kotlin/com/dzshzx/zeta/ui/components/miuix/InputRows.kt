@@ -20,8 +20,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 
-// Miuix 没有的几种设置行和输入项：编辑页里的一个输入框、对话框表单里的下拉选择、右边带竖线和开关的行、开关在转圈的行。
-
 /**
  * 编辑页里的一个输入项（照 Eta 角色编辑页的 CharacterTextField）：分类小标题 [title]、直接放在页面上的输入框、下面的说明 [footer]。
  * 输入框自带底色，不再套卡片（卡片里再放输入框就成了框套框）；左右和设置分组的卡片对齐，横向撑满。[field] 里放 [TextField]，放几个时 竖着排，间隔
@@ -37,13 +35,8 @@ fun FieldGroup(
     GroupFrame(title, footer, modifier) { FieldStack(field) }
 }
 
-/** [FieldGroup] 里相邻两项的间隔。 */
 private val FieldSpacing = 12.dp
 
-/**
- * 把 [content] 里的各项竖着排。每项都按外面给的宽度下限量（[GroupFrame] 把整行宽度作为下限传进来），所以 [TextField] 这类本身不撑满的
- * 控件照样横向撑满；只有一项时和直接放进 [GroupFrame] 一样大。Column 会把宽度下限清零，用不了。
- */
 @Composable
 private fun FieldStack(content: @Composable () -> Unit) {
     Layout(content) { measurables, constraints ->
@@ -64,7 +57,6 @@ private fun FieldStack(content: @Composable () -> Unit) {
     }
 }
 
-/** 点行进编辑页、右边的开关单独管开关的一行：开关前面一条竖线，把「点行」和「拨开关」分开。 */
 @Composable
 fun SwitchWithDividerPreference(
     checked: Boolean,

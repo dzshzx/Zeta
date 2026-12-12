@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// runClaudePluginCmd 可在单元测试中替换，避免依赖宿主真实 `claude` 命令。
 var runClaudePluginCmd = defaultRunClaudePluginCmd
 
 func defaultRunClaudePluginCmd(ctx context.Context, home string, args ...string) ([]byte, error) {

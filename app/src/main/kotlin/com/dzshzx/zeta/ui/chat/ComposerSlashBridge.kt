@@ -22,20 +22,17 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 输入栏上方待渲染的斜杠命令或 `$` 技能候选列表（由中枢 `composer.suggest` 算出，纯展示状态）。 */
 @Immutable
 data class ComposerSlashState(
     val trigger: Char = '/',
     val suggestions: List<SlashCommand> = emptyList(),
 )
 
-/** 中枢斜杠命令交互控制器：提供当前候选状态与点击补全回调。 */
 internal class HubSlashController(
     val state: ComposerSlashState,
     val onPick: (String) -> Unit,
 )
 
-/** 仅扫描光标前当前词（至最近空白）是否存在可用触发符：正文前段有路径/URL/已补全命令时零 IPC。 */
 private fun mayTriggerSlash(text: String, cursor: TextRange, harness: String): Boolean {
     if (!cursor.collapsed || cursor.start <= 0 || cursor.start > text.length) return false
     val allowDollar = Harnesses.desc(harness).caps.dollarSkillTrigger
@@ -49,7 +46,6 @@ private fun mayTriggerSlash(text: String, cursor: TextRange, harness: String): B
     return false
 }
 
-/** 经中枢驱动输入栏的斜杠/技能候选查询、预启动进程与点击补全（通过 `snapshotFlow` 隔离输入重组范围）。 */
 @Composable
 internal fun rememberHubSlash(
     conversation: Conversation,

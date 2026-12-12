@@ -17,13 +17,11 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-// installFixture 是安装命令快照测试的固定输入：两份空程序（版本是空内容的哈希）装到 testName 下，传的是 installBinary。
 var (
 	installFixture = NewProgram(ZetaHelper, map[string][]byte{"arm64": nil, "amd64": nil})
 	installBinary  = []byte("#!/bin/sh\necho ok\n")
 )
 
-// packed 是 data 压缩后的样子：安装命令从标准输入、下载地址收到的都是它。
 func packed(t testing.TB, data []byte) []byte {
 	t.Helper()
 	out, err := gzipped(data)
@@ -61,8 +59,6 @@ func TestProgramCloneSharesReadonlyBinariesAndIsolatesMutableState(t *testing.T)
 	}
 }
 
-// 核对 Program.InstallCommand 拼出的安装命令与 testdata/install-command.txt 一致。
-// 改动安装命令时按测试提示更新 testdata/install-command.txt。
 func TestInstallCommandMatchesTestdata(t *testing.T) {
 	want, err := os.ReadFile("testdata/install-command.txt")
 	if err != nil {
@@ -73,7 +69,6 @@ func TestInstallCommandMatchesTestdata(t *testing.T) {
 	}
 }
 
-// 几处同时装同一个程序（几个对话同时起来、同时调核心）时都装得上，装完只剩程序和不带版本的链接（原因见 InstallCommand）。
 func TestConcurrentInstallsAllSucceed(t *testing.T) {
 	p := installFixture
 	command := p.InstallCommand(testName, installBinary)
@@ -121,12 +116,10 @@ func TestConcurrentInstallsAllSucceed(t *testing.T) {
 	}
 }
 
-// installedNames 是装好后 bin 目录里该有的名字（按名字排）：各条链接和程序本身 file。
 func installedNames(file string) []string {
 	return slices.Sorted(slices.Values(append([]string{file}, HelperLinks...)))
 }
 
-// 设备测试 HelperInstallTest 里的链接名清单和这里的一样：加了链接，那份要排队上模拟器才跑的测试不会漏改。
 func TestHelperLinksMatchDeviceTest(t *testing.T) {
 	kt, err := os.ReadFile("../../devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/HelperInstallTest.kt")
 	if err != nil {
@@ -145,8 +138,6 @@ func TestHelperLinksMatchDeviceTest(t *testing.T) {
 	}
 }
 
-// 装新版时只删更早的、留最近装的 KeptVersions 份：两个版本的客户端交替装时都还在（不会互相删、每次重传），
-// 再装第三个版本时删掉装得最早的那份。先后按修改时间，测试直接设好，不靠两次安装之间的时钟。
 func TestInstallKeepsLatestVersions(t *testing.T) {
 	home := t.TempDir()
 	versions := []*Program{
@@ -179,7 +170,7 @@ func TestInstallKeepsLatestVersions(t *testing.T) {
 	}
 	install(versions[0], 3*time.Hour)
 	install(versions[1], 2*time.Hour)
-	install(versions[0], time.Hour) // 另一个客户端又用回 a：只换修改时间，b 还在
+	install(versions[0], time.Hour)
 	if got := present(); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("交替装 a、b 后留下 %q，要两份都在", got)
 	}
@@ -193,7 +184,6 @@ func TestInstallKeepsLatestVersions(t *testing.T) {
 	}
 }
 
-// scripted 是照脚本应答的 Transport：记下每次 Run 的命令、标准输入的大小和时限，结果由 answer 给。
 type scripted struct {
 	mu     sync.Mutex
 	runs   []scriptedRun
@@ -225,7 +215,6 @@ func (s *scripted) Run(command string, stdin []byte, timeout time.Duration, plai
 
 func (s *scripted) LinkProblem(r sshlink.Result) string { return remoteLinkProblem(s.DisplayName(), r) }
 
-// uploads 是带了标准输入的那几次（传程序）。
 func (s *scripted) uploads() []scriptedRun {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -240,8 +229,6 @@ func (s *scripted) uploads() []scriptedRun {
 
 var missingAMD64 = sshlink.Result{Code: Missing, Stderr: ZetaHelper + "-missing x86_64\n"}
 
-// 传程序的时限跟着要传的大小走：按最慢的上行（slowestUplink）也传得完，不是固定的一分钟（蜂窝网络上十几 MB 传不完）。
-// 到时限还没传完时说的是网络太慢，不是空的原因。
 func TestUploadLimitFollowsSize(t *testing.T) {
 	binary := bytes.Repeat([]byte("zeta-helper 的内容，压缩后还剩一些"), 4096)
 	p := NewProgram(ZetaHelper, map[string][]byte{"amd64": binary})
@@ -271,7 +258,6 @@ func TestUploadLimitFollowsSize(t *testing.T) {
 	}
 }
 
-// 有下载地址时先让那边在登录 shell 里自己下载（代理设置在登录配置里），没下成才传；那边就在这台设备上时不下载，直接传。
 func TestDownloadComesFirstUnlessSameDevice(t *testing.T) {
 	const url = "https://example.com/zeta-helper-linux-amd64.gz"
 	for _, same := range []bool{false, true} {
@@ -317,7 +303,7 @@ func TestDownloadComesFirstUnlessSameDevice(t *testing.T) {
 // 不在快下完时被结束（程序越编越大，固定的时限迟早不够）。
 func TestDownloadLimitFollowsSize(t *testing.T) {
 	binary := make([]byte, 6<<20)
-	if _, err := rand.Read(binary); err != nil { // 压不动：压过的和原来一样大
+	if _, err := rand.Read(binary); err != nil {
 		t.Fatal(err)
 	}
 	p := NewProgram(ZetaHelper, map[string][]byte{"amd64": binary})
@@ -342,7 +328,6 @@ func TestDownloadLimitFollowsSize(t *testing.T) {
 	}
 }
 
-// 没下载成时日志里有 curl、wget 说的原因，不只是安装命令最后那句「没有完整传过去」。
 func TestDownloadFailureKeepsTheReason(t *testing.T) {
 	t.Parallel()
 	r := sshlink.Result{Code: 1, Stderr: "curl: (28) Operation too slow.\ngzip: stdin: unexpected end of file\nzeta-helper 没有完整传过去\n"}
@@ -354,7 +339,6 @@ func TestDownloadFailureKeepsTheReason(t *testing.T) {
 	}
 }
 
-// 传到一半连接断了：结果原样返回（由调用方说连不上那台），不说成没装成。
 func TestUploadLinkDropIsALinkProblem(t *testing.T) {
 	p := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("x")})
 	host := &scripted{answer: func(run scriptedRun) sshlink.Result {

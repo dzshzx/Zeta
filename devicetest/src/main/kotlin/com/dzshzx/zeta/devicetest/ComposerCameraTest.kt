@@ -39,12 +39,10 @@ class ComposerCameraTest {
 
     private fun camera(): BySelector = By.pkg(CAMERA)
 
-    /** 缩小图做好之前输入栏里先是带文件名的小标签（名字是文字），做好了才是缩略图（名字是读屏说明）。 */
     private fun thumbnail(): BySelector = zeta().desc(Pattern.compile("^IMG_[0-9_]+\\.jpg$"))
 
     @Test
     fun systemCameraPhotoLandsInComposer() {
-        // 以前的测试留下的先清掉，下面按「有没有」判断
         Device.sh(
             """
             for f in $files/*/IMG_*.jpg; do [ -f "${'$'}f" ] && rm -rf "${'$'}{f%/*}"; done
@@ -75,7 +73,6 @@ class ComposerCameraTest {
         waitUntil("回到聊天页后输入栏里出现照片的缩略图", 20_000) { Device.ui.hasObject(thumbnail()) }
         waitUntil("照片复制进 Debian（$files/<目录>/IMG_*.jpg）", 15_000) { copies().isNotEmpty() }
 
-        // 收尾：把照片从输入栏拿掉，不留在草稿里（移除时 Zeta 也删掉 Debian 里那份）
         waitUntil("输入栏里的照片移掉", 10_000, pollMs = 0) {
             val remove = Device.ui.findObject(zeta().desc("移除")) ?: return@waitUntil true
             remove.tap("移除")

@@ -117,7 +117,6 @@ internal object FocusParam {
         return param.toString()
     }
 
-    /** 岛（照小爱）：小岛只有应用图标；大岛左边应用图标加短词，右边是截短的 [IslandContent.right]。 */
     private fun island(content: IslandContent): JsonObject = buildJsonObject {
         put("islandProperty", 1)
         put("islandPriority", 2)

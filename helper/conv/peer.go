@@ -103,7 +103,6 @@ func (c *Conversation) sendPeerDeliveryConfig(p *process) {
 	p.request(control("set_peer_delivery", fields...), func(controlResponse) {})
 }
 
-// clearPeerAlwaysOnReset 在 /clear 换会话号前清空旧会话号的始终放行状态与持久化台账。
 func (c *Conversation) clearPeerAlwaysOnReset() {
 	c.allowPeerAlways = false
 	c.deps.Store.PeerLedger.ClearAlwaysDeliver(c.session)
@@ -171,7 +170,6 @@ func (c *Conversation) handlePeerMessageHold(e event) bool {
 	return false
 }
 
-// answerPeerHold 处理用户对 KindPeerHold（Claude 原生或 Zeta 核心跨对话扣留）的放行/丢弃决策。
 func (c *Conversation) answerPeerHold(p *prompt.Prompt, reply prompt.Reply) error {
 	if reply.Kind != prompt.ReplyAllow && reply.Kind != prompt.ReplyAllowAlways && reply.Kind != prompt.ReplyDeny {
 		return errors.New("跨对话消息确认只支持放行、始终放行或丢弃")
@@ -341,7 +339,6 @@ func rawMessageText(m *transcript.Message) string {
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
-// isAutoApproveMode 按各工具 harnessdef 声明的权限档位与全放行开关判断对话是否免人工逐项审批（进程态与用户态任一为免审批即判真）。
 func (c *Conversation) isAutoApproveMode() bool {
 	if c.allow.process {
 		return true
@@ -360,7 +357,6 @@ func isPeerOutgoing(m *outgoing) bool {
 	return m != nil && (m.peer.Name != "" || m.peer.Session != "")
 }
 
-// addUserItem 按是否为对等消息把 outgoing 写入聊天时间线。
 func (c *Conversation) addUserItem(m *outgoing) *transcript.Item {
 	if isPeerOutgoing(m) {
 		return c.r.AddPeerUser(m.text, m.inlineImages(), m.files, m.uuid, m.peer)
@@ -368,7 +364,6 @@ func (c *Conversation) addUserItem(m *outgoing) *transcript.Item {
 	return c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
 }
 
-// recallOrRequeueOutgoing 处理被打断/退出的排队消息：普通用户消息退回输入框草稿，跨对话消息绝不污染人类草稿（退出/交接时回写台账待打开队列）。
 func (c *Conversation) recallOrRequeueOutgoing(m *outgoing, requeuePeer bool) {
 	if !isPeerOutgoing(m) {
 		c.recalled = merge(c.recalled, m)
@@ -603,8 +598,6 @@ func (c *Conversation) stagePeer(from sessionproto.PeerMeta, body string, waitMo
 	})
 }
 
-// drainQueuedPeers 在用户打开对话（且历史加载完成、未在回退、未被外部占用）时取出台账里待打开的跨对话消息并投递；
-// 任一条失败或中途受阻时把未投递项放回台账头部，不丢消息。
 func (c *Conversation) drainQueuedPeers() {
 	if c.blocked || c.loadingHistory || c.rewind != nil || c.session == "" || len(c.holders) == 0 {
 		return

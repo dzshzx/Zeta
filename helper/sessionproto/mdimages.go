@@ -137,7 +137,6 @@ func SplitMarkdownImages(text, cwd, home string) *MarkdownImages {
 		if fresh && len(seen) >= MaxAnswerImages {
 			continue
 		}
-		// 重复的图不再显示，也不打断连着的一组；它前面隔着正文时，后面的图另起一组
 		if lastEnd < 0 || strings.TrimSpace(text[lastEnd:start]) != "" {
 			open = false
 		}

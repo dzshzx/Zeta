@@ -18,7 +18,6 @@ fun fileTypeIcon(kind: String): ImageVector? =
         else -> null
     }
 
-/** 按文件名或路径的扩展名选对应的文件类型图标（分类表与核心 `helper/transcript/fileicon.go` 保持一致）。 */
 fun fileIconFor(file: String): ImageVector =
     fileTypeIcon(fileIconKind(file)) ?: MiuixSymbolIcons.File
 

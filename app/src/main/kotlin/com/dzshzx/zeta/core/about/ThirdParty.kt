@@ -133,7 +133,6 @@ internal object ThirdParty {
         get() =
             listOf(Part(Strings.thirdPartyRustStd(), "1.100.0", "MIT OR Apache-2.0")) + RATEX_CRATES
 
-    /** [RATEX_RUST] 里标准库以外的 crate。 */
     private val RATEX_CRATES: List<Part> =
         listOf(
             Part("aho-corasick", "1.1.5", "Unlicense OR MIT", "Copyright (c) 2015 Andrew Gallant"),

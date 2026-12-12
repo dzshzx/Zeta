@@ -71,7 +71,6 @@ class AudioFocusGuardTest {
 
     private val music = "com.miui.player"
 
-    /** 假手机上没设过时的模式，改回去也是它。 */
     private val usual = "foreground"
     private val video = "com.example.video"
 
@@ -107,9 +106,7 @@ class AudioFocusGuardTest {
         assertEquals("foreground", original("No operations.\nDefault mode: foreground"))
         assertEquals("allow", original("TAKE_AUDIO_FOCUS: allow; time=+1m ago"))
         assertEquals("foreground", original("TAKE_AUDIO_FOCUS: foreground; time=+6d4h ago"))
-        // 不知道默认模式就不改：改回时不知道写什么
         assertNull(original("No operations."))
-        // 单独设过的不碰：包括 default（MODE_DEFAULT，对音频焦点等于不允许）和 uid 级的
         for (mode in listOf("ignore", "deny", "default")) assertNull(
             mode,
             original("TAKE_AUDIO_FOCUS: $mode"),
@@ -128,7 +125,6 @@ class AudioFocusGuardTest {
         assertTrue(guard.mute(music, display = 7) { "com.miui.home" })
         assertEquals("ignore", phone.mode(music))
         assertEquals(setOf("$music=foreground"), store.entries)
-        // 记录先写入文件，再改 appops
         val saved = phone.log.indexOfFirst { it.startsWith("save") }
         val set = phone.log.indexOfFirst { it.contains(" set ") }
         assertTrue(phone.log.toString(), saved in 0 until set)
@@ -218,7 +214,6 @@ class AudioFocusGuardTest {
         val phone = Phone()
         val store = Store()
         guard(phone, store).mute(music, 7) { null }
-        // 进程被杀：内存里的东西没了，手机上还是 ignore，设置里还有记录
         val next = guard(phone, store)
         next.restoreLeftovers()
         assertEquals(usual, phone.mode(music))
@@ -232,7 +227,6 @@ class AudioFocusGuardTest {
         phone.modes[video] = "ignore"
         val store = Store(setOf("$music=foreground", "$video=foreground"))
         val guard = guard(phone, store)
-        // 新开的屏要了 video：它不算留下来的
         guard.mute(video, 9) { null }
         guard.restoreLeftovers()
         assertEquals("foreground", phone.mode(music))
@@ -245,7 +239,6 @@ class AudioFocusGuardTest {
         val phone = Phone()
         phone.modes[music] = "ignore"
         phone.modes[video] = "ignore"
-        // 记成 default（写回去应用就拿不到焦点）的按 allow 写回；deny 照原样
         val store = Store(setOf("$music=default", "$video=deny"))
         guard(phone, store).restoreLeftovers()
         assertEquals("allow", phone.mode(music))
@@ -314,7 +307,6 @@ class AudioFocusGuardTest {
         val release = guard(phone, releaseStore)
         val dev = guard(phone, devStore)
         release.mute(music, 7) { null }
-        // 测试版看到的是正式版改过的 ignore：不是默认模式，不记、不改
         assertFalse(dev.mute(music, 12) { null })
         assertTrue(devStore.entries.isEmpty())
         dev.restoreLeftovers()
@@ -330,11 +322,9 @@ class AudioFocusGuardTest {
         val store = Store()
         val guard = guard(phone, store)
         guard.mute(music, 7) { null }
-        // 后台屏幕上的窗口、没禁过的包：什么也不做
         guard.onWindowShown(music, 7) { 0 }
         guard.onWindowShown(video, 0) { 0 }
         guard.onWindowShown(null, 0) { 0 }
-        // 要改回的话 onWindowShown 已经起了线程：等它做完再看
         joinThreadsNamed("zeta-audio-focus")
         assertEquals("ignore", phone.mode(music))
 

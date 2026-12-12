@@ -66,7 +66,6 @@ type rawAgentMsg struct {
 	} `json:"sourceMetadata"`
 }
 
-// cachedAgentMsg 是单个不可变 messages/<msgID>.json 解析后的轻量缓存结构，不保留大段原始正文。
 type cachedAgentMsg struct {
 	id              string
 	recipient       string
@@ -120,7 +119,7 @@ type AgentTreeReader struct {
 
 	snapMu    sync.Mutex
 	snaps     map[string]*agentTreeSnapEntry
-	ownedDirs map[string][]string // sessionKey -> 已触及节点 ID，供 Forget 精准淘汰
+	ownedDirs map[string][]string
 	metrics   agentTreeMetrics
 }
 
@@ -376,7 +375,6 @@ func newAgentTreeSnapEntry(agyDir, sessionID string, now time.Time) *agentTreeSn
 	}
 }
 
-// discoverSessionTree 通过 BFS 发现整棵后代树（同时合并 subagents/*.json、增量扫描 invoke_subagent 与 DB 后代）。
 func (r *AgentTreeReader) discoverSessionTree(
 	agyDir, sessionID string,
 	db dbCacheEntry,
@@ -587,7 +585,6 @@ func (r *AgentTreeReader) readTreeTranscripts(agyDir string, order []string) map
 	return trByID
 }
 
-// propagateTreeStops 按 BFS 自顶向下传播 killed 标记与祖先全量停止通知时刻（不把节点自身收到的全停通知反作用于自身）。
 func propagateTreeStops(
 	sessionID string,
 	tree agyDiscoveredTree,
@@ -1342,10 +1339,6 @@ func isAfterTime(iso string, ref time.Time) bool {
 	return ok && t.After(ref)
 }
 
-// ---------------------------------------------------------------------------
-// 按需读取单条消息全文（安全边界校验）
-// ---------------------------------------------------------------------------
-
 // ReadMessageContent 校验 nodeID 归属 rootSessions 任一执行树后，安全读取单条消息全文。
 func (r *AgentTreeReader) ReadMessageContent(
 	agyDir string,
@@ -1423,10 +1416,6 @@ func (r *AgentTreeReader) nodeInSessions(agyDir string, rootSessions []string, n
 	}
 	return false
 }
-
-// ---------------------------------------------------------------------------
-// 面向 agybridge 与 agystore 存量调用方的缓存查询接口
-// ---------------------------------------------------------------------------
 
 // InspectProgress 查询子代理 rootID 及其后代树的实时进度快照（复用缓存，不再无缓存全树扫盘）。
 func (r *AgentTreeReader) InspectProgress(agyDir, parentID, rootID string) SubagentProgress {
@@ -2011,5 +2000,4 @@ func (r *AgentTreeReader) DirectChildEdges(agyDir, parentID string, includeScan 
 	return out
 }
 
-// defaultAgentTreeReader 供 usage.go（HistoryUsage 与 BuildSessionGraph）无外部读取器时复用，免去重复无缓存扫盘。
 var defaultAgentTreeReader = NewAgentTreeReader(nil, nil)

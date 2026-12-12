@@ -14,12 +14,10 @@ import (
 // 资产取自签好的 APK 里带的那两份（assets/zeta-helper/linux-<架构>），gzip 压过。客户端按自己带的那一份的哈希核对下载到的内容，
 // 所以资产解开后要和包里的逐字节相同。资产的名字同 hub/host 的 programDownload。
 
-// helperArches 是 zeta-helper 的两个架构（GOARCH 的写法）。
 var helperArches = []string{"amd64", "arm64"}
 
 func helperAsset(arch string) string { return "zeta-helper-linux-" + arch + ".gz" }
 
-// apkHelper 读出 apk 里带的 zeta-helper（架构 arch 的那一份）。
 func apkHelper(apk, arch string) ([]byte, error) {
 	z, err := zip.OpenReader(apk)
 	if err != nil {
@@ -35,7 +33,6 @@ func apkHelper(apk, arch string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// writeHelpers 把 apk 里带的两份 zeta-helper 各压成一个资产写进 dir。
 func writeHelpers(dir, apk string) error {
 	for _, arch := range helperArches {
 		data, err := apkHelper(apk, arch)
@@ -57,7 +54,6 @@ func writeHelpers(dir, apk string) error {
 	return nil
 }
 
-// checkHelpers 核对 dir 里的两个 zeta-helper 资产解开后和 apk 里带的逐字节相同。
 func checkHelpers(dir, apk string) error {
 	for _, arch := range helperArches {
 		want, err := apkHelper(apk, arch)

@@ -48,7 +48,6 @@ func TestTargetForAcceptsAliasesAndAddresses(t *testing.T) {
 	}
 }
 
-// hostKey 是一把真的主机公钥（base64）。
 func hostKey(t *testing.T) string {
 	return EncodeHostKey(newSigner(t).PublicKey())
 }
@@ -78,14 +77,12 @@ func TestDecodeHostsKeepsWhatKotlinKeeps(t *testing.T) {
 	if want := []string{"r-1", "r-2", "r-3", "r-9"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("ids %v, want %v", ids, want)
 	}
-	// 早先没起名字时存的是地址，不算用户起的
 	if h := hosts[0]; h.CustomName != "" || h.Name() != "zeta@box" || h.DefaultCwd != "/work" || h.Key != "~/.ssh/k" {
 		t.Errorf("r-1 = %+v", h)
 	}
 	if h := hosts[1]; h.CustomName != "工作站" || h.Hostname != "ws" || h.DefaultCwd != "/home/z" || h.Name() != "工作站" {
 		t.Errorf("r-2 = %+v", h)
 	}
-	// 经 Debian 的不带指纹和私钥（手机上加的，电脑上连不了，但留在清单里）
 	if h := hosts[2]; h.Via != ViaDebian || h.HostKey != "" || h.Key != "" {
 		t.Errorf("r-3 = %+v", h)
 	}
@@ -101,7 +98,6 @@ func TestEncodeHostsRoundTripsInKotlinOrder(t *testing.T) {
 		{ID: "r-2", Target: "box", Home: "/root", DefaultCwd: "/root", Via: ViaDirect, HostKey: key, Off: true},
 	}
 	text := EncodeHosts(hosts)
-	// 「连接」开着是默认，不写出；关着的写 off，同 Kotlin 版
 	if strings.Count(text, `"off":true`) != 1 || strings.Contains(text, `"off":false`) {
 		t.Errorf("off written as %s", text)
 	}

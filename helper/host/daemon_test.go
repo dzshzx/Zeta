@@ -66,7 +66,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// testEchoBridge 是用于测试进程内桥接的轻量模拟桥：打印一条 init，之后回显收到的每行，收到 end_session 时退出。
 func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintf(stdout, `{"type":"system","subtype":"init","session_id":"agy-sess-1","permissionMode":"default","args":%q}`+"\n", strings.Join(args, " "))
 	done := make(chan struct{})
@@ -219,7 +218,6 @@ func TestDaemonStartAttachResume(t *testing.T) {
 		t.Fatalf("环境继承异常: %+v", hello)
 	}
 
-	// 验证托管目录文件收敛为 4 个固定文件
 	entries, err := os.ReadDir(HostDir(home, testName, "k1"))
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
@@ -242,7 +240,6 @@ func TestDaemonStartAttachResume(t *testing.T) {
 		t.Fatalf("meta.json 内容异常: meta=%+v err=%v", meta, err)
 	}
 
-	// 发第一条消息并收到回显（第 2 行）
 	sess.Send([]byte(`{"seq":1}`))
 	line2, ok := waitEvent(t, sess.Events()).(Line)
 	if !ok || line2.N != 2 || !strings.Contains(string(line2.Data), `"seq":1`) {
@@ -250,7 +247,6 @@ func TestDaemonStartAttachResume(t *testing.T) {
 	}
 	sess.Leave()
 
-	// 重新 Attach 从第 3 行续传，不应重发第 1、2 行
 	sess2, err := mgr.Attach("k1", 3)
 	if err != nil {
 		t.Fatalf("Attach: %v", err)
@@ -288,10 +284,9 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start first: %v", err)
 	}
-	_ = waitEvent(t, s1.Events()) // Attached
-	_ = waitEvent(t, s1.Events()) // hello
+	_ = waitEvent(t, s1.Events())
+	_ = waitEvent(t, s1.Events())
 
-	// 先给 first 写入 user_effort，再验证第二个 Start 复用 first 时 OnJoin 与 OnJoinFor(meta) 均排在 Send 之前
 	effort := "low"
 	if _, err := mgr.UpdateMeta("first", MetaPatch{UserEffort: &effort}); err != nil {
 		t.Fatalf("UpdateMeta first: %v", err)
@@ -326,7 +321,6 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 		t.Fatalf("OnJoin/OnJoinFor 顺序错误: l1=%s l2=%s l3=%s", l1.Data, l2.Data, l3.Data)
 	}
 
-	// HeldElsewhere 返回真时直接报 ReasonHeldElsewhere 且不起进程
 	mgr.HeldElsewhere = func(harness, session string) bool { return session == "sess-elsewhere" }
 	s3, err := mgr.Start(StartOptions{Key: "third", Cwd: cwd, Args: []string{"--resume", "sess-elsewhere"}})
 	if err != nil {
@@ -351,8 +345,8 @@ func TestDaemonLargeMessageDoesNotBlockControl(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_ = waitEvent(t, s.Events()) // Attached
-	_ = waitEvent(t, s.Events()) // hello
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
 
 	// 让假 CLI 进入 sleep 60 不再读 stdin
 	s.Send([]byte(`{"cmd":"stall_stdin"}`))
@@ -391,7 +385,6 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 	mgr, home := setupDaemonTest(t, true)
 	cwd := t.TempDir()
 
-	// 在 hosts 目录下放一个坏的旧目录，验证 List() 会自动清理
 	staleDir := HostDir(home, testName, "stale-old")
 	if err := os.MkdirAll(staleDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -401,11 +394,10 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_ = waitEvent(t, s.Events()) // Attached
-	_ = waitEvent(t, s.Events()) // hello
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
 
 	s.Send([]byte(`{"cmd":"emit_state"}`))
-	// 等待 6 行状态事件全部被消费
 	for i := 0; i < 6; i++ {
 		_ = waitEvent(t, s.Events())
 	}
@@ -442,7 +434,6 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 		t.Fatal("List 未清理无效旧目录")
 	}
 
-	// 结束一轮后 busy 应变为 false，tasks 变为 0，pending 清空
 	s.Send([]byte(`{"cmd":"finish_turn"}`))
 	_ = waitEvent(t, s.Events())
 	_ = waitEvent(t, s.Events())
@@ -458,7 +449,6 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 	_ = mgr.Stop("snap1", true)
 }
 
-// 闲置只数没有接入方、也没在忙的周期，数满 idle-minutes 才退出；中途有动静就重新数，idle-minutes 为 0 时从不退出。
 func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
 	const turnStart, turnEnd = `{"type":"system","subtype":"init","session_id":"s1"}`, `{"type":"result","subtype":"success","session_id":"s1"}`
 	synctest.Test(t, func(t *testing.T) {
@@ -499,7 +489,6 @@ func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
 	})
 }
 
-// 没建出会话的过了 unopenedIdle 就退出，不等满 idle-minutes；idle-minutes 为 0 时同样从不退出。
 func TestIdleLoopUnopenedSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		home := t.TempDir()
@@ -516,7 +505,7 @@ func TestIdleLoopUnopenedSession(t *testing.T) {
 			t.Fatal("idle-minutes 为 0 时不该退出")
 		}
 		d.mu.Lock()
-		d.attachers = 1 // 有人接入一拍，重新数
+		d.attachers = 1
 		d.mu.Unlock()
 		writeFile(t, idleFile, "1000\n", 0o644)
 		time.Sleep(time.Minute)
@@ -546,17 +535,15 @@ func TestDaemonIdleExit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_ = waitEvent(t, s.Events()) // Attached
-	_ = waitEvent(t, s.Events()) // hello
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
 
-	// 先进入 busy 状态再断开 attach（接入中、忙着时不退出见 TestIdleLoopCountsOnlyQuietTicks）
 	s.Send([]byte(`{"cmd":"emit_state"}`))
 	for i := 0; i < 6; i++ {
 		_ = waitEvent(t, s.Events())
 	}
 	s.Leave()
 
-	// 结束这一轮后断开，应在闲置超时后自动退出并清理目录
 	s2, err := mgr.Attach("idle1", 8)
 	if err != nil {
 		t.Fatalf("Attach: %v", err)
@@ -583,8 +570,8 @@ func TestDaemonStderrArchive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_ = waitEvent(t, s.Events()) // Attached
-	_ = waitEvent(t, s.Events()) // hello
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
 	s.Send([]byte(`{"cmd":"big_stderr"}`))
 
 	ex, ok := waitEvent(t, s.Events()).(Exit)
@@ -617,7 +604,6 @@ func TestDaemonStderrArchive(t *testing.T) {
 		t.Fatalf("归档体积超过 64KB 上限: %d", len(data))
 	}
 
-	// 测试留存上限：再写 24 份后只保留 20 份
 	baseTime := time.Now().Add(time.Second)
 	for i := 0; i < 24; i++ {
 		tmpErr := filepath.Join(t.TempDir(), "e.log")
@@ -645,7 +631,7 @@ func TestDaemonInProcessBridge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start agy bridge: %v", err)
 	}
-	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events())
 	initLine, ok := waitEvent(t, s.Events()).(Line)
 	if !ok || !strings.Contains(string(initLine.Data), `"agy-sess-1"`) {
 		t.Fatalf("未收到桥接 init: %#v", initLine)
@@ -680,29 +666,24 @@ func TestDaemonInProcessBridge(t *testing.T) {
 }
 
 func TestEnvAndLaunchRules(t *testing.T) {
-	// ANTHROPIC_BASE_URL 存在时去掉开头的 --settings 对
 	p := parseLaunchArgs([]string{"--settings", "/tmp/s.json", "--resume", "s1"}, "https://proxy.example")
 	if len(p.args) != 2 || p.args[0] != "--resume" || p.resume != "s1" || p.relay {
 		t.Fatalf("parseLaunchArgs 异常: %+v", p)
 	}
-	// --fork-session 不算 resume
 	pFork := parseLaunchArgs([]string{"--resume", "s1", "--fork-session"}, "")
 	if pFork.resume != "" || !pFork.fork {
 		t.Fatalf("fork-session 应清空 resume: %+v", pFork)
 	}
 
-	// zeta-dev Haiku 默认模型与 fake-claude.sh 替换
 	home := t.TempDir()
 	bin, args := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"-p"}, ""))
 	if bin != "claude" || len(args) != 3 || args[1] != "--model" || args[2] != devDefaultModel {
 		t.Fatalf("zeta-dev 应补默认 Haiku 模型: bin=%s args=%v", bin, args)
 	}
-	// 中转时不补 Haiku
 	_, relayArgs := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"--settings", "/tmp/s.json"}, ""))
 	if len(relayArgs) != 2 {
 		t.Fatalf("走中转时不应补 Haiku: %v", relayArgs)
 	}
-	// 有 scenario.jsonl 时换成 fake-claude.sh
 	writeFile(t, filepath.Join(home, ".config", zetaDevName, "fake-claude", "scenario.jsonl"), "{}\n", 0o644)
 	fakeBin, _ := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"-p"}, ""))
 	if !strings.HasSuffix(fakeBin, "fake-claude.sh") {
@@ -727,7 +708,6 @@ func TestEnvAndLaunchRules(t *testing.T) {
 	}
 }
 
-// 工作目录进不去时不起 host-run，返回的错误包着 ErrNoWorkDir（对话据此给出改工作目录的提示）。
 func TestStartRejectsUnenterableWorkDir(t *testing.T) {
 	mgr, home := setupDaemonTest(t, true)
 	file := filepath.Join(home, "plain-file")
@@ -743,7 +723,6 @@ func TestStartRejectsUnenterableWorkDir(t *testing.T) {
 	}
 }
 
-// 进程内桥接（如 agybridge）拉起的子孙进程带有 ZETA_HOST=<mark>；桥接被 Kill 时须一并清掉，不能残留孤儿进程。
 func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 	mark := "zeta-test-reap/" + t.Name()
 	pidCh := make(chan int, 1)
@@ -861,8 +840,8 @@ func TestDaemonUnopenedIdleLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
-	_ = waitEvent(t, s.Events()) // Attached
-	_ = waitEvent(t, s.Events()) // hello（未产生 session_id，满足 unopenedDone）
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
 
 	snap, err := mgr.Snapshot("unopened0")
 	if err != nil || snap.Meta.Session != "" || snap.Attachers != 1 {
@@ -870,7 +849,6 @@ func TestDaemonUnopenedIdleLimit(t *testing.T) {
 	}
 
 	s.Leave()
-	// 打开空闲回收（大值 1000 tick）后，未建出会话的空托管进程应在 unopenedIdle 到点时立即回收，无需等满 limit。
 	writeFile(t, idleFile, "1000\n", 0o644)
 	select {
 	case <-runDone:
@@ -897,8 +875,8 @@ func TestDaemonTermGraceEscalatesToSIGKILL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
-	_ = waitEvent(t, s.Events()) // Attached
-	_ = waitEvent(t, s.Events()) // hello
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
 
 	s.Send([]byte(`{"cmd":"ignore_term"}`))
 	ignLine, ok := waitEvent(t, s.Events()).(Line)
@@ -928,7 +906,6 @@ func TestDaemonTermGraceEscalatesToSIGKILL(t *testing.T) {
 	}
 }
 
-// host-run 没准备好就退出：正常退出（退出码 0、Wait 返回 nil）和出错退出都报 errHostExited，不崩溃。
 func TestStartReportsEarlyExit(t *testing.T) {
 	mgr, home := setupDaemonTest(t, true)
 	for _, tc := range []struct{ bin, reason string }{{"true", "exit status 0"}, {"false", "exit status 1"}} {

@@ -23,7 +23,6 @@ type Match struct {
 	Start, End int
 }
 
-// finder 是聊天列表的查找状态。
 type finder struct {
 	query   string
 	lower   string // query 的小写（见 lowerSameWidth）
@@ -154,8 +153,6 @@ func (ch *Chat) refind() {
 	}
 }
 
-// findable 是条目能查的文字：提问的正文，和写完了的回答、中间说明；别的为 nil。
-// 回答查的是照常排版的那部分（取出来画在下面的图的写法不算）。
 func (ch *Chat) findable(it items.Item) *findText {
 	if (it.Kind == items.Answer || it.Kind == items.Thought) && !it.Streaming {
 		it.Text = it.DisplayText()
@@ -215,8 +212,6 @@ func markdownSegments(src string) []segment {
 	return out
 }
 
-// appendOccurrences 把段 s 里查找词出现的地方（字节区间，从前往后，互不重叠）作为条目 item 的命中接在 found 后面。
-// lower 是查找词的小写：比的是两边的小写，所以不分大小写。
 func appendOccurrences(found []Match, item string, s segment, lower string) []Match {
 	if lower == "" {
 		return found
@@ -232,8 +227,6 @@ func appendOccurrences(found []Match, item string, s segment, lower string) []Ma
 	}
 }
 
-// lowerSameWidth 是 s 的小写，字节数和 s 一样、每个字的位置不变：小写以后字节数会变的字（少见，如 İ）保持原样，
-// 这样小写里找到的位置就是原文里的位置。
 func lowerSameWidth(s string) string {
 	for i, r := range s {
 		if l := unicode.ToLower(r); l != r && utf8.RuneLen(l) == utf8.RuneLen(r) {
@@ -250,7 +243,6 @@ func lowerRune(r rune) rune {
 	return r
 }
 
-// reselect 是命中换了以后停在哪（下标，没有命中是 -1），见 refind。order 是各条目在列表里的位置。
 func reselect(before *Match, matches []Match, order map[string]int) int {
 	if len(matches) == 0 {
 		return -1
@@ -275,7 +267,6 @@ func reselect(before *Match, matches []Match, order map[string]int) int {
 	return len(matches) - 1
 }
 
-// current 是当前那一处。
 func (f *finder) current() (Match, bool) {
 	if f.index < 0 || f.index >= len(f.matches) {
 		return Match{}, false
@@ -283,7 +274,6 @@ func (f *finder) current() (Match, bool) {
 	return f.matches[f.index], true
 }
 
-// matchesIn 是条目 id 里的命中，和当前那一处是其中第几个（不在其中是 -1）。
 func (f *finder) matchesIn(id string) ([]Match, int) {
 	r, ok := f.byItem[id]
 	if !ok {
@@ -316,7 +306,6 @@ func (ch *Chat) answerSource(c *ui.Context, it items.Item) string {
 	return t.mark.text
 }
 
-// markSource 在回答 t 的原文里给命中 ms 包上 <mark>（第 cur 处再加 <u>），返回标好的原文和第 cur 处的 <mark><u> 在里面的位置（没有时 -1）。
 func markSource(t *findText, ms []Match, cur int) (string, int) {
 	type insert struct {
 		at   int
@@ -399,7 +388,6 @@ func segmentOf(segments []segment, block int) *segment {
 	return nil
 }
 
-// findFrame 在每一帧开头跟上查找：条目或查找词变了就重算，当前那一处换了就把它所在的那一条滚进视野。
 func (ch *Chat) findFrame() {
 	ch.refind()
 	f := &ch.find
@@ -436,10 +424,8 @@ func (ch *Chat) anchorFrame(c *ui.Context) {
 	c.Invalidate()
 }
 
-// findAnchor 是查找跳转用的定位名。
 const findAnchor = "zeta-find"
 
-// anchorBlock 是 Markdown 的 AnchorBlock：当前那一处所在的回答里，包着它的最里层的块；别的回答是 -1。
 func (f *finder) anchorBlock(d *parser.Document, name string) int {
 	if name != findAnchor || d.Source() != f.marked {
 		return -1

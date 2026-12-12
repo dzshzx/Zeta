@@ -76,7 +76,6 @@ func TestAgentTreeMultiLevelSendInputStatusAndReadContent(t *testing.T) {
 		`{"ordinal":13,"timestamp":"2026-12-08T01:00:14Z","type":"response_item","payload":{"type":"function_call","call_id":"call_wait","name":"wait_agent","arguments":"{}"}}`,
 	})
 
-	// L2-Run：正在执行命令
 	writeRollout(t, codexDir, "08", l2RunID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T01:00:04Z","type":"turn_context","payload":{"model":"gpt-5.3-codex"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T01:00:05Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"exec1","name":"exec_command","input":{"cmd":"go test ./helper/..."}}}`,
@@ -90,13 +89,11 @@ func TestAgentTreeMultiLevelSendInputStatusAndReadContent(t *testing.T) {
 		`{"ordinal":3,"timestamp":"2026-12-08T01:00:09Z","type":"event_msg","payload":{"type":"task_complete"}}`,
 	}, "\n")+"\n")
 
-	// L2-Fail：429 配额错误
 	writeRollout(t, codexDir, "08", l2FailID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T01:00:06Z","type":"turn_context","payload":{"model":"gpt-5.3-codex"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T01:00:07Z","type":"event_msg","payload":{"type":"error","message":"429 rate limit exceeded"}}`,
 	})
 
-	// L2-Stop：turn_aborted
 	writeRollout(t, codexDir, "08", l2StopID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T01:00:07Z","type":"turn_context","payload":{"model":"gpt-5.3-codex"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T01:00:08Z","type":"event_msg","payload":{"type":"turn_aborted"}}`,
@@ -237,7 +234,6 @@ func TestAgentTreeStatCacheIncrementalAndRace(t *testing.T) {
 		t.Fatalf("expected cache hit, rebuilds=%d", r.rebuilds)
 	}
 
-	// 追加完成消息后缓存失效并更新为 completed
 	f, err := os.OpenFile(childPath, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +280,6 @@ func TestAgentTreeEOFNoNewlineNoDoubleCount(t *testing.T) {
 	})
 	childPath := filepath.Join(codexDir, "sessions", "2026", "12", "08", "rollout-2026-12-08T10-00-01-"+childID+".jsonl")
 	l1 := `{"ordinal":1,"timestamp":"2026-12-08T03:00:02Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"e1","name":"exec_command","input":{"cmd":"ls"}}}`
-	// 第一阶段：末尾无换行符
 	if err := os.WriteFile(childPath, []byte(l1), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +290,6 @@ func TestAgentTreeEOFNoNewlineNoDoubleCount(t *testing.T) {
 		t.Fatalf("s1 = %+v, want toolUses=1", s1)
 	}
 
-	// 第二阶段：补换行符并追加第二条工具调用
 	l2 := `{"ordinal":2,"timestamp":"2026-12-08T03:00:03Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"e2","name":"exec_command","input":{"cmd":"pwd"}}}`
 	if err := os.WriteFile(childPath, []byte(l1+"\n"+l2+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -357,7 +351,6 @@ func TestAgentTreeParentAbortAndNextTurnConvergeToStopped(t *testing.T) {
 		t.Fatalf("after abort: run=%+v done=%+v", nRun, nDone)
 	}
 
-	// 父会话开始后续新用户轮次后，仍保持收敛为 stopped
 	f2, err := os.OpenFile(rootPath, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +387,6 @@ func TestAgentTreeMissingIDsDirStatCacheAndBatchLookup(t *testing.T) {
 	if s1 == nil || len(s1.Nodes) != 2 || r.rebuilds != 1 {
 		t.Fatalf("s1 = %+v rebuilds=%d", s1, r.rebuilds)
 	}
-	// 目录未变化时直接命中缓存不重建
 	_ = r.ReadSummary(codexDir, rootID)
 	if r.rebuilds != 1 {
 		t.Fatalf("expected dir-stat cache hit, rebuilds=%d", r.rebuilds)
@@ -412,7 +404,6 @@ func TestAgentTreeMissingIDsDirStatCacheAndBatchLookup(t *testing.T) {
 		t.Fatalf("unrelated file should not rebuild tree: same=%v rebuilds=%d", s2 == s1, r.rebuilds)
 	}
 
-	// 真正落盘缺失子代理后，缓存失效并识别出已完成节点
 	writeRollout(t, codexDir, "08", miss1, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T05:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"m1 done"}]}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T05:00:06Z","type":"event_msg","payload":{"type":"task_complete"}}`,
@@ -425,7 +416,6 @@ func TestAgentTreeMissingIDsDirStatCacheAndBatchLookup(t *testing.T) {
 		t.Fatalf("after missing child created: rebuilds=%d n1=%+v", r.rebuilds, n1)
 	}
 
-	// 新读取器先 Read 全量再 ReadSummary 时应直接复用全量缓存且不触发二次重建
 	r2 := NewAgentTreeReader()
 	full := r2.Read(codexDir, rootID)
 	if full == nil || len(full.Messages) == 0 || r2.rebuilds != 1 {
@@ -467,7 +457,6 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 		`{"ordinal":5,"timestamp":"2026-12-08T06:00:07Z","type":"event_msg","payload":{"type":"thread_settings_applied"}}`,
 	})
 
-	// 2. assistant 说明后出现 web_search_call 工具调用，且仍有悬空工具时不判 completed
 	writeRollout(t, codexDir, "08", midToolRunID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T06:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"先查资料"}]}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T06:00:04Z","type":"response_item","payload":{"type":"web_search_call","call_id":"ws1","query":"zeta"}}`,
@@ -475,13 +464,11 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 		`{"ordinal":4,"timestamp":"2026-12-08T06:00:06Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"正在等待命令结果"}]}}`,
 	})
 
-	// 3. task_started 未配对 task_complete，中间有 assistant 文本后被 close_agent 关闭，应判 stopped
 	writeRollout(t, codexDir, "08", closedMidID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T06:00:05Z","type":"event_msg","payload":{"type":"task_started"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T06:00:08Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"中间进展说明"}]}}`,
 	})
 
-	// 4. turn_failed 仍判 failed，且 inspectChildRollout/FindSubagent 同步 meta.Failed
 	writeRollout(t, codexDir, "08", turnFailedID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T06:00:07Z","type":"event_msg","payload":{"type":"task_started"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T06:00:09Z","type":"event_msg","payload":{"type":"turn_failed","reason":"upstream crashed"}}`,
@@ -504,7 +491,6 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 	assertStatus(closedMidID, sessionproto.AgentNodeStopped)
 	assertStatus(turnFailedID, sessionproto.AgentNodeFailed)
 
-	// 验证 inspectChildRollout 直接解析也与执行树一致
 	retryMeta := inspectChildRollout(codexDir, retryDoneID, r.resolveRolloutPath(codexDir, retryDoneID))
 	if !retryMeta.Finished || retryMeta.Failed || retryMeta.Stopped {
 		t.Fatalf("inspectChildRollout(retryDone) = %+v, want Finished=true", retryMeta)
@@ -517,7 +503,6 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 	if !failMeta.Failed || failMeta.Finished {
 		t.Fatalf("inspectChildRollout(turnFailed) = %+v, want Failed=true", failMeta)
 	}
-	// 验证 will_retry:true 在未结束前不误判 meta.Failed
 	retryOnlyID := "019c5555-0000-7000-8000-000000000006"
 	retryOnlyPath := writeRollout(t, codexDir, "08", retryOnlyID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T06:00:01Z","type":"event_msg","payload":{"type":"task_started"}}`,
@@ -647,7 +632,6 @@ func TestAgentTreeMissingRolloutParentTerminalAndReopen(t *testing.T) {
 	assertNode(s2, notFoundID, sessionproto.AgentNodeStopped, "")
 	assertNode(s2, stillRunID, sessionproto.AgentNodeRunning, "")
 
-	// 最后一个运行中节点也收到 <subagent_notification> 完成后，ActiveCount 归零
 	notifStill := `<subagent_notification>` + "\n" + mustCodexJSON(t, map[string]any{
 		"agent_path": stillRunID,
 		"status":     map[string]any{"completed": "全部收尾"},
@@ -661,7 +645,6 @@ func TestAgentTreeMissingRolloutParentTerminalAndReopen(t *testing.T) {
 	}
 	assertNode(s3, stillRunID, sessionproto.AgentNodeCompleted, "全部收尾")
 
-	// 3. 终态之后父会话再发 send_input（含同秒后续行与跨时间戳）-> 恢复 AgentNodeRunning
 	appendRolloutLines(t, rootPath, baseMtime.Add(4*time.Second), []string{
 		`{"ordinal":21,"timestamp":"2026-12-09T01:00:15Z","type":"response_item","payload":{"type":"function_call","call_id":"si_same_sec","name":"send_input","arguments":` + mustCodexJSON(t, map[string]any{"id": stillRunID, "message": "继续补充"}) + `}}`,
 		`{"ordinal":22,"timestamp":"2026-12-09T01:00:20Z","type":"response_item","payload":{"type":"function_call","call_id":"si_later","name":"sendInput","arguments":` + mustCodexJSON(t, map[string]any{"target": "WaitDone", "input": "再查一遍"}) + `}}`,
@@ -676,7 +659,6 @@ func TestAgentTreeMissingRolloutParentTerminalAndReopen(t *testing.T) {
 		t.Fatalf("reopened running nodes should clear summary: wait=%q still=%q", nWaitReopen.Summary, nStillReopen.Summary)
 	}
 
-	// 4. 再次收到新终态后重新收敛为 completed 且更新摘要
 	appendRolloutLines(t, rootPath, baseMtime.Add(6*time.Second), []string{
 		`{"ordinal":23,"timestamp":"2026-12-09T01:00:25Z","type":"response_item","payload":{"type":"function_call","call_id":"w_re","name":"wait_agent","arguments":"{}"}}`,
 		`{"ordinal":24,"timestamp":"2026-12-09T01:00:26Z","type":"response_item","payload":{"type":"function_call_output","call_id":"w_re","output":` + mustCodexJSON(t, mustCodexJSON(t, map[string]any{
@@ -719,11 +701,9 @@ func TestAgentTreePartialChildRolloutAndEmptyErrorParentTerminal(t *testing.T) {
 		})) + `}}`,
 	})
 
-	// partialDoneID 自身 rollout 停在 task_started（sc.updatedAt <= term.tsMs 且无 lastAnswer），应采用父侧 completed 与摘要
 	writeRollout(t, codexDir, "09", partialDoneID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-09T02:00:02Z","type":"event_msg","payload":{"type":"task_started"}}`,
 	})
-	// resumedID 在父侧 shutdown 之后又产生了更新的 rollout 活动（sc.updatedAt > term.tsMs），应保持 AgentNodeRunning
 	writeRollout(t, codexDir, "09", resumedID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-09T02:00:03Z","type":"event_msg","payload":{"type":"task_started"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-09T02:00:15Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"t1","name":"exec_command","input":{"cmd":"pwd"}}}`,

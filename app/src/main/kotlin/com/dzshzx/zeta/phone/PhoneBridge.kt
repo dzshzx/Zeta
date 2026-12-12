@@ -46,7 +46,6 @@ internal class PhoneBridge(
     private val main = Handler(Looper.getMainLooper())
     private val clients = AtomicInteger()
 
-    /** 各客户端正在处理的调用数，跨连接留着：后台屏幕在调用之间照常休眠，调用进行中不休眠、不被腾掉。 */
     private val inFlight = ConcurrentHashMap<String, AtomicInteger>()
 
     /** 现在连着的客户端数。任何线程上都能读。 */
@@ -81,7 +80,6 @@ internal class PhoneBridge(
                 return
             }
             val calls = inFlight.getOrPut(key) { AtomicInteger() }
-            // 先记上再要手机工具：open 里会据此把前台服务开起来
             clients.incrementAndGet()
             try {
                 val phone = onMain { open(key) { calls.get() > 0 } }
@@ -168,7 +166,6 @@ internal class PhoneBridge(
                         }
                 }
             }
-            // 对方关了输入（比如管道另一头写完了）：已经收下的调用照样答完再走
             workers.forEach(Thread::join)
         }
 
@@ -180,16 +177,13 @@ internal class PhoneBridge(
             }
 
         private fun write(writer: Writer, reply: JsonObject) {
-            // 空对象是 handle 说“不用应答”
             if (reply.isEmpty()) return
             synchronized(writer) {
                 try {
                     writer.write(reply.toString())
                     writer.write("\n")
                     writer.flush()
-                } catch (_: IOException) {
-                    // 对方已经断开，没人等这条应答了
-                }
+                } catch (_: IOException) {}
             }
         }
 

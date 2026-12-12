@@ -26,21 +26,17 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// serve：连上先打招呼，请求一一回复；会话列表先整份、再只推变了的；客户端走了就退出。
-
-// testIdle 是测试里 serve 等客户端的时长；fastWatch 是测试里会话列表订阅的节奏。
 const testIdle = time.Minute
 
 var fastWatch = sessions.WatchOptions{Debounce: 20 * time.Millisecond, Poll: time.Hour}
 
-// serveClient 是测试里的客户端：往 serve 的输入写请求，从输出一行行读。call 等应答时途中推来的消息先攒着，next 先从攒着的里找。
 type serveClient struct {
 	t     *testing.T
 	in    *io.PipeWriter
 	got   chan obj
 	done  chan error
 	stash []obj
-	seq   int // call 用过的最大请求 id
+	seq   int
 }
 
 func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
@@ -92,13 +88,11 @@ func (c *serveClient) send(line string) {
 	}
 }
 
-// next 等下一行类型是 kind 的消息（别的类型跳过）。
 func (c *serveClient) next(kind string) obj {
 	c.t.Helper()
 	return c.nextWhere(kind, func(obj) bool { return true })
 }
 
-// nextWhere 等下一条类型是 kind、又合 want 的消息（攒着的先看），别的丢掉。
 func (c *serveClient) nextWhere(kind string, want func(obj) bool) obj {
 	c.t.Helper()
 	for len(c.stash) > 0 {
@@ -124,7 +118,6 @@ func (c *serveClient) nextWhere(kind string, want func(obj) bool) obj {
 	}
 }
 
-// call 发一个请求（params 是参数的 JSON 片段，可以是空串；id 自动编），等它的应答，途中推来的攒着。
 func (c *serveClient) call(method, params string) obj {
 	c.t.Helper()
 	c.seq++
@@ -151,7 +144,6 @@ func (c *serveClient) call(method, params string) obj {
 	}
 }
 
-// ok 同 call，要求应答成功，给出 result。
 func (c *serveClient) ok(method, params string) any {
 	c.t.Helper()
 	r := c.call(method, params)
@@ -161,7 +153,6 @@ func (c *serveClient) ok(method, params string) any {
 	return r["result"]
 }
 
-// stashed 取出攒着的类型是 kind 的消息，按到达的顺序。
 func (c *serveClient) stashed(kind string) []obj {
 	var out, rest []obj
 	for _, m := range c.stash {
@@ -235,7 +226,6 @@ func TestServeRepliesAndExitsWhenInputEnds(t *testing.T) {
 	c.exited()
 }
 
-// 网络断了、输入却没结束：idle 内一行都没收到就自己退出。
 func TestServeExitsWhenTheClientGoesSilent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const idle = time.Minute
@@ -283,14 +273,12 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("full %v", full)
 	}
 
-	// 新会话：只推它
 	writeSession(t, e, sessionB, "另一个")
 	got := c.next("zeta_sessions")
 	if got["full"] != false || !slices.Equal(ids(got["upsert"]), []string{sessionB}) || len(asList(got["remove"])) != 0 {
 		t.Fatalf("new %v", got)
 	}
 
-	// 改名（追加一行 custom-title）：推那一项，带新标题
 	if _, err := harness.RenameSession(a, "新名字"); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +287,6 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("rename %v", got)
 	}
 
-	// 归档：标记在 Zeta 自己的目录里，第一次归档时那个目录才建出来
 	if err := sessions.ArchiveSessions(e, []string{sessionB}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +295,6 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("archive %v", got)
 	}
 
-	// 删除：推 remove
 	if _, err := harness.DeleteRecord(e, a); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +303,6 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("delete %v", got)
 	}
 
-	// 再要一次：整份
 	c.send(`{"id":2,"method":"sessions.watch"}`)
 	got = c.next("zeta_sessions")
 	if got["full"] != true || !slices.Equal(ids(got["upsert"]), []string{sessionB}) {
@@ -334,7 +319,6 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 	}
 }
 
-// 连上时连 ~/.claude 都还没有（主机上还没跑过 Claude Code）：等它建出来，第一个会话照样推来。
 func TestServeWatchWaitsForTheProjectsDirectory(t *testing.T) {
 	e := testEnv(t)
 	inProcessCore(t, e, fastWatch)
@@ -348,7 +332,6 @@ func TestServeWatchWaitsForTheProjectsDirectory(t *testing.T) {
 	if !slices.Equal(ids(got["upsert"]), []string{sessionA}) {
 		t.Fatalf("first %v", got)
 	}
-	// 新项目目录里的会话也看得到
 	path := e.Root + "/-other/" + sessionB + ".jsonl"
 	writeLines(t, path, `{"type":"user","cwd":"/o","message":{"content":"别处"}}`)
 	got = c.next("zeta_sessions")
@@ -400,7 +383,6 @@ func coreEnv(t *testing.T, name string) (*env, core.Paths) {
 	return e, p
 }
 
-// inProcessCore 在测试进程里跑一个核心（会话列表的节奏是 watch），serve 连上的就是它，不另起子进程。测试结束时停掉。
 func inProcessCore(t *testing.T, e *env, watch sessions.WatchOptions) {
 	t.Helper()
 	t.Setenv("HOME", e.Home)
@@ -452,7 +434,6 @@ func listening(p core.Paths) bool {
 	return true
 }
 
-// 两个客户端各起一个 serve：conv. 请求经 serve 到同一个核心再回来，ping 照旧由 serve 答；核心没了 serve 都退出。
 func TestServeForwardsConversationsToOneCore(t *testing.T) {
 	e, p := coreEnv(t, "zeta")
 	a := startServe(t, e, testIdle)
@@ -499,7 +480,6 @@ func TestServeForwardsConversationsToOneCore(t *testing.T) {
 	b.exited()
 }
 
-// 核心起不来时，第一行就要告诉客户端真正的原因。
 func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
@@ -514,7 +494,6 @@ func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
 	}
 }
 
-// zeta-helper core：已有核心在听时新起的直接退出；收到 SIGTERM 时退出码 0、删掉套接字文件。
 func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 	_, p := coreEnv(t, "zeta")
 	exe, _ := coreExecutable()

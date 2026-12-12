@@ -43,11 +43,10 @@ func TestQuota(t *testing.T) {
 	}
 }
 
-// fakeQuota 是假的额度存储：记下交来的，ClaimQuery 前 allow 次答 true。
 type fakeQuota struct {
 	mu      sync.Mutex
 	allow   int
-	relay   bool // 在用中转：Subscribed 为假
+	relay   bool
 	claims  int
 	dropped int
 	infos   []string
@@ -85,7 +84,6 @@ func (q *fakeQuota) got() (infos, usages []string) {
 	return slices.Clone(q.infos), slices.Clone(q.usages)
 }
 
-// 输出里的 rate_limit_event：rate_limit_info 原样交给额度存储，子代理的请求带来的也算；别的事件不交。
 func TestRateLimitEventToQuota(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{}
@@ -105,8 +103,6 @@ func TestRateLimitEventToQuota(t *testing.T) {
 	}
 }
 
-// 起进程时顺便问一次额度：get_usage 排在 initialize 之后，成功的应答交给额度存储，出错的不交；
-// 额度存储说刚问过（ClaimQuery 为 false）时不问。
 func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{allow: 1}
@@ -129,7 +125,6 @@ func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 		t.Fatalf("交给额度存储的应答：%q", usages)
 	}
 
-	// 第二个对话起进程时额度存储说刚问过：不问
 	h.call(2, "conv.open", map[string]any{"conv": "b", "cwd": "/w"})
 	h.call(2, "conv.send", map[string]any{"conv": "b", "text": "二"})
 	h.settle(h.conv(2, "b"))
@@ -137,7 +132,6 @@ func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 		t.Fatalf("刚问过还问了 %d 次（问额度存储 %d 次）", n, q.claims)
 	}
 
-	// 答的是错误：不交
 	q.mu.Lock()
 	q.allow = 3
 	q.mu.Unlock()
@@ -153,7 +147,6 @@ func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 	}
 }
 
-// requestOrder 是写进去的控制请求的 subtype，按写的先后。
 func requestOrder(l *fakeLink) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -177,8 +170,6 @@ func (q *fakeQuota) claimed() int {
 	return q.claims
 }
 
-// 在用中转时没有订阅额度：conv.quota 不问 Claude Code、答 errNoSubscription；起进程时也不顺便问（额度存储的 ClaimQuery
-// 在中转上答 false，见 helper/accounts.go 的 quotaSink）。换回账号后照常问。
 func TestQuotaNotAskedOnRelay(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{relay: true}
@@ -203,14 +194,13 @@ func TestQuotaNotAskedOnRelay(t *testing.T) {
 		_, err := h.m.Request(1, "conv.quota", []byte(`{"conv":"a"}`))
 		done <- err
 	}()
-	_, id := waitRequest(t, l, "get_usage", 1) // 换回账号后重新问额度
+	_, id := waitRequest(t, l, "get_usage", 1)
 	h.respond(c, l, id, `{}`, "")
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 }
 
-// conv.quota 在中转上出错时应答的 code 就是协议里的 CodeNoSubscription（客户端按它认）。
 func TestNoSubscriptionCode(t *testing.T) {
 	if errNoSubscription.Code() != sessionproto.CodeNoSubscription {
 		t.Fatalf("code %q", errNoSubscription.Code())
@@ -229,8 +219,6 @@ func (q *fakeQuota) droppedCount() int {
 	return q.dropped
 }
 
-// 问了额度、应答还没到进程就结束了（取模型清单的临时对话拿到清单就结束，Claude Code 的应答要联网，总在那之后）：
-// 告诉额度存储这次没问成，下一个起来的进程照问；应答到了以后再结束的不算。
 func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{allow: 2}
@@ -259,7 +247,6 @@ func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
 	}
 }
 
-// 借进程问额度（conv.quota），应答还没到这个进程就结束了：马上答 errNoProcess（客户端改请核心自己问），不让客户端等到超时。
 func TestQuotaAnswersNoProcessWhenProcessEndsFirst(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

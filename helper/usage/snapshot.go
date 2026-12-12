@@ -41,8 +41,6 @@ type Usage struct {
 	// CompactAt 是自动压缩会在上下文到多少 token 时触发（已算上给进程的百分比，见 compactThreshold）；关着或还不知道时没有。
 	CompactAt *int64 `json:"compact_at,omitempty"`
 
-	// 以下由上面几项算出。
-
 	// Total 是各轮 token 之和。
 	Total Tokens `json:"total"`
 	// TotalCost 是已知费用之和；一轮都算不出来时没有。
@@ -58,7 +56,6 @@ type Usage struct {
 	Level           Level    `json:"level"`
 }
 
-// fill 算出 Usage 里由别的字段得出的几项。
 func (u *Usage) fill() {
 	u.Total = Tokens{}
 	u.TotalCost = nil
@@ -91,7 +88,6 @@ func orZeroF(v *float64) float64 {
 	return *v
 }
 
-// ratio 是 part / whole，限在 0..1；part 没有、whole 没有或不大于 0 时没有。
 func ratio(part, whole *int64) *float32 {
 	if part == nil || whole == nil || *whole <= 0 {
 		return nil

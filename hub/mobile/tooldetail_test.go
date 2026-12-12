@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 核心推来的工具步骤带着源语言的标题和种类码，发给界面的那份按界面语言重填；标题是原文的照原样。
 func TestSaidFillsToolTitleInUILanguage(t *testing.T) {
 	raw := `[{"kind":"work","id":"w1","steps":[
 		{"kind":"tool","id":"t1","name":"Write","input":{"file_path":"/w/a.txt","content":"x"},"status":"running",
@@ -52,7 +51,6 @@ func TestSaidFillsToolTitleInUILanguage(t *testing.T) {
 	}
 }
 
-// 工具确认的标题和通知那一句一样按界面语言重填。
 func TestPromptsSaidFillsToolTitle(t *testing.T) {
 	p := prompt.Parse([]byte(`{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Read",
 		"input":{"file_path":"/w/a.go"}}}`))
@@ -65,7 +63,6 @@ func TestPromptsSaidFillsToolTitle(t *testing.T) {
 	}
 }
 
-// 详情按需取：交回步骤里的名字和参数，按界面语言算出展开后的文字，界面不认工具名。
 func TestToolDetail(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	i18n.SetLocaleFunc(func() string { return "en" })

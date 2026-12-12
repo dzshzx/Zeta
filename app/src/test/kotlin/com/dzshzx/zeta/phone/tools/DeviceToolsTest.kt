@@ -25,7 +25,6 @@ class DeviceToolsTest {
             ),
             names(),
         )
-        // 预算约 3k token；英文 JSON 大约 3 到 4 个字符一个 token，现在约 5.5k 字符
         val chars = DeviceTools.tools.sumOf { it.definition.toString().length }
         assertTrue("tool definitions are $chars chars", chars <= 8_000)
     }

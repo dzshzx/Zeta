@@ -42,10 +42,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
-/** 展开的状态胶囊上有哪些按钮、胶囊摆在哪。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StatusCapsuleTest : ComposeUiTest() {
-    /** Zeta 里的对话展开后有“补充”和可点开的对话标题。 */
     @Test
     fun conversationHasSupplementAndTitle() {
         Fixtures.readyRuntime(app)
@@ -62,7 +60,6 @@ class StatusCapsuleTest : ComposeUiTest() {
         compose.onNodeWithText("整理相册里的截图").assertExists()
     }
 
-    /** 有画面时暂停或接管着：「继续」「交还」只在操作栏里出现一次，画面下面只剩「全屏」；没接管时画面下面是「接管」。 */
     @Test
     fun stageWithFrameHasSingleResumeEntry() {
         Fixtures.readyRuntime(app)
@@ -117,11 +114,9 @@ class StatusCapsuleTest : ComposeUiTest() {
         }
     }
 
-    /** 名叫 [label] 的入口：可见文字或读屏描述正好是它（操作栏按钮只有读屏描述）。 */
     private fun entries(label: String) =
         compose.onAllNodes(hasText(label) or hasContentDescription(label), useUnmergedTree = true)
 
-    /** 外部客户端（inZeta = false）展开后只有暂停和停止，不显示“补充”与可点开的对话标题。 */
     @Test
     fun bridgeClientOmitsSupplementAndTitle() {
         Fixtures.readyRuntime(app)
@@ -164,7 +159,6 @@ class StatusCapsuleTest : ComposeUiTest() {
         )
     }
 
-    /** 胶囊在窗口里左右留白一样：收起时窄的（一行字）、到上限的（长尾句）、展开的都居中。收起时宽度跟着内容走、不超过上限，点按区域（含上下透明边距）不矮于 48dp。 */
     @Test
     fun capsuleCentersInWindowAndFollowsContent() {
         Fixtures.readyRuntime(app)
@@ -199,7 +193,6 @@ class StatusCapsuleTest : ComposeUiTest() {
         advanceUi()
         val margin = CapsuleLayout.SIDE_MARGIN_DP.dp
 
-        // 收起时点按区域是胶囊加两侧阴影边距
         val narrowTouch =
             bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在思考")))
         assertCentered(bounds(compose.onNodeWithTag("narrow")), narrowTouch)
@@ -218,14 +211,12 @@ class StatusCapsuleTest : ComposeUiTest() {
             wideTouch.right - wideTouch.left - margin * 2,
         )
 
-        // 展开时标题行和胶囊一样宽
         val header =
             bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleCollapse("已暂停")))
         assertCentered(bounds(compose.onNodeWithTag("expanded")), header)
         assertClose(CapsuleLayout.CONTROLS_WIDTH_DP.dp, header.right - header.left)
     }
 
-    /** 补充输入 80ms 退场空窗内连点「发送」，只发一次补充指令。 */
     @Test
     fun doubleTapSendInSupplementInputOnlySendsOnce() {
         Fixtures.readyRuntime(app)
@@ -260,7 +251,6 @@ class StatusCapsuleTest : ComposeUiTest() {
         compose.onNode(hasSetTextAction()).performTextInput("补充一句")
         compose.waitForIdle()
         compose.onNodeWithText(Strings.overlaySend()).performClick()
-        // 80ms 尚未结束时再次点击发送
         compose.mainClock.advanceTimeBy(20)
         compose.onNodeWithText(Strings.overlaySend()).performClick()
         advanceUi(200)
@@ -279,7 +269,6 @@ class StatusCapsuleTest : ComposeUiTest() {
         assertTrue("应是 $expected，实际 $actual", abs((expected - actual).value) <= 0.5f)
     }
 
-    /** 状态胶囊测试用的假焦点：摆出某个阶段、哪一步、在想什么，按钮都不做事。 */
     private class FakeOverlayFocus(
         override val phase: OverlayPhase,
         override val step: String,
@@ -320,7 +309,6 @@ class StatusCapsuleTest : ComposeUiTest() {
         override fun openInZeta() = Unit
     }
 
-    /** 胶囊的控制回调都不做事。 */
     private object NoCapsuleControls : CapsuleControls {
         override fun toggle() = Unit
 

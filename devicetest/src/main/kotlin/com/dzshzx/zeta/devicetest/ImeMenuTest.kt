@@ -48,7 +48,6 @@ class ImeMenuTest {
         waitUntil("附件菜单弹出来", 10_000) { Device.ui.hasObject(menuItem()) }
         assertTrue("点 + 号后键盘收起了", Keyboard.shown())
 
-        // 收尾：返回键先收菜单、再收键盘
         waitUntil("菜单和键盘都收起", 10_000, pollMs = 0) {
             Device.back()
             within("按返回键后菜单和键盘都收起", 2_000) {

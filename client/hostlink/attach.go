@@ -44,15 +44,14 @@ func NormalizePath(raw, home string) (string, bool) {
 	return "/" + strings.Join(segments, "/"), true
 }
 
-// PathKind 是主机上一个路径是什么。
 type PathKind int
 
 const (
-	PathUnknown PathKind = iota // 查不成
+	PathUnknown PathKind = iota
 	PathFile
 	PathFolder
 	PathMissing
-	PathDenied // 那边的用户读不了
+	PathDenied
 )
 
 // pathScript 同 app/.../core/AttachedPaths.kt 的 PathCheck.Script：$1 是对话的托管标识（远程主机上不看进程的挂载，给空的），之后每个路径输出一行
@@ -107,7 +106,6 @@ func ParsePathKinds(stdout string) []PathKind {
 	return kinds
 }
 
-// pathCheckTimeout 是查一个路径最多等多久。
 const pathCheckTimeout = 20 * time.Second
 
 // CheckPath 以那边用户的身份查 path（绝对路径）。连不上、超时时返回错误。阻塞。

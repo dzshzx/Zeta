@@ -14,7 +14,6 @@ import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.coroutines.flow.StateFlow
 
-/** 手机上按住说话的识别：系统自带的识别服务（[SpeechInput]），开始前先看麦克风权限，没有就用 [askPermission] 去要。 */
 internal class SpeechTalk(
     private val speech: SpeechInput,
     private val context: Context,
@@ -40,7 +39,6 @@ internal class SpeechTalk(
     override fun cancel() = speech.cancel()
 }
 
-/** 手机上有能用的识别服务时给一个 [SpeechTalk]，没有时为 null。 */
 @Composable
 internal fun rememberSpeechTalk(): TalkInput? {
     val context = LocalContext.current

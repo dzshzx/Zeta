@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// testKey 是测试用的假密钥：它不能出现在列表、出错和设置文件里。
 const testKey = "sk-test-relay-key-0001"
 
 func (h *testHost) read(rel string) string {
@@ -37,7 +36,6 @@ func (h *testHost) exists(rel string) bool {
 	return err == nil
 }
 
-// listJSON 是 accounts.list 的结果整份写成 JSON：密钥不能在里面。
 func listJSON(t *testing.T, host *Host) (State, string) {
 	t.Helper()
 	st, err := host.List(ctx(t))
@@ -63,7 +61,6 @@ func relayNamed(st State, name string) (Relay, bool) {
 	return Relay{}, false
 }
 
-// 添加的中转写成固定格式、密钥文件 0600；列出来只有有没有密钥；换过去以后起 claude 要带的设置文件指着它，换回账号就没有。
 func TestRelayAddListSwitch(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -118,7 +115,6 @@ func TestRelayAddListSwitch(t *testing.T) {
 	}
 }
 
-// 在中转上登录新号（同添加账号的流程：中转上没有在用的号，不用存档），记下以后切换记录换成新号，起 claude 不再带中转的设置。
 func TestLoginFromRelay(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -146,7 +142,6 @@ func TestLoginFromRelay(t *testing.T) {
 	}
 }
 
-// 名字、地址、密钥的核对，重名，改不在的中转；出错里都没有密钥。
 func TestRelayValidation(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -172,7 +167,6 @@ func TestRelayValidation(t *testing.T) {
 		{RelayInput{Name: "gw", BaseURL: "https://x", Key: testKey, Create: true}, "errRelayNameTaken"},
 		{RelayInput{Name: "claude-b", BaseURL: "https://x", Key: testKey}, "errRelayMissing"},
 	}
-	// 已记过的账号名也不能拿来当中转名
 	twoAccounts(t, h, host)
 	cases = append(cases,
 		struct {
@@ -201,7 +195,6 @@ func TestRelayValidation(t *testing.T) {
 	listJSON(t, host)
 }
 
-// 修改：密钥留空不动密钥文件，填了就换掉；只改地址。
 func TestRelayEdit(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -226,7 +219,6 @@ func TestRelayEdit(t *testing.T) {
 	}
 }
 
-// 用户自己放的目标：cat 家目录里的文件的照那个文件改密钥、别的设置原样留着；别的写法只读；密钥写在 env 里的也只读。
 func TestExternalRelays(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -285,7 +277,6 @@ func TestExternalRelays(t *testing.T) {
 	}
 }
 
-// 删除：设置文件和 Zeta 给它写的密钥文件一起删；别的中转也读同一个密钥文件时留着它。
 func TestRemoveRelay(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -347,7 +338,6 @@ func TestRelayModel(t *testing.T) {
 	}
 }
 
-// settings.json 里自己配了 env.ANTHROPIC_BASE_URL（不全是空白的字符串）时起 claude 不带中转的设置，同终端里的规矩。
 func TestSettingsYieldsToOwnBaseURL(t *testing.T) {
 	h := newHost(t)
 	host := h.host()

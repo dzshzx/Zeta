@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// longChat 推来一段翻不完一屏的对话（20 轮），等跟到底部的动画走完。
 func (f *chatFixture) longChat() {
 	var rows []string
 	for i := range 20 {
@@ -29,7 +28,6 @@ func (f *chatFixture) longChat() {
 	f.tt.Advance(2 * time.Second)
 }
 
-// 往上翻看历史时输入栏上方出「回到底部」，点了回到最新一条、接着跟随新内容；在底部时没有它。
 func TestBackToBottom(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -77,7 +75,6 @@ func TestBackToBottom(t *testing.T) {
 	}
 }
 
-// 一轮里 15 秒没有新动静时等待行后面写「已等待 N 秒」，每秒走；核心推来新的最近活动时刻就重新算，等你回应时、答完了不写。
 func TestIdleHint(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -89,14 +86,11 @@ func TestIdleHint(t *testing.T) {
 	f.see(t, "等待模型响应 · 已等待 15 秒")
 	f.tt.Advance(5 * time.Second)
 	f.see(t, "等待模型响应 · 已等待 20 秒")
-	// 有了新输出：重新算
 	f.push(`"last_activity":21000`)
 	f.notSee(t, "已等待")
-	// 核心的一句后面照样写
 	f.push(`"status":"正在压缩上下文"`)
 	f.tt.Advance(16 * time.Second)
 	f.see(t, "正在压缩上下文 · 已等待 16 秒")
-	// 等你回应时不写；答完以后从那时重新算
 	f.push(`"status":"","prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":"ls"},"notice":""}]`)
 	f.tt.Advance(30 * time.Second)
 	f.notSee(t, "已等待")
@@ -104,7 +98,6 @@ func TestIdleHint(t *testing.T) {
 	f.notSee(t, "已等待")
 	f.tt.Advance(15 * time.Second)
 	f.see(t, "等待模型响应 · 已等待 15 秒")
-	// 答完了不写，下一轮从头算
 	f.push(`"busy":false`)
 	f.notSee(t, "已等待", "等待模型响应")
 	f.push(`"busy":true`)
@@ -112,7 +105,6 @@ func TestIdleHint(t *testing.T) {
 	f.notSee(t, "已等待")
 }
 
-// 后台子代理要的确认写明是哪个子代理（核心按发起它的 Agent 调用填的说明）；没有说明时写「后台子代理」，主对话的不写。
 func TestSubagentPermissionNamesTheAgent(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -129,7 +121,6 @@ func TestSubagentPermissionNamesTheAgent(t *testing.T) {
 	f.notSee(t, "来自子代理")
 }
 
-// 用量弹出框的上下文一节：进度条随程度变色（同输入栏的圆环），说明按程度写，带自动压缩点占窗口的比例、压缩次数和「模型 · 思考强度」。
 func TestUsageContextSection(t *testing.T) {
 	for _, c := range []struct {
 		name, usage string
@@ -188,8 +179,6 @@ func TestUsageBarFollowsLevel(t *testing.T) {
 	}
 }
 
-// 流尾运行状态行展示具体占用原因与秒表，排队条呼应等待对象；
-// 屏内工作组可见时抑制流尾重复播报；进入后台代理等待态时，流尾状态行与右侧会话详情轨协同展示且提供看板直达入口。
 func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -199,7 +188,6 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 		`{"kind":"tool","id":"t1","name":"read_file","icon":"file","title":"读取 AGENTS.md","status":"success"},`+
 		`{"kind":"tool","id":"t2","name":"run_command","icon":"terminal","title":"跑单测","status":"running","started_at":%d}`+
 		`]}]`, started))
-	// 工作组就在视口内：消息流本身显示运行步骤与秒表，排队条保留 QueueNote，流尾不重复播报「正在执行第 2 步」与「定位」。
 	f.see(t, "正在处理第 2 步 · 跑单测", "6 秒", "· 等待当前命令完成后发送")
 	f.notSee(t, "正在执行第 2 步 · 跑单测", "定位")
 
@@ -222,7 +210,6 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	}
 }
 
-// 覆盖首帧无闪烁及各类忙碌场景的流尾状态去重、离屏定位、详情轨联动与防漏报行为。
 func TestChatStatusDeduplicationScenarios(t *testing.T) {
 	// 1. TurnPrompt 且下方已弹出 promptCard：抑制重复「等待确认」流尾状态行。
 	t.Run("prompt_dedup", func(t *testing.T) {
@@ -247,7 +234,6 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 			`{"kind":"tool","id":"t2","name":"Bash","icon":"terminal","title":"运行集成测试","status":"running","started_at":%d}]}`, started))
 		f.push(`"busy":true`)
 		f.pushItems(`[` + strings.Join(rows, ",") + `]`)
-		// 首帧与跟底后都不重复显示流尾运行状态行
 		f.notSee(t, "正在执行第 2 步 · 运行集成测试", "定位")
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
@@ -306,7 +292,6 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.click(t, "定位")
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
-		// 定位后工作组触发行回到视口内，流尾状态行自动去重隐藏，并露出回到底部按钮。
 		f.see(t, "正在处理第 7 步 · Inspect formulas in salary template", "回到底部")
 		f.notSee(t, "正在执行第 7 步 · Inspect formulas in salary template", "定位")
 	})

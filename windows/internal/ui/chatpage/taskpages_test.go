@@ -20,7 +20,6 @@ var twoTasks = `"process":true,"tasks":[
 
 func ms(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
 
-// pushOutput 推一份后台任务 task 的输出（conv.task_output，字段同 tasks.Output）。
 func (f *chatFixture) pushOutput(task, fields string) {
 	f.link().Push(`{"type":"conv.task_output","conv":"w1","task":"` + task + `",` + fields + `}`)
 	f.tt.Frame()
@@ -31,7 +30,6 @@ func TestBackgroundTasksPage(t *testing.T) {
 	f.newChat(t)
 	f.notSee(t, "1 运行中", "后台运行")
 	f.push(twoTasks)
-	// 顶栏胶囊与右侧详情轨只展示在跑的任务（结束了的子代理不算），不把已完成任务推上详情轨运行列表。
 	f.see(t, "后台 1", "后台运行", "1 运行中", "监听构建日志", "查看后台任务")
 	f.notSee(t, "查找读配置的地方")
 	f.click(t, "查看后台任务")
@@ -40,7 +38,6 @@ func TestBackgroundTasksPage(t *testing.T) {
 		t.Fatalf("列表页就读了输出：%v", got)
 	}
 
-	// 后台命令：命令、输出（进页面开始看着，核心推来）、停止要先确认
 	f.click(t, "监听构建日志")
 	f.see(t, "后台命令", "运行中", "已运行", "2 分 05 秒", "tail -f build.log", "正在读取…")
 	if got := f.sent("conv.task_output"); len(got) != 1 || got[0] != `{"conv":"w1","task":"b1","watch":true}` {
@@ -72,7 +69,6 @@ func TestBackgroundTasksPage(t *testing.T) {
 	}
 	f.push(strings.Replace(twoTasks, `"state":"running"`, `"state":"running","stopping":true`, 1))
 	f.see(t, "正在停止…", "正在停止")
-	// 停下了：状态是已停止，最后一次输出由核心推来
 	f.push(strings.Replace(twoTasks, `"state":"running","running":true`, `"state":"stopped","ended_at":`+ms(now.Add(-5*time.Second))+`,"running":false`, 1))
 	f.see(t, "已停止", "用时", "2 分 00 秒")
 	f.notSee(t, "停止这个任务")
@@ -80,7 +76,6 @@ func TestBackgroundTasksPage(t *testing.T) {
 		t.Fatalf("结束后另发了请求：%v", got)
 	}
 
-	// 离开页面：不再看着
 	f.click(t, "返回")
 	if got := f.sent("conv.task_output"); len(got) != 1 || got[0] != `{"conv":"w1","task":"b1","watch":false}` {
 		t.Fatalf("离开后：%v", got)
@@ -102,7 +97,6 @@ func TestBackgroundTasksPage(t *testing.T) {
 	if got := f.sent("conv.task_output"); got != nil {
 		t.Fatalf("子代理也看输出：%v", got)
 	}
-	// 「所属对话」回到聊天
 	f.click(t, "所属对话")
 	f.notSee(t, "子代理类型 Explore")
 	f.see(t, "消息") // 回到了聊天；没有在跑的任务，状态行不显示
@@ -164,8 +158,6 @@ func TestTaskLabels(t *testing.T) {
 	}
 }
 
-// 叠着的几页看着同一样东西（同一个子代理、同一个任务的输出）时，退掉上面那页还接着看，最下面那页也退了才不看；
-// 不看输出的页（任务列表、子代理的任务详情）退了什么也不发。
 func TestBackUnwatchesWhenNoPageBelowWatches(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

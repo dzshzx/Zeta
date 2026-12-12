@@ -16,7 +16,6 @@ import (
 // StartWait 是拨号、必要时启动核心、读取问候共用的总时限。
 const StartWait = 5 * time.Second
 
-// maxLog：日志超过这么大时，下次拉起核心前清空（核心起不来、反复拉起时不至于一直长）。
 const maxLog = 1 << 20
 
 // DialExisting 连上已在运行的 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。
@@ -68,7 +67,6 @@ func ConnectBefore(p Paths, exe string, deadline time.Time) (net.Conn, Info, err
 	return dialBefore(p, deadline)
 }
 
-// greeted 读掉核心连上时发的 core_hello。一个字节一个字节地读到换行，不多读：之后的行由调用方自己读。
 func greeted(c net.Conn, deadline time.Time) (net.Conn, Info, error) {
 	_ = c.SetReadDeadline(deadline)
 	var line []byte

@@ -18,7 +18,6 @@ import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 缩略图的圆角：和输入栏里的文件标签同一档。 */
 private val ThumbnailCorner = ZetaCorner.Nested
 
 /**

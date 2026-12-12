@@ -6,7 +6,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 屏幕工具这一步做了什么：聊天（没有现场）和胶囊（有现场）用同一个函数，胶囊能说得更具体。 */
 class PhoneToolTitlesTest {
     private fun title(
         name: String,
@@ -114,7 +113,6 @@ class PhoneToolTitlesTest {
         )
     }
 
-    /** 分叉过的按键说法统一成一套：说做了什么，不说按的是哪个键（「主屏」在 Zeta 里指主显示屏）。 */
     @Test
     fun keysSayWhatHappens() {
         val keys =
@@ -150,7 +148,6 @@ class PhoneToolTitlesTest {
     @Test
     fun capsuleNamesTheControlAndTheApp() {
         assertEquals("点按「搜索」", title("tap", onCalculator) { put("node", 3) })
-        // 编号对不上字的控件：说在后台操作哪个应用
         assertEquals("在后台操作计算器", title("tap", onCalculator) { put("node", 9) })
         assertEquals(
             "在后台操作计算器",
@@ -167,7 +164,6 @@ class PhoneToolTitlesTest {
             },
         )
         assertEquals("将计算器移至主屏", title("show_to_user", onCalculator))
-        // 主屏上没有“在后台操作”这一说
         val main = CallScene(onAgentDisplay = false, agentDisplayApp = "计算器") { null }
         assertEquals("点按控件 9", title("tap", main) { put("node", 9) })
         assertEquals("将计算器移至主屏", title("show_to_user", main))

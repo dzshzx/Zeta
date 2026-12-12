@@ -28,7 +28,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** 内存草稿服务端：挂在 [InMemoryHubTransport] 上，让聊天页草稿单元测试穿过真实 `HubComposerOps` 与 `@Serializable` 编解码路径。 */
 internal class InMemoryDraftServer {
     val records = ConcurrentHashMap<String, DraftRecord>()
     val images = ConcurrentHashMap<String, String>()
@@ -104,7 +103,6 @@ internal class InMemoryDraftServer {
     }
 }
 
-/** 构造一条完整前台对话 `ChatWire` JSON，并经 [InMemoryHubTransport.pushConversationsDelta] 推送。 */
 internal fun InMemoryHubTransport.pushChat(
     convId: String,
     full: Boolean = true,
@@ -125,7 +123,6 @@ internal fun InMemoryHubTransport.pushChat(
     pushConversationsDelta(listOf(chat), foregroundConvId = convId, full = full)
 }
 
-/** 把原始条目数组 JSON 包装成 `ChatWire.items` 的整份替换变更列表。 */
 internal fun fullItemsChange(itemsJson: String): JsonArray = buildJsonArray {
     add(
         buildJsonObject {
@@ -135,7 +132,6 @@ internal fun fullItemsChange(itemsJson: String): JsonArray = buildJsonArray {
     )
 }
 
-/** 每轮一条提问、一段几行的回答。 */
 internal fun chatTurns(prefix: String, range: IntRange): List<ChatItem> = range.flatMap { t ->
     listOf(
         UserItem("$prefix-u$t", "第 $t 轮的提问", uuid = "u$t"),

@@ -45,7 +45,6 @@ func TestLocalTimeZoneEnvPriorityAndFormats(t *testing.T) {
 func TestLocalTimeZoneFromTimeLocalAndFallback(t *testing.T) {
 	saveAndRestoreLocalTimeZone(t)
 
-	// TZ 为空时优先使用 time.Local.String() 提供的具名 IANA 或 POSIX 时区。
 	namedCases := []struct {
 		name string
 		loc  func(t *testing.T) *time.Location
@@ -97,7 +96,6 @@ func TestLocalTimeZoneFromTimeLocalAndFallback(t *testing.T) {
 		})
 	}
 
-	// TZ 为空且 time.Local 名为 "Local" 或空串时：取系统时区的 IANA 名字（systemZoneName），拿不到才回退 posixZone。
 	for _, anon := range []*time.Location{
 		time.FixedZone("Local", 8*3600),
 		time.FixedZone("", 5*3600+2700),
@@ -125,7 +123,6 @@ func assertAnonymousFallback(t *testing.T, anon *time.Location) {
 	}
 }
 
-// 换掉 systemZoneName，在各平台上都走到两条分支：系统给了名字就原样交出，没给才退回 posixZone。
 func TestLocalTimeZoneSystemZoneOrPosix(t *testing.T) {
 	saveAndRestoreLocalTimeZone(t)
 	orig := systemZoneName
@@ -232,7 +229,6 @@ func TestPosixZoneOffsetsAndLocations(t *testing.T) {
 		})
 	}
 
-	// 非法或空时区输入加载失败后的回退固定偏移仍可安全生成合法 POSIX 格式。
 	for _, invalid := range []string{"", "Invalid/Zone_Name", "Bad/TZ/Format"} {
 		loc, err := time.LoadLocation(invalid)
 		if invalid != "" && err == nil {

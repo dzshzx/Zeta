@@ -28,12 +28,10 @@ class BackgroundStartTest {
             OpenRoute.PendingIntentThenRoot,
             OpenRoute.choose(foreground = false, backgroundStartAllowed = null, root = true),
         )
-        // Zeta 本来就在前台：系统不拦
         assertEquals(
             OpenRoute.PendingIntent,
             OpenRoute.choose(foreground = true, backgroundStartAllowed = false, root = true),
         )
-        // 没有 root：只能试 PendingIntent
         assertEquals(
             OpenRoute.PendingIntent,
             OpenRoute.choose(foreground = false, backgroundStartAllowed = false, root = false),

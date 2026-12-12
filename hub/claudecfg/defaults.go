@@ -71,7 +71,6 @@ type DeviceDefaults struct {
 	Effort   EffortConfig     `json:"effort"`
 }
 
-// ReadLocal 读取设备 dev 的本地偏好快照。
 func ReadLocal(dev Device, cwd string) LocalSettings {
 	return LocalSettings{
 		AutoCompact:       dev.AutoCompact(),

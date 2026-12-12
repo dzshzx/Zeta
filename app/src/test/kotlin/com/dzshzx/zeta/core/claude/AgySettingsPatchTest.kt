@@ -18,7 +18,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Antigravity 高级设置整页结构化草稿的序列化，以及连同打开时读到的设置经 `"core"` 透传的单元测试。 */
 class AgySettingsPatchTest {
     @Test
     fun saveDraftSerializesStructuredFieldsAndNormalizesWorkspaces() {
@@ -180,7 +179,6 @@ class AgySettingsPatchTest {
                 sentDraft["trustedWorkspaces"]?.jsonArray?.map { it.jsonPrimitive.content },
             )
             assertFalse("toolPermission" in sentDraft)
-            // 打开时读到的设置原样作为 base 发出，字段名与 Go `AgySettings` 的 json tag 一致，核心据此只写改过的字段
             assertEquals(
                 Json.parseToJsonElement(
                     """{"enableTerminalSandbox":false,"allowNonWorkspaceAccess":false,""" +

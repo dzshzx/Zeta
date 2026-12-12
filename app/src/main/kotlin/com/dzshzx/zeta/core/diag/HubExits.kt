@@ -288,7 +288,6 @@ class HubExitLog(file: File? = null) {
         mutate(System.currentTimeMillis()) { it.copy(failures = 0) }
     }
 
-    /** 在锁内按 [change] 改记录、补上开始计数的时刻（还没有时取 [at]）并存盘，再通知诊断页。返回改后的记录。 */
     private inline fun mutate(at: Long, change: (HubExitState) -> HubExitState): HubExitState {
         val next =
             synchronized(lock) {

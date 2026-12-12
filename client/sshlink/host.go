@@ -24,7 +24,7 @@ type Host struct {
 	ID         string // r- 开头的编号
 	CustomName string // 用户起的名字，没起是空
 	Target     string // 用户@主机[:端口]，或这台电脑 ~/.ssh/config 里的别名
-	Home       string // 连上时查到的家目录
+	Home       string
 	DefaultCwd string // 在它上面开新对话的默认工作目录
 	Via        string // ViaDirect 或 ViaDebian
 	HostKey    string // 加设备时记下的主机公钥（SSH 线上格式的 base64），以后只认它
@@ -97,7 +97,6 @@ func DecodeHosts(text string) []Host {
 	return hosts
 }
 
-// host 核对一项，合规矩的换成 Host。
 func (item hostJSON) host() (Host, bool) {
 	via := ViaDebian
 	if item.Via == ViaDirect {

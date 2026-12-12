@@ -9,7 +9,6 @@ import (
 func TestSubagentWatchAndPushes(t *testing.T) {
 	link, client, conv, notified := opened(t)
 	ctx := context.Background()
-	// 没看着的子代理的推送不要
 	*notified = 0
 	client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_1","full":true,"items":[{"kind":"answer","id":"x"}]}`))
 	if _, ok := conv.Subagent("toolu_1"); ok || *notified != 0 {
@@ -36,7 +35,6 @@ func TestSubagentWatchAndPushes(t *testing.T) {
 		t.Fatalf("整份：%+v", s)
 	}
 	first := s.Items
-	// 增量：换掉最后一项，再加一项；拿到的旧切片不变
 	client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_1","at":1,"remove":1,
 		"items":[{"kind":"answer","id":"a2"},{"kind":"answer","id":"b"}],"meta":null,"prompt":"找出所有读配置的地方",
 		"tool_uses":4,"running":false,"loaded":true,"outcome":"completed","file":"/h/a.jsonl","skipped":2}`))
@@ -48,7 +46,6 @@ func TestSubagentWatchAndPushes(t *testing.T) {
 		t.Fatalf("先前拿到的条目被改了：%s", ids(t, first))
 	}
 
-	// 对不上的增量：再看一次，核心从整份推起
 	again := make(chan struct{})
 	link.onCall = func(method string, _ map[string]any) {
 		if method == "conv.subagent" {
@@ -66,7 +63,6 @@ func TestSubagentWatchAndPushes(t *testing.T) {
 		t.Fatalf("对不上以后：%+v", got)
 	}
 
-	// 断线重连：重新打开后接着看
 	client.Disconnected()
 	if err := client.Reconnected(ctx); err != nil {
 		t.Fatal(err)
@@ -75,7 +71,6 @@ func TestSubagentWatchAndPushes(t *testing.T) {
 		t.Fatalf("重连：%+v", got)
 	}
 
-	// 不看了：不再收它的推送
 	if err := conv.Watch(ctx, SubagentTarget("toolu_1"), false); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +82,6 @@ func TestSubagentWatchAndPushes(t *testing.T) {
 	}
 }
 
-// ChangesSince 交出从某一版起的条目变化，依次套上就是现在的条目；整份推来时从整份记起，差得太多时说没记着。
 func TestSubagentChangesSince(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	if err := conv.Watch(context.Background(), SubagentTarget("toolu_1"), true); err != nil {
@@ -110,7 +104,6 @@ func TestSubagentChangesSince(t *testing.T) {
 	if got, ok := s.ChangesSince(0); !ok || len(got) != 3 || !got[0].Full {
 		t.Fatalf("从头：%+v %v", got, ok)
 	}
-	// 整份推来以后，之前的版本都要整份换
 	push(`"full":true,"items":[{"kind":"answer","id":"z"}]`)
 	s, _ = conv.Subagent("toolu_1")
 	if _, ok := s.ChangesSince(2); ok {
@@ -119,7 +112,6 @@ func TestSubagentChangesSince(t *testing.T) {
 	if got, ok := s.ChangesSince(3); !ok || len(got) != 1 || !got[0].Full {
 		t.Fatalf("上一版：%+v %v", got, ok)
 	}
-	// 只记最近 keptChanges 次
 	for range keptChanges + 1 {
 		push(`"at":0,"remove":1,"items":[{"kind":"answer","id":"z"}]`)
 	}
@@ -132,7 +124,6 @@ func TestSubagentChangesSince(t *testing.T) {
 	}
 }
 
-// 核心的第一份还没推到时，说明、类型和交给它的任务用后台任务清单里的垫上；推来了以核心的为准，空着的几项照旧垫。
 func TestSubagentFilledFromItsTask(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","tasks":[
@@ -152,12 +143,10 @@ func TestSubagentFilledFromItsTask(t *testing.T) {
 	if s.Meta.Description != "核心给的说明" || s.Meta.AgentType != "Explore" || s.Meta.Model != "claude-haiku" || s.Prompt != "核心给的任务" {
 		t.Fatalf("推来以后：%+v %+v", s, s.Meta)
 	}
-	// 垫的是另起的一份，记着的那份没被改
 	client.Handle(line(`{"type":"conv.state","conv":"w1","tasks":[]}`))
 	if s, _ = conv.Subagent("toolu_1"); s.Meta.AgentType != "" {
 		t.Fatalf("垫上的写进了记着的那份：%+v", s.Meta)
 	}
-	// 不在清单里的照旧是零值
 	if err := conv.Watch(context.Background(), SubagentTarget("toolu_2"), true); err != nil {
 		t.Fatal(err)
 	}
@@ -166,11 +155,9 @@ func TestSubagentFilledFromItsTask(t *testing.T) {
 	}
 }
 
-// Subagent.Error 解析核心下发的 error，缺失时依次用后台任务（error 或 failed 时的 summary）、执行树节点 failure（未推来或 failed 时）和协同工作板成员 failure 垫底。
 func TestSubagentErrorParseAndFallbacks(t *testing.T) {
 	ctx := context.Background()
 
-	// 1. 后台任务垫底：优先 t.Error，否则 failed 时取 t.Summary；非 failed 不取 t.Summary；核心推来 error 后以核心的为准。
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","tasks":[
 		{"id":"a1","type":"local_agent","kind":"agent","description":"t1","tool_use_id":"tu_err","started_at":1,"state":"failed","error":"任务出错","summary":"摘要"},
@@ -196,7 +183,6 @@ func TestSubagentErrorParseAndFallbacks(t *testing.T) {
 		t.Fatalf("核心下发 error 后应覆盖垫底：%q", s.Error)
 	}
 
-	// 2. 执行树节点 failure 垫底：仅在 state 为空或 failed 时生效；已完成节点不垫底。
 	if err := conv.Watch(ctx, AgentTreeTarget(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +207,6 @@ func TestSubagentErrorParseAndFallbacks(t *testing.T) {
 		t.Fatalf("node_done completed 状态不应垫底：%q", s.Error)
 	}
 
-	// 3. 协同工作板成员 failure 垫底。
 	if err := conv.Watch(ctx, SwarmTarget(), true); err != nil {
 		t.Fatal(err)
 	}

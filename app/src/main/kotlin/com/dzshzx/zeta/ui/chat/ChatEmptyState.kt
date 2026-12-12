@@ -45,7 +45,6 @@ internal fun EmptyState(
     contentPadding: PaddingValues,
 ) {
     val colors = MiuixTheme.colorScheme
-    // 键盘弹出后地方不够时内容照原样排、能上下滚，不让 Column 把下面的登录提示压扁；地方够时在上下留白之间居中
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier =
@@ -104,7 +103,6 @@ internal fun EmptyState(
                     tint = colors.onSurfaceVariantSummary,
                 )
             }
-            // 还没登录时发什么都只会报错，先把人领去登录
             if (needsLogin) {
                 Spacer(Modifier.height(18.dp))
                 Text(

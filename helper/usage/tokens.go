@@ -133,7 +133,6 @@ type apiUsage struct {
 	Speed string `json:"speed"`
 }
 
-// tokens 是 usage 里的四项；usage 没有、或四项都没有时 ok 为 false。
 func (u *apiUsage) tokens() (t Tokens, ok bool) {
 	if u == nil {
 		return Tokens{}, false
@@ -154,7 +153,6 @@ type modelUsage struct {
 	ContextWindow            *int64 `json:"contextWindow"`
 }
 
-// sumModels 是 modelUsage 各模型加在一起（这个进程启动以来的累计）；一个模型都没有时 ok 为 false。
 func sumModels(models map[string]modelUsage) (t Tokens, ok bool) {
 	if len(models) == 0 {
 		return Tokens{}, false
@@ -174,7 +172,6 @@ func orZero(v *int64) int64 {
 
 func ptr[T any](v T) *T { return &v }
 
-// decode 解出 data 里认得的字段。某个字段的类型对不上时当它没有，别的字段照常解出；data 不是 JSON 时返回 false。
 func decode(data []byte, v any) bool {
 	err := json.Unmarshal(data, v)
 	var typeErr *json.UnmarshalTypeError

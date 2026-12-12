@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// draftOf 是照 base 原样填的整页草稿，同各端设置页打开时的初值。
 func draftOf(base AgySettings) AgySettingsDraft {
 	o := base.Orchestrator
 	return AgySettingsDraft{
@@ -102,7 +101,6 @@ func TestAgySettingsDraftPatchRules(t *testing.T) {
 		})
 	}
 
-	// 原来没有密码时，ClearPassword 不发。
 	noPass := base
 	noPass.SandboxProxy.HasPassword = false
 	d := draftOf(noPass)
@@ -112,7 +110,6 @@ func TestAgySettingsDraftPatchRules(t *testing.T) {
 	}
 }
 
-// 没有改动时不写 settings.json（不改格式、不碰修改时间）。
 func TestSaveAgySettingsFromWithoutChangesLeavesFile(t *testing.T) {
 	home := t.TempDir()
 	path := agySettingsPath(home)

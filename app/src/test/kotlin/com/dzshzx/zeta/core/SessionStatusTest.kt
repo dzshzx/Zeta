@@ -17,7 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 会话列表里各会话的状态：忙闲与新回答标记均由中枢推送；未读和闲置不算进行中，不阻塞删除。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -36,7 +35,6 @@ class SessionStatusTest {
         return sessionList to conversations
     }
 
-    /** 中枢推来本机各会话的忙闲。 */
     private fun SessionList.push(activities: Map<String, SessionActivity>) =
         applyHubPatch(
             HubSessionPatch(full = true, sessionActivities = mapOf("local" to activities)),
@@ -104,7 +102,6 @@ class SessionStatusTest {
 
     @Test
     fun onlyHubActivityCounts() {
-        // 忙闲只看中枢推送：本地对话状态不单独生成会话角标
         val (sessionList, conversations) = pair()
         val chat = parked(conversations, "s-both")
         chat.core { it.copy(busy = true) }

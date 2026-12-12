@@ -66,16 +66,12 @@ internal object ChatImages {
 
     private fun appName(kind: String) = if (kind == WECHAT) "微信" else "QQ"
 
-    /** 「微信图片」「QQ 图片」 */
     private fun imageName(kind: String) = sourceOf(kind).label
 
-    /** 句子中间嵌进名字：英文开头、结尾的那一侧留空格（「的 QQ 图片」「QQ 的」），中文的照写。 */
     private fun inline(name: String) =
         (if (name.first().code < 128) " " else "") +
             name +
             (if (name.last().code < 128) " " else "")
-
-    // ---- 列目录 ----
 
     /**
      * 列文件：每行「修改时间（秒，带小数） 大小 路径」，新的在前，最多 $5 行；$3、$4 是时间窗口（秒，可空），$6 接在根目录后面 （回查时是子目录）。根目录一个都不在时打出
@@ -151,7 +147,6 @@ internal object ChatImages {
         }
     }
 
-    /** 列出缓存里的文件（新的在前，最多 [max] 个）；缓存目录不在时返回 null。[sub] 给了时只整个扫那个子目录。 */
     private fun list(
         kind: String,
         start: Long?,
@@ -165,7 +160,6 @@ internal object ChatImages {
         return lines?.mapNotNull { (time, size, path) -> file(kind, path, time, size) }
     }
 
-    /** 以 root 跑一次 [listScript]。 */
     private fun pass(
         kind: String,
         start: Long?,
@@ -212,8 +206,6 @@ internal object ChatImages {
         val size = parts[1].toLongOrNull() ?: return null
         return Triple(time, size, parts[2])
     }
-
-    // ---- 认文件、归组、编号 ----
 
     private val WECHAT_NAME = Regex("(th_)?([0-9a-f]{32})(hd)?(\\.(?:jpg|jpeg|png|gif|webp))?")
     private val QQ_PATH =
@@ -290,7 +282,6 @@ internal object ChatImages {
 
     fun qqDir(id: Long): String = "%03x".format(id and 0xfff)
 
-    /** 按编号找回一张图：只列它所在的那个子目录。 */
     private fun find(kind: String, id: Long): ChatImage? {
         if (id <= 0 || id >= (1L shl 52)) return null
         val sub =
@@ -299,8 +290,6 @@ internal object ChatImages {
         val files = list(kind, null, null, 500, sub) ?: return null
         return group(kind, files).firstOrNull { it.id == id }
     }
-
-    // ---- 查询 ----
 
     fun search(request: SearchRequest, zone: ZoneId, now: Long): String {
         val kind =
@@ -366,8 +355,6 @@ internal object ChatImages {
         }
         append("用 view_media 加 kind: ").append(kind).append(" 看图")
     }
-
-    // ---- 看图 ----
 
     fun viewTitle(kind: String?): String? =
         when (kind) {
@@ -448,7 +435,6 @@ internal object ChatImages {
     fun sniff(bytes: ByteArray): String? =
         imageMediaType(bytes)?.removePrefix("image/") ?: if (Wxgf.isWxgf(bytes)) "wxgf" else null
 
-    /** 文件内容缩到最长边不超过 [edge] 的 JPEG。wxgf 先转成 JPEG；透明的地方垫白底；动图取第一帧。 */
     private fun decode(bytes: ByteArray, edge: Int): Decoded {
         val format =
             sniff(bytes)

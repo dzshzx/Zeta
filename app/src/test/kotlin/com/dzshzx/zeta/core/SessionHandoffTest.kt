@@ -21,7 +21,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 交接：核心 conv.state 的 occupant、中枢下发的 handoff 卡片与 conv.handoff 的 result 怎么读， 以及「别处运行」卡片怎么跟着核心走。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -43,9 +42,7 @@ class SessionHandoffTest {
             Occupant("busy", handsOver = false),
             occupant("""{"status":"busy","waiting_for":null,"hands_over":false}"""),
         )
-        // 没有 status 的当作还占着、看不出忙闲
         assertEquals(Occupant(Occupant.UNKNOWN), occupant("""{"hands_over":true}"""))
-        // 是什么应用、在哪台设备上：可省，空串当没给
         assertEquals(
             Occupant("idle", app = "zeta-dev", device = "Xiaomi 17"),
             occupant(
@@ -58,7 +55,6 @@ class SessionHandoffTest {
                 """{"status":"idle","hands_over":true,"app":"terminal","device":"","local":true}""",
             ),
         )
-        // 占着的是哪种工具
         assertEquals(
             Occupant("busy", handsOver = false, app = "agy", harness = "agy"),
             occupant("""{"status":"busy","hands_over":false,"app":"agy","harness":"agy"}"""),
@@ -163,7 +159,6 @@ class SessionHandoffTest {
             assertEquals(Occupant(Occupant.IDLE), chat.occupant)
             assertEquals(idleCard, chat.handoffCard)
 
-            // 接管没成（那边没退）：说明原因，输入栏照旧不放开
             chat.handoff.handOver()
             transport.awaitCall("handover")
             transport.pushConversationsDelta(
@@ -190,7 +185,6 @@ class SessionHandoffTest {
             assertTrue(chat.handoff.problem.orEmpty().contains("没有退出"))
             assertTrue(chat.blockedByExternal)
 
-            // 核心查到那边换了样子：卡片照新的说，上次没接成的原因不再作数
             transport.pushConversationsDelta(
                 conversations =
                     listOf(
@@ -213,7 +207,6 @@ class SessionHandoffTest {
             assertNull(chat.handoff.problem)
             assertFalse(chat.handoffCard!!.enabled)
 
-            // 那边自己退出了：核心解开 blocked、清掉 occupant 与 handoff，客户端不发 handover
             transport.clearCalls()
             transport.pushConversationsDelta(
                 conversations =

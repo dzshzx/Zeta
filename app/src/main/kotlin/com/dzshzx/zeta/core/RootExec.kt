@@ -94,7 +94,6 @@ object RootExec {
         if (pid == null || !alive) return
         thread(isDaemon = true) {
             runCatching {
-                // 这条命令自己超时就算了，不再去杀它（否则会没完没了）
                 capture(
                     start(killTreeScript(pid), mergeStderr = false),
                     null,

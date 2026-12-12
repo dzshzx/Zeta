@@ -16,11 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// serveLikeLink 模拟 hostlink.Serve + helper/conv.Manager 的关键行为：
-// - 断线时 Call 阻塞等待下次 Connect（除非 ctx 取消），与真实 Serve.connection 一致；
-// - 同一条连接代次上重复 conv.open 同名对话返回冲突错误（模拟核心拒绝同名打开）；
-// - conv.close 释放该名字占位；
-// - 每次 Connect 切换到新连接代次并清空已打开名字表。
 type serveLikeLink struct {
 	mu      sync.Mutex
 	gen     int
@@ -31,7 +26,6 @@ type serveLikeLink struct {
 	closes  int
 	problem func(string)
 
-	// onOpen 可拦截 conv.open（返回 handled=true 时使用其返回的 err，不再走默认逻辑）。
 	onOpen func(ctx context.Context, gen int, conv string) (handled bool, err error)
 }
 
@@ -140,7 +134,6 @@ func (l *serveLikeLink) Close() error {
 	return nil
 }
 
-// serveLikeDevices 复用 hubtest.Devices，只把 OpenChat 换成 serveLikeLink。
 type serveLikeDevices struct {
 	*hubtest.Devices
 	mu   sync.Mutex
@@ -162,7 +155,6 @@ func (d *serveLikeDevices) currentLink() *serveLikeLink {
 	return d.link
 }
 
-// asyncHub 使用真实异步 goroutine 运行 h.run，通过串行队列跑 h.post，贴近 mobile.Core 的并发时序。
 type asyncHub struct {
 	t    *testing.T
 	hub  *Hub
@@ -189,13 +181,11 @@ func newAsyncHub(t *testing.T, p Ports) *asyncHub {
 	return a
 }
 
-// do 在主线程上跑 fn 并等它跑完，见 hubtest.Loop.Do。
 func (a *asyncHub) do(fn func()) {
 	a.t.Helper()
 	a.loop.Do(fn)
 }
 
-// waitFor 在主线程上反复看 cond，直到成立。
 func (a *asyncHub) waitFor(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
 	t.Helper()
 	waitUntil(t, timeout, desc, func() bool {
@@ -241,9 +231,6 @@ func openAsyncChat(t *testing.T) (*asyncHub, *serveLikeLink, string) {
 	return ah, dev.currentLink(), hostID
 }
 
-// 复现根因 A（并发 Reconnected 竞态）：
-// 第一次重连的 G1 读到 drops=1 后在发出 conv.open 前遇到第二次断连，
-// 第二次重连时 G1 被取消且不会与 G2 在新连接上并发发同名 conv.open，对话最终恢复 connected=true。
 func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 	ah, link, _ := openAsyncChat(t)
 
@@ -271,7 +258,6 @@ func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 		t.Fatal("first reconnect did not start")
 	}
 
-	// 第二次断连必须立刻取消尚未完成的 G1
 	link.drop("drop-2")
 	select {
 	case <-g1Canceled:
@@ -290,7 +276,6 @@ func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 		return ok
 	})
 
-	// 连续快速抖动多轮断连/重连后依然稳定恢复
 	for range 5 {
 		link.drop("flap")
 		link.connect()
@@ -306,9 +291,6 @@ func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 	})
 }
 
-// 复现根因 A（瞬态失败零重试）：
-// 重连后前两次 conv.open 返回瞬态错误，底层连接保持在线不再发 Problem("")，
-// 中枢必须自动退避重试，最终将对话恢复为 connected=true。
 func TestReconnectRetriesAfterTransientOpenFailure(t *testing.T) {
 	ah, link, _ := openAsyncChat(t)
 
@@ -338,8 +320,6 @@ func TestReconnectRetriesAfterTransientOpenFailure(t *testing.T) {
 	}
 }
 
-// 若前一次重连的 conv.open 已在核心占位但客户端超时（DeadlineExceeded），
-// 下一次重试前应先发 conv.close 释放同名占位，再 conv.open 成功接回。
 func TestReconnectRecoversFromDuplicateNameAfterTimeout(t *testing.T) {
 	ah, link, _ := openAsyncChat(t)
 
@@ -347,7 +327,6 @@ func TestReconnectRecoversFromDuplicateNameAfterTimeout(t *testing.T) {
 	link.mu.Lock()
 	link.onOpen = func(_ context.Context, gen int, conv string) (bool, error) {
 		if first.CompareAndSwap(false, true) {
-			// 核心已经把同名对话打开，但客户端侧超时没收到应答
 			link.mu.Lock()
 			if link.gen == gen {
 				link.opened[conv] = true
@@ -378,7 +357,6 @@ func TestReconnectRecoversFromDuplicateNameAfterTimeout(t *testing.T) {
 	}
 }
 
-// 正在重试重连期间若设备连接关闭（closeConn），重试循环必须立即退出，不再继续发请求。
 func TestReconnectRetryStopsWhenConnClosed(t *testing.T) {
 	ah, link, hostID := openAsyncChat(t)
 

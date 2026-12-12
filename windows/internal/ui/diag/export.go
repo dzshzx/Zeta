@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// exportGroup 是「导出诊断包」一行：打包时写正在打包，存好后写存到哪，没成时写原因。
 func (p *Page) exportGroup(c *ui.Context) {
 	widget.Group(c, "", locales.DiagExportNote(), func(l *widget.List) {
 		row := widget.Row{Title: locales.DiagExport(), Arrow: true}
@@ -28,7 +27,6 @@ func (p *Page) exportGroup(c *ui.Context) {
 	})
 }
 
-// export 在后台打包，再弹保存对话框存下。设备清单和环境信息在主线程上取。
 func (p *Page) export() {
 	if p.exporting {
 		return

@@ -11,7 +11,6 @@ internal constructor(
     val originalSource: String,
     val isComplete: Boolean,
     val document: MarkdownDocument,
-    /** 解析时用的行内样式：交给静态缓存时作键。 */
     internal val style: MarkdownInlineStyle,
 )
 
@@ -22,10 +21,6 @@ internal constructor(
  * [isComplete] 为 false 表示流式中途：解析的是在原文末尾补齐或藏起半截语法之后的文本，且不解析引用式链接。
  */
 class StreamingGfmParserSession {
-    /**
-     * 上一次解析的顶层块，按起始位置递增：第 k 块在 [previousSource] 里占 `[previousStarts[k], previousEnds[k])`。
-     * 只记区间、引用上一次的原文，比对时按区间直接比字符，不为每块另存一份原文片段。
-     */
     private var previousStarts = IntArrayList()
     private var previousEnds = IntArrayList()
     private var previousBlocks = ArrayList<MarkdownBlock>()
@@ -44,7 +39,6 @@ class StreamingGfmParserSession {
             } catch (_: RuntimeException) {
                 fallback(source)
             } catch (_: StackOverflowError) {
-                // 解析器逐层递归处理嵌套：极深的嵌套在解析里就可能压爆栈，同样退回原文
                 fallback(source)
             }
         return StreamingGfmSnapshot(source, isComplete, document, style)
@@ -73,7 +67,6 @@ class StreamingGfmParserSession {
         val starts = IntArrayList()
         val ends = IntArrayList()
         val blocks = ArrayList<MarkdownBlock>()
-        // 顶层节点按起始位置递增，和上一次的块并排往前走就能按起始位置配对
         var k = 0
         for (node in root.children) {
             val start = node.startOffset
@@ -96,7 +89,6 @@ class StreamingGfmParserSession {
         return MarkdownDocument(blocks)
     }
 
-    /** 上一次的第 [k] 块和这一次 `[start, end)` 起点相同、原文片段一字不差。 */
     private fun sameSlice(k: Int, source: String, start: Int, end: Int): Boolean =
         previousStarts[k] == start &&
             previousEnds[k] == end &&
@@ -114,7 +106,6 @@ class StreamingGfmParserSession {
         previousSource = source
     }
 
-    /** 解析器自身出错时不丢内容：整段原文当一个段落，下一次不复用这一次之前的块。 */
     private fun fallback(source: String): MarkdownDocument {
         remember(IntArrayList(), IntArrayList(), ArrayList(), "")
         return fallbackDocument(source)
@@ -129,7 +120,6 @@ class StreamingGfmParserSession {
     }
 }
 
-/** 解析一段已完成的内容并放进静态缓存。在后台线程调用。 */
 internal fun parseStaticDocument(content: String, style: MarkdownInlineStyle): MarkdownDocument {
     val document = StreamingGfmParserSession().parse(content, isComplete = true, style).document
     staticMarkdownDocumentCache.store(content, style, document)

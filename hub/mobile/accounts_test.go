@@ -14,14 +14,11 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// fakeAccounts 是设备上的 accounts.*、quota.*：两个账号 a（在用）、b，一个中转 r1；换过去的记在 current。
 type fakeAccounts struct {
-	mu      sync.Mutex
-	current string
-	calls   []hubtest.Call
-	// ended：在用的登录已经结束（账号带 loginEnded，额度答 loginEnded）。
-	ended bool
-	// logoutErr 不为空时 accounts.logout 答这个出错
+	mu        sync.Mutex
+	current   string
+	calls     []hubtest.Call
+	ended     bool
 	logoutErr error
 }
 
@@ -41,7 +38,7 @@ func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
 		return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1"}`), nil
 	case "accounts.relay_models":
 		return json.RawMessage(`{"models":[{"id":"m1"},{"id":"m2","displayName":"M2"}]}`), nil
-	case "quota.get", "quota.usage": // 没有进程可借时中枢请核心自己问（quota.usage），答的同存着的
+	case "quota.get", "quota.usage":
 		if f.current == "r1" {
 			return quotaAnswer("r1"), nil
 		}
@@ -95,7 +92,6 @@ func accountsCore(t *testing.T) (*Core, string, chan struct{}, *fakeAccounts) {
 	return c, id, changed, f
 }
 
-// 账号页：账号、额度；切换交给设备，换到中转后不显示订阅额度。
 func TestAccountsSwitch(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
@@ -133,11 +129,10 @@ func TestAccountsSwitch(t *testing.T) {
 	}
 }
 
-// 添加账号：拿到授权网址；码不完整时退回，完整的交给设备。
 func TestAccountsLogin(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})
-	until(t, c, changed, func() bool { // 起登录这件事做完（working 清掉）才收授权码
+	until(t, c, changed, func() bool {
 		a := c.hub.Remote(id).AccountsFor("")
 		_, ok := a.Login()
 		return ok && a.Working() == ""
@@ -157,7 +152,6 @@ func TestAccountsLogin(t *testing.T) {
 	}
 }
 
-// 中转：编辑草稿（名字加好后不能改）、拉模型列表、保存；关了以后操作出错。
 func TestRelayDraft(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	call[map[string]bool](t, c, "relay.edit", map[string]string{"id": id, "name": "r1"})
@@ -182,7 +176,6 @@ func TestRelayDraft(t *testing.T) {
 	failed(t, c, "relay.save", map[string]string{"id": id})
 }
 
-// accounts.open 发出的重读答回来之前 accounts 的 reading 为真，答回来后为假、账号已是读到的（Android 等它判断读完）。
 func TestAccountsReadingUntilListAnswered(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	f := &fakeAccounts{current: "a"}
@@ -208,8 +201,6 @@ func TestAccountsReadingUntilListAnswered(t *testing.T) {
 	}
 }
 
-// 在用的登录已经结束：在用那一行 expired、login_ended 为真（界面把「当前」换成「重新登录」），额度只有一句「登录已失效」，
-// 没有窗口和快照；重新登录走 accounts.login（同添加账号）。
 func TestAccountsLoginEnded(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	f.mu.Lock()
@@ -229,7 +220,6 @@ func TestAccountsLoginEnded(t *testing.T) {
 	}
 }
 
-// 退出登录：交给设备的核心（accounts.logout），做完重读账号；没退成时出错是核心给的原因。
 func TestAccountsLogout(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	call[map[string]bool](t, c, "accounts.logout", map[string]string{"id": id, "harness": "claude"})

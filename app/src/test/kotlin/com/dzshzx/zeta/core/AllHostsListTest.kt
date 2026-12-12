@@ -15,7 +15,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 侧栏列全部设备的对话（设备胶囊里的「全部设备」）：各台的列表合在一起、各读各的；选回一台就只列那台。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -74,13 +73,11 @@ class AllHostsListTest {
             )
             list.listedOn(remote, listOf(session("w2", remote, 30), session("w1", remote, 20)))
             assertEquals(setOf("p1", "p2", "w1", "w2"), list.sessions.map { it.id }.toSet())
-            // 重读其中一台：只换它的，另一台的留着
             list.listedOn(remote, listOf(session("w3", remote, 50)))
             assertEquals(setOf("p1", "p2", "w3"), list.sessions.map { it.id }.toSet())
         }
     }
 
-    /** 一台推来的变化（zeta-helper serve）：只换、只删那台的项，别的主机上同 id 的不动。 */
     @Test
     fun pushedChangesTouchOnlyTheirHost() {
         harness().use { h ->
@@ -125,17 +122,14 @@ class AllHostsListTest {
         harness().use { h ->
             h.deviceSettings.selectAllHosts()
             h.sessionList.listedOn(remote, listOf(session("w1", remote, 20)))
-            // 新对话空白页上的胶囊只换新对话开在哪台，列表照旧列全部
             h.deviceSettings.selectBackend(remote)
             assertTrue(h.deviceSettings.allHosts)
             assertEquals(remote, h.deviceSettings.backend)
             assertEquals(listOf("w1"), h.sessionList.sessions.map { it.id })
-            // 侧栏的胶囊选一台：只列那台，别的主机的那些不留
             h.deviceSettings.listOnly(Backends.LOCAL)
             assertFalse(h.deviceSettings.allHosts)
             assertEquals(listOf(Backends.LOCAL), h.deviceSettings.listedBackends)
             assertTrue(h.sessionList.sessions.isEmpty())
-            // 选的就是侧栏正看着的那台：它已经读到的那些留着
             h.deviceSettings.selectAllHosts()
             h.sessionList.listedOn(Backends.LOCAL, listOf(session("p1", Backends.LOCAL, 10)))
             h.sessionList.listedOn(remote, listOf(session("w1", remote, 20)))
@@ -144,7 +138,6 @@ class AllHostsListTest {
         }
     }
 
-    /** 没有远程设备了，「全部设备」不算数。 */
     @Test
     fun allHostsNeedsARemoteHost() {
         harness(hosts = emptyList()).use { h ->

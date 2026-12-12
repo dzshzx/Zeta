@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** `zeta-helper` 本机单次执行结果（[HelperResult]）：非 0 退出、超时或进不去环境时给出明确原因且不提供输出。 */
 class HelperFailureTest {
     @Test
     fun onlyASuccessfulRunHasOutput() {

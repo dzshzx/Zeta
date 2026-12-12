@@ -64,7 +64,6 @@ func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 	program := loadTestHelper(t)
 	localHost := sshlink.Host{ID: hostlink.LocalBackendID, Home: f.home, DefaultCwd: f.home, Hostname: "本机"}
 
-	// 未配置 Local 时拒绝连接本机
 	unconfigured := &Devices{Helper: program}
 	if _, err := unconfigured.CheckDir(localHost, f.home); err == nil {
 		t.Fatal("expected error when Local is nil")
@@ -90,7 +89,6 @@ func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 	}
 	devices.RemoveUploaded(localHost, uploaded)
 
-	// 在假本机 Debian 里跑真 zeta-helper serve 订阅会话列表
 	sessFile := filepath.Join(f.home, ".claude", "projects", "-w", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl")
 	if err := os.MkdirAll(filepath.Dir(sessFile), 0o755); err != nil {
 		t.Fatal(err)
@@ -109,7 +107,6 @@ func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 		t.Errorf("problems %q", ev.problems)
 	}
 
-	// 再写入一个新会话文件，验证 WatchSessions 在初始全量后能收到增量更新（Full=false）
 	sessFile2 := filepath.Join(f.home, ".claude", "projects", "-w", "11111111-2222-3333-4444-555555555555.jsonl")
 	if err := os.WriteFile(sessFile2, []byte(`{"type":"user","cwd":"/w/app","message":{"content":"新增本机会话"}}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -138,7 +135,6 @@ func findSessionUpdate(updates []hostlink.SessionsUpdate, label string) (hostlin
 func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 	b := newBox(t)
 	f := newFakeDebianHost(t)
-	// 在假 Debian 中放假 claude 供 ProbeVia(ViaDebian) 识别，并写 ~/.ssh/config 供 ConfigHosts 读取
 	if err := os.WriteFile(filepath.Join(f.binDir, "claude"), []byte("#!/bin/sh\necho '2.1.400 (Claude Code)'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +160,6 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 		t.Fatalf("ProbeVia(ViaDebian) = %+v, %v", found, err)
 	}
 
-	// 启动一条真实直连 SSH 命令，以及一次 ViaDebian CheckDir（记录 deb-box 目标）
 	directProc, err := b.shell.StartPlain("cat")
 	if err != nil {
 		t.Fatalf("direct StartPlain: %v", err)
@@ -177,7 +172,6 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 		t.Fatalf("ViaDebian CheckDir: prob=%v err=%v", prob, err)
 	}
 
-	// DropAll 必须同时断开直连 SSH 与清理经 Debian 的 ControlMaster
 	devices.DropAll("extra-box")
 	devices.WaitCleanup()
 
@@ -203,7 +197,6 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 		}
 	}
 
-	// Retain 移除 r-deb1 时也应关闭它的 ControlMaster
 	if err := os.WriteFile(f.sshLog, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +212,6 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 	devices.Close()
 }
 
-// 经手机 Debian 探测：OpenSSH 连不上时给的是翻好的一句话，不是它的原话；地址格式不对时也按界面语言说。
 func TestProbeDebianSaysOpenSSHProblems(t *testing.T) {
 	f := newFakeDebianHost(t)
 	fakeSSH := `#!/bin/sh
@@ -312,14 +304,11 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 	devices.SetLocal(f.env)
 	devices.SetTimeZone("Asia/Shanghai")
 
-	// 1. 设了本机 Debian 时 ConfigHosts 读的是 Debian 里的 ~/.ssh/config（解析、Include、只进一次 su 由 hostlink 的
-	// TestDebianConfigHostsSingleSuSemanticsAndSafety 测）
 	aliases, err := devices.ConfigHosts()
 	if err != nil || !reflect.DeepEqual(aliases, []string{"alpha", "beta"}) {
 		t.Fatalf("ConfigHosts = %v, %v", aliases, err)
 	}
 
-	// 2. 本进程从未打开过连接的 ViaDebian 目标，Retain 传入 dropDebianTargets 时仍必须关闭其 ControlMaster
 	_ = os.Remove(f.sshLog)
 	devices.Retain(nil, "stale-prev-proc")
 	devices.WaitCleanup()
@@ -331,7 +320,6 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 		t.Fatalf("Retain did not close cold target:\n%s", logged)
 	}
 
-	// 3. 仅经过 ProbeVia(ViaDebian) 而从未加入设备清单或打开连接的目标，DropAll 也必须关闭其 ControlMaster
 	if _, err := devices.ProbeVia("probe-only-box", sshlink.ViaDebian, "", ""); err != nil {
 		t.Fatalf("ProbeVia: %v", err)
 	}
@@ -348,8 +336,6 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 	devices.Close()
 }
 
-// Retain / DropAll 通过内部串行后台回收器异步关闭 ControlMaster，不阻塞调用方；
-// 同 target 快速断连再连时，尚未开始的旧回收按代次跳过，已在途的旧回收与新连接串行互斥不误杀新主连接。
 func TestDevicesSerialMasterRecyclerGenerationAndClose(t *testing.T) {
 	synctest.Test(t, testSerialMasterRecycler)
 }
@@ -368,7 +354,6 @@ func testSerialMasterRecycler(t *testing.T) {
 		<-release
 	}
 
-	// 1. 排入第一个慢回收（阻塞在 release），立即返回不卡调用方
 	devices.Retain(nil, "slow-box")
 	select {
 	case got := <-entered:
@@ -379,24 +364,21 @@ func testSerialMasterRecycler(t *testing.T) {
 		t.Fatal("background recycler did not start first job")
 	}
 
-	// 2. 在第一个任务阻塞期间，再排入对 "reconnect-box" 的回收，随后在它开始前模拟快速重连（beginDebianUse）
 	devices.Retain(nil, "reconnect-box")
 	devices.beginDebianUse("reconnect-box")
 
-	// 3. 对正在执行关闭的 "slow-box" 发起重连（beginDebianUse）必须等待在途关闭完成
 	reused := make(chan struct{})
 	go func() {
 		devices.beginDebianUse("slow-box")
 		close(reused)
 	}()
-	synctest.Wait() // 它已经跑到等在途关闭那一步
+	synctest.Wait()
 	select {
 	case <-reused:
 		t.Fatal("beginDebianUse(slow-box) should wait for in-flight CloseMasters")
 	default:
 	}
 
-	// 放行在途关闭：slow-box 的重连立即解除阻塞，且排在后面的 reconnect-box 因代次已推进被跳过
 	close(release)
 	select {
 	case <-reused:
@@ -408,7 +390,6 @@ func testSerialMasterRecycler(t *testing.T) {
 		t.Fatalf("expected reconnect-box to be skipped by generation bump, got closed=%v", closedTargets)
 	}
 
-	// 4. Close 等待剩余任务清空并幂等返回
 	devices.Close()
 	devices.Close()
 }

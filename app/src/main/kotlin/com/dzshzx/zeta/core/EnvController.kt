@@ -61,10 +61,8 @@ class EnvController(
 
     private var setupState by mutableStateOf(SetupState.Checking)
 
-    /** [checkSetup] 起的检查还没回来。只在主线程上碰。 */
     private var checking = false
 
-    /** 等着检查完再做的事（[whenChecked]）。只在主线程上碰。 */
     private val waiting = ArrayList<() -> Unit>()
 
     /** 这个进程里查过一次了（不论结果）。闹钟、通知把被杀的 Zeta 拉起来、没有界面时没人去查，一直是 false。可观察。 */
@@ -89,7 +87,6 @@ class EnvController(
     var rootfsHint by mutableStateOf(LinuxEnv.OWN_ROOTFS)
         private set
 
-    /** 重新检测前设着的默认工作目录：新识别出的环境里还有这个目录就接着用，见 [checkSetup]。 */
     private var keptCwd: String? = null
     /** 重新检测后若原目录在新环境中不存在，需要同步回中枢的新默认工作目录。 */
     @Volatile private var resetLocalCwd: String? = null
@@ -122,7 +119,6 @@ class EnvController(
     var ownStatus by mutableStateOf<EnvStatus?>(null)
         private set
 
-    /** 当前环境里各命令行工具的登录状态，按工具名；没有的是还没查过。 */
     private val accounts = mutableStateMapOf<String, AccountStatus>()
 
     /** 当前环境里命令行工具 [harness] 的登录状态；null 表示还没查过。 */
@@ -174,13 +170,11 @@ class EnvController(
         }
     }
 
-    /** 检查环境的那一步（在后台线程上跑）：查 root、环境还在不在、识别用户。测试换成直接给结果。 */
     internal var detect: (LinuxEnvConfig?) -> SetupState = ::detectSetupState
 
     private fun detectSetupState(saved: LinuxEnvConfig?): SetupState =
         when {
             !RootExec.hasRoot() -> SetupState.NoRoot
-            // 环境可能已经不在了（比如被删掉），不能只凭存下来的设置就当它可用
             saved != null ->
                 if (LinuxEnv.exists(saved.rootfs)) SetupState.Ready else SetupState.NoEnvironment
             else -> detectFreshEnv()
@@ -188,7 +182,6 @@ class EnvController(
 
     private fun detectFreshEnv(): SetupState {
         val detected = LinuxEnv.detect(rootfsHint) ?: return SetupState.NoEnvironment
-        // 默认工作目录：第一次配环境时是用户的家目录（detect 给的）；重新检测前设过的，新环境里还有这个目录就不变
         val previousKept = keptCwd
         val kept = previousKept?.takeIf { cwd ->
             cwd != detected.defaultCwd &&
@@ -212,7 +205,6 @@ class EnvController(
         Harnesses.defaultFor(own.harnesses)?.let {
             deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, it)
         }
-        // 顺带把磁盘上的镜像脚本换成这个版本的
         image.refresh()
         refreshAccount()
         onEnvironmentReady()
@@ -262,7 +254,6 @@ class EnvController(
         }
     }
 
-    /** 另起线程 [read]，读到了、且环境还是 [config] 那一个时在主线程上 [apply]。 */
     private fun loadAccount(
         name: String,
         config: LinuxEnvConfig,
@@ -275,7 +266,6 @@ class EnvController(
         }
     }
 
-    /** 请中枢重读本机 [harness] 的账号状态，返回等它答的函数（最多等 15 秒）：先发请求、用时再等，好和别的读取同时进行。 */
     private fun requestAccountState(harness: String): () -> AccountsState? {
         val bridge = bridgeProvider()?.accounts ?: return { null }
         val latch = java.util.concurrent.CountDownLatch(1)
@@ -344,10 +334,6 @@ class EnvController(
         )
     }
 
-    /**
-     * 在后台线程做一件维护的事 [work]，进度和结果显示在维护卡片上：[work] 边做边把一行进度交给它拿到的回调，做完答「成没成、卡片上
-     * 留什么字」。没有环境或已有一件在做时不做。做完在主线程上调 [after]。
-     */
     private fun runMaintenanceTask(
         title: String,
         work: (progress: (String) -> Unit) -> Pair<Boolean, String>,
@@ -442,7 +428,6 @@ class EnvController(
         }
     }
 
-    /** 启动、停止、开机自启这类很快的操作；不成功时把原因放进维护卡片。 */
     private fun sshAction(title: String, action: (LinuxEnvConfig) -> String?) {
         val config = settings.env ?: return
         if (sshWorking) return

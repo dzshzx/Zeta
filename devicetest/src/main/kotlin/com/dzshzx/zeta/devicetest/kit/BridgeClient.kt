@@ -5,10 +5,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
-/**
- * 外部入口（app 的 phone/PhoneBridge.kt）的客户端：像工作站上的 `phone ui` 那样，以 root 跑 `zeta-helper phone-mcp <包名>
- * <客户端标识>`， 一次连接发 initialize 和几个工具调用，收齐应答再断开。zeta-helper 取自设备上装着的测试版 APK 的 assets（和这棵树一起构建的那一份）。
- */
 object BridgeClient {
     /** [install] 解出来的 zeta-helper。要换个身份连入口的测试把它拷到别处，再经 [talkWith] 跑。 */
     const val BIN = "/data/local/tmp/zeta-devicetest-bridge-helper"
@@ -95,7 +91,6 @@ object BridgeClient {
         results[files] = Replies(byId, r)
     }
 
-    /** 一次进行中的连接（[start]）。 */
     class Talk internal constructor(private val files: String, private val worker: Thread) {
         /** 还没收齐应答、断开。 */
         val running: Boolean
@@ -104,7 +99,6 @@ object BridgeClient {
         /** 已经答了 initialize（请求是一起发出的，之后的调用随即开始处理）。 */
         fun answered(): Boolean = !running || Device.run("[ -s $files.out ]").ok
 
-        /** 等连接收齐应答、断开，返回各个应答。 */
         fun await(): Replies {
             worker.join()
             return results.remove(files) ?: throw AssertionError("外部入口的连接没跑完（$files）")

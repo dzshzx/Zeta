@@ -69,7 +69,7 @@ type mcpElicitationParams struct {
 
 type pendingPrompt struct {
 	rpcID       json.RawMessage
-	kind        string // "command" | "fileChange" | "permissions" | "userInput" | "elicitation" | "async"
+	kind        string
 	permissions json.RawMessage
 	questions   []userInputQuestion
 	async       []codexitem.AsyncQuestion
@@ -117,7 +117,6 @@ func (b *bridge) registerPermissionPrompt(rpcID, rawParams json.RawMessage, kind
 	b.registerPrompt(reqID, rawParams, reqBody, pendingPrompt{rpcID: rpcID, kind: kind, permissions: perms})
 }
 
-// registerPrompt 把一个请求弹给用户；rawParams 是它的参数，子代理发起的带上是哪个子代理，主对话这一轮结束时不跟着收起。
 func (b *bridge) registerPrompt(reqID string, rawParams json.RawMessage, reqBody map[string]any, pp pendingPrompt) {
 	if agent := b.otherThread(rawParams); agent != "" {
 		reqBody["agent_id"] = agent
@@ -337,7 +336,6 @@ func (b *bridge) replyUserInput(pp *pendingPrompt, resp json.RawMessage) {
 					answers[q.ID] = map[string]any{"answers": []string{val}}
 				}
 			}
-			// 若问答键与问题列表不完全匹配，保留原始键值兜底
 			if len(answers) == 0 {
 				for k, v := range inp.Answers {
 					if v != "" {

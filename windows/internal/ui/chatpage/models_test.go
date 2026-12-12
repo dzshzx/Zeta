@@ -33,7 +33,6 @@ func TestComposerUsesRelayModelIDs(t *testing.T) {
 	}
 }
 
-// 输入栏的模型菜单也分两层（同设置里的默认模型）：上层是各系列最新的，旧版本在「更多模型」里；选了旧版本，那一项右边写着它。
 func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -64,7 +63,6 @@ func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	}
 }
 
-// 继承和显式选择都勾选实际模型。
 func TestComposerModelButtonLabels(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -81,7 +79,6 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	f.push(`"model":"default"`)
 	f.see(t, "Opus 5.5")
 
-	// 接着旧会话时照会话选中。
 	f.push(`"model":null,"reported_model":"claude-sonnet-4-6"`)
 	f.see(t, "Sonnet 4.6")
 	f.notSee(t, "默认（Sonnet 4.6）")
@@ -98,7 +95,6 @@ func TestComposerModelButtonLabels(t *testing.T) {
 		t.Fatalf("选中模型请求：%q", got)
 	}
 
-	// 显式选中模型后显示 ChosenName，勾选对应项
 	f.push(`"model":"opus"`)
 	f.see(t, "Opus 5.5")
 	f.click(t, "模型：Opus 5.5")
@@ -111,7 +107,6 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	}
 }
 
-// control 返回无障碍名字为 name 的非文本控件（按钮、菜单触发器等）。
 func (f *chatFixture) control(t *testing.T, name string) ui.AccessInfo {
 	t.Helper()
 	for _, a := range f.tt.AccessAll() {
@@ -123,7 +118,6 @@ func (f *chatFixture) control(t *testing.T, name string) ui.AccessInfo {
 	return ui.AccessInfo{}
 }
 
-// 中转没有可用模型时按钮禁用（!CanOpen），点击不弹菜单。
 func TestComposerModelMenuDisabledWhenRelayEmpty(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","models":[]}`
@@ -137,7 +131,6 @@ func TestComposerModelMenuDisabledWhenRelayEmpty(t *testing.T) {
 	}
 }
 
-// 账号切换期间模型按钮禁用（!Available），切换完成后恢复可点。
 func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
@@ -253,7 +246,6 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f.see(t, "Relay B")
 }
 
-// 对话后推来的模型清单也用来解析按钮上的名字：中转时它不进模型来源（来源代数不变），按钮也要跟着换成显示名，不停在原始 ID。
 func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"}]}`
@@ -265,7 +257,6 @@ func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
 	f.notSee(t, "x-model")
 }
 
-// 切换模型后不展示越界档位。
 func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	// Gauge(level, 0) 不除零崩溃
 	if g := widget.Gauge(0, 0, false); g == nil {
@@ -309,7 +300,6 @@ func TestComposerUltracodeToggle(t *testing.T) {
 		return slices.DeleteFunc(f.menuItems(ui.RoleMenuItemCheckBox), func(a ui.AccessInfo) bool { return a.Name != "Ultracode" })
 	}
 
-	// 没有这一项（录音里的核心报了能用，这里推成没报）
 	f.push(`"ultracode":null`)
 	f.click(t, "思考强度：中")
 	if got := ultracodeItems(); len(got) != 0 {
@@ -351,7 +341,6 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	f.click(t, "中")
 	f.link().Took()
 
-	// 模型不支持思考强度：按钮只为 Ultracode 露出来，菜单里没有档位那组
 	f.push(`"ultracode":{"on":false,"available":true},"reported_model":"plain","models":[{"value":"plain","displayName":"Plain","resolvedModel":"plain","supportsEffort":false}]`)
 	f.click(t, "思考强度")
 	if got := ultracodeItems(); len(got) != 1 {

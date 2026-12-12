@@ -19,7 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 用户消息长按菜单：只含图片或只含文件时也能呼出菜单（编辑、删除等适用项），且不显示无正文的复制/收藏。 */
 class UserBubbleMenuTest : ComposeUiTest() {
     @Test
     fun imageOnlyUserMessageOpensLongPressMenu() {

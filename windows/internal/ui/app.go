@@ -84,7 +84,6 @@ type Language interface {
 	Choose(tag string)
 }
 
-// memoryLanguage 只记着选了哪种，不真换语言（入口换成真的之前、测试里）。
 type memoryLanguage struct{ tag string }
 
 func (l *memoryLanguage) Chosen() string    { return l.tag }
@@ -112,7 +111,6 @@ func (noWindow) Withdraw(string)      {}
 func (noWindow) ButtonsOverDark(bool) {}
 func (noWindow) SetTheme(*bool)       {}
 
-// notice 是一次操作的结果，弹个框说一声。
 type notice struct {
 	title, message string
 	open           bool
@@ -215,7 +213,6 @@ func (a *App) viewImages(c *ui.Context) {
 	}
 }
 
-// open 换到一页。
 func (a *App) open(page string) {
 	a.clearSelection()
 	a.page = page
@@ -232,7 +229,6 @@ func (a *App) open(page string) {
 	}
 }
 
-// home 是没在看别的页时的主区域：还没有设备时请用户加一台。
 func (a *App) home(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Column(c).Fill().Center().Gap(14).Padding(32).Children(func() {
@@ -247,7 +243,6 @@ func (a *App) home(c *ui.Context) {
 	})
 }
 
-// brand 是品牌标：主色圆角方块（轻微渐变），里面反色 ζ。
 func brand(c *ui.Context, size float32) {
 	k := widget.Of(c)
 	deep := k.Primary.Mix(k.OnPrimary, 0.12)
@@ -259,7 +254,6 @@ func brand(c *ui.Context, size float32) {
 	})
 }
 
-// say 弹框说一声结果。
 func (a *App) say(title, message string) {
 	a.notice = &notice{title: title, message: message, open: true}
 }

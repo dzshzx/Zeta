@@ -31,7 +31,6 @@ object EdgeGlowHost {
     private var window: OverlayWindow? = null
     private var windowDisplay = Display.INVALID_DISPLAY
 
-    // 窗口里的 Compose 内容读这几样
     private val phase = mutableStateOf(OverlayPhase.RUNNING)
     private val visible = mutableStateOf(false)
     private val hiddenForCapture = mutableStateOf(false)
@@ -43,7 +42,6 @@ object EdgeGlowHost {
         showing = false
     }
 
-    /** 光带窗口此刻挂在主屏上（截图据此判断要不要把悬浮层排除掉）。任意线程可读。 */
     @Volatile
     var showing = false
         private set
@@ -52,12 +50,10 @@ object EdgeGlowHost {
         detach()
         this.service = service
         val alerts = ZetaRuntime.get(service.application).platform.alerts
-        // snapshotFlow 收得到 overlayFocus 的变化靠 SnapshotNotifier（服务连上时挂好）
         scope =
             MainScope().also { scope ->
                 scope.launch {
                     val target = snapshotFlow { glowPhase(alerts.overlayFocus) }
-                    // 锁屏、息屏时也收起（见 ScreenLock）
                     combine(target, ScreenLock.locked) { phase, _ ->
                             phase.takeUnless {
                                 ScreenLock.hides(OverlayWindow.mainDisplay(service))
@@ -96,7 +92,6 @@ object EdgeGlowHost {
             visible.value = false
             main.removeCallbacks(removeWindow)
             if (window != null) {
-                // 锁屏/息屏时立刻收起窗口，避免在关屏后继续跑淡出与时钟
                 if (ScreenLock.hides(service)) removeWindow.run()
                 else main.postDelayed(removeWindow, EdgeGlowFadeOutMs + 80L)
             }
@@ -109,7 +104,6 @@ object EdgeGlowHost {
         val current =
             window?.takeIf { windowDisplay == displayId }
                 ?: run {
-                    // 主屏换了（调试时改了 phoneDisplay）：在新屏上重建
                     window?.destroy()
                     createWindow(service, displayId).also {
                         window = it
@@ -119,7 +113,6 @@ object EdgeGlowHost {
         cornerRadius.floatValue = OverlayDisplays.cornerRadius(service, displayId)
         showing = current.show()
         if (!showing) {
-            // 挂载失败（如测试虚拟屏已销毁）立即回收，不缓存失效窗口
             current.destroy()
             window = null
             windowDisplay = Display.INVALID_DISPLAY
@@ -154,7 +147,6 @@ object EdgeGlowHost {
                 )
             }
             .also {
-                // 纯装饰，读屏不要停在上面
                 it.view.importantForAccessibility =
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }

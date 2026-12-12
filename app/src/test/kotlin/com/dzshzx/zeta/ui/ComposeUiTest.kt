@@ -38,13 +38,10 @@ import org.robolectric.Shadows
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** 和手机（Xiaomi 17：1220×2656 像素，520 dpi）一样大的屏。 */
 const val PhoneQualifiers = "w375dp-h817dp-port-520dpi"
 
-/** 界面测试里的固定基准时刻：2026-11-19（星期四）21:39，北京时间。 */
 const val TestNow = 1_795_095_540_000L
 
-/** 界面测试使用的固定时区：钟点和「今天」不随运行机器的时区变化。 */
 private val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
 
 /**
@@ -73,7 +70,6 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
                 val app = ApplicationProvider.getApplicationContext<Application>()
                 Shadows.shadowOf(app.packageManager)
                     .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
-                // 每次运行都会变的内容换成固定值：当前时刻与时区
                 defaultZone = TimeZone.getDefault()
                 TimeZone.setDefault(TimeZone.getTimeZone(TestZone))
                 WallClock.source = { TestNow }
@@ -94,14 +90,9 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(setup).around(compose)
 
-    /** 当前测试的 Application（每个测试一份新的）。 */
     val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
-    /**
-     * 把 Compose 虚拟时钟往前拨 [ms] 毫秒（动画、弹窗、去抖到点）并排空主线程消息，不做真实时间休眠。 等待后台线程（`Dispatchers.Default`/`IO`、中枢
-     * RPC 等）投回界面的结果一律改用 [awaitUi] 或 [awaitNodes]。
-     */
     fun advanceUi(ms: Long = 500) {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(ms)
@@ -131,9 +122,6 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == present
     }
 
-    /**
-     * 把节点滚进屏幕，代替 performScrollTo。时钟不自动前进时 performScrollTo 会不断重发滚动导致内存耗尽；滚动期间临时开启时钟自动推进，结束后恢复原设置。
-     */
     fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
         withAutoAdvance { performScrollTo() }
         return this
@@ -149,7 +137,6 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         }
     }
 
-    /** 把懒加载列表滚到文字是 [text] 的那一项，返回那个节点。和 [scrollIntoView] 一样在滚动期间临时开启时钟自动推进，结束后恢复原设置。 */
     fun AndroidComposeTestRule<*, *>.scrollListTo(text: String): SemanticsNodeInteraction {
         withAutoAdvance {
             onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
@@ -167,7 +154,6 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
     fun placed(text: String) =
         compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
 
-    /** 向根内容视图派发指定的窗口安全区（状态栏、导航栏、屏幕挖孔与软键盘及可见性），供安全区和跨容器对齐测试复用。 */
     fun dispatchWindowInsets(
         statusBars: Insets = Insets.NONE,
         navigationBars: Insets = Insets.NONE,
@@ -190,7 +176,6 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         compose.waitForIdle()
     }
 
-    /** 同 [tap]，点的是给定的节点（比如按描述找的图标按钮）。 */
     fun AndroidComposeTestRule<*, *>.tapNode(node: SemanticsNodeInteraction) {
         node.performClick()
         mainClock.advanceTimeBy(600)

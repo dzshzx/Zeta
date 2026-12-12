@@ -21,7 +21,6 @@ class SharedFoldersTest {
         assertEquals("/data/local/tmp/x", SharedFolders.bindSource("/data/local/tmp/x"))
     }
 
-    /** 工作区本来就在 /workspace，Zeta 自带环境的目录也不能共享；别的目录可以。 */
     @Test
     fun workspaceAndOwnEnvironmentAreNotShared() {
         val rootfs = LinuxEnv.OWN_ROOTFS

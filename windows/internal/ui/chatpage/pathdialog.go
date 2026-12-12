@@ -23,7 +23,6 @@ type pathAttach struct {
 	result  pathResult
 }
 
-// pathResult 是一次查的结果。
 type pathResult struct {
 	checking bool
 	path     string // 归一化后的路径；能引用时不为空
@@ -31,10 +30,8 @@ type pathResult struct {
 	problem  string // 不能引用的原因
 }
 
-// pathCheckDelay 是输入停下来多久才查（同 Kotlin 版的 350 毫秒）；测试里是 0。
 var pathCheckDelay = 350 * time.Millisecond
 
-// pathCheckResolve 供测试替换以记录远端校验调用。
 var pathCheckResolve = resolvePath
 
 func (a *Page) openPathDialog() {
@@ -48,7 +45,6 @@ func (a *Page) openPathDialog() {
 	d.result = pathResult{}
 }
 
-// pathDialog 画「输入路径」的对话框。
 func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
 	d := &a.path
 	if !d.open {
@@ -88,7 +84,6 @@ func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
 	}
 }
 
-// pathKindLabel 是跟在输入框后面的查询结果：文件、文件夹、正在查…、不可用；还没输入时没有。
 func pathKindLabel(k *widget.Colors, r pathResult, input string) (string, ui.Color) {
 	switch {
 	case strings.TrimSpace(input) == "":
@@ -105,7 +100,6 @@ func pathKindLabel(k *widget.Colors, r pathResult, input string) (string, ui.Col
 	return "", k.Text
 }
 
-// checkPath 输入变了：停一会儿再查，防抖期间若输入又变或关窗则取消等待并跳过远端校验。
 func (a *Page) checkPath(p *chatPane, d *pathAttach) {
 	d.checked = d.input
 	d.result = pathResult{}
@@ -164,7 +158,6 @@ func (a *Page) attachPath(p *chatPane) {
 	d.open = false
 }
 
-// chatCwd 是对话的工作目录：核心报的，还没报时是会话记下的。
 func (a *Page) chatCwd(p *chatPane) string {
 	if p.state.Cwd != "" {
 		return p.state.Cwd

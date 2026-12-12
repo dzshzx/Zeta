@@ -200,7 +200,6 @@ func TestJSONContractFixtures(t *testing.T) {
 	}
 }
 
-// androidBackgroundChat 是 state_android.json 里统一 conversations 通道中的后台对话：会话号来自会话记录。
 func androidBackgroundChat() Chat {
 	return Chat{
 		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
@@ -213,8 +212,6 @@ func androidBackgroundChat() Chat {
 	}
 }
 
-// androidState 是 state_android.json：Android 解码器读的可选字段（零值省略，state_full.json 里不出现）都取非零值，
-// HubStateFixturesTest 逐个断言，任一边改了字段名都会失败。
 func androidState() State {
 	fraction := float32(0.25)
 	compactPct := 80
@@ -287,7 +284,6 @@ func androidState() State {
 	}
 }
 
-// androidDelta 是 state_delta_android.json：增量里单独带的本机名、统一 conversations 补丁（省略未变大字段）与移除墓碑。
 func androidDelta() StateDelta {
 	localName := "新手机名"
 	bg := Chat{
@@ -317,19 +313,15 @@ func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
 	})
 
 	c, _ := newCore(t)
-	// 1. onLoop 路由 panic：Core.Call 必须返回 error，且不带崩 loop
 	if why := failure(c, "test.panic.loop", ""); !strings.Contains(why, "loop route boom") {
 		t.Fatalf("expected panic error from onLoop, got %q", why)
 	}
-	// 2. blocking 路由 panic：Core.Call 必须返回 error
 	if why := failure(c, "test.panic.blocking", ""); !strings.Contains(why, "blocking route boom") {
 		t.Fatalf("expected panic error from blocking, got %q", why)
 	}
-	// 3. post 后台任务 panic：隔离在单次 job 内
 	c.post(func() { panic("posted task boom") })
 	c.Do(func() {})
 
-	// 4. 后续正常请求照常工作
 	call[OKReply](t, c, "search", map[string]string{"query": "probe"})
 	st := fullState(t, c)
 	if !st.Side.Searching || st.Seq == 0 {
@@ -338,7 +330,6 @@ func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
 }
 
 func TestSwarmContract(t *testing.T) {
-	// SwarmPage 与 SwarmEarlierReply 严格往返校验。
 	reply := SwarmEarlierReply{
 		Omitted:     0,
 		Total:       1,
@@ -377,7 +368,6 @@ func TestSwarmContract(t *testing.T) {
 		t.Fatalf("SwarmEarlierReply 往返不一致：\nwant: %+v\ngot:  %+v", reply, decoded)
 	}
 
-	// ConfigHostsReply 严格往返校验：空结果必须编成 JSON 数组 [] 而非 null。
 	for _, sample := range []ConfigHostsReply{
 		{Hosts: []string{}},
 		{Hosts: []string{"dev-box", "prod-box"}},
@@ -401,9 +391,7 @@ func TestSwarmContract(t *testing.T) {
 	}
 }
 
-// TestCoreForwardContract 锁住 "core" 透传允许方法白名单、slowMethods 超时表以及中枢 claudecfg.* 载荷形状。
 func TestCoreForwardContract(t *testing.T) {
-	// 1. 允许透传的方法前缀与精确方法清单。
 	for _, allowed := range []string{
 		"config.memory.read",
 		"config.skills.import",
@@ -446,7 +434,6 @@ func TestCoreForwardContract(t *testing.T) {
 		}
 	}
 
-	// 2. 慢操作超时表：所有慢配置与 CLI 维护方法必须大于默认 coreTimeout。
 	for _, slowMethod := range []string{
 		"config.skills.import",
 		"config.mcp.status",
@@ -468,7 +455,6 @@ func TestCoreForwardContract(t *testing.T) {
 		}
 	}
 
-	// 3. 中枢 claudecfg.models（含 orchestratorModels）与 claudecfg.defaults 严格往返校验。
 	autoCompact := true
 	modelsReply := modelChoices{
 		Source: "harness",

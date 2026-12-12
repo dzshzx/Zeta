@@ -23,7 +23,6 @@ var imageRect = ui.Rect{X: 150, Y: 112, W: 600, H: 400}
 
 const imageX, imageY float32 = 450, 312
 
-// savedImage 是交给 fakeFiles.Save 的一张图。
 type savedImage struct {
 	data       []byte
 	name, path string
@@ -102,7 +101,6 @@ func (f *fakeFiles) calls() []string {
 	return slices.Clone(f.log)
 }
 
-// waitFor 等后台做完的事让 done 成立，最多 5 秒。
 func waitFor(t *testing.T, tt *ui.Tester, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -116,13 +114,11 @@ func waitFor(t *testing.T, tt *ui.Tester, done func() bool) {
 	t.Fatalf("没等到；界面上：%q", tt.Texts())
 }
 
-// finish 画一帧，再让开合动画放完。
 func finish(tt *ui.Tester) {
 	tt.Frame()
 	tt.Advance(time.Second)
 }
 
-// userImages 是带 n 张会话记录里的图的一条用户消息。
 func userImages(t *testing.T, n int) []items.Item {
 	t.Helper()
 	var list []string
@@ -132,7 +128,6 @@ func userImages(t *testing.T, n int) []items.Item {
 	return decodeItems(t, `[{"kind":"user","id":"u","text":"看图","images":[`+strings.Join(list, ",")+`]}]`)
 }
 
-// oneImage 是一条带一张 300×200 的图（shot）的用户消息的列表，画在测试窗里、图已载入；still 时开合不放动画。
 func oneImage(t *testing.T, files *fakeFiles, still bool) (ch *Chat, tt *ui.Tester, w *viewing, shot []byte) {
 	t.Helper()
 	shot = testPNG(t, 300, 200)
@@ -145,7 +140,6 @@ func oneImage(t *testing.T, files *fakeFiles, still bool) (ch *Chat, tt *ui.Test
 	return ch, tt, w, shot
 }
 
-// firstImage 是界面上第一张图（读屏的「图片」）的位置。
 func firstImage(t *testing.T, tt *ui.Tester) ui.Rect {
 	t.Helper()
 	a, ok := tt.AccessByRole(ui.RoleImage, "图片")
@@ -157,7 +151,6 @@ func firstImage(t *testing.T, tt *ui.Tester) ui.Rect {
 
 func center(r ui.Rect) (float32, float32) { return r.X + r.W/2, r.Y + r.H/2 }
 
-// openFirst 点聊天里第一张图打开看大图，等开好；返回它。
 func openFirst(t *testing.T, tt *ui.Tester, w *viewing) *Viewer {
 	t.Helper()
 	tt.ClickAt(center(firstImage(t, tt)))
@@ -169,8 +162,6 @@ func openFirst(t *testing.T, tt *ui.Tester, w *viewing) *Viewer {
 	return w.v
 }
 
-// 聊天里的图右键：复制图片、另存为…、用默认应用打开；存过以后多一项「在文件夹中显示」。结果弹 toast，保存的 toast 上能点
-// 「在文件夹中显示」；用默认应用打开的是写进临时目录、照规则起名的文件。没给 Files 时另存为、打开是灰的。
 func TestChatImageMenu(t *testing.T) {
 	files := newFakeFiles(t)
 	ch, tt, _, shot := oneImage(t, files, true)
@@ -267,7 +258,6 @@ func TestUnknownImageTypeCannotExport(t *testing.T) {
 	}
 }
 
-// 看大图里的图右键：同样的几项（复制、另存为带着 Ctrl+C、Ctrl+S），结果写在底栏下面。
 func TestViewerImageMenu(t *testing.T) {
 	files := newFakeFiles(t)
 	_, tt, w, _ := oneImage(t, files, true)
@@ -297,8 +287,6 @@ func TestViewerImageMenu(t *testing.T) {
 	tt.CloseMenu()
 }
 
-// 看大图里没放大时按住图拖出去：当前这张载入了就准备临时文件（照规则起名，同一张图再打开时不再写），给的是这个文件；
-// 拖的时候不平移。放大后按住拖动是平移，不拖出去。
 func TestViewerDragOut(t *testing.T) {
 	files := newFakeFiles(t)
 	ch, tt, w, _ := oneImage(t, files, true)
@@ -339,7 +327,6 @@ func TestViewerDragOut(t *testing.T) {
 		t.Errorf("放大后拖动：给了 %v，平移 %v", v.offered.Formats(), v.zoom.x-x0)
 	}
 
-	// 关上再打开：同一张图的临时文件不再写
 	tt.Key(0, ui.KeyEscape)
 	finish(tt)
 	v = openFirst(t, tt, w)
@@ -349,7 +336,6 @@ func TestViewerDragOut(t *testing.T) {
 	}
 }
 
-// 当前这张一显示就在后台准备临时文件，不等指针移上去；还没写好时开始拖不等它，这一下什么都不给；写好后再拖给的是它。
 func TestViewerDragOutRightAway(t *testing.T) {
 	files := newFakeFiles(t)
 	files.gate = make(chan struct{})
@@ -371,7 +357,7 @@ func TestViewerDragOutRightAway(t *testing.T) {
 
 	close(files.gate)
 	waitFor(t, tt, func() bool { return d.ready() != "" })
-	tt.Advance(time.Second) // 不算双击
+	tt.Advance(time.Second)
 	tt.Press(imageX, imageY)
 	tt.Move(imageX+20, imageY+18)
 	paths, err := v.offered.Files()
@@ -383,7 +369,6 @@ func TestViewerDragOutRightAway(t *testing.T) {
 	tt.Frame()
 }
 
-// 看大图显示着还在取的图：取到时就用这份数据写好本地文件，拖出去、复制、保存都用它，这张图从头到尾只取一次。
 func TestViewerLoadedImageFetchedOnce(t *testing.T) {
 	shot := testPNG(t, 300, 200)
 	files := newFakeFiles(t)
@@ -424,19 +409,15 @@ func TestViewerLoadedImageFetchedOnce(t *testing.T) {
 	}
 }
 
-// near：两个框差不到半个 DIP。
 func near(a, b ui.Rect) bool {
 	return max(math.Abs(float64(a.X-b.X)), math.Abs(float64(a.Y-b.Y)), math.Abs(float64(a.W-b.W)), math.Abs(float64(a.H-b.H))) < 0.5
 }
 
-// between：a 的每一边都在 from 和 to 之间（不含两端，那一边两头一样的除外）。
 func between(a, from, to ui.Rect) bool {
 	in := func(v, x, y float32) bool { return x == y && v == x || min(x, y) < v && v < max(x, y) }
 	return in(a.X, from.X, to.X) && in(a.Y, from.Y, to.Y) && in(a.W, from.W, to.W) && in(a.H, from.H, to.H)
 }
 
-// 打开看大图：起点是聊天里被点的那张，飞着时聊天里那张不画；关上时终点是当前这张在聊天里的位置，缩到了才关上，
-// 聊天里那张再画出来。飞到哪见 TestViewerFlight。
 func TestViewerOpenCloseMotion(t *testing.T) {
 	ch, tt, w, _ := oneImage(t, nil, false)
 	thumb := firstImage(t, tt)
@@ -475,7 +456,6 @@ func TestViewerOpenCloseMotion(t *testing.T) {
 	}
 }
 
-// flightTester 只画 v 的开合进度（挂在一个空的框上），每帧把 animate 返回的样子记进 f；big 是看大图里的位置。
 func flightTester(v *Viewer, key string, big ui.Rect, f *flight) *ui.Tester {
 	return tester.New(func(c *ui.Context) {
 		if !v.motion.done {
@@ -484,8 +464,6 @@ func flightTester(v *Viewer, key string, big ui.Rect, f *flight) *ui.Tester {
 	}, 900, 700)
 }
 
-// animate 每帧给的样子：打开时图从聊天里那张的位置走到看大图里的位置，遮罩跟着淡入，到了不再飞；关上时从看大图里的位置
-// 走回 close 给的聊天里的位置，到了标成关好。
 func TestViewerFlight(t *testing.T) {
 	ch := New()
 	list := userImages(t, 1)[0].Images
@@ -522,8 +500,6 @@ func TestViewerFlight(t *testing.T) {
 	}
 }
 
-// 聊天里拿不到那张的位置时（这里是条目换掉了、那张不在列表里），从中间缩放加淡入淡出：一头是看大图里的大小缩到 motionShrink 倍、
-// 透明。
 func TestViewerMotionWithoutPlace(t *testing.T) {
 	ch, tt, w, _ := oneImage(t, nil, false)
 	list := ch.items[0].Images
@@ -560,7 +536,6 @@ func TestViewerMotionWithoutPlace(t *testing.T) {
 	}
 }
 
-// 遮罩跟着开合淡入淡出：打开到一半时比开好了亮（底下浅色的界面透出来得多）。
 func TestViewerBackdropFades(t *testing.T) {
 	frosted(t)
 	_, tt, w, _ := oneImage(t, nil, false)

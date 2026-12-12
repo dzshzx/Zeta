@@ -9,10 +9,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * 中枢发来的工具步骤和工具确认带着核心算好的样子（icon、title、title_code、title_args、phone_tool、phone_args），手机版照着画：
- * 步骤、确认（聊天窗格的和后台对话的）都读出这几项，没带时是空的样子。
- */
 class HubToolLookWireTest {
     private val look =
         """"icon":"link","title":"Phone · open_app","title_code":"chatToolPhone",""" +
@@ -65,7 +61,6 @@ class HubToolLookWireTest {
             )
         assertEquals(writeLook, (pushed.state.prompts.single() as PermissionRequest).look)
 
-        // 后台对话（bg.*、事件里的 prompts）走同一个解法
         val background =
             HubChatDecoder.decodeBackgroundInfo(
                 ZetaHubProtocol.parseObject(
@@ -74,7 +69,6 @@ class HubToolLookWireTest {
             )!!
         assertEquals(writeLook, (background.prompts.single() as PermissionRequest).look)
 
-        // 没带样子时是空的样子
         val bare = chat(step, request)
         assertEquals(ToolLook(), stepOf(bare).look)
         assertEquals(ToolLook(), (bare.state.prompts.single() as PermissionRequest).look)

@@ -9,7 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// sessionsFake 是假的连接：记下发出的方法名和参数，回 reply 当 result。会话、存储与文件这两组的测试共用。
 type sessionsFake struct {
 	reply  string
 	method string
@@ -24,7 +23,6 @@ func (f *sessionsFake) Call(_ context.Context, method string, p map[string]any) 
 	return json.RawMessage(f.reply), nil
 }
 
-// sessionsCase 是一个函数的一次调用：发出 method、参数写成 JSON 是 params，核心答 reply 时解出 want。
 type sessionsCase struct {
 	name   string
 	do     func(cl *Client) (any, error)
@@ -111,7 +109,6 @@ func TestSessionsMethods(t *testing.T) {
 	})
 }
 
-// TestSessionsNoResult：该有结果的方法核心答了 null 时是 ErrNoResult，不是零值。
 func TestSessionsNoResult(t *testing.T) {
 	_, err := New(&sessionsFake{reply: "null"}).DeleteSession(context.Background(), "s1")
 	if err != ErrNoResult {

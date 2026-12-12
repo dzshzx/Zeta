@@ -33,7 +33,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// harness 封装一条端到端 stdio 管道，把来自 zeta-hub 的应答、changed、event 和反向回调分流到各自通道。
 type harness struct {
 	t   *testing.T
 	dev *hubtest.Devices
@@ -388,7 +387,6 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 		t.Fatalf("tz=%q shared=%+v", h.dev.TimeZone(), h.dev.SharedFolders())
 	}
 
-	// 添加直连设备并拉取全量快照
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
 	snap, cursor := h.fullState()
@@ -397,7 +395,6 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	}
 	hostID := snap.Devices[0].ID
 
-	// 推送会话列表 -> 等待 changed -> 拉 state.delta 与全量对齐
 	h.dev.Push(hostID, hostlink.SessionsUpdate{
 		Full:   true,
 		Upsert: []hostlink.Session{{ID: "s1", Title: "首个会话", Cwd: "/home/me/app", Updated: 100}},
@@ -412,7 +409,6 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 		t.Fatalf("applied state mismatch: %+v", applied.Sessions)
 	}
 
-	// drop_all 正常返回
 	h.request(map[string]any{"method": "drop_all"})
 	if len(h.dev.Dropped()) == 0 {
 		t.Fatal("drop_all did not reach devices")
@@ -433,7 +429,6 @@ func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 	hostID := st0.Devices[0].ID
 
 	h.call("new", map[string]any{"backend": hostID})
-	// 等对话在后台打开完成并出现在 state.delta 全量中
 	var convID string
 	for range 50 {
 		st, _ := h.fullState()
@@ -448,7 +443,6 @@ func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 	}
 	link := h.dev.Chat(hostID)
 
-	// 验证连上时自动发出了 phone.register，且拿到核心侧对话名
 	var openCall hubtest.Call
 	var sawRegister bool
 	for _, c := range link.Took() {
@@ -464,7 +458,6 @@ func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 		t.Fatal("phone.register was not sent on connect")
 	}
 
-	// 推送主机级手机工具事件：phone.call、phone.reply_started、phone.cancel、phone.client_closed
 	link.Push(`{"type":"phone.call","conv":"` + convName + `","request_id":"req-99","message":{"method":"tools/call"}}`)
 	link.Push(`{"type":"phone.reply_started","conv":"` + convName + `","message_id":"msg-5"}`)
 	link.Push(`{"type":"phone.cancel","conv":"` + convName + `"}`)
@@ -487,7 +480,6 @@ func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 		t.Fatalf("phone.client_closed event unexpected: %+v", evClosed)
 	}
 
-	// 回送 phone.reply
 	h.call("phone.reply", map[string]any{
 		"backend":    hostID,
 		"request_id": "req-99",
@@ -524,8 +516,6 @@ func (h *harness) collectEventsUntilFinished(convID string) []mobile.Event {
 	}
 }
 
-// 后台无人值守对话的事件经线上 JSON 交给 Android：bg.open_and_send 带的 unattended 原样进事件，turnFinished 带会话号与标题，
-// 放开时 conv_closed、phone_cleanup 带会话号。事件的先后与载荷由中枢的 TestBackgroundUnattendedEventsAndOrder 测，这里只看编码。
 func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
@@ -573,8 +563,6 @@ func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 	}
 }
 
-// 本机 Debian 的几个方法经桥接收发：没装好时经 Debian 的设备在状态快照里标明不可用原因、直连可用；
-// local.set_env 装好后 local 与经 Debian 的设备均为可用且 ready；local.clear_env 以后恢复不可用。
 func TestBridgeLocalEnvStatus(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
@@ -743,7 +731,6 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 		t.Fatalf("expected re-fetched imported key: err=%v calls=%d", err, importedCalls.Load())
 	}
 
-	// onKeyMatched 直接写进中枢 SetHostMatchedKey：保存并推 changed，不拆连接，也不再发送 key_matched 管道消息。
 	added := decodeAs[mobile.AddReply](t, h.call("device.add", map[string]any{
 		"target": "alice@example.com",
 		"via":    sshlink.ViaDirect,
@@ -769,7 +756,6 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 	}
 	h.wireMu.Unlock()
 
-	// device.setkey 与 device.clear_key 经反向回调 list_keys 校验与清理导入密钥缓存。
 	h.call("device.clear_key", map[string]any{"key": "k-imp"})
 	if snapCleared, _ := h.fullState(); snapCleared.Devices[0].Key != "" {
 		t.Fatalf("device.clear_key did not clear host key: %+v", snapCleared.Devices)
@@ -803,8 +789,6 @@ func (d *blockingDropDevices) DropAll(targets ...string) {
 func (d *blockingDropDevices) WaitCleanup() { d.wg.Wait() }
 func (d *blockingDropDevices) Close()       { d.wg.Wait() }
 
-// 根因 B 回归测试：handleDropAll 在 CloseMasters/DropAll 阻塞期间不得卡住 mobile.Core 主循环，
-// state.snapshot 等依赖主循环的请求必须立即返回。
 func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -835,7 +819,6 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 		t.Fatal("drop_all did not enter Devices.DropAll")
 	}
 
-	// DropAll 正在阻塞中，此时调 state.delta（需进 mobile.Core.loop()）必须立即完成
 	snapDone := make(chan mobile.State, 1)
 	go func() {
 		st, _ := h.fullState()
@@ -862,7 +845,6 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	}
 }
 
-// init 打开 runlog 后应将标准库 log 接入 <dir>/diag/zeta.log，确保中枢日志真正写入文件。
 func TestBridgeInitRedirectsStdLogToRunlog(t *testing.T) {
 	h := startHarness(t)
 	dir := t.TempDir()
@@ -944,7 +926,6 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 		"The server rejected Zeta's public key. Add it to ~/.ssh/authorized_keys on that device.",
 	)
 
-	// 切换语言后中枢应推送 changed，且后续 state.delta 因 locale 变更回落全量以刷新中枢预渲染文案。
 	snap, cursor := h.fullState()
 	h.request(map[string]any{"method": "set_lang", "lang": "zh-Hans"})
 	h.waitChangedAfter(snap.Seq)
@@ -1009,9 +990,6 @@ func (h *harness) sendChatAsync(text string) <-chan error {
 	return done
 }
 
-// assertReplyBeforePush 核对打开类调用的应答早于它引出的推送：带这个 conv_id 的 event 不早于应答，应答之后还有 changed。
-// 应答之前的 changed 不算错：应答在核心跑那件事时写出，changed 等那一批跑完才写，上一批的 changed 可能晚于测试
-// 上一步取状态的应答才到。
 func assertReplyBeforePush(t *testing.T, wire []json.RawMessage, convID string) {
 	t.Helper()
 	replyIdx, changedAfter := -1, false
@@ -1146,8 +1124,6 @@ func (g *seqOrderGate) unlockOpen() {
 	}
 }
 
-// 验证 event 携带与 changed 共用的顶层 seq，open/new/fork 的 reply 严格早于其触发的 changed/event 写出，
-// 且 conv.open 未完成前紧随其后的 chat.send 不会报 MobileChatNotOpen。
 func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
@@ -1158,7 +1134,6 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	snap, _ := h.fullState()
 	hostID := snap.Devices[0].ID
 
-	// 1. new 在阻塞的 conv.open 返回前立即带回 conv_id，且 Opening 期间 chat.send 等待完成后发出
 	h.resetWireLog()
 	newRep := decodeAs[mobile.OpenReply](t, h.call("new", map[string]any{"backend": hostID}))
 	if !newRep.OK || newRep.ConvID == "" {
@@ -1179,7 +1154,6 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 		t.Fatal("missing conv.open")
 	}
 
-	// 2. fork 的 reply 同样带 conv_id 且早于其触发的 changed/event
 	h.resetWireLog()
 	forkRep := decodeAs[mobile.OpenReply](t, h.call("fork", map[string]any{"last": "a1"}))
 	if !forkRep.OK || forkRep.ConvID == "" || forkRep.ConvID == newRep.ConvID {
@@ -1188,7 +1162,6 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	snap2, cursor2 := h.waitChatOpened(forkRep.ConvID)
 	assertReplyBeforePush(t, h.wireSnapshot(), forkRep.ConvID)
 
-	// 3. 推一轮事件与状态，核对顶层 seq 单调递增且与 changed 共用同一条序号线
 	forkName := findMethodArg(link.Took(), "conv.fork", "as")
 	if forkName == "" {
 		t.Fatal("missing conv.fork")
@@ -1214,8 +1187,6 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	}
 }
 
-// 核心的草稿归界面管：新对话拿到会话号时，界面存的带图草稿中枢的输入栏不动，
-// 等界面经 drafts.rekey 改记。
 func TestBridgeDraftsOwnedByUI(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
@@ -1295,8 +1266,6 @@ func TestBridgeInitTimeZoneFormatsQuotaReset(t *testing.T) {
 	}
 }
 
-// handleCall 经 CallValueWith 直接按 err 分流：正常 JSON 载荷中带 error 字段时不被误判为调用失败，
-// 远端核心拒绝错误（*hostlink.ReplyError）则按当前语言本地化返回 error 字段。
 func TestBridgeCallValuePreservesPayloadErrorFieldAndLocalizesReplyError(t *testing.T) {
 	h := startHarness(t)
 	h.dev.OnChat = func(l *hubtest.ChatLink) {
@@ -1412,7 +1381,6 @@ func assertDialDNSError(t *testing.T, dial func(context.Context, string) (net.Co
 	}
 }
 
-// 经 callResolve 解析并拨号：首位地址连接被拒时回退到下一个可达地址并成功建连，全部不可达、空列表或错误均返回相应错误。
 func TestBridgeDialResolveFallbackAndErrors(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
@@ -1428,7 +1396,6 @@ func TestBridgeDialResolveFallbackAndErrors(t *testing.T) {
 	dial := h.dial
 	h.mu.Unlock()
 
-	// 多 IP 回退：127.0.0.2 不可达后自动切到 127.0.0.1 成功连接并可读写数据
 	conn, err := dial(context.Background(), net.JoinHostPort("multi.example.com", port))
 	if err != nil {
 		t.Fatalf("multi-IP fallback dial failed: %v", err)
@@ -1439,14 +1406,12 @@ func TestBridgeDialResolveFallbackAndErrors(t *testing.T) {
 		t.Fatalf("unexpected fallback conn payload=%q err=%v", got, err)
 	}
 
-	// 传入字面 IP 时直接拨号，不经过 callResolve
 	ipConn, err := dial(context.Background(), net.JoinHostPort("127.0.0.1", port))
 	if err != nil {
 		t.Fatalf("direct IP dial failed: %v", err)
 	}
 	_ = ipConn.Close()
 
-	// 全部解析地址不可达及监听关闭后均返回错误
 	if c, err := dial(context.Background(), net.JoinHostPort("allbad.example.com", port)); err == nil {
 		_ = c.Close()
 		t.Fatal("expected error when all resolved addresses are unreachable")
@@ -1483,7 +1448,6 @@ func waitTwoCallbackMethods(t *testing.T, ch <-chan callMsg) {
 	}
 }
 
-// 关机时 cleanup/failCalls 立即关闭所有挂起中的反向回调通道，避免等待 30s 超时而挂死。
 func TestBridgeShutdownFailsPendingCalls(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
@@ -1510,7 +1474,6 @@ func TestBridgeShutdownFailsPendingCalls(t *testing.T) {
 	if !rep.OK {
 		t.Fatalf("shutdown reply unexpected: %+v", rep)
 	}
-	// 关闭写端，避免测试结束清理再次向已退出的无缓冲管道写入而阻塞。
 	_ = h.inW.Close()
 
 	for _, item := range []struct {
@@ -1531,11 +1494,9 @@ func TestBridgeShutdownFailsPendingCalls(t *testing.T) {
 	}
 }
 
-// init 完成前触发的 onKeyMatched 先缓冲在 pendingMatched，init 完成后统一派发并写入中枢设备状态。
 func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 	dir := t.TempDir()
 
-	// 先初始化并写入一台直连设备，持久化到配置目录。
 	h1 := startHarness(t)
 	h1.initDefault(map[string]any{"dir": dir})
 	p := decodeAs[mobile.Probed](t, h1.call("probe.via", map[string]any{
@@ -1547,7 +1508,6 @@ func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 	_ = h1.request(map[string]any{"method": "shutdown"})
 	_ = h1.inW.Close()
 
-	// 第二次启动：在 NewPorts 阶段（core 尚未赋值）模拟 onKeyMatched 提前到达，验证 init 完成后正确落盘。
 	t.Cleanup(assets.ResetExternal)
 	dev2 := hubtest.NewDevices()
 	inR, inW := io.Pipe()
@@ -1569,7 +1529,6 @@ func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 			_ func(context.Context, string) (net.Conn, error),
 			onKeyMatched func(hID, kID string),
 		) (hub.Ports, *sshlink.Links, error) {
-			// 空参数忽略，有效事件在 init 完成前先入 pendingMatched 缓冲。
 			onKeyMatched("", "ignored")
 			onKeyMatched(hostID, "")
 			onKeyMatched(hostID, "k-preinit")
@@ -1611,7 +1570,6 @@ func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 	}
 }
 
-// 未知管道方法、未初始化时调用受保护方法（call）以及非法 init 参数、未知 RPC 方法均返回协议错误。
 func TestBridgeProtocolErrorsAndUninitializedCalls(t *testing.T) {
 	h := startHarness(t)
 
@@ -1627,18 +1585,14 @@ func TestBridgeProtocolErrorsAndUninitializedCalls(t *testing.T) {
 		}
 	}
 
-	// 未知顶层方法
 	assertReplyErr(map[string]any{"method": "no_such_method"}, "unknown method: no_such_method")
 
-	// init 前调用受保护的 call 方法
 	assertReplyErr(map[string]any{"method": "call", "call": "state.delta", "params": map[string]any{"since": 0}}, "core not initialized")
 	assertReplyErr(map[string]any{"method": "call", "call": "device.add", "params": map[string]any{"target": "me@box", "via": sshlink.ViaDirect}}, "core not initialized")
 
-	// 非法 init 参数不会误标为已初始化
 	assertReplyErr(map[string]any{"method": "init", "params": "bad-json-type"}, "invalid init params")
 	assertReplyErr(map[string]any{"method": "call", "call": "state.delta"}, "core not initialized")
 
-	// 正常初始化后：缺少 call 方法名、未知 RPC 方法返回各自错误
 	h.initDefault(nil)
 	assertReplyErr(map[string]any{"method": "call", "call": ""}, "missing call method")
 	assertReplyErr(map[string]any{"method": "call", "call": "no.such.rpc"}, "unknown method")

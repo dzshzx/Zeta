@@ -74,7 +74,6 @@ func waitFileLines(t *testing.T, path string, want int) []string {
 	}
 }
 
-// waitPIDs 等 path 里写下 want 个各不相同的进程号。
 func waitPIDs(t *testing.T, path string, want int) []int {
 	t.Helper()
 	var pids []int
@@ -194,7 +193,6 @@ func TestDebianRunEnvSharedFoldersAndStreamingServe(t *testing.T) {
 	f.env.SetSharedFolders([]SharedFolder{{Name: "docs", Source: sharedSrc}})
 	f.env.SetTimeZone("America/New_York")
 
-	// 一次性命令：核对 TZ、ZETA_NAME、HOME、stdin、stdout、退出码与挂载参数
 	r, err := f.env.Run(`printf '%s|%s|%s|%s\n' "$TZ" "$ZETA_NAME" "$HOME" "$(cat)"`, []byte("hello-stdin"), 10*time.Second, false)
 	if err != nil || r.Code != 0 || r.TimedOut {
 		t.Fatalf("Run failed: err=%v res=%+v", err, r)
@@ -210,12 +208,10 @@ func TestDebianRunEnvSharedFoldersAndStreamingServe(t *testing.T) {
 	if !strings.Contains(string(mounts), "-o bind "+sharedSrc+" "+f.rootfs+SharedLinuxRoot+"/docs") {
 		t.Errorf("shared folder mount missing from log:\n%s", mounts)
 	}
-	// 本机 Debian 的退出码 255 不应被判成网络断连
 	if problem := f.env.LinkProblem(sshlink.Result{Code: sshlink.ConnectionFailed, Stderr: "boom"}); problem != "" {
 		t.Errorf("local LinkProblem = %q, want empty", problem)
 	}
 
-	// 流式常驻命令（OpenServe + StartServe）
 	shell := NewLocalShell(f.env, testName)
 	ev := newEvents()
 	srv := StartServe(ServeOptions{
@@ -255,7 +251,6 @@ wait
 		p.Close()
 		_ = p.Wait()
 	})
-	// 等事件（stdout 打印 ready 且 3 个 PID 都写入文件），不硬编码 sleep
 	rd := bufio.NewReader(p.Stdout)
 	line, err := rd.ReadString('\n')
 	if err != nil || strings.TrimSpace(line) != "ready" {
@@ -269,7 +264,6 @@ wait
 	for _, pid := range pids {
 		waitPIDDead(t, pid)
 	}
-	// 核对单次 ps + 单次 awk 约束：一次 SIGTERM 前收集 + 最多一次 SIGKILL 前重新收集，绝不能按 /proc/<pid> 逐个 fork awk
 	awkData, err := os.ReadFile(f.awkLog)
 	if err != nil {
 		t.Fatalf("awk log missing: %v", err)
@@ -282,7 +276,6 @@ wait
 func TestDebianRunTimeoutKillsSubtreeAndLeavesNoOrphans(t *testing.T) {
 	f := newFakeDebian(t)
 	pidFile := filepath.Join(f.dir, "timeout.pids")
-	// 启动子进程和忽略 SIGTERM 的孙进程，验证超时能及时返回且整棵子树被回收
 	cmd := `
 (
   trap '' TERM
@@ -347,7 +340,6 @@ func TestDebianSSHOptionsAndCloseMasters(t *testing.T) {
 func TestDebianSSHTransportAndCloseMastersExecution(t *testing.T) {
 	f := newFakeDebian(t)
 	sshLog := filepath.Join(f.dir, "ssh.log")
-	// 放一个假 ssh 到 binDir：记录参数；-O exit 直接退出 0；否则执行远端命令（最后一项参数）
 	fakeSSH := `#!/bin/sh
 printf '%s\n' "$*" >> ` + Quote(sshLog) + `
 for a in "$@"; do
@@ -400,7 +392,6 @@ func TestDebianConfigHostsSingleSuSemanticsAndSafety(t *testing.T) {
 		_ = os.Remove(f.suLog)
 	}
 
-	// 1. 尚无 ~/.ssh/config 时返回空切片且无错，仅执行 1 次 su
 	resetSuLog()
 	aliases, err := f.env.ConfigHosts()
 	if err != nil || len(aliases) != 0 {
@@ -410,7 +401,6 @@ func TestDebianConfigHostsSingleSuSemanticsAndSafety(t *testing.T) {
 		t.Fatalf("missing config su calls = %d, want 1", n)
 	}
 
-	// 2. 完整语义：config + config.local + 多级 Include + 符号链接循环 + 深度限制 + 空白 HOME + 命令注入防护
 	spacedHome := filepath.Join(f.dir, "home with space")
 	sshDir := filepath.Join(spacedHome, ".ssh")
 	confD := filepath.Join(sshDir, "conf.d")
@@ -452,7 +442,6 @@ func TestDebianConfigHostsSingleSuSemanticsAndSafety(t *testing.T) {
 	if err := os.Symlink(filepath.Join(confD, "01.conf"), filepath.Join(confD, "loop.conf")); err != nil {
 		t.Fatal(err)
 	}
-	// 9 层链条验证 depth <= 8 截断：config(0) -> d1(1) -> ... -> d8(8) -> d9(9，被跳过)
 	for depth := 1; depth <= 9; depth++ {
 		var body string
 		if depth < 9 {
@@ -488,7 +477,6 @@ func TestDebianConfigHostsSingleSuSemanticsAndSafety(t *testing.T) {
 		"depth-1", "depth-2", "depth-3", "depth-4", "depth-5", "depth-6", "depth-7",
 		"tilde-host", "abs-host", "local-only",
 	}
-	// config(0) -> 02.conf(1) -> d1(2) -> ... -> d7(8)，d8 为 depth 9 应被限深跳过
 	if !reflect.DeepEqual(aliases, want) {
 		t.Fatalf("ConfigHosts = %v\nwant:         %v", aliases, want)
 	}
@@ -496,7 +484,6 @@ func TestDebianConfigHostsSingleSuSemanticsAndSafety(t *testing.T) {
 		t.Fatal("ConfigHosts executed command substitution!")
 	}
 
-	// 3. su 失败时返回包含 stderr 的错误，不当成空列表
 	brokenSu := filepath.Join(f.dir, "broken-su")
 	if err := os.WriteFile(brokenSu, []byte("#!/bin/sh\necho 'su: permission denied' >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -529,7 +516,6 @@ func TestDebianOutputReadableAfterWait(t *testing.T) {
 	}
 }
 
-// 命令留下的后台进程还拿着标准输出时，Close 以后读的那边照样结束，不等那个进程。
 func TestDebianCloseEndsReadsHeldOpenByBackgroundProcess(t *testing.T) {
 	f := newFakeDebian(t)
 	held := filepath.Join(f.dir, "held.pid")
@@ -538,7 +524,6 @@ func TestDebianCloseEndsReadsHeldOpenByBackgroundProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 测试中途失败时也收掉：进程号从它自己写的文件里取
 	t.Cleanup(func() {
 		data, _ := os.ReadFile(held)
 		if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {

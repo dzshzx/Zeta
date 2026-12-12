@@ -27,7 +27,6 @@ class ImagesTest {
         assertEquals(470 to 1024, Images.fitWithin(1220, 2656, 1024))
         assertEquals(800 to 600, Images.fitWithin(800, 600, 1024))
         assertEquals(1568 to 1176, Images.fitWithin(4000, 3000, 1568))
-        // 四舍五入：200 × 100/300 = 66.7 → 67（截断会得 66）
         assertEquals(100 to 67, Images.fitWithin(300, 200, 100))
         assertEquals(1 to 100, Images.fitWithin(2, 1000, 100))
     }
@@ -68,7 +67,6 @@ class ImagesTest {
             }
         assertTrue(clear.hasAlpha())
         val pixel = jpegPixel(Images.jpeg(clear, 80))
-        // JPEG 有损，按接近白色判断；不垫底时是黑色
         assertTrue(
             "0x" + Integer.toHexString(pixel),
             Color.red(pixel) > 240 && Color.green(pixel) > 240 && Color.blue(pixel) > 240,

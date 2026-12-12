@@ -113,7 +113,6 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill) 
 	return ordered, byName
 }
 
-// buildCommandsList 汇总内置 / 命令与已启用技能：重名时内置命令占住 /name，同名技能仍可在 skillByName 中经 $name 调用。
 func (b *bridge) buildCommandsList() []map[string]any {
 	b.skillsMu.RLock()
 	skills := append([]codexSkill(nil), b.skills...)
@@ -140,8 +139,6 @@ func (b *bridge) buildCommandsList() []map[string]any {
 	return cmds
 }
 
-// appendMatchedSkills 扫描正文里的 /技能名 与 $技能名，把命中当前已启用技能且尚未记录的项追加到 dst。
-// / 开头的内置命令名不作为技能注入，$ 开头允许显式命中同名技能。
 func (b *bridge) appendMatchedSkills(dst []codexSkill, seen map[string]bool, text string) []codexSkill {
 	tokens := sessionproto.ScanCommandTokens(text, true)
 	if len(tokens) == 0 {

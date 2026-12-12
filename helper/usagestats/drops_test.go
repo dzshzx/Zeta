@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// record 在同一周期内读数回落（官方中途清零或重算档位）时给那一行带上 dropped_from：入库保留这个标记，
-// 周期报告据此分段估算额度并列出回落。
-
 func TestReadingDropIsStoredFromReadingLog(t *testing.T) {
 	ctx := newTestContext(t)
 	line := func(ts int64, used float64) obj {
@@ -16,7 +13,7 @@ func TestReadingDropIsStoredFromReadingLog(t *testing.T) {
 	writeJSONL(t, ctx.Args.rateLimitLog("claude"),
 		line(1790000100, 34.0),
 		with(line(1790000200, 2.0), obj{"dropped_from": 34.0}),
-		with(line(1790000300, 3.0), obj{"dropped_from": "34"}), // 不是数字：整行跳过
+		with(line(1790000300, 3.0), obj{"dropped_from": "34"}),
 	)
 	if err := primary.CollectReadings(ctx); err != nil {
 		t.Fatal(err)
@@ -35,7 +32,7 @@ func TestCycleReportSplitsAtDrop(t *testing.T) {
 	src := primary
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
-	for i := int64(1); i <= 6; i++ { // 每条请求 $5
+	for i := int64(1); i <= 6; i++ {
 		cycAddEvent(t, ctx, "claude", begin+i*1000)
 	}
 	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+1500), 10.0, resets)
@@ -60,8 +57,6 @@ func TestCycleReportSplitsAtDrop(t *testing.T) {
 	if r.UsedPercent == nil || *r.UsedPercent != 12.0 {
 		t.Errorf("used_percent = %v，期望最新读数 12", r.UsedPercent)
 	}
-	// 回落前一段 $10 / 20%，回落后一段 $10 / 10%；20% → 2% 之间的 $10 跨过清零，不计。
-	// 不分段时会是 $30 / 12% = 250
 	if r.QuotaEstimate == nil || r.QuotaEstimate.Method != "ratio" || !approx(r.QuotaEstimate.Estimate, 66.67) {
 		t.Fatalf("quota_estimate = %+v，期望 ratio 66.67", r.QuotaEstimate)
 	}
@@ -77,8 +72,6 @@ func TestCycleReportSplitsAtDrop(t *testing.T) {
 
 func TestSplitSegmentsIgnoresRisingMultiMachineDrop(t *testing.T) {
 	t.Parallel()
-	// 机器 A 在回落后已记 10%（dropped_from=20），机器 B 随后记 12%（dropped_from=15）：
-	// 按时间合并后 10% → 12% 实际在上升，不应二次切段丢掉这一段增量。
 	points := []readingPoint{
 		{used: 20, cost: 10},
 		{used: 10, cost: 20, drop: true},

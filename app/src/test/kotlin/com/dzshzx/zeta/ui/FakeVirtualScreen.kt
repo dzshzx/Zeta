@@ -7,7 +7,6 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import java.io.InputStream
 import java.io.OutputStream
 
-/** 测试用的后台虚拟屏：画面来自 [reader]，背后的进程什么都不做。 */
 internal fun newFakeScreen(reader: ImageReader, worker: HandlerThread): VirtualScreen {
     val process =
         object : Process() {

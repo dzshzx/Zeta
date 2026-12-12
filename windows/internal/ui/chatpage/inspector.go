@@ -22,7 +22,6 @@ const (
 	inspectorMainMinWidth float32 = 420
 )
 
-// chatPageWidth 返回当前聊天页实际分得的宽度（DIP）：从窗口内容宽度中扣除展开的侧栏与 1 DIP 分隔线。
 func (a *Page) chatPageWidth(c *ui.Context) float32 {
 	if c == nil {
 		return 0
@@ -46,12 +45,10 @@ func (a *Page) chatPageWidth(c *ui.Context) float32 {
 	return winW
 }
 
-// inspectorFits 报告聊天页当前可用宽度是否足以容纳左侧最小主区与右侧详情轨（>= 720 DIP）。
 func (a *Page) inspectorFits(c *ui.Context) bool {
 	return a.chatPageWidth(c) >= inspectorMainMinWidth+inspectorRailWidth
 }
 
-// chatStreamWidth 返回聊天流与查找栏所在左主区的可用宽度（DIP）。
 func (a *Page) chatStreamWidth(c *ui.Context, p *chatPane) float32 {
 	avail := a.chatPageWidth(c)
 	if a.showInspectorRail(c, p) {
@@ -66,7 +63,6 @@ func hasInspectorContent(p *chatPane) bool {
 	return len(p.state.Todos) > 0 || p.crews.any() || p.crews.boardProblem(p.state) || hasInspectorBackground(p.state)
 }
 
-// syncInspectorOpen 在用户未手动切换过开关时，有待办、活跃后台项或还在的协同队伍就默认展开右侧详情轨。
 func syncInspectorOpen(p *chatPane) {
 	if p == nil || p.inspectorTouched {
 		return
@@ -126,7 +122,6 @@ func inspectorPillSummary(s chat.State) inspectorPillInfo {
 	}
 }
 
-// inspectorToggleButton 是 chatHeader 右侧的紧凑开关胶囊，点击切换右侧会话详情轨的展开与收起。
 func (a *Page) inspectorToggleButton(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	info := inspectorPillSummary(p.state)
@@ -171,8 +166,6 @@ func (a *Page) inspectorToggleButton(c *ui.Context, p *chatPane) {
 	})
 }
 
-// inspectorRail 是右侧可折叠的「会话详情轨」：宽 300 DIP、Sidebar 底色、左侧 1px 分隔线，从上到下是任务进度、在跑的工作流、协同队伍、
-// 子代理与后台任务。
 func (a *Page) inspectorRail(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	ui.Column(c.Key("inspector-rail")).Width(inspectorRailWidth).FillHeight().Shrink(0).
@@ -263,12 +256,10 @@ func inspectorTodoMark(c *ui.Context, s string) {
 	}
 }
 
-// hasInspectorBackground 报告有没有普通子代理或后台任务；工作流和协同队伍另有自己的卡，不算在里面。
 func hasInspectorBackground(s chat.State) bool {
 	return hasAgentTreeEntry(s) || hasExtraBackgroundTasks(s)
 }
 
-// inspectorBackgroundCard 是「后台运行」卡：普通子代理的执行树和后台任务。
 func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	s := p.state
@@ -408,7 +399,6 @@ func (a *Page) inspectorTaskItem(c *ui.Context, p *chatPane, t tasks.Task) {
 	})
 }
 
-// inspectorJumpRow 是一张卡底部的一行，点了打开它的整页。
 func inspectorJumpRow(c *ui.Context, key, label string, onClick func()) {
 	k := widget.Of(c)
 	ui.Box(c).FillWidth().Height(1).Background(k.Divider)
@@ -429,7 +419,6 @@ func (a *Page) formatElapsedSince(c *ui.Context, startedAt int64) string {
 	return tasks.FormatElapsedIn(c.Locale(), a.tickSince(c, startedAt))
 }
 
-// tickSince 是从 startedAt 到现在的毫秒数，并安排在它满下一秒时重画。
 func (a *Page) tickSince(c *ui.Context, startedAt int64) int64 {
 	ms := max(a.now().UnixMilli()-startedAt, 0)
 	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
@@ -466,7 +455,6 @@ func agentTreeRunningStartedAt(s chat.State) int64 {
 	return fallback
 }
 
-// todoPositionCount 是当前做到第几项：做完的加上正在做的那一项。
 func todoPositionCount(l []sessionproto.Todo) int {
 	n := todosDone(l)
 	if todoAt(l, sessionproto.TodoInProgress) >= 0 {
@@ -475,12 +463,10 @@ func todoPositionCount(l []sessionproto.Todo) int {
 	return min(n, len(l))
 }
 
-// todoPosition 是「第几项/共几项」：做完的加上正在做的那一项。
 func todoPosition(l []sessionproto.Todo) string {
 	return strconv.Itoa(todoPositionCount(l)) + "/" + strconv.Itoa(len(l))
 }
 
-// todoRingFraction 是进度环比例，与 todoPosition 的当前项口径一致。
 func todoRingFraction(l []sessionproto.Todo) float32 {
 	if len(l) == 0 {
 		return 0
@@ -488,7 +474,6 @@ func todoRingFraction(l []sessionproto.Todo) float32 {
 	return float32(todoPositionCount(l)) / float32(len(l))
 }
 
-// todosDone 是清单里做完了几项。
 func todosDone(l []sessionproto.Todo) int {
 	n := 0
 	for _, t := range l {
@@ -499,7 +484,6 @@ func todosDone(l []sessionproto.Todo) int {
 	return n
 }
 
-// todoAt 是清单里第一项状态是 status 的下标，没有时为 -1。
 func todoAt(l []sessionproto.Todo, status string) int {
 	return slices.IndexFunc(l, func(t sessionproto.Todo) bool { return t.Status == status })
 }

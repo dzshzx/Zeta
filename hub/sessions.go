@@ -20,19 +20,12 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 侧栏对会话的操作（同 Kotlin 版的 SessionList、SessionTools）：置顶（pins.go）、改名、归档、删除、导出。
-// 都是那台核心的 sessions.* 方法（docs/core.md「会话」），走给对话用的那条 serve 连接（导出走取大块数据的那条，见 bulk.go）。
-// 界面先改，操作马上看得到；没成时改回去，原因交给调用方。改完的结果核心经 sessions.watch 推来，不另外重读。
-
-// sessionsTimeout 是一次 sessions.* 最多等多久（删除、导出要读写大的会话记录）。
 const sessionsTimeout = 2 * time.Minute
 
-// sessionsCall 是在后台对设备 backend 的核心发 sessions.* 请求的办法（给对话用的那条连接）。在主线程上取，在后台调用。
 func (h *Hub) sessionsCall(backend string) *coreapi.Client {
 	return coreapi.New(connCaller{h: h, backend: backend, conn: h.chatConn(backend)})
 }
 
-// connCaller 经设备 backend 上给对话用的连接 conn 发请求：不是核心答的出错（连不上）时，一次都没连上的连接丢掉，下次重新连。
 type connCaller struct {
 	h       *Hub
 	backend string
@@ -47,7 +40,6 @@ func (c connCaller) Call(ctx context.Context, method string, params map[string]a
 	return raw, err
 }
 
-// callers 是 list 涉及的各台设备的核心（设备编号 → open 给的）。在主线程上取。
 func callers(list []hostlink.Session, open func(backend string) *coreapi.Client) map[string]*coreapi.Client {
 	calls := map[string]*coreapi.Client{}
 	for _, s := range list {
@@ -58,7 +50,6 @@ func callers(list []hostlink.Session, open func(backend string) *coreapi.Client)
 	return calls
 }
 
-// background 在后台跑 work，它返回的函数（不是 nil 时）交回主线程跑。timeout 是 work 的时限；为 0 时不设（work 做的事自己有时限）。
 func (h *Hub) background(timeout time.Duration, work func(ctx context.Context) func()) {
 	h.run(func() {
 		ctx := context.Background()
@@ -73,10 +64,8 @@ func (h *Hub) background(timeout time.Duration, work func(ctx context.Context) f
 	})
 }
 
-// sameSession：a、b 是同一台设备上的同一个会话。
 func sameSession(a, b hostlink.Session) bool { return a.Backend == b.Backend && a.ID == b.ID }
 
-// patch 改列表里（连同搜索额外命中和聊天窗格开着的）会话 s 的样子。
 func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
 	for i := range h.sessions {
 		if sameSession(h.sessions[i], s) {
@@ -97,7 +86,6 @@ func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
 	h.changed()
 }
 
-// forget 把会话 s 从列表、搜索额外命中和新回答的标记里去掉，返回把它照原样放回原处的办法（核心没删时用；这期间列表里又有了它就不动）。
 func (h *Hub) forget(s hostlink.Session) (restore func()) {
 	same := func(x hostlink.Session) bool { return sameSession(x, s) }
 	at := slices.IndexFunc(h.sessions, same)
@@ -148,7 +136,7 @@ func (h *Hub) Rename(s hostlink.Session, title string, failed func(error)) {
 		return func() {
 			h.patch(s, func(x *hostlink.Session) {
 				switch {
-				case x.Title != title: // 这期间又改过的不动
+				case x.Title != title:
 				case err != nil:
 					x.Title = old
 				default:
@@ -259,7 +247,6 @@ type activeError struct{}
 
 func (activeError) Error() string { return locales.HubSessionActive() }
 
-// someFailed 是几个会话一起操作时有没成的：bad 个没成，first 是第一个原因（errors.Is、As 认得它）。说法按界面当前的语言出。
 type someFailed struct {
 	bad   int
 	first error
@@ -283,13 +270,13 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 	for _, s := range list {
 		restore[Key(s)] = h.forget(s)
 	}
-	stale := map[string]bool{} // 要重订列表的设备
+	stale := map[string]bool{}
 	var deleted []hostlink.Session
 	h.eachDone(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		_, err := core.DeleteSession(ctx, s.ID)
 		switch code, _ := hostlink.ReplyCode(err); code {
 		case sessionproto.CodeNoSession:
-			return nil // 已经不在了
+			return nil
 		case sessionproto.CodeActive:
 			return ErrActive
 		}
@@ -307,7 +294,6 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 			}
 		}
 	}, func(err error) {
-		// 各个的结果都交过 settle 才到这里
 		finish := func() {
 			for _, id := range slices.Sorted(maps.Keys(stale)) {
 				h.rewatch(id)
@@ -401,7 +387,6 @@ func (h *Hub) EndChat(convID string, done func(error)) {
 	})
 }
 
-// each 在后台对 list 里的会话各做一次 do（见 fanOut），每个的结果交给主线程上的 settle，最后把没成的说成一个错误交给 failed。
 func (h *Hub) each(list []hostlink.Session, do func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error,
 	settle func(s hostlink.Session, err error), failed func(error)) {
 	h.eachDone(list, do, settle, func(err error) {
@@ -411,7 +396,6 @@ func (h *Hub) each(list []hostlink.Session, do func(ctx context.Context, core *c
 	})
 }
 
-// eachDone 同 each，只是全成了也收尾：done 拿到没成的说成的那个错误，全成了是 nil。
 func (h *Hub) eachDone(list []hostlink.Session, do func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error,
 	settle func(s hostlink.Session, err error), done func(error)) {
 	calls := callers(list, h.sessionsCall)
@@ -437,11 +421,8 @@ func (h *Hub) eachDone(list []hostlink.Session, do func(ctx context.Context, cor
 	})
 }
 
-// perDevice 是批量操作时每台设备最多同时发几个请求。
 const perDevice = 4
 
-// fanOut 对 list 里的会话各做一次 do 并等它们做完：每台设备最多 perDevice 个同时做，几台之间互不等。
-// 第 i 个结果是 list[i] 的。阻塞，在后台调用。
 func fanOut[T any](list []hostlink.Session, do func(s hostlink.Session) T) []T {
 	out := make([]T, len(list))
 	slots := map[string]chan struct{}{}
@@ -463,7 +444,6 @@ func fanOut[T any](list []hostlink.Session, do func(s hostlink.Session) T) []T {
 	return out
 }
 
-// rewatch 重新订阅设备 id 的会话列表，拿一份整份的（操作没成、要和那边对上时）。
 func (h *Hub) rewatch(id string) {
 	if _, ok := h.watches[id]; ok {
 		h.unwatch(id)
@@ -483,8 +463,8 @@ func (h *Hub) Export(list []hostlink.Session, now time.Time, done func(Exported)
 	if len(list) == 0 {
 		return
 	}
-	var heads []hostlink.Session // 每台一个，按第一次出现的先后
-	ids := map[string][]string{} // 设备编号 → 要导出的会话号
+	var heads []hostlink.Session
+	ids := map[string][]string{}
 	for _, s := range list {
 		if ids[s.Backend] == nil {
 			heads = append(heads, s)
@@ -502,7 +482,7 @@ func (h *Hub) Export(list []hostlink.Session, now time.Time, done func(Exported)
 			answer, err := calls[s.Backend].ExportSessions(ctx, ids[s.Backend], offset/60)
 			return result{answer.Parts, err}
 		})
-		got := map[string]sessionproto.ExportPart{} // Key → 那个会话的导出
+		got := map[string]sessionproto.ExportPart{}
 		var first error
 		for i, r := range results {
 			first = cmp.Or(first, r.err)
@@ -514,7 +494,7 @@ func (h *Hub) Export(list []hostlink.Session, now time.Time, done func(Exported)
 		for _, s := range list {
 			if p, ok := got[Key(s)]; ok {
 				parts = append(parts, p)
-				delete(got, Key(s)) // 同一个只算一次
+				delete(got, Key(s))
 			}
 		}
 		return func() {
@@ -522,14 +502,12 @@ func (h *Hub) Export(list []hostlink.Session, now time.Time, done func(Exported)
 				failed(cmp.Or(first, error(errNothingExported)))
 				return
 			}
-			// 几台合成的标题、空标题的文件名用界面的语言
 			title, markdown := sessionproto.CombineExports(parts, i18n.Locale())
 			done(Exported{Name: sessionproto.ExportFileName(title, now, i18n.Locale()), Content: markdown})
 		}
 	})
 }
 
-// errNothingExported：几台都答了，可一个会话都没导出来（不该发生：核心一个都导不出来时自己答出错）。
 var errNothingExported error = nothingExported{}
 
 type nothingExported struct{}

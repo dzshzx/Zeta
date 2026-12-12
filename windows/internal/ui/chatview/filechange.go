@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// diffCounts 是改动 d 增、删的行数和对比的总行数。
 func diffCounts(d *items.Diff) (added, removed, total int) {
 	for _, h := range d.Hunks {
 		for _, l := range h.Lines {
@@ -26,7 +25,6 @@ func diffCounts(d *items.Diff) (added, removed, total int) {
 	return added, removed, total
 }
 
-// diffLabel 是改动 d 的改动方式的说明；普通的改动没有。
 func diffLabel(d *items.Diff) string {
 	switch {
 	case d.Created:
@@ -39,7 +37,6 @@ func diffLabel(d *items.Diff) string {
 	return ""
 }
 
-// joinLines 把各行连起来，每行都带换行：对比视图按行比较时最后一行不会因为有没有换行而算作改了。
 func joinLines(lines []string) string {
 	if len(lines) == 0 {
 		return ""
@@ -47,7 +44,6 @@ func joinLines(lines []string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// takeLines 从头取最多 limit 行，最后一段可能只取一部分。
 func takeLines(hunks []items.Hunk, limit int) []items.Hunk {
 	var out []items.Hunk
 	for _, h := range hunks {
@@ -63,7 +59,6 @@ func takeLines(hunks []items.Hunk, limit int) []items.Hunk {
 	return out
 }
 
-// maxLineRunes：一行太长时只画前面这些字。
 const maxLineRunes = 400
 
 // toPatch 把各段对比写成 mygo 对比视图认的补丁：每段一个 hunk，行带 +、-、空格前缀。
@@ -101,7 +96,6 @@ func firstNumber(have, n int) int {
 	return n
 }
 
-// displayLine 去掉回车，太长的截断：免得一行排成几行、和行号对不上，也免得一行几万字的压缩文件拖慢排版。
 func displayLine(text string) string {
 	text = strings.ReplaceAll(text, "\r", "")
 	if utf8.RuneCountInString(text) > maxLineRunes {
@@ -110,7 +104,6 @@ func displayLine(text string) string {
 	return text
 }
 
-// hunkStart 从对比视图给的分隔条标题（"@@ -12,7 +12,8 @@"）里读出新文件里的起始行。
 func hunkStart(header string) int {
 	var oldStart, oldLines, newStart, newLines int
 	if _, err := fmt.Sscanf(header, "@@ -%d,%d +%d,%d @@", &oldStart, &oldLines, &newStart, &newLines); err != nil {

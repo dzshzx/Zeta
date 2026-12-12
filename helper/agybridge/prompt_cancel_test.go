@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 )
 
-// 协调者自己醒来输出（轮外的流）时用户发了新消息：新消息照样抢占，当时挂着的确认撤回并带上因新消息撤回的缘由。
 func TestOutOfTurnPromptCancelledByNewMessage(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendACP(map[string]any{

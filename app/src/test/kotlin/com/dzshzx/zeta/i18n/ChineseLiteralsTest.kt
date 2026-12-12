@@ -5,11 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/**
- * 手机版界面上的字都从文字表来（docs/i18n.md）：应用代码（`app/src/main` 的非测试代码，生成的取字函数除外）里含中文的字符串字面量
- * （注释不算）要么在日志调用、[UiLanguage.forClaude] 里（交给 Claude 的固定用源语言），要么登记在例外清单 [ALLOWED] 里，写明理由。
- * 清单里的条目对不上任何字面量时也失败：字面量改掉了就删掉条目。
- */
 class ChineseLiteralsTest {
     @Test
     fun chineseLiteralsAreLoggedSentToClaudeOrListed() {
@@ -37,7 +32,6 @@ class ChineseLiteralsTest {
         if (problems.isNotEmpty()) fail(problems.joinToString("\n\n"))
     }
 
-    /** 扫描器本身：注释、字符字面量不算，模板里嵌着的字符串单独算，日志调用和 forClaude 里的标为免查。 */
     @Test
     fun scannerSeesStringsNotComments() {
         val source =
@@ -71,7 +65,6 @@ class ChineseLiteralsTest {
         )
     }
 
-    /** 例外清单的一条：[fragment] 是字面量里的一段（`*` 是整个文件的含中文字面量都算）。 */
     private data class Entry(val path: String, val fragment: String) {
         fun covers(literal: Literal): Boolean =
             literal.path == path && (fragment == "*" || fragment in literal.text)
@@ -80,9 +73,7 @@ class ChineseLiteralsTest {
     private data class Literal(
         val path: String,
         val line: Int,
-        /** 引号之间的原文，`${…}` 里的代码换成 `${…}`（里面的字符串单独算）。 */
         val text: String,
-        /** 在日志调用或 [UiLanguage.forClaude] 里。 */
         val exempt: Boolean,
     )
 
@@ -99,7 +90,6 @@ class ChineseLiteralsTest {
             Entry(line.substring(0, first).trim(), line.substring(first + 3, last).trim())
         }
 
-    /** 要扫的文件：相对仓根的路径 → 文件。 */
     private fun sources(): List<Pair<String, File>> =
         SCANNED.flatMap { dir ->
                 File(ROOT, dir)
@@ -116,7 +106,6 @@ class ChineseLiteralsTest {
         val SCANNED = listOf("app/src/main")
         const val ALLOWED = "app/src/test/resources/i18n/chinese-literals-allowed.txt"
 
-        /** 这些调用的参数、这些块里的字面量免查：日志不翻译；forClaude 里的是交给 Claude 的，固定用源语言。 */
         val EXEMPT_CALLS =
             Regex(
                 """^(DiagLog\.(log|info|warn|error)|Log\.[vdiwe]|log\.info|UiLanguage\.forClaude)$""",
@@ -127,7 +116,6 @@ class ChineseLiteralsTest {
                 c in '　'..'〿' ||
                 c in '＀'..'￯'
 
-        /** Kotlin 源码 [text] 里含中文的字符串字面量。 */
         fun chineseLiterals(path: String, text: String): List<Literal> =
             KotlinStrings(text)
                 .scan()
@@ -137,14 +125,12 @@ class ChineseLiteralsTest {
                 }
     }
 
-    /** 只认得注释、字符和字符串字面量（含模板）的 Kotlin 扫描器；括号、花括号前的调用名用来判断是不是在日志调用里。 */
     private class KotlinStrings(private val s: String) {
         class Found(val line: Int, val text: String, val exempt: Boolean)
 
         private var i = 0
         private val found = ArrayList<Found>()
 
-        /** 还开着的 `(`、`{`，各记着它前面的调用名（没有时是空串）。 */
         private val frames = ArrayList<String>()
 
         fun scan(): List<Found> {
@@ -156,7 +142,6 @@ class ChineseLiteralsTest {
 
         private fun exempt() = frames.any { EXEMPT_CALLS.matches(it) }
 
-        /** 代码，直到文件结束；[stopAtBrace] 时到配对的 `}`（模板 `${…}` 里）为止。 */
         private fun code(stopAtBrace: Boolean) {
             val depth = frames.size
             while (i < s.length) {
@@ -175,7 +160,6 @@ class ChineseLiteralsTest {
             }
         }
 
-        /** 遇到 `)` 或 `}`：关掉这一层；是模板 `${…}` 的结尾（[stopAtBrace]、回到了进来时的层数）时返回 true。 */
         private fun close(c: Char, stopAtBrace: Boolean, depth: Int): Boolean {
             i++
             if (stopAtBrace && c == '}' && frames.size == depth) return true
@@ -183,9 +167,6 @@ class ChineseLiteralsTest {
             return false
         }
 
-        /**
-         * `(` 或 `{` 前面的名字（`DiagLog.info`、`forClaude`），跳过中间的空白和 `(…)` 参数（`forClaude {` 前面可以没有括号）。
-         */
         private fun callee(at: Int): String {
             var j = at - 1
             while (j >= 0 && s[j].isWhitespace()) j--
@@ -226,7 +207,6 @@ class ChineseLiteralsTest {
             while (i < s.length) {
                 when {
                     raw && s.startsWith("\"\"\"", i) -> {
-                        // 结尾可以多出引号："""a"""" 是 a"
                         while (s.startsWith("\"\"\"\"", i)) {
                             text.append('"')
                             i++

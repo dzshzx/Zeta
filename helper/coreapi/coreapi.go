@@ -65,13 +65,11 @@ func (cl *Client) WithHarness(harness string) *Client {
 	return &Client{c: harnessCaller{c: base, harness: h}}
 }
 
-// params 是一个请求的参数。
 type params = map[string]any
 
 // ErrNoResult：方法该有结果，核心却没给（result 缺或为 null）。
 var ErrNoResult = errors.New("核心没有给结果")
 
-// call 发请求、不要结果。
 func call(ctx context.Context, c Caller, method string, p params) error {
 	if p == nil {
 		p = params{}
@@ -80,7 +78,6 @@ func call(ctx context.Context, c Caller, method string, p params) error {
 	return err
 }
 
-// get 发请求，把 result 解成 T。result 缺或为 null 时返回 ErrNoResult。
 func get[T any](ctx context.Context, c Caller, method string, p params) (T, error) {
 	var out T
 	raw, err := raw(ctx, c, method, p)
@@ -96,7 +93,6 @@ func get[T any](ctx context.Context, c Caller, method string, p params) (T, erro
 	return out, nil
 }
 
-// maybe 同 get，只是 result 为 null 是正常的（「没有」）：这时返回 nil。
 func maybe[T any](ctx context.Context, c Caller, method string, p params) (*T, error) {
 	raw, err := raw(ctx, c, method, p)
 	if err != nil || isNull(raw) {
@@ -109,7 +105,6 @@ func maybe[T any](ctx context.Context, c Caller, method string, p params) (*T, e
 	return out, nil
 }
 
-// raw 发请求，result 原样返回（客户端要转交给别的方法、或自己按推送的写法解的）。
 func raw(ctx context.Context, c Caller, method string, p params) (json.RawMessage, error) {
 	if p == nil {
 		p = params{}

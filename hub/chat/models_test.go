@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// reportedModels 是 Claude Code 2.1.329 的 initialize 实际报的模型清单（顺序照原样，同手机版 ModelMenuTest 的 ReportedModels）。
 func reportedModels() []ModelOption {
 	out := []ModelOption{
 		{Value: "default", DisplayName: "Default (recommended)", ResolvedModel: "claude-opus-5-5"},
@@ -44,7 +43,6 @@ func TestSplitModelsAliasesOnTopOlderByFamilyNewestFirst(t *testing.T) {
 	}
 }
 
-// 没有别名的系列，最新的完整 ID 放上层；和别名指向同一个模型的完整 ID 不重复列；没报完整 ID 的别名按名字认系列。
 func TestSplitModelsSeriesWithoutAliasAndDuplicates(t *testing.T) {
 	full := func(id string) ModelOption { return ModelOption{Value: id, ResolvedModel: id} }
 	latest, older := SplitModels([]ModelOption{
@@ -64,7 +62,6 @@ func TestSplitModelsSeriesWithoutAliasAndDuplicates(t *testing.T) {
 	}
 }
 
-// 只有几个别名时全在上层，没有「更多模型」。
 func TestSplitModelsAliasesOnly(t *testing.T) {
 	aliases := []ModelOption{{Value: "opus"}, {Value: "sonnet"}, {Value: "haiku"}, {Value: "fable"}}
 	latest, older := SplitModels(aliases)
@@ -73,7 +70,6 @@ func TestSplitModelsAliasesOnly(t *testing.T) {
 	}
 }
 
-// 排在最前面的旧版本完整 ID 照样收进「更多模型」（不因为它在第一个就当成最新的）。
 func TestSplitModelsOlderFirstInList(t *testing.T) {
 	latest, older := SplitModels([]ModelOption{
 		{Value: "claude-opus-4-6", ResolvedModel: "claude-opus-4-6"},
@@ -84,7 +80,6 @@ func TestSplitModelsOlderFirstInList(t *testing.T) {
 	}
 }
 
-// Codex / GPT 系列按 sol、astra、terra、luna 等后缀（以及无后缀 gpt）分系列：各系列最新版本留上层，旧版本按系列从新到旧收进「更多模型」。
 func TestSplitModelsCodexSeries(t *testing.T) {
 	opt := func(id, name string) ModelOption {
 		return ModelOption{Value: id, DisplayName: name, ResolvedModel: id}
@@ -150,7 +145,6 @@ func TestModelNameVariantsAndCatalog(t *testing.T) {
 	if got := ModelName("gemini-4-flash-lite", variantOpts); got != "Gemini 4 Flash Lite" {
 		t.Fatalf("带档位后缀显示名解析失败：%q", got)
 	}
-	// 仅传入基础模型清单时，也应能剥离 -<effort> 后缀解析到基础模型显示名
 	baseOnly := []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}
 	if got := ModelName("gemini-4-neon-high", baseOnly); got != "Gemini 4 Neon" {
 		t.Fatalf("按基础模型回退解析变体失败：%q", got)
@@ -163,7 +157,6 @@ func TestModelNameVariantsAndCatalog(t *testing.T) {
 	}
 }
 
-// FullID：完整 ID 就是它自己，别名看 Claude Code 报的 resolvedModel，都没有时为空。
 func TestModelFullID(t *testing.T) {
 	for _, c := range []struct {
 		m    ModelOption
@@ -187,7 +180,6 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if got := FallbackModels(sessionproto.HarnessAgy); len(got) != 0 {
 		t.Fatalf("FallbackModels(agy) 应为空，实际 %+v", got)
 	}
-	// 后备清单和「模型目录就是清单」都照工具描述
 	if got := values(FallbackModels("")); !slices.Equal(got, []string{"fable", "opus", "sonnet", "haiku"}) {
 		t.Fatalf("默认工具的后备清单 %q", got)
 	}
@@ -232,7 +224,6 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if claudeHas("opus", "unknown") {
 		t.Error("unexpected effort support")
 	}
-	// 模型声明的 none 认得，排在 low 前；没声明档位的兜底不给 none
 	if got := NormalizeEffortLevels([]string{"high", "none", "low"}); !slices.Equal(got, []string{"none", "low", "high"}) {
 		t.Errorf("NormalizeEffortLevels with none = %v", got)
 	}
@@ -302,13 +293,11 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatalf("opus 3-level spec = %+v", specOpus)
 	}
 
-	// 单变体模型 gpt-oss-120b-medium 必须精确匹配自身，不能被剥离成 gpt-oss-120b
 	specOSS := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gpt-oss-120b-medium", Models: agyModels}, "", "")
 	if specOSS.Visible || len(specOSS.Levels) != 0 {
 		t.Fatalf("gpt-oss-120b-medium should not strip to gpt-oss-120b: %+v", specOSS)
 	}
 
-	// agy 未知/下线模型回退只允许 low..xhigh（不含 max/ultra），Codex 未知模型给没声明档位时的五个普通档位
 	retiredAgy := State{Harness: sessionproto.HarnessAgy, ReportedModel: "gemini-2-retired", Models: agyModels}.EffortLevels("")
 	if want := []string{"low", "medium", "high", "xhigh"}; !slices.Equal(retiredAgy, want) {
 		t.Fatalf("retired agy fallback = %v, want %v", retiredAgy, want)
@@ -318,7 +307,6 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatalf("codex fallback = %v, want %v", unknownCodex, sessionproto.FallbackEffortLevels)
 	}
 
-	// s.Models 中某模型未声明思考强度时应继续查找 fallbackLists；若 s.Models 显式声明则以 s.Models 为准
 	undeclaredState := State{
 		Harness:       sessionproto.HarnessAgy,
 		ReportedModel: "gemini-4-neon-xhigh",
@@ -336,7 +324,6 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatalf("State.Models explicit SupportsEffort=false must win over fallbackLists: %#v", got)
 	}
 
-	// EffortLevelIndex 与 BuildEffortSpec 按当前模型档位数缩放（3/4/5/6 档及越界/空值）
 	for _, tc := range []struct {
 		name   string
 		levels []string
@@ -375,7 +362,6 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatalf("Ultra 不应占刻度：%+v", spec6)
 	}
 
-	// DeclaredEffortLevels 按认得的档位表过滤并规范排序：模型声明的 none 认得、排在最前，不认得的（Codex 的 minimal）过滤掉，避免表盘与菜单错位
 	unsorted := ModelOption{Value: "codex-x", SupportedEffortLevels: []string{"none", "high", "minimal", "low", "xhigh"}}
 	if got := unsorted.DeclaredEffortLevels(); !slices.Equal(got, []string{"none", "low", "high", "xhigh"}) {
 		t.Fatalf("DeclaredEffortLevels should normalize and filter non-standard levels, got %v", got)
@@ -385,7 +371,6 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatalf("DeclaredEffortLevels with only unknown levels should return non-nil empty slice, got %#v", got)
 	}
 
-	// 精确命中未声明档位的条目时直接停止，不再剥离 -medium 误匹配到同名基础模型
 	undeclaredExact := []ModelOption{
 		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)"},
 		{Value: "gpt-oss-120b", DisplayName: "GPT-OSS 120B", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "high"}},
@@ -395,7 +380,6 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 	}
 }
 
-// Ultracode 开关跟着思考强度菜单：核心报了且这个进程用得了才给；模型不支持思考强度时菜单也照样露出来放开关。
 func TestEffortSpecUltracodeToggle(t *testing.T) {
 	f := false
 	noEffort := []ModelOption{{Value: "plain", DisplayName: "Plain", ResolvedModel: "plain", SupportsEffort: &f}}
@@ -427,8 +411,6 @@ func TestEffortSpecUltracodeToggle(t *testing.T) {
 	}
 }
 
-// 核心推来的增量里每个状态字段都得分好类：输入栏（手机端 Composer、桌面输入栏）读到的字段要推进输入栏版本号，
-// 不然只变这个字段时手机端增量里不带输入栏、一直显示旧值（Ultracode 开关就漏过）。新加字段时在这里归一类。
 func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
 	composer := []string{
 		"usage", "queued", "models", "effort", "ultracode", "speed", "agent", "extra_dirs", "sandbox", "allow_all", "steering",

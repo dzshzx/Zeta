@@ -126,7 +126,6 @@ type apiRateLimits struct {
 	ResetsAt string `json:"resets_at"`
 }
 
-// receive 处理托管进程输出的一行。
 func (c *Conversation) receive(p *process, line []byte) {
 	if p != c.proc {
 		return
@@ -155,7 +154,6 @@ func (c *Conversation) receive(p *process, line []byte) {
 	}
 }
 
-// handle 处理一个事件，返回聊天列表有没有变。
 func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line []byte) bool {
 	// 子代理内部的消息不进主列表，只显示发起它的那一步
 	fromSubagent := e.ParentToolUseID != ""
@@ -344,7 +342,6 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 	case "session_state_changed":
 		c.handleSessionStateChanged(lf)
 	case "notice":
-		// Codex 桥接转来的警告，原文显示
 		c.r.AddNotice(strings.TrimSpace(e.Content), true)
 		return true
 	case "instruction_size_warning":
@@ -458,7 +455,6 @@ func (c *Conversation) addErrorNotice(m locales.Msg, raw string) {
 	c.r.AddNoticeMsg(m, true)
 }
 
-// modelFallbackMsg 是 model_fallback 没带说明（content）时核心自己出的提示；模型 ID 与原因（trigger）原样放进去。
 func modelFallbackMsg(e event) locales.Msg {
 	var notice locales.Msg
 	switch {
@@ -507,7 +503,6 @@ func apiErrorNotice(e event) (locales.Msg, string) {
 	}
 }
 
-// permissionDeniedMsg 是 permission_denied 的提示；工具名与拒绝原因原样放进去。
 func permissionDeniedMsg(e event) locales.Msg {
 	reason := strings.TrimSpace(e.DenialReason)
 	if reason == "" {
@@ -529,7 +524,6 @@ func permissionDeniedMsg(e event) locales.Msg {
 	}
 }
 
-// instructionSizeMsg 是 instruction_size_warning 没带说明（content）时核心自己出的提示；文件路径原样放进去。
 func instructionSizeMsg(e event) locales.Msg {
 	file := strings.TrimSpace(e.FilePath)
 	switch {
@@ -603,7 +597,6 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 	return true
 }
 
-// hasImageRef：m 的工具结果里有只带位置的图。
 func hasImageRef(m *transcript.Message) bool {
 	for _, b := range m.Content.Blocks {
 		for _, inner := range b.Content.Blocks {
@@ -615,7 +608,6 @@ func hasImageRef(m *transcript.Message) bool {
 	return false
 }
 
-// handleLifecycle：排队的消息开始处理（并进当前一轮或另起一轮）或被撤回；返回聊天列表有没有变。
 func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 	id := lf.CommandUUID
 	pending := c.pendingStart()
@@ -677,7 +669,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 // 消息移出列表放回输入框，后面排着的也处理完就结束。
 func (c *Conversation) withdrawStarting(m *outgoing) {
 	c.inFlight = slices.DeleteFunc(c.inFlight, func(u *outgoing) bool { return u == m })
-	if m.item != nil { // 一键压缩不在列表里，也不放回输入框
+	if m.item != nil {
 		c.r.Remove(m.item)
 		later := c.recalled // 排在后面的可能先撤回了，这条发得早，放在它们前面
 		c.recalled = nil
@@ -865,7 +857,6 @@ func (c *Conversation) setLastUserForkAnchor(anchor string) {
 	}
 }
 
-// consumeUnopened 在新对话尚无会话号就结束一轮时弹出队头在途消息；仅失败时从列表移除气泡并放回输入框。
 func (c *Conversation) consumeUnopened(recall bool) {
 	if c.session != "" || len(c.inFlight) == 0 || c.inFlight[0].phase != started {
 		return
@@ -881,7 +872,6 @@ func (c *Conversation) consumeUnopened(recall bool) {
 	c.recalled = merge(c.recalled, m)
 }
 
-// recallAllUnopened 在新对话尚未拿到会话号、进程提前退出时，把全部在途消息按发送顺序移出列表并放回输入框。
 func (c *Conversation) recallAllUnopened() {
 	if c.session != "" || len(c.inFlight) == 0 {
 		c.inFlight = nil
@@ -920,7 +910,6 @@ func failureText(e event) string {
 	return ""
 }
 
-// 一轮的结局（conv.turn 的 outcome）和结束的那一句。
 const (
 	outcomeDone        = sessionproto.TurnOutcomeDone
 	outcomeStopped     = sessionproto.TurnOutcomeStopped
@@ -928,7 +917,6 @@ const (
 	outcomeInterrupted = sessionproto.TurnOutcomeInterrupted
 )
 
-// turnMsg 是 conv.turn。
 type turnMsg struct {
 	Type    string `json:"type"`
 	Conv    string `json:"conv"`
@@ -943,15 +931,12 @@ type turnMsg struct {
 	Answer string `json:"answer,omitempty"`
 }
 
-// startTurn 标志一轮模型回答开始，与仅运行 ! 命令的忙态区分开。排队消息接着上一轮开始时忙碌不会落下，
-// 本轮开始时刻也在这里更新。
 func (c *Conversation) startTurn() {
 	c.turnActive = true
 	c.turnStartedAt = c.deps.now()
 	c.setBusy()
 }
 
-// setBusy：这一轮开始了（没在进行时才算开始）。
 func (c *Conversation) setBusy() {
 	if c.busy {
 		return
@@ -983,7 +968,6 @@ func (c *Conversation) endTurn(outcome string) {
 	c.turnFinished(outcome)
 }
 
-// turnFinished 先定稿回复预览并把状态推出去（客户端据此判断结束的是哪个对话），再说这一轮结束了。
 func (c *Conversation) hasSilentHolder() bool {
 	for client := range c.holders {
 		if c.options[client].Silent {
@@ -1100,7 +1084,6 @@ func noticePreviewSource(it *transcript.Item) string {
 	return ""
 }
 
-// replyStarted 记录最近一条回复的消息号（子代理的也算），随下次 phone.call 惰性带给手机提供端推进控件编号。
 func (c *Conversation) replyStarted(id string) {
 	if id == "" || id == c.lastReply {
 		return
@@ -1133,7 +1116,6 @@ func (c *Conversation) setSession(id string) {
 	c.changed()
 }
 
-// handleControlRequest：要用户回应的请求进队。
 func (c *Conversation) handleControlRequest(_ event, lf host.LifecycleFrame, line []byte) {
 	if lf.IsPromptRequest() {
 		if p := prompt.Parse(line); p != nil {
@@ -1174,7 +1156,6 @@ type pluginError struct {
 	Message string `json:"message"`
 }
 
-// noticePluginErrors 把这个进程还没提示过的插件错误各加一条出错提示；加了时返回 true。
 func (c *Conversation) noticePluginErrors(p *process, errs []pluginError) bool {
 	added := false
 	for _, e := range errs {

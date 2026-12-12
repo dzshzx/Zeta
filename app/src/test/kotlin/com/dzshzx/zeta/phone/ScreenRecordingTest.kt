@@ -6,7 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** screen_record 的参数、放哪、拼的 root 命令和编码尺寸。真的录要上设备（devicetest 的 PhoneToolGapsTest）。 */
 class ScreenRecordingTest {
     private val env =
         LinuxEnvConfig("/data/local/zeta/debian/rootfs/", "zeta", 5000, 5000, "/home/zeta", "/")
@@ -19,7 +18,6 @@ class ScreenRecordingTest {
         assertEquals(30, ScreenRecording.limit(30))
     }
 
-    /** 和附件放同一处：Linux 用户的 ~/.cache/<ZETA_NAME>/files/<随机>/，Android 一侧是 rootfs 里的同一个文件。 */
     @Test
     fun outputGoesToTheAttachmentFolder() {
         val out =
@@ -45,7 +43,6 @@ class ScreenRecordingTest {
             out.androidDirs,
         )
         assertEquals("5000:5000", out.owner)
-        // 只建、只交出还没有的目录，已有的所有者不动
         val prepare = ScreenRecording.prepareCommand(out)
         assertTrue(
             prepare,
@@ -63,7 +60,6 @@ class ScreenRecordingTest {
             "screenrecord --time-limit 30 --bit-rate 6000000 '/r/a b.mp4' </dev/null >/dev/null 2>'/data/local/tmp/l.log' & echo \$!",
             ScreenRecording.screenrecordCommand("/r/a b.mp4", 30, "/data/local/tmp/l.log"),
         )
-        // SIGINT 才让 screenrecord 写完 mp4；只对还是 screenrecord 的进程号发信号
         val stop = ScreenRecording.stopCommand(4321)
         assertTrue(
             stop,
@@ -91,7 +87,6 @@ class ScreenRecordingTest {
 
     @Test
     fun encodeSizeKeepsAspectInBlocksOf16() {
-        // 手机和模拟器上的后台屏幕
         assertEquals(576 to 1280, ScreenRecording.encodeSize(1220, 2656))
         assertEquals(1280 to 576, ScreenRecording.encodeSize(2656, 1220))
         assertEquals(720 to 1280, ScreenRecording.encodeSize(720, 1280))

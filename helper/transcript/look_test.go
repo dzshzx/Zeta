@@ -59,7 +59,6 @@ func TestPhoneArgsNestedInCallMcpTool(t *testing.T) {
 	}
 }
 
-// 标题的种类码和参数经过 JSON 以后，按别的语言出的字和直接按那种语言算的一样（中枢按界面语言重填就靠它）。
 func TestTitleCodeRendersInOtherLanguage(t *testing.T) {
 	cases := []struct{ name, input string }{
 		{"Read", `{"file_path":"/a/b.go"}`},
@@ -92,7 +91,6 @@ func TestTitleCodeRendersInOtherLanguage(t *testing.T) {
 			}
 		}
 	}
-	// 标题是原文的没有种类码
 	for _, name := range []string{"mcp__github__create_issue", "CustomTool"} {
 		if p := PresentTool(name, rawJSON(`{}`), ""); p.TitleCode != "" || p.Title == "" {
 			t.Errorf("%s：title = %q，title_code = %q", name, p.Title, p.TitleCode)
@@ -103,7 +101,6 @@ func TestTitleCodeRendersInOtherLanguage(t *testing.T) {
 	}
 }
 
-// 归约器给工具步骤填上样子（源语言），名字或参数后到时跟着重算；推送的 JSON 里有标题，没有详情。
 func TestReducerFillsStepLook(t *testing.T) {
 	r := New("p")
 	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
@@ -159,7 +156,6 @@ func TestApplyShellAtCombinedMessage(t *testing.T) {
 	if step.Title != "! echo hi" || step.Status != ToolFailed || step.ResultCode != "stepShellExit" {
 		t.Fatalf("合并命令步骤不对：%+v", step)
 	}
-	// 已完成步骤不应再被后续孤立的 stdout 覆盖
 	r.ApplyShellAt("<bash-stdout>stale</bash-stdout>", 2000)
 	if step.Status != ToolFailed || step.ResultCode != "stepShellExit" {
 		t.Fatalf("后续孤立输出误改了已完成步骤：%+v", step)
@@ -267,7 +263,6 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 		t.Fatal("original writeStep.Input must remain intact")
 	}
 
-	// call_mcp_tool 手机调用已有 PhoneArgs，外层 Input 应置空，保留 PhoneArgs。
 	callMcpRaw := rawJSON(`{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`)
 	callMcpStep := &Step{
 		Kind:  StepTool,
@@ -281,7 +276,6 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 		t.Fatalf("call_mcp_tool phone step = %+v", leanCallMcp)
 	}
 
-	// 直连手机工具应保留紧凑 Input（<= 4KB）以便客户端拼标题。
 	directRaw := rawJSON(`{"uri":"tel:10086","match":"呼叫"}`)
 	directStep := &Step{
 		Kind:  StepTool,
@@ -295,7 +289,6 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 		t.Fatalf("direct phone step input = %s, want %s", leanDirect.Input, directRaw)
 	}
 
-	// 超大直连手机工具字段被截断且总体积 <= 4096 字节，同时原步骤不被修改。
 	longText := strings.Repeat("字", 2000)
 	hugeRaw, _ := json.Marshal(map[string]any{"text": longText, "node": 5})
 	hugeStep := &Step{

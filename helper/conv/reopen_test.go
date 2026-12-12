@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// 还没发过消息的分支：断线后按 conv.state 的 key 重新打开拿到的是同一个；没人拿着时留得比别的对话久。
 func TestReopenForkByKey(t *testing.T) {
 	h, _, _ := twoTurns(t)
 	first := h.item(1, "answer", "回答一")
@@ -39,14 +38,12 @@ func TestReopenGoneKey(t *testing.T) {
 	if coded, ok := err.(interface{ Code() string }); !ok || coded.Code() != "conversation_gone" {
 		t.Fatalf("不在了的 key：%v", err)
 	}
-	// 带了会话号就退回按会话号打开
 	h.call(1, "conv.open", map[string]any{"conv": "a", "key": "c99", "session": "s1", "cwd": "/w"})
 	if h.conv(1, "a") == nil {
 		t.Fatal("没按会话号打开")
 	}
 }
 
-// 只给会话号：核心自己找会话记录载入历史。
 func TestOpenBySessionFindsTheRecord(t *testing.T) {
 	h := newHarness(t)
 	h.m.deps.Store.SessionFile = func(session string) string { return "/found/" + session + ".jsonl" }

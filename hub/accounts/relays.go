@@ -9,10 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 中转：claude-switch 的非账号目标，Claude Code 经它用 API 密钥访问模型（docs/core.md「账号与额度」）。列表随 accounts.list
-// 一起来（AccountList.Relays）；换过去同换号（SwitchAccount），添加、修改、删除和拉模型列表是 accounts.relay_*。
-// 地址、名字、密钥的规矩都由核心核对、说原因，这里只管草稿里哪些必须先填。密钥只在草稿里、只交给核心，不进日志和出错。
-
 // RelayDraft 是添加或编辑一个中转时页面上的草稿（同 Eta 的 ProviderConfigDraft：先改草稿，保存时一次交出去），和向中转
 // 要来的模型列表。字段由界面直接绑到输入框；方法和读状态都在界面线程上。
 type RelayDraft struct {
@@ -65,7 +61,6 @@ func (d *RelayDraft) CanFetch() bool {
 	return strings.TrimSpace(d.key()) != "" || (!d.Create && d.HasKey)
 }
 
-// key 是要交给核心的密钥：Zeta 改不了的中转不交。
 func (d *RelayDraft) key() string {
 	if !d.KeyEditable {
 		return ""
@@ -73,7 +68,6 @@ func (d *RelayDraft) key() string {
 	return strings.TrimSpace(d.Key)
 }
 
-// Input 是保存时交给核心的参数。
 func (d *RelayDraft) Input() coreapi.RelayInput {
 	return coreapi.RelayInput{Name: strings.TrimSpace(d.Name), BaseURL: strings.TrimSpace(d.BaseURL), Key: d.key(),
 		Model: strings.TrimSpace(d.Model), Create: d.Create}
@@ -82,7 +76,6 @@ func (d *RelayDraft) Input() coreapi.RelayInput {
 // Models 是拉来的模型列表；fetched 为假是还没拉过（或正在拉第一次）。
 func (d *RelayDraft) Models() (models []coreapi.RelayModel, fetched bool) { return d.models, d.fetched }
 
-// Loading 报告是不是正在拉模型列表。
 func (d *RelayDraft) Loading() bool { return d.loading }
 
 // ModelsProblem 是上一次拉模型列表为什么没成，没有时为空。按界面现在的语言出字。
@@ -115,7 +108,6 @@ func (s *Service) RemoveRelay(name string, removed func()) {
 		func(ctx context.Context) error { return s.core.RemoveRelay(ctx, name) })
 }
 
-// relayOp 做一件改中转设置的事：同一时刻只做一件，出错时前面加 how 那句。
 func (s *Service) relayOp(working func() string, how func(string) string, done func(),
 	op func(ctx context.Context) error) {
 	if s.working != nil {

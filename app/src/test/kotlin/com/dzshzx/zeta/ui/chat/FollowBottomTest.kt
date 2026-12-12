@@ -40,7 +40,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 贴底跟随（[FollowBottom]）：聊天页一开始就跟，子代理查看页拉到底才跟；往上拖就停，恢复后接着跟。 */
 class FollowBottomTest : ComposeUiTest() {
     private lateinit var list: LazyListState
     private lateinit var follow: FollowBottom
@@ -87,7 +86,6 @@ class FollowBottomTest : ComposeUiTest() {
     fun startsStillUntilScrolledToTheEnd() {
         show(following = false)
         add(3)
-        // 内容还不满一屏时不算停在底部
         assertFalse(follow.following)
         add(30)
         assertEquals("一开始停在顶上", 0, list.firstVisibleItemIndex)
@@ -131,7 +129,6 @@ class FollowBottomTest : ComposeUiTest() {
         assertTrue("active 为假时内容长高不自动滚底", scroll.canScrollForward)
     }
 
-    /** 编辑中间消息期间列表被裁短，取消编辑恢复全列表后不强行拉回最底端。 */
     @Test
     fun doesNotAutoResumeWhenDisallowedDuringShrinkAndRestore() {
         var editing by mutableStateOf(false)
@@ -139,14 +136,12 @@ class FollowBottomTest : ComposeUiTest() {
         add(30)
         assertFalse(list.canScrollForward)
 
-        // 向上滚到中间，停掉贴底
         compose.onNodeWithTag("list").performScrollToIndex(12)
         compose.runOnUiThread { follow.pause() }
         compose.waitForIdle()
         assertFalse(follow.following)
         assertTrue(list.canScrollForward)
 
-        // 进入编辑：列表裁到当前位置附近（不再能往下滚），此时禁止自动恢复贴底
         compose.runOnUiThread {
             editing = true
             rows.subList(15, rows.size).clear()
@@ -154,7 +149,6 @@ class FollowBottomTest : ComposeUiTest() {
         compose.waitForIdle()
         assertFalse("编辑期间列表裁短不应把 following 翻回 true", follow.following)
 
-        // 取消编辑：恢复后续消息，列表应留在原位而不是被拉到底部
         compose.runOnUiThread {
             editing = false
             repeat(15) { rows += rows.size }
@@ -164,7 +158,6 @@ class FollowBottomTest : ComposeUiTest() {
         assertTrue("取消编辑后应留在中间位置", list.canScrollForward)
     }
 
-    /** 长对话向上翻离底部：浮出的「回到底部」圆钮与底栏圆钮同尺寸。 */
     @Test
     fun backToBottomButtonMatchesComposerBarButtonSize() {
         val runtime = Fixtures.readyRuntime(app)

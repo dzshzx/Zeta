@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// draftBook 取窗口的草稿簿，头一次用时从设置目录读出来。
 func (a *Page) draftBook() *comp.DraftBook {
 	if a.drafts == nil {
 		store, err := settings.OpenDrafts(a.hub.Settings().DraftsDir())
@@ -26,12 +25,10 @@ func (a *Page) draftBook() *comp.DraftBook {
 	return a.drafts
 }
 
-// draftKey 是窗格 p 的草稿记在哪（复用 hub/composer.DraftKey）。
 func draftKey(p *chatPane) string {
 	return comp.DraftKey(p.src.Session.ID, p.state.Session, len(p.list.Items()))
 }
 
-// draftView 返回输入栏里算作草稿的只读视图（不做切片克隆）：编辑消息时是开始编辑前的，编辑中的字不当草稿。
 func (p *chatPane) draftView() (text string, images []*comp.InlineImage, files []*comp.QueuedFile) {
 	if e := p.acts.editing; e != nil {
 		return e.saved.Text, e.saved.Att.Images, e.saved.Att.Files
@@ -55,7 +52,6 @@ func (a *Page) keepQuestions(key questionDraftKey, f promptForm) {
 	a.questionDrafts[key] = f
 }
 
-// leaveDraft 在聊天窗格离开对话 p 之前收起它的草稿（正在编辑的消息不要了，输入栏放回编辑前的样子），有没存的改动马上存盘。
 func (a *Page) leaveDraft(p *chatPane) {
 	if p == nil {
 		return
@@ -66,7 +62,6 @@ func (a *Page) leaveDraft(p *chatPane) {
 	a.draftBook().Leave(draftKey(p), p.src.Backend, p.snapshot(), a.now())
 }
 
-// enterDraft 把对话 p 的草稿放回它的输入栏（窗格刚建好、还是空的时候调）。
 func (a *Page) enterDraft(p *chatPane) {
 	key := p.questionKey()
 	p.asyncForm = a.questionDrafts[key]
@@ -81,7 +76,6 @@ func (a *Page) enterDraft(p *chatPane) {
 	}
 }
 
-// trackDraft 每一帧看一眼正显示的对话 p 的草稿：记的地方换了（新对话拿到了会话号）就挪过去，样子变了就记下、等着存盘。
 func (a *Page) trackDraft(p *chatPane) {
 	text, images, files := p.draftView()
 	a.draftBook().Track(draftKey(p), text, images, files, a.now())

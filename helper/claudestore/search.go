@@ -19,7 +19,6 @@ type searchHit struct {
 	snip string
 }
 
-// lineUUID 从一行 JSON 里快速取顶层 "uuid":"..." 的值（用于 RewindCut 对齐）；没有时返回空串。
 func lineUUID(line []byte) string {
 	const prefix = `"uuid":"`
 	i := bytes.Index(line, []byte(prefix))

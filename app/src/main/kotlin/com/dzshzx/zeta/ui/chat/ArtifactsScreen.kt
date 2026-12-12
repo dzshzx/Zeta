@@ -115,10 +115,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 对话产物页（Antigravity 对话写进会话目录的文件），从聊天页「更多」菜单打开。页面不分组、不列图标行，直接露出内容：图片是一排能横着滑的大图，
- * 点开用聊天里看图的那一页；文档和文字各是一张卡片，上面是正文开头的样子，点开是另一页；认不出的文件缩成末尾的一排小标签。
- */
 @Composable
 fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     val conversations = LocalConversations.current
@@ -132,7 +128,6 @@ fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     }
 }
 
-/** [ArtifactsScreen] 的页面本身：[read] 取一份产物的正文（在后台线程上调），[imageOf] 给出图片产物从哪里取。 */
 @Composable
 internal fun ArtifactsPage(
     artifacts: List<ArtifactInfo>,
@@ -183,7 +178,6 @@ internal class ArtifactGroups(
     val others: List<ArtifactInfo>,
 )
 
-/** 按核心给的 [ArtifactInfo.group] 分块，组内保持核心给的顺序；认不出的分组、取不到图的图片放进其余。 */
 internal fun groupArtifacts(
     artifacts: List<ArtifactInfo>,
     imageOf: (ArtifactInfo) -> ImageRef?,
@@ -204,7 +198,6 @@ internal fun groupArtifacts(
 
 private val ArtifactClock = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
 
-/** 「大小 · 改动时间」；时间认不出时只有大小。 */
 private fun artifactMeta(item: ArtifactInfo): String {
     val time = runCatching {
         ArtifactClock.format(Instant.parse(item.updatedAt).atZone(ZoneId.systemDefault()))
@@ -213,16 +206,13 @@ private fun artifactMeta(item: ArtifactInfo): String {
     return listOfNotNull(formatBytes(item.size), time).joinToString(" · ")
 }
 
-/** 页面两侧的留白，和设置页的卡片对齐。 */
 private val PageInset = 12.dp
 
-/** 图片卡片的高；宽按图的比例定，限在 [ImageMinRatio]、[ImageMaxRatio] 之间，超出的裁掉（竖长的图露出顶上那一段）。 */
 private val ImageCardHeight = 232.dp
 private const val ImageMinRatio = 0.62f
 private const val ImageMaxRatio = 1.5f
 private const val ThumbnailMaxAspect = 3
 
-/** 图还没取到时卡片先按这个比例占位。 */
 private const val ImagePendingRatio = 0.75f
 
 internal fun artifactThumbnailEdges(
@@ -240,7 +230,6 @@ internal fun artifactThumbnailEdges(
     return minEdge to minEdge * ThumbnailMaxAspect
 }
 
-/** 图片产物：一排能横着滑的大图卡片；只有一张时铺满整行。卡片里画的是按格子短边要求的缩略图，点开看大图时才取原图。 */
 @Composable
 private fun ArtifactImageRow(images: List<ArtifactImage>, onOpen: (Int) -> Unit) {
     val density = LocalDensity.current
@@ -296,7 +285,6 @@ private fun imageCardWidth(bitmap: ImageBitmap?): Dp {
     return ImageCardHeight * ratio.coerceIn(ImageMinRatio, ImageMaxRatio)
 }
 
-/** 一张图片产物：整张卡片就是图，文件名和大小压在底下一条由透明渐到深色的带子上；长按可复制路径。 */
 @Composable
 private fun ArtifactImageCard(
     image: ArtifactImage,
@@ -311,7 +299,6 @@ private fun ArtifactImageCard(
             modifier =
                 Modifier.fillMaxSize()
                     .clip(SquircleShape(ZetaCorner.Card))
-                    // 图还没出来时的占位底，和缩略图的淡底同色
                     .background(colors.tonalFill)
                     .clickable(onClick = onOpen),
             contentAlignment = Alignment.Center,
@@ -360,16 +347,12 @@ private fun ArtifactImageCard(
     }
 }
 
-/** 图片卡片底下那条带子最深处的颜色：深浅两套主题下都压得住白字。 */
 private val ImageScrim = Color.Black.copy(alpha = 0.62f)
 
-/** 文档卡片里正文预览最高多少；再长的裁掉，底下渐隐到卡片的底色。 */
 private val PreviewMaxHeight = 136.dp
 
-/** 预览里的字按这个比例缩小：像一页纸的缩略图，同样的高度里多露出几行。 */
 private const val PREVIEW_SCALE = 0.86f
 
-/** 一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样式排，别的文字用等宽字），下面一行小字是文件名、大小和改动时间；长按可复制路径。 */
 @Composable
 private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -422,10 +405,6 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
     }
 }
 
-/**
- * 文档卡片上半截的正文预览：按 [PREVIEW_SCALE] 缩小了排，超过 [PreviewMaxHeight] 的裁掉并渐隐到
- * [fade]；里面的链接、代码块都点不到，点哪里都是打开这份文档。
- */
 @Composable
 private fun ArtifactPreview(
     item: ArtifactInfo,
@@ -460,7 +439,6 @@ private fun ArtifactPreview(
                 }
             }
         }
-        // 盖住预览的一层：挡掉里面链接与代码块的点击，点预览区照样打开整份文档，正文超出时在底下渐隐
         Box(
             Modifier.matchParentSize()
                 .clearAndSetSemantics {}
@@ -482,7 +460,6 @@ private fun ArtifactPreview(
     }
 }
 
-/** 不能在这里看的文件（不是图片也不是文字）：一行说明，下面一排只写文件名和大小的小标签。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
@@ -507,7 +484,6 @@ private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
     }
 }
 
-/** 不可预览产物的小标签：有路径时点按或长按复制完整路径，末尾小图标短暂变为对勾反馈。 */
 @Composable
 private fun ArtifactOtherChip(file: ArtifactInfo) {
     val context = LocalContext.current
@@ -571,7 +547,6 @@ private sealed interface DocumentState {
     class Ready(val content: ArtifactContent, val lines: List<String>) : DocumentState
 }
 
-/** 纯文字每块多少行：一块是列表里的一项，只排进了视口的那几块。 */
 private const val TEXT_CHUNK_LINES = 40
 
 private fun loadDocument(read: (String) -> ArtifactContent?, name: String): DocumentState {
@@ -582,7 +557,6 @@ private fun loadDocument(read: (String) -> ArtifactContent?, name: String): Docu
     return DocumentState.Ready(content, lines)
 }
 
-/** 一份文档产物：Markdown 按回答的样式渲染，别的文字用等宽字；都按视口惰性排版，长文不卡页面。 */
 @Composable
 internal fun ArtifactDocumentPage(
     item: ArtifactInfo,
@@ -779,7 +753,6 @@ private fun ArtifactPlainTextBody(
     }
 }
 
-/** 取消折行时的文档视口：保留页面边距与圆角卡片边界，内容在卡片内部横竖滚动，不超出屏幕边缘。 */
 @Composable
 private fun NoWrapDocumentFrame(scope: MiuixPageContentScope, content: @Composable () -> Unit) {
     val direction = LocalLayoutDirection.current
@@ -798,7 +771,6 @@ private fun NoWrapDocumentFrame(scope: MiuixPageContentScope, content: @Composab
     }
 }
 
-/** 文档产物详情页顶栏的「更多」菜单：按可用状态提供复制全文、复制路径与自动折行。 */
 @Composable
 private fun ArtifactDocumentTopBarMenu(
     content: String?,
@@ -840,7 +812,6 @@ private fun ArtifactDocumentTopBarMenu(
     if (items.isNotEmpty()) TopBarMoreMenu(listOf(MenuEntry(items = items)))
 }
 
-/** 文档正文四周的留白：页面给的（让出顶栏和导航栏）之外，左右再各留 16dp、上下各留 14dp。 */
 @Composable
 private fun documentPadding(page: PaddingValues): PaddingValues {
     val direction = LocalLayoutDirection.current

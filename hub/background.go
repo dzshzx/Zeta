@@ -34,7 +34,6 @@ type BackgroundOpenSpec struct {
 	Images []coreapi.Image `json:"images,omitempty"`
 }
 
-// holds：会话 s 与对话 conv 指的是会话号 id（conv 改号后以 conv 的为准）。
 func holds(s hostlink.Session, conv *chat.Conversation, id string) bool {
 	return s.ID == id || conv != nil && conv.Session() == id
 }
@@ -54,8 +53,6 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 
 	x, _ := h.Host(spec.Backend)
 	listed := h.listed(spec.Backend, spec.SessionID)
-	// 按会话号打开、又说不出是哪种工具时留空，由核心按会话记录认；没有会话号的（新开的，或按 key 接回、核心不看工具名的）
-	// 用设备默认的工具
 	harness := cmp.Or(spec.Harness, listed.Harness)
 	if harness == "" && spec.SessionID == "" {
 		harness = h.DefaultHarness(spec.Backend)
@@ -102,7 +99,6 @@ func (h *Hub) sendOnConv(conv *chat.Conversation, convID string, spec Background
 		func(err error) { done(convID, err) })
 }
 
-// runTimed 在后台带 timeout 执行 op，完成后在主线程上把错误交给 done（可为 nil）。
 func (h *Hub) runTimed(timeout time.Duration, op func(context.Context) error, done func(error)) {
 	h.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -132,7 +128,6 @@ func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec B
 	})
 }
 
-// openRunningFromActivity 按核心推来的忙闲在后台接回尚未打开的进行中会话（判重和未命名暂缓统一在 openConv）。
 func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Activity) {
 	if !h.trackRunning || !h.Usable(id) {
 		return
@@ -153,7 +148,6 @@ func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Ac
 				File:    listed.File,
 				Cwd:     cmp.Or(listed.Cwd, x.DefaultCwd, x.Home),
 				Title:   listed.Title,
-				// 列表里没有时留空，由核心按会话记录认
 				Harness: listed.Harness,
 			},
 			fromActivity: true,

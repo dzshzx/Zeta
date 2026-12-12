@@ -25,7 +25,6 @@ internal object Notifier {
     const val CHANNEL_SERVICE = "service"
     const val CHANNEL_ALERT = "alert"
 
-    /** 已经不用的历史渠道，还在就删掉。 */
     private val RETIRED_CHANNELS = listOf("waiting", "island_waiting", "status")
 
     /** 有新版本（core/update/AppUpdates.kt）：同一个版本只发一次。 */
@@ -50,7 +49,6 @@ internal object Notifier {
                 NotificationManager.IMPORTANCE_MIN,
             ),
         )
-        // 测试版的提醒不出声：测试时对话跑完、等确认，不该打扰正在用手机的人
         val alert =
             if (AppVariant.current.isDev) NotificationManager.IMPORTANCE_LOW
             else NotificationManager.IMPORTANCE_DEFAULT
@@ -228,7 +226,6 @@ class AgentService : Service() {
         }
         if (intent?.action == ACTION_CAPTURE) {
             ScreenCapture.start(this)
-            // 没有对话进程时（只是被这个按钮叫起来）不留着
             if (published?.active != true) {
                 if (instance === this) instance = null
                 stopSelf(startId)
@@ -236,8 +233,6 @@ class AgentService : Service() {
             return START_NOT_STICKY
         }
         starting = false
-        // 这个进程里还没发过状态：不是 [publish] 叫起来的，是上一个进程被结束后系统把服务重新起了一遍。上次是从最近任务划掉的就没有要保的，
-        // 当作不活跃；别的原因退出的先保着，等 hub 起来发状态
         val state =
             published
                 ?: StatusNotice(
@@ -260,14 +255,12 @@ class AgentService : Service() {
         return START_NOT_STICKY
     }
 
-    /** 按 [state] 发前台服务那唯一一条通知，按 [StatusNotice.wakeLock] 持有或释放唤醒锁。在主线程上调用。 */
     private fun show(state: StatusNotice) {
         startForeground(
             Notifier.ID_STATUS,
             notification(state),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
-        // 只在需要防止息屏休眠挂起时持有唤醒锁；1 小时超时到期后重新申请
         if (state.wakeLock) {
             if (wakeLock?.isHeld != true) {
                 wakeLock =
@@ -280,7 +273,6 @@ class AgentService : Service() {
         }
     }
 
-    /** 前台服务那唯一一条通知：优先承接对话超级岛（等你确认 / 进行中），没有时退回普通保活通知。 */
     internal fun notification(state: StatusNotice): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         val neededChannel =
@@ -293,7 +285,6 @@ class AgentService : Service() {
         }
     }
 
-    /** 构建挂在前台服务上的焦点通知（统一走 CHANNEL_ALERT，静音时入静音组并设 onlyAlertOnce）。 */
     private fun focusNotification(
         key: String,
         title: String,
@@ -387,7 +378,6 @@ class AgentService : Service() {
             1 -> builder.setContentText(running.first())
             else -> builder.setContentText(Strings.coreStatusRunningCount(running.size))
         }
-        // 只有对话在跑时才给“停止”；安装、维护脚本不从这里打断
         if (running.isNotEmpty()) {
             val stop =
                 PendingIntent.getService(
@@ -406,7 +396,6 @@ class AgentService : Service() {
                     .build(),
             )
         }
-        // 截下当前屏幕放进 Zeta 对话的输入框（和快速设置里的磁贴一样）
         val capture =
             PendingIntent.getService(
                 this,
@@ -446,7 +435,6 @@ class AgentService : Service() {
         private val ACTION_STOP = AppVariant.current.action("STOP")
         private val ACTION_CAPTURE = AppVariant.current.action("CAPTURE")
 
-        /** 正在运行的服务；停掉时（[update] 里）就清空，不等 onDestroy。只在主线程上碰，下同。 */
         private var instance: AgentService? = null
 
         /**
@@ -455,7 +443,6 @@ class AgentService : Service() {
          */
         private var starting = false
 
-        /** 最近发出的状态。 */
         private var published: StatusNotice? = null
 
         /**
@@ -483,7 +470,6 @@ class AgentService : Service() {
                 if (!starting) context.stopService(Intent(context, AgentService::class.java))
                 return
             }
-            // 服务已经在跑就直接换通知，不再一次次 startForegroundService
             instance?.let { service ->
                 service.show(state)
                 return

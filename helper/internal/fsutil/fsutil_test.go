@@ -248,7 +248,6 @@ func TestLinkExecutableAndFallbackCopy(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	// 1. LinkExecutable 产出可执行的当前进程副本（硬链接或回退复制）。
 	dstExe := filepath.Join(dir, "self-bin")
 	if err := LinkExecutable(dstExe); err != nil {
 		t.Fatalf("LinkExecutable: %v", err)
@@ -269,7 +268,6 @@ func TestLinkExecutableAndFallbackCopy(t *testing.T) {
 		t.Fatalf("dstExe stat mismatch: size=%d (want %d), mode=%v", dstInfo.Size(), selfInfo.Size(), dstInfo.Mode())
 	}
 
-	// 2. 同文件系统优先硬链接，共享 inode。
 	src := filepath.Join(dir, "src-bin")
 	if err := os.WriteFile(src, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -287,7 +285,6 @@ func TestLinkExecutableAndFallbackCopy(t *testing.T) {
 		t.Fatalf("expected hardlink sharing inode: same=%v err=%v", os.SameFile(srcInfo, linkedInfo), err)
 	}
 
-	// 3. 硬链接失败（如跨设备 EXDEV）时回退为流式复制并保留 0o755 权限。
 	copied := filepath.Join(dir, "copied-bin")
 	if err := linkOrCopyExecutable(src, copied, func(string, string) error { return syscall.EXDEV }); err != nil {
 		t.Fatalf("linkOrCopyExecutable(EXDEV): %v", err)

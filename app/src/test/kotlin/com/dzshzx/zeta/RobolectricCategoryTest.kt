@@ -9,12 +9,6 @@ import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/**
- * 双向守卫 [RobolectricTests] 分类标注：
- * 1. 依赖 [RobolectricTestRunner]（含继承自 [com.dzshzx.zeta.ui.ComposeUiTest]）的具体测试类必须带
- *    `@Category(RobolectricTests::class)`，防止滑入快速合入前检查；
- * 2. 纯 JVM 测试类以及任何测试方法均不得误标 `RobolectricTests`，防止被快速检查错误排除。
- */
 class RobolectricCategoryTest {
     @Test
     fun robolectricCategoryMatchesTestRunnerBidirectionally() {

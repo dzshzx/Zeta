@@ -18,7 +18,6 @@ import (
 // 斜杠命令（conv.state 的 commands）：Claude Code 在 initialize 的应答里给，核心滤掉 __ 开头的内部命令，按工作目录记下这台主机上
 // 最近一次拿到的（CommandStore），还没起进程时打开对话也直接给出来，输入斜杠命令时不用先等进程起来。
 
-// commandsKept 是记着几个工作目录的命令；多了丢掉最久没更新的。
 const commandsKept = 32
 
 // CommandStore 记着各工作目录最近一次拿到的斜杠命令，存在一个文件里（核心目录的 commands.json）。文件丢了、坏了只是少一份提示。
@@ -36,7 +35,6 @@ type CommandStore struct {
 	usage  usageCache
 }
 
-// commandEntry 是一个工作目录的命令和更新的先后（越大越新）。
 type commandEntry struct {
 	Commands json.RawMessage `json:"commands"`
 	Seq      int64           `json:"seq"`
@@ -93,7 +91,6 @@ func commandBucketKey(harness, cwd string) string {
 	return cwd
 }
 
-// sameCommandHarness：键 bucketKey 是工具 harness 的。
 func sameCommandHarness(bucketKey, harness string) bool {
 	name, _, ok := strings.Cut(bucketKey, "\x00")
 	if !ok {
@@ -102,7 +99,6 @@ func sameCommandHarness(bucketKey, harness string) bool {
 	return harnessdef.For(name).Name() == harnessdef.For(harness).Name()
 }
 
-// recallFor 是引擎 harness 在工作目录 cwd 上次拿到的命令（已按使用记录重排并剥离内部字段）；没有时用同一引擎最近拿到的那份。
 func (s *CommandStore) recallFor(harness, cwd string) json.RawMessage {
 	return s.rankFor(harness, s.recallRawFor(harness, cwd))
 }
@@ -129,7 +125,6 @@ func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
 	return newest.Commands
 }
 
-// rankFor 按引擎 harness 的使用记录稳定重排 rawList，并剥离仅核心使用的内部字段。
 func (s *CommandStore) rankFor(harness string, rawList json.RawMessage) json.RawMessage {
 	return s.rankAndStripCommands(harness, rawList)
 }
@@ -165,7 +160,6 @@ func (s *CommandStore) RememberFor(harness, cwd string, list json.RawMessage) {
 	}
 }
 
-// save 整份写进文件：先写临时文件再改名，写到一半时别的核心读到的还是完整的旧文件。
 func (s *CommandStore) save() error {
 	data, err := json.Marshal(s.byCwd)
 	if err != nil {

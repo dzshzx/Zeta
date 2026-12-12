@@ -14,7 +14,6 @@ import (
 // 下一个、关闭；下面一行说明查的范围。查的是整个对话：打开时把还没载入的更早记录一次载完（conv.earlier 带 rest），
 // 载不下去时只查载入了的，说明原因。回车跳到下一个，Shift+回车上一个，Esc 关掉。命中的高亮和跳转在 chatview（find.go）。
 
-// findBar 是一个对话查找栏的状态。
 type findBar struct {
 	open  bool
 	input string
@@ -24,7 +23,6 @@ type findBar struct {
 	asked bool
 }
 
-// findShortcuts 是聊天页上查找的快捷键：Ctrl+F 打开查找栏（开着时把焦点放回输入框），开着时 Esc 关掉。
 func (a *Page) findShortcuts(c *ui.Context, p *chatPane) {
 	c.OnWindowShortcut(ui.Cmd, ui.KeyF, func() { p.find.open, p.find.focus = true, true })
 	if p.find.open {
@@ -32,14 +30,11 @@ func (a *Page) findShortcuts(c *ui.Context, p *chatPane) {
 	}
 }
 
-// closeFind 关掉查找栏，高亮跟着去掉。
 func (p *chatPane) closeFind() {
 	p.find = findBar{}
 	p.list.SetFind("")
 }
 
-// findBar 是查找栏（照 ChatGPT、浏览器）：浮在对话区右上角、顶栏下面的一张小卡片，输入栏不动。Enter、Shift+Enter 下一个、
-// 上一个，Esc 关掉。
 func (a *Page) findBar(c *ui.Context, p *chatPane) {
 	f := &p.find
 	p.list.SetFind(f.input)
@@ -91,7 +86,6 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 	})
 }
 
-// matchCount 是查找栏里的计数：第几个/共几个；没有命中时看更早的记录还载不载。
 func matchCount(index, count, left int, failed string) string {
 	switch {
 	case count > 0:
@@ -102,7 +96,6 @@ func matchCount(index, count, left int, failed string) string {
 	return locales.FindNoResults()
 }
 
-// findScope 是查找栏下面那行说明。
 func findScope(left int, failed string) string {
 	switch {
 	case failed != "" && left > 0:

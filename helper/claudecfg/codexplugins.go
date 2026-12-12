@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// runCodexPluginCmd 可在单元测试中替换，避免依赖宿主真实 `codex` 命令。
 var runCodexPluginCmd = defaultRunCodexPluginCmd
 
 func defaultRunCodexPluginCmd(ctx context.Context, home string, args ...string) ([]byte, error) {

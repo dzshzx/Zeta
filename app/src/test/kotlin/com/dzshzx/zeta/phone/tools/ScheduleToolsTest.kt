@@ -36,10 +36,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 定时任务的手机工具：修改只动传了的字段、时间参数怎么并进原来的规则；后台运行时加给 Claude Code 的权限规则； 上报记进这次运行。经 [ScheduleStore] 读写的那几样在
- * Robolectric 上真走一遍。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -76,7 +72,6 @@ class ScheduleToolsTest {
 
     @Test
     fun unattendedRulesDenyOnlyZetasManagingTools() {
-        // 工具清单不随后台运行变：上报一直列着
         assertEquals(
             listOf(
                 "create_scheduled_task",
@@ -97,14 +92,12 @@ class ScheduleToolsTest {
                 """"mcp__zeta-phone-use__delete_scheduled_task","mcp__zeta-phone-use__run_scheduled_task"],"allow":["mcp__zeta-phone-use__report_scheduled_run"]}""",
             ScheduleTools.unattendedRules.toString(),
         )
-        // 规则之外 Zeta 自己也拦：后台运行期间调到了管理工具不执行；上报、平常的对话照常
         val run = UnattendedRun(onlyOnChange = true)
         assertTrue(failed(ScheduleTools.refusal("run_scheduled_task", run)!!))
         assertNull(ScheduleTools.refusal("report_scheduled_run", run))
         assertNull(ScheduleTools.refusal("run_scheduled_task", null))
     }
 
-    /** 调用带着这个对话正在跑的后台运行进来：管理工具在 call 里也拦（第二道），上报记在这次运行上。 */
     @Test
     fun callCarriesTheUnattendedRun() {
         val run = UnattendedRun(onlyOnChange = true)
@@ -123,7 +116,6 @@ class ScheduleToolsTest {
             ),
         )
         assertEquals(RunReport(changed = true, summary = "到货了"), run.report)
-        // 平常的对话照常
         val plain = CallContext(app, Backends.LOCAL)
         assertEquals("还没有定时任务", text(ScheduleTools.call(plain, "list_scheduled_tasks", args("{}"))))
         assertTrue(
@@ -138,7 +130,6 @@ class ScheduleToolsTest {
         )
     }
 
-    /** 界面是英文时，交给 Claude 的结果里借用的规则说明仍是源语言（UiLanguage.forClaude）。 */
     @Test
     fun repliesToClaudeStayInTheSourceLanguage() {
         ScheduleStore.update(app) { listOf(daily) }
@@ -175,7 +166,6 @@ class ScheduleToolsTest {
         assertTrue(failed(ScheduleTools.report(args("""{"outcome":"maybe","summary":"x"}"""), run)))
         ScheduleTools.report(args("""{"outcome":"deliver","summary":"降到 2799 了"}"""), run)
         assertEquals(RunReport(changed = true, summary = "降到 2799 了"), run.report)
-        // 平常的对话、不是只在有变化时提醒的运行：回一句不用上报，不算出错
         val idle = ScheduleTools.report(args("""{"outcome":"no_change","summary":"x"}"""), null)
         assertTrue(!failed(idle) && "不用上报" in text(idle))
         val always = UnattendedRun(onlyOnChange = false)
@@ -192,13 +182,11 @@ class ScheduleToolsTest {
     fun updateChangesOnlyWhatIsGiven() {
         val renamed = update(daily, """{"id":"t1","name":"晨报","only_on_change":true}""")
         assertEquals(daily.copy(name = "晨报", onlyOnChange = true), renamed)
-        // 只给 time：还是每天；换了会话方式，原来接着的会话不要了
         assertEquals(
             daily.copy(rule = ScheduleRule.Daily(LocalTime.of(9, 30))),
             update(daily, """{"id":"t1","time":"09:30"}"""),
         )
         assertNull(update(daily, """{"id":"t1","new_session":true}""").sessionId)
-        // 空字符串回到默认
         val custom = daily.copy(cwd = "/workspace/a", model = "opus", permissionMode = "plan")
         assertEquals(
             daily,
@@ -215,7 +203,6 @@ class ScheduleToolsTest {
 
     @Test
     fun agyModesAndAllowAllValidation() {
-        // agy 任务支持四项模式 + allow_all，并在列表描述里标出「全部放行」
         val created =
             ScheduleTools.call(
                 CallContext(app, Backends.LOCAL, harness = Harnesses.AGY),
@@ -232,7 +219,6 @@ class ScheduleToolsTest {
         val desc = ScheduleTools.describe(agyTask, now, shanghai)
         assertTrue(desc, "工具 Antigravity" in desc && "权限模式 plan" in desc && "全部放行" in desc)
 
-        // agy 拒绝 bypassPermissions
         val badAgyCreate =
             ScheduleTools.call(
                 CallContext(app, Backends.LOCAL, harness = Harnesses.AGY),
@@ -247,7 +233,6 @@ class ScheduleToolsTest {
             "permission_mode 只能是 default、acceptEdits、plan、auto" in text(badAgyCreate),
         )
 
-        // claude 任务拒绝 allow_all: true
         val badClaudeCreate =
             ScheduleTools.call(
                 CallContext(app, Backends.LOCAL, harness = Harnesses.CLAUDE),
@@ -258,7 +243,6 @@ class ScheduleToolsTest {
             )
         assertTrue(failed(badClaudeCreate))
 
-        // claude + bypassPermissions 只传 harness 切到 agy：和读盘、设置页换工具一样规整成 auto + allow_all
         val claudeBypass =
             daily.copy(harness = Harnesses.CLAUDE, permissionMode = "bypassPermissions")
         val switched = update(claudeBypass, """{"id":"t1","harness":"agy"}""")
@@ -266,13 +250,11 @@ class ScheduleToolsTest {
         assertEquals("auto", switched.permissionMode)
         assertTrue(switched.allowAll)
 
-        // 切到 agy 时明确传了模式就照传的，全部放行不从完全放行推出来
         val planned =
             update(claudeBypass, """{"id":"t1","harness":"agy","permission_mode":"plan"}""")
         assertEquals("plan", planned.permissionMode)
         assertFalse(planned.allowAll)
 
-        // claude + bypassPermissions 切到 agy 同时改成 auto + allow_all 成功
         val migrated =
             update(
                 claudeBypass,
@@ -282,7 +264,6 @@ class ScheduleToolsTest {
         assertEquals("auto", migrated.permissionMode)
         assertTrue(migrated.allowAll)
 
-        // agy + allow_all 切回 claude 自动清空 allowAll
         val backToClaude = update(migrated, """{"id":"t1","harness":"claude"}""")
         assertEquals(Harnesses.CLAUDE, backToClaude.harness)
         assertFalse(backToClaude.allowAll)
@@ -296,7 +277,6 @@ class ScheduleToolsTest {
             ScheduleRule.Weekly(setOf(DayOfWeek.TUESDAY, DayOfWeek.FRIDAY), LocalTime.of(8, 0)),
             update(weekly, """{"id":"t1","days":["tue","fri"]}""").rule,
         )
-        // 换成每周：沿用原来的时刻，但要给星期
         assertEquals(
             ScheduleRule.Weekly(setOf(DayOfWeek.SATURDAY), LocalTime.of(8, 0)),
             update(daily, """{"id":"t1","repeat":"weekly","days":["sat"]}""").rule,
@@ -311,7 +291,6 @@ class ScheduleToolsTest {
             ScheduleRule.Interval(6, LocalDateTime.parse("2026-11-19T06:00")),
             update(interval, """{"id":"t1","every_hours":6}""").rule,
         )
-        // 单次任务只改时刻：同一天
         val once = daily.copy(rule = ScheduleRule.Once(LocalDateTime.parse("2026-11-20T08:00")))
         assertEquals(
             ScheduleRule.Once(LocalDateTime.parse("2026-11-20T21:15")),
@@ -325,7 +304,6 @@ class ScheduleToolsTest {
 
     @Test
     fun changingTheScheduleTurnsATaskBackOn() {
-        // 跑过的单次任务自动关了：改名不用给新时间，改时间就重新打开
         val ran =
             daily.copy(
                 rule = ScheduleRule.Once(LocalDateTime.parse("2026-11-18T08:00")),
@@ -336,7 +314,6 @@ class ScheduleToolsTest {
         assertTrue(again.enabled)
         assertEquals(ScheduleRule.Once(LocalDateTime.parse("2026-11-21T08:00")), again.rule)
         assertFalse(update(ran, """{"id":"t1","at":"2026-11-21T08:00","enabled":false}""").enabled)
-        // 时间已过：报错里带上手机本地的现在
         val past = runCatching {
             update(ran, """{"id":"t1","at":"2026-11-19T09:00"}""")
         }

@@ -12,7 +12,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 应用内更新只等正在处理的手机工具调用：对话在不在回答不算。纯 JVM 单元测试，无需起中枢或 Robolectric。 */
 class PhoneCallInFlightTest {
     private val call = mcpToolCall("screen")
 
@@ -24,7 +23,6 @@ class PhoneCallInFlightTest {
         lateinit var phone: PhoneTools
         phone =
             testPhoneTools(
-                // 模拟对话正忙着回答，但没有手机工具调用
                 isBusy = { true },
                 onChanged = {
                     changes.incrementAndGet()
@@ -35,7 +33,6 @@ class PhoneCallInFlightTest {
         assertTrue(phone.slot.busy())
         assertFalse("对话在回答，没有手机工具调用", phone.inCall)
 
-        // 暂停着：调用停在闸门前，算正在处理
         phone.pauseByUser()
         val worker = thread(name = "test-phone-inflight") { phone.handle(call) }
         assertTrue(entered.await(5, TimeUnit.SECONDS))

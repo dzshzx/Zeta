@@ -41,7 +41,6 @@ internal fun CrewRecords(group: CrewGroup, conversation: Conversation) {
         }
 }
 
-/** 还在进行时 [record] 只有「进行中」，写在行尾；结束后的结果长，写到标题下面，不和标题抢地方。 */
 @Composable
 private fun CrewRecordRow(
     icon: ImageVector,

@@ -29,14 +29,12 @@ import kotlinx.coroutines.withContext
 /** 分享走 Intent 传文字，太长会超出系统一次跨进程传输的上限（约 1 MB，按 UTF-16 算），留足余量。 */
 internal const val MaxShareChars = 200_000
 
-/** 侧栏菜单里的“导出”和“分享”，两样都先让助手把会话记录转成 Markdown。 [saveAll] 是多选时的导出：几个会话存进同一个 .md 文件。 */
 class SessionExporter(
     val save: (SessionSummary) -> Unit,
     val share: (SessionSummary) -> Unit,
     val saveAll: (List<SessionSummary>) -> Unit,
 )
 
-/** 侧栏的导出和分享：导出打开系统的“存储到”界面存成 .md 文件，分享交给系统分享面板。多选导出选好了保存位置时调 [onSavedMany]。 */
 @Composable
 fun rememberSessionExporter(onSavedMany: () -> Unit = {}): SessionExporter {
     val bridge = LocalHubBridge.current
@@ -69,7 +67,6 @@ fun rememberSessionExporter(onSavedMany: () -> Unit = {}): SessionExporter {
         }
     fun launch(sessions: List<SessionSummary>, batch: Boolean) {
         if (sessions.isEmpty()) return
-        // 一次导出的都在侧栏同一台主机上
         savingSessions = sessions.joinToString("\n") { it.id }
         savingBackend = sessions[0].backend
         savingBatch = batch
@@ -94,7 +91,6 @@ fun exportedMessage(saved: Int, total: Int): String =
         else -> Strings.sidebarExportedMany(saved)
     }
 
-/** 存成的文件名：一个对话用它的标题（没有就用开头的话），多个是“N个对话”。 */
 fun exportName(sessions: List<SessionSummary>): String =
     if (sessions.size == 1) {
         exportFileName(
@@ -107,7 +103,6 @@ fun exportName(sessions: List<SessionSummary>): String =
         exportFileName(Strings.sidebarExportManyName(sessions.size))
     }
 
-/** 导出会话 [sessions] 写进 [uri]，返回导出成的会话数；一个都没成（或没写进文件）返回 0。 */
 internal fun saveExport(
     context: Context,
     bridge: HubBridge?,

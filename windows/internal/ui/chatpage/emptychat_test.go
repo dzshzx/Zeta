@@ -6,7 +6,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
-// 新对话空白时中间只有标题；条目来了空白页就收起。
 func TestEmptyChat(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -15,7 +14,6 @@ func TestEmptyChat(t *testing.T) {
 	f.notSee(t, "开始新对话")
 	f.see(t, "你好，介绍一下自己")
 
-	// 接着旧会话打开的不显示，哪怕一条条目也没有
 	f.click(t, "修登录页")
 	f.notSee(t, "开始新对话")
 	conv := ""
@@ -32,11 +30,8 @@ func TestEmptyChat(t *testing.T) {
 	f.notSee(t, "开始新对话")
 }
 
-// hostPill 是空白页上设备胶囊读屏读的名字。
 func hostPill(name string) string { return locales.EmptyChatHostLabel(name) }
 
-// 侧栏列着全部设备时空白页上有设备胶囊：选另一台，新对话在那台的默认目录重开，侧栏照旧列全部；只列一台时没有。
-// 那台已断开、打不开时说明下面也有，能换回能用的一台。
 func TestEmptyChatPicksTheDevice(t *testing.T) {
 	f := newChatFixture(t)
 	lab := f.withHosts(t, "lab")[0]
@@ -63,7 +58,6 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 		t.Errorf("顶栏第二行不是 lab：%q", f.tt.Texts())
 	}
 
-	// 侧栏的新对话（Ctrl+N 同样）也开在 lab
 	f.click(t, "新对话")
 	if c := f.hub.Conv(f.hub.ForegroundID()); c.Backend != lab.ID {
 		t.Errorf("Ctrl+N 开在 %q", c.Backend)
@@ -89,7 +83,6 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 		t.Error("打不开时没有设备胶囊")
 	}
 
-	// 接着旧会话打开的（同样打不开）没有
 	f.click(t, "修登录页")
 	f.see(t, "无法打开该对话：核心不在")
 	if f.shows(hostPill("box")) {

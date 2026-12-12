@@ -39,7 +39,6 @@ object TexMathDelimiters {
     private const val MAX_FENCE_INDENT = 3
     private const val MIN_FENCE = 3
 
-    /** 一次替换：先按行算出哪些行在代码围栏里，再从左到右扫。 */
     private class Normalizer(private val text: String) {
         private val out = text.toCharArray()
         private val lineStarts = IntArrayList()
@@ -99,13 +98,11 @@ object TexMathDelimiters {
                 else -> i + 2
             }
 
-        /** `\(`：往后找未转义的 `\)`，不跨空行、不进围栏行，中间不能全是空白。 */
         private fun inlineFormula(open: Int): Int {
             val close = findClose(open + 2, ')', crossBlank = false)
             return if (close < 0) open + 2 else replaceIfFilled(open, close)
         }
 
-        /** `\[`：前面这一行只有空白；往后找未转义的 `\]`，可以跨空行、不进围栏行，`\]` 后面这一行只剩空白。 */
         private fun displayFormula(open: Int): Int {
             val lineStart = lineStarts[lineAt(open)]
             if (!isBlank(lineStart, open)) return open + 2
@@ -119,7 +116,6 @@ object TexMathDelimiters {
             return true
         }
 
-        /** 从 [from] 起找未转义的 `\`+[closer]：不进围栏行，[crossBlank] 为 false 时也不跨空行。找不到时 -1。 */
         private fun findClose(from: Int, closer: Char, crossBlank: Boolean): Int {
             var j = from
             while (j < text.length) {
@@ -138,7 +134,6 @@ object TexMathDelimiters {
             return -1
         }
 
-        /** 从 [start] 开始的下一行能不能跨进去：围栏行不能，[crossBlank] 为 false 时空行和文末也不能。 */
         private fun canEnterLine(start: Int, crossBlank: Boolean): Boolean {
             if (start >= text.length) return crossBlank
             val line = lineAt(start)
@@ -167,7 +162,6 @@ object TexMathDelimiters {
     }
 }
 
-/** 只存 Int 的可增长数组，免得装箱。 */
 internal class IntArrayList(capacity: Int = 16) {
     private var data = IntArray(capacity)
     var size = 0
@@ -221,14 +215,12 @@ internal inline fun codeSpanEnd(
     return CODE_SPAN_OPEN_TO_END
 }
 
-/** 从 [start] 起连续反引号串的结束位置。 */
 internal fun backtickRunEnd(text: String, start: Int): Int {
     var end = start
     while (end < text.length && text[end] == '`') end++
     return end
 }
 
-/** 从行首 [start] 开始的这一行（到换行或文末）是否只有空白。 */
 internal fun isBlankLineAt(text: String, start: Int): Boolean {
     var i = start
     while (i < text.length && text[i] != '\n') {

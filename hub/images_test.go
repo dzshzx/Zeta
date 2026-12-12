@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 回答里写的图：主机上的路径经核心的 images.file 取，网址从这台电脑下载；下载要 2xx，太大的不要。
 func TestMarkdownImageLoader(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Handle("images.file", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
@@ -57,7 +56,6 @@ func TestMarkdownImageLoader(t *testing.T) {
 	}
 }
 
-// 主机文件被删或移走时，MarkdownImageLoader 自动回退到主对话或对应子代理中最近一次 ReadFrom 同路径的工具图。
 func TestMarkdownImageFallbackToReadFrom(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Handle("images.file", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
@@ -81,7 +79,6 @@ func TestMarkdownImageFallbackToReadFrom(t *testing.T) {
 	l := f.devices.Chat(f.id)
 	convName := ch.Conv.Name()
 
-	// 主对话里两次 Read 同路径，取最新一次（inline key）与另一次 session 图。
 	inlineB64 := base64.StdEncoding.EncodeToString([]byte("from-inline-data"))
 	l.Push(`{"type":"conv.items","conv":"` + convName + `","full":true,"items":[` +
 		`{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"t1","name":"Read","status":"ok","images":[{"kind":"session","file":"/s.jsonl","ref":"2.0","read_from":"/tmp/gone.png"}]}]},` +
@@ -102,7 +99,6 @@ func TestMarkdownImageFallbackToReadFrom(t *testing.T) {
 		t.Fatal("未读取过的缺失文件不应回退成功")
 	}
 
-	// 子代理回退：订阅子代理并推送含 ReadFrom 的条目。
 	_ = ch.Conv.Watch(t.Context(), chat.SubagentTarget("sub-1"), true)
 	subB64 := base64.StdEncoding.EncodeToString([]byte("from-subagent"))
 	l.Push(`{"type":"conv.subagent","conv":"` + convName + `","tool_use_id":"sub-1","full":true,"items":[` +

@@ -18,7 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** [SessionList]：列表在界面上马上变，开着的对话跟着改名、删除时先收掉。读写会话记录要 root，这里不验。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -54,7 +53,6 @@ class SessionListTest {
             0,
         )
 
-    /** 会话项的 live：核心说进程没了（false）才算已结束；核心没给这一项（比它旧）时当作还在运行，不把整个列表灰掉。 */
     @Test
     fun liveDefaultsToRunning() {
         fun parsed(extra: String) =
@@ -67,7 +65,6 @@ class SessionListTest {
         assertTrue(parsed("").live)
     }
 
-    /** 第一句话只有图时预览是核心写的，带种类码，按界面语言出字；用户原话照原样。 */
     @Test
     fun imageOnlyPreviewIsSaidInTheUiLanguage() {
         val o =
@@ -86,7 +83,6 @@ class SessionListTest {
         }
     }
 
-    /** 自动起的标题先记着：在它写进会话记录之前读到的列表用记着的，读到写进去的以后就不再替它补。 */
     @Test
     fun freshTitleSurvivesAStaleList() {
         val (list, _) = pair()
@@ -96,12 +92,10 @@ class SessionListTest {
         list.listed(listOf(summary("a", "你好")))
         assertEquals("起好的标题", list.sessions.single().title)
         list.listed(listOf(summary("a", "起好的标题")))
-        // 列表里已经是新标题了，以后用户在别处改名也照读到的显示
         list.listed(listOf(summary("a", "用户改的")))
         assertEquals("用户改的", list.sessions.single().title)
     }
 
-    /** 答完一轮只重读那一个会话：换掉同一会话的旧项、新会话加进来；刚起好的标题照样替它补。 */
     @Test
     fun mergedReplacesOnlyTheReadSessions() {
         val (list, _) = pair()
@@ -157,7 +151,6 @@ class SessionListTest {
         assertEquals(listOf(false, true, false), list.sessions.map { it.archived })
     }
 
-    /** 删除：从列表去掉，开着的对话换成空的新对话，置顶标记一并去掉。 */
     @Test
     fun deleteClosesTheOpenConversation() {
         val (list, conversations) = pair()

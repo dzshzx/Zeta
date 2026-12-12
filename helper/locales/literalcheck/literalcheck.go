@@ -95,7 +95,6 @@ type literal struct {
 	line  int
 }
 
-// hanLiterals 是文件里含汉字的字符串字面量（注释不算）。
 func hanLiterals(t *testing.T, path string) []literal {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)

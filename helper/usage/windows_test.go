@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// 上下文窗口按引擎分开记：Claude 的沿用裸模型名（旧缓存里就是这样记的，照样读得到），别的引擎加「引擎名:」前缀，
-// 同名模型不串到另一个引擎。
 func TestWindowsAreKeptPerHarness(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "context-windows.json")
 	// 分引擎以前写下的缓存：只有裸模型名
@@ -29,7 +27,6 @@ func TestWindowsAreKeptPerHarness(t *testing.T) {
 		t.Error("Claude 记下的窗口串到了 agy")
 	}
 
-	// agy 里同名的模型另记一份，不改 Claude 的；Claude 记新模型仍用裸模型名
 	if err := w.LearnFor("agy", "claude-opus-5-5", 200_000); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +57,6 @@ func TestWindowsAreKeptPerHarness(t *testing.T) {
 		t.Errorf("文件里是 %v，应为 %v", onDisk, want)
 	}
 
-	// 带思考强度后缀的变体模型 ID 回落命中基础模型已学到的窗口
 	if err := w.LearnFor("agy", "gemini-4-neon", 512_000); err != nil {
 		t.Fatal(err)
 	}

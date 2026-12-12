@@ -1,5 +1,3 @@
-// PhoneTools 的 wait 工具：干等，或等控件出现 / 消失、等应用到最前面；等着时让出屏幕锁。
-
 package com.dzshzx.zeta.phone
 
 import android.view.accessibility.AccessibilityNodeInfo
@@ -65,7 +63,6 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
     else JsonObject(seen + ("isError" to JsonPrimitive(true)))
 }
 
-/** wait 等的条件现在满足没有（干等的永远不满足）。等应用时 [packageName] 是要等的包。 */
 private fun PhoneTools.waitMet(
     request: WaitRequest,
     packageName: String?,
@@ -82,9 +79,7 @@ private fun PhoneTools.waitMet(
         is WaitRequest.App -> frontPackage() == packageName
     }
 
-/** 等着的时候用户暂停、接管或在后台屏幕上动了手：返回不再等的原因，没有返回 null。 */
 private fun PhoneTools.waitInterrupted(): String? {
-    // 用户暂停或接管了：不再等下去，下一次调用会在闸门前等
     if (gate.held) return "用户暂停了手机操作，没等完"
     if (onAgentDisplay && touchedByUser.getAndSet(false)) {
         forget()
@@ -93,7 +88,6 @@ private fun PhoneTools.waitInterrupted(): String? {
     return null
 }
 
-/** wait 结束时的一句话：等了多久、等到没有。 */
 private fun PhoneTools.waitSummary(
     request: WaitRequest,
     met: Boolean,
@@ -124,7 +118,6 @@ private fun PhoneTools.frontPackage(): String? =
             top.topActivity?.substringBefore('/') ?: top.packageName
         }
 
-/** 应用名或包名对应的包名：找得到唯一一个就用它；像包名的原样用（没有桌面图标的应用也能等）。 */
 private fun PhoneTools.resolvePackage(query: String): String? {
     val found = match(query)
     found
@@ -136,5 +129,4 @@ private fun PhoneTools.resolvePackage(query: String): String? {
     return query.takeIf { '.' in it && ' ' !in it }
 }
 
-/** wait 隔多久看一次屏幕。 */
 private const val WAIT_POLL_MS = 300L

@@ -13,7 +13,6 @@ import (
 
 // 设置里的「诊断」：Zeta 自己的运行日志和环境，各台设备上 Claude Code 那边的日志，导出诊断包（ui/diag）。
 
-// startDiag 打开诊断页：建好、读一遍各台的日志清单。每次打开都重建，看的是最新的。
 func (a *App) startDiag() {
 	a.diag = diag.New(diag.Options{
 		Devices: a.diagDevices,
@@ -32,7 +31,6 @@ func (a *App) startDiag() {
 	a.diag.Load()
 }
 
-// diagDevices 是诊断页列的设备：设置里的各台，「连接」关着的 Core 为 nil。
 func (a *App) diagDevices() []diag.Device {
 	var out []diag.Device
 	for _, x := range a.hub.Hosts() {
@@ -62,7 +60,6 @@ func (a *App) diagEnv() []diag.Line {
 	return lines
 }
 
-// hostLine 是一台设备在诊断包里的一行：地址、连法、私钥、连接开关、主机名和指纹。
 func hostLine(x sshlink.Host) string {
 	key := x.Key
 	if key == "" {
@@ -75,7 +72,6 @@ func hostLine(x sshlink.Host) string {
 	return locales.DiagEnvHost(x.Target, x.Via, key, conn, x.Hostname, x.Fingerprint(), x.DefaultCwd)
 }
 
-// diagPage 是诊断页。
 func (a *App) diagPage(c *ui.Context) {
 	if a.diag == nil {
 		a.startDiag()

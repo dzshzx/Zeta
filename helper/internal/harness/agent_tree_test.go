@@ -14,7 +14,6 @@ func TestClaudeAndCodexHarnessWireAgentTreeAndFindSubagent(t *testing.T) {
 	home := t.TempDir()
 	e := NewEnvAt(home, "test")
 
-	// 1. Claude Code harness 接入校验
 	claudeRoot := "11111111-1111-4111-8111-111111111111"
 	claudeSubDir := filepath.Join(e.Root, "-proj", claudeRoot, "subagents")
 	if err := os.MkdirAll(claudeSubDir, 0o755); err != nil {
@@ -58,7 +57,6 @@ func TestClaudeAndCodexHarnessWireAgentTreeAndFindSubagent(t *testing.T) {
 		t.Fatalf("claude FindSubagent nested canonical = (%+v, %v, %v)", cf, ok, err)
 	}
 
-	// 2. Codex harness 接入校验
 	codexDir := codexstore.Dir(e.Home)
 	codexRoot := "019c2222-0000-7000-8000-000000000001"
 	codexL1 := "019c2222-0000-7000-8000-000000000002"

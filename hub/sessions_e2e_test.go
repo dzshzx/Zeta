@@ -21,17 +21,13 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 端到端测试里的几个会话。
 const (
-	e2eLogin = "aaaaaaaa-0000-4000-8000-000000000001" // 内容里有 NEEDLE，带一张图
+	e2eLogin = "aaaaaaaa-0000-4000-8000-000000000001"
 	e2eOther = "aaaaaaaa-0000-4000-8000-000000000002"
-	e2eGone  = "aaaaaaaa-0000-4000-8000-000000000099" // 本机记着置顶，那边已经没有了
-	e2eHeld  = "aaaaaaaa-0000-4000-8000-000000000003" // 终端里的 Claude Code 占着
+	e2eGone  = "aaaaaaaa-0000-4000-8000-000000000099"
+	e2eHeld  = "aaaaaaaa-0000-4000-8000-000000000003"
 )
 
-// 侧栏的会话操作对着真的 serve 和核心（经 sshtest）：招呼里的主机名、本机置顶迁到核心、置顶（另一个客户端也看得到）、列表、
-// 搜索（边找边推的命中按名字对上）、取图、改名、归档、导出（文件名按这边的时区）、删除（连同正开着、有进程的会话；
-// 别处占着的核心不删），改完的结果经 sessions.watch 推回来；别处的 Claude Code 占着时接管。
 func TestSessionOperationsThroughCore(t *testing.T) {
 	s := newSessionsE2E(t)
 	s.pins(t)
@@ -47,15 +43,13 @@ func TestSessionOperationsThroughCore(t *testing.T) {
 	}
 }
 
-// sessionsE2E 是会话操作的端到端测试：一台设备上 -w 项目里有 e2eLogin、e2eOther、e2eHeld 三个会话，本机设置里从前记着
-// e2eOther、e2eGone 的置顶；中枢已经订阅那台的列表。
 type sessionsE2E struct {
 	*e2e
 	h        *Hub
-	id       string // 设备编号
-	dir      string // 会话记录所在的项目目录
+	id       string
+	dir      string
 	failures []string
-	marks    int // settle 写过几份记号
+	marks    int
 }
 
 func newSessionsE2E(t *testing.T) *sessionsE2E {
@@ -64,12 +58,10 @@ func newSessionsE2E(t *testing.T) *sessionsE2E {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// 第 0 行第 1 块是一张 PNG（数据是 "png!" 的 base64）
 	s.transcript(t, e2eLogin, `{"type":"user","cwd":"/w/proj","sessionId":"`+e2eLogin+`","message":{"role":"user","content":[`+
 		`{"type":"text","text":"改一下登录页的 NEEDLE 校验"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"cG5nIQ=="}}]}}`)
 	s.transcript(t, e2eOther, `{"type":"user","cwd":"/w/proj","sessionId":"`+e2eOther+`","message":{"role":"user","content":"别的事"}}`)
 	s.transcript(t, e2eHeld, `{"type":"user","cwd":"`+e.server.Home+`","sessionId":"`+e2eHeld+`","message":{"role":"user","content":"终端里开着的"}}`)
-	// 从前置顶记在本机设置里：连上时迁到核心，迁完本机不再记
 	if err := s.h.SyncPins([]string{settings.PinKey(s.id, e2eOther), settings.PinKey(s.id, e2eGone)}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +70,6 @@ func newSessionsE2E(t *testing.T) *sessionsE2E {
 	return s
 }
 
-// transcript 在项目目录里写一份只有 line 一行的会话记录，返回它的路径。
 func (s *sessionsE2E) transcript(t *testing.T, id, line string) string {
 	t.Helper()
 	path := filepath.Join(s.dir, id+".jsonl")
@@ -88,18 +79,13 @@ func (s *sessionsE2E) transcript(t *testing.T, id, line string) string {
 	return path
 }
 
-// byID 是中枢列着的会话 id；没有时是零值。
 func (s *sessionsE2E) byID(id string) hostlink.Session { return find(s.h, id) }
 
-// failed 记下没成的原因，测试最后核对。
 func (s *sessionsE2E) failed(err error) { s.failures = append(s.failures, err.Error()) }
 
-// pins：招呼里的主机名记下；本机记的置顶迁到核心（那边没有的也从本机删掉）；置顶记在核心里，另一个客户端看得到，它取消了推回这边。
-// （核心经 sessions.watch 只推和上次推的不同的：两个客户端在核心的 debounce 之内改同一个，先改的一方会留着自己改的样子，
-// 所以两边各改各的会话。）
 func (s *sessionsE2E) pins(t *testing.T) {
 	h := s.h
-	hostname, err := os.Hostname() // 测试的 SSH 服务器在本机上
+	hostname, err := os.Hostname()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +95,7 @@ func (s *sessionsE2E) pins(t *testing.T) {
 		t.Error("那边没有的还算置顶")
 	}
 	h.TogglePin(s.byID(e2eLogin), s.failed)
-	s.settle(t) // 这边订阅的列表推过迁来的置顶，另一个客户端再改
+	s.settle(t)
 	peer := s.another(t)
 	peer.Start()
 	pinnedAt := func(hub *Hub, id string) bool {
@@ -121,7 +107,6 @@ func (s *sessionsE2E) pins(t *testing.T) {
 	s.until(t, "另一个客户端取消的推回这边", func() bool { return !pinnedAt(h, e2eOther) && pinnedAt(h, e2eLogin) })
 }
 
-// settle 等这边订阅的列表推过一次在此之前的变化：写一份新的会话记录，等它出现在列表里。
 func (s *sessionsE2E) settle(t *testing.T) {
 	t.Helper()
 	s.marks++
@@ -130,7 +115,6 @@ func (s *sessionsE2E) settle(t *testing.T) {
 	s.until(t, "列表推来记号", func() bool { return s.byID(id).ID != "" })
 }
 
-// search：命中边找边推来，按这次搜索的名字对上；再搜一次，只算这次的。
 func (s *sessionsE2E) search(t *testing.T) {
 	h := s.h
 	for _, c := range []struct{ query, hit, miss string }{{"needle", e2eLogin, e2eOther}, {"别的事", e2eOther, e2eLogin}} {
@@ -143,7 +127,6 @@ func (s *sessionsE2E) search(t *testing.T) {
 	h.SetQuery("")
 }
 
-// image：取图（在后台 goroutine 上调用）。
 func (s *sessionsE2E) image(t *testing.T) {
 	var image []byte
 	var imageErr error
@@ -163,7 +146,6 @@ func (s *sessionsE2E) image(t *testing.T) {
 	}
 }
 
-// renameAndArchive：界面先改，核心改完推来的和它一样（改名换成核心压过空白的）。
 func (s *sessionsE2E) renameAndArchive(t *testing.T) {
 	s.h.Rename(s.byID(e2eOther), "  新的   名字 ", s.failed)
 	s.h.SetArchived([]hostlink.Session{s.byID(e2eOther)}, true, s.failed)
@@ -174,7 +156,6 @@ func (s *sessionsE2E) renameAndArchive(t *testing.T) {
 	})
 }
 
-// export：同一台的两个由核心合成一份，文件名的时刻按这边的时区（和主机、测试机的都不一样）。
 func (s *sessionsE2E) export(t *testing.T) {
 	zone := time.FixedZone("", -(3*60+30)*60)
 	before := time.Now().In(zone)
@@ -191,8 +172,6 @@ func (s *sessionsE2E) export(t *testing.T) {
 	}
 }
 
-// deletes：删掉的记录没了、列表跟着去掉；正开着、有进程的核心先结束进程再删记录，聊天窗格关掉它；
-// 别处的 Claude Code 占着的核心不删，答正在进行，列表里放回去。
 func (s *sessionsE2E) deletes(t *testing.T) {
 	h := s.h
 	loginFile := s.byID(e2eLogin).File
@@ -208,7 +187,6 @@ func (s *sessionsE2E) deletes(t *testing.T) {
 	s.until(t, "答完", func() bool { return s.finished(t, chat.OutcomeDone) && s.state.Process && s.state.Session != "" })
 	live := s.state.Session
 	pid := hostedPID(t, s.server.Home)
-	// 假 Claude 不写会话记录：照真的样子补一份
 	s.transcript(t, live, `{"type":"user","cwd":"`+s.server.Home+`","sessionId":"`+live+`","message":{"role":"user","content":"你好"}}`)
 	s.until(t, "列表里有它", func() bool { return s.byID(live).ID != "" })
 	h.Delete([]hostlink.Session{s.byID(live)}, nil, s.failed)
@@ -218,8 +196,6 @@ func (s *sessionsE2E) deletes(t *testing.T) {
 	})
 }
 
-// handOver：别处的 Claude Code 占着时核心不删；打开时 blocked，核心查到它闲着推来（conv.state 的 occupant），接管后它退出、
-// 核心解开 blocked（卡片收起）。
 func (s *sessionsE2E) handOver(t *testing.T) {
 	h := s.h
 	outside, outsideDone := terminalClaude(t, s.server.Home, e2eHeld)
@@ -245,7 +221,6 @@ func (s *sessionsE2E) handOver(t *testing.T) {
 		t.Fatalf("终端里的进程 %d 没退出", outside)
 	}
 
-	// 接过来以后再发一条：对话开在经 SSH 连着的那台（s.id）上，那边的核心按会话号 --resume 起假 Claude，接着原会话答完一轮
 	if c := h.Conv(heldID); c.Backend != s.id {
 		t.Fatalf("对话开在 %q，该在经 SSH 连着的 %q", c.Backend, s.id)
 	}
@@ -259,7 +234,6 @@ func (s *sessionsE2E) handOver(t *testing.T) {
 	}
 }
 
-// hostedArgs 是 home 那边托管目录里、命令行带着会话号 session 的那个活进程的参数；没有时测试失败。
 func hostedArgs(t *testing.T, home, session string) []string {
 	t.Helper()
 	files, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
@@ -287,7 +261,6 @@ func hostedArgs(t *testing.T, home, session string) []string {
 	return nil
 }
 
-// hostedPID 是唯一一个托管目录里 meta.json 记的进程号。
 func hostedPID(t *testing.T, home string) int {
 	t.Helper()
 	files, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
@@ -307,8 +280,6 @@ func hostedPID(t *testing.T, home string) int {
 	return meta.PID
 }
 
-// terminalClaude 起一个像终端里的 Claude Code 的进程（命令行里有 claude，收到 SIGINT 照 /exit 退出），
-// 像 Claude Code 那样在 home 的 ~/.claude/sessions 里登记它在用会话 session、闲着。返回进程号和它退出时关上的通道。
 func terminalClaude(t *testing.T, home, session string) (int, <-chan struct{}) {
 	t.Helper()
 	dir := t.TempDir()
@@ -342,7 +313,6 @@ func terminalClaude(t *testing.T, home, session string) (int, <-chan struct{}) {
 	return pid, done
 }
 
-// running 看进程 pid 还在不在（发信号 0）。
 func running(pid int) bool {
 	p, err := os.FindProcess(pid)
 	return err == nil && p.Signal(syscall.Signal(0)) == nil
@@ -402,7 +372,6 @@ func TestSearchBeyondLimitThroughCore(t *testing.T) {
 		t.Fatalf("results = %v", ids(results))
 	}
 
-	// 超限 agy 会话改名后仍在 listLimit 之外，核心使元数据缓存失效并在下次搜索立即带回新标题
 	h.Rename(results[1], "E2E Agy 改名", s.failed)
 	s.until(t, "超限 agy 改名写盘并在列表生效", func() bool {
 		r := h.Results(hostlink.Session{}, now)
@@ -421,7 +390,6 @@ func TestSearchBeyondLimitThroughCore(t *testing.T) {
 		t.Fatal("older agy hit unexpectedly appeared in top-100 list")
 	}
 
-	// 仅传 {backend, id} 打开超限 Claude 会话
 	oldID := h.OpenSession(hostlink.Session{Backend: s.id, ID: olderClaudeID})
 	s.until(t, "打开超限会话", func() bool {
 		ch := h.Conv(oldID)

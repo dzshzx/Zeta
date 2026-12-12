@@ -10,7 +10,6 @@ import (
 // DefaultKeepFinished 是 New 建的看板留下的已结束任务数。
 const DefaultKeepFinished = 20
 
-// maxRemembered 是记着的工具调用、还没进清单的 task_started 各自最多几个。
 const maxRemembered = 64
 
 func isTaskTool(name string) bool {
@@ -23,14 +22,11 @@ func isTaskTool(name string) bool {
 // 列出的是进过 background_tasks_changed 清单的任务：前台跑着的（比如没放后台的子代理）只记下它的 task_started，
 // 等它转到后台进了清单再列出来。结束了的留最近 keepFinished 个，好让用户看结局和输出。
 type Board struct {
-	keepFinished int
-	order        []string // 任务按第一次列出的先后
-	entries      map[string]*Task
-	// started 是还没进清单的任务的 task_started 和收到它的时间。
-	started *recent[startedTask]
-	// calls 是主对话最近发起的、可能成为后台任务的工具调用（tool_use id → 工具名和参数），命令要从这里取。
-	calls *recent[call]
-	// workflowAgents 是工作流子代理的 id → 名字，确认框要说清是哪个子代理在问。
+	keepFinished   int
+	order          []string
+	entries        map[string]*Task
+	started        *recent[startedTask]
+	calls          *recent[call]
 	workflowAgents *recent[string]
 }
 
@@ -44,7 +40,6 @@ type call struct {
 	input *toolInput
 }
 
-// toolInput 是工具调用参数里取命令要用的几项。
 type toolInput struct {
 	Command     *string `json:"command"`
 	CommandLine *string `json:"CommandLine"`
@@ -104,7 +99,6 @@ func (b *Board) Running() int {
 	return n
 }
 
-// event 是一行输出事件里后台任务要看的部分。
 type event struct {
 	Type            string  `json:"type"`
 	Subtype         string  `json:"subtype"`
@@ -228,7 +222,6 @@ func (b *Board) removeWhere(drop func(*Task) bool) bool {
 }
 
 func (b *Board) rememberCalls(e *event) {
-	// 子代理里的调用不是主对话的；它起的后台任务就只显示说明
 	if e.ParentToolUseID != nil || e.Message == nil {
 		return
 	}
@@ -323,7 +316,6 @@ func (b *Board) listed(e *event, now int64) bool {
 			b.order = append(b.order, item.TaskID)
 			changed = true
 		case !t.Running():
-			// 结束了又回到清单（续跑的子代理）：重新算在跑
 			t.State, t.EndedAt, t.Stopping, t.Summary, t.Error = StateRunning, nil, false, "", ""
 			changed = true
 		case !blank(item.Description) && item.Description != t.Description:
@@ -331,7 +323,6 @@ func (b *Board) listed(e *event, now int64) bool {
 			changed = true
 		}
 	}
-	// 从清单里消失、又没收到结局的：结束了，但不知道怎么结束的
 	for id, t := range b.entries {
 		if t.Running() && !listed[id] {
 			t.State, t.Stopping = StateEnded, false
@@ -433,7 +424,6 @@ func (b *Board) notified(e *event, now int64) bool {
 	return trimmed || !same(before, *t)
 }
 
-// trim：已结束的只留最近 keepFinished 个（按结束时间，没有时按开始时间）。返回有没有去掉。
 func (b *Board) trim() bool {
 	var finished []*Task
 	for _, id := range b.order {
@@ -489,7 +479,6 @@ func kindOf(taskType, tool string) Kind {
 	return KindOther
 }
 
-// commandOf 是工具调用里的命令：命令类工具取 command/CommandLine/cmd（Monitor 没有时取 ws 地址），工作流取脚本或提示词，子代理取 prompt/message/Role。
 func commandOf(c call) string {
 	in := c.input
 	if in == nil {
@@ -544,7 +533,6 @@ func stateOf(status string) State {
 	return StateRunning
 }
 
-// recent 是按放入先后排的小表：同一个键再放一次挪到最后，超过 limit 个时丢最早的。
 type recent[V any] struct {
 	limit int
 	keys  []string

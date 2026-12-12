@@ -88,10 +88,6 @@ import top.yukonga.miuix.kmp.layout.CascadingPopupDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
 
-// 菜单照 Eta 的玻璃菜单（ConversationPanePanel.kt 的「更多」、GlassSpinnerPreference.kt 的挂法）：HyperOS 4 的玻璃弹层，
-// 行是 Miuix 的 GlassPopupItem（图标在文字前，警示项文字和图标都是红色），组与组之间一条分隔线，二级菜单是 GlassSecondaryPopup。
-// 弹层挂在最外层的 Miuix Scaffold 上，拿页面背景（LocalPageBackdrop）做毛玻璃。
-
 /**
  * 菜单里的一项。[icon] 画在文字前面；[alert] 的（删除这类）文字和图标都是红色；[selected] 的打勾，[check] 为假时不打勾、图标和文字都用主题色
  * （每项前面都有图标的单选菜单用它）；[children] 非空时点它在旁边弹出下一层， 这一项自己的 [onClick] 不用。 [stateDescription]
@@ -111,7 +107,6 @@ data class MenuItem(
     val stateDescription: String? = null,
 )
 
-/** 菜单里的一组，组与组之间有分隔线；[enabled] 为 false 时整组不能点。 */
 @Immutable data class MenuEntry(val items: List<MenuItem>, val enabled: Boolean = true)
 
 /**
@@ -139,10 +134,6 @@ fun BoxScope.AnchoredMenu(
         bottomMarginPx = bottomMarginPx,
     )
 
-/**
- * [AnchoredMenu] 本身：照 Miuix 从锚的中心、按锚的大小长出来，盖住锚，收起时缩回去；没打开过时什么都不建。[alignEnd]
- * 只给本文件的图标按钮（[IconMenuButton]）用：它们在行尾，菜单向左展开，居中会伸出所在的面板。
- */
 @Composable
 private fun BoxScope.anchoredMenu(
     show: Boolean,
@@ -171,8 +162,6 @@ private fun BoxScope.anchoredMenu(
         val density = LocalDensity.current
         val anchorBounds = remember(show) { anchor.bounds() }
         val anchorWidth = with(density) { anchorBounds.width.toDp() }
-        // 图标按钮（alignEnd）和比菜单还宽的锚（整行、整段内容）和它的右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中；
-        // 贴着屏幕边的由 Miuix 收回窗口里
         val alignment =
             if (alignEnd || anchorWidth > MenuSizing.maxWidth) Alignment.End
             else Alignment.CenterHorizontally
@@ -182,10 +171,6 @@ private fun BoxScope.anchoredMenu(
                     minWidth = anchorWidth.coerceIn(MenuSizing.minWidth, MenuSizing.maxWidth),
                 )
             else MenuSizing
-        // 用 GlassTransformPopup 不用 GlassPopup：GlassPopup 的弹出、收起以菜单停下后那个框的对齐边为起点，不看锚，菜单被收进屏幕里时
-        // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样。
-        // 不传 stacked：它把一级菜单朝锚那一角缩小 5%，二级菜单按一级原来的大小摆，两层的左缘、文字起点就错开了，缩小后
-        // 一级的角上还露出被盖住的入口。蒙层由 StackedMask 照样画（和下拉行的菜单一样），二级菜单开着时点一级的地方由二级的点外面收起接住
         GlassTransformPopup(
             show = visible,
             onDismissRequest = onDismiss,
@@ -201,17 +186,12 @@ private fun BoxScope.anchoredMenu(
     }
 }
 
-/** 锚的布局坐标。会话列表、聊天气泡每一行都挂着菜单，位置不写进 Compose 状态（滚动时每帧都会变，写进状态就每帧重组一遍），菜单打开时才算一次窗口坐标。 */
 internal class MenuAnchor {
     var coordinates: LayoutCoordinates? = null
 
     fun bounds(): Rect = coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
 }
 
-/**
- * 下拉选择行（[DropdownPreference]）的玻璃菜单：照 Miuix 的玻璃下拉行（GlassDropdownPopup），从行右边的值长出来、收起时缩回值上。[glass]
- * 挂在值上（glassPopupAnchorValue），[valueBounds] 是值在窗口里的位置；选了一项调 [onPicked]。
- */
 @Composable
 internal fun GlassDropdownMenu(
     show: Boolean,
@@ -241,10 +221,6 @@ internal fun GlassDropdownMenu(
     }
 }
 
-/**
- * 二级菜单打开时盖在一级菜单行上的蒙层，照 Miuix GlassTransformPopup 的 stacked（同一个颜色、同一条弹簧），分得出哪层在上面；超出行的部分由面板
- * 自己的圆角裁掉，正好盖满面板。两种一级菜单都用它、不用 stacked 本身：那会把一级面板缩小 5%，和二级菜单对不齐（GlassDropdownPopup 也没有 stacked）。
- */
 @Composable
 private fun StackedMask(stacked: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val mask = GlassPopupDefaults.maskColor()
@@ -269,11 +245,6 @@ private fun StackedMask(stacked: Boolean, content: @Composable ColumnScope.() ->
     )
 }
 
-/**
- * 弹层本身：挂在最外层的 Miuix Scaffold 上，一级菜单由 [primary] 用给它的显隐、二级菜单是否叠在上面（stacked）和内容画出来，二级菜单在这里画。 叠法照 Miuix
- * 的 GlassIconDropdownMenu：二级菜单从那一行的位置长出来，至少和一级菜单一样宽，毛玻璃里透出一级菜单；
- * 一级菜单退到后面、盖一层蒙层。没打开过时什么都不建；收起动画放完撤下弹层、调 [onDismissFinished]。
- */
 @Composable
 private fun MenuPopup(
     show: Boolean,
@@ -297,25 +268,20 @@ private fun MenuPopup(
     if (!mounted.value) return
     val groups = remember(entries) { entries.nonEmpty() }
     val onClosed by rememberUpdatedState(onDismissFinished)
-    // 二级菜单：childOpen 管弹出收起，child 留到收起动画放完，收起时内容不跟着先没了
     var child by remember { mutableStateOf<MenuItem?>(null) }
     var childOpen by remember { mutableStateOf(false) }
     var childBounds by remember { mutableStateOf(Rect.Zero) }
-    // 一级菜单的宽（量的是撑满面板的那一列）：二级菜单至少这么宽，不比一级窄、让一级的边角从旁边露出来
     var primaryWidth by remember { mutableStateOf(0.dp) }
     LaunchedEffect(show) {
         if (!show) {
             childOpen = false
-            // 等的是收起动画，跟动画一样按动画时长缩放（系统的动画速度设置；界面测试默认 0）：撤下之前这一层盖在页面和随后弹出的对话框上面，挡着点按
             scaledDelay(MENU_EXIT_MILLIS)
             child = null
             mounted.value = false
             onClosed()
         }
     }
-    // 在这里读：弹层挂在最外层的 Scaffold 上，那里没有页面提供的背景
     val backdrop = LocalPageBackdrop.current
-    // 二级菜单的头一行（回到上一层）箭头转向和 Miuix 的级联菜单一样
     val headerArrow = CascadingPopupDefaults.arrowRotation(LocalLayoutDirection.current)
     val pick: (MenuItem) -> Unit = { item ->
         onPicked()
@@ -348,7 +314,6 @@ private fun MenuPopup(
                 backdrop?.let { StackedBackdrop(it, primaryBackdrop) }
             }
         Box(Modifier.fillMaxSize().imePadding().padding(bottom = extraBottom)) {
-            // 二级菜单在的时候才把一级菜单录下来给它做毛玻璃；录进二级菜单自己就成了自己采自己
             Box(
                 if (child != null) Modifier.matchParentSize().layerBackdrop(primaryBackdrop)
                 else Modifier.matchParentSize(),
@@ -362,7 +327,6 @@ private fun MenuPopup(
                         },
                     ) {
                         MenuRows(groups, onPick = pick) { item, rowBounds ->
-                            // 行的位置在一级菜单退到后面之前取，二级菜单从这里长出来
                             child = item
                             childBounds = rowBounds
                             childOpen = true
@@ -393,7 +357,6 @@ private fun MenuPopup(
     }
 }
 
-/** 二级玻璃菜单的内容：返回头、分隔线和按 [MenuEntry] 分组的子项（组间自动加分隔线）。 */
 @Composable
 private fun SecondaryMenuItems(
     parent: MenuItem,
@@ -415,7 +378,6 @@ private fun SecondaryMenuItems(
     MenuRows(groups, onPick = onPick) { item, _ -> onPick(item) }
 }
 
-/** 二级菜单毛玻璃里看到的东西：页面背景上叠着一级菜单（照 Miuix 的 GlassIconDropdownMenu）。不叠的话二级菜单只采页面， 一级菜单在它下面的那部分整个看不见。 */
 private class StackedBackdrop(private val page: Backdrop, private val primary: Backdrop) :
     Backdrop {
     override val isCoordinatesDependent = true
@@ -436,7 +398,6 @@ private class StackedBackdrop(private val page: Backdrop, private val primary: B
     }
 }
 
-/** 占图标位置的空图标，大小和 Miuix 菜单项的图标一样。 */
 private val BlankMenuIcon =
     ImageVector.Builder(
             name = "BlankMenuIcon",
@@ -447,12 +408,10 @@ private val BlankMenuIcon =
         )
         .build()
 
-/** 去掉没有项的组：空组不占分隔线。 */
 private fun List<MenuEntry>.nonEmpty(): List<MenuEntry> = filter { it.items.isNotEmpty() }
 
 private fun MenuItem.hasChildItems(): Boolean = children.orEmpty().any { it.items.isNotEmpty() }
 
-/** 菜单的各组逐行放进调用处的布局（一级、二级共用），组与组之间一条分隔线；带二级菜单的项点了交给 [onOpenChild]（带上这一行此刻的窗口坐标），其余的交给 [onPick]。 */
 @Composable
 private fun MenuRows(
     groups: List<MenuEntry>,
@@ -468,7 +427,6 @@ private fun MenuRows(
     }
 }
 
-/** 这一组里有没有带图标的项：有就整组都留出图标的位置，没图标的项文字和带图标的对齐。 */
 private fun MenuEntry.hasIcon(): Boolean = items.any { it.icon != null }
 
 @Composable
@@ -530,7 +488,6 @@ private fun MenuRow(
     )
 }
 
-/** Miuix 的 GlassPopupItem 画灰着的项时文字的透明度（文字色乘以它）。 */
 private const val MENU_DISABLED_ALPHA = 0.4f
 
 @Composable
@@ -548,13 +505,10 @@ private fun MenuDivider() {
 /** 菜单最高 600dp（Miuix 默认 416dp）：Zeta 最长的菜单（会话的九项、模型清单）放得下就整个展开，不用滚；屏幕不够时弹层自己收在窗口里。 */
 private val MenuSizing = GlassPopupSizing(maxHeight = 600.dp)
 
-/** 菜单收回锚上时的圆角。 */
 private val MenuAnchorCorner = ZetaCorner.Card
 
-/** 收起动画的时长（照 Eta 的 GlassSpinnerPreference），放完才把弹层从 Scaffold 上撤下。 */
 private const val MENU_EXIT_MILLIS = 420L
 
-/** 顶栏右边的“更多”：在玻璃顶栏里是玻璃圆钮，[entries] 每组之间有分隔线，点一项就收起。 */
 @Composable
 fun TopBarMoreMenu(entries: List<MenuEntry>) {
     var expanded by remember { mutableStateOf(false) }
@@ -569,7 +523,6 @@ fun TopBarMoreMenu(entries: List<MenuEntry>) {
     }
 }
 
-/** 列表行里的“更多”：平的图标按钮，菜单展开时按钮保持按下的样子，点一项就收起；按钮和菜单在同一个 Box 里，菜单以按钮为锚。 */
 @Composable
 fun RowMoreMenu(
     contentDescription: String,
@@ -727,7 +680,6 @@ private fun dropdownPillSurface(
     val fill = MiuixTheme.colorScheme.tonalFill
     val baseSurface =
         if (cornerRadius == null) Modifier.background(fill, CircleShape)
-        // 半透明的底在超椭圆上用 zetaSquircleSurface 画
         else Modifier.zetaSquircleSurface(fill, cornerRadius)
     val interactionModifier =
         when {
@@ -744,13 +696,8 @@ private fun dropdownPillSurface(
     return baseSurface.clip(shape).then(interactionModifier)
 }
 
-/** 弹层、长按说明与屏幕左右边缘保持的安全距离（同 Miuix 玻璃弹窗）。 */
 private val PopupSafeMargin: Dp = GlassPopupDefaults.SafeMargin
 
-/**
- * 锚在控件旁的长按说明（基于 Miuix `TooltipBox`），并把横向位置收进离窗口左右边各 [PopupSafeMargin] 的安全范围内，
- * 避免贴着屏幕边的控件弹出说明时紧贴屏幕边缘。
- */
 @Composable
 fun AnchoredTooltip(
     text: String,

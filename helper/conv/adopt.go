@@ -25,8 +25,7 @@ type Hosted struct {
 	Busy  bool `json:"busy"`
 	// Pending 是还在等用户回应的 control_request 行（原样），按到达顺序
 	Pending []json.RawMessage `json:"pending"`
-	// Mode 是进程现在的权限模式
-	Mode string `json:"mode"`
+	Mode    string            `json:"mode"`
 	// UserMode 是用户在这个对话里的权限模式（核心记在托管目录的 user_mode，经 Deps.Host.UpdateMeta）；没记过时为空
 	UserMode string `json:"user_mode"`
 	// UserEffort 是用户在这个对话里显式覆盖的思考强度（核心记在托管目录的 user_effort）；未覆盖时为空
@@ -64,7 +63,6 @@ func (m *Manager) Adopt(hosted []Hosted) {
 	}
 }
 
-// attached：核心里已经有对话接着托管进程 key。
 func (m *Manager) attached(key string) bool {
 	m.mu.Lock()
 	all := make([]*Conversation, 0, len(m.all))
@@ -81,8 +79,6 @@ func (m *Manager) attached(key string) bool {
 	return false
 }
 
-// adopt 记下接回的进程现在的样子；有会话记录时等历史载完再接（免得实时事件落在即将被替换掉的列表上），没有就马上接。
-// 在 New 里、对话的 goroutine 开始之前调用。
 func (c *Conversation) adopt(h *Hosted) {
 	c.busy = h.Busy
 	c.turnActive = h.Busy
@@ -122,7 +118,6 @@ func (c *Conversation) adopt(h *Hosted) {
 	c.do(func() { c.attach(h) })
 }
 
-// attach 接上托管进程 h，从输出日志里上次读到的下一行读起，再把还没答复的确认请求重新排上。
 func (c *Conversation) attach(h *Hosted) {
 	p := newProcess()
 	link, err := c.deps.Host.Attach(h.Key, h.Lines+1)

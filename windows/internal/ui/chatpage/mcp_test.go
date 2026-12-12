@@ -29,7 +29,6 @@ func mcpSample() []coreapi.MCPServer {
 	}
 }
 
-// mcpJSON 是 servers 编成的 conv.mcp_status 等的 result。
 func mcpJSON(servers []coreapi.MCPServer) string {
 	b, err := json.Marshal(coreapi.MCPStatus{Servers: servers})
 	if err != nil {
@@ -38,7 +37,6 @@ func mcpJSON(servers []coreapi.MCPServer) string {
 	return string(b)
 }
 
-// mcpWith 是 mcpSample 把名叫 name 的那台换成 srv 以后的 result。
 func mcpWith(name string, srv coreapi.MCPServer) string {
 	all := mcpSample()
 	for i := range all {
@@ -49,13 +47,11 @@ func mcpWith(name string, srv coreapi.MCPServer) string {
 	return mcpJSON(all)
 }
 
-// mcpCore 是假核心对 MCP 请求的应答：answers 照方法名答，fail 里有的答出错；别的照 chatFixture.answers。
 type mcpCore struct {
 	answers map[string]string
 	fail    map[string]error
 }
 
-// fakeMCP 换上答 MCP 请求的假核心（对话已经打开以后）。
 func (f *chatFixture) fakeMCP() *mcpCore {
 	m := &mcpCore{answers: map[string]string{"conv.mcp_status": mcpJSON(mcpSample())}, fail: map[string]error{}}
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
@@ -73,15 +69,12 @@ func (f *chatFixture) fakeMCP() *mcpCore {
 	return m
 }
 
-// openMCPPanel 在顶栏的对话菜单里点「MCP 服务器」。
 func (f *chatFixture) openMCPPanel(t *testing.T) {
 	t.Helper()
 	f.click(t, "对话操作")
 	f.clickMenuItem(t, "MCP 服务器")
 }
 
-// 面板列出各台服务器：小字照核心给的 summary，操作照 action，Zeta 挂的（builtin）在最后、没有操作；开关、重连换上整份结果，
-// 没成的原因写在那一行下面，面板不关。
 func TestMCPPanelListsAndActs(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -128,12 +121,10 @@ func TestMCPPanelListsAndActs(t *testing.T) {
 	m.fail["conv.mcp_status"] = hubtest.Refuse("Claude Code 没答", "errMcpFailed")
 	f.click(t, "刷新")
 	f.see(t, "Claude Code 没答", "github")
-	// 关上
 	f.click(t, "关闭")
 	f.notSee(t, "github")
 }
 
-// 任一服务器操作成功并整份替换 servers 后，应清理其他行残留的旧报错。
 func TestMCPSettleClearsOtherRowErrors(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -155,7 +146,6 @@ func TestMCPSettleClearsOtherRowErrors(t *testing.T) {
 	}
 }
 
-// 列表为空时说一句。
 func TestMCPPanelEmpty(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -165,7 +155,6 @@ func TestMCPPanelEmpty(t *testing.T) {
 	f.see(t, "此对话未连接 MCP 服务器")
 }
 
-// 核心说能退出登录的（can_logout）右键有「退出登录」；别的没有这个菜单。
 func TestMCPLogout(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -183,7 +172,6 @@ func TestMCPLogout(t *testing.T) {
 	}
 }
 
-// 登录：打开浏览器、换成登录视图；复制网址；交回的网址不对时说原因、留在登录视图，对了回到列表并换上新状态。
 func TestMCPLoginWithCallback(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -201,7 +189,6 @@ func TestMCPLoginWithCallback(t *testing.T) {
 	if got := f.tt.Clipboard(); got != "https://auth.example/notion" {
 		t.Errorf("剪贴板：%q", got)
 	}
-	// 没填时提交不了
 	f.click(t, "提交")
 	if got := f.sent("conv.mcp_login_callback"); got != nil {
 		t.Fatalf("空着也交了：%v", got)
@@ -238,7 +225,6 @@ func TestMCPLoginWithCallback(t *testing.T) {
 	f.see(t, "已连接 · 1 个工具 · 用户级", "github")
 }
 
-// claude.ai 连接器：不用贴网址，只说登录完回来点刷新；刷新读一次状态、回到列表。不用登录时（网址为空）直接换上给的状态。
 func TestMCPLoginWithoutCallback(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -304,7 +290,6 @@ func TestLaunchOptionsForClaude(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"sandbox":true`) // Claude 对话不看它
-	// 输入栏不再放启动项胶囊
 	f.notSee(t, "启动项")
 	f.click(t, "对话操作")
 	if it, ok := findMenuItem(f.tt.AccessAll(), "启动项"); !ok || it.Checked {
@@ -332,7 +317,6 @@ func TestLaunchOptionsForClaude(t *testing.T) {
 	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
-	// 对话开始后右上角菜单不再显示启动项
 	f.push(`"session":"s9","process":true`)
 	f.click(t, "对话操作")
 	if hasMenuItem(f.tt.AccessAll(), "启动项") {

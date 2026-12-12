@@ -13,15 +13,14 @@ import (
 	"github.com/dzshzx/Zeta/hub/appversion"
 )
 
-// 设置文件里的键，同 app/.../core/Settings.kt。
 const (
-	keyHosts        = "remoteHosts"    // 设备清单（JSON 数组的字符串，见 sshlink.EncodeHosts）
-	keyBackend      = "backend"        // 侧栏正看着哪台设备
-	keyPaneAll      = "paneAll"        // 侧栏列全部设备的会话
-	keyPins         = "pinnedSessions" // 从前置顶的会话（PinKey），只剩迁到核心用，删的时机见 hub/pins.go
-	keyRemoteClaude = "remoteClaude"   // 各台设备的自动压缩、自动标题（「设备编号/项=值」）
-	keyLocalName    = "localName"      // 手机本机的自定义设备名
-	keyLocalCwd     = "localCwd"       // 手机本机新对话的默认工作目录
+	keyHosts        = "remoteHosts"
+	keyBackend      = "backend"
+	keyPaneAll      = "paneAll"
+	keyPins         = "pinnedSessions"
+	keyRemoteClaude = "remoteClaude"
+	keyLocalName    = "localName"
+	keyLocalCwd     = "localCwd"
 )
 
 // Local 是手机本机那台的编号；桌面版没有这一台，存着它时当作没选。
@@ -147,7 +146,6 @@ func PinKey(backend, sessionID string) string {
 	return backend + "/" + sessionID
 }
 
-// hostOf 是按设备记的键（PinKey 的写法）属于哪台设备。
 func hostOf(key string) string {
 	if id, _, ok := strings.Cut(key, "/"); ok {
 		return id
@@ -155,11 +153,10 @@ func hostOf(key string) string {
 	return Local
 }
 
-// 更新用到的三项（update.Prefs），键和手机版的一样。
 const (
-	keyAutoUpdateCheck = "autoUpdateCheck" // 每天最多自动检查一次新版本，默认开
-	keyUpdateCheckedAt = "updateCheckedAt" // 上次检查的时间（Unix 毫秒，Kotlin 的 Long）
-	keyUpdateNotified  = "updateNotified"  // 已经提示过的新版本（versionCode，Kotlin 的 Int）
+	keyAutoUpdateCheck = "autoUpdateCheck"
+	keyUpdateCheckedAt = "updateCheckedAt"
+	keyUpdateNotified  = "updateNotified"
 )
 
 // AutoUpdateCheck 是每天最多自动检查一次新版本，没设过是开着。
@@ -195,7 +192,6 @@ func (s *Settings) SetUpdateNotified(versionCode int) {
 	logSave(s.store.SetInt(keyUpdateNotified, versionCode))
 }
 
-// logSave 记下没存上的设置：这几项没存上只是下次多查一次、多提示一次，不打扰用户。
 func logSave(err error) {
 	if err != nil {
 		log.Printf("zeta: 设置没存上：%v", err)
@@ -205,7 +201,6 @@ func logSave(err error) {
 // Store 是底下的设置文件：按键读写的部件（Claude Code 配置页的 claudecfg.Prefs）直接用它。
 func (s *Settings) Store() *Store { return s.store }
 
-// keyDark 是外观（同 Settings.kt 的 darkTheme）：true 深色、false 浅色，没有这个键是跟随系统。
 const keyDark = "dark"
 
 // Dark 是选的深浅色；跟随系统时 set 为 false。
@@ -219,7 +214,6 @@ func (s *Settings) SetDark(dark *bool) error {
 	return s.store.SetBool(keyDark, *dark)
 }
 
-// keyAutoLoadRemoteImages 是回答里的网络图片不等点击就加载（同 Settings.kt 的 autoLoadRemoteImages），没设过是关着。
 const keyAutoLoadRemoteImages = "autoLoadRemoteImages"
 
 // AutoLoadRemoteImages 是回答里的网络图片不等点击就加载。
@@ -232,7 +226,6 @@ func (s *Settings) SetAutoLoadRemoteImages(on bool) error {
 	return s.store.SetBool(keyAutoLoadRemoteImages, on)
 }
 
-// keyWrapLines 是代码块、改动对比与等宽文本框默认自动折行的全局开关（跨端统一），没设过是开着。
 const keyWrapLines = "wrapLines"
 
 // WrapLines 是代码与等宽文本框是否按容器宽度自动折行。
@@ -245,7 +238,6 @@ func (s *Settings) SetWrapLines(on bool) error {
 	return s.store.SetBool(keyWrapLines, on)
 }
 
-// keyTranslucent 是半透明（桌面版自己的）：毛玻璃（widget.Frost）透不透出底下的界面，没设过是开着。
 const keyTranslucent = "desktopTranslucent"
 
 // Translucent 是毛玻璃透出底下的界面。
@@ -258,10 +250,9 @@ func (s *Settings) SetTranslucent(on bool) error {
 	return s.store.SetBool(keyTranslucent, on)
 }
 
-// 桌面版自己的窗口布局（手机版没有这两项）。
 const (
-	keySidebarWidth  = "desktopSidebarWidth"  // 侧栏宽度（DIP，用户拖过才有）
-	keySidebarHidden = "desktopSidebarHidden" // 侧栏收起来了（Ctrl+B）
+	keySidebarWidth  = "desktopSidebarWidth"
+	keySidebarHidden = "desktopSidebarHidden"
 )
 
 // DefaultSidebarWidth 是侧栏没拖过时的宽度。
@@ -286,7 +277,6 @@ func (s *Settings) SidebarHidden() bool {
 // SetSidebarHidden 存侧栏收没收起来。
 func (s *Settings) SetSidebarHidden(hidden bool) { logSave(s.store.SetBool(keySidebarHidden, hidden)) }
 
-// keyZoom 是界面缩放（桌面版自己的，手机版没有）：百分数，在系统的 DPI 缩放之上再乘它；没存过是 100。
 const keyZoom = "desktopZoom"
 
 // Zoom 是界面缩放的百分数，没存过或存坏了是 100。
@@ -300,16 +290,15 @@ func (s *Settings) Zoom() int {
 // SetZoom 存界面缩放的百分数。
 func (s *Settings) SetZoom(percent int) { logSave(s.store.SetInt(keyZoom, percent)) }
 
-// keyBusySendMode 是回复进行中发新消息的默认行为（跨端跨引擎统一）：after_step（当前步骤结束后发送，默认）、interrupt（立即打断当前回复并发送）或 after_turn（等待整轮回复完成后发送）。
 const keyBusySendMode = "busySendMode"
 
 // BusySendMode 是回复进行中发新消息的默认行为。
 type BusySendMode = sessionproto.BusySendMode
 
 const (
-	BusySendAfterStep = sessionproto.BusySendAfterStep // 当前步骤结束后发送（默认）
-	BusySendInterrupt = sessionproto.BusySendInterrupt // 立即打断当前回复并发送
-	BusySendAfterTurn = sessionproto.BusySendAfterTurn // 等待整轮回复完成后发送
+	BusySendAfterStep = sessionproto.BusySendAfterStep
+	BusySendInterrupt = sessionproto.BusySendInterrupt
+	BusySendAfterTurn = sessionproto.BusySendAfterTurn
 )
 
 // ParseBusySendMode 规整字符串为合法的 BusySendMode；历史值 "queue"、空值与不认识的值回退为 BusySendAfterStep，"steer" 迁入 BusySendInterrupt。

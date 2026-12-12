@@ -16,7 +16,6 @@ import com.dzshzx.zeta.core.hub.wire.QuotaWindowWire
 import com.dzshzx.zeta.core.hub.wire.RelayRowWire
 import kotlinx.serialization.json.JsonObject
 
-/** 从 `zeta-hub` 的 `accounts` RPC 解码出的单台设备单工具账号与额度补丁。 */
 internal data class HubAccountsPatch(
     val loaded: Boolean,
     val state: AccountsState?,
@@ -33,7 +32,6 @@ internal data class HubAccountsPatch(
     val reading: Boolean = false,
 )
 
-/** 将 `hub/mobile` 的 `accounts` JSON 经 `core/hub/wire` 解码为 [HubAccountsPatch]。 */
 internal object HubAccountsDecoder {
     fun decode(obj: JsonObject): HubAccountsPatch {
         val wire = HubWireJson.decode(AccountsWire.serializer(), obj, "accounts")

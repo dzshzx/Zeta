@@ -27,13 +27,11 @@ func writeAgyMCPConfig(t *testing.T, body string) {
 	}
 }
 
-// 服务器名以 phone_ 开头的 MCP 服务器不是 Zeta 的手机工具：按配的服务器名取最长的对上，不按 mcp_phone_ 前缀认。
 func TestNormalizeMCPToolNamePhonePrefixedServer(t *testing.T) {
 	writeAgyMCPConfig(t, `{"mcpServers":{"phone_notes":{"command":"x"}}}`)
 	if got := NormalizeMCPToolNameFor("mcp_phone_notes_search", "", ""); got != "mcp__phone_notes__search" {
 		t.Errorf("服务器 phone_notes 的工具 search 规范成 %q", got)
 	}
-	// Zeta 的手机工具照旧，工具名里的下划线留在工具名里
 	if got := NormalizeMCPToolNameFor("mcp_phone_long_press", "", ""); got != "mcp__phone__long_press" {
 		t.Errorf("手机工具 long_press 规范成 %q", got)
 	}
@@ -51,13 +49,12 @@ func TestNormalizeMCPToolNameByConfiguredServers(t *testing.T) {
 		"mcp__zeta-phone-use__tap":                             "mcp__zeta-phone-use__tap",
 		"zeta-phone-use:tap":                                   "mcp__zeta-phone-use__tap",
 		"mcp_phone_tap":                                        "mcp__phone__tap",
-		// 没配的服务器：恰好一个下划线时只有一种分法，多了分不出，原样留着
-		"mcp_linear_search":      "mcp__linear__search",
-		"mcp_linear_list_issues": "mcp_linear_list_issues",
-		"mcp_linear_":            "mcp_linear_",
-		"mcp__phone__tap":        "mcp__phone__tap",
-		"phone:tap":              "mcp__phone__tap",
-		"run_command":            "run_command",
+		"mcp_linear_search":                                    "mcp__linear__search",
+		"mcp_linear_list_issues":                               "mcp_linear_list_issues",
+		"mcp_linear_":                                          "mcp_linear_",
+		"mcp__phone__tap":                                      "mcp__phone__tap",
+		"phone:tap":                                            "mcp__phone__tap",
+		"run_command":                                          "run_command",
 	}
 	for in, want := range cases {
 		if got := NormalizeMCPToolNameFor(in, "", ""); got != want {
@@ -66,7 +63,6 @@ func TestNormalizeMCPToolNameByConfiguredServers(t *testing.T) {
 	}
 }
 
-// 没有配置文件时只认 Zeta 的 phone；配置改了（修改时间或大小变了）重新读。
 func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	writeAgyMCPConfig(t, "")
 	if got := NormalizeMCPToolNameFor("mcp_github_create_issue", "", ""); got != "mcp_github_create_issue" {
@@ -91,7 +87,6 @@ func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	if got := NormalizeMCPToolNameFor("mcp_github_create_issue", "", ""); got != "mcp__github__create_issue" {
 		t.Errorf("加了配置以后 = %q", got)
 	}
-	// 已经读过的文件改了内容（大小变了）：换成新的服务器名，原来那个不再认
 	if err := os.WriteFile(path, []byte(`{"mcpServers":{"gitlab-ee":{}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +96,6 @@ func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	if got := NormalizeMCPToolNameFor("mcp_github_create_issue", "", ""); got != "mcp_github_create_issue" {
 		t.Errorf("改了配置以后原来的服务器 = %q", got)
 	}
-	// 文件删了：读过的那份不再用
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -147,9 +141,7 @@ func TestNormalizeMCPToolNamePluginsAndWorkspace(t *testing.T) {
 		{"mcp_phone_plug_tap_item", "mcp__phone_plug__tap_item"},
 		{"mcp_ws_srv_build_all", "mcp__ws_srv__build_all"},
 		{"mcp_phone_work_list_notes", "mcp__phone_work__list_notes"},
-		// 已停用用户插件不纳入切分清单（超过一个下划线时原样保留）。
 		{"mcp_off_srv_do_thing", "mcp_off_srv_do_thing"},
-		// 手机本机工具仍按 phone 切分，且不被误并入 phone_plug / phone_work。
 		{"mcp_phone_long_press", "mcp__phone__long_press"},
 	}
 	for _, tc := range cases {
@@ -160,7 +152,6 @@ func TestNormalizeMCPToolNamePluginsAndWorkspace(t *testing.T) {
 	if got := NormalizeMCPToolNameFor("mcp_phone_plug_tap", home, sub); got != "mcp__phone_plug__tap" {
 		t.Fatalf("expected plugin phone_plug server not treated as phone tool, got %q", got)
 	}
-	// PhoneToolSuffix 核对：插件的 phone_plug 不能被识别成 zeta 手机工具。
 	if _, ok := transcript.PhoneToolSuffix(NormalizeMCPToolNameFor("mcp_phone_plug_tap", home, sub)); ok {
 		t.Fatal("phone_plug tool must not satisfy PhoneToolSuffix")
 	}

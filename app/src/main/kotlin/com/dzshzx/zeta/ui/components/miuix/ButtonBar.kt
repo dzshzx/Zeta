@@ -40,15 +40,10 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
 
-/**
- * 玻璃面板内 [ButtonBar] 按钮的连续圆角半径：`PageDialog` 及 16dp 留白浮卡为 16dp（32dp − 16dp），`PageBottomSheet` 为
- * 20dp（32dp − 12dp），`GlassSectionCard` 按外圆角减去内边距继续向下推导。
- */
 internal val LocalPanelButtonCorner = staticCompositionLocalOf { ZetaCorner.Card }
 
 private val PageButtonSquircleShape = SquircleShape(ButtonDefaults.CornerRadius)
 
-/** 按钮的角色：普通、主操作（主题色）、危险操作（红字）。 */
 enum class ButtonRole {
     Normal,
     Primary,
@@ -130,10 +125,6 @@ private fun barButtonColors(role: ButtonRole, glass: Boolean): ButtonColors {
     }
 }
 
-/**
- * 玻璃面板内的 G2 连续圆角按钮：复用 Miuix `GlassDialogButtonDefaults` 的配色、高度与按压反馈，用 [ContinuousRoundedShape]
- * 与外层液态玻璃 `GlassShape` 保持同一套连续曲率，同时避免在玻璃离屏层内二次嵌套着色器蒙版。
- */
 @Composable
 private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
     val colors = barButtonColors(action.role, glass = true)
@@ -225,7 +216,6 @@ private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
     }
 }
 
-/** 按钮上的字（取按钮经 LocalContentColor 给出的前景色）；忙时字隐去（仍占位，按钮宽度不变），正中转圈。 */
 @Composable
 private fun ButtonLabel(action: ButtonBarAction) {
     Box(contentAlignment = Alignment.Center) {
@@ -240,16 +230,10 @@ private fun ButtonLabel(action: ButtonBarAction) {
     }
 }
 
-/** 三个及以上按钮按字数分宽度时，每个按钮至少按这么多字算，短的不至于窄成一条。 */
 private const val MinWeightChars = 2
 
-/** 按字数分宽度时每个按钮另加的份数：左右内边距合计 16dp，约等于按钮字号下一个汉字宽，每个按钮都有一份，不随字数变。 */
 private const val PaddingWeightChars = 1
 
-/**
- * 按钮的内边距：上下照 Miuix 默认，左右收窄到 8dp。按钮都按权重平分整行，宽度不由字撑开，左右内边距只决定字在什么宽度上开始省略，
- * 收窄后长一点的字（「再次打开登录页」、窄栏里的「取消归档」）也放得下。
- */
 private fun narrowed(margin: PaddingValues): PaddingValues =
     PaddingValues(
         horizontal = 8.dp,

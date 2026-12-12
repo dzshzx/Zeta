@@ -167,7 +167,6 @@ var (
 	turnOn   = []string{`{"type":"system","subtype":"init","session_id":"` + handoffID + `"}`}
 )
 
-// 刚起、还没有输出的托管进程（第一条消息之前）：按 meta.json 里记下的 session 认出它托管的会话。
 func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	e := testEnv(t)
 	dir := filepath.Join(e.Hosts, "k-fresh")
@@ -231,7 +230,6 @@ func TestSessionStartHookAgyBusyOutputsProtoJSON(t *testing.T) {
 		return buf.String()
 	}
 
-	// agy 空闲时照常释放托管进程、无输出
 	_, _, idleDone := hosted(t, e, "zeta", handoffID, turnDone...)
 	if out := run(`{"conversationId":"` + handoffID + `"}`); out != "" || !exited(idleDone) {
 		t.Fatalf("agy idle resume did not release: %q", out)
@@ -262,8 +260,6 @@ func TestSessionStartHookAgyBusyOutputsProtoJSON(t *testing.T) {
 	}
 }
 
-// 经核心接管会话：打开时输入栏锁着；接管要等终端那边退出，等的时候同一条连接上后面的请求照样先答。
-// 终端那边不肯退（忽略 SIGINT），接管答 stuck，输入栏还锁着。
 func TestHandoffThroughCoreDoesNotHoldTheConnection(t *testing.T) {
 	old := harness.HandoffGrace()
 	harness.SetHandoffGrace(2 * time.Second)
@@ -275,7 +271,6 @@ func TestHandoffThroughCoreDoesNotHoldTheConnection(t *testing.T) {
 
 	c := startServe(t, e, testIdle)
 	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + handoffID + `","cwd":` + quote(e.Home) + `}`)
-	// 打开时先推整份状态，再答
 	if s := c.next("conv.state"); s["blocked"] != true {
 		t.Fatalf("会话被终端占着，打开时输入栏该锁着：%v", s["blocked"])
 	}

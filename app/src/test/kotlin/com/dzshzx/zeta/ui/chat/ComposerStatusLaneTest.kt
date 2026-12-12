@@ -76,7 +76,6 @@ import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 底部双胶囊泳道与待办进度环口径一致性测试。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerStatusLaneTest : ComposeUiTest() {
     @Test
@@ -141,7 +140,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         compose.onNodeWithText("阶段一").assertIsDisplayed()
     }
 
-    /** 只在有未完成待办时显示待办胶囊：全部完成即使还在回答也整行收起（没有别的东西时）。 */
     @Test
     fun completedListHidesLaneEvenWhileBusy() {
         val done =
@@ -259,7 +257,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.chatStatusTabTodos(2, 2)).assertIsDisplayed()
         compose.onNodeWithText("第一项").assertIsDisplayed()
 
-        // 侧栏打开时抑制 StatusSheet
         compose.runOnUiThread { paneOpen = true }
         advanceUi()
         compose.onAllNodesWithText(Strings.chatStatusTabTodos(2, 2)).assertCountEquals(0)
@@ -267,7 +264,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         advanceUi()
         compose.onNodeWithText(Strings.chatStatusTabTodos(2, 2)).assertIsDisplayed()
 
-        // 新到达审批请求时立即抑制 StatusSheet，防止两层模态叠加遮挡审批
         val prompt =
             PermissionRequest(
                 requestId = "perm-1",
@@ -280,7 +276,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         compose.onAllNodesWithText(Strings.chatStatusTabTodos(2, 2)).assertCountEquals(0)
         compose.onAllNodesWithText("第一项").assertCountEquals(0)
 
-        // 后台虚拟屏全屏查看器同样不得遮挡新到达的审批请求
         val worker = HandlerThread("lane-test-screen").apply { start() }
         val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
         val screen = newFakeScreen(reader, worker)
@@ -307,7 +302,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         }
     }
 
-    /** 泳道颜色、数字与「代理/后台」字样都照中枢的 background；失败只影响颜色。 */
     @Test
     fun laneFollowsHubBackgroundToneAndCount() {
         val runtime = Fixtures.readyRuntime(app)
@@ -329,7 +323,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         assertEquals(null, buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
     }
 
-    /** 休眠的虚拟屏仍让泳道出现，数字只数在跑的与虚拟屏；菜单与抽屉的总数是执行树节点等加虚拟屏。 */
     @Test
     fun asleepVirtualScreenKeepsLaneAndAddsToTotal() {
         val runtime = Fixtures.readyRuntime(app)
@@ -354,7 +347,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         assertEquals(3, buildBackgroundEntries(conv, hasScreen = false)?.total)
     }
 
-    /** 泳道有内容时顶栏副标题留空：实时状态与「工具 · 模型」都不写，后台与待办只在泳道里说一次；泳道收起后副标题回来。 只有虚拟屏时泳道写虚拟屏上最近打开的应用名。 */
     @Test
     fun laneShownKeepsHeaderSubtitleQuietAndScreenOnlyLaneNamesApp() {
         val runtime = Fixtures.readyRuntime(app)
@@ -396,14 +388,12 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             compose.onNodeWithText("计算器").assertIsDisplayed()
             compose.onAllNodesWithText("正在运行探针").assertCountEquals(0)
 
-            // 闲下来、泳道还在：「工具 · 模型」也不写
             compose.runOnUiThread { conv.core { it.copy(busy = false, turnActivity = null) } }
             advanceUi()
             val subtitle =
                 listOfNotNull(harnessBadge(conv.harness), conv.shownModelName).joinToString(" · ")
             compose.onAllNodesWithText(subtitle).assertCountEquals(0)
 
-            // 虚拟屏关掉、泳道收起：副标题回来
             compose.runOnUiThread { conv.phone.slot.agentDisplay = null }
             advanceUi()
             compose.onNodeWithText(subtitle).assertIsDisplayed()
@@ -466,7 +456,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         assertEquals("2x 大字号下代理标记仍是正圆", badgeBounds.width, badgeBounds.height)
     }
 
-    /** 与待办并排时：待办在左，右侧圆形标记只写个数，不写「代理」；两位数与超过 99 时仍是正圆（超过 99 写 99），读屏仍给出「代理 N」，点击打开后台页签。 */
     @Test
     fun sideBySideAgentBadgeSitsRightOfTodosAsCircleWithCountOnly() {
         val flow = ChatFlowState()
@@ -504,7 +493,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         }
     }
 
-    /** 并排泳道：两条待办（一条进行中）加 [lane] 个在跑的子代理。 */
     private fun sideBySideLane(
         lane: Int,
         fontScale: Float = 1f,
@@ -586,7 +574,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         advanceUi()
         compose.onNodeWithText("3/4", substring = true).assertIsDisplayed()
         compose.onNodeWithTag(LaneAgentBadgeTag).assertIsDisplayed()
-        // 泳道在时顶栏不再重复实时状态
         compose.onAllNodesWithText("正在复跑探针", substring = true).assertCountEquals(0)
     }
 
@@ -647,7 +634,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             .performClick()
         advanceUi()
         compose.onNodeWithText("汇总三路对抗代理原始发现").assertIsDisplayed()
-        // 待办页签底部不再附看板跳转卡片：执行树入口只在「后台与多代理」页签里出现一次
         compose.onAllNodesWithText(Strings.chatStatusOpenAgentTree()).assertCountEquals(0)
         compose.onNodeWithText("合并同源根因并输出终稿").assertIsDisplayed()
     }

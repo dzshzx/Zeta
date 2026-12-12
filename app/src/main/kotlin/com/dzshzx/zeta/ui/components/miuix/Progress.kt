@@ -23,18 +23,11 @@ import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 按比例填色的两种进度件：行尾带进度的胶囊按钮（版本更新），整行宽的细用量条（上下文、订阅额度）。
-
-/** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度从左往右填主题色）。 */
 enum class CapsuleLook {
     Idle,
     Loading,
 }
 
-/**
- * 行尾的胶囊按钮（如版本更新一行）：两个字或百分比，进行中时从左往右按 [progress] 填主题色。字画两层：底下一层主题色，上面一层白字只露出填了色的那一截，
- * 填充边线压在字中间时，左右两半各自看得清。
- */
 @Composable
 fun ProgressCapsule(
     text: String,

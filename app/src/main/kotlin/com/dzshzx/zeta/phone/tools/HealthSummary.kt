@@ -154,13 +154,11 @@ internal object HealthSummary {
             appendProblems(data)
         }
 
-    /** 读到了的每类一行。 */
     private fun StringBuilder.appendKinds(data: HealthData, zone: ZoneId) {
         val shown = HealthKind.entries.filter { it !in data.denied && it !in data.failed }.toSet()
         if (HealthKind.Steps in shown) append('\n').append(steps(data))
         if (HealthKind.Sleep in shown) append('\n').append(sleep(data, zone))
         if (HealthKind.Exercise in shown) append('\n').append(exercise(data, zone))
-        // 心率没读成时，只有读到了静息心率才列这一行
         if (
             HealthKind.HeartRate in shown ||
                 HealthKind.RestingHeartRate in shown && data.restingHeart != null
@@ -172,7 +170,6 @@ internal object HealthSummary {
             append('\n').append(readings("血氧", data.oxygen, "%", 0, zone))
     }
 
-    /** 没读到的各类和原因，没权限读的几类。 */
     private fun StringBuilder.appendProblems(data: HealthData) {
         for ((kind, reason) in data.failed) append('\n')
             .append(kind.label)
@@ -212,7 +209,6 @@ internal object HealthSummary {
         if (data.sleep.isEmpty()) return "睡眠：这段时间没有记录"
         val sessions = data.sleep.sortedByDescending { it.end }
         val total = sessions.sumOf { it.end - it.start }
-        // 按醒来那天算是哪一晚
         val nights =
             sessions.map { Instant.ofEpochMilli(it.end).atZone(zone).toLocalDate() }.distinct().size
         return buildString {

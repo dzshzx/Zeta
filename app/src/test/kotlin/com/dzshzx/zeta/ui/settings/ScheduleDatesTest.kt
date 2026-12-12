@@ -5,7 +5,6 @@ import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 选日期对话框的范围与改年月时的落点，以及日期行的写法。 */
 class ScheduleDatesTest {
     private val today = LocalDate.of(2026, 12, 5)
     private val window = DateWindow(today)
@@ -43,7 +42,6 @@ class ScheduleDatesTest {
 
     @Test
     fun dateTextMarksTodayAndTomorrow() {
-        // 日期格式和星期名跟界面语言走，这里显式按简体中文取字，不依赖测试进程默认的语言
         UiLanguage.within(UiLanguage.SOURCE) {
             assertEquals("今天 · 12月5日 周六", scheduleDateText(today, today))
             assertEquals("明天 · 12月6日 周日", scheduleDateText(today.plusDays(1), today))

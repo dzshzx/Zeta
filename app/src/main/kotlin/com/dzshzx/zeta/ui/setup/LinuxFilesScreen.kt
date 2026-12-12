@@ -88,13 +88,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Linux 环境页下面的两个子页。 */
 internal enum class LinuxFilesPage {
     Browser,
     Shared,
 }
 
-/** 文件浏览、共享文件夹：盖在 Linux 环境页上面（进出动画与其它页相同），自己处理返回键。 放在 Linux 环境页里而不是主界面的页面栈里，免得为两个子页去改主界面的导航。 */
 @Composable
 internal fun LinuxFilesPages(page: LinuxFilesPage?, onClose: () -> Unit) {
     SlideInPage(page) { shown ->
@@ -105,7 +103,6 @@ internal fun LinuxFilesPages(page: LinuxFilesPage?, onClose: () -> Unit) {
     }
 }
 
-/** 系统的“新建文档”，类型按扩展名猜（猜不出用 octet-stream，文件名原样保留）。 */
 private class CreateDocument : ActivityResultContract<String, Uri?>() {
     override fun createIntent(context: Context, input: String): Intent {
         val type =
@@ -146,7 +143,6 @@ private fun entrySummary(context: Context, entry: LinuxEntry): String =
 
 private class Previewing(val path: String, val entry: LinuxEntry)
 
-/** Linux 文件（只读）：从默认工作目录开始浏览，预览文本和图片；长按一项可以复制路径、导出到手机，右上角可以从手机导入。 */
 @Composable
 internal fun LinuxFilesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -164,7 +160,6 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
     var pendingExport by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSize by rememberSaveable { mutableLongStateOf(-1L) }
     val listState = rememberLazyListState()
-    // 每打开一个文件从头看起
     val previewState = remember(preview) { LazyListState() }
     val transfer = LinuxTransfers.state
 
@@ -184,7 +179,6 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
         runCatching { exportLauncher.launch(entry.name) }
     }
 
-    // 预览时返回到列表，列表时离开本页
     val back = { if (preview != null) preview = null else onBack() }
     BackHandler(onBack = back)
 
@@ -205,7 +199,6 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
     val wrapLines = LocalWrapLines.current
     val setWrapLines = LocalSetWrapLines.current
     val previewHorizontalScroll = rememberScrollState()
-    // 列表和预览共用一个页面骨架（顶栏标题随之变），列表状态分开记，从预览回来还在原来的位置
     MiuixPage(
         title = shown?.entry?.name ?: Strings.setupLinuxFilesTitle(),
         onBack = back,
@@ -213,7 +206,6 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
         actions = {
             if (shown == null) {
                 BrowserActions(
-                    // 列不出来时卡片里的出错行自带重试，顶栏不再放一个同样的
                     onRefresh = { reload += 1 }.takeIf { listing !is LinuxListing.Failed },
                     onImport = { runCatching { importLauncher.launch(arrayOf("*/*")) } },
                     onGo = { path = it },
@@ -267,7 +259,6 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
     }
 }
 
-/** 点了一项：目录就进去，普通文件就预览。 */
 private fun openEntry(
     target: String,
     entry: LinuxEntry,
@@ -278,13 +269,11 @@ private fun openEntry(
     else if (entry.regular) onPreview(Previewing(target, entry))
 }
 
-/** 从手机导入选中的文件到 [path]；没选或 Linux 环境没配好时什么都不做。 */
 private fun importFiles(context: Context, settings: Settings, uris: List<Uri>, path: String) {
     val config = settings.env
     if (uris.isNotEmpty() && config != null) LinuxTransfers.import(context, config, uris, path)
 }
 
-/** 把 [source] 导出到选好的 [uri]；取消了选择或 Linux 环境没配好时什么都不做。 */
 private fun exportFile(
     context: Context,
     settings: Settings,
@@ -297,7 +286,6 @@ private fun exportFile(
         LinuxTransfers.export(context, config, source, size, uri)
 }
 
-/** 当前目录的列表；Linux 环境还没配好时是一条错误。 */
 private suspend fun loadListing(
     settings: Settings,
     platform: PlatformCoordinator,
@@ -309,7 +297,6 @@ private suspend fun loadListing(
     }
 }
 
-/** 预览的内容；图片由界面自己读返回 null，Linux 环境没配好时返回失败。 */
 private suspend fun loadPreview(
     settings: Settings,
     platform: PlatformCoordinator,
@@ -322,10 +309,8 @@ private suspend fun loadPreview(
     }
 }
 
-/** 两端共用的工作区在 Linux 里的路径。 */
 private const val WORKSPACE = "/workspace"
 
-/** 浏览时顶栏右边：刷新（[onRefresh] 为 null 时不放），和菜单（导入，跳到常用目录，复制当前路径）。[home] 已经规整过。 */
 @Composable
 private fun BrowserActions(
     onRefresh: (() -> Unit)?,
@@ -360,7 +345,6 @@ private fun BrowserActions(
                             { onGo(start) },
                         ),
                         MenuItem(Strings.setupLinuxFilesHome(), ZetaIcons.Home, { onGo(home) }),
-                        // 写路径本身：叫「工作区」会和上面的「工作目录」分不清
                         MenuItem(WORKSPACE, MiuixSymbolIcons.Folder, { onGo(WORKSPACE) }),
                         MenuItem(Strings.setupLinuxFilesRoot(), ZetaIcons.Storage, { onGo("/") }),
                     ),
@@ -379,7 +363,6 @@ private fun BrowserActions(
     )
 }
 
-/** 预览时右上角的菜单：导出到手机（普通文件才有）、复制路径、自动折行（文本预览时）。 */
 @Composable
 private fun PreviewMenu(
     exportable: Boolean,
@@ -436,7 +419,6 @@ private fun LazyListScope.browserItems(
         } else {
             null
         }
-    // 上级目录和各项连成一张卡片；项目可能很多，所以逐项放进列表，不用 PreferenceGroup
     cardListGroup(key = "linux-files", footer = truncatedFooter) {
         if (parent != null) {
             item(key = "..") {
@@ -462,7 +444,6 @@ private fun LazyListScope.browserItems(
                 if (entries.isEmpty()) {
                     item(key = "empty") { EmptyRow(Strings.setupLinuxFilesEmpty()) }
                 }
-                // 名字里有非 UTF-8 字节的会被替换成同样的字符，可能重名，键里带上序号
                 items(entries, key = { index, entry -> "e$index:" + entry.name }) { _, entry ->
                     val target = LinuxFiles.child(path, entry.name)
                     EntryRow(
@@ -509,7 +490,6 @@ private fun LazyListScope.previewItems(
             if (shown.entry.size > LinuxFiles.MAX_PREVIEW_IMAGE) {
                 FooterHint(Strings.setupLinuxFilesImageTooLarge())
             } else {
-                // 与聊天里的图片同一套载入和缓存，点一下全屏查看
                 ChatImage(FileImage(shown.path), modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
@@ -551,11 +531,9 @@ private fun LazyListScope.previewItems(
     }
 }
 
-/** 当前路径，一段一段可以点回去。 */
 @Composable
 private fun Breadcrumb(path: String, onNavigate: (String) -> Unit) {
     val scroll = rememberScrollState()
-    // 路径很长时让最后一段露出来
     LaunchedEffect(path, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     val segments = path.split('/').filter { it.isNotEmpty() }
     Row(
@@ -595,7 +573,6 @@ private fun Crumb(label: String, current: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** 一项文件或目录：点一下打开，长按弹出菜单。 */
 @Composable
 private fun EntryRow(
     entry: LinuxEntry,
@@ -631,7 +608,6 @@ private fun EntryRow(
         )
     }
     LongPressMenu(entries = listOf(MenuEntry(items = actions))) {
-        // 目录点进去是下一层，带箭头；文件点开是预览
         if (entry.directory) {
             ArrowPreference(
                 title = entry.name,
@@ -650,7 +626,6 @@ private fun EntryRow(
     }
 }
 
-/** 导入导出的进度；结束后显示结果，点一下收起。 */
 @Composable
 private fun TransferGroup(state: TransferState) {
     val context = LocalContext.current
@@ -677,7 +652,6 @@ private fun TransferGroup(state: TransferState) {
     }
 }
 
-/** 进行中的那一行：哪个文件（多个时第几个）、传了多少；知道总大小时有百分比和进度条，不知道时转圈。 */
 @Composable
 private fun TransferProgressRow(state: TransferState, context: Context) {
     StepRow(

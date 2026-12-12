@@ -13,7 +13,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 逐字显现的进度：字素边界的增量计算、行内公式合成一个单位、文字变化后进度怎么接上。 */
 class RevealProgressTest {
     private fun fresh(text: String) = graphemeEnds("", IntArray(0), text)
 
@@ -23,7 +22,6 @@ class RevealProgressTest {
         assertArrayEquals(intArrayOf(1, 3), fresh("a\r\n"))
     }
 
-    /** 只追加时增量计算，结果和从头算一样；组合字符、旗帜、CRLF 会把最后一个旧字素延长。 */
     @Test
     fun appendedTextExtendsTheLastGrapheme() {
         val cases =
@@ -45,16 +43,13 @@ class RevealProgressTest {
 
     @Test
     fun inlineMathIsOneUnit() {
-        // "看 $x$ 后"：公式占 [2, 5)
         val ends = fresh("看 \$x\$ 后")
         assertArrayEquals(intArrayOf(1, 2, 5, 6, 7), mergeAtoms(ends, listOf(2 until 5)))
         assertArrayEquals(ends, mergeAtoms(ends, emptyList()))
     }
 
-    /** 结束处在公共前缀以内的字素原样保留，前缀末尾所在的字素和之后的重算。 */
     @Test
     fun graphemesBeforeTheCommonPrefixEndAreKept() {
-        // 旧边界 2、4 是假的（真按字素应是 1…6）：结束处在公共前缀 "abcdef" 以内、不在末尾的原样留下，证明没有重算；从 4 起重算
         assertArrayEquals(
             intArrayOf(2, 4, 5, 6, 7),
             graphemeEnds("abcdef", intArrayOf(2, 4, 6), "abcdefg"),
@@ -65,7 +60,6 @@ class RevealProgressTest {
         override fun onRevealProgress() = Unit
     }
 
-    /** 不在追平状态、挂在界面上的一份进度。 */
     private fun liveTracker(): Pair<RevealCoordinator, RevealTracker> {
         val coordinator = RevealCoordinator()
         coordinator.onResume("")
@@ -82,7 +76,6 @@ class RevealProgressTest {
         tracker.setText("看 \$x\$ 后", emptyList())
         assertEquals(0f, tracker.revealed)
         tracker.advance(4f)
-        // 显现到 "看 $x" 时公式闭合成一个单位：跳到公式结束处
         tracker.setText("看 \$x\$ 后", listOf(2 until 5))
         assertEquals(3f, tracker.revealed)
         assertEquals(5, tracker.total)
@@ -136,7 +129,6 @@ class RevealProgressTest {
         assertFalse(coordinator.catchingUp)
     }
 
-    /** 倍率不为 0 时显现时长按倍率缩放：倍率 2 时同样的时间只推进一半。 */
     @Test
     fun durationFollowsTheAnimatorScale() {
         fun advancedIn(scale: Float): Float {
@@ -151,7 +143,6 @@ class RevealProgressTest {
         assertEquals(normal / 2f, advancedIn(2f), 1e-4f)
     }
 
-    /** 倍率为 0：新到的字直接全部显示，没有积压。 */
     @Test
     fun zeroScaleShowsEverythingAtOnce() {
         val (coordinator, tracker) = liveTracker()
@@ -161,7 +152,6 @@ class RevealProgressTest {
         assertTrue(coordinator.drained.value)
     }
 
-    /** 帧循环从协程上下文读倍率：在倍率为 0 的上下文里跑，到达的内容不经帧推进就全部显示。 */
     @Test
     fun frameLoopReadsTheScaleFromItsContext() = runBlocking {
         val (coordinator, tracker) = liveTracker()
@@ -172,7 +162,6 @@ class RevealProgressTest {
         loop.cancel()
     }
 
-    /** 还没排好版的块不算能推进的积压：帧循环停下等它，排好版时被叫醒再接着显现。 */
     @Test
     fun frameLoopWaitsForLayoutInsteadOfSpinning() = runBlocking {
         val (coordinator, tracker) = liveTracker()
@@ -190,7 +179,6 @@ class RevealProgressTest {
         loop.cancel()
     }
 
-    /** 每次请求立即给出下一帧（每帧 50 ms）的时钟。 */
     private class FrameClock : MonotonicFrameClock {
         private var now = 0L
 

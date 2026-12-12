@@ -14,10 +14,6 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 
-/**
- * 通知测试共用驱动：在 Robolectric 下按队列驱动真实 [AgentService]
- * 启停，并读取当前前台服务通知（[Notifier.ID_STATUS]）与完成通知（[Notifier.ID_ALERT]）。
- */
 internal class NoticeTestDriver(private val app: Application) {
     val manager: NotificationManager
         get() = app.getSystemService(NotificationManager::class.java)

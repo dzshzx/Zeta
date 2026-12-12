@@ -13,10 +13,6 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * [TextField] 和 [TextInputDialog] 的光标：带着文字显示时在末尾，文字从外面改了也到末尾。 「点清除后打完第一个字光标跳回开头」要真的输入法才出现，这里复现不了，见
- * [MiuixGapsTest]。
- */
 class TextFieldCursorTest : ComposeUiTest() {
     private var text by mutableStateOf("")
 
@@ -87,7 +83,6 @@ class TextFieldCursorTest : ComposeUiTest() {
         assertEquals("/workspace/claude", text)
     }
 
-    /** 调用方改写刚打的字时光标留在原处：在中间接着打的字按顺序排，不跑到末尾。 */
     @Test
     fun cursorStaysWhenCallerUppercasesTypedText() {
         showField("AB") { it.uppercase() }
@@ -97,7 +92,6 @@ class TextFieldCursorTest : ComposeUiTest() {
         assertEquals("AXYB", text)
     }
 
-    /** 调用方滤掉刚打的字（文字没变）时光标也留在原处。 */
     @Test
     fun cursorStaysWhenCallerDropsTypedText() {
         showField("19") { value -> value.filter(Char::isDigit) }
@@ -107,7 +101,6 @@ class TextFieldCursorTest : ComposeUiTest() {
         assertEquals("109", text)
     }
 
-    /** 弹窗内关闭自动推进帧并逐字快速注入时，不因 Miuix DialogLayout 跨帧延迟误回滚而丢字或乱序。 */
     @Test
     fun dialogRapidTypingKeepsAllCharactersInOrder() {
         compose.mainClock.autoAdvance = false
@@ -127,7 +120,6 @@ class TextFieldCursorTest : ComposeUiTest() {
         }
     }
 
-    /** 弹窗内调用方拒收输入时，跨过滞后帧后仍会把拒收前的文字与光标恢复，再输入有效字符位置正确。 */
     @Test
     fun dialogRejectingCallerStillReverts() {
         showDialogField("19", title = "大小") { it.filter(Char::isDigit) }
@@ -138,7 +130,6 @@ class TextFieldCursorTest : ComposeUiTest() {
         assertEquals("109", text)
     }
 
-    /** 弹窗内调用方改写文字且连续快速输入时，不丢后续字符也不把光标跳到末尾。 */
     @Test
     fun dialogRapidTypingWithRewriteKeepsCursorAndOrder() {
         compose.mainClock.autoAdvance = false
@@ -159,7 +150,6 @@ class TextFieldCursorTest : ComposeUiTest() {
         }
     }
 
-    /** 弹窗内两帧滞后窗口里先输入被拒收字符再紧接输入有效字符时，光标仍按原后缀位置对齐。 */
     @Test
     fun dialogRejectedCharFollowedImmediatelyByValidCharKeepsCursor() {
         compose.mainClock.autoAdvance = false

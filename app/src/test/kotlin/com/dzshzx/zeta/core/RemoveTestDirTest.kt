@@ -11,7 +11,6 @@ import org.junit.Test
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
 
-/** 测试收尾的 [removeTestDir]、[TestDir] 与 [withTestDir]：先结束用着目录的进程并等退出，再删目录；别的进程不碰。 */
 class RemoveTestDirTest {
     @get:Rule val dirRule = TestDir("zeta-remove")
     @get:Rule val elsewhereRule = TestDir("zeta-remove-elsewhere")
@@ -37,7 +36,6 @@ class RemoveTestDirTest {
 
     @Test
     fun processesWithThisHomeAndTheirChildrenEndBeforeTheDirectoryGoes() {
-        // 一边在目录里不停建、删子目录（同 host-run 收尾时删托管目录），一边在后台留一个子进程
         val parent =
             start(
                 HostTesting.builder(
@@ -77,7 +75,6 @@ class RemoveTestDirTest {
 
     @Test
     fun aProcessWithAnotherVariablePointingInsideEndsToo() {
-        // 同核心：HOME 和当前目录在别处，ZETA_CORE_DIR 指着要删的目录
         val process =
             start(
                 HostTesting.builder(

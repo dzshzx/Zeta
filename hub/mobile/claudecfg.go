@@ -13,11 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 设置里一台设备的「Claude Code 配置」（同桌面版 windows/internal/ui/claudecfg）。那台主机上的配置（config.*、system.*）
-// 界面经 core 直接转给核心；这里只有中枢自己管的：客户端本地存的自动压缩、压缩时机、自动标题（hub/claudecfg），
-// 默认模型下拉的清单（复用 hub 模型来源缓存），和要等得比 core 的 60 秒久的几个慢方法。
-
-// claudeLocal 是方法 claudecfg.local 的结果。
 type claudeLocal = cfg.LocalSettings
 
 type backendParams struct {
@@ -42,8 +37,6 @@ type effortConfigParams struct {
 // ModelChoice 是默认模型下拉的一项，复用 hub/chat.ModelChoice 保持跨端口径一致。
 type ModelChoice = chat.ModelChoice
 
-// modelChoices 是 claudecfg.models 的结果。Source：harness（工具自报或后备清单）、relay（中转报的具体 ID）、
-// unknown（读不到、账号正在切换：默认模型不能改）。OrchestratorModels 为过滤预设并规范好思考强度档位后的编排可选模型。
 type modelChoices struct {
 	Source             string                  `json:"source"`
 	Models             []ModelChoice           `json:"models"`
@@ -172,8 +165,6 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	})
 }
 
-// modelChoices 复用 hub 模型来源缓存：有生效中转时是中转报的具体 ID；没有时是对应工具报的清单分好的两层
-// （聊天页开着这台的同工具对话、报过清单就用它，不然经 hub 发起临时对话探测），要不到时是后备清单。
 func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 	h := sessionproto.NormalizeHarness(harness)
 	r, err := c.remote(backend)

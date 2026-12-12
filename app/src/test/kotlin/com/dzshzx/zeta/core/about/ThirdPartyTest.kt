@@ -14,14 +14,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 第三方清单（[ThirdParty]）和仓里的实际情况一致：licensee 生成的 Maven 清单都认得出许可证、要的版权行都有； 手写的条目对得上 仓根
- * go.mod、依赖白名单、gradle/libs.versions.toml、字体文件和拷来改写的源码；每种许可证的全文都在 assets 里； 仓根 THIRD_PARTY.md
- * 和应用里显示的是同一份。升级依赖、加依赖后这里失败时，照失败信息改 ThirdParty.kt 或重新生成 THIRD_PARTY.md。
- *
- * 跑在 Robolectric 里，读的是这个变体合并后的 assets（含构建时生成的 licenses/artifacts.json 和从仓根 LICENSE 拷进去的 Apache-2.0
- * 全文）。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -63,14 +55,12 @@ class ThirdPartyTest {
         )
     }
 
-    /** 每一项的许可证都在允许名单里，要附版权行的都附了。 */
     @Test
     fun licencesAreAllowedAndNoticesPresent() {
         for (c in all) {
             val usable =
                 Licenses.alternatives(c.license).filter { alt -> alt.all { it in PERMISSIVE } }
             assertTrue("${c.name} 是 ${c.license}，不在允许名单里", usable.isNotEmpty())
-            // 由几部分组成的，版权行按部分附（下面核对）
             if (c.parts.isEmpty() && usable.all { alt -> alt.any { it in NEEDS_NOTICE } }) {
                 assertTrue(
                     "${c.name} 是 ${c.license}，要附版权行（Maven 依赖写进 ThirdParty.MAVEN_NOTES）",
@@ -104,7 +94,6 @@ class ThirdPartyTest {
     private fun allowedIn(expression: String) =
         Licenses.alternatives(expression).any { alt -> alt.all { it in PERMISSIVE + "Unlicense" } }
 
-    /** 用到的每种许可证（含 Zeta 自己的，即仓根的 LICENSE）都有全文，assets/licenses 里也没有用不到的。 */
     @Test
     fun licenceTextsShip() {
         val used = all.flatMap { Licenses.ids(it.license) }.toSet() + ZetaInfo.LICENSE
@@ -127,7 +116,6 @@ class ThirdPartyTest {
 
     private val goMod: GoMod by lazy { GoMod.parse(File(repo, "go.mod").readText()) }
 
-    /** 仓根 go.mod 与 helper/go-deps-allowlist.txt：Go 版本和 Go 标准库一致；GO_MODULES 成员和版本与白名单、go.mod 对齐。 */
     @Test
     fun goModulesMatchGoMod() {
         val stdlib = ThirdParty.BUNDLED.single { it.name == "Go 标准库与运行时" }
@@ -139,10 +127,6 @@ class ThirdPartyTest {
         )
     }
 
-    /**
-     * 仓根 go.mod 与 hub/go-deps-allowlist.txt：zeta-hub（带 no_embed_assets 标签）在 GO_MODULES
-     * 之外链接的第三方模块与白名单减去不链接的排除项一致，版本取自仓根 go.mod；排除项不在白名单里时测试失败。
-     */
     @Test
     fun zetaHubModulesMatchGoMod() {
         val hubExternal = allowlistExternal("hub/go-deps-allowlist.txt")
@@ -175,7 +159,6 @@ class ThirdPartyTest {
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .toSet()
 
-    /** gradle/libs.versions.toml：RaTeX 的版本（KaTeX 字体、原生库里的 Rust 代码两条照它核对过）。 */
     @Test
     fun catalogVersionsMatch() {
         val versions =
@@ -198,7 +181,6 @@ class ThirdPartyTest {
         )
     }
 
-    /** KaTeX 字体：assets/fonts 里的正是列出的那些，字体里写的版权和条目一致。 */
     @Test
     fun katexFontsMatch() {
         val shipped = app.assets.list("fonts").orEmpty().filter { it.startsWith("KaTeX_") }.sorted()
@@ -218,7 +200,6 @@ class ThirdPartyTest {
         }
     }
 
-    /** JetBrains Mono：仓里的两个字体文件，版权行和版本取自字体自己。 */
     @Test
     fun jetBrainsMonoMatches() {
         val mono = ThirdParty.BUNDLED.single { it.name == "JetBrains Mono NL" }
@@ -239,7 +220,6 @@ class ThirdPartyTest {
         assertEquals("res/font 里的字体都要有条目", fonts, mono.files.toSet())
     }
 
-    /** 手写条目登记的文件（拷来改写的源码、字体）都还在。 */
     @Test
     fun bundledFilesExist() {
         for (c in ThirdParty.BUNDLED) for (path in c.files) assertTrue(
@@ -248,7 +228,6 @@ class ThirdPartyTest {
         )
     }
 
-    /** 仓根 THIRD_PARTY.md 是从同一份数据生成的；对不上时新的一份写在 app/build/THIRD_PARTY.md。 */
     @Test
     fun noticeFileIsCurrent() {
         val expected = ThirdPartyNotice.render(ThirdParty.BUNDLED, maven)
@@ -260,7 +239,6 @@ class ThirdPartyTest {
     }
 
     private companion object {
-        /** 随包组件可以用的许可证，都能和 Apache-2.0 的程序一起分发（OFL-1.1 的字体和程序分开授权）。 */
         val PERMISSIVE = setOf("Apache-2.0", "MIT", "BSD-3-Clause", "ISC", "OFL-1.1", "Unicode-3.0")
 
         /** 要求随包附上版权行的许可证（Apache-2.0 只要求附全文，Unicode-3.0 的全文里自带版权行）。 */
@@ -268,7 +246,6 @@ class ThirdPartyTest {
     }
 }
 
-/** go.mod 里本测试要的：go 行的版本，require 的模块和版本（单行和括号块两种写法都认）。 */
 private data class GoMod(
     val go: String,
     val require: Map<String, String>,

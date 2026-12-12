@@ -74,8 +74,6 @@ func (b *bridge) hasActiveSwarm() bool {
 	return snap != nil && snap.WorkingCount > 0
 }
 
-// canPreemptActiveTurn 判断当前是否允许并发发送新的 session/prompt 抢占挂起的前一轮：
-// 仅在存在活跃 swarm、协调者正停在等待成员阶段、且当前没有尚未完成的抢占交接或待执行 /clear 时为真。
 func (b *bridge) canPreemptActiveTurn() bool {
 	if b.activeTurn == nil || b.activeTurn.q.Clear || b.activeTurn.finished || b.activeTurn.interrupted {
 		return false
@@ -93,8 +91,6 @@ func (b *bridge) canPreemptActiveTurn() bool {
 	return ts.isCoordinatorWaiting() && b.hasActiveSwarm()
 }
 
-// startOutOfTurnStreamLocked 在没有进行中 session/prompt 时收到协调者推送事件，
-// 自动开启一段轮外流，让上层进入忙碌流式展示状态，并武装无活动收尾定时器。
 func (b *bridge) startOutOfTurnStreamLocked() *turnStream {
 	ts := b.newTurnStream()
 	ts.outOfTurn = true
@@ -151,8 +147,6 @@ type awaitingSwarmTool struct {
 	tr     *trackedTool
 }
 
-// swarmOutputBackfill 记着哪些协同工具或后台任务管理调用完成时输出还没写入磁盘，与已认领过的步骤下标，
-// 在记录写入文件后延迟补查并重发 tool_result，同时避开历史同名调用与重复扫尾窗。
 type swarmOutputBackfill struct {
 	minStep     int
 	claimed     map[int]bool

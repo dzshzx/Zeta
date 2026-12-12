@@ -7,10 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * 套餐的显示名：订阅类型只分 pro、max、team、enterprise，Max 20x 改名 Ultra 以后 Ultra 的号仍是 max，只有 Claude Code 照服务器写的
- * 展示名（claude-switch 的 `plan`）分得开。核心给了展示名就用它，没有时才由订阅类型写成。
- */
 class PlanNameTest {
     private fun obj(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
@@ -25,7 +21,6 @@ class PlanNameTest {
                 ClaudeAccount("claude-e", "e@example.com", "", "", ""),
             )
         assertEquals("Ultra", accounts.first().plan)
-        // 订阅类型照旧：给仍按它判断的地方用
         assertEquals("max", accounts.first().subscription)
         assertEquals(
             listOf("Ultra", "Max", "Pro", "Enterprise", ""),
@@ -38,14 +33,11 @@ class PlanNameTest {
         val status = obj("""{"loggedIn":true,"email":"a@example.com","subscriptionType":"max"}""")
         val ultra = ClaudeAccount("claude", "a@example.com", "", "", "max", planName = "Ultra")
         assertEquals("Ultra", AccountStatus.fromAuthStatus(status, ultra).plan)
-        // 核心没列出账号（或它没有展示名）：把 auth status 的订阅类型写成显示名，不再露出小写的 max
         assertEquals("Max", AccountStatus.fromAuthStatus(status, null).plan)
         val bare = ClaudeAccount("claude", "a@example.com", "", "", "max")
         assertEquals("Max", AccountStatus.fromAuthStatus(status, bare).plan)
-        // 没有订阅类型（API key 登录）：没有套餐
         val apiKey = obj("""{"loggedIn":true,"email":null}""")
         assertNull(AccountStatus.fromAuthStatus(apiKey, null).plan)
-        // 没登录：不用别人的套餐
         val out = obj("""{"loggedIn":false}""")
         assertNull(AccountStatus.fromAuthStatus(out, ultra).plan)
     }

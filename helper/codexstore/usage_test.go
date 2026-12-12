@@ -36,7 +36,6 @@ func TestUsageTranscriptFilesAndArchiveMoveDedup(t *testing.T) {
 	if len(files) != 2 {
 		t.Fatalf("UsageTranscriptFiles = %v, want 2 files", files)
 	}
-	// 按文件名升序：12-04 在前，12-05 在后
 	if files[0] != archivedZst || files[1] != activePath {
 		t.Fatalf("UsageTranscriptFiles order = %v, want [%s %s]", files, archivedZst, activePath)
 	}
@@ -69,7 +68,6 @@ func TestUsageTranscriptFilesAndArchiveMoveDedup(t *testing.T) {
 		t.Fatalf("归档移动后未变化不应重读/重复事件：%+v", res2)
 	}
 
-	// 追加新行后从移动后的路径增量读取，仅产出新事件且保留原状态
 	f, err := os.OpenFile(movedPath, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +114,6 @@ func TestReadRolloutUsageZstIncrementalAndTruncateReset(t *testing.T) {
 		t.Fatalf("unexpected zst event 1: %+v", ev1)
 	}
 
-	// JSON 序列化状态后再次读取未变化的文件应直接跳过
 	rawState, err := json.Marshal(res1.State)
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +127,6 @@ func TestReadRolloutUsageZstIncrementalAndTruncateReset(t *testing.T) {
 		t.Fatalf("unchanged zst should skip: (%+v, %v)", resIdle, err)
 	}
 
-	// 文件新增一行并改变 mtime 后再次读取，跳过前 LinesRead 行只产出新增请求
 	lines = append(lines,
 		`{"timestamp":"2026-12-06T08:00:10Z","type":"turn_context","payload":{"service_tier":"default"}}`,
 		`{"timestamp":"2026-12-06T08:00:15Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1500,"cached_input_tokens":500,"output_tokens":160,"reasoning_output_tokens":55,"total_tokens":1660},"last_token_usage":{"input_tokens":500,"cached_input_tokens":250,"output_tokens":60,"reasoning_output_tokens":15,"total_tokens":560}}}}`,
@@ -149,7 +145,6 @@ func TestReadRolloutUsageZstIncrementalAndTruncateReset(t *testing.T) {
 		t.Fatalf("unexpected zst event 2: %+v", ev2)
 	}
 
-	// 文件被截断重写（行数变少）应自动重置状态重读
 	writeZst(t, p, strings.Join(lines[:3], "\n")+"\n")
 	future2 := future.Add(2 * time.Second)
 	_ = os.Chtimes(p, future2, future2)
@@ -174,9 +169,7 @@ func TestReadRolloutUsageDedupForkReplayTiersAutoReviewAndRateLimits(t *testing.
 		`{"timestamp":"2026-12-06T10:00:00Z","type":"session_meta","payload":{"id":"` + parentID + `","session_id":"` + parentID + `","creator_account_id":"acct-1","account_scoped":true,"thread_source":"user"}}`,
 		`{"timestamp":"2026-12-06T10:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-astra","service_tier":"fast","approval_policy":"on-request","approvals_reviewer":"auto_review"}}}`,
 		`{"timestamp":"2026-12-06T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":200,"output_tokens":80,"reasoning_output_tokens":20,"total_tokens":1080},"last_token_usage":{"input_tokens":1000,"cached_input_tokens":200,"output_tokens":80,"reasoning_output_tokens":20,"total_tokens":1080}},"rate_limits":{"limit_id":"codex_bengalfox","limit_name":"Spark","plan_type":"plus","primary":{"used_percent":12,"window_minutes":300,"resets_at":1796600000},"secondary":{"used_percent":34,"window_minutes":10080,"resets_at":1796800000}}}}`,
-		// 累计 total_tokens 不变的重复 token_count 应去重
 		`{"timestamp":"2026-12-06T10:00:06Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":200,"output_tokens":80,"reasoning_output_tokens":20,"total_tokens":1080},"last_token_usage":{"input_tokens":1000,"cached_input_tokens":200,"output_tokens":80,"reasoning_output_tokens":20,"total_tokens":1080}}}}`,
-		// 缺时间戳的 token_count 计为坏行并跳过，不破坏去重状态
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1200,"cached_input_tokens":200,"output_tokens":90,"total_tokens":1290}}}}`,
 	}, "\n") + "\n" + `{"timestamp":"2026-12-06T10:00:10Z","type":"event_msg","payload":{"type":"token_count"` // 故意不加换行符
 
@@ -250,7 +243,6 @@ func TestReadRolloutUsageDedupForkReplayTiersAutoReviewAndRateLimits(t *testing.
 	}
 }
 
-// 会话设置是完整的一份：里面没有 service_tier 就是切回了标准，之后的请求不再按上一档的倍率计。
 func TestReadRolloutUsageTierClearedBySettings(t *testing.T) {
 	p := filepath.Join(Dir(t.TempDir()), "sessions", "2026", "12", "06", "rollout-2026-12-06T08-00-00-"+testSID1+".jsonl.zst")
 	tokens := func(total int) string {

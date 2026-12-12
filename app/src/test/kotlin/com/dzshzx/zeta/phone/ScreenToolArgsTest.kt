@@ -103,13 +103,10 @@ class ScreenToolArgsTest {
     @Test
     fun mainOnlyFollowsTheDefaultHome() {
         val self = "com.dzshzx.zeta.dev"
-        // 手机：HyperOS 的桌面
         val phone = OpenRequest.mainOnly("com.miui.home", self)
         assertEquals(setOf("android", "com.android.systemui", self, "com.miui.home"), phone)
-        // 不是默认桌面的那些照常放到后台屏幕上
         assertFalse("com.android.launcher3" in phone)
         assertFalse("com.android.settings" in phone)
-        // 模拟器
         assertTrue(
             "com.google.android.apps.nexuslauncher" in
                 OpenRequest.mainOnly("com.google.android.apps.nexuslauncher", self),
@@ -181,7 +178,6 @@ class ScreenToolArgsTest {
         assertNotNull(tapCount(json("""{"count":0}""")).problem)
         assertNotNull(tapCount(json("""{"count":9}""")).problem)
         assertEquals(listOf(0L, 120L, 240L), MultiTap.starts(3))
-        // 认得出双击：两下按下相隔不到 300 毫秒（再留出余量，150 以内），抬起到再按下至少 40 毫秒
         val (first, second) = MultiTap.starts(2)
         assertTrue(second - first < 150)
         assertTrue(second - (first + MultiTap.TAP_MS) >= 40)
@@ -195,7 +191,6 @@ class ScreenToolArgsTest {
         assertEquals(0L, GesturePlan.pressMs(json("""{"hold_ms":-5}""")))
     }
 
-    /** 没有无障碍手势时的拖动：按下、按住整整 hold_ms、分几步挪、停一下再松手。 */
     @Test
     fun dragFallbackHoldsThenMoves() {
         assertEquals(

@@ -38,7 +38,6 @@ interface TextFinder {
 
 val LocalTextFinder = staticCompositionLocalOf<TextFinder?> { null }
 
-/** 正在画的是哪条消息：Markdown 的文字块不知道自己属于谁，由外面（回答块）告诉它。 */
 val LocalFindItem = staticCompositionLocalOf<String?> { null }
 
 /** [text] 里 [query] 出现的区间：不分大小写，从前往后，互不重叠。[query] 为空时没有。 */
@@ -79,7 +78,6 @@ private fun collectSegments(blocks: List<MarkdownBlock>, into: MutableList<Pair<
     }
 }
 
-/** 查找时顶替不参与查找的字：输入框里打不出来，任何查找词都不会和它匹配。 */
 private const val UNSEARCHABLE = '\uFFFC'
 
 /** `appendInlineContent` 写下的注解标签：从 Compose 自己的输出里取，不照抄它的内部常量。 */
@@ -90,10 +88,6 @@ private val InlineContentTag: String = buildAnnotatedString {
     .first()
     .tag
 
-/**
- * 页面内查找真正查的文字：行内内容（Markdown 的行内公式）顶替的那段字换成一个不会被匹配的字，长度、偏移都不变。 行内公式在文字里是 LaTeX 原文，画出来的却是公式，不该被查到。
- * 计数（[findSegments]）、高亮和跳转（[FindableText]）都经过它，同一处命中在两边编号一致。
- */
 internal fun AnnotatedString.searchableText(): String {
     val inline = getStringAnnotations(InlineContentTag, 0, length)
     if (inline.isEmpty()) return text
@@ -102,10 +96,6 @@ internal fun AnnotatedString.searchableText(): String {
     return String(chars)
 }
 
-/**
- * 命中处的样子：其余几处只铺选中文字的淡底（textHighlight），当前那一处是实色的主题色底、字换成主题色上的字色（onPrimary），
- * 和浏览器查找一样一眼看出在哪一处。只把淡底加深一档时，深色下两种底都是暗蓝，几乎分不出来。
- */
 @Composable
 private fun findStyles(): Pair<SpanStyle, SpanStyle> {
     val colors = MiuixTheme.colorScheme
@@ -158,7 +148,6 @@ fun FindableText(
         remember(text, ranges, current, soft, strong) {
             highlightOccurrences(text, ranges, current, soft, strong)
         }
-    // 当前那一处在哪：排版和位置都有了才报，任何一个变了都再报一次（滚动时位置一直在变）
     val place = remember { arrayOfNulls<Any>(2) }
     fun report() {
         val start = current?.first ?: return
@@ -188,7 +177,6 @@ fun FindableText(
     )
 }
 
-/** 给每处匹配加上样式，当前那处用 [strong]，其余用 [soft]；没有匹配时原样返回。 */
 private fun highlightOccurrences(
     text: AnnotatedString,
     ranges: List<IntRange>,
@@ -207,7 +195,6 @@ private fun highlightOccurrences(
     }
 }
 
-/** 从 [start] 起那一处在根坐标里的框：横向取那个字，纵向取整行；布局已脱离或偏移越界时为 null。 */
 private fun currentMatchBounds(
     start: Int,
     layout: TextLayoutResult,

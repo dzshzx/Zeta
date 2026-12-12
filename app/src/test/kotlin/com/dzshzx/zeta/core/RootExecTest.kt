@@ -16,7 +16,6 @@ class RootExecTest {
         assertEquals("'a \"b\" \$HOME\nc'", RootExec.quote("a \"b\" \$HOME\nc"))
     }
 
-    /** 纯 Android root 脚本只找 BusyBox，不触发 Debian 磁盘镜像挂载。 */
     @Test
     fun pureAndroidScriptsNeverMountDebianImage() {
         val script = RootExec.busyboxScript("echo \"\$2\"", "hello 'world'")
@@ -92,7 +91,6 @@ class RootExecTest {
 
     @Test
     fun runAndHasRootRespectNoRootTestStub() {
-        // 单元测试的 PATH 里的 su 总是失败（app/src/test/no-root/su）
         val result = RootExec.run("id -u", 10_000)
         assertEquals(1, result.exitCode)
         assertTrue(result.stderr, "no root" in result.stderr)

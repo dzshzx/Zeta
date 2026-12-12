@@ -35,7 +35,6 @@ type permState struct {
 	toolsSlot *async.Slot // 服务器工具列表的单飞槽
 }
 
-// bulkRequest 是点了“全部开启”或“全部关闭”、等确认的那一组（group.Server 为空是内置工具）。
 type bulkRequest struct {
 	group  coreapi.PermissionGroup
 	enable bool
@@ -43,7 +42,6 @@ type bulkRequest struct {
 	open   bool
 }
 
-// ruleEdit 是添加或编辑规则的对话框；original 为 nil 是添加。
 type ruleEdit struct {
 	original *coreapi.Rule
 	behavior coreapi.Behavior
@@ -53,7 +51,6 @@ type ruleEdit struct {
 	open     bool
 }
 
-// dirsEdit 是编辑额外工作目录（permissions.additionalDirectories）的对话框。
 type dirsEdit struct {
 	text    string
 	problem string
@@ -61,7 +58,6 @@ type dirsEdit struct {
 	open    bool
 }
 
-// autoModeEdit 是编辑自动放行模式规则（autoMode）的对话框。
 type autoModeEdit struct {
 	allow       string
 	environment string
@@ -72,10 +68,8 @@ type autoModeEdit struct {
 	open        bool
 }
 
-// choiceValues 是工具一行右边下拉的四项。
 var choiceValues = append([]coreapi.Behavior{""}, behaviors...)
 
-// choiceLabels 是 choiceValues 按界面当前的语言的说法，一一对应。
 func choiceLabels() []string {
 	var out []string
 	for _, b := range choiceValues {
@@ -172,7 +166,6 @@ func (p *Page) finishPermissions(v coreapi.Permissions, err error, done func(err
 	}
 }
 
-// syncServer 让点进去的那个服务器跟上新读到的状态。
 func (p *Page) syncServer() {
 	for _, sv := range p.perm.data.Servers {
 		if sv.Name == p.perm.server.Name {
@@ -187,7 +180,6 @@ func (p *Page) setTool(rule string, b coreapi.Behavior) {
 	}, nil)
 }
 
-// toolSummary 是一行的说明：有继承来的设置（fromServer 时是从整个服务器）、带参数的规则时写这些，没有时写 fallback。
 func toolSummary(fallback string, st coreapi.ToolState, fromServer bool) string {
 	var parts []string
 	if st.Inherited && st.Behavior != "" {
@@ -206,7 +198,6 @@ func toolSummary(fallback string, st coreapi.ToolState, fromServer bool) string 
 	return strings.Join(parts, " · ")
 }
 
-// toolRow 是一个工具（或整个服务器）一行，右边下拉选 未设置、允许、询问、拒绝；显示的是它自己的规则。
 func (p *Page) toolRow(l *widget.List, title, summary, rule string, own coreapi.Behavior) {
 	c := l.Context()
 	editable := p.perm.data != nil && !p.perm.working
@@ -286,7 +277,6 @@ func (p *Page) builtinSection(c *ui.Context) {
 	}
 }
 
-// bulkButtons 是一组上面的一对按钮；已经全是那个状态（没什么可加可删）时置灰。
 func (p *Page) bulkButtons(l *widget.List, g coreapi.PermissionGroup, pair coreapi.BulkPair) {
 	disabled := p.perm.data == nil || p.perm.working
 	ask := func(enable bool, change coreapi.BulkChange) {
@@ -299,7 +289,6 @@ func (p *Page) bulkButtons(l *widget.List, g coreapi.PermissionGroup, pair corea
 	})
 }
 
-// bulkLabel 是全部开启（enable）或关闭一组的说法：按钮的读屏名字，加问号是确认框的标题。
 func bulkLabel(g coreapi.PermissionGroup, enable bool) string {
 	switch {
 	case g.Server == "" && enable:
@@ -624,8 +613,6 @@ func (p *Page) bulkDialog(c *ui.Context) {
 	}
 }
 
-// ---------- 一个 MCP 服务器 ----------
-
 func (p *Page) openPermServer(sv coreapi.ServerView) {
 	s := &p.perm
 	sc := p.push(viewPermServer)
@@ -659,7 +646,6 @@ func (p *Page) loadServerTools() {
 	})
 }
 
-// serverTool 是新读到的页面里这个工具的状态。
 func (p *Page) serverTool(name string) (coreapi.ToolView, bool) {
 	if p.perm.data == nil {
 		return coreapi.ToolView{}, false

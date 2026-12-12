@@ -88,10 +88,6 @@ fun formatElapsed(ms: Long): String {
 
 /** 一个对话的后台任务（可观察）：清单是核心推来的（[source]），看着的任务的输出（核心推来的）按任务记在这里。「清除已结束」只是这边不再列出它们。 状态只在主线程上改。 */
 class BackgroundTasks(private val source: () -> List<BackgroundTask>) {
-    /**
-     * 用户清掉的已结束任务：任务 id → 清掉时它的结束时间。同一个任务会再跑起来（做完的子代理被续派，任务 id 不变），
-     * 所以只藏结束时间还是那一次的；又在跑了、或者这一次也做完了，都照常列出来。
-     */
     private var cleared by mutableStateOf<Map<String, Long?>>(emptyMap())
 
     /** 在跑的排前面（核心排好的）。 */

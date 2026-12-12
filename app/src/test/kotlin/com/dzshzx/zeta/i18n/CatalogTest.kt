@@ -9,10 +9,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 文字表的出字（[Catalog]，不带 Robolectric）：按语言、复数、命名参数，那种语言缺的退回简体中文，没有的键；生成的取字函数读的是包里的文字表；
- * 提示条目有种类码时按界面语言出字。测试用的文字表在 app/src/test/resources/locales/test。
- */
 class CatalogTest {
     private val test = Catalog("test")
 
@@ -27,7 +23,6 @@ class CatalogTest {
         assertEquals("work-pc 上选了 1 个文件", test.say("files", args(1), "zh-Hans"))
         assertEquals("1 file selected on work-pc", test.say("files", args(1), "en"))
         assertEquals("3 files selected on work-pc", test.say("files", args(3), "en"))
-        // 不传语言时按界面语言
         UiLanguage.current = "en"
         assertEquals("2 files selected on work-pc", test.say("files", args(2)))
     }
@@ -35,7 +30,6 @@ class CatalogTest {
     @Test
     fun fallsBackToTheSourceLanguage() {
         assertEquals("只有中文", test.say("onlyChinese", lang = "en"))
-        // 不认识的语言也用源语言
         assertEquals(
             "work-pc 上选了 2 个文件",
             test.say("files", mapOf("count" to 2, "host" to "work-pc"), "de"),
@@ -50,7 +44,6 @@ class CatalogTest {
         assertEquals("{name} is literal", test.say("quoted", lang = "en"))
     }
 
-    /** 生成的取字函数读的是打进包里的两份文字表（app/build.gradle.kts 的 catalogResources），不是测试的。 */
     @Test
     fun generatedAccessorsReadThePackagedCatalogs() {
         assertEquals("语言", Strings.settingsLanguage())
@@ -77,15 +70,10 @@ class CatalogTest {
         assertEquals("已停止", stopped.said())
         UiLanguage.current = "en"
         assertEquals("Stopped", stopped.said())
-        // 不认识的码、没有码：照核心附带的文字
         assertEquals("旧文字", NoticeItem("n-2", "旧文字", error = false, code = "noticeNew").said())
         assertEquals("Claude Code 的原文", NoticeItem("n-3", "Claude Code 的原文", error = true).said())
     }
 
-    /**
-     * 核心给的一句话按界面语言出字：数、字符串照代；参数里嵌着的话（reason 套种类码）按同一种语言先说出来，几句话的数组用这种语言的顿号连起来；
-     * 码或嵌着的码这边不认识时整句用核心附带的文字。
-     */
     @Test
     fun coreMessagesAreSaidRecursively() {
         fun args(json: String) = Json.parseToJsonElement(json) as JsonObject
@@ -127,11 +115,9 @@ class CatalogTest {
                 listOf("zh-CN") to "zh-Hans",
                 listOf("zh-Hans-SG") to "zh-Hans",
                 listOf("zh") to "zh-Hans",
-                // 繁体不拿简体顶，看下一种
                 listOf("zh-TW", "en-US") to "en",
                 listOf("zh-Hant-CN", "en") to "en",
                 listOf("fr-FR", "en-US") to "en",
-                // 都不能用时是简体中文
                 listOf("fr-FR", "zh-HK") to "zh-Hans",
                 emptyList<String>() to "zh-Hans",
             )
@@ -142,7 +128,6 @@ class CatalogTest {
         )
     }
 
-    /** 交给 Claude 的文字在 [UiLanguage.forClaude] 里固定用源语言：只管这个线程、只在块里，出来恢复界面语言。 */
     @Test
     fun forClaudeSaysTheSourceLanguageOnThisThreadOnly() {
         UiLanguage.current = UiLanguage.ENGLISH

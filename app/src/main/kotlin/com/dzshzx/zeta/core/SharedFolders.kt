@@ -40,7 +40,6 @@ object SharedFolders {
 
     private val NamePattern = Regex("[A-Za-z0-9._-]{1,48}")
 
-    /** 系统关键目录、/workspace 本身（环境里本来就看得到）和 Zeta 自带环境的目录不能共享；当前用的 rootfs 由 [sourceProblem] 另外加上。 */
     private val Forbidden =
         listOf(
             "/proc",
@@ -55,7 +54,6 @@ object SharedFolders {
             LinuxEnv.OWN_BASE,
         )
 
-    /** 当前清单；Settings 读写时同步过来，进入环境的脚本据此挂载。 */
     @Volatile var current: List<SharedFolder> = emptyList()
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -178,8 +176,6 @@ object SharedFolders {
         }
         return folders.take(MAX)
     }
-
-    // 下面几个都经 root 执行，耗时，别在主线程调用。
 
     /** Android 侧 [path] 下的子文件夹（选目录用，不含隐藏的）；读不了返回 null。 */
     fun subfolders(path: String): List<String>? {

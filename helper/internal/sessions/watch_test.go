@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
-// Force 过的项不管和上次发的同不同都发，不在列表里的发 remove；只发一次。
 func TestSessionWatchForcedItems(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	e.TmpDir = t.TempDir()
@@ -29,12 +28,12 @@ func TestSessionWatchForcedItems(t *testing.T) {
 	gone := "cccccccc-0000-0000-0000-000000000003"
 	for _, step := range []func(){
 		func() { _ = w.publish(true) },
-		func() { _ = w.publish(false) }, // 没变：不发
+		func() { _ = w.publish(false) },
 		func() {
 			w.Force([]string{sessionA, gone})
 			_ = w.publish(false)
 		},
-		func() { _ = w.publish(false) }, // 发过了：不再发
+		func() { _ = w.publish(false) },
 	} {
 		step()
 	}
@@ -49,7 +48,6 @@ func TestSessionWatchForcedItems(t *testing.T) {
 	}
 }
 
-// 列出目录之后、登记上级目录之前才建的项目目录没有事件可等，登记完要重列一遍把它补上。
 func TestSessionWatchCatchesDirCreatedWhileRegistering(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	if err := os.MkdirAll(e.Root, 0o755); err != nil {
@@ -78,7 +76,6 @@ func TestSessionWatchCatchesDirCreatedWhileRegistering(t *testing.T) {
 	}
 }
 
-// 项目目录删掉又建、或挪走换了新的，中间没来得及重新登记：路径没变，监听要换到新目录上。
 func TestSessionWatchFollowsRecreatedDir(t *testing.T) {
 	for what, remove := range map[string]func(string) error{
 		"删掉": os.Remove,

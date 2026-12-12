@@ -39,14 +39,12 @@ class ScrollCheckTest {
 
     @Test
     fun legacyActionsFollowTheListAxis() {
-        // 横着的列表（看 CollectionInfo 得知）：前进是向右，竖着滚不用前进后退
         assertEquals(
             forward,
             ScrollPlan.action(setOf(forward), ScrollDirection.RIGHT, horizontal = true),
         )
         assertNull(ScrollPlan.action(setOf(forward), ScrollDirection.DOWN, horizontal = true))
         assertNull(ScrollPlan.action(setOf(forward), ScrollDirection.RIGHT))
-        // 报了横向动作的控件，前进后退不当作竖着
         assertNull(ScrollPlan.action(setOf(forward, scrollRight), ScrollDirection.DOWN))
     }
 
@@ -60,12 +58,10 @@ class ScrollCheckTest {
 
     @Test
     fun boundaryFromReportedActions() {
-        // 到底的列表只报往回滚的动作
         assertEquals(false, ScrollPlan.canScroll(setOf(backward), ScrollDirection.DOWN))
         assertEquals(false, ScrollPlan.canScroll(setOf(scrollUp), ScrollDirection.DOWN))
         assertEquals(true, ScrollPlan.canScroll(setOf(forward, backward), ScrollDirection.DOWN))
         assertEquals(true, ScrollPlan.canScroll(setOf(scrollUp), ScrollDirection.UP))
-        // 不报滚动动作的控件说不准
         assertNull(ScrollPlan.canScroll(emptySet(), ScrollDirection.DOWN))
         assertNull(ScrollPlan.canScroll(setOf(scrollLeft), ScrollDirection.DOWN))
     }
@@ -102,7 +98,6 @@ class ScrollCheckTest {
     @Test
     fun strokeMovesFingerAgainstContent() {
         val area = Box(0, 100, 1000, 1101)
-        // 要看下面的内容：手指从下往上
         assertEquals(
             Stroke(499, 900, 499, 300),
             ScrollPlan.stroke(area, ScrollDirection.DOWN, ScrollAmount.PAGE),
@@ -135,7 +130,6 @@ class ScrollCheckTest {
     @Test
     fun consistentMotionIsMeasured() {
         val before = anchors("title" to 50, "a" to 300, "b" to 500, "c" to 700)
-        // 标题吸顶不动，列表项往上走了 200：往下滚了 200
         val after = anchors("title" to 50, "a" to 100, "b" to 300, "c" to 500, "d" to 700)
         assertEquals(
             ScrollResult.Moved(200),
@@ -158,7 +152,6 @@ class ScrollCheckTest {
     fun identicalContentIsStill() {
         val before = anchors("a" to 300, "b" to 500)
         assertEquals(ScrollResult.Still, ScrollCheck.compare(before, before, ScrollDirection.DOWN))
-        // 一像素的抖动不算动
         assertEquals(
             ScrollResult.Still,
             ScrollCheck.compare(before, anchors("a" to 301, "b" to 500), ScrollDirection.DOWN),
@@ -173,7 +166,6 @@ class ScrollCheckTest {
     fun duplicateKeysAndOutliersAreIgnored() {
         val before =
             anchors("icon" to 100, "icon" to 200, "a" to 300, "b" to 500, "c" to 700, "ad" to 900)
-        // 一个控件自己乱动（轮播），不影响多数的判断
         val after =
             anchors("icon" to 400, "icon" to 600, "a" to 150, "b" to 350, "c" to 550, "ad" to 1200)
         assertEquals(
@@ -186,7 +178,6 @@ class ScrollCheckTest {
     fun horizontalUsesX() {
         val before = listOf(Anchor("a", 100, 10), Anchor("b", 400, 10))
         val after = listOf(Anchor("a", 600, 10), Anchor("b", 900, 10))
-        // 内容往右走：露出左边的内容
         assertEquals(
             ScrollResult.Moved(500),
             ScrollCheck.compare(before, after, ScrollDirection.LEFT),

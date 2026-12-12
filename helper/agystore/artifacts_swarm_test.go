@@ -42,7 +42,6 @@ func TestArtifactsListReadAndSecurity(t *testing.T) {
 	}
 }
 
-// 文件的大小和修改时刻都没变时，List 用上次认出的种类和预览，不再打开文件；修改时刻变了才重新读。
 func TestArtifactReaderRereadsHeadOnlyWhenFileChanged(t *testing.T) {
 	agyDir := t.TempDir()
 	sessionID := "sess-1234"
@@ -74,7 +73,6 @@ func TestArtifactReaderRereadsHeadOnlyWhenFileChanged(t *testing.T) {
 	if got := preview(); got != "first" {
 		t.Fatalf("第一次列出的预览 = %q，要 first", got)
 	}
-	// 同样大小、同一个修改时刻换了内容：认不出变化，说明这一次没有打开文件
 	write("other", at)
 	if got := preview(); got != "first" {
 		t.Fatalf("文件的大小和修改时刻没变，预览 = %q，要沿用 first", got)

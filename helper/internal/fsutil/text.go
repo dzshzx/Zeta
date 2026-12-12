@@ -29,7 +29,6 @@ func FixUTF8(b []byte) []byte {
 	return out
 }
 
-// utf8Sequence 看 b 开头的一个多字节字符：合法时返回它的长度和 true；不合法时返回最长的非法子序列的长度（至少 1）。
 func utf8Sequence(b []byte) (int, bool) {
 	c := b[0]
 	lo, hi := byte(0x80), byte(0xBF)

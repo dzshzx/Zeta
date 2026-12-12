@@ -16,7 +16,6 @@ import (
 
 var ctx = context.Background()
 
-// rpcHandler 回 MCP 的请求：initialize、两页 tools/list；要求带上 want 这个 Authorization。
 func rpcReplyFor(t *testing.T, body []byte) (id int, reply []byte, ok bool) {
 	var req struct {
 		ID     *int           `json:"id"`
@@ -180,7 +179,6 @@ func TestMcpConfigStatusAndTools(t *testing.T) {
 			t.Errorf("%s/%s tools %v", s.scope, s.name, names)
 		}
 	}
-	// Token 不对：报错里不带 Token
 	write(t, filepath.Join(home, ".profile"), read(t, filepath.Join(home, ".profile"))+"export GH_AUTH='Bearer wrong-token-value'\n")
 	if _, err := c.McpTools(ctx, "local", "gh", project); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
 		t.Errorf("wrong token: %v", err)

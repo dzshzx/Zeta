@@ -37,8 +37,6 @@ type quotaSegment struct {
 	ticks             []readingPoint
 }
 
-// splitSegments 在回落读数处把按时间排序的读数切段。首条就是回落时第一段为空，不贡献任何增量；
-// 多机同步合入的回落读数若相对紧邻前一条并未下降，则不重复切段。
 func splitSegments(points []readingPoint) []quotaSegment {
 	segs := []quotaSegment{{}}
 	top := points[0].used
@@ -127,7 +125,6 @@ type Cycle struct {
 	Inferred bool
 }
 
-// listCycles 返回来源的全部周期，新的在前。有读数的周期来自 readings；没有读数覆盖的请求落进按 7 天推断的周期。
 func listCycles(db *DB, src Source) ([]Cycle, error) {
 	// 请求里的限额名沿 events_cycle 索引跳着取（每个值一次索引查找），DISTINCT 要把该来源的请求全扫一遍
 	rows, err := db.Query(`WITH RECURSIVE s(lid) AS (
@@ -219,7 +216,6 @@ func inferredCycles(db *DB, src Source, limitID string, known []Cycle) ([]Cycle,
 	return out, nil
 }
 
-// splitGap 把一段空档切成若干 7 天区间，backward 时从止端往回切。
 func splitGap(g gap, step float64) [][2]float64 {
 	var bounds [][2]float64
 	lo, hi := g.lo, g.hi
@@ -305,7 +301,7 @@ type cycleQuota struct {
 	readings []Row
 	events   []costEvent
 	total    float64
-	used     *float64 // 最后一条读数的已用百分比
+	used     *float64
 	estimate *QuotaEstimate
 }
 
@@ -337,12 +333,10 @@ func loadCycleQuota(db *DB, src Source, c Cycle) (*cycleQuota, error) {
 	return q, nil
 }
 
-// active：周期还没结束（提前重置后，旧周期的实际终点是下一周期的起点）；推断出来的周期不算。
 func (c Cycle) active() bool {
 	return math.Min(float64(c.ResetsAt), c.End) > now() && !c.Inferred
 }
 
-// cycleReport 是周期 c 的完整报告；q 是已经读好的这个周期的读数与请求金额（见 loadCycleQuota）。
 func cycleReport(db *DB, ctx *Context, src Source, c Cycle, q *cycleQuota, byAgent, bySession bool) (*CycleReport, error) {
 	query, key := memberQuery(src, c)
 	book, err := ctx.Book(src, false)
@@ -413,7 +407,6 @@ func lastPlan(readings []Row) *string {
 	return nil
 }
 
-// cycleReadings 返回周期内的额度读数，按时间排序；推断出来的周期没有读数。
 func cycleReadings(db *DB, src Source, c Cycle) ([]Row, error) {
 	if c.Inferred {
 		return nil, nil
@@ -423,7 +416,6 @@ func cycleReadings(db *DB, src Source, c Cycle) ([]Row, error) {
 		src.Name(), c.LimitID, c.ResetsAt)
 }
 
-// readingPoints 给每条额度读数配上读数时刻为止的周期累计金额，供 estimateQuota 使用；两者都按时间排好序。
 func readingPoints(readings []Row, events []costEvent) []readingPoint {
 	var points []readingPoint
 	running, i := 0.0, 0
@@ -484,7 +476,6 @@ func (q *cycleQuota) reference() (float64, bool) {
 	return q.estimate.Estimate, true
 }
 
-// quotaReference 取各够格周期估算的中位数；一个都没有时为 nil。
 func quotaReference(picked []float64) *QuotaReference {
 	if len(picked) == 0 {
 		return nil

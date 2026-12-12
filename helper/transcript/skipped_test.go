@@ -29,7 +29,6 @@ func TestSkippedToolResultShownAsSkipped(t *testing.T) {
 	}
 }
 
-// 只有出错的结果才认这个开头：正常结果里碰巧是这句话（比如 cat 了一个这样的文件）原样显示。
 func TestSkippedPrefixOnlyOnError(t *testing.T) {
 	text := "[Tool call skipped: literal file content]"
 	r, s := toolCall(t, "Bash", `{"command":"cat x"}`, false)

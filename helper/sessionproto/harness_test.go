@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// 客户端连着比自己新的核心：不认识的字段忽略，认识的照常解；不认识的工具名查不到。
 func TestHarnessInfoFromNewerCore(t *testing.T) {
 	raw := `{"harnesses":[
 		{"name":"claude","names":{"title":"Claude Code","shiny":"x"},"caps":{"mcp_panel":true,"teleport":true},
@@ -31,7 +30,6 @@ func TestHarnessInfoFromNewerCore(t *testing.T) {
 	}
 }
 
-// 叫法按语言说：认识的种类码换成那句话，不认识的（比自己新的核心加的）和没有码的照原文。
 func TestHarnessInfoIn(t *testing.T) {
 	h := HarnessInfo{
 		SubagentModels: []HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "opus", Label: "Opus"}},
@@ -58,7 +56,6 @@ func TestHarnessInfoIn(t *testing.T) {
 	}
 }
 
-// 按名字找：空串是默认工具，不分大小写和首尾空白，新核心下发的新工具也找得到。
 func TestFindHarness(t *testing.T) {
 	list := []HarnessInfo{{Name: HarnessClaude}, {Name: "nova"}}
 	for name, want := range map[string]string{"": HarnessClaude, " ": HarnessClaude, "claude": HarnessClaude, " Claude ": HarnessClaude, "nova": "nova"} {
@@ -92,7 +89,6 @@ func TestHarnessInfoPermissionModeOptions(t *testing.T) {
 	if en.PermissionModeOptions[0].Description != "Full access" {
 		t.Fatalf("英文模式说明 = %q", en.PermissionModeOptions[0].Description)
 	}
-	// 原对象未被 In 修改
 	if h.PermissionModeOptions[0].Label != "自动审批" {
 		t.Fatal("In 改了原对象")
 	}

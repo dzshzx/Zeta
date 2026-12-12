@@ -19,7 +19,6 @@ const (
 	publicKey = "d471617fb254631b77b088195c45684905f00d72a1331b0f51d5118ca49c2235"
 )
 
-// testUpdateKey 是测试里签 update.json 的私钥，fakeRepo 登记它的公钥。
 var testUpdateKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
 
 func testUpdatePub() ed25519.PublicKey { return testUpdateKey.Public().(ed25519.PublicKey) }
@@ -69,8 +68,6 @@ func badging(pkg, code, name string) string {
 		"' platformBuildVersionName='17' platformBuildVersionCode='37'\nminSdkVersion:'35'\n"
 }
 
-// fakeCommands 替换掉 command：调用记成「程序名 参数…」，按最长的前缀找 answers 里的回答（随时读，测试中途改了也算），
-// 没有就回空。回答以 "!" 开头时当作失败。
 func fakeCommands(t *testing.T, answers map[string]string) *[]string {
 	t.Helper()
 	return fakeWith(t, func(call string) string { return answers[longestPrefix(call, answers)] })
@@ -93,7 +90,6 @@ func fakeWith(t *testing.T, answer func(call string) string) *[]string {
 	return &calls
 }
 
-// longestPrefix 是 answers 的键里作为 call 前缀最长的那个，没有就是空串。
 func longestPrefix[V any](call string, answers map[string]V) string {
 	best := ""
 	for key := range answers {
@@ -136,7 +132,6 @@ func fakeRepo(t *testing.T, certs string) string {
 	return root
 }
 
-// captureStdout 跑 f，返回它写到标准输出的内容；f 失败时测试失败。
 func captureStdout(t *testing.T, f func() error) string {
 	t.Helper()
 	r, w, err := os.Pipe()

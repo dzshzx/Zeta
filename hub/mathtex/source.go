@@ -43,7 +43,6 @@ func Source(src string) string {
 	return b.String()
 }
 
-// dollar 是一个 $ 记号（n 是 1 或 2；\( 和 \) 也记成 2，同手机版先把它们换成 $$），block 是它所在的块。
 type dollar struct {
 	at, n, block int
 }
@@ -56,12 +55,11 @@ type edit struct {
 type mathScan struct {
 	src     string
 	dollars []dollar
-	edits   []edit // 按位置排好
+	edits   []edit
 	block   int
-	bracket []int // 不算块公式、要换掉的 \[ 的位置
+	bracket []int
 }
 
-// scan 逐行走一遍：跳过围栏，块的边界处换块号，行里记下 $、\(、\) 和要换掉的 \[。
 func (s *mathScan) scan() {
 	var fence string
 	for start := 0; start < len(s.src); {
@@ -76,7 +74,7 @@ func (s *mathScan) scan() {
 		fence = mdmarks.FenceAfter(open, line)
 		switch {
 		case open != "" || fence != "":
-			s.block++ // 围栏的开头、结尾和里面整行跳过
+			s.block++
 		case strings.TrimSpace(line) == "":
 			s.block++
 		default:
@@ -122,7 +120,7 @@ func (s *mathScan) line(start, end int) int {
 			s.bracket = append(s.bracket, i)
 			i += 2
 		case c == '\\':
-			i += 2 // 其余转义（含 \\、\$）整个跳过
+			i += 2
 		case c == '[':
 			if e := linkEnd(src, i, end); e > i {
 				i = e
@@ -145,14 +143,13 @@ func (s *mathScan) line(start, end int) int {
 	return end
 }
 
-// pair 照手机版的 matchDollarPairs 从左到右配对，配上的单个 $ 记成要换的；再把要换的 \[ 加进去，按位置排好。
 func (s *mathScan) pair() {
 	ds := s.dollars
 	var pairs []edit
-	var covered [][2]int // 配上的公式（$$…$$、\(…\)、$…$）各占的区间，里面的 \[ 是公式里的字
+	var covered [][2]int
 	for i := 0; i < len(ds); {
 		op := ds[i]
-		if op.n == 2 { // $$：配下一个 $$（中间的单个 $ 不算），配上的整段跳过
+		if op.n == 2 {
 			j := i + 1
 			for j < len(ds) && ds[j].n != 2 {
 				j++
@@ -174,7 +171,6 @@ func (s *mathScan) pair() {
 		}
 		i++
 	}
-	// 两张表各自按位置排好，并起来；被配上的公式盖住的 \[ 是公式里的字，不换
 	b := 0
 	for _, p := range pairs {
 		for b < len(s.bracket) && s.bracket[b] < p.at {
@@ -192,7 +188,6 @@ func (s *mathScan) pair() {
 	}
 }
 
-// inside 是 at 在不在某个配上的公式区间里。
 func inside(covered [][2]int, at int) bool {
 	for _, c := range covered {
 		if c[0] < at && at < c[1] {
@@ -224,11 +219,10 @@ func asciiWordOrDollar(r rune) bool {
 	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '$'
 }
 
-// startsBlock 是这一行开始一个新块：标题、引用、列表项、表格的行。
 func startsBlock(line string) bool {
 	t := strings.TrimLeft(line, " ")
 	if len(line)-len(t) > 3 && !strings.HasPrefix(t, "-") && !strings.HasPrefix(t, "*") && !strings.HasPrefix(t, "+") {
-		return false // 缩进的接续行
+		return false
 	}
 	switch {
 	case t == "":
@@ -260,17 +254,15 @@ func lineEnd(s string, i int) int {
 	return len(s)
 }
 
-// blankAfter 是 s[nl] 这个换行之后是不是空行。
 func blankAfter(s string, nl int) bool {
 	return strings.TrimSpace(s[nl+1:lineEnd(s, nl+1)]) == ""
 }
 
-// codeSpanEnd 是从 from 起和开头同样长的反引号串之后的位置；不跨空行，找不到时 -1（开头的反引号只是字）。
 func codeSpanEnd(s string, from, run int) int {
 	for i := from; i < len(s); {
 		switch {
 		case s[i] == '\n' && (blankAfter(s, i) || mdmarks.FenceMarker(s[i+1:lineEnd(s, i+1)]) != ""):
-			return -1 // 和 closeOf 一样不跨进代码围栏，否则围栏的开头行没经过 FenceAfter，之后的围栏状态整个颠倒
+			return -1
 		case s[i] == '`':
 			n := runOf(s, i, '`')
 			if n == run {
@@ -284,8 +276,6 @@ func codeSpanEnd(s string, from, run int) int {
 	return -1
 }
 
-// closeOf 找没转义的 \ + closer（同手机版 TexMathDelimiters.findClose）：里面不能全是空白；
-// 行内的不跨空行，块的可以；都不跨进代码围栏。找不到时 -1。
 func closeOf(s string, from int, closer byte, blankLines bool) int {
 	for i := from; i < len(s)-1; {
 		switch {
@@ -308,7 +298,6 @@ func closeOf(s string, from int, closer byte, blankLines bool) int {
 	return -1
 }
 
-// linkEnd 是从 [ 起的链接（[文字](地址) 或 [文字][引用]）之后的位置，不是链接时返回 at；只在这一行里找（end 之前）。
 func linkEnd(s string, at, end int) int {
 	text := matching(s, at, end, '[', ']')
 	if text < 0 || text+1 >= end {
@@ -327,7 +316,6 @@ func linkEnd(s string, at, end int) int {
 	return at
 }
 
-// matching 是 s[at] 这个 open 配对的 close 的位置（算嵌套，跳过转义），找不到时 -1。
 func matching(s string, at, end int, open, close byte) int {
 	depth := 0
 	for i := at; i < end; i++ {

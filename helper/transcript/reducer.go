@@ -19,14 +19,13 @@ type Reducer struct {
 	prefix string
 	seq    int
 
-	message string                  // 正在流式送来的消息的 id；没有时为空
-	live    map[int]*liveBlock      // 这条消息里各下标的增量块
-	order   map[string][]*liveBlock // 各条消息的增量块，按到达顺序：终稿按种类依次认领
-	claimed map[string]int          // 各条消息的终稿已经认领到第几个增量块
+	message string
+	live    map[int]*liveBlock
+	order   map[string][]*liveBlock
+	claimed map[string]int
 
-	mcpTasks map[string]string
-	tools    map[string]stepRef // 工具调用 id → 它那一步
-	// 会话记录里载入的回答（消息 id → 文字）：重新接上进程时，输出日志会把同样的块再送一遍
+	mcpTasks     map[string]string
+	tools        map[string]stepRef
 	historyTexts map[string]map[string]bool
 	shell        *stepRef // 上一条 ! 命令那一步，等它的输出那行填结果
 }
@@ -34,9 +33,9 @@ type Reducer struct {
 type liveBlock struct {
 	kind    string // text、thinking、tool_use
 	item    *Item
-	step    *Step // thinking（还没有文字、在工作组里时）、tool_use
-	started int64 // thinking：开始的时刻（毫秒）
-	fold    bool  // thinking：始终留在工作组，不升成 KindThought
+	step    *Step
+	started int64
+	fold    bool
 }
 
 type stepRef struct {
@@ -99,7 +98,6 @@ func (r *Reducer) AddNoticeMsg(m locales.Msg, isError bool) *Item {
 	return it
 }
 
-// appendStep 把一步并进末尾的工作组（末尾不是工作组时新开一组），返回所在的组。
 func (r *Reducer) appendStep(s *Step) *Item {
 	if n := len(r.Items); n > 0 && r.Items[n-1].Kind == KindWork {
 		last := r.Items[n-1]
@@ -245,8 +243,6 @@ func (r *Reducer) ApplyAssistantAt(m Message, history bool, at int64) {
 	}
 }
 
-// claim 是这条消息里终稿 b 对应的增量块；找到就记下认领到了哪里。工具按调用号对：同时开着几个时，参数先到的不一定是先开的；
-// 没有编号的和文字、思考取下一个还没收到终稿的同类块。
 func (r *Reducer) claim(id string, order []*liveBlock, b Block) *liveBlock {
 	if ref, known := r.tools[b.ID]; known && b.ID != "" {
 		for i, lb := range order {
@@ -317,8 +313,6 @@ func (r *Reducer) finalizeThinking(id string, b Block, lb *liveBlock) {
 	}
 }
 
-// toThought 把一段思考从工作组里拿出来，换成单独的中间说明（它有了文字，见 KindThought）。这一段是正在送来的那块，
-// 所在的工作组在列表末尾，说明接在它后面；组里只有它时整组去掉。之后的工具调用另开一组。
 func (r *Reducer) toThought(lb *liveBlock) {
 	group, s := lb.item, lb.step
 	for i, x := range group.Steps {
@@ -452,7 +446,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		}
 		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
 		r.trackMCP(s)
-		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
+		s.ResultCode, s.ResultArgs = "", nil
 		if b.IsError {
 			s.Status = ToolFailed
 			if strings.HasPrefix(strings.TrimSpace(s.Result), skippedResultPrefix) {
@@ -468,7 +462,6 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 // 这一轮停下等回答时不再执行，补一条 is_error 的结果（2.1.345 实测，tool_use_result 是同一句纯文字）。
 const skippedResultPrefix = "[Tool call skipped:"
 
-// replayUser 把会话记录里用户当时的输入加成一条用户消息；是 ! 命令的那两行时画成命令那一步，返回 true（这条消息到此为止）。
 func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 	var images []Image
 	var texts []string
@@ -496,7 +489,6 @@ func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 	return false
 }
 
-// launchesSubagent：名为 name 的工具是起子代理的（两种工具的表里类别是 harnessdef.ToolSubagent）。
 func launchesSubagent(name string) bool {
 	t, _ := harnessdef.ToolNamed(name)
 	return t.Kind == harnessdef.ToolSubagent
@@ -591,7 +583,6 @@ func (r *Reducer) FinishTurnAt(keepRunningTools bool, at int64) {
 	r.Items = kept
 }
 
-// finishStep 结束一步：思考停下；还在跑的工具算中断（keepRunningTools 时不动）。返回这步是否改过。
 func finishStep(s *Step, keepRunningTools bool, at int64) bool {
 	changed := s.Running
 	s.Running = false

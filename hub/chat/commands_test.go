@@ -7,7 +7,6 @@ import (
 )
 
 func TestSlashAtFor(t *testing.T) {
-	// | 是光标；want 是「前缀 起-止」，不提示时是 -
 	for typed, want := range map[string]string{
 		"/|": " 0-1", "/Com|": "com 0-4", "/compact x|": "-", "x/|": "-", "|": "-", "/a\nb|": "-",
 		"hello /co|": "co 6-9", "你好 /co|": "co 3-6", "你好，/co|": "-", "hello/co|": "-",
@@ -79,7 +78,6 @@ func TestSuggestOrdersPrefixFirst(t *testing.T) {
 	if got := Suggest(list, ""); len(got) != 3 {
 		t.Fatalf("前缀是空的全列：%+v", got)
 	}
-	// 空名称与 __ 内部命令不进入候选列表
 	withInternal := append([]Command{{Name: ""}, {Name: "__internal_cmd"}}, list...)
 	if got := Suggest(withInternal, ""); len(got) != 3 {
 		t.Fatalf("内部命令或空名不应进入候选：%+v", got)
@@ -90,7 +88,6 @@ func TestSuggestOrdersPrefixFirst(t *testing.T) {
 }
 
 func TestCodexDollarSkillTriggerAndSuggest(t *testing.T) {
-	// 非 Codex 引擎不认 $
 	if _, ok := SlashAtFor("$gr", 3, "claude"); ok {
 		t.Fatal("claude 不应触发 $ 提示")
 	}
@@ -113,16 +110,13 @@ func TestCodexDollarSkillTriggerAndSuggest(t *testing.T) {
 		{Name: "simplify", Description: "精简", Kind: "skill"},
 	}
 	local := SettingsCommandsFor("codex")
-	// / 同时列出内置命令、技能与本地命令
 	if got := SuggestFor(cmds, Slash{Trigger: '/', Prefix: ""}, local...); len(got) != 4 {
 		t.Fatalf("/ 应列出内置+技能+本地：%+v", got)
 	}
-	// $ 只列出技能，不列出内置命令与本地命令
 	dollarAll := SuggestFor(cmds, Slash{Trigger: '$', Prefix: ""}, local...)
 	if len(dollarAll) != 2 || dollarAll[0].Name != "grill-me" || dollarAll[1].Name != "simplify" {
 		t.Fatalf("$ 应只列技能：%+v", dollarAll)
 	}
-	// $HOME 匹配不到任何技能，返回空列表（防 shell 变量误触）
 	if got := SuggestFor(cmds, Slash{Trigger: '$', Prefix: "home"}, local...); len(got) != 0 {
 		t.Fatalf("$HOME 不应返回候选：%+v", got)
 	}

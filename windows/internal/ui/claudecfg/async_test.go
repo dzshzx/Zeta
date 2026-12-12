@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// scripted 是夹在页面和真 serve 之间的核心连接：answer 认得的方法（handled 为真）按它回，给了 err 时当核心报错，别的照常交给 serve。
 type scripted struct {
 	coreapi.Caller
 	answer func(method string, params map[string]any) (any, bool, error)
@@ -27,13 +26,11 @@ func (s scripted) Call(ctx context.Context, method string, params map[string]any
 	return s.Caller.Call(ctx, method, params)
 }
 
-// script 让 answer 认得的方法不经底层核心，按它回。
 func (f *fixture) script(answer func(method string, params map[string]any) (any, bool, error)) {
 	f.page.opts.Core = coreapi.New(scripted{Caller: f.base, answer: answer}).WithHarness(f.page.opts.Harness)
 	f.host.core = f.page.opts.Core
 }
 
-// queued 让后台的活不再当场跑：排进返回的队列，测试按想要的先后逐个执行（每个连同交回主线程的那步一起做完）。
 func (f *fixture) queued() *[]func() {
 	var q []func()
 	f.page.opts.Run = func(fn func()) { q = append(q, fn) }
@@ -41,7 +38,6 @@ func (f *fixture) queued() *[]func() {
 	return &q
 }
 
-// drain 按先后执行队列里的活，执行中又排进来的也接着执行，直到空。
 func (f *fixture) drain(q *[]func()) {
 	for len(*q) > 0 {
 		fn := (*q)[0]
@@ -51,7 +47,6 @@ func (f *fixture) drain(q *[]func()) {
 	f.tt.Frame()
 }
 
-// take 取出队列里最早的一个活（不执行）。
 func take(t *testing.T, q *[]func()) func() {
 	t.Helper()
 	if len(*q) == 0 {
@@ -67,7 +62,6 @@ var twoServers = []coreapi.McpServer{
 	{Name: "beta", Scope: "user", Type: "http", URL: "https://beta.invalid/mcp"},
 }
 
-// 先点开自动拉工具的 alpha、未返回时切到不自动拉工具的 project 服务器：页面不卡加载中，alpha 晚到的工具也不写入。
 func TestLateToolsDroppedWhenOpeningProjectServer(t *testing.T) {
 	servers := []coreapi.McpServer{
 		{Name: "alpha", Scope: "user", Type: "http", URL: "https://alpha.invalid/mcp"},
@@ -102,7 +96,6 @@ func TestLateToolsDroppedWhenOpeningProjectServer(t *testing.T) {
 	}
 }
 
-// shown：界面上有这段字，或有个输入框里是它。
 func shown(f *fixture, text string) bool {
 	f.tt.Frame()
 	if f.tt.HasText(text) {
@@ -111,7 +104,6 @@ func shown(f *fixture, text string) bool {
 	return slices.ContainsFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Value == text })
 }
 
-// 各配置页整页重读：打开、还没返回结果时返回再打开，后一次先回来，前一次晚到的结果不盖掉它。
 func TestLateReloadOfAPageIsDropped(t *testing.T) {
 	for _, c := range []struct {
 		name, harness, method string
@@ -183,7 +175,6 @@ func TestLateReloadOfAPageIsDropped(t *testing.T) {
 	}
 }
 
-// 保存还没回来时放弃更改离开、再打开同一份文件：晚到的保存结果不写进新打开的页面（不会凭空出现未保存的更改）。
 func TestSaveAfterLeavingDocumentIsNotApplied(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/CLAUDE.md", "原文")
@@ -209,7 +200,6 @@ func TestSaveAfterLeavingDocumentIsNotApplied(t *testing.T) {
 	}
 }
 
-// 钩子页还在读清单时新建了一个钩子：新建先回来，较早发起的读取晚到，不把新建的盖掉。
 func TestLateHooksReadAfterAddIsDropped(t *testing.T) {
 	a := &fakeAgy{}
 	f := newAgyFixture(t, a)
@@ -228,7 +218,6 @@ func TestLateHooksReadAfterAddIsDropped(t *testing.T) {
 	f.see("notify")
 }
 
-// 异步保存或删除期间用户已离开原详情页：晚到的结果不应再退掉用户当前所在的页面。
 func TestLateBack(t *testing.T) {
 	t.Run("saveAgent", func(t *testing.T) {
 		f := newFixture(t, Options{})
@@ -338,7 +327,6 @@ func TestLateBack(t *testing.T) {
 	})
 }
 
-// 闲置超时修改保存期间下拉应置灰防重，保存返回后恢复可用。
 func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
 	f := newMemFixture(t, Options{})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
@@ -363,7 +351,6 @@ func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
 	}
 }
 
-// Skills 开关与删除在后台执行期间应置灰防重，完成后恢复可用。
 func TestSkillsDisabledWhileWorking(t *testing.T) {
 	f := newMemFixture(t, Options{})
 	enabled := true

@@ -51,13 +51,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-// 页面骨架：iOS 风格的居中紧凑顶栏，宽屏时内容限在居中的最大宽度内；顶栏使用标准渐变色带，
-// 栏内玻璃按钮与页面上弹出的对话框、菜单直接采样页面背景（[rememberPageBackdrop]）。窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度。
-
-/** 页面内容排版要用的东西：留白（已含顶栏、导航栏和宽屏两侧）。 */
 @Stable class MiuixPageContentScope(val contentPadding: PaddingValues)
 
-/** 页面列表都要的滚动修饰：滚到头的触感、越界回弹。 */
 fun Modifier.miuixPageScroll(): Modifier =
     this.scrollEndHaptic().overScrollVertical().fillMaxHeight()
 
@@ -90,7 +85,6 @@ fun MiuixPageScaffold(
             extraKey = { windowFocused to blurExtraKey() },
         )
     val imePadding = if (windowFocused) Modifier.imePadding() else Modifier
-    // 键盘弹出时页面已经让到键盘上面，导航栏在键盘后面，底部不再留导航栏的高度
     val imeShown = windowFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (imeShown) 0.dp else navBottom
@@ -149,7 +143,6 @@ fun MiuixPageScaffold(
     }
 }
 
-/** 在底层被遮挡停绘时仅对软键盘覆盖的底部条带补铺底色，避免悬浮/分屏或透明键盘露出裸窗口底而增加日常整屏重绘。 */
 @Composable
 private fun Modifier.imeInsetBackground(enabled: Boolean): Modifier {
     if (!enabled) return this
@@ -189,7 +182,6 @@ fun MiuixPage(
     dialogs: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    // 玻璃顶栏照列表实际的位置显出
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     MiuixPageScaffold(
         title = title,
@@ -226,7 +218,6 @@ fun MiuixPage(
     }
 }
 
-/** 列表停在最顶时若顶部插入新项导致首可见项仍锚定在原第 0 项，自动滚回顶部把新项露出来。 */
 @Composable
 private fun KeepTopOnPrepend(listState: LazyListState) {
     LaunchedEffect(listState) {
@@ -270,7 +261,6 @@ private fun LazyListState.readTopAnchor(): TopAnchor? {
 
 private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 
-/** 页面骨架底栏：底栏有内容高度时同帧铺上渐变色带并留出底部导航栏高度；无内容时收起为 0 高度，不留空带。 */
 @Composable
 private fun MiuixPageBottomBar(
     pageBackdrop: Backdrop?,
@@ -311,7 +301,6 @@ private fun MiuixPageBottomBar(
     }
 }
 
-/** 页面骨架的顶栏（[PageTopBar]）：居中紧凑玻璃顶栏，带返回钮。 */
 @Composable
 private fun MiuixPageTopBar(
     title: String,

@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// reloadRecord 是测试用的会话记录：真文件（核心看它变没变），读历史读出的内容另由 h.history 给。
 func reloadRecord(t *testing.T, h *harness) string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "s1.jsonl")
@@ -28,7 +27,6 @@ func reloadRecord(t *testing.T, h *harness) string {
 	return file
 }
 
-// growRecord 扮终端里又答了一轮：记录变长，读历史读出两轮。
 func growRecord(t *testing.T, h *harness, file string) {
 	t.Helper()
 	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
@@ -55,8 +53,6 @@ func growRecord(t *testing.T, h *harness, file string) {
 	h.mu.Unlock()
 }
 
-// 在 Zeta 里答完一轮，终端 --resume 接走，终端里又答一轮，再在 Zeta 里接管：解开时重读历史，终端那一轮显示出来，
-// 更早历史的位置跟着换。之后发消息照常 --resume 接着。
 func TestHandoffShowsTurnsFromTerminal(t *testing.T) {
 	h := newHarness(t)
 	file := reloadRecord(t, h)
@@ -86,7 +82,6 @@ func TestHandoffShowsTurnsFromTerminal(t *testing.T) {
 	}
 }
 
-// 锁着期间记录没变：解开时不重读，列表原样（连「转到终端」那句）。
 func TestHandoffKeepsItemsWhenRecordUnchanged(t *testing.T) {
 	h := newHarness(t)
 	reloadRecord(t, h)
@@ -99,7 +94,7 @@ func TestHandoffKeepsItemsWhenRecordUnchanged(t *testing.T) {
 	h.feed(c, l, resultOK)
 	l.emit(host.Exit{Reason: host.ReasonReleased})
 	waitFor(t, "终端接走后锁上", func() bool { return h.state(1, "blocked") == true })
-	h.settle(c) // 锁上和「已转到终端」的提示分两次推送，先把攒着的推完再记下原样
+	h.settle(c)
 	before := h.texts(1)
 
 	h.call(1, "conv.handoff", map[string]any{"conv": "a"})
@@ -112,7 +107,6 @@ func TestHandoffKeepsItemsWhenRecordUnchanged(t *testing.T) {
 	}
 }
 
-// 打开时被终端占着，那边答完一轮自己退出：核心自动解开时同样重读，终端那一轮显示出来。
 func TestOccupantExitShowsTurnsFromTerminal(t *testing.T) {
 	old := occupantPoll
 	occupantPoll = 10 * time.Millisecond
@@ -149,9 +143,6 @@ func TestOccupantExitShowsTurnsFromTerminal(t *testing.T) {
 	}
 }
 
-// 答完一轮后进程闲着收掉了，终端 --resume 接走（Zeta 不知道），在 Zeta 里发「hi」：起进程才发现被占着（held_elsewhere），
-// 锁上、「hi」放回输入框。发「hi」时推过 conv.turn started，这一轮没开成也要推 finished：中枢照 started、finished 记着在不在
-// 回答（chat.Conversation.Busy），只看到 started 时一直当它在忙，接管解开后聊天页一直出「已等待 N 秒」。
 func TestHeldElsewhereOnSendFinishesTurn(t *testing.T) {
 	h := newHarness(t)
 	file := reloadRecord(t, h)
@@ -181,7 +172,6 @@ func TestHeldElsewhereOnSendFinishesTurn(t *testing.T) {
 	}
 }
 
-// lastTurnPhase 是客户端收到的最后一条 conv.turn 的 phase，没收到过时为空。
 func (h *harness) lastTurnPhase(client int) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

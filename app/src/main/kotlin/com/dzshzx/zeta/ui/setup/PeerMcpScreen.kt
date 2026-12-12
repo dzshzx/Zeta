@@ -37,7 +37,6 @@ private sealed interface PeerUninstallTarget {
     data class One(val harness: String) : PeerUninstallTarget
 }
 
-/** 主机级「跨对话互通（zeta-peers）」管理页：查看这台设备上 `zeta-peers` 可执行入口与三家工具的用户级 MCP 安装状态， 支持一键安装/更新与按工具单独启停。 */
 @Composable
 internal fun PeerMcpScreen(backend: String, onBack: () -> Unit) {
     val client = rememberConfigClient(backend)

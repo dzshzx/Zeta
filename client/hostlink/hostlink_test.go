@@ -20,7 +20,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 )
 
-// box 是测试里的一台设备：sshtest 的服务器，命令在临时家目录里真跑 bash。
 type box struct {
 	server *sshtest.Server
 	links  *sshlink.Links
@@ -38,7 +37,6 @@ func newBox(t *testing.T) *box {
 	return &box{server: server, links: links, host: h, shell: NewDirectShell(links, h, testName, "")}
 }
 
-// file 在设备的家目录里写一个文件，mode 是权限。
 func (b *box) file(t *testing.T, rel, text string, mode os.FileMode) string {
 	t.Helper()
 	path := filepath.Join(b.server.Home, rel)
@@ -89,7 +87,6 @@ func TestPosixZone(t *testing.T) {
 func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	b := newBox(t)
 	program := testHelper(t)
-	// 两份旧版本：装完留最近装的 KeptVersions 份（连新装的），删掉装得最早的
 	oldest := b.file(t, ".cache/"+testName+"/bin/zeta-helper-0123456789abcdef", "oldest", 0o755)
 	older := b.file(t, ".cache/"+testName+"/bin/zeta-helper-fedcba9876543210", "older", 0o755)
 	for path, age := range map[string]time.Duration{oldest: 2 * time.Hour, older: time.Hour} {
@@ -102,7 +99,6 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	if r, err := program.Ensure(b.shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure: %v %+v", err, r)
 	}
-	// 装上的是能跑的那一份
 	if r, err := b.shell.Run(program.Command(testName, "ls", b.server.Home), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
 		!strings.Contains(r.Stdout, `"zeta_ls"`) {
 		t.Fatalf("ls: %v %+v", err, r)
@@ -124,7 +120,6 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	if link, _ := os.Readlink(filepath.Join(b.server.Home, ".cache/"+testName+"/bin/zeta-helper")); link != "zeta-helper-"+program.Version {
 		t.Errorf("link %q", link)
 	}
-	// 装好了就不再传程序：把装好的那份的修改时间拨回一小时前，重装的话会变成现在
 	before := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if err := os.Chtimes(installed, before, before); err != nil {
 		t.Fatal(err)
@@ -137,7 +132,6 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	}
 }
 
-// counting 包着设备的 Transport，数经标准输入传过去多少字节（这一头传程序的量）。
 type counting struct {
 	Transport
 	sent atomic.Int64
@@ -148,7 +142,6 @@ func (c *counting) Run(command string, stdin []byte, timeout time.Duration, plai
 	return c.Transport.Run(command, stdin, timeout, plain)
 }
 
-// downloads 起一个下载站：/<架构> 上是 content(架构)（nil 是 404），返回地址和被请求的次数。
 func downloads(t *testing.T, content func(arch string) []byte) (func(arch string) string, *atomic.Int32) {
 	t.Helper()
 	var hits atomic.Int32
@@ -165,7 +158,6 @@ func downloads(t *testing.T, content func(arch string) []byte) (func(arch string
 	return func(arch string) string { return site.URL + "/" + arch }, &hits
 }
 
-// installedOnly 核对设备上装好了 program、能跑，bin 目录里只有它和链接（临时文件不留）。
 func (b *box) installedOnly(t *testing.T, program *Program) {
 	t.Helper()
 	if r, err := b.shell.Run(program.Command(testName, "ls", b.server.Home), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
@@ -185,7 +177,6 @@ func (b *box) installedOnly(t *testing.T, program *Program) {
 	}
 }
 
-// 有下载地址时主机自己下载装上，这一头一个字节的程序都不传（手机在蜂窝网络上传十几 MB 要几分钟）。
 func TestEnsureDownloadsOnTheHost(t *testing.T) {
 	b := newBox(t)
 	link := &counting{Transport: b.shell.Transport}
@@ -206,7 +197,6 @@ func TestEnsureDownloadsOnTheHost(t *testing.T) {
 	}
 }
 
-// 主机下不成（下载站没有这个文件、给的不是这一份、连不上）时改由这一头传，装上的是这一头带着的那一份。
 func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 	unreachable := func(string) string { return "http://127.0.0.1:1/zeta-helper.gz" }
 	smallBins := map[string][]byte{"arm64": installBinary, "amd64": installBinary}
@@ -257,7 +247,6 @@ func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 	}
 }
 
-// 同一台上几处同时要装（会话列表、对话各一条连接同时连上）只装一次，后到的等它装完直接用：各装各的会把同一份程序在同一条上行上传几遍。
 func TestConcurrentEnsureInstallsOnce(t *testing.T) {
 	b := newBox(t)
 	link := &counting{Transport: b.shell.Transport}
@@ -280,7 +269,6 @@ func TestConcurrentEnsureInstallsOnce(t *testing.T) {
 
 func TestOpenServeErrorsAreExplained(t *testing.T) {
 	b := newBox(t)
-	// 没有这台的 CPU 能用的版本
 	odd := NewProgram("odd-helper", map[string][]byte{"arm64": []byte("x")})
 	if _, err := OpenServe(b.shell, odd); err == nil || !strings.Contains(err.Error(), "没有这台机器") {
 		t.Errorf("arch: %v", err)
@@ -301,7 +289,6 @@ func TestProgramVersion(t *testing.T) {
 	}
 }
 
-// events 收 Serve 的回调，给测试按顺序等。
 type events struct {
 	mu       sync.Mutex
 	updates  []SessionsUpdate
@@ -325,7 +312,6 @@ func (e *events) problem(why string) {
 	e.changed <- struct{}{}
 }
 
-// waitFor 等 cond 成立，最多 20 秒（serve 合并变化要等 2 秒）。
 func (e *events) waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.After(20 * time.Second)
@@ -370,7 +356,7 @@ func TestServeReconnectsAfterTheLinkDrops(t *testing.T) {
 	count := len(ev.problems)
 	ev.mu.Unlock()
 	b.server.DropAll()
-	<-s.loopDone // 回调都在这个 goroutine 上，它退出以后不会再有
+	<-s.loopDone
 	ev.mu.Lock()
 	defer ev.mu.Unlock()
 	if len(ev.problems) != count {
@@ -394,7 +380,7 @@ func TestServeStopsWhenItNeverConnected(t *testing.T) {
 		Backoff: func(int) time.Duration { return time.Millisecond },
 	})
 	ev.waitFor(t, "the problem", func() bool { return len(ev.problems) == 1 })
-	<-s.loopDone // 停了：不会再连
+	<-s.loopDone
 	if opens != 1 || !strings.HasPrefix(ev.problems[0], "连不上 ") {
 		t.Errorf("opens %d, problems %q", opens, ev.problems)
 	}
@@ -458,7 +444,6 @@ func TestServeRetriesOnceWhenKickedDuringInitialConnect(t *testing.T) {
 
 func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	b := newBox(t)
-	// 假的 serve：打招呼，把收到的请求记进文件
 	ev := newEvents()
 	s := StartServe(ServeOptions{
 		Open: func(context.Context) (*sshlink.Process, error) {
@@ -475,7 +460,6 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	for {
 		data, _ := os.ReadFile(requests)
 		if strings.Count(string(data), `"method":"ping"`) >= 2 {
-			// 先报 core.client（没给设备名和语言也报，核心靠它知道这条连接是新客户端），再订阅
 			if !strings.HasPrefix(string(data), `{"device":"","id":1,"method":"core.client","protocol":2}`+"\n"+`{"id":2,"method":"sessions.watch"}`+"\n") {
 				t.Errorf("requests %s", data)
 			}
@@ -534,7 +518,6 @@ func TestParseActivity(t *testing.T) {
 	}
 }
 
-// live 为假才算已结束；没给（比客户端旧的核心）和为真都当还在运行。
 func TestSessionsDecodeLive(t *testing.T) {
 	t.Parallel()
 	u, err := ParseSessions([]byte(`{"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","live":true},{"id":"c","file":"/h","live":false}]}`), "r-1")
@@ -554,7 +537,6 @@ func TestSessionsDecodeHarness(t *testing.T) {
 	}
 }
 
-// 到点没跑完时那边的命令也结束，不留在设备上。
 func TestShellRunLimitsTheRemoteCommand(t *testing.T) {
 	b := newBox(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")

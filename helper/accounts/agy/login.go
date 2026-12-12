@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 登录错误代号（与 coreapi.CodeLoginIncomplete / CodeNoLogin 一致）。
 const (
 	CodeLoginIncomplete = clilogin.CodeIncomplete
 	CodeNoLogin         = clilogin.CodeNoLogin

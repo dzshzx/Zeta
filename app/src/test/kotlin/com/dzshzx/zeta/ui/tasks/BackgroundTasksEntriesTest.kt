@@ -22,7 +22,6 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
 
-/** 后台任务页里执行树入口出现在哪、行标题怎么写：单对话页不再列（聊天抽屉里已有），汇总页行标题不与组标题撞词。 */
 class BackgroundTasksEntriesTest : ComposeUiTest() {
     private val tree =
         ChatAgentTree(
@@ -87,7 +86,6 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
         compose.onAllNodesWithText("共 2 个节点").assertCountEquals(0)
     }
 
-    /** 工作流在汇总页单独一组，点了进它的页面；它在任务列表里的那一条不再重复列。 */
     @Test
     fun workflowHasItsOwnEntryInsteadOfATaskRow() {
         show(workflows = listOf(CrewSamples.finished)) { AllConversations }
@@ -103,7 +101,6 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
         show { AllConversations }
         compose.onAllNodesWithText(Strings.tasksAgentTreeTitle()).assertCountEquals(1)
         compose.onNodeWithText("共 2 个节点").assertExists()
-        // 行标题是对话名（当前对话带标记）；组标题之外不再出现「多代理执行树」
         compose.onAllNodesWithText(Strings.tasksCurrentConversation("修登录页")).assertCountEquals(2)
     }
 }

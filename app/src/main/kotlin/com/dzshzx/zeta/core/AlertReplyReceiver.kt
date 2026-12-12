@@ -21,7 +21,6 @@ class AlertReplyReceiver : BroadcastReceiver() {
         val key = intent.getStringExtra(EXTRA_KEY) ?: return
         val requestId = intent.getStringExtra(EXTRA_REQUEST) ?: return
         val index = intent.getIntExtra(EXTRA_INDEX, -1)
-        // 锁屏快捷回复发出后给异步回传留出短暂唤醒窗口，防止设备在写入中枢前立刻休眠
         runCatching {
             context.applicationContext
                 .getSystemService(PowerManager::class.java)

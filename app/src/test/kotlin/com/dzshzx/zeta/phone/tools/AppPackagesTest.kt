@@ -12,14 +12,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** app_control 的 install、uninstall、clear_data：经假的 root shell 走一遍，核对发了哪些命令、怎么报结果。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AppPackagesTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    /** 按命令开头答话的假 shell，记下收到的命令。 */
     private class FakeShell(private val answers: List<Pair<String, CommandResult>>) : Shell {
         val commands = ArrayList<String>()
 
@@ -37,7 +35,6 @@ class AppPackagesTest {
 
     @Test
     fun uninstallChecksAndVerifies() {
-        // 先装着，卸完重新读取就没了
         var listed = 0
         val sh =
             object : Shell {
@@ -96,7 +93,6 @@ class AppPackagesTest {
         assertTrue(
             failure { AppPackages.install(app, FakeShell(emptyList()), "a.apk") }.contains("绝对路径"),
         )
-        // 没有 Linux 环境时，Linux 里的路径无从换算
         assertTrue(
             failure { AppPackages.install(app, FakeShell(emptyList()), "/home/zeta/a.apk") }
                 .contains("还没有 Linux 环境"),
@@ -104,7 +100,6 @@ class AppPackagesTest {
         val missing = FakeShell(listOf("[ -e" to CommandResult(4, "", "")))
         val text = failure { AppPackages.install(app, missing, "/sdcard/Download/a.apk") }
         assertTrue(text, text.startsWith("手机上没有这个文件：/sdcard/Download/a.apk"))
-        // 抄过来的不是 APK（这里是空文件）：不交给 pm
         val notApk = FakeShell(emptyList())
         val bad = failure { AppPackages.install(app, notApk, "/sdcard/a.apk") }
         assertTrue(bad, bad.contains("不是能装的 APK"))

@@ -74,7 +74,6 @@ class SquircleShape(
     }
 }
 
-/** 物理左右方向固定的超椭圆形状（不随 RTL 翻转），供侧栏抽屉等按屏幕绝对边裁切的场景使用。 */
 @Immutable
 class AbsoluteSquircleShape(
     private val topLeft: Dp,
@@ -156,7 +155,6 @@ fun Modifier.zetaSquircleSurface(
         clip(shape).background(color, shape)
     }
 
-/** 四角独立的连续曲率表面填充：与单半径版本一致，关闭 `LocalSquircleEnabled` 时走纯 CPU [SquircleShape]。 */
 @Composable
 fun Modifier.zetaSquircleSurface(
     color: Color,
@@ -181,7 +179,6 @@ fun Modifier.zetaSquircleSurface(
         clip(shape).background(color, shape)
     }
 
-/** 连续曲率裁切：关闭 `LocalSquircleEnabled` 时回退纯 CPU [SquircleShape]。 */
 @Composable
 fun Modifier.zetaSquircleClip(cornerRadius: Dp): Modifier =
     if (LocalSquircleEnabled.current) {
@@ -190,7 +187,6 @@ fun Modifier.zetaSquircleClip(cornerRadius: Dp): Modifier =
         clip(remember(cornerRadius) { SquircleShape(cornerRadius) })
     }
 
-/** 连续曲率描边：关闭 `LocalSquircleEnabled` 时回退纯 CPU [SquircleShape]。 */
 @Composable
 fun Modifier.zetaSquircleBorder(width: Dp, color: Color, cornerRadius: Dp): Modifier =
     if (LocalSquircleEnabled.current) {
@@ -199,7 +195,6 @@ fun Modifier.zetaSquircleBorder(width: Dp, color: Color, cornerRadius: Dp): Modi
         border(width, color, remember(cornerRadius) { SquircleShape(cornerRadius) })
     }
 
-/** 在 [DrawScope] 内按连续曲率绘制超椭圆圆角矩形。 */
 fun DrawScope.drawSquircleRect(
     color: Color,
     topLeft: Offset = Offset.Zero,
@@ -218,12 +213,6 @@ fun DrawScope.drawSquircleRect(
     }
 }
 
-/**
- * 与 Miuix `GlassShape(smoothing = 1f)`（`MaterialAgsl.supercircleSdf`，延伸系数 `1.528665`） 轮廓精确贴合的 G2
- * 连续圆角形状：半径不超 `minHalf / 1.528665` 时每角用严格凸的三段三次贝塞尔曲线绘制（`r = 32dp` 时最大偏差 `< 0.04dp`）；超过该阈值至
- * `minHalf`（如 `50dp` 高按钮上的 `20dp` 圆角）时在三段 G2 曲线与三段 90° 圆弧间线性过渡，既保持中点切线连续，又让 45° 对角内缩深度随 `r`
- * 严格单调同心变化，避免被半高截停冻结在 `minHalf / 1.528665`。供液态玻璃的外描边、无着色器回退、内容裁切与玻璃面板内按钮/卡片共用。
- */
 @Immutable
 class ContinuousRoundedShape(
     topStart: CornerSize,
@@ -290,14 +279,11 @@ private const val BezierJoinY = 0.418666f
 private const val BezierMidX = 0.096162f
 private const val BezierMidY = 0.260358f
 
-// 90° 标准圆弧等分为三段 30° 三次贝塞尔曲线的单位半径归一化坐标（基准与 G2 三段一致：起点 (1,0)，终点 (0,1)）。
-// k = (4/3) * tan(pi / 24) ≈ 0.17553469
 private const val ArcSeg1C1X = 0.8244653f
 private const val ArcSeg1C2X = 0.6520175f
 private const val ArcSeg1C2Y = 0.04620755f
 private const val ArcJoinHigh = 0.5f
 private const val ArcJoinLow = 0.1339746f
-// 纯 G2 曲线在接点 P1 处的段 2 出向手柄长度与段 1 入向手柄长度之比（圆弧为 1.0）。
 private const val G2JoinHandleRatio = 1.1f
 
 private fun Path.addContinuousRoundedRect(
@@ -381,7 +367,6 @@ private fun continuousCornerTile(r: Float, minHalf: Float): Float =
 private fun continuousCornerBlend(r: Float, maxPureR: Float, minHalf: Float): Float =
     if (r <= maxPureR) 0f else ((r - maxPureR) / (minHalf - maxPureR)).coerceIn(0f, 1f)
 
-/** 从入边切点（距角顶 `tile * in`）沿三段连续曲线画到出边切点（距角顶 `tile * out`）。 */
 private fun Path.addContinuousCorner(
     vx: Float,
     vy: Float,
@@ -411,7 +396,6 @@ private fun Path.addContinuousCorner(
     }
 }
 
-/** `r <= minHalf / ContinuousExtent` 时的纯 G2 连续圆角快路径，免去与圆弧插值。 */
 private fun Path.addPureG2Corner(
     vx: Float,
     vy: Float,
@@ -454,9 +438,6 @@ private fun Path.addPureG2Corner(
     )
 }
 
-/**
- * `u > 0` 时在纯 G2 连续圆角与 90° 三段圆弧间按 `u` 在等长 `tile = minHalf` 上过渡，并令中段起止手柄沿接点切线共线伸展，保证全程严格 G1 切线连续与凸性。
- */
 private fun Path.addBlendedCorner(
     vx: Float,
     vy: Float,
@@ -502,10 +483,6 @@ private fun Path.addBlendedCorner(
     )
 }
 
-/**
- * 全应用统一的语义圆角档位（4dp 步进 + 唯一 `Compact` 6dp 微调档），配合同心嵌套法则使用： 内层圆角 = 外层圆角 − 内边距（例如 `Sheet(32) - 12 =
- * Surface(20)`、`Card(16) - 4 = Nested(12)`）。
- */
 object ZetaCorner {
     val Micro = 4.dp
     val Compact = 6.dp

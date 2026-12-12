@@ -15,16 +15,8 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// UpgradeFixture 是上一个正式版（v0.7.35）的测试版在手机上存下的数据，照手机上的目录摆：files/hub 下是中枢的设置
-// （zeta.json：设备清单、设置、常用指令）和草稿（zeta_drafts.json、drafts/<图片号>），home/.config/zeta-dev/pinned 是核心的置顶，
-// shared_prefs/zeta.xml 是 Android 自己的设置。中枢那几份是用 v0.7.35 的 hub/settings 代码按它的存法写出来的（在那个 tag 的
-// worktree 里调 Settings 的 SetHosts、SetLocalName、SetPrompts、Drafts.Save 等），设置都取和默认不同的值；
-// 设备清单里那台经 Debian 连（直连的没有主机指纹，读的时候当坏条目跳过，旧版也是）。置顶和 zeta.xml 照 v0.7.35 的读法
-// （helper 的 readMarks、Settings.kt）手写。核心（helper）和 Robolectric（UpgradeFixtureTest）也读它。
-// 发了新的正式版、存法变了时，在新 tag 的 worktree 里照样写一份新的样例放在旁边（目录名带版本），旧的留着。
 const UpgradeFixture = "testdata/upgrade-v0.7.35"
 
-// copyFixture 把样例拷到临时目录：读设置时可能改写文件，样例本身不动。
 func copyFixture(t *testing.T) string {
 	t.Helper()
 	dst := t.TempDir()
@@ -49,7 +41,6 @@ func copyFixture(t *testing.T) string {
 	return dst
 }
 
-// 从 v0.7.35 升上来：设备清单、设置、常用指令、草稿（连图片）都按现在的代码读得出来。
 func TestReadsDataFromPreviousRelease(t *testing.T) {
 	hub := filepath.Join(copyFixture(t), "files", "hub")
 	s, err := settings.Load(hub)
@@ -58,7 +49,6 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	}
 	dark, darkSet := s.Dark()
 	local := claudecfg.DeviceSettings(s.Store(), settings.Local)
-	// 设置都和默认不同，读出来是默认值就是没读到
 	for _, c := range []struct {
 		what      string
 		got, want any
@@ -95,7 +85,6 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	checkDrafts(t, hub)
 }
 
-// 旧版 zeta.json 中的 busySendMode（""、"queue"、"steer"、"after_turn"、未知值）升级后按 3 档规则迁入。
 func TestUpgradeMigratesBusySendMode(t *testing.T) {
 	for _, tc := range []struct {
 		stored string
@@ -138,7 +127,6 @@ func TestUpgradeMigratesBusySendMode(t *testing.T) {
 	}
 }
 
-// checkDrafts：新对话的草稿和会话里带图的草稿都在，图片读得出来。
 func checkDrafts(t *testing.T, hub string) {
 	t.Helper()
 	d, err := settings.OpenDrafts(hub)

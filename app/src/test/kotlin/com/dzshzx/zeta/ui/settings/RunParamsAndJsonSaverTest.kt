@@ -23,7 +23,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 单元测试：验证后台运行参数联动规则（[RunParams]）与通用 `jsonSaver` / 时间序列化器往返。 */
 class RunParamsAndJsonSaverTest {
     private val saverScope = SaverScope { true }
 
@@ -43,10 +42,8 @@ class RunParamsAndJsonSaverTest {
                 mode = "bypassPermissions",
                 allowAll = false,
             )
-        // 同工具切换为无操作，保留原模型与权限模式
         assertSame(claudeBypass, claudeBypass.withHarness(Harnesses.CLAUDE))
 
-        // Claude bypassPermissions 切到 Antigravity：清空模型、拆成 auto + allowAll=true
         val toAgy = claudeBypass.withHarness(Harnesses.AGY)
         assertEquals(Harnesses.AGY, toAgy.harness)
         assertEquals("/workspace", toAgy.cwd)
@@ -54,14 +51,12 @@ class RunParamsAndJsonSaverTest {
         assertEquals("auto", toAgy.mode)
         assertTrue(toAgy.allowAll)
 
-        // Antigravity allowAll=true 切回 Claude：清空模型、保留 auto 并清掉 allowAll
         val backToClaude = toAgy.copy(model = "gemini-pro").withHarness(Harnesses.CLAUDE)
         assertEquals(Harnesses.CLAUDE, backToClaude.harness)
         assertNull(backToClaude.model)
         assertEquals("auto", backToClaude.mode)
         assertFalse(backToClaude.allowAll)
 
-        // 双方共有的 acceptEdits 模式直接保留
         val claudeEdits =
             RunParams(
                 harness = Harnesses.CLAUDE,

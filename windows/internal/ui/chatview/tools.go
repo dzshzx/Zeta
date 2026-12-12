@@ -10,17 +10,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// toolLook 是一次工具调用在列表里的样子：图标和一行标题。展开后的详情另算（ToolDetail）。
 type toolLook struct {
 	icon  *ui.SVG
 	title string
 }
 
-// maxResultRunes：展开后结果最多显示这么多字，再多的截掉。
 const maxResultRunes = 3000
 
-// lookOf 是一步工具调用的样子，照核心随步骤下发的（docs/core.md「工具调用的样子」）：标题有种类码时按界面语言 locale 出字，
-// 图标类别换成桌面版的图标。
 func lookOf(s items.Step, locale string) toolLook {
 	title := s.TitleSaid(locale)
 	if title == "" {
@@ -29,7 +25,6 @@ func lookOf(s items.Step, locale string) toolLook {
 	return toolLook{toolIcon(s.Icon), title}
 }
 
-// toolIcon 是图标类别 kind 在桌面版的图标；认不出的是扳手。
 func toolIcon(kind string) *ui.SVG {
 	if icon, ok := toolIcons[transcript.ToolIcon(kind)]; ok {
 		return icon
@@ -48,7 +43,6 @@ func ToolDetail(name string, input map[string]any, locale string) string {
 	return transcript.PresentToolMap(name, input, locale).Detail
 }
 
-// toolIcons 把核心的图标类别对应到桌面版的图标。
 var toolIcons = map[transcript.ToolIcon]*ui.SVG{
 	transcript.IconTerminal:  iconTerminal,
 	transcript.IconFile:      iconFile,
@@ -76,7 +70,6 @@ var toolIcons = map[transcript.ToolIcon]*ui.SVG{
 	transcript.IconWrench:    iconWrench,
 }
 
-// stepDetail 是一步工具调用展开后的文字：参数说明，空一行接结果（太长的截掉）。
 func stepDetail(detail, result string) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(detail))
@@ -92,7 +85,6 @@ func stepDetail(detail, result string) string {
 	return b.String()
 }
 
-// baseName 是路径的最后一段（结尾的 / 不算）。
 func baseName(path string) string {
 	path = strings.TrimRight(path, "/")
 	return path[strings.LastIndexByte(path, '/')+1:]

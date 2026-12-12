@@ -43,7 +43,6 @@ func TestParsePrepaid(t *testing.T) {
 	}
 }
 
-// setOrg 给在用的登录写上所属组织（~/.claude.json 的 oauthAccount.organizationUuid），expiresAtMillis 非零时写上令牌过期时刻（毫秒）。
 func (h *testHost) setOrg(org string, expiresAtMillis int64) {
 	h.t.Helper()
 	var config map[string]any
@@ -65,7 +64,6 @@ func (h *testHost) setOrg(org string, expiresAtMillis int64) {
 	h.write(credentialsFile, creds)
 }
 
-// prepaidServer 起一个假的 Anthropic 接口，核对路径与令牌后答 prepaidAnswer；返回收到的请求数。
 func prepaidServer(t *testing.T, org, token string) *atomic.Int32 {
 	t.Helper()
 	var hits atomic.Int32
@@ -85,7 +83,6 @@ func prepaidServer(t *testing.T, org, token string) *atomic.Int32 {
 	return &hits
 }
 
-// get_usage 不带预付余额：另问到的余额并进已存的额度，之后的 get_usage 应答与 rate_limit_event 都不把它冲掉。
 func TestRefreshPrepaidKeepsBalanceAcrossUsageAndEvents(t *testing.T) {
 	h, s := storeHome(t)
 	h.login("uuid-a", "a@example.com", "max")
@@ -130,7 +127,6 @@ func TestRefreshPrepaidKeepsBalanceAcrossUsageAndEvents(t *testing.T) {
 	assertBalance("收 rate_limit_event ")
 }
 
-// 没有所属组织、令牌过期时不问接口（不续期令牌），也不报错。
 func TestPrepaidSkipsWithoutUsableLogin(t *testing.T) {
 	h, s := storeHome(t)
 	h.login("uuid-a", "a@example.com", "max")
@@ -156,7 +152,6 @@ func TestPrepaidSkipsWithoutUsableLogin(t *testing.T) {
 	}
 }
 
-// carryBalance：金额型这次没带余额时沿用上次的；整份没带时跟着这次走；积分型整份沿用；这次带了就用这次的。
 func TestCarryBalance(t *testing.T) {
 	bal, newBal := 2000.0, 1500.0
 	usd := &Extra{Enabled: true, Currency: "USD", BalanceMin: &bal}
@@ -178,7 +173,6 @@ func TestCarryBalance(t *testing.T) {
 	}
 }
 
-// 问余额的时候换了号：问到的是旧号组织的余额，不写进新号的额度，旧号的也不动。
 func TestMergePrepaidSkipsWhenAccountSwitched(t *testing.T) {
 	h, s := storeHome(t)
 	h.login("uuid-a", "a@example.com", "max")

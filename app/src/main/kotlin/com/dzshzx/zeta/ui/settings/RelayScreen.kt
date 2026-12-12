@@ -33,7 +33,6 @@ import com.dzshzx.zeta.ui.components.rememberJsonState
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
-/** 中转编辑页上「获取模型列表」那一摊：拉取中、拉到的列表（弹出来挑）、没成的原因。 */
 private class ModelFetch {
     var fetching by mutableStateOf(false)
         private set
@@ -70,7 +69,6 @@ private class ModelFetch {
     }
 }
 
-/** 编辑页的状态：草稿、保存中、没做成的原因、删除确认框、拉模型列表。 */
 private class RelayEditor(
     val service: AccountService,
     val original: ClaudeRelay?,
@@ -105,7 +103,6 @@ private class RelayEditor(
     val canSave: Boolean
         get() = problem == null && !saving && dirty
 
-    /** 页面底下的红字：草稿哪里不对（动过以后才说），或保存、删除没成的原因。 */
     val notice: String?
         get() = failure ?: problem?.takeIf { dirty }
 
@@ -118,7 +115,6 @@ private class RelayEditor(
     fun save(onDone: () -> Unit) {
         if (!canSave) return
         saving = true
-        // 密钥框禁用时不带密钥：核心那边改不了它，带了反而被拒
         service.saveRelay(if (keyEditable) draft else draft.copy(key = ""), create) { why ->
             saving = false
             if (why == null) onDone() else failure = Strings.relaySaveFailed(why)
@@ -134,10 +130,6 @@ private class RelayEditor(
     }
 }
 
-/**
- * 添加（[original] 为 null）或修改一个中转：编辑的内容放在草稿（[RelayDraft]）里，点保存才交给那台的核心（accounts.relay_save），
- * 之前账号页的列表不变。默认模型可以手填，也可以用填好的地址、密钥拉一次模型列表挑一个。修改时名字只读，密钥留空表示不改； 中转的密钥不是从文件读的（用户自己放的）时密钥框禁用。
- */
 @Composable
 internal fun RelayScreen(
     service: AccountService,
@@ -184,7 +176,6 @@ internal fun RelayScreen(
     }
 }
 
-/** 编辑页的对话框：挑模型、删除确认。 */
 @Composable
 private fun RelayDialogs(editor: RelayEditor, onBack: () -> Unit) {
     val fetch = editor.fetch
@@ -209,7 +200,6 @@ private fun RelayDialogs(editor: RelayEditor, onBack: () -> Unit) {
     )
 }
 
-/** 地址：要讲工具描述里的中转协议（Anthropic Messages、Gemini API）；描述说地址可以不填的，留空用官方地址。 */
 @Composable
 private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) -> Unit) {
     FieldGroup(
@@ -229,7 +219,6 @@ private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) 
     }
 }
 
-/** 删除：危险样式，点了弹确认框；在用的中转删不了，行下写明先换走。 */
 @Composable
 private fun DeleteGroup(relay: ClaudeRelay, enabled: Boolean, onClick: () -> Unit) {
     PreferenceGroup {
@@ -244,7 +233,6 @@ private fun DeleteGroup(relay: ClaudeRelay, enabled: Boolean, onClick: () -> Uni
     }
 }
 
-/** 名称：添加时能填，修改时只读（中转配置的目标名，改名等于另建一个）。 */
 @Composable
 private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -> Unit) {
     if (!create) {
@@ -265,10 +253,6 @@ private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -
     }
 }
 
-/**
- * 密钥：默认遮着，框末尾的键切换显示。修改时留空表示不改。不是从文件读的密钥 Zeta 改不了：不放输入框（灰着的框和能填的框分不清，占位字又说能留空），
- * 和改不了的名称一样是一行只读的「已设置」，组下说明去哪里改。
- */
 @Composable
 private fun KeyField(
     draft: RelayDraft,
@@ -302,7 +286,6 @@ private fun KeyField(
     }
 }
 
-/** 默认模型：手填，或「获取模型列表」拉到后挑一个。拉的时候用的是草稿里的地址和密钥；密钥留空时核心用这个中转已存的那份（[savedKey]：修改的是已存着密钥的中转）。 */
 @Composable
 private fun ModelGroup(
     service: AccountService,
@@ -341,7 +324,6 @@ private fun ModelGroup(
     }
 }
 
-/** 拉到的模型列表：第一项是「不设」（清空默认模型），其余显示名下面注 id。点一项就选它并关掉。 */
 @Composable
 private fun ModelPicker(
     models: List<RelayModel>?,

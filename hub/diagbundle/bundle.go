@@ -30,7 +30,6 @@ type Device struct {
 // Line 是环境信息的一行：名字和值。
 type Line struct{ Name, Value string }
 
-// timeout 是读一台设备的一样东西最多等多久。
 const timeout = 30 * time.Second
 
 // Bundle 是诊断包（zip）：
@@ -78,7 +77,6 @@ func Bundle(ctx context.Context, header string, devices []Device, env []Line, di
 	return buf.Bytes(), nil
 }
 
-// addDevice 放一台设备的各日志。读不到的记进「读取失败.txt」，不让整个包失败。
 func addDevice(ctx context.Context, add func(name, text string) error, dir string, core *coreapi.Client) error {
 	var failed []string
 	cctx, cancel := context.WithTimeout(ctx, timeout)
@@ -113,7 +111,6 @@ func addDevice(ctx context.Context, add func(name, text string) error, dir strin
 	return nil
 }
 
-// fileSubdir 是日志文件在设备目录下的子目录：调试日志带工具名时按工具分目录（<harness>-debug），无工具名或其他类别直接用 Kind。
 func fileSubdir(f coreapi.DiagFile) string {
 	if f.Kind == coreapi.DiagDebug && f.Harness != "" {
 		if h := safeName(f.Harness); h != "" {
@@ -123,8 +120,6 @@ func fileSubdir(f coreapi.DiagFile) string {
 	return f.Kind
 }
 
-// addLocal 放这台电脑上 Zeta 诊断目录里的文件（运行日志、崩溃记录、安装记录）：运行日志整份（它自己有上限），别的取最后 64 KB；
-// 都打码。没有这个目录时什么也不放。
 func addLocal(add func(name, text string) error, dir string) error {
 	if dir == "" {
 		return nil
@@ -192,7 +187,6 @@ func utf16le(b []byte, start int64) string {
 	return string(utf16.Decode(u))
 }
 
-// uniqueDir 是设备在包里的目录名：设备名去掉路径里不能用的字符，重名的加序号。
 func uniqueDir(used map[string]bool, name string) string {
 	base := safeName(name)
 	if base == "" {
@@ -206,7 +200,6 @@ func uniqueDir(used map[string]bool, name string) string {
 	return dir
 }
 
-// safeName 把 Windows 文件名里不能用的字符换成下划线。
 func safeName(s string) string {
 	return strings.Trim(strings.Map(func(r rune) rune {
 		if r < 0x20 || strings.ContainsRune(`/\:*?"<>|`, r) {

@@ -44,7 +44,6 @@ internal class HubPhoneBridge(
         val bridged: Boolean,
     )
 
-    /** 记录按 `(backend, externalKey)` 在途的外部调用次数，供 `PhoneHost.openBridged` 的 `busy` 回调判定。 */
     private val bridgedInFlight = HashMap<String, AtomicInteger>()
 
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机提供端快照。 */

@@ -39,13 +39,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * [HubPhoneBridge] 协议适配测试：
- * - `phone.call` 命中本地对话 vs 未命中回退 `openBridged`（含真实 `backend` 与 `onBridgeCall` 胶囊驱动）
- * - 找不到对应 [PhoneSession] 时回送 JSON-RPC 错误应答，不静默丢弃请求
- * - `phone.reply_started` / `phone.cancel` / `phone.client_closed` 路由
- * - `phoneConfigFor` 与 `buildSetConfigParams` 携带工具定义和说明
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -409,7 +402,6 @@ class HubPhoneBridgeTest {
                     sendMcpReply = { _, _, _ -> latch.countDown() },
                 )
 
-            // 模拟 applyOnMain 仍在主线程队列中、尚未写入 convById 时就收到 phone.call
             main.post { registered.set(conv) }
             assertTrue(
                 bridge.handleEvent(
@@ -459,13 +451,11 @@ class HubPhoneBridgeTest {
                 ),
             ),
         )
-        // 不推进主线程队列，等工作线程因 mainOpenWaitMs 超时并回送错误
         assertTrue("超时应回送错误应答", replyLatch.await(5, TimeUnit.SECONDS))
         assertEquals(
             -32000,
             (replyRef.get() as JsonObject)["error"]?.jsonObject?.get("code")?.jsonPrimitive?.int,
         )
-        // 超时之后主线程队列才执行，不得泄漏 onBridgeCall(started = true)
         awaitMain(1_000L) { true }
         assertTrue("超时后主线程延迟执行不得触发 onBridgeCall", registry.calls.isEmpty())
     }

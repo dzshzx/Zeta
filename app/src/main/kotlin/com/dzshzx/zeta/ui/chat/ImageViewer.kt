@@ -91,7 +91,6 @@ import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
-/** 顶栏和底栏后面渐变压暗最深处的不透明度。 */
 private const val BarScrimAlpha = 0.7f
 
 /**
@@ -104,20 +103,16 @@ private const val BarScrimAlpha = 0.7f
 fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     val pager = rememberPagerState(initialPage = start) { refs.size }
     val zooms = remember { HashMap<Int, ZoomState>() }
-    // 只在当前这张跨过原大时变：缩放手势每帧改 scale、翻页改 currentPage，都不让整页重组
     val zoomed by remember {
         derivedStateOf { zooms.getOrPut(pager.currentPage) { ZoomState() }.zoomed }
     }
-    // 翻走的那张回到原大
     LaunchedEffect(pager.settledPage) {
         zooms.forEach { (page, state) -> if (page != pager.settledPage) state.reset() }
     }
-    // 各页取到的原始字节（保存、分享用），图显示出来时由那一页交上来
     val originals = remember { mutableStateMapOf<Int, ByteArray>() }
     var chrome by remember { mutableStateOf(true) }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val dismiss by rememberUpdatedState(onDismiss)
-    // 淡出放完再真正关掉
     LaunchedEffect(shown) {
         snapshotFlow { !shown.targetState && shown.isIdle }.first { it }
         dismiss(pager.currentPage)
@@ -169,7 +164,6 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     }
 }
 
-/** 顶栏和底栏：一起淡入淡出。 */
 @Composable
 private fun ViewerBars(
     visible: Boolean,
@@ -199,7 +193,6 @@ private fun ViewerBars(
     }
 }
 
-/** 顶栏：共用的玻璃顶栏（只有返回钮接点按，顶栏后面的图照样能点、能拖），后面是往下渐渐淡掉的暗色渐变，没有一条分明的边。 */
 @Composable
 private fun ViewerTopBar(title: String, onBack: () -> Unit) {
     val backdrop = LocalPageBackdrop.current
@@ -212,7 +205,6 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
     ) {
         PageTopBar(
             title = title,
-            // 返回钮在未滚动的静态看图页上也显出玻璃圆钮底色
             isContentScrolled = true,
             backdrop = backdrop,
             band = SolidColor(Color.Transparent),
@@ -227,13 +219,11 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
     }
 }
 
-/** 底栏：多张时上面是圆点页码，保存到相册、分享两个图标装在一个玻璃胶囊里，后面和顶栏对称，从屏幕底边往上渐渐淡掉。这张图的字节还拿不到时两项都置灰。 */
 @Composable
 private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?) {
     val exporter = rememberPhoneImageExporter()
     val export = remember(ref, bytes) { ImageExport.of(ref, bytes, LocalDateTime.now()) }
     Box(Modifier.fillMaxWidth()) {
-        // 暗色渐变：导航栏以上 [BottomBarBandHeight]，再铺到屏幕底边，和顶栏那条一样高
         Box(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -244,9 +234,7 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
         ) {
             BarExtent(BottomBarBandHeight)
         }
-        // 胶囊的位置由这一段定：导航栏以上 [BottomBarHeight] 再铺到屏幕底边，胶囊立在它的正中，不跟着渐变的高度走
         BarExtent(BottomBarHeight)
-        // 两项装在一个玻璃胶囊里；和顶栏的返回圆钮一套材质和描边，直接采样页面图片背景
         EdgeBarHost {
             GlassActionPillGroup(modifier = Modifier.align(Alignment.Center)) {
                 BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
@@ -267,7 +255,6 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
     }
 }
 
-/** 导航栏以上 [height]、再铺到屏幕底边的一段空白，用来定高度。 */
 @Composable
 private fun BarExtent(height: Dp) {
     Column {
@@ -276,21 +263,15 @@ private fun BarExtent(height: Dp) {
     }
 }
 
-/** 定胶囊位置的那一段在导航栏以上的高度：胶囊立在这一段（含导航栏）的正中。 */
 private val BottomBarHeight = 120.dp
 
-/** 圆点页码的中线在胶囊上边以上多远。 */
 private val DotsAboveBar = 15.dp
 
-/** 底栏胶囊里的一项：只有图标，[label] 念给读屏。 */
 @Composable
 private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     FlatIconButton(icon, label, IconButtonSize.Large, enabled = enabled, onClick = onClick)
 }
 
-/**
- * 全屏里的一页：取到了是能缩放的图，并把它的原始字节交给 [onBytes]；下载/解码中显示加载提示；没取到时是聊天里同样的说明，网络图没开自动加载时点了加载。点一下交给 [onTap]。
- */
 @Composable
 private fun ViewerPage(
     ref: ImageRef,
@@ -325,7 +306,6 @@ private fun ViewerPage(
     }
 }
 
-/** 全屏看图时一张图的缩放倍数和平移。 */
 @Stable
 class ZoomState {
     var scale by mutableFloatStateOf(1f)
@@ -345,17 +325,11 @@ class ZoomState {
         offset = if (zoomed) offset + pan else Offset.Zero
     }
 
-    /** 两指松开：离原大不到 [SnapToFit] 就落回原大。 */
     fun settle() {
         if (scale != 1f && abs(scale - 1f) < SnapToFit) reset()
     }
 }
 
-/**
- * 两指缩放，放在翻页外面、比翻页先拿到触摸（[PointerEventPass.Initial]）：有两根以上手指按着时由这里缩放 [zoom] 给的那张图，
- * 并在整轮双指手势期间消费所有触摸事件（含松手退回单指时的残留移动与最后一指抬起），避免触发翻页或单击。单指操作不进入这里， 留给翻页和放大后的拖动。手指全抬起时
- * [ZoomState.settle]。
- */
 internal suspend fun PointerInputScope.pinchGestures(zoom: () -> ZoomState) = awaitEachGesture {
     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     var pinched = false
@@ -372,21 +346,14 @@ internal suspend fun PointerInputScope.pinchGestures(zoom: () -> ZoomState) = aw
     if (pinched) zoom().settle()
 }
 
-/** 双指缩放的范围：最小缩到原大（铺满屏幕的大小）的一半，最大放大 6 倍。 */
 private const val MinScale = 0.5f
 private const val MaxScale = 6f
 
-/** 松手时离原大不到这么多就落回原大：捏回去时停在 0.98 这样的倍数上，双击、翻页都按没缩放算才顺手。 */
 private const val SnapToFit = 0.05f
 
-/**
- * 全屏看的一张图：双指缩放（可以缩到比原大小，见 [MinScale]），放大后拖动，双击回到原大（已经是原大时放大到 2.5 倍），点一下交给 [onTap]。
- * 没放大时单指拖动不归它，留给外面左右翻页。
- */
 @Composable
 private fun ZoomableImage(bitmap: ImageBitmap, zoom: ZoomState, onTap: () -> Unit) {
     val tap by rememberUpdatedState(onTap)
-    // 两指的缩放由外面的 pinchGestures 做；这里剩放大后一根手指的拖动
     val transform = rememberTransformableState { factor, pan, _ -> zoom.transform(factor, pan) }
     Box(
         modifier =
@@ -409,7 +376,6 @@ private fun ZoomableImage(bitmap: ImageBitmap, zoom: ZoomState, onTap: () -> Uni
             contentScale = ContentScale.Fit,
             modifier =
                 Modifier.fillMaxSize()
-                    // 读屏报现在放大了多少，测试也照它核对
                     .semantics { stateDescription = zoomText(zoom.scale) }
                     .graphicsLayer {
                         scaleX = zoom.scale
@@ -421,7 +387,6 @@ private fun ZoomableImage(bitmap: ImageBitmap, zoom: ZoomState, onTap: () -> Uni
     }
 }
 
-/** 读屏报的缩放：原大，或放大、缩小到几倍（一位小数）。 */
 fun zoomText(scale: Float): String =
     when {
         scale == 1f -> Strings.chatZoomActual()
@@ -429,11 +394,9 @@ fun zoomText(scale: Float): String =
         else -> Strings.chatZoomOut("%.1f".format(scale))
     }
 
-/** 全屏看图的对话框：铺满窗口（铺进系统栏下面）。 */
 private fun fullScreenDialogProperties(): DialogProperties =
     DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
-/** 圆点页码：当前页是白色的实心点，其余是半透明的。 */
 @Composable
 private fun PageDots(pager: PagerState, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

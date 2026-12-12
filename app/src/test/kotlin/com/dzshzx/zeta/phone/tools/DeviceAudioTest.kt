@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceAudioTest {
-    // 真机 dumpsys audio 里各路音量的几行（见 STATUS_SCRIPT 的 grep）
     private val volumes =
         """
         - STREAM_VOICE_CALL:
@@ -68,7 +67,6 @@ class DeviceAudioTest {
         assertEquals(8, DeviceAudio.levelFor(50, 1, 15))
     }
 
-    // 按 AOSP MediaSessionRecord.dump 的格式写的样本
     private val sessions =
         """
         MEDIA SESSION SERVICE (dumpsys media_session)

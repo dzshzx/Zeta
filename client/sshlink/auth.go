@@ -152,7 +152,6 @@ func (a *OpenSSH) keyFiles(target, key string, cfg ResolvedConfig) ([]string, er
 	return files, nil
 }
 
-// loadKeys 读私钥文件；读不了、设了口令的跳过。names 是这几个文件的名字。
 func (a *OpenSSH) loadKeys(files []string) (signers []ssh.Signer, names string) {
 	env := a.env()
 	var list []string
@@ -280,7 +279,6 @@ func lastLine(text string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-// clip 截到最多 n 个字符。
 func clip(s string, n int) string {
 	r := []rune(s)
 	if len(r) > n {

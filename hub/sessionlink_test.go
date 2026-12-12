@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 会话链接带上设备报过的主机名；设备没报过、设备已删、会话还没有会话号时照规则省掉。
 func TestRowLink(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)

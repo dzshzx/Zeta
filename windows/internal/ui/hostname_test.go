@@ -6,7 +6,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 )
 
-// 没记主机名的设备：连上时 serve 的招呼里带着主机名，记下来，侧栏、设备页的名字跟着换。
 func TestHelloFillsAMissingHostname(t *testing.T) {
 	f := newSettingsFixture(t)
 	x, err := f.hub.AddHost("10.0.0.5", "", host.Found{Home: "/home/zeta", HostKey: f.devices.HostKey()})

@@ -55,7 +55,6 @@ import com.dzshzx.zeta.ui.components.withInlineCode
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 「消息板」页所需的交互状态与回调，封装成值对象避免参数过多。 */
 internal data class SwarmFeedCallbacks(
     val memberFilter: String,
     val channelFilter: String,
@@ -69,7 +68,6 @@ internal data class SwarmFeedCallbacks(
     val onLocateSeq: (Int) -> Unit,
 )
 
-/** 「消息板」页的列表项：筛选芯片条、可选提示条和帖子卡片。[displayedMessages] 已经是新的在上，更早的往下翻，加载更早的按钮在最后。 */
 internal fun LazyListScope.swarmFeedItems(
     board: SwarmPage,
     displayedMessages: List<SwarmMessage>,
@@ -110,7 +108,6 @@ internal fun LazyListScope.swarmFeedItems(
     }
     itemsIndexed(
         displayedMessages,
-        // 没有序号的按从旧到新第几条记，上面来了新帖子不会变
         key = { index, msg ->
             if (msg.seq > 0) "msg:${msg.seq}"
             else "msg:unseq:${displayedMessages.lastIndex - index}"
@@ -286,7 +283,6 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // 发帖人和收件人排成一段字，排不下时从收件人往前省略：发帖人留到最后，后面的标签和右边的序号、时间不被挤掉
             val sender =
                 remember(msg.agent, recipients, colors.onSurfaceVariantSummary) {
                     buildAnnotatedString {
@@ -366,7 +362,6 @@ private fun buildSwarmBodyText(
     onLocateSeq: (Int) -> Unit,
 ): AnnotatedString {
     val mentionStyle = SpanStyle(color = primary, fontWeight = FontWeight.Medium)
-    // 编号引用和行内代码同一种圆角底块，底色用主题色的淡底表示能点；按下时字变淡
     val seqStyles =
         TextLinkStyles(
             style = SpanStyle(color = primary, fontWeight = FontWeight.Medium),

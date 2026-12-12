@@ -17,7 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// bgConvs 返回已就绪的非前台对话列表，便于校验后台托管集合。
 func bgConvs(h *Hub) []*Chat {
 	var out []*Chat
 	for _, c := range h.Convs() {
@@ -28,7 +27,6 @@ func bgConvs(h *Hub) []*Chat {
 	return out
 }
 
-// 按 convID 执行对话操作只认已知编号：空编号或找不到的编号直接报错，既不去后台打开也不会落到前台对话上。
 func TestConvOpsRequireKnownConvID(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -97,7 +95,6 @@ type codedErr string
 func (e codedErr) Error() string { return string(e) }
 func (e codedErr) Code() string  { return string(e) }
 
-// 还没有会话号的对话按核心的 key 重开到聊天窗格；核心里已经没有它时照新对话打开。
 func TestReopenChatByKeyFallsBackWhenGone(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -153,8 +150,6 @@ func methodsOf(calls []hubtest.Call) []string {
 	return out
 }
 
-// 核心推来的忙闲先到：中枢在后台打开了进行中的会话；界面接着打开同一个会话时，
-// 要把后台那份换到聊天窗格，不在核心里另开一份（另开时两份各推一次答完，后台那份还一直拿着进程）。
 func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
@@ -182,7 +177,6 @@ func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
 	}
 }
 
-// 中枢按忙闲在后台打开的对话，Leave 只认编号：未知或空编号是空操作，既不误关已有后台对话也不碰聊天窗格。
 func TestLeaveWithUnknownOrEmptyIDIsNoop(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
@@ -215,8 +209,6 @@ func TestLeaveWithUnknownOrEmptyIDIsNoop(t *testing.T) {
 	}
 }
 
-// 开启按运行状态自动接回时，Leave(force=false) 对仍在进行中的对话保留原对象与原编号；
-// 对话不再活跃、force=true 或关闭该开关时正常关闭。
 func TestLeaveWithTrackRunningKeepsActiveConv(t *testing.T) {
 	t.Run("active_background_kept_until_idle", testLeaveActiveBackgroundKeptUntilIdle)
 	t.Run("active_foreground_parks_with_same_id", testLeaveActiveForegroundParksWithSameID)
@@ -263,7 +255,6 @@ func testLeaveActiveBackgroundKeptUntilIdle(t *testing.T) {
 		t.Fatalf("bgConvs = %+v, want Conv=%p ConvID=%q Session=s-bg", bgs, origConv, bgID)
 	}
 
-	// 有待确认请求即使不再 busy 也仍属活跃，继续保留
 	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","busy":true,"prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}]}`)
 	link.Push(`{"type":"conv.turn","conv":"` + origConv.Name() + `","phase":"finished","outcome":"done"}`)
 	if origConv.Busy() {
@@ -275,7 +266,6 @@ func testLeaveActiveBackgroundKeptUntilIdle(t *testing.T) {
 		t.Fatalf("Leave with pending prompt: err=%v bg=%+v", leaveErr, bgConvs(h))
 	}
 
-	// 变为空闲后，已离场的后台对话由中枢自动关闭回收
 	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","busy":false,"prompts":[]}`)
 	if len(bgConvs(h)) != 0 || findCall(link.Took(), "conv.close") == nil {
 		t.Fatalf("idle after Leave should auto-close: bg=%+v", bgConvs(h))
@@ -357,7 +347,6 @@ func testLeaveTrackRunningDisabledClosesActiveBg(t *testing.T) {
 	}
 }
 
-// 后台还没有会话号的对话也只认编号：假编号不按 key 回退，真编号送到后台对话。
 func TestUnnamedBackgroundConversationRequiresConvID(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -388,7 +377,6 @@ func TestUnnamedBackgroundConversationRequiresConvID(t *testing.T) {
 	}
 }
 
-// 主机级 phone.reply 直接路由到目标设备连接；显式带 key 后台打开仍能按 key 接回核心里那一个。
 func TestPhoneReplyAndKeyOnlyOpenWorks(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -432,7 +420,6 @@ func TestPhoneReplyAndKeyOnlyOpenWorks(t *testing.T) {
 	}
 }
 
-// 按 key 接回聊天窗格时，后台已经按 key 接回了同一个对话：换过来，不另开一份。
 func TestReopenChatAdoptsBackgroundCopyByKey(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -455,7 +442,6 @@ func TestReopenChatAdoptsBackgroundCopyByKey(t *testing.T) {
 	}
 }
 
-// 聊天窗格按 key 接回对话、打开成之前核心推来了忙闲：不能按会话号在后台再开一份同一个对话。
 func TestActivityDuringReopenByKeyDoesNotOpenSecondCopy(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
@@ -465,7 +451,6 @@ func TestActivityDuringReopenByKeyDoesNotOpenSecondCopy(t *testing.T) {
 	link := d.Chat(remote.ID)
 	link.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method == "conv.open" && c.Str("key") == "k-busy" {
-			// 应答之前：核心推来整份状态（带会话号），连接上的忙闲也到了
 			link.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"key":"k-busy","session":"s-busy","busy":true}`)
 			d.PushActivity(remote.ID, map[string]hostlink.Activity{"s-busy": {State: "answering"}})
 		}
@@ -480,7 +465,6 @@ func TestActivityDuringReopenByKeyDoesNotOpenSecondCopy(t *testing.T) {
 	}
 }
 
-// 离开聊天窗格里还在进行的对话：把原对话移到后台而不关掉重开，核心推来忙闲后编号不变、不另开第二份。
 func TestLeavingActiveChatKeepsConvID(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
@@ -524,7 +508,6 @@ func TestLeavingActiveChatKeepsConvID(t *testing.T) {
 	}
 }
 
-// 切回后台没开着的对话（离开活跃对话但未收到忙闲推送、或后台正在打开途中尚未入表）时，沿用同一对象与同一编号。
 func TestSwitchingBackToNotYetOpenedBackgroundKeepsConvID(t *testing.T) {
 	t.Run("after_leaving_active_session", testSwitchBackAfterLeavingActiveSession)
 	t.Run("after_leaving_active_unnamed_by_key", testSwitchBackAfterLeavingActiveUnnamed)
@@ -543,7 +526,6 @@ func testSwitchBackAfterLeavingActiveSession(t *testing.T) {
 	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"session":"s1","busy":true}`)
 	link.Took()
 
-	// 切走后未触发忙闲推送，再切回 s1
 	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s2"})
 	backID := h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s1"})
 
@@ -618,7 +600,6 @@ func testSwitchBackWhileBackgroundOpening(t *testing.T) {
 
 	awaitSignal(t, openStarted, "background conv.open did not start")
 
-	// 后台打开还在途中，聊天窗格切到同一个会话应复用同一个稳定 convID
 	var fgID string
 	ah.do(func() {
 		if n := len(bgConvs(ah.hub)); n != 0 {
@@ -656,8 +637,6 @@ func testSwitchBackWhileBackgroundOpening(t *testing.T) {
 	}
 }
 
-// 改连法（UpdateHost）或重开「连接」开关（SetConnected）时，新连接上重开的对话沿用原来的编号；
-// 还没有会话号的对话按核心 key 接回，不照空白新对话打开。
 func TestReopenOnHostChangeAndReconnectSwitchKeepsConvID(t *testing.T) {
 	t.Run("update_host_named", func(t *testing.T) { testReopenPreservesConvID(t, true, true) })
 	t.Run("update_host_unnamed_reattaches_by_key", func(t *testing.T) { testReopenPreservesConvID(t, true, false) })
@@ -723,8 +702,6 @@ func testReopenPreservesConvID(t *testing.T, viaUpdateHost, named bool) {
 	}
 }
 
-// 难点：核心推来的忙闲里带着会话号，而对应对话自己还不知道会话号（在聊天窗格、在后台、或正在打开途中）。
-// 新的统一打开入口不能在后台另开第二份，且拿到会话号后要能接回同设备上别的进行中会话。
 func TestActivityWithSessionWhileConvUnnamedDoesNotDuplicate(t *testing.T) {
 	t.Run("foreground_unnamed_busy_then_learns_session", testActivityUnnamedForeground)
 	t.Run("background_unnamed_busy_then_learns_session", testActivityUnnamedBackground)
@@ -752,7 +729,6 @@ func testActivityUnnamedForeground(t *testing.T) {
 		t.Fatalf("opened %d background sessions while unnamed chat was busy", n)
 	}
 
-	// 对话拿到自己的会话号后：不重开自己，同时接回同设备上别的进行中会话 s-other
 	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","session":"s-new"}`)
 	bgs := bgConvs(h)
 	if len(bgs) != 1 || bgs[0].Session.ID != "s-other" {
@@ -775,7 +751,6 @@ func testActivityUnnamedBackground(t *testing.T) {
 	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"key":"k-bg","busy":true}`)
 	link.Took()
 
-	// 切走后原对话留在后台且仍不知道会话号
 	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s-fg"})
 	link.Took()
 
@@ -831,7 +806,6 @@ func testActivityDuringInFlightKeyReopen(t *testing.T) {
 
 	awaitSignal(t, openStarted, "ReopenChat did not start conv.open")
 
-	// conv.state 还没到之前，核心先推来了忙闲
 	d.PushActivity(remoteID, map[string]hostlink.Activity{
 		"s-busy":  {State: "answering"},
 		"s-other": {State: "answering"},
@@ -903,7 +877,6 @@ func testActivityDuringInFlightNewBackground(t *testing.T) {
 
 	awaitSignal(t, openStarted, "OpenBackground conv.open did not start")
 
-	// 新建后台对话尚未返回时核心先推来忙闲：不能另开第二份
 	d.PushActivity(remoteID, map[string]hostlink.Activity{"s-sched": {State: "answering"}})
 	ah.do(func() {
 		if n := len(bgConvs(ah.hub)); n != 0 {

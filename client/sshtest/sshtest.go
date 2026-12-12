@@ -121,7 +121,6 @@ func NewKeyPEM(t testing.TB, passphrase string) (ssh.Signer, string) {
 	return signerOf(t, private, err), MarshalPEM(t, private, passphrase)
 }
 
-// signerOf 把刚生成的私钥 private（生成出错时 err 非空）包成签名器，出错时让测试失败。
 func signerOf(t testing.TB, private any, err error) ssh.Signer {
 	t.Helper()
 	if err != nil {
@@ -254,7 +253,6 @@ func (s *Server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
 	}
 }
 
-// run 在 Home 里跑 command，标准输入输出接到通道上；通道那头关了输入，命令就读到输入结束（同 sshd）。
 func (s *Server) run(channel ssh.Channel, command string) int {
 	cmd := exec.Command("bash", "-c", command)
 	cmd.Dir = s.Home

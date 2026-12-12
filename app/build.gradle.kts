@@ -10,7 +10,6 @@ plugins {
     alias(libs.plugins.licensee)
 }
 
-// 版本号（versionCode 是提交数，versionName 从 git tag 推出）在根目录的 build.gradle.kts 里算
 val commitCount: Int by rootProject.extra
 val versionLabel: String by rootProject.extra
 
@@ -112,7 +111,7 @@ android {
 
     buildFeatures {
         buildConfig = true
-        resValues = true // 测试版的桌面名用 resValue 给
+        resValues = true
         compose = true
     }
 
@@ -360,7 +359,6 @@ val zetaHubEmulator =
         configureZetaHub("linux/amd64", "arm64-v8a/$zetaHubEmulatorLibrary", "zeta-hub-emulator")
     }
 
-// 正式版的原生库里要有 zeta-hub、不能有模拟器那份：免得哪天把模拟器库误接进所有变体，带进正式版
 tasks
     .matching { it.name == "mergeReleaseNativeLibs" }
     .configureEach {
@@ -376,7 +374,6 @@ tasks
             check(hubEmulator !in names) {
                 "正式版的原生库里有 $hubEmulator：它只给测试版用（见 zetaHubEmulator）"
             }
-            // 中枢里没有版本名时把自己当测试版，连远程主机会用 zeta-dev 的目录和规则（configureZetaHub 的 linkVars）
             val hub = merged.asFileTree.files.first { it.name == "libzeta_hub.so" }
             check(String(hub.readBytes(), Charsets.ISO_8859_1).contains(label)) {
                 "正式版的 libzeta_hub.so 里没有版本名 $label"
@@ -400,12 +397,10 @@ val noRootPath =
         providers.environmentVariable("PATH").getOrElse("")
 
 tasks.withType<Test>().configureEach {
-    // 有的测试在临时 HOME 上真跑 assets 里的脚本：只改脚本时也要重跑，不能当成已是最新
     inputs
         .dir("src/main/assets")
         .withPropertyName("assetScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    // 单元测试直接读取的仓库文档与依赖清单：只改它们时也要重跑，避免本地增量执行误判 UP-TO-DATE
     inputs
         .file("../THIRD_PARTY.md")
         .withPropertyName("thirdPartyDoc")
@@ -419,8 +414,6 @@ tasks.withType<Test>().configureEach {
         .file("../hub/go-deps-allowlist.txt")
         .withPropertyName("hubGoDepsAllowlist")
         .withPathSensitivity(PathSensitivity.NONE)
-    // 单元测试和 Go 那边对照用的共用用例（client、helper、hub 下的 testdata，如安装命令、输入框的 Markdown 用例、会话记录、中枢状态的契约样例）：
-    // 只改了用例时也要重跑，新加的用例不用再来这里登记
     inputs
         .files(
             fileTree("../client") { include("**/testdata/**") },
@@ -429,8 +422,6 @@ tasks.withType<Test>().configureEach {
         )
         .withPropertyName("goTestdata")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    // zeta-helper 也一样：测试在临时 HOME 上直接跑本机架构的那一份（[com.dzshzx.zeta.core.TestHelper]），
-    // 目录经 zeta.programs.<程序名> 传进去
     goPrograms.forEach { (name, task) ->
         val dir = task.flatMap { it.outputDir }
         inputs.dir(dir).withPropertyName(task.name).withPathSensitivity(PathSensitivity.RELATIVE)
@@ -440,8 +431,6 @@ tasks.withType<Test>().configureEach {
             },
         )
     }
-    // zeta-hub：中枢子进程测试（ZetaHubClientTest、DebianDirectMigrationTest 等）起宿主机版，路径经
-    // zeta.programs.zeta-hub 传进去
     val zetaHubDir = zetaHubHost.flatMap { it.outputDir }
     inputs
         .dir(zetaHubDir)
@@ -452,7 +441,6 @@ tasks.withType<Test>().configureEach {
             listOf("-Dzeta.programs.zeta-hub=" + zetaHubDir.get().asFile.resolve("zeta-hub").path)
         },
     )
-    // 真机测试用的假 Claude 也一样（HubConversationBridgeTest 直接跑它）
     inputs
         .dir("../tools/fake-claude")
         .withPropertyName("fakeClaude")
@@ -487,15 +475,8 @@ tasks.withType<Test>().configureEach {
     if (gate == "fast") {
         useJUnit { excludeCategories("com.dzshzx.zeta.RobolectricTests") }
     }
-    // Zeta 经 su 执行的命令在单元测试里一律失败，碰不到开发机或手机 Debian 自己的 su
     environment("PATH", noRootPath)
-    // 测试结果不进构建缓存（编译结果照常进）。版本号随提交变、写进 BuildConfig 和清单，换个提交测试的输入就跟着变，
-    // 能命中的只有同一个提交在别的树里重跑；只改文档和设备脚本的提交，检查已经不跑测试（scripts/check.sh）。
-    // 要缓存还得先声明一串本机输入：bash、jq、ssh 等系统命令
     outputs.cacheIf("版本号随提交变，换个提交就不命中；本机的 jq、ssh 等命令行都没声明") { false }
-    // 失败时在构建输出里打出完整的异常：断言的期望值与实际值、原因链、测试代码里的栈。不打时只有一行
-    // 「ComparisonFailure at Xxx.kt:423」，细节只在检查目录的 HTML 报告里，下一次合入就被覆盖。
-    // 跳过的也打：本机缺依赖时测试是失败，只有 CI 上会跳过（见测试里的 TestDeps）
     testLogging {
         events(TestLogEvent.FAILED, TestLogEvent.SKIPPED)
         exceptionFormat = TestExceptionFormat.FULL
@@ -506,13 +487,11 @@ tasks.withType<Test>().configureEach {
     // 卡死的测试（比如在长页面上 performScrollTo）到点就失败，不把检查和构建名额一直挂着。
     // 不用 JUnit 的单用例超时：它把测试挪到别的线程跑，Robolectric 要求在主线程上
     timeout.set(Duration.ofMinutes(10))
-    // 按测试类分到几个进程并行跑；每个进程峰值约 0.8G–1.0G，算在单个构建的内存峰值里（tools/gradle 按这个峰值定同时构建数）
     maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
 }
 
 androidComponents {
     onVariants { variant ->
-        // 和设备测试共用的源码（设备测试调短的计时器的键名，core/TestTimer.kt）：devicetest/build.gradle.kts 也把这个目录编进去
         variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
         goPrograms.values.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, GoProgramTask::outputDir)
@@ -532,7 +511,6 @@ androidComponents {
             GoProgramTask::outputDir,
         )
     }
-    // 正式版的文件名就是 Release 里的资产名 Zeta-v<版本名>.apk（只有 arm64 一个包）
     onVariants(selector().withBuildType("release")) { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(zetaHub, GoProgramTask::outputDir)
         variant.outputs.forEach { output ->
@@ -560,7 +538,6 @@ dependencies {
     compileOnly(libs.libxposed.api)
     testImplementation(libs.junit)
     testImplementation(libs.apache.sshd.core)
-    // 测试里的 SSH 服务器（Apache MINA SSHD）经 BouncyCastle 认 Ed25519 的主机密钥和客户端公钥；应用本身不再带它
     testImplementation(libs.bcprov)
     testImplementation(libs.robolectric)
     testImplementation(libs.compose.ui.test.junit4)
@@ -598,7 +575,6 @@ licensee {
 abstract class AssetFileTask : DefaultTask() {
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val source: RegularFileProperty
 
-    /** 在 assets 里的路径。 */
     @get:Input abstract val target: Property<String>
 
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
@@ -663,7 +639,6 @@ abstract class CatalogResourcesTask : DefaultTask() {
 
 val catalogResources =
     tasks.register<CatalogResourcesTask>("catalogResources") {
-        // 名字和 helper/cmd/ktlocales 的 catalogs 一致（生成的取字对象按它找文件）
         catalogs.put("core", helperModule.dir("locales"))
         catalogs.put("app", layout.projectDirectory.dir("src/main/locales"))
         files.from(catalogs.map { dirs -> dirs.values.map { fileTree(it) { include("*.json") } } })

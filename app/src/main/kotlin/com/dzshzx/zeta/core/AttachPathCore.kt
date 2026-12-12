@@ -56,11 +56,6 @@ sealed interface ShareCheckResult {
     data object NotMounted : ShareCheckResult
 }
 
-/**
- * 附件路径可见性检查、共享目录映射、`media_rw` 组自愈与核心重启编排。
- *
- * 所有判断逻辑提供可注入依赖的纯 JVM 入口，便于不依赖真实设备进行单元测试。
- */
 object AttachPathCore {
     /** 把核心返回的 [PathKind] 映射为 [PathResolution]。 */
     fun resolutionForPathKind(

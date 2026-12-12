@@ -70,7 +70,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var runtime: ZetaRuntime
     private lateinit var conversations: ConversationStore
 
-    /** 从外面（胶囊、通知）要求切到某个对话的次数：每来一次，界面关掉盖在聊天页上的页面，露出那个对话。 */
     private var conversationRequests by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,7 +87,6 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         acceptShared(intent)
-        // 界面重建时 intent 还是原来那个，不再切一次
         if (savedInstanceState == null) {
             acceptConversation(intent)
             acceptNewChat(intent)
@@ -117,7 +115,6 @@ class MainActivity : ComponentActivity() {
         getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
     }
 
-    /** 回到前台：今天还没查过新版本就查一次（只有正式版查，见 core/update/AppUpdates.kt）；新版本只在界面在前台时装。 */
     override fun onStart() {
         super.onStart()
         AppUpdates.get(this).onForeground()
@@ -136,7 +133,6 @@ class MainActivity : ComponentActivity() {
         SettingsLink.accept(intent)
     }
 
-    /** 从顶部状态胶囊打开：切到那个对话。 */
     private fun acceptConversation(intent: Intent?) {
         val key = intent?.getStringExtra(EXTRA_CONVERSATION) ?: return
         intent.removeExtra(EXTRA_CONVERSATION)
@@ -144,24 +140,20 @@ class MainActivity : ComponentActivity() {
         conversationRequests++
     }
 
-    /** 带 [EXTRA_NEW_CHAT] 打开（只有测试版认，见 [wantsNewChat]）：开一个空的新对话、关掉盖在聊天页上的页面，同顶栏菜单里的「新对话」。 */
     private fun acceptNewChat(intent: Intent?) {
         if (!wantsNewChat(intent)) return
         conversations.startNew()
         conversationRequests++
     }
 
-    /** 别的应用分享过来（文字、图片、文件），或者用 Zeta 打开一个文件：先问放进哪个对话，再交给它的输入栏。 */
     private fun acceptShared(intent: Intent?) {
         val intake = Intake.fromIntent(intent) ?: return
         conversations.offerIntake(intake)
-        // 界面重建时 intent 还是这个，不再收一次
         intent?.action = Intent.ACTION_MAIN
     }
 
     companion object {
         private const val EXTRA_CONVERSATION = "com.dzshzx.zeta.extra.CONVERSATION"
-        /** 仪器测试收尾时开新对话用的启动参数（布尔 true）。 */
         internal const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
         private const val CONVERSATION_SCHEME = "zeta-conversation"
 
@@ -180,7 +172,6 @@ class MainActivity : ComponentActivity() {
 
         private var live = WeakReference<MainActivity>(null)
 
-        /** 界面还开着（没被销毁）时它所在的屏幕；截屏后把 Zeta 打开到这块屏上。 */
         val liveDisplay: Int?
             get() = live.get()?.takeUnless { it.isDestroyed }?.display?.displayId
 
@@ -252,7 +243,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** [conversationRequests] 变了：外面要求切到某个对话（对话已经切好），关掉盖在聊天页上的页面和侧栏。 */
 @Composable
 internal fun ZetaApp(conversationRequests: Int) {
     val conversations = LocalConversations.current
@@ -260,7 +250,6 @@ internal fun ZetaApp(conversationRequests: Int) {
     val accounts = LocalAccounts.current
     var paneOpen by rememberSaveable { mutableStateOf(false) }
     val pages = rememberPageStack()
-    /** 回到聊天页：收起侧栏和盖在上面的页面。[keepSetup] 时进行中的安装、登录不打断。 */
     fun showChat(keepSetup: Boolean = false) {
         if (!keepSetup) {
             pages.pages.filterIsInstance<AppPage.Login>().forEach {
@@ -271,10 +260,8 @@ internal fun ZetaApp(conversationRequests: Int) {
         paneOpen = false
     }
     LaunchedEffect(conversationRequests) { if (conversationRequests > 0) showChat() }
-    // 从外面送进来的东西要放进输入栏：侧栏和盖在聊天页上的设置页都收起来（安装、登录在进行时不打断）
     val incoming = conversations.incoming
     LaunchedEffect(incoming) { if (incoming != null) showChat(keepSetup = true) }
-    // 通知要打开设置里的某一页：先把设置页打开（放到最上面），那一页由设置页自己切过去
     LaunchedEffect(SettingsLink.pending, SettingsLink.pendingHost) {
         if (SettingsLink.pending != null || SettingsLink.pendingHost != null)
             pages.open(AppPage.Settings)
@@ -364,7 +351,6 @@ internal fun ZetaApp(conversationRequests: Int) {
                 SettingsScreen(
                     onBack = { pages.close(page) },
                     onOpenLinux = { pages.open(AppPage.Linux) },
-                    // 存储页里点一个会话：关掉设置，打开侧栏并定位到它
                     onRevealSession = { id ->
                         SessionReveal.request = id
                         pages.close(page)
@@ -460,7 +446,6 @@ private fun ClaudeConfigPage(
     val close = { pages.close(page) }
     val cwd = page.permissionsCwd
     if (cwd != null) {
-        // 从对话里打开的工具权限：那台用不了时出错行上的「去设置」打开那台的 Linux 环境页或设备页
         val setup: (() -> Unit)? =
             if (deviceSettings.usable(page.backend)) null
             else {

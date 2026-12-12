@@ -11,8 +11,6 @@ import (
 	"unicode/utf8"
 )
 
-// FindToolOutputAfter 在桥的事件队列上调用，只看 transcript.jsonl 尾部的窗口：窗口前的同名调用不再当候选；
-// 窗口前发起、窗口里才出结果的调用，不按先后配给窗口里别的调用。
 func TestFindToolOutputReadsOnlyTheTail(t *testing.T) {
 	agyDir := t.TempDir()
 	const sid = "12345678-1234-4234-8234-123456789abc"
@@ -66,11 +64,9 @@ func TestFindToolOutputAfterFiltersMinStepClaimedAndInputMismatch(t *testing.T) 
 	if got := MaxTranscriptStepIndex(agyDir, sid); got != 5 {
 		t.Fatalf("MaxTranscriptStepIndex = %d, want 5", got)
 	}
-	// 非截断入参不匹配时，不回退错拿历史同名调用的输出
 	if out, _, ok := FindToolOutputAfter(agyDir, sid, "swarm", "c-status", []byte(`{"action":"status"}`), 0, nil); ok || out != "" {
 		t.Fatalf("入参不匹配不应错退旧输出：ok=%v out=%q", ok, out)
 	}
-	// claimed 过滤掉 step 5 后再查无参 swarm_wait，命中 step 3；再把 step 3 也标 claimed 则不返回
 	claimed := map[int]bool{5: true}
 	out, idx, ok := FindToolOutputAfter(agyDir, sid, "swarm_wait", "c-w1", nil, 0, claimed)
 	if !ok || idx != 3 || out != `{"head":1}` {
@@ -89,8 +85,6 @@ func TestFindToolOutputAfterFiltersMinStepClaimedAndInputMismatch(t *testing.T) 
 	}
 }
 
-// FindSubagentsByCalls 在 invoke_subagent 刚完成时调用，同样只看尾部窗口：窗口前派发的子代理找不到，
-// 窗口前发起、窗口里才出结果的调用不配给窗口里的 invoke_subagent。
 func TestFindSubagentsByCallsReadsOnlyTheTail(t *testing.T) {
 	agyDir := t.TempDir()
 	const (
@@ -123,13 +117,11 @@ func TestFindSubagentsByCallsReadsOnlyTheTail(t *testing.T) {
 	if got, out := findByCall(agyDir, sid, "New Worker", "self", "new", nil); got != newChild || !strings.Contains(out, newChild) {
 		t.Fatalf("窗口里的子代理：%q %q", got, out)
 	}
-	// 窗口前那次不在候选里，参数对不上窗口里的派发时找不到，不拿最近一次顶替
 	if got, _ := findByCall(agyDir, sid, "Old Worker", "self", "old", nil); got != "" {
 		t.Fatalf("窗口前派发的子代理不该读到，也不该顶替成别的：%q", got)
 	}
 }
 
-// findByCall 按一次调用的参数认子代理，只要会话号和结果文字。
 func findByCall(agyDir, sid, role, typeName, prompt string, claimed map[string]bool) (string, string) {
 	m := FindSubagentsByCalls(agyDir, sid, []SubagentCallArgs{{Role: role, TypeName: typeName, Prompt: prompt}}, claimed)[0]
 	return m.ChildID, m.Output
@@ -189,7 +181,6 @@ func TestFindSubagentsByCallsParallelTruncatedClaimed(t *testing.T) {
 	if got, _ := findByCall(agyDir, sid, "B", "self", longB[:2000]+"别的", nil); got != "" {
 		t.Fatalf("前缀对不上的不该认：%q", got)
 	}
-	// 同参数的两次调用一起认：前一次认走的，后一次不再认
 	same := []SubagentCallArgs{{Role: "C", Prompt: longC}, {Role: "C", Prompt: longC}}
 	got := FindSubagentsByCalls(agyDir, sid, same, nil)
 	if got[0].ChildID != childC || got[1].ChildID != "" {

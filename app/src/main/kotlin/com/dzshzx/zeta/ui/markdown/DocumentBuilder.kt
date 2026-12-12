@@ -20,7 +20,6 @@ private val HeadingLevels: Map<IElementType, Int> =
         MarkdownElementTypes.SETEXT_2 to 2,
     )
 
-/** 块之间的记号：不成块。 */
 private val Separators: Set<IElementType> =
     setOf(
         MarkdownTokenTypes.EOL,
@@ -47,7 +46,6 @@ private val AlertKinds = MarkdownAlertKind.entries.associateBy { it.name.upperca
 internal class DocumentBuilder(private val context: InlineContext) {
     private val source = context.source
 
-    /** 正在构建的容器（引用、提示块、列表）层数。 */
     private var depth = 0
 
     fun blocks(nodes: List<ASTNode>): List<MarkdownBlock> = nodes.mapNotNull(::block)
@@ -71,7 +69,6 @@ internal class DocumentBuilder(private val context: InlineContext) {
 
     private fun inline(nodes: List<ASTNode>) = buildInline(nodes, context)
 
-    /** 引用、提示块、列表。嵌套超过 [MAX_NESTING] 层时这一层整段按原文显示：文档和界面都逐层递归（构建、组合、测量）， 几千层的引用或列表会压爆线程栈。 */
     private fun container(node: ASTNode): MarkdownBlock? {
         if (depth >= MAX_NESTING) return rawParagraph(node)
         depth++
@@ -87,7 +84,6 @@ internal class DocumentBuilder(private val context: InlineContext) {
         }
     }
 
-    /** 认不出的块（HTML 块等）：原文去掉首尾空白，不做行内处理，宁可露出标记也不丢内容。 */
     private fun rawParagraph(node: ASTNode): MarkdownBlock? {
         val raw = source.substring(node.startOffset, node.endOffset)
         val text = raw.trim()
@@ -111,7 +107,6 @@ internal class DocumentBuilder(private val context: InlineContext) {
         return MarkdownParagraph(node.startOffset, built.text, built.maths)
     }
 
-    /** 这个 `$$` 原文是 `\(`：语义上是行内公式。 */
     private fun isFromParenthesis(node: ASTNode) = source.startsWith("\\(", node.startOffset)
 
     private fun heading(node: ASTNode, level: Int): MarkdownBlock {
@@ -124,7 +119,6 @@ internal class DocumentBuilder(private val context: InlineContext) {
         return MarkdownHeading(node.startOffset, level, built.text, built.maths)
     }
 
-    /** [node] 范围里 `[from, to)` 的各行，按行找落在行里的 [type] 子节点取字，没有的行是空行。 */
     private fun linesOf(node: ASTNode, type: IElementType, from: Int, to: Int): List<String> {
         if (to < from) return emptyList()
         val parts = node.children.filter { it.type == type }
@@ -221,7 +215,6 @@ internal class DocumentBuilder(private val context: InlineContext) {
         return MarkdownList(node.startOffset, ordered, loose, items)
     }
 
-    /** 两块之间有没有空行（只有空白和引用记号 `>` 的行也算）。 */
     private fun blankBetween(from: Int, to: Int): Boolean {
         if (to <= from) return false
         val lines = source.substring(from, to).split('\n')
@@ -256,10 +249,6 @@ internal class DocumentBuilder(private val context: InlineContext) {
         return MarkdownTableCell(node.startOffset, built.text, built.maths)
     }
 
-    /**
-     * 补出来的空单元格：没有对应原文，编号取负数，不会和真实块重复（文字为空，查找永远命中不了它）。各行的行尾偏移互不相同， 乘数比列数多 1，同一张表里每个 (行, 列)
-     * 落在各自的号段上，列再多也不重复。
-     */
     private fun emptyCell(row: ASTNode, col: Int, columns: Int) =
         MarkdownTableCell(
             -(row.endOffset * (columns + 1) + col + 1),
@@ -287,11 +276,9 @@ internal class DocumentBuilder(private val context: InlineContext) {
         }
     }
 
-    /** 块级公式：LaTeX 是开、关定界符之间的各行（不含容器记号）用换行接起来；原文保留原定界符。 */
     private fun blockMath(node: ASTNode): MarkdownBlock {
         val open = node.children.first()
         val close = node.children.last()
-        // 公式节点的原文至少有开头的 `$$`，去掉首尾空白后不会是空的
         if (open === close || close.type != GFMTokenTypes.DOLLAR) return rawParagraph(node)!!
         val pieces = linesOf(node, MarkdownTokenTypes.TEXT, open.endOffset, close.startOffset)
         val body = pieces.joinToString("\n")

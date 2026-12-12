@@ -60,7 +60,6 @@ func (b *bridge) newTurnStream() *turnStream {
 // handleServerNotify 处理 app-server 的通知。Codex 终端界面不显示的通知这里也不管（见 codex-rs/tui/src/chatwidget/protocol.rs）。
 func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 	if method == "serverRequest/resolved" {
-		// 按确认的编号对应，子代理的确认也是弹给用户的
 		b.onRequestResolved(params)
 		return
 	}
@@ -156,7 +155,6 @@ func (b *bridge) compactBoundary(raw json.RawMessage, itemID string) {
 	b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": t.sid})
 }
 
-// matches 报告通知里的轮次 turnID 是不是正在跑的 t；别的线程的通知已由 otherThread 滤掉。
 func (t *turnState) matches(turnID string) bool {
 	return t != nil && !t.finished && t.sid != "" &&
 		(turnID == "" || turnID == t.turnID || (t.turnID == "" && turnID != t.prevTurnID))
@@ -177,7 +175,6 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 	}
 }
 
-// setTurnIDLocked 记下轮次编号，并补做等着它的事：中断、发出中途追加的消息。
 func (b *bridge) setTurnIDLocked(t *turnState, id string) {
 	t.turnID = id
 	sid := b.SessionID()
@@ -356,7 +353,6 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	b.endActivity(it)
 	ts := b.curStream
 	if ts == nil {
-		// 后台命令在这一轮结束之后才做完：卡片还在，补上结果
 		if it.Type == "commandExecution" {
 			for _, s := range it.Steps() {
 				b.Emit(stepResult(s))
@@ -390,7 +386,6 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	}
 }
 
-// startStep 把一条步骤作为工具调用发出去；参数还不知道时先只开卡片。
 func (b *bridge) startStep(ts *turnStream, s codexitem.Step) *trackedTool {
 	tr, exists := ts.tools[s.ID]
 	if !exists {
@@ -402,7 +397,6 @@ func (b *bridge) startStep(ts *turnStream, s codexitem.Step) *trackedTool {
 	}
 	if !tr.inputSent && !s.Pending {
 		tr.inputSent = true
-		// 工具名可能和开卡片时不同：联网搜索做完才知道是搜索还是打开网页
 		ts.EmitToolInput(s.ID, s.Tool, s.Input)
 	}
 	return tr
@@ -434,7 +428,6 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 	ts.AdvanceMsg()
 }
 
-// stepResult 是步骤的结果，图片读成数据。
 func stepResult(s codexitem.Step) map[string]any {
 	var images []any
 	for _, img := range s.Images {
@@ -449,7 +442,6 @@ func stepResult(s codexitem.Step) map[string]any {
 	return ev
 }
 
-// trackCollab 按协作工具的结果更新在跑的子代理；派出了新的子代理时返回它的会话 ID。
 func (b *bridge) trackCollab(it codexitem.Item, tool string) string {
 	ids := slices.DeleteFunc(slices.Clone(it.ReceiverThreadIDs), func(id string) bool { return id == "" })
 	if len(ids) == 0 {
@@ -469,7 +461,6 @@ func (b *bridge) trackCollab(it codexitem.Item, tool string) string {
 	return ""
 }
 
-// endActivity 收尾做完或被停下的子代理；子代理可能在主对话这一轮结束之后才做完。
 func (b *bridge) endActivity(it codexitem.Item) {
 	if it.Type != "subAgentActivity" {
 		return

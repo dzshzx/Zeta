@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// queuedFixture 同 newChatFixture，只是交回主线程的事排进队列，until 在测试的 goroutine 上执行（账号、额度在后台取）。
 func queuedFixture(t *testing.T) (*chatFixture, func(what string, done func() bool)) {
 	t.Helper()
 	f := newChatFixture(t)
@@ -36,7 +35,6 @@ func queuedFixture(t *testing.T) (*chatFixture, func(what string, done func() bo
 	return f, until
 }
 
-// 设置的请求走这台给对话用的那条连接：config.*、accounts.* 都发到它上面，不另起连接。
 func TestRemoteUsesChatConnection(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
@@ -70,7 +68,6 @@ func TestRemoteUsesChatConnection(t *testing.T) {
 	}
 }
 
-// 一次都没连上的连接在连不上时丢掉，下次按新的连接重建；serve 答的出错（ReplyError）不算连不上。
 func TestRemoteDropsDeadConnection(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
@@ -101,8 +98,6 @@ func TestRemoteDropsDeadConnection(t *testing.T) {
 	}
 }
 
-// 额度：头一次先读主机上存着的（quota.get，核心说在用中转就不再问）；再借开着进程的对话问（conv.quota）。没有进程可借、
-// 借的进程没等到应答就结束了（核心答 errNoProcess）时，交给核心的是空的应答，由核心自己问。
 func TestQuotaAsksOpenProcess(t *testing.T) {
 	quota := func(link *hubtest.ChatLink) {
 		link.Took()
@@ -128,7 +123,7 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 	convID := f.hub.NewChat()
 	until("打开对话", func() bool { return f.hub.Conv(convID).Conv != nil })
 	f.take()
-	f.replay("turn") // 答完一轮，进程开着
+	f.replay("turn")
 	if !f.hub.Conv(convID).Conv.State().Process {
 		t.Fatal("录的这一段里进程应该开着")
 	}
@@ -139,7 +134,6 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 		t.Fatalf("有对话时：%v", got)
 	}
 
-	// 借的进程没等到应答就结束了
 	f, until = queuedFixture(t)
 	r = f.hub.Remote(f.id)
 	convID = f.hub.NewChat()
@@ -161,7 +155,6 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 	}
 }
 
-// 换号前看本客户端在这台上的对话：在回答时算忙；闲着时收掉进程（conv.end）。
 func TestAccountsSeeOwnConversations(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.NewChat()
@@ -178,13 +171,12 @@ func TestAccountsSeeOwnConversations(t *testing.T) {
 	if got := f.link().Methods(); !slices.Equal(got, []string{"conv.end"}) {
 		t.Fatalf("收掉进程：%v", got)
 	}
-	f.link().Push(`{"type":"conv.state","conv":"w1","busy":true}`) // 回答中
+	f.link().Push(`{"type":"conv.state","conv":"w1","busy":true}`)
 	if !convs.Busy() || convs.CloseIdle() {
 		t.Fatal("在回答时不算忙")
 	}
 }
 
-// 起进程用这台的自动标题、自动压缩；离开设备页时交给开着的对话。
 func TestOptionsFollowDeviceSettings(t *testing.T) {
 	f := newChatFixture(t)
 	dev := claudecfg.DeviceSettings(f.hub.Settings().Store(), f.id)
@@ -211,7 +203,6 @@ func TestOptionsFollowDeviceSettings(t *testing.T) {
 
 var _ accounts.UsageSource = usageSource{}
 
-// 在用中转（核心的 quota.get 带 relay）：有开着进程的对话也不发 conv.quota、quota.usage，额度不显示。
 func TestQuotaSkipsRelay(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)

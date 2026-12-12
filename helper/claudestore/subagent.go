@@ -45,7 +45,6 @@ func subagentDirsWithProjects(projectsDir string, sessions, projects []string) [
 	return dirs
 }
 
-// subagentDirs 是各会话放子代理记录的目录：subagents 本身，和它底下工作流每次运行的目录。
 func subagentDirs(projectsDir string, sessions []string) []string {
 	if len(sessions) == 0 {
 		return nil

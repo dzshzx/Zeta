@@ -34,7 +34,6 @@ func TestNextFreeSlot(t *testing.T) {
 			if got, want := NextFreeSlot(prefix, nil), prefix+"-a"; got != want {
 				t.Fatalf("NextFreeSlot(%q, nil) = %q, want %q", prefix, got, want)
 			}
-			// 历史裸名与 -legacy 归档名不占用 -a..-z/-27 槽位序列
 			if got, want := NextFreeSlot(prefix, map[string]bool{
 				prefix:                     true,
 				LegacyArchivedSlot(prefix): true,
@@ -51,7 +50,6 @@ func TestNextFreeSlot(t *testing.T) {
 				t.Fatalf("跳过已占用空档时 = %q, want %q", got, want)
 			}
 
-			// 连续分配 -a..-z（26 个），随后顺延至 -27、-28
 			taken := map[string]bool{
 				prefix:                     true,
 				LegacyArchivedSlot(prefix): true,

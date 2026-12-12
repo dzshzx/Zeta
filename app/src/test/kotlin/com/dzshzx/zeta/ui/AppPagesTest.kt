@@ -43,12 +43,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 整个应用（真的 MainActivity）里页面怎么打开、返回键怎么一层层退回聊天页：聊天里的裸命令 /permissions、/config， 通知深链（无障碍提醒带的
- * Permissions、手机操作页的 Phone），设置首页 › 手机 › 默认思考强度。
- *
- * 盖在下面的页面还在界面树里（SlideInPage 只是盖住它），所以按每页独有的字认「最上面是哪一页」：那一页的字出现了就是开着，没了就是关掉了。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
@@ -59,7 +53,6 @@ class AppPagesTest {
     private lateinit var runtime: ZetaRuntime
     private lateinit var transport: InMemoryHubTransport
 
-    /** MainActivity 起来前先装好环境就绪的 runtime（它拿的是本进程登记的那个），连上内存传输。 */
     private val readyRuntimeRule =
         object : ExternalResource() {
             override fun before() {
@@ -108,29 +101,24 @@ class AppPagesTest {
 
     private val greeting = Strings.chatEmptyGreeting()
 
-    /** 设置首页独有的一行。 */
     private val settingsHome = Strings.settingsHomeAutoLoadImages()
 
     private fun shown(text: String) =
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
-    /** 等到 [text] 出现（[present]）或没了。 */
     private fun await(text: String, present: Boolean = true) =
         awaitMain(5_000) { shown(text) == present }
 
-    /** 只有 [page] 这页的字在：确认最上面是它，[closed] 里那些页已经关掉了。 */
     private fun on(page: String, vararg closed: String) {
         await(page)
         closed.forEach { await(it, present = false) }
     }
 
-    /** 系统返回键。 */
     private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
     }
 
-    /** 通知点进来：界面已经开着，系统把带深链的 Intent 交给 onNewIntent（am start --activity-single-top 同样）。 */
     private fun link(page: String) {
         val intent =
             Intent(app, MainActivity::class.java)
@@ -149,7 +137,6 @@ class AppPagesTest {
         compose.waitForIdle()
     }
 
-    /** /permissions、/config 打开应用里现成的页，返回键回到空白聊天页；都不发起 Claude Code 的一轮。 */
     @Test
     fun configCommandsOpenPagesAndBackReturnsToChat() {
         await(greeting)
@@ -158,7 +145,6 @@ class AppPagesTest {
         back()
         on(greeting, Strings.setupToolPermTitle())
 
-        // /config 直接打开对话所用工具的子页：返回先回设备页，再回聊天页
         send("/config")
         on(Strings.settingsHostDefaults())
         back()
@@ -172,7 +158,6 @@ class AppPagesTest {
         }
     }
 
-    /** 无障碍提醒的深链（0.7.0 起发 Permissions）开到权限健康页：返回先回设置首页，再回聊天页。开第二次一样。 */
     @Test
     fun permissionsLinkOpensPermissionHealth() {
         val permissionHealth = Strings.settingsPermGroup()
@@ -187,7 +172,6 @@ class AppPagesTest {
         }
     }
 
-    /** 设置首页 › 手机 › Claude Code › 默认思考强度：点了进它的子页（不是在工具子页上展开下拉），返回键一层层退回聊天页。 */
     @Test
     fun hostEffortIsASubPageAndBackUnwinds() {
         val hostPage = Strings.settingsHostHarnesses()
@@ -215,7 +199,6 @@ class AppPagesTest {
         on(greeting, settingsHome)
     }
 
-    /** 工具子页读取默认值失败时原地显示错误原因与重试按钮，不退出页面点重试即可恢复显示默认值行。 */
     @Test
     fun hostDefaultsFailureShowsErrorAndRetriesInPlace() {
         val hostPage = Strings.settingsHostDefaultHarness()
@@ -245,7 +228,6 @@ class AppPagesTest {
                 """{"defaults":{"model":"opus","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0},"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[0,50,70,90],"autoTitle":true,"cwd":"/work"}}""",
             )
         }
-        // 设备页上闲置超时那一行也读不出来、也有重试键：点默认值那一行的
         compose
             .onNode(
                 hasContentDescription(Strings.commonRetry()) and hasAnySibling(hasText(notRead)),
@@ -255,7 +237,6 @@ class AppPagesTest {
         await(notRead, present = false)
     }
 
-    /** 设备页「编程工具」里工具 [harness] 那一行（顶上「新对话默认工具」下拉的值也是工具名，排除它）。 */
     private fun harnessRow(harness: String) =
         compose.onNode(
             hasText(Harnesses.title(harness)) and

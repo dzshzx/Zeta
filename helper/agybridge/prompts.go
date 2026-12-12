@@ -35,7 +35,7 @@ type acpElicitParams struct {
 
 type pendingPrompt struct {
 	rpcID           json.RawMessage
-	kind            string // "permission" | "elicitation"
+	kind            string
 	agentID         string
 	options         []acpPermOpt
 	elicitQuestions *elicitQuestionMap
@@ -592,7 +592,6 @@ func parsePermRule(rule string) (name, pattern string, hasPattern, ok bool) {
 	return claudecfg.SplitRulePattern(strings.TrimSpace(rule))
 }
 
-// wildcardMatch 判断 s 是否匹配通配模式 pattern（* 匹配任意长度字符）。
 func wildcardMatch(pattern, s string) bool {
 	pi, si := 0, 0
 	starIdx, matchIdx := -1, 0
@@ -619,14 +618,12 @@ func wildcardMatch(pattern, s string) bool {
 	return pi == len(pattern)
 }
 
-// cancelReasonNewMessage 是撤回确认时 control_cancel_request 带的 reason（同 conv.CancelReasonNewMessage）：用户发了新消息。
 const cancelReasonNewMessage = "new_message"
 
 func (b *bridge) cancelPendingPrompts(all bool) {
 	b.cancelPendingPromptsFor(all, "")
 }
 
-// cancelPendingPromptsFor 撤回挂着的确认：all 为假时只撤协调者自己的（子代理发起的留着）；reason 非空时随撤回通知带上。
 func (b *bridge) cancelPendingPromptsFor(all bool, reason string) {
 	toCancel := b.prompts.TakeWhere(func(p pendingPrompt) bool {
 		return all || p.agentID == ""

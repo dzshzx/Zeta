@@ -116,12 +116,10 @@ type DraftBook struct {
 	autoTimer bool
 	after     func(time.Duration, func())
 
-	records map[string]drafts.Draft
-	images  map[string][]byte // 主循环维护的待保存图片字节（按内容哈希，随 records 裁剪）
-	live    map[string]DraftSnapshot
-	liveOn  map[string]string
-	// key 是当前正打开对话的草稿键（空表示不存）；sig 是上次记录时的签名；
-	// dropped 是当前正打开却刚被删掉的会话键，防止离开时把已删草稿写回。
+	records           map[string]drafts.Draft
+	images            map[string][]byte
+	live              map[string]DraftSnapshot
+	liveOn            map[string]string
 	key, sig, dropped string
 	tracked           trackedDraft
 
@@ -171,7 +169,6 @@ func NewDraftBook(opts DraftBookOptions) *DraftBook {
 // Store 返回底层草稿存储（用于直接读图或测试检查）。
 func (b *DraftBook) Store() *settings.Drafts { return b.store }
 
-// Record 读取 key 对应的草稿记录。
 func (b *DraftBook) Record(key string) (drafts.Draft, bool) {
 	r, ok := b.records[key]
 	return r, ok
@@ -288,7 +285,7 @@ func (b *DraftBook) Enter(key, backend string, att *Attachments, opts RestoreOpt
 	b.clearPendingRestore()
 	if liveSnap, hasLive := b.live[key]; hasLive {
 		if b.liveOn[key] != backend {
-			liveSnap.Att.Files = nil // 换了设备时，传到上一台的文件路径带不过去
+			liveSnap.Att.Files = nil
 		}
 		att.RestoreSnapshot(liveSnap.Att)
 		text, restored = liveSnap.Text, true
@@ -378,7 +375,6 @@ func (b *DraftBook) applyRestored(key string, att *Attachments, gen int, restore
 	if len(missing) > 0 {
 		att.RemoveWhereFiles(func(f *QueuedFile) bool { return missing[f.Entry] })
 	}
-	// 仅在无缺失文件需要回写磁盘且仍是当前打开的草稿时同步签名，避免异步回填图片触发虚假脏写
 	if b.key == key && len(restored) > 0 && len(missing) == 0 {
 		b.sig = AttachmentsSignature(b.tracked.text, att.Images, att.Files)
 		b.tracked.set(key, b.tracked.text, att.Images, att.Files)
@@ -406,7 +402,7 @@ func checkMissingPaths(paths []string, check func(string) (hostlink.PathKind, er
 		return missing
 	}
 	if len(paths) == 1 {
-		if kind, err := check(paths[0]); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
+		if kind, err := check(paths[0]); err == nil && kind == hostlink.PathMissing {
 			missing[paths[0]] = true
 		}
 		return missing
@@ -423,7 +419,7 @@ func checkMissingPaths(paths []string, check func(string) (hostlink.PathKind, er
 				<-sem
 				wg.Done()
 			}()
-			if kind, err := check(p); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
+			if kind, err := check(p); err == nil && kind == hostlink.PathMissing {
 				found[idx] = true
 			}
 		}(i, entry)
@@ -447,7 +443,6 @@ func (b *DraftBook) Leave(key, backend string, snap DraftSnapshot, now time.Time
 	b.Track(key, snap.Text, snap.Att.Images, snap.Att.Files, now)
 	if b.key != "" {
 		if b.key == b.pendingRestoreKey && len(b.pendingRestoreImages) > 0 {
-			// 图片仍在异步恢复中：不把未含图的残缺内存快照写入 live，下次切回继续从磁盘记录完整恢复
 			delete(b.live, b.key)
 			delete(b.liveOn, b.key)
 		} else {

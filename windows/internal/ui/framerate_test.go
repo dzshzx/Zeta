@@ -135,7 +135,6 @@ func TestRuntimeFrameRates(t *testing.T) {
 	}
 }
 
-// TestUnfocusedSlowsIndicators 验证窗口可见但失焦时，循环指示动画切到 SlowStepTick（400ms / 2.5 FPS）。
 func TestUnfocusedSlowsIndicators(t *testing.T) {
 	widget.SetAnimationsPaused(false)
 	widget.SetAnimationsSlow(true)

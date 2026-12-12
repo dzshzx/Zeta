@@ -22,14 +22,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 纯 JVM 验证 [InMemoryHubTransport] 契约（零子进程、零 Robolectric）：
- * - 生命周期（启动、观察者回调、启动失败与恢复、关闭后拒绝调用）；
- * - 同步 [HubTransport.call]（含 `onResult` 早于返回）与异步 [HubTransport.callAsync]；
- * - [HubTransport.ensureInitialSnapshot] 去重与失败重试、[HubTransport.setAway]；
- * - `delta` 推送更新 [HubTransport.stateSeq]、监听者抛错自动触发 `requestSnapshot`、`event` 不推高 `stateSeq`；
- * - [HubClientBinding] 经 [HubTransport] 接缝绑定、切换、摘除监听与 `obtainSynced` 首帧同步。
- */
 class InMemoryHubTransportTest {
 
     @Test
@@ -154,7 +146,6 @@ class InMemoryHubTransportTest {
         assertEquals(1, deltas.size)
         assertTrue(deltas.single().full)
 
-        // 事件不得推高 stateSeq
         transport.pushEvent(
             buildJsonObject {
                 put("type", "turnFinished")
@@ -167,7 +158,6 @@ class InMemoryHubTransportTest {
         assertEquals(9L, events.single().seq)
         assertEquals("事件不得改动 stateSeq", 5L, transport.stateSeq)
 
-        // 增量监听者抛错时自动触发整份快照重同步
         failNextIncremental = true
         transport.pushDelta(
             StateDeltaWire(
@@ -217,7 +207,6 @@ class InMemoryHubTransportTest {
         assertEquals(1, receivedDeltas.size)
         assertEquals("c-1", receivedDeltas.single().foregroundConvId)
 
-        // 切换到新传输实例后，旧实例监听必须摘除，新实例监听生效
         active = second
         assertSame(second, binding.obtain())
         first.pushEvent(

@@ -14,13 +14,11 @@ import (
 // （transfer.Lazy 也这样要求，没有不阻塞的延后办法），所以文件还没写好时不等，这一下拖不出去。
 // 没放大时按住图拖是拖出去；放大后拖动是平移，不拖出去。
 
-// dragFile 是拖出去用的一个临时文件：后台写完（成不成）时关上 done，写成了 path 是它的路径。
 type dragFile struct {
 	done chan struct{}
 	path string
 }
 
-// ready 是写好的路径，还没写完或没写成时为空。不阻塞。
 func (d *dragFile) ready() string {
 	select {
 	case <-d.done:
@@ -50,7 +48,6 @@ func (v *Viewer) dragOut(c *ui.Context, pic ui.Element, s shot) {
 	}})
 }
 
-// prepare 返回 s 那张图拖出去用的临时文件，还没开始准备的在后台开始写。在界面线程上调。
 func (v *Viewer) prepare(c *ui.Context, s shot) *dragFile {
 	if d := v.outs[s.key]; d != nil {
 		return d
@@ -71,7 +68,6 @@ func (v *Viewer) prepare(c *ui.Context, s shot) *dragFile {
 	return d
 }
 
-// dragData 是拖出去给的数据：文件 path；path 为空（文件还没准备好）时什么都不给，这一下拖不出去。
 func dragData(path string) transfer.Data {
 	if path == "" {
 		return transfer.Data{}

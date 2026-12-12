@@ -28,14 +28,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 权限页上各项的状态：由 root、Linux 环境和不经 root 读到的那些状态（[PermissionSnapshot]）定，哪些算问题、哪些能一键授予。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
 class PermissionHealthTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    /** 什么都给了的手机。 */
     private val allGood =
         PermissionSnapshot(
             accessibilityListed = true,
@@ -71,7 +69,6 @@ class PermissionHealthTest {
         runtime: ZetaRuntime = Fixtures.readyRuntime(app),
     ) = items(snapshot, runtime).getValue(id)
 
-    /** 页面上的顺序：先常用后少用。 */
     private val order =
         listOf(
             PermissionId.Root,
@@ -88,7 +85,6 @@ class PermissionHealthTest {
             PermissionId.NotificationListener,
         )
 
-    /** 定时任务、通知规则是全进程共用的，每个用例从空的开始。 */
     @Before
     fun clearRules() {
         ScheduleStore.update(app) { emptyList() }
@@ -119,7 +115,6 @@ class PermissionHealthTest {
         assertTrue(items.none { it.needsAttention || it.rootFixable })
     }
 
-    /** 还在检查：读不到快照、root 还没查完时每项都是“检查中”，不算问题；只在小米系统上有的几项先列着。 */
     @Test
     fun checkingShowsEveryItemAsChecking() {
         val runtime = Fixtures.bareRuntime(app, SetupState.Checking)
@@ -162,7 +157,6 @@ class PermissionHealthTest {
         )
     }
 
-    /** 无障碍：连着就好；手机操作关了不用它；系统里开着却没连上要经 root 重连；没开时有 root 会自动打开，没 root 才算缺。 */
     @Test
     fun accessibility() {
         val off = allGood.copy(accessibilityListed = false, accessibilityConnected = false)
@@ -181,7 +175,6 @@ class PermissionHealthTest {
         assertEquals(PermissionStatus.Missing, noRoot.status)
         assertFalse(noRoot.rootFixable)
 
-        // 手机操作的开关存在设置里，放在最后改
         val phoneOff = Fixtures.readyRuntime(app).also { it.settings.phoneTools = false }
         assertEquals(
             PermissionStatus.Idle,
@@ -210,7 +203,6 @@ class PermissionHealthTest {
         assertFalse("被关的渠道只能到系统设置里打开", blocked.rootFixable)
     }
 
-    /** 后台弹出界面：没给时有 root 只是慢（绕道 root 拉起），没 root 就回不去。读不到（不是 MIUI）不列。 */
     @Test
     fun backgroundStart() {
         val slow = item(PermissionId.BackgroundStart, allGood.copy(backgroundStart = false))
@@ -225,7 +217,6 @@ class PermissionHealthTest {
         assertFalse(PermissionId.BackgroundStart in items(allGood.copy(backgroundStart = null)))
     }
 
-    /** 只在某些功能里用到的几项没给时不算问题：麦克风、通知历史、健康数据；健康连接没有时不列。 */
     @Test
     fun optionalItemsAreIdleWhenMissing() {
         val missing =
@@ -242,7 +233,6 @@ class PermissionHealthTest {
         assertFalse(PermissionId.Health in items(allGood.copy(health = null)))
     }
 
-    /** 精确闹钟、自启动、通知使用权：有开着的定时任务、通知规则时缺了算问题，没有时只是提示。 */
     @Test
     fun scheduleAndNotifyItemsMatterOnlyWithEnabledRules() {
         val lacking =

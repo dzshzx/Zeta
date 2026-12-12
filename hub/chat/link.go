@@ -27,7 +27,6 @@ type Link struct {
 	Title   string
 }
 
-// linkTitleMax 是 title 字段最多留多少个字，再长的截断加省略号。
 const linkTitleMax = 80
 
 // Link 是这个对话的会话链接（Host 由调用方按对话所在的设备填）。
@@ -55,10 +54,8 @@ func (l Link) String() string {
 	return b.String()
 }
 
-// oneLine 把换行、制表等连续的空白并成一个空格，去掉首尾空白。
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// clip 把 s 截到最多 n 个字，截掉了时末尾加「…」。
 func clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
@@ -68,7 +65,6 @@ func clip(s string, n int) string {
 
 const linkSeparator = " | "
 
-// 含分隔符的值用双引号标出边界，原本以双引号开头的值也要转义。
 func linkValue(s string) string {
 	if strings.Contains(s, linkSeparator) || strings.HasPrefix(s, `"`) {
 		return strconv.Quote(s)
@@ -76,7 +72,6 @@ func linkValue(s string) string {
 	return s
 }
 
-// 工作目录中的空白属于路径。合并空白会改变路径时，保留原值并转义换行等字符。
 func linkDirectory(s string) string {
 	if oneLine(s) != s {
 		return strconv.Quote(s)

@@ -35,7 +35,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 时间线里弱化的文字和图标的颜色：主文字色调淡。可折叠块的标题行、数字助理浮窗的工作过程那一行都用。 */
 class WorkInk(val border: Color, val muted: Color, val icon: Color)
 
 @Composable
@@ -52,16 +51,12 @@ fun rememberWorkInk(): WorkInk {
     }
 }
 
-/** 可折叠块标题行的层级。 */
 enum class FoldHeaderLevel(
     internal val minHeight: Dp,
     internal val inset: Dp,
     internal val bodyBottom: Dp,
 ) {
-    /** 卡片顶上那一行：最小 42dp 高，左右留 14，按下时整行（随卡片裁切）变色。展开的内容离卡片底边 10。 */
     Card(42.dp, 14.dp, 10.dp),
-
-    /** 卡片里的一步：最小 34dp 高，左右由卡片给，按下时是一块 8dp 超椭圆。展开的内容和下一步隔 8。 */
     Step(34.dp, 0.dp, 8.dp),
 }
 
@@ -134,7 +129,6 @@ fun FoldHeaderRow(
             tint = if (active) MiuixTheme.colorScheme.primary else ink.icon,
         )
         Spacer(Modifier.width(10.dp))
-        // 进行中的标题轻微呼吸，提示还在跑
         Text(
             text = title,
             style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),

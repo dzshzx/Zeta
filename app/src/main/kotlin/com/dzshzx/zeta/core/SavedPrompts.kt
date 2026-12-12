@@ -25,7 +25,6 @@ object SavedPrompts {
     const val MAX_NAME = 40
     const val MAX_TEXT = 20_000
 
-    /** 名字空着时取内容开头的几个字。 */
     private const val NAME_CHARS = 12
 
     private val json = Json { ignoreUnknownKeys = true }

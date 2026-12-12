@@ -75,7 +75,6 @@ func TestManageSubagentsKillFinishesTasks(t *testing.T) {
 	var out bytes.Buffer
 	b := newStopTestBridge(&out)
 
-	// 失败的 kill 不动任务
 	manageSubagentsUpdates(b, "call_kill_0", `{"Action":"kill","ConversationIds":["`+stopTaskA+`"]}`, "failed")
 	if len(b.activeTasks) != 3 {
 		t.Fatalf("failed kill finished tasks: %v", b.activeTasks)
@@ -98,7 +97,6 @@ func TestManageSubagentsKillFinishesTasks(t *testing.T) {
 	}
 }
 
-// 轮询从父会话记录里读到报错通知后结束任务；样本见 agystore/testdata/subagent_ends。
 func TestPollFinishesTaskOnParentErrorNotice(t *testing.T) {
 	agyDir := t.TempDir()
 	parent := "aaaaaaaa-0000-4000-8000-000000000001"
@@ -163,7 +161,6 @@ func TestSubagentFailConfirmationWindowRecovery(t *testing.T) {
 	if b.activeTasks[stopTaskA] == nil || len(taskNotifications(t, &out)) != 0 {
 		t.Fatalf("首次报错应保留在窗口内：%v", b.activeTasks)
 	}
-	// 子代理写入新步骤恢复运行后，failPolls 应清零；随后再见到一次报错也不应直接失败
 	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Running: true, Progress: "retrying"})
 	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentFailed, Error: "rate limit"})
 	if b.activeTasks[stopTaskA] == nil {
@@ -188,7 +185,6 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 	h.b.SetNowFunc(func() time.Time { return now })
 	h.b.RunOnLoop(func() { h.b.asyncPollInterval = time.Hour })
 
-	// 预先写入子代理已完成的记录，确保第 1 轮结束后任务会正常标记为 completed
 	childTranscript := agystore.TranscriptPath(agyDir, childID)
 	if err := os.MkdirAll(filepath.Dir(childTranscript), 0o755); err != nil {
 		t.Fatal(err)
@@ -200,7 +196,6 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 第 1 轮：invoke_subagent 启动并正常结束
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run"}})
 	p1 := h.waitACP("p1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.sendACP(acpUpdateMsg(coordID, map[string]any{
@@ -222,7 +217,6 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		t.Fatalf("第 1 轮结束且子代理已答完时 activeTasks 应清空，实际 %d", activeAfterTurn1)
 	}
 
-	// 第 2 轮：send_message 唤醒已完成的子代理，协调者随后 end_turn；宽限窗口内不应被 reconcile 误判结束
 	now = now.Add(5 * time.Second)
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "wake"}})
 	p2 := h.waitACP("p2", func(m bridgekit.RPCMessage) bool {
@@ -261,7 +255,6 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		t.Fatalf("send_message 唤醒后在宽限窗口内应保持活跃跟踪")
 	}
 
-	// 验证旧报错在唤醒宽限窗口内不误判失败，超过宽限期仍无新步骤时再标记为 failed
 	oldErrAt := now.Add(-2 * time.Second)
 	h.b.RunOnLoop(func() {
 		h.b.applyPolledProgress(childID, agystore.SubagentProgress{
@@ -297,7 +290,6 @@ func TestReviveGraceProtectsSubagentStopped(t *testing.T) {
 		stopTaskB: {id: stopTaskB, taskType: "local_agent", async: true, revivedAt: now},
 	}
 
-	// SubagentStopped 在宽限期内不得被误杀，而 SubagentKilled 仍应跳过宽限立即收口
 	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentStopped, Summary: "stopped earlier"})
 	b.applyPolledProgress(stopTaskB, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentKilled})
 	if b.activeTasks[stopTaskA] == nil {
@@ -307,7 +299,6 @@ func TestReviveGraceProtectsSubagentStopped(t *testing.T) {
 		t.Fatalf("SubagentKilled 应跳过宽限立即结束")
 	}
 
-	// 超过宽限期仍停留在 SubagentStopped 时，应按 stopped 收口
 	now = now.Add(subagentReviveGrace + time.Second)
 	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentStopped, Summary: "still stopped"})
 	if b.activeTasks[stopTaskA] != nil {
@@ -356,7 +347,6 @@ func TestReconcileActiveTasksAfterTurnErrorPreservesAsync(t *testing.T) {
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T12:58:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=do\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T12:59:30Z","content":"all done"}`,
 	)
-	// 给 revivedID 写入历史全停通知，使其在执行树中呈 SubagentStopped
 	msgDir := filepath.Join(agyDir, "brain", parentID, ".system_generated", "messages")
 	if err := os.MkdirAll(msgDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -364,7 +354,6 @@ func TestReconcileActiveTasksAfterTurnErrorPreservesAsync(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(msgDir, "notice.json"), []byte(`{"id":"notice","sender":"system","recipient":"`+parentID+`","timestamp":"2026-12-08T12:58:30Z","content":"[Notice] All your subagents and background tasks have been stopped."}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// runningID 更新时间晚于 notice
 	_ = os.WriteFile(agystore.TranscriptPath(agyDir, runningID), []byte(`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T12:59:50Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`+"\n"), 0o644)
 
 	var out, acpOut bytes.Buffer
@@ -396,7 +385,6 @@ func TestReconcileActiveTasksAfterTurnErrorPreservesAsync(t *testing.T) {
 		t.Fatalf("同步任务在 turnErr 时应按 failed 收口: %v", ev)
 	}
 
-	// 拿不到执行树（agyDir 为空）且 turnErr != nil 时，仍按 failed 收口
 	var out2, acpOut2 bytes.Buffer
 	b2 := newTestBridge(&out2, &acpOut2)
 	b2.activeTasks = map[string]*bgTask{

@@ -105,7 +105,6 @@ func TestCallMcpToolPermissionDenyRuleAndOrigWirePreserved(t *testing.T) {
 	b := newTestBridge(&out, &acpOut)
 	b.deniedTools = parsePermRules([]string{"mcp__github__delete_repo"})
 
-	// 1. 被 mcp__<srv>__<tool> 规则拒绝
 	b.onPermissionRequest(json.RawMessage(`10`), json.RawMessage(`{
 		"sessionId": "11111111-1111-1111-1111-111111111111",
 		"toolCall": {
@@ -153,7 +152,6 @@ func TestCallMcpToolPermissionDenyRuleAndOrigWirePreserved(t *testing.T) {
 		t.Fatalf("prompt input Arguments = %#v, want object with command=id", inMap["Arguments"])
 	}
 
-	// 核心经 Prompt.Respond 回传对象化后的 updatedInput，桥应还原最初字符串线型
 	roundTrippedInput, _ := json.Marshal(inMap)
 	respJSON, _ := json.Marshal(map[string]any{
 		"behavior":     "allow",
@@ -214,7 +212,6 @@ func TestSubagentAndDirectMCPWorkspacePluginResolution(t *testing.T) {
 		t.Fatalf("subagent normalized tool names = %v", names)
 	}
 
-	// 对照历史 ReadTimeline：同一工作区插件下划线服务器名切分一致
 	tlPath := agystore.TranscriptPath(agystore.Dir(home), "22222222-2222-2222-2222-222222222222")
 	if err := os.MkdirAll(filepath.Dir(tlPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -395,7 +392,6 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 
 	liveItems, liveUsage := reduceLiveOutputs(t, decodeLines(t, &out), userText)
 
-	// 2. 历史存储（agystore）路径：等价原始记录写入 transcript.jsonl 并经 ReadTimeline 归约。
 	tlPath := agystore.TranscriptPath(agystore.Dir(home), "33333333-3333-3333-3333-333333333333")
 	if err := os.MkdirAll(filepath.Dir(tlPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -434,7 +430,6 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 	histU.FinishHistory()
 	histUsage := histU.Snapshot(nil)
 
-	// 3. 核对两端 Item 序列、规范化工具名、对象化参数与用量完全一致。
 	liveView := snapshotItemsForParity(liveItems)
 	histView := snapshotItemsForParity(histR.Items)
 	if !reflect.DeepEqual(liveView, histView) {
@@ -448,7 +443,6 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 		t.Fatalf("实时上下文占用 = %v, want 12000", liveUsage.ContextTokens)
 	}
 
-	// 验证 outputTokens=0 回退 thoughtTokens 在实时累积与历史归一化间一致。
 	inLive, outLive, readLive, writeLive := (&bridge{}).accumulateUsageLocked(acpPromptResult{
 		Usage: &acpUsage{InputTokens: 500, OutputTokens: 0, CachedReadTokens: 100, ThoughtTokens: 80},
 	})
@@ -459,7 +453,6 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 }
 
 func TestMCPInputNormalizationAndToolInferenceEdges(t *testing.T) {
-	// 1. normalizeInputObj 边界：非对象、缺少 Arguments、已对象化、带空白 JSON 对象字符串、数组/纯文本/畸形字符串。
 	cases := []struct {
 		name string
 		raw  string
@@ -489,7 +482,6 @@ func TestMCPInputNormalizationAndToolInferenceEdges(t *testing.T) {
 		})
 	}
 
-	// 2. call_mcp_tool 缺少 ServerName 或 ToolName 时不拼空段名。
 	if got := inferToolName(acpToolUpdate{
 		Name:     "call_mcp_tool",
 		RawInput: json.RawMessage(`{"ServerName":"phone"}`),

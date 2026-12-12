@@ -186,7 +186,6 @@ func (h *Hub) emitConvEvent(ev ConvEvent) {
 	sshlink.RunSafe("hub.onConvEvent", func() { h.onConvEvent(ev) })
 }
 
-// wireClientEvents 把一台设备 chat.Client 的推送与生命周期钩子接到 Hub 事件流。
 func (h *Hub) wireClientEvents(backend string, cl *chat.Client) {
 	cl.SetEvents(chat.Events{
 		OnState: func(conv *chat.Conversation, prev, next chat.State) {
@@ -301,7 +300,6 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	convID := e.id
 	u := cloneUnattended(e.unattended)
 
-	// 1. 检测会话改号（rekey）：临时 key -> 真实 session_id，或 /clear 切换 session_id
 	newIdent := cmp.Or(next.Session, next.Key)
 	var rekeyFrom, rekeyTo string
 	if newIdent != "" {
@@ -316,7 +314,6 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		e.lastIdent = newIdent
 	}
 
-	// 2. 检测待用户确认的 prompts 列表变化
 	nextSig := promptSignature(next.Prompts)
 	promptsChanged := !slices.Equal(e.lastPrompts, nextSig)
 	if promptsChanged {
@@ -324,7 +321,6 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	}
 
 	if prev.Session != "" && next.Session != "" && prev.Session != next.Session {
-		// /clear 换了会话号，旧的文件和首句不能留给新会话。
 		e.session = hostlink.Session{Backend: backend, ID: next.Session, Cwd: next.Cwd, Harness: next.Harness, Title: next.Title, Preview: next.Preview}
 		e.touchMeta()
 	}
@@ -427,16 +423,13 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 		Busy:       conv.Busy(),
 		Unattended: u,
 	}
-	// 1. 先在 busy 仍为 true 时发出 turnEnding
 	h.emitConvEvent(ev)
 
-	// 2. 清 busy（从 true 变为 false）
 	clearBusy()
 	if convID == h.convs.foregroundID && sid != "" {
 		h.revs.Sessions++
 	}
 
-	// 3. 紧随清 busy 之后发出 turnFinished
 	ev.Type = EventTurnFinished
 	ev.Busy = conv.Busy()
 	h.emitConvEvent(ev)
@@ -452,7 +445,6 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 	}
 }
 
-// handleConvClosed 由主线程主动关闭路径调用，抢占关闭事件资格后发事件（避免随后后台 conv.Close 重复发）。
 func (h *Hub) handleConvClosed(backend string, conv *chat.Conversation, key, session, reason string) {
 	if conv == nil || !conv.ClaimCloseNotify() {
 		return

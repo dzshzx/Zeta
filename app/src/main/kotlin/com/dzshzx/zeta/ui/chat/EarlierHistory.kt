@@ -33,26 +33,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/*
- * 长对话往上翻：打开时只载入最近的一段，往上翻到顶附近时自动接上更早的一页。“更早的记录”那一行是列表的第一项。
- *
- * 新的一页插在列表前面时由 [KeepReadingPosition] 让正看着的那条留在原处。LazyColumn 自己也按第一项的 key 保持位置，
- * 但只在第一项附近（约 130 项）里找那个 key，一页有上千条时找不到，视野会跳；翻到最顶上时第一项又是“更早的记录”那行，
- * 它留在原处的话插进来的内容会把正看着的那条往下推。
- */
-
-/** 列表里“更早的记录”那一行的 key。 */
 const val EarlierRowKey = "earlier"
 
 private val EarlierRowHeight = 44.dp
 
-/** 往上翻到离顶这么多项以内时载入更早的一页。 */
 private const val LoadAhead = 3
 
-/**
- * 列表顶上“更早的记录”那一行：平时是一个可以点的“载入更早的 N 条记录”胶囊（往上翻到顶附近时会自己载入，
- * 内容不满一屏、翻不动时点它），载入中胶囊里换成转圈，没读到时说明原因，能重试的点一下重试。几种样子一样高。
- */
 @Composable
 fun EarlierHistoryRow(
     skipped: Int,
@@ -93,7 +79,6 @@ fun EarlierHistoryRow(
     }
 }
 
-/** 上次排版时列表里第一条消息的 key；只在排版前比一下，不用触发重组。 */
 private class SeenFirstKey {
     var key: Any? = null
 }
@@ -119,15 +104,12 @@ fun KeepReadingPosition(listState: LazyListState, firstKey: Any?, indexOf: (Any)
     }
 }
 
-/** 往上翻到顶附近时自动载入更早的记录。返回要挂到聊天列表上的嵌套滚动连接（用来认出用户往上翻）。 [onLoad] 在开始载入前调（停掉贴底跟随：接上一页后内容变长，不能被拽回底部）。 */
 @Composable
 fun rememberEarlierPaging(
     conversation: Conversation,
     listState: LazyListState,
     onLoad: () -> Unit,
 ): NestedScrollConnection {
-    // 用户真往上翻过才载入：数据插进来、重新排版、程序滚动（查找跳转、贴底跟随）都不算（照 Eta）。每载入一次用掉一次。
-    // 记下是对哪段没载入的部分翻的：一页刚接上时，不能拿载入前的那次翻动再载一页
     val demand = remember(conversation) { mutableStateOf<Int?>(null) }
     val latestOnLoad by rememberUpdatedState(onLoad)
     val connection = remember(demand) { EarlierPagingConnection(conversation, demand) }
@@ -158,7 +140,6 @@ private class EarlierPagingConnection(
     private val demand: MutableState<Int?>,
 ) : NestedScrollConnection {
     private fun scrolled(y: Float) {
-        // 手指往下拖（内容往上翻）时 y 为正
         if (y != 0f) demand.value = if (y > 0f) conversation.earlier else null
     }
 
@@ -172,7 +153,6 @@ private class EarlierPagingConnection(
         available: Offset,
         source: NestedScrollSource,
     ): Offset {
-        // 松手后的惯性滑动也算
         scrolled(consumed.y)
         return Offset.Zero
     }

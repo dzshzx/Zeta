@@ -20,15 +20,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/**
- * 设备与系统一类的手机工具：找已装的应用、以 root 执行命令、开关和档位、音量与播放、闹钟和计时器、系统设置、应用、设备信息、日志。 都不碰屏幕，优先用 root
- * 命令；各领域的命令拼装和解析在同目录的 Device*.kt、XiaomiClock.kt 里。
- */
 internal object DeviceTools : PhoneToolGroup {
     private const val FIND_APPS = "find_apps"
     private const val SHELL = "shell"
 
-    /** shell 的标准输出、标准错误各最多交回这么多字符（留最后的）。 */
     private const val OUTPUT_LIMIT = 30_000
 
     override val tools: List<PhoneTool> =
@@ -210,8 +205,6 @@ internal object DeviceTools : PhoneToolGroup {
             else -> throw ToolError("没有这个工具：$name")
         }
 
-    // ---- find_apps ----
-
     private fun findApps(context: Context, query: String): JsonObject {
         val apps =
             (if (query.isBlank()) InstalledApps.launchable(context)
@@ -220,8 +213,6 @@ internal object DeviceTools : PhoneToolGroup {
         if (apps.isEmpty()) return toolText("没有找到匹配“$query”的应用")
         return toolText(apps.take(200).joinToString("\n") { "${it.label}  ${it.packageName}" })
     }
-
-    // ---- shell ----
 
     /** 照原样交回标准输出、标准错误和退出码；退出码不是 0 算失败。 */
     internal fun shell(a: JsonObject, sh: Shell = this.sh): JsonObject {
@@ -233,7 +224,6 @@ internal object DeviceTools : PhoneToolGroup {
         return if (result.exitCode == 0) toolText(body) else toolFailure(body)
     }
 
-    /** shell 交回去的正文：标准输出、标准错误（各自只留末尾），最后一行是退出码或超时。 */
     private fun shellOutput(result: CommandResult, timeout: Int): String {
         val body = StringBuilder()
         if (result.stdout.isNotEmpty()) body.append(tail(result.stdout))
@@ -246,7 +236,6 @@ internal object DeviceTools : PhoneToolGroup {
         return body.toString()
     }
 
-    /** 有内容、又不在行首时换一行。 */
     private fun StringBuilder.endLine() {
         if (isNotEmpty() && !endsWith('\n')) append('\n')
     }
@@ -254,8 +243,6 @@ internal object DeviceTools : PhoneToolGroup {
     private fun tail(value: String): String =
         if (value.length <= OUTPUT_LIMIT) value
         else "…（前面省略 ${value.length - OUTPUT_LIMIT} 个字符）\n" + value.takeLast(OUTPUT_LIMIT)
-
-    // ---- device_state ----
 
     private val sh: Shell = RootShell
 
@@ -301,7 +288,6 @@ internal object DeviceTools : PhoneToolGroup {
         }
         val plan = DeviceSwitches.setPlan(target, value)
         val before = readState(context, target)
-        // 亮度即使数值相同也要照做：顺带关掉自动亮度
         if (target != "brightness" && DeviceSwitches.reached(target, before, plan.expect))
             return "$target: $before (already)"
         if (target == "hotspot")
@@ -321,8 +307,6 @@ internal object DeviceTools : PhoneToolGroup {
             if (target == "brightness") append("\nauto_brightness: off")
         }
     }
-
-    // ---- media ----
 
     private fun media(a: JsonObject): String {
         val action = a.str("action") ?: "status"
@@ -365,8 +349,6 @@ internal object DeviceTools : PhoneToolGroup {
             else -> throw ToolError("不认识的 action：$action")
         }
     }
-
-    // ---- clock ----
 
     private fun contentOut(command: String): String {
         val output = sh.out(command)
@@ -480,8 +462,6 @@ internal object DeviceTools : PhoneToolGroup {
         }
     }
 
-    // ---- system_setting ----
-
     private fun systemSetting(a: JsonObject): String {
         val namespace =
             a.str("namespace")?.takeIf { it in setOf("system", "secure", "global") }
@@ -506,18 +486,15 @@ internal object DeviceTools : PhoneToolGroup {
         }
     }
 
-    /** system_setting 的 key：不能是空的，不能含空白。 */
     private fun settingKey(a: JsonObject): String =
         a.str("key")?.trim()?.takeIf { it.isNotEmpty() && it.none { c -> c.isWhitespace() } }
             ?: throw ToolError("要给 key（不含空白）")
 
-    /** 一项设置现在的值，没设过是 `(not set)`。 */
     private fun settingValue(namespace: String, key: String): String =
         sh.out("settings get $namespace ${RootExec.quote(key)}").removeSuffix("\n").let {
             if (it == "null") "(not set)" else it
         }
 
-    /** 列出一个命名空间里的设置，[filter] 不为空时只列键名含它的，最多 300 行。 */
     private fun settingList(namespace: String, filter: String): String {
         val rows =
             sh.out("settings list $namespace", 20_000)
@@ -534,8 +511,6 @@ internal object DeviceTools : PhoneToolGroup {
         return rows.take(300).joinToString("\n") +
             if (rows.size > 300) "\n…(${rows.size - 300} more; use filter)" else ""
     }
-
-    // ---- app_control ----
 
     private fun label(context: Context, packageName: String): String? = runCatching {
         val pm = context.packageManager
@@ -633,7 +608,6 @@ internal object DeviceTools : PhoneToolGroup {
             if (after == "0" || after == "1") "enabled" else "state enabled=$after（没解冻）"
     }
 
-    /** usage、recent：最近几小时各应用的前台时长，或最近打开的应用。给了 [packageName] 时只看它，否则不列桌面和系统界面。 */
     private fun appActivity(
         context: Context,
         a: JsonObject,
@@ -661,7 +635,6 @@ internal object DeviceTools : PhoneToolGroup {
             }
     }
 
-    /** recent：[since] 以来打开过的应用，新的在前。 */
     private fun recentApps(
         context: Context,
         events: List<DeviceApps.Event>,
@@ -678,8 +651,6 @@ internal object DeviceTools : PhoneToolGroup {
         return "apps opened in the last $hours h, newest first:\n" +
             rows.joinToString("\n") { (time, p) -> "${time.format(CLOCK)} ${named(context, p)}" }
     }
-
-    // ---- device_info ----
 
     private fun deviceInfo(a: JsonObject): String {
         val limit = (a.int("limit") ?: 15).coerceIn(1, 50)
@@ -707,8 +678,6 @@ internal object DeviceTools : PhoneToolGroup {
             else -> throw ToolError("what 只能是 " + DeviceInfo.WHAT.joinToString("、") + "，收到 $what")
         }
     }
-
-    // ---- logcat ----
 
     private fun logcat(a: JsonObject): String {
         val packageName = a.str("package")?.trim()?.takeIf { it.isNotEmpty() }
@@ -740,8 +709,6 @@ internal object DeviceTools : PhoneToolGroup {
             throw ToolError("logcat 失败：" + output.stderr.trim().take(300))
         return DeviceLogcat.trim(output.stdout).ifBlank { "no matching log lines" }
     }
-
-    // ---- 标题 ----
 
     override fun title(name: String, input: JsonObject): String =
         when (name) {
@@ -779,7 +746,6 @@ internal object DeviceTools : PhoneToolGroup {
             else -> name
         }
 
-    /** app_control：对哪个应用做什么。 */
     private fun appTitle(input: JsonObject): String {
         val action = input.str("action")
         if (action == "install") {
@@ -796,16 +762,13 @@ internal object DeviceTools : PhoneToolGroup {
         )
     }
 
-    /** device_state：查看或设置哪一项。 */
     private fun stateTitle(input: JsonObject): String {
         val target = input.str("target") ?: return Strings.phoneTitleViewSwitches()
-        // 「打开 Wi-Fi」「打开蓝牙」：名字是英文时和前面的中文之间空一格
         val what = Strings.phoneSwitchName(target).let { titleGap(it) + it }
         if (input.str("action") == "set") return setTitle(target, what, anyString(input, "value"))
         return Strings.phoneTitleViewSwitch(what)
     }
 
-    /** media：调音量、看状态，或者按哪个播放键。 */
     private fun mediaTitle(input: JsonObject): String =
         when (val action = input.str("action")) {
             "set_volume" ->
@@ -819,7 +782,6 @@ internal object DeviceTools : PhoneToolGroup {
             else -> Strings.phoneTitleMediaKey(action)
         }
 
-    /** clock：闹钟和倒计时的各个动作。 */
     private fun clockTitle(input: JsonObject): String {
         val time =
             input.int("hour")?.let { h ->
@@ -871,7 +833,6 @@ internal object DeviceTools : PhoneToolGroup {
         }
     }
 
-    /** 秒数说成「5 分钟」「1 小时 30 分」（按界面语言）。 */
     internal fun spoken(seconds: Int): String {
         val h = seconds / 3600
         val m = (seconds % 3600) / 60
@@ -885,13 +846,11 @@ internal object DeviceTools : PhoneToolGroup {
         return parts.joinToString(" ")
     }
 
-    /** 字符串、数字、布尔都当字符串取（Claude 可能给 value: true 或 value: 50）。 */
     private fun anyString(a: JsonObject, key: String): String? =
         (a[key] as? JsonPrimitive)?.contentOrNull
 
     private val CLOCK = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
 
-    /** 桌面和系统界面：使用时长、最近打开里不列。 */
     private val HOME_PACKAGES =
         setOf("com.miui.home", "com.android.systemui", "com.android.launcher3")
 }

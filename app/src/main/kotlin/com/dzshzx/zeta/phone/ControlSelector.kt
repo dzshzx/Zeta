@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.phone
 
-/** 控件上能拿来匹配的信息，从 AccessibilityNodeInfo 抄出来（这样匹配规则不碰 Android，能做单元测试）。 */
 internal data class ControlFacts(
     val text: String? = null,
     val description: String? = null,
@@ -13,7 +12,6 @@ internal data class ControlFacts(
     val enabled: Boolean = true,
 )
 
-/** 找控件是为了做什么：同样对得上的几个里，优先挑能做这件事的。 */
 internal enum class ControlPurpose {
     TAP,
     LONG_PRESS,
@@ -76,7 +74,6 @@ internal class ControlSelector private constructor(val match: String?, val id: S
         return if (best < 0) null else ControlPick(best, ties)
     }
 
-    /** 挑控件时的排位，越大越好：对得上的程度、能不能做这件事、可不可用，输入时前两样对调。 */
     private fun rank(facts: ControlFacts, score: Int, purpose: ControlPurpose): Long {
         val fit = if (fits(facts, purpose)) 1L else 0L
         val enabled = if (facts.enabled) 1L else 0L

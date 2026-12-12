@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// TestAdversarial_LegacyStatePathFallbackForFirstSlot 验证 claude-a 与空账号名在仅存在历史 rate-limits.state 时，
-// readLastState 能回退读取历史去重状态，避免重复记录相同读数。
 func TestAdversarial_LegacyStatePathFallbackForFirstSlot(t *testing.T) {
 	dir := t.TempDir()
 	const resets = 1_790_442_000
@@ -17,7 +15,6 @@ func TestAdversarial_LegacyStatePathFallbackForFirstSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 同值读数写入 claude-a，应命中历史 rate-limits.state 去重而不重复追加
 	written, err := Append(dir, Entry{
 		Tool:          ToolClaude,
 		Account:       "claude-a",

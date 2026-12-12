@@ -40,8 +40,6 @@ TEST_TMPFS=/run/gotest
 tracked_state() { git status --porcelain --untracked-files=no && git diff HEAD | git hash-object --stdin; }
 before=$(tracked_state)
 
-# changed_files：这次要合入的改动涉及的文件，一行一个；outside_app：进不了测试版的路径
-# （设备上的成套验收 tools/acceptance 也用这两个挑项）
 # shellcheck source=scripts/changed-files.sh
 source scripts/changed-files.sh
 
@@ -73,7 +71,6 @@ gradle_skip_reason() {
 }
 skip_gradle=$(gradle_skip_reason)
 
-# 仓里不许有 Python 文件。
 check_no_python() {
   local py
   py=$(git -c core.quotepath=false ls-files --cached --others --exclude-standard -- '*.py' '*.pyi' '*.pyw')
@@ -84,7 +81,6 @@ check_no_python() {
 }
 check_no_python
 
-# 按源码文字查的禁用写法与命名规定（各条的缘由见脚本里的注释）
 scripts/source-rules.sh
 
 # 轻量并行：把不写同一文件、内存开销可控的检查分批并发跑，并用信号量将同批活跃子进程数限制在 par_max（默认 4），
@@ -230,7 +226,6 @@ if [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   go_race_flags=(-race)
 fi
 
-# 1. 格式、工具行数与 hub 内嵌资源生成并行：
 par_start check_ktfmt
 par_start check_gofmt "$go_root/bin/gofmt"
 par_start check_sh_syntax
@@ -238,8 +233,6 @@ par_start scripts/harness-count.sh --check
 par_start hub/scripts/assets.sh
 par_wait
 
-# 2. 仓根主模块（helper、tools/release、tools/vdisplay、client、hub、windows）：
-# 静态检查、分目录依赖核对与两组测试互不写同一文件，并行执行。
 check_main_deps() {
   local dir=$1 goos=$2 want got list want_deps got_deps status=0
   shift 2
@@ -314,7 +307,6 @@ par_start check_main_deps windows windows windows hub client helper
 par_start check_desktop_no_cli_protocol
 par_wait
 
-# 文字表（docs/i18n.md）
 check_catalogs() {
   local out
   if ! out=$(go tool mygo i18n check "$1" 2>&1) || grep -q 'warning:' <<<"$out"; then

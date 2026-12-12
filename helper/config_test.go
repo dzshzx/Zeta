@@ -15,9 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
-// config.*：参数和 id、method 平级写在请求那一行里，结果编成 JSON 就是回复的 result。在临时 HOME 里真读写。
-
-// configCall 发一行请求，返回 result 编成的 JSON。
 func configCall(t *testing.T, line string) (string, error) {
 	t.Helper()
 	var req serveRequest
@@ -47,7 +44,6 @@ func mustConfig(t *testing.T, line string) string {
 	return out
 }
 
-// 同时改 settings.json 的请求各自按校验值写回，撞上了重做，一个都不丢。
 func TestServeConfigConcurrentWrites(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -76,7 +72,6 @@ func readFileString(t *testing.T, path string) string {
 	return string(data)
 }
 
-// 经 serve 到核心：config. 的请求各自回复，结果在 result 里。
 func TestServeRoutesConfig(t *testing.T) {
 	e := testEnv(t)
 	inProcessCore(t, e, fastWatch)

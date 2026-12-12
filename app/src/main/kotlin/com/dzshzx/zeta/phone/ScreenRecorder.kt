@@ -31,7 +31,6 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 
-/** screen_record 要录哪块屏。 */
 internal sealed interface RecordTarget {
     /** 这个对话的后台屏幕：画面本来就进 Zeta 的进程，Zeta 自己编码。 */
     class Background(val screen: VirtualScreen) : RecordTarget
@@ -94,7 +93,6 @@ internal class ScreenRecorder(
     }
 }
 
-/** 录好的视频交到哪：Linux 里的路径（给 Claude）和 Android 一侧的同一个文件（以 root 写）。 */
 internal class RecordOutput(
     val linuxDir: String,
     val linuxPath: String,
@@ -104,7 +102,6 @@ internal class RecordOutput(
     val owner: String,
 )
 
-/** 录屏的纯逻辑：参数、路径、命令、编码尺寸。单元测试在 ScreenRecordingTest。 */
 internal object ScreenRecording {
     const val MAX_SECONDS = 180
     const val DEFAULT_SECONDS = 60
@@ -185,7 +182,6 @@ internal object ScreenRecording {
     private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT)
 }
 
-/** 正在录的一段。 */
 private abstract class Recording(val where: String, val output: RecordOutput) {
     protected val startedAt = SystemClock.elapsedRealtime()
 
@@ -211,7 +207,6 @@ private abstract class Recording(val where: String, val output: RecordOutput) {
     }
 }
 
-/** 主屏：root 起的 screenrecord，进程号 [pid]。 */
 private class RootRecording(
     output: RecordOutput,
     private val pid: Int,
@@ -252,7 +247,6 @@ private class RootRecording(
     }
 }
 
-/** 后台屏幕：Zeta 自己把画面编成 mp4，先写在应用缓存里的 [file]，停下后以 root 抄进 Linux。 */
 private class FrameRecording
 private constructor(
     output: RecordOutput,
@@ -291,7 +285,6 @@ private constructor(
         }
     }
 
-    /** 录屏线程：有新的一帧就画上去，随时取走编好的数据；停下或到时限后收尾。 */
     private fun run() {
         val info = MediaCodec.BufferInfo()
         val deadline = SystemClock.uptimeMillis() + limitMs
@@ -331,7 +324,6 @@ private constructor(
         }
     }
 
-    /** 取走编码器已经编好的数据写进 mp4。[untilEnd]：一直取到流结束（最多等 [END_WAIT_MS]）。 */
     private fun drain(info: MediaCodec.BufferInfo, untilEnd: Boolean) {
         val giveUp = SystemClock.uptimeMillis() + END_WAIT_MS
         while (true) {
@@ -347,7 +339,6 @@ private constructor(
         }
     }
 
-    /** 写一块编好的数据。返回是不是流的结尾。 */
     private fun write(index: Int, info: MediaCodec.BufferInfo): Boolean {
         val buffer = codec.getOutputBuffer(index)
         val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
@@ -372,7 +363,6 @@ private constructor(
     }
 
     companion object {
-        /** 看实时画面的间隔：约 15 帧每秒。 */
         private const val FRAME_MS = 66L
         private const val END_WAIT_MS = 3_000L
         private const val BIT_RATE = 4_000_000

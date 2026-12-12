@@ -97,20 +97,17 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "file": "/f.jsonl", "cwd": "/w", "harness": "agy"})
 
-	// 1. 历史载入后与基线一致，不应重复计算（1000+500=1500）
 	base := waitForTotal(usage.Tokens{Input: 1500, Output: 150, CacheRead: 3000})
 	if base.TotalCost == nil || !base.CostEstimated {
 		t.Fatalf("历史基线费用异常：%+v", base)
 	}
 
-	// 2. 进程活着、协调者答完了，swarm 成员还在干活：主会话用量仍应自动轮询并实时累加
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine(sid), resultOK)
 	if h.state(1, "busy") != false {
 		t.Fatal("协调者应已答完")
 	}
-	// 答完时的那次读和赶上的补读之外，再读到的只能来自轮询
 	after := readCount()
 	waitFor(t, "答完后接着轮询", func() bool { return readCount() >= after+3 })
 	mu.Lock()
@@ -185,7 +182,6 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 启动第一次异步读取并卡在读盘途中
 	if _, err := c.Call(func() (any, error) {
 		c.refreshLiveUsage()
 		return nil, nil
@@ -194,7 +190,6 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 	}
 	<-firstStarted
 
-	// 磁盘已写入最终步数，且会话空闲并触发终态 refreshLiveUsage（此时 reading == true，应挂起 pending）
 	mu.Lock()
 	value.MainTotal = usage.Tokens{Input: 450, Output: 45, CacheRead: 900}
 	mu.Unlock()
@@ -205,7 +200,6 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 放行第一次在途旧读取；回调完成后应自动补读一次，拿到最终 450/45/900
 	close(releaseFirst)
 
 	want := usage.Tokens{Input: 450, Output: 45, CacheRead: 900}

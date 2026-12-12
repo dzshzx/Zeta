@@ -30,7 +30,6 @@ class PhoneBridgeTest {
 
     @Test
     fun rootClientUsesBackgroundScreenAndOthersAreRefused() {
-        // 外部入口的胶囊在最后一个调用结束后停留 30 秒：调短，测完等它收起（这个计时器在测试版启动时读，所以改完冷启动）
         shortenTimers(TestTimer.BridgeLinger to 1_000)
         Zeta.coldStart()
         try {
@@ -44,7 +43,6 @@ class PhoneBridgeTest {
         }
     }
 
-    /** root 连（像工作站上 sudo 那样）：在后台屏幕上打开设置；断开再连、同一个标识，读屏读到的还是它。 */
     private fun usesBackgroundScreen() {
         BridgeClient.install()
 
@@ -66,7 +64,6 @@ class PhoneBridgeTest {
         val displays = Zeta.displaysWith("$SETTINGS_APP/")
         assertTrue("设置没开在后台屏幕上：开在屏 $displays", displays.isNotEmpty() && 0 !in displays)
 
-        // 断开再连、同一个标识：后台屏幕还是那块，设置还开着
         val second = talk(BridgeClient.call(4, "screen"))
         val screen =
             second.byId[4]
@@ -80,14 +77,12 @@ class PhoneBridgeTest {
         )
     }
 
-    /** Debian 里不带 sudo 的进程：入口不认，连上就断，什么也收不到。 */
     private fun refusesOrdinaryUser() {
         val user = Zeta.linuxUser
         BridgeClient.install()
         Device.sh(
             "cp ${BridgeClient.BIN} ${Zeta.ROOTFS}$DEBIAN_HELPER && chmod 755 ${Zeta.ROOTFS}$DEBIAN_HELPER",
         )
-        // 先打出自己的 uid 再换成 zeta-helper：核对确实是普通用户连的
         val r =
             BridgeClient.talkWith(
                     "chroot ${Zeta.ROOTFS} /usr/sbin/runuser -u $user -- /bin/sh -c '/usr/bin/id -u >&2; exec $DEBIAN_HELPER phone-mcp ${Zeta.PKG}'",
@@ -101,7 +96,6 @@ class PhoneBridgeTest {
         assertEquals("普通用户连上入口还收到了应答：$r", "", r.out.trim())
     }
 
-    /** 以 root、标识 [KEY] 连一次入口，发 initialize 和 [calls]：zeta-helper 要正常结束、initialize 要有应答。 */
     private fun talk(vararg calls: JSONObject): BridgeClient.Replies =
         BridgeClient.talk(KEY, *calls).also {
             assertEquals("zeta-helper phone-mcp 没有正常结束：$it", 0, it.helper.code)
@@ -109,7 +103,6 @@ class PhoneBridgeTest {
         }
 
     private companion object {
-        /** Debian 里的路径（Android 一侧在 rootfs 下）。 */
         const val DEBIAN_HELPER = "/tmp/zeta-bridge-helper"
         const val KEY = "bridge-test"
     }

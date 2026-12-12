@@ -10,8 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// 侧栏排序用的时刻和位置（sessiontimes.go）。
-
 func ts(sec int) string {
 	return time.Date(2026, 11, 26, 8, 0, sec, 0, time.UTC).Format(time.RFC3339Nano)
 }
@@ -38,11 +36,11 @@ func TestSummaryCreatedAndRepliedSkipToolsAndSidechains(t *testing.T) {
 		`{"type":"queue-operation","timestamp":"`+ts(1)+`"}`,
 		userAt(2, "第一句"),
 		assistantLine(3, "tool_use", false),
-		assistantLine(4, "end_turn", false), // 最后一次回答完
-		filler(3*claudestore.LiteBytes),     // 结尾那段里没有：往回找
+		assistantLine(4, "end_turn", false),
+		filler(3*claudestore.LiteBytes),
 		userAt(10, "接着做"),
 		assistantLine(11, "tool_use", false),
-		assistantLine(12, "end_turn", true), // 子代理的不算
+		assistantLine(12, "end_turn", true),
 		`{"type":"user","timestamp":"`+ts(13)+`","message":{"content":[{"type":"tool_result","content":"x"}]}}`,
 	)
 	got := summaryOf(t, path)
@@ -71,7 +69,6 @@ func TestSummaryNoReplyFallsBackToCreated(t *testing.T) {
 	}
 }
 
-// 记录在一行中间跨过结尾那段的起点时，那一行整行留给往回找。
 func TestSummaryReplyStraddlingTailStart(t *testing.T) {
 	e := testEnv(t)
 	path := e.Root + "/-p/66666666-6666-6666-6666-666666666666.jsonl"
@@ -87,7 +84,6 @@ func TestSummaryReplyStraddlingTailStart(t *testing.T) {
 	}
 }
 
-// 订阅里文件只是变长了：往回只找到上次的大小，再往前的用上次读到的。
 func TestSummaryAfterStopsAtKnownSize(t *testing.T) {
 	e := testEnv(t)
 	path := e.Root + "/-p/77777777-7777-7777-7777-777777777777.jsonl"
@@ -126,7 +122,6 @@ func TestOrderSessionRanksAndPrunes(t *testing.T) {
 	if err := os.Remove(b); err != nil {
 		t.Fatal(err)
 	}
-	// 再记一次时顺手清掉记录已经不在的
 	if err := sessions.OrderSession(e, "88888888-8888-8888-8888-888888888888", 1e15+0.5); err != nil {
 		t.Fatal(err)
 	}

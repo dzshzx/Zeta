@@ -121,7 +121,6 @@ data class RemoteDirPickerSnapshot(
     val off: Boolean = false,
 )
 
-/** 从 `zeta-hub` 的 `state.delta` 解码出的设备清单与本机信息补丁。 */
 internal data class HubDevicesPatch(
     val full: Boolean,
     val remoteHosts: List<RemoteHost>? = null,
@@ -138,10 +137,6 @@ internal data class HubDevicesPatch(
     val listed: String? = null,
 )
 
-/**
- * 将 `hub/mobile` 的 `Device`、`State`/`StateDelta`、`DeviceCheck` 与 `DirPickerSnapshot` 经
- * `core/hub/wire` 解码为 Kotlin 模型。
- */
 internal object HubDevicesDecoder {
     fun decodeSnapshot(state: JsonObject): HubDevicesPatch {
         val wire = HubWireJson.decode(StateWire.serializer(), state, "state")

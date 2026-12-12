@@ -28,8 +28,6 @@ type dirListEntry struct {
 	names []string
 }
 
-// transcriptScanSnapshot 是按偏移增量扫描 transcript.jsonl 得到的不可变快照：
-// 用于无 subagents/ 目录的回退发现、累计工具数与首步时间戳。
 type transcriptScanSnapshot struct {
 	stat         fsutil.FileStat
 	offset       int64
@@ -42,8 +40,8 @@ type transcriptScanSnapshot struct {
 }
 
 type scanCacheEntry struct {
-	committed *transcriptScanSnapshot // 止于最后一个 \n 的状态与偏移，供下次增量续扫
-	view      *transcriptScanSnapshot // 含本次临时应用的 EOF 未换行完整尾行（无尾行时与 committed 同指针）
+	committed *transcriptScanSnapshot
+	view      *transcriptScanSnapshot
 }
 
 type swarmRosterCacheEntry struct {
@@ -516,7 +514,6 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeReadMap bool) ([]*c
 		readMap, readStat = readNodeReadMap(nc, filepath.Join(msgDir, "read.json"))
 	}
 
-	// 筛出尚未缓存的不可变消息文件
 	var needRead []string
 	var cached []*cachedAgentMsg
 	nc.mu.Lock()
@@ -589,10 +586,6 @@ func recordMsgErrorSignal(m *cachedAgentMsg, filterTarget string, msgErrors map[
 	}
 }
 
-// ---------------------------------------------------------------------------
-// 公共失败归类与卡顿告警原语（SwarmReader 与 AgentTreeReader 共用）
-// ---------------------------------------------------------------------------
-
 var retryableAPIErrorRe = regexp.MustCompile(`^API error \(attempt \d+\):`)
 
 // isRetryableAPIError 识别 agy 在退避重试期间写入 transcript.jsonl 的瞬时 API 重试报错。
@@ -600,7 +593,6 @@ func isRetryableAPIError(text string) bool {
 	return retryableAPIErrorRe.MatchString(strings.TrimSpace(text))
 }
 
-// hasTerminalTranscriptError 判断记录尾部摘要是否停留在不可自动重试的 ERROR_MESSAGE 终态失败。
 func hasTerminalTranscriptError(tr *transcriptSummary) bool {
 	return tr != nil && !tr.Unreadable && tr.HasLast && tr.Last.Type == "ERROR_MESSAGE" && !isRetryableAPIError(tr.Last.Error)
 }
@@ -635,7 +627,6 @@ func resolveStepFailure(tr *transcriptSummary, now time.Time) (*sessionproto.Age
 	return sessionproto.ClassifyAgentFailure(text), time.Time{}
 }
 
-// resolveAgentFailure 综合节点自身记录失败与父会话报错通知，返回统一的失败归类与下次重试判定时刻。
 func resolveAgentFailure(tr *transcriptSummary, stop subagentStopState, killed bool, now time.Time) (*sessionproto.AgentFailure, time.Time) {
 	if killed {
 		return nil, time.Time{}
@@ -648,7 +639,6 @@ func resolveAgentFailure(tr *transcriptSummary, stop subagentStopState, killed b
 	return sessionproto.ClassifyAgentFailure(text), time.Time{}
 }
 
-// agentStuckAlert 判断运行中的节点是否已超过卡顿无活动阈值，返回是否触发、起始毫秒与下次检查时刻。
 func agentStuckAlert(trMtimeNs int64, now time.Time) (stuck bool, sinceMs int64, nextAt time.Time) {
 	if trMtimeNs <= 0 {
 		return false, 0, time.Time{}

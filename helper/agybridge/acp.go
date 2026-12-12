@@ -123,7 +123,6 @@ func initializeACP(c *bridgekit.Client, clientVersion string, caps map[string]an
 	return raw, nil
 }
 
-// agyVersionAtLeast：version 里第一个 x.y.z 不低于 min；读不出 x.y.z 时为假。
 func agyVersionAtLeast(version string, min [3]int) bool {
 	m := semverTriplet.FindStringSubmatch(version)
 	if m == nil {

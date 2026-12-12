@@ -59,7 +59,6 @@ class SettingsSubPageStackTest {
             setStack = { stack = it }
         }
 
-        // 单元素列表（listOf 返回 SingletonList）恢复时不能崩
         compose.runOnIdle { setStack(listOf(SettingsSubPage.RemoteHosts)) }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle { assertEquals(listOf(SettingsSubPage.RemoteHosts), current) }
@@ -85,7 +84,6 @@ class SettingsSubPageStackTest {
             ) { page ->
                 Box(Modifier.fillMaxSize()) {
                     if (page == SettingsSubPage.RemoteHosts) {
-                        // 验证压入 SshKeys 再弹出后，RemoteHosts 的局部状态保留不重建
                         remember {
                             remoteHostsInitCount += 1
                             mutableIntStateOf(remoteHostsInitCount)
@@ -102,14 +100,12 @@ class SettingsSubPageStackTest {
         compose.waitForIdle()
         assertEquals(listOf(SettingsSubPage.RemoteHosts, SettingsSubPage.SshKeys), pages)
 
-        // 栈顶是 SshKeys：按返回只出栈 SshKeys，不触发底下 RemoteHosts 的 BackHandler
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         assertEquals(listOf(SettingsSubPage.RemoteHosts), pages)
         assertEquals(emptyList<SettingsSubPage>(), lowerBackHits)
         assertEquals(1, remoteHostsInitCount)
 
-        // 此时栈顶回到 RemoteHosts：返回键由它处理
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         assertEquals(listOf(SettingsSubPage.RemoteHosts), lowerBackHits)

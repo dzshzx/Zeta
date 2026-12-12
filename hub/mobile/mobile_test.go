@@ -22,7 +22,6 @@ func newCore(t *testing.T) (*Core, *hubtest.Devices) {
 	return c, d
 }
 
-// newWatchedCore 另给一个收「有变化了」的通道（每次变化最多攒一个）。
 func newWatchedCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}) {
 	t.Helper()
 	s, err := settings.Load(t.TempDir())
@@ -38,12 +37,10 @@ func newWatchedCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}) {
 		}
 	})
 	c.Do(c.hub.Start)
-	// 测试结束先关核心（等后台的草稿写盘写完），再轮到 t.TempDir 删设置目录
 	t.Cleanup(c.Close)
 	return c, d, changed
 }
 
-// until 等到 ok 为真：每有一次变化看一次（ok 在核心的 goroutine 上跑）。等的是事件，不设时限，卡住时由 go test 的超时报出来。
 func until(t *testing.T, c *Core, changed chan struct{}, ok func() bool) {
 	t.Helper()
 	for {
@@ -56,8 +53,6 @@ func until(t *testing.T, c *Core, changed chan struct{}, ok func() bool) {
 	}
 }
 
-// settle 等到此前排进核心的事都处理完、该发的「有变化了」也发了。核心按批处理、整批做完才通知，
-// 所以读两次：第一次可能与前面的事同一批，第二次必在下一批。读不算变化，自己不会引出通知。
 func settle(t *testing.T, c *Core) {
 	t.Helper()
 	for range 2 {
@@ -65,7 +60,6 @@ func settle(t *testing.T, c *Core) {
 	}
 }
 
-// drainChanged 等核心安静下来，取走已有的「有变化了」。
 func drainChanged(t *testing.T, c *Core, changed <-chan struct{}) {
 	t.Helper()
 	settle(t, c)
@@ -97,7 +91,6 @@ func failure(c *Core, method string, params string) string {
 	return failed.Error
 }
 
-// fullState 经 state.delta(since=0) 拉取全量快照（只读无副作用）。
 func fullState(t *testing.T, c *Core) State {
 	t.Helper()
 	d := call[StateDelta](t, c, "state.delta", map[string]any{"since": 0})
@@ -107,7 +100,6 @@ func fullState(t *testing.T, c *Core) State {
 	return *d.State
 }
 
-// deltaClient 模拟持游标的增量客户端，用于验证 state.delta 增量流。
 type deltaClient struct {
 	state  State
 	cursor string
@@ -146,7 +138,6 @@ func (dc *deltaClient) pullRaw(t *testing.T, c *Core) ([]byte, StateDelta) {
 	return raw, d
 }
 
-// 加设备要先探测，探测的凭据只能用一次；加上以后列着它的会话，点开一个就是聊天页里正在打开的对话。
 func TestProbeAddListOpen(t *testing.T) {
 	c, d := newCore(t)
 	p := call[Probed](t, c, "probe.via", map[string]string{"target": " me@box "})
@@ -162,7 +153,7 @@ func TestProbeAddListOpen(t *testing.T) {
 	}
 	id := fullState(t, c).Devices[0].ID
 	d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s1", Title: "第一个", Cwd: "/home/me/w", Updated: 2}}})
-	c.Do(func() {}) // 推送经 post 排进核心的 goroutine，等它跑完
+	c.Do(func() {})
 	st := fullState(t, c)
 	if len(st.Devices) != 1 || st.Devices[0].Target != "me@box" || st.Backend != id || st.Listed != id {
 		t.Fatalf("设备 %+v，backend %q，listed %q", st.Devices, st.Backend, st.Listed)
@@ -173,7 +164,6 @@ func TestProbeAddListOpen(t *testing.T) {
 	if why := failure(c, "open", `{"backend":"gone","id":"s1"}`); why != locales.MobileSessionGone() {
 		t.Errorf("点开没有的设备上的：%q", why)
 	}
-	// 列表里没有的（点通知打开另一台上的）只带设备和会话号去开
 	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "elsewhere"})
 	if fg := fullState(t, c).ForegroundChat(); fg == nil || fg.Session != "elsewhere" || fg.Backend != id {
 		t.Fatalf("列表外的会话 %+v", fg)
@@ -213,7 +203,6 @@ func TestBadCalls(t *testing.T) {
 	}
 }
 
-// await 不白等：start 里 panic 答那次 panic；等结果时核心关了、关了以后再调，都答 errClosed。
 func TestAwaitReturnsWhenTheCoreIsGone(t *testing.T) {
 	c, _ := newCore(t)
 	if _, err := c.await(func(done func(error)) { done(nil) }); err != nil {

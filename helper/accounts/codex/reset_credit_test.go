@@ -122,7 +122,6 @@ func TestResetCreditAppServer(t *testing.T) {
 	if got, err := runResetCredit(context.Background(), &buf, strings.NewReader(none), "attempt", stamp); err != nil || got != "noCredit" || strings.Contains(buf.String(), "consume") {
 		t.Fatal("零张卡时仍发送了消费请求")
 	}
-	// Codex 0.177.3 的账号资料缺少工作区时，额度查询仍能给出账号标识和可用卡数。
 	noWorkspace := strings.Replace(init, `"result":{"account":{"type":"chatgpt"}}`, `"error":{"code":-32603,"message":"missing workspace"}`, 1)
 	got, err := runResetCredit(context.Background(), &buf, strings.NewReader(noWorkspace+`{"id":4,"result":{"outcome":"reset"}}`), "attempt", stamp)
 	if err != nil || got != "reset" {

@@ -24,10 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 看着后台任务输出时何时整份拉取 `taskoutput`：当前对话的任务字段带了新值或增量里没有对话变化（核心单独推来的输出）时立刻拉；
- * 别的对话在流式输出时不再每条增量都拉，只按固定间隔补拉一次，接住和别的变化合并进同一份增量的输出推送。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -52,7 +48,6 @@ class HubWatchedExtrasRefreshTest {
                     "conversations",
                     buildJsonArray {
                         add(chat(FG))
-                        // 正在跑的后台对话：整份快照里就建好并绑定，之后的增量直接落到它上面
                         add(chat(BG, busy = true))
                     },
                 )
@@ -123,14 +118,12 @@ class HubWatchedExtrasRefreshTest {
         settle()
         assertEquals("当前对话的任务字段变了立刻拉取", 1, taskOutputCalls())
 
-        // 立刻拉过后撤掉补拉，不会一秒后再拉一次
         advance(Duration.ofSeconds(1))
         assertEquals(1, taskOutputCalls())
     }
 
     @Test
     fun deltaWithoutConversationChangesRefetchesImmediately() {
-        // 核心单独推来的任务输出只推高统一序号，增量里没有任何对话变化
         transport.pushDelta(
             buildJsonObject {
                 put("seq", transport.nextSeq())
@@ -141,7 +134,6 @@ class HubWatchedExtrasRefreshTest {
         assertEquals(1, taskOutputCalls())
     }
 
-    /** 工作流页和执行树页看的是中枢里的同一种看板：关掉其中一页时另一页还要接着收推送，两页都关了才停。 */
     @Test
     fun closingOneBoardKeepsTheSharedSubscription() {
         val conv = conversations.current

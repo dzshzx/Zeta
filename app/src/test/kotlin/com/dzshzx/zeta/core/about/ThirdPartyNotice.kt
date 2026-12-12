@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.about
 
-/** 仓根 THIRD_PARTY.md 的内容：和设置「开源许可」页同一份数据（[ThirdParty]），由 [ThirdPartyTest] 生成、核对。 */
 internal object ThirdPartyNotice {
     fun render(bundled: List<Component>, maven: List<Component>): String = buildString {
         appendLine("# 第三方组件")

@@ -187,7 +187,6 @@ public class VdHold {
                 }
             }
         } catch (Throwable ignored) {
-            // 管道断开按释放处理
         }
         release();
     }

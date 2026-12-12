@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceAppsTest {
-    // 真机 `dumpsys package com.miui.calculator` 的 Packages: 一节（删了与解析无关的行），外加 ##pids
     private val calculator =
         """
         Packages:
@@ -91,13 +90,10 @@ class DeviceAppsTest {
             DeviceApps.usage(parsed, LocalDateTime.of(2026, 11, 19, 8, 0), now).associateBy {
                 it.packageName
             }
-        // com.a：09:00–09:10 加上 09:20:30 到现在
         assertEquals((10 * 60 + 9 * 60 + 30) * 1000L, usage.getValue("com.a").foregroundMs)
         assertEquals(2, usage.getValue("com.a").opens)
-        // com.b：两个实例重叠也照各自算（10:05–10:31 与 10:30–20:30）
         assertEquals((26 + 600) * 1000L, usage.getValue("com.b").foregroundMs)
         assertEquals(1, usage.getValue("com.b").opens)
-        // 从 09:15 起算：com.a 只剩 09:20:30 以后的
         val late =
             DeviceApps.usage(parsed, LocalDateTime.of(2026, 11, 19, 9, 15), now).associateBy {
                 it.packageName
@@ -137,7 +133,6 @@ class DeviceAppsTest {
     @Test
     fun installUninstallAndClearCommands() {
         assertEquals("pm list packages --user 0 'com.x'", DeviceApps.installedCommand("com.x"))
-        // pm list packages 按包名的一部分筛：要整行对上
         assertTrue(DeviceApps.isInstalled("package:com.x.y\npackage:com.x\n", "com.x"))
         assertFalse(DeviceApps.isInstalled("package:com.x.y\n", "com.x"))
         assertFalse(DeviceApps.isInstalled("", "com.x"))
@@ -159,7 +154,6 @@ class DeviceAppsTest {
                 "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]",
             ),
         )
-        // 改应用的几样都在动作清单里；不另设 list（find_apps 列应用）
         assertTrue(DeviceApps.ACTIONS.containsAll(listOf("install", "uninstall", "clear_data")))
         assertFalse("list" in DeviceApps.ACTIONS)
     }

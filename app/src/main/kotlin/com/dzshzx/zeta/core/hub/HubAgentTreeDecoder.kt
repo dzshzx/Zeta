@@ -23,7 +23,6 @@ import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonObject
 
-/** 解码中枢下发的多代理执行树慢变摘要（`chat.agent_tree`）、完整看板快照（`agent_tree`）与按需消息全文（`agent_tree.message`）。 */
 internal object HubAgentTreeDecoder {
     fun decodeChatAgentTree(wire: ChatAgentTreeWire): ChatAgentTree =
         ChatAgentTree(

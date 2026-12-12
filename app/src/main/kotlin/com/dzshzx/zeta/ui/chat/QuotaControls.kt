@@ -40,7 +40,6 @@ import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 额度严重程度的语义：严重是出错，警告是警告，平时不上色。 */
 fun severityTone(severity: QuotaSeverity): StatusTone? =
     when (severity) {
         QuotaSeverity.Critical -> StatusTone.Error
@@ -53,7 +52,6 @@ fun severityTone(severity: QuotaSeverity): StatusTone? =
 fun severityColor(severity: QuotaSeverity, normal: Color): Color =
     statusTextColor(severityTone(severity), normal)
 
-/** 额度里「几分钟后重置」「几分钟前更新」是中枢按读的那一刻写的：显示着额度时每分钟向中枢重读一次，跟上时间。 */
 @Composable
 fun KeepQuotaCurrent(quota: QuotaService) {
     LaunchedEffect(quota) {
@@ -64,10 +62,6 @@ fun KeepQuotaCurrent(quota: QuotaService) {
     }
 }
 
-/**
- * 订阅着的额度全部每分钟重读一次（一次同步全部订阅，见 `HubAccountsOps.rereadQuota`）。一页上列着好几份额度时（设备页的工具列表）用它，不用每份各开一个
- * [KeepQuotaCurrent]。
- */
 @Composable
 fun KeepWatchedQuotasCurrent() {
     val bridge = LocalHubBridge.current
@@ -81,7 +75,6 @@ fun KeepWatchedQuotasCurrent() {
 
 private const val QUOTA_REREAD_MS = 60_000L
 
-/** 各个额度窗口：名字、已用比例、进度条、什么时候重置；字都是中枢写好的。用量弹窗和设置里的账号页共用。 */
 @Composable
 fun QuotaWindows(
     quota: QuotaView,
@@ -181,7 +174,6 @@ fun QuotaDialogSection(
     val quota = accountsStore.quota(backend, harness)
     LaunchedEffect(visible, harness) { if (visible) quota.refresh() }
     if (visible) KeepQuotaCurrent(quota)
-    // 在用中转时没有订阅额度，当前账号登录已失效时也没有：只说一句，不显示窗口、套餐和更新时间
     val note = quota.unavailableNote
     if (note != null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,7 +202,6 @@ fun QuotaDialogSection(
 private fun QuotaView.hasVisibleWindows(): Boolean =
     !unavailable && (blocked || windows.isNotEmpty() || extra != null)
 
-/** 登录失效那句下面的「重新登录」：查着时换成「正在检查…」，准备不成（有对话在忙）时报原因。 */
 @Composable
 private fun ReloginLink(
     accountsStore: AccountsStore,
@@ -219,7 +210,6 @@ private fun ReloginLink(
     onRelogin: () -> Unit,
 ) {
     val accounts = accountsStore.accounts(backend, harness)
-    // 关掉弹窗时，上一次没准备成的原因不再挂着（账号页也这样）
     DisposableEffect(accounts) { onDispose { accounts.dismissProblem() } }
     val working = accounts.working
     if (working != null) {

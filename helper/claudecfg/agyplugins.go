@@ -20,7 +20,6 @@ type AgyPlugin struct {
 	Source      string `json:"source,omitempty"`
 }
 
-// runAgyPluginCmd 可在单元测试中替换，避免依赖宿主真实 `agy` 命令。
 var runAgyPluginCmd = defaultRunAgyPluginCmd
 
 // runPluginShellCmd 经登录 shell 执行各工具的 plugin 子命令，捕获 stdout 并在失败时优先返回 stderr/stdout 原文。
@@ -110,7 +109,6 @@ func (s *Store) UpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, err
 	return s.pluginOp(ctx, "update", name, locales.Err("cfgPluginNameEmpty"))
 }
 
-// pluginOp 按 harnessSpec 执行插件变更操作，arg 为空时返回 emptyErr，成功后返回最新清单。
 func (s *Store) pluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
 	if s.spec.plugins == nil {
 		return nil, locales.Err("errAgyConfigUnsupported")

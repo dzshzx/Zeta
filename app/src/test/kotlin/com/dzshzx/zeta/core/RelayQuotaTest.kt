@@ -23,10 +23,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 在用中转时没有订阅额度：「是不是订阅」只看中枢给的 relay，仅保存在各台设备内存里的 [QuotaService.relay] 中。是中转时不显示额度，
- * 也不向中枢要额度；换回账号恢复；中枢说不显示额度时清掉旧的。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -109,14 +105,12 @@ class RelayQuotaTest {
             assertEquals("Max", local.view?.plan)
             assertEquals("Team", far.view?.plan)
 
-            // 中枢说在用中转：内存里的额度清掉，另一台不受影响
             local.received(null, "gw")
             assertEquals("gw", local.relay)
             assertFalse(local.subscribed)
             assertNull(local.view)
             assertTrue(far.subscribed)
             assertNotNull(far.view)
-            // 不在本地存盘：重开应用后不带旧的中转或额度
             harness().use { reopened ->
                 assertNull(reopened.accounts.quota(Backends.LOCAL).relay)
                 assertNull(reopened.accounts.quota(Backends.LOCAL).view)
@@ -124,17 +118,14 @@ class RelayQuotaTest {
             }
             assertTrue(app.getSharedPreferences("quota", Context.MODE_PRIVATE).all.isEmpty())
 
-            // 在用中转时推来的额度也不收（中枢不会这么推，这里固定只看 relay）
             local.received(view(), "gw")
             assertNull(local.view)
 
-            // 换回账号：relay 为空串，额度照常
             local.received(view(plan = "Max"), "")
             assertTrue(local.subscribed)
             assertNull(local.relay)
             assertEquals("Max", local.view?.plan)
 
-            // 一台换号或清理时只清本台，另一台保留；中枢说不显示额度时也清掉内存里的旧值
             far.forget()
             assertNull(far.view)
             assertEquals("Max", local.view?.plan)
@@ -143,7 +134,6 @@ class RelayQuotaTest {
         }
     }
 
-    /** 中枢说不显示额度时清掉内存里的旧额度，不留上一账号或退出前的旧数；刷新中跟着中枢说的。 */
     @Test
     fun applyHubPatchFollowsTheHubView() {
         harness().use { h ->
@@ -158,7 +148,6 @@ class RelayQuotaTest {
         }
     }
 
-    /** 中枢说在用的登录已失效：额度那里只说中枢写好的一句；登录恢复、换号、换到中转时不再算数。 */
     @Test
     fun loginEndedFollowsHubAndClears() {
         harness().use { h ->
@@ -182,7 +171,6 @@ class RelayQuotaTest {
         }
     }
 
-    /** 刷新、重读：订阅账号时会经中枢桥接去做；在用中转时一步也不做。 */
     @Test
     fun refreshAsksNothingWhileOnARelay() {
         harness().use { h ->

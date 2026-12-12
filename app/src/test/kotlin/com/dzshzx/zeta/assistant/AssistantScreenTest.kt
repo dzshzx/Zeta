@@ -42,7 +42,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** 浮窗的交互：提交先清空草稿、建议问题直接发、发送键和停止键、点哪里关浮窗、「在 Zeta 中继续」唯一。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -148,7 +147,6 @@ class AssistantScreenTest {
         assertEquals(1, dismissed)
     }
 
-    /** 建议列表：每次组合都是新的一份（和调用方一样），记下建议行读了它几次。 */
     private class CountingSuggestions(
         private val items: List<String>,
         private val reads: IntArray,
@@ -196,7 +194,6 @@ class AssistantScreenTest {
             answer += "字"
             compose.waitForIdle()
         }
-        // 流式的字在后台线程解析，解析完才画上，主线程空闲不等于已经画上
         awaitMain {
             compose
                 .onAllNodesWithText("答字字字字字", substring = true)
@@ -210,7 +207,6 @@ class AssistantScreenTest {
     fun idleDragThresholdFollowsDensityChanges() {
         var density by mutableStateOf(0.5f)
         compose.setContent {
-            // ZetaTheme 自己按界面缩放提供密度，测试的密度要放在它里面
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
                 CompositionLocalProvider(LocalDensity provides Density(density)) {
                     AssistantScreen(
@@ -230,7 +226,6 @@ class AssistantScreenTest {
             }
         }
         compose.waitForIdle()
-        // 密度换成 1 以后下拉关闭要拖 96dp = 96 像素；拖 70 像素不够（按旧密度 0.5 算的 48 像素就够了）
         density = 1f
         compose.waitForIdle()
         compose.onNodeWithText("设置").performTouchInput {
@@ -238,7 +233,6 @@ class AssistantScreenTest {
         }
         compose.waitForIdle()
         assertEquals(0, dismissed)
-        // 再多拖一些，过了 96 像素就关
         compose.onNodeWithText("设置").performTouchInput {
             swipe(center, center + Offset(0f, 130f), durationMillis = 300)
         }
@@ -267,7 +261,6 @@ class AssistantScreenTest {
             }
         }
         compose.waitForIdle()
-        // 回答出来后屏幕标签会收起，量位置用一直都在的发送键
         val send = compose.onNode(sendKey)
         val rest = send.getBoundsInRoot().top
         compose.onNodeWithText("设置").performTouchInput {
@@ -277,7 +270,6 @@ class AssistantScreenTest {
         }
         compose.waitForIdle()
         assertTrue("整列在跟手", send.getBoundsInRoot().top > rest)
-        // 手指还按着时回答来了：唤起态的拖动识别器被移走，协程取消时框架回调 onDragCancel，整列回到原位
         reply =
             AssistantReplies.view(
                 listOf(UserItem("u1", "问"), AnswerItem("a1", "答", streaming = false)),

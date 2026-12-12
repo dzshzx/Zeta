@@ -38,7 +38,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 工作流和协同队伍在聊天页上：输入框上方的进度条一直在，聊天里只留一行记录。 */
 class CrewDockTest : ComposeUiTest() {
     private val opened = mutableListOf<String>()
 
@@ -90,7 +89,6 @@ class CrewDockTest : ComposeUiTest() {
         return runtime
     }
 
-    /** 收起是当前阶段和进度，点开是各阶段；翻到历史最上面它也还在。 */
     @Test
     fun workflowDockStaysWhileReadingHistoryAndExpands() {
         show(listOf(UserItem("u0", "开始"), step("tu-wf")) + talk(20)) {
@@ -111,7 +109,6 @@ class CrewDockTest : ComposeUiTest() {
         assertEquals(listOf("wf-1"), opened)
     }
 
-    /** 跑完以后进度条收掉，聊天里启动它的那一步后面留着结果，点了进它的页面。 */
     @Test
     fun finishedWorkflowLeavesOneRecordLine() {
         val runtime =
@@ -129,7 +126,6 @@ class CrewDockTest : ComposeUiTest() {
                 )
             }
         compose.onNodeWithText("进行中").assertIsDisplayed()
-        // 发起它的那一步由记录行代替，不再单独画一张步骤卡
         compose.onAllNodesWithText("启动").assertCountEquals(0)
         runtime.conversations.current.core { it.copy(workflows = listOf(CrewSamples.finished)) }
         compose.waitForIdle()
@@ -138,7 +134,6 @@ class CrewDockTest : ComposeUiTest() {
         assertEquals(listOf("wf-1"), opened)
     }
 
-    /** 几个同时跑：收起时合成一行，点开逐个列出，各进各的页。 */
     @Test
     fun severalWorkflowsMergeIntoOneLine() {
         show(talk(1)) {
@@ -154,7 +149,6 @@ class CrewDockTest : ComposeUiTest() {
         assertEquals(listOf("wf-2"), opened)
     }
 
-    /** 协同队伍点开是每个成员的名字、身份和在做什么，出错的写出来；记录只跟第一次建队的那一步。 */
     @Test
     fun swarmDockListsMembersAndRecordsOnce() {
         show(
@@ -183,14 +177,12 @@ class CrewDockTest : ComposeUiTest() {
         assertEquals(listOf("swarm"), opened)
     }
 
-    /** 队伍解散后进度条收掉。 */
     @Test
     fun endedSwarmHidesTheDock() {
         show(talk(1)) { it.copy(swarmCrew = CrewSamples.crew.copy(live = false)) }
         compose.onAllNodesWithTag(SwarmDockTag).assertCountEquals(0)
     }
 
-    /** 工作流、待办和别的代理同时有也只占一行：后两样缩成右侧的圆形标记，点开工作流后只剩它自己。 */
     @Test
     fun everythingSharesOneRow() {
         show(talk(1)) {
@@ -218,7 +210,6 @@ class CrewDockTest : ComposeUiTest() {
         compose.onAllNodesWithTag(LaneAgentBadgeTag).assertCountEquals(0)
     }
 
-    /** 点开的队伍再长也留得下输入框。 */
     @Test
     fun longCrewScrollsInsideTheDock() {
         val many =

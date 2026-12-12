@@ -28,7 +28,6 @@ const (
 
 var skillNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-// toSkillName 把一段文字变成 Skill 的名字：转小写，别的字符换成 -，去掉首尾的 -，最长 64。
 func toSkillName(text string) string {
 	s := regexp.MustCompile(`[^a-z0-9-]+`).ReplaceAllString(strings.ToLower(strings.TrimSpace(text)), "-")
 	s = strings.Trim(s, "-")
@@ -41,7 +40,7 @@ func toSkillName(text string) string {
 func isSkillName(name string) bool { return skillNamePattern.MatchString(name) && name != "synced" }
 
 type skillMember struct {
-	path string // 相对 Skill 的根，目录不带末尾的 /
+	path string
 	dir  bool
 	exec bool
 	file *zip.File
@@ -52,8 +51,6 @@ type skillPackage struct {
 	members           []skillMember
 }
 
-// openSkillZip 打开并检查 Skill 包。SKILL.md 可以在包的根上，也可以在第一层文件夹里，取最浅的那个；它所在那一层的东西就是
-// Skill 的全部。名字依次取 SKILL.md 里的 name、那层文件夹的名字、ZIP 的文件名，第一个合规的。tool 是出错里提到的工具名。
 func openSkillZip(data []byte, fileName, tool string) (*skillPackage, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
@@ -134,7 +131,6 @@ func shallowestSkillMD(files []*zip.File) *zip.File {
 	return best
 }
 
-// memberOf：f 在 Skill 那一层（prefix）下面时是要装的一项；路径不安全、是符号链接时报错。
 func memberOf(f *zip.File, prefix string) (skillMember, bool, error) {
 	rel, ok := strings.CutPrefix(f.Name, prefix)
 	if !ok || rel == "" {
@@ -165,7 +161,6 @@ func memberOf(f *zip.File, prefix string) (skillMember, bool, error) {
 	return m, true, nil
 }
 
-// unsafePath：绝对路径、反斜杠、. 或 ..、控制字符，或者什么都不剩。
 func unsafePath(rel string, parts []string) bool {
 	if strings.HasPrefix(rel, "/") || strings.Contains(rel, `\`) || len(parts) == 0 {
 		return true
@@ -215,7 +210,6 @@ func readZipFile(f *zip.File, limit int) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// unpack 把 Skill 的文件解到 dir 下，只写目录和普通文件。
 func (p *skillPackage) unpack(dir string) error {
 	for _, m := range p.members {
 		target := filepath.Join(dir, filepath.FromSlash(m.path))

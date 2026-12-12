@@ -14,7 +14,6 @@ type controlRequest struct {
 	Request   *requestBody `json:"request"`
 }
 
-// requestBody 是 control_request 里的 request。can_use_tool 和 elicitation 只用到各自那几项。
 type requestBody struct {
 	Subtype string `json:"subtype"`
 
@@ -118,7 +117,6 @@ func (o *wireOptions) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// objects 是只收对象的数组：不是对象的元素丢掉，不连累别的。不是数组时为 nil，空数组时是长度为 0 的非 nil 切片。
 type objects[T any] []T
 
 // UnmarshalJSON 见 objects。
@@ -158,7 +156,6 @@ func (s *scalar) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// texts 是 list 里那些有写法的值。
 func texts(list []scalar) []string {
 	var out []string
 	for _, s := range list {
@@ -169,7 +166,6 @@ func texts(list []scalar) []string {
 	return out
 }
 
-// defaults 是 schema 的 default：一个值或一组值，换成输入框里的写法。
 type defaults []string
 
 // UnmarshalJSON 认数组和单个值，别的当作没有。
@@ -187,14 +183,11 @@ func (d *defaults) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// member 是 JSON 对象的一项。
 type member struct {
 	key   string
 	value json.RawMessage
 }
 
-// object 是保留键的先后的 JSON 对象，值原样保留。重复的键以后一个为准、位置留在第一次出现处。
-// 不是对象时为空。
 type object []member
 
 // UnmarshalJSON 见 object。
@@ -237,7 +230,6 @@ func (o object) MarshalJSON() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// set 设 key 的值：已有就原地换掉，没有就加在最后。
 func (o *object) set(key string, value json.RawMessage) {
 	for i := range *o {
 		if (*o)[i].key == key {
@@ -248,7 +240,6 @@ func (o *object) set(key string, value json.RawMessage) {
 	*o = append(*o, member{key, value})
 }
 
-// get 是 key 的值，没有时为 nil。
 func (o object) get(key string) json.RawMessage {
 	for _, m := range o {
 		if m.key == key {
@@ -258,14 +249,12 @@ func (o object) get(key string) json.RawMessage {
 	return nil
 }
 
-// decode 把 data 解进 v。字段类型对不上时只丢那一项、照样解别的；不是 JSON 时返回 false。
 func decode(data []byte, v any) bool {
 	err := json.Unmarshal(data, v)
 	var typeErr *json.UnmarshalTypeError
 	return err == nil || errors.As(err, &typeErr)
 }
 
-// isObject：raw 是一个 JSON 对象。
 func isObject(raw json.RawMessage) bool {
 	return bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{"))
 }

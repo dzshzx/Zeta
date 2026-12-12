@@ -23,5 +23,4 @@ func asciiWord(r rune) bool {
 	return r < 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == ')' || r == '.')
 }
 
-// wide：汉字这类全角的字（CJK 各区起于 U+2E80）。
 func wide(r rune) bool { return r >= 0x2E80 }

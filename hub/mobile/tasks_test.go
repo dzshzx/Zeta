@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 后台任务跟着 state 交；watch 让核心开始推输出，推来后 taskoutput 取到去掉转义的文字；stoptask 交给核心。
 func TestTasks(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -55,7 +54,6 @@ func TestTasks(t *testing.T) {
 	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); !p.Watched {
 		t.Fatalf("子代理 %+v", p)
 	}
-	// 协同工作板成员：看板上的状态照看板的说法出好字，error 字段经 JSON 透传
 	l.Push(`{"type":"conv.subagent","conv":"` + conv + `","tool_use_id":"tu1","full":true,"items":[],"state":"waiting","swarm_status":"waiting","prompt":"写接口","error":"调用额度耗尽"}`)
 	until(t, c, changed, func() bool {
 		s, _ := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1")

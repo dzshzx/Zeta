@@ -30,7 +30,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证 Agy 列表行级加载态不锁整张表，以及钩子弹窗本地化字段与事件下拉选择。 */
 class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
     @Test
     fun sidecarRowBusyDoesNotLockOtherRows() {
@@ -79,7 +78,6 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             assertTrue(started.await(5, TimeUnit.SECONDS))
             compose.waitForIdle()
 
-            // 仅正在操作的 Sidecar A 进入加载不可点，Sidecar B 仍可交互
             compose.onNodeWithText("Sidecar A").assertHasNoClickAction()
             compose.onNodeWithText("Sidecar B").assertHasClickAction().assertIsEnabled()
 
@@ -134,7 +132,6 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupAgyHookFieldCommand()).assertIsDisplayed()
         compose.onNodeWithText(Strings.setupAgyHookFieldTimeout()).assertIsDisplayed()
 
-        // 点事件下拉选 PostToolUse，再点保存
         compose.onNodeWithText("PreToolUse").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("PostToolUse").performClick()

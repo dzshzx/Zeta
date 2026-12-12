@@ -40,7 +40,6 @@ func dialUnixSocket(sockPath string, deadline time.Time) (net.Conn, error) {
 	return d.Dial("unix", fmt.Sprintf("/proc/self/fd/%d/%s", dirFile.Fd(), filepath.Base(sockPath)))
 }
 
-// host.sock 帧类型。
 const (
 	frameAttach   = "attach"
 	frameAttached = "attached"
@@ -55,7 +54,6 @@ const (
 	frameError    = "error"
 )
 
-// sockReq 是客户端发往 host.sock 的单行 JSON 帧。
 type sockReq struct {
 	Type  string          `json:"type"`
 	From  int             `json:"from,omitempty"`
@@ -64,7 +62,6 @@ type sockReq struct {
 	Wait  bool            `json:"wait,omitempty"`
 }
 
-// sockResp 是 host.sock 返回给客户端的单行 JSON 帧。
 type sockResp struct {
 	Type     string          `json:"type"`
 	From     int             `json:"from,omitempty"`
@@ -79,7 +76,6 @@ type sockResp struct {
 	Error    string          `json:"error,omitempty"`
 }
 
-// writeFrame 将一帧 JSON 编码并附带换行写入 w。
 func writeFrame(w io.Writer, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {

@@ -19,8 +19,6 @@ type lockHolder struct {
 	stdin io.Closer
 }
 
-// holdLocks 起一个开着 paths 各文件的进程（命令行参数 args、额外环境变量 env），等它报 ready 才返回。
-// 关上 stdin 它就退出；测试结束时按 PID 结束它。
 func holdLocks(t *testing.T, paths []string, args []string, env ...string) lockHolder {
 	t.Helper()
 	self, err := os.Executable()
@@ -33,7 +31,6 @@ func holdLocks(t *testing.T, paths []string, args []string, env ...string) lockH
 	return lockHolder{pid: pid, stdin: stdin}
 }
 
-// holders 是 ActiveHolders 的结果，按进程号、会话排好，只留进程号以外要核对的几项。
 func holders(t *testing.T, agyDir, session string) []Holder {
 	t.Helper()
 	out := ActiveHolders(agyDir, session)

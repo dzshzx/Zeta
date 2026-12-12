@@ -41,10 +41,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val Whitespace = Regex("\\s+")
 
-/**
- * 输入卡片正上方的排队条（交互照 Eta 的 AgentChatQueueStrip）： 可撤回的条目点正文撤回到输入框接着改、× 删掉，不可撤回的已注入条目仅留 ⚡
- * 立即打断并发送。多条时默认只露第一条，点计数展开。
- */
 @Composable
 fun QueueStrip(
     queued: List<ConvMessage>,
@@ -129,12 +125,10 @@ private fun RowScope.QueueStripHeader(
         )
     } else {
         Spacer(Modifier.weight(1f))
-        // 插话会让排队的消息依次开始，所以只放在标题行上，不分条
         if (!steering) ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
     }
 }
 
-/** 排队条的标题：一个点和“排队中”（插话时是“插话中”）；多条时带条数和展开箭头，点这一块展开、收起。 只有这一块能点：右边的预览点了是撤回到输入框， 所以箭头跟在标题后面，不放到行末。 */
 @Composable
 private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggle: () -> Unit) {
     val multiple = count > 1
@@ -165,7 +159,6 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
     }
 }
 
-/** 展开后的一条排队消息：序号、正文（可撤回时点整行撤回到输入框）和可撤回时的删除键。 */
 @Composable
 private fun QueuedRow(
     index: Int,
@@ -199,7 +192,6 @@ private fun QueuedRow(
     }
 }
 
-/** 标题行上第一条排队消息的预览，可撤回时点了撤回到输入框。 */
 @Composable
 private fun Preview(
     message: ConvMessage,
@@ -224,7 +216,6 @@ private fun Preview(
     }
 }
 
-/** 一条排队消息的正文（压成一行），另带的图片、文件只报个数。 */
 @Composable
 private fun PreviewText(message: ConvMessage, style: TextStyle) {
     val (line, files) =

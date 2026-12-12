@@ -29,7 +29,6 @@ type Earlier struct {
 
 func (e Earlier) shown() bool { return e.Skipped > 0 || e.Loading || e.Failed != "" }
 
-// idle：可以开始载入（有更早的、没在载入、没出错或出错了能重试）。
 func (e Earlier) idle() bool {
 	return e.Skipped > 0 && !e.Loading && (e.Failed == "" || e.Retry)
 }
@@ -143,7 +142,6 @@ type Chat struct {
 	wrapFallback bool
 }
 
-// loadAhead：往上翻到离顶这么多行以内时载入更早的。
 const loadAhead = 3
 
 // New 返回一个空的聊天列表：一打开就在底部，跟着新内容走。每个对话用一个，换对话时换一个新的
@@ -258,7 +256,6 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 	return nil
 }
 
-// forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，用户消息的着色），下次显示时照新内容重算。
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.marks, it.ID)
 	for _, s := range it.Steps {
@@ -320,7 +317,6 @@ func (ch *Chat) WorkRunningVisible(row int) bool {
 	return bot-top >= min(r.H*0.5, 24)
 }
 
-// listTop 是列表内容上面留的空（Top 之外）。
 const listTop = 12
 
 // 内容最宽这么多，窗口再宽也居中，免得一行字太长。
@@ -369,7 +365,6 @@ type paging struct {
 	due               bool
 }
 
-// next 开始新的一帧：返回上一帧是否认出了往上翻到顶。
 func (p *paging) next(rows int) bool {
 	due := p.due
 	p.due = false
@@ -381,7 +376,6 @@ func (p *paging) next(rows int) bool {
 	return due
 }
 
-// built 记下这一帧建了第 row 行；它报告刚认出往上翻到了顶上附近，要下一帧来载入。
 func (p *paging) built(row int) bool {
 	p.top = min(p.top, row)
 	if p.due || row > loadAhead || p.rows != p.lastRows || row >= p.lastTop {
@@ -425,7 +419,6 @@ func (ch *Chat) earlierRow(c *ui.Context) {
 	})
 }
 
-// item 画第 row 个条目；不认识的种类不画。
 func (ch *Chat) item(c *ui.Context, row int) {
 	it := ch.items[row]
 	switch it.Kind {
@@ -455,7 +448,6 @@ func (ch *Chat) item(c *ui.Context, row int) {
 	}
 }
 
-// flag 是一张折叠卡展开与否，第一次问时是 def。
 func (ch *Chat) flag(key string, def bool) *bool {
 	p, ok := ch.open[key]
 	if !ok {

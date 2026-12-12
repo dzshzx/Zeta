@@ -110,7 +110,6 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 		{"claude-opus-5-5-low", "claude-opus-5-5", "low", true},
 		{"gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-neon", "", true},
 		{"gemini-4-neon", "gemini-4-neon", "high", true},
-		// 已下线或未知模型
 		{"Legacy Unknown (High)", "Legacy Unknown (High)", "", false},
 	}
 	for _, tc := range resolveCases {
@@ -159,7 +158,6 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 		t.Error("EffortLevels on empty catalog should be false")
 	}
 
-	// 兜底归并（无 configOptions）时，EffortOrder 与 SplitEffortVariant 不能把 ultra 识别为普通强度
 	ultraCat := BuildModelCatalog(nil, []ModelVariant{
 		{ID: "future-pro-high", DisplayName: "Future Pro (High)"},
 		{ID: "future-pro-ultra", DisplayName: "Future Pro (Ultra)"},
@@ -194,7 +192,6 @@ func TestModelCatalogNoneEffortVariant(t *testing.T) {
 		t.Errorf("SettingLabel(none) = (%q, %q, %v)", label, lv, ok)
 	}
 
-	// 兜底归并（无 configOptions）时也按 none 变体拆档位
 	inferred := BuildModelCatalog(nil, []ModelVariant{
 		{ID: "future-pro-none", DisplayName: "Future Pro (None)"},
 		{ID: "future-pro-high", DisplayName: "Future Pro (High)"},
@@ -218,7 +215,6 @@ func TestModelCatalogDiskCache(t *testing.T) {
 		t.Fatalf("LoadModelCatalog = (%d models, %v)", len(loaded.Models), ok)
 	}
 
-	// 过期 TTL 检查
 	cat.UpdatedAt = time.Now().Add(-2 * time.Hour).Unix()
 	if err := SaveModelCatalog(home, cat); err != nil {
 		t.Fatal(err)

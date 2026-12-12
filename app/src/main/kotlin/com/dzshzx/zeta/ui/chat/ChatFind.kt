@@ -9,18 +9,14 @@ import androidx.compose.ui.geometry.Rect
 import com.dzshzx.zeta.ui.markdown.TextFinder
 import com.dzshzx.zeta.ui.markdown.findOccurrences
 
-/** 对话内查找的一段文字。[block] 区分同一条消息里的几段：Markdown 的文字块用源码偏移，纯文本用 0。 */
 data class FindSegment(val itemId: String, val block: Int, val text: String)
 
 /** 一处命中：[start] 到 [end]（不含）是它在那段文字里的区间。 */
 data class FindMatch(val itemId: String, val block: Int, val start: Int, val end: Int)
 
-/** 对话内查找的纯逻辑：匹配、上下切换、命中列表变了之后停在哪。 */
 object ChatFind {
-    /** 查找词去掉首尾空白（输入法常带上的空格不算）。 */
     fun normalize(query: String): String = query.trim()
 
-    /** 各段里的命中，按段的顺序、段内从前往后。 */
     fun matches(segments: List<FindSegment>, query: String): List<FindMatch> =
         if (query.isEmpty()) emptyList()
         else
@@ -66,10 +62,8 @@ class ChatFindState : TextFinder {
     var active by mutableStateOf(false)
         private set
 
-    /** 输入框里的字。 */
     var input by mutableStateOf("")
 
-    /** 已经算出命中的查找词（高亮用它，和计数一致）。 */
     override var query by mutableStateOf("")
         private set
 
@@ -82,7 +76,6 @@ class ChatFindState : TextFinder {
     var jumps by mutableIntStateOf(0)
         private set
 
-    /** 当前那一处画在哪（根坐标），只认属于当前这处的那次报告。 */
     private var placed by mutableStateOf<Pair<FindMatch, Rect>?>(null)
 
     /** 聊天列表在根坐标里的范围。只在滚动时读，不必是快照状态。 */
@@ -104,7 +97,6 @@ class ChatFindState : TextFinder {
         placed = null
     }
 
-    /** 换上新算出的命中。 */
     fun update(query: String, found: List<FindMatch>, order: Map<String, Int>) {
         val before = current
         val queryChanged = query != this.query

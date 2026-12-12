@@ -61,7 +61,6 @@ class DiskImageTest {
         assertEquals(2048L to 8192L, copying.op?.progress)
         assertTrue(copying.busy)
 
-        // 状态说在做、却没人拿着锁：不算在做，界面上能再做一次
         val stopped =
             DiskImageStatus.parse(
                 "image=1\nmounted=1\nop=resize\nphase=running\nmsg=resize\ninterrupted=1\n",
@@ -83,7 +82,6 @@ class DiskImageTest {
         assertEquals(8, DiskImageStatus.defaultSizeGb(null))
     }
 
-    /** 脚本里写死的路径和 Kotlin 这边的是同一处：进环境前挂的、开机挂的、Zeta 写到磁盘上的都对得上。 */
     @Test
     fun scriptPathsMatchLinuxEnv() {
         assertTrue(script.contains("BASE=${LinuxEnv.OWN_BASE}\n"))
@@ -97,7 +95,6 @@ class DiskImageTest {
         assertTrue(enter.contains("sh ${LinuxEnv.IMAGE_SCRIPT} \"\$BB\" mount"))
     }
 
-    /** 镜像要在看环境在不在之前挂上：刚开机时 rootfs 还是个空目录。 */
     @Test
     fun imageIsMountedBeforeTheEnvironmentIsChecked() {
         val config =
@@ -133,7 +130,6 @@ class DiskImageTest {
         assertEquals(2, op.stepIndex)
         assertEquals(1_795_700_000L, op.started)
         assertEquals(0.25f, op.fraction!!, 0.0001f)
-        // 1 GB 用了 20 秒
         assertEquals(DiskImageStatus.GB / 20, op.bytesPerSecond)
         assertEquals(60L, op.secondsLeft)
     }
@@ -148,7 +144,6 @@ class DiskImageTest {
         assertNull(fresh.bytesPerSecond)
         assertNull(fresh.secondsLeft)
         assertEquals(0f, fresh.fraction!!, 0f)
-        // 已用空间带着文件系统的开销，可能超过统计出的大小
         val over =
             DiskImageStatus.parse("op=convert\nphase=running\nmsg=copy\nprogress=5000 4000\n").op!!
         assertEquals(1f, over.fraction!!, 0f)
@@ -156,7 +151,6 @@ class DiskImageTest {
             DiskImageStatus.parse("op=convert\nphase=running\nmsg=measure\nprogress=\n").op!!
         assertNull(measuring.fraction)
         assertEquals(1, measuring.stepIndex)
-        // 刚开始（start）算在第一步；旧版脚本没写开始时刻
         val starting = DiskImageStatus.parse("op=resize\nphase=running\nmsg=start\n").op!!
         assertEquals(listOf("stop", "check", "resize"), starting.steps)
         assertEquals(0, starting.stepIndex)

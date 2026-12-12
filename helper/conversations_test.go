@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// 核心读子代理记录在进程里直接跑（readSubagent）：返回元数据与强类型事件；参数不对时出错。
 func TestSubagentOutputInProcess(t *testing.T) {
 	e := testEnv(t)
 	path := subagentLog(t, e, "a1", "toolu_1",
@@ -31,7 +30,6 @@ func TestSubagentOutputInProcess(t *testing.T) {
 	}
 }
 
-// 按会话号找会话记录：几个项目目录里都有时取最新的；不像会话号的、找不到的为空。
 func TestSessionFile(t *testing.T) {
 	e := testEnv(t)
 	older := e.Root + "/-a/" + sessionA + ".jsonl"

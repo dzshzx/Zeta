@@ -17,7 +17,6 @@ data class ScreenApp(
     val truncated: Boolean = false,
 )
 
-/** 界面树上的一个节点。真机上是 AssistStructure.ViewNode（见 [AssistReader]），抽出来好写单元测试。 */
 internal interface ScreenNode {
     /** 不看它和它下面的：不可见、密码框、应用声明了不给助理看。 */
     val skipped: Boolean
@@ -34,14 +33,11 @@ object ScreenDigest {
     const val MAX_LINES = 150
     const val MAX_CHARS = 3_000
 
-    /** 一行最长多少字（长段落截断）。 */
     const val MAX_LINE = 300
 
-    /** 最多走多少个节点、多深：有的应用界面树很大，读完要好几百毫秒。 */
     private const val MAX_NODES = 1_500
     private const val MAX_DEPTH = 48
 
-    /** 节点没有文字时，描述（图标按钮的读屏说明）超过这么长才收：短的多是「返回」「更多」这类按钮名。 */
     private const val MIN_DESCRIPTION = 4
 
     /** 消息里屏幕内容那一段的开头和结尾。 */
@@ -68,7 +64,6 @@ object ScreenDigest {
         return lines.seen.toList() to lines.truncated
     }
 
-    /** 收下的文字和用掉的字数；超了上限就不再收。 */
     private class LineBudget {
         val seen = LinkedHashSet<String>()
         var chars = 0
@@ -87,11 +82,9 @@ object ScreenDigest {
         }
     }
 
-    /** 一个节点要收的那行：先文字，没有文字才用够长的描述。 */
     private fun lineOf(node: ScreenNode): String? =
         clean(node.text) ?: clean(node.description)?.takeIf { it.length >= MIN_DESCRIPTION }
 
-    /** 把 [node] 的子节点倒着压栈（出栈时就是界面顺序）；已经到了最深那层时不压，返回有没有因此漏掉子节点。 */
     private fun pushChildren(
         stack: ArrayDeque<Pair<ScreenNode, Int>>,
         node: ScreenNode,

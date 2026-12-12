@@ -89,7 +89,6 @@ func swarmCrewRank(kind string) int {
 	return 1
 }
 
-// said 把照名册填的成员整理成界面要画的：协调者和旁观的没有交办，身份写角色 role 的名字；协调者就是主对话，没有 ID；不在工作时不写在做什么。
 func (m SwarmCrewMember) said(role, lang string) SwarmCrewMember {
 	m.Kind = cmp.Or(m.Kind, sessionproto.SwarmKindMember)
 	switch m.Kind {
@@ -192,7 +191,7 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 		}
 	}
 	if len(out.Groups) == 0 {
-		others.Title = "" // 计划里没分组：就是一份名单
+		others.Title = ""
 	}
 	if len(others.Members) > 0 {
 		out.Groups = append(out.Groups, others)
@@ -204,10 +203,8 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 	return out
 }
 
-// swarmNameKey 是认成员名用的：计划由模型写，大小写和空白可能和名册不一样。
 func swarmNameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
-// crewOrder 是名册的成员，次序同队伍条。
 func (b SwarmBoard) crewOrder() []SwarmBoardMember {
 	list := slices.Clone(b.Members)
 	slices.SortStableFunc(list, func(a, b SwarmBoardMember) int {

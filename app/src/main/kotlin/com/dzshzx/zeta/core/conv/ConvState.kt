@@ -346,7 +346,6 @@ internal fun backgroundTaskOf(o: JsonObject): BackgroundTask =
         error = o.textOrNull("error"),
     )
 
-/** conv.task_output 的 result（helper/tasks/task.go 的 Output）。 */
 internal fun taskOutputOf(o: JsonObject): TaskOutput =
     TaskOutput(
         text = o.str("text").orEmpty(),
@@ -587,7 +586,6 @@ data class SessionActivity(
                 tasks > 0
 }
 
-/** conv.code_changes 的 result（helper/conv/rewind.go 的 CodeChanges）。 */
 internal fun codeChangesOf(o: JsonObject): CodeRewind.Changes =
     CodeRewind.Changes(o.strings("files"), o.int("insertions") ?: 0, o.int("deletions") ?: 0)
 

@@ -66,7 +66,6 @@ func TestAddingTheFirstHostShowsItsSessions(t *testing.T) {
 	if got := ids(h.Sessions()); !reflect.DeepEqual(got, []string{"b", "a"}) || h.Sessions()[0].Backend != x.ID {
 		t.Errorf("sessions %v", got)
 	}
-	// 再加一台：侧栏不换
 	y, _ := h.AddHost("lab", "", d.Found("lab"))
 	if h.Backend() != x.ID || !reflect.DeepEqual(d.Watching(), []string{x.ID}) {
 		t.Errorf("backend %q after adding %s", h.Backend(), y.ID)
@@ -92,17 +91,14 @@ func TestUpdatesMergeAndAllHostsListTogether(t *testing.T) {
 	if got := ids(h.Ordered(time.Now(), hostlink.Session{})); !reflect.DeepEqual(got, []string{"a2", "b1", "a1"}) {
 		t.Errorf("merged %v", got)
 	}
-	// 增量：a1 有了新回答、a2 删掉，b 的不动
 	d.Push(a.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "a1", Updated: 30}}, Remove: []string{"a2"}})
 	if got := ids(h.Ordered(time.Now(), hostlink.Session{})); !reflect.DeepEqual(got, []string{"a1", "b1"}) {
 		t.Errorf("after update %v", got)
 	}
-	// 一台连不上：列着几台时注明是哪台；连上了就清掉
 	d.Fail(b.ID, "对方拒绝连接")
 	if got := h.Problem(); got != "b：无法读取对话列表：对方拒绝连接" {
 		t.Errorf("problem %q", got)
 	}
-	// 连不上的那台，刷新时重连
 	h.Refresh()
 	if d.Opened(b.ID) != 2 || d.Opened(a.ID) != 1 {
 		t.Errorf("opened a %d, b %d", d.Opened(a.ID), d.Opened(b.ID))
@@ -111,12 +107,10 @@ func TestUpdatesMergeAndAllHostsListTogether(t *testing.T) {
 	if h.Problem() != "" {
 		t.Errorf("problem %q", h.Problem())
 	}
-	// 只列 b：a 的订阅断开、会话拿掉
 	h.ListOnly(b.ID)
 	if h.AllHosts() || h.Backend() != b.ID || !reflect.DeepEqual(d.Watching(), []string{b.ID}) || !reflect.DeepEqual(ids(h.Sessions()), []string{"b1"}) {
 		t.Errorf("watching %v, sessions %v", d.Watching(), ids(h.Sessions()))
 	}
-	// 断开以后那台再推来的不算
 	d.PushStale(a.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "late"}}})
 	if got := ids(h.Sessions()); !reflect.DeepEqual(got, []string{"b1"}) {
 		t.Errorf("stale push landed: %v", got)
@@ -141,7 +135,6 @@ func TestGroupsAndPins(t *testing.T) {
 	if !reflect.DeepEqual(ids(g.Pinned), []string{"pinned-old"}) || !reflect.DeepEqual(ids(g.Chats), []string{"new", "old"}) {
 		t.Errorf("groups %v %v", ids(g.Pinned), ids(g.Chats))
 	}
-	// 置顶记在核心里，本机设置不记
 	if got := d.TakeCallStrings("sessions."); !reflect.DeepEqual(got, []string{a.ID + ` sessions.pin {"pinned":true,"session":"pinned-old"}`}) || s.Pins() != nil {
 		t.Errorf("发出 %q，本机记的 %v", got, s.Pins())
 	}
@@ -204,7 +197,6 @@ func TestConfigHostsSkipKnownAndLocalhost(t *testing.T) {
 	}
 }
 
-// 分组算好存着：列表、置顶、开着的会话变了才重算，侧栏每帧取到的是同一份。
 func TestGroupsFollowChanges(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
@@ -234,7 +226,7 @@ func TestGroupsFollowChanges(t *testing.T) {
 	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "n", Updated: today + 1, Created: today + 1, Rank: float64(today + 1)}}})
 	check("推来新的", now, hostlink.Session{}, []string{"b"}, []string{"n"}, []string{"a", "c"})
 	check("开着的不在列表里", now, hostlink.Session{Backend: x.ID, ID: "new"}, []string{"b"}, []string{"new", "n"}, []string{"a", "c"})
-	h.ListOnly(x.ID) // 列哪几台没变，照样重算
+	h.ListOnly(x.ID)
 	check("刷新", now.Add(24*time.Hour), hostlink.Session{}, []string{"b"}, []string{"n"}, []string{"a", "c"})
 }
 
@@ -254,7 +246,6 @@ func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
 		t.Fatalf("expected active watch and conn, got watch=%v conn=%v", watchBefore, connBefore)
 	}
 
-	// 空 keyID 不写入
 	if err := h.SetHostMatchedKey(direct.ID, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +253,6 @@ func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
 		t.Fatalf("empty keyID should not update host: %q", x.Key)
 	}
 
-	// 自动模式首次匹配：写盘、不重建 watch/conn
 	if err := h.SetHostMatchedKey(direct.ID, "k-12345678"); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +270,6 @@ func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
 		t.Fatalf("persisted hosts = %+v", got)
 	}
 
-	// 已有 Key 时不再覆盖
 	if err := h.SetHostMatchedKey(direct.ID, "k-99999999"); err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +277,6 @@ func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
 		t.Fatalf("existing Key should not be overwritten, got %q", x.Key)
 	}
 
-	// ViaDebian 不写入 Key
 	deb, err := h.AddHostVia("deb-box", sshlink.ViaDebian, "", d.Found("deb-box"))
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +318,6 @@ func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
 	}
 	d.retainLog = nil
 
-	// 用户显式切回自动模式（Key=""）时，UpdateHost 必须先经 Retain 释放旧 SSH 连接再重订
 	cur, _ := h.Host(direct.ID)
 	cur.Key = ""
 	if err := h.UpdateHost(cur); err != nil {
@@ -359,7 +346,6 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("initial local = %+v, ok=%v userCwd=%q", x, ok, h.LocalCwd())
 	}
 
-	// 只改名不固化推导出的默认目录。
 	if err := h.RenameHost(settings.Local, "开发机"); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +353,6 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("after RenameHost: %+v userCwd=%q", got, h.LocalCwd())
 	}
 
-	// 用户主动把本机目录设成与当前默认值相同的路径：必须写入配置文件，后续环境默认目录变化时保持用户所选。
 	if err := h.SetHostCwd(settings.Local, "/home/zeta/default"); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +366,6 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("user-set cwd should survive env default change: %+v", got)
 	}
 
-	// 改到另一个自定义目录并模拟重启恢复。
 	if err := h.SetHostCwd(settings.Local, "/home/zeta/proj"); err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +380,6 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("reloaded local = %+v, ok=%v userCwd=%q", got2, ok, h2.LocalCwd())
 	}
 
-	// 清空自定义名回退回真实的 DisplayName（Pixel 9），同时保持自定义工作目录。
 	if err := h2.RenameHost(settings.Local, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +387,6 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("after clearing custom name: %+v", got3)
 	}
 
-	// 清空用户设置目录后，立即回退到 Linux 环境默认目录。
 	if err := h2.SetHostCwd(settings.Local, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +401,6 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 	d.KeyList = []string{"~/.ssh/id_ed25519"}
 	sync := func(f func()) { f() }
 
-	// 1. 最小形态：只注入必选 Conn + Files，不注入 SSHConfig 与 Local
 	sMin, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -440,7 +421,6 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 		t.Fatal("minimal hub must stay without local device when LocalEnv port is nil")
 	}
 
-	// 2. Windows 形态：Conn + Files + SSHConfig（不注入 Local）
 	sWin, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -456,7 +436,6 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 		t.Fatal("Windows EnsureLocalHelper should fail without LocalEnv port")
 	}
 
-	// 3. Android 形态：Conn + Files + Local（不注入 SSHConfig）
 	sAnd, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -472,7 +451,6 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 		t.Fatalf("Android EnsureLocalHelper = %q, %v", helperPath, err)
 	}
 
-	// 4. 两步 TOFU 探测原语直通 Connector 端口
 	info, err := hMin.FetchHostKey(t.Context(), "me@box")
 	if err != nil || info.HostKey != d.HostKey() || info.Fingerprint == "" {
 		t.Fatalf("FetchHostKey = %+v, %v", info, err)

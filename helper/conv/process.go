@@ -19,20 +19,18 @@ var errClosed = locales.Err("errConvClosed")
 
 // process 是对话背后接着的那个 Claude Code 进程：托管连接，和这条连接上发出、还在等应答的控制请求。
 type process struct {
-	link    Link
-	events  <-chan host.Event
-	prefix  string // 请求号的开头：每条连接随机起头再递增，重新接上的进程的输出里可能还有上一条连接的请求的应答
-	seq     int
-	waiting map[string]func(controlResponse)
-	// 已经提示过的插件错误（plugin_errors 每一轮的 init 里都有，同一个进程每条只提示一次）
+	link         Link
+	events       <-chan host.Event
+	prefix       string
+	seq          int
+	waiting      map[string]func(controlResponse)
 	pluginErrors map[pluginError]bool
 	// SessionStart hook 给的、还没轮到显示的附加上下文；hookHeld：里面有压缩时给的，等压缩标记；
 	// hookDue：一轮开头已经到了，等历史载完。见 hookcontext.go
 	hookContext []string
 	hookHeld    bool
 	hookDue     bool
-	// unanswered 是问了额度、还在等应答的请求：这条连接结束时各调一次里面的函数（之后到的应答不再读）。
-	unanswered map[*func()]struct{}
+	unanswered  map[*func()]struct{}
 }
 
 // requestOr 发一个控制请求；应答到之前这条连接就结束的话改调 dropped（dropUnanswered）。Claude Code 取额度要联网，
@@ -45,7 +43,6 @@ func (p *process) requestOr(body any, onResponse func(controlResponse), dropped 
 	})
 }
 
-// dropUnanswered：这条连接到此为止，还在等应答的额度请求各自收尾。
 func (p *process) dropUnanswered() {
 	for dropped := range p.unanswered {
 		delete(p.unanswered, dropped)
@@ -53,7 +50,6 @@ func (p *process) dropUnanswered() {
 	}
 }
 
-// controlResponse 是 control_response 里的 response 一项。
 type controlResponse struct {
 	Subtype   string          `json:"subtype"`
 	RequestID string          `json:"request_id"`
@@ -82,12 +78,10 @@ func (p *process) requestLine(body any, onResponse func(controlResponse)) []byte
 	return b
 }
 
-// request 发一个控制请求。
 func (p *process) request(body any, onResponse func(controlResponse)) {
 	p.link.Send(p.requestLine(body, onResponse))
 }
 
-// answer：这一行是等着的某个请求的应答就交给它的回调（只调一次），返回 true。
 func (p *process) answer(r controlResponse) bool {
 	f, ok := p.waiting[r.RequestID]
 	if ok {
@@ -97,7 +91,6 @@ func (p *process) answer(r controlResponse) bool {
 	return ok
 }
 
-// control 是控制请求的 request 一项：subtype 加上别的字段。
 func control(subtype string, fields ...any) map[string]any {
 	m := map[string]any{"subtype": subtype}
 	for i := 0; i+1 < len(fields); i += 2 {
@@ -110,7 +103,6 @@ func control(subtype string, fields ...any) map[string]any {
 // 后台子代理接着跑；不声明时 Claude Code 会把后台子代理一起结束。一个进程只认第一次 initialize 里的声明。
 func initializeRequest() map[string]any { return control("initialize", "perTaskStopAffordance", true) }
 
-// launchOptions 是现在起进程用的客户端设置。
 func (c *Conversation) launchOptions() Options {
 	if o, ok := c.options[c.starter]; ok {
 		return o
@@ -121,8 +113,6 @@ func (c *Conversation) launchOptions() Options {
 	return Options{}
 }
 
-// launchArgs 是起进程的参数（harnessdef.Harness.LaunchArgs）。没指定模型时不指定：接着已有会话时照记录用原来的模型；
-// 终端里换过模型、之后还没有回答的指定换成的那个。
 func (c *Conversation) launchArgs(mode string, o Options) []string {
 	model := c.switchedInTerminal
 	if c.model != nil {
@@ -160,7 +150,6 @@ func (c *Conversation) ensureProcess(mode string) *process {
 	return c.ensureProcessFor(mode, c.allow.user)
 }
 
-// ensureProcessFor 同 ensureProcess，本对话全部放行是 allow（后台运行按它自己的定）。
 func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	if c.proc != nil {
 		return c.proc
@@ -225,7 +214,6 @@ func (c *Conversation) carriedUsage() *usage.Carried {
 	return &carried
 }
 
-// onHostEvent 按到达顺序处理托管连接交回的事件（host.Attached、host.Line、host.Exit）。
 func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 	switch x := ev.(type) {
 	case host.Attached:
@@ -237,8 +225,6 @@ func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 	}
 }
 
-// processStarted：刚起或刚接上的进程，要模型清单、斜杠命令清单，问用量，顺便问订阅额度。控制请求按顺序处理，之后发的都排在它后面。
-// carried 是它带着的累计用量，不知道时为 nil。
 func (c *Conversation) processStarted(p *process, carried *usage.Carried, compactPercent int) {
 	c.stepInjectNonCancellable = false
 	c.inited = false
@@ -258,8 +244,6 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	c.changed()
 }
 
-// autoQueryQuota：起进程时顺便问一次订阅额度，应答交给工具给的 Harness.Quota 存起来，客户端不用再问。多久问一次由它定；
-// 答的是错误（比如这种登录没有额度可查）时不算数。
 func (c *Conversation) autoQueryQuota(p *process) {
 	q := c.quotaSink()
 	if q == nil || !q.ClaimQuery() {
@@ -272,7 +256,6 @@ func (c *Conversation) autoQueryQuota(p *process) {
 	}, q.QueryDropped)
 }
 
-// initializeResponse 是 initialize 应答里用到的部分。
 type initializeResponse struct {
 	Models                 []json.RawMessage `json:"models"`
 	Commands               json.RawMessage   `json:"commands"`
@@ -414,7 +397,6 @@ func (c *Conversation) endTurnState() {
 	}
 }
 
-// onExit：托管进程的连接到此为止。
 func (c *Conversation) onExit(p *process, e host.Exit) {
 	if p != c.proc {
 		return
@@ -441,7 +423,6 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	c.changed()
 }
 
-// exitNotice 是进程意外退出时列表里的那句，tool 是工具的名字（harnessdef.Harness.DisplayName）。
 func exitNotice(e host.Exit, fresh bool, tool string) locales.Msg {
 	detail := strings.TrimSpace(e.Stderr)
 	if n := len([]rune(detail)); n > 600 {

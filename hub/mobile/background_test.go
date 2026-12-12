@@ -13,8 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 统一对话方法（chat.send / interrupt / answer）带 conv_id 时落到对应后台对话上，
-// 聊天窗格不动；已删除的 bg.send / bg.stop / bg.reply_prompt / bg.list / bg.watch 返回 unknown method。
 func TestBackgroundRPCsGoToTheirConvID(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	st := fullState(t, c)
@@ -70,7 +68,6 @@ func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
 	id := fullState(t, c).Devices[0].ID
 	l.Took()
 
-	// 1. bg.open_and_send 透传 allow_all
 	bg := call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{
 		"backend":    id,
 		"session_id": "sid-agy-bg",
@@ -84,7 +81,6 @@ func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
 		t.Fatalf("bg.open_and_send conv.send = %s", openSend.JSON())
 	}
 
-	// 2. chat.send 带 conv_id 透传 allow_all
 	l.Took()
 	call[map[string]bool](t, c, "chat.send", map[string]any{
 		"conv_id":   bg.ConvID,
@@ -97,7 +93,6 @@ func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
 		t.Fatalf("chat.send(conv_id) conv.send = %s", bgSend.JSON())
 	}
 
-	// 3. chat.send（前台）透传 allow_all
 	l.Took()
 	call[map[string]bool](t, c, "chat.send", map[string]any{
 		"text":      "前台运行",
@@ -110,7 +105,6 @@ func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
 	}
 }
 
-// 聊天页方法带 conv_id 时只对那个编号的对话做：聊天窗格不换，请求落在后台对话上；编号对不上时报未打开。
 func TestChatMethodsWithConvIDTargetThatConv(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	st := fullState(t, c)
@@ -140,7 +134,6 @@ func TestChatMethodsWithConvIDTargetThatConv(t *testing.T) {
 		t.Fatalf("foreground chat disturbed: %+v", cur)
 	}
 
-	// 不带 conv_id 的照旧对聊天窗格做
 	call[map[string]bool](t, c, "chat.send", map[string]any{"text": "前台"})
 	if x := tookCall(t, c, changed, l, "conv.send"); x.Conv() != fgName {
 		t.Fatalf("chat.send without conv_id went to %q, want %q", x.Conv(), fgName)
@@ -152,8 +145,6 @@ func TestChatMethodsWithConvIDTargetThatConv(t *testing.T) {
 	}
 }
 
-// chat.send 携带非空 unattended 时在同一 convTable 更新中置 keepAlive=true 并记录 unattended 元数据：
-// 即使对话离开前台且空闲也不会被回收，直到显式 bg.leave。
 func TestChatSendUnattendedMarksKeepAlive(t *testing.T) {
 	c, _, _, changed := openChat(t, nil)
 	st := fullState(t, c)
@@ -170,7 +161,6 @@ func TestChatSendUnattendedMarksKeepAlive(t *testing.T) {
 		},
 	})
 
-	// 切到新对话：原对话即使空闲也因 keepAlive 留在后台并保留 unattended
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool {
 		ch := c.hub.Conv(c.hub.ForegroundID())
@@ -200,7 +190,6 @@ func TestChatSendUnattendedMarksKeepAlive(t *testing.T) {
 	}
 }
 
-// chat.send 失败（如断线重连被拒）直接经 RPC 返回错误，不再污染全局状态也不再输出 chat.failed。
 func TestChatSendFailureReturnsRPCErrorDirectly(t *testing.T) {
 	c, _, _, _ := openChat(t, func(x hubtest.Call) (json.RawMessage, error) {
 		if x.Method == "conv.send" {
@@ -218,7 +207,6 @@ func TestChatSendFailureReturnsRPCErrorDirectly(t *testing.T) {
 	}
 }
 
-// 多会话并发下，A 会话慢 chat.send 阻塞时不阻塞 B 会话的 chat.send，也不阻塞 A 会话自身的 interrupt / answer。
 func TestConcurrentChatCallsDoNotBlockCrossConvOrUrgentOps(t *testing.T) {
 	sendEntered := make(chan struct{})
 	releaseSend := make(chan struct{})
@@ -278,7 +266,6 @@ func TestConcurrentChatCallsDoNotBlockCrossConvOrUrgentOps(t *testing.T) {
 		t.Fatal("slow-a conv.send did not start")
 	}
 
-	// 在 slow-a 阻塞期间，B 会话发送、A 会话 interrupt 与 answer 全部立即完成
 	call[OKReply](t, c, "chat.send", map[string]any{"conv_id": bg.ConvID, "text": "fast-b"})
 	call[OKReply](t, c, "interrupt", map[string]any{"conv_id": fgID})
 	call[OKReply](t, c, "answer", map[string]any{
@@ -305,7 +292,6 @@ func TestConcurrentChatCallsDoNotBlockCrossConvOrUrgentOps(t *testing.T) {
 	}
 }
 
-// bg.open_and_send 带的图随第一条一起发出，模型与思考强度先经 conv.preset 定好。
 func TestOpenAndSendCarriesImagesAndPreset(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	id := fullState(t, c).Devices[0].ID
@@ -317,7 +303,6 @@ func TestOpenAndSendCarriesImagesAndPreset(t *testing.T) {
 		"text":    "看看屏幕",
 		"images":  []map[string]any{{"media_type": "image/png", "data": []byte("png")}},
 	})
-	// tookCall 一次取走连接上收到的全部请求：conv.preset 与 conv.send 一起收
 	var took []hubtest.Call
 	until(t, c, changed, func() bool {
 		took = append(took, l.Took()...)

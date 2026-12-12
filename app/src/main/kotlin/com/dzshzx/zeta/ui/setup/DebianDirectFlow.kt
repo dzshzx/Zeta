@@ -21,21 +21,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 从 Debian SSH 配置建立直连受阻时询问是否改为经 Debian 添加的弹窗状态。 */
 internal class DebianFallbackPrompt(
     val targetOrAlias: String,
     val title: String,
     val summary: String,
 )
 
-/** 统一编排「加主机从 ~/.ssh/config 选」与「已有主机转直连」的探测、信任确认与口令输入流程。 */
 internal class DebianDirectFlow(
     private val scope: CoroutineScope,
     private val allowDebianFallback: Boolean,
     private val onReady: (DebianDirectMigration.Outcome.Ready) -> Unit,
     private val onFallbackDebian: ((String) -> Unit)? = null,
     private val onNotice: (title: String, message: String) -> Unit,
-    /** 探测一次（在 IO 线程上调用）：目标、已确认的主机公钥、各候选私钥的口令。 */
     private val probe: (String, String?, Map<String, String>) -> DebianDirectMigration.Outcome,
 ) {
     var activeTarget by mutableStateOf<String?>(null)
@@ -217,7 +214,6 @@ internal fun rememberDebianDirectFlow(
     }
 }
 
-/** 渲染 [DebianDirectFlow] 的指纹信任确认框、口令输入框与改走 Debian 确认框。 */
 @Composable
 internal fun DebianDirectDialogs(flow: DebianDirectFlow) {
     val lastTrust = rememberRetained(flow.trustConfirm)

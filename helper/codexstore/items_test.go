@@ -44,7 +44,6 @@ func item(payload string) [2]string {
 
 func model(payload string) [2]string { return [2]string{"response_item", payload} }
 
-// outline 把事件写成一行一条，好比对。
 func outline(events []conv.HistoryEvent) []string {
 	var out []string
 	for _, e := range events {
@@ -98,7 +97,6 @@ func TestPaginatedTimeline(t *testing.T) {
 		// 用户消息：原文夹着图片占位，条目里是用户写的；图片数据只在原文里
 		model(`{"type":"message","role":"user","content":[{"type":"input_text","text":"看图"},{"type":"input_text","text":"<image name=[Image #1]>"},{"type":"input_image","image_url":"data:image/png;base64,`+png1+`"},{"type":"input_text","text":"</image>"}]}`),
 		item(`{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"看图","text_elements":[]},{"type":"local_image","path":"/tmp/gone.png"}]}`),
-		// exec 脚本不显示，显示里面跑的命令
 		model(`{"type":"custom_tool_call","call_id":"c1","name":"exec","input":"text(await tools.exec_command({cmd:'sleep 3'}))"}`),
 		model(`{"type":"custom_tool_call_output","call_id":"c1","output":[{"type":"input_text","text":"Script completed"}]}`),
 		item(`{"type":"Reasoning","id":"r1","summary_text":["想一想","再想想"],"raw_content":[]}`),
@@ -108,7 +106,6 @@ func TestPaginatedTimeline(t *testing.T) {
 		model(`{"type":"function_call","call_id":"c2","name":"spawn_agent","arguments":"{\"task_name\":\"count\",\"message\":\"`+cipher+`\"}"}`),
 		item(`{"type":"SubAgentActivity","id":"c2","kind":"started","agent_thread_id":"`+testSID2+`","agent_path":"/root/count"}`),
 		model(`{"type":"function_call_output","call_id":"c2","output":"{\"task_name\":\"/root/count\"}"}`),
-		// 异步提问：问题是一条回复，回答是一条用户消息
 		model(`{"type":"function_call","call_id":"c3","name":"request_user_input_async","arguments":"{}"}`),
 		item(`{"type":"AgentMessage","id":"m1","content":[{"type":"Text","text":"要继续吗？"}],"delivery":"async"}`),
 		model(`{"type":"function_call_output","call_id":"c3","output":"ok"}`),
@@ -120,7 +117,6 @@ func TestPaginatedTimeline(t *testing.T) {
 		item(`{"type":"AgentMessage","id":"m2","content":[{"type":"Text","text":"没有问题"}]}`),
 		[2]string{"compacted", `{}`},
 		item(`{"type":"ContextCompaction","id":"k1"}`),
-		// 没有条目的调用照样显示，还没输出的也是
 		model(`{"type":"function_call","call_id":"c4","name":"exec_command","arguments":"{\"cmd\":\"make\"}"}`),
 	)
 	tl, err := ReadTimeline(path)
@@ -196,7 +192,6 @@ func TestForkShowsHistoryBeforeIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOutline(t, tl.Events, "user 原来的问题", "图 "+testSID1+":1.0", "assistant 原来的回答", "user 新的问题")
-	// 分叉之后的累计值接着原会话的往上加，用量和前文一样连着算，不重复计
 	if u := tl.FullUsage(nil).Snapshot(nil); u.Total != (usage.Tokens{Input: 130, Output: 15}) || len(u.Turns) != 2 {
 		t.Errorf("用量 = %+v", u)
 	}
@@ -223,7 +218,6 @@ func TestSubagentSkipsInheritedHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 分两次读，断在调用与输出之间
 	cut := strings.Index(string(raw), `{"ordinal":6`)
 	first, line := SubagentChunkEvents(path, raw[:cut], 0)
 	second, _ := SubagentChunkEvents(path, raw[cut:], line)
@@ -231,7 +225,6 @@ func TestSubagentSkipsInheritedHistory(t *testing.T) {
 	for _, e := range append(first, second...) {
 		events = append(events, conv.HistoryEvent{Type: e.Type, Message: &e.Message, ToolUseResult: e.ToolUseResult})
 	}
-	// 第一次读到时命令还在跑，先显示；读到输出时编号相同，界面认得是同一次
 	wantOutline(t, events, "assistant 开始", `调用 exec_command {"cmd":"make"}`, `调用 exec_command {"cmd":"make"}`, "结果 好了 图6.0")
 	if a, b := events[1].Message.Content.Blocks[0].ID, events[2].Message.Content.Blocks[0].ID; a != b {
 		t.Errorf("同一次调用的编号不同：%q、%q", a, b)
@@ -271,7 +264,6 @@ func TestSearchReadsWhatTheUserSees(t *testing.T) {
 	}
 }
 
-// 带着父会话上下文派出的子代理：步数、状态与名字只算它自己的。
 func TestAgentScanSkipsInheritedHistory(t *testing.T) {
 	codexDir := Dir(t.TempDir())
 	path := rollout(t, codexDir, testSID3, 0,
@@ -286,7 +278,6 @@ func TestAgentScanSkipsInheritedHistory(t *testing.T) {
 		model(`{"type":"custom_tool_call_output","call_id":"c1","output":"ok"}`),
 		model(`{"type":"function_call","call_id":"c2","name":"exec_command","arguments":"{\"cmd\":\"ls\"}"}`),
 		item(`{"type":"CommandExecution","id":"c2","command":["ls"],"exit_code":0}`),
-		// 一次改两个文件是两张卡片；异步提问显示成回复，不算步骤
 		item(`{"type":"FileChange","id":"exec-3","status":"completed","changes":{"/r/a":{"type":"add","content":"x"},"/r/b":{"type":"add","content":"y"}}}`),
 		model(`{"type":"function_call","call_id":"q1","name":"request_user_input_async","arguments":"{}"}`),
 		model(`{"type":"function_call_output","call_id":"q1","output":"ok"}`),
@@ -307,7 +298,6 @@ func TestAgentScanSkipsInheritedHistory(t *testing.T) {
 	}
 }
 
-// 子代理的累计用量从 0 数起；从父会话带来的行就算夹着用量也不算它的。
 func TestSubagentUsageExcludesInherited(t *testing.T) {
 	tokens := func(in, out string) [2]string {
 		return [2]string{"event_msg", `{"type":"token_count","info":{"total_token_usage":{"input_tokens":` + in + `,"output_tokens":` + out + `}}}`}
@@ -327,7 +317,6 @@ func TestSubagentUsageExcludesInherited(t *testing.T) {
 	}
 }
 
-// 审查中途 Codex 被杀，没写退出：之后用户说的话照常显示、搜得到。
 func TestMessagesAfterUnfinishedReview(t *testing.T) {
 	started := [2]string{"event_msg", `{"type":"task_started"}`}
 	path := rollout(t, Dir(t.TempDir()), testSID1, 0,

@@ -17,7 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// fakeLink 记下发出的请求，按方法给预先定好的应答；onCall 在应答之前跑，用来模拟核心在应答前推来的消息。
 type fakeLink struct {
 	mu      sync.Mutex
 	calls   []call
@@ -28,7 +27,7 @@ type fakeLink struct {
 
 type call struct {
 	method string
-	params string // params 的 JSON，键按字母排好
+	params string
 }
 
 func (l *fakeLink) Call(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
@@ -58,7 +57,6 @@ func (l *fakeLink) took() []call {
 	return c
 }
 
-// opened 起一个 Client，打开一个对话：核心在应答之前推来整份的状态（会话 s1、两条条目）。
 func opened(t *testing.T) (*fakeLink, *Client, *Conversation, *int) {
 	t.Helper()
 	link := &fakeLink{results: map[string]string{}, errs: map[string]error{}}
@@ -151,14 +149,12 @@ func TestItemsAreACopy(t *testing.T) {
 	}
 }
 
-// 界面按 ReadSince 游标读出的变化依次套上，和协议层的整份一样；整份的那次之前的变化自动截断，重复按同一游标读取完全幂等。
 func TestReadSinceHandsOverChangesInOrderAndIsIdempotent(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	first := conv.ReadSince(0, 0, false)
 	if len(first.Items) != 1 || !first.Items[0].Full || ids(t, first.Items[0].Items) != "a,b" {
 		t.Fatalf("打开后的第一份：%+v", first.Items)
 	}
-	// 相同游标再读一次完全幂等
 	if again := conv.ReadSince(0, 0, false); !reflect.DeepEqual(again.Items, first.Items) || again.ItemSeq != first.ItemSeq {
 		t.Fatalf("重复读取不幂等：%+v vs %+v", again, first)
 	}
@@ -194,14 +190,12 @@ func TestReadSinceHandsOverChangesInOrderAndIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestReadSinceMergesAppendsFallsBackOnOverflowAndTracksRevs 验证连续 Append 读侧合并、超窗自动回退 Full，以及 9 块与正交退后台版本号。
 func TestReadSinceMergesAppendsFallsBackOnOverflowAndTracksRevs(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":1,"items":[{"kind":"answer","id":"b","text":"起","streaming":true}]}`))
 	u0 := conv.ReadSince(0, 0, true)
 	urgent0, struct0, conn0 := conv.AwayRevs()
 
-	// 连续流式 Append：读侧合并、原日志不消费、ItemsStruct 与 StateUrgent 不递增
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[],"append":{"id":"b","text":"A"}}`))
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[],"append":{"id":"b","text":"B"}}`))
 	u1 := conv.ReadSince(u0.ItemSeq, u0.TurnSeq, false)
@@ -213,7 +207,6 @@ func TestReadSinceMergesAppendsFallsBackOnOverflowAndTracksRevs(t *testing.T) {
 		t.Fatalf("纯 Append 不应推进退后台正交版本号：got (%d,%d,%d) want (%d,%d,%d)", urgent1, struct1, conn1, urgent0, struct0, conn0)
 	}
 
-	// 仅 last_activity 不推进任何 Revs；commands 只推进 Commands
 	revsBefore := u1.Revs
 	client.Handle(line(`{"type":"conv.state","conv":"w1","last_activity":123456}`))
 	if got := conv.ReadSince(u1.ItemSeq, u1.TurnSeq, false).Revs; got != revsBefore {
@@ -225,7 +218,6 @@ func TestReadSinceMergesAppendsFallsBackOnOverflowAndTracksRevs(t *testing.T) {
 		t.Fatalf("commands 应仅推进 Commands 版本号：%+v vs %+v", revsCmd, revsBefore)
 	}
 
-	// 超过有界日志上限后，旧游标自动回退 Full: true
 	for range maxItemLogEntries + 5 {
 		client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[],"append":{"id":"b","text":"."}}`))
 	}
@@ -238,15 +230,10 @@ func TestReadSinceMergesAppendsFallsBackOnOverflowAndTracksRevs(t *testing.T) {
 func TestItemsSplice(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	steps := []struct{ push, want string }{
-		// 流式回答：换掉最后一项。
 		{`{"at":1,"remove":1,"items":[{"kind":"answer","id":"b2"}]}`, "a,b2"},
-		// 接着加一项。
 		{`{"at":2,"remove":0,"items":[{"kind":"work","id":"c"}]}`, "a,b2,c"},
-		// 往前载入更早的：在开头插入。
 		{`{"at":0,"remove":0,"items":[{"kind":"user","id":"z"}]}`, "z,a,b2,c"},
-		// 删除一轮：去掉中间两项。
 		{`{"at":1,"remove":2,"items":[]}`, "z,c"},
-		// 整份。
 		{`{"full":true,"items":[{"kind":"user","id":"x"}]}`, "x"},
 	}
 	for _, s := range steps {
@@ -307,7 +294,7 @@ func TestHandleLeavesOtherPushes(t *testing.T) {
 
 func TestDisconnectAndReconnect(t *testing.T) {
 	link, client, conv, _ := opened(t)
-	client.Handle(line(`{"type":"conv.state","conv":"w1","session":"s2"}`)) // 比如压缩后换了会话号
+	client.Handle(line(`{"type":"conv.state","conv":"w1","session":"s2"}`))
 	client.Disconnected()
 	if conv.Connected() {
 		t.Fatal("断线后还标着连上")
@@ -331,7 +318,6 @@ func TestDisconnectAndReconnect(t *testing.T) {
 	}
 }
 
-// 断线时选的模型、思考强度没送到：重连后重新打开时带在 choices 里，核心照它定（新对话还没有会话号，核心那份可能已经没了）。
 func TestChoicesMadeOfflineGoWithTheReopen(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
@@ -463,15 +449,12 @@ func TestStateDecodesHelperTypes(t *testing.T) {
 	}
 }
 
-// 连接第一次连上时，还在等 conv.open 应答的对话不能被 Reconnected 再开一次（核心会说名字重了）；
-// 关掉的对话重连后也不再打开，断线时关掉不发请求。
 func TestReconnectOnlyReopensOpenedConversations(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
 	reopened := make(chan error, 1)
 	link.onCall = func(method string, _ map[string]any) {
 		if method == "conv.open" && len(client.Conversations()) == 1 {
-			// 应答之前连接报了连上：Reconnected 不能再开这一个
 			reopened <- client.Reconnected(context.Background())
 		}
 	}
@@ -501,8 +484,6 @@ func TestReconnectOnlyReopensOpenedConversations(t *testing.T) {
 	}
 }
 
-// 第一次连上的处理（Reconnected，中枢在后台跑）晚于对话的第一次打开完成时，这个对话就是在这条连接上打开成的：
-// 不标成没连上，不再发 conv.open。
 func TestFirstConnectHandledAfterOpenLeavesConversation(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
@@ -522,8 +503,6 @@ func TestFirstConnectHandledAfterOpenLeavesConversation(t *testing.T) {
 	}
 }
 
-// conv.open 的应答到了以后、打开它的那一路记下打开成之前连接断了：应答是断掉的那条连接上的，
-// 标成没连上，连上后 Reconnected 重新打开一次，之后再连上的处理不再开。
 func TestDropBetweenOpenReplyAndBookkeepingReopens(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
@@ -566,7 +545,6 @@ func TestLoadEarlier(t *testing.T) {
 	if got := link.took(); len(got) != 2 || got[0] != (call{"conv.earlier", `{"conv":"w1"}`}) || got[1] != (call{"conv.earlier", `{"conv":"w1","rest":true}`}) {
 		t.Fatalf("请求 %v", got)
 	}
-	// 新的一页从 0 起插进来，状态里是还剩多少、在不在读
 	client.Handle(line(`{"type":"conv.state","conv":"w1","earlier":120,"earlier_loading":true}`))
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"user","id":"old"}]}`))
 	if u := conv.ReadSince(0, 0, false); u.State.Earlier != 120 || !u.State.EarlierLoading || ids(t, conv.Items()) != "old,a,b" {
@@ -577,7 +555,6 @@ func TestLoadEarlier(t *testing.T) {
 	}
 }
 
-// 增量只解变了的字段：拿走的那份不会被后来的推送改掉（切片、指针、结构体都是新解的），推来的结构体整个换、不和旧的合并。
 func TestStateIncrementsDoNotTouchTakenStates(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","model":"opus","mode":{"user":"plan","process":"default"},
@@ -595,14 +572,11 @@ func TestStateIncrementsDoNotTouchTakenStates(t *testing.T) {
 	}
 }
 
-// codeErr 是核心答的带 code 的出错（同 hostlink.ReplyError）。
 type codeErr struct{ code string }
 
 func (e codeErr) Error() string { return "出错了：" + e.code }
 func (e codeErr) Code() string  { return e.code }
 
-// 连接断开重连时，还没有会话号的新对话按核心给的 key 接回原来那个（它可能正在回答第一条消息），
-// 不另开一个；核心里已经没有它时照新对话打开，之后不再带这个 key。
 func TestReconnectReattachesUnnamedConversationByKey(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
@@ -621,10 +595,9 @@ func TestReconnectReattachesUnnamedConversationByKey(t *testing.T) {
 		t.Fatalf("重连后的打开：%v", calls)
 	}
 
-	// 核心里已经没有它：带 key 的打开答 conversation_gone，再照新对话打开一次
 	link.mu.Lock()
 	link.errs = map[string]error{"conv.open": codeErr{code: "conversation_gone"}}
-	link.onCall = func(string, map[string]any) { // 只有第一次（带 key 的）答 conversation_gone
+	link.onCall = func(string, map[string]any) {
 		link.mu.Lock()
 		defer link.mu.Unlock()
 		link.errs = nil
@@ -641,7 +614,6 @@ func TestReconnectReattachesUnnamedConversationByKey(t *testing.T) {
 	_ = conv
 }
 
-// 并发调用 Reconnected 必须串行化并尊重 ctx 取消；同一连接上重连失败后再次重试前会先发 conv.close 清理可能残留的同名对话。
 func TestReconnectedSerializesAndClosesBeforeRetry(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
@@ -655,7 +627,6 @@ func TestReconnectedSerializesAndClosesBeforeRetry(t *testing.T) {
 		t.Fatal("断线后 HasStale 应为真")
 	}
 
-	// 第一次 Reconnected 阻塞在 conv.open 中，第二个调用在 ctx 取消时立即返回，不并发发 conv.open
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	link.mu.Lock()
@@ -686,7 +657,6 @@ func TestReconnectedSerializesAndClosesBeforeRetry(t *testing.T) {
 	}
 	link.took()
 
-	// 同一连接上第二次重试：应先发 conv.close 再发 conv.open 并恢复连上
 	link.mu.Lock()
 	link.errs = nil
 	link.onCall = nil
@@ -703,7 +673,6 @@ func TestReconnectedSerializesAndClosesBeforeRetry(t *testing.T) {
 	}
 }
 
-// 断线切到新连接后重置重试前的 close 标记，首次重连直接发 conv.open，不发多余的 conv.close。
 func TestDisconnectResetsCloseBeforeReopenFlag(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
@@ -716,7 +685,7 @@ func TestDisconnectResetsCloseBeforeReopenFlag(t *testing.T) {
 	link.mu.Unlock()
 	_ = client.Reconnected(context.Background())
 
-	client.Disconnected() // 换新连接，清掉 needCloseBeforeReopen
+	client.Disconnected()
 	link.took()
 	link.mu.Lock()
 	link.errs = nil
@@ -730,7 +699,6 @@ func TestDisconnectResetsCloseBeforeReopenFlag(t *testing.T) {
 	}
 }
 
-// 读侧按条目分段合并连续 Append：换条目时另起一段，合并不改日志里的原件；Versions 与 ReadSince 锚定的版本号一致。
 func TestReadSinceMergesAppendRunsPerItemWithoutTouchingLog(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":0,"remove":2,"items":[{"kind":"answer","id":"a","streaming":true},{"kind":"answer","id":"b","streaming":true}]}`))
@@ -758,7 +726,6 @@ func TestReadSinceMergesAppendRunsPerItemWithoutTouchingLog(t *testing.T) {
 	if g := got(); g != "b:12,a:x,b:345" {
 		t.Fatalf("重读结果变了（合并改到了日志）：%s", g)
 	}
-	// 从中间游标读：只合并游标之后的段
 	if u := conv.ReadSince(u0.ItemSeq+4, u0.TurnSeq, false); len(u.Items) != 1 || u.Items[0].Append.Text != "45" {
 		t.Fatalf("中间游标：%+v", u.Items)
 	}

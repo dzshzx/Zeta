@@ -49,12 +49,9 @@ const sampleBoostPushJSON = `{"type":"conv.agent_tree","conv":"w1","sessionId":"
 		{"id":"m4","nodeId":"dc-1","fromId":"system","fromLabel":"系统","toId":"dc-1","toLabel":"DeepCoder","kind":"error","preview":"Imp-1 在执行边界测试时退出：go test 检测到空指针解引用，请派发新一轮修复。","truncated":false,"time":"14:55:22"}
 	]}`
 
-// 仅存在 /boost 执行树（含已被 AgentTree.Roots 覆盖的 DeepCoder 任务）时：
-// 右侧详情轨自动展开并一步直达看板，侧栏不重复计数；结束后/历史会话收起右轨，手动展开可看到已结束态并直达复盘。
 func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	// tasks 中含 DeepCoder（id=dc-1），已在 AgentTree.Roots 中，不应算额外任务也不应重复计数。
 	f.push(`"process":true,` + sampleBoostStateJSON + `,"tasks":[
 		{"id":"dc-1","type":"local_agent","kind":"agent","description":"多代理执行树可视化改造","agent_type":"DeepCoder","tool_use_id":"dc-1","started_at":` + ms(now.Add(-90*time.Second)) + `,"state":"running","running":true,"readable":false}
 	]`)
@@ -64,7 +61,6 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	}
 	f.see(t, "代理 1", "后台运行", "1 运行中", "初版实现", "1 分 30 秒", "最近动作：运行单元测试：go test ./windows/internal/ui/chatpage", "1 条告警", "查看多代理执行树")
 
-	// 点击详情轨入口一步直达执行树看板，订阅 conv.agent_tree。
 	f.click(t, "查看多代理执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("直接进看板应订阅 conv.agent_tree：%v", got)
@@ -80,7 +76,6 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	}
 	f.see(t, "消息")
 
-	// 历史会话（process=false、tasks=[]、activeCount=0）：无活跃项时详情轨默认收起，点顶栏胶囊展开后可见「已结束」并一步直达看板。
 	f.push(sampleBoostHistoryStateJSON + `,"tasks":[]`)
 	if count, _ := f.entry(t); count != "" {
 		t.Fatalf("历史会话不应有活跃计数：count=%q", count)
@@ -97,14 +92,11 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	f.tt.Frame()
 	f.sent(coreapi.MethodConvAgentTree)
 
-	// 从侧栏进入后台任务面板：有执行树入口卡片时不显示「暂无后台任务」。
 	f.click(t, "后台任务")
 	f.see(t, "深度编码", "多代理执行树可视化改造", "共 4 个节点 · 多代理执行树可视化改造")
 	f.notSee(t, "暂无后台任务")
 }
 
-// /swarm + /boost + 普通后台命令共存时：侧栏与顶栏胶囊合并去重计数，右侧详情轨并列运行项与入口；
-// 全部结束后详情轨自动收起，展开后显示「已结束」并可进后台任务汇总页。
 func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -119,12 +111,10 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	}
 	f.see(t, "后台 3", "后台运行", "2 运行中", "初版实现", "alpha", "Sample Swarm", "监听构建日志", "查看多代理执行树", "查看后台任务")
 
-	// 点右侧详情轨「查看后台任务」进入后台任务汇总页，顶部并列深度编码与协同工作板入口卡，下方不再重复列出已被覆盖的 dc-1。
 	f.click(t, "查看后台任务")
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm", "监听构建日志")
 	f.notSee(t, "暂无后台任务", "子代理 · DeepCoder")
 
-	// 点击执行树入口卡进入看板。
 	f.click(t, "共 4 个节点 · 初版实现 · 运行单元测试：go test ./windows/internal/ui/chatpage")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("任务汇总页点执行树入口应订阅 conv.agent_tree：%v", got)
@@ -135,7 +125,6 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 
-	// 全部结束时：无活跃项自动收起右轨，手动展开后见「已结束」态与执行树入口；散了的协同队伍不占右轨，从后台任务页进。
 	f.push(`"process":false,"tasks":[],"agent_tree":{"totalNodes":4,"activeCount":0,"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"多代理执行树可视化改造","status":"completed"}]},"swarm":{"title":"Sample Swarm","workingCount":0,"members":[{"name":"alpha","role":"worker","status":"killed","conversationId":"conv_alpha"}]}`)
 	f.see(t, "详情", "展开会话详情")
 	f.click(t, "展开会话详情")
@@ -145,7 +134,6 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm")
 }
 
-// 打开执行树看板后从侧栏切换会话：leavePane 自动关闭子页异步作用域并退订 conv.agent_tree。
 func TestAgentTreeSwitchConversationUnwatches(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -162,7 +150,6 @@ func TestAgentTreeSwitchConversationUnwatches(t *testing.T) {
 	// 保持旧对话在 hub 中存活（模拟后台追踪或保活会话），验证 leavePane 会主动退订而不是依赖 conv.close。
 	f.hub.MarkKeepAlive(oldPane.convID, nil)
 
-	// 从侧栏切到另一个会话：Sync 调用 leavePane -> closePages，自动关闭作用域并退订 conv.agent_tree。
 	f.click(t, "修登录页")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":false}` {
 		t.Fatalf("切换会话时 leavePane 应自动退订 conv.agent_tree：%v", got)
@@ -175,7 +162,6 @@ func TestAgentTreeSwitchConversationUnwatches(t *testing.T) {
 	}
 }
 
-// 覆盖：/boost 看板双页签、告警条点击进子代理、协调者与多轮阶段点击进子代理、节点筛选、展开/收起全文调 conv.agent_tree_message、读盘失败保留快照。
 func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f := newChatFixture(t)
 	var fetched []string
@@ -206,7 +192,6 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.click(t, "查看多代理执行树")
 	f.pushEvent(sampleBoostPushJSON)
 
-	// Tab 1「总览与阶段」：告警横幅、协调调度、第 1 轮、第 2 轮、阶段标签、模型与步数。
 	f.see(t,
 		"多代理执行树可视化改造",
 		"1 运行中 · 1 出错 · 1 已完成",
@@ -220,7 +205,6 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 		"修复空指针并补齐预览截图",
 	)
 
-	// 点击告警横幅打开 imp-1 子代理详情页。
 	f.click(t, "第 1 轮复核改进 执行出错：go test 检测到空指针解引用，已触发第 2 轮修复")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"imp-1","watch":true}` {
 		t.Fatalf("点击告警应打开 imp-1 子代理：%v", got)
@@ -228,7 +212,6 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.click(t, "返回")
 	f.sent("conv.subagent")
 
-	// 点击第 2 轮运行中阶段打开 l0-2 子代理详情页。
 	f.click(t, "修复空指针并补齐预览截图")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"l0-2","watch":true}` {
 		t.Fatalf("点击阶段应打开 l0-2 子代理：%v", got)
@@ -236,18 +219,15 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.click(t, "返回")
 	f.sent("conv.subagent")
 
-	// 切换到 Tab 2「汇报与交接」：同阶段重名节点已按序号消歧（初版实现 #1 / 初版实现 #2）。
 	f.click(t, "汇报与交接（4）")
 	f.see(t, "全部", "协调调度", "初版实现 #1", "复核改进", "初版实现 #2", "跟随最新", "委派", "汇报", "报错", "第 1 轮实现委派", "展开全文")
 
-	// 节点筛选：选中复核改进后只看到与 Imp-1 相关的消息，看不到 L0-1 的第 1 轮实现委派。
 	f.click(t, "复核改进")
 	f.see(t, "复核发现与修复建议")
 	f.notSee(t, "第 1 轮实现委派")
 	f.click(t, "全部")
 	f.see(t, "第 1 轮实现委派", "第 1 轮实现汇报")
 
-	// 点击 m2 的「展开全文」：通过 bulkCall 调 conv.agent_tree_message 并直接展示全文。
 	f.clickButton(t, "展开全文", 0)
 	if len(fetched) != 1 || !strings.Contains(fetched[0], `"node_id":"dc-1"`) || !strings.Contains(fetched[0], `"message_id":"m2"`) {
 		t.Fatalf("展开全文应调用 conv.agent_tree_message：%v", fetched)
@@ -263,7 +243,6 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 		t.Fatalf("重复展开应复用已加载缓存，不应重发请求：%v", fetched)
 	}
 
-	// 切回总览并推送读盘失败（stale=true）：显示错误提示并保留已有数据。
 	f.click(t, "总览与阶段（4）")
 	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"readError":"disk busy","stale":true,
 		"nodes":[{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"多代理执行树可视化改造","label":"DeepCoder","status":"waiting"}],
@@ -271,7 +250,6 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.see(t, "读取最新数据失败，当前显示上次快照：disk busy", "多代理执行树可视化改造")
 }
 
-// 非 /boost 的普通多层子代理树：新节点排在旧节点上方、子节点紧跟真实父节点按 Depth 缩进渲染，任意节点可点击直达子代理详情页。
 func TestAgentTreeGenericTreeMode(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -299,7 +277,6 @@ func TestAgentTreeGenericTreeMode(t *testing.T) {
 	}
 }
 
-// 用过 /boost 后再发起普通子代理（及 /boost 阶段下派生孙子节点）：所有节点均在总览页可见且新普通子代理排在旧 /boost 上方。
 func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -325,7 +302,6 @@ func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
 	}
 }
 
-// 后台任务汇总页的执行树卡片：组标题已是「多代理执行树」，根节点没有名字时行标题回退为对话名，不再写一遍组标题。
 func TestAgentTreeEntryRowFallsBackToConversationName(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

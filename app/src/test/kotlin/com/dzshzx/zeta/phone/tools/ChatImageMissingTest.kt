@@ -17,10 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * view_media 看聊天图片，编号对不上任何一张时的报错：说清是哪个应用的图、该先用哪个来源查。 编号超出范围时不列目录（不用 root）就认定没有，
- * 和列了目录没找到报的是同一句（[ChatImages.view]）。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])

@@ -22,10 +22,8 @@ import (
 // 输入栏的附件：上传、缩图编码与待发队列复用 hub/composer.Attachments，
 // 这里只保留桌面端的缩略图解码（*ui.Bitmap）、标签文案、看原图、剪贴板粘贴与系统对话框适配。
 
-// thumbSide 是输入栏缩略图解出来的最长边（像素）：缩略图画 64 DIP，留够 200% 缩放下的清晰度，不留整张图的像素。
 const thumbSide = 128
 
-// decodeDraftThumb 把图片字节解码为输入栏缩略图位图（解不开时返回 nil，画一块灰）。大图在后台调用。
 func decodeDraftThumb(img coreapi.Image) any {
 	thumb, _ := ui.DecodeBitmapScaled(img.Data, thumbSide)
 	return thumb
@@ -39,7 +37,6 @@ func draftThumb(im *comp.InlineImage) *ui.Bitmap {
 	return b
 }
 
-// fileLabel 是附件上显示的字：正在传的带进度，没传成的注明。
 func fileLabel(f *comp.QueuedFile) string {
 	name := attach.Label(f.Name, f.Size)
 	switch {
@@ -71,7 +68,6 @@ func (a *Page) uploadOptions(backend string) comp.UploadOptions {
 	}
 }
 
-// snapshot 收起输入栏现在的字和附件。正在读的图和还没说的问题不算：它们落回的是当时的输入栏。
 func (p *chatPane) snapshot() comp.DraftSnapshot {
 	return comp.DraftSnapshot{
 		Text: p.draft,
@@ -79,22 +75,17 @@ func (p *chatPane) snapshot() comp.DraftSnapshot {
 	}
 }
 
-// restore 把输入栏的字和附件换成 s（正在读的图、还没说的问题照旧）。
 func (p *chatPane) restore(s comp.DraftSnapshot) {
 	p.draft = s.Text
 	p.att.RestoreSnapshot(s.Att)
 }
 
-// removeFile 是用户点了附件上的移除：从输入栏拿掉（在传的取消），这份草稿自己传好的那份在后台从设备上删掉。
 func (a *Page) removeFile(p *chatPane, id int) {
 	p.att.RemoveFile(id, a.composerRunner(), a.hub.UploadRemover(p.src.Backend))
 }
 
-// maxOriginalView：看大图时本机原文件整份读进内存（再经内联图交给看大图），超过这么大的不读，看缩小图。
 const maxOriginalView = 32 << 20
 
-// viewPicture 看输入栏里一张待发的图片文件：有本机原文件、粘贴来的原文时看原图（直接读本机，不经设备），
-// 没有、读不了、太大时看缩小图。
 func (a *Page) viewPicture(p *chatPane, f *comp.QueuedFile) {
 	shrunk := f.Shrunk
 	if shrunk == nil {
@@ -116,7 +107,6 @@ func (a *Page) viewPicture(p *chatPane, f *comp.QueuedFile) {
 	})
 }
 
-// viewDraftImage 看输入栏里一张内联图（放回的、草稿里存着的，或图片文件的缩小图）。
 func (a *Page) viewDraftImage(p *chatPane, im *comp.InlineImage) {
 	a.viewInline(p, "draft:"+im.ContentHash(), im.Image.Data)
 }
@@ -186,12 +176,10 @@ func (a *Page) pickAttachments(images, folder bool) {
 	})
 }
 
-// addPaths 收本机的这些路径（选的、拖进来的、粘贴的）：文件夹整个传上去，文件（图片也是）原样传上去。在主线程调用。
 func (a *Page) addPaths(p *chatPane, paths []string) {
 	p.att.AddPaths(paths, true, a.uploadOptions(p.src.Backend))
 }
 
-// paste 是输入框里的粘贴：剪贴板里有图或文件时收进输入栏，返回 true（不当文字贴）。
 func (a *Page) paste(c *ui.Context, p *chatPane) bool {
 	data := c.Services().ReadClipboardData(transfer.PNG, transfer.FileList)
 	if paths, err := data.Files(); err == nil && len(paths) > 0 {
@@ -206,7 +194,6 @@ func (a *Page) paste(c *ui.Context, p *chatPane) bool {
 	return false
 }
 
-// putBack 把撤回的、没发出去的一条放回输入栏：文字接在已有的前面，附件说明补上没有的，图补上放得下的。
 func (p *chatPane) putBack(m coreapi.Message) {
 	if m.Text != "" {
 		p.recall(m.Text)
@@ -214,7 +201,6 @@ func (p *chatPane) putBack(m coreapi.Message) {
 	p.att.PutBack(m, decodeDraftThumb)
 }
 
-// attachProblems 告诉用户哪些没有加进来、为什么（同手机版的 IntakeProblemsDialog）。
 func (a *Page) attachProblems(c *ui.Context, p *chatPane) {
 	at := &p.att
 	open := len(at.Problems) > 0
@@ -263,7 +249,6 @@ func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 	})
 }
 
-// attachedFile 是一个待发文件的小标签：图标、名字（最宽 240），右边移除。没传成的把原因放在悬停提示里。
 func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 	k := widget.Of(c)
 	icon := widget.IconFolder
@@ -287,13 +272,10 @@ func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 	})
 }
 
-// attachedImage 是一张待发的内联图（旧消息、草稿里存着的）的缩略图，点了看大图（view），右上角是移除键。
 func attachedImage(c *ui.Context, im *comp.InlineImage, view, remove func()) {
 	thumbTile(c, draftThumb(im), locales.ComposerImageAttachment(), "", nil, view, remove)
 }
 
-// attachedPicture 是一张要传到设备上的图片：缩略图（缩小图还没做好时是灰块），正在传、正在做缩小图时上面转圈，没传成时标红、原因放在悬停提示里。
-// 缩略图有了以后点一下看大图（view）。
 func attachedPicture(c *ui.Context, f *comp.QueuedFile, view, remove func()) {
 	var overlay func()
 	switch {
@@ -305,8 +287,6 @@ func attachedPicture(c *ui.Context, f *comp.QueuedFile, view, remove func()) {
 	thumbTile(c, draftThumb(f.Shrunk), fileLabel(f), f.Failed, overlay, view, remove)
 }
 
-// thumbTile 是输入栏里的一块缩略图（64，12 的圆角）：thumb 是 nil 时是灰块，overlay 不是 nil 时盖一层半透明画上它，右上角是移除键。
-// 有缩略图时点它看大图（view）。
 func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {
 	k := widget.Of(c)
 	ui.Box(c).Size(64, 64).Shrink(0).Children(func() {

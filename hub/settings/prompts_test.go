@@ -10,7 +10,6 @@ import (
 
 func TestPromptsFileFormat(t *testing.T) {
 	dir := t.TempDir()
-	// 设置文件里的 savedPrompts 是字符串类型的 JSON 数组（一条坏的、一条重复的 id 跳过）
 	file := `{"savedPrompts":{"t":"s","v":` +
 		`"[{\"id\":\"a\",\"name\":\"\",\"text\":\"看看日志\"},{\"id\":\"b\",\"name\":\"审查\",\"text\":\"审查这次改动\"},` +
 		`{\"id\":\"c\",\"text\":\"  \"},{\"id\":\"a\",\"text\":\"重复\"}]"}}`
@@ -91,7 +90,6 @@ func TestPromptProblem(t *testing.T) {
 	}
 }
 
-// 收藏消息时认同样内容的那条：首尾空白不算，中间的算。
 func TestHasSamePrompt(t *testing.T) {
 	list := []SavedPrompt{{ID: "a", Text: "看看这个项目"}, {ID: "b", Name: "检查", Text: "  git status\n"}}
 	for text, want := range map[string]bool{

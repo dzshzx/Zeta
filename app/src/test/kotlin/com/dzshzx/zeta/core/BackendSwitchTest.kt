@@ -21,10 +21,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 侧栏所在的主机（[DeviceSettingsStore.backend]）和当前对话所在的主机一起动：换主机时新对话开在那台上；
- * 打开别的主机上的会话（通知、查找），侧栏跟过去；删掉正在用的主机，回到手机。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -89,7 +85,6 @@ class BackendSwitchTest {
     }
 
     private companion object {
-        /** 直连主机的地址：本机一个没人听的端口，连它立刻被拒绝。 */
         const val DIRECT_TARGET = "me@127.0.0.1:1"
     }
 
@@ -101,7 +96,6 @@ class BackendSwitchTest {
             assertEquals(remote.id, h.deviceSettings.backend)
             assertEquals(remote.id, h.conversations.current.backend)
             assertEquals("/home/user/workspace", h.conversations.current.cwd)
-            // 不认识的编号不动
             h.deviceSettings.selectBackend("r-nope")
             assertEquals(remote.id, h.deviceSettings.backend)
             h.deviceSettings.selectBackend(Backends.LOCAL)
@@ -125,7 +119,6 @@ class BackendSwitchTest {
             h.conversations.open(summary)
             assertEquals(remote.id, h.conversations.current.backend)
             assertEquals(remote.id, h.deviceSettings.backend)
-            // 接着开的新对话也在那台上
             val opened = h.conversations.current
             h.conversations.startNew()
             assertNotSame(opened, h.conversations.current)
@@ -133,7 +126,6 @@ class BackendSwitchTest {
         }
     }
 
-    /** 手机上没有 Debian：直连的主机照常能用，经 Debian 连的和手机本机都说明为什么用不了。 */
     @Test
     fun directHostsDoNotNeedDebian() {
         harness(localReady = false, hosts = emptyList()).use { h ->
@@ -164,7 +156,6 @@ class BackendSwitchTest {
         }
     }
 
-    /** 换手机的 Debian 环境只收掉要靠 Debian 的主机上的对话，直连主机上的照常留着。 */
     @Test
     fun redetectingDebianKeepsDirectConversations() {
         harness().use { h ->
@@ -200,14 +191,12 @@ class BackendSwitchTest {
             assertEquals(Backends.LOCAL, h.deviceSettings.backend)
             assertEquals(Backends.LOCAL, h.conversations.current.backend)
             assertNotSame(onRemote, h.conversations.current)
-            // 换回手机后再选一次手机：当前对话不换
             val local = h.conversations.current
             h.deviceSettings.selectBackend(Backends.LOCAL)
             assertSame(local, h.conversations.current)
         }
     }
 
-    /** 换号只看那台自己的对话：经手机 Debian 连的主机上在回答，不挡手机本机换号；手机本机上在回答才挡。 */
     @Test
     fun loginChangesOnlyWaitForThatHostsOwnConversations() {
         harness().use { h ->
@@ -224,7 +213,6 @@ class BackendSwitchTest {
         }
     }
 
-    /** 加主机时默认的连法：无论手机 Debian 是否就绪，都默认 Zeta 直连。 */
     @Test
     fun defaultViaIsAlwaysDirect() {
         harness(localReady = true).use { h ->
@@ -235,7 +223,6 @@ class BackendSwitchTest {
         }
     }
 
-    /** 改连法：那台上有对话在回答时不改；闲着时地址、主机指纹跟着换成新连法的，侧栏还在那台上，别的主机不动。 */
     @Test
     fun changingTheViaWaitsForWorkToFinish() {
         harness().use { h ->
@@ -271,7 +258,6 @@ class BackendSwitchTest {
             val changed = h.deviceSettings.remoteHost(direct.id)!!
             assertEquals(RemoteHost.Via.Debian, changed.via)
             assertEquals(target, changed.target)
-            // 经 Debian 的主机指纹由那边的 known_hosts 管，不记
             assertNull(changed.hostKey)
             assertTrue(h.deviceSettings.usable(direct.id))
             assertEquals(direct.id, h.deviceSettings.backend)
@@ -279,10 +265,6 @@ class BackendSwitchTest {
         }
     }
 
-    /**
-     * 「连接」开关：关掉后那台用不了、说已断开，正在回答的当前对话留在界面上但 Zeta 放开了它（进程在那边照样跑），开关存进设置；
-     * 打开后马上能用，当前对话按会话号重新打开（接上还在跑的进程）。
-     */
     @Test
     fun disconnectingAHostReleasesItsConversationsUntilReconnected() {
         harness().use { h ->
@@ -319,7 +301,6 @@ class BackendSwitchTest {
         }
     }
 
-    /** 正在发送首条消息时（items 尚未回来、sessionId 仍空，但已 active），renewBlank 和 setHostKey 都不能替换当前对话。 */
     @Test
     fun activeBlankConversationIsNotReplacedByRenewBlankOrSetHostKey() {
         harness(hosts = emptyList()).use { h ->

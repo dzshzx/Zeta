@@ -37,13 +37,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 聊天列表全部视觉信号稳定多久后再进入页面毛玻璃静止冻结态（不随系统动画倍率缩放）。 */
 internal const val CHAT_BLUR_FREEZE_SETTLE_MS = PAGE_BLUR_FREEZE_SETTLE_MS
 
-/** 列表末尾等待行的 LazyColumn item key，与 [ConversationList] 保持一致。 */
 internal const val CHAT_WAITING_ITEM_KEY = "waiting"
 
-/** 列表可见项的位置与尺寸快照。 */
 internal data class VisibleItemGeometry(
     val key: Any,
     val index: Int,
@@ -51,7 +48,6 @@ internal data class VisibleItemGeometry(
     val size: Int,
 )
 
-/** 聊天列表布局快照：可见项几何、视口尺寸与上下留白任一变化都视为布局变动。 */
 internal data class ChatLayoutSnapshot(
     val totalItemsCount: Int,
     val viewportStartOffset: Int,
@@ -63,7 +59,6 @@ internal data class ChatLayoutSnapshot(
     val visibleItems: List<VisibleItemGeometry>,
 )
 
-/** 聊天页页面毛玻璃静止冻结的完整判定输入。 */
 internal data class ChatBlurFreezeSignal(
     val isScrolling: Boolean,
     val overlayOpen: Boolean,
@@ -87,7 +82,6 @@ internal data class ChatBlurFreezeSignal(
     val editingUserId: String?,
     val resumeToken: Int,
 ) {
-    /** 任一活跃交互、遮挡弹层、逐字显现或玻璃区动画存在时禁止进入冻结态。 */
     val blocksFreeze: Boolean
         get() =
             isScrolling ||
@@ -117,10 +111,6 @@ internal fun LazyListLayoutInfo.toChatLayoutSnapshot(): ChatLayoutSnapshot =
             },
     )
 
-/**
- * 判断正在跳点的条目是否与顶部或底部毛玻璃遮罩区域相交： LazyColumn 中 offset=0 为顶部留白底边，viewportEndOffset-afterContentPadding
- * 为底部留白顶边。 正常新对话与贴底等待都在安全区内，仅在用户手动把跳点停进玻璃区时保持实时录制以防穿帮。
- */
 internal fun isIndicatorItemInGlassBand(
     layout: ChatLayoutSnapshot,
     indicatorKeys: Set<Any>,
@@ -132,7 +122,6 @@ internal fun isIndicatorItemInGlassBand(
     }
 }
 
-/** 收集正在执行周期动画的条目 key：末尾等待行、尚无文字的流式回答/思考条目、存在运行中步骤的工作组（呼吸标题与等宽秒表），以及加载更早记录时的顶部转圈行。 */
 internal fun activeIndicatorKeys(
     shown: List<ChatItem>,
     busy: Boolean,
@@ -155,11 +144,6 @@ private fun blankStreamingKey(last: ChatItem?): String? =
         else -> null
     }
 
-/**
- * 将视觉信号流转换为毛玻璃冻结状态流：
- * - 任一信号变化或存在阻断条件时立即发出 `false`（解冻）；
- * - 全部信号持续不变满 [settleMs]（不随系统动画倍率缩短）并至少完成一帧绘制 [awaitRenderedFrame] 后，才发出 `true`。
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun observeChatBlurFrozen(
     signals: Flow<ChatBlurFreezeSignal>,
@@ -173,7 +157,6 @@ internal fun observeChatBlurFrozen(
         awaitRenderedFrame = awaitRenderedFrame,
     )
 
-/** 供 [rememberChatBlurFrozen] 聚合组合期参数的不可变快照，避免 [LaunchedEffect] 频繁重启。 */
 private data class ChatBlurComposeInputs(
     val showEmpty: Boolean,
     val surfaceColor: Color,
@@ -181,7 +164,6 @@ private data class ChatBlurComposeInputs(
     val containerSize: IntSize,
 )
 
-/** 前置阻断条件成立时复用的静态信号常量，避免滚动/流式显现期间反复读取 `layoutInfo` 并分配列表与重启协程。 */
 private val BlockedChatBlurFreezeSignal =
     ChatBlurFreezeSignal(
         isScrolling = true,
@@ -217,7 +199,6 @@ private val BlockedChatBlurFreezeSignal =
         resumeToken = 0,
     )
 
-/** 计算聊天内容区是否可进入页面毛玻璃静止冻结态；毛玻璃关闭（[backdrop] 为 null）时恒为 false 且不启协程。 */
 @Composable
 internal fun rememberChatBlurFrozen(
     backdrop: PageLayerBackdrop?,
@@ -279,7 +260,6 @@ internal fun rememberChatBlurFrozen(
             val shown = actions.visible(items)
             val layout = listState.layoutInfo.toChatLayoutSnapshot()
             val activityProminent = conversation.turnActivity?.prominent == true
-            // 安全超集：与 ConversationList.showsWaiting 对齐前置排除条件，避免未渲染等待行时误标活跃指示器
             val waitingRowShown =
                 conversation.busy &&
                     conversation.pending?.asyncQuestion != false &&
@@ -342,7 +322,6 @@ private fun hasBodyOverlayOpen(
         pathAttach.path ||
         sink.problems.isNotEmpty()
 
-/** 记录宿主从后台/暂停恢复到前台的次数，用于恢复时强制解冻重录。 */
 @Composable
 private fun rememberLifecycleResumeToken(): State<Int> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -369,7 +348,6 @@ private fun rememberLifecycleResumeToken(): State<Int> {
     return token
 }
 
-/** 观察流式 Markdown 缓存中是否还有未追平的逐字显现动画。 */
 @Composable
 private fun rememberRevealingMarkdown(
     cache: StreamingMarkdownStateCache,

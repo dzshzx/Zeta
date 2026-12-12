@@ -53,7 +53,6 @@ class LocalChatTest {
 
         Zeta.send("fake-turn-2")
         log.awaitResult(2, TURN_MS)
-        // 手机工具真经 Zeta 执行：tool_result 是 Zeta 的 phone 服务器答的，不是出错
         val tool =
             log.toolResults()
                 .last()
@@ -64,7 +63,6 @@ class LocalChatTest {
             "手机工具这一轮的结果不对：$tool",
             tool.optBoolean("is_error") != true && tool.opt("content") is JSONArray,
         )
-        // 系统设置开在后台屏幕上，不在主屏（0）
         val displays = Zeta.displaysWith("$SETTINGS_APP/")
         assertTrue("设置没开在后台屏幕上：开在屏 $displays", displays.isNotEmpty() && 0 !in displays)
 

@@ -7,8 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 工具权限页要显示的，都在这边按规则算好：界面只画，不另写一份规则的解析。
-
 // PermissionsView 是工具权限页的内容。
 type PermissionsView struct {
 	Version     string       `json:"version,omitempty"` // 持久化权限配置内容的稳定版本哈希，写回时可作并发校验
@@ -103,7 +101,6 @@ func behaviorLocaleMsg(b Behavior) locales.Msg {
 	}
 }
 
-// formatBulkSummary 生成一键开启/关闭确认弹窗的本地化摘要文案，两端直接展示不再各自拼接。
 func formatBulkSummary(ch BulkChange, warnNoTools bool, toolName, lang string) string {
 	if ch.Empty() {
 		return ""
@@ -146,7 +143,6 @@ func formatBulkSummary(ch BulkChange, warnNoTools bool, toolName, lang string) s
 	return out
 }
 
-// bulk 按当前引擎的语法与工具分组，计算整组开启（设为允许）或关闭（设为拒绝）要加、要删的规则。
 func (p *permissionSpec) bulk(rs Rules, g PermissionGroup, enable bool) BulkChange {
 	target, keep := Deny, Deny
 	if enable {

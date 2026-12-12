@@ -105,7 +105,6 @@ class LatencyBench : BroadcastReceiver() {
             )
     }
 
-    /** 关掉到 [backend] 的连接（中枢 `drop_all` 会一并断开直连 SSH 与经 Debian 的主连接），下一条请求重新握手。 */
     private fun drop(deviceSettings: DeviceSettingsStore, ssh: SshBridge, backend: String) {
         if (deviceSettings.remoteHost(backend) == null) return
         ssh.dropAll()

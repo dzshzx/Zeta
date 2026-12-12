@@ -22,7 +22,6 @@ func TestPageEndFollowsAnchorPushedBack(t *testing.T) {
 	}
 }
 
-// 一个跑得久的调用跨着整段时，仍不从相邻的调用和结果中间切。
 func TestPageStartSplitsFewestCalls(t *testing.T) {
 	ev := func(typ string, b transcript.Block) conv.HistoryEvent {
 		return conv.HistoryEvent{Type: typ, Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{b}}}}

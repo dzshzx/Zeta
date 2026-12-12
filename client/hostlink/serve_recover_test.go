@@ -47,7 +47,6 @@ func TestServeRecoversFromCallbackPanics(t *testing.T) {
 	})
 	defer func() { _ = srv.Close() }()
 
-	// 消费客户端写来的 core.client，同时回复一条后续 Call
 	go func() {
 		dec := json.NewDecoder(inR)
 		for {

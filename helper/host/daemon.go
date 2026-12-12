@@ -24,7 +24,7 @@ const (
 	endSessionFrame   = `{"type":"control_request","request_id":"zeta-end","request":{"subtype":"end_session"}}`
 	termGrace         = 5 * time.Second
 	detachGrace       = 3 * time.Second
-	unopenedIdleLimit = time.Minute // 尚未建出会话号就已结束的空托管进程，无接入方时最多闲置 1 分钟即回收
+	unopenedIdleLimit = time.Minute
 )
 
 // DaemonConfig 是 host-run 守护进程的启动参数。
@@ -120,7 +120,7 @@ type daemon struct {
 	cond       *sync.Cond
 	meta       Meta
 	tracker    *Tracker
-	written    int // 已成功写入 out.jsonl 的完整行数
+	written    int
 	attachers  int
 	released   bool
 	exited     bool
@@ -594,7 +594,7 @@ func (d *daemon) streamOutput(from int, clientGone <-chan struct{}, send func(so
 	defer f.Close()
 
 	br := bufio.NewReaderSize(f, 64<<10)
-	cur := 0  // 已从文件消费掉的行数
+	cur := 0
 	seen := 0 // 上一次唤醒时观察到的 d.written，防止文件短读时无等待空转
 	for {
 		total, exited, code, reason, stderr := d.waitForLine(seen, clientGone)

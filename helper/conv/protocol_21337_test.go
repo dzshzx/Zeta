@@ -35,7 +35,6 @@ func TestControlRequestErrorRollback(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 
-	// 1. set_permission_mode 失败：回滚 user 和 process 模式并报错
 	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "bypassPermissions"})
 	_, modeReqID := lastRequest(t, l, "set_permission_mode")
 	h.respond(c, l, modeReqID, "", "策略禁止完全放行")
@@ -47,7 +46,6 @@ func TestControlRequestErrorRollback(t *testing.T) {
 		t.Fatalf("缺少权限模式报错提示：%v", h.texts(1))
 	}
 
-	// 2. set_model 失败：回滚 model 和 reported_model 并报错
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "opus"})
 	_, modelReqID := lastRequest(t, l, "set_model")
 	h.respond(c, l, modelReqID, "", "模型不可用")
@@ -58,7 +56,6 @@ func TestControlRequestErrorRollback(t *testing.T) {
 		t.Fatalf("缺少切换模型报错提示：%v", h.texts(1))
 	}
 
-	// 3. apply_flag_settings (effortLevel) 失败：回滚 effort 并报错
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "max"})
 	_, effortReqID := lastRequest(t, l, "apply_flag_settings")
 	h.respond(c, l, effortReqID, "", "不支持该档位")
@@ -86,7 +83,6 @@ func TestSystemEvents21337(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 
-	// 压缩失败：清除 compacting 状态并上报错误
 	h.feed(c, l, `{"type":"system","subtype":"status","status":"compacting"}`)
 	if h.state(1, "status_code") != "statusCompacting" {
 		t.Fatalf("应进入压缩状态：%v", h.state(1, "status_code"))
@@ -99,13 +95,11 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatalf("缺少压缩失败提示：%v", h.texts(1))
 	}
 
-	// session_writes_lost
 	h.feed(c, l, `{"type":"system","subtype":"session_writes_lost","error_code":"ENOSPC","lost":["transcript","global_config"]}`)
 	if !hasNoticeContaining(h.texts(1), "磁盘空间不足") || !hasNoticeContaining(h.texts(1), "会话记录") {
 		t.Fatalf("缺少写入丢失提示：%v", h.texts(1))
 	}
 
-	// model_fallback
 	h.feed(c, l, `{"type":"system","subtype":"model_fallback","trigger":"overloaded","original_model":"claude-opus-5-5","fallback_model":"claude-sonnet-5-5"}`)
 	if h.state(1, "reported_model") != "claude-sonnet-5-5" {
 		t.Fatalf("model_fallback 未更新 reported_model：%v", h.state(1, "reported_model"))
@@ -113,13 +107,11 @@ func TestSystemEvents21337(t *testing.T) {
 	if !hasNoticeContaining(h.texts(1), "claude-opus-5-5") || !hasNoticeContaining(h.texts(1), "claude-sonnet-5-5") {
 		t.Fatalf("缺少模型降级提示：%v", h.texts(1))
 	}
-	// 带了说明（content）时原样显示 Claude Code 的说明
 	h.feed(c, l, `{"type":"system","subtype":"model_fallback","fallback_model":"claude-opus-5","content":"Switched to Opus 5 for this message"}`)
 	if !hasNoticeContaining(h.texts(1), "Switched to Opus 5 for this message") {
 		t.Fatalf("缺少 Claude Code 给的降级说明：%v", h.texts(1))
 	}
 
-	// api_error
 	h.feed(c, l, `{"type":"system","subtype":"api_retry","attempt":1}`)
 	h.feed(c, l, `{"type":"system","subtype":"api_error","error":{"formatted":"upstream 503"},"is_network_down":true,"rate_limits":{"resets_at":"2026-12-05T12:00:00Z"}}`)
 	if h.state(1, "status") != "" {
@@ -129,7 +121,6 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatalf("缺少 API 错误提示：%v", h.texts(1))
 	}
 
-	// 输出方向 apply_flag_settings
 	h.feed(c, l, `{"type":"apply_flag_settings","settings":{"effortLevel":"xhigh","fastMode":true}}`)
 	if h.state(1, "effort") != "xhigh" {
 		t.Fatalf("apply_flag_settings 未同步 effort：%v", h.state(1, "effort"))
@@ -143,13 +134,11 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// permission_denied
 	h.feed(c, l, `{"type":"system","subtype":"permission_denied","tool_name":"Bash","denial_reason":"规则禁止"}`)
 	if !hasNoticeContaining(h.texts(1), "工具 Bash 已被拒绝：规则禁止") {
 		t.Fatalf("缺少 permission_denied 提示：%v", h.texts(1))
 	}
 
-	// elicitation_complete 收起对应表单并提示
 	h.feed(c, l, `{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"srv","mode":"url","url":"https://example.com"}}`)
 	if prompts, _ := h.state(1, "prompts").([]any); len(prompts) != 1 {
 		t.Fatalf("应排入 elicitation：%v", prompts)
@@ -162,14 +151,12 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatalf("缺少 elicitation_complete 提示：%v", h.texts(1))
 	}
 
-	// session_state_changed
 	h.feed(c, l, `{"type":"system","subtype":"api_retry","attempt":1}`)
 	h.feed(c, l, `{"type":"system","subtype":"session_state_changed","state":"requires_action"}`)
 	if h.state(1, "status") != "" {
 		t.Fatalf("requires_action 应清除等待状态：%v", h.state(1, "status"))
 	}
 
-	// instruction_size_warning
 	h.feed(c, l, `{"type":"system","subtype":"instruction_size_warning","file_path":"CLAUDE.md","size":50000,"limit":40000}`)
 	if !hasNoticeContaining(h.texts(1), "CLAUDE.md") || !hasNoticeContaining(h.texts(1), "50000 / 40000") {
 		t.Fatalf("缺少 instruction_size_warning 提示：%v", h.texts(1))
@@ -183,13 +170,11 @@ func TestPendingElicitationReconcileAndFastMode(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	_, initID := lastRequest(t, l, "initialize")
 
-	// 先排入一个旧的 elicitation 和一个 permission
 	h.feed(c, l,
 		`{"type":"control_request","request_id":"e-old","request":{"subtype":"elicitation","mcp_server_name":"old","message":"旧表单"}}`,
 		`{"type":"control_request","request_id":"p-keep","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`,
 	)
 
-	// initialize 应答携带 pending_elicitation_requests（只留 e-new）与 fast_mode_state
 	newElicit := json.RawMessage(`{"type":"control_request","request_id":"e-new","request":{"subtype":"elicitation","mcp_server_name":"new","message":"新表单"}}`)
 	respLine, _ := json.Marshal(map[string]any{
 		"type": "control_response",
@@ -222,7 +207,6 @@ func TestPendingElicitationReconcileAndFastMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// result 携带 fast_mode_state 更新
 	h.feed(c, l, `{"type":"result","subtype":"success","fast_mode_state":"cooldown"}`)
 	if _, err := c.Call(func() (any, error) {
 		if c.fastModeState != "cooldown" {

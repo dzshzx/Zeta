@@ -353,7 +353,6 @@ func FindHarness(list []HarnessInfo, name string) (HarnessInfo, bool) {
 	return HarnessInfo{}, false
 }
 
-// said 是种类码 code 在语言 lang 里的话；没有码，或核心文字表里没有这个码（比自己新的核心加的）时用 text。
 func said(code, text, lang string) string { return locales.Msg{Key: code}.InOr(lang, text) }
 
 func mapped[T any](in []T, f func(T) T) []T {

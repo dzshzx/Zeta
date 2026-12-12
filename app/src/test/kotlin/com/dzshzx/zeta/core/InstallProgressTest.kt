@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 安装脚本的进度行「@zeta progress <已完成> <总数>」怎么折成进度条（[progressFraction]）。 */
 class InstallProgressTest {
     @Test
     fun dividesDoneByTotal() {

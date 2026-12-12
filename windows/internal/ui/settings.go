@@ -25,10 +25,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// themeLabels 是外观的三档，下标对应 themeOf 的结果；按界面当前的语言取字。
 var themeLabels = []func() string{locales.SettingsThemeSystem, locales.SettingsThemeLight, locales.SettingsThemeDark}
 
-// startSettings 打开设置页：各台还没读过账号的读一遍（账号一行的副标题），额度没有时取一次存着的；「连接」关着的不读。
 func (a *App) startSettings() {
 	for _, x := range a.hub.Hosts() {
 		r := a.hub.Remote(x.ID)
@@ -42,13 +40,10 @@ func (a *App) startSettings() {
 // settings 是设置（布局照 ChatGPT 的 Windows 客户端）：侧栏换成设置的分类（settingsNav），右边是选中的那一类，
 // 没有返回键；侧栏顶上的「返回应用」或 Esc 回到对话。分类：常规（外观、快捷键）、各台设备、添加设备、诊断、关于；账号与额度是设备页里的一页。
 
-// inSettings：在看设置的某一页（不是对话）。
 func (a *App) inSettings() bool { return a.page != pageHome && a.page != pageTasks }
 
-// leaveSettings 回到对话。
 func (a *App) leaveSettings() { a.page = pageHome }
 
-// escapeSettings 是设置里按 Esc：页里点开着一层时先退回那一层（escBack），别的时候回到对话。
 func (a *App) escapeSettings() {
 	if back := a.escBack(); back != nil {
 		back()
@@ -57,8 +52,6 @@ func (a *App) escapeSettings() {
 	a.leaveSettings()
 }
 
-// escBack 是这时按 Esc 先退回的那一层：设备页里开着账号与额度、工具配置子页或工具页，诊断页点开着日志；没有时是 nil，Esc 回到对话，
-// 「返回应用」旁边也只在这时标 Esc。
 func (a *App) escBack() func() {
 	switch {
 	case a.page == pageDevice && a.acct != nil:
@@ -73,7 +66,6 @@ func (a *App) escBack() func() {
 	return nil
 }
 
-// settingsNav 是在设置里时的侧栏：顶上一行「返回应用」同时是标题栏，下面一类一行，选中的那类是白底。
 func (a *App) settingsNav(c *ui.Context) {
 	k := widget.Of(c)
 	c.OnWindowShortcut(0, ui.KeyEscape, a.escapeSettings)
@@ -91,7 +83,6 @@ func (a *App) settingsNav(c *ui.Context) {
 	})
 }
 
-// settingsCategories 是设置的各类。
 func (a *App) settingsCategories(c *ui.Context) {
 	widget.NavItem(c, widget.IconSettings, locales.SettingsGeneral(), "", a.page == pageSettings).OnClick(func() { a.open(pageSettings) })
 	navTitle(c, locales.SettingsDevices())
@@ -112,7 +103,6 @@ func (a *App) settingsCategories(c *ui.Context) {
 	widget.NavItem(c, widget.IconInfo, locales.SettingsAbout(), hint, a.page == pageAbout).OnClick(func() { a.open(pageAbout) })
 }
 
-// accountsHint 是一台设备在设置侧栏右边写的：按该设备默认工具显示额度比例或中转名，「连接」关着时是已断开。
 func (a *App) accountsHint(c *ui.Context, x sshlink.Host) string {
 	return a.accountsHintFor(c, x, a.hub.DefaultHarness(x.ID))
 }
@@ -135,7 +125,6 @@ func (a *App) accountsHintFor(c *ui.Context, x sshlink.Host, tool string) string
 	return ""
 }
 
-// navTitle 是设置侧栏里一组的小标题（空时只留一段空白）。
 func navTitle(c *ui.Context, title string) {
 	if title == "" {
 		ui.Box(c).Height(10)
@@ -144,7 +133,6 @@ func navTitle(c *ui.Context, title string) {
 	widget.SectionHeading(c, title).Padding(14, 10, 4, 10)
 }
 
-// settingsPage 是设置的「常规」：外观、对话、快捷键。
 func (a *App) settingsPage(c *ui.Context) {
 	a.subPage(c, locales.SettingsGeneral(), "settings", nil, func() {
 		a.appearanceSection(c)
@@ -153,7 +141,6 @@ func (a *App) settingsPage(c *ui.Context) {
 	})
 }
 
-// headline 是额度里最要紧的那个窗口；没有数、这种登录没有订阅额度、在用中转时 ok 为 false。
 func headline(q *acct.Quota, now time.Time) (coreapi.QuotaWindow, bool) {
 	s, ok := q.Snapshot()
 	if !ok || !q.Shown() {
@@ -187,7 +174,6 @@ func (a *App) appearanceSection(c *ui.Context) {
 	})
 }
 
-// switchRow 是设置里存一个开关的一行：on 是现在的值，改了经 set 存下，没存上弹框说原因。
 func (a *App) switchRow(c *ui.Context, l *widget.List, key string, row widget.Row, on bool, set func(bool) error) {
 	row.End = func() {
 		if widget.Switch(c.Key(key), &on).Label(row.Title).Changed() {
@@ -223,7 +209,6 @@ func (a *App) languageRow(c *ui.Context, l *widget.List) {
 	}})
 }
 
-// themeOf 是存着的深浅色在 themeLabels 里是第几档。
 func themeOf(dark, set bool) int {
 	switch {
 	case !set:
@@ -255,13 +240,11 @@ func (a *App) dark(system bool) bool {
 	return system
 }
 
-// subPage 是设置的一页：顶上标题（同时是标题栏；back 不为空时带返回键），下面是 fn 画的、能滚动的卡片。
 func (a *App) subPage(c *ui.Context, title, key string, back, fn func()) {
 	widget.Header(c, title, back)
 	widget.Body(c, key, fn)
 }
 
-// openAccounts 在工具页里打开 a.device 那台这种工具的账号与额度；「连接」关着（没有 serve 连接）时不开。
 func (a *App) openAccounts() {
 	if r := a.hub.Remote(a.device); r != nil {
 		tool := a.edit.tool
@@ -288,8 +271,6 @@ func (a *App) openAccounts() {
 	}
 }
 
-// accountsPage 是一台的账号与额度，工具页里的一层（a.acct 不为空时设备页画它）：返回键和 Esc 回到工具页，
-// 在编辑中转时先回到账号页。几台设备时标题带设备名。
 func (a *App) accountsPage(c *ui.Context, x sshlink.Host) {
 	title := locales.SettingsAccounts()
 	switch {
@@ -301,14 +282,12 @@ func (a *App) accountsPage(c *ui.Context, x sshlink.Host) {
 	a.subPage(c, title, "accounts", a.accountsBack, func() { a.acct.View(c) })
 }
 
-// accountsBack 是账号页的返回：在编辑中转时回到账号页，不然回到工具页（工具页的状态还在，不重新读）。
 func (a *App) accountsBack() {
 	if !a.acct.Back() {
 		a.acct = nil
 	}
 }
 
-// aboutPage 是关于：版本、检查更新、新版本的下载安装、开源许可。
 func (a *App) aboutPage(c *ui.Context) {
 	a.subPage(c, locales.SettingsAbout(), "about", nil, func() {
 		a.About.View(c)
@@ -376,7 +355,6 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	}
 }
 
-// defaultAbout 是没给关于页时用的：本程序的版本，不查更新（测试里；窗口由入口换成接了自动更新的）。
 func defaultAbout(h *hub.Hub) *about.Page {
 	v := appversion.Current()
 	return &about.Page{Version: v, Updates: &update.Updater{Version: v, Prefs: h.Settings()}, Prefs: h.Settings()}
@@ -385,7 +363,6 @@ func defaultAbout(h *hub.Hub) *about.Page {
 // ShowUpdate 在窗口底部提示一句：自动检查查到了新版本 version（版本名），点「查看」进关于页。主线程上调用。
 func (a *App) ShowUpdate(version string) { a.updateVersion = version }
 
-// updateBar 是窗口底部的提示条：一句话、查看、关掉。
 func (a *App) updateBar(c *ui.Context) {
 	if a.updateVersion == "" {
 		return
@@ -405,7 +382,6 @@ func (a *App) updateBar(c *ui.Context) {
 	})
 }
 
-// busySendOptions 是「回复中发送新消息」的三档，顺序对应设置下拉菜单，按界面语言动态取字。
 var busySendOptions = []struct {
 	mode  settings.BusySendMode
 	label func() string
@@ -421,7 +397,6 @@ func (a *App) setWrapLines(on bool) {
 	}
 }
 
-// chatSection 是对话一组：自动加载网络图片、代码与文本框自动折行与回复中发新消息的默认行为（键同手机版设置首页）。
 func (a *App) chatSection(c *ui.Context) {
 	s := a.hub.Settings()
 	widget.Group(c, locales.SettingsChat(), "", func(l *widget.List) {

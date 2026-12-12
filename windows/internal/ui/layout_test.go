@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// opened 是聊天窗格里开着的会话号（新对话没有会话号时是空）。
 func (f *chatFixture) opened() string {
 	if c := f.hub.Conv(f.hub.ForegroundID()); c != nil {
 		return c.Session.ID
@@ -14,7 +13,6 @@ func (f *chatFixture) opened() string {
 	return ""
 }
 
-// 换会话的快捷键：Ctrl+1 是列表里第一个，Ctrl+Tab、Ctrl+Shift+Tab 往下、往上走，到头绕回去；Ctrl+N 开新对话。
 func TestSessionShortcuts(t *testing.T) {
 	f := newChatFixture(t)
 	f.listSample()
@@ -59,7 +57,6 @@ func TestSessionShortcuts(t *testing.T) {
 	}
 }
 
-// Ctrl+, 打开设置；Ctrl+K 把焦点放进侧栏的搜索框，打字就是搜索。
 func TestSettingsAndSearchShortcuts(t *testing.T) {
 	f := newChatFixture(t)
 	f.tt.Key(ui.Cmd, ui.KeyComma)
@@ -76,7 +73,6 @@ func TestSettingsAndSearchShortcuts(t *testing.T) {
 	}
 }
 
-// Ctrl+B 收起侧栏（马上存进设置），左上角留展开侧栏和新对话；再按一次展开。侧栏收着时 Ctrl+K 先展开它。
 func TestSidebarCollapses(t *testing.T) {
 	f := newChatFixture(t)
 	f.see(t, "修登录页")
@@ -103,7 +99,6 @@ func TestSidebarCollapses(t *testing.T) {
 	f.see(t, "修登录页")
 }
 
-// 拖过的侧栏宽度关窗口时存进设置，下次打开照它；拖不出 sidebarMin 到 sidebarMax。
 func TestSidebarWidthIsSaved(t *testing.T) {
 	f := newChatFixture(t)
 	f.app.SaveLayout() // 没拖过：不写
@@ -118,7 +113,6 @@ func TestSidebarWidthIsSaved(t *testing.T) {
 	}
 }
 
-// reportSession 照核心那样报刚打开的对话的会话号 id（录的回放里是别的号）。
 func (f *chatFixture) reportSession(id string) {
 	for _, c := range f.link().Took() {
 		if c.Method == "conv.open" {

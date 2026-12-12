@@ -28,7 +28,6 @@ internal class ControlGate(private val timeoutMs: Long = TimeUnit.MINUTES.toMill
     private val changed = lock.newCondition()
     private var closed = false
 
-    /** 每作废一次加一：在闸门前等着的调用发现变了就不再执行，把 [cancelReason] 交回去。 */
     private var stopGeneration = 0
     private var cancelReason = ""
 
@@ -53,7 +52,6 @@ internal class ControlGate(private val timeoutMs: Long = TimeUnit.MINUTES.toMill
     /** 暂停或接管时在这里等（工具线程上，不持屏幕锁）。返回不该执行的原因，可以执行时返回 null。 */
     fun await(): String? = lock.withLock {
         if (!closed) return null
-        // 调用停在闸门前等用户继续：排查时在 logcat 里认这一行
         Log.i("ZetaPhone", "gate: phone tool call waiting (paused or taken over)")
         val generation = stopGeneration
         var left = TimeUnit.MILLISECONDS.toNanos(timeoutMs)

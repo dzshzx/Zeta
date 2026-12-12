@@ -2,7 +2,6 @@ package conv
 
 import "testing"
 
-// 历史里另一个会话发来的消息（读历史时给的 peer）进条目：用户消息带上发信会话的名字
 func TestHistoryPeerItem(t *testing.T) {
 	peerMsg := histUser("", "README 已改正")
 	peerMsg.Peer = "home-repo-e8"
@@ -13,7 +12,6 @@ func TestHistoryPeerItem(t *testing.T) {
 	}
 }
 
-// 历史里 hook 的附加上下文进条目：灰色提示，带种类码和 hook 原文，排在它所属的用户消息之后
 func TestHistoryHookContextNotice(t *testing.T) {
 	res := HistoryResult{Events: []HistoryEvent{histUser("u1", "a"), histHook("SessionStart", "仓库信息")}}
 	items := readHistory(res, "/s.jsonl", "h", false).reducer.Items

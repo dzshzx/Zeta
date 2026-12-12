@@ -150,7 +150,6 @@ internal object AppToolDefs {
     private fun JsonObject.nonEmpty(key: String): String? =
         str(key)?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** 说明文字：`description`，或者 `descriptions` 里的中文（没有中文取英文，再没有取第一项）。 */
     private fun text(o: JsonObject): String {
         val localized = o.obj("descriptions")
         val value =
@@ -203,7 +202,6 @@ internal object AppToolDefs {
     }
         .trimEnd()
 
-    /** 一个工具的一节：名字、说明和参数。 */
     private fun StringBuilder.appendTool(tool: Tool) {
         append("\n## ").append(tool.name).append('\n')
         if (tool.description.isNotEmpty()) append(tool.description).append('\n')
@@ -215,7 +213,6 @@ internal object AppToolDefs {
         for (p in tool.params) appendParam(p)
     }
 
-    /** 一个参数的一行：名字、类型、必填、长度上限和说明。 */
     private fun StringBuilder.appendParam(p: Param) {
         append("- ")
             .append(p.name)

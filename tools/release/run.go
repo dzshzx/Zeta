@@ -13,7 +13,6 @@ import (
 	"strings"
 )
 
-// command 运行一个程序，返回去掉首尾空白的标准输出；失败时带上它的标准错误。测试里替换掉。
 var command = func(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	if home := os.Getenv("JAVA_HOME"); home != "" {
@@ -60,7 +59,6 @@ func actionsEnv(names ...string) (map[string]string, error) {
 	return env, nil
 }
 
-// repoRoot 从当前目录往上找仓根：有 go.mod 且有 tools/release 目录的那一层。
 func repoRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -99,7 +97,6 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, data, 0o644)
 }
 
-// emptyDir 建好目录，并要求它是空的：里面只放这次的资产。
 func emptyDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

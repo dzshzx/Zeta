@@ -176,7 +176,6 @@ func (p *Page) accounts(c *ui.Context) {
 	}
 }
 
-// row 是一个账号：在用的右边写「当前」（还没记下名字的给「记下」，登录已失效的换成「重新登录」），别的给「切换」「移除」。
 func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Time) {
 	c := l.Context()
 	idle := p.Accounts.Working() == ""
@@ -209,7 +208,6 @@ func (p *Page) startLogin() {
 	p.Accounts.StartLogin()
 }
 
-// runLogout 退出当前在用的登录：退完由外层刷新账号与额度，出错时留在页面底部显示原因。
 func (p *Page) runLogout() {
 	if p.Logout == nil || p.loggingOut {
 		return
@@ -224,7 +222,6 @@ func (p *Page) runLogout() {
 	})
 }
 
-// summary 是账号一行的说明：名字（和终端里 claude-switch 列的一样）、组织、套餐，末尾是登录失效了没有。
 func summary(a coreapi.Account, locale string, now time.Time) string {
 	var parts []string
 	for _, s := range []string{a.Name, a.Organization, a.PlanLabelIn(locale)} {
@@ -241,7 +238,6 @@ func summary(a coreapi.Account, locale string, now time.Time) string {
 	return strings.Join(parts, " · ")
 }
 
-// note 是额度下面的一句小字（12，次要文字色）。
 func note(c *ui.Context, text string) ui.Element {
 	return ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(widget.Of(c).Secondary)
 }

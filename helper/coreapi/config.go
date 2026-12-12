@@ -12,8 +12,6 @@ import (
 // 逻辑在 helper/claudecfg，结果类型照它的 JSON。要按工作目录找的（记忆的默认项目、MCP 的本地配置、权限页列的 MCP 服务器）
 // 由调用方给 cwd（设备的默认工作目录），空串是那边的家目录。标「慢」的要跑 claude 或连 MCP 服务器，十几秒到一分钟。
 
-// ---------- 新对话默认 ----------
-
 // ModelCatalog 是生效中转和它的默认模型、模型列表。没有生效中转时三个字段都为空。
 type ModelCatalog = sessionproto.ModelCatalog
 
@@ -93,8 +91,6 @@ func (cl *Client) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defa
 func (cl *Client) SetAutoCompactLimit(ctx context.Context, tokens int64, scope string) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"value": tokens, "scope": scope})
 }
-
-// ---------- 记忆 ----------
 
 // ConfigFile 是一个配置文件在不在、多大。
 type ConfigFile struct {
@@ -189,8 +185,6 @@ func (cl *Client) SetAutoDream(ctx context.Context, on bool) error {
 	return call(ctx, cl.c, "config.memory.setAutoDream", params{"on": on})
 }
 
-// ---------- Skills ----------
-
 // Skill 是用户装的一个 Skill。
 type Skill struct {
 	Name        string `json:"name"`
@@ -248,8 +242,6 @@ func (cl *Client) DeleteSkill(ctx context.Context, name string) error {
 	return call(ctx, cl.c, "config.skills.delete", params{"name": name})
 }
 
-// ---------- Subagent ----------
-
 // Subagent 是 ~/.claude/agents 下的一个 Subagent 文件。
 type Subagent struct {
 	File        string   `json:"file"`
@@ -292,8 +284,6 @@ func (cl *Client) SaveAgent(ctx context.Context, original *Subagent, d SubagentD
 func (cl *Client) DeleteAgent(ctx context.Context, file string) error {
 	return call(ctx, cl.c, "config.agents.delete", params{"file": file})
 }
-
-// ---------- 工具权限 ----------
 
 // Behavior 是规则所在的表：allow、ask、deny；空是没设（按权限模式走）。
 type Behavior string
@@ -459,8 +449,6 @@ func (cl *Client) SetAdditionalDirectories(ctx context.Context, v PermissionView
 func (cl *Client) SetDisableBypassPermissions(ctx context.Context, v PermissionView, value string) (Permissions, error) {
 	return get[Permissions](ctx, cl.c, "config.permissions.setDisableBypassPermissions", v.params(params{"value": value}))
 }
-
-// ---------- MCP ----------
 
 // McpServer 是配置里的一个 MCP 服务器：密钥都只说有没有。
 type McpServer struct {
@@ -663,8 +651,6 @@ func (cl *Client) UninstallPeerMcp(ctx context.Context, harnesses []string) (Pee
 	}
 	return get[PeerMcpStatus](ctx, cl.c, "config.peer_mcp.uninstall", p)
 }
-
-// ---------- Antigravity 专有配置 ----------
 
 // AgyOrchestrator 是 Antigravity 规划/执行双模型设置。
 type AgyOrchestrator struct {

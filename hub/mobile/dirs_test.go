@@ -38,13 +38,12 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 	id := addBareDevice(t, c)
 	home := device(t, c, id).Home
 
-	// 推入两条同尾段重名会话目录与一条普通目录，验证快捷入口去重与重名两段
 	d.Push(id, hostlink.SessionsUpdate{
 		Full: true,
 		Upsert: []hostlink.Session{
 			{ID: "s1", Cwd: "/srv/alpha/app", Updated: 3000},
 			{ID: "s2", Cwd: "/srv/beta/app", Updated: 2000},
-			{ID: "s3", Cwd: home, Updated: 4000}, // 与家目录重复，不应再列
+			{ID: "s3", Cwd: home, Updated: 4000},
 		},
 	})
 	until(t, c, changed, func() bool { return len(c.hub.Sessions()) == 3 })
@@ -52,7 +51,6 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 	failed(t, c, "dirpicker.open", map[string]string{"id": "gone"})
 	failed(t, c, "dirpicker.open", map[string]string{"id": id, "mode": "bogus"})
 
-	// 1. dirpicker.open 纯本地即时返回 picker_id、state_seq=1、初始路径、shortcuts 与 loading=true
 	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{"id": id, "mode": "new_chat"})
 	if opened.PickerID == "" || opened.StateSeq != 1 || !opened.Loading || opened.CanConfirm {
 		t.Fatalf("open 初始态不对：%+v", opened)
@@ -64,7 +62,6 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 		t.Fatalf("open shortcuts 不对：%+v", opened.Shortcuts)
 	}
 
-	// 2. dirpicker.go reload 拉取初始目录（含隐藏目录、符号链接 target）
 	var dirErrs map[string]error
 	stubDirListings(d, map[string]coreapi.Listing{
 		home: {
@@ -92,7 +89,6 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 		"picker_id": opened.PickerID,
 		"action":    "reload",
 	})
-	// 隐藏文件夹默认不列，total 仍是核心报的总数
 	wantEntries := []dirpicker.Entry{
 		{Name: "Zeta"},
 		{Name: "notes", Target: "/mnt/data/notes"},
@@ -105,7 +101,6 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 		t.Fatalf("初始 reload 内容不对：%+v", got)
 	}
 
-	// 3. enter 子目录 + up 返回上级 + 前往根目录（parent 为空、truncated 为真）+ 根目录 up 不变
 	entered := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{
 		"picker_id": opened.PickerID,
 		"action":    "enter",
@@ -136,7 +131,6 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 		t.Fatalf("根目录 up 应留在 /：%+v", upAtRoot)
 	}
 
-	// 4. 目录不存在 / 路径非法：entries 为 []（非 null），shortcuts 仍返回，can_confirm 为假
 	dirErrs = map[string]error{"/missing": hubtest.Refuse("missing", coreapi.FileMissing)}
 	raw := c.Call("dirpicker.go", []byte(`{"picker_id":"`+opened.PickerID+`","path":"/missing"}`))
 	if !strings.Contains(string(raw), `"entries":[]`) {
@@ -160,7 +154,6 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 		t.Fatalf("invalid 快照不对：%+v", inv)
 	}
 
-	// 5. 连不上与「连接」关着：status=unreachable、can_confirm=true，带 input 重试切到新路径
 	dirErrs = map[string]error{"": errors.New("connection refused")}
 	unreach := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{
 		"picker_id": opened.PickerID,
@@ -207,13 +200,11 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 	d.DirProblems = map[string]error{"/srv/denied": errors.New("无权限")}
 	d.DirCheckErr = map[string]error{"/srv/timeout": errors.New("connection timed out")}
 
-	// --- ModeNewChat ---
 	chat := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
 		"id": id, "mode": "new_chat", "current": home + "/ok",
 	})
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": chat.PickerID, "action": "reload"})
 
-	// 1. 正常确认：accept，且不改 DefaultCwd
 	acc := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": chat.PickerID})
 	if acc.ConfirmOutcome != dirConfirmAccept || acc.ConfirmPath != home+"/ok" {
 		t.Fatalf("new_chat accept 不对：%+v", acc)
@@ -222,14 +213,12 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 		t.Fatalf("new_chat 不应改写 DefaultCwd：got %q want %q", device(t, c, id).DefaultCwd, origCwd)
 	}
 
-	// 2. 核对被拒：blocked + StatusProblem
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": chat.PickerID, "path": "/srv/denied"})
 	blk := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": chat.PickerID})
 	if blk.ConfirmOutcome != dirConfirmBlocked || blk.Status != "problem" || blk.Problem != "无权限" || blk.CanConfirm {
 		t.Fatalf("new_chat blocked 不对：%+v", blk)
 	}
 
-	// 3. StatusUnreachable 下传本地最新 input（~/proj/ 与非法路径）
 	dirErrs = map[string]error{"": errors.New("offline")}
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": chat.PickerID, "path": home})
 	unreachAcc := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{
@@ -249,12 +238,10 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 	}
 	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": chat.PickerID})
 
-	// --- ModeDefaultCwd ---
 	dirErrs = nil
 	cwd := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
 		"id": id, "mode": "default_cwd", "current": origCwd,
 	})
-	// 未改动默认目录：即使连不上也直接 accept
 	dirErrs = map[string]error{"": errors.New("offline")}
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": cwd.PickerID, "action": "reload"})
 	same := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": cwd.PickerID})
@@ -262,7 +249,6 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 		t.Fatalf("default_cwd 未改应直接 accept：%+v", same)
 	}
 
-	// 改为超时路径：ask_save，不改 DefaultCwd
 	ask := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{
 		"picker_id": cwd.PickerID,
 		"input":     "/srv/timeout",
@@ -274,7 +260,6 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 		t.Fatalf("ask_save 不应改写 DefaultCwd：got %q", device(t, c, id).DefaultCwd)
 	}
 
-	// 设备「连接」关闭：ask_save 且 off=true
 	call[OKReply](t, c, "connect", map[string]any{"id": id, "on": false})
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": cwd.PickerID, "path": "/opt"})
 	askOff := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": cwd.PickerID})
@@ -282,7 +267,6 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 		t.Fatalf("default_cwd off 应 ask_save + off=true：%+v", askOff)
 	}
 
-	// 打开连接并确认有效新目录：accept 且自动写回 DefaultCwd
 	call[OKReply](t, c, "connect", map[string]any{"id": id, "on": true})
 	dirErrs = nil
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": cwd.PickerID, "path": home + "/ok"})
@@ -326,7 +310,6 @@ func TestDirPickerStaleAndClosed(t *testing.T) {
 
 	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{"id": id})
 
-	// 1. 慢请求 /slow 在途时发快请求 /fast：慢回包返回 stale=true（非 RPC error），且不覆盖 /fast
 	slowDone := make(chan DirPickerSnapshot, 1)
 	go func() {
 		slowDone <- call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{
@@ -350,7 +333,6 @@ func TestDirPickerStaleAndClosed(t *testing.T) {
 		t.Fatalf("在途慢请求应返回 stale=true：%+v", slow)
 	}
 
-	// 2. 在途请求期间 close：回包返回 closed=true（非 RPC error）
 	closingDone := make(chan DirPickerSnapshot, 1)
 	go func() {
 		closingDone <- call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{
@@ -368,7 +350,6 @@ func TestDirPickerStaleAndClosed(t *testing.T) {
 		t.Fatalf("关闭后在途回包应返回 closed=true：%+v", closedReply)
 	}
 
-	// 3. 已关闭/不存在会话的 go、confirm 返回 closed=true 且 entries/shortcuts 为 []；close 幂等
 	raw := c.Call("dirpicker.go", []byte(`{"picker_id":"`+opened.PickerID+`","path":"/fast"}`))
 	if !strings.Contains(string(raw), `"closed":true`) || !strings.Contains(string(raw), `"entries":[]`) {
 		t.Fatalf("已关闭会话应返回 closed=true 与空数组：%s", raw)
@@ -392,7 +373,6 @@ func TestDirPickerConfirmLocalDefaultCwdPersisted(t *testing.T) {
 		"/home/zeta/c": {Path: "/home/zeta/c"},
 	}, nil)
 
-	// 1. 主动确认与推导默认值相同的目录，必须写入配置至 LocalCwd
 	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
 		"id": settings.Local, "mode": "default_cwd", "current": "/home/zeta/a",
 	})
@@ -407,7 +387,6 @@ func TestDirPickerConfirmLocalDefaultCwdPersisted(t *testing.T) {
 		t.Fatalf("local default_cwd 未落盘保存：got %q want /home/zeta/a", saved)
 	}
 
-	// 2. 切到新目录确认后同步更新 LocalCwd
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "path": "/home/zeta/c"})
 	acc2 := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": opened.PickerID})
 	if acc2.ConfirmOutcome != dirConfirmAccept || acc2.ConfirmPath != "/home/zeta/c" {
@@ -437,8 +416,6 @@ func TestDirPickerConfirmWhileBusyDoesNotWedge(t *testing.T) {
 		t.Fatalf("前置应处于 unreachable：%+v", unreach)
 	}
 
-	// 模拟 StatusUnreachable 且 Checking=true 时收到重复/并发 confirm（带合法 input）：
-	// 必须直接返回当前快照，不得误调 BeginLoad 将会话卡死在 Loading=true，也不得递增 checkSeq 破坏在途核对。
 	sess := c.dirPickers.get(opened.PickerID)
 	sess.mu.Lock()
 	target, seq, ok := sess.state.BeginCheck()
@@ -455,7 +432,6 @@ func TestDirPickerConfirmWhileBusyDoesNotWedge(t *testing.T) {
 		t.Fatalf("Checking 中并发 confirm 不应置 Loading 或改写状态：%+v", dup)
 	}
 
-	// 原在途核对的 checkSeq 仍有效，可正常收尾
 	sess.mu.Lock()
 	action, applied := sess.state.ApplyCheck(seq, dirpicker.CheckResult{Path: target})
 	loading := sess.state.Loading
@@ -467,8 +443,6 @@ func TestDirPickerConfirmWhileBusyDoesNotWedge(t *testing.T) {
 	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": opened.PickerID})
 }
 
-// dirpicker.set 把路径栏文本与「显示隐藏文件夹」交给状态机：快照直接带出 dirty、dim_list、can_confirm 与过滤后的 entries，
-// 各端不再自己比对输入或按名字过滤隐藏文件夹。
 func TestDirPickerSetInputAndShowHidden(t *testing.T) {
 	c, d := newCore(t)
 	id := addBareDevice(t, c)
@@ -491,23 +465,19 @@ func TestDirPickerSetInputAndShowHidden(t *testing.T) {
 		return call[DirPickerSnapshot](t, c, "dirpicker.set", params)
 	}
 
-	// 1. 改了路径栏：dirty、列表变淡、不能确认；序号递增
 	edited := set(map[string]any{"input": home + "/sr"})
 	if !edited.Dirty || !edited.DimList || edited.CanConfirm || edited.Status != "editing" ||
 		edited.Input != home+"/sr" || edited.StateSeq <= ready.StateSeq {
 		t.Fatalf("改输入后快照不对：%+v", edited)
 	}
-	// 2. 改回原路径（两端带空白也算没改）：恢复可确认
 	back := set(map[string]any{"input": "  " + home + " "})
 	if back.Dirty || back.DimList || !back.CanConfirm || back.Status != "ready" {
 		t.Fatalf("改回原路径后快照不对：%+v", back)
 	}
-	// 3. 打开隐藏文件夹：entries 带上 .cache；只改开关不动输入
 	shown := set(map[string]any{"show_hidden": true})
 	if !shown.ShowHidden || len(shown.Entries) != 2 || shown.Entries[0].Name != ".cache" || shown.Dirty {
 		t.Fatalf("显示隐藏后快照不对：%+v", shown)
 	}
-	// 4. 非法路径停在 invalid 时，改回同一段文字不算改动、改成别的才算
 	inv := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "path": "rel"})
 	if inv.ProblemKind != string(dirpicker.ProblemInvalid) || inv.Dirty {
 		t.Fatalf("invalid 前置不对：%+v", inv)
@@ -518,7 +488,6 @@ func TestDirPickerSetInputAndShowHidden(t *testing.T) {
 	if fixed := set(map[string]any{"input": home}); !fixed.Dirty || fixed.DimList || fixed.CanConfirm {
 		t.Fatalf("invalid 下改了文字应 dirty 且不变淡：%+v", fixed)
 	}
-	// 5. 连不上时按输入判断能否确认：合法路径可确认，相对路径不行
 	dirErrs = map[string]error{"": errors.New("offline")}
 	unreach := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "path": home})
 	if unreach.Status != "unreachable" || !unreach.CanConfirm || unreach.DimList {
@@ -531,14 +500,12 @@ func TestDirPickerSetInputAndShowHidden(t *testing.T) {
 		t.Fatalf("unreachable 下合法路径应可确认：%+v", abs)
 	}
 
-	// 6. 已关闭的会话返回 closed
 	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": opened.PickerID})
 	if closed := set(map[string]any{"input": home}); !closed.Closed {
 		t.Fatalf("关闭后 set 应返回 closed：%+v", closed)
 	}
 }
 
-// 正常浏览时点「使用」带上的 input 若和当前目录不一致（dirpicker.set 还没到），按最新文本判断：不核对、不放行。
 func TestDirPickerConfirmUsesLatestInput(t *testing.T) {
 	c, d := newCore(t)
 	id := addBareDevice(t, c)

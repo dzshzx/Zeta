@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 )
 
-// device 是测试服务器和一台记好指纹、直连它的设备。
 func device(t *testing.T) (*sshtest.Server, KeyAuth, Host) {
 	t.Helper()
 	key := sshtest.NewKey(t)
@@ -58,13 +57,11 @@ func TestIdleConnectionCloses(t *testing.T) {
 	links := NewLinks(auth, 100*time.Millisecond)
 	run(t, links, h, "true")
 	waitFor(t, func() bool { return server.Open() == 0 })
-	// 下一个命令重新连
 	if r := run(t, links, h, "echo again"); r.Stdout != "again\n" || server.Dialed() != 2 {
 		t.Errorf("result %+v, dialed %d", r, server.Dialed())
 	}
 }
 
-// manualIdle 让闲置断开的时限由测试到点：fire 调到现在为止定下的全部（停掉的也调，像时限刚好和开通道撞在一起）。
 type manualIdle struct {
 	mu    sync.Mutex
 	funcs []func()
@@ -86,7 +83,6 @@ func newManualIdle(links *Links) *manualIdle {
 	return m
 }
 
-// waitArmed 等到又定下了时限（上次 fire 以后）。
 func (m *manualIdle) waitArmed() {
 	for {
 		m.mu.Lock()
@@ -99,7 +95,6 @@ func (m *manualIdle) waitArmed() {
 	}
 }
 
-// noStop 停不掉：到不到点由 manualIdle.fire 定。
 type noStop struct{}
 
 func (noStop) Stop() bool { return false }
@@ -122,7 +117,6 @@ func TestBusyConnectionStaysOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 连上时定的时限到点：命令还开着，连接不断，cat 照样答
 	idle.fire()
 	if _, err := io.WriteString(p.Stdin, "ping\n"); err != nil {
 		t.Fatal(err)
@@ -134,7 +128,6 @@ func TestBusyConnectionStaysOpen(t *testing.T) {
 	if server.Dialed() != 1 || server.Open() != 1 {
 		t.Fatalf("dialed %d, open %d", server.Dialed(), server.Open())
 	}
-	// 命令结束以后再定一次时限，到点断开
 	p.Close()
 	idle.waitArmed()
 	idle.fire()
@@ -168,7 +161,6 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 	if _, err := links.Start(h, "true"); !errors.As(err, &changed) || len(changed.Seen) == 0 {
 		t.Errorf("start: %v", err)
 	}
-	// 重新检查时看得到对方现在的公钥，等用户决定认不认
 	_, _, _, err := links.ProbeWithKey(h.Target, "", h.HostKey, "true", 10*time.Second)
 	changed = nil
 	if !errors.As(err, &changed) || len(changed.Seen) == 0 {
@@ -234,19 +226,16 @@ func TestRunSafeAndGo(t *testing.T) {
 	log.SetOutput(w)
 	t.Cleanup(func() { log.SetOutput(prevOut) })
 
-	// fn 为 nil 时静默返回，不记 panic 日志
 	RunSafe("test.nil", nil)
 	if got := w.String(); got != "" {
 		t.Fatalf("nil fn logged unexpected output: %q", got)
 	}
 
-	// RunSafe 捕获 panic 并记日志
 	RunSafe("test.runSafe", func() { panic("sync boom") })
 	if got := w.String(); !strings.Contains(got, "zeta: panic in test.runSafe: sync boom") {
 		t.Fatalf("unexpected RunSafe log: %q", got)
 	}
 
-	// Go 在新 goroutine 捕获 panic 并记日志
 	Go("test.go", func() { panic("async boom") })
 	deadline := time.After(5 * time.Second)
 	for !strings.Contains(w.String(), "zeta: panic in test.go: async boom") {
@@ -281,7 +270,6 @@ func (w *notifyWriter) String() string {
 	return w.buf.String()
 }
 
-// waitFor 等 cond 成立，最多 5 秒。
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

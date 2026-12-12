@@ -32,7 +32,6 @@ val FoldEnter: EnterTransition = foldEnter()
 
 val FoldExit: ExitTransition = foldExit()
 
-/** 给 animateContentSize 用，和 [FoldExit] 一样快。 */
 val FoldResize: FiniteAnimationSpec<IntSize> = tween(FoldShrinkMs)
 
 /** 与 [FoldEnter]、[FoldExit] 同曲线同时长的补间参数，供外框尺寸、圆角与展开度同步。 */

@@ -95,7 +95,6 @@ func (b QuotaBackend) isLoginEnded() bool { return b.LoginEnded != nil && b.Logi
 // balanceTimeout：另问余额最多等这么久，问不到就先用没有新余额的额度（quota.usage 的应答要等它）。
 const balanceTimeout = 5 * time.Second
 
-// refreshBalance 另问一次余额（RefreshBalance）；问不到只记日志。
 func (b QuotaBackend) refreshBalance(ctx context.Context) (accounts.Snapshot, bool) {
 	if b.RefreshBalance == nil {
 		return accounts.Snapshot{}, false
@@ -243,7 +242,6 @@ func RecordLoginSaved(home, harness, name, before string) {
 	}
 }
 
-// recordSwitchLogged 记一条切换日志，记不下只写进核心日志。
 func recordSwitchLogged(home, harness, target, before, action string) {
 	if err := RecordSwitch(home, harness, target, before, action, time.Now()); err != nil {
 		log.Printf("记录账号切换日志失败（%s/%s）：%v", NormalizeTool(harness), action, err)
@@ -353,10 +351,9 @@ type QuotaSink struct {
 	Now       func() time.Time
 	changed   func()
 
-	mu        sync.Mutex
-	lastAsked time.Time
-	askedAs   string
-	// balanceBusy：后台正在补问余额，这时再来的 get_usage 不另起一个。
+	mu          sync.Mutex
+	lastAsked   time.Time
+	askedAs     string
 	balanceBusy atomic.Bool
 }
 

@@ -20,8 +20,8 @@ import (
 // 没人看着就不读；再有人看时从上次读到的地方接着读。输出流里子代理的事件、结局也在这里跟着。
 
 const (
-	subagentMaxLogs = 8   // 看过的子代理留这么多个（按最近看的），再看时从上次读到的地方接着读
-	subagentMaxIDs  = 128 // Agent 调用与子代理 id 的对应、报了结局的子代理，各留这么多个
+	subagentMaxLogs = 8
+	subagentMaxIDs  = 128
 )
 
 // subagentPace 是读记录的节奏：在跑时隔 poll 读一次，连着 slowAfter 次没新内容就放慢到 slow；
@@ -44,7 +44,6 @@ func (p subagentPace) delay(running bool, idle int) time.Duration {
 	return p.slow
 }
 
-// subagentHost 是 subagentObserver 与主对话之间的窄回调接缝。
 type subagentHost struct {
 	do               func(func())
 	bgAdd            func(int)
@@ -74,18 +73,18 @@ type subagentHost struct {
 // 以及 /clear 之前用过的会话号（那之前的子代理记录在那些会话的目录里）。只在对话的 goroutine 里用。
 type subagentObserver struct {
 	host         subagentHost
-	logs         map[string]*subagentLog // 发起它的 Agent 调用 → 子代理
-	used         int                     // 看过的次序，留哪几个按它
-	ids          recent                  // Agent 调用 → 子代理 id（task_started 的 task_id、Agent 结果里的 agentId）
-	active       recent                  // 实时输出流里收到 task_started 且尚未收到新结局的子代理 id（压过磁盘旧 meta）
-	ended        recent                  // 子代理 id → task_notification 报的结局
-	endErr       recent                  // 子代理 id → task_notification 报的失败摘要（仅 status == "failed" 时记录）
-	eventSeq     uint64                  // 实时结局与磁盘快照共享的单调逻辑序号，防止滞后快照抹除刚到的 task_notification
-	endedSeq     map[string]uint64       // 子代理 id → 最近一次写入 ended 的逻辑序号
-	endedSteps   map[string]int          // 子代理 id → 写入 ended 时观测到的步数基线
-	parents      recent                  // 直接输入的命令的子代理消息挂的 parent_tool_use_id → 补出来的调用（见 observeTask）
+	logs         map[string]*subagentLog
+	used         int
+	ids          recent
+	active       recent
+	ended        recent
+	endErr       recent
+	eventSeq     uint64            // 实时结局与磁盘快照共享的单调逻辑序号，防止滞后快照抹除刚到的 task_notification
+	endedSeq     map[string]uint64 // 子代理 id → 最近一次写入 ended 的逻辑序号
+	endedSteps   map[string]int    // 子代理 id → 写入 ended 时观测到的步数基线
+	parents      recent
 	pastSessions []string
-	pace         subagentPace // 零值时用 defaultSubagentPace；测试里调快
+	pace         subagentPace
 }
 
 func newSubagentObserver(h subagentHost) subagentObserver {
@@ -96,30 +95,28 @@ func newSubagentObserver(h subagentHost) subagentObserver {
 // 内部优先按规范 AgentID 索引；早开但尚未解析出 AgentID 时暂以发起 callID 索引，关联后迁入规范键。
 type subagentLog struct {
 	key     string // s.logs 中的当前键（规范 AgentID 或尚未关联时的 callID）
-	agentID string // 已知的规范子代理 ID
-	callID  string // 主列表或父子代理发起它的 tool_use 调用 ID
+	agentID string
+	callID  string
 	t       subagentTranscript
 	used    int
-	failure string // 上次没读成的原因
+	failure string
 	running bool
 
-	watchers map[int]*subagentWatcher // 看着它的客户端（各自记订阅时的 toolUseID 回推）
+	watchers map[int]*subagentWatcher
 
-	reading  bool        // 正在读：同一个子代理不同时读两份，偏移才接得上
-	timer    *time.Timer // 下一次读
-	idle     int         // 连着几次读完条目都没变
+	reading  bool // 正在读：同一个子代理不同时读两份，偏移才接得上
+	timer    *time.Timer
+	idle     int
 	items    []json.RawMessage
-	readSeen []json.RawMessage // 上次读完时的条目，看这次读完变没变
-	call     *agentCall        // 发起它的 Agent 调用的参数，记录还没读到时先用它说话；还没找到时为 nil
+	readSeen []json.RawMessage
+	call     *agentCall
 
-	// swarmMember：通过本对话 swarm 名册成员会话号打开（或命中名册）的子代理查看页
 	swarmMember  bool
 	swarm        swarmMemberView
 	swarmSteps   int
 	swarmSyncSeq uint64
-	// treeNode：执行树中对应的最新节点状态与元信息（如 /boost 或多层子代理）
-	treeNode    *sessionproto.AgentTreeNode
-	treeSyncSeq uint64
+	treeNode     *sessionproto.AgentTreeNode
+	treeSyncSeq  uint64
 
 	// answerImages / answerStatted 缓存已定稿子代理回答的 Markdown 图片拆解与异步 Stat 状态（键为 itemID\x00text\x00cwd）。
 	answerImages  map[string]*sessionproto.MarkdownImages
@@ -134,7 +131,6 @@ type cachedConvLinks struct {
 	links    []sessionproto.ConversationLink
 }
 
-// subagentWatcher 记着推给一个客户端的最后一份，下次只推变了的。
 type subagentWatcher struct {
 	toolUseID string
 	started   bool
@@ -142,7 +138,6 @@ type subagentWatcher struct {
 	status    []byte
 }
 
-// subagentStatus 是 conv.subagent 里除条目之外的部分（见 docs/core.md）。
 type subagentStatus struct {
 	Meta     *SubagentMeta `json:"meta"`
 	Prompt   string        `json:"prompt"`
@@ -174,7 +169,6 @@ type subagentMsg struct {
 	subagentStatus
 }
 
-// log 按键获取或新建一个子代理查看状态；只留最近看的几个（有人看着的不收）。
 func (s *subagentObserver) log(key string) *subagentLog {
 	if s.logs == nil {
 		s.logs = map[string]*subagentLog{}
@@ -302,7 +296,6 @@ func mergeSubagentLog(existing, l *subagentLog, agentID string) {
 	}
 }
 
-// allSessions 返回当前会话、分支原会话及 /clear 之前用过的全部去重会话号列表。
 func (s *subagentObserver) allSessions() []string {
 	var sessions []string
 	if s.host.sessions != nil {
@@ -316,7 +309,6 @@ func (s *subagentObserver) allSessions() []string {
 	return sessions
 }
 
-// agentID 是子代理 l 的规范 id：依次看已知 agentID、记录的 meta、swarm 成员会话号与输出流映射。
 func (s *subagentObserver) agentID(l *subagentLog) string {
 	if l.agentID != "" {
 		return l.agentID
@@ -335,7 +327,6 @@ func (s *subagentObserver) agentID(l *subagentLog) string {
 	return s.ids.get(l.key)
 }
 
-// outcome 是子代理 l 的结局：completed、failed、stopped，还没结束时为空。以输出流里报的为准，没报过就看记录的 meta。
 func (s *subagentObserver) outcome(l *subagentLog) string {
 	if id := s.agentID(l); id != "" {
 		if o := s.ended.get(id); o != "" {
@@ -358,7 +349,6 @@ func (s *subagentObserver) outcome(l *subagentLog) string {
 	return ""
 }
 
-// sessionCleared：/clear 换了新会话，previous 里的子代理记录以后也要能找到。
 func (s *subagentObserver) sessionCleared(previous string) {
 	if previous != "" && !slices.Contains(s.pastSessions, previous) {
 		s.pastSessions = append(s.pastSessions, previous)
@@ -401,7 +391,6 @@ func (s *subagentObserver) stopTimers() {
 	}
 }
 
-// syncSilent 停止当前已无非静默订阅者的子代理轮询定时器。
 func (s *subagentObserver) syncSilent() {
 	for _, l := range s.logs {
 		if !s.hasNonSilentWatcher(l) {
@@ -410,7 +399,6 @@ func (s *subagentObserver) syncSilent() {
 	}
 }
 
-// wakeClient 在客户端退出静默后补发其关注的子代理状态并恢复增量读盘。
 func (s *subagentObserver) wakeClient(client int) {
 	if s.isClientSilent(client) {
 		return
@@ -575,14 +563,12 @@ func (s *subagentObserver) unwatch(l *subagentLog, client int) {
 	}
 }
 
-// unwatchClient：客户端 client 放开了这个对话（或断开了），它看着的子代理都不再推给它。
 func (s *subagentObserver) unwatchClient(client int) {
 	for _, l := range s.logs {
 		s.unwatch(l, client)
 	}
 }
 
-// syncSwarm 在磁盘快照更新时同步正在查看的 swarm 成员元信息、看板状态与交办。
 func (s *subagentObserver) syncSwarm(snap *sessionproto.SwarmSnapshot) {
 	if snap == nil || len(s.logs) == 0 {
 		return
@@ -631,7 +617,6 @@ func (s *subagentObserver) syncSwarm(snap *sessionproto.SwarmSnapshot) {
 	}
 }
 
-// syncAgentTree 在执行树快照更新时同步正在查看的子代理节点状态与元信息，推动查看页刷新。
 func (s *subagentObserver) syncAgentTree(snap *sessionproto.AgentTreeSnapshot) {
 	if snap == nil || len(s.logs) == 0 {
 		return
@@ -789,8 +774,6 @@ func agentFailureText(f *sessionproto.AgentFailure) string {
 	return f.Text
 }
 
-// follow：输出流里有了它的消息、结局之后，有人看着、又还没收齐的子代理已经停下不读的，重新开始读
-// （比如停下读以后它又被续派了消息）。还在按节奏读的不打乱。
 func (s *subagentObserver) follow(l *subagentLog) {
 	if !s.hasNonSilentWatcher(l) {
 		stopSubagentTimer(l)
@@ -802,7 +785,6 @@ func (s *subagentObserver) follow(l *subagentLog) {
 	s.read(l)
 }
 
-// readNow：有人看着的子代理马上读一次；正在读的等它读完再定下一次，排着下一次的提前到现在。
 func (s *subagentObserver) readNow(l *subagentLog) {
 	if !s.hasNonSilentWatcher(l) {
 		stopSubagentTimer(l)
@@ -813,20 +795,17 @@ func (s *subagentObserver) readNow(l *subagentLog) {
 	}
 	if l.timer != nil {
 		if !l.timer.Stop() {
-			return // 已经到点了，排着的那次马上就读
+			return
 		}
 		l.timer = nil
 	}
 	s.read(l)
 }
 
-// subagentSettled：子代理 l 不用再读了，不在跑，记录也收齐了（没读到过、读不了时也算）。
 func subagentSettled(l *subagentLog) bool {
 	return !l.running && (!l.t.loaded || l.t.settled() || l.failure != "")
 }
 
-// read 在后台增量读一次子代理 l 的记录（从上次读到的地方接着读），读完排回对话的 goroutine。
-// 还不知道会话号时只更新状态。
 func (s *subagentObserver) read(l *subagentLog) {
 	if !s.hasNonSilentWatcher(l) {
 		stopSubagentTimer(l)
@@ -909,7 +888,6 @@ func applySubagentReadResult(l *subagentLog, reqOffset int64, res SubagentResult
 	l.t.applyRead(res)
 }
 
-// schedule：读完一次后定下一次。后面还有没读完的马上接着读；收齐了就停；否则按节奏等一会儿再读。
 func (s *subagentObserver) schedule(l *subagentLog) {
 	if l.reading || s.logs[l.key] != l {
 		return
@@ -1016,7 +994,6 @@ func (s *subagentObserver) outcomeAndRunning(l *subagentLog) (string, bool) {
 	return outcome, outcome == "" && hasProc && (busy || bgTasks > 0)
 }
 
-// publish 更新子代理 l 在不在跑，把变了的推给看着它的客户端。
 func (s *subagentObserver) publish(l *subagentLog) {
 	outcome, running := s.outcomeAndRunning(l)
 	l.running = running
@@ -1093,7 +1070,6 @@ func buildLeanSubagentItems(items []*transcript.Item, rawItems []json.RawMessage
 	return out
 }
 
-// next 是这次要推给这个客户端的：第一次是整份，之后只有变了的条目；什么都没变时为 nil。
 func (w *subagentWatcher) next(items []json.RawMessage, status []byte) *subagentMsg {
 	if !w.started {
 		w.started, w.items, w.status = true, items, status
@@ -1123,7 +1099,6 @@ func rawDelta(old, now []json.RawMessage) (at, remove int, replaced []json.RawMe
 	return at, len(old) - at - tail, now[at : len(now)-tail], true
 }
 
-// recent 是只留最近放进去的 subagentMaxIDs 项的字符串表；零值可用。
 type recent struct {
 	keys   []string
 	values map[string]string
@@ -1131,7 +1106,6 @@ type recent struct {
 
 func (r *recent) get(key string) string { return r.values[key] }
 
-// keyOf 是值为 value 的那一项的键（几项都是时取最近放进去的）；没有时为空。
 func (r *recent) keyOf(value string) string {
 	for _, k := range slices.Backward(r.keys) {
 		if r.values[k] == value {
@@ -1141,7 +1115,6 @@ func (r *recent) keyOf(value string) string {
 	return ""
 }
 
-// drop 去掉 key 这一项，返回原来有没有。
 func (r *recent) drop(key string) bool {
 	if _, ok := r.values[key]; !ok {
 		return false
@@ -1151,7 +1124,6 @@ func (r *recent) drop(key string) bool {
 	return true
 }
 
-// put 记下 key → value，算作最近的一项；超出上限时去掉最早的。
 func (r *recent) put(key, value string) {
 	if r.values == nil {
 		r.values = map[string]string{}

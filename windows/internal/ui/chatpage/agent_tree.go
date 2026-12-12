@@ -20,7 +20,6 @@ const (
 	agentTreeTabMessages
 )
 
-// expandedTreeMsg 记录单条截断消息的展开态、加载状态与按需拉取回来的全文结果。
 type expandedTreeMsg struct {
 	open      bool
 	loading   bool
@@ -30,7 +29,6 @@ type expandedTreeMsg struct {
 	err       error
 }
 
-// agentTreeView 是多代理执行树与 /boost 流水线看板页的界面状态（挂在聊天窗格页栈 subpage 上，Esc 返回）。
 type agentTreeView struct {
 	tab               int
 	watchFailed       string
@@ -58,7 +56,6 @@ func newAgentTreeView(sc *async.Scope) *agentTreeView {
 	return v
 }
 
-// openAgentTree 压栈打开执行树看板，并开始订阅 conv.agent_tree 实时推送。
 func (a *Page) openAgentTree(p *chatPane) {
 	v := newAgentTreeView(a.scope.Child())
 	p.pages.stack = append(p.pages.stack, subpage{agentTree: v})
@@ -67,12 +64,10 @@ func (a *Page) openAgentTree(p *chatPane) {
 	}, func(err error) { v.watchFailed = err.Error() })
 }
 
-// hasAgentTreeEntry 报告当前对话是否存在除纯 /swarm 成员之外的执行树节点（/boost 或普通多层子代理）。
 func hasAgentTreeEntry(s chat.State) bool {
 	return chat.HasNonSwarmAgentTree(s.AgentTree, s.Swarm)
 }
 
-// hasExtraBackgroundTasks 报告 s.Tasks 中是否存在不属于当前执行树根节点或协同工作板成员的额外任务（无论运行中或已结束）。
 func hasExtraBackgroundTasks(s chat.State) bool {
 	return s.HasExtraTasks()
 }
@@ -94,7 +89,6 @@ func agentTreeStatusTone(raw string) widget.StatusTone {
 	}
 }
 
-// agentTreeEntryCard 是后台任务汇总页顶部的执行树入口卡片：直接消费中枢入口摘要，点击压栈进看板页。
 func (a *Page) agentTreeEntryCard(c *ui.Context, p *chatPane, s chat.State) {
 	entry := s.AgentTreeEntry(c.Locale())
 	if entry == nil {
@@ -121,7 +115,6 @@ func (a *Page) agentTreeEntryCard(c *ui.Context, p *chatPane, s chat.State) {
 	})
 }
 
-// agentTreePage 是多代理执行树与 /boost 流水线看板页：顶栏 + 双页签（「总览与阶段」「汇报与交接」），Esc 返回并停止订阅。
 func (a *Page) agentTreePage(c *ui.Context, p *chatPane, v *agentTreeView) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	var board chat.AgentTreeBoard
@@ -347,8 +340,6 @@ func agentTreeStatusDot(c *ui.Context, n chat.AgentTreeBoardNode) {
 	tone, hollow := agentTreeNodeTone(n)
 	boardStatusDot(c, tone, hollow)
 }
-
-// --- Tab 2: 汇报与交接 ---
 
 func (a *Page) agentTreeMessagesBody(c *ui.Context, p *chatPane, v *agentTreeView, board chat.AgentTreeBoard) {
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {

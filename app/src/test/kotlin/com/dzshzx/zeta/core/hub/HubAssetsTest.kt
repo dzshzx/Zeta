@@ -37,7 +37,6 @@ class HubAssetsTest {
             assertEquals(String(bytes), File(target, name).readText())
         }
 
-        // 版本戳一致且文件齐全：跳过全部拷贝
         HubAssets.extract(
             targetDir = target,
             stamp = "100:0.7.0:1000",
@@ -63,7 +62,6 @@ class HubAssetsTest {
         HubAssets.extract(target, "stamp-1", ::open)
         assertEquals(HubAssets.DEFAULT_ASSETS.size, opens.get())
 
-        // 删掉一个必需文件：即使版本戳一致也要重新提取补全
         val missing = File(target, "zeta-helper/linux-amd64")
         assertTrue(missing.delete())
         HubAssets.extract(target, "stamp-1", ::open)
@@ -71,7 +69,6 @@ class HubAssetsTest {
         assertTrue(missing.isFile)
         assertEquals("content:zeta-helper/linux-amd64:v1", missing.readText())
 
-        // 版本戳变更：全部原子更新为新版本内容
         version = "v2"
         HubAssets.extract(target, "stamp-2", ::open)
         assertEquals(HubAssets.DEFAULT_ASSETS.size * 3, opens.get())
@@ -94,9 +91,7 @@ class HubAssetsTest {
                     assetNames = listOf(bad),
                 )
                 fail("expected IllegalArgumentException for $bad")
-            } catch (_: IllegalArgumentException) {
-                // expected
-            }
+            } catch (_: IllegalArgumentException) {}
         }
     }
 }

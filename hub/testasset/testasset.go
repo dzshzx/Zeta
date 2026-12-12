@@ -20,7 +20,7 @@ var (
 	repoRootOnce sync.Once
 	repoRootDir  string
 	repoRootErr  error
-	assetCache   sync.Map // string -> *cachedAsset
+	assetCache   sync.Map
 )
 
 // ReadHelperAsset 从仓根 hub/assets/helperbin/gen/<name> 读取只读字节切片，并在进程内按名称缓存。

@@ -13,15 +13,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// 收进核心的会话规则（置顶、几个会话一起导出、删进行中的会话、搜索的名字、主机名），经真的 serve 和核心走。
-
-// 置顶记在核心里：列表每一项带 pinned，置顶的会话不在最新的 listLimit 个里也列出来；几个客户端看到同一份。
 func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
 	e := testEnv(t)
 	ids := make([]string, harness.ListLimit+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("%08d-0000-0000-0000-000000000000", i)
-		// ids[0] 最旧，挤在最新的 listLimit 个外面
 		age(t, writeSession(t, e, ids[i], "第"+fmt.Sprint(i)+"个"), time.Duration(len(ids)-i)*time.Minute)
 	}
 	far := ids[0]
@@ -40,7 +36,6 @@ func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
 		t.Fatalf("查：%v", got)
 	}
 
-	// 另一个客户端订阅时整份里就有它，排在最后
 	other := startServe(t, e, testIdle)
 	other.ok("sessions.watch", "")
 	items := asList(other.nextWhere("zeta_sessions", func(m obj) bool { return m["full"] == true })["upsert"])
@@ -48,7 +43,6 @@ func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
 		t.Fatalf("另一个客户端的整份 %d 项，最后一项 %v", len(items), last)
 	}
 
-	// 取消置顶：又挤出去了
 	c.ok("sessions.pin", `"session":"`+far+`","pinned":false`)
 	c.nextWhere("zeta_sessions", func(m obj) bool { return slices.Contains(strs(m["remove"]), far) })
 	if sessions.PinnedSessions(e)[far] {
@@ -56,7 +50,6 @@ func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
 	}
 }
 
-// 置顶的标记和归档一样：顺手清掉记录已经不在的，坏的会话号答出错。
 func TestSessionsPinDropsGoneSessions(t *testing.T) {
 	e := testEnv(t)
 	writeSession(t, e, sessionA, "一")
@@ -76,7 +69,6 @@ func TestSessionsPinDropsGoneSessions(t *testing.T) {
 	}
 }
 
-// 几个会话由核心合成一份：按给的顺序，导不出来的跳过，文件名的时刻照客户端的时区。
 func TestSessionsExportSeveral(t *testing.T) {
 	e := testEnv(t)
 	writeSession(t, e, sessionA, "说说天气")
@@ -102,13 +94,11 @@ func TestSessionsExportSeveral(t *testing.T) {
 	}
 	day := time.Now().UTC().Add(-12 * time.Hour).Format("20060102-1504")
 	if name := asString(got["file_name"]); name != "Zeta-2个对话-"+day+".md" {
-		// 跨了一分钟时再算一次
 		if later := time.Now().UTC().Add(-12 * time.Hour).Format("20060102-1504"); name != "Zeta-2个对话-"+later+".md" {
 			t.Fatalf("文件名：%q，要 %s", name, day)
 		}
 	}
 
-	// 只导出成一个时和单个导出一样
 	single := asObj(c.ok("sessions.export", `"session":"`+sessionA+`"`))
 	if only := asObj(c.ok("sessions.export", `"sessions":["`+gone+`","`+sessionA+`"]`)); only["markdown"] != single["markdown"] || only["title"] != single["title"] {
 		t.Fatalf("只成一个：%v", only)
@@ -121,7 +111,6 @@ func TestSessionsExportSeveral(t *testing.T) {
 	}
 }
 
-// 正在进行的会话不删：Zeta 之外的进程占着、本包托管的进程正忙时答 active，记录还在；闲下来以后照删。
 func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 	e := testEnv(t)
 	record := writeSession(t, e, handoffID, "一")
@@ -148,7 +137,6 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 	}
 }
 
-// 核心里开着的对话正在回答时不删，答完以后照删。
 func TestSessionsDeleteWaitsForTheTurn(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半"}]}`)
@@ -171,7 +159,6 @@ func TestSessionsDeleteWaitsForTheTurn(t *testing.T) {
 	}
 }
 
-// 搜索的推送带客户端起的名字；没起名字时带请求的 id。
 func TestSessionsSearchNamedByClient(t *testing.T) {
 	e := testEnv(t)
 	writeSession(t, e, sessionA, "说说天气")
@@ -186,7 +173,6 @@ func TestSessionsSearchNamedByClient(t *testing.T) {
 	}
 }
 
-// 报了英文界面的客户端：导出里核心自己写的字和出错应答都按它的语言写，种类码照旧。
 func TestSessionsExportInClientLanguage(t *testing.T) {
 	e := testEnv(t)
 	writeSession(t, e, sessionA, "说说天气")

@@ -56,7 +56,6 @@ func newConfiguredSpeedHarness(t *testing.T, opts bridgekit.Options, model, thre
 
 var controlSeq atomic.Int64
 
-// control 发一个控制请求，返回应答。
 func (h *testHarness) control(subtype string, fields map[string]any) map[string]any {
 	h.t.Helper()
 	id := fmt.Sprintf("%s-%d", subtype, controlSeq.Add(1))
@@ -72,7 +71,6 @@ func (h *testHarness) setSpeed(value string) map[string]any {
 	return h.control("apply_flag_settings", map[string]any{"settings": map[string]any{"serviceTier": value}})
 }
 
-// appliedSpeed 是 get_settings 报的实际生效的速度档。
 func (h *testHarness) appliedSpeed() any {
 	h.t.Helper()
 	body, _ := h.control("get_settings", nil)["response"].(map[string]any)
@@ -80,7 +78,6 @@ func (h *testHarness) appliedSpeed() any {
 	return applied["serviceTier"]
 }
 
-// 模型清单带上各模型能用的速度档，从慢到快；flex 不是速度档，不列。
 func TestModelListCarriesSpeedTiers(t *testing.T) {
 	h, _ := newSpeedHarness(t, bridgekit.Options{}, "both", "")
 	var models []struct {
@@ -97,7 +94,6 @@ func TestModelListCarriesSpeedTiers(t *testing.T) {
 	}
 }
 
-// 没选过、会话也没设时报标准，每轮也明说标准，报的和跑的一致。
 func TestStandardSpeedSentWhenUnset(t *testing.T) {
 	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{}, "both", "")
 	if applied, sent := h.appliedSpeed(), turnSpeed(); applied != "default" || sent != "default" {
@@ -114,7 +110,6 @@ func TestSpeedNotSentWithoutTiers(t *testing.T) {
 	}
 }
 
-// 隐藏的模型不进菜单，速度档照样认；清单里没有的模型由 Codex 判断，不擅自降成标准。
 func TestSpeedKeptForHiddenAndUnlistedModels(t *testing.T) {
 	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{Resume: "thr-1"}, "both", "priority")
 	for _, model := range []string{"hidden", "vendor/both"} {
@@ -137,7 +132,6 @@ func TestConfiguredSpeedFollowsModel(t *testing.T) {
 	}
 }
 
-// 选的那一档每轮都带；切回标准也要明说（default），不能省掉不带。
 func TestChosenSpeedSentEveryTurn(t *testing.T) {
 	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{}, "both", "")
 	for _, want := range []string{"ultrafast", "priority", "default"} {

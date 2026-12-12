@@ -90,7 +90,6 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 	})
 }
 
-// pluginCall 在后台执行一次插件改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, error)) {
 	p.plugins.working = true
 	inView, reportErr := p.plugins.load.replace(p)

@@ -252,7 +252,6 @@ object DebianDirectMigration {
             .trustedHostKeys
     }
 
-    /** 过滤存在的候选私钥文件并读取明文到内存（不写入密钥库，忽略超大或不可读文件）。 */
     private fun readExistingIdentities(
         local: LinuxShell,
         files: List<String>,

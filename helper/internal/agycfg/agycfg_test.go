@@ -39,7 +39,6 @@ func TestMCPConfigFilesAndServerNamesScopes(t *testing.T) {
 		`{"mcpServers":{"plug_ok":{},"phone_notes":{}}}`)
 	writeFile(t, filepath.Join(ConfigDir(home), "plugins", "disabled_plug", "mcp_config.json"),
 		`{"mcpServers":{"plug_off":{}}}`)
-	// 工作区同名插件目录不受用户级 disabledPlugins 过滤。
 	writeFile(t, filepath.Join(ws, ".agents", "plugins", "disabled_plug", "mcp_config.json"),
 		`{"mcpServers":{"ws_srv":{}}}`)
 
@@ -57,7 +56,6 @@ func TestMCPConfigFilesAndServerNamesScopes(t *testing.T) {
 		t.Fatalf("MCPServerNames = %v, want %v", got, want)
 	}
 
-	// 验证停用配置修改或插件变化时缓存即时失效。
 	writeFile(t, filepath.Join(ConfigDir(home), "config.json"), `{"plugins":{}}`)
 	gotAfterEnable := MCPServerNames(home, sub)
 	wantAfterEnable := []string{"github", "phone_notes", "plug_off", "plug_ok", "ws_srv"}

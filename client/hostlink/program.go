@@ -49,7 +49,7 @@ type Program struct {
 	Download func(arch string) string
 
 	binaries map[string][]byte
-	queues   sync.Map // Ensure 的排队：主机 → *sync.Mutex
+	queues   sync.Map
 }
 
 // NewProgram 是由 binaries（键是 Arches 里的架构，arm64、amd64 各一份）组成的程序 name。
@@ -85,7 +85,6 @@ func (p *Program) file(linuxName string) string {
 	return `"$HOME/` + p.RelativePath(linuxName) + `"`
 }
 
-// check 看装没装，没装就报出那台的 CPU 架构、以 Missing 退出。
 func (p *Program) check(linuxName string) string {
 	return "f=" + p.file(linuxName) + `; [ -x "$f" ] || { echo "` + p.Name + `-missing $(uname -m)" >&2; exit ` + fmt.Sprint(Missing) + "; }"
 }
@@ -139,7 +138,6 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 }
 
 const (
-	// checkLimit 是看一眼装没装最多等多久。
 	checkLimit = time.Minute
 	// slowestDownload 是那边自己下载时最低的速度（字节每秒），curl 连着十秒低于它就放弃，改由这一头传。
 	slowestDownload = 64 << 10
@@ -190,8 +188,6 @@ func (p *Program) EnsureContext(ctx context.Context, s Shell) (sshlink.Result, e
 	return check()
 }
 
-// installContext 在 s 那台上装 binary（架构 arch 的那一份）：先让那边自己下载，不成再传。没装成时结果的 Stderr 是给人看的原因
-// （连接断了的原样返回，由调用方说连不上）。
 func (p *Program) installContext(ctx context.Context, s Shell, arch string, binary []byte) (sshlink.Result, error) {
 	packed, err := gzipped(binary)
 	if err != nil {
@@ -221,8 +217,6 @@ func (p *Program) installContext(ctx context.Context, s Shell, arch string, bina
 	return r, nil
 }
 
-// downloadFailure 是那边没下载成的原因，记进日志：标准错误连成一行（最后一行总是 installScript 说的「没有完整传过去」，
-// curl、wget 说的真正原因在前面），超时时是「超时」。
 func downloadFailure(r sshlink.Result) string {
 	if r.TimedOut {
 		return "超时"

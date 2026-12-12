@@ -96,7 +96,6 @@ import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
-/** 跨组件几何对齐契约测试：锁住顶栏/底栏高度、安全区、双按钮间距、卡片行内边距、弹窗区块间距、大字号与滚轮单位间距，避免重构或改样式时再次漂移。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UiAlignmentContractTest : ComposeUiTest() {
     private fun setThemedContent(fontScale: Float? = null, content: @Composable () -> Unit) {
@@ -222,7 +221,6 @@ class UiAlignmentContractTest : ComposeUiTest() {
                 BrowserBottomBar(canGoBack = true, onGoBack = {}, url = "https://example.com")
             }
         }
-        // 模拟底部存在挖孔而导航栏高度为 0 的横屏场景，校验背景带与前景按钮共享同一底部安全区
         dispatchWindowInsets(displayCutout = Insets.of(0, 0, 0, 80))
         val backBefore =
             compose.onNodeWithContentDescription(Strings.browserBack()).getUnclippedBoundsInRoot()
@@ -449,7 +447,6 @@ class UiAlignmentContractTest : ComposeUiTest() {
         dispatchWindowInsets(navigationBars = Insets.of(0, 0, 0, 65))
         val dialogBtn = compose.onNodeWithTag("dialogBtn").getUnclippedBoundsInRoot()
         val sheetBtn = compose.onNodeWithTag("sheetBtn").getUnclippedBoundsInRoot()
-        // PageDialog 底部内边距 16dp，PageBottomSheet 底部内边距 12dp；加上各自底部内边距即为外框底边
         assertDpClose(
             "PageDialog 与 PageBottomSheet 外框底边同距导航栏 8dp 对齐",
             dialogBtn.bottom + DialogContentPadding,
@@ -675,7 +672,6 @@ class UiAlignmentContractTest : ComposeUiTest() {
                 path = "/tmp/report.md",
                 preview = "",
             )
-        // 紧凑高度下未加 scope.contentPadding 时居中提示会被顶栏覆盖，用来验证 contentPadding 真实生效
         setThemedContent {
             Box(Modifier.fillMaxWidth().height(160.dp)) {
                 ArtifactDocumentPage(item = doc, read = { null }, onBack = {})

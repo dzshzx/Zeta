@@ -153,8 +153,6 @@ func CurrentAccount(home string) (name, accountID string, isRelay bool) {
 	return store.CurrentAccount(home)
 }
 
-// ---------- OpenAI 模型拉取 ----------
-
 func fetchOpenAIModels(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error) {
 	body, err := accounts.FetchModelsJSON(ctx, openaiModelsEndpoint(baseURL), map[string]string{
 		"Authorization": "Bearer " + key,
@@ -205,8 +203,6 @@ func parseOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 	})
 	return out, nil
 }
-
-// ---------- 活跃 Codex 进程扫描 ----------
 
 func scanCodexProcs(home string) []accounts.Proc {
 	seenPID := map[int]bool{}

@@ -11,8 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// fakeUsageClaude 在 home 的 ~/.local/bin 放一个假的 claude：把收到的参数和 ZETA_HOST 记进 ~/probe.args，
-// 对 initialize 答一行，对 get_usage 照 answer 那段 shell 做。
 func fakeUsageClaude(t *testing.T, home, answer string) {
 	t.Helper()
 	t.Setenv("PATH", "/usr/bin:/bin")
@@ -35,7 +33,6 @@ echo 自己退出 > "$HOME/probe.exited"
 	}
 }
 
-// 单起的 Claude Code 答了额度：交回 get_usage 应答的 response 原文；参数是只问不存的那一组，进程带着本包的记号。
 func TestQueryUsageAsksAOneShotClaude(t *testing.T) {
 	home := t.TempDir()
 	fakeUsageClaude(t, home, `echo '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":`+
@@ -57,7 +54,6 @@ func TestQueryUsageAsksAOneShotClaude(t *testing.T) {
 	}
 }
 
-// 答的是出错、没答就退出：都是出错应答，带着 Claude Code 的原话（没有时是它错误输出的最后一行）。
 func TestQueryUsageFailures(t *testing.T) {
 	for name, tc := range map[string]struct{ answer, detail string }{
 		"答出错":  {`echo '{"type":"control_response","response":{"subtype":"error","request_id":"usage","error":"boom"}}'`, "boom"},

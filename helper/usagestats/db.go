@@ -16,11 +16,10 @@ import (
 
 // DB 持有一条 SQLite 连接。语句各自提交，要一起生效或一起作废的写入放进 Tx；查询结果整体读入内存后再返回。
 type DB struct {
-	conn  *sql.Conn
-	db    *sql.DB
-	inTx  bool
-	stmts map[string]*sql.Stmt // 按 SQL 文本缓存的预编译语句：入库时同几条语句各执行几十万次
-	// seq 是事务内已发出的本机最大序号；seqLoaded 为假时下次 nextSeq 先从库里读（每个事务开始时清掉）
+	conn      *sql.Conn
+	db        *sql.DB
+	inTx      bool
+	stmts     map[string]*sql.Stmt
 	seq       int64
 	seqLoaded bool
 }
@@ -40,7 +39,6 @@ func openSQLite(path string) (*DB, error) {
 	return &DB{conn: conn, db: sqlDB, stmts: map[string]*sql.Stmt{}}, nil
 }
 
-// stmt 返回 query 的预编译语句，首次用到时在本连接上编译并缓存。
 func (d *DB) stmt(query string) (*sql.Stmt, error) {
 	if s, ok := d.stmts[query]; ok {
 		return s, nil
@@ -208,7 +206,6 @@ func removeDBFiles(path string) {
 	}
 }
 
-// createSchema 建表与索引，已有的跳过。
 func createSchema(db *DB) error {
 	if err := db.ExecScript(schema); err != nil {
 		return err
@@ -225,7 +222,6 @@ func createEventIndexes(db *DB) error {
 	return nil
 }
 
-// dropBulkIndexes 删掉批量导入时不逐行维护的 events 索引，导完由 createEventIndexes 重建。
 func dropBulkIndexes(db *DB) error {
 	for _, idx := range eventIndexes {
 		if idx.rebuild {
@@ -237,7 +233,6 @@ func dropBulkIndexes(db *DB) error {
 	return nil
 }
 
-// ownSeq 是本机已发出的最大序号：本机入库（origin 为空）的请求与读数共用一个序号空间。
 func (d *DB) ownSeq() (int64, error) {
 	v, err := d.Scalar("SELECT MAX(COALESCE((SELECT MAX(seq) FROM events WHERE origin IS NULL), 0), " +
 		"COALESCE((SELECT MAX(seq) FROM readings WHERE origin IS NULL), 0))")
@@ -466,7 +461,6 @@ func scalarFloatP(v any) *float64 {
 	return floatp(toFloat(v))
 }
 
-// userVersion 读写 PRAGMA user_version。
 func (d *DB) userVersion() (int64, error) {
 	v, err := d.Scalar("PRAGMA user_version")
 	return toInt(v), err
@@ -477,7 +471,6 @@ func (d *DB) setUserVersion(v int64) error {
 	return err
 }
 
-// meta 读 meta 表里 key 的值；没有时为 nil。
 func (d *DB) meta(key string) (*string, error) {
 	v, err := d.Scalar("SELECT value FROM meta WHERE key=?", key)
 	if err != nil || v == nil {
@@ -492,12 +485,10 @@ func (d *DB) setMeta(key, value string) error {
 	return err
 }
 
-// placeholders 是 n 个以逗号隔开的 ?。
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
-// tableColumns 返回表的列名集合；表不存在时为空。
 func tableColumns(db *DB, table string) (map[string]bool, error) {
 	rows, err := db.Query("SELECT name FROM pragma_table_info(?)", table)
 	if err != nil {

@@ -68,7 +68,6 @@ fun SlideInPage(
     content: @Composable () -> Unit,
 ) {
     if (onBack != null) BackHandler(enabled = state.targetState, onBack = onBack)
-    // 外层页面在退场时，盖在它上面的这一页也跟着退场
     val leaving = !state.targetState || LocalPageLeaving.current
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
         var focused by remember { mutableStateOf(false) }
@@ -76,7 +75,6 @@ fun SlideInPage(
         LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus(force = true) }
         Box(
             Modifier.fillMaxSize()
-                // 底下那页还在：有 pointerInput 这一页就接住触摸，不漏到它身上；退场期间连页面自己的子级也不给
                 .pointerInput(leaving) { if (leaving) swallowAll() }
                 .onFocusChanged { focused = it.hasFocus },
         ) {
@@ -91,7 +89,6 @@ fun SlideInPage(
  */
 val LocalPageLeaving: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
 
-/** 在 Initial 阶段消费每一次触摸事件：子级在之后的阶段看到的都是已经消费过的，点按、拖动、滚动都不会开始。 */
 private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
     while (true) {
         awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }

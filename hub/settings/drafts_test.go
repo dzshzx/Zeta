@@ -39,7 +39,6 @@ func TestDraftsSaveWritesAndPrunesImages(t *testing.T) {
 	if _, err := d.Image("../bad"); err == nil {
 		t.Error("不像文件名的编号也读了")
 	}
-	// 已经写过的图不再要内容
 	if err := d.Save(list, image); err != nil || asked != 1 {
 		t.Fatalf("再存一次：要了 %d 次图片内容，%v", asked, err)
 	}
@@ -55,7 +54,6 @@ func TestDraftsSaveOmittingExistingImageDataPrunesRemovedAndPreservesRekey(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 1. 首次存图：写入 img-a
 	first := []drafts.Draft{{
 		Key:    "new",
 		Text:   "初版",
@@ -71,7 +69,6 @@ func TestDraftsSaveOmittingExistingImageDataPrunesRemovedAndPreservesRekey(t *te
 		t.Fatal(err)
 	}
 
-	// 2. 二次修改文字并新增 img-b，对已有 img-a 不再提供字节（image 返回 nil）：img-a 原文件保留，img-b 新写入
 	second := []drafts.Draft{{
 		Key:  "new",
 		Text: "改了文字",
@@ -96,7 +93,6 @@ func TestDraftsSaveOmittingExistingImageDataPrunesRemovedAndPreservesRekey(t *te
 		t.Fatalf("新增 img-b 应写入：%q %v", got, err)
 	}
 
-	// 3. 改号（rekey）到会话 s1，仍不传字节：两张图都保留
 	rekeyed := []drafts.Draft{{
 		Key:    "s1",
 		Text:   "改了文字",
@@ -113,7 +109,6 @@ func TestDraftsSaveOmittingExistingImageDataPrunesRemovedAndPreservesRekey(t *te
 		t.Fatalf("rekey 后 img-b 应保留：%q %v", got, err)
 	}
 
-	// 4. 删掉 img-a，仅留 img-b（且不传 data）：img-a 磁盘文件被清理，img-b 保留
 	pruned := []drafts.Draft{{
 		Key:    "s1",
 		Text:   "删掉第一张",
@@ -131,7 +126,6 @@ func TestDraftsSaveOmittingExistingImageDataPrunesRemovedAndPreservesRekey(t *te
 	}
 }
 
-// 图片写到一半进程被收掉，留下的是 <id>.tmp：下一次存盘把图片写完整，不再用的临时文件删掉。
 func TestDraftsSaveRecoversFromLeftoverTempImages(t *testing.T) {
 	dir := t.TempDir()
 	d, err := OpenDrafts(dir)
@@ -160,7 +154,6 @@ func TestDraftsSaveRecoversFromLeftoverTempImages(t *testing.T) {
 	}
 }
 
-// 草稿文件打开时没读出来：存草稿报错，草稿文件和已有的图片都不动。
 func TestDraftsSaveLeavesUnreadableFileAlone(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, draftsFile), 0o700); err != nil {

@@ -36,13 +36,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 宿主是否允许挂 Miuix 长按菜单；没有 Miuix `Scaffold` 的浮窗环境设为 false。 */
 val LocalLongPressMenuEnabled = staticCompositionLocalOf { true }
 
-/** 长按弹出菜单后，手指不松开继续滑动时无缝接管拖动的回调。 */
 class LongPressDragHandler(
-    /** 返回 true 表示接管本次拖动并立即收起菜单；[grabOffset] 是按下点相对本元素的坐标（像素）。 */
     val onStart: (grabOffset: Offset) -> Boolean,
-    /** 拖动中每帧的位移增量（像素）。 */
     val onDrag: (delta: Offset) -> Unit,
-    /** 拖动结束：[commit] 为 true 表示正常松手提交，false 表示手势被取消。 */
     val onEnd: (commit: Boolean) -> Unit,
 )
 
@@ -60,7 +56,6 @@ fun LongPressMenu(
 ) {
     val active = enabled && LocalLongPressMenuEnabled.current
     var expanded by remember { mutableStateOf(false) }
-    // 手势处理活得比重组久，经 State 读这些并固定回调引用，避免每次重组分配闭包
     val hapticState = rememberUpdatedState(LocalHapticFeedback.current)
     val dragState = rememberUpdatedState(drag)
     val onOpen =
@@ -136,7 +131,6 @@ private fun Modifier.contextMenuGesture(
     }
 }
 
-/** 等待长按超时：期间手指未抬起、未被消费且未移出触摸容差则返回 true。 */
 internal suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChange): Boolean =
     withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
         val slop = viewConfiguration.touchSlop
@@ -171,7 +165,6 @@ private suspend fun AwaitPointerEventScope.trackLongPressOrDrag(
     trackDrag(pointerId, drag)
 }
 
-/** 长按菜单弹出后等待手指继续移动超过触摸容差；若直接松手或被取消则返回 null。 */
 private suspend fun AwaitPointerEventScope.awaitDragStart(
     pointerId: PointerId,
     downPos: Offset,
@@ -188,7 +181,6 @@ private suspend fun AwaitPointerEventScope.awaitDragStart(
     }
 }
 
-/** 拖动开始后持续追踪位移增量，松手时提交，取消或协程中断时回滚。 */
 private suspend fun AwaitPointerEventScope.trackDrag(
     pointerId: PointerId,
     drag: LongPressDragHandler,

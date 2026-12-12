@@ -79,7 +79,6 @@ func run(t *testing.T, path string) *Reducer {
 	return r
 }
 
-// normalized 是 JSON 的值去掉了零值字段：对象里值为 null、false、""、[] 的键不要。
 func normalized(t *testing.T, data []byte) any {
 	t.Helper()
 	var v any

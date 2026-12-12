@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
-/** LaTeX 的 `\(...\)`、`\[...\]` 在解析前等长换成 `$$`：只换能确认是公式的，代码、转义和没闭合的保持原文。 */
 class TexMathDelimitersTest {
     private class Case(val name: String, val source: String, val expected: String = source)
 

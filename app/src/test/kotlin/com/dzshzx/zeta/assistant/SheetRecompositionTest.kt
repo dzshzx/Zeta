@@ -32,10 +32,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/**
- * 回答面板拖动和自动长高时，调用 [rememberSheetState] 的那一层（浮窗里是贴底的整列）不逐帧重组：高度只在布局阶段读， 跟随目标高度和弹回整体位移的动画在 effect
- * 里订阅状态，组合阶段不读每帧都在变的拖动位置和量出的高度。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -55,7 +51,6 @@ class SheetRecompositionTest {
     private var compositions = 0
     private lateinit var sheet: SheetState
 
-    /** 和浮窗一样的接法：可用区量出 room，整列量出 panel，上半截按高度布局，把手接拖动。 */
     private fun show() {
         compose.setContent {
             val state = rememberSheetState(shown = true)
@@ -87,7 +82,6 @@ class SheetRecompositionTest {
         val heightBefore = sheet.height
         val handle = compose.onNodeWithTag("handle")
         handle.performTouchInput { down(Offset(centerX, centerY)) }
-        // 每步之间出一帧：一次注入的几步会挤在同一帧里处理，数不出逐帧重组
         repeat(30) {
             handle.performTouchInput { moveBy(Offset(0f, -3f)) }
             compose.waitForIdle()
@@ -95,7 +89,6 @@ class SheetRecompositionTest {
         assertTrue("拖动在跟手", sheet.height > heightBefore + 50f)
         handle.performTouchInput { up() }
         compose.waitForIdle()
-        // 开始、结束拖动各翻转一次布尔值，最多引起两次重组；不随手指移动的次数增长
         assertTrue("拖动 30 步重组了 ${compositions - before} 次", compositions - before <= 2)
     }
 
@@ -103,7 +96,6 @@ class SheetRecompositionTest {
     fun dragStartedAndReleasedBetweenNotificationsStillSettles() {
         show()
         val rest = sheet.height
-        // 开始、拖动、松手落在同一次快照通知之间：订阅只看到 dragging 一直为假
         compose.runOnIdle {
             sheet.startDrag()
             sheet.dragBy(40f, allowHandoff = false)

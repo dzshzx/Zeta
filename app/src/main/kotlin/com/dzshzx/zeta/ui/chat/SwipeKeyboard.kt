@@ -30,13 +30,11 @@ class SwipeKeyboard(
 ) : NestedScrollConnection {
     var imeVisible = false
 
-    /** 这次拖动朝触发方向走了多远：输入法开着时算往下，没开时算往上。触发前输入法开关不会变，一个就够。 */
     private var travel = 0f
     private var fired = false
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         if (source != NestedScrollSource.UserInput || fired || !imeVisible) return Offset.Zero
-        // 手指往下拖时 y 为正；中途往回拖要抵掉
         travel = (travel + available.y).coerceAtLeast(0f)
         if (travel >= closePx) fire(onClose)
         return Offset.Zero
@@ -48,7 +46,6 @@ class SwipeKeyboard(
         source: NestedScrollSource,
     ): Offset {
         if (source != NestedScrollSource.UserInput || fired || imeVisible) return Offset.Zero
-        // 列表滚不动了还剩下的往上位移（y 为负）才算；列表还在往下滚时不计
         travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
         if (travel >= openPx) fire(onOpen)
         return Offset.Zero
@@ -66,10 +63,8 @@ class SwipeKeyboard(
     }
 }
 
-/** 往上拖多远调起输入法。 */
 val OpenDistance = 72.dp
 
-/** 往下拖多远收起输入法。 */
 val CloseDistance = 24.dp
 
 /** 聊天页的 [SwipeKeyboard]：调起时把焦点给输入框 [field]，拿到了才弹输入法（输入框不在屏上或不能输入时拿不到）；收起时连焦点一起清掉。 */
@@ -94,14 +89,12 @@ fun rememberSwipeKeyboard(field: FocusRequester): NestedScrollConnection {
     return connection
 }
 
-/** 输入法开关时只有这里重组，不带着调用方（整个聊天页）一起。 */
 @Composable
 private fun TrackIme(connection: SwipeKeyboard) {
     val visible = imeVisible()
     SideEffect { connection.imeVisible = visible }
 }
 
-/** 屏幕上的输入法开着。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun imeVisible(): Boolean = WindowInsets.isImeVisible

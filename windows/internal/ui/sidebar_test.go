@@ -27,7 +27,6 @@ func TestSidebarSearch(t *testing.T) {
 	f.app.query = "登录"
 	f.tt.Frame()
 	f.tt.Frame()
-	// 标题里有的、内容里找到的（归档的也算，注明）；别的不列
 	f.see(t, "搜索结果", "修登录页", "部署脚本", "…部署前先跑登录的测试…")
 	f.notSee(t, "看看日志")
 	if _, ok := f.tt.Find("对话"); ok {
@@ -40,7 +39,6 @@ func TestSidebarSearch(t *testing.T) {
 	f.tt.Frame()
 	f.tt.Frame()
 	f.see(t, "没有匹配的对话")
-	// 清除键：回到分组
 	f.clickButton(t, "清除", 0)
 	f.tt.Frame()
 	f.see(t, "对话", "看看日志")
@@ -59,7 +57,6 @@ func TestSidebarSearch(t *testing.T) {
 func TestCurrentSessionCard(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	// 新对话还没有会话号时侧栏不列它（同 Compose）；有了会话号、那边的列表还没推来时照样列
 	f.notSee(t, "回答中")
 	f.push(`"session":"s9","title":"改 README","busy":true`)
 	f.tt.Frame()
@@ -67,7 +64,6 @@ func TestCurrentSessionCard(t *testing.T) {
 		t.Fatalf("current session not listed: %q", f.tt.Texts())
 	}
 	f.see(t, "回答中")
-	// 等确认：当前会话保留静态「等你确认」，不再降成持续旋转的「回答中」
 	f.push(`"prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":"ls"},"notice":""}]`)
 	f.see(t, "等你确认")
 	f.notSee(t, "回答中")
@@ -77,7 +73,6 @@ func TestCurrentSessionCard(t *testing.T) {
 	f.see(t, "等你确认")
 }
 
-// listSample 推一份会话列表：正开着的 s1，今天的 s2，三天前的 s3。
 func (f *chatFixture) listSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},
@@ -87,8 +82,6 @@ func (f *chatFixture) listSample() {
 	f.tt.Frame()
 }
 
-// 已结束（核心报 live 为假）的会话读屏说「已结束」，画面上只有行首图标变灰；标题字和还开着的一样深：
-// 已结束的对话照样能点开、接着聊，整行发灰会看着像点不了。
 func TestEndedSessionsKeepTitleInk(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
@@ -126,7 +119,6 @@ func TestEndedSessionsKeepTitleInk(t *testing.T) {
 	}
 }
 
-// darkestInk 是文字 text 所在的框里最深的像素的亮度（0 最黑，255 最白）。
 func (f *fixture) darkestInk(t *testing.T, text string) int {
 	t.Helper()
 	r, ok := f.tt.Find(text)
@@ -201,7 +193,6 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 	}
 }
 
-// 侧栏列表行副标题直接显示目录和别处运行中标记；鼠标停在会话行上一会儿，右边出悬停卡片列出标题、状态、目录、设备、别处在运行等。
 func TestRowHoverCard(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
@@ -253,8 +244,6 @@ func TestAgo(t *testing.T) {
 	}
 }
 
-// 侧栏里有没发出的草稿的会话副标题标红字「[草稿]」加草稿开头（同手机版），正开着的那个不标。
-// 什么时候有草稿、提示里写什么在 chatpage 的 TestRowDrafts。
 func TestSidebarMarksDrafts(t *testing.T) {
 	f := newChatFixture(t)
 	marked := func() (bool, string) {
@@ -277,7 +266,6 @@ func TestSidebarMarksDrafts(t *testing.T) {
 	}
 }
 
-// 已结束对话的读屏描述应保留目录与草稿，再附带「已结束」，不被二次 Description 覆盖。
 func TestEndedSessionDescriptionKeepsPlaceAndDraft(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
@@ -300,8 +288,6 @@ func TestEndedSessionDescriptionKeepsPlaceAndDraft(t *testing.T) {
 	}
 }
 
-// 侧栏会话行尾采用固定 24×24 槽位：悬停、选中、多选切换时标题右沿与槽位中心零横跳；
-// 高优先级待确认状态不因悬停而遮挡；键盘焦点到达行时可通过 Tab 访问行尾操作键。
 func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
@@ -314,7 +300,6 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	})
 	f.tt.Frame()
 
-	// 1. 默认态：记录 s1 标题框与「回答中」状态记号的中心 X
 	titleBox, ok := f.tt.Find("一个足够长会被截断的标题用于测试行尾零横跳效果")
 	if !ok {
 		t.Fatalf("找不到标题：%q", f.tt.Texts())
@@ -326,7 +311,6 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	baseRight := titleBox.X + titleBox.W
 	baseSlotCenterX := ansBox.X + ansBox.W/2
 
-	// 2. 悬停 s1：原地切为「对话操作」按钮，标题右沿不变且按钮中心 X 与原状态标一致（零横跳）
 	f.tt.Move(titleBox.X+titleBox.W/2, titleBox.Y+titleBox.H/2)
 	f.tt.Frame()
 	moreBox, ok := f.tt.Find("对话操作")
@@ -342,7 +326,6 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 		t.Fatalf("悬停导致行尾槽位横跳：statusCenterX=%.2f moreCenterX=%.2f", baseSlotCenterX, moreCenterX)
 	}
 
-	// 3. 悬停待确认行 s2：高优先级「等你确认」不被操作键遮挡
 	waitRow, ok := f.tt.Find("待确认的会话")
 	if !ok {
 		t.Fatalf("找不到待确认行")
@@ -356,7 +339,6 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 		t.Fatalf("悬停待确认行时不应替换为「对话操作」按钮")
 	}
 
-	// 4. 移走鼠标后用键盘 Tab 导航到 s1 与其行尾操作键，验证键盘可达性
 	f.tt.Move(1275, 5)
 	f.tt.Frame()
 	reachedMore := false
@@ -377,7 +359,6 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 		t.Fatalf("键盘 Tab 导航应能切出并聚焦到行尾「对话操作」按钮")
 	}
 
-	// 5. 移走鼠标并进入多选态：s1 标题右沿仍零横跳
 	f.ctrlClick(t, "一个足够长会被截断的标题用于测试行尾零横跳效果")
 	titleSel, _ := f.tt.Find("一个足够长会被截断的标题用于测试行尾零横跳效果")
 	if diff := (titleSel.X + titleSel.W) - baseRight; diff < -0.5 || diff > 0.5 {

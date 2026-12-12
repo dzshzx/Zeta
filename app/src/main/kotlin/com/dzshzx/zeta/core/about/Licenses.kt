@@ -43,7 +43,6 @@ private class ExpressionParser(private val expression: String) {
     private val tokens = Regex("""\(|\)|[^\s()]+""").findAll(expression).map { it.value }.toList()
     private var at = 0
 
-    /** 解析过程中依次遇到的许可证。 */
     val seen = ArrayList<String>()
 
     fun parse(): List<List<String>> {

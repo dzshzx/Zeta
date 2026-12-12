@@ -21,7 +21,6 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 看图页在图片尚未下载/解码完成时显示加载指示器；加载完成显示图片，加载失败显示不可用提示。 */
 class ImageViewerLoadingTest : ComposeUiTest() {
     private val tag = UUID.randomUUID().toString().take(8)
 

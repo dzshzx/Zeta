@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 系统默认网络的回调里哪几次要让中枢断开重连（[HubHost] 的 watchNetwork）。网络用字符串代替。 */
 class NetworkChangeTest {
     @Test
     fun firstNetworkIsOnlyRemembered() {
@@ -22,7 +21,6 @@ class NetworkChangeTest {
         assertNull(change.available("cellular"))
     }
 
-    /** 开关飞行模式：断网后回来的是同一个网络也要重连，回来以后再报一次不重连。 */
     @Test
     fun sameNetworkBackAfterLossReconnects() {
         val change = NetworkChange<String>()
@@ -32,7 +30,6 @@ class NetworkChangeTest {
         assertNull(change.available("wifi"))
     }
 
-    /** 已经换走的旧网络这时才报断开：当前的网络没断，不算断网。 */
     @Test
     fun losingAnOldNetworkIsNotALoss() {
         val change = NetworkChange<String>()

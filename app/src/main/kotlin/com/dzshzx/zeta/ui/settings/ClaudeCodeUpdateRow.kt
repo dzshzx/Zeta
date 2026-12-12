@@ -26,11 +26,6 @@ import com.dzshzx.zeta.ui.setup.runConfig
 import kotlinx.coroutines.CoroutineScope
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
-/**
- * 远程主机页上命令行工具 [harness] 的一行（标题是工具描述里的全名）：右边是那台主机上的版本，未安装时点按通过官方脚本安装，已安装时点按跑更新 （docs/core.md「主机」的
- * system.claude*、system.agy*）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。[read] 是设备页读好的
- * 那份版本，装好、更新后写回它，设备页的工具行跟着变。
- */
 @Composable
 internal fun CliUpdateRow(
     backend: String,
@@ -91,14 +86,12 @@ internal fun CliUpdateRow(
 private fun requireCliBridge(bridge: com.dzshzx.zeta.core.hub.HubBridge?) =
     bridge ?: throw ServeError(Strings.coreNotConnected())
 
-/** 那台上命令行工具的版本读数：[version] 为 null 且 [loaded] 时是没装；读不出来时 [failure] 是给人看的原因。 */
 @Stable
 internal class CliVersionRead {
     var version by mutableStateOf<String?>(null)
     var loaded by mutableStateOf(false)
     var failure by mutableStateOf<String?>(null)
 
-    /** 一行里写的版本：版本号、「未安装」、读不出来的原因，没读完时「正在读取…」。 */
     val label: String
         get() =
             failure
@@ -113,7 +106,6 @@ internal fun rememberCliVersion(backend: String, harness: String, ready: Boolean
     LaunchedEffect(backend, harness, ready, bridge) {
         if (!ready) return@LaunchedEffect
         runConfig({ requireCliBridge(bridge).cliVersion(backend, harness) }) { result ->
-            // 重读时整份换掉：上次没读成的原因、上次读到的版本都不留
             read.version = result.getOrNull()
             read.failure =
                 result.exceptionOrNull()?.let {
@@ -161,7 +153,6 @@ private fun cliActionError(action: CliAction, error: Throwable): String =
     if (action == CliAction.INSTALL) Strings.settingsClaudeInstallFailed(error.problem())
     else Strings.settingsClaudeUpdateFailed(error.problem())
 
-/** 右边的版本：读到了写版本或未安装，正在读写「正在读取…」；主机没就绪、读取失败（说明里写了原因）时不写。 */
 private fun cliVersionLabel(reading: Boolean, loaded: Boolean, version: String?): String? =
     when {
         loaded -> version ?: Strings.commonNotInstalled()
@@ -169,7 +160,6 @@ private fun cliVersionLabel(reading: Boolean, loaded: Boolean, version: String?)
         else -> null
     }
 
-/** 一行的说明：主机用不了时说为什么（和同组别的行一样，如「已断开」），否则是正在做的、上一次的结果或点按会做什么。 */
 private fun cliRowSummary(
     problem: String?,
     action: CliAction?,

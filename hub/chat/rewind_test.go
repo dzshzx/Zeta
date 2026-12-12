@@ -39,7 +39,6 @@ func TestRewindRequests(t *testing.T) {
 		t.Fatalf("请求：\n%v\n要的是\n%v", got, want)
 	}
 
-	// 核心拒绝时原因原样交回
 	link.errs["conv.drop"] = errors.New("现在不能改：等这一轮结束、回应完等着的请求再试")
 	if err := conv.Drop(ctx, "u1"); err == nil || err.Error() != "现在不能改：等这一轮结束、回应完等着的请求再试" {
 		t.Fatalf("出错：%v", err)
@@ -69,7 +68,6 @@ func TestForkHoldsTheNewConversation(t *testing.T) {
 	link.onCall = func(method string, params map[string]any) {
 		if method == "conv.fork" {
 			as := params["as"].(string)
-			// 核心在应答之前推来新对话的整份
 			client.Handle(line(`{"type":"conv.state","conv":"` + as + `","full":true,"key":"c7","title":"分支 · 修 bug","can_rewind":true}`))
 			client.Handle(line(`{"type":"conv.items","conv":"` + as + `","full":true,"items":[{"kind":"user","id":"a"}]}`))
 		}
@@ -85,7 +83,6 @@ func TestForkHoldsTheNewConversation(t *testing.T) {
 	if !u.Connected || u.State.Title != "分支 · 修 bug" || !u.State.CanRewind || len(u.Items) != 1 || fork.Session() != "" {
 		t.Fatalf("新对话：%+v", u)
 	}
-	// 断线重连：还没有会话号，按 key 重新打开；原对话照会话号
 	link.onCall = nil
 	client.Disconnected()
 	if err := client.Reconnected(context.Background()); err != nil {
@@ -96,7 +93,6 @@ func TestForkHoldsTheNewConversation(t *testing.T) {
 		t.Fatalf("重新打开：%v", got)
 	}
 
-	// 核心拒绝分支时不留下新对话
 	link.errs["conv.fork"] = errors.New("这个对话还没有会话记录，不能分支")
 	if _, err := conv.Fork(context.Background(), "b"); err == nil {
 		t.Fatal("没报错")

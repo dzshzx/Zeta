@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 进行中的工作组步骤图标呼吸与空回答跳动点都在绘制层按 StepTick 重画，不触发整窗视图树重建。
 func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
 	widget.SetAnimationsPaused(false)
 	t.Cleanup(func() { widget.SetAnimationsPaused(false) })
@@ -53,7 +52,6 @@ func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
 	}
 }
 
-// 等待权限审批时，运行中的文件编辑步骤（editStepRow）应暂停图标呼吸重绘。
 func TestEditStepPausesAnimationWhileWaitingPrompt(t *testing.T) {
 	widget.SetAnimationsPaused(false)
 	widget.SetAnimationsSlow(false)

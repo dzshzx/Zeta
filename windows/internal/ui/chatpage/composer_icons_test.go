@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// toolbarButtons 是输入栏底栏里名字在 names 里的控件，按 names 的次序；缺了哪个直接失败。
 func (f *chatFixture) toolbarButtons(t *testing.T, names ...string) []ui.AccessInfo {
 	t.Helper()
 	all := f.tt.AccessAll()
@@ -68,8 +67,6 @@ func (f *chatFixture) checkIconsOnly(t *testing.T, names, glyphs, hidden []strin
 	}
 }
 
-// 输入栏底栏全是只画图标的圆钮（同手机版）：新对话时有添加附件、权限、设备、命令行工具、模型、思考强度、用量，有了消息后设备、
-// 工具收起，最后多一个写着 CPU 百分数的负载圆钮；当前值都在悬停提示和读屏名字里写全。
 func TestComposerToolbarIconsOnly(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["system.cpu"] = `{"percent":93,"cores":8}`
@@ -123,7 +120,6 @@ func countText(texts []string, s string) int {
 	return n
 }
 
-// 负载圆钮里写百分数，满载写 99（两位放得下），确切的数在提示里；还没有数（读不了 CPU 计数）时不画。
 func TestHostLoadDigits(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["system.cpu"] = `{"percent":100,"cores":4}`
@@ -146,7 +142,6 @@ func TestHostLoadDigits(t *testing.T) {
 	}
 }
 
-// darkestLuma 是图里 r 那一块最暗的像素的亮度（0–255）：浅色主题里图标的墨色。
 func darkestLuma(img *image.RGBA, r ui.Rect) int {
 	darkest := 255
 	for y := int(r.Y) + 1; y < int(r.Y+r.H)-1; y++ {
@@ -158,7 +153,6 @@ func darkestLuma(img *image.RGBA, r ui.Rect) int {
 	return darkest
 }
 
-// 模型不能切换时（中转没有可用模型）按钮还在，但点不开、图标变灰；能切换时图标是正文色。
 func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -197,7 +191,6 @@ func TestComposerModelButtonDrawsIconKey(t *testing.T) {
 	}
 }
 
-// within：r 的中心落在底栏名叫 name 的圆钮里。
 func (f *chatFixture) within(t *testing.T, r ui.Rect, name string) bool {
 	b := f.toolbarButtons(t, name)[0].Bounds
 	cx, cy := r.X+r.W/2, r.Y+r.H/2

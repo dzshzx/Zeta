@@ -45,7 +45,6 @@ internal data class PhoneSetConfigParamsWire(
     val instructions: String = "",
 )
 
-/** `away` RPC 参数。 */
 @Serializable
 internal data class AwayParamsWire(
     val away: Boolean,
@@ -56,8 +55,6 @@ internal data class AwayParamsWire(
 
 /** `state.delta` RPC 参数（`since` 始终显式写出，包括 `0`）。 */
 @Serializable internal data class StateDeltaParamsWire(val since: Long, val cursor: String? = null)
-
-// ---- stdio 进程协议请求与应答（对应 `hub/androidbridge`）----
 
 @Serializable
 internal data class InitParamsWire(
@@ -198,7 +195,6 @@ internal data class ProbeCandidatesReplyWire(
     val problem: String? = null,
 )
 
-/** `zeta-hub` 主动推送的事件载荷（对应 `hub/mobile.Event`）。 */
 @Serializable
 internal data class EventWire(
     val type: String = "",

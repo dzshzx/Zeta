@@ -79,7 +79,6 @@ fun ZetaTheme(
     if (activity != null) KeepScreenOnWhileRunning(activity, settings)
 }
 
-/** 界面缩放（照 Eta）：以 densityDpi / 160 为 100% 基准，乘上缩放比例；悬浮窗保持系统密度。 */
 @Composable
 private fun rememberScaledDensity(
     context: Context,
@@ -115,7 +114,6 @@ private fun rememberScaledDensity(
     return platformDensity to appDensity
 }
 
-/** 100% 缩放的基准密度：densityDpi / 160，配置里没有 densityDpi 时用初始密度。 */
 private fun baseDensity(densityDpi: Int, initialDensity: Float) =
     if (densityDpi > 0) densityDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT else initialDensity
 

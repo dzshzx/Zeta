@@ -115,7 +115,6 @@ type HelperReply struct {
 	Path string `json:"path"`
 }
 
-// localEnsureHelper 确认本机 Debian 里装好了 zeta-helper（没装就装上，同会话列表、对话起 serve 时装的那一套）。
 func (c *Core) localEnsureHelper() (HelperReply, error) {
 	var ready bool
 	c.Do(func() { ready = c.hub.HasLocal() })

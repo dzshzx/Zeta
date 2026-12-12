@@ -50,7 +50,6 @@ internal object AppToolCall {
     private const val DESCRIPTOR = "com.aios.apptoolsdk.aidl.IAppToolProvider"
     private const val HANDLE_REQUEST = IBinder.FIRST_CALL_TRANSACTION
 
-    /** 等服务连上的上限：服务所在的应用没在跑时要先起进程。 */
     private const val BIND_TIMEOUT_MS = 15_000L
 
     /** 一次 tools/call 的结果：工具答的文字，以及它是不是出错。 */
@@ -106,9 +105,6 @@ internal object AppToolCall {
         return reply(results.first()) to results.drop(1)
     }
 
-    // ---- 有工具服务的应用 ----
-
-    /** 一个应用读出来的名字和工具清单，按它的版本（lastUpdateTime）缓存；读不到清单的也记一笔空的，不每次重读。 */
     private class Entry(val updated: Long, val label: String, val tools: List<AppToolDefs.Tool>)
 
     private val cache = ConcurrentHashMap<String, Entry>()
@@ -194,8 +190,6 @@ internal object AppToolCall {
                 .joinToString("\n")
         return Reply(text, result.bool("isError") == true)
     }
-
-    // ---- Zeta 这一侧 ----
 
     /** Zeta 对服务的一次绑定。拿着它的期间，辅助进程 peek 得到服务的 Binder；用完 close 解绑。 */
     class Binding
@@ -316,8 +310,6 @@ internal object AppToolCall {
             throw e
         }
     }
-
-    // ---- 辅助进程这一侧 ----
 
     /** [ProviderHelper] 的 appTool 操作：component、request → response。只在以 system 身份起的辅助进程里调用。 */
     fun handle(op: JsonObject): JsonObject {

@@ -13,7 +13,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** 存储页的解析、文字和 Android 缓存目录的清理（在临时目录上，带指到外面的符号链接）。 */
 class StorageTest {
     @get:Rule val rootRule = TestDir("zeta-cache")
     @get:Rule val outsideRule = TestDir("zeta-cache-outside")
@@ -137,7 +136,6 @@ class StorageTest {
         assertTrue(text.contains("file-history 5 KB"))
         assertTrue(text.contains("项目中的同名目录 3 KB"))
         assertTrue(text.contains("对话记录本身不会删除"))
-        // 每一类都写明不删什么
         for (kind in StorageKind.entries) assertTrue(
             kind.name,
             Storage.confirmMessage(kind, StorageUsage(1, 1, 1)).contains("\n保留："),
@@ -175,14 +173,11 @@ class StorageTest {
     fun androidCacheDeletesOldEntriesWithoutFollowingLinks() {
         File(root, "shots").mkdirs()
         File(root, "shots/a.png").writeBytes(ByteArray(3000))
-        // 目录里指到外面的链接：只删链接本身
         Files.createSymbolicLink(File(root, "shots/escape").toPath(), outside.toPath())
         aged(File(root, "shots"))
         aged(File(root, "old.bin").apply { writeBytes(ByteArray(2000)) })
         File(root, "fresh.bin").writeBytes(ByteArray(1000))
-        // 直接下一层的链接不删
         Files.createSymbolicLink(File(root, "link").toPath(), outside.toPath())
-        // 浏览器缓存交给 WebView 自己清
         aged(
             File(root, AndroidCache.WEBVIEW).apply {
                 mkdirs()

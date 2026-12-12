@@ -9,7 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** 测试用的 [HubBridgeRuntime.flush] 等不完就直接失败并说明在等什么；产品收尾用的 [HubBridgeRuntime.awaitIdle] 照旧到时限返回。 */
 class HubBridgeRuntimeFlushTest {
     private val runtime =
         HubBridgeRuntime(
@@ -55,7 +54,6 @@ class HubBridgeRuntimeFlushTest {
         assertNull(runtime.awaitIdle(5_000L))
     }
 
-    // 时限给 60 秒、用例 10 秒超时：被中断后若仍白等到时限，用例超时失败，不靠量耗时判断
     @Test(timeout = 10_000L)
     fun awaitIdleStopsWaitingAndKeepsInterruptFlagWhenInterrupted() {
         occupyWorker()

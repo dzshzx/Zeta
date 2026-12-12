@@ -6,7 +6,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// harnessPaths 是一种工具的配置文件位置、格式与 Subagent 扫描规则。
 type harnessPaths struct {
 	tomlSettings   bool
 	tomlAgents     bool
@@ -14,25 +13,21 @@ type harnessPaths struct {
 	settings       func(home string) string
 	agentsDir      func(home string) string
 	skillsDir      func(home string) string
-	// agentKeys 是 Subagent 定义里认得的键
-	agentKeys []string
-	// workspaceRoot 是工作目录 cwd 所在的工作区里另有 Subagent（只读列出）的根，没有时为空；nil 是这种工具没有工作区的 Subagent。
-	workspaceRoot func(cwd, home string) string
+	agentKeys      []string
+	workspaceRoot  func(cwd, home string) string
 	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".claude/agents"、".agents/agents" 或 ".codex/agents"）。
 	workspaceAgentsRel string
 }
 
-// harnessDefaults 是一种工具的新对话默认值与本地模型目录读写适配器。
 type harnessDefaults struct {
 	read              func(ctx context.Context, st *Store, settings *object) Defaults
 	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
 	applyMode         func(settings *object, mode string) error
 	setEffort         func(ctx context.Context, st *Store, model, level string) (Defaults, error)
-	compactWindowKey  string // 设置文件里上下文窗口的顶层键名（空表示不支持）
+	compactWindowKey  string
 	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
 }
 
-// harnessMCP 是一种工具的 MCP 服务器扫描、健康检查与增删改适配器。
 type harnessMCP struct {
 	scan         func(s *Store, cwd string) ([]mcpEntry, error)
 	status       func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
@@ -40,24 +35,20 @@ type harnessMCP struct {
 	upsertUser   func(s *Store, ctx context.Context, name string, cfg *object) error
 	remove       func(s *Store, ctx context.Context, scope, name, cwd string) error
 	setToken     func(s *Store, ctx context.Context, scope, name, cwd, token string) error
-	phoneEnvVars []string // 安装 zeta-phone-use 时写入配置以透传的环境变量名列表
+	phoneEnvVars []string
 }
 
-// harnessMemorySkills 是一种工具的记忆/规则文件与 Skill 适配器。
 type harnessMemorySkills struct {
-	memory          func(s *Store, cwd, project string) Memory
-	checkEditable   func(s *Store, path string) error
-	protectedMemory func(home, path, name string) bool
-	skills          func(s *Store, cwd string) Skills
-	// skillEnabled、setSkillEnabled、cleanSkillConfig 是单独启停 Skill 的适配器（Caps.SkillToggle 为真时配置）。
+	memory           func(s *Store, cwd, project string) Memory
+	checkEditable    func(s *Store, path string) error
+	protectedMemory  func(home, path, name string) bool
+	skills           func(s *Store, cwd string) Skills
 	skillEnabled     func(s *Store, name string) bool
 	setSkillEnabled  func(s *Store, sk Skill, enabled bool) error
 	cleanSkillConfig func(s *Store, name string) error
-	// reservedSkills 是用户的 Skill 不能用的名字
-	reservedSkills []string
+	reservedSkills   []string
 }
 
-// harnessHooks 是一种工具的钩子读写与启停适配器；为 nil 表示该工具不支持钩子管理。
 type harnessHooks struct {
 	read       func(s *Store, cwd string) (AgyHooksView, error)
 	setEnabled func(s *Store, cwd, scope, name string, enabled bool) (AgyHooksView, error)
@@ -65,7 +56,6 @@ type harnessHooks struct {
 	delete     func(s *Store, cwd, scope, name string) (AgyHooksView, error)
 }
 
-// harnessPlugins 是一种工具的插件列表、启停与增删更新适配器；为 nil 表示该工具不支持插件管理。
 type harnessPlugins struct {
 	list       func(s *Store, ctx context.Context) ([]AgyPlugin, error)
 	setEnabled func(s *Store, ctx context.Context, name string, enabled bool) ([]AgyPlugin, error)
@@ -270,7 +260,6 @@ var (
 	}
 )
 
-// specs 是每种工具的配置，按 harnessdef 里的工具取。
 var specs = map[harnessdef.Harness]*harnessSpec{
 	harnessdef.Claude: &claudeSpec,
 	harnessdef.Agy:    &agySpec,

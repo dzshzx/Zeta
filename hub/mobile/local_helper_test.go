@@ -7,8 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// local.ensure_helper：手机端跑 zeta-helper 单次子命令前经中枢装好它，答装好的那一份相对家目录的路径；
-// 没配本机 Debian 时答未就绪。
 func TestLocalEnsureHelper(t *testing.T) {
 	c, d := newCore(t)
 	if got := failed(t, c, "local.ensure_helper", nil); got != locales.HubLocalNotReady() {

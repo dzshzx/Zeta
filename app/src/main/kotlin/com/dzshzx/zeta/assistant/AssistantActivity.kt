@@ -97,7 +97,6 @@ class AssistantActivity : ComponentActivity() {
                 conversations = runtime.conversations,
                 capture = captureFrom(intent),
             )
-        // ASSIST 带着问题来的（快捷方式之类，SearchManager.QUERY）：先填进输入框，由用户确认再发
         if (savedInstanceState == null && intent?.action == Intent.ACTION_ASSIST) {
             intent
                 .getStringExtra(SearchManager.QUERY)
@@ -114,7 +113,6 @@ class AssistantActivity : ComponentActivity() {
                 // 浮窗里没有 Miuix Scaffold，统一关闭长按菜单
                 CompositionLocalProvider(
                     LocalLongPressMenuEnabled provides false,
-                    // 回答里的会话图、文件图从这个对话所在的主机取，与聊天页一致
                     LocalBackend provides (chat.conversation?.backend ?: deviceSettings.backend),
                     LocalImageContext provides
                         remember(chat.conversation) { ImageLoadContext(chat.conversation) },
@@ -169,7 +167,6 @@ class AssistantActivity : ComponentActivity() {
                             bottomCornerRadius = bottomCorner,
                             inputHint = chat.inputHint,
                         )
-                        // Claude 还没开口时屏幕边缘流光，和 Zeta 操作手机时同一种光（照 Eta 的助理光效）
                         EdgeGlow(
                             phase = OverlayPhase.RUNNING,
                             visible = panelVisible && chat.thinking,
@@ -186,7 +183,6 @@ class AssistantActivity : ComponentActivity() {
     /** 浮窗所在屏幕的编号；取不到时当作主屏 0（不关联屏幕的 Context 上 getDisplay 会抛，Robolectric 里的 activity 就是这样）。 */
     private fun displayId(): Int = runCatching { display?.displayId }.getOrNull() ?: 0
 
-    /** 屏幕这个角的物理圆角半径（像素）；取不到时是 0。 */
     private fun cornerRadius(position: Int): Float =
         runCatching { display?.getRoundedCorner(position)?.radius?.toFloat() }.getOrNull() ?: 0f
 
@@ -200,19 +196,16 @@ class AssistantActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // 切走了（按主屏、锁屏、打开了别的界面）：浮窗不留着
         if (!isChangingConfigurations && !isFinishing) close()
     }
 
     override fun onDestroy() {
-        // 被系统收掉的（没经过 close）也要放开；经过 close 的已经放开了，这时再收会话可能收掉紧接着的新一次唤起
         if (!closing) release()
         chat.close()
         AssistCaptures.release(chat.capture)
         super.onDestroy()
     }
 
-    /** 不再算开着，收起系统那边的会话：下一次唤起是新的一次，重新采屏幕。 */
     private fun release() {
         showing = false
         ZetaVoiceInteractionSession.hideActive()
@@ -235,7 +228,6 @@ class AssistantActivity : ComponentActivity() {
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    /** 打开 Zeta：发出去了就切到那个对话；还没发就把问题草稿和截图放进 Zeta 的输入栏（照分享进来的做法，先问放进哪个对话）。 开在浮窗所在的那块屏上。 */
     private fun openInZeta() {
         if (closing) return
         val conversation = chat.conversation
@@ -284,7 +276,6 @@ class AssistantActivity : ComponentActivity() {
         var showing = false
             private set
 
-        /** 系统助理会话用的：打开浮窗，带上这次采集的 id。 */
         internal fun intent(context: Context, captureId: String): Intent =
             Intent(context, AssistantActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -319,14 +310,11 @@ internal class AssistantChat(
 
     private var runHandle: BackgroundRunHandle? = null
 
-    /** 刚发出去、对话还没开起来时的问题：面板先显示它和「正在分析任务」（照 Eta 一发出去就铺开面板）。 */
     private var pending by mutableStateOf<String?>(null)
 
-    /** 正在发：等系统交齐截图、开对话。 */
     val sending: Boolean
         get() = pending != null
 
-    /** 发出去了、Claude 还没开口（也不是在等确认）：屏幕边缘流光。 */
     val thinking: Boolean
         get() =
             sending ||
@@ -338,7 +326,6 @@ internal class AssistantChat(
     val screenChip: ScreenChip? by derivedStateOf {
         val capture = capture?.takeIf { !it.empty } ?: return@derivedStateOf null
         ScreenChip(
-            // 只显示应用名：包名留在发给 Claude 的屏幕内容里（ScreenDigest.appName）
             app =
                 capture.focusedApp?.label?.trim()?.takeIf { it.isNotEmpty() }
                     ?: Strings.assistantCurrentScreen(),
@@ -369,7 +356,6 @@ internal class AssistantChat(
         }
     }
 
-    /** 浮窗关了：不再看这个对话的实时内容（对话照样在后台跑完）。 */
     fun close() {
         runHandle?.close()
         runHandle = null
@@ -423,8 +409,6 @@ internal class AssistantChat(
                         },
                 )
             var sendError: String? = null
-            // 统一经 ConversationStore.runInBackground 停放、开启实时订阅并刷新保活；
-            // 设置 › 能力 › 数字助理 里单独定的模型和思考强度随打开请求带上（没定时跟随默认）
             val handle =
                 conversations.runInBackground(
                     BackgroundRunRequest(
@@ -458,7 +442,6 @@ internal class AssistantChat(
     }
 
     companion object {
-        /** 追加进系统提示：这是从数字助理浮窗问的，回答先显示在一块小面板上。 */
         const val HINT =
             "The user invoked Zeta as the phone's digital assistant (for example by long-pressing the power button) " +
                 "while another app was on screen. When the message has a <screen_context> block, it describes that screen " +

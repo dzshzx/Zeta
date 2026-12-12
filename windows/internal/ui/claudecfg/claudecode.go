@@ -20,7 +20,6 @@ const (
 	cliInstalling
 )
 
-// claudeState 是这台主机上当前 CLI 的版本和安装/更新进展。
 type claudeState struct {
 	started bool // 读过或正在读版本
 	loaded  bool
@@ -45,7 +44,6 @@ func (p *Page) loadClaude() {
 	})
 }
 
-// claudeRow 是 CLI 版本与安装/更新一行：右边版本和「安装」/「更新」，说明是上次的结果。版本没读到时只有说明，不给按钮。
 func (p *Page) claudeRow(l *widget.List) {
 	c := l.Context()
 	st := &p.claude
@@ -71,7 +69,6 @@ func (p *Page) claudeRow(l *widget.List) {
 	}})
 }
 
-// runCLI 在这台主机上安装或更新当前 CLI，最多几分钟。
 func (p *Page) runCLI(action cliAction) {
 	if !p.claude.loaded || p.claude.action != cliIdle {
 		return

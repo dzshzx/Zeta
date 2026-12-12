@@ -13,7 +13,6 @@ import org.junit.Test
 class QuotaTest {
     private fun obj(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
-    /** 中枢 `accounts` 结果里的 `quota`（hub/mobile 的 QuotaView 照 encoding/json 写出的样子）：字都是中枢写好的。 */
     private val hub =
         obj(
             """
@@ -89,7 +88,6 @@ class QuotaTest {
                     """{"plan":null,"footnote":null,"extra":{"label":"","amount":"   "},"windows":[null,{"percent":"3%"},{"label":"x","percent":"3%","used":0.03}]}""",
                 ),
             )!!
-        // 显式 null 字段回落默认值、空 extra 对象忽略、null 或缺名字/比例的窗口不画
         assertEquals("", v.plan)
         assertEquals(listOf("x"), v.windows.map { it.label })
         assertEquals(QuotaSeverity.Normal, v.windows.single().severity)

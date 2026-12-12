@@ -40,7 +40,6 @@ import com.dzshzx.zeta.ui.setup.problem
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 设备页往下的一层（整台设备的，不分工具）：手机工具、跨对话互通、定时任务、通知触发。 */
 private enum class HostPage {
     PhoneMcp,
     PeerMcp,
@@ -48,11 +47,6 @@ private enum class HostPage {
     NotifyTriggers,
 }
 
-/**
- * 设置 › 一台设备（手机或一台远程设备）：新对话默认用哪个工具；「编程工具」一组每个工具一行（版本、额度），点进去是那个工具的子页
- * （[HarnessSettingsScreen]）；「这台设备」一组是不分工具的手机工具、闲置超时、定时任务、通知触发。[initialHarness] 不为空时打开就在
- * 那个工具的子页上（对话里的 /config），返回回到设备页。
- */
 @Composable
 internal fun HostSettingsScreen(
     backend: String,
@@ -66,7 +60,6 @@ internal fun HostSettingsScreen(
     val platform = LocalPlatform.current
     val bridge = LocalHubBridge.current
     var page by rememberSaveable { mutableStateOf<HostPage?>(null) }
-    // 打开着的工具子页（工具名）和它往下的一层：只经 openHarness、closeHarness 改，两个一起换，不留上一个工具的下一层
     var harness by
         rememberSaveable(backend) { mutableStateOf(initialHarness?.let(Harnesses::normalize)) }
     var harnessPage by rememberSaveable(backend) { mutableStateOf<HarnessPage?>(null) }
@@ -82,11 +75,8 @@ internal fun HostSettingsScreen(
     val ready = deviceSettings.usable(backend)
     val problem =
         hostProblem(deviceSettings, backend, platform.environment.setup, settings.env?.user)
-    // 这台的本地设置（闲置超时的选项、各工具的自动压缩等）可能在别处改过：每次打开设备页都重读
     LaunchedEffect(backend, bridge) { bridge?.config?.refreshLocalClaude(backend) }
-    // 各工具一行的额度：只订阅，这一页统一每分钟重读一次
     if (ready) KeepWatchedQuotasCurrent()
-    // 各工具的版本：这一页读一份，工具行和工具子页里的版本行共用（子页里装好、更新后工具行跟着变）
     val versions = Harnesses.DISPLAY.associateWith { rememberCliVersion(backend, it, ready) }
     val items: LazyListScope.() -> Unit = {
         hostCliItems(
@@ -101,7 +91,6 @@ internal fun HostSettingsScreen(
     Box(Modifier.fillMaxSize()) {
         if (backend == Backends.LOCAL) LocalHostScreen(onBack, onOpenLinux, items)
         else RemoteHostScreen(backend, onBack, items)
-        // 子页读不出来、原因是这台用不了时，出错行上的「去设置」：手机去 Linux 环境页，远程设备回到这台的设备页（连接在这一页上）
         val setup: (() -> Unit)? =
             if (ready) null
             else {
@@ -130,7 +119,6 @@ internal fun HostSettingsScreen(
                     shown = shown,
                     close = close,
                     onShowChat = onShowChat,
-                    // 手机工具页里「去设置」某个工具的工具权限：落到那个工具子页的工具权限页，返回先回工具子页
                     onOpenToolPermissions = { target ->
                         close()
                         openHarness(target, HarnessPage.ToolPermissions)
@@ -189,7 +177,6 @@ private fun DefaultHarnessPreference(backend: String) {
     )
 }
 
-/** 设备页上面几组：新对话默认工具；编程工具（每个工具一行，点进工具子页）；这台设备（不分工具的几项）。 */
 private fun LazyListScope.hostCliItems(
     backend: String,
     ready: Boolean,
@@ -235,7 +222,6 @@ private fun LazyListScope.hostCliItems(
     }
 }
 
-/** 「编程工具」里的一行：工具标识、全名，摘要是那台上的版本和最要紧的额度窗口用了多少（和账号入口的同一个）；新对话默认用的那个右边标「默认」。 没装、设备用不了也能点进去看配置。 */
 @Composable
 private fun HarnessRow(
     backend: String,
@@ -255,7 +241,6 @@ private fun HarnessRow(
     )
 }
 
-/** 一行的摘要：设备用不了时是原因，否则是版本那一段，有订阅额度时后面接上用了多少。 */
 private fun harnessSummary(problem: HostState?, version: String, headline: QuotaWindow?): String =
     when {
         problem != null -> problem.text
@@ -264,7 +249,6 @@ private fun harnessSummary(problem: HostState?, version: String, headline: Quota
         else -> version
     }
 
-/** 设置 › 手机：工具配置，下面是这台手机的自定义设备名和 Linux 环境（手机里的 Debian）的入口。 */
 @Composable
 private fun LocalHostScreen(
     onBack: () -> Unit,
@@ -305,10 +289,8 @@ private fun LocalHostScreen(
     }
 }
 
-/** 设备或手机 Debian 现在怎样的一句话，[bad] 时要红字。 */
 internal data class HostState(val text: String, val bad: Boolean = false)
 
-/** 设置行右侧的 [HostState]：要红字的用错误色。 */
 @Composable
 internal fun RowScope.HostStateValue(state: HostState) {
     PreferenceValue(
@@ -317,7 +299,6 @@ internal fun RowScope.HostStateValue(state: HostState) {
     )
 }
 
-/** 手机的 Debian 现在怎样：就绪了是 Linux 用户名，没就绪时是原因（检查中、无 root、未安装）。 */
 internal fun linuxState(setup: SetupState, linuxUser: String?): HostState =
     when (setup) {
         SetupState.Checking -> HostState(Strings.commonChecking())

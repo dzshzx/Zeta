@@ -35,8 +35,6 @@ class DiskImagePageTest {
                 Device.run("[ ! -f $old/$PLANTED ] || rm -rf $old")
             }
 
-            // ZetaRule 已经把测试版开着、停在空的新对话上：维护时它的核心被停掉，之后自己重连。等中枢日志里重连上、对话重新打开好再发：
-            // 重连途中发的消息会被拒（字放回输入框，界面提示没发出去），那是另一件事
             val before = Device.sh("cat $HUB_LOG 2>/dev/null | wc -l").trim().toInt()
             real.maintain("check")
             waitUntil("维护后测试版重新连上核心、对话重新打开（中枢日志 $HUB_LOG）", 30_000, 300) {
@@ -59,10 +57,8 @@ class DiskImagePageTest {
     }
 
     private companion object {
-        /** 测试放的旧目录里的记号：只删带这个记号的。 */
         const val PLANTED = ".zeta-devicetest"
 
-        /** 测试版中枢的运行日志（hub/runlog，log.Printf 的「chat: conn[…]」那些行）。 */
         const val HUB_LOG = "${Zeta.DATA}/files/hub/diag/zeta.log"
     }
 }

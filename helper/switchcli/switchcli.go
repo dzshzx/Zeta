@@ -235,7 +235,6 @@ func parseTool(s string) (string, bool) {
 	}
 }
 
-// extractJSONFlag 抽取任意位置的 --json 开关，同时跳过带值参数（--url/--key/--model）后面的值。
 func extractJSONFlag(args []string) (asJSON bool, rest []string) {
 	rest = make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
@@ -515,7 +514,6 @@ func accountSummary(a accounts.Account) string {
 	if title := a.Title(); title != "" && title != a.Name {
 		parts = append(parts, title)
 	}
-	// 终端里的话都是中文；套餐名的说法同各端界面（还不知道套餐时说「套餐未知」）
 	if plan := coreapi.PlanText("zh-Hans", a.PlanCode, a.Plan, a.Subscription); plan != "" {
 		parts = append(parts, plan)
 	}

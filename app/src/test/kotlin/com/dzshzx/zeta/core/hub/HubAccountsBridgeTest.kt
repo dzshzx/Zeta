@@ -45,16 +45,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 端到端验证 [HubAccountsOps] 与 [HubConfigOps] 对接真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH
- * 服务：
- * - 账号列表、切换与「本机/本设备有对话在进行时不让换」约束
- * - 中转保存、切换（切到中转后订阅额度隐藏）与切回账号
- * - 订阅额度经 `zeta-hub` 的 `accounts.*` / `quota.*` RPC 读取与推送
- * - 模型清单（`claudecfg.models`）、新对话默认值（`config.defaults.*`、`claudecfg.setlocal`、
- *   `device.setharness`）读写与 `remoteClaude` 键口径对齐
- * - Claude Code 工具权限（`config.permissions.*`）经 `zeta-hub` `core` RPC 读写
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -203,7 +193,6 @@ class HubAccountsBridgeTest {
         val quota = runtime.accounts.quota(host.id, Harnesses.CLAUDE)
         assertNotNull(service.bridge)
 
-        // 1. 账号列表与订阅额度经 zeta-hub 读取：refresh 等中枢重读完才答，答的是重读到的（还没读过时不是 null）
         val listed = AtomicReference<AccountsState?>()
         val answered = AtomicBoolean(false)
         service.refresh { state ->
@@ -221,7 +210,6 @@ class HubAccountsBridgeTest {
         assertEquals(quota.view!!.windows.first(), quota.view!!.headline)
         assertTrue(quota.subscribed)
 
-        // 2. 保存中转（relay.edit + relay.draft + relay.save + relay.close）
         val saveDone = AtomicBoolean(false)
         val saveErr = AtomicReference<String?>()
         service.saveRelay(
@@ -241,7 +229,6 @@ class HubAccountsBridgeTest {
         awaitMain(15_000) { service.state?.relays?.any { it.name == "r1" } == true }
         val relay = service.state!!.relays.first { it.name == "r1" }
 
-        // 3. 换号遵守「那台有对话在进行就不让换」约束
         conversations.current.core { it.copy(busy = true) }
         service.switchTo(relay)
         assertNotNull("当前设备有对话在进行时应拦截切换", service.problem)
@@ -249,7 +236,6 @@ class HubAccountsBridgeTest {
         conversations.current.core { it.copy(busy = false) }
         service.dismissProblem()
 
-        // 4. 切换到中转并核对额度切为中转态，再切回原账号
         service.switchTo(relay)
         awaitMain(30_000) { service.state?.relay?.name == "r1" && quota.relay == "r1" }
         assertFalse(quota.subscribed)
@@ -263,7 +249,6 @@ class HubAccountsBridgeTest {
                 quota.relay == null
         }
 
-        // 5. 模型清单（claudecfg.models）与新对话默认值（config.defaults.*、claudecfg.effort）读写
         deviceSettings.refreshClaudeDefaults(host.id, Harnesses.CLAUDE)
         awaitMain(30_000) {
             deviceSettings.claudeDefaults(host.id, Harnesses.CLAUDE) != null &&
@@ -285,7 +270,6 @@ class HubAccountsBridgeTest {
             } == true
         }
 
-        // 6. 本地 Claude 设置（claudecfg.setlocal）与默认工具（device.setharness）写进 hubDir/zeta.json
         bridge.config.setLocalClaude(
             backend = host.id,
             autoCompact = false,
@@ -319,7 +303,6 @@ class HubAccountsBridgeTest {
         assertTrue("${Backends.LOCAL}/autoTitle=false" in remoteClaudeValues)
         assertTrue("${Backends.LOCAL}/defaultHarness=agy" in remoteClaudeValues)
 
-        // 7. 一项 Claude Code 配置（工具权限 config.permissions.*）经 zeta-hub core RPC 读写
         val query = PermissionsQuery(cwd = home.path)
         val rule = PermissionRule(PermissionBehavior.Allow, "Bash(git status:*)")
         val updatedPerms = configClient.addPermissionRule(query, rule)
@@ -327,7 +310,6 @@ class HubAccountsBridgeTest {
         val rereadPerms = configClient.permissions(query)
         assertTrue(rule in rereadPerms.rules)
 
-        // 8. Antigravity 高级设置经 `"core"` 透传（config.agy.settings.read / update），带打开时读到的设置和整页草稿读写
         val agyInitial = bridge.readAgySettings(host.id)
         assertFalse(agyInitial.enableTerminalSandbox)
         val agyUpdated =
@@ -349,7 +331,6 @@ class HubAccountsBridgeTest {
         assertTrue(agyUpdated.sandboxProxy.hasPassword)
         assertEquals(listOf("/w/a"), agyUpdated.trustedWorkspaces)
         assertEquals("p1", agyUpdated.gcp.project)
-        // 核心持久化与归一化见 helper/claudecfg 测试，草稿序列化见 AgySettingsPatchTest
         assertEquals(agyUpdated, bridge.readAgySettings(host.id))
     }
 }

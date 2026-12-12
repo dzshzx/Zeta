@@ -89,18 +89,12 @@ type Hooks struct {
 
 // Flow 管理单个正在进行的 CLI OAuth 登录，同时最多一个（零值可用，并发安全）。
 type Flow struct {
-	// starting 让 Start 一个接一个做：后到的先结束前一个再开始，免得两个登录都拿到网址、前一个没人管。
-	starting sync.Mutex
-	mu       sync.Mutex
-	cur      *loginRun
-	// last 是拿到授权网址的最近一次登录（结束后仍留着）：Cancel 等它收尾做完；
-	// 用户在登录已经自己完成后才贴回授权码时按它的结果答。
-	last *loginRun
-	// saved 是最近一次收尾记下了新号的登录。
-	saved Saved
-	// onSaved 在登录收尾记下新号后调用（见 OnSaved）。
-	onSaved func(Saved)
-	// onAborted 在登录中止、OnAbort 做完后调用（见 OnAborted）。
+	starting  sync.Mutex
+	mu        sync.Mutex
+	cur       *loginRun
+	last      *loginRun
+	saved     Saved
+	onSaved   func(Saved)
 	onAborted func()
 }
 
@@ -112,7 +106,6 @@ type Saved struct {
 	Before string `json:"-"`
 }
 
-// loginIDs 给登录编号（Start 结果里的 id）：整个进程共用一个序号、带本进程的随机段，各工具的登录、核心重启前后都不重号。
 var loginIDs bridgekit.IDSource
 
 type beforeKey struct{}
@@ -172,8 +165,8 @@ func (f *Flow) LastSaved() Saved {
 }
 
 type loginRun struct {
-	id         string // 拿到授权网址时编的号
-	before     string // 开始登录时调用方交来的登录前在用的号（WithBefore）
+	id         string
+	before     string
 	name       string
 	hooks      Hooks
 	timeouts   Timeouts
@@ -181,17 +174,17 @@ type loginRun struct {
 	stdin      io.WriteCloser
 	output     [2]io.ReadCloser
 	url        chan string
-	authURL    string // 发进 url 之前写入，读取方都在从 url 收到之后
+	authURL    string
 	urlOnce    sync.Once
 	urlSent    atomic.Bool
 	complaints chan string
 	done       chan struct{}
 	life       *time.Timer
 	abortOnce  sync.Once
-	settled    chan struct{} // 收尾做完后关闭，之后 saved、err 可读
+	settled    chan struct{}
 	saved      string
 	err        error
-	answered   atomic.Bool // 收尾的结果已答给一次贴码，之后再贴码说没有在等的登录
+	answered   atomic.Bool
 
 	mu      sync.Mutex
 	lastErr string
@@ -257,7 +250,6 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	return map[string]string{"url": u, "name": name, "id": run.id}, nil
 }
 
-// waitURL 等登录进程给出授权网址；进程没给就退出了，或等过 URLWait（这时杀掉它）时返回错误。
 func (r *loginRun) waitURL(ctx context.Context) (string, error) {
 	select {
 	case u, ok := <-r.url:
@@ -278,7 +270,6 @@ func (r *loginRun) urlResult(u string, ok bool) (string, error) {
 	return u, nil
 }
 
-// 超时和网址可同时就绪。已发出的网址优先，没有才中止并等读取协程退出。
 func (r *loginRun) urlAtDeadline() (string, error) {
 	select {
 	case u, ok := <-r.url:
@@ -371,8 +362,6 @@ func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, erro
 	return f.waitResult(ctx, run)
 }
 
-// result 等收尾做完后答它的结果（成功时是保存的账号名）；已经答过一次的说没有在等的登录。
-// ctx 先到期时不算答过，之后再贴码还能拿到。
 func (r *loginRun) result(ctx context.Context) (map[string]string, error) {
 	select {
 	case <-r.settled:
@@ -388,7 +377,6 @@ func (r *loginRun) result(ctx context.Context) (map[string]string, error) {
 	return map[string]string{"name": r.saved}, nil
 }
 
-// exitsWithin 判断登录进程是否在 d 之内退出。只看进程是否退出，不看收尾（Finish）要多久。
 func (r *loginRun) exitsWithin(d time.Duration) bool {
 	select {
 	case <-r.done:
@@ -426,7 +414,6 @@ func (f *Flow) Exclusive(fn func()) {
 	fn()
 }
 
-// takeOver 结束上一个登录并等它收尾做完，忘掉它的结果（之后贴码不再按它答）。调用方持有 starting。
 func (f *Flow) takeOver() {
 	f.Cancel()
 	f.mu.Lock()
@@ -463,8 +450,6 @@ func (f *Flow) Stop() {
 	}
 }
 
-// stop 在 run 仍是当前登录时结束它（取消、超时、转交失败）：杀掉登录进程并中止，返回是否由这次结束。
-// 登录进程已经自己退出、交给 watch 收尾的不再动；计时器由 watch 在进程退出后停掉。
 func (f *Flow) stop(run *loginRun) bool {
 	if !f.take(run) {
 		return false
@@ -474,7 +459,6 @@ func (f *Flow) stop(run *loginRun) bool {
 	return true
 }
 
-// take 在 run 仍是当前登录时把它取下，返回是否取下；watch 与 stop 谁先取下谁负责收尾或中止。
 func (f *Flow) take(run *loginRun) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()

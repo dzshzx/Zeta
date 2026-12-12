@@ -9,12 +9,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 工具描述：包里那份读得出来，解析时忽略不认识的字段和工具，缺的字段按缺省，按能力规整权限设置。 */
 class HarnessesTest {
     private fun parse(text: String): List<HarnessDesc> =
         HarnessDesc.listOf(Json.parseToJsonElement(text))
 
-    /** 包里编进来的描述（helper/harnessdef/harnesses.json）：两种工具都在，叫法、能力、表照核心给的。 */
     @Test
     fun bundledDescriptions() {
         val claude = Harnesses.desc(Harnesses.CLAUDE)
@@ -109,12 +107,10 @@ class HarnessesTest {
         assertEquals("~/.codex/AGENTS.md", codex.globalRulesFile)
         assertEquals(listOf(".agents/skills", "~/.agents/skills"), codex.readonlySkillDirs)
 
-        // 不认识的名字按默认工具
         assertEquals(Harnesses.DEFAULT, Harnesses.desc("other").name)
         assertEquals(Harnesses.DEFAULT, Harnesses.desc(null).name)
     }
 
-    /** 叫法带种类码的按界面语言出字（核心文字表），不认识的码用附带的文字。 */
     @Test
     fun labelsSaidByCode() {
         val read = Harnesses.desc(Harnesses.CLAUDE).tools.first { it.name == "Read" }
@@ -137,7 +133,6 @@ class HarnessesTest {
         assertEquals("原文", unknown.label)
     }
 
-    /** 比这一版新的核心：多出来的字段、能力、工具都忽略；比它旧的：少给的项按缺省（能力为假、表为空、叫法用工具名）。 */
     @Test
     fun ignoresUnknownFieldsAndTools() {
         val list =
@@ -175,7 +170,6 @@ class HarnessesTest {
         assertNull(HarnessDesc.of(JsonObject(emptyMap())))
     }
 
-    /** 全部放行和旧数据的 bypassPermissions 按能力规整：没有全部放行的工具一律关掉，有的把 bypassPermissions 拆成 auto 加全部放行。 */
     @Test
     fun permissionByCaps() {
         assertEquals(
@@ -207,7 +201,6 @@ class HarnessesTest {
             "bogus" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bogus", false),
         )
-        // 旧版本存下的 Codex 模式名：留在 Codex 上换成现用的，换到别的工具按它现在的风险走
         for (old in listOf("read-only", "on-request", "full-auto")) {
             assertEquals(
                 "full-auto" to false,
@@ -227,7 +220,6 @@ class HarnessesTest {
         assertFalse(Harnesses.allowAll(Harnesses.CLAUDE, true))
     }
 
-    /** 装了哪些工具定新对话默认用哪种：只有默认工具没装、装了别的时才换成装了的那种。 */
     @Test
     fun defaultForInstalled() {
         assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.AGY)))
@@ -239,7 +231,6 @@ class HarnessesTest {
         assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.CODEX, Harnesses.AGY)))
     }
 
-    /** 界面列工具照打包描述的先后，这一版认得的工具一个不少（描述里少了哪个，设备页就列不出它）。 */
     @Test
     fun displayCoversAll() {
         assertEquals(Harnesses.ALL.toSet(), Harnesses.DISPLAY.toSet())

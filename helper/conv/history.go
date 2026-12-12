@@ -98,7 +98,6 @@ type HistoryResult struct {
 	SessionExists map[string]bool
 }
 
-// historyRead 是读出来并归约好的一段历史。
 type historyRead struct {
 	res     HistoryResult
 	reducer *transcript.Reducer
@@ -106,7 +105,6 @@ type historyRead struct {
 
 var rawUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":"text"}]}}`)
 
-// readHistory 把读出的历史归并成条目（编号以 prefix 开头）。keepRunningTools：载入后还要接着跟读进程，最后那几步其实还在跑。
 func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) historyRead {
 	return readHistoryWithLedger(res, file, "", prefix, keepRunningTools, nil)
 }
@@ -138,7 +136,6 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 	return historyRead{res: res, reducer: r}
 }
 
-// resolvePeerHistoryEvent 按投递台账校验 Zeta 信封（防用户手贴伪造与跨会话冒充）并补齐发信进程退出后的跳转会话号。
 func resolvePeerHistoryEvent(ev HistoryEvent, file, sessionID string, ledger *PeerLedger) (transcript.Message, transcript.UserOptions) {
 	msg := *ev.Message
 	opts := transcript.UserOptions{
@@ -196,7 +193,6 @@ func restoreRawEnvelopeText(msg transcript.Message, raw string) transcript.Messa
 	return msg
 }
 
-// usage 是这段历史的用量。
 func (read historyRead) usage() *usage.Tracker {
 	if read.res.FullUsage != nil {
 		return read.res.FullUsage
@@ -234,7 +230,6 @@ func hasUserVisibleContent(m *transcript.Message) bool {
 	return false
 }
 
-// loadHistory 在后台读会话记录（最近的一段），读完排回对话的 goroutine 接到列表前面。
 func (c *Conversation) loadHistory(file string, needTitle bool) {
 	res, err := c.deps.Store.History(HistoryRequest{File: file, Cwd: c.cwd, NeedTitle: needTitle})
 	c.do(func() {
@@ -252,7 +247,6 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 			maps.Copy(c.answerImages, stamps)
 		}
 		c.mergeHistoryConversationLinks(read.reducer.Items, res.SessionExists)
-		// 载入期间用户已经发了新消息的话，新内容接在历史后面
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		read.reducer.KeepToolsOf(c.r)
 		c.r = read.reducer

@@ -59,7 +59,6 @@ type rpcMessage struct {
 	} `json:"error"`
 }
 
-// rpcReply 在一条消息（或一批）里找 id 的回应：找到返回 result，是错误时报错，找不到 ok 为 false。服务器发来的请求、通知不算。
 func rpcReply(data []byte, id int) (json.RawMessage, bool, error) {
 	var batch []rpcMessage
 	data = bytes.TrimSpace(data)
@@ -90,7 +89,6 @@ func rpcReply(data []byte, id int) (json.RawMessage, bool, error) {
 	return nil, false, nil
 }
 
-// listTools 分页取完 tools/list（最多 20 页、2000 个）。call 发一个请求、等它的回应。
 func listTools(call func(method string, params any) (json.RawMessage, error)) ([]McpTool, error) {
 	var tools []McpTool
 	var cursor string
@@ -176,7 +174,6 @@ func (s *Store) McpTools(ctx context.Context, scope, name, cwd string) ([]McpToo
 	return tools, nil
 }
 
-// referencedVars 是配置里 ${VAR}、${VAR:-默认值} 引用到的变量名。
 func referencedVars(cfg *object) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -237,7 +234,6 @@ func expandAll(v any, values map[string]string) any {
 // 参数是变量名。
 const envValuesScript = `printf '\n@zeta\0'; for v; do if [ -n "${!v+x}" ]; then printf '%s\0%s\0' "$v" "${!v}"; fi; done`
 
-// envValues 取登录环境里这几个变量的值（MCP 配置里写了 ${VAR} 时要用），没设的不放。
 func (s *Store) envValues(ctx context.Context, names []string) (map[string]string, error) {
 	values := map[string]string{}
 	if len(names) == 0 {
@@ -368,7 +364,6 @@ func (s *stdioSession) tools() ([]McpTool, error) {
 	return listTools(s.call)
 }
 
-// tailBuffer 只留最后 keep 个字节，免得服务器的标准错误把内存写满。
 type tailBuffer struct {
 	mu   sync.Mutex
 	keep int
@@ -391,7 +386,6 @@ func (t *tailBuffer) String() string {
 	return string(t.b)
 }
 
-// mcpHTTP 从这台电脑连 HTTP 和 SSE 的 MCP 服务器。
 type mcpHTTP struct {
 	ctx     context.Context
 	url     string
@@ -428,7 +422,6 @@ func (h *mcpHTTP) do(method, target string, body []byte, extra map[string]string
 	return nil, locales.Err("cfgMcpHTTPStatus", "status", strconv.Itoa(resp.StatusCode))
 }
 
-// networkError 换成给人看的说明，不带地址（地址里可能有密钥）。
 func networkError(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
@@ -577,7 +570,6 @@ func (r *sseReader) next() (sseEvent, bool) {
 	return sseEvent{}, false
 }
 
-// awaitSSE 读到 id 的回应为止。
 func awaitSSE(r *sseReader, id int) (json.RawMessage, error) {
 	for {
 		ev, ok := r.next()

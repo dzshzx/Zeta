@@ -55,7 +55,6 @@ internal fun removeTestDir(vararg dirs: File) {
 
 private val selfStart: Long = startTime(ProcessHandle.current().pid().toInt())!!
 
-/** 比这个测试进程晚起、还在跑、当前目录或某个环境变量的值让 [inside] 认出来的进程号。 */
 private fun processesUsing(inside: (String) -> Boolean): List<Int> =
     File("/proc")
         .list()
@@ -68,14 +67,12 @@ private fun processesUsing(inside: (String) -> Boolean): List<Int> =
                 (cwdOf(pid)?.let(inside) == true || environValues(pid).any(inside))
         }
 
-/** 进程 [pid] 的启动时刻（/proc/<pid>/stat 第 22 项，开机后的时钟滴答数）；进程没了或是僵尸时是 null。 */
 private fun startTime(pid: Int): Long? {
     val fields =
         runCatching { File("/proc/$pid/stat").readText() }
             .getOrNull()
             ?.substringAfterLast(") ")
             ?.split(' ') ?: return null
-    // fields[0] 是第 3 项（状态）
     return if (fields[0] == "Z") null else fields[19].toLong()
 }
 

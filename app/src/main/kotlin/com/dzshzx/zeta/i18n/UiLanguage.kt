@@ -71,6 +71,5 @@ object UiLanguage {
             else -> tag
         }
 
-    /** 没写文字时默认写繁体的地区。 */
     private val TRADITIONAL_REGIONS = setOf("TW", "HK", "MO")
 }

@@ -32,7 +32,6 @@ const (
 	Error
 )
 
-// levelLabels 是写进文件的轻重（不分界面语言，读取时按它认）。
 var levelLabels = []string{"信息", "警告", "出错"}
 
 // Label 是写进文件的名字；给人看的用 Name。
@@ -69,7 +68,6 @@ func (t Topic) Name() string {
 	return string(t)
 }
 
-// prefixes 是 log.Printf 的消息开头 → 类别。
 var prefixes = map[string]Topic{"zeta": App, "chat": Chat, "host": Device}
 
 // Entry 是一条记录。
@@ -106,8 +104,7 @@ type Log struct {
 
 	mu      sync.Mutex
 	entries []Entry
-	size    int64 // zeta.log 现在多大
-	// changed 在每记一条、清空以后调（不持锁），界面据此重画；入口设。
+	size    int64
 	changed func()
 }
 
@@ -207,8 +204,6 @@ func (l *Log) Clear() error {
 	return first
 }
 
-// append 把一行追加进 zeta.log，加上它会超过 MaxBytes 时先把它换名成 zeta.log.1。写不进去（盘满、没权限）时只是没记进文件，
-// 内存里照样有；日志自己出的错没地方记。持锁调用。
 func (l *Log) append(line string) {
 	if l.dir == "" {
 		return
@@ -238,7 +233,6 @@ func keepLast(list []Entry) []Entry {
 	return list
 }
 
-// clean 是记之前的规整：去掉首尾空白，打码，太长的截掉。
 func clean(message string) string {
 	s := redact.Text(strings.TrimSpace(message))
 	if r := []rune(s); len(r) > MaxMessage {
@@ -270,7 +264,7 @@ func ParseIn(data []byte, loc *time.Location) []Entry {
 	var out []Entry
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	last := -1 // 上一行是不是认出来的那条（不是时它后面的缩进行也丢掉）
+	last := -1
 	for sc.Scan() {
 		line := sc.Text()
 		if rest, ok := strings.CutPrefix(line, "    "); ok {
@@ -290,7 +284,6 @@ func ParseIn(data []byte, loc *time.Location) []Entry {
 	return out
 }
 
-// parseLine 读一条的第一行。
 func parseLine(line string, loc *time.Location) (Entry, bool) {
 	if len(line) < len(stamp)+1 {
 		return Entry{}, false

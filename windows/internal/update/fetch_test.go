@@ -16,7 +16,6 @@ import (
 	"testing/synctest"
 )
 
-// serve 起一个测试用的 HTTP 服务器，路径到内容；没有的路径回 404。
 func serve(t *testing.T, files map[string]string) *httptest.Server {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +65,6 @@ func TestManifest(t *testing.T) {
 	}
 }
 
-// 前一个地址出错（HTTP 错误、内容不对）就换下一个；都不行时每个地址各一句原因。
 func TestManifestMirrors(t *testing.T) {
 	bad := serve(t, map[string]string{"/update.json": "<html>blocked</html>", "/update.json.sig": "<html>blocked</html>"})
 	good := serve(t, signedFiles(manifestJSON(nil)))
@@ -106,7 +104,6 @@ func TestManifestUnreachable(t *testing.T) {
 	}
 }
 
-// 连上了却一直不给数据：stallLimit 到点算超时，换下一个地址。
 func TestManifestStalls(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		files := signedFiles(manifestJSON(nil))
@@ -129,7 +126,6 @@ func TestManifestStalls(t *testing.T) {
 	})
 }
 
-// roundTrip 是用函数答请求的假网络。
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -152,7 +148,6 @@ func TestDownload(t *testing.T) {
 	assertOnly(t, filepath.Dir(dest), "Zeta.msi")
 }
 
-// 大小、sha256 对不上清单时删掉，换下一个地址；都不对时不留文件。
 func TestDownloadMismatch(t *testing.T) {
 	body := "the real msi"
 	s := serve(t, map[string]string{
@@ -208,7 +203,6 @@ func TestDownloadCancel(t *testing.T) {
 	assertOnly(t, dir)
 }
 
-// assertOnly 核对 dir 里只有 names 这几个文件。
 func assertOnly(t *testing.T, dir string, names ...string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

@@ -25,11 +25,9 @@ import (
 // Claude Code 挡住换号。拿到应答后关掉标准输入，它自己退出（约 0.7 秒）并清掉登记；不退才发信号。
 
 const (
-	// usageProbeTimeout：从起进程到答出额度最多等这么久。
 	usageProbeTimeout = 20 * time.Second
-	// usageProbeExit：关掉标准输入后最多等它这么久自己退出。
-	usageProbeExit  = 3 * time.Second
-	usageProbeInput = `{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}` + "\n" +
+	usageProbeExit    = 3 * time.Second
+	usageProbeInput   = `{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}` + "\n" +
 		`{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}}` + "\n"
 )
 
@@ -88,7 +86,7 @@ func QueryUsage(ctx context.Context, home, pkg string) (json.RawMessage, error) 
 		done <- result{response, err}
 	}()
 	var r result
-	read := false // 读输出的那一头已经停了
+	read := false
 	select {
 	case r = <-done:
 		read = true
@@ -154,7 +152,6 @@ func readUsageAnswer(out io.Reader) (json.RawMessage, error) {
 
 func errNoUsageAnswer(detail string) error { return locales.Err("errNoQuotaAnswer", "detail", detail) }
 
-// lastLine 是 text 最后一行不空的，去掉首尾空白。
 func lastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])

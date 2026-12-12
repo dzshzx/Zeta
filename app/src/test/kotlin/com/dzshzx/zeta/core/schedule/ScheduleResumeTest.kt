@@ -22,7 +22,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 接着原对话的后台运行：先按会话号查原来的会话。查询没跑成（无可用中枢桥或远端无响应） 不等于会话被删了：这次记为没有运行，任务仍然接着原来的会话，不另开新对话。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -66,7 +65,6 @@ class ScheduleResumeTest {
         )
     }
 
-    /** 任务所在的设备已经不在清单里：不落到手机上跑，直接报原因。 */
     @Test
     fun unknownHostFailsInsteadOfRunningOnThePhone() {
         val runner = readyRunner()
@@ -110,7 +108,6 @@ class ScheduleResumeTest {
                 hint = "",
             )
         assertNull("查询在后台做，这一步不报原因", runner.start(records, spec, manual = true))
-        // 查询在后台线程上做，结果投回主线程
         awaitMain { records.record.lastRun != null }
         val run = records.record.lastRun!!
         assertEquals("记为没有运行：$run", RunOutcome.Failed, run.outcome)

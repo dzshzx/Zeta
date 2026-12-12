@@ -31,7 +31,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
-/** 侧栏全局手动排序（「置顶 / 对话」两组、常态长按不松手直接拖动换位与跨组拖进/拖出置顶）及长按菜单测试。 */
 class SessionPaneSortTest : ComposeUiTest() {
     private fun session(title: String, pinned: Boolean = false, sessionLink: String = "") =
         SessionSummary(
@@ -117,7 +116,6 @@ class SessionPaneSortTest : ComposeUiTest() {
     private fun top(text: String): Dp =
         compose.onNodeWithText(text).assertIsDisplayed().getUnclippedBoundsInRoot().top
 
-    /** 自上而下的顺序（标题和会话混在一起比）。 */
     private fun assertOrder(vararg texts: String) {
         val tops = texts.map(::top)
         assertEquals("自上而下应是 ${texts.toList()}，位置 $tops", tops.sorted(), tops)
@@ -217,7 +215,6 @@ class SessionPaneSortTest : ComposeUiTest() {
         val runtime = show(items) { moves += it }
         assertOrder(Strings.sidebarPinned(), "置顶一", Strings.sidebarChats(), "普通一", "普通二")
 
-        // 1. 把「普通二」拖到「置顶一」上方：跨组置顶
         val pinnedTop = compose.onNodeWithText("置顶一").getUnclippedBoundsInRoot().top
         val normalTwoTop = compose.onNodeWithText("普通二").getUnclippedBoundsInRoot().top
         val upDelta = with(compose.density) { (pinnedTop - normalTwoTop).toPx() } - 12f
@@ -232,7 +229,6 @@ class SessionPaneSortTest : ComposeUiTest() {
         assertEquals(true, moves.single().targetPinned)
         assertEquals(false, moves.single().below)
 
-        // 2. 把「置顶一」拖到「普通一」下方：跨组取消置顶
         val pinOneTop = compose.onNodeWithText("置顶一").getUnclippedBoundsInRoot().top
         val normalOneBounds = compose.onNodeWithText("普通一").getUnclippedBoundsInRoot()
         val downDelta = with(compose.density) { (normalOneBounds.bottom - pinOneTop).toPx() } + 12f
@@ -291,7 +287,6 @@ class SessionPaneSortTest : ComposeUiTest() {
         show()
         compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
         advanceUi()
-        // 主菜单：置顶、选择、结束、归档 | 更多
         assertOrder(
             Strings.sidebarPin(),
             Strings.sidebarSelect(),
@@ -300,7 +295,6 @@ class SessionPaneSortTest : ComposeUiTest() {
             Strings.componentsMore(),
         )
 
-        // 展开二级菜单「更多」：重命名、复制链接、导出、分享 | 删除
         compose.tap(Strings.componentsMore())
         assertOrder(
             Strings.sidebarRename(),
@@ -343,7 +337,6 @@ class SessionPaneSortTest : ComposeUiTest() {
             }
         }
         advanceUi()
-        // 不渲染可见状态文字，通过读屏描述保留「等待确认」，且当前会话不降级为「回答中」
         compose.onNodeWithText(Strings.sidebarStatusWaiting()).assertDoesNotExist()
         compose.onNodeWithText(Strings.sidebarStatusAnswering()).assertDoesNotExist()
         compose.onNodeWithContentDescription(Strings.sidebarStatusWaiting()).assertIsDisplayed()

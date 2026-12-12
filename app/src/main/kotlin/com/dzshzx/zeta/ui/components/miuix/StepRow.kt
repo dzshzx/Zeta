@@ -10,18 +10,10 @@ import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 
-/** 长操作里一步的状态。 */
 enum class StepState {
-    /** 还没做到：整行置灰。 */
     Pending,
-
-    /** 正在做。 */
     Running,
-
-    /** 做完了。 */
     Done,
-
-    /** 在这一步失败了。 */
     Failed,
 }
 
@@ -49,7 +41,6 @@ fun StepRow(
     )
 }
 
-/** 行尾：完成、失败、百分比或转圈；还没做到的步骤什么也不放。 */
 private fun stepEnd(state: StepState, progress: Float?): (@Composable RowScope.() -> Unit)? =
     when {
         state == StepState.Done -> ({ PreferenceValue(Strings.setupStepDone()) })

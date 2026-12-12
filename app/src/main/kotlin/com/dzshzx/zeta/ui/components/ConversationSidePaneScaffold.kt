@@ -107,7 +107,6 @@ private fun SidePaneDrawer(
 
     SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, releaseFocus)
     val revealed = drawer.revealed
-    // 先于侧栏注册：侧栏里后注册的返回处理（比如清搜索）优先；只在露出且可拖时启用，不和盖在上面的页面抢返回
     BackHandler(enabled = revealed && dragEnabled, onBack = dismiss)
 
     val backdrop = rememberPageBackdrop()
@@ -142,7 +141,6 @@ private fun SidePaneDrawer(
     }
 }
 
-/** 聊天页槽位：侧栏露出时屏蔽焦点和读屏，并盖一层点一下就收起侧栏的点击区。 */
 @Composable
 private fun ChatStage(revealed: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
@@ -161,7 +159,6 @@ private fun ChatStage(revealed: Boolean, dismiss: () -> Unit, content: @Composab
     }
 }
 
-/** [shielded] 时这一块焦点进不去、读屏整体跳过。 */
 private fun Modifier.shieldedWhen(shielded: Boolean): Modifier =
     if (shielded) {
         clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
@@ -169,7 +166,6 @@ private fun Modifier.shieldedWhen(shielded: Boolean): Modifier =
         this
     }
 
-/** 松手后的甩动：越过一半或速度够快去下一个停靠点；正常放完时把停下的停靠点交给 [report]。 */
 @Composable
 private fun rememberTrackedFling(
     drawer: PaneDrawerState,
@@ -180,10 +176,6 @@ private fun rememberTrackedFling(
     return remember(drawer, base, report) { drawer.trackFling(base, report) }
 }
 
-/**
- * 手势停下的停靠点和 [visible] 比：停在打开处而 visible 为假，调用 [onOpen]；停在收起处而 visible 为真，先收起键盘再调用 [onDismiss]。
- * 一致时什么都不做。返回的函数在组合之间不变，总是按最新的 visible 和回调判断。
- */
 @Composable
 private fun rememberReportStop(
     visible: Boolean,
@@ -207,7 +199,6 @@ private fun rememberReportStop(
     }
 }
 
-/** 清除焦点并收起软键盘。 */
 @Composable
 private fun rememberReleaseFocus(): () -> Unit {
     val focusManager = LocalFocusManager.current
@@ -220,10 +211,6 @@ private fun rememberReleaseFocus(): () -> Unit {
     }
 }
 
-/**
- * 收起操作（按返回、点聊天页遮罩）：触感反馈并收起键盘；[visible] 为真时交给调用方 [onDismiss]，侧栏随 visible
- * 变化收起；已经是假（侧栏只是被拖出来一部分）时直接归位。
- */
 @Composable
 private fun rememberDismiss(
     drawer: PaneDrawerState,
@@ -245,12 +232,6 @@ private fun rememberDismiss(
     }
 }
 
-/**
- * 抽屉跟着 [visible] 走（手势停下后反过来通知调用方的那一半在 [rememberReportStop]）：
- * - visible、侧栏宽、拖动可用性任一变化，都检查一遍，没停在 visible 对应的停靠点上就归位过去。归位本来就按 visible 走，不用上报。
- * - 侧栏一露出、或 visible 变假而侧栏还露着时，清除焦点、收起键盘。
- * - 每次拖动结束给一次触感反馈。
- */
 @Composable
 private fun SyncWithVisible(
     drawer: PaneDrawerState,
@@ -261,7 +242,6 @@ private fun SyncWithVisible(
 ) {
     val haptic = LocalHapticFeedback.current
     val currentReleaseFocus by rememberUpdatedState(releaseFocus)
-    // 拖动被禁用时手指可能还按着：归位要压过还没结束的拖动和松手后的甩动，不然会被它们打断而停在半路或错的一边
     LaunchedEffect(visible, paneWidthPx, dragEnabled) {
         drawer.settleTo(if (visible) PaneStop.Open else PaneStop.Closed, takeOver = !dragEnabled)
     }
@@ -274,13 +254,8 @@ private fun SyncWithVisible(
     }
 }
 
-/** 录制在不需要后还保留这么久，让菜单和对话框的退场动画还有背景可模糊。 */
 private const val RecordingLingerMs = 450L
 
-/**
- * 侧栏和聊天页要不要录进页面背景图：visible 为真、侧栏露出或正在拖动时录；三者都不成立后再等 450ms（乘系统动画倍率，倍率为 0 立即停）。 平时侧栏收着时不录，
- * 免得把已经有自己背景图的聊天页再全屏录一遍。
- */
 @Composable
 private fun rememberBlurRecording(drawer: PaneDrawerState, visible: Boolean): State<Boolean> {
     val wanted = rememberUpdatedState(visible)
@@ -295,7 +270,6 @@ private fun rememberBlurRecording(drawer: PaneDrawerState, visible: Boolean): St
     return recording
 }
 
-/** 录制范围。开关录制或静止冻结变化只让这一层重组，里面的两个槽位不跟着重组。 */
 @Composable
 private fun RecordedArea(
     drawer: PaneDrawerState,

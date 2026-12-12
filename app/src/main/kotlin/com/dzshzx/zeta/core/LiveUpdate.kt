@@ -41,7 +41,6 @@ enum class StepKind(private val shortText: () -> String) {
 /** 对话在回答时前台服务通知上的内容。 */
 @Immutable
 data class LiveStatus(
-    /** 点通知打开的对话。 */
     val key: String,
     val title: String,
     /** 正文：胶囊上的那句当前步骤。 */

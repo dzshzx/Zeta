@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 看大图时保存、分享的纯逻辑：按文件头认类型、起文件名，拿不到字节或认不出时不给（按钮置灰）。 */
 class ImageExportTest {
     private val now = LocalDateTime.of(2026, 11, 22, 9, 5, 7)
 
@@ -39,7 +38,6 @@ class ImageExportTest {
             "首页截图.png",
             ImageExport.fileName(FileImage("/workspace/demo/首页截图.png"), "image/png", now),
         )
-        // 扩展名跟内容走：叫 .png 其实是 JPEG 的，存成 .jpg
         assertEquals(
             "shot.jpg",
             ImageExport.fileName(FileImage("/tmp/shot.png"), "image/jpeg", now),
@@ -74,7 +72,6 @@ class ImageExportTest {
         )
     }
 
-    /** 拿不到字节（还没取到、取不到）或认不出类型时没有可存的东西：查看器的保存、分享置灰。 */
     @Test
     fun nothingToExportWithoutRecognizableBytes() {
         val ref = FileImage("/tmp/a.png")

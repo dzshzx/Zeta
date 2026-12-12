@@ -14,7 +14,6 @@ import (
 
 const swarmHighlightDuration = 2 * time.Second
 
-// swarmMessagesBody 是看板的「消息板」：顶部按成员、频道筛选，下面是可虚拟滚动的帖子，最新的在最上面。notices 为真时先写看板的告示（并排时左边已经写了）。
 func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard, notices bool) {
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
@@ -83,7 +82,6 @@ func swarmFilterChip(c *ui.Context, label string, selected bool, onClick func())
 	widget.FilterChip(c.Key("chip/"+label), label, selected).OnClick(onClick)
 }
 
-// setFilter 换成员/频道筛选，同时清掉定位提示和待滚动的目标：目标可能已不在新列表里，留着的话之后哪次推送把它带回来，列表会突然跳过去。
 func (v *swarmView) setFilter(member, channel string) {
 	v.filterMember, v.filterChannel = member, channel
 	v.locateError = ""
@@ -91,7 +89,6 @@ func (v *swarmView) setFilter(member, channel string) {
 	v.locate.Cancel()
 }
 
-// lineup 是看板的成员与分工，看板没变时不重排。
 func (v *swarmView) lineup(board chat.SwarmBoard, lang string) chat.SwarmLineup {
 	if board.Rev > 0 && v.cachedLineupRev == board.Rev && v.cachedLineupLang == lang {
 		return v.cachedLineup
@@ -218,7 +215,6 @@ func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, 
 	})
 }
 
-// swarmMessageCard 是一条帖子，一条一张卡；i 是它在帖子里的下标。
 func (a *Page) swarmMessageCard(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage, i int) {
 	k := widget.Of(c)
 	surface := widget.CardSurface(k)

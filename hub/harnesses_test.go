@@ -11,12 +11,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// newerCore 是比中枢新的核心下发的描述：默认工具没有自动压缩，多了一个中枢不认识的工具和不认识的字段，没有 agy。
 const newerCore = `{"harnesses":[
 	{"name":"claude","names":{"title":"Claude Code","glow":"x"},"caps":{"auto_title":true,"teleport":true},"later":[1]},
 	{"name":"nova","names":{"title":"Nova"},"caps":{"auto_compact":true}}]}`
 
-// reconnect 让设备的对话连接断开再连上：连上时问核心要描述、订阅额度。返回那条假连接。
 func (f *chatFixture) reconnect(answer func() (json.RawMessage, error)) *hubtest.ChatLink {
 	f.t.Helper()
 	if f.hub.Remote(f.id) == nil {
@@ -29,8 +27,6 @@ func (f *chatFixture) reconnect(answer func() (json.RawMessage, error)) *hubtest
 	return l
 }
 
-// 没连上过时是中枢编进去的那份；连上后是那台核心下发的（不认识的字段丢掉，中枢不认识的工具去掉）；
-// 没答成时留着上次的。额度每次连上都照编进去的那份订阅，不看核心下发的。
 func TestHarnessesFromCore(t *testing.T) {
 	f := newChatFixture(t)
 	if got := f.hub.Harnesses("没有这台"); !reflect.DeepEqual(got, BuiltinHarnesses()) {
@@ -40,7 +36,7 @@ func TestHarnessesFromCore(t *testing.T) {
 		t.Fatalf("中枢自带的应和核心编进去的一样：%+v", BuiltinHarnesses())
 	}
 
-	f.hub.Remote(f.id) // 连上
+	f.hub.Remote(f.id)
 	start := len(f.link().QuotaWatches())
 	l := f.reconnect(func() (json.RawMessage, error) { return json.RawMessage(newerCore), nil })
 	got := f.hub.Harnesses(f.id)
@@ -53,7 +49,6 @@ func TestHarnessesFromCore(t *testing.T) {
 	if agy := f.hub.Harness(f.id, "agy"); agy.Name != "" || agy.Caps.Sandbox {
 		t.Errorf("核心没下发的工具应是零值：%+v", agy)
 	}
-	// 照编进去的订阅：agy、claude（默认工具不写名字）、codex 各一次；nova 不认识，不订阅（交给 WithHarness 会被当成默认工具再订阅一次）
 	if watches := l.QuotaWatches()[start:]; len(watches) != 3 || watches[0].Str("harness") != "agy" || watches[1].Str("harness") != "" || watches[2].Str("harness") != "codex" {
 		t.Fatalf("额度订阅：%+v", watches)
 	}
@@ -68,7 +63,6 @@ func TestHarnessesFromCore(t *testing.T) {
 	}
 }
 
-// 起进程时自动压缩的环境变量照那台核心下发的描述：没有自动压缩的工具不带。
 func TestOptionsFollowHarnessCaps(t *testing.T) {
 	f := newChatFixture(t)
 	dev := claudecfg.DeviceSettings(f.hub.Settings().Store(), f.id)

@@ -30,14 +30,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 验证锁屏断连与三态（息屏 / 锁屏亮屏 / 解锁）行为契约：
- * - 息屏仅在存在可释放远端连接时进入 10s 短宽限期并持 12s 短锁，10s 内解锁立即取消并释放，满 10s 撤销宽限并释放；
- * - 锁屏亮屏（`isInteractive=true && isKeyguardLocked=true`）绝不覆写 `silent=false`/`away=false` 或拉活
- *   `AgentService`；
- * - 停泊对话省略 `items` 时保留本地消息并清 `busy=false`，无中枢条目的空白停泊页复位 `openPhase=Idle`；
- * - 停泊远端对话停服无锁，本机 Debian 与在途 `phone.call` 保持保活与唤醒锁。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -103,21 +95,17 @@ class ScreenOffThreeStateTest {
         val fg = Robolectric.buildActivity(Activity::class.java).create().start()
         flushMain(host)
 
-        // 进入锁屏息屏态
         locked = true
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         fg.stop()
         flushMain(host)
 
-        // 排空已发出的服务启动意图，验证后续 LockedDisplayOn 不拉活 AgentService
         while (shadowOf(app).nextStartedService != null) {}
         transport.clearCalls()
 
-        // 锁屏通知亮屏（LockedDisplayOn：isInteractive=true 但 keyguardLocked=true）
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
-        // 即使锁屏上弹起 showWhenLocked Activity，也不得覆盖 silent=false 或 away=false
         val lockActivity = Robolectric.buildActivity(Activity::class.java).create().start()
         flushMain(host)
 
@@ -135,7 +123,6 @@ class ScreenOffThreeStateTest {
         )
         assertNull("LockedDisplayOn 不得拉活 AgentService", shadowOf(app).nextStartedService)
 
-        // 真正解锁（ACTION_USER_PRESENT）：退出静默并恢复前台
         locked = false
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         flushMain(host)
@@ -170,7 +157,6 @@ class ScreenOffThreeStateTest {
         flushMain(host)
         transport.clearCalls()
 
-        // 挂入一个远端对话，满足「存在可释放远端连接」条件
         val remote =
             Conversation(
                 store = runtime.conversations,
@@ -181,7 +167,6 @@ class ScreenOffThreeStateTest {
             )
         runtime.conversations.park(remote)
 
-        // 熄屏进入 10s 宽限：持短锁并发送 grace=true；随后的 onStop 不得清除 grace
         locked = true
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
@@ -194,7 +179,6 @@ class ScreenOffThreeStateTest {
         assertEquals(true, atT0?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
         assertEquals(true, atT0?.params?.get("grace")?.jsonPrimitive?.booleanOrNull)
 
-        // 推进 10s：撤销 grace 并立刻释放短锁
         shadowOf(app.mainLooper).idleFor(Duration.ofMillis(10_000L))
         flushMain(host)
 
@@ -230,7 +214,6 @@ class ScreenOffThreeStateTest {
             ),
         )
 
-        // 在 Zeta 里按电源键：进入宽限，满 10s 断开
         locked = true
         setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
         fg.pause().stop()
@@ -242,7 +225,6 @@ class ScreenOffThreeStateTest {
         assertEquals(false, afterGrace?.params?.get("grace")?.jsonPrimitive?.booleanOrNull)
         transport.clearCalls()
 
-        // 亮屏解锁：亮屏时锁屏还在，界面先 onStart（不能报回前台），再 onResume；USER_PRESENT 不来
         setScreenInteractive(true, Intent.ACTION_SCREEN_ON)
         fg.restart()
         flushMain(host)
@@ -261,7 +243,6 @@ class ScreenOffThreeStateTest {
         assertEquals(false, afterResume?.params?.get("grace")?.jsonPrimitive?.booleanOrNull)
         assertTrue(runtime.conversations.foreground)
 
-        // 锁屏状态翻过来之前又有别的界面起停：仍算已越过锁屏，不得退回静默
         Robolectric.buildActivity(Activity::class.java).create().start().stop().destroy()
         flushMain(host)
         assertEquals(
@@ -293,7 +274,6 @@ class ScreenOffThreeStateTest {
         flushMain(host)
         transport.clearCalls()
 
-        // 无远端主机/对话时息屏：不申请短锁，直接 grace=false
         locked = true
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
@@ -304,7 +284,6 @@ class ScreenOffThreeStateTest {
             transport.lastCall("away")?.params?.get("grace")?.jsonPrimitive?.booleanOrNull,
         )
 
-        // 解锁后挂入远端对话，再次息屏并在 3s 时提前解锁
         locked = false
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
@@ -348,7 +327,6 @@ class ScreenOffThreeStateTest {
 
     @Test
     fun reducerPreservesItemsClearsBusyOnParkedAndResetsBlankToIdle() {
-        // 1. 已有消息的对话停泊：省略 items 时保留本地缓存消息，同时清除 busy=false
         val cachedItem = UserItem(id = "u-1", text = "锁屏前的消息")
         val busySnap =
             ConversationSnapshot(
@@ -387,7 +365,6 @@ class ScreenOffThreeStateTest {
         assertFalse("停泊后 busy 必须为 false，防止锁屏亮屏误拉活", afterPark.busy)
         assertFalse(afterPark.view.connected)
 
-        // 2. 仍挂着中枢 convId 的未落盘空白对话停泊：保持 Attached 由中枢 reattachParked 重开，避免重复 new RPC
         val blankSnap =
             ConversationSnapshot(
                 key = "k-blank",
@@ -420,7 +397,6 @@ class ScreenOffThreeStateTest {
                 .snapshot
         assertEquals(ConversationOpenPhase.Attached, afterBlankParkWithId.openPhase)
 
-        // 3. 无中枢 convId 的空白停泊页：复位 openPhase=Idle 且 everOpened=false 供解锁重建
         val blankParkedDetached = blankParkedWithConvId.copy(convId = "")
         val afterBlankPark =
             ConversationReducer.reduce(
@@ -436,7 +412,6 @@ class ScreenOffThreeStateTest {
     fun focusCoordinatorProtectsLocalAndPhoneCallWhileStoppingForParkedRemote() {
         val coordinator = FocusCoordinator()
 
-        // 停泊后的远端对话（busy=false, active=false）：停服、无锁
         val parkedRemote =
             coordinator.reconcile(
                 FocusSnapshot(
@@ -456,7 +431,6 @@ class ScreenOffThreeStateTest {
         assertFalse(parkedRemote.service.active)
         assertFalse(parkedRemote.service.wakeLock)
 
-        // 本机 Debian 活跃对话：保活 + 持有 WakeLock
         val localBusy =
             coordinator.reconcile(
                 FocusSnapshot(
@@ -476,7 +450,6 @@ class ScreenOffThreeStateTest {
         assertTrue(localBusy.service.active)
         assertTrue(localBusy.service.wakeLock)
 
-        // 在途 phone.call：保活 + 持有 WakeLock
         val phoneBusy =
             coordinator.reconcile(
                 FocusSnapshot(
@@ -498,10 +471,6 @@ class ScreenOffThreeStateTest {
         assertTrue(phoneBusy.service.wakeLock)
     }
 
-    /**
-     * 等广播与它引出的中枢写落地：先跑主线程（息屏、解锁广播与生命周期回调在这里处理，往控制队列排 `away`），再等控制队列与在途任务跑完， 最后再跑一次主线程收回调。顺序不能反：先
-     * flushSync 时广播还没处理、队列是空的，它立刻返回，`away` 何时发出要看控制线程何时轮到， 机器忙时断言就读到旧的调用记录。
-     */
     private fun flushMain(host: HubHost) {
         shadowOf(app.mainLooper).idle()
         host.flushSync()
@@ -543,7 +512,6 @@ class ScreenOffThreeStateTest {
         runtime.conversations.park(remote)
         transport.clearCalls()
 
-        // 1. 首次息屏进入 10s 宽限并到期释放
         locked = true
         setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
         fg.stop()
@@ -555,7 +523,6 @@ class ScreenOffThreeStateTest {
         assertEquals(1, wakeReleaseCount)
         transport.clearCalls()
 
-        // 2. 锁屏通知亮屏后再次熄屏（全程未解锁）：绝不可重进 grace=true 或再次申请唤醒锁
         setScreenInteractive(true, Intent.ACTION_SCREEN_ON)
         setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
         flushMain(host)
@@ -568,7 +535,6 @@ class ScreenOffThreeStateTest {
             },
         )
 
-        // 3. 解锁后再息屏，宽限第 6s 时锁屏闪亮再熄屏不得重置 10s 计时
         locked = false
         setScreenInteractive(true, Intent.ACTION_USER_PRESENT)
         flushMain(host)
@@ -585,7 +551,6 @@ class ScreenOffThreeStateTest {
         flushMain(host)
         assertEquals("宽限期内锁屏再熄屏不得重申短锁", 2, wakeAcquireCount)
 
-        // 再推进 4s（累计 10s）应准时到期释放，而非被延长到 16s
         shadowOf(app.mainLooper).idleFor(Duration.ofMillis(4_000L))
         flushMain(host)
         assertEquals("宽限期应按首次息屏准时到期释放", 2, wakeReleaseCount)

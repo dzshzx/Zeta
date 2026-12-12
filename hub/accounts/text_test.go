@@ -38,7 +38,6 @@ func TestTexts(t *testing.T) {
 	}
 }
 
-// 英文里重置时刻按英文写，天数分单复数。
 func TestTextsInEnglish(t *testing.T) {
 	i18n.SetLocaleFunc(func() string { return "en" })
 	defer i18n.SetLocaleFunc(nil)
@@ -105,7 +104,6 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 			t.Fatalf("claude no limit = %+v", claudeNoLimit)
 		}
 
-		// 只有余额、没有副行说明但知道已用比例时，副行单独写已用百分比（连续浮点最多 2 位小数）。
 		claudeBalanceOnly := FormatExtra(coreapi.QuotaExtra{
 			Enabled: true, BalanceMin: new(4250.0), Currency: "USD", DecimalPlaces: &dp2, Used: new(0.123456),
 		}, "max")
@@ -141,14 +139,12 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 
 func TestFormatExtraLegacyAndLargeCredits(t *testing.T) {
 	dp0 := 0
-	// 兼容远端旧版 zeta-helper 发出的 limitMinor + decimalPlaces=nil 积分格式
 	legacyAgy := FormatExtra(coreapi.QuotaExtra{
 		Enabled: true, LimitMin: new(233100.0), Currency: "credits", DecimalPlaces: nil,
 	}, "antigravity")
 	if legacyAgy.Label != "AI Credits" || legacyAgy.Value != "剩余 2,331 积分" {
 		t.Fatalf("legacy agy = %+v", legacyAgy)
 	}
-	// 超大积分值不发生 int64 溢出，负零不输出 -0
 	hugeCredits := FormatExtra(coreapi.QuotaExtra{
 		Enabled: true, BalanceMin: new(1e20), Currency: "credits", DecimalPlaces: &dp0,
 	}, "codex")

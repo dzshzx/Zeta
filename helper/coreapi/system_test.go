@@ -6,7 +6,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// system.* 的每个函数发对方法和参数，结果解得出来（null 的版本、负载是没有）。
 func TestSystemMethods(t *testing.T) {
 	busy := 37
 	runCases(t, []apiCase{

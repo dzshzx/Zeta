@@ -27,7 +27,6 @@ func TestConfigReadUsesSessionDir(t *testing.T) {
 	}
 }
 
-// 配置读不成时不知道用户设的是哪一档：先按自动审批，改好后在同一个桥接里打开会话前再读一次。
 func TestConfigReadErrorDoesNotLoosen(t *testing.T) {
 	fail := func(h *testHarness) {
 		h.srv.on("config/read", func(id, _ json.RawMessage) {
@@ -86,7 +85,6 @@ func (h *testHarness) initialize(method, threadModel string) (openParams, map[st
 	return <-ch, body
 }
 
-// sentTurn 是一次 turn/start 里的权限参数与速度档。
 type sentTurn struct {
 	ApprovalPolicy    any            `json:"approvalPolicy"`
 	ApprovalsReviewer string         `json:"approvalsReviewer"`
@@ -94,7 +92,6 @@ type sentTurn struct {
 	ServiceTier       any            `json:"serviceTier"`
 }
 
-// turns 让 turn/start 立即完成，返回一个发一条消息、取这一轮参数的函数。
 func (h *testHarness) turns() func() sentTurn {
 	ch := make(chan sentTurn, 1)
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
@@ -177,7 +174,6 @@ func TestSetModeRenamesOldAndRejectsUnknown(t *testing.T) {
 	}
 }
 
-// 续接的会话带着自己的思考强度；清空后新线程照配置，报给核心的要跟着变。
 func TestClearTakesNewThreadEffort(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Resume: "thr-old"}})
 	open := func(id, effort string) func(json.RawMessage, json.RawMessage) {
@@ -215,14 +211,13 @@ func TestExtraDirsBecomeWorkspaceRoots(t *testing.T) {
 	}
 }
 
-// 完全放行：高危命令、MCP 服务器要填的表单和提问留给用户，别的确认当场替用户同意；自动审批时落到用户这里的一律由用户答。
 func TestFullAccessAutoAccepts(t *testing.T) {
 	perms := map[string]any{"network": map[string]any{"enabled": true}}
 	for _, tc := range []struct {
 		name   string
 		method string
 		params map[string]any
-		reply  map[string]any // 空是留给用户
+		reply  map[string]any
 	}{
 		{"高危命令", "item/commandExecution/requestApproval", map[string]any{"itemId": "i", "command": "rm -rf ./x"}, nil},
 		{"改文件", "item/fileChange/requestApproval", map[string]any{"itemId": "i"}, map[string]any{"decision": "accept"}},
@@ -253,7 +248,6 @@ func TestFullAccessAutoAccepts(t *testing.T) {
 	}
 }
 
-// 清单里的内置默认是 gpt-5.4（newTestHarness），配置的默认是 gpt-5.5，续接的会话记录里是 gpt-5.3。
 func TestModelLeftToCodexUnlessSpecified(t *testing.T) {
 	config := map[string]any{"model": "gpt-5.5"}
 	for _, tc := range []struct {

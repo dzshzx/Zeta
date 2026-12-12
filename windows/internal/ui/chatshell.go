@@ -5,7 +5,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 )
 
-// chatShell 是聊天页（chatpage）要窗口外壳做的事（chatpage.Shell），都交给 App：导出的方法放在这里，App 自己的方法集不变。
 type chatShell struct{ a *App }
 
 func (s chatShell) OpenSession(x hostlink.Session) { s.a.openSession(x) }
@@ -36,7 +35,6 @@ func (s chatShell) ShowTasks(on bool) {
 
 func (s chatShell) TasksShown() bool { return s.a.page == pageTasks }
 
-// chatOpen：聊天页开着一个对话的窗格。
 func chatOpen(p *chatpage.Page) bool {
 	state, _ := p.State()
 	return state != nil

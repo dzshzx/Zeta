@@ -37,13 +37,8 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import java.io.IOException
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
-/** ZIP 读进内存再交给那台的核心；Skill 包一般很小，太大的多半选错了文件。 */
 private class PickedZip(val name: String, val bytes: ByteArray)
 
-/**
- * “Skills”：工具的 Skill 目录（工具描述的 files.skills）下每个含 SKILL.md 的文件夹是一个 Skill。能单独启停的工具（caps.skill_toggle），
- * 开关写那种工具自己的设置（核心写，文件不动）。用户安装以外的（账号同步来的、别的目录和插件里的）只列出，见 [SyncedSkillsGroup]。
- */
 @Composable
 internal fun ClaudeSkillsScreen(
     backend: String,
@@ -55,7 +50,6 @@ internal fun ClaudeSkillsScreen(
     val context = LocalContext.current
     val state = rememberConfigState<SkillList>()
     var importing by remember { mutableStateOf(false) }
-    // 正在开关或删除的那个 Skill：改动进行中（state.working）才算数
     var busy by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<Pair<PickedZip, SkillImport.Exists>?>(null) }
     var deleting by remember { mutableStateOf<SkillInfo?>(null) }
@@ -192,7 +186,6 @@ internal fun ClaudeSkillsScreen(
     }
 }
 
-/** 读出选中的 ZIP：文件名取不到时叫 skill.zip，超过 [ClaudeConfigCore.MAX_SKILL_ZIP] 或读不了时抛 [IOException]。 */
 private fun readPickedZip(context: Context, uri: Uri): PickedZip {
     val resolver = context.contentResolver
     val name =
@@ -214,18 +207,15 @@ private fun readPickedZip(context: Context, uri: Uri): PickedZip {
 private fun installedNotice(installed: SkillImport.Installed): ConfigNotice =
     ConfigNotice(
         if (installed.replaced) Strings.setupSkillsReplaced() else Strings.setupSkillsInstalled(),
-        // 没启用：settings.json 的 skillOverrides 里早就把这个名字关掉了
         if (installed.enabled) Strings.setupSkillsInstalledOn(installed.name)
         else Strings.setupSkillsInstalledOff(installed.name),
     )
 
-/** 说明对话框里的正文：没写说明时说无描述，不是 Skill 的文件夹说明原因。 */
 private fun skillDescription(skill: SkillInfo): String =
     skill.description.ifBlank {
         if (skill.valid) Strings.setupSkillsNoDescription() else Strings.setupSkillsNotSkill()
     }
 
-/** 从 ZIP 导入的入口，导入中显示转圈。 */
 @Composable
 private fun ImportGroup(importing: Boolean, enabled: Boolean, onPick: () -> Unit) {
     PreferenceGroup {
@@ -243,7 +233,6 @@ private fun ImportGroup(importing: Boolean, enabled: Boolean, onPick: () -> Unit
     }
 }
 
-/** 「用户安装」一组：~/.claude/skills 里的 Skill，可以开关、看说明、删除。 */
 @Composable
 private fun UserSkillsGroup(
     loaded: Boolean,
@@ -293,10 +282,6 @@ private fun UserSkillsGroup(
     }
 }
 
-/**
- * 用户安装以外的 Skill，只能看。工具有账号网站（[HarnessDesc.site]）时这一组是账号同步来的，说在那里管；没有时是工具也加载的别的目录
- * （[HarnessDesc.readonlySkillDirs]）和插件里的。
- */
 @Composable
 private fun SyncedSkillsGroup(
     synced: List<SyncedSkill>,
@@ -332,7 +317,6 @@ private fun SyncedSkillsGroup(
     }
 }
 
-/** 一个 Skill：点整行或开关启用/停用，“更多”里看说明、删除。照 Eta 的 SkillSwitchRow。 */
 @Composable
 private fun SkillRow(
     skill: SkillInfo,
@@ -348,7 +332,6 @@ private fun SkillRow(
         when {
             !skill.valid -> Strings.setupSkillsMissingFile()
             skill.description.isBlank() -> Strings.setupSkillsNoDescription()
-            // 说明往往是一大段，列表里只放开头
             else -> skill.description.clipLine(90)
         }
     val title =

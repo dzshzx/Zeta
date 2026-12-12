@@ -70,7 +70,6 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 		t.Fatalf("existing password should be preserved when not clearing")
 	}
 
-	// 显式清除密码。
 	cleared, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		SandboxProxy: &AgySandboxProxyPatch{ClearPassword: true},
 	})
@@ -81,7 +80,6 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 		t.Fatal("expected HasPassword=false after ClearPassword")
 	}
 
-	// 可信工作区更新后返回值必须立刻反映新列表；未传时保留原列表；传空切片时清空。
 	ws := []string{"/w/a", " /w/b ", "/w/a"}
 	withWS, err := s.UpdateAgySettings(ctx, AgySettingsPatch{TrustedWorkspaces: &ws})
 	if err != nil {
@@ -108,8 +106,6 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 	}
 }
 
-// TestAgyPluginCommands 用假的 agy 脚本核对插件的增删启停各传给 agy 什么命令行、在哪个 HOME 下跑，
-// 做完再取一次清单；agy 报错时把它的 stderr 原样带回，不再取清单；名字为空时不调 agy。
 func TestAgyPluginCommands(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls")
@@ -555,7 +551,6 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatalf("custom executor should preserve raw string with empty resolved model: %+v", got.Orchestrator)
 	}
 
-	// 单改 executorModel 不覆盖 planner；从未解析状态选 carbon 默认走 high。
 	updated, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{ExecutorModel: strPtr("gemini-4-carbon")},
 	})
@@ -569,7 +564,6 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatalf("after executorModel update: %+v", updated.Orchestrator)
 	}
 
-	// 改 plannerModel 为 carbon，沿用原兼容 effort (medium)。
 	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-4-carbon")},
 	})
@@ -580,7 +574,6 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatalf("expected compatible effort preserved: %+v", updated.Orchestrator)
 	}
 
-	// 单改 plannerEffort 为 low。
 	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerEffort: strPtr("low")},
 	})
@@ -591,14 +584,12 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatalf("after plannerEffort update: %+v", updated.Orchestrator)
 	}
 
-	// 拒绝把 Orchestrator 预设设为 plannerModel。
 	if _, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-pro-orchestrator-neon")},
 	}); err == nil {
 		t.Fatal("expected orchestrator preset to be rejected as plannerModel")
 	}
 
-	// 置空 plannerModel 删除 planner，executor 保留；再置空 executorModel 删除顶层 orchestrator 键。
 	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("")},
 	})
@@ -622,7 +613,6 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatalf("expected orchestrator key deleted when both empty, got %v", raw["orchestrator"])
 	}
 
-	// 切到不支持 high 也不支持当前 xhigh 的模型时，与 hub/claudecfg.defaultOrchestratorEffort 一致回退首个受支持档位 (low)。
 	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{
 			PlannerModel:  strPtr("gemini-4-neon"),
@@ -642,7 +632,6 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatalf("expected fallback to first supported effort when high is unsupported: %+v", updated.Orchestrator)
 	}
 
-	// 兼容旧式原始 planner/executor 字符串 patch。
 	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{Planner: strPtr("Gemini 4 Neon (High)")},
 	})

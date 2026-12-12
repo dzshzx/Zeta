@@ -112,7 +112,7 @@ type trackedTool struct {
 	rawInput        json.RawMessage
 	patch           map[string]any
 	texts           []string
-	failed          bool // 完成时报的是失败；done 之后才有意义
+	failed          bool
 	images          []toolImage
 	subagentID      string
 	subagentDesc    string
@@ -507,7 +507,6 @@ func findUUIDInAny(v any) string {
 	return ""
 }
 
-// emitFinishedToolResult 发出刚完成的调用的结果，并把结果的文字和成败记在 tr 上：之后配上图时照着再发一遍（emitToolResult）。
 func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToolUpdate) {
 	resText := toolResultText(tr, u.RawOutput)
 	tr.texts, tr.failed = []string{resText}, u.Status == "failed"
@@ -545,8 +544,6 @@ func (b *bridge) settleSubagentCall(tr *trackedTool, resText string) {
 	b.finishActiveTask(tr.subagentID, "completed", "")
 }
 
-// emitToolResult 发出已完成的调用 callID 的结果：文字、图（存到磁盘的只带位置）和结构化的改动。同一次调用可以发不止一遍，
-// 核心按调用号用后一份盖掉前一份。
 func (b *bridge) emitToolResult(callID string, tr *trackedTool) {
 	var images []any
 	for _, img := range tr.images {

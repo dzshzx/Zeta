@@ -12,7 +12,6 @@ import (
 // approvedReview 是 guardianWarning 里自动审批通过的那种：每放行一条命令来一次，Codex 终端界面也不显示。
 const approvedReview = "Automatic approval review approved ("
 
-// onNoticeNotification 把要让用户知道的通知转成对话里的一条提示。
 func (b *bridge) onNoticeNotification(method string, raw json.RawMessage) {
 	var p struct {
 		Message string `json:"message"`
@@ -67,7 +66,6 @@ func (b *bridge) onNoticeNotification(method string, raw json.RawMessage) {
 	}
 }
 
-// notice 在对话里加一条提示；同样的话一个进程只说一次。
 func (b *bridge) notice(text string) {
 	text = strings.TrimSpace(text)
 	if text == "" || b.noticed[text] {
@@ -80,7 +78,6 @@ func (b *bridge) notice(text string) {
 	b.Emit(map[string]any{"type": "system", "subtype": "notice", "content": text})
 }
 
-// retryAttempt 取「Reconnecting... 2/5」里的第几次。
 var retryAttempt = regexp.MustCompile(`(\d+)/\d+`)
 
 func (b *bridge) emitRetrying(message string) {
@@ -91,7 +88,6 @@ func (b *bridge) emitRetrying(message string) {
 	b.Emit(map[string]any{"type": "system", "subtype": "api_retry", "attempt": attempt})
 }
 
-// onReasoningPartAdded：一段思考里又起了一节。各节各有标题，不隔开会连成一行。
 func (b *bridge) onReasoningPartAdded(raw json.RawMessage) {
 	var p struct {
 		SummaryIndex int `json:"summaryIndex"`

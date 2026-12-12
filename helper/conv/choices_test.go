@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// argAfter 是参数 args 里 flag 后面的那一项；没有 flag 时为空。
 func argAfter(args []string, flag string) string {
 	if i := slices.Index(args, flag); i >= 0 && i+1 < len(args) {
 		return args[i+1]
@@ -16,8 +15,6 @@ func argAfter(args []string, flag string) string {
 	return ""
 }
 
-// 新对话里选的模型、思考强度、权限模式和预设的追加说明，核心收掉对话后由客户端在 conv.open 的 choices 里带回来：
-// 新建的对话照它们定，发第一条消息时起的进程带上。
 func TestOpenRestoresChoices(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w",
@@ -39,7 +36,6 @@ func TestOpenRestoresChoices(t *testing.T) {
 	}
 }
 
-// 选回默认（三项都写空串）：都回到没指定。
 func TestOpenRestoresDefaultChoices(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -65,7 +61,6 @@ func TestOpenRestoresDefaultChoices(t *testing.T) {
 	}
 }
 
-// 核心里还在的对话按 key 重开时：和核心里的一样就什么都不发；不一样（选的那次没送到）照客户端的，进程已经起好时当场换。
 func TestReopenAppliesOnlyChangedChoices(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "choices": map[string]any{"model": "sonnet"}})
@@ -88,7 +83,6 @@ func TestReopenAppliesOnlyChangedChoices(t *testing.T) {
 	}
 }
 
-// 有了会话号就不看 choices：接着会话时模型由会话记录或这个对话里新选的定。
 func TestChoicesIgnoredWithSession(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w",
@@ -99,8 +93,6 @@ func TestChoicesIgnoredWithSession(t *testing.T) {
 	}
 }
 
-// 交班窗口：旧核心放开全部对话（Release）以后、这条连接断开以前，客户端发来的 conv.model 还找得到对话，但它已经关了，
-// 答出错。这时选择没落到任何核心里，要靠连接断开后客户端带着 choices 重新打开补回来（TestModelChoiceSurvivesHandover）。
 func TestModelChoiceRejectedDuringHandover(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

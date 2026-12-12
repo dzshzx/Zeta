@@ -4,10 +4,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/**
- * device_state：各种开关和档位的读写。读写都走 root 命令（settings、cmd、svc、dumpsys）， 只有手电筒（[Torch]，本进程的
- * CameraManager）和热点（[HotspotHelper]，root 辅助进程）例外。 命令拼装和输出解析都在这里，是纯函数。
- */
 internal object DeviceSwitches {
     /** 能读写的项，顺序也是「全部列出」时的顺序。 */
     val TARGETS =
@@ -140,7 +136,6 @@ internal object DeviceSwitches {
         return "on (connected to \"$ssid\"" + (rssi?.let { ", $it dBm" } ?: "") + ")"
     }
 
-    /** 开关的读数：等于 [on] 是开，等于 [off] 是关，别的读不懂。 */
     private fun onOff(flag: String?, on: String, off: String): String? =
         when (flag) {
             on -> "on"
@@ -155,7 +150,6 @@ internal object DeviceSwitches {
             else -> null
         }
 
-    /** zen_mode 的值。 */
     private fun dndState(flag: String?): String? =
         when (flag) {
             "0" -> "off"
@@ -165,7 +159,6 @@ internal object DeviceSwitches {
             else -> null
         }
 
-    /** 响铃模式的值。 */
     private fun ringerState(flag: String?): String? =
         when (flag) {
             "0" -> "silent"
@@ -216,7 +209,6 @@ internal object DeviceSwitches {
         if (target in SWITCHES) {
             val on = switchValue(value) ?: throw ToolError("$target 的 value 要用 on 或 off")
             val word = if (on) "on" else "off"
-            // 手电筒、热点不走命令
             val command = SWITCH_COMMANDS[target]?.let { if (on) it.first else it.second } ?: ""
             return Plan(command, word)
         }
@@ -230,7 +222,6 @@ internal object DeviceSwitches {
         }
     }
 
-    /** 开关类各项打开、关掉时执行的命令（开, 关）。手电筒、热点不在这里。 */
     private val SWITCH_COMMANDS: Map<String, Pair<String, String>> =
         mapOf(
             "wifi" to ("cmd wifi set-wifi-enabled enabled" to "cmd wifi set-wifi-enabled disabled"),
@@ -256,7 +247,6 @@ internal object DeviceSwitches {
                     "settings put system screen_brightness_mode 0"),
         )
 
-    /** 亮度，[v] 是 0 到 100 的百分比。 */
     private fun brightnessPlan(v: String): Plan {
         val percent =
             v.removeSuffix("%").trim().toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
@@ -271,7 +261,6 @@ internal object DeviceSwitches {
         )
     }
 
-    /** 熄屏时间，[v] 是秒数或 never。 */
     private fun timeoutPlan(v: String): Plan {
         val ms =
             if (v == "never") Int.MAX_VALUE.toLong()
@@ -284,7 +273,6 @@ internal object DeviceSwitches {
         )
     }
 
-    /** 勿扰模式。 */
     private fun dndPlan(v: String): Plan {
         val (arg, word) =
             when (v) {
@@ -301,7 +289,6 @@ internal object DeviceSwitches {
         return Plan("cmd notification set_dnd $arg", word)
     }
 
-    /** 响铃模式。 */
     private fun ringerPlan(v: String): Plan {
         val mode =
             when (v) {

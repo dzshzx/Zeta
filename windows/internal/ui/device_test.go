@@ -37,7 +37,6 @@ func (f *fixture) typePath(t *testing.T, p string) {
 	f.tt.Frame()
 }
 
-// 改默认工作目录：先到设备上看进不进得去。进不去时选择器留着、列表位置红字写原因，不存；换个进得去的才存。
 func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	f := newFixture(t)
 	stubDirListings(f.devices, map[string]coreapi.Listing{
@@ -53,7 +52,6 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 
 	f.click(t, "默认工作目录")
 	f.typePath(t, "/srv/gone")
-	// 路径栏有未提交修改：「前往」出现，「使用此目录」置灰
 	f.see(t, "前往")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
 		t.Fatal("路径栏有未提交修改时「使用此目录」应置灰")
@@ -82,7 +80,6 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 		t.Fatalf("到设备上查的：%q", f.devices.Checked())
 	}
 
-	// 没改就确定：不查，直接关上
 	f.click(t, "默认工作目录")
 	f.click(t, "使用此目录")
 	if len(f.devices.Checked()) != 2 || f.app.edit.cwdPicker.IsOpen() {
@@ -90,7 +87,6 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	}
 }
 
-// 设备没连上时列表区说明原因、提供重试和提示，「使用此目录」仍可用；点了后弹窗问仍然保存或取消。
 func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	f := newFixture(t)
 	x := f.withHosts(t, "box")[0]
@@ -127,7 +123,6 @@ func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	}
 }
 
-// 核对期间关掉选择器：之后回来的结果不用，不存。
 func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	f := newFixture(t)
 	stubDirListings(f.devices, map[string]coreapi.Listing{
@@ -143,7 +138,7 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	f.click(t, "前往")
 
 	var finish func()
-	f.app.run = func(fn func()) { finish = fn } // 后台核对先攒着，取消以后再跑
+	f.app.run = func(fn func()) { finish = fn }
 	f.click(t, "使用此目录")
 	f.see(t, "正在检查「box」上的 /srv/late 是否可访问…")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
@@ -169,7 +164,6 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	f.app.open(pageDevice)
 	f.tt.Frame()
 
-	// 1. 打开改名对话框，并在提交前经 hub 更新 DefaultCwd
 	f.click(t, "自定义设备名")
 	f.app.edit.name = "新机器"
 	f.tt.Frame()

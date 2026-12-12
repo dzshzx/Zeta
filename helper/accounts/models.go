@@ -67,7 +67,6 @@ func FilterReflectedModels(models []RelayModel, secrets ...string) []RelayModel 
 	return out
 }
 
-// catalogTarget 用同一份目标设置取模型、地址和密钥，和目标编辑串行，但不持锁联网。
 func catalogTarget(home, name string) (string, string, modelAuth) {
 	unlock, err := lockRelayFiles(home)
 	if err != nil {

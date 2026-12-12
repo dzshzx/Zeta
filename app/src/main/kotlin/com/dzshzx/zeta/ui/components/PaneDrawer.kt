@@ -46,10 +46,6 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.squircle.SquircleDefaults
 
-// 聊天页侧栏的推移抽屉：侧栏贴在聊天页左边，两者由同一个横向位移 d 推着走（聊天页左缘在 d，侧栏左缘在 d − 侧栏宽）。
-// 这里放几何、停靠状态、摆放和遮罩阴影；返回键、焦点、毛玻璃这些接线在 ConversationSidePaneScaffold.kt。
-
-/** 两个停靠点：收起（d = 0）和打开（d = 侧栏宽）。 */
 internal enum class PaneStop {
     Closed,
     Open,
@@ -59,26 +55,20 @@ private const val PaneWidthFraction = 0.84f
 
 private val PaneMaxWidth = 340.dp
 
-/** 离停靠点不到这么多像素就算停在那里；也是「侧栏露出」的门槛。 */
 internal const val PaneRestTolerancePx = 0.5f
 
-/** 侧栏宽：容器宽的 84%，最多 340dp。 */
 internal fun paneWidthFor(containerWidth: Dp): Dp =
     min(containerWidth * PaneWidthFraction, PaneMaxWidth)
 
-/** 归位动画：临界阻尼（不回弹）的弹簧。时长随系统动画倍率缩放由 Compose 的帧时钟负责。 */
 internal val PaneSettleSpec: AnimationSpec<Float> =
     spring(dampingRatio = 1f, stiffness = 146f, visibilityThreshold = PaneRestTolerancePx)
 
-/** 实际用来摆放的位移：限制在 [0, widthPx]，不是有限数（停靠点还没量出来）时当作 0。 */
 internal fun paneOffset(raw: Float, widthPx: Float): Float =
     if (raw.isFinite() && widthPx.isFinite() && widthPx > 0f) raw.coerceIn(0f, widthPx) else 0f
 
-/** 打开进度 0..1；侧栏宽为 0 时为 0。 */
 internal fun paneProgress(raw: Float, widthPx: Float): Float =
     if (widthPx.isFinite() && widthPx > 0f) paneOffset(raw, widthPx) / widthPx else 0f
 
-/** 抽屉的状态：停靠拖动的位移、拖动中与否，以及由位移推出的「侧栏露出」。不保存，开合以调用方的 visible 为准。 */
 @Stable
 internal class PaneDrawerState(initiallyOpen: Boolean) {
     val anchored = AnchoredDraggableState(if (initiallyOpen) PaneStop.Open else PaneStop.Closed)
@@ -89,7 +79,6 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
     var dragging by mutableStateOf(false)
         private set
 
-    /** 侧栏有没有露出来：位移超过 0.5 像素。停靠点还没量出来时按初始停靠点算，首帧就是对的。 */
     val revealed by derivedStateOf {
         val d = anchored.offset
         if (d.isNaN()) anchored.currentValue == PaneStop.Open else d > PaneRestTolerancePx
@@ -150,7 +139,6 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
             }
         }
 
-    /** 跟踪拖动的起止；每次拖动结束（抬手或被取消）调用 [onEnd]。 */
     suspend fun trackDrags(onEnd: () -> Unit) {
         var active = 0
         interactions.interactions.collect { interaction ->
@@ -167,10 +155,6 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
     }
 }
 
-/**
- * 摆放并绘制抽屉两个槽位：侧栏固定为「侧栏宽 × 容器高」，聊天页固定铺满容器，两者由同一位移平推；聊天页先摆在下层并独立压暗，侧栏后摆在上层并随进度收右侧圆角与投影，
- * 底层仅在侧栏上下圆角外侧补齐与压暗聊天页同色的角部底板。位移与进度只在摆放与绘制阶段读，拖动和动画时不重新测量、不重组。按物理方向摆放，RTL 下也是侧栏在左。
- */
 @Composable
 internal fun PaneDrawerLayout(
     drawer: PaneDrawerState,
@@ -218,10 +202,8 @@ internal fun PaneDrawerLayout(
     }
 }
 
-/** 抽屉完全展开时侧栏右缘向内收的连续圆角半径。 */
 private val PaneSheetMaxCorner = ZetaCorner.Panel
 
-/** 抽屉完全展开时复用的右侧圆角裁切轮廓，避免静止停靠态重复分配。 */
 private val PaneSheetOpenShape: Shape =
     AbsoluteSquircleShape(
         topLeft = 0.dp,
@@ -230,7 +212,6 @@ private val PaneSheetOpenShape: Shape =
         bottomLeft = 0.dp,
     )
 
-/** 侧栏右缘向外投射阴影的渐变宽度与横向偏移（平滑衰减近似 14dp 高斯拖尾，不建离屏 BlurMaskFilter 缓存）。 */
 private val PaneShadowBlur = 14.dp
 private val PaneShadowOffsetX = 3.dp
 private const val PaneShadowReachFactor = 1.6f
@@ -255,7 +236,6 @@ private fun paneCornerShadowColors(edgeColors: IntArray): IntArray =
         edgeColors[4],
     )
 
-/** 按 0.5dp 量化缓存圆角径向渐变着色器，保证圆角外缘起点与直边同亮度且不逐帧改写着色器矩阵。 */
 private class CachedCornerShadowShader(
     private val cornerColors: IntArray,
     private val spreadPx: Float,
@@ -285,7 +265,6 @@ private class CachedCornerShadowShader(
     }
 }
 
-/** 缓存抽屉中间态右侧圆角裁切轮廓，按 0.5dp 量化避免动画中同值反复新建对象。 */
 private class CachedPaneClipShape {
     private var lastHalfDp: Int = -1
     private var cached: Shape = RectangleShape
@@ -310,10 +289,8 @@ private class CachedPaneClipShape {
     }
 }
 
-/** 聊天页与底层角部底板共用的最深压暗透明度，确保侧栏上下圆角外侧与右侧聊天页颜色一致。 */
 private fun paneScrimMaxAlpha(dark: Boolean): Float = if (dark) 0.32f else 0.18f
 
-/** 侧栏在上层时：沿侧栏右缘（含上下向内收圆角）向下方的压暗聊天页投出解析渐变柔和阴影，并在图形层把侧栏裁成右侧圆角；合上时保持直角不裁切。进度只在绘制与图形层阶段读，不触发重组。 */
 @Composable
 private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifier {
     val clipCache = remember { CachedPaneClipShape() }
@@ -342,7 +319,6 @@ private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifie
             val rightEdge = size.width
             val native = drawContext.canvas.nativeCanvas
 
-            // 右缘直边段：用画布变换复用单位线性渐变，零离屏模糊分配、零每帧 Shader 重建
             val straightTop = r
             val straightBottom = (size.height - r).coerceAtLeast(straightTop)
             edgePaint.alpha = shadowAlpha
@@ -355,7 +331,6 @@ private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifie
                 native.restoreToCount(edgeSave)
             }
 
-            // 上下两角外侧：圆心对齐 rightEdge - r，停靠点从 r/(r+spread) 起与直边同亮度平滑衰减到 0
             if (r > 0.5f) {
                 val outerRadius = r + spread
                 val cx = rightEdge - r
@@ -396,7 +371,6 @@ private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifie
         }
 }
 
-/** 抽屉打开过程中盖在底层聊天页上的纯黑压暗遮罩（单独叶节点绘制，避免每帧使聊天页内容与底色重绘）。进度只在绘制时读。 */
 private fun Modifier.paneDimScrim(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
     val maxAlpha = paneScrimMaxAlpha(dark)
     onDrawBehind {
@@ -407,7 +381,6 @@ private fun Modifier.paneDimScrim(progress: () -> Float, dark: Boolean): Modifie
     }
 }
 
-/** 抽屉容器角部底板：仅在侧栏右上/右下圆角外侧补画两小块与压暗聊天页同色的底色，避免全屏重复绘制并消除角部接缝。 */
 private fun Modifier.paneDimBackdrop(
     stageBase: Color,
     offsetPx: () -> Float,

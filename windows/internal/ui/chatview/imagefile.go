@@ -35,7 +35,6 @@ type ImageFiles interface {
 	Reveal(path string)
 }
 
-// imageRef 是给 sessionproto.ImageFileName 的图的出处：回答里写的图是主机上的路径或网址，别的没有。
 func imageRef(im items.Image) string {
 	switch im.Kind {
 	case items.File:
@@ -46,7 +45,6 @@ func imageRef(im items.Image) string {
 	return ""
 }
 
-// pngOf 是图的 PNG 数据：已经是 PNG 的原样返回，别的（JPEG、GIF 的第一帧、WebP、BMP）解码后重编。
 func pngOf(data []byte) ([]byte, error) {
 	if sessionproto.ImageMime(data) == "image/png" {
 		return data, nil
@@ -70,7 +68,6 @@ type outcome struct {
 	saved string
 }
 
-// task 是对一张图做的一件事（复制、保存、用默认应用打开）：在后台 goroutine 上做完，结果给界面线程读。
 type task struct {
 	// key 是那张图的缓存键。
 	key string
@@ -81,7 +78,6 @@ type task struct {
 	applied bool
 }
 
-// state 是做完了没有、要告诉用户的一句和保存成功时存到哪（别的时候为空）。
 func (s *task) state() (done bool, note, saved string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -107,7 +103,6 @@ func (s *task) apply(c *ui.Context, ch *Chat) bool {
 	return true
 }
 
-// imageAction 是对一张图做的一件事。
 type imageAction int
 
 const (
@@ -122,7 +117,6 @@ func (ch *Chat) export(im items.Image, mime string) (name string, fetch func() (
 	return exportName(im, mime), ch.fetcher(im)
 }
 
-// exportName 是图 im（认出的类型 mime）交出去时用的文件名，不碰聊天条目，后台也能调。
 func exportName(im items.Image, mime string) string {
 	return sessionproto.ImageFileName(imageRef(im), mime, time.Now())
 }
@@ -134,7 +128,6 @@ func (ch *Chat) start(c *ui.Context, im items.Image, key, mime string, act image
 	return runTask(c, key, act, func() (outcome, error) { return act.do(files, key, name, fetch) })
 }
 
-// startFetched 同 start，只是图 im 还没载入过（画的是它的缩略图）：先取原图、按内容认出类型，再照它起文件名做 act。
 func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imageAction) *task {
 	files, fetch := ch.Files, ch.fetcher(im)
 	return runTask(c, key, act, func() (outcome, error) {
@@ -199,7 +192,6 @@ func (act imageAction) do(files ImageFiles, key, name string, fetch func() ([]by
 	return outcome{note: locales.ChatImageCopied(), clip: clip}, nil
 }
 
-// failure 是这件事出错时的一句。
 func (act imageAction) failure(err string) string {
 	switch act {
 	case actSave:
@@ -252,7 +244,6 @@ func (ch *Chat) imageMenu(m *ui.Menu, key string, ready, busy, keys bool, act fu
 	}
 }
 
-// reportJobs 把聊天里右键菜单做完的事用上，结果弹 toast：保存成功的 toast 上能点「在文件夹中显示」。
 func (ch *Chat) reportJobs(c *ui.Context) {
 	files := ch.Files
 	kept := ch.jobs[:0]

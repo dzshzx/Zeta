@@ -22,9 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// 手机上全屏看图的导出与窗口控制：存进相册、交给系统分享面板、沉浸窗口。
-
-/** 全屏看图底栏的“保存到相册”“分享”，在界面协程里跑，结果用 Toast 提示。 */
 internal class PhoneImageExporter(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -38,7 +35,6 @@ internal class PhoneImageExporter(
     }
 }
 
-/** 存相册、分享都在这个界面的协程里跑，结果用 Toast 说。 */
 @Composable
 internal fun rememberPhoneImageExporter(): PhoneImageExporter {
     val context = LocalContext.current
@@ -46,7 +42,6 @@ internal fun rememberPhoneImageExporter(): PhoneImageExporter {
     return remember(context, scope) { PhoneImageExporter(context, scope) }
 }
 
-/** 存进相册，成没成都提示一句。 */
 private fun CoroutineScope.saveImage(context: Context, image: ImageExport) = launch {
     val saved = withContext(Dispatchers.IO) { image.saveToGallery(context) }
     context.showToast(
@@ -55,7 +50,6 @@ private fun CoroutineScope.saveImage(context: Context, image: ImageExport) = lau
     )
 }
 
-/** 写好要分享的文件，打开系统分享面板；没成提示一句。 */
 private fun CoroutineScope.shareImage(context: Context, image: ImageExport) = launch {
     val file =
         withContext(Dispatchers.IO) { runCatching { image.writeShareFile(context) }.getOrNull() }
@@ -63,7 +57,6 @@ private fun CoroutineScope.shareImage(context: Context, image: ImageExport) = la
     if (!shared) context.showToast(Strings.chatShareFailed(), long = true)
 }
 
-/** 看图窗口铺进刘海区域，系统栏图标用浅色，不压暗后面，也不放系统的窗口动画（进出由 [ImageViewer] 自己淡入淡出）。 */
 @Composable
 internal fun ImmersiveWindow() {
     val view = LocalView.current

@@ -15,43 +15,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 圆形状态记号表示的状态。每种状态固定一个形状和一种语义颜色（[tone]），在哪一页都画成一样。 除「完成」「失败」是实心圆外，其余都是一圈细环，环里各画一样东西：不靠颜色也分得开。 */
 enum class StatusMarkKind(val tone: StatusTone) {
-    /** 进行中：在跑、在回答、正在做的这一项。 */
     Running(StatusTone.Running),
-
-    /** 前台停了、后台还有任务在跑：环里两根钟针。 */
     Background(StatusTone.Running),
-
-    /** 停下等用户：等你确认、暂停等你继续。环里一个感叹号。 */
     AwaitingUser(StatusTone.AwaitingUser),
-
-    /** 用户接管：用户正在亲手操作。环中间一个实心点（触点）。 */
     UserControl(StatusTone.UserControl),
-
-    /** 完成、有新结果：实心圆加对勾。 */
     Done(StatusTone.Success),
-
-    /** 失败：实心圆加叉。 */
     Failed(StatusTone.Error),
-
-    /** 没做完就停了：环里一个方块。 */
     Stopped(StatusTone.Neutral),
-
-    /** 没在做事：空闲、等待分配、还没开始。只有一圈环。 */
     Idle(StatusTone.Neutral),
 }
 
-/** 状态记号的大小档。调用处只选档，不给数字。 */
 enum class StatusMarkSize(val diameter: Dp) {
-    /** 跟一两个字的状态词或名字并排，以及悬浮层这类紧凑处。 */
     Compact(12.dp),
-
-    /** 列表行的行首，跟一行正文并排。 */
     Regular(16.dp),
 }
 
-/** 笔画按 12 格的设计稿画，各档按直径等比放大，笔画粗细和图形比例在各档都一样。 */
 private const val GRID = 12f
 private const val STROKE = 1.4f
 
@@ -64,11 +43,9 @@ fun StatusMark(
     tint: Color = statusColor(kind.tone),
 ) {
     val color = tint
-    // 换了颜色的实心圆在深色下可能是浅底，里面的笔画跟着页面底色走才看得清
     val glyph =
         if (tint == statusColor(kind.tone)) MiuixTheme.colorScheme.onPrimary
         else MiuixTheme.colorScheme.surface
-    // 转动的角度只在图形层变换阶段读：每走一步只改旋转矩阵，不重画画布、不污染父层
     val clock =
         if (kind == StatusMarkKind.Running) rememberIndicatorClock(IndicatorPace.Fast) else null
     val spinModifier =
@@ -111,7 +88,6 @@ fun StatusMark(
     }
 }
 
-/** 在一个记号的画布上按 12 格的坐标（原点在圆心）画环和笔画。 */
 private class MarkScope(private val draw: DrawScope, private val color: Color) {
     val unit = draw.size.minDimension / GRID
     private val stroke = STROKE * unit
@@ -128,7 +104,6 @@ private class MarkScope(private val draw: DrawScope, private val color: Color) {
             StrokeCap.Round,
         )
 
-    /** 圆心处边长 2×[half] 的实心方块。 */
     fun square(half: Float) =
         draw.drawRect(
             color,
@@ -136,11 +111,6 @@ private class MarkScope(private val draw: DrawScope, private val color: Color) {
             Size(2 * half * unit, 2 * half * unit),
         )
 
-    /**
-     * 进行中：整圈里一个绕着圈转的小点，800 毫秒一圈。形状、比例和转速照 Miuix 的 InfiniteProgressIndicator（点的半径等于线宽，
-     * 绕行半径是环的半径减两个点的半径），和全应用的转圈是同一个样子。不直接用它：它靠 `rememberInfiniteTransition` 每帧重画，
-     * 这个记号在会话列表和悬浮胶囊上一挂就是整轮回答，走 [rememberIndicatorClock] 的低频时钟。
-     */
     fun running() {
         ring()
         val dot = stroke

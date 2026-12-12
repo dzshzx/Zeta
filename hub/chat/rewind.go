@@ -7,11 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
-// 编辑、重新生成、删除一轮、还原代码和分支（docs/core.md「对话」的 conv.rewrite、conv.drop、conv.code_changes、
-// conv.restore_code、conv.fork）。剪会话、还原文件都由核心请 Claude Code 做，结果经推送回来：列表变了，
-// 没做成时列表里多一条出错提示、新消息放回 recalled。
-// 这里只发请求；各轮能做什么由核心算好，放在用户条目上（items.Item 的 Rewindable、Forkable、RoundLast）。
-
 // Rewrite 编辑：剪掉 target（那条用户消息的条目 id）和之后的内容，再发 m。
 func (c *Conversation) Rewrite(ctx context.Context, target string, m coreapi.Outgoing) error {
 	return c.do(func(v coreapi.Conv) error { return v.Rewrite(ctx, target, m) })
@@ -71,18 +66,15 @@ func (c *Conversation) ForkWith(ctx context.Context, spec ForkSpec) (*Conversati
 	cl.seq++
 	fork := newConversation(cl, "w"+strconv.Itoa(cl.seq), openSpec)
 	fork.forked = true
-	// 先登记再发：核心在应答之前就推来新对话的整份状态
 	cl.convs[fork.name] = fork
 	cl.mu.Unlock()
 	if spec.BeforeFork != nil {
 		spec.BeforeFork(fork)
 	}
-	// 不带 options：核心沿用这个客户端给原对话的，和 spec.Options 一样
 	if err := c.do(func(v coreapi.Conv) error { return v.Fork(ctx, coreapi.ForkSpec{As: fork.name, Last: spec.Last}) }); err != nil {
 		cl.forget(fork)
 		return nil, err
 	}
-	// 新建的对话 drops 从零起，分支途中连接断过时留给 Reconnected 按 key 重新打开
 	fork.markOpened(0, 0)
 	cl.notify()
 	return fork, nil

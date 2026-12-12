@@ -7,12 +7,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 卡片照 conv.state 的 occupant 说话，不自己去查；点「接管」才发 sessions.handoff。
 func TestHandoffCardReplacesTheComposer(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
 	f.tt.Frame()
-	session := f.hub.Conv(f.hub.ForegroundID()).Conv.Session() // 录的对话报的会话号
+	session := f.hub.Conv(f.hub.ForegroundID()).Conv.Session()
 	f.push(`"blocked":true,"occupant":null`)
 	f.tt.Frame()
 	f.see(t, "对话正在别处运行", "正在查询运行状态。")
@@ -30,7 +29,6 @@ func TestHandoffCardReplacesTheComposer(t *testing.T) {
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.handoff {"session":"`+session+`"}`) {
 		t.Errorf("发出 %q", got)
 	}
-	// 核心解开 blocked：卡片收起
 	f.push(`"blocked":false,"occupant":null`)
 	f.tt.Frame()
 	f.notSee(t, "对话正在别处运行")
@@ -39,7 +37,6 @@ func TestHandoffCardReplacesTheComposer(t *testing.T) {
 	}
 }
 
-// 那边发了中断还不退：卡片上说原因。
 func TestHandoffStuck(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")

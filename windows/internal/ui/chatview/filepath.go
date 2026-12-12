@@ -89,8 +89,6 @@ func copyableLink(raw string) (string, bool) {
 	return "", false
 }
 
-// filePathBar 是一行紧凑的文件路径条：可选的前置说明（新文件、已重写等）、单行等宽完整路径与右侧复制按钮。
-// 返回行元素供调用方按需附加内边距（如灰底改动卡片内）。
 func filePathBar(c *ui.Context, path, label string) ui.Element {
 	if path == "" && label == "" {
 		return ui.Element{}

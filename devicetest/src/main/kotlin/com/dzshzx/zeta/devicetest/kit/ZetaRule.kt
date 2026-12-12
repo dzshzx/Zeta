@@ -46,7 +46,7 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
         val cold =
             description.getAnnotation(ColdStart::class.java)
                 ?: description.testClass?.getAnnotation(ColdStart::class.java)
-        if (!started) Clean.reset(ui = false) // 上一次运行半路没了留下的
+        if (!started) Clean.reset(ui = false)
         if (!started) Device.sh("$ANIMATIONS; $NO_HEADS_UP")
         HubPrefs.baseline("backend" to "local")
         when {
@@ -71,7 +71,6 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
             Zeta.forceStop()
             return
         }
-        // 收尾本身失败（比如开不了新对话）也和收不干净一样：留现场、结束测试版，下一个测试冷启动，不把半截状态留给它
         val left =
             try {
                 Clean.leftovers(chat = Clean.reset())
@@ -121,10 +120,8 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
          */
         private const val NO_HEADS_UP = "settings put global heads_up_notifications_enabled 0"
 
-        /** 这个测试开始的记号（设备上的文件）。 */
         const val MARK = "/data/local/tmp/zeta-devicetest.mark"
 
-        /** 这个测试进程里已经有测试开跑过（第一个测试前冷启动一次）。 */
         @Volatile private var started = false
     }
 }

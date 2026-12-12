@@ -69,7 +69,6 @@ private constructor(
     override var alive = true
         private set
 
-    /** 辅助进程意外退出（或被用户在别处关掉）时调用；[release] 引起的不算。 */
     @Volatile override var onGone: (() -> Unit)? = null
 
     private val lock = Any()
@@ -82,15 +81,12 @@ private constructor(
     /** 在休眠：屏上的应用停着，[frames] 里是休眠前那一帧的缩小版。 */
     override val asleep: StateFlow<Boolean> = _asleep
 
-    /** 休眠前最后一帧的缩小版，给界面画；醒来出新帧后丢掉。 */
     private var snapshot: Frame? = null
 
-    /** 发给辅助进程的命令一条一条来；回话从读它输出的线程送到 [replies]。 */
     private val commandLock = Any()
     private val replies = LinkedBlockingQueue<String>()
     @Volatile private var frameWaiter: CountDownLatch? = null
 
-    /** 要它醒着的观看者（全屏查看）。有它们在时休眠推迟到它们都走了再做。 */
     private val awakeWatchers = AtomicInteger()
     private var sleepWhenUnwatched = false
 
@@ -124,7 +120,6 @@ private constructor(
         schedulePublish()
     }
 
-    /** 有人在看就按最短的间隔推一帧；间隔没到先记下，到点补上，免得画面停下来时预览停在旧帧。 */
     private fun schedulePublish() {
         val interval = watchers.values.minOrNull() ?: return
         val wait = lastPublished + interval - SystemClock.uptimeMillis()
@@ -145,7 +140,6 @@ private constructor(
             synchronized(lock) {
                 val image = latest
                 if (image == null) {
-                    // 休眠时没有帧，给休眠前那一帧
                     snapshot?.let { _frames.value = it }
                     return
                 }
@@ -174,13 +168,11 @@ private constructor(
         return { unwatch(key, keepAwake) }
     }
 
-    /** 第一个要它醒着的查看者来了：在休眠就唤醒，记下等没人看了再睡回去。 */
     private fun wakeForWatchers() = offMain {
         if (awakeWatchers.get() > 0 && _asleep.value && wakeLocked(waitFrame = false))
             sleepWhenUnwatched = true
     }
 
-    /** 取消 [watch] 的登记：要它醒着的都走了就睡回去（之前推迟了的话），谁都不看了就丢掉帧和那几张 Bitmap。 */
     private fun unwatch(key: Any, keepAwake: Boolean) {
         if (watchers.remove(key) != null && keepAwake && awakeWatchers.decrementAndGet() == 0)
             offMain {
@@ -195,7 +187,6 @@ private constructor(
             }
     }
 
-    /** 在别的线程上排队执行一条命令（界面线程不能等辅助进程回话）。 */
     private fun offMain(block: () -> Unit) {
         thread(name = "zeta-background-power", isDaemon = true) {
             synchronized(commandLock) { block() }
@@ -215,13 +206,11 @@ private constructor(
     private fun sleepLocked() {
         sleepWhenUnwatched = false
         if (!alive || _asleep.value) return
-        // 先留一份缩小的画面：睡下后就没有帧了
         val small = synchronized(lock) { latest?.let { shrink(it) } }
         if (command("sleep") != VdHelper.ASLEEP) return
         _asleep.value = true
         synchronized(lock) {
             snapshot = small?.let { Frame(it, it.width, it.height, ++sequence) }
-            // 整张的帧和那几张 Bitmap 都不留
             latest?.close()
             latest = null
             pool.fill(null)
@@ -256,7 +245,6 @@ private constructor(
         }
     }
 
-    /** 给辅助进程发一条命令，等它回话。返回回话；没回、或者进程已经没了返回 null。在 [commandLock] 里调用。 */
     private fun command(name: String): String? {
         if (!alive) return null
         replies.clear()
@@ -269,13 +257,11 @@ private constructor(
     }
 
     private fun onReply(line: String) {
-        // 辅助进程报的错只有这里看得到，记进 logcat 方便查
         if (line.startsWith(VdHelper.ERROR)) Log.w(TAG, "display $displayId: $line")
         if (line == VdHelper.ASLEEP || line == VdHelper.AWAKE || line.startsWith(VdHelper.ERROR))
             replies.offer(line)
     }
 
-    /** 休眠时留给界面的那一帧：缩到长边 [SNAPSHOT_EDGE]，缩略图和刚打开查看时够用了。 */
     private fun shrink(image: Image): Bitmap? {
         val raw = copy(image, null) ?: return null
         val visible = minOf(width, raw.width)
@@ -336,7 +322,6 @@ private constructor(
             alive = false
         }
         onGone = null
-        // 正在等回话、等新帧的不用再等了
         replies.offer(VdHelper.ERROR + "released")
         frameWaiter?.countDown()
         runCatching {
@@ -407,7 +392,6 @@ private constructor(
         private const val HELPER = "com.dzshzx.zeta.phone.VdHelper"
         private const val TAG = "ZetaBackground"
 
-        /** 唤醒最多等这么久（实测几十毫秒出第一帧）。 */
         private const val WAKE_TIMEOUT_MS = 1500L
 
         /** 等辅助进程报屏号最多这么久，等不到就当建屏失败。debug 包约 92MB 且无 oat，高负载下冷起 app_process 到进 main 可达数秒。 */
@@ -442,7 +426,6 @@ private constructor(
                         started.inputStream.bufferedReader().forEachLine(monitor::onLine)
                     } catch (_: Throwable) {}
                     monitor.ready.countDown()
-                    // 读到头说明辅助进程退出了
                     monitor.screen.get()?.onHelperExit()
                 }
                 monitor.ready.await(READY_TIMEOUT_SEC, TimeUnit.SECONDS)
@@ -451,7 +434,6 @@ private constructor(
                 val id = monitor.displayId
                 if (id == null || id <= 0 || !started.isAlive) {
                     val detail = monitor.errorDetail(suMs, totalMs, stageSummary)
-                    // 偶发等不到屏号时，起 su 的耗时、已到达阶段和辅助进程是否还活着用来分辨是起得慢还是卡住
                     Log.w(
                         TAG,
                         "helper not ready: su ${suMs}ms, total ${totalMs}ms, alive ${started.isAlive}, display $id, stages=$stageSummary",

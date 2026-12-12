@@ -273,7 +273,6 @@ private fun AgyPolicyGroup(
     val lang = UiLanguage.current
     val reviewPolicies =
         remember(desc, lang) { desc.artifactReviewPolicies.map { it.value to it.label } }
-    // 工具放行（toolPermission）在设备页「新对话默认」的「默认工具放行」里改，这里不重复
     PreferenceGroup(title = Strings.setupAgyPolicyGroup()) {
         item {
             SwitchPreference(

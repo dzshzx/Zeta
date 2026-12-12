@@ -20,7 +20,6 @@ func decodeJSON(data []byte) (any, error) {
 	return v, nil
 }
 
-// decodeObject 解析一行 JSON 并要求顶层是对象。
 func decodeObject(data []byte) (map[string]any, error) {
 	v, err := decodeJSON(data)
 	if err != nil {
@@ -33,7 +32,6 @@ func decodeObject(data []byte) (map[string]any, error) {
 	return m, nil
 }
 
-// jsonKind 是 JSON 值的类型名，写进行错误。
 func jsonKind(v any) string {
 	switch v.(type) {
 	case nil:
@@ -52,12 +50,10 @@ func jsonKind(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
-// wrongType 是字段 key 的值 v 不是期望类型 want 时的行错误。
 func wrongType(key, want string, v any) error {
 	return lineErr("字段 %s 应为%s，实际是%s", key, want, jsonKind(v))
 }
 
-// truthy 判断字段算不算有值：null、false、0、空串、空数组、空对象都算没有，按缺省处理。
 func truthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -79,7 +75,6 @@ func truthy(v any) bool {
 	return true
 }
 
-// objOrEmpty 取对象字段：没有值（见 truthy）时为空对象，有值却不是对象时报行错误。
 func objOrEmpty(m map[string]any, key string) (map[string]any, error) {
 	v := m[key]
 	if !truthy(v) {
@@ -92,7 +87,6 @@ func objOrEmpty(m map[string]any, key string) (map[string]any, error) {
 	return o, nil
 }
 
-// strField 取可缺的字符串字段：缺失或 null 为 nil，其他类型报行错误。
 func strField(m map[string]any, key string) (*string, error) {
 	v, ok := m[key]
 	if !ok || v == nil {
@@ -105,13 +99,11 @@ func strField(m map[string]any, key string) (*string, error) {
 	return &s, nil
 }
 
-// strOr 取字符串字段，缺失或不是字符串时为空串。
 func strOr(m map[string]any, key string) string {
 	s, _ := m[key].(string)
 	return s
 }
 
-// requireStr 取必填的字符串字段。
 func requireStr(m map[string]any, key string) (string, error) {
 	v, ok := m[key]
 	if !ok {
@@ -142,7 +134,6 @@ func number(v any) (float64, bool) {
 	return 0, false
 }
 
-// numOrZero 取计数字段：没有值（见 truthy）记 0，有值却取不出数时报行错误。
 func numOrZero(m map[string]any, key string) (float64, error) {
 	v := m[key]
 	if !truthy(v) {
@@ -155,7 +146,6 @@ func numOrZero(m map[string]any, key string) (float64, error) {
 	return n, nil
 }
 
-// numField 取可缺的数字字段：缺失或 null 时 present 为假。
 func numField(m map[string]any, key string) (n float64, present bool, err error) {
 	v, ok := m[key]
 	if !ok || v == nil {
@@ -168,7 +158,6 @@ func numField(m map[string]any, key string) (n float64, present bool, err error)
 	return n, true, nil
 }
 
-// requireNum 取必填的数字字段；值是数字字符串时也接受。
 func requireNum(m map[string]any, key string) (float64, error) {
 	v, ok := m[key]
 	if !ok {
@@ -188,7 +177,6 @@ func requireNum(m map[string]any, key string) (float64, error) {
 	return n, nil
 }
 
-// jsonText 是 JSON 值的文本：字符串原样，其他值取紧凑 JSON 写法（数字保留原文，null 写作 null）。
 func jsonText(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -240,7 +228,6 @@ func (m *orderedObject) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// marshalNoEscape 编码一个值，不转义 <、>、&（与整份输出的 marshalIndent 一致）。
 func marshalNoEscape(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

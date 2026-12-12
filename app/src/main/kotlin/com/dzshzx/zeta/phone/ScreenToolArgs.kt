@@ -44,7 +44,6 @@ internal sealed interface ControlTarget {
     }
 }
 
-/** wait 要等什么。 */
 internal sealed interface WaitRequest {
     /** 干等 [ms] 毫秒。 */
     data class Time(val ms: Long) : WaitRequest

@@ -182,7 +182,6 @@ func (st *Store) agyModelCatalog(ctx context.Context) ModelCatalog {
 			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
 		}
 	}
-	// 设置未指定时，沿用新会话探测到的活动模型。
 	model := cat.DefaultModel
 	var efforts map[string]string
 	if s, err := st.readSettings(); err == nil {

@@ -26,7 +26,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 代码块：内嵌块外框里一条标题栏（语言、折行开关、复制）和正文。折行状态统一跟随全局设置 [LocalWrapLines]，点击开关即更新全局设置并同步全部代码与文本框。 */
 @Composable
 internal fun CodeBlockView(block: MarkdownCodeBlock, scope: MarkdownScope, modifier: Modifier) {
     val style = scope.style

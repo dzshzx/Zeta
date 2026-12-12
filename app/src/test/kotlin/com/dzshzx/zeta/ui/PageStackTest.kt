@@ -64,7 +64,6 @@ class PageStackTest {
 
     @Test
     fun laterPageIsOnTopAndBackClosesItFirst() {
-        // 审查时的问题：后台任务页画在安装页上面，返回键却先关安装页
         val stack = PageStack()
         stack.open(AppPage.Install)
         stack.open(tasks)
@@ -141,7 +140,6 @@ class PageStackTest {
 
     @Test
     fun pagesBelowTheTopDoNotTakeTheBackKey() {
-        // 设置页开着子页时又开了 Linux 环境页：返回键关 Linux 环境页，不去关压在下面的子页
         val stack = PageStack()
         val handled = mutableListOf<AppPage>()
         compose.setContent {
@@ -198,7 +196,6 @@ class PageStackTest {
                         savedText = remembered
                         Box(
                             Modifier.fillMaxSize().pageBlurSource(layer).drawBehind {
-                                // 绘制阶段同读 counter，验证 skipDrawWhenOccluded 可彻底截断重绘与重录
                                 counter
                                 underlyingDraws++
                             },
@@ -244,7 +241,6 @@ class PageStackTest {
         assertTrue(backdrop!!.recordCount > recordsAtSettle)
     }
 
-    /** 和 MainActivity 一样：先注册关最上面一页的返回键，再画页面。 */
     @Composable
     private fun Host(stack: PageStack, page: @Composable (AppPage) -> Unit) {
         BackHandler(enabled = stack.any) { stack.pop() }

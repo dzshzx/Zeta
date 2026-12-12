@@ -50,7 +50,6 @@ func TestBackgroundRunCommandLifecycleAndManageTaskKill(t *testing.T) {
 		t.Fatalf("expected local_bash background_tasks_changed & task_started, got changed=%v started=%v lines=%v", sawChanged, sawStarted, lines)
 	}
 
-	// manage_task(kill) 结束后应发出 task_notification(stopped) 并清空后台清单
 	b.onToolUpdate(json.RawMessage(`{"toolCallId":"kill-1","name":"manage_task","status":"completed","rawInput":{"Action":"kill","TaskId":"11111111-2222-3333-4444-555555555555/task-9"},"rawOutput":{"output":"Killed"}}`))
 	lines = decodeLines(t, &out)
 	var sawNotif, sawEmpty bool
@@ -142,13 +141,10 @@ func TestBgCommandParsingAndTranscriptEdgeCases(t *testing.T) {
 			`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:00Z\nTool is running as a background task with task id: ` + t1 + `"}`,
 			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:01Z\nTool is running as a background task with task id: ` + t2 + `"}`,
 			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:02Z\nTool is running as a background task with task id: ` + t3 + `"}`,
-			// 子代理回复正文里引用 finished with result 不应误标 t4 结束
 			`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] timestamp=2026-12-09T10:00:03Z sender=sub-1 content=Quoted: Task id \"` + t4 + `\" finished with result:\nCommand exited with code 1."}`,
 			// 单条 SYSTEM_MESSAGE 里包含两条系统完成通知，应分别按各自退出码判定
 			`{"step_index":5,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] timestamp=2026-12-09T10:00:04Z sender=` + t1 + ` content=Task id \"` + t1 + `\" finished with result:\nCommand exited with code 1.\n[Message] timestamp=2026-12-09T10:00:05Z sender=` + t2 + ` content=Task id \"` + t2 + `\" finished with result:\nCommand exited with code 0."}`,
-			// 全停通知仅把仍未结束的 t3 标为 stopped，不覆盖 t1/t2
 			`{"step_index":6,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Notice] All your subagents and background tasks have been stopped"}`,
-			// t1 若被复用重新启动，应清掉旧终态
 			`{"step_index":7,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:10Z\nTool is running as a background task with task id: ` + t1 + `"}`,
 		}
 		if err := os.WriteFile(tp, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
@@ -208,7 +204,6 @@ func TestManageTaskStatusInferSubagentIsolationAndClear(t *testing.T) {
 }
 
 func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
-	// 无 agyDir 且轮次出错时 local_bash 应按 failed 收口，不永久悬挂
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
 	bashID := "11111111-2222-3333-4444-555555555555/task-5"
@@ -220,7 +215,6 @@ func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
 		t.Fatalf("local_bash should finish when agyDir is empty and turn failed")
 	}
 
-	// BgCommandLogPath 拒路径穿越，ReadBgCommandLogTail 截断时对齐 UTF-8 边界
 	agyDir := t.TempDir()
 	if _, ok := agystore.BgCommandLogPath(agyDir, "11111111-2222-3333-4444-555555555555/../secret"); ok {
 		t.Fatal("path traversal task id should be rejected")
@@ -240,7 +234,6 @@ func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
 		t.Fatalf("ReadBgCommandLogTail = (%q, %d, %v, %v)", text, total, truncated, err)
 	}
 
-	// controlGetTaskOutput 对 local_bash 日志、活跃但尚未落盘及未知任务分别给出正确应答
 	out.Reset()
 	b.agyDir = agyDir
 	b.controlGetTaskOutput("req-log", bashID)

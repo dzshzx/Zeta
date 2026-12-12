@@ -12,7 +12,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 剪贴板内容都是编造的。 */
 class ClipboardHistoryTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val now = ZonedDateTime.of(2026, 11, 19, 23, 0, 0, 0, zone).toInstant().toEpochMilli()
@@ -29,7 +28,6 @@ class ClipboardHistoryTest {
             zone,
         )
 
-    /** 系统键盘存的样子：ClipboardContentModel 的 JSON 数组，content 本身又是一段 JSON 字符串。 */
     private fun miuiList(): String = buildJsonArray {
         addJsonObject {
             put("time", ms("2026-11-19T22:52"))
@@ -85,7 +83,6 @@ class ClipboardHistoryTest {
             if (wrap)
                 Base64.getMimeEncoder().encodeToString(list.toByteArray()).replace("\r\n", "&#10;")
             else Base64.getEncoder().encodeToString(list.toByteArray())
-        // _temp 那一项是别的设备暂存的，不读；放在前面看会不会认错
         return "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" +
             "    <string name=\"clipboard_cipher_list_temp\">${Base64.getEncoder().encodeToString("[]".toByteArray())}</string>\n" +
             "    <string name=\"clipboard_cipher_list\">$encoded</string>\n</map>\n"
@@ -103,9 +100,7 @@ class ClipboardHistoryTest {
             ),
             entries,
         )
-        // 换行的 base64（换行写成字符实体）也认
         assertEquals(entries, ClipboardHistory.parseMiui(prefs(miuiList(), wrap = true)))
-        // 没有这一项、或是空的
         assertEquals(emptyList<ClipEntry>(), ClipboardHistory.parseMiui("<map />"))
         assertEquals(
             emptyList<ClipEntry>(),
@@ -183,7 +178,6 @@ class ClipboardHistoryTest {
         assertTrue(lines[0], lines[0].endsWith("；还有更多，用 offset=2 继续"))
         assertEquals("#${ms("2026-11-19T22:52")} 2026-11-19 22:52: 取件码 8-2-1234", lines[1])
         assertEquals("#${ms("2026-11-19T20:00")} 2026-11-19 20:00 [文件或图片]: 报价单.pdf", lines[2])
-        // 有一处没读到时照实说，不当成空
         assertEquals("（微信输入法的剪贴板没读到：不存在）", lines[3])
 
         val second =

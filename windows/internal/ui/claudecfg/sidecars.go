@@ -68,7 +68,6 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 	})
 }
 
-// toggleSidecar 启停一个 Sidecar，页面换成核心回的整份清单；清单以最后发起的读或改为准。
 func (p *Page) toggleSidecar(id string, enabled bool) {
 	p.sidecars.working = true
 	inView, reportErr := p.sidecars.load.replace(p)

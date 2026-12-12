@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 几 MB 的图在另一条连接上取：它没传完时，对话的推送照样送到。
 func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 	f := newChatFixture(t)
 	convID := f.hub.OpenSession(hostlink.Session{Backend: f.id, ID: "s1"})
@@ -62,7 +61,6 @@ func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 	}
 }
 
-// 取大块数据的连接第一次要用时才连，闲一会儿关掉，再要用时重新连；导出也走它。
 func TestBulkLinkOpensLazilyAndClosesWhenIdle(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.bulkIdle = 20 * time.Millisecond
@@ -90,7 +88,6 @@ func TestBulkLinkOpensLazilyAndClosesWhenIdle(t *testing.T) {
 	}
 }
 
-// 批量操作每台设备最多 4 个同时发，几台之间互不等。
 func TestBatchesRunFourAtATimePerHost(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
@@ -118,7 +115,7 @@ func TestBatchesRunFourAtATimePerHost(t *testing.T) {
 		return json.RawMessage(`{}`), nil
 	})
 	done := make(chan struct{})
-	go func() { // 测试里后台的事就地做：SetArchived 等到都答完才返回
+	go func() {
 		defer close(done)
 		h.SetArchived(list, true, func(err error) { t.Error(err) })
 	}()
@@ -147,8 +144,6 @@ func TestBatchesRunFourAtATimePerHost(t *testing.T) {
 	}
 }
 
-// 几台设备的一起导出：每台一个请求、带它的几个；各台答来的 parts 照选中的先后排好再合成（先答完的不排到前面，
-// 也不按设备分堆）。
 func TestExportKeepsTheOrder(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
@@ -161,7 +156,7 @@ func TestExportKeepsTheOrder(t *testing.T) {
 			defer close(answered)
 			return hubtest.ExportReply(l, c)
 		}
-		select { // 等 a 答完再答
+		select {
 		case <-answered:
 		case <-time.After(5 * time.Second):
 		}
@@ -181,7 +176,6 @@ func TestExportKeepsTheOrder(t *testing.T) {
 	}
 }
 
-// background 带时限时 ctx 到点取消，为 0 时不设时限；做完的交回主线程。
 func TestBackgroundTimeout(t *testing.T) {
 	h, _ := newHub(t, hubtest.NewDevices())
 	var limited, unlimited bool

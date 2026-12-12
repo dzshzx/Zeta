@@ -36,12 +36,10 @@ func TestCommandUsageAgyFrequencyAndRecency(t *testing.T) {
 	rawCmds := json.RawMessage(`[{"name":"compact"},{"name":"plan"},{"name":"revise"},{"name":"boost"}]`)
 	store.RememberFor(sessionproto.HarnessAgy, "/repo-a", rawCmds)
 
-	// 无效路径和未知命令不记入
 	if store.RecordFromMessage(sessionproto.HarnessAgy, "看 /usr/local/bin 和 /unknown", rawCmds) {
 		t.Fatal("路径和未知命令不应触发记录")
 	}
 
-	// plan 用 1 次，revise 用 2 次，boost 用 1 次（比 plan 更晚）
 	store.RecordFromMessage(sessionproto.HarnessAgy, "/plan 先出方案", rawCmds)
 	now = now.Add(time.Minute)
 	store.RecordFromMessage(sessionproto.HarnessAgy, "/revise 检查一遍", rawCmds)
@@ -50,7 +48,6 @@ func TestCommandUsageAgyFrequencyAndRecency(t *testing.T) {
 	now = now.Add(time.Minute)
 	store.RecordFromMessage(sessionproto.HarnessAgy, "/boost 跑大任务", rawCmds)
 
-	// 跨项目目录共享同一工具排序：revise(2) > boost(1, 较近) > plan(1, 较早) > compact(0)
 	ranked := store.rankFor(sessionproto.HarnessAgy, rawCmds)
 	got := commandNamesFromJSON(t, ranked)
 	want := []string{"revise", "boost", "plan", "compact"}
@@ -80,7 +77,6 @@ func TestCommandUsageClaudeNativeMergeReadOnly(t *testing.T) {
 	store.now = func() time.Time { return now }
 	rawCmds := json.RawMessage(`[{"name":"compact"},{"name":"revise"},{"name":"simplify"},{"name":"clear"}]`)
 
-	// 在 Zeta 里发一次内置 /compact（Claude 原生 skillUsage 不记内置命令）
 	if !store.RecordFromMessage(sessionproto.HarnessClaude, "/compact", rawCmds) {
 		t.Fatal("应记录 /compact")
 	}
@@ -91,7 +87,6 @@ func TestCommandUsageClaudeNativeMergeReadOnly(t *testing.T) {
 		t.Fatalf("Claude 排序 = %v，要 %v", got, want)
 	}
 
-	// 核实只读不改写 ~/.claude.json
 	after, err := os.ReadFile(claudeJSON)
 	if err != nil || string(after) != string(nativeBytes) {
 		t.Fatalf("~/.claude.json 被意外改写：%s", string(after))
@@ -110,7 +105,6 @@ func TestCommandUsageCodexNativeRoundTripAndStrip(t *testing.T) {
 	pluginV1 := filepath.Join(codexDir, "plugins", "cache", "mp", "myplug", "v1", "skills", "plug-sk", "SKILL.md")
 	pluginV2 := filepath.Join(codexDir, "plugins", "cache", "mp", "myplug", "v2", "skills", "plug-sk", "SKILL.md")
 
-	// 模拟终端 Codex CLI 已经记录的原生文件（含跨版本插件技能路径）
 	writeJSONFile(t, filepath.Join(codexDir, "slash_command_usage.json"), []string{"review", "review"})
 	writeJSONFile(t, filepath.Join(codexDir, "mention_usage.json"), []string{pluginV1, pluginV1, pluginV1})
 
@@ -132,7 +126,6 @@ func TestCommandUsageCodexNativeRoundTripAndStrip(t *testing.T) {
 		t.Fatalf("Codex 初始排序 = %v，要 %v", got, want)
 	}
 
-	// 在 Zeta 里发 /grill-me 和 $grill-me 与 /compact，$compact 不是技能不应记入
 	store.RecordFromMessage(sessionproto.HarnessCodex, "/grill-me 看看", rawCmds)
 	store.RecordFromMessage(sessionproto.HarnessCodex, "$grill-me 再看下", rawCmds)
 	store.RecordFromMessage(sessionproto.HarnessCodex, "/grill-me 第三次", rawCmds)
@@ -142,7 +135,6 @@ func TestCommandUsageCodexNativeRoundTripAndStrip(t *testing.T) {
 	}
 	store.RecordFromMessage(sessionproto.HarnessCodex, "/compact", rawCmds)
 
-	// 核实回写到 Codex 原生文件
 	mentions := readCodexUsageArray(filepath.Join(codexDir, "mention_usage.json"))
 	if len(mentions) != 7 || mentions[len(mentions)-1] != skillA {
 		t.Fatalf("mention_usage.json 未正确追加：%v", mentions)
@@ -176,14 +168,12 @@ func TestConversationReRanksOnUserSendAndIgnoresBackground(t *testing.T) {
 	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+id+
 		`","response":{"commands":[{"name":"compact"},{"name":"plan"},{"name":"revise"}]}}}`)
 
-	// 后台运行（带 mode）不计入用户手工排序
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/plan 定时任务", "mode": "default"})
 	h.settle(c)
 	if got := stateCommandNames(t, h.state(1, "commands")); !slices.Equal(got, []string{"compact", "plan", "revise"}) {
 		t.Fatalf("后台消息不应改动排序：%v", got)
 	}
 
-	// 用户手工发送 /revise 后立即置顶
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/revise 检查改动"})
 	h.settle(c)
 	if got := stateCommandNames(t, h.state(1, "commands")); !slices.Equal(got, []string{"revise", "compact", "plan"}) {
@@ -229,7 +219,6 @@ func TestCodexRecencyScaleAndOversizedBatchError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 写入较早的本地 fallback 记录（compact，1 小时前）和更新的 Codex 原生记录（review，当前时刻）
 	oldAt := time.Now().Add(-time.Hour).UnixMilli()
 	writeJSONFile(t, filepath.Join(dir, "command-usage.json"), map[string][]usageRecord{
 		sessionproto.HarnessCodex: {{Name: "compact", At: oldAt}},
@@ -245,7 +234,6 @@ func TestCodexRecencyScaleAndOversizedBatchError(t *testing.T) {
 		t.Fatalf("同频次时更新的原生记录应排在旧回退记录前面：got=%v want=%v", got, want)
 	}
 
-	// 超过 commandUsageMaxBytes 的追加必须返回非空 error
 	huge := strings.Repeat("a", commandUsageMaxBytes+10)
 	if _, err := appendCodexUsageBatch(filepath.Join(codexDir, "huge.json"), []string{huge}); err == nil {
 		t.Fatal("超限写入应返回错误，避免上层误判成功")

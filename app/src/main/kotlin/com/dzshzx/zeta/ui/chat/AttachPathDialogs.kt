@@ -56,7 +56,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 附件菜单里“文件夹”“输入路径”两项各自的对话框开没开。每次打开都从头来（[opens] 加一）。 */
 @Stable
 class PathAttach {
     var folder by mutableStateOf(false)
@@ -94,7 +93,6 @@ fun AttachPathDialogs(state: PathAttach, conversation: Conversation, onAttach: (
     PathAttachDialog(state.path, state.opens, conversation, onAttach, state::dismiss)
 }
 
-/** 进程能不能停下来重启：这一轮没在跑、没有等确认、没有后台任务。重启后下次发送用 --resume 接上，对话内容不变。 */
 private fun Conversation.canRestart(): Boolean = !active
 
 private sealed interface UiResolution {
@@ -141,7 +139,6 @@ private fun ShareCheckResult.toErrorMessage(): String? =
         ShareCheckResult.NotMounted -> Strings.composerSharedButNotMounted()
     }
 
-/** 选手机上的一个文件夹：照“共享文件夹”那样用 root 一层层点进去，也可以输入路径或用系统选择器。 */
 @Stable
 private class AndroidFolderBrowser(start: String) {
     var path by mutableStateOf(start)
@@ -238,7 +235,6 @@ private fun FolderAttachDialog(
     }
 }
 
-/** 引用文件夹对话框的确认键文字：要先共享或重启时说清楚。 */
 private fun folderConfirmText(resolution: UiResolution): String =
     when (resolution) {
         is UiResolution.NeedsShare -> Strings.composerShareAndAttach()
@@ -246,7 +242,6 @@ private fun folderConfirmText(resolution: UiResolution): String =
         else -> Strings.composerAttachRef()
     }
 
-/** 按查到的结果能不能引用：要重启的得等这一轮结束；要共享的不能有问题，且（已在跑的进程要重启）得空闲。 */
 private fun folderConfirmAllowed(
     resolution: UiResolution,
     idle: Boolean,
@@ -259,7 +254,6 @@ private fun folderConfirmAllowed(
         else -> false
     }
 
-/** 按下引用文件夹的确认键：看得到的直接引用，要重启的先停进程、换核心，要共享的先加共享文件夹。 */
 private fun confirmFolder(
     resolution: UiResolution,
     browser: AndroidFolderBrowser,
@@ -305,7 +299,6 @@ private fun confirmFolder(
     }
 }
 
-/** 把选的目录加为共享文件夹 [name] 再引用；加不成时留在对话框里说明原因，并重查一遍。 */
 private suspend fun shareAndAttach(
     name: String,
     browser: AndroidFolderBrowser,
@@ -343,7 +336,6 @@ private suspend fun shareAndAttach(
     onDismiss()
 }
 
-/** 引用文件夹对话框的内容：路径输入框、系统选择器链接、子文件夹列表和 Linux 里看不看得到的说明。 */
 @Composable
 private fun FolderDialogContent(
     browser: AndroidFolderBrowser,
@@ -395,7 +387,6 @@ private fun FolderDialogContent(
     }
 }
 
-/** 选中的目录在 Linux 里看不看得到的说明，和它算不算问题（标红）。 */
 private fun folderStatus(
     resolution: UiResolution,
     idle: Boolean,
@@ -416,11 +407,9 @@ private fun folderStatus(
         is UiResolution.Problem -> resolution.message to true
     }
 
-/** 进程要重启才看得到时，空闲与否的说法。 */
 private fun restartHint(idle: Boolean): String =
     if (idle) Strings.composerRestartHintIdle() else Strings.composerRestartHintBusy()
 
-/** 目录要先共享时的说明：共享后在 Linux 里的路径 [path]，对话的 Claude Code 要不要重启、什么时候重启。 */
 private fun needsShareText(path: String, idle: Boolean, running: Boolean): String =
     when {
         !running -> Strings.composerNeedsShare(path)
@@ -438,7 +427,6 @@ private suspend fun renewCore(
     return Strings.composerRenewFailed(failed.reason)
 }
 
-/** 引用要重启才看得到的 [target]：先结束进程、换核心（[renewCore]），成了再引用并关掉对话框；没成返回原因，对话框留着。 */
 private suspend fun restartAndAttach(
     platform: PlatformCoordinator,
     conversation: Conversation,
@@ -454,7 +442,6 @@ private suspend fun restartAndAttach(
     return null
 }
 
-/** 直接输入 Linux 里的路径，边输入边查它在不在。手机上的路径能对应到 Linux 里的，换成那边的路径。 */
 @Composable
 private fun PathAttachDialog(
     visible: Boolean,
@@ -526,7 +513,6 @@ private fun PathAttachDialog(
     }
 }
 
-/** 引用路径对话框的说明：远程设备上直接写路径，手机本机还要说手机上的目录怎么进 Linux。 */
 private fun pathDialogSummary(remote: Boolean): String =
     if (remote) Strings.composerAttachPathRemoteSummary()
     else Strings.composerAttachPathLocalSummary(SharedFolders.LINUX_ROOT)
@@ -558,7 +544,6 @@ private fun confirmPath(
     }
 }
 
-/** 引用路径对话框的内容：输入框末尾跟着查到的结果，下面一行说明。 */
 @Composable
 private fun PathDialogContent(
     current: UiResolution?,
@@ -600,7 +585,6 @@ private fun PathDialogContent(
     }
 }
 
-/** 跟在路径输入框末尾的查询结果：是文件还是文件夹、正在查。用不了时不写，原因只在框下面说一遍。 */
 private fun pathKindLabel(current: UiResolution?): String? =
     when (current) {
         is UiResolution.Ready ->
@@ -609,7 +593,6 @@ private fun pathKindLabel(current: UiResolution?): String? =
         else -> null
     }
 
-/** 路径输入框下面的说明：手机路径换成了 Linux 路径、要重启进程或不可用的原因。 */
 private fun pathNote(current: UiResolution?, input: String, home: String?, idle: Boolean): String? =
     when (current) {
         is UiResolution.Ready ->

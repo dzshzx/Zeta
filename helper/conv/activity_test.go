@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// activityOf 是客户端 client 收到的最后一份 conv.activity 里的各会话。
 func (h *harness) activityOf(client int) map[string]any {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -20,7 +19,7 @@ func (h *harness) activityOf(client int) map[string]any {
 
 func TestActivity(t *testing.T) {
 	h := newHarness(t)
-	h.call(9, "conv.activity", map[string]any{}) // 不带 watch 也是订阅
+	h.call(9, "conv.activity", map[string]any{})
 	if got := h.activityOf(9); got == nil || len(got) != 0 {
 		t.Fatalf("订阅时先给一份整份：%v", got)
 	}
@@ -44,7 +43,6 @@ func TestActivity(t *testing.T) {
 	if s1["activity"] != "idle" || s1["turn_end"] == nil {
 		t.Fatalf("答完：%v", s1)
 	}
-	// 退订以后不再收
 	h.call(9, "conv.activity", map[string]any{"watch": false})
 	h.mu.Lock()
 	before := len(h.client(9).other)

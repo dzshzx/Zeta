@@ -22,7 +22,6 @@ func loginText(h sessionproto.HarnessInfo) (footer, codeLabel string) {
 	return locales.AccountsLoginFooter(account), locales.AccountsCode()
 }
 
-// login 是添加账号进行中的一组：打开授权网页（或复制网址到别处打开），把网页给的授权码贴回来。
 func (p *Page) login(c *ui.Context, l acct.Login) {
 	svc := p.Accounts
 	idle := svc.Working() == ""

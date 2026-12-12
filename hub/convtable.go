@@ -15,21 +15,15 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// convStatus 是 convTable 中一条活跃对话的生命周期状态。
 type convStatus int
 
 const (
-	// convOpening：正在进行 conv.open（尚无就绪的 *chat.Conversation）。
 	convOpening convStatus = iota
-	// convReady：已打开就绪，持有 *chat.Conversation。
 	convReady
-	// convFailed：打开失败或设备离线时的前台占位条目，离焦即移除。
 	convFailed
-	// convParked：退后台闲置后已释放远端句柄以关闭空闲连接的前台条目，回前台或访问时沿用同 convID 无缝重接。
 	convParked
 )
 
-// openAttempt 标识一次在途 conv.open 请求，与 convEntry 解耦以便重开或切连接时单独作废旧尝试。
 type openAttempt struct {
 	entry     *convEntry
 	conn      *chatConn
@@ -37,14 +31,12 @@ type openAttempt struct {
 	abandoned bool
 }
 
-// readyWaiter 是等待对话就绪的一次 WaitReady 登记；取消与唤醒均在主循环串行执行，严格原子互斥。
 type readyWaiter struct {
 	ctx  context.Context
 	done func(conv *chat.Conversation, err error)
 	stop func() bool
 }
 
-// convEntry 是 convTable 中按稳定 convID 索引的唯一对话记录，统一持有生命周期状态、元数据与等待者队列。
 type convEntry struct {
 	id            string
 	backend       string
@@ -64,8 +56,8 @@ type convEntry struct {
 	cwdProblem    error
 	lastIdent     string
 	lastPrompts   []string
-	parkedGen     uint64    // convParked 时缓存释放前的 Conv.Gen()，保持 AwayUrgentHash 稳定避免后台误唤醒
-	parkedAway    [3]uint64 // convParked 时缓存释放前的 Conv.AwayRevs()
+	parkedGen     uint64
+	parkedAway    [3]uint64
 	metaRev       uint64
 	urgentRev     uint64
 	openWaiters   []func(conv *chat.Conversation, convID string, err error)
@@ -213,20 +205,18 @@ type convTombstone struct {
 	convID string
 }
 
-// convTable 是 Hub 唯一的活跃对话注册表：以稳定 convID 为主键，解耦视图焦点（foregroundID）与保活策略（keepAlive），
-// 统一管理打开中、已就绪与失败占位对话的索引、焦点代次、有界墓碑日志、就绪等待者及全量遍历。
 type convTable struct {
-	mu           sync.Mutex                        // 保护 seq 与 byConv（BeforeOpen/BeforeFork 在后台 goroutine 写入）
-	seq          uint64                            // 已分配的 convID 计数
-	entries      map[string]*convEntry             // 稳定 convID -> 活跃对话条目（仅主线程读写）
-	byConv       map[*chat.Conversation]*convEntry // 反向索引（mu 保护）
-	foregroundID string                            // 当前聊天窗格看着的 convID（仅主线程读写）
-	focusGen     uint64                            // 焦点变更代次，防在途 fork 抢切（仅主线程读写）
-	forking      map[string]int                    // 各 backend 在途 fork 数量（供 connInUse 判断，仅主线程读写）
-	urgentRev    uint64                            // 对话集合或关键元信息变更版本号（供退后台唤醒判定）
-	tombSeq      uint64                            // 墓碑日志单调头序号
-	tombBase     uint64                            // 墓碑日志最小可增量序号下限
-	tombstones   []convTombstone                   // 有界移除墓碑日志
+	mu           sync.Mutex
+	seq          uint64
+	entries      map[string]*convEntry
+	byConv       map[*chat.Conversation]*convEntry
+	foregroundID string
+	focusGen     uint64
+	forking      map[string]int
+	urgentRev    uint64
+	tombSeq      uint64
+	tombBase     uint64
+	tombstones   []convTombstone
 }
 
 func newConvTable() *convTable {
@@ -346,7 +336,6 @@ func (t *convTable) findByConv(conv *chat.Conversation) *convEntry {
 	return t.byConv[conv]
 }
 
-// ensureTracked 查找 conv 对应的条目；若尚未登记（测试直接注入或外部对话）则按当前状态补登一条元数据。
 func (t *convTable) ensureTracked(backend string, conv *chat.Conversation, ident string, prompts []prompt.Prompt) *convEntry {
 	if conv == nil {
 		return nil
@@ -369,7 +358,6 @@ func (t *convTable) ensureTracked(backend string, conv *chat.Conversation, ident
 	return e
 }
 
-// unbindConv 摘除 conv 的反向索引并抢占其关闭事件资格（防换对象或失败作废时误发关闭事件）。
 func (t *convTable) unbindConv(conv *chat.Conversation) (convID string, u *Unattended) {
 	if conv == nil {
 		return "", nil
@@ -385,7 +373,6 @@ func (t *convTable) unbindConv(conv *chat.Conversation) (convID string, u *Unatt
 	return convID, u
 }
 
-// takeClosedMeta 消费 conv 在反向索引中的记录，供 emitConvClosed 发出关闭事件后清理。
 func (t *convTable) takeClosedMeta(conv *chat.Conversation) (convID string, u *Unattended, lastIdent string) {
 	if conv == nil {
 		return "", nil, ""
@@ -405,7 +392,6 @@ func (t *convTable) findByIdentity(backend, sessionID, key string, allowFailedOf
 	if sessionID == "" && key == "" {
 		return nil
 	}
-	// 优先命中前台条目，其次命中其他就绪或打开中的条目。
 	if fg := t.foreground(); fg != nil && fg.matchesIdentity(backend, sessionID, key) {
 		if fg.status != convFailed || allowFailedOffline {
 			return fg
@@ -462,8 +448,6 @@ func (t *convTable) hasForking(backend string) bool {
 	return t.forking[backend] > 0
 }
 
-// notifyReadyWaiters 在主循环内按当前上下文状态通知全部就绪等待者：
-// 若等待者 ctx 在就绪瞬间已取消/超时，则以 ctx.Err() 回报且绝不交付 conv（保证超时与启动执行严格原子互斥）。
 func notifyReadyWaiters(e *convEntry, conv *chat.Conversation, err error) {
 	if len(e.readyWaiters) == 0 {
 		return

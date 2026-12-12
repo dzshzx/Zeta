@@ -58,16 +58,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 后台对话运行全事件化收尾的确定性单元测试（无轮询、不等真实秒数），覆盖全部 5 条路径与 6 类场景：
- * - ① `turnFinished` 正常收尾与未订阅后台对话的 `conv_rekey`（`applyHubSession`）；
- * - ② 断连（`applyHubClosed`、远程主机开关断开）、切环境释放（`dropConversations` ->
- *   `detachLocally`）、重连快照落回（`applyHubProjection`）；
- * - ③ `openBackgroundAndSend` 完成回调与 `applyHubBackgroundInfo` 晚到竞态；
- * - ④ `pendingChanged` 与 `sessionChanged` 实时响应；
- * - ⑤ 单次超时兜底（防止远端断网永久挂死在 `Running`）以及正常收尾取消超时；
- * - ⑥ `ConversationStore.runInBackground` 统一承载 `ScheduleRunner`、`NotifyTriggers` 与 `AssistantChat`。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -104,7 +94,6 @@ class BackgroundRunEventDrivenTest {
         }
     }
 
-    /** 经 [InMemoryHubTransport] 精确控制 `bg.open_and_send` 完成时机，用于复现异步竞态与断连场景。 */
     private inner class ControlledBgEnv(
         val runtime: ZetaRuntime,
         val transport: InMemoryHubTransport,
@@ -250,7 +239,6 @@ class BackgroundRunEventDrivenTest {
         }
     }
 
-    /** 路径 ① + ④：未订阅后台对话经 `conv_rekey` 立即落库会话号，再经 `turnFinished` 立即收尾并记下回答。 */
     @Test
     fun turnFinishedAndRekeySettleUnwatchedBackgroundRunImmediately() {
         val env = setupEnv()
@@ -264,7 +252,6 @@ class BackgroundRunEventDrivenTest {
         env.drain()
         assertNull(records.record.sessionId)
 
-        // 模拟中枢推送 conv_rekey：经 HubPhoneBridge 同步会话号并立刻落库，不等任何轮询
         env.transport.pushEvent(
             buildJsonObject {
                 put("type", "conv_rekey")
@@ -282,7 +269,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals("s-rekey-1", records.record.sessionId)
         assertEquals("s-rekey-1", records.record.lastRun?.sessionId)
 
-        // 模拟未订阅后台对话收到 turnFinished（列表里没有 UserItem，只有事件附带 answer）
         env.transport.pushEvent(
             buildJsonObject {
                 put("type", "turnFinished")
@@ -303,7 +289,6 @@ class BackgroundRunEventDrivenTest {
         assertNotNull(scheduleNotification())
     }
 
-    /** 路径 ②（断连）：`conv_closed` -> `applyHubClosed()` 立即收敛运行状态并记为未完成，不永久停在 `Running`。 */
     @Test
     fun applyHubClosedConvergesRunningTaskImmediately() {
         val env = setupEnv()
@@ -333,7 +318,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals(Strings.coreConvHostLost(), records.record.lastRun?.summary)
     }
 
-    /** 路径 ②（断连）：关闭远程主机连接开关触发 `releaseHost` -> `detachLocally()`，立即收敛后台运行。 */
     @Test
     fun remoteHostDisconnectDetachesAndConvergesRunImmediately() {
         val env = setupEnv()
@@ -365,7 +349,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals(RunOutcome.Failed, records.record.lastRun?.outcome)
     }
 
-    /** 路径 ②（切环境释放）：`dropConversations()` 触发 `detachLocally()`，立即收敛依赖 Debian 的后台运行。 */
     @Test
     fun environmentSwitchDropConversationsConvergesRunImmediately() {
         val env = setupEnv()
@@ -386,7 +369,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals(RunOutcome.Failed, records.record.lastRun?.outcome)
     }
 
-    /** 路径 ②（重连快照落回）：断线期间错过 `turnFinished`，重连后 `state.delta` 将 `busy` 落回 `false` 时立即收尾。 */
     @Test
     fun reconnectProjectionDroppingBusyToFalseConvergesWithoutTurnFinished() {
         val env = setupEnv()
@@ -397,7 +379,6 @@ class BackgroundRunEventDrivenTest {
         val conv = env.runtime.conversations.parkedConversations.last()
         env.drain()
 
-        // 先模拟临时断线（connected=false, busy=true）：等待重连，不提前判失败
         env.transport.pushConversationsDelta(
             listOf(
                 ZetaHubProtocol.parseObject(
@@ -408,7 +389,6 @@ class BackgroundRunEventDrivenTest {
         idle()
         assertTrue("临时断线重连期间保持运行态", runner.isRunning(records, "t1"))
 
-        // 随后重连快照推来：busy 已落回 false 且带回完整结果（没有收到 turnFinished 事件）
         env.transport.pushConversationsDelta(
             listOf(
                 ZetaHubProtocol.parseObject(
@@ -424,10 +404,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals("重连后读到结果", records.record.lastRun?.summary)
     }
 
-    /**
-     * 路径 ③（竞态）：`turnFinished` 先于晚到的 `applyHubBackgroundInfo(busy=true)` 到达，晚到快照不得把 `busy` 覆写回
-     * `true`。
-     */
     @Test
     fun lateApplyHubBackgroundInfoDoesNotReviveBusyAfterTurnFinished() {
         val env = setupEnv()
@@ -440,14 +416,12 @@ class BackgroundRunEventDrivenTest {
         val conv = env.runtime.conversations.parkedConversations.last()
         assertTrue("bg.open_and_send 应已进入在途", entered.await(5, TimeUnit.SECONDS))
 
-        // 极快完成的轮次：turnFinished 先到达主线程
         conv.applyHubTurnFinished(stopped = false, text = "已完成", answer = "秒回完成")
         assertFalse(conv.busy)
         assertFalse(runner.isRunning(records, "t1"))
         assertEquals(RunOutcome.Done, records.record.lastRun?.outcome)
         assertEquals("秒回完成", records.record.lastRun?.summary)
 
-        // 随后 bg.open_and_send 的旧快照（busy=true）与完成回调晚到：不得覆写 busy 回 true 或重开运行
         env.releaseBgOpen()
 
         assertFalse("晚到快照不得将已结束的 busy 覆写回 true", conv.busy)
@@ -457,7 +431,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals("s-late", conv.sessionId)
     }
 
-    /** 路径 ③（竞态）：`detachLocally()` 先于晚到的 `applyHubBackgroundInfo(busy=true)` 到达，不得复活已释放的对话。 */
     @Test
     fun lateApplyHubBackgroundInfoDoesNotReviveReleasedConversation() {
         val env = setupEnv()
@@ -480,7 +453,6 @@ class BackgroundRunEventDrivenTest {
         assertFalse(runner.isRunning(records, "t1"))
     }
 
-    /** 路径 ③：`openBackgroundAndSend` 返回时对话已不忙（`info.busy=false`），完成回调立刻收敛运行。 */
     @Test
     fun openBackgroundAndSendReturningIdleConvergesInCompletionCallback() {
         val env = setupEnv()
@@ -503,7 +475,6 @@ class BackgroundRunEventDrivenTest {
         assertTrue(records.record.lastRun!!.outcome != RunOutcome.Running)
     }
 
-    /** 路径 ④：`pendingChanged` 实时发一次确认提醒并去重，确认清空且不忙时立刻收尾。 */
     @Test
     fun pendingChangedNotifiesOncePerRequestAndFinishesWhenClearedWhileIdle() {
         val env = setupEnv()
@@ -538,7 +509,6 @@ class BackgroundRunEventDrivenTest {
         pushPending("req-2")
         assertNotNull("新请求号应再次提醒", scheduleNotification("test:t2"))
 
-        // 先收到 turnFinished（此时还有 pending，暂不收尾），随后 pending 清空立刻收尾
         env.transport.pushEvent(
             buildJsonObject {
                 put("type", "turnFinished")
@@ -559,7 +529,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals("操作完成", records.record.lastRun?.summary)
     }
 
-    /** 路径 ⑤：远端静默断网无任何后续事件时，单次超时兜底自动将任务收敛出 `Running`；正常结束则取消超时不影响下次运行。 */
     @Test
     fun singleShotTimeoutPreventsStuckRunningAndCancelsOnNormalFinish() {
         val env = setupEnv()
@@ -567,7 +536,6 @@ class BackgroundRunEventDrivenTest {
         val runner = runnerOf(env.runtime, nowMs = { clock }, runTimeoutMs = 60_000L)
         val records = MemoryRecords()
 
-        // 第一次：远端静默离线挂起
         assertNull(runner.start(records, spec(), manual = false))
         val conv1 = env.runtime.conversations.parkedConversations.last()
         env.drain()
@@ -588,7 +556,6 @@ class BackgroundRunEventDrivenTest {
         assertNull(conv1.unattended)
         assertEquals(RunOutcome.Failed, records.record.lastRun?.outcome)
 
-        // 第二次：正常提前完成，超时回调被撤销，随后立刻再跑第三次并跨过旧超时点不受误杀
         clock = 80_000L
         env.setNextBgReply(convId = "c-bg-2", sessionId = "s-2", busy = true)
         assertNull(runner.start(records, spec(newSession = true), manual = false))
@@ -613,20 +580,15 @@ class BackgroundRunEventDrivenTest {
         env.setNextBgReply(convId = "c-bg-3", sessionId = "s-3", busy = true)
         assertNull(runner.start(records, spec(newSession = true), manual = false))
         env.drain()
-        // 跨过第二次原本 30 秒后到期的旧超时点：第三次仍在运行（还有 25 秒才到期）
         advanceMs(35_000L)
         assertTrue("已撤销的旧超时不得误杀新一次运行", runner.isRunning(records, "t1"))
     }
 
-    /**
-     * 统一入口验收：`NotifyTriggers` 与 `AssistantChat` 共用 `ConversationStore.runInBackground` 的停放、订阅与事件收尾。
-     */
     @Test
     fun notifyTriggersAndAssistantChatShareUnifiedBackgroundRun() {
         val env = setupEnv()
         val runtime = env.runtime
 
-        // 1. NotifyTriggers 经注入的 ScheduleRunner -> ConversationStore.runInBackground 运行并事件收尾
         val runner = runnerOf(runtime, nowMs = { 20_000L })
         NotifyRuleStore.update(app) {
             listOf(
@@ -670,7 +632,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals(RunOutcome.Done, NotifyRuleStore.find(app, "n1")?.lastRun?.outcome)
         assertEquals("已记录快递", NotifyRuleStore.find(app, "n1")?.lastRun?.summary)
 
-        // 2. AssistantChat 经 ConversationStore.runInBackground 停放、开启实时订阅并保持当前对话不变
         val currentBefore = runtime.conversations.current
         env.setNextBgReply(convId = "c-asst-1", sessionId = "s-asst-1", busy = true)
         val chat =
@@ -702,7 +663,6 @@ class BackgroundRunEventDrivenTest {
         )
     }
 
-    /** `HubPhoneBridge` 的 `conv_rekey` 与 `conv_closed` 事件直接驱动后台运行落库会话号与断连收尾。 */
     @Test
     fun hubPhoneBridgeRekeyAndClosedDriveBackgroundRun() {
         val env = setupEnv()
@@ -762,14 +722,12 @@ class BackgroundRunEventDrivenTest {
         assertEquals("s-bridge-rekey", records.record.lastRun?.sessionId)
     }
 
-    /** 回归：后台发送失败时，观测器的 `onSendDone(error)` 须先于状态收敛回调执行，保留真实失败原因且不误判成功。 */
     @Test
     fun backgroundSendFailurePreservesRealErrorBeforeStateChanged() {
         val env = setupEnv()
         val runner = runnerOf(env.runtime, nowMs = { 12_000L })
         val records = MemoryRecords("发错保真")
 
-        // 先放一个带历史回答的已连接对话在 conversations.current（模拟复用现有对话）
         val existing = env.runtime.conversations.current
         existing.applyHubSession("s-keep")
         existing.applyHubTurnFinished(stopped = false, text = "完成", answer = "上一轮旧回答")
@@ -785,10 +743,6 @@ class BackgroundRunEventDrivenTest {
         assertEquals("远端认证已失效", records.record.lastRun?.summary)
     }
 
-    /**
-     * 回归：`conversations.current` 被 `retireWhenIdle` 释放后留在 `current` 槽位时，`ScheduleRunner`
-     * 不得复用该已释放对象。
-     */
     @Test
     fun dispatchStartSkipsReleasedCurrentConversation() {
         val env = setupEnv()

@@ -71,8 +71,6 @@ func readAnchors(f *os.File, offset int64) (head, tail []byte, ok bool) {
 	return head, tail, true
 }
 
-// readCompleteLinesFromFile 从 offset 处顺序读取以换行符结尾的完整行，返回实际已消费并回调 onLine 的新偏移。
-// 末尾不含换行符的半行留待下次读取。
 func readCompleteLinesFromFile(f *os.File, offset, size int64, onLine func([]byte)) (int64, error) {
 	offset = max(int64(0), offset)
 	if size <= offset {

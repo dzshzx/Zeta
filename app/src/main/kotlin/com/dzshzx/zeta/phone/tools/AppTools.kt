@@ -19,7 +19,6 @@ internal object AppTools : PhoneToolGroup {
     private const val LIST = "app_tools"
     private const val CALL = "app_tool"
 
-    /** 交回给 Claude 的结果最多这么多字：相册搜索之类可能很长。 */
     private const val OUTPUT_LIMIT = 30_000
 
     private const val DEFAULT_TIMEOUT_S = 60
@@ -78,7 +77,6 @@ internal object AppTools : PhoneToolGroup {
 
     override fun title(name: String, input: JsonObject): String {
         val query = appQuery(input)
-        // 标题不带 Context：只看读过的应用，没读过时照输入写
         val apps = AppToolCall.known().mapNotNull(AppToolDefs::offered)
         return when (name) {
             LIST ->
@@ -101,7 +99,6 @@ internal object AppTools : PhoneToolGroup {
     private fun appQuery(input: JsonObject): String? =
         input.str("app")?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** 给 Claude 的应用：有工具服务、读得出清单，去掉被取代的工具后还剩工具的。 */
     private fun offered(context: Context): List<AppToolDefs.App> =
         AppToolCall.apps(context).mapNotNull(AppToolDefs::offered)
 
@@ -120,7 +117,6 @@ internal object AppTools : PhoneToolGroup {
         val query = appQuery(input)
         val all = AppToolCall.apps(context)
         val target = query?.let { AppToolDefs.find(all, it) }
-        // 被取代的工具不在给 Claude 的清单里：先答该用哪个，而不是「没有这个工具」
         if (query == null || target != null) {
             AppToolDefs.supersededBy(target?.packageName, toolName)?.let {
                 throw BadInput("$toolName 不在这里用：$it")

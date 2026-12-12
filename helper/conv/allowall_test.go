@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
-// agyInit 扮桥报的一行 system init（带模式和全部放行开关）。
 func agyInit(session, mode string, on, locked bool) string {
 	b, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "gemini-fake",
 		"permissionMode": mode, "allowAll": on, "allowAllLocked": locked})
@@ -33,7 +32,6 @@ func wantAllowAllState(t *testing.T, h *harness, on, locked bool) {
 	}
 }
 
-// allowAllRequests 是发给进程的 set_allow_all 里的各个值，按先后。
 func allowAllRequests(l *fakeLink) []bool {
 	var out []bool
 	for _, m := range l.lines("control_request/set_allow_all") {
@@ -64,8 +62,6 @@ func (k *keptAllowAll) get() []string {
 	return slices.Clone(k.list)
 }
 
-// 开关只管这个对话：开了以后起桥带 --allow-all，桥闲置收掉、再起（--resume）照样带；关掉时给在跑的桥发 set_allow_all。
-// 开关记在托管目录上（新进程关着时不写）。
 func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 	kept := &keptAllowAll{}
 	h := newAgyHarness(t, func(d *Deps) {
@@ -91,7 +87,6 @@ func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 		t.Fatalf("起桥时已带参数，不该再发 set_allow_all：%v", got)
 	}
 
-	// 桥闲置被收掉，下一条消息再起：接着原会话，照样开着
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
@@ -112,7 +107,6 @@ func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 	if got, want := kept.get(), []string{l.key + "=true", l2.key + "=true", l2.key + "=false"}; !slices.Equal(got, want) {
 		t.Fatalf("记到托管目录的：%v，应为 %v", got, want)
 	}
-	// 关着时起的新进程不带参数
 	l2.emit(host.Exit{Code: 0})
 	h.settle(c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
@@ -121,7 +115,6 @@ func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 	}
 }
 
-// 设置里已是全部放行：没进程时照 Harness.AllowAllLocked，有进程后照桥报的；锁定时关了也显示开着。
 func TestAgyAllowAllLocked(t *testing.T) {
 	locked := true
 	var mu sync.Mutex
@@ -136,7 +129,7 @@ func TestAgyAllowAllLocked(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	mu.Lock()
-	locked = false // 桥会话开始时读的为准
+	locked = false
 	mu.Unlock()
 	h.feed(c, l, agyInit("s1", "plan", true, true), resultOK)
 	wantAllowAllState(t, h, true, true)
@@ -144,7 +137,6 @@ func TestAgyAllowAllLocked(t *testing.T) {
 	wantAllowAllState(t, h, false, false)
 }
 
-// Claude Code 的对话没有这个开关：状态里是 null，开关答出错，完全放行照旧是一种模式。
 func TestClaudeHasNoAllowAll(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -166,7 +158,6 @@ func TestClaudeHasNoAllowAll(t *testing.T) {
 	}
 }
 
-// 后台运行（定时任务、通知触发）带 mode 与 allow_all 时只管这一条，用户的开关不变，用户下一条恢复为用户的开关。
 func TestAgyBackgroundAllowAll(t *testing.T) {
 	t.Run("进程已在跑时切换并恢复", func(t *testing.T) {
 		h := newAgyHarness(t, nil)
@@ -176,7 +167,6 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		c, l := h.conv(1, "a"), h.link(0)
 		h.feed(c, l, agyInit("s1", "plan", false, false), resultOK)
 
-		// 定时任务按 default + allow_all 跑：这一条切到 default 加全部放行
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "定时任务", "mode": "default", "allow_all": true})
 		h.feed(c, l, agyInit("s1", "default", true, false), resultOK)
 		if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "default" {
@@ -185,9 +175,8 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		if got := allowAllRequests(l); !slices.Equal(got, []bool{true}) {
 			t.Fatalf("后台运行切的全部放行：%v", got)
 		}
-		wantAllowAllState(t, h, false, false) // 用户的开关不变
+		wantAllowAllState(t, h, false, false)
 
-		// 用户自己的下一条切回用户的模式与开关
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 		h.settle(c)
 		if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "plan" {
@@ -207,7 +196,6 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		c, l := h.conv(1, "a"), h.link(0)
 		h.feed(c, l, agyInit("s1", "auto", true, false), resultOK)
 
-		// 后台任务不开 allow_all：进程临时切到 false，用户开关保持 true
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "通知触发", "mode": "default"})
 		h.feed(c, l, agyInit("s1", "default", false, false), resultOK)
 		if got := allowAllRequests(l); !slices.Equal(got, []bool{false}) {
@@ -215,7 +203,6 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		}
 		wantAllowAllState(t, h, true, false)
 
-		// 用户下一条切回 true
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 		h.settle(c)
 		if got := allowAllRequests(l); !slices.Equal(got, []bool{false, true}) {
@@ -233,9 +220,8 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 			t.Fatalf("后台冷启动参数：%v", args)
 		}
 		h.feed(c, l, agyInit("s1", "acceptEdits", true, false), resultOK)
-		wantAllowAllState(t, h, false, false) // 用户的开关仍为关
+		wantAllowAllState(t, h, false, false)
 
-		// 用户自己发下一条：切回 c.allow.user（false）
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "用户消息"})
 		h.settle(c)
 		if got := allowAllRequests(l); !slices.Equal(got, []bool{false}) {
@@ -264,7 +250,6 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		h.feed(c, l, resultOK)
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 		h.settle(c)
-		// 托管目录记的是用户的开关，不是进程的：接回后第一次照用户的开关发一次，之后才按记下的比较
 		if got := allowAllRequests(l); !slices.Equal(got, []bool{true}) {
 			t.Fatalf("接回后用户第一条应照用户的开关发一次：%v", got)
 		}
@@ -276,8 +261,6 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		}
 	})
 
-	// 定时任务带 allow_all 在用户开关关着的对话里跑，进程被切成开；这时核心重启接回它。托管目录里记的用户开关是关，
-	// 进程实际是开：用户自己的下一条必须先把进程切回关，否则这一轮的工具确认会被自动批准，界面上却显示关着。
 	t.Run("接回后台运行中的托管进程后用户的下一条切回关", func(t *testing.T) {
 		var h *harness
 		h = newAgyHarness(t, func(d *Deps) {
@@ -296,7 +279,6 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		h.settle(c)
 		wantAllowAllState(t, h, false, false)
 		l := linkOf(t, h, "k1")
-		// 后台运行的这一轮在接回的进程上跑完
 		h.feed(c, l, `{"type":"system","subtype":"status","permissionMode":"default","allowAll":true,"allowAllLocked":false}`, resultOK)
 		wantAllowAllState(t, h, false, false)
 
@@ -305,14 +287,12 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		if got := allowAllRequests(l); !slices.Equal(got, []bool{false}) {
 			t.Fatalf("用户的下一条应把进程切回关：%v", got)
 		}
-		// set_allow_all 要排在这条消息之前，桥才会按关着跑这一轮
 		if got := sentKinds(l, "control_request/set_allow_all", "user"); !slices.Equal(got, []string{"control_request/set_allow_all", "user"}) {
 			t.Fatalf("发给进程的先后：%v", got)
 		}
 	})
 }
 
-// sentKinds 是发给进程的各行里属于 kinds 的那些的类别（同 fakeLink.lines 的写法），按先后。
 func sentKinds(l *fakeLink, kinds ...string) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()

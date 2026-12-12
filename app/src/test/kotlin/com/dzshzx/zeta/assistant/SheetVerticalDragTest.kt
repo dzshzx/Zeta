@@ -34,7 +34,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** 回答面板的竖直拖动识别：判方向、越过 slop 的补偿、按差值跟手、干净抬起与取消时各只结束一次。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -51,7 +50,6 @@ class SheetVerticalDragTest {
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(register).around(compose)
 
-    /** 按顺序记下识别器调用的每个方法。 */
     private class Recorder(var accept: Boolean = true) : VerticalDragSink {
         val calls = mutableListOf<String>()
 
@@ -116,7 +114,6 @@ class SheetVerticalDragTest {
         show(sink)
         gesture {
             down(Offset(100f, 100f))
-            // slop 以内什么都不报
             moveBy(Offset(0f, slop / 2))
             moveBy(Offset(0f, slop / 2 + 30f))
             moveBy(Offset(0f, 12f))

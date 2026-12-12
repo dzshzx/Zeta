@@ -29,28 +29,25 @@ const (
 // 子代理自己的记录里不留任何终态，摘要库那一行也照常是 IDLE、not_fully_idle=0，只有父会话这条通知说明它停了。
 var subagentErrorRe = regexp.MustCompile(`timestamp=(\S+) sender=system [^\n]*?content=The subagent [^\n]*? with id "([0-9a-fA-F-]{36})" encountered an error[^\n:]*:?[ \t]*([^\n]*)`)
 
-// subagentError 是一次报错通知：at 是通知里的时刻，text 是报错原因。
 type subagentError struct {
 	at   time.Time
 	text string
 }
 
-// subagentEnds 是一个父会话记录里关于其子代理与后台命令停下的记录。
 type subagentEnds struct {
-	errors  map[string]subagentError // 子代理会话号 → 最近一次报错通知
-	killed  map[string]bool          // 被 manage_subagents 终止的子代理会话号
-	bgEnded map[string]string        // 后台命令任务号 → 终态（completed / failed / stopped）
+	errors  map[string]subagentError
+	killed  map[string]bool
+	bgEnded map[string]string
 }
 
-// endsScan 是 parentSubagentEnds 对一份父会话记录的增量扫描状态：offset 之前的整行已读过。
 type endsScan struct {
 	stat       fsutil.FileStat
 	offset     int64
 	headAnchor []byte
 	tailAnchor []byte
 	calls      []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
-	children   []string         // 至今以后台方式派发出去的子代理（kill_all 的对象）
-	bgTasks    []string         // 至今转入异步后台的命令任务号（全停通知的对象）
+	children   []string
+	bgTasks    []string
 	ends       subagentEnds
 }
 
@@ -290,7 +287,6 @@ func ParentBgCommandEnds(agyDir, parentID string, ids []string) map[string]strin
 	return out
 }
 
-// apply 处理一行记录。大多数行和子代理/后台命令停下无关，先按字面筛掉，不做 JSON 解码。
 func (sc *endsScan) apply(line []byte) {
 	isPlanner := bytes.Contains(line, markPlanner)
 	if isPlanner || bytes.Contains(line, markUserInput) {
@@ -518,8 +514,6 @@ type subagentStopState struct {
 	errorAt time.Time
 }
 
-// resolveSubagentStop 根据摘要库行 rows、父会话结束记录 ends 与目标成员最近步骤时刻 lastStepAt，
-// 汇总判断子代理或协同工作板成员 nid 的停止原因；仍在跑或已恢复写入新步骤时返回空状态。
 func resolveSubagentStop(rows map[string]dbSummaryRow, ends subagentEnds, nid, lastStepAt string) subagentStopState {
 	row, hasRow := rows[nid]
 	if hasRow && bool(row.Killed) {

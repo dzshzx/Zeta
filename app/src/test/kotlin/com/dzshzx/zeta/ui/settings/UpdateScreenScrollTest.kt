@@ -10,7 +10,6 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Test
 
-/** 版本更新页从检查态切换到发现新版本时，页面停在顶部显示新版本卡片，不因 key 复用跳到底部当前版本栏。 */
 class UpdateScreenScrollTest : ComposeUiTest() {
     @Test
     fun switchingFromCheckingToAvailableStaysAtTop() {

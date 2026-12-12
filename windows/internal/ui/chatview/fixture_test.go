@@ -46,7 +46,6 @@ func helperFixtures(t *testing.T) map[string][]items.Item {
 	return out
 }
 
-// testPNG 是一张 w×h 的渐变图。
 func testPNG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -118,7 +117,6 @@ func demoItems(t *testing.T) []items.Item {
 	]`)
 }
 
-// manyEdits 是一个改了好几个文件的工作组：折叠时只露出前几处。
 func manyEdits(t *testing.T, n int) []items.Item {
 	var steps []string
 	for k := range n {
@@ -130,7 +128,6 @@ func manyEdits(t *testing.T, n int) []items.Item {
 	return decodeItems(t, `[{"kind":"user","id":"u","text":"改一下"},{"kind":"work","id":"w","steps":[`+strings.Join(steps, ",")+`]}]`)
 }
 
-// longConversation 是 n 轮问答，用来翻页、跟随底部。
 func longConversation(prefix string, n int) []items.Item {
 	var out []items.Item
 	for k := range n {
@@ -154,7 +151,6 @@ func newTester(ch *Chat, w, h int, dark bool) *ui.Tester {
 	return tester.NewWith(view, w, h, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
 }
 
-// settleImages 等图片都载入完，再画一帧。
 func settleImages(ch *Chat, tt *ui.Tester) {
 	tt.Frame()
 	ch.images.pending.Wait()

@@ -41,7 +41,6 @@ class ZetaRecognitionServiceTest {
         ShadowSpeechRecognizer.reset()
     }
 
-    /** 调用方：系统框架交给识别服务的回调，背后是调用方进程里的监听。 */
     private inner class Caller {
         val events = mutableListOf<String>()
         val callback: RecognitionService.Callback = callbackFor { name, args ->
@@ -75,20 +74,17 @@ class ZetaRecognitionServiceTest {
         return constructor.newInstance(service, listener, source)
     }
 
-    /** 装上一个声明了识别服务接口的别的应用。 */
     private fun install(component: ComponentName) {
         val pm = shadowOf(service.packageManager)
         pm.addServiceIfNotPresent(component)
         pm.addIntentFilterForService(component, IntentFilter(RecognitionService.SERVICE_INTERFACE))
     }
 
-    /** 像基类的 Handler 那样在主线程上调用回调，再把主线程排着的消息跑完。 */
     private fun call(name: String, vararg args: Any) {
         invoke(name, *args)
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    /** 只调用回调，不跑主线程排着的消息。 */
     private fun invoke(name: String, vararg args: Any) {
         val types = args.map {
             if (it is Intent) Intent::class.java else RecognitionService.Callback::class.java
@@ -197,7 +193,6 @@ class ZetaRecognitionServiceTest {
     fun destroyRightAfterStartLeavesNoLiveDownstream() {
         install(ComponentName("com.example.asr", "com.example.asr.AsrService"))
         val caller = Caller()
-        // 系统把开始送到主线程后、主线程还没轮到别的消息时，服务就被销毁了
         invoke("onStartListening", request, caller.callback)
         controller.destroy()
         shadowOf(Looper.getMainLooper()).idle()

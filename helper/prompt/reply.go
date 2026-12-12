@@ -90,7 +90,6 @@ func allow(input json.RawMessage, classification string) Response {
 	return Response{Behavior: "allow", UpdatedInput: input, DecisionClassification: classification}
 }
 
-// approvePlan 批准计划，并把这个对话的权限模式改成 mode。
 func approvePlan(input json.RawMessage, mode string) (Response, error) {
 	if mode == "" {
 		return Response{}, errors.New("批准计划要带 mode")
@@ -145,7 +144,6 @@ func (p *Prompt) answered(answers, notes map[string]string) (json.RawMessage, er
 	return json.Marshal(input)
 }
 
-// preview 是单选题选中那项的预览，多选题、没选、选的那项没有预览时为 nil。
 func (q *Question) preview(answers map[string]string) *string {
 	answer, ok := answers[q.Question]
 	if q.MultiSelect || !ok {
@@ -159,7 +157,6 @@ func (q *Question) preview(answers map[string]string) *string {
 	return nil
 }
 
-// note 是用户给这个问题写的备注，去掉首尾空白；这个问题不收备注时为空。
 func (q *Question) note(notes map[string]string) string {
 	if !q.TakesNotes {
 		return ""

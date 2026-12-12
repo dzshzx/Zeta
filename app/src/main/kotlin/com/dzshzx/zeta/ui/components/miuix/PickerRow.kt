@@ -28,7 +28,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val PickerRowShape = SquircleShape(ZetaCorner.Nested)
 
-/** 按下的高亮往左右各伸出所在内容区多少：行里的图标和文字仍对齐内容区的左右缘。 */
 private val PickerRowBleed = 8.dp
 
 /**
@@ -92,7 +91,6 @@ fun PickerRow(
     }
 }
 
-/** 标题是一段普通文字的 [PickerRow]。 */
 @Composable
 fun PickerRow(
     title: String,
@@ -118,10 +116,6 @@ fun PickerRow(
     )
 }
 
-/**
- * 放 [PickerRow] 的可滚动列表：占的位置和普通 LazyColumn 一样，但边界往左右各扩出行高亮伸出的那 8dp，再用同样的内边距把内容放回原位，
- * 按下时的高亮不会被列表的裁剪切掉。列表里别的内容（读取中、空目录的说明）也照常和所在内容区对齐。
- */
 @Composable
 fun PickerList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     LazyColumn(
@@ -131,7 +125,6 @@ fun PickerList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit)
     )
 }
 
-/** 按所在内容区的宽度排版，但实际画宽左右各多 [amount]、往左挪 [amount]：占的位置不变，内容加上同样的内边距后正好回到内容区的左右缘。 */
 private fun Modifier.bleed(amount: Dp): Modifier = layout { measurable, constraints ->
     val extra = amount.roundToPx() * 2
     val placeable =

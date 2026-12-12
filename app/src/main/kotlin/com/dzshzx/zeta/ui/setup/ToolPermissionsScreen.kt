@@ -64,13 +64,11 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 internal val PermissionSemantics: String
     get() = Strings.setupToolPermSemantics()
 
-/** 下拉里的四个选项：没写规则（按权限模式走）、允许、询问、拒绝。 */
 private val Choices: List<PermissionBehavior?> =
     listOf(null, PermissionBehavior.Allow, PermissionBehavior.Ask, PermissionBehavior.Deny)
 private val ChoiceLabels: List<String>
     get() = listOf(Strings.setupToolPermUnset()) + PermissionBehavior.entries.map(::behaviorLabel)
 
-/** 允许、询问、拒绝在界面上的叫法（核心的 [PermissionBehavior.label] 是固定的中文）。 */
 private fun behaviorLabel(b: PermissionBehavior): String =
     when (b) {
         PermissionBehavior.Allow -> Strings.setupToolPermAllow()
@@ -78,10 +76,8 @@ private fun behaviorLabel(b: PermissionBehavior): String =
         PermissionBehavior.Deny -> Strings.setupToolPermDeny()
     }
 
-/** 页面上改规则时的回调：交给后台线程跑（拿到这一页的查询），跑完拿到核心算好的新页面。 */
 private typealias ApplyRules = (ClaudeConfigCore.(PermissionsQuery) -> PermissionsView) -> Unit
 
-/** 一行的摘要，只放一行：有从服务器继承来的设置、带参数的规则时写这些状态，没有时写工具的中文说明。 带参数的规则本身列在页面下面的“规则”里。 */
 private fun toolSummary(
     label: String?,
     state: ToolState,
@@ -98,7 +94,6 @@ private fun toolSummary(
         .joinToString(" · ")
         .ifBlank { label?.ifBlank { null } }
 
-/** 一个工具（或整个服务器）一行：右边下拉选 未设置 / 允许 / 询问 / 拒绝。显示的是它自己的规则；继承来的写在说明里。 */
 @Composable
 private fun ToolRow(
     title: String,
@@ -119,13 +114,6 @@ private fun ToolRow(
     )
 }
 
-/**
- * “工具权限”：Claude Code 自己的 permissions 规则（~/.claude/settings.json 的 allow / ask / deny）。 列出内置工具、Zeta
- * 的手机工具、配置里的 MCP 服务器，每个都能整体设成允许、询问、拒绝；带参数的规则和认不出的写法列在“规则”里， 可以改、删、加。每改一处就写回文件，只动那一条规则，别的设置原样保留。
- * 项目里的 .claude/settings.json 也能写规则，这里不显示。手机工具是独立的用户级 MCP 服务器 zeta-phone-use， 规则里写
- * mcp__zeta-phone-use（整个服务器）或 mcp__zeta-phone-use__工具名；别的 MCP 服务器同样写
- * mcp__服务器名。读、改和每一行的状态都由那台的核心算好（config.permissions.*）。
- */
 @Composable
 internal fun ToolPermissionsScreen(
     backend: String,
@@ -136,7 +124,6 @@ internal fun ToolPermissionsScreen(
     val settings = LocalSettings.current
     val client = rememberConfigClient(backend, harness)
     val phoneTools = remember { PhoneToolCatalog.labels }
-    // 这一页另要核心算手机工具 zeta-phone-use 整体和它每个工具的状态
     val query =
         remember(cwd, phoneTools) {
             PermissionsQuery(cwd, PhoneTools.SERVER, phoneTools.map { it.first })
@@ -237,8 +224,6 @@ internal fun ToolPermissionsScreen(
             )
         },
     ) {
-        // 这页只管规则；默认权限模式在这台主机的页面上，和默认模型、思考强度一起在「新对话默认」里。
-        // 规则怎么生效的说明和别的设置页一样放在第一张卡片下面
         val intro = Strings.setupToolPermIntro(PermissionSemantics)
         item(key = "builtin") {
             BuiltinToolsGroup(
@@ -253,7 +238,6 @@ internal fun ToolPermissionsScreen(
                 onBulk = { bulk = it },
             )
         }
-        // 一次也没读出来时，上面一组里的出错行已经说了，下面各组不再各写一遍
         if (current == null && state.loadError != null) return@MiuixPage
         if (showMore && current != null) {
             item(key = "builtin-more") {
@@ -302,12 +286,10 @@ internal fun ToolPermissionsScreen(
         }
     }
 
-    // 在服务器页上改过的，回来重读一遍这一页
     val closeDetail: () -> Unit = {
         detail = null
         state.reload()
     }
-    // 换了服务器时这一页的状态从头来
     SlideInPage(detail, onBack = closeDetail) { server ->
         key(server.name) {
             McpPermissionDetail(client = client, cwd = cwd, server = server, onBack = closeDetail)
@@ -315,7 +297,6 @@ internal fun ToolPermissionsScreen(
     }
 }
 
-/** 新加一条规则，或把 [RuleDraft.original] 换成草稿里的那条。 */
 private fun ClaudeConfigCore.saveRule(query: PermissionsQuery, draft: RuleDraft): PermissionsView {
     val rule = PermissionRule(draft.behavior, draft.rule)
     val original = draft.original
@@ -330,7 +311,6 @@ private fun ToolPermissionsActions(
     onReload: () -> Unit,
     onAddRule: () -> Unit,
 ) {
-    // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出规则也加不了，不放添加（和 MCP、Subagent 页一样）
     if (!show) return
     IconActionButton(
         MiuixSymbolIcons.Refresh,
@@ -369,7 +349,6 @@ private fun DeleteRuleConfirmDialog(
     )
 }
 
-/** 「内置工具」一组：一键开关、常用的每个一行，收起来的那些没展开（[showMore]）时是最后一行「更多内置工具」。 */
 @Composable
 private fun BuiltinToolsGroup(
     view: PermissionsView?,
@@ -416,7 +395,6 @@ private fun BuiltinToolsGroup(
     }
 }
 
-/** 工具每个一行：它自己的设置，改了就写回规则。 */
 private fun PreferenceGroupScope.toolRows(
     tools: List<ToolView>,
     editable: Boolean,
@@ -431,7 +409,6 @@ private fun PreferenceGroupScope.toolRows(
     }
 }
 
-/** 「手机工具」一组：一键开关、整个 zeta-phone-use 服务器的设置、每个手机工具的设置（状态都是核心按查询里的服务器名算的）。 */
 @Composable
 private fun PhoneToolsGroup(
     phoneToolsOn: Boolean,
@@ -480,7 +457,6 @@ private fun PhoneToolsGroup(
     }
 }
 
-/** MCP 服务器里一个工具一行：显示它自己的设置，从整个服务器继承来的写在说明里。[tool] 是核心算的，还没算出来时为 null（灰着）。 */
 @Composable
 private fun McpToolRow(
     name: String,
@@ -500,7 +476,6 @@ private fun McpToolRow(
     }
 }
 
-/** 「MCP 服务器」一组：配置里的每个服务器（同名的只列一次）和它整体的设置，点进去按工具设。 */
 @Composable
 private fun McpServersGroup(
     servers: List<ServerView>?,
@@ -529,7 +504,6 @@ private fun McpServersGroup(
     }
 }
 
-/** 「规则」一组：全部规则，按拒绝、询问、允许排；认不出的写法也原样列出、原样保留。 */
 @Composable
 private fun RulesGroup(
     view: PermissionsView?,
@@ -568,7 +542,6 @@ private fun RulesGroup(
     }
 }
 
-/** 一条规则一行：右边是它在哪张表，点开菜单可以换表、编辑、删除。 */
 @Composable
 private fun RuleRow(
     rule: PermissionRule,
@@ -578,7 +551,6 @@ private fun RuleRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    // 右边显示它在哪张表；菜单里换表、编辑、删除
     DropdownPreference(
         entries =
             listOf(
@@ -611,14 +583,12 @@ private fun RuleRow(
     )
 }
 
-/** 添加或编辑一条规则；[original] 为 null 是新加。 */
 private data class RuleDraft(
     val original: PermissionRule?,
     val behavior: PermissionBehavior,
     val rule: String,
 )
 
-/** 添加、编辑规则的对话框；规则写得对不对由核心查，没写成时它给的原因显示在框里。 */
 @Composable
 private fun RuleEditorDialog(
     draft: RuleDraft?,
@@ -713,7 +683,6 @@ private fun RuleEditorBody(
     error?.let { SmallNote(it, error = true) }
 }
 
-/** 一个 MCP 服务器：整体的设置，加上逐个工具的设置（工具清单要连上服务器去取）。这一页自己向核心要它的状态（查询里带上这个服务器和取到的工具），回到上一页时上一页重读。 */
 @Composable
 private fun McpPermissionDetail(
     client: ClaudeConfigCore,
@@ -724,7 +693,6 @@ private fun McpPermissionDetail(
     val tools = rememberMcpTools(client, server.scope, server.name, server.oauth, cwd)
     val state = rememberConfigState<PermissionsView>()
     val query = PermissionsQuery(cwd, server.name, tools.tools.orEmpty().map { it.name })
-    // 取到工具清单以后再算一遍，各工具的状态才在里面
     LaunchedEffect(query) {
         state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
     }
@@ -734,7 +702,6 @@ private fun McpPermissionDetail(
     val view = state.value
     val editable = view != null && !state.working
     var bulk by remember { mutableStateOf<BulkRequest?>(null) }
-    // 一次也没读出来时只有一行出错行（就地重试），顶栏不放刷新工具清单；读到之前先按上一页读到的这个服务器画，灰着不能改
     val loadFailed = view == null && state.loadError != null
 
     MiuixPage(
@@ -780,9 +747,6 @@ private fun McpPermissionDetail(
     }
 }
 
-/**
- * 服务器页上整个服务器的一组：一键开关和整体的设置。[focus] 是这一页读到的，还没读到时按上一页的 [server] 画、灰着；一次也没读出来（[loadError]）时只有一行出错行。
- */
 @Composable
 private fun ServerWholeGroup(
     server: ServerView,
@@ -824,7 +788,6 @@ private fun ServerWholeGroup(
     }
 }
 
-/** 点了“全部开启 / 全部关闭”、等确认的那一组。[change] 携带核心生成的本地化摘要，确认后核心按文件里最新的内容校验并写入。 */
 internal data class BulkRequest(
     val label: String,
     val group: PermissionGroup,
@@ -832,7 +795,6 @@ internal data class BulkRequest(
     val change: BulkChange,
 )
 
-/** 一组上面的一对按钮；已经全是那个状态（没什么可加可删）时置灰。[pair] 是核心算的，还没算出来时为 null。 */
 @Composable
 private fun BulkButtons(
     pair: BulkPair?,
@@ -884,7 +846,6 @@ private fun BulkConfirmDialog(
     )
 }
 
-/** 将多行文本拆为去空白的非空条目列表。 */
 private fun parseLines(text: String): List<String> =
     text.lines().map(String::trim).filter(String::isNotEmpty)
 
@@ -914,7 +875,6 @@ private fun autoModeSummary(cfg: AutoModeConfig?): String {
         .joinToString(" · ")
 }
 
-/** Claude Code 额外权限设置分组：禁用完全放行模式、额外工作目录、自动判断规则集。 */
 @Composable
 private fun PermissionExtrasGroup(
     view: PermissionsView?,

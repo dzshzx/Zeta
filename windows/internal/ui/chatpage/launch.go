@@ -15,7 +15,6 @@ import (
 // 终端沙箱（--sandbox）只有 Antigravity 有，Claude 对话不显示也不发 conv.set_sandbox（核心会答 errSandboxAgyOnly）。
 // 只在还能换工具的新对话里显示：对话开始后核心答 errLaunchLocked。
 
-// launchState 是启动项弹框里正在改的值，打开时从对话状态取。
 type launchState struct {
 	open    bool
 	agent   string
@@ -24,7 +23,6 @@ type launchState struct {
 	agents  []string
 }
 
-// launchSet：对话已经设了启动项（菜单项右侧打勾）；工具没有启动沙箱时只看子代理和附加目录。
 func (a *Page) launchSet(p *chatPane) bool {
 	h := a.harness(p)
 	return (h.Caps.Sandbox && p.state.Sandbox) || (p.state.Agent != nil && *p.state.Agent != "") || len(p.state.ExtraDirs) > 0
@@ -40,7 +38,6 @@ func (a *Page) openLaunch(p *chatPane) {
 	a.loadLaunchAgents(p, target)
 }
 
-// loadLaunchAgents 拉取设备已有 Subagent 名称列表供 --agent 候选点选；不支持或拉取失败时静默留空，不影响手填。
 func (a *Page) loadLaunchAgents(p *chatPane, target *launchState) {
 	h := a.harness(p)
 	if h.Files.Agents == "" || p.src == nil {
@@ -121,7 +118,6 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 	}
 }
 
-// applyLaunch 把弹框里的值交给核心：子代理、附加目录，工具有启动沙箱时再加终端沙箱。没成时原因显示在输入栏上方（act）。
 func (a *Page) applyLaunch(p *chatPane) {
 	s := p.dialog.launchState()
 	if s == nil {
@@ -151,7 +147,6 @@ func (a *Page) applyLaunch(p *chatPane) {
 	})
 }
 
-// agentCandidates 在 --agent 输入框下方画出已有 Subagent 候选按钮，点选填入输入框，再点已选中的清空。
 func agentCandidates(c *ui.Context, agents []string, target *string) {
 	if len(agents) == 0 {
 		return

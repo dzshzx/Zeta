@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// peerLines：会话消息收着时露出正文的前几行。
 const peerLines = 4
 
 // peerMessage 画另一个 Claude Code 会话发来的消息（会话互通，核心给的 Peer 是发信会话的名字）：它和用户消息一样是
@@ -66,7 +65,6 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 	})
 }
 
-// peerLong：正文长得要收起来（行数多于 peerLines，或一大段字折行后也会超过）。
 func peerLong(text string) bool {
 	return strings.Count(text, "\n") >= peerLines || len([]rune(text)) > 60*peerLines
 }

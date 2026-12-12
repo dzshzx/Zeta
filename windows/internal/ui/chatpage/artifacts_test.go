@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// artifactsStateJSON 是带产物的对话状态：两张图片、两份 Markdown、一份文字（都带正文开头的预览）、一个认不出的文件。
 const artifactsStateJSON = `"process":true,"artifacts":[
 	{"name":"mockup_android.png","path":"/brain/s1/mockup_android.png","kind":"image","group":"image","size":368771,"updatedAt":"2026-11-29T05:10:45Z",
 		"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup_android.png"}},
@@ -30,7 +29,6 @@ const artifactPlan = "# 产物页改版\n\n产物入口收进顶栏的对话菜�
 	"| 情形 | 期望 |\n| --- | --- |\n| 两张图片 | 都能看到缩略图 |\n| 长文档 | 滚动不卡 |\n\n" +
 	"```go\nfunc artifactLongLineExample(name string) string { return \"artifact-preview-long-code-line-for-wrap-toggle:\" + name }\n```\n"
 
-// openArtifactsPage 摆出带产物的对话，在顶栏的对话菜单里点「产物」；读正文的请求照 name 答。
 func (f *chatFixture) openArtifactsPage(t *testing.T) {
 	t.Helper()
 	f.newChat(t)
@@ -56,8 +54,6 @@ func (f *chatFixture) openArtifactsPage(t *testing.T) {
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "mockup_android.png") })
 }
 
-// 产物入口在顶栏的对话菜单里，输入栏不放按钮；页面不分组：图片上压着文件名，文档卡片露出清单带来的正文开头（不另读正文），
-// 认不出的文件是末尾的小标签；文档点开才读正文，图片不当文字读。
 func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	f := newChatFixture(t)
 	f.openArtifactsPage(t)
@@ -102,7 +98,6 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	}
 }
 
-// 文档产物页支持一键复制全文与全局折行切换：默认开启折行，取消后高度变小并持久化到全局设置，再次开启后恢复。
 func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 	f := newChatFixture(t)
 	f.openArtifactsPage(t)
@@ -144,7 +139,6 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 	}
 }
 
-// 产物文档读不到时给出重试按钮，点重试在原页面恢复，不重复压栈（返回一次就回到产物列表）。
 func TestArtifactDocumentLoadFailureRetry(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -175,7 +169,6 @@ func TestArtifactDocumentLoadFailureRetry(t *testing.T) {
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "对话产物") })
 }
 
-// 产物页照核心给的分组分块，组内保持核心给的顺序；认不出的分组、没带位置的图片放进其余。
 func TestArtifactGroupsFollowCore(t *testing.T) {
 	shot := &coreapi.ArtifactImageRef{Kind: "session", File: "/brain/s1/transcript.jsonl", Ref: "agy-artifact:shot.png"}
 	images, docs, others := artifactGroups([]coreapi.ArtifactInfo{

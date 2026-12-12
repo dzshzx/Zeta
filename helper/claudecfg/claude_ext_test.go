@@ -16,7 +16,6 @@ func TestClaudeHooksIsolationAndCRUD(t *testing.T) {
 	home, c := newHost(t)
 	project := filepath.Join(home, "proj")
 	testfs.PinProjectRoot(t, project)
-	// 先在 agy 目录放一条钩子，确认 claude 上下文完全隔离、不会读取或修改它。
 	agyHooks := filepath.Join(agyConfigDir(home), "hooks.json")
 	write(t, agyHooks, `{"agy-only":{"SessionStart":[{"type":"command","command":"echo agy"}]}}`)
 	write(t, filepath.Join(home, ".claude", "settings.json"), "{\n  \"theme\": \"dark\"\n}\n")
@@ -58,7 +57,6 @@ func TestClaudeHooksIsolationAndCRUD(t *testing.T) {
 		t.Errorf("project hook: %+v", view.Hooks[1])
 	}
 
-	// 原地编辑与跨事件迁移。
 	view, err = c.SaveHook(project, AgyHookDraft{
 		OriginalName: "PreToolUse#1",
 		Scope:        "user",
@@ -73,7 +71,6 @@ func TestClaudeHooksIsolationAndCRUD(t *testing.T) {
 		t.Fatalf("moved hook: %+v", view.Hooks[0])
 	}
 
-	// 全局启停（disableAllHooks），单条启停报错。
 	if _, err := c.SetHookEnabled(project, "user", "PostToolUseFailure#1", false); err == nil {
 		t.Error("per-hook toggle should fail for claude")
 	}
@@ -89,7 +86,6 @@ func TestClaudeHooksIsolationAndCRUD(t *testing.T) {
 		t.Fatalf("re-enable hooks: %+v err=%v", view.Hooks, err)
 	}
 
-	// 删除后清空 hooks 键并保留原有 theme 键。
 	view, err = c.DeleteHook(project, "user", "PostToolUseFailure#1")
 	if err != nil || len(view.Hooks) != 1 {
 		t.Fatalf("delete user hook: %+v err=%v", view.Hooks, err)
@@ -98,7 +94,6 @@ func TestClaudeHooksIsolationAndCRUD(t *testing.T) {
 	if !strings.Contains(rawSettings, `"theme": "dark"`) || strings.Contains(rawSettings, `"hooks"`) {
 		t.Errorf("unexpected settings.json: %s", rawSettings)
 	}
-	// agy 的 hooks.json 原封未动，且 agy 上下文只看到自己的钩子。
 	if !strings.Contains(read(t, agyHooks), "agy-only") {
 		t.Error("agy hooks.json was modified")
 	}
@@ -136,7 +131,7 @@ exit 9
 	t.Setenv("ZETA_AGY_BIN", agyBin)
 
 	home := t.TempDir()
-	s := New(home) // 默认即 claude
+	s := New(home)
 	ctx := context.Background()
 
 	list, err := s.ListPlugins(ctx)
@@ -209,7 +204,6 @@ func TestClaudeAutoModeAndExtraPermissions(t *testing.T) {
 		t.Error("invalid disableBypassPermissionsMode accepted")
 	}
 
-	// ReadPermissionsView 透出新增字段。
 	readView, err := c.ReadPermissionsView(PermissionsQuery{})
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +214,6 @@ func TestClaudeAutoModeAndExtraPermissions(t *testing.T) {
 		t.Fatalf("ReadPermissionsView = %+v", readView)
 	}
 
-	// 清空时保留未知键与 permissions.defaultMode。
 	if view, err = c.SetAutoModeView(PermissionsQuery{ExpectedVersion: readView.Version}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +322,6 @@ func TestClaudeMemoryHierarchyRulesAndAutoDream(t *testing.T) {
 	if len(m.ProjectRules) != 1 || m.ProjectRules[0].FileName != "arch.md" {
 		t.Fatalf("ProjectRules = %+v", m.ProjectRules)
 	}
-	// 可写新规则并可删除规则。
 	newRule := filepath.Join(project, ".claude", "rules", "extra.md")
 	if _, err := c.WriteDocument(newRule, "新规则\n", "", false); err != nil {
 		t.Fatalf("WriteDocument project rule: %v", err)

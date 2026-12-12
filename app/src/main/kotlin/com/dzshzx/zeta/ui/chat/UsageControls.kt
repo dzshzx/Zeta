@@ -56,7 +56,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 普通档位和特殊模式共同单选，速度与 Ultracode 独立。各组由中枢按模型能力提供。 */
 @Composable
 fun EffortChip(
     effort: String?,
@@ -184,7 +183,6 @@ private fun ultracodeGroup(on: Boolean, onToggle: (Boolean) -> Unit): MenuEntry 
     return MenuEntry(items = listOf(toggle))
 }
 
-/** Claude Code 的产品名，各语言都不翻译。 */
 private const val ULTRACODE = "Ultracode"
 
 private val EffortGaugeCache = ConcurrentHashMap<Long, ImageVector>()
@@ -197,7 +195,6 @@ fun effortGauge(level: Int, steps: Int, ultracode: Boolean = false): ImageVector
     return EffortGaugeCache.computeIfAbsent(key) { ZetaIcons.gauge(clamped, count, ultracode) }
 }
 
-/** 上下文用了多少的颜色，三档固定：够用是成功色，快满是警告色，马上要压缩或发不出去了是出错色。供用量弹窗里的进度条使用。 */
 @Composable
 private fun levelColor(level: ContextLevel): Color =
     statusColor(
@@ -208,7 +205,6 @@ private fun levelColor(level: ContextLevel): Color =
         },
     )
 
-/** 思考强度后面的用量按钮：单色上下文圆环，百分比在读屏说明和用量弹窗里。点开是用量弹窗（订阅额度、上下文、累计）。 上下文用量还不知道时是空环，照样点得开。 */
 @Composable
 fun UsageButton(usage: UsageView, onClick: () -> Unit) {
     val percent = usage.fraction?.let { (it * 100).toInt() }
@@ -225,10 +221,6 @@ fun UsageButton(usage: UsageView, onClick: () -> Unit) {
     }
 }
 
-/**
- * 上下文圆环：Miuix 的定量圆环，画在底栏图标位（[IconButtonSize.Medium.icon]）正中，外径按 [ZetaIcons.ROUND_OUTER]
- * 折算，和思考强度的刻度表一样大、一样和按钮同心； 前景取底栏统一单色（[LocalContentColor]），轨道用半透明字色；[fraction] 不知道时只画轨道。
- */
 @Composable
 private fun ContextRing(fraction: Float?) {
     val colors = MiuixTheme.colorScheme
@@ -248,7 +240,6 @@ private fun ContextRing(fraction: Float?) {
     }
 }
 
-/** 用量统计：订阅额度（[quota]）、上下文占用、本对话累计、各轮明细，底部是一键压缩。 */
 @Composable
 fun UsageDialog(
     visible: Boolean,
@@ -266,7 +257,6 @@ fun UsageDialog(
             ButtonBar(
                 ButtonBarAction(
                     Strings.composerCompact(),
-                    // 还没有上下文的数（一轮都没答完）时没有可压缩的
                     enabled = canCompact && usage.contextKnown,
                     role = ButtonRole.Primary,
                     onClick = {
@@ -278,7 +268,6 @@ fun UsageDialog(
         },
     ) {
         GlassSectionCard(insideMargin = UsageCardPadding) {
-            // 额度段自己在下面留出和上下文一段的间距：它什么都不画（不显示额度）时不留空
             quota?.invoke()
             ContextSection(usage)
         }
@@ -291,7 +280,6 @@ fun UsageDialog(
     }
 }
 
-/** 本对话累计：各类 token 和费用，有缺的注明。 */
 @Composable
 private fun TotalsSection(usage: UsageView) {
     UsageSectionHeader(
@@ -321,7 +309,6 @@ private fun TotalsLines(usage: UsageView) {
     }
 }
 
-/** 各轮明细（中枢已按新在前排好并截断到最近 50 轮）。 */
 @Composable
 private fun TurnsSection(usage: UsageView) {
     UsageSectionHeader(Strings.composerPerTurn(), null)
@@ -346,13 +333,10 @@ private fun ContextSection(usage: UsageView) {
     }
 }
 
-/** 用量弹窗里各段之间的距离（额度、上下文、累计、各轮）。 */
 internal val UsageSectionGap = 18.dp
 
-/** 用量弹窗里分组卡片的内边距。 */
 private val UsageCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
 
-/** 用量弹窗里一段的标题行：左边标题，右边一个值（默认和标题同色，数字等宽）。 */
 @Composable
 internal fun UsageSectionHeader(
     title: String,
@@ -411,5 +395,4 @@ private fun TurnRow(turn: UsageTurnView) {
     }
 }
 
-/** 上下文圆环的线宽（见 [ContextRing]）。 */
 private val RING_STROKE = 1.6.dp

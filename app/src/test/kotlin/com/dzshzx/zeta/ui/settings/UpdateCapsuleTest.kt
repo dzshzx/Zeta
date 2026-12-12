@@ -16,7 +16,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证更新进度胶囊的除零防护与不可点时不附加按钮语义。 */
 class UpdateCapsuleTest : ComposeUiTest() {
     @Test
     fun capsuleGuardsNonPositiveSizeAgainstDivideByZero() {

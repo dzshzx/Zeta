@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// noisyPNG 是一张 w×h 的 PNG，像素各不相同（压不小），alpha 是每个像素的透明度。
 func noisyPNG(t *testing.T, w, h int, alpha uint8) []byte {
 	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
@@ -40,7 +39,6 @@ func decodedSize(t *testing.T, data string) (w, h int, format string) {
 	return cfg.Width, cfg.Height, format
 }
 
-// sessions.image 带 max_edge 时给按比例缩小的图：不透明的编成 JPEG，有透明的编成 PNG；不用缩的、没带 max_edge 的给原图。
 func TestSessionsImageMaxEdge(t *testing.T) {
 	e := testEnv(t)
 	path := e.Root + "/-w/" + sessionA + ".jsonl"
@@ -69,7 +67,6 @@ func TestSessionsImageMaxEdge(t *testing.T) {
 	}
 }
 
-// sessions.image 带 min_edge 时保证短边不低于 min_edge，同时受 max_edge 上限约束；不放大原本短边已小于 min_edge 的图。
 func TestSessionsImageMinEdge(t *testing.T) {
 	e := testEnv(t)
 	path := e.Root + "/-w/" + sessionA + ".jsonl"
@@ -89,22 +86,18 @@ func TestSessionsImageMinEdge(t *testing.T) {
 		return asObj(c.ok("sessions.image", `"file":`+quote(path)+`,"ref":"`+ref+`"`+extra))
 	}
 
-	// 长竖图：按短边 min_edge=150 缩成 150×325（不因长边上限过小而模糊）
 	img := get("0.0", `,"min_edge":150,"max_edge":450`)
 	if w, h, _ := decodedSize(t, img["data"].(string)); w != 150 || h != 325 {
 		t.Fatalf("长竖图缩成 %d×%d，期望 150×325", w, h)
 	}
-	// 宽横图：按短边 min_edge=150 缩成 320×150
 	img = get("0.1", `,"min_edge":150,"max_edge":450`)
 	if w, h, _ := decodedSize(t, img["data"].(string)); w != 320 || h != 150 {
 		t.Fatalf("宽横图缩成 %d×%d，期望 320×150", w, h)
 	}
-	// 超长图：min_edge=150 算得高 625 > max_edge=450，被上限钳到 108×450
 	img = get("0.2", `,"min_edge":150,"max_edge":450`)
 	if w, h, _ := decodedSize(t, img["data"].(string)); w != 108 || h != 450 {
 		t.Fatalf("超长图缩成 %d×%d，期望 108×450", w, h)
 	}
-	// 原图短边已低于 min_edge 且长边低于 max_edge：直接给原图，不放大
 	if got := get("0.3", `,"min_edge":150,"max_edge":450`); got["data"] != small {
 		t.Fatal("短边低于 min_edge 时不应重编码放大")
 	}

@@ -462,7 +462,6 @@ func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 		t.Fatalf("busy 应压过 waiting 并附带设备名：%+v", occ)
 	}
 
-	// Tailscale 1 分钟内只查一次，超时后刷新
 	_ = rig.mgr.PlaceOf("192.0.2.4 1 192.0.2.2 22", "DESKTOP")
 	if rig.tsRuns != 1 {
 		t.Fatalf("1 分钟内 tailscale 应只调用 1 次，实际 %d", rig.tsRuns)
@@ -502,7 +501,6 @@ func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 	rig := newTestRig(t, "zeta")
 
-	// 无人占用直接成功
 	if res := rig.mgr.HandOff(testSessA); !res.Handed || res.Status != nil {
 		t.Fatalf("无人占用应直接交接成功：%+v", res)
 	}
@@ -526,7 +524,6 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 		t.Fatalf("其他会话不应收到信号：%v", rig.proc.received(141))
 	}
 
-	// 正忙终端不动
 	rig.proc.add(142, &fakeProcEntry{cmdline: []string{"claude"}})
 	rig.writeClaudeReg(142, `{"pid":142,"sessionId":"`+testSessA+`","status":"busy","entrypoint":"cli"}`)
 	if res := rig.mgr.HandOff(testSessA); res.Handed || res.Status == nil || *res.Status != sessionproto.StatusBusy {
@@ -551,7 +548,6 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 	}
 	rig.proc.remove(143)
 
-	// 另一个包托管的进程走 HostBackend.RequestRelease 释放
 	otherDir := rig.hostDir("zeta-dev", "k-rel")
 	rig.host.hosts[otherDir] = HostedProcess{Dir: otherDir, Package: "zeta-dev", PID: 144, Harness: sessionproto.HarnessClaude, Session: testSessA}
 	rig.host.onRel = func(dir string) error {
@@ -582,7 +578,6 @@ func TestReleaseHostedSkipsBusyAncestorsAndEscalates(t *testing.T) {
 	})
 	rig.writeClaudeReg(150, `{"pid":150,"sessionId":"`+testSessA+`","status":"idle"}`)
 
-	// 正忙时不释放
 	if released, busy := rig.mgr.ReleaseHosted(testSessA); released != 0 || !busy {
 		t.Fatalf("正忙不应释放：released=%d busy=%v", released, busy)
 	}
@@ -630,7 +625,6 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 		},
 	})
 
-	// 本包托管进程不应被 EndElsewhere 结束
 	ownDir := rig.hostDir("zeta", "k-own")
 	rig.host.hosts[ownDir] = HostedProcess{Dir: ownDir, Package: "zeta", PID: 162, Harness: sessionproto.HarnessClaude, Session: testSessA}
 	rig.proc.add(162, &fakeProcEntry{
@@ -656,7 +650,6 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 		t.Fatalf("本包托管进程不应被 EndElsewhere 触碰：%v", rig.proc.received(162))
 	}
 
-	// Active 与 EndOwnHosted
 	if rig.mgr.Active(testSessA) {
 		t.Fatal("外部已清且本包空闲时 Active 应为假")
 	}

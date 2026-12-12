@@ -35,7 +35,6 @@ class MenuPopupImeTest : ComposeUiTest() {
             ZetaTheme(windowBackdrop = false) {
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
-                        // 屏高 817dp、键盘 360dp：+ 号在键盘上沿上方一点，它下面窗口里还空着，没有键盘时菜单会往下展开
                         Box(Modifier.padding(top = 400.dp, start = 16.dp)) {
                             Box(Modifier.size(36.dp).testTag("plus"))
                             AnchoredMenu(
@@ -77,7 +76,6 @@ class MenuPopupImeTest : ComposeUiTest() {
     private companion object {
         val KEYBOARD = 360.dp
 
-        /** 输入栏附件菜单的几项（见 Composer.kt 的 attachMenu），最后一项单独一组。 */
         val ROWS = listOf("图片", "拍照", "文件", "文件夹", "输入路径", "常用指令")
     }
 }

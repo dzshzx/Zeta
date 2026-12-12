@@ -18,10 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 对话的会话号换了（新对话拿到会话号、/clear 换了新会话）：按会话登记的各处（手机工具、后台对话、输入栏草稿）都换到新号下， 之后按新号找得回同一份。新加按会话登记的东西时，在
- * [ConversationStore.sessionChanged] 里跟着换，并在这里加一句断言。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -73,13 +69,10 @@ class SessionRekeyTest {
                 foregroundConvId = convId,
             )
             awaitCore { chat.busy }
-            // 切走使原对话进入后台（parked）
             runtime.conversations.startNew()
-            // 发出了、会话号还没来：草稿按对话的 key 放着
             val draft = runtime.drafts.of(chat)
             assertSame(chat.phone, runtime.platform.phoneHost.phoneFor(chat.key, chat.backend))
 
-            // 核心报来会话号（新对话的第一轮）
             transport.pushConversationsDelta(
                 conversations =
                     listOf(
@@ -95,7 +88,6 @@ class SessionRekeyTest {
             awaitCore { chat.sessionId == "s-first" }
             assertFoundUnder(runtime, chat, draft, "s-first", chat.key)
 
-            // /clear：换了新会话
             transport.pushConversationsDelta(
                 conversations =
                     listOf(

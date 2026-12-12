@@ -10,7 +10,6 @@ import (
 // 由核心看它这里开着没有。开着就走对话自己的改名、接管、结束，
 // 没开着时调用方照旧改文件。
 
-// openSession 是核心里开着的会话 session 的对话；没有时为 nil。
 func (m *Manager) openSession(session string) *Conversation {
 	if session == "" {
 		return nil
@@ -42,7 +41,6 @@ func (m *Manager) RenameSession(session, title string) (written string, open boo
 func (m *Manager) HandOffSession(session string) (sessionproto.Handoff, error) {
 	result, err := m.handOffWith(session, m.openSession(session))
 	if errors.Is(err, errClosed) {
-		// 对话正好收掉了，没有输入栏要解开
 		return result, nil
 	}
 	return result, err

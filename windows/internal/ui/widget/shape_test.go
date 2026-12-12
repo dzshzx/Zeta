@@ -8,8 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestSurfaceNoTileSeamOnFractionalOffset 核对宽或高超过瓦片上限的大圆角卡片放在小数像素起点时，
-// 内部填充颜色完全均匀，不因瓦片拼缝出现 1 像素竖向暗缝。
 func TestSurfaceNoTileSeamOnFractionalOffset(t *testing.T) {
 	tt := tester.NewWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(true))
@@ -31,7 +29,6 @@ func TestSurfaceNoTileSeamOnFractionalOffset(t *testing.T) {
 	}
 }
 
-// TestSurfaceBlurPosition 核对带 Blur 的 Surface 在非原点位置绘制时，毛玻璃取样和圆角裁切都落在元素自身位置而非左上角。
 func TestSurfaceBlurPosition(t *testing.T) {
 	widget.SetTranslucent(true)
 	t.Cleanup(func() { widget.SetTranslucent(true) })
@@ -57,7 +54,6 @@ func TestSurfaceBlurPosition(t *testing.T) {
 	}
 }
 
-// TestShapeInnerAndSegment 核对 Shape.Inner 与 Surface.Segment 保持四角独立与同心递减。
 func TestShapeInnerAndSegment(t *testing.T) {
 	outer := widget.Shape{Radii: [4]float32{12, 12, 0, 0}}
 	inner := outer.Inner(4)

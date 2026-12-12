@@ -38,7 +38,6 @@ func TestDraftsFollowEachConversation(t *testing.T) {
 	if f.app.pane.draft != "新对话里没发的" {
 		t.Fatalf("再点新对话：%q", f.app.pane.draft)
 	}
-	// 发出去了就不再是草稿；拿到会话号以后下一个新对话从空的开始
 	f.click(t, "消息")
 	f.tt.Key(0, ui.KeyEnter)
 	f.push(`"session":"s9"`)
@@ -95,7 +94,6 @@ func TestDraftsSurviveRestart(t *testing.T) {
 	}
 }
 
-// draftsOnDisk 是设置目录里存草稿的那一项。
 func draftsOnDisk(t *testing.T, f *chatFixture) string {
 	t.Helper()
 	store, err := settings.Open(filepath.Join(f.hub.Settings().DraftsDir(), "zeta_drafts.json"))
@@ -106,7 +104,6 @@ func draftsOnDisk(t *testing.T, f *chatFixture) string {
 	return text
 }
 
-// 打字时不是每个字都存盘：停下约一秒才存一次；切到别的对话时马上存。
 func TestDraftsSaveAfterTypingStops(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
@@ -127,7 +124,6 @@ func TestDraftsSaveAfterTypingStops(t *testing.T) {
 	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 1 || saved[0].Text != "登录页的按钮再大一点，颜色也换" {
 		t.Fatalf("切走时存的：%+v", saved)
 	}
-	// 关窗口时也马上存
 	f.click(t, "消息")
 	f.tt.Type("新对话里的")
 	f.app.SaveDrafts()
@@ -136,7 +132,6 @@ func TestDraftsSaveAfterTypingStops(t *testing.T) {
 	}
 }
 
-// 编辑消息时存的草稿是开始编辑前输入栏里的，不是编辑中的字；切走时编辑作废，输入栏放回原样。
 func TestDraftsIgnoreMessageBeingEdited(t *testing.T) {
 	f := openedForActions(t)
 	f.click(t, "消息")
@@ -161,8 +156,6 @@ func TestDraftsIgnoreMessageBeingEdited(t *testing.T) {
 	}
 }
 
-// 侧栏行尾的「草稿」和悬停提示里草稿的开头照 RowDraft（侧栏怎么画在 ui 包的 TestSidebarMarksDrafts）：正开着的那个没有，
-// 草稿删空了没有，重开 Zeta 后从存盘的那份照样有。
 func TestRowDrafts(t *testing.T) {
 	f := newChatFixture(t)
 	marked := func() (bool, string) {
@@ -193,7 +186,6 @@ func TestRowDrafts(t *testing.T) {
 	if _, tip := marked(); !strings.HasSuffix(tip, "草稿：src") {
 		t.Fatalf("只有附件时的提示 %q", tip)
 	}
-	// 回去把草稿删空：不再标
 	f.click(t, "修登录页")
 	f.app.pane.draft = ""
 	f.app.pane.att.Files = nil
@@ -204,7 +196,6 @@ func TestRowDrafts(t *testing.T) {
 	}
 }
 
-// ForgetDrafts 清掉已删会话在内存、盘上与图片目录的草稿，包括当前正开着的会话（切走时不写回去）。
 func TestForgetDraftsClearsMemoryAndDisk(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
@@ -257,7 +248,6 @@ func TestRestoreDraftIgnoresStaleAsyncCallback(t *testing.T) {
 	f.app.post = func(fn func()) { pending = append(pending, fn) }
 	t.Cleanup(func() { f.app.post = origPost })
 
-	// 场景 1：中途发送消息后，晚到的恢复回调不得污染输入栏
 	f.click(t, "修登录页")
 	if len(pending) == 0 || f.app.pane.att.Loading != 1 {
 		t.Fatalf("应已发起异步读图：pending=%d loading=%d", len(pending), f.app.pane.att.Loading)

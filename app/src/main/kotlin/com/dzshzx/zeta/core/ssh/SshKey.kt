@@ -57,7 +57,6 @@ class SshKey(private val private: PrivateKey, public: PublicKey, private val com
         private val SPKI_PREFIX =
             byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
 
-        /** 存得下的主机公钥类型（OpenSSH 的主机密钥只有这几种）。 */
         private val HostKeyTypes =
             setOf(
                 ALGORITHM,

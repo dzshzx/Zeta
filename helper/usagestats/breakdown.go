@@ -88,7 +88,6 @@ func agentBreakdown(db *DB, query string, key []any, total float64) ([]AgentRow,
 	return out, nil
 }
 
-// share 等价于 round(amount / total, 4) if total else None。
 func share(amount, total float64) *float64 {
 	if total == 0 {
 		return nil
@@ -147,8 +146,6 @@ type sessionAcc struct {
 	subAmount float64
 }
 
-// sessionBreakdown 按会话汇总：请求数、子代理数、token、金额、占周期金额的 share，以及按周期额度估算折成的
-// quota_percent（没有估算时为 nil）。按金额降序。
 func sessionBreakdown(db *DB, query string, key []any, total float64, quota *float64) ([]SessionRow, error) {
 	rows, err := db.Query(
 		"SELECT file, MIN(agent) agent, COUNT(*) n, MIN(ts) first, MAX(ts) last, "+
@@ -171,7 +168,7 @@ func sessionBreakdown(db *DB, query string, key []any, total float64, quota *flo
 			s.subagents++
 			s.subAmount += r.Float("amount")
 		} else {
-			s.agent = r.StrP("agent") // 会话自己的角色：主会话 main
+			s.agent = r.StrP("agent")
 		}
 		s.requests += r.Int("n")
 		s.first = min(s.first, r.Float("first"))

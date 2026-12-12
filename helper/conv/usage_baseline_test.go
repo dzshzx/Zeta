@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// writeFile 写一份一行一个 JSON 的文件，返回路径。
 func writeFile(t *testing.T, name string, lines ...string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), name)
@@ -20,7 +19,6 @@ func writeFile(t *testing.T, name string, lines ...string) string {
 	return p
 }
 
-// costStateRecord 写一份会话记录，最后一行 cost-state 记着累计输入 30、费用 0.3。
 func costStateRecord(t *testing.T) string {
 	return writeFile(t, "s1.jsonl",
 		`{"type":"cost-state","totalCostUSD":0.1,"modelUsage":{"m":{"inputTokens":10}}}`,
@@ -28,18 +26,15 @@ func costStateRecord(t *testing.T) string {
 		`{"type":"cost-state","totalCostUSD":0.3,"modelUsage":{"m":{"inputTokens":30}}}`)
 }
 
-// result 是累计输入 input、费用 cost 的 result 行，这一轮自己的输入是 2。
 func result(input, cost string) string {
 	return `{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":` + cost +
 		`,"usage":{"input_tokens":2},"modelUsage":{"m":{"inputTokens":` + input + `}}}`
 }
 
-// hostLog 写一份托管输出日志：跑完过一轮，累计输入 40、费用 0.45。接上它的一方从第 3 行读起。
 func hostLog(t *testing.T) string {
 	return writeFile(t, "out.jsonl", initLine("s1"), result("40", "0.45"))
 }
 
-// lastTurn 是对话 c 最近一轮的用量。
 func lastTurn(t *testing.T, c *Conversation) usage.Turn {
 	t.Helper()
 	v, _ := c.Call(func() (any, error) { return c.usageView(), nil })
@@ -50,8 +45,6 @@ func lastTurn(t *testing.T, c *Conversation) usage.Turn {
 	return turns[len(turns)-1]
 }
 
-// resumeOneTurn 打开会话 s1（记录见 costStateRecord），发一条消息起进程，接上托管进程（attached）后跑完一轮，返回这一轮的用量。
-// 托管输出日志都是 log。
 func resumeOneTurn(t *testing.T, log string, attached host.Attached, final string) usage.Turn {
 	t.Helper()
 	h := newHarness(t)
@@ -69,8 +62,6 @@ func resumeOneTurn(t *testing.T, log string, attached host.Attached, final strin
 	return lastTurn(t, c)
 }
 
-// 续上会话起了新进程：第一轮从记录里最后一行 cost-state 接着算，费用是 Claude Code 报的。
-// 接上了本包已在跑的进程：从它输出日志里接上之前最后一个 result 接着算；它还一轮没跑完时不知道，退回只算主对话这一轮。
 func TestFirstTurnBaselineFollowsTheAttachedProcess(t *testing.T) {
 	empty := writeFile(t, "empty.jsonl", initLine("s1"))
 	if turn := resumeOneTurn(t, empty, host.Attached{Key: "k", From: 1}, result("40", "0.45")); turn.Tokens.Input != 10 ||
@@ -86,7 +77,6 @@ func TestFirstTurnBaselineFollowsTheAttachedProcess(t *testing.T) {
 	}
 }
 
-// 重新打开对话、接回还在跑的后台进程：第一轮也从它输出日志里接上之前最后一个 result 接着算。
 func TestReopenedConversationContinuesTheRunningProcess(t *testing.T) {
 	h := newHarness(t)
 	log := hostLog(t)
@@ -109,7 +99,6 @@ func TestReopenedConversationContinuesTheRunningProcess(t *testing.T) {
 	}
 }
 
-// 起进程时的基线：新对话从零起；续上会话读它自己的记录；分支（还没有自己的会话号）读原会话的；找不到记录时不知道。
 func TestCarriedUsagePicksTheResumedRecord(t *testing.T) {
 	record := costStateRecord(t)
 	var asked []string

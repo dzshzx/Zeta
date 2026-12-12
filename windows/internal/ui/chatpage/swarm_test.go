@@ -42,8 +42,6 @@ const sampleSwarmPushJSON = `{"type":"conv.swarm","conv":"w1","full":true,"id":"
 		{"seq":4,"agent":"beta","text":"@coordinator [done] beta-ok (ref #1)","time":"21:53","mentions":["coordinator"],"seqRefs":[1]}
 	]}`
 
-// 只有 swarm（无普通后台任务）时：侧栏计数纳入 WorkingCount；右侧栏的队伍卡一步直达看板；
-// 后台任务面板顶部是可点击入口行，不再显示旧的静态成员列表，也不多画「暂无后台任务」空分组。
 func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -53,7 +51,6 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
 		t.Fatalf("侧栏入口：count=%q tip=%q", count, tip)
 	}
-	// 顶栏胶囊写协同，右侧栏的队伍卡点一下直接进看板页。
 	f.see(t, "协同 1", "Sample Swarm", "alpha", "打开消息板与分工")
 	f.notSee(t, "后台运行", "gamma")
 	f.click(t, "打开消息板与分工")
@@ -71,12 +68,10 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	}
 	f.see(t, "消息")
 
-	// 从侧栏进入后台任务面板：只有 swarm 时只显示入口卡片，不画「暂无后台任务」，不画旧静态成员行。
 	f.click(t, "后台任务")
 	f.see(t, "协同工作板", "Sample Swarm", "1 工作中 · 2 等待 · 1 已终止", "1 条告警")
 	f.notSee(t, "暂无后台任务", "Gemini 4 Neon (High)")
 
-	// 点击入口卡片压栈进看板。
 	f.click(t, "Sample Swarm")
 	if got := f.sent("conv.swarm"); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("后台任务页点入口应订阅 conv.swarm：%v", got)
@@ -85,7 +80,6 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	f.see(t, "Minimal echo verification")
 }
 
-// 同时有普通后台任务和 swarm 时：任务条计数合并两者并进任务列表页，列表页顶部有可点击的 Swarm 入口，下面列普通任务。
 func TestSwarmWithOrdinaryTasks(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -107,7 +101,6 @@ func TestSwarmWithOrdinaryTasks(t *testing.T) {
 	}
 }
 
-// 覆盖：协调者与目标、计划里的分组与任务、正在做的、已结束的默认收起与展开、点击告警条进子代理、点击成员进子代理。
 func TestSwarmOverviewInteractions(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -143,7 +136,6 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 		t.Fatalf("再点一次收起，实际 %d 处", n)
 	}
 
-	// 点击告警条直接打开 beta 的子代理详情页。
 	f.click(t, "beta 执行出错：step timed out")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"conv_beta","watch":true}` {
 		t.Fatalf("点告警条进子代理：%v", got)
@@ -151,21 +143,18 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 	f.click(t, "返回")
 	f.sent("conv.subagent")
 
-	// 点击活跃成员 alpha 打开子代理详情页。
 	f.clickRole(t, ui.RoleButton, "alpha")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"conv_alpha","watch":true}` {
 		t.Fatalf("点成员进子代理：%v", got)
 	}
 }
 
-// 覆盖：按成员筛选、频道芯片条件显示、加载更早消息、#序号点击触发 LocateSwarmSeq 拉取更早并定位高亮。
 func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "打开消息板与分工")
 
-	// 推送带省略区间的消息板（omitted=2，仅载入 #3、#4，#4 引用了省略区间里的 #1）；无非 main 频道。
 	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":4,"boardEpoch":1,"workingCount":1,"omitted":2,"total":4,"lastPostTime":"21:53",
 		"channels":[{"name":"main"}],
@@ -180,14 +169,12 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 		]}`)
 
 	f.see(t, "加载更早消息（已省略 2 条）", "[done] alpha-ok", "[done] beta-ok")
-	// 没有非 main 频道时不画频道筛选芯片。
 	f.notSee(t, "全部频道")
 
 	// 按成员筛选：只看 alpha 时保留 alpha 发的帖，藏掉 beta 发的帖。左边名单里也有一个 alpha 按钮，筛选的在右边。
 	f.filterSwarm(t, "alpha")
 	f.see(t, "[done] alpha-ok")
 	f.notSee(t, "[done] beta-ok")
-	// 切回全部。
 	f.click(t, "全部")
 	f.see(t, "[done] alpha-ok", "[done] beta-ok")
 
@@ -197,7 +184,6 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 		{"seq":2,"agent":"coordinator","text":"@beta Second brief post","time":"21:51","kind":"brief","mentions":["beta"]}
 	],"omitted":0,"total":4,"boardEpoch":1}`
 
-	// 点击帖子 #4 里的 #1 引用：触发 LocateSwarmSeq -> conv.swarm_earlier，拉回并高亮 #1。
 	f.click(t, "跳转到 #1")
 	earlier := f.sent("conv.swarm_earlier")
 	if len(earlier) != 1 || !strings.Contains(earlier[0], `"beforeSeq":3`) || !strings.Contains(earlier[0], `"fromSeq":1`) {
@@ -210,7 +196,6 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 		t.Fatalf("定位后要高亮 #1，实际 %d", v.highlightSeq)
 	}
 
-	// 推送包含非 main 频道与行内代码的更新：应出现频道筛选芯片并可按频道筛选，行内代码去掉反引号正常显示。
 	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":5,"boardEpoch":1,"omitted":0,"total":5,"lastPostTime":"21:54:09",
 		"channels":[{"name":"main"},{"name":"backend"}],
@@ -228,7 +213,6 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 	f.notSee(t, "Main post text")
 }
 
-// 点 #序号 定位时拉取更早帖子出错：提示写成「定位失败」，不占用「加载更早消息失败」那条；切筛选后提示消失。
 func TestSwarmLocateSeqFailureShowsLocateError(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -256,7 +240,6 @@ func TestSwarmLocateSeqFailureShowsLocateError(t *testing.T) {
 	f.notSee(t, "定位 #1 失败：")
 }
 
-// 待滚动的目标序号不在当前列表里时会一直挂着；用户切筛选后应清掉，免得之后的推送把列表拽过去。
 func TestSwarmPendingScrollClearedByFilter(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -276,7 +259,6 @@ func TestSwarmPendingScrollClearedByFilter(t *testing.T) {
 	}
 }
 
-// filterSwarm 点消息板上筛选成员 name 的按钮：和左边名单里的同名行比，它在最右边。
 func (f *chatFixture) filterSwarm(t *testing.T, name string) {
 	t.Helper()
 	at := -1
@@ -289,7 +271,6 @@ func (f *chatFixture) filterSwarm(t *testing.T, name string) {
 	f.clickButton(t, name, at)
 }
 
-// 覆盖：多机远端不支持提示、读盘失败提示（保留上一份数据不清空）。
 func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -299,13 +280,11 @@ func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Cloud Swarm","backend":"cloud-vm","remoteUnsupported":true,"members":[],"messages":[]}`)
 	f.see(t, "Cloud Swarm", "这个协同工作板的成员在远端环境 cloud-vm 上，Zeta 暂时只能查看本机的协同工作板")
 
-	// 读盘失败（stale=true）：显示错误提示同时保留成员数据。
 	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Sample Swarm","backend":"local",
 		"readError":"invalid json","stale":true,"members":[{"name":"alpha","role":"worker","status":"waiting","steps":4,"posts":1}],"messages":[]}`)
 	f.see(t, "读取最新数据失败，当前显示上次快照：invalid json", "alpha")
 }
 
-// 「加载更早消息」在最底下，点了从更早的接着往下排。
 func TestSwarmLoadEarlier(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

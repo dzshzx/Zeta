@@ -105,21 +105,19 @@ type SubagentResult struct {
 	SessionExists map[string]bool
 }
 
-// subagentTranscript 是一个子代理归约前的内容和读记录的进度。
 type subagentTranscript struct {
-	// subagentTranscript 是单个子代理归约前的内容和读记录进度。
 	agentID string        // 规范子代理 ID（已知时），用于剥离 agybridge 实时流 <agentID>:<callID> 前缀去重
 	file    string        // 记录文件（主机上的路径），历史图片要靠它去取；还没找到时为空
 	meta    *SubagentMeta // 还没读到时为 nil
-	prompt  string        // 交给它的指令
-	offset  int64         // 下次从记录的这个字节接着读
-	line    int64         // 和它是第几行（图片的位置要用行号）
-	more    bool          // 上次只读了一段，后面还有，接着读不用等
-	missing bool          // 找过了，没有这个子代理的记录（还没写出来，或者会话已经删了）
-	loaded  bool          // 读到过记录（不管有没有找到）
-	idleMs  int64         // 上次读的时候，记录已经多久没写了
-	skipped int           // 没留下的更早的记录事件数
-	model   string        // 记录里最近一次回答实际用的模型和思考强度，meta 里的是派它时指定的
+	prompt  string
+	offset  int64
+	line    int64 // 和它是第几行（图片的位置要用行号）
+	more    bool  // 上次只读了一段，后面还有，接着读不用等
+	missing bool  // 找过了，没有这个子代理的记录（还没写出来，或者会话已经删了）
+	loaded  bool  // 读到过记录（不管有没有找到）
+	idleMs  int64 // 上次读的时候，记录已经多久没写了
+	skipped int
+	model   string // 记录里最近一次回答实际用的模型和思考强度，meta 里的是派它时指定的
 	effort  string
 
 	fileEvents []SubagentEvent
@@ -142,10 +140,8 @@ type subagentTranscript struct {
 	liveSyntheticCovered map[string]string
 }
 
-// settled：记录收齐了，没找到，或者已经有一会儿没写了。
 func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= subagentSettleMs }
 
-// applyRead 收下 Deps.Store.Subagent 一次读出的结果。
 func (t *subagentTranscript) applyRead(res SubagentResult) {
 	t.loaded = true
 	if res.Missing {
@@ -172,11 +168,9 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 		}
 	}
 	t.appendFileEvents(res.Events)
-	// 文件追上了的输出流事件不再要
 	t.liveEvents = t.uncoveredAll(t.liveEvents)
 }
 
-// applyHead：换了记录文件就从头来，记下元数据和读到的位置。
 func (t *subagentTranscript) applyHead(res SubagentResult) {
 	if res.Reset || (t.file != "" && res.File != t.file) {
 		t.reset()
@@ -208,7 +202,6 @@ func (t *subagentTranscript) reset() {
 	t.model, t.effort = "", ""
 }
 
-// appendFileEvents：开头的指令单独记，其余的收下，只留最后 subagentKeep 条。
 func (t *subagentTranscript) appendFileEvents(events []SubagentEvent) {
 	for _, e := range events {
 		if e.Prompt {
@@ -254,7 +247,6 @@ func syntheticToolSig(name string, input json.RawMessage) string {
 	return name + "\x00" + strings.TrimSpace(string(input))
 }
 
-// index 记下文件里这条事件有的消息、工具调用、工具结果。
 func (t *subagentTranscript) index(e SubagentEvent) {
 	if t.fileMessages == nil {
 		t.fileMessages = map[string]bool{}
@@ -326,7 +318,6 @@ func (t *subagentTranscript) markSyntheticResultDone(toolUseID string) {
 	}
 }
 
-// observeLive 收下输出流里子代理的一条事件，返回有没有留下（文件里都有了就不留）。
 func (t *subagentTranscript) observeLive(e SubagentEvent) bool {
 	t.collectSyntheticCovered(&t.liveSyntheticCovered, e)
 	kept, ok := t.uncovered(e, t.liveSyntheticCovered)
@@ -411,7 +402,6 @@ func (t *subagentTranscript) uncovered(e SubagentEvent, syntheticCovered map[str
 	return e, true
 }
 
-// items 归约出条目。running 时最后还没有结果的工具调用显示为进行中，否则标记为已中断。
 func (t *subagentTranscript) items(running bool) []*transcript.Item {
 	r := transcript.New("sa-")
 	for _, e := range t.fileEvents {
@@ -424,8 +414,6 @@ func (t *subagentTranscript) items(running bool) []*transcript.Item {
 	return r.Items
 }
 
-// apply 把一条事件交给归约器；sessionFile 是它所在的记录（输出流里的为空）。
-// 记录里 user 的文字是之后续派给它的消息（第一条指令已经拿出去了）。
 func (e SubagentEvent) apply(r *transcript.Reducer, sessionFile string) {
 	switch e.Type {
 	case "assistant":
@@ -435,7 +423,6 @@ func (e SubagentEvent) apply(r *transcript.Reducer, sessionFile string) {
 	}
 }
 
-// toolUses 是读到的工具调用一共几次（含没留下的更早的那些）。
 func (t *subagentTranscript) toolUses() int {
 	n := t.fileToolCount
 	for _, e := range t.liveEvents {
@@ -467,7 +454,6 @@ func (t *subagentTranscript) findToolStep(toolUseID string) (name string, input 
 	return "", nil, false
 }
 
-// findToolInput 倒序查找已读入事件中对应 toolUseID 的原始工具参数。
 func (t *subagentTranscript) findToolInput(toolUseID string) json.RawMessage {
 	_, input, ok := t.findToolStep(toolUseID)
 	if !ok || len(input) == 0 {

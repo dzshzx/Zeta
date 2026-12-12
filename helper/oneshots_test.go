@@ -18,8 +18,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/storage"
 )
 
-// 核心上做完就答的方法（oneshots.go、endelsewhere.go）：经 serve 发到核心。
-
 func startOneShots(t *testing.T) (*env, *serveClient) {
 	t.Helper()
 	e := testEnv(t)
@@ -27,13 +25,11 @@ func startOneShots(t *testing.T) (*env, *serveClient) {
 	return e, startServe(t, e, testIdle)
 }
 
-// result 是 ok 给的 result（一个对象）。
 func result(c *serveClient, method, params string) obj {
 	c.t.Helper()
 	return asObj(c.ok(method, params))
 }
 
-// refused 发请求，要它出错，给出 code。
 func refused(c *serveClient, method, params string) string {
 	c.t.Helper()
 	r := c.call(method, params)
@@ -150,7 +146,6 @@ func TestFileMethodsOverServe(t *testing.T) {
 	refused(c, "images.file", `"path":`+quoted(dir+"/b.txt"))
 }
 
-// TestFilesLsDirsOnly 覆盖 dirs_only 的先过滤再排序截断，以及指向目录的符号链接、指向文件的符号链接、失效符号链接与子命令 ls 不变。
 func TestFilesLsDirsOnly(t *testing.T) {
 	_, c := startOneShots(t)
 	dir := t.TempDir()
@@ -171,7 +166,6 @@ func TestFilesLsDirsOnly(t *testing.T) {
 	if err := os.Symlink(dir+"/gone", dir+"/broken"); err != nil {
 		t.Fatal(err)
 	}
-	// 放超过 files.MaxList 个普通文件，确保 dirs_only 是先过滤再截断、文件夹一个不丢
 	for i := range files.MaxList + 50 {
 		writeFile(t, filepath.Join(dir, fmt.Sprintf("f-%04d.txt", i)), "")
 	}
@@ -190,13 +184,11 @@ func TestFilesLsDirsOnly(t *testing.T) {
 		t.Fatalf("指向目录的符号链接不对：%v", link)
 	}
 
-	// 不带 dirs_only 仍返回全部项并截断到 files.MaxList
 	full := result(c, "files.ls", `"path":`+quoted(dir))
 	if num(t, full["total"]) != files.MaxList+56 || full["truncated"] != true || len(asList(full["entries"])) != files.MaxList {
 		t.Fatalf("默认 files.ls 不对：total=%v truncated=%v len=%d", full["total"], full["truncated"], len(asList(full["entries"])))
 	}
 
-	// 子命令 ls 不受 dirs_only 影响，仍包含普通文件
 	var buf bytes.Buffer
 	o := fsutil.NewEmitter(&buf)
 	files.CmdLs(o, dir)
@@ -225,7 +217,6 @@ func TestFilesLsDirsOnlyTruncatesOverMaxList(t *testing.T) {
 	}
 }
 
-// sessions.end_elsewhere 不管那边闲不闲都结束；别的会话的不动。
 func TestEndElsewhereOverServe(t *testing.T) {
 	e, c := startOneShots(t)
 	const id = "aaaaaaaa-1111-4222-8333-444444444444"

@@ -1,6 +1,3 @@
-// PhoneTools 的开应用（open_app：桌面图标、链接、intent，默认开在后台屏幕上）
-// 和移到主屏（show_to_user、界面上的移到主屏），以及读系统任务栈。
-
 package com.dzshzx.zeta.phone
 
 import android.view.Display
@@ -43,13 +40,11 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
             resolved.value
         } else null
     val target = screen?.displayId ?: mainDisplay
-    // 在后台屏幕上运行的应用先禁掉音频焦点：不会突然出声，也不打断用户在听的东西
     if (screen != null && handler != null)
         slot.audio.mute(handler, screen.displayId, ::foregroundOnMain)
     rootError(startCommand(request, opening, target))?.let {
         return toolFailure(it)
     }
-    // 开到了主屏上：之前为后台屏幕禁掉的音频焦点改回去
     if (screen == null && handler != null) slot.audio.movedToMain(handler)
     onAgentDisplay = screen != null
     val opened = if (request.isIntent) (request.uri ?: request.action) + "（由 $label 处理）" else label
@@ -63,13 +58,11 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
     return observe(screenshot = a.bool("screenshot") == true, maxNodes = 60, notes = notes)
 }
 
-/** open_app 指定的应用：桌面图标 [launcher]（找得到时）和包名 [packageName]。没给 app 时两样都是 null。 */
 private class OpeningApp(val launcher: InstalledApps.Launcher?, val packageName: String?)
 
 /** 打开的东西由谁处理：包名 [packageName]（系统的选择界面时为 null）和给 Claude 看的名字 [label]。 */
 private class OpenHandler(val packageName: String?, val label: String)
 
-/** 按 open_app 的 app 找应用：对得上一个就用它；只处理链接、没有桌面图标的应用按包名原样用。 */
 private fun PhoneTools.openingApp(request: OpenRequest): Checked<OpeningApp> {
     val query = request.app ?: return Checked.ok(OpeningApp(null, null))
     val found = match(query)
@@ -84,7 +77,6 @@ private fun PhoneTools.openingApp(request: OpenRequest): Checked<OpeningApp> {
                 "。请用包名指明",
         )
     }
-    // 只处理链接、没有桌面图标的应用：按包名原样用
     val appPackage =
         app?.packageName
             ?: query.takeIf { request.isIntent && '.' in it && ' ' !in it }
@@ -115,10 +107,6 @@ private fun PhoneTools.intentHandler(
     return Checked.ok(OpenHandler(handler, label))
 }
 
-/**
- * display 不是 main 时开在哪块后台屏幕上：不该开后台屏时返回 ok(null)（在主屏打开）；建屏失败时，只有调用方传的 `"auto"` 且当前主屏是真主屏才回退主屏，点名要
- * `"background"` 或主屏指到了测试屏直接报错不盖住 Zeta。
- */
 private fun PhoneTools.backgroundFor(
     requested: String,
     handled: OpenHandler,
@@ -152,7 +140,6 @@ private fun PhoneTools.backgroundFor(
         }
 }
 
-/** 这次不开到后台屏幕上的原因，没有时为 null。 */
 private fun PhoneTools.mainScreenReason(handled: OpenHandler): String? {
     val handler = handled.packageName
     val label = handled.label
@@ -165,7 +152,6 @@ private fun PhoneTools.mainScreenReason(handled: OpenHandler): String? {
     }
 }
 
-/** 在屏幕 [target] 上打开的 am start 命令：intent 交给系统，否则从桌面图标启动。 */
 private fun PhoneTools.startCommand(
     request: OpenRequest,
     opening: OpeningApp,
@@ -187,10 +173,8 @@ private fun PhoneTools.startCommand(
 
 private fun PhoneTools.homePackage(): String? = observer.homePackage()
 
-/** 应用的名字；看不到（没有桌面图标、不在可见范围里）时用包名。 */
 private fun PhoneTools.appLabel(packageName: String): String = observer.appLabel(packageName)
 
-/** 主屏前台的应用（用户眼前的那个）。 */
 private fun PhoneTools.foregroundOnMain(): String? =
     observer.foregroundApp(mainDisplay)
         ?: rootTasks().firstOrNull { it.displayId == mainDisplay && it.visible }?.packageName
@@ -231,7 +215,6 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
 
 /** 把后台屏幕最上面的应用移到主屏；屏上没有别的应用了就把后台屏幕收掉。返回问题。 */
 internal fun PhoneTools.moveTopToMain(screen: AgentDisplay): String? {
-    // 先唤醒：移过去的应用是醒着的
     if (screen.asleep.value && !screen.wake() && screen.alive) return "后台屏幕在休眠，没能唤醒"
     val task = rootTasks().firstOrNull { it.displayId == screen.displayId } ?: return "后台屏幕上没有应用"
     rootError("am display move-stack ${task.id} $mainDisplay")?.let {

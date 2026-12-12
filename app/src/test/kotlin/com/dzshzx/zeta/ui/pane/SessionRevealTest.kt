@@ -14,7 +14,6 @@ class SessionRevealTest {
         val pinned = listOf(s("p1"))
         val today = emptyList<SessionSummary>()
         val earlier = listOf(s("e1"), s("e2"))
-        // 置顶标题、p1、更早标题、e1、e2
         assertEquals(1, revealIndex(listOf(pinned, today, earlier), "p1"))
         assertEquals(4, revealIndex(listOf(pinned, today, earlier), "e2"))
         assertEquals(2, revealIndex(listOf(today, today, earlier), "e2"))
@@ -25,7 +24,6 @@ class SessionRevealTest {
     fun indexAccountsForLeadingProblemItem() {
         val pinned = listOf(s("p1"))
         val earlier = listOf(s("e1"), s("e2"))
-        // 开头有 problem 占位 1 项：problem、置顶标题、p1、更早标题、e1、e2
         assertEquals(2, revealIndex(listOf(pinned, emptyList(), earlier), "p1", leadingItems = 1))
         assertEquals(5, revealIndex(listOf(pinned, emptyList(), earlier), "e2", leadingItems = 1))
     }

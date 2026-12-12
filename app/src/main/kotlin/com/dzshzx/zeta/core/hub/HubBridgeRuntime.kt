@@ -36,7 +36,6 @@ internal class HubBridgeRuntime(
     private val controlPending = AtomicInteger(0)
     @Volatile private var controlThread: Thread? = null
 
-    /** 单线有序控制通道：统一承载设置修改、会话与设备写操作、对话焦点控制（open/new/close）及环境同步。 */
     private val controlExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-control").apply {
             isDaemon = true
@@ -137,7 +136,6 @@ internal class HubBridgeRuntime(
             onFinish?.invoke()
             return fallback
         }
-        // 已在控制线程上（控制任务里又发起同步调用）时直接执行，排队等自己会死锁
         if (Thread.currentThread() === controlThread) {
             return try {
                 block()
@@ -232,7 +230,6 @@ internal class HubBridgeRuntime(
         }
     }
 
-    /** 等在途任务跑完到 deadline 为止：跑完或桥已关闭返回 null，否则返回还剩什么；被中断就不再等，恢复中断标志交给调用方，免得白等到时限。 */
     private fun awaitInFlight(deadline: Long): String? {
         var interrupted = false
         val busy = inFlightLock.withLock {
@@ -250,7 +247,6 @@ internal class HubBridgeRuntime(
         }
         if (interrupted) Thread.currentThread().interrupt()
         return when {
-            // 桥已关闭就算排空，与下面等控制队列时的判断一致
             closed.get() -> null
             interrupted -> "等待在途任务时线程被中断"
             busy > 0 -> "还有 $busy 个在途任务（控制队列、分桶或紧急工作池）未跑完"
@@ -268,7 +264,6 @@ internal class HubBridgeRuntime(
         binding.unbind()
         onCloseExtra()
         inFlightLock.withLock { inFlightIdle.signalAll() }
-        // 还没轮到的同步任务要取消，否则在 future.get 上等的调用方要等到超时
         controlExecutor.shutdownNow().forEach { (it as? Future<*>)?.cancel(false) }
         workerPool.shutdownNow()
     }
@@ -284,7 +279,6 @@ internal class HubBridgeRuntime(
     }
 
     private companion object {
-        // 同步控制调用里的 RPC 自带 45 秒超时，再给排队留一些余量
         const val SYNC_CONTROL_TIMEOUT_MS = 60_000L
     }
 

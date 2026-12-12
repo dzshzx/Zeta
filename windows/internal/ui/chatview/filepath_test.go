@@ -61,7 +61,6 @@ func TestUnsafeLinksBlockedWithoutOpenLink(t *testing.T) {
 	}
 }
 
-// 展开文件改动卡片与读写文件步骤后，点路径栏里的「复制路径」把完整路径写入剪贴板。
 func TestStepAndDiffCopyFilePath(t *testing.T) {
 	ch := New()
 	ch.ExpandWork = true
@@ -117,7 +116,6 @@ func TestStepAndDiffCopyFilePath(t *testing.T) {
 	}
 }
 
-// 思考条目与回答一样优先渲染 RenderedText，点击合法的 conversation:// 链接只走 OpenConversation，不交给 OpenLink。
 func TestConversationLinkAndThoughtRenderedText(t *testing.T) {
 	const targetID = "11112222-aaaa-bbbb-cccc-1234567890ab"
 	var openedLinks, openedConvs []string
@@ -199,7 +197,6 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 	tt.CloseMenu()
 }
 
-// 独立文档预览（Document）中的超链接同样支持右键复制链接。
 func TestDocumentLinkContextMenu(t *testing.T) {
 	const url = "https://example.com/report"
 	doc := NewDocument()

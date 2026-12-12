@@ -8,8 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Ctrl++（按不按 Shift）一档档放大、Ctrl+- 缩小、Ctrl+0 回到 100%，到头了不动；每次都马上存进设置，
-// 界面真按这个倍数画（控件在窗口里的大小跟着变）。
 func TestZoomShortcuts(t *testing.T) {
 	f := newChatFixture(t)
 	base, ok := f.tt.Find("修登录页")
@@ -57,7 +55,6 @@ func TestZoomShortcuts(t *testing.T) {
 	}
 }
 
-// 焦点在输入框里时缩放的键照样管用，也不往输入框里打字。
 func TestZoomWhileTyping(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -75,7 +72,6 @@ func TestZoomWhileTyping(t *testing.T) {
 	}
 }
 
-// 设置「常规」里选一档，存进设置；下次打开窗口照存着的，存着的不是档位上的数时取最近的一档。
 func TestZoomInSettings(t *testing.T) {
 	f := newFixture(t)
 	f.app.open(pageSettings)

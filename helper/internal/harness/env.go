@@ -358,7 +358,6 @@ func (e *Env) HostItem(snap host.Snapshot) conv.Hosted {
 	if title == "" {
 		title = snap.Meta.Title
 	}
-	// 没有标题时，载入历史会补上首句预览。预览不能充当托管进程的名称。
 	var file string
 	if len(files) > 0 {
 		file = files[0]

@@ -14,7 +14,6 @@ type SpeedSpec struct {
 	Choices []MenuChoice `json:"choices"`
 }
 
-// Faster 报告现在是不是比标准快。
 func (s SpeedSpec) Faster() bool { return len(s.Choices) > 0 && s.Active != sessionproto.SpeedStandard }
 
 // ActiveName 是在用的那一档的名字。
@@ -49,7 +48,6 @@ func BuildSpeedSpec(s State, listed bool, fallbackModel string, lists ...[]Model
 	return spec
 }
 
-// speedChoices 是标准和 tiers 各档的选项；没有标准以外的档位时为 nil。
 func speedChoices(tiers []string) []MenuChoice {
 	if len(tiers) == 0 {
 		return nil
@@ -61,7 +59,6 @@ func speedChoices(tiers []string) []MenuChoice {
 	return out
 }
 
-// speedTiersIn 是 model 在 lists 里第一份列了它的清单中声明的速度档；还不知道是哪个模型时是第一份有内容的清单里各模型的合集。
 func speedTiersIn(model string, lists [][]ModelOption) []string {
 	for _, list := range lists {
 		if model == "" {
@@ -82,7 +79,6 @@ func DefaultSpeedChoices(models []ModelChoice) []MenuChoice {
 	return speedChoices(speedTiersUnion(models, func(m ModelChoice) []string { return m.SpeedTiers }))
 }
 
-// speedTiersUnion 是 items 里各模型能用的速度档合在一起，从慢到快。
 func speedTiersUnion[T any](items []T, tiers func(T) []string) []string {
 	var all []string
 	for _, it := range items {

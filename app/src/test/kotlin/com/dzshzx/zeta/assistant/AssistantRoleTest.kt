@@ -18,7 +18,6 @@ class AssistantRoleTest {
     @Test
     fun recognizerCommandOnlyWhenNotAlreadyOurs() {
         assertNull(AssistantRole.recognizerCommand(ours, ours))
-        // 短写和全写是同一个组件
         assertNull(
             AssistantRole.recognizerCommand(
                 "com.dzshzx.zeta/.assistant.ZetaRecognitionService",
@@ -46,7 +45,6 @@ class AssistantRoleTest {
             AssistantOwner(self = true, packageName = dev, label = null, recognizerPackage = dev)
                 .keepsOnBoot,
         )
-        // 默认助理是 Zeta、识别服务空着：开机时系统会把默认助理重选掉
         assertFalse(
             AssistantOwner(self = true, packageName = dev, label = null, recognizerPackage = null)
                 .keepsOnBoot,
@@ -60,7 +58,6 @@ class AssistantRoleTest {
                 )
                 .keepsOnBoot,
         )
-        // 默认助理不是 Zeta：不归 Zeta 管
         assertTrue(
             AssistantOwner(
                     self = false,

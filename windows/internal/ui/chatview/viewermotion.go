@@ -11,13 +11,10 @@ import (
 // 加淡入淡出。飞着的图在遮罩上面单独画（按 Cover 铺满飞到的框，所以从聊天里裁成方块的缩略图连续地变成整张图），
 // 聊天里那张这时不画。进度由遮罩那一层的 AnimateTo 走（桌面要求少动画时它直接到头）。
 
-// motionAnimation 是开、合的走法：240 毫秒，缓出，不回弹。
 var motionAnimation = ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}
 
-// motionShrink：拿不到聊天里的位置时，图从看大图里的大小的这么多倍放大出来（关上时缩到这么多倍），同时淡入淡出。
 const motionShrink = 0.9
 
-// motion 是开合的状态。
 type motion struct {
 	// entered：打开这一段已经开始（第一帧停在起点，之后往看大图里走）。
 	entered bool
@@ -30,7 +27,6 @@ type motion struct {
 	done bool
 }
 
-// close 开始关上：从看大图里的 at 缩回聊天里的 chat（当前这张在聊天里的位置，没有时 W 为 0）。
 func (m *motion) close(at, chat ui.Rect) { m.closing, m.big, m.chat = true, at, chat }
 
 // flight 是这一帧开合动画的样子：图飞到哪（窗口坐标）、它的不透明度和圆角，遮罩和按钮的不透明度；flying 为假时图不在飞，照常画。
@@ -89,7 +85,6 @@ func flyAt(p float32, chat, big ui.Rect) flight {
 	return f
 }
 
-// shrunk 是 r 以中心缩到 motionShrink 倍。
 func shrunk(r ui.Rect) ui.Rect {
 	w, h := r.W*motionShrink, r.H*motionShrink
 	return ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)/2, W: w, H: h}

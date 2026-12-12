@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-/** 不可见、不占宽的连接符（WORD JOINER）：它两边不折行。 */
 private const val WORD_JOINER = '\u2060'
 
 /**
@@ -10,6 +9,5 @@ private const val WORD_JOINER = '\u2060'
 internal fun noBreakPath(text: String): String =
     text.replace("/", "/$WORD_JOINER").replace(" /", " \u200B/")
 
-/** 一小段话（「约剩 3 分钟」）不在中间折行：字与字之间加 [WORD_JOINER]，空格换成不断行的空格，放不下时整段挪到下一行。 */
 internal fun keepTogether(text: String): String =
     text.replace(' ', '\u00A0').toList().joinToString(WORD_JOINER.toString())

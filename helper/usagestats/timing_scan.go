@@ -33,11 +33,10 @@ type timeTool struct {
 	name, kind string
 	start, end float64
 	human      bool // 结果要等用户：提问弹窗、计划确认、用户手动批准的命令
-	background bool // 后台启动，调用本身立刻返回
+	background bool
 	done       bool
 }
 
-// sessionTiming 是一个会话文件（主会话或子代理）里的全部时间区间。
 type sessionTiming struct {
 	sub      bool
 	turns    []span // 一轮从提问到收工，取 turn_duration 记录
@@ -47,7 +46,6 @@ type sessionTiming struct {
 	tools    []*timeTool
 }
 
-// logLine 只声明 time 子命令用到的字段；其余字段解码时跳过。
 type logLine struct {
 	Type        string          `json:"type"`
 	Subtype     string          `json:"subtype"`
@@ -129,7 +127,6 @@ var skippedLineMarks = [][]byte{
 	[]byte(`"type":"api-request-blob"`), []byte(`"type":"api-request-shape"`), []byte(`"type":"file-history`),
 }
 
-// 通知类排队消息的开头：后台任务完成、子代理或别的会话来信。
 var noticePrefixes = []string{"<task-notification", "<cross-session", "<agent-message", "<teammate-message"}
 
 // waitMinSeconds：上一个动作到通知之间短于它的不算等待。
@@ -156,7 +153,6 @@ func skippedLine(raw []byte) bool {
 	return false
 }
 
-// line 处理一行日志；解码失败或没有时间戳的行跳过。
 func (s *timingScanner) line(raw []byte) {
 	if skippedLine(raw) {
 		return
@@ -272,7 +268,6 @@ func (s *timingScanner) user(l *logLine, ts float64) {
 	}
 }
 
-// system 记下一轮的起止与压缩；返回这一行是否算一次动作。
 func (s *timingScanner) system(l *logLine, ts float64) bool {
 	switch l.Subtype {
 	case "turn_duration":
@@ -301,7 +296,6 @@ func blocksOf(content json.RawMessage) []logBlock {
 // 单行上限：带整段上下文的请求行可达数百 MB。
 const maxLogLineBytes = 1 << 30
 
-// scanTimingFile 读一个会话文件；打不开或中途读失败时返回错误，已读到的部分作废。
 func scanTimingFile(path string) (*sessionTiming, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -359,7 +353,6 @@ func scanTimings(claudeHome string, since float64) ([]*sessionTiming, []string) 
 	return out, warnings
 }
 
-// dropCopies 按请求 id 与工具调用 id 跨文件去重，先出现的留下。
 func dropCopies(sessions []*sessionTiming) {
 	seenReq, seenTool := map[string]bool{}, map[string]bool{}
 	for _, st := range sessions {

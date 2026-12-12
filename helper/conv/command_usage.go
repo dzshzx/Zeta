@@ -71,7 +71,6 @@ type usageCache struct {
 	codexSkill cachedFile[[]string]
 }
 
-// rankAndStripCommands 按引擎 harness 的使用记录稳定重排命令列表，并剥离仅核心使用的内部字段。
 func (s *CommandStore) rankAndStripCommands(harness string, rawList json.RawMessage) json.RawMessage {
 	if len(rawList) == 0 {
 		return nil
@@ -471,7 +470,6 @@ func tryLockWithTimeout(f *os.File, timeout time.Duration) error {
 	}
 }
 
-// matchUsedCommands 从用户正文里找出命中的有效命令/技能，保持出现顺序并去重；普通消息无触发符时零反序列化短路。
 func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawCommandMeta {
 	allowDollar := harnessdef.For(harness).Caps().DollarSkillTrigger
 	tokens := sessionproto.ScanCommandTokens(text, allowDollar)

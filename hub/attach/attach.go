@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	_ "image/gif" // 解码时认得这几种
+	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
 	"path"
@@ -46,7 +46,6 @@ var imageExtensions = []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "heic
 // ImageExtensions 是系统选图对话框里列的扩展名。
 func ImageExtensions() []string { return append([]string(nil), imageExtensions...) }
 
-// IsImage：文件名看着是能当图片附件的图。
 func IsImage(name string) bool {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
 	for _, e := range imageExtensions {

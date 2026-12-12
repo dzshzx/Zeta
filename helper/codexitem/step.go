@@ -77,7 +77,6 @@ func (it Item) commandStep(s *Step) {
 	if it.Cwd != "" {
 		s.Input["cwd"] = it.Cwd
 	}
-	// 只做一件事的命令标出读的文件或搜的词，标题按它写
 	if len(it.Actions) == 1 {
 		switch a := it.Actions[0]; {
 		case a.Type == "read" && a.Path != "":

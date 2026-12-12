@@ -164,7 +164,6 @@ func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 		}
 	}()
 
-	// 1) 两个并发 ensureSession 应合并为单次 session/new，同收超时错误，不起第二个 worker。
 	errCh := make(chan error, 2)
 	go func() { errCh <- b.ensureSession() }()
 	firstLine := <-newReqCh
@@ -181,7 +180,6 @@ func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 	default:
 	}
 
-	// 2) 失败结束后用户立即重发，应立刻发起新的 session/new（不再被冷却期拦截）。
 	go func() { errCh <- b.ensureSession() }()
 	select {
 	case <-newReqCh:
@@ -190,7 +188,6 @@ func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 	}
 	<-errCh
 
-	// 3) 模拟第 1 次 session/new 晚到返回 sessionId：应自动补发 session/close 并删掉空库。
 	var req bridgekit.RPCMessage
 	if err := json.Unmarshal([]byte(firstLine), &req); err != nil {
 		t.Fatalf("unmarshal session/new: %v", err)
@@ -235,7 +232,6 @@ func TestReapLateOpenedSessionPreservesForkSource(t *testing.T) {
 	}
 }
 
-// 一轮回答到一半 agy 退出了：桥不等标准输入关闭，以退出码 1 结束，已经收到的那半句照常转出去。
 func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	exitCh := make(chan int, 1)
@@ -258,7 +254,6 @@ func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
 		return strings.Contains(string(b), `"text":"half"`)
 	})
 
-	// 关闭 ACP 输出端模拟子进程崩溃
 	h.closeACPWriter()
 	select {
 	case code := <-exitCh:
@@ -270,7 +265,6 @@ func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
 	}
 }
 
-// TestLiveAgyACPHandshake 使用空白隔离 HOME 启动真实 agy acp 做免登录 initialize 握手，核对版本号、能力声明与认证方式。
 func TestLiveAgyACPHandshake(t *testing.T) {
 	agyBin := harness.RequireLiveCLI(t, "agy", "ZETA_AGY_VERSION")
 

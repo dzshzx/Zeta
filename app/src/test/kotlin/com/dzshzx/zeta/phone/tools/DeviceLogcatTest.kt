@@ -40,7 +40,6 @@ class DeviceLogcatTest {
             ),
         )
         assertEquals(null, DeviceLogcat.parseUid("", "com.x"))
-        // 装在主用户和分身空间里的应用会列出两个 uid，取主用户的
         assertEquals(
             10226,
             DeviceLogcat.parseUid(

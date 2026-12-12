@@ -10,8 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 输入框空着时就有三行高，随内容长高，到上限（窗口高度的三分之一）后不再长、在框里滚动；窗口高了上限跟着高。
-// 内容用拉丁字母：框的行高按正文字体算，中文落到后备字体上时一行更高，那是字体的事，各机器装的中文字体也不同。
 func TestComposerHeight(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -37,7 +35,6 @@ func TestComposerHeight(t *testing.T) {
 			t.Errorf("window %.0f: input %.1f, want just under a third", winH, capped)
 		}
 	}
-	// 到上限后在框里滚动：在最后一行打字，光标仍在框里看得见
 	f.click(t, "消息")
 	f.tt.Key(ui.Ctrl, ui.KeyEnd)
 	f.tt.Type("末")
@@ -51,7 +48,6 @@ func TestComposerHeight(t *testing.T) {
 	}
 }
 
-// draftHeight 是输入框的高度（DIP）。
 func (f *chatFixture) draftHeight(t *testing.T) float32 {
 	t.Helper()
 	a, ok := f.tt.Access("消息")
@@ -84,8 +80,6 @@ func TestComposingSurvivesTurnEnd(t *testing.T) {
 	}
 }
 
-// contextNotes 按工具的 Caps.AutoCompact 决定是否展示自动压缩关闭提示和压缩点：不支持自动压缩的工具（如 agy）不显示不适用提示；
-// 常态实测不输出冗余说明，模型/思考与自动压缩/压缩次数各自合并为一行。
 func TestContextNotesAutoCompact(t *testing.T) {
 	tokens := int64(50000)
 	compactAt := int64(180000)

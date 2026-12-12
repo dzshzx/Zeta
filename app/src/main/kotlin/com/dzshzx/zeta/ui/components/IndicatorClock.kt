@@ -24,19 +24,13 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.WallClock
 import kotlinx.coroutines.delay
 
-/** 一直循环的提示动画的步频档位：慢提示（呼吸、跳点、边缘流光）用 10 fps，绕圈小点用 20 fps，两者共享同一条时钟协程并严格 2:1 同相。 */
 enum class IndicatorPace(val stepMs: Long) {
-    /** 10 fps（100 ms 一步）：呼吸、跳点、慢速流光。 */
     Slow(100L),
-
-    /** 20 fps（50 ms 一步）：小圆点绕圈旋转（LoadingSpinner、StatusMark）。 */
     Fast(50L),
 }
 
-/** 当前子树是否允许运行循环提示动画；侧栏收起或页面被盖住时设为 false，自动暂停子树内的时钟订阅。 */
 val LocalIndicatorsActive = compositionLocalOf { true }
 
-/** 单个窗口/组合树共享的提示与整秒时钟：窗口内多个提示与秒表共用唯一一条协程，按需在 10 fps、20 fps 与 1 Hz 间同相分频，避免错相叠帧。 */
 @Stable
 private class IndicatorClockScope {
     val slow = mutableLongStateOf(0L)
@@ -70,7 +64,6 @@ private class IndicatorClockScope {
         }
     }
 
-    /** 组合期读取共享当前时间：尚无活跃秒表订阅时先复用同帧即时墙钟，避免首帧读到过期时间戳，同时订阅 [nowMillis]。 */
     fun readNow(): Long {
         val current = nowMillis.longValue
         if (Snapshot.withoutReadObservation { secondCount == 0 }) {
@@ -112,20 +105,16 @@ private class IndicatorClockScope {
 
 private val LocalIndicatorClock = staticCompositionLocalOf<IndicatorClockScope?> { null }
 
-/** 非激活子树共用的零值只读时钟，避免重复分配状态对象。 */
 private val InactiveIndicatorClock: State<Long> = mutableLongStateOf(0L)
 
-/** 距下一个整秒边界还要等多少毫秒（至少 1 ms），供纯秒表态共享协程对齐整秒。 */
 internal fun nextSecondDelayMs(nowMs: Long): Long {
     val rem = nowMs.mod(1_000L)
     return if (rem == 0L) 1_000L else 1_000L - rem
 }
 
-/** 墙钟是否已跨入新整秒（或发生时钟回拨 / 跨度满 1 秒），决定是否在 100 ms 同相格上推进共享秒表。 */
 internal fun shouldUpdateSecondClock(nowMs: Long, lastNowMs: Long): Boolean =
     nowMs < lastNowMs || nowMs / 1_000L != lastNowMs / 1_000L || nowMs - lastNowMs >= 1_000L
 
-/** 距离下一个 [stepMs] 整格还要等多少毫秒；落在格边前不到半步时顺延一格，避免紧挨着上一帧立刻重画。默认按 50 ms（20 fps）整格对齐，供逐字显现与高频提示共用。 */
 internal fun nextIndicatorDelayMs(
     frameMs: Long,
     stepMs: Long = IndicatorPace.Fast.stepMs,
@@ -134,7 +123,6 @@ internal fun nextIndicatorDelayMs(
     return if (wait < stepMs / 2) wait + stepMs else wait
 }
 
-/** 当前帧是否应同步推进慢速提示（100 ms 格）：落在 50 ms 偶数格上，或距上次慢步已满 100 ms 时推进。 */
 internal fun shouldUpdateSlowIndicator(frameMs: Long, lastSlowMs: Long): Boolean {
     val fastStep = IndicatorPace.Fast.stepMs
     val slot = (frameMs + fastStep / 2) / fastStep
@@ -173,7 +161,6 @@ private suspend fun runIndicatorClockLoop(stepMs: () -> Long, onTick: (Long) -> 
     var frame = withFrameMillis { it }
     while (true) {
         delay(nextIndicatorDelayMs(frame, stepMs()))
-        // 在帧回调里改：要的重画落在这一帧
         withFrameMillis {
             frame = it
             onTick(it)
@@ -212,10 +199,8 @@ fun rememberIndicatorClock(pace: IndicatorPace = IndicatorPace.Slow): State<Long
     return now
 }
 
-/** 非快照长整型容器：记录暂停前的最后一次显示时间，切换暂停态时不倒退也不前跳。 */
 private class LongHolder(var value: Long)
 
-/** 订阅窗口共享的整秒墙钟：有提示动画时落在同一 100 ms 格内推进，无提示动画时整秒同相唤醒；不在 [ProvideIndicatorClock] 宿主内返回 null。 */
 @Composable
 internal fun rememberSharedNow(): Long? {
     val shared = LocalIndicatorClock.current ?: return null
@@ -245,7 +230,6 @@ fun pingPong(elapsed: Long, halfMs: Int, from: Float, to: Float, delayMs: Int = 
     return from + (to - from) * t
 }
 
-/** 「进行中」的呼吸：[active] 时透明度在 45% 和 100% 之间来回变，半个来回 800 毫秒；状态圆点、可折叠块进行中的标题都用这一种。 */
 @Composable
 fun Modifier.breathing(active: Boolean): Modifier {
     if (!active) return this

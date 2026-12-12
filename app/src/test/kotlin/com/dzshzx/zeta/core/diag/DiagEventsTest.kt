@@ -11,7 +11,6 @@ class DiagEventsTest {
 
     @Test
     fun helperSubcommand() {
-        // 应用里拼 helper 命令行的那一处，诊断日志要认得出子命令
         assertEquals(
             "mounts",
             DiagEvents.helperCommand(

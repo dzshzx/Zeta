@@ -11,7 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 宽屏判断按系统密度换算窗口宽度，不跟界面缩放走；宽屏内容限在居中的 800dp。 */
 class AdaptivePageLayoutTest : ComposeUiTest() {
     @Test
     fun wideScreenUsesTheGivenDensity() {
@@ -25,7 +24,6 @@ class AdaptivePageLayoutTest : ComposeUiTest() {
         var wide: Boolean? = null
         compose.setContent {
             widthPx = LocalWindowInfo.current.containerSize.width
-            // 系统密度下不到 600dp；界面缩放把 LocalDensity 调小后按它算会超过 600dp
             val platform = Density(widthPx / 500f)
             val scaled = Density(widthPx / 700f)
             CompositionLocalProvider(

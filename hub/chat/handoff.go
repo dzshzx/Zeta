@@ -70,8 +70,6 @@ func OccupantPlace(o sessionproto.Occupancy, harnesses []sessionproto.HarnessInf
 	case "claude-desktop":
 		what = msgs.HandoffAppClaudeDesktop()
 	default:
-		// 占着的是工具自己的应用（如 agy / codex）时，用该工具描述里的命令行名；
-		// 空的 harness FindHarness 会当成默认工具，这里必须非空才查。
 		if o.App == "" || o.Harness == "" || (o.App != sessionproto.AppAgy && o.App != o.Harness) {
 			return ""
 		}

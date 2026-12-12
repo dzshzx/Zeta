@@ -22,7 +22,6 @@ func subagentLog(t *testing.T, e *env, agent, toolUse string, lines ...string) s
 	return path
 }
 
-// readSubagentAll 用块大小 chunk 从头一段段读完，返回全部事件和每次读完后的结果。
 func readSubagentAll(t *testing.T, e *env, toolUse string, chunk int) ([]conv.SubagentEvent, []conv.SubagentResult) {
 	t.Helper()
 	var events []conv.SubagentEvent
@@ -121,8 +120,8 @@ func TestSubagentFindsTheLogAndResetsWhenTheFileShrinks(t *testing.T) {
 		want string
 	}{
 		{conv.SubagentRequest{ToolUse: "toolu_3", Sessions: []string{testSession}}, "a3"},
-		{conv.SubagentRequest{ToolUse: "toolu_x", AgentID: "nometa", Sessions: []string{testSession}}, "nometa"}, // 有 hint、没有 meta 也认
-		{conv.SubagentRequest{ToolUse: "toolu_x", AgentID: "a3", Sessions: []string{testSession}}, ""},           // hint 的 meta 是别的调用
+		{conv.SubagentRequest{ToolUse: "toolu_x", AgentID: "nometa", Sessions: []string{testSession}}, "nometa"},
+		{conv.SubagentRequest{ToolUse: "toolu_x", AgentID: "a3", Sessions: []string{testSession}}, ""},
 		{conv.SubagentRequest{ToolUse: "toolu_3", Sessions: []string{"66666666-6666-6666-6666-666666666666"}}, ""},
 	}
 	for _, c := range cases {

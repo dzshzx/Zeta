@@ -2,7 +2,6 @@ package chat
 
 import "testing"
 
-// 一轮的结局、等待指示旁的那句：中枢比核心旧、不认识种类码时照核心给的原文，认识的按界面语言出字。
 func TestTurnAndStatusKeepCoreTextForUnknownCodes(t *testing.T) {
 	if got := (Turn{Text: "新的结局", Code: "turnFromNewerCore"}).Said("en"); got != "新的结局" {
 		t.Errorf("结局：%q", got)

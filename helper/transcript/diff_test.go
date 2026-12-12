@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// replayEdits 重放编辑序列，核对重建结果与 newLines 完全一致并返回改动步数。
 func replayEdits(t *testing.T, oldLines, newLines []string, edits []LineEdit) int {
 	t.Helper()
 	var rebuilt []string
@@ -74,7 +73,6 @@ func TestDiffLinesMinimalAndExhaustive(t *testing.T) {
 		t.Fatalf("myers paper example edits = %d, want 5", got)
 	}
 
-	// 空边界与完全相同
 	if got := replayEdits(t, nil, nil, DiffLines(nil, nil)); got != 0 {
 		t.Fatalf("empty/empty = %d", got)
 	}
@@ -115,7 +113,6 @@ func TestDiffLinesMinimalAndExhaustive(t *testing.T) {
 }
 
 func TestDiffLinesLargeInputsAndFallback(t *testing.T) {
-	// 完全不同的 20000 行：超过编辑上限退回整段删旧加新
 	old := make([]string, 20_000)
 	nw := make([]string, 20_000)
 	for i := range old {
@@ -126,7 +123,6 @@ func TestDiffLinesLargeInputsAndFallback(t *testing.T) {
 		t.Fatalf("disjoint large = %d, want 40000", got)
 	}
 
-	// 隔行相同的 20000 行：超过上限只保留第 0 行公共前缀，其余整段替换
 	sameOld := make([]string, 20_000)
 	sameNew := make([]string, 20_000)
 	for i := range sameOld {
@@ -152,13 +148,11 @@ func TestDiffLinesLargeInputsAndFallback(t *testing.T) {
 		t.Fatalf("fallback equals = %d, want 1", equals)
 	}
 
-	// 上限以内（前 300 行需 300 步）保持精确最短
 	few := DiffLines(sameOld[:300], sameNew[:300])
 	if got := replayEdits(t, sameOld[:300], sameNew[:300], few); got != 300 {
 		t.Fatalf("within limit edits = %d, want 300", got)
 	}
 
-	// 50000 行大文件少量改动保持精确
 	bigOld := make([]string, 50_000)
 	for i := range bigOld {
 		bigOld[i] = fmt.Sprintf("line %d", i)
@@ -223,7 +217,6 @@ func TestDiffHunksContextAndMerging(t *testing.T) {
 		t.Fatalf("first[5] = %+v", first[5])
 	}
 
-	// 相邻改动间隔 <= 2*context 合并为同一段
 	if merged := DiffHunks("a\nb\nc\nd\ne", "A\nb\nc\nd\nE", 3); len(merged) != 1 {
 		t.Fatalf("merged hunks = %d, want 1", len(merged))
 	}
@@ -232,7 +225,6 @@ func TestDiffHunksContextAndMerging(t *testing.T) {
 	}
 }
 
-// toolCall 让归约器收到一次工具调用 name(input)，返回归约器和那一步。
 func toolCall(t *testing.T, name, input string, clipped bool) (*Reducer, *Step) {
 	t.Helper()
 	r := New("p")
@@ -242,7 +234,6 @@ func toolCall(t *testing.T, name, input string, clipped bool) (*Reducer, *Step) 
 	return r, r.Items[0].Steps[0]
 }
 
-// finishTool 让归约器收到 t1 的结果；result 是事件上的 tool_use_result（JSON，可空），blocks 是结果的内容。
 func finishTool(r *Reducer, result string, isError bool, blocks ...Block) {
 	var res *ToolUseResult
 	if result != "" {
@@ -254,7 +245,6 @@ func finishTool(r *Reducer, result string, isError bool, blocks ...Block) {
 	}}}, false, UserOptions{Result: res})
 }
 
-// diffWant 是对一份 Diff 的期望：标记和增、删的行数。
 type diffWant struct {
 	path                                                string
 	created, overwrite, numbered, truncated, replaceAll bool
@@ -283,11 +273,9 @@ func assertDiff(t *testing.T, label string, p *Diff, want diffWant) {
 	}
 }
 
-// Claude Code 给了 structuredPatch 时照它画（真实行号），不按参数重算。
 func TestStructuredPatchUsedAsIs(t *testing.T) {
 	given := `{"filePath":"/w/a.txt","type":"update","structuredPatch":[
 		{"oldStart":40,"oldLines":3,"newStart":40,"newLines":3,"lines":[" a","-b","+c"," d","\\ No newline at end of file"]}]}`
-	// 参数里的新旧内容和 structuredPatch 不一样：用的是 structuredPatch
 	r, s := toolCall(t, "Edit", `{"file_path":"/w/a.txt","old_string":"x\ny","new_string":"z","replace_all":true}`, false)
 	assertDiff(t, "Edit 还在跑", s.Diff, diffWant{path: "/w/a.txt", replaceAll: true, added: 1, removed: 2})
 	finishTool(r, given, false)
@@ -302,7 +290,6 @@ func TestStructuredPatchUsedAsIs(t *testing.T) {
 		t.Fatalf("lines = %+v，想要 %+v", s.Diff.Hunks[0].Lines, wantLines)
 	}
 
-	// 参数后到（同一调用再来一遍终稿）时重算，结构化的改动照旧
 	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
 		{Type: "tool_use", ID: "t1", Name: "Edit", Input: rawJSON(`{"file_path":"/w/a.txt","old_string":"q","new_string":"r"}`)},
 	}}}, false)
@@ -311,7 +298,6 @@ func TestStructuredPatchUsedAsIs(t *testing.T) {
 		t.Fatalf("重算后不该丢掉 structuredPatch：%+v", s.Diff)
 	}
 
-	// 不是改文件的工具、或参数里没有文件时，结果里带了 structuredPatch 也不画
 	r, s = toolCall(t, "Grep", `{"pattern":"x"}`, false)
 	finishTool(r, given, false)
 	if s.Diff != nil {
@@ -337,7 +323,6 @@ func TestWriteDiff(t *testing.T) {
 	r, s = toolCall(t, "Write", in, false)
 	finishTool(r, `{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+one"]}]}`, false)
 	assertDiff(t, "Write 重写", s.Diff, diffWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true, added: 1, removed: 1})
-	// 原样重写已有的文件：对比是空的，画成没有改动的重写，不当新文件
 	r, s = toolCall(t, "Write", in, false)
 	finishTool(r, `{"type":"update","structuredPatch":[]}`, false)
 	assertDiff(t, "Write 原样重写", s.Diff, diffWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true})
@@ -346,7 +331,6 @@ func TestWriteDiff(t *testing.T) {
 	assertDiff(t, "write_to_file", s.Diff, diffWant{path: "/w/new.txt", created: true, numbered: true, added: 1})
 	_, s = toolCall(t, "write_file", `{"Path":"/w/n.txt","Content":"a\nb"}`, false)
 	assertDiff(t, "write_file", s.Diff, diffWant{path: "/w/n.txt", created: true, numbered: true, added: 2})
-	// 空文件也是新文件
 	_, s = toolCall(t, "Write", `{"file_path":"/w/empty","content":""}`, false)
 	assertDiff(t, "空的 Write", s.Diff, diffWant{path: "/w/empty", created: true, numbered: true})
 }
@@ -379,13 +363,11 @@ func TestEditDiffs(t *testing.T) {
 		assertDiff(t, c.name+c.input, s.Diff, c.want)
 	}
 
-	// MultiEdit 的每一处各是一段，行号是那一处新旧文字里的
 	_, s := toolCall(t, "MultiEdit", `{"file_path":"/a","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c\nd","new_string":"c\ne"}]}`, false)
 	if len(s.Diff.Hunks) != 2 || s.Diff.Hunks[1].Lines[1] != (DiffLine{Kind: DiffRemoved, Text: "d", Old: 2}) {
 		t.Fatalf("MultiEdit 的对比 = %+v", s.Diff.Hunks)
 	}
 
-	// 没改成的不画；还没收到参数、不是改文件的工具、没什么可画的没有 Diff
 	r, s := toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
 	finishTool(r, "", true, Block{Type: "text", Text: "String to replace not found"})
 	if s.Diff != nil {
@@ -412,7 +394,6 @@ func TestEditDiffs(t *testing.T) {
 		t.Fatalf("还没收到参数时不该有 Diff：%+v", p)
 	}
 
-	// 推送里省掉为假的标记
 	_, s = toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
 	b, err := json.Marshal(s.Diff)
 	if err != nil {
@@ -423,7 +404,6 @@ func TestEditDiffs(t *testing.T) {
 	}
 }
 
-// structuredPatch 只供核心计算 Diff，协议不再发送原始补丁。
 func TestPatchIsOnlyWhatClaudeCodeGave(t *testing.T) {
 	stepJSON := func(s *Step) map[string]json.RawMessage {
 		t.Helper()
@@ -474,7 +454,6 @@ func TestPatchIsOnlyWhatClaudeCodeGave(t *testing.T) {
 	}
 }
 
-// 读图片的工具读到的图带上读的那个文件；别的工具结果里的图不带。
 func TestReadImagePath(t *testing.T) {
 	image := Block{Type: "image", Source: struct {
 		Data string `json:"data"`
@@ -492,7 +471,6 @@ func TestReadImagePath(t *testing.T) {
 		}
 	}
 
-	// 结果先于名字和参数到（名字后到）时，参数到了再补上
 	r := New("p")
 	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{{Type: "tool_use", ID: "t1", Name: "tool"}}}}, false)
 	finishTool(r, "", false, image)
@@ -504,7 +482,6 @@ func TestReadImagePath(t *testing.T) {
 	}
 }
 
-// 工具卡片的详情、改文件的对比、读到的图是哪个文件查同一张表（harnessdef.ToolNamed）：同一份参数三处认得一样。
 func TestLookDiffAndImageReadTheSameKeys(t *testing.T) {
 	image := Block{Type: "image", Source: struct {
 		Data string `json:"data"`
@@ -515,13 +492,11 @@ func TestLookDiffAndImageReadTheSameKeys(t *testing.T) {
 		t.Fatalf("view_file：图 %q，详情 %q", s.Images[0].ReadFrom, s.Present("").Detail)
 	}
 
-	// 内容键有两个时取同一个
 	_, s = toolCall(t, "write_to_file", `{"Path":"/w/n.txt","Content":"one","content":"two"}`, false)
 	if d := s.Present("").Detail; d != "/w/n.txt\n\none" || s.Diff == nil || s.Diff.Hunks[0].Lines[0].Text != "one" {
 		t.Fatalf("write_to_file：详情 %q，对比 %+v", d, s.Diff)
 	}
 
-	// 只给旧内容时两处都当作删掉它，改多处的每一处也一样
 	_, s = toolCall(t, "edit_file", `{"Path":"/w/b.go","Target":"x"}`, false)
 	if d := s.Present("").Detail; d != "/w/b.go\n\n- x\n+ " || s.Diff == nil || s.Diff.Hunks[0].Lines[0].Kind != DiffRemoved {
 		t.Fatalf("只有旧内容的 edit_file：详情 %q，对比 %+v", d, s.Diff)

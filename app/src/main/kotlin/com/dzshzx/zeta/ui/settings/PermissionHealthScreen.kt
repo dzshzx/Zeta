@@ -33,7 +33,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-/** “权限健康”：Zeta 需要或能用到的权限和状态，每项点一下就去修；有 root 时可以一键授予。 */
 @Composable
 internal fun PermissionHealthScreen(
     onBack: () -> Unit,
@@ -52,9 +51,7 @@ internal fun PermissionHealthScreen(
 
     fun onItemClick(item: PermissionItem) {
         when (item.id) {
-            // 重新检查时会再调一次 su，没授权过的话 root 管理器会在这时弹出询问
             PermissionId.Root -> environment.checkSetup()
-            // 安装环境、登录账号都在 Linux 环境页里
             PermissionId.Linux -> onOpenLinux()
             else ->
                 fixItem(
@@ -70,7 +67,6 @@ internal fun PermissionHealthScreen(
     val fixable = items.filter { it.rootFixable }
     MiuixPage(title = Strings.settingsPermTitle(), onBack = onBack) {
         item(key = "items") {
-            // 对话进行时 Zeta 靠前台服务（通知栏里那一条）保持运行；对话本身跑在 Linux 环境里，Zeta 被关掉也照样跑完
             PreferenceGroup(
                 title = Strings.settingsPermGroup(),
                 footer = Strings.settingsPermGroupFooter(),
@@ -90,9 +86,6 @@ internal fun PermissionHealthScreen(
             }
         }
         item(key = "grant") {
-            // 一键授予经 root 逐项改系统设置（做法见 PermissionHealthCore.fixWithRoot）：电池白名单并解除后台限制、MIUI 后台弹出界面、
-            // 通知、无障碍（只在系统列表末尾加上 Zeta，别的服务原样保留）、通知历史、精确闹钟、自启动、通知使用权（有开着的通知触发规则时）、
-            // 麦克风、健康连接的读权限。摘要只写几项，是哪几项看上面各行的状态
             PreferenceGroup(footer = Strings.settingsPermGrantFooter()) {
                 item {
                     BasicComponent(
@@ -115,7 +108,6 @@ internal fun PermissionHealthScreen(
     }
 }
 
-/** 修 Root、Linux 以外的一项：能经 root 改的就地改（开始时调 [onStart]，改完调 [onDone]），别的打开系统设置。 */
 private fun fixItem(
     context: Context,
     item: PermissionItem,
@@ -134,7 +126,6 @@ private fun fixItem(
     }
 }
 
-/** 权限健康的一行；点了打开别的页面（Linux 环境页、系统设置）的带箭头，就地经 root 处理的不带。 */
 @Composable
 private fun PermissionRow(
     entry: PermissionItem,
@@ -165,7 +156,6 @@ private fun PermissionRow(
     }
 }
 
-/** 一键授予下面的一行说明：正在授予、上次的结果，或者现在能补上几项。 */
 private fun grantSummary(
     granting: Boolean,
     result: String?,
@@ -184,7 +174,6 @@ private fun grantSummary(
 private fun grantResult(failed: Int): String =
     if (failed == 0) Strings.settingsPermAllGranted() else Strings.settingsPermFailedCount(failed)
 
-/** 经 root 逐项改，返回没改成的项数。 */
 private suspend fun grantWithRoot(context: Context, fixable: List<PermissionItem>): Int =
     withContext(Dispatchers.IO) {
         fixable
@@ -209,7 +198,6 @@ internal fun openPermissionSettings(context: Context, id: PermissionId) {
         }
 }
 
-/** 修一项权限：[tryRoot] 时先经 root 直接改，没改成（或不试 root）就打开系统设置让用户自己开。 */
 internal suspend fun fixPermission(context: Context, id: PermissionId, tryRoot: Boolean) {
     val ok =
         tryRoot &&
@@ -219,7 +207,6 @@ internal suspend fun fixPermission(context: Context, id: PermissionId, tryRoot: 
     if (!ok) openPermissionSettings(context, id)
 }
 
-/** 这一项点了有没有事可做。 */
 private fun isActionable(item: PermissionItem, setup: SetupState): Boolean =
     when (item.id) {
         PermissionId.Root -> item.status == PermissionStatus.Missing
@@ -231,7 +218,6 @@ private fun isActionable(item: PermissionItem, setup: SetupState): Boolean =
                 (item.rootFixable || item.status != PermissionStatus.Idle)
     }
 
-/** 点这一项是打开别的页面（Linux 环境页、系统设置），而不是就地经 root 处理（重新检查 root、一键改好）。 */
 private fun opensPage(item: PermissionItem): Boolean =
     when (item.id) {
         PermissionId.Linux -> true
@@ -239,7 +225,6 @@ private fun opensPage(item: PermissionItem): Boolean =
         else -> !item.rootFixable
     }
 
-/** 状态的语义：缺了是出错，要注意是警告，其余不上色（用设置行值的默认颜色）。 */
 private fun statusTone(status: PermissionStatus): StatusTone? =
     when (status) {
         PermissionStatus.Missing -> StatusTone.Error

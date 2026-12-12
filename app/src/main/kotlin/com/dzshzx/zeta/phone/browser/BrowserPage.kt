@@ -212,7 +212,6 @@ internal object BrowserPage {
         if (flags.isNotEmpty()) append(' ').append(flags.joinToString("·"))
     }
 
-    /** 元素当前的值：下拉框是当前选项和选项数，勾选框不写（看状态），别的有值才写。 */
     private fun StringBuilder.appendValue(e: PageElement) {
         if (e.tag.equals("select", true)) {
             append(" 当前=\"").append(clip(e.value.orEmpty(), BrowserLimits.NAME)).append('"')
@@ -224,7 +223,6 @@ internal object BrowserPage {
         }
     }
 
-    /** 元素的状态：选没选、展没展开、可不可用。 */
     private fun flags(e: PageElement): List<String> {
         val flags = ArrayList<String>()
         e.checked?.let { flags += if (it) "已选" else "未选" }
@@ -249,7 +247,6 @@ internal object BrowserPage {
     }
         .trimEnd()
 
-    /** 视口多大、页面多高、看到的是哪一段。[vh] 是视口高度（至少 1）。 */
     private fun StringBuilder.appendViewport(page: PageSnapshot, vh: Int) {
         val height = max(page.pageHeight, vh)
         val top = page.scrollY.coerceIn(0, height)
@@ -264,7 +261,6 @@ internal object BrowserPage {
         }
     }
 
-    /** 可交互元素的编号列表：视口里的、紧挨着视口下方的，和视口外还有多少没列。[vh] 是视口高度。 */
     private fun StringBuilder.appendElements(page: PageSnapshot, vh: Int) {
         val inView =
             page.elements
@@ -291,7 +287,6 @@ internal object BrowserPage {
         if (hidden > 0) append("（视口外还有约 ").append(hidden).append(" 个，滚动后会列出）\n")
     }
 
-    /** 视口里的文字，太长时截断并说怎么读全文。 */
     private fun StringBuilder.appendViewText(page: PageSnapshot) {
         val text = normalizeText(page.text)
         if (text.isEmpty()) {

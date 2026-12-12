@@ -17,8 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
-// serve 的中转方法（accounts.relay_save、relay_remove、relay_models，换过去用 accounts.switch）：参数和结果的 JSON、密钥不回传，
-// 换到中转以后起对话进程带上那份设置（launchArgs），换回账号就不带。
 func TestServeRelays(t *testing.T) {
 	const key = "sk-test-serve-relay-0002"
 	e := accountsHome(t)
@@ -31,7 +29,6 @@ func TestServeRelays(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// 旧客户端还带着已经不用的 auth：多的键不管
 	mustAccounts(t, e, "accounts.relay_save", `{"name":"gw","baseUrl":"`+srv.URL+`","key":"`+key+`","create":true,"auth":"bearer"}`)
 	models := mustAccounts(t, e, "accounts.relay_models", `{"name":"gw","baseUrl":"`+srv.URL+`"}`)
 	if got := models["models"].([]any); len(got) != 1 || got[0].(map[string]any)["id"] != "claude-opus-5-5" ||

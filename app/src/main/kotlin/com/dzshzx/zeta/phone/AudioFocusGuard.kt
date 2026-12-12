@@ -49,13 +49,10 @@ internal class AudioFocusGuard(
 
     private val lock = Any()
 
-    /** 改过的包和原来的模式，和 [store] 里的一致。第一次用时读出来。 */
     private var loaded: MutableMap<String, String>? = null
 
-    /** 每个改过的包是为哪几块后台屏幕改的。记录里有、这里没有的，是上一个进程或者某次没改回去留下的。 */
     private val owners = HashMap<String, MutableSet<Int>>()
 
-    /** 记录里的包名，给 [onWindowShown] 不拿锁先看一眼。 */
     @Volatile private var mutedNow: Set<String> = emptySet()
 
     private fun records(): MutableMap<String, String> =
@@ -127,7 +124,6 @@ internal class AudioFocusGuard(
         records().keys.filter { it !in owners }.forEach(::restoreLocked)
     }
 
-    /** 改回原来的模式（记录里有才做）。读不出来、写不成就留着记录，下次再补。 */
     private fun restoreLocked(packageName: String) {
         val records = records()
         val original = records[packageName] ?: return
@@ -157,7 +153,6 @@ internal class AudioFocusGuard(
         /** 应用平常的模式：没单独设过时是其中之一（老系统默认 allow，新系统默认 foreground）。只改这两种。 */
         private val USUAL = setOf("allow", "foreground")
 
-        /** 记录里的模式不认得时写回它：宁可放宽，也不让应用从此拿不到焦点。 */
         private const val FALLBACK = "allow"
 
         private const val ROOT_TIMEOUT_MS = 10_000L

@@ -1,8 +1,5 @@
 package mobile
 
-// 输入栏（双端共用控制投影与常用指令）：模型菜单、思考强度、权限模式、排队、用量与额度、常用指令，
-// 以及草稿簿访问入口。输入框里的字、附件与草稿归界面管，经 drafts.* 交来。
-
 import (
 	"cmp"
 	"context"
@@ -25,7 +22,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// modelToken 记录单条对话已绑定的模型来源实例，避免切中转或换工具后旧对话清单写回新来源。
 type modelToken struct {
 	backend string
 	tool    string
@@ -39,8 +35,6 @@ func (c *Core) draftRunner() comp.Runner {
 	}
 }
 
-// drafts 返回草稿簿实例（首次调用时懒打开 zeta_drafts.json）。
-// 仅由显式 drafts.* 路由与删会话回调调用，状态投影读路径绝不触发懒打开。
 func (c *Core) drafts() *comp.DraftBook {
 	if c.draftBook == nil {
 		store, err := settings.OpenDrafts(c.hub.Settings().DraftsDir())
@@ -56,8 +50,6 @@ func (c *Core) drafts() *comp.DraftBook {
 	return c.draftBook
 }
 
-// rowDraft 返回会话列表一行要标的草稿预览（纯只读）：
-// 当前前台正在编辑的 activeKey 不标草稿；草稿簿尚未被 drafts.* 路由打开时直接返回空串，避免误打开 zeta_drafts.json。
 func (c *Core) rowDraft(id, activeKey string) string {
 	if activeKey != "" && id == activeKey || c.draftBook == nil {
 		return ""
@@ -73,8 +65,6 @@ func draftKey(ch *hub.Chat, s chat.State) string {
 	}
 	return comp.DraftKey(ch.Session.ID, s.Session, count)
 }
-
-// ---- 模型（复用 hub 模型缓存与 hub/chat 模型清单规则）----
 
 // Choice 是菜单里的一项（复用 hub/composer.Choice）。
 type Choice = comp.Choice
@@ -101,7 +91,6 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, s
 	h := sessionproto.NormalizeHarness(s.Harness)
 	tok := c.modelTokens[convID]
 	if tok == nil {
-		// 新对话头一回算菜单时顺带删掉已关掉的对话的标记，表里只剩还开着的
 		for id := range c.modelTokens {
 			if c.hub.Conv(id) == nil {
 				delete(c.modelTokens, id)
@@ -127,13 +116,10 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, s
 	return out, spec
 }
 
-// modelLists 返回用于解析模型显示名的有序候选列表（对话已报清单与已缓存的设备目录/清单），不触发新的网络请求。
-// 只能在核心 goroutine 上调用。
 func (c *Core) modelLists(backend string, s chat.State) [][]chat.ModelOption {
 	return c.hub.ModelLists(backend, s.Harness, s.Models)
 }
 
-// convModelLists 返回对话 conv 的模型候选列表（核心 goroutine 上调用）。
 func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
 	if conv == nil {
 		return nil
@@ -159,9 +145,6 @@ func toMenuChoices(list []chat.MenuChoice) []Choice {
 	return out
 }
 
-// ---- 用量与额度（同桌面版 composer.go 的 usageDetails、usageturns.go 和 accounts 的额度一节）----
-
-// usageTurnsShown 同桌面版：各轮明细最多列最近这么多轮。
 const usageTurnsShown = 50
 
 // UsageView 是用量：数都按给人看的写好了，说明的句子由界面按这几个标记出字（同桌面版 contextNotes、totalsNote）。
@@ -233,8 +216,6 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 	return out
 }
 
-// ---- 交给界面的无状态控制投影 ----
-
 // Composer 是 state 里 conversation.composer：输入栏要画的。
 type Composer struct {
 	Model         ModelMenu      `json:"model"`
@@ -291,7 +272,6 @@ func queued(list []comp.QueuedItem) []Queued {
 	return out
 }
 
-// projectComposer 无副作用地为前台对话构建输入栏投影。
 func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, locale string) *Composer {
 	if ch == nil || ch.Conv == nil {
 		return nil
@@ -330,8 +310,6 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	return v
 }
 
-// ---- 常用指令（同桌面版 savedprompts.go，存在设置里，见 settings.SavedPrompt）----
-
 // Prompt 是常用指令的一条：Title 是显示的名字（没起名时取内容开头）。
 type Prompt struct {
 	ID    string `json:"id"`
@@ -361,8 +339,6 @@ func (c *Core) setPrompts(list []settings.SavedPrompt) (any, error) {
 	}
 	return c.prompts(), nil
 }
-
-// ---- 共享控制方法 ----
 
 type (
 	suggestParams struct {
@@ -414,7 +390,6 @@ type (
 	}
 )
 
-// resolveComposerChat 查找请求对应的对话；未传 conv_id 且调用方已显式提供 harness/commands 上下文时不再回退前台对话，避免串用旧前台会话。
 func (c *Core) resolveComposerChat(convID string, hasExplicitContext bool) *hub.Chat {
 	id := strings.TrimSpace(convID)
 	if id == "" {

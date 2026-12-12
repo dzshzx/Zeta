@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 
-/** 诊断页的界面适配层：采集与打包在 [DiagnosticsCore]，这里负责环境与权限信息的文案映射。 */
 internal object Diagnostics {
     /** 环境信息。[probe] 还没查完时是 null，[probing] 表示正在查。 */
     fun environment(

@@ -27,10 +27,8 @@ import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 切段时每段最多的字数：一整段几百 KB 的文字一次排版很卡。 */
 private const val ChunkChars = 4000
 
-/** [textBlock] 收起时最多露出的行数。 */
 private const val CollapsedLines = 5
 
 /**
@@ -67,7 +65,6 @@ fun LazyListScope.textBlock(
         return
     }
     val parts = textChunks(text)
-    // 几段连成一张卡片，中间不留缝
     cardListGroup(key = key, title = title) {
         items(parts, key = { index, _ -> index }) { index, part ->
             BlockText(
@@ -81,7 +78,6 @@ fun LazyListScope.textBlock(
     }
 }
 
-/** 收起时只露 [CollapsedLines] 行；真的放不下（或已经展开）时下面才有展开、收起那一行。 */
 @Composable
 private fun CollapsibleText(text: String, mono: Boolean, horizontalScroll: ScrollState?) {
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
@@ -109,7 +105,6 @@ private fun CollapsibleText(text: String, mono: Boolean, horizontalScroll: Scrol
     }
 }
 
-/** 卡片里的一段文字：左右 16，只在整张卡片的头尾留 12。等宽块（[mono]）跟随全局设置 [LocalWrapLines]，关着时在卡片内横向滚动。 */
 @Composable
 private fun BlockText(
     text: String,
@@ -164,7 +159,6 @@ private fun BlockText(
     }
 }
 
-/** 按 [ChunkChars] 切段，尽量切在换行处；段尾的换行去掉（段与段之间本来就换行）。 */
 internal fun textChunks(text: String): List<String> {
     val out = ArrayList<String>()
     var start = 0

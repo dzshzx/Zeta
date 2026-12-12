@@ -40,7 +40,6 @@ class ZetaVoiceInteractionSessionService : VoiceInteractionSessionService() {
 internal class ZetaVoiceInteractionSession(context: Context) : VoiceInteractionSession(context) {
     private var capture: AssistCapture? = null
 
-    /** 这一次是在浮窗开着时唤起的，不采不开。 */
     private var coalesced = false
 
     override fun onCreate() {

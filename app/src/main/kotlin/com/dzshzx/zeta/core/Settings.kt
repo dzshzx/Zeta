@@ -15,15 +15,6 @@ const val MAX_INTERFACE_SCALE = 1.1f
 fun normalizeInterfaceScale(value: Float): Float =
     if (value.isFinite()) value.coerceIn(MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE) else 1f
 
-/**
- * Android 端独有的设置（存在 SharedPreferences [FILE] 里）：Linux 环境、共享文件夹、 手机工具与后台屏开关、数字助理、界面缩放、屏幕常亮和朗读等。
- * 归属共用中枢的跨端设置（设备清单、主题、网络图、更新偏好、Claude 本地选项、排序、置顶、常用指令）均由 `zeta-hub` 持久化在 `files/hub/zeta.json`；这里仅为
- * `dark` 保留一份冷启动首帧只读缓存（[darkThemeCache]）。
- *
- * 全进程一份（[shared]，手机上经 app 的 Settings.of(context) 取）。每一项都用 [pref] 声明，底下是一份
- * mutableStateOf：界面读了就跟着变，写了马上生效，哪个线程上读写都行。备份导入（[restore]）写完存储后各项按存下来的值重读，界面不用另外刷新。
- * 存成清单的几项（定时任务、通知触发）不在这里，见 [PrefsListStore]：它们要在锁里读改写，改完还有别的事要做。
- */
 class Settings(private val prefs: SharedPreferences, private val owner: Any) {
 
     /** 运行中 `zeta-hub` 需要的 Android 侧运行配置（`sharedFolders`、`localEnv`、`phoneTools`）变更回调。 */
@@ -38,13 +29,8 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     val stored: Map<String, *>
         get() = prefs.all
 
-    /** 各项按存储重读自己（[restore] 之后）。要在各项之前初始化。 */
     private val reloads = ArrayList<() -> Unit>()
 
-    /**
-     * 一项设置：建好时从存储读出来放进 mutableStateOf，写的时候先换掉它再存盘（[commit] 时同步写盘）。 [onChange]
-     * 在读出、写入、重读后各调一次，给要把值交给别处的项用；[runtimeKey] 非空时，修改后通知运行中的 `zeta-hub`。
-     */
     private inner class Pref<T>(
         private val read: SharedPreferences.() -> T,
         private val write: SharedPreferences.Editor.(T) -> Unit,
@@ -62,7 +48,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         override fun getValue(thisRef: Any?, property: KProperty<*>): T = state.value
 
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
-            if (value == state.value) return // 同一个值不重写存储、不重跑 onChange，调用处不用先比较
+            if (value == state.value) return
             state.value = value
             val editor = prefs.edit().apply { write(value) }
             if (commit) editor.commit() else editor.apply()
@@ -85,7 +71,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     private fun pref(key: String, default: Float) =
         pref({ getFloat(key, default) }, { putFloat(key, it) })
 
-    /** 没设过时为 null；写 null 删掉这一项。 */
     private fun optionalString(key: String) =
         pref({ getString(key, null) }, { if (it == null) remove(key) else putString(key, it) })
 
@@ -109,7 +94,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     val darkThemeCache: Boolean?
         get() = darkThemeCacheState.value
 
-    /** 单向刷新冷启动首帧用的深浅色缓存（仅在读到或写入中枢 `dark` 后调用）。 */
     internal fun updateDarkThemeCache(dark: Boolean?) {
         if (dark == darkThemeCacheState.value) return
         darkThemeCacheState.value = dark

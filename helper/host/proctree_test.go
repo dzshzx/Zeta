@@ -37,15 +37,12 @@ func waitEOF(r io.Reader) bool {
 	}
 }
 
-// readPID 读一行「进程号」，读不到时 ok 为假。
 func readPID(r *bufio.Reader) (pid int, line string, ok bool) {
 	line, err := r.ReadString('\n')
 	pid, convErr := strconv.Atoi(strings.TrimSpace(line))
 	return pid, line, err == nil && convErr == nil && pid > 0
 }
 
-// 外部 CLI 子进程拉起的孙进程清空了环境、身上没有标记，停止时按父子关系也要认出来一起结束；
-// 根进程的启动时刻对不上（已回收、进程号被复用）时不拿它当起点。
 func TestExecChildKillReapsUnmarkedGrandchild(t *testing.T) {
 	mark := "zeta-test-reap/" + t.Name()
 	env := append(os.Environ(), "ZETA_HOST="+mark)
@@ -169,7 +166,6 @@ func runProctreeLeader() int {
 	return 0
 }
 
-// 不是会话首进程时，本进程所在的进程组和会话不归它：只有标记和根进程能当起点，测试进程的其他子进程不受牵连。
 func TestHostedPIDsNotLeaderSparesUnrelated(t *testing.T) {
 	cmd := exec.Command("sleep", "300")
 	if err := cmd.Start(); err != nil {
@@ -195,7 +191,6 @@ func findMarkedPIDs(mark string) []int {
 	return pids
 }
 
-// 模拟 host-run 拉起 CLI 后还没通知就被终止。子进程用标准输出报告已启动，随后保持管道打开。
 func TestAbortedDaemonReapsStartedCLI(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {

@@ -49,7 +49,6 @@ data class UpdateManifest(
         /** 清单只有一两 KB，比这大的不当它是清单。 */
         const val MAX_BYTES = 256 * 1024
 
-        /** APK 大小的上限：正式版约 13 MB，留足余量，挡住写错的清单把存储写满。 */
         private const val MAX_APK_BYTES = 512L * 1024 * 1024
 
         private val json = Json { ignoreUnknownKeys = true }
@@ -99,7 +98,6 @@ data class UpdateManifest(
         private fun bad(what: String) = UpdateException(Strings.updateManifestBad(what))
     }
 
-    /** 按类型取清单里的一项：字符串只认 JSON 字符串，数字只认不带引号的整数。 */
     private class Fields(private val root: JsonObject) {
         fun string(key: String): String? =
             (root[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

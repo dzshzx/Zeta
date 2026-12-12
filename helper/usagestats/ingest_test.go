@@ -1,4 +1,3 @@
-// 各来源日志的入库规则：去重、子代理重放、坏行跳过。
 package usagestats
 
 import (
@@ -10,7 +9,6 @@ import (
 	"testing"
 )
 
-// ingestClaudeMessage 是 claudeMessage 取默认时间与模型。
 func ingestClaudeMessage(msgID string, out int64) obj {
 	return claudeMessage(msgID, out, "2026-09-02T00:00:00Z", "claude-opus-5")
 }
@@ -20,7 +18,7 @@ func TestClaudeCountsEachMessageOnce(t *testing.T) {
 	projects := filepath.Join(ctx.Args.ClaudeHome, "projects")
 	writeJSONL(t, filepath.Join(projects, "proj", "session.jsonl"),
 		ingestClaudeMessage("msg_1", 40),
-		ingestClaudeMessage("msg_1", 90), // 同一条消息按内容块拆成多行
+		ingestClaudeMessage("msg_1", 90),
 		claudeMessage("msg_2", 10, "2026-09-02T00:00:00Z", "<synthetic>"),
 		obj{"type": "user", "message": obj{"role": "user"}},
 	)
@@ -41,7 +39,6 @@ func TestClaudeCountsEachMessageOnce(t *testing.T) {
 	}
 }
 
-// 同一消息已记在一个账号下时，另一个账号再写它既不多出一行，也不改原来那一行（输出更多也不改）。
 func TestEventStaysWithItsAccount(t *testing.T) {
 	ctx := newTestContext(t)
 	syncAddEvent(t, ctx, "claude", "m", 60)
@@ -56,7 +53,6 @@ func TestEventStaysWithItsAccount(t *testing.T) {
 	}
 }
 
-// cache_creation 里没有 5 分钟分项时，5 分钟写入取总写入减去 1 小时部分。
 func TestClaudeCacheWrite5mDefaultsToTotalMinus1h(t *testing.T) {
 	ctx := newTestContext(t)
 	msg := ingestClaudeMessage("msg_1", 10)
@@ -101,8 +97,8 @@ func TestBadLinesAreSkippedWithLocationAndProgressKept(t *testing.T) {
 	ctx := newTestContext(t)
 	claudeLog := writeJSONL(t, filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "s.jsonl"),
 		ingestClaudeMessage("msg_ok1", 10),
-		without(ingestClaudeMessage("msg_bad", 10), "timestamp"),                 // 第 2 行：缺 timestamp
-		with(ingestClaudeMessage("msg_odd", 10), obj{"message": []any{"usage"}}), // 第 3 行：结构异常
+		without(ingestClaudeMessage("msg_bad", 10), "timestamp"),
+		with(ingestClaudeMessage("msg_odd", 10), obj{"message": []any{"usage"}}),
 		ingestClaudeMessage("msg_ok2", 10),
 	)
 	writeFile(t, ctx.Args.rateLimitLog("claude"),
@@ -133,7 +129,6 @@ func TestBadLinesAreSkippedWithLocationAndProgressKept(t *testing.T) {
 	if !strings.Contains(warns[1], ctx.Args.rateLimitLog("claude")+" 第 1 行") {
 		t.Errorf("warns[1] = %q", warns[1])
 	}
-	// 进度越过坏行并已提交：再跑一次不重复报、不重复计
 	ctx.Warnings = nil
 	syncAll()
 	if len(ctx.Warnings) != 0 {
@@ -152,7 +147,6 @@ func TestBadLinesAreSkippedWithLocationAndProgressKept(t *testing.T) {
 	}
 }
 
-// ingestAgentEffort 是一行请求的 (键, agent, effort)。
 type ingestAgentEffort struct{ key, agent, effort string }
 
 func ingestAgentEffortRows(t *testing.T, ctx *Context, query string) []ingestAgentEffort {
@@ -179,7 +173,6 @@ func TestClaudeAgentAndEffort(t *testing.T) {
 	}
 }
 
-// 子代理元数据是合法 JSON 但顶层不是对象时按没有元数据处理：该子代理日志的请求全部照常计入，记作 subagent，不报坏行。
 func TestSubagentMetaThatIsNotAnObjectCountsAsNoMeta(t *testing.T) {
 	for _, meta := range []string{`null`, `[]`, `[{"agentType": "reviewer"}]`, `"reviewer"`, `5`, `true`, `{}`, `not json`} {
 		t.Run(meta, func(t *testing.T) {

@@ -66,7 +66,6 @@ func McpStatusKey(scope, name string) string { return scope + "/" + name }
 // mcpScopes 按优先级排：同名时 local 生效，其次 project，最后 user。
 var mcpScopes = []string{"local", "project", "user"}
 
-// mcpEntry 是配置里的一个服务器，带原样的配置（可能有 Token），只在内存里用：连接、改 Token 时要原值，从不显示。
 type mcpEntry struct {
 	name, scope string
 	config      *object
@@ -179,7 +178,6 @@ func applyShadowedMcpStates(entries []mcpEntry, lang string, st *McpStatus) {
 	}
 }
 
-// mcpEntries 读配置里的服务器：cwd 是默认工作目录（空是家目录），本地配置按它或它所在的 git 仓库的根找。
 func (s *Store) mcpEntries(cwd string) []mcpEntry {
 	entries, _ := s.scanMcp(cwd)
 	return entries
@@ -323,7 +321,6 @@ func describeMcp(e mcpEntry, all []mcpEntry, lang string) McpServer {
 	return s
 }
 
-// argStrings 是配置里的 args：字符串原样，别的值写成 JSON。
 func argStrings(cfg *object) []string {
 	list, _ := cfg.vals["args"].([]any)
 	out := make([]string, 0, len(list))
@@ -337,7 +334,6 @@ func argStrings(cfg *object) []string {
 	return out
 }
 
-// mcpWinner 是同名时实际生效的那一个。
 func mcpWinner(entries []mcpEntry, name string) *mcpEntry {
 	for _, scope := range mcpScopes {
 		for i := range entries {
@@ -349,7 +345,6 @@ func mcpWinner(entries []mcpEntry, name string) *mcpEntry {
 	return nil
 }
 
-// maskedURL：地址里的用户名密码和查询参数的值可能就是密钥，只留参数名。
 func maskedURL(raw string) string {
 	if raw == "" {
 		return raw
@@ -377,7 +372,6 @@ func maskedURL(raw string) string {
 	return b.String()
 }
 
-// maskedArgs 把命令行参数里像是密钥的换成“…”：--token xxx 的下一个、--api-key=xxx 的值、长得像 Token 的整个参数。
 func maskedArgs(args []string) []string {
 	out := make([]string, 0, len(args))
 	hideNext := false
@@ -510,7 +504,6 @@ func statusOwner(entries []mcpEntry, name, target string) *mcpEntry {
 	return mcpWinner(candidates, name)
 }
 
-// mcpTarget 是 claude mcp list 显示一个服务器的样子。
 func mcpTarget(e mcpEntry) string {
 	if e.typ() != "stdio" {
 		u, _ := e.config.str("url")
@@ -540,7 +533,6 @@ func (s *Store) claudeMcpStatus(ctx context.Context, cwd string) (McpStatus, err
 	return st, nil
 }
 
-// claudeScript 在 $1 里跑 claude，其余参数交给它；cwd 不在时在家目录里跑。
 const claudeScript = harnessdef.ShellPath + `cd -- "$1" 2>/dev/null || cd; shift; exec ` + harnessdef.ClaudeBin + ` "$@"`
 
 // claude 经登录 shell 在 cwd 里跑 claude 的子命令，返回它的输出；secrets 里的值不会出现在报错里。
@@ -560,7 +552,6 @@ func (s *Store) claude(ctx context.Context, timeout time.Duration, cwd string, a
 	return text, nil
 }
 
-// mask 把文字里的密钥换成“…”（太短的不算，免得误伤）。
 func mask(text string, secrets []string) string {
 	s := slices.Clone(secrets)
 	slices.SortFunc(s, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
@@ -572,7 +563,6 @@ func mask(text string, secrets []string) string {
 	return text
 }
 
-// secretsOf 是配置里可能是密钥的值：请求头、环境变量、长参数。
 func secretsOf(cfg *object) []string {
 	var out []string
 	if h := cfg.obj("headers"); h != nil {
@@ -695,7 +685,6 @@ func (s *Store) claudeRemoveMcp(ctx context.Context, scope, name, cwd string) er
 	return err
 }
 
-// entry 是配置里 scope/name 的原样（带 Token）。
 func (s *Store) entry(scope, name, cwd string) (mcpEntry, error) {
 	entries, err := s.scanMcp(cwd)
 	if err != nil {
@@ -754,7 +743,6 @@ func (s *Store) claudeSetMcpToken(ctx context.Context, scope, name, cwd, token s
 	return s.claudeReplaceJSON(ctx, cwd, scope, name, original.config, updated)
 }
 
-// withToken 换掉 Authorization 请求头（token 为空是去掉），别的请求头照旧；返回新的配置，原来的不动。
 func withToken(cfg *object, token string) *object {
 	out := cloneObject(cfg)
 	headers := newObject()
@@ -777,7 +765,6 @@ func withToken(cfg *object, token string) *object {
 	return out
 }
 
-// cloneObject 是一层的拷贝（下一层的值共用）。
 func cloneObject(o *object) *object {
 	out := newObject()
 	for _, k := range o.keys {

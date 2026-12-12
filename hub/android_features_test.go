@@ -73,8 +73,6 @@ func countPhoneCleanup(events []ConvEvent) int {
 	return n
 }
 
-// 换环境 / 重新探测手机 Debian：只关闭和放开依赖 Debian 的对话（local 与 ViaDebian），
-// 绝不影响直连远程主机（ViaDirect）上正在进行或开着的当前对话与后台对话。
 func TestRedetectingDebianKeepsDirectConversations(t *testing.T) {
 	h, d := newSyncHub(t)
 	directHost := mustAddHostVia(t, h, "me@direct", sshlink.ViaDirect)
@@ -110,7 +108,6 @@ func TestRedetectingDebianKeepsDirectConversations(t *testing.T) {
 	var events []ConvEvent
 	h.OnConvEvent(func(ev ConvEvent) { events = append(events, ev) })
 
-	// 变更 Debian 环境：只收 local 和 ViaDebian，绝不动 direct
 	cfg2 := cfg1
 	cfg2.Rootfs = "/data/local/zeta/debian2/rootfs"
 	h.SetLocal(cfg2)
@@ -134,7 +131,6 @@ func TestRedetectingDebianKeepsDirectConversations(t *testing.T) {
 		t.Fatalf("expected 2 phone_cleanup events (local + deb), got %d", n)
 	}
 
-	// 当前对话切到 ViaDebian 后清空 Debian：收掉它，但直连后台照样留着
 	h.NewChatOn(debHost.ID)
 	h.SetLocal(hostlink.DebianConfig{})
 	if h.Conv(h.ForegroundID()) != nil {
@@ -250,8 +246,6 @@ func assertClosedAndCleanup(t *testing.T, got []observedEvent, convID, session s
 	}
 }
 
-// 后台无界面对话（定时任务/通知触发）不切走当前对话，透传 mode/rules/unattended，
-// 并发出严格顺序的 turnEnding（清 busy 前）-> turnFinished（清 busy 后）与 pendingChanged。
 func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -327,7 +321,6 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 	assertClosedAndCleanup(t, got, bgConvID, "sid-real-1")
 }
 
-// 开启 TrackRunning 后，核心报 conv.activity 里有进行中会话时自动在后台打开，不切换当前对话。
 func TestTrackRunningOpensBackgroundFromActivity(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)

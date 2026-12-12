@@ -51,7 +51,6 @@ func TestProjectLaunchModeAndQueued(t *testing.T) {
 	if p.Queued[1].WaitMode != string(sessionproto.BusySendAfterTurn) || p.Queued[1].CanCancel == nil || !*p.Queued[1].CanCancel {
 		t.Fatalf("unexpected second queued summary: %+v", p.Queued)
 	}
-	// 对话已有会话号时不能再改启动项
 	if Project(ProjectionInput{HasConv: true, ConvCanSwitch: true}).CanEditLaunch {
 		t.Fatal("non-empty session should not edit launch")
 	}
@@ -68,7 +67,6 @@ func TestCanSend(t *testing.T) {
 
 func TestSlashAndUTF16Rules(t *testing.T) {
 	text := "😀 /co"
-	// 😀 占 2 个 UTF-16 code units，加上空格和 "/co" 共 6
 	if got, ok := utf16ToRunesExact(text, 6); !ok || got != 5 {
 		t.Fatalf("utf16ToRunesExact = (%d, %v), want (5, true)", got, ok)
 	}
@@ -98,9 +96,7 @@ func TestSlashAndUTF16Rules(t *testing.T) {
 		t.Fatal("should not prepare repeatedly while already typing")
 	}
 
-	// UTF-16 越界与代理对边界（emoji 占 2 个 UTF-16 代码单元）
 	emojiText := "😀 /co"
-	// "😀" (2) + " " (1) + "/co" (3) = 6
 	if _, _, typing := SuggestCommandsUTF16(emojiText, 7, chat.State{}, true); typing {
 		t.Fatal("out-of-bounds UTF-16 caret should not match")
 	}

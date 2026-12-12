@@ -53,7 +53,6 @@ func TestCookiesHideTheWholeValue(t *testing.T) {
 	check(t, "set-cookie: "+mask+"\nnext line", "set-cookie: sid=fake-cookie-2; Path=/; HttpOnly\nnext line")
 	check(t, `"cookie": "`+mask+`"`, `"cookie": "sid=fake-cookie-3"`)
 	hidden(t, "session_cookie=fake-cookie-4", "fake-cookie-4")
-	// 只是提到这个词的不动
 	check(t, "the cookies jar is empty", "the cookies jar is empty")
 }
 
@@ -67,7 +66,6 @@ func TestSecretKeyValuePairs(t *testing.T) {
 		"https://example.invalid/cb?code=1&access_token=fake-token-7&state=x")
 	check(t, "client_secret = '"+mask+"'", "client_secret = 'fake-secret-1'")
 	check(t, "X-Api-Key: "+mask, "X-Api-Key: fake-key-3")
-	// 不像机密的键，值里嵌着的照样打
 	check(t, "url: https://example.invalid/?token="+mask, "url: https://example.invalid/?token=fake-token-12")
 	check(t, `"note": "set password=`+mask+` later"`, `"note": "set password=fake-pass-4 later"`)
 }
@@ -93,14 +91,12 @@ func TestCommandLineFlags(t *testing.T) {
 	check(t, "claude mcp add x --api-key "+mask+" --verbose", "claude mcp add x --api-key fake-key-4 --verbose")
 	check(t, "tool --token="+mask+" -p", "tool --token=fake-token-9 -p")
 	check(t, "tool --password '"+mask+"'", "tool --password 'fake-pass-2'")
-	// 后面跟的是另一个参数，不是值
 	check(t, "tool --verbose --model opus", "tool --verbose --model opus")
 	check(t, "tool --verbose --token "+mask, "tool --verbose --token fake-token-10")
 }
 
 func TestURLPasswords(t *testing.T) {
 	check(t, "git clone https://someone:"+mask+"@example.invalid/x.git", "git clone https://someone:fake-pass-3@example.invalid/x.git")
-	// 端口不是密码
 	check(t, "http://localhost:8080/a@b", "http://localhost:8080/a@b")
 }
 
@@ -111,7 +107,6 @@ func TestRecognisableTokenShapesAnywhere(t *testing.T) {
 	check(t, "gh "+mask+" x", "gh ghp_fakefakefakefake01 x")
 	check(t, "slack "+mask, "slack xoxb-fake-fake-01")
 	check(t, "jwt "+mask+" end", "jwt eyJfake.eyJfake.fakesig end")
-	// 普通的词不误伤
 	check(t, "task-runner desk-lamp skip-it", "task-runner desk-lamp skip-it")
 }
 
@@ -122,7 +117,6 @@ func TestPrivateKeyBlocks(t *testing.T) {
 	end := "-----END " + kind + " KEY-----"
 	check(t, "before\n"+begin+"\n"+mask+"\n"+end+"\nafter",
 		"before\n"+begin+"\nfake-key-material-1\nfake-key-material-2\n"+end+"\nafter")
-	// 尾部截断、没有 END 的也打到末尾
 	bare := "PRIVATE"
 	hidden(t, "-----BEGIN "+bare+" KEY-----\nfake-key-material-3", "fake-key-material-3")
 }

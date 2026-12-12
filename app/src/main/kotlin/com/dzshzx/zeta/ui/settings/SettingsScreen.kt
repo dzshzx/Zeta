@@ -54,11 +54,8 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
     onRevealSession: (String) -> Unit = {},
-    /** 回到聊天页：设置页、侧栏和别的盖在聊天页上的页面一起收起（由 MainActivity 做）。 */
     onShowChat: () -> Unit = onBack,
 ) {
-    // 子页面栈挂在设置页自己身上：支持在子页里继续压入另一子页（如远程主机 -> SSH 密钥），返回键逐层出栈并保留底层状态。
-    // 主机页（[host]）独立于子页栈，通知深链或定位会话时会重置整条子页栈。
     var subPages by
         rememberSaveable(stateSaver = SettingsSubPageStackSaver) {
             mutableStateOf<List<SettingsSubPage>>(emptyList())
@@ -68,7 +65,6 @@ internal fun SettingsScreen(
     }
     val popSubPage: () -> Unit = { subPages = popSettingsSubPage(subPages) }
     val clearSubPages: () -> Unit = { subPages = emptyList() }
-    // 正打开着的主机页（[Backends] 的编号）
     var host by rememberSaveable { mutableStateOf<String?>(null) }
     val hostTransition = remember { MutableTransitionState(host != null) }
     hostTransition.targetState = host != null
@@ -95,7 +91,6 @@ internal fun SettingsScreen(
                         backend = id,
                         onBack = { host = null },
                         onOpenLinux = onOpenLinux,
-                        // 打开某次运行的对话：设置页整个关掉，回到聊天页
                         onShowChat = {
                             host = null
                             onShowChat()
@@ -138,7 +133,6 @@ internal fun SettingsScreen(
                 SettingsSubPage.Update -> UpdateScreen(onBack = closePage)
                 SettingsSubPage.Assistant -> AssistantSettingsScreen(onBack = closePage)
                 SettingsSubPage.Backup -> SettingsBackupScreen(onBack = closePage)
-                // 定位到侧栏里的会话：设置页整个关掉，侧栏由 MainActivity 打开
                 SettingsSubPage.Storage ->
                     StorageScreen(
                         onBack = closePage,
@@ -150,7 +144,6 @@ internal fun SettingsScreen(
             }
         }
     }
-    // 从通知点进来（比如无障碍被关掉的提醒）：直接打开那一页并清掉旧栈
     LaunchedEffect(SettingsLink.pending) {
         SettingsLink.pending?.let {
             host = null
@@ -158,7 +151,6 @@ internal fun SettingsScreen(
             SettingsLink.pending = null
         }
     }
-    // 仪器测试直接打开主机页（SettingsLink.HOST_EXTRA）：只有测试版认，正式版里这段被 R8 去掉
     if (BuildConfig.TEST_BUILD)
         LaunchedEffect(SettingsLink.pendingHost) {
             SettingsLink.pendingHost?.let {
@@ -169,7 +161,6 @@ internal fun SettingsScreen(
         }
 }
 
-/** 设置子页栈持久化：存成逗号分隔的 link 字符串，避免单元素 List 在 SavedStateHandle 中序列化失败。 */
 internal val SettingsSubPageStackSaver: Saver<List<SettingsSubPage>, String> =
     Saver(
         save = { pages -> pages.joinToString(",") { it.link } },
@@ -186,10 +177,6 @@ internal fun pushSettingsSubPage(
 internal fun popSettingsSubPage(stack: List<SettingsSubPage>): List<SettingsSubPage> =
     stack.dropLast(1)
 
-/**
- * 设置首页：最上面是各台主机（手机和远程主机），点进去是那台上新对话的默认值、Claude Code 的配置和连接（[HostSettingsScreen]）； 下面几组是 Zeta
- * 自己的设置，哪台主机都一样。
- */
 @Composable
 private fun SettingsHome(
     onOpenHost: (String) -> Unit,
@@ -277,7 +264,6 @@ private fun SettingsHome(
                     )
                 }
                 item {
-                    // 只在 Zeta 显示在前台时起作用；切到别的应用或回到桌面，屏幕照常按系统设置熄灭
                     SwitchPreference(
                         title = Strings.settingsHomeKeepScreenOn(),
                         startAction = { SettingsIcon(ZetaIcons.Sun) },
@@ -286,7 +272,6 @@ private fun SettingsHome(
                     )
                 }
                 item {
-                    // 关着的时候，回答里的网络图片先显示成一个“加载图片”的小条，点一下才去取
                     SwitchPreference(
                         title = Strings.settingsHomeAutoLoadImages(),
                         startAction = { SettingsIcon(MiuixSymbolIcons.Image) },
@@ -295,7 +280,6 @@ private fun SettingsHome(
                     )
                 }
                 item {
-                    // 全局控制代码块、改动对比、命令输出与文本页是否自动折行
                     SwitchPreference(
                         title = Strings.settingsHomeWrapLines(),
                         startAction = { SettingsIcon(ZetaIcons.WrapText) },
@@ -305,7 +289,6 @@ private fun SettingsHome(
                 }
                 item { BusySendModeRow(deviceSettings) }
                 item {
-                    // 一轮回答完了用系统的朗读引擎念出来，锁屏也接着读
                     SwitchPreference(
                         title = Strings.settingsHomeAutoRead(),
                         startAction = { SettingsIcon(MiuixSymbolIcons.VolumeUp) },
@@ -352,11 +335,6 @@ private fun BusySendModeRow(deviceSettings: DeviceSettingsStore) {
     )
 }
 
-/**
- * 首页的一台主机：名字，下面一行是它在哪（手机里的 Debian，或远程主机的地址和连法），右边是它新对话的默认模型和思考强度；
- * 还没读过的、能用了就读一次（每次都重读要连一遍所有远程主机，点进主机页时才重读那台）。手机的 Debian 没就绪时右边写状态 （出问题红字），经 Debian 连的远程主机写「Debian
- * 未就绪」，「连接」关着的远程主机写「已断开」。
- */
 @Composable
 private fun HostEntry(backend: String, onOpen: () -> Unit) {
     val settings = LocalSettings.current
@@ -396,7 +374,6 @@ private fun HostEntry(backend: String, onOpen: () -> Unit) {
     )
 }
 
-/** 「权限健康」：有几项要处理，有 root 时进去可以一键授予。 */
 @Composable
 private fun PermissionHealthEntry(onOpen: () -> Unit) {
     val settings = LocalSettings.current
@@ -450,10 +427,6 @@ internal fun PermissionHealthRow(items: List<PermissionItem>, onOpen: () -> Unit
     )
 }
 
-/**
- * 设备 [backend] 用不了时的状态和要不要红字（能用时为 null）：手机是 Debian 的状态（[linuxState]），「连接」关着的远程主机是「已断开」，经 Debian
- * 连的远程主机在 Debian 没就绪时是「Debian 未就绪」。
- */
 internal fun hostProblem(
     deviceSettings: DeviceSettingsStore,
     backend: String,
@@ -466,7 +439,6 @@ internal fun hostProblem(
         backend == Backends.LOCAL ->
             if (setup != null) linuxState(setup, linuxUser)
             else HostState(Strings.commonNotInstalled(), bad = true)
-        // 刚删掉的远程主机（页面退场动画期间还在画）：不是这台手机，不拿本机的 Linux 状态冒充
         host == null -> HostState(Strings.settingsHomeDisconnected())
         !host.connected -> HostState(Strings.settingsHomeDisconnected())
         setup == SetupState.Checking -> HostState(Strings.commonChecking())

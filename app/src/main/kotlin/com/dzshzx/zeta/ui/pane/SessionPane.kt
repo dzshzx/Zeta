@@ -63,13 +63,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
-/** 侧栏的外沿线：设备入口、卡片、搜索框与顶底栏圆钮统一对齐全应用顶栏水平边距（12dp），分组标题由此落在 12+16=28dp。 */
 internal val PaneHorizontalPadding = GlassTopAppBarDefaults.HorizontalPadding
 
-/**
- * 侧栏：设备切换 + 新对话；“置顶 / 对话”两组手动排序的历史会话；底部搜索框、归档入口和设置。搜索时列表换成结果：标题当场比对，对话内容交给助手在 Debian 里边找边出。
- * 长按菜单里的“选择”进入多选（见 SessionSelection.kt），长按后不松手上下拖动即可排序或拖进/拖出置顶，[revealed] 是侧栏是否正露在外面，收起时退出多选。
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SessionPane(
@@ -83,12 +78,9 @@ fun SessionPane(
     onDelete: (SessionSummary) -> Unit,
     onRename: (SessionSummary, String) -> Unit,
     onOpenSettings: () -> Unit,
-    /** 打开后台任务面板（全部对话的）。 */
     onOpenBackgroundTasks: () -> Unit = {},
-    /** 上层没有盖着别的页面时才允许侧栏拦截返回键。 */
     backHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier,
-    /** 侧栏是否处于展开、拖动或未完成收起的活跃态；用于首次拖出/打开前延迟挂载重子树。 */
     active: Boolean = revealed,
 ) {
     var everActive by rememberSaveable { mutableStateOf(active) }
@@ -140,7 +132,6 @@ private fun SessionPaneBody(
     val focusManager = LocalFocusManager.current
 
     var flow by remember { mutableStateOf(SessionPaneFlowState()) }
-    // 搜索统一交由 zeta-hub 的 search / search.clear 检索
     var query by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     val reorderState = rememberSessionReorderState(listState, sessionList::move)
@@ -161,7 +152,6 @@ private fun SessionPaneBody(
     val paneSearch = rememberPaneSearch(sessionList, needle)
     val results = paneSearch.results
 
-    // 先后照中枢推来的；加上存储页单独定位的 farRevealed
     val all =
         remember(
             sessions,
@@ -205,12 +195,10 @@ private fun SessionPaneBody(
         archivedEmpty = groups.archived.isEmpty(),
         onReset = { flow = flow.resetArchivedIfEmpty(archivedEmpty = true) },
     )
-    // 多选：全选管的是眼前这份列表（搜索结果、归档或主列表）；选中的按列表里的顺序取，已经不在的不算
     val selectable = if (searching) results else groups.visible
     val chosen =
         remember(selectable, flow.selectedIds) { chosenSessions(selectable, flow.selectedIds) }
 
-    // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
     KeepAtTop(
         listState,
         if (searching) results else groups,
@@ -375,7 +363,6 @@ private fun SessionPaneBody(
         },
     )
 
-    // 注册在多选与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选 -> 退出搜索 -> 关闭侧栏
     SearchBackHandler(
         revealed = revealed,
         backHandlerEnabled = backHandlerEnabled,
@@ -416,7 +403,6 @@ private fun SessionPaneBody(
     )
 }
 
-/** 构造单行会话的操作集合，把归档与结束请求统一交给中枢协议处理。 */
 private fun paneRowActions(
     context: Context,
     focusManager: FocusManager,
@@ -474,10 +460,8 @@ private fun paneRowActions(
         },
     )
 
-/** 存储页定位会话时的瞬态高亮与滚动状态。 */
 private class RevealUiState(val flash: String?, val revealing: Boolean)
 
-/** 响应存储页发来的定位请求：切到目标会话所在列表，滚动到对应行并短暂高亮。 */
 @Composable
 private fun rememberRevealEffect(
     revealed: Boolean,
@@ -508,7 +492,6 @@ private fun rememberRevealEffect(
         onUpdateFlow { it.onRevealTarget(archived = target.archived) }
         flash = id
         try {
-            // 等列表按新的分组排好再滚
             withFrameNanos {}
             withFrameNanos {}
             val leadingItems = 1 + if (problemNow != null) 1 else 0
@@ -523,7 +506,6 @@ private fun rememberRevealEffect(
     return RevealUiState(flash = flash, revealing = revealing)
 }
 
-/** 归档列表变空时退出归档视图。 */
 @Composable
 private fun ResetArchivedWhenEmpty(
     showArchived: Boolean,
@@ -535,14 +517,12 @@ private fun ResetArchivedWhenEmpty(
     }
 }
 
-/** 侧栏搜索视图状态：命中会话列表、正文片段与进度。 */
 private class PaneSearchView(
     val results: List<SessionSummary>,
     val hits: Map<String, String>,
     val progress: SessionSearchProgress,
 )
 
-/** 将侧栏搜索词转发给 `zeta-hub` 的 `search` / `search.clear`。 */
 @Composable
 private fun rememberPaneSearch(sessionList: SessionList, needle: String): PaneSearchView {
     LaunchedEffect(needle) {
@@ -555,7 +535,6 @@ private fun rememberPaneSearch(sessionList: SessionList, needle: String): PaneSe
     )
 }
 
-/** 存储页要定位的会话：列表里有就用它，没有就到主机上单独取（取来的交给 [onFetched]）；找不到时提示一声，返回 null。 */
 private suspend fun findRevealTarget(
     id: String,
     deviceSettings: DeviceSettingsStore,
@@ -587,7 +566,6 @@ private suspend fun findRevealTarget(
     return target
 }
 
-/** 多选与拖动状态的退出边界：侧栏收起、按返回键，或后台推送改变拖动组成员时自动退出。 */
 @Composable
 private fun PaneModeEffects(
     revealed: Boolean,
@@ -608,7 +586,6 @@ private fun PaneModeEffects(
     )
 }
 
-/** 侧栏首行顶栏：多选头或常态顶栏（主行 52dp + 底留白 4dp，与聊天页 [PageTopBar] 同轴等高）。 */
 @Composable
 private fun PaneHeaderBar(
     selecting: Boolean,
@@ -633,7 +610,6 @@ private fun PaneHeaderBar(
     }
 }
 
-/** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，行壳由 [PaneTopBarRow] 统一对齐聊天页顶栏。 */
 @Composable
 private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
     PaneTopBarRow {
@@ -650,7 +626,6 @@ private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
     }
 }
 
-/** 搜索态的返回拦截：清空搜索词并收起搜索态、焦点与键盘。 */
 @Composable
 private fun SearchBackHandler(
     revealed: Boolean,
@@ -670,7 +645,6 @@ private fun SearchBackHandler(
     }
 }
 
-/** 侧栏底部区域：多选操作栏或搜索/归档/设置底栏。 */
 @Composable
 private fun PaneFooter(
     selecting: Boolean,
@@ -747,7 +721,6 @@ private fun PaneFooter(
     }
 }
 
-/** 侧栏露着时（[revealed]）接存储页发来的定位请求（见 SessionReveal），一个个交给 [onReveal]。 */
 @Composable
 private fun RevealRequests(revealed: Boolean, onReveal: suspend (String) -> Unit) {
     val reveal by rememberUpdatedState(onReveal)

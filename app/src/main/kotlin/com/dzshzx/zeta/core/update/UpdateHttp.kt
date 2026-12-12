@@ -74,7 +74,6 @@ class UpdateHttp(
             }
         }
 
-    /** 从一个地址 [candidate] 下载到 [part]，核对大小和 sha256 后改名成 [dest]；对不上时抛 [UpdateException]。 */
     private suspend fun downloadFrom(
         candidate: String,
         pkg: UpdatePackage,
@@ -106,7 +105,6 @@ class UpdateHttp(
         return dest
     }
 
-    /** 把 [input] 抄进 [out]，边抄边算 [digest]、报进度；超过清单的 [size] 字节就抛错。返回抄了多少字节。 */
     private fun copyChecked(
         context: CoroutineContext,
         input: InputStream,
@@ -134,10 +132,6 @@ class UpdateHttp(
         }
     }
 
-    /**
-     * 按 [Mirrors] 给的顺序对每个地址做 [block]，第一个成功的就是结果；都失败时把每个地址的原因连起来抛出。每个地址都给了对不上清单的文件时
-     * 重试也没用（[UpdateException.retryable] 为 false）；有一处是连不上、HTTP 出错这类，下次可能就通了，仍可重试。
-     */
     private suspend fun <T> attempts(url: String, block: suspend (String) -> T): T {
         val reasons = ArrayList<String>()
         var retryable = false

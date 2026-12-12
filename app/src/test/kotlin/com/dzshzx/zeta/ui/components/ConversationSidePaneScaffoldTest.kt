@@ -27,7 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 聊天页侧栏抽屉经公开接口的行为：首帧位置、拖动打开与回弹、点遮罩和返回键收起、读屏屏蔽。 */
 class ConversationSidePaneScaffoldTest : ComposeUiTest() {
     private var visible by mutableStateOf(false)
     private var backEnabled by mutableStateOf(true)
@@ -79,7 +78,6 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
     private fun drag(byPx: Float) {
         compose.onRoot().performTouchInput {
             down(Offset(40f, center.y))
-            // 分小步慢慢拖，松手时速度低于甩动阈值，只看位置
             val steps = 40
             repeat(steps) {
                 moveBy(Offset(byPx / steps, 0f), delayMillis = 50)
@@ -139,7 +137,6 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest() {
         assertTrue(chatLeftPx < 0.5f)
     }
 
-    /** 按下拖出 [byPx] 后不抬手。 */
     private fun dragAndHold(byPx: Float) {
         compose.onRoot().performTouchInput {
             down(Offset(40f, center.y))

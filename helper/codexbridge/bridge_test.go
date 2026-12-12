@@ -280,7 +280,6 @@ func TestBuildAppServerArgs(t *testing.T) {
 func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
 
-	// 1. control_request: initialize
 	h.sendInbound(map[string]any{
 		"type":       "control_request",
 		"request_id": "init-1",
@@ -303,7 +302,6 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 		t.Fatalf("unexpected models in initialize response: %v", models)
 	}
 
-	// 2. turn/start + streaming reasoning, text, commandExecution, fileChange, tokenUsage, turn/completed
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
 		h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1"}})
@@ -418,7 +416,6 @@ func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
 func TestApprovalsAndUserInput(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: harnessdef.CodexModeAutoReview}})
 
-	// 1. 自动审批时仍落到用户这里的改文件确认由用户答，桥接不代答
 	doneFC := make(chan bridgekit.RPCMessage, 1)
 	go func() {
 		doneFC <- h.srv.request("fc-1", "item/fileChange/requestApproval", map[string]any{
@@ -447,7 +444,6 @@ func TestApprovalsAndUserInput(t *testing.T) {
 		t.Fatalf("expected interactive accept for fileChange, got %s", string(fcReply.Result))
 	}
 
-	// 2. commandExecution 走交互审批
 	doneCmd := make(chan bridgekit.RPCMessage, 1)
 	go func() {
 		doneCmd <- h.srv.request("cmd-req-1", "item/commandExecution/requestApproval", map[string]any{
@@ -479,7 +475,6 @@ func TestApprovalsAndUserInput(t *testing.T) {
 		t.Fatalf("expected acceptForSession, got %s", string(cmdReply.Result))
 	}
 
-	// 3. item/tool/requestUserInput -> AskUserQuestion
 	doneAsk := make(chan bridgekit.RPCMessage, 1)
 	go func() {
 		doneAsk <- h.srv.request("ask-req-1", "item/tool/requestUserInput", map[string]any{
@@ -564,7 +559,6 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 	})
 	<-turnStarted
 
-	// 验证 system/init 携带 step_inject_non_cancellable_v1，声明统一单步注入能力。
 	initEv := h.waitEvent(func(m map[string]any) bool {
 		return m["type"] == "system" && m["subtype"] == "init"
 	})
@@ -573,7 +567,6 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatalf("expected system/init capabilities to include step_inject_non_cancellable_v1, got %v", initEv["capabilities"])
 	}
 
-	// 验证 localImage 写入文件
 	inputs := gotTurnParams["input"].([]any)
 	if len(inputs) != 2 || inputs[1].(map[string]any)["type"] != "localImage" {
 		t.Fatalf("expected text + localImage inputs, got %v", inputs)
@@ -584,7 +577,6 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatalf("localImage file mismatch: err=%v bytes=%q", err, diskBytes)
 	}
 
-	// 运行中发新消息直接自动通过 turn/steer 注入，等待 item/started(userMessage) 才发 command_lifecycle/started。
 	h.sendInbound(map[string]any{
 		"type":    "user",
 		"uuid":    "u-steer",
@@ -615,7 +607,6 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" && m["state"] == "started"
 	})
 
-	// 发送 interrupt 控制请求
 	h.sendInbound(map[string]any{
 		"type":       "control_request",
 		"request_id": "int-1",
@@ -635,7 +626,6 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 	}
 }
 
-// TestLiveCodexAppServerHandshake 使用临时 HOME 启动真实 codex app-server 做只读握手与 model/list（不发起付费请求）。
 func TestLiveCodexAppServerHandshake(t *testing.T) {
 	codexBin := harness.RequireLiveCLI(t, "codex", "ZETA_CODEX_VERSION")
 	tmpHome := t.TempDir()
@@ -910,7 +900,6 @@ func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
 		return body
 	}
 
-	// 1) 流水线发送 initialize + get_context_usage + get_settings
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "cu-1", "request": map[string]any{"subtype": "get_context_usage"}})
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-1", "request": map[string]any{"subtype": "get_settings"}})
@@ -929,7 +918,6 @@ func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
 		t.Fatalf("initial get_settings effort = %v, want medium", applied1["effort"])
 	}
 
-	// 2) 显式覆盖为 high -> turn/start 携带 effort=high
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "af-high", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "high"}}})
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-2", "request": map[string]any{"subtype": "get_settings"}})
 	waitCtrl("af-high")
@@ -947,7 +935,6 @@ func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
 		return len(turnParams) == 1
 	})
 
-	// 3) 传入 effortLevel: null 恢复 defaultEffort -> get_settings 返回 medium，turn/start 明确恢复 medium
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "af-null", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}})
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-3", "request": map[string]any{"subtype": "get_settings"}})
 	waitCtrl("af-null")
@@ -1162,7 +1149,6 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-thr-1", "status": "interrupted"}})
 	})
 
-	// 第一轮运行中，注入用量、挂起审批与排队消息，再发 /clear。
 	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "first"}})
 	h.waitEvent(func(m map[string]any) bool {
 		return m["type"] == "stream_event"
@@ -1204,7 +1190,6 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 		return m["type"] == "result" && m["subtype"] == "success" && m["session_id"] == "thr-2"
 	})
 
-	// 重置后上下文占用应清零（省略 totalTokens），且后续消息发往新线程 thr-2。
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": "cu-after", "request": map[string]any{"subtype": "get_context_usage"}})
 	cuResp := h.waitControlResp("cu-after")["response"].(map[string]any)
 	if _, has := cuResp["totalTokens"]; has {
@@ -1307,7 +1292,6 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 			t.Fatalf("unexpected thread/fork params: %v", forkParams)
 		}
 
-		// ForkSession / Resume 消费一次后清空，后续 /clear 应新建 thread/start。
 		h.sendInbound(map[string]any{"type": "user", "uuid": "u-clr", "message": map[string]any{"content": "/clear"}})
 		h.waitEvent(func(m map[string]any) bool {
 			return m["type"] == "conversation_reset" && m["new_conversation_id"] == "thr-new"
@@ -1500,7 +1484,6 @@ func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
 		}
 	}
 
-	// 清空 deny 规则后应恢复弹窗确认。
 	h.sendInbound(map[string]any{
 		"type":       "control_request",
 		"request_id": "deny-clear",
@@ -1654,7 +1637,6 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			return strings.Contains(string(b), `"id":"cmd-1"`)
 		})
 
-		// 附带一条旁注 + 一条插话，验证 notes 被传入 turn/steer，且 RPC 应答前不发出 command_lifecycle/started。
 		h.sendInbound(map[string]any{"type": "user", "uuid": "u-note", "shouldQuery": false, "message": map[string]any{"content": "note context"}})
 		h.sendInbound(map[string]any{"type": "user", "uuid": "u-steer", "message": map[string]any{"content": "check edge"}})
 
@@ -1680,7 +1662,6 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			}
 		}
 
-		// 工具完成，仍不发 started；直到 item/started(userMessage) 到达后才发 started 且紧跟 tool_result 之后。
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "turn-1",
 			"item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "sleep 1", "status": "completed", "exitCode": 0, "aggregatedOutput": "ok"},
@@ -1782,7 +1763,6 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			return m["type"] == "stream_event" && se["type"] == "content_block_delta"
 		})
 
-		// 连发两条插话：第 1 条 RPC 未返回前，第 2 条不得发出；放行第 1 条后才按顺序发出第 2 条。
 		h.sendInbound(map[string]any{"type": "user", "uuid": "u-s1", "message": map[string]any{"content": "steer-one"}})
 		var id1 json.RawMessage
 		select {
@@ -1818,7 +1798,6 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			t.Fatal("timeout waiting for steer 2 ack")
 		}
 
-		// 第一条 userMessage 到达：关闭开放中的 text 块（留在 -1）并推进到 -2，再发 u-s1 started。
 		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "item": map[string]any{"id": "um-1", "type": "userMessage"}})
 		h.waitEvent(func(m map[string]any) bool {
 			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-s1" && m["state"] == "started"
@@ -1895,7 +1874,6 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 			steer1Done <- struct{}{}
 			return
 		}
-		// 第 2 条保持在途，等 interrupt(cancel_queued=true) 发出后再回包。
 		steer2IDCh <- id
 	})
 	h.srv.on("turn/interrupt", func(id, params json.RawMessage) {
@@ -1912,7 +1890,6 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 		return m["type"] == "assistant" && strings.Contains(string(b), `"id":"cmd-1"`)
 	})
 
-	// 1. 已接收但尚未消费的 steer + 正在途中的 steer + b.queue 中的 /compact
 	h.sendInbound(map[string]any{"type": "user", "uuid": "u-s1", "message": map[string]any{"content": "steer accepted"}})
 	<-steer1Done
 	<-steerAcked
@@ -1927,7 +1904,6 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 	h.sendInbound(map[string]any{"type": "user", "uuid": "u-cmp", "message": map[string]any{"content": "/compact"}})
 	h.b.RunOnLoop(func() {})
 
-	// 2. interrupt(cancel_queued=true) 应立即取消 u-s1, u-s2, u-cmp 并调用 turn/interrupt
 	h.sendInbound(map[string]any{
 		"type":       "control_request",
 		"request_id": "int-cq",
@@ -1948,7 +1924,6 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 		t.Fatal("timeout waiting for turn/interrupt")
 	}
 
-	// 释放迟到的在途 turn/steer 应答：既不得发 started，也不得放回 b.queue。
 	h.srv.reply(inflightID, map[string]any{"turnId": "turn-1"})
 	<-steerAcked
 
@@ -1958,7 +1933,6 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 		t.Fatal("missing cancelled result")
 	}
 
-	// 3. 下一轮消息正常启动，不受已取消插话污染
 	h.sendInbound(map[string]any{"type": "user", "uuid": "u-next", "message": map[string]any{"content": "fresh turn"}})
 	select {
 	case p := <-turn2Started:
@@ -2022,7 +1996,6 @@ func TestSteerBeforeTurnIDWaitsForTurnStarted(t *testing.T) {
 	default:
 	}
 
-	// turn/started 到达回填 turnID，立即触发 turn/steer。
 	h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-early-1"}})
 	h.srv.reply(startRPCID, map[string]any{"turn": map[string]any{"id": "turn-early-1", "status": "inProgress"}})
 
@@ -2087,7 +2060,6 @@ func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
 		h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "turn1"}})
 		h.waitEvent(func(m map[string]any) bool { return m["type"] == "system" && m["subtype"] == "init" })
 
-		// 在第 1 条 steer RPC 阻塞期间再发第 2 条，然后让第 1 条返回错误，两者应按 FIFO 退回 b.queue。
 		h.sendInbound(map[string]any{"type": "user", "uuid": "u-fb-1", "message": map[string]any{"content": "fallback-1"}})
 		var steerID json.RawMessage
 		select {
@@ -2112,7 +2084,6 @@ func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
 			}
 		}
 
-		// 结束 turn 1，两条消息应按 fallback-1 -> fallback-2 依次作为新 turn 运行。
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-fb-1", "status": "completed"}})
 		h.waitEvent(func(m map[string]any) bool {
 			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-fb-1" && m["state"] == "started"

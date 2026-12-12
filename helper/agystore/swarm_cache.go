@@ -43,7 +43,6 @@ type smallFileResult struct {
 	readErr string
 }
 
-// readRegularFileBounded 以字节上限安全打开并读取普通文件，避免读入超大或非常规文件。
 func readRegularFileBounded(path string, maxBytes int64) (st fsutil.FileStat, data []byte, tooLarge bool, readErr string) {
 	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
@@ -315,9 +314,7 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // 成员 transcript.jsonl 增量/尾部摘要读取器（移植自 swarm_board/board_cache.mjs + main.mjs）
-// ---------------------------------------------------------------------------
 
 type transcriptLastStep struct {
 	Type   string
@@ -605,8 +602,6 @@ func (a *transcriptSummaryAcc) applyPlanner(step swarmTranscriptStep) bool {
 	return false
 }
 
-// summarizeTranscriptLines 单次倒序归纳成员 transcript 尾部行（同时判定本轮是否已停止）；
-// 局部窗口内找不到本轮边界时返回 nil 触发扩窗或全量读。
 func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isPartial bool) *transcriptSummary {
 	acc := transcriptSummaryAcc{
 		steps:   totalLines,

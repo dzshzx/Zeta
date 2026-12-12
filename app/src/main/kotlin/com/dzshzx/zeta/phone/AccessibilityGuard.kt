@@ -120,7 +120,6 @@ object AccessibilityGuard {
     /** Zeta 设置（SharedPreferences `zeta`）里的开关，可以备份。 */
     const val PREF_AUTO_RESTORE = "accessibilityGuard"
 
-    /** 守护自己的状态（这台手机上服务开没开过），单独一个文件，不进设置备份。 */
     private const val STATE = "zeta_guard"
     private const val KEY_ARMED = "armed"
 
@@ -130,12 +129,10 @@ object AccessibilityGuard {
     private var app: Context? = null
     private var handler: Handler? = null
 
-    /** 上次检查时服务在不在列表里；null 是还没查过。同一次“被关”只报一次。 */
     private var lastListed: Boolean? = null
     private val restores = ArrayList<Long>()
     private var gaveUp = false
 
-    /** 这次被关以后加回失败过（没有 root 等）：只因设置变化触发的检查不再重试，也不再重复提醒。 */
     private var failed = false
 
     /** 本包的无障碍服务组件名。正式版和测试版各是各的，启用、停用都只动自己这一项。 */
@@ -159,7 +156,6 @@ object AccessibilityGuard {
         val observer =
             object : ContentObserver(worker) {
                 override fun onChange(selfChange: Boolean) {
-                    // 一次改动可能连着来几次通知，合成一次
                     worker.removeCallbacks(settingsChanged)
                     worker.postDelayed(settingsChanged, 300)
                 }
@@ -224,7 +220,6 @@ object AccessibilityGuard {
                     restores,
                     now,
                 )
-            // 同一次被关只报一次：上次已经知道不在列表里的，这次只在要加回时再试
             val fresh = was != false
             when (action) {
                 GuardAction.None -> Unit
@@ -237,7 +232,6 @@ object AccessibilityGuard {
         }
     }
 
-    /** 短时间里被关掉太多次：不再自动加回，报一次、发通知。持着 [lock] 调用。 */
     private fun giveUp(context: Context, reason: String) {
         if (gaveUp) return
         gaveUp = true
@@ -252,7 +246,6 @@ object AccessibilityGuard {
         )
     }
 
-    /** 把被关掉的服务加回去；加不回时报一次、发通知。持着 [lock] 调用。 */
     private fun restore(context: Context, reason: String, now: Long) {
         if (gaveUp || failed && reason == SETTINGS_CHANGED) return
         if (!failed) DiagLog.warn(DiagTopic.Accessibility, "无障碍服务不在系统的启用列表里了（$reason）")
@@ -285,7 +278,6 @@ object AccessibilityGuard {
         }
     }
 
-    /** 加回失败只报第一次：之后同样失败不再报、不再发通知，直到成功一次。 */
     private inline fun failOnce(report: () -> Unit) {
         if (failed) return
         failed = true
@@ -367,7 +359,6 @@ object AccessibilityGuard {
         return AppendResult.Present
     }
 
-    /** 写进去了：再读一遍，核对别的服务都还在（[expected] 是写之前的列表）。持着 [lock] 调用。 */
     private fun written(
         context: Context,
         expected: String,
@@ -450,7 +441,6 @@ object AccessibilityGuard {
         state(context).edit().putBoolean(KEY_ARMED, armed).apply()
     }
 
-    /** 通知点开到权限健康页。 */
     private fun notice(context: Context, title: String, text: String) {
         runCatching {
             val open =

@@ -55,7 +55,6 @@ data class ToolLook(
     }
 }
 
-/** 会话级工具详情缓存键（按界面语言、子代理与步骤/请求编号隔离）。 */
 internal data class ToolDetailCacheKey(
     val langTag: String,
     val subagentId: String,
@@ -64,7 +63,6 @@ internal data class ToolDetailCacheKey(
     val resultInDetail: Boolean = false,
 )
 
-/** 单个会话内缓存按需取回的工具展开详情文本，退出或重连清理对话时清空。 */
 internal class ToolDetailCache {
     private val lock = Any()
     private val entries = HashMap<ToolDetailCacheKey, String>()

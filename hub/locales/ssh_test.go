@@ -114,7 +114,6 @@ func TestSSHLinkHelpersAndDescribeFollowLocale(t *testing.T) {
 		}
 	}
 
-	// 已本地化的 Err 传进 sshlink.Describe 时，即使英文文案里含 timeout/refused 关键词也不能被覆盖。
 	i18n.SetLocaleFunc(func() string { return "en" })
 	localized := Err(HostSshRefused)
 	if got := sshlink.Describe(localized); got != HostSshRefused() {

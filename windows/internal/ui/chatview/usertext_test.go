@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 用户消息照输入框的样子着色（同一份 widget.MarkdownMarks，换成字节位置），字还是原文；查找命中的底色叠在着色上面。
 func TestUserTextMarksAndFind(t *testing.T) {
 	ch := New()
 	it := items.Item{Kind: items.User, ID: "u1", Text: "改 **加粗** `gradle`"}
@@ -45,7 +44,6 @@ func TestUserTextMarksAndFind(t *testing.T) {
 	}
 }
 
-// 另一个会话发来的消息不着色：不是在输入框里写的。
 func TestPeerTextNotMarked(t *testing.T) {
 	ch := New()
 	peer := items.Item{Kind: items.User, ID: "p1", Peer: "home-repo-e8", Text: "**已合入**"}

@@ -27,10 +27,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-/** 一次贴底滚动请求的位移量：足够大以触发列表同步重测并夹紧到内容最底端。 */
 private const val ScrollToEndDelta = 1_000_000f
 
-/** 列表仍可继续向下滚时的底部几何签名：避免布尔值去重吞掉连续多帧增高事件。 */
 private data class BottomOverflowSignal(
     val totalItemsCount: Int,
     val lastVisibleIndex: Int,
@@ -72,7 +70,6 @@ class FollowBottom(
     var following by mutableStateOf(following)
         private set
 
-    /** 当前是否处于应同步贴底的状态。 */
     internal fun shouldPinNow(): Boolean = following && active()
 
     fun pause() {
@@ -83,14 +80,12 @@ class FollowBottom(
         following = true
     }
 
-    /** 跟着手势和内容变化走，直到所在的协程被取消。由 [rememberFollowBottom] 挂在界面上。 */
     suspend fun run() = coroutineScope {
         launch { watchDrags() }
         launch { watchSettled() }
         scrollWhileFollowing()
     }
 
-    /** 用户往上拖就停下；拖完时在最底端就恢复。 */
     private suspend fun watchDrags() {
         interactions.interactions.collect { interaction ->
             when (interaction) {
@@ -102,9 +97,7 @@ class FollowBottom(
         }
     }
 
-    /** 滚动停下时停在最底端就恢复。 */
     private suspend fun watchSettled() {
-        // 内容还不满一屏时不算「停在底部」：子代理查看页一开始不跟，内容还没载入时不能就此跟上
         snapshotFlow {
             !scrollable.isScrollInProgress &&
                 !scrollable.canScrollForward &&
@@ -113,13 +106,11 @@ class FollowBottom(
             .collect { settledAtEnd -> if (settledAtEnd && canAutoResume()) following = true }
     }
 
-    /** 跟着的时候，内容一长出屏幕就滚到最底端。 */
     private suspend fun scrollWhileFollowing() {
         snapshotFlow { following && active() }.collectLatest { on -> if (on) followToEnd() }
     }
 }
 
-/** 挂在 `LazyColumn` 上的同帧贴底修饰符：列表布局落定后、绘制之前同步把底部追平，避免卡片展开或底栏增高时 首帧先向下越过底栏，下一帧才被异步协程拉回造成的跳动。 */
 fun Modifier.followBottom(follow: FollowBottom, listState: LazyListState): Modifier =
     this then FollowBottomPinElement(follow, listState)
 
@@ -216,7 +207,6 @@ suspend fun LazyListState.scrollToEnd() {
     scrollBy(ScrollToEndDelta)
 }
 
-/** 在绘制前同步把列表滚到底部：最后一项未进入视口时先切到该项，再以大位移触发同步重测并夹紧到底端。 */
 internal fun LazyListState.pinToEndSync() {
     val total = layoutInfo.totalItemsCount
     if (total <= 0 || !canScrollForward) return
@@ -240,7 +230,6 @@ private fun LazyListState.bottomOverflowSignal(): BottomOverflowSignal? {
     )
 }
 
-/** 执行程序滚动并吞掉高优先级手势抢占抛出的互斥取消，确保贴底协程不被用户瞬时触摸永久终止；真正的协程取消照常向上抛出。 */
 private suspend inline fun runScrollIgnoringPreemption(block: () -> Unit) {
     try {
         block()

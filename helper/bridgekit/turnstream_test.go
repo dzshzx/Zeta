@@ -53,7 +53,6 @@ func TestTurnStreamFramesAndAdvanceMsg(t *testing.T) {
 		t.Fatalf("initial MsgID = %q", got)
 	}
 
-	// thinking 增量 -> 切 text 自动关 thinking 并聚合 assistant 块 -> 开工具块 -> 推进分片
 	ts.WriteDelta("thinking", "step ")
 	ts.WriteDelta("thinking", "one")
 	ts.WriteDelta("text", "hello")
@@ -65,7 +64,6 @@ func TestTurnStreamFramesAndAdvanceMsg(t *testing.T) {
 		t.Fatalf("advanced MsgID = %q", got)
 	}
 
-	// 新分片写入 text 后收尾
 	ts.WriteDelta("text", "done")
 	ts.CloseOpenBlock()
 

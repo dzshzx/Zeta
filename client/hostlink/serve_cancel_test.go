@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-// TestServeCloseCancelsInFlightOpen 验证 Serve.Close() 立即取消传递给 opts.Open(ctx) 的 context 并快速结束 loop。
 func TestServeCloseCancelsInFlightOpen(t *testing.T) {
 	openEntered := make(chan struct{})
 	ctxCanceled := make(chan struct{})
@@ -43,7 +42,6 @@ func TestServeCloseCancelsInFlightOpen(t *testing.T) {
 	}
 }
 
-// KickRemote 唤醒各台远端设备的连接，不波及本机 local。
 func TestKickRemoteExcludesLocal(t *testing.T) {
 	var localOpens, remote1Opens, remote2Opens atomic.Int32
 	mk := func(hostID string, counter *atomic.Int32) (*Serve, chan struct{}) {
@@ -54,7 +52,6 @@ func TestKickRemoteExcludesLocal(t *testing.T) {
 			Open: func(ctx context.Context) (*sshlink.Process, error) {
 				n := counter.Add(1)
 				if n == 1 {
-					// 首次成功后再断，使 Serve 进入重连退避循环
 					return fakeHelloThenEOF(t), nil
 				}
 				return nil, errors.New("offline")
@@ -81,7 +78,6 @@ func TestKickRemoteExcludesLocal(t *testing.T) {
 	<-r1Backoff
 	<-r2Backoff
 
-	// KickRemote 唤醒 r-1 与 r-2，但绝不唤醒 local
 	KickRemote()
 	select {
 	case <-r1Backoff:

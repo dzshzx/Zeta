@@ -27,7 +27,6 @@ class DeviceShellTest {
         )
     }
 
-    /** shell 原样交回输出和退出码，退出码不是 0 算失败；超时按秒数说。 */
     @Test
     fun shellReportsOutputAndExitCode() {
         var asked = 0L
@@ -65,10 +64,8 @@ class DeviceShellTest {
                 ),
         )
         assertTrue("缺少 command" in text(run(0, "", "") { put("command", " ") }))
-        // 标准输出末尾没有换行：标准错误、退出码各起一行
         val both = run(1, "a", "e\n") { put("command", "x") }
         assertTrue(text(both), "\"a\\n[stderr]\\ne\\n[退出码 1]\"" in text(both))
-        // 只有空白的标准错误不列
         val blank = run(0, "", "  ") { put("command", "x") }
         assertTrue(text(blank), "\"[退出码 0]\"" in text(blank))
     }

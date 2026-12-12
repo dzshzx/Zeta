@@ -95,13 +95,11 @@ func finishShell(ref *stepRef, text string, at int64) {
 	touchStep(ref.item, ref.step)
 }
 
-// tagged 是 <tag> 之后到 </tag> 之前的文字（没有 </tag> 就到结尾）；没有 <tag> 时 ok 为假。
 func tagged(text, tag string) (string, bool) {
 	inner, _, ok := cutTagged(text, tag)
 	return inner, ok
 }
 
-// cutTagged 取 <tag> 与 </tag> 之间的文字，以及 </tag> 之后的剩余部分；没有 </tag> 时剩余为空串。
 func cutTagged(text, tag string) (inner, rest string, ok bool) {
 	_, after, found := strings.Cut(text, "<"+tag+">")
 	if !found {
@@ -111,7 +109,6 @@ func cutTagged(text, tag string) (inner, rest string, ok bool) {
 	return before, tail, true
 }
 
-// 附件行：客户端把复制进来的文件、引用的路径写在消息开头，一行一个（见 WithAttachedFiles）。
 const (
 	filePrefix   = "[Attached file: "
 	folderPrefix = "[Attached folder: "
@@ -146,7 +143,6 @@ func WithAttachedFiles(text string, files []string) string {
 	return out
 }
 
-// splitAttachedFiles 把消息开头的附件行拆出来：返回附件和其余的文字。
 func splitAttachedFiles(text string) ([]string, string) {
 	if !strings.HasPrefix(text, "[Attached ") {
 		return nil, text
@@ -164,7 +160,6 @@ func splitAttachedFiles(text string) ([]string, string) {
 	return files, strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// attachedHeader 读一行附件行：复制进来的文件是它的路径，引用的是 @路径（文件夹以 / 结尾）。
 func attachedHeader(line string) (string, bool) {
 	body, ok := strings.CutSuffix(line, "]")
 	if !ok {
@@ -193,7 +188,6 @@ func attachedHeader(line string) (string, bool) {
 	return body, true
 }
 
-// imageSuffixes 是当作图片文件的扩展名（同客户端认图片的那份）。
 var imageSuffixes = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true, ".avif": true}
 
 // IsImageFile：附件说明 entry 是复制进来的图片文件（引用的路径不算：客户端只给复制进来的图片做缩小图）。
@@ -201,7 +195,6 @@ func IsImageFile(entry string) bool {
 	return !strings.HasPrefix(entry, "@") && hasImageSuffix(entry)
 }
 
-// hasImageSuffix：文件名 name 的扩展名是图片的。
 func hasImageSuffix(name string) bool {
 	return imageSuffixes[strings.ToLower(path.Ext(name))]
 }

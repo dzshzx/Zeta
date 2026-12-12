@@ -91,14 +91,12 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 	h, c, l := newAgentTreeTestConv(t, rootSID, deps)
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": rootSID, "harness": sessionproto.HarnessAgy, "options": map[string]any{"lean_steps": true}})
 
-	// 1. 越权 UUID 直开应拒绝（且英文端出英文）
 	if _, err := h.m.Request(1, "conv.subagent", mustJSON(t, map[string]any{"conv": "a", "tool_use_id": outsider, "watch": true})); err == nil {
 		t.Fatal("越权 UUID 直开应返回错误")
 	} else if en := locales.Said(err, "en"); strings.Contains(en, "成员不在") || en == "" {
 		t.Fatalf("errSubagentNotInTree 未国际化: %q", en)
 	}
 
-	// 2. 直开 L2/L3 已终止与已报错节点，不得误判为 running 或 completed
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": killedID, "watch": true})
 	waitFor(t, "killed 节点状态就绪", func() bool {
 		_, last := h.subagentView(1, killedID)
@@ -119,7 +117,6 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		t.Fatalf("failed 节点状态 = %v, want failed & !running", failedLast)
 	}
 
-	// 3. 早开 callID 后关联到规范 AgentID，与客户端 2 按 UUID 同开共享实时流及 <agentID>: 前缀去重
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call-l2", "watch": true})
 	h.call(2, "conv.subagent", map[string]any{"conv": "b", "tool_use_id": l2ID, "watch": true})
 	waitFor(t, "规范键合并完成", func() bool {
@@ -131,7 +128,6 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		return v == true
 	})
 
-	// 注入带 <l2ID>:<rawCallID> 前缀的 agybridge 实时子代理事件
 	h.feed(c, l,
 		`{"type":"assistant","parent_tool_use_id":"`+l2ID+`","message":{"id":"agy-sub-1","content":[{"type":"tool_use","id":"`+l2ID+`:raw-call-1","name":"read_file","input":{"Path":"/tmp/foo.go"}}]}}`,
 		`{"type":"user","parent_tool_use_id":"`+l2ID+`","message":{"content":[{"type":"tool_result","tool_use_id":"`+l2ID+`:raw-call-1","content":"ok"}]}}`,
@@ -142,7 +138,6 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		t.Fatalf("双端共享实时流失败: c1=%d c2=%d", len(items1), len(items2))
 	}
 
-	// conv.tool_detail 按 callID 与 UUID 均应命中
 	var convKey string
 	_, _ = c.Call(func() (any, error) { convKey = c.ID; return nil, nil })
 	for _, subKey := range []string{"call-l2", l2ID} {
@@ -157,7 +152,6 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		}
 	}
 
-	// 磁盘追上（不带前缀 raw-call-1）：实时事件应剥离 <l2ID>: 前缀后被去重清理，不重复计工具数
 	fileSynced.Store(true)
 	_, _ = c.Call(func() (any, error) {
 		c.subagents.readNow(c.subagents.resolveLog(l2ID))
@@ -226,7 +220,6 @@ func TestActiveBackgroundCountDeduplicatedByAgentID(t *testing.T) {
 		return v == true
 	})
 
-	// 预期去重结果：bash-1 (1 非代理) + {l0ID, swarmW1} (2 在跑代理) = 3
 	v, _ := c.Call(func() (any, error) { return c.activeBackgroundCount(), nil })
 	if v != 3 {
 		t.Fatalf("activeBackgroundCount = %v, want 3", v)
@@ -262,7 +255,6 @@ func testAgentTreeHistoryStopsPollingAndWakesFromAway(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": rootSID, "harness": sessionproto.HarnessAgy})
 	c := h.conv(1, "a")
 
-	// 无进程历史会话：首读完成后自动停轮询
 	waitFor(t, "首读完成且停止定时轮询", func() bool {
 		v, _ := c.Call(func() (any, error) {
 			return c.agentTree.loadedOnce && !c.agentTree.reading && c.agentTree.timer == nil, nil
@@ -277,7 +269,6 @@ func testAgentTreeHistoryStopsPollingAndWakesFromAway(t *testing.T) {
 		t.Fatalf("历史会话无进程不应继续轮询: before=%d after=%d", countAfterLoad, got)
 	}
 
-	// 外部占用（blocked）下切后台暂停、切前台立即唤醒刷新
 	_, _ = c.Call(func() (any, error) {
 		c.blocked = true
 		c.agentTree.syncPoll()
@@ -328,7 +319,6 @@ func TestAgentTreeMessageRPCAndDeterministicCap(t *testing.T) {
 	var convKey string
 	_, _ = c.Call(func() (any, error) { convKey = c.ID; return nil, nil })
 
-	// 客户端 2 未持有该对话，按 key 免持调用 conv.agent_tree_message
 	res, err := h.m.Request(2, "conv.agent_tree_message", mustJSON(t, map[string]any{
 		"key": convKey, "node_id": nodeID, "message_id": "m-1",
 	}))
@@ -345,7 +335,6 @@ func TestAgentTreeMessageRPCAndDeterministicCap(t *testing.T) {
 		t.Fatal("越权节点应被拒绝")
 	}
 
-	// 确定性裁剪：超限时优先保留每节点首条 delegate、最新 report 与 error/notice
 	var msgs []sessionproto.AgentTreeMessage
 	msgs = append(msgs, sessionproto.AgentTreeMessage{ID: "first-del", Kind: "delegate", ToID: nodeID, Timestamp: 1})
 	for i := 2; i <= 10; i++ {
@@ -413,7 +402,6 @@ func TestAgentTreeDirectOpenClaudeNonUUIDNode(t *testing.T) {
 }
 
 func TestSubagentTranscriptPrefixedToolCountAndPromoteCleanup(t *testing.T) {
-	// 1. <agentID>: 前缀工具调用只计 1 次，且同时去重带前缀/不带前缀的实时事件
 	tr := subagentTranscript{agentID: "agent-1"}
 	tr.applyRead(SubagentResult{
 		File:   "/tmp/a.jsonl",
@@ -450,7 +438,6 @@ func TestSubagentTranscriptPrefixedToolCountAndPromoteCleanup(t *testing.T) {
 		t.Fatalf("toolUses after live dedup = %d, want 1", got)
 	}
 
-	// 2. promoteToCanonical 合并时清空旧 watchers、停旧 timer 并迁移更新的 transcript
 	obs := newSubagentObserver(subagentHost{})
 	existing := obs.log("agent-1")
 	existing.agentID = "agent-1"
@@ -475,7 +462,6 @@ func TestSubagentTranscriptPrefixedToolCountAndPromoteCleanup(t *testing.T) {
 			len(existing.watchers), existing.t.loaded, existing.t.offset, existing.failure)
 	}
 
-	// 3. AgentTreeSnapshot.State() 即使没有 Depth==1 节点也编出空数组 [] 而非 null
 	st := (&sessionproto.AgentTreeSnapshot{
 		SessionID:  "root",
 		Nodes:      []sessionproto.AgentTreeNode{{ID: "c2", ParentID: "c1", Depth: 2, Status: sessionproto.AgentNodeRunning}},
@@ -495,7 +481,6 @@ func TestAgentTreeObserverApplySnapshotFastPathAndPushCache(t *testing.T) {
 		onSnapshot: func(*sessionproto.AgentTreeSnapshot) { onSnapCount++ },
 	})
 
-	// 首次 nil 必须走完整逻辑；第二次 nil 无新增未启动 watcher 时直接早退
 	obs.applySnapshot(nil)
 	obs.applySnapshot(nil)
 	if onSnapCount != 1 {
@@ -517,7 +502,6 @@ func TestAgentTreeObserverApplySnapshotFastPathAndPushCache(t *testing.T) {
 		t.Fatalf("after first snap: onSnap=%d send=%d cacheLen=%d", onSnapCount, sendCount, len(obs.lastPushJSON))
 	}
 
-	// 同指针快照且全部 watcher 已 started：完全跳过
 	if obs.applySnapshot(snap) {
 		t.Fatal("duplicate snap should not report stateChanged")
 	}
@@ -525,7 +509,6 @@ func TestAgentTreeObserverApplySnapshotFastPathAndPushCache(t *testing.T) {
 		t.Fatalf("duplicate snap should skip work: onSnap=%d send=%d", onSnapCount, sendCount)
 	}
 
-	// 新订阅者加入后复用已缓存的 lastPushJSON 推送一次，且不重触发 onSnapshot
 	if !bytes.HasPrefix(obs.lastPushJSON, []byte(agentTreePushPrefix)) {
 		t.Fatalf("lastPushJSON did not hit zero-reencode prefix: %s", obs.lastPushJSON)
 	}
@@ -545,9 +528,6 @@ func TestAgentTreeObserverApplySnapshotFastPathAndPushCache(t *testing.T) {
 	}
 }
 
-// 验证执行树权威状态能够解除 s.ended 与旧 l.t.meta 的双重死锁：
-// 1. s.ended 先记录 failed 后，syncAgentTree 推来 running / completed 能自愈并清空 error；
-// 2. 初次读盘固化旧 l.t.meta.Failed=true（已 settled）后，syncAgentTree 推来新状态或新步骤能打破死锁并触发增量补读。
 func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 	t.Run("自愈过时ended状态并清空error", func(t *testing.T) {
 		const (
@@ -592,7 +572,6 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 		}
 
 		h, c, l := newAgentTreeTestConv(t, rootSID, deps)
-		// 先通过输出流误发 task_notification(failed)，把 s.ended 和 s.endErr 锁在 failed
 		h.feed(c, l,
 			`{"type":"system","subtype":"task_started","task_id":"`+nodeID+`","tool_use_id":"call-1","task_type":"local_agent"}`,
 			`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"瞬时报错"}`,
@@ -603,7 +582,6 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 			return last["loaded"] == true && last["state"] == sessionproto.SubagentFailed && last["error"] == "瞬时报错"
 		})
 
-		// 执行树推来 AgentNodeRunning：自动从 failed 自愈为 running 并清空 error
 		treeReady.Store(true)
 		_, _ = c.Call(func() (any, error) {
 			c.agentTree.refreshAsync()
@@ -615,7 +593,6 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 			return last["state"] == sessionproto.SubagentRunning && last["running"] == true && !hasErr
 		})
 
-		// 执行树推来 AgentNodeCompleted：转为 completed 且仍无 error
 		nodeStatus.Store(sessionproto.AgentNodeCompleted)
 		_, _ = c.Call(func() (any, error) {
 			c.agentTree.refreshAsync()
@@ -717,7 +694,6 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 				return last["state"] == sessionproto.SubagentFailed && last["error"] == "旧盘失败"
 			})
 
-			// 切换执行树状态并更新磁盘记录：应打破 settled 死锁，触发增量重读补齐 reportEvent 并纠偏状态
 			readsBefore := reads.Load()
 			phase.Store(1)
 			_, _ = c.Call(func() (any, error) {
@@ -737,8 +713,6 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 	}
 }
 
-// 实时 task_notification 到达时，滞后的执行树 running 快照不得覆盖刚收到的终态与失败摘要；
-// 只有后续执行树确实推进了新步骤（或落盘新终态）才清除旧 ended 并自愈。
 func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 	const (
 		rootSID = "62000000-0000-4000-8000-000000000001"
@@ -795,7 +769,6 @@ func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 		return last["loaded"] == true && last["state"] == sessionproto.SubagentRunning
 	})
 
-	// 实时流到达 failed 终态，但执行树仍滞留在旧的 running（Steps=5）：应立即切换 failed 并保留失败摘要
 	h.feed(c, l,
 		`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"上游 429 额度用完"}`,
 	)
@@ -804,7 +777,6 @@ func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 		return last["state"] == sessionproto.SubagentFailed && last["running"] == false && last["error"] == "上游 429 额度用完"
 	})
 
-	// 再刷一次同样步数的滞后 running 快照，仍不得抹除刚到的 failed 与摘要
 	_, _ = c.Call(func() (any, error) {
 		c.agentTree.refreshAsync()
 		return nil, nil
@@ -815,7 +787,6 @@ func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 		t.Fatalf("同停滞步数的旧 running 快照不应覆盖刚到的终态：got=%v", afterLag)
 	}
 
-	// 子代理真正继续推进新步骤（Steps=6）后，自动清除旧 ended 并自愈为 running
 	steps.Store(6)
 	_, _ = c.Call(func() (any, error) {
 		c.agentTree.refreshAsync()
@@ -828,7 +799,6 @@ func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 	})
 }
 
-// 验证首轮 completed 缓存不会推翻后续实时 task_notification(failed)，且同步骤旧 completed 快照不会清除新失败。
 func TestAgentTreeCompletedCacheDoesNotOverrideNewerLiveFailure(t *testing.T) {
 	const (
 		rootSID = "64000000-0000-4000-8000-000000000001"
@@ -881,14 +851,12 @@ func TestAgentTreeCompletedCacheDoesNotOverrideNewerLiveFailure(t *testing.T) {
 		return last["loaded"] == true && last["state"] == sessionproto.SubagentCompleted
 	})
 
-	// 第二轮立即收到实时 failed 通知：不得被缓存中的首轮 completed 覆盖
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"额度不足"}`)
 	waitFor(t, "实时 failed 优先于旧 completed 缓存", func() bool {
 		_, last := h.subagentView(1, "call-t2")
 		return last["state"] == sessionproto.SubagentFailed && last["error"] == "额度不足"
 	})
 
-	// 磁盘再次轮询到首轮同步骤 completed 快照时，仍应保留本轮 failed 与 error
 	_, _ = c.Call(func() (any, error) {
 		c.agentTree.refreshAsync()
 		return nil, nil
@@ -898,7 +866,6 @@ func TestAgentTreeCompletedCacheDoesNotOverrideNewerLiveFailure(t *testing.T) {
 		t.Fatalf("同步骤旧 completed 快照不应抹掉新一轮实时失败：got=%v", afterLag)
 	}
 
-	// 步数推进到新回合后，执行树 completed 可正常自愈
 	steps.Store(4)
 	_, _ = c.Call(func() (any, error) {
 		c.agentTree.refreshAsync()

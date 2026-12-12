@@ -22,17 +22,14 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// composerChat 在设置目录 dir 上起核心、加一台假设备、开一个新对话；answer 先看每个请求（返回 handled 为假时照默认答）。
-// 答 config.models.read 一份没有中转的目录。返回核心、假设备、变化通道、对话名（conv）。
 type composerChat struct {
-	c       *Core
-	d       *hubtest.Devices
-	changed chan struct{}
-	link    *hubtest.ChatLink
-	mu      sync.Mutex
-	conv    string
-	calls   []hubtest.Call
-	// recalled 是假核心里撤回放回输入框、还没取走的那条（JSON）：conv.take_recalled 取走一次后清空，并推 recalled 为空。
+	c        *Core
+	d        *hubtest.Devices
+	changed  chan struct{}
+	link     *hubtest.ChatLink
+	mu       sync.Mutex
+	conv     string
+	calls    []hubtest.Call
 	recalled string
 }
 
@@ -50,7 +47,6 @@ func openComposer(t *testing.T, dir string) *composerChat {
 		default:
 		}
 	})
-	// 收尾时停掉核心：定好的草稿存盘不再在测试结束、临时目录删掉以后才写
 	t.Cleanup(x.c.Close)
 	x.c.Do(x.c.hub.Start)
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -89,7 +85,6 @@ func openComposer(t *testing.T, dir string) *composerChat {
 	return x
 }
 
-// push 推一行 conv.state 的增量。
 func (x *composerChat) push(t *testing.T, fields string) {
 	t.Helper()
 	x.mu.Lock()
@@ -99,7 +94,6 @@ func (x *composerChat) push(t *testing.T, fields string) {
 	x.c.Do(func() {})
 }
 
-// waitCall 等到发过方法 method 的请求，答最后一个。
 func (x *composerChat) waitCall(t *testing.T, method string) hubtest.Call {
 	t.Helper()
 	var found hubtest.Call
@@ -125,13 +119,11 @@ func composerOf(t *testing.T, c *Core) *Composer {
 	return fg.Composer.Value
 }
 
-// composer.suggest / composer.complete / composer.settings_command 走中枢共享逻辑且不改草稿。
 func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	x.push(t, `"commands":[{"name":"compact","description":"压缩"},{"name":"clear"}]`)
 	convID := x.c.hub.ForegroundID()
 
-	// 1. 进程未启动时打 /co：返回 typing=true、can_prepare=true、优先前缀匹配并追加 /config、/permissions。
 	view := call[SlashView](t, x.c, "composer.suggest", map[string]any{
 		"conv_id": convID, "text": "先 /co", "caret": 5, "allow_settings": true,
 	})
@@ -142,7 +134,6 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 		t.Fatalf("suggest 列表不对：%+v", view.Commands)
 	}
 
-	// 越界光标不提示。
 	oob := call[SlashView](t, x.c, "composer.suggest", map[string]any{
 		"conv_id": convID, "text": "/c", "caret": 3, "allow_settings": true,
 	})
@@ -150,7 +141,6 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 		t.Fatalf("越界光标不应提示：%+v", oob)
 	}
 
-	// 2. 补全（含 emoji 代理对 UTF-16 光标）。
 	done := call[Completed](t, x.c, "composer.complete", map[string]any{
 		"conv_id": convID, "text": "😀 /co", "caret": 6, "name": "compact",
 	})
@@ -158,7 +148,6 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 		t.Fatalf("complete 不对：%+v", done)
 	}
 
-	// 3. 设置命令判定（Claude 含 /permissions，编辑态不拦截）。
 	for _, tc := range []struct {
 		text    string
 		editing bool
@@ -177,7 +166,6 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 		}
 	}
 
-	// 4. 切 Codex 且进程存活：can_prepare=false，不支持 /permissions，支持 $ 仅提示技能。
 	x.push(t, `"harness":"codex","process":true,"commands":[{"name":"compact","description":"压缩"},{"name":"grill-me","description":"追问","kind":"skill"}]`)
 	codexPerm := call[SettingsCommandReply](t, x.c, "composer.settings_command", map[string]any{
 		"conv_id": convID, "text": "/permissions",
@@ -192,7 +180,6 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 		t.Fatalf("Codex $ suggest 不对：%+v", codexView)
 	}
 
-	// 5. 前台已有 Codex 对话时，未绑定 conv_id 的外部对话传显式 harness/commands 不得串用前台会话。
 	unboundPerm := call[SettingsCommandReply](t, x.c, "composer.settings_command", map[string]any{
 		"conv_id": "", "text": "/permissions", "harness": "claude",
 	})
@@ -214,12 +201,11 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 	}
 }
 
-// 模型菜单：Claude Code 报的清单分两层；选模型、思考强度、权限模式各发给核心。
 func TestComposerModelsAndChoices(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	x.push(t, `"process":true,"models":[{"value":"default","displayName":"Default"},{"value":"opus","resolvedModel":"claude-opus-5-5"},`+
 		`{"value":"claude-opus-4-6"}],"mode":{"user":"","process":"plan"}`)
-	composerOf(t, x.c) // 头一次画输入栏时去读模型目录
+	composerOf(t, x.c)
 	until(t, x.c, x.changed, func() bool {
 		ch := x.c.hub.Conv(x.c.hub.ForegroundID())
 		if ch == nil {
@@ -250,7 +236,6 @@ func TestComposerModelsAndChoices(t *testing.T) {
 	}
 }
 
-// Antigravity 对话：模式只有四种，另带本对话全部放行（开、锁定），切换只发 composer.set_allow_all；未选模式时按钮文案由中枢给。
 func TestComposerAgyModesAndAllowAll(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	if got := composerOf(t, x.c); got.Mode != "" || got.ModeLabel != "默认权限" {
@@ -282,10 +267,8 @@ func TestComposerAgyModesAndAllowAll(t *testing.T) {
 	}
 }
 
-// 排队的消息显示出来，能插话、撤回；用量写成给人看的。
 func TestComposerQueueAndUsage(t *testing.T) {
 	x := openComposer(t, t.TempDir())
-	// 空对话不显示累计一节
 	if empty := composerOf(t, x.c).Usage; empty.ShowTotals || empty.ShowCacheRead || empty.ShowCacheWrite || empty.CacheHitRate != "" {
 		t.Fatalf("空对话用量标志异常：%+v", empty)
 	}
@@ -321,7 +304,6 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	if got.Usage.Turns[0].Detail != "输入 10 · 输出 5" {
 		t.Fatalf("无缓存单轮明细 = %q", got.Usage.Turns[0].Detail)
 	}
-	// 有缓存读、无缓存写时显示缓存率与缓存读分项，同时覆盖 0-token 轮次 detail 为空与缓存读为 0 轮次不带括号
 	x.push(t, `"usage":{"context_tokens":50000,"context_window":200000,"fraction":0.25,"level":"normal",`+
 		`"turns":[{"tokens":{"input":10,"output":5,"cache_read":0,"cache_write":0}},`+
 		`{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":0}},`+
@@ -353,10 +335,8 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	x.waitCall(t, "conv.compact")
 }
 
-// 用量里的自动压缩关闭状态和自动压缩点按工具的 Caps.AutoCompact 过滤：不支持自动压缩的工具（如 agy）不下发这两项。
 func TestComposerUsageAutoCompactCapability(t *testing.T) {
 	x := openComposer(t, t.TempDir())
-	// Claude 支持自动压缩：关闭时标记 auto_compact_off 且不填压缩点；开启时填压缩点与比例
 	x.push(t, `"harness":"claude","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":false,"compact_at":167000,"compact_fraction":0.835}`)
 	got := composerOf(t, x.c).Usage
 	if !got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
@@ -367,7 +347,6 @@ func TestComposerUsageAutoCompactCapability(t *testing.T) {
 	if got.AutoCompactOff || got.CompactAt != "167K" || got.CompactPercent == nil || *got.CompactPercent != 83 {
 		t.Fatalf("Claude 开启自动压缩时异常：%+v", got)
 	}
-	// Antigravity 不支持自动压缩：无论 auto_compact 开关如何都不标记关闭、不填压缩点
 	x.push(t, `"harness":"agy","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":false,"compact_at":167000,"compact_fraction":0.835}`)
 	got = composerOf(t, x.c).Usage
 	if got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
@@ -380,8 +359,6 @@ func TestComposerUsageAutoCompactCapability(t *testing.T) {
 	}
 }
 
-// 点排队的消息撤回到输入框，Android 的输入框自己管字：核心推来 recalled 以后界面照常取状态，再经 chat.take_recalled
-// 取到这一条。取状态不能顺手把它取走放进中枢输入栏，否则 Android 取到的是空的，这条从排队条消失、输入框里也没有。
 func TestRecallTakenByChatTakeRecalled(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	const msg = `{"uuid":"q1","text":"再看看","images":[],"files":["/h/a.txt"]}`
@@ -401,7 +378,6 @@ func TestRecallTakenByChatTakeRecalled(t *testing.T) {
 	}
 }
 
-// 常用指令：加在最前面、同样内容的收藏不重复、能挪、能删。
 func TestPrompts(t *testing.T) {
 	c, _ := newCore(t)
 	call[Prompts](t, c, "prompts.add", map[string]string{"text": "第一条"})
@@ -423,7 +399,6 @@ func TestPrompts(t *testing.T) {
 	}
 }
 
-// 会话行上的草稿：存着草稿的会话答一行预览；输入栏正跟着的那个、没存草稿的不标。
 func TestRowDraft(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	var w1, w2 func()
@@ -449,7 +424,6 @@ func TestRowDraft(t *testing.T) {
 	}
 }
 
-// 状态读路径不懒打开 zeta_drafts.json（草稿只由 drafts.* 路由打开）。
 func TestStateReadDoesNotLazyOpenDraftBook(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	_ = fullState(t, x.c)
@@ -460,8 +434,6 @@ func TestStateReadDoesNotLazyOpenDraftBook(t *testing.T) {
 	}
 }
 
-// 从一个有草稿的会话切到另一个有草稿的会话时，首份状态快照里会话列表的草稿标记应立即按新对话计算：
-// 上一个会话标出草稿，当前打开的会话不标。
 func TestSwitchSessionFirstSnapshotRowDraft(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	id := fullState(t, x.c).Devices[0].ID
@@ -516,14 +488,12 @@ func assertDraftImageBytes(t *testing.T, c *Core, id, want string) {
 	}
 }
 
-// drafts.save 省略已保存图片的 data 时保留既有磁盘图片，新增图片写入磁盘，删掉某图 id 同步清理磁盘文件，rekey 后图片保留。
 func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
 	dir := t.TempDir()
 	x := openComposer(t, dir)
 	img1 := base64.StdEncoding.EncodeToString([]byte("first-png"))
 	img2 := base64.StdEncoding.EncodeToString([]byte("second-jpg"))
 
-	// 1. 首次存图带 data
 	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
 		"key":  drafts.NewKey,
 		"text": "第一版",
@@ -534,7 +504,6 @@ func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
 	})
 	assertDraftImageBytes(t, x.c, "img-1", "first-png")
 
-	// 2. 二次修改文字 + 新增 img-2，对已保存的 img-1 省略 data
 	reply := call[DraftsReply](t, x.c, "drafts.save", map[string]any{
 		"key":  drafts.NewKey,
 		"text": "第二版",
@@ -550,7 +519,6 @@ func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
 	assertDraftImageBytes(t, x.c, "img-1", "first-png")
 	assertDraftImageBytes(t, x.c, "img-2", "second-jpg")
 
-	// 3. rekey 后两张磁盘图片继续保留
 	rekeyed := call[DraftsReply](t, x.c, "drafts.rekey", map[string]string{"from": drafts.NewKey, "to": "s-rekey"})
 	if len(rekeyed.Drafts) != 1 || rekeyed.Drafts[0].Key != "s-rekey" || len(rekeyed.Drafts[0].Images) != 2 {
 		t.Fatalf("rekey 返回异常：%+v", rekeyed.Drafts)
@@ -558,7 +526,6 @@ func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
 	assertDraftImageBytes(t, x.c, "img-1", "first-png")
 	assertDraftImageBytes(t, x.c, "img-2", "second-jpg")
 
-	// 4. 删掉 img-1（仅保留 img-2 且省略 data）：img-1 磁盘文件清理，img-2 完好
 	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
 		"key":  "s-rekey",
 		"text": "只留第二张",
@@ -641,12 +608,10 @@ func TestComposerCheckPathsParallelPreservesOrder(t *testing.T) {
 	}
 }
 
-// Android 的输入框自己管字：存着草稿的对话重开以后，界面把草稿清空，中枢再算状态不能照存着的字把草稿写回来。
 func TestClearedDraftStaysClearedAfterState(t *testing.T) {
 	dir := t.TempDir()
 	x := openComposer(t, dir)
 	call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": drafts.NewKey, "text": "写了一半", "at": 100})
-	// 重开 App，再开新对话：存着的那条在
 	y := openComposer(t, dir)
 	if got := call[DraftsReply](t, y.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Text != "写了一半" {
 		t.Fatalf("重开后的草稿：%+v", got.Drafts)
@@ -662,8 +627,6 @@ func TestClearedDraftStaysClearedAfterState(t *testing.T) {
 	}
 }
 
-// Android 的新对话发出第一句前存了带图的草稿：拿到会话号时中枢不动它（图片不在中枢的输入栏里），
-// 界面经 drafts.rekey 整条挪到会话号下，图片不丢。
 func TestDraftFromUIKeepsImagesWhenConversationGetsSession(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	_ = fullState(t, x.c)
@@ -690,7 +653,6 @@ func TestDraftFromUIKeepsImagesWhenConversationGetsSession(t *testing.T) {
 	assertDraftImageBytes(t, x.c, "img-1", "abc")
 }
 
-// Core.Close() 后滞后到达的草稿与附件路由必须返回错误而非空指针 panic。
 func TestDraftsAndComposerRoutesReturnErrorAfterClose(t *testing.T) {
 	c, _ := newCore(t)
 	c.Close()
@@ -716,7 +678,6 @@ func TestDraftsAndComposerRoutesReturnErrorAfterClose(t *testing.T) {
 	}
 }
 
-// 关掉的对话的模型来源标记不留在核心里：再开一个对话、算它的输入栏时，旧对话的那条已经删了。
 func TestModelTokensDropClosedConversations(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	var first string
@@ -748,7 +709,6 @@ func TestModelTokensDropClosedConversations(t *testing.T) {
 	}
 }
 
-// flushDrafts 等草稿簿把已交的改动写完盘。
 func flushDrafts(c *Core) {
 	var wait func()
 	c.Do(func() {

@@ -27,7 +27,6 @@ internal object FocusAuthHook {
     private const val PLUGIN_FACTORY =
         "com.android.systemui.shared.plugins.PluginInstance\$PluginFactory"
 
-    /** 要拦的：类、方法，都是 `boolean 方法(String packageName)`。 */
     private val targets =
         listOf("miui.systemui.notification.focus.SignatureChecker" to "checkSignatures")
 
@@ -67,7 +66,6 @@ internal object FocusAuthHook {
         }
     }
 
-    /** [loader] 是焦点通知插件的（找得到第一个类）就都装上，返回是不是；同一个 ClassLoader 只装一次。 别的插件的 ClassLoader 里没有这些类，不记日志。 */
     private fun installInto(
         module: XposedModule,
         loader: ClassLoader,

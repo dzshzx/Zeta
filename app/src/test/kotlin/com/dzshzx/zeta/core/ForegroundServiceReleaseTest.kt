@@ -22,11 +22,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * Zeta 离开屏幕、没有对话在忙时，前台服务 [AgentService] 在 15 秒内停下：闲着的 Claude Code 进程不用它保着（托管的进程不在本应用的进程组里），
- * 普通闲置前台当前对话切后台也不误释放（IdleRetireTest）。 进程的去留由 Go 的 helper/conv TestReleaseWhenIdle 与 helper/hosttest
- * 管，强行停掉测试版后托管进程还在由设备测试 ReleaseWhenUnwatchedTest 核对。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -70,12 +65,10 @@ class ForegroundServiceReleaseTest {
             )
             awaitCore { runtime.conversations.current.busy }
 
-            // 有对话在回答：叫起前台服务，系统随后把它起来
             val started = shadowOf(app).nextStartedService
             assertEquals(service, started.component)
             Robolectric.buildService(AgentService::class.java, started).create().startCommand(0, 1)
 
-            // 答完、离开屏幕
             transport.pushConversationsDelta(
                 conversations =
                     listOf(

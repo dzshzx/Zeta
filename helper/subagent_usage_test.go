@@ -10,7 +10,6 @@ import (
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
-// agentAnswer 是子代理记录里的一行回答：消息 id、模型、usage 四项、思考强度，可带发起子代理的工具调用。
 func agentAnswer(id, model, effort string, in, out, read, write int, toolUses ...string) string {
 	content := `[{"type":"text","text":"x"}]`
 	if len(toolUses) > 0 {
@@ -28,8 +27,6 @@ func agentAnswer(id, model, effort string, in, out, read, write int, toolUses ..
 		effort, id, model, content, in, out, read, write)
 }
 
-// 一页里发起子代理的回答后面跟一条 subagent_usage：它和它又派的子代理按模型加起来；同一条消息拆成几行只算一次，
-// 合成的回答不算；没有记录的调用不跟。
 func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 	e := testEnv(t)
 	file := e.Root + "/-p/" + testSession + ".jsonl"
@@ -41,7 +38,7 @@ func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 	subagentLog(t, e, "aa", "toolu_a",
 		`{"type":"user","message":{"content":"task"}}`,
 		agentAnswer("s1", "claude-sonnet-5-5", "medium", 1, 2, 3, 4),
-		agentAnswer("s1", "claude-sonnet-5-5", "medium", 1, 2, 3, 4, "toolu_b"), // 同一条消息的另一块
+		agentAnswer("s1", "claude-sonnet-5-5", "medium", 1, 2, 3, 4, "toolu_b"),
 		agentAnswer("s2", "<synthetic>", "", 100, 100, 100, 100))
 	subagentLog(t, e, "bb", "toolu_b",
 		agentAnswer("h1", "claude-haiku-5-5", "low", 10, 20, 30, 40),
@@ -72,7 +69,6 @@ func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 	}
 }
 
-// 子代理查看页读到的回答带着实际用的模型和思考强度；合成的回答不带；meta 里指定的思考强度照样带出。
 func TestSubagentEventsCarryModelAndEffort(t *testing.T) {
 	e := testEnv(t)
 	dir := e.Root + "/-p/" + testSession + "/subagents"
@@ -147,7 +143,6 @@ func TestSubagentUsagePreservesCacheCreationSpeedAndUnmatched(t *testing.T) {
 	if !foundWorkflowEntry {
 		t.Errorf("workflow-subagent entry not added to history")
 	}
-	// 能通过 agentId 读到 workflow-subagent 的记录
 	subRes, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: "zeta-subagent-wf1", AgentID: "wf1", Sessions: []string{testSession}}, sessions.SubagentChunk)
 	if err != nil || subRes.Missing || subRes.Meta.AgentID != "wf1" {
 		t.Fatalf("read workflow subagent: %v %+v", err, subRes)

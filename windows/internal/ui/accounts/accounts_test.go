@@ -24,7 +24,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// fakeServe 回答 accounts.* 和 quota.*：账号是 accounts，在用的是 current（为空时是认不出的 unknown）。
 type fakeServe struct {
 	mu       sync.Mutex
 	accounts []coreapi.Account
@@ -105,7 +104,6 @@ func (h *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 	return json.Marshal(out)
 }
 
-// replyErr 是核心答的带 code 的出错（同 hostlink.ReplyError）。
 type replyErr struct{ code, msg string }
 
 func (e replyErr) Error() string { return e.msg }
@@ -139,7 +137,6 @@ func (h *fakeServe) called(call string) bool {
 	return slices.Contains(h.calls, call)
 }
 
-// snapshot 是 serve 回的额度：两个每周窗口，两小时后重置。
 func snapshot() map[string]any {
 	reset := time.Now().Add(2*time.Hour - 30*time.Second).UTC()
 	return map[string]any{
@@ -156,7 +153,6 @@ type convs struct{ busy bool }
 func (c *convs) Busy() bool      { return c.busy }
 func (c *convs) CloseIdle() bool { return !c.busy }
 
-// source 是 conv.quota：回一份 get_usage 的应答（内容由假的 serve 读）。
 type source struct{ asked atomic.Int32 }
 
 func (s *source) Usage(context.Context) (json.RawMessage, error) {
@@ -164,7 +160,6 @@ func (s *source) Usage(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"rate_limits_available":true}`), nil
 }
 
-// fixture 是页面要的一套：界面线程上的队列、假的 serve、额度。
 type fixture struct {
 	host  *fakeServe
 	convs *convs
@@ -241,7 +236,7 @@ func TestSwitchAsksFirst(t *testing.T) {
 		t.Fatal("取消了还在换")
 	}
 	click(t, tt, "切换")
-	click(t, tt, "切换") // 对话框里的
+	click(t, tt, "切换")
 	hasAll(t, tt, "正在切换到 b@example.com")
 	f.until(t, tt, "换好", func() bool {
 		st, _ := f.page.Accounts.State()
@@ -260,7 +255,7 @@ func TestRemoveAsksFirst(t *testing.T) {
 	f.until(t, tt, "读完", f.loaded)
 	click(t, tt, "移除")
 	hasAll(t, tt, "移除 b@example.com？")
-	click(t, tt, "移除") // 对话框里的
+	click(t, tt, "移除")
 	f.until(t, tt, "移除做完", func() bool { return f.host.called("accounts.remove claude-b") && f.page.Accounts.Working() == "" })
 }
 
@@ -291,7 +286,6 @@ func TestUnknownLoginCanBeSaved(t *testing.T) {
 	}
 }
 
-// shows 报告界面上有没有正好是 s 的一段字（HasText 也认包含它的长句）。
 func shows(tt *ui.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }
 
 // 添加账号：点「添加」后主机把在用的号存档、给出授权网址；缺 # 的码不发，不完整的码退回、登录接着等，对的码登录成新号。
@@ -336,7 +330,6 @@ func TestAddAccount(t *testing.T) {
 	hasAll(t, tt, "c@example.com", "添加")
 }
 
-// 登录中途取消：登录结束，回到能再添加的样子。
 func TestAddAccountCancel(t *testing.T) {
 	f := newFixture()
 	tt := tester.New(f.page.View, 560, 1200)
@@ -350,8 +343,6 @@ func TestAddAccountCancel(t *testing.T) {
 	}
 }
 
-// 在用的登录已经结束：额度一组只有「登录已失效」（没有窗口和「刷新」），在用那一行说明末尾标「登录已失效」、右边是「重新登录」
-// 不是「当前」；点了走登录流程，登回同一个号后回到平常的样子。用量弹出框的额度明细也只有这一句。
 func TestLoginEnded(t *testing.T) {
 	f := newFixture()
 	f.host.ended, f.host.quota = true, true
@@ -453,7 +444,6 @@ func TestBlockerAndLogout(t *testing.T) {
 	hasAll(t, tt, "退出失败")
 }
 
-// builtinDefault 是中枢自带描述里的默认工具（fixture 的账号服务管的就是它）；中枢按界面名排序，不能取第一个。
 func builtinDefault() sessionproto.HarnessInfo {
 	info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), "")
 	return info

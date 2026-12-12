@@ -66,7 +66,6 @@ func specForTool(tool string) toolSpec {
 	}
 }
 
-// toolSource 返回 (tool, acct) 对应的来源实例，首次见到时新建并登记进 sources；非账号目标不登记。
 func toolSource(tool, acct string) Source {
 	sp := specForTool(tool)
 	if isTargetSource(acct) {
@@ -244,7 +243,6 @@ func standardRows(rows map[[2]string]PriceRow, order *[][2]string, col map[strin
 	return long
 }
 
-// promptLength 拆开价格表里的模型名：返回去掉分档说明的模型名；是「over N」一行时另返回 N。
 func promptLength(name string) (string, *int64) {
 	m := promptLengthRe.FindStringSubmatch(name)
 	if m == nil {
@@ -275,7 +273,6 @@ func longRows(rows map[[2]string]PriceRow, long []PriceRow) {
 	}
 }
 
-// fastPrices：fast mode 表的一行：(模型名, 输入价, 输出价)；缺价时为空。
 func fastPrices(col map[string]string, names []string) []fastPrice {
 	priceIn, priceOut := parseMoney(col["input"]), parseMoney(col["output"])
 	if priceIn == nil || priceOut == nil {
@@ -361,7 +358,6 @@ func sumAdded(m map[string]int) int {
 	return total
 }
 
-// sessionStats：本轮会话日志扫描里记到 src 的统计；同工具本轮还没扫过时先由该工具主来源扫一遍。
 func sessionStats(ctx *Context, src Source) (SyncStats, error) {
 	tool := src.Tool()
 	if _, ok := ctx.toolSync[tool]; !ok {
@@ -462,8 +458,6 @@ func accountOf(ctx *Context, sessionID string, ts float64) (*accountRow, bool) {
 	return &accountRow{account: ctx.defaultAccountFor(acctlog.ToolClaude, ts)}, true
 }
 
-// settleDeferred：复制件等到本轮全部文件扫完再定归属：原件一定比复制件先写，同一轮里看得到复制件就看得到原件。
-// 与读取进度在同一事务里提交，中途出错时整轮回滚、下次重读，复制件不会漏计。
 func (s *claudeSource) settleDeferred(ctx *Context) error {
 	for _, ev := range ctx.claudeDeferred {
 		account, err := recordedAccount(ctx, ev.Ukey)
@@ -486,7 +480,6 @@ func (s *claudeSource) settleDeferred(ctx *Context) error {
 	return nil
 }
 
-// recordedAccount：同一消息已记在哪个已登记的账号（含 targetSource）下；各账号之间也只计一次（库里由唯一索引 events_ukey 兜底）。
 func recordedAccount(ctx *Context, ukey string) (*string, error) {
 	v, err := ctx.DB.Scalar("SELECT source FROM events WHERE ukey=?", ukey)
 	if err != nil || v == nil {
@@ -685,7 +678,6 @@ func (s *claudeSource) CollectReadings(ctx *Context) error {
 	return collectReadingsFor(ctx, s)
 }
 
-// cloneAs：共用这份会话日志扫描、价格沿用本来源价格表的另一个账号来源。
 func (s *claudeSource) cloneAs(name string) *claudeSource {
 	own := *s
 	own.baseSource.name = name

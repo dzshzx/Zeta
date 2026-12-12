@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// mathAnswer 是一段带公式的回答：行内的、块的（$$ 和 \[ 两种）、矩阵、排不出的、金额。
 const mathAnswer = "勾股定理：直角三角形里 $a^2 + b^2 = c^2$，斜边是 \\(c = \\sqrt{a^2+b^2}\\)。\n\n" +
 	"求和公式：\n\n$$\n\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}\n$$\n\n" +
 	"旋转矩阵：\n\n\\[\nR(\\theta) = \\begin{pmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{pmatrix}\n\\]\n\n" +
@@ -53,7 +52,6 @@ func TestMathRenders(t *testing.T) {
 	}
 }
 
-// 宽过一行的块公式从左边开始，横着滚，不伸出去。
 func TestWideMathScrolls(t *testing.T) {
 	wide := strings.Repeat(`a_1 + `, 60) + "z"
 	ch := New()

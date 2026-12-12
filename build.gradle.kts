@@ -16,7 +16,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
 }
 
-// 命令 args 的标准输出（去掉首尾空白）；退出码不为 0 或没有输出时是 null。
 fun run(vararg args: String): String? {
     val out = providers.exec {
         commandLine(*args)
@@ -29,8 +28,6 @@ fun run(vararg args: String): String? {
 
 fun git(vararg args: String): String? = run("git", *args)
 
-// 版本号不手写，从 git 推出来（见 docs/release.md「版本号」）：算法和写法只在 tools/version.sh，它打印「版本号 版本名 是否正式版」。
-// commitCount 是手机版的 versionCode，versionLabel 是 versionName。
 val versionFields =
     run("bash", rootDir.resolve("tools/version.sh").path)?.split(" ")
         ?: error("tools/version.sh 没算出版本号")

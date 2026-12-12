@@ -253,8 +253,6 @@ func permRequestMsg(rpcID int, sid, callID, toolName string) map[string]any {
 	}
 }
 
-// TestQueueAllowAllAdjacentPermissionAutoApproved 验证同一事件队列里紧挨着的 set_allow_all(true)
-// 与 session/request_permission 严格保序，确认请求按更新后的 allowAll 自动批准且不弹出。
 func TestQueueAllowAllAdjacentPermissionAutoApproved(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	for i := range 30 {
@@ -278,8 +276,6 @@ func TestQueueAllowAllAdjacentPermissionAutoApproved(t *testing.T) {
 	}
 }
 
-// TestQueueAllowAllThenControlResponseTriggersAutoApprove 验证同一批次先发 set_allow_all(true)
-// 再发上一条确认的 control_response，ACP 立刻发出的下一条确认必自动批准。
 func TestQueueAllowAllThenControlResponseTriggersAutoApprove(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	for i := range 30 {
@@ -305,8 +301,6 @@ func TestQueueAllowAllThenControlResponseTriggersAutoApprove(t *testing.T) {
 	}
 }
 
-// TestQueueApplyFlagSettingsDenyBeforeNextPermission 验证 apply_flag_settings 的禁用规则
-// 在事件循环上立即可见，紧随其后的确认请求自动拒绝、不弹出。
 func TestQueueApplyFlagSettingsDenyBeforeNextPermission(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendACP(permRequestMsg(2001, testQueueSID, "tc-first", "edit_file"))
@@ -330,7 +324,6 @@ func TestQueueApplyFlagSettingsDenyBeforeNextPermission(t *testing.T) {
 	h.waitFenceNoPrompt("fence", "被禁用工具")
 }
 
-// TestQueueConsecutiveSetAllowAllPreservesOrder 验证连续切换 set_allow_all(true -> false) 严格按入队顺序生效。
 func TestQueueConsecutiveSetAllowAllPreservesOrder(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendStdin(
@@ -380,8 +373,6 @@ func classifyTurnOrderEvent(ev map[string]any) (tag string, done bool) {
 	return "", false
 }
 
-// TestQueueACPStreamAndPermissionAndTurnEndOrder 验证 ACP 的 tool_call -> request_permission
-// -> agent_message_chunk -> prompt 结束严格保序，不会出现确认晚于后续流式块或晚于 result 的僵尸确认。
 func TestQueueACPStreamAndPermissionAndTurnEndOrder(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	want := []string{"tool_use", "can_use_tool", "after-perm", "cancel_prompt", "result"}
@@ -431,7 +422,6 @@ func TestQueueACPStreamAndPermissionAndTurnEndOrder(t *testing.T) {
 	}
 }
 
-// TestQueueSlowGetUsageDoesNotBlockEvents 验证慢 get_usage 不阻塞状态控制与确认请求。
 func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 	usageStarted := make(chan struct{})
 	releaseUsage := make(chan struct{})
@@ -461,19 +451,15 @@ func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 	h.waitControlReply("u-1")
 }
 
-// TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt 验证慢 session/set_config_option
-// 不阻塞正在进行的 session/prompt 流式通知、set_allow_all、确认自动批准与 interrupt。
 func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-slow", "message": map[string]any{"content": "work"}})
 	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
-	// 发起慢 session/set_config_option，ACP 暂不回复
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "mode-1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}})
 	cfgReq := h.waitACP("session/set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 
-	// 流式通知正常流出
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0", "method": "session/update",
 		"params": map[string]any{
@@ -486,7 +472,6 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 		return strings.Contains(string(b), `"live-chunk"`)
 	})
 
-	// set_allow_all(true) 立即生效且后续确认自动批准
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "aa-live", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}})
 	h.waitControlReply("aa-live")
 	h.sendACP(permRequestMsg(5001, testQueueSID, "tc-live", "edit_file"))
@@ -506,14 +491,12 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 	}
 	h.waitControlReply("int-1")
 
-	// 放行慢配置 RPC 与本轮 prompt，均正常收尾
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": cfgReq.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "plan"}}}})
 	h.waitControlReply("mode-1")
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": promptReq.ID, "result": map[string]any{"stopReason": "cancelled"}})
 	h.waitOut("本轮result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
 
-// TestQueueConsecutiveSetPermissionModeSerialized 验证连续的 set_permission_mode 按入队顺序串行发给 ACP。
 func TestQueueConsecutiveSetPermissionModeSerialized(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendStdin(
@@ -556,8 +539,6 @@ func TestUnknownPermissionModeIsRejected(t *testing.T) {
 	h.waitControlReply("m2")
 }
 
-// TestQueueStepInjectBarrierCancelledBeforePromptSent 验证 ConfigBarrier 阻塞期间单步插话被
-// interrupt(cancel_queued=true) 取消：立即发出 command_lifecycle/cancelled，且屏障放行后绝不再向 ACP 发 session/prompt。
 func TestQueueStepInjectBarrierCancelledBeforePromptSent(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	u2Released := make(chan struct{}, 1)
@@ -576,11 +557,9 @@ func TestQueueStepInjectBarrierCancelledBeforePromptSent(t *testing.T) {
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
-	// 发起一个慢 set_permission_mode 占住 ConfigRPC 屏障
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "mode-slow", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}})
 	cfgReq := h.waitACP("set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 
-	// 屏障阻塞期间收到 u-2（单步插话挂起在 WaitCh 上），随后立即 interrupt(cancel_queued=true)
 	h.sendStdin(
 		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "should not send"}},
 		map[string]any{"type": "control_request", "request_id": "int-1", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}},
@@ -599,7 +578,6 @@ func TestQueueStepInjectBarrierCancelledBeforePromptSent(t *testing.T) {
 		return isControlReply(ev, "int-1")
 	})
 
-	// 放行配置 RPC（解除 WaitBarrier）并等 u-2 协程释放，以及 P1 结束，确认 ACP 未收到 u-2 的 session/prompt
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": cfgReq.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "plan"}}}})
 	h.waitControlReply("mode-slow")
 	select {
@@ -626,9 +604,6 @@ func TestQueueStepInjectBarrierCancelledBeforePromptSent(t *testing.T) {
 	}
 }
 
-// TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers 验证：
-// 1. interrupt(cancel_queued=true) 会取消仍在 b.queue 中等待的排队消息并清空队列；
-// 2. cancel_async_message 仅撤回 b.queue 中的消息，不影响已并发递交的 pendingStepSteers。
 func TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	p1Released := make(chan struct{}, 1)
@@ -647,7 +622,6 @@ func TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers(t *testing.T)
 	p1Req := h.waitACP("P1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
-	// 发 P2（进入 pendingStepSteers），对 P2 发 cancel_async_message 应被忽略（不可单条撤回）
 	h.sendStdin(
 		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "P2"}},
 		map[string]any{"type": "control_request", "request_id": "can-p2", "request": map[string]any{"subtype": "cancel_async_message", "message_uuid": "u-2"}},
@@ -662,11 +636,9 @@ func TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers(t *testing.T)
 		return isControlReply(ev, "can-p2")
 	})
 
-	// P2 先完成并触发 u-2 started 与 result，同时 P1 仍在途（b.activeTurn == nil && b.inFlightTurns == 1）
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 
-	// 此时发 u-3 会进入 b.queue 等待 P1 释放；再发 interrupt(cancel_queued=true) 应撤回 u-3
 	h.sendStdin(
 		map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "queued-u3"}},
 		map[string]any{"type": "control_request", "request_id": "int-q", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}},
@@ -683,7 +655,6 @@ func TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers(t *testing.T)
 		t.Fatal("interrupt(cancel_queued=true) 未撤回 b.queue 中的排队消息 u-3")
 	}
 
-	// P1 最终释放后，u-3 不得再启动
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "cancelled"}})
 	select {
 	case <-p1Released:

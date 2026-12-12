@@ -9,7 +9,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 自动检查更新用哪份偏好（[autoCheckPrefs]）：中枢读不到偏好时不按默认的「开」去查。今天查过没有（[checkedToday]）按本地的日子算。 */
 class AutoCheckPrefsTest {
     private fun hubPrefs(autoCheck: Boolean) =
         HubPrefs(

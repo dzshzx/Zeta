@@ -14,7 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Kotlin 侧 [Storage] 对核心 `storage.*` 方法的参数组装、结果解析与错误透传单元测试（具体清理策略由 helper/storage_test.go 锁定）。 */
 class HelperStorageTest {
     private class Harness(
         val bridge: HubBridge,

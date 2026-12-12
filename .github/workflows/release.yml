@@ -102,7 +102,6 @@ jobs:
           # 本机 runner 的 Gradle 目录本来就持久，只在托管机上存进 Actions 缓存
           cache: ${{ runner.environment == 'github-hosted' && 'gradle' || '' }}
 
-      # 构建时编 zeta-helper 要 go
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -169,7 +168,6 @@ jobs:
           got=$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD)
           [ "$got" = "$TAG" ] || { echo "::error::HEAD 上的 tag 是 $got，不是 $TAG"; exit 1; }
 
-      # assets.sh 放好嵌进程序的 zeta-helper、RaTeX 和许可证全文；build.sh 编 Zeta.exe、用 wixl 打 MSI
       - name: 打 MSI
         run: |
           set -euo pipefail
@@ -305,7 +303,6 @@ jobs:
           name: release
           path: ${{ runner.temp }}/assets
 
-      # 删同名旧草稿 → 建草稿 → 经 API 打附注 tag → 发布并设为最新（见 tools/release publish）
       - name: 发布
         env:
           GH_TOKEN: ${{ github.token }}

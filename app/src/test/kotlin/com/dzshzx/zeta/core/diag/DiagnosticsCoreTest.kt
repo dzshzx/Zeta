@@ -10,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 单元测试：验证 `DiagnosticsCore` 的诊断报告组装与 zip 打包。 */
 class DiagnosticsCoreTest {
     @Test
     fun buildExportInfoFormatsEnvironmentRemoteHostsPermissionsAndMissingLogsNotice() {

@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// 同时开着的两个工具，参数先到的是后开的那个：各归各的卡片。
 func TestToolInputGoesToItsOwnCard(t *testing.T) {
 	r := New("t-")
 	stream := func(raw string) {
@@ -23,7 +22,7 @@ func TestToolInputGoesToItsOwnCard(t *testing.T) {
 	stream(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"a","name":"web_search"}}`)
 	stream(`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"b","name":"exec_command"}}`)
 	final("m1", "b", "exec_command", `{"command":"ls"}`)
-	final("m2", "a", "web_search", `{"query":"猫"}`) // 中间换过消息编号
+	final("m2", "a", "web_search", `{"query":"猫"}`)
 	for id, want := range map[string]string{"a": `web_search {"query":"猫"}`, "b": `exec_command {"command":"ls"}`} {
 		s := r.tools[id].step
 		in, _ := json.Marshal(s.Input)

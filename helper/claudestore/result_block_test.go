@@ -6,7 +6,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
-// 服务端工具结果里个别字段类型不对时，只空掉那个字段，整块和其余字段照常保留。
 func TestServerToolResultToleratesBadField(t *testing.T) {
 	blocks := assistantBlocks([]any{
 		fsutil.Obj{
@@ -32,7 +31,6 @@ func TestServerToolResultToleratesBadField(t *testing.T) {
 	}
 }
 
-// 服务端工具结果的 content 是单个对象（如出错）时，当作一个块。
 func TestServerToolResultObjectContent(t *testing.T) {
 	blocks := assistantBlocks([]any{
 		fsutil.Obj{
@@ -46,7 +44,6 @@ func TestServerToolResultObjectContent(t *testing.T) {
 	}
 }
 
-// tool_result 的 content 是单个对象时，当作一个块显示。
 func TestToolResultObjectContent(t *testing.T) {
 	c := resultContent(fsutil.Obj{"type": "text", "text": "hello"}, "3.0")
 	if len(c.Blocks) != 1 || c.Blocks[0].Type != "text" || c.Blocks[0].Text != "hello" {
@@ -58,7 +55,6 @@ func TestToolResultObjectContent(t *testing.T) {
 	}
 }
 
-// tool_result 的 content 是单个图片对象时，按位置能取回这张图。
 func TestReadImageFromObjectToolResult(t *testing.T) {
 	line := []byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QQ=="}}}]}}`)
 	m, err := imageBlock(line, []int{0, 0, 0})

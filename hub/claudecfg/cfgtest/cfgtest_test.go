@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
 )
 
-// coreapi 的 config.* 经真的 serve 调得通：参数核心认得，结果解得出来，错误原样带回来。
 func TestCoreAPIThroughServe(t *testing.T) {
 	ctx := context.Background()
 	s := cfgtest.Start(t)

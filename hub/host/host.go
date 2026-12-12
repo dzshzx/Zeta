@@ -36,8 +36,6 @@ func LoadProgram(read func(string) ([]byte, error), name string) (*hostlink.Prog
 	return program, nil
 }
 
-// programDownload 给出版本 v 的程序 name 各架构的下载地址：正式版是那个版本的 Release 里的资产 <name>-linux-<架构>.gz
-// （tools/release 的 helperAsset 从 APK 里带的那一份压出来的）；别的构建没有 Release，返回 nil。
 func programDownload(name string, v appversion.Version) func(arch string) string {
 	if !v.Release() {
 		return nil

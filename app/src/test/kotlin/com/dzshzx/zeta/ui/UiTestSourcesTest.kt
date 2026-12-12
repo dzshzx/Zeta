@@ -43,7 +43,6 @@ class UiTestSourcesTest {
                     ),
             ),
         )
-        // ComposeUiTest 本身只允许 awaitUi 轮询退避这一处 Thread.sleep
         val sleepLines =
             File("src/test/kotlin/com/dzshzx/zeta/ui/ComposeUiTest.kt").readLines().count {
                 it.contains("Thread.sleep(")

@@ -184,7 +184,6 @@ class ChatUsageTest {
             listOf("none", "low", "medium", "high", "xhigh", "max"),
             EffortLevels.map { it.first },
         )
-        // 工具级思考强度菜单照打包的工具描述（核心按工具算好），不含 none（不思考只有模型声明了才列）
         assertEquals(
             listOf("low", "medium", "high", "xhigh", "max"),
             defaultEffortLevels(Harnesses.CODEX).map { it.first },

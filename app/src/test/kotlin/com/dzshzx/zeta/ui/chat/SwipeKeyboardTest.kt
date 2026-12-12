@@ -29,7 +29,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 在聊天列表上拖动调起、收起输入法（[SwipeKeyboard]）。输入法开没开由测试给。 */
 class SwipeKeyboardTest : ComposeUiTest() {
     private lateinit var list: LazyListState
     private lateinit var keyboard: SwipeKeyboard
@@ -59,7 +58,6 @@ class SwipeKeyboardTest : ComposeUiTest() {
         }
     }
 
-    /** 从屏幕中间竖着拖 [dy] dp（负值往上），慢慢拖、不带惯性。 */
     private fun drag(dy: Float) {
         compose.onNodeWithTag("list").performTouchInput {
             val px = dy * density
@@ -110,7 +108,6 @@ class SwipeKeyboardTest : ComposeUiTest() {
         assertEquals("输入法没开时往下拖不管", 1, closed)
     }
 
-    /** 聊天页调起时靠 requestFocus 的结果判断输入框在不在屏上、能不能输入（见 rememberSwipeKeyboard）。 */
     @Test
     fun focusOnlyWhenTheFieldCanTakeIt() {
         val detached = FocusRequester()

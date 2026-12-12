@@ -4,7 +4,6 @@ import androidx.test.uiautomator.By
 
 /** 系统输入法（软键盘）：只服务全局焦点所在的屏，测试版开在主屏上，键盘也弹在主屏上。 */
 object Keyboard {
-    /** 当前输入法的包名（`settings get secure default_input_method` 斜杠前那段）。 */
     val pkg: String by lazy {
         Device.sh("settings get secure default_input_method").trim().substringBefore('/').also {
             if (it.isEmpty() || it == "null") throw AssertionError("设备上没有设默认输入法")
@@ -20,7 +19,6 @@ object Keyboard {
      */
     fun shown(): Boolean = Device.sh("dumpsys input_method").contains("mInputShown=true")
 
-    /** 键盘上写着 [label] 的键（键名在读屏说明或文字里），等它出来。 */
     fun key(label: String) =
         waitFor("键盘上的 $label", 10_000) {
             Device.ui.findObject(By.pkg(pkg).desc(label))

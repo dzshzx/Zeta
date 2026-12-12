@@ -72,9 +72,6 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 页面的毛玻璃：页面先录进一张背景图（[LocalPageBackdrop]），顶/底栏默认采用 Miuix 标准渐变色带，
-// 栏内玻璃按钮、胶囊、输入浮岛与弹层、对话框、弹出菜单直接采样整页 [LocalPageBackdrop]，避免二次嵌套录制。
-
 /**
  * 页面背景图：把页面内容录进 [graphicsLayer]，供玻璃顶栏、底栏与弹层取样。
  *
@@ -142,7 +139,6 @@ internal constructor(
         recordedSize = size
         recordedBackgroundColor = background
         recordCount++
-        // 子背景重录代表子区域发生真实视觉更新；若外层整窗背景正处于冻结态，同步使其失效以保证整屏弹层采到最新画面
         if (hasRecorded && parent != null && parent.isFrozen && parent.hasRecorded) {
             parent.invalidateRecording()
         }
@@ -194,13 +190,11 @@ internal constructor(
     }
 }
 
-/** 是否用毛玻璃。ZetaTheme 按 windowBackdrop 提供，生产环境默认开启；悬浮窗与行为单元测试按需关闭。 */
 val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
 
 /** 当前页面录下来的背景，由 [PageBlurHost] 提供，玻璃按钮、输入浮岛、对话框、底部面板与菜单直接用它做采样；毛玻璃关掉时为 null。 */
 val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
-/** 玻璃边栏的圆钮是否处于浮现态（顶栏为真时采样背景呈现实时柔光圆底，为假时绘制静态半透明圆底与光效、不跑背景模糊；底栏或固定条默认恒为真）。 */
 val LocalGlassBarFloating = compositionLocalOf { true }
 
 /**
@@ -250,7 +244,6 @@ fun EdgeBarHost(floating: Boolean = true, content: @Composable () -> Unit) {
     )
 }
 
-/** 顶栏渐变色带铺底：从顶边 [surface] 向下渐隐至透明。 */
 @Composable
 fun Modifier.topBarFallbackScrim(
     surface: Color = MiuixTheme.colorScheme.surface,
@@ -286,7 +279,6 @@ private fun Modifier.edgeFallbackScrim(
     return background(brush)
 }
 
-/** 底栏渐变色带铺底：对标 Miuix 标准玻璃栏，用轻柔渐变色带托底，无二次离屏合成层。 */
 @Composable
 fun Modifier.bottomBarSurface(
     surface: Color = MiuixTheme.colorScheme.surface,
@@ -296,22 +288,16 @@ fun Modifier.bottomBarSurface(
 
 private const val EdgeFallbackMidAlpha = 0.85f
 
-/** 底部渐变色带在导航栏以上的标准高度，与单行玻璃顶栏在状态栏以下的高度对称。 */
 val BottomBarBandHeight: Dp = PageTopBarRowHeight + 12.dp
 
-/** 底部浮动操作栏（侧栏底栏、多选操作栏、浏览器底栏等）在安全区内的标准垂直留白。 */
 val BottomBarVerticalPadding: Dp = 8.dp
 
-/** 玻璃操作胶囊组的标准高度，与顶栏玻璃圆钮等高。 */
 val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize
 
-/** 玻璃操作胶囊内相邻图标按钮的间距。 */
 val GlassPillActionGap: Dp = 4.dp
 
-/** 玻璃操作胶囊两端到 Large 图标按钮外框的留白（使单钮胶囊呈正圆）。 */
 val GlassPillEndInset: Dp = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
 
-/** 柔光玻璃操作胶囊外壳修饰符：统一高度、玻璃表面与禁用穿透触摸拦截。 */
 @Composable
 fun Modifier.glassActionPillSurface(backdrop: Backdrop? = currentGlassBackdrop()): Modifier =
     this.height(GlassPillGroupHeight).clearGlassCapsule(backdrop).pointerInput(Unit) {
@@ -532,7 +518,6 @@ private class PageBlurSourceNode(
     }
 }
 
-/** 采集玻璃组件 `layerBlock` 的缩放与旋转并施加到采样画布的逆变换，保持按压动画时背景对齐。 */
 private class BackdropInverseLayerScope : GraphicsLayerScope {
     override var size: Size = Size.Unspecified
     override var density: Float = 1f

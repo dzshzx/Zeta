@@ -215,7 +215,6 @@ func readPlainRolloutUsage(path string, fi os.FileInfo, state RolloutUsageState)
 		if rerr != nil {
 			return RolloutUsageResult{State: state}, rerr
 		}
-		// 末行没有换行符：说明尚未写完，下次从当前位置继续读。
 		if len(line) == 0 || line[len(line)-1] != '\n' {
 			break
 		}

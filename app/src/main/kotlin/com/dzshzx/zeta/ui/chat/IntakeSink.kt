@@ -60,14 +60,11 @@ class IntakeSink(
     private val scope: CoroutineScope,
     private val draft: ComposerDraft,
     private val maxImages: Int,
-    /** 对话在哪台主机上（[Backends]）：文件复制到那台上。 */
     private val backend: String,
 ) {
-    /** 没有加进来的东西和原因，一条一句。 */
     var problems by mutableStateOf<List<String>>(emptyList())
         private set
 
-    /** [problems] 里有因为太大没收的：说明里要讲为什么、该怎么办。 */
     var rejectedLarge by mutableStateOf(false)
         private set
 
@@ -111,7 +108,6 @@ class IntakeSink(
         )
     }
 
-    /** 文字接在草稿后面；太长的存成文本文件当附件，免得把输入框撑爆。 */
     private fun addText(text: String) {
         if (text.length <= IntakeParser.MAX_INLINE_TEXT) {
             draft.input.setTextAndPlaceCursorAtEnd(
@@ -137,7 +133,6 @@ class IntakeSink(
         scope.launch { for (file in files.take(FileLimits.MAX_FILES)) addFile(file) }
     }
 
-    /** 收一个文件：检查大小后复制进主机（在这个协程里另起一个复制）；图片另在后台做一张缩小的内联图（[FileUpload.inline]）。 */
     private suspend fun CoroutineScope.addFile(file: PickedFile) {
         val (name, type) = withContext(Dispatchers.IO) { file.describe() }
         val size = withContext(Dispatchers.IO) { file.size() }
@@ -172,7 +167,6 @@ class IntakeSink(
         launch { copyUpload(composer, file, name, upload) }
     }
 
-    /** 把文件复制进 Linux，结果记在 [upload] 上；复制时才发现太大的，从输入栏拿掉并说明。 */
     private suspend fun copyUpload(
         composer: HubComposerOps,
         file: PickedFile,
@@ -186,7 +180,6 @@ class IntakeSink(
         when {
             copied.path != null -> {
                 upload.path = copied.path
-                // 复制的时候被移除了：主机上这份没人要了
                 if (upload.removed) discardUpload(composer, upload)
             }
             copied.tooLarge -> {
@@ -197,7 +190,6 @@ class IntakeSink(
         }
     }
 
-    /** 内存里的一段内容（太长的文字、放不下的截屏）当文件复制进 Linux。 */
     private fun addBytes(name: String, bytes: ByteArray) {
         val composer =
             bridge?.composer
@@ -226,7 +218,6 @@ class IntakeSink(
         }
     }
 
-    /** 用户从输入栏移除了一个待发的文件：拿掉，这份草稿自己传到主机上的那份在后台删掉。 */
     fun remove(upload: FileUpload) {
         draft.uploads.remove(upload)
         upload.removed = true
@@ -250,7 +241,6 @@ class IntakeSink(
 @Composable
 fun IntakeProblemsDialog(sink: IntakeSink) {
     val problems = sink.problems
-    // 关闭的动画里内容已经清空：留着上一次的说明
     val message =
         rememberRetained(
             problems

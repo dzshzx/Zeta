@@ -18,7 +18,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** 端到端验证「从 Debian SSH 配置建立直连」：Include 子文件、ProxyJump 拦截、known_hosts 散列匹配与指纹不匹配阻断、成功后才保存私钥。 */
 class DebianDirectMigrationTest {
     @get:Rule val debianHomeRule = TestDir("zeta-debian-home")
     @get:Rule val remoteHomeRule = TestDir("zeta-remote-home")
@@ -108,12 +107,10 @@ class DebianDirectMigrationTest {
                         .trimIndent() + "\n",
                 )
 
-            // 1. 配了 ProxyJump 必须明说转不了，密钥库保持为空
             val proxy = DebianDirectMigration.probeWithShell(localShell, hubClient, "jump-host")
             assertTrue(proxy.toString(), proxy is DebianDirectMigration.Outcome.UnsupportedProxy)
             assertTrue(keyStore.list().isEmpty())
 
-            // 2. known_hosts 无记录时停下确认，绝不自动信任，也不存密钥
             val unknown = DebianDirectMigration.probeWithShell(localShell, hubClient, "direct-box")
             assertTrue(unknown.toString(), unknown is DebianDirectMigration.Outcome.ConfirmTrust)
             unknown as DebianDirectMigration.Outcome.ConfirmTrust
@@ -122,7 +119,6 @@ class DebianDirectMigrationTest {
             assertTrue(keyStore.list().isEmpty())
             val actualHostKey = unknown.seenHostKey
 
-            // 3. known_hosts 指纹对不上时停下确认（mismatch=true），不存密钥
             val wrongPub = SshKey.generate().authorizedKey
             khFile.writeText("[127.0.0.1]:$port $wrongPub\n")
             val mismatch = DebianDirectMigration.probeWithShell(localShell, hubClient, "direct-box")
@@ -130,7 +126,6 @@ class DebianDirectMigrationTest {
             assertTrue((mismatch as DebianDirectMigration.Outcome.ConfirmTrust).mismatch)
             assertTrue(keyStore.list().isEmpty())
 
-            // 4. 写入正确的主机公钥并经 ssh-keygen -H 散列化（HashKnownHosts yes），应自动通过校验并仅在成功后保存私钥
             khFile.writeText("[127.0.0.1]:$port ssh-ed25519 $actualHostKey\n")
             assertEquals(
                 0,

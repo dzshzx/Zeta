@@ -44,7 +44,6 @@ func (m Msg) InOr(lang, text string) string {
 	return m.In(lang)
 }
 
-// known：这句话和嵌在参数里的话，种类码都在文字表里。
 func (m Msg) known() bool {
 	if _, _, ok := Catalog.Message("", m.Key); !ok {
 		return false
@@ -70,7 +69,6 @@ func (m Msg) known() bool {
 	return true
 }
 
-// decoded 是客户端从 JSON 解回来的一句话（带 code 的 map）；不是时 ok 为假。
 func decoded(v map[string]any) (Msg, bool) {
 	code, ok := v["code"].(string)
 	if !ok {
@@ -80,7 +78,6 @@ func decoded(v map[string]any) (Msg, bool) {
 	return Msg{Key: code, Args: args}, true
 }
 
-// argsIn 是出字用的参数：嵌着的话按 lang 说出来。没有嵌着的话时就是 Args。
 func (m Msg) argsIn(lang string) map[string]any {
 	var out map[string]any
 	for k, v := range m.Args {
@@ -110,7 +107,6 @@ func (m Msg) argsIn(lang string) map[string]any {
 	return out
 }
 
-// joinIn 把几句话按 lang 说出来，用这种语言的顿号（listSeparator）连起来。
 func joinIn(lang string, msgs []Msg) string {
 	parts := make([]string, len(msgs))
 	for i, m := range msgs {

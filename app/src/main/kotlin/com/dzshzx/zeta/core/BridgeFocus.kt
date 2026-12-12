@@ -27,13 +27,10 @@ internal class BridgeFocus(
     phone: PhoneTools,
     private val main: Handler = Handler(Looper.getMainLooper()),
 ) : PhoneFocus(phone) {
-    /** 正在处理的工具调用数。 */
     private var calls by mutableIntStateOf(0)
 
-    /** 最后一个调用结束后还在停留。 */
     private var lingering by mutableStateOf(false)
 
-    /** 记 [usedAt] 用的墙上时钟（和对话的手机工具记的时刻同一个钟）。 */
     internal var clock: () -> Long = System::currentTimeMillis
 
     /** 最近一个调用开始的时间（墙上时钟），和对话一起在用手机时据此挑最近的那个。 */

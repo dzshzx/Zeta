@@ -32,7 +32,6 @@ type Found struct {
 	MatchedKey string
 }
 
-// versions 是各工具探测到的版本，键是工具名。
 func (f Found) versions() map[string]string {
 	return map[string]string{
 		sessionproto.HarnessClaude: f.Claude,
@@ -117,7 +116,6 @@ func ProbeDebian(local hostlink.Transport, target, tz string) (Found, error) {
 	return parseProbe(r, openSSHProblem)
 }
 
-// parseProbe 看 ProbeScript 跑出来的结果。没连上时原因是 why(标准错误)，它给空时说「无法连接」。
 func parseProbe(r sshlink.Result, why func(stderr string) string) (Found, error) {
 	values := map[string]string{}
 	for _, line := range strings.Split(r.Stdout, "\n") {
@@ -151,7 +149,6 @@ func parseProbe(r sshlink.Result, why func(stderr string) string) (Found, error)
 	return f, nil
 }
 
-// cleanCLIVersion 清理 --version 输出的首行，去掉括号后缀与前导命令名。
 func cleanCLIVersion(raw string, names ...string) string {
 	v, _, _ := strings.Cut(strings.TrimSpace(raw), " (")
 	lower := strings.ToLower(v)
@@ -167,8 +164,6 @@ func cleanCLIVersion(raw string, names ...string) string {
 	return v
 }
 
-// openSSHProblem 把手机 Debian 里 OpenSSH 连不上时在标准错误里说的原因翻成一句按界面语言说的话（同 Kotlin 版的
-// RemoteHosts.sshProblem）；认不出的原样给最后一行，最多 maxRawProblem 个字。直连走的是 Go 的 SSH，报错的说法不同，不用这个。
 func openSSHProblem(stderr string) string {
 	text := strings.TrimSpace(stderr)
 	has := func(subs ...string) bool {
@@ -202,10 +197,8 @@ func openSSHProblem(stderr string) string {
 	return string(line)
 }
 
-// maxRawProblem 是 OpenSSH 的原话认不出、原样给出时最多留几个字。
 const maxRawProblem = 200
 
-// lastLine 是 text 去掉首尾空白后的最后一行。
 func lastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])

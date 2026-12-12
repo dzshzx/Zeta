@@ -79,7 +79,6 @@ func TestAccountsLogin(t *testing.T) {
 	if !e.ClaudeLogin.Active() || (acctrpc.Handler{Resolver: harness.AccountsResolver(e)}).Idle() {
 		t.Fatal("等授权码时核心不算闲着")
 	}
-	// 在用的号已经存档并退出登录
 	if list := mustAccounts(t, e, "accounts.list", ``); list["current"] != nil {
 		t.Fatalf("开始登录后还登录着：%v", list)
 	}
@@ -89,7 +88,6 @@ func TestAccountsLogin(t *testing.T) {
 	if loginCode(t, err) != acctrpc.CodeLoginIncomplete {
 		t.Fatalf("没有 # 的码：%v", err)
 	}
-	// 交成功
 	got := mustAccounts(t, e, "accounts.login_code", `{"code":" good#code \n"}`)
 	if got["name"] != "claude-b" {
 		t.Fatalf("登录成功：%v", got)
@@ -120,7 +118,6 @@ func TestAccountsLoginRejected(t *testing.T) {
 		t.Fatal("登录命令退出后还挂着")
 	}
 
-	// 取消：登录命令结束，再交码时说登录已经结束
 	mustAccounts(t, e, "accounts.login_start", ``)
 	mustAccounts(t, e, "accounts.login_cancel", ``)
 	if e.ClaudeLogin.Active() {
@@ -131,7 +128,6 @@ func TestAccountsLoginRejected(t *testing.T) {
 	}
 }
 
-// accounts.logout 在登录 shell 里跑 claude auth logout；它失败时出错带着它说的话。
 func TestAccountsLogout(t *testing.T) {
 	e := accountsHome(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
@@ -231,8 +227,6 @@ exit 0
 	}
 }
 
-// 登录收尾记下新号时：核心经 harness.WatchLogins 记一条 login 切换日志（before 是开始登录前在用的号）、
-// 通知额度推送，推送里的 login 报的是 accounts.login_start 结果里那次登录的 id。
 func TestAccountsLoginSavedNotifiesAndLogs(t *testing.T) {
 	e := accountsHome(t)
 	fakeLoginClaude(t, e)

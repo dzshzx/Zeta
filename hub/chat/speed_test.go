@@ -15,7 +15,6 @@ func speedLabels(choices []MenuChoice) []string {
 	return out
 }
 
-// 能选哪几档照当前模型在清单里的声明；选的那档模型不支持时按标准显示。
 func TestBuildSpeedSpec(t *testing.T) {
 	models := []ModelOption{
 		{Value: "default", ResolvedModel: "gpt-6.2-sol", SpeedTiers: []string{"priority", "ultrafast"}},
@@ -46,7 +45,6 @@ func TestBuildSpeedSpec(t *testing.T) {
 	if spec := BuildSpeedSpec(State{Harness: sessionproto.HarnessClaude, ReportedModel: "gpt-6.2-sol", Models: models}, true, ""); len(spec.Choices) != 0 {
 		t.Errorf("没报速度档的对话不给选：%+v", spec)
 	}
-	// 空白对话自己还没有清单：照后备模型在后备清单里的声明
 	priority := sessionproto.SpeedFast
 	blank := BuildSpeedSpec(State{Harness: sessionproto.HarnessCodex, Speed: &priority}, true, "gpt-6.3-astra", models)
 	if blank.Active != "priority" || len(blank.Choices) != 2 {
@@ -54,7 +52,6 @@ func TestBuildSpeedSpec(t *testing.T) {
 	}
 }
 
-// 设置页的选项是各模型能用的合在一起；都只有标准时没有这一行。
 func TestDefaultSpeedChoices(t *testing.T) {
 	got := DefaultSpeedChoices([]ModelChoice{{SpeedTiers: []string{"priority"}}, {}, {SpeedTiers: []string{"priority", "ultrafast"}}})
 	if want := []string{"default=标准", "priority=Fast", "ultrafast=Ultrafast"}; !slices.Equal(speedLabels(got), want) {

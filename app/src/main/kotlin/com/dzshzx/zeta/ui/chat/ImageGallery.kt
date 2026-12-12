@@ -44,16 +44,10 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 图片组里一页最高多高：更高的图等比缩进去。 */
 private val GalleryMaxHeight = 360.dp
 
-/** 还不知道比例的一页（在取、取不到、等点了才加载的网络图）多高。 */
 private val GalleryPlaceholderHeight = 120.dp
 
-/**
- * 回答里连着的几张图（核心 `answer_images` 分的组）：和思考与工具调用的一组是同一张卡片（[WorkCard]），标题行写「N 张图片」，点了收起或展开，
- * 默认展开。展开是横向翻页，一次一张，角上标第几张；点图全屏看，在那里也能左右翻到组里别的图。
- */
 @Composable
 fun ImageGallery(refs: List<ImageRef>, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable { mutableStateOf(true) }
@@ -69,12 +63,10 @@ fun ImageGallery(refs: List<ImageRef>, modifier: Modifier = Modifier) {
     }
 }
 
-/** 图片组展开后的横向翻页：高度跟着当前这张的比例（最高 [GalleryMaxHeight]），翻页途中在两张之间过渡。 */
 @Composable
 private fun GalleryPager(refs: List<ImageRef>, modifier: Modifier) {
     val latest by rememberUpdatedState(refs)
     val pager = rememberPagerState { latest.size }
-    // 各张图的宽高比，取到了才有
     val ratios = remember { mutableStateMapOf<String, Float>() }
     var viewing by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
@@ -101,13 +93,11 @@ private fun GalleryPager(refs: List<ImageRef>, modifier: Modifier) {
     viewing?.let { start ->
         ImageViewer(refs, start) { last ->
             viewing = null
-            // 在全屏里翻到哪张，回来就停在哪张
             scope.launch { pager.scrollToPage(last) }
         }
     }
 }
 
-/** 按当前页和翻页的进度定高度：宽度铺满，高度是这一页按比例的高（最高 [GalleryMaxHeight]），翻到一半时取两页之间。 */
 private fun Modifier.galleryHeight(pager: PagerState, ratioOf: (Int) -> Float?): Modifier =
     layout { measurable, constraints ->
         val width = constraints.maxWidth
@@ -128,10 +118,6 @@ private fun Modifier.galleryHeight(pager: PagerState, ratioOf: (Int) -> Float?):
         layout(width, height) { placeable.place(0, 0) }
     }
 
-/**
- * 图片组的一页：图按比例放进这一页、居中，点了全屏看；网络图没开自动加载时是「加载图片」，取不到时是一行说明。 页码 [counter] 压在图的右下角，跟着图走
- * （竖图比翻页区窄，标在翻页区角上会落到图外）；还没有图时标在这一页的右下角。
- */
 @Composable
 private fun GalleryPage(
     ref: ImageRef,
@@ -180,7 +166,6 @@ private fun BoxScope.LoadedPage(
     }
 }
 
-/** 「2 / 6」这样的页码：压在图上的半透明黑底小胶囊。 */
 @Composable
 private fun PageCounter(text: String, modifier: Modifier) {
     Text(

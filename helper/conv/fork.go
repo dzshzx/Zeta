@@ -20,7 +20,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// forkState 是一个还没发过消息的分支要做的剪切或定点分叉信息。
 type forkState struct {
 	cut       string   // 发第一条消息前要剪掉的下一轮的用户消息；空是整个复制
 	messageID string   // 按点分叉时截断到的消息标识（如 Antigravity 的 "step-<N>"），空串表示整会话分叉
@@ -35,19 +34,16 @@ func (c *Conversation) forkMessageID() string {
 	return c.fork.messageID
 }
 
-// forkPending：这是个还没发过消息的分支，当前进程里还是原会话的全部内容。
 func (c *Conversation) forkPending() bool {
 	return c.fork != nil && c.session == "" && (c.proc == nil || c.fork.cutIn != c.proc)
 }
 
-// forkCutDone：在进程 p 里剪过了（改写、删除一轮的那一刀也算：它剪得比分支要剪的更靠前）。
 func (c *Conversation) forkCutDone(p *process) {
 	if c.fork != nil {
 		c.fork.cutIn = p
 	}
 }
 
-// deliver 把消息交给进程。分支的第一条消息要先在新进程里剪掉原会话的后几轮，剪成了再交；没剪成时消息放回输入框。
 func (c *Conversation) deliver(p *process, m *outgoing) {
 	if !c.forkPending() || c.fork.cut == "" {
 		if c.forkPending() && c.fork.cut == "" {
@@ -89,7 +85,7 @@ type forkPlan struct {
 	earlierAnchor string
 	earlierFile   string
 	todoSeed      []*transcript.Step
-	hookSeen      map[string]bool // 原会话里已有的 hook 附加上下文：复制出的会话带着它们
+	hookSeen      map[string]bool
 
 	shownModel    string
 	effort        string
@@ -101,7 +97,7 @@ type forkPlan struct {
 	extraDirs     []string
 	sandbox       bool
 	allowUser     bool
-	options       Options // 发起分支的客户端给原对话的设置
+	options       Options
 }
 
 var (
@@ -109,7 +105,6 @@ var (
 	errForkHere      = locales.Err("errForkHere")
 )
 
-// forkPlan 从条目 last 所在那一轮的末尾分支：那一轮之后的内容丢掉。
 func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	caps := c.def().Caps()
 	switch {
@@ -150,7 +145,6 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	}, nil
 }
 
-// startFork 把 plan 摆进刚建的对话：先显示到那一轮为止的内容和一句说明，起进程时从原会话复制。
 func (c *Conversation) startFork(plan *forkPlan) {
 	if plan.fullUsage != nil {
 		c.usage = plan.fullUsage
@@ -206,7 +200,6 @@ func branchEnd(items []*transcript.Item, last string, canRewind, canForkAtTurn b
 	return end, cut, forkMessageID, true
 }
 
-// copyItems 深拷贝条目：分支和原对话各在自己的 goroutine 里改自己的那份。
 func copyItems(items []*transcript.Item) []*transcript.Item {
 	b, err := json.Marshal(items)
 	if err != nil {
@@ -222,7 +215,6 @@ func copyItems(items []*transcript.Item) []*transcript.Item {
 	return out
 }
 
-// branchPrefix 认标题前的分支标记：两种语言的都认（forkTitle、forkTitleNumbered），从别的语言的分支再分支也不叠前缀。
 var branchPrefix = regexp.MustCompile(`^(?:分支|Branch)(?: \d+)? · `)
 
 // branchTitle 是分支的标题：原标题前加「分支 · 」，和 taken 里的重名时编号成「分支 2 · 」；从分支再分支不叠前缀

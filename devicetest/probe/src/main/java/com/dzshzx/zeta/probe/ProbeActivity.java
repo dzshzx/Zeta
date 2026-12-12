@@ -11,10 +11,6 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
 
-/**
- * 整屏一个字：数单击、双击和拖动（长按拿起再挪、松手）。字随时更新，Zeta 的控件列表里看得到；启动时在 files/ 里留一个文件，
- * 清除数据后它就没了。
- */
 public class ProbeActivity extends Activity {
     private int taps, doubles, drags, dy;
     private boolean dragging;

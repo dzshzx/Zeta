@@ -41,7 +41,6 @@ object ZetaIcons {
         }
     }
 
-    /** 品牌标 ζ：和启动图标、通知小图标（app 的 res/drawable/ic_stat_zeta.xml）同一笔，线比别的图标粗。 */
     val Brand: ImageVector by lazy {
         icon {
             addPath(
@@ -57,35 +56,30 @@ object ZetaIcons {
         }
     }
 
-    /** 向上的箭头：发送、上移。 */
     val ArrowUp: ImageVector by lazy {
         icon {
             line("M12 21.15V2.85M5 9.85l7-7 7 7")
         }
     }
 
-    /** 向下的箭头：下移、回到底部。 */
     val ArrowDown: ImageVector by lazy {
         icon {
             line("M12 2.85v18.3M5 14.15l7 7 7-7")
         }
     }
 
-    /** 向下的折角：展开、下一个。 */
     val ChevronDown: ImageVector by lazy {
         icon {
             line("M3.5 7.75 12 16.25 20.5 7.75")
         }
     }
 
-    /** 向上的折角：收起、上一个。 */
     val ChevronUp: ImageVector by lazy {
         icon {
             line("M3.5 16.25 12 7.75 20.5 16.25")
         }
     }
 
-    /** 实心圆角方块：停止。 */
     val Stop: ImageVector by lazy {
         icon {
             solid(
@@ -94,7 +88,6 @@ object ZetaIcons {
         }
     }
 
-    /** 回形针：附加文件。 */
     val Paperclip: ImageVector by lazy {
         icon {
             line(
@@ -103,7 +96,6 @@ object ZetaIcons {
         }
     }
 
-    /** 相机：拍照。 */
     val Camera: ImageVector by lazy {
         icon {
             line(
@@ -112,7 +104,6 @@ object ZetaIcons {
         }
     }
 
-    /** 归档。 */
     val Archive: ImageVector by lazy {
         icon {
             line(
@@ -121,7 +112,6 @@ object ZetaIcons {
         }
     }
 
-    /** 取消归档。 */
     val Unarchive: ImageVector by lazy {
         icon {
             line(
@@ -130,7 +120,6 @@ object ZetaIcons {
         }
     }
 
-    /** 星光：技能。 */
     val Sparkle: ImageVector by lazy {
         icon {
             line(
@@ -142,14 +131,12 @@ object ZetaIcons {
         }
     }
 
-    /** 闪电：立即插话。 */
     val Bolt: ImageVector by lazy {
         icon {
             line("M13.6 2.85 5.2 13.4h6.4l-1.2 7.75 8.4-10.55h-6.4l1.2-7.75Z")
         }
     }
 
-    /** 划掉的图片：图片无法显示。 */
     val ImageOff: ImageVector by lazy {
         icon {
             line(
@@ -158,10 +145,8 @@ object ZetaIcons {
         }
     }
 
-    /** 扳手：没有专门图标的工具。 */
     val Wrench: ImageVector by lazy {
         icon {
-            // 先竖着画（头朝上、开口朝上），再转 45° 让头朝右上
             group(rotate = 45f, pivotX = 12f, pivotY = 12f) {
                 line(
                     "M9.9 12.69V19.9A2.1 2.1 0 0 0 14.1 19.9V12.69A5.6 5.6 0 0 0 13.7 2.16V5.7A1.7 1.7 0 0 1 10.3 5.7V2.16A5.6 5.6 0 0 0 9.9 12.69Z",
@@ -170,7 +155,6 @@ object ZetaIcons {
         }
     }
 
-    /** 分支：从这里分到新对话。 */
     val Branch: ImageVector by lazy {
         icon {
             line("M6.6 8.2v7.6M17.4 9.5c0 4.1-3.3 5.9-8.3 7.6")
@@ -180,7 +164,6 @@ object ZetaIcons {
         }
     }
 
-    /** 拼图：MCP 工具。 */
     val Puzzle: ImageVector by lazy {
         icon {
             line(
@@ -189,7 +172,6 @@ object ZetaIcons {
         }
     }
 
-    /** 打开的文件夹：上级目录、看项目。 */
     val FolderOpen: ImageVector by lazy {
         icon {
             line(
@@ -198,7 +180,6 @@ object ZetaIcons {
         }
     }
 
-    /** 带星的文件夹：工作目录。 */
     val FolderStar: ImageVector by lazy {
         icon {
             line(
@@ -210,7 +191,6 @@ object ZetaIcons {
         }
     }
 
-    /** 带向上箭头的文件夹：远程目录选择器的上级目录。 */
     val FolderUp: ImageVector by lazy {
         icon {
             line(
@@ -220,7 +200,6 @@ object ZetaIcons {
         }
     }
 
-    /** 地球：网页。 */
     val Globe: ImageVector by lazy {
         icon {
             line(
@@ -229,7 +208,6 @@ object ZetaIcons {
         }
     }
 
-    /** 灯泡：思考、提示。 */
     val Lightbulb: ImageVector by lazy {
         icon {
             line(
@@ -238,7 +216,6 @@ object ZetaIcons {
         }
     }
 
-    /** 断开的链接：失效的符号链接。 */
     val LinkOff: ImageVector by lazy {
         icon {
             line(
@@ -247,7 +224,6 @@ object ZetaIcons {
         }
     }
 
-    /** 在文字里查找：Grep、Glob。 */
     val SearchText: ImageVector by lazy {
         icon {
             line(
@@ -256,7 +232,6 @@ object ZetaIcons {
         }
     }
 
-    /** 带加号的气泡：新对话。 */
     val NewChat: ImageVector by lazy {
         icon {
             line(
@@ -265,7 +240,6 @@ object ZetaIcons {
         }
     }
 
-    /** 门框加向外的箭头：结束对话（终端里的 /exit）。 */
     val Exit: ImageVector by lazy {
         icon {
             line(
@@ -274,25 +248,18 @@ object ZetaIcons {
         }
     }
 
-    /** 加号：添加。Miuix 的加号线细，放在输入栏底栏上和别的图标粗细不一，底栏用这个。 */
     val Plus: ImageVector by lazy { icon { line("M12 4.5v15M4.5 12h15") } }
 
-    /** 盾牌里一个 A：权限模式「自动判断」。 */
     val ShieldA: ImageVector by lazy { shield("M9 15.55 12 7.95 15 15.55M10.2 13.05h3.6") }
 
-    /** 盾牌里一个 P：权限模式「计划模式」。 */
     val ShieldP: ImageVector by lazy { shield("M9.3 15.55V7.95h3.4a2.2 2.2 0 0 1 0 4.4H9.3") }
 
-    /** 盾牌里一个 M：权限模式「逐项确认」。 */
     val ShieldM: ImageVector by lazy { shield("M8.6 15.55V7.95l3.4 4.55 3.4-4.55V15.55") }
 
-    /** 盾牌里一个 E：权限模式「自动接受编辑」。 */
     val ShieldE: ImageVector by lazy { shield("M15 7.95H9.3V15.55H15M9.3 11.75h5.1") }
 
-    /** 盾牌里一个感叹号：权限模式「完全放行」。 */
     val ShieldAlert: ImageVector by lazy { shield("M12 7.95v5M12 15.55v0.01") }
 
-    /** 盾牌里一个对勾：权限健康。 */
     val ShieldCheck: ImageVector by lazy { shield("M8.7 12.45l2.3 2.3 4.3-4.5") }
 
     private fun shield(mark: String): ImageVector = icon {
@@ -302,7 +269,6 @@ object ZetaIcons {
         line(mark)
     }
 
-    /** 手机：手机工具。 */
     val Phone: ImageVector by lazy {
         icon {
             line(
@@ -311,7 +277,6 @@ object ZetaIcons {
         }
     }
 
-    /** 存储：存储空间与根目录。 */
     val Storage: ImageVector by lazy {
         icon {
             line(
@@ -322,7 +287,6 @@ object ZetaIcons {
         }
     }
 
-    /** 上下滑动。 */
     val Swipe: ImageVector by lazy {
         icon {
             line(
@@ -331,7 +295,6 @@ object ZetaIcons {
         }
     }
 
-    /** 点按。 */
     val Tap: ImageVector by lazy {
         icon {
             solid("M12 14.6m-2.6 0a2.6 2.6 0 1 0 5.2 0 2.6 2.6 0 1 0-5.2 0Z")
@@ -340,7 +303,6 @@ object ZetaIcons {
         }
     }
 
-    /** 终端：执行命令。 */
     val Terminal: ImageVector by lazy {
         icon {
             line(
@@ -349,7 +311,6 @@ object ZetaIcons {
         }
     }
 
-    /** 服务器：远程主机。 */
     val Server: ImageVector by lazy {
         icon {
             line(
@@ -362,7 +323,6 @@ object ZetaIcons {
         }
     }
 
-    /** 三角警告。 */
     val Warning: ImageVector by lazy {
         icon {
             line(
@@ -372,7 +332,6 @@ object ZetaIcons {
         }
     }
 
-    /** 线条的房子：主目录（Miuix 的 Home 是实心的，和一排线条图标放不到一起）。 */
     val Home: ImageVector by lazy {
         icon {
             line(
@@ -381,14 +340,12 @@ object ZetaIcons {
         }
     }
 
-    /** 钟面：定时任务。 */
     val Clock: ImageVector by lazy {
         icon {
             line("M12 2.85a9.15 9.15 0 1 0 0 18.3 9.15 9.15 0 1 0 0-18.3ZM12 7v5l3.3 2.2")
         }
     }
 
-    /** 铃铛：通知。 */
     val Bell: ImageVector by lazy {
         icon {
             line(
@@ -397,7 +354,6 @@ object ZetaIcons {
         }
     }
 
-    /** 太阳：屏幕常亮、亮度。 */
     val Sun: ImageVector by lazy {
         icon {
             line(
@@ -407,14 +363,12 @@ object ZetaIcons {
         }
     }
 
-    /** 心电线：诊断。 */
     val Pulse: ImageVector by lazy {
         icon {
             line("M2.85 12.6h3.6l2.4-6.6 4.4 12.4 2.6-5.8h5.3")
         }
     }
 
-    /** 工作流：一处分出三路。 */
     val Workflow: ImageVector by lazy {
         icon {
             line(
@@ -425,10 +379,6 @@ object ZetaIcons {
         }
     }
 
-    // 协同队伍和成员身份的图标：路径取自 Lucide（许可见 core/about/ThirdParty.kt），线宽照这里的规格；桌面版是
-    // windows/internal/ui/widget/icons/lucide-*.svg。
-
-    /** 协同队伍（Lucide users-round）。 */
     val SwarmTeam: ImageVector by lazy {
         icon {
             line(
@@ -437,7 +387,6 @@ object ZetaIcons {
         }
     }
 
-    /** 身份：协调（Lucide network）。 */
     val SwarmCoordinator: ImageVector by lazy {
         icon {
             line(
@@ -449,7 +398,6 @@ object ZetaIcons {
         }
     }
 
-    /** 身份：实现（Lucide square-pen）。 */
     val SwarmBuild: ImageVector by lazy {
         icon {
             line(
@@ -459,7 +407,6 @@ object ZetaIcons {
         }
     }
 
-    /** 身份：调研（Lucide telescope）。 */
     val SwarmResearch: ImageVector by lazy {
         icon {
             line(
@@ -472,7 +419,6 @@ object ZetaIcons {
         }
     }
 
-    /** 身份：审查（Lucide clipboard-check）。 */
     val SwarmReview: ImageVector by lazy {
         icon {
             line(
@@ -482,7 +428,6 @@ object ZetaIcons {
         }
     }
 
-    /** 身份：运维（Lucide server）。 */
     val SwarmOps: ImageVector by lazy {
         icon {
             line(
@@ -492,7 +437,6 @@ object ZetaIcons {
         }
     }
 
-    /** 身份：没有归进别的一类的普通成员（Lucide circle-user-round）。 */
     val SwarmMember: ImageVector by lazy {
         icon {
             line(
@@ -502,7 +446,6 @@ object ZetaIcons {
         }
     }
 
-    /** 没勾的复选框。 */
     val CheckboxBlank: ImageVector by lazy {
         icon {
             line(
@@ -511,7 +454,6 @@ object ZetaIcons {
         }
     }
 
-    /** Claude Code 工具标识。 */
     val HarnessClaude: ImageVector by lazy {
         icon {
             solid(
@@ -530,7 +472,6 @@ object ZetaIcons {
         }
     }
 
-    /** Antigravity 工具标识。 */
     val HarnessAgy: ImageVector by lazy {
         icon {
             solid(
@@ -543,7 +484,6 @@ object ZetaIcons {
         }
     }
 
-    /** Codex 工具标识。 */
     val HarnessCodex: ImageVector by lazy {
         icon {
             line(
@@ -568,7 +508,6 @@ object ZetaIcons {
             else -> HarnessClaude
         }
 
-    /** 自动折行：文本自动折行与取消折行切换。 */
     val WrapText: ImageVector by lazy {
         icon {
             line("M3.5 6h17")
@@ -578,10 +517,8 @@ object ZetaIcons {
         }
     }
 
-    /** 思考强度菜单里的 Ultracode 开着：实心闪电。 */
     val UltracodeOn: ImageVector by lazy {
         icon {
-            // 和 [Bolt] 同一道闪电（顶尖、左折角外、左折角内、下尖、右折角外、右折角内），填实后描一圈同色的边让尖角圆一点
             addPath(
                 addPathNodes("M13.6 2.85 5.2 13.4h6.4l-1.2 7.75 8.4-10.55h-6.4l1.2-7.75Z"),
                 fill = SolidColor(Color.Black),
@@ -610,7 +547,6 @@ object ZetaIcons {
         }
     }
 
-    /** 速度档菜单里的 Ultrafast：左边一道完整的 [UltracodeOn]，右上方叠着同一道露出来的半道，两道之间留一条等宽的缝。 */
     val BoltDouble: ImageVector by lazy {
         icon {
             addPath(
@@ -626,7 +562,6 @@ object ZetaIcons {
         }
     }
 
-    /** 代码与配置文件（`</>`）：按 Miuix 线条符号的视觉比例收紧边界。 */
     val Code: ImageVector by lazy {
         icon {
             line("M8.6 8.2 4.6 12l4 3.8")
@@ -635,7 +570,6 @@ object ZetaIcons {
         }
     }
 
-    /** 表格文件（xlsx / csv）：外框尺寸与圆角贴合 Miuix 的 Image / Video / Ppt。 */
     val Sheet: ImageVector by lazy {
         icon {
             line("M7 5.4h10a3 3 0 0 1 3 3v7.2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.4a3 3 0 0 1 3-3Z")
@@ -685,9 +619,6 @@ object ZetaIcons {
         solid("M$cx ${cy}m-1.7 0a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0Z")
     }
 
-    // ── 输入栏底栏模型按钮的图标（按中枢的模型图标键选，见 ModelIconKey）。路径取自 2026-12 的模型图标定稿。
-
-    /** Codex 群星（gpt-*-astra）：主星、次星、小菱星和两点星光。 */
     val ModelCodexAstra: ImageVector by lazy {
         icon {
             line(
@@ -706,7 +637,6 @@ object ZetaIcons {
         }
     }
 
-    /** Codex 烈日（gpt-*-sol）：日轮加长短交替八芒。 */
     val ModelCodexSol: ImageVector by lazy {
         icon {
             line("M7.8 12a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0 -8.4 0Z", width = 1.75f)
@@ -719,7 +649,6 @@ object ZetaIcons {
         }
     }
 
-    /** Codex 地球（gpt-*-terra）：球面加海陆轮廓。 */
     val ModelCodexTerra: ImageVector by lazy {
         icon {
             line("M3.2 12a8.8 8.8 0 1 0 17.6 0a8.8 8.8 0 1 0 -17.6 0Z")
@@ -735,7 +664,6 @@ object ZetaIcons {
         }
     }
 
-    /** Codex 新月（gpt-*-luna）：弯月加一颗伴星。 */
     val ModelCodexLuna: ImageVector by lazy {
         icon {
             line("M19.4 14.6A7.9 7.9 0 1 1 11.1 3.3A6.45 6.45 0 0 0 19.4 14.6Z")
@@ -755,7 +683,6 @@ object ZetaIcons {
         }
     }
 
-    /** Claude Fable：花体 F。 */
     val ModelClaudeFable: ImageVector by lazy {
         icon {
             solid(
@@ -773,7 +700,6 @@ object ZetaIcons {
         }
     }
 
-    /** Claude Opus：花体 O。 */
     val ModelClaudeOpus: ImageVector by lazy {
         icon {
             addPath(
@@ -792,7 +718,6 @@ object ZetaIcons {
         }
     }
 
-    /** Claude Sonnet：花体 S。 */
     val ModelClaudeSonnet: ImageVector by lazy {
         icon {
             solid(
@@ -806,7 +731,6 @@ object ZetaIcons {
         }
     }
 
-    /** Claude Haiku：花体 H。 */
     val ModelClaudeHaiku: ImageVector by lazy {
         icon {
             solid(
@@ -826,7 +750,6 @@ object ZetaIcons {
         }
     }
 
-    /** Claude Mythos：粗细笔画交替的斜体 M。 */
     val ModelClaudeMythos: ImageVector by lazy {
         icon {
             line("M3.6 18.45C3.3 19.15 3.9 19.65 4.6 19.35", width = 1.1f)
@@ -840,7 +763,6 @@ object ZetaIcons {
         }
     }
 
-    /** 模型选「默认」时：一粗两细的三笔星号。 */
     val ModelDefault: ImageVector by lazy {
         icon {
             line("M12 3.6V20.4", width = 2.1f)
@@ -849,7 +771,6 @@ object ZetaIcons {
         }
     }
 
-    /** 认不出的模型：带两侧系带的面具。 */
     val ModelGeneric: ImageVector by lazy {
         icon {
             line(
@@ -871,19 +792,12 @@ object ZetaIcons {
 
     private const val STROKE = 1.7f
 
-    /** 闪电的线宽：比默认细一点，压在表盘下面时不和刻度抢。 */
     private const val BOLT_STROKE = 1.5f
 
-    /**
-     * 表盘下面那道大闪电露出来的下半截（左上斜边、左折角、下尖、右斜边），斜率同 [UltracodeOn] 那道闪电；上端截在表盘下方开口的上沿（y 14.4）， 和指针的轴心隔开。桌面版
-     * widget.gaugeSVG 用同一组数（TestGaugeUltracodeBoltMatchesAndroid 核对）。
-     */
     private const val ULTRACODE_UNDER_GAUGE = "M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4"
 
-    /** 圆形图形（刻度表、输入栏的上下文圆环）连线宽的外径，在 24 的画布里：和盾牌这类图标看上去一样大。 */
     const val ROUND_OUTER = 19.5f
 
-    /** 描边：默认线宽 1.7，圆头圆角。 */
     private fun ImageVector.Builder.line(d: String, width: Float = STROKE) =
         line(addPathNodes(d), width = width)
 
@@ -902,7 +816,6 @@ object ZetaIcons {
         )
     }
 
-    /** 填充：实心的部分（停止键的方块、圆点）。 */
     private fun ImageVector.Builder.solid(d: String, alpha: Float = 1f) {
         addPath(addPathNodes(d), fill = SolidColor(Color.Black), fillAlpha = alpha)
     }

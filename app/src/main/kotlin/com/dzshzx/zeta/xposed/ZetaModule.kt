@@ -35,7 +35,6 @@ class ZetaModule : XposedModule() {
     }
 }
 
-/** 同时写 LSPosed 的模块日志和 logcat，标签按功能和包分开（见 AppVariant）。 */
 internal class ModuleLog(private val module: XposedModule, private val tag: String) {
     fun info(message: String) {
         runCatching { module.log(Log.INFO, tag, message) }
@@ -43,11 +42,9 @@ internal class ModuleLog(private val module: XposedModule, private val tag: Stri
     }
 }
 
-/** 日志里方法的写法：triggerFunction(String, String, Bundle, boolean, String)。 */
 internal fun Method.describe(): String =
     name + parameterTypes.joinToString(", ", "(", ")") { it.simpleName }
 
-/** [type] 里叫 [name] 的方法有哪些（签名对不上时写进日志，方便看 ROM 改成了什么）。 */
 internal fun available(type: Class<*>?, name: String): String =
     type
         ?.declaredMethods

@@ -163,7 +163,6 @@ func windowBackground(prefs *settings.Settings) string {
 	return widget.WindowBackground(nil)
 }
 
-// crashLimit 是 crash.log 长到多大就在启动时清空重来（崩溃很少，留着最近的几次就够）。
 const crashLimit = 1 << 20
 
 // keepCrashes 让程序崩溃（没接住的 panic、运行时的致命错误）时的调用栈追加到 dir 下的 crash.log：界面程序没有控制台，

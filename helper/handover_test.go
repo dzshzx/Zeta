@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 )
 
-// startCoreBuilt 拉起一个构建序号为 n 的核心子进程（测试程序扮的 zeta-helper core），返回它的进程号。
 func startCoreBuilt(t *testing.T, p core.Paths, n string) int {
 	t.Helper()
 	t.Setenv(testBuildEnv, n)
@@ -51,7 +50,6 @@ func useBuild(t *testing.T, n string) {
 	t.Cleanup(func() { build = saved })
 }
 
-// 新版本的 serve 连上旧核心：让它交班，拉起自己这个版本的；旧版本的 serve 再连上来照用新核心，不交班。
 func TestNewerServeTakesOverTheCore(t *testing.T) {
 	e, p := coreEnv(t, "zeta")
 	old := startCoreBuilt(t, p, "5")
@@ -66,7 +64,7 @@ func TestNewerServeTakesOverTheCore(t *testing.T) {
 	if fresh == 0 || fresh == old {
 		t.Fatalf("核心没换：旧 %d，现在 %d", old, fresh)
 	}
-	waitFor(t, func() bool { return syscall.Kill(old, 0) != nil }) // 旧核心退出了（关连接以后还要收尾一下）
+	waitFor(t, func() bool { return syscall.Kill(old, 0) != nil })
 
 	useBuild(t, "5")
 	older := startServe(t, e, testIdle)
@@ -79,7 +77,6 @@ func TestNewerServeTakesOverTheCore(t *testing.T) {
 	}
 }
 
-// core-takeover：在跑的核心（版本一样也算）交班，本进程拉起新的；没有核心在跑时直接拉起一个。
 func TestCoreTakeoverReplacesTheCore(t *testing.T) {
 	e, p := coreEnv(t, "zeta")
 	useBuild(t, "7")

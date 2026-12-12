@@ -21,15 +21,12 @@ const (
 	CLIActionTimeout = 6 * time.Minute
 )
 
-// 用到的键：各台设备设过的项存在 remoteClaude（「设备编号/项=值」的集合）；未设过时使用默认值：
-// autoCompact（默认 true）、autoCompactPercent（0，表示使用工具默认点）、autoTitle（默认 true）。
 const (
-	prefRemoteClaude   = "remoteClaude"
-	prefAutoCompact    = "autoCompact"
-	prefCompactPercent = "autoCompactPercent"
-	prefAutoTitle      = "autoTitle"
-	prefDefaultHarness = "defaultHarness"
-	// 压缩时机明确设成 Claude Code 自己的默认点时存的值
+	prefRemoteClaude    = "remoteClaude"
+	prefAutoCompact     = "autoCompact"
+	prefCompactPercent  = "autoCompactPercent"
+	prefAutoTitle       = "autoTitle"
+	prefDefaultHarness  = "defaultHarness"
 	compactDefaultPoint = "default"
 )
 
@@ -74,8 +71,6 @@ func (d Device) get(item string) (string, bool) {
 	return v, ok
 }
 
-// store 改这台设备的一项：所有设备的各项都存在同一个集合里，读改写在设置文件的锁里一次做完，
-// 不同线程同时改不同项时不会互相盖掉。
 func (d Device) store(item, value string) error {
 	return d.prefs.UpdateStrings(prefRemoteClaude, func(entries []string) []string {
 		m := parseRemote(entries)
@@ -107,7 +102,6 @@ func (d Device) HasAutoCompact() bool {
 	return ok && (v == "true" || v == "false")
 }
 
-// SetAutoCompact 打开或关掉自动压缩。
 func (d Device) SetAutoCompact(on bool) error {
 	return d.store(prefAutoCompact, strconv.FormatBool(on))
 }
@@ -165,7 +159,6 @@ func (d Device) SetCompactPercent(p int) error {
 // AutoTitle：新对话第一轮回答后由 Claude Code 用它的快速模型起个简短标题；改过名的不动。
 func (d Device) AutoTitle() bool { return d.boolean(prefAutoTitle, true) }
 
-// SetAutoTitle 打开或关掉自动标题。
 func (d Device) SetAutoTitle(on bool) error { return d.store(prefAutoTitle, strconv.FormatBool(on)) }
 
 // DefaultHarness 是这台设备上新对话默认用的 CLI 工具（"claude" 或 "agy"，没设过时是 "claude"）。

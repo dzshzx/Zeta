@@ -59,10 +59,8 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 入口上写的账号状态：登没登录、是哪个号、在用的中转（[relay]，这时没有账号登录）；还没查到是 null。 */
 private class EntryAccount(val loggedIn: Boolean, val email: String?, val relay: String? = null)
 
-/** 主机 [backend] 上登录着的账号：手机本机的先用环境检查时查到的，查不到的和远程主机的看那台的账号清单（没读过就读一次）。 */
 @Composable
 private fun entryAccount(
     backend: String,
@@ -88,7 +86,6 @@ private fun entryAccount(
     }
 }
 
-/** 入口的摘要：用不了的原因（[problem]）、查询中、未登录、中转名，或登录着的邮箱。 */
 private fun entrySummary(problem: String?, account: EntryAccount?): String =
     when {
         problem != null -> problem
@@ -98,7 +95,6 @@ private fun entrySummary(problem: String?, account: EntryAccount?): String =
         else -> account.email ?: Strings.settingsAccountsSignedIn()
     }
 
-/** 账号入口读得了那台的账号与额度：手机本机要 Debian 就绪、查到了 Linux 用户，远程设备要用得了。 */
 @Composable
 private fun entryReady(backend: String): Boolean {
     val settings = LocalSettings.current
@@ -107,10 +103,6 @@ private fun entryReady(backend: String): Boolean {
     else LocalDeviceSettings.current.usable(backend)
 }
 
-/**
- * 那台上 [harness] 最要紧的一个额度窗口，读得了时订阅着；定时重读由所在的设备页统一做（`KeepWatchedQuotasCurrent`，一次同步全部订阅）。只在登录着订阅账号时有：
- * 在用中转时没有订阅额度，也不显示上一个账号留下的数；没登录、还没读到、读不了时为 null。
- */
 @Composable
 private fun watchedHeadline(
     backend: String,
@@ -123,14 +115,12 @@ private fun watchedHeadline(
     return quota.view?.headline?.takeIf { ready && account?.loggedIn == true && quota.subscribed }
 }
 
-/** 设备页「编程工具」一行要写的额度：和账号入口右边的是同一个窗口（[AccountsEntry]），没有时为 null。 */
 @Composable
 internal fun entryQuotaHeadline(backend: String, harness: String): QuotaWindow? {
     val ready = entryReady(backend)
     return watchedHeadline(backend, harness, ready, entryAccount(backend, harness, ready))
 }
 
-/** 各台设备页上的入口：那台上当前的账号，和最要紧的一个额度窗口。 */
 @Composable
 internal fun AccountsEntry(
     backend: String,
@@ -143,7 +133,6 @@ internal fun AccountsEntry(
     val ready = entryReady(backend)
     val account = entryAccount(backend, harness, ready)
     val headline = watchedHeadline(backend, harness, ready, account)
-    // 摘要只放账号，最要紧的额度窗口用了多少放右侧（按紧张程度上色）；是哪个窗口点进去看，摘要才不折行
     ArrowPreference(
         title = Strings.settingsAccountsTitle(),
         summary =
@@ -172,16 +161,6 @@ internal fun AccountsEntry(
     )
 }
 
-/**
- * 主机 [backend] 的账号与额度：那台上当前账号的订阅额度（Claude Code 给的，和 /usage 同一份），以及核心内化管理的几个账号与中转
- * 切换、添加、移除。切换改的是那台上对应工具的登录状态：两个 Zeta 和终端里使用的是同一份存档。各台设备各管各的，
- * 可以登录不同的账号。都经那台的核心做（[AccountService]），手机本机和远程设备一样。
- *
- * Claude 账号存档与终端里的 `zeta-helper switch` 共用：存在那台的 `~/.local/state/claude-switch`（中转目标存在
- * `~/.config/claude-switch/targets/`）里，每个账号一份登录令牌。切换前关掉本包闲着的对话进程（内容不丢，下次发消息时接着用新账号）； 另一个 Zeta
- * 或终端里开着对应工具进程时核心不让换。添加账号：核心先把在用的号存档并退出，再在那台上起对应工具的登录（如 `claude auth login`），
- * 这边打开授权网址、贴回授权码；新号的名字自动起成 `claude-b`、`claude-c` 这样。移除只删那台设备上的存档和记录，服务器上的登录还在。
- */
 @Composable
 internal fun AccountsScreen(
     backend: String,
@@ -315,11 +294,9 @@ internal fun AccountsScreen(
         service.login.cancel()
         adding = false
     }
-    // 离开页面时，上一次没做成的原因不再挂着
     DisposableEffect(Unit) { onDispose { service.dismissProblem() } }
 }
 
-/** 切换、移除账号前的确认框。 */
 @Composable
 private fun AccountDialogs(
     command: String,
@@ -349,10 +326,6 @@ private fun AccountDialogs(
     )
 }
 
-/**
- * 订阅额度：各个时间窗的用量（刷新在顶栏）。在用中转（核心说的 [QuotaService.relay]）时没有订阅额度，只说这一句；在用账号登录已失效
- * （[QuotaService.loginEnded]）时也只说一句。
- */
 @Composable
 private fun QuotaGroup(quota: QuotaService) {
     KeepQuotaCurrent(quota)
@@ -363,9 +336,7 @@ private fun QuotaGroup(quota: QuotaService) {
         }
         return
     }
-    // 中枢说不显示额度（还不知道是不是订阅账号）时这一组不画
     val view = quota.view ?: return
-    // 没有时间窗可画时，说明（取不到的原因）当作组里唯一的一行
     if (view.unavailable || (view.windows.isEmpty() && view.extra == null)) {
         PreferenceGroup(title = Strings.settingsAccountsQuota()) {
             item(key = "note") { BasicComponent(title = view.footnote) }
@@ -383,7 +354,6 @@ private fun QuotaGroup(quota: QuotaService) {
     }
 }
 
-/** 账号：核心管理的几个账号，在用的标“当前”（登录已失效时换成“重新登录”，点了走添加账号的登录流程），别的点开可以切换或移除；最后是添加账号。 */
 @Composable
 private fun AccountsGroup(
     service: AccountService,
@@ -439,10 +409,6 @@ private fun AccountsGroup(
     }
 }
 
-/**
- * 账号一行的说明。名字使用核心存档名（claude、claude-b…）；在用的登录还没记过时没有名字，添加账号时会自动记下。
- * 登录失效只在在用的那行写进说明（右边是「重新登录」），别的账号写在右边（[AccountRow]）。
- */
 private fun accountSummary(account: ClaudeAccount, isCurrent: Boolean): String? =
     listOfNotNull(
             account.id.ifBlank { null },
@@ -454,7 +420,6 @@ private fun accountSummary(account: ClaudeAccount, isCurrent: Boolean): String? 
         .joinToString(" · ")
         .ifBlank { null }
 
-/** 一个账号：在用的只标“当前”，登录已失效时换成能点的“重新登录”（[onRelogin]）；别的点开是切换和移除的菜单，登录已失效的右边写「登录已失效」， 菜单最前面多一项「重新登录」。 */
 @Composable
 private fun AccountRow(
     account: ClaudeAccount,
@@ -506,7 +471,6 @@ private fun AccountRow(
     )
 }
 
-/** 中转：每行名字、地址（有默认模型时附上），在用的标“当前”；点行切换过去，右边的按钮进编辑页；最后是添加中转。 */
 @Composable
 private fun RelaysGroup(
     service: AccountService,
@@ -528,7 +492,6 @@ private fun RelaysGroup(
                             .filter { it.isNotBlank() }
                             .joinToString(" · "),
                     enabled = enabled,
-                    // 在用的不用再切
                     onClick = if (relay.current) null else ({ onSwitch(relay) }),
                     endActions = {
                         if (relay.current)
@@ -554,10 +517,6 @@ private fun RelaysGroup(
     }
 }
 
-/**
- * 设备用不了时入口上写的原因，和设备页上的说法一样：手机本机是 Linux 环境的状态（[linuxState]，如「无 root」；本机 [ready] 为 false 时 Debian
- * 没就绪或没有环境，不会是用户名），远程主机是 [hostProblem]（如「已断开」）。
- */
 internal fun unusableReason(
     deviceSettings: DeviceSettingsStore,
     backend: String,

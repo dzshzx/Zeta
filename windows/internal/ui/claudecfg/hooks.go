@@ -172,7 +172,6 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry, gl
 	}})
 }
 
-// hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, error)) {
 	p.hooks.working = true
 	inView, reportErr := p.hooks.load.replace(p)

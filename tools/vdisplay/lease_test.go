@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// lockEnv 是去掉占用者和排队号之后的环境，再加上 extra：测试自己可能就跑在设了这两个变量的会话里。
 func lockEnv(extra ...string) []string {
 	var env []string
 	for _, e := range os.Environ() {
@@ -22,7 +21,6 @@ func lockEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
-// writeExec 在 path 写一个可执行的 sh 脚本，内容是 body。
 func writeExec(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
@@ -40,7 +38,6 @@ func readScripts(t *testing.T, names ...string) {
 	}
 }
 
-// run 在环境 env 下跑 argv，返回退出码和合并的输出；命令没能跑起来时测试失败。
 func run(t *testing.T, env []string, argv ...string) (int, string) {
 	t.Helper()
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -56,8 +53,6 @@ func run(t *testing.T, env []string, argv ...string) (int, string) {
 	return 0, string(out)
 }
 
-// 谁能碰哪个包由 tools/phone-lock 定。正式版只给写明了 ZETA_PHONE_OWNER=main 的调用：没设占用者的不算主会话，
-// phone-run 里（有排队号）也不给。测试版没设占用者时照常算主会话，子代理只在 phone-run 里拿得到。
 func TestPhoneLockCheck(t *testing.T) {
 	const owner, ticket = "ZETA_PHONE_OWNER=", "ZETA_PHONE_TICKET=7"
 	cases := []struct {

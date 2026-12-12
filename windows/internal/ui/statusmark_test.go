@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// countVisualSteps 按 step 推进 total，统计真实渲染画面发生变化的帧数。
 func countVisualSteps(tt *ui.Tester, total, step time.Duration) int {
 	prev := append([]byte(nil), tt.Image().Pix...)
 	changes := 0
@@ -26,7 +25,6 @@ func countVisualSteps(tt *ui.Tester, total, step time.Duration) int {
 	return changes
 }
 
-// 回答中的记号复用 widget.SpinnerColored，一秒只按 StepTick（10 FPS）重画约 10 次，不按刷新率空转。
 func TestAnsweringMarkRepaintsInSteps(t *testing.T) {
 	widget.SetAnimationsPaused(false)
 	widget.SetAnimationsSlow(false)
@@ -45,7 +43,6 @@ func TestAnsweringMarkRepaintsInSteps(t *testing.T) {
 	}
 }
 
-// 侧栏状态记号与转圈指示器共享同一个 100ms 墙上时钟节拍，合在一帧里重画、不重建视图树，且窗口不可见时完全停绘。
 func TestCombinedIndicatorsShareSingleTickAndPause(t *testing.T) {
 	widget.SetAnimationsPaused(false)
 	widget.SetAnimationsSlow(false)

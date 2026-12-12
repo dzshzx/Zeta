@@ -10,7 +10,7 @@ func TestVersion(t *testing.T) {
 	}{
 		{"812", "0.7.6", Version{812, "0.7.6"}, true},
 		{"815", "0.7.7-dev.3+gabc1234", Version{815, "0.7.7-dev.3+gabc1234"}, false},
-		{"", "", Version{}, false}, // go run、go test 编的
+		{"", "", Version{}, false},
 		{"abc", "0.7.6", Version{}, false},
 		{"0", "0.7.6", Version{}, false},
 		{"812", "", Version{}, false},
@@ -24,7 +24,6 @@ func TestVersion(t *testing.T) {
 	if Current() != (Version{}) {
 		t.Errorf("a test build is %+v, want a development build", Current())
 	}
-	// 正式版的名字不能变（设置目录、下载目录都按它）；别的构建都是测试版
 	if got := (Version{812, "0.7.6"}).AppName(); got != "Zeta" {
 		t.Errorf("release AppName %q", got)
 	}

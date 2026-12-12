@@ -60,7 +60,6 @@ done
 MODE=${MODE:-default}
 MODE=${MODE//[!A-Za-z]/} EFFORT=${EFFORT//[!A-Za-z]/}
 
-# ---- 小工具：不起子进程的随机 id、时刻、输出 ----
 
 uuid() {
   printf -v U '%04x%04x-%04x-4%03x-%04x-%04x%04x%04x' $RANDOM $RANDOM $RANDOM $((RANDOM & 0xfff)) \
@@ -75,7 +74,6 @@ out() { printf '%s\n' "$1"; }
 case $SESSION in '' | *[!0-9a-fA-F-]*) SESSION='' ;; esac
 [ -n "$SESSION" ] && [ -z "$FORK" ] || { uuid; SESSION=$U; }
 
-# ---- 读标准输入：控制请求随到随答，用户消息排队 ----
 
 declare -A AWAIT=() RESP=() TASKS=() TASK_OUT=()
 QUEUE=()
@@ -290,7 +288,6 @@ await_zeta() {
   unset "AWAIT[$ASKED]" "RESP[$ASKED]"
 }
 
-# ---- stdio 手机 MCP 子进程（zeta-phone-use） ----
 
 PHONE_MCP_PID='' PHONE_MCP_IN='' PHONE_MCP_OUT='' MCP_BUF='' MCP_ANSWER=''
 
@@ -382,7 +379,6 @@ start_phone_mcp() {
   return 1
 }
 
-# ---- 事件 ----
 
 lifecycle() {
   uuid
@@ -446,7 +442,6 @@ result() {
   out "{\"type\":\"result\",\"subtype\":\"$1\",\"is_error\":$2,\"duration_ms\":$took,\"duration_api_ms\":$took,\"num_turns\":$REQUESTS,\"stop_reason\":$3,\"session_id\":\"$SESSION\",\"total_cost_usd\":0,\"usage\":{\"input_tokens\":$IN_T,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":$OUT_T},\"modelUsage\":$models,\"permission_denials\":$DENIALS,\"terminal_reason\":\"$4\",\"uuid\":\"$U\",\"user_message_uuid\":\"$CMD\",\"user_message_uuids\":[\"$CMD\"]${5:-}}"
 }
 
-# ---- 步骤：返回 1 表示这一轮到此为止（被打断或出错结束） ----
 
 # 文字、思考块：$1 是 text 或 thinking，$2 是步骤
 step_stream() {
@@ -754,7 +749,6 @@ turn() {
   [ -z "$END_REPLY" ] || exit 1
 }
 
-# ---- 启动：若本机已有 zeta-phone-use，和真 Claude Code 一样先经 stdio 握手、取工具清单 ----
 
 CTX=12000 SUM_IN=0 SUM_OUT=0 MCP_NEXT=2 PHONE_TOOLS='[]' MSG='' CMD=''
 if [ -x "$PHONE_BIN" ]; then

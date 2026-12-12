@@ -15,11 +15,10 @@ import (
 
 const wfSession = "77777777-2222-4333-8444-555555555555"
 
-// wfHome 是一个带工作流记录的会话目录。
 type wfHome struct {
 	t       *testing.T
-	proj    string // projects 目录
-	session string // 会话目录
+	proj    string
+	session string
 }
 
 func newWfHome(t *testing.T) wfHome {
@@ -31,7 +30,6 @@ func (h wfHome) runDir(run string) string {
 	return filepath.Join(h.session, "subagents", "workflows", run)
 }
 
-// agent 写一个子代理：start 秒开始，lines 接在指令之后。
 func (h wfHome) agent(run, id, label, phase string, start int, lines ...string) {
 	writeClaudeMeta(h.t, h.runDir(run), id, map[string]any{"agentType": "workflow-subagent", "description": label, "workflowPhase": phase, "model": "claude-haiku-5-5"})
 	text := fmt.Sprintf(`{"type":"user","timestamp":"2026-12-12T00:00:%02dZ","message":{"content":"做"}}`, start) + "\n"
@@ -49,7 +47,6 @@ func (h wfHome) journal(run string, lines ...string) {
 	writeClaudeFile(h.t, filepath.Join(h.runDir(run), "journal.jsonl"), text)
 }
 
-// root 用 lines 整份重写主对话记录。
 func (h wfHome) root(lines ...string) {
 	text := ""
 	for _, l := range lines {
@@ -66,7 +63,6 @@ func (h wfHome) result(run string, v map[string]any) {
 	writeClaudeFile(h.t, filepath.Join(h.session, "workflows", run+".json"), mustJSON(h.t, v))
 }
 
-// shape 是执行树的样子：每个节点「标签 状态」，子代理前面带阶段。
 func shape(snap *sessionproto.AgentTreeSnapshot) []string {
 	if snap == nil {
 		return nil
@@ -89,7 +85,6 @@ func wantShape(t *testing.T, what string, snap *sessionproto.AgentTreeSnapshot, 
 	}
 }
 
-// wantWorkflow：第一个节点（工作流）上的进度，随 conv.state 推的摘要里也是同一份。
 func wantWorkflow(t *testing.T, what string, snap *sessionproto.AgentTreeSnapshot, want *sessionproto.Workflow) {
 	t.Helper()
 	if got := snap.Nodes[0].Workflow; !sessionproto.SameWorkflow(got, want) || !sessionproto.SameWorkflow(snap.State().Workflows[0].Workflow, want) {
@@ -99,7 +94,6 @@ func wantWorkflow(t *testing.T, what string, snap *sessionproto.AgentTreeSnapsho
 
 const bashLine = `{"type":"assistant","timestamp":"2026-12-12T00:00:30Z","message":{"id":"m1","model":"claude-haiku-5-5","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":100,"cache_creation_input_tokens":10,"cache_read_input_tokens":20,"output_tokens":7}}}`
 
-// 运行中看 journal 和各子代理的记录；写出结果后改看结果；主对话收到结局却没有结果时，没做完的算停了。
 func TestWorkflowRunLifecycle(t *testing.T) {
 	h := newWfHome(t)
 	const run = "wf_11111111-aaa"
@@ -155,7 +149,6 @@ func TestWorkflowRunLifecycle(t *testing.T) {
 	wantShape(t, "接着跑", r.ReadSummary(h.proj, wfSession), "check waiting", "Read/read:a completed", "Read/read:b running")
 }
 
-// 被终止的运行没做完的子代理算停了；运行自己失败要报原因。
 func TestWorkflowRunNotCompleted(t *testing.T) {
 	h := newWfHome(t)
 	progress := func(id string) []map[string]any {
@@ -172,7 +165,6 @@ func TestWorkflowRunNotCompleted(t *testing.T) {
 	}
 }
 
-// 和普通子代理按开始先后排在一起，更深的仍在后面；工作流的子代理打得开，用量也算进会话。
 func TestWorkflowRunsAmongSubagents(t *testing.T) {
 	h := newWfHome(t)
 	h.root(launchedLine("wf_1", "w1", "中间", 10))

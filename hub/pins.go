@@ -11,9 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 置顶（docs/core.md「会话」的 sessions.pin）：标记在各台的核心里，列表项带 pinned，几个客户端看到的是同一份；
-// 置顶了却不在最新 100 个里的会话核心也列出来。
-
 // Pinned：会话 s 置顶了（核心报的，或本机设置里还没迁过去的）。
 func (h *Hub) Pinned(s hostlink.Session) bool { return s.Pinned || h.pins.has(s) }
 
@@ -70,7 +67,6 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	})
 }
 
-// setPinned 统一处理置顶状态变更、本机待迁置顶的乐观移除/保存/回滚，以及可选的取消归档；供 TogglePin 与跨组 Move 共用。
 func (h *Hub) setPinned(s hostlink.Session, pinned, allowUnarchive bool, onSuccess func(), onFail func(error)) {
 	hadCorePin := s.Pinned
 	if cur, ok := h.Session(s.Backend, s.ID); ok {
@@ -153,7 +149,7 @@ func (h *Hub) finishSetPinned(
 	}
 	revertArchive := unarchive && h.archiveGen[key] == gen
 	h.patch(s, func(x *hostlink.Session) {
-		if pinErr != nil && x.Pinned == pinned && x.Pinned != hadCorePin { // 这期间又改过的不动，且不把仅本地置顶误写成核心置顶
+		if pinErr != nil && x.Pinned == pinned && x.Pinned != hadCorePin {
 			x.Pinned = hadCorePin
 		}
 		if revertArchive && !x.Archived {
@@ -165,19 +161,12 @@ func (h *Hub) finishSetPinned(
 	}
 }
 
-// 本机待同步置顶：置顶以核心侧记录为准，本机设置（settings.Pins，键是 settings.PinKey）暂存尚未同步到核心的置顶
-// （包括通过设置备份恢复的离线设备置顶）。每台设备的会话列表订阅连上（收到 zeta_hello）时，逐个发 sessions.pin，
-// 答成功或答 no_session 的从本机设置里删掉；同一个进程里每台只同步一次，未成功的留待下次启动。
-// 同步完成前，Pinned 取列表项 pinned 与本机暂存的并集。
-
-// localPins 是本机设置里还没迁到核心的置顶。
 type localPins struct {
-	keys    map[string]bool // settings.PinKey 的写法
-	tried   map[string]bool // 这个进程里迁过（或正在迁）的设备：没迁成的也不再试，等下次启动
-	greeted map[string]bool // 这个进程里已经收到 zeta_hello 的设备，恢复置顶时可直接迁往核心
+	keys    map[string]bool
+	tried   map[string]bool
+	greeted map[string]bool
 }
 
-// loadPins 读本机设置里记的置顶。
 func loadPins(s *settings.Settings) localPins {
 	p := localPins{keys: map[string]bool{}, tried: map[string]bool{}, greeted: map[string]bool{}}
 	for _, k := range s.Pins() {
@@ -226,8 +215,6 @@ func (p localPins) has(s hostlink.Session) bool {
 	return p.keys[settings.PinKey(s.Backend, s.ID)]
 }
 
-// migratePins 把本机设置里设备 id 的置顶迁到它的核心：逐个发 sessions.pin，答成功或答 no_session（会话已经没了）的从本机设置里删掉，
-// 别的出错留着，下次启动再迁。这台在这个进程里迁过或没有要迁的时什么也不做。
 func (h *Hub) migratePins(id string) {
 	if h.pins.tried[id] {
 		return
@@ -257,7 +244,7 @@ func (h *Hub) migratePins(id string) {
 				code, _ := hostlink.ReplyCode(err)
 				switch {
 				case err == nil:
-					h.patch(s, func(x *hostlink.Session) { x.Pinned = true }) // 不等核心推来，免得闪一下
+					h.patch(s, func(x *hostlink.Session) { x.Pinned = true })
 				case code != sessionproto.CodeNoSession:
 					log.Printf("zeta: 置顶没迁到「%s」：%v", h.Name(id), err)
 					continue
@@ -269,7 +256,6 @@ func (h *Hub) migratePins(id string) {
 	})
 }
 
-// dropLocalPins 把设备 id 的会话 sessions 从本机设置的置顶里删掉。
 func (h *Hub) dropLocalPins(id string, sessions []string) {
 	drop := map[string]bool{}
 	for _, sid := range sessions {

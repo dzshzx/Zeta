@@ -4,8 +4,6 @@ import (
 	"testing"
 )
 
-// TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty 验证 quota.snapshot 推送只置 AccountsChanged，
-// 不穿透 awayWakeDigest 唤醒后台，也不触发前台对话的 composerDirty。
 func TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty(t *testing.T) {
 	c, d, changed, id := setupDeltaCore(t)
 	dc := newDeltaClient(t, c)
@@ -17,11 +15,9 @@ func TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty(t *testing.T) {
 	dc.pull(t, c)
 
 	l := d.Chat(id)
-	// 先确保 Remote 已建立，使 quotaUpdater 会实际执行
 	c.Do(func() { _ = c.hub.Remote(id) })
 	dc.pull(t, c)
 
-	// 退后台后推送 quota.snapshot：不得穿透 awayWakeDigest 唤醒 changed
 	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": false})
 	drainChanged(t, c, changed)
 
@@ -33,7 +29,6 @@ func TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty(t *testing.T) {
 	default:
 	}
 
-	// 回到前台拉增量：AccountsChanged 为 true，但不会因为额度推送而误标前台对话 composerDirty
 	call[OKReply](t, c, "away", map[string]any{"away": false})
 	delta := dc.pull(t, c)
 	if !delta.AccountsChanged {

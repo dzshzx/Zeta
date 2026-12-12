@@ -123,7 +123,6 @@ fun LazyListScope.cardListGroup(
     }
 }
 
-/** 一行的卡片底：头一行上面两个角是圆的，末一行下面两个角是圆的，中间的行是直角。 */
 @Composable
 private fun segmentSurface(first: Boolean, last: Boolean): Modifier {
     val color = MiuixTheme.colorScheme.surfaceContainer

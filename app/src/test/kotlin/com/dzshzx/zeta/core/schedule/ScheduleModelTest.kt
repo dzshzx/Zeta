@@ -29,26 +29,21 @@ class ScheduleModelTest {
     fun dailyRollsOverToTomorrowOnceTimePassed() {
         val rule = ScheduleRule.Daily(LocalTime.of(8, 0))
         assertEquals(local("2026-11-19T08:00"), next(rule, "2026-11-19T07:59:30"))
-        // 正好在触发的那一刻：要的是下一次，不能再排到同一刻
         assertEquals(local("2026-11-20T08:00"), next(rule, "2026-11-19T08:00"))
         assertEquals(local("2026-11-20T08:00"), next(rule, "2026-11-19T23:59"))
-        // 跨月、跨年
         assertEquals(local("2026-12-01T08:00"), next(rule, "2026-11-30T09:00"))
         assertEquals(local("2027-01-01T08:00"), next(rule, "2026-12-31T08:00:01"))
     }
 
     @Test
     fun weeklyPicksNextSelectedDay() {
-        // 2026-11-19 是周四
         val rule =
             ScheduleRule.Weekly(setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY), LocalTime.of(9, 30))
         assertEquals(local("2026-11-19T09:30"), next(rule, "2026-11-19T09:00"))
         assertEquals(local("2026-11-23T09:30"), next(rule, "2026-11-19T09:30"))
         assertEquals(local("2026-11-23T09:30"), next(rule, "2026-11-21T12:00"))
-        // 只选了今天这一天、今天的时刻已过：排到下周同一天
         val thursday = ScheduleRule.Weekly(setOf(DayOfWeek.THURSDAY), LocalTime.of(9, 30))
         assertEquals(local("2026-11-26T09:30"), next(thursday, "2026-11-19T10:00"))
-        // 周日晚到下周一，跨月
         val monday = ScheduleRule.Weekly(setOf(DayOfWeek.MONDAY), LocalTime.of(0, 5))
         assertEquals(local("2026-11-30T00:05"), next(monday, "2026-11-29T23:59"))
         assertNull(next(ScheduleRule.Weekly(emptySet(), LocalTime.NOON), "2026-11-19T10:00"))
@@ -68,9 +63,7 @@ class ScheduleModelTest {
         assertEquals(local("2026-11-19T08:00"), next(rule, "2026-11-19T07:00"))
         assertEquals(local("2026-11-19T13:00"), next(rule, "2026-11-19T08:00"))
         assertEquals(local("2026-11-19T13:00"), next(rule, "2026-11-19T12:59:59"))
-        // 23:00 之后是第二天 04:00
         assertEquals(local("2026-11-20T04:00"), next(rule, "2026-11-19T23:00"))
-        // 08:00 起每 5 小时，两天后是 10:00（不是每天同一时刻）
         assertEquals(local("2026-11-21T10:00"), next(rule, "2026-11-21T08:30"))
     }
 
@@ -78,7 +71,6 @@ class ScheduleModelTest {
     fun localTimesFollowTheZone() {
         val rule = ScheduleRule.Daily(LocalTime.of(8, 0))
         val utc = ZoneId.of("UTC")
-        // 同一个瞬间，在上海已过 8 点、在 UTC 还没到
         val instant = local("2026-11-19T09:00")
         assertEquals(local("2026-11-20T08:00"), Schedules.nextTrigger(rule, instant, shanghai))
         assertEquals(local("2026-11-19T08:00", utc), Schedules.nextTrigger(rule, instant, utc))
@@ -249,7 +241,6 @@ class ScheduleModelTest {
                 shanghai,
             ),
         )
-        // 不看时间：跑过的单次任务关着时也能改名
         val past =
             ok.copy(
                 rule = ScheduleRule.Once(LocalDateTime.parse("2026-11-18T08:00")),
@@ -260,7 +251,6 @@ class ScheduleModelTest {
         assertNotNull(Schedules.problem(past.copy(name = ""), now, shanghai, checkRule = false))
     }
 
-    /** 设置页的编辑器和 update_scheduled_task 共用的开关与校验规则。 */
     @Test
     fun editTurnsOnWhenTheScheduleChanges() {
         val now = local("2026-11-19T10:00")
@@ -273,7 +263,6 @@ class ScheduleModelTest {
             )
         fun edit(task: ScheduledTask?, draft: TaskDraft, enabled: Boolean? = null) =
             Schedules.edit(task, draft, enabled, now, shanghai)
-        // 新建：总是打开、总要看时间（draft 自己的 enabled 不看）
         val fresh =
             TaskDraft(
                 "简报",
@@ -282,14 +271,12 @@ class ScheduleModelTest {
                 enabled = false,
             )
         assertEquals(Edited(fresh.copy(enabled = true), "所选时间已过"), edit(null, fresh))
-        // 关着的任务：只改文字保持关着；改了时间就打开，除非明确给了开关
         val off = daily.copy(enabled = false)
         assertEquals(false, edit(off, Schedules.draftOf(off).copy(name = "晨报")).draft.enabled)
         val moved = Schedules.draftOf(off).copy(rule = ScheduleRule.Daily(LocalTime.of(9, 0)))
         assertEquals(true, edit(off, moved).draft.enabled)
         assertEquals(false, edit(off, moved, enabled = false).draft.enabled)
         assertEquals(false, edit(daily, Schedules.draftOf(daily), enabled = false).draft.enabled)
-        // 跑过、被自动关掉的单次任务：改名不看时间；改了时间、或要打开它，就要看
         val ran =
             daily.copy(
                 rule = ScheduleRule.Once(LocalDateTime.parse("2026-11-18T08:00")),
@@ -352,7 +339,6 @@ class ScheduleModelTest {
         assertEquals(quiet, Schedules.applyDraft(quiet, Schedules.draftOf(quiet)))
     }
 
-    /** 跑完怎么记、发不发通知：只有“只在有变化时提醒”、正常跑完、上报了没有变化、也没等过确认的才不发。 */
     @Test
     fun onlyQuietRunsSkipTheNotification() {
         val noChange = RunReport(changed = false, summary = "价格还是 **2999**")
@@ -361,7 +347,6 @@ class ScheduleModelTest {
             Settled(RunOutcome.NoChange, "价格还是 2999", notify = false),
             Schedules.settle(RunOutcome.Done, "回答", true, noChange, asked = false),
         )
-        // 等过确认、没上报、出错、被叫停：照常
         assertEquals(
             Settled(RunOutcome.NoChange, "价格还是 2999", notify = true),
             Schedules.settle(RunOutcome.Done, "回答", true, noChange, asked = true),
@@ -378,7 +363,6 @@ class ScheduleModelTest {
             Settled(RunOutcome.Stopped, "已停止", notify = false),
             Schedules.settle(RunOutcome.Stopped, "已停止", true, noChange, asked = false),
         )
-        // 有结果：通知用上报的摘要，没写摘要时用回答
         assertEquals(
             Settled(RunOutcome.Done, "降到 2799 了", notify = true),
             Schedules.settle(RunOutcome.Done, "回答", true, deliver, asked = false),
@@ -404,7 +388,6 @@ class ScheduleModelTest {
                 )
                 .summary,
         )
-        // 不是只在有变化时提醒的任务不看上报
         assertEquals(
             Settled(RunOutcome.Done, "回答", notify = true),
             Schedules.settle(RunOutcome.Done, "回答", false, noChange, asked = false),
@@ -442,7 +425,6 @@ class ScheduleModelTest {
     fun runOutcomeLooksOnlyAtThisTurn() {
         val prompt = "汇总通知"
         val earlier = listOf(UserItem("u0", prompt), AnswerItem("a0", "昨天的回答", streaming = false))
-        // 接着同一个对话：只看最后一次发出的那条之后；回答取最后一段
         val done =
             earlier +
                 listOf(
@@ -462,7 +444,6 @@ class ScheduleModelTest {
             RunOutcome.Failed to "Claude Code 进程已退出（1）",
             Schedules.outcomeOf(failed, prompt),
         )
-        // 停止按核心给的种类码认，不比对文字
         val stopped =
             earlier +
                 listOf(
@@ -473,7 +454,6 @@ class ScheduleModelTest {
         val saysStopped =
             earlier + listOf(UserItem("u1", prompt), NoticeItem("n1", "已停止", error = false))
         assertEquals(RunOutcome.Done, Schedules.outcomeOf(saysStopped, prompt).first)
-        // 进程没起来，消息根本没进列表：不能把上一次的回答当成这次的
         val unsent = earlier + NoticeItem("n1", "启动失败：no su", error = true)
         assertEquals(RunOutcome.Failed to "启动失败：no su", Schedules.outcomeOf(unsent, prompt))
     }
@@ -494,7 +474,6 @@ class ScheduleModelTest {
                 .trimIndent()
         assertEquals("今日简报 日程：10:00 周会 通知：3 条 code", Schedules.preview(answer))
         assertEquals("abcde…", Schedules.preview("abcdefgh", limit = 5))
-        // 摘要默认的上限；截断不从表情中间切开
         assertEquals(Schedules.MAX_SUMMARY + 1, Schedules.preview("长".repeat(300)).length)
     }
 
@@ -512,7 +491,6 @@ class ScheduleModelTest {
             )
         assertEquals(listOf(agyTask), Schedules.decode(Schedules.encode(listOf(agyTask))))
 
-        // 旧版存盘：agy + bypassPermissions 迁移成 auto + allowAll=true
         val legacyJson =
             """
             [
@@ -528,7 +506,6 @@ class ScheduleModelTest {
         assertEquals("bypassPermissions", decoded[1].permissionMode)
         assertTrue(!decoded[1].allowAll)
 
-        // 切回 claude 时强制清除 allowAll
         val switched =
             Schedules.applyDraft(
                 agyTask,

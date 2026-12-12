@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 纯 JVM 单元测试：验证折叠工作组思考单行预览提取函数 [thinkingPreviewLine] 的格式剥离与行/句回退策略。 */
 class ThinkingPreviewLineTest {
     @Test
     fun blankAndStructuralOnlyInputReturnsEmpty() {
@@ -91,7 +90,6 @@ class ThinkingPreviewLineTest {
             thinkingPreviewLine(shortLastLine),
         )
 
-        // 恰好 12 个 Unicode 码点时直接取最后一行
         val exact12 =
             """
             上一行完整的思考过程描述
@@ -100,7 +98,6 @@ class ThinkingPreviewLineTest {
                 .trimIndent()
         assertEquals("刚好十二个字符的一行内容", thinkingPreviewLine(exact12))
 
-        // 含 emoji 代理对按码点数计算：11 个码点（< 12）回退上一行
         val emoji11 =
             """
             上一行已经写清楚了接下来的步骤
@@ -109,13 +106,11 @@ class ThinkingPreviewLineTest {
                 .trimIndent()
         assertEquals("上一行已经写清楚了接下来的步骤", thinkingPreviewLine(emoji11))
 
-        // 只有一行时即使不足 12 码点也直接返回该行
         assertEquals("先看文件", thinkingPreviewLine("先看文件"))
     }
 
     @Test
     fun splitsSentencesAndAvoidsBreakingFilenamesOrNumbers() {
-        // 中文句号/叹号/问号切分，末句不足 16 码点时回退上一句
         assertEquals(
             "先核对 BusySendModes 的三种常量与默认导出格式。",
             thinkingPreviewLine("先核对 BusySendModes 的三种常量与默认导出格式。接下来看测试"),
@@ -129,13 +124,11 @@ class ThinkingPreviewLineTest {
             thinkingPreviewLine("为什么这里需要处理 can_cancel？因为"),
         )
 
-        // 末句达到 16 码点后切换到新句
         assertEquals(
             "接下来开始补充对应的单元测试与截图用例。",
             thinkingPreviewLine("先核对模型。接下来开始补充对应的单元测试与截图用例。"),
         )
 
-        // 英文 . / ! / ? 仅在后跟空白时分句，不误拆文件名、版本号或 !important
         assertEquals(
             "Inspect ChatItems.kt and v1.2 for !important rules.",
             thinkingPreviewLine("Inspect ChatItems.kt and v1.2 for !important rules. Short"),

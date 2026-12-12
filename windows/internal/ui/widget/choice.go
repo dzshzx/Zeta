@@ -97,7 +97,6 @@ func MarkLook(c *ui.Context, mark Mark, on bool) {
 	}
 }
 
-// switchLook 画一个开关的样子（不接收点击，点的是整行）：同 Switch，40×20 的轨道，14 的白色滑块。
 func switchLook(c *ui.Context, on bool) {
 	k := Of(c)
 	track, left := k.Track, float32(3)

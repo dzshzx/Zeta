@@ -45,7 +45,6 @@ type ModelEffort struct {
 // MinCompactWindow 是 Claude Code 肯认的最小上下文窗口（2.1.330 的设置校验），更小的值它当没设。
 const MinCompactWindow = 100_000
 
-// readCompactWindow 从设置对象里读取上下文窗口（token 数），小于 MinCompactWindow 时视为未设（0）。
 func readCompactWindow(s *object, key string) int64 {
 	if key == "" {
 		return 0
@@ -76,7 +75,6 @@ func defaultsOf(s *object) Defaults {
 	return d
 }
 
-// localDefaults 读本地 settings.json 中的新对话默认值（不含中转默认模型覆盖）。
 func (st *Store) localDefaults(ctx context.Context) (Defaults, error) {
 	s, err := st.readSettings()
 	if err != nil {
@@ -117,7 +115,6 @@ func (st *Store) editDefaults(ctx context.Context, edit func(*object) error) (De
 	return st.spec.defaults.read(ctx, st, s), nil
 }
 
-// setOrDelete 把 key 设成 v，v 为 nil 时删掉。
 func setOrDelete(o *object, key string, v any) {
 	if v == nil {
 		o.del(key)
@@ -129,7 +126,6 @@ func setOrDelete(o *object, key string, v any) {
 // SetDefaultModel 设默认模型；在用中转时改写中转默认模型，否则改写用户级设置（空是删掉，回到内置默认）。
 func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, error) {
 	if ops := st.relayOps(); ops.SetDefaultModel != nil {
-		// 先读用户设置：读不了就什么都不写，不留下只改了中转的一半。
 		d, err := st.localDefaults(ctx)
 		if err != nil {
 			return Defaults{}, err
@@ -310,7 +306,6 @@ func (st *Store) claudeSetDefaultEffort(ctx context.Context, model, level string
 	})
 }
 
-// optional 把空串当没有。
 func optional(s string) any {
 	if s == "" {
 		return nil

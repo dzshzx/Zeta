@@ -30,12 +30,10 @@ func (c *probedConn) SendRequest(string, bool, []byte) (bool, []byte, error) {
 
 func (c *probedConn) Close() error { c.closed.Store(true); return nil }
 
-// oneByte 是每次读出一个字节的假连接。
 type oneByte struct{ net.Conn }
 
 func (oneByte) Read([]byte) (int, error) { return 1, nil }
 
-// keepaliveLoop 在假时钟里跑一条连接的保活循环；open 打开第一个通道，hear 表示刚收到对方的数据。
 func keepaliveLoop(t *testing.T, conn *probedConn) (open, hear func()) {
 	t.Helper()
 	c := &ssh.Client{Conn: conn}
@@ -54,7 +52,6 @@ func keepaliveLoop(t *testing.T, conn *probedConn) (open, hear func()) {
 	}, hear
 }
 
-// 没有通道开着、或一直有数据收进来时不发保活包；对方安静满 keepalivePause 才发。
 func TestKeepaliveProbesOnlyWhenActiveAndQuiet(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		conn := &probedConn{}
@@ -92,10 +89,10 @@ func TestKeepaliveToleratesLateReplyWhileBusy(t *testing.T) {
 		t.Cleanup(func() { close(silent) })
 		conn.onProbe = func() {
 			if conn.probes.Load() > 1 {
-				<-silent // 第二次起没有回音
+				<-silent
 				return
 			}
-			for range 20 { // 回音晚到 4 倍 keepaliveWait
+			for range 20 {
 				time.Sleep(keepaliveWait / 5)
 				hear()
 			}

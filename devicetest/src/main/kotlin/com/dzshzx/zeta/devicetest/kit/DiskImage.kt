@@ -13,13 +13,11 @@ object DiskImage {
     const val WORKSPACE = "/data/local/zeta/workspace"
     const val BOOT = "/data/adb/service.d/89-zeta-image.sh"
 
-    /** 模拟器上真的环境。 */
     val real = Env("/data/local/zeta")
 
     /** 在全局挂载命名空间里执行（镜像都挂在那里）。 */
     fun global(cmd: String) = "$BB nsenter -t 1 -m -- $cmd"
 
-    /** 测试版安装包里的文件 assets/[name] 输出到标准输出的命令。 */
     fun apkAsset(name: String) = "unzip -p \"${Zeta.APK}\" assets/$name"
 
     /** 测试版里这一份镜像脚本的 sha256（读不出时失败）。 */
@@ -50,7 +48,6 @@ object DiskImage {
         path
     }
 
-    /** 经进入脚本（zeta_enter.sh：镜像没挂上时它先挂上）还能以 Linux 用户进 Debian，家目录还在。 */
     fun debianOk(after: String) {
         val r =
             Device.run(
@@ -81,20 +78,16 @@ object DiskImage {
         }
     }
 
-    /** 文件（或目录）[path] 的 SELinux 标签。 */
     fun label(path: String): String = Device.sh("ls -Zd $path").trim().substringBefore(' ')
 
-    /** 目录 [dir] 下同一个文件系统里的文件数。 */
     fun files(dir: String): Int = Device.sh("find $dir -xdev | wc -l").trim().toInt()
 
-    /** 镜像脚本在 [base]/image.sh，它管的环境在 [base]/debian 下。 */
     class Env(val base: String) {
         val debian = "$base/debian"
         val rootfs = "$debian/rootfs"
         val boot: String
             get() = if (this === real) BOOT else "$base/89-zeta-image.sh"
 
-        /** 以 root 调镜像脚本，失败即断言失败；返回标准输出。 */
         fun image(vararg args: String): String =
             Device.sh("$BB sh $base/image.sh $BB ${args.joinToString(" ")}")
 

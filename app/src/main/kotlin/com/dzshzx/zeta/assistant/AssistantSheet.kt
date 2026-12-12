@@ -37,17 +37,13 @@ import kotlin.math.sign
 import kotlinx.coroutines.flow.collectLatest
 import top.yukonga.miuix.kmp.anim.folmeSpring
 
-/** 中间那一档在基础高度和最大高度之间的位置（照 Eta）。 */
 private const val MediumFraction = 0.58f
 
-/** 拖到最低档以下、拉过最高档以后面板整体跟手的比例（照 Eta 的 rubberYPx）。 */
 private const val DismissRubber = 0.28f
 private const val HandoffRubber = 0.36f
 
-/** 拉取进度超过这么多时把手下面出现「上拉打开 Zeta」（照 Eta）。 */
 internal const val HandoffHintProgress = 0.18f
 
-/** 助理浮窗下拉关闭的距离阈值（空闲态与回答抽屉态共用）。 */
 internal val AssistantDismissDistance = 96.dp
 
 /** 回答面板上半截（把手、带上的屏幕、回答区）的几个尺寸，换成了像素。 */
@@ -103,7 +99,6 @@ internal data class SheetStops(val lowest: Float, val base: Float, val max: Floa
 /** 一次拖动里面板的位置：[height] 截在最低和最高档之间，[dismiss] 是拖到最低档以下多出来的距离，[handoff] 是拉过最高档多出来的距离。 */
 @Immutable
 internal data class SheetPull(val height: Float, val dismiss: Float = 0f, val handoff: Float = 0f) {
-    /** 手指要的高度（没截过的）。 */
     private val reach: Float
         get() = height + handoff - dismiss
 
@@ -139,7 +134,6 @@ internal data class SheetPull(val height: Float, val dismiss: Float = 0f, val ha
         }
 }
 
-/** 松手的结果。 */
 internal sealed interface SheetRelease {
     data object Dismiss : SheetRelease
 
@@ -159,14 +153,12 @@ internal class SheetState(val metrics: SheetMetrics) {
     var open by mutableStateOf(false)
         private set
 
-    /** 自动长高、松手停档定下的高度（还没按最大高度截）。 */
     private var settled by mutableFloatStateOf(0f)
 
     /** 上半截此刻的高度：动画和拖动都改它。 */
     var height by mutableFloatStateOf(0f)
         private set
 
-    /** 拖动中的位置；没在拖时为 null。每次手指移动都换新值，只在布局、绘制和 effect 里读。 */
     private var pull by mutableStateOf<SheetPull?>(null)
 
     /** 正在拖：只在开始、结束拖动时改，组合阶段可以读。 */
@@ -181,7 +173,6 @@ internal class SheetState(val metrics: SheetMetrics) {
     var rubber by mutableFloatStateOf(0f)
         private set
 
-    /** 还会按回答自动长高（照 Eta 的 autoExpandSuppressed 取反）。 */
     var autoExpand by mutableStateOf(true)
         private set
 
@@ -238,7 +229,6 @@ internal class SheetState(val metrics: SheetMetrics) {
         (totalDy < 0f && height < max - 1f) || (totalDy > 0f && listAtTop)
 
     fun startDrag() {
-        // 拖过以后不再自动长高，还没长到的目标收回到当前高度
         if (autoExpand) {
             autoExpand = false
             if (settled > height + metrics.tolerance) settled = height
@@ -295,18 +285,12 @@ internal class SheetState(val metrics: SheetMetrics) {
     }
 }
 
-/**
- * 回答面板的高度状态，跟着 [shown]（有没有回答）铺开；高度、整体位移和自动长高的动画都在这里接上。
- *
- * 目标高度取决于布局时量出的高度，拖动位置每次手指移动都变：都在 effect 里订阅，不在组合阶段读，调用方拖动和长高时不逐帧重组。
- */
 @Composable
 internal fun rememberSheetState(shown: Boolean): SheetState {
     val density = LocalDensity.current
     val sheet = remember { SheetState(SheetMetrics.of(density)) }
     LaunchedEffect(shown) { if (shown) sheet.show() }
     LaunchedEffect(sheet) {
-        // 拖动中发 null：正在放的弹簧被取消，松手后从当前高度重新弹向目标
         snapshotFlow { if (sheet.dragging) null else sheet.releases to sheet.target }
             .collectLatest { it?.let { (_, target) -> sheet.follow(target) } }
     }
@@ -341,7 +325,6 @@ internal fun Modifier.sheetDrag(
         .pointerInput(drag) { detectRootVerticalDrag(anchor, pass, drag) }
 }
 
-/** 一处拖动接到面板状态上。 */
 private class SheetDrag(
     private val sheet: SheetState,
     private val scroll: ScrollState?,
@@ -370,7 +353,6 @@ internal class RootAnchor {
     }
 }
 
-/** 竖直拖动识别器对外报告的四件事，和 [SheetDrag] 的四个方法一一对应。 */
 internal interface VerticalDragSink {
     /** 手指刚竖着越过 touch slop 时问一次；[totalDy] 是从按下算起的根坐标竖直位移，向下为正。 */
     fun shouldStart(totalDy: Float): Boolean
@@ -412,9 +394,6 @@ internal suspend fun PointerInputScope.detectRootVerticalDrag(
     }
 }
 
-/**
- * 等手指越过 touch slop：竖向且 [VerticalDragSink.shouldStart] 同意时消费这次移动、返回竖直总位移；横向、被拒、抬手、事件不见或被接走时返回 null。
- */
 private suspend fun AwaitPointerEventScope.awaitVerticalSlop(
     id: PointerId,
     origin: Offset,
@@ -439,7 +418,6 @@ private suspend fun AwaitPointerEventScope.awaitVerticalSlop(
     }
 }
 
-/** 拖动开始后跟手，按根坐标 y 的差值报告位移；返回这次结束是不是干净的抬手。 */
 private suspend fun AwaitPointerEventScope.followVerticalDrag(
     id: PointerId,
     startY: Float,

@@ -27,7 +27,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 侧栏里结束对话：由中枢 `end` RPC 判定并下发确认文案（空闲直接结束，进行中返回确认框，确认后带 confirmed=true 重发）。 */
 class PaneEndTest : ComposeUiTest() {
     private fun session(id: String, title: String) =
         SessionSummary(
@@ -46,7 +45,6 @@ class PaneEndTest : ComposeUiTest() {
             session("s-c", "pane end charlie"),
         )
 
-    /** 实际已执行结束的请求，一次一份。 */
     private val ended = CopyOnWriteArrayList<List<SessionRef>>()
     private lateinit var runtime: ZetaRuntime
 
@@ -149,7 +147,6 @@ class PaneEndTest : ComposeUiTest() {
         compose.tap(Strings.sidebarSelect())
         compose.onNodeWithText("pane end charlie").performClick()
         compose.waitForIdle()
-        // 底部的「结束」
         compose.tap(Strings.sidebarEnd())
         runtime.bridge.flush()
         compose.waitForIdle()
@@ -157,7 +154,6 @@ class PaneEndTest : ComposeUiTest() {
         assertEquals(1, placed(title))
         compose.runOnIdle { assertEquals("还没确认就结束了", emptyList<List<SessionRef>>(), ended) }
 
-        // 确认框里的「结束」（对话框画在底部按钮后面）
         compose.tapNode(
             compose.onAllNodes(hasText("结束") and hasClickAction() and IsPlaced).onLast(),
         )

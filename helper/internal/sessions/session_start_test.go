@@ -19,7 +19,6 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
-	// 为三家工具设置独立临时凭据与当前账号状态
 	write := func(rel, body string) {
 		t.Helper()
 		p := filepath.Join(home, rel)
@@ -79,7 +78,6 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 		t.Fatalf("agy entry mismatch: %+v", entries[6])
 	}
 
-	// 登记目录不可写时：仅写 stderr、不污染 stdout、返回 nil（退出码 0）。
 	blockerFile := filepath.Join(home, "not-a-dir")
 	if err := os.WriteFile(blockerFile, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -105,11 +103,9 @@ func TestCmdSessionStartUsesConfigDirAccountID(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
 
-	// 主目录登录主号 uuid-main。
 	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"uuid-main"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// 独立配置目录 .claude-batch 登录另一个账号 uuid-batch。
 	batchDir := filepath.Join(home, ".claude-batch")
 	if err := os.MkdirAll(batchDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -117,7 +113,6 @@ func TestCmdSessionStartUsesConfigDirAccountID(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(batchDir, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"uuid-batch"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// 独立配置目录 .claude-empty 未登录（无 .claude.json），不得串用主号 uuid-main。
 	emptyDir := filepath.Join(home, ".claude-empty")
 	if err := os.MkdirAll(emptyDir, 0o700); err != nil {
 		t.Fatal(err)

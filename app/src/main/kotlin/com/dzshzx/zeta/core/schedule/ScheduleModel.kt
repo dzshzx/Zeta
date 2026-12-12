@@ -204,7 +204,6 @@ object Schedules {
     /** 通知里那段摘要（回答的开头、Claude 上报的结论）最多多少字。 */
     const val MAX_SUMMARY = 200
 
-    /** 用户停止了这一轮时核心加的提示的种类码（核心文字表的键）：按它认，不比对文字。 */
     private const val STOPPED_NOTICE = "noticeStopped"
 
     /**
@@ -491,8 +490,6 @@ object Schedules {
         }
     }
 
-    // ---- 文字形式的时间（手机工具的参数） ----
-
     /** “08:00”“8:00”“0800”。 */
     fun parseTime(text: String?): LocalTime? {
         val t = text?.trim().orEmpty()
@@ -520,8 +517,6 @@ object Schedules {
         val index = DAY_KEYS.indexOfFirst { t.startsWith(it) }
         return if (index >= 0) DayOfWeek.of(index + 1) else null
     }
-
-    // ---- 存储：Zeta 设置里的一个 JSON 数组 ----
 
     private val json = Json {
         ignoreUnknownKeys = true

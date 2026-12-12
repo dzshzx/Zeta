@@ -22,7 +22,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
-/** 侧栏读屏无障碍调序操作测试：常态主列表下各行通过自定义动作支持上移/下移，且保留已结束状态说明。 */
 class SessionReorderA11yTest : ComposeUiTest() {
     @Test
     fun customActionsMoveSessionsAndPreserveEndedState() {

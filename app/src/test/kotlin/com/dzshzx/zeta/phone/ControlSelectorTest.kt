@@ -22,7 +22,6 @@ class ControlSelectorTest {
         assertEquals(2, selector.score(ControlFacts(text = "Wi-Fi settings")))
         assertEquals(1, selector.score(ControlFacts(description = "Turn on  Wi-Fi\n")))
         assertEquals(0, selector.score(ControlFacts(text = "Bluetooth")))
-        // 空白合并、不分大小写；提示文字也算
         assertEquals(3, select("search  apps").score(ControlFacts(hint = " Search\tApps ")))
     }
 

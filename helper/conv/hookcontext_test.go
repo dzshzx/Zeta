@@ -16,14 +16,12 @@ func hookResponse(name, stdout string) string {
 	return string(b)
 }
 
-// hookContextOutput 是给了附加上下文的 hook 的输出。
 func hookContextOutput(text string) string {
 	b, _ := json.Marshal(map[string]any{"systemMessage": "给用户看的一句",
 		"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": text}})
 	return string(b)
 }
 
-// shown 是客户端 1 的列表：用户消息和回答照 texts，hook 附加上下文的提示写成 hook:原文。
 func (h *harness) shown() []string {
 	out := h.texts(1)
 	h.mu.Lock()
@@ -47,8 +45,6 @@ func (h *harness) expectShown(want ...string) {
 	}
 }
 
-// 进程在跑时 SessionStart hook 的附加上下文同读历史时一样显示：排在这一轮的用户消息后面，几个 hook 的合成一条、按到的先后；
-// 纯文本输出、只有 systemMessage 的、没输出的、别的 hook 事件都不显示。
 func TestHookContextShownAfterUserMessage(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -69,13 +65,11 @@ func TestHookContextShownAfterUserMessage(t *testing.T) {
 	h.expectShown("user:一", "hook:后跑完的先到\n先跑完的后到")
 	h.feed(c, l, answerLines("m1", "回答")...)
 	h.feed(c, l, resultOK)
-	// 同一个进程的下一轮：没有新的 hook 输出，不再显示
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 	h.feed(c, l, initLine("s1"))
 	h.expectShown("user:一", "hook:后跑完的先到\n先跑完的后到", "answer:回答", "user:二")
 }
 
-// 只起进程、还没发消息时（conv.prepare）先攒着，列表不变；等第一条消息那一轮开始才显示。
 func TestHookContextWaitsForFirstMessage(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -88,8 +82,6 @@ func TestHookContextWaitsForFirstMessage(t *testing.T) {
 	h.expectShown("user:一", "hook:仓库信息")
 }
 
-// 接着会话再起进程时 hook 多半给同样的内容：会话里已经有过的一段不再显示，新的一段照常显示。
-// 没等到下一轮进程就结束的那次不算有过。
 func TestHookContextNotRepeatedOnResume(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -101,7 +93,6 @@ func TestHookContextNotRepeatedOnResume(t *testing.T) {
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
-	// 起了进程、hook 给了新的一段，但没等到下一轮就结束：这一段没写进会话记录
 	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
 	l = h.link(1)
 	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("乙")))
@@ -123,7 +114,6 @@ func TestHookContextNotRepeatedOnResume(t *testing.T) {
 	h.expectShown("user:一", "hook:甲\n固定", "user:二", "hook:乙", "user:三")
 }
 
-// 打开已有的会话：记录里有过的各段由读历史的一方报来（hook_seen，含没载入的更早部分里的），接着起进程时同样不再显示。
 func TestHookContextSeenInHistory(t *testing.T) {
 	h := newHarness(t)
 	h.history = HistoryResult{
@@ -146,7 +136,6 @@ func TestHookContextSeenInHistory(t *testing.T) {
 	h.expectShown("user:旧问题", "hook:仓库信息", "user:新问题", "hook:这次新给的")
 }
 
-// 历史还没载完就发了消息（定时任务）：一轮开头到了也先不显示，载完才知道哪些是记录里有过的，只显示新的一段。
 func TestHookContextWaitsForHistory(t *testing.T) {
 	h := newHarness(t)
 	h.history = HistoryResult{
@@ -187,7 +176,6 @@ func TestHookContextSameTextInOneRun(t *testing.T) {
 	h.expectShown("user:一", "hook:重复\n重复", "user:二")
 }
 
-// /clear 换了新会话：原会话里还没轮到显示的不带过去，新会话的记录是空的，/clear 之后 hook 再给的同样内容照常显示。
 func TestHookContextAfterClear(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -240,7 +228,6 @@ func TestHookContextShownAgainAfterCompact(t *testing.T) {
 	}
 }
 
-// 分支出的会话带着原会话的记录：原会话里有过的一段，分支起进程时不再显示。
 func TestHookContextSeenInFork(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

@@ -11,8 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 同一台设备上两个对话共用一条还没连上的连接、同时在打开：前台那个失败、连接被丢掉后，
-// 后台那个不能停在「打开中」，要在新连接上重开并把结果交给等它的人。
 func TestSharedDeadConnFailureDoesNotStrandOtherOpening(t *testing.T) {
 	d := hubtest.NewDevices()
 	var (
@@ -23,7 +21,6 @@ func TestSharedDeadConnFailureDoesNotStrandOtherOpening(t *testing.T) {
 		releaseA = make(chan struct{})
 		releaseB = make(chan struct{})
 	)
-	// 只有测试 goroutine 关这两个通道；中途失败时收尾放开还卡着的请求
 	release := func(ch chan struct{}) {
 		select {
 		case <-ch:
@@ -39,7 +36,6 @@ func TestSharedDeadConnFailureDoesNotStrandOtherOpening(t *testing.T) {
 		}
 		isFirst := first == l
 		mu.Unlock()
-		// 不报连上：这条连接一次都没连上过
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method != "conv.open" {
 				return nil, nil
@@ -80,13 +76,11 @@ func TestSharedDeadConnFailureDoesNotStrandOtherOpening(t *testing.T) {
 	<-enteredA
 	<-enteredB
 
-	// 前台的先失败：没连上过的连接被丢掉
 	release(releaseA)
 	ah.waitFor(t, 5*time.Second, "前台对话打开失败", func() bool {
 		c := ah.hub.Conv(convA)
 		return c != nil && !c.Opening && c.Problem != nil
 	})
-	// 旧连接上后台那个的请求随后也失败（连接已关）
 	release(releaseB)
 	ah.waitFor(t, 5*time.Second, "后台对话的打开结果", func() bool { return doneB })
 	if errB != nil {

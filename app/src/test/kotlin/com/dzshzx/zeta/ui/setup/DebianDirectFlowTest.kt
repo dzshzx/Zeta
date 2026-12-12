@@ -15,14 +15,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 从 Debian 的 SSH 配置建立直连：探测、确认主机指纹、输入口令一步步往下走，每一步带上前面确认过的指纹和输入过的口令； 取消时这些都丢掉；走不通时按调用方给不给改走 Debian
- * 的退路，问一句或说一声。探测换成假的。
- */
 class DebianDirectFlowTest {
     private val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
 
-    /** 一次探测收到的：目标、确认过的主机公钥、口令。 */
     private data class Probed(
         val target: String,
         val accept: String?,
@@ -64,7 +59,6 @@ class DebianDirectFlowTest {
         )
     }
 
-    /** 等这次探测和它之后的处理都做完（探测在 IO 线程上）。 */
     private fun settled() = runBlocking { scope.coroutineContext.job.settle() }
 
     @Test
@@ -77,7 +71,6 @@ class DebianDirectFlowTest {
         assertFalse(flow.busy)
     }
 
-    /** 确认指纹后再探测时带上它；再要口令时，口令和确认过的指纹一起带上；输入框随即清空。 */
     @Test
     fun eachStepCarriesWhatWasConfirmedBefore() {
         val flow = flow(trust, passphrase, readyOutcome)
@@ -105,7 +98,6 @@ class DebianDirectFlowTest {
         assertEquals(listOf(readyOutcome), ready)
     }
 
-    /** 不信任这个指纹：不再探测，之后点确认也没有反应；放弃输入口令时输入框清空。 */
     @Test
     fun dismissingStopsTheFlow() {
         val flow = flow(passphrase, trust)
@@ -126,7 +118,6 @@ class DebianDirectFlowTest {
         assertTrue(ready.isEmpty())
     }
 
-    /** 探测还没回来时再点开始不会再探一次。 */
     @Test
     fun startWhileProbingIsIgnored() {
         val gate = CountDownLatch(1)
@@ -140,7 +131,6 @@ class DebianDirectFlowTest {
         assertFalse(flow.busy)
     }
 
-    /** 走不通（要跳板机，或连不上）：给了退路时问要不要改走 Debian，确认后交回目标；没给退路时只说一声。 */
     @Test
     fun deadEndsOfferTheDebianFallbackOrANotice() {
         val asking = flow(Outcome.UnsupportedProxy("ProxyJump bastion"), Outcome.Failed("超时"))

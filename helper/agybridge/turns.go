@@ -45,8 +45,6 @@ func (b *bridge) enqueuePrompt(q queuedPrompt) {
 	b.scheduleNextLocked()
 }
 
-// canStepInjectLocked 判断当前是否可以将新消息并发注入正在进行中的轮次（单步插话）：
-// 要求已有活跃非 /clear、未结束且未被打断的轮次，会话已就绪、未排队 /clear、且不在 swarm 抢占交接期间。
 func (b *bridge) canStepInjectLocked() bool {
 	if b.activeTurn == nil || b.activeTurn.q.Clear || b.activeTurn.finished || b.activeTurn.interrupted {
 		return false
@@ -80,8 +78,6 @@ func (b *bridge) startStepInjectTurnLocked(q queuedPrompt) {
 	go b.runConcurrentPromptTurn(t)
 }
 
-// flushPendingStepSteersLocked 在步骤完成边界将尚未宣布开始的单步插话冲刷出去：
-// 先关闭开放块并推进消息号，再按到达顺序发出 command_lifecycle/started，使插话严格落在上一步结果与下一步输出之间。
 func (b *bridge) flushPendingStepSteersLocked() {
 	if len(b.pendingStepSteers) == 0 || b.curStream == nil {
 		return
@@ -261,7 +257,6 @@ func (b *bridge) runPromptTurn(t *turnState) {
 	})
 }
 
-// runConcurrentPromptTurn 并发发出新的 session/prompt（用于运行中单步插话交棒或 swarm 等待期间抢占前轮）。
 func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 	defer func() {
 		b.PostToLoop(func() { b.releaseTurnLocked(t) })
@@ -308,7 +303,6 @@ func (b *bridge) callPrompt(t *turnState, params map[string]any) {
 	b.completePromptTurn(t, settled)
 }
 
-// postPromptSettle 把应答的结算投进事件循环，结算结果写入 settled；队列已关闭时关闭 settled。
 func (b *bridge) postPromptSettle(t *turnState, resRaw json.RawMessage, err error, settled chan<- promptSettlement) {
 	if !b.PostToLoop(func() { settled <- b.settlePromptReplyLocked(t, promptResultOf(resRaw, err), err) }) {
 		close(settled)
@@ -323,17 +317,15 @@ func promptResultOf(resRaw json.RawMessage, err error) acpPromptResult {
 	return pr
 }
 
-// promptSettlement 是事件循环结算 session/prompt 应答的结果，交给调用协程收尾。
 type promptSettlement struct {
 	pr               acpPromptResult
-	err              error  // 应答出错（含进程退出、发送失败、超时）
-	finished         bool   // 本轮已收尾，调用协程无需再发 result
-	forkMsgID        string // 本轮最后一条消息号，作为逐轮分叉锚点
-	canDiskFallback  bool   // 没拿到消息号时，可按磁盘记录里新增的最大步号补锚点
+	err              error
+	finished         bool
+	forkMsgID        string
+	canDiskFallback  bool
 	prevReportedStep int
 }
 
-// completePromptTurn 在调用协程上等事件循环结算完应答，再做需要离开事件循环的收尾（核对子代理任务、补分叉锚点、发出整轮 result）。
 func (b *bridge) completePromptTurn(t *turnState, settled <-chan promptSettlement) {
 	if b.afterPromptReply != nil {
 		b.afterPromptReply(t)
@@ -363,13 +355,8 @@ func (b *bridge) completePromptTurn(t *turnState, settled <-chan promptSettlemen
 	})
 }
 
-// settlePromptReplyLocked 在事件循环上结算 session/prompt 应答：关闭本轮的流（仅在 curStream 仍指向本轮时置 nil，
-// 绝不误关新轮的流）、冲刷或取消待宣布的插话，并取出分叉锚点。finished 为真表示本轮已收尾，调用协程无需再发 result。
 func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err error) promptSettlement {
 	if t.steered {
-		// 本 prompt 已将活跃轮次交棒给后续单步插话：只累计用量并释放占位，
-		// 不关闭共享流、不取消进行中的权限确认、也不提前发出整轮 result；
-		// 若为正常交棒且未被打断，标记已交棒并在当前无运行中工具时立即冲刷待宣布的插话。
 		t.finished = true
 		b.accumulateUsageLocked(pr)
 		if err == nil && pr.StopReason != "cancelled" && !t.interrupted && (b.activeTurn == nil || !b.activeTurn.interrupted) && len(b.pendingStepSteers) > 0 {
@@ -387,7 +374,6 @@ func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err e
 		return promptSettlement{finished: true}
 	}
 	if b.pendingTurn == t {
-		// 防御性兜底：若新轮早于被抢占的前轮返回，先收尾前轮再激活本轮。
 		b.forceFinishPreemptedLocked()
 		b.activatePendingTurnLocked()
 	}

@@ -38,7 +38,6 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	if !on && hosts[i].Via == sshlink.ViaDebian && hosts[i].Target != "" {
 		dropDebian = append(dropDebian, hosts[i].Target)
 	}
-	// 两个方向都换掉连接：开着时连着的要断开，关着时留下的是答已断开的假连接
 	h.dropLinks(id, dropDebian...)
 	h.Refresh()
 	if here && on {
@@ -47,7 +46,6 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	return err
 }
 
-// releaseChatsForDisconnect 扫单表放开设备 id 上的全部对话：前台对话留作离线占位（保留原 convID 与会话/key 供重连恢复），其余直接关闭。
 func (h *Hub) releaseChatsForDisconnect(id string) {
 	for _, e := range h.convs.forBackend(id) {
 		if e.id != h.convs.foregroundID {
@@ -86,8 +84,6 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 	}
 }
 
-// dropLinks 同步关掉设备 id 上给对话用的和取大块数据的 serve 连接，丢掉它的设置缓存，只保留「连接」开着的直连 SSH，
-// 并交由底层异步关闭 dropDebian 中不再被任何已保留经 Debian 设备使用的 OpenSSH 主连接。
 func (h *Hub) dropLinks(id string, dropDebian ...string) {
 	h.closeConn(id)
 	h.closeBulk(id)
@@ -96,7 +92,6 @@ func (h *Hub) dropLinks(id string, dropDebian ...string) {
 	h.conn.Retain(keep, h.unretainedDebianTargets(keep, dropDebian)...)
 }
 
-// unretainedDebianTargets 从候选经 Debian 目标中去掉空串与仍在 keep 里保持连接的其它 ViaDebian 设备目标，去重后返回。
 func (h *Hub) unretainedDebianTargets(keep, candidates []string) []string {
 	var out []string
 	for _, target := range candidates {
@@ -119,13 +114,11 @@ func (h *Hub) Working(id string) bool {
 	return c != nil && deviceConvs{conn: c}.Busy()
 }
 
-// Off：设备 id 的「连接」关着。
 func (h *Hub) Off(id string) bool {
 	x, ok := h.Host(id)
 	return ok && x.Off
 }
 
-// connectedIDs 是「连接」开着的各台设备（SSH 连接只留它们的）。
 func (h *Hub) connectedIDs() []string {
 	var ids []string
 	for _, x := range h.hosts {
@@ -136,11 +129,8 @@ func (h *Hub) connectedIDs() []string {
 	return ids
 }
 
-// offline 是「连接」关着的设备 x 上要连设备的请求得到的错误。
 func offline(x sshlink.Host) error { return errors.New(locales.HubOffline(x.Name())) }
 
-// gatedConn 与 gatedFiles 是中枢实际用的连接/文件端口：「连接」关着的设备（sshlink.Host.Off）不去连，要连它的都答已断开。
-// 要连设备的入口都带着那台的 Host，在这里拦一次，中枢里取连接、传附件、查路径的地方不用各自判断。
 type gatedConn struct{ Connector }
 
 func (g gatedConn) OpenChat(x sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink {
@@ -180,7 +170,6 @@ func (g gatedFiles) CheckPath(x sshlink.Host, path string) (hostlink.PathKind, e
 	return g.Files.CheckPath(x, path)
 }
 
-// offLink 是「连接」关着的设备上的假连接：不连设备，每个请求都答已断开。
 type offLink struct{ err error }
 
 func (l offLink) Call(context.Context, string, map[string]any) (json.RawMessage, error) {

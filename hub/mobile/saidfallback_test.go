@@ -10,8 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// 中枢比核心旧时（核心被别的客户端换成了新版），核心推来的种类码中枢的文字表里没有：界面显示核心附带的源语言原文，
-// 不显示种类码；认识的种类码照旧按界面语言出字。
 func TestSaidKeepsCoreTextForUnknownCodes(t *testing.T) {
 	raw := `[{"kind":"notice","id":"n1","text":"新核心的提示","code":"noticeFromNewerCore","args":{"n":1}},
 		{"kind":"notice","id":"n2","text":"已停止","code":"noticeStopped"},
@@ -37,7 +35,6 @@ func TestSaidKeepsCoreTextForUnknownCodes(t *testing.T) {
 	}
 }
 
-// 确认卡同上：通知那一句、子代理的兜底叫法、工具标题、「以后不再询问」的几条。
 func TestPromptsSaidKeepsCoreTextForUnknownCodes(t *testing.T) {
 	newer := prompt.Prompt{
 		Notice: "新核心的通知", NoticeCode: "promptFromNewerCore",
@@ -66,7 +63,6 @@ func TestPromptsSaidKeepsCoreTextForUnknownCodes(t *testing.T) {
 	}
 }
 
-// 就地出字只改调用方独占的那层切片：和对话共用的 Steps 有字要换时先克隆，没有要换的不克隆；said 不改传入的切片。
 func TestSaidInPlaceLeavesSharedStepsAlone(t *testing.T) {
 	raw := `[{"kind":"notice","id":"n1","text":"已停止","code":"noticeStopped"},
 		{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"t1","name":"Read","status":"failed","result":"已中断","result_code":"stepInterrupted"}]},

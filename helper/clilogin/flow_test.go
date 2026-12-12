@@ -30,7 +30,6 @@ func TestFlowAbortCalledOnceUnderConcurrentCancelAndTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	// 几个取消和 Life 到点同时发生（到点时定时器调的就是 stop）：合计只触发一次 OnAbort
 	f.mu.Lock()
 	run := f.cur
 	f.mu.Unlock()
@@ -50,7 +49,6 @@ func TestFlowAbortCalledOnceUnderConcurrentCancelAndTimeout(t *testing.T) {
 	}
 }
 
-// 一直没人贴授权码：过了 Life 结束登录进程，并恢复登录前的账号。
 func TestFlowLifeEndsAbandonedLogin(t *testing.T) {
 	var aborts atomic.Int32
 	var f Flow
@@ -111,7 +109,6 @@ func TestFlowPreservesURLWithPortAndNestedColon(t *testing.T) {
 	}
 }
 
-// loginProbe 记下 Finish 与 OnAbort 的调用，供登录收尾的测试断言。
 type loginProbe struct {
 	finished atomic.Int32
 	aborts   atomic.Int32
@@ -140,7 +137,6 @@ func awaitLogin(t *testing.T, done <-chan struct{}) {
 	}
 }
 
-// 直接停在计时器已触发、即将判超时的分支，不靠 select 随机选中它。
 func TestWaitURLPrefersURLOverExitAndTimeout(t *testing.T) {
 	const url = "https://example.com/auth"
 	for _, exit := range []bool{false, true} {
@@ -216,7 +212,6 @@ func TestURLTimeoutJoinsReaders(t *testing.T) {
 	})
 }
 
-// 等子进程和两个读取协程全部退出再读，验证网址和结束标记的顺序。
 func TestLoginURLBeforeExit(t *testing.T) {
 	for _, script := range []string{`printf "https://example.com/auth\n"`, "exit 1"} {
 		var p loginProbe
@@ -259,7 +254,6 @@ func TestFlowFinishesWhenLoginExitsOnItsOwn(t *testing.T) {
 	if got := p.name.Load(); got != "acct-b" {
 		t.Fatalf("Finish name = %v, want acct-b", got)
 	}
-	// 登录完成后用户才把回调网址贴回来：答那次保存的结果，不报登录已结束。
 	res, err := f.Submit(context.Background(), "http://localhost:1455/auth/callback?code=x")
 	if err != nil {
 		t.Fatalf("Submit after self-finish: %v", err)
@@ -270,7 +264,6 @@ func TestFlowFinishesWhenLoginExitsOnItsOwn(t *testing.T) {
 	if p.finished.Load() != 1 || p.aborts.Load() != 0 {
 		t.Fatalf("finished=%d aborts=%d, want 1 and 0", p.finished.Load(), p.aborts.Load())
 	}
-	// 结果只答一次，再交码说没有在等的登录。
 	_, err = f.Submit(context.Background(), "again")
 	var pr Problem
 	if !errors.As(err, &pr) || pr.Code() != CodeNoLogin {
@@ -310,7 +303,6 @@ func TestFlowAbortsWhenLoginFailsOnItsOwn(t *testing.T) {
 	if p.finished.Load() != 0 {
 		t.Fatalf("Finish called %d times, want 0", p.finished.Load())
 	}
-	// 之后贴码答登录失败（不带代号，客户端照样当登录已结束）；再贴一次就没有可答的了。
 	_, err = f.Submit(context.Background(), "code")
 	var pr Problem
 	if err == nil || errors.As(err, &pr) {
@@ -322,8 +314,6 @@ func TestFlowAbortsWhenLoginFailsOnItsOwn(t *testing.T) {
 	}
 }
 
-// 登录进程收到码后先往错误输出写一行（如提示）再退出，保存比 ComplaintSettle 慢得多：仍等收尾做完、答保存的账号名，
-// 不当成码没收完。
 func TestFlowSubmitWaitsForSlowFinishAfterComplaint(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		run := &loginRun{
@@ -338,7 +328,7 @@ func TestFlowSubmitWaitsForSlowFinishAfterComplaint(t *testing.T) {
 		var err error
 		answered := false
 		go func() { res, err = f.waitResult(t.Context(), run); answered = true }()
-		synctest.Wait() // 已经读到那行提示，正等着看进程退不退
+		synctest.Wait()
 		close(run.done)
 		time.Sleep(10 * run.timeouts.ComplaintSettle)
 		synctest.Wait()
@@ -354,7 +344,6 @@ func TestFlowSubmitWaitsForSlowFinishAfterComplaint(t *testing.T) {
 	})
 }
 
-// 登录进程自己完成登录但保存失败：之后贴码答保存失败的原因，不笼统说没有在等的登录。
 func TestFlowLastResultKeepsFinishError(t *testing.T) {
 	var p loginProbe
 	var f Flow
@@ -372,7 +361,6 @@ func TestFlowLastResultKeepsFinishError(t *testing.T) {
 	}
 }
 
-// 登录进程自己完成登录、正在保存新账号时开始下一个登录：等保存做完再 Prepare，不和它交错。
 func TestFlowStartWaitsForPreviousFinish(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
@@ -395,7 +383,6 @@ func TestFlowStartWaitsForPreviousFinish(t *testing.T) {
 	})
 }
 
-// 登录中止（这里是登录命令自己失败退出）时 OnAbort 先恢复原号，之后 OnAborted 恰好调一次。
 func TestFlowOnAbortedAfterOnAbort(t *testing.T) {
 	var p loginProbe
 	var f Flow
@@ -418,7 +405,6 @@ func TestFlowOnAbortedAfterOnAbort(t *testing.T) {
 	}
 }
 
-// Flow 之外的登录（Exclusive）和 Start 排同一个队：正在开始的登录拿到网址后先被结束，再跑 fn。
 func TestFlowExclusiveWaitsForStart(t *testing.T) {
 	var p loginProbe
 	var f Flow
@@ -454,7 +440,6 @@ func TestFlowExclusiveWaitsForStart(t *testing.T) {
 	}
 }
 
-// 「取消登录」只结束正在等授权码的登录、立即返回，不等已经在保存的上一个登录收尾。
 func TestFlowStopDoesNotWaitForFinish(t *testing.T) {
 	var f Flow
 	release := make(chan struct{})
@@ -482,7 +467,6 @@ func TestFlowStopDoesNotWaitForFinish(t *testing.T) {
 	}
 }
 
-// 排队等上一个登录收尾时请求已经超时：不再 Prepare、不起登录进程。
 func TestFlowStartSkipsPrepareAfterDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
@@ -497,7 +481,6 @@ func TestFlowStartSkipsPrepareAfterDeadline(t *testing.T) {
 	})
 }
 
-// 贴码答了结果之后，几乎同时到的另一次贴码说没有在等的登录，不再答一遍。
 func TestFlowResultAnsweredOnce(t *testing.T) {
 	var p loginProbe
 	var f Flow
@@ -531,7 +514,6 @@ func TestFlowResultAnsweredOnce(t *testing.T) {
 	}
 }
 
-// 两个 Start 同时来：一个接一个做，后一个结束前一个（OnAbort 一次），最后只剩一个在等授权码的登录。
 func TestFlowConcurrentStartsSerialize(t *testing.T) {
 	var aborts, prepares atomic.Int32
 	var f Flow
@@ -557,7 +539,6 @@ func TestFlowConcurrentStartsSerialize(t *testing.T) {
 	}
 }
 
-// 登录收尾记下新号时调 OnSaved，带的 id 同 Start 结果里的 id；LastSaved 报的也是它。失败的登录不调。
 func TestFlowOnSavedReportsStartID(t *testing.T) {
 	var f Flow
 	got := make(chan Saved, 4)
@@ -599,12 +580,11 @@ func TestFlowOnSavedReportsStartID(t *testing.T) {
 	}
 }
 
-// 不经 Start 完成的登录（Codex 用 API Key）经 Record 走同一个出口：编新号、更新 LastSaved、调 OnSaved。
 func TestFlowRecord(t *testing.T) {
 	var f Flow
 	var got []Saved
 	f.OnSaved(func(s Saved) { got = append(got, s) })
-	f.Record("", "acct-a") // 没有账号名时不记
+	f.Record("", "acct-a")
 	f.Record("acct-k", "acct-a")
 	if len(got) != 1 || got[0].Name != "acct-k" || got[0].Before != "acct-a" || got[0].ID == "" {
 		t.Fatalf("OnSaved = %+v", got)
@@ -618,11 +598,10 @@ func TestFlowRecord(t *testing.T) {
 	}
 }
 
-// 上一个登录没取消就开始下一个：登录前的号在上一个登录被结束、存档前的号恢复之后才读，不读成登录中途的空号。
 func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
 	var f Flow
 	var mu sync.Mutex
-	current := "" // 登录中途：在用的号已存档并退出
+	current := ""
 	read := func() string { mu.Lock(); defer mu.Unlock(); return current }
 	got := make(chan Saved, 1)
 	f.OnSaved(func(s Saved) { got <- s })
@@ -631,7 +610,7 @@ func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
 		Command: func() *exec.Cmd {
 			return exec.Command("bash", "-c", `printf "https://example.com/auth\n"; IFS= read -r _`)
 		},
-		OnAbort: func() { mu.Lock(); current = "acct-a"; mu.Unlock() }, // 恢复登录前的号
+		OnAbort: func() { mu.Lock(); current = "acct-a"; mu.Unlock() },
 	}
 	if _, err := f.Start(WithBefore(context.Background(), read), first, Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
 		t.Fatalf("Start: %v", err)

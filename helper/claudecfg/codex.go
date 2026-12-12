@@ -69,7 +69,6 @@ func CodexDefaultSpeedFromConfig(data []byte) string {
 	return codexSpeedOf(o)
 }
 
-// codexModeOf 是配置对应的权限模式；三个键都没设时是空串。
 func codexModeOf(s *object) string {
 	approval, reviewer, sandbox := nonBlank(s, "approval_policy"), nonBlank(s, "approvals_reviewer"), nonBlank(s, "sandbox_mode")
 	if approval == "" && reviewer == "" && sandbox == "" {

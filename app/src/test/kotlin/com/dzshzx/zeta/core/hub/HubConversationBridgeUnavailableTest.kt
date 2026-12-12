@@ -26,7 +26,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** 中枢没起来（[HubConversationOps] 取不到传输层）时，带回调的对话调用回一次失败，空白新对话下一次还会重试打开。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -67,7 +66,6 @@ class HubConversationBridgeUnavailableTest {
     @Test
     fun backgroundSendsWithoutHubReportFailure() {
         val conv = conversations.current
-        // 发送入口 send 在中枢起不来时回报「主机断开」，不再有单独的后台发送入口
         val sendErr = AtomicReference<String?>()
         bridge.conversations.send(
             conv,

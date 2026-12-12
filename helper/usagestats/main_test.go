@@ -1,4 +1,3 @@
-// 命令行入口 run：各子命令的输出块、警告与价格对齐的触发条件。
 package usagestats
 
 import (
@@ -20,7 +19,6 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	return Run(argv, "", os.Stdin, stdout, stderr)
 }
 
-// cliRun 在 ctx 的库与目录上跑一次 run，返回解析后的 JSON 输出。测试自己的连接先关掉（已关过的跳过），可以连着跑几条命令。
 func cliRun(t *testing.T, ctx *Context, argv ...string) map[string]any {
 	t.Helper()
 	if err := ctx.DB.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
@@ -38,7 +36,6 @@ func cliRun(t *testing.T, ctx *Context, argv ...string) map[string]any {
 	return parsed
 }
 
-// cliPathArgs 是把 run 指到 ctx 的库与各目录的参数；加了新的路径参数时只改这里。
 func cliPathArgs(ctx *Context) []string {
 	a := ctx.Args
 	return []string{
@@ -48,7 +45,6 @@ func cliPathArgs(ctx *Context) []string {
 	}
 }
 
-// cliWriteSession 在 Claude 项目目录下写一个只含一条消息的会话日志。
 func cliWriteSession(t *testing.T, ctx *Context, model string) {
 	t.Helper()
 	path := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "s.jsonl")
@@ -183,8 +179,6 @@ func TestNoPricesWarns(t *testing.T) {
 	}
 }
 
-// 价格页连不上、库里从没对齐过价格时：一次运行里只抓一次（开头为新库拉的那次之后，报表不再抓）；
-// 一小时内的下一次运行也不再抓，不让每次运行都等一次超时；加 --refresh-prices 立即重试，也只抓一次。
 func TestPriceFetchFailureNotRetried(t *testing.T) {
 	ctx := newTestContext(t)
 	cliMustExec(t, ctx, "DELETE FROM price_checks")
@@ -300,7 +294,6 @@ func TestParseArgsReadsValues(t *testing.T) {
 	}
 }
 
-// 按日趋势里一天的 models 按当天金额从高到低列出；没有价格的模型排在最后。
 func TestDailyModelsOrderedByCostDescending(t *testing.T) {
 	ctx := newTestContext(t)
 	ts := float64(time.Now().Unix())
@@ -327,7 +320,6 @@ func TestDailyModelsOrderedByCostDescending(t *testing.T) {
 	}
 }
 
-// sources 的键按来源名排序（JSON 由 encoding/json 排序），与 --source 的书写顺序无关；--text 按同一顺序分段。
 func TestSourcesListedByName(t *testing.T) {
 	ctx := newTestContext(t)
 	if err := ctx.DB.Close(); err != nil {

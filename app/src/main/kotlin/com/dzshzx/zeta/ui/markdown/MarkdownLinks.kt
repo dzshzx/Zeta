@@ -41,7 +41,6 @@ internal class MarkdownUriHandler(
     }
 }
 
-/** 在 [content] 范围内换上 Markdown 的链接处理器。 */
 @Composable
 internal fun ProvideMarkdownLinks(content: @Composable () -> Unit) {
     val outer = LocalUriHandler.current

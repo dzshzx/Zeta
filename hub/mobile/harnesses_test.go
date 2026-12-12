@@ -10,8 +10,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 工具描述：不给设备时是中枢自带的；设备连上核心后 state 的设备项带着那台下发的，叫法按界面语言说好；
-// 描述和语言没变时设备项里是同一个指针（state.delta 靠 == 判断设备变没变），换了语言跟着换。
 func TestHarnesses(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	i18n.SetLocaleFunc(func() string { return "en" })
@@ -35,7 +33,7 @@ func TestHarnesses(t *testing.T) {
 	}
 	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
 	id := call[AddReply](t, c, "add", map[string]string{"token": p.Token}).ID
-	call[OKReply](t, c, "settings.open", nil) // 打开设置时连上那台
+	call[OKReply](t, c, "settings.open", nil)
 	var first *[]sessionproto.HarnessInfo
 	until(t, c, changed, func() bool {
 		first = c.stateDelta(0, "").State.Devices[0].Harnesses
@@ -56,7 +54,6 @@ func TestHarnesses(t *testing.T) {
 			t.Errorf("换了语言：%+v", *zh)
 		}
 	})
-	// 删设备后 OnHostRemoved 清理 said 缓存，不留在读路径
 	call[OKReply](t, c, "remove", map[string]string{"id": id})
 	var residual bool
 	c.Do(func() { _, residual = c.said[id] })

@@ -8,7 +8,6 @@ fun formatBytes(bytes: Long): String {
     val units = listOf("KB", "MB", "GB", "TB")
     var value = bytes / 1000.0
     var unit = 0
-    // 999.6 KB 显示出来会是 1000 KB，这时进到下一个单位
     while (value >= 999.5 && unit < units.lastIndex) {
         value /= 1000
         unit++

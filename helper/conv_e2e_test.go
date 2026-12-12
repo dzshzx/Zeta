@@ -13,8 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
-// 整条链路：客户端经 serve 发 conv.*，核心起 host-run，host-run 起按剧本回话的假 Claude（tools/fake-claude），
-// 回答一路推回客户端。用测试版的目录名（zeta-dev）：只有测试版的 host-run 认假 Claude 的剧本（helper/host/env.go 的 resolveClaudeLaunch）。
 func TestConversationThroughCore(t *testing.T) {
 	for _, tool := range []string{"jq", "bash"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -48,7 +46,6 @@ func TestConversationThroughCore(t *testing.T) {
 	if view.state["busy"] != false || view.state["process"] != true || view.state["session"] == "" {
 		t.Fatalf("状态：busy %v process %v session %v", view.state["busy"], view.state["process"], view.state["session"])
 	}
-	// 发消息的客户端报的设备名记在托管目录的 meta.json 里，另一个包查别处占用时说得出在哪台设备上
 	key, _ := view.state["host_key"].(string)
 	if meta, err := host.ReadMeta(filepath.Join(e.Hosts, key)); key == "" || err != nil || meta.Client.Name != "Xiaomi 17" {
 		t.Fatalf("托管目录 %q 里记的设备：meta=%+v err=%v", key, meta, err)
@@ -67,7 +64,6 @@ func TestConversationThroughCore(t *testing.T) {
 		t.Fatalf("会话记录：%s", data)
 	}
 
-	// 结束进程：托管目录随之清掉
 	c.send(`{"id":3,"method":"conv.end","conv":"a"}`)
 	view.until(t, c, func(obj) bool { return view.state["process"] == false })
 	deadline := time.Now().Add(15 * time.Second)
@@ -117,7 +113,6 @@ func quote(s string) string {
 	return string(b)
 }
 
-// convView 扮客户端：把 conv.state、conv.items 的整份和增量拼起来。
 type convView struct {
 	state map[string]any
 	items []any
@@ -144,7 +139,6 @@ func (v *convView) apply(m obj) {
 	}
 }
 
-// until 一行行读 serve 的输出并拼起来，直到 done 对某一行为真，返回那一行；限时 30 秒。
 func (v *convView) until(t *testing.T, c *serveClient, done func(obj) bool) obj {
 	t.Helper()
 	deadline := time.After(30 * time.Second)
@@ -177,7 +171,6 @@ func (v *convView) texts() []string {
 	return out
 }
 
-// 交班时正在回答的对话不断：旧核心放开托管进程，新核心起来时接回它，这一轮在新核心里答完。
 func TestHandoverKeepsATurnRunning(t *testing.T) {
 	e, p := coreEnv(t, "zeta-dev")
 	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半","chunk":8,"delay":1}]}`)
@@ -187,14 +180,12 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 	view := &convView{}
 	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
 	view.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" })
-	// 用户选了计划模式，这一条是后台运行的（进程在 acceptEdits 上）：接回后用户的模式照记下的恢复
 	a.send(`{"id":5,"method":"conv.mode","conv":"a","value":"plan"}`)
 	a.send(`{"id":2,"method":"conv.send","conv":"a","text":"讲一段","mode":"acceptEdits"}`)
 	view.until(t, a, func(obj) bool { return slices.Contains(view.texts(), "answer:前半") })
 	session, _ := view.state["session"].(string)
 	old := corePid(p)
 
-	// 新版本的 serve 连上来：旧核心交班，正在回答的那个由新核心接回
 	useBuild(t, "9")
 	b := startServe(t, e, testIdle)
 	activity := &convView{}
@@ -212,7 +203,6 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 		t.Fatalf("核心没换：旧 %d，现在 %d", old, pid)
 	}
 
-	// 放行剧本：这一轮在新核心里答完
 	if err := os.WriteFile(fake+"/marks/go", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +218,6 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 	}
 }
 
-// conv.prepare 经核心只起进程、不发消息；之后那一轮里 Claude Code 报的 rate_limit_event 由核心存进额度，quota.get 直接读到。
 func TestPrepareAndRateLimitThroughCore(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	fakeLogin(t, e.Home, "uuid-a", "a@example.com")
@@ -259,8 +248,6 @@ func TestPrepareAndRateLimitThroughCore(t *testing.T) {
 	}
 }
 
-// 核心替客户端算的规则走一遍真链路：接着一个会话记录里带图的旧会话，重新生成（resend）时核心自己从记录里取回原消息的字和图、
-// 剪掉那一轮再发；假 Claude 这一轮调 TodoWrite，任务清单经 conv.state 的 todos 推来。
 func TestConvRulesThroughCore(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"tool":"TodoWrite","input":{"todos":[{"content":"看图","status":"in_progress","activeForm":"正在看图"},{"content":"回答","status":"pending"}]},"result":"Todos have been modified successfully"},{"text":"看完了"}]}`)

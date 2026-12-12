@@ -34,7 +34,6 @@ object ZetaPrefs {
         var text = now
         for (key in orig.keys()) text =
             put(text, key, orig.optString(key).takeUnless { orig.isNull(key) })
-        // 值已经是原样（测试自己改回了）时不写、不停测试版：停了的话下一个测试要冷启动
         if (text != now) write(text)
         Device.sh("rm -f $origFile")
     }
@@ -86,7 +85,6 @@ object ZetaPrefs {
         }
     }
 
-    /** 去掉键 [key] 原来的那一项；[element] 不为 null 时放到 </map> 前。 */
     private fun put(text: String, key: String, element: String?): String {
         var t = text
         while (true) t = span(t, key)?.let { t.removeRange(it) } ?: break

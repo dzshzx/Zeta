@@ -46,12 +46,10 @@ type Tracker struct {
 	baseTokens        *Tokens
 	baseCost          *float64
 
-	// historyTurn 是从会话记录读到的、还没结束的一轮，按消息 id 记（一条消息按内容块拆成几行，每行都带同一份 usage），按第一次出现的先后排。
 	historyTurn     []historyMessage
 	historyIndex    map[string]int
 	historyDuration *int64
 
-	// liveMsgs 是实时运行中、尚未收到 result 结算的 assistant 消息（含主对话与前/后台子代理），按 message.id 去重。
 	liveMsgs map[string]liveMessage
 
 	// 外部磁盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
@@ -75,13 +73,11 @@ type ExternalUsage struct {
 	Children        map[string]Tokens
 }
 
-// historyMessage 是会话记录里一条消息的 token 数和估出来的费用（估不出来时 cost 为 nil）。
 type historyMessage struct {
 	tokens Tokens
 	cost   *float64
 }
 
-// liveMessage 是运行中尚未收到 result 结算的 assistant 消息及其归属（主对话或子代理）。
 type liveMessage struct {
 	historyMessage
 	main bool
@@ -143,7 +139,6 @@ type compactMetadata struct {
 	PostTokens *int64 `json:"post_tokens"`
 }
 
-// event 是一行输出事件里用量要看的部分。
 type event struct {
 	CodexTurnID     string  `json:"codex_turn_id"`
 	Type            string  `json:"type"`
@@ -395,7 +390,6 @@ func singleModelKey(models map[string]modelUsage) string {
 	return ""
 }
 
-// windowOf 是 modelUsage 里主对话模型的 contextWindow，没有时取各模型里最大的。
 func (t *Tracker) windowOf(models map[string]modelUsage) *int64 {
 	if m, ok := models[t.model]; ok && t.model != "" && m.ContextWindow != nil {
 		return ptr(*m.ContextWindow)
@@ -409,7 +403,6 @@ func (t *Tracker) windowOf(models map[string]modelUsage) *int64 {
 	return widest
 }
 
-// controlAnswer 是控制请求的应答（control_response 里的 response 一项）。
 type controlAnswer[T any] struct {
 	Response *T `json:"response"`
 }
@@ -500,7 +493,6 @@ func (t *Tracker) ObserveHistory(line []byte) {
 	}
 	switch e.Type {
 	case "user":
-		// 用户亲手发的消息（不是工具结果）开始新的一轮
 		if e.Message != nil && typedByUser(e.Message) {
 			t.flushHistoryTurn()
 		}
@@ -557,14 +549,11 @@ func (t *Tracker) historyMessage(m *message) {
 	}
 }
 
-// subagentModel 是 subagent_usage 行里一个模型的 token 数。
 type subagentModel struct {
 	Model string    `json:"model"`
 	Usage *apiUsage `json:"usage"`
 }
 
-// historySubagent 把一次 Agent 调用发起的子代理（连同它又派的）的用量算进这一轮，按各自的模型估费用；
-// 上下文占用只看主对话，不动。
 func (t *Tracker) historySubagent(toolUseID string, models []subagentModel) {
 	for _, m := range models {
 		tokens, ok := m.Usage.tokens()
@@ -583,7 +572,6 @@ func (t *Tracker) historySubagent(toolUseID string, models []subagentModel) {
 	}
 }
 
-// addHistoryMessage 记下这一轮里的一条消息；同一个 id 再来时替换。
 func (t *Tracker) addHistoryMessage(id string, msg historyMessage) {
 	if i, seen := t.historyIndex[id]; seen {
 		t.historyTurn[i] = msg
@@ -622,7 +610,6 @@ func (t *Tracker) flushHistoryTurn() {
 	cost := ptr(0.0)
 	for _, m := range t.historyTurn {
 		tokens = tokens.Add(m.tokens)
-		// 有一条消息估不出来，这一轮就不报费用
 		if m.cost == nil || cost == nil {
 			cost = nil
 		} else {

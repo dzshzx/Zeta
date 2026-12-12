@@ -36,7 +36,6 @@ import kotlinx.serialization.json.putJsonObject
  */
 class ClaudeConfigCore(
     val harness: String = Harnesses.DEFAULT,
-    /** 发一个请求：方法、参数、最多等多久；ok 时返回 result（同 [com.dzshzx.zeta.core.ServeRequests.call]）。 */
     private val call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
     companion object {
@@ -74,7 +73,6 @@ class ClaudeConfigCore(
         call(
             method,
             buildJsonObject {
-                // 缺省是默认工具，核心照旧认
                 Harnesses.normalize(harness)
                     .takeIf { it != Harnesses.DEFAULT }
                     ?.let { put("harness", it) }
@@ -83,7 +81,6 @@ class ClaudeConfigCore(
             timeoutMs,
         )
 
-    /** 发主机级请求（不附加 harness 参数），结果须是 JSON 对象。 */
     private fun hostResult(
         method: String,
         timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
@@ -92,7 +89,6 @@ class ClaudeConfigCore(
         call(method, buildJsonObject(params), timeoutMs) as? JsonObject
             ?: throw ServeError(Strings.coreConfigBadReply(method))
 
-    /** 发 [method]，结果须是 JSON 对象（[AgyConfigCore] 也用它）。 */
     internal fun result(
         method: String,
         timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
@@ -101,14 +97,11 @@ class ClaudeConfigCore(
         request(method, timeoutMs, params) as? JsonObject
             ?: throw ServeError(Strings.coreConfigBadReply(method))
 
-    /** 发 [method]，取结果数组里的对象（[AgyConfigCore] 也用它）。 */
     internal fun list(
         method: String,
         timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
         params: JsonObjectBuilder.() -> Unit = {},
     ): List<JsonObject> = (request(method, timeoutMs, params) as? JsonArray).objects()
-
-    // ---------- 新对话默认 ----------
 
     fun defaults(): ClaudeDefaults = parseDefaults(result("config.defaults.read"))
 
@@ -149,8 +142,6 @@ class ClaudeConfigCore(
                 put("value", level.orEmpty())
             },
         )
-
-    // ---------- 记忆 ----------
 
     /** 记忆页：[cwd] 是默认工作目录，[project] 是要看的项目（null 时选默认工作目录所在的）。 */
     fun memory(cwd: String, project: String?): MemoryOverview =
@@ -199,8 +190,6 @@ class ClaudeConfigCore(
     fun setAutoDream(on: Boolean) {
         request("config.memory.setAutoDream") { put("on", on) }
     }
-
-    // ---------- Skills ----------
 
     fun skills(): SkillList {
         val o = result("config.skills.list")
@@ -255,8 +244,6 @@ class ClaudeConfigCore(
         request("config.skills.delete") { put("name", name) }
     }
 
-    // ---------- Subagent ----------
-
     fun agents(): List<Subagent> =
         list("config.agents.list").map {
             Subagent(
@@ -292,8 +279,6 @@ class ClaudeConfigCore(
     fun deleteAgent(file: String) {
         request("config.agents.delete") { put("file", file) }
     }
-
-    // ---------- MCP ----------
 
     fun mcpServers(cwd: String): List<McpServer> =
         list("config.mcp.list") { put("cwd", cwd) }
@@ -386,8 +371,6 @@ class ClaudeConfigCore(
         put("name", name)
     }
 
-    // ---------- 主机级手机工具 MCP（zeta-phone-use） ----------
-
     /** 查询这台主机上 zeta-phone-use 的软链接、缓存工具数及三家工具配置状态（config.phone_mcp.status）。 */
     fun phoneMcpStatus(): PhoneMcpStatus =
         parsePhoneMcpStatus(hostResult("config.phone_mcp.status"))
@@ -408,8 +391,6 @@ class ClaudeConfigCore(
             },
         )
 
-    // ---------- 主机级跨对话互通 MCP（zeta-peers） ----------
-
     /** 查询这台主机上 zeta-peers 的软链接及三家工具配置状态（config.peer_mcp.status）。 */
     fun peerMcpStatus(): PeerMcpStatus = parsePeerMcpStatus(hostResult("config.peer_mcp.status"))
 
@@ -428,8 +409,6 @@ class ClaudeConfigCore(
                 if (harnesses.isNotEmpty()) put("harnesses", jsonStrings(harnesses))
             },
         )
-
-    // ---------- 工具权限 ----------
 
     fun permissions(query: PermissionsQuery): PermissionsView =
         permissionsCall("config.permissions.read", query) {}
@@ -521,8 +500,6 @@ class ClaudeConfigCore(
             },
         )
 }
-
-// ---------- 读结果 ----------
 
 private fun JsonArray?.objects(): List<JsonObject> = orEmpty().mapNotNull { it as? JsonObject }
 

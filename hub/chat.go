@@ -65,7 +65,6 @@ func (c *Chat) Harness() string {
 	return sessionproto.NormalizeHarness(c.Session.Harness)
 }
 
-// chatConn 是一台设备上给对话用的 serve 连接，和它上面的对话协议层。
 type chatConn struct {
 	id              string
 	link            host.ChatLink
@@ -75,32 +74,22 @@ type chatConn struct {
 	phoneRegMu      sync.Mutex
 	phoneRegGen     uint64
 	phoneRegistered bool
-	// problem 是连接现在的问题（断了、连不上），空是连着；ever：连上过。只在主线程上读写。
-	problem string
-	ever    bool
-	// harnesses 是这台的核心下发的工具描述，还没问到时是 nil（harnesses.go）。只在主线程上读写。
-	harnesses []sessionproto.HarnessInfo
-	// 重连恢复的代次与取消控制：断连、关闭或新一轮连上时取消上一轮未完成的 Reconnected，并按代次串行执行。
-	reconnMu     sync.Mutex
-	reconnGen    uint64
-	reconnCancel context.CancelFunc
-	reconnDone   chan struct{}
-	// 这条连接上最近一次搜索（sessions.search）：searchName 是给它起的名字，推来的 sessions.match 里 search 等于它的交给 searchHit；
-	// 搜完了 searchHit 为 nil（search.go）。
-	searchMu   sync.Mutex
-	searchName int64
-	searchHit  func(session, snippet string, item *hostlink.Session)
-	// 在途的 Remote.Core RPC 数量（含 system.*_update 等长时核心调用）：> 0 时 SetAway 不关连接，归零且仍 away 时再收。
-	// 只由 remoteCaller.Call 计入，避免连接初始化探针（system.harnesses）把空闲连接拖着不关。
-	remoteInFlight atomic.Int32
-	// 在途的手机工具调用数量（phone.call 到达至 phone.reply 发完）：> 0 时 SetAway 不关连接。
-	phoneInFlight atomic.Int32
-	// 额度订阅状态：串行发送 WatchQuota(true/false) 并避免重复订阅或退出静默漏订。
-	quotaMu      sync.Mutex
-	quotaWatched bool
+	problem         string
+	ever            bool
+	harnesses       []sessionproto.HarnessInfo
+	reconnMu        sync.Mutex
+	reconnGen       uint64
+	reconnCancel    context.CancelFunc
+	reconnDone      chan struct{}
+	searchMu        sync.Mutex
+	searchName      int64
+	searchHit       func(session, snippet string, item *hostlink.Session)
+	remoteInFlight  atomic.Int32
+	phoneInFlight   atomic.Int32
+	quotaMu         sync.Mutex
+	quotaWatched    bool
 }
 
-// slowCall：一个请求等应答超过这么久就记进运行日志。
 const slowCall = 2 * time.Second
 
 // Call 把请求交给连接：Client 建在连接之前，经它转一手。等了很久的记一行（方法名、等了多久、出的错），
@@ -541,10 +530,6 @@ func (h *Hub) RunOnConvThen(convID string, do func(ctx context.Context, conv *ch
 	})
 }
 
-// defocusCurrent 将当前前台对话移出聊天窗格：
-//   - 带 keepAlive：保持在 convTable 后台追踪（即使已闲置或仍在打开中也不释放）；
-//   - 普通对话且开启 trackRunning 且仍在进行：停放在 convTable 后台，保留原对象与编号；
-//   - 其余情况（闲置、失败占位、普通在途打开）：立即关闭并从 convTable 移除。
 func (h *Hub) defocusCurrent() {
 	e := h.convs.foreground()
 	if e == nil {
@@ -561,7 +546,6 @@ func (h *Hub) defocusCurrent() {
 	h.closeEntry(e, "closed", nil)
 }
 
-// closeEntry 从 convTable 摘除条目 e，作废其在途打开并唤醒等待者，若已持有 Conv 则发关闭事件并后台 conv.close。
 func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 	if e == nil {
 		if done != nil {
@@ -598,17 +582,14 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 	h.closeConv(conv, done)
 }
 
-// closeBackendConvs 扫单表关闭设备 id 上的全部活跃对话（删设备、换 Debian 环境时调用）。
 func (h *Hub) closeBackendConvs(id, reason string) {
 	for _, e := range h.convs.forBackend(id) {
 		h.closeEntry(e, reason, nil)
 	}
 }
 
-// closeTimeout 是关掉一个对话最多等多久。
 const closeTimeout = 10 * time.Second
 
-// closeConv 在后台关掉对话 conv，关完在主线程上把结果交给 done（nil 时出错只记日志）；界面不在眼前时顺手关掉闲下来的对话连接（away.go）。
 func (h *Hub) closeConv(conv *chat.Conversation, done func(error)) {
 	if conv == nil {
 		return
@@ -623,9 +604,6 @@ func (h *Hub) closeConv(conv *chat.Conversation, done func(error)) {
 	})
 }
 
-// chatConn 是设备 id 上给对话用的连接，没有就起一条（「连接」关着时是答已断开的假连接，见 gated）。推送、招呼和连接的变化在读的 goroutine 上来：推送交给协议层，招呼经 post 补上主机名（setHostname），
-// 连上时经 run 在后台让打开过的对话重新打开（Call 的应答要靠读的那个 goroutine 送回来，不能就地等），
-// 界面要重画的经 post 回主线程。
 func (h *Hub) quotaUpdater(id string, c *chatConn) func(coreapi.QuotaState) {
 	return func(st coreapi.QuotaState) {
 		h.post(func() {
@@ -689,7 +667,6 @@ func (c *chatConn) syncQuotaWatch(ctx context.Context, wantFn func() bool) {
 		if c.quotaWatched == want {
 			return
 		}
-		// 额度照中枢编进去的描述订阅：中枢只认得这几种工具，不用等核心下发的那份
 		for _, info := range builtinHarnesses {
 			_ = api.WithHarness(info.Name).WatchQuota(ctx, want)
 		}
@@ -731,10 +708,7 @@ func (c *chatConn) handleConnected(h *Hub) {
 
 func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	api := coreapi.New(c)
-	// 若本端已启用手机提供端，第一时间同步注册到核心（排在重开对话与首条 tools/call 之前，避免冷启动竞态）。
 	c.syncPhoneProvider(ctx, h, 10*time.Second)
-	// 工具描述另起一路取，不挡重开对话和订阅额度（没取到之前用编进去的那份），重开一直不成时也照样取到。
-	// 不用 ctx：这一轮做完它就取消了
 	h.run(func() {
 		hctx, hcancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 		defer hcancel()
@@ -754,7 +728,6 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	c.syncQuotaWatch(qctx, func() bool { return !h.Silent() })
 }
 
-// reopenStale 在当前连接仍存活（ctx 未取消且代次未过期）时，按退避持续重试重新打开所有 stale 对话。
 func (c *chatConn) reopenStale(h *Hub, ctx context.Context, gen uint64) bool {
 	if !c.client.HasStale() {
 		return true
@@ -873,14 +846,12 @@ func (h *Hub) chatConn(id string) *chatConn {
 	return c
 }
 
-// dropDeadConn：一次都没连上的连接已经停了（见 hostlink.Serve），丢掉，下次打开时重新连。
 func (h *Hub) dropDeadConn(id string, c *chatConn) {
 	if h.conns[id] == c && !c.ever {
 		h.closeConn(id)
 	}
 }
 
-// closeConn 关掉设备 id 上给对话用的连接。
 func (h *Hub) closeConn(id string) {
 	if c := h.conns[id]; c != nil {
 		if c.problem != "" {
@@ -894,7 +865,6 @@ func (h *Hub) closeConn(id string) {
 	}
 }
 
-// imageTimeout 是取一张图最多等多久（图可能有几十 MB）。
 const imageTimeout = 2 * time.Minute
 
 // ImageLoader 是聊天列表取会话记录里图片的办法（sessions.image，走取大块数据的连接，见 bulk.go；在后台 goroutine 上调用）。

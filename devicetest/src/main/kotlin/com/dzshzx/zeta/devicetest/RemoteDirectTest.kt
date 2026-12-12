@@ -58,13 +58,11 @@ class RemoteDirectTest {
             val migrated = migrateToDirect()
             connectWithImportedKey(migrated)
         } finally {
-            // 先结束测试版，再删它存的密文
             LoopbackHost.dropConnections()
             restoreSsh()
         }
     }
 
-    /** 在 Debian 里生成临时测试私钥，~/.ssh/config 里加一台指向回环 sshd 的主机，known_hosts 记着 sshd 真的主机公钥。 */
     private fun prepareDebianKey() {
         val hostKey =
             Device.run("cut -d' ' -f2 ${Zeta.ROOTFS}/etc/ssh/ssh_host_ed25519_key.pub").out.trim()
@@ -77,7 +75,6 @@ class RemoteDirectTest {
             """
                 .trimIndent(),
         )
-        // authorized_keys 去掉测试版自带的公钥、只放行这把临时私钥：直连能通只能是用了导入的那把
         val zetaPub = Device.run("cat ${Zeta.DATA}/files/zeta_ssh.pub 2>/dev/null").out.trim()
         val user = Zeta.linuxUser
         LoopbackHost.debian(
@@ -106,7 +103,6 @@ class RemoteDirectTest {
         LoopbackHost.restartSshd()
     }
 
-    /** 在主机页把「迁移测试」的连接方式改成 Zeta 直连，等设备清单里它变成直连，核对导入的密钥是密钥库加密过的密文。返回迁移后的设备清单。 */
     private fun migrateToDirect(): String {
         HubPrefs.set(
             "remoteHosts" to
@@ -129,12 +125,10 @@ class RemoteDirectTest {
         assertTrue("迁移后没记下导入密钥的编号：$migrated", key.startsWith("k-"))
         val enc = "$keyStoreDir/$key.enc"
         assertTrue("密钥库密文文件不存在或是空的：$enc", Device.run("[ -s $enc ]").ok)
-        // 存的是 AndroidKeyStore 加密过的密文：里面没有 OpenSSH 私钥的明文标记
         assertFalse("$enc 里是明文私钥，没经密钥库加密", Device.run("grep -q 'PRIVATE KEY' $enc").ok)
         return migrated
     }
 
-    /** 直接打开「迁移测试」的主机页（设置页认的主机深链 SETTINGS_HOST）。 */
     private fun openHostPage() {
         Zeta.launch(Zeta.EXTRA_SETTINGS_HOST to HOST_ID)
         shown("新对话默认工具", "添加远程设备", "「$HOST_NAME」的主机页")
@@ -171,7 +165,6 @@ class RemoteDirectTest {
     // 每次新建：BySelector 的 text() 会改它自己
     private fun text(label: String): BySelector = By.pkg(Zeta.PKG).text(label)
 
-    /** 删掉 Debian 里的原私钥、让测试版找不到 Debian，冷启动后用导入的密钥直连答完一轮，测试版底下没有 ssh 进程。 */
     private fun connectWithImportedKey(migrated: String) {
         LoopbackHost.debian("rm -f ~/.ssh/$KEY ~/.ssh/$KEY.pub")
         Device.sh("touch $MARK")
@@ -186,7 +179,6 @@ class RemoteDirectTest {
         assertTrue("用导入密钥直连的回答不对：$result", result.optString("result").contains("第一轮"))
     }
 
-    /** 换回 ~/.ssh/config 和 authorized_keys，删掉临时私钥、known_hosts 和导入的密文。 */
     private fun restoreSsh() {
         Clean.restoreRemoteDirectSshBackup()
         Device.run(

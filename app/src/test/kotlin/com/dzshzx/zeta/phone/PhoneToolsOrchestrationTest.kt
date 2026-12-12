@@ -11,13 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * [PhoneTools] 4 条核心编排不变量的毫秒级纯 JVM 单元测试：
- * 1. 用户手动操作后台屏后，盲操作（tap/swipe/type_text/press_key 等）跳过、作废旧编号并交回新画面，而 screen/open_app 不跳过；
- * 2. 同回复内连续动作锁定同一份 seen 编号，直至 onReply 换新消息号才切到 latest；
- * 3. 后台屏意外消失后保持 onAgentDisplay = true 并报失屏说明，绝不静默退回主屏误点；
- * 4. 测试模式下（phoneDisplay != 0）open_app 建屏失败直接报错，不回退到测试屏。
- */
 class PhoneToolsOrchestrationTest {
     private val settingsApp =
         InstalledApps.Launcher(
@@ -81,8 +74,6 @@ class PhoneToolsOrchestrationTest {
         openSettingsInBackground(phone, shell)
         phone.onReply("reply-1")
 
-        // 逐个验证全部 6 类盲操作（tap / long_press / swipe / scroll / type_text /
-        // press_key）在用户摸过后台屏后都会跳过并作废旧编号
         val blindCases =
             listOf(
                 "tap" to buildJsonObject { put("node", 0) },
@@ -102,7 +93,6 @@ class PhoneToolsOrchestrationTest {
             val (name, args) = case
             currentSnap = snapOf(Triple("新画面-$name", 500, 600))
             if (index == 0) {
-                // 首个用例走真实 userTap 入口，确认 UI 点按后台屏会置位 touchedByUser 并自动接管
                 phone.userTap(0.5f, 0.5f, longPress = false)
                 assertTrue(phone.userControlling)
                 assertTrue(userTapDone.await(5, TimeUnit.SECONDS))
@@ -122,11 +112,9 @@ class PhoneToolsOrchestrationTest {
                 "$name 跳过时不得发出任何 input 命令：${shell.commands}",
                 shell.commands.none { it.startsWith("input ") },
             )
-            // 旧编号已作废（latest 是刚重新读取的新画面，seen 已清空）
             assertEquals("新画面-$name", phone.listed(0)?.label)
         }
 
-        // screen 不跳过，仍带提示并返回新画面
         currentSnap = snapOf(Triple("新读屏", 222, 333))
         phone.touchedByUser.set(true)
         val screenReply = phone.handle(mcpToolCall("screen"))
@@ -135,7 +123,6 @@ class PhoneToolsOrchestrationTest {
         assertFalse("screen 不应被跳过", "没有执行" in toolTextOf(screenReply))
         assertTrue("新读屏" in toolTextOf(screenReply))
 
-        // open_app 不跳过，正常执行 am start 并附带提示
         shell.commands.clear()
         phone.touchedByUser.set(true)
         val openReply =
@@ -169,13 +156,10 @@ class PhoneToolsOrchestrationTest {
             )
         openSettingsInBackground(phone, shell)
 
-        // 新回复 msg-1：锁定 seen = [确定(100,200), 取消(300,400)]
         phone.onReply("msg-1")
 
-        // 界面即将变化为只有一个新控件 [提交(900,900)]
         currentSnap = snapOf(Triple("提交", 900, 900))
 
-        // 同回复第 1 次点击 node=0：应点旧列表的 (100,200)，同时把 latest 刷新成 [提交]
         val tap0 = phone.handle(mcpToolCall("tap", buildJsonObject { put("node", 0) }))
         assertFalse(toolTextOf(tap0), toolIsError(tap0))
         assertTrue(
@@ -184,7 +168,6 @@ class PhoneToolsOrchestrationTest {
         )
         assertTrue("结果里交回新画面", "提交" in toolTextOf(tap0))
 
-        // 同一个 messageId 再调 onReply 不应切换 seen
         phone.onReply("msg-1")
         shell.commands.clear()
         assertTrue(
@@ -192,7 +175,6 @@ class PhoneToolsOrchestrationTest {
             "取消" in phone.describeCall("tap", buildJsonObject { put("node", 1) }),
         )
 
-        // 同回复第 2 次点击 node=1：仍应命中旧列表的 (300,400)，不会被 latest 覆盖
         val tap1 = phone.handle(mcpToolCall("tap", buildJsonObject { put("node", 1) }))
         assertFalse(toolTextOf(tap1), toolIsError(tap1))
         assertTrue(
@@ -200,7 +182,6 @@ class PhoneToolsOrchestrationTest {
             "input -d 7 tap 300 400" in shell.commands,
         )
 
-        // 换新回复 msg-2：seen 切到 latest ([提交(900,900)])
         phone.onReply("msg-2")
         shell.commands.clear()
         val tapNew0 = phone.handle(mcpToolCall("tap", buildJsonObject { put("node", 0) }))
@@ -232,11 +213,9 @@ class PhoneToolsOrchestrationTest {
             )
         openSettingsInBackground(phone, shell)
 
-        // 后台屏意外消失
         display.crash()
         assertTrue("失屏后必须保持 onAgentDisplay = true", phone.onAgentDisplay)
 
-        // 后续 tap / screen / press_key / show_to_user 均报失屏说明，且绝不向主屏（display 0）发命令
         val followUps =
             listOf(
                 mcpToolCall(
@@ -262,7 +241,6 @@ class PhoneToolsOrchestrationTest {
             )
         }
 
-        // 只有显式传 display=main 才切回主屏
         val mainScreen =
             phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
         assertFalse(toolTextOf(mainScreen), toolIsError(mainScreen))
@@ -305,7 +283,6 @@ class PhoneToolsOrchestrationTest {
             assertFalse(phone.onAgentDisplay)
         }
 
-        // 显式指定 display=main 时仍按要求在测试屏上打开
         val explicitMain =
             phone.handle(
                 mcpToolCall(
@@ -480,7 +457,6 @@ class PhoneToolsOrchestrationTest {
         openSettingsInBackground(phone, shell)
         phone.onReply("reply-roots")
 
-        // 按 node 输入不应调用 observer.roots()
         val typeReply =
             phone.handle(
                 mcpToolCall(
@@ -495,7 +471,6 @@ class PhoneToolsOrchestrationTest {
         assertEquals("按 node 输入不应触发全屏 roots IPC", 0, observer.rootsCalls)
         assertTrue("input -d 7 text 'hello'" in shell.commands)
 
-        // wait(match=..., gone=true) 在空树上首轮即满足，只应调用一次 observer.roots()
         val waitReply =
             phone.handle(
                 mcpToolCall(

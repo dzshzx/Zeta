@@ -39,10 +39,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * 用 Gradle 编译出的真实宿主机 `zeta-hub` 二进制（`app/build.gradle.kts` 的 `zetaHubHost`）验证 Android
- * 子进程生命周期、握手、增量状态、意外退出（结束应用或记启动失败）、反向回调、超时回收与优雅关闭。
- */
 class ZetaHubClientTest {
     @get:Rule val tempDirRule = TestDir("zeta-hub-client-test")
     private val tempDir: File
@@ -53,7 +49,6 @@ class ZetaHubClientTest {
     private lateinit var key: SshKey
     private val clients = mutableListOf<ZetaHubClient>()
 
-    /** 客户端要结束应用进程时交来的退出（测试里不真结束）。 */
     private val appExits = LinkedBlockingQueue<HubExit>()
 
     @Before
@@ -118,7 +113,6 @@ class ZetaHubClientTest {
         assertTrue("全量 state.delta 应返回非空 cursor", cursor.isNotEmpty())
         assertNotNull(fullDelta["state"])
 
-        // since 与 cursor 对齐当前快照时，state.delta 返回增量（full == false），且支持异步 callAsync
         val incremental =
             client
                 .callAsync(
@@ -133,7 +127,6 @@ class ZetaHubClientTest {
         assertFalse(incremental.flag("full"))
         assertEquals(snapSeq, incremental.long("seq"))
 
-        // away 支持携带 watching 标志且兼容单参默认
         client.setAway(away = true, watching = true)
         client.setAway(away = false)
 
@@ -159,13 +152,10 @@ class ZetaHubClientTest {
             waitUntil(5) { ProcessHandle.of(pid).map { !it.isAlive }.orElse(true) },
         )
 
-        // 关闭后再发起同步或异步请求立即失败且不重启
         try {
             client.call("state.delta", buildJsonObject { put("since", 0L) })
             fail("expected HubException after shutdown")
-        } catch (_: HubException) {
-            // expected
-        }
+        } catch (_: HubException) {}
         assertTrue(
             client
                 .callAsync("state.delta", buildJsonObject { put("since", 0L) })
@@ -196,13 +186,10 @@ class ZetaHubClientTest {
         try {
             client.start()
             fail("expected HubException on hello timeout")
-        } catch (_: HubException) {
-            // expected
-        }
+        } catch (_: HubException) {}
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
         assertTrue("hello 超时应在预期时间内返回（实际 ${elapsedMs}ms）", elapsedMs < 5_000L)
         assertFalse(client.isRunning)
-        // 握手超时记成启动中、由 Zeta 结束的一次退出
         val exit = exits.snapshot().recent.single()
         assertFalse(exit.started)
         assertEquals(HubExitKind.KilledByZeta, exit.kind)
@@ -217,7 +204,6 @@ class ZetaHubClientTest {
         }
     }
 
-    /** 只会握手、答 init 的假中枢：`echo` 先发一行解不开的、一条格式不对的推送，再答；别的调用不答。 */
     private fun scriptedHub(): File =
         File(tempDir, "scripted-hub.sh").apply {
             writeText(
@@ -262,7 +248,6 @@ class ZetaHubClientTest {
         assertTrue("日志不记行的内容", logged.none { it.message.contains("broken") })
     }
 
-    /** state.delta 答的不是对象：改取一次整份快照交出去，不反复重拉增量（之前会一直重排、空转）。 */
     @Test
     fun malformedDeltaFallsBackToSnapshotInsteadOfSpinning() {
         val script = scriptedHub()
@@ -275,15 +260,10 @@ class ZetaHubClientTest {
         assertNotNull("增量格式不对时应改交整份快照", delta)
         assertTrue(delta!!.full)
         assertEquals(5L, delta.seq)
-        // 快照交出去以后已经对齐，往返一次管道后再数：增量只拉过一次
         client.call("push")
         assertEquals(1, File(script.path + ".deltas").readLines().size)
     }
 
-    /**
-     * 中枢把 `changed(seq=2)` 推来后，在拉增量的途中先写了一条带更高序号（`seq=3`）的 `event` 再答增量。 统一推送线程只按 `seq` 放行，先派发完增量
-     * `seq=2`，再放行 `event(seq=3)`。
-     */
     private fun eventBeforeReplyHub(): File =
         File(tempDir, "event-first-hub.sh").apply {
             writeText(
@@ -308,7 +288,6 @@ class ZetaHubClientTest {
             setExecutable(true)
         }
 
-    /** 读到事件时已经在拉的增量先交出去，事件随后：后台对话最后一份「在忙」不会盖掉已经到了的 turnFinished。 */
     @Test
     fun eventWaitsForDeltaPulledBeforeIt() {
         val script = eventBeforeReplyHub()
@@ -611,7 +590,6 @@ class ZetaHubClientTest {
         assertEquals(Strings.sshNoResponse(), err!!.message)
     }
 
-    /** 正常运行过（这里把门槛设成 0）再被 kill -9：退出记录先写入文件，再结束应用进程；不起新的子进程。 */
     @Test
     fun exitAfterRunningEndsTheAppAfterTheRecordIsOnDisk() {
         val exitFile = File(tempDir, "diag/hub-exits.json")
@@ -622,7 +600,6 @@ class ZetaHubClientTest {
                 exitLog = HubExitLog(exitFile),
                 stableUptimeMs = 0L,
                 exitApp = { exit ->
-                    // 结束应用这一刻文件里已经有这一条（另起一份从文件读，相当于系统拉起后的新进程）
                     onDiskAtExit.set(HubExitLog(exitFile).snapshot())
                     ended.add(exit)
                 },
@@ -644,7 +621,6 @@ class ZetaHubClientTest {
         assertNull("只结束应用一次", ended.poll(200, TimeUnit.MILLISECONDS))
     }
 
-    /** 起来不到门槛就退出（偶然一次）：记一次连续启动失败，照样结束应用进程，不留在没有中枢的状态。 */
     @Test
     fun quickExitCountsAFailedStartAndStillEndsTheApp() {
         val exits = HubExitLog()
@@ -668,7 +644,6 @@ class ZetaHubClientTest {
         assertTrue("结束应用时不报启动失败", failed.isEmpty())
     }
 
-    /** 连续第 [ZetaHubClient.MAX_START_FAILURES] 次很快退出：不再结束应用，报启动失败，之后的调用以带原因的报错失败、不再起子进程。 */
     @Test
     fun quickExitAtTheFailureLimitStaysAndStopsStarting() {
         val exits = HubExitLog()
@@ -702,7 +677,6 @@ class ZetaHubClientTest {
         assertEquals(1, exits.snapshot().starts)
     }
 
-    /** 起不来（可执行文件不在）：记一次启动失败；下一次调用再试，起来并稳定运行后连续失败次数归零。 */
     @Test
     fun failedSpawnIsRetriedOnTheNextCallAndAStableRunResetsTheCount() {
         val exits = HubExitLog()
@@ -746,7 +720,6 @@ class ZetaHubClientTest {
                     },
                 )
 
-            // 1. 生成一把带口令的临时导入私钥，验证 parseKey（缺口令/错口令/正确口令）
             val keyFile = File(tempDir, "imported_ed25519")
             val gen =
                 ProcessBuilder(
@@ -768,9 +741,6 @@ class ZetaHubClientTest {
             assertEquals("ssh-ed25519", parsed.algorithm)
             assertTrue(parsed.fingerprint.startsWith("SHA256:"))
 
-            // 2. 把这把不匹配的导入私钥存入密钥库，通过域名触发 probeCandidates(includeStore = true)：
-            //    Go 侧依次回调 list_keys -> imported_key -> public_key -> sign -> resolve，最终用 Zeta 密钥连上真
-            // SSH 服务器
             val saved =
                 store.save(
                     name = "other-key",
@@ -825,7 +795,6 @@ class ZetaHubClientTest {
             assertTrue("应触发 imported_key 反向回调", importedKeyCalled.get())
             assertEquals("应触发 resolve 反向回调", targetHost, resolvedHost.get())
 
-            // 3. dropKey 与 dropAll 正常执行
             sshClient.dropKey(saved.id)
             sshClient.dropAll()
             sshClient.shutdown()
@@ -857,7 +826,7 @@ class ZetaHubClientTest {
         val exitFile = File(tempDir, "diag/hub-exits.json")
         val client = newClient(exitLog = HubExitLog(exitFile)) { script }
         val pid = client.start()
-        client.dropAll() // 假子进程读到这一行就崩溃
+        client.dropAll()
         val exit = checkNotNull(appExits.poll(10, TimeUnit.SECONDS)) { "崩溃后应结束应用进程" }
         assertEquals(pid, exit.pid)
         assertEquals(2, exit.exitCode)
@@ -867,7 +836,6 @@ class ZetaHubClientTest {
         assertTrue(exit.stderr, exit.stderr.startsWith("panic: boom\n\ngoroutine 7 [running]:"))
         assertTrue(exit.stderr, exit.stderr.endsWith("created by main.main"))
         assertFalse("崩溃前的日志不算堆栈", exit.stderr.contains("启动日志"))
-        // 换一份读同一个文件（相当于 Zeta 重启后）：累计次数和全文都在
         val reread = HubExitLog(exitFile).snapshot()
         assertEquals(1, reread.exits)
         assertEquals(exit, reread.recent.single())
@@ -908,7 +876,6 @@ class ZetaHubClientTest {
         client.addDeltaListener { delivered.add(it) }
         client.start()
 
-        // 首次失败后回滚标记，允许后续重试
         val beforeFails = DiagLog.entries().count { it.message.contains("initial-snap-temp-err") }
         client.ensureInitialSnapshot()
         assertTrue(
@@ -919,7 +886,6 @@ class ZetaHubClientTest {
             },
         )
 
-        // 重试时连续调用多次，只应真正拉取一次整份快照
         client.ensureInitialSnapshot()
         client.ensureInitialSnapshot()
         val snap = checkNotNull(delivered.poll(10, TimeUnit.SECONDS)) { "重试后应收到首份快照" }

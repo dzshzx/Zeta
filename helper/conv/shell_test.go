@@ -26,7 +26,6 @@ func resultFor(ids ...string) string {
 	return string(b)
 }
 
-// startShell 在新对话里发 ! 命令，返回 bash_command 的 uuid。
 func startShell(h *harness, command string) (*Conversation, *fakeLink, string) {
 	return startShellFor(h, "", command)
 }
@@ -68,7 +67,6 @@ func TestShellCommandJoinsContext(t *testing.T) {
 	assertShellAskCompletes(t, h, c, l, askID, "s1", true)
 }
 
-// 命令还在跑时用户发了一条：交回上下文的消息和它并成一轮，那个 result 照常结束这一轮，记号也收掉。
 func TestShellContextMergedIntoTurn(t *testing.T) {
 	h := newHarness(t)
 	c, l, id := startShell(h, "sleep 5")
@@ -116,8 +114,6 @@ func TestSecondShellWhileRunning(t *testing.T) {
 	}
 }
 
-// Antigravity 和 Codex 经桥接执行 ! 命令时（先回放输入输出、再报 completed），同样由 shellIntoContext
-// 交回命令旁注与输出用户消息，自动激活模型回一轮，与 Claude Code 行为一致。
 func TestShellCommandAutoContinuesAcrossBridges(t *testing.T) {
 	for _, harnessName := range []string{"agy", "codex"} {
 		t.Run(harnessName, func(t *testing.T) {
@@ -131,7 +127,6 @@ func assertBridgeShellAutoContinues(t *testing.T, harnessName string) {
 	h := newHarness(t)
 	c, l, id := startShellFor(h, harnessName, "echo hi")
 	input, output := `<bash-input>echo hi</bash-input>`, "<bash-stdout>hi\n</bash-stdout><bash-stderr></bash-stderr>"
-	// bridgekit 顺序：started -> replay input -> replay output -> completed
 	h.feed(c, l, lifecycle(id, "started"), replayLine(input), replayLine(output), lifecycle(id, "completed"))
 	note, ask := requireShellFollowupUsers(t, l, input, output)
 	assertShellNoteIgnored(t, h, c, l, "", note["uuid"].(string))
@@ -193,7 +188,6 @@ func assertShellAskCompletes(t *testing.T, h *harness, c *Conversation, l *fakeL
 	}
 }
 
-// 桥接跑 ! 命令期间用户又发了普通消息且该轮已经开始时，! 命令随后报 completed 不应把进行中的忙态清掉。
 func TestShellCompletedDoesNotClearActiveTurnBusy(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
@@ -208,14 +202,12 @@ func TestShellCompletedDoesNotClearActiveTurnBusy(t *testing.T) {
 	msgID := l.lines("user")[0]["uuid"].(string)
 	h.feed(c, l, lifecycle(msgID, "started"), initLine("s1"))
 
-	// ! 命令此时结束，不能误清正在进行的模型轮忙态
 	h.feed(c, l, replayLine(`<bash-input>sleep 5</bash-input>`), replayLine(`<bash-stdout></bash-stdout><bash-stderr></bash-stderr>`), lifecycle(cmdID, "completed"))
 	if h.state(1, "busy") != true {
 		t.Fatal("! 命令结束把正在进行的回答忙态误清了")
 	}
 }
 
-// 运行 ! 命令期间点击停止：命令结束后只把输入和输出按 shouldQuery=false 记入上下文、不自动续答，且复位 interruptRequested。
 func TestShellInterruptedDoesNotAutoContinue(t *testing.T) {
 	h := newHarness(t)
 	c, l, cmdID := startShellFor(h, "agy", "sleep 5")
@@ -235,7 +227,6 @@ func TestShellInterruptedDoesNotAutoContinue(t *testing.T) {
 	if h.state(1, "busy") != false {
 		t.Fatal("中断的 ! 命令结束后还在忙")
 	}
-	// 确认 interruptRequested 已复位：随后正常问答结束应为 done 而非 stopped
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
 	h.settle(c)
 	askID := l.lines("user")[2]["uuid"].(string)
@@ -247,7 +238,6 @@ func TestShellInterruptedDoesNotAutoContinue(t *testing.T) {
 	}
 }
 
-// ! 命令与排队消息先后取消（且无模型回答轮）后，对话应恢复空闲。
 func TestShellAndQueuedCancelledClearsBusy(t *testing.T) {
 	h := newHarness(t)
 	c, l, cmdID := startShellFor(h, "codex", "sleep 5")
@@ -261,7 +251,6 @@ func TestShellAndQueuedCancelledClearsBusy(t *testing.T) {
 	}
 }
 
-// abandon 失败回滚后也清掉 turnActive，避免后续 ! 命令结束时卡在忙态。
 func TestAbandonResetsTurnActiveBeforeShell(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})

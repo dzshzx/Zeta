@@ -43,7 +43,6 @@ func TestForkSwitchesTheChat(t *testing.T) {
 		t.Fatalf("新对话：%+v", s)
 	}
 
-	// 没分成：原对话完全不动，错误直接交回
 	l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		return nil, errors.New("不能从这里分支：找不到这一项，或下一轮的消息 Claude Code 不认得")
 	})
@@ -136,7 +135,6 @@ func waitCloseCall(t *testing.T, l *hubtest.ChatLink, desc string) {
 	waitUntil(t, 5*time.Second, desc, func() bool { return slices.Contains(l.Methods(), "conv.close") })
 }
 
-// Fork 不做抢先占位：等待远端 conv.fork 期间焦点留在原对话，成功后再切焦点并关闭原对话，失败直接留在原对话返错。
 func TestForkWaitsBeforeSwitchingAndKeepsSourceOnFailure(t *testing.T) {
 	fx := newGatedForkFixture(t)
 	var (
@@ -148,7 +146,6 @@ func TestForkWaitsBeforeSwitchingAndKeepsSourceOnFailure(t *testing.T) {
 		srcConv = fx.ah.hub.Conv(srcID).Conv
 	})
 
-	// 1. 失败路径：等待期间不抢占前台，失败后原对话毫发无损且不发 conv.close
 	wantErr := errors.New("fork rejected")
 	entered, release := fx.armFork(wantErr)
 	fx.link.Took()
@@ -182,7 +179,6 @@ func TestForkWaitsBeforeSwitchingAndKeepsSourceOnFailure(t *testing.T) {
 		t.Fatalf("failed fork must not close source: %v", m)
 	}
 
-	// 2. 成功路径：等待期间焦点仍在原对话，成功后切到新 convID 并关闭原对话
 	entered, release = fx.armFork(nil)
 	fx.link.Took()
 	fx.ah.do(func() {
@@ -214,7 +210,6 @@ func TestForkWaitsBeforeSwitchingAndKeepsSourceOnFailure(t *testing.T) {
 	}
 }
 
-// 等待 conv.fork 期间用户切到别的对话：远端返回后必须立即 conv.close 释放孤立分支，绝不抢切当前焦点。
 func TestForkAbortsAndClosesOrphanWhenFocusMoves(t *testing.T) {
 	fx := newGatedForkFixture(t)
 	var srcID string
@@ -233,7 +228,6 @@ func TestForkAbortsAndClosesOrphanWhenFocusMoves(t *testing.T) {
 	})
 	<-entered
 
-	// 等待期间用户切到 s2
 	var s2ID string
 	fx.ah.do(func() {
 		s2ID = fx.ah.hub.OpenSession(hostlink.Session{ID: "s2", Backend: fx.hostID, Cwd: "/w"})
@@ -244,7 +238,6 @@ func TestForkAbortsAndClosesOrphanWhenFocusMoves(t *testing.T) {
 	})
 	fx.link.Took()
 
-	// 放行远端 fork：必须关闭孤立分支且焦点牢牢停在 s2
 	close(release)
 	res := <-resCh
 	if res.err == nil || res.id != "" {

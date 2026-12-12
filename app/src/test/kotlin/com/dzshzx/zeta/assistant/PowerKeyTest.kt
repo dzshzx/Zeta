@@ -16,7 +16,6 @@ import org.junit.Test
 
 class PowerKeyTest {
     private val zeta = "com.dzshzx.zeta/com.dzshzx.zeta.assistant.ZetaVoiceInteractionService"
-    // 下面的日志样例是正式版模块写的；单元测试跑在测试版上，默认标签是测试版的
     private val releaseTag = AppVariant(AppVariant.RELEASE_PACKAGE).powerKeyTag
     private val xiaoai = "com.miui.voiceassist/com.xiaomi.voiceassistant.AssistInteractionService"
 
@@ -75,7 +74,6 @@ class PowerKeyTest {
         assertEquals(PowerKeyRoute.NotMine, route(assistant = null))
         assertEquals(PowerKeyRoute.Locked, route(locked = true))
         assertEquals(PowerKeyRoute.Duplicate, route(duplicate = true))
-        // 默认助理不是 Zeta 时不吞任何一次，照样交给小爱
         assertEquals(PowerKeyRoute.NotMine, route(assistant = xiaoai, duplicate = true))
     }
 
@@ -93,12 +91,10 @@ class PowerKeyTest {
                 duplicate = false,
                 self = self,
             )
-        // 两个模块都启用：默认助理是谁，就只有谁的模块接管，另一个放行
         assertEquals(PowerKeyRoute.Show, route(release, zeta))
         assertEquals(PowerKeyRoute.NotMine, route(dev, zeta))
         assertEquals(PowerKeyRoute.Show, route(dev, devAssistant))
         assertEquals(PowerKeyRoute.NotMine, route(release, devAssistant))
-        // 都不是：两个都放行，到小爱
         assertEquals(PowerKeyRoute.NotMine, route(release, xiaoai))
         assertEquals(PowerKeyRoute.NotMine, route(dev, xiaoai))
     }

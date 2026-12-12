@@ -45,7 +45,6 @@ fun HostSwitcher(
             leadIcon = if (all) ZetaIcons.Globe else hostIcon(current),
             glass = glass,
         )
-        // 编号、名字、菜单里的小字
         AnchoredMenu(
             show = open,
             entries = hostMenu(deviceSettings, forList, all, onSelected),
@@ -55,7 +54,6 @@ fun HostSwitcher(
     }
 }
 
-/** 设备胶囊的菜单：[forList] 时先是「全部设备」，然后是手机和各台远程主机（名字下面的小字是地址，「连接」关着的注明已断开）。 */
 private fun hostMenu(
     deviceSettings: DeviceSettingsStore,
     forList: Boolean,
@@ -102,10 +100,8 @@ private fun hostMenu(
     return if (forList) listOf(allHosts, hosts) else listOf(hosts)
 }
 
-/** 设备胶囊里列全部设备那一项的名字。 */
 fun allHostsLabel(): String = Strings.sidebarAllDevices()
 
-/** 菜单里「全部设备」那一组；[selected] 是正列着全部设备。 */
 private fun allHostsEntry(selected: Boolean, onClick: () -> Unit) =
     MenuEntry(
         items =
@@ -115,5 +111,4 @@ private fun allHostsEntry(selected: Boolean, onClick: () -> Unit) =
             ),
     )
 
-/** 主机 [backend] 的图标：手机或服务器。换主机的菜单和设置首页的主机一组都用它。 */
 fun hostIcon(backend: String) = if (backend == Backends.LOCAL) ZetaIcons.Phone else ZetaIcons.Server

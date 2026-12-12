@@ -50,7 +50,6 @@ func TestScanCases(t *testing.T) {
 	}
 }
 
-// sortSpans 按起点、终点、样式排：Scan 不排序（调用方只要求 Marker 最后叠），比较前两边排成同一个顺序。
 func sortSpans(s []Span) {
 	slices.SortFunc(s, func(a, b Span) int {
 		if a.Start != b.Start {

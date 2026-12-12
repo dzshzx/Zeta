@@ -46,7 +46,6 @@ class SwipedAwayRelaunchTest {
         ZetaRuntime.setForTest(null)
     }
 
-    /** 系统记下的最近一次退出：原因 [reason]、说明 [description]，开机以后的。 */
     private fun lastExit(reason: Int, description: String?) =
         shadowOf(app.getSystemService(ActivityManager::class.java))
             .addApplicationExitInfo(
@@ -58,7 +57,6 @@ class SwipedAwayRelaunchTest {
                     .build(),
             )
 
-    /** 系统把无障碍服务连上（被拉起的进程里还没有中枢）。 */
     private fun connect() {
         val created = Robolectric.buildService(ZetaAccessibilityService::class.java).create().get()
         service = created
@@ -80,7 +78,6 @@ class SwipedAwayRelaunchTest {
 
     @Test
     fun otherExitsStartTheRuntimeAsBefore() {
-        // 中枢子进程意外退出后 Zeta 跟着退出、被系统拉起：照常起
         lastExit(ApplicationExitInfo.REASON_SIGNALED, null)
         assertFalse(SwipedAway.lastExit(app))
         connect()

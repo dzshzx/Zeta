@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 直连远程主机：手机换网络时马上断开旧的 SSH 连接、重连 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -114,7 +113,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 内置浏览器页：看 Claude 在用的网页、接管、清除数据 -->
         <activity
             android:name=".ui.browser.BrowserActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
@@ -171,7 +169,6 @@
         <receiver
             android:name=".phone.PhoneBridgeReceiver"
             android:exported="false" />
-        <!-- 应用内更新交给系统安装（PackageInstaller 会话）后的结果：要用户确认、取消了、装不上 -->
         <receiver
             android:name=".core.update.UpdateInstallReceiver"
             android:exported="false" />
@@ -186,7 +183,6 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-        <!-- 快速设置里的「截屏给 Claude」磁贴 -->
         <service
             android:name=".phone.CaptureTileService"
             android:exported="true"

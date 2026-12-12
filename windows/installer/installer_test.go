@@ -34,7 +34,6 @@ var (
 	variants = []variant{release, dev}
 )
 
-// msi 用 msi.sh 拿一个假的 exe 打一个 MSI，返回它的路径和假 exe 的大小。
 func msi(t *testing.T, version string) (string, int) {
 	t.Helper()
 	for _, tool := range []string{"wixl", "msiinfo"} {

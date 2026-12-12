@@ -22,7 +22,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 消息板新帖子在上、越往下越早；在顶上时新帖子直接看得到，翻到下面时新帖子不挪动正在看的位置。 */
 class SwarmBoardFeedOrderTest : ComposeUiTest() {
     private fun post(seq: Int) =
         SwarmMessage(
@@ -93,7 +92,6 @@ class SwarmBoardFeedOrderTest : ComposeUiTest() {
         assertEquals(before, compose.onNodeWithText("第 $reading 条消息").getBoundsInRoot().top)
     }
 
-    /** 更早的帖子在最下面载入，没载成的原因写在按钮下面，不用翻回顶上看。 */
     @Test
     fun loadEarlierSitsAtTheBottomWithItsError() {
         var asked = 0

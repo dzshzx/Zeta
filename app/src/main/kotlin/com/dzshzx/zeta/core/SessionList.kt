@@ -32,7 +32,6 @@ class SessionList(
 
     var sessions by mutableStateOf<List<SessionSummary>>(emptyList())
 
-    /** Go 共用中枢 `zeta-hub` 统一桥接。 */
     @Volatile private var hubBridge: HubBridge? = null
 
     internal val bridge: HubBridge?
@@ -66,7 +65,6 @@ class SessionList(
     val pinnedKeys: Set<String>
         get() = hubPinnedKeys
 
-    /** 刚自动起好、列表可能还没读到的标题，按会话。在主线程上用。 */
     private data class PendingTitle(val old: String, val title: String)
 
     private val freshTitles = HashMap<SessionRef, PendingTitle>()
@@ -81,7 +79,6 @@ class SessionList(
         hubBridge = null
     }
 
-    /** 各台主机的核心报的会话忙闲（[SessionActivity]）：主机 → 会话号 → 样子。 */
     private var activity by mutableStateOf<Map<String, Map<String, SessionActivity>>>(emptyMap())
 
     /** 会话 [sessionId] 在核心那边的样子；侧栏列着的主机上没有它时为 null。可观察。 */
@@ -95,7 +92,6 @@ class SessionList(
     /** 会话 [sessionId] 当前是否处于活跃运行状态。可观察。 */
     fun isActive(sessionId: String): Boolean = activityOf(sessionId)?.active == true
 
-    /** 界面不在眼前：还没有界面起来过（同 [ConversationStore.foreground] 的初值，中枢的 `init` 也照它），或退到了后台还没回来。 */
     private var away = true
 
     /** 通知共用中枢刷新侧栏会话列表。在主线程上调用。 */

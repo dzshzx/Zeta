@@ -57,10 +57,8 @@ func (b *background) menu() *mygo.Menu {
 	})
 }
 
-// hideOnClose 报告点了窗口的关闭时是不是藏到托盘：托盘起好了、又不是在退出。
 func (b *background) hideOnClose() bool { return b.tray != nil && !b.quitting }
 
-// show 把窗口叫回来：藏着的显示出来，最小化的还原，再拿到焦点。
 func (b *background) show() {
 	if b.onVisible != nil {
 		b.onVisible(true)

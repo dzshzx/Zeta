@@ -44,13 +44,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
 class Loaded(val bitmap: ImageBitmap?)
 
-/** 聊天里图片的圆角。 */
 val ChatImageShape = SquircleShape(ZetaCorner.Nested)
 
-/** 聊天页正显示的对话在哪台主机上（[Backends]）：会话记录、文件里的图片从那台取。由聊天页提供。 */
 val LocalBackend = staticCompositionLocalOf { Backends.LOCAL }
 
-/** 聊天页与子代理页提供给 [rememberChatImage] 的来源上下文：用于 `FileImage` 经中枢 `image` RPC 定位对话与子代理的 ReadFrom 回退。 */
 data class ImageLoadContext(
     val conversation: Conversation? = null,
     val subagentId: String = "",
@@ -58,7 +55,6 @@ data class ImageLoadContext(
 
 val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 
-/** 取一张图：null 表示还在取。回答里写的图片文件缺失时由中枢统一回退到对话或子代理里的 ReadFrom 工具图。 */
 @Composable
 fun rememberChatImage(ref: ImageRef): Loaded? {
     val bridge = LocalHubBridge.current
@@ -89,7 +85,6 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
         .value
 }
 
-/** 网络图片要不要等用户点一下：访问图片地址会把你的 IP 暴露给对方服务器，默认先问。 */
 @Composable
 fun waitsForTap(ref: ImageRef): Boolean {
     if (ref !is RemoteImage) return false
@@ -131,7 +126,6 @@ fun ChatThumbnail(
     if (viewing) ImageViewer(listOf(ref), 0) { viewing = false }
 }
 
-/** 按原比例铺开的图片（回答里、工具结果里）。很高的图限制高度，免得一张图占满几屏。 */
 @Composable
 fun ChatImage(ref: ImageRef, modifier: Modifier = Modifier) {
     if (ref is RemoteImage && waitsForTap(ref)) {
@@ -164,7 +158,6 @@ fun ChatImage(ref: ImageRef, modifier: Modifier = Modifier) {
     if (viewing) ImageViewer(listOf(ref), 0) { viewing = false }
 }
 
-/** 还在取的图片：浅灰的占位块，大小由 [modifier] 定。 */
 @Composable
 fun ImageLoading(modifier: Modifier) {
     Box(
@@ -174,7 +167,6 @@ fun ImageLoading(modifier: Modifier) {
     )
 }
 
-/** 取不到的图片：一行「图片无法显示」，文件里的图带上文件名。 */
 @Composable
 fun ImageUnavailable(ref: ImageRef, modifier: Modifier = Modifier) {
     LabelPill(

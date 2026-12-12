@@ -33,15 +33,13 @@ type ChatLink struct {
 	mu           sync.Mutex
 	calls        []Call
 	quotaWatches []Call
-	// harnesses 是 system.harnesses 怎么答（SetHarnesses）；nil 是答中枢编进去的那份
-	harnesses func() (json.RawMessage, error)
-	onCall    func(Call) (json.RawMessage, error)
-	push      func([]byte)
-	hello     func(hostlink.Hello)
-	problem   func(string)
-	closed    bool
-	// pushed 是推过几行，看 conv.prepare 的应答里推没推东西（原子计数，避免同步测试中 Push 回调再 Call 抢 wire 锁）。
-	pushed atomic.Int64
+	harnesses    func() (json.RawMessage, error)
+	onCall       func(Call) (json.RawMessage, error)
+	push         func([]byte)
+	hello        func(hostlink.Hello)
+	problem      func(string)
+	closed       bool
+	pushed       atomic.Int64
 }
 
 // Call 是发来的一个请求。
@@ -50,10 +48,8 @@ type Call struct {
 	Params map[string]any
 }
 
-// Conv 是请求里的对话名。
 func (c Call) Conv() string { s, _ := c.Params["conv"].(string); return s }
 
-// Str 是参数 key 的字符串值。
 func (c Call) Str(key string) string { s, _ := c.Params[key].(string); return s }
 
 // Strs 是参数 key 的字符串列表（客户端给的 []string）；没有时是 nil。
@@ -68,7 +64,6 @@ func (c Call) JSON() string {
 	return string(b)
 }
 
-// Call 见 host.ChatLink。
 func (l *ChatLink) Call(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	l.mu.Lock()
 	if l.closed {
@@ -81,7 +76,7 @@ func (l *ChatLink) Call(_ context.Context, method string, params map[string]any)
 		l.mu.Unlock()
 		return json.RawMessage(`{}`), nil
 	}
-	if method == "system.harnesses" { // 每次连上都问一次，不记进 Took，免得各测试核对的请求清单里混进它
+	if method == "system.harnesses" {
 		answer := l.harnesses
 		l.mu.Unlock()
 		if answer == nil {
@@ -89,7 +84,7 @@ func (l *ChatLink) Call(_ context.Context, method string, params map[string]any)
 		}
 		return answer()
 	}
-	if method != "system.cpu" { // 输入栏的负载标识隔几秒问一次，不记
+	if method != "system.cpu" {
 		l.devices.recordCall(l.Host, c)
 		if !strings.HasPrefix(method, "sessions.") && method != "images.file" && method != "files.ls" {
 			l.calls = append(l.calls, c)
@@ -105,7 +100,6 @@ func (l *ChatLink) Call(_ context.Context, method string, params map[string]any)
 	before := l.pushes()
 	result, err := l.dispatch(c, onCall)
 	if method == "conv.prepare" && err == nil && l.pushes() == before {
-		// 测试没让它推东西：当作这台上起不来 Claude Code（同核心，条目里加一条「启动失败」），要模型清单的不用等到超时
 		l.Push(`{"type":"conv.items","conv":"` + c.Conv() + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：假设备上没有 claude",` +
 			`"code":"noticeStartFailed","args":{"reason":"假设备上没有 claude"}}]}`)
 	}
@@ -134,7 +128,6 @@ func (l *ChatLink) dispatch(c Call, onCall func(Call) (json.RawMessage, error)) 
 	return nil, nil
 }
 
-// Close 见 host.ChatLink。
 func (l *ChatLink) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -142,7 +135,6 @@ func (l *ChatLink) Close() error {
 	return nil
 }
 
-// Closed：关掉了。
 func (l *ChatLink) Closed() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -280,7 +272,6 @@ func (d *Devices) CheckDir(_ sshlink.Host, path string) (error, error) {
 	return d.DirProblems[path], nil
 }
 
-// Checked 是查过的目录。
 func (d *Devices) Checked() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -374,7 +365,6 @@ func (d *Devices) CheckPath(_ sshlink.Host, path string) (hostlink.PathKind, err
 	return hostlink.PathMissing, nil
 }
 
-// pushes 是到现在推过几行。
 func (l *ChatLink) pushes() int64 {
 	return l.pushed.Load()
 }
@@ -386,12 +376,10 @@ func (l *ChatLink) SetHarnesses(fn func() (json.RawMessage, error)) {
 	l.harnesses = fn
 }
 
-// builtinHarnesses 是同一份源码构建的核心给的 system.harnesses 结果。
 func builtinHarnesses() (json.RawMessage, error) {
 	return json.Marshal(sessionproto.HarnessesReply{Harnesses: harnessdef.Infos()})
 }
 
-// JSON 把任意结构编成 RPC 应答 JSON。
 func JSON(v any) (json.RawMessage, error) { return json.Marshal(v) }
 
 // PNG 把图片字节编成 sessions.image / images.file 的应答 JSON。

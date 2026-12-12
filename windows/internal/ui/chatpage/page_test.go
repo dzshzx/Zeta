@@ -41,7 +41,6 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// newWindow 是中枢 h 的 1280×height 测试窗口（run、post 交给聊天页），外壳是 testShell。
 func newWindow(t *testing.T, h *hub.Hub, run, post func(func()), height int) *fixture {
 	t.Helper()
 	f := &fixture{hub: h}
@@ -58,10 +57,8 @@ func newTestPage(t *testing.T, h *hub.Hub, run, post func(func()), shell Shell) 
 	return New(h, run, post, time.Now, shell, &uitest.System{}, t.TempDir())
 }
 
-// testSystem 是 newTestPage 建的聊天页的 uitest.System。
 func testSystem(a *Page) *uitest.System { return a.sys.(*uitest.System) }
 
-// view 是测试窗口的一帧：同 ui 包的 App.View 里聊天页那一份（跟上对话、存草稿、主区域画聊天页或后台任务面板、看大图）。
 func (f *fixture) view(c *ui.Context) {
 	a, s := f.app, f.shell
 	c.SetTheme(widget.Theme(c.Theme().Dark))
@@ -99,7 +96,6 @@ func (f *fixture) view(c *ui.Context) {
 	}
 }
 
-// sidebar 是简化的侧栏：新对话、后台任务，下面一行一个会话（按标题，点了打开）。
 func (f *fixture) sidebar(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Column(c).Fill().Background(k.Sidebar).Padding(48, 10, 8, 10).Gap(6).Children(func() {
@@ -115,7 +111,6 @@ func (f *fixture) sidebar(c *ui.Context) {
 	})
 }
 
-// withHosts 先加好名叫 names 的几台。
 func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
 	t.Helper()
 	hosts := hubfix.AddHosts(t, f.hub, f.devices, names...)
@@ -152,7 +147,6 @@ func at(hours int) int64 {
 	return time.Date(2026, 11, 22, hours, 0, 0, 0, time.Local).UnixMilli()
 }
 
-// testShell 是测试里的窗口外壳（Shell）：打开会话、新对话、连接开关交给中枢，打开设备设置只记下来，弹框照真窗口画。
 type testShell struct {
 	hub    *hub.Hub
 	window *testWindow

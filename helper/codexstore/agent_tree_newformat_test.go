@@ -126,7 +126,6 @@ func TestAgentTreeNewFormatDiscoversChildrenAndStatuses(t *testing.T) {
 	if f, ok := r.FindSubagent(codexDir, "call_b", "", []string{newRootID}); !ok || f.Meta.AgentID != newChildB || !f.Meta.Failed {
 		t.Fatalf("FindSubagent(call_b) = (%+v, %v)，应找到出错结束的 B", f, ok)
 	}
-	// 不经执行树、只读子会话记录时（子代理卡片的元数据）也要认出出错结束
 	if m := inspectChildRollout(codexDir, newChildB, r.resolveRolloutPath(codexDir, newChildB)); !m.Failed || m.Finished {
 		t.Fatalf("B 的子会话元数据应为失败：%+v", m)
 	}

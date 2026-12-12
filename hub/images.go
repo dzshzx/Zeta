@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// imageData 是核心取来的图（sessions.image、images.file）的内容；空的算没取到。
 func imageData(im coreapi.Image, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
@@ -36,10 +35,8 @@ func (h *Hub) InlineImageLoader(backend string, conv *chat.Conversation) func(ke
 	}
 }
 
-// maxDownload 是网络图片最大多少（同手机版 ImageStore 的 MAX_DOWNLOAD）。
 const maxDownload = 12 << 20
 
-// imageHTTP 是下载网络图片用的客户端。
 var imageHTTP = &http.Client{Timeout: imageTimeout}
 
 // MarkdownImageLoader 是聊天列表（主对话或子代理）取回答内 Markdown 图片的办法（在后台 goroutine 上调用）：
@@ -89,7 +86,6 @@ func loadFallbackImage(ctx context.Context, core *coreapi.Client, conv *chat.Con
 	return nil, errors.New(locales.HubImageMissing())
 }
 
-// download 下载一张网络图片：要 2xx 的应答，超过 maxDownload 的不要。
 func download(ctx context.Context, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

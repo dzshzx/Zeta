@@ -34,7 +34,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-/** 设备页上的入口：主机 [backend] 上几个任务开着，最早的下次运行在什么时候。 */
 @Composable
 internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
@@ -60,7 +59,6 @@ internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     )
 }
 
-/** 主机 [backend] 上的定时任务：列表、开关；「+」新建，点一个进去编辑。闹钟都在手机上排，到点在这台主机上起对话。 */
 @Composable
 internal fun ScheduleScreen(
     backend: String,
@@ -70,7 +68,6 @@ internal fun ScheduleScreen(
 ) {
     val app = LocalContext.current.applicationContext as Application
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(app) } }
-    // 上限按全部设备的任务一起算
     val total = ScheduleStore.observed.size
     val tasks = ScheduleStore.observed.filter { it.backend == backend }
     val exact = rememberPermissionState(ScheduleAlarms::exact)
@@ -139,7 +136,6 @@ private fun TaskList(
                     title = task.name,
                     summary = summary,
                     checked = task.enabled,
-                    // 不校验：过了时间的单次任务也照样打开，摘要会写「时间已过」
                     onCheckedChange = { on ->
                         ScheduleStore.updateTask(app, task.id) { it.copy(enabled = on) }
                     },

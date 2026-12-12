@@ -65,7 +65,6 @@ func publishRelease(repo, tag, sha string, files []string, body string) error {
 	return err
 }
 
-// deleteDrafts 删掉上次没发完留下的同名草稿（草稿还没有 tag，外面看不到）。
 func deleteDrafts(repo, tag string) error {
 	out, err := gh("api", "repos/"+repo+"/releases?per_page=100", "--paginate",
 		"--jq", ".[] | select(.draft) | [.id, .tag_name] | @tsv")
@@ -85,7 +84,6 @@ func deleteDrafts(repo, tag string) error {
 	return nil
 }
 
-// tagCommit 经 API 在 sha 上打附注 tag；tag 已指向 sha 就不动，指向别的提交就失败（推上去的 tag 不改）。
 func tagCommit(repo, tag, sha string) error {
 	api := "repos/" + repo
 	out, err := gh("api", api+"/git/matching-refs/tags/"+tag, "--jq", ".[] | [.ref, .object.type, .object.sha] | @tsv")

@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// 关窗口：托盘起好了就藏起来；托盘起不来（窗口藏了就叫不回来）或正在退出（托盘菜单的退出、更新、关机）时照常关。
 func TestHideOnClose(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -27,7 +26,6 @@ func TestHideOnClose(t *testing.T) {
 	}
 }
 
-// 托盘：正式版的样子不变；测试版换橙色图标、提示文字 Zeta Dev。
 func TestTrayOptions(t *testing.T) {
 	release := trayOptions(appversion.Version{Code: 812, Name: "0.7.6"})
 	if release.ID != "zeta" || release.ToolTip != "Zeta" || !bytes.Equal(release.Icon, trayIcon) {

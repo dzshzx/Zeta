@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 全应用的后台屏幕满了时腾哪几块（[ScreenRoom.toFree]）：对话的和外部客户端的一起算，忙着的不腾，用户正看着的最后腾，其余最久没用的先腾。 */
 class ScreenRoomTest {
     private class Owner(val name: String, val lastUse: Long, val busy: Boolean = false)
 
@@ -20,7 +19,6 @@ class ScreenRoomTest {
     @Test
     fun atTheLimitTheLeastRecentlyUsedGoes() {
         assertEquals(listOf("b"), free(listOf(Owner("a", 30), Owner("b", 10), Owner("c", 20))))
-        // 已经超了（比如上次都在忙）：一次腾到加上新的这块不超
         assertEquals(
             listOf("b", "c"),
             free(listOf(Owner("a", 30), Owner("b", 10), Owner("c", 20), Owner("d", 40))),

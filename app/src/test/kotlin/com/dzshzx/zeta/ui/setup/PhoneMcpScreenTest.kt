@@ -23,7 +23,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 主机级「手机工具（zeta-phone-use）」管理页：读取状态、按工具更新、以及旧版规则迁移引导跳转。 */
 class PhoneMcpScreenTest : ComposeUiTest() {
     private fun present(matcher: SemanticsMatcher) =
         compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
@@ -64,14 +63,12 @@ class PhoneMcpScreenTest : ComposeUiTest() {
             assertTrue(present(hasText(Strings.setupPhoneMcpNeedsUpdate())))
             assertTrue(present(hasText(Strings.setupPhoneMcpCliMissing())))
 
-            // 点击 Antigravity 的「更新」按钮，只向核心传 agy
             compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpUpdate()))
             awaitUi {
                 rpcCalls.isNotEmpty() && !present(hasText(Strings.setupPhoneMcpNeedsUpdate()))
             }
             assertEquals("install" to listOf(Harnesses.AGY), rpcCalls.single())
 
-            // 存在 legacyRulesCount > 0 时显示迁移提示并可跳转至工具权限页
             compose.scrollListTo(Strings.setupPhoneMcpGoPermissions())
             assertTrue(present(hasText(Strings.setupPhoneMcpLegacySummary(2))))
             compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpGoPermissions()))

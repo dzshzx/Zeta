@@ -12,7 +12,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 
-/** 验证核心下发的批量权限确认摘要、版本并发校验透传、MCP 展示终态与原始表单参数透传。 */
 class BulkMessageTest {
     @Test
     fun permissionsParsesVersionAndBulkSummaryAndForwardsExpectedVersion() {

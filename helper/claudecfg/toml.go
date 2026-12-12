@@ -10,7 +10,6 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 )
 
-// parseTOMLObject 把 TOML 字节解成 *object，键按字典序排，保留所有未知表与字段。
 func parseTOMLObject(data []byte) (*object, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return newObject(), nil
@@ -119,7 +118,6 @@ func allObjects(list []any) bool {
 	return true
 }
 
-// renderTOML 把 *object 序列化为 TOML 字节（空表写为空文件）。
 func renderTOML(root *object) ([]byte, error) {
 	if root == nil || root.len() == 0 {
 		return []byte{}, nil
@@ -138,7 +136,6 @@ func parseTOMLSettingsFor(text []byte, exists bool, displayPath string) (*object
 	return o, nil
 }
 
-// updateTOMLFile 读-改-写 TOML 配置文件：按读到时的校验值写回，撞上了在新内容上重做，保留所有未知字段。
 func updateTOMLFile(path, displayPath string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
 	return updateObjectFile(path, displayPath, mu, parseTOMLSettingsFor, renderTOML, edit)
 }

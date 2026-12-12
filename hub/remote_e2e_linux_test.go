@@ -20,19 +20,11 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 经手机 Debian 里的 OpenSSH 断线重连的两条路（掐断 ssh 客户端；网络切换时中枢关掉 ControlMaster 主连接）：
-// 重连以后都接回原来托管的进程，下一轮照常答完。对应设备测试 RemoteHostTest、RemoteNetworkChangeTest 里不碰系统的那部分。
-
 const threeTurns = `{"steps":[{"text":"第一轮"}]}
 {"steps":[{"text":"第二轮"}]}
 {"steps":[{"text":"第三轮"}]}
 `
 
-// 经 Debian 的 OpenSSH（这台电脑上真的 ssh 客户端，ControlMaster=auto）连测试 SSH 服务器：
-//  1. 结束 Zeta 底下的 ssh 客户端进程（主连接自己在后台，不动它）：自动重连走原来的主连接、不新连 SSH，
-//     第二轮答完，还是同一个托管进程；
-//  2. 中枢断开全部连接（手机换网络时 HubHost 调 drop_all）：ControlMaster 主连接真的被关掉，
-//     重连新起一条，第三轮答完，还是同一个托管进程。
 func TestConversationViaDebianOpenSSH(t *testing.T) {
 	e, d := newDebianE2E(t, threeTurns)
 	e.openAndTurn(t, "remote-1", "第一轮")
@@ -47,7 +39,6 @@ func TestConversationViaDebianOpenSSH(t *testing.T) {
 	}
 	dialed := e.server.Dialed()
 
-	// 1. 掐断 ssh 客户端
 	for _, p := range clients {
 		_ = syscall.Kill(p, syscall.SIGTERM)
 	}
@@ -63,7 +54,6 @@ func TestConversationViaDebianOpenSSH(t *testing.T) {
 		t.Fatalf("重连应走原来的主连接，却新连了 %d 次 SSH", got-dialed)
 	}
 
-	// 2. 断开全部连接：主连接被关掉
 	e.hub.DropAll()
 	e.until(t, "主连接被关掉", func() bool { return !alive(masters[0]) })
 	e.until(t, "断开全部以后重新打开", func() bool { return e.reopened(3) })
@@ -76,11 +66,10 @@ func TestConversationViaDebianOpenSSH(t *testing.T) {
 	}
 }
 
-// openAndTurn 开新对话，发 text，等这一轮答完、最后一条回答是 answer。
 func (e *e2e) openAndTurn(t *testing.T, text, answer string) {
 	t.Helper()
 	convID := e.hub.NewChat()
-	t.Cleanup(e.hub.CloseChat) // 先于服务器关掉，免得收尾时对话还在一遍遍重连
+	t.Cleanup(e.hub.CloseChat)
 	e.until(t, "打开新对话", func() bool { c := e.hub.Conv(convID); return c != nil && !c.Opening })
 	if c := e.hub.Conv(convID); c.Conv == nil || c.Problem != nil || c.CwdProblem != nil {
 		t.Fatalf("打开：%+v", c)
@@ -88,18 +77,14 @@ func (e *e2e) openAndTurn(t *testing.T, text, answer string) {
 	e.turn(t, text, answer)
 }
 
-// reopened：连着、没有连接问题，并且收到过 n 次整份的条目（打开一次，每次重连后重新打开再一次）。
 func (e *e2e) reopened(n int) bool {
 	return e.connected && e.hub.ConvLinkProblem(e.hub.ForegroundID()) == "" && e.fulls == n
 }
 
-// viaDebian 是经假 Debian 里真 OpenSSH 连的那一侧。
 type viaDebian struct {
 	*debiantest.Fake
 }
 
-// newDebianE2E 同 newE2E，但那台远程主机经手机本机 Debian 的 OpenSSH 连（Via = debian）：本机 Debian 是 debiantest 的
-// 假环境，里面的 ssh 是这台电脑上真的 OpenSSH 客户端，私钥、known_hosts、ControlMaster 的套接字都在假 Debian 的家目录里。
 func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 	t.Helper()
 	if testing.Short() {
@@ -116,7 +101,6 @@ func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 
 	d := &viaDebian{debiantest.New(t)}
 	d.installOpenSSH(t, sshPath, keyPEM)
-	// 测试结束时还在的主连接（比如测试中途失败）一并结束：它脱离了测试进程，不会自己跟着退
 	t.Cleanup(func() {
 		for _, p := range d.masters(t) {
 			_ = syscall.Kill(p, syscall.SIGTERM)
@@ -198,7 +182,6 @@ func (d *viaDebian) masters(t *testing.T) []int {
 	return out
 }
 
-// clients 是测试进程底下的 ssh 客户端（不含主连接：它脱离出去了，标题也改了）。
 func (d *viaDebian) clients(t *testing.T) []int {
 	t.Helper()
 	all := procs(t)
@@ -232,7 +215,6 @@ func (p proc) cmdline() []byte {
 	return b
 }
 
-// procs 读 /proc 里每个进程的进程号、父进程号和进程名；读的时候已经退出的跳过。
 func procs(t *testing.T) []proc {
 	t.Helper()
 	dirs, err := os.ReadDir("/proc")
@@ -249,7 +231,6 @@ func procs(t *testing.T) []proc {
 		if err != nil {
 			continue
 		}
-		// 第二项是括号里的进程名（里面可能有空格），括号以后第二项是父进程号
 		open, end := bytes.IndexByte(stat, '('), bytes.LastIndexByte(stat, ')')
 		if open < 0 || end < open {
 			continue
@@ -271,7 +252,6 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// requireDep 缺依赖时在本机失败，只在 CI（环境变量 CI 非空）里跳过并打印一行。
 func requireDep(t *testing.T, what string, present bool) {
 	t.Helper()
 	if present {

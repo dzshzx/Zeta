@@ -40,7 +40,6 @@ fun BarButton(
     val content =
         if (enabled) MiuixTheme.colorScheme.onBackground
         else MiuixTheme.colorScheme.disabledOnSurface
-    // 长按时在按钮上方弹出带左右安全边距的说明，过一会儿自己收起，并忽略松手那一下，不再算一次点击；按钮自己的长按只管震动
     AnchoredTooltip(text = description, modifier = modifier, enabled = enabled) {
         ClearGlassButton(
             onClick = onClick,
@@ -57,7 +56,6 @@ fun BarButton(
     }
 }
 
-/** 点开是菜单的底栏按钮：自己管展开状态，菜单以按钮为锚。 */
 @Composable
 fun BarMenuButton(
     description: String,

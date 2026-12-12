@@ -89,7 +89,6 @@ fun PromptSheet(
     onReplyPeerHold: (PeerHoldRequest, PermissionReply) -> Unit = { _, _ -> },
     questionDrafts: QuestionDrafts? = null,
 ) {
-    // 关闭动画或临时收起期间保留当前请求及其填写草稿
     val current = rememberRetained(prompt) ?: return
     val visible = prompt != null && prompt.requestId == current.requestId && !minimized
     when (current) {
@@ -113,7 +112,6 @@ fun PromptSheet(
     }
 }
 
-/** 待回应弹层统一外壳：共用无拖拽条悬浮卡片、右上角向下收起圆钮与按请求类型派生的标题，绝不替用户拒绝。 */
 @Composable
 internal fun PromptCardSheet(
     visible: Boolean,
@@ -136,7 +134,6 @@ internal fun PromptCardSheet(
 
 private val PromptMinimizeSize = 34.dp
 
-/** 待回应弹层右上角的轻量向下收起圆钮：视觉权重退居标题之后，收起卡片查看对话正文，不触发拒绝或清空草稿。 */
 @Composable
 private fun PromptMinimizeAction(onMinimize: () -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -154,7 +151,6 @@ private fun PromptMinimizeAction(onMinimize: () -> Unit) {
     )
 }
 
-/** 待回应弹层收起后占位在原聊天输入框位置的玻璃悬浮条：等待回应期间输入框不可发消息，点整条立刻还原卡片并保留草稿。 */
 @Composable
 fun PendingPromptBar(
     prompt: UserPrompt,
@@ -275,7 +271,6 @@ private fun PeerHoldSheet(
     }
 }
 
-/** TUI 的工具确认：允许、允许并以后不再问（Claude Code 给了建议时）、拒绝（可以写理由让工具换个做法）。 */
 private fun denyHintFor(harness: String): String =
     Strings.composerDenyHint(Harnesses.shortTitle(harness))
 
@@ -285,7 +280,6 @@ private fun denyAndTellFor(harness: String): String =
 private fun questionClarifyFor(harness: String): String =
     Strings.composerQuestionClarify(Harnesses.shortTitle(harness))
 
-/** 计划正文区域的高度上限：长计划在块内滚动，不把底部的审批按钮顶出首屏。 */
 private val PlanBlockMaxHeight = 260.dp
 
 @Composable
@@ -301,7 +295,6 @@ private fun ToolSheet(
     val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
-    // 居中的说明只放一两句短的（做什么、哪个子代理发起）；要执行的命令排在最前，理由再长也不把它挤出首屏
     val summary =
         listOfNotNull(request.titleSaid(), agent?.let { Strings.composerFromSubagent(it) })
             .joinToString("\n")
@@ -347,7 +340,6 @@ private fun ToolSheet(
     }
 }
 
-/** TUI 的计划审批：批准后自动接受改动或逐项确认；不批准就写下要改什么，Claude 接着完善计划。 */
 @Composable
 private fun PlanSheet(
     visible: Boolean,
@@ -355,7 +347,6 @@ private fun PlanSheet(
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     onMinimize: (() -> Unit)? = null,
 ) {
-    // 计划审批的详情是整份计划；精简推送无内联 plan 时按请求编号按需取
     val inlinePlan = request.input.str("plan").orEmpty()
     val loadedPlan = rememberPromptDetail(request, load = visible && inlinePlan.isEmpty()).orEmpty()
     val plan = inlinePlan.ifEmpty { loadedPlan }
@@ -412,7 +403,6 @@ private fun PlanSheet(
     }
 }
 
-/** TUI 的 AskUserQuestion：多题时单题聚焦配顶部步骤切换，每题选一个或几个，也可以自己写；也可以先不答，和工具聊聊。 */
 @Composable
 private fun QuestionSheet(
     visible: Boolean,
@@ -526,7 +516,6 @@ private fun QuestionSheet(
     }
 }
 
-/** 多题问答顶部的轻量步骤切换栏：有 header 时直接展示简短主题名，否则显示「第 N 题」；标明当前题与已答状态，点击可随时跳回修改。 */
 @Composable
 private fun QuestionStepBar(
     questions: List<Question>,
@@ -612,7 +601,6 @@ private fun QuestionStepChip(
     }
 }
 
-/** 一个问题的选项：单选题是圆形单选行，多选题是方形复选行，最后一行是同卡片内的「其他」。 */
 @Composable
 private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
     GlassSectionCard {
@@ -647,7 +635,6 @@ private fun QuestionOptionItem(
         showDivider = showDivider,
         onCheckedChange = { answer.pick(option.label, multi) },
     )
-    // 预览和备注紧跟在选中的那一项下面，不排到整组末尾（那样像是「其他」的内容）
     if (!multi && checked) ChosenExtras(question, option.preview, answer)
 }
 
@@ -675,7 +662,6 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
     }
 }
 
-/** 单选题选中那项的预览 [preview]（代码、示意），TUI 在选项旁边显示；带预览的单选题可以给选中的写备注。 */
 @Composable
 private fun ChosenExtras(question: Question, preview: String?, answer: QuestionAnswer) {
     val showNotes = question.takesNotes && answer.chosen.isNotEmpty()
@@ -698,7 +684,6 @@ private fun ChosenExtras(question: Question, preview: String?, answer: QuestionA
     }
 }
 
-/** 面板里写一段话的输入框（拒绝或不批准时告诉 Claude 要改什么、「其他」的回答）：可以折行，最多显示四行。 */
 @Composable
 private fun SheetTextField(
     value: String,

@@ -152,7 +152,6 @@ object LinuxEnv {
         if (f.size < 5) return null
         val uid = f[2].toIntOrNull() ?: return null
         val gid = f[3].toIntOrNull() ?: return null
-        // 默认工作目录是用户的家目录
         return LinuxEnvConfig(rootfs, f[1], uid, gid, f[4], f[4])
     }
 }

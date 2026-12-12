@@ -29,7 +29,6 @@ import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 新对话设了启动项没有：`--agent`、`--add-dir` 两种工具都算，终端沙箱只算有沙箱的工具。 */
 fun launchOptionsSet(
     harness: String,
     agent: String,
@@ -38,11 +37,9 @@ fun launchOptionsSet(
 ): Boolean =
     agent.isNotBlank() || dirs.isNotEmpty() || (sandbox && Harnesses.desc(harness).caps.sandbox)
 
-/** 当前对话是否已设置任何启动项。 */
 internal fun Conversation.hasLaunchOptions(): Boolean =
     launchOptionsSet(harness, launchAgent, launchExtraDirs, agySandbox)
 
-/** 新对话启动项弹窗：封装当前对话的读写，由聊天页顶栏「更多」菜单打开。 */
 @Composable
 internal fun ConversationLaunchDialog(
     conversation: Conversation,
@@ -89,7 +86,6 @@ internal fun ConversationLaunchDialog(
     )
 }
 
-/** 启动项弹窗：标题按工具 [harness]；终端沙箱开关只给有沙箱的工具，别的工具不提它（说的都是当前工具的事）。 */
 @Composable
 internal fun LaunchDialog(
     open: Boolean,
@@ -165,7 +161,6 @@ internal fun LaunchDialog(
     }
 }
 
-/** 已有 Subagent 候选芯片：点击填入输入框，再点已选中的清空；不限制用户手填其他名称。 */
 @Composable
 private fun AgentCandidateChips(
     agents: List<String>,

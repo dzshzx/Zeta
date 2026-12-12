@@ -228,7 +228,6 @@ func TestStepPresentAndJSON(t *testing.T) {
 	}
 }
 
-// 只有加成员的那一步算起了协同队伍，对话里的记录行靠它定位置。
 func TestSwarmLaunchMark(t *testing.T) {
 	for input, want := range map[string]bool{`{"action":"add","name":"a"}`: true, `{"action":"kill","name":"a"}`: false, `{"action":"title","title":"x"}`: false} {
 		if got := PresentLook("swarm", json.RawMessage(input), "").Swarm; got != want {

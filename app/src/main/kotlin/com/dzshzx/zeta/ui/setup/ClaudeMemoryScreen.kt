@@ -28,7 +28,6 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/** 编辑器里打开的是哪个文件。 */
 private data class MemoryTarget(
     val path: String,
     val title: String,
@@ -46,22 +45,15 @@ private fun typeLabel(type: String): String =
         else -> type
     }
 
-/** 删一条记忆或规则前的说明：有记忆索引的工具顺带说会从索引里移除对应条目。 */
 private fun deleteMessage(file: String, desc: HarnessDesc): String =
     if (desc.memoryIndexFile.isEmpty()) Strings.setupMemoryDeleteFile(file)
     else Strings.setupMemoryDeleteMessage(file, desc.memoryIndexFile)
 
-/** 把家目录写成 ~，路径短一些。 */
 private fun shortPath(path: String, home: String?): String =
     if (home != null && home.length > 1 && (path == home || path.startsWith("$home/")))
         "~" + path.removePrefix(home)
     else path
 
-/**
- * “记忆”或“规则”：上面是所有项目通用的用户级指令或规则文件（工具描述的 files.global_rules），每次对话都载入；下面按项目或工作区列：
- * 有自动记忆的工具（caps.auto_memory）是它自己记的记忆和索引（files.memory_index），列规则文件的工具（caps.rule_files）是工作区根目录的
- * 指令文件和规则目录（files.instructions、instructions_alt、rules_dir）里的规则。读写、路径都在核心（config.memory.*），说明照工具描述拼。
- */
 @Composable
 internal fun ClaudeMemoryScreen(
     backend: String,
@@ -98,7 +90,6 @@ internal fun ClaudeMemoryScreen(
                 onOpen = { editing = it },
             )
         }
-        // 读到之前只有上面一组里一行「正在读取…」或出错行，下面的组读到了再出来
         if (o == null) return@MiuixPage
 
         item(key = "auto") {
@@ -144,7 +135,6 @@ internal fun ClaudeMemoryScreen(
     }
 }
 
-/** 「用户指令」一组：所有项目通用的用户级指令或规则文件（工具描述的 files.global_rules）。 */
 @Composable
 private fun InstructionsGroup(
     o: MemoryOverview?,
@@ -189,7 +179,6 @@ private fun InstructionsGroup(
     }
 }
 
-/** 下面那组的说明，照工具描述拼：有自动记忆的说开关管什么，有规则目录的说工作区里哪些文件是规则（根目录的指令文件和也认的另一个名字、规则目录）。 都没有时为 null。 */
 private fun projectFooter(desc: HarnessDesc): String? {
     val auto = Strings.setupMemoryAutoFooter(desc.short).takeIf { desc.caps.autoMemory }
     val file =
@@ -199,7 +188,6 @@ private fun projectFooter(desc: HarnessDesc): String? {
     return listOfNotNull(auto, rules).joinToString("\n\n").ifEmpty { null }
 }
 
-/** 「自动记忆」或「规则」一组：自动记忆的开关、记忆目录或项目（工作区）、索引或工作区根目录的指令文件。 */
 @Composable
 private fun AutoMemoryGroup(
     o: MemoryOverview,
@@ -232,8 +220,6 @@ private fun PreferenceGroupScope.autoMemoryToggleRow(
             checked = o.autoMemory && !o.forcedOff,
             onCheckedChange = onToggle,
             title = Strings.setupMemoryAutoEnable(),
-            // forcedOff：settings.json 的 env 里设了
-            // CLAUDE_CODE_DISABLE_AUTO_MEMORY，它压过开关
             summary = if (o.forcedOff) Strings.setupMemoryAutoForcedOff() else null,
             enabled = !o.forcedOff && !working,
         )
@@ -249,7 +235,6 @@ private fun PreferenceGroupScope.autoMemoryToggleRow(
     }
 }
 
-/** 记忆放在哪：设了 autoMemoryDirectory 时是那个目录，否则是可选的项目。 */
 private fun PreferenceGroupScope.memoryLocationRows(
     o: MemoryOverview,
     home: String?,
@@ -257,7 +242,6 @@ private fun PreferenceGroupScope.memoryLocationRows(
 ) {
     val customDir = o.customDir
     if (customDir != null) {
-        // settings.json 里设了 autoMemoryDirectory：所有项目共用这一个目录，没有项目可选
         item {
             ValueRow(
                 Strings.setupMemoryDir(),
@@ -300,7 +284,6 @@ private fun PreferenceGroupScope.memoryLocationRows(
     }
 }
 
-/** 索引那一行说的是什么：有记忆索引的工具（[HarnessDesc.memoryIndexFile]）是记忆的索引，没有的是工作区根目录的指令文件。 */
 private fun indexSummary(index: ConfigFile, desc: HarnessDesc): String =
     when {
         desc.memoryIndexFile.isEmpty() && index.exists -> Strings.setupMemoryWorkspaceInstructions()
@@ -331,7 +314,6 @@ private fun PreferenceGroupScope.memoryIndexRow(
     }
 }
 
-/** 「记忆」一组：这个项目的每条记忆（列规则文件的工具是规则目录里的每个文件）。 */
 @Composable
 private fun MemoryFilesGroup(
     files: List<MemoryEntry>,

@@ -120,7 +120,6 @@ func TestPermissionsSerializationVersionAndBulkSummary(t *testing.T) {
 	base := New(home)
 	q := PermissionsQuery{Cwd: home}
 
-	// 1. 持久化版本跨 Store 实例（模拟 core 重启/交班）稳定一致，修改非权限字段不触发冲突。
 	v1, err := base.In("zh-Hans").ReadPermissionsView(q)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +144,6 @@ func TestPermissionsSerializationVersionAndBulkSummary(t *testing.T) {
 		t.Fatalf("unexpected en disable warning summary: %q", enView.BuiltinBulk.Disable.Summary)
 	}
 
-	// 修改非权限配置项（默认模型）不影响权限内容版本。
 	if _, err := base.SetDefaultModel(context.Background(), "opus"); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +238,6 @@ func TestSaveAgySettingsDraft(t *testing.T) {
 	}).ForHarness("agy")
 	ctx := context.Background()
 
-	// 1. 完整草稿提交：留空密码保持原密码、toolPermission 为 nil 保留原值、TrustedWorkspaces 归一化为空切片 []。
 	base, err := s.ReadAgySettings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +280,6 @@ func TestSaveAgySettingsDraft(t *testing.T) {
 		t.Fatalf("TrustedWorkspaces must marshal as []: %s", rawJSON)
 	}
 
-	// 2. 显式清空密码 + 归一化可信工作区。
 	got2, err := s.SaveAgySettingsFrom(ctx, got, AgySettingsDraft{
 		SandboxProxy:      AgySandboxProxyDraft{HTTP: "http://127.0.0.1:7890", ClearPassword: true},
 		TrustedWorkspaces: []string{" /a ", "/b", "/a", ""},
@@ -298,7 +294,6 @@ func TestSaveAgySettingsDraft(t *testing.T) {
 		t.Fatalf("TrustedWorkspaces = %#v", got2.TrustedWorkspaces)
 	}
 
-	// 3. 拒绝把 Orchestrator 预设设为角色或提交不支持的思考强度。
 	if _, err := s.SaveAgySettingsFrom(ctx, got2, AgySettingsDraft{
 		Orchestrator: AgyOrchestratorDraft{PlannerModel: "gemini-pro-orchestrator"},
 	}); err == nil {

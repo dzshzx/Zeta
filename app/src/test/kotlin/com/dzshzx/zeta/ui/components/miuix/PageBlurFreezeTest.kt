@@ -42,12 +42,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * [PageLayerBackdrop] 与 [pageBlurSource] 静止冻结的确定性契约测试：
- * - 首帧未完成有效录制时即使 frozen=true 也必须先录完一帧，绝不出现空白图层；
- * - 冻结态下内容重绘（如跳点/呼吸触发重画）跳过离屏重录，同时保持 backdropCoordinates 有效；
- * - 解冻、深浅色切换、容器尺寸变化、宿主恢复前台与图形资源重建均会自动重录有效帧。
- */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PageBlurFreezeTest : ComposeUiTest() {
     @Test
@@ -116,13 +110,11 @@ class PageBlurFreezeTest : ComposeUiTest() {
         val initialCount = firstBackdrop.recordCount
         assertTrue("活跃态首次渲染应录完有效帧", initialCount >= 1)
 
-        // 活跃态重绘：每次都会重录离屏图层
         pulse++
         compose.waitForIdle()
         val afterActiveDraw = firstBackdrop.recordCount
         assertTrue("活跃态内容重绘应实时重录", afterActiveDraw > initialCount)
 
-        // 进入冻结态：再次重绘不再重录
         frozen = true
         compose.waitForIdle()
         val frozenBaseline = firstBackdrop.recordCount
@@ -130,18 +122,15 @@ class PageBlurFreezeTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals("冻结态内容重绘应跳过离屏重录", frozenBaseline, firstBackdrop.recordCount)
 
-        // 1. 解冻立刻重录
         frozen = false
         compose.waitForIdle()
         val afterUnfreeze = firstBackdrop.recordCount
         assertTrue("解冻后应立即重录一帧", afterUnfreeze > frozenBaseline)
 
-        // 重新冻结
         frozen = true
         compose.waitForIdle()
         val beforeTheme = firstBackdrop.recordCount
 
-        // 2. 深浅色切换在冻结态下也自动重录并更新底色
         val lightColor = firstBackdrop.recordedBackgroundColor
         darkTheme = true
         compose.waitForIdle()
@@ -152,7 +141,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
             firstBackdrop.recordedBackgroundColor,
         )
 
-        // 3. 容器尺寸变化自动重录并更新 recordedSize
         val beforeResize = firstBackdrop.recordCount
         val oldWidthPx = firstBackdrop.recordedSize.width
         boxWidth = 180.dp
@@ -163,7 +151,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
             firstBackdrop.recordedSize.width > oldWidthPx,
         )
 
-        // 4. 退后台再恢复前台（ON_STOP -> ON_RESUME）自动失效并重录
         val beforeResume = firstBackdrop.recordCount
         compose.runOnUiThread {
             lifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -175,7 +162,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         assertTrue("恢复前台后应自动重录至少一帧有效画面", firstBackdrop.recordCount > beforeResume)
         assertNotNull("恢复后坐标依然有效", firstBackdrop.backdropCoordinates)
 
-        // 5. 模拟图形资源重置换出新 PageLayerBackdrop 实例：新实例自动录完首帧并接管坐标
         resetGeneration++
         compose.waitForIdle()
         val secondBackdrop = checkNotNull(backdrop)
@@ -256,18 +242,15 @@ class PageBlurFreezeTest : ComposeUiTest() {
         assertTrue("首帧渲染后应已完成有效录制", recorded.hasRecorded)
         assertFalse("刚渲染完未满稳定期不应冻结", frozenObserved)
 
-        // 即使 ComposeUiTest 默认 motionScale=0，未满 150ms（推进 100ms + 1 帧）仍未进入冻结态
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
         assertFalse("动画倍率为 0 时也须等满 150ms 才冻结", frozenObserved)
 
-        // 越过 150ms 并跑完渲染帧后进入冻结态
         compose.mainClock.advanceTimeBy(64)
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         assertTrue("稳定满 150ms 并完成渲染帧后应进入冻结态", frozenObserved)
 
-        // 冻结后局部重绘照常画到主屏，但不再重录离屏图层
         val countAtFreeze = recorded.recordCount
         val drawsAtFreeze = drawCalls
         compose.runOnUiThread {
@@ -278,7 +261,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         assertTrue("冻结态跳点重绘仍应画到主屏", drawCalls > drawsAtFreeze)
         assertEquals("冻结态跳点重绘不应触发离屏重录", countAtFreeze, recorded.recordCount)
 
-        // 新消息到达立刻解冻并重录（未推进 150ms 稳定期）
         compose.runOnUiThread {
             messageCount++
             Snapshot.sendApplyNotifications()
@@ -328,13 +310,11 @@ class PageBlurFreezeTest : ComposeUiTest() {
         val parentBaseline = parent.recordCount
         val childBaseline = child.recordCount
 
-        // 子背景冻结时局部重绘跳过离屏重录，父背景保持冻结不重录
         pulse++
         compose.waitForIdle()
         assertEquals("子背景冻结态重绘不应触发重录", childBaseline, child.recordCount)
         assertEquals("子背景未重录时父背景不应被连带失效", parentBaseline, parent.recordCount)
 
-        // 子背景解冻并发生重录后，自动使冻结中的父背景失效并重录最新画面
         childFrozen = false
         pulse++
         compose.waitForIdle()
@@ -391,7 +371,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         assertTrue("冻结态页内局部重绘仍应画到主屏", drawCalls > drawsAtFreeze)
         assertEquals("冻结态页内重绘不应触发整页离屏重录", countAtFreeze, recorded.recordCount)
 
-        // 列表项变化：首帧布局监听立刻重录，下一帧状态机重组切回解冻态
         compose.runOnUiThread {
             itemCount++
             Snapshot.sendApplyNotifications()
@@ -403,7 +382,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         compose.waitForIdle()
         assertFalse("列表布局变化后应立即解冻", recorded.isFrozen)
 
-        // 再次静止后恢复冻结，触摸交互立即解冻并重录
         compose.mainClock.advanceTimeBy(164)
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
@@ -458,7 +436,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         compose.waitForIdle()
         assertFalse("blocked 为真时持续超过稳定期也绝不冻结", recorded.isFrozen)
 
-        // 解除阻断并静置 150ms 后冻结
         compose.runOnUiThread {
             blocked = false
             Snapshot.sendApplyNotifications()
@@ -476,7 +453,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals("静态容器冻结态局部重绘应跳过离屏重录", countAtFreeze, recorded.recordCount)
 
-        // extraKey 变化（如抽屉位移变化）立刻解冻并重录
         compose.runOnUiThread {
             offsetKey = 120
             Snapshot.sendApplyNotifications()
@@ -515,7 +491,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         assertTrue("稳定后 MiuixPage 应进入冻结态", recorded.isFrozen)
         val countAtFreeze = recorded.recordCount
 
-        // 未展开时 blurExtraKey 不读取 liveToken，后台流式增量不打断冻结
         compose.runOnUiThread {
             liveToken++
             Snapshot.sendApplyNotifications()
@@ -525,7 +500,6 @@ class PageBlurFreezeTest : ComposeUiTest() {
         assertTrue("未展开时后台增量不应打断 MiuixPage 冻结", recorded.isFrozen)
         assertEquals(countAtFreeze, recorded.recordCount)
 
-        // 展开后订阅 liveToken，后续增量立刻解冻并重录
         compose.runOnUiThread {
             expanded = true
             Snapshot.sendApplyNotifications()

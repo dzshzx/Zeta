@@ -37,7 +37,6 @@ func newSSHConfigFixture(t *testing.T) *sshConfigFixture {
 	}
 	keygen(t, filepath.Join(dir, "k"))
 	keygen(t, filepath.Join(dir, "stranger"))
-	// 没有 .pub 的不算能选的私钥
 	if err := os.WriteFile(filepath.Join(dir, "known_hosts"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +98,6 @@ func TestAliasAndAddressLogInWithTheConfiguredKey(t *testing.T) {
 	if err != nil || r.Stdout != "ok\n" || seen == "" {
 		t.Fatalf("alias: %v %+v", err, r)
 	}
-	// 写明用户和端口的地址：用户、端口照写的，私钥照配置里那个主机的
 	_, _, r, err = links.ProbeWithKey("zeta@127.0.0.1:"+strconv.Itoa(f.server.Port), "", seen, "echo ok", 10*time.Second)
 	if err != nil || r.Stdout != "ok\n" {
 		t.Fatalf("address: %v %+v", err, r)
@@ -124,11 +122,9 @@ func TestChosenKeyReplacesTheConfiguredOne(t *testing.T) {
 		t.Error("key names")
 	}
 	links := NewLinks(f.auth, time.Minute)
-	// 配置里给 other 的是对方不认的 stranger，选了 k 就只用 k
 	if _, _, r, err := links.ProbeWithKey("other", "~/.ssh/k", "", "echo ok", 10*time.Second); err != nil || r.Stdout != "ok\n" {
 		t.Errorf("chosen k: %v %+v", err, r)
 	}
-	// 选了对方不认的那把：配置里的好钥匙也不再试
 	var sshErr *Error
 	if _, _, _, err := links.ProbeWithKey("box", "~/.ssh/stranger", "", "echo ok", 10*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
 		t.Errorf("chosen stranger: %v", err)
@@ -180,7 +176,6 @@ func TestConfigHostsSkipWildcards(t *testing.T) {
 	if want := []string{"box", "127.0.0.1", "other", "nokey", "jump"}; !reflect.DeepEqual(hosts, want) {
 		t.Errorf("hosts %v", hosts)
 	}
-	// 没有配置文件时是空的，不算出错
 	none := &OpenSSH{Home: t.TempDir(), SSH: "ssh"}
 	if hosts, err := none.ConfigHosts(); err != nil || len(hosts) != 0 {
 		t.Errorf("no config: %v %v", hosts, err)

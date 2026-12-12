@@ -19,7 +19,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// prefs 是测试里的设置。
 type prefs struct {
 	mu        sync.Mutex
 	auto      bool
@@ -42,7 +41,6 @@ func (p *prefs) SetUpdateCheckedAt(t time.Time) {
 func (p *prefs) UpdateNotified() int     { return p.notified }
 func (p *prefs) SetUpdateNotified(n int) { p.notified = n }
 
-// source 是测试里的清单和下载：下载时依次报 progress 里的进度，再写下 body（或返回 err）。
 type source struct {
 	manifest  *Manifest
 	err       error
@@ -81,7 +79,6 @@ func newManifest(code int) *Manifest {
 	}}
 }
 
-// fixture 是一个正式版 0.7.5（versionCode 800）的 Updater，记下它提示、安装、退出了什么。
 type fixture struct {
 	*Updater
 	src       *source

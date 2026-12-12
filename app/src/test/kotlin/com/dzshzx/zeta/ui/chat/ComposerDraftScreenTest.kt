@@ -24,11 +24,6 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * 聊天页的输入栏接上草稿：打了一半的字切到别的对话再切回来还在；停手后、离开时存盘； 编辑旧消息时不存，离开时取消编辑，存下的是编辑前的草稿。
- *
- * 测试时钟一次拨很久时，输入框的改动要到这一段末尾的那一帧才被看到，停手的计时从那时才开始：一小段一小段地拨。
- */
 class ComposerDraftScreenTest : ComposeUiTest() {
     private val store = InMemoryDraftServer()
 
@@ -39,7 +34,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
 
     private fun ZetaRuntime.openSession(id: String, items: List<ChatItem> = emptyList()) {
         val conversation = Conversation(conversations, Fixtures.env.defaultCwd, id, "会话 $id")
-        // 核心说能编辑、重新生成（没连核心，直接摆上）
         if (items.isNotEmpty()) {
             conversation.coreItems(items)
             conversation.core { it.copy(canRewind = true) }
@@ -65,7 +59,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
         }
     }
 
-    /** 把测试时钟往前拨 [ms] 毫秒，每次拨 50 毫秒。 */
     private fun pause(ms: Long) {
         repeat((ms / 50).toInt()) {
             compose.mainClock.advanceTimeBy(50)
@@ -73,7 +66,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
         }
     }
 
-    /** 等 [key] 下存的文字变成 [expected]，测试时钟最多拨 3 秒。 */
     private fun awaitStored(runtime: ZetaRuntime, key: String, expected: String) {
         repeat(60) {
             runtime.bridge.flush()
@@ -100,7 +92,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
         compose.onAllNodesWithText("写到一半").assertCountEquals(0)
         assertEquals("离开时马上存盘", "写到一半", storedText("s-a"))
 
-        // 对话对象已经收掉了，重新打开是新建的
         compose.runOnUiThread { runtime.openSession("s-a") }
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertTextEquals("写到一半")
@@ -113,7 +104,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
         show(runtime)
         compose.onNode(hasSetTextAction()).performTextInput("甲的草稿")
 
-        // 直接换到另一个会话：输入栏是它自己的，不带着上一个对话的字
         compose.runOnUiThread { runtime.openSession("s-b") }
         compose.waitForIdle()
         runtime.bridge.flush()
@@ -144,7 +134,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
         val runtime = readyRuntimeWithDrafts()
         val chat =
             listOf(
-                // 能不能编辑看核心标的 rewindable
                 UserItem("u1", "原来的问题", uuid = "uuid-1", rewindable = true),
                 AnswerItem("a1", "原来的回答", streaming = false),
             )
@@ -163,7 +152,6 @@ class ComposerDraftScreenTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals("编辑中不存", "我的草稿", storedText("s-a"))
 
-        // 编辑到一半切走：放回编辑前的草稿
         compose.runOnUiThread { runtime.conversations.startNew() }
         compose.waitForIdle()
         runtime.bridge.flush()

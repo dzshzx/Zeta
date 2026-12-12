@@ -14,7 +14,6 @@ object LoopbackHost {
     val target: String
         get() = "ssh://${Zeta.linuxUser}@127.0.0.1:8022"
 
-    /** 进 Debian 的脚本，复用 [DiskImage.enterScript]。 */
     private val enter: String
         get() = DiskImage.enterScript
 
@@ -68,7 +67,6 @@ object LoopbackHost {
             .lines()
             .mapNotNull { it.trim().toIntOrNull() }
 
-    /** 一台远程主机的设置（设备清单 remoteHosts 里的一项），家目录和工作目录都是 Linux 用户的家目录。 */
     fun host(id: String, name: String, target: String, via: String? = null): JSONObject {
         val home = "/home/${Zeta.linuxUser}"
         return JSONObject()
@@ -113,7 +111,6 @@ object LoopbackHost {
         waitUntil("ssh 主连接 $masters 结束", 5_000) { masters.none(Zeta::alive) }
     }
 
-    /** 测试版主进程底下名字是 ssh 的子孙进程（经 Debian 的 OpenSSH 连远程主机时才有）。 */
     fun appSshPids(): Set<Int> {
         val app = Zeta.pid() ?: return emptySet()
         val parent = mutableMapOf<Int, Int>()

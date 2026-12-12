@@ -12,8 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
-// 窗口不在前台时：开着的对话来了确认提醒一次（同一个请求再推不再提醒）；别的会话由核心报的忙闲提醒，第一次见的不算；
-// 窗口在前台时都不发。点别的会话的通知打开那个会话。
 func TestNotifications(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -22,7 +20,6 @@ func TestNotifications(t *testing.T) {
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}, "s9": {State: "answering"}})
 	f.tt.Frame()
 
-	// 在前台：来了确认也不发
 	f.push(`"prompts":[{"kind":"permission","request_id":"p0","tool_name":"Bash","input":{"command":"ls"},"notice":""}]`)
 	f.push(`"prompts":[]`)
 	f.win.front = false
@@ -61,8 +58,6 @@ func TestNotifications(t *testing.T) {
 	}
 }
 
-// 等回应的通知在请求处理掉以后撤掉：开着的对话里请求不在等着的里面了（窗口回到前台也撤），别的会话核心报不再等、或核心放手了；
-// 答完了一轮的通知换掉等回应的那条，不另撤，窗口在前台不发时撤掉。换了对话以后，原来那个的通知由核心报的忙闲来撤。
 func TestWaitingNotificationsWithdrawn(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -94,7 +89,6 @@ func TestWaitingNotificationsWithdrawn(t *testing.T) {
 	f.win.front = true
 	f.push(`"prompts":[]`)
 	withdrawn("开着的对话答了", s9)
-	// 在前台来的请求没发通知，答了也没什么可撤
 	f.push(permission("p2"))
 	f.push(`"prompts":[]`)
 	withdrawn("前台来的请求")
@@ -128,7 +122,6 @@ func TestWaitingNotificationsWithdrawn(t *testing.T) {
 	activity(map[string]hostlink.Activity{"s1": {State: "idle", TurnEnd: 9}, "s9": {State: "waiting"}})
 	withdrawn("前台答完了一轮", s1)
 
-	// 换到别的对话以后，原来开着的那个（还等着 p4）由核心报的忙闲来撤
 	f.click(t, "修登录页")
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s2" {
 		t.Fatalf("换对话：%+v", c)
@@ -159,7 +152,6 @@ func TestWaitingText(t *testing.T) {
 	}
 }
 
-// 完成通知正文：优先显示助手回复开头，其次按结局回退，用户手动叫停不发完成通知。
 func TestFinishedNotificationPreview(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -225,7 +217,6 @@ func TestWaitingTextPeerHold(t *testing.T) {
 	}
 }
 
-// listSample 推一份会话列表：正开着的 s1，今天的 s2，三天前的 s3。
 func (f *chatFixture) listSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},

@@ -102,7 +102,6 @@ func TestLogPathAndParseLogFileNameNoCollision(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 无关文件与 .state 文件应被 ListLogs 忽略
 	for _, ignore := range []string{"rate-limits.state", "rate-limits.codex.codex.codex.300m.state", "rate-limits.lock", "other.jsonl"} {
 		if err := os.WriteFile(filepath.Join(dir, ignore), []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
@@ -128,14 +127,12 @@ func TestIndependentStatePerToolAccountLimitAndWindow(t *testing.T) {
 		if err != nil || !rec {
 			t.Fatalf("首次 Append(%s/%dm) = (%v, %v)", e.LimitID, e.WindowMinutes, rec, err)
 		}
-		// 重复相同读数应被对应 4 元组 .state 去重
 		rec2, err := Append(dir, e, now.Add(time.Second))
 		if err != nil || rec2 {
 			t.Fatalf("重复 Append(%s/%dm) = (%v, %v), want false", e.LimitID, e.WindowMinutes, rec2, err)
 		}
 	}
 
-	// 同账号各窗口的 .state 路径互不相同且均已写入文件
 	seenStates := map[string]bool{}
 	for _, e := range entries {
 		sp := StatePath(dir, e.Tool, e.Account, e.LimitID, e.WindowMinutes)
@@ -188,11 +185,9 @@ func TestReadLogBackwardsCompatibilityAndExplicitZeroStep(t *testing.T) {
 	if lines[1].EffectiveStep() != 0 {
 		t.Fatalf("历史小数行 step = %v, want 0", lines[1].EffectiveStep())
 	}
-	// 显式 step=0 且值恰为整数 40：保持 0，不误判为 1
 	if lines[2].EffectiveTool() != "agy" || lines[2].EffectiveLimitID() != "gemini" || lines[2].EffectiveStep() != 0 {
 		t.Fatalf("显式 step=0 行解析失败：%+v", lines[2])
 	}
-	// 显式 step=0.1 且值恰为整数 40：保持 0.1
 	if lines[3].EffectiveStep() != 0.1 {
 		t.Fatalf("显式 step=0.1 行解析失败：%+v", lines[3])
 	}
@@ -205,7 +200,6 @@ func TestLegacyStateFallbackForClaudeSevenDay(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "rate-limits.state"), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 相同 50% 读数应命中旧 state 去重，不重复追加
 	rec, err := Append(dir, Entry{
 		Tool: "claude", Account: "claude", LimitID: "seven_day",
 		WindowMinutes: WeeklyMinutes, Used: 50, ResetsAt: 1795500000, Step: 1,
@@ -213,7 +207,6 @@ func TestLegacyStateFallbackForClaudeSevenDay(t *testing.T) {
 	if err != nil || rec {
 		t.Fatalf("同值读数应命中旧 state 去重：rec=%v err=%v", rec, err)
 	}
-	// 升高至 51% 后追加并写入新 4 元组 state
 	rec, err = Append(dir, Entry{
 		Tool: "claude", Account: "claude", LimitID: "seven_day",
 		WindowMinutes: WeeklyMinutes, Used: 51, ResetsAt: 1795500000, Step: 1,

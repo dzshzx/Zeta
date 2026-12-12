@@ -25,16 +25,10 @@ import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
-/** 会横向滚动的块（代码块、表格）只在内容超宽时才自己消费横滑并在块内滚动；不超宽时横滑完整交给外层（例如侧栏的右滑打开手势）。 外层是一个横向 draggable，记下它累计收到的拖动量。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
     private var outer = 0f
 
-    /**
-     * 画 [content]，[padded] 时 Markdown 放在带 16dp 内边距的列里，否则宿主自己带内边距。等后台解析出 [shown] 这段文字。
-     *
-     * [wrap] 是全局自动折行设置（应用里默认打开）：代码块折行时不会超宽，测块内横向滚动要显式关掉。
-     */
     private fun show(content: String, shown: String, padded: Boolean, wrap: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -68,10 +62,6 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
         advanceUi(32)
     }
 
-    /**
-     * 在 [text] 那一行的高度上横滑：从 Markdown 一侧边缘内缩 20px 处按下，移到另一侧内缩 20px 处抬起。 按在 Markdown 范围里，
-     * 横滑先经过里面的块，再看外层收到多少。
-     */
     private fun swipeAcross(text: String, fromLeft: Boolean) {
         val y = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.center.y
         val area = compose.onNodeWithTag(MARKDOWN).fetchSemanticsNode().boundsInRoot
@@ -97,7 +87,6 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
         assertTrue("不超宽的表格不该吞掉右滑：外层位移 $outer", outer > 40f)
     }
 
-    /** [text] 那个节点在根坐标里的左边缘：块内横向滚动后它往左移。 */
     private fun leftOf(text: String) =
         compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.left
 
@@ -111,7 +100,6 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
         assertTrue("代码块自己滚动了：左边缘 $before → ${leftOf(line)}", leftOf(line) < before - 40f)
     }
 
-    /** 打开自动折行时，再长的代码行也折进块宽：块不超宽，横滑完整交给外层。 */
     @Test
     fun wrappedWideCodeBlockLeavesSwipeToOuter() {
         val line = "val longValue = \"" + "abcdefghij".repeat(12) + "\""

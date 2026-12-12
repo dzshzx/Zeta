@@ -63,14 +63,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/*
- * 聊天页的消息操作，交互照 Eta：
- * - 用户消息长按：复制、收藏为常用指令（见 SavedPromptsUi.kt）、编辑、删除。编辑时原文放回输入框，被编辑的消息描边，它之后的内容先藏起来，发出后替换；
- * - 每段回答下方：复制、朗读；一轮的最后一段回答还有重新生成、删除这一轮、分支。
- * 改写和删除都在原会话上剪（会话号不变），分支另开新会话，都由核心做；哪一轮能做什么、操作行挂在哪一项照核心标在用户消息上的（见 core/Rewind.kt）。
- */
-
-/** 各轮的操作，按用户消息和操作行所在的那一项查。 */
 @Immutable
 class TurnIndex(list: List<Turn>) {
     val byUser: Map<String, Turn> = list.associateBy { it.user.id }
@@ -79,21 +71,18 @@ class TurnIndex(list: List<Turn>) {
     val last: Turn? = list.lastOrNull()
 }
 
-/** 删除一轮且之后改过代码时的三选一范围。 */
 enum class DeleteScope {
     ConversationAndCode,
     ConversationOnly,
     CodeOnly,
 }
 
-/** 确认弹窗的操作种类与用户勾选的代码还原策略。 */
 sealed interface RewindConfirmKind {
     data class Regenerate(val restoreCode: Boolean = true) : RewindConfirmKind
 
     data class Delete(val scope: DeleteScope = DeleteScope.ConversationAndCode) : RewindConfirmKind
 }
 
-/** 确认后实际提交给对话核心的执行决议。 */
 sealed interface RewindResolution {
     data class Regenerate(val restoreCode: Boolean) : RewindResolution
 
@@ -102,9 +91,6 @@ sealed interface RewindResolution {
     data object RestoreCodeOnly : RewindResolution
 }
 
-/**
- * 等确认的重新生成或删除。这条消息之后改过文件（[changes]，问过 Claude Code 才知道）时，和 TUI 的 /rewind 一样可以一起还原代码， 删除时也可以只还原代码。
- */
 @Stable
 class PendingConfirm(val turn: Turn, initialKind: RewindConfirmKind) {
     var kind: RewindConfirmKind by mutableStateOf(initialKind)
@@ -131,7 +117,6 @@ class PendingConfirm(val turn: Turn, initialKind: RewindConfirmKind) {
     }
 }
 
-/** 单对话内互斥的消息操作流转态：编辑旧消息与确认删除/重新生成不可同时进行。 */
 sealed interface MessageActionFlow {
     data object Idle : MessageActionFlow
 
@@ -140,7 +125,6 @@ sealed interface MessageActionFlow {
     data class Confirming(val confirm: PendingConfirm) : MessageActionFlow
 }
 
-/** 一个对话的消息操作状态：正在编辑哪条或在等哪个确认。编辑时借这个对话的输入栏草稿 [draft] 放被编辑的消息。随对话重建。 */
 @Stable
 class MessageActions(
     private val conversations: ConversationStore,
@@ -153,15 +137,12 @@ class MessageActions(
     var flow: MessageActionFlow by mutableStateOf(MessageActionFlow.Idle)
         private set
 
-    /** 正在编辑的那一轮。 */
     val editing: Turn?
         get() = (flow as? MessageActionFlow.Editing)?.turn
 
-    /** 正在等待确认的重新生成或删除。 */
     val confirm: PendingConfirm?
         get() = (flow as? MessageActionFlow.Confirming)?.confirm
 
-    /** 开始编辑前输入框里的东西，取消编辑时放回去。 */
     private class Saved(
         val text: String,
         val attachments: List<Attachment>,
@@ -170,7 +151,6 @@ class MessageActions(
 
     private var saved: Saved? = null
 
-    /** 编辑时只显示到被编辑的那条为止：发出后它和之后的内容都会被替换（照 Eta）。 */
     fun visible(items: List<ChatItem>): List<ChatItem> {
         val target = editing?.user?.id ?: return items
         val index = items.indexOfFirst { it.id == target }
@@ -249,13 +229,10 @@ class MessageActions(
             is RewindResolution.DeleteConversation ->
                 if (resolution.restoreCode) conversation.restoreCode(user, drop = true)
                 else conversation.dropFrom(user)
-            is RewindResolution.Regenerate ->
-                // 原样重发这一轮的提问：文字、图片、附件路径都由核心从那条消息取
-                conversation.regenerate(user, resolution.restoreCode)
+            is RewindResolution.Regenerate -> conversation.regenerate(user, resolution.restoreCode)
         }
     }
 
-    /** 从这一轮之后分支（conv.fork 认这一轮里的任何一项）。 */
     fun branch(turn: Turn) = conversations.branch(turn.user.id)
 }
 
@@ -283,10 +260,6 @@ fun TurnActionButtons(
     }
 }
 
-/**
- * 回答下方复制键后面的朗读键：点了用系统的朗读引擎念这段回答（Markdown 换成念得顺的文字，见 core/voice），
- * 正在念时换成主题色的停止键，再点停下。退到后台、锁屏后接着念，通知上也能停。
- */
 @Composable
 fun ReadAloudButton(answer: AnswerItem) {
     val context = LocalContext.current
@@ -303,7 +276,6 @@ fun ReadAloudButton(answer: AnswerItem) {
     }
 }
 
-/** 不以回答结尾的一轮（停在工具步骤或出错提示上），操作键单独占一行，和回答下方的对齐。 */
 @Composable
 fun TurnActionRow(
     itemId: String,
@@ -323,7 +295,6 @@ fun TurnActionRow(
     }
 }
 
-/** 和回答下方的复制键一个样子：30dp 的平按钮，15dp 的次要色图标。 */
 @Composable
 private fun ActionButton(
     icon: ImageVector,
@@ -340,7 +311,6 @@ private fun ActionButton(
         onClick = onClick,
     )
 
-/** 输入卡片上方的编辑提示条（样子同排队条）：说明发出后会替换什么，× 取消编辑。 */
 @Composable
 fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
@@ -373,14 +343,9 @@ fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * 重新生成和删除前的确认。两样都会丢掉内容（会话记录里还在，但界面和 Claude 都不再看到），所以先问。 这条消息之后改过文件时多给还原代码的选择，和 TUI 的 /rewind
- * 一样：删除时三选一（一起还原、只删对话、只还原代码），重新生成时勾选。
- */
 @Composable
 fun MessageActionDialogs(actions: MessageActions) {
     val pending = actions.confirm
-    // 对话框收起的动画里还要显示原来的文字
     val last = rememberRetained(pending)
     val changes = last?.changes
     ConfirmDialog(
@@ -409,7 +374,6 @@ private fun confirmButtonText(confirm: PendingConfirm?): String =
             }
     }
 
-/** 确认框的说明：会丢掉哪些对话，这条消息之后改过文件时再说改了多少。 */
 private fun confirmSummary(confirm: PendingConfirm): String {
     val later = confirm.turn.laterTurns
     val turns =
@@ -431,7 +395,6 @@ private fun confirmSummary(confirm: PendingConfirm): String {
     return turns + files.orEmpty()
 }
 
-/** 还原代码的选择：重新生成时勾选；删除时三选一（一起还原、只删对话、只还原代码）。 */
 @Composable
 private fun CodeRestoreChoice(confirm: PendingConfirm) {
     Column {
@@ -460,7 +423,6 @@ private fun CodeRestoreChoice(confirm: PendingConfirm) {
     }
 }
 
-/** 把消息里的一张图片还原成能再发出去的附件（编辑、重新生成时用）；取不回来返回 null。耗时，别在主线程调用。 */
 private fun reattach(
     bridge: HubBridge?,
     platform: PlatformCoordinator,

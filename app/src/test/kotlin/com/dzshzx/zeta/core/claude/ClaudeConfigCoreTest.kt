@@ -22,10 +22,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * [ClaudeConfigCore] 协议封装与反序列化单元测试（经 [InMemoryHubTransport] 拦截 `core` RPC，不拉起真实 `zeta-helper`；
- * 文件读写、ZIP 校验、权限算法与 MCP 交互由 `helper/claudecfg` 的 Go 测试锁定）。
- */
 class ClaudeConfigCoreTest {
     private fun setup(
         harness: String = Harnesses.DEFAULT,

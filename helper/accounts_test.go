@@ -1,8 +1,5 @@
 package main
 
-// serve 的 accounts.*、quota.*：直接调入口 handleAccounts，在临时 HOME 里真改登录状态。
-// 登录状态是假的：邮箱用 example.com，令牌是随手写的字符串。
-
 import (
 	"bufio"
 	"bytes"
@@ -26,7 +23,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
-// accountsHome 摆好一个临时 HOME，登录 uuid-a。
 func accountsHome(t *testing.T) *env {
 	t.Helper()
 	home := t.TempDir()
@@ -42,7 +38,6 @@ func fakeLogin(t *testing.T, home, uuid, email string) {
 		`{"claudeAiOauth":{"accessToken":"fake-`+uuid+`","refreshToken":"fake-r-`+uuid+`","subscriptionType":"max"}}`)
 }
 
-// callAccounts 调一个方法，结果按 JSON 读出来（同客户端收到的样子）。
 func callAccounts(t *testing.T, e *env, method, params string) (obj, error) {
 	t.Helper()
 	result, err := acctrpc.Handle(context.Background(), harness.AccountsResolver(e), method, "", json.RawMessage(params))
@@ -95,7 +90,6 @@ func TestServeAccounts(t *testing.T) {
 	}
 	mustAccounts(t, e, "accounts.remove", `{"name":"claude-b"}`)
 
-	// 认得出的出错带代号
 	_, err := callAccounts(t, e, "accounts.switch", `{"name":"claude-b"}`)
 	var coded interface{ Code() string }
 	if !errors.As(err, &coded) || coded.Code() != "no_account" {
@@ -109,7 +103,6 @@ func TestServeAccounts(t *testing.T) {
 	}
 }
 
-// 入口可以并发调用（serve 把慢的请求放进 goroutine）：同时来的请求各自答得和一个一个来时一样。
 func TestServeAccountsConcurrent(t *testing.T) {
 	e := accountsHome(t)
 	methods := []string{"accounts.list", "quota.get"}
@@ -186,7 +179,6 @@ func TestServeQuota(t *testing.T) {
 	if got["changed"] != true || len(got["snapshot"].(map[string]any)["windows"].([]any)) != 2 {
 		t.Fatalf("event：%v", got)
 	}
-	// 换了号读不到上一个号的
 	fakeLogin(t, home, "uuid-b", "b@example.com")
 	if got := mustAccounts(t, e, "quota.get", ``); got["snapshot"] != nil {
 		t.Fatalf("新号：%v", got)
@@ -196,7 +188,6 @@ func TestServeQuota(t *testing.T) {
 	}
 }
 
-// 经 serve 走一遍：请求和 id、method 平级带参数，答的 zeta_reply 带 result；出错带 code；慢的请求不挡 ping。
 func TestServeAccountsOverServe(t *testing.T) {
 	e := accountsHome(t)
 	inProcessCore(t, e, fastWatch)
@@ -224,7 +215,6 @@ func TestServeAccountsOverServe(t *testing.T) {
 	c.exited()
 }
 
-// 对话交来的额度（conv.Harness.Quota）存进 quota.get 读的那份；起进程时顺便问的，五分钟里这台主机上只问一次。
 func TestQuotaSink(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
@@ -247,7 +237,7 @@ func TestQuotaSink(t *testing.T) {
 
 	q.Usage(json.RawMessage(serveUsage))
 	q.RateLimit(json.RawMessage(`{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.3,"resetsAt":1795057510,"status":"allowed"}}}`))
-	q.Usage(json.RawMessage(`{"models":[]}`)) // 不是额度的应答：记进日志，存着的不动
+	q.Usage(json.RawMessage(`{"models":[]}`))
 	snap := mustAccounts(t, e, "quota.get", ``)["snapshot"].(map[string]any)
 	var labels []string
 	for _, w := range snap["windows"].([]any) {
@@ -258,8 +248,6 @@ func TestQuotaSink(t *testing.T) {
 	}
 }
 
-// 起进程时顺便问额度的五分钟间隔只对同一份登录算：重新登录（凭据重写）后起的头一个进程照问，新登录的额度不用等上一份
-// 登录问过以后的五分钟。
 func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
@@ -287,7 +275,6 @@ func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
 	}
 }
 
-// 问了以后没等到应答（进程先结束了）：这次不算问过，下一个起来的进程照问，不用等满五分钟。
 func TestQuotaSinkAsksAgainWhenAnswerNeverCame(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
@@ -304,8 +291,6 @@ func TestQuotaSinkAsksAgainWhenAnswerNeverCame(t *testing.T) {
 	}
 }
 
-// quota.usage 没带应答（这台上没有开着的对话进程可借）：核心自己单起一个 Claude Code 问，问到的存进去；没登录时没有可问的，
-// 不起进程，答存着的（没有）。
 func TestQuotaUsageAsksClaudeItself(t *testing.T) {
 	home := t.TempDir()
 	e := newEnvAt(home, "zeta")
@@ -343,7 +328,6 @@ done
 	}
 }
 
-// syncBuffer 是可以并发写的日志缓冲。
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -361,7 +345,6 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// 账号请求处理中 panic（请求在 HandleAsync 起的 goroutine 里）：答一句出错、写进日志带上调用栈，核心照常答后面的请求。
 func TestAccountsPanicBecomesErrorReply(t *testing.T) {
 	e := accountsHome(t)
 	var logs syncBuffer
@@ -436,7 +419,6 @@ func TestAccountsPanicBecomesErrorReply(t *testing.T) {
 	}
 }
 
-// 核心的处理器在退出前关上改登录状态的闸门：之后到的改登录状态的请求不做，读的照常。
 func TestCoreHandlerDrainClosesAccountGate(t *testing.T) {
 	e := accountsHome(t)
 	d, ok := newCoreHandler(e, fastWatch).(core.Drainer)

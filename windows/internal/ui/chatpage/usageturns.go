@@ -54,8 +54,6 @@ func (a *Page) usageButton(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) 
 	})
 }
 
-// usagePanelHeight 是用量弹出框里能滚动的那一段最高多高：不超过 520，窗口矮时不超过窗口的 60%，
-// 额度、上下文、累计、各轮多了在里面滚动，「压缩上下文」留在底下不跟着滚走。
 func usagePanelHeight(winH float32) float32 {
 	if winH <= 0 {
 		return 520
@@ -63,7 +61,6 @@ func usagePanelHeight(winH float32) float32 {
 	return min(520, winH*0.6)
 }
 
-// contextColor 是上下文用量按程度的颜色：快满了红、该注意了黄、平时是主色。用量弹出框里的进度条用它（输入栏的圆环同底栏一样单色）。
 func contextColor(k *widget.Colors, l usage.Level) ui.Color {
 	switch l {
 	case usage.LevelCritical:
@@ -74,7 +71,6 @@ func contextColor(k *widget.Colors, l usage.Level) ui.Color {
 	return k.Primary
 }
 
-// usageDetails 是用量弹出框的内容。
 func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) {
 	if r := a.hub.Remote(p.src.Backend); r != nil {
 		if q := r.QuotaFor(p.tool()); q.Shown() { // 在用中转、还不知道时没有这一节
@@ -165,8 +161,6 @@ func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.
 	return notes
 }
 
-// totalsNote 是用量弹出框里累计下面的说明（同手机版的 TotalsSection）：有的轮次未计费、未含更早历史；
-// 都没有时为空。earlier 是还没载入的更早记录条数。
 func totalsNote(u usage.Usage, earlier int) string {
 	var notes []string
 	if u.CostPartial {
@@ -178,7 +172,6 @@ func totalsNote(u usage.Usage, earlier int) string {
 	return strings.Join(notes, " · ")
 }
 
-// usageTurnsShown 是各轮明细最多列几轮（同手机版）：太长的对话只列最近的。
 const usageTurnsShown = 50
 
 // usageTurns 是用量弹出框里的各轮明细（同手机版用量弹框的「各轮」）：新的在上，每轮一行「第 N 轮 · 用时」和费用，
@@ -199,7 +192,6 @@ func usageTurns(c *ui.Context, turns []usage.Turn, showCacheRead, showCacheWrite
 	})
 }
 
-// turnLines 是第 n 轮的三段字：「第 n 轮 · 用时」、费用（估的带 ≈，算不出是 —）、token 明细（全 0 时为空）。
 func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool) (head, cost, detail string) {
 	head = locales.UsageTurn(n)
 	if turn.DurationMs != nil {

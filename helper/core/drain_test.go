@@ -39,8 +39,6 @@ func lockHeld(t *testing.T, p Paths) bool {
 	return true
 }
 
-// 核心退出（收到 SIGTERM）、交班换核心前都先等处理器手上的事做完（Drainer）：这期间不接新连接，连着的客户端照常收到应答，
-// 锁一直拿着、新核心起不来；做完才断开客户端、放开锁。
 func TestServeDrainsBeforeReleasingTheLock(t *testing.T) {
 	for _, how := range []string{"sigterm", "handover"} {
 		t.Run(how, func(t *testing.T) {
@@ -77,7 +75,6 @@ func TestServeDrainsBeforeReleasingTheLock(t *testing.T) {
 	}
 }
 
-// Mux 把 Drain 交给每个挂着的处理器，HandleAsync 挂的也一样。
 func TestMuxDrainsEveryHandler(t *testing.T) {
 	a := &drainHandler{fakeHandler: newFakeHandler(), draining: make(chan struct{}), release: make(chan struct{})}
 	b := &drainHandler{fakeHandler: newFakeHandler(), draining: make(chan struct{}), release: make(chan struct{})}

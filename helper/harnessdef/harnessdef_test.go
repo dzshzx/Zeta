@@ -18,7 +18,6 @@ func TestFor(t *testing.T) {
 	}
 }
 
-// 两种工具各自的参数写法：同一份 Launch，只取自己认的项，顺序固定。
 func TestLaunchArgs(t *testing.T) {
 	l := Launch{Cwd: "/w", Title: "标题", Session: "s1", Model: "m", Mode: "plan", Effort: "high", SystemPrompt: " extra ",
 		Agent: "rev", ExtraDirs: []string{"/a"}, Sandbox: true, AllowAll: true}
@@ -100,7 +99,6 @@ func TestLaunchArgs(t *testing.T) {
 	}
 }
 
-// 描述自洽：能力照 Caps，叫法的种类码都在核心文字表里，各张表彼此对得上。
 func TestInfo(t *testing.T) {
 	for _, h := range All {
 		info := h.Info()
@@ -117,7 +115,6 @@ func TestInfo(t *testing.T) {
 	}
 }
 
-// checkCaps：能力照 Caps，思考强度的分档自洽，有记忆索引的才有自动记忆。
 func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
 	t.Helper()
 	if !reflect.DeepEqual(info.Caps, h.Caps().HarnessCaps) {
@@ -148,7 +145,6 @@ func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
 	}
 }
 
-// checkModes：默认模式在模式表里，有默认工具放行的才有它的档位。
 func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
 	t.Helper()
 	if !slices.ContainsFunc(info.PermissionModeOptions, func(o sessionproto.HarnessOption) bool { return o.Value == info.DefaultMode }) {
@@ -174,7 +170,6 @@ func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
 	}
 }
 
-// checkTools：工具名不重复，至少有一个常用工具，叫法都是核心文字表里的源语言。
 func checkTools(t *testing.T, info sessionproto.HarnessInfo) {
 	t.Helper()
 	names := map[string]bool{}
@@ -190,7 +185,6 @@ func checkTools(t *testing.T, info sessionproto.HarnessInfo) {
 	}
 }
 
-// checkSubagentModels：默认项不写模型，有种类码的照文字表，没有的不能没叫法。
 func checkSubagentModels(t *testing.T, info sessionproto.HarnessInfo) {
 	t.Helper()
 	models := info.SubagentModels
@@ -223,7 +217,6 @@ func checkLabel(t *testing.T, what, label, code string) {
 	}
 }
 
-// 两种工具的工具调用名不重名（ToolNamed 合起来查），表里每一项都有类别。
 func TestToolNamesAreUnique(t *testing.T) {
 	seen := map[string]string{}
 	for _, h := range All {
@@ -329,7 +322,6 @@ func TestCodexModes(t *testing.T) {
 	}
 }
 
-// Infos 按界面名字母序排（各端列工具都照它），All 的先后不跟着变（钩子认领、探测推荐默认靠它）。
 func TestInfosSortedByTitle(t *testing.T) {
 	var titles, names []string
 	for _, info := range Infos() {

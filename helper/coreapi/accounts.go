@@ -25,8 +25,6 @@ const CodeNoSubscription = sessionproto.CodeNoSubscription
 // CodeNoProcess 是 conv.quota 出错时的 code：这个对话没有进程可借，或借的进程没等到应答就结束了。
 const CodeNoProcess = "errNoProcess"
 
-// ---- 账号 ----
-
 // Account 是记下的一个账号：身份和套餐，没有令牌（同 helper/accounts 的 Account）。
 type Account struct {
 	// Name 是账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
@@ -143,7 +141,6 @@ func (cl *Client) RemoveAccount(ctx context.Context, name string) error {
 	return call(ctx, cl.c, "accounts.remove", params{"name": name})
 }
 
-// ---- 中转 ----
 //
 // 中转是 claude-switch 的非账号目标：一份 Claude Code 设置（地址、读密钥的 apiKeyHelper、默认模型），换过去同换号，用
 // SwitchAccount。协议只有 Anthropic Messages，不用选鉴权方式：Claude Code 用密钥文件时 x-api-key 和 Authorization: Bearer 两个头都发，
@@ -189,12 +186,10 @@ func (cl *Client) RelayModels(ctx context.Context, name, baseURL, key string) ([
 	return r.Models, err
 }
 
-// accountName 是 accounts.save、accounts.prepare_login 的结果。
 type accountName struct {
 	Name string `json:"name"`
 }
 
-// ---- 登录 ----
 //
 // 登录另一个号：客户端用 LoginStart 拿到授权网址、让用户打开，再用 LoginCode 交回授权码；登录命令由核心跑。
 // 自己跑登录命令的调用方（契约测试）先调 PrepareLogin。
@@ -235,8 +230,6 @@ func (cl *Client) PrepareLogin(ctx context.Context) (string, error) {
 	r, err := get[accountName](ctx, cl.c, "accounts.prepare_login", params{})
 	return r.Name, err
 }
-
-// ---- 额度 ----
 
 // Severity 是一个额度窗口有多紧张。
 type Severity int
@@ -313,8 +306,6 @@ func (w QuotaWindow) PercentText() string {
 	return ""
 }
 
-// percentDigits 是读数精度步长 step（百分点）对应的显示小数位：step 有几位小数就显示几位，最多 2 位；
-// 连续浮点、不知道精度（step 为 0）或步长细于 0.01 时取 2 位。
 func percentDigits(step float64) int {
 	if !(step >= 0.01) || math.IsInf(step, 0) {
 		return maxPercentDigits
@@ -330,7 +321,6 @@ func percentDigits(step float64) int {
 
 const maxPercentDigits = 2
 
-// roundPercent 把百分数 pct 按读数精度 step 四舍五入到 percentDigits 位小数；NaN 与负数为 0。
 func roundPercent(pct, step float64) float64 {
 	if math.IsNaN(pct) || pct <= 0 {
 		return 0

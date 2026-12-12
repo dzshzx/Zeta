@@ -65,7 +65,6 @@ class SwarmBoardHelpersTest {
         assertNull(alertSeverityTone("stuck"))
     }
 
-    /** 看板首次推送还没到时，先用队伍条的成员画总览。 */
     @Test
     fun fallbackSwarmPageUsesTheCrew() {
         val state = SwarmState(title = "Demo", members = listOf(SwarmMember()))

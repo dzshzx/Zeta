@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 打字时样式跟着当前的文字走：每帧给输入框的区间是按这一帧的草稿算的；标记符号排在最后，压过加粗。
 func TestDraftMarksFollowTyping(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

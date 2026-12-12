@@ -66,7 +66,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 从聊天页打开工作流页（参数是哪一次）和协同工作板。进度条和聊天里的记录行都用它，不逐层传回调。 */
 @Immutable internal class CrewPages(val openWorkflow: (String) -> Unit, val openSwarm: () -> Unit)
 
 internal val LocalCrewPages = staticCompositionLocalOf { CrewPages({}, {}) }
@@ -79,10 +78,8 @@ private val DockGap = 10.dp
 internal const val WorkflowDockTag = "workflow-dock"
 internal const val SwarmDockTag = "swarm-dock"
 
-/** 输入框上方的进度条要画的：在跑的各次工作流，或还在的协同队伍。前者只有 Claude Code 有，后者只有 Antigravity 有，不会同时出现。 */
 @Immutable internal data class CrewDockContent(val runs: List<WorkflowRun>, val crew: SwarmCrew?)
 
-/** 工作流都跑完、协同队伍也不在了时为 null。 */
 @Composable
 internal fun crewDockContent(conversation: Conversation): CrewDockContent? {
     val content =
@@ -96,10 +93,6 @@ internal fun crewDockContent(conversation: Conversation): CrewDockContent? {
     return whileStarted { content.value }
 }
 
-/**
- * 输入框上方那一行（[ComposerStatusLane]）的主位：工作流的进度或协同队伍，翻看历史、接着聊天都不收起（聊天里只留一行记录，会被新消息顶上去）。
- * 收起时一行，点开是工作流的各阶段或队伍的每个成员，再往下点进整页。
- */
 @Composable
 internal fun CrewDock(
     content: CrewDockContent,
@@ -113,7 +106,6 @@ internal fun CrewDock(
     else WorkflowDock(content.runs, expanded, onToggle, pages.openWorkflow, modifier)
 }
 
-/** 进度条的底板：和输入框同一种面板，点开、收起时高度跟着变。 */
 @Composable
 private fun DockPanel(modifier: Modifier, tag: String, content: @Composable () -> Unit) {
     Box(modifier.testTag(tag)) {
@@ -128,7 +120,6 @@ private fun DockPanel(modifier: Modifier, tag: String, content: @Composable () -
     }
 }
 
-/** 点开以后中间那一段最高到哪：窗口去掉键盘以后的一半，再长就在里面滚，输入框始终够得着。 */
 @Composable
 private fun dockContentMaxHeight(): Dp {
     val density = LocalDensity.current
@@ -137,7 +128,6 @@ private fun dockContentMaxHeight(): Dp {
     return with(density) { ((window - ime) * 0.42f).toDp() }.coerceAtLeast(96.dp)
 }
 
-/** 点开以后中间那一段，长了在里面滚。 */
 @Composable
 private fun DockBody(content: @Composable () -> Unit) {
     val scroll = rememberScrollState()
@@ -151,7 +141,6 @@ private fun DockBody(content: @Composable () -> Unit) {
     }
 }
 
-/** 进度条的第一行：图标、中间的内容和展开、收起的折角，整行可点。 */
 @Composable
 private fun DockHeader(
     icon: ImageVector,
@@ -200,7 +189,6 @@ private fun RowScope.DockTitle(text: String, modifier: Modifier = Modifier.weigh
     )
 }
 
-/** 最后一行「查看每个子代理」「打开消息板与分工」。 */
 @Composable
 private fun DockFooter(text: String, onClick: () -> Unit) {
     DockDivider()
@@ -227,8 +215,6 @@ private fun DockFooter(text: String, onClick: () -> Unit) {
 @Composable
 private fun dockTextStyle(): TextStyle =
     MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum")
-
-// ---- 工作流
 
 @Composable
 private fun WorkflowDock(
@@ -262,7 +248,6 @@ private fun WorkflowDock(
     }
 }
 
-/** 收起时的一行：正在做的阶段和它的进度；还没分出阶段时是整次的，同时几个时是合起来的。 */
 @Composable
 private fun WorkflowDockLine(runs: List<WorkflowRun>, onToggle: () -> Unit) {
     val single = runs.singleOrNull()
@@ -301,7 +286,6 @@ private fun WorkflowDockLine(runs: List<WorkflowRun>, onToggle: () -> Unit) {
     }
 }
 
-/** 同时有几个工作流时，各自的标题行，点了进它的整页。 */
 @Composable
 private fun WorkflowRunRow(run: WorkflowRun, onClick: () -> Unit) {
     Row(
@@ -317,7 +301,6 @@ private fun WorkflowRunRow(run: WorkflowRun, onClick: () -> Unit) {
     }
 }
 
-/** 各阶段一行一个：状态图标和标题行的图标对齐，进度条和行尾的字各行对齐。 */
 @Composable
 private fun WorkflowPhaseRows(phases: List<WorkflowPhase>) {
     val style = dockTextStyle()
@@ -362,7 +345,6 @@ private fun WorkflowPhaseRows(phases: List<WorkflowPhase>) {
     }
 }
 
-/** 几段单行字里最宽的那段有多宽。 */
 @Composable
 private fun rememberWidest(texts: List<String>, style: TextStyle): Dp {
     val measurer = rememberTextMeasurer()
@@ -372,8 +354,6 @@ private fun rememberWidest(texts: List<String>, style: TextStyle): Dp {
         with(density) { (widest + 1).toDp() }
     }
 }
-
-// ---- 协同队伍
 
 @Composable
 private fun SwarmDock(
@@ -405,7 +385,6 @@ private fun SwarmDock(
     }
 }
 
-/** 收起时只有头像，读屏念队伍标题、出错的和工作中的成员。 */
 private fun swarmDockDescription(crew: SwarmCrew): String =
     (listOf(crew.title) +
             crew.members
@@ -416,7 +395,6 @@ private fun swarmDockDescription(crew: SwarmCrew): String =
 private val DockAvatar = 28.dp
 private val DockAvatarGap = 8.dp
 
-/** 一排头像，放不下的写成「+N」。 */
 @Composable
 private fun AvatarRow(members: List<SwarmCrewMember>, modifier: Modifier) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
@@ -441,7 +419,6 @@ private fun AvatarRow(members: List<SwarmCrewMember>, modifier: Modifier) {
     }
 }
 
-/** 一个成员：头像、名字和后面的身份，工作中时下面是在做什么，出错时是出了什么错。 */
 @Composable
 private fun DockMemberRow(member: SwarmCrewMember) {
     Row(

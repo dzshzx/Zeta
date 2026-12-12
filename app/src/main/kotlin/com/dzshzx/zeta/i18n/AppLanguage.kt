@@ -49,11 +49,9 @@ object AppLanguage {
         val lang = UiLanguage.resolve(locales.tags())
         if (lang == UiLanguage.current) return
         UiLanguage.current = lang
-        // 写连接可能卡在网络上，不占主线程
         thread(name = "zeta-introduce", isDaemon = true) { onLanguageChanged(lang) }
     }
 
-    /** 语言变更后的通知钩子，默认同步给运行中的 `zeta-hub`；单元测试可替换。 */
     @Volatile
     internal var onLanguageChanged: (String) -> Unit = { lang ->
         ZetaRuntime.ifCreated()?.host?.setLanguage(lang)

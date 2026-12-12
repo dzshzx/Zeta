@@ -107,9 +107,6 @@ var (
 	_ SSHConfig = (*sshlink.OpenSSH)(nil)
 )
 
-// localDevice 拆开保存手机本机设备的「用户设置目录」与「当前生效目录」：
-// userCwd 为用户主动存盘的目录（空时按 cfg.DefaultCwd → cfg.Home → "/workspace" 推导）；
-// effectiveCwd 为当前生效的默认工作目录。
 type localDevice struct {
 	cfg          hostlink.DebianConfig
 	customName   string
@@ -152,64 +149,62 @@ type Hub struct {
 	settings  *settings.Settings
 	conn      Connector
 	files     Files
-	sshConfig SSHConfig // 可选：本机 OpenSSH 配置（Windows）
-	localEnv  LocalEnv  // 可选：本机 Debian 环境（Android）
+	sshConfig SSHConfig
+	localEnv  LocalEnv
 	run       func(func())
 	post      func(func())
 
-	local             *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面版行为）
-	started           bool         // Start 调用后为真
+	local             *localDevice
+	started           bool
 	hosts             []sshlink.Host
-	pins              localPins                               // 本机设置里还没迁到核心的置顶（pins.go）
-	watches           map[string]io.Closer                    // 订阅着的设备
-	sessions          []hostlink.Session                      // 列着的各台的会话，合在一起，不按什么排（侧栏的先后见 sorted）
-	problems          map[string]func() string                // 各台没读成会话列表的原因（显示时按界面当前的语言出字）
-	activity          map[string]map[string]hostlink.Activity // 各台的核心报的各会话忙闲：设备 → 会话号 → 样子
-	lastKnownActivity map[string]map[string]hostlink.Activity // unwatch 断开订阅前保留的忙闲基线，用于重连比对补发 AlertFinished
-	unread            map[string]bool                         // 不在眼前时答完了一轮、还没点开看的会话（按 Key）
-	search            search                                  // 侧栏的搜索（search.go）
-	view              view                                    // 侧栏的分组和归档，算好的（Groups）
-	archiveGen        map[string]uint64                       // 会话归档状态变更代次，防在途乐观取消归档失败误回滚（按 Key，仅主线程读写）
-	unarchiving       map[string]int                          // 在途的乐观取消归档计数，防并发发送/置顶误判为已取消归档（按 Key，仅主线程读写）
-	rankSeq           uint64                                  // 在途乐观 Rank 变更单调序号（仅主线程读写）
-	pendingRanks      map[string]pendingRank                  // 在途或待确认的乐观 Rank，防 sessions.watch 中间/迟到旧推送覆盖（按 Key，仅主线程读写）
+	pins              localPins
+	watches           map[string]io.Closer
+	sessions          []hostlink.Session
+	problems          map[string]func() string
+	activity          map[string]map[string]hostlink.Activity
+	lastKnownActivity map[string]map[string]hostlink.Activity
+	unread            map[string]bool
+	search            search
+	view              view
+	archiveGen        map[string]uint64
+	unarchiving       map[string]int
+	rankSeq           uint64
+	pendingRanks      map[string]pendingRank
 
-	revs               StateRevs         // 各顶层块真实写点版本号（仅主线程读写）
-	connProblemRev     map[string]uint64 // 各设备对话连接问题变更版本号（仅主线程读写）
-	onForegroundChange func()            // 前台对话切换、就绪或改号时的回调（仅主线程调用）
-	onHostRemoved      func(id string)   // 设备移除或停用本机 Debian 时的回调（仅主线程调用）
+	revs               StateRevs
+	connProblemRev     map[string]uint64
+	onForegroundChange func()
+	onHostRemoved      func(id string)
 
-	convs       *convTable                // 唯一的活跃对话注册表（convtable.go）
-	conns       map[string]*chatConn      // 各台给对话用的 serve 连接
-	bulks       map[string]*bulkLink      // 各台取大块数据的 serve 连接（bulk.go）
-	remotes     map[string]*Remote        // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
-	accountsSeq atomic.Uint64             // 账号/中转异步回调推进序号，驱动 AccountsChanged 与前台输入栏模型菜单刷新
-	quotaSeq    atomic.Uint64             // 额度快照异步推送序号，仅驱动 AccountsChanged，不唤醒后台也不触发 composerDirty
-	modelLists  map[modelKey]*ModelSource // 各台设备各工具的模型来源缓存（models.go）
-	modelSeq    uint64                    // 模型来源唯一键序号
-	alerted     func(Alert)               // 收提醒的（notify.go）
+	convs       *convTable
+	conns       map[string]*chatConn
+	bulks       map[string]*bulkLink
+	remotes     map[string]*Remote
+	accountsSeq atomic.Uint64
+	quotaSeq    atomic.Uint64
+	modelLists  map[modelKey]*ModelSource
+	modelSeq    uint64
+	alerted     func(Alert)
 
-	phoneMu         sync.RWMutex        // 保护手机工具提供端快照（runConnected 后台读，主线程写）
-	phoneProvider   PhoneProviderConfig // 手机提供端注册快照（events.go）
-	phoneGen        atomic.Uint64       // 手机提供端快照版本，用于每条连接在首次对话前确保已同步注册
-	onConvEvent     func(ConvEvent)     // 全部活跃对话与主机级手机工具的结构化事件回调（events.go）
-	hasEventHandler atomic.Bool         // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
-	trackRunning    bool                // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
-	away            atomic.Bool         // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
-	silent          atomic.Bool         // 屏幕息屏静默：对话仅接收关键状态与回合结束，暂停流式增量与额度订阅（away.go）
-	grace           atomic.Bool         // 锁屏短宽限期：暂缓拆 WatchSessions 与空闲 chatConn（away.go）
-	bgWatching      bool                // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
-	awayParkMu      sync.Mutex          // 保护 awayParkTimer 启停
-	awayParkTimer   *time.Timer         // 退后台后延迟释放闲置前台对话远端句柄的定时器（away.go）
-	awayParkDelay   time.Duration       // 退后台闲置前台对话延迟释放时长；<=0 时取 defaultAwayParkDelay（测试可改短）
+	phoneMu         sync.RWMutex
+	phoneProvider   PhoneProviderConfig
+	phoneGen        atomic.Uint64
+	onConvEvent     func(ConvEvent)
+	hasEventHandler atomic.Bool
+	trackRunning    bool
+	away            atomic.Bool
+	silent          atomic.Bool
+	grace           atomic.Bool
+	bgWatching      bool
+	awayParkMu      sync.Mutex
+	awayParkTimer   *time.Timer
+	awayParkDelay   time.Duration
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration
 	// Now 是模型缓存有效期使用的时钟（nil 时用 time.Now）；测试可替换。
-	Now func() time.Time
-	// bulkIdle 是取大块数据的连接闲多久关掉；测试里改短。
-	bulkIdle time.Duration
-	// reconnectRetry 是重连后 Reconnected 失败的重试间隔（nil 时走 defaultReconnectRetry）；测试里改短。
+	Now            func() time.Time
+	bulkIdle       time.Duration
 	reconnectRetry func(attempt int) time.Duration
 }
 
@@ -470,7 +465,6 @@ func localConnChanged(a, b hostlink.DebianConfig) bool {
 		a.AndroidUser != b.AndroidUser
 }
 
-// hostConnChanged：远程设备 a 换成 b 时连法相关的参数变了，要断开重连。
 func hostConnChanged(a, b sshlink.Host) bool {
 	return a.Target != b.Target || a.Key != b.Key || a.HostKey != b.HostKey || a.Via != b.Via
 }
@@ -486,7 +480,6 @@ func (h *Hub) Hosts() []sshlink.Host {
 	return all
 }
 
-// Host 是编号 id 的设备。
 func (h *Hub) Host(id string) (sshlink.Host, bool) {
 	if id == settings.Local && h.local != nil {
 		return h.local.host(), true
@@ -611,7 +604,7 @@ func (h *Hub) Refresh() {
 	}
 	for _, id := range listed {
 		if h.Off(id) || !h.shouldWatchHost(id) {
-			h.unwatch(id) // 会话留着上次的，忙闲基线记入 lastKnownActivity
+			h.unwatch(id)
 			delete(h.problems, id)
 			continue
 		}
@@ -632,7 +625,6 @@ func (h *Hub) Refresh() {
 	}
 }
 
-// watch 订阅设备 id 的会话列表。推来的经 post 回主线程，订阅已经换掉的不算。
 func (h *Hub) watch(id string) {
 	x, _ := h.Host(id)
 	var w io.Closer
@@ -690,12 +682,11 @@ func (h *Hub) unwatch(id string) {
 			}
 			h.lastKnownActivity[id] = cp
 		}
-		h.dropActivity(id) // 断开了就不留过时的忙闲显示，但基线保留在 lastKnownActivity
+		h.dropActivity(id)
 		_ = w.Close()
 	}
 }
 
-// dropActivity 丢掉设备 id 的忙闲。会话行尾的忙闲和「后台对话」都按它算，所以丢掉了东西时会话列表与侧栏都要重发。
 func (h *Hub) dropActivity(id string) {
 	if len(h.activity[id]) > 0 {
 		h.changed()
@@ -704,8 +695,6 @@ func (h *Hub) dropActivity(id string) {
 	delete(h.activity, id)
 }
 
-// received：设备 id 推来了列表。整份时换掉它的那些；否则 Upsert 是新出现或变了的、Remove 是不再列出的，别的都留着。
-// 置顶了却不在最新 100 个里的会话核心也列着，不用另外取。先后不管，侧栏的先后在 sorted 里排。
 func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	defer h.changed()
 	dropped := map[string]bool{}
@@ -816,18 +805,15 @@ type Groups struct {
 	Pinned, Chats []hostlink.Session
 }
 
-// view 是按列表算好的侧栏分组和归档：列表、置顶、列哪几台变了（changed）或开着的会话换了才重算，
-// 侧栏每帧取它不必每次都分一遍。
 type view struct {
 	fresh    bool
-	now      time.Time // 上次算时的 now（拖动排序时照它重算）
+	now      time.Time
 	current  hostlink.Session
-	ordered  []hostlink.Session // 全部（连同 current、归档的），按 Rank 降序
+	ordered  []hostlink.Session
 	groups   Groups
 	archived []hostlink.Session
 }
 
-// changed：列表、置顶或列哪几台变了，侧栏的分组要重算。
 func (h *Hub) changed() {
 	h.view.fresh = false
 	h.revs.Sessions++
@@ -849,7 +835,6 @@ func (h *Hub) Ordered(now time.Time, current hostlink.Session) []hostlink.Sessio
 	return h.sorted(now, current).ordered
 }
 
-// sorted 是算好的分组和归档，没算过或过时了先算。
 func (h *Hub) sorted(now time.Time, current hostlink.Session) *view {
 	v := &h.view
 	if v.fresh && v.current == current {
@@ -871,8 +856,6 @@ func (h *Hub) sorted(now time.Time, current hostlink.Session) *view {
 	return v
 }
 
-// withCurrent 是列着的会话，加上列表里还没有的 current（新会话：发起、最新回答的时间和手动排序的位置都算作 now，
-// 所以在最上面；悬停卡片的「多久以前动过」也算作 now）。current 不在列着的设备上时不加。
 func (h *Hub) withCurrent(current hostlink.Session, now time.Time) []hostlink.Session {
 	if current.ID == "" || !slices.Contains(h.Listed(), current.Backend) ||
 		slices.ContainsFunc(h.sessions, func(s hostlink.Session) bool { return sameSession(s, current) }) {
@@ -963,7 +946,6 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 		x.Key = key
 	}
 	first := h.Backend() == ""
-	// 没存上时内存里已经有这台（见 setHosts）：后面的照做，这次运行里它能用，原因最后交回去
 	saveErr := h.setHosts(append(slices.Clone(h.hosts), x))
 	h.revs.Devices++
 	if first {
@@ -971,7 +953,6 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 		h.revs.Listed++
 		h.revs.Backend++
 	}
-	// 只装了别的工具时（探测说的不是默认工具），新对话默认用它
 	if d := f.DefaultHarness(); d != harnessdef.Default.Name() {
 		logSave(h.SetDefaultHarness(x.ID, d))
 	}
@@ -1038,7 +1019,6 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	old := h.hosts[i]
 	hosts := slices.Clone(h.hosts)
 	hosts[i] = x
-	// 没存上时内存里已经换成新的（见 setHosts）：连接照新的重连，不然清单写着新连法、连着的还是旧的
 	saveErr := h.setHosts(hosts)
 	h.revs.Devices++
 	if hostConnChanged(old, x) {
@@ -1056,7 +1036,6 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 			h.conn.Retain(other, h.unretainedDebianTargets(other, dropDebian)...)
 		}
 		h.Refresh()
-		// 对话也照新的连法重连：开着的在新连接上重新打开，编号保持不变
 		h.reopenBackend(x.ID)
 	}
 	return saveErr
@@ -1092,7 +1071,6 @@ func (h *Hub) RemoveHost(id string) error {
 	prevBackend := h.Backend()
 	prevAll := h.AllHosts()
 	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
-	// 没存上时内存里已经删掉这台（见 setHosts）：订阅、对话和连接照样收掉
 	saveErr := h.setHosts(hosts)
 	h.revs.Devices++
 	if h.Backend() != prevBackend {
@@ -1117,7 +1095,6 @@ func (h *Hub) RemoveHost(id string) error {
 	return saveErr
 }
 
-// setHosts 换掉设备清单并存盘；存不上时内存里照样换（这次运行里能用），把原因交回去。
 func (h *Hub) setHosts(hosts []sshlink.Host) error {
 	h.hosts = hosts
 	return h.settings.SetHosts(hosts)
@@ -1134,7 +1111,6 @@ func (h *Hub) OtherNames(id string) []string {
 	return names
 }
 
-// logSave 记下没存上的设置：侧栏看哪台、置顶这类，没存上只是下次打开时不记得，不打扰用户。
 func logSave(err error) {
 	if err != nil {
 		log.Printf("zeta: 设置没存上：%v", err)
@@ -1144,5 +1120,4 @@ func logSave(err error) {
 // Prompts 是常用指令（存在设置里）。
 func (h *Hub) Prompts() []settings.SavedPrompt { return h.settings.Prompts() }
 
-// SetPrompts 存常用指令。
 func (h *Hub) SetPrompts(list []settings.SavedPrompt) error { return h.settings.SetPrompts(list) }

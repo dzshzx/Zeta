@@ -46,14 +46,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 经 [InMemoryHubTransport] 确定性验证合并后的 [HubBridge]、单一有序控制队列、单一写代次与 [ConversationReducer]：
- * - 乱序事件与增量合并（含越界自动重同步）
- * - 断连恢复与 `new` 缺 `conv_id` 复位重试
- * - 设备删除联动清理
- * - 单写代次防旧覆盖与类型化备份导入
- * - 设置修改、会话操作与焦点控制在同一有序控制写队列 FIFO 执行
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -137,7 +129,6 @@ class HubBridgeStateTest {
         drain()
         assertEquals("c-1", bridge.convIdOf(conv))
 
-        // 1. 推送全量历史（seq=5）
         val initialAnswer = buildJsonObject {
             put("kind", "answer")
             put("id", "a1")
@@ -177,7 +168,6 @@ class HubBridgeStateTest {
         assertTrue(conv.busy)
         assertEquals("第一段", (conv.items.single() as AnswerItem).text)
 
-        // 2. 推送流式增量追加（seq=6）
         transport.pushDelta(
             StateDeltaWire(
                 seq = 6L,
@@ -207,7 +197,6 @@ class HubBridgeStateTest {
         idle()
         assertEquals("第一段+第二段", (conv.items.single() as AnswerItem).text)
 
-        // 3. 推送落后序号的 turnFinished（seq=5 <= 6）：保留 busy=true
         transport.pushEvent(
             buildJsonObject {
                 put("type", "turnFinished")
@@ -221,7 +210,6 @@ class HubBridgeStateTest {
         idle()
         assertTrue("落后序号事件不得覆写新忙碌态", conv.busy)
 
-        // 4. 推送越界条目增量（seq=7）：自动触发 requestSnapshot 整份重同步
         val snapshotsBefore = transport.snapshotRequests
         val resyncAnswer = buildJsonObject {
             put("kind", "answer")
@@ -285,7 +273,6 @@ class HubBridgeStateTest {
         val newAttempts = AtomicInteger(0)
         transport.onCall("new") {
             if (newAttempts.incrementAndGet() == 1) {
-                // 首次故意缺 conv_id，验证归约器将 openPhase 复位回 Idle
                 buildJsonObject { put("ok", true) }
             } else {
                 buildJsonObject { put("conv_id", "c-recovered") }
@@ -297,13 +284,11 @@ class HubBridgeStateTest {
         assertNull("缺 conv_id 时不应绑定", bridge.convIdOf(conv))
         assertEquals(1, newAttempts.get())
 
-        // 第二次 ensureOpened 必须能重试并成功绑定
         conv.ensureOpened()
         drain()
         assertEquals(2, newAttempts.get())
         assertEquals("c-recovered", bridge.convIdOf(conv))
 
-        // 模拟断连（connected=false）再恢复（full=true, seq 重置为 1）
         transport.pushDelta(
             StateDeltaWire(
                 seq = 10L,
@@ -385,7 +370,6 @@ class HubBridgeStateTest {
             HubModelChoices(HubModelChoices.SOURCE_HARNESS, listOf(HubModelChoice("opus", "Opus"))),
         )
 
-        // 中枢推送移除该远程设备
         transport.pushDelta(
             StateDeltaWire(
                 seq = 3L,
@@ -420,11 +404,9 @@ class HubBridgeStateTest {
             }
         }
 
-        // 先发起异步刷新（捕获旧写代次）
         bridge.config.refreshPrefs()
         assertTrue(enteredPrefsRead.await(5, TimeUnit.SECONDS))
 
-        // 在刷新返回前，用户修改深色模式并导入强类型备份设置
         runtime.deviceSettings.setDarkTheme(true)
         runtime.deviceSettings.applyImported(
             HubImportedSettings(
@@ -438,7 +420,6 @@ class HubBridgeStateTest {
         releasePrefsRead.countDown()
         drain()
 
-        // 晚到的旧 prefs 快照（dark=false, autoLoadRemoteImages=false）不得覆写最新值
         assertEquals(true, runtime.deviceSettings.darkTheme)
         assertEquals(true, runtime.deviceSettings.autoLoadRemoteImages)
         assertEquals(false, runtime.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
@@ -461,7 +442,6 @@ class HubBridgeStateTest {
         drain()
         transport.clearCalls()
 
-        // 连续提交设置写、设备目录写、默认工具写与新对话焦点打开
         runtime.deviceSettings.setDarkTheme(true)
         runtime.deviceSettings.setLocalClaude(
             Backends.LOCAL,

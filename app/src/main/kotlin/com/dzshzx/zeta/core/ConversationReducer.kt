@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubChatState
 
-/** 对话与中枢连接的单一互斥生命周期阶段。 */
 internal enum class ConversationOpenPhase {
     /** 尚未向中枢发起打开请求。 */
     Idle,
@@ -23,11 +22,6 @@ internal enum class ConversationOpenPhase {
     Released,
 }
 
-/**
- * 单一有序对话归约器的不可变状态快照。
- *
- * 所有状态变迁在 [ConversationReducer.reduce] 中按单一路径完成，通过单调 [revision] 与里程碑序号防止断连、重连、晚到快照与乱序事件相互覆盖。
- */
 internal data class ConversationSnapshot(
     val key: String,
     val initialCwd: String,
@@ -80,7 +74,6 @@ internal data class ConversationSnapshot(
         get() = if (everOpened) view.state.harness else initialHarness
 }
 
-/** 驱动 [ConversationReducer] 的封闭事件集。 */
 internal sealed interface ConversationEvent {
     data object BeginBlankOpen : ConversationEvent
 
@@ -152,7 +145,6 @@ internal sealed interface ConversationEvent {
     data class InitialHarnessUpdated(val harness: String) : ConversationEvent
 }
 
-/** 归约产出需要由 [Conversation] 在主线程派发给外部协调器的副作用集合。 */
 internal data class ConversationEffects(
     val itemsFit: Boolean = true,
     val releaseAccepted: Boolean = false,
@@ -178,13 +170,11 @@ internal data class TurnFinishedEffect(
     val answer: String,
 )
 
-/** 单次归约结果：新的不可变快照与待派发副作用。 */
 internal data class ConversationReduceResult(
     val snapshot: ConversationSnapshot,
     val effects: ConversationEffects = ConversationEffects(),
 )
 
-/** 纯函数对话状态归约器：保证全量/增量投影、乱序事件、晚到后台快照与本地操作沿同一不可变快照演进，无锁、无 `AtomicLong`、纯 JVM 可测。 */
 internal object ConversationReducer {
     fun reduce(
         current: ConversationSnapshot,
@@ -537,7 +527,6 @@ internal object ConversationReducer {
         val st = cur.view.state
         val finished = st.workflows.filterNot { it.running }
         val retained = finished.mapTo(mutableSetOf()) { it.id }
-        // 历史条目继续显示。清掉已经没有记录可替代的步骤隐藏标记。
         val records = buildMap {
             for ((id, group) in st.crewRecords) {
                 val runs = group.workflows.filter { it in retained }

@@ -30,7 +30,6 @@ type agentsState struct {
 	editScope *async.Scope // 当前编辑页的作用域
 }
 
-// agentDraft 是编辑页上的内容；tools 只在 allTools 为假时用。
 type agentDraft struct {
 	name, description, model, effort, prompt string
 	allTools                                 bool
@@ -41,7 +40,6 @@ type agentDraft struct {
 
 var agentName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-// agentModelList 在工具的固定选项后列出设备可用的具体模型。
 func (p *Page) agentModelList() []Option {
 	var out []Option
 	for _, m := range p.harness().SubagentModels {
@@ -90,7 +88,6 @@ func draftOfTools(a *coreapi.Subagent, list []Option) agentDraft {
 	return d
 }
 
-// tools 是要写进文件的工具：勾选的常用工具按固定顺序，再加“其他工具”里用逗号分开的；nil 是全部工具。
 func (d agentDraft) tools() []string {
 	if d.allTools {
 		return nil
@@ -109,7 +106,6 @@ func (d agentDraft) tools() []string {
 	return out
 }
 
-// missing 是保存前还差什么；不差时为空。
 func (d agentDraft) missing() string {
 	switch {
 	case !agentName.MatchString(strings.TrimSpace(d.name)):
@@ -298,7 +294,6 @@ func (p *Page) agentModel(model string) cfg.AgentModel {
 	return result
 }
 
-// agentEfforts 在可选档位前加上“跟随会话”（省略 effort）。
 func agentEfforts(levels []string) []Option {
 	out := []Option{{"", locales.ClaudecfgAgentEffortFollow}}
 	for _, v := range levels {
@@ -307,7 +302,6 @@ func agentEfforts(levels []string) []Option {
 	return out
 }
 
-// agentModelSection 选模型和思考强度（工具描述里没有 subagent_effort 时只有模型）；文件里写的不在选项里时加在最后，原样保留。
 func (p *Page) agentModelSection(c *ui.Context) {
 	d := &p.agents.draft
 	saving := p.agents.saving

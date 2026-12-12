@@ -108,7 +108,6 @@ func (w Window) LabelIn(lang string) string {
 	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(lang, w.Label)
 }
 
-// labelOf 是窗口的名字：5 小时、5 小时 · Gemini、每周 · 全部模型、每周 · Opus……；名字就是服务器给的原文时 Key 为空，raw 是它。
 func labelOf(w Window) (said locales.Msg, raw string) {
 	switch {
 	case (w.Group == "session" || strings.HasPrefix(w.Kind, "session")) && w.Scope != "":
@@ -127,7 +126,6 @@ func labelOf(w Window) (said locales.Msg, raw string) {
 	return locales.Msg{}, w.Kind
 }
 
-// setLabel 填上窗口的名字（Label、LabelCode、LabelArgs）。
 func (w *Window) setLabel() {
 	said, raw := labelOf(*w)
 	w.Label, w.LabelCode = raw, said.Key
@@ -223,7 +221,6 @@ type Snapshot struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// withPlan 在 plan 不为空时把套餐展示名换成它：额度都是在用登录的，登录资料里的名字比存着的新。
 func (s Snapshot) withPlan(plan string) Snapshot {
 	if plan != "" {
 		s.Plan, s.PlanCode = plan, ""
@@ -259,8 +256,6 @@ func (s Snapshot) At(now time.Time) Snapshot {
 	}
 	return out
 }
-
-// ---------- get_usage ----------
 
 // usage 是控制请求 get_usage 的应答（control_response 的 response.response，Claude Code 2.1.328 实测）。
 type usage struct {
@@ -635,8 +630,6 @@ func parseTime(s string) time.Time {
 	return t.UTC()
 }
 
-// ---------- rate_limit_event ----------
-
 // rateLimitInfo 是 stream-json 里 rate_limit_event 的 rate_limit_info：
 //   - Claude Code 发出 unifiedWindows（five_hour / seven_day 为 0～1 比例）与顶层 status（rejected 表示请求被拒）；
 //   - Codex 等多桶工具发出 limits（与 get_usage 的 rate_limits.limits 同构，可携带多桶及 Scope），外层 status 可为空。
@@ -896,7 +889,6 @@ func seconds(v *float64) time.Time {
 	return time.UnixMilli(int64(*v * 1000)).UTC()
 }
 
-// label 给每个窗口填上名字。
 func label(windows []Window) {
 	for i := range windows {
 		windows[i].setLabel()

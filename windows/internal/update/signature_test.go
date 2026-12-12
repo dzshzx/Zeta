@@ -10,22 +10,18 @@ import (
 	"testing"
 )
 
-// testKey 是测试里签清单的私钥；用到清单的测试把 Client.Key 设成它的公钥。
 var testKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
 
 func testPub() ed25519.PublicKey { return testKey.Public().(ed25519.PublicKey) }
 
-// sign 是 key 对 body 的签名，写法和发版工具写的 update.json.sig 一样。
 func sign(key ed25519.PrivateKey, body string) string {
 	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, []byte(body))) + "\n"
 }
 
-// signedFiles 是一处发布点上的清单和它的签名（testKey 签的），给 serve 用。
 func signedFiles(body string) map[string]string {
 	return map[string]string{"/update.json": body, "/update.json.sig": sign(testKey, body)}
 }
 
-// 内置的公钥就是仓里登记、发版工具核对私钥用的那一把。
 func TestReleaseKeyIsRegistered(t *testing.T) {
 	data, err := os.ReadFile("../../../release/update-signing.pub")
 	if err != nil {
@@ -36,7 +32,6 @@ func TestReleaseKeyIsRegistered(t *testing.T) {
 	}
 }
 
-// 签名不对的清单不读：换下一处；每一处都不对时说是签名无效。
 func TestManifestNeedsSignature(t *testing.T) {
 	body := manifestJSON(nil)
 	tampered := manifestJSON(map[string]string{"msiUrl": `"https://example.com/Zeta-v0.7.6.msi"`})
@@ -71,7 +66,6 @@ func TestManifestNeedsSignature(t *testing.T) {
 	}
 }
 
-// 没设 Key 时用内置的发版公钥：别的钥匙签的清单不认。
 func TestManifestDefaultsToReleaseKey(t *testing.T) {
 	s := serve(t, signedFiles(manifestJSON(nil)))
 	_, err := (&Client{URL: s.URL + "/update.json"}).Manifest(context.Background())

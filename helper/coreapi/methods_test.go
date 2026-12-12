@@ -15,7 +15,6 @@ import (
 	"testing"
 )
 
-// methodName 是核心请求方法的样子：前缀是核心挂处理器的那几个（helper/corehandlers.go 的 newCoreHandler）。
 var methodName = regexp.MustCompile(`^(conv|sessions|accounts|quota|system|storage|files|images|config|diag|phone)\.[A-Za-z_.]+$`)
 
 // serverMethods 只扫 helper/corehandlers.go 挂载的 6 个 RPC 路由域（非测试源码），
@@ -101,7 +100,6 @@ func serverMethods(t *testing.T) map[string]bool {
 	return out
 }
 
-// apiMethods 是本包源码里（测试除外）作为调用参数出现的方法名（同时支持字面量与包内字符串常量）。
 func apiMethods(t *testing.T) map[string]bool {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -175,7 +173,6 @@ var serverOnlyMethods = map[string]string{
 	"config.plugins.update": "当前由 hub/mobile/routes.go 直接透传，尚未在 coreapi 建强类型封装；补齐封装后删掉本条",
 }
 
-// TestMethodsMatchServerHandlers：双向核对 coreapi 封装与 helper 服务端路由一致。
 func TestMethodsMatchServerHandlers(t *testing.T) {
 	srv, api := serverMethods(t), apiMethods(t)
 	if len(api) == 0 {
@@ -215,7 +212,6 @@ type configContractBundle struct {
 	CLIUpdate        ClaudeUpdate     `json:"cliUpdate"`
 }
 
-// TestCoreConfigContractFixtures 用黄金 JSON 样本与严格字段解码锁住经 "core" 透传的核心配置载荷形状。
 func TestCoreConfigContractFixtures(t *testing.T) {
 	autoCompact := true
 	sample := configContractBundle{

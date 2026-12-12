@@ -101,7 +101,6 @@ fun SubagentScreen(
         conversation.tasks.list.firstOrNull {
             it.kind == TaskKind.Agent && (it.toolUseId == toolUseId || it.id == toolUseId)
         }
-    // 模型按设备的模型清单说显示名（和设置页一样），清单还没读到时先显示原始 ID
     LaunchedEffect(conversation.backend, conversation.harness) {
         deviceSettings.ensureModelChoices(conversation.backend, conversation.harness)
     }
@@ -139,7 +138,6 @@ fun SubagentScreen(
             onOpenSubagent = { nested = it },
             modelName = models::idName,
             onRetry = {
-                // 重新订阅：清空本地旧结果让页面立即回到「正在读取」，再请中枢重读一遍记录
                 conversation.clearSubagent(toolUseId)
                 conversation.watchSubagent(toolUseId, false)
                 conversation.watchSubagent(toolUseId, true)
@@ -160,7 +158,6 @@ fun SubagentScreen(
             liveBlurVersion = liveBlurVersion,
         )
     }
-    // 它自己又派的子代理：记录在同一个会话的目录里，照样看
     SlideInPage(nested, onBack = { nested = null }) {
         SubagentScreen(conversationKey, it, onBack = { nested = null }, onOpenConversation)
     }
@@ -169,7 +166,6 @@ fun SubagentScreen(
 /** 子代理在后台任务清单里的那一项：[canStop] 是对话的进程还在（停得了），[onStop] 停掉它。 */
 class SubagentTask(val task: BackgroundTask, val canStop: Boolean, val onStop: () -> Unit)
 
-/** 子代理所属的对话：名字，和点了切过去。 */
 class SubagentOwner(val label: String, val onOpen: () -> Unit)
 
 /**
@@ -183,24 +179,17 @@ fun SubagentPage(
     onOpenSubagent: ((String) -> Unit)? = null,
     task: SubagentTask? = null,
     owner: SubagentOwner? = null,
-    /** 完整模型 ID 给人看的名字。 */
     modelName: (String) -> String = { it },
-    /** 记录读不出来时重读一遍。 */
     onRetry: (() -> Unit)? = null,
-    /** 按工作组与思考步骤实时读取未过滤正文，仅在对应思考行展开且运行中时订阅。 */
     liveThinkingText: ((String, ThinkingStep) -> String)? = null,
-    /** 存在已展开且运行中思考行时供页面毛玻璃冻结状态监听的轻量版本号。 */
     liveBlurVersion: (() -> Int)? = null,
 ) {
     var confirmStop by remember { mutableStateOf(false) }
-    // 核心的第一份还没推到时，指令先用任务清单里的那份
     val prompt = log.prompt.ifEmpty { task?.task?.command }
     val listState = rememberLazyListState()
     val markdownCache = remember { StreamingMarkdownStateCache() }
     val expandedThinking = remember { ExpandedThinkingTracker() }
-    // 一开始停在概要上；拉到底以后跟着新步骤走，往上翻就不跟了
     val follow = rememberFollowBottom(listState, following = false)
-    // 子代理还在跑时步骤随时变；界面看不见时这一页不跟着重组、测量
     val items = whileStarted { log.items }
     DiscardFinishedMarkdownStates(markdownCache, items)
     val subagentInsets = ChatItemInsets(text = CardTextInset, card = CardGroupHorizontalPadding)
@@ -244,7 +233,6 @@ fun SubagentPage(
     }
 }
 
-/** 子代理执行失败时的展示文案：依次取核心推送的 [ConvSubagent.error]、后台任务 error、以及后台任务 failed 时的 summary。 */
 internal fun subagentErrorText(log: ConvSubagent, task: SubagentTask?): String? =
     log.error.takeIf { it.isNotEmpty() }
         ?: task?.task?.error?.takeIf { it.isNotEmpty() }
@@ -298,7 +286,6 @@ private fun LazyListScope.subagentStepsContent(
         key = { _, item -> item.id },
         contentType = { _, item -> item::class },
     ) { index, item ->
-        // 和聊天页一样直接排在底板上：工作组自己是分组卡，再套一层卡片就超过两层了
         SubagentStep(
             index = index,
             count = count,
@@ -316,7 +303,6 @@ private fun LazyListScope.subagentStepsContent(
     }
 }
 
-/** 概要：说明、状态、用时、子代理类型、模型、思考强度、工具调用次数、所属对话（知道的才列），运行中最后是停止：步骤在下面一直变长，按钮放在最后会被挤着走，所以放在这组里。 */
 @Composable
 private fun SubagentSummary(
     log: ConvSubagent,
@@ -365,10 +351,6 @@ private fun SubagentSummary(
     }
 }
 
-/**
- * 状态的说法和颜色：核心给的结论（conv.subagent 的 state）换成文案。在跑和结局照后台任务的说法和颜色（[TaskLabels.state]、
- * [taskStateColor]），别的不另上色；协同工作板的成员照看板的说法（工作中、等待、已终止），在干活时用进行中的颜色。 和 Windows 版一样。
- */
 @Composable
 private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
     if (log.swarmStatusText.isNotBlank()) {
@@ -397,7 +379,6 @@ private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
 @Composable
 private fun taskLabel(state: TaskState) = TaskLabels.state(state) to taskStateColor(state)
 
-/** 一步都还没有、又不在跑时：读不出来是出错行（给人看的一句、原因原文和重试，和别处一块内容读不出来时一样），别的是一句说明。 */
 @Composable
 private fun NoSteps(log: ConvSubagent, onRetry: (() -> Unit)?) {
     if (log.state == SubagentState.ReadFailed) {
@@ -415,7 +396,6 @@ private fun NoSteps(log: ConvSubagent, onRetry: (() -> Unit)?) {
     }
 }
 
-/** 一步都还没有、又不在跑时的说明（读失败另有出错行）。 */
 private fun noStepsText(log: ConvSubagent): String =
     when (log.state) {
         SubagentState.Missing -> Strings.chatSubagentMissing()
@@ -423,7 +403,6 @@ private fun noStepsText(log: ConvSubagent): String =
         else -> Strings.chatNoStepsYet()
     }
 
-/** 步骤里的一条（和聊天里的条目一样，缩进由入口的 [LocalChatItemInsets] 统一提供）；头尾和上下的内容留开一点。 */
 @Composable
 private fun SubagentStep(
     index: Int,
@@ -456,7 +435,6 @@ private fun SubagentStep(
                 onThinkingExpandedChange = onThinkingExpanded,
             )
         }
-        // 之后续派给它的消息
         is UserItem -> UserBubble(item)
         is NoticeItem -> NoticeRow(item)
     }

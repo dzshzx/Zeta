@@ -29,29 +29,16 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/*
- * 小胶囊：一小块胶囊形淡底里放几个字，可带前置图标。按用户能怎么用分三种，外形一样（同高、同底色、同字号），只在交互和选中色上不同：
- * - [SelectPill] 可选中：一排筛选项、开关、多选的星期几，选中时主题色实底加反白字，最宽比另两种窄一档；
- * - [ActionPill] 点了做一件事：跳到某个目录、载入图片、载入更早的消息、行尾的登录和重连、保存栏的保存，可以有载入态；一处里最主要的那个动作用 primary（主题色实底）；
- * - [LabelPill] 只展示：文件名、图片取不到这类说明，可选地点一下复制，可带尾部内容。
- * 底色和带下拉的入口（[DropdownPill]）同一档；比它矮，是一排里并列多个时用的小号。
- */
-
-/** 胶囊的高度，也是最小宽度。高度固定：中文和英文字体的行高不同，按字撑开的话同一排会一高一矮。 */
 private val PillHeight = 32.dp
 
-/** 胶囊最宽多少：胶囊是短标签，名字、路径、文件名再长也只占这么宽，字在里面省略。横向滚动的一排里父级不限宽，靠它才不会一个胶囊撑满一整排；放在窄处时照样被父级压得更窄。 */
 internal val PillMaxWidth = 240.dp
 
-/** 可选中的胶囊更窄一档：它总是一排里并列几个（筛选项、星期几），一个长名字也要给旁边的选项留出位置，手机宽度下一排至少露出两三个。 */
 private val SelectPillMaxWidth = 160.dp
 
 private val PillIconSize = 14.dp
 
-/** 纯文字小标签的高度，固定的理由同 [PillHeight]。 */
 private val TagHeight = 20.dp
 
-/** 可选中的胶囊。选中时主题色实底加反白字（一排里一眼看出选了哪几个），没选中时中性淡底加默认字色。 */
 @Composable
 fun SelectPill(
     text: String,
@@ -111,7 +98,6 @@ fun ActionPill(
         hasIcon = icon != null || loading,
         hasTrailing = false,
     ) {
-        // 转圈和图标同大，是全应用转圈尺寸的唯一例外，理由见 Loading.kt 开头
         if (loading)
             LoadingSpinner(
                 size = PillIconSize,
@@ -151,7 +137,6 @@ fun LabelPill(
     }
 }
 
-/** 纯文字的小标签：比胶囊小一档，标在名字旁边说明属性（频道、简报、工具名）。[mono] 时用等宽字（命令、工具名）。 */
 @Composable
 fun TextTag(text: String, modifier: Modifier = Modifier, mono: Boolean = false) {
     val colors = MiuixTheme.colorScheme
@@ -176,10 +161,6 @@ fun TextTag(text: String, modifier: Modifier = Modifier, mono: Boolean = false) 
     }
 }
 
-/**
- * 三种胶囊共用的外形：固定高，宽在 [PillHeight] 到 [maxWidth]（默认 [PillMaxWidth]）之间。[interaction]
- * 是点击或选中的修饰，接在裁剪之后，水波才是胶囊形。有图标时左边少留一点，图标看起来和右边的字一样靠边；有尾部时右边少留，尾部多是自带留白的小按钮。
- */
 @Composable
 private fun PillFrame(
     modifier: Modifier,
@@ -208,7 +189,6 @@ private fun PillFrame(
     )
 }
 
-/** 前置图标。[tint] 为 null 时用说明灰：能点的胶囊里图标也要读得清，不用更淡的那档。 */
 @Composable
 private fun PillIcon(icon: ImageVector?, tint: Color?) {
     if (icon == null) return
@@ -220,7 +200,6 @@ private fun PillIcon(icon: ImageVector?, tint: Color?) {
     )
 }
 
-/** 胶囊里的字，单行。[tint] 为 null 时用默认字色。 */
 @Composable
 private fun PillText(
     text: String,

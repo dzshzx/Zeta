@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import com.dzshzx.zeta.core.Harnesses
 
-/** 中枢识别出的本地设置命令跳转目标（对应 `hub/chat.ConfigCommand` / `PermissionsCommand`）。 */
 enum class ClaudeConfigCommand(val commandName: String) {
     Config("config"),
     Permissions("permissions");

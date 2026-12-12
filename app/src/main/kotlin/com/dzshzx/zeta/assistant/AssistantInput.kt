@@ -88,10 +88,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 屏幕行、建议行、输入栏左右的边距：几样东西的左缘对齐。 */
 internal val ColumnGutter = 18.dp
 
-/** 缩略图：截图按 Crop 填满；没有截图或被去掉时居中一个图片图标。 */
 @Composable
 internal fun ScreenThumbnail(
     image: ImageBitmap?,
@@ -124,7 +122,6 @@ internal fun ScreenThumbnail(
     }
 }
 
-/** 主色小字按钮（「带上」「在 Zeta 中继续」）：胶囊形点按区，Role 是 Button。 */
 @Composable
 internal fun AccentTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Text(
@@ -140,7 +137,6 @@ internal fun AccentTextButton(text: String, onClick: () -> Unit, modifier: Modif
     )
 }
 
-/** 带上的屏幕那一行：靠左的一颗小胶囊，缩略图、应用名、右端的去掉/带上。 */
 @Composable
 internal fun ScreenRow(chip: ScreenChip, palette: AssistantPalette, onToggle: () -> Unit) {
     Row(
@@ -181,7 +177,6 @@ internal fun ScreenRow(chip: ScreenChip, palette: AssistantPalette, onToggle: ()
     }
 }
 
-/** 发不出去时的一句说明：错误色小字，放在 16dp 圆角的浮起面里。 */
 @Composable
 internal fun ProblemBlock(text: String, palette: AssistantPalette) {
     Box(
@@ -200,7 +195,6 @@ internal fun ProblemBlock(text: String, palette: AssistantPalette) {
     }
 }
 
-/** 建议行：唤起态且有建议时出现，没有整行进场过渡（每颗胶囊自己进场），收起时用折叠退出。 */
 @Composable
 internal fun SuggestionRow(
     suggestions: List<String>,
@@ -208,7 +202,6 @@ internal fun SuggestionRow(
     palette: AssistantPalette,
     onPick: (String) -> Unit,
 ) {
-    // 退出过程中列表可能已经变空，折叠时仍画最后一份非空的；记下它放在组合提交以后，组合期间不写状态
     val lastShown = remember { LastShown(suggestions) }
     SideEffect { if (suggestions.isNotEmpty()) lastShown.items = suggestions }
     val items = suggestions.ifEmpty { lastShown.items }
@@ -237,16 +230,13 @@ internal fun SuggestionRow(
     }
 }
 
-/** 建议行上一次画出来的非空列表。普通字段：只在列表变空、本来就要重组的那一次读。 */
 private class LastShown(var items: List<String>)
 
-/** 行首、行尾的空白：加上 8dp 间隔，第一颗胶囊的左缘离屏幕边 18dp。 */
 private val RowEdge = 10.dp
 
 private const val ChipDelayMillis = 120
 private const val ChipStaggerMillis = 90
 
-/** 一颗建议胶囊：按位置错开进场（从下方 10dp、0.93 倍升到原位），文字变了重播。 */
 @Composable
 private fun SuggestionChip(
     text: String,
@@ -300,7 +290,6 @@ private fun SuggestionChip(
     }
 }
 
-/** 输入栏一次的状态与动作，组合时由浮窗整理好交下来。 */
 internal class ComposerState(
     val draft: TextFieldState,
     val busy: Boolean,
@@ -311,7 +300,6 @@ internal class ComposerState(
     val stop: () -> Unit,
 )
 
-/** 输入栏：一颗浮起胶囊，左边多行输入框，右边圆键。输入框有焦点或软键盘弹着时高亮：底色变成聚焦色，外沿多一圈主色描边。底色和描边只在绘制时读。 */
 @Composable
 internal fun InputBar(state: ComposerState, keyboardUp: Boolean, palette: AssistantPalette) {
     var focused by remember { mutableStateOf(false) }
@@ -341,7 +329,6 @@ internal fun InputBar(state: ComposerState, keyboardUp: Boolean, palette: Assist
                 .floating(palette, Lift.Input) {
                     lerp(palette.input, palette.inputFocused, fill)
                 }
-                // 整颗胶囊吃掉点按：点输入栏的空白处不关浮窗
                 .pointerInput(Unit) { detectTapGestures {} }
                 .heightIn(min = 50.dp)
                 .padding(start = 18.dp, end = 6.dp),
@@ -352,7 +339,6 @@ internal fun InputBar(state: ComposerState, keyboardUp: Boolean, palette: Assist
     }
 }
 
-/** 左边的输入框：最多显示 4 行，空着时垫一行占位提示。 */
 @Composable
 private fun DraftField(state: ComposerState, palette: AssistantPalette, modifier: Modifier) {
     val style = TextStyle(fontSize = 15.5.sp, lineHeight = 22.sp, color = palette.text)
@@ -389,7 +375,6 @@ private fun DraftField(state: ComposerState, palette: AssistantPalette, modifier
 private fun canSend(state: ComposerState): Boolean =
     !state.busy && state.editable && state.draft.text.isNotBlank()
 
-/** 右边的圆键：进行中是停止，否则是发送（有字且能输入时是主色，不然是灰的、点不了）。 */
 @Composable
 private fun SendKey(state: ComposerState, palette: AssistantPalette) {
     val sendable = canSend(state)
@@ -449,7 +434,6 @@ private fun SendKey(state: ComposerState, palette: AssistantPalette) {
     }
 }
 
-/** 停止键的实心方块：按 [color] 着色，颜色只在绘制时读。 */
 @Composable
 private fun StopSquare(color: () -> Color) {
     val painter = rememberVectorPainter(ZetaIcons.Stop)
@@ -467,8 +451,6 @@ internal fun TextFieldState.takeAll(): String {
     return text
 }
 
-/** 发不了时箭头的不透明度（取弱文字色的色相）。 */
 private const val DisabledInkAlpha = 0.42f
 
-/** 建议问题文字的不透明度（取主文字色的色相）。 */
 private const val SuggestionInkAlpha = 0.88f

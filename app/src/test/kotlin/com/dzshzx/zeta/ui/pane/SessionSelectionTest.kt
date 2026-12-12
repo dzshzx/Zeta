@@ -26,7 +26,6 @@ class SessionSelectionTest {
 
     @Test
     fun selectAllTogglesOnlyTheVisibleList() {
-        // 搜索前选了 c，搜索结果是 a、b：全选只加 a、b，再点一次只去掉 a、b，c 还在
         val all = toggleAll(setOf("c"), listOf(a, b))
         assertEquals(setOf("a", "b", "c"), all)
         assertTrue(allSelected(all, listOf(a, b)))
@@ -51,13 +50,11 @@ class SessionSelectionTest {
 
     @Test
     fun deletePromptIsFixedWhenOpened() {
-        // 打开时正在进行：只提示。之后对话结束了，点那个按钮也不删
         var running = true
         val blocked = deletePrompt(a) { running && it == "a" }
         assertEquals(DeletePrompt.Blocked(a), blocked)
         running = false
         assertNull(confirmedDeletion(blocked) { running && it == "a" })
-        // 别处的 Claude Code 开着的同样只提示
         assertTrue(deletePrompt(session("d", external = true)) { false } is DeletePrompt.Blocked)
     }
 
@@ -66,7 +63,6 @@ class SessionSelectionTest {
         val prompt = deletePrompt(a) { false }
         assertEquals(DeletePrompt.Confirm(a), prompt)
         assertEquals(a, confirmedDeletion(prompt) { false })
-        // 确认框开着时它开始进行了（定时任务、通知触发）：不删
         assertNull(confirmedDeletion(prompt) { it == "a" })
         assertNull(confirmedDeletion(null) { false })
     }

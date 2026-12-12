@@ -12,7 +12,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 通知深链：页名（[SettingsSubPage.link]）是协议，已经发出的通知还要打开到对的页。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -42,7 +41,6 @@ class SettingsLinkTest {
         }
     }
 
-    /** 0.7.0 发出的无障碍提醒带的是 Permissions。 */
     @Test
     fun permissionsOpensPermissionHealth() {
         SettingsLink.accept(link("Permissions"))

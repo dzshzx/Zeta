@@ -90,10 +90,8 @@ fun DropdownPreference(
     startAction: (@Composable () -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    // 菜单开着和收起动画放完之前，这一行保持按下的样子
     var holdDown by remember { mutableStateOf(false) }
     val actualEnabled = enabled && entries.any { it.items.isNotEmpty() }
-    // 开着时这一行变得不能用（保存中置灰、可选项没了）：菜单随之收起，也要把开着的记号清掉，否则恢复可用时菜单会自己弹出来
     LaunchedEffect(actualEnabled) { if (!actualEnabled) expanded = false }
     val glass = rememberGlassPopupAnchor()
     val valueAnchor = remember { MenuAnchor() }
@@ -107,7 +105,6 @@ fun DropdownPreference(
         summary = summary,
         startAction = startAction,
         endActions = {
-            // 值和箭头一起是菜单的锚：菜单从这里长出来，开着时值淡去，收起时缩回来
             Row(
                 Modifier.glassPopupAnchorValue(glass).onPlaced {
                     valueAnchor.coordinates = it

@@ -39,10 +39,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 新对话的默认值是各台主机上 Claude Code 自己的设置（[DeviceSettingsStore.claudeDefaults]）：新对话打开时不带模型、思考强度和权限模式；
- * 对话里选的（composer.model、composer.effort、composer.mode）只管那个对话，不改别的对话，也不改默认值。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -98,7 +94,6 @@ class ClaudeDefaultsTest {
                 ClaudeDefaults("opus", "auto", mapOf("claude-opus-5-5" to "xhigh"), null),
             )
             val chat = h.conversations.current
-            // 还没选过：输入栏显示 Claude Code 的默认权限模式
             assertNull(chat.permissionMode)
             assertEquals("auto", chat.shownPermissionMode)
             chat.send("你好")
@@ -128,7 +123,6 @@ class ClaudeDefaultsTest {
             assertEquals("low", h.transport.awaitCall("composer.effort").params.str("value"))
             assertEquals("plan", h.transport.awaitCall("composer.mode").params.str("value"))
             assertEquals("priority", h.transport.awaitCall("composer.speed").params.str("value"))
-            // 选了以后显示中枢推来的模式
             h.transport.pushConversationsDelta(
                 conversations =
                     listOf(
@@ -142,14 +136,12 @@ class ClaudeDefaultsTest {
                 foregroundConvId = convId,
             )
             awaitCore { chat.shownPermissionMode == "plan" }
-            // 别的对话、默认值都不动
             val other = conversation(h.conversations)
             assertNull(other.model)
             assertNull(other.effort)
             assertEquals("auto", other.shownPermissionMode)
             assertEquals(defaults, h.deviceSettings.claudeDefaults(Backends.LOCAL))
             assertEquals("auto", h.deviceSettings.defaultPermissionMode(Backends.LOCAL))
-            // 在终端里删掉了默认模式：回到逐项确认
             h.deviceSettings.updateClaudeDefaults(
                 Backends.LOCAL,
                 defaults.copy(permissionMode = null),
@@ -158,7 +150,6 @@ class ClaudeDefaultsTest {
         }
     }
 
-    /** 每台主机的默认值各是各的（存在各自的 settings.json）：远程主机上的对话显示那台的默认权限模式，不受手机的影响； 删掉这台主机时它的默认值一起丢掉。 */
     @Test
     fun defaultsArePerHost() {
         convHarness().use { h ->
@@ -245,7 +236,6 @@ class ClaudeDefaultsTest {
         }
     }
 
-    /** 设置首页一台主机右边的值：未设默认模型显示「内置默认」，非默认别名按中枢清单映射到完整 ID 查按模型思考强度。 */
     @Test
     fun hostSummaryShowsModelAndItsEffort() {
         val choices = Fixtures.modelChoices
@@ -270,7 +260,6 @@ class ClaudeDefaultsTest {
             "Sonnet 5.5",
             hostDefaultsSummary(ClaudeDefaults("sonnet", null, efforts, null), choices),
         )
-        // 清单还没带完整 ID（后备别名）：只写模型名
         val fallback =
             HubModelChoices(
                 source = HubModelChoices.SOURCE_HARNESS,
@@ -284,7 +273,6 @@ class ClaudeDefaultsTest {
             "内置默认",
             hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), HubModelChoices.UNKNOWN),
         )
-        // 清单里找不到的模型照原样写 ID
         assertEquals(
             "claude-opus-5-5 · 超高",
             hostDefaultsSummary(
@@ -332,7 +320,6 @@ class ClaudeDefaultsTest {
         )
     }
 
-    /** 中枢 `claudecfg.defaults` / `claudecfg.effort` 统一投影解码与参数编码：含按模型分档、显式不支持空档位与「其他模型」行。 */
     @Test
     fun effortConfigDecodesAndEncodesWithHub() {
         val raw =
@@ -376,9 +363,6 @@ class ClaudeDefaultsTest {
         assertEquals(Harnesses.CLAUDE, encoded.str("harness"))
     }
 
-    /**
-     * 中转模型解析与中枢 Antigravity 默认思考强度统一投影（claudecfg.defaults + claudecfg.effort）：按默认模型动态更新内联可见性与档位。
-     */
     @Test
     fun agyRelayModelAndDefaultEffortChoices() {
         val neon =
@@ -468,7 +452,6 @@ class ClaudeDefaultsTest {
         }
     }
 
-    /** 导入备份后各项按导入的值刷新内存状态与本机设置：空着的新对话换到导入的默认工作目录。 */
     @Test
     fun restoreRefreshesObservedSettings() {
         convHarness().use { h ->
@@ -485,13 +468,11 @@ class ClaudeDefaultsTest {
             assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
             assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
             assertEquals("/workspace/other", h.settings.env?.defaultCwd)
-            // 空着的新对话换到导入的默认工作目录
             h.conversations.renewBlank()
             assertEquals("/workspace/other", h.conversations.current.cwd)
         }
     }
 
-    /** 读取默认值失败时记录错误并允许经 ensureClaudeDefaults 重读恢复；已有默认值时 ensureClaudeDefaults 不重复发请求。 */
     @Test
     fun defaultsErrorRecordsFailureAndEnsureRetriesUntilLoaded() {
         val calls = AtomicInteger(0)
@@ -536,7 +517,6 @@ class ClaudeDefaultsTest {
             val afterSuccessCalls = calls.get()
             assertTrue(afterSuccessCalls > afterFailCalls)
 
-            // 已有默认值后再调用 ensureClaudeDefaults 不重复向中枢发请求
             h.deviceSettings.ensureClaudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)
             h.flush()
             shadowOf(Looper.getMainLooper()).idle()
@@ -544,7 +524,6 @@ class ClaudeDefaultsTest {
         }
     }
 
-    /** 中枢 `claudecfg.defaults` 携带的 `effort` 投影正确解码，且 Orchestrator 变体后缀两轮匹配保持一致。 */
     @Test
     fun deviceDefaultsDecodesEffortAndOrchestratorMatchesVariants() {
         val merged =
@@ -628,7 +607,6 @@ class ClaudeDefaultsTest {
         assertNull(findOrchestratorModel(candidates, ""))
     }
 
-    /** 并发拉取模型与默认值时，若模型先返回，迟到的默认值不锁死过时投影；且投影失败时清空旧值并支持重试。 */
     @Test
     fun concurrentModelsBeforeDefaultsAndEffortFailureRetry() {
         val defaultsGate = CountDownLatch(1)
@@ -642,7 +620,6 @@ class ClaudeDefaultsTest {
                 }
                 .onCall("claudecfg.defaults") {
                     defaultsGate.await(5, TimeUnit.SECONDS)
-                    // 模拟中枢在模型探测完成前按 unknown 算出的过时投影（inlineLevels 为空）
                     Json.parseToJsonElement(
                         """{"defaults":{"model":"gemini-4-neon","permissionMode":"auto","efforts":[],"effort":"xhigh"},""" +
                             """"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[50,70],"autoTitle":true,"cwd":"/w"},""" +
@@ -665,16 +642,13 @@ class ClaudeDefaultsTest {
             h.bridge.start()
             h.flush()
             h.deviceSettings.refreshClaudeDefaults(Backends.LOCAL, Harnesses.AGY)
-            // 等待模型先到达客户端
             awaitCore { !h.deviceSettings.modelChoices(Backends.LOCAL, Harnesses.AGY).isUnknown }
-            // 再放行迟到的 claudecfg.defaults，应自动触发 claudecfg.effort 重算而非停在空 inlineLevels
             defaultsGate.countDown()
             awaitCore {
                 h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineLevels ==
                     listOf("low", "medium", "high", "xhigh")
             }
 
-            // 修改无关字段（preserveEffort = true）保留当前新投影
             val fresh = checkNotNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
             h.deviceSettings.updateClaudeDefaults(
                 Backends.LOCAL,
@@ -684,7 +658,6 @@ class ClaudeDefaultsTest {
             )
             assertEquals(fresh, h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
 
-            // 切模型且 claudecfg.effort 失败时：清空旧投影并记错，重试后恢复
             failEffort.set(true)
             h.deviceSettings.updateClaudeDefaults(
                 Backends.LOCAL,
@@ -709,7 +682,6 @@ class ClaudeDefaultsTest {
         }
     }
 
-    /** Codex 独立思考强度投影：未设默认模型与走中转时仍解码 inlineClearable=true 与可用档位。 */
     @Test
     fun codexStandaloneEffortDecodesAndSupportsClearable() {
         val decoded =
@@ -764,7 +736,6 @@ class ClaudeDefaultsTest {
                     ec.inlineLevels == listOf("low", "medium", "high")
             }
 
-            // 数字助理设置：Codex 清单条目未声明档位（null，例如 FallbackModels）时不视作显式不支持
             h.deviceSettings.updateModelChoices(
                 Backends.LOCAL,
                 HubModelChoices(
@@ -813,7 +784,6 @@ class ClaudeDefaultsTest {
                 emptyList<String>(),
                 assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-plain"),
             )
-            // 非独立思考强度工具（AGY）：未设默认模型或走中转时一律隐藏，变体后缀模型回落匹配基础模型档位
             assertEquals(
                 emptyList<String>(),
                 assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, null),
@@ -842,7 +812,6 @@ class ClaudeDefaultsTest {
                 emptyList<String>(),
                 assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-4-neon"),
             )
-            // Codex 走中枢投影时按模型没声明档位时的规则下发，不露出不支持的 max/ultra
             val codexFallback =
                 h.deviceSettings.fetchEffortConfigOrNull(
                     Backends.LOCAL,
@@ -866,7 +835,6 @@ class ClaudeDefaultsTest {
             )
             assertFalse("max" in codexFallback.inlineLevels)
             assertFalse("ultra" in codexFallback.inlineLevels)
-            // 模型清单代次随 refreshModelChoices 更新递增，供写默认后识别预取投影已过时
             val genBefore = h.deviceSettings.choicesGen(Backends.LOCAL, Harnesses.CODEX)
             h.deviceSettings.refreshModelChoices(Backends.LOCAL, Harnesses.CODEX)
             awaitCore {

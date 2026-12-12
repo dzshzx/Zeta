@@ -26,10 +26,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * 新对话发出第一条、拿到会话号后，回答期间放进输入栏的截图和打的字记在会话号下；这一轮答完以后草稿里文字和图片都还在，输入栏里也还在。 中枢一侧（换键、存盘、冷启动后放回）见 hub/mobile
- * 的 TestDraftFromUIKeepsImagesWhenConversationGetsSession 等。
- */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerDraftTurnTest : ComposeUiTest() {
     private val store = InMemoryDraftServer()
@@ -62,7 +58,6 @@ class ComposerDraftTurnTest : ComposeUiTest() {
         }
         awaitCore { conversation.sessionId == SESSION }
 
-        // 回答期间截了一张屏，放进这个对话的输入栏，再打一句
         compose.runOnUiThread {
             runtime.conversations.offerIntake(
                 Intake(
@@ -78,7 +73,6 @@ class ComposerDraftTurnTest : ComposeUiTest() {
         compose.onNode(hasSetTextAction()).performTextInput("zdraft-image")
         awaitDraft(runtime)
 
-        // 这一轮答完
         transport.pushChat(conv, full = false) {
             put("session", SESSION)
             put("busy", false)
@@ -113,7 +107,6 @@ class ComposerDraftTurnTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.composerImageAttachment()).assertExists()
     }
 
-    /** 等草稿存进会话号下：文字是打的那句、带着那张截图。 */
     private fun awaitDraft(runtime: ZetaRuntime) {
         repeat(60) {
             runtime.bridge.flush()

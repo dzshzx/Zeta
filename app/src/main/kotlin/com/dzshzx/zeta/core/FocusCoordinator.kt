@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.serialization.json.JsonObject
 
-/** 单个对话参与焦点、保活与唤醒锁归约的纯数据摘要。 */
 internal data class ConversationStatus(
     val key: String,
     val title: String,
@@ -21,7 +20,6 @@ internal data class ConversationStatus(
     val agentDisplayApp: String? = null,
 )
 
-/** 焦点与保活协调器的单次输入快照：不依赖 Android API 或 Compose 状态。 */
 internal data class FocusSnapshot(
     val conversations: List<ConversationStatus>,
     val environmentWorking: Boolean = false,
@@ -35,7 +33,6 @@ internal data class FocusSnapshot(
     val wallNowMs: Long = 0L,
 )
 
-/** 对话全部结束后的普通完成通知动作。 */
 internal sealed interface CompletedNoticeAction {
     data object Keep : CompletedNoticeAction
 
@@ -50,7 +47,6 @@ internal sealed interface CompletedNoticeAction {
     ) : CompletedNoticeAction
 }
 
-/** 协调器要求调用方补拉一次工具确认详情（用于通知展开后的命令/参数全文）。 */
 internal data class ToolDetailFetch(
     val key: String,
     val requestId: String,
@@ -58,7 +54,6 @@ internal data class ToolDetailFetch(
     val input: JsonObject?,
 )
 
-/** 单次归约产出的完整决策：前台服务状态、完成通知动作、待补拉详情与轮询/冲刷定时。 */
 internal data class FocusDecision(
     val service: StatusNotice,
     val completed: CompletedNoticeAction,
@@ -67,11 +62,6 @@ internal data class FocusDecision(
     val progressFlushDelayMs: Long? = null,
 )
 
-/**
- * 纯内存的保活与超级岛焦点归约器：统一根据活跃对话、顶部悬浮胶囊、外部客户端与本机环境维护状态， 算出前台服务开关、唤醒锁、唯一超级岛焦点/普通完成通知切换与等待请求响铃去重。
- *
- * 协调器自身不持有 Android 上下文、不发通知、不回调外部，所有状态按实例隔离，在主线程上调用。
- */
 internal class FocusCoordinator {
     private val rungRequests = HashSet<String>()
     private val toolDetails = HashMap<String, String>()
@@ -323,7 +313,6 @@ internal class FocusCoordinator {
         }
     }
 
-    /** 同一个等待请求仅首次真正发出时响铃弹岛；状态未变时沿用上次输出，状态变更后降为静默。 */
     private fun applyRingDedup(base: StatusNotice): StatusNotice {
         val previous = lastEmittedStatus
         if (base == lastBaseStatus && previous != null) return previous

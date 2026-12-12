@@ -111,7 +111,6 @@ type Ultracode struct {
 	Available bool `json:"available"`
 }
 
-// stateFields 是 State 各字段的 json 名 → 字段下标（applyState 清掉增量里出现的字段用）。
 var stateFields = func() map[string]int {
 	t := reflect.TypeFor[State]()
 	m := make(map[string]int, t.NumField())
@@ -124,8 +123,6 @@ var stateFields = func() map[string]int {
 	return m
 }()
 
-// applyState 把一条 conv.state 推送 line 合到 s 上，返回新的一份与本行出现的 JSON 键集：full 时从零值解，
-// 否则先把增量里出现的字段清成零值（切片、指针、结构体都换成新解出来的，不往旧的里面写：旧的那份界面可能还拿着），再只解这一行。
 func applyState(s State, line []byte, full bool) (State, map[string]json.RawMessage, error) {
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(line, &present); err != nil {
@@ -201,7 +198,6 @@ func (s State) FinishedExtraTasksCount() int {
 	return n
 }
 
-// taskCovered：后台任务 t 已经由工作流、执行树根节点或协同工作板成员代表，不再单列。
 func (s State) taskCovered(t tasks.Task) bool {
 	if isWorkflowTask(t) {
 		return true
@@ -341,7 +337,6 @@ func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, 
 	return 0
 }
 
-// isSwarmNonWorkerMember 排除协调者与观察者角色（narrator/monitor 及 narrator-<数字>/monitor-<数字>），与 agystore.WorkingCount 口径对齐。
 func isSwarmNonWorkerMember(name, role string) bool {
 	if role != "" && role != "worker" {
 		return true

@@ -29,24 +29,20 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// frosted 让这个用例按半透明画遮罩（毛玻璃），结束时改回本包默认的不透明。
 func frosted(t *testing.T) {
 	t.Helper()
 	widget.SetTranslucent(true)
 	t.Cleanup(func() { widget.SetTranslucent(false) })
 }
 
-// viewing 是测试窗里照窗口那样接上的看大图：列表发出 OpenImages 时建一个，画在最上层，关上后丢掉。
 type viewing struct {
 	v *Viewer
 }
 
-// viewerTester 在无窗口的测试窗里画 ch，点了图打开看大图；files 不为 nil 时交给 ch 当它的 Files。桌面要求少动画（开合不放动画）。
 func viewerTester(ch *Chat, dark bool, files *fakeFiles) (*ui.Tester, *viewing) {
 	return viewerTesterWith(ch, dark, files, true)
 }
 
-// viewerTesterWith 同 viewerTester，still 为假时放开合动画。
 func viewerTesterWith(ch *Chat, dark bool, files *fakeFiles, still bool) (*ui.Tester, *viewing) {
 	w := &viewing{}
 	if files != nil {
@@ -65,8 +61,6 @@ func viewerTesterWith(ch *Chat, dark bool, files *fakeFiles, still bool) (*ui.Te
 	return tester.NewWith(view, 900, 700, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: still}}), w
 }
 
-// 点用户消息里的图打开看大图：显示第几张，左右键和两边的键翻页，到头不动；保存交给 Files（按钮或 Ctrl+S），存好了能点「在文件夹中显示」；
-// 复制（按钮或 Ctrl+C）把 PNG 原样放上剪贴板；Esc、返回关上。
 func TestImageViewer(t *testing.T) {
 	shot := testPNG(t, 300, 200)
 	ch := New()
@@ -122,7 +116,6 @@ func TestImageViewer(t *testing.T) {
 	if got := files.calls(); !slices.Contains(got, "reveal "+saves[0].path) {
 		t.Fatalf("在文件夹中显示：%q", got)
 	}
-	// Ctrl+S 也是保存
 	tt.Key(ui.Cmd, ui.KeyS)
 	waitFor(t, tt, func() bool { return len(files.saves()) == 2 })
 	waitText(t, tt, "已保存到 ")
@@ -157,7 +150,6 @@ func TestImageViewer(t *testing.T) {
 	}
 }
 
-// 工具结果里的图不收在工作组卡片里，折叠着也画在卡片下面，能看大图；没给 Save 时保存是灰的；取不到时说一声，保存、复制都是灰的。
 func TestImageViewerOfToolImages(t *testing.T) {
 	ch := New()
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
@@ -190,7 +182,6 @@ func TestImageViewerOfToolImages(t *testing.T) {
 	}
 }
 
-// 一组里几步的图按步骤先后排在卡片下面，看大图左右翻的是这一组的全部；展开那一步时图不在步骤里再画一遍。
 func TestToolImagesOfAGroup(t *testing.T) {
 	shot := testPNG(t, 60, 40)
 	ch := New()
@@ -232,7 +223,6 @@ func TestToolImagesOfAGroup(t *testing.T) {
 	}
 }
 
-// 复制非 PNG 的图时转成 PNG，像素不变；认不出的数据说失败。
 func TestPNGOf(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 4, 3))
 	for i := range src.Pix {
@@ -258,7 +248,6 @@ func TestPNGOf(t *testing.T) {
 	}
 }
 
-// 没接 OpenImages 的列表里，图点不开。
 func TestImagesNeedOpener(t *testing.T) {
 	ch := New()
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 30, 20), nil }
@@ -299,7 +288,6 @@ func TestImageBytes(t *testing.T) {
 	}
 }
 
-// waitText 等后台做完的事让界面出现以 prefix 开头的字。
 func waitText(t *testing.T, tt *ui.Tester, prefix string) {
 	t.Helper()
 	waitFor(t, tt, func() bool {
@@ -307,8 +295,6 @@ func waitText(t *testing.T, tt *ui.Tester, prefix string) {
 	})
 }
 
-// 看大图里缩放（zoom.go）：滚轮一格放大一级、指针下的点留在原处；有上下限，离原大很近时落回原大；放大后拖动平移，没放大时拖不动；
-// 双击在原大和放大之间切换；翻页回到原大。
 func TestViewerZoom(t *testing.T) {
 	ch := New()
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
@@ -364,14 +350,13 @@ func TestViewerZoom(t *testing.T) {
 	if z.factor() != minZoom || z.x != 0 || z.y != 0 {
 		t.Errorf("缩小的下限、缩小时不平移：%+v", *z)
 	}
-	// 双击：不是原大时回到原大，原大时放大
 	tt.ClickAt(cx, cy)
 	tt.ClickAt(cx, cy)
 	tt.Frame()
 	if z.factor() != 1 {
 		t.Errorf("双击回到原大：%v", z.factor())
 	}
-	tt.Advance(time.Second) // 隔开，下面两下另算一次双击
+	tt.Advance(time.Second)
 	tt.ClickAt(cx, cy)
 	tt.ClickAt(cx, cy)
 	tt.Frame()
@@ -385,7 +370,6 @@ func TestViewerZoom(t *testing.T) {
 	if w.v.zoom.factor() != 1 {
 		t.Errorf("翻页后没回到原大：%v", w.v.zoom.factor())
 	}
-	// 原大时拖不动
 	tt.Press(cx, cy)
 	tt.Move(cx+30, cy)
 	tt.Release(cx+30, cy)
@@ -400,7 +384,6 @@ func TestViewerZoom(t *testing.T) {
 	}
 }
 
-// 滚一格时在原大附近落回原大：缩一格再放一格回到 1，不停在 0.9999 这样的倍数上。
 func TestZoomSnapsToFit(t *testing.T) {
 	var z zoom
 	z.by(1/wheelStep, 10, 10, 0, 0)
@@ -472,7 +455,6 @@ func TestViewerBackdropCloses(t *testing.T) {
 	}
 }
 
-// 快捷键缩放（Ctrl+= / Ctrl+- / Ctrl+0）与平移边界限制：拖出很远时被夹在合理范围内，不会把图拖出屏幕。
 func TestViewerZoomShortcutsAndClamp(t *testing.T) {
 	ch := New()
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
@@ -492,7 +474,6 @@ func TestViewerZoomShortcutsAndClamp(t *testing.T) {
 	if got := w.v.zoom.factor(); math.Abs(float64(got-wheelStep*wheelStep)) > 0.001 {
 		t.Fatalf("Ctrl+Shift+= 放大：得 %v", got)
 	}
-	// 拖到极远处时平移被限制，图仍与显示框重叠
 	tt.Press(imageX, imageY)
 	tt.Move(imageX+5000, imageY+5000)
 	tt.Release(imageX+5000, imageY+5000)

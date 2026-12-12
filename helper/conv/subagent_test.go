@@ -13,11 +13,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// fakeSubagent 扮 Deps.Store.Subagent：记下每次的请求，按 reply 给结果。
 type fakeSubagent struct {
 	mu    sync.Mutex
 	calls []SubagentRequest
-	reply func(n int, req SubagentRequest) (SubagentResult, error) // n 是第几次（从 0 起）
+	reply func(n int, req SubagentRequest) (SubagentResult, error)
 }
 
 func (f *fakeSubagent) run(req SubagentRequest) (SubagentResult, error) {
@@ -101,7 +100,6 @@ var (
 	}
 )
 
-// fastPace 让对话 c 读记录的节奏快到测试里不用等。
 func fastPace(c *Conversation) {
 	_, _ = c.Call(func() (any, error) {
 		c.subagents.pace = subagentPace{poll: 5 * time.Millisecond, slow: 10 * time.Millisecond,
@@ -110,7 +108,6 @@ func fastPace(c *Conversation) {
 	})
 }
 
-// subagentHarness 是开着一个对话（会话 s1、进程在回答）、子代理记录由 fake 给的 harness。
 func subagentHarness(t *testing.T, fake *fakeSubagent) (*harness, *Conversation, *fakeLink) {
 	h := newHarness(t)
 	h.m.deps.Store.Subagent = fake.run
@@ -122,7 +119,6 @@ func subagentHarness(t *testing.T, fake *fakeSubagent) (*harness, *Conversation,
 	return h, c, l
 }
 
-// subagentPushes 是客户端 client 收到的、给 toolUse 的 conv.subagent。
 func (h *harness) subagentPushes(client int, toolUse string) []map[string]any {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -135,7 +131,6 @@ func (h *harness) subagentPushes(client int, toolUse string) []map[string]any {
 	return out
 }
 
-// subagentView 把推送拼成客户端手里的条目和最后一份概要；增量越界时测试失败。
 func (h *harness) subagentView(client int, toolUse string) ([]any, map[string]any) {
 	h.t.Helper()
 	var items []any
@@ -156,7 +151,6 @@ func (h *harness) subagentView(client int, toolUse string) ([]any, map[string]an
 	return items, last
 }
 
-// coreSubagentItems 是核心里这个子代理现在的条目（和客户端拼出来的比）。
 func coreSubagentItems(c *Conversation, toolUse string) []any {
 	v, _ := c.Call(func() (any, error) {
 		l := c.subagents.resolveLog(toolUse)
@@ -173,7 +167,6 @@ func coreSubagentItems(c *Conversation, toolUse string) []any {
 	return out
 }
 
-// waitSubagentStopped 等子代理 toolUseID 停读：既没有在读，也没有排着的下一次。
 func waitSubagentStopped(t *testing.T, c *Conversation, toolUseID, what string) {
 	t.Helper()
 	waitFor(t, what, func() bool {
@@ -196,7 +189,6 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// kinds 是条目的种类和要点（工作组写出各步的名字和状态）。
 func kinds(items []any) []string {
 	var out []string
 	for _, it := range items {
@@ -218,7 +210,7 @@ func kinds(items []any) []string {
 func TestSubagentWatchReadsIncrementally(t *testing.T) {
 	fake := &fakeSubagent{reply: func(n int, _ SubagentRequest) (SubagentResult, error) {
 		switch n {
-		case 0: // 第一段：只读了一部分，后面还有
+		case 0:
 			return foundSubagent(100, 2, true, 0, promptEvent, toolUseEvent), nil
 		case 1:
 			return foundSubagent(200, 4, false, 0, toolDoneEvent, reportEvent), nil
@@ -231,7 +223,6 @@ func TestSubagentWatchReadsIncrementally(t *testing.T) {
 		items, _ := h.subagentView(1, "toolu_1")
 		return len(items) == 2
 	})
-	// 第一次带 offset 0、还不知道子代理 id；后面还有时马上接着从上次读到的地方读，用记录里的子代理 id
 	wantFirst := SubagentRequest{Offset: 0, Line: 0, ToolUse: "toolu_1", AgentID: "", Sessions: []string{"s1"}, Cwd: "/w"}
 	if got := fake.call(0); !reflect.DeepEqual(got, wantFirst) {
 		t.Fatalf("第一次读的请求：%+v，应为 %+v", got, wantFirst)
@@ -268,7 +259,6 @@ func TestSubagentWatchReadsIncrementally(t *testing.T) {
 	if _, ok := last["failure"]; ok {
 		t.Fatalf("读成了不该带 failure：%v", last)
 	}
-	// 在跑、记录没新内容：照节奏一直读，内容没变时不推
 	n, before := fake.count(), len(pushes)
 	waitFor(t, "按节奏接着读", func() bool { return fake.count() > n+3 })
 	if after := len(h.subagentPushes(1, "toolu_1")); after != before {
@@ -290,21 +280,17 @@ func TestSubagentLiveEventsAndDedup(t *testing.T) {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["loaded"] == true
 	})
-	// 输出流里子代理的事件比记录先到：先补上
 	h.feed(c, l,
 		`{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}`,
 		`{"type":"user","parent_tool_use_id":"toolu_1","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"内容"}]}}`,
-		// 别的子代理的不算
 		`{"type":"assistant","parent_tool_use_id":"toolu_2","message":{"id":"m9","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{}}]}}`)
 	items, last := h.subagentView(1, "toolu_1")
 	if got := kinds(items); !reflect.DeepEqual(got, []string{"work Read/success"}) || last["tool_uses"] != 1.0 {
 		t.Fatalf("输出流补上的：%v，工具调用 %v", got, last["tool_uses"])
 	}
-	// 主列表不收子代理的事件
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:派个子代理"}) {
 		t.Fatalf("主列表：%v", got)
 	}
-	// 记录追上了：输出流那份丢掉，工具调用不重复算
 	mu.Lock()
 	file = foundSubagent(150, 3, false, 0, toolUseEvent, toolDoneEvent)
 	mu.Unlock()
@@ -333,7 +319,6 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 		return res, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
-	// task_started 记下 Agent 调用对应的子代理 id，读记录时交给 zeta-helper 免得逐个翻 meta
 	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","task_type":"local_agent"}`)
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
 	waitFor(t, "读到记录", func() bool { return fake.count() > 0 })
@@ -344,7 +329,6 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["running"] == true && last["loaded"] == true
 	})
-	// 结局以输出流的为准：报了结局就不在跑，最后那个没结果的工具调用标记为已中断
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed"}`)
 	items, last := h.subagentView(1, "toolu_1")
 	if last["running"] != false || last["outcome"] != "completed" {
@@ -353,7 +337,6 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 	if got := kinds(items); !reflect.DeepEqual(got, []string{"work Read/failed"}) {
 		t.Fatalf("条目：%v", got)
 	}
-	// 记录还在写（idle 小）时接着读；停下来以后不再读
 	n := fake.count()
 	waitFor(t, "结束后接着读", func() bool { return fake.count() > n+2 })
 	mu.Lock()
@@ -389,7 +372,6 @@ func TestResumedSubagentRunsAgain(t *testing.T) {
 	n := fake.count()
 	waitFor(t, "续派以后接着读记录", func() bool { return fake.count() > n+2 })
 
-	// 续派的这一次做完，照样报结局
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"failed"}`)
 	if _, last := h.subagentView(1, "toolu_1"); last["running"] != false || last["outcome"] != "failed" {
 		t.Fatalf("续派的这一次报了结局：%v", last)
@@ -406,7 +388,6 @@ func TestSubagentMetaEndsRunningAndProcessEnd(t *testing.T) {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["running"] == true && last["loaded"] == true
 	})
-	// 进程没了：没有结局的子代理也不算在跑了
 	h.call(1, "conv.end", map[string]any{"conv": "a"})
 	_, last := h.subagentView(1, "toolu_1")
 	if last["running"] != false {
@@ -429,7 +410,6 @@ func TestSubagentMissingAndFailure(t *testing.T) {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["failure"] == "读不了"
 	})
-	// 在跑时读不了也接着试；读成了 failure 就省掉
 	mu.Lock()
 	reply = func() (SubagentResult, error) { return SubagentResult{Missing: true}, nil }
 	mu.Unlock()
@@ -438,7 +418,6 @@ func TestSubagentMissingAndFailure(t *testing.T) {
 		_, failed := last["failure"]
 		return last["missing"] == true && last["loaded"] == true && !failed
 	})
-	// 不在跑又没找到：不再读
 	h.feed(c, h.link(0), resultOK)
 	waitSubagentStopped(t, c, "toolu_1", "没找到又不在跑时停下")
 }
@@ -459,7 +438,6 @@ func TestSubagentUnwatchAndRelease(t *testing.T) {
 	if p := h.subagentPushes(2, "toolu_1"); p[0]["conv"] != "b" || p[0]["full"] != true {
 		t.Fatalf("推给第二个客户端的用它起的名字、先给整份：%v", p[0])
 	}
-	// 客户端 1 停止看，客户端 2 放开对话：之后都不再收到，也不再读
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": false})
 	h.call(2, "conv.close", map[string]any{"conv": "b"})
 	a, b := len(h.subagentPushes(1, "toolu_1")), len(h.subagentPushes(2, "toolu_1"))
@@ -468,7 +446,6 @@ func TestSubagentUnwatchAndRelease(t *testing.T) {
 	if len(h.subagentPushes(1, "toolu_1")) != a || len(h.subagentPushes(2, "toolu_1")) != b {
 		t.Fatal("停止看以后还在推")
 	}
-	// 再看时从整份重来，从上次读到的地方接着读；没人看时输出流的事件不收
 	n := fake.count()
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
 	waitFor(t, "再看时接着读", func() bool { return fake.count() > n })
@@ -489,7 +466,6 @@ func TestSubagentSessionsAfterClear(t *testing.T) {
 		return SubagentResult{Missing: true}, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
-	// /clear 换了新会话：之前的子代理记录在原来的会话目录里，两个都找
 	h.feed(c, l, `{"type":"conversation_reset","new_conversation_id":"s2"}`)
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
 	waitFor(t, "读一次", func() bool { return fake.count() > 0 })
@@ -522,7 +498,6 @@ func TestSubagentKeepsRecentEvents(t *testing.T) {
 	if len(tr.fileEvents) != subagentKeep || tr.skipped != 3+5 || tr.toolUses() != subagentKeep+5 {
 		t.Fatalf("留下 %d 条，跳过 %d，工具调用 %d", len(tr.fileEvents), tr.skipped, tr.toolUses())
 	}
-	// 换了记录文件：从头来
 	other := foundSubagent(1, 1, false, 0, toolUseEvent)
 	other.File = "/other.jsonl"
 	tr.applyRead(other)
@@ -580,7 +555,6 @@ func TestSubagentTrackerKeepsRecentLogs(t *testing.T) {
 	if _, ok := s.logs["u0"]; ok || len(s.logs) != subagentMaxLogs {
 		t.Fatalf("应收掉最早看的那个：%d 个", len(s.logs))
 	}
-	// 有人看着的不收；都有人看着时新的那个也留着
 	for _, l := range s.logs {
 		l.watchers[1] = &subagentWatcher{}
 	}
@@ -589,7 +563,6 @@ func TestSubagentTrackerKeepsRecentLogs(t *testing.T) {
 	}
 }
 
-// 查看页的状态由核心按先后定：在跑优先，没读到记录时正在读取或读失败，记录文件没有，结局，最后是没做完。
 func TestSubagentState(t *testing.T) {
 	for _, c := range []struct {
 		s    subagentStatus
@@ -611,8 +584,6 @@ func TestSubagentState(t *testing.T) {
 	}
 }
 
-// 查看页的模型和思考强度：记录里有回答时用回答实际用的；还没有时用 meta 里、再是 Agent 调用参数里指定的；
-// 连 meta 都没读到时整份用调用的参数。
 func TestSubagentShowsTheModelAndEffortItActuallyUsed(t *testing.T) {
 	obs := subagentObserver{}
 	l := &subagentLog{key: "toolu_1", callID: "toolu_1", call: &agentCall{Model: "opus", Effort: "high"}}
@@ -696,7 +667,6 @@ func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 	if got := fake.call(0).AgentID; got != "ae97b81ce0b0e991b" {
 		t.Fatalf("交给 zeta-helper 的子代理 id：%q", got)
 	}
-	// 子代理的消息挂在 forked-command-<命令名> 下：也推给看着补出来那一步的客户端
 	h.feed(c, l,
 		`{"type":"assistant","parent_tool_use_id":"forked-command-code-review","message":{"id":"s1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}`,
 		`{"type":"user","parent_tool_use_id":"forked-command-code-review","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"内容"}]}}`)
@@ -710,14 +680,12 @@ func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 	if s := stepOf(c, id); s.Status != transcript.ToolSuccess || !s.Subagent {
 		t.Fatalf("结局到了那一步该做完：%+v", s)
 	}
-	// 和载入历史后看到的一样（TestSubagentOutcomeFromHistoryStep）
 	waitFor(t, "查看页显示已完成", func() bool {
 		_, last := h.subagentView(1, id)
 		return last["state"] == sessionproto.SubagentCompleted
 	})
 }
 
-// stepOf 是主列表里 id 那一步（没有时是零值）。
 func stepOf(c *Conversation, id string) transcript.Step {
 	v, _ := c.Call(func() (any, error) {
 		for _, it := range c.r.Items {
@@ -732,7 +700,6 @@ func stepOf(c *Conversation, id string) transcript.Step {
 	return v.(transcript.Step)
 }
 
-// 用户停下的命令不补结果：那一步留着，这一轮结束时和别的调用一样标成已中断，不显示成失败。
 func TestStoppedForkedCommandIsNotMarkedFailed(t *testing.T) {
 	h, c, l := subagentHarness(t, &fakeSubagent{})
 	id := transcript.ForkedCommandID("a2")
@@ -744,7 +711,6 @@ func TestStoppedForkedCommandIsNotMarkedFailed(t *testing.T) {
 	}
 }
 
-// 不是斜杠命令的子代理（没有调用、说明也不以 / 开头）不补步骤。
 func TestTaskStartedWithoutCallOrCommandAddsNoStep(t *testing.T) {
 	h, c, l := subagentHarness(t, &fakeSubagent{})
 	count := func() any { v, _ := c.Call(func() (any, error) { return len(c.r.Items), nil }); return v }
@@ -755,7 +721,6 @@ func TestTaskStartedWithoutCallOrCommandAddsNoStep(t *testing.T) {
 	}
 }
 
-// 载入历史后没有 task_started：技能那一步照结果里带的子代理 id 标上，读记录时也用它。
 func TestForkedSkillStepFromHistoryOpensItsSubagent(t *testing.T) {
 	res := HistoryResult{
 		Events: []HistoryEvent{
@@ -824,8 +789,6 @@ func TestSubagentOutcomeFromHistoryStep(t *testing.T) {
 
 func ptrEvent(e HistoryEvent) *HistoryEvent { return &e }
 
-// 已读到旧 meta.finished=true 并停下轮询的子代理被 SendMessage 续派（收到新的 task_started）：
-// 即使磁盘旧 meta 仍带着 finished=true 且之前没在 ended 里，也要切回运行态并重启增量读取，直到新的 task_notification 到达。
 func TestResumedSubagentWithFinishedMetaRestartsPolling(t *testing.T) {
 	fake := &fakeSubagent{reply: func(n int, _ SubagentRequest) (SubagentResult, error) {
 		ev := reportEvent
@@ -867,7 +830,6 @@ func TestResumedSubagentWithFinishedMetaRestartsPolling(t *testing.T) {
 	})
 }
 
-// 失败通知的 summary 通过 conv.subagent 的 error 字段下发，续派唤醒或成功完成后清空。
 func TestSubagentTaskNotificationErrorPropagationAndRecovery(t *testing.T) {
 	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
 		res := foundSubagent(50, 2, false, subagentSettleMs, promptEvent, toolUseEvent)
@@ -888,14 +850,12 @@ func TestSubagentTaskNotificationErrorPropagationAndRecovery(t *testing.T) {
 		t.Fatalf("失败时应透传 error：state=%v error=%v", last["state"], last["error"])
 	}
 
-	// 续派重新启动后，旧 error 立即清空
 	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_send","task_type":"local_agent"}`)
 	_, last = h.subagentView(1, "toolu_1")
 	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentRunning || hasErr {
 		t.Fatalf("续派恢复后应清空 error：state=%v error=%v", last["state"], last["error"])
 	}
 
-	// 完成后保持无 error
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed","summary":"已完成"}`)
 	_, last = h.subagentView(1, "toolu_1")
 	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentCompleted || hasErr {

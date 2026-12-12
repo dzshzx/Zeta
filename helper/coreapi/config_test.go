@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// fakeCaller 记下发出的方法和参数（编成 JSON，键按字母序），回 reply。
 type fakeCaller struct {
 	method string
 	params string
@@ -29,7 +28,6 @@ func (f *fakeCaller) Call(_ context.Context, method string, p map[string]any) (j
 	return json.RawMessage(f.reply), nil
 }
 
-// apiCase 是一个函数：发 method、参数编成 params，核心回 reply 时结果是 want。
 type apiCase struct {
 	name   string
 	do     func(*Client) (any, error)
@@ -88,7 +86,6 @@ const viewJSON = `"cwd":"/w","server":"gh","tools":["mcp__gh__issue"]`
 
 var gh = McpServer{Name: "gh", Scope: "local", Type: "http"}
 
-// config.* 的每个函数发对方法和参数，结果解得出来。
 func TestConfigMethods(t *testing.T) {
 	agent := &Subagent{File: "rev.md", Name: "rev", SHA: "s1"}
 	runCases(t, []apiCase{
@@ -195,7 +192,6 @@ func TestConfigMethods(t *testing.T) {
 	})
 }
 
-// 写记忆文件撞上别人改过时是 ErrConflict；该有结果的方法核心给了 null 时是 ErrNoResult；核心的出错原样交回。
 func TestConfigErrors(t *testing.T) {
 	cl := New(&fakeCaller{reply: `{"conflict":true}`})
 	if _, err := cl.WriteMemoryFile(ctx, "/m/a.md", "y", "s", false); !errors.Is(err, ErrConflict) {
@@ -214,7 +210,6 @@ func TestConfigErrors(t *testing.T) {
 	}
 }
 
-// 结果类型上的小工具。
 func TestConfigHelpers(t *testing.T) {
 	if g := perm.BuiltinGroup(); !reflect.DeepEqual(g, PermissionGroup{Tools: []string{"Bash"}}) {
 		t.Errorf("BuiltinGroup %+v", g)

@@ -17,7 +17,6 @@ import (
 // 工作流与协同队伍在聊天页上的样子：在跑的常驻右侧栏（每次工作流、每支队伍一张卡），窗口放不下右侧栏时换成输入框上方
 // 可展开收起的固定条；聊天流里发起的地方留一行记录。
 
-// paneCrews 是对话里的工作流和协同队伍，对话状态变了才重算，界面各处只读它。
 type paneCrews struct {
 	runs   []chat.WorkflowRun
 	active []chat.WorkflowRun // runs 里还在跑的，新的在前
@@ -28,7 +27,6 @@ type paneCrews struct {
 	openRuns, openCrew bool
 }
 
-// crewsKey 是 runs 和 crew 算自哪个对话的哪一版状态、哪种语言。
 type crewsKey struct {
 	conv                    *chat.Conversation
 	tasks, agentTree, swarm uint64
@@ -50,7 +48,6 @@ func (w *paneCrews) sync(conv *chat.Conversation, u chat.Update, lang string) {
 	}
 }
 
-// live 是还在的协同队伍，没有时为 nil。
 func (w *paneCrews) live() *chat.SwarmCrew {
 	if w.crew == nil || !w.crew.Live {
 		return nil
@@ -60,12 +57,10 @@ func (w *paneCrews) live() *chat.SwarmCrew {
 
 func (w *paneCrews) any() bool { return w.live() != nil || len(w.active) > 0 }
 
-// boardProblem：协同工作板在，但没有成员可画（读盘出错，或在别的机器上）；右侧栏留一张卡说明原因。
 func (w *paneCrews) boardProblem(s chat.State) bool {
 	return w.crew == nil && chat.HasSwarmBoard(s.Swarm)
 }
 
-// records 是条目 it 后面的记录行：它发起的各次工作流，和它组建的协同队伍。
 func (a *Page) records(p *chatPane, it items.Item) (items.Item, []chatview.Record) {
 	g := p.crews.groups[it.ID]
 	var out []chatview.Record
@@ -83,7 +78,6 @@ func (a *Page) records(p *chatPane, it items.Item) (items.Item, []chatview.Recor
 	return g.Visible(it), out
 }
 
-// crewCards 是右侧栏上的各张卡：一次在跑的工作流一张，协同队伍一张。
 func (a *Page) crewCards(c *ui.Context, p *chatPane) {
 	card := func(key string, fn func()) {
 		widget.CardSurface(widget.Of(c)).Paint(ui.Column(c.Key(key))).FillWidth().Clip().Children(fn)
@@ -110,7 +104,6 @@ func (a *Page) crewCards(c *ui.Context, p *chatPane) {
 	}
 }
 
-// crewDock 是窗口放不下右侧栏时输入框上方的固定条：工作流一段、协同队伍一段，各自收起时一行，点了展开成右侧栏那样。
 func (a *Page) crewDock(c *ui.Context, p *chatPane) []func() {
 	var out []func()
 	if runs := p.crews.active; len(runs) > 0 {
@@ -187,7 +180,6 @@ func (a *Page) swarmDock(c *ui.Context, p *chatPane, crew *chat.SwarmCrew) {
 	})
 }
 
-// dockRow 是固定条收起时的一行：图标、fn 画的内容、向上的箭头，整行点了展开。
 func dockRow(c *ui.Context, label string, icon *ui.SVG, open *bool, fn func()) {
 	k := widget.Of(c)
 	b := foldButton(c, label, open).MinHeight(widget.DockRowHeight + 4).Gap(10)
@@ -198,7 +190,6 @@ func dockRow(c *ui.Context, label string, icon *ui.SVG, open *bool, fn func()) {
 	})
 }
 
-// foldButton 是固定条上点了展开、收起的整行。
 func foldButton(c *ui.Context, label string, open *bool) ui.Element {
 	k := widget.Of(c)
 	b := ui.ButtonBase(c.Key("fold")).Label(label).FillWidth().Padding(0, stripContentX).AlignItems(ui.Center).
@@ -208,7 +199,6 @@ func foldButton(c *ui.Context, label string, open *bool) ui.Element {
 	return b
 }
 
-// crewHeader 是一张卡的标题行：图标、标题、行尾的用时。open 不为空时（固定条展开着）行尾还有向下的箭头，整行点了收起。
 func crewHeader(c *ui.Context, icon *ui.SVG, title, end string, open *bool) {
 	k := widget.Of(c)
 	var row ui.Element
@@ -230,7 +220,6 @@ func crewHeader(c *ui.Context, icon *ui.SVG, title, end string, open *bool) {
 	})
 }
 
-// runClock 是工作流 r 的用时「3:46」，在跑时每秒走一次。
 func (a *Page) runClock(c *ui.Context, r chat.WorkflowRun) string {
 	ms := a.runElapsed(c, r)
 	if ms <= 0 {
@@ -243,7 +232,6 @@ func (a *Page) runClock(c *ui.Context, r chat.WorkflowRun) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-// runElapsed 是工作流 r 用了多少毫秒，不知道时为 0；在跑时安排下一秒重画。
 func (a *Page) runElapsed(c *ui.Context, r chat.WorkflowRun) int64 {
 	switch {
 	case r.StartedAt <= 0:
@@ -261,7 +249,6 @@ const (
 	phaseBarHeight float32 = 4
 )
 
-// workflowProgress 是工作流卡标题下面的部分：一个阶段一行，和打开工作流页的一行。
 func (a *Page) workflowProgress(c *ui.Context, p *chatPane, r chat.WorkflowRun) {
 	if len(r.Phases) > 0 {
 		phaseTable(c, r.Phases)
@@ -269,7 +256,6 @@ func (a *Page) workflowProgress(c *ui.Context, p *chatPane, r chat.WorkflowRun) 
 	inspectorJumpRow(c, "jump/"+r.ID, locales.WorkflowViewAgents(), func() { a.openWorkflow(p, r.ID) })
 }
 
-// phaseTable 画各阶段的进度：状态图标、名字、进度条、「3/6」。按列排，名字长短不一时进度条照样对齐。
 func phaseTable(c *ui.Context, phases []chat.WorkflowPhase) {
 	k := widget.Of(c)
 	column := func(key string, cell func(ph chat.WorkflowPhase)) ui.Element {
@@ -294,7 +280,6 @@ func phaseTable(c *ui.Context, phases []chat.WorkflowPhase) {
 	})
 }
 
-// phaseInk：没开始的阶段字写淡一点，其余用 ink。
 func phaseInk(k *widget.Colors, ph chat.WorkflowPhase, ink ui.Color) ui.Color {
 	if ph.Mark == chat.WorkflowPending {
 		return k.DisabledText
@@ -316,8 +301,6 @@ func stepMark(m chat.WorkflowMark) widget.StepMark {
 	return widget.MarkPending
 }
 
-// crewMembers 是整支队伍的名单：头像、名字、身份、蓝字的正在做，出错的写在名字行尾。behind 是名单的底色；
-// 右侧栏窄，身份另起一行，固定条够宽（wide）时写在名字旁。
 func crewMembers(c *ui.Context, members []chat.SwarmCrewMember, behind ui.Color, wide bool) {
 	k := widget.Of(c)
 	ui.Column(c).FillWidth().Padding(0, stripContentX, 10, stripContentX).Gap(10).Children(func() {
@@ -343,14 +326,12 @@ func crewMembers(c *ui.Context, members []chat.SwarmCrewMember, behind ui.Color,
 	})
 }
 
-// crewActivity 是成员正在做的事，没在工作时不画。
 func crewActivity(c *ui.Context, m chat.SwarmCrewMember, size float32) {
 	if m.Activity != "" {
 		ui.Text(c, m.Activity).FontSize(size).TextColor(widget.Of(c).PrimaryText).SingleLine().Ellipsis("…")
 	}
 }
 
-// crewAlert 是成员出了什么错（「出错」「额度用完」），没有时不画。
 func crewAlert(c *ui.Context, m chat.SwarmCrewMember) {
 	if m.Alert != "" {
 		ui.Text(c, m.Alert).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).

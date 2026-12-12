@@ -55,7 +55,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 在 Linux 里新建的文件属于这个用户，图库等应用要等系统重新扫描后才看得到。
  */
 
-/** 添加共享文件夹时的选择状态：照 Eta，用 root 列出 Android 侧的子文件夹一层层点进去，也可以直接输入路径或用系统选择器。 */
 @Stable
 private class FolderPicker(start: String, private val existing: List<SharedFolder>) {
     var path by mutableStateOf(start)
@@ -80,13 +79,11 @@ private class FolderPicker(start: String, private val existing: List<SharedFolde
         if (!nameTouched) name = SharedFolders.defaultName(normalized, existing)
     }
 
-    /** 系统选择器选回来的目录：只认内部存储里的。 */
     fun useTreeUri(uri: Uri) {
         val picked = SharedFolders.fromTreeUri(uri)
         if (picked == null) formError = Strings.setupSharedInternalOnly() else navigate(picked)
     }
 
-    /** 列出当前目录下的子文件夹；打不开时记下原因。 */
     suspend fun loadEntries() {
         entries = null
         val found = withContext(Dispatchers.IO) { SharedFolders.subfolders(path) }
@@ -94,9 +91,7 @@ private class FolderPicker(start: String, private val existing: List<SharedFolde
         browseError = if (found == null) Strings.setupSharedCantOpen() else null
     }
 
-    /** 点「添加」时先核对：输入了别的路径就先打开它让用户看清楚；路径、名字有问题时写进 [formError]。都没问题时返回 true。 */
     fun readyToAdd(folders: List<SharedFolder>, rootfs: String?): Boolean {
-        // 输入了路径却没按回车：先打开它，看清楚了再添加
         val typed = SharedFolders.normalize(input)
         if (typed == null) {
             formError = Strings.setupSharedInvalidPath()
@@ -147,7 +142,6 @@ private fun checkFolders(
     return sources to states
 }
 
-/** 一个共享文件夹右边的状态：源目录在不在、Linux 用户能不能读写。 */
 private fun folderState(
     folder: SharedFolder,
     present: Map<String, Boolean>,
@@ -166,7 +160,6 @@ private fun folderState(
         else -> Strings.setupSharedUnknown()
     }
 
-/** 共享文件夹：把 Android 侧的目录挂到 Linux 环境的 /mnt/shared/<名字>。 */
 @Composable
 internal fun SharedFoldersScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -183,7 +176,6 @@ internal fun SharedFoldersScreen(onBack: () -> Unit) {
     var removing by remember { mutableStateOf<SharedFolder?>(null) }
     var lastRemoving by remember { mutableStateOf<SharedFolder?>(null) }
     removing?.let { lastRemoving = it }
-    // 连着增删时先发出的查询可能后回来，只认最后一次
     val generation = remember { intArrayOf(0) }
 
     val treeLauncher =
@@ -253,7 +245,6 @@ internal fun SharedFoldersScreen(onBack: () -> Unit) {
                         ButtonBarAction(Strings.commonCancel(), onClick = { picker = null }),
                         ButtonBarAction(
                             Strings.setupAdd(),
-                            // 打不开的目录挂不上：先换一个目录
                             enabled = shownPicker?.browseError == null,
                             role = ButtonRole.Primary,
                             onClick = { picker?.let(::add) },
@@ -291,7 +282,6 @@ internal fun SharedFoldersScreen(onBack: () -> Unit) {
                     item(key = folder.name) {
                         DropdownPreference(
                             title = folder.name,
-                            // 挂载点是 /mnt/shared/<名字>，说明里写了，菜单里也能复制
                             summary = folder.source,
                             value =
                                 folderState(
@@ -339,7 +329,6 @@ internal fun SharedFoldersScreen(onBack: () -> Unit) {
     }
 }
 
-/** 添加共享文件夹对话框的内容：输入或一层层点选目录，再起个挂载名。 */
 @Composable
 private fun FolderPickerContent(current: FolderPicker, onSystemPicker: () -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -353,7 +342,6 @@ private fun FolderPickerContent(current: FolderPicker, onSystemPicker: () -> Uni
         onNavigate = current::navigate,
         onSystemPicker = onSystemPicker,
     ) {
-        // 打不开的目录挂不上：上面已经说了，挂载目录和挂载名先不出来
         if (current.browseError == null) {
             SmallNote(
                 Strings.setupSharedMountSource(current.path),

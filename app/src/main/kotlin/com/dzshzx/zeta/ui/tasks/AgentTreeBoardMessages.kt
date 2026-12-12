@@ -52,7 +52,6 @@ import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 「汇报与交接」页签的状态与交互回调。 */
 internal data class AgentTreeMessagesCallbacks(
     val nodeFilter: String,
     val followingLatest: Boolean,
@@ -65,7 +64,6 @@ internal data class AgentTreeMessagesCallbacks(
     val onCollapseMessage: (String) -> Unit,
 )
 
-/** 「汇报与交接」页签列表项：节点筛选芯片栏 + 跟随最新开关 + 消息卡片流。 */
 internal fun LazyListScope.agentTreeMessageItems(
     board: AgentTreePage,
     callbacks: AgentTreeMessagesCallbacks,

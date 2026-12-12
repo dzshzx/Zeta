@@ -23,7 +23,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// loopRunner 让后台任务各跑一个 goroutine，结果交回 loop。
 func loopRunner(loop *hubtest.Loop) Runner {
 	return Runner{Run: func(fn func()) { go fn() }, Post: loop.Post}
 }
@@ -40,14 +39,12 @@ func makePNG(w, h int, c color.NRGBA) []byte {
 	return buf.Bytes()
 }
 
-// 上传进度按百分之一回报、超限自动移出并记原因、失败记在文件上、移除未发送文件时取消在途上传并删除已传的远端文件（放回的不删）。
 func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 	loop := hubtest.NewLoop(t)
 	d := hubtest.NewDevices()
 	h := sshlink.Host{ID: "box", Home: "/home/box"}
 	var at Attachments
 
-	// 1. 进度回报与中途取消
 	started := make(chan struct{})
 	canceledCh := make(chan struct{})
 	var progressPosts atomic.Int32
@@ -63,7 +60,6 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 		f := at.UploadFile(host.Upload{Name: "big.bin", Data: []byte("1234567890")}, "big.bin", 1000, UploadOptions{
 			Runner: runner,
 			Upload: func(ctx context.Context, _ host.Upload, progress func(int64)) (string, error) {
-				// 同一百分比内连续报两次只应 post 一次
 				progress(10)
 				progress(15)
 				progress(500)
@@ -94,7 +90,6 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 		t.Fatalf("未上传完即取消不应调用远端删除：%v", removed)
 	}
 
-	// 2. 服务端报 ErrTooLarge：自动移出并记 TooLarge
 	loop.Do(func() {
 		at.UploadFile(host.Upload{Name: "huge.bin", Data: []byte("x")}, "huge.bin", 10, UploadOptions{
 			Runner: loopRunner(loop),
@@ -111,7 +106,6 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 		at.ClearProblems()
 	})
 
-	// 3. 普通上传失败：留在列表并记 Failed，不再处于 Uploading
 	loop.Do(func() {
 		at.UploadFile(host.Upload{Name: "err.txt", Data: []byte("x")}, "err.txt", 1, UploadOptions{
 			Runner: loopRunner(loop),
@@ -128,7 +122,6 @@ func TestAttachmentsUploadProgressCancelAndRemoteRemove(t *testing.T) {
 		at.Clear()
 	})
 
-	// 4. 正常上传后移除：通知远端删除；EntryFile（恢复/放回的）移除时不通知远端删除
 	var uploadedID, entryID int
 	loop.Do(func() {
 		f := at.UploadFile(host.Upload{Name: "a.txt", Data: []byte("hello")}, "a.txt", 5, UploadOptions{
@@ -184,7 +177,6 @@ func makeAttachmentFixtures(t *testing.T) (dir, img1, img2, badImg, subDir strin
 	return dir, img1, img2, badImg, subDir
 }
 
-// 并发上传多张图片、坏图与文件夹：正常图生成缩小图并触发 BuildThumb，坏图回退为普通文件，文件夹生成 @路径/ 引用。
 func TestAttachmentsImageShrinkAndFolder(t *testing.T) {
 	loop := hubtest.NewLoop(t)
 	d := hubtest.NewDevices()
@@ -235,7 +227,6 @@ func TestAttachmentsImageShrinkAndFolder(t *testing.T) {
 	}
 }
 
-// AddPaths 校验：不可读路径报错、禁止文件夹时目录报错、超出 MaxFiles 截断并报告问题。
 func TestAttachmentsAddPathsValidation(t *testing.T) {
 	dir, _, _, _, subDir := makeAttachmentFixtures(t)
 	missing := filepath.Join(dir, "missing.txt")
@@ -263,7 +254,6 @@ func TestAttachmentsAddPathsValidation(t *testing.T) {
 	}
 }
 
-// PutBack 按 Original 把缩小图挂回对应文件（顺序无关，缺文件时补上），独立图受 RoomForImages（含 Loading）限制。
 func TestAttachmentsPutBackPairingAndImageLimit(t *testing.T) {
 	jpg := func(r uint8, original string) coreapi.Image {
 		im, err := attach.EncodeImage(makePNG(40, 30, color.NRGBA{r, 0, 0, 255}))
@@ -304,7 +294,6 @@ func TestAttachmentsPutBackPairingAndImageLimit(t *testing.T) {
 		t.Fatalf("Pictures 不对：%v", slices.Collect(maps.Keys(originals)))
 	}
 
-	// 两阶段 PutBack（先文件后图片）与无匹配文件时的兜底
 	at.Clear()
 	at.PutBack(coreapi.Message{Files: []string{"/f/1/a.png", "/f/2/c.jpg"}}, buildThumb)
 	at.PutBack(coreapi.Message{Images: []coreapi.Image{c}}, buildThumb)
@@ -317,7 +306,6 @@ func TestAttachmentsPutBackPairingAndImageLimit(t *testing.T) {
 		t.Fatalf("无匹配文件兜底不对：files=%+v images=%d", at.Files, len(at.Images))
 	}
 
-	// Loading 占用名额时独立图不超过 MaxImages
 	at.Clear()
 	at.Loading = attach.MaxImages - 1
 	at.PutBack(coreapi.Message{Images: []coreapi.Image{own, own}}, nil)

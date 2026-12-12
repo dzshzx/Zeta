@@ -36,7 +36,6 @@ bash "$2"`
 )
 
 var (
-	// CLIUpdateTimeout 是 CLI 更新或安装的超时时间（测试可改短）。
 	CLIUpdateTimeout = 5 * time.Minute
 	agySemverRe      = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?`)
 )

@@ -36,20 +36,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 「对话状态 × 入口」对照表（与 Go 的 hub/chat/entry_table_test.go 同一组状态）。每行一个对话状态，核对泳道、「⋮」菜单项「后台与多代理 · N」、抽屉各卡片：
- * 每个入口只出现一次、去处唯一，标题与副标题不重复。
- */
 class ChatEntryTableTest : ComposeUiTest() {
     private data class Row(
         val name: String,
         val state: (ConvState) -> ConvState,
         val hasScreen: Boolean = false,
-        /** 泳道代理胶囊的字；null 表示没有代理胶囊。 */
         val lane: String?,
-        /** 泳道是否有待办胶囊。 */
         val todoPill: Boolean,
-        /** 「⋮」菜单与抽屉标题的 N；null 表示菜单里没有这一项。 */
         val menu: Int?,
         val cards: List<SheetCardKind>,
     )
@@ -321,7 +314,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         }
     }
 
-    /** 工作流在抽屉里：一次时整行直达，几次时逐行各自直达；行里写此刻的阶段或最后的结果。 */
     @Test
     fun workflowCardLeadsToEachRun() {
         val runtime = Fixtures.readyRuntime(app)
@@ -343,7 +335,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         assertEquals(CrewSamples.finished.record, several.rows.last().detail)
     }
 
-    /** 失败只在抽屉里显示，泳道不显示：根节点都结束了时执行树卡片收成一行，圆点是告警色，副标题带告警数。 */
     @Test
     fun failureOnlyInSheet() {
         val runtime = Fixtures.readyRuntime(app)
@@ -359,7 +350,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         assertEquals("共 2 个节点 · 1 条告警", card.subtitle)
     }
 
-    /** 只有代理时泳道那句当前在做的事来自中枢；抽屉里每个根节点各带自己的进度句。 */
     @Test
     fun perRootActivityInSheetRows() {
         val runtime = Fixtures.readyRuntime(app)
@@ -376,7 +366,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         assertEquals("读取设置页", details["Android Pages Auditor"])
     }
 
-    /** 抽屉只逐行列出中枢标成还没完的根节点（已完成、出错、被结束的进看板看）；都结束了卡片收成一行。 */
     @Test
     fun endedRootsLeaveSheetRows() {
         val runtime = Fixtures.readyRuntime(app)
@@ -387,7 +376,6 @@ class ChatEntryTableTest : ComposeUiTest() {
             listOf("Android Chat Auditor", "Android Pages Auditor"),
             buildAgentsSheetCards(conv, null).single().rows.map { it.title },
         )
-        // 中枢标成只是工作板成员的根节点归工作板，即使还没完也不在执行树卡片里
         conv.core { s ->
             s.copy(
                 agentTree =
@@ -414,7 +402,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         assertNull(card.footerTarget)
     }
 
-    /** 执行树、工作板、后台任务三张卡片只按中枢给的顺序（新开始的在上）；中枢还没给时按固定先后，虚拟屏固定在最后。 */
     @Test
     fun sheetCardsFollowHubOrder() {
         val runtime = Fixtures.readyRuntime(app)
@@ -463,7 +450,6 @@ class ChatEntryTableTest : ComposeUiTest() {
             ),
             kinds(emptyList()),
         )
-        // 顺序里没有的卡片（几份状态没同时到齐）接在后面，不消失
         assertEquals(
             listOf(
                 SheetCardKind.Swarm,
@@ -475,7 +461,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         )
     }
 
-    /** 结束的后台任务不再逐行列出，但失败的个数带在标题下、圆点是出错色；还有在跑的时只列在跑的。 */
     @Test
     fun failedTasksStayVisible() {
         val runtime = Fixtures.readyRuntime(app)
@@ -513,7 +498,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         assertEquals(StatusTone.Error, open.dotTone)
     }
 
-    /** 「⋮」菜单项「后台与多代理 · N」：有后台入口时才有，N 是总数；点击打开抽屉的后台页签。 */
     @Test
     fun menuItemOpensAgentsTab() {
         val runtime = Fixtures.readyRuntime(app)
@@ -528,7 +512,6 @@ class ChatEntryTableTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
         compose.onNodeWithText(Strings.chatStatusTabAgents(3)).performClick()
         compose.waitForIdle()
-        // 抽屉标题与菜单项同一个 N；后台页签里是执行树卡片的子项行。
         compose.onNodeWithText(Strings.chatStatusTabAgents(3)).assertIsDisplayed()
         compose.onNodeWithText("Android Pages Auditor").assertIsDisplayed()
 

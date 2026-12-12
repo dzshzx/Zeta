@@ -52,7 +52,6 @@ func (h *slowHandler) Drain() {
 	}
 }
 
-// 慢的请求不挡同一个客户端后面的请求：后发的先答，慢的做完再答；错误的代号带进应答。
 func TestAsyncRepliesLater(t *testing.T) {
 	p := testPaths(t)
 	slow := &slowHandler{release: make(chan struct{}), released: make(chan struct{})}
@@ -74,7 +73,6 @@ func TestAsyncRepliesLater(t *testing.T) {
 	}
 }
 
-// 交班：答完就不再接新连接，让处理器放开托管进程，删掉套接字退出。
 func TestHandover(t *testing.T) {
 	p := testPaths(t)
 	slow := &slowHandler{release: make(chan struct{}), released: make(chan struct{})}
@@ -113,7 +111,6 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// HandleAsync 兜住处理器的 panic：写进日志带上调用栈、答一句出错，核心照常答后面的请求。
 func TestAsyncPanicRecovered(t *testing.T) {
 	var logs syncBuffer
 	log.SetOutput(&logs)
@@ -136,8 +133,6 @@ func TestAsyncPanicRecovered(t *testing.T) {
 	}
 }
 
-// HandleAsync 在 Drain 时先让底层处理器收尾，再等所有在途异步请求做完才返回、放开锁；
-// 期间连着的客户端发来的新请求（含 panic）不和 WaitGroup 竞态且照常应答。
 func TestAsyncDrainWaitsInFlight(t *testing.T) {
 	var logs syncBuffer
 	log.SetOutput(&logs)
@@ -169,7 +164,6 @@ func TestAsyncDrainWaitsInFlight(t *testing.T) {
 	default:
 	}
 
-	// Drain 期间同一连接发来的新请求与 panic 照常处理、不竞态。
 	if rep := c.call(`{"id":2,"method":"slow.ok"}`); rep["id"] != float64(2) || rep["ok"] != true {
 		t.Fatalf("Drain 期间的新请求：%v", rep)
 	}

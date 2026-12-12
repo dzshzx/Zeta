@@ -8,11 +8,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 浏览器的接管闸门：用户接管时 Claude 的浏览器操作等着，交还后继续；停止这一轮时等着的作废并交回原因；等太久交回超时的说明。 */
 class BrowserGateTest {
     private fun gate(timeoutMs: Long = 60_000) = BrowserGate(timeoutMs, TIMED_OUT)
 
-    /** 在另一个线程里过闸门的一次浏览器操作。 */
     private class Call(gate: BrowserGate) {
         @Volatile private var result: String? = null
         private val done = CountDownLatch(1)
@@ -22,7 +20,6 @@ class BrowserGateTest {
                 done.countDown()
             }
 
-        /** 等到它真的停在闸门前（线程进了限时等待），不靠睡一段时间来猜。 */
         fun awaitBlocked() {
             val deadline = System.currentTimeMillis() + 5_000
             while (worker.state != Thread.State.TIMED_WAITING) {
@@ -54,7 +51,6 @@ class BrowserGateTest {
         assertNull("交还以后照常通过", gate.await())
     }
 
-    /** 停止这一轮：等着的作废、交回原因；仍接管着，之后来的照样等，交还后通过。 */
     @Test
     fun cancelHandsTheReasonToWaitingCallsOnly() {
         val gate = gate()

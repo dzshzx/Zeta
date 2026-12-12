@@ -57,7 +57,6 @@ func acpUpdateMsg(sid string, update map[string]any) map[string]any {
 	}
 }
 
-// fakeTimerController 代替桥里用途是 kind 的那种定时器，由测试决定哪一个什么时候到点；别的用途的定时器不起、也不到点。
 type fakeTimerController struct {
 	kind    timerKind
 	mu      sync.Mutex
@@ -177,9 +176,6 @@ func classifySwarmHandoffEvent(ev map[string]any) (string, bool) {
 	return "", false
 }
 
-// TestSwarmConcurrentPreemptionAfterSwarmWait 验证协调者在 swarm_wait 完成后挂起时，
-// 用户插话可并发发送新 session/prompt 抢占前轮，成员确认弹窗不被误取消，
-// 且对外顺序严格为「前轮 result -> 新轮 started -> 新轮 init -> 新轮流 -> 新轮 result」。
 func TestSwarmConcurrentPreemptionAfterSwarmWait(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	agyDir := agystore.Dir(h.b.home)
@@ -194,7 +190,6 @@ func TestSwarmConcurrentPreemptionAfterSwarmWait(t *testing.T) {
 		return strings.Contains(string(b), `"sw-wait-1"`) && strings.Contains(string(b), `"tool_result"`)
 	})
 
-	// 成员 alpha 发起确认弹窗，挂在 pendingPrompts 中
 	h.sendACP(permRequestMsg(7001, testSwarmCoordSID, testSwarmAlphaSID+":cmd-1", "run_command"))
 	permEv := h.waitOut("成员确认弹窗", func(ev map[string]any) bool { return ev["type"] == "control_request" })
 	reqBody, _ := permEv["request"].(map[string]any)
@@ -244,8 +239,6 @@ func TestSwarmConcurrentPreemptionAfterSwarmWait(t *testing.T) {
 	}
 }
 
-// TestSwarmPreemptionBuffersEarlyM2ChunkAndAfterTextWait 验证协调者发完文字后挂起时可抢占，
-// 且在 M1 返回前提前到达的 M2 流式块会暂存并在 M1 result 与 M2 init 之后按序重放。
 func TestSwarmPreemptionBuffersEarlyM2ChunkAndAfterTextWait(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m1", "message": map[string]any{"content": "/swarm add"}})
@@ -297,9 +290,6 @@ func TestSwarmPreemptionBuffersEarlyM2ChunkAndAfterTextWait(t *testing.T) {
 	}
 }
 
-// TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn 验证：
-// 1. 本轮未调用 swarm 工具但磁盘名册显示 WorkingCount > 0 时，协调者发完文字后同样允许并发插话；
-// 2. 若新轮早于被抢占的前轮返回，桥先结束前轮再发新轮，迟到的前轮返回不重复发 result 也不影响后续排队。
 func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	agyDir := agystore.Dir(h.b.home)
@@ -322,7 +312,6 @@ func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
 	})
 
-	// 模拟极端情况：M2 先返回，M1 后返回
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "agent_message_chunk",
 		"content":       map[string]any{"type": "text", "text": "m2-reply"},
@@ -346,7 +335,6 @@ func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 		t.Fatalf("M2 先返回时的交接顺序 = %v，应为 %v", tags, want)
 	}
 
-	// 迟到的 M1 终于返回：不得再发第三个 result
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0", "id": req1.ID,
 		"result": map[string]any{"stopReason": "end_turn", "usage": map[string]any{"inputTokens": 100, "outputTokens": 10}},
@@ -360,8 +348,6 @@ func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 	})
 }
 
-// TestNonSwarmUsesStepInjectWithoutSwarmPreemption 验证普通非 swarm 对话收到忙碌新消息时：
-// 走同轮自动单步插话（立即并发发 session/prompt，等 P1 交棒后再发 started），不走 swarm 抢占（期间不提前发 result）。
 func TestNonSwarmUsesStepInjectWithoutSwarmPreemption(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	req1Released := make(chan struct{}, 1)
@@ -387,7 +373,6 @@ func TestNonSwarmUsesStepInjectWithoutSwarmPreemption(t *testing.T) {
 		return strings.Contains(string(b), `"answering..."`)
 	})
 
-	// 收到第二条消息：非 swarm 不抢占（不提前发 result），而是直接走单步插话并发发 session/prompt
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "second"}})
 	req2 := h.waitACP("单步插话并发 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
@@ -445,9 +430,6 @@ func TestNonSwarmUsesStepInjectWithoutSwarmPreemption(t *testing.T) {
 	}
 }
 
-// TestSwarmIdlePreemptionAlongsideStepInject 验证同一 swarm 会话中两种并发机制并存：
-// 1. 协调者工具正在执行时（非 idle-wait）收到新消息 -> 自动走单步插话（工具完成后紧跟 tool_result 发出 started，不拆轮）；
-// 2. 随后 swarm_wait 完成进入闲置等待状态时再收到新消息 -> 仍走 /swarm 抢占（先发前轮 result 再起新轮 init）。
 func TestSwarmIdlePreemptionAlongsideStepInject(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	agyDir := agystore.Dir(h.b.home)
@@ -473,7 +455,6 @@ func TestSwarmIdlePreemptionAlongsideStepInject(t *testing.T) {
 		}
 	})
 
-	// 1) M1 启动并处于 read_board 工具执行中
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m1", "message": map[string]any{"content": "/swarm run"}})
 	req1 := h.waitACP("M1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
@@ -485,7 +466,6 @@ func TestSwarmIdlePreemptionAlongsideStepInject(t *testing.T) {
 		return ev["type"] == "assistant" && strings.Contains(string(b), `"rb-1"`)
 	})
 
-	// 2) 工具运行中发 M2：应走单步插话而非 swarm 抢占
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m2", "message": map[string]any{"content": "顺便看下 alpha"}})
 	req2 := h.waitACP("M2 单步插话 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
@@ -496,7 +476,6 @@ func TestSwarmIdlePreemptionAlongsideStepInject(t *testing.T) {
 	case <-h.b.acpDone():
 		t.Fatal("ACP 提前关闭")
 	}
-	// rb-1 尚未完成：M2 started 与 M1 result 均不得提前发出
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "fence-rb", "request": map[string]any{"subtype": "get_settings"}})
 	h.waitOut("fence-rb", func(ev map[string]any) bool {
 		if ev["type"] == "result" || (ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-m2" && ev["state"] == "started") {
@@ -505,7 +484,6 @@ func TestSwarmIdlePreemptionAlongsideStepInject(t *testing.T) {
 		return isControlReply(ev, "fence-rb")
 	})
 
-	// 3) read_board 完成 -> tool_result -> u-m2 started；随后 M2 执行并完成 swarm_wait 进入等待态
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call_update", "toolCallId": "rb-1", "name": "read_board",
 		"status": "completed", "rawOutput": map[string]any{"output": `{"head":1}`},
@@ -585,10 +563,6 @@ func TestSwarmIdlePreemptionAlongsideStepInject(t *testing.T) {
 	}
 }
 
-// TestOutOfTurnStreamLifecycle 验证无进行中 session/prompt 时收到协调者推送：
-// 1. 子代理前缀工具不触发轮外流；
-// 2. 协调者思考/工具/文字自动开启轮外流（init -> stream -> assistant -> result）；
-// 3. 协调者工具运行期间定时器到期不关闭轮外流，工具完成后无新事件满阈值关闭。
 func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	tc := newFakeTimerController(timerOutOfTurnIdle)
@@ -598,7 +572,6 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 		h.b.SetNowFunc(func() time.Time { return now })
 	})
 
-	// 子代理工具调用不得开启轮外流
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call",
 		"toolCallId":    testSwarmAlphaSID + ":sub-1",
@@ -615,7 +588,6 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 		}
 	})
 
-	// 协调者轮外唤醒：先调 read_board（运行中）
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "rb-oot-1", "name": "read_board",
 		"title": "read_board", "kind": "other", "status": "in_progress", "rawInput": map[string]any{"since": 0},
@@ -623,7 +595,6 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	t1 := tc.waitArmed(t)
 	h.waitOut("轮外 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
-	// 工具未完成时触发定时器：绝不能关闭轮外流
 	if !t1.fire() {
 		t.Fatal("工具未完成时的定时器应当有效并成功触发")
 	}
@@ -633,7 +604,6 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 		}
 	})
 
-	// 工具完成 + 输出总结文字
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call_update", "toolCallId": "rb-oot-1", "name": "read_board",
 		"status": "completed", "rawOutput": map[string]any{"output": `{"head":4}`},
@@ -649,7 +619,6 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 		return strings.Contains(string(b), `"全部成员已完成"`)
 	})
 
-	// 触发无活动定时器，干净关闭轮外流并发 result
 	if !tFinal.fire() {
 		t.Fatal("最终无活动定时器应当有效并成功触发")
 	}
@@ -664,7 +633,6 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	})
 }
 
-// TestOutOfTurnInterruptAndNewUserMessage 验证轮外流支持 interrupt 打断，以及进行中收到新用户消息时先收尾再起新轮。
 func TestOutOfTurnInterruptAndNewUserMessage(t *testing.T) {
 	t.Run("interrupt", func(t *testing.T) {
 		h := startInProcBridge(t, testSwarmCoordSID)
@@ -755,9 +723,6 @@ func writeSwarmTranscriptFixture(t *testing.T, agyDir, coordSID string) {
 	}
 }
 
-// TestSwarmEndToEndBackfillLabelAndPreemption 用内存管道端到端验证：
-// 四个 swarm 工具无 rawOutput/content 时从 transcript.jsonl 回填（含并行两个 swarm add 按参数区分），
-// 成员确认请求标注成员名 alpha，挂起等待期间并发插话成功抢占并有序输出。
 func TestSwarmEndToEndBackfillLabelAndPreemption(t *testing.T) {
 	tmp := t.TempDir()
 	agyDir := agystore.Dir(tmp)
@@ -805,7 +770,6 @@ func TestSwarmEndToEndBackfillLabelAndPreemption(t *testing.T) {
 		t.Fatalf("成员确认 agent_label = %q，应为 alpha", got)
 	}
 
-	// 放行成员确认并立即并发插话抢占前轮
 	h.sendStdin(
 		allowResponseLine(permEv["request_id"].(string)),
 		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "check-board"}},
@@ -852,8 +816,6 @@ func TestSwarmEndToEndBackfillLabelAndPreemption(t *testing.T) {
 	}
 }
 
-// TestSwarmOutputDelayedBackfill 验证协同工具完成通知早于记录写入文件时，不误拿历史同名调用输出，
-// 而在记录写入文件后经延迟复查定时器与轮次结束兜底正确补发带输出的结果。
 func TestSwarmOutputDelayedBackfill(t *testing.T) {
 	tmp := t.TempDir()
 	agyDir := agystore.Dir(tmp)
@@ -879,7 +841,6 @@ func TestSwarmOutputDelayedBackfill(t *testing.T) {
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-delay", "message": map[string]any{"content": "wait-board"}})
 	p1 := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
-	// 1. 先让历史调用 c-wait-old 认领 step 2
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "c-wait-old", "name": "swarm_wait",
 		"kind": "other", "status": "in_progress", "rawInput": map[string]any{},
@@ -918,7 +879,6 @@ func TestSwarmOutputDelayedBackfill(t *testing.T) {
 		return ok
 	})
 
-	// 3. step 4 写入文件后触发复查定时器，应重发带新输出的 tool_result
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)

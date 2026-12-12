@@ -47,7 +47,6 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f.push(`"harness":"agy"`)
 	f.see(t, "Antigravity")
 
-	// 点开模型胶囊可看到并选择 Antigravity 基础模型
 	f.click(t, "模型")
 	f.clickMenuItem(t, "Gemini 4 Neon")
 	if got := f.sent("conv.model"); len(got) != 1 || !strings.Contains(got[0], `"value":"gemini-4-neon"`) {
@@ -56,18 +55,15 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f.push(`"model":"gemini-4-neon"`)
 	f.see(t, "Gemini 4 Neon")
 
-	// 思考强度菜单支持 xhigh（「超高」）
 	f.click(t, "思考强度")
 	f.clickMenuItem(t, "超高")
 	if got := f.sent("conv.effort"); len(got) != 1 || !strings.Contains(got[0], `"value":"xhigh"`) {
 		t.Fatalf("conv.effort: %v", got)
 	}
 
-	// 切到不可调模型 Orchestrator 后隐藏思考强度按钮
 	f.push(`"model":"gemini-pro-orchestrator-neon","effort":null`)
 	f.notSee(t, "思考强度")
 
-	// 进程启动或进入已有会话后不再显示工具切换胶囊
 	f.push(`"session":"s-agy","process":true`)
 	f.notSee(t, "命令行工具")
 }
@@ -149,7 +145,6 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 	f.see(t, "默认命令行工具", "命令行工具", "Claude Code", "Antigravity", "默认")
 	uitest.Until(t, f.tt, posts, "工具列表读到 Antigravity CLI 版本", 10*time.Second, func() bool { return f.shows("0.2.1") })
 
-	// 首页把默认对话工具改成 Antigravity，再点进 Antigravity 的工具页
 	f.press(t, "默认命令行工具")
 	f.clickMenuItem(t, "Antigravity")
 	if got := f.hub.DefaultHarness(hostID); got != "agy" {
@@ -158,7 +153,7 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 	f.clickButton(t, "Antigravity", 0)
 	uitest.Until(t, f.tt, posts, "读到 Antigravity 新对话默认", 10*time.Second, func() bool { return f.shows("Gemini 4 Neon") })
 	f.see(t, "box", "Antigravity CLI", "0.2.1", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高", "默认模式", "逐项确认", "默认工具放行", "全部放行")
-	f.notSee(t, "默认命令行工具") // 工具页里不放「设为默认」，只在首页改
+	f.notSee(t, "默认命令行工具")
 	f.press(t, "默认思考强度")
 	f.clickMenuItem(t, "超高")
 	uitest.Until(t, f.tt, posts, "保存 Antigravity 默认思考强度", 10*time.Second, func() bool { return f.shows("超高") })
@@ -177,7 +172,6 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 		t.Fatal("账号页返回时没回到原来的 Antigravity 工具页")
 	}
 
-	// 工具页返回到首页，首页的工具列表写着更新后的版本；再点进 Claude Code 是它自己的配置
 	f.click(t, "返回")
 	if f.app.edit.tool != "" || f.app.cfg != nil {
 		t.Fatalf("返回后还在工具页 %q", f.app.edit.tool)

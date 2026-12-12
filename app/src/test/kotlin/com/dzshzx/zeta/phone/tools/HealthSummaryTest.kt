@@ -8,11 +8,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 数值都是编造的。 */
 class HealthSummaryTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
-    /** 2026-11-19 10:30 北京时间。 */
     private val now = ZonedDateTime.of(2026, 11, 19, 10, 30, 0, 0, zone).toInstant().toEpochMilli()
 
     private fun ms(text: String) = PersonalQueries.parseTime(text, zone)!!
@@ -101,7 +99,6 @@ class HealthSummaryTest {
         assertEquals("步数：这段时间没有记录", lines[1])
         assertEquals("睡眠：这段时间没有记录", lines[2])
         assertEquals("运动：这段时间没有记录", lines[3])
-        // 心率没读成、也没有静息心率：不列“没有记录”，只说没读到
         assertEquals("心率没读到：健康连接拒绝读取：x", lines[4])
         assertTrue(lines[5].startsWith("没有读权限：体重、血氧。"))
         assertTrue(lines[5].contains("权限健康"))

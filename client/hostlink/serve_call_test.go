@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-// fakeServe 是假的 serve：打招呼，good 答 ok 带 result，bad 答出错，stale 答出错带 code，said 答出错带 code 和 args，nameless 答出错不带原因，hang 不答直接退出（连接断了）。
 const fakeServe = `echo '{"type":"zeta_hello","protocol":2,"build":7,"version":"0.7.2","hostname":"box"}'
 while IFS= read -r l; do
   id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -40,7 +39,6 @@ func TestServeCallMatchesReplies(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	// 刚起就发：等连上再发。
 	got, err := s.Call(ctx, "good", map[string]any{"n": 7})
 	if err != nil || string(got) != `{"echo":7}` {
 		t.Fatalf("good: %s, %v", got, err)
@@ -54,7 +52,6 @@ func TestServeCallMatchesReplies(t *testing.T) {
 	if _, err := s.Call(ctx, "hang", nil); !errors.Is(err, errDropped) {
 		t.Fatalf("hang: %v", err)
 	}
-	// 断了以后重连上，照样能发。
 	if got, err := s.Call(ctx, "good", map[string]any{"n": 8}); err != nil || string(got) != `{"echo":8}` {
 		t.Fatalf("重连后 good: %s, %v", got, err)
 	}
@@ -68,7 +65,6 @@ func TestServeCallMatchesReplies(t *testing.T) {
 	}
 }
 
-// 出错的应答带 code 时，Call 的错误能取到它（ReplyError），原因照旧是 error 字段，没有时是默认的一句。
 func TestServeCallKeepsTheReplyCode(t *testing.T) {
 	b := newBox(t)
 	s := StartServe(ServeOptions{
@@ -93,7 +89,6 @@ func TestServeCallKeepsTheReplyCode(t *testing.T) {
 		if method == "stale" && replyErr != nil && replyErr.Args != nil {
 			t.Errorf("stale 没带 args，却有 %v", replyErr.Args)
 		}
-		// 包了一层也认得
 		if code, ok := ReplyCode(fmt.Errorf("包着：%w", err)); !ok || code != want[1] {
 			t.Errorf("%s 的 ReplyCode：%q %v", method, code, ok)
 		}
@@ -117,7 +112,6 @@ func TestServeCallGivesUpWhenItNeverConnected(t *testing.T) {
 	}
 }
 
-// 每次连上都把招呼里的主机名交给 Hello，在报连上之前。
 func TestServeHelloGivesTheHostname(t *testing.T) {
 	b := newBox(t)
 	hellos := make(chan string, 1)
@@ -138,7 +132,6 @@ func TestServeHelloGivesTheHostname(t *testing.T) {
 	}
 }
 
-// 不是 serve 答的出错（连不上、超时）没有 code，ok 为假。
 func TestReplyCodeOfOtherErrors(t *testing.T) {
 	for _, err := range []error{nil, errors.New("连不上"), context.DeadlineExceeded} {
 		if code, ok := ReplyCode(err); ok || code != "" {
@@ -147,10 +140,8 @@ func TestReplyCodeOfOtherErrors(t *testing.T) {
 	}
 }
 
-// 每次连上先发 core.client 报设备名和界面语言，排在别的请求前面；应答 ok 时不报问题。换了语言 IntroduceAll 让它再报一次。
 func TestServeReportsTheDeviceFirst(t *testing.T) {
 	b := newBox(t)
-	// first 是连上后收到的第一行，whoami 把它原样答回；intro 是最近一次 core.client，lastintro 答回它
 	const fake = `echo '{"type":"zeta_hello","protocol":2,"build":7,"version":"0.7.2","hostname":"box"}'
 first=
 intro=
@@ -184,7 +175,7 @@ done`
 		t.Fatalf("第一行：%s, %v", got, err)
 	}
 	lang.Store("zh-Hans")
-	IntroduceAll() // 换语言时入口调它，开着的连接都再报一次
+	IntroduceAll()
 	if got, err := s.Call(ctx, "lastintro", nil); err != nil || !strings.Contains(string(got), `"lang":"zh-Hans"`) {
 		t.Fatalf("换语言后再报：%s, %v", got, err)
 	}
@@ -197,7 +188,6 @@ done`
 	}
 }
 
-// 出错的应答带 args 时，ReplyError 留着它，客户端能按种类码和参数重新出字。
 func TestServeCallKeepsTheReplyArgs(t *testing.T) {
 	b := newBox(t)
 	s := StartServe(ServeOptions{
@@ -239,7 +229,6 @@ func waitConnected(t *testing.T, ch <-chan struct{}, timeout time.Duration, msg 
 	}
 }
 
-// Kick 在 Serve 处于长退避等待时必须立刻打断退避、重置退避计数并重新连上。
 func TestServeKickInterruptsBackoffAndResetsAttempt(t *testing.T) {
 	b := newBox(t)
 	var failNext atomic.Bool
@@ -263,27 +252,23 @@ func TestServeKickInterruptsBackoffAndResetsAttempt(t *testing.T) {
 		Backoff: func(attempt int) time.Duration {
 			backoffAttempts <- attempt
 			if attempt >= 2 {
-				return 10 * time.Minute // 若未被 Kick 唤醒必超时
+				return 10 * time.Minute
 			}
 			return 5 * time.Millisecond
 		},
 	})
 	defer s.Close()
 
-	// 1. 等待首次连上
 	waitConnected(t, connectedCh, 10*time.Second, "initial connect timed out")
 
-	// 2. 断网：令后续 Open 失败，进入 attempt=1（5ms）后立刻进入 attempt=2（10 分钟长退避）
 	failNext.Store(true)
 	b.server.DropAll()
 	waitForAttempt(t, backoffAttempts, 2)
 
-	// 3. 网络恢复：允许 Open 成功，调用 Kick() 打断 10 分钟退避并瞬间连上
 	failNext.Store(false)
 	s.Kick()
 	waitConnected(t, connectedCh, 5*time.Second, "Kick did not wake Serve from long backoff")
 
-	// 4. 确认新连接能正常处理请求
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	got, err := s.Call(ctx, "good", map[string]any{"n": 42})

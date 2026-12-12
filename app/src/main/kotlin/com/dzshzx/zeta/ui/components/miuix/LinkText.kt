@@ -8,7 +8,6 @@ import androidx.compose.ui.text.TextStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 一句可点的链接（主题色的字）：对话框、卡片里不值得占一个按钮的次要操作，比如「改用系统的文件选择」「还有 3 处改动」。 */
 @Composable
 fun LinkText(
     text: String,

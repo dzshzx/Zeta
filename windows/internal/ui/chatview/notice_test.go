@@ -23,7 +23,6 @@ func TestNoticeSaysTheUILanguage(t *testing.T) {
 	}
 }
 
-// 提示都能右键复制全文：出错的那块最多显示三行。
 func TestNoticeCopiesFullText(t *testing.T) {
 	hook := "SessionStart hook 附加上下文：\n第一行\n第二行"
 	failure := "API Error: 529\n第二行\n第三行\n第四行\n第五行"

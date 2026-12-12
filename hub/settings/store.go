@@ -17,7 +17,6 @@ import (
 	"time"
 )
 
-// 每项的类型记号。
 const (
 	typeString = "s"
 	typeInt    = "i"
@@ -26,7 +25,6 @@ const (
 	typeSet    = "set"
 )
 
-// entry 是文件里的一项。
 type entry struct {
 	T string          `json:"t"`
 	V json.RawMessage `json:"v"`
@@ -35,10 +33,9 @@ type entry struct {
 // Store 是一个设置文件：整份在内存里，改一项就整份重写（先写临时文件再换名，写到一半断电也不坏）。
 // 认不得的项原样留着，别的版本存的、这一版不用的设置不丢。哪个 goroutine 上读写都行。
 type Store struct {
-	path  string
-	mu    sync.Mutex
-	items map[string]entry
-	// unreadable 不为空：打开时原文件在却读不出来，也没能挪到一边。这次运行不写它，免得拿空的一份把它盖掉。
+	path       string
+	mu         sync.Mutex
+	items      map[string]entry
 	unreadable error
 }
 
@@ -67,7 +64,6 @@ func Open(path string) (*Store, error) {
 	}
 	for key, value := range raw {
 		var e entry
-		// 不是 {"t":…,"v":…} 的项跳过
 		if json.Unmarshal(value, &e) == nil && e.T != "" && e.V != nil {
 			s.items[key] = e
 		}
@@ -75,7 +71,6 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// value 把 key 那一项（类型是 types 之一）解码进 v；没有、类型不对、解不出来时是 false。
 func (s *Store) value(key string, v any, types ...string) bool {
 	s.mu.Lock()
 	e, ok := s.items[key]
@@ -90,8 +85,6 @@ func (s *Store) value(key string, v any, types ...string) bool {
 	}
 	return false
 }
-
-// 读取：只要值的用 XxxOr（没设过、类型不对、读不出时给默认值）；要分设没设过的（比如「跟随系统」）才用带 ok 的 Xxx。
 
 // String 是字符串项 key；没有时 ok 为 false。
 func (s *Store) String(key string) (v string, ok bool) {
@@ -204,7 +197,6 @@ func (s *Store) Delete(key string) error {
 	return s.save()
 }
 
-// put 换掉一项并写盘；值没变时不写。
 func (s *Store) put(key, t string, v any) error {
 	data, err := marshal(v)
 	if err != nil {
@@ -219,7 +211,6 @@ func (s *Store) put(key, t string, v any) error {
 	return s.save()
 }
 
-// save 整份写进文件：先写同目录下的临时文件并同步写盘，再换名。拿着锁时调用。
 func (s *Store) save() error {
 	if s.unreadable != nil {
 		return fmt.Errorf("设置文件 %s 打开时没读出来，这次运行不写它：%w", s.path, s.unreadable)
@@ -252,7 +243,6 @@ func writeAtomic(path string, data []byte, perm fs.FileMode) error {
 	return os.Rename(temp, path)
 }
 
-// marshal 同 json.Marshal，只是不把 <、>、& 写成 \u 转义，末尾不带换行。
 func marshal(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)

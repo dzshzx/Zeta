@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// sortSample 推一份按 Rank 排好的会话列表：s1 > s2 > s3。
 func (f *chatFixture) sortSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14), Created: at(1), Replied: at(14), Rank: 400},
@@ -22,7 +21,6 @@ func (f *chatFixture) sortSample() {
 	f.tt.Frame()
 }
 
-// rowBox 是标题为 title 的会话行在窗口里的框。
 func (f *fixture) rowBox(t *testing.T, title string) ui.Rect {
 	t.Helper()
 	a, ok := f.tt.AccessByRole(ui.RoleButton, title)
@@ -32,7 +30,6 @@ func (f *fixture) rowBox(t *testing.T, title string) ui.Rect {
 	return a.Bounds
 }
 
-// rowOrder 是侧栏里 titles 这几行从上到下的先后。
 func (f *fixture) rowOrder(t *testing.T, titles ...string) string {
 	t.Helper()
 	y := map[string]float32{}
@@ -44,7 +41,6 @@ func (f *fixture) rowOrder(t *testing.T, titles ...string) string {
 	return strings.Join(sorted, " ")
 }
 
-// drag 按住标题为 from 的那一行，拖到 to 那一行的上半（below 为假）或下半松开。
 func (f *fixture) drag(t *testing.T, from, to string, below bool) {
 	t.Helper()
 	a, b := f.rowBox(t, from), f.rowBox(t, to)
@@ -60,7 +56,6 @@ func (f *fixture) drag(t *testing.T, from, to string, below bool) {
 	f.tt.Frame()
 }
 
-// 侧栏固定使用全局手动排序：不显示排序菜单按钮，只分「置顶 / 对话」两组，常态直接拖拽改位置、跨组拖进或拖出置顶，多选时禁用拖拽。
 func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	f := newChatFixture(t)
 	f.sortSample()
@@ -144,7 +139,6 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	}
 }
 
-// darkBarBounds 在 img 的 [y0, y1) 与 [0, maxX) 范围内找浅底上的深色插入横线像素包围盒。
 func darkBarBounds(img *image.RGBA, maxX, y0, y1 int) (rect image.Rectangle, ok bool) {
 	b := img.Bounds()
 	xMax := min(maxX, b.Max.X)

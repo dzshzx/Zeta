@@ -21,7 +21,6 @@ const maxSocketPath = 107
 // ErrRunning 表示已经有一个核心在听，新起的不用再跑。
 var ErrRunning = errors.New("another core is already listening")
 
-// lockWait 是锁被占着、套接字却连不上（那个核心正在起或正在退出）时最多等多久。
 const lockWait = 5 * time.Second
 
 // Paths 是核心用的几个文件，都在同一个只有本人能进的目录里。
@@ -57,7 +56,6 @@ func LocateIn(getenv func(string) string, home, name string) (Paths, error) {
 
 func (p Paths) dir() string { return filepath.Dir(p.Socket) }
 
-// makeDir 建出目录，权限收到只有本人能进。
 func (p Paths) makeDir() error {
 	if err := os.MkdirAll(p.dir(), 0o700); err != nil {
 		return err
@@ -115,7 +113,6 @@ func (p Paths) waitLock(f *os.File, mode int, deadline time.Time) error {
 	}
 }
 
-// listening：有人在这个套接字上听（连得上）。
 func listening(socket string, deadline time.Time) bool {
 	d := net.Dialer{Deadline: deadline}
 	c, err := d.Dial("unix", socket)

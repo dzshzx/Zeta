@@ -87,7 +87,6 @@ func TestUnifiedSeqAcrossChangedAndEventsDoesNotBreakDelta(t *testing.T) {
 		t.Fatalf("last event seq %d exceeded Core.Seq %d", prev, c.Seq())
 	}
 
-	// 事件消耗了部分序号后，客户端仍以旧 since + cursor 拉取 state.delta，不得误回退全量。
 	delta := dc.pull(t, c)
 	if delta.Full {
 		t.Fatalf("emitEvent must not force full delta fallback: delta=%+v", delta)
@@ -193,7 +192,6 @@ func assertOpeningConvID(t *testing.T, c *Core, wantConvID string) {
 func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 	env := newGatedSeqEnv(t)
 
-	// 1. conv.open 阻塞期间：new 立即返回 conv_id，state.Chat 带相同 conv_id，inChat/chatConv 等待完成后执行
 	newRep := call[OpenReply](t, env.c, "new", map[string]string{"backend": env.hostID})
 	if !newRep.OK || newRep.ConvID == "" {
 		t.Fatalf("newRep = %+v", newRep)
@@ -207,7 +205,6 @@ func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 	}, "conv.open")
 	env.waitMethods(t, "conv.send", "conv.model", "conv.prepare", "conv.code_changes")
 
-	// 2. conv.fork 阻塞等待远端成功后才切焦点并返回新 conv_id；期间原前景保持不变，无抢先占位
 	var origConvName string
 	env.c.Do(func() { origConvName = env.c.hub.Conv(env.c.hub.ForegroundID()).Conv.Name() })
 	type forkRes struct {
@@ -240,7 +237,6 @@ func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 		t.Fatalf("send after fork went to %q, want %q (orig=%q)", sendCall.Conv(), forkConvName, origConvName)
 	}
 
-	// 2b. conv.fork 失败直接回传 RPC 错误，且原前景对话保持不变
 	env.gateMu.Lock()
 	env.releaseFork, env.forkErr = nil, errors.New("fork denied")
 	env.gateMu.Unlock()
@@ -251,10 +247,8 @@ func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 		t.Fatalf("after failed fork, foreground should stay on %q, got %+v", fr.rep.ConvID, fg)
 	}
 
-	// 3. open 失败时 WaitReady 返回打开错误，而不是 MobileChatNotOpen
 	verifyOpenFailurePropagates(t, env)
 
-	// 4. 离线设备打开仍分配确定性 conv_id 并出现在 OpenReply 与 state 前台对话中
 	call[OKReply](t, env.c, "connect", map[string]any{"id": env.hostID, "on": false})
 	offRep := call[OpenReply](t, env.c, "new", map[string]string{"backend": env.hostID})
 	fg := fullState(t, env.c).ForegroundChat()

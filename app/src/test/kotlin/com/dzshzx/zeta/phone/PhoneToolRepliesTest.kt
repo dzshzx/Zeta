@@ -30,17 +30,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 几个手机工具交给 Claude 的话：app_control 不卸载、不清除 Zeta 自己和系统离不开的包，装好后说装了什么；screen_record 主屏
- * 被指到别的屏、没在录时怎么说；tap 的 count 超出时怎么说。真的装卸、手势识别、编码与系统录屏在模拟器上验 （devicetest 的 PhoneToolGapsTest）。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
 class PhoneToolRepliesTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    /** 按命令开头答话的假 root shell，记下收到的命令。 */
     private class FakeShell(private val answers: List<Pair<String, String>> = emptyList()) : Shell {
         val commands = ArrayList<String>()
 
@@ -98,7 +93,6 @@ class PhoneToolRepliesTest {
         assertEquals("com.sukisu.nova 是系统或 Zeta 自己离不开的包，不覆盖安装", err.message)
     }
 
-    /** 包没装过（[alreadyInstalled] 为 false）或已经装着，pm install 报成功。 */
     private fun installShell(alreadyInstalled: Boolean) =
         FakeShell(
             listOf(
@@ -108,7 +102,6 @@ class PhoneToolRepliesTest {
             ),
         )
 
-    /** 抄过来的 APK 读出来是探针应用（解析 APK 要系统的包管理，这里直接给出结果）。 */
     private val probe = { _: File -> AppPackages.Apk("com.dzshzx.zeta.probe", "1.0", "Zeta Probe") }
 
     @Test

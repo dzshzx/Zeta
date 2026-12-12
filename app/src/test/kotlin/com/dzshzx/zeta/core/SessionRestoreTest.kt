@@ -22,10 +22,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 顶栏的模型名直接取中枢推送的 `composer.model`。 接着已有会话时恢复哪个模型、思考强度由核心定（helper/conv，行为由
- * helper/tests/contract/resume 固定）； 这里只看这边怎么显示、分支怎么交给核心。新对话的默认值见 [ClaudeDefaultsTest]。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -40,10 +36,8 @@ class SessionRestoreTest {
         val conversation = conversations.current
         assertNull(conversation.model)
 
-        // 中枢还没推来模型名时写「默认」
         assertEquals("模型", conversation.shownModelName)
         assertEquals("", conversation.usage.model)
-        // 中枢报了在用的具体模型
         conversation.core {
             it.copy(
                 composerModel =
@@ -60,7 +54,6 @@ class SessionRestoreTest {
         assertEquals("Opus 5.5", conversation.shownModelName)
         assertEquals("Opus 5.5", conversation.usage.model)
         assertEquals(listOf("low", "medium", "high"), conversation.effortLevels)
-        // 对话里选了的模型由中枢显示
         conversation.core {
             it.copy(
                 model = "fable",
@@ -74,7 +67,6 @@ class SessionRestoreTest {
         assertEquals("Fable 5.2", conversation.shownModelName)
     }
 
-    /** 分支：在原对话的请求队列里发 `fork`（从哪一条之后），新对话由中枢建好，这边还没有会话号。 */
     @Test
     fun branchForksInTheCore() {
         Settings.of(app).env = Fixtures.env

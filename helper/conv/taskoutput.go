@@ -12,20 +12,17 @@ import (
 // 隔 taskOutputPoll 问一次 Claude Code（get_task_output），输出变了才推 conv.task_output。任务结束后再读一次就不再问。
 // 不带 watch 的 conv.task_output 照旧只读一次（taskOutput）。
 
-// taskOutputPoll 是有人看着时多久问一次输出；测试里调快。
 var taskOutputPoll = time.Second
 
-// taskOutputWatch 是一个后台任务的输出和看着它的客户端。
 type taskOutputWatch struct {
 	watchers map[int]bool
-	last     []byte // 上次推出去的输出（编好的 JSON）；还没读到时为 nil
+	last     []byte
 	output   tasks.Output
-	reading  bool        // 在等 get_task_output 的应答
-	timer    *time.Timer // 下一次读
-	settled  bool        // 任务结束后已经读过最后一次
+	reading  bool
+	timer    *time.Timer
+	settled  bool
 }
 
-// taskOutputMsg 是 conv.task_output 推送。
 type taskOutputMsg struct {
 	Type string `json:"type"`
 	Conv string `json:"conv"`
@@ -33,7 +30,6 @@ type taskOutputMsg struct {
 	tasks.Output
 }
 
-// watchTaskOutput：客户端 client 开始（watch）或停止看后台任务 id 的输出。开始时有读到过的先推一份，再马上读一次。
 func (c *Conversation) watchTaskOutput(client int, id string, watch bool) error {
 	if id == "" {
 		return errors.New("缺 task")
@@ -112,14 +108,12 @@ func (c *Conversation) unwatchTaskOutput(id string, w *taskOutputWatch, client i
 	}
 }
 
-// unwatchTaskOutputs：客户端 client 放开了这个对话（或断开了），它看着的输出都不再推给它。
 func (c *Conversation) unwatchTaskOutputs(client int) {
 	for id, w := range c.taskOutputs {
 		c.unwatchTaskOutput(id, w, client)
 	}
 }
 
-// taskRunning：后台任务 id 还在跑。
 func (c *Conversation) taskRunning(id string) bool {
 	for _, t := range c.tasks.Tasks() {
 		if t.ID == id {
@@ -129,8 +123,6 @@ func (c *Conversation) taskRunning(id string) bool {
 	return false
 }
 
-// readTaskOutput 问一次任务 id 的输出（已经在问、已经读过最后一次时不问），应答到了变了才推，再定下一次。
-// 没有进程时读不了：还没推过就推一份说明原因的。
 func (c *Conversation) readTaskOutput(id string, w *taskOutputWatch) {
 	if w.reading || w.settled || c.taskOutputs[id] != w {
 		return
@@ -183,7 +175,6 @@ func (c *Conversation) scheduleTaskOutput(id string, w *taskOutputWatch) {
 	w.timer = t
 }
 
-// publishTaskOutput 把读到的输出 o 推给看着的客户端；和上次推的一样时不推。
 func (c *Conversation) publishTaskOutput(id string, w *taskOutputWatch, o tasks.Output) {
 	encoded := raw(o)
 	if bytes.Equal(encoded, w.last) {
@@ -204,7 +195,6 @@ func (c *Conversation) sendTaskOutput(client int, id string, o tasks.Output) {
 	}
 }
 
-// taskOutputsProcessEnded：进程没了，还在等的应答不会来了，看着的输出不再读（任务跟着进程没了）。
 func (c *Conversation) taskOutputsProcessEnded() {
 	for _, w := range c.taskOutputs {
 		if w.timer != nil {

@@ -59,7 +59,6 @@ type ChatAgentTree struct {
 	Fallback *AgentTreePage              `json:"fallback,omitempty"`
 }
 
-// chatAgentTree 把核心的 conv.state.agent_tree 投影为移动端慢变摘要（roots 至少是空数组），同时带出中枢算好的入口摘要与兜底看板。
 func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, processAlive bool, locale string) *ChatAgentTree {
 	if s == nil {
 		return nil
@@ -188,7 +187,6 @@ type AgentTreePage struct {
 }
 
 func init() {
-	// 工作流页也读执行树看板，先同样 watch
 	convReading("workflow", func(c *Core, conv *chat.Conversation, p taskParams) (any, error) {
 		page, ok := conv.State().WorkflowPage(conv.AgentTreeBoard(), p.Task, i18n.Locale(), c.convModelLists(conv)...)
 		if !ok {

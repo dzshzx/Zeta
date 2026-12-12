@@ -31,8 +31,6 @@ const (
 // OnAlert 设收提醒的函数（界面据此发、撤系统通知），在主线程上调用；nil 是不收。
 func (h *Hub) OnAlert(fn func(Alert)) { h.alerted = fn }
 
-// alertOf：同一个会话前后两份忙闲 was、now 之间有没有要提醒的。刚开始等回应的先报；最后一轮的结束时刻往后挪了是答完了一轮
-// （用户主动叫停的不弹完成提醒，仅在刚才等着回应时撤掉等待提醒）；都不是而刚才在等、现在不等了，是那个请求处理掉了。
 func alertOf(was, now hostlink.Activity) (AlertKind, bool) {
 	switch {
 	case now.State == "waiting" && was.State != "waiting":
@@ -45,7 +43,6 @@ func alertOf(was, now hostlink.Activity) (AlertKind, bool) {
 	return 0, false
 }
 
-// alert 把会话 id（设备 backend 上的）的提醒交给界面。
 func (h *Hub) alert(backend, id string, kind AlertKind, outcome, preview string) {
 	if h.alerted == nil {
 		return

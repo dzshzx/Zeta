@@ -1,5 +1,3 @@
-// PhoneTools 的录屏（screen_record）和滚动（scroll，滚完核对动没动、到没到头）。
-
 package com.dzshzx.zeta.phone
 
 import androidx.compose.runtime.getValue
@@ -10,7 +8,6 @@ import com.dzshzx.zeta.phone.PhoneTools.Screen
 import com.dzshzx.zeta.phone.tools.toolFailure
 import kotlinx.serialization.json.JsonObject
 
-/** screen_record：start 录当前屏幕（后台屏幕或主屏），stop 停下、把 mp4 交给 Claude。 */
 internal fun PhoneTools.record(a: JsonObject): JsonObject {
     if (a.str("action") != "start") return recorder.stop(a.str("action"))
     ready()?.let {
@@ -75,5 +72,4 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
     return null
 }
 
-/** 滚动手势滑到头后按住多久再抬手。 */
 private const val SCROLL_HOLD_MS = 150L

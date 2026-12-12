@@ -82,7 +82,6 @@ func TestTrackerTracksCodexTaskToolsViaHarnessdef(t *testing.T) {
 
 func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 	tr := NewTracker("s0")
-	// stream_event 快速跳过，但仍计入行数
 	if tr.Observe([]byte(`{"type":"stream_event","event":{"type":"content_block_delta"}}`)) {
 		t.Fatal("stream_event 不应改变会话号")
 	}
@@ -90,13 +89,11 @@ func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 		t.Fatalf("stream_event 后状态异常：lines=%d active=%v", tr.Lines(), tr.Active())
 	}
 
-	// session_state_changed(running) 标忙
 	tr.Observe([]byte(`{"type":"system","subtype":"session_state_changed","state":"running"}`))
 	if !tr.Active() {
 		t.Fatal("session_state_changed running 应置为忙")
 	}
 
-	// elicitation_complete 收起对应等待请求
 	tr.Observe([]byte(`{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"srv","mode":"url"}}`))
 	if len(tr.Snapshot("k", Meta{}, 0).Pending) != 1 {
 		t.Fatal("应记录待确认 elicitation")
@@ -106,7 +103,6 @@ func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 		t.Fatal("elicitation_complete 应移除待确认 elicitation")
 	}
 
-	// /clear conversation_reset 更新会话号
 	if !tr.Observe([]byte(`{"type":"conversation_reset","new_conversation_id":"s-cleared"}`)) {
 		t.Fatal("conversation_reset 应报告会话号变更")
 	}
@@ -114,7 +110,6 @@ func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 		t.Fatalf("Session() = %q, want s-cleared", tr.Session())
 	}
 
-	// result 结束本轮，保留后台子代理确认
 	tr.Observe([]byte(`{"type":"control_request","request_id":"m1","request":{"subtype":"can_use_tool","tool_use_id":"u1"}}`))
 	tr.Observe([]byte(`{"type":"control_request","request_id":"a1","request":{"subtype":"can_use_tool","tool_use_id":"u2","agent_id":"sub1"}}`))
 	tr.Observe([]byte(`{"type":"result","subtype":"success"}`))
@@ -137,7 +132,6 @@ func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 
 func TestTrackerIgnoresContextNoteFramesMidTurn(t *testing.T) {
 	tr := NewTracker("s1")
-	// 空闲时旁注帧不应把 busy 置真
 	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1","user_message_uuids":["n1"],"zeta_context_note":true}`))
 	if tr.Active() {
 		t.Fatal("空闲时旁注 init 不应标忙")
@@ -147,7 +141,6 @@ func TestTrackerIgnoresContextNoteFramesMidTurn(t *testing.T) {
 		t.Fatal("空闲时旁注 result 不应标忙")
 	}
 
-	// 进行中轮次 + 主对话待确认期间收到旁注帧，不应误清 busy 或 pending
 	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1"}`))
 	tr.Observe([]byte(`{"type":"control_request","request_id":"m1","request":{"subtype":"can_use_tool","tool_use_id":"u1"}}`))
 	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1","user_message_uuids":["n2"],"zeta_context_note":true}`))

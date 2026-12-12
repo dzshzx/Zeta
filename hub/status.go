@@ -68,9 +68,6 @@ func (h *Hub) Status(s hostlink.Session, local Local) Status {
 	)
 }
 
-// activityReceived：设备 id 的核心推来了各会话的忙闲（整份）。两份里都有、不是正开着的会话：最后一轮的结束时刻往后挪了的记成有新回答，
-// 答完了一轮、刚开始等用户回应、不再等了的交给界面提醒（notify.go）。第一次见的不算（不知道它是不是刚结束）；
-// 等着回应时从这份里没了的（核心放手了：对话结束）也是不再等了。
 func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity) {
 	before := h.activity[id]
 	if len(before) == 0 && len(h.lastKnownActivity[id]) > 0 {
@@ -108,13 +105,11 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 	}
 }
 
-// showing：聊天窗格正开着设备 backend 上的会话 session。
 func (h *Hub) showing(backend, session string) bool {
 	e := h.convs.foreground()
 	return e != nil && e.backend == backend && holds(e.session, e.conv, session)
 }
 
-// seen：点开了会话 s，有新回答的标记去掉。
 func (h *Hub) seen(s hostlink.Session) {
 	key := Key(s)
 	if h.unread[key] {
@@ -149,12 +144,10 @@ func (h *Hub) BackgroundChats() []BackgroundChat {
 	return out
 }
 
-// inProgress：核心报这个会话在进行（在回答、等确认，或答完了还有后台任务）；闲着的核心过一会儿自己放手，不算。
 func inProgress(a hostlink.Activity) bool {
 	return a.State == "waiting" || a.State == "answering" || a.State == "background" || a.Tasks > 0
 }
 
-// listed 是会话列表或搜索额外命中里设备 backend 上的会话 id；还没有（新会话那边还没推来，或未搜到）时只有设备和会话号。
 func (h *Hub) listed(backend, id string) hostlink.Session {
 	if s, ok := h.Session(backend, id); ok {
 		return s

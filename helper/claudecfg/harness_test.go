@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// harnessdef 认得的每种工具在这里都有自己的一份配置。
 func TestEveryHarnessHasASpec(t *testing.T) {
 	seen := map[*harnessSpec]bool{}
 	for _, h := range harnessdef.All {
@@ -23,7 +22,6 @@ func TestEveryHarnessHasASpec(t *testing.T) {
 	}
 }
 
-// 工具没有的能力（harnessdef.Caps），对应的设置方法出错、不写文件。
 func TestMissingCapsRefuse(t *testing.T) {
 	ctx := context.Background()
 	for _, h := range harnessdef.All {
@@ -46,7 +44,6 @@ func TestMissingCapsRefuse(t *testing.T) {
 	}
 }
 
-// 工具描述里给人看的路径就是这里读写的那几处（家目录写成 ~）。
 func TestDescribedPathsMatchSpec(t *testing.T) {
 	home := "/home/u"
 	at := func(p string) string { return home + strings.TrimPrefix(p, "~") }

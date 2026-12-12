@@ -46,7 +46,6 @@ func CleanName(name string) string {
 	return name
 }
 
-// uploadDir 是这次传的目录（shell 里的写法，带引号）：~/.cache/<ZETA_NAME>/files/<id>。
 func uploadDir(id string) string { return `"$HOME/.cache/${ZETA_NAME:-zeta}/files/"` + Quote(id) }
 
 // UploadCommand 是收这次内容的那一行：文件时 cat 进 <目录>/<name>，文件夹时 tar 解进 <目录>/<name>/；成了输出一行
@@ -191,7 +190,6 @@ const abortGrace = 3 * time.Second
 // timer 是 time.AfterFunc 给的那种定时器：Stop 让还没到点的不再调。
 type timer interface{ Stop() bool }
 
-// afterGrace 过 abortGrace 以后调 f。
 func afterGrace(f func()) timer { return time.AfterFunc(abortGrace, f) }
 
 // abortAfter 给出两个函数：abort 先调 gentle，再经 after 定好到点调 hard；settled 表示已经结束了，之后不再调 hard。
@@ -219,7 +217,6 @@ func abortAfter(gentle, hard func(), after func(func()) timer) (abort, settled f
 	return abort, settled
 }
 
-// uploadProblem 是没传成的原因：连接断了时说连不上，否则是那边的报错。
 func (s Shell) uploadProblem(code int, stderr string) error {
 	if problem := s.LinkProblem(sshlink.Result{Code: code, Stderr: stderr}); problem != "" {
 		return errors.New(problem)
@@ -230,7 +227,6 @@ func (s Shell) uploadProblem(code int, stderr string) error {
 	return errors.New("没有传上去")
 }
 
-// removeUpload 删掉这次传了一半的目录（尽力而为，删不掉不报）。
 func (s Shell) removeUpload(id string) {
 	_, _ = s.Run("rm -rf "+uploadDir(id), nil, 20*time.Second, true)
 }
@@ -246,7 +242,6 @@ func (s Shell) RemoveUploaded(path string) {
 	}
 }
 
-// uploadedPath 读 UploadCommand 成功时那行 zeta_upload <路径>。
 func uploadedPath(stdout string) string {
 	for _, line := range strings.Split(stdout, "\n") {
 		if path, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "zeta_upload "); ok && strings.HasPrefix(path, "/") {
@@ -256,7 +251,6 @@ func uploadedPath(stdout string) string {
 	return ""
 }
 
-// copyLimited 把 src 抄进 dst，超过 limit 字节就停下（超了的那一块不写），返回是不是超了。
 func copyLimited(dst io.Writer, src io.Reader, limit int64, progress func(int64)) (bool, error) {
 	buf := make([]byte, 64<<10)
 	var total int64

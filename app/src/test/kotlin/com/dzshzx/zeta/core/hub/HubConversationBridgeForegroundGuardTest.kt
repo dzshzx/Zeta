@@ -30,7 +30,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
-/** 验证 [HubBridge] 在发送前台打开请求和执行前台关闭前都会核对 [ConversationStore.current]，防止过期前台引用触发前台覆盖或误关后台对话。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -164,7 +163,6 @@ class HubConversationBridgeForegroundGuardTest {
         gSessions.attachHubBridge(gatedBridge)
         try {
             val first = gConvs.current
-            // 先占住同一条有序控制写队列，确保随后的 openSession 排队在后
             gatedBridge.sessions.refresh()
             assertTrue("前置控制写应已进入执行", entered.await(5, TimeUnit.SECONDS))
 
@@ -177,7 +175,6 @@ class HubConversationBridgeForegroundGuardTest {
                 "旧对话",
                 Harnesses.CLAUDE,
             )
-            // 在 openSession 尚未轮到执行前切走当前对话
             gConvs.renewBlank()
             assertNotSame(first, gConvs.current)
 
@@ -210,8 +207,6 @@ class HubConversationBridgeForegroundGuardTest {
         val firstConvId = bridge.convIdOf(first)
         assertEquals("c-fg-1", firstConvId)
 
-        // 让 first 处于活跃状态，再经 openConversation 切到未打开的 second：
-        // first 留在后台、中枢前台仍记为 first，而 conversations.current 已是 second。
         first.send("后台继续跑")
         bridge.flush()
         val second =
@@ -504,7 +499,6 @@ class HubConversationBridgeForegroundGuardTest {
             assertEquals("$method 应显式携带 conv_id", convAId, hit?.convId)
         }
 
-        // endCurrent 与随后的 openSession 必须同走控制通道单线有序，不得并发乱序误杀新对话。
         bridge.conversations.endCurrent()
         bridge.conversations.openSession(
             conversations.current,

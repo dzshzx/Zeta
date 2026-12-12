@@ -38,10 +38,6 @@ private sealed interface UninstallTarget {
     data class One(val harness: String) : UninstallTarget
 }
 
-/**
- * 主机级「手机工具（zeta-phone-use）」管理页：查看这台设备上 `zeta-phone-use` 的可执行入口、本地工具缓存及 Claude Code / Antigravity /
- * Codex 三家工具的用户级 MCP 安装状态，支持一键安装/更新、按工具单独操作与卸载， 并在检测到旧版 `mcp__phone` 权限规则时引导前往对应工具的「工具权限」页迁移。
- */
 @Composable
 internal fun PhoneMcpScreen(
     backend: String,

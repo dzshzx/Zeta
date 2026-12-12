@@ -17,15 +17,11 @@ import (
 // 结果已经发出去的调用配上图时，把带图的结果再发一遍（核心按调用号盖掉先前那份）。
 
 const (
-	// mediaLookupTries：工具完成后定时复查这么多次；一个新写入的文件复查这么多次还没配上调用，就不再为它读记录。
-	mediaLookupTries = 3
-	// mediaRecheckDelay：两次定时复查之间隔多久。
+	mediaLookupTries  = 3
 	mediaRecheckDelay = 100 * time.Millisecond
-	// mediaAwaitingMax：最多记着这么多次还没有图的调用，再多时不再等最早的。
-	mediaAwaitingMax = 32
+	mediaAwaitingMax  = 32
 )
 
-// awaitingTool 是一次已经完成（或正在收尾）、结果里还没有图的调用。
 type awaitingTool struct {
 	callID string
 	tr     *trackedTool
@@ -34,10 +30,10 @@ type awaitingTool struct {
 // toolMedia 记着会话 logs/media 目录里哪些文件已经看过、哪些还没配上调用，和哪些调用还可能等到图。只在事件循环上用。
 type toolMedia struct {
 	seen        map[string]bool
-	unclaimed   map[string]int // 新写入、还没配上调用的文件 -> 定时复查时已经为它查过几次
-	awaiting    []awaitingTool // 按完成的先后
-	rechecks    int            // 还要定时复查几次
-	stopRecheck func() bool    // 排着的那次复查；没排时是 nil
+	unclaimed   map[string]int
+	awaiting    []awaitingTool
+	rechecks    int
+	stopRecheck func() bool
 }
 
 // baseline 把目录里现有的文件都算作看过：会话建好或接上、还没发出任何一轮时调用，接着用的旧会话里以前的图不算新写入的。
@@ -47,19 +43,16 @@ func (m *toolMedia) baseline(names []string) {
 	m.markSeen(names)
 }
 
-// markSeen 把 names 都算作看过：其中新出现的也不等着配调用。
 func (m *toolMedia) markSeen(names []string) {
 	m.arrived(names)
 	clear(m.unclaimed)
 }
 
-// reset 忘掉全部状态并撤掉排着的复查：会话结束或换了会话时调用。
 func (m *toolMedia) reset() {
 	m.stopWaiting()
 	*m = toolMedia{}
 }
 
-// stopWaiting 不再等图：撤掉排着的复查，忘掉等着图的调用。看过哪些文件照旧记着。
 func (m *toolMedia) stopWaiting() {
 	if m.stopRecheck != nil {
 		m.stopRecheck()
@@ -67,7 +60,6 @@ func (m *toolMedia) stopWaiting() {
 	m.awaiting, m.rechecks, m.stopRecheck = nil, 0, nil
 }
 
-// arrived 记下 names 里新出现的文件，报告现在有没有还没配上调用的。
 func (m *toolMedia) arrived(names []string) bool {
 	if m.seen == nil {
 		m.seen, m.unclaimed = map[string]bool{}, map[string]int{}
@@ -80,7 +72,6 @@ func (m *toolMedia) arrived(names []string) bool {
 	return len(m.unclaimed) > 0
 }
 
-// await 记下一次结果里还没有图的调用。
 func (m *toolMedia) await(callID string, tr *trackedTool) {
 	if len(m.awaiting) >= mediaAwaitingMax {
 		m.awaiting = slices.Delete(m.awaiting, 0, len(m.awaiting)-mediaAwaitingMax+1)
@@ -88,9 +79,6 @@ func (m *toolMedia) await(callID string, tr *trackedTool) {
 	m.awaiting = append(m.awaiting, awaitingTool{callID: callID, tr: tr})
 }
 
-// claim 把 step 配给等着图的调用里最对得上的一次并返回它；图不再算没配上的。没有对得上的调用时 ok 为假。
-// 把握一样时：入参对得上的取最早的一次（几次读同一个路径，图按先后配）；只有工具名对得上的取最近的一次
-// （图刚写入磁盘，多半是刚完成的那次调用的）。
 func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
 	best, level := -1, agystore.NoMatch
 	for i, a := range m.awaiting {
@@ -98,7 +86,7 @@ func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
 		case l > level:
 			best, level = i, l
 		case l == agystore.NameOnly && level == agystore.NameOnly:
-			best = i // 只比得了工具名的，取最近的一次
+			best = i
 		}
 	}
 	if best < 0 {
@@ -112,7 +100,6 @@ func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
 	return a, true
 }
 
-// rechecked 给还没配上调用的文件各记一次定时复查，查够 mediaLookupTries 次的不再等。
 func (m *toolMedia) rechecked() {
 	for n, tries := range m.unclaimed {
 		if tries+1 >= mediaLookupTries {
@@ -137,8 +124,6 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool) {
 	}
 }
 
-// claimToolMedia 看 logs/media 里有没有新写入的文件，有就到记录里找它们各属于哪一步，配给等着图的调用；
-// 配上的调用结果已经发出去时，把带图的结果再发一遍。
 func (b *bridge) claimToolMedia() {
 	m := &b.media
 	sid := b.SessionID()
@@ -160,7 +145,6 @@ func (b *bridge) claimToolMedia() {
 	}
 }
 
-// scheduleMediaRecheck 排一次定时复查；已经排着、或复查次数用完时不排。
 func (b *bridge) scheduleMediaRecheck() {
 	m := &b.media
 	if m.stopRecheck != nil || m.rechecks <= 0 {
@@ -192,7 +176,6 @@ func (b *bridge) beginTurnToolMedia() {
 	}
 }
 
-// settleToolMedia 在一轮结束、发 result 之前调用：最后查一次，之后不再等这一轮里的调用。
 func (b *bridge) settleToolMedia() {
 	b.claimToolMedia()
 	b.media.stopWaiting()

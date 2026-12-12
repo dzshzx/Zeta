@@ -22,14 +22,13 @@ func TestExportFileName(t *testing.T) {
 	}
 }
 
-// 文件名里的时刻照客户端的时区（utc_offset），跨日也跟着换。
 func TestExportFileNameAtOffset(t *testing.T) {
 	at := time.Date(2026, 11, 22, 20, 30, 0, 0, time.UTC)
 	for offset, want := range map[int]string{
-		480:  "Zeta-t-20261123-0430.md", // 东八区，已是第二天
-		-300: "Zeta-t-20261122-1530.md", // 西五区
+		480:  "Zeta-t-20261123-0430.md",
+		-300: "Zeta-t-20261122-1530.md",
 		0:    "Zeta-t-20261122-2030.md",
-		330:  "Zeta-t-20261123-0200.md", // 半小时的时区
+		330:  "Zeta-t-20261123-0200.md",
 	} {
 		if got := ExportFileName("t", AtOffset(at, offset), ""); got != want {
 			t.Errorf("utc_offset %d：%q，要 %q", offset, got, want)
@@ -57,7 +56,6 @@ func TestCombineExports(t *testing.T) {
 	if title != "3个对话" || md != "# 一\n\n---\n\n# 二\n\n---\n\n# 三\n" {
 		t.Fatalf("几个：%q %q", title, md)
 	}
-	// 标题用发起导出的那一方的语言；空标题的文件名也是
 	if title, _ := CombineExports([]ExportPart{{Title: "一"}, {Title: "二"}}, "en"); title != "2 conversations" {
 		t.Errorf("英文：%q", title)
 	}
@@ -117,7 +115,6 @@ func TestSplitEffortVariantAndStripDisplaySuffix(t *testing.T) {
 	}
 }
 
-// 认得的档位含 none 且排在 low 前；没声明档位时的菜单是它去掉 none，其余顺序不变。
 func TestKnownAndFallbackEffortLevels(t *testing.T) {
 	if KnownEffortLevels[0] != "none" || KnownEffortLevels[1] != "low" {
 		t.Fatalf("KnownEffortLevels = %v，want none 在 low 前", KnownEffortLevels)
@@ -128,7 +125,6 @@ func TestKnownAndFallbackEffortLevels(t *testing.T) {
 	}
 }
 
-// 模型没声明档位时的几档：不能设的为空；ModelEfforts 按 Match（不分大小写）限定，空 Match 兜底；固定分档只认 Caps.EffortLevels；都不给 none。
 func TestEffortLevelsFor(t *testing.T) {
 	fixed := HarnessInfo{Caps: HarnessCaps{Effort: EffortFixed, EffortLevels: []string{"none", "low", "medium", "high"}},
 		ModelEfforts: []HarnessModelEffort{{Match: "Haiku", Levels: []string{"low", "max"}}}}
@@ -200,7 +196,6 @@ func TestAgentTreeSharedHelpers(t *testing.T) {
 		t.Fatalf("snap active = (%q, %q)", snap.ActiveLabel, snap.ActiveAction)
 	}
 
-	// 同层多个运行中节点并存时选最新节点；更深层节点不被后续较浅层覆盖。
 	multiD1 := NewAgentTreeSnapshot("root", []AgentTreeNode{
 		{ID: "old", Depth: 1, Label: "Old", Status: AgentNodeRunning, Activity: "old work"},
 		{ID: "new", Depth: 1, Label: "New", Status: AgentNodeRunning, Activity: "new work"},

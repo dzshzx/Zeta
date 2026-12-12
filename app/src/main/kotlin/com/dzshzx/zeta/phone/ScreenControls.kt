@@ -4,10 +4,6 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 
-/**
- * 读屏幕上的控件做事（按文字找控件、滚动、等某段文字出现），给 [PhoneTools] 用。 规则（怎么匹配、滚没滚动）在
- * [ControlSelector]、[ScrollPlan]、[ScrollCheck] 里，这里只管从无障碍节点里取数、发动作。
- */
 internal object ScreenControls {
     /** 屏上看得见的一个控件。 */
     class Live(
@@ -65,15 +61,12 @@ internal object ScreenControls {
     fun present(roots: List<AccessibilityNodeInfo>, selector: ControlSelector): Boolean =
         visible(roots).any { selector.score(it.facts) > 0 }
 
-    // ---- 滚动 ----
-
     private fun actions(node: AccessibilityNodeInfo): Set<Int> =
         node.actionList.mapTo(HashSet()) { it.id }
 
     private fun canScrollAtAll(node: AccessibilityNodeInfo): Boolean =
         node.isScrollable || actions(node).any { it in ScrollPlan.SCROLL_ACTIONS }
 
-    /** 横着的列表：CollectionInfo 只有一行多列，或者是横向滚动、翻页类的控件。 */
     private fun horizontal(node: AccessibilityNodeInfo): Boolean {
         node.collectionInfo?.let { info ->
             if (info.rowCount <= 1 && info.columnCount > 1) return true
@@ -162,7 +155,6 @@ internal object ScreenControls {
         return Report(result, atEnd) to null
     }
 
-    /** 滚之前先看 [container] 报的动作：只能往另一个方向滚的不执行，已经到头的不再滑（免得手势落到列表项上变成点按或侧滑）。都不是时返回 null。 */
     private fun cannotScroll(
         container: AccessibilityNodeInfo,
         direction: ScrollDirection,
@@ -178,7 +170,6 @@ internal object ScreenControls {
         return null
     }
 
-    /** 整页滚时用控件自己的滚动动作。做成了返回 true；不是整页、没有控件或控件没有这个动作时返回 false。 */
     private fun scrollByAction(
         container: AccessibilityNodeInfo?,
         direction: ScrollDirection,
@@ -190,7 +181,6 @@ internal object ScreenControls {
         return runCatching { container.performAction(action) }.getOrDefault(false)
     }
 
-    /** 在 [container] 的范围里（null 时在整屏中间）用 [swipe] 滑一下。返回问题。 */
     private fun swipeWithin(
         container: AccessibilityNodeInfo?,
         direction: ScrollDirection,
@@ -243,7 +233,6 @@ internal object ScreenControls {
         }
     }
 
-    /** [roots] 里看得见、有文字、描述或 id 的控件的位置，拿来比滚动前后。 */
     private fun anchors(roots: List<AccessibilityNodeInfo>): List<Anchor> {
         val out = ArrayList<Anchor>()
         fun visit(node: AccessibilityNodeInfo, depth: Int) {

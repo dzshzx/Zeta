@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// core 把 config.*、diag.*、system.* 原样转给设备的核心、结果原样交回；别的方法不转（对话、账号要经中枢）。
 func TestCoreForwardsOnlyListedGroups(t *testing.T) {
 	c, d := newCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -45,7 +44,6 @@ func TestCoreForwardsOnlyListedGroups(t *testing.T) {
 	}
 }
 
-// 登记过的方法名不能再登记一次。
 func TestRegisterTwicePanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -55,7 +53,6 @@ func TestRegisterTwicePanics(t *testing.T) {
 	reading("state.delta", func(*Core, none) (any, error) { return nil, nil })
 }
 
-// 慢的方法（连 MCP 服务器、跑 claude update）经 core 转发时也能用，结果原样交回。
 func TestCoreForwardsSlowMethods(t *testing.T) {
 	c, d := newCore(t)
 	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
@@ -74,7 +71,6 @@ func TestCoreForwardsSlowMethods(t *testing.T) {
 	}
 }
 
-// CallValueWith 直接交付类型化结果与原始 error，跳过中间 JSON 序列化与错误字段反解。
 func TestCallValueWithTypedResultAndError(t *testing.T) {
 	c, _ := newCore(t)
 
@@ -148,7 +144,6 @@ func setupBlockingOpenChat(t *testing.T, d *hubtest.Devices) <-chan struct{} {
 	return openEntered
 }
 
-// runConvCall 在 WaitReady 等待阶段遇到并发 Core.Close 时必须立即解除阻塞并返回错误，不等待 30s 超时且幂等无竞争。
 func TestRunConvCallWhileWaitReadyClosedConcurrently(t *testing.T) {
 	c, d := newCore(t)
 	openEntered := setupBlockingOpenChat(t, d)
@@ -178,7 +173,6 @@ func TestRunConvCallWhileWaitReadyClosedConcurrently(t *testing.T) {
 	for range n {
 		waitChan(t, entered, "runConvCall to enter WaitReady")
 	}
-	// 等排进同一主循环的 WaitReady 全部完成登记后并发关核。
 	c.Do(func() {})
 
 	var closeWG sync.WaitGroup
@@ -215,7 +209,6 @@ func waitChan(t *testing.T, ch <-chan struct{}, label string) {
 	}
 }
 
-// 异步 do 已启动但卡住时，并发调用 Core.Close() 关闭 loopDone，runConvCall 必须通过 <-c.loopDone 立即返回 errClosed。
 func TestRunConvCallBlockedDoUnblockedByLoopDoneOnClose(t *testing.T) {
 	c, _, convID := setupReadyChat(t)
 
@@ -260,7 +253,6 @@ func TestRunConvCallBlockedDoUnblockedByLoopDoneOnClose(t *testing.T) {
 	}
 }
 
-// 持续高频并发发起 runConvBlocking / runConvSync 与 Core.Close() 竞态冲撞，验证 -race 下无竞争、无 panic、全部迅速退出。
 func TestRunConvCallConcurrentStormWithClose(t *testing.T) {
 	c, _, convID := setupReadyChat(t)
 

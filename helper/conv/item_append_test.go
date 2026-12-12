@@ -26,7 +26,6 @@ func streamDelta(kind, text, thinking string) *struct {
 	}{Type: kind, Text: text, Thinking: thinking}
 }
 
-// 流式文本只追加新内容，停止时整条替换。
 func TestItemAppendProtocol(t *testing.T) {
 	var mu sync.Mutex
 	var rawNew [][]byte
@@ -52,7 +51,6 @@ func TestItemAppendProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 流式 40 块长回答（每块 100 字节，累计 4000 字节）
 	chunk := strings.Repeat("a", 100)
 	_, _ = c.Call(func() (any, error) {
 		c.r.ApplyStream(transcript.StreamEvent{Type: "message_start", Message: &transcript.Message{ID: "m1"}}, 1000)
@@ -92,7 +90,6 @@ func TestItemAppendProtocol(t *testing.T) {
 		t.Fatalf("流式追加体积异常：%d", newBytes)
 	}
 
-	// 2. content_block_stop（Streaming 变为 false）必须自动回退完整替换
 	mu.Lock()
 	rawNew = nil
 	mu.Unlock()
@@ -107,7 +104,6 @@ func TestItemAppendProtocol(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 3. 工作组：已有工具步骤 + 折叠思考追加 -> append 只发新增字，不重发前序工具步骤
 	_, _ = c.Call(func() (any, error) {
 		c.r.ApplyStream(transcript.StreamEvent{Type: "message_start", Message: &transcript.Message{ID: "m2"}}, 2000)
 		i0, i1 := 0, 1
@@ -134,7 +130,6 @@ func TestItemAppendProtocol(t *testing.T) {
 	rawNew = nil
 	mu.Unlock()
 
-	// 4. 同一个 flush 窗口里同时改了工具结果与折叠思考 -> rev 增量 > appendRev 增量，必须回退完整替换不漏工具结果
 	_, _ = c.Call(func() (any, error) {
 		c.r.ApplyUser(transcript.Message{
 			Content: transcript.Content{Blocks: []transcript.Block{{Type: "tool_result", ToolUseID: "t1", Content: transcript.Content{Text: "DONE"}}}},
@@ -154,8 +149,6 @@ func TestItemAppendProtocol(t *testing.T) {
 	mu.Unlock()
 }
 
-// TestAwayPausesLiveUsagePollAndKeepsPromptsImmediate 验证所有持有者 Away 时暂停 live_usage 轮询、
-// 切回前台恢复轮询，且等待用户确认在 Away 时依然零延迟立即推出。
 func TestAwayPausesLiveUsagePollAndKeepsPromptsImmediate(t *testing.T) {
 	synctest.Test(t, testAwayLiveUsageAndPrompts)
 }
@@ -164,7 +157,6 @@ func testAwayLiveUsageAndPrompts(t *testing.T) {
 	var liveCalls atomic.Int32
 	var mu sync.Mutex
 	var sent strings.Builder
-	// pushed 在不让时间走动的前提下看 text 推出去没有：等各 goroutine 都停下，延时推出的这时还没到点。
 	pushed := func(text string) bool {
 		synctest.Wait()
 		mu.Lock()
@@ -219,7 +211,6 @@ func testAwayLiveUsageAndPrompts(t *testing.T) {
 		t.Fatalf("全部持有者 Away 时又轮询了 %d 次 live_usage", n)
 	}
 
-	// Away 时收到等待用户确认：必须立即 flush（不等 awayPublishDelay）
 	c.do(func() {
 		c.enqueuePrompt(&prompt.Prompt{RequestID: "req-away-1", Kind: prompt.KindPermission, ToolName: "Bash"})
 	})
@@ -227,7 +218,6 @@ func testAwayLiveUsageAndPrompts(t *testing.T) {
 		t.Fatal("Away 时等待确认未立即推出")
 	}
 
-	// Away 时产生流式脏数据（挂在 awayPublishDelay 上），切回前台须零延迟冲刷推出并恢复 live_usage 轮询
 	c.do(func() {
 		c.r.AddUser("后台攒下的字", nil, nil, "")
 		c.changed()

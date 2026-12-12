@@ -9,7 +9,6 @@ import (
 
 // 看大图、聊天里的图要保存、拖出去、交给别的应用时的两条规矩：按内容认图片类型，和起文件名。手机版（ImageExport）同样的规矩。
 
-// imageMimeByExt 是按小写扩展名（含点）识别图片 MIME 类型的共享表。
 var imageMimeByExt = map[string]string{
 	".png":  "image/png",
 	".jpg":  "image/jpeg",
@@ -26,7 +25,6 @@ func ImageMimeByExt(path string) string {
 	return imageMimeByExt[strings.ToLower(fileExtension(path))]
 }
 
-// fileExtension 返回文件名扩展名（含点）；以点开头的隐藏文件名（如 .png、..png）无扩展名。
 func fileExtension(p string) string {
 	sep := max(strings.LastIndexByte(p, '/'), strings.LastIndexByte(p, '\\'))
 	dot := strings.LastIndexByte(p, '.')
@@ -60,7 +58,6 @@ func ImageMime(data []byte) string {
 	return ""
 }
 
-// imageExtension 是类型 mime（ImageMime 认出的）的文件扩展名，不带点。
 func imageExtension(mime string) string {
 	if mime == "image/jpeg" {
 		return "jpg"
@@ -68,7 +65,6 @@ func imageExtension(mime string) string {
 	return strings.TrimPrefix(mime, "image/")
 }
 
-// imageNameMax：图片文件名去掉扩展名最多几个字。
 const imageNameMax = 80
 
 // ImageFileName 是保存、分享一张图时的文件名。ref 是它在哪：主机上的文件路径，或 http、https 的网址；内嵌的、会话记录里的图为空。

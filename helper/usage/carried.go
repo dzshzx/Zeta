@@ -27,7 +27,6 @@ type cumulative struct {
 	ModelUsage map[string]modelUsage `json:"modelUsage"`
 }
 
-// 只用来先筛候选行：记录里的文字（比如工具结果）提到它们时引号是转义过的，对不上，对上了也再按整行核一遍。
 var (
 	costStateMarker = []byte(`"type":"cost-state"`)
 	resultMarker    = []byte(`"type":"result"`)
@@ -61,7 +60,6 @@ func LastResultBefore(path string, line int) (c Carried, ok bool, err error) {
 	return c, ok, err
 }
 
-// findLast 往回找 path 里第 before 行之前（before 为 0 时是整个文件）最后一行带 marker、match 认的。
 func findLast(path string, before int, marker []byte, match func(cumulative) bool) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {

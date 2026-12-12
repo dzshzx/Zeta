@@ -51,25 +51,19 @@ sealed interface AppPage {
     @Serializable
     data class Login(val harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT) : AppPage
 
-    /** 远程主机（没有 Debian 环境时从聊天页直接来）。 */
     @Serializable data object RemoteHosts : AppPage
 
-    /** 后台任务面板：[scope] 是对话的 key（只看它的），或 AllConversations；[task] 非空时直接盖上这个任务的详情。 */
     @Serializable data class Tasks(val scope: String, val task: String? = null) : AppPage
 
-    /** 子代理查看页：哪个对话（key）里哪一步（tool_use id）发起的子代理。 */
     @Serializable data class Subagent(val conversation: String, val toolUse: String) : AppPage
 
-    /** 协同工作板看板页：查看对话（key）的 Antigravity `/swarm` 只读看板。 */
     @Serializable data class SwarmBoard(val conversation: String) : AppPage
 
-    /** 多代理执行树与 `/boost` 看板页：查看对话（key）的执行树阶段与汇报流。 */
     @Serializable data class AgentTreeBoard(val conversationKey: String) : AppPage
 
     /** 一次工作流的页面：[conversation] 是对话的 key，[run] 是哪一次。 */
     @Serializable data class Workflow(val conversation: String, val run: String) : AppPage
 
-    /** 对话产物页：对话（key）里 Antigravity 写下的文件。 */
     @Serializable data class Artifacts(val conversation: String) : AppPage
 }
 
@@ -81,7 +75,6 @@ class PageStack(pages: List<AppPage> = emptyList()) {
 
     internal val settledOpaquePages = SettledPageSet<AppPage>()
 
-    /** 栈顶或当前活跃栈中是否存在已进场静止的不透明页面，退出瞬间随 [pages] 同步翻为 false。 */
     val occludesUnderlying: Boolean
         get() = settledOpaquePages.anySettledIn(pages)
 
@@ -102,7 +95,6 @@ class PageStack(pages: List<AppPage> = emptyList()) {
         pages = pages - page
     }
 
-    /** 返回键：关掉最上面的一页。 */
     fun pop() {
         pages = pages.dropLast(1)
     }
@@ -158,7 +150,6 @@ fun <T : Any> SlideInPageStack(
     onSettledChange: ((T, Boolean) -> Unit)? = null,
     page: @Composable (T) -> Unit,
 ) {
-    // 进入组合时已经开着的页（界面重建后恢复的）直接显示，不再播进场动画
     val restored = remember { pages.toMutableSet() }
     var shown by remember { mutableStateOf(pages) }
     val order = drawOrder(shown, pages)
@@ -200,7 +191,6 @@ fun <T : Any> SlideInPageStack(
     }
 }
 
-/** 按 [stack] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 */
 @Composable
 fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
     LaunchedEffect(stack.pages) { stack.settledOpaquePages.retainOnly(stack.pages) }

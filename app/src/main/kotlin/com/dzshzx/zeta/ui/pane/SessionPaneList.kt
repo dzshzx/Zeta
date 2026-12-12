@@ -54,7 +54,6 @@ private val SessionItemPlacementSpec =
         visibilityThreshold = IntOffset.VisibilityThreshold,
     )
 
-/** [KeepAtTop] 上次见到的列表内容；只在排版前比一下，不用触发重组。 */
 private class SeenContent {
     var content: Any? = null
 }
@@ -76,7 +75,6 @@ internal fun KeepAtTop(listState: LazyListState, content: Any, enabled: Boolean 
     }
 }
 
-/** 切换侧栏列表视角时将列表滚回顶部；首次进入与存储页定位会话期间跳过。 */
 @Composable
 internal fun ResetScrollOnViewChange(listState: LazyListState, viewKey: Any, skip: Boolean) {
     val skipNow by rememberUpdatedState(skip)
@@ -90,7 +88,6 @@ internal fun ResetScrollOnViewChange(listState: LazyListState, viewKey: Any, ski
     }
 }
 
-/** 侧栏列表静止冻结键：任一展示数据或选择态变化立即解冻，保证侧栏玻璃顶/底栏采到最新画面。 */
 private data class PaneListBlurKey(
     val selecting: Boolean,
     val searching: Boolean,
@@ -105,7 +102,6 @@ private data class PaneListBlurKey(
     val problem: String?,
 )
 
-/** 侧栏底层列表区域：先挂 pageBlurSource 再铺底色，确保侧栏底板一并录入侧栏玻璃背景，并在列表静止后冻结离屏重录。 */
 @Composable
 internal fun PaneListLayer(
     activeBackdrop: PageLayerBackdrop?,
@@ -189,7 +185,6 @@ internal fun PaneListLayer(
     }
 }
 
-/** 侧栏列表的内容：搜索时是结果，平时是分组。 */
 private fun LazyListScope.paneItems(
     searching: Boolean,
     results: List<SessionSummary>,
@@ -203,7 +198,6 @@ private fun LazyListScope.paneItems(
     else groupItems(groups, problem, rows)
 }
 
-/** 一组会话：标题一行，下面各个会话；空的不列。[draggable] 决定各行是否允许长按直接拖动排序。 */
 private fun LazyListScope.sessionGroup(
     headerKey: String,
     label: String,
@@ -254,7 +248,6 @@ private fun LazyListScope.sessionGroup(
     }
 }
 
-/** 搜索时的列表：结果（带内容里找到的片段），内容还在搜或没搜全时末尾说明。 */
 private fun LazyListScope.searchItems(
     results: List<SessionSummary>,
     hits: Map<String, String>,
@@ -298,7 +291,6 @@ private fun searchFooterText(progress: SessionSearchProgress): String? =
         else -> null
     }
 
-/** 平时的列表：固定分「置顶 / 对话」两组（看归档时为「已归档」），常态直接长按拖动排序，支持拖进/拖出置顶。 */
 private fun LazyListScope.groupItems(
     groups: SessionGroups,
     problem: String?,
@@ -350,7 +342,6 @@ private fun LazyListScope.groupItems(
     )
 }
 
-/** 分组标题。 */
 @Composable
 private fun SectionHeader(label: String, first: Boolean) {
     Row(

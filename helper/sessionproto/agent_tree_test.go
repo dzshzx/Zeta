@@ -2,7 +2,6 @@ package sessionproto
 
 import "testing"
 
-// 每个根节点各带自己子树的进度句与运行数，不再共用整树的 ActiveAction。
 func TestAgentTreeStatePerRootActivity(t *testing.T) {
 	snap := NewAgentTreeSnapshot("s", []AgentTreeNode{
 		{ID: "a", ParentID: "s", Depth: 1, Label: "A", Status: AgentNodeRunning, Activity: "A 自己", StartedAt: 100},

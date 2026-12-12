@@ -27,10 +27,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDisplayManager
 
-/**
- * [HubHost] 收到物理息屏广播（`ACTION_SCREEN_OFF`）时无条件调用离屏浏览器空闲释放回调（由 `AgentBrowser.releaseIfIdleNow`
- * 内部自行判断是否打开或在途），不被远程或本机活跃对话拖住。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -96,7 +92,6 @@ class HubHostScreenOffTest {
                 releaseIdleBrowser = { releaseCalls++ },
             )
 
-        // 远程对话和本机对话都在忙时息屏，仍直接触发离屏浏览器空闲释放
         val remote =
             Conversation(
                 store = runtime.conversations,
@@ -113,7 +108,6 @@ class HubHostScreenOffTest {
         shadowOf(app.mainLooper).idle()
         assertEquals("远程与本机对话在忙时息屏仍应调用离屏浏览器释放", 1, releaseCalls)
 
-        // shutdown 后不再响应息屏广播
         host.shutdown()
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         shadowOf(app.mainLooper).idle()

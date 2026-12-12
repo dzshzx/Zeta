@@ -69,14 +69,9 @@ object ScreenCapture {
         }
     }
 
-    /** 收起通知栏和控制中心，等动画放完。 */
     private val COLLAPSE_PANELS =
         "cmd statusbar collapse >/dev/null 2>&1; sleep ${PANEL_SETTLE_MS / 1000.0}"
 
-    /**
-     * 先收起面板。0 号屏经 root screencap（收面板和截屏在同一次 root 调用里），截之前藏起 Zeta 的悬浮层； 截不到时（或调试用的测试屏）走无障碍截图，它自己会跳过
-     * Zeta 的悬浮层。
-     */
     private fun capture(display: Int): Bitmap? {
         if (display == 0) {
             val service = ZetaAccessibilityService.instance
@@ -95,7 +90,6 @@ object ScreenCapture {
      */
     internal fun rootScreencap(before: String? = null): Bitmap? {
         val script = (before?.let { "$it; " } ?: "") + "exec screencap -p"
-        // 限时：卡住时经 root 结束它，不让截屏磁贴和手机工具一直等着
         val result =
             runCatching { RootExec.runBytes(script, timeoutMs = 10_000) }
                 .onFailure { Log.w(TAG, "screencap failed", it) }

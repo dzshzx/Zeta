@@ -92,7 +92,6 @@ func New(h *hub.Hub, run, post func(func()), now func() time.Time, shell Shell, 
 	return a
 }
 
-// async 在后台跑 work，它返回的函数交回主线程跑。
 func (a *Page) async(work func() func()) {
 	a.run(func() {
 		apply := work()
@@ -100,7 +99,6 @@ func (a *Page) async(work func() func()) {
 	})
 }
 
-// openImages 打开看大图：从 list 的第 index 张看起，图从发出它的列表 from 里取，保存、打开经它的 Files（a.images）。
 func (a *Page) openImages(from *chatview.Chat, list []items.Image, index int) {
 	a.viewer = chatview.NewViewer(from, list, index)
 }

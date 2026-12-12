@@ -101,7 +101,6 @@ func TestAHostedAgyProcessWithoutAPresenceLockIsLive(t *testing.T) {
 	}
 }
 
-// 托管目录现在的会话以最新快照的 session 为准，不是托管 agy 的目录不算。
 func TestHostedAgyFollowsTheHostsCurrentSession(t *testing.T) {
 	e := testEnv(t)
 	mh, _ := agyHosted(t, e, "zeta", handoffID)
@@ -144,7 +143,6 @@ func TestATerminalAgyIsStillKnownByItsPresenceLock(t *testing.T) {
 	}
 }
 
-// 存储页的统计和清理不动托管的 agy 正跑着的会话：会话列表里标 live，没有 brain 目录的残留文件也不当孤儿删。
 func TestCleaningLeavesAHostedAgySessionAlone(t *testing.T) {
 	e := testEnv(t)
 	agyHosted(t, e, "zeta-dev", handoffID)

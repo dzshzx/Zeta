@@ -24,9 +24,9 @@ import (
 
 var (
 	buildOnce sync.Once
-	buildDir  string // 编出来的程序放的临时目录，Main 收尾时删
+	buildDir  string
 	helperBin string
-	binDir    string // 里面的 claude 是 helper/claudecfg/testdata/fakeclaude
+	binDir    string
 	buildErr  error
 	inMain    bool
 )
@@ -42,7 +42,6 @@ func Main(m *testing.M) int {
 	return code
 }
 
-// helper 编一次 zeta-helper，放在临时目录里（测试进程结束前一直用这一份）。
 func helper() (string, error) {
 	if !inMain {
 		return "", errors.New("用 cfgtest 的测试包要有 TestMain，在里面调 os.Exit(cfgtest.Main(m))：不然编出来的 zeta-helper 没人删")
@@ -78,7 +77,6 @@ func helper() (string, error) {
 	return helperBin, buildErr
 }
 
-// helperSource 从测试的工作目录（包所在的目录）往上找仓根（有 go.mod 且有 helper/ 目录），返回其中的 helper/。
 func helperSource() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -106,7 +104,7 @@ type Serve struct {
 	in      io.WriteCloser
 	next    int
 	waiting map[int]chan reply
-	calls   []string // 发过的方法
+	calls   []string
 }
 
 type reply struct {
@@ -198,7 +196,6 @@ func (s *Serve) read(lines *bufio.Scanner) {
 	}
 }
 
-// Call 见 coreapi.Caller。
 func (s *Serve) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	req := maps.Clone(params)
 	if req == nil {

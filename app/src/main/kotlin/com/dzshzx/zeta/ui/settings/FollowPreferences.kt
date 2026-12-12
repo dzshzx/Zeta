@@ -48,13 +48,11 @@ internal fun FollowDropdownPreference(
         enabled = enabled,
         items = remember(options) { options.map { it.second } },
         selectedIndex = options.indexOfFirst { it.first.equals(value, ignoreCase) },
-        // 只有没有跟随项、又还没读到值（null）时对不上：不显示值
         unknownValue = "",
         onSelectedIndexChange = { index -> options.getOrNull(index)?.let { onChange(it.first) } },
     )
 }
 
-/** 「跟随」项（[followLabel] 为 null 时没有）+ [choices]，[value] 不在 [choices] 里时末尾补一项 [unknown] 给的名字。 */
 private fun followOptions(
     followLabel: String?,
     choices: List<Pair<String, String>>,
@@ -95,10 +93,6 @@ private fun groupHubModelChoices(models: List<HubModelChoice>): GroupedModelChoi
     }
 }
 
-/**
- * 模型下拉：有 Orchestrator 预设或旧版本模型时收进「Orchestrator」「更多模型」二级菜单。设备页默认模型与任务、助理的模型选择共用。
- * 选中的值不在清单里（清单还没读到、是别处设的别名）时，按工具 [harness] 的叫法显示（sonnet 是 Sonnet），不显示原样的别名。
- */
 @Composable
 internal fun ModelDropdownPreference(
     title: String,
@@ -150,11 +144,9 @@ internal fun ModelDropdownPreference(
 internal fun harnessFollowLabel(harness: String): String =
     Strings.commonFollowTool(Harnesses.title(harness))
 
-/** 列表副标题里的工具名：默认工具（[Harnesses.DEFAULT]）不写，其他工具写短名。 */
 internal fun harnessBadge(harness: String): String? =
     if (Harnesses.normalize(harness) == Harnesses.DEFAULT) null else Harnesses.shortTitle(harness)
 
-/** 设备可用时加载对应工具的模型清单，断线重连后重新检查。 */
 @Composable
 internal fun rememberDeviceModelChoices(backend: String, harness: String): HubModelChoices {
     val settings = LocalDeviceSettings.current
@@ -165,10 +157,6 @@ internal fun rememberDeviceModelChoices(backend: String, harness: String): HubMo
     return settings.modelChoices(backend, harness)
 }
 
-/**
- * 「模型」：跟随对应工具的默认，或中枢清单里的一个（旧版本在「更多模型」里）。列的是主机 [backend] 上 [harness]
- * 的模型：定时任务、通知触发是它们所在的那台，数字助理是手机本机。还没拿到清单时灰着，副标题写原因（[modelListPending]）。
- */
 @Composable
 internal fun ModelPreference(
     backend: String,
@@ -194,7 +182,6 @@ internal fun ModelPreference(
     }
 }
 
-/** 「思考强度」：跟随对应工具的默认（按模型存的），或可选思考强度档位之一。[allowed] 非空时仅列该模型支持的档位。 */
 @Composable
 internal fun EffortPreference(
     effort: String?,
@@ -217,12 +204,10 @@ internal fun EffortPreference(
     )
 }
 
-/** 后台运行（定时任务、通知触发）的「命令行工具」选择：Claude Code 或 Antigravity。 */
 @Composable
 internal fun HarnessPreference(harness: String, onChange: (String) -> Unit) =
     HarnessPreference(Harnesses.normalize(harness), followLabel = null) { it?.let(onChange) }
 
-/** 带「跟随」选项的「命令行工具」选择（如数字助理的跟随设备默认 / Claude Code / Antigravity）；[followLabel] 为 null 时没有跟随项。 */
 @Composable
 internal fun HarnessPreference(
     harness: String?,
@@ -237,14 +222,12 @@ internal fun HarnessPreference(
         onChange = onChange,
     )
 
-/** 切换工具时规整权限模式与全部放行：完全放行切到没有这一模式、另有全部放行的工具时拆成自动判断加全部放行；切到没有全部放行的工具时清掉。 */
 internal fun migratePermissionForHarness(
     targetHarness: String,
     mode: String,
     allowAll: Boolean,
 ): Pair<String, Boolean> = Harnesses.normalizePermission(targetHarness, mode, allowAll)
 
-/** 后台运行（定时任务、通知触发）的权限设置：没有“跟随”，在任务上明确选一个，没人看着的运行能做什么不随别处的默认值变。模式下拉列工具描述里的模式； 工具有全部放行时另加一个开关。 */
 @Composable
 internal fun PermissionModePreference(
     harness: String,

@@ -153,7 +153,6 @@ func (g *groupAcc) add(file string, output int64, amount float64) {
 	g.amount += amount
 }
 
-// groupRows 把分组按金额降序排好；键为 nil（取不到角色或 effort）的分组照常列出。
 func groupRows(groups map[string]*groupAcc, missing *groupAcc, total float64) []SegmentGroup {
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
@@ -282,8 +281,6 @@ func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*Se
 	return rep, nil
 }
 
-// fillActiveHours 填 rep 的活跃小时数，有活跃小时时再填每活跃小时的金额与请求数。
-// hours 是每个自然小时（epoch 秒整除 3600）的请求数，rows 是段内的请求行。
 func fillActiveHours(rep *SegmentReport, rows []Row, hours map[int64]int64) {
 	for _, n := range hours {
 		if n >= activeHourMinRequests {
@@ -306,7 +303,6 @@ func fillActiveHours(rep *SegmentReport, rows []Row, hours map[int64]int64) {
 	}
 }
 
-// segmentsReport 按边界逐段汇总。
 func segmentsReport(db *DB, book *PriceBook, src Source, bounds []float64) ([]*SegmentReport, error) {
 	out := make([]*SegmentReport, 0, len(bounds)-1)
 	for i := 0; i+1 < len(bounds); i++ {

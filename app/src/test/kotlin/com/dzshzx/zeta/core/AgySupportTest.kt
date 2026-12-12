@@ -41,7 +41,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Antigravity CLI（agy）探测、环境安装脚本、默认工具设置、会话与对话切换、模型与账号配置的单元测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -100,7 +99,6 @@ class AgySupportTest {
         assertTrue(pendingLoginHarnesses(InstallCli.Both) { true }.isEmpty())
     }
 
-    /** 装完后底部的「登录」按钮：只装一种时登录没登录的那个；都装时上方账号分组已逐个列出，底部不放，避免同一入口出现两次。 */
     @Test
     fun bottomLoginButtonOnlyForSingleCli() {
         assertEquals(Harnesses.AGY, bottomLoginHarness(InstallCli.Agy) { false })
@@ -147,10 +145,6 @@ class AgySupportTest {
         assertTrue(outOnlyClaude, outOnlyClaude.contains("agy=0\n"))
     }
 
-    /**
-     * 真跑 zeta_setup_debian.sh 的 agy 一步（已装好 agy，不下载）：合并 SessionStart hook 时别的键和别的 hook 原样留着， 旧的 Zeta
-     * hook 换成新的，连续运行两遍只有一条。
-     */
     @Test
     fun debianAgySettingsHookMergePreservesExistingKeys() {
         TestDeps.requireJq()
@@ -236,7 +230,6 @@ class AgySupportTest {
 
     @Test
     fun addedHostTakesDefaultHarnessFromHub() {
-        // 新加设备的默认工具照中枢 add 答的记（中枢按探测结果定），不等状态推送
         testDeviceHarness(app).use { h ->
             val agy = RemoteHost("r-agy", null, "user@example.com", "/home/user", "/home/user")
             h.deviceSettings.onRemoteHostAdded(AddedHost(agy, Harnesses.AGY))
@@ -321,7 +314,6 @@ class AgySupportTest {
             )
             awaitCore { conv.harness == Harnesses.AGY && conv.view.state.key.isNotEmpty() }
 
-            // 已经在核心打开的空白新对话再切回 Claude，发 composer.harness
             conv.setHarness(Harnesses.CLAUDE)
             assertEquals(Harnesses.AGY, conv.harness)
             val switched = transport.awaitCall("composer.harness")
@@ -342,7 +334,6 @@ class AgySupportTest {
             )
             awaitCore { conv.harness == Harnesses.CLAUDE }
 
-            // 一旦有了消息条目，不能再切工具
             conv.coreItems(listOf(UserItem("u1", "你好")))
             assertFalse(conv.canSwitchHarness)
         } finally {
@@ -367,7 +358,6 @@ class AgySupportTest {
             val conv = runtime.conversations.current
             assertEquals(Harnesses.CLAUDE, conv.harness)
 
-            // 未收到中枢投影前不本地改写 initialHarness，也不额外触发本地默认刷新
             conv.setHarness(Harnesses.AGY)
             val opened = transport.awaitCall("new")
             val switched = transport.awaitCall("composer.harness")
@@ -380,7 +370,6 @@ class AgySupportTest {
             assertTrue(transport.coreCalls("config.defaults.read").isEmpty())
             assertTrue(transport.calls("claudecfg.models").isEmpty())
 
-            // 中枢推送新工具后才生效，随后重建空白对话沿用该工具
             transport.clearCalls()
             conv.core { it.copy(harness = Harnesses.AGY, canSwitchHarness = true) }
             assertEquals(Harnesses.AGY, conv.harness)
@@ -388,7 +377,6 @@ class AgySupportTest {
             runtime.host.flushSync()
             assertTrue(transport.calls("composer.harness").isEmpty())
 
-            // 未知工具名归一化为 Claude 后走中枢切换，同样不本地改写
             conv.setHarness("unknown")
             assertEquals(Harnesses.AGY, conv.harness)
             assertEquals(
@@ -399,7 +387,6 @@ class AgySupportTest {
             runtime.conversations.renewBlank()
             assertEquals(Harnesses.AGY, runtime.conversations.current.harness)
 
-            // 有消息后不能再切工具，不发请求
             transport.clearCalls()
             runtime.conversations.current.coreItems(listOf(UserItem("u1", "已开始")))
             runtime.conversations.current.setHarness(Harnesses.CLAUDE)
@@ -413,7 +400,6 @@ class AgySupportTest {
     @Test
     fun effortIncludesXhighAndNoneAndConfigModelsPreservesAgyFullIds() {
         assertTrue(EffortLevels.any { it.first == "xhigh" })
-        // Antigravity CLI 1.5.27 起有 --effort none，模型声明了就认得，排在 low 前
         assertEquals(
             listOf("none", "low"),
             filterEffortLevels(listOf("low", "none")).map { it.first },
@@ -458,7 +444,6 @@ class AgySupportTest {
         assertEquals("gemini-2.5-pro", cfg.defaults().model)
         assertEquals(Harnesses.AGY, calls.single().second.str("harness"))
 
-        // agy 中转支持留空 Base URL（直连 Gemini 官方默认地址）或自定义 https 地址
         val geminiDraft = RelayDraft("gemini-key", "", "AIzaSyTestKey0001", "gemini-2.5-pro")
         assertNull(geminiDraft.problem(create = true, taken = emptySet(), harness = Harnesses.AGY))
         assertTrue(
@@ -466,7 +451,6 @@ class AgySupportTest {
                 null,
         )
 
-        // system.agy、system.agy_update 与 system.agy_install
         val transport =
             InMemoryHubTransport()
                 .onCore("system.agy") { Json.parseToJsonElement("""{"version":"1.5.18"}""") }
@@ -512,7 +496,6 @@ class AgySupportTest {
         val decodedTask = Schedules.decode(Schedules.encode(listOf(task))).single()
         assertEquals(Harnesses.AGY, decodedTask.harness)
         assertEquals(Harnesses.AGY, ScheduleRecords.spec(decodedTask).harness)
-        // 切换工具后清空旧 sessionId，防止跨工具 resume
         val switched =
             Schedules.applyDraft(
                 decodedTask,
@@ -587,7 +570,6 @@ class AgySupportTest {
         )
         assertEquals("Gemini 4 Neon", items[2].text)
 
-        // 单个 Orchestrator 预设由中枢排进 latest 首位，不建二级菜单
         val singleItems =
             choiceEntries(
                     latest =
@@ -607,7 +589,6 @@ class AgySupportTest {
             singleItems.map { it.text },
         )
 
-        // parseAgySettings 解析结构化 plannerModel/plannerEffort/executorModel/executorEffort
         val parsed =
             parseAgySettings(
                     Json.parseToJsonElement(
@@ -638,7 +619,6 @@ class AgySupportTest {
     private fun runAsset(name: String, vararg args: String): String =
         runChecked(listOf("sh", "src/main/assets/$name") + args)
 
-    /** 跑 [cmd]（stderr 并进 stdout），15 秒内须以 0 退出；返回输出。 */
     private fun runChecked(cmd: List<String>): String {
         val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
         val result = RootExec.capture(proc, null, 15_000, onTimeout = { it.destroyForcibly() })

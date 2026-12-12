@@ -1,4 +1,3 @@
-// 多台机器之间同步：消息的往返、按版本向量只发对方缺的、去重、账号编号核对，以及 sync 的多台累计与自动同步的间隔。
 package usagestats
 
 import (
@@ -12,23 +11,19 @@ import (
 	"testing"
 )
 
-// syncEvent 是一条 7 天窗口的请求（输出 10 个 token）；ago 是距现在的秒数。
 func syncEvent(ukey string, ago float64) *Event {
 	ev := testEvent(ukey, now()-ago, "s.jsonl", "claude-opus-5", weekLimitID, 1000)
 	ev.OutputTokens = 10
 	return ev
 }
 
-// syncAddEvent 在 ctx 的库里记一条本机入库的 syncEvent。
 func syncAddEvent(t *testing.T, ctx *Context, account, ukey string, ago float64) {
 	t.Helper()
 	mustAddEvent(t, ctx, accountSource(account), syncEvent(ukey, ago))
 }
 
-// sent 是一条消息里的请求行数与读数行数。
 type sent struct{ Events, Readings int }
 
-// syncMessage 是 ctx 发给向量为 theirs 的对端的消息（theirs 为空时是整份），以及其中的行数。
 func syncMessage(t *testing.T, ctx *Context, theirs map[string]int64) (*bytes.Buffer, sent) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -65,7 +60,6 @@ func syncVector(t *testing.T, ctx *Context) map[string]int64 {
 	return vec
 }
 
-// syncPlain 解压一条消息，返回其中的 JSON Lines。
 func syncPlain(t *testing.T, data []byte) string {
 	t.Helper()
 	b, err := io.ReadAll(newFrameReader(bytes.NewReader(data)).message())
@@ -75,7 +69,6 @@ func syncPlain(t *testing.T, data []byte) string {
 	return string(b)
 }
 
-// syncUkeys 是库里某账号的全部消息 id，用逗号连起来（按 id 排序）。
 func syncUkeys(t *testing.T, ctx *Context, account string) string {
 	t.Helper()
 	var keys []string
@@ -85,8 +78,6 @@ func syncUkeys(t *testing.T, ctx *Context, account string) string {
 	return strings.Join(keys, ",")
 }
 
-// 整份往返：各账号（含多工具与非订阅池 fast 请求）的请求与读数原样过去，字段逐一还原，金额由收方重算；
-// 非账号目标不发；同一份再收一次不重复计数。
 func TestMessageRoundTrip(t *testing.T) {
 	a := newTestContext(t)
 	ev := testEvent("m1", 1790000000.123, "proj/s.jsonl", "claude-opus-5", weekLimitID, 200)
@@ -138,7 +129,6 @@ func TestMessageRoundTrip(t *testing.T) {
 	}
 }
 
-// 按向量只发对方缺的：收过的不再发；新增的与输出变多的（换了新序号）再发；对方向量为空（删库重建）时整份发。
 func TestMessageSendsOnlyWhatPeerLacks(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
 	syncAddEvent(t, a, "claude", "old", 7200)
@@ -165,7 +155,6 @@ func TestMessageSendsOnlyWhatPeerLacks(t *testing.T) {
 	}
 }
 
-// 格式紧凑：来源、文件、模型等重复的字符串只写一次。
 func TestMessageInternsRepeatedStrings(t *testing.T) {
 	a := newTestContext(t)
 	for i := range 50 {
@@ -181,8 +170,6 @@ func TestMessageInternsRepeatedStrings(t *testing.T) {
 	}
 }
 
-// 收方已把同一消息记在别的账号下时不再记，但仍算见过（不会下次再要）；本机日志里的同一消息不被外来的覆盖；
-// 消息不完整、两边库编号相同或账号编号对不上时整份不写。
 func TestImportRejectsAndDedupes(t *testing.T) {
 	a := newTestContext(t)
 	syncAddEvent(t, a, "claude-a", "dup", 7200)
@@ -205,7 +192,6 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 	if _, rest := syncMessage(t, a, syncVector(t, b)); rest.Events != 0 {
 		t.Errorf("去重没写入的行下次还要发 %d 条", rest.Events)
 	}
-	// 发方库里同一消息记在两个账号下（旧数据）：收方同一批里也只计一次
 	twice := newTestContext(t)
 	syncAddEvent(t, twice, "claude", "both", 7200)
 	syncAddEvent(t, twice, "claude-b", "both", 7200)
@@ -216,7 +202,7 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 
 	c := newTestContext(t)
 	whole := data.Bytes()
-	for _, cut := range []int{len(whole) - 4, len(whole) / 2} { // 少了结束帧；断在帧中间
+	for _, cut := range []int{len(whole) - 4, len(whole) / 2} {
 		if _, _, err := readMessage(c, newFrameReader(bytes.NewReader(whole[:cut]))); err == nil || !strings.Contains(err.Error(), "不完整") {
 			t.Errorf("截到 %d 字节: err = %v", cut, err)
 		}
@@ -224,7 +210,6 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 	if n := count(t, c, "events", ""); n != 0 {
 		t.Errorf("不完整的消息写进了 %d 条", n)
 	}
-	// 库是从发方拷贝来的（编号相同）：拒绝，否则两边都把对方的行当成自己的
 	ownA, err := a.DB.instanceID()
 	if err != nil {
 		t.Fatal(err)
@@ -252,13 +237,10 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 	}
 }
 
-// 批量写入（删索引直接追加、最后重建）与逐批合并的结果相同，包括撞上已有消息 id 的行（另一个账号的、本机的、
-// 先前收过、输出变多了的）；
-// 之后索引都在。收的请求比库里原有的多时走批量写入，否则逐批合并。
 func TestBulkImportMatchesMerge(t *testing.T) {
 	sender := newTestContext(t)
 	syncAddEvent(t, sender, "claude", "grow", 7200)
-	early, _ := syncMessage(t, sender, map[string]int64{}) // 收方先收到输出还没写完的 grow
+	early, _ := syncMessage(t, sender, map[string]int64{})
 	grow := syncEvent("grow", 7200)
 	grow.OutputTokens = 900
 	mustAddEvent(t, sender, accountSource("claude"), grow)
@@ -293,7 +275,7 @@ func TestBulkImportMatchesMerge(t *testing.T) {
 		}
 		return dump(b), stats
 	}
-	want, wantStats := run(n.Events) // 原有的不比收的少：逐批合并
+	want, wantStats := run(n.Events)
 	if !strings.Contains(want, "claude-b:dup:10:1") || !strings.Contains(want, "claude-a:mine:10:1") ||
 		!strings.Contains(want, "claude-a:grow:900:0") || wantStats.EventsAdded != 6 {
 		t.Fatalf("逐批合并: %s %+v", want, wantStats)
@@ -303,7 +285,6 @@ func TestBulkImportMatchesMerge(t *testing.T) {
 	}
 }
 
-// 新库（没对齐过价格）先拉价格再导入：导入的请求当场有金额，不用等第一次出报表时整批补算；离线时照常导入、金额留空。
 func TestImportIntoFreshDBPricesRowsFirst(t *testing.T) {
 	a := newTestContext(t)
 	syncAddEvent(t, a, "claude", "m1", 7200)
@@ -327,7 +308,6 @@ func TestImportIntoFreshDBPricesRowsFirst(t *testing.T) {
 	}
 }
 
-// fakePeers 把主机名接到各自的测试库上，代替 ssh：对端一边在协程里跑 servePeer。calls 记下每次连的主机。
 type fakePeers struct {
 	peers map[string]*Context
 	calls []string
@@ -373,8 +353,6 @@ func syncMust(t *testing.T, ctx *Context, host string) *peerSync {
 	return p
 }
 
-// 三台累计：A↔B、C↔B 之后 A 再与 B 同步，三台都有全部请求；之后两边都有同样数据时一行都不传，
-// 包括从没直接同步过、各自经 B 拿到全部数据的 A 与 C。
 func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 	a, b, c := newTestContext(t), newTestContext(t), newTestContext(t)
 	syncAddEvent(t, a, "claude-a", "from_a", 7200)
@@ -402,8 +380,6 @@ func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 	}
 }
 
-// 对端删库重建（向量为空）后本机的全部再发一遍；本机从备份恢复后，对端发回本机已没有的行，按本机的行收下；
-// 之后新写的行，序号仍大于恢复前发出过的，对端照样收到。
 func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
 	syncAddEvent(t, a, "claude-a", "m1", 7200)
@@ -418,7 +394,7 @@ func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 		t.Errorf("推给重建的库: %+v", p.Pushed)
 	}
 
-	if _, err := a.DB.Exec("DELETE FROM events WHERE ukey='m2'"); err != nil { // 恢复到只有 m1 的备份
+	if _, err := a.DB.Exec("DELETE FROM events WHERE ukey='m2'"); err != nil {
 		t.Fatal(err)
 	}
 	if p := syncMust(t, a, "b"); p.Pulled.EventsAdded != 1 {
@@ -434,7 +410,6 @@ func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 	}
 }
 
-// 自动同步：按上次尝试的时刻算到期，成败都算；离线的对端一个间隔里只试一次；连不上只记警告；0 关闭。
 func TestAutoSyncRespectsInterval(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
 	syncAddEvent(t, b, "claude-a", "from_b", 7200)
@@ -473,7 +448,6 @@ func TestAutoSyncRespectsInterval(t *testing.T) {
 	}
 }
 
-// sync 命令：先把本机会话日志里新的用量入库再推；不给主机时取配置里的对端；连不上只是警告（退出码 0），对端报错退出码 1。
 func TestSyncCommandExitCodes(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
 	f := &fakePeers{peers: map[string]*Context{"b": b}, down: map[string]bool{"phone": true}}

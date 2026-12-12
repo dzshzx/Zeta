@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// 仓里登记的公钥读得出来：桌面版内置的那把与它相同由 windows/internal/update 的测试核对。
 func TestRegisteredUpdateKey(t *testing.T) {
 	root, err := repoRoot()
 	if err != nil {

@@ -23,7 +23,6 @@ const (
 	shownModels = 40
 )
 
-// relaySummary 是中转一行的小字：地址（工具描述里地址可以不填、又没填的，说是官方接口），设了默认模型时附上。
 func relaySummary(r coreapi.Relay, relay sessionproto.HarnessRelay) string {
 	url := strings.TrimSpace(r.BaseURL)
 	if url == "" && relay.URLOptional {
@@ -56,14 +55,11 @@ func (p *Page) Back() bool {
 	return true
 }
 
-// openEditor 打开草稿 d 的编辑页。
 func (p *Page) openEditor(d *acct.RelayDraft) {
 	p.edit, p.modelFilter, p.showKey = d, "", false
 	p.Accounts.DismissProblem()
 }
 
-// relays 是「中转」一组：每个中转一行（名字，地址和默认模型），在用的右边写「当前」，别的点一行换过去；行尾「编辑」；
-// 最后一行「添加中转」。
 func (p *Page) relays(c *ui.Context) {
 	svc := p.Accounts
 	st, loaded := svc.State()
@@ -94,7 +90,6 @@ func (p *Page) relays(c *ui.Context) {
 	})
 }
 
-// relayAlerts 是中转的两个确认：换过去、删除。
 func (p *Page) relayAlerts(c *ui.Context) {
 	if widget.Alert(c, &p.askSwitchRelay, locales.AccountsRelaySwitchTitle(p.switchingRelay.Name), locales.AccountsRelaySwitchMessage(p.Harness.Names.Command),
 		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend}) == 1 {
@@ -111,8 +106,6 @@ func (p *Page) relayAlerts(c *ui.Context) {
 	}
 }
 
-// editor 是添加、编辑中转的编辑页：连接一组（名称、地址、密钥），默认模型一组（手填或从拉来的列表里选），
-// 底下删除（编辑时）、取消、保存。
 func (p *Page) editor(c *ui.Context, d *acct.RelayDraft) {
 	widget.Group(c, "", "", func(l *widget.List) {
 		if d.Create {
@@ -136,7 +129,6 @@ func (p *Page) editor(c *ui.Context, d *acct.RelayDraft) {
 	p.editorFooter(c, d)
 }
 
-// editorFooter 是编辑页底下：在用的说明、正在做的事、出错原因，删除（编辑时）、取消、保存。
 func (p *Page) editorFooter(c *ui.Context, d *acct.RelayDraft) {
 	svc := p.Accounts
 	idle := svc.Working() == ""
@@ -177,7 +169,6 @@ func (p *Page) editorFooter(c *ui.Context, d *acct.RelayDraft) {
 	})
 }
 
-// keyField 是密钥一行：遮着的输入框，右边「显示」「隐藏」；编辑时空着是不改；Zeta 改不了的灰着、说明为什么。
 func (p *Page) keyField(l *widget.List, d *acct.RelayDraft) {
 	c := l.Context()
 	note := ""
@@ -193,8 +184,6 @@ func (p *Page) keyField(l *widget.List, d *acct.RelayDraft) {
 	})
 }
 
-// modelGroup 是默认模型一组：输入框（手填，可以清空）和「获取模型列表」，下面是拉的状态、出错原因和拉来的列表（显示名和
-// id，点一项填进输入框；多时可以筛选）。
 func (p *Page) modelGroup(c *ui.Context, d *acct.RelayDraft) {
 	svc := p.Accounts
 	widget.Group(c, locales.AccountsRelayModel(), locales.AccountsRelayModelFooter(), func(l *widget.List) {
@@ -222,7 +211,6 @@ func (p *Page) modelGroup(c *ui.Context, d *acct.RelayDraft) {
 	})
 }
 
-// modelList 是拉来的模型：一项一行，标题是显示名（没有时是 id），小字是 id；和输入框一样的那项右边写「已选」。
 func (p *Page) modelList(l *widget.List, d *acct.RelayDraft) {
 	c := l.Context()
 	models, fetched := d.Models()
@@ -259,7 +247,6 @@ func (p *Page) modelList(l *widget.List, d *acct.RelayDraft) {
 	}
 }
 
-// field 是编辑页的一行：上面是名字，下面是输入（fn 画），再下面一句说明（可以空）。
 func field(l *widget.List, label, note string, fn func()) {
 	c := l.Context()
 	l.Block(func() {

@@ -27,11 +27,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * Claude Code 进程在一轮中途意外退出，到对话那条通知写「已中断」的整条路：假 Claude（tools/fake-claude）发完消息就退出，真的 zeta-helper 记成
- * interrupted，真的 zeta-hub 转成 turnFinished，[HubConversationOps] 交给真的 TurnAlerts 发提醒。 原先由设备脚本
- * alerts.sh 的第三轮在模拟器上核对；Go 侧 helper/conv 的 TestProcessExitWhileBusy 只核对结局是 interrupted。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -91,7 +86,6 @@ class InterruptedAlertTest {
                     program = ::hubBinary,
                 )
                 .also { closers += it::shutdown }
-        // 平台用真的（提醒是真的 TurnAlerts），接上这次起的真实 zeta-hub
         val runtime =
             ZetaRuntime(
                     context = app,

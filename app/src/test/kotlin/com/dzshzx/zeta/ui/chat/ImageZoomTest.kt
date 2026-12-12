@@ -19,7 +19,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 全屏看图的双指缩放：张开放大，捏拢缩小。 */
 class ImageZoomTest : ComposeUiTest() {
     private fun zoom(): String =
         compose
@@ -35,7 +34,6 @@ class ImageZoomTest : ComposeUiTest() {
             else it.substringAfter(" ").removeSuffix(" 倍").toFloat()
         }
 
-    /** 以图的中心为中点，两指从相距 [from] 像素挪到相距 [to] 像素。 */
     private fun pinch(from: Float, to: Float) {
         compose.onNodeWithContentDescription("图片", useUnmergedTree = true).performTouchInput {
             val c = center
@@ -84,7 +82,6 @@ class ImageZoomTest : ComposeUiTest() {
         assertTrue("放大后捏拢该缩小：$big → $smaller", smaller < big * 0.7f)
     }
 
-    /** 刚打开（铺满屏幕）时捏拢能缩得更小，最小到一半；双击回到原大。 */
     @Test
     fun pinchShrinksBelowFitAndDoubleTapRestores() {
         open()
@@ -101,7 +98,6 @@ class ImageZoomTest : ComposeUiTest() {
         assertEquals("双击回到原大", Strings.chatZoomActual(), zoom())
     }
 
-    /** 捏回到离原大很近的地方松手，落回正好原大。 */
     @Test
     fun releasingNearFitSnapsToFit() {
         open()

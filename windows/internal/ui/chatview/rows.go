@@ -14,8 +14,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// userMessage 画用户发的一条消息（第 row 个条目），靠右：带的图（最多四张缩略图，只有一张时大些）、附带的文件和文字气泡。
-// 已附在图片里的图片文件（图的 Original）不再画文件小标签。
 func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 	shown := it.Images[:min(len(it.Images), 4)]
 	ui.Column(c).FillWidth().AlignItems(ui.End).Gap(6).Padding(16, 0, 6, 0).Children(func() {
@@ -75,8 +73,6 @@ func fileChip(c *ui.Context, entry string) {
 	})
 }
 
-// answerBlock 画一段回答（第 row 个条目）：还在送来时逐字显现，正文里引用的图（核心拆解在 AnswerImages 里）画在下面，
-// 送完、显现完以后最下面有复制键（复制的是原文）。
 func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 	shown := it
 	shown.Text = it.DisplayText()
@@ -125,13 +121,11 @@ func (ch *Chat) thoughtBlock(c *ui.Context, it items.Item, row int) {
 
 type answerCopyKey struct{}
 
-// copyButton 是回答下面的复制键：平的圆形图标按钮，点完 1.5 秒内换成对勾。
 func copyButton(c *ui.Context, host ui.Element, text string) {
 	copiedAt := ui.Local(host, answerCopyKey{}, func() time.Time { return time.Time{} })
 	widget.FlatCopyButton(c, copiedAt, locales.CommonCopy(), func() string { return text }, widget.FlatMD, widget.FlatIconMD, true)
 }
 
-// typingDots 是回答还没送来字时的三个跳动的点（6 的圆、间隔 4），一圈 1.2 秒按 widget.StepTick 分 12 步，只重画这三个点。
 func typingDots(c *ui.Context) {
 	muted := widget.Of(c).Secondary
 	ui.Box(c).Size(26, 6).Margin(8, 0).Label(locales.ChatAnswering()).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -146,7 +140,6 @@ func typingDots(c *ui.Context) {
 	})
 }
 
-// triangle 把 0 到 1 的相位换成先升后降的 0 到 1，用来做呼吸一样的明暗。
 func triangle(p float32) float32 {
 	if p < 0.5 {
 		return p * 2
@@ -154,8 +147,6 @@ func triangle(p float32) float32 {
 	return (1 - p) * 2
 }
 
-// noticeRow 画 Zeta 自己加的提示：出错的是淡红底的一块，别的是居中的灰字（hook 附加上下文这类可能有好几行）。
-// 都能选中，右键「复制」复制全文。
 func noticeRow(c *ui.Context, it items.Item) {
 	k := widget.Of(c)
 	said := it.Said(c.Locale())
@@ -172,7 +163,6 @@ func noticeRow(c *ui.Context, it items.Item) {
 // 内容宽度的九成多；桌面的窗口宽窄差得多，按比例算：窗口宽时气泡跟着宽，窄时也不伸出去。比手机略窄，宽窗口上一行不至于太长。
 const bubbleWidthPercent = 80
 
-// answerImages 画回答正文下面的图：每组一行（放不下折行），组和组之间、和正文之间隔开；点了看大图，左右翻的是这段回答里的全部图。
 func (ch *Chat) answerImages(c *ui.Context, imgs *items.AnswerImages) {
 	if imgs == nil || len(imgs.Groups) == 0 {
 		return

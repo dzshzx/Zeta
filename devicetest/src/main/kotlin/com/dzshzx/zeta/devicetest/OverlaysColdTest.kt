@@ -33,7 +33,6 @@ class OverlaysColdTest {
 
     @Test
     fun overlaysShowWithoutAnyActivity() {
-        // 设置改完测试版是停着的（ZetaPrefs 先后各 force-stop 一次）
         ZetaPrefs.set("scheduledTasks" to TASKS.toString())
         FakeClaude.play(
             turn(
@@ -66,19 +65,16 @@ class OverlaysColdTest {
         assertTrue("没等到：${OVERLAYS - watch.seen}（出现过 ${watch.seen}）\n${explain()}", done)
         assertEquals("期间有 Zeta 的界面窗口（最多 ${watch.activities} 个），不算没开界面", 0, watch.activities)
 
-        // 收起结果卡片、关掉剧本在主屏上开的设置，不给下一个测试留着
         waitUntil("结果卡片拿到输入焦点", 10_000) { Zeta.focusedWindow() == "ZetaResultCard" }
         Device.sh("input keyevent KEYCODE_BACK")
         waitUntil("按返回键后结果卡片收起", 10_000) { !Zeta.hasWindow("ZetaResultCard") }
         Device.sh("am force-stop $SETTINGS_APP")
     }
 
-    /** 每看一次记下出现过的悬浮窗口和 Zeta 的界面窗口最多有几个；边缘流光、胶囊第一次看到时放标记，剧本才往下走。 */
     private class Watch {
         val seen = mutableSetOf<String>()
         var activities = 0
 
-        /** 看一次；结果卡片出来了返回 true。 */
         fun look(): Boolean {
             val now = ZetaWindows.now()
             activities = maxOf(activities, now.activities)
@@ -93,7 +89,6 @@ class OverlaysColdTest {
         }
     }
 
-    /** 没等到时说明停在哪：定时任务这次跑没跑、无障碍服务启用着没有、日志里相关的几行。后台对话跑完几秒托管日志就删掉，所以看运行记录和系统日志。 */
     private fun explain(): String =
         Device.run(
                 """

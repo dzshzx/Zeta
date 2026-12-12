@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
-// toolAttribution 缓存单个工具的会话归属记录与全局账号切换时间线。
 type toolAttribution struct {
 	ctx      *Context
 	tool     string
@@ -16,7 +15,6 @@ type toolAttribution struct {
 	switches []accountRow
 }
 
-// loadToolAttribution 读取并按时间排序工具 tool 的会话登记与账号切换日志。
 func (ctx *Context) loadToolAttribution(tool string) (*toolAttribution, error) {
 	if a, ok := ctx.attrib[tool]; ok {
 		return a, nil
@@ -95,7 +93,6 @@ func (a *toolAttribution) resolve(sessionID, rootSessionID string, ts float64) (
 	return acct, id, isTarget
 }
 
-// resolveWithSource 与 resolve 相同，额外返回 exactSession 表示是否由精确会话登记命中（非全局切换日志或默认回退）。
 func (a *toolAttribution) resolveWithSource(sessionID, rootSessionID string, ts float64) (account, accountID string, target, exactSession bool) {
 	for _, sid := range []string{sessionID, rootSessionID} {
 		if sid == "" {

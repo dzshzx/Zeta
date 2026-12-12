@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// composeDrafts 是带一条坏的、一条重复的、一条空的草稿存盘样例。
 const composeDrafts = `{"version":1,"drafts":[` +
 	`{"key":"s1","text":"还没写完😀","selection":[2,3],"images":[{"id":"6f1c-aa","type":"image/png","bytes":12}],` +
 	`"files":[{"entry":"/home/zeta/.cache/zeta/files/x/a.txt","label":"a.txt"},{"entry":"@/srv/logs/"},{"entry":"相对路径"}],"at":5},` +
@@ -66,7 +65,6 @@ func TestFitKeepsNewestWithinLimits(t *testing.T) {
 	}
 }
 
-// 侧栏的预览：第一行不空的字（空白并成一个），再是图片张数、附件名。
 func TestPreview(t *testing.T) {
 	long := strings.Repeat("字", 70)
 	for _, c := range []struct {

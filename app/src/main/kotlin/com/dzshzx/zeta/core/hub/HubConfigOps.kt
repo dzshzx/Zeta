@@ -244,10 +244,6 @@ internal constructor(
         }
     }
 
-    /**
-     * 已提交的配置写（异步与同步）全部落地后才完成的标记。配置写仍走控制队列，和会话、设备写及对话打开保序；只读调用不再排进控制队列，
-     * 只等这个标记，免得被排在前面的慢控制任务（如对话打开）拖住。
-     */
     private val writesSettled =
         AtomicReference<CompletableFuture<*>>(CompletableFuture.completedFuture(Unit))
 
@@ -270,7 +266,6 @@ internal constructor(
         }
         pendingWrites.add(mine)
         mine.whenComplete { _, _ -> pendingWrites.remove(mine) }
-        // 前面的写都已落地时直接换成这一笔，免得已完成的标记链越接越长
         writesSettled.updateAndGet { prev ->
             if (prev.isDone) mine else CompletableFuture.allOf(prev, mine)
         }
@@ -290,7 +285,6 @@ internal constructor(
         return runtime.runObtainSyncOnControl(fallback, onFinish = { done.complete(Unit) }, block)
     }
 
-    /** 在调用方线程上读：先等已提交的配置写落地（读到的是写之后的值），再取客户端读取。 */
     private fun <T> readAfterWrites(fallback: T, block: (HubTransport) -> T): T {
         if (runtime.closed.get()) return fallback
         if (!runtime.isControlThread()) {

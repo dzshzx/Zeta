@@ -307,7 +307,6 @@ func TestQuestionCardLayout(t *testing.T) {
 		t.Errorf("步骤栏选中胶囊高 %.1f 与未选中胶囊高 %.1f 不等高", step1.Bounds.H, step2.Bounds.H)
 	}
 
-	// 切到多选题，验证「可多选」徽章不会在 Column 中被拉伸成全宽灰条。
 	f.click(t, "测试")
 	hint, ok := f.tt.Find("可多选")
 	if !ok {

@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 测试往返校验用：把 [ChatItem] 写回与 Go 核心同字段名的 JSON（`ChatItemJsonTest`）。 */
 internal fun chatItemJson(item: ChatItem): JsonObject =
     when (item) {
         is UserItem ->

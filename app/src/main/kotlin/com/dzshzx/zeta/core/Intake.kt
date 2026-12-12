@@ -119,7 +119,6 @@ object IntakeParser {
             else -> null
         }
 
-    /** 把收到的文字接在输入框已有的草稿后面（另起一行）。 */
     fun mergeDraft(draft: String, text: String): String =
         if (draft.isBlank()) text else draft.trimEnd() + "\n" + text
 }

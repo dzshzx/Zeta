@@ -16,10 +16,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * [AgentDisplaySlot] 生命周期纯 JVM 单元测试：通过 [AgentDisplay] 与工厂、时钟/睡眠、主线程投递接缝， 覆盖休眠唤醒、闲置/息屏休眠、超上限淘汰、意外失屏与
- * detach/destroy 竞态，无需 Robolectric 与测试专用重载。
- */
 class AgentDisplayWakeTest {
     private var now = 10_000L
     private val slept = ArrayList<Long>()
@@ -118,18 +114,15 @@ class AgentDisplayWakeTest {
         synchronized(lock) { slot.ensure { "没了" } }
         slot.lastUse = now
 
-        // 一轮结束后登记闲置检查
         slot.onTurnEnded()
         assertEquals(1, main.delayed.size)
         assertEquals(10_000L, main.delayed.single().delayMs)
 
-        // 时间未到或期间有新调用：不休眠
         now += 5_000L
         main.runAllDelayed()
         assertEquals(0, display.sleepCalls)
         assertFalse(display.asleep.value)
 
-        // 忙的时候不休眠
         slot.onTurnEnded()
         busy = true
         now += 10_000L
@@ -137,7 +130,6 @@ class AgentDisplayWakeTest {
         joinThreadsNamed("zeta-phone-idle")
         assertEquals(0, display.sleepCalls)
 
-        // 不忙且超过闲置阈值：休眠
         busy = false
         slot.onTurnEnded()
         main.runAllDelayed()
@@ -145,7 +137,6 @@ class AgentDisplayWakeTest {
         assertEquals(1, display.sleepCalls)
         assertTrue(display.asleep.value)
 
-        // 再次 ensure 自动唤醒并记录唤醒提示
         synchronized(lock) {
             assertSame(display, slot.ensure { "没了" })
         }

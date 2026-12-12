@@ -34,7 +34,6 @@ class HubExitsTest {
             exit(2, stderr = "fatal error: concurrent map writes").kind,
         )
         assertEquals(HubExitKind.GoPanic, exit(134, stderr = "panic: boom").kind)
-        // 被 SIGKILL 结束时标准错误里碰巧有 panic 字样也按信号算
         assertEquals(HubExitKind.Signal, exit(137, stderr = "panic: boom").kind)
         assertEquals(HubExitKind.Error, exit(1, stderr = "zeta-hub: read stdin: EOF").kind)
         assertEquals(HubExitKind.Clean, exit(0).kind)
@@ -76,7 +75,6 @@ class HubExitsTest {
             val log = HubExitLog(file)
             repeat(HubExitLog.KEEP + 5) { log.record(exit(137, at = 1_000L + it)) }
             assertEquals(1, log.failed(exit(1, at = 1_100L)))
-            // 另起一份读同一个文件：相当于 Zeta 进程重启
             val reopened = HubExitLog(file)
             val state = reopened.snapshot()
             assertEquals(HubExitLog.KEEP + 6, state.exits)
@@ -86,7 +84,6 @@ class HubExitsTest {
             assertEquals(1_006L, state.recent.first().at)
             assertEquals(HubExitLog.KEEP + 7, reopened.record(exit(2, at = 9_999L)))
             assertEquals(2, reopened.failed(exit(1, at = 10_000L)))
-            // 稳定运行过一次：连续启动失败次数归零，也存进文件
             reopened.stable()
             assertEquals(0, HubExitLog(file).snapshot().failures)
             assertFalse(File(dir, "diag/hub-exits.json.tmp").exists())
@@ -127,7 +124,6 @@ class HubExitsTest {
         assertTrue(text, panic in 0 until killed)
     }
 
-    // 没退出过也说得出观察了多久：开始计数的时刻是头一次启动，导出里有累计启动次数和现在这一个已运行多久
     @Test
     fun startsGiveTheObservationWindowEvenWithoutExits() {
         val log = HubExitLog()
@@ -141,7 +137,6 @@ class HubExitsTest {
         assertTrue(text, text.contains("自 1970-01-01 00:00:01 起（到导出时 1时0分）"))
         assertTrue(text, text.contains("现在：pid 42，已运行 1时0分"))
 
-        // 退出了就不算在运行；再起来一次，开始计数的时刻不变，存取一遍次数还在
         log.record(exit(137, at = 4_000_000L))
         assertNull(log.running())
         assertTrue(HubExits.exportText(log.snapshot(), ZoneOffset.UTC).contains("现在：没在运行"))

@@ -66,23 +66,17 @@ import kotlinx.serialization.json.contentOrNull
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 读完备份文件、比对过当前设置后要给人看的结果。 */
 private sealed interface ImportReview {
     data class Failed(val reason: String) : ImportReview
 
     data class Ready(val backup: BackupFile.Valid, val plan: ImportPlan) : ImportReview
 }
 
-/** 当前正在进行的备份文件操作。 */
 private enum class BackupOp {
     Export,
     Import,
 }
 
-/**
- * “备份与恢复”页的状态：正在读写文件、导入前的核对结果，以及打开系统“保存到”“打开”的两个入口。 页面列表里的两行和 dialogs
- * 里的对话框（[SettingsBackupDialogs]）共用这一份。
- */
 @Stable
 private class SettingsBackupState {
     var activeOp by mutableStateOf<BackupOp?>(null)
@@ -168,10 +162,6 @@ private fun rememberSettingsBackup(): SettingsBackupState {
     return state
 }
 
-/**
- * 设置 › 备份与恢复：把 Zeta 自己的设置存成一个 JSON 文件（系统的“保存到”），或从文件导入（系统的“打开”）。 导入前列出会改哪几项、跳过哪几项，确认后才写。转换和校验在
- * [SettingsBackup]。
- */
 @Composable
 internal fun SettingsBackupScreen(onBack: () -> Unit) {
     val state = rememberSettingsBackup()
@@ -181,9 +171,6 @@ internal fun SettingsBackupScreen(onBack: () -> Unit) {
         dialogs = { SettingsBackupDialogs(state) },
     ) {
         item(key = "backup") {
-            // 备份里是外观、聊天、手机操作、数字助理的模型、置顶、共享文件夹、常用指令、定时任务和通知触发（[SettingsBackup.items]）；
-            // 新对话的默认值是 Claude Code 的配置，不在里面；只属于这台手机的（Linux 环境的位置和用户、调试用的屏幕编号、各种缓存、
-            // 闹钟登记）不导出，见 [SettingsBackup.machineKeys]；定时任务和通知触发只带规则本身，不带运行记录
             PreferenceGroup(footer = Strings.settingsBackupFooter()) {
                 item {
                     BackupActionRow(
@@ -225,7 +212,6 @@ private fun BackupActionRow(
     )
 }
 
-/** 导入前的核对：读不了、没有要改的、确认导入。放在页面的 dialogs 里。 */
 @Composable
 private fun SettingsBackupDialogs(state: SettingsBackupState) {
     val context = LocalContext.current
@@ -235,7 +221,6 @@ private fun SettingsBackupDialogs(state: SettingsBackupState) {
     val prompts = LocalPrompts.current
     val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
-    // 关掉的对话框还要播完退场动画，内容取最后一次的
     val shown = state.review
     val last = rememberRetained(shown)
     val failed = last as? ImportReview.Failed
@@ -276,7 +261,6 @@ private fun SettingsBackupDialogs(state: SettingsBackupState) {
     )
 }
 
-/** 导入前的变更清单半屏面板：有变更时提供取消/导入，无变更时直接由顶部拖拽条或暗幕关闭。 */
 @Composable
 private fun ImportPlanSheet(
     show: Boolean,
@@ -311,7 +295,6 @@ private fun ImportPlanSheet(
     }
 }
 
-/** 确认面板里的清单：会改的（原来 → 备份里的）、跳过的及原因、和当前一样的。 */
 @Composable
 private fun PlanDetails(plan: ImportPlan) {
     val colors = MiuixTheme.colorScheme
@@ -410,7 +393,6 @@ private fun writeBackupFile(
     )
 }
 
-/** 读文件、校验、和当前设置比对。耗时（读文件，查工作目录与中枢状态），别在主线程调用。 */
 private fun readBackup(
     context: Context,
     settings: Settings,
@@ -448,7 +430,6 @@ private fun readBackup(
     )
 }
 
-/** 备份里的默认工作目录在这台手机的 Linux 环境里用不了的原因；能用返回 null。 */
 internal fun cwdProblem(
     settings: Settings,
     deviceSettings: DeviceSettingsStore,
@@ -468,24 +449,15 @@ internal fun cwdProblem(
     }
 }
 
-/** 导入写入的结果，见 [writeBackup]。 */
 internal enum class BackupWrite {
     Done,
-
-    /** 要写进中枢的项对应的中枢桥还没挂上：什么都没写。 */
     HubNotReady,
-
-    /** 中枢那段有一步没写成：本机部分没动，中枢里可能已写了一部分，再导入一次会整段重写。 */
     HubFailed,
-
-    /** 中枢那段写成了，本机部分（`zeta.xml`、定时任务、通知触发）没写成。 */
     LocalFailed,
 }
 
-/** [writeBackup] 的结果：[status] 是写到了哪一步；[hubWritten] 是中枢里已经写成的项（键和导入的值），中途失败时也只含写成的那几步。 */
 internal class BackupResult(val status: BackupWrite, val hubWritten: Map<String, Any?>)
 
-/** 写回中枢与 Android 本机设置，把中枢里写成的项同步进内存，全部写成时按需重建空白新对话。返回写入结果；在主线程上调用。 */
 internal suspend fun applyBackup(
     context: Context,
     settings: Settings,
@@ -497,7 +469,6 @@ internal suspend fun applyBackup(
 ): BackupWrite {
     val result =
         withContext(Dispatchers.IO) { writeBackup(context, settings, prompts, bridge, writes) }
-    // 中枢的同步写不回推内存：写成几项就同步几项，中途失败时设置页也和中枢一致
     deviceSettings.applyImported(HubImportedSettings.fromWrites(result.hubWritten))
     if (result.status != BackupWrite.Done) return result.status
     conversations.renewBlank()
@@ -513,7 +484,6 @@ internal suspend fun applyBackup(
     return result.status
 }
 
-/** 导入结束时的提示文字。 */
 private fun importMessage(result: BackupWrite, count: Int): String =
     when (result) {
         BackupWrite.Done -> Strings.settingsBackupImported(count)
@@ -522,10 +492,6 @@ private fun importMessage(result: BackupWrite, count: Int): String =
         BackupWrite.LocalFailed -> Strings.settingsBackupLocalFailed()
     }
 
-/**
- * 写入导入的值：先经中枢 RPC 写归属共用中枢的部分（[restoreHubBackup]），全部写成后再写 Android 本机部分（[restoreBackup]）。
- * 中枢那段可以重写，本机部分整份替换定时任务与通知触发、不便撤回，所以放在后面。耗时，别在主线程调用。
- */
 internal fun writeBackup(
     context: Context,
     settings: Settings,
@@ -544,14 +510,9 @@ internal fun writeBackup(
     return BackupResult(status, written)
 }
 
-/** [writes] 里有要写进中枢的项、而统一中枢桥还没挂上。 */
 private fun missingHubBridge(bridge: HubBridge?, writes: Map<String, Any?>): Boolean =
     bridge == null && writes.keys.any { it in HUB_STEP_KEYS }
 
-/**
- * 把导入要写的值中归属 Android 的部分写回 `zeta.xml`，成功返回 true。可以在后台线程调用。 存成清单的几项（定时任务、通知触发）经各自的 store
- * 写；归属共用中枢的键不写进 `zeta.xml`，另由 [restoreHubBackup] 走中枢 RPC 写入。
- */
 internal fun restoreBackup(
     context: Context,
     settings: Settings,
@@ -564,16 +525,13 @@ internal fun restoreBackup(
     return true
 }
 
-/** 导入写中枢的一步：[keys] 是这一步经一次 RPC 写的项，[write] 拿到 `writes` 里属于这几项的部分，写成返回 true。 */
 private class HubStep(
     val keys: Set<String>,
     val write: (SavedPromptStore, HubBridge?, Map<String, Any?>) -> Boolean,
 )
 
-/** 经中枢写进本机 Claude Code 配置的几项。 */
 private val HUB_CLAUDE_KEYS = setOf("autoCompact", "autoCompactPercent", "autoTitle")
 
-/** 写中枢的各步，按先后排。 */
 private val HUB_STEPS =
     listOf(
         HubStep(
@@ -592,7 +550,6 @@ private val HUB_STEPS =
         HubStep(setOf("cwd")) { _, bridge, writes -> restoreHubCwd(bridge, writes) },
     )
 
-/** 写中枢的各步管到的项：[SettingsBackup.HUB_KEYS] 加上默认工作目录。 */
 internal val HUB_STEP_KEYS: Set<String> = HUB_STEPS.flatMapTo(HashSet()) { it.keys }
 
 /**
@@ -614,7 +571,6 @@ internal fun restoreHubBackup(
     return true
 }
 
-/** [writes] 里归中枢偏好的几项。 */
 private fun hubPrefsPatch(writes: Map<String, Any?>) =
     HubPrefsPatch(
         darkSet = "dark" in writes,

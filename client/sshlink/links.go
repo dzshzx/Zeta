@@ -46,8 +46,7 @@ const (
 	keepalivePause    = 15 * time.Second // 有通道开着时隔这么久发一次保活包
 	keepaliveWait     = 30 * time.Second // 发了保活包以后对方这么久没有任何动静就当连接断了（加上间隔约 45 秒发现，同 Kotlin 版）
 	maxSignersPerDial = 4                // 单次 SSH 握手最多试几把私钥：低于 OpenSSH 默认的 MaxAuthTries=6，超上限时分批重拨
-	// ProbeTimeout 是一次性探测（Probe 类）没给时限时用的时限。
-	ProbeTimeout = 45 * time.Second
+	ProbeTimeout      = 45 * time.Second
 )
 
 // HostKeyChangedError：对方的主机公钥和记下的不一样。Seen 是对方现在的（base64）。
@@ -63,20 +62,18 @@ func (e *HostKeyChangedError) Error() string {
 type Links struct {
 	auth           Resolver
 	idle           time.Duration
-	keepalivePause time.Duration                         // 保活的间隔，测试里缩短
-	keepaliveWait  time.Duration                         // 等对方动静的时间，测试里缩短
-	afterIdle      func(time.Duration, func()) idleTimer // 定闲置断开的时限，测试里换成手动到点的
+	keepalivePause time.Duration
+	keepaliveWait  time.Duration
+	afterIdle      func(time.Duration, func()) idleTimer
 	dial           DialFunc
 	onKeyMatched   func(hostID, keyID string)
 
 	mu    sync.Mutex
-	links map[string]*link // 设备编号 → 它的连接
+	links map[string]*link
 }
 
-// idleTimer 是 time.AfterFunc 给的那种定时器。
 type idleTimer interface{ Stop() bool }
 
-// afterIdle 过 d 以后调 f。
 func afterIdle(d time.Duration, f func()) idleTimer { return time.AfterFunc(d, f) }
 
 // DialFunc 连上 addr（主机:端口）的 TCP。
@@ -163,7 +160,6 @@ type HostKeyInfo struct {
 // errHostKeyCaptured 在 FetchHostKey 的 HostKeyCallback 中提前中止握手，确保不进入 userauth 阶段。
 var errHostKeyCaptured = errors.New("host key captured")
 
-// resolveTarget 只解析地址 target 的连接目标，不触碰任何私钥。
 func (l *Links) resolveTarget(target string) (Target, error) {
 	if tr, ok := l.auth.(TargetResolver); ok {
 		return tr.ResolveTarget(target)
@@ -256,7 +252,6 @@ func (l *Links) probeWithKey(ctx context.Context, target, key, expected, command
 	return seen, matched, r, err
 }
 
-// runOnce 在 client 上开一个通道，限时 timeout 跑完 command 并收下结果（Probe 类一次性探测用）。
 func runOnce(client *ssh.Client, command string, timeout time.Duration) (Result, error) {
 	return runOnceContext(context.Background(), client, command, timeout)
 }
@@ -367,7 +362,6 @@ func (l *Links) DropKey(key string) {
 	}
 }
 
-// link 是设备 h 的连接；地址、私钥或指纹变了就换一条新的。
 func (l *Links) link(h Host, hostKey []byte) *link {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -418,13 +412,13 @@ type link struct {
 
 	mu               sync.Mutex
 	conn             *ssh.Client
-	matchedKey       string        // 自动模式下上次拨号通过的那把密钥
+	matchedKey       string
 	promotedFromAuto bool          // 最初以自动模式建起、匹配到密钥后沿用给写回 Host.Key 的调用
 	gone             chan struct{} // conn 断了以后关掉
 	wake             chan struct{} // active 从 0 变为大于 0 时唤醒保活协程
-	active           int           // 开着或正在打开的通道
-	idle             idleTimer     // 最后一个通道关掉后断开的定时器
-	dropGen          uint64        // DropIdle 代次，消除在途拨号取消与 DropIdle 的竞态
+	active           int
+	idle             idleTimer
+	dropGen          uint64 // DropIdle 代次，消除在途拨号取消与 DropIdle 的竞态
 }
 
 func (lk *link) currentDropGen() uint64 {
@@ -448,7 +442,6 @@ func (lk *link) dropIdle() bool {
 	return true
 }
 
-// dropIfIdle 在无活跃通道时立即关闭指定连接 c（用于 ctx 取消后的自清）。
 func (lk *link) dropIfIdle(c *ssh.Client) {
 	lk.mu.Lock()
 	if lk.conn != c || lk.active > 0 {
@@ -460,7 +453,6 @@ func (lk *link) dropIfIdle(c *ssh.Client) {
 	_ = c.Close()
 }
 
-// client 是连着的连接，没有就连上。reused 是不是早就连着的（那样它可能刚好断了还没发现）。
 func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
@@ -507,7 +499,7 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 	Go("sshlink.link.wait", func() {
 		defer close(stop)
 		defer lk.forget(c)
-		_ = c.Wait() // 连接断了、被关掉
+		_ = c.Wait()
 	})
 	Go("sshlink.link.keepalive", func() { lk.keepalive(c, line, stop, wake) })
 	lk.idleIfUnused(c)
@@ -535,7 +527,6 @@ func (lk *link) acquire(c *ssh.Client) bool {
 	return true
 }
 
-// open 在连接 c 上开一个通道跑 command。
 func (lk *link) open(ctx context.Context, c *ssh.Client, command string) (*Process, error) {
 	if !lk.acquire(c) {
 		return nil, errGone
@@ -557,7 +548,6 @@ func (lk *link) open(ctx context.Context, c *ssh.Client, command string) (*Proce
 	return p, nil
 }
 
-// release：一个通道关了（或开通道中途失败）；最后一个关掉后过 Idle 断开连接。
 func (lk *link) release(c *ssh.Client) {
 	lk.mu.Lock()
 	defer lk.mu.Unlock()
@@ -570,7 +560,6 @@ func (lk *link) release(c *ssh.Client) {
 	lk.armIdleLocked(c)
 }
 
-// idleIfUnused：c 上没有通道开着时，过 Idle 断开它。
 func (lk *link) idleIfUnused(c *ssh.Client) {
 	lk.mu.Lock()
 	defer lk.mu.Unlock()
@@ -656,7 +645,6 @@ func (lk *link) isActive(c *ssh.Client) bool {
 	return busy
 }
 
-// waitActive 在没有活跃通道时挂起等待唤醒信号，返回是否应继续保活（false 表示连接已断开）。
 func (lk *link) waitActive(c *ssh.Client, stop, wake <-chan struct{}) bool {
 	for {
 		select {
@@ -675,7 +663,6 @@ func (lk *link) waitActive(c *ssh.Client, stop, wake <-chan struct{}) bool {
 	}
 }
 
-// waitKeepalivePause 按最近一次收到对端数据的时刻顺延等待保活间隔；返回是否已满间隔并可发包探测、以及连接是否仍未断开。
 func (lk *link) waitKeepalivePause(c *ssh.Client, line *heardConn, pause time.Duration, timer *time.Timer, stop <-chan struct{}) (ready, alive bool) {
 	prevHeard := line.heard()
 	for lk.isActive(c) {
@@ -698,7 +685,6 @@ func (lk *link) waitKeepalivePause(c *ssh.Client, line *heardConn, pause time.Du
 	return false, true
 }
 
-// probeKeepalive 发送一次保活包并在 wait 内等回音或任何对端数据；超时无动静或发送失败时断开连接并返回 false。
 func (lk *link) probeKeepalive(c *ssh.Client, line *heardConn, wait time.Duration, timer *time.Timer, stop <-chan struct{}) bool {
 	sent := monoNow()
 	lastActivity := sent
@@ -738,7 +724,6 @@ func (lk *link) probeKeepalive(c *ssh.Client, line *heardConn, wait time.Duratio
 	}
 }
 
-// forget：连接 c 已经断了，下一个命令重新连。
 func (lk *link) forget(c *ssh.Client) {
 	lk.mu.Lock()
 	defer lk.mu.Unlock()
@@ -757,13 +742,11 @@ func (lk *link) forgetLocked(c *ssh.Client) {
 	}
 }
 
-// drop 断开连接 c。
 func (lk *link) drop(c *ssh.Client) {
 	lk.forget(c)
 	_ = c.Close()
 }
 
-// close 断开现在的连接（有的话）。
 func (lk *link) close() {
 	lk.mu.Lock()
 	c := lk.conn
@@ -811,7 +794,6 @@ func dial(ctx context.Context, auth Resolver, tcp DialFunc, target, key string, 
 // errAuthRejected：对方不认这几把私钥（或没给私钥），由调用方换成给人看的说法。
 var errAuthRejected = errors.New("auth rejected")
 
-// dialPlan 是一次拨号的输入：hostKey 核对对方的主机公钥，它返回的错误原样作为拨号结果。
 type dialPlan struct {
 	target  Target
 	signers []ssh.Signer
@@ -822,9 +804,9 @@ type dialPlan struct {
 type authOutcome int
 
 const (
-	authFatal     authOutcome = iota // 非认证错误（主机密钥变化、网络不通、已取消等），立即停止
-	authExhausted                    // 这一批全部试完且被拒绝，前进到下一批
-	authCutShort                     // 服务端因认证次数上限提前断开，缩小批次重试本段
+	authFatal authOutcome = iota
+	authExhausted
+	authCutShort // 服务端因认证次数上限提前断开，缩小批次重试本段
 )
 
 // dialSigners 用 p.signers 认证连上 p.target：私钥数超过单次上限时分批拨号，服务端因 MaxAuthTries 提前断开时缩小批次重试，
@@ -1050,7 +1032,6 @@ func (p *Process) Capture(stdin []byte, timeout time.Duration) Result {
 	}
 }
 
-// errGone：要开通道的那条连接已经断了。
 var errGone = &Error{Code: CodeDisconnected}
 
 // session 在连接 c 上开一个会话通道。c 恰好在断时，x/crypto 可能在它丢掉所有通道之后才登记这个新通道，等确认就会一直等下去；

@@ -26,7 +26,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 验证 [MiuixPage] 的紧凑居中顶栏与列表顶部插项时的滚动锚定行为。 */
 class MiuixPageCollapseTest : ComposeUiTest() {
     @Test
     fun rendersSingleCenteredCompactTitle() {
@@ -76,13 +75,11 @@ class MiuixPageCollapseTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
 
-        // 停在顶部时在最上方插入新项：自动滚回顶部把新项露出来
         showBanner = true
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
         compose.onNodeWithText("顶部横幅").assertIsDisplayed()
 
-        // 用户已滚到下面时再在顶部插项：不强制拉回顶部
         compose.runOnIdle { runBlocking { state.scrollToItem(12) } }
         compose.waitForIdle()
         showSecondBanner = true

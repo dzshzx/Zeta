@@ -1,8 +1,5 @@
 package accounts
 
-// 中转：列出、换过去、添加修改删除、拉模型列表，在用中转时额度不取。serve 是 service_test.go 里的假 serve，这里补上
-// accounts.relay_* 的应答（照 docs/core.md「账号与额度」）。密钥都是 sk-test- 开头的假值。
-
 import (
 	"encoding/json"
 	"slices"
@@ -13,10 +10,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
-// testKey 是假密钥：出错文案、Problem 里都不该出现它。
 const testKey = "sk-test-relay-0000000000000001"
 
-// relayCall 回 accounts.relay_save、relay_remove、relay_models（f.mu 已经拿着）。
 func (f *fakeServe) relayCall(method, name string, p map[string]any) (json.RawMessage, error) {
 	switch method {
 	case "accounts.relay_save":
@@ -63,7 +58,6 @@ func (f *fakeServe) lastParams() map[string]any {
 	return f.params[len(f.params)-1]
 }
 
-// relayFixture 是有两个中转的一套；在用的是账号 claude。
 func relayFixture() *fixture {
 	f := newFixture()
 	f.serve.relays = []coreapi.Relay{
@@ -82,20 +76,17 @@ func TestRelaysListed(t *testing.T) {
 	if len(st.Relays) != 2 || st.Current != nil || st.CurrentRelay() == nil || st.CurrentRelay().Name != "cpa" {
 		t.Fatalf("%+v", st)
 	}
-	// 读到在用中转：额度跟着知道，不显示订阅额度
 	if f.quota.Subscribed() || f.quota.Shown() || f.quota.Relay() != "cpa" {
 		t.Fatalf("额度：%q", f.quota.Relay())
 	}
 }
 
-// resetCalls 清掉假 serve 记下的请求。
 func (f *fakeServe) resetCalls() {
 	f.mu.Lock()
 	f.calls = nil
 	f.mu.Unlock()
 }
 
-// 换到中转同换号：收掉闲着的对话进程；换好后额度清掉，不再问 Claude Code（不发 conv.quota、quota.usage）。换回账号后照常。
 func TestSwitchToRelay(t *testing.T) {
 	f := relayFixture()
 	f.serve.quota = snapshotJSON(40)
@@ -125,7 +116,6 @@ func TestSwitchToRelay(t *testing.T) {
 		t.Fatal("在用中转时不该显示额度")
 	}
 
-	// 换回账号：额度重取
 	f.svc.Switch(coreapi.Account{Name: "claude-b", Email: "b@example.com"})
 	f.loop.until(t, "换回", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
 	f.loop.until(t, "重取额度", func() bool { _, ok := f.quota.Snapshot(); return ok && !f.quota.Refreshing() })
@@ -150,7 +140,6 @@ func TestSwitchToRelayRefused(t *testing.T) {
 	}
 }
 
-// 没读过账号时，额度先读 quota.get：核心说在用中转就不问 Claude Code；终端里换回账号后，下一次读到就恢复。
 func TestQuotaFollowsCore(t *testing.T) {
 	f := relayFixture()
 	f.serve.current, f.serve.relay = "", "cpa"
@@ -172,14 +161,13 @@ func TestQuotaFollowsCore(t *testing.T) {
 	if _, ok := f.quota.Snapshot(); !ok || !f.quota.Subscribed() {
 		t.Fatal("换回账号后该有额度")
 	}
-	f.quota.Refresh(true) // 知道是订阅了：照常问 Claude Code
+	f.quota.Refresh(true)
 	f.loop.until(t, "问完", func() bool { return !f.quota.Refreshing() })
 	if f.src.asked.Load() != 1 {
 		t.Fatalf("问了 %d 次", f.src.asked.Load())
 	}
 }
 
-// 还不知道在用的是不是中转时不显示额度（在用中转的设备不先闪一下）；读失败时显示，让原因看得见；读到订阅账号后显示。
 func TestQuotaShownOnlyWhenKnown(t *testing.T) {
 	f := relayFixture()
 	if f.quota.Shown() || f.quota.Subscribed() {
@@ -203,7 +191,6 @@ func TestQuotaShownOnlyWhenKnown(t *testing.T) {
 	}
 }
 
-// 读过以后终端里换成了中转：conv.quota 被核心拒绝（errNoSubscription），重读 quota.get 拿到中转名，不算出错。
 func TestQuotaRefusedByCore(t *testing.T) {
 	f := relayFixture()
 	f.quota.Refresh(false)
@@ -212,7 +199,7 @@ func TestQuotaRefusedByCore(t *testing.T) {
 	f.serve.current, f.serve.relay = "", "cpa"
 	f.serve.calls = nil
 	f.serve.mu.Unlock()
-	f.quota.now = func() time.Time { return time.Now().Add(time.Minute) } // 过了两次之间的间隔
+	f.quota.now = func() time.Time { return time.Now().Add(time.Minute) }
 	f.quota.Refresh(true)
 	f.loop.until(t, "读完", func() bool { return !f.quota.Refreshing() })
 	if f.quota.Subscribed() || f.quota.Relay() != "cpa" || f.quota.err != nil || f.serve.called("quota.usage") {
@@ -245,7 +232,6 @@ func TestDraftRules(t *testing.T) {
 	}
 }
 
-// 添加：交的参数照草稿（去掉首尾空白），做成后重读账号、调 saved；编辑：名字不变、密钥空着是不改。
 func TestSaveRelay(t *testing.T) {
 	f := relayFixture()
 	d := NewRelayDraftFor("")
@@ -276,7 +262,6 @@ func TestSaveRelay(t *testing.T) {
 	}
 }
 
-// 没保存成：说原因（核心按语言写好的），不带密钥。
 func TestSaveRelayProblemHasNoKey(t *testing.T) {
 	f := relayFixture()
 	d := NewRelayDraftFor("")
@@ -309,7 +294,6 @@ func TestRemoveRelay(t *testing.T) {
 	}
 }
 
-// 拉模型列表：带草稿里的地址和密钥，结果记在草稿里；出错说原因。
 func TestFetchRelayModels(t *testing.T) {
 	f := relayFixture()
 	f.serve.models = []coreapi.RelayModel{{ID: "claude-sonnet-4-5", DisplayName: "Claude Sonnet 4.5"}, {ID: "gpt-5"}}
@@ -353,7 +337,6 @@ func TestFilterModels(t *testing.T) {
 	}
 }
 
-// sameParams 比较请求参数（JSON 解出来的 map）。鉴权方式桌面版不选：got 里的 auth 要么没有、要么是空的，不算进比较。
 func sameParams(got, want map[string]any) bool {
 	a, _ := json.Marshal(got)
 	b, _ := json.Marshal(want)

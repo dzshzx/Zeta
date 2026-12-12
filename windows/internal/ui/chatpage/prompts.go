@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// promptKind 是当前确认卡片的类型：四类卡片互斥，各自只持有本类需要的表单字段。
 type promptKind int
 
 const (
@@ -46,12 +45,10 @@ type promptForm struct {
 	peerHold  *peerHoldPromptState
 }
 
-// peerHoldPromptState 是跨对话入站消息扣留确认卡的填写状态。
 type peerHoldPromptState struct {
 	always bool
 }
 
-// toolPromptState 是工具确认卡的填写状态。
 type toolPromptState struct {
 	feedback string
 	// remember：勾了「以后不再询问」，允许时按 Claude Code 给的建议记下来。
@@ -74,7 +71,6 @@ func (s *toolPromptState) allowReply(hasSuggestions bool) prompt.Reply {
 	return prompt.Reply{Kind: kind}
 }
 
-// planPromptState 是计划审批卡的填写状态。
 type planPromptState struct {
 	feedback string
 	// mode 是批准计划以后的权限模式。
@@ -108,7 +104,6 @@ func promptKindOf(pr prompt.Prompt) promptKind {
 	}
 }
 
-// sync 让表单状态与当前请求 pr 对齐：换了请求或类型时重置并只初始化对应一类卡片的子状态。
 func (f *promptForm) sync(pr prompt.Prompt) {
 	kind := promptKindOf(pr)
 	if f.kind == kind && f.id == pr.RequestID && (kind != promptKindQuestion || (f.question != nil && len(f.question.answers) == len(pr.Questions))) {
@@ -189,7 +184,6 @@ func (p *chatPane) restoreAnswers(old promptForm) {
 	}
 }
 
-// promptCard 展示第一个待回应请求。异步问题保留输入栏，其他请求暂时替换输入栏。
 func (a *Page) promptCard(c *ui.Context, p *chatPane) {
 	if len(p.state.Prompts) == 0 {
 		return
@@ -212,7 +206,6 @@ func (a *Page) promptCard(c *ui.Context, p *chatPane) {
 	}
 }
 
-// answer 交回对请求 pr 的回应；没成时原因显示出来，卡留着可以再点。
 func (a *Page) answer(p *chatPane, pr prompt.Prompt, reply prompt.Reply) {
 	f := p.formFor(pr)
 	f.sending = true
@@ -249,8 +242,6 @@ func (a *Page) failedAnswer(key questionDraftKey, sent promptForm, err error) {
 	a.keepQuestions(key, sent)
 }
 
-// detailBlock 是对话框里一段等宽的原文（命令、参数、预览，同手机版 MonoBlock）：淡灰底、12 的平滑圆角，
-// 太长时在框里滚动；wrapLines 跟随全局折行设置，关闭时改为横竖双向滚动。
 func detailBlock(c *ui.Context, text string, wrapLines bool) {
 	if strings.TrimSpace(text) == "" {
 		return

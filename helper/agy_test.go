@@ -241,7 +241,6 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	// 首次 config.models.read 触发探测并写入磁盘缓存。
 	res, err := configrpc.Handle(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`))
 	if err != nil {
 		t.Fatalf("config.models.read: %v", err)
@@ -254,7 +253,6 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 		t.Fatalf("probed = %d, want 1", probed)
 	}
 
-	// 第二次走缓存，不再探测。
 	if _, err := configrpc.Handle(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +277,6 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 		t.Fatalf("settings.json 未写入原生展示名：%s err=%v", settingsRaw, err)
 	}
 
-	// 切换中转会清掉目录缓存并拒绝 setEffort。
 	mustAccounts(t, e, "accounts.relay_save", `{"harness":"agy","name":"gw","baseUrl":"https://relay.example.com","key":"fake-key-1234","model":"gemini-4-pro","create":true}`)
 	mustAccounts(t, e, "accounts.switch", `{"harness":"agy","name":"gw"}`)
 	if _, ok := agystore.LoadModelCatalog(home, 0); ok {

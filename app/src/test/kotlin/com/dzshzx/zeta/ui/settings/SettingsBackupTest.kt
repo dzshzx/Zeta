@@ -30,7 +30,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsBackupTest {
-    /** 跑过几次的定时任务：id、接着的会话、运行记录、跳过次数都是这台手机上的。 */
     private val task =
         ScheduledTask(
             id = "t1",
@@ -52,7 +51,6 @@ class SettingsBackupTest {
             lastSkip = 1_795_000_200_000,
         )
 
-    /** 触发过的通知规则：冷却、今天的次数、运行记录都是这台手机上的。 */
     private val rule =
         NotifyRule(
             id = "r1",
@@ -69,7 +67,6 @@ class SettingsBackupTest {
             firedCount = 3,
         )
 
-    /** 一台用着的手机上 zeta.xml 的样子（值都是假的）。 */
     private val phone: Map<String, Any?> =
         mapOf(
             "rootfs" to "/data/local/zeta/debian/rootfs",
@@ -79,14 +76,10 @@ class SettingsBackupTest {
             "home" to "/home/someone",
             "cwd" to "/workspace/claude",
             "assistantModel" to "opus",
-            // 以前的 Zeta 存的新对话默认值，现在用 Claude Code 自己的设置：还留在存储里也不导出
             "model" to "opus",
             "permissionMode" to "acceptEdits",
-            // 以前的 Zeta 记的各模型上下文窗口，现在用核心推来的：留在存储里也不导出
             "contextWindows" to setOf("opus=200000"),
-            // 这个版本没有的强调色设置：留在存储里也不导出
             "accent" to "teal",
-            // 以前的 Zeta 存的各设备斜杠命令，现在由核心按工作目录记着：留在存储里也不导出
             "commands" to "{\"local\":[{\"name\":\"compact\"}]}",
             "mutedApps" to setOf("com.example.music=allow"),
             "phoneDisplay" to 7,
@@ -105,7 +98,6 @@ class SettingsBackupTest {
             "scheduledTasks" to Schedules.encode(listOf(task)),
             "notifyRules" to NotifyRules.encode(listOf(rule)),
             "scheduleArmed" to setOf("t1"),
-            // 万一以后有人往这里存了凭据，也不能被导出去
             "apiToken" to "fake-token-1",
         )
 
@@ -144,13 +136,11 @@ class SettingsBackupTest {
         assertFalse("accent" in keys)
         assertFalse("apiToken" in keys)
         assertFalse(export(phone).contains("fake-token-1"))
-        // 常用指令导出时不带这台手机上的 id
         val prompts = root["settings"]!!.jsonObject["savedPrompts"]!!.toString()
         assertEquals(
             """[{"name":"","text":"检查 Git 状态"},{"name":"简报","text":"汇总今天的日程\n三行说完"}]""",
             prompts,
         )
-        // 定时任务、通知触发只带用户定的那些，不带 id、接着的会话、运行记录、跳过次数、冷却和今天的次数
         val task = root["settings"]!!.jsonObject["scheduledTasks"]!!.jsonArray.single().jsonObject
         assertEquals(
             setOf("name", "prompt", "rule", "enabled", "model", "permissionMode", "newSession"),
@@ -206,7 +196,6 @@ class SettingsBackupTest {
     @Test
     fun importIntoFreshInstallWritesTypedValues() {
         val backup = valid(export(phone))
-        // 刚装好、什么都没设过的 Zeta；环境已检测出来，工作目录是默认的 /workspace
         val fresh = mapOf("user" to "someone", "cwd" to "/workspace")
         val plan = SettingsBackup.plan(backup, fresh)
         val changed = plan.changes.associateBy { it.key }
@@ -220,7 +209,6 @@ class SettingsBackupTest {
         assertEquals(false, writes["keepScreenOn"])
         assertEquals(false, writes["autoCompact"])
         assertEquals(70, writes["autoCompactPercent"])
-        // 常用指令只带名字和内容，顺序不变，id 在这台手机上重新生成
         val prompts = SavedPrompts.decode(writes["savedPrompts"] as String)
         assertEquals(
             listOf("" to "检查 Git 状态", "简报" to "汇总今天的日程\n三行说完"),
@@ -237,13 +225,10 @@ class SettingsBackupTest {
             "[{\"name\":\"Download\",\"source\":\"/storage/emulated/0/Download\"}]",
             writes["sharedFolders"],
         )
-        // 和默认值一样的不写
         assertFalse("phoneTools" in writes)
-        // 写回的只有白名单里的键
         assertTrue(writes.keys.all { key -> SettingsBackup.items.any { it.key == key } })
     }
 
-    /** 定时任务和通知触发：确认清单列出名字；写回的是新的 id，运行记录从头算；运行留下的状态不同不算改动。 */
     @Test
     fun scheduledTasksAndNotifyRulesTravelWithoutRunState() {
         val backup = valid(export(phone))
@@ -270,7 +255,6 @@ class SettingsBackupTest {
         assertNull(fresh.firedDay)
         assertEquals(0, fresh.firedCount)
 
-        // 这台手机上同样的任务和规则，只是又跑过几次：不算改动
         val ranAgain =
             phone +
                 mapOf(
@@ -386,7 +370,6 @@ class SettingsBackupTest {
                 },
             ),
         )
-        // 备份里带了运行状态（比如手改过的文件）：不认，不导入
         val stale =
             valid(
                 file(
@@ -458,19 +441,15 @@ class SettingsBackupTest {
                     buildJsonObject {
                         put("phoneTools", "yes")
                         put("autoLoadRemoteImages", true)
-                        // 去掉了的设置项（旧版的纯黑背景开关）：跳过，不报错
                         put("pureBlack", true)
-                        // 去掉了的强调色设置，带的是当时有效的值：同样跳过
                         put("accent", "teal")
                         put("interfaceScale", 5.0)
                         put("assistantModel", "opus; rm -rf /")
                         put("assistantEffort", "xhigh")
-                        // 以前的 Zeta 导出的新对话默认值：同样是去掉了的
                         put("permissionMode", "acceptEdits")
                         put("cwd", "relative/dir")
                         put("keepScreenOn", JsonNull)
                         put("pinnedSessions", buildJsonArray { add(JsonPrimitive("../../etc")) })
-                        // 旧版备份里带有的排序偏好项已移除，导入时按不认识的项跳过
                         put("sessionSort", "rank")
                         put(
                             "sharedFolders",
@@ -538,7 +517,6 @@ class SettingsBackupTest {
         }
         assertTrue(skipped.getValue("sharedFolders").reason.contains("不能共享"))
         assertEquals("第 1 条：内容不能为空", skipped.getValue("savedPrompts").reason)
-        // 跳过的项原样带进确认清单
         val plan = SettingsBackup.plan(backup, emptyMap<String, Any?>())
         assertEquals(backup.skipped, plan.skipped)
         assertEquals(
@@ -617,7 +595,6 @@ class SettingsBackupTest {
 
     @Test
     fun accessibilityGuardSwitchIsBackedUpUnderItsOwnKey() {
-        // 守护读写的就是这个键；改名时两边要一起改
         assertTrue(SettingsBackup.items.any { it.key == AccessibilityGuard.PREF_AUTO_RESTORE })
         val settings =
             Json.parseToJsonElement(export(emptyMap<String, Any?>()))
@@ -673,7 +650,6 @@ class SettingsBackupTest {
         assertEquals("default", restoredRule.permissionMode)
         assertTrue(restoredRule.allowAll)
 
-        // 旧备份里 agy + bypassPermissions 导入后规整成 auto + allowAll=true
         val daily = buildJsonObject {
             put("kind", "daily")
             put("time", "08:00")

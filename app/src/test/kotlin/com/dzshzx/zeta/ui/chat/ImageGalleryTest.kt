@@ -23,7 +23,6 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import org.junit.Test
 
-/** 流式输出时图片组里多了图：翻到的那一页留着，页码跟着变成新的总数。 */
 class ImageGalleryTest : ComposeUiTest() {
     @Test
     fun growingGroupKeepsCurrentPage() {
@@ -84,7 +83,6 @@ class ImageGalleryTest : ComposeUiTest() {
             compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
 
-    /** 等回答里的图取出来（在后台线程上解码）：每轮时钟走一帧，5 秒内等不到就失败。 */
     private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.awaitImages() =
         awaitMain(5_000) {
             mainClock.advanceTimeByFrame()

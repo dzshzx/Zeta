@@ -27,7 +27,6 @@ import (
 
 func init() { pathCheckDelay = 0 } // 测试里输入路径不用等
 
-// picture 是一张 w×h 的渐变图（PNG），缩略图里看得出是张图。
 func picture(w, h int, from, to color.NRGBA) []byte {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
@@ -42,7 +41,6 @@ func picture(w, h int, from, to color.NRGBA) []byte {
 	return buf.Bytes()
 }
 
-// localFiles 在本机的临时目录里放几样东西：两张图、一份文档、一个带文件的文件夹。
 func localFiles(t *testing.T) map[string]string {
 	t.Helper()
 	dir := t.TempDir()
@@ -77,13 +75,11 @@ func (f *chatFixture) pickReturns(paths ...string) *[]string {
 	return &asked
 }
 
-// clickNamed 点读屏名字是 name 的第 n 个控件（从 0 数），不管是什么角色（菜单的触发器不是按钮）。
 func (f *chatFixture) clickNamed(t *testing.T, name string, n int) {
 	t.Helper()
 	uitest.ClickNamed(t, f.tt, name, n)
 }
 
-// attach 点「+」里的一项。
 func (f *chatFixture) attach(t *testing.T, item string) {
 	t.Helper()
 	f.click(t, "添加附件")
@@ -135,7 +131,6 @@ func TestAttachingImagesFilesAndFolders(t *testing.T) {
 	if m.Text != "看看这些" || len(m.Images) != 2 || m.Images[0].MediaType != "image/jpeg" || m.Images[1].MediaType != "image/jpeg" {
 		t.Errorf("文字和图：%+v", m)
 	}
-	// 图片的原文件也传上去，缩小图注明它是哪个文件的
 	want := []string{"/home/box/.cache/zeta/files/00000001/海边.png", "/home/box/.cache/zeta/files/00000002/截图.png",
 		"/home/box/.cache/zeta/files/00000003/需求说明.pdf", "@/home/box/.cache/zeta/files/00000004/资料/"}
 	if strings.Join(m.Files, "|") != strings.Join(want, "|") {
@@ -156,7 +151,6 @@ func TestAttachingImagesFilesAndFolders(t *testing.T) {
 	}
 }
 
-// 输入栏里待发的图片点一下看大图，看的是本机的原文件（保存下来的就是它）；传好了又移除的，设备上那份删掉。
 func TestDraftPictureOpensOriginalAndRemovalDeletesUpload(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -299,7 +293,6 @@ func TestEnteringAPathOnTheDevice(t *testing.T) {
 	f.see(t, "notes", "a.md")
 }
 
-// 连续修改路径输入时，防抖休眠后发现序号已过期应直接跳过远端校验，只对最后一次输入发起一次远端校验。
 func TestPathDialogDebounceSkipsStaleRemoteCheck(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -385,7 +378,6 @@ func TestSavedPrompts(t *testing.T) {
 	}
 	f.see(t, "常用指令", "周报", "把这周的提交整理成周报", "审查这次改动，列出风险")
 
-	// 点一条填进空着的输入框
 	f.click(t, "周报")
 	if f.app.pane.draft != "把这周的提交整理成周报" {
 		t.Errorf("输入框 = %q", f.app.pane.draft)
@@ -401,7 +393,6 @@ func TestSavedPrompts(t *testing.T) {
 	}
 }
 
-// 排队条：图片文件和它的缩小图算一样，不重复计数。
 func TestQueuedPreviewCountsPictureFilesOnce(t *testing.T) {
 	m := coreapi.Message{Text: "看看", Images: []coreapi.Image{{Original: "/f/1/a.png"}, {}}, Files: []string{"/f/1/a.png", "/f/2/b.pdf"}}
 	if got := queuedPreview(m); got != "看看 +3" {

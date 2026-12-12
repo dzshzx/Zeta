@@ -17,10 +17,8 @@ import androidx.compose.ui.unit.dp
 /** 系统原始密度，不随「界面缩放」变；由 ZetaTheme 提供，没提供时按当前 LocalDensity 算。 */
 val LocalPlatformDensity: ProvidableCompositionLocal<Density?> = staticCompositionLocalOf { null }
 
-/** 窗口宽度（按系统密度换算）达到这么宽就按宽屏排版。 */
 private val WideScreenMinWidth = 600.dp
 
-/** 宽屏上页面内容的最大宽度，居中摆放。 */
 private val WideContentMaxWidth = 800.dp
 
 /** 宽度 [widthPx] 像素的窗口按密度 [density] 换算后够不够宽屏。 */

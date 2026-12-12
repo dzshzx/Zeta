@@ -13,9 +13,6 @@ import (
 
 const toolDetailTimeout = 15 * time.Second
 
-// toolDetailParams 是 tool.detail 的参数：
-// 优先按 conv_id + step_id/subagent_id/prompt_id 经核心 conv.tool_detail 懒加载；
-// 无会话标识时允许离线调用方直接传 name + input 本地计算。
 type toolDetailParams struct {
 	ConvID     string          `json:"conv_id"`
 	StepID     string          `json:"step_id"`
@@ -25,7 +22,6 @@ type toolDetailParams struct {
 	Input      json.RawMessage `json:"input"`
 }
 
-// 工具调用展开后的详情（整份参数、Write 的整个文件、命令行、计划正文……）不随推送下发，界面展开或弹窗时经此路由按需取。
 func init() {
 	blocking("tool.detail", func(c *Core, p toolDetailParams) (any, error) {
 		locale := i18n.Locale()

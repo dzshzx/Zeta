@@ -42,7 +42,6 @@ func artifactKindsFixture(t *testing.T) (agyDir, brain string, png []byte, kinds
 	// 文字正好在一个汉字中间超过上限：前面是 ASCII，上限处是三字节的汉字
 	long := strings.Repeat("a", maxArtifactBytes-1) + strings.Repeat("字", 10)
 	mustWrite(t, filepath.Join(brain, "long.txt"), []byte(long))
-	// 开头是文字、认种类的那一段之后才有坏字节：清单和读正文都只看开头，都算文字
 	mustWrite(t, filepath.Join(brain, "mixed.log"), append([]byte(strings.Repeat("a", artifactHeadBytes+10)), 0xff, 'b'))
 	kinds = map[string]ArtifactInfo{}
 	for _, a := range new(ArtifactReader).List(agyDir, imageTestSID) {
@@ -51,8 +50,6 @@ func artifactKindsFixture(t *testing.T) (agyDir, brain string, png []byte, kinds
 	return agyDir, brain, png, kinds
 }
 
-// 产物按内容分种类：图片不读成文字（一张 PNG 读成文字是几十万字的乱码，界面画它会卡死），只给出取图的位置；
-// 清单里带文字产物开头的一小段。
 func TestArtifactKinds(t *testing.T) {
 	agyDir, brain, _, kinds := artifactKindsFixture(t)
 	realBrain, err := filepath.EvalSymlinks(brain)
@@ -74,7 +71,6 @@ func TestArtifactKinds(t *testing.T) {
 	if kinds["plan.md"].Image != nil {
 		t.Error("文字产物不该带图片位置")
 	}
-	// 清单里带文字产物开头的一小段：整行截断、不超过上限；图片和二进制不带
 	if got := kinds["plan.md"].Preview; got != "# 计划\n正文" {
 		t.Errorf("plan.md 的开头一段 = %q", got)
 	}
@@ -90,8 +86,6 @@ func TestArtifactKinds(t *testing.T) {
 	}
 }
 
-// 产物的分组由核心按种类给：带位置的图片、能读成文字的、其余。没带位置的图片归其余（界面取不到图）。
-// 清单经 sessionproto.ArtifactInfo 解出再编回来不丢字段：中枢和桌面版都经它拿清单。
 func TestArtifactGroups(t *testing.T) {
 	_, _, _, kinds := artifactKindsFixture(t)
 	for name, want := range map[string]string{"mockup.png": sessionproto.ArtifactGroupImage, "plan.md": sessionproto.ArtifactGroupDocument, "notes.txt": sessionproto.ArtifactGroupDocument,
@@ -103,7 +97,6 @@ func TestArtifactGroups(t *testing.T) {
 	if got := artifactGroup(ArtifactInfo{Kind: sessionproto.ArtifactImage}); got != sessionproto.ArtifactGroupOther {
 		t.Errorf("没带位置的图片分组 = %q，应为 %q", got, sessionproto.ArtifactGroupOther)
 	}
-	// 每个字段都有值的几份（长文字的开头一段太长，出错时不好看，不放进来）
 	list := []ArtifactInfo{kinds["mockup.png"], kinds["plan.md"], kinds["dump.bin"]}
 	list[1].Summary, list[1].UserFacing, list[1].UpdatedAt = "计划", true, "2026-11-28T07:00:00Z"
 	core, err := json.Marshal(list)
@@ -119,7 +112,6 @@ func TestArtifactGroups(t *testing.T) {
 	}
 }
 
-// 读一份产物的正文：图片和认不出的二进制不带正文；文字截在完整的字上；种类和清单里的一致，开头之后的坏字节换成 U+FFFD。
 func TestReadArtifactByKind(t *testing.T) {
 	agyDir, _, _, kinds := artifactKindsFixture(t)
 	for _, name := range []string{"mockup.png", "dump.bin"} {
@@ -140,8 +132,6 @@ func TestReadArtifactByKind(t *testing.T) {
 	}
 }
 
-// 图片产物按清单给的位置取；位置里的版本可以不带；产物被重写后位置跟着变，界面按位置缓存的旧图才会换掉；
-// 指到别处的位置被拒绝。
 func TestArtifactImageByRef(t *testing.T) {
 	agyDir, brain, png, kinds := artifactKindsFixture(t)
 	img := kinds["mockup.png"].Image
@@ -221,7 +211,6 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 		t.Fatalf("按位置取工具结果里的图：类型 %q，err=%v", mt, err)
 	}
 
-	// 桥按新写入的文件找它属于哪一步，再用工具名和入参认是哪次调用
 	steps := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png", "not-in-record.png"})
 	if len(steps) != 1 || len(steps[0].Images) != 1 || steps[0].Images[0].Name != "step_2_media_0.png" || steps[0].Images[0].Ref != blocks[1].Ref {
 		t.Fatalf("按文件找步骤 = %+v，应只有读图的那一步，位置和读历史时给的相同", steps)
@@ -232,10 +221,9 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 		want              CallMatch
 	}{
 		{"read_file", "call-x", `{"Path":"/w/shot.png"}`, NameAndInput},
-		{"read_file", "call-x", ``, NameOnly}, // 没给入参，只比得了工具名
+		{"read_file", "call-x", ``, NameOnly},
 		{"read_file", "call-z", `{"Path":"/w/a.txt"}`, NoMatch},
 		{"run_command", "call-y", `{"CommandLine":"ls"}`, NoMatch},
-		// 记录里没写调用号时，这次调用的号是按会话、步骤、序号拼出来的
 		{"run_command", "agy-" + imageTestSID + "-1-0", `{"CommandLine":"ls"}`, SameCallID},
 	} {
 		if got := step.Match(c.tool, c.call, json.RawMessage(c.input)); got != c.want {
@@ -245,7 +233,6 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 	if got := FindMediaSteps(agyDir, imageTestSID, []string{"other.png"}); len(got) != 0 {
 		t.Fatalf("没问到的文件不该给出步骤：%+v", got)
 	}
-	// 文件头认不出是图片的不给位置
 	mustWrite(t, filepath.Join(media, "step_2_media_0.png"), []byte("not an image"))
 	if got := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png"}); len(got) != 0 {
 		t.Fatalf("不是图片的文件不该给出位置：%+v", got)
@@ -267,7 +254,7 @@ func TestMediaStepArgsFromFullRecord(t *testing.T) {
 	for _, c := range []struct {
 		name, full string
 		want       CallMatch
-		other      CallMatch // 读别的文件的同名调用
+		other      CallMatch
 	}{
 		{"完整的那份里有", planner(false, fullCall), NameAndInput, NoMatch},
 		{"没有完整的那份", "", NameOnly, NameOnly},

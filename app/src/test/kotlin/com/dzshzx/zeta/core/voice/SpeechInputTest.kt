@@ -14,7 +14,6 @@ class SpeechInputTest {
         segments.close("今天天气不错。")
         segments.partial("出去走走")
         assertEquals("今天天气不错。出去走走", segments.text())
-        // 服务结束时没给最后结果（没听清、超时），用最后一次中间结果
         segments.close(null)
         assertEquals("今天天气不错。出去走走", segments.text())
     }
@@ -52,7 +51,6 @@ class SpeechInputTest {
         val other = "com.example.asr/com.example.asr.Service"
         assertEquals(other, SpeechBackend.choose(listOf(xiaomi, other), configured = other))
         assertEquals(xiaomi, SpeechBackend.choose(listOf(other, xiaomi), configured = null))
-        // 设置里指定的服务没装：不用它
         assertEquals(
             xiaomi,
             SpeechBackend.choose(listOf(other, xiaomi), configured = "gone/gone.Service"),
@@ -63,7 +61,6 @@ class SpeechInputTest {
 
     @Test
     fun neverPicksZetasOwnProxy() {
-        // 数字助理是 Zeta 时系统默认识别是 Zeta 的代理：按住说话和代理转给谁都跳过它，正式版、测试版不互相转
         val dev = "com.dzshzx.zeta.dev/com.dzshzx.zeta.assistant.ZetaRecognitionService"
         val release = "com.dzshzx.zeta/com.dzshzx.zeta.assistant.ZetaRecognitionService"
         val claude =

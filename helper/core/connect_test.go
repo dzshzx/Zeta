@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// fakeCore 是起不来的核心：往标准错误写一句就以退出码 3 退出。
 func fakeCore(t *testing.T) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "zeta-helper")
@@ -22,7 +21,6 @@ func fakeCore(t *testing.T) string {
 	return exe
 }
 
-// 拉起的核心没听上就退出了（退出码不是 0）：Connect 报出来并指向日志，核心的标准错误追加在日志里。
 func TestConnectReportsACoreThatExits(t *testing.T) {
 	p := testPaths(t)
 	if err := p.makeDir(); err != nil {
@@ -40,7 +38,6 @@ func TestConnectReportsACoreThatExits(t *testing.T) {
 	}
 }
 
-// 日志超过 maxLog 时，下次拉起核心前清空，只留这一次的。
 func TestConnectTruncatesAnOversizedLog(t *testing.T) {
 	p := testPaths(t)
 	if err := p.makeDir(); err != nil {
@@ -57,7 +54,6 @@ func TestConnectTruncatesAnOversizedLog(t *testing.T) {
 	}
 }
 
-// 套接字上听着的不是核心（不先发 core_hello）：Connect 报错，并关掉这条连接。
 func TestConnectRejectsAPeerThatDoesNotGreet(t *testing.T) {
 	for name, c := range map[string]struct{ says, err string }{
 		"什么也不说就断开":         {"", "core said nothing"},

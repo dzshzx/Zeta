@@ -4,8 +4,6 @@ import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// 工作流和协同队伍（hub/chat 的 workflow.go、swarmcrew.go）：中枢算好、字已按界面语言出好，两端照着画。
-
 /** 一次运行、一个阶段或一个子代理的状态图标。 */
 @Serializable
 enum class WorkflowMark {

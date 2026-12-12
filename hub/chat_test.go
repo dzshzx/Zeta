@@ -21,13 +21,11 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// chatFixture 是一台假设备上的中枢：对话连接是 hubtest 的假 serve，conv.open 时推来录好的整份（recorded/open）。
 type chatFixture struct {
 	t       *testing.T
 	devices *hubtest.Devices
 	hub     *Hub
 	id      string
-	// shown 是像界面那样把 ReadSince 游标读出的变化依次套上拼出来的条目，turns 是收到的一轮的起止。
 	conv    *chat.Conversation
 	itemSeq uint64
 	turnSeq uint64
@@ -64,7 +62,6 @@ func pushAll(l *hubtest.ChatLink, lines []string) {
 
 func (f *chatFixture) link() *hubtest.ChatLink { return f.devices.Chat(f.id) }
 
-// replay 推一段录好的消息，再像界面那样取走变化。
 func (f *chatFixture) replay(name string) {
 	f.t.Helper()
 	pushAll(f.link(), hubtest.Recorded(name, f.hub.Conv(f.hub.ForegroundID()).Conv.Name()))
@@ -170,12 +167,10 @@ func TestOpeningASessionAndSwitching(t *testing.T) {
 	if len(f.devices.Checked()) != 0 {
 		t.Error("接着旧会话也去查了工作目录")
 	}
-	// 再点同一个不动
 	f.hub.OpenSession(s)
 	if m := f.link().Methods(); m != nil {
 		t.Fatalf("再点同一个发了 %v", m)
 	}
-	// 换一个：先关掉原来的，同一条连接上打开新的
 	f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id})
 	calls = f.link().Took()
 	if len(calls) != 2 || calls[0].Method != "conv.close" || calls[0].Conv() != "w1" || calls[1].Method != "conv.open" || calls[1].Str("session") != "s2" {
@@ -201,7 +196,6 @@ func TestNewChatChecksTheWorkingDirectory(t *testing.T) {
 	if calls := f.link().Took(); len(calls) != 1 || calls[0].JSON() != `{"conv":"w1","cwd":"`+x.Home+`","harness":"claude","options":{"auto_title":true,"image_refs":true,"lean_steps":true}}` {
 		t.Fatalf("新对话的打开：%+v", calls)
 	}
-	// 进不去时照样打开，原因留给输入栏上方，且切换语言后跟着更新
 	x.DefaultCwd = "/srv/gone"
 	if err := f.hub.UpdateHost(x); err != nil {
 		t.Fatal(err)
@@ -219,8 +213,6 @@ func TestNewChatChecksTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-// 列着全部设备时换新对话开在哪台：新对话在那台上打开、工作目录是那台的默认目录，原来的关掉，侧栏照旧列全部；以后的新对话也开在那台，
-// 存进设置。只列一台时换设备，侧栏跟着换成那台。没有的设备不动。
 func TestNewChatOnAnotherDevice(t *testing.T) {
 	f := newChatFixture(t)
 	h, d := f.hub, f.devices
@@ -273,7 +265,6 @@ func TestNewChatOnAnotherDevice(t *testing.T) {
 	}
 }
 
-// 一轮流式回答：录下的增量依次套上，和协议层的整份一样；新对话第一轮以后有了会话号，侧栏点它不会再开一个。
 func TestStreamingTurn(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.NewChat()
@@ -336,7 +327,6 @@ func TestPermissionQueueSteerAndStop(t *testing.T) {
 	}
 }
 
-// 断线：连接的问题给界面看，请求不发；重连后接着这个会话号重新打开，核心推来整份。
 func TestReconnectReopensTheConversation(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.NewChat()
@@ -373,7 +363,6 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	}
 }
 
-// 第一次就没连上：打开失败、说原因，这条连接丢掉，下次打开重新连。
 func TestOpenFailsWhenTheDeviceIsUnreachable(t *testing.T) {
 	d := hubtest.NewDevices()
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -408,7 +397,6 @@ func TestRemovingTheDeviceClosesItsChat(t *testing.T) {
 	}
 }
 
-// RunOnConvThen 交回主线程的那一步只在目标 convID 对话仍存在且未换对象时跑。
 func TestRunOnConvThenSkipsWhenTheChatChanged(t *testing.T) {
 	f := newChatFixture(t)
 	s1ID := f.hub.OpenSession(hostlink.Session{ID: "s1", File: "/f1", Cwd: "/w", Backend: f.id})
@@ -418,7 +406,7 @@ func TestRunOnConvThenSkipsWhenTheChatChanged(t *testing.T) {
 		t.Fatalf("对话没换：跑了 %d 次", ran)
 	}
 	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() {
-		f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id}) // 做的时候换走了
+		f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id})
 		return func() { ran++ }
 	}, nil)
 	if ran != 1 {
@@ -426,8 +414,6 @@ func TestRunOnConvThenSkipsWhenTheChatChanged(t *testing.T) {
 	}
 }
 
-// RunOnConvThen 放弃时（找不到对话、对话没能就绪、做完回来对话已换走）在主线程把原因交给 abandoned，
-// 调用方据此复位「进行中」的状态、放回草稿；正常交回结果时不调。
 func TestRunOnConvThenReportsWhenItGivesUp(t *testing.T) {
 	f := newChatFixture(t)
 	s1ID := f.hub.OpenSession(hostlink.Session{ID: "s1", File: "/f1", Cwd: "/w", Backend: f.id})
@@ -447,14 +433,13 @@ func TestRunOnConvThenReportsWhenItGivesUp(t *testing.T) {
 	}
 
 	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() {
-		f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id}) // 做的时候换走了
+		f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id})
 		return func() { ran++ }
 	}, abandoned)
 	if ran != 1 || len(gaveUp) != 2 || gaveUp[1] == nil {
 		t.Fatalf("对话换走了：ran=%d gaveUp=%v", ran, gaveUp)
 	}
 
-	// 什么也不用交回时，换走了也不算放弃
 	s3ID := f.hub.OpenSession(hostlink.Session{ID: "s3", File: "/f3", Cwd: "/w", Backend: f.id})
 	f.hub.RunOnConvThen(s3ID, func(context.Context, *chat.Conversation) func() {
 		f.hub.OpenSession(hostlink.Session{ID: "s4", File: "/f4", Cwd: "/w", Backend: f.id})
@@ -465,7 +450,6 @@ func TestRunOnConvThenReportsWhenItGivesUp(t *testing.T) {
 	}
 }
 
-// 对话打开失败（WaitReady 报错）时 RunOnConvThen 不做事，把打开失败的原因交给 abandoned。
 func TestRunOnConvThenReportsTheOpenFailure(t *testing.T) {
 	d := hubtest.NewDevices()
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -484,14 +468,11 @@ func TestRunOnConvThenReportsTheOpenFailure(t *testing.T) {
 	}
 }
 
-// 给已归档会话发送用户消息后自动取消归档，使其回到侧栏主列表（含不在最近 100 条中的搜索旧会话）；
-// 发送失败或未归档会话发送时不触发取消归档。
 func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 	f := newChatFixture(t)
 	f.listed()
 	now := time.Now()
 
-	// 1. 列表中的已归档会话 s2：发送失败时不取消归档
 	s2 := find(f.hub, "s2")
 	s2ID := f.hub.OpenSession(s2)
 	f.devices.FailMethod("conv.send", errors.New("busy"))
@@ -502,7 +483,6 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatalf("发送失败不应取消归档：%+v", find(f.hub, "s2"))
 	}
 
-	// 发送成功：自动发 sessions.archive(false)，s2 离开归档并出现在主列表
 	f.devices.FailMethod("conv.send", nil)
 	if err := f.hub.SendUser(context.Background(), f.hub.Conv(s2ID).Conv, coreapi.Outgoing{Text: "继续"}); err != nil {
 		t.Fatalf("SendUser: %v", err)
@@ -524,7 +504,6 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatalf("自动取消归档后 s2 应在对话区首位：%v", chats)
 	}
 
-	// 2. 未归档会话 s1 发送时不触发 sessions.archive
 	s1ID := f.hub.OpenSession(find(f.hub, "s1"))
 	if err := f.hub.SendUser(context.Background(), f.hub.Conv(s1ID).Conv, coreapi.Outgoing{Text: "普通消息"}); err != nil {
 		t.Fatalf("SendUser s1: %v", err)
@@ -533,7 +512,6 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatalf("未归档会话不应发 sessions.archive：%v", got)
 	}
 
-	// 3. 超出最近列表的旧归档且已结束会话（从搜索打开后关掉搜索框，只存在于当前聊天窗格）：发送后唤醒并排到对话区首位（位于活动会话之前）
 	older := hostlink.Session{ID: "old-archived", File: "/f/old", Cwd: "/w", Backend: f.id, Title: "旧归档", Archived: true, Ended: true, Replied: now.UnixMilli()}
 	oldID := f.hub.OpenSession(older)
 	if err := f.hub.SendUser(context.Background(), f.hub.Conv(oldID).Conv, coreapi.Outgoing{Text: "复活"}); err != nil {
@@ -555,7 +533,6 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatalf("超限旧归档核心调用 = %v, want %v", got, wantOldCalls)
 	}
 
-	// 4. /exit、/quit 与空白消息不取消归档
 	s2Arch := find(f.hub, "s2")
 	f.hub.SetArchived([]hostlink.Session{s2Arch}, true, func(err error) { t.Fatal(err) })
 	f.devices.TakeCallStrings("sessions.")
@@ -569,7 +546,6 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatalf("/exit 或空白不应取消归档：%+v", find(f.hub, "s2"))
 	}
 
-	// 5. RewriteUser 与 RegenerateUser 成功后同样自动取消归档
 	if err := f.hub.RewriteUser(context.Background(), f.hub.Conv(s2ID).Conv, "u1", coreapi.Outgoing{Text: "改写"}); err != nil {
 		t.Fatalf("RewriteUser: %v", err)
 	}

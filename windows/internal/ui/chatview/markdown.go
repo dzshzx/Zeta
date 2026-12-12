@@ -11,8 +11,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// styleMarkdown 照手机版的 MarkdownStyle 设回答和思考的排版：正文 16、行高 25，标题加粗；行内代码淡灰底；
-// 思考用 14 的次要文字色。每一帧跟着深浅色设一次。
 func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 	k := widget.Of(c)
 	*answer = widget.MarkdownBaseTheme(c, widget.SizeBodyXL)

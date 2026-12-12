@@ -50,7 +50,6 @@ func codexClientConfig(onNotify func(string, json.RawMessage), onReq func(json.R
 	}
 }
 
-// buildAppServerArgs 构造 codex app-server 启动参数。
 func buildAppServerArgs() []string {
 	return []string{"app-server", "--listen", "stdio://"}
 }

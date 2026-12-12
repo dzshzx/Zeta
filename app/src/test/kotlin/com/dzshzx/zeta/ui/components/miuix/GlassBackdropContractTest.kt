@@ -66,12 +66,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 毛玻璃背景传递与图标按钮忙态的确定性契约测试：
- * - 保证 MiuixPage / PageTopBar 顶栏槽拿到与内容区同一份页面背景，不因漏包 PageBlurHost 静默退化成实底；
- * - 保证在 PageBlurHost 下脱离顶栏的玻璃 IconActionButton 自动拿到 LocalPageBackdrop 且正常响应点击；
- * - 保证 IconActionButton 的 busy 态保持原尺寸并拦截点击。
- */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassBackdropContractTest : ComposeUiTest() {
     @Test
@@ -538,7 +532,6 @@ class GlassBackdropContractTest : ComposeUiTest() {
                             insideBackdrop = currentGlassBackdrop()
                             insidePageBackdrop = LocalPageBackdrop.current
                             insideGlassTopBar = LocalInGlassTopBar.current
-                            // 模拟从输入浮岛打开全屏看图页（PageBlurHost 需隔断外层 OnGlassPanel）
                             PageBlurHost(modalPage) {
                                 modalOnGlassPanel = LocalOnGlassPanel.current
                                 modalBackdrop = currentGlassBackdrop()

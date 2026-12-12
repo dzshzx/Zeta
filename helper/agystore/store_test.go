@@ -316,7 +316,6 @@ func TestReadTimelineIgnoresInternalOrchestratorWorkerModel(t *testing.T) {
 		}
 	}
 
-	// 后续显式切换到正常模型时应正常更新 tl.Model
 	lines += `{"step_index":4,"type":"PLANNER_RESPONSE","model":"gemini-4-carbon","content":"切换后"}` + "\n"
 	if err := os.WriteFile(tPath, []byte(lines), 0o644); err != nil {
 		t.Fatal(err)
@@ -330,7 +329,6 @@ func TestReadTimelineIgnoresInternalOrchestratorWorkerModel(t *testing.T) {
 	}
 }
 
-// 工具结果乱序返回时按 tool_call_id 配对：子代理识别与 token 汇总都挂到 invoke_subagent 那次调用上。
 func TestToolResultsPairedByCallIDOutOfOrder(t *testing.T) {
 	agyDir := t.TempDir()
 	parentID := "aaaaaaaa-1111-2222-3333-444444444444"
@@ -380,7 +378,6 @@ func TestReadTimelineShowsSessionStartHookInPlace(t *testing.T) {
 	}
 }
 
-// 家目录为根目录（"/"）或去掉末尾斜杠后的空串（""）时，agystore 的路径函数仍应返回绝对路径，不能拼出相对路径。
 func TestPathsUnderRootHome(t *testing.T) {
 	for _, home := range []string{"/", ""} {
 		for _, tc := range []struct{ name, got, want string }{
@@ -434,14 +431,12 @@ func TestWriteZetaMetaPreservesAndClearsEffort(t *testing.T) {
 	}
 
 	WriteZetaMeta(agyDir, sid, ZetaMeta{Cwd: "/w", Model: "gemini-4-neon", Effort: "xhigh"})
-	// 只更新标题时保留已持久化的思考强度
 	WriteZetaMeta(agyDir, sid, ZetaMeta{Title: "新标题"})
 	got := ReadZetaMeta(agyDir, sid)
 	if got.Title != "新标题" || got.Model != "gemini-4-neon" || got.Effort != "xhigh" {
 		t.Fatalf("只更新标题后应保留 Effort：%#v", got)
 	}
 
-	// UpdateZetaMeta 可显式清空思考强度（例如切换到不可调模型）且保留其余字段
 	UpdateZetaMeta(agyDir, sid, func(m *ZetaMeta) {
 		m.Model = "gemini-pro-orchestrator-neon"
 		m.Effort = ""
@@ -451,7 +446,6 @@ func TestWriteZetaMetaPreservesAndClearsEffort(t *testing.T) {
 		t.Fatalf("UpdateZetaMeta 后应清空 Effort 且保留其余字段：%#v", got)
 	}
 
-	// 并发分别更新标题与模型/思考强度时，两个字段都保留不互相覆盖
 	done := make(chan struct{}, 2)
 	go func() {
 		for range 20 {

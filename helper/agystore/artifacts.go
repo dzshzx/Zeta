@@ -42,7 +42,6 @@ type ArtifactReader struct {
 	heads map[string]artifactHead // 产物的真实路径加文件名（种类要看扩展名，两个名字可以链到同一个文件）-> 上次读到的
 }
 
-// artifactHead 是一份产物在大小为 size、修改时刻为 modTime 时认出的种类和预览。
 type artifactHead struct {
 	size    int64
 	modTime time.Time
@@ -50,10 +49,8 @@ type artifactHead struct {
 	preview string
 }
 
-// maxArtifactHeads：记到这么多份就整个清掉重记，核心长时间不退出时不让它一直涨。
 const maxArtifactHeads = 1024
 
-// head 是产物 name（真实路径 path）的种类和预览：文件没变时用记着的，变了才读它的开头。
 func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -150,12 +147,10 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	return out, nil
 }
 
-// artifactVersion 是产物文件现在这一份的版本：修改时刻和大小，文件被重写就变。
 func artifactVersion(info os.FileInfo) string {
 	return strconv.FormatInt(info.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(info.Size(), 36)
 }
 
-// artifactFile 是产物 name 的真实路径：名字合法、在 brain/<sessionID> 里、是普通文件。
 func artifactFile(agyDir, sessionID, name string) (string, os.FileInfo, error) {
 	if !isVisibleArtifactName(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
 		return "", nil, errors.New("产物文件名不合法")
@@ -167,17 +162,13 @@ func artifactFile(agyDir, sessionID, name string) (string, os.FileInfo, error) {
 	return resolveArtifactFile(root, name)
 }
 
-// artifactHeadBytes：认种类时看文件开头这么多字节。
 const artifactHeadBytes = 4096
 
-// 清单里带的开头一段最多这么多行、这么多字节。
 const (
 	artifactPreviewLines = 14
 	artifactPreviewBytes = 700
 )
 
-// artifactPreview 从文字产物的开头 head 里取一小段给清单：去掉开头的空行，最多 artifactPreviewLines 行、
-// artifactPreviewBytes 字节，截在整行上；第一行就超长时截在完整的字上。
 func artifactPreview(head []byte) string {
 	text := strings.TrimLeft(strings.ReplaceAll(string(head), "\r\n", "\n"), "\n")
 	var b strings.Builder
@@ -195,7 +186,6 @@ func artifactPreview(head []byte) string {
 	return strings.TrimRight(b.String(), "\n ")
 }
 
-// readHead 读文件开头 artifactHeadBytes 字节，读不出时为空。
 func readHead(path string) []byte {
 	f, err := os.Open(path)
 	if err != nil {
@@ -207,8 +197,6 @@ func readHead(path string) []byte {
 	return trimPartialRune(buf[:n])
 }
 
-// artifactKind 按内容认产物的种类：先按文件头认图片，再看是不是合法的 UTF-8 文字（带 NUL 的不算），文字里 .md 的算 Markdown。
-// head 是文件开头的一段（已截在完整的字上）。
 func artifactKind(name string, head []byte) string {
 	switch {
 	case sessionproto.ImageMime(head) != "":
@@ -223,7 +211,6 @@ func artifactKind(name string, head []byte) string {
 	return sessionproto.ArtifactText
 }
 
-// artifactGroup 是产物在界面上归哪一组（界面按它把产物分成几块画，组内保持清单的顺序）：带着取图位置的图片、能读成文字的、其余。
 func artifactGroup(a ArtifactInfo) string {
 	switch {
 	case a.Kind == sessionproto.ArtifactImage && a.Image != nil:

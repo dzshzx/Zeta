@@ -33,13 +33,11 @@ import com.dzshzx.zeta.ui.components.noticeSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 块序列的排法：顶层、引用、提示块、松散列表项里用块间距；紧凑列表项里用紧凑间距。 */
 internal enum class BlockGaps {
     Normal,
     Compact,
 }
 
-/** 一列块，相邻两块之间放第 2 节的竖直留白（源码里的空行不占高度）。流式回答的顶层块各自一个绘制图层， 只有末尾在长字的块每帧重画。 */
 @Composable
 internal fun MarkdownBlocks(
     blocks: List<MarkdownBlock>,
@@ -98,7 +96,6 @@ internal fun MarkdownBlockView(
     }
 }
 
-/** 第 2 节：前一块到当前块之间的留白（sp）。 */
 internal fun blockGap(
     previous: MarkdownBlock,
     current: MarkdownBlock,

@@ -23,10 +23,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * search_personal 查到的照片、视频，view_media 按编号看：辅助进程交回的那一条和画面拼成结果（[PersonalTools.viewed]）， 照片的 AI
- * 索引（photo_content）不给 query 时的报错。读相册、取画面要 root，这里直接摆上辅助进程的回答；照片、路径都是编造的。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -38,7 +34,6 @@ class MediaViewTest {
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
-    /** 辅助进程查一条照片或视频的回答（列名同 PersonalQueries 的媒体查询）。 */
     private fun meta(vararg rows: String) =
         json(
             """{"ok":true,"columns":["_id","datetaken","date_added","width","height","_size","mime_type","relative_path","_display_name","duration"],
@@ -137,7 +132,6 @@ class MediaViewTest {
         assertEquals("画面没取到：decode failed", noFrame.message)
     }
 
-    /** photo_content 按图里的文字、标签、地点找，不给 query 时在读索引之前就报错，说清要给什么。 */
     @Test
     fun photoContentWithoutQueryAsksForOne() {
         val result =

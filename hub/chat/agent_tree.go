@@ -47,7 +47,7 @@ type AgentTreeBoardNode struct {
 	Terminated    bool   `json:"terminated,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
 	DurationMs    int64  `json:"durationMs,omitempty"`
-	chronOrder    int    // 投影前按发现先后记录的 1-based 序号，分不出产生先后时按它排
+	chronOrder    int
 }
 
 // BoostRound 表示单个 /boost 协调者的一轮执行阶段（支持多轮重入分组）。
@@ -87,24 +87,23 @@ type AgentTreeEntrySummary struct {
 // AgentTreeBoard 是 conv.agent_tree 推送合并并无状态投影后的多代理执行树看板快照，
 // 供桌面端直接读取，也供移动端中枢序列化下发。
 type AgentTreeBoard struct {
-	Watched       bool                    `json:"watched"`
-	Loaded        bool                    `json:"loaded"`
-	Rev           int                     `json:"rev"`
-	SessionID     string                  `json:"sessionId,omitempty"`
-	Mode          string                  `json:"mode"` // "boost" | "tree"
-	BoostKind     string                  `json:"boostKind,omitempty"`
-	Title         string                  `json:"title,omitempty"`
-	Nodes         []AgentTreeBoardNode    `json:"nodes"`
-	Pipelines     []BoostPipeline         `json:"pipelines,omitempty"`
-	Messages      []AgentTreeBoardMessage `json:"messages"`
-	Alerts        []AgentTreeBoardAlert   `json:"alerts,omitempty"`
-	TotalNodes    int                     `json:"totalNodes"`
-	ActiveCount   int                     `json:"activeCount,omitempty"`
-	AlertCount    int                     `json:"alertCount,omitempty"`
-	TotalMessages int                     `json:"totalMessages,omitempty"`
-	ReadError     string                  `json:"readError,omitempty"`
-	Stale         bool                    `json:"stale,omitempty"`
-	// workflowAgents 是各次工作流（按 id）派出的子代理：它们单列在工作流页，不在 Nodes 里。
+	Watched        bool                    `json:"watched"`
+	Loaded         bool                    `json:"loaded"`
+	Rev            int                     `json:"rev"`
+	SessionID      string                  `json:"sessionId,omitempty"`
+	Mode           string                  `json:"mode"` // "boost" | "tree"
+	BoostKind      string                  `json:"boostKind,omitempty"`
+	Title          string                  `json:"title,omitempty"`
+	Nodes          []AgentTreeBoardNode    `json:"nodes"`
+	Pipelines      []BoostPipeline         `json:"pipelines,omitempty"`
+	Messages       []AgentTreeBoardMessage `json:"messages"`
+	Alerts         []AgentTreeBoardAlert   `json:"alerts,omitempty"`
+	TotalNodes     int                     `json:"totalNodes"`
+	ActiveCount    int                     `json:"activeCount,omitempty"`
+	AlertCount     int                     `json:"alertCount,omitempty"`
+	TotalMessages  int                     `json:"totalMessages,omitempty"`
+	ReadError      string                  `json:"readError,omitempty"`
+	Stale          bool                    `json:"stale,omitempty"`
 	workflowAgents map[string][]coreapi.AgentTreeNode
 }
 
@@ -120,13 +119,11 @@ func BoostKindOf(typeName string) string {
 	}
 }
 
-// IsBoostCoordinator 判断 TypeName 是否为 /boost 协调者节点。
 func IsBoostCoordinator(typeName string) bool {
 	t := strings.TrimSpace(typeName)
 	return t == "DeepCoder" || t == "DeepInvestigator"
 }
 
-// BoostStageKindOf 识别 /boost 节点所属阶段种类。
 func BoostStageKindOf(typeName string) string {
 	switch strings.TrimSpace(typeName) {
 	case "DeepCoder", "DeepInvestigator":
@@ -149,8 +146,6 @@ func IsPureSwarmRoot(r coreapi.AgentTreeRootSummary, swarm *coreapi.SwarmState) 
 	return r.Swarm || swarmHasConversationID(swarm, r.ID)
 }
 
-// agentTreeLatestStarts 返回执行树（非纯 swarm 根节点）与协同工作板（纯 swarm 根节点）各自最近一个根节点的开始时刻（主机 Unix 毫秒），
-// 没有或不知道时为 0。
 func agentTreeLatestStarts(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) (tree, swarmAt int64) {
 	if s == nil {
 		return 0, 0
@@ -189,7 +184,6 @@ func NonSwarmAgentTreeRoots(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState
 		return nil
 	}
 	var out []coreapi.AgentTreeRootSummary
-	// 倒着走就是新的在前（同 AgentTreeRootsNewestFirst），不必先复制一份
 	for _, r := range slices.Backward(s.Roots) {
 		if !IsPureSwarmRoot(r, swarm) {
 			out = append(out, r)
@@ -823,7 +817,6 @@ func (c *Conversation) AgentTreeBoard() AgentTreeBoard {
 	return *p
 }
 
-// applyAgentTree 合并一条 conv.agent_tree 推送，有变化时返回 true。未订阅时忽略。
 func (c *Conversation) applyAgentTree(line []byte) bool {
 	var push coreapi.AgentTreePush
 	if err := json.Unmarshal(line, &push); err != nil {
@@ -914,7 +907,6 @@ func projectAgentTreeAlerts(raw []coreapi.AgentTreeAlert) ([]AgentTreeBoardAlert
 }
 
 func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[string]string) ([]AgentTreeBoardNode, map[string]AgentTreeBoardNode) {
-	// 过滤掉纯 swarm 成员（不含非 swarm 后代的顶层 swarm worker），使看板聚焦于 /boost 与普通多层子代理树
 	nonSwarmNodes := filterBoardNodes(raw)
 	nodes := make([]AgentTreeBoardNode, 0, len(nonSwarmNodes))
 	nodeMap := make(map[string]AgentTreeBoardNode, len(nonSwarmNodes))
@@ -941,8 +933,6 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 	return orderAgentTreeNodes(nodes), nodeMap
 }
 
-// orderAgentTreeNodes 按先序深度优先重组节点列表，使子节点紧跟所属父节点，
-// 同父兄弟节点按从新到旧排序（新子代理在上，旧子代理在下）。
 func orderAgentTreeNodes(nodes []AgentTreeBoardNode) []AgentTreeBoardNode {
 	if len(nodes) <= 1 {
 		return nodes
@@ -1013,7 +1003,6 @@ func sortAgentTreeSiblingIndices(indices []int, nodes []AgentTreeBoardNode) {
 	slices.Reverse(indices)
 }
 
-// sortAgentNodesOldestFirst 按产生先后（旧在前，见 sessionproto.AgentSpawnOrder）排一组节点的下标，分不出先后时按发现序号。
 func sortAgentNodesOldestFirst(indices []int, nodeAt func(int) *AgentTreeBoardNode) {
 	if len(indices) <= 1 {
 		return
@@ -1112,7 +1101,6 @@ func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {
 	return pipelines
 }
 
-// expandStageDescendants 把每个阶段节点下派生的深层后代（Depth >= 3）按 DFS 顺序紧跟在其父节点下方展开，避免孙子节点丢失。
 func expandStageDescendants(stages []AgentTreeBoardNode, childrenByParent map[string][]AgentTreeBoardNode) []AgentTreeBoardNode {
 	hasDesc := false
 	for _, st := range stages {
@@ -1164,8 +1152,6 @@ func sortBoostChildrenAsc(src []AgentTreeBoardNode) []AgentTreeBoardNode {
 	return out
 }
 
-// groupBoostRounds 按阶段流转与多轮重入边界把协调者的子 worker 分成多个顺序轮次：
-// 同一轮通常包含 L0 -> Improvement；若本轮已出现 Improvement 或上一 L0 已终结且出现新的 L0 重入，则切入下一轮。
 func groupBoostRounds(children []AgentTreeBoardNode) []BoostRound {
 	if len(children) == 0 {
 		return nil

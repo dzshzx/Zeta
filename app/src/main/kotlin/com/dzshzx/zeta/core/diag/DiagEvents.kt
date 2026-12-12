@@ -62,7 +62,6 @@ object DiagEvents {
 
     private const val ZETA_HELPER = "zeta-helper"
 
-    /** 执行装好的 zeta-helper 的那一段，子命令紧跟其后。 */
     private const val HELPER_EXEC = "exec \"\$f\" "
 
     /** 工具结果是失败（isError）时取出第一段文字，截短；成功返回 null。 */
@@ -77,7 +76,6 @@ object DiagEvents {
                         ?.let { (it as? JsonPrimitive)?.contentOrNull }
                 }
                 .orEmpty()
-        // 读屏失败时前面是整屏控件列表，只要第一行（说明哪里不对）
         val first = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
         return first.take(300).ifEmpty { "（没有说明）" }
     }

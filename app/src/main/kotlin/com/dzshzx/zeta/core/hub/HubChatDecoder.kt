@@ -70,7 +70,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
-/** 从 `zeta-hub` 的 `state.delta` 解码出的统一活跃对话投影补丁（前台与后台共用 `conversations` 通道）。 */
 internal data class HubChatPatch(
     val full: Boolean,
     val hasForegroundConvId: Boolean = false,
@@ -106,7 +105,6 @@ internal enum class ChatOmittedField {
     RawQueued,
 }
 
-/** 解码自 `hub/mobile.Chat` 的单次对话状态投射。 */
 internal data class HubChatState(
     val convId: String,
     val backend: String,
@@ -206,7 +204,6 @@ internal data class HubChatState(
 /** [HubChatState.mergeItems] 的结果：套到现在的条目 [items]；[fits] 为假是增量和中枢那份对不上了，在等整份。 */
 internal data class MergedItems(val items: List<ChatItem>, val fits: Boolean)
 
-/** 从 `bg.open_and_send` 解码出的后台活跃对话快照。 */
 internal data class HubBackgroundInfo(
     val convId: String,
     val backend: String,
@@ -219,7 +216,6 @@ internal data class HubBackgroundInfo(
     val prompts: List<UserPrompt>,
 )
 
-/** 将 `hub/mobile` 的 `Chat`、`BackgroundInfo` 与 `Event` 负载经 `core/hub/wire` 解码为 Kotlin 对话层数据结构。 */
 internal object HubChatDecoder {
     fun decodeSnapshot(snapshot: JsonObject): HubChatPatch {
         val wire = HubWireJson.decode(StateWire.serializer(), snapshot, "state")
@@ -492,16 +488,11 @@ internal object HubChatDecoder {
         return ConvMode(user = user, process = process, shown = shown)
     }
 
-    /** 输入栏的 `modes`：`[{value, name}]`，名字中枢已按界面语言出好。 */
     private fun toChoicePairs(list: List<ComposerChoiceWire>?): List<Pair<String, String>> =
         list.orEmpty().mapNotNull { choice ->
             choice.value.takeIf { it.isNotEmpty() }?.let { it to choice.name }
         }
 
-    /**
-     * 条目的变化按位置套（[HubChatState.mergeItems]），丢掉一项就整串错位：格式不对的变化或条目不跳过，抛 [HubFormatException]，
-     * 由桥记日志、请中枢整份重发。
-     */
     private fun toItemChanges(list: List<ItemsChangeWire>?, coreKey: String): List<ItemsChange> =
         list.orEmpty().map { change ->
             val stepPatch = change.stepPatch?.let { toStepPatch(it, coreKey) }

@@ -20,7 +20,6 @@ const (
 	swarmTabMessages
 )
 
-// swarmView 是协同工作板看板页的界面状态（挂在聊天窗格页栈 subpage 上，Esc 返回）。
 type swarmView struct {
 	tab                 int
 	watchFailed         string
@@ -52,7 +51,6 @@ func newSwarmView(sc *async.Scope) *swarmView {
 	return &swarmView{scope: sc, locate: sc.Slot()}
 }
 
-// openSwarm 压栈打开协同工作板看板，并开始订阅 conv.swarm 实时推送。
 func (a *Page) openSwarm(p *chatPane) {
 	v := newSwarmView(a.scope.Child())
 	p.pages.stack = append(p.pages.stack, subpage{swarm: v})
@@ -68,7 +66,6 @@ func swarmStateTitle(s *coreapi.SwarmState) string {
 	return strings.TrimSpace(s.Title)
 }
 
-// swarmEntryCard 是后台任务页顶部的一行协同工作板入口：展示标题、状态计数与告警数，点击压栈进看板页。
 func (a *Page) swarmEntryCard(c *ui.Context, p *chatPane, swarm *coreapi.SwarmState) {
 	title := cmp.Or(swarmStateTitle(swarm), locales.TasksSwarmTitle())
 	summary := swarmEntrySummary(swarm, c.Locale())
@@ -106,7 +103,6 @@ const (
 	swarmLineupMaxWidth float32 = 430
 )
 
-// swarmPage 是协同工作板看板页：宽窗口左边是成员与分工、右边是消息板，窄窗口分成两个页签；Esc 返回并停止订阅。
 func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	var board chat.SwarmBoard
@@ -195,7 +191,6 @@ func (a *Page) swarmAlertsCard(c *ui.Context, p *chatPane, board chat.SwarmBoard
 	boardAlertsCard(c, "alert/", items, func(convID string) { a.openSubagent(p, convID) })
 }
 
-// swarmLineup 是成员与分工：协调者和整队的目标在最上面，其余按计划里的分组一组一张卡，已结束的收在最后。
 func (a *Page) swarmLineup(c *ui.Context, p *chatPane, v *swarmView, lineup chat.SwarmLineup) {
 	if lineup.Coordinator == nil && len(lineup.Groups) == 0 {
 		widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.SwarmMembersEmpty()) })
@@ -246,7 +241,6 @@ func swarmCoordinatorCard(c *ui.Context, lineup chat.SwarmLineup) {
 	})
 }
 
-// swarmGroupToggle 是收着的一组的标题，点了展开收起。
 func swarmGroupToggle(c *ui.Context, title string, open *bool) {
 	boardFoldHeader(c.Key("toggle"), title, *open, func() { *open = !*open }).MinHeight(32).AlignItems(ui.Center).Children(func() {
 		widget.SectionHeading(c, title).Grow(1)
@@ -254,7 +248,6 @@ func swarmGroupToggle(c *ui.Context, title string, open *bool) {
 	})
 }
 
-// swarmNameLine 是名字和它旁边的身份，出错的写在行尾。
 func swarmNameLine(c *ui.Context, m chat.SwarmCrewMember, size float32, ink ui.Color) {
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, m.Name).FontSize(size).FontWeight(widget.Medium).TextColor(ink).SingleLine().Ellipsis("…").MaxWidthPercent(60).Shrink(0)
@@ -263,7 +256,6 @@ func swarmNameLine(c *ui.Context, m chat.SwarmCrewMember, size float32, ink ui.C
 	})
 }
 
-// swarmMemberRow 是一个成员：头像、名字和身份、计划里给它的任务、正在做的；点了看它的完整步骤。
 func (a *Page) swarmMemberRow(l *widget.List, p *chatPane, m chat.SwarmLineupMember, ended bool) {
 	c := l.Context()
 	k := widget.Of(c)

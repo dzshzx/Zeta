@@ -17,7 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
-// settingsWith 是配了几个 SessionStart hook 的设置：每个 hook 给一段附加上下文，照 contexts 的先后跑完。
 func settingsWith(contexts ...string) string {
 	var hooks []any
 	for i, text := range contexts {
@@ -46,8 +45,6 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	harness.WriteMessagesResponse(w, stream, "msg_"+harness.RandomUUID(), "claude-fake", 100, []map[string]any{harness.TextBlock(text)}, "end_turn")
 }
 
-// turn 发一条消息，返回从上次读到的地方起到这一轮结束的各行里对话用得上的：
-// hook:<名字>:<附加上下文>、init、compact_boundary、result。
 func turn(c *harness.Claude, prompt string) []string {
 	c.User(prompt, "", nil)
 	var out []string

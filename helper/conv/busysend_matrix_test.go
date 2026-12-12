@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestBusySendThreeEnginesThreeModesMatrix 覆盖三引擎（Claude / Codex / Antigravity）×
-// 三模式（after_step / interrupt / after_turn）以及停止按钮、多条排队、/clear、!shell、冷启动初始化前发消息的确定性状态机验证（零 time.Sleep）。
 func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 	type engineSpec struct {
 		name         string
@@ -43,7 +41,6 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 		t.Run(eng.name+"/after_step_default_and_upgrade_interrupt", func(t *testing.T) {
 			h, c, l := openBusy(t, eng)
 
-			// 默认档（省略 busy_mode）：写入进程 stdin，按引擎能力标记 can_cancel
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "改方向"})
 			queued := h.state(1, "queued").([]any)
 			if len(queued) != 1 {
@@ -59,7 +56,6 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 			}
 			wireID := users[1]["uuid"].(string)
 
-			// 模拟第 1 步刚完成时底层消费该消息（command_lifecycle: started），不应等到整轮 result
 			h.feed(c, l, lifecycle(wireID, "started"))
 			if q := h.state(1, "queued").([]any); len(q) != 0 {
 				t.Fatalf("单步消费后应脱离排队条：%v", q)
@@ -68,12 +64,10 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 				t.Fatalf("单步消费后消息应入流：%v", h.texts(1))
 			}
 
-			// 再发一条 after_step，随后点闪电图标升级为立即打断并重发
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "马上切换"})
 			users2 := l.lines("user")
 			wireID2 := users2[len(users2)-1]["uuid"].(string)
 			if !eng.canCancel {
-				// 不可撤回态拒绝单条撤回
 				q1 := h.state(1, "queued").([]any)[0].(map[string]any)
 				h.call(1, "conv.cancel", map[string]any{"conv": "a", "uuid": q1["uuid"], "recall": true})
 				if len(l.lines("control_request/cancel_async_message")) != 0 {
@@ -94,7 +88,6 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 		t.Run(eng.name+"/interrupt_mode_vs_stop_button", func(t *testing.T) {
 			h, c, l := openBusy(t, eng)
 
-			// interrupt 模式发消息：自动打断并开启新一轮，不退回输入框
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "立刻改做B", "busy_mode": "interrupt"})
 			if len(l.lines("user")) != 1 {
 				t.Fatal("interrupt 模式在旧轮结束前不应提前写入 stdin")
@@ -107,7 +100,6 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 				t.Fatalf("interrupt 模式不应把消息退回输入框：%v", h.state(1, "recalled"))
 			}
 
-			// 对比手动点「停止」按钮：未消费排队消息必须退回输入框
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "待退回消息", "busy_mode": "after_step"})
 			h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
 			h.feed(c, l, resultOK)
@@ -138,12 +130,10 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 					t.Fatalf("三家引擎 after_turn 均应 100%% 可撤回：%v", m)
 				}
 			}
-			// 删除第一条、保留第二条
 			h.call(1, "conv.cancel", map[string]any{"conv": "a", "uuid": queued[0].(map[string]any)["uuid"], "recall": false})
 			if len(h.state(1, "queued").([]any)) != 1 {
 				t.Fatalf("删除第一条后应剩 1 条：%v", h.state(1, "queued"))
 			}
-			// 整轮 result 到达后，第二条自动开启新一轮
 			h.feed(c, l, resultOK)
 			if len(l.lines("user")) != 2 {
 				t.Fatalf("result 后应仅发出剩余第二条，实际 user 数=%d", len(l.lines("user")))
@@ -172,7 +162,6 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "冷启动第一条"})
 		c, l := h.conv(1, "a"), h.link(0)
-		// initialize 未返回前就发第二条 after_step，应立即按 codex 默认标 can_cancel=false
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "冷启动排队"})
 		q := h.state(1, "queued").([]any)[0].(map[string]any)
 		if q["can_cancel"] != false {
@@ -188,7 +177,6 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 	t.Run("followup_during_inflight_steer_preserves_interrupt_flag", func(t *testing.T) {
 		h, c, l := openBusy(t, engines[0])
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "先打断", "busy_mode": "interrupt"})
-		// 旧轮 result 未返回前再追加一条消息，不得抹掉 interruptRequested
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "再补一句", "busy_mode": "after_turn"})
 		h.feed(c, l, resultOK)
 		if !slices.Contains(h.texts(1), "notice:已打断，先处理插话") {
@@ -203,9 +191,7 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 		h, c, l := openBusy(t, engines[0])
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "单步一", "busy_mode": "after_step"})
 		oldWire := l.lines("user")[1]["uuid"].(string)
-		// 触发 steer（轮换 wireUUID）并追加第二条 interrupt 消息
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "打断二", "busy_mode": "interrupt"})
-		// 模拟旧 wireUUID 的 started 恰好在途到达：单步一应正常入流且不再重复重发；打断二仍保留为待启动新轮
 		h.feed(c, l, lifecycle(oldWire, "started"), resultOK)
 		got := h.texts(1)
 		if count := countText(got, "user:单步一"); count != 1 {
@@ -225,10 +211,8 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 		cmdID := l.lines("bash_command")[0]["uuid"].(string)
 		h.feed(c, l, lifecycle(cmdID, "started"))
 
-		// ! 命令运行期间发 interrupt 模式消息
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "命令后问一句", "busy_mode": "interrupt"})
 		h.feed(c, l, lifecycle(cmdID, "completed"))
-		// 下一轮正常收尾不应残留 steering=true 或误插 noticeSteered
 		if h.state(1, "steering") != false {
 			t.Fatal("finishShell 启动新轮前应清零 steering")
 		}
@@ -239,7 +223,7 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 	})
 
 	t.Run("stop_recalls_mixed_delivered_and_held_queue_in_fifo_order", func(t *testing.T) {
-		h, c, l := openBusy(t, engines[1]) // codex: delivered after_step 不可单条撤回
+		h, c, l := openBusy(t, engines[1])
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一条", "busy_mode": "after_step"})
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二条", "busy_mode": "after_turn"})
 		h.call(1, "conv.interrupt", map[string]any{"conv": "a"})

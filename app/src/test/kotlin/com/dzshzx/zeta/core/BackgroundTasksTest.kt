@@ -26,7 +26,6 @@ class BackgroundTasksTest {
         tasks.clearFinished()
         assertEquals(listOf("a"), tasks.list.map { it.id })
         assertEquals(1, tasks.running)
-        // 清掉以后核心照样推着它：还是那一次的结局，接着藏
         pushed =
             listOf(
                 agent("a", TaskState.Completed, endedAt = 9),
@@ -35,7 +34,6 @@ class BackgroundTasksTest {
         assertEquals(listOf("a"), tasks.list.map { it.id })
     }
 
-    /** 做完的子代理被续派时任务 id 不变：清掉过的又跑起来要列出来，这一次做完的结局也要看得到。 */
     @Test
     fun aClearedTaskShowsAgainWhenItRunsAgain() {
         var pushed = listOf(agent("a", TaskState.Completed, endedAt = 5))

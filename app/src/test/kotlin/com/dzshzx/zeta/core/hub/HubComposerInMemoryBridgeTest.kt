@@ -34,11 +34,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 经 [InMemoryHubTransport] 确定性验证 [HubComposerOps] 的草稿同步细节（不启用 `@GraphicsMode(NATIVE)`）：
- * - `drafts.save` 仅传新增图片 `data`、已保存图片省略 `data`、保存失败不污染集合、`rekey`/`forget` 同步更新集合
- * - 初始读取失败后在中枢后续状态变化时重试同步
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -172,44 +167,37 @@ class HubComposerInMemoryBridgeTest {
         val img2 = sampleAttachment("img-2")
         val img3 = sampleAttachment("img-3")
 
-        // 1. 首次存图：带 data
         draft.attachments += img1
         draft.input.setTextAndPlaceCursorAtEnd("第一版")
         drafts.save(draft)
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s1") == "第一版" }
 
-        // 2. 二次修改文字：已有 img-1 省略 data
         draft.input.setTextAndPlaceCursorAtEnd("改了字")
         drafts.save(draft)
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s1") == "改了字" }
 
-        // 3. 增量新增 img-2：省略 img-1 的 data，仅传 img-2 的 data
         draft.attachments += img2
         draft.input.setTextAndPlaceCursorAtEnd("加第二张")
         drafts.save(draft)
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s1") == "加第二张" }
 
-        // 4. 新增 img-3 但本次保存失败：绝不把 img-3 误记入已保存集合
         draft.attachments += img3
         draft.input.setTextAndPlaceCursorAtEnd("加第三张")
         drafts.save(draft)
         bridge.flush()
 
-        // 5. 再次保存（不改文字也因上次未成功而重发）：img-1/img-2 省略 data，img-3 必须重带 data
         drafts.save(draft)
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s1") == "加第三张" }
 
-        // 6. rekey 到 s2 后保存：三张图仍都在已保存集合里，全部省略 data
         draft.input.setTextAndPlaceCursorAtEnd("改号后")
         drafts.rekey(conv, "s1", "s2")
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s2") == "改号后" }
 
-        // 7. forget 清掉 s2 后，若再存同名 img-1：集合已同步清空，必须重新带上 data
         drafts.forget(listOf("s2"))
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s2") == null }
@@ -240,7 +228,6 @@ class HubComposerInMemoryBridgeTest {
         assertEquals("forget 后集合已清，再存需重新带 data", mapOf("img-1" to img1.base64), calls[6])
     }
 
-    /** 开头读草稿簿没成（挂上桥、子进程起来时读的都没成）：之后中枢一有变化就再读，直到读成，不是这次运行里再也不同步。 */
     @Test
     fun draftsSyncRetriesAfterFirstListFails() {
         val listCalls = AtomicInteger(0)
@@ -266,7 +253,6 @@ class HubComposerInMemoryBridgeTest {
         awaitMain(10_000L) { failures() > before }
         assertNull(drafts.preview("s1"))
 
-        // 前两次读都答出错：第一次变化时再读仍没成，第二次变化时读成
         transport.pushDelta(StateDeltaWire(seq = transport.nextSeq(), baseSeq = 1L, full = false))
         awaitMain(10_000L) { failures() >= before + 2 }
         transport.pushDelta(StateDeltaWire(seq = transport.nextSeq(), baseSeq = 2L, full = false))

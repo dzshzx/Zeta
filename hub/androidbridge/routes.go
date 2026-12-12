@@ -5,8 +5,6 @@ import (
 	"slices"
 )
 
-// route 描述一条 zeta-hub 管道协议方法：async 为真时在独立 goroutine（带 recover 保护）中执行，
-// 否则在读循环主线程中带 recover 保护同步执行。
 type route struct {
 	async bool
 	run   func(s *server, r request)
@@ -27,11 +25,9 @@ func RegisteredMethods() []string {
 }
 
 func init() {
-	// 必须在读循环上同步处理：answer 解锁等待反向回调的 goroutine，shutdown 立即停止读循环。
 	register("answer", false, (*server).answer)
 	register("shutdown", false, (*server).handleShutdown)
 
-	// 其余请求在带 recover 保护的独立 goroutine 中并发执行，避免任何阻塞操作卡住反向回调读取。
 	register("init", true, (*server).handleInit)
 	register("call", true, (*server).handleCall)
 	register("drop_all", true, (*server).handleDropAll)

@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 
-/** 测试里展开的侧栏：会话列表 [sessions]，正看着 [currentSessionId]，各会话的状态取 [statusOf]；回调均为空实现。 */
 @Composable
 internal fun TestSessionPane(
     sessions: List<SessionSummary>,

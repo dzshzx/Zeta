@@ -65,7 +65,6 @@ func (q *Quota) ConsumeResetCredit(key string) {
 		if err != nil || outcome == "" {
 			outcome = "unknown"
 		}
-		// 直接查主机，不受普通刷新间隔和聊天进程缓存影响。
 		refresh, stop := context.WithTimeout(context.Background(), askTimeout)
 		defer stop()
 		usage, refreshErr := q.core.SubmitQuotaUsage(refresh, nil)

@@ -34,7 +34,6 @@ import org.junit.Test
  *
  * 读界面用 UiAutomator，不经测试版自己的无障碍服务：换装后它要等系统重新绑上，读控件不该等它。
  */
-// 要停着挪开数据、换装旧版本，规则先打开测试版是白开
 @ColdStart
 class UpgradeTest {
     @get:Rule val zeta = ZetaRule(timeoutSec = 240)
@@ -64,7 +63,6 @@ class UpgradeTest {
     private fun upgrade(oldApk: String, before: String, current: String) {
         moveDataAway()
         val mark = UUID.randomUUID().toString()
-        // 以测试版自己的身份写：所有者和 SELinux 标签就是应用自己写出来的样子
         Device.sh("run-as ${Zeta.PKG} sh -c 'echo $mark > $MARK_FILE'")
         val owner = Device.sh("stat -c %u:%g ${Zeta.DATA}/$MARK_FILE").trim()
 
@@ -90,7 +88,6 @@ class UpgradeTest {
         if (problems.isNotEmpty()) fail("从 $from 覆盖安装到当前构建没保住系统状态：\n" + problems.joinToString("\n"))
     }
 
-    /** 装回当前构建、删记号、挪回数据、追加回无障碍，再核对环境和测试前一样。 */
     private fun cleanUp(before: String, current: String) {
         if (installedSha() != current) install(CURRENT_APK)
         Device.sh("rm -f ${Zeta.DATA}/$MARK_FILE $CURRENT_APK")
@@ -103,7 +100,6 @@ class UpgradeTest {
     // 每次新建：BySelector 会改自己
     private fun anyText() = By.pkg(Zeta.PKG).text(Pattern.compile("(?s).+"))
 
-    /** 测试版停着时挪开 shared_prefs、files/hub、files/drafts。 */
     private fun moveDataAway() {
         val d = Zeta.DATA
         Zeta.whileStopped(
@@ -115,7 +111,6 @@ class UpgradeTest {
         )
     }
 
-    /** 有备份时：测试版停着时删掉别的版本写的三处，把备份挪回去。 */
     private fun restoreBackup() {
         if (!Device.run("[ -d $BACKUP ]").ok) return
         val d = Zeta.DATA
@@ -124,7 +119,6 @@ class UpgradeTest {
         )
     }
 
-    /** 覆盖安装（可以比装着的旧），经标准输入把包交给 pm。 */
     private fun install(apk: String) {
         Device.sh("cat $apk | pm install -r -d -S $(stat -c %s $apk)", timeoutSec = 180)
     }
@@ -136,7 +130,6 @@ class UpgradeTest {
     private fun installedVersion(): String =
         Device.sh("dumpsys package ${Zeta.PKG} | grep -m1 versionName=").trim()
 
-    /** 覆盖安装不该改动的：测试版的 uid（root 授权按它认）、通知权限、默认数字助理、无障碍里有没有测试版。 */
     private fun envState(): String =
         Device.sh(
                 """

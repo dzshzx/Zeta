@@ -118,7 +118,6 @@ internal fun ResultCard(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val dismissed = rememberUpdatedState(onDismiss)
-    // 用户自己关掉的（下滑、返回、按钮、超时）：马上放退场，不等外面回话
     var leaving by remember { mutableStateOf(false) }
     val shown = visible && !leaving
     fun dismiss() {
@@ -135,14 +134,12 @@ internal fun ResultCard(
             .collect { if (it) exited.value() }
     }
 
-    // 往下拖了多少（像素，不往上走）。只在绘制层用，拖动时不重新布局
     val currentDensity = rememberUpdatedState(density)
     val card = remember { CardDrag(scope, currentDensity, onDismiss = ::dismiss) }
     val drag = rememberDraggableState { delta ->
         card.offset = (card.offset + delta).coerceAtLeast(0f)
     }
 
-    // 一段时间没碰就收起：按着、滚动、拖着时不计时，每次松手重新计时；时长跟随系统无障碍超时设置
     val context = LocalContext.current
     val scroll = rememberScrollState()
     var touching by remember { mutableStateOf(false) }
@@ -159,10 +156,8 @@ internal fun ResultCard(
         dismiss()
     }
 
-    // 系统返回关掉卡片
     OverlayBackHandler(shown) { dismiss() }
 
-    // 滑出时连卡片下面的空隙一起滑出屏幕
     val below = with(density) { (CardMargin + bottomInset).roundToPx() }
     Box(
         modifier =
@@ -191,7 +186,6 @@ internal fun ResultCard(
                 maxHeight = maxHeight,
                 card = card,
                 drag = drag,
-                // 只看不拦：手指按着时不计时
                 onPress = { touching = true },
                 onRelease = {
                     touching = false
@@ -210,10 +204,6 @@ internal fun ResultCard(
     }
 }
 
-/**
- * 卡片往下拖的位移（像素，不往上走），和松手后的去留：拖得够远或甩得够快就 [onDismiss]，否则弹回去。 [nested]
- * 让正文滚到顶还往下拉时拖卡片；卡片已经被拖下来时往上推，先把卡片推回去再滚正文。
- */
 @Stable
 private class CardDrag(
     private val scope: CoroutineScope,
@@ -275,7 +265,6 @@ private class CardDrag(
         }
 }
 
-/** 卡片面板：浮层底色、阴影和描边，跟着 [card] 往下挪；能拖动，手指按下、全部抬起时报给 [onPress]、[onRelease]。 */
 @Composable
 private fun ResultPanel(
     failed: Boolean,
@@ -311,7 +300,6 @@ private fun ResultPanel(
     }
 }
 
-/** 只看不拦：每次手指按下调 [onPress]，全部抬起（或手势被打断）调 [onRelease]。 */
 private suspend fun PointerInputScope.watchTouches(onPress: () -> Unit, onRelease: () -> Unit) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -326,7 +314,6 @@ private suspend fun PointerInputScope.watchTouches(onPress: () -> Unit, onReleas
     }
 }
 
-/** 回答正文，超出卡片高度时可以滚动，底部渐隐提示还有。 */
 @Composable
 private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
     val floatColor = floatSurfaceColor()
@@ -347,7 +334,6 @@ private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
     )
 }
 
-/** 最下面的“完成”和“回到对话”。 */
 @Composable
 private fun ResultButtons(onDone: () -> Unit, onOpen: () -> Unit) {
     ButtonBar(
@@ -367,7 +353,6 @@ private fun ResultButtons(onDone: () -> Unit, onOpen: () -> Unit) {
     )
 }
 
-/** 面板的抓手（照 Miuix 的底部面板）：24dp 高的一条，正中一根 45×4dp 胶囊短条。 */
 @Composable
 private fun DragHandle() {
     val color = BottomSheetDefaults.dragHandleColor()
@@ -376,7 +361,6 @@ private fun DragHandle() {
     }
 }
 
-/** 标题行：结果（已完成 / 出错了）和是哪个对话。 */
 @Composable
 private fun Header(title: String, failed: Boolean) {
     val colors = MiuixTheme.colorScheme
@@ -430,19 +414,14 @@ internal fun recommendedResultCardTimeoutMs(context: Context, baseMs: Long): Lon
     return recommended?.toLong()?.coerceAtLeast(safeBase) ?: safeBase
 }
 
-/** 卡片离屏幕左右、底边（导航条之上）的距离。 */
 private val CardMargin = 12.dp
 
-/** 卡片上方给阴影留的透明空间。 */
 private val ShadowRoom = 16.dp
 
-/** 卡片的圆角：与底部玻璃弹层统一用 32dp 连续超椭圆。 */
 private val CardCorner = ZetaCorner.Sheet
 private val ResultPanelShape = SquircleShape(CardCorner)
 
-/** 内容离卡片左右与底部的距离（32dp 外壳减 16dp 与 16dp 按钮圆角同心）。 */
 private val ContentPadding = 16.dp
 
-/** 往下拖超过这么远，或松手时往下甩得够快，就关掉；否则弹回去。 */
 private val DismissDistance = 96.dp
 private val DismissVelocity = 1_200.dp

@@ -26,7 +26,6 @@ import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 对话框经公开接口的行为：说明按排出来的行数定对齐，确认只回调不自己关。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DialogsTest : ComposeUiTest() {
     private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
@@ -52,7 +51,6 @@ class DialogsTest : ComposeUiTest() {
         }
         assertEquals(TextAlign.Center, compose.onNodeWithText(short).textAlign())
         assertEquals(TextAlign.Start, compose.onNodeWithText(long).textAlign())
-        // 居中是在整行宽度里居中：一行短字的左缘离开起点
         assertTrue(compose.onNodeWithText(short).layout().getLineLeft(0) > 0f)
     }
 
@@ -66,7 +64,6 @@ class DialogsTest : ComposeUiTest() {
         }
         val node = compose.onNodeWithText(short)
         assertEquals(TextAlign.Center, node.textAlign())
-        // 按固有宽度量出来的列正好是一行字宽，不会把整屏撑满
         val width = node.fetchSemanticsNode().size.width
         val rootWidth = compose.onRoot().fetchSemanticsNode().size.width
         assertTrue("固有宽度 $width 应小于整屏 $rootWidth", width in 1 until rootWidth)

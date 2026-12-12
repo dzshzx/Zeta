@@ -1,4 +1,3 @@
-// time 子命令：日志扫描出的各类区间、一轮内每一刻的归类与优先级、长等待单列、按段裁剪、Bash 用途分类与命令行输出。
 package usagestats
 
 import (
@@ -10,7 +9,6 @@ import (
 
 var timingBase = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
-// at 是合成日志里距基准时刻 sec 秒的时间戳。
 func at(sec int) string { return timingBase.Add(time.Duration(sec) * time.Second).Format(time.RFC3339) }
 
 func tsAt(sec int) float64 { return float64(timingBase.Unix() + int64(sec)) }
@@ -42,8 +40,6 @@ func turnDuration(sec, seconds int) obj {
 	return obj{"type": "system", "subtype": "turn_duration", "timestamp": at(sec), "durationMs": seconds * 1000}
 }
 
-// writeTimingSession 写一个主会话：检查命令 30 秒、提问弹窗等用户 100 秒、等后台通知 100 秒、压缩 20 秒，
-// 五次模型请求共 60 秒（其中一次带 advisor），首尾各 10 秒空档；一轮的记录是累计的，最后一条盖住 [0, 330]。
 func writeTimingSession(t *testing.T, home string) string {
 	t.Helper()
 	text := obj{"type": "text", "text": "done"}
@@ -73,7 +69,6 @@ func writeTimingSession(t *testing.T, home string) string {
 	)
 }
 
-// writeTimingSubagent 写一个子代理日志，并在旁边放一份带同样请求与工具调用的复制件（子代理续接时会这样）。
 func writeTimingSubagent(t *testing.T, home string) string {
 	t.Helper()
 	line := assistantLine("q1", 130, toolUse("tu9", "Bash", obj{"command": "until [ -s rc ]; do sleep 5; done"}))

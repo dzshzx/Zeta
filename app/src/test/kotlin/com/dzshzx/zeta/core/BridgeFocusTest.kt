@@ -22,10 +22,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 外部客户端在顶部胶囊上（[BridgeFocus]）：有调用在处理时显示，最后一个结束后停留 [BridgeFocus.LINGER_MS] 再收起，停留期间又有调用就重新计时；
- * 暂停着一直显示；停止随即收起；和对话一起在用手机时照胶囊的规则挑。真的悬浮窗口在设备上验（devicetest 的 BridgeCapsuleTest）。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -133,7 +129,6 @@ class BridgeFocusTest {
         assertFalse(client.phase.held)
     }
 
-    /** 对话（暂停着，算在用手机）和外部客户端同时在：取最近用手机的；外部客户端收起后回到对话。 */
     @Test
     fun sharesTheCapsuleWithConversations() {
         val rt = newRuntime()
@@ -149,7 +144,6 @@ class BridgeFocusTest {
         rt.conversations.current.phone.resumeByUser()
     }
 
-    /** 几个客户端各是各的。 */
     @Test
     fun eachClientHasItsOwnFocus() {
         val rt = newRuntime()
@@ -170,7 +164,6 @@ class BridgeFocusTest {
         assertSame("没连过的标识不算", a, rt.platform.alerts.overlayFocus)
     }
 
-    /** 挑法：接管着的优先，其余取最近用手机的。 */
     @Test
     fun choosePrefersControllingThenRecent() {
         val rt = newRuntime()
@@ -189,7 +182,6 @@ class BridgeFocusTest {
         assertSame("接管着的优先", controlling, choose(controlling))
     }
 
-    /** 跨主机同名外部客户端按 `(backend, key)` 隔离，调用驱动各自胶囊并传递真实 backend。 */
     @Test
     fun isolatesSameKeyAcrossBackendsInCapsule() {
         val rt = newRuntime()

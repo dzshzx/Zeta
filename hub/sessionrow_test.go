@@ -61,11 +61,9 @@ func TestSessionRowAndGroupsRules(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("len(rows) = %d, want 2", len(rows))
 	}
-	// s1 是当前会话：保留 waiting，不降级为持续旋转的 answering
 	if rows[0].ID != "s1" || !rows[0].Current || rows[0].Status.Activity != Waiting || rows[0].Activity != "waiting" || rows[0].Tasks != 1 {
 		t.Fatalf("current row mismatch: %+v", rows[0])
 	}
-	// s2 不是当前会话：保留 waiting 与草稿
 	if rows[1].ID != "s2" || rows[1].Current || rows[1].Status.Activity != Waiting || rows[1].Activity != "waiting" || rows[1].Tasks != 2 || rows[1].Draft != "未发草稿" {
 		t.Fatalf("other row mismatch: %+v", rows[1])
 	}
@@ -84,7 +82,6 @@ func TestHubSafeRunRecoversPanic(t *testing.T) {
 	d := hubtest.NewDevices()
 	h := New(s, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
 
-	// 直接通过 hub 内部 run / post 触发 panic，必须被 recover 隔离而不崩
 	h.run(func() { panic("hub run boom") })
 	h.post(func() { panic("hub post boom") })
 

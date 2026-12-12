@@ -33,7 +33,6 @@ func TestClaudeHooksGlobalToggleAndEvents(t *testing.T) {
 		t.Fatal("初始全局钩子开关应开启")
 	}
 
-	// 关闭全局开关 -> settings.json 写入 disableAllHooks: true
 	f.press(locales.ClaudecfgHooksGlobalEnable())
 	if f.switchOn(locales.ClaudecfgHooksGlobalEnable()) {
 		t.Fatal("关闭后全局开关仍开着")
@@ -42,7 +41,6 @@ func TestClaudeHooksGlobalToggleAndEvents(t *testing.T) {
 		t.Fatalf("应写入 disableAllHooks=true：%s", raw)
 	}
 
-	// 重新打开全局开关 -> 移除 disableAllHooks
 	f.press(locales.ClaudecfgHooksGlobalEnable())
 	if !f.switchOn(locales.ClaudecfgHooksGlobalEnable()) {
 		t.Fatal("重开后全局开关仍关着")
@@ -56,7 +54,6 @@ func TestClaudeHooksGlobalToggleAndEvents(t *testing.T) {
 		t.Fatalf("Claude 钩子事件清单异常：len=%d got=%v", len(got), got)
 	}
 
-	// 添加弹窗：隐藏名称字段，切换非 PreToolUse 事件（如 FileChanged）仍允许填写 Matcher，无需名称即可保存
 	f.click(locales.ClaudecfgAgyHookAdd())
 	if _, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ClaudecfgAgyHookFieldName()); ok {
 		t.Fatal("全局开关模式下添加弹窗不应显示名称输入框")
@@ -72,7 +69,6 @@ func TestClaudeHooksGlobalToggleAndEvents(t *testing.T) {
 		t.Fatalf("新增 FileChanged 钩子未正确写入：%s", raw)
 	}
 
-	// 编辑与删除仍正常工作
 	f.press(locales.ClaudecfgEditItem("FileChanged#1"))
 	f.page.hooks.draft.Command = "echo changed-v2"
 	f.click(locales.CommonSave())
@@ -94,7 +90,6 @@ func TestCodexHooksAndPluginsPages(t *testing.T) {
 		t.Fatalf("Codex 钩子事件清单异常：len=%d got=%v", len(got), got)
 	}
 
-	// 钩子页：添加 Codex 专属事件 PreModelRequest，并测试全局启停
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks()))
 	if got := f.switchNames(); !slices.Equal(got, []string{locales.ClaudecfgHooksGlobalEnable()}) {
 		t.Fatalf("Codex 钩子页应有全局开关：%q", got)
@@ -179,7 +174,6 @@ func TestCodexSubagentEffortMenu(t *testing.T) {
 	}
 }
 
-// 记忆页：自动整理记忆（autoDream）开关读写。
 func TestMemoryAutoDreamToggle(t *testing.T) {
 	f := newFixture(t, Options{Harness: sessionproto.HarnessClaude})
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMemory()))
@@ -205,7 +199,6 @@ func TestMemoryAutoDreamToggle(t *testing.T) {
 	}
 }
 
-// 工具权限扩展：禁用跳过权限模式、额外工作目录、autoMode 规则集的读取、写入与清空；无 PermissionExtras 的工具不显示。
 func TestPermissionsExtrasReadWrite(t *testing.T) {
 	f := newFixture(t, Options{Harness: sessionproto.HarnessClaude})
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgPermissions()))
@@ -236,7 +229,6 @@ func TestPermissionsExtrasReadWrite(t *testing.T) {
 		t.Fatalf("关闭后应移除 disableBypassPermissionsMode：%s", raw)
 	}
 
-	// 2. 额外工作目录：写入两项并清空
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgPermAdditionalDirs()))
 	f.page.perm.dirsEdit.text = "/opt/shared\n/tmp/data\n"
 	f.tt.Frame()
@@ -253,7 +245,6 @@ func TestPermissionsExtrasReadWrite(t *testing.T) {
 		t.Fatalf("清空后应移除 additionalDirectories：%s", raw)
 	}
 
-	// 3. autoMode 四组规则：写入并全空清空
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgPermAutoMode()))
 	f.page.perm.autoModeEdit.allow = "Read\nGlob"
 	f.page.perm.autoModeEdit.environment = "CI=true"
@@ -312,7 +303,6 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 	f.page.Load()
 	f.see("275K", corelocales.HarnessCodexCompactScopeTotal())
 
-	// 仅将阈值恢复默认即应同步清空阈值与计数范围，与 Android 联动契约一致
 	f.press(locales.ClaudecfgAutoCompactLimit())
 	f.press(locales.ClaudecfgAutoCompactLimitDefault())
 	if raw := f.serve.Read(".codex/config.toml"); strings.Contains(raw, "model_auto_compact_token_limit") {

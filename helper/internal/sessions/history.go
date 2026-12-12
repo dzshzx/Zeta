@@ -67,7 +67,6 @@ func FileVersionOf(path string) string {
 	return sessionproto.FormatFileVersion(fi.ModTime().UnixNano(), fi.Size())
 }
 
-// collectMessageImageVersions 从一组 assistant 消息的文本块中拆出本地图片路径并一次性 Stat 采集版本。
 func collectMessageImageVersions(cwd, home string, texts []string) map[string]string {
 	versions := map[string]string{}
 	seen := map[string]bool{}

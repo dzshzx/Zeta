@@ -22,7 +22,6 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 工作流页：总进度、正在做的阶段展开、做完的收着，停止要先确认。 */
 class WorkflowScreenTest : ComposeUiTest() {
     private var page by mutableStateOf(CrewSamples.page)
     private val opened = mutableListOf<String>()

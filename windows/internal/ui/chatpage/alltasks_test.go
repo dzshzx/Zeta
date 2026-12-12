@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// entry 是侧栏「后台任务」入口的样子：行尾的个数（没有时是空）和悬停提示里的说法。
 func (f *chatFixture) entry(t *testing.T) (count, tip string) {
 	t.Helper()
 	a, ok := f.tt.AccessByRole(ui.RoleButton, "后台任务")
@@ -40,7 +39,6 @@ func TestAllTasksPanel(t *testing.T) {
 	f.see(t, "后台对话 · 1", "修登录页", "正在回答", "新对话（当前对话）", "监听构建日志", "后台命令 · 已运行 2 分 05 秒",
 		"查找读配置的地方", "子代理 · Explore · 已完成 · 用时 6 秒")
 	f.notSee(t, "消息", "返回应用") // 盖住了聊天；侧栏照旧是会话，不是设置的分类
-	// 看一个任务：是聊天窗格的任务页，返回回到面板
 	f.click(t, "监听构建日志")
 	f.see(t, "tail -f build.log", "正在读取…")
 	if got := f.sent("conv.task_output"); len(got) != 1 || got[0] != `{"conv":"w1","task":"b1","watch":true}` {
@@ -51,20 +49,17 @@ func TestAllTasksPanel(t *testing.T) {
 	if got := f.sent("conv.task_output"); len(got) != 1 || got[0] != `{"conv":"w1","task":"b1","watch":false}` {
 		t.Fatalf("返回后：%v", got)
 	}
-	// 子代理的「所属对话」回到聊天
 	f.click(t, "查找读配置的地方")
 	f.click(t, "所属对话")
 	f.see(t, "消息")
 	f.notSee(t, "后台对话 · 1", "子代理类型 Explore")
 
-	// 点一个后台对话：切过去，回到聊天
 	f.click(t, "后台任务")
 	f.click(t, "修登录页")
 	if got := f.sent("conv.open"); len(got) != 1 || !strings.Contains(got[0], `"session":"s1"`) {
 		t.Fatalf("切到后台对话：%v", got)
 	}
 	f.notSee(t, "后台对话 · 1")
-	// 切过来以后它是当前对话，不在后台对话里，入口也不算它
 	f.click(t, "后台任务")
 	f.see(t, "后台对话 · 0", "暂无后台运行的对话")
 	f.tt.Key(0, ui.KeyEscape)
@@ -72,7 +67,6 @@ func TestAllTasksPanel(t *testing.T) {
 	f.notSee(t, "后台对话 · 0")
 }
 
-// 还没开对话时也能看后台对话；列着全部设备时一行注明是哪台。
 func TestAllTasksWithoutAChat(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.ListAll()

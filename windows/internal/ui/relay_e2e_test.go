@@ -48,7 +48,7 @@ func TestRelayThroughServe(t *testing.T) {
 
 	f.click(t, "添加中转")
 	f.until(t, "编辑页", func() bool { return f.shows("获取模型列表") })
-	f.tt.Type("e2e") // 名称框自动带焦点
+	f.tt.Type("e2e")
 	f.press(t, "地址")
 	f.tt.Type(relay.URL)
 	f.press(t, "密钥")

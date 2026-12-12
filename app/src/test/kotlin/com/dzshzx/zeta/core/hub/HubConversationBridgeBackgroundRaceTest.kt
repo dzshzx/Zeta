@@ -30,12 +30,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 确定性回归测试 [HubBridge] 后台对话复用已有 `conv_id` 时的两处并发边界：
- * 1. `bg.open_and_send` 的 `onResult` 已完成绑定、`call` 还没返回时请求 `leaveBackground`：两者在同一对话写通道上串行，
- *    `bg.leave` 排在打开之后执行，最终映射表里不留这个 `conv_id`；
- * 2. 新对话对象接管中枢已有 `conv_id`、全量快照尚未到达前，若先收到省略了大字段（如 `prompts`）的非全量增量， 不得用半残增量污染新对象状态，应保持等待并请求全量对齐。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -187,13 +181,11 @@ class HubConversationBridgeBackgroundRaceTest {
                 )
                 .also { activeBridge = it }
 
-        // 先完成初始同步，使 knownServerConvIds 包含 convId
         bridge.bindClient(transport)
         transport.ensureInitialSnapshot()
         bridge.flush()
         shadowOf(app.mainLooper).idle()
 
-        // 复用当前空前台 Conversation 接管中枢已有的 convId，且暂缓全量快照返回
         suppressSnapshot = true
         val reopened = conversations.current
         bridge.conversations.openSession(
@@ -208,7 +200,6 @@ class HubConversationBridgeBackgroundRaceTest {
         bridge.flush()
         assertEquals(convId, bridge.convIdOf(reopened))
 
-        // 在全量快照返回前，先到达一条省略 prompts 的非全量增量（busy=true）
         baseTransport.pushDelta(
             buildJsonObject {
                 put("seq", 2L)
@@ -236,7 +227,6 @@ class HubConversationBridgeBackgroundRaceTest {
             reopened.busy && reopened.pending == null,
         )
 
-        // 全量快照到达后，完整状态（含 pending）正确落地
         suppressSnapshot = false
         baseTransport.requestSnapshot()
         shadowOf(app.mainLooper).idle()

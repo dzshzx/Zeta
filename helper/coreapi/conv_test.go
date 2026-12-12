@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// convCaller 记下发出的方法名和参数（JSON，键按字母排好），回 result。名字带 conv：同包里别的测试文件也有各自的假连接。
 type convCaller struct {
 	method, params string
 	result         string
@@ -34,11 +33,11 @@ func TestConvRequests(t *testing.T) {
 	opus := "opus"
 	run := []struct {
 		name   string
-		result string // 核心回的 result，空是没有
+		result string
 		do     func(v Conv) (any, error)
 		method string
 		params string
-		want   any // 解出来的结果；只发不收的为 nil
+		want   any
 	}{
 		{"打开", "", func(v Conv) (any, error) {
 			return nil, v.Open(ctx, OpenSpec{Session: "s1", Cwd: "/h/p", Options: Options{AutoTitle: true, CompactPercent: 80}})
@@ -167,7 +166,6 @@ func TestConvActivityHasNoConv(t *testing.T) {
 	}
 }
 
-// 核心拒绝的原因原样交回；该有结果的没给时报 ErrNoResult。
 func TestConvErrors(t *testing.T) {
 	ctx := context.Background()
 	f := &convCaller{err: errors.New("没有打开这个对话")}

@@ -11,7 +11,6 @@ func quote(s string) string {
 	return string(b)
 }
 
-// 另一个对话发来的消息：靠右的卡片，顶上「来自对话 名字」，正文不在用户气泡里；长的默认收着，点标题展开；右键复制正文。
 func TestPeerMessage(t *testing.T) {
 	long := strings.Repeat("一行说明\n", 6) + "最后一行"
 	ch := New()
@@ -56,7 +55,6 @@ func TestPeerMessage(t *testing.T) {
 	}
 }
 
-// 查找命中长会话消息时临时展开，取消查找后恢复原折叠状态；用户手动展开的不受影响。
 func TestPeerMessageFindExpandsTemporarily(t *testing.T) {
 	long := strings.Repeat("一行说明\n", 6) + "独一无二的尾行"
 	ch := New()
@@ -95,7 +93,6 @@ func TestPeerMessageFindExpandsTemporarily(t *testing.T) {
 	}
 }
 
-// 跨 CLI 对等消息卡片显示对方来源工具名，带 peer_session 时可点击跳转对应对话。
 func TestPeerMessageHarnessBadgeAndOpenLink(t *testing.T) {
 	ch := New()
 	var opened string

@@ -14,11 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake 验证桌面端前台流式输出期间：
-// 1. 息屏静默客户端收到的过程帧（conv.items 与非关键 conv.state）为 0；
-// 2. prompts 与附带最终回答的 conv.turn(finished) 即时送达；
-// 3. 退出静默后补发整份快照，条目与状态完全对齐；
-// 4. 亮屏退后台客户端在桌面端前台 100ms 持续输出时保持独立 2s 节流，不受桌面端拖累。
 func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 	var mu sync.Mutex
 	msgsByClient := map[int][]map[string]any{}
@@ -55,7 +50,6 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 	c := New("c-silent", Spec{Cwd: "/w", Session: "s-silent"}, deps, send)
 	defer c.close()
 
-	// 客户端 1：桌面端前台；客户端 2：手机息屏静默；客户端 3：手机亮屏退后台（超级岛）
 	if err := c.Hold(1, "desk", Options{Away: false, Silent: false}); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +63,6 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 	take(2)
 	take(3)
 
-	// 桌面端前台持续产生多次 100ms 级流式输出与 last_activity 变化
 	for i := 0; i < 4; i++ {
 		nowMu.Lock()
 		now = now.Add(200 * time.Millisecond)
@@ -99,7 +92,6 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("亮屏退后台客户端在 2 秒节流窗口内不应被桌面端 100ms 输出拖累，实际收到 %d 帧: %v", len(awayMsgs), awayMsgs)
 	}
 
-	// 推进时钟满 2 秒：亮屏退后台客户端按独立游标收到轻量增量（full!=true），息屏静默客户端仍为 0 帧
 	nowMu.Lock()
 	now = now.Add(awayPublishDelay + 100*time.Millisecond)
 	nowMu.Unlock()
@@ -120,7 +112,6 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("静默客户端不应在 awayFlushClients 时收到流式补推，实际收到: %v", got)
 	}
 
-	// 再推进时钟满 2 秒并自然 flush：同帧既有 conv.state（last_activity）又有 conv.items 变更，Away 客户端须同帧两者均收到
 	nowMu.Lock()
 	now = now.Add(awayPublishDelay + 100*time.Millisecond)
 	nowMu.Unlock()
@@ -146,7 +137,6 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("满 2 秒自然 flush 时 Away 客户端应同帧同时收到 conv.state 与 conv.items，实际 state=%v items=%v", naturalState, naturalItems)
 	}
 
-	// 触发等待用户确认：静默客户端必须即时收到 prompts，且不夹带 conv.items
 	_, _ = c.Call(func() (any, error) {
 		c.enqueuePrompt(&prompt.Prompt{RequestID: "req-silent-1", Kind: prompt.KindPermission, ToolName: "Bash"})
 		return nil, nil
@@ -165,7 +155,6 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("静默客户端应即时收到 prompts，实际消息: %v", promptMsgs)
 	}
 
-	// 结束本轮：静默客户端不收 conv.items，但收到带最终回答的 conv.turn(finished)
 	_, _ = c.Call(func() (any, error) {
 		c.busy = true
 		c.r.ApplyAssistantAt(transcript.Message{
@@ -191,7 +180,6 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("静默客户端应收到附带最终回答的 conv.turn(finished)，实际消息: %v", finishMsgs)
 	}
 
-	// 亮屏退出静默：按单客户端独立游标补齐增量，条目与状态完全对齐
 	_, _ = c.Call(func() (any, error) {
 		opts := Options{Away: false, Silent: false}
 		_, err := handlers["conv.options"](c, 2, request{Options: &opts})
@@ -215,15 +203,12 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 	}
 }
 
-// TestSwarmIdlePollingStopsWhenAllHoldersAwayAndWakesOnReturn 验证无活跃 swarm 成员且全员退后台时停止磁盘轮询，
-// 客户端切回前台时立即恢复轮询并异步刷新。
 func TestSwarmIdlePollingStopsWhenAllHoldersAwayAndWakesOnReturn(t *testing.T) {
 	synctest.Test(t, testSwarmIdlePollingAway)
 }
 
 func testSwarmIdlePollingAway(t *testing.T) {
 	var reads atomic.Int32
-	// after 让时间走过 d，返回这期间读了几次盘。
 	after := func(d time.Duration) int32 {
 		synctest.Wait()
 		before := reads.Load()
@@ -256,7 +241,6 @@ func testSwarmIdlePollingAway(t *testing.T) {
 		t.Fatalf("前台一小时只读了 %d 次盘，应按间隔轮询", n)
 	}
 
-	// 切为 Away=true：无活跃成员时应停止轮询
 	_, _ = c.Call(func() (any, error) {
 		opts := Options{Away: true}
 		_, err := handlers["conv.options"](c, 1, request{Options: &opts})
@@ -266,7 +250,6 @@ func testSwarmIdlePollingAway(t *testing.T) {
 		t.Fatalf("全员退后台且无活跃成员期间又读了 %d 次盘", n)
 	}
 
-	// 切回前台：立即唤醒异步读盘并恢复轮询
 	before := reads.Load()
 	_, _ = c.Call(func() (any, error) {
 		opts := Options{Away: false}

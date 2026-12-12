@@ -16,7 +16,6 @@ import (
 // movingRow 是拖动中的那一行（mygo 拖的值）。
 type movingRow struct{ s hostlink.Session }
 
-// dropLine 是拖动时一行上显示的插入横线：没有、在上沿、在下沿。
 type dropLine int
 
 const (
@@ -66,12 +65,10 @@ func (a *App) chatsHeaderDrop(header ui.Element, canPin bool) dropLine {
 	return lineBelow
 }
 
-// canDrag：侧栏的会话行这时能拖动改位置——没在多选（搜索结果、归档里的行本来就不拖）。
 func (a *App) canDrag() bool {
 	return !a.ops.selecting()
 }
 
-// movable 让会话 s 的这一行能拖、能接住拖来的行：落下时挪过去（hub.Move，支持同组与跨组），拖着经过时返回要显示的横线。
 func (a *App) movable(row ui.Element, s hostlink.Session) dropLine {
 	row.Drag(movingRow{s})
 	if row.Dragging() {
@@ -100,7 +97,6 @@ func (a *App) movable(row ui.Element, s hostlink.Session) dropLine {
 	return lineAbove
 }
 
-// draw 在行里画插入横线：2 高、正文色，压在行的上沿或下沿（两行之间的空隙正中）。
 func (l dropLine) draw(c *ui.Context) {
 	if l == noLine {
 		return

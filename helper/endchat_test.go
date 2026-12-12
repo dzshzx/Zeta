@@ -9,11 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 )
 
-// 结束对话（conv.end）时核心里的对话没接着进程，而本包托管、闲着的进程还在跑这个会话：照样结束它。
-// 核心只在有人发消息或进程在干活时接着托管进程；对话没人拿着闲满 30 秒、核心换了（交班不接闲着的）以后，
-// 再打开这个会话的对话 proc 是空的，进程要等那台主机的闲置超时（可设到一小时）才由看门狗收掉。
-// 以前 conv.end 只结束对话接着的进程，这时什么也不做，列表里这个会话一直是运行中（手机上「结束对话」没反应）。
-// 这里用交班造出这个样子：旧核心里答完一轮，新核心接班（闲着的不接回），在新核心里打开同一个会话再结束。
 func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"答完了"}]}`)
@@ -30,7 +25,6 @@ func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 		t.Fatalf("没拿到会话号：%v", view.state)
 	}
 
-	// 新版本的 serve 连上来：旧核心交班，闲着的托管进程留着、新核心不接
 	_ = a.in.Close()
 	a.exited()
 	useBuild(t, "9")
@@ -51,7 +45,6 @@ func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 	}
 }
 
-// hostedFor：本包有活着的托管进程在跑会话 session（hostedProcesses 列出的）。
 func hostedFor(e *env, session string) bool {
 	return slices.ContainsFunc(e.HostedProcesses(), func(h conv.Hosted) bool { return h.Session == session })
 }

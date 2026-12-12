@@ -101,7 +101,7 @@ func NewCreditsExtra(balance float64) *UsageExtra {
 	}
 	rounded := math.Round(balance)
 	if rounded == 0 {
-		rounded = 0 // 归一化 -0.0
+		rounded = 0
 	}
 	dp := 0
 	return &UsageExtra{

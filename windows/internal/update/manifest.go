@@ -63,7 +63,6 @@ func ParseManifest(data []byte) (*Manifest, error) {
 	return m, nil
 }
 
-// fields 按类型取清单里的一项：字符串只认 JSON 字符串，数字只认不带引号的整数。
 type fields map[string]json.RawMessage
 
 func (f fields) str(key string) string {

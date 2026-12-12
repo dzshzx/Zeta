@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// openChat 加一台假设备、在上面开新对话并等它打开；answer 答对话连接上的请求（nil 是都答空）。
 func openChat(t *testing.T, answer func(hubtest.Call) (json.RawMessage, error)) (*Core, *hubtest.Devices, *hubtest.ChatLink, chan struct{}) {
 	t.Helper()
 	c, d, changed := newWatchedCore(t)
@@ -45,7 +44,6 @@ func openChat(t *testing.T, answer func(hubtest.Call) (json.RawMessage, error)) 
 	return c, d, d.Chat(id), changed
 }
 
-// tookCall 等到对话连接上收到 method，返回它。
 func tookCall(t *testing.T, c *Core, changed chan struct{}, l *hubtest.ChatLink, method string) hubtest.Call {
 	t.Helper()
 	var got *hubtest.Call
@@ -60,7 +58,6 @@ func tookCall(t *testing.T, c *Core, changed chan struct{}, l *hubtest.ChatLink,
 	return *got
 }
 
-// 改写、重新生成、删除一轮、还原代码各交给核心对应的请求。
 func TestRoundActions(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	fg := fullState(t, c).ForegroundChat()
@@ -71,7 +68,6 @@ func TestRoundActions(t *testing.T) {
 	if x := tookCall(t, c, changed, l, "conv.rewrite"); x.Str("target") != "u1" || x.Str("text") != "改过的" {
 		t.Fatalf("改写 %s", x.JSON())
 	}
-	// 带回原消息里的图：是图片的照带（Original 跟着），认不出的不带
 	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n0000"))
 	call[map[string]bool](t, c, "rewrite", map[string]any{"target": "u5", "text": "带图", "images": []map[string]string{
 		{"data": png, "original": "/w/a.png"}, {"data": base64.StdEncoding.EncodeToString([]byte("不是图"))}}})
@@ -111,7 +107,6 @@ func TestRoundActions(t *testing.T) {
 	})
 }
 
-// codechanges 答核心说的会改动的文件；没有可还原的时答 null。
 func TestCodeChanges(t *testing.T) {
 	c, _, _, _ := openChat(t, func(x hubtest.Call) (json.RawMessage, error) {
 		if x.Method == "conv.code_changes" && x.Str("target") == "u1" {
@@ -131,7 +126,6 @@ func TestCodeChanges(t *testing.T) {
 	}
 }
 
-// fork 交 conv.fork，分成后聊天页换成新对话。
 func TestFork(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	var before any
@@ -146,7 +140,6 @@ func TestFork(t *testing.T) {
 	})
 }
 
-// 会话被别处占着时 state 带着那边的样子；handover 请核心把会话接过来。
 func TestHandover(t *testing.T) {
 	c, d, l, changed := openChat(t, nil)
 	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","blocked":true,"occupant":{"status":"idle","hands_over":true,"app":"terminal"}}`)
@@ -172,8 +165,6 @@ func TestHandover(t *testing.T) {
 	})
 }
 
-// 聊天页结束外部占用会话时未确认返回确认文案、确认后经 sessions.end_elsewhere 停掉外部进程；
-// 聊天框经 chat.send 发 /exit 时同样按忙闲分发。
 func TestChatEndExternalCallsEndElsewhere(t *testing.T) {
 	c, d, l, changed := openChat(t, nil)
 	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","blocked":true,"occupant":{"status":"idle","hands_over":true,"app":"terminal"}}`)
@@ -205,7 +196,6 @@ func TestChatEndExternalCallsEndElsewhere(t *testing.T) {
 	}
 }
 
-// chat.send 拦截纯 /exit、/quit：未运行静默忽略，空闲直接结束，进行中返回 ActionConfirm 不发给模型。
 func TestChatSendExitDispatch(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	countMethod := func(method string) int {
@@ -218,7 +208,6 @@ func TestChatSendExitDispatch(t *testing.T) {
 		return n
 	}
 
-	// 1. 进程未运行：静默返回 ok，不发 conv.send/conv.end
 	_ = l.Took()
 	if got := call[ActionReply](t, c, "chat.send", map[string]any{"text": "/exit"}); !got.OK || got.Confirm != nil {
 		t.Fatalf("未运行时 /exit：%+v", got)
@@ -229,7 +218,6 @@ func TestChatSendExitDispatch(t *testing.T) {
 		}
 	}
 
-	// 2. 空闲进程：直接 conv.end
 	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","process":true,"busy":false}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Process })
 	_ = l.Took()
@@ -240,7 +228,6 @@ func TestChatSendExitDispatch(t *testing.T) {
 		t.Fatalf("空闲时 /quit 应发 conv.end，实际 %d", got)
 	}
 
-	// 3. 回答中：返回 Confirm，不发 conv.end 也不发 conv.send
 	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","process":true,"busy":true}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Busy })
 	_ = l.Took()
@@ -254,7 +241,6 @@ func TestChatSendExitDispatch(t *testing.T) {
 		}
 	}
 
-	// 4. 输入栏挂有未上传成功的附件芯片（attachment_count > 0 但 files/images 为空）：不视为纯 /exit，按普通消息发给 conv.send
 	_ = l.Took()
 	gotWithAtt := call[ActionReply](t, c, "chat.send", map[string]any{"text": "/exit", "attachment_count": 1})
 	if !gotWithAtt.OK || gotWithAtt.Confirm != nil {
@@ -265,7 +251,6 @@ func TestChatSendExitDispatch(t *testing.T) {
 	}
 }
 
-// elicit：表单填得不对时答各项的原因，填对了答空。
 func TestElicit(t *testing.T) {
 	c, _, l, changed := openChat(t, func(x hubtest.Call) (json.RawMessage, error) {
 		if x.Method == "conv.elicit" && fmt.Sprint(x.Params["action"]) == "accept" {
@@ -285,7 +270,6 @@ func TestElicit(t *testing.T) {
 	}
 }
 
-// image 按图的种类取：会话记录里的经 sessions.image，回答里写的主机路径经 images.file。
 func TestImage(t *testing.T) {
 	c, d, _, _ := openChat(t, nil)
 	d.Handle("sessions.image", func(_ *hubtest.ChatLink, call hubtest.Call) (json.RawMessage, error) {
@@ -318,7 +302,6 @@ func TestImage(t *testing.T) {
 	}
 }
 
-// file 取图在主机文件被删除后，经 hub/chat 回退到主对话或对应子代理中最近一次 ReadFrom 同路径的工具图。
 func TestImageFileFallbackReadFrom(t *testing.T) {
 	c, d, l, changed := openChat(t, nil)
 	d.Handle("images.file", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
@@ -337,7 +320,6 @@ func TestImageFileFallbackReadFrom(t *testing.T) {
 		t.Fatalf("主对话删图回退失败：%q", data)
 	}
 
-	// 子代理删图回退。
 	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "sub-1", "on": true})
 	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("sub-1"); return ok })
 	subB64 := base64.StdEncoding.EncodeToString([]byte("sub-fallback"))
@@ -355,7 +337,6 @@ func TestImageFileFallbackReadFrom(t *testing.T) {
 	}
 }
 
-// 取内联图时对话被关掉（含并发关闭）：返回未打开错误，不发生空指针解引用崩溃。
 func TestInlineImageAfterCloseNoPanic(t *testing.T) {
 	c, _, _, _ := openChat(t, nil)
 	done := make(chan struct{})

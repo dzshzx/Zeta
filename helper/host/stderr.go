@@ -16,7 +16,6 @@ const (
 	maxStderrArchives     = 20
 )
 
-// readStderrTail 读取 err.log 末尾最多 maxBytes 字节，裁掉开头不完整的 UTF-8 字节并返回合法文本。
 func readStderrTail(path string, maxBytes int64) string {
 	raw, err := readFileTail(path, maxBytes)
 	if err != nil || len(raw) == 0 {
@@ -25,7 +24,6 @@ func readStderrTail(path string, maxBytes int64) string {
 	return utf8Text(raw)
 }
 
-// readFileTail 读取文件末尾最多 maxBytes 字节。
 func readFileTail(path string, maxBytes int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -48,7 +46,6 @@ func readFileTail(path string, maxBytes int64) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// archiveStderr 在进程退出时把非空 err.log 的最后 64 KB 转存到 cacheDir/stderr/，仅保留最近 20 份。
 func archiveStderr(cacheDir, key, harness string, exitCode int, errLogPath string, now time.Time) error {
 	tailBytes, err := readFileTail(errLogPath, archiveStderrMaxBytes)
 	if err != nil || len(tailBytes) == 0 {
@@ -77,7 +74,6 @@ func archiveStderr(cacheDir, key, harness string, exitCode int, errLogPath strin
 	return nil
 }
 
-// pruneStderrArchives 按修改时间降序只保留最新的 keep 份日志，删掉其余文件。
 func pruneStderrArchives(dir string, keep int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

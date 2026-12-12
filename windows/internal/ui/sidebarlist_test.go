@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 侧栏的会话列表只建看得见的几行（sideRows）；看不见的照样能全选、滚过去能看到。
 func TestSidebarBuildsOnlyRowsInView(t *testing.T) {
 	f := newChatFixture(t)
 	const n = 300

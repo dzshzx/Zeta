@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 单元测试：验证 12 项权限评估矩阵与 `RootExec` 修复脚本规格。 */
 class PermissionHealthCoreTest {
     private val allGood =
         PermissionSnapshot(

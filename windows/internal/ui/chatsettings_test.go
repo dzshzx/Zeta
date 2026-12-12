@@ -8,8 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
-// 聊天里的 /config、/permissions（chatpage 的 TestSlashSettingsOpenForCurrentChat）打开对话所在那台的设置，不用侧栏所选的设备：
-// /permissions 直达那种工具的权限页、按对话的工作目录读，返回时工具页只读一次；回到应用时那个对话还开着。
 func TestChatOpensDeviceSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -52,7 +50,7 @@ func TestChatOpensDeviceSettings(t *testing.T) {
 
 func (f *chatFixture) checkDeviceHomeOnBack(t *testing.T) {
 	t.Helper()
-	f.click(t, locales.WidgetBack()) // 工具清单返回权限页
+	f.click(t, locales.WidgetBack())
 	f.click(t, locales.WidgetBack()) // 权限页返回工具页
 	f.tt.Frame()
 	count := 0

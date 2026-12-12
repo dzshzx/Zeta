@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// modelLists 返回用于解析当前对话模型显示名的候选清单切片；批量渲染行时在循环外调用一次即可。
 func (a *Page) modelLists(p *chatPane) [][]chat.ModelOption {
 	if p == nil {
 		return nil
@@ -27,12 +26,10 @@ func (a *Page) modelLists(p *chatPane) [][]chat.ModelOption {
 	return nil
 }
 
-// modelDisplayName 用中枢 chat.ModelName 解析模型显示名（先查对话与设备的模型清单，查不到回退可读名或原 ID）。
 func (a *Page) modelDisplayName(p *chatPane, id string) string {
 	return chat.ModelName(id, a.modelLists(p)...)
 }
 
-// modelFeed 是设备页上次交给配置页的模型来源；没变就不再交。
 type modelFeed struct {
 	source                    *hub.ModelSource
 	descriptors               *sessionproto.HarnessInfo
@@ -66,7 +63,6 @@ func (a *Page) SyncDeviceModels(cfg *claudecfg.Page, x sshlink.Host, tool string
 	a.feedDeviceModels(cfg, s, available, ts, x.ID)
 }
 
-// feedDeviceModels 把 s 的模型交给配置页，和上次交的一样时不交。
 func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, available bool, ts *DeviceModels, backend string) {
 	feed := modelFeed{source: s, available: available}
 	// 工具描述和模型清单独立到达。中枢换一份描述时也要重新计算子代理选项。
@@ -183,7 +179,6 @@ func menuChoiceHint(items []chat.MenuChoice, chosen string) string {
 	return ""
 }
 
-// menuChoices 把 items 列成模型菜单里的选项，选了就换。
 func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen string) {
 	for _, o := range items {
 		if m.Choice(o.Name, o.Value == chosen) {
@@ -193,7 +188,6 @@ func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen strin
 	}
 }
 
-// effortMenu 普通档位与特殊模式共同单选，速度和 Ultracode 独立。
 func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	spec := m.EffortMenu(p.state)
 	speed := chat.BuildSpeedSpec(p.state, m.Harness, m.FallbackModel, m.LatestOptions, m.OlderOptions)

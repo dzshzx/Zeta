@@ -67,8 +67,6 @@ func TestTempImages(t *testing.T) {
 	}
 }
 
-// 同一张图同时要几次（看大图的拖出去和复制一起来）：只取、只写一次，后来的等先来的那次的结果。
-// 取数据卡在 gate 上：第一次进了取数据以后再起第二次，等它确实停下来（blockedIn）再看取了几次，然后放开。
 func TestTempImagesShareOneWrite(t *testing.T) {
 	f := newFixture(t)
 	files := f.app.images
@@ -100,13 +98,11 @@ func TestTempImagesShareOneWrite(t *testing.T) {
 	}
 }
 
-// tempAgain 是 TestTempImagesShareOneWrite 的第二次 Temp：单独一个函数，blockedIn 按名字在调用栈里认它。
 func tempAgain(files *imageFiles, fetch func() ([]byte, error), paths chan<- string) {
 	p, _ := files.Temp("k", "a.png", fetch)
 	paths <- p
 }
 
-// blockedIn 等到调用栈里有函数 name 的那个 goroutine 停在收通道上（最多 5 秒，到了算失败）。
 func blockedIn(t *testing.T, name string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -123,7 +119,6 @@ func blockedIn(t *testing.T, name string) {
 	t.Fatalf("%s 没停下来", name)
 }
 
-// 另存为：标题是「保存图片」，类型按文件名的扩展名给。
 func TestSaveImageFilter(t *testing.T) {
 	f := newFixture(t)
 	var got []mygo.FileFilter

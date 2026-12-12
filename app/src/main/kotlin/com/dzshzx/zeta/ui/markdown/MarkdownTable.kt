@@ -37,13 +37,10 @@ private val CellPaddingY = 9.dp
 private val TableCorner = ZetaCorner.Nested
 private val Hairline = 0.5.dp
 
-/** 单元格里行内公式的最大宽度：最宽的列减去左右内边距。 */
 private val CellMathWidth = MaxColumn - CellPaddingX * 2
 
-/** 列与列之间的竖线比横线再淡一些。 */
 private const val COLUMN_LINE_ALPHA = 0.65f
 
-/** 测量出的网格：各列、各行的边界（像素）。快照状态，只在绘制时读，没测量时不画。 */
 @Stable
 private class TableGrid {
     var columns by mutableStateOf(IntArray(0))
@@ -55,7 +52,6 @@ private class TableGrid {
     }
 }
 
-/** 表格：列宽取各列不折行的自然宽度（72dp 到 260dp），总宽不够可用宽度时按比例撑满，超出时整张表横向滚动。 表头铺底色，行间横线、列间竖线，外面一圈细边并裁成圆角。 */
 @Composable
 internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Modifier) {
     val style = scope.style
@@ -158,7 +154,6 @@ private fun MeasureScope.measureTable(
     }
 }
 
-/** 各列宽度：自然宽度限制在上下限之间；总宽小于可用宽度时按比例分掉差额，取整余下的给最后一列。 */
 private fun MeasureScope.columnWidths(
     measurables: List<Measurable>,
     columnCount: Int,

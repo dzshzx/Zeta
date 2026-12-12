@@ -22,11 +22,9 @@ const OpenTimeout = 30 * time.Second
 
 // Client 管一条 serve 连接上打开的各个对话。方法可以在任何 goroutine 里调。
 type Client struct {
-	// api 是经这条连接调的核心。
 	api    *coreapi.Client
 	notify func()
 
-	// reopenSem 串行化 Reconnected，确保同一连接上不会并发对同名对话发 conv.open。
 	reopenSem chan struct{}
 
 	mu     sync.Mutex
@@ -92,7 +90,6 @@ func (c *Client) Open(ctx context.Context, spec Spec) (*Conversation, error) {
 	c.mu.Lock()
 	c.seq++
 	conv := newConversation(c, "w"+strconv.Itoa(c.seq), spec)
-	// 先登记再发：核心可能在应答之前就推来这个对话的整份状态。
 	c.convs[conv.name] = conv
 	c.mu.Unlock()
 	if spec.BeforeOpen != nil {
@@ -136,11 +133,6 @@ func (c *Client) HasStale() bool {
 	return false
 }
 
-// Reconnected：连接连上了（第一次，或断开后新的 serve 进程）。在更早的、已经断了的连接上打开成的对话（Disconnected 标过的）
-// 按原来的名字重新打开，核心推来整份状态和条目；连接断开期间核心也可能重启过，这样都能接上。
-// 在这条连接上打开成的、还在打开的不动：同一条连接上再开同一个名字核心会拒绝。
-// 同一 Client 上并发调用 Reconnected 会按次序串行执行；ctx 取消时立即返回。
-// 打不开的对话留着、标成没连上，由调用方按退避重试或下次连上再开，返回遇到的第一个错误。
 func (c *Client) reopenOne(ctx context.Context, conv *Conversation) error {
 	if !conv.needsReopen() {
 		return nil
@@ -196,7 +188,6 @@ func (c *Client) forget(conv *Conversation) {
 	c.mu.Unlock()
 }
 
-// push 是 serve 推来的一行里这里要看的部分。
 type push struct {
 	Type string `json:"type"`
 	Conv string `json:"conv"`

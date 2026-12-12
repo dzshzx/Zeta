@@ -39,7 +39,6 @@ func (m *Manager) resend(c *Conversation, client int, method string, r request) 
 	}), nil
 }
 
-// originalMessage 是用户消息 it 原样的内容：文字、附件路径和图片的数据。
 func (s SessionStore) originalMessage(it transcript.Item) (Message, error) {
 	m := Message{Text: it.Text, Files: it.Files}
 	for _, im := range it.Images {
@@ -56,7 +55,6 @@ func (s SessionStore) originalMessage(it transcript.Item) (Message, error) {
 	return m, nil
 }
 
-// imageOf 是聊天条目里的一张图的数据：会话记录里的去记录里取，实时发出的带着数据（格式从数据认）。
 func (s SessionStore) imageOf(im transcript.Image) (Image, error) {
 	switch {
 	case im.Kind == "session" && s.SessionImage != nil:
@@ -70,7 +68,6 @@ func (s SessionStore) imageOf(im transcript.Image) (Image, error) {
 	return Image{MediaType: mediaType, Data: im.Data}, err
 }
 
-// sniffImage 从 base64 的开头认出图片的格式（image/png 等）。
 func sniffImage(data string) (string, error) {
 	head := data[:min(len(data), 684)] // 解出约 512 字节就够认
 	head = head[:len(head)/4*4]

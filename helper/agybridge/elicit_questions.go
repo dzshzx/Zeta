@@ -15,7 +15,7 @@ type elicitQuestionMap struct {
 type elicitMappedQuestion struct {
 	key      string // 如 "q1"
 	otherKey string // 如 "q1_other"，没有时为空
-	question string // 题干原文，对应 answers map 的键
+	question string
 	multi    bool
 	options  []elicitMappedOption
 }

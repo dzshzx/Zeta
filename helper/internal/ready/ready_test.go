@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// 等子进程已被回收再读。保留一个写端模拟登录脚本的后台进程。
 func TestReadyPrecedesExit(t *testing.T) {
 	for _, tc := range []struct {
 		script string

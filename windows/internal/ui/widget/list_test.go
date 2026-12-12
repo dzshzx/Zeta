@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 可点击的列表行点在副标题上照常触发点击、鼠标显示手形光标；不可点击的行保留副标题可选中复制。
 func TestListRowSummaryClickAndSelectable(t *testing.T) {
 	clicked := 0
 	tt := tester.New(func(c *ui.Context) {
@@ -50,7 +49,6 @@ func TestListRowSummaryClickAndSelectable(t *testing.T) {
 	}
 }
 
-// SummaryMaxLines 为 0 时副标题不限行，设正数时按指定行数截断。
 func TestListRowSummaryMaxLines(t *testing.T) {
 	longText := "第一行说明\n第二行说明\n第三行说明\n第四行说明\n第五行说明"
 	tt := tester.New(func(c *ui.Context) {
@@ -73,7 +71,6 @@ func TestListRowSummaryMaxLines(t *testing.T) {
 	}
 }
 
-// 长分组标题与 headerEnd 并排时，标题自动收缩省略，不把右侧按钮挤出可视范围。
 func TestSectionHeadingDoesNotSqueezeHeaderEnd(t *testing.T) {
 	longTitle := strings.Repeat("很长的分组标题", 20)
 	tt := tester.New(func(c *ui.Context) {

@@ -13,7 +13,6 @@ import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.core.ms
 import kotlin.concurrent.thread
 
-/** 主线程投递接缝：生产经主线程 [Handler] 投递，单元测试可同步或手动推进执行。 */
 internal interface MainThread {
     fun post(action: Runnable)
 
@@ -94,7 +93,6 @@ internal class AgentDisplaySlot(
     private val audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     private val idleSleepMsProvider: () -> Long = { TestTimer.AgentDisplayIdle.ms(IDLE_SLEEP_MS) },
 ) {
-    /** 主线程记录的当前后台屏幕句柄（含单元测试假屏）。 */
     private var uiDisplay by mutableStateOf<AgentDisplay?>(null)
 
     /** 这个对话的后台屏幕（界面渲染用，只在主线程上改；internal set 供界面测试摆状态用）。 */
@@ -104,7 +102,6 @@ internal class AgentDisplaySlot(
             uiDisplay = value
         }
 
-    /** 主线程看到的后台屏幕句柄（真屏或单元测试假屏）。 */
     internal val displayOnUi: AgentDisplay?
         get() = uiDisplay
 
@@ -184,7 +181,6 @@ internal class AgentDisplaySlot(
     /** 屏上的应用变了（比如移走了一个）。 */
     fun changed() = main.post { onChanged() }
 
-    /** 辅助进程意外退出：后台屏幕已经没了。 */
     private fun onGone(screen: AgentDisplay) {
         if (current !== screen) return
         current = null
@@ -205,7 +201,6 @@ internal class AgentDisplaySlot(
         if (uiDisplay === screen) {
             uiDisplay = null
             agentDisplayApp = null
-            // 屏没了接管不下去：改为暂停，等用户在胶囊上点继续
             if (gate.userControlling) gate.set(pause = true, control = false)
         }
         onChanged()
@@ -237,7 +232,6 @@ internal class AgentDisplaySlot(
     private val idleCheck = Runnable {
         if (current != null && !busy() && idle()) {
             thread(name = "zeta-phone-idle", isDaemon = true) {
-                // 等锁的时候可能又用上了
                 synchronized(lock) { if (idle()) current?.sleep() }
             }
         }
@@ -269,7 +263,6 @@ internal class AgentDisplaySlot(
         }
     }
 
-    // 设备测试可以在测试版里调短（TestTimer.AgentDisplayIdle）
     private val idleSleepMs
         get() = idleSleepMsProvider()
 

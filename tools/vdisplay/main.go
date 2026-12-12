@@ -28,7 +28,6 @@ const usageHead = `后台虚拟屏：在不占用主屏的情况下运行、截�
   设 ZETA_ALLOW_PHONE_MAIN=1（phone-run 认同一个开关，脚本里的 vd 跟着继承）。
 `
 
-// spec 是一条命令。用法、参数个数、参数核对、怎么执行都写在 commands 这一张表里：加命令只加一项。
 type spec struct {
 	name, params string                 // 命令名，用法里参数的写法
 	help         string                 // 用法里的说明，可以多行
@@ -108,10 +107,8 @@ force-stop 会让系统把那个包的无障碍服务从启用列表里拿掉，
 		run: func(v *vd, _ *command) { v.stop() }},
 }
 
-// inputArgs 是 tap、swipe 的执行：命令名和参数原样交给 input。
 func inputArgs(v *vd, c *command) { v.input(c.name + " " + strings.Join(c.args, " ")) }
 
-// usage 是这条命令在用法里的那一段：一行写法，说明缩进在下面。
 func (s *spec) usage() string {
 	head := "  vd " + s.name
 	if s.params != "" {
@@ -120,7 +117,6 @@ func (s *spec) usage() string {
 	return head + "\n      " + strings.ReplaceAll(s.help, "\n", "\n      ") + "\n"
 }
 
-// usage 是不带参数时打印的全部用法。
 func usage() string {
 	var b strings.Builder
 	b.WriteString(usageHead)
@@ -146,7 +142,6 @@ var (
 	hubAssignment = regexp.MustCompile(`(?s)^([A-Za-z0-9_]+)(?::(s|i|l|b|set))?=(.*)$`)
 )
 
-// parse 认出命令、核对参数，出错时返回给人看的说明。
 func parse(argv []string) (command, error) {
 	var c command
 	var rest []string
@@ -278,7 +273,6 @@ func mainCheck(onPhone bool, want string, allowed bool) error {
 	return mainAllowed(device, false, allowed)
 }
 
-// die 把说明写到标准错误，以退出码 1 退出。
 func die(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", a...)
 	os.Exit(1)

@@ -68,7 +68,6 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         return
     }
     val base = deviceSettings.claudeLocal(backend).effectiveIdleChoices()
-    // 存着的值不在几档里时（比如在别的客户端上设的）也列出来，免得显示成别的
     val choices = base + listOfNotNull(current?.takeIf { it !in base })
     DropdownPreference(
         title = Strings.settingsIdleTimeout(),
@@ -78,7 +77,6 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         },
         items = choices.map(::idleLabel),
         selectedIndex = choices.indexOf(current),
-        // 还没读到、读不到时灰着，不显示值
         unknownValue = "",
         enabled = current != null,
         onSelectedIndexChange = { index ->

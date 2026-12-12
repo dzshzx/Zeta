@@ -96,14 +96,13 @@ type Context struct {
 	books    map[string]*PriceBook
 	// 本次运行已尝试过对齐的价格表来源 → 是否刷新成功：同一次运行里不再抓第二次（见 ensurePrices）
 	priceAttempts map[string]bool
-	localSynced   bool // 本次运行已把本机的用量入库（见 syncLocal）
+	localSynced   bool
 	// 各工具本轮会话日志扫描结果缓存（按工具只扫一次，多账号复用）
 	toolSync        map[string]*toolSyncStats
 	sessionAccounts map[string][]accountRow
 	claudeAdded     map[string]int
 	claudeDeferred  []*Event
-	// 多工具统一账号归属索引（session-accounts.jsonl + account-switches.jsonl）
-	attrib map[string]*toolAttribution
+	attrib          map[string]*toolAttribution
 	// 单次双向同步握手期间的本机账号映射缓存，导入远端新行或握手结束时失效
 	syncAccounts       []syncAccount
 	syncAccountsCache  bool
@@ -137,7 +136,6 @@ func newContext(db *DB, args *Args) (*Context, error) {
 
 func (ctx *Context) warn(msg string) { ctx.Warnings = append(ctx.Warnings, msg) }
 
-// warnings 是输出用的警告列表：没有警告时是空数组而不是 null。
 func (ctx *Context) warnings() []string {
 	if ctx.Warnings == nil {
 		return []string{}
@@ -159,7 +157,6 @@ func (ctx *Context) Book(src Source, reload bool) (*PriceBook, error) {
 	return book, nil
 }
 
-// testHookAddEvent 在写入前被调用，测试用它注入失败。
 var testHookAddEvent func(ev *Event) error
 
 // AddEvent 写入一次请求；同一请求再次出现时，只在后到的记录 output 计数更完整时覆盖计数与金额，
@@ -210,8 +207,6 @@ var eventUpsert = func() string {
 		"OR (events.effort IS NULL AND excluded.effort IS NOT NULL)) AND events.origin IS excluded.origin AND events.source = excluded.source"
 }()
 
-// eventValues 把一行的值按 eventFields 的顺序追加到 args。重复的文本（来源、文件、模型等）从 boxed 里取同一个值，
-// 同步导入几十万行时少做几百万次分配。
 func eventValues(args []any, ev *Event, boxed map[string]any) []any {
 	text := func(s *string) any {
 		if s == nil {
@@ -273,8 +268,6 @@ func fillEventToolAccount(ev *Event) {
 	}
 }
 
-// writeEvents 用一条语句写入一批来源已定的请求：按对应工具价格表与订阅倍率算等值美元金额，
-// 本机入库的（没有出处）现发序号。返回新增或补全的条数。
 func (ctx *Context) writeEvents(evs []*Event, merge bool) (int, error) {
 	if len(evs) == 0 {
 		return 0, nil
@@ -330,7 +323,6 @@ func (ctx *Context) AddReadingFull(source, tool, account, accountID, limitID str
 	return ctx.addReading(source, tool, account, accountID, limitID, window, ts, used, step, resets, droppedFrom, nil, 0)
 }
 
-// addReading 同 AddReadingFull；origin 与 seq 是从别的机器同步来的读数的出处与出处内序号，本机的（origin 为 nil）现发序号。
 func (ctx *Context) addReading(source, tool, account, accountID, limitID string, window int64, ts, used, step float64, resets int64, droppedFrom *float64, origin *string, seq int64) (bool, error) {
 	resets, err := ctx.Cycles.Canonical(source, limitID, window, resets, used)
 	if err != nil {

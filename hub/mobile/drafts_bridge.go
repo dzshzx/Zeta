@@ -143,7 +143,6 @@ func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
 	})
 }
 
-// draftOp 在核心 goroutine 上对草稿簿做 change，等它定下的存盘（返回的 wait，可以是 nil）写完，答改完以后的草稿。
 func (c *Core) draftOp(change func() (wait func())) (DraftsReply, error) {
 	var (
 		wait  func()

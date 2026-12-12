@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// accountsCaller 记下发出的方法名和参数，回 reply。
 type accountsCaller struct {
 	method string
 	params map[string]any
@@ -24,7 +23,6 @@ func (f *accountsCaller) Call(_ context.Context, method string, p map[string]any
 	return json.RawMessage(f.reply), nil
 }
 
-// TestAccountsMethods 核对每个函数发的方法名、参数，和解出来的结果（结果照 helper/accounts.go 的实际写法）。
 func TestAccountsMethods(t *testing.T) {
 	reset := time.Date(2026, 11, 23, 5, 0, 0, 0, time.UTC)
 	snap := `{"windows":[{"kind":"session","group":"session","used":0.86,"resetsAt":"2026-11-23T05:00:00Z","severity":"warning","active":true,"label":"5 小时"}],"updatedAt":"2026-11-23T03:00:00Z"}`
@@ -273,7 +271,6 @@ func TestAccountsMethods(t *testing.T) {
 	}
 }
 
-// TestAccountsSnapshotAt 核对按客户端时钟看额度和挑头条：被拒时是最满的，过了重置、解除时刻后从零算、是服务器挑的。
 func TestAccountsSnapshotAt(t *testing.T) {
 	now := time.Now()
 	s := QuotaSnapshot{Blocked: true, BlockedUntil: now.Add(time.Minute), Windows: []QuotaWindow{
@@ -294,7 +291,6 @@ func TestAccountsSnapshotAt(t *testing.T) {
 
 func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
 	t.Parallel()
-	// Claude：即便 5 小时窗口更高且带 Active，头条仍固定取全部模型周限
 	claude := QuotaSnapshot{Windows: []QuotaWindow{
 		{Kind: "session", Group: "session", Used: 0.85, Active: true},
 		{Kind: "weekly_all", Group: "weekly", Used: 0.12},
@@ -304,7 +300,6 @@ func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
 		t.Fatalf("Claude 头条应取全部模型周限：%+v %v", h, ok)
 	}
 
-	// Antigravity：即便 Claude / GPT 周限更高且带旧缓存的 Active，头条仍固定取 Gemini 周限
 	agy := QuotaSnapshot{Windows: []QuotaWindow{
 		{Kind: "weekly_scoped", Group: "weekly", Scope: "Gemini", Used: 0.19},
 		{Kind: "session_scoped", Group: "session", Scope: "Gemini", Used: 0.07},
@@ -330,7 +325,6 @@ func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
 	}
 }
 
-// 套餐的显示名：核心给了展示名（Ultra）就用它，没有时（旧存档、还没拉到资料）才由订阅类型写成。
 func TestPlanLabel(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -382,7 +376,6 @@ func TestFormatPercent(t *testing.T) {
 			t.Errorf("%s: FormatPercent(%v, %v) = %q，要 %q", tc.name, tc.pct, tc.step, got, tc.want)
 		}
 	}
-	// 精度从核心的 JSON 一路带到窗口上。
 	var w QuotaWindow
 	if err := json.Unmarshal([]byte(`{"kind":"weekly_all","step":0.1,"used":0.011000000000000001}`), &w); err != nil {
 		t.Fatal(err)

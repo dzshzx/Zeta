@@ -17,7 +17,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证全屏看图双指缩放松手时消费后续单指残留移动与抬起，避免误翻页或误触发单击。 */
 class ImageViewerPinchGestureTest : ComposeUiTest() {
     @Test
     fun pinchReleaseWithLingeringFingerDoesNotTapOrSwipePage() {
@@ -48,7 +47,6 @@ class ImageViewerPinchGestureTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        // 双指按下并捏合（缩放到 1.0 附近让 settle 落回原大），松开一指后另一指大幅左滑再抬起
         compose.onNodeWithTag("viewer-root").performTouchInput {
             down(0, Offset(center.x - 100f, center.y))
             down(1, Offset(center.x + 100f, center.y))

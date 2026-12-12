@@ -62,7 +62,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 一次工作流（Claude Code 的 Workflow）的页面：总进度、各阶段和每个子代理。打开时订阅 [runId] 的进展，点子代理进它的查看页。 */
 @Composable
 fun WorkflowScreen(
     conversationKey: String,
@@ -86,7 +85,6 @@ fun WorkflowScreen(
     DisposableEffect(conversation, runId) { onDispose { conversation.clearWorkflowPage() } }
 
     val live = whileStarted { conversation.workflowPage }?.takeIf { it.run.id == runId }
-    // 整页还没到时先照对话里的进度画，到了再补上每个子代理
     val page = live ?: conversation.workflows.firstOrNull { it.id == runId }?.let(::workflowPageOf)
     if (page == null) {
         WorkflowNotice(onBack) { EmptyRow(Strings.workflowGone()) }
@@ -116,7 +114,6 @@ private fun WorkflowNotice(onBack: () -> Unit, row: @Composable () -> Unit) {
     }
 }
 
-/** 只有进度、还没有子代理明细时的页面。 */
 internal fun workflowPageOf(run: WorkflowRun): WorkflowPage =
     WorkflowPage(
         run = run,
@@ -131,7 +128,6 @@ internal fun workflowPageOf(run: WorkflowRun): WorkflowPage =
             },
     )
 
-/** 无状态可测试的工作流页。 */
 @Composable
 internal fun WorkflowPageView(
     page: WorkflowPage,
@@ -142,7 +138,6 @@ internal fun WorkflowPageView(
 ) {
     val run = page.run
     var confirmStop by rememberSaveable { mutableStateOf(false) }
-    // 用户点过的阶段照用户的，没点过的照中枢给的：阶段做完时自己收起，轮到下一个时展开
     var toggled by rememberSaveable { mutableStateOf(emptyMap<String, Boolean>()) }
     MiuixPage(
         title = run.title.ifBlank { Strings.workflowTitle() },
@@ -190,7 +185,6 @@ internal fun WorkflowPageView(
     }
 }
 
-/** 总进度：「7/10 已结束」，右边几个在跑、几个失败，下面进度条、用时和用量。 */
 @Composable
 private fun WorkflowSummaryCard(run: WorkflowRun) {
     val colors = MiuixTheme.colorScheme
@@ -243,7 +237,6 @@ private fun WorkflowSummaryCard(run: WorkflowRun) {
     }
 }
 
-/** 「用时 3 分 46 秒 · 共 715K Token」；还在跑时每秒走字，只重组这一行。 */
 @Composable
 private fun WorkflowCost(run: WorkflowRun) {
     val elapsed =
@@ -260,7 +253,6 @@ private fun WorkflowCost(run: WorkflowRun) {
     )
 }
 
-/** 一个阶段的标题行：状态图标、名字、进度和用时。有子代理的能展开。 */
 @Composable
 private fun WorkflowGroupHeader(
     group: WorkflowPageGroup,
@@ -347,7 +339,6 @@ private fun LazyListScope.workflowAgentItems(
 
 private val AgentTextStart = CardRowHorizontalPadding + 16.dp + 12.dp
 
-/** 一个子代理：状态图标、它的标签、正在做的或结果、模型用时用量，行尾是状态词。还没开始的点不开。 */
 @Composable
 private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
     val colors = MiuixTheme.colorScheme
@@ -400,7 +391,6 @@ private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
             maxLines = 1,
             softWrap = false,
         )
-        // 点不开的也留出箭头的位置，各行状态词对齐
         if (onOpen != null) RowArrow() else Spacer(Modifier.width(18.dp))
     }
 }

@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// occurrences 是 text 里 query 出现的地方（字节区间）。
 func occurrences(text, query string) [][2]int {
 	var out [][2]int
 	for _, m := range appendOccurrences(nil, "", segment{text: text, lower: lowerSameWidth(text)}, lowerSameWidth(query)) {
@@ -91,7 +90,6 @@ func TestAnswerSourceMarksHits(t *testing.T) {
 	}
 }
 
-// 同一行内代码多次命中时，后续命中仍能标出当前项下划线并算出定位偏移。
 func TestMarkSourceInlineCodeMultipleHits(t *testing.T) {
 	ch := New()
 	answer := items.Item{Kind: items.Answer, ID: "a1", Text: "检查 `foo bar foo` 和 baz"}
@@ -135,7 +133,6 @@ func TestReselectKeepsPlace(t *testing.T) {
 	}
 }
 
-// 回答里标出的查找结果跟着当前那一处走：当前那一处在回答里时它带下划线，换到提问里后回答重新标、不再带下划线。
 func TestFindMarksFollowTheCurrentMatch(t *testing.T) {
 	ch := New()
 	answer := items.Item{Kind: items.Answer, ID: "a1", Text: "先 **粗体**，再粗体"}
@@ -158,8 +155,6 @@ func TestFindMarksFollowTheCurrentMatch(t *testing.T) {
 	}
 }
 
-// 没打开查找时，画对话、推来新条目都不为查找切段；打开以后每个能查的条目切一次，再推来新条目只切新的那条，
-// 画几帧都不重切；关掉查找以后又不切了。
 func TestFindExtractsOnlyWhileSearching(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "u1", Text: "粗体"}, {Kind: items.Answer, ID: "a1", Text: "先 **粗体**"}})

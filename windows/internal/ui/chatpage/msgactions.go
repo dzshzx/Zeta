@@ -28,12 +28,10 @@ import (
 // 还原代码可以同时删除这一轮。重新生成由核心照原消息重发（resend）。分支由中枢做（hub.Fork），聊天窗格换到新对话。
 // 核心没做成时照它的提示显示在输入栏上方。
 
-// msgActions 是一个对话的消息操作状态，随聊天窗格换（确认框归 paneDialog 统一互斥管理）。
 type msgActions struct {
 	editing *edit // 正在编辑的那一轮
 }
 
-// edit 是正在编辑的那条用户消息、它之后还有几轮，和开始编辑前输入栏里的（取消编辑时放回去）。
 type edit struct {
 	user       items.Item
 	later      int
@@ -41,7 +39,6 @@ type edit struct {
 	submitting bool
 }
 
-// confirmKind 是等确认的是哪样操作。
 type confirmKind int
 
 const (
@@ -50,7 +47,6 @@ const (
 	confirmRestore
 )
 
-// confirm 是等确认的重新生成、删除或还原代码：对哪条用户消息，之后还有几轮。changes 是还原代码会动到的文件（问过核心才知道）。
 type confirm struct {
 	kind  confirmKind
 	user  items.Item
@@ -64,7 +60,6 @@ type confirm struct {
 	code, drop bool
 }
 
-// syncMessageActions 在每一帧开头把编辑中的那条交给列表。列表的菜单和操作排在建窗格时接上（messageCallbacks）。
 func (a *Page) syncMessageActions(p *chatPane) {
 	p.list.Editing = ""
 	if x := p.acts.editing; x != nil {
@@ -72,13 +67,11 @@ func (a *Page) syncMessageActions(p *chatPane) {
 	}
 }
 
-// messageCallbacks 给新窗格的列表接上用户消息的菜单和一轮下面的操作排。
 func (a *Page) messageCallbacks(p *chatPane) {
 	p.list.UserMenu = func(c *ui.Context, m *ui.Menu, user items.Item, later int) { a.userMenu(c, m, p, user, later) }
 	p.list.Actions = func(c *ui.Context, user items.Item, later int) { a.roundActions(c, p, user, later) }
 }
 
-// canRewind：现在能改写、删除、还原代码、分支（核心说能，连接在，也没在编辑别的）。
 func (p *chatPane) canRewind() bool {
 	return p.connected && p.state.CanRewind && p.acts.editing == nil
 }
@@ -121,8 +114,6 @@ func (a *Page) saveMessage(text string) string {
 	return locales.MessagePromptSaved()
 }
 
-// roundActions 是用户消息 user 开始的那一轮的操作键：重新生成、删除、分支（同手机版 TurnActionButtons）。
-// later 是之后还有几轮：最后一轮（0）还在进行时不出现。
 func (a *Page) roundActions(c *ui.Context, p *chatPane, user items.Item, later int) {
 	if later == 0 && (p.state.Busy || p.state.Rewinding) {
 		return
@@ -144,7 +135,6 @@ func (a *Page) roundActions(c *ui.Context, p *chatPane, user items.Item, later i
 	}
 }
 
-// ask 弹出确认框（later 是这一轮之后还有几轮），同时问核心还原代码会动到哪些文件。
 func (a *Page) ask(p *chatPane, kind confirmKind, user items.Item, later int) {
 	cf := &confirm{kind: kind, user: user, later: later, open: true, code: true}
 	p.prepareModal()
@@ -161,7 +151,6 @@ func (a *Page) ask(p *chatPane, kind confirmKind, user items.Item, later int) {
 	}, func(err error) { done(nil, err) })
 }
 
-// confirmed 照确认框里选的做。
 func (a *Page) confirmed(cf *confirm) {
 	target := cf.user.ID
 	withCode := cf.changes != nil && cf.code
@@ -209,7 +198,6 @@ func reattach(list []items.Image, load func(file, ref string, maxEdge, minEdge i
 	return out, len(list) - len(out)
 }
 
-// beginEdit 开始编辑一条消息（later 是它之后还有几轮）：输入栏里原有的收起来，换成这条的字、附件路径和图（图在后台取回）。
 func (a *Page) beginEdit(p *chatPane, user items.Item, later int) {
 	if !p.canRewind() || (p.acts.editing != nil && p.acts.editing.submitting) {
 		return
@@ -236,7 +224,6 @@ func (a *Page) beginEdit(p *chatPane, user items.Item, later int) {
 	})
 }
 
-// cancelEdit 不编辑了：输入栏放回开始编辑前的样子；正在提交改写期间不可取消。
 func (p *chatPane) cancelEdit() {
 	x := &p.acts
 	if x.editing == nil || x.editing.submitting {
@@ -287,7 +274,6 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 	return true
 }
 
-// editStrip 是附着托盘内的编辑提示单行（34 DIP）：说明发出后会替换什么，× 或 Esc 取消编辑。
 func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 	r := p.acts.editing
 	if r == nil {
@@ -310,7 +296,6 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 	})
 }
 
-// messageDialogs 是等确认的那个对话框。
 func (a *Page) messageDialogs(c *ui.Context, p *chatPane) {
 	cf := p.dialog.confirmState()
 	if cf == nil {
@@ -363,7 +348,6 @@ func (a *Page) messageDialogs(c *ui.Context, p *chatPane) {
 	}
 }
 
-// confirmTexts 是确认框的标题、说明和确认键（同手机版 confirmSummary）：会丢掉哪些对话，这条消息之后改过文件时说改了多少。
 func confirmTexts(cf *confirm) (title, summary, button string) {
 	later := cf.later
 	files := ""
@@ -401,7 +385,6 @@ func confirmTexts(cf *confirm) (title, summary, button string) {
 	return title, summary, button
 }
 
-// changedFiles 列出还原代码会动到的文件（在工作目录里的写相对路径），多了只列前几个。
 func changedFiles(c *ui.Context, ch *coreapi.CodeChanges, cwd string) {
 	k := widget.Of(c)
 	const most = 6

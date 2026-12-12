@@ -1,8 +1,5 @@
 package accounts
 
-// 客户端这边只调 serve 的方法、整理状态；方法本身在 helper 的测试里对着真的登录状态跑。这里的 serve 是假的：
-// 照 docs/core.md「账号与额度」回 JSON，记下收到的请求。邮箱都是 example.com 的假数据。
-
 import (
 	"context"
 	"encoding/json"
@@ -17,30 +14,24 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
-// fakeServe 是一台主机上的 serve：账号是 accounts，在用的是 current（为空时是认不出的 unknown），额度是 quota。
 type fakeServe struct {
-	mu       sync.Mutex
-	accounts []coreapi.Account
-	current  string
-	unknown  *coreapi.Account
-	blocker  string
-	quota    string // quota.get 回的 snapshot（JSON），空是 null
-	calls    []string
-	// 中转（relays_test.go）：在用的是 relay 时 current 为空；models、modelsErr 是 relay_models 回的；params 记下每个请求的参数。
-	relays    []coreapi.Relay
-	relay     string
-	models    []coreapi.RelayModel
-	modelsErr error
-	params    []map[string]any
-	// failQuota：quota.get 出错。
-	failQuota bool
-	// loginEnded：在用的登录已经结束（loginended_test.go）。
-	loginEnded bool
-	// loginCode 是 accounts.login_code 答的新号名（login_test.go）；loginIncomplete 为真时答「码不完整」。
+	mu              sync.Mutex
+	accounts        []coreapi.Account
+	current         string
+	unknown         *coreapi.Account
+	blocker         string
+	quota           string
+	calls           []string
+	relays          []coreapi.Relay
+	relay           string
+	models          []coreapi.RelayModel
+	modelsErr       error
+	params          []map[string]any
+	failQuota       bool
+	loginEnded      bool
 	loginCode       string
 	loginIncomplete bool
-	// loginErr 不为空时 accounts.login_code 答这个错（如中枢先等到时限）。
-	loginErr error
+	loginErr        error
 }
 
 type codeErr struct{ code, msg string }
@@ -89,7 +80,7 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		if f.failQuota {
 			return nil, errors.New("连不上")
 		}
-		if f.relay != "" { // 在用中转时没有订阅额度
+		if f.relay != "" {
 			return json.RawMessage(`{"snapshot":null,"relay":"` + f.relay + `"}`), nil
 		}
 		if f.loginEnded {
@@ -101,7 +92,7 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 			return json.RawMessage(`{"snapshot":null,"relay":"","loginEnded":true,"fresh":false}`), nil
 		}
 		raw, _ := json.Marshal(p["response"])
-		if string(raw) == "null" { // 没带应答：核心自己单起一个 Claude Code 问
+		if string(raw) == "null" {
 			f.calls = append(f.calls, "quota.usage(自己问)")
 		} else if !strings.Contains(string(raw), "rate_limits_available") {
 			return nil, errors.New("不是额度的应答")
@@ -150,7 +141,6 @@ func (f *fakeServe) called(call string) bool {
 	return slices.Contains(f.calls, call)
 }
 
-// snapshotJSON 是 serve 回的一份额度：每周窗口用了 percent%，两小时后重置。
 func snapshotJSON(percent int) string {
 	b, _ := json.Marshal(map[string]any{
 		"windows": []map[string]any{{"kind": "weekly_all", "label": "每周 · 全部模型", "used": float64(percent) / 100,
@@ -184,8 +174,8 @@ func (f *fakeConvs) CloseIdle() bool {
 type source struct {
 	asked atomic.Int32
 	err   error
-	none  bool       // 没有进程可借：返回空的，由核心自己问
-	serve *fakeServe // 在用中转时同核心一样拒绝（errNoSubscription），不问 Claude Code
+	none  bool
+	serve *fakeServe
 }
 
 func (s *source) Usage(context.Context) (json.RawMessage, error) {
@@ -208,13 +198,11 @@ func (s *source) Usage(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"rate_limits_available":true}`), nil
 }
 
-// loop 是测试里的界面线程：post 交来的函数排队，until 在测试的 goroutine 上逐个执行，直到条件成立。
 type loop struct{ ch chan func() }
 
 func newLoop() *loop          { return &loop{ch: make(chan func(), 64)} }
 func (l *loop) post(f func()) { l.ch <- f }
 
-// accounts 是 Service、Quota 用的 Loop：后台的事真在后台跑，交回的排进 ch，until 里跑。
 func (l *loop) accounts() Loop { return Loop{Run: func(f func()) { go f() }, Post: l.post} }
 func (l *loop) until(t *testing.T, what string, cond func() bool) {
 	t.Helper()
@@ -268,7 +256,6 @@ func TestSwitch(t *testing.T) {
 	if f.svc.Problem() != "" || f.convs.closed != 1 {
 		t.Fatalf("%q，收掉 %d 次", f.svc.Problem(), f.convs.closed)
 	}
-	// 换了号：额度向 Claude Code 重要一次
 	f.loop.until(t, "重取额度", func() bool { _, ok := f.quota.Snapshot(); return ok && !f.quota.Refreshing() })
 	if f.src.asked.Load() != 1 || !f.serve.called("quota.usage") {
 		t.Fatalf("问了 %d 次，%q", f.src.asked.Load(), f.serve.calls)
@@ -331,7 +318,6 @@ func TestUnreachableHost(t *testing.T) {
 	}
 }
 
-// Reading 从发出重读到答回来（成或不成）都为真，两次重读叠在一起时等到都答回来。
 func TestReadingUntilRefreshAnswered(t *testing.T) {
 	f := newFixture()
 	f.svc.Refresh()
@@ -359,7 +345,6 @@ func (f callerFunc) Call(context.Context, string, map[string]any) (json.RawMessa
 	return nil, f()
 }
 
-// 数够新时只读主机上存着的；旧了、点刷新时向 Claude Code 要，两次至少隔 15 秒。
 func TestQuotaRefreshRules(t *testing.T) {
 	clock := time.Now()
 	f := newFixture()
@@ -377,9 +362,9 @@ func TestQuotaRefreshRules(t *testing.T) {
 		t.Fatalf("没有数时要问：%d，%q", f.src.asked.Load(), q.Footnote(clock))
 	}
 
-	q.Refresh(true) // 不到 15 秒：只读存着的
+	q.Refresh(true)
 	f.loop.until(t, "读完", func() bool { return !q.Refreshing() })
-	q.Refresh(false) // 数够新：只读存着的
+	q.Refresh(false)
 	f.loop.until(t, "读完", func() bool { return !q.Refreshing() })
 	if f.src.asked.Load() != 1 || !f.serve.called("quota.get") {
 		t.Fatalf("问了 %d 次，%q", f.src.asked.Load(), f.serve.calls)
@@ -413,7 +398,6 @@ func TestQuotaWithoutSource(t *testing.T) {
 	}
 }
 
-// 那台上没有开着的对话进程可借：把空的应答交给核心，由核心自己问，问到的照常显示（账号页的「刷新」没有对话时也管用）。
 func TestQuotaAsksCoreWhenNoProcessToBorrow(t *testing.T) {
 	clock := time.Now()
 	f := newFixture()
@@ -434,7 +418,6 @@ func TestQuotaNilStateClearsOldSnapshotAndFreshCacheSkipsProbe(t *testing.T) {
 	clock := time.Now()
 	f := newFixture()
 	f.quota.now = func() time.Time { return clock }
-	// 主机上已有 10 秒前的新鲜缓存，首次 known=false 的 Refresh(false) 不应触发 source.Usage
 	f.serve.quota = snapshotJSON(42)
 	f.quota.Refresh(false)
 	f.loop.until(t, "首读新鲜缓存", func() bool { return !f.quota.Refreshing() })
@@ -444,7 +427,6 @@ func TestQuotaNilStateClearsOldSnapshotAndFreshCacheSkipsProbe(t *testing.T) {
 	if _, ok := f.quota.Snapshot(); !ok {
 		t.Fatal("期望拿到主机缓存快照")
 	}
-	// LoginOnly 推送仅交付登录完成通知，不得清空现有额度快照
 	f.quota.ApplyState(coreapi.QuotaState{
 		Login:     &coreapi.SavedLogin{ID: "login-only-1", Name: "acct-x"},
 		LoginOnly: true,
@@ -452,7 +434,6 @@ func TestQuotaNilStateClearsOldSnapshotAndFreshCacheSkipsProbe(t *testing.T) {
 	if _, ok := f.quota.Snapshot(); !ok {
 		t.Fatal("ApplyState(LoginOnly=true) 不应清空现有账号额度")
 	}
-	// 退出登录或切到无缓存账号时，ApplyState(Snapshot=nil) 应清空旧快照
 	f.quota.ApplyState(coreapi.QuotaState{})
 	if _, ok := f.quota.Snapshot(); ok {
 		t.Fatal("ApplyState(Snapshot=nil) 应清空旧账号额度")
@@ -476,12 +457,10 @@ func TestQuotaSwitchedDuringInFlightRefreshDropsStaleResult(t *testing.T) {
 	}), f.loop.accounts(), nil)
 	q.Refresh(true)
 	<-started
-	// 旧请求仍在途时换号：switched() 必须立刻为新号发起新世代请求，不被 q.refreshing 吞掉
 	q.switched()
 	f.loop.until(t, "新号刷新完成", func() bool { return !q.Refreshing() })
 	close(release)
 	<-staleReturned
-	// 排空旧请求向界面线程投递的回调，验证旧请求的错误不会污染新号状态
 	f.loop.until(t, "排空旧回调", func() bool { return len(f.loop.ch) == 0 })
 	if _, ok := q.Snapshot(); !ok || q.err != nil {
 		t.Fatalf("旧请求结果污染了新号状态：ok=%v err=%v", ok, q.err)

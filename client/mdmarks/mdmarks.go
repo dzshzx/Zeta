@@ -12,7 +12,6 @@ import (
 	"unicode"
 )
 
-// Kind 是一段文字的样式。
 type Kind string
 
 // 各种样式。Marker 是标记符号本身（调淡），其余是被包住的内容或整行。
@@ -73,7 +72,6 @@ func Scan(text string) []Span {
 	return out
 }
 
-// lineSpans 是代码块外的一行：行首的标题、引用、列表记号，再是行内代码和强调。
 func lineSpans(runes []rune, line string, offset int, out []Span) []Span {
 	n := len(runes)
 	if m := headingPrefix.FindStringSubmatchIndex(line); m != nil {

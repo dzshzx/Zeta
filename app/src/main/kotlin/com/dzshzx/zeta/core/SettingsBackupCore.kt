@@ -119,7 +119,6 @@ object SettingsBackupCore {
     /** 仅存中枢、不再由 Android 写入 `zeta.xml` 的备份键（`dark` 在 `zeta.xml` 保留单向冷启动首帧缓存）。 */
     val HUB_ONLY_KEYS: Set<String> = HUB_KEYS - "dark"
 
-    /** 定时任务在备份里带的字段（存储里的写法）：编辑页上用户定的那些。 */
     private val TaskFields =
         setOf(
             "name",
@@ -135,7 +134,6 @@ object SettingsBackupCore {
             "onlyOnChange",
         )
 
-    /** 通知触发的规则在备份里带的字段（存储里的写法）：编辑页上用户定的那些。 */
     private val RuleFields =
         setOf(
             "name",

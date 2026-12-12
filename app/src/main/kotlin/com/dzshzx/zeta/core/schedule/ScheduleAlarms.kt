@@ -62,7 +62,6 @@ internal object ScheduleAlarms {
         return PendingIntent.getBroadcast(context, 0, intent, flags)
     }
 
-    /** 闹钟详情（下拉通知栏、锁屏点闹钟图标时）打开 Zeta。 */
     private fun showIntent(context: Context): PendingIntent =
         PendingIntent.getActivity(
             context,
@@ -109,7 +108,6 @@ internal object ScheduleAlarms {
                 armed.add(task.id)
             }
         }
-        // 上次排过、现在清单里已经没有的（被删掉了）
         val before = prefs.getStringSet(ARMED, null).orEmpty()
         for (id in before - armed - tasks.map { it.id }.toSet()) cancel(app, id)
         prefs.edit().putStringSet(ARMED, armed).apply()

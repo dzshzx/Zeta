@@ -15,8 +15,6 @@ const nestedRunEnv = "ZETA_CLAUDECFG_NESTED_GIT_RUN"
 // fakeClaudeEnv 把父进程编好的假 claude 路径交给嵌套运行，父进程等嵌套运行结束才删它。
 const fakeClaudeEnv = "ZETA_CLAUDECFG_FAKE_CLAUDE"
 
-// TestProjectTestsIgnoreGitAboveTempDir 在临时目录的上一层放一个空的 .git，把整个包放到它下面重跑一遍：
-// 哪个测试往上找项目根时越出了自己建的目录，就会把这一层当成项目根而失败；整包重跑免得新测试漏登记。
 func TestProjectTestsIgnoreGitAboveTempDir(t *testing.T) {
 	if os.Getenv(nestedRunEnv) != "" {
 		t.Skip("已在嵌套运行里")

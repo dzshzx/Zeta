@@ -29,14 +29,12 @@ type subpage struct {
 	doc       *artifactDoc
 }
 
-// taskView 是任务详情页：id 是任务；watching：看着它的输出（后台命令、监视器才有），failed 是没看上的原因。
 type taskView struct {
 	id       string
 	watching bool
 	failed   string
 }
 
-// chatPages 是盖在聊天窗格上的各页，后开的在上面；还有停止的确认框。
 type chatPages struct {
 	stack []subpage
 	stop  struct {
@@ -45,12 +43,10 @@ type chatPages struct {
 	}
 }
 
-// openTasks 打开后台任务列表（状态行的「后台任务」点了）。
 func (p *chatPane) openTasks() {
 	p.pages.stack = append(p.pages.stack, subpage{})
 }
 
-// openTask 打开一个任务的详情；后台命令、监视器开始看着它的输出（核心变了就推，不定时拉）。
 func (a *Page) openTask(p *chatPane, t tasks.Task) {
 	v := &taskView{id: t.ID, watching: t.Readable()}
 	p.pages.stack = append(p.pages.stack, subpage{task: v})
@@ -61,7 +57,6 @@ func (a *Page) openTask(p *chatPane, t tasks.Task) {
 	}
 }
 
-// watching 是这一页看着的东西：子代理页看着子代理，后台命令、监视器的详情页看着输出，看板页看着协同工作板或执行树，工作流页也看着执行树；别的页没有。
 func (s subpage) watching() (chat.Target, bool) {
 	switch {
 	case s.agent != nil:
@@ -76,7 +71,6 @@ func (s subpage) watching() (chat.Target, bool) {
 	return chat.Target{}, false
 }
 
-// back 退回上一页；离开的那页看着的东西，下面的页里没有再看着同一个的，就不再看着它。
 func (a *Page) back(p *chatPane) {
 	s := p.pages.stack
 	if len(s) == 0 {
@@ -102,14 +96,12 @@ func (a *Page) back(p *chatPane) {
 	}, nil)
 }
 
-// closePages 退回聊天。
 func (a *Page) closePages(p *chatPane) {
 	for len(p.pages.stack) > 0 {
 		a.back(p)
 	}
 }
 
-// chatSubpage 在聊天窗格上盖着页时画最上面那页，返回 true；没有时什么也不画。
 func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 	s := p.pages.stack
 	if len(s) == 0 {
@@ -143,7 +135,6 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 
 // 任务列表下面的说明是 locales.TasksListFooter。桌面版的列表不留清除已结束的按钮：结束了的由核心留最近 20 个。
 
-// taskListPage 是这个对话的后台任务，点一个看详情。
 func (a *Page) taskListPage(c *ui.Context, p *chatPane) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	widget.Header(c, locales.TasksTitle(), func() { a.back(p) })
@@ -156,7 +147,6 @@ func (a *Page) taskListPage(c *ui.Context, p *chatPane) {
 	}
 }
 
-// chatTasksBody 渲染单个对话的各次工作流、看板入口卡片与普通后台任务分组（taskListPage 与 TasksPanel 共用）；返回是否有在跑任务。
 func (a *Page) chatTasksBody(c *ui.Context, p *chatPane, groupTitle string) (running bool) {
 	if p == nil {
 		noTasks(c)
@@ -214,7 +204,6 @@ func (a *Page) taskRows(c *ui.Context, l *widget.List, p *chatPane, list []tasks
 	return running
 }
 
-// findTask 是这个对话里 id 那个任务。
 func findTask(s chat.State, id string) (tasks.Task, bool) {
 	for _, t := range s.Tasks {
 		if t.ID == id {
@@ -224,8 +213,6 @@ func findTask(s chat.State, id string) (tasks.Task, bool) {
 	return tasks.Task{}, false
 }
 
-// taskPage 是一个任务：说明、状态、用时（子代理还有类型、工具调用、在做什么）、所属对话、停止，
-// 下面是出错的原因、命令（子代理是交给它的指令）、结果（子代理是报告）和后台命令的输出。
 func (a *Page) taskPage(c *ui.Context, p *chatPane, v *taskView) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	t, ok := findTask(p.state, v.id)
@@ -267,7 +254,6 @@ func (a *Page) taskPage(c *ui.Context, p *chatPane, v *taskView) {
 	}
 }
 
-// taskInfo 是任务的概要。运行中最后是停止：输出在下面一直变长，按钮放在最后会被挤着走，所以放在这组里。
 func (a *Page) taskInfo(c *ui.Context, p *chatPane, t tasks.Task) {
 	k := widget.Of(c)
 	widget.Group(c, "", "", func(l *widget.List) {
@@ -287,7 +273,6 @@ func (a *Page) taskInfo(c *ui.Context, p *chatPane, t tasks.Task) {
 	})
 }
 
-// elapsedRow 是「已运行」或「用时」一行（任务详情页和子代理页共用）。
 func (a *Page) elapsedRow(c *ui.Context, l *widget.List, t tasks.Task) {
 	elapsed := locales.TasksElapsedDone()
 	if t.Running() {
@@ -296,7 +281,6 @@ func (a *Page) elapsedRow(c *ui.Context, l *widget.List, t tasks.Task) {
 	l.Row(widget.Row{Title: elapsed, Value: tasks.FormatElapsedIn(c.Locale(), t.ElapsedMs(a.now().UnixMilli()))})
 }
 
-// ownerAndStopRows 是所属对话（点了回到聊天）和运行中的停止两行（任务详情页和子代理页共用）。
 func (a *Page) ownerAndStopRows(l *widget.List, p *chatPane, t tasks.Task) {
 	l.Row(widget.Row{Title: locales.TasksOwner(), Value: a.chatTitle(p), Arrow: true, OnClick: func() { a.closePages(p); a.shell.ShowTasks(false) }})
 	if !t.Running() {
@@ -313,7 +297,6 @@ func (a *Page) ownerAndStopRows(l *widget.List, p *chatPane, t tasks.Task) {
 	l.Row(stop)
 }
 
-// agentRows 是子代理才有的几行：类型、工具调用次数、（运行中）在做什么。
 func agentRows(l *widget.List, t tasks.Task) {
 	if t.AgentType != "" {
 		l.Row(widget.Row{Title: locales.TasksAgentType(), Value: t.AgentType})
@@ -326,7 +309,6 @@ func agentRows(l *widget.List, t tasks.Task) {
 	}
 }
 
-// stopDialog 是停止任务前的确认。
 func (a *Page) stopDialog(c *ui.Context, p *chatPane) {
 	s := &p.pages.stop
 	if !s.open {
@@ -339,7 +321,6 @@ func (a *Page) stopDialog(c *ui.Context, p *chatPane) {
 	}
 }
 
-// outputBlock 是后台命令、监视器的输出（最多 8 KiB，核心推来的最近一份）；还没推来、读不到或还没有输出时说明。
 func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	var out tasks.Output
 	got := false
@@ -371,7 +352,6 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	})
 }
 
-// textBlock 是一段可以选中的文字：命令、输出、报告。mono 时用等宽字与代码块表面，并按 wrapLines 决定自动折行或横向滚动。
 func textBlock(c *ui.Context, title, text string, mono, wrapLines bool) {
 	k := widget.Of(c)
 	if !mono {

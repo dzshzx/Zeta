@@ -35,13 +35,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 工作流和协同队伍共用的小部件：输入框上方的进度条、工作流页、工作板都画它们。
-
-/** 去色的实心部分（完成的记号、进度条走过的一段）：比正文浅一点的黑，深色下是白。 */
 private val Colors.crewInk: Color
     get() = onBackground.copy(alpha = 0.78f).compositeOver(surface)
 
-/** 工作流的状态图标：完成是去色的实心圆，进行中和失败用各自的颜色。 */
 @Composable
 internal fun WorkflowMarkIcon(mark: WorkflowMark) {
     val size = StatusMarkSize.Regular
@@ -55,7 +51,6 @@ internal fun WorkflowMarkIcon(mark: WorkflowMark) {
     }
 }
 
-/** 行尾状态词的颜色语义：进行中、失败上色，其余用说明灰。 */
 internal val WorkflowMark.textTone: StatusTone
     get() =
         when (this) {
@@ -64,7 +59,6 @@ internal val WorkflowMark.textTone: StatusTone
             else -> StatusTone.Neutral
         }
 
-/** 进度条：走过的一段是深灰，其中失败的接在后面用红色。 */
 @Composable
 internal fun WorkflowBar(
     ended: Int,
@@ -91,7 +85,6 @@ internal fun WorkflowBar(
     }
 }
 
-/** 身份归类对应的图标。 */
 internal fun swarmKindIcon(kind: SwarmKind): ImageVector =
     when (kind) {
         SwarmKind.Coordinator -> ZetaIcons.SwarmCoordinator
@@ -103,7 +96,6 @@ internal fun swarmKindIcon(kind: SwarmKind): ImageVector =
         SwarmKind.Member -> ZetaIcons.SwarmMember
     }
 
-/** 协同成员的头像：圆里是身份图标，右下角的点是工作中（蓝）还是等待（灰），出错时是告警色。协调者是黑底白图标，审查是空心描边，巡检最浅， 其余是浅灰底。 */
 @Composable
 internal fun SwarmAvatar(
     member: SwarmCrewMember,
@@ -178,7 +170,6 @@ internal fun alertSeverityTone(severity: String): StatusTone? =
         else -> null
     }
 
-/** 名字和后面的身份排一行，放不下时先省略身份。 */
 @Composable
 internal fun SwarmMemberName(member: SwarmCrewMember) {
     val colors = MiuixTheme.colorScheme
@@ -205,7 +196,6 @@ internal fun SwarmMemberName(member: SwarmCrewMember) {
     }
 }
 
-/** 成员此刻的一行：出错写错误，工作中写在做什么；都没有时不占行。 */
 @Composable
 internal fun SwarmMemberNow(member: SwarmCrewMember) {
     val alert = member.alert.ifEmpty { null }

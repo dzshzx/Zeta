@@ -33,7 +33,6 @@ var (
 		"&gt;", ">",
 		"&amp;", "&",
 	)
-	// 防止不可信正文里夹带闭合标签提前结束协作信封，收发成对转义保持原文无损。
 	peerBodyEscaper = strings.NewReplacer(
 		"</zeta-peer-message", "&lt;/zeta-peer-message",
 		"</cross-session-message", "&lt;/cross-session-message",

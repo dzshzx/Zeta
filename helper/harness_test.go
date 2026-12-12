@@ -18,7 +18,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 按名字、会话记录、会话号认出是哪种工具：认不出别的就是默认工具 Claude Code。
 func TestHarnessPicking(t *testing.T) {
 	for _, d := range harnessdef.All {
 		if got := harness.Of(d); got.Name() != d.Name() {
@@ -56,7 +55,6 @@ func TestHarnessPicking(t *testing.T) {
 	if got := harness.SessionHarness(e, agyID).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("有 agy 数据的会话号认成了 %s", got)
 	}
-	// 打开对话：记录路径认不出是哪个工具（不规范）时再按会话号认；认得出时照记录
 	if got := harness.OpenHarness(e, agyID, "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("记录路径不规范的 agy 会话打开时认成了 %s", got)
 	}
@@ -103,7 +101,6 @@ func TestMarkEachSplitsByHarness(t *testing.T) {
 	}
 }
 
-// 会话记录上的事按记录所属的工具做（openRecord 打开的记录对象）：同一个入口，agy 的记录走 agy 的存储，Claude Code 的读 jsonl。
 func TestRecordMethodsFollowTheRecord(t *testing.T) {
 	e := testEnv(t)
 	agyRecord := seedAgySession(t, e)
@@ -119,7 +116,6 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 	}{
 		{agyRecord, true},
 		{claudeRecord, true},
-		// 样子是 agy 的记录，但不在这台主机的 agy 目录里
 		{agystore.TranscriptPath(filepath.Join(t.TempDir(), "antigravity-cli"), agyParentID), false},
 		{filepath.Join(t.TempDir(), claudeID+".jsonl"), false},
 	} {
@@ -142,7 +138,6 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 		t.Errorf("Claude Code 记录的标题是 %q", got)
 	}
 
-	// 元数据标记：Claude Code 的记录没有记录之外的东西；agy 改了批注（改名）标记就变
 	if got := harness.RecordMetaStamp(claudeRecord, map[string]map[string]string{}); got != "" {
 		t.Errorf("Claude Code 记录的元数据标记应为空：%q", got)
 	}
@@ -154,7 +149,6 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 		t.Errorf("agy 改名后元数据标记应变：%q → %q", before, after)
 	}
 
-	// 子代理用量：agy 按子会话的 token 数算
 	ev := harness.OpenRecord(agyRecord).SubagentUsages(e).Event("call-sub-1")
 	if ev == nil || !strings.Contains(fmt.Sprint(ev.Models), "gemini-4-flash") {
 		t.Errorf("agy 子代理用量不对：%+v", ev)
@@ -163,7 +157,6 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 		t.Errorf("Claude Code 记录没有子代理，不该有用量：%v", ev)
 	}
 
-	// 取图：agy 的位置从 agy 的存储里取
 	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 16)
 	agystore.SaveUserImages(e.Agy, agyParentID, 0, []agystore.ImageInput{{MediaType: "image/png",
 		Data: base64.StdEncoding.EncodeToString([]byte(png))}})
@@ -199,7 +192,6 @@ func TestDeleteSessionWithoutRecord(t *testing.T) {
 	}
 }
 
-// system.harnesses 经核心的处理器答每种工具的描述，先后同 harnessdef.Infos（界面名字母序）；描述里的能力和核心给对话的部件对得上。
 func TestSystemHarnesses(t *testing.T) {
 	e := testEnv(t)
 	got, err := sessions.OneShotHandler{Env: e}.Request(nil, core.Request{Method: "system.harnesses", Raw: []byte(`{}`)})

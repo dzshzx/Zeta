@@ -10,7 +10,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 
-/** Sidecars 页（工具 [harness] 描述里有这一页时才有）：启停发现的 Sidecar 服务，写的配置文件照工具描述说。 */
 @Composable
 internal fun AgySidecarsScreen(
     backend: String,

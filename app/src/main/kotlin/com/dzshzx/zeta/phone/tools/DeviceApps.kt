@@ -80,7 +80,6 @@ internal object DeviceApps {
     private fun userFlag(user0: String, name: String): String? =
         Regex("\\b$name=(\\S+)").find(user0)?.groupValues?.get(1)
 
-    /** 版本名、版本号和 targetSdk、minSdk。 */
     private fun StringBuilder.appendVersion(dump: String) {
         field(dump, "versionName")?.let { append("\nversion: ").append(it) }
         val versionLine =
@@ -92,7 +91,6 @@ internal object DeviceApps {
         }
     }
 
-    /** 谁装的、什么时候首装和更新。 */
     private fun StringBuilder.appendInstall(dump: String) {
         field(dump, "installerPackageName")
             ?.takeIf { it != "null" }
@@ -108,7 +106,6 @@ internal object DeviceApps {
         field(dump, "lastUpdateTime")?.let { append("\nlast updated: ").append(it) }
     }
 
-    /** 用户 0 下的状态：启用与否，停止、挂起、隐藏。 */
     private fun StringBuilder.appendUserState(user0: String) {
         val enabled =
             when (userFlag(user0, "enabled")) {
@@ -125,7 +122,6 @@ internal object DeviceApps {
         if (userFlag(user0, "hidden") == "true") append(", hidden")
     }
 
-    /** 申请了多少权限，运行时权限里授予了和没授予的。 */
     private fun StringBuilder.appendPermissions(dump: String) {
         val requested = listSection(dump, "requested permissions:")
         val runtime = listSection(dump, "runtime permissions:")
@@ -169,8 +165,6 @@ internal object DeviceApps {
         return enabled to stopped
     }
 
-    // ---- 安装、卸载、清除数据 ----
-
     /** 列出用户 0 下装着的这个包（`pm list packages` 按包名的一部分筛，要再按整个包名核对，见 [isInstalled]）。 */
     fun installedCommand(packageName: String): String =
         "pm list packages --user 0 ${RootExec.quote(packageName)}"
@@ -201,8 +195,6 @@ internal object DeviceApps {
 
     /** pm install、uninstall、clear 成功时输出里有一行 Success；失败时的原因（Failure [...]）原样交回。 */
     fun pmSucceeded(output: String): Boolean = output.lineSequence().any { it.trim() == "Success" }
-
-    // ---- 使用情况 ----
 
     /** 只取主用户（user=0）最近 24 小时事件里和前台有关的几种。 */
     const val EVENTS_COMMAND =
@@ -248,7 +240,6 @@ internal object DeviceApps {
             .sortedByDescending { it.foregroundMs }
     }
 
-    /** [usage] 按事件先后累计：哪个 Activity 实例从什么时候在前台、上一个在前台的包。 */
     private class UsageTally(private val since: LocalDateTime) {
         val result = LinkedHashMap<String, Usage>()
         private val resumedAt = HashMap<String, Pair<String, LocalDateTime>>()
@@ -269,7 +260,6 @@ internal object DeviceApps {
             for ((pkg, from) in resumedAt.values) foreground(pkg, from, now)
         }
 
-        /** 从别的应用切进来算一次打开。 */
         private fun resumed(e: Event) {
             resumedAt[e.instance] = e.packageName to e.time
             if (e.packageName != lastPackage && !e.time.isBefore(since)) {
@@ -281,7 +271,6 @@ internal object DeviceApps {
                 result.getOrPut(e.packageName) { Usage(e.packageName) }.last = e.time
         }
 
-        /** [packageName] 从 [from] 到 [to] 在前台，[since] 之前的部分不算。 */
         private fun foreground(packageName: String, from: LocalDateTime, to: LocalDateTime) {
             val start = if (from.isBefore(since)) since else from
             if (!to.isAfter(start)) return

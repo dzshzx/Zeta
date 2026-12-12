@@ -14,10 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 侧栏的搜索（同 Kotlin 版 SessionPane 的搜索）：标题、首句当场比对；对话内容交给各台列着的设备上的核心（sessions.search，
-// 列完会话文件后 10 秒、80 个为限），各台搜完一台出一台。换了关键词就把上一次的停掉。
-
-// searchDelay 是关键词停下多久才去搜对话内容。
 const searchDelay = 300 * time.Millisecond
 
 // SearchProgress 是对话内容搜到哪了。
@@ -38,8 +34,8 @@ const (
 
 type search struct {
 	query    string
-	hits     map[string]string           // 内容里找到的会话（按 Key）→ 命中处的片段
-	extra    map[string]hostlink.Session // 最新 100 个之外、搜索命中的会话项（按 Key）
+	hits     map[string]string
+	extra    map[string]hostlink.Session
 	progress SearchProgress
 	cancel   context.CancelFunc
 }
@@ -84,19 +80,14 @@ func (h *Hub) SetQuery(q string) {
 	h.run(func() { h.searchHosts(ctx, conns, needle, delay) })
 }
 
-// searchTimeout 是一台搜一次最多等多久（核心列完会话文件后限时 10 秒，搜最近会话时卡住最多再多 5 秒，列文件的时间另算）。
 const searchTimeout = 30 * time.Second
 
-// searchHosts 在后台各台（conns：设备编号 → 给对话用的连接）同时搜 needle：命中边找边经 post 交回主线程，都搜完了报结局。
-// ctx 取消（换了关键词）后不再交回。
 func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needle string, delay time.Duration) {
 	select {
 	case <-ctx.Done():
 		return
 	case <-time.After(delay):
 	}
-	// 各台的命中和断线都经 posts 交给这个 goroutine，由它一个个 post：交回主线程的只有这一处，post 就地执行时（测试里）也不会两个同时跑。
-	// 不关闭 posts，用 done 收尾：读 goroutine 解锁后迟到的命中看到 done 就丢掉，不会向已关闭的通道发送。
 	posts := make(chan func())
 	done := make(chan struct{})
 	results := make(chan searchOutcome, len(conns))
@@ -162,7 +153,6 @@ func (h *Hub) drainSearchPosts(posts <-chan func(), done <-chan struct{}) {
 
 type searchOutcome struct{ complete, ok bool }
 
-// received 是连接推来的一行：搜索的命中交给最近一次搜索，额度的推送交给 onQuota，别的（对话推送）交给协议层。在读的 goroutine 上。
 func (c *chatConn) received(line []byte) {
 	if bytes.Contains(line, []byte(`"quota.snapshot"`)) {
 		var q struct {
@@ -201,7 +191,7 @@ func (c *chatConn) received(line []byte) {
 	c.searchMu.Lock()
 	hit := c.searchHit
 	if m.Search != c.searchName {
-		hit = nil // 之前那次的，已经换了关键词
+		hit = nil
 	}
 	c.searchMu.Unlock()
 	if hit != nil && m.ID != "" {
@@ -209,8 +199,6 @@ func (c *chatConn) received(line []byte) {
 	}
 }
 
-// search 在这条连接的核心里搜 needle（sessions.search）：给这次搜索起个新名字放进 search，推来的命中里名字是它的交给 hit
-// （在读的 goroutine 上），搜完返回是不是都搜完了（false 是到了时限或个数被截断）。同一个客户端发新的搜索时核心取消上一个。在后台调用。
 func (c *chatConn) search(ctx context.Context, needle string, hit func(session, snippet string, item *hostlink.Session)) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
@@ -228,7 +216,6 @@ func (c *chatConn) search(ctx context.Context, needle string, hit func(session, 
 	return r.Complete, err
 }
 
-// combined 把各台的结局合成一个：都没搜成是 SearchFailed，有一台没搜全或没搜成是 SearchPartial，都搜完了是 SearchDone。
 func combined(outcomes []searchOutcome) SearchProgress {
 	if !slices.ContainsFunc(outcomes, func(o searchOutcome) bool { return o.ok }) {
 		return SearchFailed

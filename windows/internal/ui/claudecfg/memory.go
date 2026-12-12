@@ -48,7 +48,6 @@ func (p *Page) reloadMemory() {
 	})
 }
 
-// typeLabel 是记忆的类型。
 func typeLabel(t string) string {
 	switch t {
 	case "user":
@@ -92,8 +91,6 @@ func memoryHeaders(h sessionproto.HarnessInfo) (title, instFooter, secondTitle, 
 	return memoryTitle(h), instFooter, locales.ClaudecfgAutoMemory(), locales.ClaudecfgAutoMemoryFooter(h.Names.Short)
 }
 
-// workspaceRulesFooter 是工作区与规则文件那一组的说明：工作区里的指令文件（也认的另一个名字跟在后面）和放规则文件的目录；
-// 描述里没有规则目录时为空。
 func workspaceRulesFooter(f sessionproto.HarnessFiles) string {
 	if f.RulesDir == "" {
 		return ""
@@ -245,9 +242,6 @@ func (p *Page) memoryFiles(c *ui.Context, m coreapi.Memory, h sessionproto.Harne
 	})
 }
 
-// ---------- 文档编辑 ----------
-
-// document 是要编辑的一个文件。
 type document struct {
 	path, title, file, placeholder string
 	deletable                      bool // 一条记忆：可以删
@@ -406,7 +400,6 @@ func (p *Page) documentHeaderRow(c *ui.Context, size int64, over bool) {
 	})
 }
 
-// documentPreview 是预览：正文照聊天里回答的样子排在一张白卡片里，能滚动；没有内容时说一句，点一下去编辑。
 func (p *Page) documentPreview(c *ui.Context) {
 	s := &p.doc
 	k := widget.Of(c)
@@ -430,7 +423,6 @@ func (p *Page) documentPreview(c *ui.Context) {
 	})
 }
 
-// saveBar 是有改动时底下那一行：说明（超过上限时行首红警示图标提示），放弃、保存。
 func (p *Page) saveBar(c *ui.Context, over bool) {
 	s := &p.doc
 	k := widget.Of(c)

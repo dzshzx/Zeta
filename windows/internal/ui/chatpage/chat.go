@@ -86,14 +86,12 @@ type chatPane struct {
 	dialog paneDialog
 }
 
-// newChatPane 是对话 c 的窗格：会话记录里的图经 loadImage 取。
 func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge int) ([]byte, error)) *chatPane {
 	list := chatview.New()
 	list.LoadImage = loadImage
 	return &chatPane{convID: c.ConvID, src: c, list: list}
 }
 
-// leavePane 离开旧窗格时关闭其子页、模态对话框并保存草稿。
 func (a *Page) leavePane(p *chatPane) {
 	if p == nil {
 		return
@@ -103,10 +101,8 @@ func (a *Page) leavePane(p *chatPane) {
 	a.leaveDraft(p)
 }
 
-// wrapLines 读取全局代码与文本框自动折行开关。
 func (a *Page) wrapLines() bool { return a.hub.Settings().WrapLines() }
 
-// setWrapLines 写入全局代码与文本框自动折行开关。
 func (a *Page) setWrapLines(on bool) {
 	if err := a.hub.Settings().SetWrapLines(on); err != nil && a.shell != nil {
 		a.shell.Say(locales.CommonSaveFailed(), err.Error())
@@ -214,7 +210,6 @@ func applyConvItemChanges(p *chatPane, conv *chat.Conversation, changes []chat.I
 	}
 }
 
-// recall 把撤回的一条放回输入框（复用 hub/composer.MergePutBackText）。
 func (p *chatPane) recall(text string) {
 	p.draft = comp.MergePutBackText(text, p.draft)
 }
@@ -235,7 +230,6 @@ func (a *Page) runOnPane(p *chatPane, do func(ctx context.Context, conv *chat.Co
 	}, failed)
 }
 
-// act 在后台对对话做一件事；没成时原因显示在输入栏上方。
 func (a *Page) act(do func(ctx context.Context, conv *chat.Conversation) error) {
 	p := a.pane
 	if p == nil {
@@ -245,7 +239,6 @@ func (a *Page) act(do func(ctx context.Context, conv *chat.Conversation) error) 
 	a.runOnPane(p, do, p.fail)
 }
 
-// chatTitle 是对话的标题：核心报的，接着旧会话时是侧栏上那个，新对话是「新对话」。
 func (a *Page) chatTitle(p *chatPane) string {
 	switch {
 	case strings.TrimSpace(p.state.DisplayTitle()) != "":
@@ -256,7 +249,6 @@ func (a *Page) chatTitle(p *chatPane) string {
 	return clientlocales.ChatNewTitle()
 }
 
-// disconnected 是对话所在的设备「连接」关着时聊天窗格中间的说明，点「连接」马上连回去、接着看这个对话。
 func (a *Page) disconnected(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	id := p.src.Backend
@@ -381,13 +373,10 @@ func backToBottom(c *ui.Context, p *chatPane) {
 		})
 }
 
-// backToBottomGap 是「回到底部」离列表底边（输入栏上沿）多远。
 const backToBottomGap = 8
 
-// chatWidth 是输入栏一带最宽多少，和聊天列表的内容一样宽。
 const chatWidth = 768 + 24
 
-// headerHeight 是聊天页顶栏的高度：它同时是标题栏。
 const headerHeight = widget.TitleBarHeight
 
 // chatHeader 是顶上的标题（照 Codex 客户端）：左上角的对话标题，下面一行小字是设备和工作目录（模型在输入栏右下）；
@@ -444,7 +433,6 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 	})
 }
 
-// waiting 是窗格中间转圈加一句 text：打开对话、载入会话记录时。
 func waiting(c *ui.Context, text string) {
 	ui.Row(c).Grow(1).Center().Gap(8).Children(func() {
 		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
@@ -459,12 +447,10 @@ func loadingHistory(p *chatPane) bool {
 	return len(p.list.Items()) == 0 && (p.state.LoadingHistory || p.historyDue && p.state.Earlier > 0)
 }
 
-// newChat：窗格里是还没发过消息的新对话（没有会话号），这时还能换工作目录。
 func newChat(p *chatPane) bool {
 	return p.src.Session.ID == "" && p.state.Session == "" && !p.src.Opening
 }
 
-// tool 返回这个窗格当前使用的 CLI 工具名；还不知道时是默认工具。
 func (p *chatPane) tool() string {
 	if p != nil && p.state.Harness != "" {
 		return sessionproto.NormalizeHarness(p.state.Harness)
@@ -475,7 +461,6 @@ func (p *chatPane) tool() string {
 	return sessionproto.NormalizeHarness("")
 }
 
-// harness 是窗格 p 所用工具在它那台设备上的描述。
 func (a *Page) harness(p *chatPane) sessionproto.HarnessInfo {
 	backend := ""
 	if p != nil && p.src != nil {
@@ -484,7 +469,6 @@ func (a *Page) harness(p *chatPane) sessionproto.HarnessInfo {
 	return Harness(a.hub, backend, p.tool())
 }
 
-// canSwitchHarness 报告当前是否处于尚未开始的新对话，可在输入栏切换 CLI 工具并在顶栏菜单编辑启动项。
 func (p *chatPane) canSwitchHarness() bool {
 	return p != nil && p.src != nil && p.src.Conv != nil && emptyChat(p) && p.state.CanSwitchHarness() && p.src.Conv.CanSwitchHarness()
 }
