@@ -62,11 +62,11 @@ func FindSubagentsByCalls(agyDir, parentSession string, calls []SubagentCallArgs
 	if len(calls) == 0 || !IsSessionID(parentSession) {
 		return out
 	}
-	steps, head, err := readStepsTail(TranscriptPath(agyDir, parentSession), toolOutputTailBytes)
+	steps, skippedPrefix, err := readStepsTail(TranscriptPath(agyDir, parentSession), toolOutputTailBytes)
 	if err != nil {
 		return out
 	}
-	recorded := collectSubagentCalls(agyDir, parentSession, steps, head)
+	recorded := collectSubagentCalls(agyDir, parentSession, steps, skippedPrefix)
 	args := make([]map[string]any, len(recorded))
 	for i, c := range recorded {
 		args[i] = DecodeToolArgs(c.rawArgs)
@@ -149,12 +149,12 @@ func ReadToolOutputTail(agyDir, sessionID string) *ToolOutputTail {
 		return nil
 	}
 	path := TranscriptPath(agyDir, sessionID)
-	steps, head, err := readStepsTail(path, toolOutputTailBytes)
+	steps, skippedPrefix, err := readStepsTail(path, toolOutputTailBytes)
 	if err != nil || len(steps) == 0 {
 		return nil
 	}
 	var pairs []pairedToolResult
-	eachPairedToolResult(sessionID, steps, head, func(call queuedCall, plannerStep, st *rawStep) {
+	eachPairedToolResult(sessionID, steps, skippedPrefix, func(call queuedCall, plannerStep, st *rawStep) {
 		pairs = append(pairs, pairedToolResult{call: call, plannerStep: plannerStep, res: *st})
 	})
 	return &ToolOutputTail{
@@ -197,9 +197,7 @@ func FindToolOutputAfter(agyDir, sessionID, toolName, callID string, rawInput js
 	return ReadToolOutputTail(agyDir, sessionID).FindAfter(toolName, callID, rawInput, minStep, claimed)
 }
 
-// eachPairedToolResult 把 steps 里的 GENERIC 结果和发起它的调用配对，每配上一对调一次 fn（plannerStep 是发起调用的那一步）。
-// head 为真时 steps 只是文件尾部，窗口前发起的调用不在队列里：结果带的 tool_call_id 在队列里找不到时跳过，不按先后配给窗口里别的调用。
-func eachPairedToolResult(sessionID string, steps []rawStep, head bool, fn func(call queuedCall, plannerStep, res *rawStep)) {
+func eachPairedToolResult(sessionID string, steps []rawStep, skippedPrefix bool, fn func(call queuedCall, plannerStep, res *rawStep)) {
 	var pending callQueue
 	plannerByIdx := map[int]*rawStep{}
 	for i := range steps {
@@ -211,7 +209,7 @@ func eachPairedToolResult(sessionID string, steps []rawStep, head bool, fn func(
 			plannerByIdx[st.StepIndex] = st
 			pending.push(sessionID, *st)
 		case "GENERIC":
-			if head && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
+			if skippedPrefix && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
 				continue
 			}
 			if call, ok := pending.pop(*st); ok {
@@ -222,7 +220,6 @@ func eachPairedToolResult(sessionID string, steps []rawStep, head bool, fn func(
 }
 
 func pickCandidateToolOutputAfter(path string, candidates []pairedToolResult, wantInput map[string]string, minStep int, claimed map[int]bool) (string, int, bool) {
-	// 首次遇到截断候选时按需一次性扫描 transcript_full.jsonl，确保整次匹配至多读一遍全量文件。
 	var fullSteps map[int]rawStep
 	fullLoaded := false
 	loadFull := func(upTo int) {
@@ -430,9 +427,7 @@ func (c subagentCall) matchesToolUse(toolUse string) bool {
 	return toolUse != "" && (c.callID == toolUse || c.altCallID == toolUse)
 }
 
-// collectSubagentCalls 把 steps 里 invoke_subagent 的调用和结果配对，返回派发出去的子代理。
-// head 为真时 steps 只是文件尾部，窗口前发起的调用不在队列里：结果带的 tool_call_id 在队列里找不到时跳过，不按先后配给窗口里别的调用。
-func collectSubagentCalls(agyDir, sessionID string, steps []rawStep, head bool) []subagentCall {
+func collectSubagentCalls(agyDir, sessionID string, steps []rawStep, skippedPrefix bool) []subagentCall {
 	var (
 		pending callQueue
 		calls   []subagentCall
@@ -444,7 +439,7 @@ func collectSubagentCalls(agyDir, sessionID string, steps []rawStep, head bool) 
 		case "PLANNER_RESPONSE":
 			pending.push(sessionID, st)
 		case "GENERIC":
-			if head && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
+			if skippedPrefix && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
 				continue
 			}
 			cur, ok := pending.pop(st)
@@ -522,7 +517,6 @@ func sessionIDFromToolUseID(toolUse string) string {
 	return ""
 }
 
-// invokedChildID 在 call 是 invoke_subagent 时从其结果步骤 st 解析子代理会话 ID，否则返回空。
 func invokedChildID(agyDir string, call queuedCall, st rawStep) string {
 	if call.tool.Name != "invoke_subagent" {
 		return ""

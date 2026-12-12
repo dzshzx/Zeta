@@ -19,7 +19,6 @@ import (
 // agy 把工具读到的图（read_file 读图片、截图）存在那里，会话记录的 media 字段指过去，ACP 实时流不带图片数据。
 const MediaImagePrefix = "agy-media:"
 
-// maxSessionImageBytes：按位置取图时一张最多这么大。
 const maxSessionImageBytes = 30 * 1024 * 1024
 
 // ReadSessionImage 按位置 ref 取 agy 会话 id 里的一张图（base64）。类型按内容认，不是图片的拒绝。
@@ -50,18 +49,15 @@ func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error
 	return mediaType, base64.StdEncoding.EncodeToString(raw), nil
 }
 
-// withinImageLimit：file 在，且不超过按位置取图的上限 maxSessionImageBytes。
 func withinImageLimit(file string) bool {
 	fi, err := os.Stat(file)
 	return err == nil && fi.Size() <= maxSessionImageBytes
 }
 
-// mediaDir 是会话 id 存工具结果图片的目录。
 func mediaDir(agyDir, id string) string {
 	return filepath.Join(filepath.Dir(TranscriptPath(agyDir, id)), "media")
 }
 
-// sessionFileIn 是会话 id 的目录 dir 下名为 name 的普通文件（不跟符号链接）；name 只能是一个文件名，不能带路径。
 func sessionFileIn(dir, id, name string) (string, error) {
 	if !IsSessionID(id) || !safeMediaName(name) {
 		return "", errors.New("bad agy image ref")
@@ -177,14 +173,14 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 		return nil
 	}
 	path := TranscriptPath(agyDir, sessionID)
-	steps, head, err := readStepsTail(path, toolOutputTailBytes)
+	steps, skippedPrefix, err := readStepsTail(path, toolOutputTailBytes)
 	if err != nil {
 		return nil
 	}
 	var found []pairedToolResult
 	var out []MediaStep
 	truncated := map[int]bool{}
-	eachPairedToolResult(sessionID, steps, head, func(call queuedCall, plannerStep, st *rawStep) {
+	eachPairedToolResult(sessionID, steps, skippedPrefix, func(call queuedCall, plannerStep, st *rawStep) {
 		var images []ToolImage
 		for _, ref := range mediaImageRefs(st.Media) {
 			if name := strings.TrimPrefix(ref, MediaImagePrefix); slices.Contains(names, name) && mediaIsImage(agyDir, sessionID, name) {
@@ -220,7 +216,6 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 // imageHeadBytes：认图片类型看文件开头这么多字节（http.DetectContentType 最多看这么多）。
 const imageHeadBytes = 512
 
-// mediaIsImage 报告会话 id 的 logs/media 下的 name 是不是按位置取得到的图：普通文件、不超过上限、文件头认得出是图片。
 func mediaIsImage(agyDir, id, name string) bool {
 	file, err := sessionFileIn(mediaDir(agyDir, id), id, name)
 	if err != nil || !withinImageLimit(file) {

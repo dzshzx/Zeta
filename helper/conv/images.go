@@ -35,7 +35,6 @@ func itemsFor(opts Options, list []*transcript.Item) []*transcript.Item {
 	return out
 }
 
-// imageData 是条目里键为 key 的实时图片的原文（base64），没有时为空串。在对话的 goroutine 上调用。
 func (c *Conversation) imageData(key string) string {
 	find := func(list []transcript.Image) string {
 		for _, im := range list {
@@ -62,7 +61,7 @@ func (c *Conversation) imageData(key string) string {
 // 不要求这条连接拿着那个对话：客户端从另一条取大块数据的连接上取，免得几百 KB 的应答挡住对话的推送。
 func (m *Manager) image(r request) (any, error) {
 	m.mu.Lock()
-	c := m.byKey(r.Key)
+	c := m.byKeyLocked(r.Key)
 	m.mu.Unlock()
 	if c == nil {
 		return nil, errGone

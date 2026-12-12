@@ -126,7 +126,6 @@ func fetchPrepaid(ctx context.Context, home, org string, now time.Time) (p Prepa
 	return p, ok, nil
 }
 
-// withPrepaid 把预付余额写进额外用量：余额、币种（这次的额外用量没写时）与小数位。
 func withPrepaid(e *Extra, p Prepaid) *Extra {
 	out := Extra{}
 	if e != nil {
@@ -179,13 +178,12 @@ func (s QuotaStore) RefreshPrepaid(ctx context.Context, now time.Time) (snap Sna
 	if err != nil || !ok {
 		return Snapshot{}, false, err
 	}
-	quotaMu.Lock()
-	defer quotaMu.Unlock()
 	return s.mergePrepaid(in.UUID, p)
 }
 
-// mergePrepaid 把为账号 account 问到的余额 p 并进它已存的额度（调用方拿着 quotaMu）；在用的已不是这个号时不写。
 func (s QuotaStore) mergePrepaid(account string, p Prepaid) (Snapshot, bool, error) {
+	quotaMu.Lock()
+	defer quotaMu.Unlock()
 	in, err := s.login()
 	if err != nil || in.UUID != account {
 		return Snapshot{}, false, err

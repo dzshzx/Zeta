@@ -8,30 +8,28 @@ import (
 	"slices"
 )
 
-// chunk 是往回一次读多少。
 const chunk = 1 << 20
 
 // Find 往回找 f 的 [lo, hi) 里最后一行 match 的，交给 match 的行不带换行。lo 要是一行的开头；hi 不是一行的开头时，
 // 末尾那半行照样交给 match（它解不开 JSON，自然不算）。一行都不合时 found 为 false。
 func Find(f io.ReaderAt, lo, hi int64, match func(line []byte) bool) (found bool, err error) {
-	var carry []byte // 上一块开头那半行：接在这一块后面
+	var lineSuffix []byte
 	for end := hi; end > lo; {
 		start := max(lo, end-chunk)
-		buf := make([]byte, end-start, end-start+int64(len(carry)))
+		buf := make([]byte, end-start, end-start+int64(len(lineSuffix)))
 		n, err := f.ReadAt(buf, start)
 		if err != nil && err != io.EOF {
 			return false, err
 		}
-		data := append(buf[:n], carry...)
-		carry = nil
+		data := append(buf[:n], lineSuffix...)
+		lineSuffix = nil
 		if start > lo {
-			// 第一个换行之前的可能是半行，留给前一块
 			i := bytes.IndexByte(data, '\n')
 			if i < 0 {
-				carry, end = data, start
+				lineSuffix, end = data, start
 				continue
 			}
-			carry, data = slices.Clone(data[:i+1]), data[i+1:]
+			lineSuffix, data = slices.Clone(data[:i+1]), data[i+1:]
 		}
 		lines := bytes.SplitAfter(data, []byte("\n"))
 		for i := len(lines) - 1; i >= 0; i-- {

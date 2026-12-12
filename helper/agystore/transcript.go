@@ -27,17 +27,9 @@ const (
 	maxClipRunes      = 32000
 )
 
-// homeDir 把表示根目录的空串（去掉末尾 "/" 后的结果）还原为 "/"，避免 filepath.Join 拼出相对路径。
-func homeDir(home string) string {
-	if home == "" {
-		return "/"
-	}
-	return home
-}
-
 // Dir 返回家目录 home 下的 agy 数据根目录 ~/.gemini/antigravity-cli。
 func Dir(home string) string {
-	return filepath.Join(homeDir(home), ".gemini", "antigravity-cli")
+	return filepath.Join(cmp.Or(home, "/"), ".gemini", "antigravity-cli")
 }
 
 // ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config（规则、技能、MCP 配置等）。
@@ -377,7 +369,6 @@ func (c queuedCall) altID() string {
 	return toolCallID(c.stepIndex, c.idx, c.tool)
 }
 
-// callQueue 是遍历 transcript 时工具调用与结果的配对队列；USER_INPUT 时整体清空（置 nil）。
 type callQueue []queuedCall
 
 func (q *callQueue) push(sessionID string, st rawStep) {
@@ -653,8 +644,6 @@ func genericToolResultEvent(callID, status, output string, images []string, ts i
 	}
 }
 
-// readFullStepsFor 从同目录 transcript_full.jsonl 读取指定 step_index 集合的完整步骤；路径为空、集合为空或读取失败返回 nil。
-// window 大于 0 时只看 transcript_full.jsonl 最后 window 字节（见 openTail）。
 func readFullStepsFor(transcriptPath string, need map[int]bool, window int64) map[int]rawStep {
 	if transcriptPath == "" || len(need) == 0 {
 		return nil
@@ -667,7 +656,6 @@ func readFullStepsFor(transcriptPath string, need map[int]bool, window int64) ma
 	return fullSteps
 }
 
-// hydrateFullSteps 从同目录 transcript_full.jsonl 原地补齐被截断步骤的完整字段。
 func hydrateFullSteps(transcriptPath string, steps []rawStep) {
 	if transcriptPath == "" {
 		return
@@ -713,7 +701,6 @@ func readSteps(path string) ([]rawStep, error) {
 	return steps, err
 }
 
-// readStepsWithStat 从同一次打开的文件句柄读取步骤与 fsutil.FileStat，避免先 stat 再 open 的快照漂移。
 func readStepsWithStat(path string) (fsutil.FileStat, []rawStep, error) {
 	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
@@ -724,8 +711,7 @@ func readStepsWithStat(path string) (fsutil.FileStat, []rawStep, error) {
 	return st, steps, err
 }
 
-// openTail 打开 path 准备逐行读：window 大于 0 且文件比它大时只读最后 window 字节，从其中第一个整行读起，head 为真。
-func openTail(path string, window int64) (f *os.File, br *bufio.Reader, head bool, err error) {
+func openTail(path string, window int64) (f *os.File, br *bufio.Reader, skippedPrefix bool, err error) {
 	f, err = os.Open(path)
 	if err != nil {
 		return nil, nil, false, err
@@ -744,7 +730,6 @@ func openTail(path string, window int64) (f *os.File, br *bufio.Reader, head boo
 	}
 	br = bufio.NewReaderSize(f, 64*1024)
 	if start > 0 {
-		// 窗口开头落在某一行中间：这半行不要
 		if _, err := br.ReadBytes('\n'); err != nil && err != io.EOF {
 			f.Close()
 			return nil, nil, false, err
@@ -753,9 +738,8 @@ func openTail(path string, window int64) (f *os.File, br *bufio.Reader, head boo
 	return f, br, start > 0, nil
 }
 
-// readStepsTail 同 readSteps，window 大于 0 时只读文件最后 window 字节里的整行（见 openTail）；head 为真是前面还有没读的。
-func readStepsTail(path string, window int64) (steps []rawStep, head bool, err error) {
-	f, br, head, err := openTail(path, window)
+func readStepsTail(path string, window int64) (steps []rawStep, skippedPrefix bool, err error) {
+	f, br, skippedPrefix, err := openTail(path, window)
 	if err != nil {
 		return nil, false, err
 	}
@@ -764,7 +748,7 @@ func readStepsTail(path string, window int64) (steps []rawStep, head bool, err e
 	if err != nil {
 		return nil, false, err
 	}
-	return steps, head, nil
+	return steps, skippedPrefix, nil
 }
 
 func decodeSteps(br *bufio.Reader) ([]rawStep, error) {
@@ -787,7 +771,6 @@ func decodeSteps(br *bufio.Reader) ([]rawStep, error) {
 	return steps, nil
 }
 
-// readSelectedFullSteps 读 path 里 step_index 在 need 里的步骤；window 大于 0 时只看文件最后 window 字节（见 openTail）。
 func readSelectedFullSteps(path string, need map[int]bool, window int64) (map[int]rawStep, error) {
 	f, br, _, err := openTail(path, window)
 	if err != nil {

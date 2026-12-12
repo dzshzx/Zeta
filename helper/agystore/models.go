@@ -282,7 +282,7 @@ func (c ModelCatalog) resolveBaseModel(idOrSetting string) (BaseModel, bool) {
 
 // ModelCatalogCachePath 返回 Antigravity 模型目录的磁盘缓存路径（核心读，agy 桥接 helper/agybridge 探测模型后写）。
 func ModelCatalogCachePath(home string) string {
-	return filepath.Join(homeDir(home), ".local/state/zeta-agy-accounts/model-catalog.json")
+	return filepath.Join(cmp.Or(home, "/"), ".local/state/zeta-agy-accounts/model-catalog.json")
 }
 
 // LoadModelCatalog 读取磁盘缓存的 Antigravity 模型目录；maxAge > 0 时检查有效期。

@@ -71,15 +71,13 @@ type Serve struct {
 	mu      sync.Mutex
 	closed  bool
 	current *sshlink.Process
-	// conn 是收到招呼、能发请求的那个进程（current 连上以后）；changed 在 conn、ended 变了时关掉、换一个新的。
 	conn    *sshlink.Process
 	changed chan struct{}
-	// ended：不再重连了（Close 了，或第一次就没连上），why 是最后的原因。
 	ended   bool
 	why     string
 	nextID  int64
-	pending map[int64]chan reply // 发出去还没收到应答的 Call
-	writing sync.Mutex           // 写请求时拿着（不和 mu 合用：写卡住时 Close 不跟着卡）
+	pending map[int64]chan reply
+	writing sync.Mutex // 写请求时拿着（不和 mu 合用：写卡住时 Close 不跟着卡）
 	stop    chan struct{}
 	kick    chan struct{} // 网络切换或恢复时唤醒退避等待并重置 attempt
 	kickSeq atomic.Uint64 // Kick 调用序号：首拨 connectOnce 途中收到 Kick 时在旧网络退出后再新试一轮
@@ -151,7 +149,6 @@ func KickRemote() {
 	}
 }
 
-// live 是还没结束的连接，换语言时 IntroduceAll 让它们都再报一次 core.client。
 var live = struct {
 	sync.Mutex
 	serves map[*Serve]bool
@@ -205,7 +202,6 @@ func (s *Serve) Close() error {
 	return nil
 }
 
-// end：不再重连了，等着连上的 Call 返回 why。
 func (s *Serve) end(why string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -213,19 +209,17 @@ func (s *Serve) end(why string) {
 		return
 	}
 	s.ended, s.why = true, why
-	s.broadcast()
+	s.broadcastLocked()
 	live.Lock()
 	delete(live.serves, s)
 	live.Unlock()
 }
 
-// broadcast 叫醒等连接的 Call。拿着 mu 时调。
-func (s *Serve) broadcast() {
+func (s *Serve) broadcastLocked() {
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
 
-// reply 是一次 Call 的结果。
 type reply struct {
 	result json.RawMessage
 	err    error
@@ -267,10 +261,8 @@ func (s *Serve) Call(ctx context.Context, method string, params map[string]any) 
 	}
 }
 
-// errDropped：请求发出去以后、应答之前连接断了。
 var errDropped = errors.New("和 zeta-helper serve 的连接断了，没收到应答")
 
-// connection 等到能发请求的那个进程。
 func (s *Serve) connection(ctx context.Context) (*sshlink.Process, error) {
 	for {
 		s.mu.Lock()
@@ -294,7 +286,7 @@ func (s *Serve) connection(ctx context.Context) (*sshlink.Process, error) {
 func (s *Serve) connect(p *sshlink.Process) {
 	s.mu.Lock()
 	s.conn = p
-	s.broadcast()
+	s.broadcastLocked()
 	s.mu.Unlock()
 }
 
@@ -309,7 +301,7 @@ func (s *Serve) disconnect(p *sshlink.Process) {
 		ch <- reply{err: errDropped}
 		delete(s.pending, id)
 	}
-	s.broadcast()
+	s.broadcastLocked()
 }
 
 func (s *Serve) isClosed() bool {
@@ -412,7 +404,6 @@ func (s *Serve) notifyMessage(kind string, line []byte) {
 	sshlink.RunSafe("hostlink.Serve.Message", func() { s.opts.Message(kind, line) })
 }
 
-// connectOnce 连一次，读到断开为止，返回连上过没有和断开的原因。
 func (s *Serve) connectOnce() (connected bool, why string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -482,7 +473,7 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			Code     string          `json:"code"`
 			Args     map[string]any  `json:"args"`
 			Result   json.RawMessage `json:"result"`
-			Hello                    // zeta_hello 里客户端要用的，招呼行只解这一次
+			Hello
 		}
 		if json.Unmarshal(line, &head) != nil {
 			continue
@@ -547,10 +538,8 @@ func (s *Serve) answer(rawID json.RawMessage, ok bool, result json.RawMessage, r
 	return true
 }
 
-// send 发一个不等应答的请求（订阅、ping）。
 func (s *Serve) send(p *sshlink.Process, method string) { s.write(p, method, nil, nil) }
 
-// introduction 是 core.client 的参数：设备名和界面语言。
 func (s *Serve) introduction() map[string]any {
 	m := map[string]any{"device": s.opts.Device, "protocol": Protocol}
 	if s.opts.Lang != nil {
@@ -569,8 +558,6 @@ func (s *Serve) Introduce() {
 	}
 }
 
-// write 发一个请求，返回它的 id；ch 不为空时应答交给它（p 已经断了时马上交 errDropped）。
-// 写不出去时不管，读那边会发现断了，到时 ch 收到 errDropped。
 func (s *Serve) write(p *sshlink.Process, method string, params map[string]any, ch chan reply) int64 {
 	s.writing.Lock()
 	defer s.writing.Unlock()
@@ -598,7 +585,6 @@ func (s *Serve) write(p *sshlink.Process, method string, params map[string]any, 
 	return id
 }
 
-// pings 每隔一会儿发一次 ping，直到这次连接结束。
 func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 	tick := time.NewTicker(s.opts.Ping)
 	defer tick.Stop()
@@ -657,7 +643,6 @@ func OpenServeContext(ctx context.Context, shell Shell, program *Program) (*sshl
 	return p, nil
 }
 
-// tailBuffer 只留最后 max 个字节。
 type tailBuffer struct {
 	mu  sync.Mutex
 	max int

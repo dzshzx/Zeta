@@ -34,7 +34,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// runChild 是假核心：每个请求答自己的进程号。
 func runChild() int {
 	p, err := Locate(os.Getenv("HOME"), "zeta")
 	if err != nil {
@@ -66,8 +65,6 @@ func (pidHandler) Request(*Client, Request) (any, error) { return os.Getpid(), n
 func (pidHandler) Gone(*Client)                          {}
 func (pidHandler) Idle() bool                            { return true }
 
-// fakeHandler 记下收到的请求和走了的客户端，按方法做事：
-// conv.echo 把原始那一行当结果答回，conv.fail 答出错，conv.push 先给所有客户端推一行再答。
 type fakeHandler struct {
 	mu      sync.Mutex
 	clients []*Client
@@ -137,7 +134,6 @@ func testPaths(t *testing.T) Paths {
 	return p
 }
 
-// running 是测试进程里跑着的一个核心。
 type running struct {
 	t    *testing.T
 	p    Paths
@@ -164,7 +160,6 @@ func serve(t *testing.T, p Paths, h Handler, idle time.Duration) *running {
 	return r
 }
 
-// exited 等 Serve 返回，限时 5 秒。
 func (r *running) exited() {
 	r.t.Helper()
 	select {
@@ -178,7 +173,6 @@ func (r *running) exited() {
 	}
 }
 
-// client 是测试里的一个客户端连接。
 type client struct {
 	t    *testing.T
 	conn net.Conn
@@ -267,7 +261,6 @@ func TestRepliesPushesAndGone(t *testing.T) {
 		t.Errorf("bad result %v", r)
 	}
 
-	// 推送：两个客户端都收到；发起的那个先收到推送、再收到应答
 	a.send(`{"id":3,"method":"conv.push","conv":"c1"}`)
 	if m := a.next(); m["type"] != "conv.state" || m["from"] != 1.0 {
 		t.Fatalf("a 先收到 %v", m)
@@ -281,7 +274,6 @@ func TestRepliesPushesAndGone(t *testing.T) {
 		t.Fatalf("b 收到 %v", m)
 	}
 
-	// 一个客户端断开：处理器知道是哪个，之后往它发只得到 ErrGone
 	_ = b.conn.Close()
 	select {
 	case c := <-h.gone:
@@ -294,13 +286,11 @@ func TestRepliesPushesAndGone(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("5 秒内没收到 Gone")
 	}
-	// 另一个照常
 	if r := a.call(`{"id":4,"method":"conv.echo"}`); r["ok"] != true {
 		t.Errorf("a 之后 %v", r)
 	}
 }
 
-// core.client 由核心自己答、记在这条连接上，不交给处理器；各连接各记各的，空白压成一个、控制字符去掉、太长截断。
 func TestCoreClientRemembersTheDeviceOfThatConnection(t *testing.T) {
 	p := testPaths(t)
 	h := newFakeHandler()
@@ -351,7 +341,6 @@ func TestShutdownRemovesSocketAndTellsHandler(t *testing.T) {
 	if _, ok := <-c.got; ok {
 		t.Error("客户端的连接没断")
 	}
-	// 锁放开了：同一个版本能再起一个
 	serve(t, p, h, time.Minute)
 }
 
@@ -381,7 +370,6 @@ func TestExitsWhenIdleLongEnough(t *testing.T) {
 	}
 }
 
-// idleFunc 是只答闲不闲的处理器。
 type idleFunc struct {
 	*fakeHandler
 	idle func() bool
@@ -389,8 +377,7 @@ type idleFunc struct {
 
 func (h idleFunc) Idle() bool { return h.idle() }
 
-// 空闲只在没有客户端、处理器也闲着时累计，从处理器答「闲着」的那一刻算起：处理器答得慢，不能把它答之前的时间算进去。
-func TestIdleSince(t *testing.T) {
+func TestObserveIdleDuration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		busy := false
 		var slow time.Duration
@@ -398,7 +385,7 @@ func TestIdleSince(t *testing.T) {
 		s := &Server{clients: map[*Client]struct{}{}}
 		want := func(what string, want time.Duration) {
 			t.Helper()
-			if got := s.idleSince(h); got != want {
+			if got := s.observeIdleDuration(h); got != want {
 				t.Fatalf("%s：闲了 %v，要 %v", what, got, want)
 			}
 		}
@@ -438,7 +425,6 @@ func TestOnlyOneCoreListens(t *testing.T) {
 	}
 }
 
-// 上一个核心崩溃了：锁随进程放开，套接字文件留着、连不上。新起的清掉它再听。
 func TestStaleSocketIsReplaced(t *testing.T) {
 	p := testPaths(t)
 	if err := p.makeDir(); err != nil {
@@ -459,7 +445,6 @@ func TestStaleSocketIsReplaced(t *testing.T) {
 	}
 }
 
-// 锁被占着、套接字却没人听（那个核心正在起或正在退出）：等它放开锁再接手。
 func TestListenWaitsForAHolderThatIsNotListening(t *testing.T) {
 	p := testPaths(t)
 	if err := p.makeDir(); err != nil {
@@ -494,7 +479,6 @@ func TestListenWaitsForAHolderThatIsNotListening(t *testing.T) {
 		}
 	})
 
-	// 一直不放开：等满 lockWait 报错，不是 ErrRunning
 	g, err := os.OpenFile(p.Lock+"2", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -540,7 +524,6 @@ func TestLocate(t *testing.T) {
 	}
 }
 
-// 几个 serve 同时要连：都拉起核心，最后只有一个在听，大家连上的是它。
 func TestConnectStartsExactlyOneCore(t *testing.T) {
 	testPaths(t)
 	t.Setenv(childEnv, "1")
@@ -626,7 +609,6 @@ func endChildCores(t *testing.T, dir string) {
 	}
 }
 
-// childCores 是环境变量里有 entry（「名=值」整项）的进程，不含测试进程自己。已退出、没收走的进程读出的环境变量是空的，不算。
 func childCores(entry string) []int {
 	procs, _ := os.ReadDir("/proc")
 	var pids []int
@@ -646,7 +628,6 @@ func childCores(entry string) []int {
 	return pids
 }
 
-// 客户端在 core.client 里报界面语言：给它的 locales.Error 按这个语言出字，带种类码；没报的连接用源语言；换语言再报一次就换。
 func TestReplySpeaksTheClientLanguage(t *testing.T) {
 	p := testPaths(t)
 	serve(t, p, newFakeHandler(), time.Minute)

@@ -2,6 +2,7 @@ package codexstore
 
 import (
 	"bufio"
+	"cmp"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,21 +16,13 @@ import (
 )
 
 var (
-	// rolloutNameRe 匹配 rollout-<timestamp>-<uuid>.jsonl 或 .jsonl.zst。
 	rolloutNameRe = regexp.MustCompile(`^rollout-.+-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl(?:\.zst)?$`)
 	uuidPattern   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 )
 
-func homeDir(home string) string {
-	if home == "" {
-		return "/"
-	}
-	return home
-}
-
 // Dir 返回家目录 home 下的 Codex 数据根目录 ~/.codex。
 func Dir(home string) string {
-	return filepath.Join(homeDir(home), ".codex")
+	return filepath.Join(cmp.Or(home, "/"), ".codex")
 }
 
 // IsSessionID 判断 id 是否是合法的 Codex 会话标识（UUID）。
@@ -223,7 +216,6 @@ var zstdDecoderPool = sync.Pool{
 	},
 }
 
-// rolloutReader 透明读取 .jsonl 或 .jsonl.zst 文件。
 type rolloutReader struct {
 	file *os.File
 	dec  *zstd.Decoder
@@ -272,7 +264,6 @@ func (rr *rolloutReader) nextLine() ([]byte, error) {
 	return line, nil
 }
 
-// skipLine 跳过一行，不把它读进内存。
 func (rr *rolloutReader) skipLine() error {
 	for {
 		if _, err := rr.r.ReadSlice('\n'); err != bufio.ErrBufferFull {

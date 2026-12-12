@@ -24,7 +24,6 @@ type agentTreeWatcher struct {
 	pushJSON []byte
 }
 
-// agentTreeHost 是 agentTreeObserver 与主对话之间的窄回调接缝。
 type agentTreeHost struct {
 	do          func(func())
 	bgAdd       func(int)
@@ -83,7 +82,6 @@ func (a *agentTreeObserver) hasNonSilentWatcher() bool {
 	return false
 }
 
-// stateRaw 返回预序列化的 conv.state.agent_tree 字节切片，避免流式 flush 高频重复编码。
 func (a *agentTreeObserver) stateRaw() json.RawMessage {
 	if len(a.stateJSON) == 0 {
 		return json.RawMessage("null")
@@ -91,7 +89,6 @@ func (a *agentTreeObserver) stateRaw() json.RawMessage {
 	return a.stateJSON
 }
 
-// activeAgentIDs 返回当前存活进程下执行树中处于 running 状态的节点 ID 列表（供去重活跃计数）。
 func (a *agentTreeObserver) activeAgentIDs() []string {
 	if a.snap == nil || a.host.context == nil {
 		return nil
@@ -122,7 +119,6 @@ func (a *agentTreeObserver) ensureLoaded() {
 	a.syncPoll()
 }
 
-// wakeFromAway 在客户端切回前台时立即恢复执行树状态刷新与轮询。
 func (a *agentTreeObserver) wakeFromAway() {
 	if a.host.session == nil || a.host.reader == nil || a.host.context == nil {
 		return
@@ -157,8 +153,6 @@ func (a *agentTreeObserver) wakeClient(client int) {
 	a.wakeFromAway()
 }
 
-// refreshAsync 异步刷新一次执行树（进程事件、历史加载完成、回合结束等时机调用）；
-// 若已有在途读，登记 pending 在其结束后补读一次，不丢失终态变化。
 func (a *agentTreeObserver) refreshAsync() {
 	if a.host.session == nil || a.host.reader == nil {
 		return
@@ -175,7 +169,6 @@ func (a *agentTreeObserver) refreshAsync() {
 	a.readAsync(a.hasNonSilentWatcher())
 }
 
-// sessionChanged 在会话号变化时重置首读标记并重新异步加载。
 func (a *agentTreeObserver) sessionChanged() {
 	a.readGen++
 	a.loadedOnce = false
@@ -191,13 +184,11 @@ func (a *agentTreeObserver) sessionChanged() {
 	a.refreshAsync()
 }
 
-// processEnded 在托管进程退出后刷新一次终态，避免旧运行态滞留。
 func (a *agentTreeObserver) processEnded() {
 	a.loadedOnce = false
 	a.refreshAsync()
 }
 
-// watch：客户端 client 开始（watch 为真）或停止订阅当前对话的执行树看板（conv.agent_tree）。
 func (a *agentTreeObserver) watch(client int, watch bool) error {
 	if !watch {
 		a.unwatch(client)
@@ -433,9 +424,6 @@ func buildAgentTreePush(snap *sessionproto.AgentTreeSnapshot) sessionproto.Agent
 	}
 }
 
-// capAgentTreeMessages 对超过上限的消息做确定性裁剪：
-// 优先保留每个节点的首条委派（delegate）与最新阶段汇报（report）以及全部错误/停止通知，
-// 剩余配额按时间倒序保留最新消息，最终按原时间顺序输出。
 func capAgentTreeMessages(msgs []sessionproto.AgentTreeMessage, limit int) []sessionproto.AgentTreeMessage {
 	if limit <= 0 || len(msgs) <= limit {
 		return msgs
@@ -497,7 +485,6 @@ func sortedMapValues(m map[string]int) []int {
 	return out
 }
 
-// lookupNode 核对会话号 nodeID 是否归属当前对话（含 pastSessions 与 forkSource）的执行树。
 func (a *agentTreeObserver) lookupNode(nodeID string) (sessionproto.AgentTreeNode, bool) {
 	if nodeID == "" {
 		return sessionproto.AgentTreeNode{}, false
@@ -524,7 +511,6 @@ func (a *agentTreeObserver) lookupNode(nodeID string) (sessionproto.AgentTreeNod
 	return sessionproto.AgentTreeNode{}, false
 }
 
-// agentTreeMessage 答 conv.agent_tree_message：按 conv.state 的 key 免持对话走大块通道按需读取单条消息全文。
 func (m *Manager) agentTreeMessage(r request) (any, error) {
 	if r.Key == "" {
 		return nil, errors.New("缺 key")
@@ -533,7 +519,7 @@ func (m *Manager) agentTreeMessage(r request) (any, error) {
 		return nil, errors.New("缺 node_id 或 message_id")
 	}
 	m.mu.Lock()
-	c := m.byKey(r.Key)
+	c := m.byKeyLocked(r.Key)
 	m.mu.Unlock()
 	if c == nil {
 		return nil, errGone
