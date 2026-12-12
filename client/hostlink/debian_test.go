@@ -288,15 +288,25 @@ func TestDebianRunTimeoutKillsSubtreeAndLeavesNoOrphans(t *testing.T) {
 echo $$ >> ` + Quote(pidFile) + `
 wait
 `
-	// 时限留够让两个进程都起来写下进程号，不然到点时没有子树可回收
-	r, err := f.env.Run(cmd, nil, time.Second, true)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
+	// 到点时两个进程可能还没都起来写下进程号，那就没有子树可核对：时限加倍重来
+	var pids []int
+	for limit := time.Second; len(pids) < 2; limit *= 2 {
+		if limit > time.Minute {
+			t.Fatalf("两个进程一直没都起来，进程号 %v", pids)
+		}
+		if err := os.WriteFile(pidFile, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r, err := f.env.Run(cmd, nil, limit, true)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if !r.TimedOut {
+			t.Fatalf("expected TimedOut=true, got %+v", r)
+		}
+		pids = waitPIDs(t, pidFile, 0)
 	}
-	if !r.TimedOut {
-		t.Fatalf("expected TimedOut=true, got %+v", r)
-	}
-	for _, pid := range waitPIDs(t, pidFile, 2) {
+	for _, pid := range pids {
 		waitPIDDead(t, pid)
 	}
 }

@@ -561,7 +561,7 @@ class HubSessionBridgeTest {
             sessionList.sessionStatus("s-bg"),
         )
 
-        // 增量把活动清成空串时状态立即清掉（各种活动算不算进行中、未读变闲置，见 SessionStatusTest）
+        // 增量把活动清成空串时状态立即清掉（各种活动算不算进行中见 SessionStatusTest）
         val deltaToQuiet =
             Json.parseToJsonElement(
                     """

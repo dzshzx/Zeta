@@ -106,7 +106,7 @@ func TestManifestUnreachable(t *testing.T) {
 	}
 }
 
-// 连上了却一直不给数据：Stall 到点算超时，换下一个地址。
+// 连上了却一直不给数据：stallLimit 到点算超时，换下一个地址。
 func TestManifestStalls(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		files := signedFiles(manifestJSON(nil))

@@ -37,11 +37,13 @@ type Client struct {
 	UserAgent string                // 空时是 "Zeta-Desktop"
 	HTTP      *http.Client          // 空时是 http.DefaultClient（跟随跳转：GitHub 的下载地址会跳到 objects.githubusercontent.com）
 	Mirrors   func(string) []string // 空时是 GitHubMirrors
-	Stall     time.Duration         // 这么久既没连上也没收到数据就算超时，空时 20 秒
 	Key       ed25519.PublicKey     // 核对清单签名的公钥，空时是内置的发版公钥 releaseKey
 }
 
-// errStalled 是 Stall 到点时取消请求的原因。
+// stallLimit 是这么久既没连上也没收到数据就算超时。
+const stallLimit = 20 * time.Second
+
+// errStalled 是 stallLimit 到点时取消请求的原因。
 var errStalled = errors.New("stalled")
 
 // Manifest 取清单，核对签名后解析。每一处都从同一处取清单和旁边的签名（地址加 .sig）：签名不对就换下一处。
@@ -179,15 +181,11 @@ func (c *Client) each(ctx context.Context, src string, try func(context.Context,
 	return errors.New(strings.Join(reasons, locales.UpdateReasonSeparator()))
 }
 
-// get 请求 u，HTTP 200 时把响应体交给 read。Stall 内既没连上也没收到数据就取消这次请求。
+// get 请求 u，HTTP 200 时把响应体交给 read。stallLimit 内既没连上也没收到数据就取消这次请求。
 func (c *Client) get(ctx context.Context, u string, read func(io.Reader) error) error {
-	stall := c.Stall
-	if stall <= 0 {
-		stall = 20 * time.Second
-	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	timer := time.AfterFunc(stall, func() { cancel(errStalled) })
+	timer := time.AfterFunc(stallLimit, func() { cancel(errStalled) })
 	defer timer.Stop()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -212,10 +210,10 @@ func (c *Client) get(ctx context.Context, u string, read func(io.Reader) error) 
 	if resp.StatusCode != http.StatusOK {
 		return errors.New(locales.UpdateHTTPStatus(host(u), resp.StatusCode))
 	}
-	return stalled(ctx, read(&resetReader{r: resp.Body, timer: timer, after: stall}))
+	return stalled(ctx, read(&resetReader{r: resp.Body, timer: timer, after: stallLimit}))
 }
 
-// stalled 把因 Stall 到点而取消的请求报成超时。
+// stalled 把因 stallLimit 到点而取消的请求报成超时。
 func stalled(ctx context.Context, err error) error {
 	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
 		return errStalled
