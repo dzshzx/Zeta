@@ -1,4 +1,4 @@
-{"busy":true,"can_rewind":false,"conv":"w1","host_key":"00000000-0000-4000-8000-000000000005","last_activity":1797019054000,"process":true,"title":"你好，介绍一下自己","turn_started_at":1797019054796,"type":"conv.state"}
+{"busy":true,"can_rewind":false,"conv":"w1","host_key":"00000000-0000-4000-8000-000000000005","last_activity":1797019054000,"preview":"你好，介绍一下自己","process":true,"turn_started_at":1797019054796,"type":"conv.state"}
 {"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"user","id":"u-1","text":"你好，介绍一下自己","uuid":"00000000-0000-4000-8000-000000000007","rewindable":true}]}
 {"type":"conv.turn","conv":"w1","phase":"started"}
 {"conv":"w1","mode":{"user":"default","process":"default","shown":"default"},"reported_model":"claude-fake","session":"00000000-0000-4000-8000-000000000006","turn_started_at":1797019054842,"type":"conv.state","usage":{"context_tokens":12301,"context_window":200000,"model":"claude-fake","applied_effort":"medium","auto_compact":true,"compact_at":167000,"total":{"input":12300,"output":1,"cache_read":0,"cache_write":0,"total":12301},"cost_partial":true,"fraction":0.061505,"compact_fraction":0.835,"level":"normal"}}
