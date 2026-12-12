@@ -330,7 +330,7 @@ class HubStateFixturesTest {
     private companion object {
         /** state_android.json 里会话行和聊天页共用的会话链接（Go 的 chat.Link.String() 出的）。 */
         const val NOTES_LINK =
-            "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记"
+            "Antigravity conversation s2 | cwd: /home/me/notes | host: pc-host | title: 整理笔记"
 
         /** state_full.json 的 composer.usage 解出来的样子。 */
         val fullUsageView =

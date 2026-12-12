@@ -18,7 +18,7 @@ func TestCopySessionLink(t *testing.T) {
 	f.push(`"session":"s9","cwd":"/home/box/web","harness":"agy"`)
 	f.click(t, "对话操作")
 	f.click(t, "复制对话链接")
-	if got, want := f.tt.Clipboard(), "Antigravity conversation s9\ncwd: /home/box/web\nhost: box"; got != want {
+	if got, want := f.tt.Clipboard(), "Antigravity conversation s9 | cwd: /home/box/web | host: box"; got != want {
 		t.Errorf("剪贴板 %q，要的是 %q", got, want)
 	}
 }

@@ -43,7 +43,7 @@ func TestSessionMenu(t *testing.T) {
 
 	// 复制对话链接：会话号、工作目录、主机名、标题放进剪贴板
 	f.menu(t, "看看日志", "复制对话链接")
-	if got, want := f.tt.Clipboard(), "Claude Code session s2\ncwd: /srv/logs\nhost: box\ntitle: 看看日志"; got != want {
+	if got, want := f.tt.Clipboard(), "Claude Code session s2 | cwd: /srv/logs | host: box | title: 看看日志"; got != want {
 		t.Errorf("剪贴板 %q，要的是 %q", got, want)
 	}
 

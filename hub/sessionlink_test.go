@@ -21,19 +21,19 @@ func TestRowLink(t *testing.T) {
 	if err := h.UpdateHost(a); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := h.RowLink(s), "Antigravity conversation s1\ncwd: /w\ntitle: t"; got != want {
+	if got, want := h.RowLink(s), "Antigravity conversation s1 | cwd: /w | title: t"; got != want {
 		t.Fatalf("没报主机名：%q，要的是 %q", got, want)
 	}
 	a.Hostname = "box"
 	if err := h.UpdateHost(a); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := h.RowLink(s), "Antigravity conversation s1\ncwd: /w\nhost: box\ntitle: t"; got != want {
+	if got, want := h.RowLink(s), "Antigravity conversation s1 | cwd: /w | host: box | title: t"; got != want {
 		t.Fatalf("报过主机名：%q，要的是 %q", got, want)
 	}
 	gone := s
 	gone.Backend = "r-gone"
-	if got, want := h.RowLink(gone), "Antigravity conversation s1\ncwd: /w\ntitle: t"; got != want {
+	if got, want := h.RowLink(gone), "Antigravity conversation s1 | cwd: /w | title: t"; got != want {
 		t.Fatalf("设备已删：%q，要的是 %q", got, want)
 	}
 	s.ID = ""
