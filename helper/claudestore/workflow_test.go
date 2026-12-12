@@ -137,7 +137,7 @@ func TestWorkflowRunLifecycle(t *testing.T) {
 		}})
 	snap = r.ReadSummary(h.proj, wfSession)
 	wantShape(t, "写出结果", snap, "check completed", "Read/read:a completed", "Read/read:b failed")
-	wantWorkflow(t, "写出结果", snap, &sessionproto.Workflow{Name: "check", Tokens: 42, Phases: []sessionproto.WorkflowPhase{{Title: "Read", Done: 1, Failed: 1, Total: 3, Queued: 1, QueuedLabels: []string{"read:c"}}}})
+	wantWorkflow(t, "写出结果", snap, &sessionproto.Workflow{Name: "check", Tokens: 42, Phases: []sessionproto.WorkflowPhase{{Title: "Read", Done: 1, Failed: 1, Total: 3, Queued: []string{"read:c"}}}})
 	if root := snap.State().Workflows[0]; root.ToolUseID != "toolu_"+run || root.EndedAt != 1797033610000 || snap.Nodes[1].Tokens != 40 {
 		t.Fatalf("结束后的摘要：%+v", root)
 	}

@@ -19,7 +19,7 @@ import (
 )
 
 // Protocol 和 helper/serve.go 的 serveProtocol 一致。
-const Protocol = 1
+const Protocol = 2
 
 // PingEvery 是多久发一次 ping：比那边的 90 秒短得多，丢一两次也不至于被当成走了。
 const PingEvery = 30 * time.Second
@@ -498,6 +498,8 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			}
 		case *connected:
 			s.notifyMessage(head.Type, line)
+		case head.Type == "zeta_hello" && head.Protocol != Protocol:
+			return "客户端与主机的协议版本不一致，请更新 Zeta"
 		case head.Type == "zeta_hello" && head.Protocol == Protocol:
 			*connected = true
 			s.drainKick()
@@ -548,7 +550,7 @@ func (s *Serve) send(p *sshlink.Process, method string) { s.write(p, method, nil
 
 // introduction 是 core.client 的参数：设备名和界面语言。
 func (s *Serve) introduction() map[string]any {
-	m := map[string]any{"device": s.opts.Device}
+	m := map[string]any{"device": s.opts.Device, "protocol": Protocol}
 	if s.opts.Lang != nil {
 		m["lang"] = s.opts.Lang()
 	}

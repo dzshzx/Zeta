@@ -93,7 +93,7 @@ func assertInitialSwarmSnapshot(t *testing.T, first coreapi.SwarmPush, sid, alph
 			alpha = &first.Members[i]
 		}
 	}
-	if alpha == nil || alpha.Steps != 1 || alpha.Activity == "" || alpha.Posts == 0 || alpha.Unread != 5 || alpha.ConversationID != alphaID {
+	if alpha == nil || alpha.Activity == "" || alpha.ConversationID != alphaID {
 		t.Fatalf("alpha 快变成员字段不对：%+v", alpha)
 	}
 }

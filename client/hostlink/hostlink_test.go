@@ -410,7 +410,7 @@ func TestServeRetryInitialRetriesUntilConnected(t *testing.T) {
 			if opens.Add(1) < 3 {
 				return nil, errors.New("network unreachable")
 			}
-			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":1}'; cat`)
+			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":2}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
@@ -438,7 +438,7 @@ func TestServeRetriesOnceWhenKickedDuringInitialConnect(t *testing.T) {
 				<-releaseFirst
 				return nil, errors.New("old network failed")
 			}
-			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":1}'; cat`)
+			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":2}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
@@ -462,7 +462,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	ev := newEvents()
 	s := StartServe(ServeOptions{
 		Open: func(context.Context) (*sshlink.Process, error) {
-			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":1}'; cat > "$HOME/requests"`)
+			return b.shell.StartPlain(`echo '{"type":"zeta_hello","protocol":2}'; cat > "$HOME/requests"`)
 		},
 		Subscriptions: []string{"sessions.watch"},
 		Message:       func(string, []byte) {},
@@ -476,7 +476,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 		data, _ := os.ReadFile(requests)
 		if strings.Count(string(data), `"method":"ping"`) >= 2 {
 			// 先报 core.client（没给设备名和语言也报，核心靠它知道这条连接是新客户端），再订阅
-			if !strings.HasPrefix(string(data), `{"device":"","id":1,"method":"core.client"}`+"\n"+`{"id":2,"method":"sessions.watch"}`+"\n") {
+			if !strings.HasPrefix(string(data), `{"device":"","id":1,"method":"core.client","protocol":2}`+"\n"+`{"id":2,"method":"sessions.watch"}`+"\n") {
 				t.Errorf("requests %s", data)
 			}
 			break
@@ -496,7 +496,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 		Problem: other.problem,
 	})
 	other.waitFor(t, "the refusal", func() bool { return len(other.problems) == 1 })
-	if !strings.Contains(other.problems[0], "协议对不上") {
+	if !strings.Contains(other.problems[0], "请更新 Zeta") {
 		t.Errorf("problems %q", other.problems)
 	}
 }

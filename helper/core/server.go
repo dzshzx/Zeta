@@ -78,8 +78,9 @@ type later struct{}
 // Info 是核心在 core_hello 里报的：Build 是构建序号（helper/ 最后一次提交的时刻，Unix 秒；开发构建没写入时为 0），
 // Version 是程序的版本（装好的文件名里的内容哈希）。
 type Info struct {
-	Build   int64  `json:"build"`
-	Version string `json:"version"`
+	Protocol int    `json:"protocol"`
+	Build    int64  `json:"build"`
+	Version  string `json:"version"`
 }
 
 // handoverMethod 是新版本的 serve 让核心交班的请求：核心答完就不再接新连接，放开托管进程，退出。
@@ -92,13 +93,16 @@ const handoverMethod = "core.handover"
 // （Client.Introduced），不交给处理器；对话拿它定设备的名字、记下最近是哪台在用（别的包查别处占用时说「在哪」）。
 const clientMethod = "core.client"
 
+var errUpdateClient = errors.New("客户端与核心的协议版本不一致，请更新 Zeta")
+
 // deviceMax 是 core.client 报的设备名最多几个字（按字符数），多的截掉。
 const deviceMax = 64
 
 // Client 是连着核心的一个客户端（一条连接）。可以当 map 的键，几个 goroutine 同时 Send 也是一行一行整行写出。
 type Client struct {
-	id   uint64
-	conn net.Conn
+	negotiated bool // 仅读请求的协程访问
+	id         uint64
+	conn       net.Conn
 
 	mu     sync.Mutex
 	closed bool
@@ -127,14 +131,18 @@ func (c *Client) Lang() string {
 }
 
 // introduce 记下 core.client 报的设备名（空白压成一个空格、去掉控制字符，最多 deviceMax 个字）和界面语言。
-func (c *Client) introduce(raw []byte) error {
+func (c *Client) introduce(raw []byte, protocol int) error {
 	var p struct {
-		Device string `json:"device"`
-		SSH    string `json:"ssh"`
-		Lang   string `json:"lang"`
+		Protocol int    `json:"protocol"`
+		Device   string `json:"device"`
+		SSH      string `json:"ssh"`
+		Lang     string `json:"lang"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return err
+	}
+	if p.Protocol != protocol {
+		return errUpdateClient
 	}
 	name := strings.Join(strings.FieldsFunc(p.Device, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 	if r := []rune(name); len(r) > deviceMax {
@@ -403,8 +411,20 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 		s.once.Do(func() { close(s.handover) })
 		return
 	case clientMethod:
-		c.Reply(r.ID, nil, c.introduce(line))
+		c.negotiated = false
+		err := c.introduce(line, s.info.Protocol)
+		c.negotiated = err == nil
+		c.Reply(r.ID, nil, err)
 		return
+	}
+	// 手机和同伴工具直接连接核心，不经客户端。
+	switch r.Method {
+	case "phone.tools", "phone.call", "phone.client_closed", "peer.call":
+	default:
+		if s.info.Protocol != 0 && !c.negotiated {
+			c.Reply(r.ID, nil, errUpdateClient)
+			return
+		}
 	}
 	r.Raw = line
 	result, err := h.Request(c, r)

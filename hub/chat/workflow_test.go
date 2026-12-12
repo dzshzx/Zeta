@@ -20,7 +20,7 @@ func TestWorkflowRunWhileRunning(t *testing.T) {
 	s := State{Process: true,
 		Tasks: []tasks.Task{workflowTask(tasks.StateRunning,
 			coreapi.WorkflowPhase{Title: "修改", Total: 4, Done: 4},
-			coreapi.WorkflowPhase{Title: "审查", Total: 6, Done: 2, Failed: 1, Running: 2, Queued: 1, QueuedLabels: []string{"审查:保留期"}},
+			coreapi.WorkflowPhase{Title: "审查", Total: 6, Done: 2, Failed: 1, Running: 2, Queued: []string{"审查:保留期"}},
 			coreapi.WorkflowPhase{Title: "返修"})},
 		AgentTree: &coreapi.AgentTreeState{Workflows: []coreapi.WorkflowRunSummary{{ID: "w1", Status: sessionproto.AgentNodeWaiting, ToolUseID: "toolu_wf", StartedAt: 900,
 			Workflow: &coreapi.Workflow{Name: "cleanup", Phases: []coreapi.WorkflowPhase{{Title: "修改", Total: 4, Done: 4}}}}}},
@@ -136,7 +136,7 @@ func TestWorkflowPage(t *testing.T) {
 		t.Fatalf("执行树看板里只剩普通子代理：%+v", board.Nodes)
 	}
 	s := State{Process: true, Tasks: []tasks.Task{workflowTask(tasks.StateRunning, coreapi.WorkflowPhase{Title: "修改", Total: 1, Done: 1},
-		coreapi.WorkflowPhase{Title: "审查", Total: 3, Failed: 1, Running: 1, Queued: 1, QueuedLabels: []string{"审查:a3"}}, coreapi.WorkflowPhase{Title: "返修"})}}
+		coreapi.WorkflowPhase{Title: "审查", Total: 3, Failed: 1, Running: 1, Queued: []string{"审查:a3"}}, coreapi.WorkflowPhase{Title: "返修"})}}
 	page, ok := s.WorkflowPage(board, "w1", "zh-Hans")
 	if !ok || !page.Loaded {
 		t.Fatal("没有这次工作流")
@@ -165,15 +165,5 @@ func TestWorkflowPage(t *testing.T) {
 	}
 	if _, ok := s.WorkflowPage(board, "没有", "zh-Hans"); ok {
 		t.Error("不认识的 id")
-	}
-}
-
-// v0.8.15 的核心只报排队的个数：整条状态照样解得开，同一条里的忙碌、确认不丢。
-func TestWorkflowQueuedCountFromOlderCore(t *testing.T) {
-	_, client, conv, _ := opened(t)
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"busy":true,"process":true,"tasks":[{"id":"w1","type":"local_workflow","kind":"agent","state":"running","workflow":{"phases":[{"title":"审查","total":3,"running":1,"queued":2}]}}]}`))
-	s := conv.State()
-	if runs := s.WorkflowRuns("zh-Hans"); !s.Busy || len(runs) != 1 || runs[0].Phases[0].Progress != "0/3" {
-		t.Fatalf("忙碌 %v，工作流 %+v", s.Busy, runs)
 	}
 }

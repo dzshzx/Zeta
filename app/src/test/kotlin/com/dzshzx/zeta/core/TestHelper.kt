@@ -106,6 +106,7 @@ class TestHelperServe(
             runCatching { process.errorStream.bufferedReader().readText() }
         }
         ready.get(15, TimeUnit.SECONDS)
+        call("core.client", buildJsonObject { put("protocol", 2) })
     }
 
     fun call(

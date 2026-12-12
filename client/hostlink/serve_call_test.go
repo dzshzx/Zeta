@@ -13,7 +13,7 @@ import (
 )
 
 // fakeServe 是假的 serve：打招呼，good 答 ok 带 result，bad 答出错，stale 答出错带 code，said 答出错带 code 和 args，nameless 答出错不带原因，hang 不答直接退出（连接断了）。
-const fakeServe = `echo '{"type":"zeta_hello","protocol":1,"build":7,"version":"0.7.2","hostname":"box"}'
+const fakeServe = `echo '{"type":"zeta_hello","protocol":2,"build":7,"version":"0.7.2","hostname":"box"}'
 while IFS= read -r l; do
   id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$l" in
@@ -151,7 +151,7 @@ func TestReplyCodeOfOtherErrors(t *testing.T) {
 func TestServeReportsTheDeviceFirst(t *testing.T) {
 	b := newBox(t)
 	// first 是连上后收到的第一行，whoami 把它原样答回；intro 是最近一次 core.client，lastintro 答回它
-	const fake = `echo '{"type":"zeta_hello","protocol":1,"build":7,"version":"0.7.2","hostname":"box"}'
+	const fake = `echo '{"type":"zeta_hello","protocol":2,"build":7,"version":"0.7.2","hostname":"box"}'
 first=
 intro=
 while IFS= read -r l; do

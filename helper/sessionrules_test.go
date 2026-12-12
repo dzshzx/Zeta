@@ -192,7 +192,7 @@ func TestSessionsExportInClientLanguage(t *testing.T) {
 	writeSession(t, e, sessionA, "说说天气")
 	writeSession(t, e, sessionB, "另一个话题")
 	c := startSessions(t, e)
-	c.ok("core.client", `"lang":"en"`)
+	c.ok("core.client", `"protocol":2,"lang":"en"`)
 
 	got := asObj(c.ok("sessions.export", `"sessions":["`+sessionA+`","`+sessionB+`"]`))
 	if got["title"] != "2 conversations" || !strings.Contains(asString(got["markdown"]), "## User\n\n说说天气") ||

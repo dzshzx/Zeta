@@ -50,7 +50,7 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 	}
 
 	task := `"process":true,"tasks":[{"id":"w1","type":"local_workflow","kind":"agent","state":"running","description":"清理","started_at":5,` +
-		`"workflow":{"name":"cleanup","phases":[{"title":"修改","total":2,"running":1,"queued":1,"queuedLabels":["b"]}]}}]`
+		`"workflow":{"name":"cleanup","phases":[{"title":"修改","total":2,"running":1,"queued":["b"]}]}}]`
 	fg, _ := push(task)
 	if w := fg.Workflows.Value; len(w) != 1 || w[0].Phases[0].Progress != "0/2" || w[0].Mark != chat.WorkflowRunning || fg.Background.Kind != chat.BackgroundKindWorkflow {
 		t.Fatalf("工作流：%+v %+v", w, fg.Background)

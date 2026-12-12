@@ -43,6 +43,11 @@ type serveClient struct {
 }
 
 func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
+	c := startBareServe(t, e, idle)
+	c.ok("core.client", `"protocol":2`)
+	return c
+}
+func startBareServe(t *testing.T, e *env, idle time.Duration) *serveClient {
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -66,7 +71,7 @@ func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
 	}()
 	t.Cleanup(func() { _ = inW.Close() })
 	hostname, _ := os.Hostname()
-	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number("1") || hello["build"] == nil || hello["version"] == nil ||
+	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number("2") || hello["build"] == nil || hello["version"] == nil ||
 		hello["hostname"] != hostname {
 		t.Fatalf("hello %v", hello)
 	}
@@ -227,7 +232,8 @@ func TestServeRepliesAndExitsWhenInputEnds(t *testing.T) {
 func TestServeExitsWhenTheClientGoesSilent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const idle = time.Minute
-		c := startServe(t, testEnv(t), idle)
+		t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
+		c := startBareServe(t, testEnv(t), idle)
 		time.Sleep(idle - time.Second)
 		c.ok("ping", "")
 		time.Sleep(idle - time.Second)
@@ -439,8 +445,8 @@ func TestServeForwardsConversationsToOneCore(t *testing.T) {
 	e, p := coreEnv(t, "zeta")
 	a := startServe(t, e, testIdle)
 	b := startServe(t, e, testIdle)
-	if listening(p) {
-		t.Fatal("还没有 conv. 请求就有了核心")
+	if !listening(p) {
+		t.Fatal("握手时没有连接核心")
 	}
 
 	a.send(`{"id":1,"method":"conv.open","conv":"c1","cwd":"/w"}`)
@@ -485,7 +491,7 @@ func TestServeForwardsConversationsToOneCore(t *testing.T) {
 func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
 	e, _ := coreEnv(t, "zeta")
 	t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
-	c := startServe(t, e, testIdle)
+	c := startBareServe(t, e, testIdle)
 	c.send(`{"id":1,"method":"conv.open"}`)
 	if r := c.next("zeta_reply"); r["ok"] != false || !strings.HasPrefix(asString(r["error"]), "core unavailable: ") {
 		t.Fatalf("%v", r)
@@ -577,3 +583,39 @@ func installTestCore(t *testing.T, e *env) {
 	coreExecutable = func() (string, error) { return dst, nil }
 	t.Cleanup(func() { coreExecutable = saved })
 }
+
+func TestPublishedClientCannotUseNewCore(t *testing.T) {
+	e, _ := coreEnv(t, "zeta-dev")
+	c := startBareServe(t, e, testIdle)
+	for _, line := range []string{`{"id":1,"method":"core.client","device":"phone","lang":"zh-Hans"}`, `{"id":2,"method":"sessions.watch"}`, `{"id":3,"method":"core.client","protocol":1}`, `{"id":4,"method":"conv.open","conv":"a"}`} {
+		c.send(line)
+		if r := c.next("zeta_reply"); r["ok"] != false || !strings.Contains(asString(r["error"]), "请更新 Zeta") {
+			t.Fatal(r)
+		}
+	}
+}
+
+func TestServeRefusesCoreWithoutProtocol(t *testing.T) {
+	e, p := coreEnv(t, "zeta-dev")
+	s, err := core.Listen(p, core.Info{Build: 999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, newCoreHandler(e, fastWatch), time.Hour) }()
+	var buf strings.Builder
+	err = cmdServe(e, testIdle, io.NopCloser(strings.NewReader("")), writeCloser{&buf})
+	cancel()
+	if stop := <-done; stop != nil {
+		t.Fatal(stop)
+	}
+	if err != nil || !strings.Contains(buf.String(), "请更新 Zeta") {
+		t.Fatal(err, buf.String())
+	}
+}
+
+type writeCloser struct{ io.Writer }
+
+func (writeCloser) Close() error { return nil }
