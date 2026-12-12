@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.CopyOnWriteArrayList
@@ -211,6 +212,10 @@ class HubConversationOrderingTest {
 
         conv.send("先发的消息")
         assertTrue("chat.send 应已到达中枢", sendEntered.await(5, TimeUnit.SECONDS))
+        // 这时推来一份状态，界面上的「正在发送」就清掉了，消息仍没送到
+        assertTrue("还在发", conv.busy)
+        markRewindable(conv)
+        awaitMain { !conv.busy }
         conv.interrupt()
         assertTrue("停止不等还在发的消息", interrupted.await(5, TimeUnit.SECONDS))
         sendGate.countDown()

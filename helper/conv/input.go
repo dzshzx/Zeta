@@ -302,8 +302,11 @@ func (c *Conversation) runShell(command, typed string) {
 func (c *Conversation) interrupt() {
 	c.cancelPhone()
 	p := c.proc
-	// 改写的消息还在等 Claude Code 剪会话、没有交出去时，没有可打断的
-	if p == nil || !c.busy || c.rewind != nil {
+	if p == nil || !c.busy {
+		return
+	}
+	if c.rewind != nil {
+		c.rewind.stop = true // 消息还在等 Claude Code 剪会话，没有可打断的：剪完交出去再停
 		return
 	}
 	if len(c.queued) > 0 && !c.queued[0].delivered {
@@ -315,7 +318,7 @@ func (c *Conversation) interrupt() {
 		c.queued = nil
 	} else {
 		// 队头已投递时保留队列顺序：已投递项逐条发 cancel_async_message 并在回执或 handleResult 按序退回，
-		// 排在后面的暂扣项留在 c.queued 尾部由 handleResult 紧随其后按原序退回。
+		// 排在后面的暂扣项留在 c.queued 尾部由 handleResult（这一轮没开始就撤回时是 endWithdrawn）紧随其后按原序退回。
 		for _, m := range c.queued {
 			if !m.delivered {
 				continue
@@ -434,9 +437,7 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 		if len(c.queued) == 0 {
 			c.steeringUUID = ""
 		}
-		if !c.turnActive && len(c.queued) == 0 && len(c.shellCommands) == 0 && c.busy {
-			c.finishShell()
-		}
+		c.endWithdrawn()
 		c.changed()
 		return
 	}

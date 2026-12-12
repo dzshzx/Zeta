@@ -615,7 +615,7 @@ class Conversation(
 
     /** 停止：排队的消息一并撤回放回输入框，打断当前这一轮，等着的确认和手机操作一并作废。 */
     fun interrupt() {
-        hubBridge?.interrupt(this, sendInFlight = slots.sending)
+        hubBridge?.interrupt(this)
     }
 
     /** 立即插话，同终端里排队提示上的 send now。 */

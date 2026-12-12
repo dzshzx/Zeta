@@ -127,6 +127,37 @@ func TestRewriteWaitsForCut(t *testing.T) {
 	}
 }
 
+// 剪的期间点停止：没有可打断的，剪完把消息交出去后马上停，不照样回答一轮。没剪成时已经放回输入框，不再停。
+func TestStopWhileWaitingForCut(t *testing.T) {
+	for _, refused := range []string{"", "busy"} {
+		h, c, l := twoTurns(t)
+		h.call(1, "conv.rewrite", map[string]any{"conv": "a", "target": h.item(1, "user", "二")["id"], "text": "新的二"})
+		h.settle(c)
+		_, id := lastRequest(t, l, "rewind_conversation")
+		h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
+		h.settle(c)
+		if n := len(l.lines("control_request/interrupt")); n != 0 {
+			t.Fatalf("还没有这一轮就发了 %d 个停止", n)
+		}
+		want := 1
+		if refused != "" {
+			want = 0
+		}
+		h.respond(c, l, id, `{"rewound":true}`, refused)
+		h.settle(c)
+		if n := len(l.lines("control_request/interrupt")); n != want {
+			t.Fatalf("没剪成的原因 %q：发了 %d 个停止，要 %d", refused, n, want)
+		}
+		if want == 0 {
+			continue
+		}
+		h.feed(c, l, lifecycle(l.lines("user")[2]["uuid"].(string), "cancelled"))
+		if recalled, _ := h.state(1, "recalled").(map[string]any); recalled["text"] != "新的二" || h.state(1, "busy") != false {
+			t.Fatalf("撤回的 %v，busy %v", recalled, h.state(1, "busy"))
+		}
+	}
+}
+
 func TestRewriteRefused(t *testing.T) {
 	cases := []struct {
 		name, response, errText, notice string

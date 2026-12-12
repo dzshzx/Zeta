@@ -657,20 +657,30 @@ func (c *Conversation) withdrawStarting() {
 	c.starting = nil
 	c.r.Remove(m.item)
 	c.unopened = slices.DeleteFunc(c.unopened, func(u *outgoing) bool { return u == m })
+	later := c.recalled // 排在后面的可能先撤回了，这条发得早，放在它们前面
+	c.recalled = nil
 	c.recallOrRequeueOutgoing(m, false)
-	c.turnActive = false
-	if len(c.queued) > 0 && len(c.shellCommands) == 0 {
-		c.finishShell() // 立即插话的那条还扣着，接着发；已交出去的等它自己的 started 或 cancelled
-		return
+	if later != nil {
+		c.recalled = merge(c.recalled, later)
 	}
+	c.turnActive = false
 	c.endWithdrawn()
 }
 
-// endWithdrawn：没有开始的一轮，排队的也都撤回了，按停止结束。
+// endWithdrawn：一轮没有开始就撤回了，不会有 result，收尾在这里做。已交出去的还在排队时等它自己的 started 或 cancelled；
+// 只剩暂扣的时，停止就一并放回输入框、按停止结束，插话就接着发。
 func (c *Conversation) endWithdrawn() {
-	if c.turnActive || len(c.queued) > 0 || len(c.shellCommands) > 0 || !c.busy {
+	if c.turnActive || len(c.shellCommands) > 0 || !c.busy || slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.delivered }) {
 		return
 	}
+	if len(c.queued) > 0 && (!c.interruptRequested || c.steeringUUID != "") {
+		c.finishShell()
+		return
+	}
+	for _, m := range c.queued {
+		c.recallOrRequeueOutgoing(m, false)
+	}
+	c.queued = nil
 	c.interruptRequested = false
 	c.steeringUUID = ""
 	c.r.FinishTurnAt(false, c.deps.now())
