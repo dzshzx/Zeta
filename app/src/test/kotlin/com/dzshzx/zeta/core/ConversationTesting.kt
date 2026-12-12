@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.os.Looper
+import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -13,10 +14,17 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * 摆出核心推来的样子：当前状态经 [change] 改过后照到对话上（[Conversation.mirror]，和真推送走同一条路，存储与提醒一样收到通知）。
- * 不连核心，只看界面、提醒这些怎么跟着变。
+ * 不连核心，只看界面、提醒这些怎么跟着变。后台任务除工作流外都当成要单独列出的；有任务已在执行树或工作板里时，自己给 [BackgroundStatus.extra]。
  */
-internal fun Conversation.core(change: (ConvState) -> ConvState) =
-    mirror(view.copy(state = change(view.state), connected = true))
+internal fun Conversation.core(change: (ConvState) -> ConvState) {
+    val next = change(view.state)
+    val given = next.background.extra
+    val extra =
+        if (given.isNotEmpty() && given != view.state.background.extra) given
+        else next.tasks.filter { it.type != "local_workflow" }.map { it.id }
+    val background = next.background.copy(extra = extra)
+    mirror(view.copy(state = next.copy(background = background), connected = true))
+}
 
 /** 摆出核心推来的条目。 */
 internal fun Conversation.coreItems(items: List<ChatItem>) =

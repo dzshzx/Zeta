@@ -125,7 +125,11 @@ func SwarmBoardFromState(s *coreapi.SwarmState) SwarmBoard {
 		return SwarmBoard{}
 	}
 	rawMembers := make([]coreapi.SwarmBoardMember, len(s.Members))
+	var alerts []coreapi.SwarmAlert
 	for i, m := range s.Members {
+		if m.AlertKind != "" {
+			alerts = append(alerts, coreapi.SwarmAlert{Kind: m.AlertKind, Member: m.Name})
+		}
 		rawMembers[i] = coreapi.SwarmBoardMember{
 			Name:           m.Name,
 			Role:           m.Role,
@@ -136,7 +140,7 @@ func SwarmBoardFromState(s *coreapi.SwarmState) SwarmBoard {
 			ConversationID: m.ConversationID,
 		}
 	}
-	members, _ := organizeSwarmRoster(rawMembers, nil)
+	members, _ := organizeSwarmRoster(rawMembers, alerts)
 	return SwarmBoard{
 		Title:             s.Title,
 		Backend:           s.Backend,

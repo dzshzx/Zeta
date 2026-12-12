@@ -108,6 +108,9 @@ func TestWorkflowRunRecord(t *testing.T) {
 				t.Error("结束了就不算在跑")
 			}
 			for _, p := range got.Phases {
+				if p.Expanded != (p.Failed > 0 || len(got.Phases) == 1) {
+					t.Errorf("结束后展开有失败的和唯一的阶段：%+v", p)
+				}
 				if p.Total == 0 && p.Progress != "未执行" {
 					t.Errorf("没跑到的阶段：%+v", p)
 				}

@@ -121,12 +121,12 @@ internal fun workflowPageOf(run: WorkflowRun): WorkflowPage =
     WorkflowPage(
         run = run,
         groups =
-            run.phases.mapIndexed { index, phase ->
+            run.phases.map { phase ->
                 WorkflowPageGroup(
                     title = phase.title,
                     mark = phase.mark,
                     progress = phase.progress,
-                    expanded = index == run.current,
+                    expanded = phase.expanded,
                 )
             },
     )

@@ -111,3 +111,29 @@ func TestBackgroundFailureOnlyAffectsTone(t *testing.T) {
 		t.Fatalf("在跑且有失败：活跃、警告色，got %+v", busy)
 	}
 }
+
+// Kind 只看在跑的：跑完的后台命令、这一轮派出过已结束的子代理都不改变它。
+func TestBackgroundKindOnlyCountsRunning(t *testing.T) {
+	cmd := tasks.Task{ID: "t1", Kind: tasks.KindCommand, State: tasks.StateCompleted}
+	agent := tasks.Task{ID: "t2", Kind: tasks.KindAgent, State: tasks.StateRunning}
+	workflow := workflowTask(tasks.StateRunning, coreapi.WorkflowPhase{Title: "审查", Total: 2, Running: 2})
+	ended := &coreapi.AgentTreeState{TotalNodes: 1, Roots: []coreapi.AgentTreeRootSummary{{ID: "a", Status: sessionproto.AgentNodeCompleted, StartedAt: 5000}}}
+	running := cmd
+	running.State = tasks.StateRunning
+	for _, tc := range []struct {
+		want string
+		s    State
+	}{
+		{BackgroundKindAgents, State{Process: true, Tasks: []tasks.Task{cmd, agent}}},
+		{BackgroundKindMixed, State{Process: true, Tasks: []tasks.Task{running, agent}}},
+		{BackgroundKindWorkflow, State{Process: true, Busy: true, TurnStartedAt: 5000, Tasks: []tasks.Task{workflow}, AgentTree: ended}},
+	} {
+		if bg := tc.s.BackgroundStatus(tc.s.Busy); bg.Kind != tc.want {
+			t.Errorf("%+v，要 %s", bg, tc.want)
+		}
+	}
+	bg := State{Process: true, Tasks: []tasks.Task{workflow, cmd, agent}}.BackgroundStatus(false)
+	if len(bg.Extra) != 2 || bg.Extra[0] != "t1" || bg.Extra[1] != "t2" {
+		t.Errorf("单独列出的任务：%v", bg.Extra)
+	}
+}

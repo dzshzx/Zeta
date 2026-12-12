@@ -50,7 +50,7 @@ type BackgroundStatus struct {
 	HasEntries bool `json:"hasEntries"`
 	// AgentsOnly：除工作流和协同队伍外，在跑的或留下的都是代理（执行树、代理类后台任务），泳道写「代理 N」，否则写「后台 N」。
 	AgentsOnly bool `json:"agentsOnly"`
-	// Kind 是在跑的是哪一类（BackgroundKind*）：只有一类时写那一类，混着时按 AgentsOnly 写代理或后台。
+	// Kind 是在跑的是哪一类（BackgroundKind*）：只有一类时写那一类，混着时看在跑的里有没有不是代理的，写代理或后台。
 	Kind string `json:"kind"`
 	// Tone 是泳道胶囊颜色：running、warning（在跑且有失败）或 neutral。
 	Tone string `json:"tone"`
@@ -59,6 +59,8 @@ type BackgroundStatus struct {
 	// Order 是对话里有的几类入口（BackgroundEntry*）从上到下的顺序：按各自最近开始的时刻排，新的在上，不知道时刻的沉底。
 	// 端上只按它排，本机后台虚拟屏不是代理，手机端固定放在最后。
 	Order []string `json:"order,omitempty"`
+	// Extra 是要单独列出的普通后台任务的 ID，同 State.ExtraTasks。
+	Extra []string `json:"extra,omitempty"`
 }
 
 // BackgroundStatus 按对话状态算出后台状态投影；busy 是本轮是否仍在进行（含中枢这边已知开始、核心状态还没到的那一会儿）。
@@ -94,18 +96,22 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	}
 	waiting := s.waitingRoots(roots)
 	active := running > 0 || dispatched > 0 || waiting > 0
-	rest := cmp.Or(s.restActive(extra), dispatched, waiting)
+	restActive := s.restActive(extra)
+	rest := cmp.Or(restActive, dispatched, waiting)
 	out := BackgroundStatus{
 		Active:     active,
 		Running:    running,
 		Rest:       rest,
 		Total:      total,
 		HasEntries: workflows > 0 || hasTree || hasSwarm || len(extra) > 0,
-		AgentsOnly: !hasNonAgentTask(extra),
-		Kind:       s.backgroundKind(rest, extra),
+		AgentsOnly: !slices.ContainsFunc(extra, isNonAgentTask),
+		Kind:       s.backgroundKind(restActive, extra),
 		Tone:       BackgroundToneNeutral,
 		Activity:   s.backgroundActivity(roots, extra),
 		Order:      s.BackgroundOrder(hasTree, hasSwarm, extra),
+	}
+	for _, t := range extra {
+		out.Extra = append(out.Extra, t.ID)
 	}
 	if active {
 		out.Tone = BackgroundToneRunning
@@ -137,7 +143,7 @@ func (s State) backgroundKind(rest int, extra []tasks.Task) string {
 		return BackgroundKindWorkflow
 	case swarm && !workflow && rest == 0:
 		return BackgroundKindSwarm
-	case hasNonAgentTask(extra):
+	case slices.ContainsFunc(extra, func(t tasks.Task) bool { return t.Running() && isNonAgentTask(t) }):
 		return BackgroundKindMixed
 	}
 	return BackgroundKindAgents
@@ -220,14 +226,7 @@ func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
 	return n
 }
 
-func hasNonAgentTask(list []tasks.Task) bool {
-	for _, t := range list {
-		if t.Kind != tasks.KindAgent && t.Type != "local_agent" {
-			return true
-		}
-	}
-	return false
-}
+func isNonAgentTask(t tasks.Task) bool { return t.Kind != tasks.KindAgent && t.Type != "local_agent" }
 
 // backgroundActivity 取泳道那句当前在做的事：运行中的执行树根节点进度（最新的在前）优先，其次运行中的普通后台任务。
 func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task) string {

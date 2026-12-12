@@ -612,6 +612,8 @@ data class BackgroundStatus(
     val activity: String = "",
     /** 执行树、工作板、后台任务几类入口从上到下的顺序（`tree`、`swarm`、`workflow`、`tasks`），中枢按最近开始的时刻排好，新的在上。 */
     val order: List<String> = emptyList(),
+    /** 要单独列出的普通后台任务的 id（不含工作流和已由执行树、协同工作板代表的）。 */
+    val extra: List<String> = emptyList(),
 )
 
 /** 速度档菜单（中枢的 `chat.SpeedSpec`）：[active] 是实际生效的那一档，[choices] 是值和写好的叫法，从慢到快。 */

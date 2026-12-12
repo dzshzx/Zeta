@@ -391,6 +391,7 @@ internal object HubChatDecoder {
             tone = wire.tone,
             activity = wire.activity,
             order = wire.order,
+            extra = wire.extra,
         )
 
     private fun toTurnActivity(wire: TurnActivityWire): TurnActivity? =
