@@ -143,12 +143,10 @@ type Document struct {
 	Exists  bool   `json:"exists"`
 }
 
-// readHead 读一个普通文件的开头最多 limit 个字节；不存在、不是普通文件或读不了时 ok 为 false。
 func readHead(path string, limit int64) (head []byte, size int64, ok bool) {
 	return agycfg.ReadHead(path, limit)
 }
 
-// load 读整个文本文件；超过 limit 报错。
 func load(path string, limit int) (Document, error) {
 	data, _, ok := readHead(path, int64(limit)+1)
 	if !ok {
@@ -160,30 +158,23 @@ func load(path string, limit int) (Document, error) {
 	return Document{Content: string(data), SHA: sha256Hex(data), Exists: true}, nil
 }
 
-// storeMu 让本进程里的写文件一个一个来。
 var storeMu sync.Mutex
 
-// store 写文件：先写到同一目录下的临时文件再改名；路径是符号链接时写到它指向的文件上，已有文件的权限照旧。
-// expected 是读到时的 sha256：* 不检查直接覆盖，- 表示应当还不存在；现有内容对不上时返回 ErrConflict，什么都不改。
-// removeAfter 是写成以后要删掉的旧文件（Subagent 改名用）。返回新内容的 sha256。
-func store(path string, content []byte, expected, removeAfter string) (string, error) {
-	return storeFile(path, content, expected, removeAfter, false)
+type writeOptions struct {
+	expectedSHA string
+	force       bool
+	private     bool
+	removeAfter string
 }
 
-// 配置中的环境变量、请求头和中转凭据在临时文件阶段就必须只允许当前用户读写。
-func storeConfig(path string, content []byte, expected string) (string, error) {
-	return storeFile(path, content, expected, "", true)
-}
-
-func storeFile(path string, content []byte, expected, removeAfter string, private bool) (string, error) {
+func storeFile(path string, content []byte, opts writeOptions) (string, error) {
 	// 核对和改名之间不让本进程里别的请求插进来（核心并发处理请求）；和 Claude Code 之间照旧是尽力而为
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	return storeFileLocked(path, content, expected, removeAfter, private)
+	return storeFileLocked(path, content, opts)
 }
 
-// storeFileLocked 由持有 storeMu 的调用方使用，子代理改名还需在同一把锁内读取并核对原文件。
-func storeFileLocked(path string, content []byte, expected, removeAfter string, private bool) (string, error) {
+func storeFileLocked(path string, content []byte, opts writeOptions) (string, error) {
 	target := path
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		target = real
@@ -193,20 +184,22 @@ func storeFileLocked(path string, content []byte, expected, removeAfter string, 
 		return "", locales.Err("cfgDirOrDelete")
 	}
 	st, statErr := os.Stat(target)
-	if expected != "*" {
-		cur := "-"
+	if !opts.force {
+		var cur string
 		if statErr == nil {
 			data, err := os.ReadFile(target)
 			if err != nil {
 				return "", locales.Err("cfgCantRead", "name", filepath.Base(target))
 			}
 			cur = sha256Hex(data)
+		} else if !errors.Is(statErr, fs.ErrNotExist) {
+			return "", locales.Err("cfgCantRead", "name", filepath.Base(target))
 		}
-		if cur != expected {
+		if cur != opts.expectedSHA {
 			return "", ErrConflict
 		}
 	}
-	if private {
+	if opts.private {
 		if err := atomicfile.WriteDurable(target, content, 0o600); err != nil {
 			return "", locales.Err("cfgWriteFailed", "reason", pathReason(err))
 		}
@@ -234,15 +227,14 @@ func storeFileLocked(path string, content []byte, expected, removeAfter string, 
 	if err := os.Rename(tmp, target); err != nil {
 		return "", locales.Err("cfgReplaceFailed")
 	}
-	if removeAfter != "" && removeAfter != path {
-		if err := os.Remove(removeAfter); err != nil && !os.IsNotExist(err) {
+	if opts.removeAfter != "" && opts.removeAfter != path {
+		if err := os.Remove(opts.removeAfter); err != nil && !os.IsNotExist(err) {
 			return "", locales.Err("cfgDeleteFailed", "reason", pathReason(err))
 		}
 	}
 	return sha256Hex(content), nil
 }
 
-// pathReason 是读写文件没成的原因，放进出错那句话的参数里。
 func pathReason(err error) locales.Msg {
 	switch {
 	case errors.Is(err, fs.ErrPermission):
@@ -268,7 +260,6 @@ func lastLine(s string) string {
 	return ""
 }
 
-// clip 截到最多 n 个字符。
 func clip(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
@@ -323,7 +314,6 @@ func hasEnvKeyPrefix(kv string, keys []string) bool {
 	return false
 }
 
-// run 跑 cmd，标准输入是 stdin，返回合在一起的输出和退出码。
 func run(ctx context.Context, cmd *exec.Cmd, stdin []byte) (string, int, error) {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

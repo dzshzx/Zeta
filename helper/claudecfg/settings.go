@@ -24,7 +24,6 @@ func invalidSettingsErr(displayPath string) error {
 	return locales.Err("cfgSettingsInvalid", "path", displayPath)
 }
 
-// parseSettings：不存在或是空的给空对象；不是 JSON 对象时报错。
 func parseSettings(text []byte, exists bool) (*object, error) {
 	return parseSettingsFor(text, exists, "")
 }
@@ -44,7 +43,6 @@ func (s *Store) settingsFile() string {
 	return s.spec.paths.settings(s.Home())
 }
 
-// lenientSettings 读的时候宽松一些：坏了也只当没设。
 func (s *Store) lenientSettings() *object {
 	data, _, ok := readHead(s.settingsFile(), MaxText)
 	var (
@@ -131,11 +129,7 @@ func updateObjectFile(
 			// 重复保存时只收紧权限，保留原有格式与注释。
 			after = []byte(doc.Content)
 		}
-		expected := doc.SHA
-		if !doc.Exists {
-			expected = "-"
-		}
-		_, err = storeConfig(path, after, expected)
+		_, err = storeFile(path, after, writeOptions{expectedSHA: doc.SHA, private: true})
 		if err == nil {
 			return root, nil
 		}
@@ -146,7 +140,6 @@ func updateObjectFile(
 	return nil, locales.Err("cfgSettingsBusy")
 }
 
-// childObject 是 parent 里 key 处的对象，没有时新建一个放进去；不是对象时报 bad。
 func childObject(parent *object, key string, bad error) (*object, error) {
 	v, ok := parent.get(key)
 	if !ok {
@@ -161,7 +154,6 @@ func childObject(parent *object, key string, bad error) (*object, error) {
 	return o, nil
 }
 
-// nonBlank 是 key 处不全是空白的字符串，没有时为空。
 func nonBlank(o *object, key string) string {
 	if o == nil {
 		return ""
@@ -173,7 +165,6 @@ func nonBlank(o *object, key string) string {
 	return s
 }
 
-// memorySettings 是 settings.json 里记忆页关心的几项。
 type memorySettings struct {
 	autoMemory bool
 	autoDream  bool   // autoDreamEnabled 自动整理记忆开关
@@ -220,7 +211,6 @@ func skillOverride(s *object, names ...string) string {
 	return ""
 }
 
-// scalarText 是 JSON 标量的文字（字符串原样，数字、布尔照写）；对象、数组、null 是空。
 func scalarText(v any) string {
 	switch v := v.(type) {
 	case string:
