@@ -602,32 +602,19 @@ func (c *Conversation) pushClientDelta(
 		c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
 		cur.published.update(c.r.Items, 0, 0)
 		cur.needFullItems = false
-	} else if d, ap, sp := cur.published.delta(c.r.Items); d != nil {
-		c.sendItemsDelta(client, name, opts, d, ap, sp)
+	} else if d := cur.published.delta(c.r.Items); d != nil {
+		if d.StepPatch != nil {
+			d = stepPatchFor(opts, d)
+		} else if d.Append == nil {
+			d = itemsMsgFor(opts, d)
+		}
+		d.Type, d.Conv = "conv.items", name
+		c.send(client, d)
 	}
 	cur.dirty = false
 	if opts.Away {
 		cur.lastPush = now
 	}
-}
-
-func (c *Conversation) sendItemsDelta(client int, name string, opts Options, d, ap, sp *itemsMsg) {
-	d.Type = "conv.items"
-	if ap != nil {
-		ap.Type = "conv.items"
-		ap.Conv = name
-		c.send(client, ap)
-		return
-	}
-	var msg *itemsMsg
-	if sp != nil {
-		sp.Type = "conv.items"
-		msg = stepPatchFor(opts, sp)
-	} else {
-		msg = itemsMsgFor(opts, d)
-	}
-	msg.Conv = name
-	c.send(client, msg)
 }
 
 // initClientSnapshot 向新持有客户端下发整份快照，并建立其独立的增量游标基线。

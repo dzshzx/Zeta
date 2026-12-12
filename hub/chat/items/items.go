@@ -174,9 +174,6 @@ type Step struct {
 	Swarm bool `json:"swarm,omitempty"`
 }
 
-// FilePath 返回核心识别的文件路径。
-func (s Step) FilePath() string { return s.Path }
-
 // ResultSaid 是结果用界面语言 locale 说出来的文字：工具的原文没有种类码，取字规则见 `locales.Msg.InOr`。
 func (s Step) ResultSaid(locale string) string {
 	return locales.Msg{Key: s.ResultCode, Args: s.ResultArgs}.InOr(locale, s.Result)

@@ -21,7 +21,6 @@ enum class WorkflowMark {
 @Serializable
 data class WorkflowRun(
     val id: String = "",
-    val toolUseId: String = "",
     val title: String = "",
     val name: String = "",
     val mark: WorkflowMark = WorkflowMark.Pending,

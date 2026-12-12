@@ -288,9 +288,8 @@ type publishedItems struct {
 }
 
 // delta 是从上次推出去的到 now 的一次替换：前后都没变的部分不动，中间这段换掉。没变时为 nil。
-// 当本次变更完全等价于单条条目的纯流式文本追加时，第二个返回值给出极小的追加增量；
-// 当本次变更属于已有工作组的单步更新/尾部追加时，第三个返回值给出 step_patch 增量。
-func (p *publishedItems) delta(now []*transcript.Item) (splice, appendOnly, stepPatchMsg *itemsMsg) {
+// 优先只追加文本，其次更新工作组里的步骤，其余情况替换变化的条目。
+func (p *publishedItems) delta(now []*transcript.Item) *itemsMsg {
 	same := func(i, j int) bool { return now[i] == p.items[j] && now[i].Rev() == p.snaps[j].rev }
 	head := 0
 	for head < len(now) && head < len(p.items) && same(head, head) {
@@ -301,17 +300,22 @@ func (p *publishedItems) delta(now []*transcript.Item) (splice, appendOnly, step
 		tail++
 	}
 	if head == len(now) && head == len(p.items) {
-		return nil, nil, nil
+		return nil
 	}
+	var d *itemsMsg
 	remove := len(p.items) - head - tail
 	changed := now[head : len(now)-tail]
 	if remove == 1 && len(changed) == 1 && changed[0] == p.items[head] {
-		appendOnly = tryItemAppend(head, p.snaps[head], changed[0])
-		stepPatchMsg = tryStepPatch(head, p.snaps[head], changed[0])
+		d = tryItemAppend(head, p.snaps[head], changed[0])
+		if d == nil {
+			d = tryStepPatch(head, p.snaps[head], changed[0])
+		}
 	}
-	d := &itemsMsg{At: head, Remove: remove, Items: nonNilSlice(changed)}
+	if d == nil {
+		d = &itemsMsg{At: head, Remove: remove, Items: nonNilSlice(changed)}
+	}
 	p.update(now, head, tail)
-	return d, appendOnly, stepPatchMsg
+	return d
 }
 
 // update 只重算变更区间 [head : len(now)-tail] 的快照，复用途中已确认未变的前后缀区间。

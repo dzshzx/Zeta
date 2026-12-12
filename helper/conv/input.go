@@ -88,23 +88,25 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		busyMode = sessionproto.BusySendAfterStep
 	}
 	out := c.stage(text, m.Images, m.Files, busyMode)
-	switch {
-	case !wasBusy, clearCmd:
-		c.deliver(p, out)
-	case busyMode == sessionproto.BusySendInterrupt:
-		if !c.forkPending() {
-			c.steer()
-		}
-	case busyMode == sessionproto.BusySendAfterStep:
-		if !c.forkPending() && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out) {
-			c.deliver(p, out)
-			c.changed()
-		}
-	}
+	c.deliverStaged(p, out, !wasBusy || clearCmd)
 	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
 		c.recordCommandUsage(text)
 	}
 	return nil
+}
+
+func (c *Conversation) deliverStaged(p *process, out *outgoing, immediate bool) {
+	switch {
+	case immediate:
+		c.deliver(p, out)
+	case c.forkPending():
+		return
+	case out.waitMode == sessionproto.BusySendInterrupt:
+		c.steer()
+	case out.waitMode == sessionproto.BusySendAfterStep && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out):
+		c.deliver(p, out)
+		c.changed()
+	}
 }
 
 // placeholderTitle 是新对话第一句话截出来的临时标题，等 Claude Code 起好标题再换。只有图时用发消息的客户端的语言 lang 写「图片」。

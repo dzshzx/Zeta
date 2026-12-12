@@ -54,25 +54,26 @@ type Revs struct {
 	Composer    uint64
 	StateUrgent uint64
 	ItemsStruct uint64
+	RecordSteps uint64 // 只在可能改变记录位置或隐藏步骤时推进
 	Connected   uint64
 }
 
 // Conversation 是 Client 上打开的一个对话。界面按游标用 ReadSince 无副作用地读取推送带来的变化；别的方法把用户的操作发给核心，
 // 结果照样经推送回来（发出的消息、改了的模式都从 conv.state、conv.items 里看到）。
 type Conversation struct {
-	recordKey recordKey
-	records   map[string]CrewGroup
-	client    *Client
-	name      string
-	gen       uint64
+	client *Client
+	name   string
+	gen    uint64
 	// api 是发请求用的句柄，自动带上 name。
 	api  coreapi.Conv
 	spec Spec
 
 	mu sync.Mutex
 	// state 是核心推来的 conv.state 合并到现在的样子（applyState）。
-	state State
-	items []items.Item
+	state     State
+	items     []items.Item
+	recordKey recordKey
+	records   map[string]CrewGroup
 	// connected：连接在、核心那边这个对话开着；opened：打开成过。
 	connected, opened bool
 	// stale：打开成它的那条连接已经断了，Reconnected 要重新打开它；在当前连接上打开成的不是。
@@ -114,6 +115,7 @@ func (c *Conversation) ClaimCloseNotify() bool {
 
 // Update 是 ReadSince 在同一把锁内原子读出的状态、版本号与游标增量。
 type Update struct {
+	// CrewRecords 与对话缓存共享，调用方只读。
 	CrewRecords map[string]CrewGroup
 	// State 是此刻的状态（整份，每次推送都是新解的，界面拿着不会被后来的推送改掉；只读）。
 	State State
@@ -743,6 +745,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 	defer c.mu.Unlock()
 	prevHasItems := c.state.hasItems
 	if msg.Full {
+		c.revs.RecordSteps++
 		c.items = msg.Items
 		c.state.hasItems = len(c.items) > 0
 		c.appendItemLogLocked(msg)
@@ -776,6 +779,9 @@ func (c *Conversation) applyItems(line []byte) bool {
 			go c.resync()
 			return false
 		}
+		if changesRecordSteps(c.items[msg.At].Steps, *msg.StepPatch) {
+			c.revs.RecordSteps++
+		}
 		c.items = next
 		c.state.hasItems = len(c.items) > 0
 		c.appendItemLogLocked(msg)
@@ -792,6 +798,9 @@ func (c *Conversation) applyItems(line []byte) bool {
 		log.Printf("chat: %s：%v，重新打开", c.name, err)
 		go c.resync()
 		return false
+	}
+	if containsSteps(c.items[msg.At:msg.At+msg.Remove]) || containsSteps(msg.Items) {
+		c.revs.RecordSteps++
 	}
 	c.items = next
 	c.state.hasItems = len(c.items) > 0

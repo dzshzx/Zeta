@@ -149,7 +149,7 @@ func (ch *Chat) singleStepCard(c *ui.Context, s items.Step, row int) {
 		}
 		locale := c.Locale()
 		title, expandable := stepText(s, locale)
-		path := s.FilePath()
+		path := s.Path
 		styleHead := func(e ui.Element) ui.Element {
 			e = e.FillWidth().MinHeight(singleHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).FocusRingOffset(-2)
 			if path != "" {
@@ -222,7 +222,7 @@ func (ch *Chat) singleEditCard(c *ui.Context, card ui.Element, s items.Step, v *
 	if p.Trigger.Changed() {
 		ch.holdOrScrollWork(card, *open, row)
 	}
-	path := s.FilePath()
+	path := s.Path
 	trig := p.Trigger.FillWidth().MinHeight(minH).Padding(0, 14).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2)
 	if path != "" {
 		trig.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
@@ -300,7 +300,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 			widget.FoldChevronProgress(c, progress, 16)
 		}
 	}
-	path := s.FilePath()
+	path := s.Path
 	rowStyle := func(e ui.Element) ui.Element {
 		e = widget.Surface{Shape: widget.ShapeControl}.Paint(e).FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center)
 		if path != "" {
@@ -354,7 +354,7 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, s.Text != ""
 	}
-	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.FilePath() != ""
+	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != ""
 }
 
 const toolDetailRetryDelay = 2 * time.Second
@@ -485,7 +485,7 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 		markdown.View(c, mathtex.Source(detail), &ch.thinking).FillWidth()
 		return
 	}
-	if path := s.FilePath(); path != "" {
+	if path := s.Path; path != "" {
 		filePathBar(c, path, "")
 	}
 	if detail == "" {

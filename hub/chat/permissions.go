@@ -17,11 +17,10 @@ type PermissionMode struct {
 func PermissionModesForInfo(info sessionproto.HarnessInfo) []PermissionMode {
 	out := make([]PermissionMode, 0, len(info.PermissionModeOptions))
 	for _, opt := range info.PermissionModeOptions {
-		o := opt
 		out = append(out, PermissionMode{
-			Value: o.Value,
-			Label: func() string { return o.In(i18n.Locale()).Label },
-			Risk:  o.Risk,
+			Value: opt.Value,
+			Label: func() string { return opt.In(i18n.Locale()).Label },
+			Risk:  opt.Risk,
 		})
 	}
 	return out

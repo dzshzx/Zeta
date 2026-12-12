@@ -580,19 +580,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, body string, b
 	}
 	c.recordZetaPeer(from, hop, status)
 	out := c.stagePeer(from, body, busyMode)
-	switch {
-	case !wasBusy:
-		c.deliver(p, out)
-	case busyMode == sessionproto.BusySendInterrupt:
-		if !c.forkPending() {
-			c.steer()
-		}
-	case busyMode == sessionproto.BusySendAfterStep:
-		if !c.forkPending() && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out) {
-			c.deliver(p, out)
-			c.changed()
-		}
-	}
+	c.deliverStaged(p, out, !wasBusy)
 	return PeerDeliveryResult{
 		Status:    status,
 		SessionID: c.session,

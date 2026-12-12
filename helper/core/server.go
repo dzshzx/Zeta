@@ -411,7 +411,6 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 		s.once.Do(func() { close(s.handover) })
 		return
 	case clientMethod:
-		c.negotiated = false
 		err := c.introduce(line, s.info.Protocol)
 		c.negotiated = err == nil
 		c.Reply(r.ID, nil, err)

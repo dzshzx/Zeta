@@ -212,16 +212,17 @@ type Chat struct {
 
 // chatFieldMask 控制单次 Chat 投影中哪几个可省略大字段需要显式填充输出。
 type chatFieldMask struct {
-	commands  bool
-	composer  bool
-	tasks     bool
-	todos     bool
-	artifacts bool
-	swarm     bool
-	agentTree bool
-	crews     bool // Workflows 和 SwarmCrew
-	prompts   bool
-	rawQueued bool
+	commands    bool
+	composer    bool
+	tasks       bool
+	todos       bool
+	artifacts   bool
+	swarm       bool
+	agentTree   bool
+	crews       bool // Workflows 和 SwarmCrew
+	recordSteps bool
+	prompts     bool
+	rawQueued   bool
 }
 
 var allChatFields = chatFieldMask{
@@ -231,7 +232,7 @@ var allChatFields = chatFieldMask{
 
 func (m chatFieldMask) any() bool {
 	return m.commands || m.composer || m.tasks || m.todos ||
-		m.artifacts || m.swarm || m.agentTree || m.crews || m.prompts || m.rawQueued
+		m.artifacts || m.swarm || m.agentTree || m.crews || m.recordSteps || m.prompts || m.rawQueued
 }
 
 func (c *Core) device(x sshlink.Host) Device {
@@ -453,7 +454,7 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 		out.Workflows = SomeSlice(s.WorkflowRuns(locale))
 		out.SwarmCrew = SomeField(s.SwarmCrew(locale))
 	}
-	if mask.crews || slices.ContainsFunc(u.Items, func(ch chat.ItemsChange) bool { return ch.Append == nil }) {
+	if mask.crews || mask.recordSteps {
 		out.CrewRecords = SomeField(u.CrewRecords)
 	}
 	if mask.commands {

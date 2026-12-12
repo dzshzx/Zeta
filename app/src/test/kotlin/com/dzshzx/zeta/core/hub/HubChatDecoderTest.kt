@@ -691,7 +691,7 @@ class HubChatDecoderTest {
             )
         assertTrue(
             push(
-                ""","workflows":[{"id":"w1","toolUseId":"tu1","title":"清理","name":"cleanup","mark":"running","startedAt":5,""" +
+                ""","workflows":[{"id":"w1","title":"清理","name":"cleanup","mark":"running","startedAt":5,""" +
                     """"ended":3,"failed":1,"total":6,"summary":"2 个运行中","failures":"1 个失败","record":"进行中","current":1,""" +
                     """"phases":[{"title":"修改","mark":"done","ended":2,"failed":0,"total":2,"progress":"2/2"},""" +
                     """{"title":"审查","mark":"running","ended":1,"failed":1,"total":4,"progress":"1/4"},{"title":"返修","mark":"将来才有的","progress":"未开始"}]}],""" +

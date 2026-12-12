@@ -226,7 +226,7 @@ data class ToolStep(
     val result: String?,
     /** 工具结果里带的图片（读图片文件、截图类工具）。 */
     val images: List<ImageRef> = emptyList(),
-    /** 改文件的工具改了什么、怎么画：核心下发的 `diff`。核心另发的 `patch`（Claude Code 给的原样，留给旧版）不读。 */
+    /** 改文件的工具改了什么、怎么画：核心下发的 `diff`。 */
     val diff: FileDiff? = null,
     /** 参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。 */
     val clipped: Boolean = false,
@@ -235,8 +235,6 @@ data class ToolStep(
     val resultArgs: JsonObject? = null,
     /** 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的。 */
     val subagent: Boolean = false,
-    /** 这一步建起了协同队伍，聊天里在它后面画队伍的记录行。核心定的。 */
-    val swarm: Boolean = false,
     /** 工具调用开始与结束的时刻（Unix 毫秒），0 表示未知或尚未结束。 */
     override val startedAt: Long = 0L,
     val endedAt: Long = 0L,

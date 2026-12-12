@@ -17,7 +17,6 @@ internal object CrewSamples {
     val run =
         WorkflowRun(
             id = "wf-1",
-            toolUseId = "tu-wf",
             title = "按清单清理四个仓并审查返修",
             name = "history-cleanup",
             mark = WorkflowMark.Running,

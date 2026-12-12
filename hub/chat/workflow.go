@@ -45,8 +45,7 @@ func (m WorkflowMark) Text(lang string) string {
 
 // WorkflowRun 是一次工作流的进度。
 type WorkflowRun struct {
-	ID        string `json:"id"`
-	ToolUseID string `json:"toolUseId,omitempty"`
+	ID string `json:"id"`
 	// Title 是发起时写的说明，Name 是脚本里的名字（和 Title 一样时为空）。
 	Title string       `json:"title"`
 	Name  string       `json:"name,omitempty"`
@@ -174,12 +173,18 @@ func (s State) workflowLive(r coreapi.WorkflowRunSummary, t *tasks.Task) (Workfl
 	return WorkflowStopped, r.Workflow
 }
 
+func workflowID(r coreapi.WorkflowRunSummary, t *tasks.Task) string {
+	if t != nil {
+		return t.ID
+	}
+	return r.ID
+}
+
 func (s State) workflowRun(r coreapi.WorkflowRunSummary, t *tasks.Task, lang string) WorkflowRun {
 	msgs := locales.In(lang)
 	mark, progress := s.workflowLive(r, t)
-	out := WorkflowRun{ID: r.ID, ToolUseID: r.ToolUseID, Title: r.Title, Mark: mark, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Current: -1}
+	out := WorkflowRun{ID: workflowID(r, t), Title: r.Title, Mark: mark, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Current: -1}
 	if t != nil {
-		out.ID, out.ToolUseID = t.ID, cmp.Or(out.ToolUseID, t.ToolUseID)
 		out.Title = cmp.Or(out.Title, t.Description)
 		out.StartedAt = cmp.Or(out.StartedAt, t.StartedAt)
 		out.Stopping = t.Stopping && t.Running()

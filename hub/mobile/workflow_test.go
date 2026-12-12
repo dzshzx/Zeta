@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -78,6 +79,15 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 	dc.pull(t, c)
 	if g := dc.state.ForegroundChat().CrewRecords.Value["k"]; !g.Swarm || len(g.Hidden) != 1 || g.Hidden[0] != "add" {
 		t.Fatalf("步骤晚到时缺少记录行：%+v", g)
+	}
+	for _, team := range []bool{true, false} {
+		before = conv.ReadSince(0, 0, false).ItemSeq
+		l.Push(`{"type":"conv.items","conv":"` + conv.Name() + `","at":0,"step_patch":{"id":"k","updates":[{"index":0,"step":{"id":"add","status":"success","swarm":` + strconv.FormatBool(team) + `}}]}}`)
+		until(t, c, changed, func() bool { return conv.ReadSince(0, 0, false).ItemSeq != before })
+		dl := dc.pull(t, c)
+		if len(dl.Conversations) != 1 || dl.Conversations[0].CrewRecords.Set == team || dc.state.ForegroundChat().CrewRecords.Value["k"].Swarm != team {
+			t.Fatalf("加人标记 %v，记录行更新不符", team)
+		}
 	}
 	if fg, _ = push(`"process":false`); fg.SwarmCrew.Value.Live {
 		t.Error("进程没了，队伍就不在了")

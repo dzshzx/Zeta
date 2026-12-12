@@ -42,7 +42,7 @@ import org.junit.Test
 class CrewDockTest : ComposeUiTest() {
     private val opened = mutableListOf<String>()
 
-    private fun step(id: String, swarm: Boolean = false) =
+    private fun step(id: String) =
         WorkItem(
             "work-$id",
             listOf(
@@ -52,7 +52,6 @@ class CrewDockTest : ComposeUiTest() {
                     input = null,
                     status = ToolStatus.Success,
                     result = "ok",
-                    swarm = swarm,
                     look = ToolLook(title = "启动"),
                 ),
             ),
@@ -159,7 +158,7 @@ class CrewDockTest : ComposeUiTest() {
     @Test
     fun swarmDockListsMembersAndRecordsOnce() {
         show(
-            listOf(UserItem("u0", "开始"), step("s1", swarm = true), step("s2", swarm = true)),
+            listOf(UserItem("u0", "开始"), step("s1"), step("s2")),
         ) {
             it.copy(
                 swarmCrew = CrewSamples.crew,
