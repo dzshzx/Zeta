@@ -470,6 +470,13 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 	); err != nil || email2 != "" || plan2 != "ChatGPT Pro 200" {
 		t.Fatalf("FormatUsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
 	}
+	// 账号接口认不出套餐时，用额度接口报的。
+	if _, _, plan3, err := FormatUsageAndMetaFromRaw(
+		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@example.com","planType":"unknown"}}`),
+		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"prolite"}}`),
+	); err != nil || plan3 != "ChatGPT Pro 100" {
+		t.Fatalf("账号报 unknown、额度报 prolite 时套餐 = %q (%v)", plan3, err)
+	}
 }
 
 // Codex 自管的远程控制后台服务与看门进程不拦切换；切换后重启本账号目录下的后台服务，别的家目录下的不动。
