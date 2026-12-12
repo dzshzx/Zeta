@@ -573,19 +573,11 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		return true
 	case TurnFinished:
 		fn := c.client.eventsSnapshot().OnTurnFinish
-		needFallbackPreview := t.Preview == "" && t.Outcome == OutcomeDone
 		var answer string
 		c.mu.Lock()
 		c.turnRunning = true
-		if fn != nil || needFallbackPreview {
+		if fn != nil {
 			answer = cmp.Or(t.Answer, lastAnswerText(c.items))
-		}
-		if needFallbackPreview && answer != "" {
-			src := answer
-			if parsed := sessionproto.SplitMarkdownImages(src, c.state.Cwd, ""); parsed != nil {
-				src = parsed.Text
-			}
-			t.Preview = sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
 		}
 		c.appendTurnLocked(t)
 		c.revs.StateUrgent++

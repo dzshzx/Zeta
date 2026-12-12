@@ -180,16 +180,12 @@ type Options struct {
 	CompactPercent int               `json:"compact_percent"`
 	// ImageRefs：推给这个客户端的条目里实时收到的图只带 key、不带原文，要看时用 conv.image 取（images.go）
 	ImageRefs bool `json:"image_refs"`
-	// ItemAppend：推给这个客户端的 conv.items 对流式增长的文本/思考只发追加增量（append）
-	ItemAppend bool `json:"item_append"`
 	// Away：这个客户端当前不在前台观看对话；单客户端独立按 awayPublishDelay 节流推送，全员 Away/Silent 时暂停磁盘轮询
 	Away bool `json:"away"`
 	// Silent：这个客户端当前处于息屏静默态，暂停流式 conv.items 与非紧急 conv.state，仅即时放行关键状态与 turnFinished
 	Silent bool `json:"silent"`
 	// LeanSteps：推给这个客户端的工具步骤和确认请求只带轻量摘要，完整参数按需经 conv.tool_detail 取
 	LeanSteps bool `json:"lean_steps"`
-	// StepPatch：工作组内步骤变更与追加改为 step_patch 单步增量推送
-	StepPatch bool `json:"step_patch"`
 }
 
 // Spec 是打开一个对话时给的。
@@ -617,14 +613,14 @@ func (c *Conversation) pushClientDelta(
 
 func (c *Conversation) sendItemsDelta(client int, name string, opts Options, d, ap, sp *itemsMsg) {
 	d.Type = "conv.items"
-	if ap != nil && opts.ItemAppend {
+	if ap != nil {
 		ap.Type = "conv.items"
 		ap.Conv = name
 		c.send(client, ap)
 		return
 	}
 	var msg *itemsMsg
-	if sp != nil && opts.StepPatch {
+	if sp != nil {
 		sp.Type = "conv.items"
 		msg = stepPatchFor(opts, sp)
 	} else {

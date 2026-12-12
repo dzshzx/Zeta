@@ -27,7 +27,7 @@ type Todo struct {
 	// Status 是 TodoPending、TodoInProgress、TodoCompleted 之一
 	Status string `json:"status"`
 	// ContentCode：Claude 没给标题、Content 是核心起的兜底标题（「任务 #3」）时它的种类码（docs/i18n.md），参数 id 就是 Key；
-	// 客户端按自己的语言出字（ContentIn），Content 是源语言，给不认这个码的旧客户端。不另带 args：Todo 要能用 == 比较
+	// 客户端按自己的语言出字（ContentIn），Content 是源语言。不另带 args：Todo 要能用 == 比较
 	ContentCode string `json:"content_code,omitempty"`
 }
 

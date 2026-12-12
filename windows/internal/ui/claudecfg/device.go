@@ -357,7 +357,7 @@ func optionChoices(opts []sessionproto.HarnessOption, defaultLabel string) (valu
 
 // toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时取首项；改它不动模式。
 func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	values, labels := optionChoices(p.harness().ResolvedToolPermissionOptions(), "")
+	values, labels := optionChoices(p.harness().ToolPermissionOptions, "")
 	fallback := ""
 	if len(values) > 0 {
 		fallback = values[0]

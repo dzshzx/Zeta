@@ -47,9 +47,15 @@
               "high"
             ]
           },
-          "permission_modes": [
-            "default",
-            "plan"
+          "permission_mode_options": [
+            {
+              "value": "default",
+              "label": "默认"
+            },
+            {
+              "value": "plan",
+              "label": "计划"
+            }
           ],
           "default_mode": "default",
           "mode_unset": {

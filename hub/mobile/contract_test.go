@@ -67,15 +67,15 @@ func TestJSONContractFixtures(t *testing.T) {
 					Names: sessionproto.HarnessNames{Title: "Claude Code", Short: "Claude", CLI: "Claude Code", Command: "claude"},
 					Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", GlobalRules: "~/.claude/CLAUDE.md", MemoryIndex: "MEMORY.md", ConfigDir: "~/.claude",
 						Settings: "~/.claude/settings.json", Agents: "~/.claude/agents", Skills: "~/.claude/skills"},
-					Login:           sessionproto.LoginCodeWithState,
-					Relay:           sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
-					RuleExample:     "Bash(npm run test:*)",
-					Caps:            sessionproto.HarnessCaps{MCPPanel: true, Effort: sessionproto.EffortFixed, EffortLevels: []string{"low", "high"}},
-					PermissionModes: []string{"default", "plan"},
-					DefaultMode:     "default",
-					ModeUnset:       sessionproto.HarnessOption{Value: "", Label: "默认权限", LabelCode: "harnessModeUnsetPermissions"},
-					SubagentModels:  []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "opus", Label: "Opus"}},
-					Tools:           []sessionproto.HarnessTool{{Name: "Read", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
+					Login:                 sessionproto.LoginCodeWithState,
+					Relay:                 sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
+					RuleExample:           "Bash(npm run test:*)",
+					Caps:                  sessionproto.HarnessCaps{MCPPanel: true, Effort: sessionproto.EffortFixed, EffortLevels: []string{"low", "high"}},
+					PermissionModeOptions: []sessionproto.HarnessOption{{Value: "default", Label: "默认"}, {Value: "plan", Label: "计划"}},
+					DefaultMode:           "default",
+					ModeUnset:             sessionproto.HarnessOption{Value: "", Label: "默认权限", LabelCode: "harnessModeUnsetPermissions"},
+					SubagentModels:        []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "opus", Label: "Opus"}},
+					Tools:                 []sessionproto.HarnessTool{{Name: "Read", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
 				}},
 			},
 		},
@@ -338,36 +338,7 @@ func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
 	}
 }
 
-func TestSwarmContractCompatibility(t *testing.T) {
-	// 旧端仅解码 SwarmState 的旧字段（title、members[{name, model, role, status}]），
-	// 新字段全部为只加不改的可选字段，且 members 即使为空也必须是数组 [] 而非 null。
-	raw, err := json.Marshal(coreapi.SwarmState{
-		Title:             "发布",
-		Members:           []coreapi.SwarmMember{{Name: "w1", Model: "sonnet", Role: "worker", Status: "working", ConversationID: "c1"}},
-		WorkingCount:      1,
-		AlertCount:        0,
-		RemoteUnsupported: false,
-		Backend:           "local",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var legacy struct {
-		Title   string `json:"title"`
-		Members []struct {
-			Name   string `json:"name"`
-			Model  string `json:"model"`
-			Role   string `json:"role"`
-			Status string `json:"status"`
-		} `json:"members"`
-	}
-	if err := json.Unmarshal(raw, &legacy); err != nil {
-		t.Fatalf("旧端结构解码失败：%v", err)
-	}
-	if legacy.Title != "发布" || len(legacy.Members) != 1 || legacy.Members[0].Name != "w1" || legacy.Members[0].Status != "working" {
-		t.Fatalf("旧端解码内容不对：%+v", legacy)
-	}
-
+func TestSwarmContract(t *testing.T) {
 	// SwarmPage 与 SwarmEarlierReply 严格往返校验。
 	reply := SwarmEarlierReply{
 		Omitted:     0,
@@ -699,14 +670,12 @@ func contractSystemHarnesses() sessionproto.HarnessesReply {
 				Effort: sessionproto.EffortPerModel, EffortLevels: []string{"low", "high"},
 				EffortStandalone: true, HookToggle: sessionproto.HookTogglePerEntry, Pages: []string{"agy_settings"},
 			},
-			PermissionModes: []string{"default", "plan"},
 			PermissionModeOptions: []sessionproto.HarnessOption{{
 				Value: "plan", Label: "规划模式", LabelCode: "permPlan",
 				Description: "仅规划不修改", DescriptionCode: "permPlanDesc", Risk: sessionproto.RiskPlan,
 			}},
-			DefaultMode:     "default",
-			ModeUnset:       sessionproto.HarnessOption{Value: "", Label: "默认", LabelCode: "permDefault"},
-			ToolPermissions: []string{"request-review"},
+			DefaultMode: "default",
+			ModeUnset:   sessionproto.HarnessOption{Value: "", Label: "默认", LabelCode: "permDefault"},
 			ToolPermissionOptions: []sessionproto.HarnessOption{{
 				Value: "request-review", Label: "逐项确认", LabelCode: "toolPermReview",
 			}},

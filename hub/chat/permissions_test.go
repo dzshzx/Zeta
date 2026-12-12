@@ -3,8 +3,6 @@ package chat
 import (
 	"slices"
 	"testing"
-
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestPermissionModesForAllHarnesses(t *testing.T) {
@@ -33,11 +31,6 @@ func TestPermissionModesForAllHarnesses(t *testing.T) {
 		t.Fatalf("Codex 权限模式 = %v，期望 %v", gotCodex, wantCodex)
 	}
 
-	// 旧版本核心仅下发 PermissionModes 字符串列表时回退可用
-	legacy := PermissionModesForInfo(sessionproto.HarnessInfo{PermissionModes: []string{"default", "plan"}})
-	if len(legacy) != 2 || legacy[0].Value != "default" || legacy[0].Label() != "default" {
-		t.Fatalf("旧格式回退异常：%+v", legacy)
-	}
 }
 
 func TestSettingsCommandsGatedByPermissionRules(t *testing.T) {

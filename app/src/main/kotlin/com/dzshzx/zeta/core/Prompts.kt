@@ -66,7 +66,7 @@ data class PermissionRequest(
     val questions: List<Question> = emptyList(),
     /** “以后不再问”会做的几件事，逐条的大白话（源语言，界面用 [suggestionLinesSaid]）；空的时候不给这个选项。 */
     val suggestionLines: List<String> = emptyList(),
-    /** 同样的几句的种类码和参数（suggestion_msgs），和 [suggestionLines] 一一对应；旧核心不带时是空的。 */
+    /** 同样的几句的种类码和参数（suggestion_msgs），和 [suggestionLines] 一一对应。 */
     val suggestionMsgs: List<CoreMsg> = emptyList(),
     /** Claude Code 说明为什么要问（decision_reason），没有时为 null。 */
     val reason: String? = null,

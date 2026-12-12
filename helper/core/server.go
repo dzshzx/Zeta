@@ -106,7 +106,7 @@ type Client struct {
 
 	mu     sync.Mutex
 	closed bool
-	device string // core.client 报的设备名，没报过（旧客户端）时为空
+	device string // core.client 报的设备名，没报过时为空
 	ssh    string // core.client 里 serve 补上的 SSH_CONNECTION，不是经 SSH 连来的或没报过时为空
 	known  bool   // 报过 core.client
 	lang   string // core.client 报的界面语言（BCP 47），没报过时为空，出字用源语言
@@ -116,7 +116,7 @@ type Client struct {
 func (c *Client) ID() uint64 { return c.id }
 
 // Introduced 是这个客户端用 core.client 报的：device 是它自己说的设备名（手机是系统设置里的设备名，桌面版是 Windows 的计算机名），
-// ssh 是它连进来的那条 SSH 连接（SSH_CONNECTION，不经 SSH 时为空）。ok 为假是没报过（旧客户端）。
+// ssh 是它连进来的那条 SSH 连接（SSH_CONNECTION，不经 SSH 时为空）。ok 为假是没报过。
 func (c *Client) Introduced() (device, ssh string, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

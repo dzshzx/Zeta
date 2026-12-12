@@ -57,11 +57,10 @@ func applyWireStepPatch(t *testing.T, cur []map[string]any, rawMsg []byte) []map
 }
 
 // TestWorkGroupStepPatchLinearPayload 验证 40 步大参数工作组开启 lean_steps + step_patch 后：
-// 总推送体积接近线性增长而非平方级，同窗口内完成+追加合并为单条 step_patch，toThought 删步安全回退整条替换，
-// 且旧客户端（options 全关）保持 100% 兼容。
+// 总推送体积接近线性增长而非平方级，同窗口内完成+追加合并为单条 step_patch，toThought 删步安全回退整条替换。
 func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 	var mu sync.Mutex
-	var rawLean, rawLegacy [][]byte
+	var rawLean [][]byte
 	send := func(client int, msg any) {
 		b, _ := json.Marshal(msg)
 		var hdr struct {
@@ -73,8 +72,6 @@ func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 		mu.Lock()
 		if client == 1 {
 			rawLean = append(rawLean, b)
-		} else if client == 2 {
-			rawLegacy = append(rawLegacy, b)
 		}
 		mu.Unlock()
 	}
@@ -82,15 +79,12 @@ func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 	c := New("c-patch", Spec{Cwd: "/w"}, Deps{PublishDelay: 2 * time.Millisecond}, send)
 	defer c.close()
 
-	if err := c.Hold(1, "w1", Options{ImageRefs: true, ItemAppend: true, LeanSteps: true, StepPatch: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Hold(2, "w1", Options{}); err != nil {
+	if err := c.Hold(1, "w1", Options{ImageRefs: true, LeanSteps: true}); err != nil {
 		t.Fatal(err)
 	}
 
 	mu.Lock()
-	rawLean, rawLegacy = nil, nil
+	rawLean = nil
 	mu.Unlock()
 
 	content := strings.Repeat("line of file content\n", 150) // ~3 KB per Write input
@@ -128,10 +122,9 @@ func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 
 	mu.Lock()
 	leanMsgs := slices.Clone(rawLean)
-	legacyMsgs := slices.Clone(rawLegacy)
 	mu.Unlock()
 
-	var leanBytes, legacyBytes, stepPatchCount int
+	var leanBytes, fullBytes, stepPatchCount int
 	var reconstructed []map[string]any
 	for _, b := range leanMsgs {
 		leanBytes += len(b)
@@ -139,26 +132,18 @@ func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 			stepPatchCount++
 		}
 		reconstructed = applyWireStepPatch(t, reconstructed, b)
-	}
-	for _, b := range legacyMsgs {
-		legacyBytes += len(b)
-		var hdr struct {
-			StepPatch any `json:"step_patch"`
+		full, err := json.Marshal(reconstructed)
+		if err != nil {
+			t.Fatal(err)
 		}
-		_ = json.Unmarshal(b, &hdr)
-		if hdr.StepPatch != nil {
-			t.Fatalf("legacy client must not receive step_patch: %s", b)
-		}
+		fullBytes += len(full)
 	}
-
-	t.Logf("40-step Write workgroup conv.items: lean+step_patch=%d B vs legacy=%d B (reduction=%.1f%%, step_patch=%d)",
-		leanBytes, legacyBytes, float64(legacyBytes-leanBytes)*100/float64(legacyBytes), stepPatchCount)
 
 	if stepPatchCount < 35 {
 		t.Fatalf("expected >=35 step_patch updates across 40 steps, got %d", stepPatchCount)
 	}
-	if leanBytes*8 >= legacyBytes {
-		t.Fatalf("expected linear lean+step_patch payload << quadratic legacy: lean=%d legacy=%d", leanBytes, legacyBytes)
+	if leanBytes*8 >= fullBytes {
+		t.Fatalf("步骤增量 %d，整组重发 %d", leanBytes, fullBytes)
 	}
 	if len(reconstructed) != 1 {
 		t.Fatalf("reconstructed items len = %d, want 1", len(reconstructed))
@@ -195,7 +180,7 @@ func TestStepPatchCoalescedWindowAndToThoughtFallback(t *testing.T) {
 
 	c := New("c-coal", Spec{Cwd: "/w"}, Deps{PublishDelay: 2 * time.Millisecond}, send)
 	defer c.close()
-	if err := c.Hold(1, "w1", Options{ItemAppend: true, LeanSteps: true, StepPatch: true}); err != nil {
+	if err := c.Hold(1, "w1", Options{LeanSteps: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -287,7 +272,7 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{
 		"conv": "w1", "cwd": "/w",
-		"options": map[string]any{"lean_steps": true, "step_patch": true, "image_refs": true},
+		"options": map[string]any{"lean_steps": true, "image_refs": true},
 	})
 	h.call(1, "conv.send", map[string]any{"conv": "w1", "text": "go"})
 	c, l := h.conv(1, "w1"), h.link(0)
@@ -360,7 +345,7 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 	}
 	p0Full := c2Prompts[0].(map[string]any)
 	if p0FullIn, _ := p0Full["input"].(map[string]any); p0FullIn["content"] != "secret plan body" {
-		t.Fatalf("legacy client should still receive full prompt input: %#v", p0Full)
+		t.Fatalf("full client should still receive full prompt input: %#v", p0Full)
 	}
 	p1Lean := c1Prompts[1].(map[string]any)
 	if p1In, _ := p1Lean["input"].(map[string]any); p1In["match"] != "同意" {

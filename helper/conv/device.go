@@ -6,13 +6,13 @@ import "github.com/dzshzx/Zeta/helper/host"
 // 连同其他元信息一起经 Deps.Host.UpdateMeta 原子写入托管目录的 meta.json。
 
 // Device 是一台设备：Local 为真是这台主机本机（客户端不经 SSH 连来，或从回环地址连来）；不是本机时 Name 是它的名字，
-// 不知道时为空。都是零值是不知道（旧客户端不报）。
+// 不知道时为空。都是零值是不知道。
 type Device struct {
 	Name  string `json:"name,omitempty"`
 	Local bool   `json:"local,omitempty"`
 }
 
-// startedBy：客户端 client 发了消息或要起进程，起进程用它的设置，也记下它是哪台设备。旧客户端不报设备时记成不知道，
+// startedBy：客户端 client 发了消息或要起进程，起进程用它的设置，也记下它是哪台设备。没有设备名时记成不知道，
 // 不留上一台的：说不准是哪台时宁可不说。
 func (c *Conversation) startedBy(client int) {
 	c.starter = client

@@ -82,7 +82,7 @@ type Occupancy struct {
 	Harness string `json:"harness,omitempty"`
 	// Device、Local：用户在哪台设备上用它。Local 为真是这台主机本机（终端是在本机开的，Zeta 是不经 SSH 或从回环地址连来的），
 	// 这时 Device 省掉；不是本机时 Device 是那台的名字：连进来的 SSH 来源地址在 tailscale 里对得上的用 tailscale 的机器名，
-	// 对不上时 Zeta 用它的客户端自己报的设备名（core.client），终端用地址。都省掉是不知道（旧客户端没报过）
+	// 对不上时 Zeta 用它的客户端自己报的设备名（core.client），终端用地址。都省掉是不知道
 	Device string `json:"device,omitempty"`
 	Local  bool   `json:"local,omitempty"`
 }
@@ -102,7 +102,7 @@ const (
 	HarnessCodex  = "codex"
 )
 
-// NormalizeHarness 把空串或不认识的值归一到默认的 claude，旧客户端不传 harness 时保持兼容。
+// NormalizeHarness 把空串或不认识的值归一到默认的 claude。
 func NormalizeHarness(h string) string {
 	switch strings.ToLower(strings.TrimSpace(h)) {
 	case HarnessAgy:

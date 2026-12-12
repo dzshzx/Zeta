@@ -34,19 +34,13 @@ func TestLoginSavedPushFinishesLogin(t *testing.T) {
 	}
 }
 
-// 推来的是别的登录（编号对不上）或旧核心（开始登录时没给编号）：不动正在进行的登录。
+// 推来的是别的登录（编号对不上）：不动正在进行的登录。
 func TestLoginSavedPushForOtherLoginIgnored(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
 	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-6", Name: "claude-x"}})
 	if _, ok := f.svc.Login(); !ok || f.svc.LoginSaved() != "" {
 		t.Fatal("别的登录不该结束这次登录")
-	}
-
-	f.svc.login.id = "" // 旧核心
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
-	if _, ok := f.svc.Login(); !ok {
-		t.Fatal("旧核心时登录不该被结束")
 	}
 }
 

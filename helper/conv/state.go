@@ -371,7 +371,7 @@ func (c *Conversation) hostKey() string {
 	return c.proc.link.Key()
 }
 
-// statusText 是 conv.state 的 status：源语言的那句，给不认 status_code 的旧客户端；没有时为空。
+// statusText 是 conv.state 的 status：源语言的那句；没有时为空。
 func statusText(m locales.Msg) string {
 	if m.Key == "" {
 		return ""

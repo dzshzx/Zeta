@@ -233,7 +233,8 @@ func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 		t.Fatal("agy 的默认模式不该收 bypassPermissions")
 	}
 
-	for _, perm := range harnessdef.Agy.Info().ToolPermissions {
+	for _, opt := range harnessdef.Agy.Info().ToolPermissionOptions {
+		perm := opt.Value
 		if d, err = s.SetDefaultToolPermission(ctx, perm); err != nil || d.ToolPermission != perm || d.PermissionMode != "auto" {
 			t.Fatalf("改默认工具放行为 %s：%+v %v", perm, d, err)
 		}

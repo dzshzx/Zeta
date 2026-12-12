@@ -3,7 +3,7 @@ package harnessdef
 import "strings"
 
 // Codex 的权限模式。两种都不开沙箱（sandbox_mode=danger-full-access）、都让 Codex 在要审批时来问（approval_policy=on-request），
-// 差别在由谁答。取值沿用早先版本的名字：还在跑的旧桥接、旧客户端、存着的定时任务都认得它们，不另起新名。
+// 差别在由谁答。取值也用于已保存的定时任务。
 // 不能用 approval_policy=never，那样 Codex 内置拦下的高危命令（rm -rf 一类）不问就直接拒绝。
 const (
 	CodexModeAutoReview = "full-auto"          // 交给 Codex 的自动审核，可能同意也可能拒绝

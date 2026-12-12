@@ -25,9 +25,7 @@ type HarnessInfo struct {
 	// EffortCommand 是终端中保存默认思考强度的斜杠命令（如 Claude Code 的 "/effort"）；没有对应命令时为空
 	EffortCommand string      `json:"effort_command,omitempty"`
 	Caps          HarnessCaps `json:"caps"`
-	// PermissionModes 是对话能用的权限模式（--permission-mode 的值），按菜单里的先后；保留供旧客户端兼容解码
-	PermissionModes []string `json:"permission_modes"`
-	// PermissionModeOptions 是带叫法、说明与风险等级的结构化权限模式清单（顺序同 PermissionModes）
+	// PermissionModeOptions 是带叫法、说明与风险等级的结构化权限模式清单，按菜单顺序排列
 	PermissionModeOptions []HarnessOption `json:"permission_mode_options,omitempty"`
 	// DefaultMode 是没设权限模式时工具用的那个
 	DefaultMode string `json:"default_mode"`
@@ -35,9 +33,7 @@ type HarnessInfo struct {
 	ModeAliases map[string]string `json:"mode_aliases,omitempty"`
 	// ModeUnset 是还没选权限模式、进程也还没报时输入栏模式按钮上的叫法（Value 为空）
 	ModeUnset HarnessOption `json:"mode_unset"`
-	// ToolPermissions 是新对话默认值里「默认工具放行」的几档（Caps.ToolPermission 为真时才有），按菜单里的先后；保留供旧客户端兼容解码
-	ToolPermissions []string `json:"tool_permissions,omitempty"`
-	// ToolPermissionOptions 是带本地化叫法的默认工具放行选项清单（顺序同 ToolPermissions）
+	// ToolPermissionOptions 是带本地化叫法的默认工具放行选项清单，按菜单顺序排列
 	ToolPermissionOptions []HarnessOption `json:"tool_permission_options,omitempty"`
 	// ArtifactReviewPolicies 是 Antigravity 高级设置「产物审查策略」（artifactReviewPolicy）的非空选项；空串表示跟随默认
 	ArtifactReviewPolicies []HarnessOption `json:"artifact_review_policies,omitempty"`
@@ -320,21 +316,6 @@ func (h HarnessInfo) In(lang string) HarnessInfo {
 	h.FallbackModels = mapped(h.FallbackModels, optIn)
 	h.Tools = mapped(h.Tools, func(t HarnessTool) HarnessTool { return t.In(lang) })
 	return h
-}
-
-// ResolvedToolPermissionOptions 返回默认工具放行选项；旧版核心未下发结构化选项时从 ToolPermissions 构造兜底。
-func (h HarnessInfo) ResolvedToolPermissionOptions() []HarnessOption {
-	if len(h.ToolPermissionOptions) > 0 {
-		return h.ToolPermissionOptions
-	}
-	if len(h.ToolPermissions) == 0 {
-		return nil
-	}
-	out := make([]HarnessOption, len(h.ToolPermissions))
-	for i, v := range h.ToolPermissions {
-		out[i] = HarnessOption{Value: v, Label: v}
-	}
-	return out
 }
 
 // PermissionModeOption 按值查找结构化权限模式选项；未找到时 ok 为假。

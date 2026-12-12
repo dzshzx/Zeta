@@ -247,9 +247,9 @@ data class ToolStep(
     fun resultSaid(): String? =
         if (resultCode.isEmpty()) result else coreSaid(resultCode, resultArgs, result.orEmpty())
 
-    /** 这一步关联的文件路径：优先核心 Look 下发的路径，旧核心没带时回退到改动里的路径。 */
+    /** 这一步关联的文件路径，由核心识别。 */
     val filePath: String
-        get() = look.path.ifEmpty { diff?.path.orEmpty() }
+        get() = look.path
 
     /** 工具调用的已执行或总耗时（毫秒）：还在跑时算到 [now]，已完成时算到 [endedAt]；缺少起止时刻时为 null。 */
     override fun elapsedMs(now: Long): Long? {

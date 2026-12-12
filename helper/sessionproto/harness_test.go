@@ -100,8 +100,7 @@ func TestHarnessInfoPermissionModeOptions(t *testing.T) {
 
 func TestHarnessInfoToolPermissionAndCompactScopeOptions(t *testing.T) {
 	h := HarnessInfo{
-		Name:            HarnessAgy,
-		ToolPermissions: []string{"request-review", "strict"},
+		Name: HarnessAgy,
 		ToolPermissionOptions: []HarnessOption{
 			{Value: "request-review", Label: "逐项审核", LabelCode: "harnessAgyToolPermRequestReview"},
 			{Value: "strict", Label: "严格", LabelCode: "harnessAgyToolPermStrict"},
@@ -120,9 +119,5 @@ func TestHarnessInfoToolPermissionAndCompactScopeOptions(t *testing.T) {
 	}
 	if h.ToolPermissionOptions[0].Label != "逐项审核" || h.AutoCompactLimitScopes[0].Label != "全量上下文" {
 		t.Fatal("In 改了原对象")
-	}
-	legacy := HarnessInfo{ToolPermissions: []string{"request-review", "strict"}}
-	if got := legacy.ResolvedToolPermissionOptions(); len(got) != 2 || got[0].Value != "request-review" || got[0].Label != "request-review" {
-		t.Fatalf("旧版兜底选项 = %+v", got)
 	}
 }

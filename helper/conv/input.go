@@ -18,7 +18,7 @@ var (
 )
 
 // Message 是 conv.send 的参数。Mode、AllowAll、Rules 是后台运行（定时任务、通知触发）这一条用的权限模式、全部放行开关和叠加的规则，用户自己发的不带。
-// BusyMode 指定回答进行中发新消息的时机（after_step / interrupt / after_turn）；旧版 Steer 为真且 BusyMode 为空时按 interrupt 处理。
+// BusyMode 指定回答进行中发新消息的时机（after_step / interrupt / after_turn）。
 type Message struct {
 	Text     string          `json:"text"`
 	Images   []Image         `json:"images"`
@@ -27,17 +27,6 @@ type Message struct {
 	AllowAll bool            `json:"allow_all,omitempty"`
 	Rules    json.RawMessage `json:"rules"`
 	BusyMode string          `json:"busy_mode,omitempty"`
-	Steer    bool            `json:"steer,omitempty"`
-}
-
-func (m Message) resolvedBusyMode() sessionproto.BusySendMode {
-	if strings.TrimSpace(m.BusyMode) != "" {
-		return sessionproto.ParseBusySendMode(m.BusyMode)
-	}
-	if m.Steer {
-		return sessionproto.BusySendInterrupt
-	}
-	return sessionproto.BusySendAfterStep
 }
 
 func isClearCommand(text string, images []Image, files []string) bool {
@@ -90,7 +79,7 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		return nil
 	}
 	wasBusy := c.busy
-	busyMode := m.resolvedBusyMode()
+	busyMode := sessionproto.ParseBusySendMode(m.BusyMode)
 	clearCmd := isClearCommand(text, m.Images, m.Files)
 	if wasBusy && clearCmd {
 		// /clear 覆盖此前暂扣在会话层、尚未写入进程的排队消息，并清掉可能指向已丢弃项的插话标记

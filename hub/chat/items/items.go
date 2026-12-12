@@ -174,16 +174,8 @@ type Step struct {
 	Swarm bool `json:"swarm,omitempty"`
 }
 
-// FilePath 返回这一步关联的文件路径：优先核心 Look 下发的 Path，旧核心没带时回退到 Diff.Path。
-func (s Step) FilePath() string {
-	if s.Path != "" {
-		return s.Path
-	}
-	if s.Diff != nil {
-		return s.Diff.Path
-	}
-	return ""
-}
+// FilePath 返回核心识别的文件路径。
+func (s Step) FilePath() string { return s.Path }
 
 // ResultSaid 是结果用界面语言 locale 说出来的文字：工具的原文没有种类码，取字规则见 `locales.Msg.InOr`。
 func (s Step) ResultSaid(locale string) string {
@@ -345,7 +337,7 @@ func (im Image) FilePath() string {
 }
 
 // Diff 是一次改文件的工具调用改了什么、该怎么画，核心算好的（helper/transcript 的 Diff）：Claude Code 给了 structuredPatch 时照它，
-// 没给时核心按工具名和参数对比出来。界面照着画，不认工具名。核心推来的步骤另有 patch（Claude Code 给的原样，留给旧客户端），这里不读。
+// 没给时核心按工具名和参数对比出来。界面照着画，不认工具名。
 type Diff struct {
 	// Path 是改的那个文件。
 	Path string `json:"path"`

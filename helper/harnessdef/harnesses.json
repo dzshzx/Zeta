@@ -50,12 +50,6 @@
           "agy_sidecars"
         ]
       },
-      "permission_modes": [
-        "default",
-        "acceptEdits",
-        "plan",
-        "auto"
-      ],
       "permission_mode_options": [
         {
           "value": "default",
@@ -88,12 +82,6 @@
         "label": "默认模式",
         "label_code": "harnessModeUnsetMode"
       },
-      "tool_permissions": [
-        "request-review",
-        "proceed-in-sandbox",
-        "always-proceed",
-        "strict"
-      ],
       "tool_permission_options": [
         {
           "value": "request-review",
@@ -397,14 +385,6 @@
           "agy_hooks"
         ]
       },
-      "permission_modes": [
-        "default",
-        "acceptEdits",
-        "plan",
-        "auto",
-        "dontAsk",
-        "bypassPermissions"
-      ],
       "permission_mode_options": [
         {
           "value": "default",
@@ -653,10 +633,6 @@
           "agy_hooks"
         ]
       },
-      "permission_modes": [
-        "full-auto",
-        "danger-full-access"
-      ],
       "permission_mode_options": [
         {
           "value": "full-auto",

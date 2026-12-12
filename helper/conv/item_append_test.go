@@ -26,11 +26,10 @@ func streamDelta(kind, text, thinking string) *struct {
 	}{Type: kind, Text: text, Thinking: thinking}
 }
 
-// TestItemAppendProtocolAndBackwardCompat 验证流式长回答、中间说明和工作组折叠思考使用 append 增量消除 O(N^2) 重传，
-// 同时未声明 item_append 的旧客户端仍照旧收到完整替换，且同窗口出现非纯追加修改时自动回退完整替换不漏更。
-func TestItemAppendProtocolAndBackwardCompat(t *testing.T) {
+// 流式文本只追加新内容，停止时整条替换。
+func TestItemAppendProtocol(t *testing.T) {
 	var mu sync.Mutex
-	var rawNew, rawLegacy [][]byte
+	var rawNew [][]byte
 	send := func(client int, msg any) {
 		b, _ := json.Marshal(msg)
 		var hdr struct {
@@ -42,8 +41,6 @@ func TestItemAppendProtocolAndBackwardCompat(t *testing.T) {
 		mu.Lock()
 		if client == 1 {
 			rawNew = append(rawNew, b)
-		} else if client == 2 {
-			rawLegacy = append(rawLegacy, b)
 		}
 		mu.Unlock()
 	}
@@ -51,10 +48,7 @@ func TestItemAppendProtocolAndBackwardCompat(t *testing.T) {
 	c := New("c1", Spec{Cwd: "/w"}, Deps{PublishDelay: 2 * time.Millisecond}, send)
 	defer c.close()
 
-	if err := c.Hold(1, "w1", Options{ItemAppend: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Hold(2, "w1", Options{ItemAppend: false}); err != nil {
+	if err := c.Hold(1, "w1", Options{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -67,7 +61,7 @@ func TestItemAppendProtocolAndBackwardCompat(t *testing.T) {
 		return nil, nil
 	})
 	mu.Lock()
-	rawNew, rawLegacy = nil, nil
+	rawNew = nil
 	mu.Unlock()
 
 	for range 40 {
@@ -83,31 +77,19 @@ func TestItemAppendProtocolAndBackwardCompat(t *testing.T) {
 	}
 
 	mu.Lock()
-	newBytes, legacyBytes := 0, 0
+	newBytes := 0
 	for _, b := range rawNew {
 		newBytes += len(b)
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
 		if m["append"] == nil {
 			mu.Unlock()
-			t.Fatalf("声明 item_append 的客户端应收到 append 增量：%s", b)
-		}
-	}
-	for _, b := range rawLegacy {
-		legacyBytes += len(b)
-		var m map[string]any
-		_ = json.Unmarshal(b, &m)
-		if m["append"] != nil {
-			mu.Unlock()
-			t.Fatalf("旧客户端不应收到 append 增量：%s", b)
+			t.Fatalf("客户端应收到 append 增量：%s", b)
 		}
 	}
 	mu.Unlock()
-
-	t.Logf("40 块 x 100B 流式长回答 conv.items 总字节：item_append=%d B vs legacy=%d B (下降 %.1f%%)",
-		newBytes, legacyBytes, float64(legacyBytes-newBytes)*100/float64(legacyBytes))
-	if newBytes*5 >= legacyBytes {
-		t.Fatalf("append 增量体积未显著下降：new=%d legacy=%d", newBytes, legacyBytes)
+	if newBytes == 0 || newBytes*5 >= len(chunk)*40*41/2 {
+		t.Fatalf("流式追加体积异常：%d", newBytes)
 	}
 
 	// 2. content_block_stop（Streaming 变为 false）必须自动回退完整替换

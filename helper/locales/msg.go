@@ -119,8 +119,8 @@ func joinIn(lang string, msgs []Msg) string {
 	return strings.Join(parts, M("listSeparator").In(lang))
 }
 
-// List 把几项连成一个参数，推给客户端的话里几项并列时用它：listJoin 两两嵌套，客户端按界面语言的顿号出字，不认
-// listJoin 的旧客户端整句退回源语言原文。项是一句话（Msg）或原样的文字；没有项时是空串。
+// List 把几项连成一个参数，推给客户端的话里几项并列时用它：listJoin 两两嵌套，客户端按界面语言的顿号出字。
+// 项是一句话（Msg）或原样的文字；没有项时是空串。
 func List(items ...any) any {
 	if len(items) == 0 {
 		return ""
@@ -132,7 +132,7 @@ func List(items ...any) any {
 	return joined
 }
 
-// String 是这句话的源语言，写日志、给不认种类码的旧客户端。
+// String 是这句话的源语言，写日志。
 func (m Msg) String() string { return m.In("") }
 
 // Error 是给客户端看的出错：Error() 是源语言，core.Client.Reply 按那条连接的语言出字，并带上种类码和参数。

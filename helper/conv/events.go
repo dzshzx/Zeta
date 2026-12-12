@@ -921,7 +921,7 @@ type turnMsg struct {
 	Conv    string `json:"conv"`
 	Phase   string `json:"phase"`
 	Outcome string `json:"outcome,omitempty"`
-	// Text 是结局那一句的源语言，给不认 Code 的旧客户端；Code 是它的种类码，客户端按自己的语言出字
+	// Text 是结局那一句的源语言；Code 是它的种类码，客户端按自己的语言出字
 	Text string `json:"text,omitempty"`
 	Code string `json:"code,omitempty"`
 	// Preview 是本轮回答（或失败提示）的纯文本开头预览，用于完成通知正文
