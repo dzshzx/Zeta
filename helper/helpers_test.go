@@ -205,6 +205,7 @@ func stub(t *testing.T, body, dir string, env ...string) (int, <-chan struct{}) 
 }
 
 // trapped 起一个设了 trap 的 stub，一直跑着；trap 设好后才返回。
+// 报告就绪后不再 exec 换程序：exec 期间 /proc/<pid>/environ 会短暂读成空，按 harness.HostMark 认托管进程的一方这时认不出它。
 func trapped(t *testing.T, trap string, env ...string) (int, <-chan struct{}) {
 	t.Helper()
 	ready := filepath.Join(t.TempDir(), "ready")

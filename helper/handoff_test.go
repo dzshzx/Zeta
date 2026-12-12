@@ -141,9 +141,7 @@ func hosted(t *testing.T, e *env, name, session string, lines ...string) (string
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ready := filepath.Join(dir, "ready")
-	pid, done := stub(t, `: > "$1"; exec sleep 300`+"\n", ready, harness.HostMark+"="+name+"/"+filepath.Base(dir))
-	waitFile(t, ready)
+	pid, done := trapped(t, ":", harness.HostMark+"="+name+"/"+filepath.Base(dir))
 	registerStatus(t, e, pid, session, "idle", "")
 	initSess := ""
 	if len(lines) > 0 {
@@ -173,12 +171,10 @@ var (
 func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	e := testEnv(t)
 	dir := filepath.Join(e.Hosts, "k-fresh")
-	ready := filepath.Join(dir, "ready")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pid, done := stub(t, `: > "$1"; exec sleep 300`+"\n", ready, harness.HostMark+"=zeta/k-fresh")
-	waitFile(t, ready)
+	pid, done := trapped(t, ":", harness.HostMark+"=zeta/k-fresh")
 	registerStatus(t, e, pid, handoffID, "idle", "")
 	mh := startMockHost(t, dir, host.Meta{PID: os.Getpid(), Harness: "claude", Cwd: e.Home}, nil, func() {
 		_ = syscall.Kill(pid, syscall.SIGTERM)

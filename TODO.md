@@ -26,7 +26,6 @@
 
 - [ ] **查清搜索旧会话标题时偶尔只扫到第一份记录就超时的问题。**（起点 `helper/search_test.go` 的 `TestSearchOlderTitlesNotStarvedBySlowTopSession`）
 - [ ] **查清新建项目目录后偶尔收不到会话列表更新的问题。**（起点 `helper/serve_test.go` 的 `TestServeWatchWaitsForTheProjectsDirectory`）
-- [ ] **查清终端接回会话时空闲的 Zeta 托管进程偶尔没被释放：合入检查里 `TestMainSubcommandsUsageSwitchAndSessionStart` 的 claude、agy 用例各超时过一次，先核实是不是问不到托管进程状态时按「正忙」处理所致。**（起点 `helper/occupancy/host_backend.go` 的 `IsBusy`）
 
 ## 排队
 
