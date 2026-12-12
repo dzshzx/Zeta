@@ -117,7 +117,12 @@ func (p *Page) quota(c *ui.Context) {
 	widget.GroupWith(c, locales.AccountsQuotaTitle(), footer, refresh, func(l *widget.List) {
 		if hasWindows {
 			l.Custom(func() {
-				ui.Column(c).Grow(1).Padding(4, 0).Children(func() { Windows(c, s, c.Now()) })
+				ui.Column(c).Grow(1).Padding(4, 0).Gap(12).Children(func() {
+					Windows(c, s, c.Now())
+					if credit := q.ResetCredit(); credit != nil {
+						resetCreditRow(c, credit, q.ConsumeResetCredit)
+					}
+				})
 			})
 			return
 		}

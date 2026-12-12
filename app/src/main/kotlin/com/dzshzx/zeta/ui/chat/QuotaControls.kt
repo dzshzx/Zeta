@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,12 +23,15 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
+import com.dzshzx.zeta.core.ResetCredit
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
+import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.UsageBar
@@ -76,7 +83,11 @@ private const val QUOTA_REREAD_MS = 60_000L
 
 /** 各个额度窗口：名字、已用比例、进度条、什么时候重置；字都是中枢写好的。用量弹窗和设置里的账号页共用。 */
 @Composable
-fun QuotaWindows(quota: QuotaView, modifier: Modifier = Modifier) {
+fun QuotaWindows(
+    quota: QuotaView,
+    onReset: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (quota.blocked) {
             SmallNote(
@@ -97,7 +108,40 @@ fun QuotaWindows(quota: QuotaView, modifier: Modifier = Modifier) {
                 extra.detail.ifEmpty { null },
             )
         }
+        quota.resetCredit?.let { credit ->
+            if (onReset == null) {
+                if (credit.label.isNotEmpty()) SmallNote(credit.label)
+            } else {
+                PanelRowDivider(0.dp, 0.dp)
+                ResetCreditRow(credit, onReset)
+            }
+        }
     }
+}
+
+@Composable
+private fun ResetCreditRow(credit: ResetCredit, onReset: (String) -> Unit) {
+    var confirming by remember(credit.key) { mutableStateOf(false) }
+    if (credit.label.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SmallNote(credit.label, Modifier.weight(1f))
+            if (credit.key.isNotEmpty()) {
+                LinkText(credit.action, onClick = { confirming = true })
+            }
+        }
+    }
+    if (credit.note.isNotEmpty()) SmallNote(credit.note)
+    ConfirmDialog(
+        show = confirming,
+        title = credit.title,
+        summary = credit.confirm,
+        confirmText = credit.action,
+        onConfirm = {
+            confirming = false
+            onReset(credit.key)
+        },
+        onDismissRequest = { confirming = false },
+    )
 }
 
 @Composable

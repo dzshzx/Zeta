@@ -377,7 +377,7 @@ private fun QuotaGroup(quota: QuotaService) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                QuotaWindows(view)
+                QuotaWindows(view, quota::consumeResetCredit)
             }
         }
     }

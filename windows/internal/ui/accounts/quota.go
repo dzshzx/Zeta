@@ -25,6 +25,9 @@ func QuotaDetails(c *ui.Context, q *acct.Quota) {
 	})
 	if ok && !s.Unavailable && (len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled)) {
 		Windows(c, s, c.Now())
+		if credit := q.ResetCredit(); credit != nil && credit.Label != "" {
+			note(c, credit.Label)
+		}
 	}
 	note(c, q.Footnote(c.Now()))
 	label := locales.CommonRefresh()
@@ -33,4 +36,25 @@ func QuotaDetails(c *ui.Context, q *acct.Quota) {
 	}
 	widget.SmallButton(c.Key("quota-refresh"), label).Disabled(q.Refreshing()).AlignSelf(ui.Start).
 		OnClick(func() { q.Refresh(true) })
+}
+
+func resetCreditRow(c *ui.Context, v *acct.ResetCreditView, onReset func(string)) {
+	ui.Divider(c)
+	if v.Label != "" {
+		row := ui.Row(c.Key("reset-credit:" + v.Key)).FillWidth().Gap(8).AlignItems(ui.Center)
+		open := ui.Local(row, "confirm", func() bool { return false })
+		row.Children(func() {
+			ui.Text(c, v.Label).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Text).Grow(1).MinWidth(0)
+			if v.Key != "" {
+				widget.SmallButton(c, v.Action).OnClick(func() { *open = true })
+			}
+		})
+		if v.Key != "" && widget.Alert(c, open, v.Title, v.Confirm,
+			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: v.Action, Style: widget.Recommend}) == 1 {
+			onReset(v.Key)
+		}
+	}
+	if v.Note != "" {
+		note(c, v.Note)
+	}
 }
