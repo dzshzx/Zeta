@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/client/testinput"
 )
 
@@ -124,7 +125,7 @@ func Start(t testing.TB) *Serve {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Serve{Home: t.TempDir(), waiting: map[int]chan reply{}}
+	s := &Serve{Home: sshtest.ShortHome(t), waiting: map[int]chan reply{}}
 	installed := filepath.Join(s.Home, ".cache/zeta-dev/bin/zeta-helper")
 	if err := os.MkdirAll(filepath.Dir(installed), 0700); err != nil {
 		t.Fatal(err)

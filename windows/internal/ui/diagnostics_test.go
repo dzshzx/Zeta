@@ -31,9 +31,9 @@ func openDiag(t *testing.T, f *settingsFixture) {
 	if _, err := f.serve.Call(context.Background(), "diag.files", nil); err != nil {
 		t.Fatal(err)
 	}
-	f.serve.Write(t, ".cache/zeta/hosts/k1/err.log", "MCP 连不上：Authorization: Bearer fake-token-1\nboom\n")
-	f.serve.Write(t, ".cache/zeta/hosts/k1/meta.json", `{"pid":1,"harness":"claude","title":"修登录"}`+"\n")
-	f.serve.Write(t, ".cache/zeta/stderr/old.log", "# zeta: claude 退出码 1\nError: spawn npx ENOENT\n")
+	f.serve.Write(t, ".cache/zeta-dev/hosts/k1/err.log", "MCP 连不上：Authorization: Bearer fake-token-1\nboom\n")
+	f.serve.Write(t, ".cache/zeta-dev/hosts/k1/meta.json", `{"pid":1,"harness":"claude","title":"修登录"}`+"\n")
+	f.serve.Write(t, ".cache/zeta-dev/stderr/old.log", "# zeta: claude 退出码 1\nError: spawn npx ENOENT\n")
 	f.serve.Write(t, ".claude/debug/d1.txt", "[DEBUG] started\n")
 	f.click(t, "诊断")
 	f.until(t, "读到日志清单", func() bool { return f.shows("修登录") })
