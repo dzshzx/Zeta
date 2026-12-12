@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // Step 是一条步骤对应的一次工具调用与结果。工具名与参数键见 harnessdef 的 Codex 工具表。
@@ -80,7 +81,7 @@ func (it Item) commandStep(s *Step) {
 	if len(it.Actions) == 1 {
 		switch a := it.Actions[0]; {
 		case a.Type == "read" && a.Path != "":
-			s.Input["read_path"] = absPath(it.Cwd, a.Path)
+			s.Input["read_path"] = fsutil.NormPath(fsutil.JoinPath(it.Cwd, a.Path))
 		case a.Type == "search" && a.Query != "":
 			s.Input["search_query"] = a.Query
 		}
@@ -92,13 +93,6 @@ func (it Item) commandStep(s *Step) {
 			s.Result = fmt.Sprintf("exit code %d", *it.ExitCode)
 		}
 	}
-}
-
-func absPath(cwd, p string) string {
-	if cwd == "" || path.IsAbs(p) {
-		return p
-	}
-	return path.Join(cwd, p)
 }
 
 func (it Item) changeSteps(failed bool) []Step {

@@ -29,6 +29,9 @@ func samples(t *testing.T) (live, rollout []Item) {
 		if !ok1 || !ok2 {
 			t.Fatalf("解析失败：%s", sc.Text())
 		}
+		if head := ParseHead(pair.Rollout); head.ID != r.ID || head.Type != r.Type || len(head.Steps()) != len(r.Steps()) {
+			t.Errorf("ParseHead 与 Parse 的步数不一致：%+v / %+v", head, r)
+		}
 		live, rollout = append(live, l), append(rollout, r)
 	}
 	if len(live) == 0 {

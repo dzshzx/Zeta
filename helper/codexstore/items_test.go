@@ -257,8 +257,9 @@ func TestSearchReadsWhatTheUserSees(t *testing.T) {
 		item(`{"type":"UserMessage","id":"u2","content":[{"type":"text","text":"Review the changes"}]}`),
 		item(`{"type":"ExitedReviewMode","id":"v2"}`),
 		item(`{"type":"AgentMessage","id":"m1","content":[{"type":"Text","text":"修好了"}]}`),
+		item(`{"type":"Plan","id":"p1","text":"先写测试"}`),
 	)
-	for needle, want := range map[string]string{"bug": "user", "修好了": "assistant", "内部规则": "", "review the": ""} {
+	for needle, want := range map[string]string{"bug": "user", "修好了": "assistant", "先写": "assistant", "内部规则": "", "review the": ""} {
 		if role, text, ok := SearchTranscript(t.Context(), path, needle); ok != (want != "") || (ok && role != want) {
 			t.Errorf("搜 %q = (%q, %q, %v)，应由 %q 说", needle, role, text, ok, want)
 		}
@@ -280,13 +281,17 @@ func TestAgentScanSkipsInheritedHistory(t *testing.T) {
 		model(`{"type":"custom_tool_call_output","call_id":"c1","output":"ok"}`),
 		model(`{"type":"function_call","call_id":"c2","name":"exec_command","arguments":"{\"cmd\":\"ls\"}"}`),
 		item(`{"type":"CommandExecution","id":"c2","command":["ls"],"exit_code":0}`),
+		// 一次改两个文件是两张卡片；异步提问显示成回复，不算步骤
+		item(`{"type":"FileChange","id":"exec-3","status":"completed","changes":{"/r/a":{"type":"add","content":"x"},"/r/b":{"type":"add","content":"y"}}}`),
+		model(`{"type":"function_call","call_id":"q1","name":"request_user_input_async","arguments":"{}"}`),
+		model(`{"type":"function_call_output","call_id":"q1","output":"ok"}`),
 		model(`{"type":"custom_tool_call","call_id":"c3","name":"exec","input":"text(await tools.exec_command({cmd:\"rg \\\"a b\\\" .\"}))"}`),
 	)
 	st := NewAgentTreeReader().readRolloutScan(codexDir, path, fsutil.StatFile(path))
 	if st == nil {
 		t.Fatal("没读出来")
 	}
-	if st.toolUses != 3 || len(st.pendingTools) != 2 || st.metaNickname != "" || st.model != "gpt-6-luna" {
+	if st.toolUses != 5 || len(st.pendingTools) != 2 || st.metaNickname != "" || st.model != "gpt-6-luna" {
 		t.Errorf("步数 %d、没做完 %d、名字 %q、模型 %q", st.toolUses, len(st.pendingTools), st.metaNickname, st.model)
 	}
 	if st.lastActivity != `rg "a b" .` {
@@ -297,7 +302,7 @@ func TestAgentScanSkipsInheritedHistory(t *testing.T) {
 	}
 }
 
-// 子代理的累计用量从父会话的接着数，只算它自己的那部分。
+// 子代理的累计用量从 0 数起；从父会话带来的行就算夹着用量也不算它的。
 func TestSubagentUsageExcludesInherited(t *testing.T) {
 	tokens := func(in, out string) [2]string {
 		return [2]string{"event_msg", `{"type":"token_count","info":{"total_token_usage":{"input_tokens":` + in + `,"output_tokens":` + out + `}}}`}
@@ -306,7 +311,7 @@ func TestSubagentUsageExcludesInherited(t *testing.T) {
 		[2]string{"session_meta", `{"id":"` + testSID3 + `","cli_version":"0.177.3","history_mode":"paginated","subagent_history_start_ordinal":3}`},
 		meta(testSID1, ""),
 		tokens("100", "10"),
-		tokens("130", "15"),
+		tokens("30", "5"),
 	)
 	tl, err := ReadTimeline(path)
 	if err != nil {

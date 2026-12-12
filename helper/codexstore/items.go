@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -21,7 +20,8 @@ import (
 //     实时给的一样，历史就按它们还原；response_item 是发给模型的原文，夹着注入的提示与包着多条命令的 exec 脚本。
 //   - 没写：老版本 Codex，只有 response_item，见 consumeResponseItem。
 
-// historyBase 是分叉出来的会话沿用的那段历史：会话 ThreadID 的记录里编号小于 End 的行。
+// historyBase 是分叉出来的会话沿用的那段历史：会话 ThreadID 的记录里编号小于 End 的行。只有打开会话时还原它；
+// 列表预览、搜索和执行树只看分叉之后的，分叉之前的归原会话，免得两个会话重复命中。
 type historyBase struct {
 	ThreadID string `json:"thread_id"`
 	End      int    `json:"end_ordinal_exclusive"`
@@ -49,13 +49,17 @@ func (o *ownLines) inherited(rl rolloutLine) bool {
 	return false
 }
 
+// skips 报告 rl 是不是该略过：从父会话带来的行只有 turn_context 有用，它给出接着用的模型与思考强度。
+func (o *ownLines) skips(rl rolloutLine) bool {
+	return o.inherited(rl) && rl.Type != "turn_context"
+}
+
 // pendingCall 是 response_item 里还没等到输出的一次工具调用。
 type pendingCall struct {
 	id, name string
 	ts       int64
 	input    map[string]any
-	steps    int  // 调用发出时已有的步骤条目数
-	shown    bool // 已经加进历史
+	steps    int // 调用发出时已有的步骤条目数
 }
 
 // itemState 是按条目还原历史时的状态。
@@ -80,41 +84,36 @@ func (m sessionMetaPayload) nestedItems() bool {
 	return m.byItems() && (err != nil || minor >= 149)
 }
 
-// itemEvent 是一条 item_completed。
-type itemEvent struct {
-	Type        string          `json:"type"`
-	Item        json.RawMessage `json:"item"`
-	StartedAtMs int64           `json:"started_at_ms"`
-}
-
-// parseItemEvent 读一条 event_msg 的 payload，是 item_completed 时返回它的条目。
-func parseItemEvent(payload json.RawMessage) (codexitem.Item, bool) {
-	var ev itemEvent
-	if json.Unmarshal(payload, &ev) != nil || ev.Type != "item_completed" {
-		return codexitem.Item{}, false
+// parseItemEvent 读一条 event_msg 的 payload，是 item_completed 时返回它的条目和开始的时刻（毫秒，没记时为 0）。
+func parseItemEvent(payload json.RawMessage) (it codexitem.Item, startedAt int64, ok bool) {
+	var ev struct {
+		Type        string          `json:"type"`
+		Item        json.RawMessage `json:"item"`
+		StartedAtMs int64           `json:"started_at_ms"`
 	}
-	return codexitem.Parse(ev.Item)
+	if json.Unmarshal(payload, &ev) != nil || ev.Type != "item_completed" {
+		return codexitem.Item{}, 0, false
+	}
+	it, ok = codexitem.Parse(ev.Item)
+	return it, ev.StartedAtMs, ok
 }
 
 // consumeItemCompleted 处理一条 item_completed。
 func (b *timelineBuilder) consumeItemCompleted(ts int64, raw json.RawMessage) {
-	var ev itemEvent
-	if json.Unmarshal(raw, &ev) != nil || ev.Type != "item_completed" {
-		return
-	}
-	it, ok := codexitem.Parse(ev.Item)
+	it, startedAt, ok := parseItemEvent(raw)
 	if !ok {
 		return
 	}
+	role, text := b.items.review.message(it)
 	switch it.Type {
 	case "userMessage":
 		images := b.items.userImages
 		b.items.userImages = nil
-		if !b.items.review.hides(it) {
-			b.addUserMessage(ts, it.Text, images)
+		if role != "" {
+			b.addUserMessage(ts, text, images)
 		}
 	case "agentMessage", "plan":
-		b.addAssistantMessage(ts, it.Text)
+		b.addAssistantMessage(ts, text)
 	case "reasoning":
 		b.addThinking(ts, it.Text)
 	case "collabAgentToolCall":
@@ -127,26 +126,32 @@ func (b *timelineBuilder) consumeItemCompleted(ts int64, raw json.RawMessage) {
 			b.items.agentPaths[it.ID] = it.AgentPath
 		}
 	default:
-		b.items.review.hides(it)
-		b.addSteps(cmp.Or(ev.StartedAtMs, ts), ts, it)
+		b.addSteps(cmp.Or(startedAt, ts), ts, it)
 	}
 }
 
 // reviewState 记着是不是正在审查：这期间的用户消息是 Codex 写给审查代理的要求，不是用户说的。
 type reviewState bool
 
-// hides 按先后看每一条条目，报告 it 是不是审查期间那种不该显示的用户消息。
-func (r *reviewState) hides(it codexitem.Item) bool {
+// message 按先后看每一条条目，it 是用户看得到的消息时给出角色与正文，别的都是空的。历史、列表预览与搜索都按它认消息；
+// messageMarkers 是它要看的那几种条目，逐行读时先按这个筛。
+func (r *reviewState) message(it codexitem.Item) (role, text string) {
 	switch it.Type {
 	case "enteredReviewMode":
 		*r = true
 	case "exitedReviewMode":
 		*r = false
 	case "userMessage":
-		return bool(*r)
+		if !*r {
+			return "user", it.Text
+		}
+	case "agentMessage", "plan":
+		return "assistant", it.Text
 	}
-	return false
+	return "", ""
 }
+
+var messageMarkers = []string{`"UserMessage"`, `"AgentMessage"`, `"Plan"`, `ReviewMode"`}
 
 func (b *timelineBuilder) addSteps(started, done int64, it codexitem.Item) {
 	steps := it.Steps()
@@ -200,12 +205,12 @@ func (b *timelineBuilder) consumeModelItem(ts int64, raw json.RawMessage) {
 	var head struct {
 		Type    string          `json:"type"`
 		Role    string          `json:"role"`
+		CallID  string          `json:"call_id"`
 		Content json.RawMessage `json:"content"`
 	}
 	if json.Unmarshal(raw, &head) != nil {
 		return
 	}
-	var ri responseItemPayload
 	switch head.Type {
 	case "message":
 		if head.Role == "user" {
@@ -214,39 +219,43 @@ func (b *timelineBuilder) consumeModelItem(ts int64, raw json.RawMessage) {
 				b.items.userImages = append(b.items.userImages, b.imageBlock(i))
 			}
 		}
-		return
-	case "function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output":
+	case "function_call", "custom_tool_call":
+		var ri responseItemPayload
 		if json.Unmarshal(raw, &ri) != nil {
 			return
 		}
-	default:
-		return
-	}
-	if !strings.HasSuffix(ri.Type, "_output") {
 		c := pendingCall{
 			id: cmp.Or(ri.CallID, ri.ID), name: ri.Name, ts: ts, steps: b.items.steps,
 			input: decodeToolInputFor(ri.Name, ri.Arguments, ri.Input),
-			shown: onlyCall(ri.Name),
 		}
-		if c.shown {
+		if onlyCall(c.name) {
 			b.addCall(c)
 		}
 		b.items.calls = append(b.items.calls, c)
-		return
+	case "function_call_output", "custom_tool_call_output":
+		b.consumeCallOutput(ts, head.CallID, raw)
 	}
-	i := slices.IndexFunc(b.items.calls, func(c pendingCall) bool { return c.id == ri.CallID })
+}
+
+// consumeCallOutput 处理调用 callID 的输出：已有步骤条目的不用看，大多数是这种，不解析它的内容。
+func (b *timelineBuilder) consumeCallOutput(ts int64, callID string, raw json.RawMessage) {
+	i := slices.IndexFunc(b.items.calls, func(c pendingCall) bool { return c.id == callID })
 	if i < 0 {
 		return
 	}
 	c := b.items.calls[i]
 	b.items.calls = slices.Delete(b.items.calls, i, i+1)
-	if !c.shown {
+	if !onlyCall(c.name) {
 		if b.hasOwnStep(c) {
 			return
 		}
 		b.addLoneCall(c)
 	}
-	text, images := codexitem.ParseOutput(ri.Output)
+	var out struct {
+		Output json.RawMessage `json:"output"`
+	}
+	_ = json.Unmarshal(raw, &out)
+	text, images := codexitem.ParseOutput(out.Output)
 	b.addCallOutput(ts, c.id, b.resultContent(cmp.Or(b.items.agentPaths[c.id], text), images, 0))
 }
 
@@ -265,7 +274,7 @@ func onlyCall(name string) bool {
 // flushCalls 把到记录末尾还没有输出的调用补成没有结果的步骤。
 func (b *timelineBuilder) flushCalls() {
 	for _, c := range b.items.calls {
-		if !c.shown && !b.hasOwnStep(c) {
+		if !onlyCall(c.name) && !b.hasOwnStep(c) {
 			b.addLoneCall(c)
 		}
 	}
@@ -284,13 +293,24 @@ func (b *timelineBuilder) addLoneCall(c pendingCall) {
 
 // hasOwnStep 报告调用 c 做的事已经由步骤条目给出，不用再显示一遍。
 func (b *timelineBuilder) hasOwnStep(c pendingCall) bool {
-	switch c.name {
+	if hiddenCall(c.name, b.items.nested) {
+		return true
+	}
+	if c.name == "exec" || c.name == "wait" {
+		return b.items.steps > c.steps
+	}
+	return b.items.stepIDs[c.id]
+}
+
+// hiddenCall 报告工具 name 的调用是不是从来不单独成一步；nested 见 nestedItems。历史与执行树的步数都按它。
+func hiddenCall(name string, nested bool) bool {
+	switch name {
 	case "exec", "wait":
-		return b.items.nested || b.items.steps > c.steps
+		return nested
 	case "request_user_input_async", "send_user_message_async":
 		return true // 问题本身是一条回复
 	}
-	return b.items.stepIDs[c.id]
+	return false
 }
 
 // dropEncrypted 去掉参数里的密文：派子代理、给子代理发消息时，Codex 记下的正文是加密的。
@@ -343,18 +363,12 @@ func rolloutLineAt(path string, number int) ([]byte, error) {
 		return nil, err
 	}
 	defer rr.Close()
-	for n := 0; ; n++ {
-		raw, err := rr.nextLine()
-		if err == io.EOF {
-			return nil, errors.New("no such line")
-		}
-		if err != nil {
-			return nil, err
-		}
-		if n == number {
-			return raw, nil
+	for range number {
+		if err := rr.skipLine(); err != nil {
+			return nil, fmt.Errorf("no such line: %w", err)
 		}
 	}
+	return rr.nextLine()
 }
 
 func lineImages(raw []byte) ([]codexitem.Image, error) {

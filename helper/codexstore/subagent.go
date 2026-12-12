@@ -44,7 +44,7 @@ func parseSubAgentActivity(payload json.RawMessage) (subAgentActivity, bool) {
 	if !bytes.Contains(payload, []byte(`"SubAgentActivity"`)) {
 		return subAgentActivity{}, false
 	}
-	it, ok := parseItemEvent(payload)
+	it, _, ok := parseItemEvent(payload)
 	if !ok || it.Type != "subAgentActivity" || !IsSessionID(it.AgentThreadID) {
 		return subAgentActivity{}, false
 	}
@@ -200,7 +200,7 @@ type codexMetaScan struct {
 }
 
 func (s *codexMetaScan) apply(meta *conv.SubagentMeta, rl rolloutLine) {
-	if s.own.inherited(rl) && rl.Type != "turn_context" {
+	if s.own.skips(rl) {
 		return
 	}
 	switch rl.Type {
@@ -479,7 +479,9 @@ type rolloutUsageAcc struct {
 }
 
 func (a *rolloutUsageAcc) consume(rl rolloutLine) {
-	inherited := a.own.inherited(rl)
+	if a.own.skips(rl) {
+		return
+	}
 	switch rl.Type {
 	case "turn_context":
 		var tc turnContextPayload
@@ -489,16 +491,14 @@ func (a *rolloutUsageAcc) consume(rl rolloutLine) {
 	case "event_msg":
 		a.threads.observe(rl.Payload)
 		if bytes.Contains(rl.Payload, []byte(`"token_count"`)) {
-			a.consumeTokenCount(rl.Payload, inherited)
+			a.consumeTokenCount(rl.Payload)
 		}
 	case "response_item":
-		if !inherited {
-			a.consumeResponseItem(rl.Payload)
-		}
+		a.consumeResponseItem(rl.Payload)
 	}
 }
 
-func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage, inherited bool) {
+func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage) {
 	var ev eventMsgPayload
 	if json.Unmarshal(payload, &ev) != nil || ev.Type != "token_count" || ev.Info == nil {
 		return
@@ -511,7 +511,7 @@ func (a *rolloutUsageAcc) consumeTokenCount(payload json.RawMessage, inherited b
 	} else if ev.Info.LastTokenUsage != nil {
 		delta = normalizeCodexTokens(ev.Info.LastTokenUsage)
 	}
-	if !inherited && delta != [3]int64{} && a.model != "" {
+	if delta != [3]int64{} && a.model != "" {
 		a.byModel[a.model] = addTriplet(a.byModel[a.model], delta)
 	}
 }
@@ -529,7 +529,7 @@ func (a *rolloutUsageAcc) consumeResponseItem(payload json.RawMessage) {
 	case "function_call_output", "custom_tool_call_output":
 		if a.pending[ri.CallID] {
 			delete(a.pending, ri.CallID)
-			if cid := a.threads.childOf(a.codexDir, ri.CallID, decodeToolOutput(ri.Output)); cid != "" {
+			if cid := a.threads.childOf(a.codexDir, ri.CallID, outputText(ri.Output)); cid != "" {
 				a.children = append(a.children, cid)
 			}
 		}
