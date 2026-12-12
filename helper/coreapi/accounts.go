@@ -206,7 +206,7 @@ const (
 )
 
 // LoginStart 是开始登录的结果：授权网址，和登录后新号会记成的名字（没登录过时为空）；ID 是这次登录的编号，
-// 额度推送的 Login 报到它时登录已经完成（旧核心不给，为空）。
+// 额度推送的 Login 报到它时登录已经完成。
 type LoginStart struct {
 	URL  string `json:"url"`
 	Name string `json:"name"`

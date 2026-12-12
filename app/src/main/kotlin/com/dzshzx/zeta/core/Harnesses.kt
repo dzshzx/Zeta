@@ -242,17 +242,13 @@ data class HarnessDesc(
     /** 终端里保存默认思考强度的命令（如 `/effort`），没有时为空 */
     val effortCommand: String = "",
     val caps: HarnessCaps = HarnessCaps(),
-    /** 对话能用的权限模式，按菜单里的先后 */
-    val permissionModes: List<String> = emptyList(),
-    /** 结构化权限模式选项（含本地化叫法、说明与风险等级）；缺失时回退 [permissionModes] */
+    /** 结构化权限模式选项（含本地化叫法、说明与风险等级） */
     val permissionModeOptions: List<HarnessOption> = emptyList(),
     /** 没设时的默认模式 */
     val defaultMode: String = "",
     /** 还认的别的模式名（旧版本的、别的工具的）现在算哪种 */
     val modeAliases: Map<String, String> = emptyMap(),
-    /** 默认工具放行的几档（只有 [HarnessCaps.toolPermission] 的工具有） */
-    val toolPermissions: List<String> = emptyList(),
-    /** 结构化默认工具放行选项（含本地化叫法）；缺失时回退 [toolPermissions] */
+    /** 结构化默认工具放行选项（含本地化叫法） */
     val toolPermissionOptions: List<HarnessOption> = emptyList(),
     /** Antigravity 产物审查策略选项 */
     val artifactReviewPolicies: List<HarnessOption> = emptyList(),
@@ -275,16 +271,11 @@ data class HarnessDesc(
     val loginTakesUrl: Boolean
         get() = login == LOGIN_CODE_OR_URL
 
-    /** 结构化默认工具放行选项；旧版核心未下发时从 [toolPermissions] 构造兜底。 */
-    val resolvedToolPermissionOptions: List<HarnessOption>
-        get() = toolPermissionOptions.ifEmpty { toolPermissions.map { HarnessOption(it, it) } }
-
-    /** 结构化模式选项；旧版核心未下发时从 [permissionModes] 构造兜底。 */
-    val resolvedPermissionModeOptions: List<HarnessOption>
-        get() = permissionModeOptions.ifEmpty { permissionModes.map { HarnessOption(it, it) } }
+    val permissionModes: List<String>
+        get() = permissionModeOptions.map { it.value }
 
     fun permissionModeOption(value: String?): HarnessOption? = value?.let { v ->
-        resolvedPermissionModeOptions.firstOrNull { it.value == v }
+        permissionModeOptions.firstOrNull { it.value == v }
     }
 
     fun permissionModeLabel(value: String): String = permissionModeOption(value)?.label ?: value
@@ -292,7 +283,7 @@ data class HarnessDesc(
     fun permissionModeRisk(value: String?): String = permissionModeOption(value)?.risk.orEmpty()
 
     fun modeForRisk(risk: String): String? =
-        resolvedPermissionModeOptions.firstOrNull { it.risk == risk }?.value
+        permissionModeOptions.firstOrNull { it.risk == risk }?.value
 
     /** 自动放行的那档；没有时是工具的默认，描述缺失时是 [fallback]。 */
     fun autoModeOr(fallback: String): String =
@@ -356,11 +347,9 @@ data class HarnessDesc(
                 ruleExample = wire.ruleExample,
                 effortCommand = wire.effortCommand,
                 caps = capsOf(wire.caps),
-                permissionModes = wire.permissionModes.orEmpty(),
                 permissionModeOptions = optionsOf(wire.permissionModeOptions),
                 defaultMode = wire.defaultMode,
                 modeAliases = wire.modeAliases.orEmpty(),
-                toolPermissions = wire.toolPermissions.orEmpty(),
                 toolPermissionOptions = optionsOf(wire.toolPermissionOptions),
                 artifactReviewPolicies = optionsOf(wire.artifactReviewPolicies),
                 autoCompactLimitScopes = optionsOf(wire.autoCompactLimitScopes),

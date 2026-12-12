@@ -18,7 +18,7 @@ import (
 type Login struct {
 	URL    string
 	Notice error
-	id     string // 核心给这次登录编的号（coreapi.LoginStart.ID），旧核心不给时为空
+	id     string // 核心给这次登录编的号（coreapi.LoginStart.ID）
 }
 
 // errIncompleteCode 是授权码少了 # 和后半段时说的话（核心对同样的码也这么说）。

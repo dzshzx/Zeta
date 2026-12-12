@@ -126,11 +126,11 @@ val PermissionModes: List<Pair<String, String>>
  * 配置页、定时任务、通知触发和中枢还没推来时用它。
  */
 fun permissionModesOf(harness: String): List<Pair<String, String>> =
-    Harnesses.desc(harness).resolvedPermissionModeOptions.map { it.value to it.label }
+    Harnesses.desc(harness).permissionModeOptions.map { it.value to it.label }
 
 /** 工具 [harness] 默认工具放行的几档和名字，按工具描述里的先后；认不出的档位显示原值。 */
 fun toolPermissionsOf(harness: String): List<Pair<String, String>> =
-    Harnesses.desc(harness).resolvedToolPermissionOptions.map { it.value to it.label }
+    Harnesses.desc(harness).toolPermissionOptions.map { it.value to it.label }
 
 fun permissionModeLabel(mode: String, harness: String? = null): String =
     Harnesses.permissionModeLabel(mode, harness)

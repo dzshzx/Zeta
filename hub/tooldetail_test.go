@@ -10,7 +10,7 @@ import (
 )
 
 // conv.tool_detail 按需取主对话步骤、子代理步骤与待确认请求详情；
-// 核心报错时（非 unknown method）直接返回错误，仅旧核心不支持该方法时回退到本地完整参数。
+// 核心返回的错误直接交给界面。
 func TestToolDetailCallerAndFallback(t *testing.T) {
 	f := newChatFixture(t)
 	var seen []map[string]any
@@ -66,15 +66,8 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 		t.Fatalf("瞬时断连错误应直接返回：%v", err)
 	}
 
-	// 旧核心（unknown method）回退到本地步骤参数
-	f.link().Push(`{"type":"conv.items","conv":"` + ch.Conv.Name() + `","full":true,"items":[{"kind":"work","id":"w-1","steps":[{"kind":"tool","id":"step-old","name":"Write","input":{"file_path":"/w/old.txt","content":"full body"},"status":"success"}]}]}`)
-	f.link().Push(`{"type":"conv.state","conv":"` + ch.Conv.Name() + `","prompts":[{"kind":"permission","request_id":"req-old","tool_name":"Bash","input":{"command":"pwd"},"notice":"run"}]}`)
 	nextErr = errors.New("unknown method: conv.tool_detail")
-	if got, err := stepLoad("step-old", "en"); err != nil || got != "/w/old.txt\n\nfull body" {
-		t.Fatalf("旧核心步骤回退：%q err=%v", got, err)
-	}
-	nextErr = errors.New("unknown method: conv.tool_detail")
-	if got, err := promptLoad("req-old", "en"); err != nil || got != "pwd" {
-		t.Fatalf("旧核心确认回退：%q err=%v", got, err)
+	if _, err := stepLoad("step-1", "en"); err == nil {
+		t.Fatal("丢失核心错误")
 	}
 }

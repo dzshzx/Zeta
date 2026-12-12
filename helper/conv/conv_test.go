@@ -200,6 +200,20 @@ func (c *fakeClient) receive(t *testing.T, m map[string]any) {
 			c.items = items
 			return
 		}
+		if a, ok := m["append"].(map[string]any); ok {
+			it := c.items[int(m["at"].(float64))].(map[string]any)
+			if id, _ := a["step_id"].(string); id != "" {
+				for _, s := range it["steps"].([]any) {
+					if s.(map[string]any)["id"] == id {
+						it = s.(map[string]any)
+						break
+					}
+				}
+			}
+			text, _ := it["text"].(string)
+			it["text"] = text + a["text"].(string)
+			return
+		}
 		if sp, ok := m["step_patch"].(map[string]any); ok {
 			at := int(m["at"].(float64))
 			item := c.items[at].(map[string]any)
@@ -472,30 +486,26 @@ func TestBusySendModesUnified(t *testing.T) {
 		}
 	})
 
-	t.Run("busy_mode_interrupt_and_legacy_steer", func(t *testing.T) {
-		for _, params := range []map[string]any{
-			{"conv": "a", "text": "直接打断", "busy_mode": "interrupt"},
-			{"conv": "a", "text": "直接打断", "steer": true},
-		} {
-			h := newHarness(t)
-			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
-			c, l := h.conv(1, "a"), h.link(0)
-			h.feed(c, l, initLine("s1"))
+	t.Run("busy_mode_interrupt", func(t *testing.T) {
+		params := map[string]any{"conv": "a", "text": "直接打断", "busy_mode": "interrupt"}
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l, initLine("s1"))
 
-			h.call(1, "conv.send", params)
-			// 未先写入 stdin，直接发 interrupt(cancel_queued=true)
-			if n := len(l.lines("user")); n != 1 {
-				t.Fatalf("interrupt 模式在旧轮结束前不应提前写入 stdin，实际 %d", n)
-			}
-			reqs := l.lines("control_request/interrupt")
-			if len(reqs) != 1 || reqs[0]["request"].(map[string]any)["cancel_queued"] != true {
-				t.Fatalf("应发 1 次 cancel_queued=true 的 interrupt：%v", reqs)
-			}
-			h.feed(c, l, resultOK)
-			if n := len(l.lines("user")); n != 2 {
-				t.Fatalf("旧轮 result 后应自动写入新消息开启新一轮，实际 %d", n)
-			}
+		h.call(1, "conv.send", params)
+		// 未先写入 stdin，直接发 interrupt(cancel_queued=true)
+		if n := len(l.lines("user")); n != 1 {
+			t.Fatalf("interrupt 模式在旧轮结束前不应提前写入 stdin，实际 %d", n)
+		}
+		reqs := l.lines("control_request/interrupt")
+		if len(reqs) != 1 || reqs[0]["request"].(map[string]any)["cancel_queued"] != true {
+			t.Fatalf("应发 1 次 cancel_queued=true 的 interrupt：%v", reqs)
+		}
+		h.feed(c, l, resultOK)
+		if n := len(l.lines("user")); n != 2 {
+			t.Fatalf("旧轮 result 后应自动写入新消息开启新一轮，实际 %d", n)
 		}
 	})
 

@@ -196,7 +196,7 @@ func TestOptionsFollowDeviceSettings(t *testing.T) {
 	}
 	f.hub.NewChat()
 	open := f.link().Took()[0]
-	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","harness":"claude","options":{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"70"},"compact_percent":70,"image_refs":true,"item_append":true,"lean_steps":true,"step_patch":true}}` {
+	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","harness":"claude","options":{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"70"},"compact_percent":70,"image_refs":true,"lean_steps":true}}` {
 		t.Fatalf("打开：%s %s", open.Method, open.JSON())
 	}
 	if err := dev.SetAutoCompact(false); err != nil {
@@ -204,7 +204,7 @@ func TestOptionsFollowDeviceSettings(t *testing.T) {
 	}
 	f.hub.ApplyOptions(f.id)
 	got := f.link().Took()
-	if len(got) != 1 || got[0].Method != "conv.options" || got[0].JSON() != `{"conv":"w1","options":{"env":{"DISABLE_AUTO_COMPACT":"1"},"image_refs":true,"item_append":true,"lean_steps":true,"step_patch":true}}` {
+	if len(got) != 1 || got[0].Method != "conv.options" || got[0].JSON() != `{"conv":"w1","options":{"env":{"DISABLE_AUTO_COMPACT":"1"},"image_refs":true,"lean_steps":true}}` {
 		t.Fatalf("改了以后：%+v", got)
 	}
 }

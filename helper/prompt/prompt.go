@@ -45,7 +45,7 @@ type Prompt struct {
 	// Suggestions 是 Claude Code 建议的「以后不再问」要做的改动（permission_suggestions），每项原样保留，
 	// 选了就原样交回去；空的时候界面不给这个选项。
 	Suggestions []json.RawMessage `json:"suggestions,omitempty"`
-	// SuggestionLines 是 Suggestions 逐条写成的大白话（源语言），给不认 SuggestionMsgs 的旧客户端。
+	// SuggestionLines 是 Suggestions 逐条写成的大白话（源语言）。
 	SuggestionLines []string `json:"suggestion_lines,omitempty"`
 	// SuggestionMsgs 是同样的几句：核心文字表的种类码和参数（{code, args}），客户端按自己的语言出字（SuggestionLinesIn）。
 	SuggestionMsgs []locales.Msg `json:"suggestion_msgs,omitempty"`
@@ -88,7 +88,7 @@ type Prompt struct {
 
 	// 两种都有的。
 
-	// Notice 是通知里的一句：在等什么（源语言，给不认 NoticeCode 的旧客户端）。NoticeCode、NoticeArgs 是它的种类码和参数，
+	// Notice 是通知里的一句：在等什么（源语言）。NoticeCode、NoticeArgs 是它的种类码和参数，
 	// 客户端按自己的语言出字（NoticeIn）。
 	Notice     string         `json:"notice"`
 	NoticeCode string         `json:"notice_code,omitempty"`
@@ -322,7 +322,7 @@ func (p *Prompt) NoticeIn(lang string) string {
 	return locales.Msg{Key: p.NoticeCode, Args: p.NoticeArgs}.InOr(lang, p.Notice)
 }
 
-// SuggestionLinesIn 是 SuggestionLines 在语言 lang 里怎么说：旧核心没给 SuggestionMsgs 时是 SuggestionLines，否则逐条取字规则见 `locales.Msg.InOr`。
+// SuggestionLinesIn 是 SuggestionLines 在语言 lang 里怎么说：没有 SuggestionMsgs 时是 SuggestionLines，否则逐条取字规则见 `locales.Msg.InOr`。
 func (p *Prompt) SuggestionLinesIn(lang string) []string {
 	if len(p.SuggestionMsgs) == 0 {
 		return p.SuggestionLines

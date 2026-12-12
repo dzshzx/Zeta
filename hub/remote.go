@@ -201,16 +201,13 @@ func (h *Hub) SetDefaultHarness(backend, harness string) error {
 func (h *Hub) options(backend, harness string) coreapi.Options {
 	d := claudecfg.DeviceSettings(h.settings.Store(), backend)
 	// 条目里实时收到的图只要 key，画到时经 conv.image 取（InlineImageLoader）：带图的对话整份推一次就是几十 MB；
-	// 声明 item_append 接收流式文本追加增量，避免长回答/思考反复重发全文；
-	// 声明 lean_steps + step_patch 精简工具步骤和确认负载并改为单步增量推送。
+	// 工具步骤和确认只传摘要，按需再取完整内容。
 	o := coreapi.Options{
-		AutoTitle:  d.AutoTitle(),
-		ImageRefs:  true,
-		ItemAppend: true,
-		LeanSteps:  true,
-		StepPatch:  true,
-		Away:       h.effectiveAway(),
-		Silent:     h.silent.Load(),
+		AutoTitle: d.AutoTitle(),
+		ImageRefs: true,
+		LeanSteps: true,
+		Away:      h.effectiveAway(),
+		Silent:    h.silent.Load(),
 	}
 	o.Env, o.CompactPercent = d.CompactEnv(h.Harness(backend, harness).Caps.AutoCompact)
 	return o

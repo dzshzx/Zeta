@@ -43,16 +43,12 @@ type Options struct {
 	CompactPercent int `json:"compact_percent,omitempty"`
 	// ImageRefs：推来的条目里实时收到的图只带 key、不带原文，要看时用 ConvImage 取。
 	ImageRefs bool `json:"image_refs,omitempty"`
-	// ItemAppend：推来的 conv.items 对流式增长的文本/思考只发追加增量（append），避免重发整条全文。
-	ItemAppend bool `json:"item_append,omitempty"`
 	// Away：这个客户端当前不在前台观看对话；单个客户端 Away 时独立按 2 秒节流推送，全部持有者都 Away/Silent 时暂停磁盘实时用量与空闲轮询。
 	Away bool `json:"away,omitempty"`
 	// Silent：这个客户端当前处于息屏静默态，暂停推送 conv.items 流式增量与非紧急 conv.state，仅即时放行关键状态与 turnFinished，切回时按独立游标补齐增量。
 	Silent bool `json:"silent,omitempty"`
 	// LeanSteps：推给这个客户端的条目与工具确认只保留轻量摘要（除直连手机工具外的完整参数由 conv.tool_detail 按需取）。
 	LeanSteps bool `json:"lean_steps,omitempty"`
-	// StepPatch：工作组内已有步骤变更或追加新步骤时，通过 step_patch 仅下发变化的单步而非整组重推。
-	StepPatch bool `json:"step_patch,omitempty"`
 }
 
 // Outgoing 是要发的一条消息（conv.send；conv.rewrite、conv.restore_code 带的新消息只看 Text、Images、Files）。
@@ -67,8 +63,6 @@ type Outgoing struct {
 	Rules    json.RawMessage
 	// BusyMode：回答进行中发送时的时机（"after_step" | "interrupt" | "after_turn"），为空时按默认 "after_step"；后台运行不带。
 	BusyMode string
-	// Steer：旧版兼容字段；当 BusyMode 为空且 Steer 为 true 时核心按 "interrupt" 处理。
-	Steer bool
 }
 
 // put 把消息的各项加进 p（文字总是带，别的有才带），返回 p。
@@ -91,9 +85,6 @@ func (m Outgoing) put(p params) params {
 	}
 	if m.BusyMode != "" {
 		p["busy_mode"] = m.BusyMode
-	}
-	if m.Steer {
-		p["steer"] = true
 	}
 	return p
 }

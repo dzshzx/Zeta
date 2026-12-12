@@ -129,10 +129,8 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 		if p.Draft != nil && p.Base != nil {
 			return s.SaveAgySettingsFrom(ctx, *p.Base, *p.Draft)
 		}
-		// 只带 draft 不带 base 的是 v0.7.48 及以前的 Android 客户端：整页写入。
-		// 等这些版本不再连接新核心时删掉这个分支和 claudecfg.SaveAgySettings。
-		if p.Draft != nil {
-			return s.SaveAgySettings(ctx, *p.Draft)
+		if p.Draft != nil || p.Base != nil {
+			return nil, errConfigParams
 		}
 		return s.UpdateAgySettings(ctx, p.Patch)
 	}),

@@ -80,7 +80,7 @@ type Window struct {
 	Severity Severity  `json:"severity"`
 	// Active：服务器挑的「只能显示一个时显示这个」。
 	Active bool `json:"active,omitempty"`
-	// Label 是窗口的名字（labelOf，源语言），给不认 LabelCode 的旧客户端。LabelCode 是它的种类码（docs/i18n.md），
+	// Label 是窗口的名字（labelOf，源语言）。LabelCode 是它的种类码（docs/i18n.md），
 	// 参数只有 scope（就是 Scope），客户端按自己的语言出字（LabelIn）；名字是服务器给的原文（按模型分的窗口的显示名）时为空。
 	// 不另带 args：Window 要能用 == 比较（Event 据此判断变没变）。
 	Label     string `json:"label"`

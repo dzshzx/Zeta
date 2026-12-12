@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -20,7 +19,7 @@ const toolDetailTimeout = 15 * time.Second
 type ToolDetailCaller func(ctx context.Context, stepID, subagentID, promptID, lang string) (string, error)
 
 // ToolDetailCaller 返回对会话 conv 调用 conv.tool_detail 的线程安全函数；conv 为空时返回 nil。
-// 遇不支持 conv.tool_detail 的旧核心（unknown method）或尚未拿到核心 key 时，自动回退到本地保留的完整参数计算。
+// 尚未拿到核心标识时用已收到的完整参数计算详情。
 func (h *Hub) ToolDetailCaller(backend string, conv *chat.Conversation) ToolDetailCaller {
 	if conv == nil {
 		return nil
@@ -29,19 +28,9 @@ func (h *Hub) ToolDetailCaller(backend string, conv *chat.Conversation) ToolDeta
 	return func(ctx context.Context, stepID, subagentID, promptID, lang string) (string, error) {
 		key := conv.Key()
 		if key != "" {
-			text, err := core.ConvToolDetail(ctx, key, stepID, subagentID, promptID, lang)
-			if err == nil {
-				return text, nil
-			}
-			if !isUnknownMethodError(err) {
-				return "", err
-			}
-			if text, ok := fallbackToolDetail(conv, stepID, subagentID, promptID, lang, true); ok {
-				return text, nil
-			}
-			return "", err
+			return core.ConvToolDetail(ctx, key, stepID, subagentID, promptID, lang)
 		}
-		if text, ok := fallbackToolDetail(conv, stepID, subagentID, promptID, lang, false); ok {
+		if text, ok := fallbackToolDetail(conv, stepID, subagentID, promptID, lang); ok {
 			return text, nil
 		}
 		return "", errors.New("conversation not open")
@@ -74,17 +63,9 @@ func (h *Hub) PromptDetailLoader(backend string, conv *chat.Conversation) func(p
 	}
 }
 
-func isUnknownMethodError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unknown method") || strings.Contains(msg, "unsupported")
-}
-
-func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, lang string, oldCore bool) (string, bool) {
+func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, lang string) (string, bool) {
 	if promptID != "" {
-		return fallbackPromptDetail(conv, promptID, lang, oldCore)
+		return fallbackPromptDetail(conv, promptID, lang)
 	}
 	if stepID == "" {
 		return "", false
@@ -106,14 +87,14 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 				if len(s.Input) > 0 {
 					return transcript.PresentToolMap(s.Name, s.Input, lang).Detail, true
 				}
-				return "", oldCore && !s.HasDetail
+				return "", false
 			}
 		}
 	}
-	return "", oldCore
+	return "", false
 }
 
-func fallbackPromptDetail(conv *chat.Conversation, promptID, lang string, oldCore bool) (string, bool) {
+func fallbackPromptDetail(conv *chat.Conversation, promptID, lang string) (string, bool) {
 	for _, p := range conv.State().Prompts {
 		if p.Kind == prompt.KindPermission && p.RequestID == promptID {
 			if len(p.Input) > 0 {
@@ -122,5 +103,5 @@ func fallbackPromptDetail(conv *chat.Conversation, promptID, lang string, oldCor
 			break
 		}
 	}
-	return "", oldCore
+	return "", false
 }

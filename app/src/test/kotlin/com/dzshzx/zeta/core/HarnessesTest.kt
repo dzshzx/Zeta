@@ -56,8 +56,7 @@ class HarnessesTest {
         assertTrue(agy.loginTakesUrl)
         assertFalse("bypassPermissions" in agy.permissionModes)
         assertFalse(agy.caps.dollarSkillTrigger)
-        assertTrue(agy.toolPermissions.isNotEmpty())
-        assertEquals(agy.toolPermissions, agy.toolPermissionOptions.map { it.value })
+        assertTrue(agy.toolPermissionOptions.isNotEmpty())
         assertTrue(agy.toolPermissionOptions.all { it.labelCode.isNotEmpty() })
         assertEquals(
             listOf("asks-for-review", "agent-decides", "always-proceed"),
@@ -134,12 +133,6 @@ class HarnessesTest {
             assertEquals("Always ask for review", agyReview.label)
             assertEquals("Total context", codexScope.label)
         }
-        val legacyAgy =
-            HarnessDesc(name = Harnesses.AGY, toolPermissions = listOf("request-review"))
-        assertEquals(
-            listOf("request-review" to "request-review"),
-            legacyAgy.resolvedToolPermissionOptions.map { it.value to it.label },
-        )
         val unknown = HarnessTool("x", "原文", common = false, labelCode = "noSuchCode")
         assertEquals("原文", unknown.label)
     }

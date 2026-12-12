@@ -148,36 +148,22 @@ func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
 	}
 }
 
-// checkModes：默认模式在模式表里，结构化选项与模式表顺序一致，有默认工具放行的才有它的档位。
+// checkModes：默认模式在模式表里，有默认工具放行的才有它的档位。
 func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
 	t.Helper()
-	if !slices.Contains(info.PermissionModes, info.DefaultMode) {
+	if !slices.ContainsFunc(info.PermissionModeOptions, func(o sessionproto.HarnessOption) bool { return o.Value == info.DefaultMode }) {
 		t.Errorf("%s 的默认模式 %q 不在模式表里", info.Name, info.DefaultMode)
 	}
-	if len(info.PermissionModeOptions) != len(info.PermissionModes) {
-		t.Errorf("%s 的 PermissionModeOptions(%d) 与 PermissionModes(%d) 长度不一致",
-			info.Name, len(info.PermissionModeOptions), len(info.PermissionModes))
-	}
-	for i, opt := range info.PermissionModeOptions {
-		if i < len(info.PermissionModes) && opt.Value != info.PermissionModes[i] {
-			t.Errorf("%s 的模式选项[%d] %q 与 PermissionModes %q 不一致", info.Name, i, opt.Value, info.PermissionModes[i])
-		}
+	for _, opt := range info.PermissionModeOptions {
 		checkLabel(t, info.Name+" 的模式 "+opt.Value, opt.Label, opt.LabelCode)
 		if opt.Risk == "" {
 			t.Errorf("%s 的模式 %q 缺少风险等级", info.Name, opt.Value)
 		}
 	}
-	if (len(info.ToolPermissions) > 0) != info.Caps.ToolPermission {
+	if (len(info.ToolPermissionOptions) > 0) != info.Caps.ToolPermission {
 		t.Errorf("%s 的工具放行档位和能力对不上", info.Name)
 	}
-	if len(info.ToolPermissionOptions) != len(info.ToolPermissions) {
-		t.Errorf("%s 的 ToolPermissionOptions(%d) 与 ToolPermissions(%d) 长度不一致",
-			info.Name, len(info.ToolPermissionOptions), len(info.ToolPermissions))
-	}
-	for i, opt := range info.ToolPermissionOptions {
-		if i < len(info.ToolPermissions) && opt.Value != info.ToolPermissions[i] {
-			t.Errorf("%s 的工具放行选项[%d] %q 与 ToolPermissions %q 不一致", info.Name, i, opt.Value, info.ToolPermissions[i])
-		}
+	for _, opt := range info.ToolPermissionOptions {
 		checkLabel(t, info.Name+" 的工具放行 "+opt.Value, opt.Label, opt.LabelCode)
 	}
 	if (len(info.AutoCompactLimitScopes) > 0) != info.Caps.AutoCompactLimit {
@@ -251,8 +237,8 @@ func TestToolNamesAreUnique(t *testing.T) {
 
 func TestClaude21337Capabilities(t *testing.T) {
 	info := Claude.Info()
-	if !slices.Contains(info.PermissionModes, "dontAsk") {
-		t.Fatalf("Claude 权限模式缺少 dontAsk：%v", info.PermissionModes)
+	if !slices.ContainsFunc(info.PermissionModeOptions, func(o sessionproto.HarnessOption) bool { return o.Value == "dontAsk" }) {
+		t.Fatalf("Claude 权限模式缺少 dontAsk：%v", info.PermissionModeOptions)
 	}
 	foundHaiku := false
 	for _, e := range info.ModelEfforts {
@@ -300,7 +286,8 @@ func TestPermissionRulesCapAndTracksTask(t *testing.T) {
 }
 
 func TestCodexModes(t *testing.T) {
-	for _, mode := range Codex.Info().PermissionModes {
+	for _, opt := range Codex.Info().PermissionModeOptions {
+		mode := opt.Value
 		if back := CodexConfigMode(CodexApprovalOnRequest, CodexReviewer(mode), CodexSandboxOff); back != mode {
 			t.Fatalf("%q 写进配置再读回来是 %q", mode, back)
 		}

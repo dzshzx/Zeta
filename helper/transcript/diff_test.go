@@ -423,8 +423,7 @@ func TestEditDiffs(t *testing.T) {
 	}
 }
 
-// Patch 只是 Claude Code 给的 structuredPatch，留给只认它的旧客户端：核心合成的对比（还在跑的、会话记录里读来的、Antigravity 的、
-// Write 新建时的整份内容）只在 Diff 里；步骤的 JSON 里 patch 只有 created 和 hunks。
+// structuredPatch 只供核心计算 Diff，协议不再发送原始补丁。
 func TestPatchIsOnlyWhatClaudeCodeGave(t *testing.T) {
 	stepJSON := func(s *Step) map[string]json.RawMessage {
 		t.Helper()

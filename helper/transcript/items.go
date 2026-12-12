@@ -57,7 +57,7 @@ type Item struct {
 	// ConversationLinks：answer / thought 定稿后提取出的 conversation:// 会话引用及存在性标记。
 	ConversationLinks []sessionproto.ConversationLink `json:"conversation_links,omitempty"`
 
-	// notice：核心文字表里的种类码和参数（docs/i18n.md），客户端按自己的语言出字；Text 是源语言，给不认这个码的旧客户端。
+	// notice：核心文字表里的种类码和参数（docs/i18n.md），客户端按自己的语言出字；Text 是源语言。
 	Code string         `json:"code,omitempty"`
 	Args map[string]any `json:"args,omitempty"`
 
@@ -166,7 +166,7 @@ type Step struct {
 	Status  ToolStatus `json:"status,omitempty"` // tool
 	Result  string     `json:"result,omitempty"` // tool：结果的文字，status 不是 running 时才有意义
 	// ResultCode、ResultArgs：结果是核心自己写的（已中断、已跳过、! 命令没有输出或退出码不为 0）时，核心文字表里的种类码和参数
-	// （docs/i18n.md），客户端按自己的语言出字；Result 是源语言，给不认这个码的旧客户端
+	// （docs/i18n.md），客户端按自己的语言出字；Result 是源语言
 	ResultCode string         `json:"result_code,omitempty"`
 	ResultArgs map[string]any `json:"result_args,omitempty"`
 	Images     []Image        `json:"images,omitempty"` // tool：结果里的图

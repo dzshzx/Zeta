@@ -91,12 +91,10 @@ internal data class HarnessInfoWire(
     @SerialName("rule_example") val ruleExample: String = "",
     @SerialName("effort_command") val effortCommand: String = "",
     val caps: HarnessCapsWire? = null,
-    @SerialName("permission_modes") val permissionModes: List<String>? = null,
     @SerialName("permission_mode_options")
     val permissionModeOptions: List<HarnessOptionWire>? = null,
     @SerialName("default_mode") val defaultMode: String = "",
     @SerialName("mode_aliases") val modeAliases: Map<String, String>? = null,
-    @SerialName("tool_permissions") val toolPermissions: List<String>? = null,
     @SerialName("tool_permission_options")
     val toolPermissionOptions: List<HarnessOptionWire>? = null,
     @SerialName("artifact_review_policies")

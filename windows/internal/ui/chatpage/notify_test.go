@@ -191,7 +191,7 @@ func TestFinishedNotificationPreview(t *testing.T) {
 	// 4. 当前打开的会话：优先用 conv.turn.preview
 	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","code":"turnDone","text":"已完成","preview":"直接展示了这一轮的回复开头"}`)
 	f.tt.Frame()
-	// 5. 当前打开的会话：兼容旧核心（未传 preview），从本轮回答洗出预览
+	// 5. 当前打开的会话：核心没给预览时显示结局
 	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u1","text":"hi"},{"kind":"answer","id":"a1","text":"### 结论\n- 一切正常"}]}`)
 	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","code":"turnDone","text":"已完成"}`)
 	f.tt.Frame()
@@ -203,7 +203,7 @@ func TestFinishedNotificationPreview(t *testing.T) {
 		"改 README 的构建命令：已把通知正文改成对话回复开头",
 		"改 README 的构建命令：发生错误",
 		"开着的对话：直接展示了这一轮的回复开头",
-		"开着的对话：结论 一切正常",
+		"开着的对话：已完成",
 	}
 	if !reflect.DeepEqual(f.win.notes, want) {
 		t.Fatalf("通知正文：%q，要 %q", f.win.notes, want)

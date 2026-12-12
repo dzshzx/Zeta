@@ -247,7 +247,7 @@ type debugGroup struct {
 	files   []coreapi.DiagFile
 }
 
-// debugGroups 按工具把调试日志分组：带工具名时按 Claude Code、Antigravity 等顺序分拆，没有工具名（旧核心）或为空时保留单个通用分组。
+// debugGroups 按工具把调试日志分组：带工具名时按 Claude Code、Antigravity 等顺序分拆，没有工具名或为空时保留单个通用分组。
 func debugGroups(files []coreapi.DiagFile) []debugGroup {
 	byHarness := map[string][]coreapi.DiagFile{}
 	var order []string

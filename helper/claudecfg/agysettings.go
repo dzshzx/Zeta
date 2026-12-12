@@ -104,8 +104,7 @@ type AgySandboxProxyDraft struct {
 	ClearPassword bool   `json:"clearPassword,omitempty"`
 }
 
-// AgySettingsDraft 是设置页的整页结构化草稿：带着打开时读到的 AgySettings 提交时只写改过的字段（SaveAgySettingsFrom），
-// 不带时整页写入（SaveAgySettings，旧客户端）；两种都保留未知键以及 nil 的 ToolPermission。
+// AgySettingsDraft 是设置页提交的草稿，只写相对打开时改过的字段。
 type AgySettingsDraft struct {
 	ToolPermission          *string              `json:"toolPermission,omitempty"`
 	EnableTerminalSandbox   bool                 `json:"enableTerminalSandbox"`
@@ -135,13 +134,6 @@ func (s *Store) ReadAgySettings(ctx context.Context) (AgySettings, error) {
 func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (AgySettings, error) {
 	return s.mutateAgySettings(ctx, func(raw map[string]any, loadCatalog catalogLoader) error {
 		return applyAgySettingsPatch(raw, loadCatalog, patch)
-	})
-}
-
-// SaveAgySettings 直接按结构化完整草稿校验并写入 ~/.gemini/antigravity-cli/settings.json，保留未知字段与未提交的 ToolPermission。
-func (s *Store) SaveAgySettings(ctx context.Context, draft AgySettingsDraft) (AgySettings, error) {
-	return s.mutateAgySettings(ctx, func(raw map[string]any, loadCatalog catalogLoader) error {
-		return applyAgySettingsDraft(raw, loadCatalog, draft)
 	})
 }
 
@@ -317,77 +309,6 @@ func applyAgySettingsPatch(m map[string]any, loadCatalog catalogLoader, p AgySet
 		applyGCPPatch(m, *p.GCP)
 	}
 	return nil
-}
-
-func applyAgySettingsDraft(m map[string]any, loadCatalog catalogLoader, d AgySettingsDraft) error {
-	setOptionalString(m, "toolPermission", d.ToolPermission)
-	m["enableTerminalSandbox"] = d.EnableTerminalSandbox
-	m["allowNonWorkspaceAccess"] = d.AllowNonWorkspaceAccess
-	setTrimmedOrDelete(m, "artifactReviewPolicy", d.ArtifactReviewPolicy)
-	m["useG1Credits"] = d.UseG1Credits
-	setTrimmedOrDelete(m, "customModelsConfig", d.CustomModelsConfig)
-	clean := cleanStringList(d.TrustedWorkspaces)
-	if len(clean) == 0 {
-		delete(m, "trustedWorkspaces")
-	} else {
-		m["trustedWorkspaces"] = clean
-	}
-	if err := applyOrchestratorDraft(m, loadCatalog, d.Orchestrator); err != nil {
-		return err
-	}
-	applyProxyDraft(m, d.SandboxProxy)
-	applyGCPPatch(m, d.GCP)
-	return nil
-}
-
-func applyOrchestratorDraft(m map[string]any, loadCatalog catalogLoader, d AgyOrchestratorDraft) error {
-	sub := ensureSubMap(m, "orchestrator")
-	if err := applyOrchestratorDraftRole(sub, loadCatalog, "planner", d.PlannerModel, d.PlannerEffort); err != nil {
-		return err
-	}
-	if err := applyOrchestratorDraftRole(sub, loadCatalog, "executor", d.ExecutorModel, d.ExecutorEffort); err != nil {
-		return err
-	}
-	if len(sub) == 0 {
-		delete(m, "orchestrator")
-	}
-	return nil
-}
-
-func applyOrchestratorDraftRole(sub map[string]any, loadCatalog catalogLoader, key, model, effort string) error {
-	model = strings.TrimSpace(model)
-	effort = strings.TrimSpace(effort)
-	if model == "" {
-		delete(sub, key)
-		return nil
-	}
-	curRaw := mapString(sub, key)
-	cat := loadCatalog()
-	_, _, curKnown := cat.ResolveSetting(curRaw)
-	// 若原设置中保存的是目录未识别的旧原始展示名且用户未修改它，原样保留不误拒。
-	if !curKnown && curRaw != "" && model == curRaw && effort == "" {
-		return nil
-	}
-	var effortPtr *string
-	if effort != "" {
-		effortPtr = &effort
-	}
-	return applyOrchestratorRole(sub, func() agystore.ModelCatalog { return cat }, key, nil, &model, effortPtr)
-}
-
-func applyProxyDraft(m map[string]any, d AgySandboxProxyDraft) {
-	p := AgySandboxProxyPatch{
-		HTTP:          &d.HTTP,
-		HTTPS:         &d.HTTPS,
-		NoProxy:       &d.NoProxy,
-		Username:      &d.Username,
-		ClearPassword: d.ClearPassword,
-	}
-	if !d.ClearPassword && d.Password != "" {
-		pass := d.Password
-		p.Password = &pass
-	}
-	applyProxyPatch(m, p)
 }
 
 func applyOrchestratorPatch(m map[string]any, loadCatalog catalogLoader, p AgyOrchestratorPatch) error {

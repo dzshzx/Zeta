@@ -442,7 +442,7 @@ func (e *DetailEntry) Resolve(
 }
 
 // stepBody 缓存单步展开文本：当存在 LoadToolDetail 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
-// 离线或旧核心场景保留同步计算与 ch.details 缓存。
+// 离线时保留同步计算与 ch.details 缓存。
 func (ch *Chat) stepBody(c *ui.Context, s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
 		return s.Text

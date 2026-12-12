@@ -42,7 +42,7 @@ type Account struct {
 	Subscription string `json:"subscription,omitempty"`
 	// Plan 是套餐的展示名（Pro、Max、Ultra…），Claude Code 照服务器的账号资料写的；存档里没有时为空，界面回落到 Subscription。
 	Plan string `json:"plan,omitempty"`
-	// PlanCode 是套餐名的种类码：PlanUnknown 表示还不知道套餐，Plan 只是占位的默认名（给不认识种类码的旧客户端）。
+	// PlanCode 是套餐名的种类码：PlanUnknown 表示还不知道套餐，Plan 只是占位的默认名。
 	PlanCode string `json:"planCode,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`

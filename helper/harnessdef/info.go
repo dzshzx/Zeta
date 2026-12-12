@@ -22,14 +22,6 @@ func modeOption(value string, said locales.Msg, risk string) sessionproto.Harnes
 	return sessionproto.HarnessOption{Value: value, Label: said.In(""), LabelCode: said.Key, Risk: risk}
 }
 
-func optionValues(opts []sessionproto.HarnessOption) []string {
-	out := make([]string, len(opts))
-	for i, o := range opts {
-		out[i] = o.Value
-	}
-	return out
-}
-
 func fixed(value, label string) sessionproto.HarnessOption {
 	return sessionproto.HarnessOption{Value: value, Label: label}
 }
@@ -63,7 +55,6 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		RuleExample:           "Bash(npm run test:*)",
 		EffortCommand:         "/effort",
 		Caps:                  c.Caps().HarnessCaps,
-		PermissionModes:       optionValues(modeOpts),
 		PermissionModeOptions: modeOpts,
 		DefaultMode:           "default",
 		ModeUnset:             option("", locales.M("harnessModeUnsetPermissions")),
@@ -109,11 +100,9 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Relay:                  sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
 		RuleExample:            "command(git status)",
 		Caps:                   a.Caps().HarnessCaps,
-		PermissionModes:        optionValues(modeOpts),
 		PermissionModeOptions:  modeOpts,
 		DefaultMode:            "auto",
 		ModeUnset:              option("", locales.M("harnessModeUnsetMode")),
-		ToolPermissions:        optionValues(toolPermOpts),
 		ToolPermissionOptions:  toolPermOpts,
 		ArtifactReviewPolicies: artifactReviewPols,
 		ModelEfforts:           []sessionproto.HarnessModelEffort{{Match: "", Levels: []string{"low", "medium", "high", "xhigh"}}},
@@ -187,7 +176,6 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Login:                  sessionproto.LoginCodeOrURL,
 		Relay:                  sessionproto.HarnessRelay{Protocol: "OpenAI Responses", KeyHint: "sk-…", URLOptional: true},
 		Caps:                   c.Caps().HarnessCaps,
-		PermissionModes:        optionValues(modeOpts),
 		PermissionModeOptions:  modeOpts,
 		DefaultMode:            CodexModeFullAccess,
 		ModeAliases:            codexModeAliases,

@@ -241,7 +241,11 @@ func TestSaveAgySettingsDraft(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. 完整草稿提交：留空密码保持原密码、toolPermission 为 nil 保留原值、TrustedWorkspaces 归一化为空切片 []。
-	got, err := s.SaveAgySettings(ctx, AgySettingsDraft{
+	base, err := s.ReadAgySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SaveAgySettingsFrom(ctx, base, AgySettingsDraft{
 		EnableTerminalSandbox:   true,
 		AllowNonWorkspaceAccess: true,
 		ArtifactReviewPolicy:    "agent-decides",
@@ -280,7 +284,7 @@ func TestSaveAgySettingsDraft(t *testing.T) {
 	}
 
 	// 2. 显式清空密码 + 归一化可信工作区。
-	got2, err := s.SaveAgySettings(ctx, AgySettingsDraft{
+	got2, err := s.SaveAgySettingsFrom(ctx, got, AgySettingsDraft{
 		SandboxProxy:      AgySandboxProxyDraft{HTTP: "http://127.0.0.1:7890", ClearPassword: true},
 		TrustedWorkspaces: []string{" /a ", "/b", "/a", ""},
 	})
@@ -295,12 +299,12 @@ func TestSaveAgySettingsDraft(t *testing.T) {
 	}
 
 	// 3. 拒绝把 Orchestrator 预设设为角色或提交不支持的思考强度。
-	if _, err := s.SaveAgySettings(ctx, AgySettingsDraft{
+	if _, err := s.SaveAgySettingsFrom(ctx, got2, AgySettingsDraft{
 		Orchestrator: AgyOrchestratorDraft{PlannerModel: "gemini-pro-orchestrator"},
 	}); err == nil {
 		t.Fatal("expected error when picking orchestrator preset as role")
 	}
-	if _, err := s.SaveAgySettings(ctx, AgySettingsDraft{
+	if _, err := s.SaveAgySettingsFrom(ctx, got2, AgySettingsDraft{
 		Orchestrator: AgyOrchestratorDraft{PlannerModel: "gemini-3-pro", PlannerEffort: "max"},
 	}); err == nil {
 		t.Fatal("expected error for unsupported effort level")

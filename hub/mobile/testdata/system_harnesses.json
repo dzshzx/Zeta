@@ -64,10 +64,6 @@
           "agy_settings"
         ]
       },
-      "permission_modes": [
-        "default",
-        "plan"
-      ],
       "permission_mode_options": [
         {
           "value": "plan",
@@ -84,9 +80,6 @@
         "label": "默认",
         "label_code": "permDefault"
       },
-      "tool_permissions": [
-        "request-review"
-      ],
       "tool_permission_options": [
         {
           "value": "request-review",

@@ -13,27 +13,15 @@ type PermissionMode struct {
 	Risk  string
 }
 
-// PermissionModesForInfo 从工具描述 info 生成有序模式选项：
-// 优先使用结构化 PermissionModeOptions，缺失（旧版本核心）时回退到 PermissionModes 字符串列表。
+// PermissionModesForInfo 从工具描述 info 生成有序模式选项。
 func PermissionModesForInfo(info sessionproto.HarnessInfo) []PermissionMode {
-	if len(info.PermissionModeOptions) > 0 {
-		out := make([]PermissionMode, 0, len(info.PermissionModeOptions))
-		for _, opt := range info.PermissionModeOptions {
-			o := opt
-			out = append(out, PermissionMode{
-				Value: o.Value,
-				Label: func() string { return o.In(i18n.Locale()).Label },
-				Risk:  o.Risk,
-			})
-		}
-		return out
-	}
-	out := make([]PermissionMode, 0, len(info.PermissionModes))
-	for _, val := range info.PermissionModes {
-		v := val
+	out := make([]PermissionMode, 0, len(info.PermissionModeOptions))
+	for _, opt := range info.PermissionModeOptions {
+		o := opt
 		out = append(out, PermissionMode{
-			Value: v,
-			Label: func() string { return v },
+			Value: o.Value,
+			Label: func() string { return o.In(i18n.Locale()).Label },
+			Risk:  o.Risk,
 		})
 	}
 	return out
