@@ -181,9 +181,7 @@ restart_loopback_sshd() {
   local listeners
   loopback_emu_only
   listeners=$(debian_pids sshd)
-  # shellcheck disable=SC2086  # 进程号以空格分开，各是一个参数
-  [[ -z $listeners ]] || end_pids $listeners
-  # 等旧的真的不听了再起新的，否则 ensure_loopback_sshd 以为它还在
+  [[ -z $listeners ]] || end_pids "$listeners"
   for _ in $(seq 20); do loopback_sshd_listening || break; sleep 0.5; done
   ensure_loopback_sshd
 }

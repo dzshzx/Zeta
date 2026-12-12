@@ -1,5 +1,4 @@
 #!/bin/bash
-# shellcheck disable=SC1111,SC2015,SC2046,SC2086
 # Zeta 安装 Debian 环境时在 Debian 里面执行的部分（bash）。前半段见 zeta_setup_android.sh。
 #
 #   tools          （root）装 Claude Code 干活要用的常用工具，包清单照 Eta
@@ -29,9 +28,8 @@ shift
 say() { echo "@zeta $*"; }
 fail() { say "error $*"; exit 1; }
 
-# Eta 的包清单，加上 Zeta 自己要用的：sudo、tzdata
-PACKAGES="bash ca-certificates coreutils curl diffutils file findutils gawk git grep gzip jq less openssl openssh-client
-  patch procps ripgrep rsync sed sqlite3 tar unzip util-linux wget xz-utils zip zstd fd-find sudo tzdata"
+PACKAGES=(bash ca-certificates coreutils curl diffutils file findutils gawk git grep gzip jq less openssl openssh-client
+  patch procps ripgrep rsync sed sqlite3 tar unzip util-linux wget xz-utils zip zstd fd-find sudo tzdata)
 TOOLS_REVISION=1
 
 # 逐个尝试镜像，把能用的写回 sources.list；装之前和之后都检查一遍 dpkg 的状态。照 Eta 的 eta-apt。
@@ -84,7 +82,7 @@ ZETA_APT_EOF
 
 MARKS=/var/lib/zeta/tools
 APK=/opt/zeta/apk-analysis
-APK_COMMANDS="apktool jadx smali baksmali"
+APK_COMMANDS=(apktool jadx smali baksmali)
 USER_MARKS="$HOME/.local/state/zeta/tools"
 
 owned() {
@@ -138,8 +136,7 @@ tools)
   export DEBIAN_FRONTEND=noninteractive
   mkdir -p /usr/local/bin
   write_apt_helper || fail "写不了 /usr/local/bin/zeta-apt"
-  # shellcheck disable=SC2086
-  /usr/local/bin/zeta-apt install $PACKAGES
+  /usr/local/bin/zeta-apt install "${PACKAGES[@]}"
   code=$?
   [ $code = 72 ] && fail "软件包数据库有问题，自动修复没有成功"
   [ $code = 0 ] || fail "安装软件包失败，请检查网络后重试"
@@ -243,7 +240,6 @@ node)
     amd64) arch=x64 ;;
     *) fail "暂不支持这个架构：$(dpkg --print-architecture)" ;;
   esac
-  # 官方发布的最新 LTS；国内镜像在前
   version=
   for base in https://npmmirror.com/mirrors/node https://nodejs.org/dist; do
     version=$(curl -fsSL --connect-timeout 15 --max-time 40 "$base/index.json" 2>/dev/null | jq -r 'map(select(.lts != false))[0].version' 2>/dev/null)
@@ -304,7 +300,6 @@ go)
     amd64) arch=amd64 ;;
     *) fail "暂不支持这个架构：$(dpkg --print-architecture)" ;;
   esac
-  # 发布清单里有最新稳定版的文件名和校验值；国内镜像在前
   info=
   for base in https://golang.google.cn https://go.dev; do
     info=$(curl -fsSL --connect-timeout 15 --max-time 40 "$base/dl/?mode=json" 2>/dev/null | jq -r --arg a "$arch" \
@@ -312,8 +307,7 @@ go)
     [ -n "$info" ] && break
   done
   [ -n "$info" ] || fail "查不到 Go 的最新版本，请检查网络后重试"
-  set -- $info
-  version=$1; file=$2; sum=$3
+  read -r version file sum <<< "$info"
   if [ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null)" != "$version" ]; then
     got=
     for base in https://golang.google.cn/dl https://mirrors.aliyun.com/golang https://go.dev/dl; do
@@ -369,15 +363,16 @@ apk)
   BAKSMALI=$(pick baksmali/smali '^baksmali-[0-9.]+-fat-release\.jar$' \
     '3.0.10 baksmali-3.0.10-fat-release.jar https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar 37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f')
   T=/tmp/zeta-apk
-  rm -rf "$T" && mkdir -p "$T" || fail "建不了临时目录"
-  # 先直连 GitHub，不通再走 gh-proxy；下到的文件都要和 sha256 对得上
+  rm -rf "$T" || fail "清理不了 $T"
+  mkdir -p "$T" || fail "建不了临时目录"
   fetch() {
-    set -- $1
-    for url in "$3" "https://gh-proxy.com/$3"; do
+    local file source sum url
+    read -r _ file source sum <<< "$1"
+    for url in "$source" "https://gh-proxy.com/$source"; do
       echo "下载 $url"
-      rm -f "$T/$2"
-      curl -fsSL --connect-timeout 20 --max-time 1200 --retry 1 -o "$T/$2" "$url" || continue
-      [ "$(sha256sum "$T/$2" | cut -d' ' -f1)" = "$4" ] && return 0
+      rm -f "$T/$file"
+      curl -fsSL --connect-timeout 20 --max-time 1200 --retry 1 -o "$T/$file" "$url" || continue
+      [ "$(sha256sum "$T/$file" | cut -d' ' -f1)" = "$sum" ] && return 0
       echo "这个地址下到的文件校验不通过"
     done
     return 1
@@ -385,7 +380,6 @@ apk)
   for item in "$JADX" "$APKTOOL" "$SMALI" "$BAKSMALI"; do
     fetch "$item" || { rm -rf "$T"; fail "下载 $(echo "$item" | cut -d' ' -f2) 失败，请检查网络后重试"; }
   done
-  # Java：环境里已经有就用它（比如 Android 构建用的那份），没有才装，并记下装了哪些包，卸载时只删这些
   packages=
   if ! [ -x /usr/bin/java ]; then
     [ -x /usr/local/bin/zeta-apt ] || write_apt_helper || fail "写不了 /usr/local/bin/zeta-apt"
@@ -396,7 +390,8 @@ apk)
   fi
   echo "整理文件"
   N="$APK/current.installing"
-  rm -rf "$N" && mkdir -p "$N/bin" "$N/lib" "$N/jadx" || fail "建不了 $N"
+  rm -rf "$N" || fail "清理不了 $N"
+  mkdir -p "$N/bin" "$N/lib" "$N/jadx" || fail "建不了 $N"
   unzip -q "$T/$(echo "$JADX" | cut -d' ' -f2)" -d "$N/jadx" || { rm -rf "$N" "$T"; fail "解压 jadx 失败"; }
   cp "$T/$(echo "$APKTOOL" | cut -d' ' -f2)" "$N/lib/apktool.jar"
   cp "$T/$(echo "$SMALI" | cut -d' ' -f2)" "$N/lib/smali.jar"
@@ -419,15 +414,18 @@ ZETA_APKTOOL_EOF
   printf '%s\n' '#!/bin/sh' 'exec java -jar /opt/zeta/apk-analysis/current/lib/baksmali.jar "$@"' > "$N/bin/baksmali"
   ln -s ../jadx/bin/jadx "$N/bin/jadx"
   chown -R root:root "$N" && chmod -R u=rwX,go=rX "$N" && chmod 0755 "$N/bin/apktool" "$N/bin/smali" "$N/bin/baksmali" "$N/jadx/bin/jadx" "$N/jadx/bin/jadx-gui" 2>/dev/null
-  # 换上新的；验证不过就退回原来那份
   rm -rf "$APK/previous"
   [ -d "$APK/current" ] && mv "$APK/current" "$APK/previous"
   mv "$N" "$APK/current" || fail "放不到 $APK/current"
-  for tool in $APK_COMMANDS; do ln -sfn "$APK/current/bin/$tool" "/usr/local/bin/$tool"; done
-  for tool in apktool jadx smali baksmali; do
+  for tool in "${APK_COMMANDS[@]}"; do ln -sfn "$APK/current/bin/$tool" "/usr/local/bin/$tool"; done
+  for tool in "${APK_COMMANDS[@]}"; do
     if ! out=$("/usr/local/bin/$tool" --version 2>&1 | head -n 1); then
       rm -rf "$APK/current"
-      if [ -d "$APK/previous" ]; then mv "$APK/previous" "$APK/current"; else rm -f $(for t in $APK_COMMANDS; do echo "/usr/local/bin/$t"; done); fi
+      if [ -d "$APK/previous" ]; then
+        mv "$APK/previous" "$APK/current"
+      else
+        for t in "${APK_COMMANDS[@]}"; do rm -f "/usr/local/bin/$t"; done
+      fi
       fail "$tool 运行不起来：$out"
     fi
     echo "$tool $out"
@@ -481,15 +479,15 @@ remove)
     [ "$(id -u)" = 0 ] || fail "这一步要以 root 执行"
     owned apk || fail "这里的 APK 分析工具不是 Zeta 装的，没有动它"
     packages=$(sed -n 's/^packages=//p' "$MARKS/apk")
-    for tool in $APK_COMMANDS; do
+    for tool in "${APK_COMMANDS[@]}"; do
       [ "$(readlink "/usr/local/bin/$tool")" = "$APK/current/bin/$tool" ] && rm -f "/usr/local/bin/$tool"
     done
     rm -rf "$APK"
     rmdir /opt/zeta 2>/dev/null
     if [ -n "$packages" ]; then
       echo "卸载 Zeta 当初为它装的 Java：$packages"
-      # shellcheck disable=SC2086
-      DEBIAN_FRONTEND=noninteractive apt-get purge -y $packages || echo "Java 没有卸干净，可以稍后用“修复”再处理"
+      read -r -a installed <<< "$packages"
+      DEBIAN_FRONTEND=noninteractive apt-get purge -y -- "${installed[@]}" || echo 'Java 没有卸干净，可以稍后用“修复”再处理'
     fi
     rm -f "$MARKS/apk"
     echo "APK 分析工具已卸载"
@@ -504,7 +502,6 @@ ssh-setup)
   home=$(getent passwd "$name" | cut -d: -f6)
   [ -d "$home" ] || fail "没有用户 $name"
   if ! [ -x /usr/sbin/sshd ]; then
-    # 先写好配置，再装包：只在本机监听，只认公钥，只让这个用户登录
     mkdir -p /etc/ssh/sshd_config.d
     if [ -z "$(ls /etc/ssh/sshd_config.d/*.conf 2>/dev/null)" ]; then
       printf '%s\n' '# 由 Zeta 写入：只在本机监听。远程访问经 Tailscale 之类转到这个端口。' \

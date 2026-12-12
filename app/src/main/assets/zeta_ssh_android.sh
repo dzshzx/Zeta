@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# shellcheck disable=SC2015,SC2016
+# shellcheck disable=SC2016
 # Zeta 的 SSH 服务在 Android 一侧的部分（root，管理器自带的 BusyBox ash）。
 # 装包和配置在 Debian 里面做，见 zeta_setup_debian.sh 的 ssh-setup / ssh-status / ssh-addkey。
 #
@@ -36,9 +36,15 @@ listener() {
   return 1
 }
 
+publish_script() {
+  "$BB" chmod 0755 "$1.new" || fail "写不了 $1"
+  "$BB" mv "$1.new" "$1" || fail "写不了 $1"
+}
+
 write_enter() {
   "$BB" mkdir -p "$BASE" || fail "建不了目录 $BASE"
-  printf '%s\n' "$1" > "$ENTER.new" && "$BB" chmod 0755 "$ENTER.new" && "$BB" mv "$ENTER.new" "$ENTER" || fail "写不了 $ENTER"
+  printf '%s\n' "$1" > "$ENTER.new" || fail "写不了 $ENTER"
+  publish_script "$ENTER"
 }
 
 case "$cmd" in
@@ -92,7 +98,8 @@ autostart)
       echo '  echo "$(date) starting sshd" >> "$LOG"'
       echo "  ZETA_ROOTFS=\"\$R\" sh $ENTER /bin/sh -c '$RUN_SSHD' >> \"\$LOG\" 2>&1"
       echo ') &'
-    } > "$BOOT.new" && "$BB" chmod 0755 "$BOOT.new" && "$BB" mv "$BOOT.new" "$BOOT" || fail "写不了 $BOOT"
+    } > "$BOOT.new" || fail "写不了 $BOOT"
+    publish_script "$BOOT"
   else
     "$BB" rm -f "$BOOT"
   fi

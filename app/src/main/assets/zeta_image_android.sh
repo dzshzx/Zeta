@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# shellcheck shell=ash disable=SC2016,SC2046,SC2086,SC2116,SC2329
+# shellcheck shell=ash disable=SC2016,SC2329
 # Zeta 自带的 Debian 存在磁盘镜像里时，Android 一侧的部分（root，管理器自带的 BusyBox ash）。
 #
 # 为什么用镜像：Android 每次开机在 post-fs-data 阶段对 /data 做一遍 restorecon，而装了 KernelSU 模块的设备上总有改不了标签的文件，
@@ -53,7 +53,6 @@ ON_FAIL=
 say() { echo "@zeta $*"; }
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
-# 做维护时出错：先记进状态，再按 ON_FAIL 收拾（恢复挂载、拉起服务），最后报错退出
 fail() {
   log "失败：$*"
   if [ -n "$OP" ]; then
@@ -66,7 +65,6 @@ fail() {
   exit 1
 }
 
-# 在全局挂载命名空间里执行
 g() { "$BB" nsenter -t 1 -m -- "$@"; }
 
 mounted() { "$BB" grep -q " $1 " /proc/1/mounts; }
@@ -100,7 +98,6 @@ lock_now() {
 
 running_op() { [ -f "$STATE" ] && "$BB" grep -qx 'phase=running' "$STATE"; }
 
-# 等锁：正在做维护时马上失败，否则（比如开机脚本和 Zeta 同时来挂）最多等 30 秒
 lock_wait() {
   n=0
   until lock_now; do
@@ -120,7 +117,6 @@ do_mount() {
   mounted "$R" && return 0
   [ -f "$IMG" ] || fail "没有磁盘镜像 $IMG"
   # 全局没挂、loop 设备却还接着：别的命名空间里还挂着它（见 unmount_image）。这时再检查、再挂一份，两份挂载各写各的会写坏文件系统。
-  # 这是防写坏的兜底，入口守锁以后也留着
   attached && fail "磁盘镜像还被别处挂着，重启手机后再试"
   check_log_size
   log "检查 $IMG"
@@ -189,21 +185,14 @@ wait_no_debian() {
 stop_debian() {
   pids=$(debian_pids)
   [ -z "$pids" ] && return 0
-  log "停止 Debian 里的程序：$(echo $pids)"
-  # shellcheck disable=SC2086
-  kill $pids 2>/dev/null
+  log "停止 Debian 里的程序：$(printf '%s' "$pids" | "$BB" tr '\n' ' ')"
+  printf '%s\n' "$pids" | while read -r pid; do kill "$pid" 2>/dev/null; done
   wait_no_debian 40 && return 0
-  # shellcheck disable=SC2086
-  kill -9 $(debian_pids) 2>/dev/null
+  debian_pids | while read -r pid; do kill -9 "$pid" 2>/dev/null; done
   wait_no_debian 20 || fail "Debian 里有程序停不下来"
 }
 
 # 卸下镜像，并等 loop 设备放开：放开了才说明没有别的挂载命名空间还挂着它，这时才能动镜像文件。
-# 进 Debian 的入口（Zeta 重连核心、debian.sh）看到镜像挂着就不拿锁、直接复制一份挂载进自己的命名空间，所以 stop_debian
-# 之后、卸下之前还可能有程序挤进来：它们的命名空间里镜像还挂着，loop 设备就放不开。等的时候接着停 Debian 里的程序；
-# 卸下以后再来的入口看到没挂上，会去拿锁挂载，碰到正在维护就不进了。
-# 每圈都停程序是因为入口不守锁：各入口改成挂载期间持有共享锁以后（见 TODO.md「进 Debian 的入口绕过磁盘镜像的锁」），循环里的 stop_debian 可以删掉。
-# 计数用自己的变量 un：stop_debian 里的 wait_no_debian 也用 n（ash 没有局部变量），共用的话每圈都被清零、永远到不了上限
 unmount_image() {
   if mounted "$R"; then
     g "$BB" umount "$R" 9>&- || fail "卸不下磁盘镜像：Android 一侧还有程序在用 $R 里的文件"
@@ -220,7 +209,6 @@ unmount_image() {
   done
 }
 
-# 镜像文件还接在某个 loop 设备上（哪个挂载命名空间里还挂着它）
 attached() { "$BB" losetup -a 2>/dev/null | "$BB" grep -qF "$IMG"; }
 
 # 把挂载表里还挂着 $R 的进程（所在的挂载命名空间还挂着镜像）记进日志，查是谁拖着镜像不放。
@@ -242,7 +230,6 @@ restart_services() {
   done
 }
 
-# 维护失败时：镜像能挂就挂回去，服务照样拉起
 recover() {
   (do_mount) > /dev/null 2>&1
   restart_services
@@ -268,7 +255,6 @@ offline_check() {
   [ $rc -lt 4 ] || fail "文件系统里有修不了的错误（e2fsck 退出码 $rc），$1"
 }
 
-# back_online：维护做完，挂回镜像、拉起服务
 back_online() {
   do_mount
   ON_FAIL=
@@ -305,7 +291,6 @@ op_resize() {
   state ok "$1"
 }
 
-# 转换中途失败：新镜像丢掉，原目录没动过
 convert_cleanup() {
   mounted "$NEW" && g "$BB" umount "$NEW" 9>&-
   "$BB" rmdir "$NEW" 2>/dev/null
@@ -313,7 +298,6 @@ convert_cleanup() {
   restart_services
 }
 
-# 原目录已经改名以后失败：改回去
 convert_rollback() {
   mounted "$R" && g "$BB" umount "$R" 9>&-
   "$BB" rmdir "$R" 2>/dev/null && "$BB" mv "$OLD" "$R" && "$BB" mv "$IMG" "$PART" && "$BB" rm -f "$PART"
@@ -409,7 +393,6 @@ status)
   "$BB" df -kP "$BASE" 2>/dev/null | "$BB" awk 'NR == 2 {print "free=" $4 * 1024}'
   if [ -f "$STATE" ]; then
     "$BB" cat "$STATE"
-    # 状态说在做、却没人拿着锁：做的途中被打断了（比如重启）
     running_op && (lock_now) 2> /dev/null && echo "interrupted=1"
   fi
   ;;
