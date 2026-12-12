@@ -65,6 +65,9 @@ type Line struct {
 	Data []byte
 }
 
+// ExitDisconnected 是连接意外断开（没收到退出帧）时的 Exit.Code：进程可能还活着。
+const ExitDisconnected = -1
+
 // Exit 表示连接的最终结局。
 type Exit struct {
 	Code   int
@@ -660,7 +663,7 @@ func (s *Link) readLoop() {
 	if exitEv != nil {
 		s.deliver(*exitEv)
 	} else {
-		s.deliver(Exit{Code: -1})
+		s.deliver(Exit{Code: ExitDisconnected})
 	}
 }
 

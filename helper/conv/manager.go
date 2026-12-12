@@ -616,7 +616,7 @@ func (m *Manager) ForgetSessionEffort(sessions ...string) {
 	_ = m.deps.Store.Efforts.Delete(sessions...)
 }
 
-// sweep 收掉没人拿着、闲着满 releaseAfter 的对话：断开背后的进程，从核心里去掉。
+// sweep 收掉没人拿着、闲着满 releaseAfter 的对话：断开背后的进程，从核心里去掉；留着的核对 Ultracode 还开没开着。
 func (m *Manager) sweep() {
 	m.mu.Lock()
 	all := make([]*Conversation, 0, len(m.all))
@@ -628,6 +628,7 @@ func (m *Manager) sweep() {
 	for _, c := range all {
 		v, err := c.Call(func() (any, error) { return c.releasable(now), nil })
 		if err != nil || v != true {
+			m.recheckUltracode(c)
 			continue
 		}
 		m.mu.Lock()

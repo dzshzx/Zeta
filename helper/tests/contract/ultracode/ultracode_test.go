@@ -19,6 +19,8 @@ type fixture struct {
 	t      *testing.T
 	home   string
 	server *httptest.Server
+	// settings 是起进程时写进隔离 HOME 的设置文件
+	settings string
 
 	mu       sync.Mutex
 	requests []string // 收到的各次 /v1/messages 请求体
@@ -27,7 +29,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	harness.RequireClaude(t)
-	f := &fixture{t: t, home: harness.NewHome(t)}
+	f := &fixture{t: t, home: harness.NewHome(t), settings: "{}"}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !harness.IsMessagesRequest(r) {
 			w.WriteHeader(http.StatusNotFound)
@@ -51,7 +53,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) start(env map[string]string, args ...string) *harness.Claude {
 	f.t.Helper()
-	c := harness.StartClaude(f.t, harness.ClaudeOptions{Home: f.home, BaseURL: f.server.URL, Settings: "{}", Env: env, Args: args})
+	c := harness.StartClaude(f.t, harness.ClaudeOptions{Home: f.home, BaseURL: f.server.URL, Settings: f.settings, Env: env, Args: args})
 	if r := c.Control(map[string]any{"subtype": "initialize"}); harness.Str(r, "subtype") != "success" {
 		f.t.Fatalf("initialize 失败：%v", r)
 	}
@@ -157,7 +159,8 @@ func TestSlashEffortUltracodeIsLocalCommand(t *testing.T) {
 	}
 }
 
-// Ultracode 随会话进程结束：开着结束进程，--resume 接上同一会话是关着的。Zeta 照这个语义显示。
+// Ultracode 随会话进程结束：开着结束进程，--resume 接上同一会话是关着的。
+// 这是 Claude Code 的设计（设置项说明：interactive toggles never persist it），Zeta 照这个语义显示，不替用户补开。
 func TestUltracodeEndsWithProcess(t *testing.T) {
 	f := newFixture(t)
 	const session = "5f0c3c1e-9a44-4a55-8c1b-0d3f5a7e9b21"
@@ -170,5 +173,19 @@ func TestUltracodeEndsWithProcess(t *testing.T) {
 	c = f.start(nil, "--resume", session)
 	if on, available, _ := applied(t, c); on || !available {
 		t.Fatalf("接上会话后应关着且可用：on=%v available=%v", on, available)
+	}
+}
+
+// 用户的设置文件里可以默认开着（所以 Zeta 在用户选了关时也下发）；apply_flag_settings 关得掉。
+func TestUltracodeDefaultOnFromSettingsFile(t *testing.T) {
+	f := newFixture(t)
+	f.settings = `{"ultracode":true}`
+	c := f.start(nil)
+	if on, available, _ := applied(t, c); !on || !available {
+		t.Fatalf("设置文件里开着时起来应开着：on=%v available=%v", on, available)
+	}
+	applyUltracode(t, c, false)
+	if on, _, _ := applied(t, c); on {
+		t.Fatal("apply_flag_settings 应关得掉设置文件里默认的开")
 	}
 }

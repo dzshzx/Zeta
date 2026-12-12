@@ -91,7 +91,7 @@ type forkPlan struct {
 	shownModel    string
 	effort        string
 	appliedEffort string
-	ultracode     bool
+	ultracode     ultracode
 	mode          string
 	agent         string
 	extraDirs     []string
@@ -133,7 +133,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 		cwd: c.cwd, title: c.title, harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
-		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, ultracode: c.ultracode.on, mode: c.modes.user,
+		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, ultracode: c.ultracode.forFork(), mode: c.modes.user,
 		agent: c.agent, extraDirs: slices.Clone(c.extraDirs), sandbox: c.sandbox, allowUser: c.allow.user,
 		options: c.options[client],
 	}, nil
@@ -153,7 +153,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.todoSeed = plan.todoSeed
 	c.hookSeen = plan.hookSeen
 	c.reportedModel, c.effort, c.modes.user = plan.shownModel, plan.effort, plan.mode
-	c.ultracode.on, c.ultracode.picked = plan.ultracode, plan.ultracode
+	c.ultracode = plan.ultracode
 	if plan.effort == "" && plan.appliedEffort != "" {
 		c.usage.SeedAppliedEffort(plan.appliedEffort)
 	}
