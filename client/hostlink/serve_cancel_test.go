@@ -108,3 +108,12 @@ func fakeHelloThenEOF(t *testing.T) *sshlink.Process {
 	errR := strings.NewReader("")
 	return sshlink.NewProcess(nopWriteCloser{io.Discard}, outR, errR, func() int { return 0 }, func() {})
 }
+
+func TestServeReportsCoreStartupErrorBeforeReady(t *testing.T) {
+	p := fakeHelloThenEOF(t)
+	p.Stdout = strings.NewReader("{\"type\":\"zeta_hello\",\"protocol\":0,\"error\":\"无法启动核心：路径过长\"}\n")
+	connected := false
+	if got := new(Serve).read(p, make(chan struct{}), &connected); connected || got != "无法启动核心：路径过长" {
+		t.Fatalf("connected=%v problem=%s", connected, got)
+	}
+}

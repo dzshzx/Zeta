@@ -48,13 +48,19 @@ func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
 	c.ok("core.client", `"protocol":2`)
 	return c
 }
+
 func startBareServe(t *testing.T, e *env, idle time.Duration) *serveClient {
+	t.Helper()
+	return startServeWith(t, func(in io.ReadCloser, out io.WriteCloser) error { return cmdServe(e, idle, in, out) })
+}
+
+func startServeWith(t *testing.T, serve func(io.ReadCloser, io.WriteCloser) error) *serveClient {
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	c := &serveClient{t: t, in: inW, got: make(chan obj, 100), done: make(chan error, 1)}
 	go func() {
-		err := cmdServe(e, idle, inR, outW)
+		err := serve(inR, outW)
 		_ = outW.Close()
 		c.done <- err
 	}()
@@ -233,8 +239,13 @@ func TestServeRepliesAndExitsWhenInputEnds(t *testing.T) {
 func TestServeExitsWhenTheClientGoesSilent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const idle = time.Minute
-		t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
-		c := startBareServe(t, testEnv(t), idle)
+		client, server := net.Pipe()
+		defer server.Close()
+		c := startServeWith(t, func(in io.ReadCloser, out io.WriteCloser) error {
+			s := &serveSession{o: newServeOut(out), core: &coreLink{conn: client, gone: make(chan struct{})}}
+			go s.core.relay(s.o)
+			return s.run(idle, in, out)
+		})
 		time.Sleep(idle - time.Second)
 		c.ok("ping", "")
 		time.Sleep(idle - time.Second)
@@ -488,18 +499,18 @@ func TestServeForwardsConversationsToOneCore(t *testing.T) {
 	b.exited()
 }
 
-// 核心起不来（这里是套接字路径太长）：这个请求答出错，serve 照常在。
+// 核心起不来时，第一行就要告诉客户端真正的原因。
 func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
-	e, _ := coreEnv(t, "zeta")
+	e, _ := coreEnv(t, "zeta-dev")
 	t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
-	c := startBareServe(t, e, testIdle)
-	c.send(`{"id":1,"method":"conv.open"}`)
-	if r := c.next("zeta_reply"); r["ok"] != false || !strings.HasPrefix(asString(r["error"]), "core unavailable: ") {
-		t.Fatalf("%v", r)
+	var buf strings.Builder
+	err := cmdServe(e, testIdle, io.NopCloser(strings.NewReader("")), writeCloser{&buf})
+	var hello struct {
+		Protocol int
+		Error    string
 	}
-	c.send(`{"id":2,"method":"ping"}`)
-	if r := c.next("zeta_reply"); r["ok"] != true {
-		t.Fatalf("ping %v", r)
+	if err != nil || json.Unmarshal([]byte(buf.String()), &hello) != nil || hello.Protocol == serveProtocol || !strings.Contains(hello.Error, "107-byte") {
+		t.Fatal(err, buf.String())
 	}
 }
 

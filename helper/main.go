@@ -280,9 +280,13 @@ func checkInstallDir(e *harness.Env) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(e.Home, ".cache", e.Name, "bin")
-	if !filepath.IsAbs(e.Home) || !filepath.IsLocal(e.Name) || filepath.Base(e.Name) != e.Name || e.Name == "." || filepath.Dir(exe) != dir {
-		return fmt.Errorf("拒绝启动，请从 %s 运行 zeta-helper", dir)
+	if !filepath.IsAbs(e.Home) || !filepath.IsLocal(e.Name) || filepath.Base(e.Name) != e.Name || e.Name == "." {
+		return errors.New("拒绝启动，请检查 HOME 和 ZETA_NAME")
+	}
+	// 允许家目录和缓存目录使用别名，版本目录和 bin 不能指向另一版。
+	cache, err := filepath.EvalSymlinks(filepath.Join(e.Home, ".cache"))
+	if err != nil || filepath.Dir(exe) != filepath.Join(cache, e.Name, "bin") {
+		return fmt.Errorf("拒绝启动，请从 %s 运行 zeta-helper", filepath.Join(e.Home, ".cache", e.Name, "bin"))
 	}
 	return nil
 }
