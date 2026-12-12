@@ -125,6 +125,7 @@ func (r *runResult) shapes(list []map[string]any) []string {
 
 func (r *runResult) turnShapes() []string {
 	raw := r.shapes(r.events[r.firstTurn():])
+	orderToolError(raw)
 	var out []string
 	for _, s := range raw {
 		if len(out) == 0 || out[len(out)-1] != s {
@@ -132,6 +133,32 @@ func (r *runResult) turnShapes() []string {
 		}
 	}
 	return out
+}
+
+// Claude Code 2.1.346 实测，快速失败的工具可以在消息末尾两帧之前或之后返回。
+// 只统一紧邻已结束工具块的这两种顺序，保留结果种类、数量和消息边界。
+func orderToolError(shapes []string) {
+	for i := 4; i < len(shapes); i++ {
+		if shapes[i-4] == "assistant:tool_use" && shapes[i-3] == "stream_event:content_block_stop" &&
+			shapes[i-2] == "user:tool_result!" && shapes[i-1] == "stream_event:message_delta" && shapes[i] == "stream_event:message_stop" {
+			shapes[i-2], shapes[i-1], shapes[i] = shapes[i-1], shapes[i], shapes[i-2]
+		}
+	}
+}
+
+func TestOrderToolError(t *testing.T) {
+	prefix := []string{"assistant:tool_use", "stream_event:content_block_stop"}
+	early := append(slices.Clone(prefix), "user:tool_result!", "stream_event:message_delta", "stream_event:message_stop")
+	late := append(slices.Clone(prefix), "stream_event:message_delta", "stream_event:message_stop", "user:tool_result!")
+	orderToolError(early)
+	if !slices.Equal(early, late) {
+		t.Fatal("工具快速失败不应改变契约判定")
+	}
+	invalid := []string{"assistant:tool_use", "user:tool_result!", "stream_event:content_block_stop", "stream_event:message_delta", "stream_event:message_stop"}
+	orderToolError(invalid)
+	if slices.Equal(invalid, late) {
+		t.Fatal("不能接受工具块结束前的结果")
+	}
 }
 
 func (r *runResult) startShapes() []string {
