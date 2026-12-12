@@ -232,13 +232,13 @@ func TestDebianRunEnvSharedFoldersAndStreamingServe(t *testing.T) {
 func TestDebianKillSubtreeKillsAllDescendantsAndTrappedSIGTERM(t *testing.T) {
 	f := newFakeDebian(t)
 	pidFile := filepath.Join(f.dir, "tree.pids")
-	// 派生 3 层进程树：父 shell -> 子 shell -> 忽略 SIGTERM 的孙进程，全写进 pidFile
+	// 派生 3 层进程树，全部写进 pidFile。用 exec 让忽略 SIGTERM 的末端进程沿用已登记的 PID。
 	cmd := `
 (
   (
     trap '' TERM
     echo $BASHPID >> ` + Quote(pidFile) + `
-    while true; do sleep 30; done
+    exec sleep 30
   ) &
   echo $BASHPID >> ` + Quote(pidFile) + `
   wait
@@ -283,7 +283,7 @@ func TestDebianRunTimeoutKillsSubtreeAndLeavesNoOrphans(t *testing.T) {
 (
   trap '' TERM
   echo $BASHPID >> ` + Quote(pidFile) + `
-  while true; do sleep 30; done
+  exec sleep 30
 ) &
 echo $$ >> ` + Quote(pidFile) + `
 wait
