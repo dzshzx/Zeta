@@ -55,7 +55,7 @@ func CodexModeToPolicy(mode string) (approvalPolicy, sandboxMode string, ok bool
 }
 
 // CodexPolicyToMode 把 ~/.codex/config.toml 中的 (approval_policy, sandbox_mode) 归约为对应的 Codex 快捷档；
-// 两者均为空时返回空串（未显式设置）。
+// 两者均为空时返回空串（未显式设置）。只有 approval_policy 是 never 才归到不询问的档，没有完全对应的组合宁可多问。
 func CodexPolicyToMode(approvalPolicy, sandboxMode string) string {
 	approval := strings.TrimSpace(approvalPolicy)
 	sandbox := strings.TrimSpace(sandboxMode)
@@ -69,8 +69,6 @@ func CodexPolicyToMode(approvalPolicy, sandboxMode string) string {
 		return CodexModeFullAccess
 	case approval == CodexApprovalNever:
 		return CodexModeFullAuto
-	case sandbox == CodexSandboxDangerFullAccess:
-		return CodexModeFullAccess
 	default:
 		return CodexModeOnRequest
 	}

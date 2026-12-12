@@ -41,11 +41,16 @@ func threadApprovalPolicy(mode string) string {
 // codexReviewerUser 是 approvalsReviewer 里「审批请求交给用户本人」的取值。
 const codexReviewerUser = "user"
 
-// loadApprovalsReviewer 经 config/read 读 Codex 在 cwd 下生效的 approvals_reviewer（含项目层），留给之后的
-// thread/start、thread/resume、thread/fork 与 turn/start 显式带上。读不到或没设时留空，按用户本人审批发：
-// Codex 0.175 起没设这个键时，符合条件的 OpenAI 会话默认交给自动审核（auto_review），而 Zeta 的按需询问档
-// 要的是用户本人确认；用户在 config.toml 里写了就照写的来。
-func (b *bridge) loadApprovalsReviewer() {
+// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层），定下起桥接时没指定的几项：
+//   - 权限档：没带 --permission-mode 时按 approval_policy 与 sandbox_mode 归约，都没设时是按需询问。打开会话与每轮开始
+//     都显式带着权限参数，不先读配置就会拿按需询问盖掉用户设的默认。
+//   - 默认模型：model；没设时留空，由 loadModels 补上 Codex 的内置默认。
+//   - 审批人：approvals_reviewer，留给之后的 thread/start、thread/resume、thread/fork 与 turn/start 显式带上。没设时留空，
+//     按用户本人审批发：Codex 0.175 起没设这个键时，符合条件的 OpenAI 会话默认交给自动审核（auto_review），而 Zeta 的
+//     按需询问档要的是用户本人确认；用户在 config.toml 里写了就照写的来。
+//
+// 读不到时几项都按没设处理。
+func (b *bridge) loadConfig() {
 	params := map[string]any{}
 	if b.opts.Cwd != "" {
 		params["cwd"] = b.opts.Cwd
@@ -57,11 +62,23 @@ func (b *bridge) loadApprovalsReviewer() {
 	var res struct {
 		Config struct {
 			ApprovalsReviewer string `json:"approvals_reviewer"`
+			Model             string `json:"model"`
+			SandboxMode       string `json:"sandbox_mode"`
+			// ApprovalPolicy 也可能是按类别细分的对象，没有对应的快捷档，当没设
+			ApprovalPolicy any `json:"approval_policy"`
 		} `json:"config"`
 	}
-	if json.Unmarshal(raw, &res) == nil {
-		b.approvalsReviewer = strings.TrimSpace(res.Config.ApprovalsReviewer)
+	if json.Unmarshal(raw, &res) != nil {
+		return
 	}
+	approval, _ := res.Config.ApprovalPolicy.(string)
+	b.RunOnLoop(func() {
+		b.approvalsReviewer = strings.TrimSpace(res.Config.ApprovalsReviewer)
+		b.defaultModel = strings.TrimSpace(res.Config.Model)
+		if b.opts.PermissionMode == "" {
+			b.userMode = normalizePermissionMode(harnessdef.CodexPolicyToMode(approval, res.Config.SandboxMode))
+		}
+	})
 }
 
 // threadApprovalsReviewer 返回打开会话与每轮开始时带的 approvalsReviewer。
