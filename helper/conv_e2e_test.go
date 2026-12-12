@@ -31,7 +31,7 @@ func TestConversationThroughCore(t *testing.T) {
 	t.Setenv("SSH_CONNECTION", "192.0.2.7 51234 192.0.2.1 22")
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":0,"method":"core.client","device":"Xiaomi 17"}`)
+	c.send(`{"id":0,"method":"core.client","protocol":2,"device":"Xiaomi 17"}`)
 	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `,"options":{"auto_title":true}}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["ok"] == true })
 	c.send(`{"id":2,"method":"conv.send","conv":"a","text":"你好，介绍一下自己"}`)

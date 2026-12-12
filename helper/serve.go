@@ -20,7 +20,7 @@ import (
 // 协议一行一个 JSON，除 ping 外均原样转发给常驻核心进程 zeta-helper core。
 
 const (
-	serveProtocol    = 1
+	serveProtocol    = 2
 	serveIdle        = 90 * time.Second
 	coreWriteTimeout = 30 * time.Second
 	handoverWait     = 10 * time.Second
@@ -69,6 +69,7 @@ func (o *serveOut) sendLine(line []byte) error {
 	return err
 }
 
+var errCoreProtocol = errors.New("主机核心的协议版本不一致，请更新 Zeta")
 var errServeBroken = errors.New("client gone")
 
 func (o *serveOut) reply(id json.RawMessage, err error) {
@@ -91,12 +92,17 @@ type serveSession struct {
 func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.WriteCloser) error {
 	s := &serveSession{e: e, o: newServeOut(out)}
 	info := buildInfo()
+	link, err := dialCore(e, s.o)
+	if errors.Is(err, errCoreProtocol) {
+		return s.o.send(fsutil.Obj{"type": "zeta_hello", "protocol": 0, "error": err.Error()})
+	}
+	s.core = link
+	defer s.close(out)
 	hostname, _ := os.Hostname()
 	hello := fsutil.Obj{"type": "zeta_hello", "protocol": serveProtocol, "build": info.Build, "version": info.Version, "hostname": hostname}
 	if err := s.o.send(hello); err != nil {
 		return nil
 	}
-	defer s.close(out)
 	lines := make(chan []byte)
 	stop := make(chan struct{})
 	go readRequests(in, lines, stop)
@@ -223,6 +229,10 @@ func dialCore(e *harness.Env, o *serveOut) (*coreLink, error) {
 			return nil, err
 		}
 		if theirs.Build >= mine {
+			if theirs.Protocol != serveProtocol {
+				_ = conn.Close()
+				return nil, errCoreProtocol
+			}
 			l := &coreLink{conn: conn, gone: make(chan struct{})}
 			go l.relay(o)
 			return l, nil

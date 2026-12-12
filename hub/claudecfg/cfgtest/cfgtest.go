@@ -163,6 +163,10 @@ func Start(t testing.TB) *Serve {
 		defer close(readDone)
 		s.read(lines)
 	}()
+	if _, err := s.Call(t.Context(), "core.client", map[string]any{"protocol": 2}); err != nil {
+		t.Fatal(err)
+	}
+	s.calls = nil
 	return s
 }
 

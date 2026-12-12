@@ -20,7 +20,7 @@ const programPrefix = "zeta-helper-"
 // buildInfo 是这个程序的构建序号和版本（装好的文件名里的内容哈希；不是装好的程序时是整个文件名）。
 func buildInfo() core.Info {
 	n, _ := strconv.ParseInt(build, 10, 64)
-	info := core.Info{Build: n}
+	info := core.Info{Build: n, Protocol: serveProtocol}
 	if exe, err := os.Executable(); err == nil {
 		info.Version = strings.TrimPrefix(filepath.Base(exe), programPrefix)
 	}

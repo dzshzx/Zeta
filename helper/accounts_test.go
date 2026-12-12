@@ -422,6 +422,9 @@ func TestAccountsPanicBecomesErrorReply(t *testing.T) {
 		t.Fatalf("没等到应答：%v", lines.Err())
 		return nil
 	}
+	if r := reply(`{"id":0,"method":"core.client","protocol":2}`); r["ok"] != true {
+		t.Fatal(r)
+	}
 	if r := reply(`{"id":1,"method":"accounts.list"}`); r["ok"] != false || !strings.Contains(fmt.Sprint(r["error"]), "故意的") {
 		t.Fatalf("panic 的请求：%v", r)
 	}

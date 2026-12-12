@@ -27,7 +27,7 @@ func TestBoardWorkflowProgress(t *testing.T) {
 	eq(t, "有变化", b.see(progress, 3), true)
 	eq(t, "一样的进度不算变化", b.see(progress, 4), false)
 	want := &sessionproto.Workflow{Name: "check", Phases: []sessionproto.WorkflowPhase{
-		{Title: "Read", Total: 5, Queued: 1, QueuedLabels: []string{"e"}, Running: 2, Done: 1, Failed: 1}, {Title: "Check"}, {Total: 1, Running: 1},
+		{Title: "Read", Total: 5, Queued: []string{"e"}, Running: 2, Done: 1, Failed: 1}, {Title: "Check"}, {Total: 1, Running: 1},
 	}}
 	if got := single(t, b).Workflow; !reflect.DeepEqual(got, want) {
 		t.Fatalf("进度 %+v，要 %+v", got, want)
