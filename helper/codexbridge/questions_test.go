@@ -18,6 +18,23 @@ func TestAsyncQuestionReplyIsOnlyText(t *testing.T) {
 	}
 }
 
+func TestStaleAndRejectedAnswersNeverStartATurn(t *testing.T) {
+	h := newTestHarness(t, RunOptions{})
+	raw, _ := json.Marshal(codexitem.AsyncAnswer{UUID: "late", Replies: []codexitem.QuestionReply{{ID: "q", Answer: "甲"}}})
+	h.b.RunOnLoop(func() {
+		h.b.handlePromptResponse("gone", raw)
+		st := &queuedSteer{q: queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: "rejected"}, asyncAnswer: true}}
+		turn := &turnState{pendingSteers: []*queuedSteer{st}}
+		h.b.fallbackSteersFromLocked(turn, st)
+		if h.b.queue.Len() != 0 {
+			t.Error("拒绝的回答不应排到下一轮")
+		}
+	})
+	for _, id := range []string{"late", "rejected"} {
+		h.waitEvent(func(m map[string]any) bool { return m["command_uuid"] == id && m["state"] == "cancelled" })
+	}
+}
+
 func TestAsyncQuestionsSyncAndReplay(t *testing.T) {
 	h := newTestHarness(t, RunOptions{})
 	type obj = map[string]any
@@ -31,8 +48,15 @@ func TestAsyncQuestionsSyncAndReplay(t *testing.T) {
 		}
 	})
 	h.sendInbound(obj{"type": "user", "uuid": "u", "message": obj{"content": []obj{{"type": "text", "text": "开始"}}}})
-	wait := func(exclude string) *prompt.Prompt {
-		m := h.waitEvent(func(m obj) bool { return m["type"] == "control_request" && m["request_id"] != exclude })
+	wait := func(count int) *prompt.Prompt {
+		m := h.waitEvent(func(m obj) bool {
+			if m["type"] != "control_request" {
+				return false
+			}
+			line, _ := json.Marshal(m)
+			p := prompt.Parse(line)
+			return p != nil && len(p.Questions) == count
+		})
 		line, _ := json.Marshal(m)
 		p := prompt.Parse(line)
 		if p == nil || !p.NoClarify || !p.AsyncQuestion || !p.AsksInput {
@@ -40,7 +64,7 @@ func TestAsyncQuestionsSyncAndReplay(t *testing.T) {
 		}
 		return p
 	}
-	p := wait("")
+	p := wait(2)
 	if len(p.Questions) != 2 || len(p.Questions[0].Options) != 2 || p.Questions[0].AnswerKey != `["request_user_input_async","call",0]` {
 		t.Fatal(p)
 	}
@@ -48,10 +72,26 @@ func TestAsyncQuestionsSyncAndReplay(t *testing.T) {
 	for _, method := range []string{"item/started", "item/completed"} {
 		h.srv.notify(method, obj{"threadId": "thr-1", "turnId": "t", "item": obj{"type": "userMessage", "id": "reply", "content": []obj{{"type": "text", "text": reply}}}})
 	}
-	rest := wait(p.RequestID)
-	if len(rest.Questions) != 1 || rest.Questions[0].AnswerKey != `["request_user_input_async","call",1]` {
+	rest := wait(1)
+	if rest.RequestID != p.RequestID || len(rest.Questions) != 1 || rest.Questions[0].AnswerKey != `["request_user_input_async","call",1]` {
 		t.Fatal(rest)
 	}
+	answer := codexitem.AsyncAnswer{UUID: "local", Replies: []codexitem.QuestionReply{{ID: rest.Questions[0].AnswerKey, Question: "选哪个？", Answer: "乙"}}}
+	h.srv.on("turn/steer", func(id, params json.RawMessage) {
+		var got struct {
+			ExpectedTurnID string `json:"expectedTurnId"`
+			Input          []struct {
+				Text string `json:"text"`
+			} `json:"input"`
+		}
+		if json.Unmarshal(params, &got) != nil || got.ExpectedTurnID != "t" || len(got.Input) != 1 || got.Input[0].Text != codexitem.EncodeReplies(answer.Replies) {
+			t.Error("插话轮次或回答错误")
+		}
+		h.srv.reply(id, obj{})
+		h.srv.notify("item/started", obj{"threadId": "thr-1", "turnId": "t", "item": obj{"type": "userMessage", "id": "localItem"}})
+	})
+	h.sendInbound(obj{"type": "control_response", "response": obj{"subtype": "success", "request_id": rest.RequestID, "response": answer}})
+	h.waitEvent(func(m obj) bool { return m["command_uuid"] == "local" && m["state"] == "started" })
 	h.srv.notify("turn/completed", obj{"threadId": "thr-1", "turn": obj{"id": "t", "status": "completed"}})
 	h.waitEvent(func(m obj) bool { return m["type"] == "result" })
 	var asks, cancels, remote int
@@ -70,7 +110,7 @@ func TestAsyncQuestionsSyncAndReplay(t *testing.T) {
 	if remote != 1 {
 		t.Fatalf("远端回答应只显示一次，得到 %d 次", remote)
 	}
-	if asks != 2 || cancels != 2 {
+	if asks != 2 || cancels != 1 {
 		t.Fatalf("提问 %d 次，撤回 %d 次", asks, cancels)
 	}
 }

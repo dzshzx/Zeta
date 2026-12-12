@@ -140,6 +140,12 @@ func (t *Tracker) applyFrame(f LifecycleFrame, raw []byte) bool {
 		}
 	case LifecycleControlRequest:
 		if f.IsPromptRequest() {
+			for i, w := range t.waiting {
+				if w.requestID == f.RequestID {
+					t.waiting[i].raw = cloneRaw(raw)
+					return sessionChanged
+				}
+			}
 			t.waiting = append(t.waiting, waitingItem{
 				requestID: f.RequestID,
 				subtype:   f.RequestSub,

@@ -6,6 +6,22 @@ import (
 	"testing"
 )
 
+func TestTrackerReplacesPendingQuestions(t *testing.T) {
+	tr := NewTracker("s")
+	frame := func(id, question string) []byte {
+		return []byte(`{"type":"control_request","request_id":"` + id + `","request":{"subtype":"can_use_tool","async_question":true,"input":{"questions":[{"question":"` + question + `"}]}}}`)
+	}
+	tr.Observe(frame("q1", "原题"))
+	second := frame("q2", "第二组")
+	tr.Observe(second)
+	first := frame("q1", "剩余题")
+	tr.Observe(first)
+	got := tr.Snapshot("k", Meta{}, 0).Pending
+	if len(got) != 2 || string(got[0]) != string(first) || string(got[1]) != string(second) {
+		t.Fatal("重连快照没有原位更新问题")
+	}
+}
+
 func TestTrackerTracksCodexTaskToolsViaHarnessdef(t *testing.T) {
 	tr := NewTracker("")
 	lines := []string{

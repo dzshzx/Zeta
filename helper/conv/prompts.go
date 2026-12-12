@@ -17,8 +17,15 @@ import (
 
 // enqueuePrompt：同一个号已经在等（接回进程时重放过来的）就不再排一次。
 func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
-	if slices.ContainsFunc(c.prompts, func(q *prompt.Prompt) bool { return q.RequestID == p.RequestID }) {
-		return
+	for i, q := range c.prompts {
+		if q.RequestID == p.RequestID {
+			// Codex 在另一端答了部分题时用原请求号推送剩余问题。
+			if p.AsyncQuestion && q.AsyncQuestion && len(p.Questions) < len(q.Questions) {
+				c.prompts[i] = p
+				c.changedUrgent()
+			}
+			return
+		}
 	}
 	if p.AgentID != "" && p.AgentLabel == "" {
 		p.AgentLabel, p.AgentLabelCode = c.subagentLabel(p.AgentID)
@@ -178,17 +185,16 @@ func (c *Conversation) answerAsync(p *prompt.Prompt, r prompt.Reply) error {
 	if len(answers) == 0 {
 		return errNoPrompt
 	}
-	c.respond(p.RequestID, struct{}{})
 	m := c.stageOutgoing(&outgoing{
 		uuid: newUUID(), text: codexitem.DisplayReplies(answers),
-		wireText: codexitem.EncodeReplies(answers), waitMode: sessionproto.BusySendAfterStep,
+		asyncAnswer: true, phase: handed, waitMode: sessionproto.BusySendAfterStep,
 	})
 	// 保持已投递的消息在前，等本轮结束才发的消息仍由下一轮接走。
 	if i := slices.IndexFunc(c.queued, func(q *outgoing) bool { return q.phase == held }); i >= 0 && i < len(c.queued)-1 {
 		copy(c.queued[i+1:], c.queued[i:len(c.queued)-1])
 		c.queued[i] = m
 	}
-	c.transmit(c.proc, m)
+	c.respond(p.RequestID, codexitem.AsyncAnswer{UUID: m.uuid, Replies: answers})
 	return nil
 }
 

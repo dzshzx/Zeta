@@ -663,7 +663,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		}
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
-		if m.phase == recalling {
+		if m.phase == recalling || m.asyncAnswer {
 			c.recalled = merge(c.recalled, m)
 		}
 		c.clearSteeringIfDone(m.uuid)

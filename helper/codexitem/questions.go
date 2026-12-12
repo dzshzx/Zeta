@@ -30,6 +30,12 @@ func asyncQuestions(id string, f fields) []AsyncQuestion {
 	return questions
 }
 
+// AsyncAnswer 通过原提问的控制应答提交，UUID 用于回报插话开始或撤回。
+type AsyncAnswer struct {
+	UUID    string          `json:"answer_uuid"`
+	Replies []QuestionReply `json:"replies"`
+}
+
 type QuestionReply struct {
 	ID       string `json:"questionItemId"`
 	Question string `json:"question"`
