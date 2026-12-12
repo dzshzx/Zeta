@@ -6,7 +6,7 @@
 
 - [x] 权限收成「自动审批」「完全放行」两档（见「权限模式」）
 - [ ] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
-- [ ] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
+- [ ] 修正 `/review`、图片失败处理与模型分页（见「命令、输入与模型列表」）
 - [ ] 补齐历史用户图片恢复（见「历史用户图片恢复」）
 
 ## 权限模式
@@ -30,17 +30,16 @@
 
 ## 命令、输入与模型列表
 
+手动压缩和普通请求共用轮次生命周期。用量只取本轮通知，收到 `turn/completed` 后结算。
+
 - **现状**：
   - `helper/codexbridge/bridge.go` 的 `runReviewTurn` 忽略 `/review` 后的目标参数，始终写死 `target: {type: "uncommittedChanges"}`（协议 `ReviewStartParams.target` 支持 `uncommittedChanges` / `baseBranch` / `commit` / `custom`）。
-  - `runCompactTurn` 在 `thread/compact/start` 返回 `{}` 后立即发送 `compact_boundary` 与 `result` 并释放轮次；`codex-cli 0.174.0` 实测压缩会走完整 turn 生命周期（`turn/started` → `item/started(contextCompaction)` → `item/completed(contextCompaction)` → `turn/completed`，不再发旧版 `thread/compacted`），提前释放会导致状态错乱并重复发送 `compact_boundary`。
   - `buildUserInputs` 在图片解码或写临时文件失败时静默跳过图片并继续提交文字，用户收不到失败原因。
-  - `finishActiveTurnLocked` 只要 `b.lastUsage != nil` 就写入本轮 `usage`，但 `b.lastUsage` 仅在 `/clear` 清零，后续轮次若无新用量通知会重复上报前一轮用量。
   - `loadModels` 只请求第一页 `model/list`，未读取 `nextCursor` 继续翻页。
 - **做法**：
   - `/review` 按以下规则解析参数：无参走 `uncommittedChanges`、`--base <分支>` 走 `baseBranch`、`--commit <sha>` 走 `commit`、其余文字走 `custom`（`instructions`）。
-  - `/compact` 复用流式轮次等待 `turn/completed` 收尾，`compact_boundary` 统一在收到 `contextCompaction` 时发一次（旧版 `thread/compacted` 做同轮去重）。
-  - 图片准备失败时中止本轮并向用户返回错误；每轮开始或结束时重置 `b.lastUsage`；`loadModels` 按 `nextCursor` 循环拉取全部模型页。
-- **验收**：使用模拟 Codex 服务逐项覆盖上述 5 个场景的单元测试全部通过。
+  - 图片准备失败时中止本轮并向用户返回错误。 `loadModels` 按 `nextCursor` 循环拉取全部模型页。
+- **验收**：使用模拟 Codex 服务逐项覆盖上述 3 个场景的单元测试全部通过。
 
 ## 历史用户图片恢复
 
