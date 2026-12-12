@@ -22,7 +22,9 @@ type Item struct {
 	ID   string
 
 	// userMessage、agentMessage、plan、reasoning
-	Text string
+	Text      string
+	Questions []AsyncQuestion
+	Replies   []QuestionReply
 
 	// commandExecution：Command 已去掉 zsh -lc 一类的外壳。
 	Command  string
@@ -213,8 +215,11 @@ func Parse(raw json.RawMessage) (it Item, ok bool) {
 	it.Status = camel(get[string](f, "status"))
 	switch it.Type {
 	case "userMessage":
-		it.Text = userText(f)
+		it.Text, it.Replies = userText(f)
 	case "agentMessage", "plan":
+		if it.Type == "agentMessage" && get[string](f, "delivery") == "async" {
+			it.Questions = asyncQuestions(it.ID, f)
+		}
 		it.Text = get[string](f, "text")
 		if it.Text == "" {
 			it.Text = contentText(f.raw("content"))
@@ -434,33 +439,19 @@ func (it *Item) parseWebSearch(f fields) {
 }
 
 // userText 是用户消息里的文字；图片、选中的技能等各有自己的块，不算。
-func userText(f fields) string {
+func userText(f fields) (string, []QuestionReply) {
 	var texts []string
+	var replies []QuestionReply
 	for _, b := range get[[]fields](f, "content") {
 		if t := strings.TrimSpace(get[string](b, "text")); get[string](b, "type") == "text" && t != "" {
-			texts = append(texts, questionReply(t))
+			if answers := ParseQuestionReply(t); len(answers) > 0 {
+				replies = append(replies, answers...)
+				t = DisplayReplies(answers)
+			}
+			texts = append(texts, t)
 		}
 	}
-	return strings.Join(texts, "\n")
-}
-
-// questionReply 把对异步提问的回答（<send_user_message_question_reply> 里的 JSON）写成问题加回答，别的文字原样。
-func questionReply(text string) string {
-	const tag = "send_user_message_question_reply>"
-	body, ok := strings.CutPrefix(text, "<"+tag)
-	if !ok {
-		return text
-	}
-	body, _, _ = strings.Cut(body, "</"+tag)
-	var replies []struct{ Question, Answer string }
-	if json.Unmarshal([]byte(body), &replies) != nil || len(replies) == 0 {
-		return text
-	}
-	parts := make([]string, 0, len(replies))
-	for _, r := range replies {
-		parts = append(parts, "> "+strings.ReplaceAll(strings.TrimSpace(r.Question), "\n", "\n> ")+"\n\n"+r.Answer)
-	}
-	return strings.Join(parts, "\n\n")
+	return strings.Join(texts, "\n"), replies
 }
 
 // contentText 是消息内容块里的文字。

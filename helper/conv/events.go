@@ -574,6 +574,10 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 	if fromSubagent {
 		return false
 	}
+	if e.Subtype == "async_question_reply" && c.harness == sessionproto.HarnessCodex && e.Message.Content.Text != "" {
+		c.r.AddUser(e.Message.Content.Text, nil, nil, e.UUID)
+		return true
+	}
 	if c.handleLivePeerUser(e) {
 		return true
 	}

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -400,6 +401,15 @@ private fun ConversationBody(
     // 撤回的排队消息（点了它，或按了停止）：放回输入框，接在已有草稿前面
     LaunchedEffect(conversation.recalled) {
         conversation.takeRecalled()?.let(sink::putBack)
+    }
+    LaunchedEffect(conversation.prompts) {
+        val restored = draft.questionDrafts.recover(conversation.prompts)
+        if (restored.isNotBlank())
+            input.setTextAndPlaceCursorAtEnd(
+                listOf(input.text.toString(), restored)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n\n"),
+            )
     }
     SaveDraft(drafts, draft, actions)
     val prompts = rememberPromptsUi(input)

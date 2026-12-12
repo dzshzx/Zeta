@@ -128,17 +128,23 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
 
     fun resetForConversation() {
         overlay = ChatOverlay.None
+        expandedQuestionId = null
         minimizedPromptRequestId = null
     }
 
+    private var expandedQuestionId by mutableStateOf<String?>(null)
+
     fun isPromptMinimized(prompt: UserPrompt?): Boolean =
-        prompt != null && minimizedPromptRequestId == prompt.requestId
+        if (prompt?.asyncQuestion == true) expandedQuestionId != prompt.requestId
+        else prompt != null && minimizedPromptRequestId == prompt.requestId
 
     fun minimizePrompt(prompt: UserPrompt) {
+        expandedQuestionId = null
         minimizedPromptRequestId = prompt.requestId
     }
 
-    fun expandPrompt() {
+    fun expandPrompt(prompt: UserPrompt? = null) {
+        expandedQuestionId = prompt?.requestId
         minimizedPromptRequestId = null
     }
 

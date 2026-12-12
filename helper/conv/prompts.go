@@ -5,12 +5,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// 等用户回应的请求（工具确认、计划审批、提问、MCP 表单）按到达顺序排在 c.prompts 里，客户端一次弹第一个。
+// 同步审批和异步提问各自按到达顺序排在 c.prompts 里，客户端一次展示第一个。
 // 主对话和后台子代理可能同时各有一个在等。
 
 // enqueuePrompt：同一个号已经在等（接回进程时重放过来的）就不再排一次。
@@ -21,7 +23,14 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 	if p.AgentID != "" && p.AgentLabel == "" {
 		p.AgentLabel, p.AgentLabelCode = c.subagentLabel(p.AgentID)
 	}
-	c.prompts = append(c.prompts, p)
+	// 同步请求会阻塞工具，始终排在可以稍后回答的问题之前。
+	at := len(c.prompts)
+	if !p.AsyncQuestion {
+		for at > 0 && c.prompts[at-1].AsyncQuestion {
+			at--
+		}
+	}
+	c.prompts = slices.Insert(c.prompts, at, p)
 	c.changedUrgent()
 }
 
@@ -136,6 +145,9 @@ func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 	if p == nil {
 		return errNoPrompt
 	}
+	if p.AsyncQuestion {
+		return c.answerAsync(p, reply)
+	}
 	response, err := p.Respond(reply)
 	if err != nil {
 		return err
@@ -145,6 +157,38 @@ func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 		c.interruptRequested = true
 	}
 	c.respond(requestID, response)
+	return nil
+}
+
+// 异步回答是本轮的用户消息。无论普通消息选了哪种排队方式，回答都立即送入正在执行的会话。
+func (c *Conversation) answerAsync(p *prompt.Prompt, r prompt.Reply) error {
+	if r.Kind == prompt.ReplyDeny {
+		c.respond(p.RequestID, struct{}{})
+		return nil
+	}
+	if r.Kind != prompt.ReplyAnswer || !c.busy || c.proc == nil || c.interruptRequested {
+		return errNoPrompt
+	}
+	var answers []codexitem.QuestionReply
+	for _, q := range p.Questions {
+		if answer := strings.TrimSpace(r.Answers[q.AnswerKey]); q.AnswerKey != "" && answer != "" {
+			answers = append(answers, codexitem.QuestionReply{ID: q.AnswerKey, Question: q.Question, Answer: answer})
+		}
+	}
+	if len(answers) == 0 {
+		return errNoPrompt
+	}
+	c.respond(p.RequestID, struct{}{})
+	m := c.stageOutgoing(&outgoing{
+		uuid: newUUID(), text: codexitem.DisplayReplies(answers),
+		wireText: codexitem.EncodeReplies(answers), waitMode: sessionproto.BusySendAfterStep,
+	})
+	// 保持已投递的消息在前，等本轮结束才发的消息仍由下一轮接走。
+	if i := slices.IndexFunc(c.queued, func(q *outgoing) bool { return q.phase == held }); i >= 0 && i < len(c.queued)-1 {
+		copy(c.queued[i+1:], c.queued[i:len(c.queued)-1])
+		c.queued[i] = m
+	}
+	c.transmit(c.proc, m)
 	return nil
 }
 

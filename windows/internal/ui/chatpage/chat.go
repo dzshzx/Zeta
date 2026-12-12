@@ -47,10 +47,11 @@ type chatPane struct {
 	// failed 是上次操作没成的原因（显示时用 clientlocales.ErrorText 说），下次操作成了或换了对话时清掉。
 	failed error
 	// taking：正在取撤回放回输入框的那条；took 是取过的最后一条（uuid）。
-	taking bool
-	took   string
-	form   promptForm
-	usage  bool // 用量弹出框开着
+	taking    bool
+	took      string
+	form      promptForm
+	asyncForm promptForm
+	usage     bool // 用量弹出框开着
 	// att 是输入栏里待发的图和文件；insert 是要插进输入框光标处的字（常用指令），下一帧建输入框时插进去。
 	att    comp.Attachments
 	insert string
@@ -160,7 +161,8 @@ func (a *Page) Sync() {
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
 	p.state, p.connected, p.modelsRev = u.State, u.Connected, u.Revs.Composer
-	p.list.WaitingPrompt = len(u.State.Prompts) > 0
+	p.syncAsyncForm()
+	p.list.WaitingPrompt = p.blockingPrompt()
 	p.crews.sync(p.conv, u, i18n.Locale())
 	syncInspectorOpen(p)
 	a.trackDraft(p)
@@ -343,7 +345,11 @@ func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
 			}
 			switch {
 			case p.src.Conv != nil && len(p.state.Prompts) > 0:
-				a.promptCard(c, p) // 等你回应：卡片顶替输入栏（prompts.go）
+				a.promptCard(c, p)
+				if !p.blockingPrompt() {
+					ui.Box(c).Height(6)
+					a.composer(c, p)
+				}
 			case p.state.Blocked && p.src.Conv != nil:
 				a.handoffCard(c, p) // 别处运行：输入栏换成接管的卡片（handoff.go）
 			default:

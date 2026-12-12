@@ -18,6 +18,7 @@ import (
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -60,6 +61,7 @@ type turnState struct {
 	finished           bool
 	interrupted        bool
 	seenInitialUserMsg bool
+	asyncItems         map[string]bool
 	pendingSteers      []*queuedSteer
 	steerInFlight      bool
 }
@@ -1025,6 +1027,8 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	}
 	if status == "failed" || status == "interrupted" {
 		b.cancelPendingPrompts()
+	} else {
+		b.clearAsyncQuestions(nil)
 	}
 	b.settlePendingSteersLocked(t)
 
@@ -1172,7 +1176,10 @@ func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string
 		switch blk.Kind {
 		case "text":
 			out = append(out, map[string]any{"type": "text", "text": blk.Text})
-			attachedSkills = b.appendMatchedSkills(attachedSkills, seenSkills, blk.Text)
+			// 回答里含有模型写的题干，不能把其中的技能名当作用户主动选择。
+			if len(codexitem.ParseQuestionReply(blk.Text)) == 0 {
+				attachedSkills = b.appendMatchedSkills(attachedSkills, seenSkills, blk.Text)
+			}
 		case "image":
 			p, err := b.writeTempImage(blk.MediaType, blk.Data)
 			if err != nil {

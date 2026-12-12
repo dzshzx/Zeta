@@ -315,7 +315,9 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 	}
 	switch it.Type {
 	case "userMessage":
-		b.onUserMessageStarted(ts)
+		if !b.remoteAnswer(ts, it) {
+			b.onUserMessageStarted(ts)
+		}
 	case "contextCompaction":
 		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": b.SessionID()})
 	default:
@@ -364,6 +366,9 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	}
 	switch it.Type {
 	case "agentMessage", "plan":
+		if len(it.Questions) > 0 && !b.showAsyncQuestions(raw, it) {
+			return
+		}
 		if !ts.streamedItems[it.ID] && it.Text != "" {
 			ts.WriteDelta("text", it.Text)
 		}
@@ -373,6 +378,8 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 			ts.WriteDelta("thinking", it.Text)
 		}
 		ts.CloseOpenBlock()
+	case "userMessage":
+		b.remoteAnswer(ts, it)
 	case "contextCompaction":
 		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": nil, "session_id": b.SessionID()})
 		b.compactBoundary(raw, it.ID)

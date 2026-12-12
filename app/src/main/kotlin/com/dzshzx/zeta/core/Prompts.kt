@@ -15,6 +15,8 @@ import kotlinx.serialization.json.JsonObject
 @Immutable
 sealed interface UserPrompt {
     val requestId: String
+    val asyncQuestion: Boolean
+        get() = false
 
     /** 通知里的一句：在等什么（源语言；有 [noticeCode] 时按它出字，见 [noticeSaid]）。 */
     val notice: String
@@ -55,6 +57,7 @@ data class Question(
     val multiSelect: Boolean,
     /** 能给选中的那项写备注（和 TUI 一样，只有单选题、有选项带预览时才能写）。 */
     val takesNotes: Boolean = false,
+    val answerKey: String = question,
 )
 
 /** Claude Code 发来的 can_use_tool：等用户批准一次工具调用、审批计划，或回答 AskUserQuestion。 */
@@ -80,6 +83,7 @@ data class PermissionRequest(
     val isPlan: Boolean = false,
     /** 底层协议不支持「先和工具讨论」（如 ACP 表单转换来的问答），界面不展示讨论入口。 */
     val noClarify: Boolean = false,
+    override val asyncQuestion: Boolean = false,
     /** 核心算好的这次工具调用的样子：图标、标题、手机工具名。 */
     val look: ToolLook = ToolLook(),
     override val notice: String = "",

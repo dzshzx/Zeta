@@ -244,7 +244,7 @@ private fun showsWaiting(
     hasStatusHint: Boolean,
     activityProminent: Boolean,
 ): Boolean {
-    if (!conversation.busy || conversation.pending != null) return false
+    if (!conversation.busy || conversation.pending?.asyncQuestion == false) return false
     if (activityProminent) return false
     if (hasStatusHint) return true
     val producing =

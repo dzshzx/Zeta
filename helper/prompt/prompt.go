@@ -64,6 +64,8 @@ type Prompt struct {
 	IsPlan bool `json:"is_plan,omitempty"`
 	// NoClarify：底层协议不支持「暂不回答，先和工具讨论」（如 ACP elicitation 转换来的问答），界面不显示该入口。
 	NoClarify bool `json:"no_clarify,omitempty"`
+	// 异步问题允许继续输入，跳过时不打断当前轮次。
+	AsyncQuestion bool `json:"async_question,omitempty"`
 	// Look 是要批准的这次工具调用的样子（图标类别、标题、手机工具），同工具步骤的（helper/transcript 的 Look）：
 	// 标题是源语言，另带种类码（TitleIn）。展开后的详情不在这里，客户端要看时另取（docs/core.md）。
 	transcript.Look
@@ -99,6 +101,7 @@ type Prompt struct {
 
 // Question 是 AskUserQuestion 的一个问题。
 type Question struct {
+	AnswerKey   string   `json:"answer_key,omitempty"`
 	Question    string   `json:"question"`
 	Header      string   `json:"header"`
 	Options     []Option `json:"options"`
@@ -196,6 +199,7 @@ func permission(r *requestBody) *Prompt {
 	p.Look = transcript.PresentLook(p.ToolName, p.Input, "")
 	if p.AsksInput {
 		p.Questions = parseQuestions(p.Input)
+		p.AsyncQuestion = r.AsyncQuestion && len(p.Questions) > 0
 	}
 	// 这类请求 TUI 不给「不再问」那一行（规则会比这次要做的宽）
 	if !r.SuppressAlwaysAllowRule {
@@ -215,7 +219,7 @@ func parseQuestions(input json.RawMessage) []Question {
 	decode(input, &in)
 	questions := make([]Question, 0, len(in.Questions))
 	for _, w := range in.Questions {
-		q := Question{Question: w.Question, Header: w.Header, MultiSelect: w.MultiSelect || w.IsMultiSelect, Options: []Option{}}
+		q := Question{AnswerKey: w.AnswerKey, Question: w.Question, Header: w.Header, MultiSelect: w.MultiSelect || w.IsMultiSelect, Options: []Option{}}
 		for _, o := range w.Options {
 			title, detail, recommended := parseOptionPresentation(o.Label, o.Description)
 			q.Options = append(q.Options, Option{

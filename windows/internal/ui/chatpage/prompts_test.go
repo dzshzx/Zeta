@@ -4,12 +4,49 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestAsyncQuestionCard(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"aq","tool_name":"AskUserQuestion","async_question":true,"no_clarify":true,"questions":[{"question":"选哪个？","answer_key":"key1","options":[{"label":"选甲"}]},{"question":"选哪个？","answer_key":"key2","options":[{"label":"选乙"}]}]}]`)
+	f.see(t, "选甲", "发送", "下一题")
+	f.click(t, "选甲")
+	f.click(t, "下一题")
+	f.click(t, "收起")
+	f.see(t, "需要你回答", "发送")
+	f.click(t, "需要你回答")
+	f.click(t, "选乙")
+	f.click(t, "确定")
+	if got := f.sent("conv.answer"); len(got) != 1 || !strings.Contains(got[0], `"answers":{"key1":"选甲","key2":"选乙"}`) {
+		t.Fatalf("回答：%v", got)
+	}
+}
+
+func TestAsyncDraftSurvivesApprovalAndCompletion(t *testing.T) {
+	p := chatPane{draft: "主草稿"}
+	q := prompt.Prompt{Kind: prompt.KindPermission, AsyncQuestion: true, RequestID: "a", Questions: []prompt.Question{{Question: "问题", AnswerKey: "id"}}}
+	p.state.Prompts = []prompt.Prompt{q}
+	p.syncAsyncForm()
+	p.asyncForm.question.answers[0].other = "未发出"
+	p.state.Prompts = []prompt.Prompt{{RequestID: "approval"}, q}
+	p.syncAsyncForm()
+	if !p.blockingPrompt() || p.draft != "主草稿" {
+		t.Fatal("同步审批必须优先，草稿应留在卡片中")
+	}
+	p.state.Prompts = nil
+	p.syncAsyncForm()
+	p.syncAsyncForm()
+	if p.draft != "主草稿\n\n> 问题\n\n未发出" {
+		t.Fatal(p.draft)
+	}
+}
 
 func TestPromptFormSyncSwitchesMutuallyExclusiveKinds(t *testing.T) {
 	var f promptForm

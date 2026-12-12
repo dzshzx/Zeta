@@ -31,7 +31,7 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 // dockTray 在输入栏上方渲染附着托盘：窗口放不下右侧栏时的工作流与协同队伍固定条、排队消息、正在编辑消息；都没有时输入框上方完全清空。
 func (a *Page) dockTray(c *ui.Context, p *chatPane) {
 	hasQueued := len(p.state.Queued) > 0
-	hasEdit := len(p.state.Prompts) == 0 && !p.state.Blocked && p.acts.editing != nil
+	hasEdit := !p.blockingPrompt() && !p.state.Blocked && p.acts.editing != nil
 	var sections []func()
 	if !a.inspectorFits(c) {
 		sections = a.crewDock(c, p)

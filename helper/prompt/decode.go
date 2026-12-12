@@ -22,6 +22,7 @@ type requestBody struct {
 	Input                   json.RawMessage   `json:"input"`
 	PermissionSuggestions   []json.RawMessage `json:"permission_suggestions"`
 	SuppressAlwaysAllowRule bool              `json:"suppress_always_allow_rule"`
+	AsyncQuestion           bool              `json:"async_question"`
 	NoClarify               bool              `json:"no_clarify"`
 	DecisionReason          decisionReason    `json:"decision_reason"`
 	AgentID                 string            `json:"agent_id"`
@@ -71,6 +72,7 @@ func (r *decisionReason) UnmarshalJSON(data []byte) error {
 }
 
 type wireQuestion struct {
+	AnswerKey     string      `json:"answer_key"`
 	Question      string      `json:"question"`
 	Header        string      `json:"header"`
 	Options       wireOptions `json:"options"`

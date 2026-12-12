@@ -30,6 +30,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -84,6 +85,7 @@ internal fun ChatScreenSheets(
     key(conversation) {
         PromptSheet(
             prompt = conversation.pending.takeUnless { paneOpen },
+            questionDrafts = LocalDrafts.current.of(conversation).questionDrafts,
             onReply = conversation::reply,
             onElicit = conversation::answerElicitation,
             harness = conversation.harness,
