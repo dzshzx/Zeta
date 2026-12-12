@@ -161,7 +161,7 @@ INSERT INTO conversation_summaries (conversation_id, title, preview, step_count,
 	}
 }
 
-// 最近会话那一段不管拖多久，更早会话仍有自己的一半时限。
+// 最近会话的回调停到总期限之后，旧标题也要在原期限内搜完。
 func TestSearchKeepsTimeForOlderSessionsWhenRecentOverruns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := harness.NewEnvAt(t.TempDir(), "zeta")
@@ -180,17 +180,44 @@ func TestSearchKeepsTimeForOlderSessionsWhenRecentOverruns(t *testing.T) {
 		write(olderID, "older", 200*time.Hour)
 
 		var got []string
-		_, err := SearchSessions(t.Context(), e, NewSummaryCache(), "needle", "", func(m SearchMatch) {
+		cache := NewSummaryCache()
+		done, err := SearchSessions(t.Context(), e, cache, "needle", "", func(m SearchMatch) {
 			if len(got) == 0 {
-				time.Sleep(2 * e.SearchTime) // 搜最近会话时卡住，超过整个时限
+				time.Sleep(2 * e.SearchTime)
+				synctest.Wait()
+				if _, ok := cache.entries[e.Root+"/-p/"+olderID+".jsonl"]; !ok {
+					t.Error("原时限内没有扫描旧标题")
+				}
 			}
 			got = append(got, m.ID)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) != 2 || got[1] != olderID {
+		if done.Complete || done.Scanned != 2 || done.Matched != 2 || len(got) != 2 || got[1] != olderID {
 			t.Fatalf("应只找到第一份最近会话和更早会话：%v", got)
+		}
+	})
+}
+
+func TestGoneJoinsSupersededSearch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewSessionSearches(nil)
+		old, finishOld := s.start(nil)
+		current, finishCurrent := s.start(nil)
+		<-old.Done()
+		gone := false
+		go func() { s.Gone(nil); gone = true }()
+		<-current.Done()
+		finishCurrent()
+		synctest.Wait()
+		if gone {
+			t.Error("被替换的搜索还没收尾就返回")
+		}
+		finishOld()
+		synctest.Wait()
+		if !gone {
+			t.Error("搜索都已退出，客户端仍未释放")
 		}
 	})
 }

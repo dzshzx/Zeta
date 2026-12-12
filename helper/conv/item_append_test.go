@@ -225,6 +225,14 @@ func testAwayLiveUsageAndPrompts(t *testing.T) {
 	}
 
 	setAway(true)
+	synctest.Wait()
+	v, err := c.Call(func() (any, error) {
+		_, enabled := c.liveUsagePollInterval()
+		return enabled || c.liveUsage.timer != nil, nil
+	})
+	if err != nil || v != false {
+		t.Fatalf("切到后台后仍安排了用量轮询：%v %v", v, err)
+	}
 	if n := polled(time.Hour); n != 0 {
 		t.Fatalf("全部持有者 Away 时又轮询了 %d 次 live_usage", n)
 	}

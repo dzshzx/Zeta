@@ -97,7 +97,12 @@ type SessionSearches struct {
 	running map[*core.Client]*runningSearch
 }
 
-type runningSearch struct{ cancel context.CancelFunc }
+// 同一客户端的新搜索会取消旧搜索。断开时连同还在收尾的旧搜索一起等。
+type runningSearch struct {
+	cancel context.CancelFunc
+	active int
+	done   chan struct{}
+}
 
 func NewSessionSearches(e *harness.Env) *SessionSearches {
 	return &SessionSearches{e: e, cache: NewSummaryCache(), running: map[*core.Client]*runningSearch{}}
@@ -112,8 +117,9 @@ func (s *SessionSearches) Request(c *core.Client, r core.Request) (any, error) {
 		return nil, errors.New("bad params: " + err.Error())
 	}
 	name := searchName(p.Search, r.ID)
-	ctx, run := s.start(c)
+	ctx, finish := s.start(c)
 	go func() {
+		defer finish()
 		done, err := SearchSessions(ctx, s.e, s.cache, p.Query, c.Lang(), func(m SearchMatch) {
 			msg := fsutil.Obj{"type": "sessions.match", "search": name, "id": m.ID, "role": m.Role, "snippet": m.Snippet}
 			if m.Item != nil {
@@ -121,7 +127,6 @@ func (s *SessionSearches) Request(c *core.Client, r core.Request) (any, error) {
 			}
 			_ = c.Send(msg)
 		})
-		s.finish(c, run)
 		if err != nil {
 			c.Reply(r.ID, nil, err)
 			return
@@ -138,35 +143,41 @@ func searchName(named, id json.RawMessage) json.RawMessage {
 	return named
 }
 
-func (s *SessionSearches) start(c *core.Client) (context.Context, *runningSearch) {
+func (s *SessionSearches) start(c *core.Client) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &runningSearch{cancel}
 	s.mu.Lock()
-	previous := s.running[c]
-	s.running[c] = run
-	s.mu.Unlock()
-	if previous != nil {
-		previous.cancel()
+	group := s.running[c]
+	if group == nil {
+		group = &runningSearch{done: make(chan struct{})}
+		s.running[c] = group
+	} else {
+		group.cancel()
 	}
-	return ctx, run
-}
-
-func (s *SessionSearches) finish(c *core.Client, run *runningSearch) {
-	s.mu.Lock()
-	if s.running[c] == run {
-		delete(s.running, c)
-	}
+	group.cancel = cancel
+	group.active++
 	s.mu.Unlock()
-	run.cancel()
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		group.active--
+		if group.active == 0 {
+			if s.running[c] == group {
+				delete(s.running, c)
+			}
+			close(group.done)
+		}
+	}
 }
 
 func (s *SessionSearches) Gone(c *core.Client) {
 	s.mu.Lock()
-	run := s.running[c]
+	group := s.running[c]
 	delete(s.running, c)
 	s.mu.Unlock()
-	if run != nil {
-		run.cancel()
+	if group != nil {
+		group.cancel()
+		<-group.done
 	}
 }
 

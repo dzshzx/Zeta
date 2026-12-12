@@ -60,6 +60,7 @@ func TestKeepaliveProbesOnlyWhenActiveAndQuiet(t *testing.T) {
 		conn := &probedConn{}
 		open, hear := keepaliveLoop(t, conn)
 		time.Sleep(time.Hour)
+		synctest.Wait()
 		if n := conn.probes.Load(); n != 0 {
 			t.Fatalf("没有通道开着时发了 %d 次保活包", n)
 		}
@@ -101,6 +102,7 @@ func TestKeepaliveToleratesLateReplyWhileBusy(t *testing.T) {
 		}
 		open()
 		time.Sleep(keepalivePause + 4*keepaliveWait + time.Second)
+		synctest.Wait()
 		if conn.closed.Load() {
 			t.Fatal("对方一直有动静却被当成断了")
 		}

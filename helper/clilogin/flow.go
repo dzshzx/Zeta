@@ -179,6 +179,7 @@ type loginRun struct {
 	timeouts   Timeouts
 	cmd        *exec.Cmd
 	stdin      io.WriteCloser
+	output     [2]io.ReadCloser
 	url        chan string
 	authURL    string // 发进 url 之前写入，读取方都在从 url 收到之后
 	urlOnce    sync.Once
@@ -254,25 +255,31 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 
 // waitURL 等登录进程给出授权网址；进程没给就退出了，或等过 URLWait（这时杀掉它）时返回错误。
 func (r *loginRun) waitURL() (string, error) {
-	timedOut := false
 	select {
-	case u := <-r.url:
-		return u, nil
-	case <-r.done:
+	case u, ok := <-r.url:
+		return r.urlResult(u, ok)
 	case <-time.After(r.timeouts.URLWait):
-		timedOut = true
+		return r.urlAtDeadline()
 	}
-	// 网址和另外两件事可能同时就绪（给出网址后马上退出的，网址在 done 关闭前已发出）；有网址就以它为准。
+}
+
+func (r *loginRun) urlResult(u string, ok bool) (string, error) {
+	if !ok {
+		return "", r.failure(locales.Err("errLoginNoURL"))
+	}
+	return u, nil
+}
+
+// 超时和网址可同时就绪。已发出的网址优先，没有才中止并等读取协程退出。
+func (r *loginRun) urlAtDeadline() (string, error) {
 	select {
-	case u := <-r.url:
-		return u, nil
+	case u, ok := <-r.url:
+		return r.urlResult(u, ok)
 	default:
-	}
-	if timedOut {
 		r.kill()
+		<-r.done
 		return "", locales.Err("errLoginURLTimeout")
 	}
-	return "", r.failure(locales.Err("errLoginNoURL"))
 }
 
 // watch 等登录进程退出后收尾：进程以 0 退出就调 Finish 保存新账号（最多 FinishWait），否则中止。
@@ -493,6 +500,7 @@ func startRun(name string, hooks Hooks, timeouts Timeouts) (*loginRun, error) {
 		timeouts:   timeouts,
 		cmd:        cmd,
 		stdin:      stdin,
+		output:     [2]io.ReadCloser{stdout, stderr},
 		url:        make(chan string, 1),
 		complaints: make(chan string, 16),
 		done:       make(chan struct{}),
@@ -505,6 +513,8 @@ func startRun(name string, hooks Hooks, timeouts Timeouts) (*loginRun, error) {
 	go func() {
 		wg.Wait()
 		_ = cmd.Wait()
+		// 两条输出流都读完才关闭。先发出的网址一定排在关闭之前。
+		close(run.url)
 		close(run.done)
 	}()
 	return run, nil
@@ -619,6 +629,12 @@ func (r *loginRun) kill() {
 			_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
 		} else {
 			_ = r.cmd.Process.Kill()
+		}
+	}
+	// 子进程的后代也可能继承输出管道，不能靠它们关闭写端来结束读取。
+	for _, stream := range r.output {
+		if stream != nil {
+			_ = stream.Close()
 		}
 	}
 }

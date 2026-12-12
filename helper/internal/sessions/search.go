@@ -228,11 +228,13 @@ func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCach
 }
 
 // SearchSessions 在当前侧栏会话正文与更早会话概要中搜索关键词。
-func SearchSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, query, lang string, found func(SearchMatch)) (SearchDone, error) {
+func SearchSessions(parent context.Context, e *harness.Env, cache *SummaryCache, query, lang string, found func(SearchMatch)) (SearchDone, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
 		return SearchDone{}, errors.New("empty query")
 	}
+	ctx, cancel := context.WithTimeout(parent, e.SearchTime)
+	defer cancel()
 	sorted := SortedSessionFiles(e.SessionFiles())
 	paths := make([]string, len(sorted))
 	for i, f := range sorted {
@@ -252,14 +254,45 @@ func SearchSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, qu
 		}
 	}
 	done := SearchDone{Total: len(files), Complete: true}
-	// 时限从列完文件后算起。有更早会话时最近会话最多用一半；最近会话超时多久才停下，都不占更早会话那一半。
-	topTime := e.SearchTime
-	if len(older) > 0 {
-		topTime /= 2
+	if len(older) == 0 {
+		searchRecent(ctx, e, top, needle, lang, &done, found)
+		return done, nil
 	}
-	start := time.Now()
-	topCtx, cancelTop := context.WithTimeout(ctx, topTime)
-	defer cancelTop()
+	// 列表和两段搜索共用一个截止时刻。最近会话最多分到剩余时间的一半。
+	deadline, _ := ctx.Deadline()
+	recent, cancelRecent := context.WithTimeout(ctx, time.Until(deadline)/2)
+	defer cancelRecent()
+
+	// 读文件或发送命中可能卡在不能取消的调用里。到分界点就独立搜旧标题，
+	// 只暂存至多 SearchLimit 条，仍由原协程按最近会话优先的顺序发送。
+	var pending []SearchMatch
+	var earlier SearchDone
+	finished := make(chan struct{})
+	stop := context.AfterFunc(recent, func() {
+		defer close(finished)
+		searchOlderSessions(ctx, e, cache, older, files, needle, &earlier.Scanned, &earlier.Matched, func(m SearchMatch) { pending = append(pending, m) })
+	})
+	searchRecent(recent, e, top, needle, lang, &done, found)
+	if stop() {
+		if !searchOlderSessions(ctx, e, cache, older, files, needle, &done.Scanned, &done.Matched, found) {
+			done.Complete = false
+		}
+		return done, nil
+	}
+	<-finished
+	done.Scanned += earlier.Scanned
+	done.Complete = false
+	for _, m := range pending {
+		if parent.Err() != nil || done.Matched >= e.SearchLimit {
+			break
+		}
+		done.Matched++
+		found(m)
+	}
+	return done, nil
+}
+
+func searchRecent(topCtx context.Context, e *harness.Env, top []SessionFileMeta, needle, lang string, done *SearchDone, found func(SearchMatch)) {
 	quoted := fsutil.AppendQuoted(nil, needle)
 	q := harness.SearchQuery{Ctx: topCtx, Needle: needle, Escaped: string(quoted[1 : len(quoted)-1]), Lang: lang}
 	for _, f := range top {
@@ -276,13 +309,4 @@ func SearchSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, qu
 	if topCtx.Err() != nil {
 		done.Complete = false
 	}
-	if len(older) == 0 {
-		return done, nil
-	}
-	olderCtx, cancelOlder := context.WithTimeout(ctx, max(e.SearchTime-time.Since(start), e.SearchTime/2))
-	defer cancelOlder()
-	if !searchOlderSessions(olderCtx, e, cache, older, files, needle, &done.Scanned, &done.Matched, found) {
-		done.Complete = false
-	}
-	return done, nil
 }

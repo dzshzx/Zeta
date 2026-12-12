@@ -50,6 +50,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 	"github.com/dzshzx/Zeta/helper/internal/phoneuse"
+	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/switchcli"
@@ -82,13 +83,13 @@ func main() {
 		os.Exit(peeruse.Run(peeruse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
-		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], relayInput(), os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		os.Exit(runHostDaemon(os.Args[2:]))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "serve" {
-		_ = cmdServe(harness.NewEnv(), serveIdle, os.Stdin, os.Stdout)
+		_ = cmdServe(harness.NewEnv(), serveIdle, relayInput(), os.Stdout)
 		os.Exit(0)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "core" {
@@ -96,6 +97,22 @@ func main() {
 		os.Exit(runCore(e, coreHandler, coreIdle))
 	}
 	os.Exit(runWithIO(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// relayInput 让转发命令关闭输入时能唤醒正在读的协程。继承的标准输入
+// 可能是阻塞管道，需用非阻塞描述符让 Go 接管等待。
+func relayInput() *os.File {
+	if info, err := os.Stdin.Stat(); err == nil && info.Mode().IsRegular() {
+		return os.Stdin
+	}
+	if f, err := os.OpenFile("/proc/self/fd/0", os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+		return f
+	}
+	// 套接字不能通过 proc 重新打开。
+	if syscall.SetNonblock(0, true) == nil {
+		return os.NewFile(0, "stdin")
+	}
+	return os.Stdin
 }
 
 // runHostDaemon 运行独立的托管守护进程，并在进程内直接接入 agy 与 codex 桥接。
@@ -144,6 +161,7 @@ func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle ti
 		log.Print(err)
 		return 1
 	}
+	notify := ready.Take()
 	info := buildInfo()
 	s, err := core.Listen(p, info)
 	if errors.Is(err, core.ErrRunning) {
@@ -156,7 +174,9 @@ func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle ti
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	log.Printf("listening on %s (build %d, version %s)", p.Socket, info.Build, info.Version)
-	if err := s.Serve(ctx, newHandler(e), idle); err != nil {
+	h := newHandler(e)
+	notify()
+	if err := s.Serve(ctx, h, idle); err != nil {
 		log.Print(err)
 		return 1
 	}

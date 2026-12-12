@@ -8,26 +8,27 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/claudeswitch"
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
 )
 
-// sleeper 设为 1 时本测试程序在标准输出写一行 ready 后睡两分钟：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
+// sleeper 设为 1 时本测试程序在标准输出写一行 ready 后等输入关闭：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
 const sleeper = "ZETA_ACCOUNTS_TEST_SLEEPER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(sleeper) == "1" {
 		fmt.Println("ready")
-		time.Sleep(2 * time.Minute)
+		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -114,14 +115,39 @@ func (h *testHost) writeBytes(rel string, data []byte, mode os.FileMode) {
 	}
 }
 
-// spawn 起一个睡着的进程，名字是 name，带着临时 HOME 和 env；测试结束按记下的 PID 结束它。
+// spawn 启动假进程并等它报告就绪，供测试登记。
 func (h *testHost) spawn(name string, env ...string) int {
+	h.t.Helper()
+	return h.spawnCmd(name, env...).Process.Pid
+}
+
+func (h *testHost) spawnCmd(name string, env ...string) *exec.Cmd {
 	h.t.Helper()
 	cmd := exec.Command(proctest.Link(h.t, name))
 	cmd.Dir = h.home
 	cmd.Env = append([]string{"HOME=" + h.home, "PATH=" + os.Getenv("PATH"), sleeper + "=1"}, env...)
-	pid, _ := proctest.Start(h.t, cmd)
-	return pid
+	_, _ = proctest.Start(h.t, cmd)
+	return cmd
+}
+
+// 让进程停在退出之前，换号必须等它真正退出。Wait 确认它退出后再让虚拟时钟走到下一次检查。
+func switchAfterExit(t *testing.T, host *Host, cmd *exec.Cmd, target string) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- host.Switch(t.Context(), target) }()
+	synctest.Wait()
+	select {
+	case err := <-done:
+		t.Fatalf("进程还在就结束了换号：%v", err)
+	default:
+	}
+	if e := cmd.Process.Kill(); e != nil {
+		t.Fatal(e)
+	}
+	_ = cmd.Wait()
+	if err := <-done; err != nil {
+		t.Fatalf("进程退出后换号：%v", err)
+	}
 }
 
 // register 在 ~/.claude/sessions 里登记进程 pid，同 Claude Code 自己登记的样子。
@@ -398,28 +424,17 @@ func TestProcessOwnersAndBlocker(t *testing.T) {
 
 // 只剩本包自己的对话（调用方刚叫停）：等它退出再换，换得成。
 func TestSwitchWaitsForOwnConversations(t *testing.T) {
+	synctest.Test(t, testSwitchWaitsForOwnConversations)
+}
+
+func testSwitchWaitsForOwnConversations(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
 	host.Wait = time.Minute
 	twoAccounts(t, h, host)
-	mine := h.spawn("claude", "ZETA_HOST=zeta/host-1")
-	h.register(mine, "idle")
-	var killed atomic.Bool
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		killed.Store(true)
-		// 杀了还要收尸：僵尸进程的 /proc/<pid>/stat 还在，会被当成活着
-		if p, err := os.FindProcess(mine); err == nil {
-			_ = p.Kill()
-			_, _ = p.Wait()
-		}
-	}()
-	if err := host.Switch(ctx(t), "claude-b"); err != nil {
-		t.Fatalf("本包的对话退出后换号：%v", err)
-	}
-	if !killed.Load() {
-		t.Fatal("本包的对话还开着就去换号了")
-	}
+	cmd := h.spawnCmd("claude", "ZETA_HOST=zeta/host-1")
+	h.register(cmd.Process.Pid, "idle")
+	switchAfterExit(t, host, cmd, "claude-b")
 	if h.liveUUID() != "uuid-b" {
 		t.Fatal("没换成")
 	}
@@ -511,6 +526,10 @@ func TestChangesEndIdleHostedFirst(t *testing.T) {
 // end_session 后约 25 毫秒删登记，约 540 毫秒才退出）；账号逻辑按 /proc 认进程，所以要等进程真退出再交给它。
 // 换账号和从中转换回账号都一样。
 func TestSwitchWaitsForOwnProcessAfterRegistrationGone(t *testing.T) {
+	synctest.Test(t, testSwitchWaitsForOwnProcessAfterRegistrationGone)
+}
+
+func testSwitchWaitsForOwnProcessAfterRegistrationGone(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
 	host.Wait = time.Minute
@@ -519,28 +538,15 @@ func TestSwitchWaitsForOwnProcessAfterRegistrationGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, target := range []string{"gw", "claude-a", "claude-b"} {
-		mine := h.spawn("claude", fmt.Sprintf("ZETA_HOST=zeta/host-%d", i))
+		cmd := h.spawnCmd("claude", fmt.Sprintf("ZETA_HOST=zeta/host-%d", i))
+		mine := cmd.Process.Pid
 		h.register(mine, "idle")
-		var killed atomic.Bool
 		host.EndIdle = func() {
 			// 同真 Claude Code 收到 end_session：登记马上没了，进程过一会儿才退出
 			if err := os.Remove(filepath.Join(h.home, fmt.Sprintf(".claude/sessions/%d.json", mine))); err != nil {
 				t.Error(err)
 			}
-			go func() {
-				time.Sleep(300 * time.Millisecond)
-				killed.Store(true)
-				if p, err := os.FindProcess(mine); err == nil {
-					_ = p.Kill()
-					_, _ = p.Wait()
-				}
-			}()
 		}
-		if err := host.Switch(ctx(t), target); err != nil {
-			t.Fatalf("换到 %s：%v", target, err)
-		}
-		if !killed.Load() {
-			t.Fatalf("换到 %s 时本包的进程还没退出就去换了", target)
-		}
+		switchAfterExit(t, host, cmd, target)
 	}
 }

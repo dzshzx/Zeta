@@ -3,6 +3,7 @@ package clilogin
 import (
 	"context"
 	"errors"
+	"io"
 	"os/exec"
 	"strings"
 	"sync"
@@ -30,7 +31,9 @@ func TestFlowAbortCalledOnceUnderConcurrentCancelAndTimeout(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	// 几个取消和 Life 到点同时发生（到点时定时器调的就是 stop）：合计只触发一次 OnAbort
+	f.mu.Lock()
 	run := f.cur
+	f.mu.Unlock()
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for range 4 {
@@ -62,8 +65,7 @@ func TestFlowLifeEndsAbandonedLogin(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	run := f.last
-	waitUntil(t, "登录被中止", func() bool { return aborts.Load() == 1 })
-	<-run.settled
+	awaitLogin(t, run.settled)
 	if f.Active() || aborts.Load() != 1 {
 		t.Fatalf("过了 Life：还在等 %v，中止了 %d 次", f.Active(), aborts.Load())
 	}
@@ -129,14 +131,90 @@ func (p *loginProbe) hooks(script string) Hooks {
 	}
 }
 
-func waitUntil(t *testing.T, what string, cond func() bool) {
+func awaitLogin(t *testing.T, done <-chan struct{}) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("等不到：%s", what)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("登录未到达预期阶段")
+	}
+}
+
+// 直接停在计时器已触发、即将判超时的分支，不靠 select 随机选中它。
+func TestWaitURLPrefersURLOverExitAndTimeout(t *testing.T) {
+	const url = "https://example.com/auth"
+	for _, exit := range []bool{false, true} {
+		run := &loginRun{url: make(chan string, 1), done: make(chan struct{})}
+		run.url <- url
+		if exit {
+			close(run.url)
+			close(run.done)
 		}
-		time.Sleep(5 * time.Millisecond)
+		if u, err := run.urlAtDeadline(); err != nil || u != url {
+			t.Fatalf("退出=%v，网址=%q，错误=%v", exit, u, err)
+		}
+	}
+}
+
+func TestURLTimeoutJoinsReaders(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, w := io.Pipe()
+		defer w.Close()
+		run := &loginRun{url: make(chan string, 1), done: make(chan struct{}), output: [2]io.ReadCloser{r, nil}, timeouts: Timeouts{URLWait: time.Minute}}
+		release := make(chan struct{})
+		go func() { _, _ = io.Copy(io.Discard, r); <-release; close(run.done) }()
+		result := make(chan error, 1)
+		go func() { _, err := run.waitURL(); result <- err }()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		select {
+		case <-result:
+			t.Error("未等读取协程退出就返回了超时")
+		default:
+		}
+		if _, err := w.Write([]byte("x")); err != io.ErrClosedPipe {
+			t.Error("超时后仍有读取协程在等输出")
+		}
+		close(release)
+		synctest.Wait()
+		select {
+		case err := <-result:
+			if err == nil {
+				t.Error("未报告网址超时")
+			}
+		default:
+			t.Fatal("读取已结束，仍未返回超时")
+		}
+	})
+}
+
+// 等子进程和两个读取协程全部退出再读，验证网址和结束标记的顺序。
+func TestLoginURLBeforeExit(t *testing.T) {
+	for _, script := range []string{`printf "https://example.com/auth\n"`, "exit 1"} {
+		var p loginProbe
+		r, err := startRun("test", p.hooks(script), Timeouts{}.withDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitLogin(t, r.done)
+		if script != "exit 1" {
+			select {
+			case u := <-r.url:
+				if u != "https://example.com/auth" {
+					t.Fatalf("网址 %q", u)
+				}
+			default:
+				t.Fatal("缺少网址")
+			}
+		}
+		select {
+		case _, ok := <-r.url:
+			if ok {
+				t.Fatal("多余的网址")
+			}
+		default:
+			t.Fatal("退出后没有关闭网址通道")
+		}
 	}
 }
 
@@ -149,11 +227,10 @@ func TestFlowFinishesWhenLoginExitsOnItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waitUntil(t, "Finish 被调用", func() bool { return p.finished.Load() == 1 })
+	awaitLogin(t, f.last.settled)
 	if got := p.name.Load(); got != "acct-b" {
 		t.Fatalf("Finish name = %v, want acct-b", got)
 	}
-	waitUntil(t, "登录结束", func() bool { return !f.Active() })
 	// 登录完成后用户才把回调网址贴回来：答那次保存的结果，不报登录已结束。
 	res, err := f.Submit(context.Background(), "http://localhost:1455/auth/callback?code=x")
 	if err != nil {
@@ -201,7 +278,7 @@ func TestFlowAbortsWhenLoginFailsOnItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waitUntil(t, "OnAbort 被调用", func() bool { return p.aborts.Load() == 1 })
+	awaitLogin(t, f.last.settled)
 	if p.finished.Load() != 0 {
 		t.Fatalf("Finish called %d times, want 0", p.finished.Load())
 	}
@@ -261,7 +338,7 @@ func TestFlowLastResultKeepsFinishError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waitUntil(t, "OnAbort 被调用", func() bool { return p.aborts.Load() == 1 })
+	awaitLogin(t, f.last.settled)
 	if _, err := f.Submit(context.Background(), "late"); !errors.Is(err, saveErr) {
 		t.Fatalf("err = %v, want %v", err, saveErr)
 	}
@@ -269,51 +346,25 @@ func TestFlowLastResultKeepsFinishError(t *testing.T) {
 
 // 登录进程自己完成登录、正在保存新账号时开始下一个登录：等保存做完再 Prepare，不和它交错。
 func TestFlowStartWaitsForPreviousFinish(t *testing.T) {
-	var f Flow
-	release := make(chan struct{})
-	var finishing, prepared atomic.Bool
-	var order []string
-	var orderMu sync.Mutex
-	note := func(s string) { orderMu.Lock(); order = append(order, s); orderMu.Unlock() }
-	first := Hooks{
-		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
-		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
-		Finish: func(context.Context, string) (string, error) {
-			finishing.Store(true)
-			<-release
-			note("finish")
-			return "acct-b", nil
-		},
-	}
-	if _, err := f.Start(context.Background(), first, Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	waitUntil(t, "开始保存", finishing.Load)
-	second := Hooks{
-		Prepare: func(context.Context) (string, error) { note("prepare"); prepared.Store(true); return "acct-c", nil },
-		Command: func() *exec.Cmd {
-			return exec.Command("bash", "-c", `printf "https://example.com/auth\n"; IFS= read -r _`)
-		},
-	}
-	started := make(chan error, 1)
-	go func() {
-		_, err := f.Start(context.Background(), second, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
-		started <- err
-	}()
-	time.Sleep(50 * time.Millisecond)
-	if prepared.Load() {
-		t.Fatal("上一个登录还在保存时就 Prepare 了")
-	}
-	close(release)
-	if err := <-started; err != nil {
-		t.Fatalf("second Start: %v", err)
-	}
-	defer f.Cancel()
-	orderMu.Lock()
-	defer orderMu.Unlock()
-	if len(order) != 2 || order[0] != "finish" || order[1] != "prepare" {
-		t.Fatalf("order = %v, want [finish prepare]", order)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		f := Flow{last: &loginRun{settled: release}}
+		prepared := false
+		stop := errors.New("准备完成")
+		var err error
+		go func() {
+			_, err = f.Start(t.Context(), Hooks{Prepare: func(context.Context) (string, error) { prepared = true; return "", stop }}, Timeouts{})
+		}()
+		synctest.Wait()
+		if prepared {
+			t.Error("上一个登录还在保存时就 Prepare 了")
+		}
+		close(release)
+		synctest.Wait()
+		if !prepared || !errors.Is(err, stop) {
+			t.Fatalf("收尾后未继续准备：%v", err)
+		}
+	})
 }
 
 // 登录中止（这里是登录命令自己失败退出）时 OnAbort 先恢复原号，之后 OnAborted 恰好调一次。
@@ -329,7 +380,7 @@ func TestFlowOnAbortedAfterOnAbort(t *testing.T) {
 	if _, err := f.Start(context.Background(), p.hooks(`printf "https://example.com/auth\n"; exit 3`), Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waitUntil(t, "中止通知", func() bool { return aborted.Load() == 1 })
+	awaitLogin(t, f.last.settled)
 	f.Cancel()
 	if !afterRestore.Load() {
 		t.Fatal("OnAborted 在 OnAbort 之前调了")
@@ -343,15 +394,15 @@ func TestFlowOnAbortedAfterOnAbort(t *testing.T) {
 func TestFlowExclusiveWaitsForStart(t *testing.T) {
 	var p loginProbe
 	var f Flow
-	var prepared atomic.Bool
-	hooks := p.hooks(`sleep 0.2; printf "https://example.com/auth\n"; IFS= read -r _`)
-	hooks.Prepare = func(context.Context) (string, error) { prepared.Store(true); return "acct-b", nil }
+	prepared := make(chan struct{})
+	hooks := p.hooks(`printf "https://example.com/auth\n"; IFS= read -r _`)
+	hooks.Prepare = func(context.Context) (string, error) { close(prepared); return "acct-b", nil }
 	started := make(chan error, 1)
 	go func() {
 		_, err := f.Start(context.Background(), hooks, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
 		started <- err
 	}()
-	waitUntil(t, "开始登录", prepared.Load)
+	awaitLogin(t, prepared)
 	var abortsSeen int32 = -1
 	f.Exclusive(func() { abortsSeen = p.aborts.Load() })
 	if err := <-started; err != nil {
@@ -370,12 +421,12 @@ func TestFlowStopDoesNotWaitForFinish(t *testing.T) {
 	var f Flow
 	release := make(chan struct{})
 	defer close(release)
-	var finishing atomic.Bool
+	finishing := make(chan struct{})
 	_, err := f.Start(context.Background(), Hooks{
 		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
 		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
 		Finish: func(context.Context, string) (string, error) {
-			finishing.Store(true)
+			close(finishing)
 			<-release
 			return "acct-b", nil
 		},
@@ -383,7 +434,7 @@ func TestFlowStopDoesNotWaitForFinish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waitUntil(t, "开始保存", finishing.Load)
+	awaitLogin(t, finishing)
 	stopped := make(chan struct{})
 	go func() { f.Stop(); close(stopped) }()
 	select {
@@ -395,35 +446,17 @@ func TestFlowStopDoesNotWaitForFinish(t *testing.T) {
 
 // 排队等上一个登录收尾时请求已经超时：不再 Prepare、不起登录进程。
 func TestFlowStartSkipsPrepareAfterDeadline(t *testing.T) {
-	var f Flow
-	release := make(chan struct{})
-	var finishing, prepared atomic.Bool
-	_, err := f.Start(context.Background(), Hooks{
-		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
-		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
-		Finish: func(context.Context, string) (string, error) {
-			finishing.Store(true)
-			<-release
-			return "acct-b", nil
-		},
-	}, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	waitUntil(t, "开始保存", finishing.Load)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	go func() { <-ctx.Done(); close(release) }()
-	_, err = f.Start(ctx, Hooks{
-		Prepare: func(context.Context) (string, error) { prepared.Store(true); return "acct-c", nil },
-		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
-	}, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v, want DeadlineExceeded", err)
-	}
-	if prepared.Load() {
-		t.Fatal("请求超时后仍 Prepare 了")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		f := Flow{last: &loginRun{settled: release}}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		go func() { <-ctx.Done(); close(release) }()
+		_, err := f.Start(ctx, Hooks{Prepare: func(context.Context) (string, error) { t.Fatal("请求超时后仍 Prepare 了"); return "", nil }}, Timeouts{})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want DeadlineExceeded", err)
+		}
+	})
 }
 
 // 贴码答了结果之后，几乎同时到的另一次贴码说没有在等的登录，不再答一遍。
@@ -500,7 +533,7 @@ func TestFlowOnSavedReportsStartID(t *testing.T) {
 		Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waitUntil(t, "失败的登录中止", func() bool { return failed.aborts.Load() == 1 })
+	awaitLogin(t, f.last.settled)
 
 	var p loginProbe
 	res, err := f.Start(WithBefore(context.Background(), func() string { return "acct-a" }), p.hooks(`printf "https://example.com/auth\n"`),
@@ -577,21 +610,5 @@ func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("等不到 OnSaved")
-	}
-}
-
-// 登录进程给出网址后马上退出，两个通道同时就绪：每次都以网址为准，不报没有网址。
-func TestWaitURLPrefersURLOverExitAndTimeout(t *testing.T) {
-	for what, wait := range map[string]time.Duration{"退出": time.Minute, "到点": -1} {
-		for range 64 { // select 在就绪的通道里随机挑，一次看不出来
-			run := &loginRun{url: make(chan string, 1), done: make(chan struct{}), timeouts: Timeouts{URLWait: wait}}
-			run.url <- "https://example.com/auth"
-			if wait > 0 {
-				close(run.done)
-			}
-			if u, err := run.waitURL(); err != nil || u != "https://example.com/auth" {
-				t.Fatalf("%s时 waitURL = %q, %v", what, u, err)
-			}
-		}
 	}
 }

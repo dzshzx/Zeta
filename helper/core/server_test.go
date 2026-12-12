@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dzshzx/Zeta/helper/locales"
 	"net"
 	"os"
 	"os/signal"
@@ -20,6 +19,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/ready"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // childEnv 设成 1 时，测试程序带参数 core 运行就是一个假的核心（见 TestMain），Connect 的测试拉起的就是它。
@@ -47,6 +49,8 @@ func runChild() int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
+	notify := ready.Take()
+	notify()
 	if s.Serve(ctx, pidHandler{}, time.Minute) != nil {
 		return 1
 	}
@@ -465,8 +469,27 @@ func TestListenWaitsForAHolderThatIsNotListening(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	time.AfterFunc(100*time.Millisecond, func() { _ = f.Close() })
-	serve(t, p, newFakeHandler(), time.Minute)
+	defer f.Close()
+	synctest.Test(t, func(t *testing.T) {
+		acquired := make(chan error, 1)
+		go func() {
+			s, err := Listen(p, Info{})
+			if err == nil {
+				s.shutdown()
+			}
+			acquired <- err
+		}()
+		synctest.Wait()
+		select {
+		case err := <-acquired:
+			t.Fatalf("持锁方没有监听也没有释放锁，Listen 提前返回：%v", err)
+		default:
+		}
+		_ = f.Close()
+		if err := <-acquired; err != nil {
+			t.Fatal(err)
+		}
+	})
 
 	// 一直不放开：等满 lockWait 报错，不是 ErrRunning
 	g, err := os.OpenFile(p.Lock+"2", os.O_RDWR|os.O_CREATE, 0o600)
@@ -478,12 +501,15 @@ func TestListenWaitsForAHolderThatIsNotListening(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := Paths{Socket: p.Socket + "2", Lock: p.Lock + "2", Log: p.Log}
-	saved := lockWait
-	lockWait = 100 * time.Millisecond
-	defer func() { lockWait = saved }()
-	if _, err := Listen(q, Info{}); err == nil || errors.Is(err, ErrRunning) || !strings.Contains(err.Error(), "nobody listens") {
-		t.Errorf("一直占着锁不听：%v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		if _, err := Listen(q, Info{}); err == nil || errors.Is(err, ErrRunning) || !strings.Contains(err.Error(), "nobody listens") {
+			t.Errorf("一直占着锁不听：%v", err)
+		}
+		if elapsed := time.Since(start); elapsed != lockWait {
+			t.Errorf("等锁耗时 %v，期望 %v", elapsed, lockWait)
+		}
+	})
 }
 
 func TestLocate(t *testing.T) {

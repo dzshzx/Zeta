@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -29,7 +30,6 @@ func TestMain(m *testing.M) {
 	if os.Getenv(fakeProcEnv) == "1" {
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		time.Sleep(150 * time.Millisecond)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -38,6 +38,7 @@ func TestMain(m *testing.M) {
 type fakeProc struct {
 	pid   int
 	stdin io.Closer
+	cmd   *exec.Cmd
 }
 
 func spawnFakeProc(t *testing.T) fakeProc {
@@ -49,7 +50,7 @@ func spawnFakeProc(t *testing.T) fakeProc {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), fakeProcEnv+"=1")
 	pid, stdin := proctest.Start(t, cmd)
-	return fakeProc{pid: pid, stdin: stdin}
+	return fakeProc{pid: pid, stdin: stdin, cmd: cmd}
 }
 
 type testRig struct {
@@ -365,6 +366,10 @@ func TestQuotaStoreIsolationAndEligibility(t *testing.T) {
 }
 
 func TestGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
+	synctest.Test(t, testGateWaitsForSwitchAndRejectsAfterClose)
+}
+
+func testGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	rig := newTestRig(t, func(s *Spec) {
@@ -393,20 +398,16 @@ func TestGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
 		close(closeDone)
 	}()
 
-	// 闸门已经关上（新来的一律拒绝）、换号还没做完：Close 不能返回
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-		_, leave, err := rig.host.Gate.Enter(ctx)
-		if errors.Is(err, accounts.ErrClosing) {
-			break
+	synctest.Wait()
+	if _, leave, err := rig.host.Gate.Enter(ctx); !errors.Is(err, accounts.ErrClosing) {
+		if leave != nil {
+			leave()
 		}
-		leave()
-		if time.Now().After(deadline) {
-			t.Fatal("Close 一直没关上闸门")
-		}
+		t.Error("换号未完成时仍应拒绝新请求")
 	}
 	select {
 	case <-closeDone:
-		t.Fatal("Gate.Close 不应在换号落盘结束前返回")
+		t.Error("Gate.Close 不应在换号落盘结束前返回")
 	default:
 	}
 
@@ -441,6 +442,10 @@ func TestGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
 }
 
 func TestBlockerAndWaitForOwnProcesses(t *testing.T) {
+	synctest.Test(t, testBlockerAndWaitForOwnProcesses)
+}
+
+func testBlockerAndWaitForOwnProcesses(t *testing.T) {
 	rig := newTestRig(t, nil)
 	ctx := context.Background()
 
@@ -489,13 +494,24 @@ func TestBlockerAndWaitForOwnProcesses(t *testing.T) {
 	rig.mu.Unlock()
 	rig.host.Wait = 5 * time.Second
 	rig.host.EndIdle = func() {
-		_ = p.stdin.Close()
 		rig.mu.Lock()
-		rig.procs = nil // 模拟会话登记先消失、但真实进程晚 150ms 退出
+		rig.procs = nil // 登记先消失，进程还在等输入
 		rig.mu.Unlock()
 	}
-	if err := rig.host.Switch(ctx, "r1"); err != nil {
-		t.Fatalf("本包进程退出后应换号成功：%v", err)
+	done := make(chan error, 1)
+	go func() { done <- rig.host.Switch(t.Context(), "r1") }()
+	synctest.Wait()
+	select {
+	case err := <-done:
+		t.Fatalf("进程还在就结束了换号：%v", err)
+	default:
+	}
+	_ = p.stdin.Close()
+	if e := p.cmd.Wait(); e != nil {
+		t.Fatal(e)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("进程退出后换号：%v", err)
 	}
 	if accounts.ProcAlive(p.pid, start) {
 		t.Fatal("本包进程尚未退出就完成了换号")

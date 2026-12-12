@@ -26,16 +26,18 @@ func ListenUnixSocket(sockPath string) (net.Listener, error) {
 }
 
 // dialUnixSocket 连接到 sockPath 处的 Unix 套接字；路径超过 sun_path 限制时经 /proc/self/fd/<dirfd> 连接。
-func dialUnixSocket(sockPath string, timeout time.Duration) (net.Conn, error) {
+func dialUnixSocket(sockPath string, deadline time.Time) (net.Conn, error) {
+	// 至少留一半给请求和应答。只剩很少时间时也不能把零超时传给 DialTimeout。
+	d := net.Dialer{Timeout: dialTimeout, Deadline: deadline.Add(-time.Until(deadline) / 2)}
 	if len(sockPath) <= maxDirectSockPath {
-		return net.DialTimeout("unix", sockPath, timeout)
+		return d.Dial("unix", sockPath)
 	}
 	dirFile, err := os.Open(filepath.Dir(sockPath))
 	if err != nil {
 		return nil, err
 	}
 	defer dirFile.Close()
-	return net.DialTimeout("unix", fmt.Sprintf("/proc/self/fd/%d/%s", dirFile.Fd(), filepath.Base(sockPath)), timeout)
+	return d.Dial("unix", fmt.Sprintf("/proc/self/fd/%d/%s", dirFile.Fd(), filepath.Base(sockPath)))
 }
 
 // host.sock 帧类型。
