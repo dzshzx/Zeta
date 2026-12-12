@@ -95,7 +95,7 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 		return nil, err
 	}
 	extra := parseAgyCreditsExtra(<-creditsCh)
-	return accounts.MarshalUsageForAccount("antigravity", "", rows, extra, stamp)
+	return accounts.MarshalQuota("antigravity", "", rows, extra, stamp, nil)
 }
 
 type agyUsageEnvelope struct {
@@ -220,10 +220,12 @@ func markDefaultActive(rows []accounts.UsageRow) {
 		}
 		return 2
 	}
-	for i, r := range rows {
-		prev := rows[best]
-		if rank(r) > rank(prev) || (rank(r) == rank(prev) && r.Percent != nil && prev.Percent != nil && *r.Percent > *prev.Percent) {
-			best = i
+	bestRank := rank(rows[0])
+	for i := 1; i < len(rows); i++ {
+		r, prev := rows[i], rows[best]
+		score := rank(r)
+		if score > bestRank || (score == bestRank && r.Percent != nil && prev.Percent != nil && *r.Percent > *prev.Percent) {
+			best, bestRank = i, score
 		}
 	}
 	rows[best].Active = true

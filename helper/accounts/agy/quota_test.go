@@ -232,7 +232,7 @@ func TestUsageBucketKinds(t *testing.T) {
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("%s: %v %v", tc.field, rows, err)
 		}
-		raw, err := accounts.MarshalUsagePayload("antigravity", "", rows, accounts.NewCreditsExtra(1500))
+		raw, err := accounts.MarshalQuota("antigravity", "", rows, accounts.NewCreditsExtra(1500), "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

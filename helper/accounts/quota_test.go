@@ -312,7 +312,7 @@ func TestParseUsagePrefersPreciseReadings(t *testing.T) {
 			NewUsageRow("weekly_scoped", "weekly", "Gemini", 604800, 120.5, "2026-11-28T17:00:00Z"),
 			NewUsageRow("session", "session", "", 18000, math.NaN(), ""),
 		}
-		raw, err := MarshalUsagePayload("antigravity", "", rows, nil)
+		raw, err := MarshalQuota("antigravity", "", rows, nil, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -330,10 +330,10 @@ func TestParseUsagePrefersPreciseReadings(t *testing.T) {
 }
 
 func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
-	initialRaw, err := MarshalUsagePayload("codex", "ChatGPT Pro", []UsageRow{
+	initialRaw, err := MarshalQuota("codex", "ChatGPT Pro", []UsageRow{
 		NewUsageRow("session", "session", "", 18000, 20, "2026-11-21T17:00:00Z"),
 		{Kind: "weekly_all", Group: "weekly", WindowSeconds: 604800, Percent: new(35.0), ResetsAt: "2026-11-28T17:00:00Z", Active: true},
-	}, nil)
+	}, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,9 +423,9 @@ func TestWindowMetadataAndExplicitStep(t *testing.T) {
 	}
 
 	// 2. UsageRow.WithMeta 显式透传 limit_id 与 step=0（连续浮点）
-	rowsRaw, err := MarshalUsagePayload("antigravity", "", []UsageRow{
+	rowsRaw, err := MarshalQuota("antigravity", "", []UsageRow{
 		NewUsageRow("weekly_scoped", "weekly", "Gemini", 604800, 40, "2026-11-22T02:05:10Z").WithMeta("gemini", 0),
-	}, nil)
+	}, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,14 +572,14 @@ func TestParseUsageMergesSpendBalanceAndLimit(t *testing.T) {
 func TestApplyEventUpdatesExtraBalanceIdempotently(t *testing.T) {
 	dp := 0
 	bal1 := 48212.0
-	raw, err := MarshalUsagePayload("codex", "ChatGPT Plus", []UsageRow{
+	raw, err := MarshalQuota("codex", "ChatGPT Plus", []UsageRow{
 		NewUsageRow("session", "session", "", 18000, 4, "2026-12-09T05:45:18Z").WithMeta("codex", 1),
 	}, &UsageExtra{
 		Enabled:        true,
 		BalanceCredits: &bal1,
 		Currency:       "credits",
 		DecimalPlaces:  &dp,
-	})
+	}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
