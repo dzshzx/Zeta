@@ -949,10 +949,10 @@ func TestQuotaStoreRecordsStructuredReadings(t *testing.T) {
 	resets5h := now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
 	resets7d := now.Add(72 * time.Hour).UTC().Format(time.RFC3339)
 	stepZero := 0.0
-	raw, err := accounts.MarshalUsagePayload("testsub", "Pro", []accounts.UsageRow{
+	raw, err := accounts.MarshalQuota("testsub", "Pro", []accounts.UsageRow{
 		accounts.NewUsageRow("session_scoped", "session", "PoolA", 18000, 12.5, resets5h).WithMeta("pool_a", stepZero),
 		accounts.NewUsageRow("weekly_scoped", "weekly", "PoolA", 604800, 40, resets7d).WithMeta("pool_a", stepZero),
-	}, nil)
+	}, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -112,16 +112,6 @@ func NewCreditsExtra(balance float64) *UsageExtra {
 	}
 }
 
-// MarshalUsagePayload 将额度行列表与可选额外用量序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
-func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra) (json.RawMessage, error) {
-	return MarshalUsageForAccount(subscriptionType, planName, rows, extra, "")
-}
-
-// MarshalUsageForAccount 给经过桥接和中枢转交的额度附上查询时的账号标识，供写缓存时核对。
-func MarshalUsageForAccount(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra, stamp string) (json.RawMessage, error) {
-	return MarshalQuota(subscriptionType, planName, rows, extra, stamp, nil)
-}
-
 // MarshalQuota 生成按账号归属的额度应答。重置卡与额外积分是两种独立的余额。
 func MarshalQuota(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra, stamp string, resetCredits *int) (json.RawMessage, error) {
 	if rows == nil {
