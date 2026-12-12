@@ -4852,6 +4852,20 @@ func (msgs Messages) CfgAgentNoDescription(tool string) string {
 	return Catalog.Format(msgs.locale, "cfgAgentNoDescription", map[string]any{"tool": tool})
 }
 
+// CfgAgentInvalidToml says "子代理文件的 TOML 格式有误。请先修复原文件，再保存。"
+// in the language the app shows.
+//
+// 编辑 Codex 子代理时无法解析原文件。
+func CfgAgentInvalidToml() string { return In(i18n.Locale()).CfgAgentInvalidToml() }
+
+// CfgAgentInvalidToml says "子代理文件的 TOML 格式有误。请先修复原文件，再保存。"
+// in the language of msgs.
+//
+// 编辑 Codex 子代理时无法解析原文件。
+func (msgs Messages) CfgAgentInvalidToml() string {
+	return Catalog.Format(msgs.locale, "cfgAgentInvalidToml", nil)
+}
+
 // CfgAgentNoPrompt says "请填写系统提示词，否则 Codex 无法加载这个子代理。"
 // in the language the app shows.
 //

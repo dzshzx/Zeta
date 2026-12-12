@@ -119,6 +119,10 @@ func (s *Store) readAgentDir(dir, filePrefix, scope string, readOnly bool) []Sub
 			continue
 		}
 		a := s.decodeAgent(filePrefix+rel, data)
+		// Codex 通过省略 model 继承模型。中转可以提供名为 inherit 的真实模型。
+		if s.spec.paths.tomlAgents && a.Model == "inherit" && !s.relayActive() {
+			a.Model = ""
+		}
 		a.Scope = scope
 		a.ReadOnly = readOnly
 		a.SHA = sha256Hex(data)
@@ -258,7 +262,7 @@ func renderTOMLAgent(d SubagentDraft, original string) ([]byte, error) {
 	}
 	o, err := parseTOMLObject([]byte(original))
 	if err != nil {
-		o = newObject()
+		return nil, locales.Err("cfgAgentInvalidToml")
 	}
 	o.set("name", strings.TrimSpace(d.Name))
 	o.set("description", strings.TrimSpace(d.Description))
@@ -298,7 +302,14 @@ func renderAgent(d SubagentDraft, original string, paths harnessPaths) string {
 	}
 	if frontText, _, ok := splitFront(original); ok {
 		for _, b := range frontBlocks(frontText) {
-			if !slices.Contains(known, b.key) && strings.TrimSpace(strings.Join(b.lines, "")) != "" {
+			if b.key == "tools" && paths.agentToolsList {
+				// 编辑工具列表时保留独立注释，包括附在列表末尾的文件说明。
+				for _, line := range b.lines[1:] {
+					if strings.HasPrefix(strings.TrimSpace(line), "#") {
+						lines = append(lines, line)
+					}
+				}
+			} else if !slices.Contains(known, b.key) && strings.TrimSpace(strings.Join(b.lines, "")) != "" {
 				lines = append(lines, b.lines...)
 			}
 		}
@@ -324,6 +335,8 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 	}
 	dir := s.agentsRoot()
 	target := agentTargetFor("", d.Name, ext)
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	var originalText string
 	expected, removeAfter := "-", ""
 	if original != nil {
@@ -332,12 +345,12 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if doc.Exists && original.SHA != "" && doc.SHA != original.SHA {
+		if !doc.Exists || original.SHA != "" && doc.SHA != original.SHA {
 			return "", locales.Err("cfgAgentChanged", "tool", s.spec.DisplayName())
 		}
 		originalText = doc.Content
 		if target == original.File {
-			expected = "*"
+			expected = doc.SHA
 		} else {
 			removeAfter = dir + "/" + original.File
 		}
@@ -355,8 +368,11 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 	} else {
 		payload = []byte(renderAgent(d, originalText, s.spec.paths))
 	}
-	_, err := store(dir+"/"+target, payload, expected, removeAfter)
+	_, err := storeFileLocked(dir+"/"+target, payload, expected, removeAfter, false)
 	if err == ErrConflict {
+		if expected != "-" {
+			return "", locales.Err("cfgAgentChanged", "tool", s.spec.DisplayName())
+		}
 		return "", locales.Err("cfgAgentExists", "name", d.Name)
 	}
 	return target, err
@@ -367,6 +383,8 @@ func (s *Store) DeleteAgent(file string) error {
 	if err := relativeProblemFor(file, s.agentExt()); err != nil {
 		return err
 	}
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	if err := os.Remove(s.agentsRoot() + "/" + file); err != nil && !os.IsNotExist(err) {
 		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
 	}
