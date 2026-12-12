@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // Summary 是 Codex 会话的概要信息，对应 Zeta 会话列表的一项。
@@ -39,6 +40,7 @@ type Timeline struct {
 	codexDir      string
 	sessionID     string
 	mainTokens    [3]int64
+	usageEvents   []usageEvent
 	subagentCalls []subagentCallRecord
 }
 
@@ -87,16 +89,19 @@ type responseItemPayload struct {
 }
 
 type eventMsgPayload struct {
+	TurnID           string `json:"turn_id"`
 	Type             string `json:"type"`
 	Message          string `json:"message"`
 	LastAgentMessage string `json:"last_agent_message"`
 	Info             *struct {
-		LastTokenUsage  *tokenUsageFields `json:"last_token_usage"`
-		TotalTokenUsage *tokenUsageFields `json:"total_token_usage"`
+		ModelContextWindow int64             `json:"model_context_window"`
+		LastTokenUsage     *tokenUsageFields `json:"last_token_usage"`
+		TotalTokenUsage    *tokenUsageFields `json:"total_token_usage"`
 	} `json:"info"`
 }
 
 type tokenUsageFields struct {
+	CacheWriteInputTokens int64 `json:"cache_write_input_tokens"`
 	InputTokens           int64 `json:"input_tokens"`
 	CachedInputTokens     int64 `json:"cached_input_tokens"`
 	OutputTokens          int64 `json:"output_tokens"`
@@ -271,16 +276,38 @@ type timelineBuilder struct {
 	seq             int
 	currentModel    string
 	currentEffort   string
-	lastUsage       *tokenUsageSnapshot
-	hasPrevTotal    bool
-	prevTotal       [3]int64
+	turnID          string
 	pendingSubagent map[string]subagentCallSpec
 }
 
-type tokenUsageSnapshot struct {
-	InputTokens          int64 `json:"input_tokens"`
-	CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
-	OutputTokens         int64 `json:"output_tokens"`
+// 用量与可见消息分开记录。请求可能只调用工具，也可能在最后一条文字回复之后才上报用量。
+type usageEvent struct {
+	sample    usage.CodexUsage
+	childCall string
+	compact   bool
+}
+
+// FullUsage 汇总所有轮次，不受消息列表分页影响。
+func (tl *Timeline) FullUsage(child func(string) *conv.HistoryEvent) *usage.Tracker {
+	t := usage.New()
+	for _, ev := range tl.usageEvents {
+		switch {
+		case ev.compact:
+			t.ObserveHistory([]byte(`{"type":"system","subtype":"compact_boundary"}`))
+		case ev.childCall != "":
+			if child == nil {
+				continue
+			}
+			if u := child(ev.childCall); u != nil {
+				for _, m := range u.Models {
+					t.AddCodexChild(ev.sample.TurnID, m.Model, m.Usage.Tokens())
+				}
+			}
+		default:
+			t.ObserveCodex(ev.sample)
+		}
+	}
+	return t
 }
 
 func (b *timelineBuilder) addEvent(ev conv.HistoryEvent) {
@@ -335,6 +362,9 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 	case "turn_context":
 		var tc turnContextPayload
 		if json.Unmarshal(rl.Payload, &tc) == nil {
+			if tc.TurnID != "" {
+				b.turnID = tc.TurnID
+			}
 			if tc.Model != "" {
 				b.currentModel = tc.Model
 				b.tl.Model = tc.Model
@@ -345,6 +375,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			}
 		}
 	case "compacted":
+		b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{compact: true})
 		b.addEvent(conv.HistoryEvent{
 			Type:      "system",
 			Subtype:   "compact_boundary",
@@ -359,32 +390,34 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 	}
 }
 
+func (tu *tokenUsageFields) tokens() *usage.Tokens {
+	if tu == nil {
+		return nil
+	}
+	v := normalizeCodexTokens(tu)
+	return &usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2], CacheWrite: tu.CacheWriteInputTokens}
+}
+
 func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 	var ev eventMsgPayload
-	if json.Unmarshal(raw, &ev) != nil || ev.Type != "token_count" || ev.Info == nil {
+	if json.Unmarshal(raw, &ev) != nil {
+		return
+	}
+	if ev.Type == "task_started" {
+		b.turnID = ev.TurnID
+	}
+	if ev.Type != "token_count" || ev.Info == nil {
 		return
 	}
 	if total := ev.Info.TotalTokenUsage; total != nil {
-		cur := normalizeCodexTokens(total)
-		delta := tokenDelta(cur, b.prevTotal, b.hasPrevTotal)
-		b.prevTotal, b.hasPrevTotal = cur, true
-		b.tl.mainTokens = addTriplet(b.tl.mainTokens, delta)
+		b.tl.mainTokens = normalizeCodexTokens(total)
 	} else if last := ev.Info.LastTokenUsage; last != nil {
 		b.tl.mainTokens = addTriplet(b.tl.mainTokens, normalizeCodexTokens(last))
 	}
-	tu := ev.Info.LastTokenUsage
-	if tu == nil {
-		tu = ev.Info.TotalTokenUsage
-	}
-	if tu == nil {
-		return
-	}
-	tok := normalizeCodexTokens(tu)
-	b.lastUsage = &tokenUsageSnapshot{
-		InputTokens:          tok[0],
-		OutputTokens:         tok[1],
-		CacheReadInputTokens: tok[2],
-	}
+	b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: usage.CodexUsage{
+		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.currentModel, Window: ev.Info.ModelContextWindow,
+		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
+	}})
 }
 
 func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
@@ -396,6 +429,10 @@ func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 	case "user":
 		if isInternalUserContext(text) {
 			return
+		}
+		// 旧记录没有轮次标识时才按用户消息分轮，避免把同轮追加的消息算成新一轮。
+		if b.turnID == "" || strings.HasPrefix(b.turnID, "legacy-") {
+			b.turnID = fmt.Sprintf("legacy-%d", b.seq+1)
 		}
 		var peerMeta sessionproto.PeerMeta
 		var rawEnvelope string
@@ -433,17 +470,6 @@ func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 				},
 			},
 		}
-		if b.currentModel != "" || b.lastUsage != nil {
-			ev.Raw = fsutil.MarshalRaw(map[string]any{
-				"type": "assistant",
-				"message": map[string]any{
-					"id":    msgID,
-					"model": b.currentModel,
-					"usage": b.lastUsage,
-				},
-			})
-			b.lastUsage = nil
-		}
 		b.addEvent(ev)
 	}
 }
@@ -476,6 +502,7 @@ func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
 		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq+1))
 		in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
 		if isSubagentToolName(ri.Name) {
+			b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: usage.CodexUsage{TurnID: b.turnID}, childCall: callID})
 			if b.pendingSubagent == nil {
 				b.pendingSubagent = map[string]subagentCallSpec{}
 			}

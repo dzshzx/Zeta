@@ -247,3 +247,33 @@ func TestProcessStartedIgnoresCompactPercentWhenHarnessLacksAutoCompact(t *testi
 		t.Fatalf("agy 不支持自动压缩百分比，CompactAt 应保持 %d，实际 %+v", reported, got)
 	}
 }
+
+func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
+	h := newHarness(t)
+	history := usage.New()
+	history.ObserveCodex(usage.CodexUsage{TurnID: "one", Model: "gpt-6.3-astra", Total: &usage.Tokens{Input: 100, Output: 10}})
+	h.history = HistoryResult{FullUsage: history, Events: []HistoryEvent{histUser("u1", "旧问题")}}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w", "harness": "codex"})
+	c := h.conv(1, "a")
+	waitFor(t, "加载历史用量", func() bool {
+		h.settle(c)
+		return h.state(1, "loading_history") == false
+	})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
+	l := h.link(0)
+	h.feed(c, l, initLine("s1"), `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"two","model":"gpt-6.3-astra","total":{"input":120,"cache_read":80,"output":15}}}}`)
+	check := func() {
+		t.Helper()
+		var u usage.Usage
+		b, _ := json.Marshal(h.state(1, "usage"))
+		if err := json.Unmarshal(b, &u); err != nil {
+			t.Fatal(err)
+		}
+		if len(u.Turns) != 2 || u.Turns[1].Tokens != (usage.Tokens{Input: 20, CacheRead: 80, Output: 5}) || u.Total.Input != 120 || u.CostPartial {
+			t.Fatalf("客户端收到的用量 = %s", b)
+		}
+	}
+	check()
+	h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"two","duration_ms":50,"stop_reason":"cancelled","usage":{"input_tokens":20,"output_tokens":5}}`)
+	check()
+}

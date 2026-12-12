@@ -119,6 +119,7 @@ type Timeline struct {
 	MetaEffort string
 	HookSeen   []string
 	Usages     func(*Env) SubagentUsages
+	FullUsage  func(func(string) *conv.HistoryEvent) *ctxusage.Tracker
 }
 
 // SubagentFound 是定位到的子代理记录与元信息。

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -156,7 +156,10 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 		if len(tl.Events) != 6 || len(tl.Owners) != 6 {
 			t.Fatalf("got %d events (owners %d), want 6: %+v", len(tl.Events), len(tl.Owners), tl.Events)
 		}
-		assertAssistantUsage(t, tl.Events[4], 900, 300, 150)
+		u := tl.FullUsage(nil).Snapshot(nil)
+		if u.Total != (usage.Tokens{Input: 900, CacheRead: 300, Output: 150}) || u.Compactions != 1 {
+			t.Fatalf("unexpected usage: %+v", u)
+		}
 
 		role, text, found := SearchTranscript(context.Background(), tc.path, tc.needle)
 		if !found || role != tc.role || !strings.Contains(strings.ToLower(text), tc.needle) {
@@ -170,26 +173,6 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 	}
 	if len(RecordsNamed(codexDir, testSID2)) != 0 {
 		t.Fatal("expected deleted session to have no remaining records")
-	}
-}
-
-func assertAssistantUsage(t *testing.T, ev conv.HistoryEvent, wantIn, wantCacheRead, wantOut int64) {
-	t.Helper()
-	var parsed struct {
-		Message struct {
-			Usage struct {
-				InputTokens          int64 `json:"input_tokens"`
-				CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
-				OutputTokens         int64 `json:"output_tokens"`
-			} `json:"usage"`
-		} `json:"message"`
-	}
-	if err := json.Unmarshal(ev.Raw, &parsed); err != nil {
-		t.Fatalf("unmarshal assistant raw %s: %v", ev.Raw, err)
-	}
-	u := parsed.Message.Usage
-	if u.InputTokens != wantIn || u.CacheReadInputTokens != wantCacheRead || u.OutputTokens != wantOut {
-		t.Fatalf("unexpected assistant message.usage: %+v, want (%d, %d, %d)", u, wantIn, wantCacheRead, wantOut)
 	}
 }
 

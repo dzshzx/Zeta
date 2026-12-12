@@ -234,9 +234,12 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	} else if explicit := deps.Store.Efforts.Get(spec.Session); explicit != "" {
 		c.effort = explicit
 	}
-	go c.loop()
 	if spec.File != "" {
 		c.loadingHistory = true
+		c.usage.AwaitHistory()
+	}
+	go c.loop()
+	if spec.File != "" {
 		go c.loadHistory(spec.File)
 	}
 	return c

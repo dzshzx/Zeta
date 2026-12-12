@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
+	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
 // fakeAppServer 在内存中用 io.Pipe 模拟 codex app-server 的 JSONL stdio 协议（不含 "jsonrpc":"2.0" 字段）。
@@ -322,13 +323,26 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "go test ./...", "status": "completed", "exitCode": 0, "aggregatedOutput": "PASS\n"}})
 		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-1", "delta": "All tests passed."})
 		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "m-1", "type": "agentMessage", "text": "All tests passed."}})
+		for _, id := range []string{"other", "turn-1", "turn-1"} {
+			n := 500
+			if id == "other" {
+				n = 5000
+			}
+			h.srv.notify("thread/tokenUsage/updated", map[string]any{
+				"threadId": "thr-1", "turnId": id,
+				"tokenUsage": map[string]any{
+					"last":  map[string]any{"inputTokens": n, "outputTokens": 50},
+					"total": map[string]any{"inputTokens": n, "outputTokens": 50},
+				},
+			})
+		}
 		h.srv.notify("thread/tokenUsage/updated", map[string]any{
 			"threadId": "thr-1",
 			"turnId":   "turn-1",
 			"tokenUsage": map[string]any{
 				"modelContextWindow": 200000,
 				"last":               map[string]any{"inputTokens": 1200, "outputTokens": 300, "cachedInputTokens": 400},
-				"total":              map[string]any{"inputTokens": 1200, "outputTokens": 300, "cachedInputTokens": 400},
+				"total":              map[string]any{"inputTokens": 1700, "outputTokens": 350, "cachedInputTokens": 400},
 			},
 		})
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "completed", "durationMs": 42}})
@@ -350,11 +364,35 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 	}
 	modelUsage, _ := res["modelUsage"].(map[string]any)
 	mu, _ := modelUsage["gpt-5.4"].(map[string]any)
-	if mu["inputTokens"] != float64(800) || mu["outputTokens"] != float64(300) || mu["cacheReadInputTokens"] != float64(400) {
+	if mu["inputTokens"] != float64(1300) || mu["outputTokens"] != float64(350) || mu["cacheReadInputTokens"] != float64(400) {
 		t.Fatalf("unexpected modelUsage: %v", modelUsage)
 	}
 
 	assertStreamedTurnBlocks(t, h.outBuf.Lines())
+	tracker := ctxusage.New()
+	for _, frame := range h.outBuf.Lines() {
+		if frame["type"] == "result" {
+			checkLiveUsage(t, tracker.Snapshot(nil))
+		}
+		line, err := json.Marshal(frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracker.Observe(line)
+	}
+	u := tracker.Snapshot(nil)
+	checkLiveUsage(t, u)
+	if u.Turns[0].DurationMs == nil || *u.Turns[0].DurationMs != 42 {
+		t.Fatalf("轮次耗时 = %+v", u.Turns)
+	}
+}
+
+func checkLiveUsage(t *testing.T, u ctxusage.Usage) {
+	t.Helper()
+	if len(u.Turns) != 1 || u.Total != (ctxusage.Tokens{Input: 1300, CacheRead: 400, Output: 350}) ||
+		u.TotalCost == nil || u.CostPartial || *u.ContextTokens != 1200 || *u.ContextWindow != 200000 {
+		t.Fatalf("用量 = %+v", u)
+	}
 }
 
 func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
