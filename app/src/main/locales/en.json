@@ -1994,7 +1994,7 @@
   "relayDeleteTitle": "Delete {name}?",
   "relayDeleteSummary": "Deletes this relay's settings and the key file Zeta saved for it.",
   "relayDeleteFailed": "Not deleted: {reason}",
-  "settingsDefaultsFooter": "Used for new {tool} conversations on this device. With a relay, the default model is saved in the relay settings. Choices made in a conversation apply only there.{effort, select, per_model { Default model and thinking effort share the same setting as the terminal.} fixed { Thinking effort is stored per model.} other {}}{context, select, yes { The context window is the most tokens a conversation uses; auto-compact goes by it, or by the model's own window if that is smaller.} other {}}",
+  "settingsDefaultsFooter": "Used for new {tool} conversations on this device. With a relay, the default model is saved in the relay settings. Choices made in a conversation apply only there.{effort, select, per_model { Default model and thinking effort share the same setting as the terminal.} fixed { Thinking effort is stored per model.} other {}}{context, select, yes { The context window is the most tokens a conversation uses; auto-compact goes by it, or by the model's own window if that is smaller.} other {}}{sandbox, select, yes { The default permission mode is also written to the configuration shared with the terminal, and turns its sandbox off.} other {}}",
   "settingsDefaultsNotRead": "{tool} settings not loaded yet",
   "settingsDefaultsReading": "Loading {tool} settings…",
   "settingsModelListReading": "Loading model list…",

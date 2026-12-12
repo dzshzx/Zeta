@@ -118,6 +118,8 @@ type HarnessCaps struct {
 	MCPPanel bool `json:"mcp_panel,omitempty"`
 	// Sandbox：起进程时能选沙箱（conv.set_sandbox）
 	Sandbox bool `json:"sandbox,omitempty"`
+	// ModeTurnsOffSandbox：设默认权限模式时把这种工具配置里的沙箱一并关掉，终端里也生效
+	ModeTurnsOffSandbox bool `json:"mode_turns_off_sandbox,omitempty"`
 	// AllowAll：有「本对话全部放行」（conv.set_allow_all）
 	AllowAll bool `json:"allow_all,omitempty"`
 	// AutoCompact：有自动压缩，设备设置里的自动压缩和压缩时机对它起作用

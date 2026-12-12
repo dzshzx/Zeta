@@ -83,6 +83,8 @@ type bridge struct {
 	currentEffort    string
 	effortOverridden bool
 	userMode         string
+	modeChosen       bool // userMode 是起进程时指定的或后来选的，不照配置定
+	configRead       bool // config/read 读成过（见 loadConfig）
 	models           json.RawMessage
 	windowSize       int64
 	contextTokens    int64
@@ -126,6 +128,7 @@ func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *
 		home:             opts.Home,
 		stderr:           stderr,
 		userMode:         userMode,
+		modeChosen:       opts.PermissionMode != "",
 		currentModel:     opts.Model,
 		currentEffort:    opts.Effort,
 		effortOverridden: strings.TrimSpace(opts.Effort) != "",
@@ -171,6 +174,12 @@ func (b *bridge) start() error {
 		b.shutdown()
 		return fmt.Errorf("codex initialize: %w", err)
 	}
+	b.load()
+	return nil
+}
+
+// load 读开会话要用的配置、模型与技能。配置在模型之前读：默认模型以配置的为准。
+func (b *bridge) load() {
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
@@ -183,7 +192,6 @@ func (b *bridge) start() error {
 		b.loadSkills()
 	}()
 	wg.Wait()
-	return nil
 }
 
 func (b *bridge) shutdown() {
@@ -298,24 +306,28 @@ func (b *bridge) ensureThread() error {
 	b.sessMu.Lock()
 	defer b.sessMu.Unlock()
 
-	var alreadyReady bool
+	var alreadyReady, configRead bool
+	if !b.RunOnLoop(func() { alreadyReady, configRead = b.SessionID() != "", b.configRead }) {
+		return errors.New("codex bridge closed")
+	}
+	if alreadyReady {
+		return nil
+	}
+	if !configRead {
+		// 配置写坏时上次没读成，用户改好后在同一个对话里重发
+		b.loadConfig()
+	}
+
 	var resume string
 	var fork bool
 	var model, mode string
 	if !b.RunOnLoop(func() {
-		if b.SessionID() != "" {
-			alreadyReady = true
-			return
-		}
 		resume = b.opts.Resume
 		fork = b.opts.ForkSession
 		model = b.currentModel
 		mode = b.userMode
 	}) {
 		return errors.New("codex bridge closed")
-	}
-	if alreadyReady {
-		return nil
 	}
 
 	method, params := b.threadOpenRequest(resume, fork, model, mode)
@@ -376,13 +388,10 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	b.opts.Resume = ""
 	b.opts.ForkSession = false
 	b.currentModel = cmp.Or(b.currentModel, model, b.defaultModel)
-	if reasoningEffort != "" {
-		if b.defaultEffort == "" {
-			b.defaultEffort = reasoningEffort
-		}
-		if !b.effortOverridden && b.currentEffort == "" {
-			b.currentEffort = reasoningEffort
-		}
+	// 清空会话后新线程的强度照配置，和续接来的旧会话可能不同，每次都以这次的应答为准
+	b.defaultEffort = reasoningEffort
+	if !b.effortOverridden {
+		b.currentEffort = reasoningEffort
 	}
 	return strings.TrimSpace(b.title)
 }
@@ -429,7 +438,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 			b.ReplyControlError(reqID, "unknown permission mode: "+req.Mode)
 			return
 		}
-		b.userMode = mode
+		b.userMode, b.modeChosen = mode, true
 		b.emitModeStatus()
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	case "apply_flag_settings":

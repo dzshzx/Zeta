@@ -45,33 +45,49 @@ func codexDefaultsOf(s *object) Defaults {
 		Model:                      nonBlank(s, "model"),
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
 		CompactWindow:              readCompactWindow(s, "model_context_window"),
-		PermissionMode:             codexModeOf(s),
+		PermissionMode:             codexModeSetting(s),
 		AutoCompactTokenLimit:      readPositiveInt64(s, "model_auto_compact_token_limit"),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Efforts:                    []ModelEffort{},
 	}
 }
 
-// codexModeOf 是配置对应的权限模式；两个键都没设时是空串。
+// codexModeOf 是配置对应的权限模式；三个键都没设时是空串。
 func codexModeOf(s *object) string {
-	approval, reviewer := nonBlank(s, "approval_policy"), nonBlank(s, "approvals_reviewer")
-	if approval == "" && reviewer == "" {
+	approval, reviewer, sandbox := nonBlank(s, "approval_policy"), nonBlank(s, "approvals_reviewer"), nonBlank(s, "sandbox_mode")
+	if approval == "" && reviewer == "" && sandbox == "" {
 		return ""
 	}
-	return harnessdef.CodexConfigMode(approval, reviewer)
+	return harnessdef.CodexConfigMode(approval, reviewer, sandbox)
 }
 
-// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析新对话默认的权限模式；文件无效或未设时返回空串。
+// codexModeSetting 是设置页显示的权限模式。approval_policy 是 untrusted 时 Codex 起不来，原样给出：
+// 界面照原文显示、两档都没选中，选哪一档都会写回能用的值。
+func codexModeSetting(s *object) string {
+	if v := nonBlank(s, "approval_policy"); v == harnessdef.CodexApprovalUntrusted {
+		return v
+	}
+	return codexModeOf(s)
+}
+
+// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析新对话默认的权限模式；没设时返回空串，文件无效时不放宽，按自动审批。
 func CodexDefaultModeFromConfig(data []byte) string {
 	o, err := parseTOMLObject(data)
 	if err != nil {
-		return ""
+		return harnessdef.CodexModeAutoReview
 	}
 	return codexModeOf(o)
 }
 
 // applyCodexDefaultMode 把权限模式写成 ~/.codex/config.toml 的三项，终端里的 codex 也照它：不开沙箱，高危命令问用户或交给自动审核。
+// 空串是清掉这三项，恢复 Codex 的默认。
 func applyCodexDefaultMode(s *object, mode string) error {
+	if strings.TrimSpace(mode) == "" {
+		for _, key := range []string{"approval_policy", "approvals_reviewer", "sandbox_mode"} {
+			setOrDelete(s, key, nil)
+		}
+		return nil
+	}
 	norm, ok := harnessdef.NormalizeCodexMode(mode)
 	if !ok {
 		return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())

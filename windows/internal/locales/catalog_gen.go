@@ -1476,9 +1476,10 @@ func (msgs Messages) ClaudecfgDefaultsTitle() string {
 //
 // 「新对话默认」的说明；name 是工具名，effort
 // 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空）。
-func ClaudecfgDefaultsFooter(name string, effort string, context string) string {
-	return In(i18n.Locale()).ClaudecfgDefaultsFooter(name, effort, context)
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），sandbox
+// 是关沙箱那句（claudecfgDefaultsSandboxOff，没有时为空）。
+func ClaudecfgDefaultsFooter(name string, effort string, context string, sandbox string) string {
+	return In(i18n.Locale()).ClaudecfgDefaultsFooter(name, effort, context, sandbox)
 }
 
 // ClaudecfgDefaultsFooter says "用于该设备上新建的 {name} …"
@@ -1486,9 +1487,10 @@ func ClaudecfgDefaultsFooter(name string, effort string, context string) string 
 //
 // 「新对话默认」的说明；name 是工具名，effort
 // 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空）。
-func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, context string) string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "context": context})
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），sandbox
+// 是关沙箱那句（claudecfgDefaultsSandboxOff，没有时为空）。
+func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, context string, sandbox string) string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "context": context, "sandbox": sandbox})
 }
 
 // ClaudecfgNotRead says "尚未读取到 {name} 的设置"
@@ -16225,6 +16227,22 @@ func ClaudecfgDefaultsEffortPerModel() string {
 // effort 为 per_model）。
 func (msgs Messages) ClaudecfgDefaultsEffortPerModel() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortPerModel", nil)
+}
+
+// ClaudecfgDefaultsSandboxOff says "默认权限模式也写入终端共用的配置，并关闭其中的沙箱。"
+// in the language the app shows.
+//
+// 「新对话默认」说明里的一句：工具描述的
+// mode_turns_off_sandbox 为真时才有。
+func ClaudecfgDefaultsSandboxOff() string { return In(i18n.Locale()).ClaudecfgDefaultsSandboxOff() }
+
+// ClaudecfgDefaultsSandboxOff says "默认权限模式也写入终端共用的配置，并关闭其中的沙箱。"
+// in the language of msgs.
+//
+// 「新对话默认」说明里的一句：工具描述的
+// mode_turns_off_sandbox 为真时才有。
+func (msgs Messages) ClaudecfgDefaultsSandboxOff() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsSandboxOff", nil)
 }
 
 // ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"

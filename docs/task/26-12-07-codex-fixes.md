@@ -11,10 +11,14 @@
 
 ## 权限模式
 
-- **两档**：设置页「默认权限模式」与聊天页菜单同一组，都不开沙箱、都让 Codex 来问（`approval_policy=on-request`），差别在由谁答。「完全放行」（默认）把 Codex 内置拦下的高危命令和用户规则里写了要问的命令留给用户，别的确认由 `helper/codexbridge/modes.go` 的 `autoAccept` 当场同意；「自动审批」交给 Codex 的自动审核（`approvals_reviewer=auto_review`），可能同意也可能拒绝。
+- **两档**：设置页「默认权限模式」与聊天页菜单同一组，都不开沙箱、都让 Codex 来问（`approval_policy=on-request`），差别在由谁答。「完全放行」（默认）把 Codex 内置拦下的高危命令和用户规则里写了要问的命令留给用户，别的确认由 `helper/codexbridge/modes.go` 的 `autoAccept` 当场同意（MCP 服务器自己的表单和模型的提问仍由用户答）；「自动审批」交给 Codex 的自动审核（`approvals_reviewer=auto_review`），可能同意也可能拒绝。
 - **不用 `never`**：`codex-cli 0.177.3` 实测，`approval_policy=never`（含 `--yolo`）遇到 `rm -rf` 一类内置高危命令不问就直接拒绝；`on-request` 加不开沙箱时，命令里只有它们会来问，`git reset --hard`、`sudo`、`chmod -R` 等直接执行。`untrusted` 已不支持，写了整个 Codex 起不来。
-- **配置**：设置页写 `~/.codex/config.toml` 的 `approval_policy`、`approvals_reviewer`、`sandbox_mode` 三项，终端里的 `codex` 同样生效；读的时候只看前两项，`sandbox_mode` 不影响 Zeta。附加目录经 `runtimeWorkspaceRoots` 告诉 Codex。
-- **旧名字**：`harnessdef.NormalizeCodexMode` 认得旧档名与别的工具的模式名，原来就全部放行的换成完全放行，其余换成自动审批。
+- **配置**：设置页写 `~/.codex/config.toml` 的 `approval_policy`、`approvals_reviewer`、`sandbox_mode` 三项，终端里的 `codex` 同样生效；设置页说明里写明会关闭沙箱。读的时候见 `harnessdef.CodexConfigMode`：配置里还开着沙箱的（早先设置页的只读、按需询问、自动执行）按自动审批，不变成完全放行；配置读不成也先按自动审批，打开会话前再读一次。`untrusted` 在设置页照原文显示，选一档即写回能用的值。附加目录经 `runtimeWorkspaceRoots` 告诉 Codex。
+- **名字**：两档的取值沿用已发布版本的 `full-auto` 与 `danger-full-access`，升级时还在跑的旧桥接、旧客户端与存着的定时任务都认得。其余旧档名与别的工具的模式名由 `harnessdef.NormalizeCodexMode` 换算，同一张表经 `HarnessInfo.ModeAliases` 给手机端：原来就全部放行的换成完全放行，其余换成自动审批。
+- **未做**：
+  - 项目目录的 `.codex/config.toml` 也能设审批人，桥接按它定默认档，`conv` 的 `DefaultMode` 只读家目录的。后台运行先起的进程切回没选过模式的用户时，可能用了家目录的那一档。做法：桥接在 `initialize` 应答里报配置对应的默认档，`conv` 优先用它。
+  - 分支会话没指定模型时，`thread/fork` 用配置默认的模型与思考强度，不沿用原会话的（`thread/resume` 会沿用）。做法：`forkPlan` 把原会话的模型与强度带给桥接。
+  - 恢复默认思考强度后 `turn/start` 不带 `effort`，Codex 仍按上一轮的跑，界面却显示默认。做法：恢复后的下一轮显式带上默认强度，当前模型不支持时带模型自己的默认。
 
 ## 控制应答与通知隔离
 

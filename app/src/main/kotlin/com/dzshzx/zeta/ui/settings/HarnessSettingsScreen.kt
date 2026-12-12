@@ -148,6 +148,7 @@ private fun hostDefaultsGroup(
                 desc.title,
                 desc.caps.effort,
                 if (desc.caps.contextWindow) "yes" else "no",
+                if (desc.caps.modeTurnsOffSandbox) "yes" else "no",
             ),
     ) {
         if (deviceSettings.claudeDefaults(backend, harness) == null) {

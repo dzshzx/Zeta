@@ -42,6 +42,7 @@ internal data class HarnessRelayWire(
 internal data class HarnessCapsWire(
     @SerialName("mcp_panel") val mcpPanel: Boolean = false,
     val sandbox: Boolean = false,
+    @SerialName("mode_turns_off_sandbox") val modeTurnsOffSandbox: Boolean = false,
     @SerialName("allow_all") val allowAll: Boolean = false,
     @SerialName("auto_compact") val autoCompact: Boolean = false,
     @SerialName("auto_compact_limit") val autoCompactLimit: Boolean = false,

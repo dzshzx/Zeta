@@ -539,7 +539,7 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 	// 3. Codex 自动审批视为免审批：低权限发信触发扣留；用户选 ReplyAllow（仅本次）交付且不把 hop 清零
 	links[0].emit(host.Line{Data: []byte(`{"type":"result","subtype":"success","is_error":false}`)})
 	_, _ = c.Call(func() (any, error) {
-		c.modes.user = "auto-review"
+		c.modes.user = "full-auto"
 		return nil, nil
 	})
 	held, err := m.DeliverPeer(targetSid, sessionproto.HarnessCodex, "Codex 实现", PeerDeliveryRequest{

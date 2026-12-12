@@ -730,7 +730,7 @@ class ClaudeDefaultsTest {
                 }
                 .onCall("claudecfg.defaults") {
                     Json.parseToJsonElement(
-                        """{"defaults":{"model":"","permissionMode":"auto-review","efforts":[],"effort":"high"},""" +
+                        """{"defaults":{"model":"","permissionMode":"full-auto","efforts":[],"effort":"high"},""" +
                             """"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[50,70],"autoTitle":true,"cwd":"/w"},""" +
                             """"effort":{"mode":"per_model","rows":[],"inlineValue":"high","inlineLevels":["low","medium","high","xhigh","max","ultra"],"inlineClearable":true}}""",
                     )
@@ -752,7 +752,7 @@ class ClaudeDefaultsTest {
             }
             h.deviceSettings.updateClaudeDefaults(
                 Backends.LOCAL,
-                ClaudeDefaults("gpt-5.4-mini", "auto-review", emptyMap(), null),
+                ClaudeDefaults("gpt-5.4-mini", "full-auto", emptyMap(), null),
                 Harnesses.CODEX,
             )
             awaitCore {

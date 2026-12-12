@@ -635,6 +635,7 @@
       },
       "rule_example": "",
       "caps": {
+        "mode_turns_off_sandbox": true,
         "auto_compact_limit": true,
         "context_window": true,
         "rule_files": true,
@@ -652,34 +653,33 @@
         ]
       },
       "permission_modes": [
-        "auto-review",
-        "full-access"
+        "full-auto",
+        "danger-full-access"
       ],
       "permission_mode_options": [
         {
-          "value": "auto-review",
+          "value": "full-auto",
           "label": "自动审批",
           "label_code": "harnessModeCodexAutoReview",
           "risk": "auto"
         },
         {
-          "value": "full-access",
+          "value": "danger-full-access",
           "label": "完全放行",
           "label_code": "harnessModeCodexFullAccess",
           "risk": "danger"
         }
       ],
-      "default_mode": "full-access",
+      "default_mode": "danger-full-access",
       "mode_aliases": {
-        "acceptEdits": "auto-review",
-        "auto": "auto-review",
-        "bypassPermissions": "full-access",
-        "danger-full-access": "full-access",
-        "default": "auto-review",
-        "full-auto": "auto-review",
-        "on-request": "auto-review",
-        "plan": "auto-review",
-        "read-only": "auto-review"
+        "acceptEdits": "full-auto",
+        "auto": "full-auto",
+        "bypassPermissions": "danger-full-access",
+        "default": "full-auto",
+        "on-request": "full-auto",
+        "plan": "full-auto",
+        "read-only": "full-auto",
+        "untrusted": "full-auto"
       },
       "mode_unset": {
         "value": "",

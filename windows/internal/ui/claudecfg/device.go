@@ -142,7 +142,7 @@ func (p *Page) defaultsSection(c *ui.Context) {
 
 // defaultsFooter 是「新对话默认」的说明：思考强度怎么存照工具描述的分档方式，能设上下文窗口时再说它和自动压缩的关系。
 func defaultsFooter(h sessionproto.HarnessInfo) string {
-	effort, context := "", ""
+	effort, context, sandbox := "", "", ""
 	switch h.Caps.Effort {
 	case sessionproto.EffortFixed:
 		effort = locales.ClaudecfgDefaultsEffortFixed()
@@ -152,7 +152,10 @@ func defaultsFooter(h sessionproto.HarnessInfo) string {
 	if h.Caps.ContextWindow {
 		context = locales.ClaudecfgDefaultsContextWindow()
 	}
-	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context))
+	if h.Caps.ModeTurnsOffSandbox {
+		sandbox = locales.ClaudecfgDefaultsSandboxOff()
+	}
+	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context, sandbox))
 }
 
 // modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：按 hub/claudecfg 统一投影决定是否显示、可选档位及是否允许清回默认。

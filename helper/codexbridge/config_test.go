@@ -27,14 +27,34 @@ func TestConfigReadUsesSessionDir(t *testing.T) {
 	}
 }
 
-func TestConfigReadErrorUsesDefaultMode(t *testing.T) {
+// 配置读不成时不知道用户设的是哪一档：先按自动审批，改好后在同一个桥接里打开会话前再读一次。
+func TestConfigReadErrorDoesNotLoosen(t *testing.T) {
+	fail := func(h *testHarness) {
+		h.srv.on("config/read", func(id, _ json.RawMessage) {
+			h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32603, "message": "bad config"}})
+		})
+		h.b.loadConfig()
+	}
 	h := newTestHarness(t, RunOptions{})
+	fail(h)
+	if open, body := h.initialize("thread/start", "gpt-5.4"); open.ApprovalsReviewer != "auto_review" || body["current_permission_mode"] != "full-auto" {
+		t.Fatalf("读不到配置时打开会话的参数 = %+v，应答 = %v", open, body)
+	}
+
+	h = newTestHarness(t, RunOptions{})
+	fail(h)
 	h.srv.on("config/read", func(id, _ json.RawMessage) {
-		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "method not found"}})
+		h.srv.reply(id, map[string]any{"config": map[string]any{"model": "gpt-5.5", "approval_policy": "never"}})
 	})
-	h.b.loadConfig()
-	if h.b.userMode != "full-access" {
-		t.Fatalf("config/read 失败时的权限模式 = %q", h.b.userMode)
+	if open, body := h.initialize("thread/start", "gpt-5.5"); open.ApprovalsReviewer != "user" || body["current_permission_mode"] != "danger-full-access" {
+		t.Fatalf("配置改好后打开会话的参数 = %+v，应答 = %v", open, body)
+	}
+
+	h = newTestHarness(t, RunOptions{})
+	h.setMode("danger-full-access")
+	fail(h)
+	if open, _ := h.initialize("thread/start", "gpt-5.4"); open.ApprovalsReviewer != "user" {
+		t.Fatalf("选过的模式不应被配置盖掉：%+v", open)
 	}
 }
 
@@ -106,14 +126,14 @@ func TestPermissionModes(t *testing.T) {
 		config       map[string]any
 		want, review string
 	}{
-		{"配置没设", "", map[string]any{}, "full-access", "user"},
-		{"配置是从不审批加完全访问", "", map[string]any{"approval_policy": "never", "sandbox_mode": "danger-full-access"}, "full-access", "user"},
-		{"配置开了沙箱也不开", "", map[string]any{"approval_policy": "on-request", "sandbox_mode": "read-only"}, "full-access", "user"},
-		{"配置是自动审核", "", map[string]any{"approval_policy": "on-request", "approvals_reviewer": "auto_review"}, "auto-review", "auto_review"},
-		{"审批按类别细分时看审批人", "", map[string]any{"approval_policy": granular, "approvals_reviewer": "auto_review"}, "auto-review", "auto_review"},
-		{"指定的盖过配置", "full-access", map[string]any{"approvals_reviewer": "auto_review"}, "full-access", "user"},
-		{"旧档名", "read-only", map[string]any{}, "auto-review", "auto_review"},
-		{"不认识的不放宽", "bogus", map[string]any{}, "auto-review", "auto_review"},
+		{"配置没设", "", map[string]any{}, "danger-full-access", "user"},
+		{"配置是从不审批加完全访问", "", map[string]any{"approval_policy": "never", "sandbox_mode": "danger-full-access"}, "danger-full-access", "user"},
+		{"配置开着沙箱的不放宽成完全放行", "", map[string]any{"approval_policy": "on-request", "sandbox_mode": "read-only"}, "full-auto", "auto_review"},
+		{"配置是自动审核", "", map[string]any{"approval_policy": "on-request", "approvals_reviewer": "auto_review"}, "full-auto", "auto_review"},
+		{"审批按类别细分时看审批人", "", map[string]any{"approval_policy": granular, "approvals_reviewer": "auto_review"}, "full-auto", "auto_review"},
+		{"指定的盖过配置", "danger-full-access", map[string]any{"approvals_reviewer": "auto_review"}, "danger-full-access", "user"},
+		{"旧档名", "read-only", map[string]any{}, "full-auto", "auto_review"},
+		{"不认识的不放宽", "bogus", map[string]any{}, "full-auto", "auto_review"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: tc.mode}}, tc.config)
@@ -136,11 +156,52 @@ func TestSwitchModeChangesReviewer(t *testing.T) {
 	h := newTestHarness(t, RunOptions{})
 	turn := h.turns()
 	h.initialize("thread/start", "gpt-5.4")
-	for _, step := range []struct{ mode, reviewer string }{{"auto-review", "auto_review"}, {"full-access", "user"}} {
+	for _, step := range []struct{ mode, reviewer string }{{"full-auto", "auto_review"}, {"danger-full-access", "user"}} {
 		h.setMode(step.mode)
 		if got := turn(); got.ApprovalsReviewer != step.reviewer || got.SandboxPolicy["type"] != "dangerFullAccess" {
 			t.Fatalf("切到 %s 后的权限 = %+v", step.mode, got)
 		}
+	}
+}
+
+func TestSetModeRenamesOldAndRejectsUnknown(t *testing.T) {
+	h := newTestHarness(t, RunOptions{})
+	h.setMode("read-only")
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "bad", "request": map[string]any{"subtype": "set_permission_mode", "mode": "bogus"}})
+	if resp := h.waitControlResp("bad"); resp["subtype"] != "error" {
+		t.Fatalf("不认识的模式应报错：%v", resp)
+	}
+	if _, body := h.initialize("thread/start", "gpt-5.4"); body["current_permission_mode"] != "full-auto" {
+		t.Fatalf("权限模式 = %v", body["current_permission_mode"])
+	}
+}
+
+// 续接的会话带着自己的思考强度；清空后新线程照配置，报给核心的要跟着变。
+func TestClearTakesNewThreadEffort(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Resume: "thr-old"}})
+	open := func(id, effort string) func(json.RawMessage, json.RawMessage) {
+		return func(rpcID, _ json.RawMessage) {
+			h.srv.reply(rpcID, map[string]any{"model": "gpt-5.4", "reasoningEffort": effort, "thread": map[string]any{"id": id}})
+		}
+	}
+	h.srv.on("thread/resume", open("thr-old", "high"))
+	h.srv.on("thread/start", open("thr-new", "low"))
+	effort := func(reqID string) any {
+		t.Helper()
+		h.sendInbound(map[string]any{"type": "control_request", "request_id": reqID, "request": map[string]any{"subtype": "get_settings"}})
+		body, _ := h.waitControlResp(reqID)["response"].(map[string]any)
+		applied, _ := body["applied"].(map[string]any)
+		return applied["effort"]
+	}
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize"}})
+	h.waitControlResp("init")
+	if got := effort("s1"); got != "high" {
+		t.Fatalf("续接后的思考强度 = %v", got)
+	}
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "conversation_reset" })
+	if got := effort("s2"); got != "low" {
+		t.Fatalf("清空后的思考强度 = %v", got)
 	}
 }
 
@@ -173,10 +234,10 @@ func TestFullAccessAutoAccepts(t *testing.T) {
 		{"MCP 服务器的表单", "mcpServer/elicitation/request", map[string]any{"serverName": "toy", "mode": "form", "_meta": nil}, nil},
 		{"提问", "item/tool/requestUserInput", map[string]any{"itemId": "i", "questions": []any{}}, nil},
 	} {
-		for _, mode := range []string{"full-access", "auto-review"} {
+		for _, mode := range []string{"danger-full-access", "full-auto"} {
 			t.Run(tc.name+"/"+mode, func(t *testing.T) {
 				h := newTestHarness(t, RunOptions{Options: bridgekit.Options{PermissionMode: mode}})
-				if mode == "full-access" && tc.reply != nil {
+				if mode == "danger-full-access" && tc.reply != nil {
 					var got map[string]any
 					_ = json.Unmarshal(h.srv.request("ask", tc.method, tc.params).Result, &got)
 					if !reflect.DeepEqual(got, tc.reply) {

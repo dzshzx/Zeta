@@ -137,7 +137,7 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 			case "agy":
 				return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"auto","efforts":[],"effort":"xhigh"}`), nil
 			case "codex":
-				return json.RawMessage(`{"model":"","permissionMode":"auto-review","efforts":[],"effort":"high"}`), nil
+				return json.RawMessage(`{"model":"","permissionMode":"full-auto","efforts":[],"effort":"high"}`), nil
 			}
 			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[{"model":"claude-opus-5-5","level":"high"}],"effort":"medium"}`), nil
 		default:

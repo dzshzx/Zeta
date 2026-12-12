@@ -289,8 +289,8 @@ class NotifyRulesTest {
         val r = NotifyRules.toRule(draft, now = 1, backend = Backends.LOCAL)
         assertEquals("default", r.permissionMode)
         assertFalse(NotifyRules.hasRisk(r.harness, r.permissionMode, r.allowAll))
-        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "auto-review", false))
-        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "full-access", false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "full-auto", false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "danger-full-access", false))
         assertEquals(5, r.cooldownMinutes)
         assertEquals(NotifyRules.DEFAULT_DAILY_LIMIT, r.dailyLimit)
     }
