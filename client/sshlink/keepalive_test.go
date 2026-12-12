@@ -64,6 +64,7 @@ type keepaliveStub struct {
 	hostKey    ssh.Signer
 	authorized [][]byte
 	dialCount  atomic.Int64
+	probes     atomic.Int64 // 收到的保活包
 
 	mu           sync.Mutex
 	conns        []net.Conn
@@ -135,6 +136,7 @@ func (s *keepaliveStub) serve(conn net.Conn) {
 	go func() {
 		for req := range reqs {
 			if req.WantReply {
+				s.probes.Add(1)
 				_ = req.Reply(false, nil)
 			}
 		}
@@ -258,6 +260,19 @@ func stubLinks(t *testing.T, pause, wait time.Duration) (*keepaliveStub, *Links,
 		mu.Lock()
 		defer mu.Unlock()
 		return line
+	}
+}
+
+// 拨通的连接一有数据就算有动静：握手和命令的数据刚到过，间隔没到就不该发保活包。
+func TestKeepaliveHearsRealConnection(t *testing.T) {
+	stub, links, h, _ := stubLinks(t, time.Hour, time.Hour)
+	for range 5 {
+		if r := run(t, links, h, "ok"); r.Code != 0 || r.Stdout != "ok\n" {
+			t.Fatalf("执行失败：%+v", r)
+		}
+	}
+	if n := stub.probes.Load(); n != 0 {
+		t.Fatalf("刚有过数据却发了 %d 次保活包", n)
 	}
 }
 

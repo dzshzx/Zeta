@@ -15,7 +15,7 @@ import (
 )
 
 // 侧栏的搜索（同 Kotlin 版 SessionPane 的搜索）：标题、首句当场比对；对话内容交给各台列着的设备上的核心（sessions.search，
-// 10 秒、80 个为限），各台搜完一台出一台。换了关键词就把上一次的停掉。
+// 列完会话文件后 10 秒、80 个为限），各台搜完一台出一台。换了关键词就把上一次的停掉。
 
 // searchDelay 是关键词停下多久才去搜对话内容。
 const searchDelay = 300 * time.Millisecond
@@ -84,7 +84,7 @@ func (h *Hub) SetQuery(q string) {
 	h.run(func() { h.searchHosts(ctx, conns, needle, delay) })
 }
 
-// searchTimeout 是一台搜一次最多等多久（核心自己限时 10 秒）。
+// searchTimeout 是一台搜一次最多等多久（核心列完会话文件后限时 10 秒，搜最近会话时卡住最多再多 5 秒，列文件的时间另算）。
 const searchTimeout = 30 * time.Second
 
 // searchHosts 在后台各台（conns：设备编号 → 给对话用的连接）同时搜 needle：命中边找边经 post 交回主线程，都搜完了报结局。

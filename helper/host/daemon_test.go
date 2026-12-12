@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -466,14 +467,15 @@ func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
 		writeFile(t, idleFile, "0\n", 0o644)
 		d := &daemon{home: home, name: testName, tracker: NewTracker("s1"), doneCh: make(chan struct{}), idleStep: time.Minute, unopenedIdle: time.Minute}
 		d.stopOnce.Do(func() {}) // 这里只看它决定停的时刻，不走结束进程的步骤
-		stopped := false
-		go func() { d.idleLoop(); stopped = true }()
+		defer close(d.doneCh)    // 断言失败时也让 idleLoop 结束，不然气泡里留着它会让整个包崩溃
+		var stopped atomic.Bool
+		go func() { d.idleLoop(); stopped.Store(true) }()
 		set := func(f func()) { d.mu.Lock(); f(); d.mu.Unlock() }
 		alive := func(what string, after time.Duration) {
 			t.Helper()
 			time.Sleep(after)
 			synctest.Wait()
-			if stopped {
+			if stopped.Load() {
 				t.Fatalf("%s时不该退出", what)
 			}
 		}
@@ -491,8 +493,45 @@ func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
 		alive("重新只闲了一拍", time.Minute)
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if !stopped {
+		if !stopped.Load() {
 			t.Fatal("闲满两拍没退出")
+		}
+	})
+}
+
+// 没建出会话的过了 unopenedIdle 就退出，不等满 idle-minutes；idle-minutes 为 0 时同样从不退出。
+func TestIdleLoopUnopenedSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		home := t.TempDir()
+		idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
+		writeFile(t, idleFile, "0\n", 0o644)
+		d := &daemon{home: home, name: testName, tracker: NewTracker(""), written: 1, doneCh: make(chan struct{}), idleStep: time.Minute, unopenedIdle: 3 * time.Minute}
+		d.stopOnce.Do(func() {})
+		defer close(d.doneCh)
+		var stopped atomic.Bool
+		go func() { d.idleLoop(); stopped.Store(true) }()
+		time.Sleep(time.Hour + time.Second)
+		synctest.Wait()
+		if stopped.Load() {
+			t.Fatal("idle-minutes 为 0 时不该退出")
+		}
+		d.mu.Lock()
+		d.attachers = 1 // 有人接入一拍，重新数
+		d.mu.Unlock()
+		writeFile(t, idleFile, "1000\n", 0o644)
+		time.Sleep(time.Minute)
+		d.mu.Lock()
+		d.attachers = 0
+		d.mu.Unlock()
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if stopped.Load() {
+			t.Fatal("没到 unopenedIdle 就退出了")
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if !stopped.Load() {
+			t.Fatal("过了 unopenedIdle 没退出")
 		}
 	})
 }
@@ -799,7 +838,7 @@ func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGr
 	return d, runDone, exitCode
 }
 
-func TestDaemonUnopenedIdleLimitAndZeroIdleMinutes(t *testing.T) {
+func TestDaemonUnopenedIdleLimit(t *testing.T) {
 	mgr, home := setupDaemonTest(t, true)
 	idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
 	writeFile(t, idleFile, "0\n", 0o644)
@@ -822,12 +861,7 @@ func TestDaemonUnopenedIdleLimitAndZeroIdleMinutes(t *testing.T) {
 		t.Fatalf("断开接入方前快照异常: snap=%+v err=%v", snap, err)
 	}
 
-	// idle-minutes=0 表示禁用空闲回收：即使未建会话且已越过 unopenedIdle，也必须保持存活。
 	s.Leave()
-	if _, err := mgr.Snapshot("unopened0"); err != nil {
-		t.Fatalf("idle-minutes=0 下守护进程应仍在运行: %v", err)
-	}
-
 	// 打开空闲回收（大值 1000 tick）后，未建出会话的空托管进程应在 unopenedIdle 到点时立即回收，无需等满 limit。
 	writeFile(t, idleFile, "1000\n", 0o644)
 	select {

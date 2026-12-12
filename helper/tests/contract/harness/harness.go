@@ -113,7 +113,7 @@ func RequireJq(t *testing.T) {
 }
 
 // InitHome 建临时隔离 HOME（含 .claude、proj 与空 settings.json），不注册进程清理。
-// 需要批量统一调用 CleanupDirProcesses 的测试用它，避免每个场景单独扫一次 /proc。
+// 需要批量统一调用 proctest.KillUsing 的测试用它，避免每个场景单独扫一次 /proc。
 func InitHome(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

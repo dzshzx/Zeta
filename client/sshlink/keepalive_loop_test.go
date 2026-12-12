@@ -1,6 +1,7 @@
 package sshlink
 
 import (
+	"net"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -29,23 +30,27 @@ func (c *probedConn) SendRequest(string, bool, []byte) (bool, []byte, error) {
 
 func (c *probedConn) Close() error { c.closed.Store(true); return nil }
 
+// oneByte 是每次读出一个字节的假连接。
+type oneByte struct{ net.Conn }
+
+func (oneByte) Read([]byte) (int, error) { return 1, nil }
+
 // keepaliveLoop 在假时钟里跑一条连接的保活循环；open 打开第一个通道，hear 表示刚收到对方的数据。
 func keepaliveLoop(t *testing.T, conn *probedConn) (open, hear func()) {
 	t.Helper()
 	c := &ssh.Client{Conn: conn}
 	stop, wake := make(chan struct{}), make(chan struct{}, 1)
 	lk := &link{owner: NewLinks(KeyAuth{}, time.Minute), conn: c, gone: stop, wake: wake}
-	line := &heardConn{}
-	hear = func() { line.at.Store(int64(time.Since(heardEpoch)) + 1) }
+	line := &heardConn{Conn: oneByte{}}
+	hear = func() { _, _ = line.Read(make([]byte, 1)) }
 	hear()
 	conn.hear = hear
 	go lk.keepalive(c, line, stop, wake)
 	t.Cleanup(func() { close(stop) })
 	return func() {
-		lk.mu.Lock()
-		lk.active++
-		lk.mu.Unlock()
-		wake <- struct{}{}
+		if !lk.acquire(c) {
+			t.Error("连接已经不在了")
+		}
 	}, hear
 }
 
