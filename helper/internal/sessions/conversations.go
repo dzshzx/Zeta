@@ -54,6 +54,10 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 				return e.HostManager().Attach(key, from)
 			},
 			EndHosted: func(session string) bool { return e.StopOwnHosts(session) > 0 },
+			Running: func(session string) (host.Meta, bool) {
+				snap, ok := e.HostManager().FindRunningSession(session)
+				return snap.Meta, ok
+			},
 			UpdateMeta: func(key string, patch host.MetaPatch) error {
 				_, err := e.HostManager().UpdateMeta(key, patch)
 				if err != nil {

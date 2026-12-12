@@ -33,6 +33,8 @@ type HostRuntime struct {
 	// EndHosted 结束本包托管、正跑着会话 session 的进程，不等它退出，返回有没有这样的进程。
 	// 对话没接着进程时结束会话用（conv.end）；可以是 nil，那时只结束对话接着的进程。
 	EndHosted func(session string) bool
+	// Running 是本包托管、正跑着会话 session 的进程的元信息；没有这样的进程时返回 false。可以是 nil，那时当没有。
+	Running func(session string) (host.Meta, bool)
 	// UpdateMeta 原子更新托管进程 key 的元信息（user_mode、allow_all、client），经 host.sock 一次写入文件。可以是 nil。
 	UpdateMeta func(key string, patch host.MetaPatch) error
 	// OutputPath 是托管标识 key 的进程的输出日志（托管目录里 host-run 写的 out.jsonl）；可以是 nil。

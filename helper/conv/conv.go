@@ -146,13 +146,13 @@ type Conversation struct {
 	device  Device          // starter 是哪台设备（Deps.Coord.ClientDevice）；原子同步到托管元信息见 device.go
 	// syncedMeta 记录上次已同步到托管进程的元信息，仅在有变化时做一次原子更新
 	syncedMeta struct {
-		key           string
-		userMode      string
-		userEffort    string
-		userUltracode string // ultracode.meta()
-		allowAll      bool
-		device        Device
-		valid         bool
+		key        string
+		userMode   string
+		userEffort string
+		ultracode  bool
+		allowAll   bool
+		device     Device
+		valid      bool
 	}
 	holders        map[int]string  // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
 	deniedAllPhone bool            // 当前回合 conv.send 的 rules 是否整服禁用手机工具
@@ -195,14 +195,15 @@ type Options struct {
 
 // Spec 是打开一个对话时给的。
 type Spec struct {
-	Session  string // 接着已有的会话时是它的会话号
-	File     string // 会话记录，载入历史用
-	Cwd      string
-	Title    string
-	Harness  string
-	Blocked  bool                    // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
-	Occupant *sessionproto.Occupancy // Blocked 时已经查到的那边的样子
-	attach   *Hosted                 // 接回的托管进程（Manager.Adopt）
+	Session   string // 接着已有的会话时是它的会话号
+	File      string // 会话记录，载入历史用
+	Cwd       string
+	Title     string
+	Harness   string
+	Blocked   bool                    // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
+	Occupant  *sessionproto.Occupancy // Blocked 时已经查到的那边的样子
+	Ultracode bool                    // 打开时会话的进程还在跑、开着 Ultracode（这边还没接上它，发消息时才接）
+	attach    *Hosted                 // 接回的托管进程（Manager.Adopt）
 }
 
 // New 建一个对话并开始它的 goroutine；有会话记录时先在后台载入历史。
@@ -216,6 +217,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		cursors: map[int]*clientCursor{},
 		usage:   usage.New(), tasks: tasks.New(),
 	}
+	c.ultracode.on = spec.Ultracode
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
 	// 还没起进程时先给这台主机上记着的斜杠命令与模型清单，起了进程换成它报的

@@ -153,7 +153,7 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 	}
 
 	if parsed.resume != "" {
-		if existing, ok := m.findRunningSession(parsed.resume); ok {
+		if existing, ok := m.FindRunningSession(parsed.resume); ok {
 			unlock()
 			onJoin := opts.OnJoin
 			if opts.OnJoinFor != nil {
@@ -294,7 +294,8 @@ func (m *Manager) List() []Snapshot {
 	return out
 }
 
-func (m *Manager) findRunningSession(session string) (Snapshot, bool) {
+// FindRunningSession 找正跑着会话 session 的托管进程；Start 用它决定接上哪个。
+func (m *Manager) FindRunningSession(session string) (Snapshot, bool) {
 	for _, snap := range m.List() {
 		if snap.Meta.Session == session {
 			return snap, true

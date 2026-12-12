@@ -406,6 +406,7 @@ func (m *Manager) open(client int, r request) error {
 		occupant = m.occupancy(r.Session)
 	}
 	blocked := occupant.Status != nil
+	ultracode := existing == nil && m.runningUltracode(r.Session)
 	m.mu.Lock()
 	if m.byName[client][r.Conv] != nil {
 		m.mu.Unlock()
@@ -426,7 +427,7 @@ func (m *Manager) open(client int, r request) error {
 		harness := m.resolveOpenHarness(r)
 		m.seq++
 		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: r.Cwd, Title: r.Title,
-			Harness: harness, Blocked: blocked, Occupant: &occupant}, m.deps, m.send)
+			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode}, m.deps, m.send)
 		m.all[c] = true
 		if r.Session != "" {
 			m.bySession[r.Session] = c
@@ -461,6 +462,15 @@ func (m *Manager) open(client int, r request) error {
 		})
 	}
 	return nil
+}
+
+// runningUltracode：会话 session 的进程还在跑（对话闲着被释放或核心重启后、看门狗还没收掉它）且开着 Ultracode。
+func (m *Manager) runningUltracode(session string) bool {
+	if session == "" || m.deps.Host.Running == nil {
+		return false
+	}
+	meta, ok := m.deps.Host.Running(session)
+	return ok && meta.Ultracode
 }
 
 // byKey 是标识为 key 的对话（conv.state 的 key）；持着 m.mu 调用。

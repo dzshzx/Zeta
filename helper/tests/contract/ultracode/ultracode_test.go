@@ -1,6 +1,6 @@
 // Package ultracode 锁定 Zeta 开关 Ultracode 所依赖的 Claude Code 行为（隔离 HOME、假 Messages API，2.1.345 实测）：
 // get_settings 的 applied 报 ultracode 与 ultracodeAvailable；apply_flag_settings 开关它，用不了时照样回 success；
-// 输入框里的 /effort ultracode on 是本地命令（result 带 local_command），不另发事件。
+// 输入框里的 /effort ultracode on 是本地命令（result 带 local_command），不另发事件；它只管本次进程，--resume 接上是关着的。
 package ultracode
 
 import (
@@ -49,9 +49,9 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func (f *fixture) start(env map[string]string) *harness.Claude {
+func (f *fixture) start(env map[string]string, args ...string) *harness.Claude {
 	f.t.Helper()
-	c := harness.StartClaude(f.t, harness.ClaudeOptions{Home: f.home, BaseURL: f.server.URL, Settings: "{}", Env: env})
+	c := harness.StartClaude(f.t, harness.ClaudeOptions{Home: f.home, BaseURL: f.server.URL, Settings: "{}", Env: env, Args: args})
 	if r := c.Control(map[string]any{"subtype": "initialize"}); harness.Str(r, "subtype") != "success" {
 		f.t.Fatalf("initialize 失败：%v", r)
 	}
@@ -161,5 +161,21 @@ func TestSlashEffortUltracodeIsLocalCommand(t *testing.T) {
 	}
 	if on, _, _ := applied(t, c); !on {
 		t.Fatal("/effort ultracode on 之后 applied.ultracode 应为 true")
+	}
+}
+
+// Ultracode 随会话进程结束：开着结束进程，--resume 接上同一会话是关着的，发给模型的新请求也不再开。Zeta 照这个语义显示。
+func TestUltracodeEndsWithProcess(t *testing.T) {
+	f := newFixture(t)
+	const session = "5f0c3c1e-9a44-4a55-8c1b-0d3f5a7e9b21"
+	c := f.start(nil, "--session-id", session)
+	applyUltracode(t, c, true)
+	if !f.ask(c) {
+		t.Fatal("开着时发给模型的请求里应有 Ultracode 的提醒")
+	}
+	c.Close()
+	c = f.start(nil, "--resume", session)
+	if on, available, _ := applied(t, c); on || !available {
+		t.Fatalf("接上会话后应关着且可用：on=%v available=%v", on, available)
 	}
 }

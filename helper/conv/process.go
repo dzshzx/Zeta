@@ -247,7 +247,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	if !c.def().Caps().AutoCompact {
 		compactPercent = 0
 	}
-	c.applyChosenUltracode(p)
+	c.applyUltracode(p)
 	c.usage.ProcessStarted(carried, compactPercent)
 	c.queryUsage(p)
 	c.autoQueryQuota(p)
@@ -352,17 +352,11 @@ func (c *Conversation) queryUsage(p *process) {
 	c.querySettings(p)
 }
 
-func (c *Conversation) querySettings(p *process) { c.querySettingsThen(p, nil) }
-
-// querySettingsThen 同 querySettings，记下应答后再调 then（可以是 nil）。
-func (c *Conversation) querySettingsThen(p *process, then func()) {
+func (c *Conversation) querySettings(p *process) {
 	p.request(control("get_settings"), func(r controlResponse) {
 		effortChanged := c.usage.SettingsAnswered(raw(r))
 		if c.ultracodeAnswered(r) || effortChanged {
 			c.changed()
-		}
-		if then != nil {
-			then()
 		}
 	})
 }
@@ -411,6 +405,7 @@ func (c *Conversation) endTurnState() {
 	c.taskOutputsProcessEnded()
 	c.swarm.processEnded()
 	c.agentTree.processEnded()
+	c.ultracodeProcessEnded()
 	c.refreshLiveUsage()
 	c.changed()
 	if wasBusy {

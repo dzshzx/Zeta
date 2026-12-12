@@ -637,7 +637,8 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	if v := ch.Mode; v != nil && *v != c.modes.user {
 		c.chooseMode(*v)
 	}
-	if v := ch.Ultracode; v != nil && (c.ultracode.chosen == nil || *c.ultracode.chosen != *v) {
+	// 没起进程时和显示的一样也要记下：明确选了关，要盖过设置文件里默认的开
+	if v := ch.Ultracode; v != nil && (c.proc == nil || c.ultracode.on != *v) {
 		_ = c.chooseUltracode(*v)
 	}
 	if v := ch.Hint; v != nil {
