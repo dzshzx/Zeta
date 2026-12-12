@@ -75,12 +75,12 @@ func TestHarnessInfoPermissionModeOptions(t *testing.T) {
 	h := HarnessInfo{
 		Name: HarnessCodex,
 		PermissionModeOptions: []HarnessOption{
-			{Value: "auto-review", Label: "自动审批", LabelCode: "harnessModeCodexAutoReview", Description: "完全放行", DescriptionCode: "harnessModeCodexFullAccess", Risk: RiskAuto},
-			{Value: "full-access", Label: "完全放行", LabelCode: "harnessModeCodexFullAccess", Risk: RiskDanger},
+			{Value: "full-auto", Label: "自动审批", LabelCode: "harnessModeCodexAutoReview", Description: "完全放行", DescriptionCode: "harnessModeCodexFullAccess", Risk: RiskAuto},
+			{Value: "danger-full-access", Label: "完全放行", LabelCode: "harnessModeCodexFullAccess", Risk: RiskDanger},
 		},
 	}
-	if got := h.PermissionModeRisk("auto-review"); got != RiskAuto {
-		t.Fatalf("PermissionModeRisk(auto-review) = %q, want %q", got, RiskAuto)
+	if got := h.PermissionModeRisk("full-auto"); got != RiskAuto {
+		t.Fatalf("PermissionModeRisk(full-auto) = %q, want %q", got, RiskAuto)
 	}
 	if got := h.PermissionModeRisk("missing"); got != "" {
 		t.Fatalf("PermissionModeRisk(missing) = %q, want empty", got)

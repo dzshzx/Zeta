@@ -257,7 +257,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(perm.UpdatedPermissions)
 	if setMode != "" {
 		if mode, ok := harnessdef.NormalizeCodexMode(setMode); ok {
-			b.userMode = mode
+			b.userMode, b.modeChosen = mode, true
 			b.emitModeStatus()
 		}
 	}

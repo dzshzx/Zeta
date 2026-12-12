@@ -237,9 +237,7 @@ func newConfiguredHarness(t *testing.T, opts RunOptions, config map[string]any) 
 	if _, err := initializeAppServer(b.rpc, "test"); err != nil {
 		t.Fatalf("initialize failed: %v", err)
 	}
-	b.loadConfig()
-	b.loadModels()
-	b.loadSkills()
+	b.load()
 	return &testHarness{t: t, srv: srv, b: b, outBuf: outBuf}
 }
 

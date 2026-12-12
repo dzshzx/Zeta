@@ -301,18 +301,23 @@ func TestPermissionRulesCapAndTracksTask(t *testing.T) {
 
 func TestCodexModes(t *testing.T) {
 	for _, mode := range Codex.Info().PermissionModes {
-		if back := CodexConfigMode(CodexApprovalOnRequest, CodexReviewer(mode)); back != mode {
+		if back := CodexConfigMode(CodexApprovalOnRequest, CodexReviewer(mode), CodexSandboxOff); back != mode {
 			t.Fatalf("%q 写进配置再读回来是 %q", mode, back)
 		}
 	}
-	for _, tc := range []struct{ approval, reviewer, want string }{
-		{"", "", CodexModeFullAccess},
-		{"never", CodexReviewerAuto, CodexModeFullAccess},
-		{"", CodexReviewerAuto, CodexModeAutoReview},
-		{"on-request", "guardian_subagent", CodexModeAutoReview},
+	for _, tc := range []struct{ approval, reviewer, sandbox, want string }{
+		{"", "", "", CodexModeFullAccess},
+		{"never", CodexReviewerAuto, CodexSandboxOff, CodexModeFullAccess},
+		{"", CodexReviewerAuto, "", CodexModeAutoReview},
+		{"on-request", "guardian_subagent", "", CodexModeAutoReview},
+		// 早先设置页的「按需询问」「自动执行」「只读」都开着沙箱，不能变成完全放行
+		{"on-request", "", "workspace-write", CodexModeAutoReview},
+		{"never", "user", "workspace-write", CodexModeAutoReview},
+		{"on-request", "", "read-only", CodexModeAutoReview},
+		{CodexApprovalUntrusted, "", "", CodexModeAutoReview},
 	} {
-		if got := CodexConfigMode(tc.approval, tc.reviewer); got != tc.want {
-			t.Fatalf("CodexConfigMode(%q, %q) = %q, want %q", tc.approval, tc.reviewer, got, tc.want)
+		if got := CodexConfigMode(tc.approval, tc.reviewer, tc.sandbox); got != tc.want {
+			t.Fatalf("CodexConfigMode(%q, %q, %q) = %q, want %q", tc.approval, tc.reviewer, tc.sandbox, got, tc.want)
 		}
 	}
 	// 旧名字：原来就全部放行的还是完全放行，其余都是自动审批；空串是没指定，不能变成一种

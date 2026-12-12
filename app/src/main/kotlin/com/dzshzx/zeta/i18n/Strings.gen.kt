@@ -13966,11 +13966,11 @@ object Strings {
     fun relayDeleteFailed(reason: String): String = catalog.say("relayDeleteFailed", mapOf("reason" to reason))
 
     /**
-     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指对话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}」
+     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指对话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}{sandbox, select, yes {默认权限模式也写入终端共用的配置，并关闭其中的沙箱。} other {}}」
      *
-     * 设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空）；{context} 为 yes 时工具能设上下文窗口。
+     * 设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空）；{context} 为 yes 时工具能设上下文窗口；{sandbox} 为 yes 时设默认权限模式会关掉工具配置里的沙箱。
      */
-    fun settingsDefaultsFooter(tool: String, effort: String, context: String): String = catalog.say("settingsDefaultsFooter", mapOf("tool" to tool, "effort" to effort, "context" to context))
+    fun settingsDefaultsFooter(tool: String, effort: String, context: String, sandbox: String): String = catalog.say("settingsDefaultsFooter", mapOf("tool" to tool, "effort" to effort, "context" to context, "sandbox" to sandbox))
 
     /**
      * 「尚未读取到 {tool} 的设置」

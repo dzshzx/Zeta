@@ -330,16 +330,30 @@ func TestKeepUserMode(t *testing.T) {
 	}
 }
 
-// 接回旧版本起的 Codex 进程：它报的是连着沙箱的旧档名，换成现在的权限模式，用户的下一条不用再切。
-func TestAdoptRenamesOldCodexMode(t *testing.T) {
+// 接回旧版本起的 Codex 进程，它停在现在没有的档上：名字换成现在的，同名也要随下一条消息切一次。
+func TestAdoptSwitchesOldCodexMode(t *testing.T) {
 	h := newHarness(t)
 	h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", File: "/s1.jsonl", Cwd: "/w", Harness: sessionproto.HarnessCodex,
-		Busy: true, Mode: "danger-full-access", UserMode: "danger-full-access"}})
+		Busy: true, Mode: "read-only", UserMode: "read-only"}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w", "harness": sessionproto.HarnessCodex})
-	h.settle(h.conv(1, "a"))
+	c := h.conv(1, "a")
+	deadline := time.Now().Add(5 * time.Second)
+	for h.state(1, "process") != true {
+		if time.Now().After(deadline) {
+			t.Fatal("没接上")
+		}
+		time.Sleep(5 * time.Millisecond)
+		h.settle(c)
+	}
 	mode := h.state(1, "mode").(map[string]any)
-	if mode["user"] != "full-access" || mode["process"] != "full-access" || mode["shown"] != "full-access" {
+	if mode["user"] != "full-auto" || mode["process"] != "full-auto" || mode["shown"] != "full-auto" {
 		t.Fatalf("权限模式：%v", mode)
+	}
+	l := linkOf(t, h, "k1")
+	h.feed(c, l, resultOK)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
+	if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "full-auto" {
+		t.Fatalf("切的模式：%v", req)
 	}
 }
 

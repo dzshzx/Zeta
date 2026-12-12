@@ -1,7 +1,9 @@
 package codexbridge
 
 import (
+	"cmp"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,33 +11,39 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：没带 --permission-mode 时权限模式照它定；
-// 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时都按没设处理。
+// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：没指定过权限模式时照它定；
+// 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时不知道用户设的是哪一档，没指定过就先按自动审批，
+// 不悄悄放宽；打开会话前再读一次（ensureThread）。
 func (b *bridge) loadConfig() {
 	params := map[string]any{}
 	if b.opts.Cwd != "" {
 		params["cwd"] = b.opts.Cwd
 	}
-	raw, err := b.rpc.Call("config/read", params)
-	if err != nil {
-		return
-	}
 	var res struct {
 		Config struct {
 			Model             string `json:"model"`
 			ApprovalsReviewer string `json:"approvals_reviewer"`
-			// ApprovalPolicy 通常是字符串，也可能是按类别细分的对象，那时只看审批人
+			SandboxMode       string `json:"sandbox_mode"`
+			// ApprovalPolicy 通常是字符串，也可能是按类别细分的对象，那时不看它
 			ApprovalPolicy any `json:"approval_policy"`
 		} `json:"config"`
 	}
-	if json.Unmarshal(raw, &res) != nil {
-		return
+	raw, err := b.rpc.Call("config/read", params)
+	if err == nil {
+		err = json.Unmarshal(raw, &res)
 	}
-	approval, _ := res.Config.ApprovalPolicy.(string)
+	mode := harnessdef.CodexModeAutoReview
+	if err == nil {
+		approval, _ := res.Config.ApprovalPolicy.(string)
+		mode = harnessdef.CodexConfigMode(approval, res.Config.ApprovalsReviewer, res.Config.SandboxMode)
+	} else {
+		_, _ = io.WriteString(b.stderr, "codexbridge: config/read: "+err.Error()+"\n")
+	}
 	b.RunOnLoop(func() {
-		b.defaultModel = strings.TrimSpace(res.Config.Model)
-		if b.opts.PermissionMode == "" {
-			b.userMode = harnessdef.CodexConfigMode(approval, res.Config.ApprovalsReviewer)
+		b.configRead = err == nil
+		b.defaultModel = cmp.Or(strings.TrimSpace(res.Config.Model), b.defaultModel)
+		if !b.modeChosen {
+			b.userMode = mode
 		}
 	})
 }

@@ -153,6 +153,8 @@ data class HarnessTool(
 data class HarnessCaps(
     val mcpPanel: Boolean = false,
     val sandbox: Boolean = false,
+    /** 设默认权限模式时把工具配置里的沙箱一并关掉，终端里也生效 */
+    val modeTurnsOffSandbox: Boolean = false,
     val allowAll: Boolean = false,
     val autoCompact: Boolean = false,
     val autoCompactLimit: Boolean = false,
@@ -400,6 +402,7 @@ data class HarnessDesc(
                 HarnessCaps(
                     mcpPanel = c.mcpPanel,
                     sandbox = c.sandbox,
+                    modeTurnsOffSandbox = c.modeTurnsOffSandbox,
                     allowAll = c.allowAll,
                     autoCompact = c.autoCompact,
                     autoCompactLimit = c.autoCompactLimit,

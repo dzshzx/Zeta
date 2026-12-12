@@ -13,6 +13,8 @@ package conv
 type modes struct {
 	user    string
 	process string
+	// resend：接回的是旧版本起的进程，它停在换过名字的档上，实际权限和换算后的未必一样，下一条消息照发一次切换
+	resend bool
 	// claudeDefault 是 Claude Code 设置里的默认模式（settings.json 的 permissions.defaultMode），不知道时为空
 	claudeDefault func() string
 	// normalize 把模式名换成这个对话的工具现用的写法（harnessdef.Harness.NormalizeMode）；报来的、选的、接回的都先过它
@@ -54,12 +56,12 @@ func (m *modes) defaultMode() string {
 	return m.claudeDefault()
 }
 
-// switchTo：要把进程切到 mode（规整过的）时返回 true（要发 set_permission_mode）；mode 为空或进程已经是了返回 false。
+// switchTo：要把进程切到 mode（规整过的）时返回 true（要发 set_permission_mode）；mode 为空或进程已经是了（resend 除外）返回 false。
 func (m *modes) switchTo(mode string) bool {
-	if mode == "" || mode == m.process {
+	if mode == "" || (mode == m.process && !m.resend) {
 		return false
 	}
-	m.process = mode
+	m.process, m.resend = mode, false
 	return true
 }
 
