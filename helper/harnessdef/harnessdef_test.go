@@ -323,6 +323,12 @@ func TestCodexModeMappingSymmetry(t *testing.T) {
 			t.Fatalf("CodexPolicyToMode(%q, %q) = %q, want %q", ap, sb, back, mode)
 		}
 	}
+	// 没有完全对应的组合：要询问的不能归到不询问的档
+	for _, approval := range []string{"", CodexApprovalUntrusted, CodexApprovalOnRequest} {
+		if got := CodexPolicyToMode(approval, CodexSandboxDangerFullAccess); got != CodexModeOnRequest {
+			t.Fatalf("CodexPolicyToMode(%q, danger-full-access) = %q, want on-request", approval, got)
+		}
+	}
 	if _, ok := NormalizeCodexMode("bogus"); ok {
 		t.Fatal("NormalizeCodexMode(bogus) 应失败")
 	}

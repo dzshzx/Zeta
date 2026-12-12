@@ -80,7 +80,7 @@ type bridge struct {
 	currentEffort    string
 	effortOverridden bool
 	userMode         string
-	// approvalsReviewer 是启动时从 Codex 生效配置读到的 approvals_reviewer，没设时为空（见 loadApprovalsReviewer）。
+	// approvalsReviewer 是启动时从 Codex 生效配置读到的 approvals_reviewer，没设时为空（见 loadConfig）。
 	// 只在 start 里写一次，之后只读。
 	approvalsReviewer string
 	models            json.RawMessage
@@ -168,18 +168,15 @@ func (b *bridge) start() error {
 		return fmt.Errorf("codex initialize: %w", err)
 	}
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
+		b.loadConfig()
 		b.loadModels()
 	}()
 	go func() {
 		defer wg.Done()
 		b.loadSkills()
-	}()
-	go func() {
-		defer wg.Done()
-		b.loadApprovalsReviewer()
 	}()
 	wg.Wait()
 	return nil
@@ -197,6 +194,8 @@ func (b *bridge) shutdown() {
 	b.imgMu.Unlock()
 }
 
+// loadModels 读模型清单，配置没设默认模型时补上清单里的。没指定模型时 currentModel 留空、打开会话不带 model：
+// 新会话由 Codex 照配置定，续接的由它照会话记录恢复，定下的随应答带回（applyThreadResultLocked）。
 func (b *bridge) loadModels() {
 	raw, err := b.rpc.Call("model/list", map[string]any{})
 	var list []map[string]any
@@ -210,11 +209,9 @@ func (b *bridge) loadModels() {
 	encoded, _ := json.Marshal(list)
 	b.RunOnLoop(func() {
 		b.models = encoded
-		if b.defaultModel == "" && defModel != "" {
-			b.defaultModel = defModel
-		}
-		if b.currentModel == "" && defModel != "" {
-			b.currentModel = defModel
+		b.defaultModel = cmp.Or(b.defaultModel, defModel)
+		if b.currentModel == "default" {
+			b.currentModel = b.defaultModel
 		}
 	})
 }
@@ -349,7 +346,7 @@ func (b *bridge) threadOpenRequest(resume string, fork bool, model, mode string)
 		"approvalsReviewer": b.threadApprovalsReviewer(),
 		"sandbox":           threadSandboxMode(mode, b.opts.Sandbox),
 	}
-	if model != "" && model != "default" {
+	if model != "" {
 		params["model"] = model
 	}
 	if sys := strings.TrimSpace(b.opts.SystemPrompt); sys != "" {
@@ -371,14 +368,7 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	b.SetSessionID(threadID)
 	b.opts.Resume = ""
 	b.opts.ForkSession = false
-	if model != "" {
-		if b.defaultModel == "" {
-			b.defaultModel = model
-		}
-		if b.currentModel == "" || b.currentModel == "default" {
-			b.currentModel = model
-		}
-	}
+	b.currentModel = cmp.Or(b.currentModel, model, b.defaultModel)
 	if reasoningEffort != "" {
 		if b.defaultEffort == "" {
 			b.defaultEffort = reasoningEffort
@@ -906,7 +896,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 			"approvalsReviewer": b.threadApprovalsReviewer(),
 			"sandboxPolicy":     pol.sandboxPolicy,
 		}
-		if model != "" && model != "default" {
+		if model != "" {
 			params["model"] = model
 		}
 		if effort != "" {

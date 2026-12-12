@@ -174,6 +174,12 @@ func (sb *syncBuffer) Lines() []map[string]any {
 
 func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	t.Helper()
+	return newConfiguredHarness(t, opts, nil)
+}
+
+// newConfiguredHarness 起一个 Codex 生效配置为 config 的桥接。
+func newConfiguredHarness(t *testing.T, opts RunOptions, config map[string]any) *testHarness {
+	t.Helper()
 	srv := newFakeAppServer(t)
 	srv.on("initialize", func(id, params json.RawMessage) {
 		srv.reply(id, map[string]any{"userAgent": "Zeta/test", "codexHome": "/tmp/fake"})
@@ -199,7 +205,7 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 		srv.reply(id, map[string]any{"data": []any{}})
 	})
 	srv.on("config/read", func(id, params json.RawMessage) {
-		srv.reply(id, map[string]any{"config": map[string]any{"approvals_reviewer": nil}, "origins": map[string]any{}, "layers": nil})
+		srv.reply(id, map[string]any{"config": config, "origins": map[string]any{}, "layers": nil})
 	})
 	srv.on("thread/start", func(id, params json.RawMessage) {
 		srv.reply(id, map[string]any{
@@ -240,9 +246,9 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	if _, err := initializeAppServer(b.rpc, "test"); err != nil {
 		t.Fatalf("initialize failed: %v", err)
 	}
+	b.loadConfig()
 	b.loadModels()
 	b.loadSkills()
-	b.loadApprovalsReviewer()
 	return &testHarness{t: t, srv: srv, b: b, outBuf: outBuf}
 }
 
@@ -1252,13 +1258,9 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 	})
 
 	t.Run("fork_then_clear_starts_fresh", func(t *testing.T) {
-		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{
+		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{
 			Cwd: "/repo", Resume: "thr-src", ForkSession: true, PermissionMode: "default",
-		}})
-		h.srv.on("config/read", func(id, _ json.RawMessage) {
-			h.srv.reply(id, map[string]any{"config": map[string]any{"approvals_reviewer": "auto_review"}})
-		})
-		h.b.loadApprovalsReviewer()
+		}}, map[string]any{"approvals_reviewer": "auto_review"})
 		var forkParams map[string]any
 		startCalls := 0
 		h.srv.on("thread/fork", func(id, params json.RawMessage) {
