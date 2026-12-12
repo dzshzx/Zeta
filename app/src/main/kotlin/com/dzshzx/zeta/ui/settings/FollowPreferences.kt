@@ -154,6 +154,17 @@ internal fun harnessFollowLabel(harness: String): String =
 internal fun harnessBadge(harness: String): String? =
     if (Harnesses.normalize(harness) == Harnesses.DEFAULT) null else Harnesses.shortTitle(harness)
 
+/** 设备可用时加载对应工具的模型清单，断线重连后重新检查。 */
+@Composable
+internal fun rememberDeviceModelChoices(backend: String, harness: String): HubModelChoices {
+    val settings = LocalDeviceSettings.current
+    val usable = settings.usable(backend)
+    LaunchedEffect(settings, backend, harness, usable) {
+        if (usable) settings.ensureModelChoices(backend, harness)
+    }
+    return settings.modelChoices(backend, harness)
+}
+
 /**
  * 「模型」：跟随对应工具的默认，或中枢清单里的一个（旧版本在「更多模型」里）。列的是主机 [backend] 上 [harness]
  * 的模型：定时任务、通知触发是它们所在的那台，数字助理是手机本机。还没拿到清单时灰着，副标题写原因（[modelListPending]）。
@@ -167,11 +178,7 @@ internal fun ModelPreference(
     onChange: (String?) -> Unit,
 ) {
     val deviceSettings = LocalDeviceSettings.current
-    val usable = deviceSettings.usable(backend)
-    LaunchedEffect(deviceSettings, backend, harness, usable) {
-        if (usable) deviceSettings.ensureModelChoices(backend, harness)
-    }
-    val choices = deviceSettings.modelChoices(backend, harness)
+    val choices = rememberDeviceModelChoices(backend, harness)
     ModelDropdownPreference(
         title = Strings.settingsFollowModel(),
         choices = choices,
