@@ -51,16 +51,15 @@ class HelperInstallTest {
                         it != OLD && it.matches(Regex("zeta-helper-[0-9a-f]{16}"))
                     }
             }
-        // 装的那条命令删旧版本、换链接在改名之后，等两条链接都指过来再看
-        waitUntil("链接 zeta-helper 与 zeta-phone-use 均指向 $installed", 10_000) {
-            Device.run("readlink $bin/zeta-helper").out.trim() == installed &&
-                Device.run("readlink $bin/zeta-phone-use").out.trim() == installed
+        // 装的那条命令删旧版本、换链接在改名之后，等三条链接都指过来再看
+        waitUntil("链接 ${LINKS.joinToString("、")} 均指向 $installed", 10_000) {
+            LINKS.all { Device.run("readlink $bin/$it").out.trim() == installed }
         }
         val left =
             Device.sh("ls -A $bin").lines().map { it.trim() }.filter { it.isNotEmpty() }.sorted()
         assertEquals(
-            "$bin 里应是最近两份加两条链接",
-            listOf("zeta-helper", "zeta-phone-use", OLD, installed).sorted(),
+            "$bin 里应是最近两份加三条链接",
+            (LINKS + OLD + installed).sorted(),
             left,
         )
         assertTrue("$installed 没有执行权限", Device.run("test -x $bin/$installed").ok)
@@ -77,5 +76,8 @@ class HelperInstallTest {
     private companion object {
         /** 冒充旧版本的假文件。 */
         const val OLD = "zeta-helper-0000000000000000"
+
+        /** 指向最新版的链接名（client/hostlink 的 InstallCommand 建的）。 */
+        val LINKS = listOf("zeta-helper", "zeta-phone-use", "zeta-peers")
     }
 }
