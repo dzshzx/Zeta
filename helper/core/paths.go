@@ -72,23 +72,44 @@ func (p Paths) acquire() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(lockWait)
+	if err := p.waitLock(f, syscall.LOCK_EX, time.Now().Add(lockWait)); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	_ = f.Truncate(0)
+	_, _ = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
+	return f, nil
+}
+
+// WaitForHandover 等旧核心释放锁，或另一位接班者已监听，不改锁文件里的进程号。
+func (p Paths) WaitForHandover(deadline time.Time) error {
+	f, err := os.Open(p.Lock)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	err = p.waitLock(f, syscall.LOCK_SH, deadline)
+	if errors.Is(err, ErrRunning) {
+		return nil
+	}
+	return err
+}
+
+func (p Paths) waitLock(f *os.File, mode int, deadline time.Time) error {
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB)
 		switch {
 		case err == nil:
-			_ = f.Truncate(0)
-			_, _ = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
-			return f, nil
+			return nil
 		case !errors.Is(err, syscall.EWOULDBLOCK):
-			_ = f.Close()
-			return nil, fmt.Errorf("lock %s: %w", p.Lock, err)
+			return fmt.Errorf("lock %s: %w", p.Lock, err)
 		case listening(p.Socket, deadline):
-			_ = f.Close()
-			return nil, ErrRunning
+			return ErrRunning
 		case !time.Now().Before(deadline):
-			_ = f.Close()
-			return nil, fmt.Errorf("lock %s is held but nobody listens on %s", p.Lock, p.Socket)
+			return fmt.Errorf("lock %s is held but nobody listens on %s", p.Lock, p.Socket)
 		}
 		time.Sleep(min(20*time.Millisecond, time.Until(deadline)))
 	}

@@ -836,7 +836,13 @@ func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGr
 			d.child.Kill()
 		}
 	})
-	<-ready
+	select {
+	case <-ready:
+	case <-runDone:
+		t.Fatalf("托管进程未就绪就退出，退出码 %d", *exitCode)
+	case <-time.After(waitLimit):
+		t.Fatal("未收到托管进程就绪通知")
+	}
 	return d, runDone, exitCode
 }
 

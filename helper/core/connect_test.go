@@ -107,8 +107,8 @@ func TestGreetingSharesStartupDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		conn, peer := net.Pipe()
 		defer peer.Close()
-		deadline := time.Now().Add(startWait)
-		time.Sleep(startWait * 3 / 4)
+		deadline := time.Now().Add(StartWait)
+		time.Sleep(StartWait * 3 / 4)
 		if _, _, err := greeted(conn, deadline); err == nil || !time.Now().Equal(deadline) {
 			t.Fatalf("启动和问候没有共用期限，耗时超出 %s，错误 %v", time.Since(deadline), err)
 		}

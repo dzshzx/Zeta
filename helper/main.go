@@ -83,13 +83,13 @@ func main() {
 		os.Exit(peeruse.Run(peeruse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
-		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], relayInput(), os.Stdout, os.Stderr))
+		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], relayFile(os.Stdin, os.O_RDONLY), os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		os.Exit(runHostDaemon(os.Args[2:]))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "serve" {
-		_ = cmdServe(harness.NewEnv(), serveIdle, relayInput(), os.Stdout)
+		_ = cmdServe(harness.NewEnv(), serveIdle, relayFile(os.Stdin, os.O_RDONLY), relayFile(os.Stdout, os.O_WRONLY))
 		os.Exit(0)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "core" {
@@ -99,20 +99,20 @@ func main() {
 	os.Exit(runWithIO(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-// relayInput 让转发命令关闭输入时能唤醒正在读的协程。继承的标准输入
-// 可能是阻塞管道，需用非阻塞描述符让 Go 接管等待。
-func relayInput() *os.File {
-	if info, err := os.Stdin.Stat(); err == nil && info.Mode().IsRegular() {
-		return os.Stdin
-	}
-	if f, err := os.OpenFile("/proc/self/fd/0", os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+// relayFile 让转发会话能用 Close 中断阻塞的管道读写。普通文件保留原来的偏移和打开模式。
+func relayFile(f *os.File, mode int) *os.File {
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
 		return f
 	}
-	// 套接字不能通过 proc 重新打开。
-	if syscall.SetNonblock(0, true) == nil {
-		return os.NewFile(0, "stdin")
+	fd := int(f.Fd())
+	if stream, err := os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", fd), mode|syscall.O_NONBLOCK, 0); err == nil {
+		return stream
 	}
-	return os.Stdin
+	// 套接字无法通过 proc 重新打开。
+	if syscall.SetNonblock(fd, true) == nil {
+		return os.NewFile(uintptr(fd), f.Name())
+	}
+	return f
 }
 
 // runHostDaemon 运行独立的托管守护进程，并在进程内直接接入 agy 与 codex 桥接。
@@ -161,7 +161,11 @@ func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle ti
 		log.Print(err)
 		return 1
 	}
-	notify := ready.Take()
+	notify, err := ready.Take()
+	if err != nil {
+		log.Print(err)
+		return 1
+	}
 	info := buildInfo()
 	s, err := core.Listen(p, info)
 	if errors.Is(err, core.ErrRunning) {

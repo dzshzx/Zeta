@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -187,67 +188,54 @@ func TestSessionsHandoff(t *testing.T) {
 	}
 }
 
-// endlessRecord 把会话记录 path 做成读不完的管道：每来一个读的一方，就一直往里写不会命中的行，直到它不读了（关掉）。
-// 每有一个开始读往 opened 发一次，读的一方都走了往 closed 发一次。
-func endlessRecord(t *testing.T, path string) (opened, closed <-chan struct{}) {
+// silentRecord 保持写端打开但不发数据，直接观察读取方的打开和关闭事件。
+func silentRecord(t *testing.T, path string) func(uint32, string) {
 	t.Helper()
-	if err := syscall.Mkfifo(path, 0o644); err != nil {
+	if err := syscall.Mkfifo(path, 0600); err != nil {
 		t.Fatal(err)
 	}
-	o, c := make(chan struct{}, 4), make(chan struct{}, 4)
-	stop := make(chan struct{})
-	go func() {
-		line := []byte(`{"type":"user","message":{"content":"无关的话"}}` + "\n")
-		for {
-			f, err := os.OpenFile(path, os.O_WRONLY, 0) // 等到有读的一方
-			if err != nil {
-				return
-			}
-			select {
-			case <-stop:
-				f.Close()
-				return
-			default:
-			}
-			o <- struct{}{}
-			for err == nil {
-				_, err = f.Write(line)
-			}
-			f.Close()
-			c <- struct{}{}
+	holder, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Close() })
+	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watcher := os.NewFile(uintptr(fd), "record")
+	if _, err := syscall.InotifyAddWatch(fd, path, syscall.IN_OPEN|syscall.IN_CLOSE_NOWRITE); err != nil {
+		_ = watcher.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = watcher.Close() })
+	return func(want uint32, what string) {
+		t.Helper()
+		if err := watcher.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
 		}
-	}()
-	t.Cleanup(func() {
-		close(stop)
-		// 写的一方还在等读的一方时，开一下让它往下走、看到 stop
-		if f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
-			f.Close()
+		var event [syscall.SizeofInotifyEvent]byte
+		if _, err := watcher.Read(event[:]); err != nil {
+			t.Fatalf("没等到%s：%v", what, err)
 		}
-	})
-	return o, c
-}
-
-func receive(t *testing.T, ch <-chan struct{}, what string) {
-	t.Helper()
-	select {
-	case <-ch:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("5 秒内没等到%s", what)
+		if got := binary.NativeEndian.Uint32(event[4:]); got != want {
+			t.Fatalf("%s，收到事件 %#x，期望 %#x", what, got, want)
+		}
 	}
 }
 
 // 搜索能取消：同一个客户端发来新的搜索时上一个停下（照样答汇总，complete 为假）；客户端断开时正在跑的停下。
-// 读不完的记录（endlessRecord）里搜索只会因为被取消停下：时限改长，个数限成 1 个，让命中的那次搜索不去读它。
+// 写端保持静默，读取方只有在取消后才能继续。个数限成 1 个，让命中的那次搜索不去读它。
 func TestSessionsSearchCancels(t *testing.T) {
 	e := testEnv(t)
 	e.SearchTime, e.SearchLimit = time.Minute, 1
-	// 往管道里写会更新它的修改时刻：命中的那份摆到将来，排在它前面
+	// 命中的那份排在管道前面。
 	age(t, writeSession(t, e, sessionB, "说说天气"), -time.Hour)
-	opened, closed := endlessRecord(t, e.Root+"/-w/"+sessionA+".jsonl")
 	c := startSessions(t, e)
+	expect := silentRecord(t, e.Root+"/-w/"+sessionA+".jsonl")
 
 	c.send(`{"id":"old","method":"sessions.search","query":"找不到的词"}`)
-	receive(t, opened, "搜索读到那份记录")
+	expect(syscall.IN_OPEN, "搜索读到那份记录")
 	if r := asObj(c.ok("sessions.search", `"query":"天气"`)); num(t, r["matched"]) != 1 {
 		t.Fatalf("新的搜索：%v", r)
 	}
@@ -255,14 +243,14 @@ func TestSessionsSearchCancels(t *testing.T) {
 	if r := asObj(old["result"]); old["ok"] != true || r["complete"] != false || num(t, r["scanned"]) != 2 {
 		t.Fatalf("被新的搜索取消的那次：%v", old)
 	}
-	receive(t, closed, "被取消的搜索放开记录")
+	expect(syscall.IN_CLOSE_NOWRITE, "被取消的搜索放开记录")
 
 	c.send(`{"id":"gone","method":"sessions.search","query":"找不到的词"}`)
-	receive(t, opened, "又一次搜索读到那份记录")
+	expect(syscall.IN_OPEN, "又一次搜索读到那份记录")
 	if err := c.in.Close(); err != nil {
 		t.Fatal(err)
 	}
-	receive(t, closed, "客户端断开后搜索放开记录")
+	expect(syscall.IN_CLOSE_NOWRITE, "客户端断开后搜索放开记录")
 }
 
 // 会话在核心里开着时，改名经那个对话（标题跟着变）；删除先结束它的进程，记录照删。

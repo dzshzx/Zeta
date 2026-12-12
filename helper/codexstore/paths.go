@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -230,7 +231,7 @@ type rolloutReader struct {
 }
 
 func openRollout(path string) (*rolloutReader, error) {
-	f, err := os.Open(path)
+	f, _, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return nil, err
 	}

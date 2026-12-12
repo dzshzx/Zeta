@@ -13,8 +13,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/ready"
 )
 
-// startWait 是拨号、必要时启动核心、读取问候共用的总时限。
-const startWait = 5 * time.Second
+// StartWait 是拨号、必要时启动核心、读取问候共用的总时限。
+const StartWait = 5 * time.Second
 
 // maxLog：日志超过这么大时，下次拉起核心前清空（核心起不来、反复拉起时不至于一直长）。
 const maxLog = 1 << 20
@@ -22,7 +22,7 @@ const maxLog = 1 << 20
 // DialExisting 连上已在运行的 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。
 // 没人在听时直接返回错误，不拉起新核心进程。
 func DialExisting(p Paths) (net.Conn, Info, error) {
-	return dialBefore(p, time.Now().Add(startWait))
+	return dialBefore(p, time.Now().Add(StartWait))
 }
 
 func dialBefore(p Paths, deadline time.Time) (net.Conn, Info, error) {
@@ -35,16 +35,27 @@ func dialBefore(p Paths, deadline time.Time) (net.Conn, Info, error) {
 }
 
 // Connect 连上 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。没人在听时拉起一个（exe core：新会话 setsid，
-// 标准输入输出接 /dev/null，标准错误追加到 p.Log），等它听上，最多等 startWait。几个 serve 同时拉起时由核心的锁保证只留一个，
+// 标准输入输出接 /dev/null，标准错误追加到 p.Log），等它听上，最多等 StartWait。几个 serve 同时拉起时由核心的锁保证只留一个，
 // 其余的看到有人在听就退出，大家连上的是同一个。
 func Connect(p Paths, exe string) (net.Conn, Info, error) {
-	deadline := time.Now().Add(startWait)
+	return ConnectBefore(p, exe, time.Now().Add(StartWait))
+}
+
+// ConnectBefore 供交班流程传入统一期限，单次连接仍以 StartWait 为上限。
+func ConnectBefore(p Paths, exe string, deadline time.Time) (net.Conn, Info, error) {
+	if limit := time.Now().Add(StartWait); deadline.After(limit) {
+		deadline = limit
+	}
 	d := net.Dialer{Deadline: deadline}
 	if c, err := d.Dial("unix", p.Socket); err == nil {
 		return greeted(c, deadline)
 	}
 	// 为重连和读取 core_hello 留出四分之一的时间。
-	if err := start(p, exe, deadline.Add(-startWait/4)); err != nil {
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return nil, Info{}, os.ErrDeadlineExceeded
+	}
+	if err := start(p, exe, deadline.Add(-remaining/4)); err != nil {
 		exit, ok := errors.AsType[*exec.ExitError](err)
 		if !ok {
 			return nil, Info{}, fmt.Errorf("start core (see %s): %w", p.Log, err)

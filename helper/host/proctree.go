@@ -91,6 +91,29 @@ func hostedPIDs(mark string, root int, rootStart string) []int {
 	return out
 }
 
+// killAbortedSession 在启动超时且 host-run 已被回收后清理其独立会话。
+// 登录脚本在 detachSession 前派生的后台进程留在原会话，不能按父子关系或同名标记把它们算进去。
+func killAbortedSession(sid int) {
+	for range hostedPasses {
+		procs := scanProcs()
+		if _, reused := procs[sid]; reused || sid <= 1 {
+			return
+		}
+		in := make(map[int]bool)
+		growHosted(procs, excludedPIDs(procs, os.Getpid(), sid), in, true, sid)
+		live := false
+		for pid := range in {
+			if !procs[pid].zombie {
+				live = true
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+		if !live {
+			return
+		}
+	}
+}
+
 // scanProcs 读一遍 /proc 里每个进程的父进程、进程组与会话（已彻底退出的 X 不算）。
 func scanProcs() map[int]procLink {
 	procs := map[int]procLink{}

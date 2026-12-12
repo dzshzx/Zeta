@@ -48,14 +48,13 @@ type summaryScan struct {
 
 // Summarize 读 Claude Code 会话记录的头尾得出概要；known 不为 nil 时再定下最新回答时间 Replied。
 func Summarize(path string, known *ReplyMark) (Summary, bool, error) {
-	f, err := fsutil.OpenFile(path)
+	f, fi, err := fsutil.OpenForScan(path)
 	if err != nil {
 		return Summary{}, false, err
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return Summary{}, false, err
+	if !fi.Mode().IsRegular() {
+		return Summary{}, false, nil
 	}
 	var s summaryScan
 	read, err := s.head(f)

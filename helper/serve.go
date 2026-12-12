@@ -88,7 +88,7 @@ type serveSession struct {
 	core *coreLink
 }
 
-func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Writer) error {
+func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.WriteCloser) error {
 	s := &serveSession{e: e, o: newServeOut(out)}
 	info := buildInfo()
 	hostname, _ := os.Hostname()
@@ -96,7 +96,7 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 	if err := s.o.send(hello); err != nil {
 		return nil
 	}
-	defer s.close()
+	defer s.close(out)
 	lines := make(chan []byte)
 	stop := make(chan struct{})
 	go readRequests(in, lines, stop)
@@ -128,7 +128,9 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 	}
 }
 
-func (s *serveSession) close() {
+func (s *serveSession) close(out io.Closer) {
+	// 转发协程可能停在向客户端写数据，关核心连接只能中断另一端的读取。
+	_ = out.Close()
 	if s.core != nil {
 		s.core.close()
 	}
@@ -214,8 +216,9 @@ func dialCore(e *harness.Env, o *serveOut) (*coreLink, error) {
 		return nil, err
 	}
 	mine := buildInfo().Build
+	deadline := time.Now().Add(handoverWait + core.StartWait)
 	for range 3 {
-		conn, theirs, err := core.Connect(p, exe)
+		conn, theirs, err := core.ConnectBefore(p, exe, deadline)
 		if err != nil {
 			return nil, err
 		}
@@ -224,18 +227,24 @@ func dialCore(e *harness.Env, o *serveOut) (*coreLink, error) {
 			go l.relay(o)
 			return l, nil
 		}
-		handOver(conn)
+		if err := handOver(conn, p, deadline.Add(-core.StartWait)); err != nil {
+			return nil, err
+		}
 	}
 	return nil, errors.New("an older core keeps coming back")
 }
 
-func handOver(conn net.Conn) {
+func handOver(conn net.Conn, p core.Paths, deadline time.Time) error {
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(handoverWait))
+	_ = conn.SetDeadline(deadline)
 	if _, err := conn.Write([]byte(`{"id":0,"method":"core.handover"}` + "\n")); err != nil {
-		return
+		return err
 	}
-	_, _ = io.Copy(io.Discard, conn)
+	if _, err := io.Copy(io.Discard, conn); err != nil {
+		return err
+	}
+	// 断开连接后旧核心还要等待每个客户端收尾，锁释放后才能接班。
+	return p.WaitForHandover(deadline)
 }
 
 func (l *coreLink) relay(o *serveOut) {
