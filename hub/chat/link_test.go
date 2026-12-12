@@ -42,3 +42,18 @@ func TestStateLink(t *testing.T) {
 		t.Fatalf("%+v，要的是 %+v", got, want)
 	}
 }
+
+func TestLinkFieldSeparator(t *testing.T) {
+	for _, tc := range []struct {
+		link Link
+		want string
+	}{
+		{Link{Session: "s", Cwd: "/work | host: box"}, `Claude Code session s | cwd: "/work | host: box"`},
+		{Link{Session: "s", Cwd: "/work", Host: "box"}, "Claude Code session s | cwd: /work | host: box"},
+		{Link{Session: "s", Title: `看 "A" | B`}, `Claude Code session s | title: "看 \"A\" | B"`},
+	} {
+		if got := tc.link.String(); got != tc.want {
+			t.Errorf("会话链接 %q，要的是 %q", got, tc.want)
+		}
+	}
+}
