@@ -8,11 +8,12 @@ import (
 
 // harnessPaths 是一种工具的配置文件位置、格式与 Subagent 扫描规则。
 type harnessPaths struct {
-	tomlSettings bool
-	tomlAgents   bool
-	settings     func(home string) string
-	agentsDir    func(home string) string
-	skillsDir    func(home string) string
+	tomlSettings   bool
+	tomlAgents     bool
+	agentToolsList bool // 工具白名单要求 YAML 数组
+	settings       func(home string) string
+	agentsDir      func(home string) string
+	skillsDir      func(home string) string
 	// agentKeys 是 Subagent 定义里认得的键
 	agentKeys []string
 	// workspaceRoot 是工作目录 cwd 所在的工作区里另有 Subagent（只读列出）的根，没有时为空；nil 是这种工具没有工作区的 Subagent。
@@ -148,6 +149,7 @@ var (
 			agentsDir:          agyAgentsDir,
 			skillsDir:          agySkillsDir,
 			agentKeys:          agyAgentKnown,
+			agentToolsList:     true,
 			workspaceRoot:      agyWorkspaceRoot,
 			workspaceAgentsRel: ".agents/agents",
 		},

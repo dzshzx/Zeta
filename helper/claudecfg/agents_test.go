@@ -152,6 +152,23 @@ func TestAgentsCarryToolLabels(t *testing.T) {
 	}
 }
 
+func TestAgyAgentToolsUseYAMLSequence(t *testing.T) {
+	home := t.TempDir()
+	c := New(home).ForHarness("agy")
+	draft := SubagentDraft{Name: "review", Description: "检查", Prompt: "核对", Model: "pro", Tools: []string{"read_file", "grep_search"}}
+	file, err := c.SaveAgent(nil, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := read(t, filepath.Join(home, ".gemini", "config", "agents", file))
+	if !strings.Contains(raw, "\ntools:\n  - read_file\n  - grep_search\n") {
+		t.Fatalf("Antigravity 要求工具列表：%s", raw)
+	}
+	if got := c.Agents()[0]; !slices.Equal(got.Tools, draft.Tools) || got.Model != draft.Model {
+		t.Fatalf("重新读取子代理：%+v", got)
+	}
+}
+
 func TestCodexAgentModelAndEffort(t *testing.T) {
 	c := New(t.TempDir()).ForHarness("codex")
 	draft := SubagentDraft{Name: "review", Description: "检查", Prompt: "检查改动。", Model: "gpt-6.3-astra"}
