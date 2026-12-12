@@ -47,6 +47,28 @@ func TestFlowAbortCalledOnceUnderConcurrentCancelAndTimeout(t *testing.T) {
 	}
 }
 
+// 一直没人贴授权码：过了 Life 结束登录进程，并恢复登录前的账号。
+func TestFlowLifeEndsAbandonedLogin(t *testing.T) {
+	var aborts atomic.Int32
+	var f Flow
+	defer f.Cancel()
+	if _, err := f.Start(context.Background(), Hooks{
+		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
+		Command: func() *exec.Cmd {
+			return exec.Command("bash", "-c", `printf "https://example.com/auth\n> "; IFS= read -r _`)
+		},
+		OnAbort: func() { aborts.Add(1) },
+	}, Timeouts{URLWait: 10 * time.Second, Life: 10 * time.Millisecond}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	run := f.last
+	waitUntil(t, "登录被中止", func() bool { return aborts.Load() == 1 })
+	<-run.settled
+	if f.Active() || aborts.Load() != 1 {
+		t.Fatalf("过了 Life：还在等 %v，中止了 %d 次", f.Active(), aborts.Load())
+	}
+}
+
 func TestFlowZeroValueSafe(t *testing.T) {
 	var f *Flow
 	if f.Active() {
@@ -559,13 +581,17 @@ func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
 }
 
 // 登录进程给出网址后马上退出，两个通道同时就绪：每次都以网址为准，不报没有网址。
-func TestWaitURLPrefersURLOverExit(t *testing.T) {
-	for range 64 { // select 在就绪的通道里随机挑，一次看不出来
-		run := &loginRun{url: make(chan string, 1), done: make(chan struct{}), timeouts: Timeouts{}.withDefaults()}
-		run.url <- "https://example.com/auth"
-		close(run.done)
-		if u, err := run.waitURL(); err != nil || u != "https://example.com/auth" {
-			t.Fatalf("waitURL = %q, %v", u, err)
+func TestWaitURLPrefersURLOverExitAndTimeout(t *testing.T) {
+	for what, wait := range map[string]time.Duration{"退出": time.Minute, "到点": -1} {
+		for range 64 { // select 在就绪的通道里随机挑，一次看不出来
+			run := &loginRun{url: make(chan string, 1), done: make(chan struct{}), timeouts: Timeouts{URLWait: wait}}
+			run.url <- "https://example.com/auth"
+			if wait > 0 {
+				close(run.done)
+			}
+			if u, err := run.waitURL(); err != nil || u != "https://example.com/auth" {
+				t.Fatalf("%s时 waitURL = %q, %v", what, u, err)
+			}
 		}
 	}
 }
