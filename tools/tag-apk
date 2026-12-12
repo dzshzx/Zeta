@@ -4,7 +4,7 @@
 # 两者不能互相覆盖安装，所以「上一个正式版」是那个 tag 的代码按测试版构建出来的包。
 # 用法：tools/tag-apk [vX.Y.Z]
 #   不给 tag 时取当前提交之前最近的正式版 tag（当前提交的祖先里版本号最大的，不算指向当前提交本身的那个）。
-# 缓存在 ${XDG_CACHE_HOME:-~/.cache}/zeta/tag-apk/<tag>.apk：tag 不会移动，同一个 tag 只编一次；产物不进 Git。
+# 缓存在 ${XDG_CACHE_HOME:-~/.cache}/zeta-dev/tag-apk/<tag>.apk：tag 不会移动，同一个 tag 只编一次；产物不进 Git。
 # 构建在缓存目录下的临时工作树里做（git worktree，按 tag 检出），编完删掉工作树。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,7 +21,7 @@ tag=${1:-$(latest_tag)}
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "用法：tools/tag-apk [vX.Y.Z]（现在是 $tag）" >&2; exit 2; }
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "没有 tag $tag" >&2; exit 1; }
 
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta/tag-apk
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-dev/tag-apk
 apk=$cache/$tag.apk
 if [[ -s $apk ]]; then
   echo "$apk"
