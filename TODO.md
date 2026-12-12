@@ -22,6 +22,10 @@
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
 
+### 在高负载下复现
+
+- [ ] **查清终端接回会话时空闲的 Zeta 托管进程偶尔没被释放：合入检查里 `TestMainSubcommandsUsageSwitchAndSessionStart` 的 claude、agy 用例各超时过一次，先核实是不是问不到托管进程状态时按「正忙」处理所致。**（起点 `helper/occupancy/host_backend.go` 的 `IsBusy`）
+
 ## 排队
 
 ### 会话、桥接与工具链
