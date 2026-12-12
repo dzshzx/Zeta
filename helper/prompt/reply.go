@@ -31,7 +31,7 @@ type Reply struct {
 	Kind     ReplyKind `json:"kind"`
 	Feedback string    `json:"feedback,omitempty"` // deny：拒绝的理由
 	Mode     string    `json:"mode,omitempty"`     // approve_plan：批准后的权限模式
-	// Answers 是问题 → 回答：多选用 ", " 连起来，自己写的照原样（answer、clarify）。
+	// Answers 按题目的 AnswerKey 索引，没有编号时按题干索引。多选用 ", " 连起来。
 	Answers map[string]string `json:"answers,omitempty"`
 	// Notes 是问题 → 备注（answer、clarify）。
 	Notes map[string]string `json:"notes,omitempty"`

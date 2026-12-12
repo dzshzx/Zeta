@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 @Stable
 class ComposerDraft constructor(text: String = "", selection: TextRange = TextRange(text.length)) {
     val input = TextFieldState(text, selection)
+    internal val questionDrafts = QuestionDrafts()
     val attachments = mutableStateListOf<Attachment>()
     val uploads = mutableStateListOf<FileUpload>()
 

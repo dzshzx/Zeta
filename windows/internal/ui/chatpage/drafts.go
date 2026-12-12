@@ -4,6 +4,7 @@ import (
 	"log"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/prompt"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/ui"
@@ -43,6 +44,7 @@ func (a *Page) leaveDraft(p *chatPane) {
 		return
 	}
 	p.cancelEdit()
+	p.updateAsyncForm(prompt.Prompt{})
 	p.att.BumpGen()
 	a.draftBook().Leave(draftKey(p), p.src.Backend, p.snapshot(), a.now())
 }
@@ -92,6 +94,7 @@ func (a *Page) SaveDrafts() {
 		return
 	}
 	if a.pane != nil {
+		a.pane.updateAsyncForm(prompt.Prompt{})
 		a.trackDraft(a.pane)
 	}
 	b.FlushSync()

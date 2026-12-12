@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -34,13 +35,15 @@ type promptForm struct {
 	id   string
 	kind promptKind
 	// sending：回应发出去了，等核心收起这个请求。
-	sending  bool
-	detail   *chatview.DetailEntry
-	tool     *toolPromptState
-	plan     *planPromptState
-	question *questionPromptState
-	elicit   *elicitPromptState
-	peerHold *peerHoldPromptState
+	sending   bool
+	detail    *chatview.DetailEntry
+	tool      *toolPromptState
+	plan      *planPromptState
+	question  *questionPromptState
+	minimized bool
+	questions []prompt.Question
+	elicit    *elicitPromptState
+	peerHold  *peerHoldPromptState
 }
 
 // peerHoldPromptState 是跨对话入站消息扣留确认卡的填写状态。
@@ -126,14 +129,68 @@ func (f *promptForm) sync(pr prompt.Prompt) {
 	}
 }
 
-// promptCard 是 Claude Code 在等的第一个请求（工具确认、计划审批、提问、MCP 表单或网址）：照 ChatGPT 客户端，是输入栏
-// 位置上的一张卡片（widget.Panel），等你回应时输入栏先收起，上面的对话照样能翻；只有点按钮（或 Enter、Esc）才算回应。
+func (p *chatPane) blockingPrompt() bool {
+	return len(p.state.Prompts) > 0 && !p.state.Prompts[0].AsyncQuestion
+}
+
+func (p *chatPane) formFor(pr prompt.Prompt) *promptForm {
+	if pr.AsyncQuestion {
+		return &p.asyncForm
+	}
+	return &p.form
+}
+
+// 同步审批临时占住输入栏时，不丢异步问题的草稿。另一端答过的题可能从同一组里单独消失。
+func (p *chatPane) syncAsyncForm() {
+	var next prompt.Prompt
+	for _, pr := range p.state.Prompts {
+		if pr.AsyncQuestion {
+			next = pr
+			break
+		}
+	}
+	p.updateAsyncForm(next)
+}
+
+func (p *chatPane) updateAsyncForm(next prompt.Prompt) {
+	f := &p.asyncForm
+	if next.RequestID == f.id {
+		return
+	}
+	old := *f
+	*f = promptForm{}
+	if next.RequestID != "" {
+		f.sync(next)
+		f.questions = next.Questions
+		for i, q := range next.Questions {
+			f.question.answers[i].otherOn = len(q.Options) == 0
+		}
+	}
+	if old.sending {
+		return
+	}
+	for i, q := range old.questions {
+		answer := old.question.answers[i]
+		j := slices.IndexFunc(next.Questions, func(n prompt.Question) bool { return n.AnswerKey == q.AnswerKey })
+		if j >= 0 {
+			f.question.answers[j] = answer
+			f.minimized = old.minimized
+		} else if !answer.skipped && strings.TrimSpace(answer.other) != "" {
+			if p.draft != "" {
+				p.draft += "\n\n"
+			}
+			p.draft += "> " + strings.ReplaceAll(q.Question, "\n", "\n> ") + "\n\n" + answer.other
+		}
+	}
+}
+
+// promptCard 展示第一个待回应请求。异步问题保留输入栏，其他请求暂时替换输入栏。
 func (a *Page) promptCard(c *ui.Context, p *chatPane) {
 	if len(p.state.Prompts) == 0 {
 		return
 	}
 	pr := p.state.Prompts[0]
-	f := &p.form
+	f := p.formFor(pr)
 	f.sync(pr)
 	c = c.Key("prompt/" + pr.RequestID)
 	switch f.kind {
@@ -152,14 +209,15 @@ func (a *Page) promptCard(c *ui.Context, p *chatPane) {
 
 // answer 交回对请求 pr 的回应；没成时原因显示出来，卡留着可以再点。
 func (a *Page) answer(p *chatPane, pr prompt.Prompt, reply prompt.Reply) {
-	p.form.sending = true
+	f := p.formFor(pr)
+	f.sending = true
 	p.failed = nil
 	id := pr.RequestID
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Answer(ctx, id, reply)
 	}, func(err error) {
-		if p.form.id == id {
-			p.form.sending = false
+		if f.id == id {
+			f.sending = false
 		}
 		p.fail(err)
 	})

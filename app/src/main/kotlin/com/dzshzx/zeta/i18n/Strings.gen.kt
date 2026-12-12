@@ -1513,6 +1513,13 @@ object Strings {
     fun composerQuestionNext(): String = catalog.say("composerQuestionNext")
 
     /**
+     * 「{count} 个问题待回答」
+     *
+     * 输入框上方待回答的问题数。
+     */
+    fun composerPendingQuestions(count: Int): String = catalog.say("composerPendingQuestions", mapOf("count" to count))
+
+    /**
      * 「第 {index} 题」
      *
      * 多题提问对话框顶部的题号切换标签。

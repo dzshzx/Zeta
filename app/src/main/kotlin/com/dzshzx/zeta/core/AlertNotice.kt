@@ -142,7 +142,7 @@ internal object AlertNotice {
                 PermissionReply.Answer(
                     request.questions
                         .singleOrNull()
-                        ?.let { mapOf(it.question to reply.option) }
+                        ?.let { mapOf(it.answerKey to reply.option) }
                         .orEmpty(),
                     emptyMap(),
                 )

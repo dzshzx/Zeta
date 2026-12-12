@@ -37,6 +37,8 @@ import com.dzshzx.zeta.core.PeerHoldRequest
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
+import com.dzshzx.zeta.core.QuestionAnswer
+import com.dzshzx.zeta.core.QuestionDrafts
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -85,6 +87,7 @@ fun PromptSheet(
     minimized: Boolean = false,
     onMinimize: (() -> Unit)? = null,
     onReplyPeerHold: (PeerHoldRequest, PermissionReply) -> Unit = { _, _ -> },
+    questionDrafts: QuestionDrafts? = null,
 ) {
     // 关闭动画或临时收起期间保留当前请求及其填写草稿
     val current = rememberRetained(prompt) ?: return
@@ -95,7 +98,7 @@ fun PromptSheet(
         is PermissionRequest ->
             when {
                 current.questions.isNotEmpty() ->
-                    QuestionSheet(visible, current, onReply, harness, onMinimize)
+                    QuestionSheet(visible, current, onReply, harness, onMinimize, questionDrafts)
                 current.isPlan -> PlanSheet(visible, current, onReply, onMinimize)
                 else ->
                     ToolSheet(
@@ -165,7 +168,10 @@ fun PendingPromptBar(
     ) {
         ChatStripStatusLines(
             tone = StatusTone.AwaitingUser,
-            status = pendingPromptTitle(prompt),
+            status =
+                if (prompt is PermissionRequest && prompt.asyncQuestion)
+                    Strings.composerPendingQuestions(prompt.questions.size)
+                else pendingPromptTitle(prompt),
             detail = AnnotatedString(pendingPromptDetail(prompt)),
             modifier = Modifier.weight(1f).padding(vertical = 3.dp),
             breathing = true,
@@ -406,40 +412,6 @@ private fun PlanSheet(
     }
 }
 
-/** 一个问题的作答：选中的选项标签，加上自己写的（TUI 的“Type something”）和备注。 */
-private class QuestionAnswer {
-    var chosen by mutableStateOf<Set<String>>(emptySet())
-    var other by mutableStateOf("")
-    var otherOn by mutableStateOf(false)
-    var notes by mutableStateOf("")
-
-    /** 点了选项 [label]：单选题换成它（不再自己写），多选题加上或去掉它。 */
-    fun pick(label: String, multi: Boolean) {
-        if (!multi) {
-            chosen = setOf(label)
-            otherOn = false
-        } else if (label in chosen) chosen -= label else chosen += label
-    }
-
-    /** 点了「自己写」：单选题选上它并清掉选中的选项，多选题勾上或去掉它。 */
-    fun pickOther(multi: Boolean) {
-        otherOn = !multi || !otherOn
-        if (!multi) chosen = emptySet()
-    }
-
-    /** 交回去的回答：多选题按选项顺序用 ", " 连起来，自己写的排在最后。 */
-    fun text(question: Question): String {
-        val picked = question.options.map { it.label }.filter { it in chosen }
-        val own = other.trim().takeIf { otherOn && it.isNotEmpty() }
-        return (picked + listOfNotNull(own)).joinToString(", ")
-    }
-
-    /** 交回去的备注：只有带备注的单选题选了选项且未切到「其他」时才提交，草稿本身保留以便误触后切回。 */
-    fun visibleNotes(question: Question): String =
-        if (!question.multiSelect && question.takesNotes && !otherOn && chosen.isNotEmpty()) notes
-        else ""
-}
-
 /** TUI 的 AskUserQuestion：多题时单题聚焦配顶部步骤切换，每题选一个或几个，也可以自己写；也可以先不答，和工具聊聊。 */
 @Composable
 private fun QuestionSheet(
@@ -448,14 +420,20 @@ private fun QuestionSheet(
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     harness: String = Harnesses.DEFAULT,
     onMinimize: (() -> Unit)? = null,
+    drafts: QuestionDrafts?,
 ) {
     val questions = request.questions
-    val state = remember(request.requestId) { questions.indices.associateWith { QuestionAnswer() } }
+    val state =
+        remember(request.requestId) {
+            questions.map {
+                if (request.asyncQuestion && drafts != null) drafts.of(it) else QuestionAnswer()
+            }
+        }
     var activeIndex by remember(request.requestId) { mutableIntStateOf(0) }
     val safeIndex = activeIndex.coerceIn(0, (questions.size - 1).coerceAtLeast(0))
-    fun answer(index: Int) = state.getValue(index)
+    fun answer(index: Int) = state[index]
     fun answered(index: Int) = answer(index).text(questions[index]).isNotEmpty()
-    val complete = questions.indices.all { answered(it) }
+    val complete = questions.indices.all { answered(it) || answer(it).skipped }
     val activeQuestion = questions[safeIndex]
     val activeAnswered = answered(safeIndex)
     val showNext = questions.size > 1 && !complete && safeIndex < questions.lastIndex
@@ -463,13 +441,31 @@ private fun QuestionSheet(
     fun answers() =
         questions
             .withIndex()
-            .associate { (i, q) -> q.question to answer(i).text(q) }
+            .associate { (i, q) -> q.answerKey to if (answer(i).skipped) "" else answer(i).text(q) }
             .filterValues { it.isNotEmpty() }
     fun notes() =
         questions
             .withIndex()
             .associate { (i, q) -> q.question to answer(i).visibleNotes(q) }
             .filterValues { it.isNotBlank() }
+
+    fun submit(skip: Boolean = false) {
+        if (skip && request.asyncQuestion) {
+            answer(safeIndex).skipped = true
+            val next = questions.indices.firstOrNull { !answer(it).skipped && !answered(it) }
+            if (next != null) {
+                activeIndex = next
+                return
+            }
+        }
+        val values = answers()
+        if (request.asyncQuestion) drafts?.submitted(request)
+        onReply(
+            request,
+            if (values.isEmpty() || skip && !request.asyncQuestion) PermissionReply.Deny(null)
+            else PermissionReply.Answer(values, notes()),
+        )
+    }
 
     PromptCardSheet(
         visible = visible,
@@ -479,7 +475,7 @@ private fun QuestionSheet(
             ButtonBar(
                 ButtonBarAction(
                     Strings.composerSkip(),
-                    onClick = { onReply(request, PermissionReply.Deny(null)) },
+                    onClick = { submit(skip = true) },
                 ),
                 if (showNext) {
                     ButtonBarAction(
@@ -488,8 +484,9 @@ private fun QuestionSheet(
                         role = ButtonRole.Primary,
                         onClick = {
                             val next =
-                                questions.indices.firstOrNull { it > safeIndex && !answered(it) }
-                                    ?: (safeIndex + 1)
+                                questions.indices.firstOrNull {
+                                    it > safeIndex && !answered(it) && !answer(it).skipped
+                                } ?: (safeIndex + 1)
                             activeIndex = next.coerceAtMost(questions.lastIndex)
                         },
                     )
@@ -498,7 +495,7 @@ private fun QuestionSheet(
                         Strings.composerOk(),
                         enabled = complete,
                         role = ButtonRole.Primary,
-                        onClick = { onReply(request, PermissionReply.Answer(answers(), notes())) },
+                        onClick = { submit() },
                     )
                 },
             )
@@ -670,7 +667,10 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
     DialogOptionExtras(bottomPadding = 12.dp) {
         SheetTextField(
             answer.other,
-            { answer.other = it },
+            {
+                answer.skipped = false
+                answer.other = it
+            },
             Strings.composerQuestionOtherHint(),
         )
     }

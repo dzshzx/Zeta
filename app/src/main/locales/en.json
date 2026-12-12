@@ -215,6 +215,7 @@
   "composerQuestionNotesHint": "Notes (optional)",
   "composerQuestionRecommended": "Recommended",
   "composerQuestionNext": "Next",
+  "composerPendingQuestions": "Questions to answer ({count})",
   "composerQuestionStep": "Q{index}",
   "composerQuestionMultiHint": "Select all that apply",
   "composerPromptAlreadySaved": "Already in saved prompts",

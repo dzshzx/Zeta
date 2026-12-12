@@ -127,10 +127,10 @@ internal fun ConversationBottomOverlay(
                     )
                 conversation.blockedByExternal ->
                     ExternalSessionNotice(conversation, modifier = bottomModifier)
-                pending != null ->
+                pending != null && !pending.asyncQuestion ->
                     PendingPromptBar(
                         prompt = pending,
-                        onExpand = flow::expandPrompt,
+                        onExpand = { flow.expandPrompt(pending) },
                         modifier = bottomModifier,
                     )
                 else ->
@@ -207,6 +207,15 @@ private fun ConversationInput(
             onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
             modifier = Modifier.padding(bottom = 6.dp),
         )
+        conversation.pending
+            ?.takeIf { it.asyncQuestion }
+            ?.let { question ->
+                PendingPromptBar(
+                    question,
+                    onExpand = { flow.expandPrompt(question) },
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
         val voice = rememberHoldToTalk()
         val openConfig = onOpenClaudeConfig?.takeIf { actions.editing == null }
         val slashController =

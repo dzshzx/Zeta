@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -26,6 +27,7 @@ func newQuestionPromptState(count int) *questionPromptState {
 
 // questionAnswer 是一个问题的作答：选中的选项、自己写的（「其他」）和备注。
 type questionAnswer struct {
+	skipped bool
 	chosen  []string
 	otherOn bool
 	other   string
@@ -55,7 +57,7 @@ func (s *questionPromptState) activeIndex(count int) int {
 
 func (s *questionPromptState) isComplete(qs []prompt.Question) bool {
 	for i, q := range qs {
-		if s.answers[i].text(q) == "" {
+		if !s.answers[i].skipped && s.answers[i].text(q) == "" {
 			return false
 		}
 	}
@@ -74,7 +76,7 @@ func (s *questionPromptState) advance(qs []prompt.Question) {
 	}
 	next := cur + 1
 	for i := cur + 1; i < len(qs); i++ {
-		if s.answers[i].text(qs[i]) == "" {
+		if !s.answers[i].skipped && s.answers[i].text(qs[i]) == "" {
 			next = i
 			break
 		}
@@ -83,6 +85,7 @@ func (s *questionPromptState) advance(qs []prompt.Question) {
 }
 
 func (qa *questionAnswer) selectOption(q prompt.Question, label string) {
+	qa.skipped = false
 	on := slices.Contains(qa.chosen, label) && (q.MultiSelect || !qa.otherOn)
 	switch {
 	case !q.MultiSelect:
@@ -95,6 +98,7 @@ func (qa *questionAnswer) selectOption(q prompt.Question, label string) {
 }
 
 func (qa *questionAnswer) toggleOther(q prompt.Question) {
+	qa.skipped = false
 	qa.otherOn = !q.MultiSelect || !qa.otherOn
 	if !q.MultiSelect {
 		qa.chosen = nil
@@ -105,8 +109,11 @@ func (qa *questionAnswer) toggleOther(q prompt.Question) {
 func (s *questionPromptState) replies(qs []prompt.Question) (map[string]string, map[string]string) {
 	replies, notes := map[string]string{}, map[string]string{}
 	for i, q := range qs {
+		if s.answers[i].skipped {
+			continue
+		}
 		if text := s.answers[i].text(q); text != "" {
-			replies[q.Question] = text
+			replies[cmp.Or(q.AnswerKey, q.Question)] = text
 		}
 		if n := strings.TrimSpace(s.answers[i].notes); n != "" {
 			notes[q.Question] = n
@@ -118,7 +125,7 @@ func (s *questionPromptState) replies(qs []prompt.Question) (map[string]string, 
 // questionCard 是 AskUserQuestion（QuestionSheet）：多题时单题聚焦配顶部步骤切换，每题选一个或几个，也可以自己写；
 // 带预览的单选题显示选中那项的预览、能写备注；支持讨论时可先不答直接回到对话聊。
 func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsState *questionPromptState) {
-	f := &p.form
+	f := p.formFor(pr)
 	k := widget.Of(c)
 	qs := pr.Questions
 	activeIdx := qsState.activeIndex(len(qs))
@@ -128,7 +135,26 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 	showNext := qsState.showNext(qs)
 	answers, notes := qsState.replies(qs)
 
-	widget.Panel(c, locales.PromptQuestionTitle(), "", 540, func() {
+	var right func()
+	maxBody := float32(540)
+	if pr.AsyncQuestion {
+		if f.minimized {
+			widget.DockTray(c, func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 16).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(locales.NotifyQuestions()).OnClick(func() { f.minimized = false }).Children(func() {
+					ui.Text(c, locales.NotifyQuestions()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+					ui.Text(c, activeQ.Question).Grow(1).MinWidth(0).MaxLines(1).FontSize(widget.SizeBodyM).TextColor(k.Text)
+					ui.Icon(c, widget.IconChevronUp).Size(16, 16).TextColor(k.Tertiary)
+				})
+			})
+			return
+		}
+		right = func() {
+			widget.FlatButtonTip(c, widget.IconChevronDown, locales.ChatCollapse(), widget.FlatMD, widget.FlatIconMD, 7).OnClick(func() { f.minimized = true })
+		}
+		_, height := c.Size()
+		maxBody = min(maxBody, max(84, height*0.33))
+	}
+	widget.PanelWithAction(c, locales.PromptQuestionTitle(), "", maxBody, right, func() {
 		if len(qs) > 1 {
 			questionStepBar(c, qs, qsState)
 		}
@@ -152,6 +178,19 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 		}
 	}, func() {
 		cardButton(c, locales.PromptQuestionSkip(), false, f.sending, func() {
+			if pr.AsyncQuestion {
+				qsState.answers[activeIdx] = questionAnswer{skipped: true}
+				for i, q := range qs {
+					if !qsState.answers[i].skipped && qsState.answers[i].text(q) == "" {
+						qsState.active = i
+						return
+					}
+				}
+				if selected, _ := qsState.replies(qs); len(selected) > 0 {
+					a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: selected})
+					return
+				}
+			}
 			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
 		})
 		if showNext {

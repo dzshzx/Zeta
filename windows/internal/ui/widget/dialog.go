@@ -181,13 +181,18 @@ func InputDialog(c *ui.Context, open *bool, title, summary string, value *string
 // Panel 是嵌在页面里的卡片（输入栏位置上的确认、提问，照 ChatGPT 客户端，不遮住对话）：样子同输入栏，标题和说明左对齐；
 // body 超过 maxBody 高（也不超过窗口高的四成半）时滚动；buttons 是底下靠右的一排（用 DialogButton）。
 func Panel(c *ui.Context, title, summary string, maxBody float32, body, buttons func()) {
+	PanelWithAction(c, title, summary, maxBody, nil, body, buttons)
+}
+
+// PanelWithAction 在卡片标题右侧放一个操作按钮。
+func PanelWithAction(c *ui.Context, title, summary string, maxBody float32, right, body, buttons func()) {
 	k := Of(c)
 	_, winH := c.Size()
 	if limit := winH * 0.45; winH > 0 && limit < maxBody {
 		maxBody = limit
 	}
 	DockShadow(DockSurface(k).Paint(ui.Column(c)).FillWidth().Clip(), k).Children(func() {
-		DialogTitle(c, title, summary)
+		DialogTitleWith(c, title, summary, right)
 		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(maxBody).Shrink(1).Children(func() {
 			// 上下留 3 DIP 安全区，避免首/末行控件默认外扩 3 DIP 的焦点环被滚动视口裁平。
 			ui.Column(c).FillWidth().Padding(3, 0).Gap(4).Children(body)

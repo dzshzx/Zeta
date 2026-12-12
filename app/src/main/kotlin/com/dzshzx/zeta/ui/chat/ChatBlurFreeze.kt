@@ -281,7 +281,9 @@ internal fun rememberChatBlurFrozen(
             val activityProminent = conversation.turnActivity?.prominent == true
             // 安全超集：与 ConversationList.showsWaiting 对齐前置排除条件，避免未渲染等待行时误标活跃指示器
             val waitingRowShown =
-                conversation.busy && conversation.pending == null && !activityProminent
+                conversation.busy &&
+                    conversation.pending?.asyncQuestion != false &&
+                    !activityProminent
             val indicatorKeys =
                 activeIndicatorKeys(
                     shown = shown,

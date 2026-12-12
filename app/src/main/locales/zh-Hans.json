@@ -1107,6 +1107,15 @@
   "@composerQuestionNext": {
     "description": "多题提问对话框底部主按钮：跳到下一题。"
   },
+  "composerPendingQuestions": "{count} 个问题待回答",
+  "@composerPendingQuestions": {
+    "description": "输入框上方待回答的问题数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "composerQuestionStep": "第 {index} 题",
   "@composerQuestionStep": {
     "description": "多题提问对话框顶部的题号切换标签。",

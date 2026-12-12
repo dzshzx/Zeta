@@ -69,9 +69,11 @@ type mcpElicitationParams struct {
 
 type pendingPrompt struct {
 	rpcID       json.RawMessage
-	kind        string // "command" | "fileChange" | "permissions" | "userInput" | "elicitation"
+	kind        string // "command" | "fileChange" | "permissions" | "userInput" | "elicitation" | "async"
 	permissions json.RawMessage
 	questions   []userInputQuestion
+	async       []codexitem.AsyncQuestion
+	itemID      string
 }
 
 func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
@@ -240,6 +242,10 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	}
 	pp := &reg.Data
 	switch pp.kind {
+	case "async":
+		// 核心通过普通用户消息发回答，这里同步撤掉托管进程与其他客户端的待答提醒。
+		b.EmitPromptCancel(reqID, "")
+		return
 	case "elicitation":
 		var el struct {
 			Action  string          `json:"action"`
@@ -346,6 +352,8 @@ func (b *bridge) cancelPendingPrompts() {
 		pp := reg.Data
 		b.EmitPromptCancel(reg.ReqID, "")
 		switch pp.kind {
+		case "async":
+			continue
 		case "elicitation":
 			_ = b.rpc.Reply(pp.rpcID, map[string]any{"action": "cancel"})
 		case "userInput":

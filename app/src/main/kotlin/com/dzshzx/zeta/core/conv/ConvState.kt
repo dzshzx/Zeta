@@ -387,6 +387,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 toolUseId = o.textOrNull("tool_use_id"),
                 isPlan = o.bool("is_plan") == true,
                 noClarify = o.bool("no_clarify") == true,
+                asyncQuestion = o.bool("async_question") == true,
                 look = ToolLook.of(o),
                 notice = o.str("notice").orEmpty(),
                 noticeCode = o.str("notice_code").orEmpty(),
@@ -444,6 +445,7 @@ private fun questionOf(o: JsonObject): Question =
             },
         multiSelect = o.bool("multi_select") == true,
         takesNotes = o.bool("takes_notes") == true,
+        answerKey = o.textOrNull("answer_key") ?: o.str("question").orEmpty(),
     )
 
 private fun elicitFieldOf(o: JsonObject): ElicitField =

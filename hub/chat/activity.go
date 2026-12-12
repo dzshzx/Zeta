@@ -71,7 +71,7 @@ func (s State) computeTurnActivity(list []items.Item, locale string) TurnActivit
 		return TurnActivity{WorkRow: -1}
 	}
 	msgs := locales.In(locale)
-	if len(s.Prompts) > 0 {
+	if len(s.Prompts) > 0 && !s.Prompts[0].AsyncQuestion {
 		text := cmp.Or(s.StatusIn(locale), msgs.TurnActivityWaitingPrompt())
 		return TurnActivity{
 			Kind:      TurnPrompt,

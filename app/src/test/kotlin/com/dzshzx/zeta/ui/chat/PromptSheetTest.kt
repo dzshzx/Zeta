@@ -238,6 +238,63 @@ class PromptSheetTest : ComposeUiTest() {
         assertFalse("侧栏收起后按返回应关闭查找栏", find.active)
     }
 
+    @Test
+    fun asyncQuestionKeepsComposerAndRecoversUnsentDraft() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.showChat(
+            "验证问答",
+            listOf(UserItem("u1", "检查构建"), AnswerItem("a1", "需要补充说明", streaming = false)),
+        )
+        val request =
+            PermissionRequest(
+                requestId = "async",
+                toolName = "AskUserQuestion",
+                input = buildJsonObject {},
+                questions =
+                    listOf(
+                        Question(
+                            "怎么处理？",
+                            "",
+                            listOf(QuestionOption("继续", "")),
+                            false,
+                            answerKey = "id-1",
+                        ),
+                    ),
+                asyncQuestion = true,
+                noClarify = true,
+            )
+        val conv = runtime.conversations.current
+        conv.core { it.copy(prompts = listOf(request)) }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.composerAttach()).assertExists()
+        compose.onNode(hasSetTextAction()).performTextInput("主草稿")
+        compose.tap("怎么处理？")
+        compose.tap(Strings.composerQuestionOther())
+        compose.onNode(hasSetTextAction()).performTextInput("保留设置")
+        compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.composerAttach()).assertExists()
+        compose.tap("怎么处理？")
+        compose.onNodeWithText("保留设置").assertExists()
+        conv.core { it.copy(prompts = emptyList()) }
+        compose.waitForIdle()
+        compose.onNodeWithText("主草稿\n\n> 怎么处理？\n\n保留设置").assertExists()
+        assertTrue(transport.calls("answer").isEmpty())
+    }
+
     /** 待回应弹层收起到原输入框位置：不触发拒绝、隐藏输入栏、保留已填草稿，点底栏卡片原样还原，新请求到来自动展开。 */
     @Test
     fun promptMinimizePreservesDraftAndReplacesComposer() {
