@@ -214,7 +214,6 @@ func TestAgyToolPermissionFromSettings(t *testing.T) {
 	}
 }
 
-// 默认模式只写 agentMode、默认工具放行只写 toolPermission，互不影响，别的键原样留着。
 func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 	home := t.TempDir()
 	s := New(home).ForHarness("agy")
@@ -262,7 +261,6 @@ func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 	}
 }
 
-// 家目录是根目录时 New 去掉末尾的 /，s.home 是空串：agy 的配置路径仍要是绝对路径，不能拼成相对路径落到当前工作目录下。
 func TestAgyPathsUnderRootHome(t *testing.T) {
 	s := New("/")
 	for _, c := range []struct{ name, got, want string }{
@@ -276,7 +274,6 @@ func TestAgyPathsUnderRootHome(t *testing.T) {
 			t.Errorf("%s = %q，want %q", c.name, c.got, c.want)
 		}
 	}
-	// 平常的家目录照旧
 	if got := agyConfigDir("/home/u"); got != "/home/u/.gemini/config" {
 		t.Errorf("agyConfigDir(/home/u) = %q", got)
 	}
@@ -377,7 +374,7 @@ func TestPrivateConfigReplacement(t *testing.T) {
 	if err := os.Chmod(ordinary, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store(ordinary, []byte("new"), "*", ""); err != nil {
+	if _, err := storeFile(ordinary, []byte("new"), writeOptions{force: true}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(ordinary); err != nil || info.Mode().Perm() != 0o640 {

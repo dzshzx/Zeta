@@ -139,8 +139,6 @@ type projectDir struct {
 	sample string // 会话记录里的一个 cwd
 }
 
-// projects 是项目列表：默认工作目录对应的项目排第一（即使还没有记忆），其余有记忆的按修改时间新的在前。
-// 名字从会话记录里的 cwd 还原，对不上的显示目录名。
 func (s *Store) projects(cwd string) []MemoryProject {
 	var base string
 	if real, g := probeGit(cwd); real != "" {
@@ -202,7 +200,6 @@ func scanProjectDirs(root string) []projectDir {
 
 var cwdField = regexp.MustCompile(`"cwd":"[^"]*"`)
 
-// newestCwd 从项目目录里最新的会话记录开头 40 行抠出 "cwd":"…"。
 func newestCwd(dir string) string {
 	entries, _ := os.ReadDir(dir)
 	var newest string
@@ -268,11 +265,7 @@ func (s *Store) WriteDocument(path, content, expectedSHA string, force bool) (st
 	if len(content) > MaxText {
 		return "", locales.Err("cfgContentTooBig")
 	}
-	expected := cmp.Or(expectedSHA, "-")
-	if force {
-		expected = "*"
-	}
-	return store(path, []byte(content), expected, "")
+	return storeFile(path, []byte(content), writeOptions{expectedSHA: expectedSHA, force: force})
 }
 
 // DeleteMemory 删一条记忆，连同 MEMORY.md 里指向它的那一行。
@@ -300,14 +293,13 @@ func (s *Store) DeleteMemory(path string) error {
 		if !changed {
 			return nil
 		}
-		if _, err := store(index, []byte(updated), doc.SHA, ""); err != ErrConflict {
+		if _, err := storeFile(index, []byte(updated), writeOptions{expectedSHA: doc.SHA}); err != ErrConflict {
 			return err
 		}
 	}
 	return nil
 }
 
-// indexWithout 去掉 MEMORY.md 里指向 fileName 的那几行。
 func indexWithout(index, fileName string) (string, bool) {
 	lines := strings.Split(index, "\n")
 	kept := slices.DeleteFunc(slices.Clone(lines), func(l string) bool {

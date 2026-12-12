@@ -95,14 +95,18 @@ func TestMemoryOverviewAndEditing(t *testing.T) {
 		t.Errorf("other project %+v", m2)
 	}
 
-	// 编辑：读到的版本被别人改过时冲突，强制保存覆盖
 	doc, err := c.ReadDocument(filepath.Join(mem, "prefs.md"))
 	if err != nil || !doc.Exists {
 		t.Fatal(doc, err)
 	}
 	write(t, filepath.Join(mem, "prefs.md"), "Claude 改过了\n")
-	if _, err := c.WriteDocument(filepath.Join(mem, "prefs.md"), "我的版本\n", doc.SHA, false); !errors.Is(err, ErrConflict) {
-		t.Errorf("want conflict, got %v", err)
+	for _, sha := range []string{doc.SHA, "*", ""} {
+		if _, err := c.WriteDocument(filepath.Join(mem, "prefs.md"), "我的版本\n", sha, false); !errors.Is(err, ErrConflict) {
+			t.Errorf("expected SHA %q: want conflict, got %v", sha, err)
+		}
+	}
+	if got := read(t, filepath.Join(mem, "prefs.md")); got != "Claude 改过了\n" {
+		t.Errorf("conflicting write replaced the document: %q", got)
 	}
 	if _, err := c.WriteDocument(filepath.Join(mem, "prefs.md"), "我的版本\n", doc.SHA, true); err != nil {
 		t.Fatal(err)
@@ -110,7 +114,6 @@ func TestMemoryOverviewAndEditing(t *testing.T) {
 	if got := read(t, filepath.Join(mem, "prefs.md")); got != "我的版本\n" {
 		t.Errorf("content %q", got)
 	}
-	// 还不存在的文件：期望值为空表示应当不存在
 	newPath := filepath.Join(mem, "new.md")
 	if _, err := c.WriteDocument(newPath, "新记忆", "", false); err != nil {
 		t.Fatal(err)
@@ -118,14 +121,12 @@ func TestMemoryOverviewAndEditing(t *testing.T) {
 	if _, err := c.WriteDocument(newPath, "又写", "", false); !errors.Is(err, ErrConflict) {
 		t.Errorf("second create: %v", err)
 	}
-	// 记忆目录之外的不让碰
 	for _, p := range []string{filepath.Join(home, ".bashrc"), filepath.Join(home, ".claude", "settings.json"), mem + "/../x.md"} {
 		if _, err := c.ReadDocument(p); err == nil {
 			t.Errorf("%s readable", p)
 		}
 	}
 
-	// 删一条记忆连同索引里的那一行
 	if err := c.DeleteMemory(filepath.Join(mem, "background.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,6 @@ func TestMemoryOverviewAndEditing(t *testing.T) {
 		t.Error("MEMORY.md deletable")
 	}
 
-	// 开关只改这一个键，别的键和顺序原样
 	if err := c.SetAutoMemory(true); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,6 @@ func TestMemoryCustomDirAndForcedOff(t *testing.T) {
 	}
 }
 
-// 同一个仓库的 worktree 共用主仓库的自动记忆（真建一个 git worktree）。
 func TestMemoryWorktreeUsesMainRepo(t *testing.T) {
 	home, c := newHost(t)
 	repo := filepath.Join(home, "repo")

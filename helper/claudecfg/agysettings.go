@@ -206,16 +206,12 @@ func mutateJSONMapFor(path, displayPath string, fn func(map[string]any) error) e
 			return err
 		}
 		m := map[string]any{}
-		expected := "-"
-		if doc.Exists {
-			expected = doc.SHA
-			if strings.TrimSpace(doc.Content) != "" {
-				if err := json.Unmarshal([]byte(doc.Content), &m); err != nil {
-					return invalidSettingsErr(displayPath)
-				}
-				if m == nil { // 内容是 null：同 readJSONMap，当空对象
-					m = map[string]any{}
-				}
+		if doc.Exists && strings.TrimSpace(doc.Content) != "" {
+			if err := json.Unmarshal([]byte(doc.Content), &m); err != nil {
+				return invalidSettingsErr(displayPath)
+			}
+			if m == nil { // 内容是 null：同 readJSONMap，当空对象
+				m = map[string]any{}
 			}
 		}
 		if err := fn(m); err != nil {
@@ -226,7 +222,7 @@ func mutateJSONMapFor(path, displayPath string, fn func(map[string]any) error) e
 			return err
 		}
 		buf = append(buf, '\n')
-		if _, err := storeConfig(path, buf, expected); err == ErrConflict {
+		if _, err := storeFile(path, buf, writeOptions{expectedSHA: doc.SHA, private: true}); err == ErrConflict {
 			continue
 		} else {
 			return err

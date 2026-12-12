@@ -86,7 +86,7 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 			}
 		}
 	}
-	var info *sessionproto.HarnessInfo // 有 Subagent 写了工具时才按语言说一遍描述
+	var info *sessionproto.HarnessInfo
 	for i, a := range out {
 		if len(a.Tools) == 0 {
 			continue
@@ -131,7 +131,6 @@ func (s *Store) readAgentDir(dir, filePrefix, scope string, readOnly bool) []Sub
 	return out
 }
 
-// agentFiles 是 dir/rel 下的 .md（相对 dir），排好序；最多往下 8 层（防符号链接成环）。
 func agentFiles(dir, rel string, depth int) []string {
 	return agentFilesExt(dir, rel, depth, ".md")
 }
@@ -179,7 +178,6 @@ func parseTOMLAgent(file string, data []byte, known []string) Subagent {
 	return a
 }
 
-// parseAgent 读出一个 Subagent 文件；known 是这个工具改写的键，别的键进 ExtraKeys。
 func parseAgent(file, text string, known []string) Subagent {
 	frontText, body, _ := splitFront(text)
 	meta := parseFront(frontText)
@@ -211,7 +209,6 @@ func parseAgent(file, text string, known []string) Subagent {
 	return a
 }
 
-// draftProblem 是草稿的名字和说明的问题，tool 是说明里提到的工具名；没问题时为 nil。
 func draftProblem(d SubagentDraft, tool string) error {
 	switch {
 	case !ValidAgentName(d.Name):
@@ -222,7 +219,6 @@ func draftProblem(d SubagentDraft, tool string) error {
 	return nil
 }
 
-// relativeProblemFor：相对路径不出 agents 目录、以指定扩展名（.md 或 .toml）结尾才能动。
 func relativeProblemFor(file, ext string) error {
 	bad := file == "" || strings.HasPrefix(file, "/") || !strings.HasSuffix(file, ext) || hasControl(file)
 	for _, p := range strings.Split(file, "/") {
@@ -236,7 +232,6 @@ func relativeProblemFor(file, ext string) error {
 	return nil
 }
 
-// agentTargetFor：编辑时放在原文件所在的子目录里，文件名跟着名字走；新建放在 agents 目录下。
 func agentTargetFor(original, name, ext string) string {
 	if i := strings.LastIndexByte(original, '/'); i > 0 {
 		return original[:i] + "/" + name + ext
@@ -244,7 +239,6 @@ func agentTargetFor(original, name, ext string) string {
 	return name + ext
 }
 
-// effortProblem：思考强度只能不写或是合法档位；文件里原来写的别的值没改动时照原样留着。
 func (s *Store) effortProblem(effort, originalText string) error {
 	if effort == "" || !s.spec.Caps().SubagentEffort || sessionproto.ValidAgentEffort(s.spec.Name(), effort) {
 		return nil
@@ -303,7 +297,6 @@ func renderAgent(d SubagentDraft, original string, paths harnessPaths) string {
 	if frontText, _, ok := splitFront(original); ok {
 		for _, b := range frontBlocks(frontText) {
 			if b.key == "tools" && paths.agentToolsList {
-				// 编辑工具列表时保留独立注释，包括附在列表末尾的文件说明。
 				for _, line := range b.lines[1:] {
 					if strings.HasPrefix(strings.TrimSpace(line), "#") {
 						lines = append(lines, line)
@@ -338,7 +331,7 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	var originalText string
-	expected, removeAfter := "-", ""
+	var opts writeOptions
 	if original != nil {
 		target = agentTargetFor(original.File, d.Name, ext)
 		doc, err := load(dir+"/"+original.File, MaxText)
@@ -350,9 +343,9 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 		}
 		originalText = doc.Content
 		if target == original.File {
-			expected = doc.SHA
+			opts.expectedSHA = doc.SHA
 		} else {
-			removeAfter = dir + "/" + original.File
+			opts.removeAfter = dir + "/" + original.File
 		}
 	}
 	if err := s.effortProblem(d.Effort, originalText); err != nil {
@@ -368,9 +361,9 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 	} else {
 		payload = []byte(renderAgent(d, originalText, s.spec.paths))
 	}
-	_, err := storeFileLocked(dir+"/"+target, payload, expected, removeAfter, false)
+	_, err := storeFileLocked(dir+"/"+target, payload, opts)
 	if err == ErrConflict {
-		if expected != "-" {
+		if opts.expectedSHA != "" {
 			return "", locales.Err("cfgAgentChanged", "tool", s.spec.DisplayName())
 		}
 		return "", locales.Err("cfgAgentExists", "name", d.Name)
