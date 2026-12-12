@@ -74,7 +74,7 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 		t.Errorf("队伍：%+v", fg.SwarmCrew.Value)
 	}
 	before := conv.ReadSince(0, 0, false).ItemSeq
-	l.Push(`{"type":"conv.items","conv":"` + conv.Name() + `","full":true,"items":[{"kind":"work","id":"k","steps":[{"id":"add","swarm":true}]}]}`)
+	l.Push(`{"type":"conv.items","conv":"` + conv.Name() + `","full":true,"items":[{"kind":"work","id":"k","steps":[{"id":"add","swarm":true,"status":"success"}]}]}`)
 	until(t, c, changed, func() bool { return conv.ReadSince(0, 0, false).ItemSeq != before })
 	dc.pull(t, c)
 	if g := dc.state.ForegroundChat().CrewRecords.Value["k"]; !g.Swarm || len(g.Hidden) != 1 || g.Hidden[0] != "add" {
@@ -82,7 +82,7 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 	}
 	for _, team := range []bool{true, false} {
 		before = conv.ReadSince(0, 0, false).ItemSeq
-		l.Push(`{"type":"conv.items","conv":"` + conv.Name() + `","at":0,"step_patch":{"id":"k","updates":[{"index":0,"step":{"id":"add","status":"success","swarm":` + strconv.FormatBool(team) + `}}]}}`)
+		l.Push(`{"type":"conv.items","conv":"` + conv.Name() + `","at":0,"step_patch":{"id":"k","updates":[{"index":0,"step":{"id":"add","result":"updated","status":"success","swarm":` + strconv.FormatBool(team) + `}}]}}`)
 		until(t, c, changed, func() bool { return conv.ReadSince(0, 0, false).ItemSeq != before })
 		dl := dc.pull(t, c)
 		if len(dl.Conversations) != 1 || dl.Conversations[0].CrewRecords.Set == team || dc.state.ForegroundChat().CrewRecords.Value["k"].Swarm != team {

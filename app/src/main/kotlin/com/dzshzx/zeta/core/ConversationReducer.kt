@@ -534,6 +534,23 @@ internal object ConversationReducer {
         val hadPrompts = cur.view.state.prompts.isNotEmpty()
         val nextRev = cur.revision + 1
         val st = cur.view.state
+        val finished = st.workflows.filterNot { it.running }
+        val retained = finished.mapTo(mutableSetOf()) { it.id }
+        // 历史条目继续显示。清掉已经没有记录可替代的步骤隐藏标记。
+        val records = buildMap {
+            for ((id, group) in st.crewRecords) {
+                val runs = group.workflows.filter { it in retained }
+                if (runs.isEmpty()) continue
+                put(
+                    id,
+                    group.copy(
+                        workflows = runs,
+                        swarm = false,
+                        hidden = if (group.swarm) emptyList() else group.hidden,
+                    ),
+                )
+            }
+        }
         val cleared =
             st.copy(
                 process = false,
@@ -542,7 +559,8 @@ internal object ConversationReducer {
                 tasks = st.tasks.filterNot { it.running },
                 swarm = null,
                 agentTree = null,
-                workflows = st.workflows.filterNot { it.running },
+                workflows = finished,
+                crewRecords = records,
                 swarmCrew = null,
                 activeTasks = 0,
                 watchedRev = 0L,
