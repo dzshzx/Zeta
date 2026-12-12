@@ -21,9 +21,7 @@ func TestConversationThroughCore(t *testing.T) {
 			t.Fatalf("假 Claude 要 %s：%v", tool, err)
 		}
 	}
-	e0, p := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, p := coreEnv(t, "zeta-dev")
 	if pid := corePid(p); pid != 0 {
 		t.Fatalf("开始前就有核心：%d", pid)
 	}
@@ -181,9 +179,7 @@ func (v *convView) texts() []string {
 
 // 交班时正在回答的对话不断：旧核心放开托管进程，新核心起来时接回它，这一轮在新核心里答完。
 func TestHandoverKeepsATurnRunning(t *testing.T) {
-	e0, p := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, p := coreEnv(t, "zeta-dev")
 	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半","chunk":8,"delay":1}]}`)
 
 	useBuild(t, "5")
@@ -234,9 +230,7 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 
 // conv.prepare 经核心只起进程、不发消息；之后那一轮里 Claude Code 报的 rate_limit_event 由核心存进额度，quota.get 直接读到。
 func TestPrepareAndRateLimitThroughCore(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	fakeLogin(t, e.Home, "uuid-a", "a@example.com")
 	fakeClaudeIn(t, e, `{"steps":[{"emit":{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning",`+
 		`"unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":4102444800,"status":"allowed"}}}}},{"text":"好"}]}`)
@@ -268,9 +262,7 @@ func TestPrepareAndRateLimitThroughCore(t *testing.T) {
 // 核心替客户端算的规则走一遍真链路：接着一个会话记录里带图的旧会话，重新生成（resend）时核心自己从记录里取回原消息的字和图、
 // 剪掉那一轮再发；假 Claude 这一轮调 TodoWrite，任务清单经 conv.state 的 todos 推来。
 func TestConvRulesThroughCore(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"tool":"TodoWrite","input":{"todos":[{"content":"看图","status":"in_progress","activeForm":"正在看图"},{"content":"回答","status":"pending"}]},"result":"Todos have been modified successfully"},{"text":"看完了"}]}`)
 	const session = "0c0ffee0-1234-4abc-8def-000000000001"
 	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
@@ -319,9 +311,7 @@ func TestConvRulesThroughCore(t *testing.T) {
 // 查看页的状态是已完成，和对话进行中看到的一样。测试数据是 Claude Code 2.1.334 真实写下的会话记录和子代理记录删减而来
 // （testdata/forked-command）：这种子代理的 meta.json 里没有 toolUseId，也不写 finished，答完的凭据只有主记录里那段 local_command。
 func TestForkedCommandSubagentFromHistoryIsCompleted(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	if err := os.CopyFS(filepath.Join(e.Root, "-w"), os.DirFS("testdata/forked-command")); err != nil {
 		t.Fatal(err)
 	}

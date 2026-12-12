@@ -15,9 +15,7 @@ import (
 // （定时任务带的完全放行）、用户（没选过，用 Claude Code 设置里的默认）、后台运行、用户（在输入栏选了自动接受编辑）。
 // 假 Claude 每轮开头 init 报的权限模式依次就是这四样，控制请求没有出错，settings.json 的默认没被改。
 func TestEachMessageRunsInItsSendersModeThroughCore(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"后台跑第一次"}]}
 {"steps":[{"text":"你自己发的"}]}
 {"steps":[{"text":"后台跑第二次"}]}

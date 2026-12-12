@@ -15,9 +15,7 @@ import (
 // 以前 conv.end 只结束对话接着的进程，这时什么也不做，列表里这个会话一直是运行中（手机上「结束对话」没反应）。
 // 这里用交班造出这个样子：旧核心里答完一轮，新核心接班（闲着的不接回），在新核心里打开同一个会话再结束。
 func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"答完了"}]}`)
 
 	useBuild(t, "5")
