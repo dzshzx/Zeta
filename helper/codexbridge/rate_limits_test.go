@@ -100,8 +100,8 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	if err != nil || stored == nil || len(stored.Windows) != 4 {
 		t.Fatalf("缓存快照应保留全部 4 个窗口：%+v (%v)", stored, err)
 	}
-	if stored.Plan != "ChatGPT Pro" {
-		t.Fatalf("Plan = %q, want ChatGPT Pro", stored.Plan)
+	if stored.Plan != "ChatGPT Pro 200" {
+		t.Fatalf("Plan = %q, want ChatGPT Pro 200", stored.Plan)
 	}
 	if math.Abs(stored.Windows[0].Used-0.1825) > 1e-12 ||
 		math.Abs(stored.Windows[1].Used-0.335) > 1e-12 ||

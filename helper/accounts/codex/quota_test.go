@@ -71,7 +71,7 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	for range 20 {
 		raw, email, plan, err := FormatUsageAndMetaFromRaw(acctRaw, limitsRaw)
-		if err != nil || email != "dev@example.com" || plan != "ChatGPT Pro" {
+		if err != nil || email != "dev@example.com" || plan != "ChatGPT Pro 200" {
 			t.Fatalf("FormatUsageAndMetaFromRaw: email=%q plan=%q err=%v", email, plan, err)
 		}
 		snap, err := accounts.ParseUsage(raw, now)
@@ -350,5 +350,22 @@ func assertCodexCreditsBalance(t *testing.T, extra *accounts.Extra, want float64
 		extra.BalanceMin == nil || *extra.BalanceMin != want ||
 		extra.DecimalPlaces == nil || *extra.DecimalPlaces != 0 {
 		t.Fatalf("Codex credits 解析不对：%+v, want %.0f", extra, want)
+	}
+}
+
+func TestFormatPlanType(t *testing.T) {
+	for raw, want := range map[string]string{
+		"plus":        "ChatGPT Plus",
+		"prolite":     "ChatGPT Pro 100",
+		" Pro ":       "ChatGPT Pro 200",
+		"promax":      "ChatGPT Pro 500",
+		"team":        "ChatGPT Business",
+		"business":    "ChatGPT Enterprise",
+		"future_plan": "future_plan",
+		"":            "",
+	} {
+		if got := formatPlanType(raw); got != want {
+			t.Errorf("formatPlanType(%q) = %q，应为 %q", raw, got, want)
+		}
 	}
 }

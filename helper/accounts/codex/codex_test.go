@@ -216,11 +216,11 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 	}
 	qs := NewQuotaStore(home)
 	saved, fresh, err := qs.Usage(raw, time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
-	if err != nil || !fresh || saved.Plan != "ChatGPT Pro" {
+	if err != nil || !fresh || saved.Plan != "ChatGPT Pro 200" {
 		t.Fatalf("Usage = %+v fresh=%v err=%v", saved, fresh, err)
 	}
 	listed, err := host.List(context.Background())
-	if err != nil || listed.Current == nil || listed.Current.Email != "dev@example.com" || listed.Current.Plan != "ChatGPT Pro" {
+	if err != nil || listed.Current == nil || listed.Current.Email != "dev@example.com" || listed.Current.Plan != "ChatGPT Pro 200" {
 		t.Fatalf("List meta = %+v (%v)", listed.Current, err)
 	}
 
@@ -467,7 +467,7 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 	if _, email2, plan2, err := FormatUsageAndMetaFromRaw(
 		nil,
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
-	); err != nil || email2 != "" || plan2 != "ChatGPT Pro" {
+	); err != nil || email2 != "" || plan2 != "ChatGPT Pro 200" {
 		t.Fatalf("FormatUsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
 	}
 }
