@@ -233,12 +233,16 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 		}
 		f.Aborted()
 	}
+	if err := ctx.Err(); err != nil {
+		hooks.OnAbort()
+		return nil, err
+	}
 	run, err := startRun(name, hooks, timeouts)
 	if err != nil {
 		hooks.OnAbort()
 		return nil, err
 	}
-	u, err := run.waitURL()
+	u, err := run.waitURL(ctx)
 	if err != nil {
 		run.abort()
 		return nil, err
@@ -254,10 +258,14 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 }
 
 // waitURL 等登录进程给出授权网址；进程没给就退出了，或等过 URLWait（这时杀掉它）时返回错误。
-func (r *loginRun) waitURL() (string, error) {
+func (r *loginRun) waitURL(ctx context.Context) (string, error) {
 	select {
 	case u, ok := <-r.url:
 		return r.urlResult(u, ok)
+	case <-ctx.Done():
+		r.kill()
+		<-r.done
+		return "", ctx.Err()
 	case <-time.After(r.timeouts.URLWait):
 		return r.urlAtDeadline()
 	}

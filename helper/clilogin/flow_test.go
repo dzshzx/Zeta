@@ -156,6 +156,34 @@ func TestWaitURLPrefersURLOverExitAndTimeout(t *testing.T) {
 	}
 }
 
+func TestWaitURLCancelsBeforeDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		run := &loginRun{url: make(chan string), done: make(chan struct{}), timeouts: Timeouts{URLWait: time.Minute}}
+		defer close(run.url)
+		result := make(chan error, 1)
+		go func() { _, err := run.waitURL(ctx); result <- err }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case <-result:
+			t.Error("取消没有等待子进程退出")
+		default:
+		}
+		close(run.done)
+		synctest.Wait()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("取消后错误 %v", err)
+			}
+		default:
+			t.Error("取消后仍在等网址")
+		}
+	})
+}
+
 func TestURLTimeoutJoinsReaders(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, w := io.Pipe()
@@ -164,7 +192,7 @@ func TestURLTimeoutJoinsReaders(t *testing.T) {
 		release := make(chan struct{})
 		go func() { _, _ = io.Copy(io.Discard, r); <-release; close(run.done) }()
 		result := make(chan error, 1)
-		go func() { _, err := run.waitURL(); result <- err }()
+		go func() { _, err := run.waitURL(t.Context()); result <- err }()
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		select {
@@ -396,15 +424,25 @@ func TestFlowExclusiveWaitsForStart(t *testing.T) {
 	var f Flow
 	prepared := make(chan struct{})
 	hooks := p.hooks(`printf "https://example.com/auth\n"; IFS= read -r _`)
-	hooks.Prepare = func(context.Context) (string, error) { close(prepared); return "acct-b", nil }
+	release := make(chan struct{})
+	hooks.Prepare = func(context.Context) (string, error) { close(prepared); <-release; return "acct-b", nil }
 	started := make(chan error, 1)
 	go func() {
 		_, err := f.Start(context.Background(), hooks, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
 		started <- err
 	}()
 	awaitLogin(t, prepared)
+	// 互斥锁等待不能用 synctest.Wait 判静止。在两个临界区内各核实同一把锁。
+	checkLocked := func() {
+		if f.starting.TryLock() {
+			f.starting.Unlock()
+			t.Error("登录操作未持有串行锁")
+		}
+	}
+	checkLocked()
+	close(release)
 	var abortsSeen int32 = -1
-	f.Exclusive(func() { abortsSeen = p.aborts.Load() })
+	f.Exclusive(func() { checkLocked(); abortsSeen = p.aborts.Load() })
 	if err := <-started; err != nil {
 		t.Fatalf("Start: %v", err)
 	}

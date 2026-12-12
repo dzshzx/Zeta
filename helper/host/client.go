@@ -477,7 +477,15 @@ func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte, dea
 	if err != nil {
 		return nil, err
 	}
-	_ = conn.SetWriteDeadline(deadline)
+	return m.attachConn(conn, key, from, joined, onJoin, deadline)
+}
+
+func (m *Manager) attachConn(conn net.Conn, key string, from int, joined bool, onJoin [][]byte, deadline time.Time) (*Link, error) {
+	// 附着要等守护进程确认，收到确认后才是没有读期限的长连接。
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
 	if err := writeFrame(conn, sockReq{Type: frameAttach, From: from}); err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -645,6 +653,7 @@ func (s *Link) readLoop() {
 		}
 		switch resp.Type {
 		case frameAttached:
+			_ = s.conn.SetReadDeadline(time.Time{})
 			s.handleAttached(resp)
 		case frameLine:
 			s.deliver(Line{N: resp.N, Data: resp.Data})

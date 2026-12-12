@@ -130,3 +130,40 @@ func TestRPCSharesDialDeadline(t *testing.T) {
 		}
 	})
 }
+
+func TestAttachDeadlineEndsAtConfirmation(t *testing.T) {
+	for _, confirm := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			c, peer := net.Pipe()
+			defer peer.Close()
+			go func() {
+				_, _ = bufio.NewReader(peer).ReadBytes('\n')
+				if confirm {
+					_ = writeFrame(peer, sockResp{Type: frameAttached})
+				}
+			}()
+			l, err := (&Manager{}).attachConn(c, "test", 1, false, nil, time.Now().Add(dialTimeout))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Leave()
+			if confirm {
+				if _, ok := (<-l.Events()).(Attached); !ok {
+					t.Fatal("没有收到附着确认")
+				}
+			}
+			time.Sleep(dialTimeout)
+			synctest.Wait()
+			select {
+			case event := <-l.Events():
+				if exit, ok := event.(Exit); confirm || !ok || exit.Code != ExitDisconnected {
+					t.Fatalf("已确认=%t，意外事件 %v", confirm, event)
+				}
+			default:
+				if !confirm {
+					t.Fatal("没有附着确认却一直等下去")
+				}
+			}
+		})
+	}
+}
