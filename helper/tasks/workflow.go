@@ -76,7 +76,8 @@ func WorkflowOf(name string, items []WorkflowItem) *sessionproto.Workflow {
 		case it.State == "error":
 			p.Failed++
 		case it.StartedAt == 0:
-			p.Queued = append(p.Queued, it.Label)
+			p.Queued++
+			p.QueuedLabels = append(p.QueuedLabels, it.Label)
 		default:
 			p.Running++
 		}

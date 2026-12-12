@@ -203,6 +203,7 @@
   "sessionEndBusyManySummary": "Some of them are still in progress (answering, waiting for you, or running background tasks) or running elsewhere. Ending them stops that too. The conversations are kept, so you can continue them from history later.",
   "swarmLoading": "Loading…",
   "swarmMemberErrored": "Error",
+  "swarmMemberStuck": "No progress",
   "swarmMemberOutOfQuota": "Out of quota",
   "swarmSummaryWorking": "{count} working",
   "swarmSummaryWaiting": "{count} waiting",

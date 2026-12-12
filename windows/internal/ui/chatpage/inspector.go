@@ -63,7 +63,7 @@ func (a *Page) chatStreamWidth(c *ui.Context, p *chatPane) float32 {
 // hasInspectorContent 报告当前对话有没有东西放进右侧详情轨：待办、在跑的工作流、还在的协同队伍、子代理与后台任务。
 // 都没有时隐藏顶栏详情开关，不留空轨；结束了的工作流和队伍从聊天里的记录行或后台任务页进。
 func hasInspectorContent(p *chatPane) bool {
-	return len(p.state.Todos) > 0 || p.crews.any() || hasInspectorBackground(p.state)
+	return len(p.state.Todos) > 0 || p.crews.any() || p.crews.boardProblem(p.state) || hasInspectorBackground(p.state)
 }
 
 // syncInspectorOpen 在用户未手动切换过开关时，有待办、活跃后台项或还在的协同队伍就默认展开右侧详情轨。

@@ -3023,6 +3023,22 @@ func (msgs Messages) SwarmMemberErrored() string {
 	return Catalog.Format(msgs.locale, "swarmMemberErrored", nil)
 }
 
+// SwarmMemberStuck says "无进展"
+// in the language the app shows.
+//
+// 协同队伍成员名字旁的告警：在工作但超过 10
+// 分钟没有动静。
+func SwarmMemberStuck() string { return In(i18n.Locale()).SwarmMemberStuck() }
+
+// SwarmMemberStuck says "无进展"
+// in the language of msgs.
+//
+// 协同队伍成员名字旁的告警：在工作但超过 10
+// 分钟没有动静。
+func (msgs Messages) SwarmMemberStuck() string {
+	return Catalog.Format(msgs.locale, "swarmMemberStuck", nil)
+}
+
 // SwarmMemberOutOfQuota says "额度用完"
 // in the language the app shows.
 //

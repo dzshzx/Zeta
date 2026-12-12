@@ -32,6 +32,10 @@ func TestSwarmCrew(t *testing.T) {
 	if got := s.SwarmCrew("zh-Hans"); !reflect.DeepEqual(got, want) {
 		t.Errorf("队伍\n%+v\n要\n%+v", got, want)
 	}
+	s.Swarm.Members[2].AlertKind = "stuck"
+	if m := s.SwarmCrew("zh-Hans").Members[1]; !m.Working || m.Alert != "无进展" || m.AlertSeverity != SwarmAlertSeverityWarning {
+		t.Errorf("卡住的成员：%+v", m)
+	}
 	if bg := s.BackgroundStatus(false); bg.Kind != BackgroundKindSwarm || bg.Running != 1 || bg.Rest != 0 {
 		t.Errorf("后台状态：%+v", bg)
 	}
@@ -57,8 +61,8 @@ func TestSwarmLineup(t *testing.T) {
 	if got := b.Subtitle("zh-Hans"); got != "1 工作中 · 2 等待 · 1 额度用完 · 1 已终止" {
 		t.Errorf("看板还没推来时也要数出告警：%q", got)
 	}
-	b.Plan = &coreapi.SwarmPlan{Goal: &coreapi.SwarmPlanGoal{Title: "短", Line: "降后台唤醒"}, Tasks: map[string]string{"bg-power": "收窄唤醒锁", "old": "旧的"},
-		Threads: []coreapi.SwarmPlanThread{{Title: "空的", Tasks: []string{"没有这个人"}}, {Title: "后台", Tasks: []string{"bg-power"}}}}
+	b.Plan = &coreapi.SwarmPlan{Goal: &coreapi.SwarmPlanGoal{Title: "短", Line: "降后台唤醒"}, Tasks: map[string]string{"BG-Power ": "收窄唤醒锁", "old": "旧的"},
+		Threads: []coreapi.SwarmPlanThread{{Title: "空的", Tasks: []string{"没有这个人"}}, {Title: "后台", Tasks: []string{"Bg-Power"}}}}
 	shape := func(l SwarmLineup) (out []string) {
 		for _, g := range l.Groups {
 			line := g.Title + ":"

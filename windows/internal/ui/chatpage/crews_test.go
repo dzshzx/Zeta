@@ -14,7 +14,7 @@ import (
 // cleanupRun 是一次在跑的工作流：改完了，正在审查（一个失败、两个在跑、一个在排队），返修还没开始。
 var cleanupRun = `{"id":"wf1","type":"local_workflow","kind":"agent","description":"按清单清理四个仓并审查返修","tool_use_id":"toolu_wf1",
  "started_at":` + ms(now.Add(-226*time.Second)) + `,"state":"running","running":true,"workflow":{"name":"history-cleanup-followups","tokens":715000,"phases":[
- {"title":"修改","total":4,"done":4},{"title":"审查","total":6,"done":2,"failed":1,"running":2,"queued":["审查:保留期安全"]},{"title":"返修","total":0}]}}`
+ {"title":"修改","total":4,"done":4},{"title":"审查","total":6,"done":2,"failed":1,"running":2,"queued":1,"queuedLabels":["审查:保留期安全"]},{"title":"返修","total":0}]}}`
 
 // cleanupEnded 是同一次工作流做完以后。
 var cleanupEnded = `"process":true,"tasks":[],"agent_tree":{"roots":[],"totalNodes":0,"workflows":[{"id":"wf1","toolUseId":"toolu_wf1",
@@ -311,4 +311,15 @@ func TestSwarmNewMessageKeepsPlace(t *testing.T) {
 	if after, _ := f.tt.Find("第 20 条进展"); after.Y != before.Y {
 		t.Errorf("正看的那条从 %v 移到 %v（最上面是 %v）", before.Y, after.Y, top.Y)
 	}
+}
+
+// 协同工作板一个成员都读不出来时，右侧栏照样留一张卡说原因，并能打开看板。
+func TestSwarmBoardWithoutMembersStaysReachable(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"swarm":{"title":"Broken Swarm","readError":"invalid json","members":[]}`)
+	f.click(t, "展开会话详情")
+	f.see(t, "Broken Swarm", "invalid json")
+	f.click(t, "打开消息板与分工")
+	f.see(t, "Broken Swarm")
 }
