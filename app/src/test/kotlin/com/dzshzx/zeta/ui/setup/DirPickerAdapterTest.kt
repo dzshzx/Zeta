@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.setup
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import com.dzshzx.zeta.core.hub.HubDevicesDecoder
 import com.dzshzx.zeta.core.hub.RemoteDirConfirmOutcome
 import com.dzshzx.zeta.core.hub.RemoteDirEntry
@@ -7,6 +9,15 @@ import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.core.hub.RemoteDirPickerSnapshot
 import com.dzshzx.zeta.core.hub.RemoteDirPickerStatus
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -16,6 +27,65 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DirPickerAdapterTest {
+    @Test
+    fun syncObservesOpeningAndRetriesUnconfirmedChangesOnReload() = runBlocking {
+        val adapter = DirPickerAdapter(RemoteDirPickerMode.NewChat, "/home/u/work")
+        val sent =
+            async(start = CoroutineStart.UNDISPATCHED) {
+                snapshotFlow { adapter.pendingSync() }.filterNotNull().first()
+            }
+        adapter.toggleShowHidden()
+        adapter.applySnapshot(ready(seq = 1L))
+        Snapshot.sendApplyNotifications()
+        val expected = DirPickerAdapter.SyncRequest("dp-1", null, true)
+        assertEquals(expected, withTimeout(5_000) { sent.await() })
+        adapter.applyTransportFailure(IllegalStateException("offline"))
+        assertEquals(expected, adapter.pendingSync())
+        adapter.toggleShowHidden()
+        assertNull(adapter.pendingSync())
+        adapter.toggleShowHidden()
+        assertEquals(expected, adapter.pendingSync())
+        adapter.beginGo()
+        adapter.applySnapshot(ready(seq = 2L))
+        assertEquals(expected, adapter.pendingSync())
+        adapter.applySnapshot(ready(seq = 3L).copy(showHidden = true), fromSync = true)
+        assertNull(adapter.pendingSync())
+    }
+
+    @Test
+    fun navigationFollowsPendingEditAndIgnoresItsLateSnapshot() = runBlocking {
+        val adapter = DirPickerAdapter(RemoteDirPickerMode.NewChat, "/home/u/work")
+        adapter.applySnapshot(ready(seq = 1L))
+        adapter.updateInput("/draft")
+        val editing = CompletableDeferred<Unit>()
+        val finishEdit = CountDownLatch(1)
+        val order = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val edit = async {
+            adapter.request {
+                editing.complete(Unit)
+                check(finishEdit.await(5, TimeUnit.SECONDS))
+                order.add("set")
+                Result.success(ready(seq = 2L, path = "/draft"))
+            }
+        }
+        editing.await()
+        adapter.beginGo()
+        val go =
+            async(start = CoroutineStart.UNDISPATCHED) {
+                adapter.request {
+                    order.add("go")
+                    Result.success(ready(seq = 3L, path = "/home/u/work/src"))
+                }
+            }
+        finishEdit.countDown()
+        assertFalse(adapter.applySnapshot(edit.await().getOrThrow(), fromSync = true))
+        assertTrue(adapter.loading)
+        assertTrue(adapter.applySnapshot(go.await().getOrThrow()))
+        assertEquals(listOf("set", "go"), order.toList())
+        assertEquals("/home/u/work/src", adapter.input)
+        assertNull(adapter.pendingSync())
+    }
+
     @Test
     fun seqDedupStaleClosedAndDismissGuard() {
         val adapter = DirPickerAdapter(RemoteDirPickerMode.NewChat, "/home/u")
@@ -46,13 +116,10 @@ class DirPickerAdapterTest {
             ),
         )
         assertEquals(listOf("Zeta"), adapter.visibleEntries.map { it.name })
-        // 隐藏文件夹由中枢按开关过滤：本地只记勾选并同步，列表等回包
         adapter.toggleShowHidden()
         assertTrue(adapter.showHidden)
         val req = adapter.pendingSync()!!
         assertEquals(DirPickerAdapter.SyncRequest("dp-1", null, true), req)
-        adapter.markSyncing(req)
-        assertNull(adapter.pendingSync())
         assertTrue(
             adapter.applySnapshot(
                 RemoteDirPickerSnapshot(
@@ -70,7 +137,6 @@ class DirPickerAdapterTest {
         assertEquals(listOf(".git", "Zeta"), adapter.visibleEntries.map { it.name })
         assertNull(adapter.pendingSync())
 
-        // 乱序旧序号与 stale / closed 回包被丢弃，不覆盖当前状态也不误落 unreachable
         assertFalse(
             adapter.applySnapshot(
                 RemoteDirPickerSnapshot(
@@ -94,7 +160,6 @@ class DirPickerAdapterTest {
         assertEquals("/home/u/work", adapter.snapshot.path)
         assertFalse(adapter.isUnreachable)
 
-        // dismiss 后拒绝后续快照与错误回写，并返回待关闭 pickerId
         assertEquals("dp-1", adapter.dismiss())
         assertNull(adapter.dismiss())
         assertFalse(
@@ -109,7 +174,6 @@ class DirPickerAdapterTest {
     @Test
     fun dirtyDimAndConfirmComeFromHubSnapshot() {
         val adapter = DirPickerAdapter(RemoteDirPickerMode.NewChat, "/home/u/work")
-        // 会话还没开：不同步、不能确认；开好后保留用户先输入的文本并补发同步
         adapter.updateInput("/home/u/typed")
         assertNull(adapter.pendingSync())
         assertFalse(adapter.canConfirm)
@@ -121,12 +185,9 @@ class DirPickerAdapterTest {
         assertFalse(adapter.dimList)
         assertNull(adapter.pendingSync())
 
-        // 键入只改本地文本，要同步的改动发出后不重复发；判断等中枢回包
         adapter.updateInput("/srv/other")
         val req = adapter.pendingSync()
         assertEquals(DirPickerAdapter.SyncRequest("dp-1", "/srv/other", null), req)
-        adapter.markSyncing(req!!)
-        assertNull(adapter.pendingSync())
         adapter.updateInput("/srv/other2")
         adapter.applySnapshot(
             ready(seq = 3L)
@@ -139,21 +200,18 @@ class DirPickerAdapterTest {
                 ),
             fromSync = true,
         )
-        // set 回包不覆盖用户之后又键入的文本，并接着同步最新一份
         assertEquals("/srv/other2", adapter.input)
         assertTrue(adapter.dirty)
         assertTrue(adapter.dimList)
         assertFalse(adapter.canConfirm)
         assertEquals("/srv/other2", adapter.pendingSync()?.input)
 
-        // 前往：中枢重设路径栏后输入框对齐到它
         assertEquals("dp-1", adapter.beginGo())
         assertNull(adapter.pendingSync())
         adapter.applySnapshot(ready(seq = 4L, path = "/srv/other2"))
         assertEquals("/srv/other2", adapter.input)
         assertFalse(adapter.dirty)
 
-        // 前往途中又改了输入框：旧回包不盖掉正在输的内容
         adapter.beginGo()
         adapter.updateInput("/opt")
         adapter.applySnapshot(ready(seq = 5L, path = "/srv"))
@@ -177,7 +235,6 @@ class DirPickerAdapterTest {
         assertEquals("dp-1" to "~/next", adapter.beginConfirm())
         assertNull(adapter.pendingSync())
 
-        // 核对被拒：中枢改回路径栏，输入框跟着对齐
         adapter.applySnapshot(
             ready(seq = 3L, path = "/home/u/next")
                 .copy(
@@ -190,7 +247,6 @@ class DirPickerAdapterTest {
         assertEquals("/home/u/next", adapter.input)
         assertFalse(adapter.canConfirm)
 
-        // 中枢本身连不上时问不到它，按输入是否为空决定能否确认
         adapter.applyTransportFailure(IllegalStateException("hub gone"))
         assertTrue(adapter.isUnreachable)
         assertTrue(adapter.canConfirm)
