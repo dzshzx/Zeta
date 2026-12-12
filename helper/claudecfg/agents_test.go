@@ -242,7 +242,7 @@ func TestCodexAgentModelAndEffort(t *testing.T) {
 	c := New(t.TempDir()).ForHarness("codex")
 	draft := SubagentDraft{Name: "review", Description: "检查", Prompt: "检查改动。", Model: "gpt-6.3-astra"}
 	var original *Subagent
-	for _, effort := range []string{"ultra", "persistent", ""} {
+	for _, effort := range []string{"ultra", "persistent", "focused", ""} {
 		draft.Effort = effort
 		if effort == "" {
 			draft.Model = ""

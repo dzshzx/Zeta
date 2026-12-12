@@ -514,6 +514,7 @@ type ModelChoice struct {
 	Older                 bool     `json:"older"`
 	EffortLevels          []string `json:"effortLevels"`
 	SupportedEffortLevels []string `json:"-"` // 工具原始声明，包含子代理文件可指定的特殊模式
+	DefaultEffort         string   `json:"-"` // 具体模型声明的默认强度
 	SpeedTiers            []string `json:"-"` // 标准以外能用的速度档，供 DefaultSpeedChoices 汇总
 	Orchestrator          bool     `json:"orchestrator,omitempty"`
 	Preset                string   `json:"preset,omitempty"`
@@ -531,6 +532,7 @@ func BuildModelChoices(latest, older []ModelOption) []ModelChoice {
 			Older:                 old,
 			EffortLevels:          m.DeclaredEffortLevels(),
 			SupportedEffortLevels: m.SupportedEffortLevels,
+			DefaultEffort:         m.DefaultEffort,
 			SpeedTiers:            m.SpeedTiers,
 		}
 		if IsOrchestratorModel(m.Value) {

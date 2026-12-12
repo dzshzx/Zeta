@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -47,7 +48,9 @@ func (p *Page) agentModelList() []Option {
 		out = append(out, Option{m.Value, func() string { return m.In(i18n.Locale()).Label }})
 	}
 	for _, m := range p.agentModels {
-		out = append(out, Option{m.Value, fixed(m.Label)})
+		if !m.Fixed {
+			out = append(out, Option{m.Value, fixed(m.Label)})
+		}
 	}
 	return out
 }
@@ -62,15 +65,6 @@ func (p *Page) agentToolList() []Option {
 		}
 	}
 	return out
-}
-
-func agentModelLabel(models []Option, model string) string {
-	for _, m := range models {
-		if strings.EqualFold(m.Value, model) {
-			return m.Label()
-		}
-	}
-	return model
 }
 
 func isInToolList(list []Option, name string) bool {
@@ -162,7 +156,6 @@ func (p *Page) agentsPage(c *ui.Context) {
 				emptyRow(l, locales.ClaudecfgAgentsEmpty(), locales.ClaudecfgAgentsEmptyHint())
 				return
 			}
-			models := p.agentModelList()
 			for i := range a.list {
 				ag := a.list[i]
 				name := ag.Name
@@ -170,7 +163,7 @@ func (p *Page) agentsPage(c *ui.Context) {
 					name = ag.File
 				}
 				ui.Column(c.Key(ag.File)).Children(func() {
-					entry(l, ag.File, name, clipLine(ag.Description, 90), agentModelLabel(models, ag.Model), true, func() { p.openAgent(&ag) })
+					entry(l, ag.File, name, clipLine(ag.Description, 90), p.agentModel(ag.Model).Label, true, func() { p.openAgent(&ag) })
 				})
 			}
 		})
@@ -278,13 +271,31 @@ func agentDraftEqual(a, b agentDraft) bool {
 		a.allTools == b.allTools && slices.Equal(a.tools(), b.tools())
 }
 
-func (p *Page) agentLevels(model string) []string {
+// 具体 ID 精确匹配，只有工具的固定别名忽略大小写。
+func (p *Page) agentModel(model string) cfg.AgentModel {
 	for _, m := range p.agentModels {
-		if strings.EqualFold(m.Value, model) && m.EffortLevels != nil {
-			return m.EffortLevels
+		if !m.Fixed && m.Value == model {
+			if m.EffortLevels == nil {
+				m.EffortLevels = p.harness().EffortMenu
+			}
+			return m
 		}
 	}
-	return p.harness().EffortMenu
+	h := p.harness()
+	result := cfg.AgentModel{Value: model, Label: model, EffortLevels: h.EffortMenu}
+	for _, opt := range h.SubagentModels {
+		if strings.EqualFold(opt.Value, model) {
+			result.Value, result.Label = opt.Value, opt.In(i18n.Locale()).Label
+			break
+		}
+	}
+	for _, m := range p.agentModels {
+		if m.Fixed && m.Value == result.Value {
+			result.EffortLevels = m.EffortLevels
+			break
+		}
+	}
+	return result
 }
 
 // agentEfforts 在可选档位前加上“跟随会话”（省略 effort）。
@@ -301,23 +312,16 @@ func (p *Page) agentModelSection(c *ui.Context) {
 	d := &p.agents.draft
 	saving := p.agents.saving
 	widget.Group(c, locales.ClaudecfgAgentModel(), locales.ClaudecfgAgentModelFooter(), func(l *widget.List) {
-		models := p.agentModelList()
-		current := d.model
-		// 模型别名不分大小写，仅调整菜单选中项，保留草稿原值。
-		for _, m := range models {
-			if strings.EqualFold(m.Value, current) {
-				current = m.Value
-				break
-			}
-		}
-		agentChoice(l, "model", locales.ClaudecfgAgentModel(), models, current, saving, func(model string) {
-			if model != d.model && !slices.Contains(p.agentLevels(model), d.effort) {
-				d.effort = ""
+		current := p.agentModel(d.model)
+		agentChoice(l, "model", locales.ClaudecfgAgentModel(), p.agentModelList(), current.Value, saving, func(model string) {
+			next := p.agentModel(model)
+			if model != d.model && !slices.Contains(next.EffortLevels, d.effort) {
+				d.effort = next.DefaultEffort
 			}
 			d.model = model
 		})
 		if p.harness().Caps.SubagentEffort {
-			levels := agentEfforts(p.agentLevels(d.model))
+			levels := agentEfforts(current.EffortLevels)
 			agentChoice(l, "effort", locales.ClaudecfgAgentEffort(), levels, d.effort, saving, func(v string) { d.effort = v })
 		}
 	})

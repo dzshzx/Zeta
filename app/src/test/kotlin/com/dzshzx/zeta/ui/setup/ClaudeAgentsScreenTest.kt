@@ -229,6 +229,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 "GPT-6.2-Sol",
                 older = true,
                 effortLevels = listOf("high", "ultra"),
+                defaultEffort = "high",
             ),
         )
         compose.onNodeWithText(Strings.setupAgentsModel()).scrollIntoView()
@@ -237,16 +238,26 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         compose.onNodeWithText("GPT-5.4").assertDoesNotExist()
         compose.tap("GPT-6.2-Sol")
         compose.onNodeWithText("GPT-6.2-Sol").assertExists()
+        compose.onNodeWithText(effortLabel("high")!!).assertExists()
         compose.onNodeWithText(Strings.setupAgentsAllTools()).assertDoesNotExist()
         compose.tap(Strings.setupAgentsEffort())
         compose.onNodeWithText(effortLabel("max")!!).assertDoesNotExist()
         compose.tap(effortLabel("ultra")!!)
-        report(HubModelChoice("custom", "Custom"))
+        report(
+            HubModelChoice("Custom", "First", effortLevels = listOf("low"), defaultEffort = "low"),
+            HubModelChoice(
+                "custom",
+                "Second",
+                effortLevels = listOf("low", "medium"),
+                defaultEffort = "medium",
+            ),
+        )
         compose.onNodeWithText("gpt-6.2-sol").assertExists()
         compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
         compose.tap(Strings.setupAgentsModel())
-        compose.tap("Custom")
-        compose.onNodeWithText(Strings.setupAgentsEffortFollow()).assertExists()
+        compose.tap("Second")
+        compose.onNodeWithText("Second").assertExists()
+        compose.onNodeWithText(effortLabel("medium")!!).assertExists()
         compose.onNodeWithText("reviewer").assertExists()
     }
 

@@ -2,6 +2,8 @@ package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.DeviceHarnessKey
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
@@ -127,6 +129,7 @@ internal data class HubDevicesPatch(
     val localCustomName: String? = null,
     val localDefaultCwd: String? = null,
     val defaultHarnesses: Map<String, String> = emptyMap(),
+    val descriptions: Map<DeviceHarnessKey, HarnessDesc> = emptyMap(),
     val needsDebianByBackend: Map<String, Boolean> = emptyMap(),
     val localNameUpdated: Boolean = false,
     val localName: String? = null,
@@ -162,6 +165,7 @@ internal object HubDevicesDecoder {
             localCustomName = decoded?.localCustomName,
             localDefaultCwd = decoded?.localDefaultCwd,
             defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
+            descriptions = decoded?.descriptions.orEmpty(),
             needsDebianByBackend = decoded?.needsDebianByBackend.orEmpty(),
             localNameUpdated = localName != null,
             localName = localName?.trim()?.ifEmpty { null },
@@ -181,6 +185,7 @@ internal object HubDevicesDecoder {
             localCustomName = decoded.localCustomName,
             localDefaultCwd = decoded.localDefaultCwd,
             defaultHarnesses = decoded.defaultHarnesses,
+            descriptions = decoded.descriptions,
             needsDebianByBackend = decoded.needsDebianByBackend,
             localNameUpdated = true,
             localName = topLocalName ?: decoded.localCustomName,
@@ -291,18 +296,24 @@ internal object HubDevicesDecoder {
         val localCustomName: String?,
         val localDefaultCwd: String?,
         val defaultHarnesses: Map<String, String>,
+        val descriptions: Map<DeviceHarnessKey, HarnessDesc>,
         val needsDebianByBackend: Map<String, Boolean>,
     )
 
     private fun decodeDevices(list: List<DeviceWire>?): DecodedDevices {
         val remotes = ArrayList<RemoteHost>(list?.size ?: 0)
         val harnesses = LinkedHashMap<String, String>()
+        val descriptions = mutableMapOf<DeviceHarnessKey, HarnessDesc>()
         val needsDebian = LinkedHashMap<String, Boolean>()
         var hasLocal = false
         var localCustomName: String? = null
         var localDefaultCwd: String? = null
         for (item in list.orEmpty()) {
             val id = item.id.takeIf { it.isNotEmpty() } ?: continue
+            for (wire in item.harnesses.orEmpty()) {
+                val desc = HarnessDesc.fromWire(wire) ?: continue
+                descriptions[DeviceHarnessKey(id, desc.name)] = desc
+            }
             item.defaultHarness
                 .takeIf { it.isNotEmpty() }
                 ?.let { harnesses[id] = Harnesses.normalize(it) }
@@ -321,6 +332,7 @@ internal object HubDevicesDecoder {
             localCustomName,
             localDefaultCwd,
             harnesses,
+            descriptions,
             needsDebian,
         )
     }

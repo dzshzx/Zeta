@@ -67,11 +67,31 @@ func TestAgentModelsFollowDeviceCatalog(t *testing.T) {
 	}
 	f.page.SetModelChoices([]Model{{Value: "relay-id", Label: "Relay"}}, ModelSourceRelay, false)
 	models := f.page.agentModelList()
-	if len(models) != 2 || models[1].Value != "relay-id" || agentModelLabel(models, "relay-id") != "Relay" {
+	if len(models) != 2 || models[1].Value != "relay-id" || f.page.agentModel("relay-id").Label != "Relay" {
 		t.Fatalf("切换中转后子代理应只列出当前中转的模型：%q", labels(models))
 	}
-	if got := agentModelLabel(models, "gpt-6.2-sol"); got != "gpt-6.2-sol" {
+	if got := f.page.agentModel("gpt-6.2-sol").Label; got != "gpt-6.2-sol" {
 		t.Fatalf("目录外的模型应保留原值，得到 %q", got)
+	}
+	f.page.SetModelChoices([]Model{
+		{Value: "Org/Model", Label: "First", EffortLevels: []string{"low"}},
+		{Value: "org/model", Label: "Second", EffortLevels: []string{"high"}},
+	}, ModelSourceRelay, false)
+	if m := f.page.agentModel("org/model"); m.Label != "Second" || !slices.Equal(m.EffortLevels, []string{"high"}) {
+		t.Fatalf("模型 ID 大小写被混淆：%+v", m)
+	}
+}
+
+func TestAgentAliasUsesDeviceEfforts(t *testing.T) {
+	f := newMemFixture(t, Options{Harness: sessionproto.HarnessClaude})
+	f.page.SetModelChoices([]Model{
+		{Value: "opus", ID: "claude-opus-5-5", IDName: "Opus 5.5", EffortLevels: []string{"low", "high"}},
+	}, ModelSourceHarness, false)
+	if m := f.page.agentModel("OPUS"); m.Value != "opus" || m.Label != "Opus" || !slices.Equal(m.EffortLevels, []string{"low", "high"}) {
+		t.Fatalf("别名应使用设备声明的档位：%+v", m)
+	}
+	if got := f.page.agentModelList(); len(got) != len(f.page.harness().SubagentModels)+1 {
+		t.Fatalf("别名不应重复列出：%q", labels(got))
 	}
 }
 

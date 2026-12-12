@@ -15,17 +15,30 @@ import (
 func TestAgentModelsKeepClaudeAliasesAndOfferDistinctIDs(t *testing.T) {
 	info := harnessdef.Claude.Info()
 	models := []chat.ModelChoice{
-		{Value: "opus", Label: "Opus", ID: "claude-opus-5-5", IDName: "Opus 5.5"},
+		{Value: "opus", Label: "Opus", ID: "claude-opus-5-5", IDName: "Opus 5.5", SupportedEffortLevels: []string{"low", "high"}},
 		{Value: "opus[1m]", ID: "claude-opus-5-5"},
 		{Value: "sonnet", Label: "Sonnet"},
 		{Value: "claude-opus-4-7", Label: "Opus 4.7", Older: true, EffortLevels: []string{}},
 	}
 	want := []claudecfg.AgentModel{
-		{Value: "claude-opus-5-5", Label: "Opus 5.5"},
+		{Value: "opus", Fixed: true, EffortLevels: []string{"low", "high"}},
+		{Value: "claude-opus-5-5", Label: "Opus 5.5", EffortLevels: []string{"low", "high"}},
 		{Value: "claude-opus-4-7", Label: "Opus 4.7", EffortLevels: []string{}},
 	}
 	if got := claudecfg.AgentModels(info, models); !reflect.DeepEqual(got, want) {
 		t.Fatalf("子代理固定选项之外的模型 = %+v", got)
+	}
+}
+
+func TestAgentModelsRespectExactIDsAndCustomLevels(t *testing.T) {
+	got := claudecfg.AgentModels(harnessdef.Codex.Info(), []chat.ModelChoice{
+		{Value: "org/Model", SupportedEffortLevels: []string{"focused"}, DefaultEffort: "absent"},
+		{Value: "org/model", SupportedEffortLevels: []string{"low", "medium"}, DefaultEffort: "medium"},
+		{Value: "org/Model"},
+	})
+	if len(got) != 2 || got[0].Value != "org/Model" || got[0].DefaultEffort != "focused" ||
+		got[1].Value != "org/model" || got[1].DefaultEffort != "medium" {
+		t.Fatalf("目录原值和默认强度未保留：%+v", got)
 	}
 }
 

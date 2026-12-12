@@ -116,6 +116,8 @@ data class HubModelChoice(
     val effortLevels: List<String>? = null,
     val orchestrator: Boolean = false,
     val preset: String = "",
+    val defaultEffort: String = "",
+    val fixed: Boolean = false,
 ) {
     /**
      * 按模型说是哪个模型时给人看的名字（按模型存的思考强度、主机那一行的默认模型）：中转（[relay]）用叫法 [label]；否则用中枢给的 [idName]，认不出完整 ID（和 ID
@@ -366,7 +368,13 @@ internal object HubConfigDecoder {
             speeds = wire.speeds.orEmpty().map { it.value to it.name },
             agentModels =
                 wire.agentModels.orEmpty().map {
-                    HubModelChoice(it.value, it.label, effortLevels = it.effortLevels)
+                    HubModelChoice(
+                        it.value,
+                        it.label,
+                        effortLevels = it.effortLevels,
+                        defaultEffort = it.defaultEffort,
+                        fixed = it.fixed,
+                    )
                 },
         )
     }

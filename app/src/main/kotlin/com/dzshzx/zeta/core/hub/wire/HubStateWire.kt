@@ -44,6 +44,7 @@ internal data class StateWire(
 @Serializable
 internal data class DeviceWire(
     val id: String = "",
+    val harnesses: List<HarnessInfoWire>? = null,
     val name: String = "",
     @SerialName("custom_name") val customName: String = "",
     val hostname: String = "",

@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ItemAppendWire
 import com.dzshzx.zeta.core.hub.wire.ItemsChangeWire
 import com.dzshzx.zeta.core.hub.wire.OptionalField
@@ -91,6 +92,39 @@ class HubBridgeStateTest {
         idle()
         bridge.flush()
         idle()
+    }
+
+    @Test
+    fun lateDeviceDescriptionInvalidatesOnlyItsModelChoices() {
+        val settings = runtime.deviceSettings
+        val old =
+            HubModelChoices(HubModelChoices.SOURCE_HARNESS, listOf(HubModelChoice("old", "Old")))
+        val initial =
+            HubDevicesDecoder.decodeSnapshot(
+                HubWireJson.parseObject(
+                    """{"devices":[{"id":"${Backends.LOCAL}","needs_debian":true}]}""",
+                ),
+            )
+        settings.applyHubDevices(initial)
+        settings.updateModelChoices(Backends.LOCAL, old, Harnesses.CODEX)
+        settings.updateModelChoices(Backends.LOCAL, old, Harnesses.CLAUDE)
+        val changed =
+            HubDevicesDecoder.decodeSnapshot(
+                HubWireJson.parseObject(
+                    """{"devices":[{"id":"${Backends.LOCAL}","needs_debian":true,"harnesses":[{"name":"codex","subagent_models":[{"value":"fresh","label":"Fresh"}]}]}]}""",
+                ),
+            )
+        settings.applyHubDevices(changed)
+        assertEquals(
+            "fresh",
+            settings
+                .harnessDescription(Backends.LOCAL, Harnesses.CODEX)
+                .subagentModels
+                .single()
+                .value,
+        )
+        assertTrue(settings.modelChoices(Backends.LOCAL, Harnesses.CODEX).isUnknown)
+        assertEquals(old, settings.modelChoices(Backends.LOCAL, Harnesses.CLAUDE))
     }
 
     @Test

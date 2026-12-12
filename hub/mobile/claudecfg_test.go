@@ -77,7 +77,7 @@ func TestCodexAgentModelChoices(t *testing.T) {
 		if call.Method == "config.models.read" {
 			return json.RawMessage(`{"models":[
 				{"id":"gpt-6.3-astra","displayName":"GPT-6.3-Astra","supportedEffortLevels":["high","ultra","persistent"]},
-				{"id":"gpt-6-luna","displayName":"GPT-6-Luna","supportedEffortLevels":["low","high"]}
+				{"id":"gpt-6-luna","displayName":"GPT-6-Luna","defaultEffort":"medium","supportedEffortLevels":["low","medium","high"]}
 			]}`), nil
 		}
 		return nil, nil
@@ -85,7 +85,8 @@ func TestCodexAgentModelChoices(t *testing.T) {
 	got := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "codex"})
 	if len(got.AgentModels) != 2 || got.AgentModels[0].Value != "gpt-6.3-astra" || got.AgentModels[1].Label != "GPT-6-Luna" ||
 		!slices.Equal(got.AgentModels[0].EffortLevels, []string{"high", "ultra", "persistent"}) ||
-		!slices.Equal(got.AgentModels[1].EffortLevels, []string{"low", "high"}) ||
+		!slices.Equal(got.AgentModels[1].EffortLevels, []string{"low", "medium", "high"}) ||
+		got.AgentModels[1].DefaultEffort != "medium" ||
 		!slices.Equal(got.Models[0].EffortLevels, []string{"high"}) {
 		t.Fatalf("Codex 子代理与默认模型清单：%+v", got)
 	}

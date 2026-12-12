@@ -593,10 +593,7 @@ class HubWireTest {
 
         // 以下白名单均按 JSON 路径精确声明，仅涵盖由核心或中枢自用、Android 端有意不读的字段；
         // 任一路径不再出现在样本里时 decodeStrict 会主动报错提醒清理。
-        val STATE_ANDROID_IGNORED_PATHS =
-            setOf(
-                "devices[].harnesses", // Android 独立维护内置与按需同步的 harnesses
-            )
+        val STATE_ANDROID_IGNORED_PATHS = emptySet<String>()
 
         val STATE_DELTA_ANDROID_IGNORED_PATHS = emptySet<String>()
 

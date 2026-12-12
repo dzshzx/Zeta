@@ -3,18 +3,20 @@ package claudecfg
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
-// AgentModel 是子代理固定选项之外的具体模型。nil 档位沿用工具菜单，空列表表示模型不支持指定强度。
+// AgentModel 是子代理可用的模型。固定项只补充档位，沿用工具描述中的名称和顺序。
+// nil 档位沿用工具菜单，空列表表示模型不支持指定强度。
 type AgentModel struct {
-	Value        string   `json:"value"`
-	Label        string   `json:"label"`
-	EffortLevels []string `json:"effortLevels"`
+	Value         string   `json:"value"`
+	Label         string   `json:"label"`
+	EffortLevels  []string `json:"effortLevels"`
+	DefaultEffort string   `json:"defaultEffort,omitempty"`
+	Fixed         bool     `json:"fixed,omitempty"`
 }
 
 // AgentModels 按设备菜单的顺序列出可写进子代理文件的模型。别名已在固定项里时，仍可用完整 ID 锁定版本。
@@ -22,21 +24,16 @@ func AgentModels(info sessionproto.HarnessInfo, models []chat.ModelChoice) []Age
 	if !info.Caps.SubagentDeviceModels {
 		return nil
 	}
-	seen := make(map[string]bool)
+	fixed := make(map[string]bool)
 	for _, m := range info.SubagentModels {
-		seen[strings.ToLower(m.Value)] = true
+		fixed[m.Value] = true
 	}
 	var out []AgentModel
+	seen := make(map[string]bool)
 	for _, m := range models {
 		id := cmp.Or(m.ID, m.Value)
-		key := strings.ToLower(id)
-		if id == "" || seen[key] || m.Orchestrator {
+		if id == "" || m.Orchestrator {
 			continue
-		}
-		seen[key] = true
-		label := m.Label
-		if id != m.Value {
-			label = cmp.Or(m.IDName, id)
 		}
 		levels := m.EffortLevels
 		if len(m.SupportedEffortLevels) > 0 {
@@ -46,7 +43,28 @@ func AgentModels(info sessionproto.HarnessInfo, models []chat.ModelChoice) []Age
 		} else if levels == nil && info.Caps.Effort == sessionproto.EffortPerModel {
 			levels = info.EffortLevelsFor(id)
 		}
-		out = append(out, AgentModel{Value: id, Label: cmp.Or(label, id), EffortLevels: levels})
+		if m.Value != "" && fixed[m.Value] && !seen[m.Value] && levels != nil {
+			out = append(out, AgentModel{Value: m.Value, Fixed: true, EffortLevels: levels})
+			seen[m.Value] = true
+		}
+		if seen[id] || fixed[id] {
+			continue
+		}
+		seen[id] = true
+		label := m.Label
+		if id != m.Value {
+			label = m.IDName
+		}
+		agent := AgentModel{Value: id, Label: cmp.Or(label, id), EffortLevels: levels}
+		// 指定具体模型却省略强度时，Codex 会校验继承的主对话强度，可能拒绝派发。
+		if info.Caps.Effort == sessionproto.EffortPerModel && len(levels) > 0 {
+			if slices.Contains(levels, m.DefaultEffort) {
+				agent.DefaultEffort = m.DefaultEffort
+			} else if len(m.SupportedEffortLevels) > 0 {
+				agent.DefaultEffort = levels[0]
+			}
+		}
+		out = append(out, agent)
 	}
 	return out
 }
