@@ -97,9 +97,6 @@ func TestBuildModelMenuResolvesDisplayNameBeforeReady(t *testing.T) {
 		Ready: false,
 	})
 	if spec.ChosenName != "Gemini 4 Neon" {
-		t.Fatalf("Ready=false 时 InUse = %q，期望 Gemini 4 Neon", spec.ChosenName)
-	}
-	if spec.ChosenName != "Gemini 4 Neon" {
 		t.Fatalf("Ready=false 时 ChosenName = %q，期望 Gemini 4 Neon", spec.ChosenName)
 	}
 

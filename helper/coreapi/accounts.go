@@ -307,10 +307,10 @@ func (w QuotaWindow) Ratio() *float64 {
 
 // PercentText 是界面上显示的已用百分数（不带百分号），按上游读数精度取小数位，见 FormatPercent。
 func (w QuotaWindow) PercentText() string {
-	if w.Unavailable || w.Remaining != nil {
-		return ""
+	if ratio := w.Ratio(); ratio != nil {
+		return FormatPercent(*ratio*100, w.Step)
 	}
-	return FormatPercent(w.Used*100, w.Step)
+	return ""
 }
 
 // percentDigits 是读数精度步长 step（百分点）对应的显示小数位：step 有几位小数就显示几位，最多 2 位；

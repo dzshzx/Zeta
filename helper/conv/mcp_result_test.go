@@ -44,10 +44,10 @@ func TestMCPResultReplayAndFile(t *testing.T) {
 			t.Fatal("实时或回放未保留结果预览")
 		}
 	}
-	if mcpFullResult(file, preview) != full {
+	if mcpFullResult(file, path, filepath.Base(path)) != full {
 		t.Fatal("未读取完整结果")
 	}
-	if mcpFullResult(filepath.Join(dir, "other.jsonl"), preview) != "" {
+	if mcpFullResult(filepath.Join(dir, "other.jsonl"), path, filepath.Base(path)) != "" {
 		t.Fatal("跨会话读取")
 	}
 	if err := os.Rename(path, path+".old"); err != nil {
@@ -56,7 +56,7 @@ func TestMCPResultReplayAndFile(t *testing.T) {
 	if err := os.Symlink(path+".old", path); err != nil {
 		t.Fatal(err)
 	}
-	if mcpFullResult(file, preview) != "" {
+	if mcpFullResult(file, path, filepath.Base(path)) != "" {
 		t.Fatal("不应跟随符号链接")
 	}
 }
