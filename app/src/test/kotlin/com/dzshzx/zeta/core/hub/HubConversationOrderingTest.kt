@@ -56,6 +56,9 @@ class HubConversationOrderingTest {
     private val providerHit = CountDownLatch(1)
     private val gates = CopyOnWriteArrayList<CountDownLatch>()
 
+    /** 主线程正为中枢推来的对话新建对象、还没登记时执行一次（新建要取设备的默认目录）。 */
+    private val whileCreating = AtomicReference<(() -> Unit)?>(null)
+
     @Before
     fun setUp() {
         val fgSeq = AtomicInteger(0)
@@ -68,7 +71,15 @@ class HubConversationOrderingTest {
                     buildJsonObject { put("conv_id", "c-fg-${fgSeq.incrementAndGet()}") }
                 }
             }
-        deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { bridge })
+        deviceSettings =
+            DeviceSettingsStore(
+                Settings.of(app),
+                localEnvDefaultCwdProvider = {
+                    whileCreating.getAndSet(null)?.invoke()
+                    "/workspace"
+                },
+                bridgeProvider = { bridge },
+            )
         sessionList = SessionList(deviceSettings)
         conversations =
             ConversationStore(
@@ -247,6 +258,71 @@ class HubConversationOrderingTest {
         assertEquals("同一后台对话只应开一次", 1, transport.calls("bg.open_and_send").size)
         assertEquals("c-bg-1", bridge.convIdOf(bg))
         assertEquals("c-bg-1", transport.lastCall("interrupt")?.params?.str("conv_id"))
+    }
+
+    @Test
+    fun openReplyDuringLazyCreateFromDeltaKeepsTheBoundConversation() =
+        assertOpenReplyWinsOverLazyCreate {
+            transport.pushConversationsDelta(
+                listOf(
+                    buildJsonObject {
+                        put("conv_id", "c-bg")
+                        put("backend", "local")
+                        put("opening", true)
+                    },
+                ),
+            )
+        }
+
+    @Test
+    fun openReplyDuringLazyCreateFromEventKeepsTheBoundConversation() =
+        assertOpenReplyWinsOverLazyCreate {
+            transport.pushEvent(
+                buildJsonObject {
+                    put("type", "turnEnding")
+                    put("conv_id", "c-bg")
+                    put("backend", "local")
+                    put("session_id", "s-bg")
+                },
+            )
+        }
+
+    /** 中枢先推来后台对话的动静，主线程正为它新建对象时，打开它的应答到了、登记给了发消息的那个对话：不能再被新建的顶掉。 */
+    private fun assertOpenReplyWinsOverLazyCreate(push: () -> Unit) {
+        val openEntered = CountDownLatch(1)
+        val openGate = gate()
+        transport.onCall("bg.open_and_send") {
+            openEntered.countDown()
+            openGate.await(5, TimeUnit.SECONDS)
+            buildJsonObject {
+                put("conv_id", "c-bg")
+                put("backend", "local")
+                put("session_id", "s-bg")
+                put("cwd", "/workspace")
+                put("harness", Harnesses.CLAUDE)
+            }
+        }
+        val bound = CountDownLatch(1)
+        transport.onCall("chat.send") {
+            bound.countDown()
+            InMemoryHubTransport.OK_REPLY
+        }
+        val bg = parkedConversation("s-bg")
+        bridge.conversations.send(bg, "后台消息", emptyList(), emptyList(), {}) {}
+        assertTrue("bg.open_and_send 应已到达中枢", openEntered.await(5, TimeUnit.SECONDS))
+
+        var raced = false
+        whileCreating.set {
+            openGate.countDown()
+            // 登记以后才会接着发消息
+            raced = bound.await(5, TimeUnit.SECONDS)
+        }
+        push()
+        ShadowLooper.idleMainLooper()
+        settle()
+
+        assertTrue("应答应在新建途中登记", raced)
+        assertEquals("c-bg", bridge.convIdOf(bg))
     }
 
     @Test

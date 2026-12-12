@@ -1291,9 +1291,26 @@ internal constructor(
                         deviceSettings?.defaultHarness(chat.backend) ?: Harnesses.DEFAULT
                     },
             )
-        registerConvId(convId, created)
-        store.park(created)
-        return ProjectionTarget(created, lazyCreated = true)
+        val owner = parkUnlessBound(convId, created, store)
+        return ProjectionTarget(owner, lazyCreated = owner === created)
+    }
+
+    /**
+     * 为中枢推来的对话新建了 [created]：登记到 [convId]、放进后台，返回 [convId] 归谁。
+     *
+     * 新建途中，打开的应答可能已在别的线程上把它登记给了发消息的对话，那就用那个；顶掉它，后面的变化和结束提醒它都收不到。
+     */
+    private fun parkUnlessBound(
+        convId: String,
+        created: Conversation,
+        store: ConversationStore,
+    ): Conversation {
+        val owner =
+            synchronized(mapLock) {
+                convById[convId] ?: created.also { bindConvLocked(convId, it) }
+            }
+        if (owner === created) store.park(created)
+        return owner
     }
 
     private fun shouldLazyCreate(chat: HubChatState): Boolean {
@@ -1524,7 +1541,7 @@ internal constructor(
                 backend = event.backend,
                 harness = deviceSettings?.defaultHarness(event.backend) ?: Harnesses.DEFAULT,
             )
-        if (event.convId.isNotEmpty()) registerConvId(event.convId, created)
+        if (event.convId.isNotEmpty()) return parkUnlessBound(event.convId, created, store)
         store.park(created)
         return created
     }
@@ -1825,12 +1842,6 @@ internal constructor(
 
     private fun isForeground(conversation: Conversation): Boolean =
         conversation === conversations?.current
-
-    private fun registerConvId(convId: String, conversation: Conversation) {
-        if (convId.isEmpty()) return
-        val replaced = synchronized(mapLock) { bindConvLocked(convId, conversation) }
-        replaced?.let { runtime.main.post { conversations?.unpark(it) } }
-    }
 
     private fun bindConvLocked(convId: String, conversation: Conversation): Conversation? {
         val prevId = idByConv.put(conversation, convId)
