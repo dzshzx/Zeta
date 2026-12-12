@@ -25,7 +25,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 
-/** [ScheduleAlarms] 精确/降级闹钟调度、[cancel]、[sync] 孤儿闹钟清理与 [fired] 同点防重触发测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -82,7 +81,6 @@ class ScheduleAlarmsTest {
         ScheduleAlarms.cancel(app, "exact-task")
         assertTrue(shadowAlarms.scheduledAlarms.isEmpty())
 
-        // 无精确闹钟权限时退回到 setAndAllowWhileIdle
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         assertFalse(ScheduleAlarms.exact(app))
         ScheduleAlarms.arm(app, "idle-task", at)
@@ -103,7 +101,6 @@ class ScheduleAlarmsTest {
         ScheduleAlarms.cancel(app, "t1")
         assertTrue(shadowAlarms.scheduledAlarms.isEmpty())
 
-        // 取消不存在的闹钟不抛异常
         ScheduleAlarms.cancel(app, "not-armed")
         assertTrue(shadowAlarms.scheduledAlarms.isEmpty())
     }
@@ -114,7 +111,6 @@ class ScheduleAlarmsTest {
         val now = LocalDateTime.of(2026, 11, 20, 8, 0).atZone(zone).toInstant()
         val prefs = app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
 
-        // 先为孤儿任务排好闹钟并写入 ARMED 登记，模拟任务被删除前的残留
         ScheduleAlarms.arm(app, "orphan", now.plusSeconds(3600).toEpochMilli())
         ScheduleAlarms.arm(app, "disabled", now.plusSeconds(7200).toEpochMilli())
         prefs.edit().putStringSet(ScheduleAlarms.ARMED, setOf("orphan", "disabled")).commit()
@@ -152,11 +148,9 @@ class ScheduleAlarmsTest {
         val plannedMs = plannedInstant.toEpochMilli()
         val earlyNow = plannedInstant.minusSeconds(5)
 
-        // 未到点前 sync 会排到今天的 09:00
         ScheduleAlarms.sync(app, listOf(task), now = earlyNow)
         assertEquals(listOf(plannedMs), shadowAlarms.scheduledAlarms.map { it.triggerAtTime })
 
-        // 标记今天 09:00 已到点后，即便当前时刻仍早于 09:00，重排也会直接跳到明天 09:00
         ScheduleAlarms.fired("daily", plannedMs)
         ScheduleAlarms.sync(app, listOf(task), now = earlyNow)
         val nextDayMs = Schedules.nextTrigger(rule, plannedInstant, zone)!!.toEpochMilli()

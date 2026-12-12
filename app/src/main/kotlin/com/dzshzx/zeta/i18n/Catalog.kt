@@ -39,7 +39,6 @@ class Catalog(private val name: String) {
                 ?: messages(UiLanguage.SOURCE)[key]?.let { it to UiLanguage.SOURCE }
                 ?: return null
         val (pattern, patternLang) = found
-        // 没有参数、也没有要转义的字符的（大多数）不用经 ICU
         if (args.isEmpty() && pattern.none { it == '{' || it == '\'' }) return pattern
         return MessageFormatter.current.format(pattern, patternLang, args)
     }
@@ -95,20 +94,14 @@ data class CoreMsg(val code: String, val args: JsonObject? = null) {
     }
 }
 
-/** 键 [code] 在语言 [lang] 里怎么说；它或参数里嵌着的哪句话的码这边不认识时是 null。 */
 private fun sayCore(code: String, args: JsonObject?, lang: String): String? {
     val values = args.orEmpty().mapValues { (_, v) -> coreArg(v, lang) }
     if (values.values.any { it === Unknown }) return null
     return CoreStrings.catalog.sayOrNull(code, values, lang)
 }
 
-/** 参数里嵌着的话不认识时的记号（整句退回源语言文字）。 */
 private object Unknown
 
-/**
- * 出字用的参数值：嵌着的一句话（带 code 的对象）先按同一种语言说出来，几句话的数组用这种语言的顿号连起来（同 helper/locales 的 Msg.argsIn）；别的是数（Long 或
- * Double）、布尔或字符串。
- */
 private fun coreArg(v: JsonElement, lang: String): Any? {
     if (v is JsonObject) {
         val msg = CoreMsg.of(v) ?: return v.toString()

@@ -31,7 +31,6 @@ const (
 // Send 把一条消息发给一个客户端（编号由核心定）。要在调用时就编成 JSON：消息里的条目之后还会在对话的 goroutine 里改。
 type Send func(client int, msg any)
 
-// clientCursor 维护单个持有客户端独立的推送基线与节流时钟，使不同节奏客户端各自产出轻量增量。
 type clientCursor struct {
 	lastState     map[string]json.RawMessage
 	published     publishedItems
@@ -40,7 +39,6 @@ type clientCursor struct {
 	needFullItems bool
 }
 
-// Conversation 是一个对话。
 type Conversation struct {
 	ID string
 
@@ -53,11 +51,11 @@ type Conversation struct {
 	bg   sync.WaitGroup
 
 	cwd     string
-	title   string // 用户、工具或分支指定的名称
+	title   string
 	preview string // 首条消息，仅用于显示
 	harness string
 	session string
-	file    string // 会话记录，载入历史用
+	file    string
 
 	r              *transcript.Reducer
 	mcpPoll        diskPoller
@@ -73,23 +71,23 @@ type Conversation struct {
 	urgentFlush    bool
 
 	busy               bool
-	turnStartedAt      int64                   // 本轮开始（忙碌由假变真）的主机 Unix 毫秒；接回进程时不知道，为 0
-	turnActive         bool                    // 模型回答轮正在进行（区分仅在跑 ! 命令与已有模型回答轮）
+	turnStartedAt      int64 // 本轮开始（忙碌由假变真）的主机 Unix 毫秒；接回进程时不知道，为 0
+	turnActive         bool
 	status             locales.Msg             // 等待指示旁的一句（正在压缩、正在重试），没有时 Key 为空；推送见 stateFields
 	blocked            bool                    // 会话正被 Zeta 之外的 Claude Code 占着
 	occupant           *sessionproto.Occupancy // blocked 时占着会话的那个进程的样子，还没查到时为 nil（occupant.go）
-	watchingOccupant   bool                    // 在盯着占着会话的进程
-	blockedRecord      recordStamp             // 锁上时会话记录的样子，解开时对照它看锁着期间别处写没写过（occupant.go）
+	watchingOccupant   bool
+	blockedRecord      recordStamp
 	loadingHistory     bool
-	earlier            int                // 会话记录里还没载入的更早事件数
-	earlierAnchor      string             // 已载入那段之前的一行（uuid），要更早一页时交回去
-	earlierFile        string             // 还没载入的那段在哪份会话记录里（分支是原会话的）
-	earlierLoading     bool               // 正在载入更早的一页（conv.earlier）
+	earlier            int
+	earlierAnchor      string // 已载入那段之前的一行（uuid），要更早一页时交回去
+	earlierFile        string // 还没载入的那段在哪份会话记录里（分支是原会话的）
+	earlierLoading     bool
 	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
 	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
-	swarm              swarmObserver      // 协同工作板慢变状态、看板订阅与统一磁盘轮询（见 swarm.go）
-	agentTree          agentTreeObserver  // 多代理执行树慢变摘要、看板订阅与自适应磁盘轮询（见 agent_tree.go）
-	liveUsage          liveUsageState     // 磁盘主会话与子会话实时用量轮询（见 live_usage.go）
+	swarm              swarmObserver
+	agentTree          agentTreeObserver
+	liveUsage          liveUsageState
 	queued             []*outgoing
 	steeringUUID       string
 	recalled           *outgoing
@@ -101,17 +99,17 @@ type Conversation struct {
 	hookSeen           map[string]bool // 这个会话的记录里已有的 hook 附加上下文（HookContextKey），见 hookcontext.go
 	prompts            []*prompt.Prompt
 	claudeHeldPeers    map[string]claudeHeldPeer // Claude 原生 peer_message_hold 待决项（键为 requestID）
-	coreHeldPeers      map[string]*coreHeldPeer  // Zeta 核心跨对话权限对等扣留待决项（键为 requestID）
-	allowPeerAlways    bool                      // 本对话已授权始终放行跨对话入站消息
-	peerHopCount       int                       // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
-	seenLivePeers      map[string]bool           // 实时流已上屏的对等消息去重集合
+	coreHeldPeers      map[string]*coreHeldPeer
+	allowPeerAlways    bool
+	peerHopCount       int // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
+	seenLivePeers      map[string]bool
 	launchHint         string
 
 	model                  *string // 这个对话指定的模型；nil 是不指定
 	reportedModel          string  // Claude Code 报的、实际在用的模型
-	switchedInTerminal     string  // 终端里 /model 换的、之后还没回答过的模型
-	effort                 string  // 这个对话显式覆盖的思考强度；空串为跟随默认
-	effortTouched          bool    // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
+	switchedInTerminal     string
+	effort                 string // 这个对话显式覆盖的思考强度；空串为跟随默认
+	effortTouched          bool   // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
 	ultracode              ultracode
 	speed                  speed
 	fastModeState          string
@@ -121,7 +119,7 @@ type Conversation struct {
 	sandbox                bool
 	modes                  modes
 	allow                  allowAll
-	rawCommands            json.RawMessage // 引擎原始顺序的可见命令清单（含内部 skillPath），用于按最新使用记录重排
+	rawCommands            json.RawMessage
 	commands               json.RawMessage
 	models                 json.RawMessage
 	usage                  *usage.Tracker
@@ -134,20 +132,19 @@ type Conversation struct {
 	openedSession            string
 	stepInjectNonCancellable bool // 当前引擎单步插话需提前递入子进程内部信箱，等待期间不可单条撤回/删除（Codex、Antigravity）
 	inited                   bool // 这个进程是否已收到 initialize 应答或首帧 system/init
-	awaitingFirst            bool // 新建或 /clear 后还没有发出第一条消息
+	awaitingFirst            bool
 	autoName                 *autoTitle
-	userRenamed              bool                        // 用户已手动改名，不再被自动标题覆盖
-	subagents                subagentObserver            // 子代理观察器与查看页（subagent.go）
-	taskOutputs              map[string]*taskOutputWatch // 有客户端看着输出的后台任务（taskoutput.go）
+	userRenamed              bool
+	subagents                subagentObserver
+	taskOutputs              map[string]*taskOutputWatch
 
-	// forkSource 是分支的原会话号（子代理的记录可能还在原会话下面）；不是分支时为空
 	forkSource string
-	fork       *forkState     // 还没发过消息的分支要做的剪切，见 fork.go
+	fork       *forkState
 	rewind     *pendingRewind // 在等 Claude Code 剪会话或还原代码；这期间不收新消息，见 rewind.go
 
-	options map[int]Options // 各客户端给的设置
-	starter int             // 起进程用谁的设置：最近一个发消息（或要起进程）的客户端
-	device  Device          // starter 是哪台设备（Deps.Coord.ClientDevice）；原子同步到托管元信息见 device.go
+	options map[int]Options
+	starter int
+	device  Device // starter 是哪台设备（Deps.Coord.ClientDevice）；原子同步到托管元信息见 device.go
 	// syncedMeta 记录上次已同步到托管进程的元信息，仅在有变化时做一次原子更新
 	syncedMeta struct {
 		title      string
@@ -159,17 +156,17 @@ type Conversation struct {
 		device     Device
 		valid      bool
 	}
-	holders        map[int]string  // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
+	holders        map[int]string
 	deniedAllPhone bool            // 当前回合 conv.send 的 rules 是否整服禁用手机工具
 	deniedPhone    map[string]bool // 当前回合 conv.send 的 rules 禁用的手机工具短名集合
 	deniedAllPeer  bool            // 当前回合 conv.send 的 rules 是否整服禁用跨对话互通工具
 	deniedPeer     map[string]bool // 当前回合 conv.send 的 rules 禁用的跨对话互通工具短名集合
 	idleFrom       time.Time       // 没人拿着、又闲着的起点；不是这样时为零
 
-	turnEnd         int64    // 最后一轮结束的时刻（Unix 毫秒）
-	turnOutcome     string   // 最后一轮结束的结局（done、stopped、failed、interrupted）
-	turnPreview     string   // 最后一轮回复（或出错提示）的纯文本预览，供系统通知使用
-	reported        Activity // 上次报给对话表的忙闲（conv.activity）
+	turnEnd         int64  // 最后一轮结束的时刻（Unix 毫秒）
+	turnOutcome     string // 最后一轮结束的结局（done、stopped、failed、interrupted）
+	turnPreview     string // 最后一轮回复（或出错提示）的纯文本预览，供系统通知使用
+	reported        Activity
 	reportedSession string
 
 	attachAfterHistory *Hosted // 接回的托管进程，历史载完再接上
@@ -197,7 +194,7 @@ type Options struct {
 // Spec 是打开一个对话时给的。
 type Spec struct {
 	Session   string // 接着已有的会话时是它的会话号
-	File      string // 会话记录，载入历史用
+	File      string
 	Cwd       string
 	Title     string
 	Preview   string
@@ -224,7 +221,6 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
 	c.modes.normalize = func(mode string) string { return c.def().NormalizeMode(mode) }
-	// 还没起进程时先给这台主机上记着的斜杠命令与模型清单，起了进程换成它报的
 	c.setCommands(deps.Store.Commands.recallRawFor(harness, spec.Cwd))
 	if fn := c.tool().CachedModels; fn != nil {
 		c.models = fn()
@@ -400,7 +396,6 @@ func (c *Conversation) loop() {
 	}
 }
 
-// do 把 f 排进对话的 goroutine。对话已关闭时丢掉。
 func (c *Conversation) do(f func()) {
 	select {
 	case c.in <- f:
@@ -428,13 +423,11 @@ func (c *Conversation) Call(f func() (any, error)) (any, error) {
 	}
 }
 
-// close 停掉对话的 goroutine 并等它退出（进程该断开的由调用方先做）。
 func (c *Conversation) close() {
 	c.once.Do(func() { close(c.quit) })
 	<-c.done
 }
 
-// allHoldersAway 报告是否有持有者且全部持有者当前都不在前台观看（Away 或 Silent）。
 func (c *Conversation) allHoldersAway() bool {
 	if len(c.holders) == 0 {
 		return false
@@ -448,7 +441,6 @@ func (c *Conversation) allHoldersAway() bool {
 	return true
 }
 
-// allHoldersSilent 报告是否有持有者且全部持有者当前都处于静默态（Silent）。
 func (c *Conversation) allHoldersSilent() bool {
 	if len(c.holders) == 0 {
 		return false
@@ -461,12 +453,10 @@ func (c *Conversation) allHoldersSilent() bool {
 	return true
 }
 
-// isClientSilent 报告给定客户端当前是否处于静默态（Silent）。
 func (c *Conversation) isClientSilent(client int) bool {
 	return c.options[client].Silent
 }
 
-// anyHolderAwayOrSilent 报告是否有任意持有者处于 Away 或 Silent。
 func (c *Conversation) anyHolderAwayOrSilent() bool {
 	for client := range c.holders {
 		o := c.options[client]
@@ -487,7 +477,6 @@ func (c *Conversation) publishDelay() time.Duration {
 	return publishDelay
 }
 
-// changed 记下有变化，稍后合成一次推出去。
 func (c *Conversation) changed() {
 	c.dirty = true
 	if c.flushTimer == nil {
@@ -505,8 +494,6 @@ func (c *Conversation) changedUrgent() {
 	c.changed()
 }
 
-// flush 把攒下的变化推出去：先状态、再条目。忙闲先记进对话表再推：客户端看到回答就可能马上发 sessions.delete，
-// 核心拿对话表判断这一轮还在不在跑，表里得已经是回答中。
 func (c *Conversation) flush() {
 	if !c.allHoldersSilent() {
 		c.syncRichItems()
@@ -626,7 +613,6 @@ func (c *Conversation) pushClientDelta(
 	}
 }
 
-// initClientSnapshot 向新持有客户端下发整份快照，并建立其独立的增量游标基线。
 func (c *Conversation) initClientSnapshot(
 	client int,
 	name string,
@@ -751,7 +737,6 @@ func (c *Conversation) sendStateToClient(client int, name string, fields map[str
 	c.send(client, fields)
 }
 
-// stateDeltaFrom 计算 now 相对于 prev 发生变化的字段。
 func stateDeltaFrom(prev, now map[string]json.RawMessage) map[string]json.RawMessage {
 	var delta map[string]json.RawMessage
 	for k, v := range now {
@@ -770,7 +755,6 @@ func raw(v any) json.RawMessage {
 	return b
 }
 
-// tool 是这个对话的工具给的部件（Deps.Harnesses），没有时是全空的。
 func (c *Conversation) tool() *Harness {
 	if h := c.deps.Harnesses[c.harness]; h != nil {
 		return h
@@ -778,7 +762,6 @@ func (c *Conversation) tool() *Harness {
 	return &Harness{}
 }
 
-// def 是这个对话的工具不依赖主机的那部分：能做什么、进程怎么起。
 func (c *Conversation) def() harnessdef.Harness { return harnessdef.For(c.harness) }
 
 func (c *Conversation) quotaSink() Quota { return c.tool().Quota }

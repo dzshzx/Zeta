@@ -62,14 +62,12 @@ type Core struct {
 	conn    hub.Connector
 	changed func()
 	keys    host.KeyStore
-	log     *runlog.Log                   // Zeta 自己的运行日志，见 Config.Log
-	loc     atomic.Pointer[time.Location] // 设备时区，供格式化重置时间、会话列表日期等；nil 时回退 time.Local
+	log     *runlog.Log
+	loc     atomic.Pointer[time.Location]
 
 	eventMu sync.RWMutex
 	onEvent func(Event)
 
-	// 排给核心 goroutine 的事，按排进来的先后跑。不设上限：排的一方可能就是核心 goroutine 自己（中枢在主线程上也会 post），
-	// 有上限的通道满了会卡死。wake 有事可做时有一个信号。
 	queueMu  sync.Mutex
 	queue    []job
 	wake     chan struct{}
@@ -79,31 +77,25 @@ type Core struct {
 	loopDone chan struct{}
 
 	mu         sync.Mutex
-	probes     map[string]probed // 探测过、还没加的设备：凭据 → 探测结果
-	dirPickers dirPickerPool     // 移动端目录选择器托管的 hub/dirpicker.State 会话（dirs.go）
+	probes     map[string]probed
+	dirPickers dirPickerPool
 
-	seq atomic.Uint64 // 单调递增的状态序号，核心 goroutine 每跑完一件不是 quiet 的事递增；任意 goroutine 可读
+	seq atomic.Uint64
 
-	// 下面只在核心的 goroutine 上读写。
-	sidebar      sidebar                  // 侧栏的提醒和没成的操作（sessions.go）
-	draftBook    *comp.DraftBook          // 草稿簿（输入框的字和草稿归界面管，经 drafts.* 交来；状态读路径不懒打开它）
-	modelTokens  map[string]*modelToken   // 各对话的模型来源观测标记（composer.go）
-	relay        *relayDraft              // 账号页上正在添加或编辑的中转（accounts.go）
-	said         map[string]saidHarnesses // 各台设备的工具描述按界面语言说好的（harnesses.go，也只在核心的 goroutine 上读写）
-	busySendRev  uint64                   // prefs.set 修改 busy_send_mode 时递增
-	draftsRowRev uint64                   // 草稿预览变化时递增
+	sidebar      sidebar
+	draftBook    *comp.DraftBook
+	modelTokens  map[string]*modelToken
+	relay        *relayDraft
+	said         map[string]saidHarnesses
+	busySendRev  uint64
+	draftsRowRev uint64
 
-	// 退后台省电唤醒闸门：hub.Away() && !hub.BackgroundWatching() 时，仅当任一活跃对话的
-	// (StateUrgent, ItemsStruct, Connected) 或 Hub/Side/Accounts 级变更递增时放行唤醒，纯流式追加不唤醒界面。
 	awayUrgent      atomic.Bool
 	awayDigest      uint64
 	awayDigestValid bool
-	// accountsSeq 记录 mobile 侧同步触发的账号/中转/额度操作序号，与 hub.AccountsSeq() 合并驱动 state.delta 的 accounts_changed。
-	accountsSeq uint64
+	accountsSeq     uint64
 }
 
-// job 是排给核心 goroutine 的一件事；quiet 的（界面自己来取状态）跑完不算有变化，不然界面每取一次就又被叫来取一次。
-// urgent 为真表示由客户端主动发起的调用（Do / onLoop），退后台时也立即通知界面；后台异步推送（post）为假。
 type job struct {
 	run    func()
 	quiet  bool
@@ -281,14 +273,12 @@ func (c *Core) Close() {
 		if closer, ok := c.conn.(interface{ Close() }); ok {
 			closer.Close()
 		}
-		// 核心循环停了，不会再交新的存盘：等已经交出去的草稿写完，进程收掉时最后一次改动不丢、图片不写到一半
 		if c.draftBook != nil {
 			c.draftBook.Wait()
 		}
 	})
 }
 
-// post 把 f 排给核心 goroutine，不等它跑。
 func (c *Core) post(f func()) { c.enqueue(job{run: f}) }
 
 // Post 把 f 排给核心 goroutine 异步执行并在完成后递增状态序号与触发 Changed（供同仓桥接层调用）。
@@ -309,7 +299,6 @@ func (c *Core) enqueue(j job) bool {
 	return true
 }
 
-// loop 是核心 goroutine：把排着的逐个跑完，一批里有不是 quiet 的就递增状态序号并通知界面一次。
 func (c *Core) loop() {
 	defer close(c.loopDone)
 	for range c.wake {
@@ -371,7 +360,6 @@ func (c *Core) maybeNotifyChanged(urgent bool) {
 // Do 在核心的 goroutine 上跑 f，等它跑完。不能在核心 goroutine 上调（会等自己）。
 func (c *Core) Do(f func()) { _, _ = c.waitRan(f, false) }
 
-// doOK 同 Do，但返回 f 是否真正执行（核心已关闭时返回 false）。
 func (c *Core) doOK(f func()) bool {
 	ran, _ := c.waitRan(f, false)
 	return ran
@@ -400,11 +388,8 @@ func (c *Core) waitRan(f func(), quiet bool) (ran bool, panicked any) {
 	return true, panicked
 }
 
-// errClosed 是核心已经关掉、方法等不到结果时答的。
 var errClosed = errors.New("core closed")
 
-// await 在核心 goroutine 上调 start，等它交给 done 的结果：成了答 ok。给中枢里带完成回调的方法用（blocking 路由里调）。
-// done 的结果经核心 goroutine 回来，核心关掉以后不会再有：start 没排上、或者等结果时核心关了，答 errClosed；start 里 panic 答那次 panic。
 func (c *Core) await(start func(done func(error))) (any, error) {
 	ch := make(chan error, 1)
 	started := false
@@ -413,7 +398,7 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 		start(func(err error) {
 			select {
 			case ch <- err:
-			default: // 只认第一次
+			default:
 			}
 		})
 	}, false)
@@ -427,7 +412,6 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 	select {
 	case err = <-ch:
 	case <-c.loopDone:
-		// 核心 goroutine 收工前交来的结果照用
 		select {
 		case err = <-ch:
 		default:
@@ -489,12 +473,10 @@ func marshalReply(result any, err error) []byte {
 	return out
 }
 
-// ok 是没有别的结果的方法答的。
 var ok = OKReply{OK: true}
 
 var errUnknown = errors.New("unknown method")
 
-// 聊天页和设备的方法（见 docs/core.md「移动端中枢（hub/mobile）」）。别的领域在各自的文件里登记。
 type (
 	tokenParams struct {
 		Token string `json:"token"`
@@ -569,7 +551,6 @@ func registerChatRoutes() {
 	onLoop("open", func(c *Core, p openParams) (any, error) {
 		return c.openConv(p)
 	})
-	// 先换设备再开一次：换设备时不能先在默认目录开一个，否则设备上多起一个 Claude Code 进程
 	onLoop("new", func(c *Core, p openParams) (any, error) {
 		return c.newConv(p)
 	})
@@ -593,7 +574,6 @@ func registerChatRoutes() {
 }
 
 func (c *Core) openConv(p openParams) (OpenReply, error) {
-	// 列表里有它时用列表里的那份（带记录文件、标题）；没有时（比如点通知打开另一台上的）只带设备和会话号，同桌面版 openListed
 	s, found := c.session(p.Backend, p.ID)
 	if !found {
 		if _, known := c.hub.Host(p.Backend); !known || p.ID == "" {
@@ -630,7 +610,6 @@ func (c *Core) newConv(p openParams) (OpenReply, error) {
 	return OpenReply{OK: true, ConvID: convID}, nil
 }
 
-// session 从列表、搜索额外命中和当前打开的对话里按设备和会话号找会话。
 func (c *Core) session(backend, id string) (hostlink.Session, bool) {
 	return c.hub.Session(backend, id)
 }

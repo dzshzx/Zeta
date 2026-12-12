@@ -14,7 +14,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
-/** 测试专用的 `hubDir/zeta.json` 单条类型化设置项（格式对齐 `hub/settings/store.go`：`{"t":类型,"v":值}`）。 */
 internal data class HubJsonEntry(val type: String, val value: JsonElement) {
     fun toJsonObject(): JsonObject = buildJsonObject {
         put("t", type)
@@ -42,7 +41,6 @@ internal data class HubJsonEntry(val type: String, val value: JsonElement) {
     }
 }
 
-/** 测试专用的 `hubDir/zeta.json` 读写辅助，供真实 `zeta-hub` 集成测试在临时目录预置与核对设置。 */
 internal object HubJsonStore {
     private const val FILE_NAME = "zeta.json"
     private val json = Json { ignoreUnknownKeys = false }
@@ -71,7 +69,6 @@ internal object HubJsonStore {
         writeFileAtomic(file, root.toString().toByteArray(Charsets.UTF_8))
     }
 
-    /** 将测试远程设备列表编码为 `hubDir/zeta.json` 的 `remoteHosts` JSON 字符串。 */
     fun encodeRemoteHosts(hosts: List<RemoteHost>): String = buildJsonArray {
         hosts.forEach {
             addJsonObject {

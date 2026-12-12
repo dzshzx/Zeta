@@ -7,10 +7,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 中枢给 Android 桥的 `accounts` JSON（`hub/mobile` 的 `Accounts`）里登录已失效的标记：账号上的 `expired`、额度视图 `quota` 的
- * `login_ended`。
- */
 class HubAccountsDecoderTest {
     private fun decode(text: String) =
         HubAccountsDecoder.decode(Json.parseToJsonElement(text).jsonObject)

@@ -1,4 +1,3 @@
-// --text 输出：用覆盖各分支的结果对照保存的样本文本，改写渲染代码时逐字不变。
 package usagestats
 
 import (
@@ -36,7 +35,6 @@ func rendAgentRow(agent, model, effort *string, cost float64) AgentRow {
 	}
 }
 
-// rendCycle 是样本用的默认周期；调用方再覆盖字段。
 func rendCycle() *CycleReport {
 	return &CycleReport{
 		LimitID:        "seven_day",
@@ -108,7 +106,6 @@ func rendSampleResult() *Result {
 	return &Result{Sources: srcs, Warnings: []string{"claude: 示例警告", "claude-b: 第二条"}}
 }
 
-// rendLineDiff 逐行列出两段文本不同的行，便于定位。
 func rendLineDiff(got, want string) string {
 	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
 	var b strings.Builder

@@ -7,7 +7,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class UpdateManifestTest {
-    /** 和 tools/release 的 package 写出来的一样（字段见 docs/release.md），外加一个以后才有的字段。 */
     private fun json(
         versionCode: String = "905",
         sha256: String = "\"" + "ab".repeat(32) + "\"",
@@ -68,12 +67,10 @@ class UpdateManifestTest {
         assertTrue(reason(json(sha256 = "\"abc\"")).contains("SHA-256"))
         assertTrue(reason(json(size = "0")).contains("文件大小"))
         assertTrue(reason(json(size = "-1")).contains("文件大小"))
-        // 文件名会拼进本地路径，带目录的不收
         assertTrue(reason(json(apk = "\"../Zeta.apk\"")).contains(".apk"))
         assertTrue(reason(json(apk = "\"Zeta.zip\"")).contains(".apk"))
     }
 
-    /** 清单里多了桌面版的四项（windows/internal/update 读）：手机读到的照旧，那几项坏了也不影响手机。 */
     @Test
     fun desktopFieldsLeaveWhatThePhoneReadsAlone() {
         val desktop =

@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
-/** 公式排版缓存：同一个公式只排一次、拿到同一个对象，失败也缓存；空的直接失败，太长的不缓存。 */
 class MathTypesetterTest {
     private val calls = AtomicInteger()
 

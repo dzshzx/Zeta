@@ -63,7 +63,6 @@ func resolveRecordTarget(args *Args) (tool, name, acctID string, skip bool, err 
 	return acctlog.ToolClaude, name, acctID, false, nil
 }
 
-// currentAccount 返回本进程所属的名字、稳定账号 ID（非目标时）与是否为非账号目标。
 func currentAccount() (name, accountID string, target bool) {
 	home, err := os.UserHomeDir()
 	if err != nil {

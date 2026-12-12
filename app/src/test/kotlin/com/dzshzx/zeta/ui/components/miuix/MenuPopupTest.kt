@@ -30,7 +30,6 @@ import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
  * 截下的玻璃弹层打开、收起都是一帧之内整个变过去，要在真机上看。
  */
 class MenuPopupTest : ComposeUiTest() {
-    /** 打开挂在 [width] 宽、屏幕中间的元素上的菜单，返回元素和菜单项的位置。 */
     private fun openMenu(width: Dp, align: Alignment = Alignment.TopCenter): Pair<DpRect, DpRect> {
         var show by mutableStateOf(false)
         compose.mainClock.autoAdvance = false
@@ -63,7 +62,6 @@ class MenuPopupTest : ComposeUiTest() {
         assertEquals((anchor.left + anchor.right).value / 2, (menu.left + menu.right).value / 2, 1f)
     }
 
-    /** 贴着屏幕左边的胶囊（侧栏的设备胶囊）：居中会伸出屏幕，菜单收进来，左边离屏幕边一个安全距离。 */
     @Test
     fun clampedToSafeMarginNearLeftEdge() {
         val (_, menu) = openMenu(110.dp, Alignment.TopStart)
@@ -77,11 +75,9 @@ class MenuPopupTest : ComposeUiTest() {
     @Test
     fun rightAlignedOnWideAnchor() {
         val (anchor, menu) = openMenu(320.dp)
-        // 菜单项的边界比面板每边窄一个按下底色的内缩
         assertEquals((anchor.right - GlassPopupDefaults.ItemPressInset).value, menu.right.value, 1f)
     }
 
-    /** 行尾的图标按钮（[IconMenuButton]）：比菜单窄也和它右边对齐，向左展开。 */
     @Test
     fun rightAlignedOnIconButton() {
         compose.mainClock.autoAdvance = false
@@ -105,7 +101,6 @@ class MenuPopupTest : ComposeUiTest() {
         advanceUi(1000)
         val anchor = compose.onNodeWithContentDescription("排序").getBoundsInRoot()
         val menu = compose.onNodeWithText("复制").getBoundsInRoot()
-        // 窄锚上 Miuix 让面板比锚右边略多出一点（随锚宽变），差不过一个按下底色的内缩；居中时会多出约 100dp
         assertEquals(anchor.right.value, menu.right.value, GlassPopupDefaults.ItemPressInset.value)
     }
 }

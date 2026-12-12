@@ -18,7 +18,6 @@ func priceByKey(rows []PriceRow) map[[2]string]PriceRow {
 	return out
 }
 
-// priceRow 取 (model, tier) 一行，缺失时让测试失败。
 func priceRow(t *testing.T, rows map[[2]string]PriceRow, model, tier string) PriceRow {
 	t.Helper()
 	r, ok := rows[[2]string{model, tier}]
@@ -28,7 +27,6 @@ func priceRow(t *testing.T, rows map[[2]string]PriceRow, model, tier string) Pri
 	return r
 }
 
-// priceF 解引用价格指针，nil 记为失败并返回 -1。
 func priceF(t *testing.T, field string, p *float64) float64 {
 	t.Helper()
 	if p == nil {
@@ -57,15 +55,15 @@ func TestAnthropicCacheColumnsAndFastMode(t *testing.T) {
 	if got != [5]float64{10, 12.5, 20, 0.25, 50} {
 		t.Errorf("Claude Fable 5.1 = %v，期望 [10 12.5 20 0.25 50]", got)
 	}
-	priceRow(t, rows, "Claude Opus 4.1", "standard") // 名称后的「(retired …)」链接已剥掉
+	priceRow(t, rows, "Claude Opus 4.1", "standard")
 	fast := priceRow(t, rows, "Claude Opus 5", "fast")
 	if fast.Input != 10 || fast.Output != 50 {
 		t.Errorf("Claude Opus 5 fast = (%v, %v)，期望 (10, 50)", fast.Input, fast.Output)
 	}
-	if c := priceF(t, "cached_input", fast.CachedInput); !approx(c, 1.0) { // 缓存价沿用标准档对输入价的倍率
+	if c := priceF(t, "cached_input", fast.CachedInput); !approx(c, 1.0) {
 		t.Errorf("Claude Opus 5 fast cached_input = %v，期望 1.0", c)
 	}
-	priceRow(t, rows, "Claude Opus 4.8", "fast") // 表里写作 "Claude Opus 5 / Claude Opus 4.8"
+	priceRow(t, rows, "Claude Opus 4.8", "fast")
 	for k := range rows {
 		if k[1] != "standard" && k[1] != "fast" {
 			t.Errorf("出现意外档位: %v", k)
@@ -102,12 +100,11 @@ func TestResolveMarksBorrowedPrices(t *testing.T) {
 	}
 	cases := []struct {
 		model     string
-		want      string // "" 表示没有价格
+		want      string
 		wantExact bool
 	}{
 		{"claude-opus-4-1-20250805", "Claude Opus 4.1", true},
 		{"claude-opus-5[1m]", "Claude Opus 5", true},
-		// 归一后对不上、但以价格表模型名加连字符开头的名字回落到最长前缀
 		{"Claude Opus 5-preview", "Claude Opus 5", false},
 		{"some-unknown-model", "", false},
 	}
@@ -142,13 +139,11 @@ func TestCostSplitsCacheTiers(t *testing.T) {
 		Model: strp("claude-fable-5"), Tier: "standard", Ts: 1.0, FreshInputTokens: 2, CachedInputTokens: 198530,
 		CacheWrite1hTokens: 17592, OutputTokens: 5960,
 	}
-	// 2 个新输入 ×$10 + 198530 缓存命中 ×$1 + 17592 一小时缓存写入 ×$20 + 5960 输出 ×$50
 	if got := priceCost(t, book, ev); !approx(got, 0.84839) {
 		t.Fatalf("金额 = %v，期望 0.84839", got)
 	}
 }
 
-// priceChangedPage 把样本页里第一行 model 的基础输入价从 from 改成 to，写到临时文件并返回路径。
 func priceChangedPage(t *testing.T, model, from, to string) string {
 	t.Helper()
 	lines := strings.Split(fixtureText(t, "anthropic-pricing.md"), "\n")
@@ -188,7 +183,6 @@ func TestPriceChangeCreatesNewVersion(t *testing.T) {
 	if len(got) != 2 || got[0] != (ver{false, 5.0}) || got[1] != (ver{true, 6.0}) {
 		t.Fatalf("价格版本 = %+v，期望 [{false 5} {true 6}]", got)
 	}
-	// 再加一个带长上下文价的版本（价格页上 Claude Opus 5 不分档，直接写库）
 	if _, err := ctx.DB.Exec("INSERT INTO prices (source, model, tier, valid_from, input, output, long_input, " +
 		"long_output, long_threshold, url) VALUES ('claude', 'Claude Opus 5', 'standard', 5e9, 6, 30, 12, 45, 200000, 'test')"); err != nil {
 		t.Fatal(err)
@@ -200,16 +194,16 @@ func TestPriceChangeCreatesNewVersion(t *testing.T) {
 	event := func(ts float64, input int64) *Event {
 		return &Event{Model: strp("claude-opus-5"), Tier: "standard", Ts: ts, FreshInputTokens: input}
 	}
-	if got := priceCost(t, book, event(1.0, 100_000)); !approx(got, 0.5) { // 变价前的请求仍按 $5
+	if got := priceCost(t, book, event(1.0, 100_000)); !approx(got, 0.5) {
 		t.Errorf("变价前金额 = %v，期望 0.5", got)
 	}
 	if got := priceCost(t, book, event(4.5e9, 100_000)); !approx(got, 0.6) {
 		t.Errorf("变价后金额 = %v，期望 0.6", got)
 	}
-	if got := priceCost(t, book, event(6e9, 100_000)); !approx(got, 0.6) { // 不超过阈值按基础价
+	if got := priceCost(t, book, event(6e9, 100_000)); !approx(got, 0.6) {
 		t.Errorf("阈值内金额 = %v，期望 0.6", got)
 	}
-	if got := priceCost(t, book, event(6e9, 300_000)); !approx(got, 3.6) { // 超过 200K 走长上下文价 $12
+	if got := priceCost(t, book, event(6e9, 300_000)); !approx(got, 3.6) {
 		t.Errorf("长上下文请求金额 = %v，期望 3.6", got)
 	}
 }
@@ -240,7 +234,6 @@ func TestTruncatedPageKeepsOldPrices(t *testing.T) {
 	}
 }
 
-// 按提示长度分档的模型在价格页占两行，解析成一条：「up to」一行是基础价，「over」一行是超过阈值时的长上下文价。
 func TestPromptLengthRowsFoldIntoOneModel(t *testing.T) {
 	parsed := primary.ParsePrices(fixtureText(t, "anthropic-pricing.md"))
 	rows := priceByKey(parsed)
@@ -263,7 +256,6 @@ func TestPromptLengthRowsFoldIntoOneModel(t *testing.T) {
 	if haiku.LongThreshold == nil || *haiku.LongThreshold != 100_000 {
 		t.Errorf("Claude Haiku 5.5 阈值 = %v，期望 100000", haiku.LongThreshold)
 	}
-	// 不分档的模型没有长上下文价；每个模型键只对应一个名字，名字里不留分档说明
 	if opus := priceRow(t, rows, "Claude Opus 5.5", "standard"); opus.LongInput != nil || opus.LongThreshold != nil {
 		t.Errorf("Claude Opus 5.5 不该有长上下文价: %+v", opus)
 	}
@@ -278,7 +270,6 @@ func TestPromptLengthRowsFoldIntoOneModel(t *testing.T) {
 			t.Errorf("模型名带括号说明: %q", r.Model)
 		}
 	}
-	// 价格后带脚注上标、或写作「$16 USD / MTok」的单元格照常解析
 	if sonnet := priceRow(t, rows, "Claude Sonnet 5", "standard"); sonnet.Input != 2 || sonnet.Output != 10 {
 		t.Errorf("Claude Sonnet 5 = (%v, %v)，期望 (2, 10)", sonnet.Input, sonnet.Output)
 	}
@@ -287,7 +278,6 @@ func TestPromptLengthRowsFoldIntoOneModel(t *testing.T) {
 	}
 }
 
-// 提示长度算全部输入（含读缓存与写缓存）；恰好等于阈值按基础价，超过才按长上下文价，1 小时缓存写入也用长档的价。
 func TestPromptLengthPricesWholeRequest(t *testing.T) {
 	ctx := newTestContext(t)
 	book, err := ctx.Book(accountSource("claude-b"), false)
@@ -300,18 +290,14 @@ func TestPromptLengthPricesWholeRequest(t *testing.T) {
 			CacheWrite5mTokens: 10_000, CacheWrite1hTokens: 30_000, OutputTokens: 1_000,
 		}
 	}
-	// 0 新输入 + 60000 读缓存 ×$0.01 + 10000 五分钟写入 ×$0.125 + 30000 一小时写入 ×$0.20 + 1000 输出 ×$0.50（总输入恰好 100,000）
 	if got := priceCost(t, book, event(0)); !approx(got, 0.00835) {
 		t.Errorf("等于阈值的金额 = %v，期望 0.00835", got)
 	}
-	// 1 新输入 ×$0.50 + 60000 ×$0.05 + 10000 ×$0.625 + 30000 ×$1 + 1000 ×$2.50（总输入 100,001 超阈值）
 	if got := priceCost(t, book, event(1)); !approx(got, 0.0417505) {
 		t.Errorf("超过阈值的金额 = %v，期望 0.0417505", got)
 	}
 }
 
-// 价格页给模型换了写法：库里旧名字的价格行删掉，引用它们的请求（不分来源）清空金额后按新行重算；
-// 价格页上已经没有的模型，价格行留着给历史请求用。
 func TestRenamedPriceRowsAreReplaced(t *testing.T) {
 	ctx := newTestContext(t)
 	src := accountSource("claude-b")
@@ -341,14 +327,12 @@ func TestRenamedPriceRowsAreReplaced(t *testing.T) {
 	if err := ctx.RepriceMissing(src); err != nil {
 		t.Fatal(err)
 	}
-	// 100 万输入超过阈值，按长上下文价 $0.50
 	got := mustQuery(t, ctx, "SELECT e.cost, p.model FROM events e JOIN prices p ON p.id=e.price_id")
 	if len(got) != 1 || !approx(got[0].Float("cost"), 0.5) || got[0].Str("model") != "Claude Haiku 5.5" {
 		t.Errorf("重算结果 = %v，期望金额 0.5、价格行 Claude Haiku 5.5", got)
 	}
 }
 
-// 两个名字对应同一个模型键的页面按结构变化处理：不对齐、留警告，库里的价格原样不动。
 func TestCollidingModelNamesKeepOldPrices(t *testing.T) {
 	ctx := newTestContext(t)
 	const wording = "(for prompts over 100,000 tokens)"

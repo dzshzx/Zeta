@@ -2,18 +2,11 @@ package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.ui.graphics.Color
 
-/** 测试里解析用的行内样式（页面内查找的测试也用它）。 */
 internal val TestInlineStyle = MarkdownInlineStyle(linkColor = Color(0xFF3482FF))
 
-/** 终态解析 [source]，返回顶层块。 */
 internal fun parseBlocks(source: String, complete: Boolean = true): List<MarkdownBlock> =
     StreamingGfmParserSession().parse(source, complete, TestInlineStyle).document.blocks
 
-/**
- * 把块写成规格里的记法，表驱动测试拿它和期望比：`段落"文字" 公式=[a]`、`标题1"一"`、`代码(kotlin)"…"`、`公式"x"`、
- * `引用[…]`、`提示(Warning)[…]`、 `无序(松散)[-[x]:[…]]`、`有序[3:[…]]`、`表格 对齐[左] 表头["a"]
- * 行[["1"]]`、`分隔线`；一个块都没有时是 `（无块）`。
- */
 internal fun describe(blocks: List<MarkdownBlock>): String =
     if (blocks.isEmpty()) "（无块）" else blocks.joinToString(", ") { describe(it) }
 
@@ -67,7 +60,6 @@ private fun describeTable(table: MarkdownTable): String {
     return "表格 对齐[$align] 表头[$header] 行[$rows]"
 }
 
-/** 认得所有公式的假引擎，[rejected] 里的 LaTeX 排不了。测试结束要换回默认引擎。 */
 internal fun fakeMathEngine(vararg rejected: String) = MathEngine { latex, _ ->
     if (latex in rejected) null else MathLayout(widthEm = 1f, heightEm = 0.7f, depthEm = 0.2f)
 }

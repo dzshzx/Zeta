@@ -4,7 +4,6 @@ import "github.com/dzshzx/Zeta/helper/sessionproto"
 
 // 别处占用与接管的结果（sessionproto.Occupancy、sessionproto.Handoff）是协议的一部分，客户端也用，所以放在 helper/sessionproto。
 
-// occupancy 问一次别处占用；没接上这个能力（Deps.Coord.Occupant 为 nil）或还没有会话号时当没人占着。
 func (m *Manager) occupancy(session string) sessionproto.Occupancy {
 	if session == "" || m.deps.Coord.Occupant == nil {
 		return sessionproto.Occupancy{HandsOver: true}
@@ -12,7 +11,6 @@ func (m *Manager) occupancy(session string) sessionproto.Occupancy {
 	return m.deps.Coord.Occupant(session)
 }
 
-// handOff 把对话 c 的会话从别处接过来（conv.handoff）。要等那边退出，最多十几秒，所以返回 Pending。
 func (m *Manager) handOff(c *Conversation) (any, error) {
 	v, err := c.Call(func() (any, error) { return c.session, nil })
 	if err != nil {

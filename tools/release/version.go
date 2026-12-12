@@ -13,12 +13,10 @@ import (
 
 var releaseTag = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 
-// semver 是正式版的版本：major、minor、patch。
 type semver [3]int
 
 func (v semver) String() string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
 
-// parseTag 只认纯 vX.Y.Z（三段数字、没有前后缀）。
 func parseTag(tag string) (semver, bool) {
 	m := releaseTag.FindStringSubmatch(tag)
 	if m == nil {
@@ -35,7 +33,6 @@ func parseTag(tag string) (semver, bool) {
 	return v, true
 }
 
-// highest 是 tags 里按数字比较最高的纯 vX.Y.Z，别的 tag 不算；below 非空时只看比它低的。
 func highest(tags []string, below *semver) (semver, string, bool) {
 	var best semver
 	name := ""
@@ -51,7 +48,6 @@ func highest(tags []string, below *semver) (semver, string, bool) {
 	return best, name, name != ""
 }
 
-// previousTag 是 version 之前的那个正式版的 tag（发布说明从它数起）；没有就是空。
 func previousTag(tags []string, version string) (string, error) {
 	v, ok := parseTag("v" + version)
 	if !ok {
@@ -96,12 +92,10 @@ func releaseVersion(tags, headTags []string, published func() ([]string, error),
 	return next.String(), note + "基线 v" + base.String() + "，升 " + bump, nil
 }
 
-// plan 是这次发版的打算：版本、版本怎么来的、versionCode。
 type plan struct {
 	version, note, versionCode string
 }
 
-// planRelease 算 sha 这个提交这次发什么版。
 func planRelease(repo, sha, bump string, dryRun bool) (plan, error) {
 	tags, err := git("tag", "--list", "v*")
 	if err != nil {

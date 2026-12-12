@@ -16,14 +16,13 @@ import (
 )
 
 type fixture struct {
-	t      *testing.T
-	home   string
-	server *httptest.Server
-	// settings 是起进程时写进隔离 HOME 的设置文件
+	t        *testing.T
+	home     string
+	server   *httptest.Server
 	settings string
 
 	mu       sync.Mutex
-	requests []string // 收到的各次 /v1/messages 请求体
+	requests []string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -60,7 +59,6 @@ func (f *fixture) start(env map[string]string, args ...string) *harness.Claude {
 	return c
 }
 
-// applied 问一次 get_settings，返回 applied 里的 ultracode 与 ultracodeAvailable（没有这一项时 present 为假）。
 func applied(t *testing.T, c *harness.Claude) (on, available, present bool) {
 	t.Helper()
 	r := c.Control(map[string]any{"subtype": "get_settings"})
@@ -84,8 +82,6 @@ func applyUltracode(t *testing.T, c *harness.Claude, on bool) {
 // 开上后才有的系统提醒（Workflow 工具说明里另有 "Ultracode is on for the session"，不能拿它判断）。
 const onReminder = "Ultracode is on: optimize"
 
-// ask 发一条消息、等这一轮结束，看这一轮发给模型的各次请求里有没有 Ultracode 的提醒（同一轮可能另有起标题之类的辅助请求，
-// 先后不定，所以不只看最后一次）。
 func (f *fixture) ask(c *harness.Claude) (reminded bool) {
 	f.t.Helper()
 	f.mu.Lock()

@@ -72,7 +72,6 @@ class PhotoContentSqlTest {
 
     @After fun close() = db.close()
 
-    /** 第 [n] 张：越大越早拍。 */
     private fun photo(
         n: Int,
         ocr: List<String> = emptyList(),
@@ -115,7 +114,6 @@ class PhotoContentSqlTest {
             zone,
         )
 
-    /** 照 Provider 的拼法执行 [op]，返回第一列；tags、ocr 是它另外拼的列，这里不取。 */
     private fun run(op: JsonObject, table: String): List<String> {
         val columns =
             op.arr("projection")!!
@@ -141,11 +139,9 @@ class PhotoContentSqlTest {
 
     @Test
     fun exactTagWinsAndRespectsItsThreshold() {
-        // 有叫「猫」的标签：不退到「熊猫」；第 3 张的置信度低于这个标签的门槛
         assertEquals(listOf("gallery_2"), photos("猫"))
         assertEquals(listOf("109"), tags("猫"))
         assertEquals(listOf("gallery_2"), photos("CAT"))
-        // 置信度为空的标签照样算
         assertEquals(listOf("gallery_2"), photos("动物"))
     }
 
@@ -160,7 +156,6 @@ class PhotoContentSqlTest {
         assertEquals(listOf("gallery_1"), photos("invoice"))
         assertEquals(listOf("gallery_6"), photos("发票"))
         assertEquals(listOf("gallery_2"), photos("西湖"))
-        // LIKE 的通配符按原样找
         assertEquals(emptyList<String>(), photos("5_0"))
         assertEquals(emptyList<String>(), photos("长城"))
     }
@@ -170,7 +165,6 @@ class PhotoContentSqlTest {
         assertEquals(listOf("gallery_1", "gallery_5"), photos("zeta", "limit" to 1))
         assertEquals(listOf("gallery_5", "gallery_6"), photos("zeta", "limit" to 1, "offset" to 1))
         assertEquals(listOf("gallery_6"), photos("zeta", "limit" to 1, "offset" to 2))
-        // 时间窗口：第 6 张拍在窗口之前
         val start = PersonalQueries.formatTime(now - 5 * day - 1, zone).replace(' ', 'T')
         assertEquals(listOf("gallery_1", "gallery_5"), photos("zeta", "start" to start))
     }

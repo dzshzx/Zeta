@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 代码块顶栏语言标签与代码正文左缘精确对齐 14 DIP（不折行与折行一致），顶栏按钮离顶边和右边均有足够留白以防焦点环被 Clip 裁切。
 func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
 	const codeLine = `fmt.Println("alignment-check")`
 	ch := New()
@@ -67,7 +66,6 @@ func TestCodeBlockAlignmentAndHeaderButtons(t *testing.T) {
 	check("不折行")
 }
 
-// 思考步骤内嵌的代码块同样保持语言标签与代码正文左缘对齐 14 DIP。
 func TestThinkingCodeBlockAlignment(t *testing.T) {
 	const codeLine = `return 42`
 	ch := New()
@@ -92,7 +90,6 @@ func TestThinkingCodeBlockAlignment(t *testing.T) {
 	}
 }
 
-// 块公式底部预留 widget.ScrollbarTrack 空间，防止横向滚动条遮盖下标与分母。
 func TestBlockMathScrollBottomClearance(t *testing.T) {
 	formula := `\sum_{i=1}^{n} \frac{a_i + b_i}{c_i + d_i}`
 	ch := New()
@@ -118,7 +115,6 @@ func TestBlockMathScrollBottomClearance(t *testing.T) {
 	}
 }
 
-// 多段 Framed 卡片在相邻段之间不画横向双边框，单段卡片照常四边完整渲染。
 func TestFramedCardSegmentNoDoubleBorder(t *testing.T) {
 	colors := widget.For(true)
 	sameRGB := func(p color.RGBA, want ui.Color) bool {
@@ -160,7 +156,6 @@ func TestFramedCardSegmentNoDoubleBorder(t *testing.T) {
 	}
 }
 
-// 步骤详情内的文件路径条与步骤标题左缘（25 DIP）对齐，不再向右偏移 10 DIP。
 func TestStepDetailFilePathAlignment(t *testing.T) {
 	ch := New()
 	ch.ExpandWork = true
@@ -196,7 +191,6 @@ func TestStepDetailFilePathAlignment(t *testing.T) {
 	}
 }
 
-// 深色模式下改动卡片内 DiffView 的背景与 NestedBlock 一致，且无展开按钮时的截断提示不贴死 diff 末行。
 func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 	ch := New()
 	ch.ExpandWork = true
@@ -258,7 +252,6 @@ func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 	}
 }
 
-// answerBlock、thoughtBlock、workGroup 与 noticeRow 下方的操作排顶距保持统一（6~8 DIP），无 6 vs 12 倍差。
 func TestActionRowTopGapUniform(t *testing.T) {
 	ch := New()
 	ch.Actions = func(c *ui.Context, user items.Item, _ int) {
@@ -314,7 +307,6 @@ func TestActionRowTopGapUniform(t *testing.T) {
 	}
 }
 
-// earlierRow 在窄窗显示两行重试提示时自动增高，不溢出覆盖下方首条消息。
 func TestEarlierRowTwoLineRetryNoOverflow(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{Kind: items.Answer, ID: "a1", Text: "第一条回答"}})

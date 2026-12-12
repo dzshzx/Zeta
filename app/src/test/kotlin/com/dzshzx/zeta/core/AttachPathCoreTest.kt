@@ -5,7 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 单元测试：验证 `AttachPathCore` 的路径可见性判断、共享目录映射与 `media_rw` 组自愈。 */
 class AttachPathCoreTest {
     private val shares = listOf(SharedFolder("Download", "/storage/emulated/0/Download"))
     private val rootfs = "/data/local/zeta/debian/rootfs"

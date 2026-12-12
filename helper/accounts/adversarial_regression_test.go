@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 )
 
-// TestAdversarial_SavePersistsAccountsJSON 验证首次登录在 accounts.json 缺失时，Host.Save 会将首号落盘。
 func TestAdversarial_SavePersistsAccountsJSON(t *testing.T) {
 	th := newHost(t)
 	th.login("uuid-first-login", "first@example.com", "max")
@@ -35,7 +34,6 @@ func TestAdversarial_SavePersistsAccountsJSON(t *testing.T) {
 	}
 }
 
-// TestAdversarial_RelayReservesFirstSlot 验证中转名保留 <prefix>-a（claude-a）。
 func TestAdversarial_RelayReservesFirstSlot(t *testing.T) {
 	if err := validRelay(RelayInput{
 		Name:    account.Default,

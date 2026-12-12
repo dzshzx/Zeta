@@ -14,10 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 下面是用户对一个对话的操作，各经 coreapi 的对话句柄发一个 conv.* 请求（参数见 docs/core.md「对话」）。
-// 这里只加客户端自己的事：连接断着时不发（errNotConnected），关掉时忘掉这个对话。
-// 返回的错误是没发成或核心拒绝的原因；成了以后的效果经推送回来。
-
 // Send 发一条消息；回答进行中时核心让它排队。
 func (c *Conversation) Send(ctx context.Context, m coreapi.Outgoing) error {
 	return c.do(func(v coreapi.Conv) error { return v.Send(ctx, m) })
@@ -47,7 +43,6 @@ func (c *Conversation) TakeRecalled(ctx context.Context) (*coreapi.Message, erro
 	return m, err
 }
 
-// Answer 回应一个工具确认、计划审批或提问。
 func (c *Conversation) Answer(ctx context.Context, requestID string, r prompt.Reply) error {
 	reply := coreapi.Reply{Kind: coreapi.ReplyKind(r.Kind), Feedback: r.Feedback, Mode: r.Mode, Answers: r.Answers, Notes: r.Notes}
 	return c.do(func(v coreapi.Conv) error { return v.Answer(ctx, requestID, reply) })
@@ -129,10 +124,8 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.Sandbox = nil
 	c.spec.Choices.Ultracode = nil
 	c.spec.Choices.Speed = nil
-	// 状态可能早于请求应答到达，只清理仍属于原工具的字段。
 	if c.state.Session == "" && c.state.Harness != h {
 		c.state.Harness = h
-		// 核心切工具时也清掉；先在这边清，核心推来新状态前不留着上一个工具的开关
 		c.state.Ultracode = nil
 		c.state.Speed = nil
 		c.revs.Core++
@@ -188,7 +181,6 @@ func (c *Conversation) ReadArtifact(ctx context.Context, name string) (coreapi.A
 	return doValue(c, func(v coreapi.Conv) (coreapi.ArtifactContent, error) { return v.ReadArtifact(ctx, name) })
 }
 
-// keepChoice 把选的 value 记进 spec 的 Choices 里的 field：nil（回到默认）记成空串。
 func (c *Conversation) keepChoice(field **string, value *string) {
 	v := ""
 	if value != nil {
@@ -210,12 +202,10 @@ func (c *Conversation) Prepare(ctx context.Context) error {
 	return c.do(func(v coreapi.Conv) error { return v.Prepare(ctx) })
 }
 
-// Compact 压缩上下文。
 func (c *Conversation) Compact(ctx context.Context) error {
 	return c.do(func(v coreapi.Conv) error { return v.Compact(ctx) })
 }
 
-// StopTask 停一个后台任务。
 func (c *Conversation) StopTask(ctx context.Context, task string) error {
 	return c.do(func(v coreapi.Conv) error { return v.StopTask(ctx, task) })
 }
@@ -253,14 +243,12 @@ func (c *Conversation) Close(ctx context.Context) error {
 	return c.api.Close(ctx)
 }
 
-// errNotConnected：对话现在没连上（断线等重连、已关掉），请求不发。说法按显示时界面的语言出，errors.Is 照样认得。
 var errNotConnected error = notConnected{}
 
 type notConnected struct{}
 
 func (notConnected) Error() string { return locales.ChatNotConnected() }
 
-// ready 是对话现在能不能发请求：没连上时返回 errNotConnected。
 func (c *Conversation) ready() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -270,7 +258,6 @@ func (c *Conversation) ready() error {
 	return nil
 }
 
-// do 在连着时经对话句柄发一个请求。
 func (c *Conversation) do(send func(v coreapi.Conv) error) error {
 	if err := c.ready(); err != nil {
 		return err
@@ -278,7 +265,6 @@ func (c *Conversation) do(send func(v coreapi.Conv) error) error {
 	return send(c.api)
 }
 
-// doValue 同 do，把 f 的返回值一并带回。
 func doValue[T any](c *Conversation, f func(coreapi.Conv) (T, error)) (T, error) {
 	var out T
 	err := c.do(func(v coreapi.Conv) error {

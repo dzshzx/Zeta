@@ -13,13 +13,11 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
-// agentItems 是聊天里派了一个子代理的一轮。
 const agentItems = `[{"kind":"user","id":"u1","text":"看看哪些地方直接读配置文件"},
 {"kind":"work","id":"w1","steps":[{"kind":"tool","id":"toolu_a1","name":"Agent","subagent":true,"status":"success",
  "input":{"description":"查找读配置的地方","subagent_type":"Explore","prompt":"找出所有直接读 config 文件的地方，列出文件和行号"},"result":"一共三处"}]},
 {"kind":"answer","id":"a1","text":"一共三处。"}]`
 
-// agentLog 是核心推来的子代理记录：整份，在跑，它又派了一个子代理。
 const agentLog = `{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"at":0,"remove":0,"items":[
  {"kind":"work","id":"s1","steps":[{"kind":"tool","id":"g1","name":"Grep","status":"success","input":{"pattern":"config\\.Load"},"result":"config.go:12\nmain.go:30"},
   {"kind":"tool","id":"toolu_n1","name":"Agent","subagent":true,"status":"running","input":{"description":"细看 server.go","prompt":"读 server.go"}}]},
@@ -35,7 +33,6 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_a1","watch":true}` {
 		t.Fatalf("看：%v", got)
 	}
-	// 还什么都没推来：只有占位的说法
 	f.see(t, "子代理", "正在读取", "正在读取…")
 	f.notSee(t, "查找读配置的地方", "交给它的指令")
 	// 记录还没读到：核心先用发起它的 Agent 调用的参数填上说明、类型、指令
@@ -49,7 +46,6 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	f.see(t, "运行中", "子代理类型 Explore · 模型 Haiku 4.5 · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
 	f.notSee(t, "正在读取…")
 
-	// 它又派的子代理：接着点进去，返回时不再看它；外面那个还看着
 	f.click(t, "子代理：细看 server.go")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_n1","watch":true}` {
 		t.Fatalf("看里面那个：%v", got)
@@ -83,7 +79,6 @@ func TestSubagentPageFromATask(t *testing.T) {
 	f.newChat(t)
 	f.push(`"busy":true,` + twoTasks)
 	f.click(t, "查看后台任务")
-	// 列表里点子代理直接是子代理页；核心的第一份还没推到时，说明、类型、指令先用任务清单里的，用时和所属对话也取自清单
 	f.click(t, "查找读配置的地方")
 	f.see(t, "查找读配置的地方", "子代理类型 Explore", "用时", "6 秒", "所属对话", "交给它的指令", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "停止这个任务")
@@ -99,7 +94,6 @@ func TestSubagentPageFromATask(t *testing.T) {
 	f.see(t, "子代理 · Explore · 已完成 · 用时 6 秒")
 }
 
-// 在跑的子代理：子代理页上有已运行和停止，停止要先确认。
 func TestSubagentPageStopsATask(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -117,7 +111,6 @@ func TestSubagentPageStopsATask(t *testing.T) {
 	}
 }
 
-// 子代理页照推来的增量一段段改列表（不整份换，换掉的那几步以外的对比留着），两帧之间来了几段就套几段。
 func TestSubagentPageSplicesPushes(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -151,7 +144,6 @@ func TestSubagentPromptExpands(t *testing.T) {
 	f.see(t, "展开指令")
 }
 
-// 子代理的状态由核心定（conv.subagent 的 state），这边只换成文案；还没推来时是正在读取，认不出的值当未做完。没有步骤时的说明也照它说。
 func TestSubagentStateText(t *testing.T) {
 	for _, c := range []struct {
 		state, want, empty string
@@ -184,7 +176,6 @@ func TestSubagentStateText(t *testing.T) {
 	}
 }
 
-// 协同工作板成员的状态照看板的说法，不说「未完成」「运行中」；失败时沿用出错色。
 func TestSubagentStateSwarmMember(t *testing.T) {
 	for _, c := range []struct {
 		state, swarm, want string
@@ -202,7 +193,6 @@ func TestSubagentStateSwarmMember(t *testing.T) {
 	}
 }
 
-// 子代理执行失败时展示「出错」卡片：优先展示核心推来的 Error，核心未推 Error 时由中枢从失败后台任务回填。
 func TestSubagentErrorText(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -217,7 +207,6 @@ func TestSubagentErrorText(t *testing.T) {
 	f.see(t, "出错", "权限被拒绝")
 }
 
-// 任务的状态：正在停止的照运行中的颜色，不知道结局的说已结束。
 func TestTaskStateText(t *testing.T) {
 	for _, c := range []struct {
 		state    tasks.State
@@ -238,7 +227,6 @@ func TestTaskStateText(t *testing.T) {
 	}
 }
 
-// longAgentLog 是一份步骤很多的子代理记录（在跑）：n 轮，每轮一组两个工具调用和一段回答。
 func longAgentLog(n int) string {
 	var list []string
 	for i := range n {
@@ -253,7 +241,6 @@ func longAgentLog(n int) string {
  "prompt":"找出所有直接读 config 文件的地方，列出文件和行号","tool_uses":` + strconv.Itoa(2*n) + `,"running":true,"loaded":true,"missing":false,"file":"x","skipped":0,"state":"running"}`
 }
 
-// openSubagentWith 在聊天里点进子代理页，推来记录 log，等列表跟到底部的动画走完。
 func (f *chatFixture) openSubagentWith(t *testing.T, log string) {
 	t.Helper()
 	f.newChat(t)
@@ -265,7 +252,6 @@ func (f *chatFixture) openSubagentWith(t *testing.T, log string) {
 	f.tt.Frame()
 }
 
-// 步骤卡片跟着内容长：步骤少时「正在工作」紧跟在最后一条下面，不拉到窗口底；步骤多时整页一起滚，概要跟着滚上去。
 func TestSubagentStepsCardFitsItsContent(t *testing.T) {
 	f := newChatFixture(t)
 	f.openSubagentWith(t, agentLog)
@@ -291,7 +277,6 @@ func TestSubagentStepsCardFitsItsContent(t *testing.T) {
 	f.notSee(t, "正在工作")
 }
 
-// scrollToTop 在页面中间往上翻到顶。
 func scrollToTop(f *chatFixture) {
 	for range 40 {
 		f.tt.Scroll(800, 400, 0, -400)

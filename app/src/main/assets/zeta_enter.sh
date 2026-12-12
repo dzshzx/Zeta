@@ -10,7 +10,6 @@ for b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/bus
 done
 [ "$(id -u)" = 0 ] || { echo "需要 root：su -c sh $0" >&2; exit 1; }
 [ -n "$BB" ] || { echo "找不到 root 管理器自带的 BusyBox" >&2; exit 1; }
-# Zeta 的环境在磁盘镜像里、还没挂上（刚开机、做完维护）时先挂上，见 /data/local/zeta/image.sh
 [ -f /data/local/zeta/debian/rootfs.img ] && ! "$BB" grep -q ' /data/local/zeta/debian/rootfs ' /proc/1/mounts &&
   "$BB" sh /data/local/zeta/image.sh "$BB" mount >&2
 [ -x "$R/bin/bash" ] || { echo "环境不存在：$R" >&2; exit 1; }
@@ -27,7 +26,6 @@ fi
 "$BB" mount -o rbind /dev "$R/dev"
 "$BB" mount -o rbind /sys "$R/sys" 2>/dev/null
 [ -d /storage/emulated/0 ] && "$BB" mount -o bind /storage/emulated/0 "$R/storage/emulated/0" 2>/dev/null
-# /workspace 是用户的工作区，和 Zeta 进环境时绑的一样（LinuxEnv.WORKSPACE）
 "$BB" mkdir -p "$R/data/local/tmp" /data/local/zeta/workspace "$R/workspace"
 "$BB" mount -o bind /data/local/tmp "$R/data/local/tmp"
 "$BB" mount -o bind /data/local/zeta/workspace "$R/workspace"

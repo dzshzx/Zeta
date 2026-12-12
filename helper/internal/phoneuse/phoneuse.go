@@ -146,7 +146,6 @@ func expandCandidates(argv0, exe string) []string {
 	return out
 }
 
-// inferZetaNameFromPath 从形如 <home>/.cache/<ZETA_NAME>/bin/<binary> 的路径推导 <ZETA_NAME>。
 func inferZetaNameFromPath(p string) (string, bool) {
 	binDir := filepath.Dir(filepath.Clean(p))
 	if filepath.Base(binDir) != "bin" {
@@ -457,7 +456,6 @@ func (s *server) runToolCall(ac *activeCall, id json.RawMessage, rawMsg []byte) 
 		s.writeToolError(id, "构造手机工具请求失败："+err.Error())
 		return
 	}
-	// phone.call 一旦开始写入即进入在途状态；此后若遭遇 core.handover 或断连，严禁自动重发（非幂等）。
 	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
 		if ac.isCanceled() {
 			return

@@ -15,22 +15,15 @@ import (
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
-// TestAdversarial_NoDeadlockSentinelAndOnDemandProbe 验证：
-//  1. 干净库打开后不再写入永久死锁哨兵，后续出现的 claude-switch/current、session-accounts.jsonl、
-//     account-switches.jsonl（含 target=true 的 before=bare）与裸名 DB 行都能被轻量按需探测并迁移；
-//  2. import 窗口期收到无 account_id 裸名行时归一至 <tool>-a（归档历史切点前归 <tool>-legacy），不分裂裸名；
-//  3. openContext 在迁移之后构造 CycleIndex，避免缓存残留旧 bareSrc。
 func TestAdversarial_NoDeadlockSentinelAndOnDemandProbe(t *testing.T) {
 	t.Run("on_demand_probe_after_clean_open", func(t *testing.T) {
 		_, args := setupMigrateHome(t)
-		// 首次在完全干净的空库上 openContext
 		db, _, err := openContext(args, false)
 		if err != nil {
 			t.Fatalf("clean openContext: %v", err)
 		}
 		db.Close()
 
-		// 事后出现仅 claude-switch/current=claude 与日志中的裸名（含切往中转 target=true 的 before=claude）
 		writeFile(t, filepath.Join(args.SwitchStateDir, "current"), "claude\n")
 		writeJSONL(t, acctlog.SessionLogPath(args.DataDir),
 			obj{"ts": 1795000001, "tool": "claude", "session_id": "s-bare", "account": "claude"},
@@ -63,7 +56,6 @@ func TestAdversarial_NoDeadlockSentinelAndOnDemandProbe(t *testing.T) {
 	})
 
 	t.Run("import_window_bare_without_account_id", func(t *testing.T) {
-		// 构造一个未升级旧对端的导出流：事件带裸名 codex / claude 且无 account_id
 		_, srcArgs := setupMigrateHome(t)
 		srcDB, err := openDB(srcArgs.DataDir)
 		if err != nil {
@@ -94,10 +86,8 @@ func TestAdversarial_NoDeadlockSentinelAndOnDemandProbe(t *testing.T) {
 		}
 		srcDB.Close()
 
-		// 目标端已迁移并归档了 claude-legacy（2026-11-25 约 1795536000）
 		_, dstArgs := setupMigrateHome(t)
 		writeFile(t, dstArgs.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"claude-legacy":"2026-11-25"}}`)
-		// 先打开一次模拟已就绪环境
 		dstDB0, _, err := openContext(dstArgs, false)
 		if err != nil {
 			t.Fatal(err)
@@ -161,9 +151,6 @@ func TestAdversarial_NoDeadlockSentinelAndOnDemandProbe(t *testing.T) {
 	})
 }
 
-// TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup 验证：
-// 1. 合并无尾换行的新旧读数日志后不粘连 JSON 行，且 @rate-limits 偏移量归零重扫不漏读数；
-// 2. readings 去重严格对齐 5 列唯一键（含 resets_at），不同 resets_at 的读数不被误删。
 func TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup(t *testing.T) {
 	home, args := setupMigrateHome(t)
 	codexID := slotstore.AccountKey("codex-merge-1", "")
@@ -174,7 +161,6 @@ func TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup(t *testing.T) {
 	resets2 := resets1 + 7*86400
 	tsCommon := float64(resets1 - 3600)
 
-	// 故意都不带末尾换行，测试合并换行边界；同时 codex-a.jsonl 尚未入库（files 里无 target 行，但 bare 有较大 offset）
 	bareLine, _ := json.Marshal(obj{
 		"ts": tsCommon, "tool": "codex", "account": "codex", "account_id": codexID,
 		"limit_id": "codex", "window_minutes": 10080, "used_percentage": 25, "resets_at": resets1, "step": 1,
@@ -196,11 +182,9 @@ func TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 先把 bareLog 同步入库，使 files 表中 (codex:codex, '@rate-limits') 有非零 offset
 	if err := toolSource(acctlog.ToolCodex, "codex").CollectReadings(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// 另外在 DB 里制造同 (limit_id, ts, used_percent) 但不同 resets_at 的两行，验证 5 列唯一键不误删
 	if _, err := ctx.AddReadingFull("codex:codex", acctlog.ToolCodex, "codex", codexID, "codex", weekMinutes, tsCommon+120, 50, 1, resets1, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -216,13 +200,11 @@ func TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup(t *testing.T) {
 		t.Fatalf("同账号合并意外告警: %v", rep.Warnings)
 	}
 
-	// 验证合并后的 targetLog 可完整解析 2 行（无粘连坏行）
 	lines, bad, err := reading.ReadLog(targetLog)
 	if err != nil || bad != 0 || len(lines) != 2 {
 		t.Fatalf("合并后读数日志应有 2 条有效行且 0 坏行，实际 len=%d bad=%d err=%v", len(lines), bad, err)
 	}
 
-	// 验证 CollectReadings 重扫后把 targetLine（used=45）也补入库
 	if err := toolSource(acctlog.ToolCodex, "codex-a").CollectReadings(ctx); err != nil {
 		t.Fatalf("CollectReadings: %v", err)
 	}
@@ -230,7 +212,6 @@ func TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup(t *testing.T) {
 	if err != nil || toInt(n45) != 1 {
 		t.Fatalf("归零 @rate-limits 重扫后应入库原 targetLog 的 used=45 读数，实际=%v err=%v", n45, err)
 	}
-	// 验证 5 列唯一键：同 (limit_id, ts, used_percent=50) 但不同 resets_at 的两行均被保留
 	n50, err := db.Scalar("SELECT COUNT(*) FROM readings WHERE source='codex:codex-a' AND used_percent=50")
 	if err != nil || toInt(n50) != 2 {
 		t.Fatalf("不同 resets_at 的两行读数不应被误删，期望 2，实际=%v err=%v", n50, err)
@@ -238,9 +219,6 @@ func TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup(t *testing.T) {
 	db.Close()
 }
 
-// TestAdversarial_ExternalDataDirIsolationAndMigration 验证：
-// 1. 外置 AGENT_USAGE_DATA_DIR 在 $HOME 之外时，Codex / Agy 裸槽位仍正常迁移；
-// 2. 独立 --data-dir（非 AGENT_USAGE_DATA_DIR）测试未覆写 --claude-switch-dir 时，不触碰真实 $HOME 下的 claude-switch。
 func TestAdversarial_ExternalDataDirIsolationAndMigration(t *testing.T) {
 	t.Run("external_env_data_dir_migrates_codex_and_agy", func(t *testing.T) {
 		home := t.TempDir()
@@ -282,7 +260,7 @@ func TestAdversarial_ExternalDataDirIsolationAndMigration(t *testing.T) {
 		t.Setenv("AGENT_USAGE_DATA_DIR", "")
 		t.Setenv("CLAUDE_SWITCH_STATE_DIR", "")
 		args := defaultArgs()
-		args.DataDir = isoData // 模拟独立 --data-dir 参数，未覆写 --claude-switch-dir
+		args.DataDir = isoData
 
 		writeFile(t, filepath.Join(home, ".local/state/claude-switch/current"), "claude\n")
 		writeFile(t, filepath.Join(home, ".local/state/claude-switch/accounts.json"), `{"claude":"uuid-real"}`)
@@ -306,9 +284,6 @@ func TestAdversarial_ExternalDataDirIsolationAndMigration(t *testing.T) {
 	})
 }
 
-// TestAdversarial_ConflictDetectionReadingAndClaudeJSON 验证：
-// 1. 空库下仅读数文件内 account_id 冲突时，拒绝合并并报警告；
-// 2. accounts.json 为空，但存档 claude.json 与当前 ~/.claude.json 的 accountUuid 不同时，拒绝迁移并报警告。
 func TestAdversarial_ConflictDetectionReadingAndClaudeJSON(t *testing.T) {
 	t.Run("reading_file_account_id_conflict_with_empty_db", func(t *testing.T) {
 		_, args := setupMigrateHome(t)
@@ -339,7 +314,6 @@ func TestAdversarial_ConflictDetectionReadingAndClaudeJSON(t *testing.T) {
 
 	t.Run("claude_slot_and_live_claude_json_uuid_conflict", func(t *testing.T) {
 		home, args := setupMigrateHome(t)
-		// accounts.json 不存在；claude.json 存档属于 uuid-old，~/.claude.json（current=claude-a）属于 uuid-new
 		writeFile(t, filepath.Join(args.SwitchStateDir, "claude.json"),
 			`{"credentials":{},"config":{"oauthAccount":{"accountUuid":"uuid-old"}}}`)
 		writeFile(t, filepath.Join(args.SwitchStateDir, "current"), "claude-a\n")
@@ -365,7 +339,6 @@ func TestAdversarial_ConflictDetectionReadingAndClaudeJSON(t *testing.T) {
 	})
 }
 
-// TestAdversarial_ArchivedBareWithAccountIDMigratesToLegacy 验证已归档且无本地槽位的裸名即使带 account_id 也迁入 -legacy 而非 -a。
 func TestAdversarial_ArchivedBareWithAccountIDMigratesToLegacy(t *testing.T) {
 	_, args := setupMigrateHome(t)
 	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"claude":"2026-11-25"}}`)
@@ -407,7 +380,6 @@ func TestAdversarial_ArchivedBareWithAccountIDMigratesToLegacy(t *testing.T) {
 	db.Close()
 }
 
-// TestAdversarial_InvalidArchivedDateFailsBeforeDBWrite 验证非法归档日期在落盘迁移/入库前即报错退出。
 func TestAdversarial_InvalidArchivedDateFailsBeforeDBWrite(t *testing.T) {
 	_, args := setupMigrateHome(t)
 	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"claude":"not-a-date"}}`)
@@ -416,7 +388,6 @@ func TestAdversarial_InvalidArchivedDateFailsBeforeDBWrite(t *testing.T) {
 	if _, err := execute(args); err == nil {
 		t.Fatalf("非法归档日期应报错")
 	}
-	// 数据库文件不应被创建，current 也不应被迁移改写
 	if _, err := os.Stat(filepath.Join(args.DataDir, "usage.db")); !os.IsNotExist(err) {
 		t.Fatalf("非法归档日期报错前不应创建/写入 usage.db")
 	}
@@ -429,9 +400,6 @@ func TestAdversarial_InvalidArchivedDateFailsBeforeDBWrite(t *testing.T) {
 	}
 }
 
-// TestAdversarial_EmptyDBPricesAndPrimarySyncCount 验证：
-// 1. 空库执行 usage prices 返回非空价格表（不为空 sources: {}）；
-// 2. 三家主源 Sync() 返回的新增事件计数与实际入库事件数一致（不为 0）。
 func TestAdversarial_EmptyDBPricesAndPrimarySyncCount(t *testing.T) {
 	t.Run("empty_db_usage_prices_non_empty", func(t *testing.T) {
 		_, args := setupMigrateHome(t)
@@ -462,7 +430,6 @@ func TestAdversarial_EmptyDBPricesAndPrimarySyncCount(t *testing.T) {
 		_, args := setupMigrateHome(t)
 		args.NoSync = false
 		ts := now() - 600
-		// 1) Claude 会话日志
 		writeJSONL(t, filepath.Join(args.ClaudeHome, "projects/p/s1.jsonl"),
 			obj{
 				"type": "assistant", "timestamp": isoOf(ts), "sessionId": "s1",
@@ -472,7 +439,6 @@ func TestAdversarial_EmptyDBPricesAndPrimarySyncCount(t *testing.T) {
 				},
 			},
 		)
-		// 2) Codex 会话日志
 		writeJSONL(t, filepath.Join(args.CodexHome, "sessions/2026/12/10/rollout-2026-12-10T10-00-00-11111111-1111-1111-1111-111111111111.jsonl"),
 			obj{"timestamp": isoOf(ts), "type": "session_meta", "payload": obj{"id": "11111111-1111-1111-1111-111111111111", "cwd": "/tmp"}},
 			obj{"timestamp": isoOf(ts + 1), "type": "turn_context", "payload": obj{"model": "gpt-5.4"}},
@@ -481,7 +447,6 @@ func TestAdversarial_EmptyDBPricesAndPrimarySyncCount(t *testing.T) {
 				"info": obj{"last_token_usage": obj{"input_tokens": 200, "cached_input_tokens": 0, "output_tokens": 40, "reasoning_output_tokens": 0}},
 			}},
 		)
-		// 3) Agy 会话步骤日志
 		writeFile(t, filepath.Join(args.AgyHome, "brain/dddd4444-4444-4444-8444-444444444444/.system_generated/logs/transcript.jsonl"),
 			`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T10:00:00Z","model":"claude-sonnet-5-5","input_tokens":100000,"cache_read_tokens":0,"output_tokens":10000}`+"\n")
 

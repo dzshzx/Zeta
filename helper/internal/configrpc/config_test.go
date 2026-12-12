@@ -124,7 +124,6 @@ func TestServeConfigMethods(t *testing.T) {
 		t.Errorf("write %s", out)
 	}
 
-	// Skill 的 ZIP 以 base64 放在 zip 里
 	var zb bytes.Buffer
 	zw := zip.NewWriter(&zb)
 	f, _ := zw.Create("pdf/SKILL.md")
@@ -168,7 +167,6 @@ func TestServeConfigMethods(t *testing.T) {
 			t.Errorf("%s accepted", bad)
 		}
 	}
-	// settings.json 里别的键一直留着
 	if !strings.Contains(readConfigFile(t, filepath.Join(home, ".claude", "settings.json")), `"theme": "dark"`) {
 		t.Error("theme lost")
 	}
@@ -180,7 +178,6 @@ func TestConfigRPCNewMethodsAndIsolation(t *testing.T) {
 	store := newTestConfigStore(home)
 	writeConfigFile(t, filepath.Join(home, ".gemini", "config", "hooks.json"), `{"agy-hook":{"SessionStart":[{"type":"command","command":"echo agy"}]}}`)
 
-	// claude 上下文读写 hooks 走 ~/.claude/settings.json，不碰 agy hooks.json。
 	if out := mustCallConfig(t, store, `{"id":1,"method":"config.hooks.read"}`); strings.Contains(out, "agy-hook") {
 		t.Fatalf("claude hooks leaked agy hook: %s", out)
 	}
@@ -189,7 +186,6 @@ func TestConfigRPCNewMethodsAndIsolation(t *testing.T) {
 		t.Fatalf("save claude hook: %s", out)
 	}
 
-	// autoCompactEnabled 与 autoDreamEnabled。
 	if out := mustCallConfig(t, store, `{"id":3,"method":"config.defaults.setAutoCompact","value":false}`); !strings.Contains(out, `"autoCompactEnabled":false`) {
 		t.Fatalf("setAutoCompact: %s", out)
 	}
@@ -198,7 +194,6 @@ func TestConfigRPCNewMethodsAndIsolation(t *testing.T) {
 		t.Fatalf("memory autoDream: %s", out)
 	}
 
-	// autoMode、additionalDirectories、disableBypassPermissionsMode。
 	out = mustCallConfig(t, store, `{"id":6,"method":"config.permissions.setAutoMode","autoMode":{"allow":["git status"],"hard_deny":["rm -rf"]}}`)
 	if !strings.Contains(out, `"hard_deny":["rm -rf"]`) {
 		t.Fatalf("setAutoMode: %s", out)

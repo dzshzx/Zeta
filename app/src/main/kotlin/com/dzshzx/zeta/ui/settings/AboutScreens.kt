@@ -38,10 +38,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-/**
- * 设置首页的「关于」一组：版本（正式版点它检查更新，见 UpdateScreens.kt）、自动检查更新、源码、许可证（版权、授权说明和许可证全文在那一页）、开源许可、鸣谢、诊断，
- * 组下一行非官方声明（按界面语言出字）。
- */
 @Composable
 internal fun AboutGroup(onOpenSubPage: (SettingsSubPage) -> Unit) {
     val updates = AppUpdates.get(LocalContext.current)
@@ -91,10 +87,6 @@ internal fun AboutGroup(onOpenSubPage: (SettingsSubPage) -> Unit) {
     }
 }
 
-/**
- * 「许可证」：Zeta 的版权和授权说明，下面是 Apache-2.0 全文（仓根 LICENSE）。组下的授权说明按界面语言出字，写按哪个许可证授权、不提供担保、全文在下面；版权行另在
- * [ZetaInfo.COPYRIGHT]。
- */
 @Composable
 internal fun LicenseScreen(onBack: () -> Unit) {
     val text = rememberAssetText(Licenses.asset(ZetaInfo.LICENSE))
@@ -109,7 +101,6 @@ internal fun LicenseScreen(onBack: () -> Unit) {
     }
 }
 
-/** 「开源许可」：手写的条目在上，Maven 依赖（构建时生成的清单）在下；点一项看它的版权和许可证全文。 */
 @Composable
 internal fun OpenSourceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -164,7 +155,6 @@ private fun ComponentRow(component: Component, onClick: () -> Unit) {
     )
 }
 
-/** 一个组件：版本、许可证、上游，版权行、包含的部分，再是用到的每种许可证的全文。 */
 @Composable
 internal fun ComponentScreen(component: Component, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -213,7 +203,6 @@ internal fun ComponentScreen(component: Component, onBack: () -> Unit) {
             }
         }
         if (component.files.isNotEmpty()) {
-            // Kotlin 源码的路径去掉公共的前缀，手机上一行放得下
             textBlock(
                 "files",
                 component.files.joinToString("\n") { it.removePrefix(ThirdParty.APP_SOURCES) },
@@ -231,7 +220,6 @@ internal fun ComponentScreen(component: Component, onBack: () -> Unit) {
     }
 }
 
-/** 「鸣谢」：Zeta 参照和依靠的几个项目，点一行打开它的主页。 */
 @Composable
 internal fun CreditsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -252,7 +240,6 @@ internal fun CreditsScreen(onBack: () -> Unit) {
     }
 }
 
-/** 鸣谢的一项：介绍（[summary]）是我们自己写的，显示时按界面语言取字。 */
 private data class Credit(val name: String, val summary: () -> String, val url: String)
 
 private val CREDITS =
@@ -281,7 +268,6 @@ private val CREDITS =
         ),
     )
 
-/** 一种许可证的全文：分类标题，下面一张卡片里分段排；还没读出来时转圈，读不出时说一声。 */
 private fun LazyListScope.licenseText(id: String, text: String?) {
     item(key = "title:$id") { SmallTitle(text = Licenses.titles[id] ?: id) }
     val paragraphs = text?.let { Licenses.paragraphs(it) }
@@ -296,7 +282,6 @@ private fun LazyListScope.licenseText(id: String, text: String?) {
     }
 }
 
-/** assets 里的一份文本，在后台读；读不出时是空字符串。 */
 @Composable
 private fun rememberAssetText(path: String): String? {
     val context = LocalContext.current
@@ -311,7 +296,6 @@ private fun rememberAssetText(path: String): String? {
     return text
 }
 
-/** 用系统浏览器打开链接。 */
 internal fun openLink(context: Context, url: String) {
     runCatching {
         context.startActivity(

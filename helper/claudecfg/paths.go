@@ -79,7 +79,6 @@ func labelFor(key string, cwds []string) string {
 
 var keyName = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 
-// isMemoryFileName：不带路径、不是隐藏文件、以 .md 结尾。
 func isMemoryFileName(name string) bool {
 	return strings.HasSuffix(name, ".md") && len(name) > 3 && !strings.Contains(name, "/") &&
 		!strings.HasPrefix(name, ".") && !hasControl(name)

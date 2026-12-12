@@ -34,12 +34,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetwork
 
-/**
- * [HubHost] 宿主生命周期、切网联动与配置同步单元测试：
- * 1. 多 Activity 交错前后台切换时按实例引用计数维持 `foreground` 与 `away`；
- * 2. 默认网络切换或断网恢复时通过 `NetworkCallback` 通知运行中的 `zeta-hub` 执行 `drop_all`；
- * 3. `syncConversationRuntimeConfig`、`onEnvironmentReady` 与 `hostsRemoved` 的配置同步与级联清理。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -101,7 +95,6 @@ class HubHostLifecycleTest {
         assertTrue(runtime.conversations.foreground)
         transport.clearCalls()
 
-        // 第一个 Activity 停止时第二个仍在前台，不得切到后台或上报 away=true
         first.stop()
         runtime.host.flushSync()
         shadowOf(app.mainLooper).idle()
@@ -111,14 +104,12 @@ class HubHostLifecycleTest {
             transport.calls("away").none { it.params.bool("away") == true },
         )
 
-        // 最后一个 Activity 停止才进入后台并上报 away=true
         second.stop()
         runtime.host.flushSync()
         shadowOf(app.mainLooper).idle()
         assertFalse("最后一个 Activity 停止后应进入后台", runtime.conversations.foreground)
         assertEquals(true, transport.lastCall("away")?.params?.bool("away"))
 
-        // 任一 Activity 恢复前台即退出 away
         first.start()
         runtime.host.flushSync()
         shadowOf(app.mainLooper).idle()
@@ -169,7 +160,6 @@ class HubHostLifecycleTest {
         val wifi = ShadowNetwork.newInstance(101)
         val cellular = ShadowNetwork.newInstance(102)
 
-        // 中枢未启动时切网只记状态不拉起子进程
         callback.onAvailable(wifi)
         callback.onAvailable(cellular)
         assertFalse("中枢未运行时切网不应触发子进程", rpcLog.exists())
@@ -177,12 +167,10 @@ class HubHostLifecycleTest {
         assertTrue(host.zetaHub.start() > 0L)
         assertTrue(host.zetaHub.isRunning)
 
-        // 切换到新网络触发 drop_all
         callback.onAvailable(wifi)
         joinThreadsNamed("zeta-hub-drop")
         assertEquals("切网应触发一次 drop_all", 1, dropAllCount(rpcLog))
 
-        // 同网断网后恢复同样触发 drop_all；未断网重复回调不重连
         callback.onLost(wifi)
         callback.onAvailable(wifi)
         joinThreadsNamed("zeta-hub-drop")
@@ -249,7 +237,6 @@ class HubHostLifecycleTest {
                 )
                 .also(runtimes::add)
 
-        // Debian 尚未就绪时打开会话，会记入待打开列表
         runtime.conversations.openConversation("s-pending")
 
         runtime.settings.env =

@@ -50,7 +50,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 
-/** 渲染层的几处边界：从右往左的逐字显现、折行状态的保存、块级公式复制原文、链接、占位尺寸、查找、公式引擎出错。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownRenderFixesTest : ComposeUiTest() {
     @After
@@ -58,7 +57,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         MathTypesetter.engine = RaTeXMathEngine
     }
 
-    /** 从右往左的段落显现了一半：已显现的字在右边，左边还是空的。 */
     @Test
     fun rtlRevealStartsFromTheRight() {
         val coordinator = RevealCoordinator()
@@ -92,7 +90,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
             (0 until bitmap.height).any { y -> AndroidColor.red(bitmap.getPixel(x, y)) < INK_RED }
         }
 
-    /** 懒加载列表里，代码块滚出视野再滚回来（条目离开组合又重建），折行开关仍跟着改过的全局设置，不回到初始值。 */
     @Test
     fun wrapToggleSurvivesScrollingAway() {
         val listState = LazyListState()
@@ -120,7 +117,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.markdownUnwrapLines()).assertExists()
     }
 
-    /** 块级公式复制出原文，换行照样保留；块的高度和单行写法一样，只占公式那一行。 */
     @Test
     fun blockMathKeepsNewlinesInItsText() {
         MathTypesetter.engine = MathEngine { _, _ -> MathLayout(2f, 0.8f, 0.3f) }
@@ -134,7 +130,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
                 }
             }
         }
-        // 解析完成前带标签的是整段原文的占位文字，解析完换成块序列
         awaitNodes(hasTestTag("multi") and !hasText(multi))
         awaitNodes(hasTestTag("single") and !hasText(single))
         awaitNodes(hasText(multi))
@@ -143,7 +138,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertEquals(singleHeight, multiHeight)
     }
 
-    /** 跨行的原文拆成第一行一个公式占位、其余各行零尺寸占位，排版时公式占位不被换行拆开。 */
     @Test
     fun blockMathPlaceholderIsNotSplitByNewlines() {
         val source = "\$\$\na\n\n+ b\n\$\$"
@@ -173,12 +167,10 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertEquals(100f, result.getLineBottom(0), 0.5f)
     }
 
-    /** 字号缩放 2 倍（Android 14 起是非线性的）时，占位的像素尺寸仍和给定的一致。 */
     @Test
     fun placeholderPixelsMatchUnderNonlinearFontScale() {
         RuntimeEnvironment.setFontScale(2f)
         val density = Density(app)
-        // 非线性缩放生效：16sp 换出的像素小于线性的 16 × density × 2
         assertTrue(with(density) { 16.sp.toPx() } < 16f * density.density * 2f)
         val measurer = TextMeasurer(createFontFamilyResolver(app), density, LayoutDirection.Ltr)
         val text = AnnotatedString("x")
@@ -194,7 +186,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertEquals(120f, rect.height, 0.5f)
     }
 
-    /** 不是 `file://` 的链接都交给外层处理器（悬浮窗里外层是悬浮窗自己的，见 OverlayUriHandlerTest），自己不发 Intent。 */
     @Test
     fun nonFileLinksGoToTheOuterHandler() {
         val opened = ArrayList<String>()
@@ -209,7 +200,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertNull(shadowOf(app).nextStartedActivity)
     }
 
-    /** `conversation://` 链接只交给会话点击回调，无论合法与否都不交给外层系统浏览器处理器。 */
     @Test
     fun conversationLinksStayInApp() {
         val outerOpened = ArrayList<String>()
@@ -227,7 +217,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertEquals(emptyList<String>(), outerOpened)
     }
 
-    /** 行内公式的 LaTeX 原文不参与查找：计数和高亮经同一个函数，偏移不变。 */
     @Test
     fun findSkipsInlineMathSource() {
         MathTypesetter.engine = MathEngine { _, _ -> MathLayout(1f, 0.7f, 0.2f) }
@@ -246,7 +235,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertEquals(block.text.text.lastIndexOf("alpha"), matches.single().start)
     }
 
-    /** 原生层抛出解析错误以外的运行时异常：只算这一个公式失败，之后的公式照常排。 */
     @Test
     fun nativeRuntimeExceptionFailsOnlyThatFormula() {
         var fail = true
@@ -262,7 +250,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
     private companion object {
         const val TEXT = "text"
 
-        /** 白底黑字：红色通道低于它的像素算字。 */
         const val INK_RED = 128
     }
 }

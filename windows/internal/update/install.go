@@ -21,14 +21,12 @@ type Installer struct {
 // scriptName 是安装脚本的文件名，和 MSI 放在一起（下次启动清理下载目录时一并删掉）。
 const scriptName = "install.ps1"
 
-// launch 是一条要执行的命令。
 type launch struct {
 	exe  string
 	args []string
 	dir  string
 }
 
-// plan 是装 msi 要写的脚本文件（路径、内容）和起它的命令行。self 是本进程（重开用），systemRoot 是 %SystemRoot%。
 func (in Installer) plan(msi string, pid int, self launch, systemRoot string) (script string, content []byte, argv []string) {
 	script = sibling(msi, scriptName)
 	return script, withBOM(installScript(pid, msi, in.Log, self)), powershell(systemRoot, script)
@@ -42,7 +40,6 @@ func sibling(path, name string) string {
 	return name
 }
 
-// installScript 是安装脚本：等进程 pid 退出，装 msi（记录写到 log），再执行 reopen。本进程过两分钟还没退出就不装了。
 func installScript(pid int, msi, log string, reopen launch) string {
 	p := strconv.Itoa(pid)
 	open := "Start-Process -FilePath " + psQuote(reopen.exe)
@@ -67,7 +64,6 @@ func powershell(systemRoot, script string) []string {
 	return []string{exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script}
 }
 
-// withBOM 是脚本文件的内容：UTF-8 带 BOM。
 func withBOM(script string) []byte { return append([]byte{0xEF, 0xBB, 0xBF}, script...) }
 
 // psQuote 是 PowerShell 的单引号字符串：里面的单引号写两遍，别的字符都不转义。
@@ -107,7 +103,6 @@ func quoteArg(a string) string {
 	return b.String()
 }
 
-// self 是本进程的重开命令：同一个 exe、同样的参数、同一个工作目录。
 func self() (launch, error) {
 	exe, err := os.Executable()
 	if err != nil {

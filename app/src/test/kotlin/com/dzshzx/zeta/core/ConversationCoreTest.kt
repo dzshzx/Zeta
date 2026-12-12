@@ -7,7 +7,6 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 主机负载借统一中枢桥接问 `system.cpu`，只发这一个请求，不打开对话。 */
 class ConversationCoreTest {
     @Test
     fun hostCpuAsksOnlySystemCpu() {

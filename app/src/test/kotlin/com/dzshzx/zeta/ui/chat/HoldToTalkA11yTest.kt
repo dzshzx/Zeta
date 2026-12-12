@@ -23,7 +23,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 按住说话手势给读屏用户的自定义操作与点击替代。 */
 class HoldToTalkA11yTest : ComposeUiTest() {
     private class FakeTalkInput : TalkInput {
         override val state = MutableStateFlow(SpeechState())
@@ -95,7 +94,6 @@ class HoldToTalkA11yTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals(1, fake.finishes)
 
-        // 再次进入录音态测试取消操作
         fake.start({}, {})
         compose.waitForIdle()
         val cancelAgain =

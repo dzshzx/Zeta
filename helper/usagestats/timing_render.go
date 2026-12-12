@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// timeResult 是 time 子命令的完整输出：不开数据库、不同步、不对齐价格。
 func timeResult(args *Args) *Result {
 	segs, warnings := timeReport(args.ClaudeHome, args.Bounds)
 	if warnings == nil {
@@ -36,7 +35,6 @@ func advisorText(a TimeAdvisor) string {
 	return fmt.Sprintf("advisor %d 次 %.1f 小时（占模型 %s）", a.Calls, a.Hours, percentText(a.ShareOfModel))
 }
 
-// renderTime：time 的逐段汇总；没有段时不输出。
 func renderTime(segs []*TimeSegment) []string {
 	var lines []string
 	for i, s := range segs {
@@ -63,7 +61,6 @@ func renderTime(segs []*TimeSegment) []string {
 	return lines
 }
 
-// renderTimeModel：主会话模型调用的次数、耗时分位、advisor，以及按模型与档位的分组。
 func renderTimeModel(s *TimeSegment) []string {
 	if s.ModelCalls == 0 {
 		return []string{"  模型调用 0 次"}

@@ -9,7 +9,6 @@ import com.dzshzx.zeta.ui.chat.titleSaid
  * 这里是不碰 Android 的部分，发通知在 Notifier，什么时候发、撤在 TurnAlerts。
  */
 
-/** 提醒上的一个按钮：替用户回答这次 can_use_tool。“拒绝”和弹层里不写理由的拒绝一样，这一轮停下。 */
 sealed interface AlertReply {
     val label: String
 
@@ -52,7 +51,6 @@ internal object AlertNotice {
     /** 系统在展开的通知上最多画这么多个按钮。 */
     const val MAX_BUTTONS = 3
 
-    /** 展开后的细节最多这么多字，命令、问题再长就点开对话看。 */
     private const val DETAIL_CHARS = 400
 
     /** 胶囊和对话那条通知共用的那一句：提问和 MCP 表单是“需要你回答”，别的是“需要你确认”。 */
@@ -67,7 +65,6 @@ internal object AlertNotice {
     /** [toolDetail] 是工具确认的详情（[detailed] 的那种才有），取不到时为空。 */
     fun waiting(prompt: UserPrompt, toolDetail: String = ""): WaitingNotice {
         val step = waitingStep(prompt).text
-        // MCP 服务器要填表或去网页：通知上只说是哪台服务器、要什么，点开对话处理
         val request =
             when (prompt) {
                 is PermissionRequest -> prompt
@@ -96,7 +93,6 @@ internal object AlertNotice {
             )
         }
         val title = request.titleSaid()
-        // 退出计划模式时细节是整份计划，提醒上只说要你看计划
         val detail = if (detailed(request) != null) toolDetail else ""
         return WaitingNotice(
             text = Strings.coreStepWithDetail(step, title),

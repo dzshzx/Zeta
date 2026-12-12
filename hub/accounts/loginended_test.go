@@ -6,8 +6,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
-// 在用的登录已经结束（核心报 loginEnded）：额度丢掉、只说「登录已失效」，不再问 Claude Code；账号列表里的在用号
-// 同样带着它，额度跟着知道。重新登录后（推来的没有 loginEnded）额度照常。
 func TestQuotaLoginEnded(t *testing.T) {
 	f := newFixture()
 	f.serve.quota = snapshotJSON(40)
@@ -29,7 +27,6 @@ func TestQuotaLoginEnded(t *testing.T) {
 		t.Fatalf("登录结束后还问了额度：%q", f.serve.calls)
 	}
 
-	// 账号列表里在用的号带着 loginEnded，Expired 为真
 	f.svc.Refresh()
 	f.loop.until(t, "读到账号", func() bool { return !f.svc.Reading() })
 	st, _ := f.svc.State()
@@ -37,7 +34,6 @@ func TestQuotaLoginEnded(t *testing.T) {
 		t.Fatalf("在用的号：%+v", st.Current)
 	}
 
-	// 重新登录：推来普通的额度
 	f.serve.loginEnded = false
 	f.quota.ApplyState(coreapi.QuotaState{Snapshot: &coreapi.QuotaSnapshot{Subscription: "max", UpdatedAt: f.quota.now()}})
 	if _, ok := f.quota.Snapshot(); !ok || f.quota.LoginEnded() || f.quota.Footnote(f.quota.now()) == "登录已失效" {

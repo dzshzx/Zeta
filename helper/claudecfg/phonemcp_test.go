@@ -221,7 +221,6 @@ func TestPhoneMcpClaudeRollbackOnReaddFailure(t *testing.T) {
 		},
 	})
 	ctx := context.Background()
-	// 第 1 次成功
 	st1, err := s.InstallPhoneMcp(ctx, []string{"claude"})
 	if err != nil {
 		t.Fatalf("first install: %v", err)
@@ -229,7 +228,6 @@ func TestPhoneMcpClaudeRollbackOnReaddFailure(t *testing.T) {
 	if !st1.Harnesses[0].Configured {
 		t.Fatalf("expected configured after first install: %+v", st1)
 	}
-	// 第 2 次 add 模拟失败，应触发回滚，原有条目仍保留（第 3 次 add 回滚写回）
 	st2, err := s.InstallPhoneMcp(ctx, []string{"claude"})
 	if err != nil {
 		t.Fatalf("second install returned top-level err: %v", err)

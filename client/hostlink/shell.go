@@ -61,7 +61,6 @@ type DirectTransport struct {
 
 func (t DirectTransport) tz() string { return orLocalTimeZone(t.TZ) }
 
-// orLocalTimeZone 是 tz，为空时取 LocalTimeZone()。
 func orLocalTimeZone(tz string) string {
 	if tz != "" {
 		return tz
@@ -207,7 +206,6 @@ func lastLine(text string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-// tail 是 text 去掉首尾空白后的最后 n 个字符。
 func tail(text string, n int) string {
 	r := []rune(strings.TrimSpace(text))
 	if len(r) > n {

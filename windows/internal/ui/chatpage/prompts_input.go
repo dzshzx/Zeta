@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// questionPromptState 是多题问答卡片的填写与步骤状态。
 type questionPromptState struct {
 	answers []questionAnswer
 	active  int
@@ -25,7 +24,6 @@ func newQuestionPromptState(count int) *questionPromptState {
 	return &questionPromptState{answers: make([]questionAnswer, count)}
 }
 
-// questionAnswer 是一个问题的作答：选中的选项、自己写的（「其他」）和备注。
 type questionAnswer struct {
 	skipped bool
 	chosen  []string
@@ -34,7 +32,6 @@ type questionAnswer struct {
 	notes   string
 }
 
-// text 是交回去的回答：多选按选项的顺序用 ", " 连起来，自己写的排在最后。
 func (qa *questionAnswer) text(q prompt.Question) string {
 	var parts []string
 	for _, o := range q.Options {
@@ -68,7 +65,6 @@ func (s *questionPromptState) showNext(qs []prompt.Question) bool {
 	return len(qs) > 1 && !s.isComplete(qs) && s.activeIndex(len(qs)) < len(qs)-1
 }
 
-// advance 跳到下一道还没答的题；后面都答过了就切到紧邻的下一题。
 func (s *questionPromptState) advance(qs []prompt.Question) {
 	cur := s.activeIndex(len(qs))
 	if cur+1 >= len(qs) {
@@ -105,7 +101,6 @@ func (qa *questionAnswer) toggleOther(q prompt.Question) {
 	}
 }
 
-// replies 是各题的回答和备注（问题 → 回答），没答的不列。
 func (s *questionPromptState) replies(qs []prompt.Question) (map[string]string, map[string]string) {
 	replies, notes := map[string]string{}, map[string]string{}
 	for i, q := range qs {
@@ -205,7 +200,6 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 	})
 }
 
-// questionStepBar 画多题问答顶部的紧凑步骤切换栏：优先显示题目的 header，没有时显示「第 N 题」。
 func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState) {
 	k := widget.Of(c)
 	ui.Row(c).FillWidth().Padding(4, widget.DialogPadding, 4, widget.DialogPadding).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -224,7 +218,6 @@ func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState
 	})
 }
 
-// questionOptions 是一个问题的选项：单选题点一项换成它，多选题各项开关；最后一项「其他」是自己写。
 func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer, wrapLines bool) {
 	mark := widget.MarkRadio
 	if q.MultiSelect {
@@ -269,7 +262,6 @@ func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer, wrapL
 	}
 }
 
-// elicitPromptState 是 MCP 表单的填写与字段报错状态。
 type elicitPromptState struct {
 	// values、errors 是 MCP 表单各项填的（键 → 输入框里的字，多选是选中的各值）和核心说不对的原因。
 	values map[string][]string
@@ -404,7 +396,6 @@ func (a *Page) elicitCard(c *ui.Context, p *chatPane, pr prompt.Prompt, es *elic
 	})
 }
 
-// elicitField 是表单的一项：开关是开关行，单选、多选是选项行，别的是输入框；核心说不对时原因写在下面。
 func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
 	k := widget.Of(c)
 	title := field.Title
@@ -462,7 +453,6 @@ func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
 	}
 }
 
-// elicit 交回对 MCP 表单、网址的回应；表单有几项不对时把原因写到各项下面，表单留着。
 func (a *Page) elicit(p *chatPane, pr prompt.Prompt, action prompt.ElicitAction, includeValues bool) {
 	p.form.sending = true
 	p.failed = nil

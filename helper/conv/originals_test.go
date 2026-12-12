@@ -13,7 +13,7 @@ func TestOrderImagesPutsShrunkCopiesAfterOthersInFileOrder(t *testing.T) {
 		{Data: "B", Original: "/w/b.png"},
 		{Data: "shot"},
 		{Data: "A", Original: "/w/a.jpg"},
-		{Data: "stray", Original: "/w/gone.jpg"}, // 不在 files 里：当单独的图
+		{Data: "stray", Original: "/w/gone.jpg"},
 	}, files)
 	want := []Image{{Data: "shot"}, {Data: "stray"}, {Data: "A", Original: "/w/a.jpg"}, {Data: "B", Original: "/w/b.png"}}
 	if !reflect.DeepEqual(got, want) {
@@ -21,7 +21,6 @@ func TestOrderImagesPutsShrunkCopiesAfterOthersInFileOrder(t *testing.T) {
 	}
 }
 
-// 发出去的那行按 orderImages 排；条目和撤回的消息里的图都带着 original，客户端照它配回原文件。
 func TestSendCarriesOriginals(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -44,7 +43,6 @@ func TestSendCarriesOriginals(t *testing.T) {
 	}
 }
 
-// 会话记录里的消息：末尾那几张图对上图片附件（引用的、别的文件不算）；图不够时不对。
 func TestPairOriginalsFromHistory(t *testing.T) {
 	files := []string{"/w/a.txt", "/w/IMG_1.JPG", `@/sdcard/x.png`, "/w/b.webp"}
 	images := []transcript.Image{{Ref: "0"}, {Ref: "1"}, {Ref: "2"}}

@@ -19,10 +19,8 @@ import (
 // 文件名照 chatview 起的；写过的记在表里，这次运行里再要时直接用，不再取、不再写，同一张图同时要几次也只取、只写一次。
 // 那些文件交出去以后别的程序还要读（聊天软件发送时、「照片」打开着），所以不在用完时删，而是每次启动后第一次写时清掉放了一天以上的。
 
-// tempImageAge：临时目录里放了这么久的图片在下次启动后清掉。
 const tempImageAge = 24 * time.Hour
 
-// imageFiles 是聊天页给聊天列表的 chatview.ImageFiles。
 type imageFiles struct {
 	// dir 是临时图片的目录；sys 是碰系统的那几样（同 Page.sys）。
 	dir string
@@ -35,7 +33,6 @@ type imageFiles struct {
 	sweep sync.Once
 }
 
-// tempImage 是一张图的一次写：写完（成不成）时关上 done，path、err 是结果。
 type tempImage struct {
 	done chan struct{}
 	path string
@@ -91,7 +88,6 @@ func (f *imageFiles) Temp(key, name string, data func() ([]byte, error)) (string
 	}
 }
 
-// forget 从表里拿掉 key 的那一次写 t（表里已经换成别的了就不动）。
 func (f *imageFiles) forget(key string, t *tempImage) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -126,7 +122,6 @@ func (f *imageFiles) Open(path string) error { return f.sys.OpenPath(path) }
 
 func (f *imageFiles) Reveal(path string) { f.sys.Reveal(path) }
 
-// sweepTempImages 删掉 dir 下修改时间早于 before 的子目录（每张图一个）。删不掉的（还被别的程序开着）留到下次。
 func sweepTempImages(dir string, before time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

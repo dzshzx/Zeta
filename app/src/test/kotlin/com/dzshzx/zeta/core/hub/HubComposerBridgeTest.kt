@@ -40,12 +40,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 端到端验证 [HubComposerOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务：
- * - 草稿同步、切换对话保留草稿、新对话共用草稿、改号（rekey）、删会话经中枢回推清草稿与侧栏预览
- * - 常用指令经 `prompts.*` RPC 增删改排
- * - 附件上传、取消移除与远端路径校验经 `zeta-hub` RPC 执行
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -176,7 +170,6 @@ class HubComposerBridgeTest {
         drafts.attachHubBridge(bridge)
         bridge.flush()
 
-        // 1. 新对话共用草稿
         val newConv1 = testConv(store)
         val newDraft1 = drafts.of(newConv1)
         newDraft1.input.setTextAndPlaceCursorAtEnd("还没发出的新对话草稿")
@@ -186,7 +179,6 @@ class HubComposerBridgeTest {
         val newConv2 = testConv(store)
         assertEquals("还没发出的新对话草稿", drafts.of(newConv2).input.text.toString())
 
-        // 2. 切到已有会话并保存带图草稿，再修改文字后重新拉起草稿簿确认图片仍可读
         val convA = testConv(store, sessionId = "s-comp-a")
         val draftA = drafts.of(convA)
         val imgA = sampleAttachment("img-e2e-1", 0xFF336699.toInt())
@@ -208,7 +200,6 @@ class HubComposerBridgeTest {
             bridge.composer.readDraftImage(imgA.id)?.toList(),
         )
 
-        // 3. 改号（rekey）：草稿、磁盘图片与侧栏预览跟着改到新会话号
         drafts.rekey(convA, "s-comp-a", "s-comp-b")
         bridge.flush()
         awaitMain(5_000L) {
@@ -216,7 +207,6 @@ class HubComposerBridgeTest {
         }
         assertTrue("rekey 后磁盘图片应保留", File(File(hubDir, "drafts"), imgA.id).isFile)
 
-        // 4. 显式 forget：草稿、磁盘图片与预览一起清空
         drafts.forget(listOf("s-comp-b"))
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s-comp-b") == null }
@@ -275,7 +265,6 @@ class HubComposerBridgeTest {
         }
         assertTrue(File(File(hubDir, "drafts"), imgGone.id).isFile)
 
-        // 通过 SessionList.delete 删除会话（不再在 Kotlin 调 drafts.forget，完全交由中枢 gone 回调清理并回推）
         val goneSummary = sessionList.sessions.first { it.id == sGone }
         sessionList.delete(listOf(goneSummary))
         bridge.flush()
@@ -284,7 +273,6 @@ class HubComposerBridgeTest {
             drafts.preview(sGone) == null && !File(File(hubDir, "drafts"), imgGone.id).exists()
         }
         assertEquals("保留会话里的草稿", drafts.preview(sKept))
-        // live 映射已清干净：重新打开该会话号返回空草稿，且旧 draft 引用再次 save 不会写回中枢
         assertTrue(
             drafts.of(testConv(store, sessionId = sGone, backend = host.id)).input.text.isEmpty(),
         )
@@ -316,7 +304,6 @@ class HubComposerBridgeTest {
                 .getOrThrow()
         assertEquals(listOf("旧指令" to "总结本周改动"), seeded.map { it.name to it.text })
 
-        // 新增、修改、排序、删除均走 prompts.* RPC
         val afterAdd = bridge.composer.addPrompt("巡检", "检查服务健康状态").getOrThrow()
         assertEquals(2, afterAdd.size)
         assertEquals("巡检", afterAdd[0].name)
@@ -355,7 +342,6 @@ class HubComposerBridgeTest {
                 .also(bridges::add)
         bridge.bindClient(client)
 
-        // 1. 路径校验走 composer.check_paths RPC
         val kinds =
             bridge.composer.checkPaths(
                 host.id,
@@ -363,7 +349,6 @@ class HubComposerBridgeTest {
             )
         assertEquals(listOf(PathKind.File, PathKind.Folder, PathKind.Missing), kinds)
 
-        // 2. 流式文件上传走 composer.upload RPC
         val payload = "来自 Android 输入栏的附件内容".toByteArray(Charsets.UTF_8)
         val copied =
             bridge.composer.uploadFile(host.id, "report.txt", 1024L * 1024L) {
@@ -374,24 +359,20 @@ class HubComposerBridgeTest {
         assertTrue("远端上传的文件应真实存在", File(remotePath).isFile)
         assertTrue("远端文件内容必须一致", File(remotePath).readBytes().contentEquals(payload))
 
-        // 3. 超限文件直接拦截返回 tooLarge
         val tooBig =
             bridge.composer.uploadFile(host.id, "big.bin", 4L) { ByteArray(10).inputStream() }
         assertTrue(tooBig.tooLarge)
         assertNull(tooBig.path)
 
-        // 4. 移除已上传附件走 composer.remove_upload RPC
         bridge.composer.removeUpload(host.id, remotePath)
         assertFalse("移除后远端文件应被删掉", File(remotePath).exists())
 
-        // 5. 字节附件上传走 composer.upload RPC
         val bytesPath =
             bridge.composer.uploadBytes(host.id, "note.md", "# 摘要".toByteArray(Charsets.UTF_8))
         assertNotNull(bytesPath)
         assertEquals("# 摘要", File(bytesPath!!).readText(Charsets.UTF_8))
     }
 
-    /** 斜杠命令词法、UTF-16 代理对光标补全、排序与设置命令判定均由真实 `zeta-hub` 完成。 */
     @Test
     fun slashSuggestCompleteAndSettingsCommandThroughZetaHub() {
         val client = startRealHubClient(hubDir)
@@ -410,7 +391,6 @@ class HubComposerBridgeTest {
                 SlashCommand("compact", "前缀匹配", "<说明>"),
                 SlashCommand("grill-me", "技能", "", kind = "skill"),
             )
-        // 前缀匹配优先于包含匹配，Claude 下追加 /config
         val suggested =
             bridge.composer.suggestSlash(
                 convId = null,
@@ -424,7 +404,6 @@ class HubComposerBridgeTest {
         assertEquals('/', suggested.trigger)
         assertEquals(listOf("compact", "config", "recompact"), suggested.commands.map { it.name })
 
-        // 越界 UTF-16 光标不提示
         val oob =
             bridge.composer.suggestSlash(
                 convId = null,
@@ -437,7 +416,6 @@ class HubComposerBridgeTest {
         assertFalse(oob.typing)
         assertTrue(oob.commands.isEmpty())
 
-        // 含 emoji 代理对的 UTF-16 光标补全
         val done =
             bridge.composer.completeSlash(
                 convId = null,
@@ -448,7 +426,6 @@ class HubComposerBridgeTest {
             )
         assertEquals(HubComposerOps.SlashCompleted("😀 /compact ", 12), done)
 
-        // Codex 下 $ 仅提示 skill 且不拦截 /permissions
         val dollar =
             bridge.composer.suggestSlash(
                 convId = null,

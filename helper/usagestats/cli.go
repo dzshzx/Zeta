@@ -72,7 +72,6 @@ Claude Code、Codex 与 Antigravity 各账号在限额周期内各模型的 toke
 `
 }
 
-// defaultRemoteCommand 返回对端同步默认执行的 zeta-helper 路径（由 client/hostlink 原子刷新的符号链接）。
 func defaultRemoteCommand() string {
 	return "~/.cache/" + cmp.Or(strings.TrimSpace(os.Getenv("ZETA_NAME")), "zeta") + "/bin/zeta-helper"
 }
@@ -155,8 +154,6 @@ func parseArgs(argv []string, stdout, stderr io.Writer) (*Args, int) {
 	return args, 0
 }
 
-// setCommand 把位置参数记为子命令：positional 是此前已读到的位置参数个数。第一个须是已知子命令，
-// sync 之后的位置参数是对端主机，其余子命令只接受一个位置参数。
 func setCommand(args *Args, arg string, positional int) error {
 	if positional > 0 {
 		if args.Command != "sync" {
@@ -172,8 +169,6 @@ func setCommand(args *Args, arg string, positional int) error {
 	return nil
 }
 
-// setValueOption 把带值选项 name 的值写进 args；--source、--days、--max-price-age 的值不合法时返回错误。
-// valued 是写入单个字符串字段的选项。
 func setValueOption(args *Args, valued map[string]*string, name, value string) error {
 	switch name {
 	case "--source":
@@ -202,7 +197,6 @@ func setValueOption(args *Args, valued map[string]*string, name, value string) e
 	return nil
 }
 
-// checkOptionCombos 检查选项之间的搭配；segments、time 子命令时由 --since、--until、--split 算出各段边界写进 args.Bounds。
 func checkOptionCombos(args *Args) error {
 	if args.Account != "" && (args.Command != "record" || !isValidSourceName(args.Account)) {
 		return fmt.Errorf("参数 --account 只用于 record，且须为账号名：%q", args.Account)

@@ -288,8 +288,8 @@ func FilterNonSwarmAgentTreeNodes(src []AgentTreeNode) (filtered []AgentTreeNode
 // AgentSpawnOrder 是一组节点按产生先后（旧在前）比较的口径，由 NewAgentSpawnOrder 按整组节点定下；
 // conv.state.agent_tree 的根节点与看板的同级节点都用它，两处顺序才一致。
 type AgentSpawnOrder struct {
-	spawnStep bool // 同一个父节点派出且都有派发步号：先比步号
-	started   bool // 有节点知道开始时刻：再比时刻
+	spawnStep bool
+	started   bool
 }
 
 // NewAgentSpawnOrder 按整组节点有哪些信息定下比较口径。
@@ -321,7 +321,6 @@ func (o AgentSpawnOrder) Compare(a, b *AgentTreeNode) int {
 	return cmp.Or(cmp.Compare(aTier, bTier), cmp.Compare(aTs, bTs))
 }
 
-// startKey：在跑却还没有开始时刻的是刚派出、尚未落盘的，算最新；其余状态不知道开始时刻的算最旧，彼此按更新时刻排。
 func (n *AgentTreeNode) startKey() (tier int, ts int64) {
 	if n.StartedAt > 0 {
 		return 1, n.StartedAt
@@ -332,7 +331,6 @@ func (n *AgentTreeNode) startKey() (tier int, ts int64) {
 	return 0, cmp.Or(n.UpdatedAt, n.TranscriptMtime)
 }
 
-// rootsInSpawnOrder 按产生先后（旧在前）列出 all 里的根节点。比较口径只按非 swarm 的根节点定，和只展示它们的看板一致。
 func (s *AgentTreeSnapshot) rootsInSpawnOrder(all, nonSwarm []AgentTreeNode) []*AgentTreeNode {
 	rootsOf := func(list []AgentTreeNode) []*AgentTreeNode {
 		var out []*AgentTreeNode
@@ -450,7 +448,6 @@ func (s *AgentTreeSnapshot) isRootNode(n AgentTreeNode) bool {
 	return n.Depth == 1 || n.ParentID == s.SessionID
 }
 
-// groupNodesByRoot 沿 ParentID 把每个节点归到它所在的顶层根节点下（含根本身，保持原顺序）；找不到根的节点不归入任何组。
 func groupNodesByRoot(nodes []AgentTreeNode, rootIDs map[string]bool) map[string][]AgentTreeNode {
 	parentByID := make(map[string]string, len(nodes))
 	for _, n := range nodes {

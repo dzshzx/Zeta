@@ -1,9 +1,5 @@
 package mobile
 
-// 聊天页对话的 MCP 服务器面板（docs/core.md「移动端中枢（hub/mobile）」的 chat.mcp_*）：只对这个对话的 Claude Code 进程生效，不改配置文件。
-// 转给 hub/chat 的同名请求（核心的 conv.mcp_*，见 docs/core.md「对话」），结果原样交给界面；要连远程服务器、等登录后重连，
-// 所以在调用方线程上等，最多 chat.MCPTimeout。出错的文字核心已按语言写好（带原文），界面照原样显示。
-
 import (
 	"context"
 
@@ -37,7 +33,6 @@ func init() {
 	})
 }
 
-// mcpRoute 登记一个对聊天页对话做的 MCP 请求，最多等 chat.MCPTimeout。
 func mcpRoute(name string, f func(ctx context.Context, conv *chat.Conversation, p mcpParams) (any, error)) {
 	convBlocking(name, chat.MCPTimeout, f)
 }

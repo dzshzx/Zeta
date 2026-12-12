@@ -34,16 +34,12 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 
-// 手机上聊天页的本地能力组件：本机 Debian 用不了时的说明、系统附件选择器与相机。
-
-/** 附件菜单里“图片”“拍照”“文件”的系统选择器与相机入口。 */
 internal class AttachmentPickers(
     val pickImages: () -> Unit,
     val takePhoto: () -> Unit,
     val pickFiles: () -> Unit,
 )
 
-/** 附件菜单里“图片”“拍照”“文件”用的系统选择器和相机，选好或拍好的文件统一交给 [onPicked]。 */
 @Composable
 internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): AttachmentPickers {
     val context = LocalContext.current.applicationContext
@@ -78,7 +74,6 @@ internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): At
                 )
             },
             takePhoto = {
-                // 相机一次只开一个：菜单收起前连点两下时，第二下不再开
                 if (shooting == null) {
                     val target = CameraPhotos.newTarget(context)
                     shooting = target
@@ -96,7 +91,6 @@ internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): At
     }
 }
 
-/** 手机本机的 Debian 用不了：在检查、没有 root、还没装。 */
 @Composable
 internal fun PhoneUnavailable(
     padding: PaddingValues,
@@ -124,7 +118,6 @@ internal fun PhoneUnavailable(
     }
 }
 
-/** 没有 root 时的说明：去 root 管理器授权后重新检查，或连远程设备。 */
 @Composable
 private fun NoRootMessage(
     environment: EnvController,
@@ -145,7 +138,6 @@ private fun NoRootMessage(
     )
 }
 
-/** 还没有 Linux 环境时的说明：装一个、在设置里指向已有的，或连远程设备。 */
 @Composable
 private fun NoEnvironmentMessage(
     environment: EnvController,
@@ -174,10 +166,6 @@ private fun NoEnvironmentMessage(
     }
 }
 
-/**
- * 手机本机用不了时的整页说明，几种情况一个样子：标题、一句说明，下面的按钮都是 [ButtonBar]、一行至多两个。 第一行是「连接远程设备」和这种情况的主操作 [primary]；
- * 已经加过远程主机时「连接远程设备」换成上面的主机胶囊，第一行只剩主操作。别的操作 [more] 排在第二行。
- */
 @Composable
 private fun UnavailableMessage(
     padding: PaddingValues,

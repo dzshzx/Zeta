@@ -54,10 +54,8 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 新建任务的默认时刻。 */
 private val DefaultTime: LocalTime = LocalTime.of(8, 0)
 
-/** 新建任务（或从别的方式切到每周时）默认选的星期：周一到周五。 */
 private val Workdays: Set<DayOfWeek> =
     setOf(
         DayOfWeek.MONDAY,
@@ -67,13 +65,10 @@ private val Workdays: Set<DayOfWeek> =
         DayOfWeek.FRIDAY,
     )
 
-/** 间隔方式默认每隔几小时。 */
 private const val DefaultHours = 3
 
-/** 指令框最多显示几行，更长时在框里滚动。 */
 private const val PromptMaxLines = 10
 
-/** 编辑页上开着的对话框，同一时间最多一个。 */
 private enum class EditorDialog {
     Time,
     Date,
@@ -82,10 +77,6 @@ private enum class EditorDialog {
     Delete,
 }
 
-/**
- * 新建或编辑一个任务。原任务每次重组都按 [taskId] 从清单里重新取（运行记录实时更新），页面退场期间停在退场前那一刻；输入框的值随配置变化保留；有未保存修改时返回会弹出确认。
- * 编辑时下面还有运行记录和删除。
- */
 @Composable
 internal fun TaskEditor(
     backend: String,
@@ -102,7 +93,6 @@ internal fun TaskEditor(
         heldWhileLeaving(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
     val form = rememberSaveable(saver = TaskFormSaver) { TaskForm(original, defaultHarness) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
-    // 点「立即运行一次」的返回信息，保留到编辑页关闭
     var runMessage by remember { mutableStateOf<String?>(null) }
     val now = WallClock.instant()
     val zone = ZoneId.systemDefault()
@@ -176,7 +166,6 @@ internal fun TaskEditor(
     }
 }
 
-/** 存下任务：新建的追加到清单末尾，编辑的照草稿改原任务。 */
 private fun saveTask(
     app: Application,
     backend: String,
@@ -193,7 +182,6 @@ private fun saveTask(
     }
 }
 
-/** 删掉任务和它留在通知栏里的通知；之前运行留下的对话不删。 */
 private fun deleteTask(app: Application, task: ScheduledTask) {
     ScheduleStore.update(app) { list -> list.filterNot { it.id == task.id } }
     ScheduleRunner.clearNotification(app, task.id)
@@ -224,7 +212,6 @@ private fun PromptField(form: TaskForm) {
     }
 }
 
-/** 时间一组：重复方式、按方式不同的日期、星期或间隔，最后是时刻；组下说明是不能保存的原因或下次运行时间。 */
 @Composable
 private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) -> Unit) {
     val today = WallClock.today()
@@ -281,7 +268,6 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
     }
 }
 
-/** 每周的七天，固定从周一排到周日，两端对齐；可以多选，也可以一个都不选。 */
 @Composable
 private fun DayPills(form: TaskForm) {
     Row(
@@ -299,7 +285,6 @@ private fun DayPills(form: TaskForm) {
     }
 }
 
-/** 运行方式：命令行工具、工作目录、模型、权限模式、每次开新对话。 */
 @Composable
 private fun RunGroup(
     backend: String,
@@ -326,7 +311,6 @@ private fun RunGroup(
     }
 }
 
-/** 运行记录：上一次运行、跳过次数，和「立即运行一次」（跑的是已保存的任务，不含没保存的修改）。 */
 @Composable
 private fun RecordGroup(
     task: ScheduledTask,
@@ -366,7 +350,6 @@ private fun RecordGroup(
     }
 }
 
-/** 编辑页的对话框：时刻、日期、间隔、工作目录和删除确认。确认或取消都关掉对话框。 */
 @Composable
 private fun EditorDialogs(
     dialog: EditorDialog?,
@@ -425,7 +408,6 @@ private fun EditorDialogs(
     )
 }
 
-/** 定时任务表单的一份不可变快照，用于脏状态比对与转屏恢复。 */
 @Serializable
 private data class TaskFormSnapshot(
     val name: String,
@@ -483,7 +465,6 @@ private val TaskFormSaver =
         fromSaved = { saved -> TaskForm(initial = saved.initial, current = saved.current) },
     )
 
-/** 编辑页上的各项，打开时从原任务（新建时从默认值）取一次。切换重复方式时日期、星期、间隔、时刻各自保留。 */
 @Stable
 private class TaskForm(val initial: TaskFormSnapshot, current: TaskFormSnapshot = initial) {
     constructor(
@@ -527,7 +508,6 @@ private class TaskForm(val initial: TaskFormSnapshot, current: TaskFormSnapshot 
             onlyOnChange = onlyOnChange,
         )
 
-    /** 按当前填的各项拼出的规则。 */
     fun rule(): ScheduleRule =
         when (kind) {
             RuleKind.Once -> ScheduleRule.Once(date.atTime(time))
@@ -560,6 +540,5 @@ private class TaskForm(val initial: TaskFormSnapshot, current: TaskFormSnapshot 
         allowAll = params.allowAll
     }
 
-    /** 名称或指令填过了：新建页这时才说哪里还不对，刚打开时先显示下次运行时间。 */
     fun started(): Boolean = name.isNotBlank() || prompt.isNotBlank()
 }

@@ -113,7 +113,6 @@ func (s Shape) fillPathAt(p *ui.Path, x, y, w, h float32) *ui.Path {
 	return p
 }
 
-// strokePathAt 构造内缩 inset 的描边路径；openTop/openBottom 用于分段卡片首、中、尾段的开放边框。
 func (s Shape) strokePathAt(p *ui.Path, x, y, w, h, inset float32, openTop, openBottom bool) *ui.Path {
 	if !openTop && !openBottom {
 		return s.Inner(inset).fillPathAt(p, x+inset, y+inset, w-2*inset, h-2*inset)

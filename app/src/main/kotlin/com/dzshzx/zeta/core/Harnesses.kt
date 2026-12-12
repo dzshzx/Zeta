@@ -62,7 +62,6 @@ object Harnesses {
             ?: ALL.firstNotNullOfOrNull { desc(it).permissionModeOption(mode)?.label }
             ?: mode
 
-    /** 查权限模式 [mode] 的风险等级：优先查 [harness] 自己的模式表，找不到时跨工具按值查。 */
     fun permissionModeRisk(mode: String?, harness: String? = null): String {
         if (mode.isNullOrEmpty()) return ""
         return harness?.let { desc(it).permissionModeRisk(mode).ifEmpty { null } }

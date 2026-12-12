@@ -16,15 +16,10 @@ class MathLayout(
     internal val displayList: DisplayList? = null,
 )
 
-/** 公式排版引擎：排不了（不认识的写法、引擎不可用）时返回 null。 */
 internal fun interface MathEngine {
     fun layout(latex: String, display: Boolean): MathLayout?
 }
 
-/**
- * 进程级的公式排版入口：按（去掉首尾空白的 LaTeX，是否 display 模式）缓存结果，成功和失败都缓存，同一个公式只交给引擎排一次、
- * 每次拿到同一个结果对象（流式输出时前半句里已闭合的公式随尾部追加反复经过构建）。线程安全，解析线程直接调用。
- */
 internal object MathTypesetter {
     private const val MAX_ENTRIES = 256
     private const val MAX_CACHED_LATEX = 4096
@@ -35,7 +30,6 @@ internal object MathTypesetter {
 
     private val cache = LruCache<Key, Entry>(MAX_ENTRIES)
 
-    /** 实际排版的引擎。测试换成假引擎时同时清空缓存，免得混进别的引擎排出的结果。 */
     @Volatile
     var engine: MathEngine = RaTeXMathEngine
         set(value) {
@@ -55,7 +49,6 @@ internal object MathTypesetter {
         return (cache.putIfAbsentCompat(key, entry) ?: entry).layout
     }
 
-    /** 两个线程同时排同一个公式时，以先放进去的为准，保证拿到的是同一个对象。 */
     private fun LruCache<Key, Entry>.putIfAbsentCompat(key: Key, entry: Entry): Entry? =
         synchronized(this) {
             get(key)

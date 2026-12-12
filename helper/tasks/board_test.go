@@ -70,7 +70,6 @@ func TestBackgroundCommandStartsAndIsStopped(t *testing.T) {
 	eq(t, "state", stopped.State, StateStopped)
 	eq(t, "stopping", stopped.Stopping, false)
 	eqPtr(t, "ended", stopped.EndedAt, 5000)
-	// 停止的通知里 summary 就是说明，不重复留
 	eq(t, "summary", stopped.Summary, "")
 	eq(t, "elapsed", stopped.ElapsedMs(99_999), 4000)
 }
@@ -151,7 +150,6 @@ func TestFailedCommandKeepsItsExitSummary(t *testing.T) {
 }
 
 func TestReplayFromTheHelperCarriesTheCallAndStartTime(t *testing.T) {
-	// 接回后台进程：核心扫托管进程时给的 task_started 带着发起它的调用（zeta_tool）和当时的时间（zeta_at）
 	b := New()
 	b.see(`{"type":"system","subtype":"task_started","task_id":"bvsjk0cv8","tool_use_id":"toolu_0","description":"ticker in background","task_type":"local_bash","zeta_at":1234,"zeta_tool":{"name":"Bash","input":{"command":"make test"}}}`, 9999)
 	b.see(bashListed, 9999)
@@ -164,7 +162,6 @@ func TestResumedTaskRunsAgainAndOldFinishedOnesAreTrimmed(t *testing.T) {
 	b := NewKeeping(2)
 	b.see(bashListed, 0)
 	b.see(bashStopped, 10)
-	// 续跑：同一个任务又回到清单
 	b.see(bashListed, 20)
 	eq(t, "state", single(t, b).State, StateRunning)
 	if single(t, b).EndedAt != nil {
@@ -174,7 +171,6 @@ func TestResumedTaskRunsAgainAndOldFinishedOnesAreTrimmed(t *testing.T) {
 		b.see(fmt.Sprintf(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b%d","task_type":"local_bash","description":"t%d"}]}`, i, i), int64(100*i))
 	}
 	b.see(empty, 1000)
-	// 在跑的没有了，结束的只留最近 2 个
 	var ids []string
 	for _, task := range b.Tasks() {
 		ids = append(ids, task.ID)
@@ -184,7 +180,6 @@ func TestResumedTaskRunsAgainAndOldFinishedOnesAreTrimmed(t *testing.T) {
 	}
 }
 
-// 叫停：stop_task 答错时撤掉「正在停止」，答成功时等后面的 task_updated。
 func TestStopAnswered(t *testing.T) {
 	b := New()
 	b.see(bashListed, 0)
@@ -215,9 +210,6 @@ func TestTerminalTextAndElapsed(t *testing.T) {
 	eq(t, "2 min", FormatElapsedIn("en", 125_000), "2 min 05 s")
 }
 
-// 接回后台进程时，核心扫托管进程时从输出日志里摘出还在跑的后台任务的事件（task_events），重放后和实时收到时一样：
-// 命令、开始时间、子代理的进展都在。下面是一份输出日志经 hosts 摘出的事件
-// （各任务的 task_started 带上 zeta_tool、zeta_at，再是最后的清单，最后是各任务最近的进展）。
 func TestRunningTasksAreReplayedWithTheirCallAndStartTime(t *testing.T) {
 	events := []string{
 		`{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"toolu_0","description":"run tests","task_type":"local_bash","zeta_tool":{"name":"Bash","input":{"command":"make test","run_in_background":true}},"zeta_at":1795054409893}`,
@@ -246,7 +238,6 @@ func TestRunningTasksAreReplayedWithTheirCallAndStartTime(t *testing.T) {
 	eq(t, "running", b.Running(), 2)
 }
 
-// 推给客户端的 JSON：snake_case，带上 running、readable，没有的项不写。
 func TestTaskJSON(t *testing.T) {
 	b := New()
 	b.see(bashCall, 1000)
@@ -262,8 +253,6 @@ func TestTaskJSON(t *testing.T) {
 	eq(t, "output JSON", string(data), `{"text":"","total_bytes":0,"truncated":false,"error":"x"}`)
 }
 
-// 记着的工具调用最多 64 个，满了丢最早的：发起后台任务的调用已经丢了的，任务只有说明、没有命令。
-// 同一个调用再出现一次挪到最后，再满时先丢别的。
 func TestRememberedCallsAreBounded(t *testing.T) {
 	calls := func(b *Board, ids ...int) {
 		var blocks []string
@@ -272,7 +261,6 @@ func TestRememberedCallsAreBounded(t *testing.T) {
 		}
 		b.see(`{"type":"assistant","message":{"content":[`+strings.Join(blocks, ",")+`]}}`, 0)
 	}
-	// commandOf：一个新的 Board 看过这些调用（0 到 64，再是 1，再是 65）以后，第 i 个调用起的后台任务的命令
 	commandOf := func(i int) string {
 		b := New()
 		var first []int
@@ -339,8 +327,6 @@ func TestBoardRecognizesWorkflowAndSubagentTaskTypes(t *testing.T) {
 	eq(t, "tool_use_id", task.ToolUseID, "wf1")
 }
 
-// 处于 StateFailed（含旧 Summary/Error）的任务再次收到 task_started（续派唤醒）时，
-// 应复位为 StateRunning 并清空旧 EndedAt、Stopping、Summary 与 Error。
 func TestResumedFailedTaskResetsSummaryAndErrorOnTaskStarted(t *testing.T) {
 	b := New()
 	b.see(bashCall, 100)
@@ -355,7 +341,6 @@ func TestResumedFailedTaskResetsSummaryAndErrorOnTaskStarted(t *testing.T) {
 	eq(t, "failed error", failed.Error, "exit code 1")
 	eqPtr(t, "failed ended", failed.EndedAt, 200)
 
-	// 直接收到同 TaskID 的 task_started 续派唤醒
 	eq(t, "task_started 唤醒", b.see(bashStarted, 300), true)
 	resumed := single(t, b)
 	eq(t, "resumed state", resumed.State, StateRunning)
@@ -367,7 +352,6 @@ func TestResumedFailedTaskResetsSummaryAndErrorOnTaskStarted(t *testing.T) {
 	}
 }
 
-// task_updated 把任务拉回 running 时清空旧 Summary；未传 error 时也清空旧 Error，传了 error 则使用新值。
 func TestPatchedRunningClearsOldSummaryAndError(t *testing.T) {
 	b := New()
 	b.see(bashCall, 100)
@@ -376,7 +360,6 @@ func TestPatchedRunningClearsOldSummaryAndError(t *testing.T) {
 	b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"failed","end_time":200,"error":"旧错误"}}`, 200)
 	b.see(`{"type":"system","subtype":"task_notification","task_id":"bvsjk0cv8","status":"failed","summary":"旧摘要"}`, 201)
 
-	// 1. patch.status 拉回 running 且未提供 error -> 清空旧 summary 与 error
 	eq(t, "patch running 无 error", b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"running"}}`, 300), true)
 	task := single(t, b)
 	eq(t, "state", task.State, StateRunning)
@@ -386,7 +369,6 @@ func TestPatchedRunningClearsOldSummaryAndError(t *testing.T) {
 		t.Fatalf("拉回 running 后不应保留结束时间：EndedAt=%v", *task.EndedAt)
 	}
 
-	// 2. 再次失败后，patch.status 拉回 running 且带了新 error -> 清空旧 summary 并保留新 error
 	b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"failed","end_time":400,"error":"第二次错误"}}`, 400)
 	b.see(`{"type":"system","subtype":"task_notification","task_id":"bvsjk0cv8","status":"failed","summary":"第二次摘要"}`, 401)
 	eq(t, "patch running 带新 error", b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"running","error":"重试告警"}}`, 500), true)

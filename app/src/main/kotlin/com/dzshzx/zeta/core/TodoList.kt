@@ -41,7 +41,6 @@ data class TodoList(val entries: List<TodoEntry>) {
     val allDone: Boolean
         get() = entries.all { it.status == TodoStatus.Completed }
 
-    /** 正在做的那一项；没有时为 null。 */
     val current: TodoEntry?
         get() = entries.firstOrNull { it.status == TodoStatus.InProgress }
 

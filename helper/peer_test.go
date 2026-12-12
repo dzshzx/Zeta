@@ -21,7 +21,6 @@ func peerLine(name, body string, withBody bool) string {
 		`,"prompt":"` + prompt + `"},"uuid":"p-` + name + `"}`
 }
 
-// 另一个会话发来的消息：历史里是一条带 peer（发信会话）的用户消息，正文不带外壳；origin 没有 body 时从外壳里剥
 func TestHistoryPeerMessages(t *testing.T) {
 	e := testEnv(t)
 	file := e.Root + "/-p/66666666-6666-4666-8666-666666666666.jsonl"
@@ -43,7 +42,6 @@ func TestHistoryPeerMessages(t *testing.T) {
 	}
 }
 
-// 子代理交回（origin.kind == "peer" 但带 handback 与 <agent-message> 外壳）不得识别为「来自对话」
 func TestHistorySubagentHandbackNotPeer(t *testing.T) {
 	e := testEnv(t)
 	file := e.Root + "/-p/66666666-6666-4666-8666-666666666667.jsonl"
@@ -66,7 +64,6 @@ func TestHistorySubagentHandbackNotPeer(t *testing.T) {
 	}
 }
 
-// 搜索按正文搜，正文前加「来自对话 名字：」（片段围着命中处截，开头可能截掉），没有外壳；导出写成「来自对话」一节
 func TestPeerMessageSearchAndExport(t *testing.T) {
 	e := testEnv(t)
 	id := "77777777-7777-4777-8777-777777777777"

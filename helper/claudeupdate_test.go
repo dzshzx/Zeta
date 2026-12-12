@@ -63,7 +63,6 @@ func TestSystemClaude(t *testing.T) {
 	if r := result(c, "system.claude_update", ""); r["ok"] != true || r["before"] != r["version"] || r["note"] != "已是最新" {
 		t.Errorf("已是最新：%v", r)
 	}
-	// 更新退出 0 但把可执行文件删掉了，不能误报 ok=true。
 	broken := "#!/bin/bash\ncase $1 in\n--version) echo \"2.1.331 (Claude Code)\" ;;\nupdate) rm -f \"$0\" ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(e.Home, ".local/bin/claude"), []byte(broken), 0o755); err != nil {
 		t.Fatal(err)
@@ -143,13 +142,11 @@ echo "Installed codex 0.173.0"
 		agyCLI.InstallURL, claudeCLI.InstallURL, codexCLI.InstallURL = origAgyURL, origClaudeURL, origCodexURL
 	})
 
-	// 安装脚本退出失败时，ok 为 false 且带回错误输出。
 	agyCLI.InstallURL = srv.URL + "/agy-fail.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil || !strings.Contains(asString(r["output"]), "network unreachable") {
 		t.Fatalf("agy 安装失败应返回 ok=false 及原因：%v", r)
 	}
 
-	// 脚本退出 0 但没装出可用二进制时，不能误报成功，且按连接语言返回提示。
 	agyCLI.InstallURL = srv.URL + "/agy-nobin.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil {
 		t.Fatalf("agy 装完不可运行不应报成功：%v", r)
@@ -160,7 +157,6 @@ echo "Installed codex 0.173.0"
 		t.Fatalf("英文连接应返回英文提示：%v", m)
 	}
 
-	// 正常安装后 system.agy 可读出新版本。
 	agyCLI.InstallURL = srv.URL + "/agy-ok.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != true || r["before"] != nil || r["version"] != "1.5.20" {
 		t.Fatalf("system.agy_install = %v", r)
@@ -240,7 +236,6 @@ func TestSystemClaudeStatusMetadata(t *testing.T) {
 	e, c := startOneShots(t)
 	installFakeClaude(t, e, "2.1.337", "")
 
-	// 未写入配置文件时向后兼容：不附带多余字段
 	v := result(c, "system.claude", "")
 	if v["version"] != "2.1.337" {
 		t.Fatalf("version = %v", v["version"])
@@ -251,7 +246,6 @@ func TestSystemClaudeStatusMetadata(t *testing.T) {
 		}
 	}
 
-	// 写入 ~/.claude.json、~/.claude/settings.json 与 ~/.claude/.last-update-result.json 后可正常读取
 	claudeDir := filepath.Join(e.Home, ".claude")
 	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -276,7 +270,6 @@ func TestSystemClaudeStatusMetadata(t *testing.T) {
 		t.Fatalf("lastUpdateResult = %#v", v["lastUpdateResult"])
 	}
 
-	// 损坏 JSON 静默忽略，不影响返回 version
 	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(`{bad json`), 0o644); err != nil {
 		t.Fatal(err)
 	}

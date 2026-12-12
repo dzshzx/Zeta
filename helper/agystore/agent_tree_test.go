@@ -63,17 +63,14 @@ func TestAgentTreeBoostMessagesAndWhitelist(t *testing.T) {
 	writeSubagentReg(t, agyDir, coordID, l0ID, "DeepCoderWorkerL0", "Layer 0 Coding Worker", "SUBAGENT_STATE_ALIVE", 3)
 	writeSubagentReg(t, agyDir, coordID, impID, "DeepCoderImprovementWorker", "Improvement Coding Worker", "SUBAGENT_STATE_ALIVE", 8)
 
-	// L0 已完成
 	writeTestTranscript(t, agyDir, l0ID,
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T01:00:05Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T01:00:05Z sender=`+coordID+` content=do L0\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:02:00Z","model":"gemini-4-neon-high","content":"L0 完成并提交。"}`,
 	)
-	// ImprovementWorker 正在运行
 	writeTestTranscript(t, agyDir, impID,
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T01:03:00Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T01:03:00Z sender=`+coordID+` content=review L0\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:03:20Z","model":"gemini-4-neon-medium","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go test ./...\"","toolSummary":"\"Run race tests\""}}]}`,
 	)
-	// Coordinator 已输出等待，等待运行中的 ImprovementWorker
 	writeTestTranscript(t, agyDir, coordID,
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T01:00:01Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T01:00:01Z sender=`+rootID+` content=/boost\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:03:05Z","model":"gemini-4-neon-high","content":"等待 ImprovementWorker 回报。"}`,
@@ -91,7 +88,6 @@ func TestAgentTreeBoostMessagesAndWhitelist(t *testing.T) {
 		"timestamp": "2026-12-08T01:02:01Z", "content": longReport,
 		"renderDetails": map[string]any{"messageTitle": "Message from Layer 0 Coding Worker (DeepCoderWorkerL0)"},
 	})
-	// 重复消息 ID 落在 l0 目录，应去重
 	writeAgentMessage(t, agyDir, l0ID, "msg-report-l0.json", map[string]any{
 		"id": "msg-report-l0", "sender": l0ID, "recipient": coordID,
 		"timestamp": "2026-12-08T01:02:01Z", "content": longReport,
@@ -118,7 +114,6 @@ func TestAgentTreeBoostMessagesAndWhitelist(t *testing.T) {
 
 	r := NewAgentTreeReader(nil, func() time.Time { return time.Date(2026, 12, 8, 1, 5, 0, 0, time.UTC) })
 
-	// 轻量摘要不返回消息数组，但状态与活跃动作准确
 	sum := r.ReadSummary(agyDir, rootID)
 	if sum == nil || len(sum.Nodes) != 3 || len(sum.Messages) != 0 {
 		t.Fatalf("ReadSummary = %+v", sum)
@@ -136,7 +131,6 @@ func TestAgentTreeBoostMessagesAndWhitelist(t *testing.T) {
 		t.Fatalf("l0=%q imp=%q", l0Node.Status, impNode.Status)
 	}
 
-	// 完整 Read 返回白名单过滤并去重后的 2 条消息，包含截断与已读标记
 	full := r.Read(agyDir, rootID)
 	if full == nil || len(full.Messages) != 2 {
 		t.Fatalf("full messages len = %d, want 2: %+v", len(full.Messages), full.Messages)
@@ -160,7 +154,6 @@ func TestAgentTreeBoostMessagesAndWhitelist(t *testing.T) {
 		t.Fatalf("read.json 原地覆写未被检出: %+v", full2.Messages[1])
 	}
 
-	// ReadMessageContent 正常读取全文 + 拦截越权节点与路径穿越
 	gotFull, err := r.ReadMessageContent(agyDir, []string{rootID}, coordID, "msg-report-l0")
 	if err != nil || gotFull.Content != longReport {
 		t.Fatalf("ReadMessageContent err=%v len=%d", err, len(gotFull.Content))
@@ -196,7 +189,6 @@ func TestAgentTreeCascadeKillAndMultiRoundReentry(t *testing.T) {
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T02:00:05Z","content":"<SYSTEM_MESSAGE>\n[Message] content=r1\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T02:04:00Z","content":"Round 1 finished"}`,
 	)
-	// Round 2 worker 仍在运行
 	writeTestTranscript(t, agyDir, l0Round2,
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T02:10:05Z","content":"<SYSTEM_MESSAGE>\n[Message] content=r2\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T02:10:15Z","tool_calls":[{"name":"read_file","args":{"Path":"\"a.go\""}}]}`,
@@ -295,7 +287,6 @@ func TestAgentTreeLegacyFallbackWithoutSubagentsDir(t *testing.T) {
 	rootID := "40000000-0000-4000-8000-000000000001"
 	childID := "40000000-0000-4000-8000-000000000002"
 
-	// 无 subagents/ 目录，仅靠父 transcript.jsonl 的 invoke_subagent 增量扫描发现后代
 	writeTestTranscript(t, agyDir, rootID,
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-08T04:00:00Z","content":"<USER_REQUEST>go</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T04:00:02Z","tool_calls":[{"name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Legacy Researcher\"","Prompt":"\"check\""}}]}`,
@@ -339,14 +330,12 @@ func TestAgentTreeDBLocalRowIsolation(t *testing.T) {
 		t.Fatalf("snap1=%+v rebuilds=%d", snap1, r.stats().rebuilds)
 	}
 
-	// 修改无关会话 otherID 的 DB 行：不应触发当前树重建
 	seedBoostDB(t, agyDir, `UPDATE conversation_summaries SET step_count=99, title='changed' WHERE conversation_id='`+otherID+`';`)
 	_ = r.ReadSummary(agyDir, rootID)
 	if r.stats().rebuilds != 1 {
 		t.Fatalf("无关会话写 DB 触发了重建: rebuilds=%d, want 1", r.stats().rebuilds)
 	}
 
-	// 异步将树内节点 childID 置为 killed=1：应立即失效并检出 killed
 	seedBoostDB(t, agyDir, `UPDATE conversation_summaries SET killed=1 WHERE conversation_id='`+childID+`';`)
 	snap2 := r.ReadSummary(agyDir, rootID)
 	if r.stats().rebuilds != 2 {
@@ -445,7 +434,6 @@ func TestAgentTreeStopAllNotSelfAppliedMixedSubagentsAndLargeProbe(t *testing.T)
 	l2ID := "80000000-0000-4000-8000-000000000003"
 	legacyChild := "80000000-0000-4000-8000-000000000004"
 
-	// rootID 同时有 subagents/<coordID>.json 与仅记录在 transcript.jsonl 的 legacyChild
 	writeSubagentReg(t, agyDir, rootID, coordID, "DeepCoder", "Coord", "SUBAGENT_STATE_ALIVE", 1)
 	writeSubagentReg(t, agyDir, coordID, l2ID, "DeepCoderWorkerL0", "L2 Worker", "SUBAGENT_STATE_ALIVE", 2)
 	writeTestTranscript(t, agyDir, rootID,
@@ -513,13 +501,11 @@ func TestSharedCacheSwarmRosterCacheAndInvalidation(t *testing.T) {
 	if !ok || r1.Members["w1"] == nil || r1.Members["w1"].ConversationID != w1 {
 		t.Fatalf("r1 = (%+v, %v)", r1, ok)
 	}
-	// 命中缓存应返回相同成员指针（未重新 json.Unmarshal）
 	r2, ok := c.ReadSwarmRoster(agyDir, rootID)
 	if !ok || r2.Members["w1"] != r1.Members["w1"] {
 		t.Fatalf("expected cached roster hit without re-unmarshal")
 	}
 
-	// 文件变化后缓存失效并读取新成员
 	if err := os.WriteFile(p, []byte(`{"members":{"w1":{"conversation_id":"`+w1+`","role":"worker"},"w2":{"conversation_id":"`+w2+`","role":"reviewer"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -722,7 +708,6 @@ func TestAgentTreeRetryableAPIErrorAndStepErrorSeparation(t *testing.T) {
 		t.Fatalf("普通步骤 ERROR 超时不应杀死后台任务: %+v", prog)
 	}
 
-	// retryChild 最终退避成功并完工
 	clock = base.Add(150 * time.Second)
 	setTranscript(retryChild,
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T09:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`,
@@ -812,7 +797,6 @@ func TestAgentTreeHistoricalNoticeDoesNotStopFreshUndiskedChild(t *testing.T) {
 		t.Fatalf("全停通知后新派发未落盘节点不应被误杀为 stopped: %+v", newNode)
 	}
 
-	// 验证 ProgressFromSnapshot 与 FindSubagent 对 SubagentStopped 的映射
 	prog, ok := r.ProgressFromSnapshot(agyDir, rootID, oldChild, snap)
 	if !ok || prog.Stopped != SubagentStopped {
 		t.Fatalf("全停节点应产出 SubagentStopped，实际 %+v", prog)
@@ -851,7 +835,6 @@ func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
 			"timestamp": t1.Format(time.RFC3339), "content": longReply,
 		})
 
-		// 冷缓存 ReadSummary（includeMessages == false）路径
 		sumReader := NewAgentTreeReader(nil, fixedNow)
 		sum := sumReader.ReadSummary(agyDir, rootID)
 		if sum == nil || sum.ActiveCount != 0 || len(sum.Messages) != 0 {
@@ -862,7 +845,6 @@ func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
 			t.Fatalf("ReadSummary 节点状态/摘要/时间异常: ok=%v node=%+v", ok, sn)
 		}
 
-		// 冷缓存 Read（includeMessages == true）及其 Summary() 投影路径
 		fullReader := NewAgentTreeReader(nil, fixedNow)
 		full := fullReader.Read(agyDir, rootID)
 		if full == nil || full.ActiveCount != 0 || len(full.Messages) != 3 {
@@ -878,7 +860,6 @@ func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
 			t.Fatalf("Summary() 投影异常: proj=%+v node=%+v", proj, pn)
 		}
 
-		// 冷缓存 InspectProgress 路径（与 ProgressFromSnapshot）
 		progReader := NewAgentTreeReader(nil, fixedNow)
 		prog := progReader.InspectProgress(agyDir, rootID, childID)
 		if !prog.Known || prog.Running || prog.Stopped != "" || prog.Summary != wantSummary {
@@ -935,7 +916,6 @@ func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
 			t.Fatalf("第一轮回报后应收敛 completed: %+v", sum)
 		}
 
-		// 父会话在 messages/ 发出更新消息（promptAt > replyAt）
 		writeAgentMessage(t, agyDir, rootID, "msg-2-followup.json", map[string]any{
 			"id": "msg-2-followup", "sender": rootID, "recipient": childID,
 			"timestamp": t2.Format(time.RFC3339), "content": "请继续补充测试",
@@ -960,7 +940,6 @@ func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
 			t.Fatalf("InspectProgress 在父会话追问后应回到 running: %+v", prog)
 		}
 
-		// 第二轮子代理再次回报后重新收敛 completed 并更新摘要
 		writeAgentMessage(t, agyDir, rootID, "msg-3-reply.json", map[string]any{
 			"id": "msg-3-reply", "sender": childID, "recipient": rootID,
 			"timestamp": t3.Format(time.RFC3339), "content": "第二轮补充完成",
@@ -973,7 +952,6 @@ func TestAgentTreeRecycledBrainAndDBConvergesOnParentReply(t *testing.T) {
 			t.Fatalf("第二轮回报后应重新收敛 completed: sum=%+v node=%+v", sum2, sn2)
 		}
 
-		// 若更新消息落在子代理自身 messages/（仍无 transcript.jsonl 与 DB 行），同样回到 running
 		writeAgentMessage(t, agyDir, childID, "msg-4-followup.json", map[string]any{
 			"id": "msg-4-followup", "sender": rootID, "recipient": childID,
 			"timestamp": t4.Format(time.RFC3339), "content": "再查边界条件",
@@ -1018,7 +996,6 @@ func TestAgentTreeDelegateToGrandchildDoesNotMarkMissingParentCompleted(t *testi
 		t.Fatalf("不存在的未知节点 InspectProgress 不应返回 Known=true: %+v", prog)
 	}
 
-	// 无 subagents/<id>.json 时（直走 loadStandaloneParentSignals + inspectStandaloneRoot），仅靠父会话 messages/ 回报也应收敛完成并带摘要
 	standaloneChild := "73000000-0000-4000-8000-000000000088"
 	writeAgentMessage(t, agyDir, rootID, "msg-standalone-reply.json", map[string]any{
 		"id": "msg-standalone-reply", "sender": standaloneChild, "recipient": rootID,
@@ -1071,7 +1048,6 @@ func TestAgentTreeSystemMessagesAndZeroStepDBFallback(t *testing.T) {
 			"id": "msg-child-stopall", "sender": "system", "recipient": stoppedChild,
 			"timestamp": t2.Format(time.RFC3339), "content": stopAllSubagentsNotice,
 		})
-		// unknownID 仅存在发往其的 system 错误通知时，InspectProgress 不应仅凭 promptAt 误判 Known=true
 		writeAgentMessage(t, agyDir, unknownID, "msg-unk-sys.json", map[string]any{
 			"id": "msg-unk-sys", "sender": "system", "recipient": unknownID,
 			"timestamp": t2.Format(time.RFC3339), "content": stopAllSubagentsNotice,

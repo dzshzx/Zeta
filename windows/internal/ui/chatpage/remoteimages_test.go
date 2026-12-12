@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// 设置里的「自动加载网络图片」（键同手机版，开关在 ui 包的 TestAutoLoadRemoteImagesSwitch）：打开以后聊天里的网络图跟着不再先问。
 func TestAutoLoadRemoteImagesSetting(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

@@ -18,10 +18,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// envName 匹配合法的环境变量名。
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// utf8Text 把 b 当作 UTF-8 文本：去掉开头半个字符的残余字节，其余非法字节替换为替换字符。
 func utf8Text(b []byte) string {
 	start := 0
 	for start < len(b) && !utf8.RuneStart(b[start]) {
@@ -30,7 +28,6 @@ func utf8Text(b []byte) string {
 	return strings.ToValidUTF8(string(b[start:]), "")
 }
 
-// withNewline 返回末尾带换行的行副本。
 func withNewline(line []byte) []byte {
 	out := make([]byte, 0, len(line)+1)
 	return append(append(out, line...), '\n')
@@ -60,7 +57,6 @@ const (
 	devDefaultModel    = "claude-haiku-5-5"
 )
 
-// cacheRoot 返回本包的缓存根目录 ~/.cache/<name>。
 func cacheRoot(home, name string) string {
 	return filepath.Join(home, ".cache", cmp.Or(name, "zeta"))
 }
@@ -75,12 +71,10 @@ func HostDir(home, name, key string) string {
 	return filepath.Join(HostsDir(home, name), key)
 }
 
-// validKey 检查托管标识是否合法：非空、不以点开头、不含路径分隔符。
 func validKey(key string) bool {
 	return key != "" && !strings.HasPrefix(key, ".") && !strings.ContainsAny(key, "/\\")
 }
 
-// parsedLaunchArgs 记录从 CLI 参数中提取出的控制标记。
 type parsedLaunchArgs struct {
 	args   []string
 	resume string
@@ -214,7 +208,6 @@ func ReadIdleLimit(home, name string) int {
 	return defaultIdleMinutes
 }
 
-// readIdleStep 读取闲置检查周期（默认 60 秒；ZETA_IDLE_STEP 支持秒数或小数秒）。
 func readIdleStep() time.Duration {
 	raw := strings.TrimSpace(os.Getenv("ZETA_IDLE_STEP"))
 	if raw == "" {
@@ -227,7 +220,6 @@ func readIdleStep() time.Duration {
 	return time.Duration(sec * float64(time.Second))
 }
 
-// readStopGrace 读取发送 end_session 后等待进程自行退出的宽限时长（默认 10 秒）。
 func readStopGrace() time.Duration {
 	raw := strings.TrimSpace(os.Getenv("ZETA_STOP_GRACE"))
 	if raw == "" {

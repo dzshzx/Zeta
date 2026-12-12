@@ -53,7 +53,6 @@ func addLooks(v any) {
 	}
 }
 
-// inputOf 是参数对象照核心那样解码（数是 float64）；不是对象时为 nil。
 func inputOf(v any) map[string]any {
 	data, err := json.Marshal(v)
 	if err != nil {

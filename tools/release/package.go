@@ -57,7 +57,6 @@ type update struct {
 	MSISHA256 string `json:"msiSha256"`
 }
 
-// formatNotes 把提交标题排成 Markdown 列表，旧的在前。
 func formatNotes(titles []string) string {
 	if len(titles) == 0 {
 		return "- 没有新的提交"
@@ -69,7 +68,6 @@ func formatNotes(titles []string) string {
 	return strings.Join(lines, "\n")
 }
 
-// releaseNotes 是 version 这一版的发版说明：上一个正式版的 tag 和它之后到 commit 为止的提交标题。
 func releaseNotes(version, commit string) (previous string, titles []string, err error) {
 	tags, err := git("tag", "--list", "v*")
 	if err != nil {
@@ -82,7 +80,6 @@ func releaseNotes(version, commit string) (previous string, titles []string, err
 	return previous, titles, err
 }
 
-// commitTitles 是上一个正式版的 tag 之后、到 commit 为止的提交标题，旧的在前；没有上一个 tag 时数全部历史。
 func commitTitles(previous, commit string) ([]string, error) {
 	span := commit
 	if previous != "" {
@@ -124,7 +121,6 @@ func writeAssets(dir, apk, msi, repo string, u update, key ed25519.PrivateKey) (
 	return u, signUpdate(dir, key)
 }
 
-// copyWithChecksum 把 src 拷到 dst，旁边写 dst.sha256，返回 dst 的字节数和 sha256。
 func copyWithChecksum(src, dst string) (int64, string, error) {
 	if err := copyFile(src, dst); err != nil {
 		return 0, "", err
@@ -195,7 +191,6 @@ func checkAssets(dir, version string, pub ed25519.PublicKey) (update, error) {
 	return u, errors.Join(problems...)
 }
 
-// listed 是 update.json 里写的一个文件：四项的键名、写的值，和它在这个 Release 里应有的文件名 asset。
 type listed struct {
 	nameKey, urlKey, sizeKey, sumKey string
 	name, url                        string
@@ -203,7 +198,6 @@ type listed struct {
 	sum, asset                       string
 }
 
-// check 核对文件本身（.sha256 对得上；出错时返回 error），再核对清单写的四项与文件相符，不符的各一条。
 func (f listed) check(dir, version string) ([]error, error) {
 	path := filepath.Join(dir, f.asset)
 	sum, err := checkChecksum(path)
@@ -229,7 +223,6 @@ func (f listed) check(dir, version string) ([]error, error) {
 	return problems, nil
 }
 
-// checkChecksum 核对 <文件>.sha256（「<sha256>  <文件名>」一行），返回文件的 sha256。
 func checkChecksum(path string) (string, error) {
 	entry, err := os.ReadFile(path + ".sha256")
 	if err != nil {
@@ -249,14 +242,12 @@ func checkChecksum(path string) (string, error) {
 	return got, nil
 }
 
-// releaseBody 是 Release 的说明：版本、源提交、证书、桌面版的安装包，和上一个正式版以来的提交标题。
 func releaseBody(u update) string {
 	return fmt.Sprintf("Zeta %s（versionCode %d）\n\n- source_commit: `%s`\n- 签名证书 SHA-256：`%s`\n"+
 		"- Windows 桌面版：`%s`（未做代码签名，第一次运行时 Windows 会提示）\n\n## 改动\n\n%s\n",
 		u.VersionName, u.VersionCode, u.SourceCommit, u.Certificate, msiAsset(u.VersionName), u.Notes)
 }
 
-// assetSummary 是写进运行摘要的一段：版本、源提交、每个资产的大小和 sha256，再加发布说明。
 func assetSummary(dir string, u update) (string, error) {
 	lines := []string{"## 发版资产 " + u.Tag, "",
 		fmt.Sprintf("- 版本：`%s`（versionCode `%d`）", u.VersionName, u.VersionCode),
@@ -279,7 +270,6 @@ func assetSummary(dir string, u update) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// runPackage 核对签好的包，写出 Release 的全部资产，并把它们写进运行摘要。
 func runPackage(args []string) error {
 	fs := flag.NewFlagSet("package", flag.ContinueOnError)
 	apk := fs.String("apk", "", "签好的包")
@@ -357,7 +347,6 @@ func runCheckDownload(args []string) error {
 	return nil
 }
 
-// checkDownload 核对 dir 里下载下来的手机那几个资产，返回 update.json 和 APK 的路径。
 func checkDownload(dir string) (update, string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, updateFile))
 	if err != nil {

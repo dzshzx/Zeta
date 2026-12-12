@@ -31,7 +31,6 @@ func (b *bridge) registerAsyncQuestions(reqID, id string, qs []codexitem.AsyncQu
 	}, pendingPrompt{kind: "async", async: qs, itemID: id}, b.EmitRaw)
 }
 
-// 另一端可能只答了一题。留下同组未答的题，保留原始编号。轮次结束时全部撤回。
 func (b *bridge) clearAsyncQuestions(replies []codexitem.QuestionReply) bool {
 	answered := func(q codexitem.AsyncQuestion) bool {
 		return replies == nil || slices.ContainsFunc(replies, func(r codexitem.QuestionReply) bool { return r.ID == q.Key })
@@ -80,7 +79,6 @@ func (b *bridge) steerAnswer(questions []codexitem.AsyncQuestion, raw json.RawMe
 	b.pumpSteersLocked(t)
 }
 
-// 本端提交时已先撤下问题。这里还能匹配到的回答来自其他客户端，不能消费本端排队的插话。
 func (b *bridge) remoteAnswer(ts *turnStream, it codexitem.Item) bool {
 	if len(it.Replies) == 0 || !b.clearAsyncQuestions(it.Replies) {
 		return false

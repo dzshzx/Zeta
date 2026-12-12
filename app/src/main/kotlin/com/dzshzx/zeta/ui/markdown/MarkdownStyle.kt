@@ -22,13 +22,11 @@ import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.TextStyles
 
-/** 两种语气：回答正文；思考、计划这类次要文字（字更小、颜色更淡、留白更紧）。 */
 enum class MarkdownTone {
     Answer,
     Thinking,
 }
 
-/** 全应用正文统一的行高样式：行内文字在行高里竖直居中，首末行不裁。 */
 val EditorialLineHeightStyle: LineHeightStyle =
     LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
 
@@ -41,11 +39,9 @@ class MarkdownStyle
 internal constructor(
     val tone: MarkdownTone,
     val inline: MarkdownInlineStyle,
-    /** 次要色：代码块标题、复制与折行按钮、列表序号与圆点、未勾选框、公式原文退回显示。 */
     val secondaryColor: Color,
     internal val textColor: Color,
     internal val body: TextStyle,
-    /** 1 到 6 级标题。 */
     internal val headings: List<TextStyle>,
     internal val code: TextStyle,
     internal val table: TextStyle,
@@ -53,18 +49,14 @@ internal constructor(
     internal val orderedMarker: TextStyle,
     internal val codeLabel: TextStyle,
     internal val alertTitle: TextStyle,
-    /** 细描边：表格外框与横线、代码块标题下的分隔线。 */
     internal val hairline: Color,
     internal val divider: Color,
-    /** 引用底色、代码块标题栏底色、表头底色。 */
     internal val container: Color,
     internal val quoteBar: Color,
     internal val checked: Color,
     internal val alerts: Map<MarkdownAlertKind, AlertColors>,
-    /** 块级公式字号：普通位置、引用里。 */
     internal val mathSize: TextUnit,
     internal val quoteMathSize: TextUnit,
-    /** 块间距（第一档表）整体乘的系数：思考语气更紧。 */
     internal val gapScale: Float,
     internal val metrics: ListMetrics,
 ) {
@@ -72,7 +64,6 @@ internal constructor(
         headings[(level - 1).coerceIn(0, headings.lastIndex)]
 }
 
-/** 列表的尺寸：随语气变化的那几样。 */
 @Immutable
 internal class ListMetrics(
     val looseItemGap: Float,
@@ -117,7 +108,6 @@ fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
     }
 }
 
-/** 一种语气自己的那部分：文字色、重点色、各级文字样式、公式字号与间距尺寸。 */
 private class ToneTokens(
     val textColor: Color,
     val emphasis: Color,
@@ -248,7 +238,6 @@ private fun TextStyle.heading(
         color = color,
     )
 
-/** 代码样式：新起的等宽样式，不继承正文的字距、字重。代码块正文和公式原文退回显示都用它。 */
 internal fun codeTextStyle(tone: MarkdownTone, color: Color): TextStyle =
     TextStyle(
         fontFamily = MonoFont,

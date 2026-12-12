@@ -14,12 +14,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 回答结束时尾部的字还在逐字显现的场景。时钟一帧一帧地拨，显现的进度看得见。[motionScale] 是系统动画时长倍率，逐字显现跟着它走。 */
 abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionScale) {
     protected val cache = StreamingMarkdownStateCache()
     protected var item by mutableStateOf(AnswerItem("a1", "先看一下", streaming = true))
 
-    /** 拨一帧。 */
     protected fun frame() {
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
@@ -43,7 +41,6 @@ abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionSca
         }
     }
 
-    /** 一帧一帧拨到 [done] 成立；换成静态排版时又要在后台解析一遍，所以也按真实时间设截止。 */
     protected fun framesUntil(what: String, done: () -> Boolean) {
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (!done()) {
@@ -52,14 +49,12 @@ abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionSca
         }
     }
 
-    /** 画一条流式回答，等开头排上版、逐字显现从“直接补齐”换成一帧一帧地放；再让最后一批字和结束一起到，等终态解析完。 */
     protected fun streamThenFinishWithTail() {
         val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme(windowBackdrop = false) {
-                    // 和聊天页一样：不在流式、也没有条目占着的状态随时删掉
                     val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
                     LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
                     AnswerBlock(item, cache)
@@ -70,7 +65,6 @@ abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionSca
         repeat(3) { frame() }
         val tail = "改好了：构建命令换成了 tools/gradle，顺手把 CLAUDE.md 里过期的两句也删了。".repeat(6)
         compose.runOnUiThread { item = item.copy(text = item.text + tail, streaming = false) }
-        // 重组在下一帧：这时才把新全文交给解析
         frame()
         awaitParsed(item.text, complete = true)
     }
@@ -80,7 +74,6 @@ abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionSca
     }
 }
 
-/** 动画倍率为 1：列表不能在显现收尾前删掉流式状态，要等显现收尾、换成静态排版以后再删。 */
 class AnswerRevealTest : AnswerRevealHarness(motionScale = 1f) {
     @Test
     fun streamingStateOutlivesTheStreamUntilRevealDrains() {
@@ -90,12 +83,10 @@ class AnswerRevealTest : AnswerRevealHarness(motionScale = 1f) {
         assertTrue("回答结束、显现收尾之前，流式状态要留着", state != null)
         assertFalse("这时尾部的字还在显现", state!!.revealCoordinator.drained.value)
 
-        // 显现收尾后换成静态排版，流式状态随即删掉
         framesUntil("流式状态删掉") { !cache.states.containsKey("a1") }
     }
 }
 
-/** 系统关掉了动画（倍率 0）：不逐字显现，新到的字排上版就全部显示。 */
 class AnswerRevealNoMotionTest : AnswerRevealHarness(motionScale = 0f) {
     @Test
     fun newTextIsShownAtOnce() {

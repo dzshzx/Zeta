@@ -100,7 +100,6 @@ func normalize(name string) string {
 	return b.String()
 }
 
-// literal：不用打码的值：开关、空值、空串，或者已经打过码的。
 func literal(value string) bool {
 	bare := strings.Trim(strings.TrimPrefix(value, `\`), `"'\`)
 	switch strings.ToLower(bare) {
@@ -110,7 +109,6 @@ func literal(value string) bool {
 	return bare == Mask
 }
 
-// masked 保留值两边的引号（含转义过的引号），里面换成 Mask。
 func masked(value string) string {
 	switch {
 	case strings.HasPrefix(value, `\"`):
@@ -123,7 +121,6 @@ func masked(value string) string {
 	return Mask
 }
 
-// privateKeys 把私钥块的内容换成 Mask：BEGIN 到同一种的 END，没有 END 的打到末尾。
 func privateKeys(s string) string {
 	var b strings.Builder
 	for {
@@ -146,7 +143,6 @@ func privateKeys(s string) string {
 	}
 }
 
-// replaceSubmatch 同 ReplaceAllStringFunc，但 fn 拿到的是各分组（没匹配上的分组是空串）。
 func replaceSubmatch(re *regexp.Regexp, s string, fn func(m []string) string) string {
 	var b strings.Builder
 	last := 0
@@ -170,7 +166,6 @@ var secretSuffixes = []string{
 	"sessionkey", "signingkey", "masterkey", "credential", "credentials", "cookie", "authorization", "auth",
 }
 
-// headers 由 header 处理过了，键值对那一步不再动。
 var headers = map[string]bool{"authorization": true, "proxyauthorization": true, "cookie": true, "setcookie": true}
 
 // quoted 是名字 name 两边同一种引号（转义过的 \"、\'，或 "、'）或没有引号的几种写法，没有引号的放最后（同 Kotlin 先试有引号的）。

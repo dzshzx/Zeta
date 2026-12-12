@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceSwitchesTest {
-    // 真机 `cmd wifi status | head -6`，网络名、MAC、IP 换成了假的
     private val wifiStatus =
         """
         Wifi is enabled
@@ -58,14 +57,12 @@ class DeviceSwitchesTest {
 
     @Test
     fun hotspotFromTetherState() {
-        // 真机 dumpsys tethering 的 Tether state 一节（热点关着）
         val off =
             "  Tether state:\n    p2p0 - AvailableState - lastError = 0\n    Upstream wanted: false\n    Current upstream interface(s): null\n  Hardware offload:"
         assertEquals("off", DeviceSwitches.describe("hotspot", off))
         val on =
             "  Tether state:\n    p2p0 - AvailableState - lastError = 0\n    wlan1 - TetheredState - lastError = 0\n    Upstream wanted: true"
         assertEquals("on", DeviceSwitches.describe("hotspot", on))
-        // USB 共享不算热点
         assertFalse(
             DeviceSwitches.hotspotOn(
                 "  Tether state:\n    rndis0 - TetheredState - lastError = 0",
@@ -111,7 +108,6 @@ class DeviceSwitchesTest {
             cmd("brightness", "45%"),
         )
         assertEquals("45%", DeviceSwitches.setPlan("brightness", "45").expect)
-        // 量过的点原样落回，两点之间线性插值，两头夹住
         assertEquals("0.0300", DeviceSwitches.brightnessValue(22.38))
         assertEquals("1.0000", DeviceSwitches.brightnessValue(100.0))
         assertEquals("0.0000", DeviceSwitches.brightnessValue(0.0))
@@ -169,7 +165,6 @@ class DeviceSwitchesTest {
             assertEquals("on", on.expect)
             assertEquals("off", off.expect)
         }
-        // 不是开关的值、不认识的项
         assertEquals("never", DeviceSwitches.setPlan("screen_timeout", "NEVER").expect)
         assertEquals(
             "cmd audio set-ringer-mode SILENT",

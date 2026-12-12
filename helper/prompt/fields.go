@@ -6,7 +6,6 @@ type schema struct {
 	Required   []scalar `json:"required"`
 }
 
-// property 是 schema 里的一项。多选的可选值在 Items 里。
 type property struct {
 	Type        string               `json:"type"`
 	Title       string               `json:"title"`
@@ -32,7 +31,6 @@ type constChoice struct {
 	Title *string `json:"title"`
 }
 
-// fields 按 order（property_order）排出表单的各项；order 里没有一个对得上的键时按 properties 里的先后。
 func (s *schema) fields(order []string) []Field {
 	var keys []string
 	for _, k := range order {
@@ -88,7 +86,6 @@ func (p *property) field(key string, required bool) Field {
 	return f
 }
 
-// kind 按 schema 的 type 和有没有可选值定种类：数组是多选，有可选值是单选。
 func (p *property) kind(choices []Choice) FieldKind {
 	switch {
 	case p.Type == "array":

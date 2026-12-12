@@ -137,7 +137,6 @@ func WindowLabel(w coreapi.QuotaWindow) string {
 	return locales.AccountsPercent(w.PercentText())
 }
 
-// withUsedPercent 在副行末尾带上已用百分比。额外用量的比例是服务端给的浮点或按金额算出的，没有整数步长，按最多 2 位小数显示。
 func withUsedPercent(d ExtraDisplay) ExtraDisplay {
 	if d.Used == nil || math.IsNaN(*d.Used) || math.IsInf(*d.Used, 0) {
 		return d
@@ -224,7 +223,6 @@ func formatMonetaryExtra(e coreapi.QuotaExtra) ExtraDisplay {
 	}
 }
 
-// isCredits 判断币种是否为积分（与 helper/accounts.IsCredits 同一规则；中枢不依赖 helper/accounts）。
 func isCredits(currency string) bool {
 	return strings.EqualFold(strings.TrimSpace(currency), "credits")
 }

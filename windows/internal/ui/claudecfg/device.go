@@ -59,7 +59,6 @@ func (p *Page) Sections(c *ui.Context, accounts func()) {
 	p.noticeDialog(c)
 }
 
-// extraPage 是工具描述的 caps.pages 里的一页：配置入口里的一行和点进去的子页。
 type extraPage struct {
 	key   string
 	label func() string
@@ -67,7 +66,6 @@ type extraPage struct {
 	open  func()
 }
 
-// extraPages 是这一版画得了的另有的配置页，按工具描述里的名字（sessionproto.Page*）查。
 func (p *Page) extraPages() map[string]extraPage {
 	return map[string]extraPage{
 		sessionproto.PageAgySettings: {"agy-settings", locales.ClaudecfgAgySettings, viewAgySettings, p.openAgySettings},
@@ -77,7 +75,6 @@ func (p *Page) extraPages() map[string]extraPage {
 	}
 }
 
-// setDefaults 在后台改一项默认值，写成了换上新的，没写成说一声。
 func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, error)) {
 	if p.working || p.defaults == nil {
 		return
@@ -144,8 +141,6 @@ func (p *Page) defaultsSection(c *ui.Context) {
 	})
 }
 
-// defaultsFooter 是「新对话默认」的说明：思考强度怎么存照工具描述的分档方式，能设上下文窗口时再说它和自动压缩的关系；
-// speed：这一组里有「默认速度」。
 func defaultsFooter(h sessionproto.HarnessInfo, speed bool) string {
 	effort, context, sandbox := "", "", ""
 	switch h.Caps.Effort {
@@ -166,7 +161,6 @@ func defaultsFooter(h sessionproto.HarnessInfo, speed bool) string {
 	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context, sandbox))
 }
 
-// modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：按 hub/claudecfg 统一投影决定是否显示、可选档位及是否允许清回默认。
 func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	ec := p.effortConfig(d)
 	if len(ec.InlineLevels) == 0 {
@@ -335,7 +329,6 @@ func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bo
 	})
 }
 
-// optionChoices 把结构化选项列表按当前界面语言拆成 values/labels；defaultLabel 非空时在首项插入空值默认项。
 func optionChoices(opts []sessionproto.HarnessOption, defaultLabel string) (values, labels []string) {
 	loc := i18n.Locale()
 	extra := 0
@@ -370,7 +363,6 @@ func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bo
 		})
 }
 
-// valueChoice 是一行下拉：values 各项叫 labels 里同位置的名字，current 不在其中时原样列在最后（选它不改）。
 func valueChoice(l *widget.List, key, title string, values, labels []string, current string, disabled bool, set func(string)) {
 	c := l.Context()
 	selected := slices.Index(values, current)
@@ -545,7 +537,6 @@ func effortMenuLabels(followLabel string, levels []string) []string {
 	return labels
 }
 
-// effortFooter 是默认思考强度页的底部说明：工具有终端斜杠命令（如 /effort）时说明与它共用配置，没有时省去该半句。
 func effortFooter(h sessionproto.HarnessInfo) string {
 	if h.EffortCommand != "" {
 		return locales.ClaudecfgEffortFooterWithCommand(h.EffortCommand)

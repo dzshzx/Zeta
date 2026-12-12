@@ -40,10 +40,8 @@ var (
 	buildToolsVer = regexp.MustCompile(`(?m)^\s*buildToolsVersion = "([0-9.]+)"`) // 同 tools/release 的 buildToolsLine
 )
 
-// noDisplay 是 onDisplay 里找不到虚拟屏时远端的退出码。
 const noDisplay = 97
 
-// input 在虚拟屏上注入一次输入：args 是 input 命令屏号之后的部分。
 func (v *vd) input(args string) {
 	v.onDisplay(`input -d "$d" ` + args)
 }
@@ -81,7 +79,6 @@ func (v *vd) findDisplay() string {
 		`grep -oE 'Display id [0-9]+|displayId[ =][0-9]+' | head -n 1 | grep -oE '[0-9]+$'); `, v.name)
 }
 
-// onDisplay 找到虚拟屏（$d）再跑 cmd，返回标准输出；屏不在、命令失败时退出。
 func (v *vd) onDisplay(cmd string) string {
 	r := v.run(v.findDisplay()+fmt.Sprintf(`[ -n "$d" ] || exit %d; `, noDisplay)+cmd, nil, 120)
 	switch r.code {
@@ -94,7 +91,6 @@ func (v *vd) onDisplay(cmd string) string {
 	return ""
 }
 
-// onScreen 在虚拟屏上跑 cmd（找不到虚拟屏就失败），main 时在设备的主屏上：两种都由 cmd 里的 $d 取屏号。
 func (v *vd) onScreen(main bool, cmd string) string {
 	if main {
 		return v.android("d=0; " + cmd)
@@ -135,7 +131,6 @@ func (v *vd) buildDex() {
 	fmt.Println("built", dex)
 }
 
-// passthrough 跑一条命令，输出直通，失败就退出。
 func passthrough(name string, args ...string) {
 	cmd := exec.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -144,14 +139,12 @@ func passthrough(name string, args ...string) {
 	}
 }
 
-// launchCmd 是在屏 display（屏号或 "$d"）上冷启动 Zeta 的远端命令。
 func (v *vd) launchCmd(display string) string {
 	// NEW_TASK | MULTIPLE_TASK：在虚拟屏上另起一个任务，不把主屏上的那份挪过来；
 	// EXCLUDE_FROM_RECENTS：每次冷启动都是新任务，不加的话屏关掉后它们一条条留在用户的「最近任务」里
 	return fmt.Sprintf("am start --user 0 --display %s -n '%s/%s' -f 0x18800000 >/dev/null 2>&1", display, v.pkg, activity)
 }
 
-// screenSize 是要建的虚拟屏尺寸：给了就用给的，模拟器上和手机一样大，手机上取主屏的。
 func (v *vd) screenSize(args []string) [3]int {
 	var size [3]int
 	switch {
@@ -228,7 +221,6 @@ func (v *vd) start(args []string) {
 	die("虚拟屏没有就绪：\n%s", v.android("cat "+w+"/log"))
 }
 
-// stale：target 不在，或比 src 旧。
 func stale(target, src string) bool {
 	t, err := os.Stat(target)
 	if err != nil {
@@ -238,7 +230,6 @@ func stale(target, src string) bool {
 	return err == nil && t.ModTime().Before(s.ModTime())
 }
 
-// shot 截虚拟屏，main 时截设备的主屏（screencap -d 要的是物理屏号，先向 SurfaceFlinger 查）。
 func (v *vd) shot(path string, main bool) {
 	var png string
 	if main {
@@ -252,7 +243,6 @@ func (v *vd) shot(path string, main bool) {
 	fmt.Println(path)
 }
 
-// screenShot 截虚拟屏，在一次远端调用里做完：记下日志长度，叫 VdHold 截图，在设备上等日志里出现 VD_SHOT 再把 PNG 吐出来。
 func (v *vd) screenShot() string {
 	return v.onDisplay(fmt.Sprintf(`n=$(wc -c < %[1]s/log); echo 'shot %[1]s/out/shot.png' > %[1]s/ctl; i=0; `+
 		`while [ $i -lt 40 ]; do t=$(tail -c +$((n + 1)) %[1]s/log); `+

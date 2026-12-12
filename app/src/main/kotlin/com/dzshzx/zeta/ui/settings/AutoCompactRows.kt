@@ -35,7 +35,6 @@ internal fun AutoCompactSwitch(
     )
 }
 
-/** 自动标题的开关：主机 [backend] 上的新对话第一轮回答后，由 Claude Code 用它的快速模型（Haiku）起个简短标题；改过名的不动。 */
 @Composable
 internal fun AutoTitleSwitch(
     backend: String,
@@ -63,7 +62,6 @@ internal fun CompactTimingPreference(
     val claude = deviceSettings.claudeLocal(backend)
     val percent = claude.compactPercent
     val base = claude.effectiveCompactPercents()
-    // 菜单第一项是“默认”（null）；存着的值不在可选的几档里时也列出来，免得显示成别的
     val choices = listOf<Int?>(null) + base + listOfNotNull(percent?.takeIf { it !in base })
     DropdownPreference(
         title = Strings.settingsCompactTiming(),

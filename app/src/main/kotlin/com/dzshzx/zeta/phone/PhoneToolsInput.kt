@@ -1,5 +1,3 @@
-// PhoneTools 的输入文字（type_text）与按键（press_key，含粘贴）。
-
 package com.dzshzx.zeta.phone
 
 import android.os.Bundle
@@ -59,7 +57,6 @@ internal fun PhoneTools.typeText(
     return null
 }
 
-/** 按文字或 id 找要输入的框。找到的是标签、搜索入口这类：填不进去，也不该退回去往别的输入框里打字，抛 [Missing]。 */
 private fun PhoneTools.editableAt(
     screen: Screen,
     selector: ControlSelector,
@@ -71,7 +68,6 @@ private fun PhoneTools.editableAt(
     return node
 }
 
-/** 把输入框的内容设成 [value]（[append] 时接在原有内容后面），设上了再重新读取核对，对不上在 [notes] 里说。返回设没设上。 */
 private fun PhoneTools.setText(
     node: AccessibilityNodeInfo,
     value: String,
@@ -130,7 +126,6 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
     return rootError(command)
 }
 
-/** 粘贴到有焦点的输入框；没有无障碍服务或者控件不接受时退回粘贴键。返回问题。 */
 private fun PhoneTools.paste(notes: MutableList<String>): String? {
     val focused = focusedInput(observer.roots(display, dropCache = false, enableIfOff = false))
     val before = focused?.text?.toString()
@@ -153,7 +148,6 @@ private fun PhoneTools.paste(notes: MutableList<String>): String? {
     return null
 }
 
-/** press_key 的按键名对应的无障碍全局动作，没有对应的为 null。 */
 private fun PhoneTools.globalAction(name: String): Int? =
     when (name) {
         "back" -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK

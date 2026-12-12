@@ -19,8 +19,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// 测试用的小工具与常用类型别名：在临时家目录里写文件、跑命令、解析输出。
-
 type (
 	obj = fsutil.Obj
 	env = harness.Env
@@ -65,7 +63,6 @@ func writeLines(t *testing.T, path string, lines ...string) {
 	writeFile(t, path, strings.Join(lines, "\n")+"\n")
 }
 
-// age 把 path 的修改时刻改到 ago 之前。
 func age(t *testing.T, path string, ago time.Duration) {
 	t.Helper()
 	when := time.Now().Add(-ago)
@@ -81,7 +78,6 @@ func testEnv(t *testing.T) *env {
 	return e
 }
 
-// call 跑一个命令，返回解析后的输出行。
 func call(t *testing.T, e *env, args ...string) ([]obj, error) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -100,7 +96,6 @@ func mustCall(t *testing.T, e *env, args ...string) []obj {
 	return out
 }
 
-// mustHistory 读一段历史（sessions.ReadHistory），失败时中止测试。
 func mustHistory(t *testing.T, e *env, req conv.HistoryRequest) conv.HistoryResult {
 	t.Helper()
 	res, err := sessions.ReadHistory(e, req)
@@ -110,7 +105,6 @@ func mustHistory(t *testing.T, e *env, req conv.HistoryRequest) conv.HistoryResu
 	return res
 }
 
-// mustSubagent 读一段子代理记录（sessions.ReadSubagent），失败时中止测试。
 func mustSubagent(t *testing.T, e *env, req conv.SubagentRequest) conv.SubagentResult {
 	t.Helper()
 	res, err := sessions.ReadSubagent(e, req, sessions.SubagentChunk)
@@ -136,7 +130,6 @@ func msgText(m *transcript.Message) string {
 	return strings.Join(parts, "|")
 }
 
-// outputLines 把一行一个 JSON 的输出解析成 obj（数字保留原样）。
 func outputLines(t *testing.T, data []byte) []obj {
 	t.Helper()
 	var out []obj
@@ -149,7 +142,6 @@ func outputLines(t *testing.T, data []byte) []obj {
 	return out
 }
 
-// jsonObj 把核心方法的结果按 JSON 转成 obj（数字保留原样），断言照 JSON 的字段名写。
 func jsonObj(t *testing.T, v any) obj {
 	t.Helper()
 	data, err := json.Marshal(v)
@@ -228,7 +220,6 @@ func waitFile(t *testing.T, path string) {
 	waitFor(t, func() bool { _, err := os.Stat(path); return err == nil })
 }
 
-// waitFor 每 10 毫秒看一次 cond，30 秒内没等到就让测试失败（上限只防卡死，条件一成立就返回）。
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -261,7 +252,6 @@ func stillUp(done <-chan struct{}) bool {
 	}
 }
 
-// searched 跑一次 sessions.SearchSessions（核心的 sessions.search 用的那份），命中按 JSON 转成 obj。
 func searched(t *testing.T, e *env, query string) ([]obj, sessions.SearchDone, error) {
 	t.Helper()
 	return searchedWithCache(t, e, sessions.NewSummaryCache(), query)

@@ -38,16 +38,13 @@ type Viewer struct {
 	offered transfer.Data
 }
 
-// tap 认一次点击：按下时在遮罩上，松开前指针没挪出 tapSlop，就算点了遮罩；挪远了是在拖（放大后平移图），不算。
 type tap struct {
 	armed  bool
 	x0, y0 float32
 }
 
-// tapSlop：按下到松开之间指针挪动不超过这么多 DIP 还算点击。
 const tapSlop = 4
 
-// handle 接一个指针事件，onBackdrop 是这一点在不在遮罩上；返回这次松开是不是点了遮罩。
 func (t *tap) handle(ev ui.InputEvent, onBackdrop bool) bool {
 	switch ev.Kind {
 	case ui.InputPointerDown:
@@ -66,7 +63,6 @@ func (t *tap) handle(ev ui.InputEvent, onBackdrop bool) bool {
 
 func abs(f float32) float32 { return max(f, -f) }
 
-// pointer：主键的按下、移动、松开（遮罩自己接，不往下漏）。
 func pointer(ev ui.InputEvent) bool {
 	switch ev.Kind {
 	case ui.InputPointerDown, ui.InputPointerUp:
@@ -86,7 +82,6 @@ func NewViewer(from *Chat, list []items.Image, index int) *Viewer {
 	return v
 }
 
-// close 关上看大图：从现在的位置缩回当前这张在聊天里的位置（viewermotion.go），缩到了才关。
 func (v *Viewer) close() {
 	if v.motion.closing {
 		return
@@ -95,7 +90,6 @@ func (v *Viewer) close() {
 	v.zoom.dragging, v.tap = false, tap{}
 }
 
-// step 翻到上一张（-1）或下一张（1），到头了不动。
 func (v *Viewer) step(d int) {
 	if n := v.index + d; n >= 0 && n < len(v.images) {
 		v.index, v.task, v.zoom, v.tap = n, nil, zoom{}, tap{}
@@ -189,7 +183,6 @@ func (v *Viewer) View(c *ui.Context) bool {
 	return true
 }
 
-// keys 接看大图的快捷键：Esc 关上，左右键翻页，Ctrl+C 复制，Ctrl+S 另存为，Ctrl++/-/0 缩放与还原。
 func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot, fit ui.Rect) {
 	room := v.room(c)
 	switch {
@@ -219,7 +212,6 @@ func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot, fit ui.Rect) {
 	}
 }
 
-// busy：上一件复制、保存、打开还没做完。
 func (v *Viewer) busy() bool {
 	if t := v.task; t != nil {
 		done, _, _ := t.state()
@@ -228,10 +220,8 @@ func (v *Viewer) busy() bool {
 	return false
 }
 
-// ready：这一张能复制、保存、打开（认得出类型，上一件做完了）。
 func (v *Viewer) ready(s shot) bool { return s.mime != "" && !v.busy() }
 
-// act 对这一张做复制、保存或打开，结果写在底栏下面；不 ready、没有 Files 时（保存、打开）不做。
 func (v *Viewer) act(c *ui.Context, s shot, act imageAction) {
 	if !v.ready(s) || act != actCopy && v.from.Files == nil {
 		return
@@ -239,7 +229,6 @@ func (v *Viewer) act(c *ui.Context, s shot, act imageAction) {
 	v.task = v.from.start(c, s.im, s.key, s.mime, act)
 }
 
-// backdropInput 接遮罩上的指针：点了关上。底栏让指针穿过它的空白处落到遮罩上（PassThrough）。
 func (v *Viewer) backdropInput(ev ui.InputEvent) bool {
 	if v.tap.handle(ev, true) {
 		v.close()
@@ -247,8 +236,6 @@ func (v *Viewer) backdropInput(ev ui.InputEvent) bool {
 	return pointer(ev)
 }
 
-// place 是这一张在看大图里显示的大小：fit 是原大时的（按原比例放进栏和翻页键之间的地方，小图最多放大到两倍），
-// at 是缩放、平移之后在窗口里的位置。还没有图时都是空的。
 func (v *Viewer) place(c *ui.Context, bmp *ui.Bitmap) (fit, at ui.Rect) {
 	if bmp == nil {
 		return ui.Rect{}, ui.Rect{}
@@ -267,7 +254,6 @@ func (v *Viewer) place(c *ui.Context, bmp *ui.Bitmap) (fit, at ui.Rect) {
 	return fit, at
 }
 
-// room 是图所在的框在窗口里的位置：两条栏和两边翻页键之间。
 func (v *Viewer) room(c *ui.Context) ui.Rect {
 	w, h := c.Size()
 	return ui.Rect{X: viewerSide, Y: widget.TitleBarHeight, W: w - 2*viewerSide, H: h - widget.TitleBarHeight - viewerBottom}
@@ -334,7 +320,6 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 	})
 }
 
-// top 是顶栏（同时是标题栏，空白处拖动窗口）：左边返回，多张时按整个窗口居中写「第几张 / 共几张」。
 func (v *Viewer) top(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Row(c).Absolute().Left(0).Right(0).Top(0).Height(widget.TitleBarHeight).Justify(ui.Center).AlignItems(ui.Center).
@@ -348,7 +333,6 @@ func (v *Viewer) top(c *ui.Context) {
 		OnClick(v.close)
 }
 
-// pageButton 是两边竖直居中的翻页键（浮起的圆钮）；到头的那边变灰。
 func pageButton(c *ui.Context, icon *ui.SVG, label string, enabled, left bool) ui.Element {
 	_, h := c.Size()
 	b := widget.IconButton(c, icon, label).Absolute().Top((widget.TitleBarHeight + h - viewerBottom - 32) / 2)
@@ -360,8 +344,6 @@ func pageButton(c *ui.Context, icon *ui.SVG, label string, enabled, left bool) u
 	return b.Disabled(!enabled)
 }
 
-// bottom 是底栏：多张时上面一排页码圆点，下面是保存和复制（图标在上、字在下），做过后底下一句结果；
-// 存好了的后面跟着「在文件夹中显示」。
 func (v *Viewer) bottom(c *ui.Context, s shot) {
 	k := widget.Of(c)
 	ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Height(viewerBottom).AlignItems(ui.Center).Justify(ui.End).
@@ -390,7 +372,6 @@ func (v *Viewer) bottom(c *ui.Context, s shot) {
 	})
 }
 
-// note 是底栏最下面一句：上一件事的结果；存好了的后面是「在文件夹中显示」。
 func (v *Viewer) note(c *ui.Context) {
 	k := widget.Of(c)
 	note, saved := "", ""
@@ -405,7 +386,6 @@ func (v *Viewer) note(c *ui.Context) {
 	})
 }
 
-// barAction 是底栏的一个操作：图标在上、字在下。
 func barAction(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
 	k := widget.Of(c)
 	b := widget.Surface{Shape: widget.ShapeCard}.PaintInteractive(c,
@@ -420,7 +400,6 @@ func barAction(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Elem
 	return b
 }
 
-// zoomText 是给读屏的缩放倍数：原大时是「原大」，别的是百分比。
 func zoomText(z float32) string {
 	if z == 1 {
 		return locales.ChatZoomActual()

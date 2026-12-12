@@ -24,7 +24,6 @@ const rs = await parallel(['a', 'b'].map(k => () => agent('SUBAGENT-' + k, { lab
 await agent('SUBAGENT-fail', { label: 'check:all', phase: 'Check' }).catch(() => null)
 return rs`
 
-// fakeModel：主对话第一次回 Workflow 调用；子代理 b 先要跑一条命令（会停在确认上），fail 那个报错，其余直接答完。
 func fakeModel(w http.ResponseWriter, r *http.Request) {
 	if !harness.IsMessagesRequest(r) {
 		w.WriteHeader(http.StatusNotFound)
@@ -105,7 +104,6 @@ func TestWorkflowProgressAndRecords(t *testing.T) {
 	asked := permission("Workflow")
 	c.Respond(asked.RequestID, harness.Allow(asked))
 
-	// 停在子代理的确认上：工作流还在跑
 	asked = permission("Bash")
 	if got := board.WorkflowAgentLabel(asked.AgentID); got != "read:b" {
 		t.Errorf("在问的子代理应认得出是 read:b：%q", got)

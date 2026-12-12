@@ -89,7 +89,6 @@ func renderText(result *Result) string {
 	return strings.TrimRight(strings.Join(lines, "\n"), " \t\n\r")
 }
 
-// renderDrops：周期内的读数回落，每次一行。
 func renderDrops(drops []ReadingDrop) []string {
 	lines := make([]string, 0, len(drops))
 	for _, d := range drops {
@@ -98,7 +97,6 @@ func renderDrops(drops []ReadingDrop) []string {
 	return lines
 }
 
-// renderSource：一个来源的整段：各周期、近期参考总额度、按日趋势、价格表，末尾空一行隔开下一来源。
 func renderSource(name string, block *SourceBlock) []string {
 	sym := block.Symbol
 	title := fmt.Sprintf("━━ %s (%s)", name, block.Currency)
@@ -230,7 +228,6 @@ func renderModel(m ModelRow, sym string) string {
 		sym, m.Cost, note)
 }
 
-// renderAgents 先一行按角色汇总的金额与占比，再逐行列出角色、模型、effort、档位分组。
 func renderAgents(agents []AgentRow, total float64, sym string) []string {
 	shares := newOrderedSums()
 	for _, a := range agents {
@@ -260,7 +257,6 @@ func renderAgents(agents []AgentRow, total float64, sym string) []string {
 	return lines
 }
 
-// orderedSums 按键累计金额，保持首次出现的顺序。
 type orderedSums struct {
 	keys []string
 	vals map[string]float64
@@ -305,7 +301,6 @@ func renderDaily(days []*DayReport, sym string) []string {
 // clock 把 RFC 3339 时刻写成文本输出用的「MM-DD HH:MM」。
 func clock(iso string) string { return strings.Replace(sliceRunes(iso, 5, 16), "T", " ", 1) }
 
-// sliceRunes 取 s 的第 a 到 b 个字符，s 不够长时截到末尾。
 func sliceRunes(s string, a, b int) string {
 	r := []rune(s)
 	b = min(b, len(r))
@@ -315,7 +310,6 @@ func sliceRunes(s string, a, b int) string {
 	return string(r[a:b])
 }
 
-// renderSegments：segments 的逐段汇总，第二段起另起一行与前一段对比。
 func renderSegments(segs []*SegmentReport, sym string) []string {
 	var lines []string
 	for i, s := range segs {
@@ -377,7 +371,6 @@ func renderGroups(groups []SegmentGroup, sym string, output bool) string {
 	return strings.Join(parts, " · ")
 }
 
-// renderSegmentDelta：本段相对上一段的变化，两段都有值时才列。
 func renderSegmentDelta(prev, cur *SegmentReport, i int) string {
 	change := func(a, b *float64) string {
 		if a == nil || b == nil || *a == 0 {

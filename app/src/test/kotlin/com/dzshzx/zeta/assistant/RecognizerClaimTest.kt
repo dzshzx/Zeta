@@ -37,7 +37,6 @@ class RecognizerClaimTest {
     private val ours = ComponentName(app, ZetaRecognitionService::class.java).flattenToShortString()
     private val sent = mutableListOf<String>()
 
-    /** 假的 root：记下命令，照 `settings put secure <键> '<值>'` 改设置。 */
     private fun root(command: String): CommandResult {
         sent += command
         val match = Regex("settings put secure (\\S+) '([^']*)'").matchEntire(command)
@@ -103,7 +102,6 @@ class RecognizerClaimTest {
         assertEquals(before, row())
     }
 
-    /** 默认助理不是 Zeta 时不归 Zeta 管：识别服务是谁都不标红。 */
     @Test
     fun otherAssistantIsNeverRed() {
         shadowOf(app.getSystemService(RoleManager::class.java))

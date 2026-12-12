@@ -145,7 +145,6 @@ func (m *Menu) entry(e Entry, it ui.Element) bool {
 	return it.Clicked()
 }
 
-// menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280，上下留 4 与菜单项 8px 圆角同心。
 func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 	k := Of(c)
 	return Shadow(Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(panel).MaxWidth(280).Clip().Padding(4, 0), k)

@@ -30,7 +30,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 设置「关于」里检查更新那一行和「版本更新」页显示的状态。 */
 internal sealed interface UpdateState {
     /** 这次启动以来还没查过。 */
     data object Idle : UpdateState
@@ -46,7 +45,6 @@ internal sealed interface UpdateState {
         UpdateState
 }
 
-/** 有新版本以后的一步。 */
 internal sealed interface UpdateStep {
     /** 还没下载。 */
     data object Ready : UpdateStep
@@ -75,7 +73,6 @@ internal sealed interface UpdateStep {
     data class Failed(val reason: String, val retryable: Boolean = true) : UpdateStep
 }
 
-/** 自动检查更新要看的几项偏好（存在共用中枢）：开没开、上次查的时间、上次通知过的版本号。 */
 internal data class AutoCheckPrefs(val enabled: Boolean, val checkedAt: Long, val notified: Int)
 
 /**
@@ -90,16 +87,6 @@ internal fun autoCheckPrefs(fresh: HubPrefs?, synced: AutoCheckPrefs?): AutoChec
 internal fun checkedToday(checkedAt: Long, now: Instant, zone: ZoneId): Boolean =
     LocalDate.ofInstant(Instant.ofEpochMilli(checkedAt), zone) == LocalDate.ofInstant(now, zone)
 
-/**
- * 应用内更新：只有官方签的包才查（[UpdateTrust]）。设置「关于」里手动查；应用回到前台时（[onForeground]）每天最多自动查一次，
- * 有新版本发一条通知，点开到「版本更新」页。不常驻、不定时唤醒。
- *
- * 新版本的 APK 下载到应用缓存目录的 update/，核对大小、sha256（对清单）和包名、versionCode、签名（对已装的本应用，见 [ApkCheck]），
- * 哪一项不对都删掉文件、说原因。装包会结束本应用的界面：对话的 Claude Code 进程跑在各台设备上、由 host-run
- * 托管，不受影响，装好重新接上；手机工具的调用却是本应用执行的，正在执行的那一次会失败，所以只等它结束（PhoneHost.phoneCallRunning）。对话正在回答、后台屏幕开着都不等。
- *
- * 全进程一份（[get]），状态是 mutableStateOf，界面读了跟着变。都在主线程上调用。
- */
 internal class AppUpdates private constructor(private val app: Context) {
     private val settings = Settings.of(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -113,19 +100,16 @@ internal class AppUpdates private constructor(private val app: Context) {
     private var job: Job? = null
     private var fgCheckJob: Job? = null
 
-    /** 回到前台触发的自动检查还没结束（在读中枢偏好或拉清单）；这期间再回到前台不另起一次。测试据此等它结束。 */
     internal val autoChecking: Boolean
         get() = fgCheckJob?.isActive == true
 
     private fun runtime(): ZetaRuntime? = (app as? Application)?.let(ZetaRuntime::get)
 
-    /** 这次启动以来删过 update/ 下剩下的文件没有（[onForeground]）。 */
     private var cleaned = false
 
     /** 每次开始下载、取消时加一：被取消的那次留下的进度回调不再改状态。 */
     @Volatile internal var run = 0
 
-    /** 界面在前台（MainActivity 在 onStart 和 onStop 之间）：只在这时装，见 [install]。 */
     private var foreground = false
 
     private var enabledOverride: Boolean? = null
@@ -263,7 +247,6 @@ internal class AppUpdates private constructor(private val app: Context) {
                 setStep(id, UpdateStep.Downloading(0))
                 var shown = 0L
                 http.download(manifest.apkPackage, file) { done ->
-                    // 大约每 1% 更新一次界面
                     if (done - shown >= manifest.size / 100 || done == manifest.size) {
                         shown = done
                         setStep(id, UpdateStep.Downloading(done))
@@ -320,17 +303,14 @@ internal class AppUpdates private constructor(private val app: Context) {
             ?.let { setStep(id, UpdateStep.Failed(it)) }
     }
 
-    /** 有手机工具调用正在执行。 */
     private fun busy(): Boolean =
         (app as? Application)?.let { ZetaRuntime.get(it).platform.phoneHost.phoneCallRunning() }
             ?: false
 
-    /** 删掉 update/ 下的旧文件：装好以后剩下的、下到一半的。 */
     private fun cleanDownloads() {
         dir.listFiles()?.forEach { it.delete() }
     }
 
-    /** 同一个新版本只发一次通知，点开到「版本更新」页。 */
     private fun notifyOnce(manifest: UpdateManifest, notified: Int) {
         val ds = runtime()?.deviceSettings
         val alreadyNotified = if (notified > 0) notified else ds?.updateNotified ?: 0

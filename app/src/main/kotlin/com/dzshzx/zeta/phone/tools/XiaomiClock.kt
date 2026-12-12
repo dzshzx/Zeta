@@ -178,7 +178,6 @@ internal object XiaomiClock {
 
     fun timerCancelCommand(): String = SYSTEM_ENV + "content delete --uri $TIMER"
 
-    /** 计时器状态说成一句。 */
     fun timerText(output: String, now: Long): String {
         val row = contentRows(output, TIMER_COLUMNS).firstOrNull() ?: return "no timer set"
         val state = row["timestate"]?.toIntOrNull()

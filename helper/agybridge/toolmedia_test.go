@@ -13,10 +13,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
-// pngBytes 是一段按文件头认得出是 PNG 的数据，tail 让各张图互不相同。
 func pngBytes(tail string) []byte { return append([]byte("\x89PNG\r\n\x1a\n"), tail...) }
 
-// toolResultImages 是 ev 里工具 callID 的结果带的各张图的位置，和结果的文字。图只该带位置，带着数据的算错。
 func toolResultImages(t *testing.T, ev map[string]any, callID string) (text string, refs []string) {
 	t.Helper()
 	msg, _ := ev["message"].(map[string]any)
@@ -47,7 +45,6 @@ func toolResultImages(t *testing.T, ev map[string]any, callID string) (text stri
 	return text, refs
 }
 
-// mediaLine 是会话记录里带图的一步工具结果：第 step 步，media 字段指向目录 media 下的 file。
 func mediaLine(media string, step int, file string) string {
 	return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Showing binary file of type image/png","media":[{"mime_type":"image/png","uri":"file://%s"}]}`,
 		step, filepath.ToSlash(filepath.Join(media, file)))
@@ -69,7 +66,6 @@ func isToolResultFor(callID string) func(map[string]any) bool {
 	}
 }
 
-// 新写入的文件配不上调用时，定时复查够 mediaLookupTries 次就不再等：之后不再为它去读记录。
 func TestToolMediaStopsWaitingForUnclaimedFiles(t *testing.T) {
 	var m toolMedia
 	m.baseline([]string{"old.png"})
@@ -92,7 +88,6 @@ func TestToolMediaStopsWaitingForUnclaimedFiles(t *testing.T) {
 	}
 }
 
-// 等着图的调用只记最近 mediaAwaitingMax 次，再多时不再等最早的。
 func TestToolMediaAwaitsOnlyRecentCalls(t *testing.T) {
 	var m toolMedia
 	for i := range mediaAwaitingMax + 3 {
@@ -103,7 +98,6 @@ func TestToolMediaAwaitsOnlyRecentCalls(t *testing.T) {
 	}
 }
 
-// mediaRig 是一座开着图片复查的桥，连同它那个会话的 logs/media 目录和会话记录：测试决定图和记录行什么时候写入文件、复查什么时候到点。
 type mediaRig struct {
 	t          *testing.T
 	h          *inProcBridge
@@ -135,12 +129,10 @@ func newMediaRig(t *testing.T) *mediaRig {
 	return r
 }
 
-// baseline 让桥把目录里现有的图都算作旧的（会话接上时做的那一步）。
 func (r *mediaRig) baseline() {
 	r.h.b.RunOnLoop(func() { r.h.b.media.baseline(agystore.MediaFiles(r.agyDir, testSwarmCoordSID)) })
 }
 
-// recheck 让排着的那次复查到点；没排着时算失败。撤掉了的不算排着。
 func (r *mediaRig) recheck() {
 	r.t.Helper()
 	for !r.timers.waitArmed(r.t).fire() {
@@ -154,21 +146,18 @@ func (r *mediaRig) write(path string, lines []string) {
 	}
 }
 
-// record 往会话记录末尾写几行。
 func (r *mediaRig) record(lines ...string) {
 	r.t.Helper()
 	r.lines = append(r.lines, lines...)
 	r.write(r.transcript, r.lines)
 }
 
-// recordFull 往完整的那份记录（transcript_full.jsonl）末尾写几行。
 func (r *mediaRig) recordFull(lines ...string) {
 	r.t.Helper()
 	r.full = append(r.full, lines...)
 	r.write(filepath.Join(filepath.Dir(r.transcript), "transcript_full.jsonl"), r.full)
 }
 
-// image 把一张图写进 logs/media。
 func (r *mediaRig) image(file, tail string) {
 	r.t.Helper()
 	if err := os.WriteFile(filepath.Join(r.media, file), pngBytes(tail), 0o644); err != nil {
@@ -176,7 +165,6 @@ func (r *mediaRig) image(file, tail string) {
 	}
 }
 
-// plannerLine 是发起 read_file 的那一步，每个 path 一次调用。
 func plannerLine(step int, paths ...string) string {
 	calls := make([]string, len(paths))
 	for i, p := range paths {
@@ -190,7 +178,6 @@ func truncatedPlannerLine(step int, path string) string {
 	return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","truncated_fields":["tool_calls"],"tool_calls":[{"name":"read_file","args":{"Path":"\"%s"}}]}`, step, path[:len(path)/2])
 }
 
-// textLine 是不带图的一步工具结果。
 func textLine(step int, text string) string {
 	return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","content":"%s"}`, step, text)
 }
@@ -210,12 +197,10 @@ func (r *mediaRig) update(id, path string, fields map[string]any) {
 	r.h.sendACP(acpUpdateMsg(testSwarmCoordSID, u))
 }
 
-// start 发一次 read_file 开始的通知。
 func (r *mediaRig) start(id, path string) {
 	r.update(id, path, map[string]any{"sessionUpdate": "tool_call", "status": "in_progress"})
 }
 
-// complete 发这次调用完成的通知，返回它第一份结果的文字和带的图的位置。
 func (r *mediaRig) complete(id, path, output string) (text string, refs []string) {
 	r.t.Helper()
 	r.update(id, path, map[string]any{"sessionUpdate": "tool_call_update", "status": "completed", "rawOutput": output,
@@ -223,7 +208,6 @@ func (r *mediaRig) complete(id, path, output string) (text string, refs []string
 	return toolResultImages(r.t, r.h.waitOut("工具 "+id+" 的结果", isToolResultFor(id)), id)
 }
 
-// read 发一次 read_file 的开始和完成，返回它第一份结果里带的图的位置。
 func (r *mediaRig) read(id, path, output string) []string {
 	r.t.Helper()
 	r.start(id, path)
@@ -231,7 +215,6 @@ func (r *mediaRig) read(id, path, output string) []string {
 	return refs
 }
 
-// resent 等调用 id 补发的结果：原来的文字，加 logs/media 下 wantFile 那张图的位置。
 func (r *mediaRig) resent(id, wantFile string) {
 	r.t.Helper()
 	text, refs := toolResultImages(r.t, r.h.waitOut("工具 "+id+" 补发的结果", isToolResultFor(id)), id)
@@ -262,7 +245,6 @@ func (r *mediaRig) waitResult() {
 // （完成的先后和写入磁盘的先后相反），接着用的旧会话里以前的图不会配给新的调用。
 func TestToolImagesFilledFromDisk(t *testing.T) {
 	r := newMediaRig(t)
-	// 会话接上时目录里已有的图算旧的
 	r.land(1, "/w/old.png", "step_2_media_0.png", "old")
 	r.baseline()
 
@@ -280,7 +262,6 @@ func TestToolImagesFilledFromDisk(t *testing.T) {
 		if text != binaryImageText || len(refs) != 1 {
 			t.Fatalf("%s：文字 %q，图 %q；应带上自己的那张图的位置", c.id, text, refs)
 		}
-		// 位置和读历史时给的同一种写法，按位置取到的是这次调用写入磁盘的那张
 		_, data, err := agystore.ReadSessionImage(r.agyDir, testSwarmCoordSID, refs[0])
 		if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || string(raw) != string(pngBytes(c.want)) {
 			t.Fatalf("%s：按位置 %q 取图 err=%v，取到 %q", c.id, refs[0], err, raw)
@@ -298,7 +279,6 @@ func TestToolImageLandingAfterCompletionIsSentLater(t *testing.T) {
 	r := newMediaRig(t)
 	prompt := r.prompt("u-img")
 
-	// 通知先到：这时盘上什么都没有，结果先不带图
 	if refs := r.read("call-a", "/w/shot.png", binaryImageText); len(refs) != 0 {
 		t.Fatalf("图还没落盘，结果不该带图：%q", refs)
 	}
@@ -306,18 +286,15 @@ func TestToolImageLandingAfterCompletionIsSentLater(t *testing.T) {
 	r.recheck()
 	r.resent("call-a", "step_2_media_0.png")
 
-	// 再读同一个路径：自己的图还没写入磁盘，上一次的那张不是新写入的，不能配给它
 	if refs := r.read("call-b", "/w/shot.png", binaryImageText); len(refs) != 0 {
 		t.Fatalf("第二次读的图还没落盘，不该拿到上一次的图：%q", refs)
 	}
-	// 一轮结束前才写入磁盘：没有再等到复查，结束时补上，排在这一轮的 result 前面
 	r.land(3, "/w/shot.png", "step_4_media_0.png", "B")
 	r.endTurn(prompt)
 	r.resent("call-b", "step_4_media_0.png")
 	r.waitResult()
 }
 
-// 一轮结束以后才写入磁盘的图不再补，也不留给下一轮：下一轮再读同一个路径的调用拿到的是它自己写入的那张。
 func TestToolImageLandingAfterTheTurnIsNotGivenToTheNextTurn(t *testing.T) {
 	r := newMediaRig(t)
 	first := r.prompt("u-1")
@@ -377,7 +354,6 @@ func TestToolImageWithUncomparableInputGoesToTheLatestCall(t *testing.T) {
 	r.waitResult()
 }
 
-// 还没打基线就有工具完成时，看目录这一步不把刚记下的调用忘掉。
 func TestToolMediaKeepsAwaitingCallsWithoutBaseline(t *testing.T) {
 	var m toolMedia
 	m.await("call-a", &trackedTool{name: "read_file"})

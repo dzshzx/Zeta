@@ -61,7 +61,6 @@ class Conversation(
     title: String,
     /** Claude Code 跑在哪台主机上（[Backends]）：手机里的 Debian 或某台远程主机。一个对话从头到尾都在同一台上。 */
     val backend: String = Backends.LOCAL,
-    /** 从别的对话分支出来的新对话：核心那边由 conv.fork 打开。 */
     private val fork: Fork? = null,
     /** 新建对话初始选的工具（[Harnesses.ALL] 之一）。 */
     harness: String = Harnesses.DEFAULT,
@@ -93,22 +92,18 @@ class Conversation(
 
     private val slots = PublishedSlots(snapshot)
 
-    /** 单个会话内按需拉取工具详情的缓存（退出或重连清理时清空）。 */
     internal val toolDetailCache = ToolDetailCache()
 
     /** 核心推来的、合并到现在的样子（只读快照，供后台线程与测试读取）。 */
     val view: ConvView
         get() = snapshot.view
 
-    /** 归约器单调状态修订号，供后台发送关联发包时刻。 */
     internal val stateRevision: Long
         get() = snapshot.revision
 
-    /** 本对话最近一次已应用的中枢状态投影序号（用于全量对齐清理与乱序事件过滤）。 */
     internal val lastProjectionSeq: Long
         get() = snapshot.lastProjectionSeq
 
-    /** 后台运行收尾判定读取的释放状态与连接状态。 */
     internal val isReleased: Boolean
         get() = slots.released
 
@@ -397,7 +392,6 @@ class Conversation(
     /** 这个会话的手机工具（各有各的后台屏幕）；真机上始终是 [PhoneTools]，测试可经 [PhoneRegistry] 注入假 [PhoneSession]。 */
     val phoneSession: PhoneSession? = store.phoneRegistry.phoneFor(openKey, backend)
 
-    /** 若 [phoneSession] 为 [PhoneTools] 则缓存其类型化引用，供悬浮胶囊与界面直接访问。 */
     internal val phoneTools: PhoneTools? = phoneSession as? PhoneTools
 
     /** 这个对话的手机工具：手机端每个对话都有。 */
@@ -427,13 +421,10 @@ class Conversation(
             phoneSession?.unattended = value
         }
 
-    /** 看着的子代理（发起它的 Agent 调用 → 核心推来的样子）。 */
     private var subagents by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
 
-    /** 供子代理详情页列表订阅的过滤快照：隔离工作组内非空白 [ThinkingStep] 的纯正文流式追加。 */
     private var subagentListViews by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
 
-    /** 随 [subagents] 每次变更单调递增的轻量版本号，供展开态思考毛玻璃监听跳过整表深度比对。 */
     private var subagentVersion by mutableIntStateOf(0)
 
     /** 看着的协同工作板快照（中枢 `swarm` 返回的合并并本地化好的只读快照）。 */
@@ -449,8 +440,6 @@ class Conversation(
         private set
 
     private val main = MainHandler()
-
-    // ---- 打开、放开
 
     /**
      * 空白新对话还没在中枢里打开过时请求中枢打开，好让中枢推来模型菜单、思考强度档位与权限模式。只有当前对话才开：中枢把 `new`
@@ -474,12 +463,10 @@ class Conversation(
         }
     }
 
-    /** 中枢 `new` 返回有效 `conv_id` 后推进生命周期状态，避免停留在打开中。 */
     internal fun onBlankOpened() {
         reduceAndPublish(ConversationEvent.BlankOpenSucceeded)
     }
 
-    /** 中枢为当前对话绑定有效 `conv_id` 后推进生命周期状态，避免后续发送失败停在空闲态漏掉释放。 */
     internal fun onHubBound() {
         reduceAndPublish(ConversationEvent.HubBound)
     }
@@ -504,7 +491,6 @@ class Conversation(
         val bridge = hubBridge
         release(end = true)
         thread(name = "zeta-conv-after", isDaemon = true) {
-            // 尽力等结束请求发出去再收尾，等不完也照常执行 after
             bridge?.awaitIdle()
             runCatching(after)
         }
@@ -530,7 +516,6 @@ class Conversation(
         }
     }
 
-    /** 在列表末尾说一句（请求没成、核心收不到的事）。 */
     internal fun notice(text: String) {
         reduceAndPublish(
             ConversationEvent.LocalNoticeAdded(
@@ -538,8 +523,6 @@ class Conversation(
             ),
         )
     }
-
-    // ---- 发消息
 
     /** 用户自己发的消息。[files] 是已经复制进对话所在主机的附件路径；交互式 `/exit` 若需确认经 [onConfirmEnd] 交回确认文案。 */
     fun send(
@@ -634,8 +617,6 @@ class Conversation(
         hubBridge?.compact(this)
     }
 
-    // ---- 编辑、重新生成、删除、还原代码
-
     /** 编辑：丢掉 [target] 这条用户消息和之后的内容，从那里用新消息接着跑。 */
     fun rewrite(
         target: UserItem,
@@ -672,8 +653,6 @@ class Conversation(
     fun regenerate(target: UserItem, withCode: Boolean = false) {
         hubBridge?.regenerate(this, target.id, withCode)
     }
-
-    // ---- 模型、思考强度、权限模式
 
     /** 接着 [other] 当前选中的工具：还没开始的新对话按新的默认工作目录重建时（[ConversationStore.renewBlank]）。 */
     internal fun takeChoicesFrom(other: Conversation) {
@@ -729,7 +708,6 @@ class Conversation(
         hubBridge?.setLaunchOptions(this, agent, dirs, sandbox)
     }
 
-    /** 管 MCP 用的中枢桥；对话已经不在中枢上时报「连不上主机」。 */
     private val mcpBridge: HubConversationOps
         get() = hubBridge ?: error(Strings.coreConvHostLost())
 
@@ -809,7 +787,6 @@ class Conversation(
         return effects.busyChanged
     }
 
-    /** 后台发送未能发起（如中枢未挂载）时记录错误提示。 */
     internal fun recordBackgroundSendError(reason: String) {
         val notice =
             NoticeItem("local-" + UUID.randomUUID(), Strings.coreConvNotSent(reason), error = true)
@@ -842,8 +819,6 @@ class Conversation(
         store.runInBackground(BackgroundRunRequest(conversation = this, spec = spec))
     }
 
-    // ---- 回应确认、提问、MCP 表单
-
     /** 回应一次工具确认、计划审批或提问。 */
     fun reply(
         request: PermissionRequest,
@@ -867,8 +842,6 @@ class Conversation(
     ) {
         hubBridge?.elicit(this, request.requestId, action, values, onErrors)
     }
-
-    // ---- 后台任务、更早的历史、子代理
 
     /** 停掉后台任务 [id]。 */
     fun stopTask(id: String) {
@@ -910,7 +883,6 @@ class Conversation(
     /** 供子代理详情页列表订阅的过滤快照：折叠思考纯正文流式追加期间保持引用稳定。 */
     internal fun subagentListView(toolUseId: String): ConvSubagent? = subagentListViews[toolUseId]
 
-    /** 子代理实时快照的轻量版本号，仅在子代理页存在展开且运行中的思考行时由冻结监听读取。 */
     internal fun subagentLiveVersion(): Int = subagentVersion
 
     /** 按工作组与步骤 id 取子代理的完整实时思考正文，仅在对应思考行展开且运行中时订阅。 */
@@ -933,7 +905,6 @@ class Conversation(
         subagentVersion++
     }
 
-    /** 看着的子代理有了变化。 */
     internal fun coreSubagent(subagent: ConvSubagent) {
         main.post {
             subagents = subagents + (subagent.toolUseId to subagent)
@@ -1049,7 +1020,6 @@ class Conversation(
         )
     }
 
-    /** 看着的协同工作板快照有了变化。 */
     internal fun coreSwarmBoard(page: SwarmPage) {
         main.post { swarmBoard = page }
     }
@@ -1059,17 +1029,14 @@ class Conversation(
         swarmBoard = page
     }
 
-    /** 看着的多代理执行树看板快照有了变化。 */
     internal fun coreAgentTreeBoard(page: AgentTreePage) {
         main.post { agentTreeBoard = page }
     }
 
-    /** 看着的工作流有了进展。 */
     internal fun coreWorkflowPage(page: WorkflowPage) {
         main.post { workflowPage = page }
     }
 
-    /** 看着的后台任务输出有了变化。 */
     internal fun coreTaskOutput(task: String, output: TaskOutput) {
         main.post { tasks.outputRead(task, output) }
     }
@@ -1098,15 +1065,10 @@ class Conversation(
         reduceAndPublish(ConversationEvent.HubBackgroundSnapshot(info, baseRevision))
     }
 
-    /**
-     * 收到 `zeta-hub` 的 `conv_rekey` / 事件元数据（主线程）：同步未订阅后台对话的新会话号、key 与标题并触发
-     * [ConversationStore.sessionChanged]。
-     */
     internal fun applyHubSession(sessionId: String?, key: String = "", title: String = "") {
         reduceAndPublish(ConversationEvent.HubSessionMetadata(sessionId, key, title))
     }
 
-    /** 收到 `zeta-hub` 实时 `turnEnding` 事件（清 `busy` 前，主线程）。 */
     internal fun applyHubTurnEnding(text: String) {
         reduceAndPublish(ConversationEvent.HubTurnEnding(text))
     }
@@ -1140,7 +1102,6 @@ class Conversation(
         reduceAndPublish(ConversationEvent.HubClosed)
     }
 
-    /** 收到 `zeta-hub` 实时 `pendingChanged` 事件（主线程）。 */
     internal fun applyHubPendingChanged(prompts: List<UserPrompt>, seq: Long = 0L) {
         reduceAndPublish(ConversationEvent.HubPendingChanged(prompts, seq = seq))
     }
@@ -1193,10 +1154,6 @@ class Conversation(
         if (effects.stateChanged && !suppressStateBroadcast) store.onConversationStateChanged(this)
     }
 
-    /**
-     * 细粒度 Compose 状态槽容器：归约器在后台合算完不可变 [ConversationSnapshot] 后，在此按字段比对写入独立 `mutableStateOf`，
-     * 保证流式出字仅失效读 [viewItems] 的消息列表，不打脏顶栏、输入栏、任务面板与侧栏。
-     */
     private class PublishedSlots(initial: ConversationSnapshot) {
         var viewItems by
             mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())

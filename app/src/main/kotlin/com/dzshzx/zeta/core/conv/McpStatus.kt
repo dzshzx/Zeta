@@ -70,7 +70,6 @@ private fun mcpServerOf(o: JsonObject): McpServer? {
     )
 }
 
-/** conv.mcp_login 的 result。 */
 internal fun mcpLoginOf(o: JsonObject?): McpLogin =
     McpLogin(
         authUrl = o?.str("auth_url").orEmpty(),

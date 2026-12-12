@@ -29,7 +29,6 @@ func openTestDraftStore(t *testing.T) (*settings.Drafts, string) {
 	return store, dir
 }
 
-// 帧驱动防抖（PollSave）与自动定时器防抖（AutoTimer）：连续打字不提前写入磁盘，到期写一次，切走/Flush 取消旧定时器。
 func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 	t.Run("poll", func(t *testing.T) {
 		store, _ := openTestDraftStore(t)
@@ -39,7 +38,6 @@ func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 		if wait := b.PollSave(now); wait != time.Second {
 			t.Fatalf("首次 PollSave 应等 1s，实际 %v", wait)
 		}
-		// 停顿不足 1s 又改字：重新计时，不写盘
 		now = now.Add(400 * time.Millisecond)
 		b.Track("s1", "你好", nil, nil, now)
 		if wait := b.PollSave(now); wait != time.Second {
@@ -77,7 +75,6 @@ func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 		if len(store.Load()) != 0 {
 			t.Fatal("定时器未触发前不应写盘")
 		}
-		// 提前 Flush 后，旧定时器回调应被 timerGen 忽略
 		b.FlushSync()
 		if saved := store.Load(); len(saved) != 1 || saved[0].Text != "一二" {
 			t.Fatalf("FlushSync 内容不对：%+v", saved)
@@ -86,12 +83,10 @@ func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 		if len(timers) != 2 {
 			t.Fatalf("新一轮修改应挂第二个定时器，实际 %d 个", len(timers))
 		}
-		// 触发旧定时器：不应触发写入磁盘
 		timers[0]()
 		if saved := store.Load(); len(saved) != 1 || saved[0].Text != "一二" {
 			t.Fatalf("旧定时器不应把新草稿提前落盘：%+v", saved)
 		}
-		// 触发新定时器：写入磁盘
 		timers[1]()
 		b.Wait()
 		if saved := store.Load(); len(saved) != 1 || saved[0].Text != "一二三" {
@@ -100,14 +95,11 @@ func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 	})
 }
 
-// 原地写入 QueuedFile.Entry 必须打破快路径缓存；新对话拿会话号时迁移草稿并保留图片；
-// Forget 当前活跃键后 Leave 不得写回；切换设备后 Enter 丢掉上一台的文件路径。
 func TestDraftBookInPlaceEntryDroppedGuardAndBackendSwitch(t *testing.T) {
 	store, _ := openTestDraftStore(t)
 	b := NewDraftBook(DraftBookOptions{Store: store, Delay: time.Second})
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
-	// 1. 原地写入 f.Entry
 	var at Attachments
 	pending := &QueuedFile{ID: at.NextID(), Name: "report.pdf", Size: 1024}
 	at.Files = append(at.Files, pending)
@@ -122,7 +114,6 @@ func TestDraftBookInPlaceEntryDroppedGuardAndBackendSwitch(t *testing.T) {
 		t.Fatalf("原地填充 Entry 后未更新草稿：ok=%v rec=%+v", ok, rec)
 	}
 
-	// 2. Forget 当前活跃键后，Track 与 Leave 都不得把已删草稿写回
 	if wait := b.Forget([]string{"s1"}); wait != nil {
 		wait()
 	}
@@ -133,7 +124,6 @@ func TestDraftBookInPlaceEntryDroppedGuardAndBackendSwitch(t *testing.T) {
 		t.Fatalf("已删除会话离开时被写回：%+v", store.Load())
 	}
 
-	// 3. 新对话带附件离开后在另一台设备上进入：丢掉上一台的 Files，保留正文和独立图
 	var atNew Attachments
 	atNew.AddImage(coreapi.Image{MediaType: "image/png", Data: []byte("imgdata")}, "", nil)
 	atNew.EntryFile("/home/dev-a/a.txt", "a.txt")
@@ -147,13 +137,11 @@ func TestDraftBookInPlaceEntryDroppedGuardAndBackendSwitch(t *testing.T) {
 	}
 }
 
-// 合并写盘不丢前一次带的 extra 图片字节，写盘完成后清掉 pending；写盘失败时保留 pending 供后续重试。
 func TestDraftBookImageCoalescingAndFailedWritePreservesPending(t *testing.T) {
 	t.Run("coalesce_extra_images", func(t *testing.T) {
 		store, _ := openTestDraftStore(t)
 		b := NewDraftBook(DraftBookOptions{Store: store})
 		rec := drafts.Draft{Key: "s1", Text: "字", Images: []drafts.Image{{ID: "img-1", Type: "image/jpeg", Bytes: 3}}}
-		// 连续排队两次（先带 extra，后不带 extra），再启动一次写盘
 		b.records["s1"] = rec
 		b.scheduleSave(map[string][]byte{"img-1": []byte("abc")})
 		b.scheduleSave(nil)
@@ -184,7 +172,6 @@ func TestDraftBookImageCoalescingAndFailedWritePreservesPending(t *testing.T) {
 	})
 }
 
-// 界面交来的草稿：SaveRecord 与 Rekey 完整保留磁盘图片，RowPreview 反映重命名后的草稿预览，保存空草稿清理磁盘图片。
 func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 	store, dir := openTestDraftStore(t)
 	b := NewDraftBook(DraftBookOptions{Store: store})
@@ -201,7 +188,6 @@ func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 		t.Fatal("SaveRecord 后应能读到 NewKey 草稿")
 	}
 
-	// Rekey 将 NewKey 挪到 s1，图片保留
 	if wait := b.Rekey(drafts.NewKey, "s1"); wait != nil {
 		wait()
 	}
@@ -215,7 +201,6 @@ func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 		t.Fatalf("Rekey 后图片丢失：%q %v", data, err)
 	}
 
-	// 进入活跃对话 s1 后 RowPreview 应隐藏当前活跃会话，切到 s2 后恢复显示
 	b.Enter("s1", "", &Attachments{}, RestoreOptions{})
 	if _, ok := b.RowPreview("s1"); ok {
 		t.Fatal("活跃会话 s1 不应显示行尾草稿预览")
@@ -226,7 +211,6 @@ func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 	}
 	b.Wait()
 
-	// 保存空草稿清掉记录与磁盘图片
 	if wait := b.SaveRecord(drafts.Draft{Key: "s1"}, nil); wait != nil {
 		wait()
 	}
@@ -235,7 +219,6 @@ func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 	}
 }
 
-// 异步恢复草稿：检查远端已缺失的上传文件（保留 @ 引用）、生成平台缩略图；回调晚到且世代已变或无效时清零 Loading 且不污染输入栏。
 func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 	store, _ := openTestDraftStore(t)
 	d := hubtest.NewDevices()
@@ -266,7 +249,6 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 		wait()
 	}
 
-	// 1. 正常恢复：缺失文件被剔除，图片与缩略图恢复
 	var at Attachments
 	text, restored := b.Enter("s1", "box", &at, RestoreOptions{
 		SyncImages: false,
@@ -285,7 +267,6 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 		t.Fatalf("恢复后附件 = %v, want %v", at.Entries(), want)
 	}
 
-	// 2. 回调晚到前已 Clear（世代变更）：Loading 归零且不混入旧图
 	var at2 Attachments
 	b.Enter("s1", "box", &at2, RestoreOptions{
 		SyncImages: false,
@@ -298,7 +279,6 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 		t.Fatalf("世代变化后晚到回调不应污染输入栏：loading=%d imgs=%d files=%d", at2.Loading, len(at2.Images), len(at2.Files))
 	}
 
-	// 3. StillValid 返回 false：同样清零 Loading 且不污染
 	valid := true
 	var at3 Attachments
 	b.Enter("s1", "box", &at3, RestoreOptions{
@@ -312,7 +292,6 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 	}
 }
 
-// 并发压力测试：主循环连续 SaveRecord / Forget / RowPreview / AutoTimer 与后台写盘循环、并发 Wait 交错，零数据竞争且盘上结果一致。
 func TestDraftBookConcurrentForgetPreviewAndBackgroundWrites(t *testing.T) {
 	store, _ := openTestDraftStore(t)
 	loop := hubtest.NewLoop(t)
@@ -340,7 +319,6 @@ func TestDraftBookConcurrentForgetPreviewAndBackgroundWrites(t *testing.T) {
 			}
 			b.RowPreview(id)
 		}
-		// 同时触发自动防抖写盘
 		b.Track("s-19", "草稿 s-19 已更新", nil, nil, time.Now())
 	})
 	wg.Wait()
@@ -390,7 +368,6 @@ func TestDraftBookAsyncRestoreKeepsImagesDuringEditAndLeave(t *testing.T) {
 		},
 	})
 
-	// 场景 1：异步读图完成前用户改字并离开，图片记录不得被抹掉，下次切回仍可完整恢复
 	var att Attachments
 	text, restored := b.Enter("s1", "local", &att, RestoreOptions{SyncImages: false})
 	if !restored || text != "原文" || att.Loading != 1 || len(att.Images) != 0 {
@@ -398,7 +375,6 @@ func TestDraftBookAsyncRestoreKeepsImagesDuringEditAndLeave(t *testing.T) {
 	}
 	b.Track("s1", "改过的正文", att.Images, att.Files, time.Unix(200, 0))
 	b.Leave("s1", "local", DraftSnapshot{Text: "改过的正文", Att: att.Snapshot()}, time.Unix(201, 0))
-	// 放行旧的异步恢复任务（att.Gen() 已失效）
 	att.BumpGen()
 	for len(jobs) > 0 {
 		j := jobs[0]
@@ -415,7 +391,6 @@ func TestDraftBookAsyncRestoreKeepsImagesDuringEditAndLeave(t *testing.T) {
 		t.Fatalf("离开后草稿图片丢失：ok=%v rec=%+v", ok, rec)
 	}
 
-	// 场景 2：再次切回并正常完成异步读图后，下一帧 Track 不应误标脏
 	var att2 Attachments
 	text2, restored2 := b.Enter("s1", "local", &att2, RestoreOptions{SyncImages: false})
 	if !restored2 || text2 != "改过的正文" {

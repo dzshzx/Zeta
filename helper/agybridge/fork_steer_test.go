@@ -28,7 +28,6 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(h.b.agyDir, "brain", forkSID), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// 在 settings.json 写不同的默认模型，验证 session/fork 继承原会话模型而不被 settings 覆盖。
 	settingsPath := agystore.SettingsPath(h.b.agyDir)
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -101,13 +100,11 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 		t.Fatalf("initialize 不应再声明 interrupt_send_now_v1，实际 %v", caps)
 	}
 
-	// 核对 zeta-meta.json 保存的标题与继承模型
 	meta := agystore.ReadZetaMeta(h.b.agyDir, forkSID)
 	if meta.Title != "分支 · 原对话" || meta.Model != "gemini-inherited" || meta.Effort != "high" {
 		t.Fatalf("fork 会话元数据不对：%+v", meta)
 	}
 
-	// 直接发消息：应直接对新 sessionId 发 session/prompt，无需 session/load 或 session/resume
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-fork-1", "message": map[string]any{"content": "继续"}})
 	promptReq := h.waitACP("fork 后直接 session/prompt", func(m bridgekit.RPCMessage) bool {
 		if m.Method == "session/load" || m.Method == "session/resume" {
@@ -171,7 +168,6 @@ func TestSessionForkUnpromptedCleanupDoesNotDeleteSource(t *testing.T) {
 	})
 	h.waitOut("initialize 应答", func(ev map[string]any) bool { return ev["type"] == "control_response" })
 
-	// 未发任何消息即关闭：只清理新分支目录，绝不动原会话目录
 	h.close()
 	if _, err := os.Stat(srcDir); err != nil {
 		t.Fatalf("原会话目录被误删：%v", err)
@@ -181,9 +177,6 @@ func TestSessionForkUnpromptedCleanupDoesNotDeleteSource(t *testing.T) {
 	}
 }
 
-// TestStepInjectToolRunningDefersStartedUntilToolResult 验证单步插话完整时序：
-// 工具运行中收到新用户消息 -> 立即并发发送 session/prompt -> P1 返回 end_turn 交棒但工具仍在运行 ->
-// command_lifecycle/started 暂不发出 -> 工具完成发出 tool_result 后再推进消息号并发出 started -> 模型继续回复。
 func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	p1Released := make(chan struct{}, 1)
@@ -198,7 +191,6 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 		}
 	})
 
-	// 1) 启动 P1，并让一个工具处于运行中
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "先跑工具"}})
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
@@ -245,7 +237,6 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 		return strings.Contains(string(b), `"id":"tc-1"`)
 	})
 
-	// 2) 工具运行中直接发 P2，无需 send_now：应立即并发发出 session/prompt，但不提前发出 command_lifecycle/started
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "改看重点"}})
 	p2Req := h.waitACP("P2 并发 session/prompt", func(m bridgekit.RPCMessage) bool {
 		if m.Method == "session/cancel" {
@@ -255,7 +246,6 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 	})
 	assertNoStartedOrResultBeforeFence(t, h, "fence-before-handoff", "u-2")
 
-	// 3) P1 先返回 end_turn 交棒，此时 tc-1 仍在运行，started 仍不得发出
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      p1Req.ID,
@@ -281,7 +271,6 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 		t.Fatalf("P1 交棒且工具未完成时状态不对：handedOff=%v pendingLen=%d", handedOff, pendingLen)
 	}
 
-	// 4) 工具完成并输出新模型块，最后 P2 返回 end_turn
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "session/update",
@@ -323,7 +312,6 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 	if summary.msgID == "" || summary.msgID == msg1ID {
 		t.Fatalf("插话后输出应推进新消息号，msg1=%q msg2=%q", msg1ID, summary.msgID)
 	}
-	// 核对合并后的累计用量包含 P1(100/20) + P2(50/30) = 150/50
 	mu, _ := summary.result["modelUsage"].(map[string]any)
 	rawMU, _ := json.Marshal(mu)
 	if !strings.Contains(string(rawMU), `"inputTokens":150`) || !strings.Contains(string(rawMU), `"outputTokens":50`) {
@@ -385,8 +373,6 @@ func collectStepInjectUntilResult(h *inProcBridge, u2UUID, toolID, toolText, rep
 	return out
 }
 
-// TestStepInjectTextOnlyHandoffFlushesAtHandoff 验证无工具运行、模型仅输出文字期间收到单步插话：
-// 交棒前继续到达的旧片段仍落入旧消息号且不触发 started；P1 返回 end_turn 交棒时立即关闭旧块、推进消息号并冲刷 started。
 func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	p1Released := make(chan struct{}, 1)
@@ -414,12 +400,10 @@ func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 	})
 	msg1ID := msg1Start["event"].(map[string]any)["message"].(map[string]any)["id"].(string)
 
-	// 纯文字输出中发 P2：立即并发 session/prompt，暂不发 started
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "补充一句"}})
 	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
-	// P1 交棒前又有尾巴文字到达：不应提前触发 started
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 		"sessionUpdate": "agent_message_chunk",
 		"content":       map[string]any{"type": "text", "text": "尾巴"},
@@ -432,7 +416,6 @@ func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 		return strings.Contains(string(b), `"尾巴"`)
 	})
 
-	// P1 返回 end_turn 交棒 -> 等待 P1 完成交棒后再发 P2 的新块，保证在单步边界后到达
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	select {
 	case <-p1Released:
@@ -482,8 +465,6 @@ func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 	}
 }
 
-// TestStepInjectCancelWhileToolRunning 验证工具运行中单步插话挂起时收到 interrupt(cancel_queued=true)：
-// 立即发出 command_lifecycle/cancelled 与 session/cancel；即使取消中途工具完成或前轮返回，也绝不误发 started。
 func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
@@ -506,7 +487,6 @@ func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 	})
 	assertNoStartedOrResultBeforeFence(t, h, "fence-pending", "u-2")
 
-	// 用户发 interrupt(cancel_queued=true) 取消本轮及未开始的插话
 	h.sendStdin(map[string]any{
 		"type":       "control_request",
 		"request_id": "cancel-1",
@@ -566,7 +546,6 @@ func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 		t.Fatalf("取消后 stop_reason = %v，期望 cancelled", res["stop_reason"])
 	}
 
-	// 取消结束后，后续新消息应正常启动新轮次
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "下一轮"}})
 	p3Req := h.waitACP("P3 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p2Req.ID)
@@ -575,9 +554,6 @@ func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 	h.waitOut("P3 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
 
-// TestStepInjectChainedReverseOrderAndSerialAfterRelease 验证连续自动单步插话（P1 -> P2 -> P3）：
-// P3 先逆序返回时在 result 前补发 [u-2, u-3] started 且只发唯一 result；
-// 此时若在 P2/P1 尚未释放期间又来 u-4，必须排队等待 P2/P1 全部释放后再开启新一轮。
 func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
@@ -596,7 +572,6 @@ func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	})
 	assertNoStartedOrResultBeforeFence(t, h, "fence-chain", "u-2")
 
-	// 逆序先返回 P3（活跃轮次）：result 前应依次补齐 u-2, u-3 的 started，并发出唯一 result
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p3Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	var beforeResult []string
 	h.waitOut("P3 result", func(ev map[string]any) bool {
@@ -610,7 +585,6 @@ func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 		t.Fatalf("P3 提前返回时未按序冲刷 started：%v", beforeResult)
 	}
 
-	// P2、P1 尚未释放期间再发 P4：只能入队等待，不得在 P2/P1 返回前并发发出
 	h.sendStdin(
 		map[string]any{"type": "user", "uuid": "u-4", "message": map[string]any{"content": "P4"}},
 		map[string]any{"type": "control_request", "request_id": "fence-drain", "request": map[string]any{"subtype": "get_settings"}},
@@ -625,7 +599,6 @@ func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
-	// 全部释放后 P4 才启动，且期间不应再收到多余的 result
 	p4Req := h.waitACP("P4", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	var extraResults int
 	h.waitOut("P4 init", func(ev map[string]any) bool {
@@ -641,9 +614,6 @@ func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	h.waitOut("P4 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
 
-// TestStepInjectFlushesWhileBackgroundToolStaysInProgress 验证长驻后台工具（如 schedule 定时器）
-// 保持 in_progress 期间发生单步插话：P1 在发出文字后交棒，应立即发出 u-2 的 command_lifecycle/started，
-// 不得把排队状态一路卡到后台工具完成或整轮结束。
 func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	p1Released := make(chan struct{}, 1)
@@ -711,8 +681,6 @@ func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
 	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
 
-// TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning 验证无收尾文字时，
-// 若 P1 交棒后仍有后台工具保持 in_progress，P2 发出新工具调用或新正文前必须先发出 u-2 started。
 func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
@@ -738,7 +706,6 @@ func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.
 	})
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
-	// P2 开始新工具调用并输出正文，此时 tc-sched 仍未完成。
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 		"sessionUpdate": "tool_call",
 		"toolCallId":    "tc-p2-read",
@@ -787,9 +754,6 @@ func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.
 	}
 }
 
-// TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate 验证 P1 的 session/prompt 应答与 P2 的后续通知背靠背到达时，
-// 桥按到达顺序处理：即便等在 Call 上的协程醒得晚（用闸门拦住），P1 交棒也必须先于 P2 的工具调用生效，
-// 使 u-2 的 started 排在 P2 新输出之前。
 func TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	gate := make(chan struct{})
@@ -1020,8 +984,6 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 	}
 }
 
-// TestStepInjectDropsForkAnchorFromBeforeHandoff 验证单步插话交棒后，整轮结果挂在插话那条用户消息上，
-// 分叉锚点只能取插话之后的消息号；插话后没有新消息号时不得沿用交棒前那一步。
 func TestStepInjectDropsForkAnchorFromBeforeHandoff(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -1069,8 +1031,6 @@ func TestStepInjectDropsForkAnchorFromBeforeHandoff(t *testing.T) {
 	}
 }
 
-// TestForkAnchorFallsBackToNewTranscriptStep 验证流里没带消息号时，按磁盘记录里新增的最大步号补分叉锚点；
-// 记录没有新步号时不重复挂上一轮已报过的那一步。
 func TestForkAnchorFallsBackToNewTranscriptStep(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	agyDir := t.TempDir()

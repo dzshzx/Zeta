@@ -20,12 +20,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * 取清单、下载 APK 的镜像回退：JVM 里起两个本地 HTTP 服务器，一个当 GitHub，一个当 gh-proxy（路径是完整的原地址， 和 gh-proxy.com 一样）。GitHub
- * 那个可以换成超时不应答、连不上（端口没人听）。
- */
 class UpdateHttpTest {
-    /** 一个假服务器：路径 → (状态码, 内容)；没登记的路径 404。记下收到的每个请求路径。 */
     private class Fake {
         val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val routes = HashMap<String, Pair<Int, ByteArray>>()
@@ -86,7 +81,6 @@ class UpdateHttpTest {
     private val manifestPath = "/releases/latest/download/update.json"
     private val apkPath = "/releases/download/v0.7.2/Zeta-v0.7.2.apk"
 
-    /** 同一个文件在 gh-proxy 上的路径：前面是完整的原地址。 */
     private fun viaProxy(path: String) = "/" + github.base + path.removePrefix("/")
 
     private fun reason(block: suspend () -> Unit): String = failure(block).reason
@@ -137,7 +131,6 @@ class UpdateHttpTest {
 
     @Test
     fun manifestFallsBackToTheProxyWhenGithubDoesNotAnswer() {
-        // 接受连接、一直不回：读超时（500 毫秒）后换 gh-proxy
         val silent = ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
         val held = Collections.synchronizedList(ArrayList<Socket>())
         thread(isDaemon = true) { runCatching { while (true) held += silent.accept() } }
@@ -156,7 +149,6 @@ class UpdateHttpTest {
 
     @Test
     fun manifestFallsBackWhenGithubCannotBeReachedOrSendsSomethingElse() {
-        // 端口没人听
         val closed = ServerSocket(0).use { it.localPort }
         val base = "http://127.0.0.1:$closed/"
         proxy.routes["/" + base + manifestPath.removePrefix("/")] =
@@ -166,7 +158,6 @@ class UpdateHttpTest {
             runBlocking { http(mirrored = base).manifest(base + manifestPath.removePrefix("/")) }
                 .versionCode,
         )
-        // 回了 200 却不是清单（比如被网络劫持成网页）
         github.routes[manifestPath] = 200 to "<html>login</html>".toByteArray()
         proxy.routes[viaProxy(manifestPath)] = 200 to manifestJson(github.base).toByteArray()
         assertEquals(
@@ -183,10 +174,8 @@ class UpdateHttpTest {
         val g = UpdateHttp.host(github.base)
         val p = UpdateHttp.host(proxy.base)
         assertEquals("$g 返回 HTTP 404；$p 返回 HTTP 502", why)
-        // 不是 GitHub 的地址只试它自己
         val other = "http://127.0.0.1:${ServerSocket(0).use { it.localPort }}/update.json"
         assertEquals("无法连接 ${UpdateHttp.host(other)}", reason { http().manifest(other) })
-        // 内容不对时说是哪一处给的、哪一项不对
         github.routes[manifestPath] = 200 to manifestJson(github.base, sha = "nope").toByteArray()
         proxy.routes.remove(viaProxy(manifestPath))
         assertEquals(
@@ -226,20 +215,17 @@ class UpdateHttpTest {
         val p = UpdateHttp.host(proxy.base)
         val m = UpdateManifest.parse(manifestJson(github.base))
         val dest = File(dir, m.apk)
-        // sha256 不对
         github.routes[apkPath] = 200 to apk.copyOf().also { it[0] = (it[0] + 1).toByte() }
         assertEquals(
             "从 $g 下载的文件 SHA-256 与清单不一致，已删除；$p 返回 HTTP 404",
             reason { http().download(m.apkPackage, dest) {} },
         )
         assertEquals(emptyList<String>(), dir.list()!!.toList())
-        // 比清单写的大：下到超出就停
         github.routes[apkPath] = 200 to apk + ByteArray(10)
         assertTrue(
             reason { http().download(m.apkPackage, dest) {} }
                 .startsWith("从 $g 下载的文件超过清单记录的 ${apk.size} 字节，已删除"),
         )
-        // 比清单写的小
         github.routes[apkPath] = 200 to apk.copyOf(1000)
         assertTrue(
             reason { http().download(m.apkPackage, dest) {} }
@@ -253,13 +239,10 @@ class UpdateHttpTest {
         val m = UpdateManifest.parse(manifestJson(github.base))
         val dest = File(dir, m.apk)
         val wrong = apk.copyOf().also { it[0] = (it[0] + 1).toByte() }
-        // 直连给了对不上的文件、镜像 404：镜像下次可能就有了，还能重试
         github.routes[apkPath] = 200 to wrong
         assertTrue(failure { http().download(m.apkPackage, dest) {} }.retryable)
-        // 两处给的都对不上清单（一处 sha256 不对，一处比清单大）：再下还是这样
         proxy.routes[viaProxy(apkPath)] = 200 to apk + ByteArray(10)
         assertFalse(failure { http().download(m.apkPackage, dest) {} }.retryable)
-        // 比清单小可能是下到一半断了，能重试
         proxy.routes[viaProxy(apkPath)] = 200 to apk.copyOf(1000)
         assertTrue(failure { http().download(m.apkPackage, dest) {} }.retryable)
     }

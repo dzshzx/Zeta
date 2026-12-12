@@ -137,7 +137,6 @@ internal object PowerKeyHook {
     }
         .getOrElse { runCatching { Settings.Secure.getString(resolver, key) }.getOrNull() }
 
-    /** 请系统显示当前默认助理的会话。成功返回 null，失败返回原因。 */
     private fun showSession(source: String?): String? {
         val identity = Binder.clearCallingIdentity()
         return try {

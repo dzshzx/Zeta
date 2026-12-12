@@ -42,12 +42,12 @@ func TestSafeChildOnlyAcceptsTheExpectedLayer(t *testing.T) {
 	}{
 		{root, "file", false, true},
 		{root, "dir", true, true},
-		{root, "file", true, false},          // 种类不对
-		{root, "dir", false, false},          // 种类不对
-		{root, "linkdir", true, false},       // 自己是符号链接
-		{root + "-link", "dir", true, false}, // 根是符号链接
+		{root, "file", true, false},
+		{root, "dir", false, false},
+		{root, "linkdir", true, false},
+		{root + "-link", "dir", true, false},
 		{root, "..", true, false},
-		{root, "dir/inner", false, false}, // 不是直接下一层
+		{root, "dir/inner", false, false},
 		{root, "", true, false},
 		{root, "missing", false, false},
 	}
@@ -121,18 +121,15 @@ func TestStorageResidueRemovesOnlyLeftoversOfDeletedSessions(t *testing.T) {
 	e, outside, project := setupStorageFixture(t)
 	body := strings.Repeat("x", 5000)
 
-	// 还有记录的会话的东西都留着
 	writeFile(t, project+"/"+storageAliveID+"/tool-results/a.txt", body)
 	writeFile(t, e.Claude+"/file-history/"+storageAliveID+"/backup@v1", body)
 	writeFile(t, e.Claude+"/todos/"+storageAliveID+"-agent-"+storageAliveID+".json", body)
-	// 已删会话的
 	writeFile(t, project+"/"+storageGoneID+"/tool-results/b.txt", body)
 	writeFile(t, e.Claude+"/file-history/"+storageGoneID+"/backup@v1", body)
 	writeFile(t, e.Claude+"/session-env/"+storageGoneID+"/hook-1.sh", body)
 	writeFile(t, e.Claude+"/tasks/"+storageGoneID+"/1.json", body)
 	writeFile(t, e.Claude+"/uploads/"+storageGoneID+"/pic.png", body)
 	writeFile(t, e.Claude+"/todos/"+storageGoneID+"-agent-"+storageGoneID+".json", body)
-	// 已删会话的目录里有指到外面的链接：目录删掉，外面不动
 	writeFile(t, e.Claude+"/file-history/"+storageGone2ID+"/backup@v1", body)
 	mustSymlink(t, outside, e.Claude+"/file-history/"+storageGone2ID+"/escape")
 	// 名字像会话 id 的“目录”本身是指到外面的链接：不删
@@ -141,7 +138,6 @@ func TestStorageResidueRemovesOnlyLeftoversOfDeletedSessions(t *testing.T) {
 	writeFile(t, e.Claude+"/tasks/my-team/1.json", body)
 	writeFile(t, e.Claude+"/session-env/"+storageKeptID+"/hook.sh", body)
 	ageTree(t, e.Home, storageOldAge)
-	// 刚写的不删
 	writeFile(t, e.Claude+"/file-history/"+storageRunningID+"/backup@v1", body)
 
 	residue := findKind(t, scanStorage(e, []string{storageKeptID}), "claude-residue")
@@ -427,7 +423,6 @@ func mustSymlink(t *testing.T, target, linkPath string) {
 	}
 }
 
-// ageTree 把 root 下所有文件、目录和符号链接本身的修改时刻拨到 ago 之前（不跟随符号链接）。
 func ageTree(t *testing.T, root string, ago time.Duration) {
 	t.Helper()
 	when := time.Now().Add(-ago)

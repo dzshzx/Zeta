@@ -36,15 +36,10 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 聊天页顶栏「更多」菜单里跟着对话变的几项：复制会话链接（有会话号才有）、结束对话（进程存活或外部占用才显示；空闲直接结束，
- * 正在进行或外部占用先弹确认框，结束后留在当前页），以及输入栏上的负载标识（对话里有了消息才显示）。
- */
 class ChatMoreMenuTest : ComposeUiTest() {
     private lateinit var runtime: ZetaRuntime
     private lateinit var transport: InMemoryHubTransport
 
-    /** 侧栏经中枢 `end` RPC 发出的「结束」请求（[com.dzshzx.zeta.core.SessionList.end]）。 */
     private val ended = CopyOnWriteArrayList<List<SessionRef>>()
 
     private fun show() {
@@ -72,7 +67,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
         }
     }
 
-    /** 从侧栏打开会话 [id]，等它连上中枢并推来状态。 */
     private fun open(id: String, extra: JsonObjectBuilder.() -> Unit = {}): Conversation {
         val summary =
             SessionSummary(
@@ -106,7 +100,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
 
     private fun sent(method: String) = transport.calls(method).isNotEmpty()
 
-    /** 空白新对话还没有会话号：菜单里没有「复制会话链接」。 */
     @Test
     fun blankConversationHasNoSessionLink() {
         show()
@@ -115,7 +108,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
         assertEquals(0, placed(Strings.chatCopySessionLink()))
     }
 
-    /** 有了会话号：菜单里有「复制会话链接」，点了把核心给的链接整段放进剪贴板。 */
     @Test
     fun copySessionLinkPutsTheLinkOnTheClipboard() {
         show()
@@ -129,7 +121,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
         assertEquals(link, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
 
-    /** 已结束且非外部占用的会话：菜单里不显示「结束对话」。 */
     @Test
     fun endedConversationHidesEndMenuItem() {
         show()
@@ -141,7 +132,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
         assertEquals(0, placed(Strings.chatEndChat()))
     }
 
-    /** 空闲且本端托管的会话：点「结束对话」直接经 chat.end 结束并留在当前对话页，不弹二次确认框。 */
     @Test
     fun endIdleEndsDirectlyWithoutConfirm() {
         show()
@@ -165,7 +155,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
         }
     }
 
-    /** 中枢返回 ActionConfirm 时先弹确认框并展示中枢文案，确认后带 confirmed=true 重发 chat.end 并留在当前页。 */
     @Test
     fun endBusyAsksFirstThenEnds() {
         show()
@@ -218,7 +207,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
         assertEquals("自己的对话不经侧栏去结束别处的进程", emptyList<List<SessionRef>>(), ended)
     }
 
-    /** 外部占用会话：中枢返回带占用位置的确认文案，确认后带 confirmed=true 重发 chat.end 并留在当前页。 */
     @Test
     fun endingAnExternalSessionEndsTheOtherProcess() {
         show()
@@ -274,7 +262,6 @@ class ChatMoreMenuTest : ComposeUiTest() {
         }
     }
 
-    /** 负载标识：还没发过消息的新对话里没有，也不去问；对话里有了消息就显示读到的数。 */
     @Test
     fun hostLoadShowsOnceTheConversationHasMessages() {
         show()

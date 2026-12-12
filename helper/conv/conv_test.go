@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// fakeLink 是假的托管连接：记下写进去的行，测试经 emit 扮 Claude Code 往回送 host.Event。
 type fakeLink struct {
 	mu      sync.Mutex
 	sent    [][]byte
@@ -69,7 +68,6 @@ func (l *fakeLink) Leave() {
 
 func (l *fakeLink) Key() string { return l.key }
 
-// lines 是写进去的、type 为 kind 的各行（control_request 按 subtype 认：kind 写成 control_request/<subtype>）。
 func (l *fakeLink) lines(kind string) []map[string]any {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -88,7 +86,6 @@ func (l *fakeLink) lines(kind string) []map[string]any {
 	return out
 }
 
-// fakeClient 扮一个客户端：收推送，把整份和增量拼起来。
 type fakeClient struct {
 	msgs  []map[string]any
 	state map[string]any
@@ -106,8 +103,8 @@ type harness struct {
 	starts      []host.StartOptions
 	history     HistoryResult
 	historyReqs []HistoryRequest
-	historyHold chan struct{} // 不为空时读历史要等它关上才返回
-	attaches    []string      // 接上过的托管进程：标识@从第几行读起
+	historyHold chan struct{}
+	attaches    []string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -243,7 +240,6 @@ func (c *fakeClient) receive(t *testing.T, m map[string]any) {
 	}
 }
 
-// call 发一个请求，出错就让测试失败。
 func (h *harness) call(client int, method string, params map[string]any) any {
 	h.t.Helper()
 	params["method"] = method
@@ -266,7 +262,6 @@ func (h *harness) link(i int) *fakeLink {
 	return h.links[i]
 }
 
-// feed 扮 Claude Code 送来几行，等对话处理完并把攒着的变化推出去，再核对各客户端拼出来的条目和核心里的一样。
 func (h *harness) feed(c *Conversation, l *fakeLink, lines ...string) {
 	h.t.Helper()
 	for _, line := range lines {
@@ -277,10 +272,7 @@ func (h *harness) feed(c *Conversation, l *fakeLink, lines ...string) {
 
 func (h *harness) settle(c *Conversation) {
 	h.t.Helper()
-	// 各个拿着的客户端该有的条目（声明了 image_refs 的是去掉图片原文的那份）和实际拼出来的。
-	// 两样都在对话的 goroutine 里取：推送也在那里发，取的时候不会有后台结果插进来
 	wants, gots := map[int][]byte{}, map[int][]any{}
-	// 先把攒着的推出去：推之前核心才给各轮算好能做什么（markRounds）
 	_, _ = c.Call(func() (any, error) {
 		c.flush()
 		for id := range c.holders {
@@ -295,7 +287,7 @@ func (h *harness) settle(c *Conversation) {
 	})
 	for id, got := range gots {
 		b, ok := wants[id]
-		if !ok { // 只核对拿着这个对话的客户端
+		if !ok {
 			continue
 		}
 		var want []any
@@ -329,7 +321,6 @@ func (h *harness) texts(client int) []string {
 	return out
 }
 
-// 一轮的几行 Claude Code 输出。
 func initLine(session string, caps ...string) string {
 	b, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "claude-fake",
 		"permissionMode": "default", "capabilities": caps})
@@ -399,12 +390,10 @@ func TestQueueInterruptAndRecall(t *testing.T) {
 	}
 	second := queued[0].(map[string]any)["uuid"].(string)
 	third := queued[1].(map[string]any)["uuid"].(string)
-	// 第二条在工具边界并进这一轮
 	h.feed(c, l, lifecycle(second, "started"))
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:一", "user:二"}) {
 		t.Fatalf("条目：%v", got)
 	}
-	// 停止：第三条撤回放回输入框
 	h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
 	if n := len(l.lines("control_request/cancel_async_message")); n != 1 {
 		t.Fatalf("撤回请求 %d 个", n)
@@ -434,7 +423,6 @@ func TestBusySendModesUnified(t *testing.T) {
 		c, l := h.conv(1, "a"), h.link(0)
 		h.feed(c, l, initLine("s1"))
 
-		// 默认档（after_step）：立即写入进程，Claude Code 保持可撤回
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话"})
 		queued, _ := h.state(1, "queued").([]any)
 		if len(queued) != 1 {
@@ -450,7 +438,6 @@ func TestBusySendModesUnified(t *testing.T) {
 		}
 		origWireUUID := origUsers[1]["uuid"].(string)
 
-		// 点闪电图标（conv.steer）：统一发 cancel_async_message + interrupt(cancel_queued=true)，不再发 send_now
 		h.call(1, "conv.steer", map[string]any{"conv": "a"})
 		if h.state(1, "steering") != true {
 			t.Fatal("steer 后应标记 steering=true")
@@ -463,7 +450,6 @@ func TestBusySendModesUnified(t *testing.T) {
 		if body["send_now"] != nil || body["cancel_queued"] != true {
 			t.Fatalf("不再发 send_now，应发 cancel_queued=true：%v", reqs[0])
 		}
-		// 迟到的旧 wireUUID cancelled 回执不应误删重发中的排队消息
 		h.feed(c, l, lifecycle(origWireUUID, "cancelled"), resultOK)
 
 		got := h.texts(1)
@@ -495,7 +481,6 @@ func TestBusySendModesUnified(t *testing.T) {
 		h.feed(c, l, initLine("s1"))
 
 		h.call(1, "conv.send", params)
-		// 未先写入 stdin，直接发 interrupt(cancel_queued=true)
 		if n := len(l.lines("user")); n != 1 {
 			t.Fatalf("interrupt 模式在旧轮结束前不应提前写入 stdin，实际 %d", n)
 		}
@@ -516,7 +501,6 @@ func TestBusySendModesUnified(t *testing.T) {
 		c, l := h.conv(1, "a"), h.link(0)
 		h.feed(c, l, initLine("s1", "step_inject_non_cancellable_v1"))
 
-		// 即使引擎声明了 step_inject_non_cancellable_v1，after_turn 暂扣在会话层仍 100% 可撤回
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "等整轮完", "busy_mode": "after_turn"})
 		if n := len(l.lines("user")); n != 1 {
 			t.Fatalf("after_turn 在整轮结束前不应写入进程 stdin，实际 %d", n)
@@ -526,7 +510,6 @@ func TestBusySendModesUnified(t *testing.T) {
 		if q0["wait_mode"] != "after_turn" || q0["can_cancel"] != true {
 			t.Fatalf("after_turn 元数据不对：%v", q0)
 		}
-		// 撤回直接本地生效，不发 cancel_async_message
 		h.call(1, "conv.cancel", map[string]any{"conv": "a", "uuid": q0["uuid"], "recall": true})
 		if len(l.lines("control_request/cancel_async_message")) != 0 {
 			t.Fatal("本地暂扣消息撤回不应发 cancel_async_message")
@@ -535,7 +518,6 @@ func TestBusySendModesUnified(t *testing.T) {
 			t.Fatalf("撤回内容不对：%v", v)
 		}
 
-		// 再发一条 after_turn，不撤回，等 result 后自动发出
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "整轮后发", "busy_mode": "after_turn"})
 		if n := len(l.lines("user")); n != 1 {
 			t.Fatalf("未收 result 前不应发出，实际 %d", n)
@@ -566,7 +548,6 @@ func TestPermissionPrompt(t *testing.T) {
 	if len(resp) != 1 || !strings.Contains(fmt.Sprint(resp[0]), "updatedInput:map[command:ls]") {
 		t.Fatalf("应答：%v", resp)
 	}
-	// 别的客户端答了 r2：看到 t2 的结果就收起
 	h.feed(c, l, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"/"}]}}`)
 	if prompts, _ := h.state(1, "prompts").([]any); len(prompts) != 0 {
 		t.Fatalf("答过的还在：%v", prompts)
@@ -588,7 +569,6 @@ func TestProcessExitWhileBusy(t *testing.T) {
 	if got := h.texts(1); got[len(got)-1] != "notice:Claude Code 进程已被终止" {
 		t.Fatalf("条目：%v", got)
 	}
-	// 再发一条：起新进程，--resume 接上
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 	if args := strings.Join(h.starts[1].Args, " "); !strings.Contains(args, "--resume s1") {
 		t.Fatalf("接着会话的参数：%s", args)
@@ -619,7 +599,6 @@ func TestHistoryAndSharing(t *testing.T) {
 	if u, _ := h.state(1, "usage").(map[string]any); u["applied_effort"] != "high" {
 		t.Fatalf("历史默认思考强度应写入 usage.applied_effort=high，实际 %v", u)
 	}
-	// 第二个客户端打开同一个会话：拿到的是同一个对话，名字是它自己起的
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	if h.conv(2, "b") != c {
 		t.Fatal("同一个会话开出了两个对话")
@@ -678,7 +657,6 @@ func TestManagerReleaseStopsSweeper(t *testing.T) {
 		t.Fatal("Release 返回后清扫 goroutine 未退出")
 	}
 
-	// 重复调用 Release 应安全返回，不 panic。
 	m.Release()
 }
 

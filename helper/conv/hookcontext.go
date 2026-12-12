@@ -68,7 +68,6 @@ func (c *Conversation) showHookContext(p *process) bool {
 	return true
 }
 
-// seenHookContext 记下会话里已有的几段附加上下文（HookContextKey）。
 func (c *Conversation) seenHookContext(keys ...string) {
 	if c.hookSeen == nil {
 		c.hookSeen = map[string]bool{}
@@ -88,7 +87,6 @@ func (c *Conversation) hookContextCleared(p *process) {
 	c.hookSeen, p.hookContext, p.hookHeld, p.hookDue = nil, nil, false, false
 }
 
-// addHookContext 加一条 hook 附加上下文的提示。原文只在参数里放一份，不另写进 text。
 func addHookContext(r *transcript.Reducer, event, text string) {
 	r.AddNoticeMsg(locales.M("noticeHookContext", "event", event, "text", text), false).Text = ""
 }

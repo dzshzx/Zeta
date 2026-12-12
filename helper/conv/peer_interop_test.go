@@ -73,7 +73,6 @@ func TestClaudeSetPeerDeliveryAndHoldDecision(t *testing.T) {
 		t.Fatalf("Claude 进程启动时应发送 set_peer_delivery(shows_held_messages=true)，got=%v", req)
 	}
 
-	// 收到 Claude 原生 peer_message_hold（带未知额外字段时应宽容忽略）
 	holdLine := []byte(`{"type":"system","subtype":"peer_message_hold","state":"held","hold_id":"h-1","message_uuid":"msg-native-1","from":"uds:/run/user/1000/cc-socks/4200.sock","cause":"no-mode-asserted","can_deliver":true,"always_scope":"mine","session_class":"bypass","verified_pid":4200,"extra_unknown_field":123,"preview":{"text":"请看下测试","total_chars":5,"other_blocks":0,"is_whole":true}}`)
 	link.emit(host.Line{Data: holdLine})
 
@@ -93,14 +92,12 @@ func TestClaudeSetPeerDeliveryAndHoldDecision(t *testing.T) {
 		t.Fatalf("KindPeerHold 字段不符：%+v", p)
 	}
 
-	// 本轮 result 不应清除 KindPeerHold
 	link.emit(host.Line{Data: []byte(`{"type":"result","subtype":"success","is_error":false}`)})
 	v2, _ := c.Call(func() (any, error) { return len(c.prompts), nil })
 	if v2.(int) != 1 {
 		t.Fatalf("回合结束不应清除 KindPeerHold，got=%d", v2.(int))
 	}
 
-	// 用户选择「本对话始终放行」
 	if _, err := m.Request(1, "conv.answer", []byte(`{"conv":"a","request_id":"peer:h-1","reply":{"kind":"allow_always"}}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +115,6 @@ func TestClaudeSetPeerDeliveryAndHoldDecision(t *testing.T) {
 		t.Fatalf("always 字段不对：%v", dec["always"])
 	}
 
-	// 台账应持久化 always_deliver 与 msg-native-1 跳转记录
 	reloaded := LoadPeerLedger(ledgerPath)
 	rec, ok := reloaded.AlwaysDeliver(sid)
 	if !ok || rec.Scope != "mine" || rec.SessionClass != "bypass" {
@@ -129,7 +125,6 @@ func TestClaudeSetPeerDeliveryAndHoldDecision(t *testing.T) {
 		t.Fatalf("原生对等消息放行后应登记跳转台账，got=%+v ok=%v", entry, ok)
 	}
 
-	// 模拟 /clear（conversation_reset）换号：旧会话 always_deliver 失效，并重发不带 session 的 set_peer_delivery
 	link.emit(host.Line{Data: []byte(`{"type":"system","subtype":"init","session_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}`)})
 	link.emit(host.Line{Data: []byte(`{"type":"conversation_reset","session_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}`)})
 	_, _ = c.Call(func() (any, error) { return nil, nil })
@@ -162,7 +157,6 @@ func TestClaudePeerHoldCanDeliverFalseAndExpired(t *testing.T) {
 	if _, err := m.Request(1, "conv.send", []byte(`{"conv":"a","text":"hi"}`)); err != nil {
 		t.Fatal(err)
 	}
-	// can_deliver=false 时拒绝放行，只允许丢弃
 	link.emit(host.Line{Data: []byte(`{"type":"system","subtype":"peer_message_hold","state":"held","hold_id":"h-ro","from":"uds:/tmp/1.sock","from_name":"peer-ro","cause":"permission-mismatch","can_deliver":false,"preview":{"text":"hello","total_chars":5,"is_whole":true}}`)})
 	c := m.find(1, "a")
 	_, _ = c.Call(func() (any, error) { return nil, nil })
@@ -179,7 +173,6 @@ func TestClaudePeerHoldCanDeliverFalseAndExpired(t *testing.T) {
 		t.Fatalf("丢弃应发送 decision=drop，got=%v", dec)
 	}
 
-	// 另一条扣留随后过期：应撤掉确认卡并写一条提示
 	link.emit(host.Line{Data: []byte(`{"type":"system","subtype":"peer_message_hold","state":"held","hold_id":"h-exp","from":"uds:/tmp/2.sock","from_name":"peer-exp","cause":"permission-mismatch","can_deliver":true,"preview":{"text":"hi","total_chars":2,"is_whole":true}}`)})
 	link.emit(host.Line{Data: []byte(`{"type":"system","subtype":"peer_message_hold","state":"dropped","hold_id":"h-exp","outcome":"expired"}`)})
 	v, _ := c.Call(func() (any, error) {
@@ -254,7 +247,6 @@ func TestClaudeLivePeerMessageAndLedgerJump(t *testing.T) {
 	}
 	line := []byte(`{"type":"user","uuid":"u-peer-1","message":{"role":"user","content":"<cross-session-message from=\"uds:/run/user/1000/cc-socks/99.sock\" from-name=\"home-repo-99\" from-mode=\"bypass\">\n实时互通正文\n</cross-session-message>"}}`)
 	link.emit(host.Line{Data: line})
-	// 重复送达同 uuid 应去重
 	link.emit(host.Line{Data: line})
 
 	c := m.find(1, "a")
@@ -275,7 +267,6 @@ func TestClaudeLivePeerMessageAndLedgerJump(t *testing.T) {
 		t.Fatalf("实时对等条目不对：%+v", peers[0])
 	}
 
-	// 发信进程退出后，重读历史仍可通过台账补全 PeerSession 跳转
 	hist := readHistoryWithLedger(HistoryResult{
 		Events: []HistoryEvent{{
 			Type:        "user",
@@ -315,7 +306,6 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 		Harness: sessionproto.HarnessCodex,
 	}
 
-	// 1. 目标未打开（无运行进程）：绝不由核心自行拉起，写入台账并返回 queued_for_open
 	res, err := m.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
 		From:            from,
 		FromAutoApprove: true,
@@ -329,7 +319,6 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 		t.Fatalf("目标无运行进程时应返回 queued_for_open 且不自行拉起，res=%+v started=%d", res, started)
 	}
 
-	// 模拟核心重启后台账仍保留待打开消息
 	m2 := NewManager(Deps{
 		Host: HostRuntime{
 			Start: func(host.StartOptions) (Link, error) {
@@ -344,7 +333,6 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 	}, func(int, any) {})
 	defer m2.Release()
 
-	// 用户打开目标对话后自动投递暂存消息
 	if _, err := m2.Request(1, "conv.open", []byte(`{"conv":"t","session":"`+targetSid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +365,6 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 		t.Fatalf("发往目标进程的文本应包裹带 msg-id 的 <zeta-peer-message> 信封")
 	}
 
-	// 2. 低权限 -> 高权限自动放行目标应触发 permission-mismatch 扣留
 	c := m2.bySession[targetSid]
 	_, _ = c.Call(func() (any, error) {
 		c.modes.user = "auto"
@@ -395,7 +382,6 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 		t.Fatalf("低权限发高权限应触发扣留，got=%+v", held)
 	}
 
-	// 3. 超过 MaxPeerAutoHops 应触发 loop-guard 扣留
 	loopHeld, err := m2.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 对话", PeerDeliveryRequest{
 		From:            from,
 		FromAutoApprove: true,
@@ -453,13 +439,11 @@ func TestHistoryForgedPeerEnvelopeRejected(t *testing.T) {
 	if forged.Peer != "" || forged.PeerSession != "" || forged.Text != forgedRaw {
 		t.Fatalf("未登记台账的同形信封应按普通用户文本还原，got=%+v", forged)
 	}
-	// 合法 msg-id 应以台账中可信的 FromName/FromSession/FromHarness 覆盖信封里的伪造属性
 	realItem := hist.reducer.Items[1]
 	if realItem.Peer != "真实发信方" || realItem.PeerSession != "44444444-4444-4444-8444-444444444444" || realItem.PeerHarness != sessionproto.HarnessCodex || realItem.Text != "真实正文" {
 		t.Fatalf("已登记台账的信封应以可信台账覆盖属性，got=%+v", realItem)
 	}
 
-	// 复制已知 msg-id 到另一条不匹配的会话中必须被 ToSession 校验拒绝
 	otherHist := readHistoryWithLedger(HistoryResult{
 		Events: []HistoryEvent{{
 			Type:            "user",
@@ -497,7 +481,6 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 		Harness: sessionproto.HarnessClaude,
 	}
 
-	// 1. 用户已打开空闲历史对话（len(holders)>0 且 proc==nil）：应直接启动投递，而非卡在 queued_for_open
 	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"x","session":"`+targetSid+`","cwd":"/repo","harness":"codex"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +493,6 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 		t.Fatalf("已打开空闲对话应直接启动并投递，res=%+v err=%v links=%d", res, err, len(links))
 	}
 
-	// 2. 目标正在回答（busy=true）：以默认 after_turn 投递应返回 queued，上轮 result 结束后出队上屏仍保留 Peer 元数据
 	qRes, err := m.DeliverPeer(targetSid, sessionproto.HarnessCodex, "Codex 实现", PeerDeliveryRequest{
 		From:            from,
 		FromAutoApprove: true,
@@ -536,7 +518,6 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 		t.Fatalf("忙时排队出队后应保留 Peer 元数据，got=%+v", peers)
 	}
 
-	// 3. Codex 自动审批视为免审批：低权限发信触发扣留；用户选 ReplyAllow（仅本次）交付且不把 hop 清零
 	links[0].emit(host.Line{Data: []byte(`{"type":"result","subtype":"success","is_error":false}`)})
 	_, _ = c.Call(func() (any, error) {
 		c.modes.user = "full-auto"
@@ -599,7 +580,6 @@ func TestClaudePeerHoldSanitizedSampleReplay(t *testing.T) {
 		}
 		return ids, nil
 	})
-	// 样本里 hold-sample-1 保持待决，hold-sample-2 随后 expired 被撤回
 	ids := v.([]string)
 	if len(ids) != 1 || ids[0] != "peer:hold-sample-1" {
 		t.Fatalf("脱敏样本回放后应仅剩 peer:hold-sample-1，got=%v", ids)
@@ -617,7 +597,6 @@ func TestParseDeniedPeerRules(t *testing.T) {
 	}
 }
 
-// 用户打开对话后补投递暂存消息，目标进程起不来：对话里提示「投递待打开的跨对话消息失败」，后面的原因按界面语言说。
 func TestQueuedPeerStartFailureNotice(t *testing.T) {
 	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
 	const targetSid = "55555555-5555-4555-8555-555555555555"

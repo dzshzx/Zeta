@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 )
 
-// 闲置超时（多久结束闲着的进程）：经真的 serve 和核心读写，写下的值 host-run 守护进程（host.ReadIdleLimit）读得到。
 func TestSystemIdleThroughServe(t *testing.T) {
 	t.Setenv("ZETA_IDLE_LIMIT", "")
 	e := testEnv(t)
@@ -39,7 +38,6 @@ func TestSystemIdleThroughServe(t *testing.T) {
 	}
 }
 
-// 文件没有或写坏了时，守护进程和核心都按默认的 10 分钟算。
 func TestIdleLimitFallsBack(t *testing.T) {
 	t.Setenv("ZETA_IDLE_LIMIT", "")
 	e := testEnv(t)

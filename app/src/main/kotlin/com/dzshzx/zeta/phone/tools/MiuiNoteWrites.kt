@@ -78,8 +78,6 @@ internal object MiuiNoteWrites {
         }
     }
 
-    // ---- 回答 ----
-
     /** 工具服务答的 JSON；工具报错或答 success: false 时抛出它的原话。 */
     fun result(reply: AppToolCall.Reply): JsonObject {
         if (reply.isError)
@@ -96,8 +94,6 @@ internal object MiuiNoteWrites {
 
     /** note_create 交回的新便签编号。 */
     fun createdId(result: JsonObject): Long? = result.long("noteId")?.takeIf { it > 0 }
-
-    // ---- 核对 ----
 
     /** 便签存正文前做的处理：正文里有反斜杠时，把字面的 \n、\r\n 换成换行。 */
     fun stored(content: String): String =

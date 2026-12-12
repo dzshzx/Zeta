@@ -7,7 +7,6 @@ import android.graphics.Paint
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 
-/** 生成一张纯色带文字标签的 PNG data URL，供图片解码、画廊与缩放测试使用。 */
 internal fun testPicture(width: Int, height: Int, color: Int, label: String = ""): String {
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     try {

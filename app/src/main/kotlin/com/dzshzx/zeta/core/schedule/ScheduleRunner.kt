@@ -75,10 +75,8 @@ class ScheduleRunner(
         val timeout = Runnable { onTimeout(this) }
     }
 
-    /** 进行中的运行，按“来源:id”。 */
     private val runs = LinkedHashMap<String, Run>()
 
-    /** 正在查环境或会话记录、还没真正开始的（冷启动或接着同一个对话时）。 */
     private val starting = HashSet<String>()
 
     fun isRunning(taskId: String): Boolean = isRunning(ScheduleRecords, taskId)
@@ -108,7 +106,6 @@ class ScheduleRunner(
     fun fire(id: String, plannedAt: Long, now: Long = nowMs()) {
         val task = ScheduleStore.find(app, id)
         if (task == null || !task.enabled) {
-            // 任务删了或关了，闹钟却还在（比如上次没来得及取消）
             if (task == null) ScheduleAlarms.cancel(app, id)
             return
         }
@@ -117,7 +114,6 @@ class ScheduleRunner(
         if (task.rule is ScheduleRule.Once) {
             ScheduleStore.updateTask(app, id) { it.copy(enabled = false) }
         } else {
-            // 从排定的时刻往后算，送达晚了几秒也不会把同一次再排一遍
             val after = Instant.ofEpochMilli(maxOf(now, plannedAt))
             Schedules.nextTrigger(task.rule, after, ZoneId.systemDefault())?.let {
                 ScheduleAlarms.arm(app, id, it.toEpochMilli())
@@ -137,7 +133,6 @@ class ScheduleRunner(
         if (isRunning(records, spec.id))
             return skip(records, spec.id, Strings.scheduleSkipStillRunning())
         val backend = spec.backend
-        // 冷进程里还没查过 Linux 环境：查完再跑这一次，期间算在跑（同一个任务不会再起一次）
         if (
             !deviceSettings.usable(backend) &&
                 whenLocalChecked(backend) {
@@ -209,7 +204,6 @@ class ScheduleRunner(
         return null
     }
 
-    /** 在主线程上：查过了原来的会话 [found]（null 是没查成），接着它跑；被删了就另开一个，以后接着新的这个。 任务这期间被删了就不跑。 */
     private fun launchResumed(
         records: RunRecords,
         spec: RunSpec,
@@ -227,7 +221,6 @@ class ScheduleRunner(
                             return
                         },
             )
-        // 没查成不等于被删了：这次不跑，下次再查，不另开对话
         if (found == null) {
             releaseWakeLock(key)
             fail(records, named, manual, now, Strings.scheduleResumeLookupFailed())
@@ -245,7 +238,6 @@ class ScheduleRunner(
                     harness = summary.harness,
                 )
             } else {
-                // 原来的会话找不到了（被删了）：另开一个，以后接着新的这个
                 Conversation(
                     conversations,
                     spec.cwd ?: deviceSettings.defaultCwd(spec.backend),
@@ -272,7 +264,6 @@ class ScheduleRunner(
             fail(records, spec, manual, now, deviceSettings.unavailableReason(spec.backend))
             return
         }
-        // 接着已经开着的进程：说明进不了系统提示词（起进程时才给），附在指令后面一起发
         val prompt =
             spec.prompt.trim().let {
                 if (conversation.isProcessAlive) it + "\n\n[Zeta] " + spec.hint else it
@@ -436,7 +427,6 @@ class ScheduleRunner(
         return reason
     }
 
-    /** 会话号一到就记下来：“上次运行”点进去、接着同一个对话都靠它（/clear 换了会话也跟着换）。 */
     private fun syncSession(run: Run) {
         val session = run.conversation.sessionId ?: return
         if (session == run.savedSession) return
@@ -451,7 +441,6 @@ class ScheduleRunner(
         }
     }
 
-    /** 等用户确认时提醒一次（同一个请求号不重复发）。 */
     private fun syncPending(run: Run) {
         val conversation = run.conversation
         val pending = conversation.pending ?: return
@@ -514,11 +503,8 @@ class ScheduleRunner(
         DiagLog.log(
             outcomeLevel(outcome),
             DiagTopic.Schedule,
-            // 不记结果摘要：那是对话内容
             "后台任务（${run.records.kind}）$name 结束：" + outcome.label,
         )
-        // 用户叫停的、没有变化的不提醒（上一次的结果通知留着：用户可能还没看到）；用户正看着这个对话也不必提醒；
-        // 屏幕底部弹了结果卡片的不响铃
         if (alert && !conversations.isWatching(conversation)) {
             notify(
                 run.key,
@@ -530,7 +516,6 @@ class ScheduleRunner(
             )
         }
         if (run.freshSession && session != null && current != null) {
-            // 新开的会话按任务名起标题（侧栏里认得出是哪个任务、哪一次）
             val title = freshTitle(run, name)
             sessionList.lookup(session) { sessionList.rename(it, title) }
         }
@@ -562,7 +547,6 @@ class ScheduleRunner(
         }
     }
 
-    /** 诊断日志里一次运行的结局记成什么级别：做完、没变化、被叫停是信息，别的是警告。 */
     private fun outcomeLevel(outcome: RunOutcome): DiagLevel =
         if (
             outcome == RunOutcome.Done ||
@@ -572,7 +556,6 @@ class ScheduleRunner(
             DiagLevel.Info
         else DiagLevel.Warn
 
-    /** 这次新开的会话的标题：每次都开新会话的带上开始的时刻，好分出是哪一次。 */
     private fun freshTitle(run: Run, name: String): String =
         if (run.newSession)
             name +
@@ -580,9 +563,6 @@ class ScheduleRunner(
                 stamp().format(Instant.ofEpochMilli(run.startedAt).atZone(ZoneId.systemDefault()))
         else name
 
-    // ---- 通知 ----
-
-    /** 每一项一条（新的替换旧的），tag 是“来源:id”。[key] 是要打开的对话，null 时只打开 Zeta。[silent] 见 [Notifier.post]。 */
     private fun notify(
         tag: String,
         title: String,
@@ -603,8 +583,6 @@ class ScheduleRunner(
             silent = silent,
         )
     }
-
-    // ---- 小工具 ----
 
     private val wakeHolders = HashSet<String>()
     private var scheduleWakeLock: PowerManager.WakeLock? = null
@@ -635,7 +613,6 @@ class ScheduleRunner(
         scheduleWakeLock = null
     }
 
-    /** 新会话标题后面带的开始时刻，按界面语言写（存下来的标题用发起的这一端的语言，docs/i18n.md）。 */
     private fun stamp(): DateTimeFormatter =
         DateTimeFormatter.ofPattern(
             Strings.scheduleFreshTitleTimePattern(),

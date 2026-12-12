@@ -14,7 +14,6 @@ import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 画一份文档时一路往下传的东西：样式、逐字显现（流式回答才有，静态显示为 null），以及当前所在的引用深度和列表层级。 */
 @Immutable
 internal class MarkdownScope(
     val style: MarkdownStyle,
@@ -27,10 +26,6 @@ internal class MarkdownScope(
     fun inList() = MarkdownScope(style, reveal, quoteDepth, listLevel + 1)
 }
 
-/**
- * 一个文字块（段落、标题、表格单元格、代码块正文）。静态显示经 [FindableText]（页面内查找的高亮和行内代码底块都由它画）， 编号就是块的
- * offset；逐字显现时用普通文字组件加显现裁剪，底块接在修饰链最后，跟着字一起出现。 [mathMaxWidth] 是行内公式的最大宽度，null 时按窗口宽度算。
- */
 @Composable
 internal fun MarkdownTextView(
     block: MarkdownTextBlock,
@@ -69,7 +64,6 @@ internal fun MarkdownTextView(
     }
 }
 
-/** 不参与查找的一段文字（公式排版失败时的原文）：静态显示是普通文字，流式时同样逐字显现。 */
 @Composable
 internal fun MarkdownPlainText(
     text: AnnotatedString,
@@ -101,7 +95,6 @@ private fun RevealingText(
 ) {
     val tracker = reveal.tracker(key)
     val backdrop = rememberInlineCodeBackdrop(text)
-    // 裁剪边缘逐帧变化：按动画文字排版，字形位置不随裁剪抖动
     val animated = remember(style) { style.copy(textMotion = TextMotion.Animated) }
     Text(
         text = text,

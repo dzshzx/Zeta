@@ -19,7 +19,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 数字助理单独定的模型和思考强度只用在它开的对话上，不改新对话的设置。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -70,7 +69,6 @@ class AssistantPresetTest {
         }
     }
 
-    /** 没单独定：和新对话一样不指定，由 Claude Code 照它的设置定。 */
     @Test
     fun unsetFollowsClaudeCode() {
         Settings.of(app).env = Fixtures.env

@@ -49,7 +49,6 @@ data class HubBackgroundSendSpec(
     val key: String = "",
 )
 
-/** 构造发往 `zeta-hub` 对话与本机门控 RPC 的 JSON 参数（统一经 `core/hub/wire` `@Serializable` DTO 编码）。 */
 internal object HubConvParams {
     fun refParams(convId: String): JsonObject =
         HubWireJson.encodeObject(ConvRefParamsWire.serializer(), ConvRefParamsWire(convId))

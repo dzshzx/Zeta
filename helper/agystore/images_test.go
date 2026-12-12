@@ -14,9 +14,6 @@ const imagesSID = "e5555555-5555-5555-5555-555555555555"
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
-// 用户随消息发的图存进 brain/<id>/.zeta_images/，索引追加进 .zeta_images.json（按轮记，不覆盖以前的）；
-// 文件名是 t<轮>-<第几张><扩展名>，没给类型按 PNG；解不开、空的跳过。读历史时按轮挂到对应的用户消息上，
-// 取图时类型以索引记的为准。
 func TestUserImagesSavedPerTurnAndShownInHistory(t *testing.T) {
 	agyDir := t.TempDir()
 	path := writeTestTranscript(t, agyDir, imagesSID,
@@ -26,7 +23,7 @@ func TestUserImagesSavedPerTurnAndShownInHistory(t *testing.T) {
 	)
 	SaveUserImages(agyDir, imagesSID, 0, []ImageInput{
 		{Data: b64("png-0")},
-		{MediaType: "image/jpeg", Data: "aGVsbG8gd29y*"}, // 前半段解得开，整段不是 base64
+		{MediaType: "image/jpeg", Data: "aGVsbG8gd29y*"},
 		{MediaType: "image/jpeg", Data: b64("jpeg-2")},
 		{MediaType: "image/gif"},
 	})
@@ -36,7 +33,7 @@ func TestUserImagesSavedPerTurnAndShownInHistory(t *testing.T) {
 		{Turn: 0, File: "t0-0.png", MediaType: "image/png"},
 		{Turn: 0, File: "t0-2.jpg", MediaType: "image/jpeg"},
 		{Turn: 1, File: "t1-0.webp", MediaType: "image/webp"},
-		{Turn: 1, File: "t1-1.png", MediaType: "image/heic"}, // 认不得的类型存成 .png，取时仍报索引记的类型
+		{Turn: 1, File: "t1-1.png", MediaType: "image/heic"},
 	}
 	if got := ReadUserImages(agyDir, imagesSID); !reflect.DeepEqual(got, want) {
 		t.Fatalf("索引：%+v\nwant %+v", got, want)
@@ -72,7 +69,6 @@ func TestUserImagesSavedPerTurnAndShownInHistory(t *testing.T) {
 	}
 }
 
-// 文件格式：.zeta_images.json 是 [{turn, file, mediaType}]。照这个格式写的旧索引读得出；没记类型的按扩展名认。
 func TestUserImagesIndexFormat(t *testing.T) {
 	agyDir := t.TempDir()
 	brain := filepath.Join(agyDir, "brain", imagesSID)
@@ -98,7 +94,6 @@ func TestUserImagesIndexFormat(t *testing.T) {
 	}
 }
 
-// 存不了、取不了的：会话号不对、会话目录还没有时不存（不替 agy 建目录）；位置不带 agy: 前缀、带路径、文件不在都取不到。
 func TestUserImagesRefusals(t *testing.T) {
 	agyDir := t.TempDir()
 	SaveUserImages(agyDir, imagesSID, 0, []ImageInput{{Data: b64("png")}})

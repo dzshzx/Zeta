@@ -20,7 +20,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// memProbeServer 是用于验证 KeyStoreResolver 与两步 TOFU 探测的进程内 SSH 模拟服务（只经 127.0.0.1 回环建连，不起任何子进程）。
 type memProbeServer struct {
 	listener     net.Listener
 	hostKey      ssh.Signer
@@ -152,7 +151,6 @@ func (s *memProbeServer) close() {
 	s.wg.Wait()
 }
 
-// stubKeyStore 记录密钥库读取与 DropKey 调用，以同一接口覆盖默认文案与 Android 自定义文案两套行为。
 type stubKeyStore struct {
 	mu          sync.Mutex
 	own         ssh.Signer
@@ -215,7 +213,6 @@ type keyStoreProfile struct {
 	wantOwnUnavailFn func(err error) string
 }
 
-// 用进程内 SSH 模拟服务一次覆盖 KeyStoreResolver 在默认文案与 Android 文案下的认证解析、错误文案与两步 TOFU 原语。
 func TestKeyStoreResolverAndTwoStepTOFU(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 
@@ -272,7 +269,6 @@ func runKeyStoreProfileTest(t *testing.T, prof keyStoreProfile) {
 
 func assertTwoStepTOFU(t *testing.T, devices *Devices, srv *memProbeServer, store *stubKeyStore) sshlink.HostKeyInfo {
 	t.Helper()
-	// 1. 两步 TOFU 第一步：仅握手取主机公钥与指纹，不触碰 KeyStore、不认证、不执行命令。
 	info, err := devices.FetchHostKey(context.Background(), "zeta@mem.local")
 	if err != nil {
 		t.Fatalf("FetchHostKey: %v", err)
@@ -288,7 +284,6 @@ func assertTwoStepTOFU(t *testing.T, devices *Devices, srv *memProbeServer, stor
 		t.Fatalf("FetchHostKey auth=%d exec=%d, want 0/0", srv.authAttempts.Load(), srv.execCount.Load())
 	}
 
-	// 2. 两步 TOFU 第二步：拒绝空 expected 与不匹配的主机公钥（不触发私钥认证）。
 	if _, err := devices.ProbeVerified(context.Background(), "zeta@mem.local", "", ""); err == nil {
 		t.Fatal("ProbeVerified with empty expected must fail")
 	}
@@ -301,7 +296,6 @@ func assertTwoStepTOFU(t *testing.T, devices *Devices, srv *memProbeServer, stor
 		t.Fatalf("mismatched ProbeVerified attempted auth %d times", srv.authAttempts.Load())
 	}
 
-	// 3. 两步 TOFU 第二步：带已确认 HostKey 自动模式试通 k-2 并返回完整 Found。
 	found, err := devices.ProbeVerified(context.Background(), "zeta@mem.local", info.HostKey, "")
 	if err != nil {
 		t.Fatalf("ProbeVerified: %v", err)
@@ -315,7 +309,6 @@ func assertTwoStepTOFU(t *testing.T, devices *Devices, srv *memProbeServer, stor
 
 func assertKeyStoreErrors(t *testing.T, devices *Devices, resolver *KeyStoreResolver, store *stubKeyStore, hostKey string, prof keyStoreProfile) {
 	t.Helper()
-	// 4. 指定被拒的导入私钥与自身私钥：按对应平台文案报错。
 	if _, err := devices.ProbeVerified(context.Background(), "zeta@mem.local", hostKey, "k-1"); err == nil || err.Error() != prof.wantImpRejected() {
 		t.Fatalf("rejected imported err = %v, want %q", err, prof.wantImpRejected())
 	}
@@ -323,7 +316,6 @@ func assertKeyStoreErrors(t *testing.T, devices *Devices, resolver *KeyStoreReso
 		t.Fatalf("rejected own err = %v, want %q", err, prof.wantOwnRejected())
 	}
 
-	// 5. 指定缺失导入密钥与自身密钥不可用报错。
 	store.DropKey("k-1")
 	if _, err := resolver.Resolve("zeta@mem.local", "k-1"); err == nil || err.Error() != locales.SshImportedKeyInvalid() {
 		t.Fatalf("missing imported key err = %v", err)
@@ -333,7 +325,6 @@ func assertKeyStoreErrors(t *testing.T, devices *Devices, resolver *KeyStoreReso
 		t.Fatalf("own unavailable err = %v, want %q", err, prof.wantOwnUnavailFn(store.ownErr))
 	}
 
-	// 6. 切换英文后，既有 Rejected 错误随语言变化。
 	i18n.SetLocaleFunc(func() string { return "en" })
 	if got := resolver.Rejected(sshlink.Route{SignerIDs: []string{sshlink.KeyZeta}}).Error(); got != prof.wantOwnRejected() {
 		t.Fatalf("en own rejected = %q, want %q", got, prof.wantOwnRejected())

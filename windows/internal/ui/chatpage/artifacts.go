@@ -32,12 +32,10 @@ type artifactDoc struct {
 	copiedAt time.Time
 }
 
-// openArtifacts 打开对话产物页。
 func (p *chatPane) openArtifacts() {
 	p.pages.stack = append(p.pages.stack, subpage{artifacts: true})
 }
 
-// openArtifact 打开一份文档产物，在后台读它的正文。
 func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	if p.src == nil || p.src.Conv == nil {
 		return
@@ -50,7 +48,6 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	a.loadArtifactDoc(p, d)
 }
 
-// loadArtifactDoc 在后台重读同一份文档产物：先清掉上次结果和失败，再用 round 拦住晚到的旧请求。
 func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 	if p.src == nil || p.src.Conv == nil {
 		return
@@ -85,7 +82,6 @@ func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
 	})
 }
 
-// artifactChunkLines 是纯文字每块多少行：一块一个文字元素，长文不用一次排完整篇。
 const artifactChunkLines = 200
 
 func textChunks(text string) []string {
@@ -115,7 +111,6 @@ func artifactGroups(list []coreapi.ArtifactInfo) (images, docs, others []coreapi
 	return images, docs, others
 }
 
-// artifactMeta 是「大小 · 改动时间」（本地的月-日 时:分）；时间认不出时只有大小。
 func artifactMeta(art coreapi.ArtifactInfo) string {
 	meta := attach.FormatBytes(art.Size)
 	if t, err := time.Parse(time.RFC3339Nano, art.UpdatedAt); err == nil {
@@ -132,10 +127,8 @@ const (
 	artifactImagePending  = 0.75
 )
 
-// artifactPreviewHeight 是文档卡片里正文预览那一截的高：一行两张卡片对得齐，再长的裁掉、往下渐隐。
 const artifactPreviewHeight = 164
 
-// artifactsPage 是对话产物页：不分组，直接露出内容。图片是一格格按比例的大图，文档是带正文开头的卡片，认不出的文件缩成末尾的一排小标签。
 func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	widget.Header(c, locales.ChatArtifactsTitle(), func() { a.back(p) })
@@ -157,7 +150,6 @@ func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
 	})
 }
 
-// artifactImages 是图片产物的一格格大图，排不下时折行；点一格看大图，左右能翻到别的图片产物。文件名和大小压在图底下一条渐深的带子上。
 func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 	k := widget.Of(c)
 	subInk := widget.For(true).Secondary
@@ -185,7 +177,6 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 	})
 }
 
-// artifactDocs 是文档产物的卡片，一行两张。
 func (a *Page) artifactDocs(c *ui.Context, p *chatPane, docs []coreapi.ArtifactInfo) {
 	if p.artifactPreview == nil {
 		p.artifactPreview = chatview.NewDocument()
@@ -262,7 +253,6 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 	})
 }
 
-// artifactDocPage 是一份文档产物：Markdown 照回答的样子排，别的文字用等宽字；顶栏带折行开关与复制全文。
 func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	wrapped := a.wrapLines()

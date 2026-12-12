@@ -141,7 +141,6 @@ func (p *Page) openMcp() {
 	p.reloadMcp(true)
 }
 
-// reloadMcp 重读配置；check 时接着做一遍健康检查（慢）。
 func (p *Page) reloadMcp(check bool) {
 	p.mcp.load.goLoad(func(ctx context.Context) func() {
 		list, err := p.opts.Core.McpServers(ctx, p.opts.Cwd)
@@ -223,7 +222,6 @@ func (p *Page) mcpPage(c *ui.Context) {
 	p.addServerDialog(c)
 }
 
-// serverSummary：不是用户配置的先写范围，再是地址或命令。
 func serverSummary(s coreapi.McpServer) string {
 	prefix := ""
 	if s.Scope != "user" {
@@ -239,7 +237,6 @@ func target(s coreapi.McpServer) string {
 	return s.URL
 }
 
-// formProblem 只做名称与命令的本地判空以便即时提示，其余格式校验交由核心返回本地化报错。
 func formProblem(f serverForm) string {
 	switch {
 	case strings.TrimSpace(f.name) == "":
@@ -333,8 +330,6 @@ func (p *Page) addServer() {
 	})
 }
 
-// ---------- 一个服务器 ----------
-
 func (p *Page) openMcpServer(s coreapi.McpServer) {
 	m := &p.mcp
 	sc := p.push(viewMcpServer)
@@ -418,7 +413,6 @@ func issueOf(st *coreapi.McpState) string {
 	return st.Issue
 }
 
-// authSummary 是身份认证一行的说明；command 是工具在终端里的命令（OAuth 要在那里登录）。
 func authSummary(s coreapi.McpServer, command string) string {
 	switch {
 	case s.Bearer:

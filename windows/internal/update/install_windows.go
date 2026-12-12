@@ -33,7 +33,6 @@ func (in Installer) Install(msi string) error {
 	return cmd.Process.Release()
 }
 
-// installerFailed 是起不了安装程序的原因。
 func installerFailed(err error) error {
 	return &localized{locales.UpdateInstallerFailed(err.Error()), err}
 }

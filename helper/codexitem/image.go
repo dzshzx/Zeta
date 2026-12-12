@@ -73,7 +73,6 @@ func CountImages(content json.RawMessage) int {
 	return n
 }
 
-// imageProbe 报告一个字段是不是带数据的图片地址。
 type imageProbe bool
 
 func (p *imageProbe) UnmarshalJSON(raw []byte) error {

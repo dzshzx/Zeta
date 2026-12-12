@@ -16,7 +16,6 @@ internal fun Context.writeText(uri: Uri, text: String): Boolean {
     return written
 }
 
-/** 删掉系统为“保存到”建好、最后没写进东西的文件。 */
 internal fun Context.discardDocument(uri: Uri) {
     runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
 }

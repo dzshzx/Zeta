@@ -54,7 +54,6 @@ func (p *Page) reloadSkills() {
 	})
 }
 
-// pickZip 让用户选 ZIP，读好后装上。
 func (p *Page) pickZip() {
 	p.skills.importing = true
 	p.async(func(ctx context.Context) func() {
@@ -112,7 +111,6 @@ func (p *Page) skillsPage(c *ui.Context) {
 	p.skillDialogs(c)
 }
 
-// userSkillsFooter 是用户安装那一组的说明：装在哪（files.skills）；能单独启停 Skill（caps.skill_toggle）时再说停用的后果。
 func userSkillsFooter(h sessionproto.HarnessInfo) string {
 	toggle := ""
 	if h.Caps.SkillToggle {
@@ -149,7 +147,6 @@ func (p *Page) userSkills(c *ui.Context) {
 	})
 }
 
-// syncedSkills 是别处管的技能（账号同步、工作区或插件带的），只列出来。
 func (p *Page) syncedSkills(c *ui.Context) {
 	s := &p.skills
 	if s.data == nil || len(s.data.Synced) == 0 {

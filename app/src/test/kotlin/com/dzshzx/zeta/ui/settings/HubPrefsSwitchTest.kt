@@ -25,10 +25,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * 设置首页里归属中枢的开关（以「自动加载网络图片」为例）：打开设置时向中枢要一次偏好（prefs），开关照中枢给的值显示；点一下把新值写回中枢 （prefs.set）。存进
- * zeta.json、重启后重新读取由中枢的测试管（hub/mobile TestPrefs、hub/settings TestAutoLoadRemoteImagesKey）。
- */
 class HubPrefsSwitchTest : ComposeUiTest() {
     private fun showSettings(stored: Boolean): Pair<ZetaRuntime, InMemoryHubTransport> {
         val flag = AtomicBoolean(stored)
@@ -62,7 +58,6 @@ class HubPrefsSwitchTest : ComposeUiTest() {
         return runtime to transport
     }
 
-    /** 那一行里的开关（整行可点，开没开记在行里的开关上）。 */
     private val switch
         get() =
             compose.onNode(
@@ -74,10 +69,8 @@ class HubPrefsSwitchTest : ComposeUiTest() {
                 useUnmergedTree = true,
             )
 
-    /** 中枢里是开着的：开关显示开，点了写回关。 */
     @Test fun onInTheHubShowsOnAndTurnsOff() = flip(stored = true)
 
-    /** 中枢里是关着的：开关显示关，点了写回开。 */
     @Test fun offInTheHubShowsOffAndTurnsOn() = flip(stored = false)
 
     private fun flip(stored: Boolean) {
@@ -85,7 +78,6 @@ class HubPrefsSwitchTest : ComposeUiTest() {
         if (stored) switch.assertIsOn() else switch.assertIsOff()
 
         switch.performClick()
-        // 开关上的开没开跟着滑块动画走，等滑块滑到头
         advanceUi(1_000)
         runtime.bridge.flush()
         if (stored) switch.assertIsOff() else switch.assertIsOn()

@@ -40,10 +40,8 @@ type Client struct {
 	Key       ed25519.PublicKey     // 核对清单签名的公钥，空时是内置的发版公钥 releaseKey
 }
 
-// stallLimit 是这么久既没连上也没收到数据就算超时。
 const stallLimit = 20 * time.Second
 
-// errStalled 是 stallLimit 到点时取消请求的原因。
 var errStalled = errors.New("stalled")
 
 // Manifest 取清单，核对签名后解析。每一处都从同一处取清单和旁边的签名（地址加 .sig）：签名不对就换下一处。
@@ -80,7 +78,6 @@ func (c *Client) Manifest(ctx context.Context) (*Manifest, error) {
 	return m, err
 }
 
-// read 取 u 的内容，最多 limit+1 字节：比 limit 长的由调用方判定。
 func (c *Client) read(ctx context.Context, u string, limit int) ([]byte, error) {
 	var data []byte
 	err := c.get(ctx, u, func(body io.Reader) error {
@@ -107,7 +104,6 @@ func (c *Client) Download(ctx context.Context, p Package, dest string, progress 
 	})
 }
 
-// save 把 body 写进 part，边写边算 sha256、报进度；比清单写的大、小或 sha256 不对时返回错误。
 func save(body io.Reader, part string, p Package, u string, progress func(int64)) error {
 	f, err := os.Create(part)
 	if err != nil {
@@ -133,10 +129,8 @@ func save(body io.Reader, part string, p Package, u string, progress func(int64)
 	return f.Close()
 }
 
-// saveFailed 是下载的文件存不下的原因。
 func saveFailed(err error) error { return &localized{locales.UpdateSaveFailed(err.Error()), err} }
 
-// localized 是一句按界面语言写好的原因，底下连着原来的错误（errors.Is、errors.As 照样认得）。
 type localized struct {
 	text string
 	err  error
@@ -145,7 +139,6 @@ type localized struct {
 func (e *localized) Error() string { return e.text }
 func (e *localized) Unwrap() error { return e.err }
 
-// counter 数写了多少字节，每写一次报一次进度。
 type counter struct {
 	w        io.Writer
 	n        int64
@@ -161,7 +154,6 @@ func (c *counter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// each 对 src 的每个镜像地址做 try，第一个成功就返回；都失败时把每个地址的原因用「；」连起来。ctx 取消时立即返回 ctx 的错误。
 func (c *Client) each(ctx context.Context, src string, try func(context.Context, string) error) error {
 	mirrors := c.Mirrors
 	if mirrors == nil {
@@ -181,7 +173,6 @@ func (c *Client) each(ctx context.Context, src string, try func(context.Context,
 	return errors.New(strings.Join(reasons, locales.UpdateReasonSeparator()))
 }
 
-// get 请求 u，HTTP 200 时把响应体交给 read。stallLimit 内既没连上也没收到数据就取消这次请求。
 func (c *Client) get(ctx context.Context, u string, read func(io.Reader) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -213,7 +204,6 @@ func (c *Client) get(ctx context.Context, u string, read func(io.Reader) error) 
 	return stalled(ctx, read(&resetReader{r: resp.Body, timer: timer, after: stallLimit}))
 }
 
-// stalled 把因 stallLimit 到点而取消的请求报成超时。
 func stalled(ctx context.Context, err error) error {
 	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
 		return errStalled
@@ -221,7 +211,6 @@ func stalled(ctx context.Context, err error) error {
 	return err
 }
 
-// resetReader 每收到数据就把超时的计时器拨回去：慢但一直在动的下载不算超时。
 type resetReader struct {
 	r     io.Reader
 	timer *time.Timer
@@ -236,7 +225,6 @@ func (r *resetReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// reason 是一个地址失败的原因，给人看的一句话。内容不对的（已经是这样的一句话）原样用，网络错误换成说法。
 func reason(u string, err error) string {
 	var dns *net.DNSError
 	var ne net.Error
@@ -251,14 +239,12 @@ func reason(u string, err error) string {
 	return err.Error()
 }
 
-// isNetwork 说 err 是不是请求本身出的错（连不上、断开），而不是内容不对。
 func isNetwork(err error) bool {
 	var ue *url.Error
 	var oe *net.OpError
 	return errors.As(err, &ue) || errors.As(err, &oe) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-// host 是地址里的主机（带端口），原因里说是哪一处。
 func host(u string) string {
 	if p, err := url.Parse(u); err == nil && p.Host != "" {
 		return p.Host
@@ -266,7 +252,6 @@ func host(u string) string {
 	return u
 }
 
-// fileSHA256 是文件的 SHA-256（小写十六进制）。
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {

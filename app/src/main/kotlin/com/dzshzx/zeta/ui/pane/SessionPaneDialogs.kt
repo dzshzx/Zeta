@@ -11,10 +11,6 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.rememberRetained
 
-/**
- * 侧栏全部互斥弹窗的统一宿主：由单一 [SessionPaneDialog] 驱动结束/归档确认、单条删除、批量删除与重命名输入框。 各类对话框都是 Miuix 的 Overlay
- * 组件，在关闭动画期间通过 [rememberRetained] 保持文案稳定。
- */
 @Composable
 internal fun SessionPaneDialogs(
     dialog: SessionPaneDialog,
@@ -45,7 +41,6 @@ internal fun SessionPaneDialogs(
     BatchDeleteDialog(
         batch = dialog as? SessionPaneDialog.BatchDelete,
         onConfirm = { removable ->
-            // 确认框开着时才开始进行的也不删：删除会结束它的对话进程
             val targets = deletable(removable, sessionList::isActive)
             sessionList.delete(targets)
             onDropFar(targets)
@@ -64,7 +59,6 @@ internal fun SessionPaneDialogs(
     )
 }
 
-/** 多选里点“删除”：正在进行的不删，剩下的交给 [onConfirm] 去确认；一个都删不了时只提示。 */
 internal fun askBatchDelete(
     chosen: List<SessionSummary>,
     sessionList: SessionList,
@@ -79,7 +73,6 @@ internal fun askBatchDelete(
     }
 }
 
-/** 确认删除单个对话：确认框开着时它开始进行了就不删，提示一声。 */
 private fun confirmDelete(
     prompt: DeletePrompt?,
     sessionList: SessionList,
@@ -91,10 +84,6 @@ private fun confirmDelete(
     else if (prompt != null) platform.toast(Strings.sidebarRunningNotDeleted())
 }
 
-/**
- * 单条删除和批量删除同一个规矩：正在进行的、别处的 Claude Code 开着的，都不删。
- * 只提示还是确认删除在打开时定下（DeletePrompt），框开着时对话结束了也不会把“知道了”换成“删除”。
- */
 @Composable
 private fun DeleteDialogs(
     deleting: DeletePrompt?,
@@ -125,7 +114,6 @@ private fun DeleteDialogs(
     )
 }
 
-/** 先问再做的确认框（同聊天页顶栏的结束对话）：字在打开时定下（[ConfirmPrompt]），确认后做它的事，再调 [onConfirmed]。 */
 @Composable
 private fun ConfirmPromptDialog(
     prompt: ConfirmPrompt?,
@@ -147,7 +135,6 @@ private fun ConfirmPromptDialog(
     )
 }
 
-/** 批量删除的确认框；正在进行而被跳过的数量一并注明。 */
 @Composable
 private fun BatchDeleteDialog(
     batch: SessionPaneDialog.BatchDelete?,
@@ -169,7 +156,6 @@ private fun BatchDeleteDialog(
     )
 }
 
-/** 会话重命名输入框；关闭动画期间保留上次草稿文本，避免界面闪烁空白。 */
 @Composable
 private fun RenameDialog(
     rename: SessionPaneDialog.Rename?,

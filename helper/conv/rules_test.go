@@ -17,9 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// 核心替客户端算好的对话规则：任务清单、原样重发、各轮能做什么、别处占用、斜杠命令、后台命令输出、子代理概要。
-
-// toolCall 是 Claude Code 调一次工具的两行：调用和结果（result 为空时只有调用，结果还没来）。
 func toolCall(msg, id, name, input, result string, failed bool) []string {
 	lines := []string{`{"type":"assistant","message":{"id":"` + msg + `","content":[{"type":"tool_use","id":"` + id +
 		`","name":"` + name + `","input":` + input + `}]}}`}
@@ -31,7 +28,6 @@ func toolCall(msg, id, name, input, result string, failed bool) []string {
 	return lines
 }
 
-// todos 是客户端 client 手里的任务清单，写成「编号 状态 内容/进行中的说法」。
 func (h *harness) todos(client int) []string {
 	list, _ := h.state(client, "todos").([]any)
 	out := []string{}
@@ -42,7 +38,6 @@ func (h *harness) todos(client int) []string {
 	return out
 }
 
-// todoPushes 是客户端 client 收到的带 todos 的 conv.state 有几条。
 func (h *harness) todoPushes(client int) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -65,7 +60,6 @@ func TestTodosFollowTaskTools(t *testing.T) {
 		t.Fatalf("还没有清单：%v", got)
 	}
 	h.feed(c, l, toolCall("m1", "t1", "TaskCreate", `{"subject":"写代码","activeForm":"正在写代码"}`, "Task #1 created successfully: 写代码", false)...)
-	// 结果还没来的那项先按调用的 id 列着
 	h.feed(c, l, toolCall("m2", "t2", "TaskCreate", `{"subject":"跑测试"}`, "", false)...)
 	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 pending 写代码/正在写代码", "t2 pending 跑测试/跑测试"}) {
 		t.Fatalf("新建中的清单：%v", got)
@@ -76,7 +70,6 @@ func TestTodosFollowTaskTools(t *testing.T) {
 	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 in_progress 写代码/正在写代码", "2 pending 跑测试/跑测试"}) {
 		t.Fatalf("改过状态的清单：%v", got)
 	}
-	// 回答文字不动清单：不推 todos
 	pushes := h.todoPushes(1)
 	h.feed(c, l, answerLines("m5", "做着呢")...)
 	if h.todoPushes(1) != pushes {
@@ -87,7 +80,6 @@ func TestTodosFollowTaskTools(t *testing.T) {
 	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 completed 写完代码/正在写代码"}) {
 		t.Fatalf("删掉一项、做完一项：%v", got)
 	}
-	// 旧清单全做完了又新建：算一份新清单
 	h.feed(c, l, toolCall("m8", "t8", "TaskCreate", `{"subject":"下一件"}`, "Task #3 created successfully: 下一件", false)...)
 	if got := h.todos(1); !reflect.DeepEqual(got, []string{"3 pending 下一件/下一件"}) {
 		t.Fatalf("新的一份清单：%v", got)
@@ -120,14 +112,12 @@ func TestTodosFromSeedAndTodoWrite(t *testing.T) {
 	if got := h.todos(1); !reflect.DeepEqual(got, []string{"todo-0 pending 收尾/收尾"}) {
 		t.Fatalf("后一次 TodoWrite 换掉整份：%v", got)
 	}
-	// 任务工具的清单不空就用它
 	h.feed(c, l, toolCall("m2", "t1", "TaskCreate", `{"subject":"任务"}`, "Task #1 created successfully: 任务", false)...)
 	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 pending 任务/任务"}) {
 		t.Fatalf("任务工具优先：%v", got)
 	}
 }
 
-// 各轮能做什么和执行时的核对一致：rewindable 同 rewindTarget，forkable 同 branchEnd 加上有会话号。
 func TestRoundsMatchTheChecks(t *testing.T) {
 	r := transcript.New("")
 	u1 := r.AddUser("一", nil, nil, "uuid-1")
@@ -158,7 +148,6 @@ func TestRoundsMatchTheChecks(t *testing.T) {
 			}
 		}
 	}
-	// 没变时不算改过，不重推
 	c := &Conversation{r: r, session: "s1"}
 	c.markRounds()
 	rev := u1.Rev()
@@ -176,7 +165,6 @@ func TestRoundsArePushed(t *testing.T) {
 		second["round_last"] != answer2["id"] || second["forkable"] != true {
 		t.Fatalf("各轮：%v %v", first, second)
 	}
-	// 新的一轮开始、操作行跟着挪
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
 	h.settle(c)
 	if third := h.item(1, "user", "三"); third["round_last"] != nil || third["rewindable"] != true {
@@ -189,10 +177,8 @@ func TestRoundsArePushed(t *testing.T) {
 	}
 }
 
-// pngData 是一张 1×1 的 PNG（base64）。
 const pngData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
-// sentUser 是写进 l 的最后一条用户消息的内容块。
 func sentUser(t *testing.T, l *fakeLink) []map[string]any {
 	t.Helper()
 	users := l.lines("user")
@@ -217,7 +203,6 @@ func TestResendRewritesTheSameMessage(t *testing.T) {
 	first := sentUser(t, l)
 	target := h.item(1, "user", "看这张图")
 
-	// 客户端只给 target 和 resend，新消息的字和图都由核心照原样拼
 	h.call(1, "conv.rewrite", map[string]any{"conv": "a", "target": target["id"], "resend": true, "text": "不看这句"})
 	req, id := waitRequest(t, l, "rewind_conversation", 1)
 	if req["target_message_uuid"] != target["uuid"] {
@@ -236,7 +221,6 @@ func TestResendRewritesTheSameMessage(t *testing.T) {
 	}
 }
 
-// 会话记录里的图由核心经 SessionImage 取回再发；取不回时什么也不剪。
 func TestResendFetchesImagesFromTheRecord(t *testing.T) {
 	h := newHarness(t)
 	var fetched atomic.Int32
@@ -295,7 +279,6 @@ func TestResendFetchesImagesFromTheRecord(t *testing.T) {
 	}
 }
 
-// 还原代码带 resend：还原成了再照原样重发。
 func TestRestoreCodeThenResend(t *testing.T) {
 	h, c, l := twoTurns(t)
 	second := h.item(1, "user", "二")
@@ -310,7 +293,6 @@ func TestRestoreCodeThenResend(t *testing.T) {
 }
 
 func TestOccupantIsWatchedAndReleases(t *testing.T) {
-	// 每轮的计时换成测试放行的：盯着的那份每等一轮就把放行用的通道交到 rounds 里
 	rounds := make(chan chan time.Time, 16)
 	old := occupantAfter
 	occupantAfter = func(time.Duration) <-chan time.Time {
@@ -355,7 +337,6 @@ func TestOccupantIsWatchedAndReleases(t *testing.T) {
 	mu.Lock()
 	status = "busy"
 	mu.Unlock()
-	// 两个客户端拿着同一个对话，也只盯一份：放行几轮，每轮只查一次，放行完只剩一份在等
 	round := nextRound()
 	before := count()
 	for i := 1; i <= 3; i++ {
@@ -378,7 +359,6 @@ func TestOccupantIsWatchedAndReleases(t *testing.T) {
 	})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 	after := count()
-	// 关掉对话并等它的后台 goroutine 都退出：这时还在盯的每一份（多盯了一份，或解开后没停）一定都在等下一轮
 	c := h.conv(1, "a")
 	c.close()
 	c.bg.Wait()
@@ -387,7 +367,6 @@ func TestOccupantIsWatchedAndReleases(t *testing.T) {
 	}
 }
 
-// 起进程时才发现被占着（held_elsewhere）：没查过那边，马上查一次，之后照样盯着。
 func TestOccupantAfterHeldElsewhere(t *testing.T) {
 	old := occupantPoll
 	occupantPoll = 10 * time.Millisecond
@@ -431,7 +410,6 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 		t.Fatalf("内部命令、没有名字的没滤掉：%v", got)
 	}
 
-	// 换一个核心（新的一份存储读同一个文件）：还没起进程，打开同一目录、别的目录都直接给
 	h2 := newHarness(t)
 	h2.m.deps.Store.Commands = NewCommandStore(path)
 	h2.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -442,7 +420,6 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 	if len(h2.links) != 0 {
 		t.Fatal("给命令还起了进程")
 	}
-	// 同一目录的优先于别处最近拿到的
 	store := NewCommandStore(path)
 	store.RememberFor(sessionproto.HarnessClaude, "/other", json.RawMessage(`[{"name":"other"}]`))
 	if got := string(store.recallFor(sessionproto.HarnessClaude, "/w")); !strings.Contains(got, "review") {
@@ -451,7 +428,6 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 	if got := string(store.recallFor(sessionproto.HarnessClaude, "/new")); !strings.Contains(got, "other") {
 		t.Fatalf("没记过的目录用最近的：%s", got)
 	}
-	// 文件坏了只是没有
 	if err := os.WriteFile(path, []byte("{坏"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +436,6 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 	}
 }
 
-// commandNames 是客户端 client 手里的斜杠命令的名字。
 func commandNames(h *harness, client int) []string {
 	var out []string
 	list, _ := h.state(client, "commands").([]any)
@@ -470,7 +445,6 @@ func commandNames(h *harness, client int) []string {
 	return out
 }
 
-// taskOutputs 是客户端 client 收到的给任务 task 的 conv.task_output 的文字。
 func (h *harness) taskOutputs(client int, task string) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -483,7 +457,6 @@ func (h *harness) taskOutputs(client int, task string) []string {
 	return out
 }
 
-// tickTaskOutput 让任务 task 排着的下一次读马上发生（不等 taskOutputPoll），返回排着没有。
 func tickTaskOutput(c *Conversation, task string) bool {
 	v, _ := c.Call(func() (any, error) {
 		w := c.taskOutputs[task]
@@ -500,7 +473,7 @@ func tickTaskOutput(c *Conversation, task string) bool {
 
 func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 	old := taskOutputPoll
-	taskOutputPoll = time.Hour // 下一次读由测试用 tickTaskOutput 叫
+	taskOutputPoll = time.Hour
 	t.Cleanup(func() { taskOutputPoll = old })
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -527,13 +500,12 @@ func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 	}
 	answer(1, "第一行\n")
 	next()
-	answer(2, "第一行\n") // 没变：不推
+	answer(2, "第一行\n")
 	next()
 	answer(3, "第一行\n第二行\n")
 	if got := h.taskOutputs(1, "b1"); !reflect.DeepEqual(got, []string{"第一行\n", "第一行\n第二行\n"}) {
 		t.Fatalf("推来的输出：%q", got)
 	}
-	// 任务结束：再读一次就不再问
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"退出码 0"}`)
 	next()
 	answer(4, "第一行\n第二行\n完成\n")
@@ -546,7 +518,6 @@ func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 	if got := h.taskOutputs(1, "b1"); len(got) != 3 || got[2] != "第一行\n第二行\n完成\n" {
 		t.Fatalf("推来的输出：%q", got)
 	}
-	// 再看一次先给读到的那份；不看了就不再记着
 	h.call(1, "conv.task_output", map[string]any{"conv": "a", "task": "b1", "watch": true})
 	h.settle(c)
 	if got := h.taskOutputs(1, "b1"); len(got) != 4 {
@@ -556,7 +527,6 @@ func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 	if v, _ := c.Call(func() (any, error) { return len(c.taskOutputs), nil }); v != 0 {
 		t.Fatalf("不看了还记着：%v", v)
 	}
-	// 不带 watch 的照旧读一次、在应答里给
 	got := make(chan any, 1)
 	go func() {
 		v, err := h.m.Request(1, "conv.task_output", []byte(`{"conv":"a","task":"b1"}`))
@@ -584,7 +554,6 @@ func TestSubagentSummaryFromTheAgentCall(t *testing.T) {
 		meta, _ := last["meta"].(map[string]any)
 		return meta["description"] == "查代码" && meta["agent_type"] == "Explore" && meta["agent_id"] == "" && last["prompt"] == "去查一下登录"
 	})
-	// 不在列表里的调用：照旧是 null
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "agent-x", "watch": true})
 	waitFor(t, "找不到调用", func() bool {
 		pushes := h.subagentPushes(1, "agent-x")
@@ -595,7 +564,7 @@ func TestSubagentSummaryFromTheAgentCall(t *testing.T) {
 func TestSubagentMetaGapsFromTheAgentCall(t *testing.T) {
 	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
 		res := foundSubagent(50, 1, false, 0, promptEvent)
-		res.Meta = SubagentMeta{AgentID: "a1", Background: boolPtr(true)} // 记录旁的 meta 读到了，说明和类型却是空的
+		res.Meta = SubagentMeta{AgentID: "a1", Background: boolPtr(true)}
 		return res, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
@@ -609,7 +578,6 @@ func TestSubagentMetaGapsFromTheAgentCall(t *testing.T) {
 	})
 }
 
-// Claude 没给标题的任务用核心起的兜底标题，另带种类码，客户端按自己的语言出字；之后给了标题就不再带。
 func TestUntitledTodoCarriesCode(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

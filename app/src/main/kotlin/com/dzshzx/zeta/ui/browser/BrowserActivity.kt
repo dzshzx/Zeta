@@ -128,7 +128,6 @@ class BrowserActivity : ComponentActivity() {
     }
 }
 
-/** 放 WebView 的容器：手指一按下就算接管（不吃掉事件，WebView 照常收到）。 */
 @SuppressLint("ViewConstructor")
 private class TakeOverFrame(context: Context) : FrameLayout(context) {
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
@@ -160,12 +159,10 @@ internal fun BrowserScreen(
         editing = false
     }
 
-    // 放在外层弹窗之前，避免抢占弹窗和菜单的返回拦截
     BackHandler(enabled = editing || canGoBack) {
         if (editing) cancelEdit() else onGoBack()
     }
 
-    // 编辑时显示完整网址并全选，平时只显示主机名
     LaunchedEffect(editing) {
         if (editing) address = TextFieldValue(url, TextRange(0, url.length))
     }
@@ -252,7 +249,6 @@ internal fun BrowserScreen(
     }
 }
 
-/** 玻璃顶栏：左侧关闭圆钮、居中域名（点击切为地址输入框）、右侧更多菜单圆钮，底部附加载进度条。 */
 @Composable
 private fun BrowserTopBar(
     pageBackdrop: PageLayerBackdrop?,
@@ -312,7 +308,6 @@ private fun BrowserTopBar(
     )
 }
 
-/** 顶栏中间的域名显示与地址编辑切换。 */
 @Composable
 private fun BrowserAddressTitle(
     editing: Boolean,
@@ -360,7 +355,6 @@ private fun BrowserAddressTitle(
     }
 }
 
-/** 编辑态地址输入框：进入后自动聚焦，回车跳转，失焦自动退出编辑。 */
 @Composable
 private fun BrowserAddressInput(
     address: TextFieldValue,
@@ -394,7 +388,6 @@ private fun BrowserAddressInput(
     )
 }
 
-/** 底部浮层：接管状态胶囊叠在玻璃导航栏上方。 */
 @Composable
 private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -405,7 +398,6 @@ private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: 
 
 internal const val BrowserBottomBarBackgroundTag = "browser_bottom_bar_background"
 
-/** 底部悬浮玻璃导航栏：左侧圆形玻璃后退钮，右侧三合一玻璃胶囊（前进、刷新/停止、外部打开）。 */
 @Composable
 internal fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
     val bottomSafe = barSafeInsets()
@@ -450,7 +442,6 @@ internal fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: Str
     }
 }
 
-/** 底栏右侧三合一玻璃胶囊：前进、刷新/停止、外部浏览器打开。 */
 @Composable
 private fun BrowserActionPill(url: String) {
     val context = LocalContext.current
@@ -487,7 +478,6 @@ private fun openExternalBrowser(context: Context, url: String) {
     runCatching { context.startActivity(intent) }
 }
 
-/** 放 WebView 的区域：没有页面时显示空提示。 */
 @Composable
 private fun BrowserPage(modifier: Modifier) {
     Box(modifier) {
@@ -502,7 +492,6 @@ private fun BrowserPage(modifier: Modifier) {
     }
 }
 
-/** 浮在底栏上方的提示：接管时说 Claude 在等并带“交还”，Claude 操作时说它在做什么。 */
 @Composable
 private fun StatusPill(modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
@@ -555,7 +544,6 @@ private fun LoadingLine(visible: Boolean, progress: Int) {
     }
 }
 
-/** 聊天里浏览器工具那一步右边的小按钮：打开浏览器页看 Claude 的页面。 */
 @Composable
 internal fun BrowserStepButton() {
     val context = LocalContext.current

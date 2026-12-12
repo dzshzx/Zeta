@@ -23,14 +23,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
 
-/**
- * 逐字显现一段排好版的文字：按整字素步进单次裁剪绘制，不分配离屏透明图层；测量出的高度是最后一个已显现字素所在行的底边。按字符区间裁剪，不重新排版。文字的排版结果由文字组件的
- * onTextLayout 交给 [tracker]。要接在文字自己的修饰链前面，行内代码底块等画在它里面的东西一起被裁剪。
- */
 internal fun Modifier.revealText(tracker: RevealTracker, text: String, atoms: List<IntRange>) =
     this then RevealElement(tracker, text, atoms)
 
-/** 整块一步显现（块级公式）：未达整单位时高度为 0，达到后单次绘制。 */
 internal fun Modifier.revealAtomic(tracker: RevealTracker) =
     this then RevealElement(tracker, null, emptyList())
 
@@ -104,7 +99,6 @@ private class RevealNode(
         if (visibleLine() != measuredLine) invalidateMeasurement()
     }
 
-    /** 最后一个已显现字素所在的行；全部显现完为 [LINE_ALL]，一个都没有为 [LINE_NONE]。 */
     private fun visibleLine(): Int {
         val units = tracker.unitEnds
         val full = floor(tracker.revealed).toInt()
@@ -169,7 +163,6 @@ private class RevealNode(
         }
     }
 
-    /** 按整字素单次裁剪绘制：当前行以上整行画，当前行画到已显现的最后一个字素为止。 */
     private fun ContentDrawScope.drawPartial(
         layout: TextLayoutResult,
         units: IntArray,
@@ -187,7 +180,6 @@ private class RevealNode(
         val rtl = layout.getParagraphDirection(lineStart) == ResolvedTextDirection.Rtl
         val top = layout.getLineTop(line)
         val bottom = layout.getLineBottom(line)
-        // 当前行已显现部分的边缘；正好落在行首时取行首那一侧，完整保留上方各行
         val edge =
             when {
                 shownEnd > lineStart -> layout.getHorizontalPosition(shownEnd, true)
@@ -198,10 +190,6 @@ private class RevealNode(
         if (!clip.isEmpty) clipPath(clip) { this@drawPartial.drawContent() }
     }
 
-    /**
-     * 已显现区域的轮廓：当前行以上整片，加上当前行里 [edge] 左边（从左往右）或右边（从右往左）的部分。 用一个多边形描出来，不必每帧新建矩形； 当前行一个都没显现时 [edge]
-     * 落在行首那一侧，多边形在这一行退化成零面积。
-     */
     private fun ContentDrawScope.clipShown(top: Float, bottom: Float, edge: Float, rtl: Boolean) {
         val width = size.width
         val x = edge.coerceIn(0f, width)

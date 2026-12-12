@@ -1,4 +1,3 @@
-// 各测试文件共用的测试样本：空库上的入库上下文（价格已从样本页载入）、合成日志的写入与计数。
 package usagestats
 
 import (
@@ -12,7 +11,6 @@ import (
 	"testing"
 )
 
-// TestMain：测试不读本机真实的 hook 目录、claude-switch 状态与同步配置，也不经 ssh 连真实主机。
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "agent-usage-test-")
 	if err != nil {
@@ -37,7 +35,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// fixturePath 返回 testdata/ 下样本文件的绝对路径。
 func fixturePath(t *testing.T, name string) string {
 	t.Helper()
 	abs, err := filepath.Abs(filepath.Join("testdata", name))
@@ -58,8 +55,6 @@ func fixtureText(t *testing.T, name string) string {
 
 func fileURL(path string) string { return "file://" + path }
 
-// updateGolden 在 UPDATE_GOLDEN=1 时把 testdata/<name> 改写成 content 并返回 true，调用方据此跳过比对。
-// 重录：UPDATE_GOLDEN=1 go test -run <测试名> .，提交前看 git diff。
 func updateGolden(t *testing.T, name, content string) bool {
 	t.Helper()
 	if os.Getenv("UPDATE_GOLDEN") != "1" {
@@ -101,8 +96,6 @@ func cachedFixturePrices(src Source) (string, []PriceRow, error) {
 	return fixturePricingURL, fixturePricingRows, fixturePricingErr
 }
 
-// newTestContext 建一个空库上的入库上下文，Claude 价格已从样本页载入（各账号共用）；Args 指向临时目录下的各路径。
-// 账号表清回只有主号，别的账号在用到时登记。
 func newTestContext(t *testing.T) *Context {
 	t.Helper()
 	resetSources()
@@ -135,11 +128,10 @@ func newTestContext(t *testing.T) *Context {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx.localSynced = true // 本机的用量由各测试自己写入或显式入库，同步时不另外扫一遍
+	ctx.localSynced = true
 	return ctx
 }
 
-// writeJSONL 把若干记录按 JSON Lines 写到 path（父目录自动建立），返回 path。
 func writeJSONL(t *testing.T, path string, records ...any) string {
 	t.Helper()
 	var b strings.Builder
@@ -165,10 +157,8 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// obj 是合成日志记录的简写。
 type obj = map[string]any
 
-// count 返回表里满足 where 的行数。
 func count(t *testing.T, ctx *Context, table, where string) int64 {
 	t.Helper()
 	if where == "" {
@@ -181,7 +171,6 @@ func count(t *testing.T, ctx *Context, table, where string) int64 {
 	return toInt(v)
 }
 
-// claudeMessage 是 Claude Code 日志里一条 assistant 消息。
 func claudeMessage(msgID string, out int64, ts, model string) obj {
 	return obj{
 		"type":      "assistant",
@@ -201,7 +190,6 @@ func claudeMessage(msgID string, out int64, ts, model string) obj {
 	}
 }
 
-// with 返回在 base 之上覆盖若干字段的新记录（不改 base）。
 func with(base obj, extra obj) obj {
 	out := make(obj, len(base)+len(extra))
 	for k, v := range base {
@@ -213,7 +201,6 @@ func with(base obj, extra obj) obj {
 	return out
 }
 
-// without 返回去掉某个字段的新记录。
 func without(base obj, key string) obj {
 	out := make(obj, len(base))
 	for k, v := range base {
@@ -233,7 +220,6 @@ func mustParseTs(t *testing.T, s string) float64 {
 	return ts
 }
 
-// approx 判断两个浮点数在容差内相等：相对 1e-6 加绝对 1e-12。
 func approx(a, b float64) bool {
 	diff := a - b
 	if diff < 0 {
@@ -257,7 +243,6 @@ func absFloat(x float64) float64 {
 	return x
 }
 
-// testEvent 构造一条测试用请求，未给的字段取默认值。
 func testEvent(ukey string, ts float64, file, model, limitID string, freshInputTokens int64) *Event {
 	ev := &Event{Ukey: ukey, Ts: ts, File: file, Model: strp(model), Tier: "standard", FreshInputTokens: freshInputTokens}
 	if limitID != "" {

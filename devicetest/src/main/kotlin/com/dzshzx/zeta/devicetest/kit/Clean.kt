@@ -22,17 +22,14 @@ annotation class ColdStart
  * 下一个测试冷启动。每个测试开跑前再核对一遍。
  */
 object Clean {
-    /** Zeta 自己的悬浮窗口在窗口列表里的标题。 */
     val OVERLAYS = listOf("ZetaCapsule", "ZetaResultCard", "ZetaEdgeGlow", "ZetaGestureIndicator")
 
-    /** 直连测试（RemoteDirectTest）备份 ~/.ssh/config 与 authorized_keys 的目录。 */
     const val REMOTE_DIRECT_SSH_BACKUP = "/data/local/tmp/zeta-rd-ssh-bak"
 
     private const val FAKE = "fake-claude/fake-claude.sh"
 
     fun fakeClaudeRunning(): Boolean = Device.run("pgrep -f $FAKE >/dev/null").ok
 
-    /** 还挂着的 Zeta 悬浮窗口。 */
     fun overlays(): List<String> = OVERLAYS.filter { it in ZetaWindows.now().overlays }
 
     /** 干净与否要看的设备一侧的状态，一条 shell 读完（每个测试前后各读一次）。 */
@@ -99,7 +96,6 @@ object Clean {
                 ?.text
                 .isNullOrEmpty()
 
-    /** 测试版停在空的新对话上：主屏前台是它，有开场白，输入框是空的。 */
     fun onEmptyChat(): Boolean = Zeta.resumed() && emptyChatShown()
 
     /** 剩下的、不干净的东西，一样一行；干净时为空。[chat] 为 false 时不看测试版的界面（它没在跑时）。 */

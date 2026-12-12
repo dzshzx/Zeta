@@ -77,7 +77,6 @@ class ReadAloudService : Service() {
     companion object {
         private const val CHANNEL = "read_aloud"
 
-        /** 和 [Notifier] 里的各类通知错开。 */
         private const val NOTIFICATION_ID = 41
         private val ACTION_STOP = AppVariant.current.action("STOP_READ_ALOUD")
 

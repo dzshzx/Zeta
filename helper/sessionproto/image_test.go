@@ -29,8 +29,6 @@ func TestImageMime(t *testing.T) {
 	}
 }
 
-// 图片文件名：主机上的文件用它自己的名字，网络图用地址里的文件名，扩展名换成按内容认出的；取不出名字时是 Zeta_年月日_时分秒；
-// 不能用的字和空白换成下划线，最长 80 个字。
 func TestImageFileName(t *testing.T) {
 	at := time.Date(2026, 11, 22, 15, 4, 5, 0, time.Local)
 	stamp := "Zeta_20261122_150405"

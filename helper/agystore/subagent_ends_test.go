@@ -74,7 +74,6 @@ func TestSubagentStoppedByParentRecords(t *testing.T) {
 			t.Errorf("%s: got %+v, want running=%v stopped=%q error=%q", c.id, got, c.running, c.stopped, c.errS)
 		}
 	}
-	// 不知道父会话、也没有摘要库时只能看子代理自己的记录：没有终态回复就还算在跑
 	if got := tree.InspectProgress(agyDir, "", endsC1); !got.Running {
 		t.Errorf("no parent: got %+v, want running", got)
 	}
@@ -90,7 +89,6 @@ func TestSubagentEndsReadsAppendedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 先写半行：没写完的行不算，下次从它开头接着读
 	line := `{"step_index":18,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-01T07:30:01Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-01T07:30:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=The subagent Package E Implementer (self) with id \"` + endsC5 + `\" encountered an error and has either stopped or failed to start execution: NOT_FOUND (code 404): Requested entity was not found.\n</SYSTEM_MESSAGE>"}` + "\n"
 	half := len(line) / 2
 	if _, err := f.WriteString(line[:half]); err != nil {
@@ -135,7 +133,6 @@ func TestFindSubagentFinishedAfterParentError(t *testing.T) {
 	}
 }
 
-// 交出去的那份记录各处不加锁地读：之后父会话记录里多了报错或终止，交出去的那份不跟着变，再问一次拿到新的一份。
 func TestSubagentEndsHandedOutSnapshotStaysPut(t *testing.T) {
 	agyDir := seedSubagentEnds(t)
 	before := parentSubagentEnds(agyDir, endsParentA)

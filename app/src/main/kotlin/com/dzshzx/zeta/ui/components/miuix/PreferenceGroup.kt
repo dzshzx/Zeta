@@ -38,19 +38,14 @@ private class PreferenceGroupScopeImpl : PreferenceGroupScope {
     }
 }
 
-/** 卡片分组离屏幕边的标准水平外边距（与 Miuix `Card` / 玻璃顶栏一致）。 */
 val CardGroupHorizontalPadding = 12.dp
 
-/** 卡片内部行的标准水平内边距（与 `BasicComponentDefaults.InsideMargin` 一致）。 */
 val CardRowHorizontalPadding = 16.dp
 
-/** 卡片分组底部留给下一组的标准间距。 */
 val CardGroupBottomGap = 12.dp
 
-/** 卡片底部紧接 [FooterHint] 时的标准间距。 */
 val CardFooterGap = 8.dp
 
-/** 页面底板文字与分组卡片内文字对齐的标准水平缩进（`12dp + 16dp = 28dp`，与 `SmallTitle` 一致）。 */
 val CardTextInset = CardGroupHorizontalPadding + CardRowHorizontalPadding
 
 /**
@@ -81,10 +76,6 @@ private fun PreferenceRows(rows: List<Pair<Any?, @Composable () -> Unit>>) {
     rows.forEachIndexed { index, (rowKey, row) -> key(rowKey ?: index) { row() } }
 }
 
-/**
- * 一组的框架（[PreferenceGroup]、[FieldGroup] 共用）：分类标题 [title]，[content] 离屏幕边 12dp、横向撑满、离下一组 12dp（照 Miuix
- * 的示例和 Eta 的设置页），下面接说明 [footer]。
- */
 @Composable
 internal fun GroupFrame(
     title: String?,
@@ -108,11 +99,6 @@ internal fun GroupFrame(
     }
 }
 
-/**
- * 直接放在页面底板上的一段说明：卡片下面、列表末尾、页顶副标题（照 Eta 的 FooterHint）。成句的说明要读得清，颜色用 onSurfaceVariantSummary；偏淡的
- * onBackgroundVariant 只留给分组小标题、字段名这类短标签和占位的字、图标。卡片、对话框、面板里的小号说明用 [SmallNote]。出错或告警不用它染色，用提示块
- * ListNotice。
- */
 @Composable
 fun FooterHint(summary: String, modifier: Modifier = Modifier) {
     Text(
@@ -127,7 +113,6 @@ fun FooterHint(summary: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 分组卡片里的一行「正在读取」，右边转圈。放在 [PreferenceGroup] 的 `item { }` 里，内容到了换成真正的行。 */
 @Composable
 fun LoadingRow(text: String = Strings.commonReading()) {
     BasicComponent(title = text, endActions = { LoadingSpinner() })
@@ -156,7 +141,6 @@ fun NoticeRow(
     BasicComponent(
         title = title,
         summary = summary,
-        // 和别的行的行首图标一样大
         startAction = { SettingsIcon(noticeIcon(tone), tint = statusColor(tone)) },
         endActions = endActions,
         onClick = onClick,
@@ -186,7 +170,6 @@ fun ErrorRow(title: String, summary: String? = null, onRetry: (() -> Unit)? = nu
     )
 }
 
-/** 行尾的图标按钮（重试、编辑），放进行的 endActions。让出按钮外框比图标多的那一圈，图标的右缘和别的行行尾的内容对齐；图标用读得清的灰， 不抢标题。 */
 @Composable
 fun RowEndIconButton(
     icon: ImageVector,
@@ -228,7 +211,6 @@ fun RowScope.PreferenceValue(
                 else MiuixTheme.colorScheme.disabledOnSecondaryVariant
             },
         maxLines = 1,
-        // 放不下时（译文比中文长）显示省略号，不在词边界上悄悄截掉后半
         overflow = TextOverflow.Ellipsis,
     )
 }

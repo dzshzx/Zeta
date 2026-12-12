@@ -45,7 +45,6 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 	dc := newDeltaClient(t, c)
 	baseSeq := dc.state.Seq
 
-	// 推送 conv.state.agent_tree 慢变摘要 -> 增量 StateDelta 应带 agent_tree 与 active_tasks。
 	convName := ""
 	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
 	l := d.Chat(id)
@@ -61,7 +60,6 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 	fg := dc.state.ForegroundChat()
 	assertAgentTreeSummaryProjection(t, fg)
 
-	// 订阅 watch kind="agent_tree" 并推入完整执行树（此时 conv.state 未变，验证 WatchedRev 触发增量补丁）。
 	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
 	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvAgentTree) })
 
@@ -77,7 +75,6 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 	if delta2.Full || len(delta2.Conversations) != 1 || delta2.Conversations[0].WatchedRev <= prevWatchedRev {
 		t.Fatalf("conv.agent_tree 推送应经 WatchedRev 触发增量 StateDelta：prev=%d delta=%+v", prevWatchedRev, delta2)
 	}
-	// AgentTree 可省略大字段此时未变，delta2 不应重复写出，ApplyDelta 后仍保留原值。
 	if delta2.Conversations[0].AgentTree.Set {
 		t.Fatalf("仅 WatchedRev 变化时不应重复写出未变的 agent_tree：%+v", delta2.Conversations[0].AgentTree)
 	}
@@ -85,18 +82,15 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 		t.Fatalf("ApplyDelta 后应保留先前 agent_tree：%+v", fg2)
 	}
 
-	// 读取完整看板快照（中文）与进程退出增量刷新。
 	assertAgentTreePageProjection(t, call[AgentTreePage](t, c, "agent_tree", nil))
 	assertAgentTreeProcessExitDelta(t, c, l, convName, changed, dc)
 
-	// 切英文再读一次。
 	i18n.SetLocaleFunc(func() string { return "en" })
 	enPage := call[AgentTreePage](t, c, "agent_tree", nil)
 	if enPage.Pipelines[0].Rounds[0].Label != "Round 1" || enPage.Messages[0].KindText != "Report" {
 		t.Fatalf("英文本地化文案不对：round=%q kind=%q", enPage.Pipelines[0].Rounds[0].Label, enPage.Messages[0].KindText)
 	}
 
-	// 按需经 bulkCall 拉取截断消息全文。
 	msg := call[coreapi.AgentTreeMessageContent](t, c, "agent_tree.message", map[string]string{
 		"node_id":    "dc-1",
 		"message_id": "m1",
@@ -181,13 +175,11 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 		`{"id":"new-1","typeName":"worker","role":"新实现","status":"running"}]}}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().AgentTree != nil })
 
-	// 兜底页面应已将新根节点排在前面。
 	dc := newDeltaClient(t, c)
 	fb := dc.state.ForegroundChat().AgentTree.Value.Fallback
 	if fb == nil || len(fb.Nodes) != 2 || fb.Nodes[0].ID != "new-1" || fb.Nodes[1].ID != "old-1" {
 		t.Fatalf("兜底看板节点顺序不对：%+v", fb)
 	}
-	// 抽屉逐行列出的根节点也是新的在前，只有在跑的算还没完。
 	if roots := dc.state.ForegroundChat().AgentTree.Value.Roots; len(roots) != 2 || roots[0].ID != "new-1" || roots[1].ID != "old-1" || !roots[0].Ongoing || roots[1].Ongoing {
 		t.Fatalf("根节点顺序不对：%+v", roots)
 	}

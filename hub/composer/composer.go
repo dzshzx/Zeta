@@ -109,9 +109,6 @@ func ModeLabelFor(harness, mode string) string {
 	return ModeLabelForInfo(harnessdef.For(harness).Info(), mode)
 }
 
-// ---- 斜杠命令与光标换算 ----
-
-// utf16ToRunesExact 把 UTF-16 代码单元偏移精确换算为码点偏移；越界或落入代理对中间时 ok 为假。
 func utf16ToRunesExact(text string, utf16Offset int) (int, bool) {
 	if utf16Offset < 0 {
 		return 0, false
@@ -197,8 +194,6 @@ func ResolveSettingsCommandFor(harness, text string, editing bool) string {
 	return chat.SettingsCommandFor(harness, text)
 }
 
-// ---- 草稿与撤回 ----
-
 // DraftKey 计算草稿存储键：优先已有会话号，其次对话态会话号；空白新对话共用 drafts.NewKey，其余不存。
 func DraftKey(sessionID, stateSession string, itemCount int) string {
 	switch {
@@ -275,8 +270,6 @@ func MergePutBackText(recalledText, currentText string) string {
 	return recalledText
 }
 
-// ---- 排队消息摘要 ----
-
 // QueuedItem 是排队条里一条消息的跨端统一摘要。
 type QueuedItem struct {
 	UUID      string `json:"uuid"`
@@ -312,7 +305,6 @@ func SummarizeQueued(m coreapi.Message) QueuedItem {
 	}
 }
 
-// ProjectQueued 批量计算排队消息列表摘要。
 func ProjectQueued(list []coreapi.Message) []QueuedItem {
 	out := make([]QueuedItem, 0, len(list))
 	for _, m := range list {
@@ -320,8 +312,6 @@ func ProjectQueued(list []coreapi.Message) []QueuedItem {
 	}
 	return out
 }
-
-// ---- 用量格式化 ----
 
 // FormatCost 按统一口径格式化费用：无值返回 "—"，估算值加 "≈" 前缀。
 func FormatCost(v *float64, estimated bool) string {

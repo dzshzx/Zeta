@@ -27,10 +27,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 
-/**
- * 已经写完的内容。解析在后台做，静态缓存命中时第一帧就是最终排版；没命中时先用正文样式显示原文占位， 解析完换成排版结果。内容或主题变了，新结果就绪前继续显示上一份排版。 [findItem]
- * 是这段内容属于哪条消息（给了才能被页面内查找高亮）。
- */
 @Composable
 fun StaticMarkdown(
     content: String,
@@ -52,7 +48,6 @@ fun StaticMarkdown(
     }
 }
 
-/** 独立滚动视口里的长文档，自身是一个纵向懒加载列表：首帧只组合、测量视口里的几个块。解析完成前什么都不画 （几十 KiB 的原文占位本身排版就会卡）。顶层列表拆成每项一个条目。 */
 @Composable
 fun LazyStaticMarkdown(
     content: String,
@@ -118,7 +113,6 @@ fun StreamingMarkdown(
         LaunchedEffect(snapshot, epoch) {
             reveal.retain(leafKeys(snapshot.document))
             if (reveal.catchingUp) {
-                // 等这份文档完成组合与排版
                 withFrameNanos {}
                 reveal.onDocumentShown(
                     snapshot.originalSource,
@@ -137,7 +131,6 @@ fun StreamingMarkdown(
     }
 }
 
-/** 结束交接：不在流式、最近发布的是终态结果且原文等于当前内容时，再等一帧（终态文档排好版），有逐字显现时再等它收尾， 之后条件仍成立才回调 true；条件不成立时回调 false。 */
 @Composable
 private fun RevealCompletion(
     state: StreamingMarkdownState,
@@ -175,7 +168,6 @@ private fun RevealCompletion(
     }
 }
 
-/** 静态内容的文档：缓存命中直接用，否则在后台解析；新结果就绪前保留上一份。 */
 @Composable
 private fun rememberStaticDocument(
     content: String,
@@ -189,7 +181,6 @@ private fun rememberStaticDocument(
     return cached ?: parsed
 }
 
-/** 懒加载长文档的一个条目：一个顶层块，或顶层列表的一项；[gapSp] / [gapDp] 是它上方的留白。 */
 private class LazyEntry(
     val key: String,
     val block: MarkdownBlock?,
@@ -198,7 +189,6 @@ private class LazyEntry(
     val gapSp: Float,
     val gapDp: Dp?,
 ) {
-    /** 按块的种类复用条目的组合：段落只和段落、代码块只和代码块互相复用。 */
     val contentType: Any
         get() = block?.let { it::class } ?: MarkdownListItem::class
 }
@@ -245,7 +235,6 @@ private fun LazyEntryView(entry: LazyEntry, scope: MarkdownScope) {
     }
 }
 
-/** 文档里参与逐字显现的块（文字块、块级公式）的显现键。 */
 private fun leafKeys(document: MarkdownDocument): Set<Int> =
     HashSet<Int>().also { collectLeafKeys(document.blocks, it) }
 

@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// ultracodeRequests 是写进 l 的各次 apply_flag_settings 里 ultracode 的值（不带这一项的不算）。
 func ultracodeRequests(l *fakeLink) []bool {
 	var out []bool
 	for _, m := range l.lines("control_request/apply_flag_settings") {
@@ -28,7 +27,6 @@ func wantUltracode(t *testing.T, h *harness, on, available bool) {
 	}
 }
 
-// startedChat 开一个新对话 a，发出第一条消息 text，会话已经开始（会话号 s1）。
 func startedChat(t *testing.T, text string) (*harness, *Conversation, *fakeLink) {
 	t.Helper()
 	h := newHarness(t)
@@ -39,14 +37,12 @@ func startedChat(t *testing.T, text string) (*harness, *Conversation, *fakeLink)
 	return h, c, l
 }
 
-// answerSettings 扮 Claude Code 应答最后一次 get_settings。
 func answerSettings(h *harness, c *Conversation, l *fakeLink, applied string) {
 	h.t.Helper()
 	_, id := lastRequest(h.t, l, "get_settings")
 	h.respond(c, l, id, `{"applied":`+applied+`}`, "")
 }
 
-// 会话还没开始时选的先记着，起进程后紧跟 initialize 下发；进程在时当场改；它只管本次会话进程，进程结束就关，再起进程也不补开。
 func TestUltracodeEndsWithProcess(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -94,7 +90,6 @@ func TestUltracodeEndsWithProcess(t *testing.T) {
 	}
 }
 
-// 没选过时不下发，开着没有照 get_settings 报的（如 settings.json 里开着）。
 func TestUltracodeNotChosenFollowsReported(t *testing.T) {
 	h, c, l := startedChat(t, "一")
 	if got := ultracodeRequests(l); len(got) != 0 {
@@ -104,7 +99,6 @@ func TestUltracodeNotChosenFollowsReported(t *testing.T) {
 	wantUltracode(t, h, true, true)
 }
 
-// 起进程前明确选了关也要下发：设置文件里可能默认开着。
 func TestUltracodePickedOffSentOnStart(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -115,10 +109,8 @@ func TestUltracodePickedOffSentOnStart(t *testing.T) {
 	}
 }
 
-// 这个进程用不了（关了 Workflow）时 apply 照样回 success，以 get_settings 报的为准；旧版本不报这一项也算用不了。
 func TestUltracodeUnavailable(t *testing.T) {
 	h, c, l := startedChat(t, "一")
-	// 每次开关都另问一次设置，各答一种
 	turnOn := func(applied string) {
 		h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
 		_, id := lastRequest(t, l, "apply_flag_settings")
@@ -133,7 +125,6 @@ func TestUltracodeUnavailable(t *testing.T) {
 	wantUltracode(t, h, true, true)
 }
 
-// apply_flag_settings 答错时退回原来的并报错。
 func TestUltracodeApplyFailureRollsBack(t *testing.T) {
 	h, c, l := startedChat(t, "一")
 	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
@@ -145,10 +136,8 @@ func TestUltracodeApplyFailureRollsBack(t *testing.T) {
 	}
 }
 
-// 开关失败只退回开没开，不把中间报来的「用不了」也退回去。
 func TestUltracodeApplyFailureKeepsReportedAvailability(t *testing.T) {
 	h, c, l := startedChat(t, "一")
-	// 起进程时问的设置还没答，用户先开
 	_, startID := lastRequest(t, l, "get_settings")
 	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
 	h.respond(c, l, startID, `{"applied":{"ultracode":false,"ultracodeAvailable":false}}`, "")
@@ -169,19 +158,17 @@ func TestUltracodeSlashEffortRefreshesSettings(t *testing.T) {
 	wantUltracode(t, h, true, true)
 }
 
-// 进程报来的 apply_flag_settings（如远程控制改的）同步开关。
 func TestUltracodeReportedFlagChange(t *testing.T) {
 	h, c, l := startedChat(t, "一")
 	h.feed(c, l, `{"type":"apply_flag_settings","settings":{"ultracode":true}}`, resultOK)
 	wantUltracode(t, h, true, true)
 }
 
-// 分支出的新对话沿用原对话的，起它自己的进程时下发；明确选的关也带过去（设置文件里可能默认开着），/effort 改过的照改后的。
 func TestUltracodeCarriedIntoFork(t *testing.T) {
 	const on, off = `{"ultracode":true,"ultracodeAvailable":true}`, `{"ultracode":false,"ultracodeAvailable":true}`
 	for name, tc := range map[string]struct {
 		pick     bool
-		reported string // 选完后 get_settings 报的
+		reported string
 		want     bool
 	}{
 		"开着":          {true, on, true},
@@ -205,7 +192,6 @@ func TestUltracodeCarriedIntoFork(t *testing.T) {
 	}
 }
 
-// 不是 Claude Code 的对话没有 Ultracode：不推这一项，开关报错。
 func TestUltracodeClaudeOnly(t *testing.T) {
 	h := newAgyHarness(t, nil)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
@@ -217,7 +203,6 @@ func TestUltracodeClaudeOnly(t *testing.T) {
 	}
 }
 
-// 还没有会话号的新对话：客户端记着的 Ultracode 选择打开时补回来，起进程后下发；切到别的工具时清掉。
 func TestUltracodeRestoredFromChoices(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "choices": map[string]any{"ultracode": true}})
@@ -239,8 +224,6 @@ func TestUltracodeClearedOnHarnessSwitch(t *testing.T) {
 	wantUltracode(t, h, false, true)
 }
 
-// 会话进程开着没有记在托管目录的 meta.json（随进程作废）：对话闲着被释放、核心重启以后，进程还在跑时重新打开或接管都照实显示开着，
-// 接上时不会错关；进程结束后就是关着。
 func TestUltracodeShownWhileProcessRuns(t *testing.T) {
 	t.Run("开着记进托管元信息", func(t *testing.T) {
 		h := newHarness(t)
@@ -273,7 +256,6 @@ func TestUltracodeShownWhileProcessRuns(t *testing.T) {
 		wantUltracode(t, h, running, true)
 		return h, c
 	}
-	// 看到开着不等于用户选的：那个进程可能在发消息前就被收掉，再起的进程不能替用户补开
 	for name, running := range map[string]bool{"进程还在时重新打开": true, "进程没了时重新打开": false} {
 		t.Run(name, func(t *testing.T) {
 			h, _ := reopen(t, running)
@@ -305,7 +287,6 @@ func TestUltracodeShownWhileProcessRuns(t *testing.T) {
 	})
 }
 
-// 会话还没开始时为斜杠命令预先起的进程收掉（改启动项）后，用户选的开或关都还在，起会话的进程照样下发。
 func TestUltracodeKeptUntilSessionStarts(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		h := newHarness(t)
@@ -323,7 +304,6 @@ func TestUltracodeKeptUntilSessionStarts(t *testing.T) {
 	}
 }
 
-// 会话还没开始时，进程报来的不改用户选的：选了开、这个模型用不了（报来关），收掉再起的进程仍照选的下发。
 func TestUltracodeReportKeepsPick(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -343,7 +323,6 @@ func TestUltracodeReportKeepsPick(t *testing.T) {
 	}
 }
 
-// 下发失败的那次当没选过；失败前又选过的照最后选的。
 func TestUltracodeFailedPickForgotten(t *testing.T) {
 	for name, tc := range map[string]struct{ picks, want []bool }{
 		"只选过一次":  {[]bool{true}, nil},
@@ -372,7 +351,6 @@ func TestUltracodeFailedPickForgotten(t *testing.T) {
 	}
 }
 
-// 重连补回选择时进程已起、设置还没报来：记着的关要下发，不能当成已经关着；已经照着选过的不重发。
 func TestUltracodeChoiceRestoredBeforeReport(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -386,7 +364,6 @@ func TestUltracodeChoiceRestoredBeforeReport(t *testing.T) {
 	}
 }
 
-// 发消息时才发现会话被别处占着，没起成进程：用户选的留着，接管后重发时下发。
 func TestUltracodeKeptWhenHeldElsewhere(t *testing.T) {
 	h, c, l := startedChat(t, "一")
 	h.m.deps.Coord.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
@@ -406,7 +383,6 @@ func TestUltracodeKeptWhenHeldElsewhere(t *testing.T) {
 	}
 }
 
-// 进程里开着，会话被终端接走：进程已结束，跟着关，接管回来也不补开。
 func TestUltracodeEndsWhenReleasedToTerminal(t *testing.T) {
 	h, c, l := startedChat(t, "一")
 	h.feed(c, l, resultOK)
@@ -416,7 +392,6 @@ func TestUltracodeEndsWhenReleasedToTerminal(t *testing.T) {
 	wantUltracode(t, h, false, true)
 }
 
-// 没接着进程时显示的开着，清扫时向托管层核对：进程还在照旧显示，没了就关；用户选的不动。
 func TestUltracodeRecheckedWithoutProcess(t *testing.T) {
 	h := newHarness(t)
 	running := true
@@ -433,7 +408,6 @@ func TestUltracodeRecheckedWithoutProcess(t *testing.T) {
 	sweep()
 	wantUltracode(t, h, true, true)
 
-	// 到托管进程的连接意外断开时进程可能还活着：先照旧显示，由清扫核对
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	running = true
 	h.link(0).emit(host.Exit{Code: host.ExitDisconnected})

@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-const maxPatchLines = 2000 // 改文件结果里的对比超过这么多行就不带，界面改用参数里的新旧内容自己比
+const maxPatchLines = 2000
 
 var usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation", "speed"}
 

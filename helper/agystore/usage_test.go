@@ -41,7 +41,6 @@ func TestUsageReaderAndHistoryUsageCoverSubagentsAndSwarm(t *testing.T) {
 		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-02T01:00:07Z","content":"conversationId: `+subID+`"}`,
 	)
 
-	// 写入 swarm/members.json（含协调者自己，以及在跑的 alpha 与已 kill 的 beta）
 	membersJSON := `{"title":"Demo","members":{` +
 		`"coordinator":{"name":"coordinator","conversation_id":"` + rootID + `"},` +
 		`"alpha":{"name":"alpha","conversation_id":"` + alphaID + `"},` +
@@ -72,7 +71,6 @@ func TestUsageReaderAndHistoryUsageCoverSubagentsAndSwarm(t *testing.T) {
 		t.Fatalf("live.ChildModels len = %d, want %d: %+v", len(live.ChildModels), len(wantChildren), live.ChildModels)
 	}
 
-	// HistoryUsage 与 ReadSession 基线一致，且把 invoke_subagent 挂到 ByCall，swarm 成员挂到 Unmatched
 	hist := HistoryUsage(agyDir, rootPath)
 	if hist.MainTotal != live.MainTotal {
 		t.Fatalf("hist.MainTotal = %v, want %v", hist.MainTotal, live.MainTotal)
@@ -91,7 +89,6 @@ func TestUsageReaderAndHistoryUsageCoverSubagentsAndSwarm(t *testing.T) {
 		}
 	}
 
-	// 追加一行新步数到 alpha，验证 stat 缓存自动失效并增量更新
 	f, err := os.OpenFile(alphaPath, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +144,6 @@ func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 	zetaChildID := "66666666-6666-6666-6666-666666666666"
 	bareWorkerID := "77777777-7777-7777-7777-777777777777"
 
-	// 顶层会话通过 ZetaMeta 设定模型 gemini-pro-orchestrator-neon，并含 worker 步骤、普通步骤与 invoke_subagent
 	writeTestTranscript(t, agyDir, rootID,
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-02T01:00:00Z","content":"<USER_REQUEST>\n跑任务\n</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:01Z","model":"gemini-flash-worker-agy","input_tokens":100,"cache_read_tokens":200,"output_tokens":30,"thought_tokens":10}`,
@@ -156,7 +152,6 @@ func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 	)
 	WriteZetaMeta(agyDir, rootID, ZetaMeta{Model: "gemini-pro-orchestrator-neon", Effort: "high"})
 
-	// 一级子代理又派二级子代理，且 output_tokens == 0 时回退取 thought_tokens
 	writeTestTranscript(t, agyDir, subID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:03Z","model":"gemini-4-hydrogen-high","input_tokens":600,"cache_read_tokens":1500,"output_tokens":0,"thought_tokens":80,"tool_calls":[{"id":"call-nested","name":"invoke_subagent","args":{"Role":"\"reviewer\""}}]}`,
 		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-02T01:00:05Z","content":"conversationId: `+nestedID+`"}`,
@@ -167,7 +162,6 @@ func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:04.5Z","model":"claude-opus-5-5-high","input_tokens":0,"cache_read_tokens":0,"output_tokens":0}`,
 	)
 
-	// /swarm 成员（含 killed）
 	writeTestTranscript(t, agyDir, alphaID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:06Z","model":"gemini-4-neon-medium","input_tokens":700,"cache_read_tokens":2000,"output_tokens":70}`,
 	)
@@ -181,13 +175,11 @@ func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 		`}}`
 	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, rootID), "members.json"), membersJSON)
 
-	// 仅靠 .zeta_meta.json Parent 挂接的后代会话
 	writeTestTranscript(t, agyDir, zetaChildID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:08Z","model":"gemini-4-neon-high","input_tokens":200,"output_tokens":20}`,
 	)
 	WriteZetaMeta(agyDir, zetaChildID, ZetaMeta{Parent: rootID})
 
-	// 无 ZetaMeta 与前序非 worker 模型的独立顶层会话，worker 模型应原样保留
 	writeTestTranscript(t, agyDir, bareWorkerID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:09Z","model":"gemini-flash-worker-agy","input_tokens":300,"output_tokens":30}`,
 	)
@@ -196,7 +188,6 @@ func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 	if len(files) != 7 {
 		t.Fatalf("AllTranscriptFiles = %d, want 7", len(files))
 	}
-	// 同用量入库：逐个文件扫出步骤与派出的子代理，再按会话关系图归属
 	steps := map[string]StepUsage{}
 	invoked := map[string][]ChildSessionRef{}
 	for _, p := range files {
@@ -222,10 +213,10 @@ func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 	}
 	belongs(rootID, rootID, "", "main")
 	belongs(subID, rootID, rootID, "research")
-	belongs(nestedID, rootID, subID, "reviewer") // 嵌套子代理归到最上面那个会话
-	belongs(alphaID, rootID, rootID, "worker")   // swarm 成员，含已结束的
+	belongs(nestedID, rootID, subID, "reviewer")
+	belongs(alphaID, rootID, rootID, "worker")
 	belongs(betaID, rootID, rootID, "beta")
-	belongs(zetaChildID, rootID, rootID, "subagent") // 只靠 .zeta_meta.json 挂接
+	belongs(zetaChildID, rootID, rootID, "subagent")
 	belongs(bareWorkerID, bareWorkerID, "", "main")
 
 	// 验证 worker 模型从 ZetaMeta 继承且不重复叠加 ThoughtTokens
@@ -239,18 +230,15 @@ func TestTranscriptUsageAcrossTheSessionTree(t *testing.T) {
 	if s2.Model != "gemini-4-carbon-high" || s2.OutputTokens != 413 || s2.ReasoningTokens != 95 || s2.Effort != "high" {
 		t.Fatalf("root step 2 = %+v", s2)
 	}
-	// OutputTokens == 0 回退取 ThoughtTokens
 	sSub := steps["agy:"+subID+":0"]
 	if sSub.OutputTokens != 80 || sSub.ReasoningTokens != 80 {
 		t.Fatalf("sub step = %+v", sSub)
 	}
-	// 负输入归零，保留 5m/1h cache write
 	sNested := steps["agy:"+nestedID+":0"]
 	if sNested.FreshInputTokens != 0 || sNested.CachedInputTokens != 1000 ||
 		sNested.CacheWrite5mTokens != 120 || sNested.CacheWrite1hTokens != 30 || sNested.CacheWriteTokens != 150 {
 		t.Fatalf("nested step = %+v", sNested)
 	}
-	// 无 ZetaMeta 的裸 worker 会话保留原模型名
 	if got := steps["agy:"+bareWorkerID+":0"]; got.Model != "gemini-flash-worker-agy" || !got.IsWorkerModel {
 		t.Fatalf("bare worker = %+v", got)
 	}
@@ -265,7 +253,6 @@ func TestScanTranscriptUsageIncrementalAndSessionGraph(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(rootPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// 第一批：PLANNER_RESPONSE 发出 invoke_subagent，尾行未带换行符暂不消费
 	chunk1 := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-03T01:00:00Z","model":"gemini-4-neon-high","input_tokens":500,"output_tokens":50,"tool_calls":[{"id":"call-1","name":"invoke_subagent","args":{"Role":"\"builder\""}}]}` + "\n" +
 		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-1"`
 	if err := os.WriteFile(rootPath, []byte(chunk1), 0o644); err != nil {
@@ -282,7 +269,6 @@ func TestScanTranscriptUsageIncrementalAndSessionGraph(t *testing.T) {
 		t.Fatalf("StableFileKey = %q", StableFileKey(rootPath))
 	}
 
-	// 补全第二批：GENERIC 结果补全并新增一步 worker 模型步骤（须延续上一批的 RealModel）
 	f, err := os.OpenFile(rootPath, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -306,13 +292,11 @@ func TestScanTranscriptUsageIncrementalAndSessionGraph(t *testing.T) {
 		t.Fatalf("incremental worker model = %+v", res2.Steps[0])
 	}
 
-	// 未变化再次扫描直接跳过
 	resIdle, err := ScanTranscriptUsage(agyDir, rootPath, res2.State)
 	if err != nil || resIdle.FilesRead || len(resIdle.Steps) != 0 {
 		t.Fatalf("unchanged resIdle = (%+v, %v)", resIdle, err)
 	}
 
-	// 仅传入缓存的 invokedByParent 给 BuildSessionGraph（不重读 transcript）也能解析拓扑
 	writeTestTranscript(t, agyDir, childID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-03T01:00:01Z","model":"gemini-4-hydrogen-high","input_tokens":50,"output_tokens":5}`,
 	)
@@ -335,7 +319,6 @@ func TestBuildSessionGraphSQLiteDBChildrenAndCycleGuard(t *testing.T) {
 	writeTestTranscript(t, agyDir, cycA, `{"step_index":0,"type":"PLANNER_RESPONSE","created_at":"2026-12-03T00:00:02Z","model":"gemini-4-neon","input_tokens":30,"output_tokens":3}`)
 	writeTestTranscript(t, agyDir, cycB, `{"step_index":0,"type":"PLANNER_RESPONSE","created_at":"2026-12-03T00:00:03Z","model":"gemini-4-neon","input_tokens":40,"output_tokens":4}`)
 
-	// 写入互为父子的 ZetaMeta 环，验证不死循环
 	WriteZetaMeta(agyDir, cycA, ZetaMeta{Parent: cycB})
 	WriteZetaMeta(agyDir, cycB, ZetaMeta{Parent: cycA})
 
@@ -389,7 +372,6 @@ func TestScanTranscriptUsageRewriteAndAtomicReplace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 旧版缓存（仅含 offset + scanned，不含指纹字段）在文件未变时直接跳过，不引发全量重扫
 	legacy := TranscriptUsageState{Offset: res1.State.Offset, Scanned: true}
 	resLegacy, err := ScanTranscriptUsage(agyDir, path, legacy)
 	if err != nil || resLegacy.FilesRead || len(resLegacy.Steps) != 0 {
@@ -506,7 +488,6 @@ func TestUsageReaderAndSessionGraphCoverSubagentsRegistryAndSharedCacheRace(t *t
 		t.Fatalf("HistoryUsage Unmatched = %+v", hist.Unmatched)
 	}
 
-	// BuildSessionGraph（无预设 invokedByParent 与空 map 预设）均能识别 subagents/*.json 注册表边
 	for _, preset := range []map[string][]ChildSessionRef{nil, {}} {
 		g := BuildSessionGraph(agyDir, preset)
 		if g.ParentOf(coordID) != rootID || g.ParentOf(workerID) != coordID || g.RootOf(workerID) != rootID {
@@ -517,7 +498,6 @@ func TestUsageReaderAndSessionGraphCoverSubagentsRegistryAndSharedCacheRace(t *t
 		}
 	}
 
-	// 并发读写共享缓存（SwarmReader + AgentTreeReader + UsageReader + BuildSessionGraph）零竞态
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Add(4)

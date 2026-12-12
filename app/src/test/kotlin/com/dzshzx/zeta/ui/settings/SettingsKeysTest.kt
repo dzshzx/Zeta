@@ -30,12 +30,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * SharedPreferences `zeta`
- * 里的每个键，要么进备份（[SettingsBackup.items]），要么是这台手机特有的（[SettingsBackup.machineKeys]）；
- * 归属共用中枢的备份键（[SettingsBackup.HUB_ONLY_KEYS]）不再写入 `zeta.xml`（仅 `dark` 保留冷启动首帧只读缓存）。 用真的 [Settings]
- * 和各个 store 把每个 Android 设置都写一遍，再看存储里出现了哪些键；导入时清单类的几项经各自的 store 写回（[restoreBackup]），也在这里真走一遍。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -44,12 +38,10 @@ class SettingsKeysTest {
 
     @Before
     fun setUp() {
-        // 这几个 store 是全进程一份、带缓存的：先按这次测试的（空的）存储重读
         ScheduleStore.reload(app)
         NotifyRuleStore.reload(app)
     }
 
-    /** [Settings] 每个 setter 写一个值。新加的设置在这里给一个，测试才会写到它。 */
     private val samples: Map<String, Any?> =
         mapOf(
             "setSharedFolders" to listOf(SharedFolder("Download", "/storage/emulated/0/Download")),
@@ -94,7 +86,6 @@ class SettingsKeysTest {
             firedCount = 3,
         )
 
-    /** 照应用里的各个入口把每个设置写一遍，返回存储里的全部键。 */
     private fun writeEverything(): Set<String> {
         val settings = Settings.of(app)
         val setters =
@@ -104,15 +95,11 @@ class SettingsKeysTest {
         val unknown = setters.map { it.name }.filter { it !in samples }
         assertTrue("Settings 新加的设置在 samples 里给一个值：$unknown", unknown.isEmpty())
         for (setter in setters) setter.invoke(settings, samples[setter.name])
-        // dark 由中枢推送/更新时单向写入冷启动首帧只读缓存（不经 Settings setter 暴露）
         settings.updateDarkThemeCache(true)
         AccessibilityGuard.setAutoRestore(app, false)
-        // 改清单后重排闹钟，记下排过的任务（scheduleArmed）
         ScheduleStore.update(app) { listOf(task) }
         NotifyRuleStore.update(app) { listOf(rule) }
-        // 只有调试工具（tools/vd prefs-set）写的：手机工具当作主屏的屏幕编号
         prefs().edit().putInt("phoneDisplay", 7).commit()
-        // 同上：测试版调试应用内更新用的清单地址和信任的证书
         prefs()
             .edit()
             .putString("updateDevManifest", "http://10.0.2.2:8765/update.json")
@@ -141,7 +128,6 @@ class SettingsKeysTest {
         assertEquals("两张表里写不出来的键（去掉了的设置要从表里删掉）", emptySet<String>(), covered - stored)
     }
 
-    /** 导出、清空、再导入：Android 本机清单经各自的 store 写回，定时任务的闹钟按新的 id 重新登记；归属中枢的键不写入 `zeta.xml`。 */
     @Test
     fun importWritesListsThroughTheirStores() {
         ScheduleStore.update(app) { listOf(task) }
@@ -183,15 +169,10 @@ class SettingsKeysTest {
         assertEquals("快递", again.name)
         assertEquals(0, again.firedCount)
         assertNull(again.lastFired)
-        // 存储里的和 store 里的是同一份
         assertEquals(ScheduleStore.observed, ScheduleStore.reload(app))
         assertEquals(NotifyRuleStore.observed, NotifyRuleStore.reload(app))
     }
 
-    /**
-     * 写设置文件（[Settings.FILE]）的地方都在上面写过一遍；新加了写它的地方，在 [writeEverything] 里补上，再改这里。 文件名只在
-     * [Settings.FILE] 写一次，别处不写字面的 "zeta"。
-     */
     @Test
     fun everyWriterOfTheSettingsFileIsExercised() {
         val sources =

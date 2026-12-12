@@ -127,8 +127,6 @@ func (s Step) Present(lang string) ToolPresentation {
 	return PresentTool(s.Name, s.Input, lang)
 }
 
-// derive 按工具名、参数和结果重算这一步上核心算好的几样：样子（源语言）、改文件的对比、读到的图是哪个文件。
-// 名字或参数变了以后调。
 func (s *Step) derive() {
 	if s.Kind != StepTool {
 		return
@@ -138,7 +136,6 @@ func (s *Step) derive() {
 	s.deriveResultWith(in)
 }
 
-// deriveResult 在工具结果到达或状态变化（工具名与入参未变）时更新对比与读图路径，不重算 Look。
 func (s *Step) deriveResult() {
 	if s.Kind != StepTool {
 		return
@@ -220,38 +217,32 @@ func presentToolMap(name string, input map[string]any, lang string, needDetail b
 	return out
 }
 
-// lookMsgDetail 同 lookMsg，额外带上精简模式下预计算的 HasDetail 标志。
 func lookMsgDetail(icon ToolIcon, m locales.Msg, detail string, hasDetail bool, lang string) ToolPresentation {
 	p := lookMsg(icon, m, detail, lang)
 	p.HasDetail = hasDetail
 	return p
 }
 
-// lookFileMsgDetail 同 lookFileMsg，额外带上精简模式下预计算的 HasDetail 标志。
 func lookFileMsgDetail(icon ToolIcon, m locales.Msg, path, detail string, hasDetail bool, lang string) ToolPresentation {
 	p := lookFileMsg(icon, m, path, detail, lang)
 	p.HasDetail = hasDetail
 	return p
 }
 
-// lookMsg 是标题为核心文字表里一句话 m 的展示：Title 按 lang 出字，另带种类码和参数。
 func lookMsg(icon ToolIcon, m locales.Msg, detail, lang string) ToolPresentation {
 	return ToolPresentation{Look: Look{Icon: icon, Title: m.In(lang), TitleCode: m.Key, TitleArgs: m.Args}, Detail: detail}
 }
 
-// lookFileMsg 同 lookMsg，另带读写文件工具操作的文件路径 path。
 func lookFileMsg(icon ToolIcon, m locales.Msg, path, detail, lang string) ToolPresentation {
 	p := lookMsg(icon, m, detail, lang)
 	p.Path = path
 	return p
 }
 
-// lookText 是标题为原文的展示，各种语言一样。
 func lookText(icon ToolIcon, title, detail string) ToolPresentation {
 	return ToolPresentation{Look: Look{Icon: icon, Title: title}, Detail: detail}
 }
 
-// withDetail 是标题 m 后面接「 · detail」（detail 是原文）；detail 为空时就是 m。
 func withDetail(m locales.Msg, detail string) locales.Msg {
 	if detail == "" {
 		return m
@@ -259,7 +250,6 @@ func withDetail(m locales.Msg, detail string) locales.Msg {
 	return locales.M("chatToolTitleWith", "title", m, "detail", detail)
 }
 
-// presentKnown 是两种工具的表里认得的工具调用 t 的展示，按类别画。
 func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, lang string, needDetail bool) ToolPresentation {
 	path, text := firstNonEmpty(in, t.Path...), firstNonEmpty(in, t.Text...)
 	switch t.Kind {
@@ -278,7 +268,7 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 		from := firstNonEmpty(in, t.Extra...)
 		to := baseName(path)
 		if to == baseName(from) {
-			to = path // 换了目录、没改名
+			to = path
 		}
 		return lookFileMsg(IconEdit, locales.M("chatToolMove", "from", baseName(from), "to", to), path, from+"\n→ "+path, lang)
 	case harnessdef.ToolReview:
@@ -368,7 +358,6 @@ func webFetchDetail(text string, in map[string]any, extraKeys []string, needDeta
 	return text, false
 }
 
-// textOr 是详情：参数里的那段文字 text，没有时是整份参数。
 func textOr(text string, pretty func() string) string {
 	if text != "" {
 		return text
@@ -396,10 +385,8 @@ func presentCallMcpTool(in map[string]any, pretty func() string, lang string) To
 	return lookMsg(IconPuzzle, locales.M("chatToolGeneric"), pretty(), lang)
 }
 
-// leadingCd 是命令开头换目录的那一段：标题只有一行，略过它才看得到真正做的事。
 var leadingCd = regexp.MustCompile(`^\s*cd\s+(?:'[^']*'|"[^"]*"|[^\s;&|<>()'"]+)\s*(?:&&|;|\n)\s*`)
 
-// presentCommandTool 是执行命令的展示：标题用说明 summary，没有时按它读的文件 readPath、搜的词 query 写，都没有才用命令本身。
 func presentCommandTool(summary, command, readPath, query, lang string) ToolPresentation {
 	if strings.TrimSpace(summary) == "" {
 		switch {

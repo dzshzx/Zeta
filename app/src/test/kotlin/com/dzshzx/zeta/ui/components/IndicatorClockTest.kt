@@ -18,13 +18,11 @@ class IndicatorClockTest {
         assertEquals(0.3f, pingPong(0, 600, 0.3f, 1f), 0.001f)
         assertEquals(1f, pingPong(600, 600, 0.3f, 1f), 0.001f)
         assertEquals(0.3f, pingPong(1200, 600, 0.3f, 1f), 0.001f)
-        // 往回走和往前走对称
         assertEquals(pingPong(200, 600, 0.3f, 1f), pingPong(1000, 600, 0.3f, 1f), 0.001f)
     }
 
     @Test
     fun pingPongDelayShiftsStart() {
-        // 错开的点在起点之前也有值，不是负数取模出来的越界值
         assertEquals(
             pingPong(1050, 600, 0.3f, 1f),
             pingPong(0, 600, 0.3f, 1f, delayMs = 150),
@@ -35,33 +33,27 @@ class IndicatorClockTest {
 
     @Test
     fun nextDelayAvoidsBackToBackFrameAtBoundary() {
-        // 默认 50 ms 格（20 fps）：供 RevealCoordinator 与高频绕圈共用
         assertEquals(50L, nextIndicatorDelayMs(0))
         assertEquals(50L, nextIndicatorDelayMs(50))
         assertEquals(30L, nextIndicatorDelayMs(20))
-        // 距下一整格不足半步时顺延一格，避免 1 ms 后紧接着下一帧重画
         assertEquals(51L, nextIndicatorDelayMs(49))
         assertEquals(74L, nextIndicatorDelayMs(26))
 
-        // 100 ms 格（10 fps）：慢提示（呼吸、跳点、边缘流光）与 50 ms 偶数格对齐
         assertEquals(100L, nextIndicatorDelayMs(0, IndicatorPace.Slow.stepMs))
         assertEquals(100L, nextIndicatorDelayMs(100, IndicatorPace.Slow.stepMs))
         assertEquals(50L, nextIndicatorDelayMs(50, IndicatorPace.Slow.stepMs))
         assertEquals(80L, nextIndicatorDelayMs(20, IndicatorPace.Slow.stepMs))
-        // 距下一 100 ms 整格不足半步（<50 ms）时顺延一格
         assertEquals(101L, nextIndicatorDelayMs(99, IndicatorPace.Slow.stepMs))
         assertEquals(149L, nextIndicatorDelayMs(51, IndicatorPace.Slow.stepMs))
     }
 
     @Test
     fun slowIndicatorUpdatesOnEvenSlotsOrAfterFullStep() {
-        // 50 ms 奇数格跳过慢更新，偶数格（100 ms 倍数附近）同步推进
         assertEquals(false, shouldUpdateSlowIndicator(50L, 0L))
         assertEquals(true, shouldUpdateSlowIndicator(100L, 0L))
         assertEquals(false, shouldUpdateSlowIndicator(150L, 100L))
         assertEquals(true, shouldUpdateSlowIndicator(199L, 100L))
         assertEquals(false, shouldUpdateSlowIndicator(252L, 199L))
-        // 卡顿跳过偶数格、距上次已满 100 ms 时仍兜底推进
         assertEquals(true, shouldUpdateSlowIndicator(250L, 100L))
     }
 
@@ -77,10 +69,6 @@ class IndicatorClockTest {
         assertEquals(true, shouldUpdateSecondClock(900L, 1_100L))
     }
 
-    /**
-     * 一直循环的提示动画走 [rememberIndicatorClock]：`rememberInfiniteTransition`、`infiniteRepeatable` 与直接用
-     * `InfiniteProgressIndicator` 都会每帧要新画面，手机上回答进行中会一直按刷新率整窗重画。
-     */
     @Test
     fun noPerFrameInfiniteAnimations() {
         val pattern =

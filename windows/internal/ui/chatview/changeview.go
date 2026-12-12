@@ -27,7 +27,6 @@ type changeView struct {
 	shown    int // diff 里画了几行
 }
 
-// changeView 返回一步改文件的对比，不是改文件的步骤返回 nil。算过一次就留着，条目换掉时丢掉（见 Chat.forget）。
 func (ch *Chat) changeView(s items.Step) *changeView {
 	if s.Diff == nil {
 		return nil
@@ -41,10 +40,8 @@ func (ch *Chat) changeView(s items.Step) *changeView {
 	return v
 }
 
-// long：改动长过预览，要「展开全部」。
 func (v *changeView) long() bool { return v.total > previewLines }
 
-// limit 是现在要画几行。
 func (v *changeView) limit() int {
 	switch {
 	case !v.long():
@@ -55,7 +52,6 @@ func (v *changeView) limit() int {
 	return previewLines
 }
 
-// state 是给对比视图的状态，画的行数或折行设置变了时更新。
 func (v *changeView) state(wrap bool) *editor.DiffState {
 	if v.diff != nil && v.shown == v.limit() {
 		v.diff.Wrap = wrap
@@ -84,13 +80,11 @@ func (v *changeView) state(wrap bool) *editor.DiffState {
 	return d
 }
 
-// startsAtTop 报告一段对比两边都从第 1 行起（没有某一边的行时那边不算）。
 func startsAtTop(h items.Hunk) bool {
 	p := toPatch([]items.Hunk{h}).Hunks[0]
 	return p.OldStart <= 1 && p.NewStart <= 1
 }
 
-// sideText 是一段对比里一边的文字：去掉 skip 那种行（旧的一边去掉新加的，新的一边去掉删掉的）。
 func sideText(h items.Hunk, skip items.LineKind) string {
 	var lines []string
 	for _, l := range h.Lines {
@@ -101,7 +95,6 @@ func sideText(h items.Hunk, skip items.LineKind) string {
 	return joinLines(lines)
 }
 
-// hunkGap 是对比里每段前面的分隔条：带行号的写从第几行起，不带的只是省略记号。
 func hunkGap(c *ui.Context, sep ui.Element, s *editor.DiffSeparator, numbered bool) {
 	k := widget.Of(c)
 	text := "⋯"
@@ -115,8 +108,6 @@ func hunkGap(c *ui.Context, sep ui.Element, s *editor.DiffSeparator, numbered bo
 	})
 }
 
-// editStepRow 是时间线里改文件的一步：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。
-// 和工作组折叠时露出的那张卡片（collapsedChanges）共用一个开关。
 func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 	look := lookOf(s, c.Locale())
 	p := ui.CollapsibleBase(c, ch.editOpen(s.ID))
@@ -144,10 +135,8 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 	}
 }
 
-// editOpen 是一步改文件的对比展开着没有，默认收成一行。
 func (ch *Chat) editOpen(id string) *bool { return ch.flag("edit:"+id, false) }
 
-// collapsedChanges 是工作组折叠时摘要下面露出的改动：最多 collapsedCards 处，多出来的点一下展开整组看。
 func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *bool) {
 	var shown []items.Step
 	count := 0
@@ -176,7 +165,6 @@ func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *b
 	})
 }
 
-// changeCounts 是「+3 −1」。
 func changeCounts(c *ui.Context, v *changeView) {
 	k := widget.Of(c)
 	ui.Row(c).Gap(5).Shrink(0).Children(func() {
@@ -219,7 +207,6 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 	})
 }
 
-// changeBody 是卡片里的对比本身，长的底下带展开全部的一行。
 func changeBody(c *ui.Context, v *changeView, wrap bool) {
 	k := widget.Of(c)
 	d := v.change
@@ -248,7 +235,6 @@ func changeBody(c *ui.Context, v *changeView, wrap bool) {
 	}
 }
 
-// changeHeader 是改动卡片顶上的一行（row 是折叠的触发区）：编辑图标（和步骤列表里写入、编辑那一步同一个；新建与否由改动方式说明）、文件名、改动方式、增删行数和展开箭头。
 func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
 	k := widget.Of(c)
 	d := v.change
@@ -270,7 +256,6 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 	})
 }
 
-// expandToggle 是长改动底下展开、收起的一行；展开后还有太多没画的行时注明。
 func expandToggle(c *ui.Context, v *changeView) {
 	k := widget.Of(c)
 	text := locales.ChatShowAllChanges(v.total)

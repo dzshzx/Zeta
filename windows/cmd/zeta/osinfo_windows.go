@@ -30,7 +30,6 @@ func osLines() []diag.Line {
 	return []diag.Line{{Name: "Windows", Value: value}}
 }
 
-// regString 读一个字符串值，读不到是空。
 func regString(key syscall.Handle, name string) string {
 	p, _ := syscall.UTF16PtrFromString(name)
 	buf := make([]uint16, 256)

@@ -4,12 +4,6 @@ import com.dzshzx.zeta.sourcesMatching
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * Android 端禁止引入固定曲率圆角、折射着色器液态玻璃、关闭轻量化超椭圆限制或横向滚动边缘渐隐：
- * - Android 常规组件用 [SquircleShape] / [AbsoluteSquircleShape] / [drawSquircleRect] / Miuix
- *   `squircle*`，柔光玻璃层用 `GlassShape`（默认 `smoothing = 1f`）搭配 [ContinuousRoundedShape]；正圆与胶囊用
- *   `CircleShape`。
- */
 class ShapeSourcesTest {
     private val fixedCurvature =
         Regex(

@@ -20,7 +20,6 @@ fun statusText(status: SessionStatus): String =
         Activity.Idle -> Strings.sidebarStatusIdle()
     }
 
-/** 会话状态对应的记号：等你确认、回答中、后台在跑、有新回答（完成）、空闲。 */
 private fun activityMark(activity: Activity): StatusMarkKind =
     when (activity) {
         Activity.Waiting -> StatusMarkKind.AwaitingUser
@@ -30,7 +29,6 @@ private fun activityMark(activity: Activity): StatusMarkKind =
         Activity.Idle -> StatusMarkKind.Idle
     }
 
-/** 会话列表行尾的状态记号：与行尾图钉同尺寸，读屏朗读对应的状态文字。 */
 @Composable
 fun SessionStatusLabel(status: SessionStatus) {
     val label = statusText(status)

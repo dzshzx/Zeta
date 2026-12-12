@@ -16,11 +16,9 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 状态圆点的直径，和点到文字的间距：全应用只有这一档。 */
 private val DotSize = 6.dp
 private val DotGap = 6.dp
 
-/** [StatusDotLabel] 里字的左缘离圆点左缘多远：下面另起一行要和字对齐时（圆点挂在字的左边）缩进这么多。 */
 val StatusDotLabelIndent = DotSize + DotGap
 
 /**
@@ -41,10 +39,6 @@ fun StatusDot(
     Spacer(dotModifier)
 }
 
-/**
- * 状态圆点加一句短的状态文字（「完成 · 3 秒」「排队中」「后台画布」）。文字默认和点同色、中等字重；[mutedText] 时文字用中性灰、常规字重，只让点带颜色。
- * 圆点大小、间距、字号都定死在这里，各处不另给。纯展示，不加底色。
- */
 @Composable
 fun StatusDotLabel(
     tone: StatusTone,

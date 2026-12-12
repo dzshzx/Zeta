@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 回答里写的主机上的图（核心拆解在 AnswerImages 里）画在回答下面，点了看大图，左右翻这段回答里的图。
 func TestAnswerImagesShowAndOpen(t *testing.T) {
 	shot := testPNG(t, 160, 100)
 	var mu sync.Mutex
@@ -62,7 +61,6 @@ func TestAnswerImagesShowAndOpen(t *testing.T) {
 	}
 }
 
-// 网络图先是「加载图片 · 网站」，点了才取（访问图片地址会把 IP 交给对方）；取过的在看大图里直接显示。
 func TestRemoteAnswerImageWaitsForTap(t *testing.T) {
 	asked := make(chan string, 2)
 	ch := New()
@@ -94,7 +92,6 @@ func TestRemoteAnswerImageWaitsForTap(t *testing.T) {
 	}
 }
 
-// 查找只查照常排版的正文：取出来画在下面的图，它的说明文字不算命中。
 func TestFindSkipsAnswerImages(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{
@@ -111,7 +108,6 @@ func TestFindSkipsAnswerImages(t *testing.T) {
 	}
 }
 
-// 设置里开着「自动加载网络图片」时网络图直接取，不先问；开关是每帧问的，打开以后还在问的那张马上去取。
 func TestRemoteAnswerImageAutoLoads(t *testing.T) {
 	asked := make(chan string, 2)
 	on := false

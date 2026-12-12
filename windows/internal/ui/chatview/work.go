@@ -16,7 +16,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// collapsedCards：工作组折叠时，在摘要下面直接露出的改动最多几处。
 const collapsedCards = 3
 
 // workGroup 画一组连续的思考与工具调用：仅含 1 步时扁平化为单层卡片，消除父子复读；
@@ -88,7 +87,6 @@ type Record struct {
 	Open func()
 }
 
-// records 画工作组后面的记录行。
 func (ch *Chat) records(c *ui.Context, recs []Record) {
 	k := widget.Of(c)
 	for i, r := range recs {
@@ -125,8 +123,6 @@ func (ch *Chat) isOpen(key string) bool {
 	return ok && *p
 }
 
-// holdOrScrollWork 在工作组折叠/展开切换时保住视口位置：展开或卡片顶部仍在视口内时原地不动，
-// 卡片顶部已滚出视口上方（吸顶态收起）时滚回该工作组顶部。
 func (ch *Chat) holdOrScrollWork(card ui.Element, nowOpen bool, row int) {
 	if !nowOpen {
 		if b := card.Bounds(); b.H > 0 && b.Y < ch.viewport.Y {
@@ -137,7 +133,6 @@ func (ch *Chat) holdOrScrollWork(card ui.Element, nowOpen bool, row int) {
 	ch.list.HoldPlace()
 }
 
-// singleStepCard 将仅含 1 步的工作组扁平渲染为单层卡片，兼容文件改动、子代理跳页、不可展开与普通可展开步骤。
 func (ch *Chat) singleStepCard(c *ui.Context, s items.Step, row int) {
 	k := widget.Of(c)
 	const singleHeight = 42
@@ -246,7 +241,6 @@ func (ch *Chat) singleEditCard(c *ui.Context, card ui.Element, s items.Step, v *
 	}
 }
 
-// workImages 画一组工具结果里的全部图：卡片下面一行（放不下折行），按步骤先后；点了看大图，左右翻的是这一组的全部图。
 func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
 	var all []items.Image
 	for _, s := range steps {
@@ -258,7 +252,6 @@ func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
 	ch.imageGroupRow(c, "work-images", 4, 6, all, all, 0)
 }
 
-// workTitle 是工作组标题行的字：在跑的是哪一步，或者做完了几步；折叠态正在思考时从思考正文提取最新 1 行动态摘要。
 func workTitle(tools int, running *items.Step, locale string, collapsed bool) string {
 	switch {
 	case running != nil && running.Kind == items.Tool:
@@ -283,7 +276,6 @@ func stepIcon(s items.Step) *ui.SVG {
 	return toolIcon(s.Icon)
 }
 
-// stepRow 画时间线里的一步：改文件的直接是红绿对比；发起子代理的点了进子代理查看页；别的点开看详情。
 func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	if v := ch.changeView(s); v != nil {
 		ch.editStepRow(c, s, v)
@@ -341,7 +333,6 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	}
 }
 
-// stepText 是一步的标题，和它有没有展开后的内容：思考有正文，工具调用有参数或结果（核心写的结果按界面语言 locale 出字）。
 func stepText(s items.Step, locale string) (title string, expandable bool) {
 	if s.Kind == items.Thinking {
 		switch {
@@ -359,7 +350,6 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 
 const toolDetailRetryDelay = 2 * time.Second
 
-// detailText 是按界面语言 locale 算好的展开后的文字。
 type detailText struct{ locale, text string }
 
 // DetailEntry 是步骤或待确认请求按需拉取核心详情的异步缓存项（含按界面语言失效与失败退避重试）。
@@ -480,7 +470,6 @@ func (ch *Chat) asyncToolDetail(c *ui.Context, s items.Step, locale string) stri
 	return text
 }
 
-// stepBody 是一步展开后的文字：思考的正文；工具调用的参数说明接结果，展开时才算。
 func stepBody(s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
 		return s.Text
@@ -488,8 +477,6 @@ func stepBody(s items.Step, locale string) string {
 	return stepDetail(ToolDetail(s.Name, s.Input, locale), s.ResultSaid(locale))
 }
 
-// stepDetailView 是一步展开后的样子：思考按 Markdown 排成淡色字，工具调用是等宽字的灰底块（结果里的图在卡片下面，见 workImages）；
-// 参数里没有可说明的、也没有结果时不画块。
 func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	if s.Kind == items.Thinking {
 		markdown.View(c, mathtex.Source(detail), &ch.thinking).FillWidth()
@@ -515,8 +502,6 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	})
 }
 
-// statusMark 是工具调用标题行末尾的状态与耗时：还在跑的显示已执行时间（每秒刷新）；
-// 完成是常态，不标状态，只在耗时满 1 秒时显示耗时；失败显示红点标签，耗时满 1 秒时附带总耗时；思考步骤没有。
 func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
 	if s.Running() {
 		ch.runningStepElapsed(c, &s)
@@ -564,8 +549,6 @@ func (ch *Chat) nowMs() int64 {
 	return time.Now().UnixMilli()
 }
 
-// stepElapsedText 返回工具步骤的耗时文字（按界面语言）：进行中时始终返回已执行时间，
-// 已完成时耗时满 1 秒才返回，其余情况返回空串。
 func (ch *Chat) stepElapsedText(c *ui.Context, s items.Step) string {
 	ms, ok := s.ElapsedMs(ch.nowMs())
 	if !ok {
@@ -587,7 +570,6 @@ func stepElapsedLabel(c *ui.Context, text string) {
 	ui.Text(c, text).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(widget.Of(c).Secondary).SingleLine().Shrink(0)
 }
 
-// stepLeadIcon 画工作组或步骤行首的图标：进行中时用 StatusRunning 并在绘制层按 widget.StepTick 做轻度呼吸，只重画该图标而不重建整窗。
 func stepLeadIcon(c *ui.Context, ic *ui.SVG, active bool) {
 	k := widget.Of(c)
 	if !active {
@@ -601,7 +583,6 @@ func stepLeadIcon(c *ui.Context, ic *ui.SVG, active bool) {
 	})
 }
 
-// stepTitleText 是工作组或步骤的单行省略标题。
 func stepTitleText(c *ui.Context, text string) ui.Element {
 	return ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary).SingleLine().Ellipsis("…").Shrink(1)
 }

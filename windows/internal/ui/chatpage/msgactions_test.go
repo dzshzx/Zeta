@@ -18,7 +18,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// openedForActions 打开侧栏里的会话（重连那次录的历史：五轮），核心说现在能改。
 func openedForActions(t *testing.T) *chatFixture {
 	t.Helper()
 	f := newChatFixture(t)
@@ -28,10 +27,8 @@ func openedForActions(t *testing.T) *chatFixture {
 	return f
 }
 
-// failOn 让核心对 method 答出错 why，别的照常。
 func (f *chatFixture) failOn(method, why string) { f.failWith(method, errors.New(why)) }
 
-// failWith 同 failOn，答的出错是 err（要带 code 时用 replyErr）。
 func (f *chatFixture) failWith(method string, err error) {
 	l := f.link()
 	l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
@@ -45,7 +42,6 @@ func (f *chatFixture) failWith(method string, err error) {
 	})
 }
 
-// 回答下面的操作排：能改时各轮都有重新生成、删除这一轮、分支；最后一轮在回答时不出现，别的变灰。
 func TestRoundActionsUnderAnswers(t *testing.T) {
 	f := openedForActions(t)
 	// 五轮里四轮以回答结尾挂着操作排，最后一轮只有「已停止」，从用户消息的菜单操作
@@ -59,7 +55,6 @@ func TestRoundActionsUnderAnswers(t *testing.T) {
 			}
 		}
 	}
-	// 这一轮还没结束：别的轮的变灰
 	f.push(`"can_rewind":false`)
 	for _, b := range f.buttons("分支") {
 		if !b.Disabled {
@@ -79,7 +74,6 @@ func TestRoundActionsUnderAnswers(t *testing.T) {
 	f.tt.CloseMenu()
 }
 
-// 编辑：原文放回输入栏，之后的内容藏起来，发出去是 conv.rewrite；取消时输入栏放回原样。
 func TestEditAndResend(t *testing.T) {
 	f := openedForActions(t)
 	f.click(t, "消息")
@@ -151,7 +145,6 @@ func TestEditAndResend(t *testing.T) {
 	f.see(t, "发送失败：现在不能改：等这一轮结束、回应完等着的请求再试")
 }
 
-// 编辑消息提交失败时，保持编辑态与编辑前暂存的原草稿：再次发送仍走 conv.rewrite，取消编辑能还原原草稿。
 func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
 	f := openedForActions(t)
 	f.click(t, "消息")
@@ -176,7 +169,6 @@ func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
 		t.Fatalf("提交失败后输入栏 = %q，期望回填改后的提问", f.app.pane.draft)
 	}
 
-	// 取消编辑应能找回编辑前的原草稿
 	f.click(t, "取消编辑")
 	if f.app.pane.draft != "还没发的原草稿" || f.app.pane.acts.editing != nil {
 		t.Fatalf("取消编辑后未还原原草稿：draft=%q editing=%v", f.app.pane.draft, f.app.pane.acts.editing)
@@ -212,7 +204,6 @@ func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
 	}
 }
 
-// 编辑带图的消息：会话记录里的图取回来放进输入栏，发出时一起带上。
 func TestEditBringsBackImages(t *testing.T) {
 	f := openedForActions(t)
 	shot := testImagePNG(t)
@@ -253,7 +244,6 @@ func TestRegenerate(t *testing.T) {
 	}
 	f.notSee(t, "重新生成回复？")
 
-	// 不还原代码
 	f.clickButton(t, "重新生成", 1)
 	f.click(t, "同时还原代码")
 	f.clickButton(t, "重新生成", 0)
@@ -262,7 +252,6 @@ func TestRegenerate(t *testing.T) {
 	}
 }
 
-// 删除这一轮：没有可还原的改动时直接 conv.drop；核心拒绝时照它的话说。
 func TestDropRound(t *testing.T) {
 	f := openedForActions(t)
 	f.clickButton(t, "删除这一轮", 2)
@@ -272,7 +261,6 @@ func TestDropRound(t *testing.T) {
 	if got := f.sent("conv.drop"); len(got) != 1 || got[0] != `{"conv":"w1","target":"u-3"}` {
 		t.Fatalf("删除：%v", got)
 	}
-	// 取消不发
 	f.clickButton(t, "删除这一轮", 0)
 	f.click(t, "取消")
 	if got := f.sent("conv.drop"); got != nil {
@@ -288,7 +276,6 @@ func TestDropRound(t *testing.T) {
 	f.see(t, "现在不能改：等这一轮结束、回应完等着的请求再试")
 }
 
-// 还原代码：列出会改回的文件，可以同时删除这一轮；没有可还原的时只说一声。
 func TestRestoreCode(t *testing.T) {
 	f := openedForActions(t)
 	f.answers["conv.code_changes"] = `{"files":["/home/zeta/web/login.go","/etc/hosts"],"insertions":12,"deletions":4}`
@@ -319,7 +306,6 @@ func TestRestoreCode(t *testing.T) {
 	}
 }
 
-// 分支：conv.fork 让这个客户端拿着新对话，聊天窗格换过去；原对话放开。
 func TestForkFromAnAnswer(t *testing.T) {
 	f := openedForActions(t)
 	l := f.link()
@@ -331,7 +317,7 @@ func TestForkFromAnAnswer(t *testing.T) {
 		}
 		return nil, nil
 	})
-	first := f.app.pane.list.Items()[0] // 第一轮的提问：分支挂在核心给的 round_last 下面
+	first := f.app.pane.list.Items()[0]
 	f.clickButton(t, "分支", 0)
 	got := l.Took()
 	if first.RoundLast == "" || len(got) != 2 || got[0].Method != "conv.fork" || got[0].JSON() != `{"as":"w2","conv":"w1","last":"`+first.RoundLast+`"}` ||
@@ -401,7 +387,6 @@ func TestViewAndSaveImage(t *testing.T) {
 	if f.app.viewer != nil || !slices.Equal(f.win.buttons, []bool{true, false}) {
 		t.Fatalf("关上后：开着 %v，系统按钮 %v", f.app.viewer != nil, f.win.buttons)
 	}
-	// 再打开，换了对话：看大图一起关上，系统按钮回来
 	f.click(t, "图片")
 	f.hub.CloseChat()
 	f.tt.Frame()
@@ -410,7 +395,6 @@ func TestViewAndSaveImage(t *testing.T) {
 	}
 }
 
-// reattach 同时取几张图，顺序照旧；取不到的、不是图的算丢了。
 func TestReattach(t *testing.T) {
 	shot := testImagePNG(t)
 	list := []items.Image{
@@ -433,7 +417,6 @@ func TestReattach(t *testing.T) {
 	}
 }
 
-// waitFor 等后台做完的事，最多几秒。
 func waitFor(t *testing.T, f *chatFixture, done func() bool) {
 	t.Helper()
 	for range 500 {
@@ -446,7 +429,6 @@ func waitFor(t *testing.T, f *chatFixture, done func() bool) {
 	t.Fatalf("没等到；界面上：%q", f.tt.Texts())
 }
 
-// clickWhenEnabled 等按钮 name 出现并且能点再点：图片在后台解码，没解好之前点「保存」不起作用。
 func (f *chatFixture) clickWhenEnabled(t *testing.T, name string) {
 	t.Helper()
 	waitFor(t, f, func() bool {
@@ -456,7 +438,6 @@ func (f *chatFixture) clickWhenEnabled(t *testing.T, name string) {
 	f.click(t, name)
 }
 
-// testImagePNG 是一张 64×48 的渐变 PNG。
 func testImagePNG(t *testing.T) []byte {
 	t.Helper()
 	return picture(64, 48, color.NRGBA{R: 60, G: 120, B: 200, A: 255}, color.NRGBA{R: 220, G: 160, B: 90, A: 255})
@@ -501,7 +482,6 @@ func TestAnswerImagesFromTheHost(t *testing.T) {
 	waitFor(t, f, func() bool { return bytes.Equal(saved, shot) })
 }
 
-// 用户消息右键「收藏为常用指令」：直接存到最前面，说一声存在哪；同样的内容不再存；附件菜单的常用指令里点它填进输入框。
 func TestSaveMessageAsPrompt(t *testing.T) {
 	f := openedForActions(t)
 	if err := f.tt.RightClick("看看有什么文件"); err != nil {
@@ -532,7 +512,6 @@ func TestSaveMessageAsPrompt(t *testing.T) {
 	}
 }
 
-// replyErr 是核心答的带 code 的出错（同 hostlink.ReplyError）。
 type replyErr struct{ code, msg string }
 
 func (e replyErr) Error() string { return e.msg }

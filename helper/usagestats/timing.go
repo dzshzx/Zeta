@@ -23,7 +23,6 @@ const (
 
 var partKeys = [partCount]string{"waiting_user", "compaction", "tools", "model", "waiting_background", "other"}
 
-// 报告里各类的排列顺序。
 var partOrder = []int{partModel, partTools, partBackground, partUser, partCompaction, partOther}
 
 // TimePart 是一类时间；Share 按剔除长等待后的合计算。
@@ -85,7 +84,7 @@ type TimeSegment struct {
 
 type sweepEvent struct {
 	t     float64
-	label int // partCount 表示一轮的起止
+	label int
 	delta int
 }
 
@@ -131,8 +130,6 @@ func sessionEvents(st *sessionTiming, a, b float64) []sweepEvent {
 	return ev
 }
 
-// sweepParts 沿时间扫一遍事件，把落在某一轮内的每一刻归到优先级最高的那一类；
-// 返回各类合计秒数与其中的长等待秒数（等用户、等后台、其他里单段连续超过 longStretchSeconds 的）。
 func sweepParts(ev []sweepEvent) (total, long [partCount]float64) {
 	var active [partCount + 1]int
 	runLabel, runStart, runEnd := -1, 0.0, 0.0
@@ -169,7 +166,6 @@ func sweepParts(ev []sweepEvent) (total, long [partCount]float64) {
 	return total, long
 }
 
-// percentile 取排好序的 values 的第 p 分位（0 到 1）。
 func percentile(sorted []float64, p float64) float64 {
 	return sorted[min(len(sorted)-1, int(p*float64(len(sorted))))]
 }
@@ -189,7 +185,6 @@ type modelAcc struct {
 	seconds       float64
 }
 
-// reqStats 汇总起点落在 [a, b) 的模型请求：次数、各请求耗时、合计秒数、advisor，以及按模型与档位的分组。
 type reqStats struct {
 	durations      []float64
 	seconds        float64
@@ -225,7 +220,6 @@ func (rs *reqStats) advisor() TimeAdvisor {
 	return TimeAdvisor{Calls: rs.advisorCalls, Hours: hours(rs.advisorSeconds), ShareOfModel: shareOf(rs.advisorSeconds, rs.seconds)}
 }
 
-// maxModelRows：按模型与档位的分组只列耗时最多的几组。
 const maxModelRows = 6
 
 func (rs *reqStats) modelRows() []TimeModelRow {
@@ -295,7 +289,6 @@ func bashRows(byKind map[string]*[2]float64) []TimeBashRow {
 	return rows
 }
 
-// timeSegment 汇总 [a, b) 内的各会话。
 func timeSegment(sessions []*sessionTiming, a, b float64) *TimeSegment {
 	seg := &TimeSegment{Start: isoOf(a), End: isoOf(b)}
 	var total, long [partCount]float64
@@ -339,7 +332,6 @@ func timeSegment(sessions []*sessionTiming, a, b float64) *TimeSegment {
 	return seg
 }
 
-// fillParts 写入合计、长等待与各类占比；占比的分母不含长等待。
 func fillParts(seg *TimeSegment, total, long [partCount]float64) {
 	sum, longSum := 0.0, 0.0
 	for p := range partCount {
@@ -354,7 +346,6 @@ func fillParts(seg *TimeSegment, total, long [partCount]float64) {
 	}
 }
 
-// timeReport 扫描日志并按 bounds 逐段汇总。
 func timeReport(claudeHome string, bounds []float64) ([]*TimeSegment, []string) {
 	sessions, warnings := scanTimings(claudeHome, bounds[0])
 	out := make([]*TimeSegment, 0, len(bounds)-1)

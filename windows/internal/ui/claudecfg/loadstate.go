@@ -17,12 +17,10 @@ type loadState struct {
 	err      string
 }
 
-// bind 把读取槽绑定到当前子页的作用域，离页关闭时自动取消在途读取。
 func (s *loadState) bind(sc *async.Scope) {
 	s.slot = sc.Slot()
 }
 
-// goLoad 开始一次只读读取：清掉上次原地错误并经单飞槽执行。
 func (s *loadState) goLoad(work func(ctx context.Context) func()) {
 	s.writeGen++
 	s.err = ""
@@ -38,13 +36,11 @@ func (s *loadState) replace(p *Page) (inView func() bool, reportErr func() bool)
 	return s.slot.Pin(), func() bool { return s.writeGen == g && p.scope.Alive() }
 }
 
-// succeed 标记已读到数据并清掉原地错误。
 func (s *loadState) succeed() {
 	s.loaded = true
 	s.err = ""
 }
 
-// fail 结束一次失败的读取：尚未读出过数据时原地记错，已有数据时弹窗。
 func (s *loadState) fail(p *Page, title string, err error) {
 	if !s.loaded {
 		s.err = err.Error()
@@ -53,12 +49,10 @@ func (s *loadState) fail(p *Page, title string, err error) {
 	p.failed(title, err)
 }
 
-// hasError 报告首次读取是否处于原地失败态。
 func (s *loadState) hasError() bool {
 	return !s.loaded && s.err != ""
 }
 
-// pendingRow 在尚未读到数据时画失败行（带重试）或加载行。
 func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
 	if errMsg != "" {
 		widget.ErrorRow(l, failTitle, errMsg, onRetry)
@@ -67,7 +61,6 @@ func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
 	loadingRow(l, locales.CommonLoading())
 }
 
-// render 在尚未读到数据时画加载行或原地失败行（带重试），返回 true 表示已画完占位。
 func (s *loadState) render(l *widget.List, failTitle string, onRetry func()) bool {
 	if s.loaded {
 		return false

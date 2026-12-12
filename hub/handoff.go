@@ -47,5 +47,4 @@ func (h *Hub) HandOver(convID string) {
 	})
 }
 
-// errHandoffStuck 是那边卡住了、没有退出，接不过来。
 var errHandoffStuck = locales.Err(locales.HandoffStuck)

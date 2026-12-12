@@ -11,10 +11,8 @@ import (
 	"github.com/dzshzx/Zeta/client/testinput"
 )
 
-// testName 是测试里 Zeta 在那边的目录名（ZETA_NAME）；用哪个都行，客户端各自定。
 const testName = "zeta-test"
 
-// helperSource 是仓里的 helper/ 目录。
 var helperSource = filepath.Join("..", "..", "helper")
 
 var (
@@ -44,13 +42,11 @@ func ensureHelperBinaries(t testing.TB) map[string][]byte {
 		helperBinaries, helperBuildErr = buildHelper(dir)
 	})
 	if helperBuildErr != nil {
-		// 编不出就失败，不跳过：没跑到的测试不算通过
 		t.Fatalf("hostlink: 编不出测试用的 zeta-helper：%v", helperBuildErr)
 	}
 	return helperBinaries
 }
 
-// buildHelper 在 dir 里编出 helperSource 的两份，返回各自的内容。go 用 PATH 上的（go test 把它的工具链放在 PATH 最前）。
 func buildHelper(dir string) (map[string][]byte, error) {
 	binaries := map[string][]byte{}
 	for _, arch := range Arches {
@@ -70,13 +66,11 @@ func buildHelper(dir string) (map[string][]byte, error) {
 	return binaries, nil
 }
 
-// testHelper 是按需编好的 zeta-helper。
 func testHelper(t testing.TB) *Program {
 	t.Helper()
 	return NewProgram(ZetaHelper, ensureHelperBinaries(t))
 }
 
-// helperBytes 返回指定架构编好的 zeta-helper 字节内容。
 func helperBytes(t testing.TB, arch string) []byte {
 	t.Helper()
 	return ensureHelperBinaries(t)[arch]

@@ -22,14 +22,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// noopCore 是纯内存测试用的核心桩，对未拦截的方法返回空 JSON 对象。
 type noopCore struct{}
 
 func (noopCore) Call(context.Context, string, map[string]any) (json.RawMessage, error) {
 	return json.RawMessage("{}"), nil
 }
 
-// fixture 是嵌在一个假设备页里的这部分界面，默认接跑在临时 HOME 里的真 zeta-helper serve，传入 opts.Core 时仅走内存桩。后台的活同步跑完。
 type fixture struct {
 	t     *testing.T
 	serve *cfgtest.Serve
@@ -95,7 +93,6 @@ func newFixture(t *testing.T, opts Options) *fixture {
 	return f
 }
 
-// newMemFixture 建纯内存核心桩的夹具，不启动 zeta-helper serve，可在 -short 下运行。
 func newMemFixture(t *testing.T, opts Options) *fixture {
 	t.Helper()
 	if opts.Core == nil {
@@ -104,7 +101,6 @@ func newMemFixture(t *testing.T, opts Options) *fixture {
 	return newFixture(t, opts)
 }
 
-// press 点无障碍名字是 name 的那个控件（不算同名的一段字）。
 func (f *fixture) press(name string) {
 	f.t.Helper()
 	f.tt.Frame()
@@ -118,7 +114,6 @@ func (f *fixture) press(name string) {
 	f.t.Fatalf("没有 %q；%q", name, f.tt.Texts())
 }
 
-// click 点写着 text 的东西。
 func (f *fixture) click(text string) {
 	f.t.Helper()
 	f.tt.Frame()
@@ -128,14 +123,12 @@ func (f *fixture) click(text string) {
 	f.tt.Frame()
 }
 
-// pick 在下拉 name 里选 option。
 func (f *fixture) pick(name, option string) {
 	f.t.Helper()
 	f.press(name)
 	f.click(option)
 }
 
-// typeInto 把 text 打进无障碍名字是 name 的输入框。
 func (f *fixture) typeInto(name, text string) {
 	f.t.Helper()
 	f.press(name)
@@ -175,7 +168,6 @@ func TestDefaultsAndDeviceSettings(t *testing.T) {
 		t.Errorf("remoteClaude %q", got)
 	}
 
-	// 闲置超时存在那台主机上：没设时是 10 分钟，选了写进那边的文件，别的客户端设的不在几档里的值也列出来
 	f.see("10 分钟")
 	f.pick("闲置超时", "不自动结束")
 	if got := f.serve.Read(".config/zeta-dev/idle-minutes"); got != "0\n" {
@@ -255,7 +247,6 @@ func skillZip(t *testing.T, skill string) []byte {
 	return buf.Bytes()
 }
 
-// 新建的 Subagent 存好后出现在列表里；点开是从设备上重新读到的那份，填的各项都在。文件怎么写在 helper/claudecfg 的测试里。
 func TestNewSubagent(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.press("打开子代理")
@@ -282,7 +273,6 @@ func TestNewSubagent(t *testing.T) {
 	}
 }
 
-// 工具权限页的改动（整个工具的下拉、加规则、删规则）返回再进来时照样在：页面重新从设备上读。文件怎么写在 helper/claudecfg 的测试里。
 func TestToolPermissions(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/settings.json", `{"permissions":{"allow":["Bash(npm test)"]}}`)
@@ -311,7 +301,6 @@ func TestMcpServers(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.press("打开MCP 服务器")
 	f.see("暂无 MCP 服务器")
-	// 账号的连接器用核心给的显示名，标题、说明照工具描述的短名和网站
 	f.see("Claude 账号的连接器", "Gmail", "由 claude.ai 管理，此处仅可查看。")
 	if f.tt.HasText("claude.ai Gmail") {
 		t.Errorf("连接器名带着前缀：%q", f.tt.Texts())
@@ -343,7 +332,6 @@ func TestMcpServers(t *testing.T) {
 	f.see("暂无 MCP 服务器")
 }
 
-// 有内容的文件打开时先预览：照聊天里回答的样子排（标题、列表、加粗都排出来），没有输入框；切到编辑改了再切回预览，看到的是改过的。
 func TestMemoryDocumentPreview(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/CLAUDE.md", "# 规矩\n\n- 回答用中文\n- **先跑测试**\n")
@@ -365,7 +353,6 @@ func TestMemoryDocumentPreview(t *testing.T) {
 	}
 }
 
-// 记忆文档页顶栏支持一键复制全文与全局折行开关（默认开启，预览与编辑共用并写回全局配置）。
 func TestMemoryDocumentCopyAndWrap(t *testing.T) {
 	const content = "# 规矩\n\n这是一段较长的规则说明，用来验证记忆文档页关闭折行和一键复制全文的功能。\n"
 	globalWrap := true
@@ -392,7 +379,6 @@ func TestMemoryDocumentCopyAndWrap(t *testing.T) {
 	}
 }
 
-// 空文件打开时直接编辑；预览里没有内容时点一下去编辑。
 func TestMemoryDocumentEmptyStartsEditing(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.press("打开记忆")
@@ -470,7 +456,6 @@ func TestMemoryDocumentLoadingMatchesEditorWidth(t *testing.T) {
 	}
 }
 
-// hasEditor：页上有正文的输入框（无障碍名字是文件名的文本框）。
 func (f *fixture) hasEditor() bool {
 	f.tt.Frame()
 	for _, a := range f.tt.AccessAll() {
@@ -494,8 +479,6 @@ func TestStripFrontmatter(t *testing.T) {
 	}
 }
 
-// 默认模型的下拉：上层是不设和各系列最新的，旧版本收在「更多模型」的二级菜单里；选了旧版本存到设备上，
-// 之后下拉上写它（重新读一遍也是）、「更多模型」右边也写它；选回不设，重新读后下拉上是内置默认。
 func TestDefaultModelMoreModels(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.page.SetModelChoices([]Model{
@@ -511,13 +494,12 @@ func TestDefaultModelMoreModels(t *testing.T) {
 	f.click("更多模型")
 	f.click("Opus 4.6")
 	f.see("Opus 4.6")
-	f.page.Load() // 从设备上重新读
+	f.page.Load()
 	f.see("Opus 4.6")
 	f.press("默认模型")
 	f.see("更多模型", "Opus 4.6") // 选中的旧版本写在「更多模型」右边
 	f.tt.Key(0, ui.KeyEscape)
 
-	// 选回不设
 	f.press("默认模型")
 	f.click(locales.ClaudecfgModelBuiltin("Claude Code"))
 	f.page.Load()
@@ -545,7 +527,6 @@ func TestDefaultModelWhileAskingForModels(t *testing.T) {
 	f.see("Opus 5.5")
 }
 
-// 思考强度页按 hub/claudecfg.BuildEffortConfig 统一规则生成行：按模型清单顺序对 Model.ID 去重，没有 ID 的与未单独配置的旧版模型不列，末尾附「其他模型」。
 func TestEffortRowsByModelID(t *testing.T) {
 	f := newMemFixture(t, Options{})
 	f.page.SetModelChoices([]Model{
@@ -573,7 +554,6 @@ func TestEffortRowsByModelID(t *testing.T) {
 	}
 }
 
-// 思考强度页：跳过显式声明不支持思考强度（非 nil 空切片）的模型；有模型级档位时按该模型过滤；超出可选范围的已设值以本地化名称展示并选中。
 func TestEffortPageModelLevelsSkipAndOutOfRange(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/settings.json", `{"modelSettings":{"claude-opus-5-5":{"effortLevel":"ultra"}}}`)
@@ -593,7 +573,6 @@ func TestEffortPageModelLevelsSkipAndOutOfRange(t *testing.T) {
 	if got := f.dropdownValue("Opus 5.5"); got != "ultra" {
 		t.Fatalf("Opus 5.5 下拉当前选中 = %q，期望 %q", got, "ultra")
 	}
-	// Opus 5.5 使用模型级档位（含追加的 ultra），不含 max
 	f.press("Opus 5.5")
 	if f.tt.HasText(locales.ClaudecfgEffortMax()) {
 		t.Fatalf("Opus 5.5 下拉不应出现未支持的 max：%q", f.tt.Texts())
@@ -684,7 +663,6 @@ func TestAgyOrchestratorMenuAndAdvancedSettings(t *testing.T) {
 	}, ModelSourceHarness, false)
 	f.page.Load()
 
-	// 默认模型下拉里 Orchestrator 收进二级菜单，选中 Neon 后关闭态显示 Orchestrator (Neon)
 	f.press("默认模型")
 	f.see("Orchestrator", "Gemini 4 Neon")
 	f.click("Orchestrator")
@@ -694,7 +672,6 @@ func TestAgyOrchestratorMenuAndAdvancedSettings(t *testing.T) {
 	}
 	f.see("Orchestrator (Neon)")
 
-	// 打开 Antigravity 高级设置：结构化双模型编排先改草稿，点「保存」后一次性写入
 	f.press("打开Antigravity 高级设置")
 	f.see("双模型编排（Orchestrator）", "规划模型", "执行模型", "自定义模型与 GCP")
 	f.pick("规划模型", "Gemini 4 Neon")
@@ -773,7 +750,6 @@ func TestSubagentEffort(t *testing.T) {
 	}
 }
 
-// 仅关闭「全部工具」开关（未勾选任何工具）也算有未保存改动，离开时应提示放弃更改。
 func TestAgentAllToolsToggleMarksDirty(t *testing.T) {
 	orig := draftOfTools(&coreapi.Subagent{Name: "fast", Description: "快速检查"}, nil)
 	closed := orig
@@ -791,7 +767,6 @@ func TestAgentAllToolsToggleMarksDirty(t *testing.T) {
 	f.see(locales.ClaudecfgDiscardTitle())
 }
 
-// controlDisabled 是无障碍名字为 name（非纯文本）的控件是否禁用。
 func (f *fixture) controlDisabled(name string) bool {
 	f.t.Helper()
 	f.tt.Frame()
@@ -804,7 +779,6 @@ func (f *fixture) controlDisabled(name string) bool {
 	return false
 }
 
-// New 创建页面时模型来源默认为 ModelSourceUnknown，未同步模型清单前默认模型下拉应禁用。
 func TestNewPageInitialModelSourceUnknown(t *testing.T) {
 	f := newMemFixture(t, Options{})
 	if f.page.modelSource != ModelSourceUnknown {
@@ -815,7 +789,6 @@ func TestNewPageInitialModelSourceUnknown(t *testing.T) {
 	}
 }
 
-// fieldValue 是无障碍名字是 name 的输入框里的字。
 func (f *fixture) fieldValue(name string) string {
 	f.t.Helper()
 	f.tt.Frame()
@@ -828,7 +801,6 @@ func (f *fixture) fieldValue(name string) string {
 	return ""
 }
 
-// dropdownValue 是无障碍名字是 name 的下拉选着的那一项：点开它，看打着勾的那项，再按 Esc 收起。
 func (f *fixture) dropdownValue(name string) string {
 	f.t.Helper()
 	f.press(name)
@@ -842,7 +814,6 @@ func (f *fixture) dropdownValue(name string) string {
 	return ""
 }
 
-// checked 是无障碍名字是 name 的勾选框、开关是否选中。
 func (f *fixture) checked(name string) bool {
 	f.t.Helper()
 	f.tt.Frame()

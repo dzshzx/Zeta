@@ -37,7 +37,6 @@ type PhoneHostEvent struct {
 	Holders   map[int]string
 }
 
-// currentHostKey 返回对话当前绑定（或待历史载入后接回）的托管进程标识。
 func (c *Conversation) currentHostKey() string {
 	if c.proc != nil {
 		return c.proc.link.Key()
@@ -58,7 +57,6 @@ func (c *Conversation) phoneHostEvent() PhoneHostEvent {
 	}
 }
 
-// setPhoneDenied 按本回合 conv.send 下发的权限规则更新核心侧的手机工具与跨对话互通工具拒绝集合；rules 为空或 null 时清空。
 func (c *Conversation) setPhoneDenied(rules json.RawMessage) {
 	c.deniedAllPhone, c.deniedPhone = ParseDeniedPhoneRules(rules)
 	c.deniedAllPeer, c.deniedPeer = ParseDeniedPeerRules(rules)

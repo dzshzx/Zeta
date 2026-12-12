@@ -11,7 +11,6 @@ import (
 
 // 诊断页上 Zeta 自己的两组：运行日志（点进去看、按类别和轻重筛、清空，同手机版的 DiagLogPage）和环境（同手机版的 EnvironmentGroup）。
 
-// logState 是运行日志那一页的状态。
 type logState struct {
 	open     bool
 	topic    int // 选的类别：0 是全部，之后是 runlog.Topics 的下标加一
@@ -20,16 +19,13 @@ type logState struct {
 	clearErr error
 }
 
-// levelChoices 是「轻重」的几档：标签（按界面当前的语言取）和最轻要到哪一档。
 var levelChoices = []struct {
 	label func() string
 	min   runlog.Level
 }{{locales.DiagFilterAll, runlog.Info}, {locales.DiagFilterWarnings, runlog.Warn}, {locales.DiagFilterErrors, runlog.Error}}
 
-// shownLimit 是运行日志页最多列几条（新的在前），再多的看导出的诊断包。
 const shownLimit = 300
 
-// runLogGroup 是「运行日志」一组：一行点进去，副标题是共几条、几条警告，右边红字写几条出错。
 func (p *Page) runLogGroup(c *ui.Context) {
 	if p.o.Log == nil {
 		return
@@ -63,7 +59,6 @@ func (p *Page) runLogGroup(c *ui.Context) {
 	})
 }
 
-// envGroup 是「环境」一组：和诊断包里环境.txt 是同一份。短的值放右边，长的（设备怎么连）放标题下面。
 func (p *Page) envGroup(c *ui.Context) {
 	if p.o.Env == nil {
 		return
@@ -81,7 +76,6 @@ func (p *Page) envGroup(c *ui.Context) {
 	})
 }
 
-// logView 是运行日志这一页：顶上返回、清空；两个筛选；下面新的在前一条一张卡片里的一行。
 func (p *Page) logView(c *ui.Context) {
 	s := &p.log
 	entries := p.o.Log.Entries()
@@ -139,7 +133,6 @@ func (p *Page) logView(c *ui.Context) {
 	}
 }
 
-// entryRow 是一条：上面一行时间 · 类别，右边轻重（警告橙、出错红）；下面是能选中复制的消息。
 func entryRow(c *ui.Context, e runlog.Entry, now time.Time) {
 	k := widget.Of(c)
 	tone := widget.StatusNeutral
@@ -161,7 +154,6 @@ func entryRow(c *ui.Context, e runlog.Entry, now time.Time) {
 	})
 }
 
-// clock 是一条的时间：今天的只写时分秒，别的天带上月日（同手机版的 DiagEntries.shortTime）。
 func clock(t, now time.Time) string {
 	t, now = t.Local(), now.Local()
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {

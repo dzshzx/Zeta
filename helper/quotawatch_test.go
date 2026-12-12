@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
-// snapshots 是 call 途中推来的额度（quota.snapshot 的 snapshot，几条就几个）。
 func snapshots(c *serveClient) []any {
 	var out []any
 	for _, m := range c.stashed("quota.snapshot") {
@@ -19,7 +18,6 @@ func snapshots(c *serveClient) []any {
 	return out
 }
 
-// 订阅额度：先推一份现在的；别的客户端存了数也推（带着新的窗口）；只读的请求不推；退订以后不推。
 func TestQuotaWatch(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
@@ -53,7 +51,6 @@ func TestQuotaWatch(t *testing.T) {
 	}
 }
 
-// 对话交来的额度存下以后通知订阅那边；存不成的不通知。
 func TestQuotaSinkTellsTheWatch(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
@@ -69,7 +66,6 @@ func TestQuotaSinkTellsTheWatch(t *testing.T) {
 	}
 }
 
-// relays 是 call 途中推来的额度里的 relay（几条就几个）。
 func pushedRelays(c *serveClient) (snaps []any, relays []any) {
 	for _, m := range c.stashed("quota.snapshot") {
 		snaps, relays = append(snaps, m["snapshot"]), append(relays, m["relay"])
@@ -77,8 +73,6 @@ func pushedRelays(c *serveClient) (snaps []any, relays []any) {
 	return snaps, relays
 }
 
-// 在用中转时没有订阅额度：推的额度为 null、带着中转名，不推上一个号的旧数；quota.get、quota.usage、quota.event 不读不存；
-// 对话也不顺便问（quotaSink.ClaimQuery 为假）、交来的不存。换回账号后旧数照常回来、照常问。
 func TestQuotaHiddenOnRelay(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
@@ -95,7 +89,6 @@ func TestQuotaHiddenOnRelay(t *testing.T) {
 		t.Fatalf("在用账号时：%v %v", snaps, relays)
 	}
 
-	// 换到中转（claude-switch 的切换记录指着一个非账号目标）
 	writeFile(t, filepath.Join(home, ".config/claude-switch/targets/gw.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://relay.example.com"}}`)
 	writeFile(t, filepath.Join(home, ".local/state/claude-switch/current"), "gw\n")
 	other.ok("quota.event", event)
@@ -116,7 +109,6 @@ func TestQuotaHiddenOnRelay(t *testing.T) {
 	}
 	q.RateLimit([]byte(`{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":99,"resetsAt":1795057510,"status":"allowed"}}}`))
 
-	// 换回账号：旧数还在（中转上交来的 99% 没存），对话照常问
 	writeFile(t, filepath.Join(home, ".local/state/claude-switch/current"), "claude\n")
 	got = mustAccounts(t, e, "quota.get", ``)
 	if got["relay"] != "" || !strings.Contains(fmt.Sprint(got["snapshot"]), "used:30") {
@@ -171,7 +163,6 @@ func TestQuotaLoginEnded(t *testing.T) {
 		t.Fatalf("失效时推的：%+v", push)
 	}
 
-	// 重新登录：旧数还在（失效时交来的没存），对话照常问
 	fakeLogin(t, home, "uuid-a", "a@example.com")
 	got = mustAccounts(t, e, "quota.get", ``)
 	if got["loginEnded"] != false || !strings.Contains(fmt.Sprint(got["snapshot"]), "used:30") || strings.Contains(fmt.Sprint(got["snapshot"]), "unavailable") {

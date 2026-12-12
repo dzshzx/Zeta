@@ -26,11 +26,9 @@ class RemoteHostTest {
 
     @Test
     fun sshRunsInsideDebian() {
-        // 免得有对话时起真的 Claude
         FakeClaude.play(turn("假 Claude · 远程", Step.text("远程主机上的假 Claude 答一轮。")))
         LoopbackHost.use("r-phonetest")
         try {
-            // 远程主机的设置只在测试版起来时读：显式冷启动
             Zeta.coldStart()
             val pids =
                 waitFor("测试版底下有 ssh 进程（经 Debian 的 OpenSSH 连那台主机）", 30_000, 300) {

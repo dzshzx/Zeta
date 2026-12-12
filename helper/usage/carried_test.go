@@ -28,7 +28,6 @@ func writeLines(t *testing.T, lines ...string) string {
 	return p
 }
 
-// 取最后一行 cost-state；文字里提到它（引号转义过）的行不算；一行都没有时是零；文件读不了时出错。
 func TestLastCostStateIsTheLastLine(t *testing.T) {
 	quoted := `{"type":"user","message":{"content":"{\"type\":\"cost-state\",\"totalCostUSD\":9}"}}`
 	got, err := LastCostState(writeLines(t, costStateLine(10, "0.1"), `{"type":"user"}`, costStateLine(30, "0.3"),
@@ -48,7 +47,6 @@ func TestLastCostStateIsTheLastLine(t *testing.T) {
 	}
 }
 
-// 托管输出日志里第 line 行之前最后一个 result：之后的不算；之前没有时 ok 为 false。
 func TestLastResultBeforeTheAttachedLine(t *testing.T) {
 	log := writeLines(t, `{"type":"system","subtype":"init"}`, resultLine(40, "0.45"), `{"type":"assistant"}`, resultLine(55, "0.5"))
 	got, ok, err := LastResultBefore(log, 4)

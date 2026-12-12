@@ -29,7 +29,6 @@ class DiskImageMaintainTest {
             assertEquals("检查后没挂回去：$s", "1", s["mounted"])
             DiskImage.debianOk("检查并修复")
 
-            // 维护停掉 Debian 里的程序之后、卸下镜像之前挤进来一个入口（像 Zeta 重连核心）：它的命名空间里镜像还挂着，维护要把它也停掉
             val late = DiskImage.sneakIn()
             try {
                 assertSize("没放大到 ${gb + 4} GB", gb + 4, real.maintain("resize", "${gb + 4}"))
@@ -40,7 +39,6 @@ class DiskImageMaintainTest {
             assertSize("没缩回 $gb GB", gb, real.maintain("resize", "$gb"))
             DiskImage.debianOk("调整大小")
 
-            // 缩到放不下的大小要拒绝，镜像原样挂回去
             val refused = real.maintain("resize", "1", want = "error")
             assertTrue(
                 "缩到 1 GB 被拒后镜像不对：$refused",
@@ -50,10 +48,6 @@ class DiskImageMaintainTest {
         }
     }
 
-    /**
-     * 开机那一步把标签不对的工作区按规则重贴：放一个文件，整棵改成 /data/local/tmp 的标签（从那里改名过来的就是这样），跑 boot。目录本身的标签对时
-     * 什么也不做（只看目录本身，代价是里面个别文件不对时看不出来）。
-     */
     @Test
     fun bootRelabelsTheWorkspace() {
         DiskImage.installScript()
@@ -69,7 +63,6 @@ class DiskImageMaintainTest {
             real.image("boot")
             assertTrue("目录本身标签对的时候也重贴了", DiskImage.label(PROBE).contains(":shell_data_file:"))
         } finally {
-            // 中途失败时也把工作区的标签改回规则里的样子
             Device.run(
                 "rm -f $PROBE; ls -Zd $W | grep -q :system_data_file: || restorecon -R -F $W",
             )

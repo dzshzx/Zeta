@@ -26,10 +26,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * [EnvController]：检查环境、换环境、默认工作目录、维护卡片。单元测试的 PATH 里的 `su` 总是失败（app/src/test/no-root）， 所以检查的结果是没有
- * root；要真 root 的安装、SSH、修复在设备上验。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -68,7 +64,6 @@ class EnvControllerTest {
         assertEquals(SetupState.NoRoot, environment.setup)
     }
 
-    /** 换环境：丢掉存下来的环境和查过的状态，原来的对话、会话列表都不要了，再重新检查。 */
     @Test
     fun redetectDropsTheOldEnvironment() {
         val rt = newRuntime()
@@ -93,7 +88,6 @@ class EnvControllerTest {
         environment.redetect("/data/local/other/rootfs")
         assertEquals("/data/local/other/rootfs", environment.rootfsHint)
         assertNull(rt.settings.env)
-        // 各工具查过的登录状态和旧环境的账号清单都不要了
         Harnesses.ALL.forEach { assertNull(environment.account(it)) }
         Harnesses.ALL.zip(oldAccounts).forEach { (h, old) ->
             assertNotSame(old, rt.accounts.accounts(Backends.LOCAL, h))
@@ -106,7 +100,6 @@ class EnvControllerTest {
         assertEquals(SetupState.NoRoot, environment.setup)
     }
 
-    /** 改默认工作目录：更新本端投影，还没开始的新对话跟着换过去；已经开始的不动。 */
     @Test
     fun defaultCwdRenewsTheBlankConversation() {
         val rt = newRuntime()
@@ -119,7 +112,6 @@ class EnvControllerTest {
         assertSame(started, rt.conversations.current)
     }
 
-    /** 维护卡片：做完的可以关掉，还在做的关不掉。 */
     @Test
     fun onlyFinishedMaintenanceIsDismissed() {
         val environment = newRuntime().platform.environment
@@ -133,10 +125,6 @@ class EnvControllerTest {
         assertTrue(environment.canSwitchEnvironment)
     }
 
-    /**
-     * 读 Claude 账号的两段同时进行：中枢的重读要等 `claude auth status` 跑起来才答，`claude auth status` 要等中枢读完才答，
-     * 两段都在同时等对方，所以只有同时进行才读得出来（先后做时等不到，这里各等 10 秒后报错）；总共等的是两段里较长的那段。
-     */
     @Test
     fun claudeAccountReadsHubAndAuthStatusAtTheSameTime() {
         val authRunning = CountDownLatch(1)
@@ -199,7 +187,6 @@ class EnvControllerTest {
         return CliUpdateRun(rt.platform.environment.maintenance!!, transport, modelsRefreshed)
     }
 
-    /** 本机更新 Antigravity CLI：走核心 system.agy_update，成功后刷新模型清单并把新旧版本写进维护卡片。 */
     @Test
     fun updateAgyUsesCoreAndRefreshesModels() {
         val run =
@@ -212,7 +199,6 @@ class EnvControllerTest {
         assertTrue(run.transport.coreCalls("system.agy_update").isNotEmpty())
     }
 
-    /** 本机更新 Claude Code：走核心 system.claude_update，版本未变时提示已是最新版并刷新模型清单。 */
     @Test
     fun updateClaudeUsesCoreAndHandlesUpToDate() {
         val run =
@@ -225,7 +211,6 @@ class EnvControllerTest {
         assertTrue(run.transport.coreCalls("system.claude_update").isNotEmpty())
     }
 
-    /** 核心更新失败或核心离线：维护卡片标记失败并显示原因，不刷新模型清单。 */
     @Test
     fun updateCliReportsFailureWithoutRefreshingModels() {
         val failed =

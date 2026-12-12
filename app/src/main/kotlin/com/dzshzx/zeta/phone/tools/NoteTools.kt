@@ -63,7 +63,6 @@ internal object NoteTools : PhoneToolGroup {
                 val existing =
                     MiuiNotes.read(context, noteId) ?: throw BadInput(MiuiNotes.missing(noteId))
                 val args = MiuiNoteWrites.updateArgs(noteId, input, existing)
-                // 修改和读取核对放在同一次辅助进程里
                 val (reply, after) =
                     AppToolCall.call(
                         context,

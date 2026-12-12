@@ -22,7 +22,6 @@ func (cl *Client) Conv(name string) Conv { return Conv{c: cl.c, name: name} }
 // Name 是这个对话在这条连接上的名字（conv）。
 func (v Conv) Name() string { return v.name }
 
-// p 是带上 conv 的参数。
 func (v Conv) p(p params) params {
 	if p == nil {
 		p = params{}
@@ -65,7 +64,6 @@ type Outgoing struct {
 	BusyMode string
 }
 
-// put 把消息的各项加进 p（文字总是带，别的有才带），返回 p。
 func (m Outgoing) put(p params) params {
 	p["text"] = m.Text
 	if len(m.Images) > 0 {

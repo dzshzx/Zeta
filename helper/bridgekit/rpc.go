@@ -258,7 +258,6 @@ func (c *Client) failAllPending() {
 	}
 }
 
-// pendingCall 是一次等待应答的请求：ch 唤醒调用协程；onReply 非空时（CallOrdered）先在读循环上同步回调。
 type pendingCall struct {
 	ch      chan RPCMessage
 	onReply func(json.RawMessage, error)
@@ -271,7 +270,6 @@ func (p pendingCall) deliver(m RPCMessage) {
 	p.ch <- m
 }
 
-// replyOf 把应答消息拆成结果与错误。
 func replyOf(m RPCMessage) (json.RawMessage, error) {
 	if m.Error != nil {
 		return nil, errors.New(m.Error.Message)
@@ -371,8 +369,6 @@ func (c *Client) call(method string, params any, timeout time.Duration, onLate f
 	}
 }
 
-// afterTimeout 收尾超时的请求：应答若已被读循环取走，按序应答的请求照常返回它，其余交给 onLate；
-// 仍未到达时登记 onLate 等迟到应答，并对按序应答的请求补调 onReply。
 func (c *Client) afterTimeout(key string, ch chan RPCMessage, method string, timeout time.Duration, onLate func(RPCMessage), onReply func(json.RawMessage, error)) (json.RawMessage, error) {
 	c.pendM.Lock()
 	_, stillPending := c.pending[key]

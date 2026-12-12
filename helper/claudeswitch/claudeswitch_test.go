@@ -64,7 +64,6 @@ type env struct {
 	writeJSON                  func(string, any, os.FileMode) error
 }
 
-// setup：默认账号 claude-a 在用，second 有存档（还没记进 accounts.json）。
 func setup(t *testing.T) *env {
 	t.Helper()
 	home := t.TempDir()
@@ -105,7 +104,6 @@ func (e *env) writeText(path, text string) {
 	}
 }
 
-// target 放一份非账号目标的设置文件。
 func (e *env) target(name, settings string) string {
 	e.t.Helper()
 	path := filepath.Join(e.targets, name+".json")
@@ -126,7 +124,6 @@ func (e *env) read(path string) obj {
 	return out
 }
 
-// same 按 JSON 值比较（把期望值也过一遍 JSON）。
 func (e *env) same(got any, want any, what string) {
 	e.t.Helper()
 	norm := func(v any) any {
@@ -164,7 +161,6 @@ func (e *env) switcher() *Switcher {
 	}
 }
 
-// status 是接口读到的状态。
 func (e *env) status() Status {
 	e.t.Helper()
 	st, err := e.switcher().Status()
@@ -222,7 +218,6 @@ func (e *env) snapshot() map[string]string {
 	return out
 }
 
-// assertRefused：拒绝时报错并包含 text，且凭据、配置与 claude-switch 状态目录一个字节都没变。
 func (e *env) assertRefused(text string, fn func() error) error {
 	e.t.Helper()
 	before := e.snapshot()
@@ -356,7 +351,6 @@ func TestRoundTripMovesAccountAndKeepsShared(t *testing.T) {
 		}
 	}
 
-	// second 用了一阵：续期换了令牌、改了一项共用设置
 	creds := e.read(e.creds)
 	creds["claudeAiOauth"].(obj)["refreshToken"] = "b-refresh-2"
 	e.write(e.creds, creds)
@@ -403,7 +397,6 @@ func TestTargetParksAccountAndSwitchesBack(t *testing.T) {
 		t.Errorf("再次 Switch(gateway) = %+v", r)
 	}
 
-	// 目标下写进 ~/.claude.json 的账号类缓存不带进默认账号
 	e.write(e.config, merge(e.read(e.config), obj{"cachedGrowthBookFeatures": obj{}}))
 	r = e.switchTo("claude-a")
 	if r.Target != "claude-a" || r.Before != "gateway" || r.Parked || r.Login == nil || r.Login.Email != "a@example.com" {
@@ -430,7 +423,6 @@ func TestTargetWithBadSettingsChangesNothing(t *testing.T) {
 	e.assertRefused("不是 JSON 对象", func() error { _, err := s.Switch("gateway"); return err })
 	e.target("gateway", `{"env":`)
 	e.assertRefused("读不了", func() error { _, err := s.Switch("gateway"); return err })
-	// 不是普通文件、名字不合写法的不算目标
 	if err := os.Remove(filepath.Join(e.targets, "gateway.json")); err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +450,6 @@ func TestTargetNamesAreNotAccountNames(t *testing.T) {
 
 func TestUnknownLoginUnderTargetIsNotRecordedAsTarget(t *testing.T) {
 	t.Parallel()
-	// 目标下用 /login 登了一个没记过的号：不能把它的令牌当成目标存档或记编号
 	e := setup(t)
 	e.target("gateway", gatewaySettings)
 	e.switchTo("gateway")
@@ -468,7 +459,6 @@ func TestUnknownLoginUnderTargetIsNotRecordedAsTarget(t *testing.T) {
 	s := e.switcher()
 	e.assertRefused("c@example.com", func() error { _, err := s.Switch("second"); return err })
 	e.assertRefused("c@example.com", func() error { _, err := s.Switch("gateway"); return err })
-	// add 给它起名，不改登录
 	r := e.add("third")
 	if r.Target != "third" || r.Live != "third" || r.Parked || r.Login == nil || r.Login.Email != "c@example.com" {
 		t.Errorf("Add(third) = %+v", r)
@@ -583,7 +573,6 @@ func TestRunningClaudeBlocksSwitch(t *testing.T) {
 		return err
 	})
 	contains(t, err.Error(), "  "+strconv.Itoa(pid)+" ")
-	// 接口给的是带类型的出错，带着挡着的进程
 	var busy *BusyError
 	if !errors.As(err, &busy) || len(busy.Processes) != 1 || busy.Processes[0].PID != pid {
 		t.Errorf("换号的出错 = %#v", err)
@@ -593,8 +582,6 @@ func TestRunningClaudeBlocksSwitch(t *testing.T) {
 	}
 }
 
-// 有 Claude Code 开着时，换到的就是在用的、记过的号照做：只改账号逻辑自己的记录，Claude Code 的文件不重写。
-// 重新登录失效的号就是这样：登录前起的新名字留在切换记录里，登回来的还是原来那个号，它登录前的旧存档也还在。
 func TestRunningClaudeAllowsRelabel(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
@@ -614,7 +601,6 @@ func TestRunningClaudeAllowsRelabel(t *testing.T) {
 	if e.exists(e.slot("second")) || e.exists(e.pending) {
 		t.Error("登录前的旧存档或 pending.json 还在")
 	}
-	// 要搬令牌的、把没记过的登录记成新名字的照旧拒绝
 	s := e.switcher()
 	e.assertRefused("还有 Claude Code 进程在跑", func() error { _, err := s.Switch("claude-a"); return err })
 	e.login("uuid-x", "x@example.com", "x-refresh")
@@ -622,7 +608,6 @@ func TestRunningClaudeAllowsRelabel(t *testing.T) {
 	e.assertRefused("还有 Claude Code 进程在跑", func() error { _, err := s.Switch("fourth"); return err })
 }
 
-// inodes 记下几个文件现在是哪一份，返回的函数核对它们没被重写过（原子写会换成新文件）。
 func (e *env) inodes(paths ...string) func() {
 	e.t.Helper()
 	before := make([]os.FileInfo, len(paths))
@@ -721,7 +706,6 @@ func TestMissingSlotLogsOutForLogin(t *testing.T) {
 
 func TestDefaultAccountIsAlwaysATarget(t *testing.T) {
 	t.Parallel()
-	// 从 second 起步、默认账号从没登录过：claude-a 照样能换过去（退出登录后 /login），Status 在它登录过之前不列它
 	e := setup(t)
 	e.switchTo("second")
 	if err := os.Remove(e.slot("claude-a")); err != nil {
@@ -742,7 +726,6 @@ func TestDefaultAccountIsAlwaysATarget(t *testing.T) {
 
 func TestLoginAlreadyOnTargetOnlyFixesRecord(t *testing.T) {
 	t.Parallel()
-	// 用 /login 直接登进了 second：在用的是新令牌，second 的存档已作废
 	e := setup(t)
 	e.write(e.config, merge(mainConfig, secondConfig))
 	beforeCreds, beforeConfig := e.read(e.creds), e.read(e.config)
@@ -762,7 +745,6 @@ func TestLoginAlreadyOnTargetOnlyFixesRecord(t *testing.T) {
 
 func TestLoginIntoOtherAccountIsParkedUnderItsName(t *testing.T) {
 	t.Parallel()
-	// 记录是默认账号，实际用 /login 登进了 second 且 second 没有存档：换回默认账号时把 second 的令牌存成 second
 	e := setup(t)
 	e.recordAccounts()
 	if err := os.Remove(e.slot("second")); err != nil {
@@ -921,7 +903,6 @@ func TestStaleLocksAreTakenOver(t *testing.T) {
 	}
 }
 
-// login 模拟用 /login 登进了编号为 uuid 的号。
 func (e *env) login(uuid, email, refresh string) {
 	e.t.Helper()
 	e.write(e.creds, merge(sharedCreds, obj{"claudeAiOauth": obj{"refreshToken": refresh, "subscriptionType": "max", "refreshTokenExpiresAt": 1900000000000}}))
@@ -966,7 +947,6 @@ func TestAddParksLiveAndRecordsTheNewLoginLater(t *testing.T) {
 
 func TestAddNamesAnUnknownLoginWithoutTouchingIt(t *testing.T) {
 	t.Parallel()
-	// 记过两个号，又用 /login 登进了第三个：add 只给它起名，不改登录
 	e := setup(t)
 	e.recordAccounts()
 	e.login("uuid-c", "c@example.com", "c-refresh")
@@ -990,14 +970,12 @@ func TestAddAndSwitchCheckTheName(t *testing.T) {
 	e := setup(t)
 	s := e.switcher()
 	e.assertRefused("claude-switch add work", func() error { _, err := s.Switch("work"); return err })
-	// 未记过且无存档的默认首号 claude-a 可通过 Add 登记一次，登记后再 Add 则被拒
 	if r := e.add("claude-a"); r.Target != "claude-a" || r.Live != "claude-a" || r.Parked {
 		t.Errorf("Add(claude-a) = %+v", r)
 	}
 	for _, name := range []string{"second", "claude-a"} {
 		e.assertRefused("已经有叫", func() error { _, err := s.Add(name); return err })
 	}
-	// 没有的名字、不合写法或保留的名字在 Switch/Remove 时认得出是 ErrNotFound；加号时名字不合写法、保留名或已被占用不是
 	for _, name := range []string{"work", "Work", "", "accounts", "pending", "add", "remove", "version", "settings"} {
 		err := e.assertRefused("", func() error { _, err := s.Switch(name); return err })
 		if !errors.Is(err, ErrNotFound) {
@@ -1016,7 +994,6 @@ func TestAddAndSwitchCheckTheName(t *testing.T) {
 	}
 }
 
-// settings 是保留名，不能当账号或非账号目标名。
 func TestSettingsIsNotAName(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
@@ -1056,12 +1033,10 @@ func TestRemoveDeletesOnlyAParkedAccount(t *testing.T) {
 		t.Error("记录还在")
 	}
 	e.same(e.read(e.creds), mainCreds, "凭据")
-	// 默认账号删掉以后不用 add，直接换回去
 	e.add("work")
 	e.remove("claude-a")
 }
 
-// 状态里有身份没有令牌：序列化 Status 后核对不泄露令牌或目标配置内容。
 func TestStatusHasIdentitiesButNoTokens(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
@@ -1090,7 +1065,6 @@ func TestStatusHasIdentitiesButNoTokens(t *testing.T) {
 	e.same(names, []string{"claude-a|a@example.com|false|true", "second|b@example.com|false|true", "work|w@example.com|true|false"}, "账号")
 	e.same(got.Targets, []Target{{Name: "gateway", Settings: settings}}, "targets")
 
-	// 登进了没记过的号：live 的 name 为空，不列进 accounts
 	e.switchTo("second")
 	e.login("uuid-x", "x@example.com", "x-refresh")
 	if got := e.status(); got.Live == nil || got.Live.Name != "" || got.Live.Email != "x@example.com" {
@@ -1129,7 +1103,6 @@ func TestStatusReportsPlanName(t *testing.T) {
 		t.Errorf("没有 planDisplayName 的号报了 plan = %q", got.Plan)
 	}
 
-	// 在用的号有套餐名：报它
 	config := e.read(e.config)
 	config["oauthAccount"].(obj)["planDisplayName"] = "Pro"
 	e.write(e.config, config)
@@ -1152,7 +1125,6 @@ func TestMarshalKeepsHTMLCharacters(t *testing.T) {
 	}
 }
 
-// 没装过或没跑过 Claude Code 的主机上没有 ~/.claude：换到非账号目标照样成功，续期锁的上级目录随之建好、锁放掉。
 func TestSwitchWithoutClaudeDirectory(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
@@ -1216,7 +1188,6 @@ func TestSwitchDoesNotLeakNewAccountKeys(t *testing.T) {
 		e.same(parked[k], want, "存档里的键 "+k)
 	}
 
-	// 切回 claude-a 后所有账号键恢复
 	e.switchTo("claude-a")
 	restored := e.read(e.config)
 	for k, want := range extraAccountKeys {
@@ -1242,7 +1213,6 @@ func TestResolveAccountName(t *testing.T) {
 		t.Errorf("未绑定的新槽位 = %q, want work", got)
 	}
 
-	// 历史有效名 claude 仍登记在 accounts.json 时按 UUID 与槽位正常解析
 	e.write(filepath.Join(e.state, "accounts.json"), obj{"claude": "uuid-legacy", "claude-a": "uuid-a"})
 	if got := ResolveAccountName(e.home, "claude", "uuid-legacy"); got != "claude" {
 		t.Errorf("历史有效名匹配 = %q, want claude", got)

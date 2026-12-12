@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// maxWorkflowAgents 是记着名字的工作流子代理最多几个。
 const maxWorkflowAgents = 512
 
 // WorkflowItem 是 Claude Code 的 workflow_progress 里的一项：一个阶段（Type 是 workflow_phase）或一个子代理（workflow_agent）。

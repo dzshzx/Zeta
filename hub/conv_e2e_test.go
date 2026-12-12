@@ -29,9 +29,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 整条链路：中枢经 SSH（sshtest，命令在临时家目录里真跑 bash）起 zeta-helper serve，serve 拉起核心，核心经 host-run
-// 起按剧本回话的假 Claude（tools/fake-claude，放成 ~/.local/bin/claude）。走一遍：新对话、流式回答、工具确认、
-// 回答中排队再插话、停止、断线重连后重新打开。设了 ZETA_RECORD_DIR 时把各段收到的推送写成 hubtest/recorded 的样子。
 func TestConversationThroughCore(t *testing.T) {
 	e := newE2E(t, `{"title":"假 Claude 起的标题","steps":[{"thinking":"想一想"},{"text":"你好，我是按剧本回话的假 Claude","chunk":4,"delay":5}]}
 {"steps":[{"tool":"Bash","input":{"command":"ls","description":"列出文件"},"result":"a.txt","ask":true},{"text":"有一个 a.txt"}]}
@@ -50,7 +47,6 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 	e.record("open")
 
-	// 一轮：流式回答，答完起标题
 	e.send(t, "你好，介绍一下自己")
 	e.until(t, "第一轮答完", func() bool { return e.finished(t, chat.OutcomeDone) })
 	e.until(t, "起好标题", func() bool { return e.state.Title == "假 Claude 起的标题" })
@@ -62,7 +58,6 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 	e.record("turn")
 
-	// 工具确认：允许以后工具跑完、接着回答
 	e.send(t, "看看有什么文件")
 	e.until(t, "工具确认", func() bool {
 		return len(e.state.Prompts) == 1 && len(e.shown) > 0 && e.shown[len(e.shown)-1].Kind == items.Work
@@ -81,7 +76,6 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 	e.record("permission-answered")
 
-	// 回答中再发一条：排队；立即插话以后这一轮收尾，排队的那条接着开始
 	e.send(t, "说慢点")
 	e.until(t, "开始回答", func() bool { return e.state.Busy && strings.HasPrefix(e.last(), "answer:慢") })
 	e.send(t, "先说重点")
@@ -97,7 +91,6 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 	e.record("steered")
 
-	// 停止：等假 Claude 开始了这一轮再停（没开始就停会直接撤回，剧本的这一行就留给了下一条）
 	e.send(t, "等一下")
 	e.until(t, "开始", func() bool { return e.state.Busy && e.scenarioTurn(t) == 5 })
 	e.turns = nil
@@ -105,7 +98,6 @@ func TestConversationThroughCore(t *testing.T) {
 	e.until(t, "停下", func() bool { return e.finished(t, chat.OutcomeStopped) })
 	e.record("stopped")
 
-	// 断线：重连以后接着这个会话重新打开，条目整份再来一份，且原托管进程继续接下一轮
 	session, before := e.state.Session, e.texts()
 	pid := e.hostedPid(t)
 	dialed := e.server.Dialed()
@@ -124,7 +116,6 @@ func TestConversationThroughCore(t *testing.T) {
 		t.Fatalf("托管进程换了（%d → %d）：不是接回原来的那个", pid, got)
 	}
 
-	// 结束进程、关掉对话
 	e.do(t, func(conv *chat.Conversation) error { return conv.End(e.ctx()) })
 	e.until(t, "进程结束", func() bool { return !e.state.Process })
 	h.CloseChat()
@@ -134,15 +125,12 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 }
 
-// e2e 是一次端到端测试：真的 serve 和核心，中枢的 run 在后台跑，post 排进 posts 由测试的 goroutine 执行（像窗口的主线程）。
 type e2e struct {
-	hub    *Hub
-	server *sshtest.Server
-	posts  chan func()
-	// another 起同一台设备的另一个客户端（自己的设置、自己的 SSH 连接），推来的同样排进 posts
+	hub     *Hub
+	server  *sshtest.Server
+	posts   chan func()
 	another func(t *testing.T) *Hub
 
-	// 下面只在测试的 goroutine 上动：像界面那样按游标 ReadSince 读下来、套上增量拼出来的样子
 	conv      *chat.Conversation
 	itemSeq   uint64
 	turnSeq   uint64
@@ -150,10 +138,10 @@ type e2e struct {
 	connected bool
 	shown     []items.Item
 	turns     []chat.Turn
-	fulls     int // 收到过几次整份的条目：打开一次，重连后重新打开再一次
+	fulls     int
 
 	mu       sync.Mutex
-	lines    []string // 收到的推送，还没写出去的
+	lines    []string
 	recorded map[string][]string
 }
 
@@ -195,7 +183,6 @@ func newE2E(t *testing.T, scenario string) *e2e {
 	return e
 }
 
-// teeDevices 在真设备之外记下对话连接上收到的每一行推送。
 type teeDevices struct {
 	*host.Devices
 	tee func(line []byte)
@@ -205,8 +192,6 @@ func (d *teeDevices) OpenChat(h sshlink.Host, push func([]byte), hello func(host
 	return d.Devices.OpenChat(h, func(line []byte) { d.tee(line); push(line) }, hello, problem)
 }
 
-// received 只记对话的推送（带 conv 的）：录下的各段给别的测试重放一段对话用，连接上的其他推送（订阅额度推来的
-// quota.snapshot 这类）重放时会改掉中枢里和对话无关的状态。
 func (e *e2e) received(line []byte) {
 	var head struct {
 		Conv *string `json:"conv"`
@@ -219,7 +204,6 @@ func (e *e2e) received(line []byte) {
 	e.lines = append(e.lines, string(line))
 }
 
-// until 执行交回主线程的事、像界面那样取走对话的变化，直到 done 为真；限时 30 秒。
 func (e *e2e) until(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	deadline := time.After(30 * time.Second)
@@ -283,7 +267,6 @@ func (e *e2e) take(t *testing.T) {
 	e.turns = append(e.turns, u.Turns...)
 }
 
-// finished：收到过以 outcome 结束的一轮（取走它，下一轮重新等）；那一轮以别的结果结束时测试失败。
 func (e *e2e) finished(t *testing.T, outcome string) bool {
 	t.Helper()
 	for i, turn := range e.turns {
@@ -298,14 +281,13 @@ func (e *e2e) finished(t *testing.T, outcome string) bool {
 	return false
 }
 
-// scenarioTurn 是假 Claude 取到了剧本的第几行。
 func (e *e2e) scenarioTurn(t *testing.T) int {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(e.server.Home, ".local/bin/scenario.jsonl.turn"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, _ := strconv.Atoi(strings.TrimSpace(string(data))) // 正在改写时读到空的，下一轮再看
+	n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
 	return n
 }
 
@@ -325,14 +307,12 @@ func (e *e2e) last() string {
 	return texts[len(texts)-1]
 }
 
-// ctx 是一个请求的限时（到点自己释放）。
 func (e *e2e) ctx() context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	go func() { <-ctx.Done(); cancel() }()
 	return ctx
 }
 
-// do 在测试的 goroutine 上对对话做一件事（真界面里经 RunOnConv 放到后台）。
 func (e *e2e) do(t *testing.T, f func(conv *chat.Conversation) error) {
 	t.Helper()
 	done := make(chan error, 1)
@@ -358,7 +338,6 @@ func (e *e2e) send(t *testing.T, text string) {
 	e.do(t, func(conv *chat.Conversation) error { return conv.Send(e.ctx(), coreapi.Outgoing{Text: text}) })
 }
 
-// turn 发 text，等这一轮答完、最后一条回答是 answer。
 func (e *e2e) turn(t *testing.T, text, answer string) {
 	t.Helper()
 	e.send(t, text)
@@ -368,7 +347,6 @@ func (e *e2e) turn(t *testing.T, text, answer string) {
 	}
 }
 
-// hostedPid 是那台设备上唯一一个托管目录里 meta.json 记的进程号。
 func (e *e2e) hostedPid(t *testing.T) int {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(e.server.Home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
@@ -388,7 +366,6 @@ func (e *e2e) hostedPid(t *testing.T) int {
 	return meta.PID
 }
 
-// sessionLike 是录下的推送里每次不同的会话号、消息号这类 UUID。
 var (
 	sessionLike  = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	fakeMsgLike  = regexp.MustCompile(`msg_fake_[0-9a-f]+`)
@@ -411,8 +388,6 @@ type recordedStageSnapshot struct {
 	Items []items.Item `json:"items"`
 }
 
-// replayStageSnapshots 用真实 chat.Client 依次重放各段推送，返回每个阶段结束时归一化后的终态 JSON 快照，
-// 屏蔽流式切分时序、时间戳、耗时、家目录与随机编号，用于检测仓内 hubtest/recorded 录音与真实核心协议漂移。
 func replayStageSnapshots(t *testing.T, stages []string, linesByStage map[string][]string, home string) map[string]string {
 	t.Helper()
 	cl := chat.NewClient(noopChatCaller{}, func() {})
@@ -481,8 +456,6 @@ func applyRecordedItemChanges(t *testing.T, stage string, shown []items.Item, ch
 
 func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) recordedStageSnapshot {
 	st.LastActivity = 0
-	// 本轮开始时刻和 last_activity 一样取主机的钟，每次跑都不同；
-	// 忙时是否下发由 helper/conv 的 TestTurnStartedAt 覆盖
 	st.TurnStartedAt = 0
 	if len(st.Usage.Turns) > 0 {
 		turns := slices.Clone(st.Usage.Turns)
@@ -505,8 +478,6 @@ func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) reco
 			}
 			cloned[i].Steps = steps
 		}
-		// queued 阶段假 Claude 每 200ms 吐 2 字「慢慢说」，截断瞬间已吐出的前缀字数、streaming 标记与输出 token 取决于调度，
-		// steered/stopped/reopened 会保留被打断前的那条回答，将其前缀统一折成「慢*」以免误报。
 		if cloned[i].Kind == items.Answer && strings.HasPrefix(cloned[i].Text, "慢") && strings.HasPrefix("慢慢说", cloned[i].Text) {
 			cloned[i].Text = "慢*"
 			if stage == "queued" {
@@ -514,7 +485,6 @@ func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) reco
 			}
 		}
 	}
-	// queued 阶段中流式 token 计数随已吐出字数微调，且在 steered 后的总输出 token 也会随之偏移 1-2 个 token。
 	if stage == "queued" || stage == "steered" || stage == "stopped" || stage == "reopened" {
 		st.Usage.ContextTokens = nil
 		st.Usage.Fraction = nil
@@ -546,7 +516,6 @@ func (e *e2e) verifyRecorded(t *testing.T) {
 	}
 }
 
-// record 把上次以后收到的推送记成一段。
 func (e *e2e) record(name string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -554,7 +523,6 @@ func (e *e2e) record(name string) {
 	e.lines = nil
 }
 
-// flush：设了 ZETA_RECORD_DIR 时把录下的各段写出去，家目录换成 /home/zeta，各个会话号、消息号按出现的先后换成固定的。
 func (e *e2e) flush(t *testing.T) {
 	dir := os.Getenv("ZETA_RECORD_DIR")
 	if dir == "" {

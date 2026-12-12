@@ -19,7 +19,6 @@ const (
 	snapToFit       = 0.05
 )
 
-// zoom 是一张图的缩放：scale 是倍数（零值当 1），x、y 是缩放之后再平移多少（DIP）。
 type zoom struct {
 	scale, x, y float32
 	// dragging：按住了在拖；lastX、lastY 是上一次指针的位置（相对图所在的框）。
@@ -34,10 +33,8 @@ func (z *zoom) factor() float32 {
 	return z.scale
 }
 
-// zoomed：放大了（这时才能平移）。
 func (z *zoom) zoomed() bool { return z.factor() > 1 }
 
-// reset 回到原大并清掉平移与拖动状态。
 func (z *zoom) reset() {
 	z.scale, z.x, z.y, z.dragging = 1, 0, 0, false
 }
@@ -56,7 +53,6 @@ func (z *zoom) clamp(fitW, fitH, roomW, roomH float32) {
 	z.y = min(max(z.y, -maxY), maxY)
 }
 
-// by 缩放 f 倍，指针在 (px, py)、图的中心在 (cx, cy)（都相对图所在的框）：指针下的那一点留在原处。
 func (z *zoom) by(f, px, py, cx, cy float32) {
 	s := z.factor()
 	next := min(max(s*f, minZoom), maxZoom)
@@ -72,7 +68,6 @@ func (z *zoom) by(f, px, py, cx, cy float32) {
 	z.scale, z.x, z.y = next, px-cx-next*qx, py-cy-next*qy
 }
 
-// handle 接图所在的框（宽 w、高 h，图在正中）上的输入，返回接没接。
 func (z *zoom) handle(ev ui.InputEvent, w, h float32) bool {
 	cx, cy := w/2, h/2
 	switch ev.Kind {
@@ -100,7 +95,6 @@ func (z *zoom) handle(ev ui.InputEvent, w, h float32) bool {
 	return false
 }
 
-// scroll：滚轮（和按着 Ctrl 的触控板滑动）一格缩放一级；触控板的双指滑动在放大时平移，没放大时不接。
 func (z *zoom) scroll(ev ui.InputEvent, cx, cy float32) bool {
 	if ev.Precise && ev.Mods&ui.Ctrl == 0 {
 		if !z.zoomed() {
@@ -118,7 +112,6 @@ func (z *zoom) scroll(ev ui.InputEvent, cx, cy float32) bool {
 	return true
 }
 
-// press：双击在原大和放大之间切换；放大了时按下开始拖动。
 func (z *zoom) press(ev ui.InputEvent, cx, cy float32) bool {
 	if ev.Button != 0 {
 		return false

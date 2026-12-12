@@ -107,7 +107,6 @@ func relayFile(f *os.File, mode int) *os.File {
 	return f
 }
 
-// runHostDaemon 运行独立的托管守护进程，并在进程内直接接入 agy 与 codex 桥接。
 func runHostDaemon(args []string) int {
 	cfg, err := host.ParseDaemonArgs(args)
 	if err != nil {

@@ -18,8 +18,6 @@ type Image struct {
 	Original string `json:"original,omitempty"`
 }
 
-// orderImages 排好一条消息里的图：单独的图在前，图片文件的缩小图在后、和 files 同序，模型照这个顺序对上原文件
-// （imagesHint）。Original 不在 files 里的当单独的图。
 func orderImages(images []Image, files []string) []Image {
 	var own, shrunk []Image
 	for _, im := range images {
@@ -39,7 +37,6 @@ func orderImages(images []Image, files []string) []Image {
 	return append(own, shrunk...)
 }
 
-// outgoing 是一条要发给引擎的用户消息：回答进行中时先排队（queued），按发送时机交给进程。
 type outgoing struct {
 	uuid           string
 	asyncAnswer    bool     // 只能插入原轮次，被拒绝时退回输入框
@@ -49,7 +46,7 @@ type outgoing struct {
 	wireText       string                // 发往引擎 stdin 的原文（如跨对话信封）；为空时使用 text
 	peer           sessionproto.PeerMeta // 非空时表示另一对话发来的对等消息
 	images         []Image
-	files          []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
+	files          []string
 	item           *transcript.Item
 	waitMode       sessionproto.BusySendMode
 	phase          messagePhase
@@ -88,7 +85,6 @@ func nonNilSlice[T any](s []T) []T {
 	return s
 }
 
-// inlineImages 是消息里的图在聊天条目里的样子。
 func (m *outgoing) inlineImages() []transcript.Image {
 	var out []transcript.Image
 	for i, im := range m.images {
@@ -133,7 +129,6 @@ func userLine(uuid string, content any) []byte {
 	return b
 }
 
-// merge 把撤回的消息并进待放回输入框的那份：连续撤回几条时按顺序拼起来。
 func merge(before, m *outgoing) *outgoing {
 	if before == nil {
 		return m
@@ -162,12 +157,12 @@ func newUUID() string {
 type messagePhase uint8
 
 const (
-	held          messagePhase = iota // 扣在核心
-	handed                            // 已交给进程，还没见到输出
-	awaitingStart                     // 已有输出，等待 started
-	behindTurn                        // 排在工具自行发起的一轮之后
-	started                           // 已经开始，cancelled 不再撤回它
-	recalling                         // 已要求撤回到输入框
+	held messagePhase = iota
+	handed
+	awaitingStart
+	behindTurn
+	started // 已经开始，cancelled 不再撤回它
+	recalling
 )
 
 func (c *Conversation) pendingStart() *outgoing {

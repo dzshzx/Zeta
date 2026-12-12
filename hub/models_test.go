@@ -20,7 +20,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// modelsFixture：这台的对话连接上，conv.prepare 由 prepared 推来要推的（拿到这次的对话名），别的方法照常答空；记下发来的方法。
 func modelsFixture(t *testing.T, prepared func(conv string) string) (*chatFixture, *[]string) {
 	t.Helper()
 	f := newChatFixture(t)
@@ -42,7 +41,6 @@ func modelsFixture(t *testing.T, prepared func(conv string) string) (*chatFixtur
 	return f, &methods
 }
 
-// 要到清单：在默认工作目录上开对话，不带会话号；之后结束进程、放开对话，连接上不再留着它。
 func TestRemoteModels(t *testing.T) {
 	f, methods := modelsFixture(t, func(conv string) string {
 		return `{"type":"conv.state","conv":"` + conv + `","models":[{"value":"opus","resolvedModel":"claude-opus-5-5"}]}`
@@ -64,9 +62,6 @@ func TestRemoteModels(t *testing.T) {
 	}
 }
 
-// 假连接对 conv.prepare 什么都不推时自己补一条「启动失败」（hubtest.ChatLink.Call），要清单的立刻拿到原因：界面测试打开设备页
-// 都靠它不去等 modelsTimeout（一分钟）。这条补的提示和 Models 认的对不上时，每个打开设备页的界面测试都白等一分钟，所以在这里
-// 用几秒的时限固定：到期的话报的是 context.DeadlineExceeded，不是启动失败。
 func TestFakeLinkAnswersModelsWithStartFailure(t *testing.T) {
 	f := newChatFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -77,7 +72,6 @@ func TestFakeLinkAnswersModelsWithStartFailure(t *testing.T) {
 	}
 }
 
-// 起不来时核心在条目里加「启动失败」：不等到超时，把它当原因交回去，照样放开对话。
 func TestRemoteModelsStartFailure(t *testing.T) {
 	f, methods := modelsFixture(t, func(conv string) string {
 		return `{"type":"conv.items","conv":"` + conv + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：没有 claude","code":"noticeStartFailed","args":{"reason":"没有 claude"}}]}`
@@ -90,7 +84,6 @@ func TestRemoteModelsStartFailure(t *testing.T) {
 		t.Fatalf("没放开对话：%q", *methods)
 	}
 
-	// 一直不报：到期返回 ctx 的错误
 	f2, _ := modelsFixture(t, func(conv string) string { return `{"type":"conv.state","conv":"` + conv + `","busy":false}` })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -112,7 +105,6 @@ func newModelCacheHub(t *testing.T, run, post func(func())) (*Hub, *hubtest.Devi
 	return h, d
 }
 
-// 切换中转或编辑中转后 ModelRevision 递增，必须重建 ModelSource；晚到的旧回包只能落到旧对象，不能污染当前来源或别的设备。
 func TestModelSourceLateCatalogCannotReplaceCurrent(t *testing.T) {
 	var apply []func()
 	deferPost := false
@@ -180,7 +172,6 @@ func TestModelSourceLateCatalogCannotReplaceCurrent(t *testing.T) {
 	}
 }
 
-// RPC 失败时不能当成已就绪；常规刷新在重试间隔内不重复请求，reopen 或到期后重试。
 func TestModelSourceFailedCatalogRetriesOnReopenAndRetryTTL(t *testing.T) {
 	syncFn := func(fn func()) { fn() }
 	h, d := newModelCacheHub(t, syncFn, syncFn)
@@ -210,19 +201,15 @@ func TestModelSourceFailedCatalogRetriesOnReopenAndRetryTTL(t *testing.T) {
 	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() || calls != 1 {
 		t.Fatalf("重试间隔内不应重复请求：ready=%v calls=%d", s.Ready(), calls)
 	}
-	// 到 ModelsRetry 后自动重试
 	clock = clock.Add(ModelsRetry)
 	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() || calls != 2 {
 		t.Fatalf("到期后应重试一次：ready=%v calls=%d", s.Ready(), calls)
 	}
-	// reopen 立即重试
 	if s := h.ModelSourceFor(x.ID, "", r, true); !s.Ready() || s.Catalog().Relay != "gw" || calls != 3 {
 		t.Fatalf("重开时应重试读取模型来源：ready=%v relay=%q calls=%d", s.Ready(), s.Catalog().Relay, calls)
 	}
 }
 
-// 模型目录到期后原地更新（不换 ModelSource 指针）；中转切回订阅时换新 ModelHarness 防止旧对话清单回写；
-// 订阅原地续期时保留同一 ModelHarness。
 func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
 	syncFn := func(fn func()) { fn() }
 	h, d := newModelCacheHub(t, syncFn, syncFn)
@@ -261,7 +248,6 @@ func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
 		t.Fatalf("到期应原地更新：same=%v calls=%d catalog=%+v", second == first, calls, second.Catalog())
 	}
 
-	// 从中转回到订阅（reopen=true 触发重读）：换新 ModelHarness，旧对话 token 不能写入
 	relayOn = false
 	third := h.ModelSourceFor(x.ID, "", r, true)
 	if third != first || third.Catalog().Relay != "" {
@@ -272,7 +258,6 @@ func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
 		t.Fatalf("切过中转后旧对话清单不应写回：%+v", third.HarnessModels())
 	}
 
-	// 新对话绑定当前订阅来源的 ModelHarness；订阅到期重查后仍保持同一实例
 	var newConvToken *ModelHarness
 	third.ObserveConversation(&newConvToken, "", nil)
 	clock = clock.Add(ModelsTTL)
@@ -286,8 +271,6 @@ func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
 	}
 }
 
-// 工具描述声明目录即工具清单（caps.catalog_models）且无中转时，设备清单以目录为准，之前有过的清单也换成目录的（relay 写 empty 表示目录为空，保留已有清单）；
-// 中转与其他工具不动。
 func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 	reported := []chat.ModelOption{{Value: "gemini-4-flash", DisplayName: "Gemini 4 Flash"}}
 	for _, c := range []struct {
@@ -316,7 +299,6 @@ func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 		}
 	}
 
-	// 中转模型下拉保留原 ID 与显示名
 	s := &ModelSource{tool: sessionproto.HarnessClaude, harness: &ModelHarness{}}
 	s.setCatalog(coreapi.ModelCatalog{Relay: "r", Models: []coreapi.RelayModel{
 		{ID: "gpt-x", DisplayName: "GPT X"}, {ID: "claude-opus-5-5", DisplayName: "Opus"},
@@ -330,8 +312,6 @@ func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 	}
 }
 
-// ForgetModels 丢掉指定设备下所有工具的模型缓存，不动别的设备；SetDefaultModel 只在连接与版本匹配且值变化时更新并递增 Gen；
-// ModelLists 按对话清单→缓存工具清单→目录清单顺序返回且不触发网络请求。
 func TestModelSourceForgetSetDefaultAndModelLists(t *testing.T) {
 	syncFn := func(fn func()) { fn() }
 	h, d := newModelCacheHub(t, syncFn, syncFn)
@@ -370,13 +350,11 @@ func TestModelSourceForgetSetDefaultAndModelLists(t *testing.T) {
 	if sxClaude.Catalog().Model != "m2" || sxClaude.Gen() != genBefore+1 {
 		t.Fatalf("SetDefaultModel 未更新：model=%q gen=%d", sxClaude.Catalog().Model, sxClaude.Gen())
 	}
-	// 用错 Remote 不生效
 	h.SetDefaultModel(x.ID, sessionproto.HarnessClaude, ry, "m3")
 	if sxClaude.Catalog().Model != "m2" {
 		t.Fatal("不匹配的 Remote 不应修改默认模型")
 	}
 
-	// ModelLists 不触发 RPC，按优先级拼出清单
 	lists := h.ModelLists(x.ID, sessionproto.HarnessClaude, []chat.ModelOption{{Value: "conv-m", DisplayName: "Conv M"}})
 	if len(lists) != 2 || lists[0][0].Value != "conv-m" || lists[1][0].Value != "m1" {
 		t.Fatalf("ModelLists = %+v", lists)
@@ -391,9 +369,7 @@ func TestModelSourceForgetSetDefaultAndModelLists(t *testing.T) {
 	}
 }
 
-// Probe 通过临时 conv.prepare 探测工具模型清单，同时并发调用去重共用同一完成通道，探测成功后更新 HarnessModels 与 Gen。
 func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
-	// 用独立主循环 goroutine 模拟真实并发调度（同 mobile.Core / 桌面窗口）
 	loop := hubtest.NewLoop(t)
 	do := loop.Do
 	h, d := newModelCacheHub(t, func(fn func()) { go fn() }, loop.Post)
@@ -425,7 +401,6 @@ func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
 		return nil, nil
 	})
 
-	// 先并发拉取模型目录并等待 CatalogDone
 	var wg sync.WaitGroup
 	var s *ModelSource
 	var catWait <-chan struct{}
@@ -437,7 +412,6 @@ func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
 		<-catWait
 	}
 
-	// 连续两次 Probe 复用同一个在途探测通道
 	var w1, w2 <-chan struct{}
 	do(func() {
 		w1 = s.Probe("/home/box")
@@ -446,7 +420,6 @@ func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
 	if w1 == nil || w1 != w2 {
 		t.Fatalf("并发 Probe 应共用同一完成通道：w1=%v w2=%v", w1, w2)
 	}
-	// 同时多个阻塞调用方等待探测结束
 	for range 4 {
 		wg.Go(func() { <-w1 })
 	}
@@ -490,7 +463,6 @@ func TestModelSourceSetHarnessDetectsSupportsEffortChange(t *testing.T) {
 		<-wait
 	}
 
-	// 首次记录未声明 SupportsEffort 的模型项，随后更新为显式不可调（SupportsEffort=false, SupportedEffortLevels=nil）
 	var token *ModelHarness
 	s.ObserveConversation(&token, sessionproto.HarnessAgy, []chat.ModelOption{
 		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)"},
@@ -510,7 +482,6 @@ func TestModelSourceSetHarnessDetectsSupportsEffortChange(t *testing.T) {
 	}
 }
 
-// 账号换了套餐：模型一样、只有能用的速度档变了，也算清单变了。
 func TestModelListKeyCoversSpeedTiers(t *testing.T) {
 	pro, plus := []chat.ModelOption{{Value: "gpt-6.2-sol", SpeedTiers: []string{"priority", "ultrafast"}}}, []chat.ModelOption{{Value: "gpt-6.2-sol", SpeedTiers: []string{"priority"}}}
 	if modelSetKey(pro) == modelSetKey(plus) {
@@ -525,8 +496,6 @@ func TestModelListKeyCoversSpeedTiers(t *testing.T) {
 	}
 }
 
-// 目录即工具清单的工具：开场时拿到旧清单的对话不能把设备清单改成它的；它报的和目录对不上时重读一次目录，
-// 同一份清单（几个旧对话轮流上报时也一样）不反复重读；对话自己的输入栏列它自己报的，设置页与还没报清单的对话列目录的。
 func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
 	syncFn := func(fn func()) { fn() }
 	h, d := newModelCacheHub(t, syncFn, syncFn)
@@ -604,7 +573,6 @@ func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
 	}
 }
 
-// 不是目录即清单的工具也一样：对话报过清单时，它的输入栏列它自己的，不列别的对话写进设备清单的；显示名仍可从设备清单查。
 func TestModelSourceMenuUsesConversationOwnModels(t *testing.T) {
 	s := &ModelSource{tool: sessionproto.HarnessClaude, ready: true, harness: &ModelHarness{
 		list: []chat.ModelOption{{Value: "claude-opus-5-5", DisplayName: "Opus 5.5"}},
@@ -629,8 +597,6 @@ func TestModelSourceMenuUsesConversationOwnModels(t *testing.T) {
 	}
 }
 
-// 目录即清单的工具：对不上触发的重读失败时留着已有目录，来源仍可用；只是排序不同的清单不算对不上；
-// 目录为空时退回采纳对话报的清单。
 func TestModelSourceCatalogRereadEdges(t *testing.T) {
 	syncFn := func(fn func()) { fn() }
 	h, d := newModelCacheHub(t, syncFn, syncFn)

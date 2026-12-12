@@ -17,7 +17,6 @@ const (
 	hostLoadEvery = 5 * time.Second // 隔多久问一次（Claude Code 状态栏是 15 秒，这里在眼前，快一些）
 )
 
-// hostLoad 是一个对话窗格的负载读数。
 type hostLoad struct {
 	cpu    *coreapi.CPU // 最近一次读到的，还没读到或读不成时为 nil
 	asking bool

@@ -484,7 +484,6 @@ func (d *driver) until(timeout time.Duration, done func(map[string]any) bool) er
 	return nil
 }
 
-// drainUntilEOF 持续读取输出直到进程关闭标准输出或超时，用于等待进程退出并收齐尾部事件。
 func (d *driver) drainUntilEOF(timeout time.Duration) {
 	d.read(timeout, func(map[string]any) bool { return false })
 }
@@ -605,7 +604,6 @@ func (d *driver) playEarlyInterrupt(uuid string) runResult {
 	if err := d.until(15*time.Second, isResponse(id)); err != nil {
 		return runResult{err: err}
 	}
-	// 撤回后不再有这一轮的输出
 	d.read(time.Second, func(map[string]any) bool { return false })
 	if d.hasEvent(isLifecycle(uuid, "started")) || d.hasEvent(isResult) || !d.hasEvent(isLifecycle(uuid, "cancelled")) {
 		return runResult{err: fmt.Errorf("消息和停止一起到时应只报撤回：%v", d.events)}

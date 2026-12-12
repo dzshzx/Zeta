@@ -123,7 +123,7 @@ type codexParentStamp struct {
 type codexParentTermSignal struct {
 	tsMs      int64
 	lineNo    int64
-	kind      string // "completed" | "failed" | "stopped"
+	kind      string
 	summary   string
 	errorText string
 }
@@ -154,7 +154,7 @@ type codexRolloutScan struct {
 	pendingTools      map[string]string
 	pendingToolNames  map[string]string
 	pendingSpawns     map[string]codexPendingSpawn
-	pendingSends      map[string]int // callID -> index in sends
+	pendingSends      map[string]int
 	pendingSendStamps map[string]codexParentStamp
 	pendingCloses     map[string]int64
 	pendingWaits      map[string]int64
@@ -176,8 +176,8 @@ type codexTreeSnapEntry struct {
 }
 
 type codexScanCacheEntry struct {
-	committed *codexRolloutScan // 止于最后一个 \n 的状态与偏移
-	view      *codexRolloutScan // 含本次临时应用的 EOF 未换行完整尾行（无尾行时与 committed 同指针）
+	committed *codexRolloutScan
+	view      *codexRolloutScan
 }
 
 // AgentTreeReader 是带文件级 stat 缓存、并发安全的 Codex 多层执行树只读读取器。
@@ -1171,7 +1171,7 @@ func (e *codexEventError) UnmarshalJSON(b []byte) error {
 		Info    json.RawMessage `json:"codex_error_info"`
 	}
 	if json.Unmarshal(b, &obj) != nil {
-		return nil // 认不出的形状不让整行作废
+		return nil
 	}
 	e.message = strings.TrimSpace(obj.Message)
 	if json.Unmarshal(obj.Info, &e.info) != nil {
@@ -1183,7 +1183,6 @@ func (e *codexEventError) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// text 是给人看的出错说明；类别（例如 server_overloaded）能看出是额度或容量问题而说明里看不出时，附在后面，让失败归类认得出。
 func (e codexEventError) text() string {
 	if e.message == "" {
 		return e.info

@@ -60,17 +60,14 @@ func TestListPreservesLiveLegacyHostDir(t *testing.T) {
 	writeFile(t, filepath.Join(attachedDir, "exit"), "0\n", 0o644)
 	writeFile(t, filepath.Join(attachedDir, "attach.d", strconv.Itoa(selfPID)), selfStart+"\n", 0o644)
 
-	// 4. 已写 exit 且 attach.d 启动时刻不匹配的旧版目录应当被清理
 	staleAttachDir := HostDir(home, testName, "legacy-stale-attach")
 	writeFile(t, filepath.Join(staleAttachDir, "exit"), "0\n", 0o644)
 	writeFile(t, filepath.Join(staleAttachDir, "attach.d", strconv.Itoa(selfPID)), "0\n", 0o644)
 
-	// 5. 已写 exit 且 attach.d 为空文件的旧版目录应当被清理
 	emptyAttachDir := HostDir(home, testName, "legacy-empty-attach")
 	writeFile(t, filepath.Join(emptyAttachDir, "exit"), "0\n", 0o644)
 	writeFile(t, filepath.Join(emptyAttachDir, "attach.d", strconv.Itoa(selfPID)), "\n", 0o644)
 
-	// 6. 进程号不存在的旧版目录应当被清理
 	deadDir := HostDir(home, testName, "legacy-dead")
 	writeFile(t, filepath.Join(deadDir, "pid"), "99999999\n", 0o644)
 

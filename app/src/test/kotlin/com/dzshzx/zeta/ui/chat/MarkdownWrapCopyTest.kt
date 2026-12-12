@@ -37,7 +37,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
-/** 验证全局折行开关（默认开启）在文档阅读页、聊天代码块、改动对比与等宽块中的统一生效与同步。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownWrapCopyTest : ComposeUiTest() {
     @Test
@@ -77,13 +76,11 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
         awaitNodes(hasContentDescription(Strings.markdownUnwrapLines()))
         advanceUi()
 
-        // 默认态：顶栏显示单个「更多」按钮，全局折行默认开启。
         compose.onNodeWithContentDescription(Strings.componentsMore()).assertIsDisplayed()
         compose.onNodeWithContentDescription(Strings.markdownUnwrapLines()).assertIsDisplayed()
         val wrappedBounds = compose.onNodeWithText(sampleCode).getUnclippedBoundsInRoot()
         val wrappedHeight = wrappedBounds.bottom - wrappedBounds.top
 
-        // 打开「更多」菜单点击「复制全文」，校验剪贴板内容。
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
         advanceUi(600)
         compose.onNodeWithText(Strings.markdownCopyAll()).performClick()
@@ -92,7 +89,6 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(body, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
-        // 打开「更多」菜单点击「自动折行」关闭全局折行，代码块取消折行且高度变小。
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
         advanceUi(600)
         compose.onNodeWithText(Strings.markdownWrapLines()).performClick()
@@ -119,7 +115,6 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
             }
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            // 和真实入口一样经 ZetaWindowRoot 接上全局折行设置
             ZetaWindowRoot(runtime, windowBackdrop = false) {
                 ChatScreen(
                     onOpenPane = {},

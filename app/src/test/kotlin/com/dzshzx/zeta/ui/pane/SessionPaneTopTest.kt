@@ -18,10 +18,6 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.Calendar
 import org.junit.Test
 
-/**
- * 侧栏列表停在最顶上时，后到的新会话插在上面也露出来：「全部设备」下各台主机的列表先后到，先到的那台只有较早的会话时， 列表的第一项是「更早」，另一台今天的会话随后插到它上面。
- * 用户往下翻过时不动，照旧停在原来看的那一项。
- */
 class SessionPaneTopTest : ComposeUiTest() {
     private val todayStart =
         Calendar.getInstance()
@@ -49,11 +45,9 @@ class SessionPaneTopTest : ComposeUiTest() {
             backend = backend,
         )
 
-    /** 手机本机先到：只有几天前的会话，多到占满一屏多。 */
     private val earlier =
         (1..30).map { session("e$it", "较早的对话 $it", todayStart - it * 86_400_000L, "local") }
 
-    /** 远程设备后到：更新的会话。 */
     private val newer =
         (1..3).map {
             session("t$it", "今天的对话 $it", todayStart + (10 - it) * 60_000L, "r1")

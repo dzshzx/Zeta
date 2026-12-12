@@ -45,7 +45,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** 定时任务编辑页和它的对话框在退场动画期间的样子：页面滑出、对话框淡出时还画着，这段时间里不能重复保存，内容也不能跳。 动画按真实时长走（不用界面测试基类的零时长），时钟手动推。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
@@ -87,7 +86,6 @@ class ScheduleEditorClosingTest {
         compose.waitForIdle()
     }
 
-    /** 推 [ms] 毫秒的时钟（页面滑入、滑出这类动画走到那一刻）。 */
     private fun advance(ms: Long) {
         compose.mainClock.advanceTimeBy(ms)
         compose.waitForIdle()
@@ -102,14 +100,12 @@ class ScheduleEditorClosingTest {
         val fields = compose.onAllNodes(hasSetTextAction())
         fields[0].performTextInput("周报")
         fields[1].performTextInput("汇总这周的进展")
-        // 先点一下空白处让输入框失去焦点，免得第一下点对勾只是收起输入框
         compose.onNodeWithText(Strings.settingsScheduleName()).performClick()
         compose.mainClock.autoAdvance = false
         val save = compose.onNode(hasContentDescription(Strings.commonSave()))
         save.performClick()
         advance(40)
         assertEquals(1, ScheduleStore.observed.count { it.name == "周报" })
-        // 退场动画 220ms，第二下落在它中间
         save.performClick()
         advance(600)
         assertEquals(1, ScheduleStore.observed.count { it.name == "周报" })
@@ -126,7 +122,6 @@ class ScheduleEditorClosingTest {
         fields[1].performTextInput("汇总今天的进展")
         compose.onNodeWithText(Strings.settingsScheduleName()).performClick()
         compose.mainClock.autoAdvance = false
-        // 两下在同一次注入里、事件时间不往前走，中间不出帧：页面还没重组成退场状态，挡输入的那一层还没装上
         compose.onNode(hasContentDescription(Strings.commonSave())).performTouchInput {
             down(center)
             up()
@@ -160,7 +155,6 @@ class ScheduleEditorClosingTest {
         compose.onNodeWithText(Strings.commonDelete()).performClick()
         advance(80)
         assertEquals(0, ScheduleStore.observed.size)
-        // 滑出途中还是编辑页：标题、运行记录、删除都在，没有闪成新建页
         compose.onAllNodesWithText(Strings.settingsScheduleNew()).assertCountEquals(0)
         compose.onAllNodesWithText(Strings.settingsScheduleEdit()).fetchSemanticsNodes().let {
             assertEquals(true, it.isNotEmpty())
@@ -198,13 +192,11 @@ class ScheduleEditorClosingTest {
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        // 再打开时从调用方的值重新填
         visible = true
         compose.waitForIdle()
         assertEquals(listOf("/srv/app"), fieldTexts())
     }
 
-    /** 画面上各个输入框里的字（不合并语义树，取的是输入框自己的节点）。 */
     private fun fieldTexts(): List<String> =
         compose.onAllNodes(hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes().map {
             it.config[SemanticsProperties.EditableText].text
@@ -230,7 +222,6 @@ class ScheduleEditorClosingTest {
             }
         }
         compose.onNodeWithText("今天 · 12月5日 周六").assertExists()
-        // 开着的时候过了午夜：选中的还是 12 月 5 日，不被新的范围重新限制到 12 月 6 日
         today = LocalDate.of(2026, 12, 6)
         compose.waitForIdle()
         compose.onNodeWithText("12月5日 周六").assertExists()

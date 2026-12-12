@@ -10,10 +10,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 会话列表的管理（同桌面版 sessionops.go、search.go、sidebarsort.go、alltasks.go、notify.go 调中枢的方式）：
-// 置顶、改名、归档、删除、结束、导出、搜索、手动拖动，后台对话和别的会话的提醒。逻辑都在中枢里，这里只转。
-// 没成的原因放进下一次 state 的 side.failed（交出去一次就清掉）。
-
 // Side 是 state 里侧栏的其余部分。
 type Side struct {
 	// Searching：在搜，sessions 换成了搜索结果；Search 是对话内容搜到哪了：running、done、partial、failed，不在搜时为空。
@@ -49,8 +45,6 @@ type (
 	}
 )
 
-// sidebar 是 Core 上侧栏瞬态事件的有界单调序号缓冲（只在核心 goroutine 上读写）。
-// 读取接口按游标切片，绝不消费或修改缓冲区。
 type sidebar struct {
 	seq       uint64
 	minSeq    uint64
@@ -125,7 +119,6 @@ func (c *Core) sideSince(since uint64, full bool) Side {
 	return out
 }
 
-// failed 是交给中枢的没成时的回调：原因放进 side.failed；what 是说明做的什么（可以为空），原因接在后面。
 func (c *Core) failed(what string) func(error) {
 	return func(err error) {
 		msg := locales.ErrorText(err)
@@ -167,7 +160,6 @@ type Exported struct {
 	Content string `json:"content"`
 }
 
-// exportTimeout 是 export 最多等多久（中枢自己的时限之外再留一点）。
 const exportTimeout = 90 * time.Second
 
 func init() {
@@ -290,7 +282,6 @@ func (c *Core) forgetDeletedDrafts(gone []hostlink.Session) (wait func()) {
 	return c.drafts().Forget(ids)
 }
 
-// find 找列着的会话（搜索结果、归档的也算）。
 func (c *Core) find(r sessionRef) (hostlink.Session, error) {
 	s, found := c.session(r.Backend, r.ID)
 	if !found {

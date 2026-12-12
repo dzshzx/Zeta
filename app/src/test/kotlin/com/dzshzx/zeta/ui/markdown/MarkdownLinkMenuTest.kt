@@ -36,7 +36,6 @@ import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 验证 Markdown 超链接长按/右键复制菜单：命中链接时弹出复制项、不误打开链接、不干扰短按和普通文字。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MarkdownLinkMenuTest : ComposeUiTest() {
     private data class Harness(
@@ -74,7 +73,6 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
                 }
             }
         }
-        // StaticMarkdown 后台解析后切到含 LinkAnnotation 的最终排版
         awaitNodes(
             SemanticsMatcher("has link annotation") { node ->
                 node.config.getOrNull(SemanticsProperties.Text)?.any {
@@ -137,12 +135,10 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         mountMarkdown("这是一段足够撑宽文本块的普通文字前缀用于制造第二行的行尾留白  \n普通前缀 [链接]($url)")
 
         val node = compose.onNodeWithText("普通前缀 链接", substring = true)
-        // 长按行首普通文字不应弹出复制链接菜单
         node.performTouchInput { longClick(Offset(16f, 16f)) }
         advanceUi(600)
         compose.onNodeWithText(Strings.chatCopyLink()).assertDoesNotExist()
 
-        // 长按第二行短链接右侧的大片空白区域不应误命中行末链接
         node.performTouchInput { longClick(Offset(right - 8f, bottom - 16f)) }
         advanceUi(600)
         compose.onNodeWithText(Strings.chatCopyLink()).assertDoesNotExist()

@@ -112,7 +112,6 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 	}
 	writeZst(t, p2, sampleRolloutLines(testSID2, "/work/zst", "Hello compressed zstd", "Compressed reply"))
 
-	// Rename writes session_index.jsonl and updates title & IndexStamp.
 	if err := Rename(codexDir, testSID2, "My Custom Codex Title"); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
@@ -153,7 +152,6 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 		if tl.Model != "gpt-5.4" || tl.Effort != "high" {
 			t.Fatalf("unexpected timeline meta: model=%q effort=%q", tl.Model, tl.Effort)
 		}
-		// user + reasoning + tool_use + tool_result + assistant + compact_boundary = 6 events
 		if len(tl.Events) != 6 || len(tl.Owners) != 6 {
 			t.Fatalf("got %d events (owners %d), want 6: %+v", len(tl.Events), len(tl.Owners), tl.Events)
 		}
@@ -227,7 +225,6 @@ func TestReadTimelineSpecialItemsAndRawTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadTimeline: %v", err)
 	}
-	// 5 tool_use + 1 tool_result for image_generation_call = 6 events
 	if len(tl.Events) != 6 {
 		t.Fatalf("got %d events, want 6: %+v", len(tl.Events), tl.Events)
 	}
@@ -318,7 +315,6 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 		t.Fatalf("chunk2 lost seeded model/effort: %+v", ev2[2])
 	}
 
-	// Zstd subagent rollout can be located and decompressed.
 	gf, ok := NewAgentTreeReader().FindSubagent(codexDir, "sub-nested", grandChildID, []string{parentID, childID})
 	if !ok || gf.Path != grandPath || gf.Meta.AgentID != grandChildID {
 		t.Fatalf("FindSubagent(grandchild) = (%+v, %v)", gf, ok)
@@ -332,7 +328,6 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 		t.Fatalf("zst subagent events = %+v", zev)
 	}
 
-	// Recursive usage aggregates child + grandchild models.
 	usage := HistoryUsage(codexDir, parentPath)
 	if got := usage.ByCall["call-1"]["gpt-5.3-codex"]; got != [3]int64{400, 40, 100} {
 		t.Fatalf("child usage = %v, want [400 40 100]", got)
@@ -491,7 +486,6 @@ func TestManagedDaemonCmdline(t *testing.T) {
 	}
 }
 
-// 会话的速度档取最后一次会话设置里记的；那一条里没有 service_tier 就是标准，和没记过会话设置分得开。
 func TestReadTimelineSpeed(t *testing.T) {
 	settings := func(tier string) string {
 		return `{"timestamp":"2026-12-05T10:00:09.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol",` + tier + `"cwd":"/w"}}}` + "\n"

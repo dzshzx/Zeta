@@ -75,10 +75,8 @@ class AgentTreeBoardHelpersTest {
             )
         }
         assertEquals(0, conv.backgroundTasks)
-        // 历史执行树（中枢判定不活跃）的胶囊退场，只留「⋮」菜单与抽屉入口
         assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
 
-        // 同样验证无存活进程时的纯协同工作板状态胶囊与摘要不展示运行态
         val swarm =
             SwarmState(
                 title = "History Swarm",

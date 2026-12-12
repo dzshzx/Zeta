@@ -19,7 +19,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 每台设备的自动压缩、压缩时机与自动标题按设备存在 remoteClaude，未设置时返回默认值，不读取顶层键。
 func TestDeviceSettings(t *testing.T) {
 	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
 	if err != nil {
@@ -92,7 +91,6 @@ func TestDeviceAutoCompactSync(t *testing.T) {
 	if !d.HasAutoCompact() || d.AutoCompact() {
 		t.Fatalf("after SyncAutoCompactFromDefaults(false): has=%v on=%v", d.HasAutoCompact(), d.AutoCompact())
 	}
-	// 同步失败时不改写本地状态。
 	if err := d.SetAutoCompactWithSync(true, func(bool) error { return errors.New("network") }); err == nil {
 		t.Fatal("expected error when syncFn fails")
 	}
@@ -194,7 +192,6 @@ func TestOrchestratorModelsAndEffortResolution(t *testing.T) {
 		t.Fatalf("no effort support should return empty: %q", got)
 	}
 
-	// MatchOrchestratorModel 两轮匹配：精确匹配优先，其次剥离思考强度变体后缀
 	variantModels := []claudecfg.OrchestratorModel{
 		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "gemini-4-neon", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
 		{Value: "gpt-oss-120b", Label: "GPT-OSS 120B", ID: "gpt-oss-120b", EffortLevels: []string{"low", "high"}},
@@ -208,7 +205,6 @@ func TestOrchestratorModelsAndEffortResolution(t *testing.T) {
 	}
 }
 
-// 几台设备的几项同时在不同 goroutine 上改：都存在同一个集合里，读改写不加锁时后写的一方会盖掉前一方。
 func TestDeviceSettingsConcurrentWritesKeepEveryItem(t *testing.T) {
 	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
 	if err != nil {
@@ -288,7 +284,6 @@ func TestReadDefaultsRetriesTransientErrorsWithBackoff(t *testing.T) {
 		t.Fatalf("model = %q, want sonnet", got.Defaults.Model)
 	}
 
-	// 连续 3 次瞬态失败时不再无限重试，返回最后一次错误。
 	waited = nil
 	calls = 0
 	coreFail := coreapi.New(stubCaller(func(_ context.Context, _ string, _ map[string]any) (json.RawMessage, error) {

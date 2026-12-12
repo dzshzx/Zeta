@@ -20,7 +20,6 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/** “SSH 服务”：Debian 里的 sshd，用来从终端应用或别的设备连进这个环境。 */
 @Composable
 internal fun SshScreen(onBack: () -> Unit) {
     val settings = LocalSettings.current
@@ -54,7 +53,6 @@ internal fun SshScreen(onBack: () -> Unit) {
             )
         },
     ) {
-        // sshd 跑在 Debian 环境里，和 Zeta 开没开着无关
         item(key = "service") { SshServiceGroup(status, busy) }
         if (status?.installed == true) {
             item(key = "login") {
@@ -77,7 +75,6 @@ internal fun SshScreen(onBack: () -> Unit) {
     }
 }
 
-/** 「服务」一组：状态；没装时是安装，装了是监听地址、启停和开机自启。 */
 @Composable
 private fun SshServiceGroup(status: SshStatus?, busy: Boolean) {
     val environment = LocalPlatform.current.environment
@@ -97,7 +94,6 @@ private fun SshServiceGroup(status: SshStatus?, busy: Boolean) {
             item {
                 BasicComponent(
                     title = Strings.setupSshInstall(),
-                    // 安装 openssh-server
                     summary = Strings.setupSshInstallSummary(),
                     enabled = !busy,
                     onClick = environment::setupSsh,
@@ -109,7 +105,6 @@ private fun SshServiceGroup(status: SshStatus?, busy: Boolean) {
     }
 }
 
-/** 装好以后的几行：监听地址、启停、开机自启。 */
 private fun PreferenceGroupScope.installedRows(
     environment: EnvController,
     status: SshStatus,
@@ -122,7 +117,6 @@ private fun PreferenceGroupScope.installedRows(
         )
     }
     item {
-        // 停止会断开正连着的 SSH 登录：和别处的「停止」一样画成危险行
         if (status.running) {
             DangerRow(Strings.setupSshStop(), enabled = !busy, onClick = environment::stopSsh)
         } else {
@@ -143,7 +137,6 @@ private fun PreferenceGroupScope.installedRows(
     }
 }
 
-/** 「登录」一组：怎么连、已授权的公钥条数、添加公钥。 */
 @Composable
 private fun SshLoginGroup(status: SshStatus, user: String?, busy: Boolean, onAddKey: () -> Unit) {
     PreferenceGroup(
@@ -156,7 +149,6 @@ private fun SshLoginGroup(status: SshStatus, user: String?, busy: Boolean, onAdd
         item {
             BasicComponent(
                 title = Strings.setupSshAddKey(),
-                // 加进 ~/.ssh/authorized_keys
                 summary = Strings.setupSshPasteKey(),
                 enabled = !busy,
                 onClick = onAddKey,
@@ -165,7 +157,6 @@ private fun SshLoginGroup(status: SshStatus, user: String?, busy: Boolean, onAdd
     }
 }
 
-/** 「登录」一组下面的说明：本机怎么连、认不认密码。 */
 private fun sshLoginFooter(status: SshStatus, user: String?): String {
     val port = status.port.ifBlank { "8022" }
     val name = user ?: Strings.setupSshUserPlaceholder()

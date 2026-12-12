@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// chatNotices 是输入栏上方的几句说明：工作目录进不去、连接断了、上次操作没成。会话在别处运行时输入栏换成卡片（handoffCard）。
 func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	if why := clientlocales.ErrorText(p.src.CwdProblem); why != "" {
 		widget.Notice(c, locales.ChatCwdProblem(a.harness(p).Names.Title, why), widget.Failure)
@@ -28,7 +27,6 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	}
 }
 
-// dockTray 在输入栏上方渲染附着托盘：窗口放不下右侧栏时的工作流与协同队伍固定条、排队消息、正在编辑消息；都没有时输入框上方完全清空。
 func (a *Page) dockTray(c *ui.Context, p *chatPane) {
 	hasQueued := len(p.state.Queued) > 0
 	hasEdit := !p.blockingPrompt() && !p.state.Blocked && p.acts.editing != nil
@@ -62,7 +60,6 @@ func clearStreamStatus(c *ui.Context, p *chatPane) {
 	p.list.Header, p.list.Footer = nil, nil
 }
 
-// syncStreamStatus 在对话忙碌时将当前轮次运行状态与秒表挂到对话流列表尾（列表为空时挂在列表头），空闲或已由屏内元素覆盖时清理。
 func (a *Page) syncStreamStatus(c *ui.Context, p *chatPane) {
 	if !p.state.Busy {
 		clearStreamStatus(c, p)
@@ -93,7 +90,6 @@ func shouldSuppressStreamStatus(p *chatPane, act chat.TurnActivity) bool {
 	return false
 }
 
-// turnStreamStatus 在对话流末尾渲染轻量的当前轮次运行状态、秒表与快速跳转入口。
 func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	s := p.state
 	if !s.Busy {
@@ -175,7 +171,6 @@ func (a *Page) turnStatusAction(p *chatPane, act chat.TurnActivity) (string, fun
 	return "", nil
 }
 
-// idleHint 是一轮里多久没有新动静就在等待行上写「已等待 N 秒」。
 const idleHint = 15 * time.Second
 
 // waitMark 记着「已等待」从界面时钟的哪一刻算起：开始回答、核心推来的最近活动时刻（last_activity）变了、等回应的请求来了或答完了时
@@ -186,7 +181,6 @@ type waitMark struct {
 	since    time.Time
 }
 
-// idle 是到 now 为止多久没有动静；不在回答时清掉，返回 0。
 func (w *waitMark) idle(s chat.State, now time.Time) time.Duration {
 	if !s.Busy {
 		w.since = time.Time{}
@@ -263,7 +257,6 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	})
 }
 
-// queuedPreview 是一条排队消息的一行：复用 hub/composer.SummarizeQueued。
 func queuedPreview(m coreapi.Message) string {
 	item := comp.SummarizeQueued(m)
 	switch {

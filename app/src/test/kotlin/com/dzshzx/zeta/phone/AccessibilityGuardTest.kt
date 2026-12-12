@@ -11,7 +11,6 @@ class AccessibilityGuardTest {
     private val release = AppVariant(AppVariant.RELEASE_PACKAGE).component(serviceClass)
     private val dev = AppVariant(AppVariant.RELEASE_PACKAGE + ".dev").component(serviceClass)
 
-    /** 一台手机上常见的启用列表：别的应用的服务，有的写成“包名/.类名”。 */
     private val others =
         "com.example.passwords/com.example.passwords.autofill.AutofillAccessibilityService:" +
             "io.github.mangi.eta/.agent.EtaAccessibilityService:com.example.clicker/.service.ClickService"
@@ -27,9 +26,7 @@ class AccessibilityGuardTest {
         val added = AccessibilityList.withAdded(others, dev)
         assertEquals("$others:$dev", added)
         assertTrue(AccessibilityList.lost(others, added).isEmpty())
-        // 已经在了就原样返回
         assertEquals(added, AccessibilityList.withAdded(added, dev))
-        // 正式版的那一项不当成测试版的
         val withRelease = "$others:$release"
         assertFalse(AccessibilityList.contains(withRelease, dev))
         assertEquals("$withRelease:$dev", AccessibilityList.withAdded(withRelease, dev))
@@ -47,13 +44,11 @@ class AccessibilityGuardTest {
 
     @Test
     fun shortFormCountsAsTheSameComponent() {
-        // “包名/.类名”的类名相对于包名：正式版的类就在包名下，可以这样简写
         val short = "com.dzshzx.zeta/.phone.ZetaAccessibilityService"
         assertEquals(release, AccessibilityList.canonical(short))
         assertTrue(AccessibilityList.contains("$others:$short", release))
         assertEquals("$others:$short", AccessibilityList.withAdded("$others:$short", release))
         assertEquals(others, AccessibilityList.withRemoved("$others:$short", release))
-        // 测试版的类不在它的包名下，简写指的是另一个类，不能当成它
         val devShort = "com.dzshzx.zeta.dev/.phone.ZetaAccessibilityService"
         assertFalse(AccessibilityList.contains(devShort, dev))
         assertEquals("$devShort:$dev", AccessibilityList.withAdded(devShort, dev))
@@ -66,7 +61,6 @@ class AccessibilityGuardTest {
         assertEquals("$others:$release", removed)
         assertEquals(listOf(dev), AccessibilityList.lost(list, removed))
         assertTrue(AccessibilityList.lost(list, removed, except = dev).isEmpty())
-        // 列表里没有它时什么都不丢
         assertEquals(others, AccessibilityList.withRemoved(others, dev))
         assertEquals("", AccessibilityList.withRemoved(dev, dev))
     }
@@ -81,7 +75,6 @@ class AccessibilityGuardTest {
             ),
             AccessibilityList.lost(others, after),
         )
-        // 写法不同但是同一个组件，不算丢
         assertTrue(
             AccessibilityList.lost(
                     "io.github.mangi.eta/.agent.EtaAccessibilityService",

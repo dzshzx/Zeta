@@ -204,7 +204,6 @@ data class HubModelChoices(
     }
 }
 
-/** 解码 `prefs`、`claudecfg.local` 与 `claudecfg.models` 中的配置相关字段（经 `core/hub/wire` 实现）。 */
 internal object HubConfigDecoder {
     fun decodePrefs(obj: JsonObject): HubPrefs {
         val wire = HubWireJson.decode(PrefsWire.serializer(), obj, "prefs")

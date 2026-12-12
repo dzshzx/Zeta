@@ -64,10 +64,8 @@ func TestModelMarkFor(t *testing.T) {
 	}
 }
 
-// zetaIconsKt 是手机版 ZetaIcons.kt，相对本包目录。
 const zetaIconsKt = "../../../../app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt"
 
-// 输入栏底栏用的图标是从手机版 ZetaIcons.kt 原样搬来的：逐个核对每一笔的路径、描边还是填充、线宽、透明度和填充规则都一样。
 func TestBarIconsMatchAndroid(t *testing.T) {
 	kt, err := os.ReadFile(zetaIconsKt)
 	if err != nil {
@@ -97,7 +95,6 @@ func TestBarIconsMatchAndroid(t *testing.T) {
 	}
 }
 
-// Ultracode 开着的实心闪电和立即插话的闪电是同一道（只换填实和线宽），全应用只维护一份闪电的形状。
 func TestUltracodeBoltIsSteerBolt(t *testing.T) {
 	d := func(file string) string {
 		svg, err := os.ReadFile("icons/" + file + ".svg")
@@ -125,7 +122,6 @@ var (
 	subpath   = regexp.MustCompile(`M[^M]*`)
 )
 
-// stroke 是一笔：描边（线宽）还是填充、透明度、填充规则和一段以 M 起头的路径（空白统一）。
 func stroke(kind string, width, opacity float64, rule, d string) []string {
 	var out []string
 	for _, s := range subpath.FindAllString(strings.Join(strings.Fields(d), " "), -1) {
@@ -157,7 +153,6 @@ func svgStrokes(svg string) []string {
 	return out
 }
 
-// ktBlock 是 ZetaIcons.kt 里 head 开头、到大括号配平为止的那一段。
 func ktBlock(t *testing.T, kt, head string) string {
 	t.Helper()
 	i := strings.Index(kt, head)
@@ -180,7 +175,6 @@ func ktBlock(t *testing.T, kt, head string) string {
 	return ""
 }
 
-// ktArgs 是 s 里从 open（左括号的位置）起配平的括号里的参数。
 func ktArgs(s string, open int) string {
 	depth := 0
 	for j := open; j < len(s); j++ {
@@ -242,7 +236,6 @@ func ktStrokes(t *testing.T, kt, name string) []string {
 	return out
 }
 
-// ktJoin 把 s 里的字符串字面量依次接起来（Kotlin 里长路径用 + 拆成几行）。
 func ktJoin(s string) string {
 	var b strings.Builder
 	for _, m := range ktLiteral.FindAllStringSubmatch(s, -1) {
@@ -251,8 +244,6 @@ func ktJoin(s string) string {
 	return b.String()
 }
 
-// 思考强度的表盘照手机版 ZetaIcons.gauge：圆心在画布正中，半径 (19.5−1.7)/2，240° 的弧从左下起；
-// 一格时这一格是左右对称的半圈（150°+30° 到 390°−30°），亮着时指针朝正上方，长 5.5；不知道档位时那格是暗的。
 func TestGaugeMatchesAndroid(t *testing.T) {
 	one := gaugeSVG(1, 1, false)
 	for _, want := range []string{`M3.100 12.000A8.9 8.9 0 0 1 20.900 12.000" stroke-opacity="1.0"`, `M12 12L12.000 6.500`, `cx="12" cy="12" r="1.7"`} {

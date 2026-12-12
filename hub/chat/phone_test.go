@@ -72,7 +72,6 @@ func TestLastAnswerDoesNotCrossTurnBoundary(t *testing.T) {
 	if got := lastAnswerText(list); got != "本轮回答" {
 		t.Fatalf("got %q, want 本轮回答", got)
 	}
-	// 纯图片最终回答（DisplayText 为空）不越过它回溯到本轮早先的过渡文字
 	list = append(list, items.Item{
 		Kind:         items.Answer,
 		Text:         "![图](/tmp/out.png)",
@@ -94,7 +93,6 @@ func TestFallbackTurnPreviewStripsImageAltBeforeAsyncStat(t *testing.T) {
 	})
 	client.Handle(line(`{"type":"conv.state","conv":"w1","key":"c1","cwd":"/tmp","busy":true}`))
 	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"started"}`))
-	// 模拟核心异步 stat 未落盘（无 answer_images）且纯图收尾（preview 为空）
 	client.Handle(line(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u1","text":"看图"},{"kind":"answer","id":"a1","text":"![截图](/tmp/out.png)"}]}`))
 	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","text":"已完成"}`))
 	if gotPreview != "" {

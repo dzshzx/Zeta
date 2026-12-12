@@ -22,7 +22,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/** “手机操作”：要不要把手机工具交给各工具使用、各设备 MCP 安装入口，以及它依赖的无障碍服务的状态。 */
 @Composable
 internal fun PhoneScreen(
     onBack: () -> Unit,
@@ -42,11 +41,6 @@ internal fun PhoneScreen(
         }
     }
     MiuixPage(title = Strings.settingsTitlePhone(), onBack = onBack) {
-        // 「让 Claude 操作手机」给 Claude 读屏、点按、滑动、输入、打开应用，以及在 Android 一侧以 root 执行命令（pm、am、settings、dumpsys
-        // 这些）；
-        // 只对之后新开的 Claude Code 进程生效。「在后台屏幕上操作」每次打开应用时现读，立即生效：
-        // 每个对话各用一块看不见的后台屏幕，屏上的应用不抢音频，后台屏幕关掉时上面的应用一并关闭；关掉开关后应用都在主屏上打开。
-        // 聊天页输入框上方的「后台屏幕」条能看实时画面、把应用移到主屏
         item(key = "phone") {
             PreferenceGroup(
                 footer = Strings.settingsPhoneFooter(),
@@ -139,7 +133,6 @@ internal fun PhoneScreen(
                         title = Strings.settingsPhoneAutoRestore(),
                     )
                 }
-                // 经 root 开不成时的退路，少用，放最后
                 if (!connected) {
                     item {
                         ArrowPreference(
@@ -155,7 +148,6 @@ internal fun PhoneScreen(
     }
 }
 
-/** 各设备 MCP 安装入口：列出本机与远程主机，点击跳往对应设备页安装或卸载 `zeta-phone-use`。 */
 @Composable
 private fun PhoneMcpHostsGroup(
     backends: List<String>,
@@ -186,7 +178,6 @@ private fun PhoneMcpHostsGroup(
     }
 }
 
-/** 无障碍服务的状态：已连接、正在开启、开启失败或未开启。 */
 private fun accessibilityState(connected: Boolean, working: Boolean, failed: Boolean): String =
     when {
         connected -> Strings.settingsPermConnected()

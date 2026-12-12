@@ -201,7 +201,6 @@ func (u *Updater) goDo(f func()) {
 	}()
 }
 
-// check 取清单，状态已经是 Checking。
 func (u *Updater) check(announce bool) {
 	m, err := u.Source.Manifest(context.Background())
 	switch {
@@ -218,7 +217,6 @@ func (u *Updater) check(announce bool) {
 	}
 }
 
-// install 下载（上次已下好的同一个文件就不再下）、核对，起安装程序后退出。
 func (u *Updater) install(ctx context.Context, run int, m *Manifest) {
 	file := filepath.Join(u.Dir, m.MSI.File)
 	u.step(run, Verifying, 0, "")
@@ -245,7 +243,6 @@ func (u *Updater) install(ctx context.Context, run int, m *Manifest) {
 	u.Exit()
 }
 
-// fetch 下载 p，大约每 1% 报一次进度；下完到核对完显示「正在校验」。
 func (u *Updater) fetch(ctx context.Context, run int, p *Package, file string) error {
 	u.step(run, Downloading, 0, "")
 	var shown int64
@@ -260,7 +257,6 @@ func (u *Updater) fetch(ctx context.Context, run int, p *Package, file string) e
 	})
 }
 
-// downloaded 说 file 是不是上次已经下好的同一个文件（大小、sha256 对得上）。
 func (u *Updater) downloaded(file string, p *Package) bool {
 	info, err := os.Stat(file)
 	if err != nil || !info.Mode().IsRegular() || info.Size() != p.Size {
@@ -270,7 +266,6 @@ func (u *Updater) downloaded(file string, p *Package) bool {
 	return err == nil && sum == p.SHA256
 }
 
-// clean 删掉下载目录里的旧文件：装好以后剩下的、下到一半的、安装脚本。
 func (u *Updater) clean() {
 	entries, _ := os.ReadDir(u.Dir)
 	for _, e := range entries {
@@ -299,7 +294,6 @@ func (u *Updater) set(s Status) {
 	u.changed()
 }
 
-// step 改有新版本以后的一步；run 已经不是这一次（被取消了）或已经不是 Available 时不改，返回 false。
 func (u *Updater) step(run int, s Step, done int64, reason string) bool {
 	u.mu.Lock()
 	if u.run != run || u.status.Phase != Available {

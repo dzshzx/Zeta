@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// defaultAwayParkDelay 是亮屏退后台后闲置前台对话等待停泊的时延。
 const defaultAwayParkDelay = 5 * time.Second
 
 // HostLease 是单台主机的传输租约位掩码：只有 leases(hostID) == 0 时才允许关闭该远端主机的 chatConn 与底层传输。
@@ -31,7 +30,6 @@ const (
 	LeaseLocalDebian
 )
 
-// Has 报告租约集合 l 是否包含指定租约 f。
 func (l HostLease) Has(f HostLease) bool { return l&f != 0 }
 
 // Away 报告界面当前是否不在眼前（可在任意 goroutine 调用）。
@@ -46,10 +44,8 @@ func (h *Hub) Grace() bool { return h.grace.Load() }
 // BackgroundWatching 报告当前是否有悬浮胶囊/数字助理面板正在后台观看流式输出。主线程上调用。
 func (h *Hub) BackgroundWatching() bool { return h.bgWatching }
 
-// effectiveAway 报告当前是否既不在前台、又没有后台观看者（悬浮胶囊/助理面板）。主线程上调用。
 func (h *Hub) effectiveAway() bool { return h.away.Load() && !h.bgWatching }
 
-// shouldWatchHost 报告设备 id 当前是否应当保持 WatchSessions 订阅。主线程上调用。
 func (h *Hub) shouldWatchHost(_ string) bool {
 	if !h.silent.Load() && !h.away.Load() {
 		return true
@@ -185,8 +181,6 @@ func (h *Hub) parkableForeground() *convEntry {
 	return e
 }
 
-// scheduleAwayParkForeground 在有效退后台且前台对话已闲置时排期延迟释放其远端句柄，
-// 以便 reconcileAllHosts 关闭空闲连接，同时保留条目元信息供回前台无缝重接。主线程上调用。
 func (h *Hub) scheduleAwayParkForeground() {
 	h.stopAwayParkTimer()
 	if h.parkableForeground() == nil {
@@ -230,8 +224,6 @@ func isBlankUnstartedConv(conv *chat.Conversation) bool {
 	return len(conv.Items()) == 0
 }
 
-// parkEntry 停泊单条闲置对话：保留元信息、清空未落盘空白对话的远端临时 key，
-// 并在该主机已无任何租约时直接关连接由远端 Gone 原子释放句柄；dropIdle 为真时同步回收底层空闲传输。
 func (h *Hub) parkEntry(e *convEntry, dropIdle bool) {
 	if e == nil || e.status != convReady || e.conv == nil {
 		return
@@ -264,7 +256,6 @@ func (h *Hub) parkEntry(e *convEntry, dropIdle bool) {
 	h.closeConv(conv, nil)
 }
 
-// canDropHostConnOnPark 判断停泊 conv 后是否已无其他对话或租约占用设备 id 的连接，从而可直接关连接跳过异步 closeConv。
 func (h *Hub) canDropHostConnOnPark(id string, closing *chat.Conversation) bool {
 	if h.grace.Load() || (!h.away.Load() && !h.silent.Load()) {
 		return false
@@ -292,7 +283,6 @@ func (h *Hub) canDropHostConnOnPark(id string, closing *chat.Conversation) bool 
 	return true
 }
 
-// reattachParked 恢复全部停泊中的对话条目：前台、KeepAlive 与仍在进行中的 TrackRunning 条目重新打开，其余闲置条目关闭清理。
 func (h *Hub) reattachParked() {
 	for _, e := range h.convs.list() {
 		if e.status != convParked {
@@ -312,8 +302,6 @@ func (h *Hub) reattachParked() {
 	h.reopenFailedForeground("")
 }
 
-// reopenFailedForeground 在前台可见且非息屏静默态下，重试因瞬时断网失败（非手动断开）的前台占位条目。
-// backend 非空时仅重试该主机，空串时重试任意可用主机。主线程上调用。
 func (h *Hub) reopenFailedForeground(backend string) {
 	if h.silent.Load() || h.effectiveAway() {
 		return
@@ -331,7 +319,6 @@ func (h *Hub) reopenFailedForeground(backend string) {
 	h.reopenEntry(e)
 }
 
-// syncConvAway 扫单表把有效后台与静默状态同步到所有活跃对话（含正在打开中的对话）。主线程上调用。
 func (h *Hub) syncConvAway() {
 	away := h.effectiveAway()
 	silent := h.silent.Load()
@@ -341,7 +328,6 @@ func (h *Hub) syncConvAway() {
 			continue
 		}
 		if e.conv == nil {
-			// 尚在打开中：记下期望态，finishOpening 会统一 FlushOptions
 			conv.SetDesiredPresence(away, silent)
 			continue
 		}
@@ -349,7 +335,6 @@ func (h *Hub) syncConvAway() {
 	}
 }
 
-// syncOneConvAway 在主线程同步更新单条对话的 away/silent 期望态，仅在状态变化或上次未对齐时异步冲刷 conv.options。主线程上调用。
 func (h *Hub) syncOneConvAway(c *chat.Conversation) {
 	if c == nil {
 		return
@@ -368,7 +353,6 @@ func (h *Hub) syncOneConvAway(c *chat.Conversation) {
 	})
 }
 
-// syncQuotaWatch 按当前息屏静默态暂停或恢复各已连设备的额度订阅。主线程上调用。
 func (h *Hub) syncQuotaWatch() {
 	for _, conn := range h.conns {
 		h.syncConnQuotaWatch(conn)
@@ -386,8 +370,6 @@ func (h *Hub) syncConnQuotaWatch(c *chatConn) {
 	})
 }
 
-// reconcileAllHosts 逐主机执行租约仲裁：在锁屏离焦无宽限时停泊空闲远端对话，关闭零租约主机的 chatConn/bulkLink，
-// 并批量静默回收空闲远端主机的直连 SSH 与 ViaDebian ControlMaster。主线程上调用。
 func (h *Hub) reconcileAllHosts() {
 	if h.grace.Load() || !h.away.Load() {
 		return
@@ -413,7 +395,6 @@ func (h *Hub) reconcileAllHosts() {
 	}
 }
 
-// reconcileHost 对单台主机 id 执行租约仲裁；若为锁屏离焦无宽限且零租约的远端主机，同时触发静默底层连接回收。主线程上调用。
 func (h *Hub) reconcileHost(id string) {
 	if h.grace.Load() || !h.away.Load() {
 		return
@@ -423,7 +404,6 @@ func (h *Hub) reconcileHost(id string) {
 	}
 }
 
-// reconcileHostLocked 对单台主机执行停泊与连接关闭，返回该主机当前是否处于零租约空闲状态。
 func (h *Hub) reconcileHostLocked(id string) bool {
 	if h.silent.Load() && id != settings.Local {
 		for _, e := range h.convs.forBackend(id) {
@@ -445,7 +425,6 @@ func (h *Hub) reconcileHostLocked(id string) bool {
 	return true
 }
 
-// connInUse 扫单表判断设备 id 的对话连接 c 是否仍在被核心 RPC、活跃/打开中对话或在途分支使用。
 func (h *Hub) connInUse(id string, c *chatConn) bool {
 	if c.remoteInFlight.Load() > 0 || c.phoneInFlight.Load() > 0 {
 		return true

@@ -145,7 +145,6 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "cwd": "/w", "harness": "agy"})
 	c := h.conv(1, "a")
 
-	// 1. 首次订阅：同步推全量（截断为最新 200 条，omitted=35，保留已解析提及和引用与快变字段）
 	h.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": true})
 	pushes := h.swarmPushes(1)
 	if len(pushes) != 1 {
@@ -153,7 +152,6 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 	}
 	assertInitialSwarmSnapshot(t, decodeSwarmPush(t, pushes[0]), sid, alphaID)
 
-	// 2. 追加 2 条新帖 -> 推增量（full: false，仅带新增 2 条，omitted 保持 35）
 	mu.Lock()
 	next := *curSnap
 	next.Head = 237
@@ -170,7 +168,6 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 		t.Fatalf("追加新帖增量推送不对：%+v", delta)
 	}
 
-	// 3. 仅修改 plan（无新帖）-> 推增量且省略 messages 字段
 	beforePlanCount := len(h.swarmPushes(1))
 	mu.Lock()
 	nextPlan := *curSnap
@@ -194,7 +191,6 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 		t.Fatalf("plan 增量不对：%+v", planDelta)
 	}
 
-	// 4. 追加控制消息 -> 退回全量推送（full: true）
 	beforeCtrlCount := len(h.swarmPushes(1))
 	mu.Lock()
 	nextCtrl := *curSnap
@@ -219,7 +215,6 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 		t.Fatalf("控制消息应触发全量推送并带 channels：%+v", ctrlPush)
 	}
 
-	// 5. 文件重写/截断 -> boardEpoch 变化，退回全量推送
 	beforeRewriteCount := len(h.swarmPushes(1))
 	mu.Lock()
 	nextRewritten := *curSnap
@@ -278,18 +273,15 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": sid, "cwd": "/w", "harness": "agy"})
 	c := h.conv(1, "a")
 
-	// 客户端 1 订阅 -> 收全量
 	h.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": true})
 	if len(h.swarmPushes(1)) != 1 {
 		t.Fatalf("客户端 1 应收到 1 条首推，实际 %d", len(h.swarmPushes(1)))
 	}
-	// 客户端 2 订阅 -> 客户端 2 收全量，客户端 1 不重复收
 	h.call(2, "conv.swarm", map[string]any{"conv": "b", "watch": true})
 	if len(h.swarmPushes(2)) != 1 || len(h.swarmPushes(1)) != 1 {
 		t.Fatalf("客户端 2 首推不应打扰客户端 1：c1=%d c2=%d", len(h.swarmPushes(1)), len(h.swarmPushes(2)))
 	}
 
-	// 追加帖子 -> 两个客户端都收到增量
 	mu.Lock()
 	next3 := *curSnap
 	next3.Head = 3
@@ -301,7 +293,6 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 		return len(h.swarmPushes(1)) >= 2 && len(h.swarmPushes(2)) >= 2
 	}, "两客户端同时收到增量")
 
-	// 客户端 1 取消订阅 -> 追加帖子只推给客户端 2
 	h.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": false})
 	c1Count := len(h.swarmPushes(1))
 	c2Count := len(h.swarmPushes(2))
@@ -319,7 +310,6 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 		t.Fatalf("客户端 1 取消订阅后不应再收到推送：%d -> %d", c1Count, len(h.swarmPushes(1)))
 	}
 
-	// 客户端 2 断开连接，客户端 1 放开对话 -> 轮询完全停止
 	h.m.Gone(2)
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
 	c.bg.Wait()
@@ -332,7 +322,6 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 }
 
 func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
-	// 1. 多机远端不支持
 	const remoteSID = "94444444-4444-4444-4444-444444444444"
 	hr := newAgyHarness(t, func(d *Deps) {
 		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
@@ -356,7 +345,6 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 		t.Fatalf("远端 swarm 推送不对：%+v", rp)
 	}
 
-	// 2. 损坏快照保留上一份良好内容并带 readError / stale，恢复后自动清除
 	const localSID = "95555555-5555-5555-5555-555555555555"
 	healthySnap := &sessionproto.SwarmSnapshot{
 		SessionID:  localSID,
@@ -393,7 +381,6 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 	c := hl.conv(1, "a")
 	hl.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": true})
 
-	// 损坏快照 -> 保留上一份成员与帖子总数，推送 readError + stale
 	mu.Lock()
 	staleCopy := *healthySnap
 	staleCopy.Stale = true
@@ -416,7 +403,6 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 		t.Fatalf("损坏落盘未保留上一份快照：%+v", stalePush)
 	}
 
-	// 恢复健康快照 -> 清除 stale 与 readError
 	mu.Lock()
 	curSnap = healthySnap
 	mu.Unlock()
@@ -471,19 +457,16 @@ func TestConvSwarmEarlierPaginationAndFromSeqAndStale(t *testing.T) {
 		return out
 	}
 
-	// 1. 缺 beforeSeq 报错
 	if err := callConvErr(t, h, "conv.swarm_earlier", map[string]any{"conv": "a"}); err == nil {
 		t.Fatal("缺 beforeSeq 应报错")
 	}
 
-	// 2. 默认分页 limit=200
 	p1 := callEarlier(map[string]any{"beforeSeq": 401})
 	if len(p1.Messages) != 200 || p1.Messages[0].Seq != 201 || p1.Messages[199].Seq != 400 || p1.Omitted != 200 || p1.Total != 600 || p1.BoardEpoch != 1 || p1.Stale {
 		t.Fatalf("默认分页结果不对：len=%d range=%d..%d omitted=%d total=%d epoch=%d stale=%v",
 			len(p1.Messages), p1.Messages[0].Seq, p1.Messages[len(p1.Messages)-1].Seq, p1.Omitted, p1.Total, p1.BoardEpoch, p1.Stale)
 	}
 
-	// 3. 自定义 limit=50 与超上限 limit=9999（截顶到 500）
 	p2 := callEarlier(map[string]any{"beforeSeq": 201, "limit": 50})
 	if len(p2.Messages) != 50 || p2.Messages[0].Seq != 151 || p2.Messages[49].Seq != 200 || p2.Omitted != 150 {
 		t.Fatalf("limit=50 结果不对：len=%d omitted=%d", len(p2.Messages), p2.Omitted)
@@ -493,14 +476,12 @@ func TestConvSwarmEarlierPaginationAndFromSeqAndStale(t *testing.T) {
 		t.Fatalf("limit=9999 应截顶到 500：len=%d omitted=%d", len(p3.Messages), p3.Omitted)
 	}
 
-	// 4. fromSeq 一次拉取跨 >200 条的定位区间 [120, 401)
 	p4 := callEarlier(map[string]any{"beforeSeq": 401, "fromSeq": 120})
 	if len(p4.Messages) != 281 || p4.Messages[0].Seq != 120 || p4.Messages[280].Seq != 400 || p4.Omitted != 119 || p4.Total != 600 {
 		t.Fatalf("fromSeq 区间拉取不对：len=%d first=%d last=%d omitted=%d",
 			len(p4.Messages), p4.Messages[0].Seq, p4.Messages[len(p4.Messages)-1].Seq, p4.Omitted)
 	}
 
-	// 5. 传入过期 boardEpoch（磁盘文件已重写）时返回 stale: true
 	mu.Lock()
 	rewritten := *curSnap
 	rewritten.BoardEpoch = 2
@@ -577,7 +558,6 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	h.feed(c, l, initLine(sid), resultOK)
 	fastPace(c)
 
-	// 1. 拒绝不在本对话 swarm 名册里的任意会话号，且绝不调用 Deps.Store.Subagent
 	if err := callConvErr(t, h, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": intruderID, "watch": true}); err == nil {
 		t.Fatal("非本对话名册的会话号必须被拒绝")
 	}
@@ -585,7 +565,6 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 		t.Fatalf("被拒绝的会话号不应触发 Deps.Store.Subagent，实际调用 %d 次", fake.count())
 	}
 
-	// 2. 命中本对话名册成员 alpha：用成员会话号增量读取，并补齐 Description（含任务）、AgentType、Model
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": alphaID, "watch": true})
 	waitForCondition(t, subDone, func() bool {
 		h.settle(c)
@@ -606,7 +585,6 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 		t.Fatalf("alpha meta 未从名册补齐：%v", meta)
 	}
 
-	// 3. 命中无任务的已终止成员 beta：Description 仅用成员名，State 为 stopped
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": betaID, "watch": true})
 	waitForCondition(t, subDone, func() bool {
 		h.settle(c)
@@ -622,7 +600,6 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 		t.Fatalf("beta 已终止状态不对：state=%v outcome=%v", betaLast["state"], betaLast["outcome"])
 	}
 
-	// 4. 非 agy（Claude Code）对话传入任意会话号也必须被拒绝
 	hc := newHarness(t)
 	fakeClaude := &fakeSubagent{reply: fake.reply}
 	hc.m.deps.Store.Subagent = fakeClaude.run
@@ -635,8 +612,6 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	}
 }
 
-// swarm 成员页：指令取消息板上交给它的那一帖（成员记录里第一条是唤醒通知），状态照看板：
-// 等着被唤醒时是 waiting，干活时是 running，看板状态另放在 swarm_status 里。
 func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 	const (
 		sid     = "9b777777-7777-7777-7777-777777777777"
@@ -703,7 +678,6 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": alphaID, "watch": true})
 	<-read
-	// 读完的结果排回对话的 goroutine 后 reading 才放下：等到它放下，推送就已经发出
 	for done := false; !done; runtime.Gosched() {
 		v, _ := c.Call(func() (any, error) {
 			l := c.subagents.logs[alphaID]
@@ -720,7 +694,6 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 		t.Fatalf("等唤醒的成员状态不对：state=%v swarm_status=%v", last["state"], last["swarm_status"])
 	}
 
-	// 成员被唤醒后看板切回 working：成员页同步切到 running
 	mu.Lock()
 	alphaStatus = "working"
 	mu.Unlock()
@@ -734,8 +707,6 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 	}
 }
 
-// swarm 成员报错但看板处于 waiting 时，conv.subagent 应展示 waiting 并下发 error，
-// 且不被过时的 s.ended(failed) 压死；恢复 working 且清除 Failure 后 error 清空。
 func TestConvSwarmMemberFailurePropagationAndStaleEndedOverride(t *testing.T) {
 	const (
 		sid     = "9c777777-7777-7777-7777-777777777777"
@@ -791,7 +762,6 @@ func TestConvSwarmMemberFailurePropagationAndStaleEndedOverride(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine(sid), resultOK)
 
-	// 先注入过时的 task_notification(failed)，模拟实时流曾报错
 	h.feed(c, l,
 		`{"type":"system","subtype":"task_started","task_id":"`+alphaID+`","tool_use_id":"call_alpha","task_type":"local_agent"}`,
 		`{"type":"system","subtype":"task_notification","task_id":"`+alphaID+`","status":"failed","summary":"旧通知报错"}`,
@@ -810,7 +780,6 @@ func TestConvSwarmMemberFailurePropagationAndStaleEndedOverride(t *testing.T) {
 			last["state"], last["swarm_status"], last["error"])
 	}
 
-	// 成员被重新唤醒且清除 Failure 后，状态切到 running 且清空 error
 	mu.Lock()
 	alphaStatus = "working"
 	alphaFailure = nil

@@ -187,7 +187,6 @@ func testRPCClientTimeoutLateHandlerAndRecovery(t *testing.T) {
 		t.Fatalf("unmarshal req: %v", err)
 	}
 
-	// 迟到应答到达：触发 onLate，且不阻塞读循环
 	_, _ = io.WriteString(srvW, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{"sessionId":"late-1"}}`+"\n")
 	select {
 	case m := <-lateCh:
@@ -198,7 +197,6 @@ func testRPCClientTimeoutLateHandlerAndRecovery(t *testing.T) {
 		t.Fatal("late handler was not invoked")
 	}
 
-	// 默认超时方法生效，随后发正常请求仍能成功
 	go func() {
 		line, _ := rd.ReadString('\n')
 		reqLineCh <- line
@@ -346,8 +344,6 @@ wait`
 	t.Fatalf("grandchild process %d survived process-group kill", childPID)
 }
 
-// TestRPCClientCallOrderedRepliesInWireOrder 验证 CallOrdered 的 onReply 在读循环上按到达顺序触发：
-// 应答后紧跟的通知必须排在 onReply 之后；onReply 在 CallOrdered 返回前完成，且只调用一次。
 func TestRPCClientCallOrderedRepliesInWireOrder(t *testing.T) {
 	srvR, cliW := io.Pipe()
 	cliR, srvW := io.Pipe()
@@ -409,8 +405,6 @@ func TestRPCClientCallOrderedRepliesInWireOrder(t *testing.T) {
 	}
 }
 
-// TestRPCClientCallOrderedFailurePathsCallOnReplyOnce 验证没收到应答的几种失败（子进程退出、已退出后再调用、超时）
-// 都恰好补调一次 onReply 并带上同一个错误。
 func TestRPCClientCallOrderedFailurePathsCallOnReplyOnce(t *testing.T) {
 	synctest.Test(t, testRPCClientCallOrderedFailurePathsCallOnReplyOnce)
 }

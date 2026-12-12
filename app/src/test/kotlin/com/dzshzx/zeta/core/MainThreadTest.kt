@@ -20,7 +20,6 @@ import org.robolectric.annotation.Config
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
 class MainThreadTest {
-    /** 在后台线程上调 [call]，同时在主线程上一直放消息，直到它返回；交回它的结果或抛出的异常。 */
     private fun <T> fromWorker(call: () -> T): Result<T> {
         val result = AtomicReference<Result<T>>()
         val worker = thread { result.set(runCatching(call)) }
@@ -35,7 +34,6 @@ class MainThreadTest {
     fun runsOnTheMainThreadAndReturnsTheValue() {
         val result = fromWorker { onMain { Looper.myLooper() == Looper.getMainLooper() } }
         assertEquals(true, result.getOrThrow())
-        // 本来就在主线程上：直接执行
         assertEquals(3, onMain { 1 + 2 })
     }
 
@@ -54,14 +52,12 @@ class MainThreadTest {
     @Test
     fun aTimedOutTaskIsWithdrawnBeforeItRuns() {
         val ran = AtomicBoolean(false)
-        // 主线程不放消息：任务一直排着，到时限
         val failure = AtomicReference<Throwable>()
         val worker = thread {
             failure.set(runCatching { onMain(50) { ran.set(true) } }.exceptionOrNull())
         }
         worker.join(5_000)
         assertTrue(failure.get().toString(), failure.get() is MainThreadTimeout)
-        // 主线程之后有空了，撤下的任务也不再执行
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(ran.get())
     }

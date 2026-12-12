@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 )
 
-// tempPath 返回替换 path 时使用的同目录隐藏临时文件路径。
 func tempPath(path, token string) string {
 	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+token+".tmp")
 }

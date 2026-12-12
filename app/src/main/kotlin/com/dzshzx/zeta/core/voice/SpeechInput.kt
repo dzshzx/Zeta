@@ -43,7 +43,6 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
     private var segments = SpeechSegments()
     private var restarts = 0
 
-    /** 识别服务正在听（startListening 之后、结果或出错之前）。 */
     private var listening = false
     private val relisten = Runnable {
         if (mutableState.value.phase == SpeechPhase.Listening) recognizer?.let(::listen)
@@ -102,7 +101,6 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
     fun finish() {
         val current = mutableState.value
         if (!current.active || current.phase == SpeechPhase.Finishing) return
-        // 还没准备好，或一句刚结束、正等着接着听：没有在录的，直接用已有的文字收尾
         if (current.phase == SpeechPhase.Starting || !listening) {
             deliver()
             return
@@ -144,7 +142,6 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
         target.startListening(intent)
     }
 
-    /** 交出结果并收尾。 */
     private fun deliver() {
         val callback = onResult
         val text = segments.text()
@@ -196,7 +193,6 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
             if (mutableState.value.phase == SpeechPhase.Finishing) {
                 deliver()
             } else {
-                // 服务认为这句说完了，用户还按着：接着听下一句
                 mutableState.value = mutableState.value.copy(text = segments.text())
                 listenAgain()
             }
@@ -207,7 +203,6 @@ class SpeechInput(private val context: Context, private val backend: SpeechBacke
             listening = false
             val finishing = mutableState.value.phase == SpeechPhase.Finishing
             when {
-                // 没听到话：松手后就用已有的文字收尾，还按着就接着听
                 error == SpeechRecognizer.ERROR_NO_MATCH ||
                     error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     segments.close(null)

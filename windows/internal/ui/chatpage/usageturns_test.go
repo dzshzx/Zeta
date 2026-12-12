@@ -35,7 +35,6 @@ func TestUsagePopoverListsTurns(t *testing.T) {
 	}
 }
 
-// 空对话隐藏整个「本对话累计」节且不留多余分割线；首轮进行中不显示「0 轮」；earlier > 0 时保留说明。
 func TestUsagePopoverWithoutTurns(t *testing.T) {
 	t.Run("空对话隐藏整节且无双分割线", func(t *testing.T) {
 		f := newChatFixture(t)
@@ -127,7 +126,6 @@ func TestUsagePopoverHidesUnusedCache(t *testing.T) {
 	})
 }
 
-// 太长的对话只列最近 50 轮（同手机版）。
 func TestUsageTurnsKeepsLatest(t *testing.T) {
 	turns := make([]string, 55)
 	for i := range turns {
@@ -148,7 +146,6 @@ func TestUsageTurnsKeepsLatest(t *testing.T) {
 	}
 }
 
-// 用量弹出框的数字右对齐，滚动区右边留出滚动条的宽：鼠标移进去、滚动条出来时不挡字。
 func TestUsagePopoverLeavesRoomForScrollbar(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

@@ -92,7 +92,6 @@ func maybeMigrateBareSlots(db *DB, args *Args) ([]string, error) {
 	return rep.Warnings, nil
 }
 
-// hasPendingBareSlots 纯只读探测是否存在任一工具的裸名槽位、数据库行、读数文件、归属日志或归档配置。
 func hasPendingBareSlots(db *DB, args *Args, home string, cfg *config) (bool, error) {
 	for _, tool := range allMigrationTools {
 		bare := tool
@@ -118,7 +117,6 @@ func hasPendingBareSlots(db *DB, args *Args, home string, cfg *config) (bool, er
 	return false, nil
 }
 
-// runMigrateSlots 执行显式子命令 `zeta-helper usage migrate-slots`。
 func runMigrateSlots(args *Args) (*MigrateReport, error) {
 	if _, err := loadConfig(args); err != nil {
 		return nil, err

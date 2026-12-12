@@ -18,7 +18,6 @@ func (h *testHarness) notifyRaw(method, params string) {
 	h.srv.notify(method, json.RawMessage(params))
 }
 
-// runTurn 发一条消息开一轮，由 serve 发这一轮的通知，等到结果后返回全部输出。
 func (h *testHarness) runTurn(serve func()) []map[string]any {
 	h.t.Helper()
 	h.srv.on("turn/start", func(id, _ json.RawMessage) {
@@ -33,7 +32,6 @@ func (h *testHarness) runTurn(serve func()) []map[string]any {
 
 const turnDone = `{"threadId":"thr-1","turn":{"id":"t-1","status":"completed"}}`
 
-// toolCalls 是输出里的工具调用，按先后：名字、参数。
 func toolCalls(lines []map[string]any) (names []string, inputs []map[string]any) {
 	for _, m := range lines {
 		msg, _ := m["message"].(map[string]any)
@@ -100,7 +98,6 @@ func TestSteerRunsOnce(t *testing.T) {
 	h.sendInbound(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "再加一步"}})
 	h.waitEvent(func(m map[string]any) bool { return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-2" })
 	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	// 收尾后没有排着的消息，也没有另开一轮
 	h.b.RunOnLoop(func() {
 		if h.b.activeTurn != nil {
 			t.Error("追加的消息又另开了一轮")
@@ -210,14 +207,12 @@ func TestResolvedRequestClosesPrompt(t *testing.T) {
 	if in, _ := req["input"].(map[string]any); in["command"] != "rm a.txt" {
 		t.Errorf("确认里的命令 = %v，应去掉外壳", in["command"])
 	}
-	// 子代理的确认也弹给用户，收回时带的是它的线程
 	h.notifyRaw("serverRequest/resolved", `{"threadId":"child","requestId":7}`)
 	h.waitEvent(func(m map[string]any) bool {
 		return m["type"] == "control_cancel_request" && m["request_id"] == ask["request_id"]
 	})
 }
 
-// controlReply 发一条控制请求，返回它的应答。
 func (h *testHarness) controlReply(reqID string, request map[string]any) map[string]any {
 	h.t.Helper()
 	h.sendInbound(map[string]any{"type": "control_request", "request_id": reqID, "request": request})
@@ -253,7 +248,6 @@ func TestControlErrorsAreReported(t *testing.T) {
 			t.Errorf("没改成，标题却成了 %q", h.b.title)
 		}
 	})
-	// 上一轮的出错通知不影响这一轮
 	h.notifyRaw("error", `{"threadId":"thr-1","turnId":"t-0","willRetry":false,"error":{"message":"旧的"}}`)
 	h.notifyRaw("turn/completed", turnDone)
 	if r := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" }); r["subtype"] != "success" {
@@ -325,7 +319,6 @@ func TestSubagentEndsAfterMainTurn(t *testing.T) {
 	}
 }
 
-// 停止没成功时这一轮接着跑：期间 Codex 已经收下的追加消息不再发一遍，没发的接着发。
 func TestFailedInterruptKeepsSteersOnce(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
 	steered, starts := make(chan string, 4), make(chan struct{}, 4)

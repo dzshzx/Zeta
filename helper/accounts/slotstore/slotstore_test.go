@@ -147,7 +147,6 @@ func TestAccountLifecycleSwitchRestoreAndLogout(t *testing.T) {
 	rig := newTestRig(t, nil)
 	ctx := context.Background()
 
-	// 未命名活跃登录 -> Save -> 0600 槽位
 	rig.writeCred(t, "cred-alpha")
 	st, err := rig.host.List(ctx)
 	if err != nil || st.Current == nil || st.Current.Name != "" || !st.Current.Current {
@@ -161,7 +160,6 @@ func TestAccountLifecycleSwitchRestoreAndLogout(t *testing.T) {
 		t.Fatalf("slot perm = %v (%v)", fi, err)
 	}
 
-	// PrepareLogin 移走活跃凭据；RestorePendingLogin 恢复前账号
 	pending, err := rig.host.PrepareLogin(ctx)
 	if err != nil || pending != "eng-b" {
 		t.Fatalf("PrepareLogin = (%q, %v), want eng-b", pending, err)
@@ -174,7 +172,6 @@ func TestAccountLifecycleSwitchRestoreAndLogout(t *testing.T) {
 		t.Fatalf("RestorePendingLogin 后凭据 = %q", got)
 	}
 
-	// 完成第二个账号登录
 	pending, err = rig.host.PrepareLogin(ctx)
 	if err != nil || pending != "eng-b" {
 		t.Fatalf("PrepareLogin 2 = (%q, %v)", pending, err)
@@ -185,10 +182,8 @@ func TestAccountLifecycleSwitchRestoreAndLogout(t *testing.T) {
 		t.Fatalf("FinishLogin = (%q, %v)", nameB, err)
 	}
 
-	// 在用账号不可删除
 	wantLocaleKey(t, rig.host.Remove(ctx, nameB), "errAgyAccountInUse")
 
-	// 切回 A，再删 B，再 Logout
 	if err := rig.host.Switch(ctx, nameA); err != nil {
 		t.Fatalf("Switch A: %v", err)
 	}
@@ -224,7 +219,6 @@ func TestRefreshSyncMigratesPlanAndQuotaSlot(t *testing.T) {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
 
-	// 模拟引擎自动刷新凭据内容
 	rig.writeCred(t, "cred-v2-refreshed")
 	st, err := rig.host.List(ctx)
 	if err != nil || st.Current == nil || st.Current.Name != name || st.Current.Plan != "Pro Plan" || st.Current.Email != "u@example.com" {
@@ -243,15 +237,12 @@ func TestRelayValidationHasKeyRestoreAndCatalog(t *testing.T) {
 	rig := newTestRig(t, nil)
 	ctx := context.Background()
 
-	// 保留名（与 Spec.Builtin 同名）及非法字符均使用 Spec.RelayNameErrKey 拒绝
 	for _, badName := range []string{"eng", "Bad", "-x", strings.Repeat("a", 33)} {
 		err := rig.host.SaveRelay(ctx, accounts.RelayInput{Name: badName, Key: "secret-1", Create: true})
 		wantLocaleKey(t, err, "errCodexRelayName")
 	}
-	// 密钥含空白被拒绝
 	wantLocaleKey(t, rig.host.SaveRelay(ctx, accounts.RelayInput{Name: "r1", Key: "bad key", Create: true}), "errRelayKey")
 
-	// 手工在 relays/ 下放入保留名文件也必须被 listRelayNames 过滤
 	if err := os.MkdirAll(rig.store.RelaysDir(rig.home), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +250,6 @@ func TestRelayValidationHasKeyRestoreAndCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 保存中转并核对 List 返回 HasKey + KeyEditable
 	if err := rig.host.SaveRelay(ctx, accounts.RelayInput{
 		Name:    "gw",
 		BaseURL: "https://relay.example.com",
@@ -277,7 +267,6 @@ func TestRelayValidationHasKeyRestoreAndCatalog(t *testing.T) {
 		t.Fatalf("Relay flags = %+v, want HasKey=true KeyEditable=true Current=false", st.Relays[0])
 	}
 
-	// 切换至中转、验证环境变量与目录，以及 PrepareLogin 取消后恢复回中转
 	if err := rig.host.Switch(ctx, "gw"); err != nil {
 		t.Fatalf("Switch gw: %v", err)
 	}
@@ -300,7 +289,6 @@ func TestRelayValidationHasKeyRestoreAndCatalog(t *testing.T) {
 		t.Fatalf("RestorePendingLogin 后中转 = %q, want gw", got)
 	}
 
-	// 在用中转不可删除；登出后可删除
 	if err := rig.host.RemoveRelay(ctx, "gw"); !errors.Is(err, accounts.ErrRelayInUse) {
 		t.Fatalf("RemoveRelay active = %v, want ErrRelayInUse", err)
 	}
@@ -334,7 +322,6 @@ func TestQuotaStoreIsolationAndEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 切到新号 B 后，A 的额度不得串到 B
 	pending, err := rig.host.PrepareLogin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +334,6 @@ func TestQuotaStoreIsolationAndEligibility(t *testing.T) {
 		t.Fatalf("新号 B 不应读到 A 的额度：%+v (%v)", got, err)
 	}
 
-	// 切回 A，应恢复 A 的额度缓存
 	if err := rig.host.Switch(ctx, "eng-a"); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +341,6 @@ func TestQuotaStoreIsolationAndEligibility(t *testing.T) {
 		t.Fatalf("切回 A 后额度未恢复：%+v (%v)", got, err)
 	}
 
-	// 非订阅认证（如 API Key）不暴露 LoginStamp 与缓存额度
 	eligible = false
 	if stamp := rig.quota.LoginStamp(); stamp != "" {
 		t.Fatalf("非订阅认证 LoginStamp = %q, want empty", stamp)
@@ -417,7 +402,6 @@ func testGateWaitsForSwitchAndRejectsAfterClose(t *testing.T) {
 	}
 	<-closeDone
 
-	// Gate 关闭后所有写操作立即返回 ErrClosing
 	if err := rig.host.Switch(ctx, "eng-a"); !errors.Is(err, accounts.ErrClosing) {
 		t.Fatalf("关闭后 Switch = %v, want ErrClosing", err)
 	}
@@ -457,7 +441,6 @@ func testBlockerAndWaitForOwnProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 别处进程 -> 立即拒绝（errCodexBlockedElsewhere），List 带 Blocker
 	rig.mu.Lock()
 	rig.procs = []accounts.Proc{{PID: 1001, Owner: "", Status: "busy", Kind: "codex"}}
 	rig.mu.Unlock()
@@ -471,7 +454,6 @@ func testBlockerAndWaitForOwnProcesses(t *testing.T) {
 		t.Fatalf("List with blocker = %+v (%v)", st, err)
 	}
 
-	// 2. 另一个 Zeta 包 + 别处进程 -> errCodexBlockedBoth
 	rig.mu.Lock()
 	rig.procs = []accounts.Proc{
 		{PID: 1001, Owner: "", Status: "idle"},
@@ -483,7 +465,6 @@ func testBlockerAndWaitForOwnProcesses(t *testing.T) {
 		t.Fatalf("both busy = %+v (%v)", busy, err)
 	}
 
-	// 3. 只有本包进程：EndIdle 触发退出，等真实子进程彻底退出后换号成功
 	p := spawnFakeProc(t)
 	start, _, ok := accounts.ReadProcStat(p.pid)
 	if !ok {
@@ -495,7 +476,7 @@ func testBlockerAndWaitForOwnProcesses(t *testing.T) {
 	rig.host.Wait = 5 * time.Second
 	rig.host.EndIdle = func() {
 		rig.mu.Lock()
-		rig.procs = nil // 登记先消失，进程还在等输入
+		rig.procs = nil
 		rig.mu.Unlock()
 	}
 	done := make(chan error, 1)
@@ -517,7 +498,6 @@ func testBlockerAndWaitForOwnProcesses(t *testing.T) {
 		t.Fatal("本包进程尚未退出就完成了换号")
 	}
 
-	// 4. 等本包进程退出期间 Gate 关闭 -> 立即返回 ErrClosing
 	p2 := spawnFakeProc(t)
 	rig.mu.Lock()
 	rig.procs = []accounts.Proc{{PID: p2.pid, Owner: "zeta-test", Status: "idle"}}
@@ -639,7 +619,6 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 			rig.quota.LoginStamp(), rig.store.ActiveAccountID(rig.home), rig.store.SlotAccountID(rig.home, nameA), keyA)
 	}
 
-	// 1. OAuth access token 刷新后写回槽位，身份键与缓存均保持稳定且无孤立文件。
 	rig.writeCred(t, credA2)
 	st, err := rig.host.List(ctx)
 	if err != nil || st.Current == nil || st.Current.Name != nameA || st.Current.Plan != "Pro Plan" || st.Current.Email != "alpha@example.com" {
@@ -654,7 +633,6 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 		t.Fatalf("cachedQuota.Account = %q, want %q", c.Account, keyA)
 	}
 
-	// 2. 登录第二个账号并切回 A，应恢复刷新后的 credA2 与 A 的额度。
 	pending, err := rig.host.PrepareLogin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -680,7 +658,6 @@ func verifyReloginAndExternalSwitch(t *testing.T, rig *testRig, nameA, credA3, c
 	t.Helper()
 	ctx := context.Background()
 
-	// 3. 重新登录同一账号 A：archiveActiveCredLocked 命中同一槽位仍须写回新令牌且不新建重复槽位。
 	if _, err := rig.host.PrepareLogin(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -693,7 +670,6 @@ func verifyReloginAndExternalSwitch(t *testing.T, rig *testRig, nameA, credA3, c
 		t.Fatalf("重登同一账号不应新增重复槽位：%+v (%v)", st.Accounts, err)
 	}
 
-	// 4. 外部替换为另一稳定 AccountID 的未归档账号时，不得覆盖当前槽位 A。
 	rig.writeCred(t, credC1)
 	if st, err := rig.host.List(ctx); err != nil || st.Current == nil || st.Current.Name != "" {
 		t.Fatalf("不同 AccountID 应识别为未归档活跃账号：%+v (%v)", st.Current, err)
@@ -717,7 +693,6 @@ func TestUpgradeMigrationMigratesPlansQuotaAndCleansOrphans(t *testing.T) {
 	if err := os.WriteFile(rig.store.SlotPath(rig.home, "eng-b"), []byte(credB1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// 活跃凭据在升级前已刷新为 credA2，验证 QuotaStore.Get 先于 List 调用时也能迁移旧键并写回新令牌。
 	rig.writeCred(t, credA2)
 
 	fpA1, okA := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng"))
@@ -757,7 +732,6 @@ func TestUpgradeMigrationMigratesPlansQuotaAndCleansOrphans(t *testing.T) {
 		}
 	}
 
-	// 升级后首次直接调用 QuotaStore.Get 即完成迁移与清理。
 	snap, err := rig.quota.Get()
 	if err != nil || snap == nil || snap.Plan != "Alpha Pro" || len(snap.Windows) != 1 || coreapi.FormatPercent(snap.Windows[0].Used*100, snap.Windows[0].Step) != "42" {
 		t.Fatalf("首次 Get 迁移失败：%+v (%v)", snap, err)
@@ -871,7 +845,6 @@ func TestCrossMachineStableAccountID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 第二台机器先占掉默认槽位名，确保不同槽位名与不同访问令牌仍产出同一跨机账号 ID。
 	rig2.writeCred(t, `{"account_id":"other-user","access_token":"other-token"}`)
 	if _, err := rig2.host.Save(ctx); err != nil {
 		t.Fatal(err)
@@ -918,7 +891,6 @@ func TestQuotaStoreMultiBucketEventAndDedup(t *testing.T) {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
 
-	// 多桶载荷（无外层 status，带非默认桶 Scope 与 plan_name）应合并进缓存且不覆盖默认桶。
 	scopedEvent := []byte(`{"plan_name":"Event Plan","limits":[{"kind":"session_scoped","group":"session","percent":55.25,"resets_at":"` + resetsAt + `","scope":{"model":{"display_name":"Spark"}}}]}`)
 	snap, changed, err := rig.quota.Event(scopedEvent, now.Add(time.Minute))
 	if err != nil || !changed || len(snap.Windows) != 3 {
@@ -929,7 +901,6 @@ func TestQuotaStoreMultiBucketEventAndDedup(t *testing.T) {
 		t.Fatalf("合并后窗口或套餐不符：%+v", snap)
 	}
 
-	// 即使事件携带不同 plan_name，归一化后快照未变时重复事件不应再报 changed=true。
 	if _, changed, err := rig.quota.Event(scopedEvent, now.Add(2*time.Minute)); err != nil || changed {
 		t.Fatalf("重复多桶事件不应误报变化：changed=%v err=%v", changed, err)
 	}
@@ -960,7 +931,6 @@ func TestQuotaStoreRecordsStructuredReadings(t *testing.T) {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
 
-	// Event 写入第二个独立桶
 	ev := []byte(`{"limits":[{"kind":"weekly_scoped","group":"weekly","limit_id":"pool_b","window_seconds":604800,"percent":55,"step":1,"resets_at":"` + resets7d + `","scope":{"model":{"display_name":"PoolB"}}}]}`)
 	if _, changed, err := rig.quota.Event(ev, now.Add(time.Minute)); err != nil || !changed {
 		t.Fatalf("Event: changed=%v err=%v", changed, err)
@@ -1048,14 +1018,12 @@ func TestEmailResolutionSingleAndMultiSlot(t *testing.T) {
 		}
 	})
 
-	// 1. 单账号无槽位：凭据自带邮箱直接展示。
 	rig.writeCred(t, `{"account_id":"acct-a","email":"alpha@example.com"}`)
 	st, err := rig.host.List(ctx)
 	if err != nil || st.Current == nil || st.Current.Name != "" || st.Current.Email != "alpha@example.com" {
 		t.Fatalf("无槽位凭据邮箱未显示：%+v (%v)", st.Current, err)
 	}
 
-	// 2. 单账号无槽位且凭据不含邮箱：SaveCurrentMeta 按稳定身份键保存并在 List 中回填。
 	rig.writeCred(t, `{"account_id":"acct-b"}`)
 	rig.store.SaveCurrentMeta(rig.home, "beta@example.com", "Pro")
 	st, err = rig.host.List(ctx)
@@ -1063,7 +1031,6 @@ func TestEmailResolutionSingleAndMultiSlot(t *testing.T) {
 		t.Fatalf("无槽位 SaveCurrentMeta 邮箱未回填：%+v (%v)", st.Current, err)
 	}
 
-	// 3. 归档并切换多账号：两个账号均保留各自邮箱。
 	nameB, err := rig.host.Save(ctx)
 	if err != nil || nameB == "" {
 		t.Fatalf("Save beta: %q %v", nameB, err)
@@ -1100,7 +1067,6 @@ func TestEmailResolutionSingleAndMultiSlot(t *testing.T) {
 		t.Fatalf("切回 beta 后邮箱丢失：%+v (%v)", st.Current, err)
 	}
 
-	// 4. 外部直接改写活跃凭据为未建槽位账号 acct-c：SaveCurrentMeta 不得串改 ds.Current（nameB）槽位邮箱。
 	rig.writeCred(t, `{"account_id":"acct-c"}`)
 	rig.store.SaveCurrentMeta(rig.home, "gamma@example.com", "Plus")
 	ds := rig.store.LoadDiskState(rig.home)
@@ -1112,7 +1078,6 @@ func TestEmailResolutionSingleAndMultiSlot(t *testing.T) {
 		t.Fatalf("外部换号后的未归档账号邮箱错误：%+v (%v)", st.Current, err)
 	}
 
-	// 5. 外部直接改写活跃凭据为另一已归档槽位 acct-a（ds.Current 仍为 nameB）：应写入 nameA 而非 nameB。
 	rig.writeCred(t, `{"account_id":"acct-a"}`)
 	rig.store.SaveCurrentMeta(rig.home, "alpha-new@example.com", "Team")
 	ds = rig.store.LoadDiskState(rig.home)
@@ -1172,7 +1137,6 @@ func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testin
 	ctx := context.Background()
 	now := time.Date(2026, 12, 9, 17, 50, 0, 0, time.UTC)
 
-	// 先归档默认槽位 eng-a（对应 acct-a）
 	rig.writeCred(t, `{"account_id":"acct-a","access_token":"tok-a"}`)
 	savedA, err := rig.host.Save(ctx)
 	if err != nil {
@@ -1182,14 +1146,12 @@ func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testin
 		t.Fatalf("首次归档槽位 = %q, want eng-a", savedA)
 	}
 
-	// 外部登录了尚未归档的新账号 acct-b：默认槽位 eng-a 已被 acct-a 占用，不得冒名回退为 eng-a
 	rig.writeCred(t, `{"account_id":"acct-b","access_token":"tok-b"}`)
 	name, acctID, isRelay := rig.store.CurrentAccount(rig.home)
 	if name != "" || acctID != AccountKey("acct-b", "") || isRelay {
 		t.Fatalf("未归档新号 CurrentAccount = (%q, %q, %v), want (\"\", %q, false)", name, acctID, isRelay, AccountKey("acct-b", ""))
 	}
 
-	// 此时上报额度不应把 acct-b 的读数写入 rate-limits.eng.eng-a.jsonl
 	resetsAt := now.Add(7 * 24 * time.Hour).Format(time.RFC3339)
 	usageB := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"weekly","group":"eng","percent":0,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
 	if _, _, err := rig.quota.Usage(usageB, now); err != nil {
@@ -1200,7 +1162,6 @@ func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testin
 		t.Fatalf("未归档新号的读数污染了默认槽位日志：%s", string(data))
 	}
 
-	// 归档新号后应正确落入 eng-b 槽位日志
 	savedB, err := rig.host.Save(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -1228,7 +1189,7 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 		return newTestRig(t, func(s *Spec) {
 			s.StateRelDir = ".local/state/zeta-demo-accounts"
 			s.Builtin = "demo"
-			s.QuotaPrefix = "" // 验证 New 自动回落为 Spec.Builtin
+			s.QuotaPrefix = ""
 			s.ActiveCredPath = func(h string) string { return filepath.Join(h, ".demo", "cred") }
 			s.ParseCred = func(data []byte) CredInfo {
 				var c jsonTestCred
@@ -1255,7 +1216,6 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 		return fmt.Sprintf(`{"account_id":"demo-acct-%d","access_token":"tok-%d"}`, idx, idx)
 	}
 
-	// 1. 中转保留名仍拒绝裸 "demo"，且 relays/demo.json 被忽略；QuotaPrefix 自动继承 "demo"。
 	rig := newDemoRig()
 	wantLocaleKey(t, rig.host.SaveRelay(ctx, accounts.RelayInput{Name: "demo", Key: "secret-1", Create: true}), "errCodexRelayName")
 	if err := os.MkdirAll(rig.store.RelaysDir(rig.home), 0o700); err != nil {
@@ -1271,14 +1231,12 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 		t.Fatalf("CurrentRelay = %q, want empty", got)
 	}
 
-	// 2. 空环境下首次 PrepareLogin 天然产出 "demo-a"，取消后不落槽。
 	pending0, err := rig.host.PrepareLogin(ctx)
 	if err != nil || pending0 != "demo-a" {
 		t.Fatalf("first PrepareLogin = (%q, %v), want demo-a", pending0, err)
 	}
 	rig.host.RestorePendingLogin()
 
-	// 3. 首次未归档登录时 resolveAccountName / CurrentAccount 与读数日志均产出 "demo-a"，首次 Save 产出 "demo-a"。
 	rig.writeCred(t, demoCred(0))
 	ref0, info0 := rig.store.inspectActiveCred(rig.home)
 	if !info0.Valid {
@@ -1304,7 +1262,6 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 		t.Fatalf("first Save = (%q, %v), want demo-a", saved0, err)
 	}
 
-	// 4. 顺延产出 demo-b..demo-z，再验证第 27 个账号（demo-27）在 resolveAccountName / PrepareLogin / Save 下均一致。
 	for i := 1; i < 26; i++ {
 		want := wantSlot(i)
 		pending, err := rig.host.PrepareLogin(ctx)
@@ -1322,7 +1279,6 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 		}
 	}
 
-	// demo-a..demo-z 均已占用时：PrepareLogin 产出 demo-27；未归档新凭据不回退到 demo-a，Save 也直接产出 demo-27。
 	pending27, err := rig.host.PrepareLogin(ctx)
 	if err != nil || pending27 != "demo-27" {
 		t.Fatalf("PrepareLogin[26] = (%q, %v), want demo-27", pending27, err)
@@ -1342,7 +1298,6 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 		t.Fatalf("CurrentAccount[26] = %q, want demo-27", name)
 	}
 
-	// 5. 独立验证：未归档首个凭据直接走 PrepareLogin 时先归档为 demo-a，再为新号分配 demo-b。
 	rig2 := newDemoRig()
 	rig2.writeCred(t, demoCred(0))
 	next, err := rig2.host.PrepareLogin(ctx)

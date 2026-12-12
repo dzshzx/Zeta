@@ -47,20 +47,16 @@ type Args struct {
 	Account        string    // record 记到哪个账号；空时按 claude-switch 的切换记录
 }
 
-// rateLimitLog 是账号的 7 天窗口读数文件（reading.LogPath）。
 func (a *Args) rateLimitLog(account string) string { return reading.LogPath(a.DataDir, account) }
 
-// rateLimitLogFor 返回 (tool, account) 对应的读数文件路径。
 func (a *Args) rateLimitLogFor(tool, account string) string {
 	return reading.LogPathFor(a.DataDir, tool, account)
 }
 
-// sessionAccountLog 是会话账号登记文件。
 func (a *Args) sessionAccountLog() string {
 	return acctlog.SessionLogPath(a.DataDir)
 }
 
-// envPath：环境变量为空串时同未设置，否则空路径会退化成当前目录下的相对路径。
 func envPath(name, def string) string {
 	if v := os.Getenv(name); v != "" {
 		return v
@@ -68,7 +64,6 @@ func envPath(name, def string) string {
 	return def
 }
 
-// alignPrices 补齐价格并重算缺价请求；返回本次是否刷新过价格。
 func alignPrices(db *DB, ctx *Context, src Source, refreshed bool) (bool, error) {
 	if src.BuiltInPricing() {
 		unpriced, err := db.QueryRow("SELECT 1 FROM events WHERE source=? AND cost IS NULL LIMIT 1", src.Name())
@@ -122,7 +117,7 @@ func addCycles(block *SourceBlock, db *DB, ctx *Context, src Source, onlyActive 
 		return err
 	}
 	reports := make([]*CycleReport, 0, len(cycles))
-	var picked []float64 // 参考额度用的估算，新的在前
+	var picked []float64
 	for _, c := range cycles {
 		full := !onlyActive || c.active()
 		// 推断周期与子池不参与总池参考额度，status 模式下无需扫描已结束的子池
@@ -156,7 +151,6 @@ func addCycles(block *SourceBlock, db *DB, ctx *Context, src Source, onlyActive 
 	return nil
 }
 
-// warnUnpriced：周期报告里有在价格表中找不到的模型时记一条警告。
 func warnUnpriced(ctx *Context, name string, reports []*CycleReport) {
 	seen := map[string]bool{}
 	var unpriced []string
@@ -181,7 +175,6 @@ func warnUnpriced(ctx *Context, name string, reports []*CycleReport) {
 	}
 }
 
-// sourceBlock：单个来源的报告块：同步日志、对齐价格，再按子命令出报告。
 func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
 	args, name := ctx.Args, src.Name()
 	block := &SourceBlock{Currency: src.Currency(), Symbol: src.Symbol()}
@@ -327,7 +320,6 @@ func openContext(args *Args, local bool) (*DB, *Context, error) {
 	return db, ctx, nil
 }
 
-// ensureFirstPrices：库里还没有对齐过价格（新库、删库重建）时先拉价格；之后照常由报表命令按期对齐。
 func ensureFirstPrices(ctx *Context) error {
 	aligned, err := lastAlignedAt(ctx.DB, primary)
 	if err == nil && aligned == nil {
@@ -374,7 +366,6 @@ func execute(args *Args) (*Result, error) {
 	return result, nil
 }
 
-// marshalIndent 编码整份输出：两格缩进，不转义非 ASCII 与 <、>、&。
 func marshalIndent(v any) (string, error) {
 	var buf strings.Builder
 	enc := json.NewEncoder(&buf)

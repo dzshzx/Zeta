@@ -59,7 +59,6 @@ func TestInProcessUsageNormalization(t *testing.T) {
 	if payload["rate_limits_available"] != true || payload["plan_name"] != "ChatGPT Pro 200" {
 		t.Fatalf("unexpected normalized usage payload: %v", payload)
 	}
-	// 验证对话内额度查询同步回写了邮箱与规范化套餐名（即使单账号未建槽位）。
 	host := codexacct.NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
 	st, err := host.List(context.Background())
 	if err != nil || st.Current == nil || st.Current.Email != "u@example.com" || st.Current.Plan != "ChatGPT Pro 200" {
@@ -224,7 +223,6 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-collab", "status": "inProgress"}})
-		// 1. 失败的 spawn_agent 不应发 task_started
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
@@ -247,7 +245,6 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 				"prompt": "legacy", "receiverThreadIds": []string{"child-legacy"}, "status": "completed",
 			},
 		})
-		// 3. wait_agent / send_input 不应发 task_started
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
@@ -262,7 +259,6 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 				"prompt": "hi", "receiverThreadIds": []string{"child-send"}, "status": "completed",
 			},
 		})
-		// 4. close_agent 对未注册 id 不发 task_started，对已注册 child-ok 发 stopped
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
@@ -277,7 +273,6 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 				"receiverThreadIds": []string{"child-ok"}, "status": "completed",
 			},
 		})
-		// 5. subAgentActivity completed 报 completed、interrupted 报 stopped；interrupt_agent 报 stopped
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
@@ -328,7 +323,6 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 	})
 	_ = h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
 
-	// 此时 child-legacy 仍在 activeTasks 中，执行 /clear 应清理并通知 stopped
 	h.sendInbound(map[string]any{
 		"type":    "user",
 		"uuid":    "u-clear",

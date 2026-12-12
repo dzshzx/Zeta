@@ -13,10 +13,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * 侧栏和图片读核心的单次方法（docs/core.md「存储与文件」）的结果：对着真的 `zeta-helper serve`（本机架构那份，装进临时 HOME），
- * 应用里那几个解析（[lookedUpSessions]、[exportedMarkdown]）读得出核心答的。
- */
 class CoreMethodsTest {
     @get:Rule val dirRule = TestDir("zeta-core-methods")
     private val dir: File

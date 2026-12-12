@@ -22,7 +22,6 @@ object FakeClaude {
         Device.sh(
             "rm -rf $dir/marks $dir/scenario.jsonl.turn $dir/scenario.jsonl && mkdir -p $dir/marks",
         )
-        // 脚本先于剧本落地：host-run 看到剧本时脚本已经在了
         Device.writeFile("$dir/fake-claude.sh", script, mode = "755")
         Device.writeFile(
             "$dir/scenario.jsonl.tmp",
@@ -34,7 +33,6 @@ object FakeClaude {
         )
     }
 
-    /** 放下剧本里 `{"wait": [name]}` 等的标记，假 Claude 接着往下走。 */
     fun mark(name: String) {
         Device.sh("[ -d $dir/marks ] && touch $dir/marks/$name")
     }
@@ -45,11 +43,9 @@ object FakeClaude {
     }
 }
 
-/** 剧本里的一轮：[title] 是 Zeta 要标题时答的标题。 */
 fun turn(title: String, vararg steps: JSONObject): JSONObject =
     JSONObject().put("title", title).put("steps", JSONArray(steps.toList()))
 
-/** 剧本的步骤，写法见 tools/fake-claude/fake-claude.sh 开头。 */
 object Step {
     fun text(text: String, chunk: Int = 6, delay: Int = 30): JSONObject =
         JSONObject().put("text", text).put("chunk", chunk).put("delay", delay)
@@ -57,7 +53,6 @@ object Step {
     fun thinking(text: String, chunk: Int = 4): JSONObject =
         JSONObject().put("thinking", text).put("chunk", chunk)
 
-    /** 经 Zeta 真调一次手机工具 [tool]。 */
     fun phone(tool: String, vararg input: Pair<String, Any>): JSONObject =
         JSONObject().put("phone", tool).put("input", JSONObject(input.toMap()))
 
@@ -67,7 +62,6 @@ object Step {
 
     fun pause(ms: Int): JSONObject = JSONObject().put("pause", ms)
 
-    /** 这一轮出错结束。 */
     fun error(message: String, status: Int): JSONObject =
         JSONObject().put("error", message).put("status", status)
 
@@ -127,7 +121,6 @@ class FakeLog(private val since: String = ZetaRule.MARK) {
             read("result").getOrNull(n - 1)
         }
 
-    /** 这次对话的全部工具结果（tool_result），按先后。 */
     fun toolResults(): List<JSONObject> = lines("tool_result")
 
     /** 等日志里出现第一行带 `"type":"<type>"` 的（比如一轮还没答完时的 assistant），返回那一行。 */

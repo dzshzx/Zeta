@@ -22,7 +22,6 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.alertSeverityTone
 
-/** 看板顶部告警条的通用展示项（供协同工作板与多代理执行树看板共用）。 */
 @Immutable
 internal data class BoardAlertItem(
     val text: String,
@@ -30,7 +29,6 @@ internal data class BoardAlertItem(
     val targetId: String,
 )
 
-/** 看板顶部的告警通知列表；带目标 ID 的条目点击跳转到对应子代理详情页。 */
 @Composable
 internal fun BoardAlertsList(
     items: List<BoardAlertItem>,
@@ -51,7 +49,6 @@ internal fun BoardAlertsList(
     }
 }
 
-/** 消息卡片左边留白里的一道竖色条，上下各让出 12dp。 */
 internal fun Modifier.boardAccentBar(color: Color): Modifier = drawBehind {
     val strokeW = 3.dp.toPx()
     val halfStroke = strokeW / 2f
@@ -67,7 +64,6 @@ internal fun Modifier.boardAccentBar(color: Color): Modifier = drawBehind {
     )
 }
 
-/** 执行树消息流跟随最新的副作用：用户手动拖动开始时立刻取消跟随；开启跟随且当前页签可见时，有新消息自动滚到底部。 */
 @Composable
 internal fun BoardFollowEffects(
     active: Boolean,

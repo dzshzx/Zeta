@@ -14,7 +14,6 @@ func TestAgentTreeWatchPushAndReconnect(t *testing.T) {
 	link, client, conv, notified := opened(t)
 	ctx := context.Background()
 
-	// 未订阅时的 conv.agent_tree 推送应被忽略。
 	*notified = 0
 	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","full":true,"sessionId":"s1","nodes":[]}`))
 	if b := conv.AgentTreeBoard(); b.Watched || b.Loaded || b.Rev != 0 || *notified != 0 {
@@ -23,7 +22,6 @@ func TestAgentTreeWatchPushAndReconnect(t *testing.T) {
 
 	revsBefore, _, _ := conv.Versions()
 
-	// 收到 conv.state.agent_tree 慢变摘要时更新 Revs.AgentTree 并提供初始兜底。
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true,"agent_tree":{
 		"totalNodes":2,"activeCount":1,"alertCount":0,
 		"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"编码协调","label":"DeepCoder","status":"waiting"}]
@@ -37,7 +35,6 @@ func TestAgentTreeWatchPushAndReconnect(t *testing.T) {
 		t.Fatalf("未订阅兜底看板不对：%+v", fallback)
 	}
 
-	// 开始订阅。
 	if err := conv.Watch(ctx, AgentTreeTarget(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +42,6 @@ func TestAgentTreeWatchPushAndReconnect(t *testing.T) {
 		t.Fatalf("订阅请求不对：%+v", got)
 	}
 
-	// 推入完整树：含 DeepCoder + 2 轮重入 + 1 个纯 swarm worker + 1 条 swarm 消息 + 1 条 boost 汇报 + 1 条 notice。
 	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","full":true,"sessionId":"s1","totalNodes":6,"activeCount":1,"totalMessages":3,
 		"nodes":[
 			{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"实现执行树","label":"DeepCoder","status":"waiting","model":"claude-opus-4-6","spawnStepIndex":3,"startedAt":1000,"updatedAt":5000},
@@ -82,13 +78,11 @@ func TestAgentTreeWatchPushAndReconnect(t *testing.T) {
 		t.Fatalf("纯 swarm 消息应被过滤，notice 应保留：%+v", b.Messages)
 	}
 
-	// Subagent(l0-2) 在未收到 conv.subagent 推送前应从 AgentTreeBoard 兜底元数据。
 	sub, ok := conv.Subagent("l0-2")
 	if ok || sub.Meta == nil || sub.Meta.AgentID != "l0-2" || sub.Meta.Description != "二次返修" || sub.Meta.AgentType != "DeepCoderWorkerL0" {
 		t.Fatalf("Subagent 兜底元数据不对：ok=%v meta=%+v", ok, sub.Meta)
 	}
 
-	// 断线重连后应自动重新订阅 conv.agent_tree。
 	client.Disconnected()
 	if err := client.Reconnected(ctx); err != nil {
 		t.Fatal(err)
@@ -143,26 +137,23 @@ func TestStateActiveBackgroundCountDeduplicated(t *testing.T) {
 		},
 		AgentTree: &coreapi.AgentTreeState{
 			TotalNodes:  2,
-			ActiveCount: 1, // 仅计非 swarm 子树 l0-1 (running under waiting dc-1)，纯 swarm 成员 sw-1 不混入
+			ActiveCount: 1,
 			Roots: []coreapi.AgentTreeRootSummary{
 				{ID: "dc-1", TypeName: "DeepCoder", Status: sessionproto.AgentNodeWaiting},
 				{ID: "sw-1", TypeName: "worker", Status: sessionproto.AgentNodeRunning, Swarm: true},
 			},
 		},
 	}
-	// sh-1(1) + treeActive(1: l0-1) + 去重后的 sw-1(1)；waiting dc-1 不重复计数 -> 3
 	if got := s.ActiveBackgroundCount(); got != 3 {
 		t.Fatalf("ActiveBackgroundCount = %d, want 3", got)
 	}
 
-	// 进程不存在时不计入磁盘上的 swarm / agent_tree 活跃数，仅计存活 tasks。
 	s.Process = false
 	s.Tasks = nil
 	if got := s.ActiveBackgroundCount(); got != 0 {
 		t.Fatalf("无存活进程时 ActiveBackgroundCount = %d, want 0", got)
 	}
 
-	// 快速路径：仅有存活进程与执行树、无普通任务和工作中协同成员时直接返回 treeActive。
 	treeOnly := State{
 		Process: true,
 		AgentTree: &coreapi.AgentTreeState{
@@ -177,7 +168,6 @@ func TestStateActiveBackgroundCountDeduplicated(t *testing.T) {
 }
 
 func TestStateExtraTasks(t *testing.T) {
-	// 两者均空时直接返回原切片。
 	plain := State{
 		Tasks: []tasks.Task{
 			{ID: "sh-1", Kind: tasks.KindCommand},
@@ -188,7 +178,6 @@ func TestStateExtraTasks(t *testing.T) {
 		t.Fatalf("无覆盖时 ExtraTasks 应直接返回原切片：got=%+v", got)
 	}
 
-	// 执行树的根和协同成员都算，按 ID 或 ToolUseID 过滤并保持顺序。
 	mixed := State{
 		Tasks: []tasks.Task{
 			{ID: "sh-1", Kind: tasks.KindCommand},
@@ -208,7 +197,6 @@ func TestStateExtraTasks(t *testing.T) {
 		t.Fatalf("ExtraTasks 过滤结果不对：%+v", extra)
 	}
 
-	// 存在覆盖 ID 但无任何任务命中时，也直接返回原切片。
 	unmatched := State{
 		Tasks:     []tasks.Task{{ID: "sh-1", Kind: tasks.KindCommand}},
 		AgentTree: &coreapi.AgentTreeState{Roots: []coreapi.AgentTreeRootSummary{{ID: "other"}}},
@@ -217,7 +205,6 @@ func TestStateExtraTasks(t *testing.T) {
 		t.Fatalf("无命中覆盖时 ExtraTasks 应返回原切片：%+v", got)
 	}
 
-	// 运行中代理任务仅靠 ToolUseID 命中执行树根或协同成员时，ActiveBackgroundCount 与 ExtraTasks 口径一致不重复叠加。
 	toolUseDedup := State{
 		Process: true,
 		Tasks: []tasks.Task{
@@ -238,7 +225,6 @@ func TestStateExtraTasks(t *testing.T) {
 			},
 		},
 	}
-	// 2 个执行树活跃节点 + 1 个 swarm working + 1 个 shell = 4（task-coord 命中 waiting 根不叠加，task-sw 与 sw-1 按规范 ID 去重）
 	if got := toolUseDedup.ActiveBackgroundCount(); got != 4 {
 		t.Fatalf("ToolUseID 去重 ActiveBackgroundCount = %d, want 4", got)
 	}
@@ -285,7 +271,6 @@ func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
 		t.Fatalf("英文消歧芯片不对：%+v", enChoices)
 	}
 
-	// 运行中节点优先展示 Activity，不让旧 Failure/Summary 抢位；元信息全空且有工具调用时回退 toolUses。
 	if got := board.Nodes[2].DetailText(); got != "运行单测" {
 		t.Fatalf("运行中 DetailText = %q, want 运行单测", got)
 	}
@@ -296,7 +281,6 @@ func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
 		t.Fatalf("英文 MetaLine = %q", got)
 	}
 
-	// 兜底看板：过滤 swarm 成员、死进程归零 ActiveCount，且未加载态始终返回加载中文案。
 	st := &coreapi.AgentTreeState{
 		TotalNodes:  3,
 		ActiveCount: 2,
@@ -317,7 +301,6 @@ func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
 }
 
 func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
-	// 标签与动作相同时去重；含告警时入口卡尾附告警数。
 	running := State{
 		Process: true,
 		AgentTree: &coreapi.AgentTreeState{
@@ -340,7 +323,6 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 		t.Fatalf("运行中入口卡投影不对：%+v", entry)
 	}
 
-	// 死进程压制运行态，回退静默复盘。
 	dead := running
 	dead.Process = false
 	deadEntry := dead.AgentTreeEntry("zh-Hans")
@@ -354,7 +336,6 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 		t.Fatalf("死进程复盘投影不对：%+v", deadEntry)
 	}
 
-	// 进程存活态翻转且存在 agent_tree 时，必须推进 Revs.AgentTree。
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true,"agent_tree":{"totalNodes":1,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepCoder","status":"running"}]}}`))
 	r1, _, _ := conv.Versions()
@@ -374,7 +355,6 @@ func nodeIDs(nodes []AgentTreeBoardNode) []string {
 }
 
 func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
-	// 1. 同层按 SpawnStepIndex 降序，同步按 StartedAt 降序，刚派发尚未落盘（StartedAt=0 且 running）置最前。
 	byStep := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -390,7 +370,6 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("SpawnStepIndex 排序不对：got=%v want=%v", got, wantStep)
 	}
 
-	// 2. 无 SpawnStepIndex（Claude / Codex 风格）：按 StartedAt 降序，新建无时间 running 置顶、缺失记录非 running 置底。
 	byStart := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -405,7 +384,6 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("StartedAt 排序不对：got=%v want=%v", got, wantStart)
 	}
 
-	// 3. 无时间也无步号：仅按输入逆序（后出现的新节点在前），不因运行状态跳行。
 	noMeta := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -418,7 +396,6 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("无时间戳输入逆序不对：got=%v", got)
 	}
 
-	// 4. 多层 BFS 输入重组为先序 DFS：子节点紧跟真实父节点，且每层兄弟新在前旧在后。
 	nested := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -435,7 +412,6 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 		t.Fatalf("多层先序 DFS 排序不对：got=%v want=%v", got, wantNested)
 	}
 
-	// 5. 异常环引用与空 ID 不丢节点也不死循环。
 	cyclic := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -450,7 +426,6 @@ func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
 	}
 }
 
-// 「后台与多代理」抽屉（取 conv.state.agent_tree 的根节点）与执行树看板（取完整节点）对同一份快照给出同一顺序。
 func TestAgentTreeRootsMatchBoardOrder(t *testing.T) {
 	const done, running = sessionproto.AgentNodeCompleted, sessionproto.AgentNodeRunning
 	for _, tc := range []struct {
@@ -490,7 +465,6 @@ func TestAgentTreeRootsMatchBoardOrder(t *testing.T) {
 }
 
 func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
-	// 1. 多根节点慢变摘要：兜底列表与静默入口优先最新根节点，模式识别取最新 /boost 类型。
 	st := &coreapi.AgentTreeState{
 		TotalNodes: 2,
 		Roots: []coreapi.AgentTreeRootSummary{
@@ -516,7 +490,6 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("多 /boost 根应取最新类型：mode=%q kind=%q", mode, boostKind)
 	}
 
-	// 2. 普通树模式重名节点：芯片随列表新在前，但 #1/#2 编号按产生先后固定不漂移。
 	tree2 := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -541,7 +514,6 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("新增重名节点后既有编号不应漂移：%+v", c3)
 	}
 
-	// 3. 多轮 /boost 与多流水线 /boost：单流水线芯片按轮次顺序且 #1/#2 对应先后；多流水线新协调者在前。
 	multiBoost := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -564,7 +536,6 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("多流水线芯片编号不对：got=%v want=%v", gotLabels, wantLabels)
 	}
 
-	// 4. 异构多 /boost（先调查后编码）：FilterChoices 按各节点自身类型出阶段名，不与新流水线冲突编号。
 	heteroBoost := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -584,7 +555,6 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("异构多流水线芯片标签不对：got=%v want=%v", gotHetero, wantHetero)
 	}
 
-	// 5. 多轮 /boost 中第 2 轮刚派发尚未落盘（StartedAt=0, running）或缺失步号时，仍应正确切入第 2 轮。
 	freshRound2 := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -603,11 +573,6 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 }
 
 func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
-	// 1. 先用过 /boost，再发起普通子代理，且 /boost 阶段下还有第 3 层孙子节点：
-	//    - 普通子代理不在 Pipelines 中但经 PartitionUnpipelined 保留，且因更新而排在前面（UnpipelinedFirst=true）；
-	//    - 顶栏模式回退为 tree，不黏滞在旧 /boost；
-	//    - /boost 阶段下的孙子节点展开跟在对应阶段之后；
-	//    - 父节点被 kill 前已正常完成的子节点不标为 Terminated。
 	board := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -642,7 +607,6 @@ func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
 		t.Fatalf("筛选芯片应把新普通子代理排在前面且包含全部节点：%+v", choices)
 	}
 
-	// 2. AgentTreeModeFromState 在最新非 swarm 根不是 /boost 时回退 tree。
 	mode, kind := AgentTreeModeFromState(&coreapi.AgentTreeState{
 		Roots: []coreapi.AgentTreeRootSummary{
 			{ID: "dc-1", TypeName: "DeepInvestigator"},
@@ -653,7 +617,6 @@ func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
 		t.Fatalf("最新根为普通子代理时慢变模式应回退 tree：mode=%q kind=%q", mode, kind)
 	}
 
-	// 3. 非拓扑序的 swarm 祖先保留与全纯 swarm 滤空时不放行 swarm 消息。
 	nonTopo := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -699,7 +662,6 @@ func TestCountWorkingSwarmExcludesRoleObservers(t *testing.T) {
 }
 
 func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
-	// 1. /boost 已结束 + /swarm 运行中且有告警：慢变状态只计非 swarm 子树，不混入纯 swarm 活跃数与告警。
 	snapCoexist := sessionproto.NewAgentTreeSnapshot("s1",
 		[]sessionproto.AgentTreeNode{
 			{ID: "boost-1", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "编码", Status: sessionproto.AgentNodeCompleted},
@@ -715,7 +677,6 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 	if st == nil || st.TotalNodes != 1 || st.ActiveCount != 0 || st.AlertCount != 0 || st.ActiveAction != "" {
 		t.Fatalf("纯 swarm 成员不应混入 AgentTreeState 汇总：%+v", st)
 	}
-	// 合并 State.ActiveBackgroundCount：treeActive=0，由 countWorkingSwarm 计入 1 个在跑 swarm 成员。
 	chatState := State{
 		Process:   true,
 		AgentTree: st,
@@ -728,7 +689,6 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 		t.Fatalf("共存场景活跃计数应精确为 1：got=%d", got)
 	}
 
-	// 2. /swarm 成员派生非 swarm 子代理：RootSummary 标出 HasNonSwarmChild=true，保留执行树入口。
 	snapDesc := sessionproto.NewAgentTreeSnapshot("s1",
 		[]sessionproto.AgentTreeNode{
 			{ID: "sw-1", ParentID: "s1", Depth: 1, SwarmMember: true, Role: "alpha", Status: sessionproto.AgentNodeRunning},
@@ -745,7 +705,6 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 		t.Fatal("含非 swarm 后代的 swarm 根应保持执行树入口可见")
 	}
 
-	// 3. 节点标题消重与语义色投影。
 	node := AgentTreeBoardNode{
 		AgentTreeNode: coreapi.AgentTreeNode{ID: "n1", Role: "初版实现", Label: "L0-A", Status: sessionproto.AgentNodeFailed},
 		AlertSeverity: SwarmAlertSeverityWarning,
@@ -761,7 +720,6 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 		t.Fatalf("AgentTreeMessageTone 结果不对")
 	}
 
-	// 4. 嵌套 BoostCoordinator 不在父流水线中重复展开。
 	nested := ProjectAgentTree(coreapi.AgentTreePush{
 		SessionID: "s1",
 		Nodes: []coreapi.AgentTreeNode{
@@ -780,7 +738,6 @@ func TestBackgroundOrderNewestFirst(t *testing.T) {
 	tree := &coreapi.AgentTreeState{TotalNodes: 2, Roots: []coreapi.AgentTreeRootSummary{
 		{ID: "plain-old", StartedAt: 1000},
 		{ID: "member-conv", StartedAt: 5000},
-		// 带非 swarm 后代的 swarm 根节点归执行树
 		{ID: "swarm-with-child", Swarm: true, HasNonSwarmChild: true, StartedAt: 4000},
 	}}
 	order := func(taskAt int64) []string {
@@ -793,7 +750,6 @@ func TestBackgroundOrderNewestFirst(t *testing.T) {
 	if got, want := order(9000), []string{BackgroundEntryTasks, BackgroundEntrySwarm, BackgroundEntryTree}; !slices.Equal(got, want) {
 		t.Fatalf("order=%v，想要 %v", got, want)
 	}
-	// 时刻都不知道时保持执行树、工作板、后台任务的先后
 	unknown := &coreapi.AgentTreeState{TotalNodes: 2, Roots: []coreapi.AgentTreeRootSummary{{ID: "a"}, {ID: "member-conv"}}}
 	got := State{AgentTree: unknown, Swarm: swarm, Tasks: []tasks.Task{{ID: "t", Kind: tasks.KindCommand}}}.BackgroundStatus(false).Order
 	if want := []string{BackgroundEntryTree, BackgroundEntrySwarm, BackgroundEntryTasks}; !slices.Equal(got, want) {

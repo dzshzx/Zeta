@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 模型目录查询的跨端共享超时与缓存周期。
 const (
 	ModelsTimeout = time.Minute
 	ModelsTTL     = 5 * time.Minute
@@ -64,7 +63,7 @@ type ModelSource struct {
 	remote      *Remote
 	tool        string
 	revision    uint64
-	key         string // 稳定唯一键（供界面作为输入栏模型菜单键）
+	key         string
 	ready       bool
 	pending     bool
 	catalog     coreapi.ModelCatalog
@@ -72,12 +71,9 @@ type ModelSource struct {
 	harness     *ModelHarness
 	probing     bool
 	readAt      time.Time
-	gen         uint64 // 可选模型或默认模型每次变化递增
-	// rereadFor 是已因和目录对不上而触发过重读的对话清单（modelSetKey）：核心在对话开场时先写目录再报清单，
-	// 重读过一次仍对不上的是开场时清单就和现在不同的旧对话，再读也不会变
-	rereadFor map[string]bool
-	// rereading 表示在途的目录读取是对不上触发的重读
-	rereading bool
+	gen         uint64
+	rereadFor   map[string]bool
+	rereading   bool
 
 	catalogDone chan struct{}
 	probeDone   chan struct{}
@@ -217,10 +213,8 @@ func (s *ModelSource) Tool() string {
 	return s.tool
 }
 
-// Ready 报告模型目录是否已就绪。
 func (s *ModelSource) Ready() bool { return s != nil && s.ready }
 
-// Pending 报告是否正在后台拉取模型目录。
 func (s *ModelSource) Pending() bool { return s != nil && s.pending }
 
 // Probing 报告是否正在后台通过临时对话探测工具模型清单。
@@ -234,7 +228,6 @@ func (s *ModelSource) Gen() uint64 {
 	return s.gen
 }
 
-// Catalog 返回最近一次读到的模型目录。
 func (s *ModelSource) Catalog() coreapi.ModelCatalog {
 	if s == nil {
 		return coreapi.ModelCatalog{}
@@ -286,7 +279,6 @@ func (s *ModelSource) reuse(now time.Time, reopen bool) bool {
 func (s *ModelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at time.Time) {
 	if s.rereading {
 		s.rereading = false
-		// 对不上触发的重读只是顺带确认：失败时留着已有目录，不把可用的来源变成未就绪
 		if err != nil && s.ready {
 			s.pending = false
 			return
@@ -295,7 +287,6 @@ func (s *ModelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at tim
 	s.catalog = catalog
 	s.catalogOpts = chat.CatalogModelOptions(catalog.Models)
 	s.ready, s.pending, s.readAt = ModelCatalogReady(catalog, err), false, at
-	// 目录即工具清单时设备的清单以目录为准：目录在每次开对话时由核心按服务端最新答复更新，对话自报的只是它开场那一刻的清单。
 	if s.catalogIsList() {
 		s.setHarness(s.catalogOpts)
 	}
@@ -356,13 +347,10 @@ func (s *ModelSource) ObserveConversation(token **ModelHarness, tool string, rep
 	s.setHarness(reported)
 }
 
-// rereadIfDiffers 用于目录即工具清单的工具：对话报的清单和目录对不上，多半是目录在这次对话开场时刚更新过，
-// 重读一次目录；同一份对话清单只触发一次，免得开场时清单就和现在不同的几个旧对话轮流触发。
 func (s *ModelSource) rereadIfDiffers(reported []chat.ModelOption) {
 	if s.pending || s.hub == nil {
 		return
 	}
-	// 每次画输入栏都会来：两份一样是常态，先直接比，不分配内存
 	if slices.EqualFunc(reported, s.harness.list, func(a, b chat.ModelOption) bool {
 		return a.Value == b.Value && a.DefaultEffort == b.DefaultEffort && slices.Equal(a.SupportedEffortLevels, b.SupportedEffortLevels) && slices.Equal(a.SpeedTiers, b.SpeedTiers)
 	}) {
@@ -380,8 +368,6 @@ func (s *ModelSource) rereadIfDiffers(reported []chat.ModelOption) {
 	s.hub.readModelCatalog(s)
 }
 
-// modelSetKey 是清单里模型值、强度和速度档的集合（排好序拼起来）：两边来源的排序不同也认作同一份清单；
-// 账号换了套餐时模型可能不变、只有速度档变，所以速度档也算进去。
 func modelSetKey(list []chat.ModelOption) string {
 	values := make([]string, len(list))
 	for i, m := range list {
@@ -391,8 +377,6 @@ func modelSetKey(list []chat.ModelOption) string {
 	return strings.Join(values, "\n")
 }
 
-// catalogIsList 报告设备清单是否以目录为准：工具声明目录即工具清单、未走中转且目录里有模型；
-// 目录为空（核心还没探测到）时退回采纳对话报的清单。
 func (s *ModelSource) catalogIsList() bool {
 	return s.catalog.Relay == "" && len(s.catalogOpts) > 0 && chat.CatalogIsList(s.tool)
 }
@@ -480,7 +464,6 @@ func (r *Remote) ModelsFor(ctx context.Context, cwd, harness string) ([]chat.Mod
 		return nil, err
 	}
 	defer func() {
-		// 等清单的 ctx 可能已经到期，收尾另给时限
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), chat.OpenTimeout)
 		defer cancel()
 		_ = conv.End(done)

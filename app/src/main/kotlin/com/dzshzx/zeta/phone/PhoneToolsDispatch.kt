@@ -1,6 +1,3 @@
-// PhoneTools 的 MCP 分发：tools/call 交给不碰屏幕的工具组，或在屏幕锁里交给屏幕这一套工具；
-// 屏幕工具调用前先处理现场（用户动过后台屏幕、要附在结果前面的话），再按工具名分派。
-
 package com.dzshzx.zeta.phone
 
 import androidx.compose.runtime.getValue
@@ -31,18 +28,14 @@ internal fun PhoneTools.call(
         )
     } ?: synchronized(lock) { callScreenTool(name, a, toolUseId) }
 
-/** 屏幕这一套工具的一次调用。只在持着 [lock] 时调用。 */
 private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: String?): JsonObject {
     slot.justWoke = false
-    // 用户在后台屏幕上动过手：画面可能已经不是 Claude 上次看到的样子，旧的控件编号作废
     val touched = touchedByUser.getAndSet(false)
     if (touched) forget()
-    // 这次的动作是照着旧画面定的，照做可能点错：不执行，把新画面交回去
     val skip = touched && onAgentDisplay && name in BLIND_ACTIONS
     val notes = callNotes(name, touched, skip)
     reportCall(toolUseId, name, a)
     val result = if (skip) skippedAction(a) else screenTool(name, a)
-    // 开应用、移到主屏之后才知道落在哪块屏上
     if (name == "open_app" || name == "show_to_user") {
         val onMainScreen = !onAgentDisplay
         main.post { actingOnMain = onMainScreen }
@@ -50,7 +43,6 @@ private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: St
     return withNotes(result, notes)
 }
 
-/** 这次调用的结果前面要说的话：用户动过后台屏幕、动作因此没执行，和用户在界面上留给 Claude 的话。 */
 private fun PhoneTools.callNotes(name: String, touched: Boolean, skip: Boolean): List<String> =
     buildList {
         if (touched) add("用户刚才在后台屏幕上手动操作过，画面可能变了")
@@ -58,7 +50,6 @@ private fun PhoneTools.callNotes(name: String, touched: Boolean, skip: Boolean):
         while (true) add(userNotes.poll() ?: break)
     }
 
-/** 照着旧画面定的动作没有执行：交回新画面，算出错。 */
 private fun PhoneTools.skippedAction(a: JsonObject): JsonObject =
     ready()?.let { toolFailure(it) }
         ?: JsonObject(
@@ -66,7 +57,6 @@ private fun PhoneTools.skippedAction(a: JsonObject): JsonObject =
                 ("isError" to JsonPrimitive(true)),
         )
 
-/** 按工具名分派屏幕这一套工具。 */
 private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
     when (name) {
         "screen" -> look(a)
@@ -81,7 +71,6 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
                 )
             }
         "swipe" -> act(a) { screen, _ -> swipe(screen, a) }
-        // 滚动自己等到画面停下来
         "scroll" -> act(a, settleMs = 0) { screen, notes -> scroll(screen, a, notes) }
         "type_text" -> act(a) { screen, notes -> typeText(screen, a, notes) }
         "press_key" -> act(a) { _, notes -> pressKey(a.str("key").orEmpty(), notes) }
@@ -92,9 +81,7 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
         else -> toolFailure("没有这个工具：$name")
     }
 
-/** screen 工具：按需换屏，再看屏。 */
 private fun PhoneTools.look(a: JsonObject): JsonObject {
-    // 切到后台屏幕时也在 ready() 里唤醒
     val problem = a.str("display")?.let { switchTo(it) } ?: ready()
     if (problem != null) return toolFailure(problem)
     return observe(
@@ -104,7 +91,6 @@ private fun PhoneTools.look(a: JsonObject): JsonObject {
     )
 }
 
-/** screen 的 display 参数：换到主屏或后台屏幕。返回问题，没有问题返回 null。 */
 private fun PhoneTools.switchTo(target: String): String? =
     when (target.lowercase()) {
         "main" -> {
@@ -119,5 +105,4 @@ private fun PhoneTools.switchTo(target: String): String? =
         else -> "display 只能是 main 或 background"
     }
 
-/** 照着画面定下的动作：用户在后台屏幕上动过手之后不能照旧执行。 */
 private val BLIND_ACTIONS = setOf("tap", "long_press", "swipe", "scroll", "type_text", "press_key")

@@ -24,7 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** [UpdateInstaller] 权限判断、会话提交、root 失败输出与 [UpdateInstallReceiver] 各类安装结果回调测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -123,7 +122,6 @@ class UpdateInstallerTest {
             updates.state,
         )
 
-        // 有 confirm Intent 但 startActivity 抛异常时同样落入 updateConfirmUnavailable
         prepareInstalling()
         val throwingContext =
             object : ContextWrapper(app) {
@@ -162,7 +160,6 @@ class UpdateInstallerTest {
             )
         assertEquals(UpdateState.Available(manifest, UpdateStep.Downloaded), updates.state)
 
-        // 带详细错误信息的失败
         prepareInstalling()
         UpdateInstallReceiver()
             .onReceive(
@@ -182,7 +179,6 @@ class UpdateInstallerTest {
             updates.state,
         )
 
-        // 缺少 statusMessage 时退回错误码文案
         prepareInstalling()
         UpdateInstallReceiver()
             .onReceive(
@@ -207,7 +203,6 @@ class UpdateInstallerTest {
             updates.state,
         )
 
-        // STATUS_SUCCESS 不改当前状态
         prepareInstalling()
         UpdateInstallReceiver()
             .onReceive(

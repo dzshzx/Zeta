@@ -43,11 +43,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证 [AgySettingsScreen] 与 [AgyOrchestratorGroup] 整页草稿、完整结构化提交与未保存离开确认。 */
 class AgySettingsScreenTest : ComposeUiTest() {
     private var harness: TestDeviceHarness? = null
 
-    /** 核心收到的每个 update 带的 base（打开或上次保存时读到的设置），按顺序记。 */
     private val updateBases = CopyOnWriteArrayList<JsonObject>()
 
     @After
@@ -56,7 +54,6 @@ class AgySettingsScreenTest : ComposeUiTest() {
         harness = null
     }
 
-    /** 打开设置页，等读完；核心收到的每个 update 草稿按顺序记进返回的列表，回 [updated]。 */
     private fun open(
         initial: String = INITIAL_SETTINGS,
         updated: String = UPDATED_SETTINGS,
@@ -91,16 +88,13 @@ class AgySettingsScreenTest : ComposeUiTest() {
     fun switchToggleAndClearPasswordStayInDraftUntilSave() {
         val updateDrafts = open(updated = UPDATED_SETTINGS)
 
-        // 初始无改动：保存按钮禁用
         compose.onNodeWithContentDescription(Strings.setupClaudeSave()).assertIsNotEnabled()
 
-        // 1. 切换开关不立刻发请求，只标记为脏
         compose.onNodeWithText(Strings.setupAgySandbox()).performClick()
         compose.waitForIdle()
         assertTrue(updateDrafts.isEmpty())
         compose.onNodeWithContentDescription(Strings.setupClaudeSave()).assertIsEnabled()
 
-        // 2. 点「清除已保存的代理密码」不弹确认、不立刻发请求，可撤销，再点一次重新标记
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
         assertTrue(updateDrafts.isEmpty())
@@ -109,12 +103,10 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
 
-        // 3. 点顶部「保存」：提交完整结构化草稿，不含 toolPermission，保留非 null 空工作区数组
         compose.tapNode(compose.onNodeWithContentDescription(Strings.setupClaudeSave()))
         awaitUi { updateDrafts.size == 1 }
         val draft = updateDrafts.single()
         assertFalse("toolPermission" in draft)
-        // 带上打开时读到的设置，核心只写改过的字段
         assertEquals(
             parseAgySettings(Json.parseToJsonElement(INITIAL_SETTINGS).jsonObject),
             parseAgySettings(updateBases.single()),
@@ -133,7 +125,6 @@ class AgySettingsScreenTest : ComposeUiTest() {
 
         val passwordField = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
-        // 先标记清除密码，再输入新密码应自动复位清除标记
         compose.tap(Strings.setupAgyProxyClearPass())
         compose.onNode(passwordField).performTextInput("s3cret")
         compose.mainClock.advanceTimeBy(600)
@@ -163,21 +154,17 @@ class AgySettingsScreenTest : ComposeUiTest() {
         var backed = false
         open(onBack = { backed = true })
 
-        // 改一个开关使页面变脏
         compose.onNodeWithText(Strings.setupAgySandbox()).performClick()
         compose.waitForIdle()
 
-        // 点返回弹出放弃确认框，未真正离开
         compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
         awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
         assertFalse(backed)
 
-        // 点取消留在页面
         compose.onNodeWithText(Strings.commonCancel()).performClick()
         compose.waitForIdle()
         assertFalse(backed)
 
-        // 再点返回并确认放弃
         compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
         awaitNodes(hasText(Strings.setupClaudeDiscard()))
         compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
@@ -288,7 +275,6 @@ class AgySettingsScreenTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        // 超出当前模型可选列表的已配置思考强度应按本地化名称保留并展示
         compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
         compose.onNodeWithText(Strings.setupAgyPlannerEffort()).performClick()
         compose.waitForIdle()

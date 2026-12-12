@@ -18,7 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** MCP 面板的状态：照核心给的操作、整份替换并分组、出错落在哪、登录视图的进出。 */
 class McpPanelStateTest {
     @Before
     fun source() {
@@ -40,15 +39,12 @@ class McpPanelStateTest {
     private val phone = server("zeta-phone-use", McpServerStatus.Connected, McpServer.ACTION_TOGGLE)
     private val builtIn = server("internal", McpServerStatus.Connected, builtin = true)
 
-    /** 假的操作：按方法给定好的结果或异常，记下调用。 */
     private class FakeActions : McpActions {
         val calls = mutableListOf<String>()
         var servers: List<McpServer> = emptyList()
         var failure: Exception? = null
         var login = McpLogin("", false)
-        /** 交回网址的请求还没答时做的事（用户在等的时候点了取消）。 */
         var whileSubmitting: () -> Unit = {}
-        /** 任意请求阻塞期间的钩子（供协程取消测试同步）。 */
         var beforeAnswer: () -> Unit = {}
 
         private fun answer(call: String): List<McpServer> {
@@ -95,7 +91,6 @@ class McpPanelStateTest {
             ),
             listOf(github, playwright, notion, db, starting, phone, builtIn).map { it.rowAction() },
         )
-        // 认不出的操作不给
         assertEquals(McpRowAction.None, server("x", McpServerStatus.Connected, "dance").rowAction())
     }
 
@@ -108,7 +103,6 @@ class McpPanelStateTest {
         assertNull(state.error)
         assertTrue(!state.loading)
 
-        // 没取成：原因放在列表上方，之前的列表留着
         actions.failure = ServeError("Claude Code 未能完成：boom")
         state.refresh()
         assertEquals("Claude Code 未能完成：boom", state.error)
@@ -129,7 +123,6 @@ class McpPanelStateTest {
         assertTrue(state.busy.isEmpty())
         assertNull(state.error)
 
-        // 下一次成了，各行的原因一起清掉
         actions.failure = null
         actions.servers = listOf(github)
         state.logout("github")
@@ -149,12 +142,10 @@ class McpPanelStateTest {
         assertEquals(McpLoginView("notion", "https://a.example/auth", true), state.login)
         assertTrue(state.busy.isEmpty())
 
-        // 网址不对：留在登录视图，显示原因，可以再交
         actions.failure = ServeError("Claude Code 未能完成：missing code")
         state.submitCallback("  http://localhost:1/x  ")
         assertEquals("Claude Code 未能完成：missing code", state.login?.error)
         assertEquals(false, state.login?.submitting)
-        // 空的不交
         state.submitCallback("   ")
         assertEquals(
             listOf("status", "login notion", "callback notion http://localhost:1/x"),
@@ -189,13 +180,11 @@ class McpPanelStateTest {
         assertNull(state.login)
         assertEquals(listOf(connected), state.servers)
 
-        // 没带状态时自己再取一次
         actions.login = McpLogin("", callbackExpected = false)
         actions.servers = listOf(github)
         assertNull(state.startLogin("notion"))
         assertEquals(listOf(github), state.servers)
 
-        // 登录没成：原因在那一行下面
         actions.failure = ServeError("Only Claude Code")
         assertNull(state.startLogin("notion"))
         assertEquals(mapOf("notion" to "Only Claude Code"), state.rowErrors)

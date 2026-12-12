@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// 两个实例（同一对话重启前后的两个桥接进程，或两个对话各自的桥接进程）用同一前缀也不能给出相同的编号。
 func TestIDSourceDistinctAcrossInstances(t *testing.T) {
 	var a, b IDSource
 	seen := map[string]bool{}
@@ -23,7 +22,6 @@ func TestIDSourceDistinctAcrossInstances(t *testing.T) {
 	}
 }
 
-// 同一实例的序号不因前缀不同而重新计数，并发取号也不重复。
 func TestIDSourceConcurrentUnique(t *testing.T) {
 	var s IDSource
 	const n = 200

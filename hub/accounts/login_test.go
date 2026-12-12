@@ -15,7 +15,6 @@ func startLogin(t *testing.T, f *fixture) {
 	f.loop.until(t, "拿到授权网址", func() bool { _, ok := f.svc.Login(); return ok && f.svc.Working() == "" })
 }
 
-// 登录命令自己完成了登录（浏览器回调直达主机）：核心推来的额度带着这次登录，中枢不等用户贴码就结束登录、重读账号。
 func TestLoginSavedPushFinishesLogin(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -34,7 +33,6 @@ func TestLoginSavedPushFinishesLogin(t *testing.T) {
 	}
 }
 
-// 推来的是别的登录（编号对不上）：不动正在进行的登录。
 func TestLoginSavedPushForOtherLoginIgnored(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -44,7 +42,6 @@ func TestLoginSavedPushForOtherLoginIgnored(t *testing.T) {
 	}
 }
 
-// 用户贴码完成登录：同样记下新号名，界面说登录成功；开始下一件事（这里是切换）时清掉。
 func TestLoginSavedAfterCode(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -61,7 +58,6 @@ func TestLoginSavedAfterCode(t *testing.T) {
 	}
 }
 
-// 交码的这会儿登录命令自己完成了登录：推送因为在交码被搁下，交码答「码不完整」后再认一次，登录照样结束。
 func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -85,7 +81,6 @@ func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {
 	}
 }
 
-// hostHasC 让主机上已经存下并切到 claude-c（核心收尾保存完的样子）。
 func hostHasC(f *fixture) {
 	f.serve.mu.Lock()
 	f.serve.accounts = append(f.serve.accounts, accountC)
@@ -93,7 +88,6 @@ func hostHasC(f *fixture) {
 	f.serve.mu.Unlock()
 }
 
-// 取消时登录命令其实已自己完成、核心正在保存：取消不等保存完，之后推来的这次登录照样当成功收尾，账号重读。
 func TestLoginSavedPushAfterCancel(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -106,7 +100,6 @@ func TestLoginSavedPushAfterCancel(t *testing.T) {
 	})
 }
 
-// 交码等到时限先报了失败，核心随后才保存完：推来的这次登录改说成功，错误清掉，账号重读。
 func TestLoginSavedPushAfterCodeTimeout(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -122,7 +115,6 @@ func TestLoginSavedPushAfterCodeTimeout(t *testing.T) {
 	})
 }
 
-// 开始登录还没收尾（拿到网址、账号还在重读）时推来这次登录：先记着，收尾后再认，登录照样结束。
 func TestLoginSavedPushBeforeStartSettles(t *testing.T) {
 	f := newFixture()
 	f.svc.StartLogin()
@@ -138,7 +130,6 @@ func TestLoginSavedPushBeforeStartSettles(t *testing.T) {
 	})
 }
 
-// 取消登录后接着做了别的事（这里是换号）：之后才推来的那次登录不再当成登录成功盖掉这件事。
 func TestLoginSavedPushAfterCancelThenSwitchIgnored(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -152,7 +143,6 @@ func TestLoginSavedPushAfterCancelThenSwitchIgnored(t *testing.T) {
 	}
 }
 
-// 取消还没收尾时推来这次登录：先记着（不另起一次收尾和取消的收尾交错），取消收尾后再认，照样说登录成功。
 func TestLoginSavedPushDuringCancelWaits(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)

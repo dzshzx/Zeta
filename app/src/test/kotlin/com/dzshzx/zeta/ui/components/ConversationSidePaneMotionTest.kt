@@ -37,7 +37,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** 侧栏抽屉按真实动画时长走的时序：松手后的甩动、拖到一半被禁用。时钟手动推。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
@@ -108,7 +107,6 @@ class ConversationSidePaneMotionTest {
     @Test
     fun openAtFirstFrameWithoutAnimation() {
         show(initiallyVisible = true, settleMs = 0)
-        // 动画按真实时长走，只推一帧就看：有入场动画的话这时聊天页还在半路
         compose.mainClock.advanceTimeByFrame()
         val containerDp =
             with(compose.density) { compose.onRoot().fetchSemanticsNode().size.width.toDp() }
@@ -124,9 +122,7 @@ class ConversationSidePaneMotionTest {
         val width = paneWidthPx()
         compose.onRoot().performTouchInput {
             down(Offset(40f, center.y))
-            // 慢慢拖到最右并多拖一截，偏移顶在打开处
             repeat(30) { moveBy(Offset(width * 1.2f / 30, 0f), delayMillis = 30) }
-            // 停一下，再往左轻轻一甩：位移只动了不到半个像素（还算停在打开处），速度却超过了甩动阈值
             moveBy(Offset.Zero, delayMillis = 60)
             moveBy(Offset(-0.45f, 0f), delayMillis = 1)
             up()

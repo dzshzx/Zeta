@@ -16,25 +16,18 @@ internal class StreamingEnd(val keep: Int, val append: String) {
  */
 internal fun streamingEnd(text: String): StreamingEnd {
     val lines = TailLines(text)
-    // 藏表格只在末尾没有开着的围栏时发生；藏起的起点是带竖线的行，其后只剩空行、像分隔行的行或带竖线的行，都关不上围栏，
-    // 所以藏起之后末尾也没有开着的围栏，只看全文末尾即可
     if (lines.fence.isOpen) {
         val newline = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
         return StreamingEnd(text.length, newline + lines.fence.marker())
     }
     val cut = lines.tableCut()
     val kept = text.substring(0, cut)
-    // 藏链接的起点落在非代码行上，它之前的行在截短后的文本里分类不变，所以截短后照样用这一份代码行
     val code = CodeLines(kept)
     val linkCut = unfinishedLinkStart(kept, code)
     val visible = kept.substring(0, linkCut)
     return StreamingEnd(linkCut, inlineClosers(visible, code))
 }
 
-/**
- * 代码围栏的记号串：只记字符（反引号或波浪线）和长度，[NONE] 表示没有。判定规则和 [TexMathDelimiters.fenceAfterLine]
- * 一致，只是按行的起止下标看，不切出子串。
- */
 @JvmInline
 private value class Fence(private val bits: Int) {
     val isOpen: Boolean
@@ -80,7 +73,6 @@ private fun fenceAfter(open: Fence, text: String, start: Int, end: Int): Fence {
     return if (isBlank(text, rest + marker.length, end)) Fence.NONE else open
 }
 
-/** 去掉行首的空白和引用记号 `>` 之后内容的起点：引用、列表里的表格行和公式行按去掉容器前缀后的内容判断。 */
 private fun contentStart(text: String, start: Int, end: Int): Int {
     var i = start
     while (i < end && text[i].let { it == ' ' || it == '\t' || it == '>' }) i++
@@ -115,14 +107,12 @@ private fun isCompleteDelimiterRow(text: String, from: Int, to: Int): Boolean {
 
 private const val MIN_DELIMITER_DASHES = 3
 
-/** `[from, to)` 里第一个非空白字符的位置，全是空白时 [to]。 */
 private fun skipWhitespace(text: String, from: Int, to: Int): Int {
     var i = from
     while (i < to && text[i].isWhitespace()) i++
     return i
 }
 
-/** `[from, to)` 去掉结尾空白后的终点。 */
 private fun trimWhitespaceEnd(text: String, from: Int, to: Int): Int {
     var end = to
     while (end > from && text[end - 1].isWhitespace()) end--
@@ -148,20 +138,12 @@ private fun looksLikeDelimiterRow(text: String, from: Int, to: Int): Boolean {
     return true
 }
 
-/** 块级公式扫描里一行的结论：还开着、在这一行关上、或这个开头不成公式。 */
 private enum class MathLine {
     Continues,
     Closes,
     NotFormula,
 }
 
-/**
- * 一次按行扫完全文（只记行的起止下标，不切分、不拷贝），得出三件事：看完全文后开着的围栏 [fence]、有没有没闭合的块级公式、最后一个块里还没确认的表格从哪里藏起 （[tableCut]）。
- *
- * 块级公式：围栏外去掉容器前缀后以恰好两个 `$` 开头、同一行剩下的部分没有别的 `$$` 的行是开头；往后第一个以 `$$` 结尾的行把它关上，关闭行本身不再当开头看。
- * 开头之后遇到围栏记号行、结尾不合规的 `$$` 行或夹着 `$$` 的行时，这个开头不成公式，从那一行起照常往下看；其间以 `\[` 开头的行这时算没闭合。 替换后仍以 `\[`
- * 开头的行也算没闭合。
- */
 private class TailLines(private val text: String) {
     var fence = Fence.NONE
         private set
@@ -192,7 +174,6 @@ private class TailLines(private val text: String) {
         val before = fence
         fence = fenceAfter(before, text, start, end)
         if (!openMath) math(start, end, content, inFence = before.isOpen || fence.isOpen)
-        // 最后一个块里出现过「带竖线的行紧跟写完的分隔行」就是确认过的表格；最后一行是空的只说明刚换行，不算分块的空行
         if (previousHasPipe && isCompleteDelimiterRow(text, content, end)) confirmedTable = true
         if (isLast) {
             lastStart = start
@@ -216,7 +197,6 @@ private class TailLines(private val text: String) {
         }
     }
 
-    /** 公式开头之后的一行。返回 true 表示开头不成公式，这一行还要当普通行再看一遍。 */
     private fun resolvePending(start: Int, end: Int, content: Int): Boolean =
         when (pendingMathLine(start, end, content)) {
             MathLine.Closes -> {
@@ -265,23 +245,16 @@ private class TailLines(private val text: String) {
     }
 }
 
-/** 这一行（从内容起点 [content] 到 [end]）开启一个多行块级公式：恰好两个 `$` 开头，同一行剩下的部分里没有别的 `$$`。 */
 private fun opensBlockMath(text: String, content: Int, end: Int): Boolean =
     text.startsWith("$$", content) &&
         !text.startsWith("$$$", content) &&
         findUnescapedDollars(text, content + 2, end) < 0
 
-/** 扫描时遇到的一处特殊写法：跳到 [next] 继续，或 [stop] 表示末尾是正在输入的公式、行内代码，后面不再看。 */
 private class Skip(val next: Int, val stop: Boolean = false)
 
-/**
- * 两遍扫描（藏链接、补闭合）共用的跳过规则：代码块的行（[CodeLines]）整行跳过；转义、行内代码、已闭合的公式整段跳过； 没闭合的行内代码和正在输入的公式停止。[skipAt]
- * 的位置只增不减。
- */
 private class TailScanner(private val text: String, private val code: CodeLines) {
     private var segment = 0
 
-    /** [i] 处的特殊写法，没有时 null。 */
     fun skipAt(i: Int): Skip? {
         segment = code.firstEndingAfter(i, segment)
         val after = code.skip(segment, i)
@@ -372,7 +345,6 @@ private class CodeLines(text: String) {
     fun skip(segment: Int, i: Int): Int =
         if (segment < ends.size && starts[segment] <= i) ends[segment] else i
 
-    /** 行首 [lineStart] 这一行是不是代码行。 */
     fun contains(lineStart: Int): Boolean {
         var lo = 0
         var hi = starts.size - 1
@@ -462,7 +434,6 @@ private fun dollarAt(text: String, i: Int): Skip {
     return if (typingFormula(text, i + 1)) Skip(i, stop = true) else Skip(i + 1)
 }
 
-/** 从 [from] 到文末是不是一段正在输入的公式：没有换行，且含有 `\`、`^`、`_`、`{`、`[`、`=` 之一。遇到换行即停。 */
 private fun typingFormula(text: String, from: Int): Boolean {
     var found = false
     for (k in from until text.length) {
@@ -492,7 +463,6 @@ private fun nextDollar(text: String, from: Int): Int {
     return -1
 }
 
-/** [from] 之后到文末有没有空行（文末刚换完行、最后一行是空的也算）。在原串上逐行看，遇到第一个空行即停。 */
 private fun hasBlankLine(text: String, from: Int): Boolean {
     var newline = text.indexOf('\n', from)
     while (newline >= 0) {
@@ -517,7 +487,6 @@ private fun runOf(text: String, start: Int, c: Char): Int {
     return end - start
 }
 
-/** 没写完的链接从哪里藏起（前面紧挨 `!` 时连它一起）；没有时返回文本长度。 */
 private fun unfinishedLinkStart(text: String, code: CodeLines): Int {
     val scanner = TailScanner(text, code)
     val brackets = ArrayList<Int>()
@@ -560,7 +529,6 @@ private fun destinationEnd(text: String, from: Int): Int {
     return -1
 }
 
-/** 行内结构的闭合：停在行内代码里时补反引号，开着的强调记号按后开先闭补上。 */
 private fun inlineClosers(text: String, code: CodeLines): String {
     val scanner = TailScanner(text, code)
     val stack = ArrayList<String>()
@@ -576,7 +544,6 @@ private fun inlineClosers(text: String, code: CodeLines): String {
     return stack.asReversed().joinToString("")
 }
 
-/** [at] 处可能是强调记号（`**`、`__`、`~~`、`*`、`_`）：按开闭规则进出栈，返回下一个位置。 */
 private fun emphasisAt(text: String, at: Int, stack: MutableList<String>): Int {
     val c = text[at]
     if (c != '*' && c != '_' && c != '~') return at + 1
@@ -590,10 +557,6 @@ private fun emphasisAt(text: String, at: Int, stack: MutableList<String>): Int {
     return at + length
 }
 
-/**
- * 三个及以上连写的 `*`/`_`（如 `***粗斜***`）：整串先按后开先闭依次闭合栈顶能配上的记号，余下的再整体开启。 逐段切成 `**`+`*` 各自比对时，闭合处的 `***`
- * 会因为和栈顶对不上被当成新的开启。
- */
 private fun longRun(text: String, at: Int, run: Int, stack: MutableList<String>) {
     var left = run
     val prev = text.getOrNull(at - 1)

@@ -35,8 +35,7 @@ const (
 	referenceCycles         = 8
 	// 数据库 schema 版本（PRAGMA user_version）；升级时删旧库重建并从本地日志与读数重新入库
 	schemaVersion = 2
-	// 主会话在 agent 列里的取值；子代理记日志里的角色名
-	mainAgent = "main"
+	mainAgent     = "main"
 )
 
 // eventsTable 建 events 表（5 类正交 token + 辅助展示的 reasoning_tokens）。
@@ -155,7 +154,6 @@ CREATE TABLE IF NOT EXISTS price_checks (
 // now 取当前时刻（epoch 秒），测试可替换。
 var now = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 
-// iso 把 epoch 秒格式化为本地时区、精确到秒的 ISO 8601 字符串；nil 原样返回。
 func iso(ts *float64) *string {
 	if ts == nil {
 		return nil
@@ -199,14 +197,12 @@ func parseMoney(cell string) *float64 {
 	return floatp(v)
 }
 
-// mdTable 是 Markdown 文本里的一张表：表前最近的非空文本行、表头（已转小写）与各行单元格，均已去空白。
 type mdTable struct {
 	context []string
 	header  []string
 	rows    [][]string
 }
 
-// markdownTables 按出现顺序产出各表；分隔行与列数不等的行跳过。
 func markdownTables(text string) []mdTable {
 	var out []mdTable
 	var context []string
@@ -253,8 +249,6 @@ func isSeparatorRow(cells []string) bool {
 	return true
 }
 
-// ---------------------------------------------------------------- 日志读取
-
 // lineError 是单行日志字段缺失或结构异常时的错误；只跳过这一行，同一文件的其他行照常入库。
 // 文本写明字段与期望类型，只进 warning 给人看。
 type lineError struct{ msg string }
@@ -290,7 +284,7 @@ func readJSONL(ctx *Context, source, path string, offset int64, handle func(line
 		line, err := reader.ReadBytes('\n')
 		if err != nil {
 			if err == io.EOF {
-				break // 末行没有换行符：下次再读
+				break
 			}
 			return offset, added, err
 		}
@@ -312,7 +306,6 @@ func readJSONL(ctx *Context, source, path string, offset int64, handle func(line
 	return offset, added, nil
 }
 
-// badLinesWarning 的 bad 按偏移升序；行号从 1 起，只在出错时数一次换行。
 func badLinesWarning(source, path string, bad []badLine) string {
 	head, _ := readPrefix(path, bad[len(bad)-1].start)
 	var linenos []string
@@ -356,7 +349,6 @@ func strp(s string) *string     { return &s }
 func floatp(f float64) *float64 { return &f }
 func intp(i int64) *int64       { return &i }
 
-// zipColumns 把表头与一行单元格配成列名 → 单元格。
 func zipColumns(header, cells []string) map[string]string {
 	col := make(map[string]string, len(header))
 	for i, h := range header {
@@ -372,7 +364,6 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// globRecursive 返回 dir 下（不跟随符号链接）文件名匹配 pattern 的全部文件。
 func globRecursive(dir, pattern string) []string {
 	var out []string
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -387,7 +378,6 @@ func globRecursive(dir, pattern string) []string {
 	return out
 }
 
-// roundTo 把 x 舍入到 n 位小数：经十进制格式化，按 x 的精确二进制值正确舍入，恰在中点时取偶。
 func roundTo(x float64, n int) float64 {
 	if math.IsInf(x, 0) || math.IsNaN(x) {
 		return x
@@ -399,7 +389,6 @@ func roundTo(x float64, n int) float64 {
 	return v
 }
 
-// median 是中位数；偶数个时取中间两个的平均。
 func median(values []float64) float64 {
 	v := append([]float64(nil), values...)
 	sort.Float64s(v)

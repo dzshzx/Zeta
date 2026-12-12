@@ -27,7 +27,6 @@ func TestHarnessIcon(t *testing.T) {
 	}
 }
 
-// 没有连接的设备用中枢编进去的描述：每种工具都有界面上的名字，空的工具名是默认工具。
 func TestHarnessFallsBackToBuiltin(t *testing.T) {
 	h := new(hub.Hub) // 没有任何设备、连接
 	list := h.Harnesses("no-such-device")
@@ -45,7 +44,6 @@ func TestHarnessFallsBackToBuiltin(t *testing.T) {
 	}
 }
 
-// 那台的核心没下发某种工具时，这种工具什么能力都没有，界面上的名字照编进去的那份，不是空的。
 func TestHarnessKeepsNameWhenCoreOmitsTool(t *testing.T) {
 	f := newChatFixture(t)
 	if f.hub.Remote(f.id) == nil {

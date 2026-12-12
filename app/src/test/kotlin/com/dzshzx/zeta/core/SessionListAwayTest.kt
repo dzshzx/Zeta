@@ -14,11 +14,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 界面退到后台、回到前台（[ConversationStore.foreground] 经 [SessionList.pause]、[SessionList.resume]）告诉中枢： 退到后台
- * setAway(true)，中枢断开会话列表订阅、设备那边的 zeta-helper serve 随之退出（hub 的 TestAwayEndsTheServeOnTheDevice）；
- * 回到前台 setAway(false) 重新订阅；本来就在前台时不再说。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])

@@ -18,7 +18,6 @@ type Frost struct {
 	Tint ui.Color
 }
 
-// translucent 是毛玻璃透不透出底下的界面，窗口每帧照设置填（SetTranslucent）。
 var translucent atomic.Bool
 
 func init() { translucent.Store(true) }
@@ -38,7 +37,6 @@ func Fragment(dst vec4, pos vec2) vec4 {
 }
 `)
 
-// frostTint 是着色器的 Tint，包初始化时查一次（名字写错就 panic，不像 Options.Uniforms 那样悄悄忽略）。
 var frostTint = frostShader.Uniform("Tint")
 
 // PaintMaterial 画这块毛玻璃，四角按 radii 的第一个圆角（Zeta 的平滑圆角由 Surface 按轮廓裁）。

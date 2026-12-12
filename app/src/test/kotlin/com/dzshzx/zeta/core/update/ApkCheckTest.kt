@@ -17,7 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 下载的包装之前的核对，以及哪个包检查更新、去哪取清单。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -47,7 +46,6 @@ class ApkCheckTest {
 
     @Test
     fun sameSignerOrARotationFromTheInstalledOneIsAccepted() {
-        // 正式发版证书签的装着，新版本也是它签的
         assertNull(
             ApkCheck.verdict(
                 apk(release, listOf(debug, release)),
@@ -55,7 +53,6 @@ class ApkCheckTest {
                 apk(release, listOf(debug, release), versionCode = 900),
             ),
         )
-        // v0.7.0 及更早（调试证书）装着，新版本带「调试证书 → 正式发版证书」的 lineage
         assertNull(
             ApkCheck.verdict(
                 apk(release, listOf(debug, release)),
@@ -88,7 +85,6 @@ class ApkCheckTest {
         // 别人的证书；只有调试证书、没有 lineage 的（旧证书已经作废，系统也装不上）
         assertEquals("安装包签名与已安装的 Zeta 不一致", ApkCheck.verdict(apk(stranger), manifest, installed))
         assertEquals("安装包签名与已安装的 Zeta 不一致", ApkCheck.verdict(apk(debug), manifest, installed))
-        // 自称从别人的证书轮换过来、却不含已装的证书
         assertEquals(
             "安装包签名与已安装的 Zeta 不一致",
             ApkCheck.verdict(
@@ -97,7 +93,6 @@ class ApkCheckTest {
                 apk(debug, versionCode = 800),
             ),
         )
-        // 读不出已装的签名时不放行
         assertEquals(
             "安装包签名与已安装的 Zeta 不一致",
             ApkCheck.verdict(apk(release), manifest, ApkFacts(pkg, 900, emptyList(), emptyList())),
@@ -112,7 +107,6 @@ class ApkCheckTest {
         assertFalse(UpdateTrust.shouldCheck(null, release))
     }
 
-    /** 构建时写进 BuildConfig 的正式发版证书就是 release/signing-certs.txt 的最后一行。 */
     @Test
     fun releaseCertificateComesFromTheRegistry() {
         val last =
@@ -123,7 +117,6 @@ class ApkCheckTest {
         assertEquals(last, BuildConfig.RELEASE_CERT_SHA256)
     }
 
-    /** 调试覆盖只在测试版里生效：单元测试跑的是 debug 包（同正式版不读覆盖），设了也照样用默认的地址和证书。 */
     @Test
     fun devOverridesApplyOnlyToTheTestBuild() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -134,7 +127,6 @@ class ApkCheckTest {
             .commit()
         val settings = Settings.of(app)
         assertEquals("http://10.0.2.2:8765/update.json", settings.updateDevManifest)
-        // 正式版（开关是常量 false）不理会覆盖；单元测试跑在测试版上，开关是 true，覆盖生效
         assertEquals(
             UpdateManifest.LATEST_URL,
             UpdateTrust.manifestUrl(settings, devOverride = false),

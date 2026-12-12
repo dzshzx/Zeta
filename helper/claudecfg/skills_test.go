@@ -67,7 +67,6 @@ func TestImportSkillAndToggle(t *testing.T) {
 	if exists(filepath.Join(home, ".claude", "skills", "__MACOSX")) {
 		t.Error("macOS junk installed")
 	}
-	// 同名的：先问，确认后替换
 	res, err = c.ImportSkill("x.zip", data, false)
 	if err != nil || !res.Exists || res.ExistingDescription != "处理 PDF" {
 		t.Fatalf("second import %+v %v", res, err)
@@ -76,7 +75,6 @@ func TestImportSkillAndToggle(t *testing.T) {
 		t.Fatalf("replace %+v %v", res, err)
 	}
 
-	// 账号同步的只列出来；文件夹里没有 SKILL.md 的标成无效
 	write(t, filepath.Join(home, ".claude", "skills", "synced", "acct", "manifest.json"),
 		`{"skills":[{"name":"docx","description":"Word 文档"},{"name":"pdf-tools","description":"同名"}]}`)
 	if err := os.MkdirAll(filepath.Join(home, ".claude", "skills", "empty"), 0o755); err != nil {
@@ -90,7 +88,6 @@ func TestImportSkillAndToggle(t *testing.T) {
 		t.Fatalf("synced %+v", list.Synced)
 	}
 
-	// 停用写 skillOverrides，启用去掉（按 SKILL.md 里的 name 写的也去掉）
 	settings := filepath.Join(home, ".claude", "settings.json")
 	if err := c.SetSkillEnabled(list.User[1], false); err != nil {
 		t.Fatal(err)
@@ -109,7 +106,6 @@ func TestImportSkillAndToggle(t *testing.T) {
 		t.Errorf("enabled settings %q", got)
 	}
 
-	// 删掉文件夹，顺带清掉它的 skillOverrides 项
 	write(t, settings, `{"skillOverrides":{"pdf-tools":"off"}}`)
 	if err := c.DeleteSkill("pdf-tools"); err != nil {
 		t.Fatal(err)
@@ -140,7 +136,6 @@ func TestSkillZipChecks(t *testing.T) {
 			t.Errorf("%s: got %v", want, err)
 		}
 	}
-	// 名字依次取 name、文件夹名、ZIP 文件名
 	pkg, err := openSkillZip(makeZip(t, zipItem{name: "SKILL.md", body: "---\ndescription: d\n---\n"}), "My Skill.zip", "Claude Code")
 	if err != nil || pkg.name != "my-skill" {
 		t.Errorf("name from file %+v %v", pkg, err)

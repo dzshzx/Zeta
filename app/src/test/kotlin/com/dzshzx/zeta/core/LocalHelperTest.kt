@@ -6,10 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * 手机端跑 zeta-helper 单次子命令（[LocalHelper]）：程序由中枢装（这里换成把本机那份 zeta-helper 拷到给的路径），第一次用时要一次，
- * 之后直接跑；装的那份被别的版本的客户端清掉了再要一次；中枢装不上时把原因交出去。
- */
 class LocalHelperTest {
     @get:Rule val dirRule = TestDir("zeta-local-helper")
     private val home: File

@@ -26,10 +26,8 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Home: home}})
 
-	// 先发一条空窗口通知，桥接不应发出 rate_limit_event
 	h.srv.notify("account/rateLimits/updated", map[string]any{"rateLimits": map[string]any{}})
 
-	// 1. 默认桶更新
 	h.srv.notify("account/rateLimits/updated", map[string]any{
 		"rateLimits": map[string]any{
 			"limitId":   "codex",
@@ -40,7 +38,6 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	})
 	ev1 := h.waitEvent(func(m map[string]any) bool { return m["type"] == "rate_limit_event" })
 
-	// 2. 非默认 Spark 桶更新（独立额度桶 codex_bengalfox）
 	h.srv.notify("account/rateLimits/updated", map[string]any{
 		"rateLimits": map[string]any{
 			"limitId":   "codex_bengalfox",
@@ -89,7 +86,6 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	if watchTriggers != 2 {
 		t.Fatalf("Spark 桶推送后 watchTriggers = %d, want 2", watchTriggers)
 	}
-	// 同值再次推送不得重复唤醒 QuotaWatch
 	now = now.Add(time.Second)
 	sink.RateLimit(info2)
 	if watchTriggers != 2 {
@@ -110,7 +106,6 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 		t.Fatalf("多桶窗口数值或归属不对：%+v", stored.Windows)
 	}
 
-	// 验证客户端侧 Headline 仍为默认周限，不被高占用的 Spark 桶抢占
 	rawSnap, err := json.Marshal(stored)
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +118,6 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 		t.Fatalf("Headline 应为默认周限(34%%)：%+v (ok=%v)", head, ok)
 	}
 
-	// 确认空窗口通知未产生多余的 rate_limit_event（总共仅 2 条）
 	rateEvents := 0
 	for _, line := range h.outBuf.Lines() {
 		if line["type"] == "rate_limit_event" {

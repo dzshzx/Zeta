@@ -56,8 +56,6 @@ func applyWireStepPatch(t *testing.T, cur []map[string]any, rawMsg []byte) []map
 	return slices.Replace(cur, msg.At, msg.At+msg.Remove, msg.Items...)
 }
 
-// TestWorkGroupStepPatchLinearPayload 验证 40 步大参数工作组开启 lean_steps + step_patch 后：
-// 总推送体积接近线性增长而非平方级，同窗口内完成+追加合并为单条 step_patch，toThought 删步安全回退整条替换。
 func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 	var mu sync.Mutex
 	var rawLean [][]byte
@@ -87,7 +85,7 @@ func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 	rawLean = nil
 	mu.Unlock()
 
-	content := strings.Repeat("line of file content\n", 150) // ~3 KB per Write input
+	content := strings.Repeat("line of file content\n", 150)
 	const stepCount = 40
 	for i := range stepCount {
 		stepID := fmt.Sprintf("tu-%d", i)
@@ -184,7 +182,6 @@ func TestStepPatchCoalescedWindowAndToThoughtFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 初始化 2 个步骤的工作组（步数 >= 2 以便下一步同窗变更走 step_patch）。
 	_, _ = c.Call(func() (any, error) {
 		c.r.ApplyAssistant(transcript.Message{ID: "m1", Content: transcript.Content{Blocks: []transcript.Block{
 			{Type: "tool_use", ID: "t1", Name: "Bash", Input: json.RawMessage(`{"command":"echo 1"}`)},
@@ -196,7 +193,6 @@ func TestStepPatchCoalescedWindowAndToThoughtFallback(t *testing.T) {
 	rawLean = nil
 	mu.Unlock()
 
-	// 同一个 Call / flush 窗口内：t2 完成且新增 t3 -> 合并为一条同时包含 updates 与 append 的 step_patch。
 	_, _ = c.Call(func() (any, error) {
 		c.r.ApplyUser(transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{
 			{Type: "tool_result", ToolUseID: "t2", Content: transcript.Content{Text: "done"}},
@@ -234,7 +230,6 @@ func TestStepPatchCoalescedWindowAndToThoughtFallback(t *testing.T) {
 	rawLean = nil
 	mu.Unlock()
 
-	// 非折叠 thinking 收到正文触发 toThought 从工作组删步时，不能误发 step_patch，应回退完整替换。
 	_, _ = c.Call(func() (any, error) {
 		idx := 0
 		c.r.ApplyStream(transcript.StreamEvent{Type: "message_start", Message: &transcript.Message{ID: "m3"}}, 2000)
@@ -278,13 +273,11 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 	c, l := h.conv(1, "w1"), h.link(0)
 	h.feed(c, l, initLine("s-detail"))
 
-	// 打开非精简客户端 2 对比 prompts 与 items 原貌。
 	h.call(2, "conv.open", map[string]any{
 		"conv": "w1", "session": "s-detail", "cwd": "/w",
 		"options": map[string]any{"lean_steps": false, "step_patch": false},
 	})
 
-	// 写入主对话步骤（Write + 直连手机工具）与子代理步骤（内存记录）。
 	call1, _ := json.Marshal(map[string]any{
 		"type": "assistant",
 		"message": map[string]any{
@@ -315,7 +308,6 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 		return nil, nil
 	})
 
-	// 发送两个权限请求：Write（应省去 Input，保留 has_detail）与直连手机工具（保留紧凑 Input）。
 	permWrite, _ := json.Marshal(map[string]any{
 		"type": "control_request", "request_id": "perm-write",
 		"request": map[string]any{
@@ -352,7 +344,6 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 		t.Fatalf("direct phone prompt should keep compact input: %#v", p1Lean)
 	}
 
-	// 从未 hold 对话的客户端 3（大块连接）调 conv.tool_detail：
 	key := h.state(1, "key")
 	resMain := h.call(3, "conv.tool_detail", map[string]any{"key": key, "step_id": "write-1"}).(toolDetailReply)
 	if resMain.Text != "/w/main.go\n\npackage main\n" {

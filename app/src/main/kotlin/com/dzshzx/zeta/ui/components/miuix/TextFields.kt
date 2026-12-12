@@ -161,7 +161,6 @@ fun TextField(
             compact = compact,
             leadingIcon = leadingIcon,
             ends = ends,
-            // 禁用时没有切换键，明文也遮回去，免得密钥一直露在屏幕上没法收
             masked = password && !(revealed && enabled),
             keyboardOptions = keyboard,
             keyboardActions = keyboardActions,
@@ -170,10 +169,6 @@ fun TextField(
     }
 }
 
-/**
- * [title] 不为空时放在框上方，[modifier] 给标题和框整体，框横向撑满。标题缩进 [inset]（框的内边距），和框里的字对齐：框外的字对齐框里的字，和 Miuix
- * 分组小标题、组下说明对齐卡片里的字是同一条规矩，所以在编辑页上字段名、分组小标题 SmallTitle、框下说明 FooterHint 是同一条左缘。
- */
 @Composable
 private fun TitledField(
     title: String?,
@@ -191,10 +186,6 @@ private fun TitledField(
     }
 }
 
-/**
- * 字段名：输入框上方的标题（[TextField] 的 title）和表单弹层里的字段标题共用这一个样子。和 Miuix 分组小标题 一样用偏淡的
- * onBackgroundVariant，和下面正文色的选项、框里的字分得开；同一张表单里填字的和选一个的项名字长得一样。
- */
 @Composable
 internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -207,7 +198,6 @@ internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
 
 private class FieldLines(val singleLine: Boolean, val maxLines: Int, val minLines: Int)
 
-/** 框本身：Miuix 的输入框，[compact] 时换小一档的内边距和字，占位字由 [SingleLinePlaceholder] 画。 */
 @Composable
 private fun FieldBox(
     value: TextFieldValue,
@@ -231,7 +221,6 @@ private fun FieldBox(
         if (showCompactPlaceholder) ({ trailingWidthPx.intValue = it }) else null
     val trailingSlot: (@Composable () -> Unit)? =
         if (ends.isEmpty) null else ({ TrailingIcons(ends, margin, onTrailingWidthChanged) })
-    // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框；悬浮窗关闭 RuntimeShader 超椭圆时用纯 CPU Path 保持连续曲率底色与聚焦描边
     val interactionSource = remember { MutableInteractionSource() }
     val (containerMod, fieldColors) = fieldSurface(modifier, enabled, interactionSource)
     Box(containerMod, propagateMinConstraints = true) {
@@ -346,10 +335,6 @@ private fun fieldSurface(
         )
 }
 
-/**
- * 框的底：页面上照 Miuix 的输入框用实色 secondaryContainer；玻璃面板（对话框、半屏弹层，[LocalOnGlassPanel]）上： 深色取
- * [tonalFill]（14% 反白），浅色取 [fill8]（8% 中性灰），无论落在浅灰磨砂面板还是纯白分组卡里都能一眼看清边界。
- */
 @Composable
 @ReadOnlyComposable
 private fun fieldBackground(): Color {
@@ -358,7 +343,6 @@ private fun fieldBackground(): Color {
     return if (colors.isDark) colors.tonalFill else colors.fill8
 }
 
-/** 单行省略占位提示：供紧凑输入框与胶囊搜索框共用，避免折行撑高输入容器；无障碍提示已同步到外层输入节点，此处对读屏隐藏。 */
 @Composable
 private fun SingleLinePlaceholder(
     text: String,
@@ -377,7 +361,6 @@ private fun SingleLinePlaceholder(
     )
 }
 
-/** 计算紧凑占位提示右侧应预留的避让宽度：优先用行尾区域实测宽度，首帧未测量前按显式尾标估算，避免与密码切换键或自定义尾标叠字。 */
 private fun compactPlaceholderEndPadding(
     ends: FieldEnds,
     margin: DpSize,
@@ -391,7 +374,6 @@ private fun compactPlaceholderEndPadding(
     return revealedWidth + trailingWidth + endInset
 }
 
-/** 框末尾的几样：清除键（[onClear] 不为空时）、显示切换键（[revealed] 不为空时）、调用方的 [trailing]。 */
 private class FieldEnds(
     val onClear: (() -> Unit)?,
     val revealed: Boolean?,
@@ -450,7 +432,6 @@ private fun TrailingIcons(
     }
 }
 
-/** 将外部 [String] 值与本地 `TextFieldValue` 光标/待确认队列对齐，避免弹层跨帧延迟引发误回滚。 */
 @Composable
 private fun rememberSyncedFieldValue(
     value: String,
@@ -484,7 +465,6 @@ private fun rememberSyncedFieldValue(
     return res.shown to handleChange
 }
 
-/** 跟踪尚未被调用方 [value] 追平的本地输入，避免 Miuix 弹层跨帧延迟期间把刚打出的字误回滚。 */
 private class StringFieldSync(initial: String) {
     var lastValue: String = initial
     val pending: ArrayDeque<TextFieldValue> = ArrayDeque()
@@ -560,7 +540,6 @@ private data class SyncResolution(
     val rewriteBeforeEdit: Boolean = false,
 )
 
-/** 调用方改写或滤掉光标前字符时保留未改动后缀对应的光标位置，其余情况夹紧到新文本范围。 */
 private fun adjustedSelection(value: String, typed: TextFieldValue): TextRange {
     if (typed.selection.collapsed && value.length < typed.text.length) {
         val suffix = typed.text.substring(typed.selection.end)
@@ -583,22 +562,16 @@ private fun insideMargin(compact: Boolean) =
 private fun fieldTextStyle(compact: Boolean) =
     if (compact) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.main
 
-/** 小一档的内边距：框高约 42dp，和 Miuix 搜索框（最低 45dp）、图标按钮（40dp）同一量级。 */
 private val CompactInsideMargin = DpSize(12.dp, 10.dp)
 
-/** 框里图标的大小（20dp），对齐 [IconButtonSize.Medium] 图标与 Miuix 搜索框清除键图标。 */
 private val IconSize = IconButtonSize.Medium.icon
 
-/** 前置图标和文字的间隔，同 Miuix 搜索框。 */
 private val LeadingGap = 8.dp
 
-/** 显示切换键用的平图标按钮档位：图标同 [IconSize]，外框撑到 [ButtonSize]，和 Miuix 的清除键一样大。 */
 private val KeySize = IconButtonSize.Medium
 
-/** 框里键的点击区边长（40dp），对齐 [IconButtonSize.Large] 外框与 Miuix 搜索框的清除键。 */
 private val ButtonSize = IconButtonSize.Large.box
 
-/** 键的图标到点击区边缘的空白。 */
 private val ButtonInset = (ButtonSize - IconSize) / 2
 
 /** 搜索框单行占位提示的内边距：避开 Miuix `InputField` 默认前置搜索图标与尾部边距。 */
@@ -725,7 +698,6 @@ fun GlassSearchInputField(
     }
 }
 
-/** 搜索框展开时右侧的关闭图标按钮：玻璃模式下使用同尺寸液态玻璃 `×` 圆钮，避免无底文字在滚动列表上叠字。 */
 @Composable
 private fun SearchCancelIconButton(
     description: String,

@@ -14,8 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 全局手动排序的分组和先后：固定分为「置顶」与「对话」两组，按 Rank 降序排（不看 Updated/Replied），相同时按 Key；
-// 新开的会话未出现在列表时 Rank 默认为 now，自动排在最上面。
 func TestUnifiedManualGroupAndOrder(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _, _ := newHubIn(t, d)
@@ -32,7 +30,6 @@ func TestUnifiedManualGroupAndOrder(t *testing.T) {
 		{ID: "gone", Created: midnight + 5*hour, Replied: midnight + 5*hour, Rank: 100, Archived: true},
 	}})
 	g := h.Groups(now, hostlink.Session{})
-	// Rank 相同（old-busy、old 都是 5）时按 Key
 	if !reflect.DeepEqual(ids(g.Pinned), []string{"pinned2", "pinned"}) || !reflect.DeepEqual(ids(g.Chats), []string{"new", "old", "old-busy"}) {
 		t.Errorf("分组先后不对：pinned=%v chats=%v", ids(g.Pinned), ids(g.Chats))
 	}
@@ -46,7 +43,6 @@ func TestUnifiedManualGroupAndOrder(t *testing.T) {
 	}
 }
 
-// manualHub 是列着一台设备的中枢，会话按 ranks 给的位置（会话号 s0、s1……），pinned 里的置顶。
 func manualHub(t *testing.T, ranks []float64, pinned ...string) (*Hub, *hubtest.Devices, string) {
 	t.Helper()
 	d := hubtest.NewDevices()
@@ -62,7 +58,6 @@ func manualHub(t *testing.T, ranks []float64, pinned ...string) (*Hub, *hubtest.
 	return h, d, x.ID
 }
 
-// session 是设备 id 上的会话 sid。
 func session(id, sid string) hostlink.Session { return hostlink.Session{Backend: id, ID: sid} }
 
 func sessionPtr(id, sid string) *hostlink.Session {
@@ -70,7 +65,6 @@ func sessionPtr(id, sid string) *hostlink.Session {
 	return &s
 }
 
-// orders 是发出的 sessions.order：会话号 → 位置。
 func orders(t *testing.T, d *hubtest.Devices) map[string]float64 {
 	t.Helper()
 	out := map[string]float64{}
@@ -89,7 +83,6 @@ func orders(t *testing.T, d *hubtest.Devices) map[string]float64 {
 	return out
 }
 
-// 拖到两行中间取两者的中点，拖到最上面、最下面比挨着的大、小 1000；界面马上照新位置排。
 func TestMovePicksMidpointTopAndBottom(t *testing.T) {
 	cases := []struct {
 		what       string
@@ -126,7 +119,6 @@ func TestMovePicksMidpointTopAndBottom(t *testing.T) {
 	}
 }
 
-// 中点分不开（等于邻居）时，从落点往下挨着的几行在上面那行和下一个分得开的行之间均匀重排，逐个发 sessions.order。
 func TestMoveSpreadsWhenThereIsNoRoom(t *testing.T) {
 	h, d, id := manualHub(t, []float64{400, 300, 300, 100, 50})
 	if !h.Move(session(id, "s4"), sessionPtr(id, "s1"), false, true, func(err error) { t.Error(err) }) {
@@ -155,7 +147,6 @@ func TestMoveSpreadsWhenThereIsNoRoom(t *testing.T) {
 	}
 }
 
-// 落回原处、拖到自己身上无效；置顶组内照常调序；支持跨组拖进置顶区、拖回对话区、以及拖进原本空的置顶区。
 func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	h, d, id := manualHub(t, []float64{400, 300, 200, 100}, "s0", "s1")
 	nope := func(what string, drag, onto string, targetPinned, below bool) {
@@ -171,14 +162,12 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	if got := d.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("发出了 %v", got)
 	}
-	// 置顶组内调序
 	if !h.Move(session(id, "s1"), sessionPtr(id, "s0"), true, false, func(err error) { t.Error(err) }) {
 		t.Fatal("置顶组里没挪")
 	}
 	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"s1": 1400}) {
 		t.Errorf("置顶组里：发出 %v", got)
 	}
-	// 普通对话 s3 跨组拖进置顶组（落在 s1 与 s0 之间）
 	if !h.Move(session(id, "s3"), sessionPtr(id, "s1"), true, true, func(err error) { t.Error(err) }) {
 		t.Fatal("跨组置顶没挪")
 	}
@@ -191,7 +180,6 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 		!strings.Contains(calls[1], `sessions.order {"rank":900,"session":"s3"}`) {
 		t.Fatalf("跨组置顶核心调用不对：%v", calls)
 	}
-	// 置顶对话 s0 跨组拖回对话组顶部（落在 s2 上方）
 	if !h.Move(session(id, "s0"), sessionPtr(id, "s2"), false, false, func(err error) { t.Error(err) }) {
 		t.Fatal("跨组取消置顶没挪")
 	}
@@ -205,7 +193,6 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 		t.Fatalf("跨组取消置顶核心调用不对：%v", calls)
 	}
 
-	// 原本无置顶会话时，把普通对话拖进空置顶区（target == nil）：只发 sessions.pin
 	h2, d2, id2 := manualHub(t, []float64{300, 200})
 	if !h2.CanMove(session(id2, "s1"), nil, true, false) ||
 		!h2.Move(session(id2, "s1"), nil, true, false, func(err error) { t.Error(err) }) {
@@ -220,7 +207,6 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	}
 }
 
-// 核心拒绝 sessions.order 或 sessions.pin 时改回原来的位置与置顶状态，原因交给 failed。
 func TestMoveRevertsWhenTheCoreRefuses(t *testing.T) {
 	h, d, id := manualHub(t, []float64{400, 300, 200})
 	d.FailMethod("sessions.order", errors.New("写不进去"))
@@ -238,7 +224,6 @@ func TestMoveRevertsWhenTheCoreRefuses(t *testing.T) {
 		t.Errorf("s2 的位置 %v", r)
 	}
 
-	// 跨组置顶时 sessions.pin 失败：置顶状态与 Rank 全部回滚
 	h2, d2, id2 := manualHub(t, []float64{400, 200}, "s0")
 	d2.FailMethod("sessions.pin", errors.New("不让置顶"))
 	var pinFailed []error
@@ -253,7 +238,6 @@ func TestMoveRevertsWhenTheCoreRefuses(t *testing.T) {
 		t.Errorf("跨组 pin 失败未完整回滚：pinned=%v chats=%v rank=%v", ids(g2.Pinned), ids(g2.Chats), find(h2, "s1").Rank)
 	}
 
-	// 本地待迁置顶跨组取消置顶失败时，本地置顶标记一并回滚
 	h3, d3, id3 := manualHub(t, []float64{400, 200})
 	h3.pins.keys[id3+"/s0"] = true
 	h3.changed()
@@ -267,7 +251,6 @@ func TestMoveRevertsWhenTheCoreRefuses(t *testing.T) {
 	}
 }
 
-// 落在末尾且上一行 Rank 极大以致减 rankGap 分不开时，spread 不应越界 panic。
 func TestSpreadAtTailWithHugeRankDoesNotPanic(t *testing.T) {
 	list := []hostlink.Session{
 		{ID: "s0", Rank: 1e20},
@@ -278,9 +261,6 @@ func TestSpreadAtTailWithHugeRankDoesNotPanic(t *testing.T) {
 	}
 }
 
-// 取消置顶与置顶的落位规则：
-// 取消置顶：活动会话放到对话区首位；已结束会话放到对话区最后一个活动会话下方（无活动会话时即首位）。
-// 置顶：放到置顶区首位（含置顶已归档会话）。核心拒绝 sessions.pin 时 Rank 一并回滚。
 func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
@@ -298,7 +278,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	}})
 	h.Groups(now, hostlink.Session{})
 
-	// 1. 取消置顶活动会话 pin-live：移到对话区第 1 位
 	h.TogglePin(find(h, "pin-live"), func(err error) { t.Error(err) })
 	g := h.Groups(now, hostlink.Session{})
 	if got := ids(g.Chats); !reflect.DeepEqual(got, []string{"pin-live", "live1", "live2", "ended1", "ended2"}) {
@@ -308,7 +287,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("活动会话取消置顶发出的 order = %v", got)
 	}
 
-	// 2. 取消置顶已结束会话 pin-ended：放到最后一个活动会话 live2 的下方（ended1 上方）
 	h.TogglePin(find(h, "pin-ended"), func(err error) { t.Error(err) })
 	g = h.Groups(now, hostlink.Session{})
 	if got := ids(g.Chats); !reflect.DeepEqual(got, []string{"pin-live", "live1", "live2", "pin-ended", "ended1", "ended2"}) {
@@ -318,7 +296,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("已结束会话取消置顶发出的 order = %v", got)
 	}
 
-	// 3. 置顶旧会话 ended2：移到置顶区首位（pin-top 上方）
 	h.TogglePin(find(h, "ended2"), func(err error) { t.Error(err) })
 	g = h.Groups(now, hostlink.Session{})
 	if got := ids(g.Pinned); !reflect.DeepEqual(got, []string{"ended2", "pin-top"}) {
@@ -328,7 +305,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("置顶旧会话发出的 order = %v", got)
 	}
 
-	// 4. 置顶已归档会话 arch1：取消归档并移到置顶区首位
 	h.TogglePin(find(h, "arch1"), func(err error) { t.Error(err) })
 	g = h.Groups(now, hostlink.Session{})
 	if got := ids(g.Pinned); !reflect.DeepEqual(got, []string{"arch1", "ended2", "pin-top"}) {
@@ -338,7 +314,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("置顶已归档会话发出的 order = %v", got)
 	}
 
-	// 5. 核心拒绝 sessions.pin 时 Rank 一并回滚
 	d.FailMethod("sessions.pin", errors.New("拒绝"))
 	var failed []error
 	oldRank := find(h, "ended1").Rank
@@ -349,7 +324,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	d.FailMethod("sessions.pin", nil)
 	d.TakeCallStrings("sessions.")
 
-	// 6. 对话区全是已结束会话时，取消置顶已结束会话放到首位
 	d2 := hubtest.NewDevices()
 	h2, _ := newHub(t, d2)
 	x2, _ := h2.AddHost("box2", "", d2.Found("box2"))
@@ -364,7 +338,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("无活动会话时已结束会话取消置顶应在首位：%v", got)
 	}
 
-	// 7. 对话区全是活动会话时，取消置顶已结束会话放到末尾（最后一个活动会话下方）
 	d3 := hubtest.NewDevices()
 	h3, _ := newHub(t, d3)
 	x3, _ := h3.AddHost("box3", "", d3.Found("box3"))
@@ -379,7 +352,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("全是活动会话时已结束会话取消置顶应在末尾：%v", got)
 	}
 
-	// 8. 已归档且已置顶会话取消置顶：留在归档组，不改写 Rank 也不发 sessions.order
 	d4 := hubtest.NewDevices()
 	h4, _ := newHub(t, d4)
 	x4, _ := h4.AddHost("box4", "", d4.Found("box4"))
@@ -397,7 +369,6 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	}
 }
 
-// 取消归档落位规则：活动会话放对话区首位，已结束会话放最后一个活动会话下方，批量时保持各自相对顺序；失败时回滚 Rank。
 func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
@@ -413,7 +384,6 @@ func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 	}})
 	h.Groups(now, hostlink.Session{})
 
-	// 批量取消归档混合活动与已结束会话
 	h.SetArchived([]hostlink.Session{find(h, "a-live"), find(h, "a-end1"), find(h, "a-end2")}, false, func(err error) { t.Error(err) })
 	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"a-live", "l1", "a-end1", "a-end2", "e1"}) {
 		t.Fatalf("批量取消归档后顺序不对：%v", got)
@@ -422,7 +392,6 @@ func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("批量取消归档发出的 order = %v", got)
 	}
 
-	// 核心拒绝 sessions.archive(false) 时，Archived 与 Rank 全部回滚
 	d.FailMethod("sessions.archive", errors.New("写失败"))
 	var failed []error
 	oldRank := find(h, "a-fail").Rank
@@ -434,7 +403,6 @@ func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("重复入参应去重，实际调用：%v", calls)
 	}
 
-	// 陈旧快照中仍为 Archived=true 但 Hub 已取消归档的会话应被过滤，不发 RPC 也不误回滚
 	stale := find(h, "a-live")
 	stale.Archived = true
 	h.SetArchived([]hostlink.Session{stale}, false, func(err error) { t.Errorf("不应触发：%v", err) })
@@ -442,7 +410,6 @@ func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 		t.Fatalf("陈旧快照未被过滤：calls=%v session=%+v", calls, find(h, "a-live"))
 	}
 
-	// 在途取消归档失败前，若核心已推来 Archived=false，则旧失败不应将其强行改回 Archived=true
 	var bg []func()
 	origRun := h.run
 	h.run = func(fn func()) { bg = append(bg, fn) }
@@ -457,8 +424,6 @@ func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 	}
 }
 
-// 跨组拖拽、菜单置顶/取消置顶与取消归档在 sessions.pin / sessions.archive 与 sessions.order 之间收到带旧 Rank 的中间推送，
-// 或在 sessions.order 返回后收到迟到的旧 Rank 推送时，分组顺序不得跳变；确认或外部新值到达后恢复正常跟随。
 func TestPendingRankGuardsMidPushJump(t *testing.T) {
 	now := time.Now()
 	drainOne := func(q *[]func()) {
@@ -471,7 +436,6 @@ func TestPendingRankGuardsMidPushJump(t *testing.T) {
 		fn()
 	}
 
-	// 1. 跨组拖出置顶：sessions.pin 完成瞬间核心推回旧 Rank，以及 sessions.order 返回后迟到的旧 Rank 推送，都不应导致跳回列表深处
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
 	x, _ := h.AddHost("box", "", d.Found("box"))
@@ -489,26 +453,22 @@ func TestPendingRankGuardsMidPushJump(t *testing.T) {
 	if !h.Move(find(h, "s0"), sessionPtr(x.ID, "s1"), false, false, func(err error) { t.Error(err) }) {
 		t.Fatal("跨组取消置顶没挪")
 	}
-	// 第一步 sessions.pin 完成并排入 sessions.order，此时模拟 zeta-helper 立即推回带旧 Rank=100 的中间状态
 	drainOne(&bg)
 	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 100, Pinned: false}}})
 	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s0", "s1", "s2", "s3"}) {
 		t.Fatalf("sessions.pin 中间推送冲掉了乐观 Rank，导致跳变：%v", got)
 	}
-	// 第二步 sessions.order 返回后，若来自 sessions.pin 阶段的旧推送迟到，仍不得回跳
 	drainOne(&bg)
 	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 100, Pinned: false}}})
 	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s0", "s1", "s2", "s3"}) {
 		t.Fatalf("sessions.order 返回后的迟到旧推送冲掉了新 Rank：%v", got)
 	}
-	// 收到确认新 Rank=1400 后释放保护，后续外部修改 Rank=250 应正常生效
 	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 1400, Pinned: false}}})
 	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 250, Pinned: false}}})
 	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s1", "s2", "s0", "s3"}) {
 		t.Fatalf("确认后外部新 Rank 未生效：%v", got)
 	}
 
-	// 2. 菜单 TogglePin 取消置顶与 SetArchived(false) 取消归档：同类中间推送均不得跳变
 	d2 := hubtest.NewDevices()
 	h2, _ := newHub(t, d2)
 	x2, _ := h2.AddHost("box2", "", d2.Found("box2"))
@@ -538,7 +498,6 @@ func TestPendingRankGuardsMidPushJump(t *testing.T) {
 	}
 	drainOne(&bg2)
 
-	// 3. sessions.order 失败回滚后释放保护，且并发二次移动不被前一次完成/失败误清
 	d3 := hubtest.NewDevices()
 	h3, _ := newHub(t, d3)
 	x3, _ := h3.AddHost("box3", "", d3.Found("box3"))
@@ -551,12 +510,10 @@ func TestPendingRankGuardsMidPushJump(t *testing.T) {
 	var bg3 []func()
 	h3.run = func(fn func()) { bg3 = append(bg3, fn) }
 
-	// 第一次移动 s3 到首位（Rank=1400）失败前，立即第二次移动 s3 到 s1/s2 之间（Rank=350）
 	h3.Move(find(h3, "s3"), sessionPtr(x3.ID, "s1"), false, false, func(error) {})
 	h3.Move(find(h3, "s3"), sessionPtr(x3.ID, "s1"), false, true, func(err error) { t.Error(err) })
 	d3.FailMethod("sessions.order", hubtest.Refuse("第一次失败", "io_error"))
 	drainOne(&bg3)
-	// 第一次失败不得清掉第二次的在途保护，此时旧推送 Rank=200 仍应保持 s3 在 s1/s2 之间
 	d3.Push(x3.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s3", Rank: 200}}})
 	if got := ids(h3.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s1", "s3", "s2"}) {
 		t.Fatalf("前一次失败误清了后一次的在途保护：%v", got)
@@ -567,7 +524,6 @@ func TestPendingRankGuardsMidPushJump(t *testing.T) {
 		t.Fatalf("第二次移动完成后顺序不对：%v", got)
 	}
 
-	// 单次 sessions.order 失败回滚后，应立即释放保护，后续核心推送的新 Rank 正常生效
 	d3.FailMethod("sessions.order", hubtest.Refuse("拒绝写入", "io_error"))
 	var orderFailed []error
 	h3.Move(find(h3, "s2"), sessionPtr(x3.ID, "s1"), false, false, func(err error) { orderFailed = append(orderFailed, err) })

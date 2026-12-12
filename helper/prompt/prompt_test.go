@@ -39,7 +39,6 @@ const formLine = `{"type":"control_request","request_id":"e","request":{"subtype
 const urlLine = `{"type":"control_request","request_id":"u","request":{"subtype":"elicitation","mcp_server_name":"eli","message":"去登录",
 	"mode":"url","url":"https://example.com/a","elicitation_id":"x"}}`
 
-// sameJSON 按值比较两段 JSON（对象里键的先后不算）。
 func sameJSON(t *testing.T, what string, got []byte, want string) {
 	t.Helper()
 	var g, w any
@@ -275,7 +274,6 @@ func TestRespondRejects(t *testing.T) {
 	}
 }
 
-// 回答时 answers 换掉参数里原有的那一项、留在原位，其余各项的先后照旧。
 func TestAnswerKeepsInputOrder(t *testing.T) {
 	p := mustParse(t, `{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion",
 		"input":{"z":1,"answers":{"旧":"x"},"questions":[],"a":2}}}`)
@@ -462,7 +460,6 @@ func TestElicit(t *testing.T) {
 	}
 }
 
-// 要用户回答还是只确认：提问和 MCP 表单是回答。
 func TestAsksInput(t *testing.T) {
 	for line, want := range map[string]bool{bashLine: false, planLine: false, askLine: true, formLine: true, urlLine: true} {
 		p := mustParse(t, line)
@@ -496,7 +493,6 @@ func withoutCodes(t *testing.T, got []byte) []byte {
 	return marshal(t, m)
 }
 
-// 通知那一句带种类码：客户端按自己的语言出字，Notice 仍是源语言；旧核心没给种类码时照 Notice。
 func TestNoticeCodes(t *testing.T) {
 	cases := []struct{ line, zh, en string }{
 		{bashLine, "请求使用 Bash", "Zeta wants to use Bash"},
@@ -517,7 +513,6 @@ func TestNoticeCodes(t *testing.T) {
 	}
 }
 
-// 表单各项的错误用回应的那个客户端的语言写，个数照英文的单复数。
 func TestContentInEnglish(t *testing.T) {
 	length, two := 1, 2.0
 	fields := []Field{{Key: "a", Kind: FieldText, Required: true}, {Key: "b", Kind: FieldText, MaxLength: &length},

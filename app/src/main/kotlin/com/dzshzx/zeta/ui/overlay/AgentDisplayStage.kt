@@ -87,7 +87,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 镶在收起胶囊右侧的 18×32dp 实时微缩画面。平时安静地放后台屏幕的缩略画面（休眠时是休眠前那一帧，调暗）； 后台屏幕上有点按、滑动时外圈泛起一下柔和的呼吸微光。 */
 @Composable
 internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) {
     LiveFrames(screen, FrameRate.Thumbnail)
@@ -111,7 +110,6 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
                     scaleX = scale
                     scaleY = scale
                 }
-                // 外圈微光画在裁切之前，才能溢出画面边缘
                 .drawBehind { drawLensGlow(pulse.value, accent, glowPath) }
                 .clip(LensShape)
                 .background(colors.secondaryContainer)
@@ -123,7 +121,6 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
     )
 }
 
-/** 微缩画面外圈的呼吸微光：两层由外到内渐浓，随 [p] 散开、淡去。 */
 private fun DrawScope.drawLensGlow(p: Float, accent: Color, path: Path) {
     if (p <= 0.01f) return
     drawGlowLayer(3.dp, 0.16f, p, accent, path)
@@ -147,7 +144,6 @@ private fun DrawScope.drawGlowLayer(
     )
 }
 
-/** 微缩画面本身：有帧画帧（休眠时调暗），还没有帧时中间一个小点。 */
 private fun DrawScope.drawLensFrame(
     current: VirtualScreen.Frame?,
     asleep: State<Boolean>,
@@ -169,7 +165,6 @@ private fun DrawScope.drawLensFrame(
     }
 }
 
-/** 微缩画面上刚才那一下的落点，和随微光变色的描边。 */
 private fun DrawScope.drawLensTouch(
     mark: TouchMark?,
     p: Float,
@@ -195,10 +190,6 @@ private fun DrawScope.drawLensTouch(
     )
 }
 
-/**
- * 画廊装裱式的展开画面：外框 28dp + 10dp 留白 + 内画框 18dp 的同心圆角；画布尺寸 [canvas] 由窗口那边算好。 手指直接在画面上点按、滑动就是接管（Claude
- * 的手机操作先等着），坐标按画面归一化后作用到后台屏幕； 下面一行是应用名和模式，“接管 / 继续”与“全屏”。
- */
 @Composable
 internal fun AgentDisplayStage(
     focus: OverlayFocus,
@@ -214,7 +205,6 @@ internal fun AgentDisplayStage(
     val hasFrame by remember { derivedStateOf { frame.value != null } }
     val colors = MiuixTheme.colorScheme
     val phase = focus.phase
-    // 暂停（橙）和接管（紫）都描边、都显示“继续”，颜色和文字跟着阶段走，分得开
     val held = phase.held
     val view = LocalView.current
     val placement = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -230,9 +220,7 @@ internal fun AgentDisplayStage(
     ) {
         Box(
             modifier =
-                Modifier
-                    // 尺寸按后台屏幕的比例和屏幕剩下的高度算好（横屏时收小），画面不变形
-                    .size(canvas.width.dp, canvas.height.dp)
+                Modifier.size(canvas.width.dp, canvas.height.dp)
                     .onGloballyPositioned { placement[0] = it }
                     .clip(StageCanvasShape)
                     .background(colors.secondaryContainer)
@@ -266,7 +254,6 @@ internal fun AgentDisplayStage(
     }
 }
 
-/** 画面下面一行：应用名和模式，没接管时的“接管”与“全屏”。 */
 @Composable
 private fun StageControls(
     focus: OverlayFocus,
@@ -283,7 +270,6 @@ private fun StageControls(
         val app = focus.appName
         Text(
             text = if (!app.isNullOrBlank()) "$app · $mode" else mode,
-            // 状态色只在卡片头的接管图标上，这一句是应用名和模式的说明，用说明灰
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
@@ -292,7 +278,6 @@ private fun StageControls(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        // 暂停或接管着时，「继续」「交还」只在胶囊操作栏里出现一次，画面下面不再放
         if (!held) {
             ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
             Spacer(Modifier.width(6.dp))
@@ -301,7 +286,6 @@ private fun StageControls(
     }
 }
 
-/** 点“全屏”：从展开画面在屏幕上的位置放大出去；画面已经不在界面上时不动。 */
 private fun openFullscreen(
     coordinates: LayoutCoordinates?,
     view: View,
@@ -316,7 +300,6 @@ private fun openFullscreen(
     )
 }
 
-/** 手指在画面上的点按、滑动转给后台屏幕，坐标按画面归一化。第一下就是接管：先让 Claude 的手机操作等着（[takeOver]），再把这一下送过去。 */
 private suspend fun PointerInputScope.forwardTouches(
     focus: () -> OverlayFocus,
     takeOver: () -> Unit,
@@ -353,7 +336,6 @@ private suspend fun PointerInputScope.forwardTouches(
     }
 }
 
-/** 跟着手指直到全部抬起：返回最后的位置，和是否挪出过 [slop]（算滑动）。 */
 private suspend fun AwaitPointerEventScope.followStroke(
     down: PointerInputChange,
     slop: Float,
@@ -373,11 +355,9 @@ private suspend fun AwaitPointerEventScope.followStroke(
     return last to dragged
 }
 
-/** 画面里的触摸光效：点按是两层阻尼水波纹，滑动是流光尾迹。Claude 的和用户接管时的都画。 */
 @Composable
 private fun TouchEffect(mark: TouchMark?, accent: Color) {
     if (mark == null) return
-    // 画面刚出现时不补放之前那一下
     val progress = remember(mark) { Animatable(if (mark.fresh()) 0f else 1f) }
     LaunchedEffect(mark) {
         progress.animateTo(
@@ -402,7 +382,6 @@ private fun touchEffectMs(mark: TouchMark): Int =
         else -> 380
     }
 
-/** 点按：两层阻尼水波纹（长按的散得更大），中间一个渐隐的落点。 */
 private fun DrawScope.drawTapRipple(mark: TouchMark, p: Float, accent: Color) {
     val center = Offset(mark.x * size.width, mark.y * size.height)
     val radius = lerp(3.5.dp.toPx(), (if (mark.longPress) 20.dp else 15.dp).toPx(), p)
@@ -417,7 +396,6 @@ private fun DrawScope.drawTapRipple(mark: TouchMark, p: Float, accent: Color) {
     drawCircle(accent.copy(alpha = 0.92f * (1f - p * 0.7f)), 2.8.dp.toPx(), center)
 }
 
-/** 滑动：从起点拖到当前头部的流光尾迹，最后四分之一段淡出。 */
 private fun DrawScope.drawSwipeTrail(mark: TouchMark, p: Float, accent: Color) {
     val start = Offset(mark.x * size.width, mark.y * size.height)
     val head =
@@ -436,10 +414,6 @@ private fun DrawScope.drawSwipeTrail(mark: TouchMark, p: Float, accent: Color) {
     )
 }
 
-/**
- * “全屏”的放大过渡（单独的全屏窗口里画）：画面从展开画面的位置以弹簧放大贴满整屏，圆角同步过渡到屏幕的物理圆角。 放到整屏时定格在那一帧、调 [onFull]
- * 把应用移到主屏；停一会儿等应用在主屏画出来再淡出，最后 [onDone]。
- */
 @Composable
 internal fun MaterializeOverlay(
     screen: VirtualScreen,
@@ -450,13 +424,11 @@ internal fun MaterializeOverlay(
     onDone: () -> Unit,
 ) {
     var still by remember { mutableStateOf<VirtualScreen.Frame?>(null) }
-    // 定格以后就不再要帧：应用移走后后台屏幕上就不是它了
     if (still == null) LiveFrames(screen, FrameRate.Live, keepAwake = true)
     val live = screen.frames.collectAsState()
     val progress = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val startCorner = with(LocalDensity.current) { StageCanvasCorner.toPx() }
-    // 裁切用的路径每帧重设后复用，不每帧新建
     val frameOutline = remember { Path() }
     LaunchedEffect(Unit) {
         val grow = launch { progress.animateTo(1f, spring(0.88f, Spring.StiffnessMediumLow)) }
@@ -488,14 +460,12 @@ internal fun MaterializeOverlay(
     }
 }
 
-/** 拷一份只含画面那一截的位图：帧的位图是轮换重用的，定格要自己的一份。 */
 private fun freeze(frame: VirtualScreen.Frame): VirtualScreen.Frame = runCatching {
     val bitmap = Bitmap.createBitmap(frame.bitmap, 0, 0, frame.width, frame.height)
     VirtualScreen.Frame(bitmap, bitmap.width, bitmap.height, frame.sequence)
 }
     .getOrDefault(frame)
 
-/** 刚发生的触摸才放光效。 */
 private fun TouchMark.fresh() = SystemClock.uptimeMillis() - at < FreshTouchMs
 
 private const val FreshTouchMs = 800L
@@ -503,10 +473,8 @@ private const val FreshTouchMs = 800L
 /** 滑动光效的时长（Claude 的滑动时长不随触摸一起给，取 Eta 的默认）。 */
 private const val SwipeEffectMs = 420
 
-/** 放到整屏、开始移交以后定格多久再淡出：给应用在主屏上画出第一帧的时间。 */
 private const val HandoffHoldMs = 450L
 
-/** 微缩画面的宽：收起的胶囊按它算自己多宽。 */
 internal val MicroLensWidth = 18.dp
 private val LensCorner = ZetaCorner.Compact
 private val LensShape = SquircleShape(LensCorner)

@@ -11,7 +11,6 @@ import (
 // 消息操作在列表里的落脚处（同手机版 MessageActions.kt、ChatItems.kt）：做什么由调用方给（UserMenu、Actions），
 // 这里只管画在哪、编辑时藏起哪些。
 
-// shownRows 是列表显示几行：编辑一条消息时只显示到它为止，它之后的发出后会被替换（照手机版）。
 func (ch *Chat) shownRows() int {
 	if ch.Editing == "" {
 		return len(ch.items)
@@ -22,7 +21,6 @@ func (ch *Chat) shownRows() int {
 	return len(ch.items)
 }
 
-// editingEdge 是用户消息气泡的描边：正在编辑的那条描一圈主题色，别的没有。
 func (ch *Chat) editingEdge(c *ui.Context, it items.Item) ui.Color {
 	if ch.Editing != "" && it.ID == ch.Editing {
 		return widget.Of(c).Primary
@@ -30,8 +28,6 @@ func (ch *Chat) editingEdge(c *ui.Context, it items.Item) ui.Color {
 	return ui.Color{}
 }
 
-// roundAt 是挂在第 row 个条目下面的那一轮：这一项是那一轮用户消息的 round_last、调用方给了 Actions 时 ok 为真，
-// user 是那条用户消息，later 是之后还有几轮。
 func (ch *Chat) roundAt(row int) (user items.Item, later int, ok bool) {
 	if ch.Actions == nil {
 		return items.Item{}, 0, false
@@ -43,13 +39,11 @@ func (ch *Chat) roundAt(row int) (user items.Item, later int, ok bool) {
 	return ch.items[ch.users[k]], len(ch.users) - 1 - k, true
 }
 
-// laterThan 是第 row 个条目（一条用户消息）之后还有几轮。
 func (ch *Chat) laterThan(row int) int {
 	k, _ := slices.BinarySearch(ch.users, row)
 	return len(ch.users) - 1 - k
 }
 
-// actions 画挂在第 row 个条目下面的那一轮的操作（回答的画在复制键后面）。
 func (ch *Chat) actions(c *ui.Context, row int) {
 	if user, later, ok := ch.roundAt(row); ok {
 		ch.Actions(c, user, later)
@@ -70,7 +64,6 @@ func (ch *Chat) actionRow(c *ui.Context, row int, top float32) {
 	ui.Row(c).AlignItems(ui.Center).Margin(top, 0, actionGap, -8).Children(func() { ch.Actions(c, user, later) })
 }
 
-// actionGap 是操作排下面留的空。
 const actionGap = 4
 
 // ActionButton 是回答下面那排的一个操作键，和复制键一个样子：标准中号平圆钮、次要色图标。

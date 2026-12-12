@@ -188,7 +188,6 @@ func ListedFiles(e *harness.Env, pinned map[string]bool) []string {
 	return ListedFrom(e, files, pinned)
 }
 
-// newestListed 是最新的 ListLimit 份会单独列出的记录；子代理的不列，也不占名额。
 func newestListed(newest []string) []string {
 	files := make([]string, 0, min(len(newest), ListLimit))
 	for _, path := range newest {

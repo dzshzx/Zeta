@@ -65,19 +65,15 @@ import com.dzshzx.zeta.ui.tasks.taskStateTone
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 抽屉里一项点了去哪儿：每个入口只有一个去处，对照表测试按它核对。 */
 internal sealed interface SheetTarget {
-    /** 子代理查看页（执行树根节点 ID，或子代理任务的 tool_use id）。 */
     data class Subagent(val id: String) : SheetTarget
 
-    /** 普通后台任务的详情。 */
     data class Task(val id: String) : SheetTarget
 
     data object AgentTreeBoard : SheetTarget
 
     data object SwarmBoard : SheetTarget
 
-    /** 一次工作流的页面，[run] 是哪一次。 */
     data class Workflow(val run: String) : SheetTarget
 
     data object TasksPanel : SheetTarget
@@ -85,7 +81,6 @@ internal sealed interface SheetTarget {
     data object ScreenViewer : SheetTarget
 }
 
-/** 抽屉卡片里的一行：[status] 是行尾状态字（失败只在这里显示）。 */
 @Immutable
 internal data class SheetRow(
     val title: String,
@@ -105,10 +100,6 @@ internal enum class SheetCardKind {
     Screen,
 }
 
-/**
- * 「后台与多代理」页签里的一张卡片。执行树与后台任务卡片有还没完的子项时：顶部只是标题（不可点、没有箭头），子项行各自直达，底部一个「进入……」；
- * 子项都结束了、工作板与虚拟屏卡片：整行可点（[rowTarget]）加行尾箭头。
- */
 @Immutable
 internal data class SheetCard(
     val kind: SheetCardKind,
@@ -164,7 +155,6 @@ private fun buildStatusSheetModel(
     )
 }
 
-/** 泳道胶囊与「⋮」菜单「后台与多代理」共用的半屏抽屉：顶部双页签切换「待办清单」与「后台与多代理」。[onOpen] 按 [SheetTarget] 打开对应页面。 */
 @Composable
 internal fun ComposerStatusSheet(
     show: Boolean,
@@ -190,7 +180,6 @@ internal fun ComposerStatusSheet(
         headerBottomContent = headerTabs,
     ) {
         TabContent(tab = model.effectiveTab, label = "status-sheet-tab") { tab ->
-            // 面板正文本来按 SheetBlockGap 隔开各张卡片，动画容器里补回同样的间距
             Column(verticalArrangement = Arrangement.spacedBy(SheetBlockGap)) {
                 when (tab) {
                     StatusSheetTab.Todos -> summary.todos?.let { TodoSheetBody(it) }
@@ -255,7 +244,6 @@ private fun TodoRowStatusMark(status: TodoStatus, completed: Boolean) {
     )
 }
 
-/** 待办一项的状态对应的记号：完成、进行中、待做。 */
 private fun todoMark(status: TodoStatus): StatusMarkKind =
     when (status) {
         TodoStatus.Completed -> StatusMarkKind.Done
@@ -314,13 +302,8 @@ private fun AgentsSheetBody(conversation: Conversation, onOpen: (SheetTarget) ->
     cards.forEach { card -> SheetCardView(card = card, onOpen = onOpen) }
 }
 
-/** 本机后台虚拟屏的样子（端上才知道）：[app] 是屏上开着的应用名。 */
 @Immutable internal data class SheetScreen(val asleep: Boolean, val app: String?)
 
-/**
- * 按对话状态算出「后台与多代理」页签的卡片（纯函数，对照表测试直接调）。工作流、执行树、工作板与后台任务按中枢给的顺序（`background.order`，新开始的在上）；
- * 顺序里没有的卡片（还没算出后台状态，或几份状态没在同一次推送里到齐）按工作流、执行树、工作板、后台任务的先后接在后面，宁可排得不准也不让卡片消失； 本机后台虚拟屏不是代理，固定在最后。
- */
 internal fun buildAgentsSheetCards(
     conversation: Conversation,
     screen: SheetScreen?,
@@ -346,7 +329,6 @@ internal fun buildAgentsSheetCards(
         listOfNotNull(screen?.let(::screenCard))
 }
 
-/** 工作流卡片：只有一次时整行点进它的页面，有几次时逐行列出，各自直达。 */
 private fun workflowCard(runs: List<WorkflowRun>): SheetCard {
     val single = runs.singleOrNull()
     return SheetCard(
@@ -375,17 +357,12 @@ private fun workflowCard(runs: List<WorkflowRun>): SheetCard {
     )
 }
 
-/**
- * 执行树卡片只逐行列出还没完的根节点（新的在上、是否还没完都由中枢算好）；已完成、出错、被结束的不占地方，进看板看。 全部结束时整张卡片收成一行，点了进看板，跟工作板卡片一个样；
- * 有告警时标题下带上告警数、圆点是告警色，出错不会因为不逐行列出而看不见。
- */
 private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
     val entry = tree.entry
     val title =
         entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
     val rows = tree.roots.filter { !it.pureSwarm && it.ongoing }.map(::agentRootRow)
     val collapsed = rows.isEmpty()
-    // 中枢给的告警（警告或出错）才带进副标题、给收起后的圆点上色；「N 运行中」已在 cardSubtitle 里
     val alertTone =
         entry
             ?.let { hubBoardTone(it.entryEndTone) }
@@ -399,7 +376,6 @@ private fun agentTreeCard(tree: ChatAgentTree): SheetCard {
         kind = SheetCardKind.AgentTree,
         title = title.singleLine(),
         subtitle = subtitle.takeIf { it != title }.orEmpty(),
-        // 有告警时圆点总是告警色（展开时失败的根节点也已不逐行列出）；没告警时只有收起成一行才给中性圆点
         dotTone = alertTone ?: StatusTone.Neutral.takeIf { collapsed },
         rowTarget = SheetTarget.AgentTreeBoard.takeIf { collapsed },
         rows = rows,
@@ -456,10 +432,6 @@ private fun swarmCard(swarm: SwarmState, processAlive: Boolean): SheetCard {
     )
 }
 
-/**
- * 后台任务卡片只列在跑的（中枢已按在跑优先、新的在前排好）；都结束了就收成一行「N 个任务已结束」，点了进后台任务面板。
- * 失败的任务不再逐行列出，标题下带上失败数、圆点标成出错色，不会因为收起而看不见。
- */
 private fun tasksCard(tasks: List<BackgroundTask>): SheetCard {
     val running = tasks.filter { it.running }
     val collapsed = running.isEmpty()
@@ -494,7 +466,6 @@ private fun tasksCard(tasks: List<BackgroundTask>): SheetCard {
     )
 }
 
-/** 子代理任务（知道是哪一步发起的）进子代理查看页，其余进任务详情。 */
 private fun taskTarget(task: BackgroundTask): SheetTarget {
     val use = task.toolUseId
     return if (task.kind == TaskKind.Agent && !use.isNullOrEmpty()) SheetTarget.Subagent(use)
@@ -513,7 +484,6 @@ private fun screenCard(screen: SheetScreen): SheetCard =
         footerTarget = null,
     )
 
-/** 四张卡片统一的标题字号。 */
 @Composable
 private fun sheetCardTitleStyle() =
     MiuixTheme.textStyles.body1.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

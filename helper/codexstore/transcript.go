@@ -121,9 +121,9 @@ type tokenUsageFields struct {
 }
 
 type summaryAcc struct {
-	items    bool // 用户消息以条目为准，见 items.go
+	items    bool
 	review   reviewState
-	subagent bool // 子代理、审查、自动审批的会话
+	subagent bool
 	cwd      string
 	model    string
 	preview  string
@@ -320,8 +320,8 @@ type timelineBuilder struct {
 	pendingSubagent map[string]subagentCallSpec
 	own             ownLines
 	items           itemState
-	line            int    // 读过的行数
-	refPrefix       string // 图片位置的前缀：正在读分叉之前那份记录时是它的会话 ID
+	line            int
+	refPrefix       string
 	forkDepth       int
 }
 
@@ -376,7 +376,6 @@ func (b *timelineBuilder) startedAt(ts int64) int {
 	return at
 }
 
-// addAssistantBlock 把一段回复内容放到 at 处。
 func (b *timelineBuilder) addAssistantBlock(ts int64, at int, blk transcript.Block) {
 	b.insertEvent(conv.HistoryEvent{
 		Type:      "assistant",
@@ -416,7 +415,6 @@ func (b *timelineBuilder) addToolResultContent(ts int64, callID string, isErr bo
 	})
 }
 
-// consumeRaw 读记录的一行；end 大于 0 时，读到编号不小于它的行返回 false。
 func (b *timelineBuilder) consumeRaw(raw []byte, end int) bool {
 	b.line++
 	var rl rolloutLine
@@ -470,7 +468,6 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 		})
 	case "event_msg":
 		b.threads.observe(rl.Payload)
-		// 步骤条目可能带着很长的输出或图片，先按类型分开，不把每一行都解析两遍
 		if bytes.Contains(rl.Payload, []byte(`"item_completed"`)) {
 			if b.items.on {
 				b.consumeItemCompleted(ts, rl.Payload)
@@ -609,7 +606,6 @@ func (b *timelineBuilder) addThinking(ts int64, text string) {
 	}
 }
 
-// addCall 加一次工具调用；是派子代理的就记下，等输出来了对上子会话。
 func (b *timelineBuilder) addCall(c pendingCall) {
 	if isSubagentToolName(c.name) {
 		if b.collectUsage {
@@ -796,7 +792,6 @@ func SearchTranscript(ctx context.Context, path, needle string) (role, text stri
 	}
 }
 
-// searchableItem 是一条用户消息或回复条目的角色与正文，别的行是空的。
 func searchableItem(raw []byte, review *reviewState) (role, text string) {
 	if !fsutil.HasAny(raw, messageMarkers...) {
 		return "", ""
@@ -855,7 +850,6 @@ func extractContentText(raw json.RawMessage) string {
 	return strings.TrimSpace(strings.Join(texts, "\n"))
 }
 
-// decodeToolInputFor 读工具 name 的参数：去掉密文，计划换成各工具通用的写法。
 func decodeToolInputFor(name string, rawArgs, rawInput json.RawMessage) map[string]any {
 	in := dropEncrypted(decodeRawToolInput(name, rawArgs, rawInput))
 	if name == "update_plan" && in["plan"] != nil {
@@ -917,7 +911,6 @@ func extractApplyPatchPath(patch string) string {
 	return ""
 }
 
-// outputText 是工具输出里的文字，不要图片。
 func outputText(raw json.RawMessage) string {
 	text, _ := codexitem.ParseOutput(raw)
 	return text

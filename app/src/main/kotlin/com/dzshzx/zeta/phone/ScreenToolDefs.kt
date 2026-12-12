@@ -27,7 +27,6 @@ internal object ScreenToolDefs {
             "Also return a screenshot taken after the action. Default false.",
         )
 
-    /** 按文字、资源 id 在屏上现找控件（不用先看屏、记编号）。 */
     private fun JsonObjectBuilder.target(insteadOfNode: Boolean = true) {
         val instead = if (insteadOfNode) " instead of node" else ""
         prop(
@@ -49,9 +48,7 @@ internal object ScreenToolDefs {
     fun title(name: String, a: JsonObject, scene: CallScene?): String? {
         val node = a.int("node")
         val control = node?.let { scene?.control(it) }
-        // 说得出字的目标：编号对应的控件上的字，或者按文字找时要找的那段
         val text = control?.label ?: a.str("match")?.takeIf { it.isNotBlank() }?.clipLine(12)
-        // 说不出字的目标：资源 id、编号、坐标
         val other =
             a.str("id")?.takeIf { it.isNotBlank() }?.let { "id=$it" }
                 ?: node?.let { Strings.phoneTitleControl(it) }
@@ -91,7 +88,6 @@ internal object ScreenToolDefs {
         }
     }
 
-    /** tap 点几下：一下是点按，两下是双击。 */
     private fun tapVerb(count: Int?): String =
         when (count) {
             2 -> Strings.phoneTitleDoubleTap()
@@ -99,11 +95,9 @@ internal object ScreenToolDefs {
             else -> Strings.phoneTitleTap()
         }
 
-    /** swipe 往哪个方向滑：看起点到终点哪个方向走得多。 */
     private fun swipeTitle(a: JsonObject): String {
         val dx = (a.int("x2") ?: 0) - (a.int("x1") ?: 0)
         val dy = (a.int("y2") ?: 0) - (a.int("y1") ?: 0)
-        // 先按住再挪的是拖动
         val drag = ((a.int("hold_ms") ?: 0) > 0).toString()
         val direction =
             when {
@@ -114,22 +108,18 @@ internal object ScreenToolDefs {
         return Strings.phoneTitleSwipe(direction, drag)
     }
 
-    /** type_text 输入什么；[control] 是编号对应的控件（知道时）。 */
     private fun typeTitle(a: JsonObject, control: SceneControl?): String {
         val value = a.str("text").orEmpty()
         return when {
             value.isEmpty() -> Strings.phoneTitleClearField()
-            // 密码框不把内容显示出来
             control?.password == true -> Strings.phoneTitleTypePassword()
             else -> Strings.phoneTitleType(value.clipLine(16))
         }
     }
 
-    /** press_key 按的键（[key] 已转成小写，没给时为 null）。 */
     private fun keyTitle(key: String?): String =
         key?.let { Strings.phoneTitleKey(it) } ?: Strings.phoneTitlePressKey()
 
-    /** wait 在等什么。 */
     private fun waitTitle(a: JsonObject): String =
         when (val request = WaitRequest.parse(a).value) {
             is WaitRequest.Control -> {
@@ -145,7 +135,6 @@ internal object ScreenToolDefs {
             null -> Strings.phoneTitleWait()
         }
 
-    /** 步骤里说要找的控件：引号里的字、id（[ControlSelector.describe] 是给 Claude 的，这里按界面语言）。 */
     private fun describe(selector: ControlSelector): String =
         listOfNotNull(
                 selector.match?.let { Strings.phoneTitleQuoted(it) },
@@ -153,7 +142,6 @@ internal object ScreenToolDefs {
             )
             .joinToString(" ")
 
-    /** open_app 打开什么：链接、设置页、intent 动作或应用。 */
     private fun openTitle(a: JsonObject): String {
         val request = OpenRequest.parse(a).value
         val action = request?.action

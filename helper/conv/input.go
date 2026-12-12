@@ -33,7 +33,6 @@ func isClearCommand(text string, images []Image, files []string) bool {
 	return strings.TrimSpace(text) == "/clear" && len(images) == 0 && len(files) == 0
 }
 
-// empty：没有字（只有空白也算没有）、没有图、没有文件。
 func (m Message) empty() bool {
 	return strings.TrimSpace(m.Text) == "" && len(m.Images) == 0 && len(m.Files) == 0
 }
@@ -191,7 +190,6 @@ func (c *Conversation) addActionError(action locales.Msg, detail string) {
 	c.r.AddNoticeMsg(action, true)
 }
 
-// stage：一条要发的消息先进列表（回答进行中时进排队，等消费时机到达再进列表）。
 func (c *Conversation) stage(text string, images []Image, files []string, waitMode sessionproto.BusySendMode) *outgoing {
 	return c.stageOutgoing(&outgoing{
 		uuid:     newUUID(),
@@ -276,7 +274,6 @@ func (c *Conversation) runShell(command, typed string) {
 	c.changed()
 }
 
-// interrupt 停止这一轮：排队的消息一并撤回放回输入框（和终端里按 Esc 一样），等着的请求一并拒绝。
 func (c *Conversation) interrupt() {
 	c.cancelPhone()
 	p := c.proc
@@ -330,7 +327,6 @@ func (c *Conversation) isStepInjectNonCancellable() bool {
 	return c.def().Caps().StepInjectNonCancellable
 }
 
-// canCancelQueued 推导排队项 m 当前是否允许单条撤回/删除。
 func (c *Conversation) canCancelQueued(m *outgoing) bool {
 	if m.phase == held || m.waitMode != sessionproto.BusySendAfterStep || isClearCommand(m.text, m.images, m.files) {
 		return true
@@ -364,8 +360,6 @@ func (c *Conversation) steer() {
 	c.changed()
 }
 
-// startNextQueuedTurn 在上一轮彻底结束后，从 c.queued 取出队头尚未投递的消息开启新一轮，
-// 并顺带投递紧随其后、同样允许单步插入的 after_step 排队消息。
 func (c *Conversation) startNextQueuedTurn() {
 	p := c.proc
 	if p == nil || len(c.queued) == 0 || c.queued[0].phase != held {
@@ -391,7 +385,6 @@ func (c *Conversation) startNextQueuedTurn() {
 	c.changed()
 }
 
-// stopForSteer：插话停下了这一轮，以「已打断，先处理插话」收尾；等着的确认和手机操作一并作废。
 func (c *Conversation) stopForSteer() {
 	c.cancelPhone()
 	c.interruptRequested = true
@@ -429,7 +422,6 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 	c.proc.request(control("cancel_async_message", "message_uuid", wireID), nil)
 }
 
-// takeRecalled：输入框取走了撤回的消息。
 func (c *Conversation) takeRecalled() *messageView {
 	m := c.recalled
 	c.recalled = nil
@@ -537,7 +529,6 @@ func (c *Conversation) modelSupportedEfforts(model string) (known bool, levels [
 	return false, nil
 }
 
-// modelFor 是选了 value（空或 "default" 是默认模型）以后 c.model 该是的样子，见 chooseModel。
 func (c *Conversation) modelFor(value string) *string {
 	switch {
 	case value != "" && value != defaultModel:
@@ -549,7 +540,6 @@ func (c *Conversation) modelFor(value string) *string {
 	return nil
 }
 
-// resumed：接着已有的会话（打开时有会话号）。
 func (c *Conversation) resumed() bool { return c.openedSession != "" }
 
 // Choices 是客户端替一个还没有会话号的对话（新对话、还没发过消息的分支）记着的、在里面选的模型、思考强度和权限模式，
@@ -575,7 +565,6 @@ type Choices struct {
 	Speed *string `json:"speed,omitempty"`
 }
 
-// chooseHarness 在对话尚未开始时切换引擎（claude / agy）。
 func (c *Conversation) chooseHarness(value string) error {
 	if c.session != "" || len(c.r.Items) > 0 || c.proc != nil || c.busy || c.fork != nil {
 		return locales.Err("errHarnessLocked")
@@ -605,7 +594,6 @@ func (c *Conversation) chooseHarness(value string) error {
 	return nil
 }
 
-// restoreChoices：打开时照客户端记着的选择定下来，和现在的一样的不动（不重复问用量、发控制请求）。已有会话号的不看。
 func (c *Conversation) restoreChoices(ch Choices) {
 	if c.session != "" {
 		return
@@ -712,7 +700,6 @@ func effortSettingsControl(level string) map[string]any {
 	return control("apply_flag_settings", "settings", map[string]any{"effortLevel": v})
 }
 
-// chooseMode：用户在输入栏选的权限模式，只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。
 func (c *Conversation) chooseMode(value string) {
 	value = c.modes.normalize(value)
 	prevUser := c.modes.user
@@ -727,7 +714,6 @@ func (c *Conversation) chooseMode(value string) {
 	c.changed()
 }
 
-// preset：定时任务、数字助理给这个对话定的模型、思考强度和追加给系统提示的说明（下次起进程时生效）；空的那项照旧。
 func (c *Conversation) preset(model, effort, hint string) {
 	c.launchHint = hint
 	if model != "" {
@@ -753,7 +739,6 @@ func (c *Conversation) preset(model, effort, hint string) {
 	c.changed()
 }
 
-// compact 一键压缩：和在输入框里发 /compact 一样，只是列表里不留这条命令。
 func (c *Conversation) compact(client int) error {
 	switch {
 	case c.blocked:

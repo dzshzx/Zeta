@@ -15,13 +15,10 @@ func (v *vd) prefsFile() string { return "/data/user/0/" + v.pkg + "/shared_pref
 
 func (v *vd) hubPrefsFile() string { return "/data/user/0/" + v.pkg + "/files/hub/zeta.json" }
 
-// prefsOrigFile 是 prefs-set 记下的原值：{键: 原来那一项的 XML，没有这一项时为 null}。
 func (v *vd) prefsOrigFile() string { return "/data/local/tmp/" + v.pkg + "-prefs-orig.json" }
 
-// hubPrefsOrigFile 是 hub-prefs-set 第一次改 files/hub/zeta.json 前记下的原文件内容。
 func (v *vd) hubPrefsOrigFile() string { return "/data/local/tmp/" + v.pkg + "-hub-prefs-orig.json" }
 
-// hubPrefsAbsentFile 标记 hub-prefs-set 第一次改动前 files/hub/zeta.json 尚不存在，供 stop 时删除。
 func (v *vd) hubPrefsAbsentFile() string { return "/data/local/tmp/" + v.pkg + "-hub-prefs-absent" }
 
 type hubJSONEntry struct {
@@ -78,7 +75,6 @@ func parseHubAssignment(a string) (string, hubJSONEntry, error) {
 	}
 }
 
-// applyHubPrefsSet 直接按显式赋值更新 files/hub/zeta.json 的顶层条目。
 func applyHubPrefsSet(raw []byte, assignments []string) ([]byte, []string, error) {
 	entries := map[string]json.RawMessage{}
 	if len(bytes.TrimSpace(raw)) > 0 {
@@ -103,7 +99,6 @@ func applyHubPrefsSet(raw []byte, assignments []string) ([]byte, []string, error
 	return out, keys, err
 }
 
-// formatHubPref 从 files/hub/zeta.json 原始字节中读出指定键的解码文本（缺失时返回空串）。
 func formatHubPref(raw []byte, key string) (string, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return "", nil
@@ -178,7 +173,6 @@ func prefSpan(text, key string) (start, end int, ok bool) {
 	return 0, 0, false
 }
 
-// elementEnd：元素名和 name 属性之后从 p 起，到元素结束的位置。
 func elementEnd(text string, p int, tag string) (int, bool) {
 	rest := text[p:]
 	gt := strings.IndexByte(rest, '>')
@@ -194,7 +188,6 @@ func elementEnd(text string, p int, tag string) (int, bool) {
 	return 0, false
 }
 
-// prefPut 去掉键 key 原来的那一项；element 不为 nil 时放到 </map> 前。
 func prefPut(text, key string, element *string) string {
 	for {
 		s, e, ok := prefSpan(text, key)
@@ -209,7 +202,6 @@ func prefPut(text, key string, element *string) string {
 	return strings.Replace(text, "</map>", "    "+strings.TrimSpace(*element)+"\n</map>", 1)
 }
 
-// prefElement 是 prefs-set 一项赋值写进设置文件的样子。
 func prefElement(key, kind, value string) string {
 	if kind == "int" {
 		n, _ := strconv.Atoi(value)
@@ -219,7 +211,6 @@ func prefElement(key, kind, value string) string {
 	return fmt.Sprintf(`<string name="%s">%s</string>`, key, escaped)
 }
 
-// applyPrefs 在设置文件 text 上做这些赋值；orig 里还没有的键先记下原值。返回改后的文件和改了的键。
 func applyPrefs(text string, assignments []string, orig map[string]*string) (string, []string) {
 	var keys []string
 	for _, a := range assignments {
@@ -239,7 +230,6 @@ func applyPrefs(text string, assignments []string, orig map[string]*string) (str
 	return text, keys
 }
 
-// restorePrefs 把 orig 记下的键改回原值。phoneDisplay 指着刚关掉的屏，一律删掉：它在 orig 里补成「原来没有」，调用方打印键名时也带上它。
 func restorePrefs(text string, orig map[string]*string) string {
 	orig["phoneDisplay"] = nil
 	for _, key := range slices.Sorted(maps.Keys(orig)) {
@@ -335,7 +325,6 @@ func (v *vd) hubPrefsSet(assignments []string) {
 	fmt.Println("改了中枢设置 " + strings.Join(keys, "、"))
 }
 
-// prefsRestore 改回 prefs-set 与 hub-prefs-set 改过的设置，在 force-stop 之后调。
 func (v *vd) prefsRestore() {
 	orig := v.readOrig()
 	text := v.try("cat " + v.prefsFile() + " 2>/dev/null")

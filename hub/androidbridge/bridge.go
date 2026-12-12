@@ -39,7 +39,6 @@ import (
 // Protocol 是管道协议版本号，首行 hello 携带。
 const Protocol = 1
 
-// callWait 是等待 Android 回应一次反向回调（public_key、sign、resolve、list_keys、imported_key）的最大时长。
 const callWait = 30 * time.Second
 
 // PortsFactory 允许测试注入自定义的 hub.Ports（离线测试不连真 SSH）。
@@ -445,7 +444,6 @@ func (s *server) handleSetLang(r request) {
 	i18n.SetLocaleFunc(func() string { return lang })
 	hostlink.IntroduceAll()
 	if c := s.currentCore(); c != nil {
-		// 递增中枢序号并推送 changed，促使客户端拉取 state.delta（因 locale 变化自动回落全量，同步刷新本地化文案）。
 		c.Do(func() {})
 	}
 	s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)

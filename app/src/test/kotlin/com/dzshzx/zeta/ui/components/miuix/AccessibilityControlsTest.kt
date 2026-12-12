@@ -31,7 +31,6 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 长按菜单的读屏自定义操作与分段标签栏禁用态无障碍语义。 */
 class AccessibilityControlsTest : ComposeUiTest() {
     @Test
     fun longPressMenuExposesCustomActionToOpenMenu() {

@@ -16,7 +16,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 聊天页在横屏存在屏幕挖孔（displayCutout）时，顶栏、消息列表和输入栏均避开水平挖孔区域；竖屏无挖孔时布局不变。 */
 class ChatCutoutInsetsTest : ComposeUiTest() {
     private fun dispatchCutout(leftPx: Int, rightPx: Int) =
         dispatchWindowInsets(displayCutout = Insets.of(leftPx, 0, rightPx, 0))
@@ -54,14 +53,12 @@ class ChatCutoutInsetsTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        // 竖屏无挖孔时先记录输入栏左侧附件按钮、顶栏按钮和回答消息的位置
         val attachPortrait =
             compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
         val panePortrait =
             compose.onNodeWithContentDescription(Strings.chatHistory()).getBoundsInRoot()
         val answerPortrait = compose.onNodeWithText("这是回答内容", substring = true).getBoundsInRoot()
 
-        // 注入左侧 48dp 的横屏屏幕挖孔
         val cutout = 48.dp
         val cutoutPx = with(compose.density) { cutout.roundToPx() }
         dispatchCutout(leftPx = cutoutPx, rightPx = 0)

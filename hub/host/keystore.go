@@ -65,7 +65,6 @@ func (r *KeyStoreResolver) ResolveTarget(target string) (sshlink.Target, error) 
 	return t, nil
 }
 
-// Resolve 见 sshlink.Resolver。
 func (r *KeyStoreResolver) Resolve(target, key string) (sshlink.Route, error) {
 	t, err := r.ResolveTarget(target)
 	if err != nil {

@@ -134,7 +134,6 @@ func excludedPIDs(procs map[int]procLink, self, root int) map[int]bool {
 	return excluded
 }
 
-// hostedSeeds 是认后代的起点：启动时刻对得上的根进程，加上环境里带着标记的进程。
 func hostedSeeds(procs map[int]procLink, excluded map[int]bool, mark string, root int, rootStart string) map[int]bool {
 	in := map[int]bool{}
 	if start, ok := fsutil.ProcStart(root); root > 0 && rootStart != "" && ok && start == rootStart {
@@ -151,7 +150,6 @@ func hostedSeeds(procs map[int]procLink, excluded map[int]bool, mark string, roo
 	return in
 }
 
-// growHosted 从起点按父子、进程组（组长已认定）与会话（本进程是会话首进程时）扩到不再有新进程。
 func growHosted(procs map[int]procLink, excluded, in map[int]bool, leader bool, self int) {
 	for changed := true; changed; {
 		changed = false
@@ -164,7 +162,6 @@ func growHosted(procs map[int]procLink, excluded, in map[int]bool, leader bool, 
 	}
 }
 
-// procHasMark：进程 pid 启动时的环境里 ZETA_HOST 是 mark。
 func procHasMark(pid int, mark string) bool {
 	v, ok := fsutil.ProcEnv(pid, "ZETA_HOST")
 	return ok && v == mark

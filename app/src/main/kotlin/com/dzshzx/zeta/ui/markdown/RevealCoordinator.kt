@@ -20,13 +20,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** 积压小时每秒至少显现这么多个字素。 */
 private const val MIN_UNITS_PER_SECOND = 36f
 
-/** 积压大时大约这么多秒追平。 */
 private const val CATCH_UP_SECONDS = 0.2f
 
-/** 两帧间隔太久（卡顿、刚切回来）时最多按这么多秒推进，不一下子跳完。 */
 private const val MAX_FRAME_SECONDS = 0.1f
 
 private const val NANOS_PER_SECOND = 1_000_000_000f
@@ -42,38 +39,27 @@ private const val NANOS_PER_MILLI = 1_000_000L
 class RevealCoordinator internal constructor() {
     private val drainedFlow = MutableStateFlow(true)
 
-    /** 逐字显现是否已经没有积压：true 表示全部显现完。 */
     val drained: StateFlow<Boolean> = drainedFlow
 
     private val trackers = TreeMap<Int, RevealTracker>()
 
-    /** [trackers] 按原文顺序的副本：帧推进按下标遍历，不必每帧新建迭代器。增删块时重建。 */
     private val ordered = ArrayList<RevealTracker>()
     private val started = mutableStateMapOf<Int, Boolean>()
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
 
-    /** 「全部追平」：到达的内容一律立即算作显现完毕。第一次显示、回到前台、条目回收后再挂上时先处于这个状态。 */
     internal var catchingUp: Boolean = true
         private set
 
-    /**
-     * 系统动画时长倍率（开发者选项里的「动画程序时长缩放」），帧循环每次醒来用 [currentMotionScale] 读。 为 0 时不逐字显现，到达的内容立即全部显示；
-     * 否则显现时长按它缩放。
-     */
     internal var durationScale: Float = 1f
 
-    /** 每次进入、离开前台加一：离开前那一轮留下的排版回调不能解除新一轮的追平。 */
     internal var epoch by mutableIntStateOf(0)
         private set
 
-    /** 回到前台那一刻的内容；不在前台时为 null。 */
     private var resumedWith: String? = null
 
-    /** 系统关掉了动画（倍率为 0）：不逐字显现，到达的内容一步显现完。 */
     private val motionOff: Boolean
         get() = durationScale <= 0f
 
-    /** 新到的内容是否立即算作显现完毕：在追平，或系统关掉了动画。 */
     internal val instant: Boolean
         get() = catchingUp || motionOff
 
@@ -89,14 +75,12 @@ class RevealCoordinator internal constructor() {
         ordered.addAll(trackers.values)
     }
 
-    /** 列表记号用：这个块是不是已经开始显现。只在绘制或图层阶段调用。 */
     internal fun isStarted(key: Int): Boolean = started[key] == true
 
     internal fun markStarted(key: Int) {
         if (started[key] != true) started[key] = true
     }
 
-    /** 新文档里不存在的块不再跟踪。 */
     internal fun retain(keys: Set<Int>) {
         val iterator = trackers.entries.iterator()
         var removed = false
@@ -111,19 +95,16 @@ class RevealCoordinator internal constructor() {
         if (removed) rebuildOrder()
     }
 
-    /** 有新的待显现内容，或某个块刚排好版：标记有积压并叫醒帧循环。 */
     internal fun onBacklog() {
         drainedFlow.value = false
         wakeups.trySend(Unit)
     }
 
-    /** 有块离开或追平了：没有积压时报告显现完毕。 */
     internal fun refreshDrained() {
         for (i in ordered.indices) if (ordered[i].pendingAny) return
         drainedFlow.value = true
     }
 
-    /** 切到「全部追平」：已收到的全部算显现完。 */
     internal fun catchUp() {
         catchingUp = true
         completeAll()
@@ -146,7 +127,6 @@ class RevealCoordinator internal constructor() {
         resumedWith = null
     }
 
-    /** 画出来的文档已经排好版：它覆盖了回到前台那一刻的内容时，结束追平，之后新到的字才逐字显现。 覆盖指原文等于当前内容，或以回来时的内容开头、且当前内容以它开头。 */
     internal fun onDocumentShown(source: String, shownEpoch: Int, content: String) {
         val since = resumedWith ?: return
         if (!catchingUp || shownEpoch != epoch) return
@@ -155,10 +135,6 @@ class RevealCoordinator internal constructor() {
         }
     }
 
-    /**
-     * 帧循环：有能推进的积压时约每秒 20 帧推进，和全应用的 50 ms 格子同相。没有能推进的积压就停下等待， 包括剩下的块都还没排好版的时候：排好版时
-     * [RevealTracker.layout] 会再叫醒它。一直运行到协程取消。
-     */
     internal suspend fun run() {
         while (true) {
             syncDurationScale()
@@ -185,14 +161,12 @@ class RevealCoordinator internal constructor() {
         durationScale = currentMotionScale()
     }
 
-    /** 这一帧能推进的积压总量：挂在界面上、排好了版、还没显现完的单位数。 */
     internal fun readyBacklog(): Float {
         var backlog = 0f
         for (i in ordered.indices) backlog += ordered[i].pending
         return backlog
     }
 
-    /** 推进 [seconds] 秒：推进量按原文顺序分给各块，前面的块先显现完，剩下的给下一个块。倍率为 0 时一步显现完。 */
     internal fun step(seconds: Float) {
         if (motionOff) {
             completeAll()
@@ -209,18 +183,12 @@ class RevealCoordinator internal constructor() {
     }
 }
 
-/** 绘制节点那一侧：进度变了重画，跨入新的一行时重新测量。 */
 internal interface RevealTarget {
-    /** 排好版了没有：没排好版的块不消耗推进量。 */
     val ready: Boolean
 
     fun onRevealProgress()
 }
 
-/**
- * 一个块的显现进度。单位是字素（`BreakIterator` 的字符实例），一个行内公式整体算一个单位；块级公式整块只有一个单位。 [unitEnds]
- * 是每个单位结束处的字符偏移，[revealed] 是已显现的单位数，小数部分是下一个单位的透明度。
- */
 internal class RevealTracker(private val key: Int, private val owner: RevealCoordinator) {
     private var text = ""
     private var atoms: List<IntRange> = emptyList()
@@ -236,7 +204,6 @@ internal class RevealTracker(private val key: Int, private val owner: RevealCoor
     private var target: RevealTarget? = null
     private var startedMarked = false
 
-    /** 文字的排版结果：画在哪一行、裁到哪里都按它算。没排好版的块不消耗推进量。 */
     var layout: TextLayoutResult? = null
         set(value) {
             field = value
@@ -253,7 +220,6 @@ internal class RevealTracker(private val key: Int, private val owner: RevealCoor
     val pendingAny: Boolean
         get() = attached && revealed < total
 
-    /** 这一帧能推进的积压：挂在界面上、排好了版。 */
     val pending: Float
         get() = if (target?.ready == true) total - revealed else 0f
 
@@ -261,7 +227,6 @@ internal class RevealTracker(private val key: Int, private val owner: RevealCoor
         this.target = target
     }
 
-    /** 块离开组合：算作全部显现完，重新挂上时只显现之后新增的文字。 */
     fun detach(target: RevealTarget) {
         if (this.target !== target) return
         this.target = null
@@ -323,7 +288,6 @@ internal class RevealTracker(private val key: Int, private val owner: RevealCoor
         target?.onRevealProgress()
     }
 
-    /** 已显现到的字符位置换到新的单位上：正好落在单位边界上从那里继续，落在公式内部就跳到公式结束处。 */
     private fun carryOver(oldUnits: IntArray, newAtoms: List<IntRange>): Float {
         val full = floor(revealed).toInt().coerceIn(0, oldUnits.size)
         val position = if (full == 0) 0 else oldUnits[full - 1]
@@ -376,7 +340,6 @@ private fun commonPrefixLength(a: String, b: String): Int {
     return i
 }
 
-/** 把落在行内公式里的字素边界去掉，每个公式只在结束处留一个边界。 */
 internal fun mergeAtoms(ends: IntArray, atoms: List<IntRange>): IntArray {
     if (atoms.isEmpty()) return ends
     val out = IntArrayBuilder(ends.size + atoms.size)
@@ -397,7 +360,6 @@ internal fun mergeAtoms(ends: IntArray, atoms: List<IntRange>): IntArray {
     return out.toArray()
 }
 
-/** 只增不减的整数表：去掉重复与倒退的值。 */
 private class IntArrayBuilder(capacity: Int) {
     private var data = IntArray(max(capacity, 4))
     private var size = 0

@@ -1,4 +1,3 @@
-// segments 子命令：切段边界、逐段的金额拆分、上下文分档、子代理与分组、活跃小时，以及命令行的参数校验。
 package usagestats
 
 import (
@@ -55,7 +54,6 @@ func TestSegmentBounds(t *testing.T) {
 	}
 }
 
-// 样本价（Claude Opus 5，每 1M）：输入 5、读缓存 0.5、5 分钟写缓存 6.25、输出 25。
 func TestSegmentReportSplitsCostContextAndSubagents(t *testing.T) {
 	ctx := newTestContext(t)
 	src := primary
@@ -82,8 +80,6 @@ func TestSegmentReportSplitsCostContextAndSubagents(t *testing.T) {
 		t.Fatalf("段数 = %d，期望 2", len(segs))
 	}
 	s := segs[0]
-	// main: 10K 新输入 0.05 + 100K 读缓存 0.05 + 40K 写缓存 0.25 + 1K 输出 0.025 = 0.375
-	// sub: 600K 读缓存 0.30 + 2K 输出 0.05 = 0.35
 	if s.Requests != 2 || !approx(s.Cost, 0.725) || s.UnpricedRequests != 0 {
 		t.Fatalf("段 1 请求 %d 金额 %v 未定价 %d，期望 2、0.725、0", s.Requests, s.Cost, s.UnpricedRequests)
 	}
@@ -128,7 +124,7 @@ func TestSegmentActiveHours(t *testing.T) {
 	base := mustParseTs(t, "2026-09-02T00:00:00Z")
 	for i := range activeHourMinRequests {
 		ev := testEvent("busy"+string(rune('a'+i)), base+float64(i*60), "p/s.jsonl", "claude-opus-5", "", 0)
-		ev.OutputTokens = 1_000 // 每次 0.025
+		ev.OutputTokens = 1_000
 		mustAddEvent(t, ctx, src, ev)
 	}
 	lone := testEvent("lone", base+3*3600, "p/s.jsonl", "claude-opus-5", "", 0)

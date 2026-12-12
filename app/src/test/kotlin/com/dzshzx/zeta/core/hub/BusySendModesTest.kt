@@ -8,7 +8,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 单元测试：验证 3 档 `BusySendModes` 规整、`HubPrefs` 默认值、偏好编解码以及队列消息 `wait_mode`/`can_cancel` 解码。 */
 class BusySendModesTest {
     @Test
     fun normalizeMapsThreeModesAndLegacyAliases() {

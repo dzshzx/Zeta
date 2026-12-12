@@ -17,8 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 对话框里一层层点选目录（添加共享文件夹、引用手机上的文件夹）：Miuix 没有对话框里的目录列表，自己排。
-
 /** 子文件夹列表的最大高度：列表放在对话框底座的滚动区域里，LazyColumn 必须有高度上限。 */
 private val FolderListMaxHeight = 240.dp
 
@@ -48,7 +46,6 @@ fun FolderBrowserContent(
                 KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onNavigate(input) }),
         )
-        // 次要操作做成链接，不在按钮栏上放第三个按钮：三个按钮挤在一行放不下字
         LinkText(
             text = Strings.setupSharedSystemPicker(),
             onClick = onSystemPicker,
@@ -66,7 +63,6 @@ fun FolderBrowserContent(
     }
 }
 
-/** 子文件夹列表：不在根目录时先是返回上一层，然后是载入中、空目录的说明或各个子文件夹。 */
 private fun LazyListScope.folderEntries(
     path: String,
     entries: List<String>?,
@@ -91,7 +87,6 @@ private fun LazyListScope.folderEntries(
     }
 }
 
-/** 目录列表的一行：文件夹图标加等宽的名字，点了进去。 */
 @Composable
 private fun FolderRow(label: String, onClick: () -> Unit) {
     PickerRow(title = label, onClick = onClick, icon = MiuixSymbolIcons.Folder, monospace = true)

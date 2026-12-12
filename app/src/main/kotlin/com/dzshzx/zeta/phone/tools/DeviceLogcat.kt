@@ -6,7 +6,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** logcat：读最近的系统日志，按应用、标签、级别、正则、时间筛，条数有上限。 */
 internal object DeviceLogcat {
     val LEVELS = listOf("V", "D", "I", "W", "E", "F")
     val BUFFERS = listOf("main", "system", "crash", "events", "radio", "all")
@@ -57,7 +56,6 @@ internal object DeviceLogcat {
             for (tag in q.tags) append(' ').append(RootExec.quote("$tag:${q.level}"))
             append(" '*:S'")
         }
-        // 先在手机上截掉多余的行，不把整个缓冲区搬过来
         append(" | grep -v '^--------- beginning of' | tail -n ")
             .append(q.lines.coerceIn(1, MAX_LINES))
     }

@@ -41,7 +41,6 @@ done
 	if err != nil {
 		t.Fatalf("ProbeModels: %v", err)
 	}
-	// 同一次探测的 session/new 报了套餐名：ProbeTier 取出来（去掉首尾空白）
 	if tier, err := ProbeTier(context.Background(), tmp); err != nil || tier != "Google AI Ultra" {
 		t.Fatalf("ProbeTier = %q, %v", tier, err)
 	}
@@ -55,11 +54,9 @@ done
 	if orch, ok := cat.FindBase("gemini-pro-orchestrator-neon"); !ok || len(orch.SupportedEffortLevels) != 0 {
 		t.Fatalf("orchestrator = %+v", orch)
 	}
-	// 已保存磁盘缓存
 	if cached, ok := agystore.LoadModelCatalog(tmp, 0); !ok || len(cached.Models) != 3 {
 		t.Fatalf("disk cache = (%d, %v)", len(cached.Models), ok)
 	}
-	// 已删除残留的 .db 与 brain 目录
 	if _, err := os.Stat(filepath.Join(tmp, ".gemini/antigravity-cli/conversations/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.db")); !os.IsNotExist(err) {
 		t.Fatalf("ghost .db should be deleted, stat err=%v", err)
 	}
@@ -152,20 +149,16 @@ func TestBridgeSettingsDefaultEffortResetAndUnadjustableClear(t *testing.T) {
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
 	h.waitControlReply("init-1")
 
-	// 1) 初始 get_settings 必须反映 settings.json 中的 xhigh
 	if got := getEffort("gs-init"); got != "xhigh" {
 		t.Errorf("init applied effort = %q, want xhigh", got)
 	}
-	// 2) 覆盖为 low
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "af-low", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "low"}}})
 	h.waitControlReply("af-low")
-	// 3) 仅含权限字段的 apply_flag_settings（不含 effortLevel）不得重置 low
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "af-perm", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"permissions": map[string]any{"deny": []string{"mcp__phone__tap"}}}}})
 	h.waitControlReply("af-perm")
 	if got := getEffort("gs-after-perm"); got != "low" {
 		t.Errorf("after-perm applied effort = %q, want low", got)
 	}
-	// 4) 显式传入 effortLevel: null 时恢复默认值（来自 settings.json 的 xhigh）
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "af-reset", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}})
 	h.waitControlReply("af-reset")
 	if got := getEffort("gs-reset"); got != "xhigh" {
@@ -261,7 +254,6 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 		return body
 	}
 
-	// 1) 流水线发送 initialize + get_context_usage + get_settings（不等待前一个回复）
 	h.sendStdin(
 		map[string]any{"type": "control_request", "request_id": "p-init", "request": map[string]any{"subtype": "initialize"}},
 		map[string]any{"type": "control_request", "request_id": "p-cu-1", "request": map[string]any{"subtype": "get_context_usage"}},
@@ -280,7 +272,6 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 		t.Fatalf("pipelined get_settings effort = %q, want xhigh", got)
 	}
 
-	// 2) 流水线发送 apply_flag_settings(low) + get_settings
 	h.sendStdin(
 		map[string]any{"type": "control_request", "request_id": "p-af-low", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "low"}}},
 		map[string]any{"type": "control_request", "request_id": "p-gs-2", "request": map[string]any{"subtype": "get_settings"}},
@@ -291,7 +282,6 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 		t.Fatalf("pipelined low get_settings effort = %q, want low", got)
 	}
 
-	// 3) 流水线发送 apply_flag_settings(null) + get_settings
 	h.sendStdin(
 		map[string]any{"type": "control_request", "request_id": "p-af-null", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}},
 		map[string]any{"type": "control_request", "request_id": "p-gs-3", "request": map[string]any{"subtype": "get_settings"}},
@@ -302,7 +292,6 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 		t.Fatalf("pipelined reset get_settings effort = %q, want xhigh", got)
 	}
 
-	// 4) 流水线发送 set_model(gemini-pro-orchestrator-neon) + get_context_usage + get_settings，同时校验 .zeta_meta.json 清空 Effort
 	h.sendStdin(
 		map[string]any{"type": "control_request", "request_id": "p-sm-orch", "request": map[string]any{"subtype": "set_model", "model": "gemini-pro-orchestrator-neon"}},
 		map[string]any{"type": "control_request", "request_id": "p-cu-4", "request": map[string]any{"subtype": "get_context_usage"}},
@@ -322,7 +311,6 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 		t.Fatalf(".zeta_meta.json = %#v, want Model=gemini-pro-orchestrator-neon Effort=\"\"", meta)
 	}
 
-	// 5) config_option_update 推来模型与模式变更时：发 status 且异步更新 .zeta_meta.json（含清空 Effort）
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0", "method": "session/update",
 		"params": map[string]any{
@@ -368,8 +356,6 @@ func extractAppliedEffort(line string) string {
 	return msg.Response.Response.Applied.Effort
 }
 
-// TestResolveAgyBinPrefersPath 确认探测与对话找的是同一个 agy：PATH 里有时用 PATH 的，
-// 不抢先用 ~/.local/bin/agy；PATH 里没有时问登录 shell，它在 PATH 末尾补上 ~/.local/bin。
 func TestResolveAgyBinPrefersPath(t *testing.T) {
 	home := t.TempDir()
 	onPath := filepath.Join(t.TempDir(), "agy")

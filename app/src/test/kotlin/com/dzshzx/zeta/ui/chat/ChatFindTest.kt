@@ -51,18 +51,12 @@ class ChatFindTest {
         val order = mapOf("u1" to 0, "a1" to 1, "u2" to 2, "a2" to 3)
         val matches =
             listOf(FindMatch("u1", 0, 0, 2), FindMatch("a1", 5, 3, 5), FindMatch("a2", 0, 1, 3))
-        // 第一次从最后一处（最新的）开始
         assertEquals(2, ChatFind.reselect(null, matches, order))
-        // 原来那处还在：停在它上面
         assertEquals(1, ChatFind.reselect(FindMatch("a1", 5, 3, 5), matches, order))
-        // 多打了一个字，区间变长了：还停在同一个起点
         val longer = listOf(FindMatch("u1", 0, 0, 3), FindMatch("a1", 5, 3, 6))
         assertEquals(1, ChatFind.reselect(FindMatch("a1", 5, 3, 5), longer, order))
-        // 原来那处没了：停在它后面最近的一处
         assertEquals(2, ChatFind.reselect(FindMatch("u2", 0, 0, 2), matches, order))
-        // 后面没有了：停在最后一处
         assertEquals(1, ChatFind.reselect(FindMatch("a2", 0, 9, 11), longer, order))
-        // 原来那条消息被删了
         assertEquals(2, ChatFind.reselect(FindMatch("gone", 0, 0, 2), matches, order))
         assertEquals(-1, ChatFind.reselect(FindMatch("u1", 0, 0, 2), emptyList(), order))
     }
@@ -76,7 +70,6 @@ class ChatFindTest {
         assertEquals(1, state.index)
         assertEquals(1, state.jumps)
         assertTrue(state.isCurrent("a1", 0, 3))
-        // 只是刷新（来了新消息），当前那处没变：不跳
         state.update("ab", matches + FindMatch("a1", 9, 0, 2), order)
         assertEquals(1, state.index)
         assertEquals(1, state.jumps)
@@ -92,7 +85,6 @@ class ChatFindTest {
         assertEquals("", state.query)
     }
 
-    /** 查的是排版后的文字：Markdown 记号、链接地址不算，各块按画出来的顺序。 */
     @Test
     fun markdownSegmentsAreRenderedText() {
         val source =
@@ -118,7 +110,6 @@ class ChatFindTest {
         )
     }
 
-    /** 往前接上一页（对话内查找时把整个对话载完）：命中多了、下标往后挪，但停着的还是同一处，不跳。 */
     @Test
     fun aPrependedPageKeepsTheCurrentMatch() {
         val state = ChatFindState()
@@ -136,13 +127,11 @@ class ChatFindTest {
         assertEquals(3, state.index)
         assertEquals(FindMatch("a1", 0, 3, 5), state.current)
         assertEquals(1, state.jumps)
-        // 往上走得到刚接上的那页
         state.previous()
         state.previous()
         assertEquals(FindMatch("p-a", 0, 7, 9), state.current)
     }
 
-    /** 查找的可查文字按消息记下：同一段回答不重解析，也不进回答显示共用的缓存；改了的重算，不在列表里的丢掉。 */
     @Test
     fun answerSegmentsAreKeptPerMessage() {
         val segments = FindSegments(TestInlineStyle)
@@ -157,9 +146,7 @@ class ChatFindTest {
         assertEquals(listOf("u1", "a1"), first.map { it.itemId })
         assertEquals("粗体 findme 段落", first[1].text)
         assertNull(staticMarkdownDocumentCache.get(answer.text, TestInlineStyle))
-        // 再算一遍：同一段回答拿的是记下的那份
         assertSame(first[1], segments.of(items)[1])
-        // 改了的（编辑后同一项换了内容）重算
         val edited = listOf(items[0], answer.copy(text = "换了 findme"))
         assertEquals("换了 findme", segments.of(edited)[1].text)
     }

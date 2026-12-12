@@ -71,14 +71,12 @@ fun formatTokens(value: Long): String {
 private fun trimZeros(text: String): String =
     if (text.contains('.')) text.trimEnd('0').trimEnd('.') else text
 
-/** 本对话累计底部脚注：仅在有未计费轮次或未载入更早历史时拼接短语。 */
 internal fun totalsNotes(usage: UsageView): String = buildList {
     if (usage.costPartial) add(Strings.composerCostPartialNote())
     if (usage.earlier) add(Strings.composerSkippedHistoryNote())
 }
     .joinToString(" · ")
 
-/** 上下文一节的状态与元信息行：常态实测不显示状态句，仅在非默认或告警状态提示；模型与思考、自动压缩与压缩次数各占一行。 */
 internal fun contextNotes(usage: UsageView): List<String> = buildList {
     contextStatusNote(usage)?.let(::add)
     val meta =

@@ -1,8 +1,6 @@
 #!/system/bin/sh
 # shellcheck disable=SC2016
 # Zeta 安装 Debian 环境时在 Android 一侧执行的部分（root，管理器自带的 BusyBox ash）。
-# 做法照 Eta：下载 proot-distro 发布的固定版本 Debian rootfs，校验后解压，写好 DNS 和 apt 源。
-# 之后的步骤（装工具、建用户、装 Claude Code）在 Debian 里面做，见 zeta_setup_debian.sh。
 #
 #   status   <目录>                         这个目录里的环境装到哪一步了
 #   check    <目录>                         安装前的检查

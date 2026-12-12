@@ -37,17 +37,13 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 输入卡片上方那一叠条的连续曲率轮廓：比输入卡片小一档。 */
 private val ChatStripGlassShape = clearGlassShape(ZetaCorner.Surface)
 private val ChatStripOutlineShape = glassOutlineShape(ChatStripGlassShape)
 
-/** 条里内容的左缘。条内列表行、分隔线都对齐到这里。 */
 private val ChatStripStart = 14.dp
 
-/** 条的右边留白：行尾的图标键（`IconButtonSize.Small`，30dp）自带 7dp 空，图标右缘落在离边 11dp 处。 */
 private val ChatStripEnd = 4.dp
 
-/** 条和条内一行的最小高：一个 30dp 图标键上下各留 1dp。 */
 private val ChatStripLine = 32.dp
 
 /**
@@ -63,7 +59,6 @@ fun ChatStrip(
     below: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    // 玻璃底铺在独立兄弟背景层，与带 clip 的前景内容节点隔离，避免条内呼吸点、转圈或秒表重绘牵连柔光背景重算
     Box(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier =
@@ -116,7 +111,6 @@ fun ChatStripStatusLines(
     breathing: Boolean = false,
 ) {
     Column(modifier) {
-        // 前面已有同色圆点，状态这句用中性灰，不整句染色
         StatusDotLabel(tone, status, breathing = breathing, mutedText = true)
         Text(
             text = detail,
@@ -148,7 +142,6 @@ fun ChatStripList(visible: Boolean, maxHeight: Dp, content: @Composable ColumnSc
     }
 }
 
-/** 条里标题行和下面清单之间、清单各行之间的分隔线，左右和条里的内容对齐。 */
 @Composable
 fun ChatStripDivider() {
     HorizontalDivider(
@@ -171,7 +164,6 @@ fun ChatStripItem(
     content: @Composable (TextStyle) -> Unit,
 ) {
     val style = MiuixTheme.textStyles.body2
-    // 正文上下各让出半个「行槽高减一行字高」：一行时字在行槽正中，折成几行时第一行也在行槽正中，和记号、行尾键对齐
     val inset = ((ChatStripLine - rememberLineHeight(style)) / 2).coerceAtLeast(0.dp)
     Row(
         modifier =
@@ -214,7 +206,6 @@ fun ChatStripItem(
     }
 }
 
-/** 条上的小图标键：`IconButtonSize.Small` 的平按钮（30dp），16dp 图标；默认是读得清的灰。 */
 @Composable
 fun ChatStripAction(
     icon: ImageVector,

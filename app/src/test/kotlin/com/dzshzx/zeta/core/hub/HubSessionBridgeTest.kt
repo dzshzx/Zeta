@@ -51,12 +51,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 端到端验证 [HubSessionOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务：
- * - `state.snapshot` / `state.delta` 投射到 `SessionList`（多设备、`pinned`、排序、搜索、`problem`、活动状态）
- * - 会话列表写操作与查询 RPC（`list`、`move`、`pin`、`rename`、`archive`、`delete`、`end`、`search`、`search.clear`）
- * - `SessionList` 由 Go 中枢 `zeta-hub` 统一维护订阅连接并推送增量状态
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -111,7 +105,6 @@ class HubSessionBridgeTest {
     private fun startRealHubClient(dir: File): ZetaHubClient =
         realHubClient(key, assetsDir, dir, "Pixel-Bridge", realHelperAssets()).also(clients::add)
 
-    /** 会话列表的增量格式不对（`sessions` 不是数组）：不当成空列表照上去，请中枢整份重发。 */
     @Test
     fun undecodableSessionDeltaRequestsFullSnapshot() {
         val transport = InMemoryHubTransport().also(transports::add)
@@ -124,7 +117,6 @@ class HubSessionBridgeTest {
         bridge.bindClient(transport)
         assertTrue(bridge.start())
         bridge.flush()
-        // 挂上时先拉一次初始整份
         assertEquals(1, transport.snapshotRequests)
 
         val badRaw = buildJsonObject {
@@ -212,7 +204,6 @@ class HubSessionBridgeTest {
                 connected = true,
             )
 
-        // 预写入 hubDir/zeta.json（两台健康设备，默认选中 host1）
         HubJsonStore.writeAtomic(
             HubJsonStore.fileIn(hubDir),
             mapOf(
@@ -240,7 +231,6 @@ class HubSessionBridgeTest {
         sessionList.attachHubBridge(bridge)
         assertNotNull(sessionList.bridge)
 
-        // 1. 首次刷新：拉到 host1 的两条会话并投影全部远程设备
         sessionList.refresh()
         awaitMain {
             deviceSettings.devicesSynced &&
@@ -248,11 +238,9 @@ class HubSessionBridgeTest {
                 sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2)
         }
 
-        // 2. 切全部设备：多设备会话汇聚到 SessionList
         deviceSettings.selectAllHosts()
         awaitMain { sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2, s3) }
 
-        // 3. 置顶 RPC：pin 同步到远端核心并投射 pinnedKeys 与 SessionSummary.pinned
         val s2Summary = sessionList.sessions.first { it.id == s2 }
         sessionList.togglePin(s2Summary)
         awaitMain {
@@ -260,11 +248,9 @@ class HubSessionBridgeTest {
                 sessionList.sessions.firstOrNull { it.id == s2 }?.pinned == true
         }
 
-        // 5. 重命名 RPC
         sessionList.rename(s2Summary, "缓存已核对")
         awaitMain { sessionList.sessions.firstOrNull { it.id == s2 }?.title == "缓存已核对" }
 
-        // 6. 全文搜索 RPC（含正文命中片段）与 search.clear 恢复
         sessionList.search("quantum-zebra-42")
         awaitMain {
             sessionList.searching &&
@@ -279,21 +265,17 @@ class HubSessionBridgeTest {
                 sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2, s3)
         }
 
-        // 7. 归档 RPC
         val s3Summary = sessionList.sessions.first { it.id == s3 }
         sessionList.archive(s3Summary, true)
         awaitMain { sessionList.sessions.firstOrNull { it.id == s3 }?.archived == true }
 
-        // 8. 切回单设备 listOnly(host1)
         deviceSettings.listOnly(host1.id)
         awaitMain { sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2) }
 
-        // 9. 批量删除 RPC：同时删掉 s1 与 s2，列表清空
         sessionList.delete(sessionList.sessions.filter { it.id == s1 || it.id == s2 })
         bridge.flush()
         awaitMain { sessionList.sessions.isEmpty() }
 
-        // 10.经 device.add 添加不可达设备（只装了 Antigravity）：默认工具照中枢按探测结果定的记，problem 投射到 SessionList.problem
         val badProbe =
             RemoteHosts.Probe.Ok(
                 home = badHost.home,
@@ -344,7 +326,6 @@ class HubSessionBridgeTest {
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
-        // 1. 经 probe.via → add(token) 添加远程直连设备（不写 zeta.xml 的 remoteHosts）
         val probed = runtime.host.ssh.probe(target, RemoteHost.Via.Direct) as RemoteHosts.Probe.Ok
         assertNotNull("probe.via 应返回 token", probed.token)
         val added =
@@ -356,7 +337,6 @@ class HubSessionBridgeTest {
         awaitMain { deviceSettings.remoteHost(added.id)?.target == target }
         assertNull("设备变动不应写回 zeta.xml 的 remoteHosts", runtime.settings.snapshot()["remoteHosts"])
 
-        // 2. 改名、改默认目录、开关连接、信任新指纹、切换登录密钥与删密钥清引用
         deviceSettings.rename(added.id, "工作站甲")
         deviceSettings.setDefaultCwd(added.id, "${remoteHome.path}/work")
         deviceSettings.rename(Backends.LOCAL, "我的测试机")
@@ -369,7 +349,6 @@ class HubSessionBridgeTest {
                 deviceSettings.defaultCwd(Backends.LOCAL) == "/home/zeta/proj"
         }
 
-        // 清空本机自定义名应回退到平台真实设备名
         deviceSettings.rename(Backends.LOCAL, "")
         runtime.host.flushSync()
         awaitMain {
@@ -408,17 +387,14 @@ class HubSessionBridgeTest {
         runtime.host.flushSync()
         awaitMain { deviceSettings.remoteHost(added.id)?.connected == true }
 
-        // 3. device.check 正常探测并返回结果
         val check = deviceSettings.checkRemoteHost(added.id)
         assertTrue("device.check 应成功：$check", check is DeviceCheckResult.Ok)
 
-        // 4. device.trust_hostkey 写入新主机公钥并同步投影
         val newHostKey = RemoteHosts.encodeKey(SshKey.generate("new-host").blob)
         deviceSettings.trustHostKey(added.id, newHostKey)
         runtime.host.flushSync()
         awaitMain { deviceSettings.remoteHost(added.id)?.hostKey == newHostKey }
 
-        // 5. device.setvia 切换连法为经 Debian
         val viaResult =
             deviceSettings.changeViaRemote(added.id, RemoteHost.Via.Debian, "deb-alias", null, null)
         assertTrue("device.setvia 应成功：$viaResult", viaResult.isSuccess)
@@ -428,7 +404,6 @@ class HubSessionBridgeTest {
             h?.via == RemoteHost.Via.Debian && h.target == "deb-alias" && h.hostKey == null
         }
 
-        // 6. 删除设备时同步清理定时任务与通知规则，并回退到 local
         ScheduleStore.update(app) {
             listOf(
                 ScheduledTask(
@@ -546,7 +521,6 @@ class HubSessionBridgeTest {
 
         assertEquals(SessionStatus.Activity.Unread, HubSessionDecoder.decodeActivity("unread"))
         assertEquals(setOf("r-1/s-wait"), sessionList.pinnedKeys)
-        // 先后照中枢推来的
         assertEquals(listOf("s-wait", "s-unread"), sessionList.sessions.map { it.id })
         assertEquals(
             SessionStatus(SessionStatus.Activity.Waiting, tasks = 2),
@@ -561,7 +535,6 @@ class HubSessionBridgeTest {
             sessionList.sessionStatus("s-bg"),
         )
 
-        // 增量把活动清成空串时状态立即清掉（各种活动算不算进行中见 SessionStatusTest）
         val deltaToQuiet =
             Json.parseToJsonElement(
                     """
@@ -587,7 +560,6 @@ class HubSessionBridgeTest {
         )
         assertNull("增量清成空串后应立即清除未读/闲置状态", sessionList.sessionStatus("s-unread"))
 
-        // 搜索状态下，增量清除命中的未读会话也应立即生效，同时保留未命中的会话状态
         val searchingWithUnread =
             Json.parseToJsonElement(
                     """
@@ -634,7 +606,6 @@ class HubSessionBridgeTest {
         )
         assertNull("搜索结果里增量清除未读也应立即生效", sessionList.sessionStatus("s-unread"))
 
-        // 验证 sessionList.end 批量走单次 end RPC
         val list =
             listOf(
                 SessionSummary("s-live1", "", "/w", "一", "", 0, backend = "r-1", live = true),
@@ -663,7 +634,6 @@ class HubSessionBridgeTest {
         val client = startRealHubClient(hubDir)
         val bridge = HubBridge { client }.also(bridges::add)
 
-        // 未配置本机 Debian 时，经中枢 local.config_hosts 返回未就绪错误而非空列表
         val result = bridge.sessions.configHosts()
         assertTrue("未配本机环境应返回失败：$result", result.isFailure)
         val msg = result.exceptionOrNull()?.message.orEmpty()
@@ -673,7 +643,6 @@ class HubSessionBridgeTest {
     @Test
     fun needsDebianUsesHubDevicesPatchWithLocalFallback() {
         val deviceSettings = DeviceSettingsStore(Settings.of(app))
-        // 收到设备快照前，仅 local 回退为 true，其余回退为 false
         assertTrue(deviceSettings.needsDebian(Backends.LOCAL))
         assertFalse(deviceSettings.needsDebian("dev-direct"))
         assertFalse(deviceSettings.needsDebian("dev-debian"))

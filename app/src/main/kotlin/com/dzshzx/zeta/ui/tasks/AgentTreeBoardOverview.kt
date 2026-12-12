@@ -32,7 +32,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 「总览与阶段」页签内容：告警条、`/boost` 按协调者与轮次分组的阶段卡片，或普通多层执行树缩进列表。 */
 internal fun LazyListScope.agentTreeOverviewItems(
     board: AgentTreePage,
     unpipelined: Pair<List<AgentTreeNode>, Boolean>,
@@ -187,7 +186,6 @@ private fun GenericTreeNodesGroup(
     }
 }
 
-/** 执行树单个节点行：状态圆点 + 可选阶段标签胶囊 + 角色名；第二行动作或摘要；第三行模型·步数·耗时；行尾状态词与箭头。 */
 @Composable
 private fun AgentTreeNodeRow(
     node: AgentTreeNode,

@@ -17,32 +17,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// todoList 是核心归并好的清单（conv.state 的 todos）：三项里做完一项、正在做一项。
 const todoList = `"todos":[
  {"key":"todo-0","content":"读登录页的代码","active_form":"正在读登录页的代码","status":"completed"},
  {"key":"todo-1","content":"修表单校验","active_form":"正在修表单校验","status":"in_progress"},
  {"key":"todo-2","content":"跑测试","active_form":"正在跑测试","status":"pending"}]`
 
-// todoItems 是清单那一轮的条目。
 const todoItems = `[{"kind":"user","id":"u1","text":"把登录页修好"},
 {"kind":"work","id":"w1","steps":[{"kind":"tool","id":"t1","name":"TodoWrite","status":"success","input":{"todos":[
  {"content":"读登录页的代码","status":"completed","activeForm":"正在读登录页的代码"},
  {"content":"修表单校验","status":"in_progress","activeForm":"正在修表单校验"},
  {"content":"跑测试","status":"pending","activeForm":"正在跑测试"}]}}]}]`
 
-// 右侧详情轨任务进度卡照 conv.state 的 todos 画，不看条目里的清单工具调用；并支持顶栏胶囊手动收起与重新展开。
 func TestInspectorTodosFollowState(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.pushItems(todoItems)
-	// 条目里有 TodoWrite，但核心没给 conv.state.todos 且无后台项：顶栏详情开关与右侧轨一并隐藏。
 	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度", "正在修表单校验")
 
-	// 核心推来 todos：详情轨自动展开，顶栏胶囊显示待办进度，卡片展示完整清单。
 	f.push(`"busy":true,` + todoList)
 	f.see(t, "待办 2/3", "收起会话详情", "任务进度", "2/3", "读登录页的代码", "正在修表单校验", "跑测试")
 
-	// 用户手动收起详情轨后，即使后续 todos 再更新也尊重用户选择不再自动弹出。
 	f.click(t, "收起会话详情")
 	f.see(t, "待办 2/3", "展开会话详情")
 	f.notSee(t, "任务进度", "读登录页的代码", "正在修表单校验", "跑测试")
@@ -52,11 +46,9 @@ func TestInspectorTodosFollowState(t *testing.T) {
 	f.see(t, "待办 2/3", "展开会话详情")
 	f.notSee(t, "任务进度", "跑测试")
 
-	// 手动重新展开：能看到更新后的清单。
 	f.click(t, "展开会话详情")
 	f.see(t, "任务进度", "2/3", "读登录页的代码", "修表单校验", "跑测试")
 
-	// 全部做完：轮次结束时右侧轨仍展示任务进度；空清单且无后台项时移除任务进度卡并隐藏顶栏详情开关。
 	f.push(`"todos":[{"key":"1","content":"读登录页的代码","active_form":"读登录页的代码","status":"completed"},
 		{"key":"2","content":"修表单校验","active_form":"修表单校验","status":"completed"}]`)
 	f.see(t, "待办 2/2", "任务进度", "2/2")
@@ -67,14 +59,12 @@ func TestInspectorTodosFollowState(t *testing.T) {
 	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度", "待办 2/2")
 }
 
-// 右侧详情轨展开/收起、顶栏开关胶囊对齐与悬停提示、任务卡图标中心垂直对齐、与主聊天区不重叠。
 func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.tt.SetTitleBar(uitest.WindowTitleBar)
 	f.tt.Frame()
 
-	// 默认无待办无后台项：顶栏详情开关与右侧轨一并隐藏。
 	f.notSee(t, "详情", "展开会话详情", "收起会话详情", "任务进度")
 	composerClosed, ok := f.tt.Find("消息")
 	if !ok {
@@ -82,7 +72,6 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	}
 	closedMid := composerClosed.X + composerClosed.W/2
 
-	// 推入待办清单后右侧轨自动展开：占右边缘 300 DIP，输入栏向左让出空间且不重叠。
 	f.push(`"busy":true,` + todoList)
 	f.see(t, "收起会话详情", "任务进度")
 	composerOpen, ok := f.tt.Find("消息")
@@ -161,7 +150,6 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 		t.Errorf("任务进度卡状态图标中心未对齐：done=%.1f prog=%.1f pend=%.1f", doneCx, progCx, pendCx)
 	}
 
-	// 再次点击收起，详情轨消失、输入栏恢复居中；手动重新展开后仍能看到任务进度。
 	f.click(t, "收起会话详情")
 	f.notSee(t, "任务进度")
 	composerReclosed, _ := f.tt.Find("消息")
@@ -172,7 +160,6 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	f.see(t, "收起会话详情", "任务进度")
 }
 
-// 清单进度计算：「第几项/共几项」和环形比例与边界处理。
 func TestTodoPositionAndRingFraction(t *testing.T) {
 	todo := func(status string) sessionproto.Todo {
 		return sessionproto.Todo{Content: status, ActiveForm: "正在 " + status, Status: status}
@@ -203,7 +190,6 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	f.tt.Key(ui.Cmd, ui.KeyF)
 	f.tt.Frame()
 
-	// 宽窗下正常展开右轨，顶栏按钮呈激活态。
 	f.see(t, "任务进度", "收起会话详情")
 	btn, ok := f.tt.AccessByRole(ui.RoleButton, "收起会话详情")
 	if !ok || !btn.Expanded || btn.Disabled {
@@ -248,25 +234,21 @@ func TestInspectorNarrowWindowAndFindBarNoLeftOverflow(t *testing.T) {
 	f.see(t, "任务进度", "收起会话详情")
 }
 
-// 已结束普通后台任务不自动弹出右侧轨，但手动展开详情轨后仍保留后台运行卡片与跳转入口。
 func TestInspectorRetainsEndedExtraTasksWithoutAutoOpen(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(fmt.Sprintf(`"process":false,"busy":false,"tasks":[{"id":"cmd1","kind":"command","description":"go test ./...","state":"completed","started_at":%d,"ended_at":%d}]`,
 		at(14), at(14)+5000))
 
-	// 默认不自动弹出右轨。
 	f.see(t, "详情", "展开会话详情")
 	f.notSee(t, "后台运行", "查看后台任务")
 
-	// 手动展开后保留后台运行卡片与「查看后台任务」入口，并能跳入列表查看已结束记录。
 	f.click(t, "展开会话详情")
 	f.see(t, "后台运行", "已结束", "1 个任务已结束", "查看后台任务")
 	f.click(t, "查看后台任务")
 	f.see(t, "后台任务", "go test ./...", "已完成")
 }
 
-// 正在打开（Opening）或载入历史记录（loadingHistory）期间，顶栏详情开关与右侧轨保持一致隐藏。
 func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.OnChat = func(l *hubtest.ChatLink) {
@@ -283,12 +265,10 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	f.see(t, locales.ChatLoadingHistory(), "对话操作")
 	f.notSee(t, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 
-	// loading_history 结束但条目尚未到齐（historyDue && earlier > 0）时，开关与右轨仍保持隐藏。
 	f.push(`"loading_history":false,"earlier":120`)
 	f.see(t, locales.ChatLoadingHistory(), "对话操作")
 	f.notSee(t, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 
-	// 条目抵达后恢复显示。
 	f.pushItems(`[{"kind":"user","id":"u1","text":"把登录页修好"}]`)
 	f.see(t, "待办 2/3", "收起会话详情", "任务进度")
 
@@ -304,7 +284,6 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	uitest.NotSee(t, openingTester, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 }
 
-// 协同队伍只有还在（进程活着、有没结束的成员在做事的人里）时才占右侧栏；散了的或只剩旁观的不画，也不显示详情开关。
 func TestInspectorShowsOnlyLiveSwarm(t *testing.T) {
 	for _, tc := range []struct {
 		name, state string
@@ -328,7 +307,6 @@ func TestInspectorShowsOnlyLiveSwarm(t *testing.T) {
 	}
 }
 
-// 右侧详情轨在 agent_tree 与 todos 共存时展示汇总头「代理 1 · 3/4」及各状态区块，手动收起后隐藏详情区并保留顶栏摘要。
 func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
@@ -383,7 +361,6 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f.notSee(t, "任务进度", "查看多代理执行树")
 }
 
-// 顶栏副标题（新对话按钮态与已有消息文本态）右键均可复制当前工作目录路径。
 func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

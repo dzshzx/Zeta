@@ -12,7 +12,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** 路径、哈希、文件内容都是编造的。 */
 class ChatImagesTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val now = ZonedDateTime.of(2026, 11, 19, 23, 0, 0, 0, zone).toInstant().toEpochMilli()
@@ -57,7 +56,6 @@ class ChatImagesTest {
         assertEquals(ChatVariant.ThumbHd, variant("th_${md5}hd"))
         assertEquals(ChatVariant.Original, variant("$md5.jpg"))
         assertEquals(ChatVariant.Original, variant("$md5.png"))
-        // 它自己的引用记录、半截文件不算
         assertNull(variant("th_${md5}hd⌖"))
         assertNull(variant(md5))
         assertNull(
@@ -104,13 +102,11 @@ class ChatImagesTest {
         assertEquals(2, images.size)
         val first = images[0]
         assertEquals(ChatImages.wechatId(md5), first.id)
-        // 时间取最新的文件（点开原图的时候），文件从清楚到模糊排
         assertEquals(ms("2026-11-19T12:00"), first.time)
         assertEquals(
             listOf(ChatVariant.Original, ChatVariant.ThumbHd, ChatVariant.Thumb),
             first.files.map { it.variant },
         )
-        // 编号还原出 md5 的前 13 位，前四位就是子目录；开头是 0 的也不丢
         assertEquals(md5.take(13), ChatImages.wechatPrefix(first.id))
         assertEquals(other.take(13), ChatImages.wechatPrefix(images[1].id))
         assertTrue(first.id < (1L shl 53))
@@ -137,7 +133,6 @@ class ChatImagesTest {
         assertEquals("0b6", ChatImages.qqDir(b))
         assertNotEquals(a, b)
         assertTrue(a in 1 until (1L shl 52))
-        // 与挂在哪个根目录无关，只看 chatpic 之后
         assertEquals(
             a,
             ChatImages.qqId(
@@ -231,7 +226,6 @@ class ChatImagesTest {
     fun cutsTheColourStreamOutOfWxgf() {
         fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
         val vps = bytes(0, 0, 0, 1, 0x40, 0x01)
-        // 文件头：wxgf、长度、版本、宽 0x0fc0、高 0x0bd0，后面混进一个不是 VPS 的起始码
         val header =
             "wxgf".toByteArray() +
                 bytes(0x13, 0x00, 0x02, 0x0f, 0xc0, 0x0b, 0xd0) +
@@ -242,7 +236,6 @@ class ChatImagesTest {
         assertTrue(Wxgf.isWxgf(file))
         assertEquals(4032 to 3024, Wxgf.size(file))
         assertArrayEquals(colour, Wxgf.stream(file))
-        // 没有透明通道时到文件尾
         assertArrayEquals(colour, Wxgf.stream(header + colour))
         assertNull(Wxgf.stream(header))
         assertNull(Wxgf.stream(bytes(0xff, 0xd8, 0xff, 0xe0)))

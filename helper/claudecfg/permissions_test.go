@@ -99,7 +99,6 @@ func TestPermissionEditsKeepOtherSettings(t *testing.T) {
 		t.Errorf("bulk %v %v", v.Rules, err)
 	}
 	got := read(t, path)
-	// 不认识的值（7）、defaultMode、别的键和顺序原样；原来有的表删空了留着 []
 	if !strings.HasPrefix(got, "{\n  \"permissions\": {\n    \"defaultMode\": \"plan\",\n    \"allow\": [\n      7\n    ],\n    \"deny\": [\n      \"Agent\",") ||
 		!strings.Contains(got, "\"ask\": []") || !strings.HasSuffix(got, "\n  },\n  \"model\": \"opus\"\n}\n") {
 		t.Errorf("settings:\n%s", got)
@@ -133,8 +132,6 @@ type permissionContractCase struct {
 	expectedDeny   string
 }
 
-// Claude 与 Antigravity 共用的工具权限契约测试：两家原生支持工具权限表的引擎通过同一接口走完规则校验、
-// 单工具/MCP 继承视图、未配置服务器 Focus 与整组批量切换。
 func TestPermissionContractClaudeAndAgy(t *testing.T) {
 	cases := []permissionContractCase{
 		{
@@ -202,7 +199,6 @@ func runPermissionContract(t *testing.T, tc permissionContractCase) {
 	applyPermissionContractMutations(t, s, tc)
 	assertPermissionContractView(t, s, home, tc)
 
-	// 整组关闭内置工具不影响 MCP 规则
 	v, err := s.SetGroupPermissionView(PermissionsQuery{}, tc.builtinGroup, false)
 	if err != nil {
 		t.Fatalf("SetGroupPermissionView(disable): %v", err)
@@ -257,7 +253,6 @@ func assertPermissionContractView(t *testing.T, s *Store, home string, tc permis
 		t.Fatalf("server tools = %+v", v.ServerTools)
 	}
 
-	// 不在配置里的服务器（例如手机端 phone）也能计算 Focus 与批量切换
 	phone, err := s.AddPermissionRuleView(PermissionsQuery{Cwd: home, Server: "phone", Tools: []string{"screen"}}, Rule{Deny, tc.phoneToolDel})
 	if err != nil {
 		t.Fatalf("AddPermissionRuleView(phone): %v", err)
@@ -273,7 +268,6 @@ func assertPermissionContractView(t *testing.T, s *Store, home string, tc permis
 	}
 }
 
-// 验证 action(target) 权限引擎完全按参数化的工具表与允许动作表运行，不硬编码 Agy 全局常量。
 func TestActionPermissionSpecParameterized(t *testing.T) {
 	customCommon := []ToolInfo{tool("deploy", locales.M("toolBash"), "deploy(prod)")}
 	customOther := []ToolInfo{tool("audit", locales.M("toolRead"), "audit(logs)")}
@@ -342,7 +336,6 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-// 工具权限页的说明是 Zeta 自己写的，按发请求的客户端的语言写；出错是 *locales.Error，由核心按连接的语言出字。
 func TestPermissionsViewInClientLanguage(t *testing.T) {
 	home := t.TempDir()
 	en, err := New(home).In("en").ReadPermissionsView(PermissionsQuery{})

@@ -89,7 +89,6 @@ func Run(b Bridge, args []string, stdin io.ReadCloser, stdout, stderr io.Writer)
 	return 0
 }
 
-// connect 叫起 Zeta 再连它的入口，连不上就每隔 Step 重试，到 Wait 为止。
 func (b Bridge) connect(pkg string) (net.Conn, error) {
 	name := pkg + ".phone"
 	// 广播和连接共用期限。即使广播一直没返回，也给连接至少留一半。

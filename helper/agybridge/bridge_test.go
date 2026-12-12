@@ -181,7 +181,6 @@ func TestAccumulateUsageMatchesAgySemantics(t *testing.T) {
 		t.Fatalf("got (%d,%d,%d,%d), want (9323,413,25247,0)", inTok, outTok, cacheRead, cacheWrite)
 	}
 
-	// OutputTokens 为 0 时回退用 ThoughtTokens。
 	pr2 := acpPromptResult{Usage: &acpUsage{
 		InputTokens:   500,
 		OutputTokens:  0,
@@ -199,7 +198,6 @@ func TestBridgeConcurrentInitAndUnpromptedCleanup(t *testing.T) {
 		sid2 = "22222222-3333-4444-5555-000000000002"
 	)
 
-	// 1) 并发收到 initialize 与用户消息时，只调用一次 session/new；发过 prompt 的会话退出时保留 brain 目录。
 	home1 := t.TempDir()
 	h1 := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: home1, Cwd: home1}})
 	var newCount atomic.Int32
@@ -233,7 +231,6 @@ func TestBridgeConcurrentInitAndUnpromptedCleanup(t *testing.T) {
 		t.Fatalf("prompted session brain should remain: %v", err)
 	}
 
-	// 2) 未发送 prompt 的会话（仅 initialize 后直接 end_session）会清理空的 brain/<id>。
 	home2 := t.TempDir()
 	h2 := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: home2, Cwd: home2}})
 	go func() {
@@ -390,7 +387,6 @@ func TestInferToolNameTopLevelExitPlanMode(t *testing.T) {
 		t.Fatalf("inferToolName(top-level name) = %q, want exit_plan_mode", got)
 	}
 
-	// 无顶层 name 时通过 rawInput.plan 兜底识别
 	uFallback := acpToolUpdate{
 		ToolCallID: "tc-exit-plan-2",
 		Title:      "Run exit_plan_mode",
@@ -434,7 +430,6 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		return strings.Contains(string(b), `"working..."`)
 	})
 
-	// 回答中途先收到单步插话（u-queued 并发发给 ACP 但暂未宣布 started），再发 /clear，再发清空后的新消息
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "should be cancelled"}})
 	pStep := h.waitACP("step-inject session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1.ID)
@@ -522,8 +517,6 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 	}
 }
 
-// TestRunWithOptionsInProcessAndCancel 验证真实子进程启动路径（RunWithOptions -> startACP）、
-// ClientVersion 透传、TierReporter、UsageQuery 以及 ctx 取消时的退出收尾。
 func TestRunWithOptionsInProcessAndCancel(t *testing.T) {
 	tmp := t.TempDir()
 	fakeBin := filepath.Join(tmp, "fake-agy.sh")

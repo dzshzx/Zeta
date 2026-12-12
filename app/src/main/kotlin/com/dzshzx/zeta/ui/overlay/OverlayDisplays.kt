@@ -84,7 +84,6 @@ internal object OverlayDisplays {
 
     private const val FALLBACK_CORNER_DP = 28f
 
-    /** 服务断开：丢掉全部缓存。窗口要先移除。 */
     fun release() {
         contexts.clear()
         stopListening()

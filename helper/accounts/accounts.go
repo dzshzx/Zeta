@@ -91,15 +91,13 @@ type State struct {
 	// Relays 是中转（非账号目标，见 relays.go），按名字排。切换记录指着其中一个时 Current 为 nil、那一项的 Current 为真。
 	Relays []Relay `json:"relays"`
 	// taken 是新账号、新中转不能用的名字：列出的账号、非账号目标和切换记录里的名字。
-	taken map[string]bool
-	// targets、record 是非账号目标名和切换记录，List 按它们读出 Relays。
+	taken   map[string]bool
 	targets []string
 	record  string
 }
 
 // Host 是一台主机上的账号。方法都阻塞（换号前等进程退出），可以并发调用：改登录状态的几个一个一个来。
 type Host struct {
-	// Home 是家目录。
 	Home string
 	// Lang 是发请求的客户端的语言：只回给它的字（State.Blocker）用它写；空是源语言。
 	Lang string
@@ -125,7 +123,6 @@ func (h *Host) switcher() *claudeswitch.Switcher {
 // changing 让改登录状态的操作一个一个来（同一个进程里几个请求并发时）。
 var changing sync.Mutex
 
-// begin 开始一个改登录状态的操作：过 Gate，再拿 changing。返回的 ctx 在 Gate 关上时取消，done 在做完时调。
 func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	ctx, leave, err := h.Gate.Enter(ctx)
 	if err != nil {
@@ -174,7 +171,6 @@ func (e *BusyError) said() *locales.Error {
 // ErrMissing 是要换、要删的号已经不在了。
 var ErrMissing = locales.Err("errAccountMissing")
 
-// err 把账号逻辑的出错换成这里的：被进程挡着是 *BusyError，号不在了是 ErrMissing，别的原样。
 func (h *Host) err(err error) error {
 	var busy *claudeswitch.BusyError
 	switch {
@@ -187,7 +183,6 @@ func (h *Host) err(err error) error {
 	return err
 }
 
-// stateFrom 把账号逻辑读到的状态换成 accounts.list 的样子。
 func stateFrom(st claudeswitch.Status) State {
 	state := State{Accounts: []Account{}, Procs: []Proc{}, Relays: []Relay{}, taken: map[string]bool{}, record: st.Current}
 	if st.Live != nil {
@@ -407,7 +402,6 @@ func worthWaiting(procs []Proc, before []procID, pkg string) bool {
 // alive 是进程 p 还在：同一个进程（启动时刻对得上），不是僵尸（账号逻辑读不到僵尸的可执行文件，不算它）。
 func alive(p procID) bool { return ProcAlive(p.pid, p.start) }
 
-// builtin 是 Claude 的工具前缀与中转保留名。
 const builtin = acctlog.ToolClaude
 
 // FreeName 是新号的名字：claude-a、claude-b……claude-z、claude-27……里第一个不在 taken 里的。
@@ -479,7 +473,6 @@ func OwnerFromMark(mark string) string {
 	return ""
 }
 
-// busyCount 是 procs 里有几个在忙。
 func busyCount(procs []Proc) int {
 	n := 0
 	for _, p := range procs {
@@ -500,8 +493,6 @@ func zetaName(owner string) locales.Msg {
 	}
 	return locales.M("zetaOther", "name", owner)
 }
-
-// ---------- 开着的 Claude Code 进程 ----------
 
 // hostMark 是 host-run 给它起的 Claude Code 设的环境变量（helper/host/env.go 的 buildChildEnv），值是 <包>/<托管目录名>，样子同 zeta-helper 的 hostMark：
 // 包名以 zeta 开头，托管目录名不空、不含 /、不以 . 开头。
@@ -549,12 +540,10 @@ func procStart(pid int) (string, bool) {
 	return s, ok
 }
 
-// owner 是进程身上 ZETA_HOST 记的包；没有、读不了时为空。
 func owner(pid int) string {
 	return OwnerFromMark(ReadProcEnv(pid, "ZETA_HOST"))
 }
 
-// plain 是登记文件里一项的文字：字符串去掉引号，数原样；没有、是 null 时为空。
 func plain(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {

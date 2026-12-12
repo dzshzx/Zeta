@@ -15,7 +15,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 定时任务、通知触发列表里每一项的摘要一行，和任务编辑器里时间、立即运行下面的说明。 */
 class ScheduleSummariesTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val now = LocalDateTime.parse("2026-11-19T10:00").atZone(zone).toInstant()
@@ -52,7 +51,6 @@ class ScheduleSummariesTest {
             line(rule, Strings.settingsScheduleRunning()),
             taskSummary(task(last = RunOutcome.Running), now, zone),
         )
-        // 只跑一次的时间已经过了：开着也不会再跑，比上次的结果要紧
         val once = Schedules.describe(past)
         assertEquals(
             line(once, Strings.settingsScheduleTimePassed()),

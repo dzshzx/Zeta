@@ -19,7 +19,6 @@ func agyChat(t *testing.T, allowAll string) *chatFixture {
 	return f
 }
 
-// menuItems 是开着的菜单里角色是 role 的项。
 func (f *chatFixture) menuItems(role ui.Role) []ui.AccessInfo {
 	return slices.DeleteFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Role != role })
 }
@@ -54,7 +53,6 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 		t.Fatalf("打开：%v", got)
 	}
 
-	// 核心报开着：打勾；再点是关掉
 	f.push(`"allow_all":{"on":true,"locked":false}`)
 	f.click(t, "权限模式：自动判断")
 	if it := f.allowAllItem(t); !it.Checked || it.Disabled {
@@ -65,7 +63,6 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 		t.Fatalf("关掉：%v", got)
 	}
 
-	// 选模式照旧只发 conv.mode
 	f.click(t, "权限模式：自动判断")
 	f.click(t, "计划模式")
 	if got := f.sent("conv.mode"); !slices.Equal(got, []string{`{"conv":"w1","value":"plan"}`}) {
@@ -73,7 +70,6 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 	}
 }
 
-// 设置里默认工具放行已是全部放行：打勾、灰着，副文字说明，点了不发请求。
 func TestAgyModeMenuAllowAllLocked(t *testing.T) {
 	f := agyChat(t, `{"on":true,"locked":true}`)
 	f.click(t, "权限模式：自动判断")
@@ -104,7 +100,6 @@ func TestClaudeModeMenuUnchanged(t *testing.T) {
 	f.notSee(t, "工具放行")
 }
 
-// 按钮上的盾牌：开着本对话全部放行时不论风险等级都是完全放行的感叹号；关着或没有时按风险等级（跨工具通用）。
 func TestModeIconAllowAll(t *testing.T) {
 	cases := []struct {
 		risk     string

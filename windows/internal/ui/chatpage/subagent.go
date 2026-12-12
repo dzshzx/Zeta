@@ -31,7 +31,6 @@ type subagentView struct {
 	promptOpen bool
 }
 
-// openSubagent 打开子代理页（聊天里点了发起子代理的那一步、后台任务列表里点了子代理）：开始看着它。
 func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v := &subagentView{toolUseID: toolUseID, conv: p.src.Conv, list: chatview.New()}
 	v.list.Now = a.now
@@ -107,7 +106,6 @@ func subagentState(s chat.Subagent) (string, widget.StatusTone) {
 	return locales.SubagentStateUnfinished(), widget.StatusDisabled
 }
 
-// noStepsText 是一步都还没有、又不在跑时的说明：failed 是这边没看上的原因，别的照核心给的状态说。
 func noStepsText(s chat.Subagent, failed string) string {
 	switch {
 	case failed != "":
@@ -165,8 +163,6 @@ func (a *Page) subagentPage(c *ui.Context, p *chatPane, v *subagentView) {
 	l.View(c).Grow(1).MinHeight(0)
 }
 
-// subagentHead 是步骤上面的部分：概要、出错的原因、交给它的指令和「步骤」这个分组标题。task 是它在后台任务清单里的那一项，
-// 不在清单里时为 nil。
 func (a *Page) subagentHead(c *ui.Context, p *chatPane, v *subagentView, s chat.Subagent, task *tasks.Task) {
 	// 概要由核心给：记录旁的 meta 还没读到时它先用发起子代理的 Agent 调用的参数填上；核心的第一份还没推到时中枢用任务清单里的垫上
 	var meta chat.SubagentMeta
@@ -229,7 +225,6 @@ func (a *Page) subagentSummary(c *ui.Context, p *chatPane, s chat.Subagent, meta
 	})
 }
 
-// promptBlock 是交给它的指令：长的先只露三行，点了展开（展开后最高 240，里面滚动），展开了可以再收起。
 func promptBlock(c *ui.Context, v *subagentView, prompt string) {
 	k := widget.Of(c)
 	long := len([]rune(prompt)) > 160 || strings.Count(prompt, "\n") > 2
@@ -250,7 +245,6 @@ func promptBlock(c *ui.Context, v *subagentView, prompt string) {
 	})
 }
 
-// noSteps 是一步都还没有时的卡片：在跑时是「正在工作」，不然说明为什么没有。
 func noSteps(c *ui.Context, v *subagentView, s chat.Subagent) {
 	widget.Group(c, "", "", func(l *widget.List) {
 		switch {
@@ -266,7 +260,6 @@ func noSteps(c *ui.Context, v *subagentView, s chat.Subagent) {
 	})
 }
 
-// working 是在跑时步骤末尾转着的那一行，边距由调用方定。
 func working(c *ui.Context) ui.Element {
 	return ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 		widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)

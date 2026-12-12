@@ -73,7 +73,6 @@ func Content(fields []Field, values map[string][]string, lang string) (json.RawM
 	return raw, problems
 }
 
-// value 是这一项要交的值（没填的可选项是 nil）和校验没过的说明（过了时 Key 为空）。
 func (f *Field) value(raw []string) (json.RawMessage, locales.Msg) {
 	text := ""
 	if len(raw) > 0 {
@@ -81,7 +80,6 @@ func (f *Field) value(raw []string) (json.RawMessage, locales.Msg) {
 	}
 	switch f.Kind {
 	case FieldToggle:
-		// 开关没有「没填」：没动就是关
 		return json.RawMessage(strconv.FormatBool(text == "true")), locales.Msg{}
 	case FieldMulti:
 		if len(raw) == 0 {
@@ -159,7 +157,6 @@ func (f *Field) multiValue(raw []string) (json.RawMessage, locales.Msg) {
 	}
 }
 
-// plain 是数字的平常写法：整数不带小数点，别的照最短的小数写。
 func plain(d float64) string {
 	if d == math.Trunc(d) && math.Abs(d) < 1<<63 {
 		return strconv.FormatInt(int64(d), 10)

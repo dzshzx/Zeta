@@ -13,10 +13,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 设备页里的「账号与额度」：订阅额度、账号、添加账号（登录）、中转。逻辑都在中枢的 hub.Remote(id).Accounts、.Quota
-// （hub/accounts），这里只把它们的状态整理成界面要的样子、把操作转过去；它们做完事经中枢的 post 回到核心 goroutine，
-// 界面照常收到「有变化了」再读 accounts。
-
 // Accounts 是方法 accounts 的结果：一台设备的账号页。
 type Accounts struct {
 	// Loaded 为假是还没读到账号（Accounts、Relays 为空）。
@@ -118,7 +114,6 @@ type DraftView struct {
 	Saved bool `json:"saved"`
 }
 
-// relayDraft 是账号页上正在添加或编辑的那个中转（同一时刻只有一个），记着是哪台设备和哪个工具的。
 type relayDraft struct {
 	device  string
 	harness string
@@ -156,7 +151,6 @@ type (
 	}
 )
 
-// loopRemote 是设备 id 的账号和额度（核心 goroutine 上调；别处用 remote）；没有这台、「连接」关着时说已断开。
 func (c *Core) loopRemote(id string) (*hub.Remote, error) {
 	r := c.hub.Remote(id)
 	if r == nil {
@@ -171,7 +165,6 @@ type remoteTarget interface {
 	tool() string
 }
 
-// onRemote 登记一个对设备 id 指定工具的账号做的事（核心 goroutine 上，很快返回；结果在之后的 accounts 里）。
 func onRemote[P remoteTarget](name string, f func(c *Core, svc *accounts.Service, q *accounts.Quota, h string, p P) error) {
 	onLoop(name, func(c *Core, p P) (any, error) {
 		r, err := c.loopRemote(p.device())
@@ -199,7 +192,6 @@ func init() {
 		h := sessionproto.NormalizeHarness(p.Harness)
 		return c.accountsView(p.ID, h, r, c.Now()), nil
 	})
-	// accounts.open：打开账号页时读一遍账号和额度（额度够新就只读主机上存着的）。
 	onRemote("accounts.open", func(_ *Core, svc *accounts.Service, q *accounts.Quota, _ string, _ deviceParams) error {
 		if svc.Working() == "" {
 			svc.Refresh()
@@ -264,7 +256,6 @@ func init() {
 		svc.RemoveRelay(p.Name, nil)
 		return nil
 	})
-	// relay.edit 开始添加（name 空）或编辑中转 name：草稿留在核心里，之后 relay.draft 改、relay.fetch、relay.save。
 	onRemote("relay.edit", func(c *Core, svc *accounts.Service, _ *accounts.Quota, h string, p accountParams) error {
 		d := accounts.NewRelayDraftFor(h)
 		if p.Name != "" {
@@ -283,7 +274,7 @@ func init() {
 			return err
 		}
 		if d.d.Create {
-			d.d.Name = p.Name // 名称加好以后不能改
+			d.d.Name = p.Name
 		}
 		d.d.BaseURL, d.d.Key, d.d.Model = p.BaseURL, p.Key, p.Model
 		return nil
@@ -309,7 +300,6 @@ func init() {
 	})
 }
 
-// draft 是设备 id 工具 h 上正在编辑的中转。
 func (c *Core) draft(id, h string) (*relayDraft, error) {
 	if c.relay == nil || c.relay.device != id || c.relay.harness != h {
 		return nil, locales.Err(locales.MobileRelayDraftGone)
@@ -317,7 +307,6 @@ func (c *Core) draft(id, h string) (*relayDraft, error) {
 	return c.relay, nil
 }
 
-// account 是读到的账号里叫 name 的那个。
 func account(svc *accounts.Service, name string) (coreapi.Account, error) {
 	st, _ := svc.State()
 	i := slices.IndexFunc(st.Accounts, func(a coreapi.Account) bool { return a.Name == name })
@@ -327,7 +316,6 @@ func account(svc *accounts.Service, name string) (coreapi.Account, error) {
 	return st.Accounts[i], nil
 }
 
-// relay 是读到的中转里叫 name 的那个。
 func relay(svc *accounts.Service, name string) (coreapi.Relay, error) {
 	st, _ := svc.State()
 	i := slices.IndexFunc(st.Relays, func(x coreapi.Relay) bool { return x.Name == name })
@@ -433,11 +421,8 @@ func draftView(r *relayDraft) *DraftView {
 		Fetched: fetched, Models: models, ModelsProblem: d.ModelsProblem(), Saved: r.saved}
 }
 
-// logoutTimeout 是 accounts.logout 最多等多久：核心自己最多做 2 分钟，这里多留一点。
 const logoutTimeout = 130 * time.Second
 
-// logoutAccount 做 accounts.logout：退出设备上这种工具在用的登录（核心的 accounts.logout，怎么退由核心按工具定），做完重读账号
-// 和额度。阻塞到退完（Antigravity 要等它的对话进程都闲下来），没退成时出错是核心给的原因。手机版本机环境页的「退出登录」用它。
 func logoutAccount(c *Core, p deviceParams) (any, error) {
 	h := sessionproto.NormalizeHarness(p.Harness)
 	r, err := c.remote(p.ID)

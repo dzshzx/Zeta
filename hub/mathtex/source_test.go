@@ -2,7 +2,6 @@ package mathtex
 
 import "testing"
 
-// 哪些算公式照手机版（TexMathDelimiters、ChatMathSequentialParser）；标「mygo 不同」的是 mygo 自己的判定会弄错的。
 func TestMathSource(t *testing.T) {
 	for _, c := range []struct{ name, in, want string }{
 		{"行内公式", `勾股定理 $x^2+y^2=z^2$。`, `勾股定理 \(x^2+y^2=z^2\)。`},

@@ -38,8 +38,6 @@ func appliedEffortOf(h *harness, client int) string {
 	return s
 }
 
-// 历史会话仅记录默认思考强度（无显式覆盖）时：conv.open 恢复为 usage.applied_effort 预览且 state.effort 为 nil，
-// 后续接回空闲托管进程或冷启动 --resume 均不下发 effortLevel 覆盖；收到实时 get_settings 应答后刷新为进程实际档位。
 func TestHistoryDefaultEffortNotSolidifiedOnReopenOrJoin(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
 	store, err := LoadEffortStore(storePath)
@@ -78,7 +76,6 @@ func TestHistoryDefaultEffortNotSolidifiedOnReopenOrJoin(t *testing.T) {
 		t.Fatalf("未显式覆盖且托管进程无旧覆盖时 OnJoin 不应携带 effortLevel，实际 %v", val)
 	}
 
-	// 实时进程回报 get_settings 后，usage.applied_effort 以进程实值为准
 	l := h.link(0)
 	_, id := lastRequest(t, l, "get_settings")
 	h.respond(c, l, id, `{"applied":{"effort":"medium"}}`, "")
@@ -90,9 +87,6 @@ func TestHistoryDefaultEffortNotSolidifiedOnReopenOrJoin(t *testing.T) {
 	}
 }
 
-// 用户显式设置的思考强度会持久化到 EffortStore 与托管进程 meta.json：
-// 1) 重开会话后恢复为显式覆盖，启动参数带 --effort、OnJoin 带 effortLevel；
-// 2) 未连接进程期间显式切回默认（null）会清掉持久化记录，并在 OnJoin 下发 effortLevel: null 解除空闲托管进程旧覆盖，同时清掉 meta.json 的 user_effort。
 func TestExplicitEffortPersistsAcrossReopenAndClearsOnDetachedReset(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
 	store1, err := LoadEffortStore(storePath)
@@ -128,7 +122,6 @@ func TestExplicitEffortPersistsAcrossReopenAndClearsOnDetachedReset(t *testing.T
 		t.Fatalf("syncHostMeta 应同步 user_effort=low，实际 %+v", patches)
 	}
 
-	// 模拟核心重启或空闲释放后，用新 Manager 经 conv.open 重开该会话
 	store2, err := LoadEffortStore(storePath)
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +150,6 @@ func TestExplicitEffortPersistsAcrossReopenAndClearsOnDetachedReset(t *testing.T
 		t.Fatalf("显式覆盖重开后 OnJoin 应携带 effortLevel=low：present=%v val=%v", present, val)
 	}
 
-	// 再次重开，但在接回/启动进程前用户显式切回默认（null）
 	store3, err := LoadEffortStore(storePath)
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +205,6 @@ func TestExplicitEffortPersistsAcrossReopenAndClearsOnDetachedReset(t *testing.T
 	}
 }
 
-// Adopt 接管活跃进程时：若托管元信息有 UserEffort 则恢复为显式覆盖；无 UserEffort 时保持 effort 为 nil 并用历史档位占位 applied_effort。
 func TestAdoptRestoresExplicitUserEffortAndKeepsDefaultPreview(t *testing.T) {
 	h := newHarness(t)
 	h.history = HistoryResult{
@@ -245,7 +236,6 @@ func TestAdoptRestoresExplicitUserEffortAndKeepsDefaultPreview(t *testing.T) {
 	}
 }
 
-// 终端接管并改写会话记录后解开重读历史：清除此前 Zeta 侧缓存的显式思考强度覆盖，改用新历史实际档位作为默认预览。
 func TestReloadHistoryAfterTerminalTurnsClearsStaleExplicitEffort(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
 	store, err := LoadEffortStore(storePath)
@@ -286,7 +276,6 @@ func TestReloadHistoryAfterTerminalTurnsClearsStaleExplicitEffort(t *testing.T) 
 	}
 }
 
-// 未连接进程期间切换模型：清掉旧模型遗留的历史 applied_effort；若不兼容显式覆盖被清空，则同时清除持久化并在 OnJoin 下发 effortLevel: null。
 func TestChooseModelWhileDetachedClearsHistoryEffortAndSetsReset(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
 	store, err := LoadEffortStore(storePath)
@@ -336,7 +325,6 @@ func TestChooseModelWhileDetachedClearsHistoryEffortAndSetsReset(t *testing.T) {
 	}
 }
 
-// 分支未显式覆盖的对话时，延续其默认预览 applied_effort 而不固化为显式覆盖；删除会话时同步清理 EffortStore。
 func TestForkDefaultEffortKeepsPreviewAndForgetSessionEffort(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
 	store, err := LoadEffortStore(storePath)
@@ -371,7 +359,6 @@ func TestForkDefaultEffortKeepsPreviewAndForgetSessionEffort(t *testing.T) {
 	}
 }
 
-// 历史仍在异步加载期间，用户已把持久化显式覆盖重置回默认：历史加载完成时不应再把旧历史档位回填为 applied_effort。
 func TestResetEffortBeforeHistoryLoadsDoesNotReseed(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
 	store, err := LoadEffortStore(storePath)
@@ -399,7 +386,6 @@ func TestResetEffortBeforeHistoryLoadsDoesNotReseed(t *testing.T) {
 		t.Fatalf("打开后应先恢复显式覆盖 high，实际 %v", h.state(1, "effort"))
 	}
 
-	// 历史尚未返回前，用户主动重置回默认
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": ""})
 	h.settle(c)
 	close(gate)
@@ -419,8 +405,6 @@ func TestResetEffortBeforeHistoryLoadsDoesNotReseed(t *testing.T) {
 	}
 }
 
-// Adopt 接管有历史文件且带 UserEffort 的活跃进程：在历史加载返回前用户先清空思考强度，
-// 历史返回时不应回填旧 applied_effort，且附着进程后应立即补发 apply_flag_settings(effortLevel: null)。
 func TestAdoptResetEffortDuringHistoryLoadSyncsAttachedProcess(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
 	store, err := LoadEffortStore(storePath)

@@ -45,7 +45,6 @@ func TestModelIconKey(t *testing.T) {
 	}
 }
 
-// 菜单里的图标键按选的、在用的、「默认」指向的模型依次取。
 func TestBuildModelMenuIconKey(t *testing.T) {
 	models := []ModelOption{
 		{Value: DefaultModel, ResolvedModel: "claude-opus-5-5"},
@@ -69,7 +68,6 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 		}
 	}
 
-	// Antigravity Orchestrator (Carbon) 的真实模型 ID 不带 -carbon 后缀；若目录显示名指明了别的元素预设，则以目录显示名为准。
 	orchModels := []ModelOption{
 		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Carbon)"},
 		{Value: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},

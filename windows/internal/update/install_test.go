@@ -82,7 +82,6 @@ func TestCommandLine(t *testing.T) {
 	}
 }
 
-// 当前目录读不到（已被删掉）时，装完重开用的工作目录退回 exe 所在的目录。
 func TestSelfFallsBackToTheExeDirectory(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(gone, 0o755); err != nil {

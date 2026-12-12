@@ -25,7 +25,6 @@ class DiskImageConvertTest {
     @Test
     fun convertsATemporaryEnvironment() {
         val bundled = DiskImage.bundledSha()
-        // ZetaRule 已经把测试版开着：它就绪（设置里认出环境）时把脚本写到磁盘上
         waitUntil("测试版就绪后把这一版的 image.sh 写到磁盘上", 30_000, 500) {
             Device.run("sha256sum ${DiskImage.SCRIPT}").out.startsWith(bundled)
         }
@@ -49,7 +48,6 @@ class DiskImageConvertTest {
         )
     }
 
-    /** 同一份脚本，只把写死的路径换到 [T] 下：环境、锁和状态（BASE）、脚本自己（SELF）、开机脚本（BOOT）、工作区（WORKSPACE）。 */
     private fun buildTemporaryEnvironment() {
         Device.sh(
             "mkdir -p $T/debian/rootfs && sed -e 's#^BASE=/data/local/zeta/debian$#BASE=$T/debian#' " +
@@ -67,7 +65,6 @@ class DiskImageConvertTest {
             )) {
             assertEquals("临时脚本里没换好：$line", 1, patched.count { it == line })
         }
-        // 换完除注释外不该再有真环境的路径
         val left = patched.filter {
             !Regex("^(BASE|SELF|BOOT|WORKSPACE)=|^ *#").containsMatchIn(it) &&
                 Regex("/data/local/zeta/(debian|image\\.sh|workspace)|89-zeta-image")
@@ -87,15 +84,12 @@ class DiskImageConvertTest {
         )
     }
 
-    /** 转换做完后的状态、文件数、标签，镜像里能执行环境的 bash。 */
     private fun converted(gb: Long, files: Int) {
         val s = tmp.status()
         assertTrue("转换后的状态不对：$s", s["image"] == "1" && s["mounted"] == "1" && s["old"] == "1")
         assertEquals("镜像上限不是 $gb GB", (gb * DiskImage.GIB).toString(), s["size"])
-        // 原来的每个文件都在（镜像根目录多一个 lost+found）
         val copied = DiskImage.files(tmp.rootfs)
         assertTrue("转换前 $files 个文件，镜像里只有 $copied 个", copied >= files)
-        // 文件跟着上级目录标成和原来一样的 system_data_file
         for (p in listOf("${tmp.rootfs}/bin", "${tmp.rootfs}/bin/bash")) {
             assertEquals("镜像里 $p 的标签不对", LABEL, DiskImage.label(p))
         }
@@ -110,7 +104,6 @@ class DiskImageConvertTest {
         )
     }
 
-    /** 转换时写开机脚本；早先转的、缺了的由 mount 补上（临时环境上删掉再补，真的环境上核对还在）。 */
     private fun bootScripts() {
         val written = "[ -f ${tmp.boot} ] && grep -qF '$T/image.sh' ${tmp.boot}"
         assertTrue("临时环境没有写开机脚本", Device.run(written).ok)
@@ -131,7 +124,6 @@ class DiskImageConvertTest {
         assertTrue("fstrim 没放出空间：$out", trimmed > 0)
     }
 
-    /** 先卸下临时镜像（转换中途的新镜像挂在环境里面），再删目录；还有东西挂在 [T] 下时不删。路径写死，不会删到别处。 */
     private fun cleanUp() {
         Device.run(
             """
@@ -145,7 +137,6 @@ class DiskImageConvertTest {
     }
 
     private companion object {
-        /** 临时环境的目录：和真的环境在同一个上级目录下（同样的 SELinux 标签）。 */
         const val T = "/data/local/zeta/image-convert-test"
         const val LABEL = "u:object_r:system_data_file:s0"
     }

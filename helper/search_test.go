@@ -20,7 +20,6 @@ func TestSnippetCountsCharactersAndFoldsWhitespace(t *testing.T) {
 	if !strings.HasPrefix(got, "…"+strings.Repeat("前", 20)+"命中 词") || !strings.HasSuffix(got, "…") {
 		t.Errorf("snippet = %q", got)
 	}
-	// 取第 10 到第 102 个字：前 20 字、命中 2 字、两个换行折成一个空格、词、后 67 字，两头各一个省略号
 	if fsutil.RuneLen(got) != 1+20+2+1+1+67+1 {
 		t.Errorf("snippet length %d: %q", fsutil.RuneLen(got), got)
 	}
@@ -254,7 +253,6 @@ func searchSession(t *testing.T, e *env, dir, id, text string, mt time.Time, ext
 	return p
 }
 
-// 侧栏里的最近会话先找：旧会话里标题命中的个数够到上限时，最近会话正文里的命中照样在。
 func TestSearchRecentSessionsComeFirst(t *testing.T) {
 	e := testEnv(t)
 	now := time.Now()
@@ -283,8 +281,6 @@ func TestSearchRecentSessionsComeFirst(t *testing.T) {
 	}
 }
 
-// 「在不在侧栏里」和会话列表（sessions.ListedFiles）用同一套：同一会话号有几份记录时列表少列了的会话，命中时带 item；
-// 置顶了却不在最新 ListLimit 个里的会话在列表里，正文照样找、命中不带 item。
 func TestSearchUsesTheListedSessions(t *testing.T) {
 	e := testEnv(t)
 	now := time.Now()

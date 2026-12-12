@@ -66,11 +66,9 @@ class ConversationStoreRetireTest {
             val store = runtime.conversations
             val first = store.current
             first.core { it.copy(session = "s-parked", busy = true) }
-            // 切走当前对话使其进入 parked
             store.startNew()
             assertTrue(first in store.parkedConversations)
 
-            // 模拟被胶囊/结果卡片保留：变闲后到点不回收
             retained = first
             first.core { it.copy(busy = false) }
             store.onTurnFinished(first)
@@ -78,7 +76,6 @@ class ConversationStoreRetireTest {
                 .idleFor(Duration.ofMillis(ConversationStore.RETIRE_DELAY_MS + 1_000L))
             assertTrue(first in store.parkedConversations)
 
-            // 解除悬浮层保留但开启 watchLive：同样不回收
             retained = null
             first.watchLive(true)
             store.onPendingChanged(first)
@@ -86,7 +83,6 @@ class ConversationStoreRetireTest {
                 .idleFor(Duration.ofMillis(ConversationStore.RETIRE_DELAY_MS + 1_000L))
             assertTrue(first in store.parkedConversations)
 
-            // 关闭 watchLive 后自动触发延迟回收（无需额外事件），到点后自动移出 parked
             first.watchLive(false)
             shadowOf(Looper.getMainLooper())
                 .idleFor(Duration.ofMillis(ConversationStore.RETIRE_DELAY_MS + 1_000L))

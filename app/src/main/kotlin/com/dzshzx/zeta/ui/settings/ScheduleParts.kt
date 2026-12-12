@@ -34,14 +34,10 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-// 定时任务页和通知触发页共用的摘要文字与界面零件。
-
-/** 打开的编辑页目标；每次打开递增 [openId]，转屏时保持不变。[id] 为 null 是新建。 */
 @Serializable internal data class OpenTarget(val openId: Int, val id: String?)
 
 internal val OpenTargetSaver = nullableJsonSaver<OpenTarget>()
 
-/** 后台运行编辑页共用的运行参数（定时任务、通知触发）：命令行工具、工作目录、模型、权限模式与 Antigravity 全部放行开关。 */
 internal data class RunParams(
     val harness: String,
     val cwd: String,
@@ -49,7 +45,6 @@ internal data class RunParams(
     val mode: String,
     val allowAll: Boolean,
 ) {
-    /** 切换命令行工具：不同工具的模型清单不同，切工具时清空模型并按目标工具迁移权限模式与 `allowAll`。 */
     fun withHarness(chosen: String): RunParams {
         if (chosen == harness) return this
         val (nextMode, nextAllowAll) = migratePermissionForHarness(chosen, mode, allowAll)
@@ -62,10 +57,6 @@ internal data class RunParams(
     }
 }
 
-/**
- * 后台运行编辑页共用的「运行方式」一组（定时任务与通知触发共用）：命令行工具、工作目录、模型与权限模式。 [cwdRow]
- * 默认渲染为点击弹出路径输入框的行，保留为可替换插槽，便于后续接入远程目录选择器时只改一处入口。
- */
 @Composable
 internal fun UnattendedRunGroup(
     backend: String,
@@ -112,10 +103,8 @@ internal fun UnattendedRunGroup(
 
 private const val Separator = " · "
 
-/** 运行结果的叫法。 */
 internal fun outcomeWord(outcome: RunOutcome): String = outcome.label
 
-/** 列表里一个任务的摘要：非默认工具的简称、规则、状态（运行中、时间已过、上次结果），没有的部分省掉。 */
 internal fun taskSummary(task: ScheduledTask, now: Instant, zone: ZoneId): String {
     val last = task.lastRun
     val state =
@@ -130,11 +119,9 @@ internal fun taskSummary(task: ScheduledTask, now: Instant, zone: ZoneId): Strin
         .joinToString(Separator)
 }
 
-/** 时间一组下面的说明：有不能保存的原因就说原因，否则说下次运行时间；都没有时为 null。 */
 internal fun timeFooter(problem: String?, next: Instant?, now: Instant, zone: ZoneId): String? =
     problem ?: next?.let { Strings.settingsScheduleNextRun(Schedules.formatWhen(it, now, zone)) }
 
-/** 「立即运行一次」下面的说明：运行中时说结果怎么告诉用户；没在运行时是上次点击的返回信息，没有就是提示。 */
 internal fun runNowSummary(running: Boolean, onlyOnChange: Boolean, runMessage: String?): String =
     when {
         running && onlyOnChange -> Strings.settingsScheduleRunningOnChange()
@@ -183,16 +170,11 @@ internal fun PermissionFixNotice(
     )
 }
 
-/**
- * 编辑页（定时任务、通知触发）的保存、删除只做一次。页面退场时由 `SlideInPage` 挡住输入，但那要等下一帧重组才生效； 点下到下一帧之间的再次点按，和退场时还在淡出的对话框上的点按，
- * 都靠这里拦下。
- */
 @Stable
 internal class CloseOnce {
     var done by mutableStateOf(false)
         private set
 
-    /** 还没执行过时执行 [action]（保存或删除并关掉页面）；执行过了就什么都不做。 */
     fun run(action: () -> Unit) {
         if (done) return
         done = true
@@ -209,10 +191,8 @@ internal fun <T> heldWhileLeaving(live: T): T {
     return held.value
 }
 
-/** 不参与快照的一格：只在组合里改写和读取，改了不引起重组。 */
 private class Held<T>(var value: T)
 
-/** 改工作目录：框里的占位字是默认目录；确认时交出去掉首尾空白的输入，空字符串表示用默认目录。每次打开都从 [cwd] 重新填。 */
 @Composable
 internal fun CwdDialog(
     visible: Boolean,
@@ -236,7 +216,6 @@ internal fun CwdDialog(
     )
 }
 
-/** 跳过了几次（上一次还没跑完等原因）和最近一次跳过的时间；没跳过时不显示。 */
 @Composable
 internal fun SkipsRow(skips: Int, lastSkip: Long?, reason: String, now: Instant, zone: ZoneId) {
     if (skips <= 0) return
@@ -247,7 +226,6 @@ internal fun SkipsRow(skips: Int, lastSkip: Long?, reason: String, now: Instant,
     BasicComponent(title = Strings.settingsScheduleSkips(skips), summary = summary)
 }
 
-/** 「提醒」一组：只在有变化时提醒的开关；开着而手机工具关着时提醒它用不上。 */
 @Composable
 internal fun OnlyOnChangeGroup(
     checked: Boolean,
@@ -275,7 +253,6 @@ internal fun OnlyOnChangeGroup(
     }
 }
 
-/** 上一次运行：结果、时间（手动运行的加标记）；没有对话或结果是「没有变化」时再接上那次的说明。有对话时点了打开它。 */
 @Composable
 internal fun LastRunRow(
     run: TaskRun,
@@ -304,7 +281,6 @@ internal fun LastRunRow(
 private fun lastRunSummary(run: TaskRun, now: Instant, zone: ZoneId): String {
     val time = Schedules.formatWhen(Instant.ofEpochMilli(run.at), now, zone)
     val manual = if (run.manual) Strings.settingsScheduleManual() else ""
-    // 有对话时回答在对话里看，这里不重复；没有对话或「没有变化」时说明就是全部结果
     val showSummary = run.sessionId == null || run.outcome == RunOutcome.NoChange
     val detail = run.summary.takeIf { showSummary && it.isNotBlank() }
     return time + manual + (detail?.let { Separator + it } ?: "")

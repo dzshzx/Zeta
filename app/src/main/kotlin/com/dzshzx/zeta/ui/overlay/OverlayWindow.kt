@@ -42,7 +42,6 @@ import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 internal class OverlayWindow(
     service: AccessibilityService,
     displayId: Int,
-    /** 初始的窗口参数；type 会被改成 TYPE_ACCESSIBILITY_OVERLAY。 */
     val params: WindowManager.LayoutParams,
     fillMaxSize: Boolean = true,
     content: @Composable () -> Unit,
@@ -55,10 +54,8 @@ internal class OverlayWindow(
     override val savedStateRegistry: SavedStateRegistry
         get() = savedState.savedStateRegistry
 
-    /** 窗口所在屏幕的 Context（宽高、密度、圆角都按这块屏算）；同一块屏上的悬浮窗口共用一个，见 [OverlayDisplays]。 */
     val context: Context = OverlayDisplays.context(service, displayId) ?: service
 
-    // 找不到指定的屏（调试用的虚拟屏没了）就不显示，免得退到真屏上
     private val available = displayId == 0 || context !== service
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var attached = false
@@ -91,7 +88,6 @@ internal class OverlayWindow(
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
     }
 
-    /** 窗口当前已实际挂在 WindowManager 上。 */
     val isAttached: Boolean
         get() = attached && view.parent != null
 
@@ -106,7 +102,6 @@ internal class OverlayWindow(
         return isAttached
     }
 
-    /** 改了 [params] 之后调用。 */
     fun update() {
         if (attached) runCatching { windowManager.updateViewLayout(view, params) }
     }
@@ -125,11 +120,9 @@ internal class OverlayWindow(
     }
 
     companion object {
-        /** 悬浮层所在的“主屏”。 */
         fun mainDisplay(service: AccessibilityService): Int =
             ZetaRuntime.get(service.application).settings.phoneDisplay
 
-        /** 常用的窗口参数：不抢焦点、不挡窗口外的触摸、透明。 */
         fun params(
             width: Int,
             height: Int,

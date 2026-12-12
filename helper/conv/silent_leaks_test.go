@@ -54,8 +54,6 @@ func countType(msgs []map[string]any, typ string) int {
 	return n
 }
 
-// TestSilentHoldSkipsFullItemsAndResyncsOnWake 验证：
-// 以 Silent=true 发起 Hold 时不下发全量 conv.items，退出静默后补齐全部条目。
 func TestSilentHoldSkipsFullItemsAndResyncsOnWake(t *testing.T) {
 	rec := newSilentRecorder()
 	c := New("c-hold-silent", Spec{Cwd: "/w", Session: "s-hold"}, Deps{PublishDelay: 5 * time.Millisecond}, rec.send)
@@ -89,8 +87,6 @@ func TestSilentHoldSkipsFullItemsAndResyncsOnWake(t *testing.T) {
 	}
 }
 
-// TestSilentSkipsTurnStarted 验证：
-// 回合开始时 conv.turn(started) 跳过 Silent 客户端，仅发给非静默客户端。
 func TestSilentSkipsTurnStarted(t *testing.T) {
 	rec := newSilentRecorder()
 	c := New("c-turn-start", Spec{Cwd: "/w", Session: "s-ts"}, Deps{PublishDelay: 5 * time.Millisecond}, rec.send)
@@ -122,9 +118,6 @@ func TestSilentSkipsTurnStarted(t *testing.T) {
 	}
 }
 
-// TestSilentStopsSwarmAgentTreeSubagentAndOccupantPolling 验证：
-// 全员 Silent 时停止 swarm（含 workingCount>0 与 watcher）、agent_tree、subagent 与 occupant 轮询，
-// 且 occupant 不在 isSilentCriticalField 中。
 func TestSilentStopsSwarmAgentTreeSubagentAndOccupantPolling(t *testing.T) {
 	if isSilentCriticalField("occupant", false) {
 		t.Fatal("occupant 不应属于 isSilentCriticalField")
@@ -190,7 +183,6 @@ func TestSilentStopsSwarmAgentTreeSubagentAndOccupantPolling(t *testing.T) {
 		return nil, nil
 	})
 
-	// 触发一次 swarm / agentTree / subagent publish，确认 Silent 客户端不收到推送
 	rec.take(1)
 	_, _ = c.Call(func() (any, error) {
 		c.swarm.publishWatch(&sessionproto.SwarmSnapshot{Title: "t"})
@@ -208,8 +200,6 @@ func TestSilentStopsSwarmAgentTreeSubagentAndOccupantPolling(t *testing.T) {
 	}
 }
 
-// TestSilentHoldWakeToAwayStillSendsFullItems 验证亮屏退后台路径：
-// Silent=true 发起 Hold 后切为 Away=true, Silent=false 时，仍应补齐全量 conv.items，且之后恢复常规增量。
 func TestSilentHoldWakeToAwayStillSendsFullItems(t *testing.T) {
 	rec := newSilentRecorder()
 	c := New("c-hold-away-wake", Spec{Cwd: "/w", Session: "s-hold-away"}, Deps{PublishDelay: 5 * time.Millisecond}, rec.send)
@@ -242,7 +232,6 @@ func TestSilentHoldWakeToAwayStillSendsFullItems(t *testing.T) {
 		t.Fatalf("Silent 期间不应推送 conv.items，实际收到: %v", got)
 	}
 
-	// 退出静默但仍保持 Away=true（如亮屏超级岛）
 	opts := Options{Away: true, Silent: false}
 	if _, err := c.Call(func() (any, error) {
 		return handlers["conv.options"](c, 1, request{Options: &opts})
@@ -261,10 +250,6 @@ func TestSilentHoldWakeToAwayStillSendsFullItems(t *testing.T) {
 	}
 }
 
-// TestSilentSubagentSwarmAgentTreePauseAndWake 验证 subagent/swarm/agent_tree 静默暂停与唤醒补齐：
-// 1. 仅存在 Silent 订阅者时，三者均停定时器、跳过推送且不前进订阅游标；
-// 2. 非静默持有者不看看板、仅静默持有者看看板时，不走高频 watch 轮询；
-// 3. 客户端退出静默后，立即补齐错过的子代理/swarm/执行树快照并恢复轮询。
 func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 	const (
 		sid    = "aa111111-1111-1111-1111-111111111111"
@@ -386,7 +371,6 @@ func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 客户端 1 订阅三类观察器，完成首读
 	_, _ = c.Call(func() (any, error) {
 		_ = c.swarm.watch(1, true)
 		_ = c.agentTree.watch(1, true)
@@ -403,8 +387,6 @@ func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 		return v == true
 	})
 
-	// 客户端 1 切为 Silent=true，客户端 2 仍在前台但未订阅任何看板：
-	// 三类观察器不得继续走 watch 轮询，subagent 定时器也必须停掉。
 	_, _ = c.Call(func() (any, error) {
 		return handlers["conv.options"](c, 1, request{Options: &Options{Away: true, Silent: true}})
 	})
@@ -421,7 +403,6 @@ func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 		t.Fatal("仅静默客户端订阅时，subagent 应停定时器且 swarm/agentTree 不得走高频 watch 间隔")
 	}
 
-	// 在客户端 1 静默期间推进快照：客户端 1 不应收到任何推送，也不得推进其 watcher 基线
 	rec.take(1)
 	mu.Lock()
 	swarmStep = 2
@@ -448,7 +429,6 @@ func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 		t.Fatalf("静默客户端不应收到任何推送，实际收到: %v", got)
 	}
 
-	// 客户端 2 离线，仅留 Silent 客户端 1：pollInterval 均返回 false 且 readAsync 不读盘
 	_, _ = c.Call(func() (any, error) {
 		delete(c.holders, 2)
 		delete(c.options, 2)
@@ -473,7 +453,6 @@ func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 			swBefore, swarmReads.Load(), atBefore, treeReads.Load(), saBefore, subagentReads.Load())
 	}
 
-	// 客户端 1 退出静默：应立即补齐错过的 swarm/agent_tree/subagent 推送并恢复读盘
 	_, _ = c.Call(func() (any, error) {
 		return handlers["conv.options"](c, 1, request{Options: &Options{Away: false, Silent: false}})
 	})
@@ -496,9 +475,6 @@ func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 	})
 }
 
-// TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake 验证：
-// 后台任务输出在无非静默订阅者时停定时器且不发 get_task_output；
-// 有非静默订阅者同看时跳过 Silent 客户端推送；退出静默后补发最新输出并恢复轮询。
 func TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake(t *testing.T) {
 	old := taskOutputPoll
 	taskOutputPoll = time.Hour
@@ -513,7 +489,6 @@ func TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake(t *testing.T) {
 	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"b1","task_type":"local_bash","description":"构建"}`)
 	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"构建"}]}`)
 
-	// 客户端 1、2 同看 b1，先各自拿到首份输出
 	h.call(1, "conv.task_output", map[string]any{"conv": "a", "task": "b1", "watch": true})
 	_, id1 := waitRequest(t, l, "get_task_output", 1)
 	h.respond(c, l, id1, `{"output":"第1行\n","total_bytes":8,"truncated":false}`, "")
@@ -521,7 +496,6 @@ func TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake(t *testing.T) {
 	_, id2 := waitRequest(t, l, "get_task_output", 2)
 	h.respond(c, l, id2, `{"output":"第1行\n","total_bytes":8,"truncated":false}`, "")
 
-	// 客户端 1 切 Silent，客户端 2 仍在前台：下一轮输出只推客户端 2，跳过客户端 1
 	h.call(1, "conv.options", map[string]any{"conv": "a", "options": map[string]any{"away": true, "silent": true}})
 	if !tickTaskOutput(c, "b1") {
 		t.Fatal("仍有非静默订阅者时应继续排定时器")
@@ -535,7 +509,6 @@ func TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake(t *testing.T) {
 		t.Fatalf("前台客户端 2 应收到第 2 行推送，实际: %v", got2)
 	}
 
-	// 客户端 2 退订后仅剩 Silent 客户端 1：定时器必须停止且不再发送 get_task_output
 	h.call(2, "conv.task_output", map[string]any{"conv": "b", "task": "b1", "watch": false})
 	if tickTaskOutput(c, "b1") {
 		t.Fatal("无非静默订阅者时 taskOutput timer 应已停止")
@@ -550,7 +523,6 @@ func TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake(t *testing.T) {
 		t.Fatalf("无非静默订阅者时不应再发 get_task_output，实际 %d 次", n)
 	}
 
-	// 客户端 1 退出静默：立即收到错过的第 2 行并恢复发出第 4 次 get_task_output
 	h.call(1, "conv.options", map[string]any{"conv": "a", "options": map[string]any{"away": false, "silent": false}})
 	if got1 := h.taskOutputs(1, "b1"); len(got1) != 2 || got1[1] != "第2行\n" {
 		t.Fatalf("退出静默后客户端 1 应补收最新输出，实际: %v", got1)
@@ -562,8 +534,6 @@ func TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake(t *testing.T) {
 	}
 }
 
-// TestSilentOccupantStopsPollingAndResumesOnWake 验证：
-// 全员 Silent 时停止 Occupant 轮询，退出静默后恢复轮询并能感知外部退出解锁。
 func TestSilentOccupantStopsPollingAndResumesOnWake(t *testing.T) {
 	rounds := make(chan chan time.Time, 16)
 	old := occupantAfter
@@ -603,7 +573,6 @@ func TestSilentOccupantStopsPollingAndResumesOnWake(t *testing.T) {
 		return h.state(1, "blocked") == true
 	})
 
-	// 放行一轮确认正在轮询
 	r1 := nextRound()
 	beforeSilent := calls.Load()
 	r1 <- time.Time{}
@@ -612,7 +581,6 @@ func TestSilentOccupantStopsPollingAndResumesOnWake(t *testing.T) {
 		t.Fatalf("前台时应正常轮询 occupant: before=%d after=%d", beforeSilent, calls.Load())
 	}
 
-	// 切为 Silent=true 并放行排着的那一轮：应停轮询且不再调用 Coord.Occupant
 	h.call(1, "conv.options", map[string]any{"conv": "a", "options": map[string]any{"away": true, "silent": true}})
 	callsAtSilent := calls.Load()
 	r2 <- time.Time{}
@@ -624,7 +592,6 @@ func TestSilentOccupantStopsPollingAndResumesOnWake(t *testing.T) {
 		t.Fatalf("全员 Silent 后不应再调 Coord.Occupant: before=%d after=%d", callsAtSilent, calls.Load())
 	}
 
-	// 外部终端在静默期间退出；退出静默后应恢复探测并自动解开 blocked
 	held.Store(false)
 	h.call(1, "conv.options", map[string]any{"conv": "a", "options": map[string]any{"away": false, "silent": false}})
 	waitFor(t, "退出静默后恢复 occupant 检查并解锁", func() bool {
@@ -632,9 +599,6 @@ func TestSilentOccupantStopsPollingAndResumesOnWake(t *testing.T) {
 	})
 }
 
-// TestSilentSkipsLiveUsageAndSyncRichItems 验证静默期间跳过无效磁盘读取：
-// 全员 Away/Silent 时 refreshLiveUsage 不读盘且在唤醒后补读；
-// 全员 Silent 时常规 flush 跳过 syncRichItems，turnFinished 照常提取预览，退出静默后补全富文本状态。
 func TestSilentSkipsLiveUsageAndSyncRichItems(t *testing.T) {
 	var liveReads, metaUpdates, fileStats, sessionChecks atomic.Int32
 	rec := newSilentRecorder()
@@ -677,7 +641,6 @@ func TestSilentSkipsLiveUsageAndSyncRichItems(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 全员 Silent 下触发 refreshLiveUsage 与常规 flush：三类磁盘/元信息 I/O 均应跳过
 	_, _ = c.Call(func() (any, error) {
 		p := newProcess()
 		p.link = newFakeLink("k-io")
@@ -701,7 +664,6 @@ func TestSilentSkipsLiveUsageAndSyncRichItems(t *testing.T) {
 			liveReads.Load(), metaUpdates.Load(), fileStats.Load(), sessionChecks.Load())
 	}
 
-	// 退出静默：应补跑被跳过的 refreshLiveUsage 与 syncRichItems
 	_, _ = c.Call(func() (any, error) {
 		return handlers["conv.options"](c, 1, request{Options: &Options{Away: false, Silent: false}})
 	})
@@ -711,7 +673,6 @@ func TestSilentSkipsLiveUsageAndSyncRichItems(t *testing.T) {
 			liveReads.Load(), metaUpdates.Load(), fileStats.Load(), sessionChecks.Load())
 	}
 
-	// 重新切回 Silent，验证 turnFinished 仍照常调用 syncRichItems 生成预览
 	_, _ = c.Call(func() (any, error) {
 		return handlers["conv.options"](c, 1, request{Options: &Options{Away: true, Silent: true}})
 	})

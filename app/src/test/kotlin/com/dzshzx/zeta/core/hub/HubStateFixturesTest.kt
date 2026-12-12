@@ -24,12 +24,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 中枢的 `state` / `state.delta` 契约样例（hub/mobile/testdata，Go 的 TestJSONContractFixtures 按 Go 结构体逐字核对）
- * 经这边的 [HubSessionDecoder]、[HubDevicesDecoder]、[HubChatDecoder]、[HubComposerDecoder]
- * 解出来是样例里写的那些值：两边字段名或含义对不上时在这里失败。 `state_android.json`、`state_delta_android.json` 给这边读的可选字段（零值时 Go
- * 省略，别的样例里不出现）都取了非零值，逐个断言。
- */
 class HubStateFixturesTest {
     private val dir = File("../hub/mobile/testdata")
 
@@ -326,11 +320,9 @@ class HubStateFixturesTest {
     }
 
     private companion object {
-        /** state_android.json 里会话行和聊天页共用的会话链接（Go 的 chat.Link.String() 出的）。 */
         const val NOTES_LINK =
             "Antigravity conversation s2 | cwd: /home/me/notes | host: pc-host | title: 整理笔记"
 
-        /** state_full.json 的 composer.usage 解出来的样子。 */
         val fullUsageView =
             UsageView(
                 fraction = null,
@@ -367,7 +359,6 @@ class HubStateFixturesTest {
                     ),
             )
 
-        /** state_android.json 的 composer.usage 解出来的样子：每一项都不是默认值。 */
         val androidUsageView =
             UsageView(
                 fraction = 0.25f,

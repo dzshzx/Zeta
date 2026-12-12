@@ -174,8 +174,6 @@ internal object PersonalTools : PhoneToolGroup {
             else -> name
         }
 
-    // ---- 查询 ----
-
     private fun search(context: Context, input: JsonObject): String {
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
@@ -186,7 +184,6 @@ internal object PersonalTools : PhoneToolGroup {
                 val op = PersonalQueries.notificationsOp(1_000, request.start)
                 val items =
                     RootProvider.one(context, op).arr("items").orEmpty().map { it.jsonObject }
-                // Zeta 自己的前台服务通知不算
                 val notices =
                     PersonalQueries.notices(items).filter { it.pkg != context.packageName }
                 val matched = PersonalQueries.filterNotices(notices, request, labels::of)
@@ -280,7 +277,6 @@ internal object PersonalTools : PhoneToolGroup {
 
     private fun more(result: JsonObject): Boolean = result.bool("more") == true
 
-    /** 音频列表；按 id 看一条录音时，附上录音机里它的备注、摘要和转写。 */
     private fun audio(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
         val result = RootProvider.one(context, PersonalQueries.ops(request).single())
         val rows = RootProvider.rows(result)
@@ -293,7 +289,6 @@ internal object PersonalTools : PhoneToolGroup {
         return text + "\n" + recorderTexts(context, name)
     }
 
-    /** 录音机里这条录音的备注、摘要和转写；录音机读不到时说一句，不当成整次调用失败。 */
     private fun recorderTexts(context: Context, fileName: String): String =
         try {
             val record =
@@ -325,7 +320,6 @@ internal object PersonalTools : PhoneToolGroup {
         return MiuiNotes.formatList(RootProvider.rows(result), more(result), request, zone, now)
     }
 
-    /** 健康连接里 [request] 窗口内的汇总；没有健康连接、一项权限都没有时说明怎么办。 */
     private fun health(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
         if (!HealthReader.available(context)) return HealthSummary.UNAVAILABLE
         val start = request.start ?: HealthSummary.defaultStart(now, zone)
@@ -335,7 +329,6 @@ internal object PersonalTools : PhoneToolGroup {
         return HealthSummary.format(data, start, end, zone, now)
     }
 
-    /** 一条日程和它的提醒；没有（或已删除）返回 null。 */
     private fun readEvent(context: Context, id: Long): Pair<Row, List<Row>>? {
         val (event, reminders) = RootProvider.run(context, PersonalQueries.eventOps(id))
         if (event.bool("ok") != true) throw IllegalStateException(event.str("error"))
@@ -343,8 +336,6 @@ internal object PersonalTools : PhoneToolGroup {
         return row to
             (if (reminders.bool("ok") == true) RootProvider.rows(reminders) else emptyList())
     }
-
-    // ---- 照片 ----
 
     private fun view(context: Context, input: JsonObject): JsonObject {
         val id =
@@ -377,7 +368,6 @@ internal object PersonalTools : PhoneToolGroup {
         return viewed(id, request, meta, image, ZoneId.systemDefault(), System.currentTimeMillis())
     }
 
-    /** view_media 查编号 [id] 这一张照片（[video] 时是视频）用的那次查询。 */
     internal fun mediaRequest(id: Long, video: Boolean) =
         SearchRequest(
             if (video) PersonalSource.Videos else PersonalSource.Photos,
@@ -435,8 +425,6 @@ internal object PersonalTools : PhoneToolGroup {
             }
         }
     }
-
-    // ---- 日程 ----
 
     private fun edit(context: Context, input: JsonObject): String {
         val zone = ZoneId.systemDefault()

@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// roundsItems 是三轮：第一轮的操作挂在工作过程下面，第二轮只有灰色提示（没有 round_last），第三轮挂在回答下面。
 func roundsItems(t *testing.T) []items.Item {
 	return decodeItems(t, `[
 {"kind":"notice","id":"n0","text":"开头的提示"},
@@ -18,7 +17,6 @@ func roundsItems(t *testing.T) []items.Item {
 {"kind":"user","id":"u3","text":"三","round_last":"a3"},{"kind":"answer","id":"a3","text":"答"}]`)
 }
 
-// 各轮挂在哪一项下面、之后还有几轮在条目换了时算好：SetItems、Splice 都重算，越界的 Splice 不改。
 func TestRoundsAreIndexedWhenItemsChange(t *testing.T) {
 	ch := New()
 	ch.Actions = func(*ui.Context, items.Item, int) {}
@@ -55,7 +53,6 @@ func TestRoundsAreIndexedWhenItemsChange(t *testing.T) {
 	}
 }
 
-// 操作排只在挂操作的那一项下面建；UserMenu、Actions 拿到之后还有几轮。
 func TestActionsGetLaterRounds(t *testing.T) {
 	ch := New()
 	rows := map[string]bool{}
@@ -81,7 +78,6 @@ func TestActionsGetLaterRounds(t *testing.T) {
 	}
 }
 
-// Header 画在第一条上面（没有条目时也画），Footer 画在最后一条下面；Framed 时条目装在卡片里，内容照样在。
 func TestHeaderFooterAndFrame(t *testing.T) {
 	ch := New()
 	ch.Header = func(c *ui.Context) { ui.Text(c, "头部") }
@@ -105,8 +101,6 @@ func TestHeaderFooterAndFrame(t *testing.T) {
 	}
 }
 
-// Framed 时条目和 Footer 都画在卡片里：字左边是卡片的底色，窗口最左边（卡片两边让出的 16 里）是窗口的底色。
-// 暗色下两种底色不同（亮色下都是白的，看不出来）。
 func TestFramedDrawsTheCard(t *testing.T) {
 	ch := New()
 	ch.Footer = func(c *ui.Context) { ui.Text(c, "尾部") }

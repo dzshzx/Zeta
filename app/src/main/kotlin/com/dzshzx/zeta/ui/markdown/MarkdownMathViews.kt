@@ -51,18 +51,14 @@ import kotlin.math.max
 import kotlin.math.min
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 行内公式字号是所在文字的多少倍。 */
 private const val INLINE_MATH_SCALE = 1.06f
 
-/** 放不下时最多等比缩到多少；再小就换小一号字、在占位框里横向滚动。 */
 private const val MIN_SHRINK = 0.78f
 private const val SCROLL_SCALE = 0.92f
 
-/** 两侧防溢出的余量、紧挨全角字时的补偿间距（以所在文字字号计）。 */
 private const val SIDE_EM = 0.05f
 private const val WIDE_PAD_EM = 0.11f
 
-/** 占位框总高再多留的像素。 */
 private const val EXTRA_HEIGHT_PX = 2f
 
 private val WindowMargin = 56.dp
@@ -71,7 +67,6 @@ private val MinInlineMathWidth = 120.dp
 private const val BLOCK_MATH_ID = "math"
 private const val BLOCK_MATH_REST_ID = "math-rest"
 
-/** 一个文字块里各行内公式的占位内容，键是公式的 id。 */
 @Composable
 internal fun rememberInlineMath(
     block: MarkdownTextBlock,
@@ -82,7 +77,6 @@ internal fun rememberInlineMath(
     if (block.maths.isEmpty()) return emptyMap()
     val context = LocalContext.current
     SideEffect { MathFonts.ensureLoaded(context) }
-    // 字体加载失败：不给占位，文字里的公式原文照常显示
     if (MathFonts.failed) return emptyMap()
     val density = LocalDensity.current
     val limit = maxWidth ?: windowMathWidth()
@@ -107,7 +101,6 @@ internal fun rememberInlineMath(
     }
 }
 
-/** 窗口宽度减 56dp、至少 120dp；取不到窗口宽度时用屏幕宽度。 */
 @Composable
 private fun windowMathWidth(): Dp {
     val density = LocalDensity.current
@@ -118,7 +111,6 @@ private fun windowMathWidth(): Dp {
     return max((window - WindowMargin).value, MinInlineMathWidth.value).dp
 }
 
-/** 所在文字字体的竖直中线相对基线的位置（向上为负）：行内占位按它上下居中。 */
 private fun textCenter(typeface: Typeface?, textPx: Float): Float {
     val paint = Paint()
     paint.textSize = textPx
@@ -127,7 +119,6 @@ private fun textCenter(typeface: Typeface?, textPx: Float): Float {
     return (metrics.ascent + metrics.descent) / 2f
 }
 
-/** 公式的颜色：覆盖整个公式的链接或文字样式里的颜色，其次所在文字的颜色，再其次正文色。 */
 private fun mathInk(text: AnnotatedString, math: InlineMath, textColor: Color, body: Color): Color {
     val link =
         text.getLinkAnnotations(math.start, math.end).lastOrNull {
@@ -187,7 +178,6 @@ private fun inlineMathContent(
     }
 }
 
-/** 字体就绪后才画（读快照状态，就绪时自动重画）。 */
 private fun DrawScope.drawMath(painter: MathPainter, left: Float, baseline: Float) {
     if (!MathFonts.ready) return
     drawIntoCanvas { painter.draw(it.nativeCanvas, left, baseline) }
@@ -203,7 +193,6 @@ internal fun Density.pxPlaceholder(
     align: PlaceholderVerticalAlign,
 ): Placeholder = Placeholder(widthPx.toSp(), heightPx.toSp(), align)
 
-/** 独立的块级公式：排版成功画公式，失败或字体加载失败时显示原文。 */
 @Composable
 internal fun BlockMathView(
     block: MarkdownMath,
@@ -267,7 +256,6 @@ internal fun BlockMathView(
 internal fun blockMathText(source: String): AnnotatedString {
     val lines = source.split('\n')
     if (lines.size == 1 || lines.first().isEmpty()) {
-        // 原文带定界符，第一行不会是空的；万一是，退回换行换成空格，保证占位不被拆开
         return buildAnnotatedString {
             appendInlineContent(BLOCK_MATH_ID, source.replace('\n', ' '))
         }
@@ -281,11 +269,9 @@ internal fun blockMathText(source: String): AnnotatedString {
     }
 }
 
-/** 顶替公式原文第二行起各行的占位：零尺寸、不画任何东西。 */
 private val RestOfSource =
     InlineTextContent(Placeholder(0.sp, 0.sp, PlaceholderVerticalAlign.Top)) {}
 
-/** 只量第一行：跨行原文的块级公式从第二行起都是零尺寸占位，高度只算公式所在的第一行。单行原文用不上它，照常排版、不裁剪。 */
 private class FirstLineHeight {
     private var bottom = -1
 
@@ -293,7 +279,6 @@ private class FirstLineHeight {
         bottom = if (layout.lineCount > 1) ceil(layout.getLineBottom(0)).toInt() else -1
     }
 
-    /** 第二行起（零尺寸占位、选中时的底色）裁掉，不画到块外。 */
     val modifier =
         Modifier.clipToBounds().layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
@@ -302,10 +287,8 @@ private class FirstLineHeight {
         }
 }
 
-/** 只放一个占位的文字：字号极小，行高由占位决定，不受正文行高影响。 */
 private val PlaceholderOnly = TextStyle(fontSize = 1.sp)
 
-/** 排版失败或引擎不可用：原文（含原定界符）按代码样式、次要色显示，不折行，超宽时横向滚动。 */
 @Composable
 private fun MathSource(
     block: MarkdownMath,

@@ -13,7 +13,6 @@ const (
 	BarIconSize   float32 = 18
 )
 
-// barScale 是桌面图标位对手机版 20dp 图标位的比例：元素符号、Orchestrator 外框、负载数字都按它从手机版的 dp 折算。
 const barScale = BarIconSize / 20
 
 // BarButton 给按钮 b（ButtonBase，或菜单的触发器）输入栏底栏圆钮的样子：BarButtonSize 的圆、淡灰底，悬停、按下时深一点；
@@ -78,7 +77,6 @@ type ModelMark struct {
 	Halo   bool
 }
 
-// modelIcons 是有自己图标的模型图标键。
 var modelIcons = map[string]*ui.SVG{
 	"claude.fable":  IconModelClaudeFable,
 	"claude.opus":   IconModelClaudeOpus,

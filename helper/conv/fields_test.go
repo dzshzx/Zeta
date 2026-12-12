@@ -16,10 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// conv.state 里替客户端算好的几项（rewinding、last_activity、mode.shown、model_from_session、确认的 agent_label），
-// 和 sessions.rename、带新消息的 conv.restore_code、接回进程时恢复用户的权限模式。
-
-// 别的客户端发起的剪会话也看得到 rewinding；剪完变回假。
 func TestRewindingSeenByEveryHolder(t *testing.T) {
 	h, c, l := twoTurns(t)
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": "s1", "cwd": "/w"})
@@ -39,7 +35,6 @@ func TestRewindingSeenByEveryHolder(t *testing.T) {
 	}
 }
 
-// fakeClock 是测试里的时钟，Deps.Now 用。
 type fakeClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -55,14 +50,12 @@ func (h *harness) msgCount(client int) int {
 	return len(h.client(client).msgs)
 }
 
-// msgsSince 是客户端 client 收到的第 n 条之后的推送。
 func (h *harness) msgsSince(client, n int) []map[string]any {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return slices.Clone(h.client(client).msgs[n:])
 }
 
-// last_activity：发消息、输出改了列表、重试、压缩时更新，取整到秒；同一秒里的几批输出不再推它。
 func TestLastActivity(t *testing.T) {
 	h := newHarness(t)
 	clock := &fakeClock{}
@@ -75,7 +68,6 @@ func TestLastActivity(t *testing.T) {
 	if got := h.state(1, "last_activity"); got != float64(10_000) {
 		t.Fatalf("发出消息后：%v", got)
 	}
-	// 没改列表的输出不算
 	clock.set(13_100)
 	h.feed(c, l, initLine("s1"), `{"type":"control_cancel_request","request_id":"nobody"}`)
 	if got := h.state(1, "last_activity"); got != float64(10_000) {
@@ -87,7 +79,6 @@ func TestLastActivity(t *testing.T) {
 	if got := h.state(1, "last_activity"); got != float64(14_000) {
 		t.Fatalf("流式输出：%v", got)
 	}
-	// 同一秒里又来一批：列表变了，但 last_activity 推出去的值没变，不另推
 	clock.set(14_900)
 	before := h.msgCount(1)
 	h.feed(c, l, lines[3])
@@ -101,7 +92,6 @@ func TestLastActivity(t *testing.T) {
 	if got := h.state(1, "last_activity"); got != float64(31_000) || h.state(1, "status") != "请求出错，正在重试（第 2 次）" {
 		t.Fatalf("重试：%v，%v", got, h.state(1, "status"))
 	}
-	// 状态行另带种类码和参数，客户端按自己的语言出字
 	if code, args := h.state(1, "status_code"), h.state(1, "status_args"); code != "statusRetrying" ||
 		(locales.Msg{Key: code.(string), Args: args.(map[string]any)}).In("en") != "Request failed, retrying (attempt 2)" {
 		t.Fatalf("重试的种类码：%v %v", code, args)
@@ -113,8 +103,6 @@ func TestLastActivity(t *testing.T) {
 	}
 }
 
-// 后台子代理的确认带 agent_label：can_use_tool 的 agent_id 就是 task_started 的 task_id，经它找回发起的 Agent 调用、取说明；
-// 工作流派出的用脚本里给的名字。
 func TestPromptAgentLabel(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -139,7 +127,6 @@ func TestPromptAgentLabel(t *testing.T) {
 	}
 }
 
-// mode.shown 是用户选的，没选时是 Claude Code 的默认；model_from_session 是接着已有会话、又没在这个对话里指定模型。
 func TestShownModeAndModelFromSession(t *testing.T) {
 	h := newHarness(t)
 	toolOf(&h.m.deps, sessionproto.HarnessClaude).DefaultMode = func() string { return "acceptEdits" }
@@ -167,7 +154,6 @@ func TestShownModeAndModelFromSession(t *testing.T) {
 	if h.state(2, "model_from_session") != false {
 		t.Fatal("指定了模型还算会话记录定的")
 	}
-	// 接着已有会话时选默认要明说 default，也不再由会话记录定
 	h.call(2, "conv.model", map[string]any{"conv": "b", "value": nil})
 	h.settle(b)
 	if h.state(2, "model_from_session") != false || h.state(2, "model") != "default" {
@@ -175,7 +161,6 @@ func TestShownModeAndModelFromSession(t *testing.T) {
 	}
 }
 
-// 还原代码时带新消息：还原成了接着改写重发；没还原成时新消息放回输入框，不剪、不算一轮。
 func TestRestoreCodeThenRewrite(t *testing.T) {
 	h, c, l := twoTurns(t)
 	second := h.item(1, "user", "二")
@@ -197,7 +182,6 @@ func TestRestoreCodeThenRewrite(t *testing.T) {
 	h.feed(c, l, answerLines("m3", "新回答")...)
 	h.feed(c, l, resultOK)
 
-	// 没还原成：不剪，新消息放回输入框，不推 conv.turn
 	turns := len(h.client(1).turns)
 	first := h.item(1, "user", "一")
 	h.call(1, "conv.restore_code", map[string]any{"conv": "a", "target": first["id"], "text": "再改一", "files": []string{"/w/a.txt"}})
@@ -214,7 +198,6 @@ func TestRestoreCodeThenRewrite(t *testing.T) {
 		t.Fatalf("没还原成也剪了（%d 次）或推了一轮（%v）", n, h.client(1).turns[turns:])
 	}
 
-	// 还原成了、剪会话没成：照 rewrite 没剪成那样放回输入框
 	h.call(1, "conv.take_recalled", map[string]any{"conv": "a"})
 	h.call(1, "conv.restore_code", map[string]any{"conv": "a", "target": first["id"], "text": "第三次"})
 	_, id = lastRequest(t, l, "rewind_files")
@@ -227,7 +210,6 @@ func TestRestoreCodeThenRewrite(t *testing.T) {
 	}
 }
 
-// renamer 记下 Deps.Store.Rename 的调用；fail 不为空时改名失败。
 type renamer struct {
 	mu    sync.Mutex
 	calls []string
@@ -244,7 +226,6 @@ func (r *renamer) rename(file, title string) (string, error) {
 	return "写下的" + title, nil
 }
 
-// sessions.rename：写会话记录、换标题、请开着的 Claude Code 也改名；之后自动起标题不再覆盖它。还没有会话号时答出错。
 func TestRenameKeepsUserTitle(t *testing.T) {
 	h := newHarness(t)
 	names := &renamer{}
@@ -271,7 +252,6 @@ func TestRenameKeepsUserTitle(t *testing.T) {
 	if req, _ := lastRequest(t, l, "rename_session"); req["title"] != "写下的排序" || req["source"] != "host" || req["session_id"] != "s1" {
 		t.Fatalf("请 Claude Code 改名：%v", req)
 	}
-	// 改名之前发出的起标题请求回来了：不覆盖；下一轮也不再请它起
 	h.respond(c, l, titleID, `{"title":"自动起的"}`, "")
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "再加上测试用例，覆盖空数组"})
 	h.feed(c, l, initLine("s1"))
@@ -281,7 +261,6 @@ func TestRenameKeepsUserTitle(t *testing.T) {
 		t.Fatalf("起标题请求 %d 个，标题 %v", n, h.state(1, "title"))
 	}
 
-	// 写不成：标题不变，答出错
 	names.fail = errors.New("写不进")
 	if _, _, err := h.m.RenameSession("s1", "另一个"); err == nil {
 		t.Fatal("写不成也答成了")
@@ -292,12 +271,11 @@ func TestRenameKeepsUserTitle(t *testing.T) {
 	}
 }
 
-// 用户的权限模式记在托管进程上，变了才写，没写成（托管目录还没建好）的下次推送再写；后台运行切的模式不记。
 func TestKeepUserMode(t *testing.T) {
 	h := newHarness(t)
 	var mu sync.Mutex
 	var kept []string
-	missing := true // 刚起进程时托管目录还没有
+	missing := true
 	h.m.deps.Host.UpdateMeta = func(key string, patch host.MetaPatch) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -318,7 +296,6 @@ func TestKeepUserMode(t *testing.T) {
 	missing = false
 	mu.Unlock()
 	h.feed(c, l, initLine("s1"), resultOK)
-	// 后台运行的一条：进程切到它的模式，用户的不变
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "定时任务", "mode": "acceptEdits"})
 	h.feed(c, l, initLine("s1"), resultOK)
 	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "default"})
@@ -330,7 +307,6 @@ func TestKeepUserMode(t *testing.T) {
 	}
 }
 
-// 接回旧版本起的 Codex 进程，它停在现在没有的档上：名字换成现在的，同名也要随下一条消息切一次。
 func TestAdoptSwitchesOldCodexMode(t *testing.T) {
 	h := newHarness(t)
 	h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", File: "/s1.jsonl", Cwd: "/w", Harness: sessionproto.HarnessCodex,
@@ -350,7 +326,6 @@ func TestAdoptSwitchesOldCodexMode(t *testing.T) {
 	}
 }
 
-// 接回托管进程时恢复用户的模式（进程现在在后台运行的模式上）；后台子代理的确认照样带叫法。
 func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 	h := newHarness(t)
 	var mu sync.Mutex
@@ -364,7 +339,6 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 		return nil
 	}
 	toolOf(&h.m.deps, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
-	// 会话记录里有发起后台子代理的 Agent 调用；输出日志里摘出来的 task_started 说它的 id 是 ag1
 	h.history = HistoryResult{
 		Events: []HistoryEvent{
 			histUser("u1", "跑一下测试"),
@@ -386,7 +360,6 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 	if len(prompts) != 1 || prompts[0].(map[string]any)["agent_label"] != "跑测试" {
 		t.Fatalf("确认：%v", prompts)
 	}
-	// 用户下一条按恢复的模式跑：进程切回 plan
 	h.call(1, "conv.answer", map[string]any{"conv": "a", "request_id": "p1", "reply": map[string]any{"kind": "allow"}})
 	l := linkOf(t, h, "k1")
 	h.feed(c, l, resultOK)
@@ -401,7 +374,6 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 	}
 }
 
-// 最近发消息的客户端报的设备名记在托管进程上：变了才写，没写成的下次推送再写；换一个客户端发消息就换成它的，没报过的记成空。
 func TestKeepDeviceOfTheLastSender(t *testing.T) {
 	h := newHarness(t)
 	var mu sync.Mutex

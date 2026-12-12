@@ -87,7 +87,6 @@ func (f *pickerFixture) typePath(t *testing.T, p string) {
 	f.tt.Frame()
 }
 
-// 正常浏览：单击文件夹进入、符号链接副标题、上级目录（根目录不显示）、快捷入口（含重名两段与去重）、隐藏开关默认关不保存。
 func TestBrowseShortcutsAndHiddenToggle(t *testing.T) {
 	f := newPickerFixture(t)
 	f.devices.Push(f.hostID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
@@ -151,7 +150,6 @@ func TestBrowseShortcutsAndHiddenToggle(t *testing.T) {
 	uitest.NotSee(t, f.tt, ".git")
 }
 
-// 覆盖全部五种状态：输入中、进不去、连不上+重试、超过 2000 项截断、以及正常确认。
 func TestFiveStatesAndConfirm(t *testing.T) {
 	f := newPickerFixture(t)
 	listings := map[string]coreapi.Listing{
@@ -329,7 +327,6 @@ func TestDirPickerGeometryAlignment(t *testing.T) {
 	}
 }
 
-// 矮窄窗口下 WideDialog 按窗口夹紧宽度并收缩列表区，底部确认按钮保持在视口内不被裁切。
 func TestDirPickerCompactWindowKeepsFooterVisible(t *testing.T) {
 	f := newPickerFixture(t)
 	f.tt = tester.New(func(c *ui.Context) {

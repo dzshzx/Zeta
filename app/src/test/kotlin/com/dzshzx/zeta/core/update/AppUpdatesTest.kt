@@ -42,7 +42,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** [AppUpdates] 状态流转、`cancel()` 令牌隔离、`WaitingIdle` 挂起与恢复、`autoCheckIfDue` 同日节流及缓存复用/清理测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -190,7 +189,6 @@ class AppUpdatesTest {
         val updates = AppUpdates.get(app)
         updates.preview(true, UpdateState.Idle)
 
-        // 1. 有新版本
         respondJson("/update.json", 200, manifestJson(BuildConfig.VERSION_CODE + 1))
         updates.check()
         awaitMain { updates.state is UpdateState.Available }
@@ -199,19 +197,16 @@ class AppUpdatesTest {
         assertEquals(UpdateStep.Ready, available.step)
         assertTrue(runtime.deviceSettings.updateCheckedAt > 0L)
 
-        // 已有可用版本时再点 check() 不会重复请求
         hits.clear()
         updates.check()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(emptyList<String>(), hits)
 
-        // 2. 已是最新
         updates.preview(true, UpdateState.Idle)
         respondJson("/update.json", 200, manifestJson(BuildConfig.VERSION_CODE))
         updates.check()
         awaitMain { updates.state == UpdateState.UpToDate }
 
-        // 3. 请求失败
         updates.preview(true, UpdateState.Idle)
         respondJson("/update.json", 500, "error")
         updates.check()
@@ -226,7 +221,6 @@ class AppUpdatesTest {
         val updates = AppUpdates.get(app)
         updates.preview(true, UpdateState.Idle)
 
-        // 首次回前台：尚未同步偏好，走 prefs RPC 后检查更新并发送通知
         updates.onForeground()
         awaitMain { updates.state is UpdateState.Available }
         runtime.bridge.flush()
@@ -240,7 +234,6 @@ class AppUpdatesTest {
         assertNotNull(notification)
         assertEquals(BuildConfig.VERSION_CODE + 2, runtime.deviceSettings.updateNotified)
 
-        // 同一天再次回前台：本地已同步且今天查过，跳过 RPC 与 HTTP 请求
         hits.clear()
         updates.preview(true, UpdateState.Idle)
         updates.onForeground()
@@ -258,13 +251,10 @@ class AppUpdatesTest {
         updates.preview(true, UpdateState.Idle)
 
         updates.onForeground()
-        // 自动检查先到 IO 线程读中枢偏好，再回主线程决定查不查：等它整个结束。只 idle 一次时它可能还在读偏好，
-        // 下面「没拉清单」的断言会在它跑完前白白通过；换运行时后的 onForeground 也会因为它还没结束被跳过，一直等不到新版本
         awaitMain { !updates.autoChecking }
         assertEquals(emptyList<String>(), hits)
         assertEquals(UpdateState.Idle, updates.state)
 
-        // 换成开启自动检查、但该版本号已经通知过的新运行时
         runtimes.forEach { runCatching { it.host.shutdown() } }
         runtimes.clear()
         val (runtime2, _) =
@@ -308,12 +298,10 @@ class AppUpdatesTest {
         awaitMain { firstChunkSent.count == 0L }
         awaitMain { (updates.state as? UpdateState.Available)?.step is UpdateStep.Downloading }
 
-        // 取消下载：状态回到 Ready，run 令牌递增
         updates.cancel()
         assertEquals(activeRun + 1, updates.run)
         assertEquals(UpdateState.Available(manifest, UpdateStep.Ready), updates.state)
 
-        // 旧令牌的回调与放行后的服务器流均不能覆盖当前状态
         updates.setStep(activeRun, UpdateStep.Verifying)
         releaseServer.countDown()
         shadowOf(Looper.getMainLooper()).idle()
@@ -325,7 +313,6 @@ class AppUpdatesTest {
         setupHubRuntime(syncInitialSnapshot = true)
         val manifest = newManifest()
         val updates = AppUpdates.get(app)
-        // 先跑一次 onForeground 完成首次 cleaned，避免后续唤醒时删掉我们准备的本地包
         updates.preview(true, UpdateState.Available(manifest, UpdateStep.Ready))
         updates.onForeground()
         updates.onBackground()
@@ -334,7 +321,6 @@ class AppUpdatesTest {
         File(updates.dir, manifest.apk).writeBytes(apkBytes)
         updates.preview(true, UpdateState.Available(manifest, UpdateStep.Downloaded))
 
-        // 后台调用 installNow 挂起到 WaitingIdle，并验证取消回到 Downloaded
         updates.installNow()
         awaitMain {
             updates.state == UpdateState.Available(manifest, UpdateStep.WaitingIdle)
@@ -344,7 +330,6 @@ class AppUpdatesTest {
         assertEquals(waitingRun + 1, updates.run)
         assertEquals(UpdateState.Available(manifest, UpdateStep.Downloaded), updates.state)
 
-        // 再次挂起到 WaitingIdle，切回前台后在无安装权限时推进到 NeedsPermission
         shadowOf(app.packageManager).setCanRequestPackageInstalls(false)
         updates.installNow()
         awaitMain {
@@ -355,8 +340,6 @@ class AppUpdatesTest {
             updates.state == UpdateState.Available(manifest, UpdateStep.NeedsPermission)
         }
 
-        // 授予安装权限并在前台直接安装，推进到 Installing(root = false) 并提交会话
-        // 先在主线程初始化 PackageInstaller，避免 ApplicationPackageManager.getPackageInstaller() 无锁并发建出两份实例
         val installer = app.packageManager.packageInstaller
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         updates.installNow()
@@ -372,16 +355,13 @@ class AppUpdatesTest {
         val stale = File(updates.dir, "stale.apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         assertTrue(stale.isFile)
 
-        // 首次回前台清掉 update/ 下残留文件
         updates.preview(true, UpdateState.Available(manifest, UpdateStep.Ready))
         updates.onForeground()
         assertFalse(stale.exists())
 
-        // 写入大小和 sha256 与清单完全匹配的缓存文件
         val cached = File(updates.dir, manifest.apk).apply { writeBytes(apkBytes) }
         assertTrue(updates.downloaded(cached, manifest))
 
-        // start() 命中本地缓存，不发 HTTP 下载请求，直接进入校验（非真实 APK 校验失败并清理该文件）
         respondBytes("/Zeta-v9.9.9.apk", apkBytes)
         hits.clear()
         updates.start()
@@ -392,7 +372,6 @@ class AppUpdatesTest {
         assertEquals(emptyList<String>(), hits)
         assertFalse(cached.exists())
 
-        // 大小不对的残缺缓存与旁边的旧文件在重新下载前会被 cleanDownloads 清掉
         val leftover = File(updates.dir, "leftover.apk").apply { writeBytes(byteArrayOf(9)) }
         File(updates.dir, manifest.apk).writeBytes(byteArrayOf(1, 2))
         assertFalse(updates.downloaded(File(updates.dir, manifest.apk), manifest))

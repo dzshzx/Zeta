@@ -54,7 +54,6 @@ func (a *async) Request(c *Client, r Request) (any, error) {
 	return Later, nil
 }
 
-// call 兜住处理中的 panic：写进日志带上调用栈、答一句出错，不让整个核心进程退出。
 func (a *async) call(c *Client, r Request) (result any, err error) {
 	defer func() {
 		if p := recover(); p != nil {

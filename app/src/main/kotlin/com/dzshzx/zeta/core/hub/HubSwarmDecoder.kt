@@ -22,7 +22,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
-/** 解码中枢下发的协同工作板慢变状态（`chat.swarm`）、只读看板快照（`swarm`）与更早帖子/定位结果（`swarm.earlier`）。 */
 internal object HubSwarmDecoder {
     fun decodeSwarmState(obj: JsonObject): SwarmState =
         SwarmState(

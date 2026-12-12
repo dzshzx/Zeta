@@ -59,7 +59,7 @@ func TestCheckPath(t *testing.T) {
 		filepath.Dir(file):                    PathFolder,
 		filepath.Join(b.server.Home, "nope"):  PathMissing,
 		secret:                                PathDenied,
-		filepath.Join(b.server.Home, "a b'c"): PathMissing, // 引号、空格照样传过去
+		filepath.Join(b.server.Home, "a b'c"): PathMissing,
 	} {
 		if os.Geteuid() == 0 && want == PathDenied {
 			continue // root 什么都读得了
@@ -73,7 +73,7 @@ func TestCheckPath(t *testing.T) {
 
 func TestUpload(t *testing.T) {
 	b := newBox(t)
-	content := bytes.Repeat([]byte("zeta "), 50_000) // 250 KB：几块，进度报几次
+	content := bytes.Repeat([]byte("zeta "), 50_000)
 	var reported []int64
 	path, err := b.shell.Upload(context.Background(), `报告 v2/最终.txt`, bytes.NewReader(content), 1<<20,
 		func(n int64) { reported = append(reported, n) })
@@ -93,7 +93,6 @@ func TestUpload(t *testing.T) {
 	}
 }
 
-// 传好了又不要的：只删那一次上传的目录；不在上传目录里的路径不动。
 func TestRemoveUploaded(t *testing.T) {
 	b := newBox(t)
 	keep, err := b.shell.Upload(context.Background(), "keep.txt", strings.NewReader("keep"), 1<<20, nil)
@@ -129,7 +128,6 @@ func TestUploadTooLargeLeavesNothing(t *testing.T) {
 	assertNoUploads(t, b)
 }
 
-// stalled 先给一块内容，之后一直等到 ctx 取消（像很慢的网络）。
 type stalled struct {
 	ctx  context.Context
 	sent bool
@@ -189,7 +187,6 @@ func TestUploadFolder(t *testing.T) {
 	}
 }
 
-// assertNoUploads：传失败的都删掉了，files 下没有留下目录。
 func assertNoUploads(t *testing.T, b *box) {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(b.server.Home, ".cache", testName, "files"))
@@ -201,7 +198,6 @@ func assertNoUploads(t *testing.T, b *box) {
 	}
 }
 
-// fakeTimer 记下定好的 f，由测试到点（fire）；停掉的到点也不调。
 type fakeTimer struct {
 	f       func()
 	stopped bool
@@ -215,7 +211,6 @@ func (ft *fakeTimer) fire() {
 	}
 }
 
-// 不传了：先来软的，过了时限还没结束才来硬的；已经结束了就不来硬的。
 func TestAbortAfter(t *testing.T) {
 	var timers []*fakeTimer
 	after := func(f func()) timer { ft := &fakeTimer{f: f}; timers = append(timers, ft); return ft }
@@ -243,7 +238,6 @@ func TestAbortAfter(t *testing.T) {
 		t.Errorf("已经结束了还来硬的：%v", calls)
 	}
 
-	// 先结束、后不传：不再定时限
 	calls, timers = nil, nil
 	abort, settled = abortAfter(gentle, hard, after)
 	settled()

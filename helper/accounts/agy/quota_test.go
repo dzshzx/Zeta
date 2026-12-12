@@ -49,19 +49,15 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 		t.Fatalf("ParseUsage: snap=%+v err=%v", snap, err)
 	}
 
-	// 1 - 0.87654321 = 0.12345679，不应被截断到 0.1235
 	if math.Abs(snap.Windows[0].Used-0.12345679) > 1e-12 {
 		t.Fatalf("Gemini weekly Used = %.12f, want 0.12345679", snap.Windows[0].Used)
 	}
-	// 1 - 0.99996 = 0.00004（0.004%），不应被 0.01% 四舍五入抹成 0
 	if math.Abs(snap.Windows[1].Used-0.00004) > 1e-12 {
 		t.Fatalf("Gemini 5h Used = %.12f, want 0.00004", snap.Windows[1].Used)
 	}
-	// 越界比例钳位到 [0, 1]
 	if snap.Windows[2].Used != 1.0 || snap.Windows[3].Used != 0.0 {
 		t.Fatalf("越界钳位不对：%+v", snap.Windows[2:])
 	}
-	// LimitID / WindowMinutes / 显式连续步长 0（即使 100% / 0% 恰为整数也不误标为 1）
 	if snap.Windows[0].LimitID != "gemini" || snap.Windows[0].WindowMinutes != 10080 || snap.Windows[0].Step != 0 ||
 		snap.Windows[1].LimitID != "gemini" || snap.Windows[1].WindowMinutes != 300 || snap.Windows[1].Step != 0 ||
 		snap.Windows[2].LimitID != "claude_gpt" || snap.Windows[2].WindowMinutes != 10080 || snap.Windows[2].Step != 0 ||
@@ -69,7 +65,6 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 		t.Fatalf("agy 窗口元数据不符：%+v", snap.Windows)
 	}
 
-	// QuotaStore.Usage 自动保存结构化读数日志（含 step:0）
 	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	qs := NewQuotaStore(home)
 	if _, fresh, err := qs.Usage(raw, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)); err != nil || !fresh {
@@ -142,7 +137,6 @@ func TestQueryUsageCreditsNDJSONAndEarlyCancel(t *testing.T) {
 		CreditsCommandFunc = origCredits
 	})
 
-	// 1. 多行 NDJSON 输出：前导 init 行与无关行不应阻断或污染后续 credits 行解析
 	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
 		return []byte(`{"type":"init"}` + "\n" +
 			`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.75,"reset_time":"2026-12-12T22:01:12Z"}]}]}}}`), nil
@@ -164,7 +158,6 @@ func TestQueryUsageCreditsNDJSONAndEarlyCancel(t *testing.T) {
 		t.Fatalf("NDJSON credits 解析不对：%+v", snap.Extra)
 	}
 
-	// 2. UsageCommandFunc 失败时提前取消 CreditsCommandFunc 上下文，不空等积分命令
 	cancelled := make(chan struct{})
 	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
 		return nil, errors.New("usage boom")

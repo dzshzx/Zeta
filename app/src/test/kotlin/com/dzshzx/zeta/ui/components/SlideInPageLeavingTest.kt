@@ -33,7 +33,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** 页面退场动画期间：还画着，但点按不再生效，页面里的焦点清掉，内容从 LocalPageLeaving 读到真。动画按真实时长走，时钟手动推。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])

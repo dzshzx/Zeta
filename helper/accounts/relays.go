@@ -120,7 +120,6 @@ func Settings(home string) string {
 	return account.Launch{}.Settings(home)
 }
 
-// selectedRelay 是起 claude 时要带上设置的中转名；不带时为空。
 func selectedRelay(home string) string {
 	return account.Launch{}.Target(home)
 }
@@ -179,7 +178,6 @@ func SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error)
 	return true, writeTarget(path, settings)
 }
 
-// lockRelayFiles 让同一用户的不同 Zeta 核心也串行读改写目标及密钥文件。
 func lockRelayFiles(home string) (func(), error) {
 	path := filepath.Join(home, account.StateDir, "relay-files.lock")
 	writeErr := locales.Err("errRelayWrite", "path", path)
@@ -201,25 +199,21 @@ func targetPath(home, name string) string {
 	return filepath.Join(home, account.TargetsDir, name+".json")
 }
 
-// defaultKeyFile 是 Zeta 给中转 name 写的密钥文件（相对家目录）。
 func defaultKeyFile(name string) string {
 	return filepath.Join(account.StateDir, name+"-key")
 }
 
-// targetSettings 是一份目标设置里 Zeta 要看的几项。
 type targetSettings struct {
 	Env          map[string]any `json:"env"`
 	APIKeyHelper string         `json:"apiKeyHelper"`
 	Model        string         `json:"model"`
 }
 
-// envString 是 env 里 name 那一项的字符串原文；没有、不是字符串时为空。
 func envString(env map[string]any, name string) string {
 	v, _ := env[name].(string)
 	return v
 }
 
-// targetEnv 是 env 里 name 那一项去掉首尾空白后的字符串；没有、不是字符串时为空。
 func targetEnv(env map[string]any, name string) string {
 	return strings.TrimSpace(envString(env, name))
 }
@@ -247,7 +241,6 @@ func keyFile(home, helper string) string {
 	return path
 }
 
-// readTarget 读中转 name 的设置；读不了、不是 JSON 对象时 ok 为假。
 func readTarget(home, name string) (s targetSettings, ok bool) {
 	data, err := os.ReadFile(targetPath(home, name))
 	if err != nil || json.Unmarshal(data, &s) != nil {
@@ -256,7 +249,6 @@ func readTarget(home, name string) (s targetSettings, ok bool) {
 	return s, true
 }
 
-// readRelay 读中转 name；current 是切换记录指着它。读不了、不是 JSON 对象时只列名字。
 func readRelay(home, name string, current bool) Relay {
 	r := Relay{Name: name, Current: current}
 	s, ok := readTarget(home, name)
@@ -280,7 +272,6 @@ func readRelay(home, name string, current bool) Relay {
 	return r
 }
 
-// relays 是列出的非账号目标（已按名字排）；current 是切换记录。
 func relays(home string, names []string, current string) []Relay {
 	out := make([]Relay, 0, len(names))
 	for _, name := range names {
@@ -298,7 +289,6 @@ func ValidBaseURL(raw string) error {
 	return nil
 }
 
-// validRelay 核对名字、地址、密钥和模型；出错是给用户看的那句。
 func validRelay(in RelayInput) error {
 	if !account.Valid(in.Name) || in.Name == builtin || in.Name == account.Default {
 		return locales.Err("errRelayName")
@@ -462,7 +452,6 @@ func Removed(path string) bool {
 	return err == nil || errors.Is(err, fs.ErrNotExist)
 }
 
-// keyShared 是除 name 以外还有中转的 apiKeyHelper 读 key 这个文件。
 func keyShared(home string, relays []Relay, name, key string) bool {
 	for _, r := range relays {
 		if r.Name == name {

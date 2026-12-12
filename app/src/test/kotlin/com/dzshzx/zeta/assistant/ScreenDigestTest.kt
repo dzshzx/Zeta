@@ -164,13 +164,11 @@ class ScreenDigestTest {
             )
         val view = AssistantReplies.view(items, busy = true, waitingFor = null, screen = screen)
         val keys = view.entries.map { it.key }
-        // 空的工作过程、不是错误的提示不显示；回答在流式输出时不加状态行
         assertEquals(listOf("u0", "a0", "u1", "a1", "a2"), keys)
         val first = view.entries[0] as ReplyEntry.Question
         assertEquals("这页讲了什么", first.text)
         assertEquals(screen, first.screen)
         assertNull((view.entries[2] as ReplyEntry.Question).screen)
-        // 最后一问之后的回答字数（各段去掉首尾空白）
         assertEquals("先看一下。".length + "这是设置页。".length, view.answerLength)
         assertTrue(view.busy)
     }
@@ -178,7 +176,6 @@ class ScreenDigestTest {
     @Test
     fun askingShowsBeforeTheConversationStarts() {
         val screen = ScreenChip("设置", null, removed = false)
-        // 刚发出去、对话还没开起来：只有这一问（带着屏幕）和「正在分析任务」
         val view =
             AssistantReplies.view(emptyList(), true, null, screen = screen, asking = "这页讲了什么")
         val question = view.entries.first() as ReplyEntry.Question
@@ -186,7 +183,6 @@ class ScreenDigestTest {
         assertEquals(screen, question.screen)
         assertEquals(WorkSummary.ANALYZING, (view.entries.last() as ReplyEntry.Status).text)
         assertEquals(0, view.answerLength)
-        // 接着问时屏幕只画在第一问上面
         val again = AssistantReplies.view(listOf(UserItem("u0", "上一问")), true, null, screen, "再问")
         assertNull((again.entries[1] as ReplyEntry.Question).screen)
     }
@@ -195,11 +191,9 @@ class ScreenDigestTest {
     fun replyStatusBeforeTheAnswer() {
         val asked = listOf(UserItem("u1", "这页讲了什么"))
         fun status(view: ReplyView) = view.entries.last() as? ReplyEntry.Status
-        // 刚发出去：「正在分析任务」，图标主色
         val analyzing = status(AssistantReplies.view(asked, busy = true, waitingFor = null))
         assertEquals("正在分析任务", analyzing?.text)
         assertTrue(analyzing!!.active)
-        // 工具在跑：工作过程那一行自己说在做什么，不再加状态行
         val tool = ToolStep("t", "Bash", null, ToolStatus.Running, null)
         val running = AssistantReplies.view(asked + WorkItem("w", listOf(tool)), true, null)
         assertTrue(running.entries.last() is ReplyEntry.Work)

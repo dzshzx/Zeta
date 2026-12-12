@@ -171,10 +171,8 @@ type Handoff struct {
 	Status *string `json:"status"`
 }
 
-// squash 把连续的空白（含换行）折成一个空格，去掉首尾空白。
 func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// runePrefix 是 s 的前 n 个字符（按 rune 数）。
 func runePrefix(s string, n int) string {
 	count := 0
 	for i := range s {

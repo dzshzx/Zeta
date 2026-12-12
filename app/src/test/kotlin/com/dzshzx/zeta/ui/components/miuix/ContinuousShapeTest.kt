@@ -41,7 +41,6 @@ class ContinuousShapeTest {
 
     @Test
     fun continuousRoundedShapeStaysMonotonicAboveHalfHeightRatio() {
-        // 50dp 高的按钮（density=2f 时高 100px，minHalf=50px）：超过 16.35dp 后不能被半高截停冻结
         val buttonSize = Size(300f, 100f)
         val d16 = topLeftCornerDistance(16.dp, buttonSize)
         val d20 = topLeftCornerDistance(20.dp, buttonSize)
@@ -72,7 +71,6 @@ class ContinuousShapeTest {
             i += 3
         }
         assertTrue("路径应有足够采样点验证凸性", xs.size > 20)
-        // 路径按顺时针绘制（屏幕坐标 y 向下）：任意连续三点的二维叉积应始终非负（无内凹折角）
         for (k in 1 until xs.size - 1) {
             val ax = xs[k] - xs[k - 1]
             val ay = ys[k] - ys[k - 1]

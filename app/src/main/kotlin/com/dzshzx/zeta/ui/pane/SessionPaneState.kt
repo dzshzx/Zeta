@@ -3,18 +3,15 @@ package com.dzshzx.zeta.ui.pane
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.clipChars
 
-/** 侧栏列表互斥交互模式：常规浏览与多选批量操作在编译期互斥，多选集合只存在于多选态内。 */
 internal sealed interface SessionPaneMode {
     data object Browse : SessionPaneMode
 
     data class Selecting(val selectedIds: Set<String>) : SessionPaneMode
 }
 
-/** 侧栏互斥弹窗流转态：同一时刻最多打开一个弹窗，编译期避免多弹窗同时为真。 */
 internal sealed interface SessionPaneDialog {
     data object None : SessionPaneDialog
 
-    /** 结束对话或归档运行中对话前的二次确认。 */
     data class Confirm(val prompt: ConfirmPrompt) : SessionPaneDialog
 
     /** 单条删除：正在进行或外部打开时只提示，否则二次确认。 */
@@ -28,10 +25,6 @@ internal sealed interface SessionPaneDialog {
     data class Rename(val session: SessionSummary, val draft: String) : SessionPaneDialog
 }
 
-/**
- * 侧栏交互流转状态：统一管理互斥交互模式、互斥弹窗，以及与模式协同清理的归档视角、搜索展开态与远端定位会话。 搜索词本身由侧栏组件以 `rememberSaveable`
- * 持久化，此处只处理流转规则与清理边界。
- */
 internal data class SessionPaneFlowState(
     val mode: SessionPaneMode = SessionPaneMode.Browse,
     val dialog: SessionPaneDialog = SessionPaneDialog.None,
@@ -79,7 +72,6 @@ internal data class SessionPaneFlowState(
     fun dismissDialog(): SessionPaneFlowState =
         if (dialog == SessionPaneDialog.None) this else copy(dialog = SessionPaneDialog.None)
 
-    /** 确认弹窗动作完成后关闭弹窗，并在处于多选态时同步退出多选。 */
     fun finishDialogAndExitSelection(): SessionPaneFlowState =
         copy(
             dialog = SessionPaneDialog.None,
@@ -120,7 +112,6 @@ internal data class SessionPaneFlowState(
     fun collapseSearch(): SessionPaneFlowState =
         if (!searchExpanded) this else copy(searchExpanded = false)
 
-    /** 切换归档视图。 */
     fun setShowArchived(show: Boolean): SessionPaneFlowState =
         if (showArchived == show) this else copy(showArchived = show)
 
@@ -133,7 +124,6 @@ internal data class SessionPaneFlowState(
     fun dropFarRevealed(removed: Collection<SessionSummary>): SessionPaneFlowState =
         copy(farRevealed = removeFarSessions(farRevealed, removed))
 
-    /** 切换主机或全部设备范围时，清空依赖当前列表上下文的模式、弹窗、归档视角与远端定位项。 */
     fun onHostChanged(): SessionPaneFlowState =
         copy(
             mode = SessionPaneMode.Browse,
@@ -153,7 +143,6 @@ internal data class SessionPaneFlowState(
             actionEpoch = actionEpoch + 1,
         )
 
-    /** 存储页定位指定会话时重置模式、弹窗与搜索态，并切至目标会话所属的归档/主列表视角。 */
     fun onRevealTarget(archived: Boolean): SessionPaneFlowState =
         copy(
             mode = SessionPaneMode.Browse,
@@ -167,7 +156,6 @@ internal data class SessionPaneFlowState(
         copy(dialog = SessionPaneDialog.None, searchExpanded = false, actionEpoch = actionEpoch + 1)
 }
 
-/** 侧栏眼前这份列表的分组：固定分「置顶 / 对话」两组，看归档时只有「已归档」一组。[archived] 是全部归档的会话，底部的入口看它。 */
 internal class SessionGroups(
     all: List<SessionSummary>,
     pins: Set<String>,
@@ -192,12 +180,10 @@ internal class SessionGroups(
         }
     }
 
-    /** 列表里自上而下的几组，定位会话时按它算位置。 */
     val listed: List<List<SessionSummary>>
         get() = listOf(pinned, chats)
 }
 
-/** 中枢推来的列表加上单独取来的 [far]（过滤非当前主机且已在列表里的不重复）：它们不在最近的 100 个里，接在最后。 */
 internal fun withFarSessions(
     sessions: List<SessionSummary>,
     far: List<SessionSummary>,
@@ -212,7 +198,6 @@ internal fun withFarSessions(
     return sessions + extra
 }
 
-/** 从单独取来的定位会话列表中剔除已被删除或归档的项。 */
 internal fun removeFarSessions(
     far: List<SessionSummary>,
     removed: Collection<SessionSummary>,
@@ -222,5 +207,4 @@ internal fun removeFarSessions(
     return far.filterNot { it.pinKey in keys }
 }
 
-/** 在就去掉，不在就加上。 */
 private fun <T> Set<T>.toggled(value: T): Set<T> = if (value in this) this - value else this + value

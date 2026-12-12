@@ -10,7 +10,7 @@ import (
 
 // 测试在临时 HOME 里真读写文件，要用登录环境的（claude、环境变量、stdio 服务器）真跑 bash -lc。
 
-var fakeClaude string // TestMain 编好的 testdata/fakeclaude
+var fakeClaude string
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -44,7 +44,6 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// newHost 是一台新的“主机”：临时 HOME，登录配置（先打一行字；把 ~/.local/bin 放进 PATH，那里是假的 claude）。
 func newHost(t *testing.T) (string, *Store) {
 	t.Helper()
 	// 假的 claude 由 TestMain 编，那时 go test 的缓存还没开始记：这里打开它的源码目录，改了它测试才重跑

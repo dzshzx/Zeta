@@ -87,7 +87,6 @@ object AttachedPaths {
             under(rootfs.trimEnd('/'))?.let {
                 return it.ifEmpty { "/" }
             }
-        // 共享文件夹可能套着共享文件夹：取源目录最长的那个
         return shares
             .mapNotNull { share ->
                 under(SharedFolders.bindSource(share.source))?.let {

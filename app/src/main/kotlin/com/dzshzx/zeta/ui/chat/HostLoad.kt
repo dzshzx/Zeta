@@ -30,13 +30,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 输入栏上的负载标识隔多久问一次（Claude Code 状态栏是 15 秒，这里在眼前，快一些）。 */
 private const val HOST_CPU_POLL_MS = 5_000L
 
-/** 负载数字的字高（按 dp 定，不随系统字体放大：图标位是定宽的，放大了会被裁）。 */
 private val DIGIT_SIZE = 14.dp
 
-/** 负载数字往上挪多少才在图标位的视觉正中（真机截图核对过）。 */
 private val DIGIT_RAISE = (-0.45).dp
 
 /**
@@ -63,19 +60,13 @@ fun rememberHostCpu(backend: String, active: Boolean): State<HostCpu?> {
     return cpu
 }
 
-/**
- * 底栏里的负载标识：主机整机的 CPU 使用率，字是百分数的数字（两位，字高和旁边的图标相当；% 在长按提示和说明里），随底栏统一单色绘制。还没有数（没问到、问不成、读不了）时不画：
- * 这个按钮只靠数字认得出，空着的圆钮或一道横线看不出是什么。点开是 [HostCpuDialog]。
- */
 @Composable
 fun HostCpuButton(cpu: () -> HostCpu?, onClick: () -> Unit) {
     val percent = cpu()?.percent ?: return
     BarButton(description = Strings.chatDeviceLoadCpu(percent), onClick = onClick) {
         Box(Modifier.size(IconButtonSize.Medium.icon), contentAlignment = Alignment.Center) {
             Text(
-                // 文字按行高居中时数字偏下（行里下面留着降部的位置），往上挪回到字形的正中
                 modifier = Modifier.offset(y = DIGIT_RAISE),
-                // 图标位只放得下两位：满载写 99，确切的数在长按提示和说明里
                 text = percent.coerceAtMost(99).toString(),
                 style =
                     MiuixTheme.textStyles.footnote1.copy(
@@ -91,7 +82,6 @@ fun HostCpuButton(cpu: () -> HostCpu?, onClick: () -> Unit) {
     }
 }
 
-/** 负载标识点开的说明：哪台主机、CPU 使用率、几个核，怎么算的。 */
 @Composable
 fun HostCpuDialog(
     visible: Boolean,

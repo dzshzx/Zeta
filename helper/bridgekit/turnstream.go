@@ -13,7 +13,7 @@ type TurnStream struct {
 	msgID      string
 	startedMsg bool
 	blockIndex int
-	openKind   string // "" | "thinking" | "text"
+	openKind   string
 	openBuf    strings.Builder
 
 	emit  func(any)

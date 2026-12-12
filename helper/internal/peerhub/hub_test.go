@@ -118,7 +118,6 @@ func TestListConversationsFiltersClaudeNativePeers(t *testing.T) {
 		t.Fatalf("应包含跨 CLI 目标 a1 与 x1: %s", text)
 	}
 
-	// 显式 include_native_claude=true 时返回 c2
 	textAll, isErr := callTool(t, h, "zeta/hk-c1", "list_conversations", map[string]any{"include_native_claude": true})
 	if isErr || !strings.Contains(textAll, `"c2"`) {
 		t.Fatalf("显式 include_native_claude 应返回 c2: %s", textAll)
@@ -173,13 +172,11 @@ func TestSendAndRulesDeny(t *testing.T) {
 		t.Fatalf("投递参数不符: to=%s req=%+v", deliveredTo, delivered)
 	}
 
-	// 缺失 ZETA_HOST 时应给出清晰错误提示
 	errText, isErr := callTool(t, h, "", "list_conversations", map[string]any{})
 	if !isErr || !strings.Contains(errText, "ZETA_HOST") {
 		t.Fatalf("缺 ZETA_HOST 应返回错误: isErr=%v text=%s", isErr, errText)
 	}
 
-	// rules 禁止 send_to_conversation 时拦截 send，但放行 list_conversations
 	denyText, isErr := callTool(t, h, "zeta/hk-denied", "send_to_conversation", map[string]any{
 		"target_session_id": "x1",
 		"message":           "被禁消息",
@@ -191,7 +188,6 @@ func TestSendAndRulesDeny(t *testing.T) {
 		t.Fatalf("未被禁止的 list_conversations 应放行")
 	}
 
-	// 不暴露读取历史工具
 	if _, isErr := callTool(t, h, "zeta/hk-a1", "read_conversation_recent", map[string]any{"target_session_id": "x1"}); !isErr {
 		t.Fatalf("不应暴露 read_conversation_recent 工具")
 	}

@@ -102,7 +102,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-/** 主机 [backend] 上 Claude Code 自己的配置（~/.claude）的读写口子（经那台的核心），设置里各主机页面下的几页都用它。 */
 @Composable
 internal fun rememberConfigClient(
     backend: String,
@@ -117,7 +116,6 @@ internal fun rememberConfigClient(
     }
 }
 
-/** 主机 [backend] 上指定工具 [harness] 的扩展配置（plugins / hooks / sidecars / Antigravity settings）的读写口子。 */
 @Composable
 internal fun rememberAgyConfigClient(
     backend: String,
@@ -132,7 +130,6 @@ internal fun rememberAgyConfigClient(
     }
 }
 
-/** 在后台线程跑一个阻塞的配置操作，回到主线程交结果。 */
 internal fun <T> CoroutineScope.runConfig(block: () -> T, done: (Result<T>) -> Unit) {
     launch {
         val result = withContext(Dispatchers.IO) { runCatching(block) }
@@ -156,13 +153,10 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
     var notice by mutableStateOf<ConfigNotice?>(null)
     var loadError by mutableStateOf<String?>(null)
     private var lastLoad: Pair<String, () -> T>? = null
-    // 每次读取或改动发出时领一个号，回来时只认最新的那个：还在路上的旧读取不会盖掉刚改好的内容
     private var latest = 0
 
-    /** [key] 对应的行是否正在执行改动。 */
     fun isBusy(key: String): Boolean = key in activeOps.values
 
-    /** 读取；已经读到过内容（刷新没成）时告知框标题用 [failTitle]。 */
     fun load(failTitle: String, op: () -> T) {
         lastLoad = failTitle to op
         loadError = null
@@ -172,13 +166,11 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
             res.onSuccess { value = it }
                 .onFailure {
                     if (value == null) loadError = it.problem()
-                    // 改动没成后紧接着的重读也没成：留着「改动没成」那条，不让读取的告知盖掉真正的原因
                     else if (notice == null) notice = ConfigNotice(failTitle, it.problem())
                 }
         }
     }
 
-    /** 照上一次的读法再读一遍：出错行上的重试、改动后的刷新。 */
     fun reload() {
         lastLoad?.let { (title, op) -> load(title, op) }
     }
@@ -234,15 +226,8 @@ internal fun <T> rememberConfigState(): ConfigState<T> {
     return remember { ConfigState(scope) }
 }
 
-/**
- * 配置页所在的主机用不了（手机没有 Linux 环境、远程设备没连上）时去哪里设置：设备页在这台用不了时给出打开设置的动作，用得了时是 null。
- * 配置页读不出来时，原因是主机用不了就给这条出路，不给重试（重试也读不出来）。
- */
 internal val LocalHostSetup = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-/**
- * 一组卡片在读到内容前的那一行：读取中是「正在读取…」，读不出来是出错行（[ConfigLoadErrorRow]）。配置页读不出来都用它， 不弹告知框：页面别处照常，用户在这一行重试或去设置。
- */
 internal fun PreferenceGroupScope.loadPendingItem(
     error: String?,
     failTitle: String,
@@ -252,7 +237,6 @@ internal fun PreferenceGroupScope.loadPendingItem(
         if (error == null) LoadingRow() else ConfigLoadErrorRow(failTitle, error, onRetry)
     }
 
-/** 配置读不出来的一行：[title] 说读什么没成，[error] 是原因。主机用不了（[LocalHostSetup] 给了出路）时行尾是「去设置」，否则是重试。 */
 @Composable
 internal fun ConfigLoadErrorRow(title: String, error: String, onRetry: () -> Unit) {
     val setup = LocalHostSetup.current
@@ -268,7 +252,6 @@ internal fun ConfigLoadErrorRow(title: String, error: String, onRetry: () -> Uni
     )
 }
 
-/** 列表一组的标题：读到后在后面带上条数，还没读到时不写数。 */
 internal fun groupTitle(title: String, count: Int?): String =
     count?.let { Strings.setupGroupCount(title, it) } ?: title
 
@@ -277,7 +260,6 @@ internal fun Throwable.problem(): String =
 
 internal data class ConfigNotice(val title: String, val message: String)
 
-/** 读写配置出错时的告知框；要放在页面的 dialogs 里（MiuixPage）或页面骨架的内容里（MiuixPageScaffold）。 */
 @Composable
 internal fun ConfigNoticeDialog(notice: ConfigNotice?, onDismiss: () -> Unit) {
     val shown = rememberRetained(notice)
@@ -297,7 +279,6 @@ internal fun sizeText(bytes: Long): String =
         else -> "%.2f MiB".format(bytes / (1024.0 * 1024.0))
     }
 
-/** 正文前面的 --- 前言块：预览时不显示（Markdown 会把它渲染成标题线）。 */
 internal fun stripFrontmatter(text: String): String {
     if (!text.startsWith("---")) return text
     val lines = text.lines()
@@ -313,10 +294,6 @@ internal enum class DocumentMode {
 
 private const val MAX_DOCUMENT_BYTES = 1024 * 1024
 
-/**
- * 整页的文档编辑器，照 Eta 的记忆页：上面是文件卡片（预览 / 编辑），有改动时底下出现保存条。 [onDelete] 非空时顶栏有删除按钮。保存时检查文件在编辑期间是否被 Claude
- * 改过，改过就先问一声。
- */
 @Composable
 internal fun ConfigDocumentEditor(
     client: ClaudeConfigCore,
@@ -346,7 +323,6 @@ internal fun ConfigDocumentEditor(
     var conflict by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    // 读不出来时不给编辑：这时没有版本可比，保存会把原文件整个盖掉
     var loadError by remember { mutableStateOf<String?>(null) }
     var loads by remember { mutableStateOf(0) }
     val dirty = !loading && loadError == null && draft != saved
@@ -372,7 +348,6 @@ internal fun ConfigDocumentEditor(
     fun save(force: Boolean) {
         saving = true
         val content = draft
-        // 强制保存时不比对版本，直接覆盖
         scope.runConfig({ client.write(path, content, savedSha.takeUnless { force }) }) { result ->
             saving = false
             result
@@ -389,7 +364,6 @@ internal fun ConfigDocumentEditor(
         }
     }
 
-    // 有没保存的改动时先拦下返回键（比外层页面的处理器晚注册，先收到）
     val context = LocalContext.current
     BackHandler(enabled = dirty) { confirmLeave = true }
     val leave = { if (dirty) confirmLeave = true else onBack() }
@@ -516,15 +490,11 @@ internal fun ConfigDocumentEditor(
     }
 }
 
-/** 写入时比对的版本；文件还不存在时是空串。 */
 private fun TextDocument.baseSha(): String = if (exists) sha else ""
 
-/** 空文件直接进编辑，有内容先预览。 */
 private fun initialMode(content: String): DocumentMode =
     if (content.isBlank()) DocumentMode.Edit else DocumentMode.Preview
 
-/** 文档编辑页预览与编辑两种模式的折行状态：预览默认代码不折行，编辑默认折行。 */
-/** 文档编辑页右上角「更多」菜单：复制全文、自动折行开关，以及（可删除时）警示分组里的删除。 */
 @Composable
 private fun DocumentEditorMenu(
     loading: Boolean,
@@ -577,7 +547,6 @@ private fun DocumentEditorMenu(
     TopBarMoreMenu(entries)
 }
 
-/** 编辑器的三个确认框：保存时文件已被改过、放弃未保存的更改、删除（[onDelete] 为 null 时没有）。 */
 @Composable
 private fun EditorConfirmDialogs(
     conflict: Boolean,
@@ -685,7 +654,6 @@ private fun DocumentCard(
     }
 }
 
-/** 文件卡片的头：文件名、大小（超过上限标红）、预览 / 编辑切换。 */
 @Composable
 internal fun DocumentCardHeader(
     fileLabel: String,
@@ -888,7 +856,6 @@ private fun SaveBar(
     }
 }
 
-/** 保存条左边的提示：未保存的更改，超过上限时标红并提示删减。 */
 @Composable
 private fun UnsavedHint(overLimit: Boolean, modifier: Modifier) {
     StatusDotLabel(

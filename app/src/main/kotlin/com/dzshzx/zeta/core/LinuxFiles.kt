@@ -169,7 +169,6 @@ data class TransferState(
     val index: Int,
     val count: Int,
     val done: Long,
-    /** 当前这个文件的大小；不知道是 null。 */
     val total: Long?,
     val message: String? = null,
     val ok: Boolean = true,
@@ -237,14 +236,12 @@ object LinuxTransfers {
         }
     }
 
-    /** 一次导入到目前为止的结果：导进了几个、最后一个叫什么、停在哪个的原因。 */
     private class ImportTally {
         var imported = 0
         var lastName = ""
         var failure: String? = null
     }
 
-    /** 导入第 [index] 个文件（共 [count] 个），结果记进 [tally]；返回要不要接着导下一个。 */
     private fun importAt(
         app: Context,
         config: LinuxEnvConfig,
@@ -287,7 +284,6 @@ object LinuxTransfers {
         }
     }
 
-    /** 返回 null 表示成功（[onSaved] 收到最终的文件名，重名时会改），否则是原因。 */
     private fun importOne(
         context: Context,
         config: LinuxEnvConfig,
@@ -319,7 +315,6 @@ object LinuxTransfers {
             val errors = Drain(started.errorStream)
             val output = Drain(started.inputStream)
             var done = 0L
-            // 写不进去多半是脚本已经退出了（目录不对、没有权限），原因看退出码
             val readFailed =
                 runCatching {
                     started.outputStream.use { sink ->
@@ -342,7 +337,6 @@ object LinuxTransfers {
                 onSaved(output.text().lineSequence().lastOrNull { it.isNotBlank() } ?: name)
                 return null
             }
-            // 被杀掉的脚本来不及删临时文件
             runCatching {
                 LinuxEnv.run(
                     config,
@@ -432,7 +426,6 @@ object LinuxTransfers {
             ?: runCatching { resolver.openOutputStream(destination, "w") }.getOrNull()
     }
 
-    /** 把 [started] 标准输出里 [marker] 之后的内容写进 [out]；返回出的错，读的一侧出错是 [ReadFailure]。 */
     private fun copyExport(
         started: Process,
         marker: String,
@@ -453,7 +446,6 @@ object LinuxTransfers {
             .exceptionOrNull()
     }
 
-    /** 读的一侧断了多半是进程已经退出（比如进不了环境），等它一下好拿到退出码和报错；取消或写失败时是 -1。 */
     private fun exportExitCode(started: Process, failed: Throwable?): Int =
         when {
             cancelled || (failed != null && failed !is ReadFailure) -> -1
@@ -461,7 +453,6 @@ object LinuxTransfers {
             else -> -1
         }
 
-    /** 导出脚本标准错误的最后一句，读不了的换成界面语言的说法。 */
     private fun exportErrorReason(errors: Drain): String? =
         errors
             .text()
@@ -470,7 +461,6 @@ object LinuxTransfers {
             ?.trim()
             ?.let { line -> if ("Permission denied" in line) Strings.coreFilesDenied() else line }
 
-    /** 导出的结局：null 是成功，否则是原因。 */
     private fun exportProblem(code: Int, failed: Throwable?, reason: String?): String? =
         when {
             cancelled -> Strings.coreCancelled()
@@ -500,7 +490,6 @@ object LinuxTransfers {
         state = initial
     }
 
-    /** 进度最多每 150 毫秒报一次，免得每块数据都重组一次界面。 */
     private fun post(next: TransferState, force: Boolean = false) {
         val now = SystemClock.uptimeMillis()
         if (!force && now - lastPost < 150) return
@@ -514,7 +503,6 @@ object LinuxTransfers {
         if (imported) imports++
     }
 
-    /** 读的一侧出错（区别于写的一侧：写不进多半是对面进程已经退出）。 */
     private class ReadFailure(cause: Throwable) : Exception(cause)
 
     private fun pump(

@@ -20,7 +20,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 排队条 3 态权限与可点性，以及折叠态工作组思考 1 行动态预览的 Robolectric 行为验证。 */
 class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     @Test
     fun nonCancellableSingleItemHidesDeleteAndDisablesRecall() {
@@ -92,15 +91,12 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        // 折叠态首条不可撤回：预览无点击、× 隐藏、waitNote 展示
         compose.onNodeWithText("不可撤回的第一条").assertHasNoClickAction()
         compose.onNodeWithText("等待整轮回复完成后发送").assertExists()
         compose.onNodeWithContentDescription(Strings.chatRemoveQueued()).assertDoesNotExist()
 
-        // 展开多条队列
         compose.onNodeWithText(Strings.chatQueuedCount(2)).performClick()
         advanceUi(400)
-        // 第 1 行不可撤回：行不可点且仅第 2 行有删除键
         compose.onNodeWithText("不可撤回的第一条").assertHasNoClickAction()
         compose.onNodeWithText("可撤回的第二条").performClick()
         assertEquals(listOf("q2"), recalled)
@@ -157,15 +153,12 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        // 空白思考正文回落默认「思考中」
         compose.onNodeWithText(Strings.chatThinking()).assertExists()
 
-        // 更新思考文本后折叠标题实时刷新为单行摘要
         liveText = "### **先检查** `QueueStrip.kt` 里的权限控制逻辑。"
         compose.waitForIdle()
         compose.onNodeWithText("先检查 QueueStrip.kt 里的权限控制逻辑。").assertExists()
 
-        // 展开工作组后卡片头切回「思考中」
         compose.onNodeWithText("先检查 QueueStrip.kt 里的权限控制逻辑。").performClick()
         advanceUi(400)
         compose.onNodeWithText("先检查 QueueStrip.kt 里的权限控制逻辑。").assertDoesNotExist()

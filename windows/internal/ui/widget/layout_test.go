@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 弹出菜单与触发按钮之间保留 6 DIP 间距，不再因上下 Margin 抵消而零间距粘连。
 func TestMenuButtonPopupGap(t *testing.T) {
 	tt := tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(40).Children(func() {
@@ -43,7 +42,6 @@ func TestMenuButtonPopupGap(t *testing.T) {
 	}
 }
 
-// Menu.Add 传入 Entry{On: true} 时同步无障碍 Checked 状态，供读屏与端到端测试感知已配置态。
 func TestMenuEntryOnAccessibility(t *testing.T) {
 	tt := tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(40).Children(func() {
@@ -80,7 +78,6 @@ func TestMenuEntryOnAccessibility(t *testing.T) {
 	}
 }
 
-// 卡片内可点击行与不可点击行的文字左缘精确对齐，可点击行相对外框缩进 4 DIP 不盖细边。
 func TestGroupClickableAndPlainRowAlign(t *testing.T) {
 	tt := tester.New(func(c *ui.Context) {
 		Group(c, "", "", func(l *List) {
@@ -111,7 +108,6 @@ func TestGroupClickableAndPlainRowAlign(t *testing.T) {
 	}
 }
 
-// SearchField 清除键提示气泡浮在搜索框上边框之上，不压边框；PasswordInput 切换键与输入框等高。
 func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 	query := "abc"
 	secret := "123456"
@@ -153,7 +149,6 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 	}
 }
 
-// Tooltip 额外间距辅助确保气泡底边严格高于容器顶边。
 func TestTooltipExtraGap(t *testing.T) {
 	tt := tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(80).Children(func() {

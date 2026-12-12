@@ -238,13 +238,11 @@ func TestAsyncSubagentOutlivesTurnAndRoutesAfterEndTurn(t *testing.T) {
 		otherTaskID:      {id: otherTaskID, taskType: "local_agent", async: true},
 	}
 
-	// 1. 刚派发的异步子代理尚未写入文件时，end_turn 不得提前结束跟踪
 	b.reconcileActiveTasksAfterTurn("end_turn", nil)
 	if len(b.activeTasks) != 2 {
 		t.Fatalf("刚派发尚未落盘的异步子代理不应在 end_turn 时被收口: active=%d", len(b.activeTasks))
 	}
 
-	// 2. 父子关系写入文件后，即使 curStream == nil（end_turn 之后后台运行），仍能把 L0 工具事件路由到所属任务并产出 tool_result
 	seedBoostBridgeTranscripts(t, tmp)
 	b.curStream = nil
 	b.onToolUpdate(json.RawMessage(`{"toolCallId":"` + testBoostL0ID + `:call_bg_1","name":"run_command","status":"pending","kind":"execute","rawInput":{"CommandLine":"go test ./...","toolSummary":"Background test"}}`))

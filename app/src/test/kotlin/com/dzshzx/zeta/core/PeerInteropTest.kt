@@ -11,7 +11,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 跨对话互通的协议增量与缺省兼容：UserItem 对等字段、KindPeerHold 解析（含 can_deliver=false 与省略）与来源标题。 */
 class PeerInteropTest {
     @Test
     fun peerItemDefaultCompatAndRoundTrip() {

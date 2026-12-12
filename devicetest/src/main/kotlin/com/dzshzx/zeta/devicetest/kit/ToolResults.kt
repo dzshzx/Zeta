@@ -32,11 +32,9 @@ data class ToolResult(val id: String, val text: String, val error: Boolean) {
 class ToolResults(private val since: String = ZetaRule.MARK) {
     private val seen = LinkedHashMap<String, ToolResult>()
 
-    /** 到目前为止记下的，按先后。 */
     val all: List<ToolResult>
         get() = seen.values.toList()
 
-    /** 再读一遍日志，记下新的，返回全部。 */
     fun refresh(): List<ToolResult> {
         val out =
             Device.run(

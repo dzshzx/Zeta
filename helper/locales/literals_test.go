@@ -12,7 +12,6 @@ import (
 //
 // 这是 hub、windows、app 已有同类检查在核心的延伸：那三处只扫各自的界面代码，核心推给客户端的文字由这里管。
 
-// scanned 是要扫的目录（相对 helper/，含子目录）。
 var scanned = []string{"conv", "transcript", "prompt", "host"}
 
 // 例外的理由。

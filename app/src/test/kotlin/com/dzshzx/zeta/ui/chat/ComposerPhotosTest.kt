@@ -38,14 +38,8 @@ import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
-/**
- * 输入栏里待发的图片：分享来的一张点缩略图全屏看、返回后还在输入栏；附件菜单「拍照」交给相机，取消了输入栏里不多东西、照片文件删掉，
- * 拍成了照片进输入栏；从输入栏移除时，复制进主机的那份经中枢删掉。相机由测试接手（换掉界面的 ActivityResultRegistry），真的系统相机打开、
- * 拍照在模拟器上验（devicetest 的 ComposerCameraTest）。
- */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerPhotosTest : ComposeUiTest() {
-    /** 记下经中枢 `composer.upload` / `composer.remove_upload` 上传与删除的文件路径。 */
     private class UploadRecorder {
         val uploaded = LinkedBlockingQueue<String>()
         val removed = LinkedBlockingQueue<String>()
@@ -65,7 +59,6 @@ class ComposerPhotosTest : ComposeUiTest() {
         }
     }
 
-    /** 接手相机：记下交给它的地址，由测试决定拍没拍成。 */
     private class Camera : ActivityResultRegistry() {
         val requests = LinkedBlockingQueue<Pair<Int, Uri>>()
 
@@ -119,7 +112,6 @@ class ComposerPhotosTest : ComposeUiTest() {
             .toByteArray()
     }
 
-    /** 缩略图（说明是文件名）有几张：缩小图做好之前输入栏里是带文件名的小标签，不算。 */
     private fun thumbnails(name: Regex): Int =
         compose
             .onAllNodes(
@@ -142,7 +134,6 @@ class ComposerPhotosTest : ComposeUiTest() {
             .fetchSemanticsNodes()
             .isNotEmpty()
 
-    /** 按返回键：看大图是个 Compose 的 Dialog，返回键交给它的窗口。 */
     private fun backInViewer() = compose.runOnUiThread {
         (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
     }
@@ -182,7 +173,6 @@ class ComposerPhotosTest : ComposeUiTest() {
         val photos = File(app.cacheDir, CameraPhotos.DIR)
         val taken = Regex("""IMG_\d{8}_\d{6}\.jpg""")
 
-        // 取消：输入栏里什么也没多，交给相机的那个文件删掉了
         compose.onNodeWithContentDescription(Strings.composerAttach()).performClick()
         compose.tap(Strings.composerMenuCamera())
         val (cancelled, target) = camera.requests.poll(10, TimeUnit.SECONDS)!!
@@ -193,7 +183,6 @@ class ComposerPhotosTest : ComposeUiTest() {
         compose.onAllNodesWithContentDescription(Strings.composerRemove()).assertCountEquals(0)
         assertTrue(recorder.uploaded.isEmpty())
 
-        // 拍成：相机写进交给它的地址，照片的缩略图进了输入栏、复制进了主机
         compose.onNodeWithContentDescription(Strings.composerAttach()).performClick()
         compose.tap(Strings.composerMenuCamera())
         val (shot, photo) = camera.requests.poll(10, TimeUnit.SECONDS)!!

@@ -11,8 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 「连接」开关：关掉时这台的会话列表订阅、对话连接、SSH 连接都断开，之后要连它的都答已断开、不去连；聊天窗格留着那个会话、
-// 没有打开着的对话。开关存进设置。打开时会话列表重新订阅，聊天窗格里的会话在新连接上按会话号重新打开。
 func TestDisconnectingADeviceStopsConnectingUntilReconnected(t *testing.T) {
 	f := newChatFixture(t)
 	h, d, id := f.hub, f.devices, f.id
@@ -57,7 +55,6 @@ func TestDisconnectingADeviceStopsConnectingUntilReconnected(t *testing.T) {
 	}
 }
 
-// 开关存在设置里：重新读设置还是关着。
 func TestConnectSwitchIsSaved(t *testing.T) {
 	f := newChatFixture(t)
 	dir := t.TempDir()
@@ -81,7 +78,6 @@ func TestConnectSwitchIsSaved(t *testing.T) {
 	}
 }
 
-// SetConnected(id, false) 关掉某台设备时，同时放开它的聊天窗格对话并关闭全部后台对话，不再监听该设备。
 func TestSetConnectedOffReleasesChatAndBackground(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)

@@ -40,33 +40,24 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 侧栏的多选：选几条会话，一起归档或取消归档、导出、结束、删除。做法照 Eta 模型列表的多选：
-// 顶部换成“已选 N 个”和全选，底部换成操作按钮，返回键退出多选。
-
-/** [scope]（当前看得到的那些会话）是不是都选上了。 */
 fun allSelected(selected: Set<String>, scope: List<SessionSummary>): Boolean =
     scope.isNotEmpty() && scope.all { it.id in selected }
 
-/** 全选或全不选 [scope]；别处选中的（比如搜索前选的）不动。 */
 fun toggleAll(selected: Set<String>, scope: List<SessionSummary>): Set<String> {
     val ids = scope.mapTo(HashSet()) { it.id }
     return if (allSelected(selected, scope)) selected - ids else selected + ids
 }
 
-/** 当前多选命中的会话：按当前可见列表 [scope] 的顺序筛选，已经不在其中的不算。 */
 fun chosenSessions(scope: List<SessionSummary>, selected: Set<String>): List<SessionSummary> =
     scope.filter {
         it.id in selected
     }
 
-/** 底部那个按钮是归档（true）还是取消归档（false）：选中的全是已归档的才是取消归档。 */
 fun archiveAction(chosen: List<SessionSummary>): Boolean =
     chosen.isEmpty() || !chosen.all { it.archived }
 
-/** 选中的会话里能结束的：还在运行的（[SessionSummary.live]），已经结束的跳过。 */
 fun endable(chosen: List<SessionSummary>): List<SessionSummary> = chosen.filter { it.live }
 
-/** 先问再做的一件事：标题、说明和确认按钮上的字由中枢给出，确认后做 [action]。侧栏的结束、归档都用它。 */
 class ConfirmPrompt(
     val title: String,
     val summary: String,
@@ -74,11 +65,9 @@ class ConfirmPrompt(
     val action: () -> Unit,
 )
 
-/** 正在进行：Zeta 里在跑、等确认、后台任务没完，或别处的 Claude Code 开着它。删除时跳过它。 */
 fun inProgress(session: SessionSummary, isActive: (String) -> Boolean): Boolean =
     session.external || isActive(session.id)
 
-/** 选中的会话里能删的：正在进行的（[inProgress]）不删。 */
 fun deletable(
     chosen: List<SessionSummary>,
     isActive: (String) -> Boolean,
@@ -112,12 +101,10 @@ fun confirmedDeletion(
         deletable(listOf(it), isActive).isNotEmpty()
     }
 
-/** 导出存成的文件内容：一个会话是它的导出原样；几个会话各自照原样，中间用分隔线隔开。 */
 fun combineExports(parts: List<ExportedMarkdown>): String =
     parts.singleOrNull()?.markdown
         ?: parts.joinToString("\n---\n\n") { it.markdown.trimEnd() + "\n" }
 
-/** 多选时的顶部：左侧标题（已选几个 / 选择对话），右侧全选与圆形玻璃关闭钮。 */
 @Composable
 fun SelectionHeader(
     count: Int,
@@ -235,7 +222,6 @@ fun SelectionActions(
     }
 }
 
-/** 多选底栏中的单项操作：上方图标 + 下方短字，保持 48dp 最小触控高度与圆角点击态。 */
 @Composable
 private fun SelectionActionItem(item: SelectionBarItem, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme

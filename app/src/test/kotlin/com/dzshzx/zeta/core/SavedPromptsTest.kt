@@ -16,7 +16,6 @@ class SavedPromptsTest {
         assertEquals("看一下这个项目的结构和最…", SavedPrompts.defaultName("看一下这个项目的结构和最近的提交，告诉我做到哪了"))
         assertEquals("a b c", SavedPrompts.defaultName("a   b\tc"))
         assertEquals("", SavedPrompts.defaultName("  \n "))
-        // 按码点数，不切开表情
         assertEquals("😀".repeat(12) + "…", SavedPrompts.defaultName("😀".repeat(13)))
     }
 
@@ -34,7 +33,6 @@ class SavedPromptsTest {
     fun encodeDecodeKeepsOrderAndSkipsBadEntries() {
         val list =
             SavedPrompts.add(SavedPrompts.add(emptyList(), "1", "", "第一条"), "2", "二", "第二条\n多行")
-        // 新加的在最前面
         assertEquals(listOf("2", "1"), list.map { it.id })
         assertEquals(list, SavedPrompts.decode(SavedPrompts.encode(list)))
         val messy =
@@ -68,7 +66,6 @@ class SavedPromptsTest {
         )
         val full = List(SavedPrompts.MAX) { SavedPrompt("$it", "", "p$it") }
         assertNotNull(SavedPrompts.problem(full, "", "new"))
-        // 满了也能改已有的
         assertNull(SavedPrompts.problem(full, "", "changed", editingId = "3"))
     }
 

@@ -22,9 +22,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 聊天页的对话操作（同桌面版 msgactions.go、handoff.go、prompts.go 的 MCP 表单）和取图（hub/images.go）。
-// 剪会话、重发都由核心做，结果经推送回来；这里只把请求交过去。
-
 type (
 	roundParams struct {
 		ConvID string   `json:"conv_id,omitempty"`
@@ -56,8 +53,6 @@ type (
 		Action    string              `json:"action"`
 		Values    map[string][]string `json:"values"`
 	}
-	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref，要缩略图时另带 max_edge / min_edge）、
-	// file（path，缺失时回退主对话或 subagent_id 子代理中最近一次 ReadFrom 同路径的图）、remote / linked（url）。
 	imageParams struct {
 		ConvID     string `json:"conv_id,omitempty"`
 		SubagentID string `json:"subagent_id,omitempty"`
@@ -98,7 +93,6 @@ type Picture struct {
 	Data string `json:"data"`
 }
 
-// chatOpTimeout 是问核心一次（code_changes、elicit）最多等多久。
 const chatOpTimeout = 60 * time.Second
 
 func init() {
@@ -282,7 +276,6 @@ func (c *Core) runFork(p forkParams, deliver func(any, error)) {
 	panicked := c.wait(func() {
 		started = true
 		c.hub.Fork(ctx, p.ConvID, p.Last, func(convID string, err error) {
-			// 在核心 goroutine 本次任务返回前同步写出应答，确保 reply 严格早于本批结束的 changed 通知
 			if err != nil {
 				finish(nil, err)
 				return
@@ -370,7 +363,6 @@ func (c *Core) chatConvLoader(convID string, build func(ch *hub.Chat) any) (any,
 	return load, nil
 }
 
-// promptsSaid 把请求里核心按种类码写的字（「以后不再问」的说明、子代理的兜底叫法、通知的一句、工具确认的标题）换成界面语言说的。改的是副本。
 func promptsSaid(list []prompt.Prompt, locale string) []prompt.Prompt {
 	out := slices.Clone(list)
 	for i := range out {
@@ -383,7 +375,6 @@ func promptsSaid(list []prompt.Prompt, locale string) []prompt.Prompt {
 	return out
 }
 
-// pictures 是要带上的图；认不出是图片的不带（同桌面版 reattach）。
 func (p roundParams) pictures() []coreapi.Image {
 	var out []coreapi.Image
 	for _, im := range p.Images {

@@ -44,7 +44,6 @@ jobs:
       - name: 检出
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # 版本号从 git 推出：versionCode 是提交数，versionName 看最近的 vX.Y.Z tag
           fetch-depth: 0
           persist-credentials: false
 
@@ -56,7 +55,6 @@ jobs:
           java-version: '25'
           cache: ${{ runner.environment == 'github-hosted' && 'gradle' || '' }}
 
-      # 版本只认仓根 go.mod 的 go 行，检查断言 go env GOVERSION 与之相等
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

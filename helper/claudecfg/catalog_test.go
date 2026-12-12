@@ -40,7 +40,6 @@ func TestStoreRelayDefaultModelOverrideAndCatalogFallback(t *testing.T) {
 		},
 	})
 
-	// 读 Defaults 与改其他默认项时都返回中转生效模型。
 	d, err := s.Defaults(ctx)
 	if err != nil || d.Model != "relay-model" {
 		t.Fatalf("Defaults = %+v, err=%v", d, err)
@@ -50,7 +49,6 @@ func TestStoreRelayDefaultModelOverrideAndCatalogFallback(t *testing.T) {
 		t.Fatalf("SetDefaultPermissionMode = %+v, err=%v", d, err)
 	}
 
-	// 改默认模型走中转，不碰用户级 settings.json。
 	d, err = s.SetDefaultModel(ctx, "relay-model-2")
 	if err != nil || d.Model != "relay-model-2" {
 		t.Fatalf("SetDefaultModel = %+v, err=%v", d, err)
@@ -59,7 +57,6 @@ func TestStoreRelayDefaultModelOverrideAndCatalogFallback(t *testing.T) {
 		t.Fatal("relay SetDefaultModel should not overwrite local settings.json")
 	}
 
-	// 清空中转默认模型后，Defaults 与 ModelCatalog 继承用户级默认模型。
 	d, err = s.SetDefaultModel(ctx, "")
 	if err != nil || d.Model != "local-model" {
 		t.Fatalf("SetDefaultModel(clear) = %+v, err=%v", d, err)

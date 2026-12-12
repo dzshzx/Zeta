@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// answerImageStamp 记录一条已定稿回答最近一次拆解 Markdown 图片时的正文与工作目录，避免流式后重复解析或重复 Stat。
 type answerImageStamp struct {
 	text string
 	cwd  string
@@ -35,7 +34,6 @@ func applyHistoryAnswerImages(items []*transcript.Item, cwd, home string, fileVe
 	return stamps
 }
 
-// statFileVersions 批量采集给定主机图片路径的文件版本（跳过未获取到版本的路径）。
 func statFileVersions(paths []string, statFn func(string) string) map[string]string {
 	versions := make(map[string]string, len(paths))
 	for _, p := range paths {

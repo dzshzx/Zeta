@@ -20,7 +20,6 @@ import kotlinx.serialization.json.put
 
 /** 聊天里图片的按需载入与缓存。会话记录和 Linux 里的图片从对话所在的主机（[Backends]）取回（[fetch]），缓存按主机分开：两台主机上同一个路径是两张图。 */
 object ImageStore {
-    /** 显示用的长边上限；带 min_edge 的超长竖图缩略图允许解到 [MAX_DECODE_EDGE]，避免又被 2048 压糊。 */
     private const val MAX_EDGE = 2048
     private const val MAX_DECODE_EDGE = 4096
     private const val MAX_DOWNLOAD = 12L * 1024 * 1024
@@ -31,17 +30,14 @@ object ImageStore {
                 value.width * value.height * 4
         }
 
-    /** 解码前的原始字节，和 [cache] 同一个键：看大图时保存到相册、分享用的就是显示的这一份，不另去取。 */
     private val originals =
         object : LruCache<String, ByteArray>(32 * 1024 * 1024) {
             override fun sizeOf(key: String, value: ByteArray): Int = value.size
         }
 
-    /** 取不到的不反复去取（每次都要进一趟 Linux 环境）。 */
     private val failed = Collections.synchronizedSet(HashSet<String>())
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** 用户点过“加载”的网络图片。 */
     private val allowed = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 
     fun isAllowed(ref: ImageRef): Boolean = allowed[ref.key] == true
@@ -56,7 +52,6 @@ object ImageStore {
     /** 取到过的这张图的原始字节；没取过、没取到或已被挤出缓存时为 null。 */
     fun original(ref: ImageRef, backend: String): ByteArray? = originals.get(cacheKey(ref, backend))
 
-    /** 会话记录、文件里的图片按主机分开缓存；内嵌的、网络上的哪台主机都一样。 */
     private fun cacheKey(ref: ImageRef, backend: String): String =
         when (ref) {
             is SessionImage,
@@ -65,10 +60,8 @@ object ImageStore {
             else -> ref.key
         }
 
-    /** 正在取的图（按缓存键）：同一张图同时只取一次，几处一起显示时共用结果。 */
     private val loading = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
 
-    /** 取图不随界面取消：图片滑出屏幕时取到一半的照样取完、放进缓存，滑回来时直接用。 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 内存里缓存的图片一共多少字节（存储页显示）：解码后的图加原始字节。 */
@@ -100,7 +93,6 @@ object ImageStore {
         if (key in failed) return null
         val job =
             loading.computeIfAbsent(key) {
-                // 先放进表再开始：取完时把自己从表里拿掉，不会赶在放进去之前
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
                         fetchAndKeep(bridge, platform, ref, backend, key, convId, subagentId)
@@ -113,7 +105,6 @@ object ImageStore {
         return job.await()
     }
 
-    /** 取来、解码、放进缓存；取不到的记进 [failed]。阻塞。 */
     private fun fetchAndKeep(
         bridge: HubBridge?,
         platform: PlatformCoordinator?,
@@ -138,7 +129,6 @@ object ImageStore {
         return loaded.second
     }
 
-    /** 取一张图的原始字节：网络图下载，会话记录和文件里的从主机取（[fetch]），内嵌的直接解 base64。阻塞。 */
     private fun fetchBytes(
         bridge: HubBridge?,
         platform: PlatformCoordinator?,
@@ -160,7 +150,6 @@ object ImageStore {
         return Base64.getMimeDecoder().decode(data)
     }
 
-    /** 下载一张网络图片，太大的不要。 */
     private fun download(url: String): ByteArray? {
         val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         return try {

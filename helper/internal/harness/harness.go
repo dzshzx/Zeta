@@ -392,8 +392,6 @@ func (c *DefaultModeCache) Get() string {
 	return c.mode
 }
 
-// ---------- 子代理用量汇总 ----------
-
 type SubagentUsages struct{ SubagentTally }
 
 type SubagentTally interface {
@@ -564,8 +562,6 @@ func (s ModelSubagents) Baseline() *conv.HistoryUsageBaseline {
 		Children: AgyModelTokens(s.childModels),
 	}
 }
-
-// ---------- 时间线转导出块（Agy / Codex 共用） ----------
 
 func ExportTimelineBlocks(events []conv.HistoryEvent) ([]claudestore.ExportBlock, map[string]fsutil.Obj) {
 	var blocks []claudestore.ExportBlock

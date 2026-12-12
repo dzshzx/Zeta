@@ -38,7 +38,6 @@ class AppVariant(val packageName: String) {
     /** 本包的 ContentProvider authority。 */
     fun authority(name: String): String = "$packageName.$name"
 
-    /** 本包的 Intent action。 */
     fun action(name: String): String = "$packageName.action.$name"
 
     /** 给人看的名字：「Zeta 正式版」或「Zeta 测试版」。 */

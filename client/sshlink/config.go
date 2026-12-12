@@ -206,7 +206,6 @@ func ParseKnownHostsBase64(output string) []string {
 	for len(rest) > 0 {
 		marker, _, pub, _, next, err := ssh.ParseKnownHosts(rest)
 		if err != nil {
-			// 跳过无法解析的单行，继续解析后续行
 			idx := bytes.IndexByte(rest, '\n')
 			if idx < 0 {
 				break
@@ -253,7 +252,6 @@ func ParseIncludePatterns(text, sshDir, home string) []string {
 // isPOSIXHome：home 是 POSIX 路径（Debian 等）时按 `/` 处理路径，否则按本机（Windows）规则。
 func isPOSIXHome(home string) bool { return strings.HasPrefix(home, "/") }
 
-// expandTilde 把开头的 ~ 换成 home。
 func expandTilde(p, home string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
 		return home + p[1:]
@@ -261,7 +259,6 @@ func expandTilde(p, home string) string {
 	return p
 }
 
-// joinPath 按 home 的路径规则拼接 elem。
 func joinPath(home string, elem ...string) string {
 	if isPOSIXHome(home) {
 		return path.Join(elem...)

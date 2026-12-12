@@ -12,9 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
-// 「本对话全部放行」开关测试：内存管道假 ACP 每一轮先要确认一次改文件（edit_file），再问一次问题（AskUserQuestion），
-// 验证哪些确认交到了 Zeta（can_use_tool），哪些被桥自动批准，且零子进程开销。
-
 const allowAllSID = "33333333-4444-5555-6666-777777777777"
 
 type allowAllRun struct {
@@ -142,7 +139,6 @@ func (r *allowAllRun) controlReply(id string) map[string]any {
 	return body
 }
 
-// turn 发一条消息，替用户批准交过来的每个确认，到这一轮结束；返回交过来的工具名和这一轮 system init 行。
 func (r *allowAllRun) turn(uuid string) (asked []string, init map[string]any) {
 	r.t.Helper()
 	r.h.sendStdin(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": "改 a.go"}})
@@ -202,7 +198,6 @@ func TestBridgeAllowAllWithEachMode(t *testing.T) {
 	}
 }
 
-// checkAllowAllWithMode 用模式 mode 起桥，on 时用 set_allow_all 开全部放行，跑一轮看哪些确认交给了 Zeta、模式设给 ACP 的是什么。
 func checkAllowAllWithMode(t *testing.T, mode string, on bool) {
 	acpOf := map[string]string{"default": "default", "acceptEdits": "accept-edits", "plan": "plan", "auto": "auto"}
 	home := t.TempDir()
@@ -228,7 +223,7 @@ func checkAllowAllWithMode(t *testing.T, mode string, on bool) {
 
 	want := []string{"edit_file", "AskUserQuestion"}
 	if on {
-		want = []string{"AskUserQuestion"} // 提问照常交给用户
+		want = []string{"AskUserQuestion"}
 	}
 	if !slices.Equal(asked, want) {
 		t.Fatalf("交给 Zeta 的确认 = %v，应为 %v", asked, want)
@@ -264,7 +259,6 @@ func TestBridgeAllowAllLockedBySettings(t *testing.T) {
 	}
 	wantAllowAll(t, "initialize", init["allow_all"], init["allow_all_locked"], true, true)
 
-	// 锁定时关不掉
 	r.control("aa-1", map[string]any{"subtype": "set_allow_all", "allow_all": false})
 	got := r.controlReply("aa-1")
 	wantAllowAll(t, "关开关的应答", got["allow_all"], got["allow_all_locked"], true, true)
@@ -308,7 +302,6 @@ func TestBridgeAllowAllKeptOnResumeAndToggledOff(t *testing.T) {
 	}
 }
 
-// 起桥时给了 agy 没有的模式（例如旧的 bypassPermissions）：不交给 agy，按设置里的默认模式起。
 func TestBridgeIgnoresUnknownLaunchMode(t *testing.T) {
 	home := t.TempDir()
 	settings := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")

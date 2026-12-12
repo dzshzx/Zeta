@@ -39,10 +39,8 @@ type Options struct {
 	SetWrapLines func(bool)
 }
 
-// timeout 是一次读日志最多等多久。
 const timeout = 30 * time.Second
 
-// device 是一台设备的日志清单。
 type device struct {
 	loading bool
 	loaded  bool
@@ -50,7 +48,6 @@ type device struct {
 	err     error
 }
 
-// file 是点开在看的一个日志文件。
 type file struct {
 	dev      Device
 	f        coreapi.DiagFile
@@ -132,13 +129,11 @@ func (p *Page) loadDevice(d Device) {
 	})
 }
 
-// show 点开一个文件看尾部。
 func (p *Page) show(d Device, f coreapi.DiagFile) {
 	p.open = &file{dev: d, f: f}
 	p.reload()
 }
 
-// reload 重读点开的那个文件：同手机版，看到的也先打了码（复制出去的就是打过码的）。
 func (p *Page) reload() {
 	v := p.open
 	if v == nil || v.loading {
@@ -199,7 +194,6 @@ func (p *Page) View(c *ui.Context) {
 	})
 }
 
-// busy：有设备的清单在读。
 func (p *Page) busy() bool {
 	for _, s := range p.devices {
 		if s.loading {
@@ -292,7 +286,6 @@ const (
 	debugLimit    = 30
 )
 
-// fileRows 是 kinds 这几类的文件，一个一行；一个也没有时写 empty。
 func (p *Page) fileRows(l *widget.List, d Device, files []coreapi.DiagFile, empty string, kinds ...string) {
 	n := 0
 	for _, f := range files {
@@ -317,7 +310,6 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// fileTitle：在跑的写对话标题（没有时写「运行中的对话」），别的写文件名。
 func fileTitle(f coreapi.DiagFile) string {
 	if f.Kind == coreapi.DiagRunning {
 		if f.Title != "" {
@@ -328,7 +320,6 @@ func fileTitle(f coreapi.DiagFile) string {
 	return path.Base(f.Path)
 }
 
-// fileSummary 是一行下面的小字：类别、大小、什么时候改的。
 func fileSummary(f coreapi.DiagFile, now time.Time) string {
 	return kindLabel(f.Kind) + " · " + sizeText(f.Size) + " · " + when(time.UnixMilli(f.Modified), now)
 }
@@ -343,7 +334,6 @@ func kindLabel(kind string) string {
 	return locales.DiagKindDebug()
 }
 
-// sizeText 是给人看的大小。
 func sizeText(n int64) string {
 	switch {
 	case n < 1024:
@@ -354,7 +344,6 @@ func sizeText(n int64) string {
 	return fmt.Sprintf("%.1f MB", float64(n)/1024/1024)
 }
 
-// when 是改动时间：今天的只写时刻，今年的写月日，再早的写年月日。
 func when(t, now time.Time) string {
 	t, now = t.Local(), now.Local()
 	switch {
@@ -366,7 +355,6 @@ func when(t, now time.Time) string {
 	return t.Format(locales.DiagWhenOlder())
 }
 
-// fileView 是点开的一个文件：顶上返回、文件名、复制、刷新；下面一行路径和大小，再下面是等宽字的内容。
 func (p *Page) fileView(c *ui.Context) {
 	v := p.open
 	k := widget.Of(c)

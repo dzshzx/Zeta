@@ -42,10 +42,6 @@ type (
 	SwarmSnapshot     = sessionproto.SwarmSnapshot
 )
 
-// ---------------------------------------------------------------------------
-// 磁盘 JSON 解析结构与缓存
-// ---------------------------------------------------------------------------
-
 type rawSwarmAnchor struct {
 	Version   int    `json:"version"`
 	Backend   string `json:"backend"`
@@ -970,8 +966,6 @@ func resolveChannelMentions(
 	return res.channels, viaChannel
 }
 
-// memberStatusOf 是成员的状态：已终止为 killed；父会话收到报错/全停通知或存在不可重试的 ERROR_MESSAGE 终态失败时脱离工作中（waiting）；
-// 记录读得出时看最后一轮结束没有；还没有记录或读不出时按 wakeMode，等提及、等任意消息的算 waiting。
 func memberStatusOf(killed bool, stopped, wakeMode string, tr *transcriptSummary, stoppedByNotice bool) string {
 	if killed {
 		return "killed"

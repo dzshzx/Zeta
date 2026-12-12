@@ -98,7 +98,6 @@ fun NoticeBlock(
     }
 }
 
-/** 放在页面列表里的提示块：左右和分组卡片对齐，下面留出和下一组的间距。页面上单独一句告警或出错（保存没成、这一步失败的原因、功能用不了）都用它， 不用带颜色的说明文字。 */
 @Composable
 fun ListNotice(
     text: String,
@@ -117,10 +116,6 @@ fun ListNotice(
     )
 }
 
-/**
- * 各种语气的提示用的图标：提示块和分组卡片里的提示行共用。出错是圆圈里的感叹号，和「提示」的圆圈 i 同一套线条；盾牌形的图标
- * 只表示权限、安全（[permission]，不论语气都是它，颜色仍跟语气），超时、读不出、连不上这类普通出错用了它会被读成安全问题。
- */
 fun noticeIcon(tone: StatusTone, permission: Boolean = false): ImageVector =
     when {
         permission -> ZetaIcons.ShieldAlert

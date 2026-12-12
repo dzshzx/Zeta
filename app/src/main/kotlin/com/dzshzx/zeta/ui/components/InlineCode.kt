@@ -29,21 +29,12 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 行内代码：一句话里夹的一段等宽字，背后是一块圆角浅底。
- *
- * 底块不用 [SpanStyle.background]：那样画出来是顶满行高的直角块，折行或上下两行都有代码时会连成一片。 这里在文字里只给代码段标注
- * [INLINE_CODE_TAG]，排好版后由 [inlineCodeBackdrop] 按每一行各画一块比行高矮的圆角底，上下行之间留出缝。
- */
 const val INLINE_CODE_TAG = "zeta.inlineCode"
 
-/** 行内代码相对正文的字号：等宽字的字面比同字号的正文大，缩一点才和正文一样高。 */
 private const val INLINE_CODE_EM = 0.87f
 
-/** 行内代码的字形：等宽、小一号（[INLINE_CODE_EM]）。 */
 internal val InlineCodeFont = SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em)
 
-/** 窄空格（U+2009）：留白够让底块不贴字，又不像整个空格那样把代码和前后文字隔得太开。 */
 private const val INLINE_CODE_PAD = ' '
 
 /**
@@ -155,7 +146,6 @@ fun Modifier.inlineCodeBackdrop(
             }
     }
 
-/** 每段行内代码（按 [annotated] 的注解）在每一行上的底块，和它自己的底色（没另给时为 [Color.Unspecified]）。 */
 private fun TextLayoutResult.inlineCodeBlocks(annotated: AnnotatedString): List<Pair<Rect, Color>> {
     val text = layoutInput.text
     val ranges = annotated.getStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
@@ -184,10 +174,6 @@ private fun TextLayoutResult.inlineCodeBlocks(annotated: AnnotatedString): List<
     return out
 }
 
-/**
- * 一段行内代码落在第 [line] 行的那一截 [[start], [end]) 的底块。左右：两头是这段代码自己的首尾时，前后那个空格就是留白；在折行处断开的一头，
- * 底块越过字形大约一个空格宽（不出文字边界）。上下：以基线为准，比行高矮一截，上下两行之间留缝。
- */
 private fun TextLayoutResult.segmentBlock(
     text: String,
     line: Int,
@@ -201,14 +187,11 @@ private fun TextLayoutResult.segmentBlock(
     while (first < end && text[first].isWhitespace()) first++
     var last = end - 1
     while (last >= first && text[last].isWhitespace()) last--
-    // 只剩空格的一截（折到上一行末尾的那个前置空格）不画
     if (first > last) return null
     val pad = codePx * PAD_EM
-    // 留白不越出文字的左右边界：折到行首的那一截底块和段落左缘对齐，不探进左边的缩进或列表记号
     val left =
         if (start == codeStart) getBoundingBox(start).left
         else (getBoundingBox(first).left - pad).coerceAtLeast(0f)
-    // 收尾的空格若恰好落在行尾，排版会把它挂在行外，宽度不可信，同样改用字形右缘加留白
     val visibleLineEnd = getLineEnd(line, visibleEnd = true)
     val right =
         if (end == codeEnd && end <= visibleLineEnd) getBoundingBox(end - 1).right
@@ -220,11 +203,9 @@ private fun TextLayoutResult.segmentBlock(
     )
 }
 
-/** 底块在基线以上、以下各占代码字号的多少：略高于等宽字的字面，比正文行高矮。 */
 private const val ASCENT_EM = 1.0f
 private const val DESCENT_EM = 0.38f
 
-/** 折行处断开的一头留出的宽度，和行内代码前后那个空格差不多宽。 */
 private const val PAD_EM = 0.3f
 
 private const val FALLBACK_FONT_SP = 14f

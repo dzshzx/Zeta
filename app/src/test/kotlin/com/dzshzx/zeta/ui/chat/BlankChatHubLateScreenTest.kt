@@ -17,10 +17,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Test
 
-/**
- * 中枢晚于空白新对话起来：设备快照尚未同步前，聊天页不以默认 `local` 抢发 `new`；中枢起来后推来第一份设备快照，
- * [com.dzshzx.zeta.core.DeviceSettingsStore] 触发换上对应主机的空白对话，聊天页接着去开它，不用重新进聊天页。
- */
 class BlankChatHubLateScreenTest : ComposeUiTest() {
     private fun show(runtime: ZetaRuntime) = compose.setContent {
         ProvideAppModules(runtime) {

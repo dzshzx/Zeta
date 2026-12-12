@@ -28,7 +28,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 页面滚动后，露在玻璃顶栏下面的条目点得到：顶栏只在自己的按钮和下面固定的一块上接点按，空白处透给下面的列表。 */
 class TopBarTouchTest : ComposeUiTest() {
     private val state = LazyListState()
     private var clicked: Int? = null
@@ -64,7 +63,6 @@ class TopBarTouchTest : ComposeUiTest() {
         val back = compose.onNodeWithContentDescription(Strings.commonBack()).fetchSemanticsNode()
         val y = back.boundsInRoot.center.y
         val x = compose.onRoot().fetchSemanticsNode().boundsInRoot.width * 0.7f
-        // 点下去的位置下面是哪一行：照各行此刻在屏幕上的位置找
         val under =
             compose
                 .onAllNodes(hasText("条目 ", substring = true))
@@ -95,7 +93,6 @@ class TopBarTouchTest : ComposeUiTest() {
         assertTrue("点顶栏的按钮不该点中下面的条目，点中了 $clicked", clicked == null)
     }
 
-    /** 顶栏下面固定的一块（比如搜索框）也照常接点按。 */
     @Test
     fun topBarBottomContentStillTakesTaps() {
         var searched = 0
@@ -132,7 +129,6 @@ class TopBarTouchTest : ComposeUiTest() {
         assertTrue("点搜索框不该点中下面的条目，点中了 $clicked", clicked == null)
     }
 
-    /** 纯文本标题不拦点按，点在标题字上也能点中下面滚上来的条目。 */
     @Test
     fun pureTextTitlePassesTapsToTheRowBelow() {
         show()
@@ -153,7 +149,6 @@ class TopBarTouchTest : ComposeUiTest() {
         assertEquals("点纯文本标题应透给下面的条目", under, clicked)
     }
 
-    /** 可点击的自定义 titleContent 照常接点按，不穿透到下面的条目。 */
     @Test
     fun clickableTitleContentStillTakesTaps() {
         var titleClicks = 0
@@ -189,7 +184,6 @@ class TopBarTouchTest : ComposeUiTest() {
         assertTrue("点可点击标题不应穿透到下面条目，点中了 $clicked", clicked == null)
     }
 
-    /** 顶栏背景带实测宽高必须非零且铺满整个顶栏（避免被外层 Box 丢失固定约束缩成 0×0）。 */
     @Test
     fun backgroundBandMatchesTopBarBounds() {
         compose.setContent {

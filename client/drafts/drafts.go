@@ -15,7 +15,6 @@ import (
 // NewKey 是还没开始的新对话那一份草稿的 key（别的都是会话号）。
 const NewKey = "new"
 
-// 存盘的上限。
 const (
 	MaxCount      = 30
 	MaxText       = 20_000 // 一份最多存这么多字（UTF-16 单位，同 Kotlin），再长的只存开头
@@ -23,7 +22,6 @@ const (
 	MaxImageBytes = 16 << 20
 )
 
-// Draft 是存盘的一份草稿。
 type Draft struct {
 	// Key 是会话号；还没开始的新对话是 NewKey。
 	Key  string `json:"key"`
@@ -50,7 +48,6 @@ type File struct {
 	Label string `json:"label"`
 }
 
-// Empty：没东西可存。
 func (d Draft) Empty() bool {
 	return strings.TrimSpace(d.Text) == "" && len(d.Images) == 0 && len(d.Files) == 0
 }
@@ -109,7 +106,6 @@ func Preview(d Draft) string {
 	return ""
 }
 
-// file 是存盘的整份。
 type file struct {
 	Version int               `json:"version"`
 	Drafts  []json.RawMessage `json:"drafts"`

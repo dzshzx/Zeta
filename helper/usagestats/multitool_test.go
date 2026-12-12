@@ -1,5 +1,3 @@
-// 阶段三多工具集成测试：Codex（含 .jsonl.zst 与归档去重）、Antigravity（含子代理与 /swarm）、
-// Claude 订阅倍率与 fast 非订阅池隔离、显式步长读数与 5h/周限隔离、多账号拆分、syncVersion = 5 跨机映射与 JSON/--text 一致性。
 package usagestats
 
 import (
@@ -41,7 +39,6 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 	sidSpark := "33333333-3333-4333-8333-333333333333"
 	sidAuto := "44444444-4444-4444-8444-444444444444"
 
-	// 登记多账号会话归属与切换日志：sidWork 归 work，其余归默认 codex
 	tsBase := mustParseTs(t, "2026-12-05T10:00:00Z")
 	if err := acctlog.AppendSession(ctx.Args.DataDir, acctlog.SessionEntry{
 		TS: tsBase - 60, Tool: acctlog.ToolCodex, SessionID: sidWork, Account: "work", AccountID: "codex-id-work",
@@ -49,7 +46,6 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 普通 .jsonl：GPT-6 Astra fast 档（2.5x）+ 超过 272K 长上下文（Codex 免长上下文加价，免缓存写费）
 	mainPath := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-00-"+sidMain+".jsonl")
 	writeFile(t, mainPath, strings.Join([]string{
 		`{"timestamp":"2026-12-05T10:00:00Z","type":"session_meta","payload":{"id":"` + sidMain + `","session_id":"` + sidMain + `","thread_source":"user"}}`,
@@ -58,7 +54,6 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 		`{"timestamp":"2026-12-05T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":300000,"cached_input_tokens":200000,"output_tokens":10000,"reasoning_output_tokens":4000,"total_tokens":310000},"last_token_usage":{"input_tokens":300000,"cached_input_tokens":200000,"output_tokens":10000,"reasoning_output_tokens":4000,"total_tokens":310000}}}}`,
 	}, "\n")+"\n")
 
-	// 2. .jsonl.zst 归档文件：归属 work 账号，且验证归档后不重复入库
 	workPath := filepath.Join(ctx.Args.CodexHome, "archived_sessions", "rollout-2026-12-05T10-01-00-"+sidWork+".jsonl.zst")
 	writeZstFile(t, workPath, strings.Join([]string{
 		`{"timestamp":"2026-12-05T10:01:00Z","type":"session_meta","payload":{"id":"` + sidWork + `","session_id":"` + sidWork + `","thread_source":"user"}}`,
@@ -66,7 +61,6 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 		`{"timestamp":"2026-12-05T10:01:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"output_tokens":10000,"total_tokens":110000}}}}`,
 	}, "\n")+"\n")
 
-	// 3. Spark 独立桶（codex_bengalfox）
 	sparkPath := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-02-00-"+sidSpark+".jsonl")
 	writeFile(t, sparkPath, strings.Join([]string{
 		`{"timestamp":"2026-12-05T10:02:00Z","type":"session_meta","payload":{"id":"` + sidSpark + `","session_id":"` + sidSpark + `","thread_source":"user"}}`,
@@ -74,7 +68,6 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 		`{"timestamp":"2026-12-05T10:02:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"output_tokens":10000,"total_tokens":110000}}}}`,
 	}, "\n")+"\n")
 
-	// 4. 自动审批免费（guardian_review）
 	autoPath := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-03-00-"+sidAuto+".jsonl")
 	writeFile(t, autoPath, strings.Join([]string{
 		`{"timestamp":"2026-12-05T10:03:00Z","type":"session_meta","payload":{"id":"` + sidAuto + `","session_id":"` + sidAuto + `","thread_source":"guardian_review"}}`,
@@ -86,44 +79,36 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 验证 Codex 4 条事件分别落到正确账号、额度池、正交 token 与等值美元
 	rows := mustQuery(t, ctx, "SELECT source, account_id, model, tier, fresh_input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost FROM events WHERE tool='codex' ORDER BY ts")
 	if len(rows) != 4 {
 		t.Fatalf("codex 事件数 = %d，期望 4: %+v", len(rows), rows)
 	}
-	// 1) GPT-6 Astra fast 2.5x: fresh=100K, cached=200K, output=10K, reasoning=4K (不重复计价)
 	r0 := rows[0]
 	if r0.Str("source") != "codex:codex-a" || r0.Str("tier") != "fast" || r0.Str("limit_id") != "codex" ||
 		r0.Int("fresh_input_tokens") != 100000 || r0.Int("cached_input_tokens") != 200000 ||
 		r0.Int("output_tokens") != 10000 || r0.Int("reasoning_tokens") != 4000 {
 		t.Errorf("GPT-6 Astra fast 事件不符: %+v", r0)
 	}
-	// 验证 fast 2.5x 确实生效（相对 standard 价的 2.5 倍，且超 272K 免长上下文加价）
 	stdBook, _ := ctx.Book(codexPrimary, false)
 	stdEv := eventFromRow(mustQuery(t, ctx, "SELECT * FROM events WHERE tool='codex' ORDER BY ts LIMIT 1")[0])
 	stdEv.Tier = "standard"
 	stdCost, _ := stdBook.Cost(stdEv)
-	// standard: 0.1M*$10 + 0.2M*$1 + 0.01M*$50 = $1.00 + $0.20 + $0.50 = $1.70；fast 2.5x = $4.25
 	if stdCost == nil || !approx(*stdCost, 1.70) || !approx(r0.Float("cost"), 4.25) {
 		t.Errorf("GPT-6 Astra fast cost=%v, standard=%v（期望 4.25 / 1.70）", r0.Float("cost"), stdCost)
 	}
-	// 2) .jsonl.zst 归属 work 账号且带稳定 account_id
 	r1 := rows[1]
 	if r1.Str("source") != "codex:work" || r1.Str("account_id") != "codex-id-work" || r1.Str("limit_id") != "codex" || r1.Float("cost") <= 0 {
 		t.Errorf("Codex zst work 事件不符: %+v", r1)
 	}
-	// 3) Spark 独立桶 codex_bengalfox
 	r2 := rows[2]
 	if r2.Str("limit_id") != "codex_bengalfox" {
 		t.Errorf("Spark limit_id = %q，期望 codex_bengalfox", r2.Str("limit_id"))
 	}
-	// 4) 自动审批免费归零
 	r3 := rows[3]
 	if r3.Int("auto_approved") != 1 || r3.Float("cost") != 0 {
 		t.Errorf("自动审批应免费: auto_approved=%d cost=%v", r3.Int("auto_approved"), r3.Float("cost"))
 	}
 
-	// 将 sessions 下的 mainPath 移动到 archived_sessions 再扫，不应重复入库
 	moved := filepath.Join(ctx.Args.CodexHome, "archived_sessions", filepath.Base(mainPath))
 	if err := os.Rename(mainPath, moved); err != nil {
 		t.Fatal(err)
@@ -143,7 +128,6 @@ func TestAgyIngestSubagentsSwarmCarbonDateAndPools(t *testing.T) {
 	swarmID := "cccc3333-3333-4333-8333-333333333333"
 	claudeGPTID := "dddd4444-4444-4444-8444-444444444444"
 
-	// 根会话登记归属 work 账号，后代会话自动继承根会话归属
 	tsRoot := mustParseTs(t, "2026-11-30T10:00:00Z")
 	if err := acctlog.AppendSession(ctx.Args.DataDir, acctlog.SessionEntry{
 		TS: tsRoot - 10, Tool: acctlog.ToolAgy, SessionID: rootID, Account: "work", AccountID: "agy-id-work",
@@ -155,22 +139,18 @@ func TestAgyIngestSubagentsSwarmCarbonDateAndPools(t *testing.T) {
 		p := filepath.Join(ctx.Args.AgyHome, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
 		writeFile(t, p, strings.Join(lines, "\n")+"\n")
 	}
-	// 2026-11-30 的 Carbon（1.5x）调用 subagent
 	writeAgy(rootID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T10:00:00Z","model":"gemini-4-carbon-high","input_tokens":100000,"cache_read_tokens":0,"output_tokens":10000,"thought_tokens":3000,"tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\""}}]}`,
 		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-30T10:00:05Z","content":"conversationId: `+subID+`"}`,
 	)
-	// 2026-12-01 的 Carbon（3.0x，恰好是 11-30 的 2 倍！）
 	writeAgy(subID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T10:00:00Z","model":"gemini-4-carbon-high","input_tokens":100000,"cache_read_tokens":0,"output_tokens":10000,"thought_tokens":3000}`,
 	)
-	// /swarm 成员：output_tokens 为 0 时回退取 thought_tokens
 	writeAgy(swarmID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T10:05:00Z","model":"gemini-4-hydrogen-low","input_tokens":50000,"cache_read_tokens":0,"output_tokens":0,"thought_tokens":5000}`,
 	)
 	writeFile(t, filepath.Join(ctx.Args.AgyHome, "brain", rootID, ".system_generated", "swarm", "members.json"),
 		`{"title":"Demo","members":{"coordinator":{"name":"coordinator","conversation_id":"`+rootID+`"},"worker":{"name":"worker","conversation_id":"`+swarmID+`"}}}`)
-	// Claude/GPT 独立池会话（未登记归属时回退默认 agy）
 	writeAgy(claudeGPTID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T10:00:00Z","model":"claude-sonnet-5-5","input_tokens":100000,"cache_read_tokens":0,"output_tokens":10000}`,
 	)
@@ -182,7 +162,6 @@ func TestAgyIngestSubagentsSwarmCarbonDateAndPools(t *testing.T) {
 	if len(rows) != 4 {
 		t.Fatalf("agy 事件数 = %d，期望 4: %+v", len(rows), rows)
 	}
-	// 1) 2026-11-30 Carbon 1.5x，OutputTokens=10000（已含 thought 3000，不重复计价）
 	rBefore, rAfter := rows[0], rows[1]
 	if rBefore.Str("source") != "agy:work" || rAfter.Str("source") != "agy:work" || rBefore.Str("limit_id") != "gemini" {
 		t.Errorf("根与子代理归属不符: before=%+v after=%+v", rBefore, rAfter)
@@ -193,12 +172,10 @@ func TestAgyIngestSubagentsSwarmCarbonDateAndPools(t *testing.T) {
 	if !approx(rAfter.Float("cost"), rBefore.Float("cost")*2.0) {
 		t.Errorf("Carbon 2026-12-01 (3x) cost=%v 应为 2026-11-30 (1.5x) cost=%v 的 2 倍", rAfter.Float("cost"), rBefore.Float("cost"))
 	}
-	// 2) /swarm 成员：归属根会话 agy:work，OutputTokens==0 回退为 5000
 	rSwarm := rows[2]
 	if rSwarm.Str("source") != "agy:work" || rSwarm.Int("output_tokens") != 5000 || rSwarm.Int("reasoning_tokens") != 5000 {
 		t.Errorf("/swarm 成员不符: %+v", rSwarm)
 	}
-	// 3) claude_gpt 独立额度池
 	rCG := rows[3]
 	if rCG.Str("source") != "agy:agy-a" || rCG.Str("limit_id") != "claude_gpt" {
 		t.Errorf("claude_gpt 池不符: %+v", rCG)
@@ -234,10 +211,10 @@ func TestAgyOrchestratorWorkerModelBilling(t *testing.T) {
 		model string
 		cost  float64
 	}{
-		{"gemini-pro-orchestrator", 12.0},     // Carbon $4 * 3x
-		{"gemini-flash-worker-agy", 1.5},      // Hydrogen $1.5 * 1x
-		{"gemini-pro-orchestrator-neon", 3.0}, // Neon $3 * 1x
-		{"gemini-flash-worker-agy", 1.5},      // Hydrogen $1.5 * 1x
+		{"gemini-pro-orchestrator", 12.0},
+		{"gemini-flash-worker-agy", 1.5},
+		{"gemini-pro-orchestrator-neon", 3.0},
+		{"gemini-flash-worker-agy", 1.5},
 	}
 	for i, w := range want {
 		if rows[i].Str("model") != w.model || rows[i].Str("limit_id") != "gemini" || !approx(rows[i].Float("cost"), w.cost) {
@@ -257,7 +234,6 @@ func TestAgyOrchestratorWorkerModelRepairAndSync(t *testing.T) {
 	}, "\n") + "\n"
 	writeFile(t, p, content)
 
-	// 模拟升级前已扫完文件并将 worker 步骤错记为 gemini-pro-orchestrator（$12.0）
 	if _, err := agyPrimary.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +246,6 @@ func TestAgyOrchestratorWorkerModelRepairAndSync(t *testing.T) {
 	}
 	oldSeq := mustQuery(t, ctx, "SELECT seq FROM events WHERE ukey=?", workerKey)[0].Int("seq")
 
-	// 首次同步应原地修复该文件的 worker 记录并分配新 seq
 	if _, err := agyPrimary.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +257,6 @@ func TestAgyOrchestratorWorkerModelRepairAndSync(t *testing.T) {
 		t.Errorf("修复后 seq=%d 应大于修复前 %d 以便跨机同步", repaired.Int("seq"), oldSeq)
 	}
 
-	// 再次同步应幂等，不重复改写也不推进 seq
 	if _, err := agyPrimary.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +265,6 @@ func TestAgyOrchestratorWorkerModelRepairAndSync(t *testing.T) {
 		t.Errorf("二次同步 seq 变动: %d -> %d，期望幂等不变", repaired.Int("seq"), afterSecond)
 	}
 
-	// 模拟对端已有旧记录，经 eventUpsert 写入同出处同账号新记录时原地更新模型与金额
 	peer := newTestContext(t)
 	remoteOrigin := "peer-origin-1"
 	oldEv := &Event{
@@ -323,7 +296,6 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 	begin := resets - cycWeek
 	ts := isoOf(float64(begin + 3600))
 
-	// 写入 Opus 5.5 (1x)、Sonnet 5.5 (1.35x)、Fable 5.2 (1.75x) 与 Opus 5.5 fast (extra_usage 非订阅池)
 	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
 	mkMsg := func(id, model, speed string, in, cached, out int64) obj {
 		return obj{
@@ -335,10 +307,10 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 		}
 	}
 	writeJSONL(t, filepath.Join(projects, "s.jsonl"),
-		mkMsg("m_opus55", "claude-opus-5-5", "standard", 1_000_000, 1_000_000, 0), // $4 + $0.20 = $4.20 × 1.0 = $4.20
-		mkMsg("m_sonnet55", "claude-sonnet-5-5", "standard", 1_000_000, 0, 0),     // $2 × 1.35 = $2.70
-		mkMsg("m_fable52", "claude-fable-5-2", "standard", 1_000_000, 0, 0),       // $8 × 2.6 = $20.80
-		mkMsg("m_fast", "claude-opus-5-5", "fast", 1_000_000, 0, 0),               // extra_usage: $8.00，不进 seven_day 周期
+		mkMsg("m_opus55", "claude-opus-5-5", "standard", 1_000_000, 1_000_000, 0),
+		mkMsg("m_sonnet55", "claude-sonnet-5-5", "standard", 1_000_000, 0, 0),
+		mkMsg("m_fable52", "claude-fable-5-2", "standard", 1_000_000, 0, 0),
+		mkMsg("m_fast", "claude-opus-5-5", "fast", 1_000_000, 0, 0),
 	)
 	mustSync(t, ctx, "claude")
 
@@ -356,7 +328,6 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 		t.Fatalf("额度池标记不符: %+v", limits)
 	}
 
-	// 加入一条 0.1% 精度但恰为整数的读数，确认周期报告只含 seven_day（$20.90，不含 fast $8.00）且 RatioRange 按 +0.1 计算
 	claudeA := accountSource("claude-a")
 	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+7200), 20.0, 0.1, resets, nil); err != nil {
 		t.Fatal(err)
@@ -375,7 +346,6 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 	if rep.QuotaEstimate == nil || len(rep.QuotaEstimate.RatioRange) != 2 || !approx(rep.QuotaEstimate.RatioRange[0], 137.81) {
 		t.Errorf("0.1%% 整数点 RatioRange 不符: %+v（期望低端 27.70/20.1*100≈137.81）", rep.QuotaEstimate)
 	}
-	// 日报与 segments 仍保留 fast 请求（$27.70 + $8.00 = $35.70）
 	book, _ := ctx.Book(claudeA, false)
 	segs, err := segmentsReport(ctx.DB, book, claudeA, []float64{float64(begin), float64(resets)})
 	if err != nil || len(segs) != 1 || !approx(segs[0].Cost, 35.70) {
@@ -389,7 +359,6 @@ func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
 	begin := resets - cycWeek
 	ts := isoOf(float64(begin + 3600))
 
-	// 1) Claude seven_day_fable 子池应汇总 seven_day 下的 claude-fable-5-2，且不污染主池 QuotaReference
 	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
 	mkMsg := func(id, model string, in int64) obj {
 		return obj{
@@ -401,8 +370,8 @@ func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
 		}
 	}
 	writeJSONL(t, filepath.Join(projects, "s.jsonl"),
-		mkMsg("m_opus", "claude-opus-5-5", 1_000_000),   // $4.00
-		mkMsg("m_fable", "claude-fable-5-2", 1_000_000), // $8.00 * 2.6 = $20.80
+		mkMsg("m_opus", "claude-opus-5-5", 1_000_000),
+		mkMsg("m_fable", "claude-fable-5-2", 1_000_000),
 	)
 	mustSync(t, ctx, "claude")
 	claudeA := accountSource("claude-a")
@@ -444,7 +413,6 @@ func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
 		t.Errorf("QuotaReference 不应被 seven_day_fable 拉偏: %+v", blk.QuotaReference)
 	}
 
-	// 2) Codex 含 provider 前缀的第三方模型（如 anthropic/claude-opus-5-5）应归入 @target:codex，不进 codex-a
 	codexFile := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "10", "rollout-2026-12-10T10-00-00-11111111-1111-4111-8111-111111111111.jsonl")
 	writeJSONL(t, codexFile,
 		obj{"timestamp": ts, "type": "session_meta", "payload": obj{"id": "11111111-1111-4111-8111-111111111111"}},
@@ -464,7 +432,6 @@ func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
 		t.Errorf("第三方中转模型应归入 @target:codex，找到 %d 条", n)
 	}
 
-	// 3) Agy 旧读数键 seven_day_gemini / seven_day_claude_gpt 入库时应归一为 gemini / claude_gpt
 	agyLog := ctx.Args.rateLimitLogFor(acctlog.ToolAgy, "agy-a")
 	writeJSONL(t, agyLog,
 		obj{"ts": float64(begin + 600), "used_percentage": 12.5, "resets_at": resets, "limit_id": "seven_day_gemini", "window_minutes": weekMinutes},
@@ -484,7 +451,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 
-	// A) MODEL_PLACEHOLDER_* 不得覆盖已还原的 RealModel，且 -worker-agy 不继承规划器 effort
 	sid := "dddd1111-2222-4333-8444-888888888888"
 	p := filepath.Join(ctx.Args.AgyHome, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
 	writeFile(t, p, strings.Join([]string{
@@ -506,7 +472,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 		t.Errorf("gemini-flash-worker-agy 应独立计价且不继承规划器 effort: %+v", rows[2])
 	}
 
-	// B) eventUpsert 远端单调序号保护：旧 seq 不得把已修好的模型倒退回旧模型
 	peerOrigin := "peer-old-1"
 	fixedEv := &Event{
 		Source: "agy:agy-a", Tool: "agy", Account: "agy-a", Ukey: "agy:mono:1",
@@ -530,7 +495,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 		t.Errorf("远端旧 seq 不得倒退覆盖已修模型: %+v", monoRow)
 	}
 
-	// C) transfer.go 跨机导入旧 seven_day_gemini 读数与 Codex 第三方中转模型应被归一/拦截
 	mapper, err := newAccountMapper(ctx, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -564,7 +528,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 		t.Errorf("跨机导入 Codex 第三方中转模型不应进入 codex:codex-a，找到 %d 条", n)
 	}
 
-	// D) runCalibrationRepairsOnce 存量迁移：claude-mythos-5-2 清空重算、resets_at 1-2 秒抖动归并
 	if _, err := ctx.DB.Exec(
 		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) "+
 			"VALUES ('claude-a', 'claude', 'claude-a', 'm_mythos_old', ?, 's.jsonl', 'claude-mythos-5-2', 'standard', 1000000, 0, 0, 0, 0, 0, 0, 'seven_day', 8.0, 1)",
@@ -596,7 +559,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 		t.Errorf("seven_day_gemini 与 gemini 2 秒抖动应归并到同一 resets_at，实际 %+v", resetsRows)
 	}
 
-	// repriceUltrafastOnce 存量迁移：只清空 Codex Ultrafast 的金额
 	if _, err := ctx.DB.Exec(
 		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) VALUES "+
 			"('codex:codex-a', 'codex', 'codex-a', 'm_ultrafast_old', ?, 's.jsonl', 'gpt-6.2-sol', 'ultrafast', 1000, 0, 0, 0, 0, 0, 0, 'codex', 1.0, 20), "+
@@ -618,7 +580,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// E) subPoolSpecs 应命中非标准模型写法（Claude Fable 5.2、claude-3-5-sonnet-20241022）
 	if _, err := ctx.DB.Exec(
 		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) VALUES "+
 			"('claude-a', 'claude', 'claude-a', 'm_fable_disp', ?, 's.jsonl', 'Claude Fable 5.2', 'standard', 1000, 0, 0, 0, 0, 0, 0, 'seven_day', 5.0, 10), "+
@@ -647,7 +608,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 func TestWeeklyReadingsFilter5hWindowAndContinuousStep(t *testing.T) {
 	ctx := newTestContext(t)
 	nowT := time.Unix(1790000100, 0)
-	// 同时写入 5h（300m）与周限（10080m）到 agy:agy 的读数文件（连续精度 step=0，恰为整数 20%）
 	for _, entry := range []reading.Entry{
 		{Tool: acctlog.ToolAgy, Account: "agy", LimitID: "gemini", WindowMinutes: 300, Used: 50, ResetsAt: 1790018000, Step: 0},
 		{Tool: acctlog.ToolAgy, Account: "agy", LimitID: "gemini", WindowMinutes: 10080, Used: 20, ResetsAt: 1790442000, Step: 0},
@@ -679,7 +639,6 @@ func TestSyncV5RejectsV4AndAlignsCrossMachineAccountIDs(t *testing.T) {
 	a := newTestContext(t)
 	b := newTestContext(t)
 
-	// 1. 拒绝旧版 syncVersion = 4
 	var v4 bytes.Buffer
 	fw := newFrameWriter(&v4)
 	_ = writeJSONLine(fw, map[string]any{"t": "hello", "format": syncFormat, "version": 4, "instance": "old", "vector": map[string]int64{}})
@@ -688,7 +647,6 @@ func TestSyncV5RejectsV4AndAlignsCrossMachineAccountIDs(t *testing.T) {
 		t.Fatalf("应拒绝 syncVersion=4，实际 err=%v", err)
 	}
 
-	// 2. 跨机不同名同号对齐：机器 A 叫 codex:work（id=k-shared），机器 B 叫 codex:codex-b（id=k-shared）
 	if err := acctlog.AppendSwitch(a.Args.DataDir, acctlog.SwitchEntry{
 		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "work", AccountID: "k-shared", Action: "switch",
 	}, time.Time{}); err != nil {
@@ -720,7 +678,6 @@ func TestSyncV5RejectsV4AndAlignsCrossMachineAccountIDs(t *testing.T) {
 		t.Errorf("跨机读数未对齐或丢失 step: %+v", rdRows)
 	}
 
-	// 3. 拒绝同名异号：机器 C 的 codex:work 绑了不同 account_id（k-other），导入机器 B 已有同槽名但不同账号时报错
 	c := newTestContext(t)
 	if err := acctlog.AppendSwitch(c.Args.DataDir, acctlog.SwitchEntry{
 		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "work", AccountID: "k-other", Action: "switch",
@@ -765,7 +722,6 @@ func TestCodexCreatorAccountIDUsesSlotstoreShortHashAndSyncs(t *testing.T) {
 		t.Fatalf("CreatorAccountID 未按 slotstore.AccountKey 归一: %+v (want %q)", rows, wantKey)
 	}
 
-	// 机器 B 经 slotstore/acctlog 写入的是同一短哈希（且挂在槽位 work 下），跨机同步应无冲突对齐到 codex:work
 	if err := acctlog.AppendSwitch(b.Args.DataDir, acctlog.SwitchEntry{
 		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "work", AccountID: wantKey, Action: "switch",
 	}, time.Time{}); err != nil {
@@ -788,7 +744,6 @@ func TestCodexCreatorAccountIDMapsKnownSlotAndAvoidsConflict(t *testing.T) {
 	idB := slotstore.AccountKey("raw-codex-b", "")
 	idUnknown := slotstore.AccountKey("raw-codex-unknown", "")
 
-	// 已知 codex-a -> idA，codex-b -> idB（时间晚于下方 rollout，用于验证无归属日志时的反查与防冲突）
 	if err := acctlog.AppendSwitch(ctx.Args.DataDir, acctlog.SwitchEntry{
 		TS: 1797000000, Tool: acctlog.ToolCodex, Account: "codex-a", AccountID: idA, Action: "switch",
 	}, time.Time{}); err != nil {
@@ -800,9 +755,6 @@ func TestCodexCreatorAccountIDMapsKnownSlotAndAvoidsConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 早于切换日志（无归属记录）的 rollout：
-	// 1) creator_account_id 属于已知 codex-b，应直接归入 codex:codex-b；
-	// 2) creator_account_id 是未归档新号且默认槽位 codex 已属于 idA，不得把冲突 ID 塞给 codex:codex。
 	writeRollout := func(sid, rawCreator string) {
 		p := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "01", "rollout-2026-12-01T10-00-00-"+sid+".jsonl")
 		writeFile(t, p, strings.Join([]string{
@@ -830,7 +782,6 @@ func TestCodexCreatorAccountIDMapsKnownSlotAndAvoidsConflict(t *testing.T) {
 }
 
 func TestCodexSingleSyncPreventsMultiAccountCollisionAndSwitchFallbackMisattribution(t *testing.T) {
-	// 1) 空库单轮扫描两份不同 creator_account_id 的无日志 rollout：第二份不得把异号 ID 也塞进 codex:codex
 	ctx1 := newTestContext(t)
 	id1 := slotstore.AccountKey("raw-first", "")
 	writeRollout := func(ctx *Context, day, sid, rawCreator string) {
@@ -851,8 +802,6 @@ func TestCodexSingleSyncPreventsMultiAccountCollisionAndSwitchFallbackMisattribu
 		t.Fatalf("单轮多账号 rollout 不应向 codex:codex-a 写入两个不同 account_id：%v", ids)
 	}
 
-	// 2) switches 停留在旧号 codex(idA)，外部登录未归档新号跳过 session 登记：
-	//    rollout 带有真实的 creator_account_id，不应被旧 switches 错归为 idA；已归档号应反查到 codex-b。
 	ctx2 := newTestContext(t)
 	idA := slotstore.AccountKey("raw-old-a", "")
 	idB := slotstore.AccountKey("raw-known-b", "")
@@ -943,11 +892,8 @@ func TestCodexRolloutReadingsDedupeAndDetectDrop(t *testing.T) {
 		`{"timestamp":"2026-12-07T02:00:00Z","type":"session_meta","payload":{"id":"11111111-1111-1111-1111-111111111111","model_provider":"openai"}}`,
 		`{"timestamp":"2026-12-07T02:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4"}}`,
 		fmt.Sprintf(`{"timestamp":"2026-12-07T02:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":0,"output_tokens":100,"reasoning_output_tokens":0,"total_tokens":1100}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":40,"window_minutes":10080,"resets_at":%d}}}}`, resets),
-		// 同百分比重复事件：应被 reading.Next 去重，不重复写读数行。
 		fmt.Sprintf(`{"timestamp":"2026-12-07T02:02:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2000,"cached_input_tokens":0,"output_tokens":200,"reasoning_output_tokens":0,"total_tokens":2200}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":40,"window_minutes":10080,"resets_at":%d}}}}`, resets),
-		// 同周期显著回落（40 -> 5）：应写入带 dropped_from=40 的读数行。
 		fmt.Sprintf(`{"timestamp":"2026-12-07T02:03:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":3000,"cached_input_tokens":0,"output_tokens":300,"reasoning_output_tokens":0,"total_tokens":3300}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":5,"window_minutes":10080,"resets_at":%d}}}}`, resets),
-		// 回落后升高（5 -> 15）：正常写入且 dropped_from 为空。
 		fmt.Sprintf(`{"timestamp":"2026-12-07T02:04:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":4000,"cached_input_tokens":0,"output_tokens":400,"reasoning_output_tokens":0,"total_tokens":4400}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":15,"window_minutes":10080,"resets_at":%d}}}}`, resets),
 	}
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {

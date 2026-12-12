@@ -129,10 +129,8 @@ type dbCacheEntry struct {
 	dbSize, dbMtime   int64
 	walSize, walMtime int64
 	rows              map[string]dbSummaryRow
-	// stamps 是 rows 各行的变化标记（SummaryRowStamps），和 rows 一起在查库时算好
-	stamps map[string]string
-	// children 是只读的父会话 → 直接子会话映射，和 rows 一起缓存，避免轮询重复全库重建
-	children map[string][]string
+	stamps            map[string]string
+	children          map[string][]string
 }
 
 var dbCache struct {

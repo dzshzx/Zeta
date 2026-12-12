@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-// 进程信息，都从 /proc 读。
-
 // ProcStart 是进程的启动时刻（/proc/<pid>/stat 第 22 项，开机后的时钟滴答数，原样的文字），用来识别 pid 被别的进程复用。
 func ProcStart(pid int) (string, bool) {
 	start, _, ok := ProcStat(pid)

@@ -9,7 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// space 是 Unicode 的空白，与 strings.TrimSpace、strings.Fields 同一口径。
 const space = `[\t-\r \x{85}\pZ]`
 
 var (

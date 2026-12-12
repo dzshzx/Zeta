@@ -15,7 +15,7 @@ fun revealIndex(groups: List<List<SessionSummary>>, id: String, leadingItems: In
     var index = leadingItems
     for (group in groups) {
         if (group.isEmpty()) continue
-        index++ // 组标题
+        index++
         val at = group.indexOfFirst { it.id == id }
         if (at >= 0) return index + at
         index += group.size

@@ -15,7 +15,6 @@ import (
 
 const testKey = "sk-test-relay-0000000000000001"
 
-// relayCall 回 accounts.relay_*（h.mu 已经拿着）。
 func (h *fakeServe) relayCall(method, name string, p map[string]any) (json.RawMessage, error) {
 	switch method {
 	case "accounts.relay_save":
@@ -47,7 +46,6 @@ func (h *fakeServe) lastParams() map[string]any {
 	return h.params[len(h.params)-1]
 }
 
-// relayFixture 是有一个中转 cpa 的账号页，在用的是账号 claude。
 func relayFixture() *fixture {
 	f := newFixture()
 	f.host.relays = []coreapi.Relay{{Name: "cpa", BaseURL: "https://relay.example.com/cpa2", Model: "gpt-5",
@@ -85,7 +83,6 @@ func TestRelaySwitch(t *testing.T) {
 	}
 }
 
-// 行尾「编辑」打开编辑页，不触发换过去；编辑页 Back 回到账号页。
 func TestRelayEditOpens(t *testing.T) {
 	f := relayFixture()
 	tt := tester.New(f.page.View, 640, 1400)
@@ -103,7 +100,6 @@ func TestRelayEditOpens(t *testing.T) {
 	}
 }
 
-// 添加：填好后拉模型列表、点一个选上，保存交的参数照草稿；保存成了回到账号页，新的中转在列表里。
 func TestRelayAdd(t *testing.T) {
 	f := relayFixture()
 	tt := tester.New(f.page.View, 640, 1600)
@@ -145,7 +141,6 @@ func TestRelayAdd(t *testing.T) {
 	}
 }
 
-// 删除先确认（危险样式），删成了回到账号页；在用的中转删不了，说明先换走。
 func TestRelayRemove(t *testing.T) {
 	f := relayFixture()
 	tt := tester.New(f.page.View, 640, 1400)
@@ -158,7 +153,7 @@ func TestRelayRemove(t *testing.T) {
 		t.Fatal("取消了还在删")
 	}
 	click(t, tt, "删除")
-	click(t, tt, "删除") // 对话框里的
+	click(t, tt, "删除")
 	f.until(t, tt, "删完", func() bool { return f.page.edit == nil && f.page.Accounts.Working() == "" })
 	if !f.host.called("accounts.relay_remove cpa") || shows(tt, "cpa") {
 		t.Fatalf("没删：%q %q", f.host.calls, tt.Texts())
@@ -176,7 +171,6 @@ func TestRelayRemove(t *testing.T) {
 	}
 }
 
-// 用户自己放的中转（密钥不是从文件读的）：密钥框灰着并说明，交的参数里不带密钥。
 func TestRelayKeyReadOnly(t *testing.T) {
 	f := relayFixture()
 	f.host.relays[0].KeyEditable = false

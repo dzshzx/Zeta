@@ -178,7 +178,6 @@ func TestIdleCoreExitsWhilePhoneUseStaysOpen(t *testing.T) {
 		_ = outW.Close()
 	}()
 
-	// 握手（不发 tools/call，只做 initialize + tools/list），保持 zeta-phone-use 进程存活
 	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n"+`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`+"\n")
 	br := bufio.NewReader(outR)
 	for range 2 {
@@ -187,7 +186,6 @@ func TestIdleCoreExitsWhilePhoneUseStaysOpen(t *testing.T) {
 		}
 	}
 
-	// core 必须在闲置窗口后自动退出，不能被空闲的 zeta-phone-use 阻断
 	select {
 	case err := <-coreDone:
 		if err != nil {
@@ -310,7 +308,6 @@ func TestExternalClientSendsClientClosedOnEOF(t *testing.T) {
 	defer cancel()
 	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
 
-	// 注册提供端
 	provConn, _, err := core.DialExisting(p)
 	if err != nil {
 		t.Fatal(err)

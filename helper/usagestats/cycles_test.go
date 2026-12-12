@@ -1,4 +1,3 @@
-// 周期归并、推断周期与额度估算。
 package usagestats
 
 import (
@@ -11,13 +10,11 @@ import (
 
 const cycWeek = 7 * 86400
 
-// cycAddEvent 按默认值写入一条请求，挂在来源的默认限额上。
 func cycAddEvent(t *testing.T, ctx *Context, source string, ts int64) {
 	t.Helper()
 	mustAddEvent(t, ctx, accountSource(source), testEvent(fmt.Sprint(ts), float64(ts), "f", "claude-opus-5", weekLimitID, 1_000_000))
 }
 
-// cycKnownCycle 返回来源第一个有读数（非推断）的周期。
 func cycKnownCycle(t *testing.T, ctx *Context, src Source) Cycle {
 	t.Helper()
 	cycles, err := listCycles(ctx.DB, src)
@@ -55,12 +52,11 @@ func TestEstimateQuota(t *testing.T) {
 		wantNil   bool
 		method    string
 		estimate  float64
-		estAbs    float64 // 0 表示按 approx 的默认容差
+		estAbs    float64
 		ratio     *float64
-		wantRange []float64 // nil 表示期望没有取整区间
+		wantRange []float64
 	}{
 		{
-			// 周期开头已有 10% 不在本机日志里：比值口径会被带偏，增量口径不受影响；显式 step=1 给出 1% 区间
 			name: "读数跨度足够时取增量口径",
 			points: []readingPoint{
 				{used: 10, cost: 0, step: 1}, {used: 11, cost: 10, step: 1},
@@ -81,7 +77,6 @@ func TestEstimateQuota(t *testing.T) {
 			wantRange: []float64{153.85, 166.67},
 		},
 		{
-			// 0.1% 精度读数恰落在整数点：按 [used, used+0.1) 计算，不误出 1% 区间
 			name:      "0.1% 精度落在整数点不误出 1% 区间",
 			points:    []readingPoint{{used: 20, cost: 100, step: 0.1}},
 			method:    "ratio",
@@ -89,14 +84,12 @@ func TestEstimateQuota(t *testing.T) {
 			wantRange: []float64{497.51, 500.0},
 		},
 		{
-			// 连续浮点精度（step=0）恰落在整数点：无取整区间，不误出 1% 区间
 			name:     "连续精度落在整数点无取整区间",
 			points:   []readingPoint{{used: 20, cost: 100, step: 0}},
 			method:   "ratio",
 			estimate: 500.0,
 		},
 		{
-			// 两段的上跳跨度各是 1 和 2 点，加起来满 3 点
 			name: "各段上跳跨度合计满 3 点才给增量口径",
 			points: []readingPoint{
 				{used: 10, cost: 0}, {used: 11, cost: 10}, {used: 12, cost: 20},
@@ -107,7 +100,6 @@ func TestEstimateQuota(t *testing.T) {
 			ratio:    ratio(333.33),
 		},
 		{
-			// 小数读数没有取整区间
 			name:     "退回比值口径",
 			points:   []readingPoint{{used: 30.6432, cost: 187.94}},
 			method:   "ratio",
@@ -116,7 +108,6 @@ func TestEstimateQuota(t *testing.T) {
 		},
 		{name: "用量为零", points: []readingPoint{{used: 0, cost: 5}}, wantNil: true},
 		{
-			// 34 → 2 之间花的 700 横跨清零，两段都不计；不分段时 ratio 会是 1300/22、delta 只有回落前的一段
 			name: "回落把周期切成两段",
 			points: []readingPoint{
 				{used: 10, cost: 0}, {used: 20, cost: 100}, {used: 30, cost: 200},
@@ -127,14 +118,12 @@ func TestEstimateQuota(t *testing.T) {
 			ratio:    ratio(1200.0),
 		},
 		{
-			// 回落后还没上涨：只有回落前一段可用（不分段时最新读数为 0，给不出估算）
 			name:     "回落后尚无进展",
 			points:   []readingPoint{{used: 10, cost: 0}, {used: 30, cost: 200}, {used: 0, cost: 500, drop: true}},
 			method:   "ratio",
 			estimate: 666.67,
 		},
 		{
-			// 首条就是回落：起点取这条读数，之前的金额不计
 			name:     "首条读数即回落",
 			points:   []readingPoint{{used: 2, cost: 400, drop: true}, {used: 12, cost: 600}},
 			method:   "ratio",
@@ -173,7 +162,6 @@ func TestEstimateQuota(t *testing.T) {
 	}
 }
 
-// checkRatioRange 比对取整区间；want 为 nil 表示期望没有区间。
 func checkRatioRange(t *testing.T, got, want []float64) {
 	if want == nil {
 		if got != nil {
@@ -204,7 +192,7 @@ func TestUnanchoredWindowRollsIntoOneCycle(t *testing.T) {
 	}
 	key := [2]string{"claude", "seven_day"}
 	first := canon(1790000000, 0)
-	if got := canon(1790003600, 0); got != 1790003600 { // 未锚定时随请求滚动
+	if got := canon(1790003600, 0); got != 1790003600 {
 		t.Fatalf("未锚定周期没有随请求滚动: %d", got)
 	}
 	anchored := canon(1790007200, 1.0)
@@ -214,7 +202,6 @@ func TestUnanchoredWindowRollsIntoOneCycle(t *testing.T) {
 	if n := len(index.known[key]); n != 1 || first == anchored {
 		t.Fatalf("known=%d first=%d anchored=%d，期望 1 个周期且锚定后键改变", n, first, anchored)
 	}
-	// 官方提前重置：上一周期已有用量，新的重置时间开新周期
 	if got := canon(anchored+3*86400, 0); got == anchored {
 		t.Fatalf("提前重置后仍归到旧周期 %d", got)
 	}
@@ -248,7 +235,6 @@ func TestRequestsFallIntoKnownAndInferredCycles(t *testing.T) {
 		reports = append(reports, r)
 		shape = append(shape, cycShape{r.Inferred, r.Requests})
 	}
-	// 新到旧：周期之后 1 条（推断）、有读数的周期 2 条、往前推两个 7 天各 1 条（推断）
 	want := []cycShape{{true, 1}, {false, 2}, {true, 1}, {true, 1}}
 	if !reflect.DeepEqual(shape, want) {
 		t.Fatalf("周期结构 %+v，期望 %+v", shape, want)
@@ -257,7 +243,6 @@ func TestRequestsFallIntoKnownAndInferredCycles(t *testing.T) {
 	if known.UsedPercent == nil || *known.UsedPercent != 20.0 || !approx(known.Cost, 10.0) {
 		t.Fatalf("有读数周期 used=%v cost=%v，期望 20 与 10", known.UsedPercent, known.Cost)
 	}
-	// 第一个读数时只发生了 1 条请求（$5），第二个读数时 2 条
 	if known.QuotaEstimate == nil || !approx(known.QuotaEstimate.Ratio, 50.0) {
 		t.Fatalf("quota_estimate = %+v，期望 ratio 50", known.QuotaEstimate)
 	}
@@ -268,7 +253,6 @@ func TestRequestsFallIntoKnownAndInferredCycles(t *testing.T) {
 	}
 }
 
-// 只有读数、还没有请求的账号（刚加的号）也列出周期；只有请求、没有读数覆盖的落进推断周期。
 func TestListCyclesFromReadingsOrEventsAlone(t *testing.T) {
 	ctx := newTestContext(t)
 	if _, err := ctx.AddReading("work", weekLimitID, weekMinutes, now()-60, 5, int64(now())+86400, nil); err != nil {
@@ -293,7 +277,6 @@ func TestQuotaReferenceUsesWellUsedCycles(t *testing.T) {
 	}
 	f := floatp
 	var picked []float64
-	// 观测跨度不足 30% 的、没有读数的（推断周期）不进参考
 	for _, q := range []*cycleQuota{quota(f(16), f(16), f(1386)), quota(f(91), f(91), f(1169)), quota(f(91), f(91), f(1317)),
 		quota(f(41), f(41), f(1307)), quota(nil, nil, nil), quota(f(5), f(5), f(100))} {
 		if est, ok := q.reference(); ok {
@@ -431,7 +414,6 @@ func TestHistoryExcludesSmallObservedSpanFromReference(t *testing.T) {
 	begin := resets - cycWeek
 	cycAddEvent(t, ctx, "claude-a", begin+3600)
 	cycAddEvent(t, ctx, "claude-a", begin+7200)
-	// 中途才开始记读数：75% -> 80%，末条读数高但观测跨度仅 5%
 	mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+5000), 75, resets)
 	mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+8000), 80, resets)
 
@@ -521,10 +503,10 @@ func TestCycleReportBySession(t *testing.T) {
 		model     string
 		ukey      string
 		events    []cycEv
-		want      []cycSessionWant // 金额降序
+		want      []cycSessionWant
 		wantShare map[string]float64
 		wantQuota map[string]float64
-		wantSub   map[string]float64 // 会话 → 子代理金额占该会话金额的比例
+		wantSub   map[string]float64
 		textHas   []string
 	}{
 		{
@@ -541,7 +523,6 @@ func TestCycleReportBySession(t *testing.T) {
 			},
 			want:      []cycSessionWant{{"proj/s1", "main", 2, 3}, {"proj/s2", "main", 0, 1}},
 			wantShare: map[string]float64{"proj/s1": 3.0 / 4},
-			// ratio 口径：周期金额 / 10% 为总额度，s1 占其 7.5%
 			wantQuota: map[string]float64{"proj/s1": 7.5},
 			wantSub:   map[string]float64{"proj/s1": 2.0 / 3, "proj/s2": 0},
 			textHas:   []string{"按会话", "2 子代理", "≈7.5% 额度", "子代理 $"},
@@ -573,7 +554,6 @@ func TestCycleReportBySession(t *testing.T) {
 			wantSub: map[string]float64{"0ea4f51b-f478-4df6-8eff-778e8d9690c2": 0.5},
 		},
 		{
-			// 不在 <会话>/subagents/ 下的子代理日志自成一个会话，名字后标角色
 			name:    "子代理日志不在 subagents 目录下时单列并标角色",
 			source:  "claude-b",
 			limitID: "seven_day",
@@ -640,7 +620,6 @@ func TestCycleReportBySession(t *testing.T) {
 	}
 }
 
-// checkSessionPercents 比对各会话的金额占比与额度百分比；byName 按会话名索引报告里的会话行。
 func checkSessionPercents(t *testing.T, byName map[string]SessionRow, wantShare, wantQuota map[string]float64) {
 	for name, w := range wantShare {
 		if s := byName[name].Share; s == nil || !approxAbs(*s, w, 1e-4) {
@@ -654,12 +633,9 @@ func checkSessionPercents(t *testing.T, byName map[string]SessionRow, wantShare,
 	}
 }
 
-// status 只给进行中的周期出完整报告，别的周期只算额度估算、凑够参考周期数就停：参考额度与列出的进行中周期
-// 都须与 history（每个周期都出完整报告）算出来的相同。造 11 个带读数的周期（各周期估算不同，其中一个用得不够），
-// 加一个更早的推断周期。
 func TestStatusMatchesHistory(t *testing.T) {
 	ctx := newTestContext(t)
-	current := int64(now()) + 3*86400 // 进行中的周期 3 天后重置
+	current := int64(now()) + 3*86400
 	for k := range int64(11) {
 		resets := current - k*cycWeek
 		begin := resets - cycWeek

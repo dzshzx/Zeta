@@ -79,7 +79,6 @@ func TestAgentTreeMultiLevelMessagesStatusAndReadContent(t *testing.T) {
 	}
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+l1ID+".jsonl"), strings.Join(l1Lines, "\n")+"\n")
 
-	// L2 running（正在执行 Bash 工具）
 	writeClaudeMeta(t, subDir, l2RunID, map[string]any{
 		"agentType":     "revise",
 		"description":   "L2 Runner",
@@ -95,7 +94,6 @@ func TestAgentTreeMultiLevelMessagesStatusAndReadContent(t *testing.T) {
 	}
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+l2RunID+".jsonl"), strings.Join(l2RunLines, "\n")+"\n")
 
-	// L2 completed（带超长汇报文本）
 	writeClaudeMeta(t, subDir, l2DoneID, map[string]any{
 		"agentType":     "research",
 		"description":   "L2 Researcher",
@@ -111,7 +109,6 @@ func TestAgentTreeMultiLevelMessagesStatusAndReadContent(t *testing.T) {
 	}
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+l2DoneID+".jsonl"), strings.Join(l2DoneLines, "\n")+"\n")
 
-	// L2 failed（API 429 配额错误）
 	writeClaudeMeta(t, subDir, l2FailID, map[string]any{
 		"agentType":     "research",
 		"description":   "L2 QuotaFail",
@@ -125,7 +122,6 @@ func TestAgentTreeMultiLevelMessagesStatusAndReadContent(t *testing.T) {
 	}
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+l2FailID+".jsonl"), strings.Join(l2FailLines, "\n")+"\n")
 
-	// L2 stopped
 	writeClaudeMeta(t, subDir, l2StopID, map[string]any{
 		"agentType":     "research",
 		"description":   "L2 Stopped",
@@ -250,13 +246,11 @@ func TestAgentTreeStatCacheAndConcurrentAccess(t *testing.T) {
 	if s1 == nil || s1.ActiveCount != 1 || r.rebuilds != 1 {
 		t.Fatalf("s1 = %+v rebuilds=%d", s1, r.rebuilds)
 	}
-	// 文件未变化时命中缓存，不重建
 	_ = r.ReadSummary(projDir, rootID)
 	if r.rebuilds != 1 {
 		t.Fatalf("expected cache hit, rebuilds=%d", r.rebuilds)
 	}
 
-	// 原地覆写 meta.json 为 finished:true 并追加 jsonl 回复，缓存应立即失效并增量读出最终摘要
 	future := time.Now().Add(2 * time.Second)
 	writeClaudeMeta(t, subDir, aid, map[string]any{
 		"agentType":   "revise",
@@ -328,22 +322,18 @@ func TestFindSubagentNestedAndCanonicalID(t *testing.T) {
 	writeClaudeFile(t, l2Path, `{"type":"user","message":{"content":"c"}}`+"\n")
 
 	r := NewAgentTreeReader()
-	// 1. 按嵌套节点的 toolUseId 查找
 	f1, ok, err := r.FindSubagent(projDir, "toolu_nested", "", []string{rootID})
 	if err != nil || !ok || f1.Path != l2Path || f1.Meta.AgentID != l2ID {
 		t.Fatalf("FindSubagent(toolUse) = (%+v, %v, %v)", f1, ok, err)
 	}
-	// 2. 按规范 agentID 作为 toolUse+hint 直开（执行树看板点击路径）
 	f2, ok, err := r.FindSubagent(projDir, l2ID, l2ID, []string{rootID})
 	if err != nil || !ok || f2.Path != l2Path || f2.Meta.AgentID != l2ID || f2.Meta.Description != "Nested Child" {
 		t.Fatalf("FindSubagent(canonical both) = (%+v, %v, %v)", f2, ok, err)
 	}
-	// 3. 仅按规范 agentID 作为 toolUse 查找
 	f3, ok, err := r.FindSubagent(projDir, l2ID, "", []string{rootID})
 	if err != nil || !ok || f3.Path != l2Path || f3.Meta.AgentID != l2ID {
 		t.Fatalf("FindSubagent(canonical toolUse) = (%+v, %v, %v)", f3, ok, err)
 	}
-	// 4. toolUse 与 hint 指向不同调用时不误配
 	if _, ok, err := r.FindSubagent(projDir, "toolu_other", l2ID, []string{rootID}); err != nil || ok {
 		t.Fatalf("mismatched toolUse+hint should not match: ok=%v err=%v", ok, err)
 	}
@@ -361,7 +351,6 @@ func TestAgentTreeEOFNoNewlineNoDoubleCount(t *testing.T) {
 
 	l1 := `{"type":"assistant","uuid":"a1","timestamp":"2026-12-08T03:00:01Z","message":{"id":"m1","model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"ls"}}]}}`
 	l2 := `{"type":"attachment","uuid":"p1","timestamp":"2026-12-08T03:00:02Z","attachment":{"type":"queued_command","origin":{"kind":"peer","name":"peer-a","body":"msg1"}}}`
-	// 末尾无换行符
 	writeClaudeFile(t, jsonlPath, l1+"\n"+l2)
 
 	r := NewAgentTreeReader()
@@ -409,7 +398,6 @@ func TestAgentTreeRootFileCreatedLaterAndStatusConvergence(t *testing.T) {
 		t.Fatalf("初始应为 3 个 running: %+v", s1)
 	}
 
-	// 随后新建根 .jsonl：给 doneID 同步结果、给 errID 报错结果、并在 04:01:00Z 写入中断事件
 	rootLines := []string{
 		`{"type":"user","uuid":"u0","timestamp":"2026-12-08T04:00:00Z","message":{"content":"start"}}`,
 		`{"type":"user","uuid":"u1","timestamp":"2026-12-08T04:00:10Z","message":{"content":[{"type":"tool_result","tool_use_id":"tu_done","content":"done result"},{"type":"tool_result","tool_use_id":"tu_err","is_error":true,"content":"subagent crashed"},{"type":"tool_result","tool_use_id":"tu_stop","content":"Async agent launched"}]}}`,
@@ -594,7 +582,6 @@ func TestAgentTreeTransientErrorSettleAndClearBranches(t *testing.T) {
 	assertNodeStatus(s1, interruptedID, sessionproto.AgentNodeStopped)
 	assertNodeStatus(s1, peerWokenID, sessionproto.AgentNodeRunning)
 
-	// 快照缓存到期前命中缓存不重建；跨过 60s 静置期后自动失效重建并收敛为 failed，且 FindSubagent 同步终态。
 	now = base.Add(59 * time.Second)
 	_ = r.ReadSummary(projDir, rootID)
 	if r.rebuilds != 1 {
@@ -644,7 +631,6 @@ func TestAgentTreeSyncErrDoesNotSuppressLaterActivityOrCompletion(t *testing.T) 
 	}
 	writeClaudeFile(t, filepath.Join(proj, rootID+".jsonl"), strings.Join(rootLines, "\n")+"\n")
 
-	// 1. SendMessage 唤醒后继续执行并完成：sc.updatedAt > parentRes.tsMs
 	writeClaudeMeta(t, subDir, wokenDoneID, map[string]any{"agentType": "revise", "description": "WokenDone", "toolUseId": "tu_wd"})
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+wokenDoneID+".jsonl"), strings.Join([]string{
 		`{"type":"assistant","uuid":"a1","timestamp":"2026-12-08T06:00:05Z","message":{"id":"m1","stop_reason":"end_turn","content":[{"type":"text","text":"old"}]}}`,
@@ -652,14 +638,12 @@ func TestAgentTreeSyncErrDoesNotSuppressLaterActivityOrCompletion(t *testing.T) 
 		`{"type":"assistant","uuid":"a2","timestamp":"2026-12-08T06:00:25Z","message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"new done"}]}}`,
 	}, "\n")+"\n")
 
-	// 2. SendMessage 唤醒后仍在执行工具：sc.updatedAt > parentRes.tsMs
 	writeClaudeMeta(t, subDir, wokenRunID, map[string]any{"agentType": "revise", "description": "WokenRun", "toolUseId": "tu_wr"})
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+wokenRunID+".jsonl"), strings.Join([]string{
 		`{"type":"attachment","uuid":"p2","timestamp":"2026-12-08T06:00:20Z","attachment":{"type":"queued_command","origin":{"kind":"peer","name":"main","body":"retry"}}}`,
 		`{"type":"assistant","uuid":"a3","timestamp":"2026-12-08T06:00:25Z","message":{"id":"m3","stop_reason":"tool_use","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"go test"}}]}}`,
 	}, "\n")+"\n")
 
-	// 3. meta.Finished 已为 true，即使无后续时间戳也不应被 syncErr 压制
 	writeClaudeMeta(t, subDir, metaDoneID, map[string]any{"agentType": "revise", "description": "MetaDone", "toolUseId": "tu_md", "finished": true})
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+metaDoneID+".jsonl"),
 		`{"type":"user","uuid":"u2","timestamp":"2026-12-08T06:00:05Z","message":{"content":"work"}}`+"\n")
@@ -743,7 +727,6 @@ func TestAgentTreeAsyncSubagentMissingJSONLConvergesOnTaskNotification(t *testin
 		}
 	}
 
-	// 父会话收到 completed 通知后，doneID 转为 completed 且带摘要，其余仍保持 running
 	t1 := time.Now().Add(2 * time.Second)
 	doneNotif := mustJSON(t, map[string]any{
 		"type":      "user",
@@ -765,7 +748,6 @@ func TestAgentTreeAsyncSubagentMissingJSONLConvergesOnTaskNotification(t *testin
 		t.Fatalf("nDone = %+v", nDone)
 	}
 
-	// 父会话收到 failed 与 killed 通知后，全部收敛且 ActiveCount == 0
 	t2 := time.Now().Add(4 * time.Second)
 	failNotif := mustJSON(t, map[string]any{
 		"type":      "queue-operation",
@@ -840,7 +822,6 @@ func TestAgentTreeTaskNotificationEdgeCases(t *testing.T) {
 	writeClaudeMeta(t, subDir, quotedTagID, map[string]any{"agentType": "research", "description": "QuotedTag"})
 	writeClaudeMeta(t, subDir, fakeQuotedID, map[string]any{"agentType": "research", "description": "FakeQuoted"})
 
-	// 5. L1 虽已收到 completed 通知，但 L2 仍在运行 -> L1 保持 waiting(subagent)；L2 结束后两者同时收敛
 	writeClaudeMeta(t, subDir, l1ID, map[string]any{"agentType": "general-purpose", "description": "L1Coord", "toolUseId": "tu_l1"})
 	l1Path := filepath.Join(subDir, "agent-"+l1ID+".jsonl")
 	writeClaudeFile(t, l1Path, strings.Join([]string{
@@ -849,7 +830,6 @@ func TestAgentTreeTaskNotificationEdgeCases(t *testing.T) {
 	}, "\n")+"\n")
 	writeClaudeMeta(t, subDir, l2ID, map[string]any{"agentType": "revise", "description": "L2Child", "toolUseId": "tu_l2", "parentAgentId": l1ID, "spawnDepth": 2})
 
-	// 6. 瞬时 429 报错期间分别收到 killed 与 failed 通知
 	writeClaudeMeta(t, subDir, transientKillID, map[string]any{"agentType": "revise", "description": "TransientKill"})
 	writeClaudeFile(t, filepath.Join(subDir, "agent-"+transientKillID+".jsonl"),
 		`{"type":"assistant","uuid":"tk","timestamp":"`+at(0)+`","isApiErrorMessage":true,"error":"rate_limit","message":{"id":"mtk","model":"<synthetic>","content":[{"type":"text","text":"429 rate limit"}]}}`+"\n")
@@ -971,7 +951,6 @@ func TestAgentTreeTaskNotificationEdgeCases(t *testing.T) {
 		t.Fatalf("transientFailID Failure = %+v, want quota from sc.lastError", nTF.Failure)
 	}
 
-	// 跨过 60s 瞬时错误静置期后，killed 节点仍保持 stopped；L2 收到 completed 通知后 L1 与 L2 同时转为 completed
 	now = base.Add(65 * time.Second)
 	l2Notif := mustJSON(t, map[string]any{
 		"type":      "queue-operation",
@@ -989,7 +968,6 @@ func TestAgentTreeTaskNotificationEdgeCases(t *testing.T) {
 	}
 	assertNode(s2, l1ID, sessionproto.AgentNodeCompleted)
 
-	// 后续父会话收到新用户消息时，已凭 <task-notification> 收敛的节点不得被 parentStoppedAfter 覆盖成 stopped
 	appendClaudeFile(t, rootPath, `{"type":"user","uuid":"ru-later","timestamp":"`+at(70)+`","message":{"content":"next user turn"}}`+"\n", time.Now().Add(4*time.Second))
 	s3 := r.ReadSummary(projDir, rootID)
 	assertNode(s3, toolDoneID, sessionproto.AgentNodeCompleted)
@@ -1050,7 +1028,6 @@ func TestAgentTreeReviewEdgeRegressions(t *testing.T) {
 			"content": "<task-notification>\n<task-id>" + block1ID + "</task-id>\n<status>failed</status>\n<summary>literal <result> tag without closing</summary>\n</task-notification>\n" +
 				"<task-notification>\n<task-id>" + block2ID + "</task-id>\n<status>completed</status>\n<summary>block2 ok</summary>\n<result>done</result>\n</task-notification>",
 		}),
-		// 无时间戳的通知不得覆盖 sc.updatedAt > 0 的活跃子代理
 		mustJSON(t, map[string]any{
 			"type":      "queue-operation",
 			"operation": "enqueue",

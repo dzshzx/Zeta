@@ -50,9 +50,7 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 聊天页上等用户回应的请求什么时候弹。 */
 class PromptSheetTest : ComposeUiTest() {
-    /** 侧栏开着时等用户回应的请求先不弹（聊天页被推开，对话框在侧栏上没有底），收起侧栏就弹出来。 */
     @Test
     fun promptWaitsForThePaneToClose() {
         val runtime = Fixtures.readyRuntime(app)
@@ -95,10 +93,6 @@ class PromptSheetTest : ComposeUiTest() {
         assertTrue("收起侧栏后弹出来", shown())
     }
 
-    /**
-     * 工具确认的三种回答（对齐终端版）：点「允许」交 Allow；在框里写了理由，拒绝键换成「拒绝并告诉 Claude」，交的 Deny 带上理由； 不写理由直接「拒绝」交
-     * Deny("")（同终端里按 Esc，核心据此停下这一轮）。答完一个弹下一个。
-     */
     @Test
     fun toolSheetRepliesAllowDenyWithReasonAndDeny() {
         fun ask(id: String) =
@@ -143,7 +137,6 @@ class PromptSheetTest : ComposeUiTest() {
         }
     }
 
-    /** 单选题填了备注后改选「其他」：提交时不带隐藏备注；改回原选项时草稿仍在。 */
     @Test
     fun questionSheetOmitsHiddenNotesWhenSwitchedToOther() {
         val question =
@@ -189,7 +182,6 @@ class PromptSheetTest : ComposeUiTest() {
             )
         }
 
-        // 切回原选项：草稿仍在，提交时带回备注
         compose.tap("方案 A")
         compose.tap(Strings.composerOk())
         compose.runOnIdle {
@@ -203,7 +195,6 @@ class PromptSheetTest : ComposeUiTest() {
         }
     }
 
-    /** 侧栏打开时 ChatFindBar 不抢系统返回键；侧栏收起后按返回关闭查找栏。 */
     @Test
     fun chatFindBarDoesNotStealBackWhenPaneOpen() {
         val find = ChatFindState().apply { open() }
@@ -295,7 +286,6 @@ class PromptSheetTest : ComposeUiTest() {
         assertTrue(transport.calls("answer").isEmpty())
     }
 
-    /** 待回应弹层收起到原输入框位置：不触发拒绝、隐藏输入栏、保留已填草稿，点底栏卡片原样还原，新请求到来自动展开。 */
     @Test
     fun promptMinimizePreservesDraftAndReplacesComposer() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
@@ -339,7 +329,6 @@ class PromptSheetTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        // 选中选项并填备注，然后点右上角收起
         compose.tap("一起改")
         compose.onNode(hasSetTextAction()).performTextInput("顺便检查文档")
         compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
@@ -363,7 +352,6 @@ class PromptSheetTest : ComposeUiTest() {
             compose.onAllNodesWithText("要一起改吗？").fetchSemanticsNodes().isNotEmpty(),
         )
 
-        // 点底栏占位条还原：选项和备注草稿均完好，提交后携带原草稿
         compose.onNodeWithText("要一起改吗？").performClick()
         compose.waitForIdle()
         compose.tap(Strings.composerOk())
@@ -374,7 +362,6 @@ class PromptSheetTest : ComposeUiTest() {
         assertEquals("一起改", replyObj["answers"]!!.jsonObject["要一起改吗？"]!!.jsonPrimitive.content)
         assertEquals("顺便检查文档", replyObj["notes"]!!.jsonObject["要一起改吗？"]!!.jsonPrimitive.content)
 
-        // 收起当前请求后若换成了新请求（requestId 变化），应自动重新展开
         val q2 = q1.copy(requestId = "q2")
         runtime.conversations.current.core { it.copy(prompts = listOf(q2)) }
         compose.waitForIdle()
@@ -394,7 +381,6 @@ class PromptSheetTest : ComposeUiTest() {
         )
     }
 
-    /** 多题问答按步骤聚焦：优先展示 header 标签，未答完当前题时「下一题」置灰，noClarify 时隐藏讨论链接，全部答完后提交完整答案。 */
     @Test
     fun multiQuestionStepsAndNoClarify() {
         val request =
@@ -446,7 +432,6 @@ class PromptSheetTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        // noClarify=true 时隐藏讨论链接
         assertTrue(
             compose
                 .onAllNodesWithText(
@@ -455,7 +440,6 @@ class PromptSheetTest : ComposeUiTest() {
                 .fetchSemanticsNodes()
                 .isEmpty(),
         )
-        // 有 header 显示 header，无 header 兜底「第 2 题」
         assertTrue(compose.onAllNodesWithText("构建").fetchSemanticsNodes().isNotEmpty())
         assertTrue(
             compose
@@ -489,7 +473,6 @@ class PromptSheetTest : ComposeUiTest() {
         }
     }
 
-    /** MCP 表单必填项未填满时禁用「提交」，填完后启用并回传对应值。 */
     @Test
     fun elicitationDisablesSubmitUntilRequiredFilled() {
         val request =
@@ -542,7 +525,6 @@ class PromptSheetTest : ComposeUiTest() {
         }
     }
 
-    /** 详情拉取失败的确认卡被收起或切走对话后停止轮询 `tool.detail`，不再向后端空转请求。 */
     @Test
     fun minimizedToolSheetStopsPollingDetail() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
@@ -587,7 +569,6 @@ class PromptSheetTest : ComposeUiTest() {
         compose.waitForIdle()
         awaitMain(5_000) { detailCalls.get() > 0 }
 
-        // 收起后即使虚拟时间经过多个 2 秒退避窗口也不应再轮询 tool.detail
         compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
         compose.waitForIdle()
         runtime.bridge.flush()
@@ -599,7 +580,6 @@ class PromptSheetTest : ComposeUiTest() {
         runtime.bridge.flush()
         assertEquals("收起后不应再发 tool.detail", countAfterMinimize, detailCalls.get())
 
-        // 切换到新对话也不应因旧 rememberRetained 恢复或触发轮询
         compose.runOnIdle { runtime.conversations.startNew("/workspace/other") }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(5_000L)
@@ -609,7 +589,6 @@ class PromptSheetTest : ComposeUiTest() {
         assertEquals("切换对话后不应再为旧请求轮询 tool.detail", countAfterMinimize, detailCalls.get())
     }
 
-    /** ChatScreen 上弹出的 PlanSheet 应继承 `LocalOpenConversationLink`，可点击计划中的会话链接跳转到目标会话。 */
     @Test
     fun planSheetOpenedInChatScreenNavigatesConversationLink() {
         val targetId = "11112222-aaaa-bbbb-cccc-1234567890ab"
@@ -670,7 +649,6 @@ class PromptSheetTest : ComposeUiTest() {
         assertEquals(targetId, runtime.conversations.current.sessionId)
     }
 
-    /** 权限说明或命令很长时内部限高滚动，确认与拒绝操作栏仍完整留在屏幕内。 */
     @Test
     fun longPermissionReasonAndCommandKeepActionButtonsDisplayed() {
         val longReason =

@@ -6,11 +6,9 @@ import (
 	"testing"
 )
 
-// 后台运行（定时任务、通知触发）带的权限规则在这一条之前经 apply_flag_settings 的 permissions 发给进程，叠在用户
-// settings.json 的规则上；用户自己的下一条把这一层撤掉（permissions 为 null）。
 func TestRunRulesGoOutAsFlagSettingsAndAreWithdrawnForTheUser(t *testing.T) {
 	h := newHarness(t)
-	const rules = `{"allow":["mcp__phone__report_scheduled_run"],"deny":["mcp__phone__schedule_create"]}` // 键按字母排：下面比的是重新编出来的 JSON
+	const rules = `{"allow":["mcp__phone__report_scheduled_run"],"deny":["mcp__phone__schedule_create"]}`
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "定时任务", "mode": "bypassPermissions", "rules": json.RawMessage(rules)})
 	c, l := h.conv(1, "a"), h.link(0)

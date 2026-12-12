@@ -142,7 +142,6 @@ func TestTurnActivityPriorityAndModes(t *testing.T) {
 		afterTurn := []coreapi.Message{{UUID: "q1", Text: "next", WaitMode: string(sessionproto.BusySendAfterTurn)}}
 		afterStep := []coreapi.Message{{UUID: "q1", Text: "next", WaitMode: string(sessionproto.BusySendAfterStep)}}
 
-		// 运行工具步骤时：after_step 保留步骤说明，after_turn 覆写为整轮等待说明
 		toolItems := []items.Item{
 			{Kind: items.Work, ID: "w1", Steps: []items.Step{
 				{Kind: items.Tool, ID: "t1", Name: "run_command", Icon: "terminal", Title: "go test", Status: items.ToolRunning, StartedAt: 1000},
@@ -162,7 +161,6 @@ func TestTurnActivityPriorityAndModes(t *testing.T) {
 			t.Fatalf("after_turn tool en = %+v", turnActEn)
 		}
 
-		// 等待模型响应 / 思考 / 确认时同样覆写为整轮等待说明
 		waitAct := (State{Busy: true, Queued: afterTurn}).TurnActivity(nil, "zh-Hans")
 		if waitAct.Kind != TurnWaiting || waitAct.QueueNote != "等待整轮回复完成后发送" {
 			t.Fatalf("after_turn waiting = %+v", waitAct)
@@ -172,7 +170,6 @@ func TestTurnActivityPriorityAndModes(t *testing.T) {
 			t.Fatalf("after_turn prompt = %+v", promptAct)
 		}
 
-		// 非 Busy 状态即使带 Queued 仍返回 TurnIdle 且无 QueueNote
 		idleAct := (State{Busy: false, Queued: afterTurn}).TurnActivity(nil, "zh-Hans")
 		if idleAct.Kind != TurnIdle || idleAct.QueueNote != "" {
 			t.Fatalf("idle with queued = %+v", idleAct)

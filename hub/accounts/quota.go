@@ -11,11 +11,9 @@ import (
 )
 
 const (
-	// staleAfter：数比这旧时才去向 Claude Code 要（页面打开、小控件展开时）。
 	staleAfter = 2 * time.Minute
 	// askGap：两次向 Claude Code 要之间至少隔这么久，它取额度的接口会限流。
-	askGap = 15 * time.Second
-	// askTimeout：要一次最多等这么久。
+	askGap     = 15 * time.Second
 	askTimeout = time.Minute
 )
 
@@ -34,8 +32,6 @@ type Quota struct {
 	loop   Loop
 	now    func() time.Time
 
-	// known：核心说过在用的是不是中转；relay 是在用的中转名，在用订阅账号时为空。loginEnded：核心说过在用的登录已经结束
-	// （额度那里只说「登录已失效」，不问 Claude Code）。
 	known      bool
 	relay      string
 	loginEnded bool
@@ -45,14 +41,11 @@ type Quota struct {
 	resetting    bool
 	resetOutcome string
 	usedKey      string
-	// gen 是请求世代：换号、切到中转、登出或收到空快照推送时递增，防止早先在途请求返回后覆写新状态。
-	gen uint64
-	// err 是上一次没取到最新的数的原因；stale：取到了，但 Claude Code 这次没拿到服务器的数，显示的还是旧的。
-	err       error
-	stale     bool
-	lastAsked time.Time
-	// onLogin 收下推送里报的最近一次记下了新号的登录（这台主机同一种工具的 Service 挂上）。
-	onLogin func(coreapi.SavedLogin)
+	gen          uint64
+	err          error
+	stale        bool
+	lastAsked    time.Time
+	onLogin      func(coreapi.SavedLogin)
 }
 
 // NewQuota 返回一台主机的额度。source 为 nil 时只读主机上存着的数；now 为 nil 时用 time.Now。
@@ -71,7 +64,6 @@ func (q *Quota) Snapshot() (s coreapi.QuotaSnapshot, ok bool) {
 	return *q.snapshot, true
 }
 
-// Refreshing 报告是不是正在取。
 func (q *Quota) Refreshing() bool { return q.refreshing || q.resetting }
 
 // Subscribed 报告核心说过这台在用订阅账号（或未登录），不是中转；还不知道时为假。
@@ -84,7 +76,6 @@ func (q *Quota) Shown() bool { return q.Subscribed() || (!q.known && q.err != ni
 // Relay 是在用的中转名；在用订阅账号、还不知道时为空。
 func (q *Quota) Relay() string { return q.relay }
 
-// usable 报告在用的是订阅账号、登录有效：这时才有额度可问、可显示。
 func (q *Quota) usable() bool { return q.relay == "" && !q.loginEnded }
 
 // LoginEnded 报告核心说过在用的登录已经结束：额度那里只说「登录已失效」（Footnote），没有窗口和「刷新」。
@@ -115,15 +106,12 @@ func (q *Quota) Refresh(force bool) {
 	})
 }
 
-// fetched 是取一次的结果：Relay 不空时在用中转、LoginEnded 为真时登录已经结束（都没有额度）；Fresh 为假是 Claude Code 这次没取到服务器的数、核心留着已有的；asked 表示本次实际调用了 source.Usage。
 type fetched struct {
 	coreapi.QuotaUsage
 	asked bool
 	err   error
 }
 
-// fetch 取一次额度：known 为假（还不知道是不是订阅）时先读核心存着的（quota.get），在用中转、登录已经结束或非强刷且缓存够新就到此为止；ask 为真时再向
-// Claude Code 要、交给核心读（quota.usage；没有进程可借时交的是空的，核心自己单起一个问），否则就是读到的这份。
 func (q *Quota) fetch(ctx context.Context, ask, known, force bool) fetched {
 	var got *coreapi.QuotaState
 	get := func() fetched {
@@ -147,7 +135,7 @@ func (q *Quota) fetch(ctx context.Context, ask, known, force bool) fetched {
 	}
 	raw, err := q.source.Usage(ctx)
 	switch code, _ := hostlink.ReplyCode(err); {
-	case code == coreapi.CodeNoSubscription: // 读过以后换成了中转或登录结束了：重读一次，拿到中转名或失效的说法
+	case code == coreapi.CodeNoSubscription:
 		got = nil
 		return get()
 	case errors.Is(err, context.DeadlineExceeded):
@@ -159,7 +147,6 @@ func (q *Quota) fetch(ctx context.Context, ask, known, force bool) fetched {
 	return fetched{QuotaUsage: r, asked: true, err: err}
 }
 
-// received 收下一次取的结果（界面线程上）。
 func (q *Quota) received(reqGen uint64, reqAt time.Time, r fetched) {
 	if reqGen != q.gen {
 		return
@@ -174,7 +161,7 @@ func (q *Quota) received(reqGen uint64, reqAt time.Time, r fetched) {
 	}
 	q.follow(r.Relay, r.LoginEnded)
 	if r.Relay != "" || r.LoginEnded {
-		q.lastAsked = time.Time{} // 在用中转、登录结束时没问 Claude Code，换回账号、重新登录后不用等间隔
+		q.lastAsked = time.Time{}
 		return
 	}
 	if r.Snapshot != nil {
@@ -187,8 +174,6 @@ func (q *Quota) received(reqGen uint64, reqAt time.Time, r fetched) {
 	q.err, q.stale = nil, !r.Fresh && r.Snapshot != nil
 }
 
-// follow 收下核心说的在用中转（空是在用订阅账号或未登录）和在用的登录结束了没有：换成中转、登录结束时丢掉额度；
-// 换回账号、重新登录时数旧了，下次取会问。
 func (q *Quota) follow(relay string, loginEnded bool) {
 	q.known = true
 	if (relay != "" && relay != q.relay) || (loginEnded && !q.loginEnded) {
@@ -198,7 +183,6 @@ func (q *Quota) follow(relay string, loginEnded bool) {
 	q.relay, q.loginEnded = relay, loginEnded
 }
 
-// switched：换了号，上一个号的数不再显示，向 Claude Code 重要一次；若先前有在途请求，推进世代后立即为新号发起。
 func (q *Quota) switched() {
 	q.resetOutcome, q.usedKey, q.resetting = "", "", false
 	q.gen++
@@ -230,7 +214,6 @@ func (q *Quota) ApplyState(st coreapi.QuotaState) {
 	q.err, q.stale = nil, false
 }
 
-// errTimedOut 是向 Claude Code 要额度等太久了。
 var errTimedOut = locales.Err(locales.AccountsQuotaTimedOut)
 
 // Problem 返回最近一次刷新失败或数据陈旧的说明（没有时为空），按界面现在的语言出字。

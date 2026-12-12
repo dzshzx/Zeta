@@ -17,8 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
-// 文件浏览（ls、read）和共享文件夹（mounts）。
-
 const (
 	MaxList      = 2000
 	MaxRead      = 4 * 1024 * 1024

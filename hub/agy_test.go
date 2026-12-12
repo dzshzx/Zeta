@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 只有 agy 没有 claude 的设备：添加后新对话默认工具自动设为 agy，开新对话带 harness=agy。
 func TestAddHostDefaultsToAgyWhenClaudeMissing(t *testing.T) {
 	d := hubtest.NewDevices()
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -46,7 +45,6 @@ func TestAddHostDefaultsToAgyWhenClaudeMissing(t *testing.T) {
 	}
 }
 
-// 未开始的新对话允许切工具（conv.harness）；已有会话按会话的 Harness 打开且不可再切。
 func TestChatHarnessSwitchAndOpenSession(t *testing.T) {
 	f := newChatFixture(t)
 	convID := f.hub.NewChat()
@@ -78,7 +76,6 @@ func TestChatHarnessSwitchAndOpenSession(t *testing.T) {
 	}
 }
 
-// Remote 同时维护 claude 与 agy 两套账号和额度：订阅推送按 harness 分流，agy 登录不要求 #。
 func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
@@ -117,7 +114,6 @@ func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 	}
 }
 
-// 没有活跃 agy 对话时刷新 agy 额度：不拉起临时对话，直接走核心的 quota.usage 刷新。
 func TestAgyQuotaQueriesCoreDirectlyWhenIdle(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
@@ -142,7 +138,6 @@ func TestAgyQuotaQueriesCoreDirectlyWhenIdle(t *testing.T) {
 	}
 }
 
-// 旧核心未传 harness、或收到不规范值时，Hub 写入与投影入口均归一化为 claude/agy。
 func TestSessionHarnessNormalizedOnEntry(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)

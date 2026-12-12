@@ -32,7 +32,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 「关于」里的版本一行：正式版点它检查更新，右边写结果（没查成时写「重试」，原因在版本号下面）；有新版本时点它进「版本更新」页。 不检查更新的包（测试版、别人自己编的）只显示版本。 */
 @Composable
 internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
     val version = ZetaInfo.versionName
@@ -54,7 +53,6 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
                 UpdateState.Idle -> PreferenceValue(Strings.updateCheck())
                 UpdateState.Checking -> LoadingSpinner()
                 UpdateState.UpToDate -> PreferenceValue(Strings.updateUpToDate())
-                // 没查成：原因写在版本号下面，右边是点了做什么
                 is UpdateState.CheckFailed -> PreferenceValue(Strings.commonRetry())
                 is UpdateState.Available ->
                     PreferenceValue(
@@ -67,7 +65,6 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
     )
 }
 
-/** 「关于」里的自动检查更新开关（只有检查更新的包才有这一行）。 */
 @Composable
 internal fun AutoUpdateSwitch() {
     val deviceSettings = LocalDeviceSettings.current
@@ -79,7 +76,6 @@ internal fun AutoUpdateSwitch() {
     )
 }
 
-/** 「版本更新」：新版本的版本号、大小，右边的胶囊按钮管下载、核对、安装（下载中显示进度），下面是更新说明。 从通知点进来时这个进程可能还没查过，就先查一次。 */
 @Composable
 internal fun UpdateScreen(onBack: () -> Unit) {
     val updates = AppUpdates.get(LocalContext.current)
@@ -120,7 +116,6 @@ internal fun UpdateScreen(onBack: () -> Unit) {
     }
 }
 
-/** 没走下去的原因；重试也没用时下面一句说怎么办（新版本一行的胶囊这时打开发布页）。 */
 @Composable
 private fun FailedRow(step: UpdateStep.Failed) {
     NoticeRow(
@@ -130,10 +125,6 @@ private fun FailedRow(step: UpdateStep.Failed) {
     )
 }
 
-/**
- * 新版本一行：标题是版本号，说明随步骤变；失败时说明照常写大小和日期，原因在下面一行出错提示里，胶囊变成「重试」（重试也没用时是「发布页」，打开这个版本的发布页）。右边胶囊按钮的字和进度见
- * [capsule]。
- */
 @Composable
 private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     val context = LocalContext.current
@@ -185,7 +176,6 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     )
 }
 
-/** 胶囊按钮的字（两个字放得下）、样子和进度：点了做什么见 [ReleaseRow]。 */
 internal fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, Float> =
     when (step) {
         UpdateStep.Ready -> Triple(Strings.updateActionUpdate(), CapsuleLook.Idle, 0f)

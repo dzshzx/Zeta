@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 1. 并发打开合并：同一会话前后台并发打开只发一次 conv.open，共享稳定 convID。
 func TestConvTableMergesConcurrentOpens(t *testing.T) {
 	d := hubtest.NewDevices()
 	openEntered := make(chan struct{})
@@ -70,9 +69,6 @@ func TestConvTableMergesConcurrentOpens(t *testing.T) {
 	})
 }
 
-// 2. 焦点与 keepAlive 解耦：
-//   - 带 keepAlive 的对话切进前台查看后再切出，即使已变闲仍保留在 convTable 后台直到显式 Leave；
-//   - 普通对话（keepAlive=false）离焦时闲置立即释放，开启 trackRunning 且忙时停放。
 func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
@@ -84,13 +80,11 @@ func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 		SessionID:  "s-sched",
 		Unattended: &Unattended{RunID: "r1", Name: "巡检", Source: "schedule"},
 	})
-	// 变为空闲
 	link := d.Chat(remote.ID)
 	bgConv := h.Conv(bgID).Conv
 	link.Push(`{"type":"conv.state","conv":"` + bgConv.Name() + `","full":true,"session":"s-sched","busy":false}`)
 	link.Took()
 
-	// 切进前台查看，再切到另一个普通对话 s-other
 	if !h.Focus(bgID) {
 		t.Fatal("Focus(bgID) failed")
 	}
@@ -102,7 +96,6 @@ func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 		t.Fatalf("ForegroundID = %q, want %q", h.ForegroundID(), otherID)
 	}
 
-	// s-sched 虽已闲置但有 keepAlive，离焦后必须继续保留且不发 conv.close
 	if ch := h.Conv(bgID); ch == nil || !ch.KeepAlive || ch.Foreground || ch.Conv != bgConv {
 		t.Fatalf("keepAlive conv should survive defocus while idle: %+v", ch)
 	}
@@ -110,7 +103,6 @@ func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 		t.Fatal("keepAlive conv must not be closed on defocus")
 	}
 
-	// 普通对话 s-other 闲置离焦后立即释放关闭
 	thirdID := h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s-third"})
 	if h.ForegroundID() != thirdID {
 		t.Fatalf("ForegroundID = %q, want %q", h.ForegroundID(), thirdID)
@@ -122,14 +114,12 @@ func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 		t.Fatal("expected conv.close for idle non-keepAlive conv on defocus")
 	}
 
-	// 显式 Leave 清除 keepAlive 后，闲置的 s-sched 立即关闭
 	h.Leave(bgID, false, nil)
 	if h.Conv(bgID) != nil {
 		t.Fatalf("keepAlive conv should close after explicit Leave: %+v", h.Conv(bgID))
 	}
 }
 
-// 3. WaitReady / RunOnConv 超时与启动执行在 Hub 主循环内严格原子互斥：超时后即使打开最终返回也绝不晚发 do(ctx, conv)。
 func TestWaitReadyTimeoutMutuallyExclusiveWithExecution(t *testing.T) {
 	d := hubtest.NewDevices()
 	openEntered := make(chan struct{})
@@ -167,7 +157,6 @@ func TestWaitReadyTimeoutMutuallyExclusiveWithExecution(t *testing.T) {
 		})
 	})
 
-	// 在打开完成前取消共享 ctx，确认先收到取消错误
 	cancel()
 	select {
 	case err := <-runDone:
@@ -178,7 +167,6 @@ func TestWaitReadyTimeoutMutuallyExclusiveWithExecution(t *testing.T) {
 		t.Fatal("RunOnConv did not unblock on ctx cancel")
 	}
 
-	// 放行迟到的 conv.open：绝不能再晚发执行
 	close(releaseOpen)
 	ah.waitFor(t, 3*time.Second, "open settled", func() bool {
 		ch := ah.hub.Conv(convID)
@@ -189,7 +177,6 @@ func TestWaitReadyTimeoutMutuallyExclusiveWithExecution(t *testing.T) {
 	}
 }
 
-// 4. 全量遍历（SetPhoneConfig 与 SetAway）不再遗漏正在 convOpening 中的在途对话。
 func TestFullTraversalCoversInFlightOpeningConversations(t *testing.T) {
 	d := hubtest.NewDevices()
 	openEntered := make(chan struct{})
@@ -222,7 +209,6 @@ func TestFullTraversalCoversInFlightOpeningConversations(t *testing.T) {
 	})
 	<-openEntered
 
-	// 在 conv.open 仍在途期间更新 away 状态
 	ah.do(func() {
 		ah.hub.SetAway(true)
 	})

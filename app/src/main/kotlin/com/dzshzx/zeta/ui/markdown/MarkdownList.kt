@@ -39,15 +39,12 @@ private val HollowStroke = 1.2.dp
 private val SquareCorner = 1.dp
 private val BulletInset = 2.dp
 
-/** 顶层引用的上内边距：项的第一块是这种引用时，圆点和勾选框下移同样的距离。 */
 private val QuoteTopPadding = 8.dp
 
-/** 圆点的竖直位置：第一行高度的这么多。 */
 private const val BULLET_HEIGHT_FRACTION = 0.52f
 
 private const val SHAPES = 3
 
-/** 一个列表：每项一行，左边记号，右边该项的块序列。 */
 @Composable
 internal fun ListView(list: MarkdownList, scope: MarkdownScope, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
@@ -62,7 +59,6 @@ internal fun ListView(list: MarkdownList, scope: MarkdownScope, modifier: Modifi
     }
 }
 
-/** 第 4.1 节：项与项之间的留白（dp，不随字体缩放）。 */
 internal fun itemGap(
     list: MarkdownList,
     previous: MarkdownListItem,
@@ -82,7 +78,6 @@ internal fun itemGap(
 private fun MarkdownListItem.isSingleParagraph() =
     blocks.size == 1 && blocks[0] is MarkdownParagraph
 
-/** 列表的一项。懒加载的长文档把顶层列表拆成每项一个条目时也用它。 */
 @Composable
 internal fun ListItemRow(
     list: MarkdownList,
@@ -116,14 +111,12 @@ internal fun ListItemRow(
     }
 }
 
-/** 流式回答里记号和该项第一个有内容的块同时出现，之前完全透明；只在图层阶段读进度。没有逐字显现时总是可见。 */
 private fun markerVisibility(item: MarkdownListItem, reveal: RevealCoordinator?): Modifier {
     if (reveal == null) return Modifier
     val key = firstContentKey(item.blocks)
     return Modifier.graphicsLayer { alpha = if (key != null && reveal.isStarted(key)) 1f else 0f }
 }
 
-/** 记号槽宽：无序 14dp；有序按最后一项序号的位数，保证同一列表各项正文左边缘对齐。 */
 private fun markerSlot(list: MarkdownList): Dp {
     if (!list.ordered) return BulletSlot
     val last = list.items.lastOrNull()?.number ?: 1
@@ -131,7 +124,6 @@ private fun markerSlot(list: MarkdownList): Dp {
     return if (digits <= 1) 18.dp else (digits * 9 + 6).dp
 }
 
-/** 自绘的圆点、空心圆、小方块，或任务项的勾选框；放在该项第一行的高度里。 */
 @Composable
 private fun GraphicMarker(item: MarkdownListItem, scope: MarkdownScope, modifier: Modifier) {
     val style = scope.style
@@ -181,7 +173,6 @@ private fun BulletMarker(
     val squarePath = remember(shape) { if (shape == 2) Path() else null }
     Box(
         modifier.height(offset + lineHeight).drawBehind {
-            // 按排好的整像素行高取位置，和文字行对齐
             val top = offset.toPx()
             val center = Offset(0f, top + (size.height - top) * BULLET_HEIGHT_FRACTION)
             drawBullet(shape, center, color, metrics, squarePath)
@@ -225,7 +216,6 @@ private fun DrawScope.drawBullet(
     }
 }
 
-/** 一列块里第一个有内容的块的显现键（按原文顺序）：有文字的文字块、原文非空的块级公式；引用、提示块往里找； 嵌套列表看它第一项；表格看第一个非空表头格；分隔线跳过。 */
 internal fun firstContentKey(blocks: List<MarkdownBlock>): Int? {
     for (block in blocks) {
         val key =

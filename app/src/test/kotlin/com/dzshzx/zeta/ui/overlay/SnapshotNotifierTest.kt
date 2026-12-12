@@ -15,13 +15,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 进程里还没有任何界面时（定时任务、通知触发把被杀的 Zeta 拉起来在后台跑一轮），悬浮层的 snapshotFlow 靠 [SnapshotNotifier] 收到 hub
- * 状态的变化：在组合之外写的状态，挂上以后在主线程上发出通知，一阵写入只发一次也都带上，排上的通知被丢掉以后还能再排上。悬浮窗口在冷进程里真的挂出来由 devicetest 的
- * OverlaysColdTest 在模拟器上核对。
- *
- * 同一个测试进程里别的用例画过界面时 Compose 自己的 GlobalSnapshotManager 也在发通知，这个用例单独跑才分得出是不是靠它（变异测试这样跑）。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -42,7 +35,6 @@ class SnapshotNotifierTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(listOf(0, 1), seen)
 
-            // 一阵写入：通知发出前再来的都由那一次带上，收到的是最后的值
             state.intValue = 2
             state.intValue = 3
             shadowOf(Looper.getMainLooper()).idle()

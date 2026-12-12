@@ -11,9 +11,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 各轮的操作：能做什么、挂在哪一项照核心标在用户消息上的（conv.items 的 rewindable、forkable、round_last），之后还有几轮由客户端数。 */
 class RewindTest {
-    /** 核心推来的一段：载入提示、三轮；第二轮停在工具步骤上，第三轮的用户消息 Claude Code 还不认得、只有灰色提示。 */
     private val items =
         Json.parseToJsonElement(
                 """[{"kind":"notice","id":"n-0","text":"上下文已压缩"},
@@ -34,7 +32,6 @@ class RewindTest {
         assertEquals(listOf(true, true, false), users.map { it.rewindable })
         assertTrue(users.all { it.forkable })
         assertEquals(listOf("a-1", "w-2", null), users.map { it.roundLast })
-        // 没标的是零值：核心省掉了 false 和空串
         val bare = chatItemOf(Json.parseToJsonElement("""{"kind":"user","id":"u"}""").jsonObject)
         assertEquals(UserItem("u", ""), bare)
     }

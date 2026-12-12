@@ -40,17 +40,12 @@ import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 选时间、日期、数字的底部面板：面板里并排几列 Miuix 的 NumberPicker 滚轮（WheelColumn），各列平分宽度。
-
-/** 选日期时最远能选到几年以后。 */
 private const val DatePickYears = 5L
 
-/** 每次从关闭变为打开时换一个新值，关闭期间保持上一个：对话框里的值按它重新从初始值取，取消后退场动画期间也不跳回去。 */
 @Composable
 internal fun rememberOpening(visible: Boolean): Any? =
     rememberRetained(remember(visible) { if (visible) Any() else null })
 
-/** 一列滚轮，后面可以跟一个单位（和选中行对齐）。无单位时铺满列宽，带单位时按该列最宽文案随字号实测宽度，让单位紧贴数字居中。 */
 @Composable
 private fun RowScope.WheelColumn(
     value: Int,
@@ -87,7 +82,6 @@ private fun RowScope.WheelColumn(
     }
 }
 
-/** 按 `NumberPicker` 选中态 `title1` 字号实测该列最宽标签宽度（随字体缩放自适应），外加左右留白，避免截断或把单位推向边缘。 */
 @Composable
 private fun rememberWheelWidth(range: IntRange, label: (Int) -> String): Dp {
     val measurer = rememberTextMeasurer()
@@ -100,7 +94,6 @@ private fun rememberWheelWidth(range: IntRange, label: (Int) -> String): Dp {
     }
 }
 
-/** 放滚轮的底部面板：确认文字是「确定」，滚轮在说明下面并排、竖直居中；关闭嵌套与外层滚动避免与滚轮拖动冲突。 */
 @Composable
 private fun WheelDialog(
     visible: Boolean,
@@ -170,7 +163,6 @@ internal fun TimeDialog(
     }
 }
 
-/** 选间隔小时数：一列 1–168。 */
 @Composable
 internal fun HoursDialog(
     visible: Boolean,
@@ -191,7 +183,6 @@ internal fun HoursDialog(
     }
 }
 
-/** 选日期能选的范围：今天到 5 年后的今天（含两端）。 */
 internal class DateWindow(val first: LocalDate) {
     val last: LocalDate = first.plusYears(DatePickYears)
 
@@ -215,7 +206,6 @@ internal class DateWindow(val first: LocalDate) {
     }
 }
 
-/** 选日期：年、月、日三列，说明是当前选中的日期，滚动时跟着变。 */
 @Composable
 internal fun DateDialog(
     visible: Boolean,
@@ -225,7 +215,6 @@ internal fun DateDialog(
     onDismiss: () -> Unit,
 ) {
     val opening = rememberOpening(visible)
-    // 范围只在打开那一刻定下：开着时跨过午夜，已经滚好的日期不被重置
     val window = remember(opening) { DateWindow(today) }
     var date by remember(opening) { mutableStateOf(window.clamp(initial)) }
     val language = UiLanguage.current
@@ -258,7 +247,6 @@ internal fun DateDialog(
 
 private val dateFormatters = ConcurrentHashMap<Pair<String, String>, DateTimeFormatter>()
 
-/** 日期的写法：今年的不写年份，后面接星期几；今天、明天前面再加上「今天」「明天」。 */
 internal fun scheduleDateText(date: LocalDate, today: LocalDate): String {
     val pattern =
         if (date.year == today.year) Strings.settingsScheduleDatePattern()

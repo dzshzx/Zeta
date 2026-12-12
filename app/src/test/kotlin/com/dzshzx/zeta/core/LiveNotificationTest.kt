@@ -58,7 +58,6 @@ class LiveNotificationTest {
             runningCount = runningCount,
         )
 
-    /** [AgentService] 承接进行中对话时发出的唯一通知。 */
     private fun progress(live: LiveStatus): Notification =
         service()
             .notification(
@@ -89,7 +88,6 @@ class LiveNotificationTest {
         assertEquals("进行中没有按钮", 0, n.actions?.size ?: 0)
         assertNull(focus(n)["textButton"])
         assertTrue(n.extras.getBundle(FocusParam.PICS)!!.containsKey(FocusParam.PIC_APP))
-        // 点开回到这个对话
         assertEquals(
             "s1",
             shadowOf(n.contentIntent)
@@ -105,7 +103,6 @@ class LiveNotificationTest {
         assertEquals("运行 ls", big(focus(multi), "imageTextInfoRight"))
     }
 
-    /** 无对话焦点时，前台服务那条退回安静的普通保活通知：最低重要度渠道，不带焦点参数，写“Zeta 正在工作”，带停止、截屏。 */
     @Test
     fun serviceNoticeOnlyKeepsAlive() {
         val n =
@@ -151,7 +148,6 @@ class LiveNotificationTest {
         )
     }
 
-    /** 大岛 [side] 那边的字。 */
     private fun big(p: JsonObject, side: String) =
         p["param_island"]!!
             .jsonObject["bigIslandArea"]!!
@@ -161,7 +157,6 @@ class LiveNotificationTest {
             .jsonPrimitive
             .content
 
-    /** 通知里超级岛焦点参数的 param_v2。 */
     private fun focus(n: Notification): JsonObject = focusParamV2(n)
 
     /** 不用了的渠道还在就删掉（含旧的常驻通知渠道“status”），不在时不去删（删渠道会顺带清一遍这个应用的通知）。 */
@@ -194,7 +189,6 @@ class LiveNotificationTest {
         assertEquals(false, focus["enableFloat"]?.jsonPrimitive?.boolean)
     }
 
-    /** 等用户确认/回答的焦点参数：不静音时岛自己展开、不设超时；静音时不弹；大岛右边太长截短。 */
     @Test
     fun waitingGoesOnIsland() {
         fun param(content: IslandContent) =
@@ -302,7 +296,6 @@ class LiveNotificationTest {
                 )
             }
             assertEquals(Step("需要你确认", StepKind.CONFIRMING), focus.stepInfo)
-            // 提问要用户回答：核心标好的（asks_input）
             conversation.core {
                 it.copy(
                     prompts =

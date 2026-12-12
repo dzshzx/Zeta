@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// harnessInfo 是工具 name 编进去的描述（hub/chat 不分设备，同 PermissionModesFor）。
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
 
 // CatalogModelOptions 把核心目录项（config.models.read）转为界面共用的 ModelOption，保留档位声明。
@@ -97,7 +96,6 @@ func (o ModelOption) DeclaredEffortLevels() []string {
 	return nil
 }
 
-// activeModel 是对话现在用的模型：选过的、工具报的、后备的依次取，都没有时为空。
 func (s State) activeModel(fallbackModel string) string {
 	if s.Model != nil && *s.Model != "" && *s.Model != DefaultModel {
 		return *s.Model
@@ -121,7 +119,6 @@ func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption
 	return effortLevelsIn(info, active, lists...)
 }
 
-// effortLevelsIn 返回工具描述 info 下的模型 model 在 lists 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
 func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]ModelOption) []string {
 	if IsOrchestratorModel(model) {
 		return []string{}
@@ -132,9 +129,6 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 	return info.EffortLevelsFor(model)
 }
 
-// declaredEffortLevelsIn 在 lists 里按两轮匹配找第一项显式声明了思考强度档位的 model
-// （先全列表精确匹配 Value 或 ResolvedModel，若精确命中但均未声明档位则停止，不再按变体后缀剥离；
-// 未精确命中时再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）；空值与 DefaultModel 不查。
 func declaredEffortLevelsIn(model string, lists ...[]ModelOption) ([]string, bool) {
 	if model == "" || model == DefaultModel {
 		return nil, false
@@ -171,7 +165,6 @@ func FallbackModels(harness string) []ModelOption {
 	return fallbackModels()[harnessdef.For(harness).Name()]
 }
 
-// fallbackModels 是各工具的 FallbackModels（输入栏每次重画都要取，只算一次）。
 var fallbackModels = sync.OnceValue(func() map[string][]ModelOption {
 	out := map[string][]ModelOption{}
 	for _, h := range harnessdef.All {
@@ -227,8 +220,6 @@ func SplitModels(models []ModelOption) (latest, older []ModelOption) {
 	return latest, older
 }
 
-// modelInfo 是清单里一项的样子：full 是固定版本的完整 ID（不是别名）；series 是系列（完整 ID 看它自己，别名看它指向的完整 ID，
-// 没报就按别名本身，opus 就是 opus 系列；「默认」没报指向谁时是空）；aliased：有别名指向这个完整 ID。
 type modelInfo struct {
 	full    bool
 	series  string
@@ -260,7 +251,6 @@ func parseModels(models []ModelOption) []modelInfo {
 	return info
 }
 
-// newestUncovered 是没有别名的各系列里版本最新的那一项：系列 → 下标。
 func newestUncovered(info []modelInfo) map[string]int {
 	covered := map[string]bool{}
 	for _, x := range info {
@@ -306,7 +296,6 @@ var (
 	dottedModelID = regexp.MustCompile(`^([a-z]+)-(\d+(?:\.\d+)*)(?:-([a-z][a-z0-9-]*?))?(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$`)
 )
 
-// knownModelNames 汇总各工具描述里固定名称的模型别名（FallbackModels 与 SubagentModels，跳过随语言变化的默认/继承项）。
 var knownModelNames = sync.OnceValue(func() map[string]string {
 	out := map[string]string{}
 	add := func(opts []sessionproto.HarnessOption) {
@@ -328,11 +317,6 @@ var knownModelNames = sync.OnceValue(func() map[string]string {
 	return out
 })
 
-// modelSeries 是完整模型 ID 的系列和版本：
-//   - Claude：claude-opus-4-6 → opus、[4 6]，claude-opus-5-5[1m] → opus[1m]、[5 5]
-//   - 非 Claude 点分版本：gpt-6.2-sol → gpt-sol、[6 2]，gpt-6-luna → gpt-luna、[6]，gpt-5.4 → gpt、[5 4]
-//
-// 别名（opus、default）和认不出的 ok 为假。
 func modelSeries(id string) (series string, version []int, ok bool) {
 	if m := fullModelID.FindStringSubmatch(id); m != nil {
 		return m[1] + m[3], parseVersion(m[2], "-"), true
@@ -360,7 +344,6 @@ func parseVersion(s, sep string) []int {
 	return out
 }
 
-// compareVersions 逐段比版本号，前面都一样时段数多的大。
 func compareVersions(a, b []int) int {
 	for i := range min(len(a), len(b)) {
 		if a[i] != b[i] {
@@ -601,8 +584,6 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 		Latest: []MenuChoice{},
 		Older:  []MenuChoice{},
 	}
-	// 不走中转且对话报过清单时，它的输入栏列它这次会话能选的；设备清单（HarnessModels，可能来自目录或别的对话）只用来解析显示名。
-	// 走中转时使用中转目录。
 	own := in.HarnessModels
 	if len(in.State.Models) > 0 && in.Catalog.Relay == "" {
 		own = in.State.Models
@@ -659,7 +640,6 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 	return spec
 }
 
-// menuModel 将进程报告的完整 ID 或变体映射到实际列出的选项（可能是别名）。
 func menuModel(id string, lists ...[]ModelOption) (ModelOption, bool) {
 	for _, list := range lists {
 		if m, ok := MatchModelTarget(list, id, func(m ModelOption) (string, string) {
@@ -674,8 +654,6 @@ func menuModel(id string, lists ...[]ModelOption) (ModelOption, bool) {
 	return ModelOption{}, false
 }
 
-// modelNameLists 汇总用于解析 ChosenName 显示名的候选模型清单：
-// 即使 Ready 尚未为真（重开对话首帧目录仍在加载），也优先从对话初始快照自带的 Models 与已缓存的 HarnessModels 中查找显示名。
 func modelNameLists(latest, older []ModelOption, in ModelMenuInput) [][]ModelOption {
 	var lists [][]ModelOption
 	if len(latest) > 0 {
@@ -693,7 +671,6 @@ func modelNameLists(latest, older []ModelOption, in ModelMenuInput) [][]ModelOpt
 	return lists
 }
 
-// resolveModelName 优先从已展开的选项列表查显示名，未命中时再只读扫描 Catalog.Models，避免每次状态推送无条件复制整份目录。
 func resolveModelName(id string, lists [][]ModelOption, catalog []coreapi.RelayModel) string {
 	trimmed := strings.TrimSpace(id)
 	if trimmed == "" {

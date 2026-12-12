@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 身份照抄交办里的原话并归类；只说了名字、没写身份的留空，也说不出负责什么的是普通成员。
 func TestSwarmMemberIdentity(t *testing.T) {
 	for _, tc := range []struct{ name, role, brief, identity, kind string }{
 		{"coordinator", "coordinator", "你是作者，写代码", "", sessionproto.SwarmKindCoordinator},

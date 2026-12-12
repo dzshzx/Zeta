@@ -40,7 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-/** 默认数字助理现在是谁；每次回到页面（从系统设置回来）重新查。 */
 @Composable
 private fun rememberAssistantOwner(
     load: (android.content.Context) -> AssistantOwner,
@@ -57,7 +56,6 @@ private fun rememberAssistantOwner(
         .value
 }
 
-/** 设置首页的「数字助理」：默认数字助理是谁（[AssistantOwner.summary]），点开是 [AssistantSettingsScreen]（默认助理、模型、思考强度）。 */
 @Composable
 internal fun AssistantEntry(onOpen: () -> Unit) {
     val current = rememberAssistantOwner(AssistantRole::owner)
@@ -65,14 +63,12 @@ internal fun AssistantEntry(onOpen: () -> Unit) {
         title = Strings.settingsAssistantTitle(),
         startAction = { SettingsIcon(MiuixSymbolIcons.Mic) },
         endActions = {
-            // 和助理页、诊断页「默认数字助理」那一行同一种说法：是谁，或者未设置（默认是别的应用时不说「未设置」）
             PreferenceValue(current?.summary ?: Strings.commonReading())
         },
         onClick = onOpen,
     )
 }
 
-/** 数字助理页：默认数字助理是谁，以及数字助理新开的对话用的模型和思考强度（跟随 Claude Code 的默认，或单独定一个； 只影响数字助理开的对话）。 */
 @Composable
 internal fun AssistantSettingsScreen(
     onBack: () -> Unit,
@@ -195,8 +191,6 @@ internal fun assistantAllowedEfforts(
     model: String?,
     projected: HubEffortConfig? = null,
 ): List<String>? {
-    // 思考强度固定几档的工具不限；按模型分档的优先采用中枢 BuildEffortConfig 投影，
-    // 投影尚未到达或离线测试时按与中枢相同的规则回退（不把未命中的非独立工具放回 6 档全集）。
     val caps = Harnesses.desc(effectiveHarness).caps
     if (!caps.effortPerModel) return null
     if (projected != null && projected.mode == "per_model") {
@@ -217,7 +211,6 @@ internal fun assistantAllowedEfforts(
     return choice?.effortLevels
 }
 
-/** 对齐 hub/chat.MatchModelTarget 的两轮匹配：先精确匹配 value/id，未命中时剥离思考强度变体后缀再查一次。 */
 private fun matchAssistantModelChoice(
     models: List<HubModelChoice>,
     target: String,
@@ -239,7 +232,6 @@ private fun matchAssistantModelChoice(
     return models.firstOrNull { it.value == base || (it.id.isNotEmpty() && it.id == base) }
 }
 
-/** 「默认数字助理」：现在是谁，点了打开系统的默认助理设置让用户自己选（不替用户换）。设置页和诊断页共用。 */
 @Composable
 private fun DefaultAssistantPreference(current: AssistantOwner?) {
     val context = LocalContext.current
@@ -259,7 +251,6 @@ private fun DefaultAssistantPreference(current: AssistantOwner?) {
     )
 }
 
-/** 诊断页的「数字助理」：默认助理是谁、电源键接管模块装没装上，以及模块最近的记录（每次长按电源键走了哪条路）。 */
 @Composable
 internal fun AssistantDiagnosticsGroup(
     reloads: Int,
@@ -286,7 +277,6 @@ internal fun AssistantDiagnosticsGroup(
     }
 }
 
-/** 数字助理一组下面的说明：模块最近的记录，没有记录时说怎么启用；还在读时不写。 */
 private fun assistantFootnote(
     reading: Boolean,
     log: PowerKeyStatus?,
@@ -326,7 +316,6 @@ private fun RecognizerPreference(current: AssistantOwner?) {
     )
 }
 
-/** 「系统语音识别」那一行：右边的字 [value]；开机保不住默认助理时 [warning] 是标红那一行副标题上的提醒，保得住时为 null。 */
 internal data class RecognizerRow(val value: String, val warning: String?)
 
 internal fun recognizerRow(current: AssistantOwner?): RecognizerRow {
@@ -338,7 +327,6 @@ internal fun recognizerRow(current: AssistantOwner?): RecognizerRow {
     )
 }
 
-/** 长按电源键接管：模块装没装上（没装上时说明怎么装）。 */
 @Composable
 private fun PowerKeyPreference(log: PowerKeyStatus?, reading: Boolean) {
     ValueRow(

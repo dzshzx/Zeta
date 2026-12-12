@@ -36,7 +36,6 @@ class IntakeTest {
             "页面标题\nhttps://example.com/a",
             parse(send, text = "https://example.com/a", subject = "页面标题")!!.text,
         )
-        // 文字里已经有标题就不重复
         assertEquals(
             "页面标题 https://example.com/a",
             parse(send, text = "页面标题 https://example.com/a", subject = "页面标题")!!.text,
@@ -96,7 +95,6 @@ class IntakeTest {
         assertEquals(listOf("content://a/1", "content://a/2"), both.uris)
         assertEquals(IntakeSource.Share, both.source)
         assertEquals("2 个文件和一段文字", both.summary)
-        // 截屏和分享合在一起就不再算截屏
         assertEquals(IntakeSource.Share, (Intake(IntakeSource.Screenshot) + a).source)
         assertTrue(Intake(IntakeSource.Screenshot).isEmpty)
         assertFalse(a.isEmpty)
@@ -147,12 +145,9 @@ class IntakeTest {
         val runningA = IntakeCandidate("s-2", blank = false, active = true)
         val idleB = IntakeCandidate("s-3", blank = false, active = false)
         val runningC = IntakeCandidate("s-4", blank = false, active = true)
-        // 当前对话有内容：接着它（就算后台还有在跑的）
         assertEquals(used, IntakeRouting.pick(used, listOf(runningA)))
-        // 当前是空白的新对话：接着后台最近切走、还在进行的那个
         assertEquals(runningC, IntakeRouting.pick(blank, listOf(runningA, idleB, runningC)))
         assertEquals(runningA, IntakeRouting.pick(blank, listOf(runningA, idleB)))
-        // 都没有：不用问，直接放进当前的空白对话
         assertNull(IntakeRouting.pick(blank, listOf(idleB)))
         assertNull(IntakeRouting.pick(blank, emptyList()))
     }

@@ -43,7 +43,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowToast
 
-/** 验证 [saveExport] 与 [shareExport] 的 Robolectric 行为：写入目标 `Uri`、空导出清理文档、分享 `Intent` 构造以及超限/失败提示。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])

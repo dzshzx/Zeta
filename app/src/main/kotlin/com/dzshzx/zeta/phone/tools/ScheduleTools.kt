@@ -56,7 +56,6 @@ internal object ScheduleTools : PhoneToolGroup {
     private const val RUN = "run_scheduled_task"
     const val REPORT = "report_scheduled_run"
 
-    /** 管理定时任务的工具：后台运行里不给。 */
     private val MANAGE = setOf(CREATE, LIST, UPDATE, DELETE, RUN)
 
     /**
@@ -77,15 +76,12 @@ internal object ScheduleTools : PhoneToolGroup {
             null
         }
 
-    /** 各工具能用的权限模式合在一起（工具描述里的），参数说明里列的就是它。 */
     private val allModes: List<String>
         get() = Harnesses.ALL.flatMap { Harnesses.desc(it).permissionModes }.distinct()
 
-    /** 有全部放行的工具。 */
     private val allowAllHarnesses: List<String>
         get() = Harnesses.ALL.filter { Harnesses.desc(it).caps.allowAll }
 
-    /** 参数说明里每种工具能用的模式：「claude: default, plan; agy: default, auto」。 */
     private fun modesByHarness(): String =
         Harnesses.ALL.joinToString("; ") { h ->
             h + ": " + Harnesses.desc(h).permissionModes.joinToString(", ")
@@ -93,7 +89,6 @@ internal object ScheduleTools : PhoneToolGroup {
 
     private val REPEATS = RuleKind.entries.map { it.key }
 
-    /** 改时间时看的参数：传了其中任一个才重算规则。 */
     private val SCHEDULE_KEYS = listOf("repeat", "time", "at", "days", "every_hours")
 
     override val tools: List<PhoneTool> =
@@ -418,7 +413,6 @@ internal object ScheduleTools : PhoneToolGroup {
         return mode
     }
 
-    /** permission_mode；没给或给了空字符串时按工具取自动执行档位（Claude/Agy 为 auto，Codex 为 auto-review）。 */
     private fun mode(input: JsonObject, targetHarness: String): String {
         val raw =
             input.str("permission_mode")?.trim()?.takeIf { it.isNotEmpty() }
@@ -536,14 +530,12 @@ internal object ScheduleTools : PhoneToolGroup {
         if (task.skips > 0) append("\n  因上一次没跑完跳过 ${task.skips} 次")
     }
 
-    /** 接在规则后面的一句：关着、不会再运行，或者下次什么时候。 */
     private fun nextRun(task: ScheduledTask, now: Instant, zone: ZoneId): String {
         if (!task.enabled) return "，已关闭"
         val next = Schedules.nextTrigger(task.rule, now, zone) ?: return "，不会再运行"
         return "，下次 " + Schedules.formatWhen(next, now, zone)
     }
 
-    /** 任务的选项：工作目录、模型、权限模式、接不接着同一个对话、是否只在有变化时提醒。 */
     private fun options(task: ScheduledTask): List<String> =
         listOfNotNull(
             "工具 " + Harnesses.title(task.harness),
@@ -565,7 +557,6 @@ internal object ScheduleTools : PhoneToolGroup {
         return toolText("已删除定时任务「${task.name}」，它的闹钟也取消了。之前运行留下的对话还在。")
     }
 
-    /** 和设置页的“立即运行一次”同一条路（[ScheduleRunner.start]，manual），不动闹钟。 */
     private fun runNow(context: Context, input: JsonObject): JsonObject {
         val id = input.str("id")?.trim().orEmpty()
         val task =

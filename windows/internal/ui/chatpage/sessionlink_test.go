@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 对话菜单里的复制对话链接：空白新对话没有，核心推来会话号以后有，选了把链接放进剪贴板。
 func TestCopySessionLink(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

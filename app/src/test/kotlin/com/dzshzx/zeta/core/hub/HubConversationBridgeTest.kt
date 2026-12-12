@@ -63,15 +63,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 端到端验证 [HubConversationOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务 + 假
- * Claude（`tools/fake-claude`），及经 [InMemoryHubTransport] 确定性验证协议与竞态边界：
- * - 经 `zeta-hub` 开对话发一轮并收到回答、`turnEnding` 早于 `turnFinished`
- * - 等确认请求的回答（`pendingChanged` + `reply`）与打断（`interrupt`）
- * - 手机工具一次调用往返（`phone.call` -> `PhoneSession.handle` -> `phone.reply`），工具步骤带着手机工具名和参数
- * - 后台 `bg.open_and_send` 不切走界面当前对话
- * - 换本机 Debian 环境保留直连对话
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -397,7 +388,6 @@ class HubConversationBridgeTest {
         val conversations = env.runtime.conversations
         assertNotNull(env.runtime.host.hubBridge)
 
-        // 1. 开对话发一轮并收到回答，且 turnEnding 早于 turnFinished（ending 时 busy==true，finished 时 busy==false）
         conversations.startNew()
         val conv = conversations.current
         conv.send("第一条消息")
@@ -414,7 +404,6 @@ class HubConversationBridgeTest {
         assertFalse("turnFinished 时 busy 应已清为 false", env.alerts.events[finIdx].busy)
         assertFalse(conv.busy)
 
-        // 2. 等确认请求的回答
         val finishedBeforePerm = env.alerts.events.count { it.kind == "finished" }
         conv.send("请执行命令")
         awaitMain(20_000L) { conv.pending is PermissionRequest }
@@ -428,7 +417,6 @@ class HubConversationBridgeTest {
                 env.alerts.events.count { it.kind == "finished" } > finishedBeforePerm
         }
 
-        // 3. 打断进行中的轮次
         val finishedBeforeInterrupt = env.alerts.events.count { it.kind == "finished" }
         conv.send("开始等待")
         awaitMain(20_000L) { conv.busy }
@@ -452,7 +440,6 @@ class HubConversationBridgeTest {
             )
         val conversations = env.runtime.conversations
 
-        // 1. 手机工具一次调用往返，工具步骤带着手机工具名和参数
         conversations.startNew()
         val conv = conversations.current
         conv.send("帮我打开设置")
@@ -475,7 +462,6 @@ class HubConversationBridgeTest {
         assertEquals("核心应把它认成手机工具", "open_app", look.phoneTool)
         assertEquals("设置", look.phoneInput(toolStep.input).str("app"))
 
-        // 2. 后台 bg.open_and_send 不切走当前对话
         val currentBeforeBg = conversations.current
         val bgConv =
             Conversation(
@@ -529,7 +515,6 @@ class HubConversationBridgeTest {
         val conversations = env.runtime.conversations
         conversations.startNew()
         val first = conversations.current
-        // 等到第一个对话正在回答的增量已到客户端：桥把它排进了主线程，还没照到对话上
         val streaming = CountDownLatch(1)
         env.client.addDeltaListener { delta ->
             val busy =
@@ -541,7 +526,6 @@ class HubConversationBridgeTest {
         first.send("开始")
         assertTrue("第一个对话应开始回答", streaming.await(20, TimeUnit.SECONDS))
 
-        // 主线程还没处理排着的补丁就换上新对话：这些补丁是第一个对话的，不能照到新对话上
         conversations.startNew()
         val second = conversations.current
         assertNotEquals(first, second)
@@ -556,7 +540,6 @@ class HubConversationBridgeTest {
         assertNotEquals(env.bridge.convIdOf(first), env.bridge.convIdOf(second))
     }
 
-    /** 换 Debian 环境时，桥只撤掉 [com.dzshzx.zeta.core.DeviceSettingsStore] 认定要靠 Debian 的主机上的对话登记。 */
     @Test
     fun droppingDebianEnvDetachesOnlyHostsTheHubPicks() {
         val debianHost =
@@ -639,7 +622,6 @@ class HubConversationBridgeTest {
         val debianConv = conversations.parkedConversations.single { it.sessionId == "s-deb" }
         assertEquals("c-deb", env.bridge.convIdOf(debianConv))
 
-        // 直连主机不依赖 Debian：清掉 Debian 环境时只撤经 Debian 的对话，直连的对话登记和当前对话都留着
         conversations.dropConversations()
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(debianConv))
@@ -647,7 +629,6 @@ class HubConversationBridgeTest {
         assertEquals("c-direct", env.bridge.convIdOf(directConv))
         assertTrue(directConv.view.connected)
 
-        // 桥按调用方给的判断撤登记：把直连主机算作要靠 Debian 时，它的对话登记也撤掉
         env.bridge.conversations.dropDebianConversations { it == env.host.id }
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(directConv))
@@ -686,14 +667,11 @@ class HubConversationBridgeTest {
         conversations.park(unopened)
         assertEquals(null, env.bridge.convIdOf(unopened))
 
-        // 未在中枢开过：leaveBackground 不调 bg.open_and_send，也不影响前台与后台列表
         env.bridge.conversations.leaveBackground(unopened)
         env.bridge.flush()
         assertEquals(emptyList<String>(), backgroundConvIds(env.client))
         assertSame(fg, conversations.current)
 
-        // 还没有 conv_id 时发送入口先经 bg.open_and_send 打开并登记 conv_id。
-        // 回调只说明中枢收下了，busy 要等增量到了才变：等这一轮的结束提醒，不靠 !busy 判断答完
         var err1: String? = "pending"
         sendTo(env, unopened, "后台第一句") { err1 = it }
         awaitMain(20_000L) {
@@ -706,7 +684,6 @@ class HubConversationBridgeTest {
         assertTrue(unopened.items.any { it is AnswerItem && it.text.contains("后台初次发送") })
         assertEquals(listOf(bgConvId), backgroundConvIds(env.client))
 
-        // 已有 conv_id 时继续走统一的 chat.send，沿用同一个 conv_id
         val finishedBeforeSecond =
             env.alerts.events.count { it.kind == "finished" && it.conversation === unopened }
         var err2: String? = "pending"
@@ -842,7 +819,6 @@ class HubConversationBridgeTest {
         awaitMain(20_000L) { !reopened.busy }
     }
 
-    /** Antigravity 对话的本对话全部放行：开关经中枢发出去，开着与否、模式清单照中枢推来的输入栏状态。 */
     private fun assertAgyAllowAllFollowsHubComposerState(conversations: ConversationStore) {
         conversations.startNew()
         val conv = conversations.current
@@ -923,7 +899,6 @@ class HubConversationBridgeTest {
         )
         awaitMain(10_000L) { conv.view.state.key == "k1" && env.bridge.convIdOf(conv) == "c1" }
 
-        // 高序号 delta（seq=5）先生效后，旧序号事件（seq=3 turnFinished、seq=4 pendingChanged）到达
         env.transport.pushConversationsDelta(
             conversations =
                 listOf(
@@ -1117,7 +1092,6 @@ class HubConversationBridgeTest {
         assertEquals(null, err)
     }
 
-    /** 经真实发送入口 [HubConversationOps.send] 发给 [conv]（前台或后台），成功时 [onDone] 收到 null。 */
     private fun sendTo(env: TestEnv, conv: Conversation, text: String, onDone: (String?) -> Unit) {
         env.bridge.conversations.send(
             conv,
@@ -1156,7 +1130,6 @@ class HubConversationBridgeTest {
         conv.watchLive(true)
         startInBackground(env, conv, "一")
         awaitMain(20_000L) { answers(conv).any { it.text == "第一轮回答" } && !conv.busy }
-        // 推来的是整份条目：有问题、工具步骤和推来的回答；一轮结束时不再另补假条目
         assertTrue(conv.items.any { it is UserItem })
         assertTrue(conv.items.any { it is WorkItem })
         assertEquals(listOf("第一轮回答"), answers(conv).map { it.text })
@@ -1231,7 +1204,6 @@ class HubConversationBridgeTest {
         env.bridge.conversations.dropDebianConversations { true }
         env.bridge.flush()
 
-        // 中枢那边也要放开，否则下一份增量会把忙着的对话重新建回来
         assertEquals(1, env.transport.calls("local.drop_conversations").size)
     }
 
@@ -1251,13 +1223,11 @@ class HubConversationBridgeTest {
             (env.transport.calls("away")[0].params["watching"] as? JsonPrimitive)?.boolean,
         )
 
-        // 只剩一个观察者时不取消 watching
         conv1.watchLive(false)
         env.bridge.flush()
         assertTrue(env.bridge.conversations.isWatchingLive)
         assertEquals(1, env.transport.calls("away").size)
 
-        // 最后一个观察者退出时才发 watching=false
         conv2.watchLive(false)
         env.bridge.flush()
         assertFalse(env.bridge.conversations.isWatchingLive)
@@ -1293,7 +1263,6 @@ class HubConversationBridgeTest {
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
-        // 和数字助理面板一样订阅它的实时内容
         other.watchLive(true)
         other.startOutsideChat(
             "问一句",
@@ -1308,16 +1277,13 @@ class HubConversationBridgeTest {
         }
         assertSame(current, conversations.current)
 
-        // 接着问（Conversation.send）同样不换走聊天窗
         other.send("再问")
         awaitMain(20_000L) {
             other.items.any { it is AnswerItem && it.text.contains("助手再答") } && !other.busy
         }
         assertSame(current, conversations.current)
-        // 实时内容是推来的整份条目：两轮的问题都在
         assertEquals(2, other.items.count { it is UserItem })
 
-        // 聊天页上的对话还拿着聊天窗：停止落在它自己身上
         current.interrupt()
         awaitMain(20_000L) {
             env.alerts.events.any { it.kind == "finished" && it.conversation === current }
@@ -1325,7 +1291,6 @@ class HubConversationBridgeTest {
         assertTrue(env.alerts.events.last { it.conversation === current }.stopped)
     }
 
-    /** 中枢里已有一个闲着的对话 c-idle（带历史回复与 review 命令）；`open` 它之后，快照的前台换成它、序号前进到 2。 */
     private fun idleConvOnHub(transport: InMemoryHubTransport) {
         val openedFlag = AtomicBoolean(false)
         transport.setSnapshotProvider {
@@ -1367,7 +1332,6 @@ class HubConversationBridgeTest {
             Harnesses.CLAUDE,
         )
         env.bridge.flush()
-        // open 的应答登记 conv_id 时就同步请求整份快照，flush 之后一定已经发出
         assertTrue("重开中枢里已有的对话应请求整份快照", env.transport.snapshotRequests > snapshotsBefore)
 
         awaitMain(10_000L) {
@@ -1376,11 +1340,6 @@ class HubConversationBridgeTest {
         }
     }
 
-    /**
-     * 首份快照先被别的线程拉到并解码、启动回调才执行（中枢客户端标记可用之后在锁外通知 onStarted，中间有空档）：
-     * 重开中枢里已有的闲置对话仍要整份重同步。启动回调曾在这时清掉已记下的对话，重开就不再重同步，历史与命令补不上； 负载下
-     * [reusingAlreadyProjectedIdleConvIdTriggersResyncToFillHistoryAndFields] 因此偶发等不到。
-     */
     @Test
     fun startCallbackAfterInitialSnapshotStillResyncsReopenedIdleConv() {
         lateinit var hold: InMemoryHubTransport.StartedHold
@@ -1388,7 +1347,6 @@ class HubConversationBridgeTest {
             idleConvOnHub(transport)
             hold = transport.holdStartedCallbacks()
         }
-        // 谁先启动谁停在闸门上（可能是这个线程，也可能是桥自己的工作线程）
         val starter = thread(name = "zeta-test-hub-start") { env.transport.start() }
         try {
             assertTrue("启动线程应停在通知 onStarted 之前", hold.reached.await(20, TimeUnit.SECONDS))
@@ -1442,7 +1400,6 @@ class HubConversationBridgeTest {
             env.runtime.conversations.parkedConversations.none { it.sessionId == "s-bg-idle" },
         )
 
-        // 增量里 c-bg-idle 从空闲变忙（无 Full 条目且大字段省略）：懒创建后必须触发整份重同步补齐先前历史与命令
         wokeFlag.set(true)
         env.transport.pushConversationsDelta(
             conversations =

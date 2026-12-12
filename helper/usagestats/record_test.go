@@ -12,13 +12,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
-// 额度写法的覆盖面在 reading 包的测试里；这里只要两种写法各一份最小的。
 const (
 	weekInfo  = `{"unifiedWindows":{"seven_day":{"utilization":0.9,"resetsAt":1795313110}}}`
 	weekUsage = `{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"resets_at":"2026-11-22T02:05:10Z"}}}`
 )
 
-// recordHome 把 HOME 指到临时目录（claude-switch 的切换记录与非账号目标都按 HOME 找），并清掉 CLAUDE_CONFIG_DIR。
 func recordHome(t *testing.T, current string, targets ...string) string {
 	t.Helper()
 	home := t.TempDir()
@@ -101,12 +99,11 @@ func TestRecordRejectsUnknownInput(t *testing.T) {
 	}
 }
 
-// 记下的读数经 status 读出来：已用百分比与额度估算都用上它。
 func TestRecordedReadingFeedsTheCycleReport(t *testing.T) {
 	ctx := newTestContext(t)
 	recordHome(t, "")
 	var resets int64 = 1_790_000_000
-	for i := int64(1); i <= 6; i++ { // 每条请求 $5，共 $30
+	for i := int64(1); i <= 6; i++ {
 		cycAddEvent(t, ctx, "claude-a", resets-cycWeek+i*1000)
 	}
 	info := `{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":1790000000}}}`

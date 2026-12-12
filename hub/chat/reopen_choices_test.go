@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// 新对话里在线时选好的模型（conv.model 已经送到核心）：核心那份没了以后（核心重启，还没发过消息的对话随它没了），
-// 重连时按 key 打开答 conversation_gone，照新对话再开的那次在 choices 里带着这个模型，核心照它起进程
-// （带 --model，见 helper 的 TestModelChoiceSurvivesHandover）。
 func TestAModelChosenOnlineGoesWithTheReopenAfterTheCoreLostIt(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)
@@ -27,7 +24,7 @@ func TestAModelChosenOnlineGoesWithTheReopenAfterTheCoreLostIt(t *testing.T) {
 
 	link.mu.Lock()
 	link.errs = map[string]error{"conv.open": codeErr{code: "conversation_gone"}}
-	link.onCall = func(string, map[string]any) { // 只有第一次（带 key 的）答 conversation_gone
+	link.onCall = func(string, map[string]any) {
 		link.mu.Lock()
 		defer link.mu.Unlock()
 		link.errs = nil
@@ -98,7 +95,6 @@ func TestSetHarnessClearsLaunchChoicesBeforeReopen(t *testing.T) {
 	}
 }
 
-// 本地连接可以先收到核心切好工具后的状态，再收到操作成功。此时不能清掉新工具的速度。
 func TestHarnessReplyKeepsReportedSpeed(t *testing.T) {
 	link := &fakeLink{}
 	client := NewClient(link, nil)

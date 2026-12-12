@@ -162,8 +162,6 @@ func seedCodexContract(t *testing.T, e *env) harnessContractFixture {
 	}
 }
 
-// TestHarnessRecordUnifiedContract 在统一的 harness/record 黑盒接缝上，用三引擎（Claude / Agy / Codex）临时目录样本
-// 一次覆盖历史强类型回放、子代理定位与增量读取（含 Codex 子线程回放与用量）、存储统计与清理、以及 SessionStart 交接识别。
 func TestHarnessRecordUnifiedContract(t *testing.T) {
 	e := testEnv(t)
 	fixtures := []harnessContractFixture{
@@ -303,7 +301,6 @@ func assertContractSessionStart(t *testing.T, fx harnessContractFixture) {
 	}
 }
 
-// TestSystemCLIParameterizedRPC 验证 system.cli / system.cli_update 参数化 harness 路由。
 func TestSystemCLIParameterizedRPC(t *testing.T) {
 	e, c := startOneShots(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
@@ -328,7 +325,6 @@ func TestSystemCLIParameterizedRPC(t *testing.T) {
 	}
 }
 
-// TestCodexSubagentZstGrowthSetsReset 验证压缩子代理 rollout 增大重读时置 Reset=true 避免重复追加。
 func TestCodexSubagentZstGrowthSetsReset(t *testing.T) {
 	e := testEnv(t)
 	parentID := "019d7000-0000-7000-8000-000000000001"
@@ -370,7 +366,6 @@ func TestCodexSubagentZstGrowthSetsReset(t *testing.T) {
 	if err != nil || r1.Missing || r1.Reset || r1.Offset <= 0 || len(r1.Events) != 2 || !r1.Events[0].Prompt {
 		t.Fatalf("initial zst read = (%+v, %v)", r1, err)
 	}
-	// 文件未变化时再次读取不重头、不重置。
 	rSame, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}, Offset: r1.Offset, Line: r1.Line}, sessions.SubagentChunk)
 	if err != nil || rSame.Reset || len(rSame.Events) != 0 || rSame.Offset != r1.Offset {
 		t.Fatalf("unchanged zst read = (%+v, %v)", rSame, err)

@@ -45,7 +45,6 @@ func TestDiagnosticsPage(t *testing.T) {
 	f.see(t, "对话进程的错误输出", "Claude Code 调试日志", "old.log", "d1.txt", "导出诊断包")
 	f.notSee(t, "box · 对话进程的错误输出") // 只有一台时组名不带设备名
 
-	// 点开在跑的那个：看到的先打了码（同手机版），Esc 先回到清单
 	f.click(t, "修登录")
 	f.until(t, "读到内容", func() bool { return f.shows("MCP 连不上：Authorization: Bearer " + redact.Mask + "\nboom\n") })
 	f.notSee(t, "MCP 连不上：Authorization: Bearer fake-token-1\nboom\n")
@@ -120,7 +119,6 @@ func TestDiagnosticsExport(t *testing.T) {
 	}
 }
 
-// 存不下诊断包时那一行写导出失败和原因；再点一次能重试，存好后换成存到哪。
 func TestDiagnosticsExportFailure(t *testing.T) {
 	f := newSettingsFixture(t)
 	failing := true
@@ -169,8 +167,6 @@ func unzip(t *testing.T, data []byte) map[string]string {
 	return out
 }
 
-// withRunLog 给窗口一份运行日志（在临时目录里，时钟从 now 前一小时起、每条走一秒），先记上三条：启动、对话的警告（带假
-// token）、设备上的出错。返回日志和它的目录。
 func withRunLog(t *testing.T, f *settingsFixture) (*runlog.Log, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -188,16 +184,14 @@ func TestDiagnosticsRunLog(t *testing.T) {
 	l, dir := withRunLog(t, f)
 	f.tt.SetSize(uitest.WindowWidth, 1400)
 	openDiag(t, f)
-	// 清单上：运行日志一行（共几条、几条警告，右边几条出错），环境一组
 	f.see(t, "运行日志", "查看运行日志", "共 3 条，1 条警告", "1 条错误", "环境", "Zeta 版本", "0.8.0（80）", "界面缩放", "100%")
 
 	f.click(t, "查看运行日志")
 	f.see(t, "类别", "级别", "Zeta 0.8.0 启动", "会话列表连不上", "14:00:03 · 设备", "错误")
-	f.notSee(t, "w1 重新打开失败：Authorization: Bearer fake-token-1") // 记的时候就打了码
+	f.notSee(t, "w1 重新打开失败：Authorization: Bearer fake-token-1")
 	f.see(t, "w1 重新打开失败：Authorization: Bearer "+redact.Mask)
 
-	// 筛：只看出错；再按类别只看对话（这时一条也没有）
-	f.click(t, "全部") // 轻重的下拉在类别下面，第一个「全部」是类别的
+	f.click(t, "全部")
 	f.clickMenuItem(t, "对话")
 	f.see(t, "w1 重新打开失败：Authorization: Bearer "+redact.Mask)
 	f.notSee(t, "会话列表连不上", "Zeta 0.8.0 启动")
@@ -205,7 +199,6 @@ func TestDiagnosticsRunLog(t *testing.T) {
 	f.clickMenuItem(t, "仅看错误")
 	f.see(t, "没有符合条件的记录")
 
-	// 开着的时候记了新的一条，跟着出来
 	f.click(t, "对话")
 	f.clickMenuItem(t, "全部")
 	l.Add(runlog.Error, runlog.Device, "又连不上")
@@ -219,7 +212,6 @@ func TestDiagnosticsRunLog(t *testing.T) {
 		t.Fatalf("Esc 应回到诊断清单：%q", f.tt.Texts())
 	}
 
-	// 清空：先问，清掉内存和文件
 	f.click(t, "查看运行日志")
 	f.click(t, "清空")
 	f.see(t, "清空运行日志？")
@@ -234,7 +226,6 @@ func TestDiagnosticsRunLog(t *testing.T) {
 	}
 }
 
-// 诊断包里带着整份运行日志（打过码的）。
 func TestDiagnosticsExportCarriesRunLog(t *testing.T) {
 	f := newSettingsFixture(t)
 	withRunLog(t, f)

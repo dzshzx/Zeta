@@ -21,13 +21,11 @@ import com.dzshzx.zeta.core.hub.wire.StateWire
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
-/** `drafts.list` / `drafts.save` / `drafts.rekey` / `drafts.forget` 的解码结果。 */
 internal data class HubDraftsReply(
     val records: List<DraftRecord>,
     val previews: Map<String, String>,
 )
 
-/** `zeta-hub` 输入栏与草稿协议编解码器（经 `core/hub/wire` `@Serializable` DTO 实现）。 */
 internal object HubComposerDecoder {
     fun decodeDraftsReply(obj: JsonObject): HubDraftsReply {
         val wire = HubWireJson.decode(DraftsReplyWire.serializer(), obj, "drafts")

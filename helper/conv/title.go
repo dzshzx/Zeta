@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// displayTitle 在工具还没有给出标题时显示首句。预览不参与改名，也不传入启动参数。
 func (c *Conversation) displayTitle() string {
 	return cmp.Or(c.title, c.preview)
 }
@@ -86,7 +85,6 @@ func (c *Conversation) requestTitle() {
 	t.attempts++
 	t.pending = true
 	p.request(control("generate_session_title", "description", description, "persist", true), func(r controlResponse) {
-		// 已经换会话或改过名的，不接收上一次的应答。
 		if c.autoName != t {
 			return
 		}
@@ -153,7 +151,6 @@ func (c *Conversation) autoTitleEnabled() bool {
 
 var modelName = regexp.MustCompile(`^([A-Z][a-z]+) (\d+(?:\.\d{1,2})*)$`)
 
-// modelIDOfName 把人看的模型名（Opus 5.5）换成完整的模型 ID（claude-opus-5-5）；认不出时为空。
 func modelIDOfName(name string) string {
 	m := modelName.FindStringSubmatch(name)
 	if m == nil {

@@ -20,7 +20,6 @@ type Option struct {
 	Label func() string
 }
 
-// fixed 是不分语言的说法（服务器类型这类）。
 func fixed(s string) func() string { return func() string { return s } }
 
 // EffortLevels 是认得的思考强度档位与说法，从低到高（同 sessionproto.KnownEffortLevels）：按允许的档位过滤着用；
@@ -40,7 +39,6 @@ func EffortLabel(v string) string {
 	return v
 }
 
-// sizeText 是文件大小。
 func sizeText(n int64) string {
 	switch {
 	case n < 1024:
@@ -51,7 +49,6 @@ func sizeText(n int64) string {
 	return fmt.Sprintf("%.2f MiB", float64(n)/(1<<20))
 }
 
-// sizeLimitText 是上限的文件大小说法，整 MiB 时省去小数（如 1 MiB）。
 func sizeLimitText(n int64) string {
 	if n >= 1<<20 && n%(1<<20) == 0 {
 		return fmt.Sprintf("%d MiB", n>>20)
@@ -59,7 +56,6 @@ func sizeLimitText(n int64) string {
 	return sizeText(n)
 }
 
-// clipLine 把多行压成一行、截到 n 个字符。
 func clipLine(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	r := []rune(s)
@@ -89,10 +85,8 @@ func openZipDialog() (string, []byte, error) {
 	return filepath.Base(paths[0]), data, nil
 }
 
-// behaviors 是权限下拉里的三张表，按页面上的顺序。
 var behaviors = []coreapi.Behavior{coreapi.Allow, coreapi.Ask, coreapi.Deny}
 
-// behaviorLabel 是规则所在的表的叫法；空是没设。
 func behaviorLabel(b coreapi.Behavior) string {
 	switch b {
 	case coreapi.Allow:
@@ -105,7 +99,6 @@ func behaviorLabel(b coreapi.Behavior) string {
 	return locales.ClaudecfgBehaviorNone()
 }
 
-// idleLabel 是闲置超时的说法：「不自动结束」「30 分钟」「2 小时」。
 func idleLabel(minutes int) string {
 	switch {
 	case minutes == 0:
@@ -127,7 +120,6 @@ func managedOn(site string) string {
 	return locales.ClaudecfgManagedOnSite(site)
 }
 
-// compactPercentLabel 是压缩时机的说法：0 是默认（快满时）。
 func compactPercentLabel(p int) string {
 	if p == 0 {
 		return locales.ClaudecfgCompactAtDefault()

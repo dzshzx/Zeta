@@ -3,8 +3,6 @@ package com.dzshzx.zeta.core.hub.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// ---- 工具描述清单（对应 `helper/sessionproto/harness.go`）----
-
 @Serializable
 internal data class HarnessNamesWire(
     val title: String = "",

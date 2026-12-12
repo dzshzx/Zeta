@@ -19,7 +19,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证侧栏拖动半途被禁用时自动回弹回锚点，不会永久卡在半开位置。 */
 class ConversationSidePaneDragDisableTest : ComposeUiTest() {
     @Test
     fun disablingDragMidGestureSettlesBackToClosedAnchor() {
@@ -52,7 +51,6 @@ class ConversationSidePaneDragDisableTest : ComposeUiTest() {
 
         assertTrue("初始关闭时聊天舞台应在左缘 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
 
-        // 按住向右拖出不到 50% 且不松手，此时聊天舞台已经偏离左缘
         compose.onRoot().performTouchInput {
             down(Offset(40f, center.y))
             moveBy(Offset(24f, 0f))
@@ -64,7 +62,6 @@ class ConversationSidePaneDragDisableTest : ComposeUiTest() {
         val midDragLeft = chatLeftPx
         assertTrue("半途拖动时聊天舞台应已偏离左缘 (midDragLeft=$midDragLeft)", midDragLeft > 10f)
 
-        // 半途禁用拖动（例如弹出覆盖层导致 backHandlerEnabled 变 false），随后松手
         backEnabled = false
         compose.mainClock.advanceTimeByFrame()
         compose.onRoot().performTouchInput { up() }

@@ -76,12 +76,10 @@ class DiagScriptsTest {
             listOf("20261119-095950-k2.log", "20261119-095820-k0.log"),
             files.filter { it.kind == LogKind.Finished }.map { it.name },
         )
-        // agy 日志与 claude 调试日志同属 debug 类别，按修改时间倒序排列
         assertEquals(
             listOf("run.log", "abc.txt"),
             files.filter { it.kind == LogKind.Debug }.map { it.name },
         )
-        // 属于哪种工具照核心给的
         assertEquals(
             listOf("agy", "claude"),
             files.filter { it.kind == LogKind.Debug }.map { it.harness },
@@ -122,7 +120,6 @@ class DiagScriptsTest {
                 0,
                 harness = "agy",
             )
-        // 核心没给工具名的调试日志放在 debug/ 下
         val unknown = LogFile(LogKind.Debug, "$home/elsewhere/x.log", 10, 0)
         val files =
             DiagBundle.files(
@@ -172,7 +169,6 @@ class DiagScriptsTest {
         )
     }
 
-    /** 真跑一遍版本号探测脚本（临时 HOME，假的 claude 与 agy），核对脚本和解析对得上。 */
     @Test
     fun probeScriptRunsInBash() {
         TestDeps.require("Linux 的 bash", File("/proc/self/cmdline").exists())

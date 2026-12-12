@@ -41,7 +41,6 @@ internal class QuestionAnswer {
         else ""
 }
 
-// 按题目编号保存，收起、切换会话和中途插入的权限确认都不影响正在输入的答案。
 class QuestionDrafts {
     private val entries = linkedMapOf<String, Pair<String, QuestionAnswer>>()
 

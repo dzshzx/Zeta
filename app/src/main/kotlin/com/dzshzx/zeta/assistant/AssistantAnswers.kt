@@ -53,7 +53,6 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 回答区左右的留白。 */
 private val ReplyInset = 16.dp
 
 /**
@@ -76,7 +75,6 @@ internal fun ReplyArea(
         appear.animateTo(1f, tween(210, delayMillis = 45, easing = EmphasizedEasing))
     }
     val scroll = rememberScrollState()
-    // 整个回答区共用一个 Markdown 缓存，回答区存活期间不换
     val cache = remember { StreamingMarkdownStateCache() }
     val view = reply()
     DiscardFinishedAnswers(cache, view?.entries)
@@ -127,15 +125,11 @@ internal fun ReplyArea(
     }
 }
 
-/**
- * 回答答完、逐字显现收尾以后，把它的流式状态从 [cache] 里清掉：清掉了回答才换成可选中的静态视图，不清的话一直走流式分支， 条目重组或回收后还会先显示一段流式视图。正在流式输出的回答留着。
- */
 @Composable
 internal fun DiscardFinishedAnswers(
     cache: StreamingMarkdownStateCache,
     entries: List<ReplyEntry>?,
 ) {
-    // 按值比较：逐字增长时集合不变，清理协程不重启
     val streaming =
         remember(entries) {
             entries.orEmpty().mapNotNullTo(HashSet()) { entry ->
@@ -165,7 +159,6 @@ private fun ReplyRow(
     }
 }
 
-/** 问题气泡：右下角收尖，其余三角 16dp。 */
 private val QuestionShape =
     SquircleShape(
         topStart = ZetaCorner.Card,
@@ -174,7 +167,6 @@ private val QuestionShape =
         bottomStart = ZetaCorner.Card,
     )
 
-/** 用户的一问：靠右，第一问上面先放带上的屏幕。 */
 @Composable
 private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette) {
     val bubble = MiuixTheme.colorScheme.userBubble
@@ -226,7 +218,6 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
     }
 }
 
-/** 一组思考和工具调用：默认收起，点标题行展开逐步的时间线。 */
 @Composable
 private fun WorkRow(item: WorkItem) {
     var open by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -249,7 +240,6 @@ private fun WorkRow(item: WorkItem) {
     }
 }
 
-/** 状态行：不能点，等用户处理时是盾牌图标，其余是灯泡。 */
 @Composable
 private fun StatusRow(status: ReplyEntry.Status) {
     FoldHeaderRow(

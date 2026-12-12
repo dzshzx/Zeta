@@ -81,7 +81,6 @@ func TestCodexSkillsInitializeAndChangedNotification(t *testing.T) {
 		t.Fatalf("grill-me entry = %+v", grillEntry)
 	}
 
-	// 触发 skills/changed 通知，应重新拉取并发出 commands_updated
 	h.srv.notify("skills/changed", map[string]any{})
 	updated := h.waitEvent(func(m map[string]any) bool {
 		return m["type"] == "system" && m["subtype"] == "commands_updated"
@@ -170,7 +169,6 @@ func TestCodexSkillInvocationForwardingAndConflict(t *testing.T) {
 		t.Fatal("timeout waiting for $review turn/start")
 	}
 
-	// 3. 路径 /grill-me/foo.go 不触发技能
 	h.sendInbound(map[string]any{
 		"type":    "user",
 		"uuid":    "u-3",
@@ -185,7 +183,6 @@ func TestCodexSkillInvocationForwardingAndConflict(t *testing.T) {
 		t.Fatal("timeout waiting for path turn/start")
 	}
 
-	// 4. /review 仍走 review/start
 	h.sendInbound(map[string]any{
 		"type":    "user",
 		"uuid":    "u-4",

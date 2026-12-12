@@ -143,7 +143,6 @@ class SessionHandoff(private val onHubHandOver: (() -> Unit)? = null) {
         problem = null
     }
 
-    /** 将 `zeta-hub` 推来的接管状态投射到界面。 */
     internal fun applyHubState(handing: Boolean, problem: String?) {
         this.handing = handing
         this.problem = problem

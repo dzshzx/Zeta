@@ -19,7 +19,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 回答里写的图片文件经中枢 `image` RPC（kind="file", path, conv_id, subagent_id）取图与删图回退，以及文件版本变更刷新缓存。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,7 +55,6 @@ class ImageStoreFallbackTest {
             assertEquals("conv-1", call.str("conv_id"))
             assertEquals("sub-7", call.str("subagent_id"))
 
-            // 命中内存缓存后不再重发 RPC
             transport.clearCalls()
             assertSame(shown, ImageStore.cached(file, backend))
             assertNotNull(ImageStore.original(file, backend))
@@ -73,7 +71,6 @@ class ImageStoreFallbackTest {
             )
             assertTrue(transport.calls("image").isEmpty())
 
-            // 文件版本变化后缓存键不同，会重新取图
             val updated = FileImage("/workspace/gone/shot.png", version = "v2")
             assertNull(ImageStore.cached(updated, backend))
             val refreshed =

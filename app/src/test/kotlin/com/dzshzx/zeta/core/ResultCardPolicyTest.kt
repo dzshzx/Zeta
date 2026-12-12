@@ -112,7 +112,6 @@ class ResultCardPolicyTest {
             ResultCardPolicy.Outcome("API Error: 529 overloaded", failed = true),
             ResultCardPolicy.outcome(items),
         )
-        // 不是错误的提示（比如“已停止”）不算出错
         val stopped =
             listOf(
                 UserItem("u1", "x"),

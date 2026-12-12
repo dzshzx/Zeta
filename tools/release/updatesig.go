@@ -20,7 +20,6 @@ const (
 	updateKeyEnv = "ZETA_UPDATE_SIGNING_KEY"
 )
 
-// registeredUpdateKey 读 release/update-signing.pub：一行公钥的标准 base64。
 func registeredUpdateKey(root string) (ed25519.PublicKey, error) {
 	data, err := os.ReadFile(filepath.Join(root, updateKeyFile))
 	if err != nil {
@@ -33,7 +32,6 @@ func registeredUpdateKey(root string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(raw), nil
 }
 
-// updateSigningKey 从环境变量取私钥，并核对它与登记的公钥 pub 是一对：不是一对时签出来的清单桌面版全都不认。
 func updateSigningKey(pub ed25519.PublicKey) (ed25519.PrivateKey, error) {
 	value := os.Getenv(updateKeyEnv)
 	if value == "" {
@@ -50,7 +48,6 @@ func updateSigningKey(pub ed25519.PublicKey) (ed25519.PrivateKey, error) {
 	return key, nil
 }
 
-// signUpdate 给 dir 里的 update.json 签名，写出 update.json.sig。
 func signUpdate(dir string, key ed25519.PrivateKey) error {
 	data, err := os.ReadFile(filepath.Join(dir, updateFile))
 	if err != nil {
@@ -60,7 +57,6 @@ func signUpdate(dir string, key ed25519.PrivateKey) error {
 	return os.WriteFile(filepath.Join(dir, sigFile), []byte(sig+"\n"), 0o644)
 }
 
-// checkUpdateSig 核对 dir 里的 update.json.sig 是 pub 对 update.json 的签名。
 func checkUpdateSig(dir string, pub ed25519.PublicKey) error {
 	data, err := os.ReadFile(filepath.Join(dir, updateFile))
 	if err != nil {

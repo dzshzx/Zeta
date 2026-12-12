@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core.hub.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** `state.delta` 应答的强类型线协议模型（对应 `hub/mobile.StateDelta`）。 */
 @Serializable
 internal data class StateDeltaWire(
     val seq: Long = 0L,
@@ -25,7 +24,6 @@ internal data class StateDeltaWire(
     @SerialName("accounts_changed") val accountsChanged: Boolean = false,
 )
 
-/** 全量状态快照（对应 `hub/mobile.State`）。 */
 @Serializable
 internal data class StateWire(
     val seq: Long = 0L,
@@ -40,7 +38,6 @@ internal data class StateWire(
     val side: SideWire? = null,
 )
 
-/** 设备清单单行（对应 `hub/mobile.Device`）。 */
 @Serializable
 internal data class DeviceWire(
     val id: String = "",
@@ -61,7 +58,6 @@ internal data class DeviceWire(
     @SerialName("needs_debian") val needsDebian: Boolean? = null,
 )
 
-/** 会话列表单行（对应 `hub/mobile.Session`）。 */
 @Serializable
 internal data class SessionWire(
     val backend: String = "",
@@ -85,7 +81,6 @@ internal data class SessionWire(
     @SerialName("session_link") val sessionLink: String = "",
 )
 
-/** 侧栏辅助状态（对应 `hub/mobile.Side`）。 */
 @Serializable
 internal data class SideWire(
     val searching: Boolean = false,
@@ -95,7 +90,6 @@ internal data class SideWire(
     @SerialName("drafts_forgotten") val draftsForgotten: List<String>? = null,
 )
 
-/** 侧栏后台对话单行（对应 `hub/mobile.BackgroundChat`）。 */
 @Serializable
 internal data class BackgroundChatWire(
     val backend: String = "",
@@ -105,8 +99,6 @@ internal data class BackgroundChatWire(
     val tasks: Int = 0,
     val harness: String = "",
 )
-
-// ---- 会话列表 RPC 参数与应答 ----
 
 @Serializable internal data class SessionRefWire(val backend: String, val id: String)
 

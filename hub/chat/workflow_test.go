@@ -15,7 +15,6 @@ func workflowTask(st tasks.State, phases ...coreapi.WorkflowPhase) tasks.Task {
 		StartedAt: 1000, Workflow: &coreapi.Workflow{Name: "cleanup", Tokens: 715_000, Phases: phases}}
 }
 
-// 运行中以后台任务里的进度为准：它有没开始的阶段和排队的；执行树里那份只有已经开始的。
 func TestWorkflowRunWhileRunning(t *testing.T) {
 	s := State{Process: true,
 		Tasks: []tasks.Task{workflowTask(tasks.StateRunning,
@@ -58,7 +57,6 @@ func TestWorkflowRunWhileRunning(t *testing.T) {
 	}
 }
 
-// 停在两批子代理之间：还没完，当前阶段是最后派过的那个。
 func TestWorkflowRunBetweenBatches(t *testing.T) {
 	s := State{Process: true, Tasks: []tasks.Task{workflowTask(tasks.StateRunning, coreapi.WorkflowPhase{Title: "扫描", Total: 2, Done: 2}, coreapi.WorkflowPhase{Title: "汇总"})}}
 	if r := s.WorkflowRuns("zh-Hans")[0]; r.Current != 0 || r.Mark != WorkflowRunning || r.Summary != "" {
@@ -73,7 +71,6 @@ func TestWorkflowRunBetweenBatches(t *testing.T) {
 	}
 }
 
-// 结束后以执行树读到的整份结果为准；聊天里那行写结局。
 func TestWorkflowRunRecord(t *testing.T) {
 	done := coreapi.WorkflowRunSummary{ID: "w1", Title: "清理", Status: sessionproto.AgentNodeCompleted, StartedAt: 1000, EndedAt: 321_000,
 		Workflow: &coreapi.Workflow{Name: "cleanup", Phases: []coreapi.WorkflowPhase{{Title: "修改", Total: 11, Done: 10, Failed: 1}, {Title: "返修"}}}}
@@ -119,7 +116,6 @@ func TestWorkflowRunRecord(t *testing.T) {
 	}
 }
 
-// 工作流页：正在做的阶段在最前并展开，里面失败的在前、排队的没有 id；子代理不进执行树看板。
 func TestWorkflowPage(t *testing.T) {
 	node := func(id, phase, status string, start int64) coreapi.AgentTreeNode {
 		return coreapi.AgentTreeNode{ID: id, ParentID: "w1", Label: "审查:" + id, Phase: phase, Status: status, Model: "claude-haiku-5-5", StartedAt: start, UpdatedAt: start + 38_000,

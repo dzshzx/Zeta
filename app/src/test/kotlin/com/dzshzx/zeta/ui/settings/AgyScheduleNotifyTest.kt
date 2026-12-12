@@ -25,7 +25,6 @@ import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 定时任务与通知触发里的 Antigravity 权限配置：四项模式加全部放行开关、切换工具规整、以及通知触发开启全部放行时的高风险提示。 */
 class AgyScheduleNotifyTest : ComposeUiTest() {
     @Test
     fun migratePermissionForHarnessSplitsBypassAndClearsAllowAll() {
@@ -184,7 +183,6 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.settingsFollowAgyAllowAll()).assertExists()
     }
 
-    /** 打开通知触发页时，权限提示行在首帧就在位，后续刷新不会把规则列表往下顶。 */
     @Test
     fun notifyTriggerPermissionBannerDoesNotShiftListAfterFirstFrame() {
         val runtime = Fixtures.readyRuntime(app)
@@ -213,7 +211,6 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.notifyListenerMissing()).assertExists()
         val initialTop = compose.onNodeWithText("取件码规则").getUnclippedBoundsInRoot().top
         compose.mainClock.advanceTimeBy(1_500)
-        // 等待 Dispatchers.IO 定时刷新一轮写回并完成重组
         awaitMain(3_000L) {
             compose.waitForIdle()
             compose
@@ -225,7 +222,6 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         assertEquals(initialTop, afterTop)
     }
 
-    /** 打开定时任务页时，精确闹钟权限提示行在首帧就在位，后续刷新不会把任务列表往下顶。 */
     @Test
     fun schedulePermissionBannerDoesNotShiftListAfterFirstFrame() {
         val runtime = Fixtures.readyRuntime(app)
@@ -253,7 +249,6 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.settingsScheduleExactAlarmMissing()).assertExists()
         val initialTop = compose.onNodeWithText("早间巡检").getUnclippedBoundsInRoot().top
         compose.mainClock.advanceTimeBy(1_500)
-        // 等待 Dispatchers.IO 定时刷新一轮写回并完成重组
         awaitMain(3_000L) {
             compose.waitForIdle()
             compose
@@ -265,7 +260,6 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         assertEquals(initialTop, afterTop)
     }
 
-    /** 打开权限健康页时，在后台线程异步加载本地权限快照，加载完成后不再显示「检查中」。 */
     @Test
     fun permissionHealthScreenLoadsSnapshotAsynchronously() {
         val runtime = Fixtures.readyRuntime(app)

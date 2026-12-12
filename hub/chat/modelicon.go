@@ -81,7 +81,6 @@ func claudeIconKey(series string) string {
 	return ModelIconGeneric
 }
 
-// modelIconKeyWithName 在 ID 未写明 Orchestrator 元素（如无后缀或自定义显示名）时，优先按目录显示名里的预设元素解析。
 func modelIconKeyWithName(id, displayName string) string {
 	norm := strings.ToLower(strings.TrimSpace(id))
 	if strings.HasPrefix(norm, "gemini-pro-orchestrator") && displayName != "" {

@@ -62,7 +62,6 @@ import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 编辑页上逐个勾选的常用工具（工具描述里标了 common 的）；别的（比如 MCP 工具 mcp__服务器__工具）写进“其他工具”。 */
 private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
     desc.commonTools.map { it.name to it.label }
 
@@ -85,7 +84,6 @@ internal fun ClaudeAgentsScreen(
     val state = rememberConfigState<List<Subagent>>()
     var inspected by remember { mutableStateOf<Subagent?>(null) }
     var deleting by remember { mutableStateOf<Subagent?>(null) }
-    // 编辑器：null 关着；agent 为 null 是新建。openId 每次打开递增，快关快开新建页时重置表单，进程重建时保留完整 Subagent 快照。
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editor by
         rememberSaveable(stateSaver = AgentEditorTargetSaver) {
@@ -108,7 +106,6 @@ internal fun ClaudeAgentsScreen(
         title = "Subagent",
         onBack = onBack,
         actions = {
-            // 一次也没读出来时只有卡片里的出错行：读不出目录也加不了，不放添加
             if (state.value != null || state.loadError == null) {
                 IconActionButton(
                     MiuixSymbolIcons.Add,
@@ -192,7 +189,6 @@ internal fun ClaudeAgentsScreen(
                     else ->
                         list.forEach { agent ->
                             item(key = agent.file) {
-                                // 点开是详情面板，不是另一页：不带箭头
                                 BasicComponent(
                                     title = agent.name.ifBlank { agent.file },
                                     summary = agent.description.clipLine(90).ifBlank { null },
@@ -228,7 +224,6 @@ internal fun ClaudeAgentsScreen(
     }
 }
 
-/** 详情里列的已选工具：用核心给的叫法（和 tools 同下标），没给时照工具名；没写 tools 是全部工具，空清单是没有工具。 */
 private fun shownTools(agent: Subagent): List<String> {
     val tools = agent.tools ?: return listOf(Strings.setupAgentsAllTools())
     if (tools.isEmpty()) return listOf(Strings.setupAgentsNoTools())
@@ -314,7 +309,6 @@ internal data class AgentFormState(
     }
 }
 
-/** 新建或编辑一个 Subagent：名称、什么时候用、模型、工具、系统提示词。 */
 @Composable
 private fun AgentEditor(
     backend: String,
@@ -364,7 +358,6 @@ private fun AgentEditor(
         onBack = onBack,
     ) {
         item(key = "name") {
-            // 保存为 ~/.claude/agents/<名称>.md
             FieldGroup(
                 title = Strings.setupAgentsName(),
                 footer = Strings.setupAgentsNameFooter(),
@@ -451,7 +444,6 @@ private fun AgentEditor(
                 ListNotice(it, StatusTone.Error)
             }
         }
-        // 保存按钮灰着的时候说一下缺什么
         if (!valid && (form.name.isNotEmpty() || form.description.isNotEmpty())) {
             item(key = "missing") {
                 ListNotice(missingFieldHint(form.name), StatusTone.Error)
@@ -460,7 +452,6 @@ private fun AgentEditor(
     }
 }
 
-/** 勾选的常用工具（按当前 harness 常用工具顺序）加上「其他工具」里用逗号分开的那些。 */
 private fun chosenTools(checked: Set<String>, others: String, desc: HarnessDesc): List<String> =
     commonTools(desc).map { it.first }.filter { it in checked } +
         others.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
@@ -472,7 +463,6 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 具体 ID 精确匹配，只有工具的固定别名忽略大小写。 */
 private fun agentModelValue(
     desc: HarnessDesc,
     models: List<HubModelChoice>,
@@ -482,7 +472,6 @@ private fun agentModelValue(
     return desc.subagentModels.firstOrNull { it.value.equals(model, true) }?.value ?: model
 }
 
-/** 选模型和思考强度；文件里写的不在选项里时把它加到最后，原样保留。 */
 @Composable
 private fun AgentModelGroup(
     model: String,
@@ -537,7 +526,6 @@ private fun AgentModelGroup(
     }
 }
 
-/** 编辑页的一行下拉；[value] 不在 [baseOptions] 里时把它加到最后，按 [unknown] 显示。 */
 @Composable
 private fun OptionDropdown(
     title: String,
@@ -558,7 +546,6 @@ private fun OptionDropdown(
         it?.let(onChange)
     }
 
-/** 「工具」一组：全部工具，或者勾选常用工具再补写其他工具。 */
 @Composable
 private fun AgentToolsGroup(
     desc: HarnessDesc,
@@ -570,8 +557,6 @@ private fun AgentToolsGroup(
     onOthersChange: (String) -> Unit,
     enabled: Boolean,
 ) {
-    // “其他工具”写 MCP 工具：mcp__服务器名（整个服务器）或 mcp__服务器名__工具名；Zeta 的手机工具是 mcp__phone__ 开头的
-    // 全部工具关掉时说明挪到“其他工具”输入框下面，那里才写得到工具名
     Column {
         PreferenceGroup(
             title = Strings.setupAgentsTools(),

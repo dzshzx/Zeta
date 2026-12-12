@@ -192,7 +192,6 @@ func ParentPath(p string) string {
 	return path.Dir(clean)
 }
 
-// ChildPath 返回 parent 下名为 name 的子目录路径。
 func ChildPath(parent, name string) string {
 	if !strings.HasPrefix(parent, "/") {
 		parent = "/"
@@ -210,7 +209,6 @@ func InitialPath(current, defaultCwd, home string) string {
 	return "/"
 }
 
-// IsHidden 判断文件夹名是否为隐藏文件夹（以点开头）。
 func IsHidden(name string) bool { return strings.HasPrefix(name, ".") }
 
 // VisibleEntries 按 showHidden 过滤文件夹列表，返回新切片（不修改原切片）。
@@ -284,7 +282,6 @@ func lastTwoSegments(p string) string {
 	return path.Base(dir) + "/" + path.Base(clean)
 }
 
-// Status 返回当前选择器应展示的视觉状态。
 func (s *State) Status() Status {
 	switch {
 	case s.Unreachable != "":
@@ -393,10 +390,8 @@ func (s *State) BeginLoad(rawPath string) (string, uint64, bool) {
 	return norm, s.listSeq, true
 }
 
-// SubmitInput 提交路径栏里的当前输入（「前往」/回车）。
 func (s *State) SubmitInput() (string, uint64, bool) { return s.BeginLoad(s.Input) }
 
-// Enter 进入当前目录下的子文件夹 name。
 func (s *State) Enter(name string) (string, uint64, bool) {
 	return s.BeginLoad(ChildPath(s.Path, name))
 }

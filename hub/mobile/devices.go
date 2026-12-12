@@ -17,9 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 设置首页的设备一组、设备页（改名、默认工作目录）和「常规」。连接开关和删除是 mobile.go 的
-// connect、remove。
-
 type (
 	deviceRenameParams struct {
 		ID   string `json:"id"`
@@ -78,7 +75,6 @@ type (
 	}
 )
 
-// optBool 区分 JSON 字段未提供、显式 null（清空该键）与显式 bool 值，供三态 dark 使用。
 type optBool struct {
 	set bool
 	val *bool
@@ -115,7 +111,6 @@ type PinsReply struct {
 }
 
 func init() {
-	// settings.open 在打开设置时让各台还没读过的账号、额度读一遍（首页那一行右边要写）。
 	onLoop("settings.open", func(c *Core, _ none) (any, error) {
 		for _, x := range c.hub.Hosts() {
 			c.refreshDeviceAll(x.ID)

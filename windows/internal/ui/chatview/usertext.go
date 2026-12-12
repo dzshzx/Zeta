@@ -24,7 +24,6 @@ func (ch *Chat) bubbleText(c *ui.Context, it items.Item) ui.Element {
 	return ui.RichText(c, styledSpans(it.Text, marks, ms, cur, soft, strong)...)
 }
 
-// userMarks 是用户消息 it 着色的区间，Start、End 是原文里的字节位置（查找的命中、切 ui.Span 都按字节算）。
 func (ch *Chat) userMarks(k *widget.Colors, it items.Item) []ui.TextRange {
 	m := ch.marks[it.ID]
 	if m == nil {
@@ -34,7 +33,6 @@ func (ch *Chat) userMarks(k *widget.Colors, it items.Item) []ui.TextRange {
 	return m.Of(k, it.Text, runesToBytes)
 }
 
-// runesToBytes 把按码位数算的区间就地换成 text 里的字节位置。
 func runesToBytes(text string, ranges []ui.TextRange) {
 	if len(ranges) == 0 {
 		return

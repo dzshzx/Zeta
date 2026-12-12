@@ -83,11 +83,9 @@ internal constructor(
         )
     }
 
-    /** Zeta 之外经 root 连进来用手机工具的客户端（[PhoneHost.bridgeFoci]）。 */
     internal val bridgeFoci: List<BridgeFocus>
         get() = phoneHost.bridgeFoci
 
-    /** 手机本机 Debian 单次执行 `zeta-helper` 子命令的封装。 */
     private val localHelper = LocalHelper(ensureLocalHelper)
 
     internal fun createOverlayFocus(
@@ -162,7 +160,6 @@ internal constructor(
     val localEnvDefaultCwd: String?
         get() = settings.env?.defaultCwd
 
-    /** 启动平台后台能力（定时任务重武装与手机工具宿主）。 */
     fun startServices() {
         scheduleRunner.onAppStart()
         phoneHost.start()

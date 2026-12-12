@@ -22,7 +22,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 菜单开着时按系统返回键：只收起菜单，页面自己的返回不触发。 */
 class MenuBackTest : ComposeUiTest() {
     @Test
     fun backClosesMenuNotPage() {
@@ -34,7 +33,6 @@ class MenuBackTest : ComposeUiTest() {
         assertEquals("返回键落到了页面上", 0, pageBacks)
     }
 
-    /** 二级菜单开着时：先收起二级菜单，一级菜单还在；再按一次才收起一级菜单。 */
     @Test
     fun backClosesSecondaryFirst() {
         var pageBacks = 0
@@ -54,7 +52,6 @@ class MenuBackTest : ComposeUiTest() {
         assertEquals(0, pageBacks)
     }
 
-    /** LongPressMenu 展开中被禁用后 expanded 清零，重新启用不会凭空弹出。 */
     @Test
     fun longPressMenuClearsExpandedWhenDisabled() {
         var enabled by mutableStateOf(true)

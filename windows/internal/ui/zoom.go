@@ -13,10 +13,8 @@ import (
 // 缩放交给 mygo 的 Context.SetZoom：它在系统的 DPI 缩放之上再乘这个倍数，按放大后的分辨率重新排版、绘制，
 // 所以 widget 里按 100% 写的尺寸不用改，也不另乘系统缩放（150% 的屏上选 125%，实际是 1.5×1.25）。
 
-// zoomLevels 是能选的档位（百分数），从小到大；100 是默认。
 var zoomLevels = []int{67, 75, 80, 90, 100, 110, 125, 150, 175, 200}
 
-// zoomLevel 是 percent 落在哪一档：存着的不是档位上的数时取最近的一档。
 func zoomLevel(percent int) int {
 	best := 100
 	for _, z := range zoomLevels {
@@ -34,7 +32,6 @@ func abs(n int) int {
 	return n
 }
 
-// zoomStep 是 percent 往上（step 1）或往下（-1）的下一档，到头了不动。
 func zoomStep(percent, step int) int {
 	at := 0
 	for i, z := range zoomLevels {
@@ -46,7 +43,6 @@ func zoomStep(percent, step int) int {
 	return zoomLevels[at]
 }
 
-// setZoom 换到 percent 那一档，马上存；下一帧 View 交给 mygo。
 func (a *App) setZoom(percent int) {
 	if percent == a.zoom {
 		return
@@ -58,7 +54,6 @@ func (a *App) setZoom(percent int) {
 // applyZoom 每帧把缩放交给窗口（没变时 mygo 什么也不做）。
 func (a *App) applyZoom(c *ui.Context) { c.SetZoom(float32(a.zoom) / 100) }
 
-// zoomRow 是设置「常规」外观一组里的界面缩放：下拉选一档。
 func (a *App) zoomRow(l *widget.List) {
 	c := l.Context()
 	labels := make([]string, len(zoomLevels))

@@ -64,35 +64,20 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 
 private const val MaxAttachments = 4
 
-/**
- * 聊天页。根上是 Miuix 的 Scaffold（页面上的对话框、菜单都画在它里面），顶栏是 Miuix 的玻璃小顶栏，中间换成对话标题和模型切换。
- * 内容录进页面背景（[rememberPageBackdrop]），顶栏光晕、对话框和菜单拿它做毛玻璃；做法同 MiuixPageScaffold，
- * 只是聊天页铺整页底色（background），输入栏在内容里跟着键盘走。
- */
 @Composable
 fun ChatScreen(
-    /** 打开侧栏（历史对话）；侧栏一直开着时是 null，顶栏不放这个钮。 */
     onOpenPane: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onOpenInstall: () -> Unit,
     onOpenLogin: (String) -> Unit,
-    /** 打开远程主机设置页（手机上没有 Debian 环境时连远程主机）。 */
     onOpenRemoteHosts: () -> Unit = {},
-    /** 打开后台任务面板，参数是对话的 key。 */
     onOpenTasks: (String) -> Unit = {},
-    /** 只有协同工作板时从任务条一步直达看板页，参数是对话的 key。 */
     onOpenSwarm: (String) -> Unit = onOpenTasks,
-    /** 只有多代理执行树时从任务条一步直达看板页，参数是对话的 key。 */
     onOpenAgentTree: (String) -> Unit = onOpenTasks,
-    /** 打开一次工作流的页面：对话的 key、哪一次。 */
     onOpenWorkflow: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
-    /** 打开对话产物页，参数是对话的 key。 */
     onOpenArtifacts: (String) -> Unit = {},
-    /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）或执行树节点 ID。 */
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
-    /** 打开普通后台任务的详情：对话的 key、任务 ID。 */
     onOpenTask: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
-    /** 侧栏开着：聊天页被推到一边，等用户回应的请求先不弹，收起侧栏后再弹。 */
     paneOpen: Boolean = false,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null,
 ) {
@@ -101,17 +86,14 @@ fun ChatScreen(
     val conversation = conversations.current
     val find = remember(conversation) { ChatFindState() }
     val listState = remember(conversation) { LazyListState() }
-    // 对话能不能显示：要靠 Debian 的主机等它就绪，直连的远程主机不用
     val usable = deviceSettings.usable(conversation.backend)
     SyncChatEntry(deviceSettings = deviceSettings, conversation = conversation, usable = usable)
     val pageBackdrop = rememberPageBackdrop()
-    // 跨对话保持远程目录选择器打开序号单调递增；其他流转态随对话切换自动重置
     val remoteCwdKeys = remember { RemoteCwdKeyCounter() }
     val flow = remember(conversation) { ChatFlowState(remoteCwdKeys) }
     val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }
     val mcpAvailable = usable && Harnesses.desc(conversation.harness).caps.mcpPanel
     val context = LocalContext.current
-    // 不以 conversation 为键：切对话时退场动画沿用上一次实测底栏高度，避免瞬间归零下坠
     val backToBottom = remember { BackToBottomOverlayState() }
     val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
     // 挂在 Scaffold 外侧：Miuix 弹层（OverlayDialog / BottomSheetOverlayLayout，含计划审批页）
@@ -220,7 +202,6 @@ fun ChatScreen(
                                 onOpenSubagent = onOpenSubagent,
                                 onOpenTask = onOpenTask,
                             )
-                            // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
                             BackToBottomOverlay(usable = usable, state = backToBottom)
                         }
                     }
@@ -236,7 +217,6 @@ fun ChatScreen(
     }
 }
 
-/** 聊天页主区域：可用时渲染对话正文与底栏，否则渲染录进页面背景的断连或环境不可用提示。 */
 @Composable
 private fun ChatMainContent(
     conversation: Conversation,
@@ -257,7 +237,6 @@ private fun ChatMainContent(
     pageBackdrop: PageLayerBackdrop?,
 ) {
     if (usable) {
-        // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
         key(conversation) {
             CompositionLocalProvider(
                 LocalTextFinder provides find,
@@ -310,11 +289,9 @@ private fun rememberOpenConversationLink(conversation: Conversation): (String) -
     }
 }
 
-/** 有可结束的对话：当前主机可用且中枢报告存在可结束的存活进程或外部占用。 */
 private fun canEnd(usable: Boolean, conversation: Conversation): Boolean =
     usable && conversation.canEnd
 
-/** 新对话发第一条消息前可改启动项（由中枢 `composer.can_edit_launch` 给出）。 */
 private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean =
     usable && conversation.canEditLaunch
 
@@ -324,7 +301,6 @@ private fun SyncChatEntry(
     conversation: Conversation,
     usable: Boolean,
 ) {
-    // 须先拿到中枢首份设备快照再开空白新对话，避免冷启动时以默认 local 发 `new` 覆盖中枢保存的上次选中主机。
     if (!usable || !deviceSettings.devicesSynced) return
     LaunchedEffect(conversation) { conversation.ensureOpened() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -356,25 +332,16 @@ private fun ConversationBody(
     val drafts = LocalDrafts.current
     val platform = LocalPlatform.current
     val bridge = LocalHubBridge.current
-    // 回答流式输出时条目每秒变好几次；把 conversation.items 的订阅隔离在 ConversationMessagesLayer 内，
-    // 保证流式出字只重组消息列表，不打脏底栏输入区与外层作用域；hasItems 同样走 whileStarted，避免与内层生命周期口径分裂
     val hasItems = whileStarted { conversation.hasItems }
-    // 下面记住的这个对话的状态（草稿、消息操作、Markdown 缓存、引用路径等）不另以 conversation 做键：
-    // ConversationBody 只在 ChatScreen 的 key(conversation) 里调用，换了对话整块重建，这些状态跟着换一套
-    // 每一组步骤拿到的是同一个函数，列表里的步骤组不因上层重组而跟着重组
     val latestOpenSubagent by rememberUpdatedState(onOpenSubagent)
     val openSubagent = remember { { id: String -> latestOpenSubagent(conversation.key, id) } }
-    // 输入栏的内容（文字、图片、附带的路径）是这个对话的草稿，由 ComposerDrafts 按对话保管：切走再回来、Zeta 重开后都还在
     val draft = remember { drafts.of(conversation) }
     val input = draft.input
     val uploads = draft.uploads
     val markdownCache = remember { StreamingMarkdownStateCache() }
     val expandedThinking = remember { ExpandedThinkingTracker() }
     val scope = rememberCoroutineScope()
-    // 附件菜单里的“文件夹”“输入路径”：引用 Linux 里本来就有的路径
     val pathAttach = remember { PathAttach() }
-    // 选的、分享来的文件复制进对话所在的主机，让 Claude 用工具去读；图片另带一张缩小的随消息给模型先看。截屏只当图片附件。
-    // 读图片、复制文件在草稿那边跑，切到别的对话也会做完，落进这份草稿
     val sink = remember {
         IntakeSink(
             deviceSettings = deviceSettings,
@@ -386,19 +353,16 @@ private fun ConversationBody(
             backend = conversation.backend,
         )
     }
-    // 编辑、重新生成、删除一轮、分支
     val actions = remember {
         MessageActions(conversations, bridge, platform, conversation, draft, scope)
     }
     val pickers = rememberAttachmentPickers(sink::addFiles)
-    // 从外面送进来、定了放进这个对话的东西（分享、用 Zeta 打开、截屏）
     val incoming = conversations.incoming
     LaunchedEffect(incoming) {
         if (incoming == null) return@LaunchedEffect
         conversations.incoming = null
         sink.accept(incoming)
     }
-    // 撤回的排队消息（点了它，或按了停止）：放回输入框，接在已有草稿前面
     LaunchedEffect(conversation.recalled) {
         conversation.takeRecalled()?.let(sink::putBack)
     }
@@ -413,13 +377,9 @@ private fun ConversationBody(
     }
     SaveDraft(drafts, draft, actions)
     val prompts = rememberPromptsUi(input)
-    // 贴底跟随：内容增长时自动滚到底；用户向上拖动后停止，回到底部或点按钮后恢复；编辑消息期间不因列表裁短自动恢复
     val follow = rememberFollowBottom(listState, canAutoResume = { actions.editing == null })
-    // 打开查找时退出编辑，避免两套底栏状态交错
     LaunchedEffect(find.active) { if (find.active) actions.cancelEdit() }
-    // 长对话先只载入最近的一段，往上翻到顶附近时再接上更早的；“更早的记录”那行是列表的第一项
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
-    // 列表到底后接着上拖调起输入法，输入法开着时下拖收起
     val composerFocus = remember { FocusRequester() }
     val swipeKeyboard = rememberSwipeKeyboard(composerFocus)
     val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
@@ -504,7 +464,6 @@ private fun ConversationBody(
                 EmptyState(
                     conversation = conversation,
                     cwd = conversation.cwd,
-                    // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
                     needsLogin =
                         conversation.backend == Backends.LOCAL &&
                             platform.environment.loggedOut(conversation.harness),
@@ -521,7 +480,6 @@ private fun ConversationBody(
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
 }
 
-/** 仅包裹 pageBlurSource 节点的隔离作用域：静止冻结态切换与容器尺寸更新只重组这里，不波及底栏与消息列表。 */
 @Composable
 private fun ChatBlurSourceBox(
     backdrop: PageLayerBackdrop?,
@@ -557,7 +515,6 @@ private fun ChatBlurSourceBox(
             containerSize = containerSize,
             expandedThinking = expandedThinking,
         )
-    // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { containerSize = it }
@@ -566,7 +523,6 @@ private fun ChatBlurSourceBox(
     )
 }
 
-/** 聊天主体布局：先测量底栏拿本帧精确像素高度，再同帧测量消息列表与空状态页，最后仍按「主体内容 → 底栏」叠放。 待回应弹层展开导致底栏暂不渲染时沿用上次实测高度，避免底层列表突然下坠。 */
 @Composable
 private fun ChatBottomAwareLayout(
     modifier: Modifier,
@@ -616,7 +572,6 @@ private fun ChatBottomAwareLayout(
     SubcomposeLayout(modifier = modifier, measurePolicy = measurePolicy)
 }
 
-/** 仅包裹消息列表与查找驱动的内层作用域：流式出字只让这里重组，输入栏与外层对话壳完全跳过。 */
 @Composable
 private fun ConversationMessagesLayer(
     conversation: Conversation,
@@ -636,7 +591,6 @@ private fun ConversationMessagesLayer(
 ) {
     val items = whileStarted { conversation.listItems }
     DiscardFinishedMarkdownStates(markdownCache, items)
-    // 按值比较：回答逐字增长时各轮能做的操作不变，TurnIndex 还是原来那个，屏幕上别的消息不跟着重组
     val turnList = remember(items) { userTurns(items) }
     val turns = remember(turnList) { TurnIndex(turnList) }
     val shown = actions.visible(items)

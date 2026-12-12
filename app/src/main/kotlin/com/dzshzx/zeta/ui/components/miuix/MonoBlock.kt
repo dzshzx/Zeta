@@ -20,10 +20,8 @@ import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 等宽块最高多高：长命令、长参数不把下面的操作钮顶出首屏，超出的在块里上下滚。 */
 private val MonoBlockMaxHeight = 260.dp
 
-/** 等宽块最多显示多少字：再长的截掉，末尾加省略号，免得一次排版几万字。 */
 private const val MONO_BLOCK_MAX_CHARS = 4000
 
 /**

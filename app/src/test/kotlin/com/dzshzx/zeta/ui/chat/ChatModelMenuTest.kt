@@ -38,7 +38,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 聊天页的模型菜单：空对话页从中央胶囊打开，有内容后从输入栏底栏的模型按钮打开；顶栏只显示信息。 */
 class ChatModelMenuTest : ComposeUiTest() {
     private fun composerJson(menu: ComposerModelMenu) =
         HubWireJson.encodeObject(
@@ -56,7 +55,6 @@ class ChatModelMenuTest : ComposeUiTest() {
             ),
         )
 
-    /** 在「更多模型」里点一个旧版本：这个对话换成它，菜单收起。 */
     @Test
     fun choosingAnOlderModel() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
@@ -107,7 +105,6 @@ class ChatModelMenuTest : ComposeUiTest() {
         assertTrue("菜单收起了", compose.onAllNodesWithText("Opus 4.6").fetchSemanticsNodes().isEmpty())
     }
 
-    /** 底栏模型按钮打开的菜单经 GlassTransformPopup 从锚点展开（与同排思考强度菜单一样），选项很多时仍限高：第一项可见，不低于按钮底边。 */
     @Test
     fun bottomBarModelMenuStaysAboveBottomBar() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
@@ -155,7 +152,6 @@ class ChatModelMenuTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        // 顶栏只显示信息：点标题不弹菜单
         compose.tap("长菜单测试")
         assertTrue(
             "点顶栏标题不应弹出模型菜单",
@@ -187,14 +183,12 @@ class ChatModelMenuTest : ComposeUiTest() {
         )
     }
 
-    /** 顶栏忙碌时副标题是实时状态：点它（或标题）不弹模型菜单。没标题时标题位写「工具 · 模型」、没有 ⌄； 模型按钮在底栏，点开才是模型菜单。 */
     @Test
     fun headerIsInfoOnlyWhileBusy() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("", listOf(UserItem("u1", "开始排查")))
         val conv = runtime.conversations.current
         conv.core {
-            // 真机上无标题时中枢补占位字「新对话」并带 untitled
             it.copy(
                 title = "新对话",
                 untitled = true,

@@ -14,10 +14,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 样例模型声明的思考强度档位。 */
 private val SampleEffortLevels = listOf("low", "medium", "high", "xhigh", "max")
 
-/** 中枢 `claudecfg.models` 返回的 Claude Code 模型清单样例（按最新/旧版分好层）。 */
 internal val ReportedModelChoices: HubModelChoices =
     HubModelChoices(
         source = HubModelChoices.SOURCE_HARNESS,
@@ -61,7 +59,6 @@ internal val ReportedModelChoices: HubModelChoices =
                     },
     )
 
-/** 中枢 `composer.model` 推送的 Claude Code 模型菜单样例。 */
 internal val ReportedComposerModelMenu: ComposerModelMenu =
     ComposerModelMenu(
         available = true,
@@ -78,9 +75,7 @@ internal val ReportedComposerModelMenu: ComposerModelMenu =
                 .map { ComposerModelChoice(it.value, it.label) },
     )
 
-/** 中枢下发的模型目录（[HubModelChoices]）、菜单投影（[ComposerModelMenu]）与界面分层菜单（[choiceEntries]）。 */
 class ModelMenuTest {
-    /** `claudecfg.effort` 解码保留按模型分档、已配置旧版模型与「其他模型」尾行。 */
     @Test
     fun effortConfigDecoderPreservesRowsAndInlineFields() {
         val raw =
@@ -104,7 +99,6 @@ class ModelMenuTest {
         assertEquals("high", decoded.rows[1].value)
     }
 
-    /** `claudecfg.models` 解码保留全部字段（来源、旧版标记、完整 ID 的可读名、思考强度档位、Orchestrator 预设名）。 */
     @Test
     fun configDecoderPreservesFullHubModelChoices() {
         val raw =
@@ -173,7 +167,6 @@ class ModelMenuTest {
         assertTrue(unknown.models.isEmpty())
     }
 
-    /** `choiceEntries` 按预分组的 lead / orchestrators / latest / older 直接出树，selected 为 null 时不勾任何项。 */
     @Test
     fun choiceEntriesRendersPreGroupedSectionsAndSelection() {
         val entries =
@@ -199,7 +192,6 @@ class ModelMenuTest {
         assertEquals("Opus 4.6", items[4].summary)
         assertTrue(items[4].children!!.flatMap { it.items }.single().selected)
 
-        // 接旧会话且未在对话内选模型（selected == null）：「默认」也不勾
         val fromSession =
             choiceEntries(
                     latest = listOf("opus" to "Opus 5.5"),
@@ -228,7 +220,6 @@ class ModelMenuTest {
         assertEquals("Opus 5.5", rows.single { it.selected }.text)
         rows.first { it.text == "Opus 5.5" }.onClick?.invoke()
         assertEquals("opus", selected)
-        // 模型菜单不可用时：允许切工具的新对话只保留工具切换，已有对话返回空列表
         val unavailableNew =
             buildAgentModelEntries(
                 menu = ComposerModelMenu(available = false),

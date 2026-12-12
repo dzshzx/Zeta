@@ -29,7 +29,6 @@ func answerMobileAgy(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, er
 	return json.RawMessage(`{}`), nil
 }
 
-// 设备默认工具（device.setharness）驱动首页设备行的额度提示与会话列表/对话状态的 harness 字段。
 func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -67,7 +66,6 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 	}
 }
 
-// 输入栏切换工具（composer.harness）与配置页模型列表（claudecfg.models 带 harness=agy）互不串缓存，且不可调模型显式序列化 effort_levels:[]。
 func TestMobileComposerHarnessAndModels(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
@@ -95,7 +93,7 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 		t.Fatalf("conv.harness: %s", hCall.JSON())
 	}
 	x.push(t, `"harness":"agy"`)
-	id := fullState(t, x.c).Devices[0].ID // 触发 modelMenu 启动 agy 的 ModelCatalog 查询
+	id := fullState(t, x.c).Devices[0].ID
 	until(t, x.c, x.changed, func() bool {
 		s := x.c.hub.CachedModelSource(id, "agy")
 		return s != nil && s.Ready()
@@ -121,7 +119,6 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 	}
 }
 
-// 多个 Orchestrator 预设在输入栏菜单里收进 Orchestrators 二级列表（短名 Neon/Carbon），用量显示友好模型名。
 func TestMobileComposerMultipleOrchestratorsAndUsageModelName(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
@@ -156,7 +153,6 @@ func TestMobileComposerMultipleOrchestratorsAndUsageModelName(t *testing.T) {
 	}
 }
 
-// 账号与中转路由带 harness=agy 时全部打到 AgyAccounts / AgyQuota，支持无 # 的回调链接登录。
 func TestMobileAccountsHarnessRouting(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	var codeCall, saveCall hubtest.Call

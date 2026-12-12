@@ -192,7 +192,6 @@ func TestSwitchCLIParityWithAcctRPC(t *testing.T) {
 	resolver := harness.AccountsResolver(e)
 	r := New(home)
 
-	// 经 switchcli 归档并添加中转，随后经 acctrpc 切换中转，再两边对比 list 结果与切换日志
 	if code, _, errOut := runCLI(t, r, "codex", "save"); code != 0 {
 		t.Fatalf("codex save: %s", errOut)
 	}
@@ -200,12 +199,10 @@ func TestSwitchCLIParityWithAcctRPC(t *testing.T) {
 		t.Fatalf("codex relay add: %s", errOut)
 	}
 
-	// 客户端 RPC 切到中转 r1
 	if _, err := acctrpc.Handle(context.Background(), resolver, "accounts.switch", "zh-Hans", json.RawMessage(`{"harness":"codex","name":"r1"}`)); err != nil {
 		t.Fatalf("acctrpc switch: %v", err)
 	}
 
-	// 核对 RPC 与 switchcli 的列表状态完全一致
 	rpcListRaw, err := acctrpc.Handle(context.Background(), resolver, "accounts.list", "zh-Hans", json.RawMessage(`{"harness":"codex"}`))
 	if err != nil {
 		t.Fatalf("acctrpc list: %v", err)
@@ -227,7 +224,6 @@ func TestSwitchCLIParityWithAcctRPC(t *testing.T) {
 		t.Fatalf("CLI 与 acctrpc 状态不一致：\nrpc=%+v\ncli=%+v", rpcSt, cliSt)
 	}
 
-	// 核对 acctrpc 切号同样写入统一 account-switches.jsonl
 	switches, bad, err := acctlog.ReadSwitches(acctlog.DataDir(home), acctlog.ToolCodex)
 	if err != nil || bad != 0 || len(switches) < 2 {
 		t.Fatalf("ReadSwitches(codex) = %+v (bad=%d err=%v)", switches, bad, err)
@@ -295,7 +291,6 @@ func TestSwitchCLIRejectsWhenActiveSessionRunning(t *testing.T) {
 		t.Fatalf("冷切换拒绝不应空等：%v", elapsed)
 	}
 
-	// agy 活跃进程同样立即拒绝冷切换
 	writeFile(t, filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
 		`{"id_token_email":"busy@agy.example","access_token":"tok-busy"}`, 0o600)
 	if code, _, errOut := runCLI(t, r, "agy", "save"); code != 0 {
@@ -339,12 +334,10 @@ func TestSwitchClaudeSettingsHonorsEnvOverrides(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	r := New(home)
 
-	// 建立中转目标并切换过去。
 	targetFile := filepath.Join(home, ".config", "claude-switch", "targets", "cpa.json")
 	writeFile(t, targetFile, `{"env":{"ANTHROPIC_BASE_URL":"https://cpa.example"}}`, 0o600)
 	writeFile(t, filepath.Join(home, ".local", "state", "claude-switch", "current"), "cpa\n", 0o600)
 
-	// 未设覆盖变量时正常输出中转目标路径。
 	code, out, errOut := runCLI(t, r, "claude", "settings")
 	if code != 0 || strings.TrimSpace(out) != targetFile {
 		t.Fatalf("默认应输出目标路径：code=%d out=%q err=%q", code, out, errOut)
@@ -367,7 +360,6 @@ func TestSwitchClaudeSettingsHonorsEnvOverrides(t *testing.T) {
 		t.Fatalf("自定义 CLAUDE_CONFIG_DIR 含 base url 时应抑制输出：code=%d out=%q err=%q", code, out, errOut)
 	}
 
-	// 即使终端带着自定义 CLAUDE_CONFIG_DIR，执行 switch claude 仍只记录默认槽位名，不被目录名污染。
 	dataDir := filepath.Join(home, "usage-data")
 	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
 	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"tok-a","refreshToken":"ref-a"}}`, 0o600)
@@ -385,7 +377,6 @@ func TestSwitchClaudeSettingsHonorsEnvOverrides(t *testing.T) {
 	}
 }
 
-// 终端列账号时还不知道套餐的号说「套餐未知」，不报占位名。
 func TestAccountSummaryPlanUnknown(t *testing.T) {
 	cases := map[string]accounts.Account{
 		"a@example.com · 套餐未知":            {Name: "agy-b", Email: "a@example.com", Subscription: "antigravity", Plan: "Antigravity", PlanCode: accounts.PlanUnknown},

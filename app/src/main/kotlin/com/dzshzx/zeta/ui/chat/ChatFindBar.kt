@@ -55,7 +55,6 @@ import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 聊天列表在根坐标里的范围，查找跳转时据此判断命中处在不在视野里。 */
 fun Modifier.findViewport(find: ChatFindState): Modifier = onGloballyPositioned {
     find.viewport = it.boundsInRoot()
 }
@@ -89,7 +88,6 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
                 segments += entry.second
             }
         }
-        // 不在列表里的（删掉、剪掉的）跟着丢掉
         answers = kept
         return segments
     }
@@ -123,14 +121,12 @@ fun ChatFindDriver(
     val latestItems by rememberUpdatedState(items)
     val latestLeading by rememberUpdatedState(leading)
     val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
-    // 打字和流式输出时节流而不是防抖：一直有新内容时也能定时算一遍
     LaunchedEffect(find, find.active, inline) {
         if (!find.active) return@LaunchedEffect
         val segments = FindSegments(inline)
         snapshotFlow { ChatFind.normalize(find.input) to latestItems }
             .conflate()
             .collect { (query, list) ->
-                // 命中和条目的先后（换选中哪个时用）都在后台算，主线程只收结果
                 val (found, order) =
                     withContext(Dispatchers.Default) { findMatches(segments, list, query) }
                 find.update(query, found, order)
@@ -159,7 +155,6 @@ fun ChatFindDriver(
     }
 }
 
-/** 查 [query] 的命中，和各条目在列表里的位置（有命中时才算）。 */
 private fun findMatches(
     segments: FindSegments,
     list: List<ChatItem>,
@@ -171,10 +166,6 @@ private fun findMatches(
     return found to list.withIndex().associate { it.value.id to it.index }
 }
 
-/**
- * 把命中处 [match]（在列表第 [index] 项）滚进视野：不在屏上的先滚到那条消息，等它排好版报上位置，再把命中处挪到视野上部三分之一处。 [topInset]
- * 是盖在列表上面的顶栏高度，[bottomInsetPx] 实时读取盖在列表底部的底栏高度，命中处离视野上下边不到 [margin] 时也挪。
- */
 private suspend fun scrollToMatch(
     find: ChatFindState,
     match: FindMatch,
@@ -237,7 +228,6 @@ private fun ChatFindInputRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 一直是展开（编辑）状态：出现时就拿到焦点，搜索键跳到下一个
         InputField(
             query = find.input,
             onQueryChange = { find.input = it },
@@ -286,8 +276,6 @@ private fun ChatFindInputRow(
 private fun ChatFindHintText(earlierLeft: Int, earlierProblem: String?) {
     Text(
         text =
-            // 载入更早记录的进度不写在这里：列表顶上的胶囊和命中计数（「正在查找」）已经说了；这行平时只有一行，
-            // 不因为载入中变成两行把搜索框顶上去
             if (earlierProblem != null)
                 Strings.chatFindHintEarlierFailed(earlierProblem, earlierLeft)
             else Strings.chatFindHint(),
@@ -297,7 +285,6 @@ private fun ChatFindHintText(earlierLeft: Int, earlierProblem: String?) {
     )
 }
 
-/** 查找栏里的命中计数：第几个/共几个；没有命中时看更早的记录还载不载。 */
 private fun matchCountText(
     index: Int,
     count: Int,
@@ -310,7 +297,6 @@ private fun matchCountText(
         else -> Strings.chatNoResults()
     }
 
-/** 查找栏的小按钮。 */
 @Composable
 private fun BarButton(
     icon: ImageVector,

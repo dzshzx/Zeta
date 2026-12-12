@@ -9,14 +9,13 @@ type ToolInfo struct {
 	Label   string `json:"label"`
 	Example string `json:"example"`
 
-	said locales.Msg // Label 那句话
+	said locales.Msg
 }
 
 func tool(name string, said locales.Msg, example string) ToolInfo {
 	return ToolInfo{Name: name, Example: example, said: said}
 }
 
-// in 是说明按语言 lang 填好的这一项。
 func (t ToolInfo) in(lang string) ToolInfo {
 	t.Label = t.said.In(lang)
 	return t

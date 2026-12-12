@@ -3,9 +3,7 @@ package com.dzshzx.zeta.xposed
 import android.os.Bundle
 import java.lang.reflect.Method
 
-/** 一次电源键快捷动作该怎么走。 */
 enum class PowerKeyRoute(val label: String) {
-    /** 不是电源键唤起助理（别的按键、别的动作）：原样放行，不记日志。 */
     NotOurs("不是电源键唤起助理"),
 
     /** 同一次按键刚显示过 Zeta 的会话，又派发来一次（imperceptible 和 long_press 两路）：直接忽略。 */
@@ -13,8 +11,6 @@ enum class PowerKeyRoute(val label: String) {
 
     /** 默认数字助理不是本包：放行给下一个钩子或原逻辑。正式版、测试版各带一个模块，可以同时启用， 各自只接管默认助理是自己的那一次，互不干扰；都不是时到小爱。 */
     NotMine("默认助理不是本包，放行"),
-
-    /** 锁屏中：走原逻辑，Zeta 不在锁屏上弹出对话。 */
     Locked("锁屏中，走原逻辑"),
 
     /** 显示当前默认助理（Zeta）的会话，成功才不再继续派发。 */
@@ -31,7 +27,6 @@ object PowerKeyPolicy {
     /** 长按电源键，以及 HyperOS 按下到一定时长时先派发的那一路（`postPowerLongPress`）。 */
     val SOURCES = setOf("long_press_power_key", "imperceptible_press_power_key")
 
-    /** 同一次按键的几路派发间隔多久以内算重复。 */
     const val DEDUP_WINDOW_MS = 1_000L
 
     fun matches(function: String?, source: String?): Boolean =

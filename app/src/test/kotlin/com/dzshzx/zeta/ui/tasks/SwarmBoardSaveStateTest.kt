@@ -23,7 +23,6 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 协同看板配置变更（转屏）后保留当前标签页、频道筛选、已结束成员展开状态和打开的成员详情。 */
 class SwarmBoardSaveStateTest : ComposeUiTest() {
     private fun sampleBoard(): SwarmPage {
         val channels = listOf(SwarmChannel(name = "general"), SwarmChannel(name = "design"))
@@ -102,7 +101,6 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        // 切到动态标签并筛选 design 频道
         compose.onNodeWithText(Strings.swarmTabFeed(2)).performClick()
         compose.waitForIdle()
         compose.onNode(hasText("#design") and hasClickAction()).performClick()
@@ -110,7 +108,6 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
         compose.onNodeWithText("设计频道消息二", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("默认频道消息一", substring = true).assertCountEquals(0)
 
-        // 模拟转屏重建
         tester.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
 
@@ -134,12 +131,10 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         compose.onAllNodesWithContentDescription(Strings.chatBack()).assertCountEquals(1)
-        // 点击成员打开子代理详情页（SlideInPage 叠在看板上，返回钮变为 2 个）
         compose.onNodeWithText("worker-a").performClick()
         compose.waitForIdle()
         compose.onAllNodesWithContentDescription(Strings.chatBack()).assertCountEquals(2)
 
-        // 模拟转屏重建，打开的成员详情页仍保留
         tester.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
         compose.onAllNodesWithContentDescription(Strings.chatBack()).assertCountEquals(2)

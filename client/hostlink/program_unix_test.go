@@ -20,7 +20,7 @@ func TestInstallInterruptedLeavesNothing(t *testing.T) {
 	c := exec.Command("bash", "-c", installFixture.InstallCommand(testName, installBinary))
 	c.Env = append(os.Environ(), "HOME="+home)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdin, err := c.StdinPipe() // 一直不关：像传到一半
+	stdin, err := c.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
 	}

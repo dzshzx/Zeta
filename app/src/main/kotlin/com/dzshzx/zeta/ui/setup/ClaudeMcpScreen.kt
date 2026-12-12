@@ -66,7 +66,6 @@ private fun stateLabel(state: McpState?): String =
         else -> Strings.setupMcpStateUnknown()
     }
 
-/** 服务器状态的语义：连上、连不上各一种，部分连上、要登录算警告，连接中算进行中；其余不上色（用设置行值的默认颜色）。 */
 private fun stateTone(state: McpState?): StatusTone? =
     when (state?.state) {
         "connected" -> StatusTone.Success
@@ -90,7 +89,6 @@ private fun typeLabel(type: String): String =
         else -> type
     }
 
-/** 配置的范围：user 是用户配置，local 是默认工作目录的本地配置（claude mcp add --scope 的叫法）。 */
 private fun scopeLabel(scope: String): String =
     when (scope) {
         "user" -> Strings.setupMcpScopeUser()
@@ -102,17 +100,11 @@ private fun scopeLabel(scope: String): String =
 private fun McpServer.target(): String =
     if (type == "stdio") (listOf(command) + args).joinToString(" ") else url
 
-/** 列表和详情里显示的状态：优先直接展示核心合成好的终态（如同名覆盖的 shadowed 状态），否则取健康检查结果。 */
 private fun McpStatus?.of(server: McpServer, failed: Boolean): McpState? =
     server.state
         ?: this?.of(server.scope, server.name)
         ?: if (failed || this != null) McpState("unknown", "") else null
 
-/**
- * “MCP 服务器”：工具自己的 MCP 配置，经对应工具的配置或 `claude mcp` 增删，和终端里看到的一样。 列出用户配置，加上默认工作目录的本地配置和
- * .mcp.json；新加的放在用户配置里。 状态来自 claude mcp list，它会把命令行启动的服务器都起一遍来检查，所以慢，和读配置分两步。 已安装的独立手机工具服务器（用户级
- * stdio 的 zeta-phone-use）也会按常规用户级服务器列在这里，并可在主机设置页的「手机工具（zeta-phone-use）」一键管理。
- */
 @Composable
 internal fun ClaudeMcpScreen(
     backend: String,
@@ -128,7 +120,6 @@ internal fun ClaudeMcpScreen(
     var showAdd by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<McpServer?>(null) }
 
-    // 配置马上就能读出来；健康检查要逐个连接，慢，分两步
     val reload: () -> Unit = {
         state.load(Strings.setupMcpLoadFailed()) { client.mcpServers(cwd) }
         status = null
@@ -143,7 +134,6 @@ internal fun ClaudeMcpScreen(
         title = Strings.setupMcpTitle(),
         onBack = onBack,
         actions = {
-            // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出配置也加不了，不放添加
             if (state.value != null || state.loadError == null) {
                 IconActionButton(
                     MiuixSymbolIcons.Refresh,
@@ -176,7 +166,6 @@ internal fun ClaudeMcpScreen(
         },
     ) {
         val list = state.value
-        // 配置都没读出来时，服务器一组里的出错行已经说了原因，状态检查没成不再另说一遍
         statusError
             ?.takeIf { list != null }
             ?.let { error ->
@@ -216,7 +205,6 @@ internal fun ClaudeMcpScreen(
     }
 }
 
-/** 「服务器」一组：配置里的每个服务器和它的状态。 */
 @Composable
 private fun ServersGroup(
     list: List<McpServer>?,
@@ -238,7 +226,6 @@ private fun ServersGroup(
                 list.forEach { server ->
                     item(key = server.scope + "/" + server.name) {
                         val state = status.of(server, statusFailed)
-                        // 摘要只放地址或命令；类型和被谁盖住在详情里看
                         ArrowPreference(
                             title = server.name,
                             summary = serverSummary(server),
@@ -253,12 +240,10 @@ private fun ServersGroup(
     }
 }
 
-/** 列表里一个服务器的摘要：不是用户配置的先写范围，再是截短的地址或命令。 */
 private fun serverSummary(server: McpServer): String =
     (if (server.scope != "user") scopeLabel(server.scope) + " · " else "") +
         server.target().clipLine(36)
 
-/** 「<工具> 账号的连接器」一组，只能看：显示名由核心给，在哪管照工具描述的账号网站说（没有时不说）。 */
 @Composable
 private fun ConnectorsGroup(connectors: List<McpConnector>, desc: HarnessDesc) {
     PreferenceGroup(
@@ -277,7 +262,6 @@ private fun ConnectorsGroup(connectors: List<McpConnector>, desc: HarnessDesc) {
     }
 }
 
-/** 按草稿的类型加一个命令行（stdio）或 HTTP / SSE 服务器；原始参数串与环境变量文本直接交给核心解析校验。 */
 private fun ClaudeConfigCore.addFromDraft(draft: ServerDraft) {
     when (draft.type) {
         "stdio" -> addStdioServerForm(draft.name, draft.command, draft.argsText, draft.envText)
@@ -295,7 +279,6 @@ private class ServerDraft(
     val envText: String,
 )
 
-/** 添加服务器：照 Eta 的对话框（名称、地址、可选的 Bearer Token），另加命令行（stdio）这一种。 */
 @Composable
 private fun AddServerDialog(
     visible: Boolean,
@@ -422,7 +405,6 @@ private fun AddServerDialog(
     }
 }
 
-/** 服务器类型的分段标签。 */
 @Composable
 private fun ServerTypeTabs(type: String, enabled: Boolean, onSelect: (String) -> Unit) {
     val types = listOf("http" to "HTTP", "sse" to "SSE", "stdio" to Strings.setupMcpTypeCommand())
@@ -435,7 +417,6 @@ private fun ServerTypeTabs(type: String, enabled: Boolean, onSelect: (String) ->
     )
 }
 
-/** 本地仅做名称与命令判空即时提示，其余格式校验（名称字符集、URL、参数引号、KEY=VALUE）交由核心统一处理。 */
 private fun draftProblem(type: String, name: String, command: String): String? =
     when {
         name.isBlank() -> Strings.setupMcpNameMissing()
@@ -443,7 +424,6 @@ private fun draftProblem(type: String, name: String, command: String): String? =
         else -> null
     }
 
-/** 一个服务器的详情：配置（秘密都只显示“有没有”）、身份认证、工具清单、删除。 */
 @Composable
 private fun McpServerDetail(
     backend: String,
@@ -557,7 +537,6 @@ private fun McpServerDetail(
         }
         item(key = "delete") {
             PreferenceGroup {
-                // 经 claude mcp remove 从配置里移除
                 item {
                     DangerRow(Strings.setupMcpDelete(), enabled = !working) { confirmDelete = true }
                 }
@@ -566,7 +545,6 @@ private fun McpServerDetail(
     }
 }
 
-/** 详情里的「服务器」一组：状态、范围、类型，再按类型列命令或地址、请求头和身份认证。 */
 @Composable
 private fun ServerInfoGroup(
     command: String,
@@ -627,7 +605,6 @@ private fun PreferenceGroupScope.remoteRows(
             )
         }
     }
-    // 照 Eta：身份认证是“服务器”组里的一行。项目的 .mcp.json 可能来自别人的仓库，不替它改
     item {
         BasicComponent(
             title = Strings.setupMcpAuth(),
@@ -641,7 +618,6 @@ private fun PreferenceGroupScope.remoteRows(
     }
 }
 
-/** [auth] 是（有 Bearer Token，有 Authorization 请求头）。 */
 private fun authSummary(command: String, auth: Pair<Boolean, Boolean>, oauth: Boolean): String =
     when {
         auth.first -> "Bearer Token"
@@ -650,10 +626,6 @@ private fun authSummary(command: String, auth: Pair<Boolean, Boolean>, oauth: Bo
         else -> Strings.setupMcpStateUnconfigured()
     }
 
-/**
- * 一个 MCP 服务器的工具清单：Zeta 自己按 MCP 协议连上去取（[ClaudeConfigCore.mcpTools]），和 Claude Code 连接时看到的一样。 MCP
- * 页的服务器详情和工具权限页的服务器页共用。
- */
 @Stable
 internal class McpTools(
     private val scope: CoroutineScope,
@@ -679,9 +651,6 @@ internal class McpTools(
     }
 }
 
-/**
- * 服务器（[serverScope] 里叫 [name]）的工具清单，进页面就去取；项目里的 .mcp.json 可能来自别人的仓库，要 OAuth 登录的取不到，这两种不自动取，要看时手动点。
- */
 @Composable
 internal fun rememberMcpTools(
     client: ClaudeConfigCore,
@@ -699,7 +668,6 @@ internal fun rememberMcpTools(
     return tools
 }
 
-/** 顶栏上重新取工具清单的按钮。 */
 @Composable
 internal fun RefreshToolsButton(tools: McpTools) {
     IconActionButton(
@@ -710,7 +678,6 @@ internal fun RefreshToolsButton(tools: McpTools) {
     )
 }
 
-/** 服务器页上的「工具」一组：连接中、出错、还没取（可以手动取）、空的，或者每个工具一行（[row]）。 */
 @Composable
 internal fun McpToolsGroup(
     tools: McpTools,

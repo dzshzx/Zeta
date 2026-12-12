@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// settingsCommand 只接管当前工具支持且单独发送的裸命令；编辑旧消息时，文字仍是那条消息的内容。
 func settingsCommand(p *chatPane, text string) string {
 	return comp.ResolveSettingsCommandFor(p.tool(), text, p.acts.editing != nil)
 }
@@ -22,7 +21,6 @@ func settingsCommand(p *chatPane, text string) string {
 // Claude Code 的命令是这个对话的 conv.state 报的：还没起过进程时核心给它记着的这个工作目录（或这台设备）上次那份，打开对话就有；
 // 开始打 / 时让核心先把进程起好（prepareForSlash），起好后换成 Claude Code 这次报的。
 
-// slashMenu 是一个对话输入栏里斜杠命令提示的状态。
 type slashMenu struct {
 	// chosen 是选中第几条；dismissed 是按 Esc 收起时输入框里的字（字变了再出来）。
 	chosen    int
@@ -39,7 +37,6 @@ type slashMenu struct {
 	typing bool
 }
 
-// suggestions 是输入框里是 text、光标在 caret 时正在打的斜杠命令和要列的命令；不该列时列表为空。
 func (a *Page) suggestions(p *chatPane, text string, caret int) (chat.Slash, []chat.Command) {
 	if text == p.slash.dismissed || p.src.Conv == nil {
 		return chat.Slash{}, nil
@@ -63,7 +60,6 @@ func (m *slashMenu) caretIn(text string) int {
 	return m.caret + utf8.RuneCountInString(text) - utf8.RuneCountInString(m.caretText)
 }
 
-// slashKey 是输入框里按下的键先给斜杠命令提示看：列着命令时上下键换选中的、回车和 Tab 填进去、Esc 收起，返回 true 表示用掉了。
 func (a *Page) slashKey(p *chatPane, tk ui.TextKey) bool {
 	if tk.Mods != 0 {
 		return false
@@ -98,7 +94,6 @@ func (a *Page) slashKey(p *chatPane, tk ui.TextKey) bool {
 	return true
 }
 
-// slashInsert 把选了的命令填进输入框（换掉光标处的「/…」），光标放在命令后面的空格之后；再记下这一帧的光标。
 func slashInsert(c *ui.Context, in ui.Element, p *chatPane) {
 	m := &p.slash
 	if m.pick != "" {
@@ -118,10 +113,8 @@ func slashInsert(c *ui.Context, in ui.Element, p *chatPane) {
 	m.caret, m.caretText = caret, p.draft
 }
 
-// slashCommandHeight 是提示列表最高多少（同 Composer.kt 的 232dp），再多时在里面滚。
 const slashCommandHeight = 232
 
-// slashList 是输入框上方的斜杠命令提示，下面一条分隔线；不该列时什么也不画。
 func (a *Page) slashList(c *ui.Context, p *chatPane) {
 	caret := p.slash.caretIn(p.draft)
 	a.prepareForSlash(p, p.draft, caret)
@@ -150,7 +143,6 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 	ui.Box(c).Height(1).Margin(0, 6, 4, 6).Background(k.Divider)
 }
 
-// slashRow 是一条命令：主题色的「/命令」或「$技能」和参数提示一行，说明在下一行（同 Composer.kt 的 SlashSuggestionRow）；选中的那条有底色。
 func slashRow(c *ui.Context, cmd chat.Command, trigger string, chosen bool) ui.Element {
 	k := widget.Of(c)
 	prefix := trigger + cmd.Name

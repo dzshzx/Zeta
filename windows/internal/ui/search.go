@@ -9,8 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// searchField 是侧栏的搜索入口与搜索框：平时与「新对话」「后台任务」保持同款入口行（右侧标 Ctrl+K），
-// 点击、按 Ctrl+K 或有搜索词时原地展开为输入框；清空并失焦或按 Esc 后收回。
 func (a *App) searchField(c *ui.Context) {
 	if !a.layout.searchOpen && a.query == "" {
 		if a.hub.Query() != "" {
@@ -45,8 +43,6 @@ func (a *App) searchField(c *ui.Context) {
 	}
 }
 
-// searchResults 是搜索时的列表（同 Compose 的 searchItems）：「搜索结果」下面各个会话（带内容里命中的片段），
-// 内容还在搜或没搜全时末尾说一句；一个都没有时说正在搜或没有匹配的。
 func (a *App) searchResults(c *ui.Context, add addRow) {
 	h := a.hub
 	results := h.Results(a.currentSession(), a.now())
@@ -82,7 +78,6 @@ func searchFooter(p hub.SearchProgress) string {
 	return ""
 }
 
-// highlighted 是一段字，其中每处 needle（不分大小写）标成主题色、中等字重（同 Compose 的 highlighted）。weight 是 0 时用常规字重。
 func highlighted(c *ui.Context, text, needle string, size float32, weight int, color ui.Color) ui.Element {
 	k := widget.Of(c)
 	var spans []ui.Span
@@ -101,7 +96,6 @@ type textPart struct {
 	hit  bool
 }
 
-// matches 把 text 切成几段，标出哪些是 needle（不分大小写）；needle 是空的时整段不标。
 func matches(text, needle string) []textPart {
 	if needle == "" {
 		return []textPart{{text: text}}
@@ -131,7 +125,6 @@ func matches(text, needle string) []textPart {
 	return parts
 }
 
-// statusText 是会话状态的那两三个字（同 Compose 的 statusText）。
 func statusText(st hub.Status) string {
 	switch st.Activity {
 	case hub.Waiting:
@@ -148,7 +141,6 @@ func statusText(st hub.Status) string {
 	return ""
 }
 
-// statusColor：等确认是警告色，在回答、后台任务是主题色，有新回答是绿色，闲着是淡灰。
 func statusColor(k *widget.Colors, a hub.Activity) ui.Color {
 	switch a {
 	case hub.Waiting:
@@ -161,12 +153,10 @@ func statusColor(k *widget.Colors, a hub.Activity) ui.Color {
 	return widget.StatusColor(k, widget.StatusNeutral)
 }
 
-// statusLabel 是会话行尾的状态记号：只画 16×16 图标，不带文字，状态文字写入无障碍标签与悬停卡片。
 func statusLabel(c *ui.Context, st hub.Status) {
 	statusMark(c, st, widget.SpinnerSM)
 }
 
-// statusMark 按指定尺寸画会话状态记号：回答中复用 widget.SpinnerColored，其余四种静态状态按 12 格设计稿绘制。
 func statusMark(c *ui.Context, st hub.Status, size float32) {
 	k := widget.Of(c)
 	color := statusColor(k, st.Activity)
@@ -185,8 +175,6 @@ const (
 	markStroke = 1.4
 )
 
-// drawMark 按 12 格设计稿等比画四种静态状态记号：
-// 新回答是绿色实心圆加反色对勾；等确认是细圆环内感叹号；后台任务是细圆环内钟面两针；闲置是空心细圆环。
 func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color, checkInk ui.Color) {
 	dim := min(r.W, r.H)
 	unit := dim / markGrid

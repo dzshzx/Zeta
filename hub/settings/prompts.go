@@ -8,17 +8,12 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 常用指令（用户存下来的提问），同 app/.../core/SavedPrompts.kt：存在设置文件的 savedPrompts 下（JSON 数组的字符串），
-// 和手机版的写法一样。顺序就是用户排的顺序，新加的放最前面。
-
 const keyPrompts = "savedPrompts"
 
-// 常用指令的上限。
 const (
-	MaxPrompts    = 100
-	MaxPromptName = 40
-	MaxPromptText = 20_000
-	// promptNameChars：名字空着时取内容开头这么多个字。
+	MaxPrompts      = 100
+	MaxPromptName   = 40
+	MaxPromptText   = 20_000
 	promptNameChars = 12
 )
 
@@ -55,7 +50,7 @@ func DecodePrompts(raw string) []SavedPrompt {
 		}
 		id, _ := e["id"].(string)
 		if id == "" {
-			id = "p-" + text // Kotlin 版用 text.hashCode()；这里只要求同一份清单里不重复
+			id = "p-" + text
 		}
 		if seen[id] {
 			continue

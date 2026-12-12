@@ -19,7 +19,6 @@ type asked struct {
 	err error
 }
 
-// ask 在后台发一个 conv.* 请求，结果从返回的通道里来。
 func (h *harness) ask(client int, method string, params map[string]any) <-chan asked {
 	params["method"] = method
 	b, _ := json.Marshal(params)
@@ -31,7 +30,6 @@ func (h *harness) ask(client int, method string, params map[string]any) <-chan a
 	return out
 }
 
-// waitLink 等起好第 i 个进程。
 func (h *harness) waitLink(i int) *fakeLink {
 	h.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -102,7 +100,6 @@ func TestMCPToggle(t *testing.T) {
 		wantStatus(t, r.v)
 	}
 
-	// Claude Code 答了出错：带它的原文，不再取状态
 	done = h.ask(1, "conv.mcp_reconnect", map[string]any{"conv": "a", "name": "nosuch"})
 	req, id = waitRequest(t, l, "mcp_reconnect", 1)
 	if req["serverName"] != "nosuch" {
@@ -135,7 +132,6 @@ func TestMCPLogin(t *testing.T) {
 		t.Fatalf("登录：%s %v", b, r.err)
 	}
 
-	// 交回的网址不对：原样报出错，登录还等着
 	cb := "http://localhost:59741/callback?code=abc&state=s1"
 	done = h.ask(1, "conv.mcp_login_callback", map[string]any{"conv": "a", "name": "remote", "callback_url": "http://localhost/x"})
 	_, id = waitRequest(t, l, "mcp_oauth_callback_url", 1)
@@ -144,7 +140,6 @@ func TestMCPLogin(t *testing.T) {
 		t.Fatalf("网址不对时：%v", r.err)
 	}
 
-	// 交对了：重连这台再取状态
 	done = h.ask(1, "conv.mcp_login_callback", map[string]any{"conv": "a", "name": "remote", "callback_url": cb})
 	req, id = waitRequest(t, l, "mcp_oauth_callback_url", 2)
 	if req["serverName"] != "remote" || req["callbackUrl"] != cb {
@@ -165,7 +160,6 @@ func TestMCPLogin(t *testing.T) {
 	}
 }
 
-// 不用用户去登录（已经有令牌）：直接重连，结果里是状态。重连失败也照样取状态。
 func TestMCPLoginWithoutUser(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -197,7 +191,6 @@ func TestMCPAgyRefused(t *testing.T) {
 	}
 }
 
-// plugin_errors 每一轮的 init 里都有：同一个进程每条只提示一次，换了进程再提示。
 func TestPluginErrorsNotice(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -274,11 +267,9 @@ func TestClaudeLaunchOptions(t *testing.T) {
 	if _, err := h.m.Request(1, "conv.set_agent", []byte(`{"conv":"a","value":"other"}`)); err != errLaunchLocked {
 		t.Fatalf("开始后再改：%v", err)
 	}
-	// 值没变不算改，开始以后也不报错
 	h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "reviewer"})
 }
 
-// 每台怎么显示由核心定：操作、能不能退出登录、是不是 Zeta 自己挂的、那一行的小字。
 func TestMCPRows(t *testing.T) {
 	s := parseMCPStatus(json.RawMessage(`{"mcpServers":[`+
 		`{"name":"local","status":"connected","transport":"stdio","scope":"claudeai","tools":[{"name":"a"}]},`+
@@ -330,7 +321,6 @@ func TestFirstMessageRecalledWhenSessionOpenFails(t *testing.T) {
 	l := h.waitLink(0)
 	c := h.conv(1, "a")
 
-	// 未拿到 session_id 就收到错误结果：首条消息应移出列表并放回 recalled，不留重复气泡也不丢失。
 	h.feed(c, l, `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"agy acp session/new timed out after 30s"}`)
 	recalled := h.call(1, "conv.take_recalled", map[string]any{"conv": "a"})
 	b, _ := json.Marshal(recalled)
@@ -343,7 +333,6 @@ func TestFirstMessageRecalledWhenSessionOpenFails(t *testing.T) {
 		}
 	}
 
-	// 一旦拿到 session_id 再报错：会话已写入文件，不再把首条消息放回 recalled。
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二次尝试"})
 	h.feed(c, l,
 		`{"type":"system","subtype":"init","session_id":"s-ok"}`,

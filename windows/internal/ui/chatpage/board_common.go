@@ -68,7 +68,6 @@ func boardFollowLatestSwitch(c *ui.Context, follow *bool, onChange func(bool)) {
 	}
 }
 
-// paintRowState 给整行可点的按钮画按下和悬停的底色。
 func paintRowState(k *widget.Colors, b ui.Element) {
 	switch {
 	case b.Pressed():
@@ -78,7 +77,6 @@ func paintRowState(k *widget.Colors, b ui.Element) {
 	}
 }
 
-// boardFoldHeader 是点了展开收起的一组的标题行，文字和下面卡片里各行的对齐；里面的内容由调用方填。
 func boardFoldHeader(c *ui.Context, label string, open bool, toggle func()) ui.Element {
 	b := widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(c, ui.ButtonBase(c).Label(label).Expanded(open).Cursor(ui.CursorPointer))
 	b.OnClick(toggle)

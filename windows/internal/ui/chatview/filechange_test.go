@@ -14,7 +14,6 @@ func step(t *testing.T, js string) items.Step {
 	return list[0].Steps[0]
 }
 
-// lineKinds 把各段对比写成一串记号，方便比较：+ 加、- 删、空格没变，段与段之间是 |。
 func lineKinds(hunks []items.Hunk) string {
 	var b strings.Builder
 	for k, h := range hunks {
@@ -28,7 +27,6 @@ func lineKinds(hunks []items.Hunk) string {
 	return b.String()
 }
 
-// 改文件的那一步照核心下发的 diff 画：改法、行号算不算数、截断、全部替换都看 diff 上的标记，不看工具名。
 func TestDiffDrawn(t *testing.T) {
 	p := step(t, `{"kind":"tool","id":"e","name":"tool","status":"success",
 		"diff":{"path":"/w/a.go","numbered":true,"hunks":[{"lines":[{"kind":"context","text":"a","old":10,"new":10},{"kind":"removed","text":"x","old":11},{"kind":"added","text":"y","new":11}]}]}}`).Diff
@@ -74,7 +72,6 @@ func TestDiffNewFile(t *testing.T) {
 	}
 }
 
-// 核心没给 diff 的（不改文件的、没改成的）不画成对比，参数里写得像改文件也一样；只有留给旧客户端的 patch 也不画。
 func TestNoDiffNotDrawn(t *testing.T) {
 	s := step(t, `{"kind":"tool","id":"e","name":"Edit","status":"failed","input":{"file_path":"/a","old_string":"x","new_string":"y"},"result":"找不到"}`)
 	if v := New().changeView(s); v != nil {

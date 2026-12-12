@@ -41,8 +41,6 @@ func (s *stubMobileKeyStore) DropKey(id string) {
 	s.dropped = append(s.dropped, id)
 }
 
-// addDevice 探测并添加 me@box，答它的编号。
-// addBareDevice 加一台设备，不管它的连接怎么应答。
 func addBareDevice(t *testing.T, c *Core) string {
 	t.Helper()
 	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
@@ -61,7 +59,6 @@ func device(t *testing.T, c *Core, id string) Device {
 	return Device{}
 }
 
-// failed 是调 method 答的出错原因；没出错时测试失败。
 func failed(t *testing.T, c *Core, method string, params any) string {
 	t.Helper()
 	raw, _ := json.Marshal(params)
@@ -72,7 +69,6 @@ func failed(t *testing.T, c *Core, method string, params any) string {
 	return v.Error
 }
 
-// 改名：起了名字用它，清空回到设备自己的名字；和别的设备重名的不行。
 func TestDeviceRename(t *testing.T) {
 	c, _ := newCore(t)
 	id := addBareDevice(t, c)
@@ -87,7 +83,6 @@ func TestDeviceRename(t *testing.T) {
 	failed(t, c, "device.rename", map[string]string{"id": "gone", "name": "x"})
 }
 
-// 默认工作目录：经 device.setcwd 保存（~ 换成家目录）；相对路径或不存在的设备报错；「连接」关着时仍可保存。
 func TestDeviceCwd(t *testing.T) {
 	c, _ := newCore(t)
 	id := addBareDevice(t, c)
@@ -107,7 +102,6 @@ func TestDeviceCwd(t *testing.T) {
 	}
 }
 
-// prefs / prefs.set 支持全部中枢持有偏好项的局部更新与三态 dark 清空。
 func TestPrefs(t *testing.T) {
 	c, _ := newCore(t)
 	init := call[Prefs](t, c, "prefs", nil)
@@ -115,21 +109,18 @@ func TestPrefs(t *testing.T) {
 		t.Fatalf("默认 prefs 异常：%+v", init)
 	}
 
-	// 只传单个字段，其他字段保持不变。
 	call[OKReply](t, c, "prefs.set", map[string]any{"auto_load_remote_images": true})
 	afterImg := call[Prefs](t, c, "prefs", nil)
 	if !afterImg.AutoLoadRemoteImages || !afterImg.AutoUpdateCheck || afterImg.Dark != nil || !afterImg.WrapLines {
 		t.Fatalf("只改图片开关后：%+v", afterImg)
 	}
 
-	// 改自动折行开关并确认不影响其他字段。
 	call[OKReply](t, c, "prefs.set", map[string]any{"wrap_lines": false})
 	afterWrap := call[Prefs](t, c, "prefs", nil)
 	if afterWrap.WrapLines || !afterWrap.AutoLoadRemoteImages || !afterWrap.AutoUpdateCheck {
 		t.Fatalf("只改自动折行后：%+v", afterWrap)
 	}
 
-	// 同时改 dark 与更新三项，再局部改一个字段不覆盖 dark。
 	call[OKReply](t, c, "prefs.set", map[string]any{
 		"dark":              true,
 		"auto_update_check": false,
@@ -142,7 +133,6 @@ func TestPrefs(t *testing.T) {
 		t.Fatalf("局部更新后：%+v", mid)
 	}
 
-	// dark 显式传 null 清除回跟随系统，update_checked_at 传 0 回到 0。
 	call[OKReply](t, c, "prefs.set", map[string]any{"dark": nil, "update_checked_at": int64(0)})
 	cleared := call[Prefs](t, c, "prefs", nil)
 	if cleared.Dark != nil || cleared.UpdateCheckedAt != 0 || cleared.UpdateNotified != 905 {
@@ -163,7 +153,6 @@ func TestBusySendModePrefsAndDelta(t *testing.T) {
 		t.Fatalf("prefs BusySendMode = %q, want %q", got, settings.BusySendAfterStep)
 	}
 
-	// 支持 3 档与历史值（"queue" -> "after_step"，"steer" -> "interrupt"）归整，并经 state.delta 增量下发。
 	for _, tc := range []struct {
 		in   string
 		want string
@@ -196,7 +185,6 @@ func TestBusySendModePrefsAndDelta(t *testing.T) {
 	}
 }
 
-// quotaAnswer 是 quota.get 的应答：relay 不空时在用中转，否则是用了 42% 的订阅额度。
 func quotaAnswer(relay string) json.RawMessage {
 	if relay != "" {
 		return json.RawMessage(`{"snapshot":null,"relay":"` + relay + `"}`)
@@ -205,7 +193,6 @@ func quotaAnswer(relay string) json.RawMessage {
 		`"label":"5 小时"}],"updatedAt":"2099-01-01T00:00:00Z"},"relay":""}`)
 }
 
-// device.add、backend、device.setharness（含 if_unset）与 pins.list / pins.import。
 func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	c, d := newCore(t)
 	c.keys = &stubMobileKeyStore{ids: []string{"k-1"}}
@@ -235,7 +222,6 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 		t.Fatalf("devices = %+v", list)
 	}
 
-	// allHosts 模式下调 backend 只切默认设备不退出全设备视图。
 	call[OKReply](t, c, "list", map[string]string{"id": ""})
 	call[OKReply](t, c, "backend", map[string]string{"id": second.ID})
 	st := fullState(t, c)
@@ -246,7 +232,6 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 		t.Fatalf("needs_debian mismatch: %+v", st.Devices)
 	}
 
-	// device.setharness 支持 if_unset：未设过时写入，已设过时跳过。
 	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "agy", "if_unset": true})
 	if got := device(t, c, first.ID).DefaultHarness; got != "agy" {
 		t.Fatalf("if_unset 首次设置后 = %q, want agy", got)
@@ -256,7 +241,6 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 		t.Fatalf("if_unset 二次不应覆盖 = %q, want agy", got)
 	}
 
-	// pins.import 与 pins.list 合并本地待迁置顶和核心已报置顶，且 settings.sync 已删除。
 	if why := failed(t, c, "settings.sync", map[string]any{}); why == "" {
 		t.Fatal("settings.sync 应已删除")
 	}
@@ -267,7 +251,6 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	if len(gotPins) != 2 || gotPins[0] != "local-1" || gotPins[1] != first.ID+"/s1" {
 		t.Fatalf("pins.list = %v", gotPins)
 	}
-	// 核心推送新的已置顶会话后，pins.list 同时包含它。
 	d.Push(first.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s-core", Pinned: true}}})
 	c.Do(func() {})
 	gotPins = call[PinsReply](t, c, "pins.list", nil).Pins
@@ -290,7 +273,6 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 		t.Fatalf("initial LocalName = %q", dc.state.LocalName)
 	}
 
-	// 即使未配本机 Debian，也能给 local 改名并通过 state.delta 增量下发。
 	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": "我的手机"})
 	d1 := dc.pull(t, c)
 	if d1.Full || d1.LocalName == nil || *d1.LocalName != "我的手机" {
@@ -300,7 +282,6 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 		t.Fatalf("applied LocalName = %q", dc.state.LocalName)
 	}
 
-	// 启用本机 Debian 后，local 自动套用已保存的 customName 和 defaultCwd，且 needs_debian=true。
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
 	call[LocalStatus](t, c, "local.set_env", map[string]any{
 		"rootfs":       hostlink.DebianOwnRootfs,
@@ -318,7 +299,6 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 		t.Fatalf("local device after set_env = %+v", st.Devices)
 	}
 
-	// 清空本机自定义名后回退真实设备名 Pixel 9，且增量下发空串。
 	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": ""})
 	d2 := dc.pull(t, c)
 	if d2.Full || d2.LocalName == nil || *d2.LocalName != "" {
@@ -330,7 +310,6 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 	}
 }
 
-// 给本机改名不把当时推算出来的默认目录存成用户定的：之后 Linux 环境换了默认目录，本机跟着换。
 func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
 	c, _ := newCore(t)
 	env := map[string]any{
@@ -352,8 +331,6 @@ func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
 	}
 }
 
-// 用户主动把本机目录设成与当前推导默认值相同时（经 device.setcwd），必须持久化保存，
-// 后续 Linux 环境默认目录改变时保持用户所选。
 func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	c, _ := newCore(t)
 	env := map[string]any{
@@ -362,7 +339,6 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	}
 	call[LocalStatus](t, c, "local.set_env", env)
 
-	// 1. 经 device.setcwd 保存与当前推导默认值相同的目录，必须持久化
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/a"})
 	var saved string
 	c.Do(func() { saved = c.hub.LocalCwd() })
@@ -370,7 +346,6 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 		t.Fatalf("setcwd did not save local cwd equal to default: got %q", saved)
 	}
 
-	// Linux 环境默认目录变化后，用户主动保存的目录保持不变
 	env["default_cwd"] = "/home/zeta/b"
 	call[LocalStatus](t, c, "local.set_env", env)
 	st := fullState(t, c)
@@ -378,7 +353,6 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 		t.Fatalf("user-saved local cwd overwritten by env default: %+v", st.Devices)
 	}
 
-	// 2. 清空后经 device.setcwd 再次保存与新默认值相同的目录，同样写入配置
 	c.Do(func() { _ = c.hub.SetHostCwd(settings.Local, "") })
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/b"})
 	c.Do(func() { saved = c.hub.LocalCwd() })
@@ -404,7 +378,6 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	})
 	id := added.ID
 
-	// device.trust_hostkey 拒绝非法公钥，合法公钥则更新并触发重连。
 	if got := failed(t, c, "device.trust_hostkey", map[string]string{"id": id, "host_key": "not-a-key"}); got != locales.SshInvalidAcceptHostKey() {
 		t.Fatalf("bad host key err = %q", got)
 	}
@@ -414,7 +387,6 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		t.Fatalf("after trust_hostkey: dev=%+v opened=%d (before=%d)", dev, d.Opened(id), openedBefore)
 	}
 
-	// device.clear_key 调用 KeyStore.DropKey 并清空所有引用它的主机 Key。
 	call[OKReply](t, c, "device.clear_key", map[string]string{"key": "k-1"})
 	if len(ks.dropped) != 1 || ks.dropped[0] != "k-1" {
 		t.Fatalf("dropped = %v", ks.dropped)
@@ -423,7 +395,6 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		t.Fatalf("key not cleared: %+v", dev)
 	}
 
-	// device.check：刷新 home/defaultCwd/hostname/matchedKey 且不重建连接。
 	d.Probes["me@box"] = hubtest.Probe{
 		Found: host.Found{
 			Home:       "/home/newme",
@@ -444,7 +415,6 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		t.Fatalf("device.check should not tear down connection: before=%d after=%d", openedBefore, d.Opened(id))
 	}
 
-	// device.check 指纹变化时返回 HostKeyChanged。
 	key3 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	d.Probes["me@box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: key3}}
 	chkChanged := call[Probed](t, c, "device.check", map[string]string{"id": id})
@@ -452,7 +422,6 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		t.Fatalf("device.check changed = %+v", chkChanged)
 	}
 
-	// device.setvia：切 Debian 清空 hostKey/key；再切回直连恢复 hostKey/key。
 	call[OKReply](t, c, "device.setvia", map[string]string{
 		"id":     id,
 		"via":    sshlink.ViaDebian,
@@ -500,7 +469,6 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 		t.Fatalf("devices keys = %+v", devs)
 	}
 
-	// device.setkey 校验：不存在的设备、无效密钥 ID 均报错；改为 "" 或 "zeta" 走 UpdateHost 重连。
 	if got := failed(t, c, "device.setkey", map[string]string{"id": "gone", "key": "zeta"}); got != locales.MobileDeviceGone() {
 		t.Fatalf("gone err = %q", got)
 	}
@@ -522,7 +490,6 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 		t.Fatalf("device key after set auto = %q", got.Key)
 	}
 
-	// 密钥库里有的已导入密钥可以选中。
 	sc, _ := newCore(t)
 	sc.keys = importedKeys{"imp-1"}
 	var hostID string
@@ -546,7 +513,6 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 	}
 }
 
-// importedKeys 是只列出已导入密钥编号的密钥库（签名器用不到）。
 type importedKeys []string
 
 func (importedKeys) OwnSigner() (ssh.Signer, error)            { return nil, errors.New("no own key") }
@@ -557,12 +523,10 @@ func (importedKeys) DropKey(string)                            {}
 func TestLocalConfigHosts(t *testing.T) {
 	c, d := newCore(t)
 
-	// 1. 未配置本机 Debian 时返回未就绪错误
 	if got := failed(t, c, "local.config_hosts", nil); got != locales.HubLocalNotReady() {
 		t.Fatalf("unconfigured local.config_hosts err = %q, want %q", got, locales.HubLocalNotReady())
 	}
 
-	// 2. 配置本机 Debian 后返回别名列表，过滤 localhost；无别名时返回空 JSON 数组 []
 	call[LocalStatus](t, c, "local.set_env", map[string]any{
 		"rootfs": hostlink.DebianOwnRootfs,
 		"user":   "zeta",
@@ -581,7 +545,6 @@ func TestLocalConfigHosts(t *testing.T) {
 		t.Fatalf("local.config_hosts = %v, want [alpha beta]", got.Hosts)
 	}
 
-	// 3. 读取出错（含超时与底层错误）返回面向用户的错误消息
 	d.ConfigErr = context.DeadlineExceeded
 	if errMsg := failed(t, c, "local.config_hosts", nil); errMsg != sshlink.Describe(context.DeadlineExceeded) {
 		t.Fatalf("timeout err = %q, want %q", errMsg, sshlink.Describe(context.DeadlineExceeded))
@@ -669,7 +632,6 @@ func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s did not schedule background CloseMasters", name)
 		}
-		// 后台回收阻塞期间，依赖核心主循环的 state.delta 必须立即返回
 		snapDone := make(chan State, 1)
 		go func() {
 			snapDone <- fullState(t, c)

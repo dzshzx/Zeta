@@ -19,14 +19,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// toolEditState 是设备页上单个工具的配置页和模型来源状态。
 type toolEditState struct {
 	cfg    *claudecfg.Page
 	loaded bool                  // 工具页已读过新对话默认和账号额度
 	models chatpage.DeviceModels // 配置页用着的模型来源（chatpage 的 models.go）
 }
 
-// editing 是一台设备的页面上的状态。
 type editing struct {
 	loaded     bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
 	tool       string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
@@ -49,7 +47,6 @@ type editing struct {
 	uncheckedWhy string
 }
 
-// toolState 是工具 tool 的配置页状态；还没有时建一份空的（没有配置页）。
 func (e *editing) toolState(tool string) *toolEditState {
 	name := sessionproto.NormalizeHarness(tool)
 	if e.tools[name] == nil {
@@ -61,7 +58,6 @@ func (e *editing) toolState(tool string) *toolEditState {
 	return e.tools[name]
 }
 
-// startEditing 打开一台设备的页面（首页）：输入框里放上现在的值。
 func (a *App) startEditing() {
 	x, _ := a.hub.Host(a.device)
 	a.edit = editing{name: x.CustomName}
@@ -69,7 +65,6 @@ func (a *App) startEditing() {
 	a.startDeviceConfig(x)
 }
 
-// refreshAccounts 读那台上工具 tool 的账号和额度，已有或正在读时不再读。
 func refreshAccounts(r *hub.Remote, tool string) {
 	acct, q := r.AccountsFor(tool), r.QuotaFor(tool)
 	if _, ok := acct.State(); !ok && acct.Working() == "" {
@@ -80,7 +75,6 @@ func refreshAccounts(r *hub.Remote, tool string) {
 	}
 }
 
-// openDeviceTool 点进这台设备上工具 tool 的工具页；那台「连接」关着（没有配置页）时不开。数据等工具页画出来时再读。
 func (a *App) openDeviceTool(tool string) {
 	h := sessionproto.NormalizeHarness(tool)
 	ts := a.edit.toolState(h)
@@ -91,13 +85,11 @@ func (a *App) openDeviceTool(tool string) {
 	a.cfg = ts.cfg
 }
 
-// closeDeviceTool 从工具页回到设备首页（工具页的状态留着，再点进去不重新读）。
 func (a *App) closeDeviceTool() {
 	a.edit.tool = ""
 	a.cfg = nil
 }
 
-// loadDeviceTool 第一次画工具页时读它的新对话默认、CLI 版本和账号额度。
 func (a *App) loadDeviceTool(ts *toolEditState) {
 	if ts.loaded {
 		return
@@ -109,7 +101,6 @@ func (a *App) loadDeviceTool(ts *toolEditState) {
 	}
 }
 
-// loadDeviceHome 第一次画设备首页时读私钥清单、闲置超时，和工具列表上每种工具的 CLI 版本、账号额度。
 func (a *App) loadDeviceHome(x sshlink.Host) {
 	if a.edit.loaded {
 		return
@@ -174,7 +165,6 @@ func (a *App) devicePage(c *ui.Context) {
 	}
 }
 
-// deviceToolPage 是设备上一种工具的页：标题是「设备名 › 工具名」带返回，下面是新对话默认、账号与额度、运行与版本、配置入口。
 func (a *App) deviceToolPage(c *ui.Context, x sshlink.Host) {
 	a.loadDeviceTool(a.edit.toolState(a.edit.tool))
 	a.syncDeviceModels(x)
@@ -199,7 +189,6 @@ func (a *App) checkConnectionRow(c *ui.Context, l *widget.List, x sshlink.Host) 
 	})
 }
 
-// connectionSection 是「连接」开关、名称、地址、私钥、指纹、家目录、默认工作目录、检查连接。
 func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 	k := widget.Of(c)
 	widget.Group(c, locales.DeviceConnection(), "", func(l *widget.List) {
@@ -232,7 +221,6 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 	})
 }
 
-// thisDeviceSection 是整台设备一份、不分工具、存在那台主机上的设置（现在是闲置超时）；没连着时整组不画。
 func (a *App) thisDeviceSection(c *ui.Context) {
 	if a.edit.host == nil {
 		return
@@ -289,7 +277,6 @@ func (a *App) toolsSection(c *ui.Context, x sshlink.Host) {
 	})
 }
 
-// toolSummary 是工具列表里一行的小字：CLI 版本（读取中、未安装、没读成的原因），登录的账号有订阅额度时接上最要紧的窗口用了多少。
 func (a *App) toolSummary(c *ui.Context, r *hub.Remote, tool string) string {
 	ts := a.edit.tools[tool]
 	if ts == nil || ts.cfg == nil {
@@ -308,7 +295,6 @@ func (a *App) toolSummary(c *ui.Context, r *hub.Remote, tool string) string {
 	return version
 }
 
-// accountsEntry 是工具页里进这台这种工具账号与额度页的一行，右边显示额度或中转提示；「连接」关着时置灰并保留说明。
 func (a *App) accountsEntry(c *ui.Context, x sshlink.Host) {
 	connected := a.hub.Remote(x.ID) != nil
 	widget.Group(c, "", "", func(l *widget.List) {
@@ -325,7 +311,6 @@ func (a *App) accountsEntry(c *ui.Context, x sshlink.Host) {
 	})
 }
 
-// connect 拨了「连接」开关：那台上有对话在进行时先问再断开。
 func (a *App) connect(x sshlink.Host, on bool) {
 	if !on && a.hub.Working(x.ID) {
 		a.edit.cutting = true
@@ -344,20 +329,17 @@ func (a *App) setConnected(id string, on bool) {
 	}
 }
 
-// original 是设备自己的名字（没起名字时显示的）。
 func original(x sshlink.Host) string {
 	x.CustomName = ""
 	return x.Name()
 }
 
-// save 存改过的设备，存不上时说一声。
 func (a *App) save(x sshlink.Host) {
 	if err := a.hub.UpdateHost(x); err != nil {
 		a.say(locales.CommonSaveFailed(), err.Error())
 	}
 }
 
-// changeKey 改用私钥 key：先用它连一次，连上了才存。
 func (a *App) changeKey(x sshlink.Host, key string) {
 	a.edit.changing = true
 	name := keyLabel(key)
@@ -380,7 +362,6 @@ func (a *App) changeKey(x sshlink.Host, key string) {
 	})
 }
 
-// checkHost 照记下的指纹和私钥连一次，结果写在按钮下面。指纹变了的问用户认不认；家目录、主机名变了的跟着改。
 func (a *App) checkHost(x sshlink.Host) {
 	a.edit.checking = true
 	a.edit.check = nil
@@ -406,7 +387,6 @@ func (a *App) checkHost(x sshlink.Host) {
 	})
 }
 
-// refreshed：连上时家目录或主机名变了就跟着改，默认工作目录原来是家目录的一起换。
 func refreshed(x sshlink.Host, f host.Found) sshlink.Host {
 	if x.DefaultCwd == x.Home {
 		x.DefaultCwd = f.Home
@@ -418,7 +398,6 @@ func refreshed(x sshlink.Host, f host.Found) sshlink.Host {
 	return x
 }
 
-// deviceDialogs 是改名、改默认工作目录两个输入框，和认不认新指纹、删不删两个确认框。
 func (a *App) deviceDialogs(c *ui.Context, x sshlink.Host) {
 	summary := sshlink.NameProblem(a.edit.name, a.hub.OtherNames(x.ID))
 	nameOK := summary == ""
@@ -455,8 +434,6 @@ func (a *App) deviceDialogs(c *ui.Context, x sshlink.Host) {
 	}
 }
 
-// openCwdPicker 打开改默认工作目录的远程目录选择器：选定前经 DirChecker 核对，进不去时留在选择器里红字写原因，
-// 连不上或「连接」关着时弹窗问仍然保存还是取消，未改动时直接关上。
 func (a *App) openCwdPicker(x sshlink.Host) {
 	id, name := x.ID, x.Name()
 	a.edit.cwdPicker.Open(dirpicker.Options{
@@ -475,7 +452,6 @@ func (a *App) openCwdPicker(x sshlink.Host) {
 	})
 }
 
-// cwdDialogs 是改默认工作目录的远程目录选择器，和核对不了时问仍然保存吗。
 func (a *App) cwdDialogs(c *ui.Context, x sshlink.Host) {
 	e := &a.edit
 	e.cwdPicker.View(c)
@@ -501,7 +477,6 @@ func (a *App) setCwd(id, cwd string) {
 	}
 }
 
-// syncDeviceModels 把设备页上那台、点进的工具的模型来源交给配置页（chatpage 的 SyncDeviceModels）。
 func (a *App) syncDeviceModels(x sshlink.Host) {
 	if a.cfg == nil {
 		return

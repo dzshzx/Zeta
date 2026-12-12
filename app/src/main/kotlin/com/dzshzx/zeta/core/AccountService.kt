@@ -67,7 +67,6 @@ class AccountService(
         bridge?.dismissProblem(backend, harness)
     }
 
-    /** 将 `zeta-hub` 推来的账号与登录状态补丁投射到主线程状态。 */
     internal fun applyHubPatch(patch: HubAccountsPatch) {
         if (patch.loaded && patch.state != null) {
             val prevAccount = state?.current?.id
@@ -87,7 +86,6 @@ class AccountService(
         login.applyHubPatch(patch)
     }
 
-    /** 现在能不能动登录状态（切换或添加账号）；不能时给出原因。在主线程上调用。 */
     private fun localBlocker(): String? =
         when {
             working != null -> Strings.coreAccountsBusy()
@@ -246,7 +244,6 @@ class LoginFlow internal constructor(private val service: AccountService) {
             it != LoginState.Idle && it != LoginState.Done && it !is LoginState.Failed
         }
 
-    /** 将 `zeta-hub` 推来的登录状态投射到 [state]。 */
     internal fun applyHubPatch(patch: HubAccountsPatch) {
         if (patch.loginUrl != null) {
             hubActive = true
@@ -258,11 +255,8 @@ class LoginFlow internal constructor(private val service: AccountService) {
             return
         }
         if (!hubActive || patch.working != null) return
-        // 刚点开始、中枢还没收到时推来的旧快照（可能还带着上一次登录的 loginSaved）：只认报错，别的等中枢开始后再说。
-        // 过了这道，没报错时一定已拿到过这次登录的授权网址（等贴码或正在核对）。
         if (state == LoginState.Starting && patch.problem == null) return
         hubActive = false
-        // 登录成没成以中枢说的为准（贴码完成或登录命令自己完成都带 loginSaved）。
         state =
             when {
                 patch.problem != null -> LoginState.Failed(patch.problem)

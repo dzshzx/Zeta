@@ -21,7 +21,7 @@ func TestArchivedAccountLeavesOnlyCurrentReports(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := newTestContext(t)
-			cliWriteSession(t, ctx, "claude-opus-5") // 请求在 2026-09-02
+			cliWriteSession(t, ctx, "claude-opus-5")
 			writeFile(t, ctx.Args.ConfigPath, `{"archived":{"claude-a":"2026-09-10"}}`)
 			out := cliRun(t, ctx, append(tc.argv, "--offline")...)
 			block, ok := cliSources(t, out)["claude-a"].(map[string]any)

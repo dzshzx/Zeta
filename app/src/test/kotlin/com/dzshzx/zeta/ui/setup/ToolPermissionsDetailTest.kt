@@ -48,7 +48,6 @@ import org.robolectric.Shadows
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** 工具权限页点进一个 MCP 服务器：这一页自己读规则，读不出来时卡片里是出错行，点重试读到后照常显示。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -127,7 +126,6 @@ class ToolPermissionsDetailTest {
         }
     }
 
-    /** 用户配置里的服务器进页面就去取工具清单；取不到时「工具」一组里是出错行，点重试取到后每个工具一行。 */
     @Test
     fun toolListFailureCanRetry() {
         val failTools = AtomicBoolean(true)
@@ -168,7 +166,6 @@ class ToolPermissionsDetailTest {
         }
     }
 
-    /** `zeta-phone-use` 已在「手机工具」分组单独管理，「MCP 服务器」分组应将其过滤掉避免重复展示。 */
     @Test
     fun phoneMcpServerIsFilteredFromMcpServersGroup() {
         val transport =
@@ -197,7 +194,6 @@ class ToolPermissionsDetailTest {
         }
     }
 
-    /** Claude 模式展示高级权限设置并支持切换禁用完全放行；Antigravity 模式不展示该分组。 */
     @Test
     fun permissionExtrasShownOnlyForClaudeAndToggleDisableBypass() {
         var loaded = false
@@ -239,7 +235,6 @@ class ToolPermissionsDetailTest {
         }
     }
 
-    /** 记忆页在 Claude 下展示自动整理记忆开关，切换时发送 config.memory.setAutoDream。 */
     @Test
     fun claudeMemoryAutoDreamToggleCallsRpc() {
         var loaded = false

@@ -25,18 +25,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/*
- * 分段标签切换内容时的过渡：新内容从所选页签那一侧滑进并淡入，旧内容往反方向滑出并淡出，时长固定（理由同 Fold.kt）。
- * 普通容器用 [TabContent]；懒加载列表的每个页签各用一份列表状态，没法整体做动画，用 [TabSwitchMotion] 只给新页签的行做进场。
- */
-
 private const val TabSwitchMs = 220
 private const val TabFadeOutMs = 120
 
-/** 滑动距离占内容宽度的比例的倒数：滑六分之一宽，看得出方向又不晃眼。 */
 private const val TabSlideDivisor = 6
 
-/** 往后一个页签切（[forward]）时新内容从右边进，往前切从左边进。 */
 private fun tabSwitchTransform(forward: Boolean): ContentTransform {
     val dir = if (forward) 1 else -1
     val enter =
@@ -45,7 +38,6 @@ private fun tabSwitchTransform(forward: Boolean): ContentTransform {
     val exit =
         slideOutHorizontally(tween(TabSwitchMs)) { w -> -dir * w / TabSlideDivisor } +
             fadeOut(tween(TabFadeOutMs))
-    // 不裁剪：卡片的阴影和玻璃描边在高度变化时不被切掉
     return ContentTransform(
         targetContentEnter = enter,
         initialContentExit = exit,
@@ -78,7 +70,6 @@ fun <T : Enum<T>> TabContent(
 @Stable
 class TabSwitchMotion internal constructor(private val scope: CoroutineScope) {
     private var progress by mutableFloatStateOf(1f)
-    // 总是和 progress 在同一处一起写，绘制层随 progress 重读，不必做成状态
     private var direction = 1f
     private var job: Job? = null
 
@@ -107,7 +98,6 @@ class TabSwitchMotion internal constructor(private val scope: CoroutineScope) {
         }
     }
 
-    /** 把 [content] 里加的每一行都包上进场效果。 */
     fun enter(base: LazyListScope, content: LazyListScope.() -> Unit) {
         EnterScope(base, this).content()
     }
@@ -119,10 +109,6 @@ fun rememberTabSwitchMotion(): TabSwitchMotion {
     return remember { TabSwitchMotion(scope) }
 }
 
-/**
- * 转交给外层列表，只是每行外面多套一层带进场效果的 [Column]（一行里有几个节点时懒加载列表本来就竖着排，换成 Column 不变；行内容照旧拿外层的 [LazyItemScope]）。
- * 包进来的行不能用 `Modifier.animateItem()`：它要挂在行的根节点上才交得到列表，隔着这层 Column 会悄悄失效（现在两个看板的行都没用）。
- */
 private class EnterScope(private val base: LazyListScope, private val motion: TabSwitchMotion) :
     LazyListScope {
     // 行内容的 lambda 里 LazyItemScope 带 DSL 标记，不能隐式取外层的 motion，先放进局部变量
@@ -162,7 +148,6 @@ private class EnterScope(private val base: LazyListScope, private val motion: Ta
 
 @Composable
 private fun TabEnterRow(motion: TabSwitchMotion, content: @Composable () -> Unit) {
-    // 记住修饰符：每次重组都新建闭包会让 layer 判为不同、白白重画
     val modifier = remember(motion) { with(motion) { Modifier.applyEnter() } }
     Column(modifier) { content() }
 }

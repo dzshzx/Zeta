@@ -15,14 +15,12 @@ import (
 // 附件菜单里点开列表，点一条填进输入框（空着就整个换上，有字就插在光标处），
 // 每条的「更多操作」里编辑、上移、下移、删除；「新建」时输入框里正好有字就先填上。清单存在设置里（settings.SavedPrompt）。
 
-// promptsUI 是常用指令几个对话框的状态。
 type promptsUI struct {
 	listOpen bool
 	editing  *promptDraft
 	deleting *settings.SavedPrompt
 }
 
-// promptDraft 是正在新建（id 空着）或编辑的一条。
 type promptDraft struct {
 	open           bool
 	id, name, text string
@@ -30,7 +28,6 @@ type promptDraft struct {
 
 func (u *promptsUI) open() { u.listOpen = true }
 
-// savedPrompts 画常用指令的几个对话框。
 func (a *Page) savedPrompts(c *ui.Context, p *chatPane) {
 	a.promptList(c, p)
 	a.promptEditor(c)
@@ -75,7 +72,6 @@ func (a *Page) promptList(c *ui.Context, p *chatPane) {
 	})
 }
 
-// promptRow 是列表里的一条：起了名字的是名字加两行内容，没起名字的直接是内容（两行），点了填进输入框；右边「更多操作」。
 func (a *Page) promptRow(c *ui.Context, p *chatPane, pr settings.SavedPrompt, first, last bool) {
 	k := widget.Of(c)
 	u := &a.prompts
@@ -162,7 +158,6 @@ func (a *Page) promptEditor(c *ui.Context) {
 	}
 }
 
-// saveDraft 存新建或编辑的这条：新建的放最前面。
 func (a *Page) saveDraft(d *promptDraft) {
 	list := a.hub.Prompts()
 	if d.id == "" {
@@ -188,14 +183,12 @@ func (a *Page) promptDelete(c *ui.Context) {
 	}
 }
 
-// savePrompts 存清单，存不上时说一声。
 func (a *Page) savePrompts(list []settings.SavedPrompt) {
 	if err := a.hub.SetPrompts(list); err != nil {
 		a.shell.Say(locales.SavedPromptsSaveFailed(), err.Error())
 	}
 }
 
-// newPromptID 是新的一条的编号（Kotlin 版是 UUID；只要求同一份清单里不重复）。
 func newPromptID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // crypto/rand 的 Read 不会失败

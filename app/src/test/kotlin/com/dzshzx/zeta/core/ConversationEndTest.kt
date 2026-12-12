@@ -24,9 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 聊天页离开一个会话的几条路：结束对话（终端里的 /exit）把进行中的也停掉，归档和“新对话”一样把进行中的留在后台； 归档的是聊天页正开着的会话时，聊天页换成空的新对话，不再显示已归档的会话。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -105,7 +102,6 @@ class ConversationEndTest {
             h.sessionList.listed(listOf(other))
             h.opened("s-open")
 
-            // 归档别的会话、取消归档：聊天页不动
             h.sessionList.archive(other, true)
             h.flush()
             assertEquals("s-open", h.conversations.current.sessionId)
@@ -113,7 +109,6 @@ class ConversationEndTest {
             h.flush()
             assertEquals("s-open", h.conversations.current.sessionId)
 
-            // 归档正开着的：换成空的新对话
             h.sessionList.archive(listOf(other, summary("s-open")), true)
             h.flush()
             assertNull(h.conversations.current.sessionId)
@@ -145,12 +140,10 @@ class ConversationEndTest {
             assertEquals("s-done", h.conversations.current.sessionId)
             assertEquals(1, h.transport.calls("chat.end").size)
             assertEquals(0, h.transport.calls("close").size)
-            // 会话还在列表里，没有归档
             assertFalse(h.sessionList.sessions.single { it.id == "s-done" }.archived)
         }
     }
 
-    /** 和“新对话”的差别：结束当前运行中的对话只发 chat.end 停掉进程并留在当前页，不影响后台其他对话。 */
     @Test
     fun endingStopsARunningConversation() {
         harness().use { h ->
@@ -165,7 +158,6 @@ class ConversationEndTest {
             h.flush()
             assertSame(ending, h.conversations.current)
             assertEquals(1, h.transport.calls("chat.end").size)
-            // 别的在后台跑的不受影响
             assertTrue(h.conversations.findConversation("s-left")?.busy == true)
         }
     }
@@ -186,7 +178,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 侧栏归档若中枢返回确认文案，则回调 onConfirm 且在确认前不改本地状态，确认后带 confirmed=true 重发。 */
     @Test
     fun archivingDefersLocalUpdateUntilHubConfirms() {
         harness().use { h ->
@@ -225,7 +216,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 聊天框发出 /exit 且中枢返回确认文案时，不报错也不把消息退回草稿，而是经 onConfirmEnd 交回确认框。 */
     @Test
     fun sendExitSurfacesHubConfirmWithoutErrorNotice() {
         harness().use { h ->
@@ -252,7 +242,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 输入栏带上传失败文件芯片时发 /exit，需把总附件数透传给中枢 chat.send，防止被误判为纯 /exit。 */
     @Test
     fun sendExitForwardsDraftAttachmentCountToHub() {
         harness().use { h ->
@@ -268,7 +257,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 结束进程后接着做的事（引用文件夹前换核心）：执行收尾回调；没打开过的对话也照做。 */
     @Test
     fun shutdownRunsTheNextStepAfterTheEnd() {
         harness().use { h ->
@@ -287,7 +275,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 空白新对话经 ensureOpened 向中枢发起打开后，在首次投影到达前离开或结束仍会正常释放；从未打开过的空白对话不发多余 close。 */
     @Test
     fun releasingBlankConversationRespectsOpenedState() {
         harness().use { h ->
@@ -306,7 +293,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 结束当前会话失败时向该对话写入错误提示，而非静默吞掉。 */
     @Test
     fun endingFailureAddsErrorNotice() {
         harness().use { h ->
@@ -320,7 +306,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 中枢关闭对话（applyHubClosed / removed_conv_ids）会清掉 canEnd 与运行态，归档当前活跃对话时不误停成僵尸后台对话。 */
     @Test
     fun hubCloseClearsCanEndAndRemovedForegroundArchiveDoesNotParkZombie() {
         harness().use { h ->

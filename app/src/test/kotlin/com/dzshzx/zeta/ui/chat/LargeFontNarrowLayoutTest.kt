@@ -44,7 +44,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
-/** 大字号和窄屏下各处文字不因固定高度或缺少省略号被裁切。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LargeFontNarrowLayoutTest : ComposeUiTest() {
     private val narrowWidth = 300.dp
@@ -156,7 +155,6 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
         assertTrue("文件名标签不与右侧分段标签栏重叠", labelBounds.right <= previewTabBounds.left)
     }
 
-    /** 窄屏（375dp）下输入栏底栏满载图标按钮时，停止键保持原尺寸且完整留在屏幕内。 */
     @Test
     fun crowdedComposerBarKeepsStopButtonOnScreen() {
         val transport =

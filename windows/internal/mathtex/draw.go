@@ -118,7 +118,6 @@ func ink(it mathtex.Item, ink ui.Color) ui.Color {
 	return ui.RGBA(it.Color[0], it.Color[1], it.Color[2], float32(it.Color[3])/255)
 }
 
-// prepare 按字号 size 排好字形、建好路径。
 func (l *List) prepare(size float32) {
 	l.size, l.shaped, l.paths = size, nil, make([]*ui.Path, len(l.Items))
 	for i, it := range l.Items {

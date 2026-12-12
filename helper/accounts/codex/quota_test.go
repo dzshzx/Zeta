@@ -85,7 +85,6 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 		if !slices.Equal(gotOrder, wantOrder) {
 			t.Fatalf("窗口次序不稳定或不符：\ngot  %q\nwant %q", gotOrder, wantOrder)
 		}
-		// 保留原始浮点精度，不做 0.01% 截断
 		if math.Abs(snap.Windows[0].Used-0.1234567) > 1e-12 {
 			t.Fatalf("默认桶 5h 精度丢失：%.12f", snap.Windows[0].Used)
 		}
@@ -95,7 +94,6 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 		if math.Abs(snap.Windows[5].Used-0.000045) > 1e-12 {
 			t.Fatalf("Zebra 5h 精度丢失：%.12f", snap.Windows[5].Used)
 		}
-		// 默认桶周限为唯一 Active，且 Headline 不会被高用量的 Spark 桶抢占
 		if !snap.Windows[1].Active || snap.Windows[4].Active {
 			t.Fatalf("Active 标记错误：default=%v spark=%v", snap.Windows[1].Active, snap.Windows[4].Active)
 		}
@@ -147,7 +145,6 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 	qs := NewQuotaStore(home)
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 
-	// 1. 初始默认桶快照
 	initUsage, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex",
@@ -163,7 +160,6 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
 
-	// 2. 收到 Spark 桶的 account/rateLimits/updated 通知
 	sparkInfo, err := FormatRateLimitEventInfo(json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex_bengalfox",
@@ -188,12 +184,10 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("Spark 桶窗口不对：%+v", snap.Windows[2:])
 	}
 
-	// 3. 相同 Spark 事件再发一次不触发变化
 	if _, changed, err := qs.Event(sparkInfo, now.Add(2*time.Second)); err != nil || changed {
 		t.Fatalf("重复事件不应算变化：changed=%v err=%v", changed, err)
 	}
 
-	// 4. 再读缓存核对 Headline 仍在默认周限
 	stored, err := qs.Get()
 	if err != nil || stored == nil || len(stored.Windows) != 4 {
 		t.Fatalf("Get: %+v (%v)", stored, err)
@@ -202,13 +196,11 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("Headline 应保持默认桶周限：%+v (ok=%v)", h, ok)
 	}
 
-	// 5. 空窗口通知返回 nil, nil
 	emptyInfo, err := FormatRateLimitEventInfo(json.RawMessage(`{"rateLimits":{}}`))
 	if err != nil || emptyInfo != nil {
 		t.Fatalf("空窗口通知应忽略：info=%s err=%v", emptyInfo, err)
 	}
 
-	// 6. 核对默认桶与 Spark 桶的 LimitID / WindowMinutes / 显式步长 1 及自动保存的读数日志
 	if stored.Windows[0].LimitID != "codex" || stored.Windows[0].WindowMinutes != 300 || stored.Windows[0].Step != 1 ||
 		stored.Windows[1].LimitID != "codex" || stored.Windows[1].WindowMinutes != 10080 || stored.Windows[1].Step != 1 ||
 		stored.Windows[2].LimitID != "codex_bengalfox" || stored.Windows[2].WindowMinutes != 300 || stored.Windows[2].Step != 1 ||
@@ -372,7 +364,6 @@ func TestFormatPlanType(t *testing.T) {
 	}
 }
 
-// 换到本机 Codex 不认识的套餐后，账号列表与额度都说套餐未知，不留着上一个套餐名。
 func TestUnknownPlanReplacesSavedPlan(t *testing.T) {
 	home := t.TempDir()
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`)

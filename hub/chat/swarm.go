@@ -592,7 +592,6 @@ func scanSwarmSeqRef(text string, hash int, allowed map[int]bool) (int, int) {
 	return end, seq
 }
 
-// organizeSwarmRoster 按成员告警与最后一步出错归并严重度、标出已终止的成员（次序照名册），同时为告警补齐严重度与可跳转的成员会话号。
 func organizeSwarmRoster(rawMembers []coreapi.SwarmBoardMember, rawAlerts []coreapi.SwarmAlert) (
 	members []SwarmBoardMember,
 	alerts []SwarmBoardAlert,
@@ -721,7 +720,6 @@ func (c *Conversation) SwarmBoard() SwarmBoard {
 	return *p
 }
 
-// applySwarm 合并一条 conv.swarm 推送，有变化时返回 true。未订阅看板时的推送忽略。
 func (c *Conversation) applySwarm(line []byte) bool {
 	var push coreapi.SwarmPush
 	if err := json.Unmarshal(line, &push); err != nil {
@@ -910,7 +908,6 @@ func (c *Conversation) LocateSwarmSeq(ctx context.Context, seq int) (SwarmLocate
 	return SwarmLocateResult{Found: false, Seq: seq, Index: -1, Board: board}, nil
 }
 
-// isStrictlyOrderedSwarmMsgs 判断切片内每条帖子均为正序号且严格递增。
 func isStrictlyOrderedSwarmMsgs(msgs []SwarmBoardMessage) bool {
 	prev := 0
 	for _, m := range msgs {
@@ -922,7 +919,6 @@ func isStrictlyOrderedSwarmMsgs(msgs []SwarmBoardMessage) bool {
 	return true
 }
 
-// mergeSwarmMessages 合并两段帖子并按 Seq 去重升序排列，同 Seq 时保留 incoming 中的版本。
 func mergeSwarmMessages(base, incoming []SwarmBoardMessage) []SwarmBoardMessage {
 	if len(base) == 0 && len(incoming) == 0 {
 		return []SwarmBoardMessage{}

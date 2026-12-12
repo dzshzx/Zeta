@@ -116,5 +116,4 @@ var FontIDs = []string{
 	"Size1-Regular", "Size2-Regular", "Size3-Regular", "Size4-Regular", "Typewriter-Regular",
 }
 
-// Font 读 FontIDs 里一种字体的 TTF。
 func Font(id string) ([]byte, error) { return assets.Read("ratex/fonts/KaTeX_" + id + ".ttf") }

@@ -30,7 +30,6 @@ func TestInterruptBeforeTheTurnStarts(t *testing.T) {
 		t.Fatalf("一轮的起止：%v", ts)
 	}
 
-	// 停止的记号也收掉了：接着发的一轮照常结束，进程退出时不再放回一遍
 	h.call(1, "conv.take_recalled", map[string]any{"conv": "a"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 	h.settle(c)
@@ -44,7 +43,6 @@ func TestInterruptBeforeTheTurnStarts(t *testing.T) {
 	}
 }
 
-// 后面还排着一条时两条都撤回，按发送的先后放回输入框，撤完才算结束。
 func TestInterruptBeforeTheTurnStartsWithdrawsQueued(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -67,7 +65,6 @@ func TestInterruptBeforeTheTurnStartsWithdrawsQueued(t *testing.T) {
 	}
 }
 
-// 后面还有一条等这一轮做完才发的（没交出去）：停止时三条按发送的先后一并放回，不另起一轮；Claude Code 先撤哪条都一样。
 func TestInterruptBeforeTheTurnStartsRecallsHeld(t *testing.T) {
 	for _, order := range [][2]int{{0, 1}, {1, 0}} {
 		h := newHarness(t)
@@ -92,7 +89,6 @@ func TestInterruptBeforeTheTurnStartsRecallsHeld(t *testing.T) {
 	}
 }
 
-// 已经开始的一轮被打断后，收尾的 cancelled 在 result 之后到：消息留在列表里，不放回输入框。
 func TestCancelledAfterTheTurnStartedKeepsTheMessage(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -108,7 +104,6 @@ func TestCancelledAfterTheTurnStartedKeepsTheMessage(t *testing.T) {
 	}
 }
 
-// turnEnds 是最近一条 conv.turn 的 outcome，n 是一共几条 finished。
 func turnEnds(h *harness) (outcome any, n int) {
 	for _, m := range h.client(1).turns {
 		if m["phase"] == "finished" {
@@ -118,7 +113,6 @@ func turnEnds(h *harness) (outcome any, n int) {
 	return outcome, n
 }
 
-// 一键压缩也会开一轮：没开始就停止时同样只有 cancelled，要回到空闲；它不在列表里，也不放回输入框。
 func TestInterruptBeforeCompactStarts(t *testing.T) {
 	h, c, l := twoTurns(t)
 	h.call(1, "conv.compact", map[string]any{"conv": "a"})
@@ -135,8 +129,6 @@ func TestInterruptBeforeCompactStarts(t *testing.T) {
 	}
 }
 
-// 后台任务跑完，Claude Code 自己起了一轮，用户刚好发了一条排在它后面，接着点停止：在跑的那一轮有自己的 result，
-// 消息只有 cancelled。两个谁先到都只报一次「已停止」，消息放回输入框。
 func TestInterruptWhileClaudeRunsItsOwnTurn(t *testing.T) {
 	for _, cancelledFirst := range []bool{true, false} {
 		h, c, l := twoTurns(t)
@@ -169,7 +161,6 @@ func TestInterruptWhileClaudeRunsItsOwnTurn(t *testing.T) {
 	}
 }
 
-// ! 命令在跑时点停止：后面交出去的和扣着的都放回输入框，不接着发。
 func TestInterruptShellRecallsQueued(t *testing.T) {
 	for _, shellFirst := range []bool{true, false} {
 		h := newHarness(t)
@@ -192,7 +183,6 @@ func TestInterruptShellRecallsQueued(t *testing.T) {
 	}
 }
 
-// 没点停止，只是撤掉 ! 命令后面排着的一条：回到空闲，不说「已停止」。
 func TestCancelQueuedAfterShellIsNotAStop(t *testing.T) {
 	h := newHarness(t)
 	c, l, id := startShell(h, "sleep 5")

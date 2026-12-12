@@ -76,13 +76,8 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/**
- * 指令下面的说明。占位符填进去的内容会标成「通知内容（外部数据）」并用分隔符包住，提醒 Claude 只把它当数据
- * （[NotifyRules.render]，分隔符里的随机串每次运行都不一样，通知里的文字仿造不出来）。
- */
 private fun promptFooter() = Strings.notifyPromptFooter("{title}", "{text}", "{app}")
 
-/** 设备页上的入口：主机 [backend] 上的规则几条开着。 */
 @Composable
 internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
@@ -103,7 +98,6 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     )
 }
 
-/** 主机 [backend] 上的“通知触发”：列出规则、开关；点一条进去编辑、删除。通知都在手机上收，命中后在那台上起对话。 */
 @Composable
 internal fun NotifyTriggerScreen(
     backend: String,
@@ -113,7 +107,6 @@ internal fun NotifyTriggerScreen(
 ) {
     val app = LocalContext.current.applicationContext as Application
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(app) } }
-    // 上限按全部设备的规则一起算
     val total = NotifyRuleStore.observed.size
     val rules = NotifyRuleStore.observed.filter { it.backend == backend }
     val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
@@ -159,7 +152,6 @@ internal fun NotifyTriggerScreen(
     }
 }
 
-/** 还没有通知使用权：规则不会触发（有开着的规则时标红）。 */
 @Composable
 private fun ListenerMissing(rules: List<NotifyRule>) {
     PermissionFixNotice(
@@ -170,7 +162,6 @@ private fun ListenerMissing(rules: List<NotifyRule>) {
     )
 }
 
-/** 规则一览：每条一行开关，点进去编辑。 */
 @Composable
 private fun RulesGroup(
     rules: List<NotifyRule>,
@@ -205,7 +196,6 @@ private fun RulesGroup(
     }
 }
 
-/** 规则的摘要一行：哪个应用，再加今天触发几次、上次的结果。关键词和时段在编辑页里看，关没关着看开关。 */
 internal fun ruleSummary(rule: NotifyRule, now: Long, zone: ZoneId): String {
     val last = rule.lastRun
     val fired = NotifyRules.firedToday(rule, now, zone)
@@ -226,7 +216,6 @@ internal fun ruleSummary(rule: NotifyRule, now: Long, zone: ZoneId): String {
     return (prefix + state).joinToString(" · ")
 }
 
-/** 编辑器里开着的那个对话框。 */
 private enum class RuleDialog {
     Keywords,
     Start,
@@ -235,7 +224,6 @@ private enum class RuleDialog {
     Delete,
 }
 
-/** 新建或编辑一条规则；编辑时下面还有运行记录和删除。[current] 是清单里这条规则此刻的样子，页面退场期间停在退场前那一刻。 */
 @Composable
 private fun RuleEditor(
     backend: String,
@@ -269,7 +257,6 @@ private fun RuleEditor(
     }
     var draft by rememberJsonState { initialDraft }
     val update: (RuleDraft.() -> RuleDraft) -> Unit = { change -> draft = draft.change() }
-    // 关掉“只在某个时段触发”时 draft 里没有时段：记着上次的，再打开时还是它
     var lastWindow by rememberJsonState {
         original?.window ?: TimeWindow(LocalTime.of(8, 0), LocalTime.of(22, 0))
     }
@@ -321,7 +308,6 @@ private fun RuleEditor(
             )
         },
     ) {
-        // 名称是跑完那条通知的标题，也是每次运行那个对话的名字
         item(key = "name") {
             FieldGroup(title = Strings.settingsScheduleName()) {
                 TextField(
@@ -385,11 +371,9 @@ private fun RuleEditor(
     }
 }
 
-/** 名称或指令填过了：这时才在触发条件下面说哪里还不对。 */
 private fun draftStarted(draft: RuleDraft): Boolean =
     draft.name.isNotBlank() || draft.prompt.isNotBlank()
 
-/** 存下规则：新建的加进去，编辑的照草稿改。 */
 private fun saveRule(
     app: Application,
     backend: String,
@@ -404,13 +388,11 @@ private fun saveRule(
     }
 }
 
-/** 删掉规则和它留在通知栏里的通知；之前运行留下的对话还在。 */
 private fun deleteRule(app: Application, rule: NotifyRule) {
     NotifyRuleStore.update(app) { list -> list.filterNot { it.id == rule.id } }
     ScheduleRunner.clearNotification(app, NotifyRecords, rule.id)
 }
 
-/** 编辑器的对话框：时段的起止、关键词、工作目录和删除确认。 */
 @Composable
 private fun RuleDialogs(
     dialog: RuleDialog?,
@@ -477,7 +459,6 @@ private fun RuleDialogs(
     )
 }
 
-/** 触发条件：哪个应用、关键词，和只在某个时段触发（打开时下面是起止时间）。 */
 @Composable
 private fun TriggerGroup(
     draft: RuleDraft,
@@ -537,7 +518,6 @@ private fun keywordsSummary(keywords: String): String =
         .takeIf { it.isNotEmpty() }
         ?.joinToString(Strings.notifyKeywordSeparator()) ?: Strings.notifyKeywordsAny()
 
-/** 指令输入框；用了 {title}、{text} 时下面提醒验证码等内容也会原样交给 Claude。 */
 @Composable
 private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
     val risky = NotifyRules.usesPlaceholders(prompt)
@@ -556,7 +536,6 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
         if (risky) {
             PreferenceGroup(footer = promptFooter()) {
                 item {
-                    // 用了 {title}、{text} 时，验证码、银行和支付通知也原样发出去；不想交出去的应用，不要给它设规则
                     NoticeRow(
                         title = Strings.notifyRiskyTitle(),
                         tone = StatusTone.Warning,
@@ -568,7 +547,6 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
     }
 }
 
-/** 用一条示例通知预览发给助手的样子；分隔符里的随机串每次运行都不一样。 */
 internal fun rulePromptPreview(draft: RuleDraft, now: Long, nonce: String): String {
     val sample =
         PostedNotification(
@@ -586,7 +564,6 @@ internal fun rulePromptPreview(draft: RuleDraft, now: Long, nonce: String): Stri
     )
 }
 
-/** 防止失控：冷却时间和每天最多几次（每天的次数第二天重新计数；同一条通知只触发一次）。 */
 @Composable
 private fun RuleLimitsGroup(draft: RuleDraft, update: (RuleDraft.() -> RuleDraft) -> Unit) {
     PreferenceGroup(
@@ -622,7 +599,6 @@ private fun RuleLimitsGroup(draft: RuleDraft, update: (RuleDraft.() -> RuleDraft
     }
 }
 
-/** 运行方式：工作目录、模型、权限模式；不在安全模式时说明风险。 */
 @Composable
 private fun RuleRunGroup(
     backend: String,
@@ -662,7 +638,6 @@ private fun RuleRunGroup(
 
 @Composable
 private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
-    // 仅自动接受编辑的风险等级只放行改文件；其余高风险或全部放行均可能放行命令。只给信得过的应用这样设
     val allowAllOn = Harnesses.allowAll(harness, allowAll)
     val riskLabel =
         if (allowAllOn) Strings.settingsFollowAgyAllowAll() else permissionModeLabel(mode, harness)
@@ -680,7 +655,6 @@ private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
     )
 }
 
-/** 运行记录：上一次运行、今天触发几次（和冷却到什么时候），有跳过的说明跳过了几次。 */
 @Composable
 private fun RuleRecordGroup(
     original: NotifyRule,
@@ -721,17 +695,14 @@ private fun RuleRecordGroup(
     }
 }
 
-/** “冷却到 …”；不在冷却时为 null。 */
 private fun cooldownText(until: Long?, now: Long, zone: ZoneId): String? = until?.let {
     Strings.notifyCooldownUntil(
         Schedules.formatWhen(Instant.ofEpochMilli(it), Instant.ofEpochMilli(now), zone),
     )
 }
 
-/** 选应用时列出的一个。 */
 private class AppEntry(val packageName: String, val label: String)
 
-/** 有桌面图标的应用（Zeta 自己除外），按名字排序。 */
 private fun launcherApps(context: Context): List<AppEntry> {
     val collator = Collator.getInstance(Locale.CHINA)
     return InstalledApps.launchable(context)
@@ -741,7 +712,6 @@ private fun launcherApps(context: Context): List<AppEntry> {
         .sortedWith { a, b -> collator.compare(a.label, b.label) }
 }
 
-/** 选应用：通知栏里现在有通知的排前面，下面是全部有桌面图标的应用；别的可以手动输入包名。 顶栏下面是 Miuix 的搜索框：点进去后列表换成搜索结果，点取消或返回回到列表。 */
 @Composable
 private fun AppPicker(
     current: String,
@@ -758,7 +728,6 @@ private fun AppPicker(
     }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    // 手动输入包名的对话框开着时是框里先填好的字（搜索时是搜的那串），关着是 null
     var manual by remember { mutableStateOf<String?>(null) }
     val stopSearching = {
         searching = false
@@ -767,7 +736,6 @@ private fun AppPicker(
     val onExpandedChange = { expanded: Boolean ->
         if (expanded) searching = true else stopSearching()
     }
-    // 列表的滚动位置提出来：搜索时列表换成结果，回来时还在原处
     val listState = rememberLazyListState()
     val resultsState = rememberLazyListState()
     LaunchedEffect(searching, query) { if (searching) resultsState.scrollToItem(0) }
@@ -806,7 +774,6 @@ private fun AppPicker(
     }
 }
 
-/** 有桌面图标的应用，和通知栏里现在有通知的那些（名字取前者的，没有的另查）。 */
 private fun loadPickerApps(context: Context): Pair<List<AppEntry>, List<AppEntry>> {
     val all = launcherApps(context)
     val labels = all.associate { it.packageName to it.label }
@@ -816,12 +783,10 @@ private fun loadPickerApps(context: Context): Pair<List<AppEntry>, List<AppEntry
         }
 }
 
-/** 应用名或包名里有 [query]（去掉首尾空白，不分大小写）。 */
 private fun appMatches(entry: AppEntry, query: String): Boolean =
     entry.label.contains(query.trim(), ignoreCase = true) ||
         entry.packageName.contains(query.trim(), ignoreCase = true)
 
-/** 画应用卡片要的：现在选的是哪个、点了选哪个，和卡片头上“手动输入包名”那一行。 */
 private class AppCards(
     val current: String,
     val onPick: (packageName: String, label: String) -> Unit,
@@ -845,7 +810,6 @@ private fun ManualRow(cards: AppCards, prefill: String = "") {
     BasicComponent(title = Strings.notifyManualPackage(), onClick = { cards.manualRow(prefill) })
 }
 
-/** 一张卡片里的一串应用，逐行放进列表（全部应用可能有几百个）。[manual] 时卡片里排在应用前面的是“手动输入包名”。 */
 private fun LazyListScope.appCard(
     key: String,
     title: String?,
@@ -863,7 +827,6 @@ private fun LazyListScope.appCard(
     }
 }
 
-/** 平时的列表：通知栏里现在有通知的，然后是全部应用（最多 400 个）；还没读到时说明一行。 */
 private fun LazyListScope.appListItems(
     apps: List<AppEntry>?,
     active: List<AppEntry>,
@@ -888,10 +851,6 @@ private fun LazyListScope.appListItems(
     )
 }
 
-/**
- * 搜索结果：通知栏里有通知的匹配项在前，其余的（不重复）在后；没输入时是空的。「手动输入包名」打开时框里先填好搜的这串；一个都没找到时说没找到，
- * 下面就是这一行（没有桌面图标的应用不在列表里，常常是要手动输入包名的）。
- */
 private fun LazyListScope.appSearchItems(
     all: List<AppEntry>?,
     active: List<AppEntry>,
@@ -902,7 +861,6 @@ private fun LazyListScope.appSearchItems(
     val typed = query.trim()
     val recent = active.filter { appMatches(it, query) }
     if (all == null && recent.isEmpty()) {
-        // 应用列表还在读：先别下「没找到」的结论
         appListItems(null, active, cards)
         return
     }
@@ -915,7 +873,6 @@ private fun LazyListScope.appSearchItems(
     if (recent.isEmpty() && rest.isEmpty()) {
         item(key = "found-none") {
             PreferenceGroup {
-                // 搜不到是一句提示（正常字色），不是一行禁用项；下一行就是出路
                 item {
                     NoticeRow(
                         Strings.notifyNoAppFound(typed),
@@ -932,7 +889,6 @@ private fun LazyListScope.appSearchItems(
     appCard("found-all", Strings.notifyAllApps(), rest, cards, manual = true, prefill = typed)
 }
 
-/** 手动输入包名；名字从读到的列表里找，找不到另查。 */
 @Composable
 private fun ManualPackageDialog(
     show: Boolean,

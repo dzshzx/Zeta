@@ -6,13 +6,6 @@ import androidx.compose.runtime.Stable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 
-/*
- * 悬浮层（照 Eta 的顶部状态胶囊）和手机工具之间的约定。
- *
- * - [OverlayFocus]：胶囊要显示的那个对话，或经外部入口操作手机的客户端。由 TurnAlerts 算出（`hub.alerts.overlayFocus`），主线程上可观察，没有时为 null。
- * - [OverlayBridge]：悬浮窗口和无障碍服务之间要共享的几样东西（胶囊在屏上的位置、让路）。
- */
-
 /** 胶囊的阶段：运行中（转圈）、暂停（用户点了暂停，Claude 停下等你，橙色空心环）、 接管（用户在展开画面上自己操作后台屏幕，紫色触点）、刚结束（实心点，稍后收起）。 */
 enum class OverlayPhase {
     RUNNING,

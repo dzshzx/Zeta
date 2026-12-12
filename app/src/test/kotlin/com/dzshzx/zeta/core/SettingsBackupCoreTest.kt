@@ -10,7 +10,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 单元测试：验证 `SettingsBackupCore` 的键白名单、缩放规整、校验与导入计划。 */
 class SettingsBackupCoreTest {
     @Test
     fun normalizeInterfaceScaleClampsAndHandlesNonFinite() {
@@ -110,7 +109,6 @@ class SettingsBackupCoreTest {
             return SettingsBackupCore.parse(raw) as ParsedBackup.Valid
         }
 
-        // 新 3 档与旧别名 queue/steer 均规整通过
         assertEquals(
             JsonPrimitive(BusySendModes.AFTER_STEP),
             parseMode(""""after_step"""").values["busySendMode"],
@@ -132,13 +130,11 @@ class SettingsBackupCoreTest {
             parseMode(""""after_turn"""").values["busySendMode"],
         )
 
-        // 旧别名 queue 与当前默认 after_step 比对时视为无变化
         val legacyQueue = parseMode(""""queue"""")
         val queuePlan = SettingsBackupCore.plan(legacyQueue, mapOf("busySendMode" to "after_step"))
         assertEquals(listOf("busySendMode"), queuePlan.unchangedKeys)
         assertTrue(queuePlan.changes.isEmpty())
 
-        // 旧别名 steer 与当前默认比对时产生变为 interrupt 的变更
         val legacySteer = parseMode(""""steer"""")
         val steerPlan = SettingsBackupCore.plan(legacySteer, mapOf("busySendMode" to "after_step"))
         assertEquals(
@@ -146,11 +142,9 @@ class SettingsBackupCoreTest {
             SettingsBackupCore.writes(legacySteer, steerPlan),
         )
 
-        // 未知文本与非字符串被跳过
         assertEquals(setOf("busySendMode"), parseMode(""""bogus"""").skipped.map { it.key }.toSet())
         assertEquals(setOf("busySendMode"), parseMode("123").skipped.map { it.key }.toSet())
 
-        // 界面适配层展示文案覆盖全部 3 档
         val item = SettingsBackup.items.first { it.key == "busySendMode" }
         assertEquals(
             Strings.settingsBusySendAfterStep(),

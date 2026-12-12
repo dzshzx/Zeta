@@ -117,7 +117,6 @@ type List struct {
 	n int
 }
 
-// divider 在第二行起的每一行前面画分隔线：从标题开头（start）画到离卡片右边 16 处，细到一个像素。
 func (l *List) divider(start float32) {
 	if l.n > 0 {
 		ui.Box(l.c).Height(1).Margin(0, 16, 0, start).Background(Of(l.c).Divider)

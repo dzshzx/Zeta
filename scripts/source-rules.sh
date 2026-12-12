@@ -17,7 +17,6 @@ search() {
   shift
   git grep -nE --untracked -e "$re" -- "$@" || true
 }
-# 去掉注释（//、/*、KDoc 的 *）和 package、import 行
 code_lines() { grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/?\*|package |import )' || true; }
 # 只去掉注释和 package 行，保留 import 行（防 import ... as Alias 绕过禁用 API 检查）
 non_comment_lines() { grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/?\*|package )' || true; }
@@ -68,22 +67,18 @@ report '设备测试类放 devicetest/ 下、类名以 Test 结尾，并挂 @get
 bad=$(files 'docs/task/*.md' | grep -vxE 'docs/task/README\.md|docs/task/(archive/)?[0-9]{2}-[0-9]{2}-[0-9]{2}-[^/]+\.md' || true)
 report '任务文档命名为 docs/task/YY-MM-DD-<简短主题>.md（归档在 archive/ 下同名）' "$bad"
 
-# Android 界面字符串走 Zeta 文字表（Strings / CoreStrings），不用 Compose stringResource。
 ban_api 'Android 界面字符串走 Zeta 文字表（Strings / CoreStrings），别用 stringResource' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.res\.(stringResource|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])stringResource([^[:alnum:]_]|$))' app/src/main/kotlin
 
-# 业务 UI 文件不写死 Color(0x...)，扩展颜色槽放 ZetaColors.kt / StatusTone.kt / ClearGlass.kt。
 ban_code '业务 UI 文件别写死 Color(0x...)，改用 Miuix 配色或 ui/components/ZetaColors.kt 扩展槽' \
   'Color\(0x' app/src/main/kotlin/com/dzshzx/zeta/ui \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaColors.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/StatusTone.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ClearGlass.kt'
 
-# 按钮用 ButtonBar / ActionPill / LinkText，不直接用 Miuix TextButton。
 ban_api '别直接用 Miuix TextButton，改用 ButtonBar / ActionPill / LinkText' \
   '(^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.basic\.(TextButton|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])TextButton([^[:alnum:]_]|$))' app/src/main/kotlin
 
-# 业务对话框用 ConfirmDialog / NoticeDialog / TextInputDialog，不直接裸调 PageDialog。
 ban_code '业务对话框改用 ConfirmDialog / NoticeDialog / TextInputDialog，别直接裸调 PageDialog' \
   '(^|[^[:alnum:]_])PageDialog([^[:alnum:]_]|$)' app/src/main/kotlin/com/dzshzx/zeta/ui \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/'

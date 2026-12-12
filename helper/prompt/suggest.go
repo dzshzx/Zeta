@@ -6,7 +6,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// suggestion 是 permission_suggestions 的一项，各类型只用到自己那几项。
 type suggestion struct {
 	Type        string        `json:"type"`
 	Rules       objects[rule] `json:"rules"`       // addRules
@@ -21,11 +20,6 @@ type rule struct {
 	RuleContent *string `json:"ruleContent"`
 }
 
-// describeSuggestions 把「以后不再问」会做的几件事逐条写成大白话（核心文字表里的话，客户端按自己的语言出字）。
-// 不是对象的项跳过，认不出的类型照原样写类型名。
-//
-// 规则怎么处理（behavior）、记在哪（destination）、切到什么模式（mode）都原样放进参数，由文字表里的 select 分情况说：
-// 认不出的值落到 other。
 func describeSuggestions(list []json.RawMessage) []locales.Msg {
 	var lines []locales.Msg
 	for _, raw := range list {

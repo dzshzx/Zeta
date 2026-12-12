@@ -1,11 +1,6 @@
 package com.dzshzx.zeta.devicetest.kit
 
-/**
- * Zeta 悬浮层的窗口（标题以 Zeta 开头的：ZetaCapsule、ZetaEdgeGlow、ZetaResultCard 等）和测试版自己的 Activity 窗口，一次 dumpsys
- * 读出来。
- */
 class ZetaWindows(
-    /** 此刻挂着的悬浮层窗口的标题。 */
     val overlays: Set<String>,
     /** 测试版自己的 Activity 窗口有几个；force-stop、finish 后还要挂一阵、标着 EXITING 正在撤的不算。 */
     val activities: Int,
@@ -13,11 +8,9 @@ class ZetaWindows(
     override fun toString() = "悬浮层 $overlays，界面窗口 $activities 个"
 
     companion object {
-        /** 读一次窗口列表（`dumpsys window windows`）。 */
         fun now(): ZetaWindows =
             parse(Device.sh("dumpsys window windows | grep -E 'Window\\{' || true").lines())
 
-        /** 从窗口列表里带 `Window{` 的那些行读出来。 */
         fun parse(lines: List<String>): ZetaWindows {
             val overlays =
                 lines

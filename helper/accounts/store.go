@@ -28,7 +28,6 @@ type QuotaStore struct {
 	Home string
 }
 
-// quotaDir 是存额度的目录（相对家目录）。
 const quotaDir = ".cache/zeta-quota"
 
 // credentialsFile 是 Claude Code 存登录令牌的文件（相对家目录）。
@@ -94,7 +93,7 @@ func (s QuotaStore) load(account string) (*Snapshot, error) {
 	}
 	var snap Snapshot
 	if json.Unmarshal(data, &snap) != nil || snap.UpdatedAt.IsZero() {
-		return nil, nil // 坏了的当作没有，下次有数时覆盖
+		return nil, nil
 	}
 	if snap.Unavailable && s.credentialsChanged().After(snap.UpdatedAt) {
 		return nil, nil
@@ -227,8 +226,6 @@ func (s QuotaStore) Event(info []byte, now time.Time) (snap Snapshot, changed bo
 	return snap, changed, err
 }
 
-// recordClaudeReadings 将有效窗口读数写入 home 下的数据目录，供用量统计与周期额度估算读取。
-// 非账号目标或空 home 跳过；写失败只记日志，不影响主额度快照更新。
 func recordClaudeReadings(home, accountID string, snap Snapshot, now time.Time) {
 	if home == "" || snap.Unavailable || len(snap.Windows) == 0 {
 		return

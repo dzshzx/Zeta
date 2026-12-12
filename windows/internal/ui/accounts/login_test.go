@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 )
 
-// 添加账号的说明照工具描述：登录哪家的账号看 names.provider，没有时只说要添加的账号；贴什么看登录格式。
 func TestLoginTextFollowsDescriptor(t *testing.T) {
 	for _, c := range []struct {
 		name, footer, code string

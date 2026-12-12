@@ -24,12 +24,6 @@ import com.dzshzx.zeta.ui.components.miuix.fileTypeIcon
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 
-/*
- * 工具调用画成什么样照核心给的（core/ToolLook.kt）：图标类别换成这边的图标，标题照下发的；手机工具的标题从手机工具目录取（和顶部胶囊同一处），
- * 说得出点的是哪个控件。展开后的详情要看时经中枢取（[rememberToolDetail]）。
- */
-
-/** 图标类别换成图标；认不出的是扳手。 */
 fun ToolLook.iconVector(): ImageVector =
     fileTypeIcon(icon)
         ?: when (icon) {
@@ -41,7 +35,6 @@ fun ToolLook.iconVector(): ImageVector =
             "checklist" -> MiuixSymbolIcons.SelectAll
             "question" -> MiuixSymbolIcons.ReplyAll
             "sparkle" -> ZetaIcons.Sparkle
-            // Miuix 的沙漏是实心的，和旁边的线条图标放在一起太重；用线条的钟
             "timer" -> ZetaIcons.Clock
             "puzzle" -> ZetaIcons.Puzzle
             "phone" -> ZetaIcons.Phone
@@ -56,13 +49,10 @@ fun ToolLook.titleFor(input: JsonObject?): String =
     phoneTool.takeIf { it.isNotEmpty() }?.let { PhoneToolCatalog.title(it, phoneInput(input)) }
         ?: titleSaid()
 
-/** 这一步工具调用的一行标题（聊天列表、顶部胶囊、数字助理浮窗都用）。 */
 fun ToolStep.titleSaid(): String = look.titleFor(input)
 
-/** 这次要确认的工具调用的一行标题（确认卡、提醒）。 */
 fun PermissionRequest.titleSaid(): String = look.titleFor(input)
 
-/** 工具详情按需拉取所需的会话上下文（含子代理编号；离线或无会话时回退直接传参）。 */
 data class ToolDetailContext(
     val conversation: Conversation? = null,
     val subagentId: String = "",
@@ -70,7 +60,6 @@ data class ToolDetailContext(
 
 val LocalToolDetailContext = staticCompositionLocalOf { ToolDetailContext() }
 
-/** 按步骤编号从当前会话拉取并缓存工具展开详情，运行中空详情不永久占位；[load] 为假且未命中缓存时暂不发请求。 */
 @Composable
 fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
     rememberCachedToolDetail(
@@ -84,7 +73,6 @@ fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
         load = load,
     )
 
-/** 按请求编号从当前会话拉取并缓存待确认/计划卡片的详情文本，[load] 为假且未命中缓存时不发请求。 */
 @Composable
 fun rememberPromptDetail(request: PermissionRequest, load: Boolean = true): String? =
     rememberCachedToolDetail(

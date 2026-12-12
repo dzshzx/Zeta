@@ -18,7 +18,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 private fun installCliLabel(cli: InstallCli): String =
     cli.harness?.let(Harnesses::cliName) ?: Strings.setupInstallCliBoth()
 
-/** 安装向导里选择安装 Claude Code、Antigravity CLI 或两者都装。正在装（[installing]）、装好了（[installed]）时不能再选，副标题说为什么。 */
 @Composable
 internal fun InstallCliRow(
     cli: InstallCli,
@@ -52,7 +51,6 @@ internal fun InstallCliRow(
     )
 }
 
-/** Linux 环境页的单个 CLI（Claude Code / Antigravity CLI）一组：版本、安装或更新、账号与可选的退出登录。 */
 @Composable
 internal fun CliEnvGroup(
     title: String,
@@ -137,7 +135,6 @@ private fun HubCliGroup(
     )
 }
 
-/** Linux 环境页的「Antigravity CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 internal fun AgyGroup(
     health: EnvHealth?,
@@ -158,7 +155,6 @@ internal fun AgyGroup(
     )
 }
 
-/** Linux 环境页的「Codex CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 internal fun CodexGroup(
     health: EnvHealth?,

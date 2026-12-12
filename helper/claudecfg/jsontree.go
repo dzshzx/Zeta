@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// object 是保留键顺序的 JSON 对象。settings.json、~/.claude.json 只改要改的键，别的键和顺序原样留着，
-// 所以不解码成 map。值是 nil、bool、json.Number、string、[]any 或 *object。
 type object struct {
 	keys []string
 	vals map[string]any
@@ -23,7 +21,6 @@ func (o *object) get(key string) (any, bool) {
 	return v, ok
 }
 
-// set 把 key 设成 v：已有的键留在原位，新键放在最后。
 func (o *object) set(key string, v any) {
 	if _, ok := o.vals[key]; !ok {
 		o.keys = append(o.keys, key)
@@ -46,19 +43,16 @@ func (o *object) del(key string) {
 
 func (o *object) len() int { return len(o.keys) }
 
-// str 取 key 处的字符串；不是字符串时 ok 为 false。
 func (o *object) str(key string) (string, bool) {
 	s, ok := o.vals[key].(string)
 	return s, ok
 }
 
-// obj 取 key 处的对象；没有或不是对象时为 nil。
 func (o *object) obj(key string) *object {
 	v, _ := o.vals[key].(*object)
 	return v
 }
 
-// parseJSON 按顺序解出一个 JSON 值；后面还有别的东西时报错。
 func parseJSON(data []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
@@ -72,7 +66,6 @@ func parseJSON(data []byte) (any, error) {
 	return v, nil
 }
 
-// parseObject 解出一个 JSON 对象；不是对象时报错。
 func parseObject(data []byte) (*object, error) {
 	v, err := parseJSON(data)
 	if err != nil {
@@ -146,7 +139,6 @@ func renderJSON(v any) string {
 	return b.String()
 }
 
-// compactJSON 是不带空白的一行。
 func compactJSON(v any) string {
 	var b strings.Builder
 	writeJSON(&b, v, 0, false)
@@ -230,7 +222,6 @@ func writeString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-// strings 取数组里的字符串，别的值跳过。
 func stringItems(v any) []string {
 	list, _ := v.([]any)
 	var out []string

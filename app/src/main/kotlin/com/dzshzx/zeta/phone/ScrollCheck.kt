@@ -254,7 +254,6 @@ internal object ScrollCheck {
         if (before.isEmpty() && after.isEmpty()) return ScrollResult.Unknown
         val old = unique(before)
         val new = unique(after)
-        // 内容移动的距离：往下滚时内容往上走，是负数
         val deltas = old.mapNotNull { (key, anchor) ->
             val moved = new[key] ?: return@mapNotNull null
             if (direction.vertical) moved.y - anchor.y else moved.x - anchor.x
@@ -269,14 +268,12 @@ internal object ScrollCheck {
         return ScrollResult.Changed
     }
 
-    /** 同一个 key 只出现一次的才拿来比（列表里一样的图标、分隔线比不出位置）。 */
     private fun unique(anchors: List<Anchor>): Map<String, Anchor> =
         anchors
             .groupBy { it.key }
             .mapNotNull { (key, list) -> list.singleOrNull()?.let { key to it } }
             .toMap()
 
-    /** 多数动了的控件往同一边、差不多一样远地动了，取它们的中位数；凑不出这样一组（少于两个，或者动得乱）返回 null。 不动的（吸顶的标题栏）不参与。 */
     private fun shift(moving: List<Int>): Int? {
         if (moving.size < MIN_ANCHORS) return null
         val positive = moving.filter { it > 0 }

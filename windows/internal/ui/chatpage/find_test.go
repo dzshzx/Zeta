@@ -113,10 +113,8 @@ func TestFindScrollsWithinALongAnswer(t *testing.T) {
 	}
 }
 
-// stale 是核心说会话记录在别处改过的那句（helper/conv 的 errEarlierStale）。
 const stale = "会话记录在别处改过，重新打开这个对话再看更早的内容"
 
-// 载不下去时只查载入了的，说明原因（和列表顶上的同一句），不反复去要。
 func TestFindSaysWhyEarlierRecordsAreMissing(t *testing.T) {
 	f := newChatFixture(t)
 	f.showTurn(t)
@@ -132,7 +130,6 @@ func TestFindSaysWhyEarlierRecordsAreMissing(t *testing.T) {
 	}
 }
 
-// 查找栏顶部图标按钮悬停时，提示气泡严格浮在查找栏顶边框之上，不压顶边。
 func TestFindBarTooltipClearsTopEdge(t *testing.T) {
 	f := newChatFixture(t)
 	f.showTurn(t)

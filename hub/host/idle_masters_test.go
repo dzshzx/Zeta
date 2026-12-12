@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-// TestCloseIdleDebianMastersSilentWithoutKick 验证 CloseIdleDebianMasters 仅清理空闲 ViaDebian 主机的 ControlMaster，不唤醒退避中的 Serve。
 func TestCloseIdleDebianMastersSilentWithoutKick(t *testing.T) {
 	var mu sync.Mutex
 	var closedTargets []string
@@ -79,7 +78,6 @@ func TestCloseIdleDebianMastersSilentWithoutKick(t *testing.T) {
 		t.Fatalf("CloseIdleDebianMasters must not wake Serve, opens=%d", opens.Load())
 	}
 
-	// 正向对照：显式 KickRemote 应唤醒退避中的同一条 Serve
 	hostlink.KickRemote()
 	select {
 	case <-inBackoff:

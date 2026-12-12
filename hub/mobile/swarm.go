@@ -88,7 +88,6 @@ func init() {
 	convReading("swarm", func(c *Core, conv *chat.Conversation, p swarmParams) (any, error) {
 		board := conv.SwarmBoard()
 		if !board.Loaded {
-			// 看板还没推来，先拿对话状态里的成员占位
 			watched := board.Watched
 			board = chat.SwarmBoardFromState(conv.State().Swarm)
 			board.Watched = watched

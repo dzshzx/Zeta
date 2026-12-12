@@ -141,7 +141,6 @@ func buildStandaloneEffort(info sessionproto.HarnessInfo, models []chat.ModelCho
 		levels = info.EffortLevelsFor(model)
 	}
 	if len(levels) == 0 {
-		// 明确不支持思考强度的模型：未配置时隐藏，已配置旧值时仅展示该值并允许清回默认
 		if defaults.Effort == "" {
 			return nil, "", false
 		}

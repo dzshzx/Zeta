@@ -12,14 +12,11 @@ type Device struct {
 	Local bool   `json:"local,omitempty"`
 }
 
-// startedBy：客户端 client 发了消息或要起进程，起进程用它的设置，也记下它是哪台设备。没有设备名时记成不知道，
-// 不留上一台的：说不准是哪台时宁可不说。
 func (c *Conversation) startedBy(client int) {
 	c.starter = client
 	c.device = c.deps.Coord.deviceOf(client)
 }
 
-// syncHostMeta 把标题、设置和客户端的变化一起发给托管进程。
 func (c *Conversation) syncHostMeta() {
 	if c.proc == nil || c.deps.Host.UpdateMeta == nil {
 		return

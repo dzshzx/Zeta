@@ -418,7 +418,6 @@ func buildUsageRows(snap AppServerSnapshot, markActive bool) []accounts.UsageRow
 	return rows
 }
 
-// markDefaultActive 优先将默认桶周限标为默认展示窗口，其次默认桶会话窗口；仅在无默认桶时才回落到独立模型桶。
 func markDefaultActive(rows []accounts.UsageRow) {
 	if len(rows) == 0 {
 		return

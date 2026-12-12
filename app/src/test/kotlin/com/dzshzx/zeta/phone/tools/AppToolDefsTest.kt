@@ -9,9 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 工具定义照真机上三种写法的样子编的，内容都是编造的。 */
 class AppToolDefsTest {
-    /** 字符串说明，带 class、method、index（时钟、录音机、便签这一类）。 */
     private val plain =
         """
         [
@@ -23,7 +21,6 @@ class AppToolDefsTest {
         """
             .trimIndent()
 
-    /** 按语言分的说明（电话、桌面、钱包这一类），参数的说明也是。 */
     private val localized =
         """
         [{"name":"demo_settings","descriptions":{"zh":"示例设置工具：查询和修改。","en":"Demo settings."},"method":"settings","class":"com.example.home.DemoService","paramCount":2,
@@ -32,7 +29,6 @@ class AppToolDefsTest {
         """
             .trimIndent()
 
-    /** 没有 class、method（相册、天气这一类），参数类型有 number。 */
     private val bare =
         """
         [{"name":"demo_search","description":"在示例里搜索的唯一入口","params":[{"name":"query","type":"string","description":"关键词","required":true},{"name":"score","type":"number","description":"最低分"}]},
@@ -75,7 +71,6 @@ class AppToolDefsTest {
         val tool = AppToolDefs.parse(localized).single()
         assertEquals("示例设置工具：查询和修改。", tool.description)
         assertEquals("get 或 set", tool.params[0].description)
-        // 没有中文时取英文
         assertEquals("paths", tool.params[1].description)
         assertEquals("string", tool.params[1].itemType)
     }
@@ -128,7 +123,6 @@ class AppToolDefsTest {
         )
         assertEquals("com.example.gallery", AppToolDefs.find(apps, "示例相册")?.packageName)
         assertNull(AppToolDefs.find(apps, "相册"))
-        // 给了应用就按它找；没给就看哪些应用有这个工具
         assertEquals(
             listOf("com.example.clock"),
             AppToolDefs.owners(apps, "示例时钟", "demo_search").map { it.packageName },
@@ -155,14 +149,12 @@ class AppToolDefsTest {
                 "use edit_calendar and search_personal instead",
             ),
         )
-        // 不知道是哪个应用时按工具名找
         assertTrue(AppToolDefs.supersededBy(null, "create_event")!!.contains("edit_calendar"))
         assertNull(AppToolDefs.supersededBy("com.android.calendar", "query_legal_holidays"))
         assertNull(AppToolDefs.supersededBy("com.example.other", "create_event"))
         val details = AppToolDefs.details(offered)
         assertFalse(details.contains("## create_event"))
         assertTrue(details.contains("Some of its tools are not offered here"))
-        // 全被取代的应用不给 Claude；没有取代项的原样
         assertNull(
             AppToolDefs.offered(
                 app("com.android.deskclock", "时钟", """[{"name":"deskclock_query_alarms"}]"""),
@@ -172,7 +164,6 @@ class AppToolDefsTest {
         assertEquals(gallery, AppToolDefs.offered(gallery))
     }
 
-    /** 说明里叫 Claude 改用的都是现有的手机工具。 */
     @Test
     fun supersedingToolsExist() {
         val names = PhoneToolGroups.all.flatMap { group -> group.tools.map { it.name } }.toSet()

@@ -10,15 +10,11 @@ import (
 // speed 是 Codex 对话的速度档（标准、Fast、Ultrafast，取值见 sessionproto.SpeedStandard 等）。只管这个对话；
 // Codex 把它记在会话记录里，续接时自己恢复。
 type speed struct {
-	// known 是进程最近一次 get_settings 报的，还没报过时是会话记录里最后的；还不知道时为空
-	known string
-	// picked 是用户选的，没选过为空：每次起进程照它下发。模型不支持这一档时进程报来的是标准，picked 不变，换回支持的模型又生效
-	picked string
-	// pending：picked 已经下发、进程还没报来实际生效的
+	known   string
+	picked  string
 	pending bool
 }
 
-// shown 是显示的：用户选了、还没有进程报来结果时（包括没接着进程）是选的，其余是 known。模型不支持选的那一档时中枢按标准显示。
 func (s speed) shown(hasProcess bool) string {
 	if s.picked != "" && (s.pending || !hasProcess) {
 		return s.picked
@@ -26,7 +22,6 @@ func (s speed) shown(hasProcess bool) string {
 	return s.known
 }
 
-// speedView 是对话状态里的 speed：工具没有速度档时为 nil；还不知道时是工具设置里的默认，没设就是标准。
 func (c *Conversation) speedView() *string {
 	if !c.def().Caps().Speed {
 		return nil
@@ -43,7 +38,6 @@ func speedControl(value string) map[string]any {
 	return control("apply_flag_settings", "settings", map[string]any{"serviceTier": value})
 }
 
-// chooseSpeed：用户在输入栏选了速度档，下一轮起生效。进程已经起来就当场告诉它，没起来时等起进程后下发（processStarted）。
 func (c *Conversation) chooseSpeed(value string) error {
 	next, ok := sessionproto.NormalizeSpeed(value)
 	if !c.def().Caps().Speed || !ok || next == "" {
@@ -60,7 +54,6 @@ func (c *Conversation) chooseSpeed(value string) error {
 	return nil
 }
 
-// applySpeed：刚起或刚接上的进程，照用户选的下发；没选过时不发，以 get_settings 报的为准。
 func (c *Conversation) applySpeed(p *process) {
 	if c.speed.picked != "" {
 		c.speed.pending = true
@@ -68,7 +61,6 @@ func (c *Conversation) applySpeed(p *process) {
 	}
 }
 
-// restoreSpeed：载入历史后先显示会话记录里最后的速度档 recorded；进程已报过的不动。
 func (c *Conversation) restoreSpeed(recorded string) {
 	if c.speed.known == "" {
 		c.speed.known = shownSpeed(recorded)

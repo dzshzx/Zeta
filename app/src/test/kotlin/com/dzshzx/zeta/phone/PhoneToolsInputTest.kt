@@ -5,7 +5,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** type_text 填不进去时退回系统的 input text，press_key 经 root 发按键：发出的命令和发不了的情况。 */
 class PhoneToolsInputTest {
     @Test
     fun inputTextFallbackOnlyTakesVisibleAscii() {
@@ -17,7 +16,6 @@ class PhoneToolsInputTest {
         assertNotNull("表情打不出", inputTextProblem("ok😀"))
     }
 
-    /** 整段单引号引好（引号本身也转义），空格换成 input 认的 %s，发到指定的屏。 */
     @Test
     fun inputTextCommandIsQuotedForTheShell() {
         assertEquals("input -d 7 text 'hello%sworld'", inputTextCommand(7, "hello world"))

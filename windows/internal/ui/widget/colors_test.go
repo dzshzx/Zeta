@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// blendOver 按标准 Porter-Duff Source-Over 把 fg 叠在完全不透明的 bg 上。
 func blendOver(fg, bg ui.Color) ui.Color {
 	a := float64(fg.A) / 255.0
 	inv := 1.0 - a
@@ -23,7 +22,6 @@ func blendOver(fg, bg ui.Color) ui.Color {
 	}
 }
 
-// relLuminance 计算 sRGB 颜色的 WCAG 2.1 相对亮度（0..1）。
 func relLuminance(c ui.Color) float64 {
 	lin := func(v uint8) float64 {
 		s := float64(v) / 255.0
@@ -35,7 +33,6 @@ func relLuminance(c ui.Color) float64 {
 	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
-// contrastRatio 返回 fg 叠在 bg 上后的 WCAG 对比度（1..21）。
 func contrastRatio(fg, bg ui.Color) float64 {
 	if fg.A < 255 {
 		fg = blendOver(fg, bg)
@@ -107,7 +104,6 @@ func TestColorContrastCompliance(t *testing.T) {
 			}
 		}
 
-		// 1. 实心主按钮与实心危险按钮反色字（正文级 ≥ 4.5:1）
 		check("OnPrimary on Primary", k.OnPrimary, k.Primary, minText)
 		check("OnDanger on DangerFill", k.OnDanger, k.DangerFill, minText)
 

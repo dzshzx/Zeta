@@ -52,7 +52,6 @@ func (d *Devices) hasConnected(h sshlink.Host) bool {
 	if ep == cur {
 		return true
 	}
-	// 直连自动选钥模式首次连通时记下 key=""，随后 SetHostMatchedKey 回填真实 keyID 仍属同一端点
 	return ep.key == "" && cur.key != "" &&
 		ep.via == cur.via && ep.target == cur.target && ep.hostKey == cur.hostKey
 }
@@ -146,7 +145,6 @@ func (d *Devices) SetLocal(env *hostlink.DebianEnv) {
 	}
 }
 
-// applyLocalPrefs 把已设的共享文件夹（env 自己还没有时）和时区交给本机 Debian 环境 env。
 func applyLocalPrefs(env *hostlink.DebianEnv, shared []hostlink.SharedFolder, tz string) {
 	if len(shared) > 0 && len(env.SharedFolders()) == 0 {
 		env.SetSharedFolders(shared)
@@ -233,7 +231,6 @@ func (d *Devices) trackProbedDebianTarget(target string) {
 	d.mu.Unlock()
 }
 
-// requireLocal 返回本机 Debian 环境；未配置时报错。
 func (d *Devices) requireLocal() (*hostlink.DebianEnv, error) {
 	if local := d.LocalEnv(); local != nil {
 		return local, nil
@@ -272,7 +269,6 @@ func (d *Devices) ProbeVerified(ctx context.Context, target, expected, key strin
 	return ProbeVerifiedWithTZ(ctx, d.Links, target, expected, key, d.timeZone())
 }
 
-// Probe 见 host.ProbeWithTZ。
 func (d *Devices) Probe(target, expected, key string) (Found, error) {
 	return ProbeWithTZ(d.Links, target, expected, key, d.timeZone())
 }
@@ -330,7 +326,6 @@ func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	})
 }
 
-// parseNormalizedSessions 解一行 zeta_sessions 并把每项的 Harness 归一（兼容旧版核心不返回 harness 字段）。
 func parseNormalizedSessions(line []byte, backend string) (hostlink.SessionsUpdate, error) {
 	u, err := hostlink.ParseSessions(line, backend)
 	if err != nil {
@@ -389,7 +384,6 @@ func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	d.mu.Unlock()
 }
 
-// closeDebianMasters 经本机 Debian local 关闭 targets 的 OpenSSH ControlMaster（尽力而为）；local 为 nil 或没有目标时不做事。
 func closeDebianMasters(local *hostlink.DebianEnv, targets []string) {
 	if local != nil && len(targets) > 0 {
 		_ = hostlink.CloseMasters(local, targets, 15*time.Second)
@@ -493,7 +487,6 @@ func (d *Devices) ensureCondLocked() {
 	}
 }
 
-// beginDebianUse 推进 target 的连接代次（作废队列中尚未开始的旧回收），并等待同 target 正在执行的 CloseMasters 完成。
 func (d *Devices) beginDebianUse(target string) {
 	if target == "" {
 		return

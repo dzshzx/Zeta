@@ -25,7 +25,6 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** [EffortChip]、[effortGauge] 与 [effortMenuEntries] 的刻度缩放、全部档位包含（没声明档位时不含不思考）与超范围值勾选。 */
 class EffortChipTest : ComposeUiTest() {
     @Test
     fun effortGaugeScalesToStepCountAndCaches() {
@@ -34,7 +33,6 @@ class EffortChipTest : ComposeUiTest() {
                 val icon = effortGauge(level, steps)
                 assertSame(icon, effortGauge(level, steps))
                 val paths = icon.root.filterIsInstance<VectorPath>()
-                // steps 段刻度弧 + 1 条指针 + 1 个中心圆点
                 assertEquals(steps + 2, paths.size)
                 val litAlphas = paths.take(steps).map { it.strokeAlpha }
                 assertEquals(
@@ -45,7 +43,6 @@ class EffortChipTest : ComposeUiTest() {
         }
     }
 
-    /** Ultracode 是菜单末尾单独一组的开关：不打勾（菜单里只有档位一个勾），图标分开关，读屏念开没开；开着时表盘压在闪电上。 */
     @Test
     fun ultracodeToggleGroupAndBoltGauge() {
         val levels = EffortLevels.filter { it.first in listOf("low", "high") }
@@ -73,7 +70,6 @@ class EffortChipTest : ComposeUiTest() {
         }
         assertEquals(listOf(true, false), toggled)
 
-        // 模型不支持思考强度：只有 Ultracode 那组；选过的档位照列，好退回默认
         val toggleOnly = effortMenuEntries(null, emptyList(), ultracode = false, onPick = {})
         assertEquals(listOf("Ultracode"), toggleOnly.flatMap { g -> g.items.map { it.text } })
         assertEquals(
@@ -91,7 +87,6 @@ class EffortChipTest : ComposeUiTest() {
         )
     }
 
-    /** 速度档是档位后面单独一组单选，勾在生效的那一档；模型不支持思考强度时只列这一组。 */
     @Test
     fun speedGroupChecksActiveAndReportsPick() {
         val speed =
@@ -120,7 +115,6 @@ class EffortChipTest : ComposeUiTest() {
             listOf(ZetaIcons.UltracodeOff, ZetaIcons.UltracodeOn, ZetaIcons.BoltDouble),
             groups[1].items.map { it.icon },
         )
-        // 档位前面是对应格数的刻度表；整个菜单都不打勾
         assertEquals(List(2) { effortGauge(it + 1, 2) }, groups[0].items.map { it.icon })
         assertTrue(groups.all { g -> g.items.none { it.check } })
         groups[1].items.forEach { it.onClick?.invoke() }
@@ -130,7 +124,6 @@ class EffortChipTest : ComposeUiTest() {
         assertEquals(speed.choices.map { it.second }, speedOnly.single().items.map { it.text })
     }
 
-    /** 比标准快时按钮的读屏说明带上速度，点菜单里的一档报出它的值。 */
     @Test
     fun effortChipSaysFasterSpeedAndPicksFromMenu() {
         val picked = mutableListOf<String>()

@@ -21,13 +21,11 @@ import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.preference.SliderPreference
 
-/** 外观与主题：深浅色、界面缩放。照 Eta 的外观页，去掉了 Zeta 用不到的样式切换和返回手势。 */
 @Composable
 internal fun AppearanceScreen(onBack: () -> Unit) {
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
     val interfaceScale = normalizeInterfaceScale(settings.interfaceScale)
-    // 拖动时只改草稿，松手才写入：每一档都重排整个界面太晃
     var scaleDraft by remember(interfaceScale) { mutableFloatStateOf(interfaceScale * 100f) }
     var showScaleDialog by remember { mutableStateOf(false) }
     var scaleInput by remember { mutableStateOf("") }
@@ -62,7 +60,6 @@ internal fun AppearanceScreen(onBack: () -> Unit) {
             )
         },
     ) {
-        // 两行都管外观，一组就够，不分类
         item(key = "appearance") {
             PreferenceGroup {
                 item {
@@ -83,7 +80,6 @@ internal fun AppearanceScreen(onBack: () -> Unit) {
                     )
                 }
                 item {
-                    // 只缩放 Zeta 自己的页面，不改系统的显示大小；悬浮在其他应用上的提示（胶囊、结果卡片）保持原样。范围 80%–110%，点开输入框时有提示
                     SliderPreference(
                         title = Strings.settingsAppearanceScale(),
                         summary = Strings.settingsAppearanceScaleSummary(),

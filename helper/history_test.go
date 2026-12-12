@@ -66,7 +66,6 @@ func TestHistoryAppliesRewindCuts(t *testing.T) {
 	}
 }
 
-// longSession 造一个很长的会话：每轮一句用户的话、几次工具调用、一句回答；开头几轮有清单工具。
 func longSession(t *testing.T, file string, turns int) int {
 	t.Helper()
 	var lines []string
@@ -115,7 +114,6 @@ func TestHistoryPagesBackToTheStart(t *testing.T) {
 	if len(all) != total {
 		t.Fatalf("pages hold %d events, want %d", len(all), total)
 	}
-	// 每页都从一轮的开头起（用户的话），不把工具调用和它的结果分到两页
 	for _, p := range pages[1:] {
 		if p[0].Type != "user" || hasToolResultBlock(p[0].Message) {
 			t.Errorf("a page starts with %+v", p[0])
@@ -172,19 +170,18 @@ func TestPageStartPrefersNearestTurnThenSafeCut(t *testing.T) {
 	for i := 0; i < 40; i++ {
 		events = append(events, call(fmt.Sprint(i)), result(fmt.Sprint(i)))
 	}
-	events[30] = user // 第 30 条是一轮的开头
+	events[30] = user
 	b := sessions.PageStarts(events)
 	if got := sessions.PageStart(b, 80, 50); got != 30 {
 		t.Errorf("nearest turn start: %d", got)
 	}
-	events[30] = call("30") // 没有一轮的开头：取最近的不拆开调用和结果的地方
+	events[30] = call("30")
 	if got := sessions.PageStart(sessions.PageStarts(events), 80, 50); got != 30 {
 		t.Errorf("nearest safe cut: %d", got)
 	}
 	if got := sessions.PageStart(b, 60, 50); got != 0 {
 		t.Errorf("less than half a page left: %d", got)
 	}
-	// 一个调用的结果隔得很远：中间都不能切，只好从目标位置切
 	far := []conv.HistoryEvent{call("far")}
 	for i := 0; i < 90; i++ {
 		far = append(far, conv.HistoryEvent{Type: "assistant", Message: &transcript.Message{}})
@@ -222,7 +219,6 @@ func TestHistoryHeaderModelAndCompactDedup(t *testing.T) {
 	}
 }
 
-// ! 命令的两行原样交给 Zeta（它画成命令步骤），不当成用户说的话
 func TestHistoryKeepsShellLinesRaw(t *testing.T) {
 	e := testEnv(t)
 	file := e.Root + "/-p/55555555-5555-4555-8555-555555555555.jsonl"
@@ -247,13 +243,11 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 	slashModel := func(uuid, name, rest string) string {
 		return fmt.Sprintf(`{"type":"user","message":{"content":"<local-command-stdout>Set model to `+"`%s`"+`%s</local-command-stdout>"},"uuid":%q}`, name, rest, uuid)
 	}
-	// 一个回答都没有的会话：只有终端里换的模型
 	writeLines(t, file, slashModel("s1", "Fable 5.2", " for this session only"))
 	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	if res.SwitchedModel != "Fable 5.2" || res.Model != "" || len(res.Events) != 0 {
 		t.Errorf("bare %+v", res)
 	}
-	// 回答之后换的算数，取最后一次；换了之后又有回答就以回答的为准
 	writeLines(t, file,
 		userLine("u1", "a"), answerLine("a1", "x"),
 		slashModel("s1", "Opus 4.8", " and saved as your default for new sessions"),
@@ -269,7 +263,6 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 	if res.SwitchedModel != "" {
 		t.Errorf("answered since %+v", res)
 	}
-	// 换模型的那段被剪掉了（改写到它之前）：不算
 	writeLines(t, file,
 		userLine("u1", "a"), answerLine("a1", "x"),
 		userLine("u2", "b"),
@@ -352,11 +345,9 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 			"<local-command-stdout>"+text+"</local-command-stdout>", uuid)
 	}
 	writeLines(t, file,
-		// 被打断、没写输出的那一次：它的子代理不该被后面别的命令认领
 		user("u0", "p0", "/code-review"),
 		user("c1", "p1", "<local-command-caveat>Caveat: the command below was run directly in Claude Code.</local-command-caveat>"),
 		user("u1", "p1", "/code-review low"),
-		// 跑着的时候排队插进来的命令不改命令名
 		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"/context"},"uuid":"q1"}`,
 		output("o1", "calc.py:2 — important"),
 		`{"type":"user","message":{"role":"user","content":"/context"},"uuid":"u2"}`,
@@ -409,7 +400,6 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("历史事件：\n%s\n应为：\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// 查看页照补出来那一步的 id 和子代理 id 读记录：读得到这份记录
 	agent := "ae97b81ce0b0e991b"
 	subRes, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: transcript.ForkedCommandID(agent), AgentID: agent, Sessions: []string{session}}, sessions.SubagentChunk)
 	if err != nil || subRes.Missing || subRes.Meta.AgentID != "ae97b81ce0b0e991b" {
@@ -550,7 +540,6 @@ func TestCodexUsageAcrossPagesAndInterruptedTurns(t *testing.T) {
 		`{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"one"}}`,
 		`{"type":"event_msg","payload":{"type":"task_started","turn_id":"two"}}`, user, count,
 	}
-	// 连续工具调用没有文字回复，最新页看不到第一轮。最后一笔用量在回答之后到达。
 	for i := 0; i < sessions.MaxEvents*2; i++ {
 		lines = append(lines, `{"type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"next"}]}}`)
 	}

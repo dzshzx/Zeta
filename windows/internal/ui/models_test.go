@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// withPrepare 让假核心答 conv.prepare：推来模型清单；别的照设置页的假核心答。返回发来过的方法（按先后）。
 func withPrepare(f *settingsFixture) *[]string {
 	var methods []string
 	f.devices.OnChat = func(l *hubtest.ChatLink) {
@@ -38,8 +37,6 @@ func withPrepare(f *settingsFixture) *[]string {
 	return &methods
 }
 
-// 没开对话时打开工具页：去那台上开一个不发消息的对话要模型清单，要到后结束进程、放开对话；默认模型的下拉换成真实清单，
-// 旧版本收在「更多模型」里。再打开工具页不再去要。
 func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.ensureServe(t)
@@ -73,7 +70,6 @@ func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 
-	// 换到常规再回来（回到设备首页，再点进工具页）：记着清单，不再去要
 	f.click(t, "常规")
 	f.clickButton(t, "box", 0)
 	f.clickButton(t, "Claude Code", 0)
@@ -83,7 +79,6 @@ func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	}
 }
 
-// 要不到（这里的假核心不认 conv.prepare）时照旧列常用的别名，「正在要」的说明去掉。
 func TestDefaultModelWhenTheDeviceCannotReport(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.withHosts(t, "box")

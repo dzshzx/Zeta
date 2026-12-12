@@ -11,7 +11,6 @@ class LinuxEnvTest {
         LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "dzshzx", 5000, 5000, "/home/dzshzx", "/home/dzshzx")
     private val bind = "mount -o bind ${LinuxEnv.WORKSPACE} \"\$R/workspace\""
 
-    /** /workspace 绑 Zeta 自己的目录：Zeta 进环境的脚本和 SSH 服务的入口（zeta_enter.sh）绑的是同一个，都不碰 Eta 的目录。 */
     @Test
     fun workspaceIsZetasOwnDirectory() {
         val script = LinuxEnv.enterScript(config, "true")
@@ -22,14 +21,12 @@ class LinuxEnvTest {
         assertFalse(enter, enter.contains("/data/local/tmp/eta"))
     }
 
-    /** 工作区在 Debian 的目录外面：换环境、重装环境时删 rootfs 不会带走用户的文件。 */
     @Test
     fun workspaceLivesOutsideTheEnvironment() {
         assertFalse(LinuxEnv.WORKSPACE.startsWith(LinuxEnv.OWN_BASE + "/"))
         assertFalse(LinuxEnv.WORKSPACE.startsWith(LinuxEnv.OWN_ROOTFS + "/"))
     }
 
-    /** Debian 相关脚本全部带 FIND_BUSYBOX_MOUNTED，确保进入或检查 rootfs 前先挂载磁盘镜像。 */
     @Test
     fun debianScriptsIncludeMountImageBeforeNsenter() {
         val scripts =

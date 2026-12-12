@@ -16,7 +16,6 @@ import (
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
 
-// fetchText 取回 URL 的正文；file:// 直接读文件。测试可替换。
 var fetchText = func(url string) (string, error) {
 	if strings.HasPrefix(url, "file://") {
 		b, err := os.ReadFile(url[7:])
@@ -42,7 +41,6 @@ var fetchText = func(url string) (string, error) {
 	return strings.ToValidUTF8(string(b), "�"), nil
 }
 
-// refreshPrices 抓取并解析价格页，有变化的 (model, tier) 新增一个版本，价格页换了写法的旧名字清掉；返回是否成功。
 func refreshPrices(db *DB, src Source, url string, warnings *[]string) (bool, error) {
 	ts := now()
 	rows, err := parsePricePage(src, url)
@@ -150,7 +148,6 @@ func dropRenamedPrices(db *DB, src Source, rows []PriceRow) error {
 	return nil
 }
 
-// samePrices 比较库里最新一版与新解析的价格列是否完全相同（NULL 只与 NULL 相同）。
 func samePrices(cur Row, vals []any) bool {
 	for i, f := range priceFields {
 		a, b := cur[f], vals[i]
@@ -170,8 +167,8 @@ type PriceBook struct {
 	versions  map[[2]string][]priceVersion
 	byKey     map[string]string
 	byLength  []string
-	resolved  map[string]resolvedModel // Resolve 的结果按模型名记下：同步导入几十万行时模型名只有几种
-	normModel map[[2]string]string     // (tool, rawModel) -> NormalizeModel 缓存，避免每条请求重复执行正则
+	resolved  map[string]resolvedModel
+	normModel map[[2]string]string // (tool, rawModel) -> NormalizeModel 缓存，避免每条请求重复执行正则
 }
 
 type resolvedModel struct {
@@ -239,15 +236,12 @@ func (b *PriceBook) resolve(model string) resolvedModel {
 	return resolvedModel{}
 }
 
-// unitRates 是一组单价（每 1M tokens）。
 type unitRates struct{ in, cached, write5m, write1h, out float64 }
 
-// priceVersion 是价格表的一行（一个模型、档位的一个版本），单价按普通与长上下文两档先算好：
-// 同步导入几十万行时每行只做算术。
 type priceVersion struct {
 	id            int64
 	validFrom     float64
-	longThreshold int64 // 0 表示没有长上下文价
+	longThreshold int64
 	normal, long  unitRates
 }
 
@@ -322,7 +316,6 @@ func (b *PriceBook) normalizedModel(tool, raw string) string {
 	return norm
 }
 
-// lookup 查请求当时生效的基础单价与订阅折算规则；价格库命中时返回 price_id，内建价目返回 nil。
 func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.SubscriptionRule, priceID *int64, ok bool) {
 	if ev.Model == nil || *ev.Model == "" {
 		return base, rule, nil, false
@@ -389,7 +382,6 @@ func (b *PriceBook) Parts(ev *Event) *CostParts {
 	}
 }
 
-// lastAlignedAt 返回价格表来源上次对齐成功的时间（epoch 秒）；从未成功时为 nil。
 func lastAlignedAt(db *DB, src Source) (*float64, error) {
 	v, err := db.Scalar("SELECT MAX(checked_at) FROM price_checks WHERE source=? AND ok=1", priceOwner(src).Name())
 	return scalarFloatP(v), err
@@ -413,7 +405,6 @@ type PriceEntry struct {
 	ValidFrom        *string  `json:"valid_from"`
 }
 
-// latestPrices 返回价格表来源每个 (model, tier) 的最新一版价格。
 func latestPrices(db *DB, src Source) ([]PriceEntry, error) {
 	rows, err := db.Query(
 		"SELECT * FROM prices p WHERE source=? AND valid_from = (SELECT MAX(valid_from) FROM prices "+

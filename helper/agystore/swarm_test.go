@@ -53,7 +53,6 @@ func assertFixtureHeaderAndMembers(t *testing.T, snap *SwarmSnapshot, alphaID, b
 	if snap.Head != 4 || len(snap.Messages) != 4 || snap.WorkingCount != 0 || snap.AlertCount != 0 {
 		t.Fatalf("head=%d len=%d working=%d alerts=%d", snap.Head, len(snap.Messages), snap.WorkingCount, snap.AlertCount)
 	}
-	// 排序：coordinator 在前，其余按字母序 alpha, beta
 	if len(snap.Members) != 3 || snap.Members[0].Name != "coordinator" || snap.Members[1].Name != "alpha" || snap.Members[2].Name != "beta" {
 		t.Fatalf("unexpected members: %+v", snap.Members)
 	}
@@ -165,11 +164,9 @@ func TestSwarmChannelsVisibilityAndUnread(t *testing.T) {
 	if len(snap.Channels) != 1 || snap.Channels[0].Name != "dev" || !snap.Channels[0].Archived || snap.Channels[0].Topic != "dev work" {
 		t.Fatalf("unexpected channels: %+v", snap.Channels)
 	}
-	// #1 在 create 之前：@#dev 不生效
 	if len(snap.Messages[0].ChannelMentions) != 0 || len(snap.Messages[0].ViaChannel) != 0 {
 		t.Fatalf("msg #1 should not resolve @#dev before create: %+v", snap.Messages[0])
 	}
-	// #4 在 create 后、archive 前：@#dev 命中 alice（与 monitor），不命中 bob
 	msg4 := snap.Messages[3]
 	if !slices.Equal(msg4.ChannelMentions, []string{"dev"}) {
 		t.Fatalf("msg #4 channelMentions = %v", msg4.ChannelMentions)
@@ -177,7 +174,6 @@ func TestSwarmChannelsVisibilityAndUnread(t *testing.T) {
 	if !slices.Contains(msg4.ViaChannel, "alice") || slices.Contains(msg4.ViaChannel, "bob") {
 		t.Fatalf("msg #4 viaChannel = %v", msg4.ViaChannel)
 	}
-	// #7 在 archive 之后：@#dev 不生效
 	if len(snap.Messages[6].ChannelMentions) != 0 {
 		t.Fatalf("msg #7 should not resolve @#dev after archive: %+v", snap.Messages[6])
 	}
@@ -186,17 +182,12 @@ func TestSwarmChannelsVisibilityAndUnread(t *testing.T) {
 	for _, m := range snap.Members {
 		byName[m.Name] = m
 	}
-	// monitor 虽写 role=worker 但名称是 monitor，应归类为 roleWorker 且不计入 WorkingCount
 	if !byName["monitor"].IsRoleWorker || byName["monitor"].Role != "monitor" {
 		t.Fatalf("monitor not recognized as role worker: %+v", byName["monitor"])
 	}
 	if snap.WorkingCount != 0 {
 		t.Fatalf("role worker should not count toward WorkingCount: got %d", snap.WorkingCount)
 	}
-	// 未读统计（排除 control 消息 #2 #3 #6）：
-	// alice（last_read=1，订阅 dev）：可见 #4(main)、#5(dev)、#7(main) -> 3
-	// bob（last_read=1，只看 main）：可见 #4(main)、#7(main)，看不见 #5(dev) -> 2
-	// coordinator（last_read=1，默认 *）：可见 #4、#5、#7 -> 3
 	if byName["alice"].Unread != 3 || byName["bob"].Unread != 2 || byName["coordinator"].Unread != 3 {
 		t.Fatalf("unread counts wrong: alice=%d bob=%d coord=%d",
 			byName["alice"].Unread, byName["bob"].Unread, byName["coordinator"].Unread)
@@ -229,13 +220,10 @@ func TestSwarmMemberStatusAndActivity(t *testing.T) {
 		}
 	}`)
 
-	// coordinator: 无 tool_calls 回复 -> waiting
 	writeTestFile(t, TranscriptPath(agyDir, coordID),
 		`{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","content":"All dispatched."}`+"\n")
-	// worker-tool: 正在执行工具 -> working，activity 取 toolSummary
 	writeTestFile(t, TranscriptPath(agyDir, workID),
 		`{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_command","args":{"toolSummary":"\"Run integration suite\""}}]}`+"\n")
-	// worker-think: 无工具但有思考标题 -> working，activityKind=thinking
 	writeTestFile(t, TranscriptPath(agyDir, thinkID),
 		strings.Join([]string{
 			`{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"go"}`,
@@ -243,14 +231,12 @@ func TestSwarmMemberStatusAndActivity(t *testing.T) {
 			`{"step_index":2,"type":"GENERIC","status":"DONE"}`,
 			`{"step_index":3,"type":"PLANNER_RESPONSE","status":"RUNNING","thinking":"Next step\n**Checking token expiry**"}`,
 		}, "\n")+"\n")
-	// worker-wait: 包含 swarm_wait 且其结果为 DONE（同行其他工具 RUNNING 不阻塞等待）-> waiting
 	writeTestFile(t, TranscriptPath(agyDir, waitID),
 		strings.Join([]string{
 			`{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_command","args":{"toolSummary":"\"Bg server\""}},{"name":"swarm_wait","args":{"since":"1"}}]}`,
 			`{"step_index":1,"type":"GENERIC","status":"RUNNING"}`,
 			`{"step_index":2,"type":"GENERIC","status":"DONE"}`,
 		}, "\n")+"\n")
-	// worker-failwait: swarm_wait 结果为 ERROR -> 仍是 working（等待失败后继续执行）
 	writeTestFile(t, TranscriptPath(agyDir, failWtID),
 		strings.Join([]string{
 			`{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm_wait","args":{}}]}`,
@@ -288,7 +274,6 @@ func TestSwarmMemberStatusAndActivity(t *testing.T) {
 	if byName["worker-phase-killed"].Status != "killed" || !byName["worker-phase-killed"].Killed || byName["worker-phase-killed"].Model != "gemini-4" {
 		t.Fatalf("phase KILLED member wrong: %+v", byName["worker-phase-killed"])
 	}
-	// working 的非协调者任务成员：worker-tool, worker-think, worker-failwait, worker-notr-work -> 4
 	if snap.WorkingCount != 4 {
 		t.Fatalf("WorkingCount = %d, want 4", snap.WorkingCount)
 	}
@@ -321,7 +306,6 @@ func TestSwarmIncrementalBoardAndCaching(t *testing.T) {
 		t.Fatalf("unexpected initial metrics: %+v", m1)
 	}
 
-	// 未变更时再次读取：命中 stat 缓存，不重新解析
 	s2 := r.Read(agyDir, sid)
 	if s2 == nil || len(s2.Messages) != 1 {
 		t.Fatalf("second read: %+v", s2)
@@ -331,7 +315,6 @@ func TestSwarmIncrementalBoardAndCaching(t *testing.T) {
 		t.Fatalf("unchanged files should not re-parse: %+v", m2)
 	}
 
-	// 追加一行：走增量读取和单频道增量派生快路径，不触发全量读或派生重建
 	f, err := os.OpenFile(boardPath, os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +351,6 @@ func TestSwarmIncrementalBoardAndCaching(t *testing.T) {
 		t.Fatalf("expected boardFullReads=2 after rewrite, got %+v", m4)
 	}
 
-	// 截断文件（体积变小）：退回全量重读
 	if err := os.WriteFile(boardPath, []byte(line1), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +432,6 @@ func TestSwarmAlertsClockInjected(t *testing.T) {
 		return out
 	}
 
-	// t0 + 0s：只有模型 ERROR_MESSAGE 立刻触发（error 与 quota）；工具错误与 stuck 尚未触发；monitor 不告警
 	s0 := r.Read(agyDir, coordID)
 	a0 := alertMap(s0)
 	if len(a0) != 2 || a0["err-model"].Kind != "error" || a0["err-quota"].Kind != "quota" {
@@ -460,28 +441,24 @@ func TestSwarmAlertsClockInjected(t *testing.T) {
 		t.Fatalf("AlertCount = %d, want 2", s0.AlertCount)
 	}
 
-	// t0 + 59s：工具错误仍未满 60s
 	clock.Advance(59 * time.Second)
 	a59 := alertMap(r.Read(agyDir, coordID))
 	if _, ok := a59["err-tool"]; ok {
 		t.Fatalf("err-tool should not alert at 59s: %+v", a59["err-tool"])
 	}
 
-	// t0 + 60s：工具错误满 60s 触发
 	clock.Advance(1 * time.Second)
 	a60 := alertMap(r.Read(agyDir, coordID))
 	if a60["err-tool"].Kind != "error" {
 		t.Fatalf("err-tool should alert at 60s: %+v", a60)
 	}
 
-	// t0 + 10m：卡住阈值是严格 > 10m，此时尚未触发
 	clock.Advance(9 * time.Minute)
 	a10m := alertMap(r.Read(agyDir, coordID))
 	if _, ok := a10m["stuck-worker"]; ok {
 		t.Fatalf("stuck-worker should not alert at exact 10m: %+v", a10m["stuck-worker"])
 	}
 
-	// t0 + 10m1s：working 成员触发 stuck，waiting 成员与 monitor 不触发
 	clock.Advance(1 * time.Second)
 	sEnd := r.Read(agyDir, coordID)
 	aEnd := alertMap(sEnd)
@@ -525,7 +502,6 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 	r := NewSwarmReader(nil)
 	r.maxBoardBytes = 2048 // 测试里缩小 board 上限避免频繁写 16MiB
 
-	// 1. 非法 sessionID 拒绝
 	for _, bad := range []string{"", "../escape", "short", "bad/id", "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"} {
 		if got := r.Read(agyDir, bad); got != nil {
 			t.Fatalf("Read(%q) = %+v, want nil", bad, got)
@@ -560,7 +536,6 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 		}
 	}
 
-	// 3. members.json 损坏：保留上一份良好快照并标出 Stale + ReadError，不渲染成空看板
 	writeTestFile(t, filepath.Join(dir, "members.json"), `{broken json`)
 	staleMembers := r.Read(agyDir, sid)
 	if staleMembers == nil || !staleMembers.Stale || staleMembers.ReadError == "" {
@@ -573,7 +548,6 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 		t.Fatalf("State().ReadError should be non-empty: %+v", staleMembers.State())
 	}
 
-	// 4. members.json 超限（> 256 KiB）：同样保留上一份并标出 ReadError
 	hugeMembers := `{"title":"` + strings.Repeat("x", int(maxSwarmMembersBytes)+128) + `","members":{}}`
 	writeTestFile(t, filepath.Join(dir, "members.json"), hugeMembers)
 	tooBigMembers := r.Read(agyDir, sid)
@@ -581,14 +555,12 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 		t.Fatalf("oversized members.json should retain last good data: %+v", tooBigMembers)
 	}
 
-	// 恢复 members.json，验证错误自动清除
 	writeTestFile(t, filepath.Join(dir, "members.json"), membersGood)
 	recovered := r.Read(agyDir, sid)
 	if recovered == nil || recovered.Stale || recovered.ReadError != "" {
 		t.Fatalf("recovered snapshot should clear Stale/ReadError: %+v", recovered)
 	}
 
-	// 5. plan.json 超限与损坏：保留上一份良好 plan 并标出 ReadError
 	writeTestFile(t, filepath.Join(dir, "plan.json"), `{"goal":{"title":"`+strings.Repeat("p", int(maxSwarmPlanBytes)+128)+`"}}`)
 	badPlan := r.Read(agyDir, sid)
 	if badPlan == nil || !badPlan.Stale || !strings.Contains(badPlan.ReadError, "plan.json") || badPlan.Plan == nil || badPlan.Plan.Goal.Title != "Plan OK" {
@@ -596,7 +568,6 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(dir, "plan.json"), planGood)
 
-	// 6. board.jsonl 超限：保留上一份良好帖子并标出 ReadError
 	writeTestFile(t, filepath.Join(dir, "board.jsonl"), strings.Repeat(boardGood, 40))
 	badBoard := r.Read(agyDir, sid)
 	if badBoard == nil || !badBoard.Stale || !strings.Contains(badBoard.ReadError, "board.jsonl") || len(badBoard.Messages) != 1 {
@@ -604,7 +575,6 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(dir, "board.jsonl"), boardGood)
 
-	// 7. swarm.json 超限：标出 ReadError 且不崩溃
 	writeTestFile(t, filepath.Join(dir, "swarm.json"), `{"backend":"`+strings.Repeat("b", int(maxSwarmAnchorBytes)+128)+`"}`)
 	badAnchor := r.Read(agyDir, sid)
 	if badAnchor == nil || !badAnchor.Stale || !strings.Contains(badAnchor.ReadError, "swarm.json") {
@@ -612,7 +582,6 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 	}
 }
 
-// 成员的记录在、但读不出（超过整读上限，尾窗也推断不出）：按 wake_mode 定状态，在干活的照文件修改时刻走卡住判定。
 func TestSwarmUnreadableMemberTranscriptFollowsFileMtime(t *testing.T) {
 	agyDir := t.TempDir()
 	const (
@@ -713,7 +682,6 @@ func TestSwarmMemberBriefMatchesAssignment(t *testing.T) {
 	}
 }
 
-// 交办帖只认开头 @ 的那个成员，同一成员有几帖交办时取最近的。
 func TestSwarmMemberBriefOnlyCountsLeadingMention(t *testing.T) {
 	snap := &SwarmSnapshot{Messages: []SwarmMessage{
 		{Seq: 1, Agent: "coordinator", Kind: "brief", Text: "@alpha first task", Mentions: []string{"alpha"}},
@@ -784,7 +752,6 @@ func TestSwarmMemberStopFromParentAndDB(t *testing.T) {
 		t.Fatalf("WorkingCount=%d AlertCount=%d，应为 2 / 1", s0.WorkingCount, s0.AlertCount)
 	}
 
-	// 仅更新父会话记录（manage_subagents kill gamma）时缓存应失效并立刻将 gamma 标为 killed
 	f, err := os.OpenFile(TranscriptPath(agyDir, coordID), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -803,7 +770,6 @@ func TestSwarmMemberStopFromParentAndDB(t *testing.T) {
 		t.Fatalf("gamma 被 kill 后应标 killed 且 WorkingCount=1：gamma=%#v working=%d", m1["gamma"], s1.WorkingCount)
 	}
 
-	// 仅更新摘要库记 beta killed=1 时缓存同样失效
 	seedBoostDB(t, agyDir,
 		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+betaID+`','beta','',1,'2026-12-07T10:03:00Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,1,'');`)
 	s2 := r.Read(agyDir, coordID)
@@ -812,7 +778,6 @@ func TestSwarmMemberStopFromParentAndDB(t *testing.T) {
 		t.Fatalf("beta 在摘要库 killed=1 时应标 killed 且 WorkingCount=0：beta=%#v working=%d", m2["beta"], s2.WorkingCount)
 	}
 
-	// alpha 写入时间戳晚于报错的新步骤后，应自动清除报错恢复为 working
 	fa, err := os.OpenFile(TranscriptPath(agyDir, alphaID), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)

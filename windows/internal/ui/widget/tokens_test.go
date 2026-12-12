@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestStatusTones 核对浅深色下状态语义取色、淡底与细边均为有效颜色，且主按钮悬停混色不再与底色相同。
 func TestStatusTones(t *testing.T) {
 	tones := []widget.StatusTone{
 		widget.StatusNeutral,

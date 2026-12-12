@@ -32,10 +32,10 @@ const (
 // DebianConfig 描述本机 Debian 环境里执行命令所需的配置（对齐 Kotlin 的 LinuxEnvConfig）。
 type DebianConfig struct {
 	Rootfs      string // Debian rootfs 目录（如 /data/local/zeta/debian/rootfs）
-	User        string // Linux 用户名
-	UID         int    // Linux UID
-	GID         int    // Linux GID
-	Home        string // Linux 用户家目录
+	User        string
+	UID         int
+	GID         int
+	Home        string
 	DefaultCwd  string // 新对话默认工作目录（空时回退 Home 或 /workspace）
 	BusyBox     string // 可选 BusyBox 路径；为空时自动搜索 ksu/magisk/ap 自带的 BusyBox
 	LinuxName   string // ZETA_NAME（正式版 "zeta"，测试版 "zeta-dev"）；空时默认 "zeta"
@@ -201,7 +201,6 @@ fi
 exit 0`
 }
 
-// killSubtreeTimeout 是单次 `su -c` 递归查杀脚本的最大等待时间。
 const killSubtreeTimeout = 5 * time.Second
 
 // DebianEnv 在手机本机 Debian 环境里执行命令（通过 `su -c` 进入 chroot 并降权到目标 Linux 用户），实现 Transport。
@@ -401,7 +400,6 @@ func (r outputReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// outputPipe 建一条给子进程写、这边读的管道。
 func outputPipe() (outputReader, *os.File, error) {
 	r, w, err := os.Pipe()
 	return outputReader{f: r}, w, err

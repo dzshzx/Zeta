@@ -101,7 +101,6 @@ func TestTurnsAreDeltasOfTheProcessTotals(t *testing.T) {
 	eqPtr(t, "turn 0 duration", u.Turns[0].DurationMs, 2100)
 	eq(t, "turn 1", u.Turns[1].Tokens, Tokens{2, 4, 15364, 11482})
 	near(t, "turn 1 cost", u.Turns[1].CostUSD, 0.188341-0.0933242, 1e-9)
-	// 压缩那一轮的 token 和费用来自累计之差
 	eq(t, "turn 2", u.Turns[2].Tokens, Tokens{2160, 599, 24365, 2484})
 	near(t, "turn 2 cost", u.Turns[2].CostUSD, 0.233706-0.188341, 1e-9)
 	near(t, "total cost", u.TotalCost, 0.233706, 1e-9)
@@ -123,7 +122,6 @@ func TestResumedProcessCarriesOldTotalsSoFirstCostIsUnknown(t *testing.T) {
 	if turns[0].CostUSD != nil {
 		t.Errorf("第一轮的费用应当不知道，得到 %v", *turns[0].CostUSD)
 	}
-	// 之后的一轮又能按差值算
 	next := `{"type":"result","total_cost_usd":0.40,"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":1,"cache_creation_input_tokens":1},"modelUsage":{"claude-opus-5-5":{"inputTokens":2167,"outputTokens":620,"cacheReadInputTokens":67900,"cacheCreationInputTokens":37300}}}`
 	observe(meter, next)
 	u := meter.Snapshot(nil)
@@ -146,7 +144,6 @@ func TestCountersThatStartOverDoNotGiveNegativeTurns(t *testing.T) {
 	if c := meter.Snapshot(nil).ContextTokens; c != nil {
 		t.Errorf("/clear 之后 context 应当没有，得到 %d", *c)
 	}
-	// /clear 之后累计从零开始：这一轮按 result.usage 算，费用与累计对得上
 	observe(meter, `{"type":"result","total_cost_usd":0.01,"usage":{"input_tokens":3,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":900},"modelUsage":{"claude-opus-5-5":{"inputTokens":3,"outputTokens":5,"cacheReadInputTokens":0,"cacheCreationInputTokens":900}}}`)
 	turns := meter.Snapshot(nil).Turns
 	last := turns[len(turns)-1]
@@ -179,7 +176,6 @@ func TestClaudeWindowWinsAndIsRemembered(t *testing.T) {
 
 var historyLines = []string{
 	`{"type":"user","message":{"content":[{"type":"text","text":"a"}]}}`,
-	// 同一条消息按内容块拆成两行，usage 只算一次
 	`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":2,"output_tokens":40,"cache_read_input_tokens":100,"cache_creation_input_tokens":10},"content":[{"type":"thinking","thinking":"x"}]}}`,
 	`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":2,"output_tokens":40,"cache_read_input_tokens":100,"cache_creation_input_tokens":10},"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}`,
 	`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
@@ -213,7 +209,6 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 		t.Fatalf("turns = %d，应为 2", len(restored.Turns))
 	}
 	eq(t, "turn 0", restored.Turns[0].Tokens, Tokens{3, 45, 250, 30})
-	// 记录里没有费用：按各条消息的模型和 token 数估，缓存写入按 1 小时档
 	near(t, "turn 0 cost", restored.Turns[0].CostUSD, 1202e-6, 1e-12)
 	near(t, "turn 1 cost", restored.Turns[1].CostUSD, 142e-6, 1e-12)
 	for i, turn := range restored.Turns {
@@ -222,7 +217,6 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 	eq(t, "cost estimated", restored.CostEstimated, true)
 	eq(t, "cost partial", restored.CostPartial, false)
 
-	// 压缩之后记录里只有压缩提示，占用取压缩后的大小
 	compacted := readHistory(append(append([]string(nil), historyLines...),
 		`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":181,"post_tokens":60}}`))
 	eqPtr(t, "压缩后 context", compacted.Snapshot(nil).ContextTokens, 60)
@@ -233,7 +227,6 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 	reopened.ContextUsageAnswered(contextAnswer(24400, 400_000))
 	eqPtr(t, "重新打开后 context", reopened.Snapshot(nil).ContextTokens, 24400)
 
-	// 历史接在实时数据前面
 	live := New()
 	live.ProcessStarted(nil, 0)
 	observe(live, result1)
@@ -283,7 +276,6 @@ func TestFixedRoundsHalfUpLikeJava(t *testing.T) {
 }
 
 func TestCacheHitRateAndFormatting(t *testing.T) {
-	// 无缓存读或全为 0 时 ok 为 false、格式化为空串
 	for _, tc := range []struct {
 		name   string
 		tokens Tokens
@@ -300,7 +292,6 @@ func TestCacheHitRateAndFormatting(t *testing.T) {
 		eq(t, tc.name+" format", FormatCacheHitRate(tc.tokens), "")
 	}
 
-	// 正常比例、负数钳位、输出不参与分母、边界舍入（半进位与极值）
 	for _, tc := range []struct {
 		name     string
 		tokens   Tokens
@@ -339,7 +330,6 @@ func TestCompactPointAndFractions(t *testing.T) {
 	eqPtr(t, "fraction", u.Fraction, 0.25)
 	eqPtr(t, "compact fraction", u.CompactFraction, 0.475)
 	eq(t, "level", u.Level, LevelNormal)
-	// 按离压缩点多近算：152000 / 190000 = 0.8
 	u.ContextTokens = ptr[int64](152_000)
 	u.fill()
 	eq(t, "level near compact", u.Level, LevelWarning)
@@ -357,7 +347,6 @@ func TestCompactPointAndFractions(t *testing.T) {
 		t.Errorf("自动压缩关着时不该有压缩点：%v %v", u.CompactAt, u.CompactFraction)
 	}
 	eqPtr(t, "auto compact", u.AutoCompact, false)
-	// 新进程的开关要等它自己报
 	meter.ProcessStarted(nil, 50)
 	if meter.Snapshot(nil).AutoCompact != nil {
 		t.Error("新进程还没报开关")
@@ -441,10 +430,8 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 
 func TestAgyMultiTurnEstimatesEveryTurn(t *testing.T) {
 	meter := New()
-	// 第 1 轮：gemini-4-neon-high，无 total_cost_usd
 	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-neon-high","usage":{"input_tokens":25000}}}`))
 	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":500000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-neon-high":{"inputTokens":100000,"outputTokens":10000,"cacheReadInputTokens":500000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
-	// 第 2 轮：切换模型到 gemini-4-carbon-high，baseKnown=true 且仍无 total_cost_usd
 	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-carbon-high","usage":{"input_tokens":40000}}}`))
 	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":50000,"output_tokens":5000,"cache_read_input_tokens":200000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-carbon-high":{"inputTokens":150000,"outputTokens":15000,"cacheReadInputTokens":700000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
 	// 第 3 轮：抢占迟到轮次并入 modelUsage，使增量 tokens (80k/8k/300k) 大于单轮 usage (50k/5k/200k)，仍应按单模型增量估全额
@@ -469,7 +456,6 @@ func TestAgyMultiTurnEstimatesEveryTurn(t *testing.T) {
 func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(&Carried{}, 0)
-	// 主对话第一步（同一条 message.id 发两次，去重只算一次）
 	m1 := `{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0}},"parent_tool_use_id":null}`
 	if !meter.Observe([]byte(m1)) {
 		t.Fatal("首条主对话 assistant 应触发变化")
@@ -477,7 +463,6 @@ func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
 	if meter.Observe([]byte(m1)) {
 		t.Fatal("重复的同 id 同 usage 不应再次触发变化")
 	}
-	// 并发/后台子代理上报一步（不得污染主对话 contextTokens，但应立刻计入 Total 与估算费用）
 	sub1 := `{"type":"assistant","message":{"id":"s1","model":"claude-sonnet-5-5","usage":{"input_tokens":500,"output_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}},"parent_tool_use_id":"toolu_1"}`
 	if !meter.Observe([]byte(sub1)) {
 		t.Fatal("子代理 assistant 应触发实时用量变化")
@@ -498,7 +483,6 @@ func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
 	near(t, "结算后费用用权威值", done.TotalCost, 0.05, 1e-12)
 	eq(t, "结算后不再标估算", done.CostEstimated, false)
 
-	// 轮次结束后后台子代理继续产出，仍实时叠加
 	sub2 := `{"type":"assistant","message":{"id":"s2","model":"claude-sonnet-5-5","usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}},"parent_tool_use_id":"toolu_bg"}`
 	if !meter.Observe([]byte(sub2)) {
 		t.Fatal("空闲期后台子代理应触发变化")
@@ -511,7 +495,6 @@ func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
 
 func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
 	meter := New()
-	// 历史回放已有主会话 1000/100/5000 与子代理 2000/200/8000
 	h := readHistory([]string{
 		`{"type":"user","message":{"content":[{"type":"text","text":"hi"}]}}`,
 		`{"type":"assistant","message":{"id":"h1","model":"gemini-4-neon-high","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":5000,"cache_creation_input_tokens":0}}}`,
@@ -524,7 +507,6 @@ func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
 	)
 	baseSnap := meter.Snapshot(nil)
 
-	// 磁盘记录与历史基线一致时，不得重复计入
 	meter.SetExternalUsage(ExternalUsage{
 		MainTotal:       Tokens{Input: 1000, Output: 100, CacheRead: 5000},
 		MainLatestModel: "gemini-4-neon-high",
@@ -532,7 +514,6 @@ func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
 	})
 	eq(t, "基线相等时不重复", meter.Snapshot(nil).Total, baseSnap.Total)
 
-	// 新的一轮主会话进行中多了 500/50/2000，swarm 成员多了 3000/300/10000
 	if !meter.SetExternalUsage(ExternalUsage{
 		MainTotal:       Tokens{Input: 1500, Output: 150, CacheRead: 7000},
 		MainLatestModel: "gemini-4-neon-high",
@@ -553,7 +534,6 @@ func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
 	near(t, "主会话结算后总费用一致", settled.TotalCost, *liveSnap.TotalCost, 1e-12)
 }
 
-// 窗口按主机分开记：核心每台主机一个，各自的文件互不相干；记下的窗口重新载入还在，几个进程先后写不互相覆盖。
 func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	dir := t.TempDir()
 	local, _ := LoadWindows(filepath.Join(dir, "local", "context-windows.json"))
@@ -575,7 +555,6 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 		t.Errorf("别的主机不该有：%v", err)
 	}
 
-	// 同一个文件：另一个进程先写了别的模型，这边再写时并上，不丢它那一项
 	path := filepath.Join(dir, "local", "context-windows.json")
 	second, _ := LoadWindows(path)
 	if err := second.LearnFor("", "claude-opus-5-5", 1_000_000); err != nil {
@@ -597,7 +576,6 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 		t.Errorf("目录里不该留临时文件：%v", entries)
 	}
 
-	// 坏了的文件当空的用，并说明原因
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +588,6 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	}
 }
 
-// 推给客户端的 JSON：snake_case，算好的几项都在，没有的项不写。
 func TestUsageJSON(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(&Carried{}, 0)
@@ -636,7 +613,6 @@ func TestUsageJSON(t *testing.T) {
 	}
 }
 
-// 字段的类型对不上时当它没有，别的字段照常用；不是 JSON 的行什么也不做。
 func TestMalformedLines(t *testing.T) {
 	meter := New()
 	if meter.Observe([]byte(`not json`)) {
@@ -646,7 +622,6 @@ func TestMalformedLines(t *testing.T) {
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 7)
 }
 
-// 客户端（桌面版）用同一个类型读 conv.state 的 usage：写出去再重新读取要一样。
 func TestUsageRoundTripsThroughJSON(t *testing.T) {
 	cost := 0.25
 	u := Usage{ContextTokens: ptr(int64(1200)), Model: "claude-opus-5-5",
@@ -665,7 +640,6 @@ func TestUsageRoundTripsThroughJSON(t *testing.T) {
 	}
 }
 
-// 子代理的用量（history 跟在发起它的回答后面的 subagent_usage）算进那一轮，各按自己的模型估费用；上下文占用只看主对话。
 func TestHistorySubagentUsageCountsInItsTurn(t *testing.T) {
 	lines := append([]string(nil), historyLines[:3]...)
 	lines = append(lines, `{"type":"subagent_usage","tool_use_id":"t1","models":[`+
@@ -678,7 +652,6 @@ func TestHistorySubagentUsageCountsInItsTurn(t *testing.T) {
 		t.Fatalf("turns = %d，应为 2", len(restored.Turns))
 	}
 	eq(t, "turn 0", restored.Turns[0].Tokens, Tokens{3 + 11, 45 + 100, 250 + 1000, 30})
-	// 有一个模型不在价目表里：这一轮估不出费用
 	if restored.Turns[0].CostUSD != nil {
 		t.Fatalf("turn 0 cost = %v，应估不出来", *restored.Turns[0].CostUSD)
 	}
@@ -694,7 +667,6 @@ func TestHistorySubagentUsageCountsInItsTurn(t *testing.T) {
 }
 
 func TestLiveSubagentSurvivesZeroResultAndUnknownBaseResult(t *testing.T) {
-	// 1. 零用量 result（如 /context）不应清掉运行中的后台子代理用量
 	meter := New()
 	observe(meter,
 		`{"type":"assistant","parent_tool_use_id":"toolu_bg","message":{"id":"sub_1","model":"claude-sonnet-5-5","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":500,"cache_creation_input_tokens":0}}}`,
@@ -702,7 +674,6 @@ func TestLiveSubagentSurvivesZeroResultAndUnknownBaseResult(t *testing.T) {
 	)
 	eq(t, "after zero result", meter.Snapshot(nil).Total, Tokens{Input: 100, Output: 20, CacheRead: 500})
 
-	// 2. 基线未知（!baseKnown，如 /clear 后首轮）仅按 own 结算主对话时，应清主对话 liveMsgs 而保留子代理 liveMsgs
 	observe(meter,
 		`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"main_1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`,
 		`{"type":"result","subtype":"success","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"modelUsage":{"claude-opus-5-5":{"inputTokens":900,"outputTokens":50,"cacheReadInputTokens":0,"cacheCreationInputTokens":0}}}`,

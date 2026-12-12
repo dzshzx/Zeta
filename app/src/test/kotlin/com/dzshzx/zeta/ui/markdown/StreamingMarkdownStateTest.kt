@@ -18,7 +18,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 流式状态：解析消费者把结果交回、挂回来时不重复解析；缓存在状态没人占着、也不在流式时删掉它，终态结果交给静态缓存。 */
 class StreamingMarkdownStateTest {
     private suspend fun until(what: String, done: () -> Boolean) {
         val reached =
@@ -46,7 +45,6 @@ class StreamingMarkdownStateTest {
         assertEquals("先看一下，再改", state.snapshot!!.originalSource)
         consumer.cancel()
 
-        // 条目回收后再挂上：同一个目标再交一次，不重新发布
         val published = state.snapshot
         state.submit("先看一下，再改", isStreaming = false, style = TestInlineStyle)
         val again = launch { state.runParser() }
@@ -80,7 +78,6 @@ class StreamingMarkdownStateTest {
         discarding.cancel()
     }
 
-    /** 手动推进的调度器：派来的任务排队，测试线程一个一个地执行，消费者走到哪一步完全由测试决定。 */
     private class SteppedDispatcher : CoroutineDispatcher() {
         private val tasks = LinkedBlockingQueue<Runnable>()
 
@@ -88,7 +85,6 @@ class StreamingMarkdownStateTest {
             tasks.put(block)
         }
 
-        /** 执行下一个任务，还没派来时等它（解析在后台线程做完才派回来）。 */
         fun runNext(step: String) {
             val task = tasks.poll(TIMEOUT_MS, TimeUnit.MILLISECONDS)
             checkNotNull(task) { "等不到派来的任务：$step" }.run()
@@ -102,14 +98,12 @@ class StreamingMarkdownStateTest {
             .apply { isAccessible = true }
             .get(state) as Mutex
 
-    /** 同一份状态被两处同时组合、各跑一个消费者：先取到旧目标的那个被耽搁，另一个已经把新目标的结果发布了， 旧目标解析完不能再盖回去。 */
     @Test
     fun olderTargetNeverOverwritesANewerResult() = runBlocking {
         val state = StreamingMarkdownState()
         val stepped = SteppedDispatcher()
         val slow = CoroutineScope(stepped).launch { state.runParser() }
         stepped.runNext("跑到等目标的地方")
-        // 旧目标交给了它，但它还没轮到执行
         state.submit("先看", isStreaming = true, style = TestInlineStyle)
         val fast = CoroutineScope(Dispatchers.Default).launch { state.runParser() }
         state.submit("先看一下，再改", isStreaming = true, style = TestInlineStyle)
@@ -117,8 +111,6 @@ class StreamingMarkdownStateTest {
         fast.cancel()
         fast.join()
 
-        // 被耽搁的那个取锁、解析旧目标、回来决定发不发布。它的每一步都在测试线程上执行，一步做完时会话锁空着，
-        // 就说明它已经放开锁、做完了发布判断（解析很快时 withContext 不派回来，一步就走完）
         stepped.runNext("取到旧目标，开始解析")
         while (sessionLock(state).isLocked) stepped.runNext("解析完回来")
         assertEquals("先看一下，再改", state.snapshot?.originalSource)

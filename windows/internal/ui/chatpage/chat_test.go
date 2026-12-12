@@ -45,7 +45,6 @@ func newChatFixture(t *testing.T) *chatFixture {
 
 func (f *chatFixture) link() *hubtest.ChatLink { return f.devices.Chat(f.id) }
 
-// replay 推一段录好的消息，画一帧。
 func (f *chatFixture) replay(name string) {
 	for _, line := range hubtest.Recorded(name, "w1") {
 		f.link().Push(line)
@@ -53,19 +52,16 @@ func (f *chatFixture) replay(name string) {
 	f.tt.Frame()
 }
 
-// push 推一行 conv.state 的变化（fields 是 JSON 对象里的各项，不带大括号）。
 func (f *chatFixture) push(fields string) {
 	f.link().Push(`{"type":"conv.state","conv":"w1",` + fields + `}`)
 	f.tt.Frame()
 }
 
-// pushItems 推一份整份的条目。
 func (f *chatFixture) pushItems(list string) {
 	f.link().Push(uitest.ToolLooks(`{"type":"conv.items","conv":"w1","full":true,"items":` + list + `}`))
 	f.tt.Frame()
 }
 
-// sent 取走发出的请求，只留 method 是 want 的那些的参数 JSON。
 func (f *chatFixture) sent(want string) []string {
 	var out []string
 	for _, c := range f.link().Took() {
@@ -90,7 +86,6 @@ func TestOpeningASessionShowsItsHistory(t *testing.T) {
 		t.Fatalf("打开：%v", open)
 	}
 	f.see(t, "假 Claude 起的标题", "box · Claude Code · /home/zeta", "你好，介绍一下自己", "收到插话", "已停止")
-	// 换到新对话：关掉原来的
 	f.click(t, "新对话")
 	if got := f.link().Methods(); len(got) != 2 || got[0] != "conv.close" || got[1] != "conv.open" {
 		t.Fatalf("换到新对话：%v", got)
@@ -99,8 +94,6 @@ func TestOpeningASessionShowsItsHistory(t *testing.T) {
 	f.notSee(t, "你好，介绍一下自己")
 }
 
-// 打开大会话时核心先答应 conv.open，后台读会话记录（loading_history），读完先推状态（earlier）、再推条目：
-// 条目到之前窗格中间说正在载入，不是一片空白，也不先露出「载入更早的」。
 func TestOpeningALargeSessionShowsLoading(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.OnChat = func(l *hubtest.ChatLink) {
@@ -121,7 +114,6 @@ func TestOpeningALargeSessionShowsLoading(t *testing.T) {
 	f.pushItems(`[{"kind":"user","id":"u1","text":"把登录页修好"},{"kind":"answer","id":"a1","text":"好的，先看代码。"}]`)
 	f.see(t, "把登录页修好", "好的，先看代码。", locales.ChatLoadEarlier(550))
 	f.notSee(t, locales.ChatLoadingHistory())
-	// 会话记录读完是空的（整份都载入了、没有条目）：不一直转圈
 	f.pushItems(`[]`)
 	f.push(`"loading_history":true,"earlier":0`)
 	f.see(t, locales.ChatLoadingHistory())
@@ -169,7 +161,6 @@ func TestQueueStrip(t *testing.T) {
 	f.replay("permission")
 	f.replay("permission-answered")
 	f.replay("queued")
-	// 1. 可撤回 after_step 项：带撤回点击、删除按钮与「立即打断并发送」。
 	f.see(t, "排队中", "· 等待本轮回复完成后发送", "先说重点", "立即打断并发送")
 	f.click(t, "立即打断并发送")
 	f.click(t, "删除")
@@ -186,8 +177,6 @@ func TestQueueStrip(t *testing.T) {
 		t.Fatalf("撤回：输入框 %q", f.app.pane.draft)
 	}
 
-	// 2. 不可单条撤回/删除的 after_step 项（先从可撤回同 UUID 切到不可撤回，验证无残留交互状态）：
-	// 隐藏删除按钮、禁用点击撤回与悬停提示，保留头部「立即打断并发送」。
 	f.push(`"busy":true,"steering":false,"queued":[{"uuid":"nc-1","text":"已注入的消息","images":[],"files":[],"wait_mode":"after_step","can_cancel":true}]`)
 	if _, ok := f.tt.AccessByRole(ui.RoleButton, "已注入的消息"); !ok {
 		t.Fatal("可撤回排队项应具备按钮角色")
@@ -227,7 +216,6 @@ func TestQueueStrip(t *testing.T) {
 		t.Fatalf("点击立即打断并发送后 conv.steer = %v", got)
 	}
 
-	// 3. after_turn 项：头部显示「等待整轮回复完成后发送」，具备撤回、删除与「立即打断并发送」。
 	f.push(`"busy":true,"steering":false,"queued":[{"uuid":"at-1","text":"整轮后发送的消息","images":[],"files":[],"wait_mode":"after_turn","can_cancel":true}]`)
 	f.see(t, "· 等待整轮回复完成后发送", "整轮后发送的消息", "立即打断并发送")
 	if _, ok := f.tt.AccessByRole(ui.RoleButton, "整轮后发送的消息"); !ok {
@@ -246,7 +234,6 @@ func TestQueueStrip(t *testing.T) {
 		t.Fatalf("after_turn 排队条操作：%v", got)
 	}
 
-	// 4. steering 状态：显示「正在打断并发送」，隐藏「立即打断并发送」。
 	f.push(`"steering":true,"queued":[{"uuid":"x","text":"另一条","images":[],"files":[]}]`)
 	f.see(t, "正在打断并发送")
 	f.notSee(t, "立即打断并发送")
@@ -272,7 +259,6 @@ func TestToolPermissionCard(t *testing.T) {
 	f.notSee(t, "允许这次操作？")
 }
 
-// 确认卡片在输入栏的位置上（输入栏先收起），Enter 是允许、Esc 是拒绝（同 ChatGPT 客户端）。
 func TestPermissionCardKeys(t *testing.T) {
 	for _, c := range []struct {
 		key  ui.Key
@@ -437,7 +423,6 @@ func TestNewChatCwdPickerBlocksBadDirAndAllowsOffline(t *testing.T) {
 	f.tt.Type("/srv/denied")
 	f.click(t, "前往")
 	f.click(t, "使用此目录")
-	// 进不去：原因显示在列表位置、对话框不关、按钮置灰
 	f.see(t, "无权限访问「box」上的 /srv/denied")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
 		t.Fatal("进不去时「使用此目录」应置灰")
@@ -520,7 +505,6 @@ func TestEarlierHistory(t *testing.T) {
 
 // token 数的写法由 helper/usage 的 FormatTokens 管，模型名的写法由 chat.ReadableModel 管，测试都在那边。
 
-// clickField 点名叫 name 的输入框（旁边写着同样字的说明时，按名字找会先找到说明）。
 func (f *chatFixture) clickField(t *testing.T, name string) {
 	t.Helper()
 	a, ok := f.tt.AccessByRole(ui.RoleTextField, name)
@@ -530,7 +514,6 @@ func (f *chatFixture) clickField(t *testing.T, name string) {
 	f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
 }
 
-// showTurn 摆出一轮典型的对话：用户消息、折叠着的步骤卡、带列表和代码块的回答，侧栏多列两个会话。
 func (f *chatFixture) showTurn(t *testing.T) {
 	t.Helper()
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
@@ -548,13 +531,11 @@ func (f *chatFixture) showTurn(t *testing.T) {
 	f.push(`"session":"s0","cwd":"/home/box/project","title":"改 README 的构建命令","reported_model":"claude-opus-5-5"`)
 }
 
-// pushEvent 向假连接推一条任意类型的 JSON 事件并重绘一帧（供子代理执行树与协同工作板共用）。
 func (f *chatFixture) pushEvent(payload string) {
 	f.link().Push(payload)
 	f.tt.Frame()
 }
 
-// 输入栏上的负载标识：对话有了消息后问那台主机的 system.cpu，忙时变色，隔几秒再问。新对话还没发消息时不问。
 func TestHostLoad(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["system.cpu"] = `{"percent":93,"cores":8}`
@@ -583,7 +564,6 @@ func TestHostLoad(t *testing.T) {
 	f.see(t, "box 的 CPU 使用率为 55%，8 核平均（整机所有进程）")
 }
 
-// manyTurnsUsage 是有 n 轮明细的 conv.state 用量片段。
 func manyTurnsUsage(n int) string {
 	turns := make([]string, n)
 	for i := range turns {
@@ -593,7 +573,6 @@ func manyTurnsUsage(n int) string {
 		`"turns":[` + strings.Join(turns, ",") + `]}`
 }
 
-// 轮数多时用量弹出框不长出窗口：能滚动的一段不超过 usagePanelHeight，「压缩上下文」在它下面、在窗口里，滚到底也还在原处。
 func TestUsagePanelStaysShort(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

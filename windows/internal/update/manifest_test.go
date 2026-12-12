@@ -7,7 +7,6 @@ import (
 
 const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// manifestJSON 是一份 tools/release 写的那样的清单，含手机和桌面版的全部字段；edit 在拼好之前改掉其中几项。
 func manifestJSON(edit map[string]string) string {
 	fields := [][2]string{
 		{"versionCode", `812`},

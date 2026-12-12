@@ -108,21 +108,19 @@ func TestPackageIsolationAndSharedAttach(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prod.Start: %v", err)
 	}
-	_ = nextEvent(t, l1.Events()) // Attached
-	_ = nextEvent(t, l1.Events()) // init
-	_ = nextEvent(t, l1.Events()) // result
+	_ = nextEvent(t, l1.Events())
+	_ = nextEvent(t, l1.Events())
+	_ = nextEvent(t, l1.Events())
 
-	// 另一个包（zeta-dev）看不到 zeta 的托管进程
 	if got := dev.List(); len(got) != 0 {
 		t.Fatalf("zeta-dev 不应看到 zeta 的进程: %+v", got)
 	}
 
-	// 同包第二个客户端同时附着，双方都能收到后续消息
 	l2, err := prod.Attach("shared-k", 3)
 	if err != nil {
 		t.Fatalf("prod.Attach: %v", err)
 	}
-	_ = nextEvent(t, l2.Events()) // Attached
+	_ = nextEvent(t, l2.Events())
 
 	l1.Send([]byte(`{"msg":"hi"}`))
 	ev1, _ := nextEvent(t, l1.Events()).(host.Line)
@@ -155,9 +153,9 @@ func TestSessionStartReleasesHostedProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_ = nextEvent(t, l.Events()) // Attached
-	_ = nextEvent(t, l.Events()) // init
-	_ = nextEvent(t, l.Events()) // result
+	_ = nextEvent(t, l.Events())
+	_ = nextEvent(t, l.Events())
+	_ = nextEvent(t, l.Events())
 
 	// 模拟终端 claude --resume 触发 SessionStart hook
 	hookInput, _ := json.Marshal(map[string]string{"session_id": sid, "source": "resume"})
@@ -179,12 +177,11 @@ func TestDevFakeClaudeAndHaikuDefaultModel(t *testing.T) {
 	cwd := t.TempDir()
 	dev := newTestManager(t, home, "zeta-dev")
 
-	// 无 scenario.jsonl 时，zeta-dev 新对话自动补 --model claude-haiku-5-5
 	l1, err := dev.Start(host.StartOptions{Key: "haiku-k", Cwd: cwd, Args: []string{"-p"}})
 	if err != nil {
 		t.Fatalf("Start haiku: %v", err)
 	}
-	_ = nextEvent(t, l1.Events()) // Attached
+	_ = nextEvent(t, l1.Events())
 	initLine, _ := nextEvent(t, l1.Events()).(host.Line)
 	if !strings.Contains(string(initLine.Data), "--model claude-haiku-5-5") {
 		t.Fatalf("zeta-dev 未补默认 Haiku 模型: %s", initLine.Data)
@@ -192,7 +189,6 @@ func TestDevFakeClaudeAndHaikuDefaultModel(t *testing.T) {
 	l1.Leave()
 	_ = dev.Stop("haiku-k", true)
 
-	// 放好 scenario.jsonl 和 fake-claude.sh 后，zeta-dev 改跑 fake-claude.sh
 	fakeDir := filepath.Join(home, ".config", "zeta-dev", "fake-claude")
 	if err := os.MkdirAll(fakeDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -208,11 +204,11 @@ func TestDevFakeClaudeAndHaikuDefaultModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start fake: %v", err)
 	}
-	_ = nextEvent(t, l2.Events()) // Attached
+	_ = nextEvent(t, l2.Events())
 	fakeLine, _ := nextEvent(t, l2.Events()).(host.Line)
 	if !strings.Contains(string(fakeLine.Data), `"fake_ok"`) {
 		t.Fatalf("未切到 fake-claude.sh: %s", fakeLine.Data)
 	}
 	_ = dev.Stop("fake-k", true)
-	_ = nextEvent(t, l2.Events()) // Exit
+	_ = nextEvent(t, l2.Events())
 }

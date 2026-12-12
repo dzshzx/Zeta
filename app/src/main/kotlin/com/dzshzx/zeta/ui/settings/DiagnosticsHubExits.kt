@@ -20,10 +20,8 @@ import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-/** 诊断页上列几条最近的退出。 */
 private const val SHOWN_EXITS = 10
 
-/** 诊断页的「zeta-hub 子进程」一组：累计退出次数、连续启动失败次数（跨 Zeta 重启累计）和最近几次退出，点一条看全文。 */
 @Composable
 internal fun HubExitsGroup(state: HubExitState, onOpen: (HubExit) -> Unit) {
     val zone = ZoneId.systemDefault()
@@ -54,7 +52,6 @@ internal fun HubExitsGroup(state: HubExitState, onOpen: (HubExit) -> Unit) {
     }
 }
 
-/** 一次退出的全文：时刻、原因、退出码、运行时长、PID 与标准错误末尾（显示前打码）。 */
 @Composable
 internal fun HubExitPage(exit: HubExit, onBack: () -> Unit) {
     val zone = ZoneId.systemDefault()
@@ -98,7 +95,6 @@ internal fun HubExitPage(exit: HubExit, onBack: () -> Unit) {
     }
 }
 
-/** 怎么结束的（含退出码或信号），按界面语言。 */
 internal fun hubExitCause(exit: HubExit): String {
     val code = exit.exitCode
     return when (exit.kind) {
@@ -123,7 +119,6 @@ private fun hubExitSummary(exit: HubExit, zone: ZoneId): String =
         )
         .joinToString(" · ")
 
-/** 运行时长，按界面语言。 */
 internal fun hubDuration(ms: Long): String {
     val s = ms / 1000
     return when {

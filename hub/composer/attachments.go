@@ -40,7 +40,6 @@ func (r Runner) post(fn func()) {
 	fn()
 }
 
-// encodeSlots 限制同时做缩小图的个数，避免一次选多张大图时整张解码占满内存。
 var encodeSlots = make(chan struct{}, 2)
 
 // InlineImage 是输入栏里随消息内联发送的一张图片：单独的（撤回、编辑、草稿恢复），或图片文件的缩小图。
@@ -86,7 +85,6 @@ type QueuedFile struct {
 	cancel   context.CancelFunc
 }
 
-// Uploading 报告文件是否仍在上传中。
 func (f *QueuedFile) Uploading() bool { return f.Entry == "" && f.Failed == "" }
 
 // Picture 报告该附件是否作为图片缩略图展示（正在做缩小图或已有缩小图）。
@@ -126,7 +124,6 @@ func (f *QueuedFile) Cancel() {
 	}
 }
 
-// SetCancel 为文件绑定取消回调。
 func (f *QueuedFile) SetCancel(cancel context.CancelFunc) {
 	f.cancel = cancel
 }
@@ -166,19 +163,16 @@ type Attachments struct {
 	TooLarge bool
 
 	next int
-	gen  int // 世代号：清空、恢复快照或离开对话时递增，屏蔽晚到的异步恢复回调
+	gen  int
 }
 
-// NextID 分配下一个附件编号。
 func (at *Attachments) NextID() int {
 	at.next++
 	return at.next
 }
 
-// Gen 返回当前附件世代号。
 func (at *Attachments) Gen() int { return at.gen }
 
-// BumpGen 递增并返回新的附件世代号。
 func (at *Attachments) BumpGen() int {
 	at.gen++
 	return at.gen
@@ -190,7 +184,6 @@ func (at *Attachments) Report(why string, tooLarge bool) {
 	at.TooLarge = at.TooLarge || tooLarge
 }
 
-// ClearProblems 清空待展示的问题提示。
 func (at *Attachments) ClearProblems() {
 	at.Problems, at.TooLarge = nil, false
 }
@@ -255,7 +248,6 @@ func (at *Attachments) RestoreSnapshot(s AttachmentSnapshot) {
 	at.gen++
 }
 
-// RemoveImage 从输入栏移除编号为 id 的独立图片。
 func (at *Attachments) RemoveImage(id int) {
 	at.Images = slices.DeleteFunc(at.Images, func(im *InlineImage) bool { return im.ID == id })
 }
@@ -284,14 +276,12 @@ func (at *Attachments) Remove(id int, runner Runner, removeUpload func(string)) 
 	at.RemoveFile(id, runner, removeUpload)
 }
 
-// CancelUploads 取消当前列表中所有在途上传。
 func (at *Attachments) CancelUploads() {
 	for _, f := range at.Files {
 		f.Cancel()
 	}
 }
 
-// RemoveWhereFiles 移除满足条件的文件条目。
 func (at *Attachments) RemoveWhereFiles(gone func(*QueuedFile) bool) {
 	at.Files = slices.DeleteFunc(at.Files, gone)
 }
@@ -452,7 +442,6 @@ func (at *Attachments) startUpload(u host.Upload, f *QueuedFile, opts UploadOpti
 	runner.run(func() {
 		shown := int64(-1)
 		path, err := upload(ctx, u, func(n int64) {
-			// 进度按百分之一回报主循环，避免大文件每块触发重画
 			if size > 0 && n*100/size != shown {
 				shown = n * 100 / size
 				runner.post(func() { f.Sent = n })

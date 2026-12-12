@@ -15,11 +15,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 条目的 JSON（[chatItemJson]、[chatItemOf]）：Go 归约器对照用例的期望结果（helper/testdata/transcript 的
- * <名字>.items.json，Go 的 parity_test 录下）读出来再写出去，和原文件按值相同；比之前两边都去掉零值（Go 写出时省掉 null、false、空串和空数组，Kotlin
- * 全写）。
- */
 class ChatItemJsonTest {
     private val dir = File("../helper/testdata/transcript")
 
@@ -44,12 +39,10 @@ class ChatItemJsonTest {
             val recorded = Json.parseToJsonElement(case.readText()).jsonArray
             val goForm = recorded.map { dropZero(it) as JsonObject }
             val read = goForm.map(::chatItemOf)
-            // 比写出来的 JSON：InlineImage 不是 data class，条目本身按引用比
             assertEquals(case.name, goForm, read.map { dropZero(chatItemJson(it)) })
         }
     }
 
-    /** 只带键的实时图（核心按 image_refs 推来的）读成 [CoreImage]，记下对话在核心里的标识；带着数据的、不知道标识的照旧是 [InlineImage]。 */
     @Test
     fun inlineImagesWithoutDataNeedTheCore() {
         val o =
@@ -74,7 +67,6 @@ class ChatItemJsonTest {
         assertEquals(listOf(CoreImage("c3", "t:0")), tool.images)
     }
 
-    /** 核心标了「起了子代理」的那一步（比如在子代理里跑的技能）读得出、写得回；没标的不是，不看工具名。 */
     @Test
     fun toolStepKeepsSubagentMark() {
         val o =
@@ -93,7 +85,6 @@ class ChatItemJsonTest {
         assertEquals(item, chatItemOf(chatItemJson(item)))
     }
 
-    /** 图片文件的缩小图带着 original（它是哪个附件的）：三种用户消息里的图都读得出、写得回。 */
     @Test
     fun imagesKeepTheirOriginal() {
         val o =
@@ -116,7 +107,6 @@ class ChatItemJsonTest {
         )
     }
 
-    /** 核心自己说的提示带种类码和参数（docs/i18n.md）：读出来、写回去不丢，按界面语言出字；别的种类的条目不读这两项。 */
     @Test
     fun noticesKeepTheirCodeAndArgs() {
         val o =
@@ -137,7 +127,6 @@ class ChatItemJsonTest {
         assertEquals("", (chatItemOf(unknown) as NoticeItem).code)
     }
 
-    /** 工具步骤的结果是核心写的话时带种类码和参数：读出来、写回去不丢，按界面语言出字；工具自己的结果照原样。 */
     @Test
     fun toolStepsKeepTheirResultCodeAndArgs() {
         val o =
@@ -161,7 +150,6 @@ class ChatItemJsonTest {
         }
     }
 
-    /** 另一个会话发来的消息（会话互通）：读出发信会话的名字，写回去还是同一个 peer；空串和没写都是自己发的。 */
     @Test
     fun peerMessagesKeepTheSender() {
         val o =
@@ -188,7 +176,6 @@ class ChatItemJsonTest {
         assertEquals(null, (chatItemOf(dropZero(chatItemJson(own)) as JsonObject) as UserItem).peer)
     }
 
-    /** 工具步骤的起止时刻读出来、写回去不丢，并能按运行中/已完成正确算耗时。 */
     @Test
     fun toolStepsKeepTimestampsAndComputeElapsed() {
         val o =
@@ -210,7 +197,6 @@ class ChatItemJsonTest {
         assertEquals(dropZero(o), dropZero(chatItemJson(work)))
     }
 
-    /** 思考步骤仅在进行中且有 startedAt 时计算实时耗时，结束后不展示耗时标签。 */
     @Test
     fun thinkingStepElapsedMsOnlyWhileRunning() {
         val running =
@@ -243,7 +229,6 @@ class ChatItemJsonTest {
         assertEquals(listOf(ThinkingStep("t", "想", false, null)), (items[2] as WorkItem).steps)
     }
 
-    /** 改文件的一步只读核心算好的 `diff`；留给旧版的 `patch`（Claude Code 给的原样）不读，只有它时不画对比。 */
     @Test
     fun toolStepsReadOnlyTheDiff() {
         val lines =
@@ -270,7 +255,6 @@ class ChatItemJsonTest {
         )
     }
 
-    /** 核心拆解好的回答内 Markdown 图片（`answer_images`）与文件版本键（`FileImage.version`）完整解码与往返。 */
     @Test
     fun answerImagesAndFileVersionRoundTrip() {
         val o =
@@ -296,10 +280,6 @@ class ChatItemJsonTest {
         assertEquals(dropZero(o), dropZero(chatItemJson(item)))
     }
 
-    /**
-     * 回答与思考中的 `rendered_text` 与 `conversation_links` 解码、优先级（[AnswerItem.displayText] /
-     * [ThoughtItem.displayText]）与往返。
-     */
     @Test
     fun conversationLinksRoundTrip() {
         val ansObj =
@@ -344,10 +324,6 @@ class ChatItemJsonTest {
         assertEquals(dropZero(o), dropZero(chatItemJson(work)))
     }
 
-    /**
-     * Go 核心写出的样子：对象里值为 null、false、""、[] 的键省掉（同 helper/transcript/parity_test.go 的 dropZero）。 工具的参数
-     * input 是原样转来的，里面不动。
-     */
     private fun dropZero(element: JsonElement): JsonElement =
         when (element) {
             is JsonObject ->

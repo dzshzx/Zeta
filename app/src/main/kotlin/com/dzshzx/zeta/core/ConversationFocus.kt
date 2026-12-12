@@ -25,7 +25,6 @@ internal class ConversationFocus(
     val conversation: Conversation,
     phone: PhoneTools,
 ) : PhoneFocus(phone) {
-    /** 这一轮刚结束、胶囊还停留着时的那句（“已完成”）；其余时候为 null。 */
     private val finishing: String?
         get() = alerts.finishingText(this)
 
@@ -40,7 +39,6 @@ internal class ConversationFocus(
                 paused = phone.paused,
             )
 
-    // 聊天记录在回答时每秒变二十几次，这两句只在结果真的变了时才让胶囊重组
     private val stepState = derivedStateOf { currentStep() }
     private val thoughtState = derivedStateOf { currentThought() }
 
@@ -90,7 +88,6 @@ internal class ConversationFocus(
         }
     }
 
-    /** 胶囊上的一句当前步骤。优先级：结束 > 接管 / 暂停 > 等确认 > 重试、压缩 > 聊天记录里正在进行的那一步。 */
     private fun currentStep(): Step {
         finishing?.let {
             return Step(it, StepKind.FINISHED)
@@ -108,7 +105,6 @@ internal class ConversationFocus(
                 if (last.streaming) Step(Strings.coreStepAnswering(), StepKind.ANSWERING)
                 else thinking()
             is WorkItem -> {
-                // 一起发出的几个手机操作排着队一个个做：说正在做的那一个，而不是排在最后的
                 val running = last.steps.filter { it.running }
                 val call = phone.currentCall
                 val active =
@@ -116,12 +112,10 @@ internal class ConversationFocus(
                         ?: running.lastOrNull()
                 if (active is ToolStep) toolStep(active) else thinking()
             }
-            // 刚发出消息、工具刚返回还没开始下一块：模型在想
             else -> thinking()
         }
     }
 
-    /** 正在跑的工具：手机工具（核心给的 [ToolLook.phoneTool]）优先用 PhoneTools 给的说法（能说出点的是哪个控件），对不上就用聊天里的标题。 */
     private fun toolStep(step: ToolStep): Step {
         val phoneTool = step.look.phoneTool
         if (phoneTool.isNotEmpty()) {
@@ -138,7 +132,6 @@ internal class ConversationFocus(
     private fun isCurrent(step: ToolStep, call: PhoneTools.CallInfo): Boolean =
         call.toolUseId?.let { it == step.id } ?: (step.look.phoneTool == call.tool)
 
-    /** 思考尾句：正在思考时最近一小段可见推理，合并空白、去掉 Markdown 记号。 */
     private fun currentThought(): String {
         if (
             finishing != null ||

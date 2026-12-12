@@ -75,7 +75,6 @@ object SpeechText {
     }
 
     private class Reader(private val source: String, private val lines: MutableList<String>) {
-        /** 下一行前面要加的话（勾选框）。 */
         private var prefix = ""
 
         fun blocks(node: ASTNode) {
@@ -158,7 +157,6 @@ object SpeechText {
         private fun text(node: ASTNode) = source.substring(node.startOffset, node.endOffset)
     }
 
-    /** 收拾一行：裸网址换成“链接”，空白并成一个，中文字之间的空格去掉。 */
     private fun tidy(text: String): String =
         withoutUrls(text)
             .replace(SPACES, " ")
@@ -166,7 +164,6 @@ object SpeechText {
             .replace(CJK_GAP) { it.groupValues[1] + it.groupValues[2] }
             .trim()
 
-    /** 结尾不是标点时补一个句号：有汉字的行补中文句号，纯外文的补英文句点。 */
     private fun sentence(line: String): String {
         val last = line.last()
         if (!last.isLetterOrDigit() && last !in "）)》」』】\"”’'") return line
@@ -188,7 +185,6 @@ object SpeechText {
             MarkdownElementTypes.SETEXT_2,
         )
 
-    /** 行内不念的记号。 */
     private val SILENT: Set<IElementType> =
         setOf(
             MarkdownElementTypes.IMAGE,

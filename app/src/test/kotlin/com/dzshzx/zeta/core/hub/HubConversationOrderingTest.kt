@@ -38,10 +38,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
-/**
- * 对话写操作之间的先后：`fork` 与 `open` 同走控制队列、`steer` 和发送途中点的停止排在同一对话已提交的 `chat.send` 之后、
- * 未绑定后台对话的紧急交互不另开后台对话、在途打开 迟迟不结束时不另开一次、过期的空白打开不回报失败。用闸门控制调用顺序，只等事件。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -57,7 +53,6 @@ class HubConversationOrderingTest {
     private val providerHit = CountDownLatch(1)
     private val gates = CopyOnWriteArrayList<CountDownLatch>()
 
-    /** 主线程正为中枢推来的对话新建对象、还没登记时执行一次（新建要取设备的默认目录）。 */
     private val whileCreating = AtomicReference<(() -> Unit)?>(null)
 
     @Before
@@ -130,7 +125,6 @@ class HubConversationOrderingTest {
 
         conversations.branch("a1")
         assertTrue("fork 应已到达中枢", forkEntered.await(5, TimeUnit.SECONDS))
-        // 中枢还在处理 fork 时用户切到别的对话
         conversations.openConversation(other.key)
         assertSame(other, conversations.current)
         forkGate.countDown()
@@ -190,7 +184,6 @@ class HubConversationOrderingTest {
         assertEquals(listOf("chat.send", "composer.steer"), order.toList())
     }
 
-    /** 点了发送、消息还没到中枢就点停止：马上停一次（可能正在回答），消息送到后再停一次，不让它照样开始一轮。 */
     @Test
     fun interruptWhileSendingAlsoStopsTheMessageOnItsWay() {
         val order = CopyOnWriteArrayList<String>()
@@ -212,7 +205,6 @@ class HubConversationOrderingTest {
 
         conv.send("先发的消息")
         assertTrue("chat.send 应已到达中枢", sendEntered.await(5, TimeUnit.SECONDS))
-        // 这时推来一份状态，界面上的「正在发送」就清掉了，消息仍没送到
         assertTrue("还在发", conv.busy)
         markRewindable(conv)
         awaitMain { !conv.busy }
@@ -222,7 +214,6 @@ class HubConversationOrderingTest {
         settle()
         assertEquals(listOf("interrupt", "chat.send", "interrupt"), order.toList())
 
-        // 没有在发的消息时只停一次
         order.clear()
         conv.interrupt()
         settle()
@@ -250,10 +241,8 @@ class HubConversationOrderingTest {
         }
         val bg = parkedConversation("s-bg")
 
-        // 写通道上的 send 正在开后台对话
         bridge.conversations.send(bg, "后台消息", emptyList(), emptyList(), {}) {}
         assertTrue("第一次 bg.open_and_send 应已到达中枢", openEntered.await(5, TimeUnit.SECONDS))
-        // 此时用户点中断：等它的工作池任务取到客户端后再放行第一次打开
         providerArmed.set(true)
         bridge.conversations.interrupt(bg)
         assertTrue("interrupt 应已开始执行", providerHit.await(5, TimeUnit.SECONDS))
@@ -292,7 +281,6 @@ class HubConversationOrderingTest {
             )
         }
 
-    /** 中枢先推来后台对话的动静，主线程正为它新建对象时，打开它的应答到了、登记给了发消息的那个对话：不能再被新建的顶掉。 */
     private fun assertOpenReplyWinsOverLazyCreate(push: () -> Unit) {
         val openEntered = CountDownLatch(1)
         val openGate = gate()
@@ -319,7 +307,6 @@ class HubConversationOrderingTest {
         var raced = false
         whileCreating.set {
             openGate.countDown()
-            // 登记以后才会接着发消息
             raced = bound.await(5, TimeUnit.SECONDS)
         }
         push()
@@ -382,7 +369,6 @@ class HubConversationOrderingTest {
             InMemoryHubTransport.OK_REPLY
         }
         val blank = conversations.current
-        // 先占住控制队列，让随后的 new 排在后面
         bridge.sessions.refresh()
         assertTrue(sortEntered.await(5, TimeUnit.SECONDS))
         var failed = false
@@ -400,7 +386,6 @@ class HubConversationOrderingTest {
     @Test
     fun sendFailureAfterImplicitNewStillReleasesBoundConversation() {
         transport.onCall("chat.send") { error("发送失败") }
-        // 先完成中枢初始快照对齐，避免初始空快照晚于隐式 new 覆盖 hubForegroundConvId
         bridge.sessions.refresh()
         settle()
 
@@ -489,7 +474,6 @@ class HubConversationOrderingTest {
         oldConv.send("旧对话滞后消息")
         assertTrue("旧对话 send 触发的 open 应已到达中枢", oldOpenEntered.await(5, TimeUnit.SECONDS))
 
-        // 旧请求仍卡在工作池写通道时用户切到新对话，新对话在控制队列上先完成打开
         conversations.open(
             SessionSummary(
                 id = "s-new",
@@ -505,7 +489,6 @@ class HubConversationOrderingTest {
         bridge.sessions.listPins()
         assertEquals("新对话应在旧请求未回时先完成打开", "c-new", bridge.convIdOf(newConv))
 
-        // 放行旧请求晚回响应，不得覆盖新对话的焦点或绑定
         oldOpenGate.countDown()
         settle()
 
@@ -700,7 +683,6 @@ class HubConversationOrderingTest {
             harness = Harnesses.CLAUDE,
         )
 
-    /** 等控制队列与工作池清空，再跑主线程上排着的回调；回调可能再提交写操作，所以再等一轮。 */
     private fun settle() {
         bridge.flush()
         ShadowLooper.idleMainLooper()

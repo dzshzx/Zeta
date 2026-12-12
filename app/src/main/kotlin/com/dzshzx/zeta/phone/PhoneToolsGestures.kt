@@ -1,6 +1,3 @@
-// PhoneTools 的点按、长按、连点、滑动和拖动：动作的公共流程（做完等界面稳定、交回新画面）、
-// 按文字或 id 找控件，以及先用无障碍手势、不行再用 input 命令的触摸。
-
 package com.dzshzx.zeta.phone
 
 import android.graphics.Path
@@ -42,7 +39,6 @@ internal fun PhoneTools.act(
     if (error != null) return toolFailure(error)
     if (settleMs > 0) {
         sleep(settleMs)
-        // 页面切换的动画还在走时，读到的位置是半路上的：再等它停下来
         ZetaAccessibilityService.instance?.let { service ->
             ScreenControls.awaitStill(
                 {
@@ -63,7 +59,6 @@ internal fun PhoneTools.locate(
     purpose: ControlPurpose,
     notes: MutableList<String>,
 ): Seen {
-    // 按位置点：缓存里的位置可能停在上次页面切换的半路上
     val roots =
         observer.roots(display, dropCache = true, enableIfOff = true)
             ?: throw Missing("无障碍服务没有开启，不能按文字或 id 找控件")
@@ -108,9 +103,7 @@ internal fun PhoneTools.tap(
                 )
             else -> null
         }
-    // 控件自己声明可点，就让它自己处理，比模拟触摸可靠
     val clickable = item?.takeIf { canClick(it, longPressMs != null) }
-    // 悬浮层的光效画在要点的位置上：按控件点和退回到坐标点是同一处，只画一次
     if (clickable != null) {
         mark(screen, clickable.centerX, clickable.centerY, longPress = longPressMs != null)
         if (clickNode(clickable, longPressMs)) return null
@@ -130,7 +123,6 @@ private fun canClick(item: Seen, longPress: Boolean): Boolean {
     return if (longPress) node.isLongClickable else node.isClickable
 }
 
-/** tap：按 count 点一下，或连点几下（双击）。返回问题。 */
 internal fun PhoneTools.tapTimes(
     screen: Screen,
     a: JsonObject,
@@ -167,14 +159,12 @@ private fun PhoneTools.multiTap(
     return if (done) null else "连点没有做成（手势被系统取消了）"
 }
 
-/** 让控件自己处理点按或长按（[longPressMs] 不为空时）。做成了返回 true。 */
 private fun PhoneTools.clickNode(item: Seen, longPressMs: Long?): Boolean {
     val node = item.node ?: return false
     val nodeAction =
         if (longPressMs == null) AccessibilityNodeInfo.ACTION_CLICK
         else AccessibilityNodeInfo.ACTION_LONG_CLICK
     if (!runCatching { node.performAction(nodeAction) }.getOrDefault(false)) return false
-    // 控件自己处理的点按不经过手势，主屏上的触点指示在这里补上
     ZetaAccessibilityService.instance?.indicateTap(
         display,
         item.centerX,
@@ -184,7 +174,6 @@ private fun PhoneTools.clickNode(item: Seen, longPressMs: Long?): Boolean {
     return true
 }
 
-/** 在屏幕像素 ([x], [y]) 处模拟点按或长按：先用无障碍手势，不行再用 input 命令。返回问题。 */
 private fun PhoneTools.touchAt(x: Int, y: Int, longPressMs: Long?): String? {
     val service = ZetaAccessibilityService.instance
     if (service != null) {
@@ -245,5 +234,4 @@ internal fun PhoneTools.drag(
     return rootError("input -d $display swipe $sx1 $sy1 $sx2 $sy2 $durationMs")
 }
 
-/** 动作之后最多再等多久让界面停下来（页面切换的动画）。 */
 private const val STILL_MAX_MS = 1200L

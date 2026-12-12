@@ -33,8 +33,6 @@ func diagTailCall(e *env, p sessions.OneShotParams) (sysops.DiagTailReply, error
 	return v.(sysops.DiagTailReply), nil
 }
 
-// diagHome 在临时家目录里摆好三类日志：两个托管目录的 err.log（一个带标题），stderr/ 下 25 份结束的（只该列 20 份，外加一个
-// 不是 .log 的），~/.claude/debug 下 2 个调试日志和一个 latest 符号链接。
 func diagHome(t *testing.T) *env {
 	t.Helper()
 	e := newEnvAt(t.TempDir(), "zeta-dev")
@@ -83,7 +81,6 @@ func TestDiagFilesListsThreeKindsNewestFirst(t *testing.T) {
 	if files[0].Path != e.Hosts+"/b2/err.log" || files[1].Title != "修 好 登录" || files[0].Title != "" {
 		t.Errorf("在跑的：%+v %+v", files[0], files[1])
 	}
-	// 结束的留最新的 20 份：最旧的 5 份（名字最短的）不列
 	fin := files[2]
 	if fin.Kind != sysops.DiagFinished || fin.Path != e.DiagCache()+"/stderr/"+strings.Repeat("x", 25)+".log" || fin.Size != int64(len("finished")) {
 		t.Errorf("结束的第一份：%+v", fin)
@@ -123,7 +120,7 @@ func TestDiagReadableOnlyThoseThreePlaces(t *testing.T) {
 		"/home/u/.claude/debug/../settings.json",
 		"/home/u/.claude/debug/./x.txt",
 		"/home/u/.claude//debug/x.txt",
-		"/home/u/.cache/zeta-dev/stderr/x.log", // 别的包的
+		"/home/u/.cache/zeta-dev/stderr/x.log",
 		"/home/u/.cache/zeta/hosts/abc/out.jsonl",
 		"/home/u/.cache/zeta/hosts/err.log",
 		"/home/u/.cache/zeta/hosts/a/b/err.log",
@@ -206,7 +203,6 @@ func TestDiagTailRefusesOtherPathsAndLinks(t *testing.T) {
 	}
 }
 
-// 调试日志带着它属于哪种工具：诊断包按它分组，客户端不按路径猜。
 func TestDiagDebugLogsCarryTheirHarness(t *testing.T) {
 	e := diagHome(t)
 	if err := os.MkdirAll(e.Agy+"/log", 0o755); err != nil {

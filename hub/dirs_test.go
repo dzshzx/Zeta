@@ -14,15 +14,12 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// TestListDirsUnlistedDevice 验证侧栏仅列设备 A 时，对未列出的设备 B 调用 DirLister 仍经 Remote(B).Core 正常工作，
-// 且快捷入口正确区分两台设备（A 含最近会话目录、B 仅含固定三项）。
 func TestListDirsUnlistedDevice(t *testing.T) {
 	f, until := queuedFixture(t)
 	bHost, err := f.hub.AddHost("me@other", "", f.devices.Found("other"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 侧栏只看第一台设备 f.id，不包含 bHost.ID
 	f.hub.ListOnly(f.id)
 	f.hub.Start()
 	f.devices.Push(f.id, hostlink.SessionsUpdate{
@@ -69,7 +66,6 @@ func TestListDirsUnlistedDevice(t *testing.T) {
 		t.Fatalf("未列设备列目录结果不对：%+v", res)
 	}
 
-	// 设备 A 有内存会话，最近目录按 Updated 降序；未列出的设备 B 仅剩默认/家/根三项
 	aShortcuts := f.hub.DirShortcuts(f.id)
 	if len(aShortcuts) != 5 || aShortcuts[3].Path != "/home/box/new" || aShortcuts[4].Path != "/home/box/old" {
 		t.Fatalf("设备 A 快捷入口不对：%+v", aShortcuts)
@@ -84,7 +80,6 @@ func TestDirListerProblemsUnreachableAndRetry(t *testing.T) {
 	f, until := queuedFixture(t)
 	hostName := f.hub.Name(f.id)
 
-	// 1. 核心回复的 missing / not_dir / denied 映射到对应种类码与本地化文案
 	dirErrs := map[string]error{
 		"/no":     hubtest.Refuse("missing", coreapi.FileMissing),
 		"/a.txt":  hubtest.Refuse("not dir", coreapi.FileNotDir),
@@ -110,8 +105,7 @@ func TestDirListerProblemsUnreachableAndRetry(t *testing.T) {
 		t.Fatalf("invalid: %+v", r)
 	}
 
-	// 2. 首次就未连上的传输错误（!ever）走 Unreachable，并经 dropDeadConn 丢弃死连接；下次重试再取 DirLister 重建并成功
-	f.devices.OnChat = nil // 新建设备不自动 Connect，模拟首次就未连上
+	f.devices.OnChat = nil
 	neverHost, err := f.hub.AddHost("me@never", "", f.devices.Found("never"))
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +133,6 @@ func TestDirListerProblemsUnreachableAndRetry(t *testing.T) {
 		t.Fatalf("重试恢复失败：%+v", r)
 	}
 
-	// 3. 「连接」关着时不发起网络请求，直接答 Unreachable + Off
 	if err := f.hub.SetConnected(f.id, false); err != nil {
 		t.Fatal(err)
 	}

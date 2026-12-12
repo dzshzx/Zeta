@@ -40,7 +40,6 @@ class TextfieldCursorTest {
             waitFor("缩放对话框里输入框的清除键", 10_000) {
                 Device.ui.findObject(By.pkg(Zeta.PKG).desc("清除"))
             }
-        // 对话框打开时输入框自己拿焦点、弹键盘
         waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
         clear.tap("清除")
         waitUntil("清除后框里是空的", 10_000) { fieldText().isNullOrEmpty() }
@@ -50,7 +49,6 @@ class TextfieldCursorTest {
         val typed = waitFor("框里出现两个字", 10_000) { fieldText()?.takeIf { it.length == 2 } }
         assertEquals("光标没跟到末尾：输入 9、5 得到的不是 95", "95", typed)
 
-        // 收尾：返回键依次收键盘、关对话框、退出设置页，回到聊天页
         waitUntil("退回聊天页、键盘收起", 15_000, pollMs = 0) {
             Device.back()
             within("按返回键后回到聊天页", 2_000) {

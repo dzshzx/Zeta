@@ -69,7 +69,6 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	return f
 }
 
-// ensureServe 在测试主 goroutine 启动真实的 zeta-helper serve（cfgtest），仅用于需要读写磁盘配置或日志的用例。
 func (f *settingsFixture) ensureServe(t *testing.T) {
 	t.Helper()
 	if f.serve == nil {
@@ -77,7 +76,6 @@ func (f *settingsFixture) ensureServe(t *testing.T) {
 	}
 }
 
-// answer 是假 serve 的应答：config.*、diag.* 在未启动真 serve 时返回 {} 桩，启动后交给真 serve；账号和额度照格式编。
 func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 	if f.resetCredits && c.Str("harness") == "codex" {
 		switch c.Method {
@@ -136,13 +134,11 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 	return nil, errors.New("不认识的方法 " + c.Method)
 }
 
-// until 执行交回主线程的事、画帧，直到 done 为真；限时 30 秒。
 func (f *settingsFixture) until(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	uitest.Until(t, f.tt, f.posts, what, 30*time.Second, done)
 }
 
-// fakeUpdates 是关于页用的更新：available 时有新版本 0.9.0。
 type fakeUpdates struct {
 	available bool
 	updated   int
@@ -169,7 +165,6 @@ func TestSettingsPage(t *testing.T) {
 	f.see(t, "返回应用", "常规", "设备", "box", "添加设备", "关于", "外观", "主题模式", "跟随系统", "快捷键", "Ctrl+N")
 	f.notSee(t, "修登录页", "有新版本")
 
-	// 外观：选深色，存进设置，界面跟着换
 	f.press(t, "主题模式")
 	f.click(t, "深色")
 	if dark, set := f.hub.Settings().Dark(); !set || !dark {
@@ -205,7 +200,6 @@ func TestSettingsPage(t *testing.T) {
 		t.Fatal("点了更新没开始")
 	}
 
-	// 添加设备是另一类
 	f.click(t, "添加设备")
 	f.see(t, "从 SSH 配置导入", "手动添加")
 	// Esc 回到对话
@@ -300,15 +294,12 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	f.see(t, "box", "新对话默认设置", "默认模型", "账号与额度", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限")
 	f.notSee(t, "检查连接", "默认命令行工具", "删除设备")
 
-	// 关掉自动压缩：存在这台的设置里，离开设备页时交给开着的对话（这里没有对话，只看存上了）
-	// 先改远端 settings.json，成了回到界面线程再存本机这一项
 	f.press(t, "自动压缩上下文")
 	f.until(t, "自动压缩存上", func() bool {
 		entries, _ := f.hub.Settings().Store().Strings("remoteClaude")
 		return strings.Contains(strings.Join(entries, ","), x.ID+"/autoCompact=false")
 	})
 
-	// 点进记忆是工具页里的子页，返回与 Esc 都回到工具页；子页和工具页开着时侧栏不标 Esc，工具页上 Esc 回设备首页
 	f.click(t, "记忆")
 	f.until(t, "记忆页", func() bool { return f.shows("自动记忆") })
 	f.notSee(t, "Esc")
@@ -338,7 +329,6 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	}
 }
 
-// 聊天页的用量弹出框最上面是这台的订阅额度（同手机版），打开时先读存着的（核心据此说是不是订阅），再借开着的进程问一次。
 func TestUsagePopoverShowsQuota(t *testing.T) {
 	f := newSettingsFixture(t)
 	x := f.withHosts(t, "box")[0]
@@ -361,7 +351,6 @@ func TestUsagePopoverShowsQuota(t *testing.T) {
 	}
 }
 
-// 自动检查查到新版本时窗口底部提示一句，点「查看」进关于页；关掉就不再显示。
 func TestUpdateNotice(t *testing.T) {
 	f := newFixture(t)
 	f.app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: &fakeUpdates{available: true}, Prefs: f.hub.Settings()}
@@ -412,14 +401,11 @@ func TestUpdateBarCloseTooltipAndHeight(t *testing.T) {
 	}
 }
 
-// codedErr 是核心答的带 code 的出错（同 hostlink.ReplyError）。
 type codedErr struct{ code, msg string }
 
 func (e codedErr) Error() string { return e.msg }
 func (e codedErr) Code() string  { return e.code }
 
-// 这台在用中转（不是订阅账号）：用量弹出框没有订阅额度一节，也不发 conv.quota、quota.usage；设置侧栏写在用的中转，
-// 账号页没有订阅额度一组，在用的中转那一行写「当前」。
 func TestRelayHidesQuota(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.relay = "cpa"
@@ -462,7 +448,6 @@ func TestRelayHidesQuota(t *testing.T) {
 	}
 }
 
-// 设置「常规」里的「自动加载网络图片」存进设置（键同手机版）；聊天里跟着它的样子在 chatpage 的 TestAutoLoadRemoteImagesSetting。
 func TestAutoLoadRemoteImagesSwitch(t *testing.T) {
 	f := newFixture(t)
 	f.click(t, "设置")
@@ -473,7 +458,6 @@ func TestAutoLoadRemoteImagesSwitch(t *testing.T) {
 	}
 }
 
-// 设置「常规」里的「代码与文本框自动折行」默认开启，点击后持久写进全局设置。
 func TestWrapLinesSwitch(t *testing.T) {
 	f := newFixture(t)
 	if !f.hub.Settings().WrapLines() {
@@ -491,7 +475,6 @@ func TestWrapLinesSwitch(t *testing.T) {
 	}
 }
 
-// 设置「常规」里的「回复中发送新消息」三档切换与选中态同步。
 func TestBusySendModeSetting(t *testing.T) {
 	f := newFixture(t)
 	if err := f.hub.Settings().SetBusySendMode(settings.BusySendAfterTurn); err != nil {

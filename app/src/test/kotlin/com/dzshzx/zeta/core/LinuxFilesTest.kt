@@ -10,16 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * 文件浏览（[LinuxFiles]）读 zeta-helper 的 ls、read：对着本机架构那份真的 zeta-helper 跑（同手机上经 [LocalHelper] 起的单次子命令），
- * 两边对输出格式的理解对不上时在这里失败；助手跑不成、输出认不出时给的说法也在这里核对。
- */
 class LinuxFilesTest {
     @get:Rule val dirRule = TestDir("zeta-linux-files")
     private val dir: File
         get() = dirRule.file
 
-    /** 本机的 zeta-helper 跑一个子命令，退出码和输出照手机上那样包成 [HelperResult]。 */
     private val helper: HelperRun = { subcommand, arguments ->
         val process =
             ProcessBuilder(listOf(TestHelper.binary.path, subcommand) + arguments)
@@ -88,7 +83,6 @@ class LinuxFilesTest {
             locked.setReadable(true, false)
             locked.setExecutable(true, false)
         }
-        // 助手跑不成：原因原样交给界面；输出里没有 zeta_ls 那一行：读不了这个位置
         assertEquals(
             LinuxListing.Failed("su: denied"),
             LinuxFiles.list({ _, _ -> HelperResult.Failed("su: denied") }, "/"),

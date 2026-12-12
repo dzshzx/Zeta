@@ -116,7 +116,6 @@ type AgentState struct {
 	Message string `json:"message"`
 }
 
-// fields 是一个 JSON 对象的各字段，逐个取：某个字段的格式变了只丢那一个，不丢整条步骤。
 type fields map[string]json.RawMessage
 
 func parseFields(raw json.RawMessage) fields {
@@ -137,7 +136,6 @@ func (f fields) raw(name string) json.RawMessage {
 	return nil
 }
 
-// get 按类型 T 取字段，没有或类型对不上时是零值。
 func get[T any](f fields, name string) T {
 	var v, zero T
 	if raw := f.raw(name); raw == nil || json.Unmarshal(raw, &v) != nil {
@@ -158,7 +156,6 @@ func snake(name string) string {
 	return sb.String()
 }
 
-// camel 把 PascalCase 或 snake_case 的取值统一成驼峰：CommandExecution、open_page → commandExecution、openPage。
 func camel(s string) string {
 	parts := strings.Split(s, "_")
 	for i, p := range parts {
@@ -399,7 +396,6 @@ func ParseOutput(raw json.RawMessage) (string, []Image) {
 	return string(raw), nil
 }
 
-// parseContent 读工具返回的内容块：文字按行接起来，图片单独给，认不出的块原样写成 JSON。
 func parseContent(raw json.RawMessage) (string, []Image) {
 	var blocks []json.RawMessage
 	if json.Unmarshal(raw, &blocks) != nil {
@@ -439,7 +435,6 @@ func (it *Item) parseWebSearch(f fields) {
 	it.Results = get[[]WebResult](f, "results")
 }
 
-// parseUserMessage 解析用户正文、异步提问的回答和有无图片，忽略选中的技能块。
 func (it *Item) parseUserMessage(f fields) {
 	var texts []string
 	for _, b := range get[[]fields](f, "content") {
@@ -461,7 +456,6 @@ func (it *Item) parseUserMessage(f fields) {
 	it.Text = strings.Join(texts, "\n")
 }
 
-// contentText 是消息内容块里的文字。
 func contentText(raw json.RawMessage) string {
 	text, _ := parseContent(raw)
 	return text

@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 界面上认得的档位和核心认得的一样多、顺序一样（none 在 low 前），none 有中英文说法。
 func TestEffortLevelsMatchCoreAndLabelNone(t *testing.T) {
 	if len(EffortLevels) != len(sessionproto.KnownEffortLevels) {
 		t.Fatalf("EffortLevels 有 %d 档，核心认得 %d 档", len(EffortLevels), len(sessionproto.KnownEffortLevels))

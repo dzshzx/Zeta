@@ -81,7 +81,6 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 	})
 }
 
-// insertPending 把选的常用指令放进输入框：空着就整个换上，有字就插在光标处（替换选中的字）。
 func insertPending(in ui.Element, p *chatPane) {
 	if p.insert == "" {
 		return
@@ -95,13 +94,11 @@ func insertPending(in ui.Element, p *chatPane) {
 	p.insert = ""
 }
 
-// sendable：复用 hub/composer.CanSend。
 func sendable(p *chatPane, text string) bool {
 	at := &p.att
 	return comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
 }
 
-// attachMenu 是左下角的「+」（同 Composer.kt 的 attachMenu，图标是 ZetaIcons.Plus）：图片、文件、文件夹、输入路径一组，常用指令单独一组。
 func (a *Page) attachMenu(c *ui.Context) {
 	widget.MenuButton(c.Key("attach"), func(t ui.Element) { widget.BarIcon(c, t, widget.IconPlus, locales.ComposerAddAttachment()) }, func(m *widget.Menu) {
 		if m.Add(widget.Entry{Icon: widget.IconImage, Label: locales.ComposerAttachImages()}) {
@@ -202,8 +199,6 @@ func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 	})
 }
 
-// allowAllEntry 是「本对话全部放行」那一项：开着打勾；设置里已是全部放行时打勾、灰着，副文字说明为什么关不掉。
-// 状态还没到（nil）时按关着画。
 func allowAllEntry(s *chat.AllowAll) widget.CheckEntry {
 	e := widget.CheckEntry{Label: locales.ComposerAllowAll(), Hint: locales.ComposerAllowAllHint()}
 	if s == nil {

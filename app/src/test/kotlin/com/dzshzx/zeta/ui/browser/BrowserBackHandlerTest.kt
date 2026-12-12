@@ -16,7 +16,6 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 验证内置浏览器系统返回键行为：先退出地址编辑态，其次网页后退，且不抢占确认弹窗。 */
 class BrowserBackHandlerTest : ComposeUiTest() {
     @Test
     fun backExitsAddressEditingBeforeGoingBack() {
@@ -35,14 +34,12 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         }
         advanceUi(400)
 
-        // 点击顶栏地址提示进入编辑态（底栏收起、地址输入框展开并聚焦）
         compose.onNodeWithText(Strings.browserAddressHint()).performClick()
         advanceUi(400)
         compose.onNode(hasSetTextAction()).requestFocus()
         advanceUi(400)
         compose.onNodeWithContentDescription(Strings.browserReload()).assertDoesNotExist()
 
-        // 第一次按返回键：退出编辑态、恢复刷新按钮，不触发网页后退
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         advanceUi(400)
 
@@ -50,7 +47,6 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         assertEquals("编辑态按返回不应触发网页后退", 0, goBackCount)
         assertEquals("编辑态按返回不应穿透到外层", 0, outerBackCount)
 
-        // 第二次按返回键：触发网页后退
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         advanceUi(400)
 
@@ -76,7 +72,6 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         }
         advanceUi(400)
 
-        // 打开清除数据确认弹窗，按返回键应先关弹窗而不触发网页后退
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
         advanceUi(400)
         compose.onNodeWithText(Strings.browserClearData()).performClick()
@@ -89,7 +84,6 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.browserClearDataSummary()).assertDoesNotExist()
         assertEquals("确认弹窗打开时按返回不应触发网页后退", 0, goBackCount)
 
-        // 不可后退时按返回键应交给外层（Activity 退出）
         canGoBack = false
         advanceUi(200)
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

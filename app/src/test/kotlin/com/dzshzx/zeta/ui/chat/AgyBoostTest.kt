@@ -24,12 +24,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * Antigravity 的 /boost 在聊天页上的样子：嵌套子代理发起的工具确认写明是哪个子代理，后台任务条显示子代理的进展、任务结束后收起，
- * 权限模式菜单切到「逐项确认」。核心给的确认和任务照核心的写法（JSON）读进来；核心那头由 helper/agybridge/boost_test.go、
- * helper/conv/boost_test.go、helper/agystore/boost_test.go 管，子代理的工具不进主对话由
- * helper/conv/boost_items_test.go 管。
- */
 class AgyBoostTest : ComposeUiTest() {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
@@ -46,7 +40,6 @@ class AgyBoostTest : ComposeUiTest() {
         }
     }
 
-    /** 接上内存传输、开好一个 Antigravity 对话，返回它在中枢里的标识。 */
     private fun agyChat(runtime: ZetaRuntime, transport: InMemoryHubTransport): String {
         val conversation = runtime.conversations.current
         conversation.prepare()
@@ -90,7 +83,6 @@ class AgyBoostTest : ComposeUiTest() {
         }
         awaitCore { runtime.conversations.current.prompts.isNotEmpty() }
         show(runtime)
-        // 确认框的说明一行一项：这次要做什么、来自哪个子代理
         compose
             .onNodeWithText(Strings.composerFromSubagent("Layer 0 Coding Worker"), substring = true)
             .assertExists()
@@ -111,7 +103,6 @@ class AgyBoostTest : ComposeUiTest() {
             put("title", "Boost Calc Fix")
             put("busy", true)
             put("tasks", JsonArray(listOf(boost("running"))))
-            // 中枢按这份任务算出的后台状态（hub/chat BackgroundStatus）
             put(
                 "background",
                 json(
@@ -142,13 +133,11 @@ class AgyBoostTest : ComposeUiTest() {
         }
         awaitCore { runtime.conversations.current.tasks.list.none { it.running } }
         compose.waitForIdle()
-        // 跑完后泳道胶囊退场；任务仍是后台入口（菜单 N 不变），开着的抽屉留着，但结束的任务不再逐行占地方，收成一行「1 个任务已结束」。
         compose.onAllNodesWithText(Strings.chatLaneAgents(1)).assertCountEquals(0)
         compose.onAllNodesWithText("Zeta Boost Adapter").assertCountEquals(0)
         compose.onNodeWithText(Strings.tasksEntryFinished(1)).assertExists()
     }
 
-    /** 权限模式菜单里点「逐项确认」：发给中枢的是 default，中枢推回来以后按钮上写着「权限模式：逐项确认」。 */
     @Test
     fun permissionMenuSwitchesToAskEach() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()

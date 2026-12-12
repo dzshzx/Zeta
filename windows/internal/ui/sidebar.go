@@ -74,7 +74,6 @@ func (a *App) sidebar(c *ui.Context) {
 	})
 }
 
-// sidebarTop 是侧栏顶上一行：品牌和收起侧栏的按钮，同时是标题栏。
 func (a *App) sidebarTop(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, 10, 0, 20).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
@@ -85,7 +84,6 @@ func (a *App) sidebarTop(c *ui.Context) {
 	})
 }
 
-// newChat 开一个新对话（侧栏的「新对话」、Ctrl+N）：回到聊天窗格并退出多选。还没有设备时什么也不做。
 func (a *App) newChat() {
 	if len(a.hub.Hosts()) == 0 {
 		return
@@ -95,7 +93,6 @@ func (a *App) newChat() {
 	a.hub.NewChat()
 }
 
-// hostSwitcher 是换设备的胶囊和菜单：先是「全部设备」，然后是各台，最后是管理设备。
 func (a *App) hostSwitcher(c *ui.Context) {
 	h := a.hub
 	all := h.AllHosts()
@@ -165,13 +162,11 @@ func groupKindTitle(kind hub.SessionGroupKind) string {
 	}
 }
 
-// sideRow 是侧栏会话列表的一行：一个小标题、一个会话或一句提示。key 在这份列表里不重复，焦点、悬停跟着它走。
 type sideRow struct {
 	key   string
 	build func()
 }
 
-// addRow 往会话列表里加一行（sideRows）。
 type addRow func(key string, build func())
 
 // sideRows 是会话列表这一帧要列的各行：搜索时是结果，看归档时是归档的，平时是几组会话。这里只记下每行怎么建，
@@ -192,7 +187,6 @@ func (a *App) sideRows(c *ui.Context) []sideRow {
 	return rows
 }
 
-// paneMessage 是侧栏里居中的一句灰字。
 func paneMessage(c *ui.Context, text string) {
 	ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary).TextAlign(ui.Center).FillWidth().Padding(24, 24, 8, 24)
 }
@@ -204,12 +198,10 @@ func sectionTopPadding(first bool) float32 {
 	return 16
 }
 
-// sectionTitle 是一组会话的小标题（第一组离上面 6，别的 16）。
 func sectionTitle(c *ui.Context, title string, first bool) {
 	widget.SectionHeading(c, title).Padding(sectionTopPadding(first), 20, 4, 20)
 }
 
-// currentSession 是聊天窗格里开着的会话；新对话有了会话号以后也算，标题用核心报的。还没有会话号时是零值。
 func (a *App) currentSession() hostlink.Session {
 	c := a.hub.Conv(a.hub.ForegroundID())
 	if c == nil {
@@ -288,8 +280,6 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	})
 }
 
-// rowTrailingSlot 是会话行尾固定 24×24 槽位：多选态画标准复选标记，非多选态在状态记号与操作键之间原地切换，
-// 保证标题与行尾中心横坐标零跳动；高优先级待确认状态不因悬停或行聚焦而遮挡。
 func (a *App) rowTrailingSlot(c *ui.Context, s hostlink.Session, key string, st hub.Status, selecting, chosen, hovered, focused, searching, pinned bool) {
 	k := widget.Of(c)
 	ui.Box(c).Size(24, 24).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -321,7 +311,6 @@ func (a *App) rowTrailingSlot(c *ui.Context, s hostlink.Session, key string, st 
 	})
 }
 
-// sessionSubtitle 是标题下方的一行说明：优先显示搜索命中片段，其次警告色草稿开头，默认显示所在目录（全部设备时含设备名）。
 func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDraft bool) {
 	k := widget.Of(c)
 	switch {
@@ -337,7 +326,6 @@ func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDra
 	}
 }
 
-// harnessMark 是会话行首固定宽度的工具图标（读屏读工具名 title）：活跃会话用正文色，已结束会话用弱化图标色。
 func harnessMark(c *ui.Context, harness, title string, ended bool) {
 	k := widget.Of(c)
 	ink := k.Text
@@ -349,7 +337,6 @@ func harnessMark(c *ui.Context, harness, title string, ended bool) {
 	})
 }
 
-// rowStatus 是会话 s 行尾的状态：复用 hub.RowStatus，等确认时保持静态等待角标。
 func (a *App) rowStatus(s hostlink.Session, current bool) hub.Status {
 	var local hub.Local
 	if state, _ := a.chat.State(); current && state != nil {
@@ -409,7 +396,6 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, st hub.
 	})
 }
 
-// ago 是 t 离 now 多久：刚刚、几分钟前、几小时前、几天前、几周前，再早写日期。
 func ago(t, now time.Time) string {
 	d := now.Sub(t)
 	switch {
@@ -429,7 +415,6 @@ func ago(t, now time.Time) string {
 	return locales.SidebarAgoDateYear(t)
 }
 
-// place 是一行会话读屏用的说明（悬停卡片里是同样这些）：工作目录的最后一级，列着全部设备时前面是设备名，别处在运行的注明；搜索时归档的也注明。
 func (a *App) place(s hostlink.Session, searching bool) string {
 	place := s.Place()
 	if a.hub.AllHosts() {
@@ -444,7 +429,6 @@ func (a *App) place(s hostlink.Session, searching bool) string {
 	return place
 }
 
-// showing：会话 s 是聊天窗格里开着的那个（新对话第一轮以后也算它）。在别的页时也算：回去就是它。
 func (a *App) showing(s hostlink.Session) bool {
 	return hub.IsSameSession(s, a.currentSession())
 }

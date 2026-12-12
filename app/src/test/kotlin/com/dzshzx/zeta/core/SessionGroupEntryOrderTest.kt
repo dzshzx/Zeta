@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 置顶、取消置顶与取消归档进入目标分组时的即时落位规则（纯 JVM 单元测试，对齐中枢 `hub/order.go`）。 */
 class SessionGroupEntryOrderTest {
     private fun item(
         id: String,

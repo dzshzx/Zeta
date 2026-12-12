@@ -49,16 +49,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 数字助理的入口和浮窗，原先由设备脚本 assistant.sh、assistant-chat-window.sh 在模拟器上点着核对（现为 devicetest 的
- * AssistantTest、AssistantChatWindowTest）：
- * - 清单里注册了语音交互服务（带 BIND_VOICE_INTERACTION 和 voice_interaction 元数据）、它的会话服务、识别服务、ASSIST 入口；
- * - ASSIST 带来的问题预填进输入框，发出去新开对话，设置里单独定的模型和思考强度随这个对话一起交给核心；
- * - 面板跟着对话的条目流式出字、显示工具步骤，回答中点停止键打断的是这个对话；
- * - 点「在 Zeta 中继续」打开 MainActivity 并带上这个对话。
- *
- * 系统真的把 ASSIST 交给 Zeta、长按电源键唤起由 devicetest 的 AssistantTest 在模拟器上和手动核对管。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -109,7 +99,6 @@ class AssistantEntryTest {
         assertTrue("别的应用和系统要能打开它", assist.exported)
     }
 
-    /** 带着输入框里的「hello」打开数字助理面板并点发送，[block] 里核对之后的事；结束时关掉运行时。 */
     private fun askHello(block: (ZetaRuntime, InMemoryHubTransport) -> Unit) {
         Settings.of(app).apply {
             env = Fixtures.env
@@ -141,22 +130,17 @@ class AssistantEntryTest {
         } finally {
             runtime.host.shutdown()
             ZetaRuntime.setForTest(null)
-            // 取不到的图记在全局的 ImageStore 里，不清掉的话同一进程里再跑会直接判失败、不再发请求
             ImageStore.clearMemory()
         }
     }
 
-    /** 浮窗不在主界面的应用壳里：回答里的代码块照样跟着全局折行设置，点开关写回设置。 */
     @Test
     fun answerCodeBlockFollowsGlobalWrap() = askHello { runtime, transport ->
         transport.awaitCall("bg.open_and_send")
-        // 中枢连上时会推来设置（默认折行），等它到了再关掉
         runtime.deviceSettings.setWrapLines(false)
         asking(runtime)
             .coreItems(listOf(AnswerItem("a1", "```kotlin\nval x = 1\n```", streaming = false)))
-        // 解析完以前显示的是原文占位，等代码块画出来（有了「复制代码」按钮）
         awaits(hasContentDescription(Strings.markdownCopyCode()), "代码块")
-        // 全局关着折行，按钮是「自动折行」；漏接设置时会退回默认的折行，按钮变成「取消折行」
         compose.onNode(hasContentDescription(Strings.markdownWrapLines())).performClick()
         settle()
         assertTrue("点开关写回全局设置", runtime.deviceSettings.wrapLines)
@@ -178,7 +162,6 @@ class AssistantEntryTest {
                 ),
             ),
         )
-        // 浮窗漏接中枢桥接时取图悄悄失败、一直显示取不到，不会发这个请求
         awaits("取图请求") { transport.calls("image").isNotEmpty() }
         val call = transport.calls("image").first().params
         assertEquals(path, call.str("path"))
@@ -187,17 +170,14 @@ class AssistantEntryTest {
 
     @Test
     fun askStreamStopAndContinueInZeta() = askHello { runtime, transport ->
-        // 新开的对话，模型和思考强度随打开一起交给中枢
         val sent = transport.awaitCall("bg.open_and_send")
         assertEquals("haiku", sent.params.str("model"))
         assertEquals("low", sent.params.str("effort"))
         assertEquals("hello", sent.params.str("text")?.substringBefore('\n'))
         val asked = asking(runtime)
         val convId = checkNotNull(runtime.bridge.convIdOf(asked))
-        // 核心推来：这一轮在进行
         asked.core { it.copy(busy = true) }
 
-        // 面板跟着条目流式出字、显示工具步骤
         asked.coreItems(listOf(AnswerItem("a1", "assistant-thi", streaming = true)))
         shows("assistant-thi")
         val tool =
@@ -218,11 +198,9 @@ class AssistantEntryTest {
         shows("assistant-thinking")
         shows("第 1 步")
 
-        // 回答中的停止键打断的是这个对话
         compose.onNode(hasContentDescription("停止")).performClick()
         assertEquals(convId, transport.awaitCall("interrupt").params.str("conv_id"))
 
-        // 「在 Zeta 中继续」：打开 Zeta，切到这个对话
         compose.onNodeWithText("在 Zeta 中继续").performClick()
         val next = shadowOf(app).nextStartedActivity
         assertEquals(component(MainActivity::class.java), next.component)
@@ -232,7 +210,6 @@ class AssistantEntryTest {
         )
     }
 
-    /** 数字助理开的那个对话：发出去以后放在后台跑（不是聊天页上的当前对话）。 */
     private fun asking(runtime: ZetaRuntime): Conversation {
         val deadline = System.currentTimeMillis() + 5_000
         while (true) {
@@ -246,10 +223,8 @@ class AssistantEntryTest {
         }
     }
 
-    /** 等面板上出现含 [text] 的字。 */
     private fun shows(text: String) = awaits(hasText(text, substring = true), "「$text」")
 
-    /** 等面板上出现符合 [matcher] 的节点。 */
     private fun awaits(matcher: SemanticsMatcher, what: String) =
         awaits("面板上出现$what") { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 

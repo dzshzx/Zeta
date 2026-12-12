@@ -12,7 +12,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 导出成 Markdown 的一个会话（核心的 `sessions.export`）：标题、正文和核心建议的文件名。 */
 class ExportedMarkdown(val title: String, val markdown: String, val fileName: String)
 
 /** 让主机 [backend] 上的核心把会话 [session] 导出成 Markdown（`sessions.export`）。没成返回 null。耗时，别在主线程调用。 */
@@ -35,10 +34,8 @@ fun exportMarkdowns(
     sessions: List<String>,
 ): List<ExportedMarkdown> = sessions.mapNotNull { exportMarkdown(bridge, backend, it) }
 
-/** 一个会话的导出最多等多久：几十 MB 的记录要读一会儿。 */
 private const val EXPORT_TIMEOUT_MS = 120_000L
 
-/** 核心的 `sessions.export` 的结果 `{title, markdown, file_name}`；不成样子时是 null。 */
 fun exportedMarkdown(result: JsonElement): ExportedMarkdown? {
     val o = result as? JsonObject ?: return null
     return ExportedMarkdown(
@@ -51,7 +48,6 @@ fun exportedMarkdown(result: JsonElement): ExportedMarkdown? {
 private val FileNameUnsafe = Regex("[\\\\/:*?\"<>|\\p{C}]")
 private val Whitespace = Regex("\\s+")
 
-/** 导出文件的默认名字：Zeta-标题-年月日-时分.md。几个会话一起导出时标题写“N个对话”，设置备份写“设置”、扩展名 json。 */
 fun exportFileName(
     title: String,
     now: Long = System.currentTimeMillis(),

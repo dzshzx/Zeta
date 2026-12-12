@@ -273,7 +273,6 @@ func (p *Page) Back() bool {
 	return true
 }
 
-// harness 是这一页所配工具的描述（docs/core.md「工具描述」）：叫什么、文件在哪、有哪些能力和表，各页照它画，不按工具名分支。
 func (p *Page) harness() sessionproto.HarnessInfo {
 	return p.opts.Describe(sessionproto.NormalizeHarness(p.opts.Harness))
 }
@@ -284,7 +283,6 @@ const (
 	cliActionTimeout = cfg.CLIActionTimeout
 )
 
-// async 在页面级作用域的后台跑 work，它返回的函数交回主线程跑。
 func (p *Page) async(work func(ctx context.Context) func()) {
 	p.scope.GoTimeout(timeout, work)
 }
@@ -297,7 +295,6 @@ func (p *Page) say(title, message string) {
 	p.notice = &notice{title: title, message: message, open: true}
 }
 
-// failed 弹一句没成功的原因。
 func (p *Page) failed(title string, err error) {
 	p.say(title, err.Error())
 }
@@ -374,7 +371,6 @@ func (p *Page) SubPage(c *ui.Context) {
 
 func (p *Page) noticeDialog(c *ui.Context) { drawNotice(c, &p.notice) }
 
-// drawNotice 画 *n 这条提示框（没有时什么都不画），点掉后清空。Page 和 Host 共用。
 func drawNotice(c *ui.Context, n **notice) {
 	if *n == nil {
 		return
@@ -385,29 +381,22 @@ func drawNotice(c *ui.Context, n **notice) {
 	}
 }
 
-// ---------- 和设备页同样子的小部件（顶栏、卡片分组、列表行） ----------
-
-// pageTitle 是子页顶上的标题（widget.HeaderWith）。
 func pageTitle(c *ui.Context, title string, back func(), actions func()) {
 	widget.HeaderWith(c, title, back, actions)
 }
 
-// body 是子页的内容：卡片后面的浅灰底，能滚动，一组组卡片。
 func body(c *ui.Context, key string, fn func()) {
 	widget.Body(c, key, fn)
 }
 
-// item 是一组里的一行：左边名字（summary 不空时下面一行小字），右边 fn 画的东西。
 func item(l *widget.List, label, summary string, fn func()) {
 	l.Row(widget.Row{Title: label, Summary: summary, End: fn})
 }
 
-// valueItem 是右边只是一段字的一行。
 func valueItem(l *widget.List, label, value string) {
 	l.Row(widget.Row{Title: label, Value: value})
 }
 
-// entry 是点了进下一页的一行：右边是 value 和箭头，整行能点，读屏名字是「打开」加名字。key 是不随语言变的元素名。
 func entry(l *widget.List, key, label, summary, value string, enabled bool, open func()) {
 	r := widget.Row{Key: key, Title: label, Summary: summary, Value: value, Arrow: true}
 	if enabled {
@@ -416,7 +405,6 @@ func entry(l *widget.List, key, label, summary, value string, enabled bool, open
 	l.Row(r).Label(locales.ClaudecfgOpenEntry(label))
 }
 
-// emptyRow 是一组里没有东西时的一行。
 func emptyRow(l *widget.List, title, summary string) {
 	if summary == "" {
 		widget.EmptyRow(l, title)
@@ -425,22 +413,18 @@ func emptyRow(l *widget.List, title, summary string) {
 	l.Row(widget.Row{Title: title, Summary: summary})
 }
 
-// loadingRow 是“正在读取”的一行，右边转圈。
 func loadingRow(l *widget.List, text string) {
 	widget.LoadingRow(l, text)
 }
 
-// choice 是行右边的下拉（widget.SelectMenu）。
 func choice(c *ui.Context, key, name string, labels []string, selected int, disabled bool, pick func(int)) {
 	widget.SelectMenu(c, key, name, labels, selected, disabled, pick)
 }
 
-// muted 是卡片外面一段说明（和分组下面的说明一样：12，次要文字色，离两边 32）。
 func muted(c *ui.Context, text string) ui.Element {
 	return widget.Footnote(c, text).Padding(0, 32, 12, 32)
 }
 
-// field 是卡片里的一个输入框（一行），标题在框上方可见。
 func field(l *widget.List, key string, value *string, label, placeholder string, disabled bool) ui.Element {
 	c := l.Context()
 	var in ui.Element
@@ -452,12 +436,10 @@ func field(l *widget.List, key string, value *string, label, placeholder string,
 	return in
 }
 
-// area 是多行的输入框（widget.TextArea），行距放宽些，最少 min 行、最多 max 行。
 func area(c *ui.Context, value *string, minLines, maxLines int) ui.Element {
 	return widget.TextArea(c, value, minLines, maxLines).LineHeight(1.5)
 }
 
-// dialog 是填表的对话框（widget.Dialog）：标题用 DialogTitle，内容离两边 24，底下 buttons 画一排按钮。
 func dialog(c *ui.Context, open *bool, title string, fn, buttons func()) {
 	widget.Dialog(c, open, func() {
 		widget.DialogTitle(c, title, "")
@@ -466,7 +448,6 @@ func dialog(c *ui.Context, open *bool, title string, fn, buttons func()) {
 	})
 }
 
-// labeled 是对话框里带名字的一行：左边 label，右边 fn 画的（下拉这类）。
 func labeled(c *ui.Context, label string, fn func()) {
 	ui.Row(c).FillWidth().MinHeight(40).Gap(12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text).Grow(1)
@@ -474,14 +455,12 @@ func labeled(c *ui.Context, label string, fn func()) {
 	})
 }
 
-// problemText 是对话框、编辑页里没做成或还差什么的一句（行首红警示图标，正文默认字色）。
 func problemText(c *ui.Context, text string) ui.Element {
 	return ui.Box(c).FillWidth().Children(func() {
 		widget.InlineError(c, text)
 	})
 }
 
-// alert 是确认对话框（widget.Alert）：最后一个按钮是 last 的样子，前面的普通。
 func alert(c *ui.Context, open *bool, title, message string, last widget.Style, labels ...string) int {
 	actions := make([]widget.Action, len(labels))
 	for i, l := range labels {

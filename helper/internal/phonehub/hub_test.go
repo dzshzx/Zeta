@@ -113,7 +113,6 @@ func TestPhoneHubRegisterRoundTripAndCache(t *testing.T) {
 		t.Fatalf("register failed: %v", rep)
 	}
 
-	// 验证工具清单已原子写入文件
 	cached, err := ReadCache(cachePath)
 	if err != nil {
 		t.Fatalf("ReadCache: %v", err)
@@ -122,7 +121,6 @@ func TestPhoneHubRegisterRoundTripAndCache(t *testing.T) {
 		t.Fatalf("unexpected cache: %+v", cached)
 	}
 
-	// 发起 phone.call
 	caller := dialTestCore(t, p)
 	caller.send(t, map[string]any{
 		"id":         "c1",
@@ -147,7 +145,6 @@ func TestPhoneHubRegisterRoundTripAndCache(t *testing.T) {
 		t.Fatalf("missing request_id: %v", push)
 	}
 
-	// 提供端回复 phone.reply
 	provider.send(t, map[string]any{
 		"id":         "rp1",
 		"method":     "phone.reply",
@@ -189,7 +186,6 @@ func TestPhoneHubUnattendedRuleDenial(t *testing.T) {
 	provider.send(t, map[string]any{"id": "r1", "method": "phone.register", "tools": []any{}})
 	provider.readMap(t)
 
-	// 定时回合：核心侧直接拦截，不发给提供端
 	caller := dialTestCore(t, p)
 	caller.send(t, map[string]any{
 		"id":      "c1",
@@ -206,7 +202,6 @@ func TestPhoneHubUnattendedRuleDenial(t *testing.T) {
 		t.Fatalf("expected isError denial, got %s", b)
 	}
 
-	// 普通回合：撤销拒绝规则后正常透传
 	denied = false
 	caller.send(t, map[string]any{
 		"id":      "c2",
@@ -249,7 +244,6 @@ func TestPhoneHubProviderDisconnectFailsInFlight(t *testing.T) {
 		t.Fatalf("expected phone.call, got %v", push)
 	}
 
-	// 提供端断连后在途调用必须立即报错结束
 	_ = provider.c.Close()
 	rep := caller.readMap(t)
 	if ok, _ := rep["ok"].(bool); ok {
@@ -277,7 +271,7 @@ func TestPhoneHubCallerDisconnectPushesCancel(t *testing.T) {
 		"client_key": "ext-cancel",
 		"message":    map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "wait"}},
 	})
-	provider.readMap(t) // phone.call
+	provider.readMap(t)
 
 	_ = caller.c.Close()
 	cancelPush := provider.readMap(t)
@@ -310,7 +304,6 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 	provider.send(t, map[string]any{"id": "r1", "method": "phone.register", "tools": []any{}})
 	provider.readMap(t)
 
-	// 模拟 Windows 端持有对话、Android 提供端未持有该对话：phone.call 惰性附带 message_id 且省略 conv 字段
 	caller := dialTestCore(t, p)
 	caller.send(t, map[string]any{
 		"id":         "c1",

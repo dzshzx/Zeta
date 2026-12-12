@@ -25,13 +25,11 @@ object HubExits {
 
     fun failures(): Int = read().optInt("failures")
 
-    /** 失败信息里用：累计启动、累计退出、连续启动失败。 */
     fun describe(): String =
         read().let {
             "starts=${it.optInt("starts")} exits=${it.optInt("exits")} failures=${it.optInt("failures")}"
         }
 
-    /** 存下现在的记录。 */
     fun save(): Saved =
         Device.run("[ -f $FILE ] && cat $FILE").let { Saved(if (it.ok) it.out.trim() else null) }
 

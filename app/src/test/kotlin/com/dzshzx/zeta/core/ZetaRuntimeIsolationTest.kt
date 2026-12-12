@@ -15,7 +15,6 @@ import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 import org.robolectric.RobolectricTestRunner
 
-/** 上一个用例登记的 [ZetaRuntime] 不留到下一个用例（清空见 [com.dzshzx.zeta.ZetaTestApplication]）。两个用例按名字顺序在同一个进程里跑。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)

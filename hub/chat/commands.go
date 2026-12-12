@@ -70,7 +70,6 @@ func SlashAtFor(text string, caret int, harness string) (s Slash, ok bool) {
 	}, true
 }
 
-// isNameChar 说 c 是不是命令名里会出现的字符：ASCII 字母、数字和 - _ : .（插件的技能写成 plugin:skill）。
 func isNameChar(c rune) bool { return sessionproto.IsCommandNameRune(c) }
 
 // Complete 是选了命令 name 以后输入框里的字和光标：那一段换成「/name」，后面接着空白时用它、不然补一个空格，光标放在空格后面接着打参数。
@@ -130,8 +129,6 @@ func SuggestFor(commands []Command, slash Slash, local ...Command) []Command {
 	return Suggest(commands, slash.Prefix, local...)
 }
 
-// Zeta 自己的两条斜杠命令（桌面版）：单独发出 /config 打开这台设备的 Claude Code 配置页，/permissions 打开工具权限页，
-// 都不发给 Claude Code。提示时跟在 Claude Code 的命令后面（Suggest 的 local）。
 const (
 	ConfigCommand      = "config"
 	PermissionsCommand = "permissions"

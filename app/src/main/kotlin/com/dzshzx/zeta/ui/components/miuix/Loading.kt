@@ -28,13 +28,6 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 全应用的转圈只用 Miuix 的默认尺寸（20dp）：列表占位、行尾忙碌、按钮里的忙碌都一样大，调用处不传 size。
-// 唯一例外是小胶囊（ActionPill）的载入态：转圈顶替 14dp 的前置图标，和图标同大，载入前后胶囊的字不挪位置。
-
-/**
- * 转圈等待提示：外观、比例和转速同 Miuix 的 `InfiniteProgressIndicator`（默认 20dp、线宽 2dp、800ms 一圈）， 走
- * [rememberIndicatorClock] 的低频时钟，避免 `rememberInfiniteTransition` 在高刷屏上每帧整窗重画。
- */
 @Composable
 fun LoadingSpinner(
     modifier: Modifier = Modifier,
@@ -111,7 +104,6 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
     }
 }
 
-/** 聊天列表或步骤卡片末尾的等待行：跳点，有 [text]（状态、已等待多久、工作中）时跟在后面。 */
 @Composable
 fun TypingRow(text: String? = null, inset: Dp = 20.dp) {
     Row(

@@ -95,10 +95,6 @@ class ZetaHubClient(
     private val shutdownLatch = CountDownLatch(1)
     private val ids = AtomicLong(0L)
 
-    /**
-     * 所有 `changed` 增量拉取、整份 `state.delta(since=0)` 对齐与 `event` 派发共用同一把锁和一条串行通道（[pushExecutor]），
-     * 按中枢统一 `seq` 推进状态并放行事件；[syncedSeq] 与 [syncedCursor] 只在全量或增量成功落地时更新，绝不因 `event` 改动。
-     */
     private val pushLock = Any()
     private var syncedSeq: Long = 0L
     private var syncedCursor: String? = null
@@ -110,7 +106,6 @@ class ZetaHubClient(
     private val pendingEvents =
         PriorityQueue<QueuedEvent>(compareBy({ eventSortSeq(it.event.seq) }, { it.arrival }))
 
-    /** 就绪过的子进程很快又退出时的原因；有了以后不再起子进程（见类注释）。 */
     @Volatile private var failure: String? = null
 
     private val observers = CopyOnWriteArrayList<HubTransport.LifecycleObserver>()
@@ -480,7 +475,6 @@ class ZetaHubClient(
         return created
     }
 
-    /** 起子进程；可执行文件起不来（装不上、没有执行权限）时记一次启动失败再抛出。 */
     private fun spawn(): Child = runCatching {
         Child(program())
     }
@@ -501,7 +495,6 @@ class ZetaHubClient(
             throw HubException(why, err)
         }
 
-    /** 子进程稳定运行满 [stableUptimeMs] 后，退出记录里的连续启动失败次数归零。 */
     private fun watchStable(target: Child) {
         runCatching {
             callbackPool.execute {
@@ -546,11 +539,6 @@ class ZetaHubClient(
         return delta
     }
 
-    /**
-     * 子进程意外结束（[shutdown] 关掉的不算）。就绪之前就结束的按启动失败记（[startFailed]）。就绪过的：退出记录写入文件后结束应用进程
-     * （[exitApp]），由系统按无障碍服务与数字助理把应用重新拉起；起来不到 [stableUptimeMs] 就退出的另记一次启动失败，连续启动失败 达到
-     * [MAX_START_FAILURES] 次时不再结束应用（防止拉起、再崩、再拉起的循环），留在界面上报错，这个应用进程里不再起子进程。
-     */
     private fun onChildLost(lostChild: Child, exit: HubExit) {
         synchronized(stateLock) { if (child === lostChild) child = null }
         if (closed.get()) return
@@ -564,7 +552,6 @@ class ZetaHubClient(
         }
     }
 
-    /** [failures] 是这次算进的连续启动失败次数，没算（正常运行过）时为 0。 */
     private fun endWithHub(exit: HubExit, total: Int, failures: Int) {
         DiagLog.log(
             levelOf(exit),
@@ -577,11 +564,9 @@ class ZetaHubClient(
         exitApp(exit)
     }
 
-    /** 就绪之前就失败（起不来、握手或 `init` 不成）：记一次启动失败，下一次调用再试。 */
     private fun startFailed(exit: HubExit) =
         reportFailed(exit, exitLog.failed(exit), terminal = false)
 
-    /** 告诉观察者这次启动失败（[failures] 是记完后的连续次数）；[terminal] 为真时这个应用进程里不再起子进程，之后的调用都以这个原因失败。 */
     private fun reportFailed(exit: HubExit, failures: Int, terminal: Boolean) {
         val total = exitLog.snapshot().exits
         DiagLog.log(
@@ -648,10 +633,6 @@ class ZetaHubClient(
         }
     }
 
-    /**
-     * 单线程按统一 `seq` 串行消化推送与快照请求：先处理显式快照，再放行不高于已同步序号的事件， 再追平 `changed`
-     * 对应的增量，最后逐条放行其余事件并在每条前复查是否有新快照或增量到来。
-     */
     private fun drainPush() {
         while (!closed.get()) {
             val active = currentChild() ?: return
@@ -729,7 +710,6 @@ class ZetaHubClient(
         return true
     }
 
-    /** 拉一次 [since] 与 [cursor] 之后的增量；拉不成或答的格式不对时记一条诊断日志，改拉整份 `state.delta(since=0)`；仍失败时是 null。 */
     private fun fetchDelta(active: Child, since: Long, cursor: String?): HubDelta? {
         val id = ids.incrementAndGet()
         val params =
@@ -777,9 +757,6 @@ class ZetaHubClient(
         }
         .getOrNull()
 
-    /**
-     * 把一份状态变化交给各监听者。监听者抛错（多半是格式不对、解不出来）时同步序号已经前进，这次变化不会再推：记一条诊断日志并请中枢整份重发。 没处理成的本来就是整份时不再请，免得来回请。
-     */
     private fun dispatchDelta(delta: HubDelta) {
         val failure =
             deltaListeners.mapNotNull { runCatching { it(delta) }.exceptionOrNull() }.firstOrNull()
@@ -820,7 +797,6 @@ class ZetaHubClient(
         private val dead = AtomicBoolean(false)
         private val spawnedAt = System.nanoTime()
 
-        /** 标准错误最近 [STDERR_KEEP_LINES] 行（Go 崩溃堆栈要整段留下）；只在持有它的锁时碰。 */
         private val stderrLines = ArrayDeque<String>()
         private val stderrDone = CountDownLatch(1)
 
@@ -948,7 +924,6 @@ class ZetaHubClient(
             val cause =
                 if (err is ExecutionException || err is CompletionException) err.cause ?: err
                 else err
-            // 等到点了：说中枢没回应（界面上看得懂），不报 TimeoutException 没有内容的原文
             if (cause is TimeoutException) {
                 return HubException(Strings.sshNoResponse(), cause)
             }
@@ -1203,10 +1178,8 @@ class ZetaHubClient(
         /** 连续启动失败到这么多次时，就绪过的子进程很快退出也不再结束应用，留在界面上报错（防止拉起、再崩、再拉起的循环）。 */
         const val MAX_START_FAILURES = 3
 
-        /** 结束应用进程前等运行日志写完多久。 */
         private const val EXIT_FLUSH_MS = 2_000L
 
-        /** 标准输出断了以后等进程自己结束多久，过了由 Zeta 结束它。 */
         private const val EXIT_WAIT_MS = 1_500L
         private const val STDERR_WAIT_MS = 1_000L
         private const val STDERR_KEEP_LINES = 400

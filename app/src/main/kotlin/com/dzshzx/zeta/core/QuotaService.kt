@@ -63,7 +63,6 @@ class QuotaService(
         bridgeProvider()?.accounts?.closeQuota(backend, normalizedHarness)
     }
 
-    /** 将 `zeta-hub` 推来的额度状态补丁投射到主线程状态。 */
     internal fun applyHubPatch(patch: HubAccountsPatch) {
         received(patch.quota, patch.relay)
     }

@@ -22,19 +22,16 @@ func TestCurrentSessionStaysListed(t *testing.T) {
 	h.ListOnly(a.ID)
 	now := time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
 	d.Push(a.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "old", Updated: now.Add(-48 * time.Hour).UnixMilli()}}})
-	// 新对话有了会话号、那边的列表还没推来：放在对话组最前
 	fresh := hostlink.Session{ID: "fresh", Backend: a.ID, Title: "新对话"}
 	g := h.Groups(now, fresh)
 	if !reflect.DeepEqual(ids(g.Chats), []string{"fresh", "old"}) {
 		t.Errorf("groups %v", ids(g.Chats))
 	}
-	// 推来以后用那边的，不重复
 	d.Push(a.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "fresh", Title: "起好的标题", Updated: now.UnixMilli()}}})
 	g = h.Groups(now, fresh)
 	if len(g.Chats) != 2 || g.Chats[0].Title != "起好的标题" {
 		t.Errorf("chats %+v", g.Chats)
 	}
-	// 还没有会话号的、不在列着的设备上的不加
 	if g := h.Groups(now, hostlink.Session{Backend: a.ID}); len(g.Chats) != 2 {
 		t.Errorf("no id: %v", ids(g.Chats))
 	}
@@ -58,11 +55,9 @@ func TestStatusFollowsTheCore(t *testing.T) {
 	if got := h.Status(s2, Local{}); got != (Status{Activity: Idle}) {
 		t.Errorf("idle: %+v", got)
 	}
-	// 这边开着的对话等确认，比核心报的要紧
 	if got := h.Status(s1, Local{Waiting: true}); got.Activity != Waiting {
 		t.Errorf("waiting: %+v", got)
 	}
-	// s2 又答完一轮：不在眼前，记成有新回答；点开后去掉
 	d.PushActivity(a.ID, map[string]hostlink.Activity{"s2": {State: "idle", TurnEnd: 9}})
 	if got := h.Status(s2, Local{}); got.Activity != Unread {
 		t.Errorf("unread: %+v", got)
@@ -74,12 +69,10 @@ func TestStatusFollowsTheCore(t *testing.T) {
 	if got := h.Status(s2, Local{}); got.Activity != Idle {
 		t.Errorf("after opening: %+v", got)
 	}
-	// 正开着的那个答完一轮不算新回答
 	d.PushActivity(a.ID, map[string]hostlink.Activity{"s2": {State: "idle", TurnEnd: 12}})
 	if got := h.Status(s2, Local{}); got.Activity != Idle {
 		t.Errorf("current one ended a turn: %+v", got)
 	}
-	// 断开订阅后不留过时的
 	d.Fail(a.ID, "断了")
 	h.Refresh()
 	if got := h.Status(s2, Local{}); got != (Status{}) {
@@ -119,7 +112,6 @@ func TestSearchMatchesTitlesAndContent(t *testing.T) {
 	if !h.Searching() || h.SearchProgress() != SearchPartial {
 		t.Fatalf("progress %v", h.SearchProgress())
 	}
-	// 照列表的先后：标题、首句里有的，加上内容里找到的（归档的也算）
 	got := h.Results(hostlink.Session{}, now)
 	if !reflect.DeepEqual(ids(got), []string{"a1", "b1", "a2", "a3"}) {
 		t.Errorf("results %v", ids(got))
@@ -127,12 +119,10 @@ func TestSearchMatchesTitlesAndContent(t *testing.T) {
 	if h.Snippet(got[1]) != "…LOGIN 失败…" || h.Snippet(got[0]) != "" {
 		t.Errorf("snippets %q %q", h.Snippet(got[1]), h.Snippet(got[0]))
 	}
-	// 两头空白不同、关键词一样时不重搜
 	h.SetQuery("login")
 	if searched := d.TakeCalls("sessions.search"); len(searched) != 2 {
 		t.Errorf("searched %v", searched)
 	}
-	// 都没搜成：只比对标题
 	searchErr = map[string]error{a.ID: errors.New("连不上"), b.ID: errors.New("连不上")}
 	h.SetQuery("部署")
 	if h.SearchProgress() != SearchFailed || !reflect.DeepEqual(ids(h.Results(hostlink.Session{}, now)), []string{"b1"}) {
@@ -173,7 +163,6 @@ func TestBackgroundChatsAreRunningSessionsOtherThanTheOpenOne(t *testing.T) {
 	if got := h.BackgroundChats(); got != nil {
 		t.Fatalf("before activity: %+v", got)
 	}
-	// 闲着的、只是历史的不算；还有后台任务的算；列表里还没有的排在最后
 	d.PushActivity(a.ID, map[string]hostlink.Activity{
 		"old": {State: "background", Tasks: 2}, "new": {State: "waiting"}, "quiet": {State: "idle"}, "zz": {State: "answering"},
 		"open": {State: "answering"},
@@ -185,14 +174,12 @@ func TestBackgroundChatsAreRunningSessionsOtherThanTheOpenOne(t *testing.T) {
 	for _, x := range got {
 		keys = append(keys, x.Session.ID+":"+x.Session.Title+":"+x.Activity.State)
 	}
-	// 聊天窗格开着的 open 不算；b 没列着，没订阅它的忙闲
 	if want := []string{"new:新的:waiting", "old:旧的:background", "zz::answering"}; !reflect.DeepEqual(keys, want) {
 		t.Errorf("backgrounds %v, want %v", keys, want)
 	}
 	if got[1].Activity.Tasks != 2 || got[2].Session.Backend != a.ID {
 		t.Errorf("fields %+v", got)
 	}
-	// 列全部设备时两台的都在
 	h.ListAll()
 	d.PushActivity(b.ID, map[string]hostlink.Activity{"b1": {State: "answering"}})
 	if n := len(h.BackgroundChats()); n != 4 {
@@ -257,7 +244,6 @@ func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
 
 	h.ListAll()
 	h.SetQuery("needle")
-	// 换台只列 a 时，b 上的 extra 被 Refresh 清掉，results 不再带 b
 	h.ListOnly(a.ID)
 	if _, ok := h.Session(b.ID, "b-old"); ok {
 		t.Fatal("Refresh did not clear unlisted backend extra session")

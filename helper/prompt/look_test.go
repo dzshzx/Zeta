@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// 工具确认带着要批准的那次调用的样子，同工具步骤的算法；标题是源语言，TitleIn 按别的语言出字；详情不随请求下发。
 func TestPermissionLook(t *testing.T) {
 	line := `{"type":"control_request","request_id":"w","request":{"subtype":"can_use_tool","tool_name":"Write",
 		"input":{"file_path":"/w/a.txt","content":"整个文件的内容"}}}`

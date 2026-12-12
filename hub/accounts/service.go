@@ -11,13 +11,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// opTimeout 是一件事（读账号、换号、记下、移除）最多等多久：换号前主机那边还要等进程退出（约 8 秒）。
 const opTimeout = 2 * time.Minute
 
-// errOwnBusy 是本客户端还有对话在进行、不能动登录状态。
 var errOwnBusy = locales.Err(locales.AccountsOwnBusy)
 
-// errBusy 是上一件事还没做完。
 var errBusy = locales.Err(locales.AccountsBusy)
 
 // Service 是一台主机的账号页背后的状态：那台上记着哪些账号和中转（relays.go）、当前是哪个、正在做什么、
@@ -33,22 +30,15 @@ type Service struct {
 	loop        Loop
 	requireHash bool
 
-	state *coreapi.AccountList
-	login *Login // 正在进行的登录，见 login.go
-	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始下一件事时清掉。
-	// 只在 login 为空时写入，所以 login 有值时 saved 必为空。
-	saved string
-	// pushed 是额度推送最近报的「记下了新号的登录」：正在做别的事时推来的先记着，那件事收尾后再认（claimPushed）。
-	pushed *coreapi.SavedLogin
-	// ended 是本客户端最近一次没等到新号就结束的登录（取消、交码失败）的编号：核心随后仍可能把新号存下
-	// （取消时已在保存、交码等不及保存完就超时），推送报到它时照样当登录成功收尾。开始下一件事时清掉（begin）。
+	state         *coreapi.AccountList
+	login         *Login
+	saved         string
+	pushed        *coreapi.SavedLogin
 	ended         string
-	modelRevision uint64 // 影响有效模型来源的操作成功后递增
-	// working 是正在做的事怎么说，没有时为 nil；problem 是上一件事为什么没做成。都在显示时按界面的语言出字。
-	working func() string
-	problem error
-	// reads 是发出去还没答回来的重读（Refresh）次数。
-	reads int
+	modelRevision uint64
+	working       func() string
+	problem       error
+	reads         int
 }
 
 // NewServiceFor 返回一台主机上工具 harness（空串是默认工具）的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
@@ -63,7 +53,6 @@ func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, qu
 	return s
 }
 
-// setState 收下读到的账号（界面线程上），告诉额度在用的是不是中转、在用的登录结束了没有。
 func (s *Service) setState(st coreapi.AccountList) {
 	s.state = &st
 	if s.quota != nil {
@@ -160,14 +149,10 @@ func (s *Service) Remove(target coreapi.Account) {
 	})
 }
 
-// begin 开始做一件改登录状态的事（界面线程上）：working 说正在做什么，清掉上一件事的报错和登录结果；
-// 也忘掉刚没等到新号就结束的登录（ended），之后晚到的推送不再当成登录成功盖掉这件事。
 func (s *Service) begin(working func() string) {
 	s.problem, s.working, s.saved, s.ended = nil, working, "", ""
 }
 
-// change 做一件改登录状态的事：本客户端有对话在进行、别的 Claude Code 开着时不做，说清原因；能做时先收掉本客户端闲着的
-// 对话进程，再请主机去做。做成了账号和额度都重读。
 func (s *Service) change(working func() string, op func(ctx context.Context) error) {
 	switch {
 	case s.working != nil:
@@ -196,9 +181,7 @@ func (s *Service) change(working func() string, op func(ctx context.Context) err
 	})
 }
 
-// closeAndChange 在界面线程上收掉本客户端闲着的对话进程，收得掉就请主机去改。
 func (s *Service) closeAndChange(op func(ctx context.Context) error) {
-	// 这一刻再看一次：查进程的这会儿可能有对话开始了
 	if !s.convs.CloseIdle() {
 		s.working, s.problem = nil, errOwnBusy
 		return
@@ -211,8 +194,6 @@ func (s *Service) closeAndChange(op func(ctx context.Context) error) {
 	})
 }
 
-// finish 收下一件事的结果（err 为 nil 是做成了），重读账号。switched：登录状态换了，额度在读完账号（知道在用的是不是
-// 中转）以后重取；done 在做成时最后调（可以为 nil）。
 func (s *Service) finish(ctx context.Context, err error, switched bool, done func()) {
 	st, listErr := s.core.ListAccounts(ctx)
 	s.loop.Post(func() {

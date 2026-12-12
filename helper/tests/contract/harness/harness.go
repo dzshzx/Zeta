@@ -341,7 +341,6 @@ type ClaudeOptions struct {
 	FastClose bool
 }
 
-// lineQueue 是无界行队列，避免 stdout 读协程在测试未消费时阻塞。
 type lineQueue struct {
 	mu     sync.Mutex
 	items  []string

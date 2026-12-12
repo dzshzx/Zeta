@@ -166,14 +166,12 @@ func TestRuntimeInboundNoteBashContextUsageAndControlRouting(t *testing.T) {
 		},
 	}
 
-	// 1) control_request & control_response 分流
 	rt.HandleInboundLine([]byte(`{"type":"control_request","request_id":"cr-1","request":{"subtype":"get_settings"}}`), handler)
 	rt.HandleInboundLine([]byte(`{"type":"control_response","response":{"request_id":"perm-1","response":{"behavior":"allow"}}}`), handler)
 	if gotCtrlReq != "cr-1" || gotPromptResp != "perm-1" {
 		t.Fatalf("routing mismatch: ctrl=%q prompt=%q", gotCtrlReq, gotPromptResp)
 	}
 
-	// 2) shouldQuery=false 旁注
 	rt.HandleInboundLine([]byte(`{"type":"user","uuid":"u-note","shouldQuery":false,"message":{"content":"remember this"}}`), handler)
 	if gotUserUUID != "" {
 		t.Fatalf("shouldQuery=false should be absorbed as note, got user uuid=%q", gotUserUUID)
@@ -187,7 +185,6 @@ func TestRuntimeInboundNoteBashContextUsageAndControlRouting(t *testing.T) {
 		t.Fatalf("unexpected note frames: %v", lines)
 	}
 
-	// 3) ReplyContextUsage & ReplyInitializeSuccess
 	out.Reset()
 	rt.ReplyContextUsage("cu-1", "m1", 200000, 12345)
 	rt.ReplyInitializeSuccess("init-1", map[string]any{"models": []any{}}, nil)
@@ -220,7 +217,6 @@ func TestRuntimeInboundNoteBashContextUsageAndControlRouting(t *testing.T) {
 		t.Fatalf("RunBash should not duplicate contextNotes, got %v", gotNotes)
 	}
 
-	// 5) ReadStdin EOF 触发退出码 0
 	inR, inW := io.Pipe()
 	rt.StartQueues()
 	defer rt.CloseQueues()
@@ -245,7 +241,6 @@ func TestRuntimeInboundNoteBashContextUsageAndControlRouting(t *testing.T) {
 }
 
 func TestRuntimeWaitExitBackendCrashAndClosing(t *testing.T) {
-	// 异常退出返回 1
 	rt1 := NewRuntime(context.Background(), io.Discard)
 	backend1 := make(chan struct{})
 	close(backend1)
@@ -253,7 +248,6 @@ func TestRuntimeWaitExitBackendCrashAndClosing(t *testing.T) {
 		t.Fatalf("backend crash exit code = %d, want 1", code)
 	}
 
-	// 主动 closing 时，即便 backendDone 先关闭也等 exitCh 的 0
 	rt2 := NewRuntime(context.Background(), io.Discard)
 	rt2.Closing.Store(true)
 	backend2 := make(chan struct{})

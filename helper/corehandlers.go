@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// coreHandler 是核心上挂的处理器，按方法前缀把请求装配到各内部子域。
 func coreHandler(e *harness.Env) core.Handler {
 	return newCoreHandler(e, sessions.DefaultWatchOptions)
 }

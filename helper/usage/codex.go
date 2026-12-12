@@ -20,7 +20,6 @@ func (t *Tracker) observeCodexEvent(e event) bool {
 	if e.Event != nil && e.Event.CodexUsage != nil {
 		return t.ObserveCodex(*e.Event.CodexUsage)
 	}
-	// 用量已随请求逐笔记入，结束通知只补上耗时。
 	if e.CodexTurnID != "" && e.CodexTurnID == t.codexTurn && e.DurationMs != nil {
 		t.turns[len(t.turns)-1].DurationMs = e.DurationMs
 		return t.changed()

@@ -37,7 +37,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	home, args := setupMigrateHome(t)
 	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"claude":"2026-11-25"}}`)
 
-	// agy 与 codex 本地槽位与 state.json
 	agyID := slotstore.AccountKey("a@example.com", "")
 	codexID := slotstore.AccountKey("raw-codex-1", "")
 	writeFile(t, filepath.Join(home, agy.StateRelDir, "tokens", "agy.token"), `{"id_token_email":"a@example.com"}`)
@@ -45,7 +44,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	writeFile(t, filepath.Join(home, codex.StateRelDir, "auths", "codex.json"), `{"tokens":{"account_id":"raw-codex-1"}}`)
 	writeFile(t, filepath.Join(home, codex.StateRelDir, "state.json"), `{"current":"codex","accounts":{"codex":{"displayName":"ChatGPT OAuth"}}}`)
 
-	// 历史读数与归属日志
 	resets := int64(now()) + 3*86400
 	begin := resets - cycWeek
 	writeJSONL(t, reading.LogPathFor(args.DataDir, acctlog.ToolAgy, "agy"),
@@ -68,7 +66,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		obj{"ts": begin + 200, "tool": "agy", "session_id": "s-agy", "account": "agy", "account_id": agyID},
 	)
 
-	// 写入迁移前数据库（含无 account_id 历史记录 + 带 account_id 记录）
 	db, err := openDB(args.DataDir)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +82,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	if err := db.Tx(func() error { return storePrices(db, primary, url, now(), rows) }); err != nil {
 		t.Fatal(err)
 	}
-	// 写入 agy / codex / claude 事件与读数
 	addEv := func(tool, acct, aid, ukey, model, limit string, ts float64) {
 		ev := testEvent(ukey, ts, "f.jsonl", model, limit, 1_000_000)
 		ev.Tool, ev.Account, ev.AccountID = tool, acct, aid
@@ -102,7 +98,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		}
 	}
 
-	// 记录迁移前 agy:agy / codex:codex 的周期金额与总额度估算
 	beforeAgy, err := sourceBlock(db, ctx, toolSource(acctlog.ToolAgy, "agy"))
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +107,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 执行迁移 #1
 	rep1, err := MigrateBareSlots(db, args, false)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots #1: %v", err)
@@ -121,21 +115,18 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		t.Fatalf("意外警告: %v", rep1.Warnings)
 	}
 
-	// 核对裸名计数为 0
 	for _, tbl := range []string{"events", "readings"} {
 		n, err := db.Scalar("SELECT COUNT(*) FROM " + tbl + " WHERE source IN ('claude','codex:codex','agy:agy')")
 		if err != nil || toInt(n) != 0 {
 			t.Fatalf("%s 仍残留裸名记录: n=%v err=%v", tbl, n, err)
 		}
 	}
-	// 核对槽位与 state.json 已迁
 	if _, err := os.Stat(filepath.Join(home, agy.StateRelDir, "tokens", "agy-a.token")); err != nil {
 		t.Fatalf("agy-a.token 缺失: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, codex.StateRelDir, "auths", "codex-a.json")); err != nil {
 		t.Fatalf("codex-a.json 缺失: %v", err)
 	}
-	// 核对 config.json archived 已由 claude -> claude-legacy
 	cfg, err := loadConfig(args)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +136,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	}
 	db.Close()
 
-	// 通过 CLI 跑 status --text 与 migrate-slots（验证幂等性与指标一致性）
 	var out1, errBuf bytes.Buffer
 	if code := Run([]string{"status", "--offline", "--no-sync", "--text"}, "test", nil, &out1, &errBuf); code != 0 {
 		t.Fatalf("status 失败 %d: %s", code, errBuf.String())
@@ -162,7 +152,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		}
 	}
 
-	// 核对迁移后金额与估算总额度一致
 	db2, ctx2, err := openContext(args, false)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +178,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 			afterCodex.Cycles[0].Cost, afterCodex.Cycles[0].QuotaEstimate.Estimate)
 	}
 
-	// 再次强制运行迁移（验证幂等）
 	rep2, err := MigrateBareSlots(db2, args, true)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots #2: %v", err)
@@ -202,7 +190,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 }
 
 func TestMigrateBareSlotsConflictSkipsDifferentAccountIDAndMergesSame(t *testing.T) {
-	// 1) 不同 account_id：安全跳过，两份槽位均保留并报 warning
 	home1, args1 := setupMigrateHome(t)
 	writeFile(t, filepath.Join(home1, agy.StateRelDir, "tokens", "agy.token"), `{"id_token_email":"old@example.com"}`)
 	writeFile(t, filepath.Join(home1, agy.StateRelDir, "tokens", "agy-a.token"), `{"id_token_email":"new@example.com"}`)
@@ -225,7 +212,6 @@ func TestMigrateBareSlotsConflictSkipsDifferentAccountIDAndMergesSame(t *testing
 		t.Errorf("冲突时不应覆盖/删除 agy-a.token: %v", err)
 	}
 
-	// 2) 相同 account_id：合并保留 -a 并清理裸名
 	home2, args2 := setupMigrateHome(t)
 	writeFile(t, filepath.Join(home2, agy.StateRelDir, "tokens", "agy.token"), `{"id_token_email":"same@example.com"}`)
 	writeFile(t, filepath.Join(home2, agy.StateRelDir, "tokens", "agy-a.token"), `{"id_token_email":"same@example.com"}`)
@@ -253,7 +239,6 @@ func TestMigrateBareSlotsRebuildReingestAndNewClaudeA(t *testing.T) {
 	_, args := setupMigrateHome(t)
 	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"claude":"2026-11-25"}}`)
 
-	// 写入旧无登记会话（早于 2026-11-25）、旧已登记会话、旧 rate-limits.jsonl，以及 2026-12-10 的新无登记会话
 	projects := filepath.Join(args.ClaudeHome, "projects", "proj")
 	writeJSONL(t, filepath.Join(projects, "old-unreg.jsonl"),
 		claudeMessage("m_old_unreg", 10, "2026-11-20T00:00:00Z", "claude-opus-5"))
@@ -268,7 +253,6 @@ func TestMigrateBareSlotsRebuildReingestAndNewClaudeA(t *testing.T) {
 		obj{"ts": float64(time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC).Unix()), "window": "seven_day", "used_percentage": 35, "resets_at": float64(time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC).Unix())},
 	)
 
-	// 先迁移，再模拟删库重建
 	args.NoSync = false
 	db1, _, err := openContext(args, true)
 	if err != nil {
@@ -283,7 +267,6 @@ func TestMigrateBareSlotsRebuildReingestAndNewClaudeA(t *testing.T) {
 	}
 	defer db2.Close()
 
-	// 核对：无裸名复活，旧会话全部归入 claude-legacy，新会话归入 claude-a，零串账
 	got := acctSources(t, ctx2)
 	want := map[string]string{
 		"m_old_unreg": "claude-legacy",
@@ -309,12 +292,10 @@ func TestMigrateBareSlotsRebuildReingestAndNewClaudeA(t *testing.T) {
 }
 
 func TestMigrateBareSlotsWindowPeriodSyncWithUnupgradedPeer(t *testing.T) {
-	// A 端已迁（agy:agy-a，含历史 NULL + 带 aid），B 端未升级（agy:agy，带同 aid）
 	a := newTestContext(t)
 	b := newTestContext(t)
 	agyID := slotstore.AccountKey("shared@example.com", "")
 
-	// A 端写入已迁 agy-a（1 条 NULL + 1 条带 aid）
 	evNull := testEvent("agy:a-null", now()-7200, "f1", "gemini-4-neon-high", "gemini", 100000)
 	evNull.Tool, evNull.Account = acctlog.ToolAgy, "agy-a"
 	mustAddEvent(t, a, toolSource(acctlog.ToolAgy, "agy-a"), evNull)
@@ -323,12 +304,10 @@ func TestMigrateBareSlotsWindowPeriodSyncWithUnupgradedPeer(t *testing.T) {
 	evID.Tool, evID.Account, evID.AccountID = acctlog.ToolAgy, "agy-a", agyID
 	mustAddEvent(t, a, toolSource(acctlog.ToolAgy, "agy-a"), evID)
 
-	// B 端模拟未升级，仍使用裸名 agy 且有同 account_id
 	evB := testEvent("agy:b-old", now()-1800, "f3", "gemini-4-neon-high", "gemini", 100000)
 	evB.Tool, evB.Account, evB.AccountID = acctlog.ToolAgy, "agy", agyID
 	mustAddEvent(t, b, toolSource(acctlog.ToolAgy, "agy"), evB)
 
-	// 通过真实 exchange / servePeer 管道双向同步
 	r1, w1 := io.Pipe()
 	r2, w2 := io.Pipe()
 	done := make(chan error, 1)
@@ -346,14 +325,12 @@ func TestMigrateBareSlotsWindowPeriodSyncWithUnupgradedPeer(t *testing.T) {
 	if pulled.EventsAdded != 1 || pushed.EventsAdded != 2 {
 		t.Fatalf("同步条数不符: pulled=%+v pushed=%+v", pulled, pushed)
 	}
-	// A 端全部归并到 agy:agy-a，无裸名分裂
 	if got := count(t, a, "events", "source='agy:agy-a'"); got != 3 {
 		t.Errorf("A 端 agy:agy-a 事件数 = %d，期望 3", got)
 	}
 	if got := count(t, a, "events", "source='agy:agy'"); got != 0 {
 		t.Errorf("A 端不应分裂出 agy:agy，实际 %d", got)
 	}
-	// B 端全部归并到 agy:agy，无分裂
 	if got := count(t, b, "events", "source='agy:agy'"); got != 3 {
 		t.Errorf("B 端 agy:agy 事件数 = %d，期望 3", got)
 	}

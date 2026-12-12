@@ -69,19 +69,15 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 行内文字离卡片边 16dp，复用标准卡片行内边距；分组标题因此离侧栏边 28dp（12+16），与 SmallTitle 默认一致
 internal val RowHorizontalPadding = CardRowHorizontalPadding
 internal val SessionRowVerticalMargin = 1.5.dp
 
-/** 拖动排序浮卡沿用的圆角形状，与会话行卡片圆角一致。 */
 internal val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
 
-/** 行图标活态点外圈的颜色：选中态有卡片实底时取卡片色，常态取侧栏底色。 */
 @Composable
 @ReadOnlyComposable
 internal fun rowRingColor(filled: Boolean): Color = if (filled) paneCardColor() else paneBaseColor()
 
-/** 一行会话长按菜单里的各项操作；[toggle] 是多选时点一行。 */
 @Immutable
 internal class RowActions(
     val open: (SessionSummary) -> Unit,
@@ -97,7 +93,6 @@ internal class RowActions(
     val delete: (SessionSummary) -> Unit,
 )
 
-/** 画一行会话要的：正看着哪个、哪个在闪、谁在跑、置顶、搜索词、交互模式和各项操作。 */
 @Stable
 internal data class RowContext(
     val currentSessionId: String?,
@@ -119,20 +114,17 @@ internal data class RowContext(
         get() = (mode as? SessionPaneMode.Selecting)?.selectedIds.orEmpty()
 }
 
-/** 列着全部设备时各行要注明的设备名（主机 → 名字）；只列一台时是 null，不注明。 */
 internal val LocalHostName = compositionLocalOf<((String) -> String)?> { null }
 
 internal fun rowHostName(deviceSettings: DeviceSettingsStore): ((String) -> String)? =
     if (deviceSettings.allHosts) deviceSettings::backendName else null
 
-/** 非当前对话的草稿预览（正看着的对话草稿就在输入框里，不标）。 */
 internal fun rowDraft(
     drafts: ComposerDrafts,
     sessionId: String,
     currentSessionId: String?,
 ): String? = if (sessionId != currentSessionId) drafts.preview(sessionId) else null
 
-/** 非当前对话的草稿预览（[RowContext] 便捷重载）。 */
 internal fun rowDraft(rows: RowContext, session: SessionSummary): String? =
     rowDraft(rows.drafts, session.id, rows.currentSessionId)
 
@@ -186,7 +178,6 @@ internal fun SessionItem(
     )
 }
 
-/** 把 [text] 里所有的 [needle]（不分大小写）标成 [color]。 */
 private fun highlighted(text: String, needle: String, color: Color): AnnotatedString =
     buildAnnotatedString {
         append(text)
@@ -226,10 +217,8 @@ private fun SessionRow(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
-    // 菜单项的点击读最新的那组操作（RowActions 每次重组都是新的，不拿它当记忆的键）
     val currentActions by rememberUpdatedState(actions)
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
-    // 卡片实底标出被选中的那一行：平时是正看着的，多选时是勾上的
     val highlighted = if (selecting) checked else selected
     val showPin = showPinMark && pinned && !selecting
     val surfaceModifier =
@@ -258,7 +247,6 @@ private fun SessionRow(
                 .graphicsLayer { alpha = if (dragging) 0f else 1f }
                 .padding(horizontal = PaneHorizontalPadding, vertical = SessionRowVerticalMargin),
     ) {
-        // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单；主列表里长按后不松手直接拖即收起菜单进入排序
         LongPressMenu(entries = menu, enabled = !selecting, drag = dragHandler) {
             SessionRowSurface(surfaceModifier = surfaceModifier, modifier = clickModifier) {
                 SessionRowContent(
@@ -273,7 +261,6 @@ private fun SessionRow(
                 )
                 if (selecting) {
                     Spacer(Modifier.width(10.dp))
-                    // 只显示勾选状态，点哪里都由整行处理
                     Checkbox(state = ToggleableState(checked), onClick = null)
                 }
             }
@@ -281,7 +268,6 @@ private fun SessionRow(
     }
 }
 
-/** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；列表行与拖动浮卡共用同一套几何样式。 */
 @Composable
 internal fun SessionRowSurface(
     surfaceModifier: Modifier,
@@ -300,11 +286,9 @@ internal fun SessionRowSurface(
     )
 }
 
-/** 会话行的共用内容：工具图标（含活态点）、标题副标题与行尾状态/置顶标记。 */
 @Composable
 internal fun RowScope.SessionRowContent(
     session: SessionSummary,
-    /** 用主色标出这一行（被选中的那行）。 */
     highlighted: Boolean,
     status: SessionStatus?,
     draft: String?,
@@ -324,12 +308,10 @@ internal fun RowScope.SessionRowContent(
     SessionRowMark(status, showPin)
 }
 
-/** 点一行：多选时勾选，否则打开。 */
 private fun rowClick(session: SessionSummary, selecting: Boolean, actions: RowActions) {
     if (selecting) actions.toggle(session) else actions.open(session)
 }
 
-/** 一行会话的长按菜单：第一组置顶、选择、结束（运行中）、归档；分隔线下为「更多」二级菜单（重命名、复制链接、导出、分享，以及分隔线下的删除）。 */
 private fun sessionMenu(
     session: SessionSummary,
     pinned: Boolean,
@@ -412,7 +394,6 @@ private fun sessionMenu(
     )
 }
 
-/** 一行的文字：标题（搜索词标出来），下面一行说明。 */
 @Composable
 private fun RowScope.SessionRowText(
     session: SessionSummary,
@@ -423,7 +404,6 @@ private fun RowScope.SessionRowText(
 ) {
     val colors = MiuixTheme.colorScheme
     val title = session.title.ifBlank { session.shownPreview }.ifBlank { Strings.sidebarUntitled() }
-    // 已结束（没有活着的进程）只由行首图标变灰、没有活态点来表示；字照常，已结束的对话照样能点开、接着聊
     Column(
         modifier =
             Modifier.weight(1f).semantics {
@@ -446,7 +426,6 @@ private fun RowScope.SessionRowText(
     }
 }
 
-/** 行首固定宽度的工具图标：各工具对等标出，活跃会话右下角带绿色活态点。 */
 @Composable
 private fun SessionHarnessMark(
     harness: String,
@@ -481,7 +460,6 @@ private fun SessionHarnessMark(
     }
 }
 
-/** 标题下面的一行：搜到的片段、没发出的草稿，或者工作目录。 */
 @Composable
 private fun SessionSubtitle(
     session: SessionSummary,
@@ -501,7 +479,6 @@ private fun SessionSubtitle(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        // 有没发出的草稿：照常见聊天应用，红字的「[草稿]」后面接草稿的开头
         draft != null ->
             Text(
                 text =
@@ -532,7 +509,6 @@ private fun SessionSubtitle(
     }
 }
 
-/** 工作目录的最后一级，列着全部设备时前面是所在设备的名字 [host]；别处在运行、（搜索时）已归档的注明。 */
 private fun sessionPlace(session: SessionSummary, highlight: String, host: String?): String =
     (host?.let { "$it · " } ?: "") +
         session.cwd.trimEnd('/').substringAfterLast('/').ifBlank { "/" } +
@@ -540,7 +516,6 @@ private fun sessionPlace(session: SessionSummary, highlight: String, host: Strin
         (if (highlight.isNotEmpty() && session.archived) " · " + Strings.sidebarArchivedMark()
         else "")
 
-/** 行尾的记号：会话的状态（[SessionStatusLabel]），没有状态时（不在多选的话）是置顶的图钉。 */
 @Composable
 private fun SessionRowMark(status: SessionStatus?, showPin: Boolean) {
     when {
@@ -560,7 +535,6 @@ private fun SessionRowMark(status: SessionStatus?, showPin: Boolean) {
     }
 }
 
-/** 读屏用户的无障碍调序动作：常态主列表的各行支持上移/下移，无需拖动即可排序。 */
 @Composable
 private fun rememberReorderSemantics(moveUp: (() -> Unit)?, moveDown: (() -> Unit)?): Modifier {
     if (moveUp == null && moveDown == null) return Modifier

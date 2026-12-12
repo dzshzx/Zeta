@@ -116,7 +116,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 默认工具的权限模式值和本地化名字（从核心工具描述实时读取，随界面语言变化）。 */
 val PermissionModes: List<Pair<String, String>>
     get() = permissionModesOf(Harnesses.DEFAULT)
 
@@ -128,7 +127,6 @@ val PermissionModes: List<Pair<String, String>>
 fun permissionModesOf(harness: String): List<Pair<String, String>> =
     Harnesses.desc(harness).permissionModeOptions.map { it.value to it.label }
 
-/** 工具 [harness] 默认工具放行的几档和名字，按工具描述里的先后；认不出的档位显示原值。 */
 fun toolPermissionsOf(harness: String): List<Pair<String, String>> =
     Harnesses.desc(harness).toolPermissionOptions.map { it.value to it.label }
 
@@ -149,28 +147,19 @@ fun Composer(
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
-    /** 引用 Linux 里的文件夹（从手机这边选）；对话在远程主机上时没有这一项（null）。 */
     onPickFolder: (() -> Unit)?,
-    /** 直接输入 Linux 里的路径。 */
     onEnterPath: () -> Unit,
-    /** 打开常用指令（存下来的提问），点一条填进输入框。 */
     onOpenPrompts: () -> Unit,
     onRemoveAttachment: (Attachment) -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 中枢算好的斜杠/技能候选列表（纯展示，空时不显示）。 */
     slash: ComposerSlashState = ComposerSlashState(),
-    /** 点击一条斜杠/技能候选时交给中枢补全。 */
     onPickSlash: (String) -> Unit = {},
-    /** 附件键后面的底栏按钮（权限模式、思考强度、上下文圆环、主机负载）。 */
     tools: @Composable () -> Unit = {},
-    /** 按住说话（见 HoldToTalk.kt）；手机上没有识别服务时为 null。 */
     voice: HoldToTalk? = null,
-    /** 挂在输入框上的焦点，调用方用它把焦点给输入框。 */
     focus: FocusRequester = remember { FocusRequester() },
-    /** 当前对话使用的命令行工具，决定空闲占位文案。 */
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -178,7 +167,6 @@ fun Composer(
     val talk by (voice?.input?.state ?: IdleTalk).collectAsState()
     val talking = talk.active
     val cancelling = talking && voice?.cancelling == true
-    // 说话时输入卡片描一圈主题色，滑进取消区换成红色
     val talkBorder by
         animateColorAsState(
             targetValue = talkBorderTarget(talking, cancelling),
@@ -191,7 +179,6 @@ fun Composer(
             lineHeight = 22.sp,
             lineHeightStyle = EditorialLineHeightStyle,
         )
-    // 玻璃底铺在独立兄弟背景层，与带 clip 的前景内容节点隔离，避免光标闪烁与边框变化牵连柔光背景重录
     Box(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.matchParentSize().chatPanelSurface())
         Column(
@@ -247,7 +234,6 @@ fun Composer(
     }
 }
 
-/** 输入卡片底栏：说话时只留提示与麦克风，平时左侧放附件菜单键与 [tools]，右侧只放发送/停止/语音键。 */
 @Composable
 private fun ComposerActionRow(
     state: TextFieldState,
@@ -299,13 +285,10 @@ private fun ComposerActionRow(
 
 private val ComposerToolGap = 6.dp
 
-/** 底栏一行放满时要的宽度：附件键加五个工具键（权限、模型、强度、用量、负载）与发送键，各 36dp，中间各隔 [ComposerToolGap]。 */
 private val ComposerFullRowWidth = 36.dp * 7 + ComposerToolGap * 6
 
-/** 输入卡片底栏一行放不下全部工具键（约 340dp 以下的窄屏）：此时不画主机负载键，免得把发送键挤扁。 */
 internal val LocalComposerNarrow = compositionLocalOf { false }
 
-/** 输入卡片描边的目标颜色：说话时是主题色，滑进取消区换成红色，平时透明。 */
 @Composable
 private fun talkBorderTarget(talking: Boolean, cancelling: Boolean): Color {
     val colors = MiuixTheme.colorScheme
@@ -316,7 +299,6 @@ private fun talkBorderTarget(talking: Boolean, cancelling: Boolean): Color {
     }
 }
 
-/** 有没有东西可发：输入栏可用、没有文件在复制，且有字、有图片或有传好的文件。 */
 private fun hasSomethingToSend(
     enabled: Boolean,
     text: CharSequence,
@@ -327,7 +309,6 @@ private fun hasSomethingToSend(
         files.none { it.uploading } &&
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
-/** 输入框上方的斜杠命令或 `$` 技能提示，点一条把命令填进输入框（[onPick]）。 */
 @Composable
 private fun SlashSuggestions(
     suggestions: List<SlashCommand>,
@@ -335,7 +316,6 @@ private fun SlashSuggestions(
     onPick: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    // 左右和输入框里的文字、下面的分隔线同一条线；按下的高亮由 PickerRow 往两边伸出去
     PickerList(
         modifier =
             Modifier.fillMaxWidth()
@@ -353,7 +333,6 @@ private fun SlashSuggestions(
     Spacer(Modifier.height(4.dp))
 }
 
-/** 一条斜杠命令提示：主题色的命令名，后面跟灰色的参数提示，说明在下一行。 */
 @Composable
 private fun SlashSuggestionRow(
     command: SlashCommand,
@@ -377,7 +356,6 @@ private fun SlashSuggestionRow(
     )
 }
 
-/** 输入框上方一排待发的附件：文件（复制中、复制失败的注明）和图片缩略图（图片文件只画一张缩略图，复制中时淡一些，点一下看大图），各带移除键，横向滚动。 */
 @Composable
 private fun ComposerAttachments(
     attachments: List<Attachment>,
@@ -427,7 +405,6 @@ private fun ComposerAttachments(
     }
 }
 
-/** 待发文件的名字，复制中、复制失败时在前面注明。 */
 private fun uploadLabel(file: FileUpload): String =
     when {
         file.failed -> Strings.composerUploadFailed(file.name)
@@ -435,7 +412,6 @@ private fun uploadLabel(file: FileUpload): String =
         else -> file.name
     }
 
-/** 待发的图片文件：画内联那份的小图，没有（放回的、草稿里恢复的）从主机上取；还在复制时淡一些。 */
 @Composable
 private fun UploadThumbnail(file: FileUpload, onRemove: () -> Unit) {
     val inline = file.inline
@@ -453,10 +429,8 @@ private fun UploadThumbnail(file: FileUpload, onRemove: () -> Unit) {
     }
 }
 
-/** 输入栏里待发图片的缩略图边长。 */
 private val AttachmentThumbnailSize = 64.dp
 
-/** 一张待发图片的缩略图，右上角是移除键；点一下全屏看：有本机原文件 [local]（这次选的、分享来的）时看原图，直接读本机、不经主机；没有、读不了时看要发给模型的那份缩小图。 */
 @Composable
 private fun AttachmentThumbnail(
     attachment: Attachment,
@@ -478,10 +452,8 @@ private fun AttachmentThumbnail(
     viewing?.let { ref -> ImageViewer(listOf(ref), 0) { viewing = null } }
 }
 
-/** 看大图时本机原文件整份读进内存（再经内联图交给看图页），超过这么大的不读，看缩小图。 */
 private const val MAX_ORIGINAL_VIEW_BYTES = 32L * 1024 * 1024
 
-/** 输入栏里看大图用的那张：本机原文件读得到、不太大就是它，否则是缩小图。 */
 private suspend fun draftImageRef(attachment: Attachment, local: PickedFile?): ImageRef {
     val original = local?.let { file ->
         withContext(Dispatchers.IO) {
@@ -501,7 +473,6 @@ private suspend fun draftImageRef(attachment: Attachment, local: PickedFile?): I
     else InlineImage("draft:" + attachment.id, attachment.base64)
 }
 
-/** 输入框；空着时下面垫一行占位提示，说话时垫着识别出的字（输入框这时是空的，松手后整段发出去）。 */
 @Composable
 private fun ComposerField(
     state: TextFieldState,
@@ -515,7 +486,6 @@ private fun ComposerField(
     val colors = MiuixTheme.colorScheme
     val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
     val hint = if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
-    // 配色取回答的 Markdown 样式（它按会变的配色值记忆，切深浅色时跟着换）
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
     // 行内代码的圆角底块：输入框的排版结果里没有注解，照着色的那份画（同回答、用户气泡里的行内代码）；跟着输入框自己的滚动走
@@ -531,7 +501,6 @@ private fun ComposerField(
         contentAlignment = Alignment.TopStart,
     ) {
         when {
-            // 说话时输入框是空的：识别出的字实时显示在这里，松手后整段发出去
             talk.active ->
                 Text(
                     text = talk.text.ifEmpty { listeningText(talk.phase) },
@@ -566,7 +535,6 @@ private fun ComposerField(
     }
 }
 
-/** 软键盘从可见变为不可见时自动清除输入框焦点，避免非输入态光标闪烁触发整窗重绘；发送消息时不清焦点，免得打断连续输入。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClearFocusOnImeHide(isFieldFocused: () -> Boolean) {
@@ -586,7 +554,6 @@ private fun listeningText(phase: SpeechPhase): String =
     if (phase == SpeechPhase.Finishing) Strings.composerRecognizing()
     else Strings.composerListening()
 
-/** 附件与常用指令弹出菜单项：拍照、相册、文件、文件夹（可用时）、输入路径为一组，常用指令单独分组。 */
 private fun attachmentMenuEntries(
     onTakePhoto: () -> Unit,
     onPickImages: () -> Unit,
@@ -626,7 +593,6 @@ private fun attachmentMenuEntries(
         ),
     )
 
-/** 说话时底栏的提示：松开发送、上滑取消，滑进取消区时标红。 */
 @Composable
 private fun TalkHint(talk: SpeechState, cancelling: Boolean, modifier: Modifier) {
     val colors = MiuixTheme.colorScheme
@@ -644,7 +610,6 @@ private fun TalkHint(talk: SpeechState, cancelling: Boolean, modifier: Modifier)
     )
 }
 
-/** 底栏右端的圆形玻璃键：与左侧按钮同尺寸同材质；有东西可发时是发送，在跑又没东西可发时是停止；没东西可发、也没在跑时（或正说着话）换成按住说话的麦克风。说话时随音量放大一圈光晕。 */
 @Composable
 private fun SendButton(
     state: TextFieldState,
@@ -659,7 +624,6 @@ private fun SendButton(
     val backdrop = currentGlassBackdrop()
     val talking = talk.active
     val showStop = busy && !canSend
-    // 没东西可发、也没在跑时（或正说着话），发送键换成按住说话的麦克风
     val mic = voice != null && enabled && (talking || (!showStop && !canSend))
     val grow by animateFloatAsState(if (talking) 1.12f else 1f, tween(160), label = "talk-grow")
     val actionModifier =
@@ -700,7 +664,6 @@ private fun SendButton(
     }
 }
 
-/** 发送键交互修饰符：麦克风态挂按住说话手势，其余态复用玻璃点击与禁用防穿透拦截。 */
 @Composable
 private fun sendButtonActionModifier(
     mic: Boolean,
@@ -717,7 +680,6 @@ private fun sendButtonActionModifier(
     return Modifier.glassClickable(enabled = actionable, onClick = onClick)
 }
 
-/** 说话时麦克风玻璃钮背后随音量放大的中性光晕。 */
 @Composable
 private fun TalkHalo(talk: SpeechState) {
     val level by
@@ -744,7 +706,6 @@ private fun sendFace(mic: Boolean, showStop: Boolean): SendFace =
         else -> SendFace.Send
     }
 
-/** 点发送键：在跑又没东西可发时停下这一轮，否则发出输入框里的字并清空。 */
 private fun sendOrStop(
     state: TextFieldState,
     showStop: Boolean,
@@ -760,7 +721,6 @@ private fun sendOrStop(
     }
 }
 
-/** 发送键上的单色图标：麦克风、停止或向上的箭头。 */
 @Composable
 private fun SendFaceIcon(shown: SendFace, canSend: Boolean) {
     val colors = MiuixTheme.colorScheme
@@ -786,20 +746,14 @@ private fun SendFaceIcon(shown: SendFace, canSend: Boolean) {
     )
 }
 
-/** 发送键上显示什么。 */
 private enum class SendFace {
     Send,
     Stop,
     Mic,
 }
 
-/** 没有按住说话时的识别状态（一直空闲）。 */
 private val IdleTalk: StateFlow<SpeechState> = MutableStateFlow(SpeechState())
 
-/**
- * 权限模式按钮上的盾牌：按工具描述里的风险等级绘制（safe 逐项、plan 计划、edits 编辑、auto 自动、danger 危险），统一单色绘制。
- * 模式名在读屏说明、长按提示和点开的单选菜单里。
- */
 private fun permissionIcon(risk: String): ImageVector =
     when (risk) {
         HarnessOption.RISK_AUTO -> ZetaIcons.ShieldA
@@ -861,7 +815,6 @@ fun PermissionModeChip(
     }
 }
 
-/** 权限模式那一项的叫法：另有「全部放行」的工具，模式只管怎么做（「模式」），否则是「权限模式」。 */
 fun permissionModeTitle(harness: String): String =
     if (Harnesses.desc(harness).caps.allowAll) Strings.settingsFollowAgyMode()
     else Strings.settingsFollowMode()

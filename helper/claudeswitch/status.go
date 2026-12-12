@@ -214,7 +214,6 @@ func (s *Switcher) LoginEnded() (bool, error) {
 	return accountUUID(config) != "", nil
 }
 
-// liveInfo 是在用的登录；未登录为 nil。认不出是哪个号时 name 为空串，这里只报告，不拒绝。
 func liveInfo(p paths, known *object) (*Account, error) {
 	config, err := readJSON(p.config)
 	if err != nil {
@@ -233,7 +232,6 @@ func liveInfo(p paths, known *object) (*Account, error) {
 	return &live, nil
 }
 
-// listAccounts 是 Status.Accounts：在用的、有存档的、记过的与切换记录里的；总能用的号没登录过时不列。
 func listAccounts(p paths, live *Account, known *object, names []string, current string) ([]Account, error) {
 	out := []Account{}
 	for _, name := range names {

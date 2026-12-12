@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// pushedStep 是核心推来的工具步骤：带着核心按源语言算好的样子（同 helper/transcript 的 Step）。
 func pushedStep(t *testing.T, name, input string) items.Step {
 	t.Helper()
 	look, err := json.Marshal(transcript.PresentTool(name, json.RawMessage(input), "").Look)
@@ -19,7 +18,6 @@ func pushedStep(t *testing.T, name, input string) items.Step {
 	return step(t, `{"kind":"tool","id":"1","status":"running","name":"`+name+`","input":`+input+`,`+string(look[1:]))
 }
 
-// 工具卡片的标题和图标照核心推来的样子画：有种类码的标题按界面语言出字，和核心按那种语言算的一样；原文标题照原样。
 func TestLookFollowsPushedLook(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	cases := []struct{ name, input string }{
@@ -55,7 +53,6 @@ func TestLookFollowsPushedLook(t *testing.T) {
 	}
 }
 
-// 只看推来的字段，不看工具名；认不出的图标类别画扳手；不认识的字段忽略。
 func TestLookIgnoresToolName(t *testing.T) {
 	list, err := items.Decode([]byte(`[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"1","name":"Read",
 		"input":{"file_path":"/w/a.go"},"status":"success","icon":"terminal","title":"核心给的标题",
@@ -72,7 +69,6 @@ func TestLookIgnoresToolName(t *testing.T) {
 	}
 }
 
-// 有参数或结果的工具步骤能展开；展开后的参数说明是核心按界面语言算的详情。
 func TestStepBody(t *testing.T) {
 	bare := step(t, `{"kind":"tool","id":"1","name":"Bash","icon":"terminal","title":"执行命令"}`)
 	if _, ok := stepText(bare, "en"); ok {

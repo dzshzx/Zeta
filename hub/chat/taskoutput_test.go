@@ -11,7 +11,6 @@ import (
 func TestTaskOutputWatchAndPushes(t *testing.T) {
 	link, client, conv, notified := opened(t)
 	ctx := context.Background()
-	// 没看着的任务的推送不要
 	*notified = 0
 	client.Handle(line(`{"type":"conv.task_output","conv":"w1","task":"t1","text":"早到的"}`))
 	if _, ok := conv.TaskOutput("t1"); ok || *notified != 0 {
@@ -32,7 +31,6 @@ func TestTaskOutputWatchAndPushes(t *testing.T) {
 		t.Fatalf("变了的输出 %+v", out)
 	}
 
-	// 断线重连后重新看上
 	client.Disconnected()
 	if err := client.Reconnected(ctx); err != nil {
 		t.Fatal(err)
@@ -59,7 +57,6 @@ func TestTaskOutputWatchAndPushes(t *testing.T) {
 	}
 }
 
-// 子代理和后台输出记在同一个集合里：重连后每样各重新看一次，看了两次的也只一次；停了的不再看。
 func TestRewatchSendsEachTargetOnce(t *testing.T) {
 	link, client, conv, _ := opened(t)
 	ctx := context.Background()

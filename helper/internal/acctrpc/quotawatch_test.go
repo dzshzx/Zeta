@@ -34,8 +34,6 @@ func (s *stubQuotaStore) Event([]byte, time.Time) (accounts.Snapshot, bool, erro
 	return accounts.Snapshot{}, false, nil
 }
 
-// TestQuotaWatchDeliversLoginSavedWithoutQuotaSubscription 验证退订 quota.watch 后，
-// 发起 accounts.login_start 的客户端仍能收到 Login 完成推送，但不受无关额度快照打扰。
 func TestQuotaWatchDeliversLoginSavedWithoutQuotaSubscription(t *testing.T) {
 	store := &stubQuotaStore{}
 	var loginMu sync.Mutex
@@ -105,18 +103,15 @@ func TestQuotaWatchDeliversLoginSavedWithoutQuotaSubscription(t *testing.T) {
 		return m
 	}
 
-	// 预置上一次历史登录 ID，验证新发起 accounts.login_start 时不会误推旧登录并误清 loginClients
 	loginMu.Lock()
 	lastLogin = clilogin.Saved{ID: "login-old", Name: "acct-old"}
 	loginMu.Unlock()
 
-	// 先发起 accounts.login_start，再退订 quota.watch（如锁屏静默）：不应误清 loginClients
 	send(map[string]any{"id": "1", "method": "accounts.login_start", "harness": "claude"})
 	readMap()
 	send(map[string]any{"id": "2", "method": "quota.watch", "harness": "claude", "watch": false})
 	readMap()
 
-	// 普通额度变化：未订阅 quota.watch 的客户端不应收到推送，也不应触发磁盘读取 store.Get()
 	store.mu.Lock()
 	store.snap = &accounts.Snapshot{UpdatedAt: time.Now()}
 	store.mu.Unlock()
@@ -128,7 +123,6 @@ func TestQuotaWatchDeliversLoginSavedWithoutQuotaSubscription(t *testing.T) {
 	}
 	store.mu.Unlock()
 
-	// OAuth 登录完成：即使未订阅 quota.watch，也必须收到带 login 字段的推送
 	loginMu.Lock()
 	lastLogin = clilogin.Saved{ID: "login-42", Name: "acct-new"}
 	loginMu.Unlock()
@@ -143,7 +137,6 @@ func TestQuotaWatchDeliversLoginSavedWithoutQuotaSubscription(t *testing.T) {
 		t.Fatalf("expected login-42/acct-new in push, got %v", msg)
 	}
 
-	// 登录中止后 AbortedFor 应清理 loginClients，避免后续无关登录推送泄漏给已中止客户端
 	send(map[string]any{"id": "3", "method": "accounts.login_start", "harness": "claude"})
 	readMap()
 	qw.AbortedFor("claude")
@@ -152,7 +145,6 @@ func TestQuotaWatchDeliversLoginSavedWithoutQuotaSubscription(t *testing.T) {
 	loginMu.Unlock()
 	qw.ChangedFor("claude")
 
-	// 已移出 loginClients，后续变化不再推送
 	_ = conn.SetReadDeadline(time.Now().Add(60 * time.Millisecond))
 	store.mu.Lock()
 	store.snap = &accounts.Snapshot{UpdatedAt: time.Now().Add(time.Minute)}

@@ -34,7 +34,6 @@ import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证 Subagent 编辑页的快关快开重置、校验报错、未保存离开确认与转屏状态恢复。 */
 class ClaudeAgentsScreenTest : ComposeUiTest() {
     private var harness: TestDeviceHarness? = null
 
@@ -67,7 +66,6 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         }
         awaitNodes(hasText(Strings.setupAgentsNone()))
 
-        // 打开新建页并输入名称
         compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
         advanceUi(400)
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("stale-agent")
@@ -76,7 +74,6 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
             compose.onAllNodesWithText("stale-agent").fetchSemanticsNodes().isNotEmpty(),
         )
 
-        // 有未保存改动：按系统返回弹出确认框，点放弃触发关闭，并在退场动画尚未完成时立刻再次点「+」新建
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         advanceUi(400)
         compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
@@ -109,21 +106,18 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
         compose.waitForIdle()
 
-        // 输入不合法名称，应显示校验报错
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Invalid Name")
         compose.waitForIdle()
         repeat(4) { compose.onRoot().performTouchInput { swipeUp() } }
         compose.waitForIdle()
         compose.onNodeWithText(Strings.setupAgentsNameInvalid()).assertExists()
 
-        // 点顶栏返回弹出放弃确认框，取消后留在编辑页
         compose.onAllNodesWithContentDescription(Strings.commonBack()).onLast().performClick()
         awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
         compose.onNodeWithText(Strings.commonCancel()).performClick()
         compose.waitForIdle()
         compose.onNodeWithText(Strings.setupAgentsNameInvalid()).assertExists()
 
-        // 按系统返回弹出确认框，确认放弃后回到列表页
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
         compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
@@ -188,7 +182,6 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupClaudeEdit()).performClick()
         compose.waitForIdle()
 
-        // Claude 未下发 ultra，但文件里已有 ultra 时仍显示原值
         compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
     }
 
@@ -288,7 +281,6 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupAgentsEffort()).performClick()
         compose.waitForIdle()
 
-        // 子代理的普通档位不含 Codex 特殊模式。
         compose.onNodeWithText("ultra").assertDoesNotExist()
         compose.onAllNodes(hasText(effortLabel("none")!!)).assertCountEquals(0)
     }

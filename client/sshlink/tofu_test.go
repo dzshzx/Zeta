@@ -16,8 +16,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// memSSHStub 是进程内 SSH 模拟服务（只经 127.0.0.1 回环建连，不起任何子进程），
-// 精确计数公钥认证与命令执行次数，用于验证两步 TOFU 第一步绝不触碰认证或执行。
 type memSSHStub struct {
 	listener     net.Listener
 	hostKey      ssh.Signer
@@ -194,7 +192,6 @@ func TestFetchHostKeyDoesNotAuthenticateOrTouchKeys(t *testing.T) {
 		t.Fatalf("FetchHostKey executed %d commands, want 0", stub.execCount.Load())
 	}
 
-	// 已取消的 ctx 立即失败且不拨号。
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	before := stub.dialCount.Load()
@@ -216,7 +213,6 @@ func (stubOpenSSHEnv) ReadFile(string) ([]byte, error)                 { return 
 func (stubOpenSSHEnv) Glob(string) ([]string, error)                   { return nil, nil }
 
 func TestOpenSSHResolveTargetWithoutKeys(t *testing.T) {
-	// 即便没有任何可读私钥，OpenSSH.ResolveTarget 仍可解析配置别名供第一步握手。
 	env := stubOpenSSHEnv{
 		stdout: "hostname 10.0.0.8\nuser alice\nport 2200\n",
 	}
@@ -238,7 +234,6 @@ func TestProbePinnedKeyEnforcesExpectedHostKey(t *testing.T) {
 	links := NewLinks(KeyAuth{Signer: clientKey}, time.Minute)
 	links.SetDial(stub.dial)
 
-	// 1. expected 为空直接拒绝，不拨号、不认证。
 	var sshErr *Error
 	if _, _, _, err := links.ProbePinnedKey(context.Background(), "zeta@stub", "", "", "echo hi", 5*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeMissingHostKey {
 		t.Fatalf("empty expected err = %v, want CodeMissingHostKey", err)
@@ -247,7 +242,6 @@ func TestProbePinnedKeyEnforcesExpectedHostKey(t *testing.T) {
 		t.Fatalf("empty expected dialed %d times, want 0", stub.dialCount.Load())
 	}
 
-	// 2. expected 格式损坏直接拒绝，不拨号。
 	sshErr = nil
 	if _, _, _, err := links.ProbePinnedKey(context.Background(), "zeta@stub", "", "not-valid-b64", "echo hi", 5*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeCorruptHostKey {
 		t.Fatalf("corrupt expected err = %v, want CodeCorruptHostKey", err)
@@ -256,7 +250,6 @@ func TestProbePinnedKeyEnforcesExpectedHostKey(t *testing.T) {
 		t.Fatalf("corrupt expected dialed %d times, want 0", stub.dialCount.Load())
 	}
 
-	// 3. expected 与服务端公钥不匹配：返回 HostKeyChangedError 且绝不进入私钥认证。
 	var changed *HostKeyChangedError
 	_, _, _, err := links.ProbePinnedKey(context.Background(), "zeta@stub", "", EncodeHostKey(otherHostKey.PublicKey()), "echo hi", 5*time.Second)
 	if !errors.As(err, &changed) || changed.Seen != EncodeHostKey(stub.hostKey.PublicKey()) {
@@ -266,7 +259,6 @@ func TestProbePinnedKeyEnforcesExpectedHostKey(t *testing.T) {
 		t.Fatalf("mismatched host key should not attempt userauth, got %d", stub.authAttempts.Load())
 	}
 
-	// 4. 先 FetchHostKey 再 ProbePinnedKey：端到端两步 TOFU 成功。
 	info, err := links.FetchHostKey(context.Background(), "zeta@stub")
 	if err != nil {
 		t.Fatalf("FetchHostKey: %v", err)

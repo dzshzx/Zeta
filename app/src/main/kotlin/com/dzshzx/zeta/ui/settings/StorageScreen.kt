@@ -68,7 +68,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 设置首页的入口：顺带显示手机剩余空间。 */
 @Composable
 internal fun StorageEntry(onClick: () -> Unit) {
     val free = remember { Storage.phoneSpace().first }
@@ -82,9 +81,7 @@ internal fun StorageEntry(onClick: () -> Unit) {
     )
 }
 
-/** 存储页上显示的全部数据（统计结果和进行中的操作）。 */
 private data class StorageView(
-    /** Linux 环境就绪；没就绪时 Linux 一侧的项都看不了。 */
     val ready: Boolean,
     val report: StorageReport? = null,
     val scanFailed: Boolean = false,
@@ -93,7 +90,6 @@ private data class StorageView(
     val imageMemory: Long = 0,
     val rootfs: Long? = null,
     val rootfsDone: Boolean = false,
-    /** 手机剩余、总量。 */
     val phone: Pair<Long, Long> = 0L to 0L,
     val cleaning: StorageKind? = null,
     val confirming: StorageKind? = null,
@@ -107,11 +103,6 @@ private data class StorageView(
         }
 }
 
-/**
- * 存储页：Zeta 自己的、Claude Code 的、Debian 的三组，各项占多少、能清掉多少。每一类清理前都要确认，
- * 写明删什么、能腾出多少、什么不删；会话记录本身不在任何一类里，删会话到侧栏里照常删（点项目里的会话会定位过去）。 统计和 Linux 一侧的删除由 zeta-helper
- * 做（storage、clean），apt 缓存以 root 执行 apt-get clean， Android 一侧的应用缓存和内存里的图片由应用自己清。
- */
 @Composable
 internal fun StorageScreen(
     onBack: () -> Unit,
@@ -155,7 +146,6 @@ internal fun StorageScreen(
         }
         view = view.copy(scanning = false)
     }
-    // Debian 整个的大小要把 rootfs 走一遍（几秒到几十秒），单独算，不挡别的
     LaunchedEffect(ready) {
         view = view.copy(rootfs = rootfsSize(settings, ready), rootfsDone = true)
     }
@@ -163,13 +153,11 @@ internal fun StorageScreen(
     fun clean(kind: StorageKind) {
         view = view.copy(cleaning = kind)
         val keep = Storage.keepIds(conversations, sessionList)
-        // 有对话在进行时 Claude 可能正用着内置浏览器，网页缓存先不清
         val quiet = environment.canSwitchEnvironment
         scope.launch {
             val outcome = cleanStorage(context, settings, environment, bridge, kind, keep, quiet)
             view = view.copy(cleaning = null)
             reportClean(context, kind, outcome)?.let { notice = it }
-            // Android 一侧的两类只重算这两行；Linux 一侧的清完整个重扫
             if (kind.inLinux) reloads++ else view = withAndroidRescanned(view, context)
         }
     }
@@ -199,14 +187,12 @@ internal fun StorageScreen(
     }
 }
 
-/** Debian 整个 rootfs 占多少；环境没就绪时不算（null）。 */
 private suspend fun rootfsSize(settings: Settings, ready: Boolean): Long? {
     val config = settings.env
     if (!ready || config == null) return null
     return withContext(Dispatchers.IO) { Storage.rootfsBytes(config) }
 }
 
-/** 清掉一类：Android 一侧的应用缓存（[quiet] 时连网页缓存）和内存里的图片由应用自己清，apt 缓存以 root 清，别的交给 zeta-helper。 */
 private suspend fun cleanStorage(
     context: Context,
     settings: Settings,
@@ -230,7 +216,6 @@ private suspend fun cleanStorage(
         else -> withContext(Dispatchers.IO) { Storage.clean(bridge, kind, keep) }
     }
 
-/** 清理的结果：清成了提示一声（返回 null），没清成返回要弹的说明。 */
 private fun reportClean(context: Context, kind: StorageKind, outcome: CleanOutcome): ConfigNotice? {
     val text = Storage.outcomeText(kind, outcome)
     if (outcome.error != null) return ConfigNotice(Strings.settingsStorageCleanFailed(), text)
@@ -238,7 +223,6 @@ private fun reportClean(context: Context, kind: StorageKind, outcome: CleanOutco
     return null
 }
 
-/** 重算 Android 一侧的两行（应用缓存、内存里的图片）和手机剩余空间。 */
 private suspend fun withAndroidRescanned(view: StorageView, context: Context): StorageView =
     view.copy(
         appCache = scanAppCache(context),
@@ -246,7 +230,6 @@ private suspend fun withAndroidRescanned(view: StorageView, context: Context): S
         phone = Storage.phoneSpace(),
     )
 
-/** 点了一类：能清的返回 true（去确认）；正用着或没有可清的只提示一声。 */
 private fun readyToClean(context: Context, kind: StorageKind, usage: StorageUsage?): Boolean =
     when {
         usage == null -> false
@@ -261,7 +244,6 @@ private fun readyToClean(context: Context, kind: StorageKind, usage: StorageUsag
         else -> true
     }
 
-/** 应用缓存目录（含内置浏览器的网页缓存）占多少、能清掉多少。 */
 private suspend fun scanAppCache(context: Context): StorageUsage =
     withContext(Dispatchers.IO) {
         val (total, freeable) = AndroidCache.scan(context.cacheDir)
@@ -269,7 +251,6 @@ private suspend fun scanAppCache(context: Context): StorageUsage =
         StorageUsage(total, freeable + web, if (freeable + web > 0) 1 else 0)
     }
 
-/** 存储页本身，[dialogs] 是页面上另外的对话框。 */
 @Composable
 private fun StoragePage(
     view: StorageView,
@@ -299,7 +280,6 @@ private fun StoragePage(
         },
     ) {
         item(key = "space") { SpaceGroup(view) }
-        // 附件和后台对话的输出在 Linux 环境的 ~/.cache/<AppVariant.linuxName> 下，只管这一个包自己的目录
         item(key = "zeta") {
             PreferenceGroup(title = StorageGroup.Zeta.title) {
                 kindItems(StorageGroup.Zeta, view, onAsk)
@@ -309,7 +289,6 @@ private fun StoragePage(
         item(key = "claude") {
             PreferenceGroup(
                 title = StorageGroup.Claude.title,
-                // 自动清理期限是 ~/.claude/settings.json 的 cleanupPeriodDays
                 footer = Strings.settingsStorageClaudeFooter(),
             ) {
                 kindItems(StorageGroup.Claude, view, onAsk)
@@ -347,7 +326,6 @@ private fun StoragePage(
     }
 }
 
-/** 一组里各类的行。 */
 private fun PreferenceGroupScope.kindItems(
     group: StorageGroup,
     view: StorageView,
@@ -356,7 +334,6 @@ private fun PreferenceGroupScope.kindItems(
     group.kinds().forEach { kind -> item(key = kind) { KindRow(kind, view, onAsk) } }
 }
 
-/** 一类的一行：占多少、能清掉多少，正在清时转圈；Linux 一侧的在环境没就绪时看不了（灰着）。还在统计的不灰：只是先不能点，说明写「正在统计…」。 */
 @Composable
 private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -> Unit) {
     val usage = view.usageOf(kind)
@@ -377,7 +354,6 @@ private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -
     )
 }
 
-/** 清理前的确认：删什么、能腾出多少、什么不删；关闭动画期间留着上一类的内容。说明有好几行，左对齐放进内容区，不用居中的说明。 */
 @Composable
 private fun CleanConfirmDialog(
     view: StorageView,
@@ -397,7 +373,6 @@ private fun CleanConfirmDialog(
     )
 }
 
-/** 手机剩余空间（内部存储，Debian 环境也在这里）和整个 rootfs 占的空间。 */
 @Composable
 private fun SpaceGroup(view: StorageView) {
     PreferenceGroup {
@@ -418,7 +393,6 @@ private fun rootfsText(view: StorageView): String =
         else -> Strings.commonReading()
     }
 
-/** 会话记录（~/.claude/projects），按项目分。点进项目看各会话的占用，点一个会话会回到侧栏并定位到它。 */
 @Composable
 private fun ProjectsGroup(
     view: StorageView,
@@ -468,13 +442,11 @@ private suspend fun clearWebViewCache(context: Context): Long {
     val before = withContext(Dispatchers.IO) { AndroidCache.measure(directory).bytes }
     if (before == 0L) return 0L
     runCatching { WebView(context.applicationContext).apply { clearCache(true) }.destroy() }
-    // 缓存由 WebView 在自己的线程上删，稍等一下再量
     delay(800)
     val after = withContext(Dispatchers.IO) { AndroidCache.measure(directory).bytes }
     return (before - after).coerceAtLeast(0L)
 }
 
-/** 一个项目里的会话：取数据，交给 [ProjectSessionsPage] 显示。 */
 @Composable
 private fun ProjectSessionsScreen(
     project: ProjectUsage,
@@ -500,7 +472,6 @@ private fun ProjectSessionsScreen(
         }
         sessions = result.first
         rest = result.second
-        // 不在侧栏最近 100 个里的，按 id 取一次标题（最多取前 100 个）
         val missing = result.first.map { it.id }.filter { it !in summaries }.take(100)
         if (missing.isNotEmpty()) {
             val found =
@@ -529,7 +500,6 @@ private fun ProjectSessionsScreen(
     }
 }
 
-/** 一个项目里的会话，按占用从大到小；[sessions] 为 null 是还在统计。 */
 @Composable
 internal fun ProjectSessionsPage(
     project: ProjectUsage,
@@ -542,14 +512,12 @@ internal fun ProjectSessionsPage(
     onOpen: (SessionUsage) -> Unit,
 ) {
     val dateFormat = remember { sessionDateFormat() }
-    // 大标题放不下整条路径：标题用最后一段，整条路径写在分组标题里
     val path = project.label
     MiuixPage(title = path.trimEnd('/').substringAfterLast('/').ifBlank { path }, onBack = onBack) {
         item(key = "sessions") {
             PreferenceGroup(
                 title =
                     "$path · ${Strings.settingsStorageSessionCount(project.sessions)} · ${Storage.size(project.bytes)}",
-                // 同名目录里是工具结果、子代理记录等。点一个会话回到侧栏并定位到它
                 footer = Strings.settingsStorageProjectFooter(),
             ) {
                 when {
@@ -585,7 +553,6 @@ internal fun ProjectSessionsPage(
     }
 }
 
-/** 一个会话占的空间；侧栏里有的会话点了定位过去（带箭头），没有的点了只提示一句。 */
 @Composable
 private fun SessionUsageRow(
     usage: SessionUsage,
@@ -595,7 +562,6 @@ private fun SessionUsageRow(
 ) {
     val named = summary?.let { it.title.ifBlank { it.shownPreview.take(40) } }?.ifBlank { null }
     val title = named ?: Strings.settingsStorageNoContent()
-    // 没有标题时的占位用说明灰，不和真叫这个名字的对话混在一起
     val titleColor =
         if (named != null) BasicComponentDefaults.titleColor()
         else
@@ -615,7 +581,6 @@ private fun SessionUsageRow(
     )
 }
 
-/** 会话一行的说明：最后更新的时间，进行中、已归档的注明；侧栏里没有的带上 id 的开头。 */
 private fun sessionUsageDetail(
     usage: SessionUsage,
     summary: SessionSummary?,
@@ -629,7 +594,6 @@ private fun sessionUsageDetail(
         )
         .joinToString(" · ")
 
-/** 会话一行里最后更新时间的写法：按界面语言取月、日、时、分的本地写法（简体中文是「M月d日 HH:mm」）。 */
 private fun sessionDateFormat(): SimpleDateFormat {
     val locale = Locale.forLanguageTag(UiLanguage.current)
     return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMdHHmm"), locale)

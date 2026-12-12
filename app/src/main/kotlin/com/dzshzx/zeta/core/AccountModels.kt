@@ -25,7 +25,6 @@ data class ClaudeAccount(
 fun planLabel(plan: String?, subscription: String?): String =
     plan?.trim().orEmpty().ifEmpty { subscription.orEmpty().replaceFirstChar { it.uppercase() } }
 
-/** 一台主机上的账号状态。 */
 @Immutable
 data class AccountsState(
     val current: ClaudeAccount?,

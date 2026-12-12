@@ -77,7 +77,6 @@ func (p *Page) aboutSection(c *ui.Context) {
 	})
 }
 
-// checkRow 是检查更新一行：右边是结果，点它再查一次；正在查、已有新版本时点不了。没查成时原因写在标题下面。
 func (p *Page) checkRow(l *widget.List, st update.Status) {
 	c := l.Context()
 	row := widget.Row{Title: locales.AboutCheck(), End: func() { checkResult(c, st) }}
@@ -90,7 +89,6 @@ func (p *Page) checkRow(l *widget.List, st update.Status) {
 	l.Row(row)
 }
 
-// checkResult 是检查更新那一行右边的结果字号（14 DIP）。
 func checkResult(c *ui.Context, st update.Status) {
 	k := widget.Of(c)
 	value := func(s string, color ui.Color) { ui.Text(c, s).FontSize(widget.SizeBodyM).TextColor(color).SingleLine() }
@@ -107,7 +105,6 @@ func checkResult(c *ui.Context, st update.Status) {
 	}
 }
 
-// releaseSection 是新版本一节：版本号、大小或进度，按钮管下载和安装；下面是更新说明。
 func (p *Page) releaseSection(c *ui.Context, st update.Status) {
 	m := st.Manifest
 	widget.Group(c, locales.AboutRelease(), locales.AboutReleaseFooter(), func(l *widget.List) {
@@ -200,7 +197,6 @@ func (p *Page) licenseSection(c *ui.Context) {
 	}
 }
 
-// license 是一项许可：一行标题，右边的箭头展开时朝下，展开后下面是全文。key 在整页里不重复。
 func (p *Page) license(l *widget.List, key, title string, text func() string) {
 	c := l.Context()
 	k := widget.Of(c)
@@ -235,7 +231,6 @@ func downloadProgress(done, total int64) float32 {
 	return float32(done) / float32(total)
 }
 
-// formatBytes 把字节数写成 12.3 MB 这样。
 func formatBytes(n int64) string {
 	const unit = 1024
 	if n < unit {
@@ -251,7 +246,6 @@ func formatBytes(n int64) string {
 	return fmt.Sprintf("%.1f %s", value, suffix)
 }
 
-// creditsSection 是鸣谢：桌面版参照和依靠的几个项目，点一行用浏览器打开它的主页（同手机版的「鸣谢」页，桌面版放在关于页里）。
 func creditsSection(c *ui.Context) {
 	widget.Group(c, locales.AboutCredits(), "", func(l *widget.List) {
 		for _, cr := range credits {

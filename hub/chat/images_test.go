@@ -31,7 +31,6 @@ func TestFindReadImageMainAndSubagent(t *testing.T) {
 		t.Fatal("未读取过的路径不应命中")
 	}
 
-	// 子代理通道：只查指定子代理的条目
 	if err := conv.Watch(ctx, SubagentTarget("tu-1"), true); err != nil {
 		t.Fatal(err)
 	}

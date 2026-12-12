@@ -3,8 +3,6 @@ package com.dzshzx.zeta.core.hub.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// ---- 草稿簿 `drafts.*`（对应 `hub/mobile/drafts_bridge.go`）----
-
 @Serializable
 internal data class DraftImageWire(
     val id: String = "",
@@ -54,8 +52,6 @@ internal data class DraftSaveParamsWire(
 
 @Serializable internal data class DraftImageReplyWire(val data: String = "")
 
-// ---- 常用指令 `prompts.*` ----
-
 @Serializable
 internal data class SavedPromptWire(
     val id: String = "",
@@ -79,8 +75,6 @@ internal data class PromptUpdateParamsWire(val id: String, val name: String, val
 
 @Serializable internal data class PromptMoveParamsWire(val id: String, val delta: Int)
 
-// ---- 附件上传与路径校验 `composer.*` ----
-
 @Serializable
 internal data class ComposerUploadParamsWire(
     val backend: String,
@@ -103,8 +97,6 @@ internal data class ComposerRemoveUploadParamsWire(val backend: String, val path
 internal data class ComposerCheckPathsParamsWire(val backend: String, val paths: List<String>)
 
 @Serializable internal data class ComposerCheckPathsReplyWire(val kinds: List<String?>? = null)
-
-// ---- 斜杠命令补全与设置命令判定 `composer.suggest` / `composer.complete` / `composer.settings_command` ----
 
 @Serializable
 internal data class ComposerSuggestParamsWire(

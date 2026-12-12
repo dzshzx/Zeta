@@ -64,8 +64,6 @@ internal object ClipboardHistory {
 
     private const val ORDER = "新的在前；合并了系统键盘（只留最近 20 条）和微信输入法的记录；编号是复制的时间，用 id 看全文"
 
-    // ---- 读 ----
-
     fun search(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
         val user = RootExec.androidUser
         val problems = mutableListOf<String>()
@@ -110,7 +108,6 @@ internal object ClipboardHistory {
         }
     }
 
-    /** 经 root 读一个文件，没有这个文件时返回 null。 */
     private fun readIfPresent(path: String): ByteArray? =
         try {
             RootFiles.read(path, MAX_DATABASE)
@@ -118,7 +115,6 @@ internal object ClipboardHistory {
             if (e.missing) null else throw e
         }
 
-    /** 从拷出来的微信输入法库 [db] 里读最近的剪贴板记录，新的在前。 */
     private fun queryWetype(db: File): List<ClipEntry> =
         SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READWRITE).use { database ->
             database
@@ -147,8 +143,6 @@ internal object ClipboardHistory {
         }
         return entries
     }
-
-    // ---- 解析 ----
 
     private val TAG = Regex("<[^>]*>")
 
@@ -205,8 +199,6 @@ internal object ClipboardHistory {
     fun wetypeEntry(time: Long, type: Long, content: String?, path: String?): ClipEntry =
         if (type == WETYPE_IMAGE) ClipEntry(time, path.orEmpty(), "图片")
         else ClipEntry(time, content.orEmpty())
-
-    // ---- 合并、筛选、排版 ----
 
     /** 几处的记录合在一起，时间新的在前；文字（去掉首尾空白）相同的只留最新那条。 */
     fun merge(vararg sources: List<ClipEntry>): List<ClipEntry> =

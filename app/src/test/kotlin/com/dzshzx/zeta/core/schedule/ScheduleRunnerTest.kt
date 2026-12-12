@@ -49,10 +49,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 定时任务的闹钟到点（[ScheduleRunner.fire]）和事件驱动生命周期：下一次从排定的时刻往后排、一次性的跑完就关、删掉的任务收掉闹钟；
- * 会话号一到就记下、等确认时提醒一次、轮次结束或闲下来即刻收尾（无轮询等待）。经 [InMemoryHubTransport] 穿过真实中枢桥接。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -177,7 +173,6 @@ class ScheduleRunnerTest {
         task("daily", rule)
         val planned = Schedules.nextTrigger(rule, Instant.now(), zone)!!.toEpochMilli()
 
-        // 闹钟早了 5 秒送达：下一次不能还是这一次
         runner.fire("daily", planned, now = planned - 5_000)
 
         val next = Schedules.nextTrigger(rule, Instant.ofEpochMilli(planned), zone)!!.toEpochMilli()
@@ -275,13 +270,11 @@ class ScheduleRunnerTest {
         val (convId, _) = awaitBgOpen(runtime, transport)
         assertEquals(RunOutcome.Running, records.record.lastRun?.outcome)
 
-        // 会话号到了：事件驱动立即记下，接着同一个对话的任务以后接着它
         pushConvState(transport, convId, busy = true, session = "s-new")
         assertEquals("s-new", records.record.sessionId)
         assertEquals("s-new", records.record.lastRun?.sessionId)
         assertTrue(runner.isRunning(records, "t"))
 
-        // 等确认：没人看着这个对话时立即提醒一次，同一个请求不再重复提醒
         val promptArr = buildJsonArray {
             add(
                 buildJsonObject {
@@ -299,7 +292,6 @@ class ScheduleRunnerTest {
         pushConvState(transport, convId, busy = true, session = "s-new", prompts = promptArr)
         val asked = confirmation()
         assertNotNull("等确认时应提醒", asked)
-        // 测试版的通知标题前面另有版本名
         val title = asked!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
         assertTrue(title, title.endsWith(Strings.scheduleNeedsConfirmTitle("巡检")))
         app.getSystemService(NotificationManager::class.java).cancelAll()
@@ -313,7 +305,6 @@ class ScheduleRunnerTest {
         )
         assertNull("同一个请求只提醒一次", confirmation())
 
-        // 回应了、答完了：事件驱动立即收尾，不再算在跑
         pushConvState(
             transport,
             convId,
@@ -346,12 +337,10 @@ class ScheduleRunnerTest {
             onlyOnChange = onlyOnChange,
         )
 
-    /** 核心那边这一轮开始、拿到会话号 [session]，事件驱动立即记下它。 */
     private fun started(transport: InMemoryHubTransport, convId: String, session: String) {
         pushConvState(transport, convId, busy = true, session = session)
     }
 
-    /** 核心那边这一轮答完（对话里是指令和回答 [answer]），事件驱动立即收尾。 */
     private fun answered(transport: InMemoryHubTransport, convId: String, answer: String) {
         val items = buildJsonArray {
             add(
@@ -384,10 +373,6 @@ class ScheduleRunnerTest {
         pushConvState(transport, convId, busy = false, items = items)
     }
 
-    /**
-     * 每条消息按发的人的权限模式跑：定时任务的两次都带着任务定的模式和拦管理工具的规则，第二次接着第一次开的同一个对话；
-     * 中间用户在这个对话里自己发的一条两样都不带（核心按用户的模式跑、撤掉规则）。
-     */
     @Test
     fun runsSendTheTasksModeAndRulesButTheUsersOwnMessageDoesNot() {
         val (runtime, transport) = setupRuntime()
@@ -424,10 +409,6 @@ class ScheduleRunnerTest {
         assertEquals(ScheduleTools.unattendedRules, second.params["rules"])
     }
 
-    /**
-     * 只在有变化时提醒，跑两次：第一次 Claude 上报没有变化，记成没有变化、不发通知；第二次上报有结果，记成完成，通知的正文是上报的摘要。 上报走手机工具
-     * report_scheduled_run 那条路（[ScheduleTools.report]），记在跑它的对话挂着的这次运行上。
-     */
     @Test
     fun onlyOnChangeStaysQuietUntilTheReportHasNews() {
         val (runtime, transport) = setupRuntime()

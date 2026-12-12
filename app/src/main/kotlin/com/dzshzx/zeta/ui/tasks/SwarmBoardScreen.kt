@@ -81,7 +81,6 @@ fun SwarmBoardScreen(
             conversation.fetchSwarmBoard(next)
         },
         onLoadEarlier = { onDone ->
-            // 传 0 交由中枢按未筛选的全量最早序号向前翻页，避免按成员筛选时卡在筛选后的最早帖子序号。
             conversation.loadSwarmEarlier(beforeSeq = 0, member = memberFilter) { _, err ->
                 onDone(err?.message)
             }
@@ -161,7 +160,6 @@ internal class SwarmBoardUiState(
     }
 }
 
-/** 无状态可测试的协同工作板界面（供生产与界面测试共用）。 */
 @Composable
 fun SwarmBoardPage(
     board: SwarmPage,
@@ -176,7 +174,6 @@ fun SwarmBoardPage(
             cb(true, false, null)
         },
     onOpenMember: (String) -> Unit = {},
-    /** 回到这个协同工作板所在的对话（看不了时提示块给的出路）。 */
     onOpenConversation: () -> Unit = onBack,
 ) {
     val ui =
@@ -195,7 +192,6 @@ fun SwarmBoardPage(
             ui.channelFilter = effectiveChannel
         }
     }
-    // 中枢给的是从旧到新；这里新的在上，往下翻是更早的
     val displayedMessages =
         remember(board.messages, effectiveChannel) {
             filterMessagesByChannel(board.messages, effectiveChannel).asReversed()
@@ -336,7 +332,6 @@ private fun LazyListScope.swarmPageItems(
 ) {
     if (board.remoteUnsupported) {
         item(key = "swarm-remote-unsupported") {
-            // 第一句是为什么看不了（中枢给的，带着在哪），第二句是出路：点了回到对话看协调者的汇报
             ListNotice(
                 text = board.remoteNotice.ifBlank { Strings.swarmRemoteFallback() },
                 tone = StatusTone.Warning,
@@ -391,7 +386,7 @@ private fun LazyListScope.swarmPageItems(
 }
 
 private fun feedHeaderCount(board: SwarmPage, statusHint: String?): Int {
-    var count = 2 // tabs + filters
+    var count = 2
     if (board.readError.isNotBlank()) count++
     if (!statusHint.isNullOrBlank()) count++
     return count
@@ -408,7 +403,6 @@ private fun SwarmFeedEffects(
     onLocated: (Int) -> Unit,
     onClearHighlight: () -> Unit,
 ) {
-    // 点击 #序号 定位后滚动到目标帖并短暂高亮
     LaunchedEffect(tab, pendingLocateSeq, displayedMessages) {
         val targetSeq = pendingLocateSeq ?: return@LaunchedEffect
         if (tab != SwarmTab.Feed) return@LaunchedEffect

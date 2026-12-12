@@ -114,7 +114,6 @@ private class ChatMarkerProcessor(holder: ProductionHolder, original: String) :
     }
 }
 
-/** 一个确认能闭合的块级公式：开、关定界符的位置，以及它覆盖到哪一行的行尾。 */
 private class BlockMathPlan(
     val open: Int,
     val pieces: List<IntRange>,
@@ -228,7 +227,6 @@ private class BlockMathProvider(private val original: String) :
         return null
     }
 
-    /** 公式里的下一行去掉容器前缀后的（起始偏移，内容）；离开了当前容器或是代码围栏行时 null。 */
     private fun lineContent(
         linePos: LookaheadText.Position,
         constraints: MarkdownConstraints,
@@ -247,10 +245,6 @@ private class BlockMathProvider(private val original: String) :
             line.getOrNull(lead + 2) != '$'
 }
 
-/**
- * 这一行（[from]..[to] 区间）是不是以闭合的 `$$` 结尾：不是时 null；以 `$$` 结尾但条件不满足（前面紧挨 `$`、被转义、中间夹着 `$$`）时 -1；满足时返回结尾
- * `$$` 在 [text] 里的位置。
- */
 internal fun closingDollars(text: CharSequence, from: Int = 0, to: Int = text.length): Int? {
     var end = to
     while (end > from && text[end - 1].let { it == ' ' || it == '\t' || it == '\r' }) end--
@@ -281,7 +275,6 @@ private fun backslashesBefore(text: CharSequence, from: Int, at: Int): Int {
     return n
 }
 
-/** 块级公式本身：不解析里面的行，到预先算好的闭合行行尾结束。 */
 private class BlockMathMarkerBlock(
     constraints: MarkdownConstraints,
     holder: ProductionHolder,
@@ -379,7 +372,6 @@ private class ChatMathParser : SequentialParser {
         return consumed
     }
 
-    /** 第 [d] 个美元记号配上的结尾在 [dollars] 里的下标，配不上时 -1。 */
     private fun closerFor(text: CharSequence, dollars: List<TokensCache.Iterator>, d: Int): Int {
         val open = dollars[d]
         when (open.length) {
@@ -418,7 +410,6 @@ private class ChatMathParser : SequentialParser {
         return !next.isAsciiWord() && next != '$'
     }
 
-    /** 链接（行内、引用式）占的记号区间：里面的 `$` 不当公式。 */
     private fun linkRanges(tokens: TokensCache, rangesToGlue: List<IntRange>): List<IntRange> {
         val found = ArrayList<IntRange>()
         val scanIndex = LinkParserUtil.ScanIndex(tokens, rangesToGlue)
@@ -440,6 +431,5 @@ private class ChatMathParser : SequentialParser {
     }
 }
 
-/** ASCII 字母、数字或下划线：贴着它们的 `$` 不开、不关公式。 */
 internal fun Char.isAsciiWord(): Boolean =
     this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this == '_'

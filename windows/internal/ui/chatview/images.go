@@ -15,10 +15,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// errNoLoader：调用方没给取这种图的函数。
 var errNoLoader = errors.New("没有取图片的办法")
 
-// imageEntry 是一张图的载入结果。载入在单独的 goroutine 里做，做完置 done。
 type imageEntry struct {
 	mu  sync.Mutex
 	bmp *ui.Bitmap
@@ -44,7 +42,6 @@ type imageCache struct {
 	loaded func(im items.Image, data []byte, mime string)
 }
 
-// image 返回这个列表里的一张图：还在载入时 done 为 false，第一次见到时在后台开始载入（取法见 fetcher），载完让窗口重画。
 func (ch *Chat) image(c *ui.Context, im items.Image) (bmp *ui.Bitmap, done bool, err error) {
 	ic, key := &ch.images, im.CacheKey()
 	e, ok := ic.entries[key]
@@ -113,7 +110,6 @@ func ImageBytes(im items.Image, load func(file, ref string, maxEdge, minEdge int
 	return nil, fmt.Errorf("不认识的图片种类 %q", im.Kind)
 }
 
-// imageBytes 是这个列表里一张图的原始数据：回答里写的图（file、remote、linked）经 LoadMarkdownImage 取，别的同 ImageBytes。阻塞。
 func (ch *Chat) imageBytes(im items.Image) ([]byte, error) {
 	switch im.Kind {
 	case items.File:
@@ -130,7 +126,6 @@ func (ch *Chat) imageBytes(im items.Image) ([]byte, error) {
 	return ImageBytes(im, ch.LoadImage, ch.LoadInlineImage)
 }
 
-// fetcher 返回取图 im 原始数据的函数（阻塞，在后台调）；主机文件读不到时的 ReadFrom 回退已由中枢 MarkdownImageLoader 处理。
 func (ch *Chat) fetcher(im items.Image) func() ([]byte, error) {
 	return func() ([]byte, error) { return ch.imageBytes(im) }
 }
@@ -163,7 +158,6 @@ func (ch *Chat) exportable(key string) string {
 	return e.mime
 }
 
-// thumbnail 是固定大小、裁切填满的小图（用户消息带的图）。
 func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
 	ch.cover(c, im, size, size, 0.5)
 }
@@ -207,7 +201,6 @@ func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {
 	return float32(w) / float32(h)
 }
 
-// cover 是裁切填满 w×h 的一张图：还在取时是浅灰的占位，取不到时是一个图标。y 是上下裁掉时露出哪一段（ObjectPosition 的 y：0 是顶上，0.5 是中间）。
 func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 	k := widget.Of(c)
 	bmp, done, err := ch.image(c, im)
@@ -225,7 +218,6 @@ func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 	box.Label(locales.ChatImageLoading())
 }
 
-// thumbRadius 是聊天里图的圆角（thumbnail、picture），看大图开合时从它变到 0。
 const thumbRadius = widget.RadiusCard
 
 // 按原比例显示的图（工具结果里的）：最宽这么多，很高的图限制高度，免得一张图占满几屏。
@@ -234,7 +226,6 @@ const (
 	imageMaxHeight = 340
 )
 
-// picture 是按原比例铺开的一张图；网络图先是「加载图片」，点了才取。
 func (ch *Chat) picture(c *ui.Context, im items.Image) {
 	if ch.waitsForTap(im) {
 		ch.remotePrompt(c, im)
@@ -257,7 +248,6 @@ func (ch *Chat) picture(c *ui.Context, im items.Image) {
 	}
 }
 
-// fitSize 是图按原比例放进最大宽高后的大小（像素当作 DIP）。
 func fitSize(bmp *ui.Bitmap) (w, h float32) {
 	iw, ih := bmp.Size()
 	if iw <= 0 || ih <= 0 {
@@ -280,8 +270,6 @@ func imageError(err error) string {
 	return locales.ChatImageUnavailableWhy(err.Error())
 }
 
-// waitsForTap：网络图还没经用户点过（同手机版的 waitsForTap，访问图片地址会把这台电脑的 IP 交给对方的服务器）。
-// 设置里开着「自动加载网络图片」（AutoLoadRemote）时不等。
 func (ch *Chat) waitsForTap(im items.Image) bool {
 	if !im.Remote() || ch.allowed[im.CacheKey()] || ch.AutoLoadRemote != nil && ch.AutoLoadRemote() {
 		return false
@@ -290,7 +278,6 @@ func (ch *Chat) waitsForTap(im items.Image) bool {
 	return !started
 }
 
-// remotePrompt 是网络图取之前的一行「加载图片 · 网站」（同手机版的 RemoteImagePrompt），点了取图。
 func (ch *Chat) remotePrompt(c *ui.Context, im items.Image) {
 	k := widget.Of(c)
 	site := im.URL[strings.Index(im.URL, "://")+3:]

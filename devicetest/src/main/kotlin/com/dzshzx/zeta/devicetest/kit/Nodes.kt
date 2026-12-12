@@ -1,10 +1,8 @@
 package com.dzshzx.zeta.devicetest.kit
 
-/** 一个带文字或说明的控件，坐标是它在所在屏上的中心。 */
 data class Node(val x: Int, val y: Int, val text: String, val desc: String) {
     fun matches(re: Regex) = re.containsMatchIn(text) || re.containsMatchIn(desc)
 
-    /** 点它的中心。 */
     fun tap(display: Int = 0) {
         Device.sh("input -d $display tap $x $y")
     }
@@ -40,7 +38,6 @@ object Nodes {
         return Node(f[0].toInt(), f[1].toInt(), f[2], f[3])
     }
 
-    /** 文字或说明对得上 [pattern] 的控件。 */
     fun matching(pattern: String, display: Int = 0): List<Node> {
         val re = Regex(pattern)
         return on(display).filter { it.matches(re) }

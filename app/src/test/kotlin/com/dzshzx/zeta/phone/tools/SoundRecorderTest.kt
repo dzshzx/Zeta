@@ -9,7 +9,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 录音的文字都是编造的。 */
 class SoundRecorderTest {
     private fun row(vararg pairs: Pair<String, String?>): Row = pairs.associate { (key, value) ->
         key to (value?.let(::JsonPrimitive) ?: JsonNull) as JsonElement
@@ -47,7 +46,6 @@ class SoundRecorderTest {
 
     @Test
     fun summaryTakesThemeAndBody() {
-        // 旧的只有 resultContent，正文里可能还套着 JSON
         assertEquals(
             "要点一\n要点二",
             SoundRecorder.summary(
@@ -78,7 +76,6 @@ class SoundRecorderTest {
                 listOf(row("original_content" to "不该用到")),
             )
         assertEquals("录音机备注：周会\n录音机摘要：\n主题：排期\n定了下周的排期\n录音机转写：\n说话人1：大家好\n开始吧\n说话人3：好", text)
-        // 没有逐句的，用整段的
         assertEquals(
             "录音机转写：\n整段文字",
             SoundRecorder.format(

@@ -22,7 +22,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 自动压缩、压缩时机、自动标题、定时任务、通知触发各台设备各是各的；删掉一台，它名下的一起删。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -63,7 +62,6 @@ class HostClaudeTest {
             backend = backend,
         )
 
-    /** 各台设备的本地 Claude 选项（自动压缩、压缩时机、自动标题）按设备独立维护，互不影响。 */
     @Test
     fun perHostClaudeLocalSettingsAreIsolated() {
         testDeviceHarness(app).use { h ->

@@ -88,8 +88,6 @@ type Prompt struct {
 	PeerCanDeliver bool   `json:"peer_can_deliver,omitempty"`
 	PeerCanAlways  bool   `json:"peer_can_always,omitempty"`
 
-	// 两种都有的。
-
 	// Notice 是通知里的一句：在等什么（源语言）。NoticeCode、NoticeArgs 是它的种类码和参数，
 	// 客户端按自己的语言出字（NoticeIn）。
 	Notice     string         `json:"notice"`
@@ -347,5 +345,4 @@ func (p *Prompt) AgentLabelIn(lang string) string {
 	return locales.Msg{Key: p.AgentLabelCode}.InOr(lang, p.AgentLabel)
 }
 
-// notBlank：去掉首尾空白后还有字。
 func notBlank(s string) bool { return strings.TrimSpace(s) != "" }

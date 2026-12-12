@@ -57,7 +57,6 @@ func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine(sid))
 
-	// 发出 swarm 工具调用并在 tool_result 到达前写入快照（标题故意与工具入参不同，证明来源是快照而非旧回放）
 	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"sw-1","name":"swarm","input":{"action":"title","title":"ReplayIgnored"}}]}}`)
 	mu.Lock()
 	snap = &sessionproto.SwarmSnapshot{
@@ -92,7 +91,6 @@ func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
 	if sw["workingCount"] != float64(1) {
 		t.Fatalf("swarm.workingCount = %v, want 1", sw["workingCount"])
 	}
-	// 快变字段不得混入 conv.state.swarm
 	for _, forbidden := range []string{"messages", "plan", "channels", "alerts"} {
 		if _, exists := sw[forbidden]; exists {
 			t.Fatalf("conv.state.swarm 不应包含快变字段 %q：%v", forbidden, sw)
@@ -143,7 +141,6 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
 	c, l := h.conv(1, "a"), h.link(0)
 
-	// init + 1 个普通后台任务 + 结束本轮，此时 1 个后台任务 + 2 个工作中 swarm 成员 = 3
 	h.feed(c, l,
 		initLine(sid),
 		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"id":"t1"}]}`,
@@ -155,14 +152,12 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 		t.Fatalf("应计入后台任务与 swarm 工作中成员：got %v, want background/3", act)
 	}
 
-	// 普通后台任务清零后，仅靠 swarm 的 2 个工作中成员仍保持 background 且阻止空闲回收
 	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`)
 	act2 := h.activityOf(9)[sid].(map[string]any)
 	if act2["activity"] != "background" || act2["tasks"] != float64(2) {
 		t.Fatalf("仅 swarm 工作中时 conv.activity 不对：%v", act2)
 	}
 
-	// 客户端放开对话：无 holder，但进程存活且有 2 个工作中 swarm 成员，绝不能被空闲回收
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
 	start := time.Now()
 	releasable := func(at time.Time) bool {
@@ -173,7 +168,6 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 		t.Fatal("有工作中 swarm 成员时不应允许空闲释放 agy 进程")
 	}
 
-	// 低频轮询仍在运行：模拟成员全部结束（WorkingCount -> 0）
 	mu.Lock()
 	curSnap = &sessionproto.SwarmSnapshot{
 		SessionID:    sid,
@@ -193,7 +187,6 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 		return entry != nil && entry["activity"] == "idle" && entry["tasks"] == nil
 	}, "轮询更新 swarm 完成后 conv.activity 切回 idle")
 
-	// 成员全部停下后，闲置满 releaseAfter 即可正常释放进程
 	if releasable(start) || releasable(start.Add(releaseAfter-time.Second)) {
 		t.Fatal("未满 releaseAfter 不应释放")
 	}
@@ -201,12 +194,9 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 		t.Fatalf("满 releaseAfter 后应释放进程：left=%v", l.left)
 	}
 
-	// 进程释放且无观察者后，轮询 goroutine 应立即停止
 	c.bg.Wait()
 }
 
-// 有人拿着、没有成员在干活、协调者也没在回答时，磁盘状态轮询放慢到空闲间隔；有成员干活、协调者在回答或没人拿着时回到低频间隔。
-// 间隔都设得很长，定时器不会到点，只看对话排下的是哪个间隔。
 func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	const (
 		sid      = "7a111111-1111-1111-1111-111111111111"
@@ -250,7 +240,6 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine(sid), resultOK)
 
-	// scheduled 是对话现在排下的轮询间隔；reread 为真时先照看板重读一次再看
 	scheduled := func(step string, reread bool) time.Duration {
 		t.Helper()
 		v, err := c.Call(func() (any, error) {
@@ -277,7 +266,6 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	if got := interval("成员都停下"); got != idlePoll {
 		t.Fatalf("成员都停下后应再放慢：got %v", got)
 	}
-	// 协调者开始回答时不等看板重读，当场换回低频间隔
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 	if got := scheduled("协调者开始回答", false); got != slowPoll {
 		t.Fatalf("协调者开始回答时应当场换回低频间隔：got %v", got)
@@ -290,7 +278,6 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 		t.Fatalf("协调者答完、没有成员干活时应放慢：got %v", got)
 	}
 
-	// 没人拿着时不放慢：对话闲着满 releaseAfter 会连进程一起收掉，被唤醒的成员要赶在那之前发现
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
 	if got := interval("没人拿着"); got != slowPoll {
 		t.Fatalf("没人拿着、进程还在时应用低频间隔：got %v", got)
@@ -304,7 +291,6 @@ func TestAgySwarmHistoricalSessionDoesNotBlockRelease(t *testing.T) {
 			if session != sid {
 				return nil
 			}
-			// 历史会话磁盘记录上残留 working 成员，但当前并无存活进程
 			return &sessionproto.SwarmSnapshot{
 				SessionID:    sid,
 				Title:        "Crashed Historical Swarm",
@@ -329,7 +315,6 @@ func TestAgySwarmHistoricalSessionDoesNotBlockRelease(t *testing.T) {
 	}
 
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
-	// 放开对话且无进程后，低频轮询应立刻停止，且闲置满 releaseAfter 可正常回收
 	c.bg.Wait()
 	now := time.Now()
 	v1, _ := c.Call(func() (any, error) { return c.releasable(now), nil })

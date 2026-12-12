@@ -14,7 +14,6 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.titleSaid
 
-/** 浮窗上带着的屏幕：应用名、截图缩略图，以及用户是不是把它去掉了。 */
 @Immutable
 internal data class ScreenChip(
     val app: String,
@@ -76,12 +75,10 @@ internal sealed interface ReplyEntry {
     ) : ReplyEntry
 }
 
-/** 把对话条目整理成面板上的几行。纯函数：同样的输入每次得到相等的结果。 */
 internal object AssistantReplies {
     /** 对话还没开起来时先显示的那一问的 key；条目 id 由核心生成，不含空格，撞不上。 */
     private const val ASKING_KEY = "assistant asking"
 
-    /** 状态行的 key。 */
     private const val STATUS_KEY = "assistant status"
 
     fun view(
@@ -92,7 +89,6 @@ internal object AssistantReplies {
         asking: String? = null,
     ): ReplyView {
         val entries = ArrayList<ReplyEntry>(items.size + 2)
-        // 带上的屏幕只画在全对话的第一问上
         var firstScreen = screen
         for (item in items) {
             val entry = entryOf(item, firstScreen) ?: continue
@@ -121,7 +117,6 @@ internal object AssistantReplies {
             is NoticeItem -> item.takeIf { it.error }?.let(ReplyEntry::Problem)
         }
 
-    /** 最后一问之后（[tail]）要不要再加一行状态，加什么。 */
     private fun statusOf(tail: List<ReplyEntry>, busy: Boolean, waitingFor: String?): ReplyEntry? =
         when {
             waitingFor != null ->
@@ -138,7 +133,6 @@ internal object AssistantReplies {
             else -> null
         }
 
-    /** 这一行自己就说明了 Claude 正在干什么：回答、正在写的中间说明、还有步骤在跑的工作组。 */
     private fun speaking(last: ReplyEntry?): Boolean =
         when (last) {
             is ReplyEntry.Answer -> true
@@ -148,7 +142,6 @@ internal object AssistantReplies {
         }
 }
 
-/** 工作组标题行的文字：在跑时说正在做哪一步，做完了数思考和工具调用的次数。 */
 internal object WorkSummary {
     /** 「正在分析任务」，按当前界面语言取。 */
     val ANALYZING: String
@@ -172,7 +165,6 @@ internal object WorkSummary {
     }
 }
 
-/** 去掉首尾空白后的字符数，不分配新串。 */
 private fun trimmedLength(text: String): Int {
     var start = 0
     var end = text.length

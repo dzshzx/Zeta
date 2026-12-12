@@ -39,7 +39,6 @@ func TestEditResendThroughCore(t *testing.T) {
 	}
 }
 
-// rounds 是聊天列表里的提问和回答，「类别:正文」用「 | 」连起来。
 func rounds(app *Page) string {
 	var out []string
 	for _, it := range app.pane.list.Items() {
@@ -50,7 +49,6 @@ func rounds(app *Page) string {
 	return strings.Join(out, " | ")
 }
 
-// startEditing 右键聊天里写着 text 的气泡选「编辑」，核对输入栏换成了它。侧栏和标题上也有这句话：点最靠右的那处。
 func (f *coreFixture) startEditing(t *testing.T, text string) {
 	t.Helper()
 	var bubble ui.Rect

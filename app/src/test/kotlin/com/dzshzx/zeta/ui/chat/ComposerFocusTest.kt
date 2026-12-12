@@ -22,7 +22,6 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 软键盘收起时 [Composer] 自动清除输入框焦点（消除静止阅读态光标 2 fps 闪烁）；发送消息时不主动清焦点，避免打断连续输入排队消息。 */
 class ComposerFocusTest : ComposeUiTest() {
     private fun dispatchIme(visible: Boolean) {
         val keyboardPx = if (visible) with(compose.density) { 320.dp.roundToPx() } else 0
@@ -110,7 +109,6 @@ class ComposerFocusTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertIsFocused()
 
-        // 外接键盘等场景下软键盘一直不可见，收到一次 ime=false 的 insets 分发也不误清焦点
         dispatchIme(visible = false)
         compose.onNode(hasSetTextAction()).assertIsFocused()
     }

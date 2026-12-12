@@ -24,7 +24,6 @@ func (q *fakeAgyQuota) QueryDropped()             {}
 func (q *fakeAgyQuota) Subscribed() bool          { return q.subscribed }
 func (q *fakeAgyQuota) Usage(raw json.RawMessage) { q.usages = append(q.usages, string(raw)) }
 
-// toolOf 是 d 里工具 name 给对话的部件，没有时先建上，测试往里填假的。
 func toolOf(d *Deps, name string) *Harness {
 	if d.Harnesses == nil {
 		d.Harnesses = map[string]*Harness{}
@@ -35,7 +34,6 @@ func toolOf(d *Deps, name string) *Harness {
 	return d.Harnesses[name]
 }
 
-// agyTool 是 d 里 Antigravity 给对话的部件（toolOf）。
 func agyTool(d *Deps) *Harness { return toolOf(d, sessionproto.HarnessAgy) }
 
 func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
@@ -209,7 +207,6 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 		}
 	}
 
-	// 再跑一轮：第一轮无 fork_message_id 时中间轮不可分支；带 fork_message_id 的中间轮可按点分支但仍不可撤回
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二步"})
 	h.feed(c, l, initLine(sid))
 	h.feed(c, l, answerLines("m3", "完成")...)
@@ -228,7 +225,6 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 		t.Fatal("agy 无锚点的中间轮分支应当失败")
 	}
 
-	// 再跑第三轮：第二轮带 fork_message_id="step-3"，应标记 forkable=true 且 rewindable=false
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第三步"})
 	h.feed(c, l, initLine(sid))
 	h.feed(c, l, answerLines("m3b", "第三轮完成")...)
@@ -239,7 +235,6 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	if u2["forkable"] != true || u2["rewindable"] == true {
 		t.Fatalf("agy 带锚点的中间轮应标记可分支不可撤回：u2=%v", u2)
 	}
-	// 中间轮分支：启动参数带 --resume <sid> --fork-session --fork-message-id step-3，且不发 rewind_conversation
 	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "mid", "last": a2["id"]})
 	mid := h.conv(1, "mid")
 	h.call(1, "conv.send", map[string]any{"conv": "mid", "text": "从中间轮接着问"})
@@ -261,7 +256,6 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 		t.Fatalf("中间轮分支拿到新会话号不对：session=%v forkSource=%q", h.clientState(1, "mid")["session"], mid.forkSource)
 	}
 
-	// 从最后一轮分支：保留 agy 引擎，发第一条消息时带 --resume <原会话> --fork-session（不带 --fork-message-id）且不发 rewind_conversation
 	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": a3["id"]})
 	b := h.conv(1, "b")
 	if h.clientState(1, "b")["harness"] != "agy" {
@@ -289,7 +283,6 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	if h.clientState(1, "b")["session"] != sid2 || b.forkSource != sid {
 		t.Fatalf("分支拿到新会话号不对：session=%v forkSource=%q", h.clientState(1, "b")["session"], b.forkSource)
 	}
-	// 退出重连后直接 --resume 新会话号，不再带 --fork-session
 	bl.emit(host.Exit{Code: 0})
 	h.settle(b)
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再问"})
@@ -310,7 +303,6 @@ func TestAgyStepInjectNonCancellableAndInterruptUpgrade(t *testing.T) {
 	initReqID := initReqs[0]["request_id"].(string)
 	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"capabilities":["step_inject_non_cancellable_v1"]}}}`)
 
-	// 默认档（after_step）：已递入 agy 桥接，标记 can_cancel=false，拒绝单条撤回/删除
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话一"})
 	queued := h.state(1, "queued").([]any)
 	if len(queued) != 1 {
@@ -320,13 +312,11 @@ func TestAgyStepInjectNonCancellableAndInterruptUpgrade(t *testing.T) {
 	if q0["wait_mode"] != "after_step" || q0["can_cancel"] != false {
 		t.Fatalf("agy after_step 应标记 can_cancel=false：%v", q0)
 	}
-	// 尝试单条撤回：后端必须拒绝，不发 cancel_async_message
 	h.call(1, "conv.cancel", map[string]any{"conv": "a", "uuid": q0["uuid"], "recall": true})
 	if len(l.lines("control_request/cancel_async_message")) != 0 {
 		t.Fatal("can_cancel=false 的消息不应发 cancel_async_message")
 	}
 
-	// 仍可点击闪电（conv.steer）升级为立即打断并重发
 	h.call(1, "conv.steer", map[string]any{"conv": "a"})
 	reqs := l.lines("control_request/interrupt")
 	if len(reqs) != 1 || reqs[0]["request"].(map[string]any)["cancel_queued"] != true {
@@ -401,13 +391,11 @@ func TestAgyModelSwitchClearsIncompatibleEffort(t *testing.T) {
 		t.Fatalf("设置 xhigh 后 effort=%v", h.state(1, "effort"))
 	}
 
-	// 切到不支持 xhigh 的 Claude Opus 5.5，effort 清空。
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5"})
 	if h.state(1, "effort") != nil {
 		t.Fatalf("切到不支持 xhigh 的模型后 effort 应清空：%v", h.state(1, "effort"))
 	}
 
-	// 设回 high，再切到不可调的 Orchestrator，effort 也清空。
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-pro-orchestrator-neon"})
 	if h.state(1, "effort") != nil {
@@ -430,7 +418,6 @@ func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5"})
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
 
-	// Claude -> agy：清空跨引擎残留状态并加载 agy 的缓存模型。
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "agy"})
 	if h.state(1, "model") != nil || h.state(1, "effort") != nil || h.state(1, "agent") != nil {
 		t.Fatalf("切到 agy 后 model/effort/agent 应清空：model=%v effort=%v agent=%v",
@@ -443,7 +430,6 @@ func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
 		t.Fatalf("切到 agy 后未重载缓存模型：%s", models)
 	}
 
-	// agy 下设置 mode/agent/sandbox/allow_all/model/effort 后切回 Claude：全部清理并重载 Claude 缓存模型。
 	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "plan"})
 	h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "planner"})
 	h.call(1, "conv.set_sandbox", map[string]any{"conv": "a", "sandbox": true})
@@ -544,7 +530,6 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 	h := newAgyHarness(t, nil)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 
-	// 模型清单尚未拉取时，Orchestrator 也应识别为不可调并清空已选思考强度
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-pro-orchestrator-neon"})
 	if h.state(1, "effort") != nil {
@@ -568,7 +553,6 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 		t.Fatalf("initialize current_model 未更新 reported_model：%v", h.state(1, "reported_model"))
 	}
 
-	// 传入带思考强度后缀的变体模型 ID（如历史记录遗留的 claude-opus-5-5-high），应回落匹配基础模型支持的档位
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
 	flagBefore := len(l.lines("control_request/apply_flag_settings"))
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5-high"})
@@ -586,7 +570,6 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 		}
 	}
 
-	// set_model 失败时回滚 effort 并补发 apply_flag_settings 恢复后端思考强度覆盖
 	setModelReqs := l.lines("control_request/set_model")
 	setModelReqID := setModelReqs[len(setModelReqs)-1]["request_id"].(string)
 	flagBeforeRollback := len(l.lines("control_request/apply_flag_settings"))
@@ -611,7 +594,6 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 		t.Fatalf("切到支持 medium 的变体模型 ID 时应保留 medium：%v", h.state(1, "effort"))
 	}
 
-	// conversation_reset 后应主动查询一次 get_context_usage 与 get_settings
 	cuBefore := len(l.lines("control_request/get_context_usage"))
 	gsBefore := len(l.lines("control_request/get_settings"))
 	h.feed(c, l, `{"type":"conversation_reset","new_conversation_id":"new-sid-after-clear"}`)

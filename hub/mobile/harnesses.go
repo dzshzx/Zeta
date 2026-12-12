@@ -20,21 +20,18 @@ func init() {
 	})
 }
 
-// saidHarnesses 是一份描述按一种语言说好的结果，按设备缓存（Core.said，只在核心的 goroutine 上读写）。
 type saidHarnesses struct {
-	src  *sessionproto.HarnessInfo // 说的是哪一份：那份切片的头一项（中枢给的同一份描述总是同一个切片，换了一份才换）
+	src  *sessionproto.HarnessInfo
 	lang string
 	out  *[]sessionproto.HarnessInfo
 }
 
-// harnesses 是设备 backend（空是中枢编进去的那份）的工具描述，按现在的界面语言说好。描述和语言都没变时给上次的同一个指针，
-// 所以带着它的 Device 仍能用 == 比较（state.delta 靠它判断设备变了没有），也不用每次出状态都重说一遍。
 func (c *Core) harnesses(backend string) *[]sessionproto.HarnessInfo {
 	src, lang := hub.BuiltinHarnesses(), i18n.Locale()
 	if backend != "" {
 		src = c.hub.Harnesses(backend)
 	}
-	head := &src[0] // 中枢给的描述不会是空的（编进去的那份不空，核心答空的不存）
+	head := &src[0]
 	if s, ok := c.said[backend]; ok && s.src == head && s.lang == lang {
 		return s.out
 	}

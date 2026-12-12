@@ -187,8 +187,7 @@ type Step struct {
 	Look
 	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
 	agent string
-	// rev 是这步被归约器改动过几次，供 work 工作组按单步增量推送。
-	rev int
+	rev   int
 }
 
 // Rev 返回这步被归约器改动过的次数。
@@ -245,7 +244,6 @@ type DiffLine struct {
 	New  int    `json:"new,omitempty"`
 }
 
-// setResult 把核心自己写的结果 m 记成这一步的结果：Result 是源语言，另带种类码和参数。
 func (s *Step) setResult(m locales.Msg) {
 	s.Result, s.ResultCode, s.ResultArgs = m.String(), m.Key, m.Args
 }

@@ -26,7 +26,6 @@ type Note struct {
 	Open            func()
 }
 
-// noteID 是会话的通知编号；还没有会话号的新对话共用一个。
 func noteID(backend, session string) string {
 	if session == "" {
 		return "zeta-new"
@@ -92,7 +91,6 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	}
 }
 
-// finishedBody 决定完成通知正文：优先用本轮回复（或失败提示）的纯文本开头，没有时按结局短语或兜底文案。
 func finishedBody(preview, outcome, fallback string) string {
 	if s := strings.TrimSpace(preview); s != "" {
 		return s
@@ -103,7 +101,6 @@ func finishedBody(preview, outcome, fallback string) string {
 	return fallback
 }
 
-// notify 发通知 n；waiting：它说的是等你回应，请求处理掉了要撤（withdraw）。同编号的后一条换掉前一条，换成答完了的那句就不必再撤。
 func (a *Page) notify(n Note, waiting bool) {
 	a.shell.Window().Notify(n)
 	if !waiting {
@@ -116,7 +113,6 @@ func (a *Page) notify(n Note, waiting bool) {
 	a.waitingNotes[n.ID] = true
 }
 
-// withdraw 撤掉编号 id 的通知，如果它还是等你回应的那条。
 func (a *Page) withdraw(id string) {
 	if a.waitingNotes[id] {
 		delete(a.waitingNotes, id)
@@ -124,7 +120,6 @@ func (a *Page) withdraw(id string) {
 	}
 }
 
-// openListed 打开会话 s：侧栏列表里有它时用列表里的那份（带记录文件、标题），已经开着时什么也不做。
 func (a *Page) openListed(s hostlink.Session) {
 	for _, x := range a.hub.Sessions() {
 		if x.Backend == s.Backend && x.ID == s.ID {
@@ -135,7 +130,6 @@ func (a *Page) openListed(s hostlink.Session) {
 	a.shell.OpenSession(s)
 }
 
-// waitingText 是等回应的请求在通知上的一句（同手机版 AlertNotice：提问和 MCP 表单要你回答，别的要你确认）。
 func waitingText(pr prompt.Prompt) string {
 	switch {
 	case pr.Kind == prompt.KindPeerHold:

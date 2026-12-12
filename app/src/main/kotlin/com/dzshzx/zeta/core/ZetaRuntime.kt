@@ -9,12 +9,6 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 
-/**
- * 应用启动处的纯模块装配容器：只持有并装配各自独立的深度模块（[deviceSettings]、[conversations]、
- * [sessionList]、[drafts]、[prompts]、[accounts]、[platform]、[host]、[bridge]），不提供任何薄转发包装方法。
- *
- * 界面、服务、广播接收器与单元测试均按需直接取用自己真正依赖的单个模块。
- */
 class ZetaRuntime
 internal constructor(
     val context: Application,
@@ -225,7 +219,6 @@ internal constructor(
             if (existing != null) action(existing)
         }
 
-        /** 测试专用：替换或清空进程级装配单例。 */
         internal fun setForTest(runtime: ZetaRuntime?) {
             synchronized(this) {
                 current = runtime

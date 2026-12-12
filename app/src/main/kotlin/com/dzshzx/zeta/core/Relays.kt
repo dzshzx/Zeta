@@ -33,7 +33,6 @@ data class RelayModel(
     /** 该模型支持的思考强度档位；明确不可调时为空列表，未声明时为 null。 */
     val effortLevels: List<String>? = null,
 ) {
-    /** 列表里显示的名字：有显示名用显示名，没有用 id。 */
     val title: String
         get() = displayName.ifBlank { id }
 }
@@ -69,7 +68,6 @@ data class RelayDraft(
         harness: String = Harnesses.DEFAULT,
     ): String? {
         val name = name.trim()
-        // 默认配置目录那个号用工具名（Claude Code 的 claude，Antigravity 的 agy），中转不能叫它
         val reserved = name == Harnesses.normalize(harness)
         val optional = Harnesses.desc(harness).relayUrlOptional && baseUrl.isBlank()
         val badUrl = !optional && !validBaseUrl(baseUrl)
@@ -86,7 +84,6 @@ data class RelayDraft(
     }
 
     companion object {
-        /** 中转与账号目标的名字写法：小写字母、数字和连字符，字母或数字开头，至多 32 个字符（核心 `helper/claudeswitch` 同款规则）。 */
         private val NAME = Regex("^[a-z0-9][a-z0-9-]{0,31}$")
 
         private const val MAX_MODEL = 200

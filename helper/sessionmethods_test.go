@@ -17,16 +17,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// 核心的 sessions.* 方法：经真的 serve 和核心走，临时 HOME 里有真的会话记录。
-
-// startSessions 起核心和一个 serve，扮侧栏的客户端。
 func startSessions(t *testing.T, e *env) *serveClient {
 	t.Helper()
 	inProcessCore(t, e, fastWatch)
 	return startServe(t, e, testIdle)
 }
 
-// upserted：会话列表的增量里有 id 这一项，项满足 want。
 func upserted(id string, want func(obj) bool) func(obj) bool {
 	return func(m obj) bool {
 		for _, it := range asList(m["upsert"]) {
@@ -38,7 +34,6 @@ func upserted(id string, want func(obj) bool) func(obj) bool {
 	}
 }
 
-// 侧栏的一串操作：改名、归档、按会话号查、导出、搜索、删除都经核心，订阅着的列表跟着变。
 func TestSessionsMethodsThroughServe(t *testing.T) {
 	e := testEnv(t)
 	a := writeSession(t, e, sessionA, "说说天气")
@@ -48,19 +43,16 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 	c.ok("sessions.watch", "")
 	c.nextWhere("zeta_sessions", func(m obj) bool { return m["full"] == true })
 
-	// 改名：写进记录，应答带实际写下的标题，列表推来新标题
 	if got := c.ok("sessions.rename", `"session":"`+sessionA+`","title":"  天气\t预报 "`); asObj(got)["title"] != "天气 预报" {
 		t.Fatalf("改名：%v", got)
 	}
 	c.nextWhere("zeta_sessions", upserted(sessionA, func(it obj) bool { return it["title"] == "天气 预报" }))
 
-	// 归档：列表推来 archived；取消归档再推回来
 	if got := c.ok("sessions.archive", `"session":"`+sessionA+`","archived":true`); asObj(got)["archived"] != true {
 		t.Fatalf("归档：%v", got)
 	}
 	c.nextWhere("zeta_sessions", upserted(sessionA, func(it obj) bool { return it["archived"] == true }))
 
-	// 按会话号查：每项和列表推来的一项相同，找不到的不在里面
 	got := asList(c.ok("sessions.lookup", `"sessions":["`+sessionA+`","cccccccc-0000-0000-0000-000000000003"]`))
 	if len(got) != 1 {
 		t.Fatalf("查：%v", got)
@@ -73,14 +65,12 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 	c.ok("sessions.archive", `"session":"`+sessionA+`","archived":false`)
 	c.nextWhere("zeta_sessions", upserted(sessionA, func(it obj) bool { return it["archived"] == false }))
 
-	// 导出：正文和建议的文件名
 	exported := asObj(c.ok("sessions.export", `"session":"`+sessionA+`"`))
 	if !strings.HasPrefix(asString(exported["markdown"]), "# 天气 预报\n\n## 用户\n\n说说天气") || exported["title"] != "天气 预报" ||
 		!strings.HasPrefix(asString(exported["file_name"]), "Zeta-天气 预报-") || !strings.HasSuffix(asString(exported["file_name"]), ".md") {
 		t.Fatalf("导出：%v", exported)
 	}
 
-	// 搜索：命中边找边推，应答只有汇总
 	result := asObj(c.ok("sessions.search", `"query":"话题"`))
 	if result["matches"] != nil || num(t, result["matched"]) != 1 ||
 		num(t, result["scanned"]) != 2 || num(t, result["total"]) != 2 || result["complete"] != true {
@@ -90,7 +80,6 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 		t.Fatalf("搜索的推送：%v", m)
 	}
 
-	// 删除：记录和同名目录都没了，列表推来 remove
 	writeFile(t, e.Root+"/-w/"+sessionA+"/subagents/agent-1.jsonl", "{}\n")
 	deleted := asObj(c.ok("sessions.delete", `"session":"`+sessionA+`"`))
 	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != a || asObj(d[0])["dir"] != true {
@@ -101,7 +90,6 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 	}
 	c.nextWhere("zeta_sessions", func(m obj) bool { return slices.Contains(strs(m["remove"]), sessionA) })
 
-	// 已经删了：改名、导出答 no_session，再删不算出错
 	for _, method := range []string{"sessions.rename", "sessions.export"} {
 		if r := c.call(method, `"session":"`+sessionA+`","title":"x"`); r["ok"] != false || r["code"] != "no_session" {
 			t.Fatalf("%s 删掉的会话：%v", method, r)
@@ -112,7 +100,6 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 	}
 }
 
-// roundTrip 把 v 编成 JSON 再按客户端那样读出来（数字是 json.Number）。
 func roundTrip(t *testing.T, v any) obj {
 	t.Helper()
 	data, err := json.Marshal(v)
@@ -171,7 +158,6 @@ func TestSessionsImageReadsTheRecord(t *testing.T) {
 	}
 }
 
-// 别处占用与接管：终端里的 Claude Code 闲着时接得过来，它照 /exit 退出。
 func TestSessionsHandoff(t *testing.T) {
 	e := testEnv(t)
 	pid, done := tui(t, false)
@@ -188,7 +174,6 @@ func TestSessionsHandoff(t *testing.T) {
 	}
 }
 
-// silentRecord 保持写端打开但不发数据，直接观察读取方的打开和关闭事件。
 func silentRecord(t *testing.T, path string) func(uint32, string) {
 	t.Helper()
 	if err := syscall.Mkfifo(path, 0600); err != nil {
@@ -224,8 +209,6 @@ func silentRecord(t *testing.T, path string) func(uint32, string) {
 	}
 }
 
-// 搜索能取消：同一个客户端发来新的搜索时上一个停下（照样答汇总，complete 为假）；客户端断开时正在跑的停下。
-// 写端保持静默，读取方只有在取消后才能继续。个数限成 1 个，让命中的那次搜索不去读它。
 func TestSessionsSearchCancels(t *testing.T) {
 	e := testEnv(t)
 	e.SearchTime, e.SearchLimit = time.Minute, 1
@@ -253,7 +236,6 @@ func TestSessionsSearchCancels(t *testing.T) {
 	expect(syscall.IN_CLOSE_NOWRITE, "客户端断开后搜索放开记录")
 }
 
-// 会话在核心里开着时，改名经那个对话（标题跟着变）；删除先结束它的进程，记录照删。
 func TestSessionsMethodsReachOpenConversation(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
@@ -278,8 +260,6 @@ func TestSessionsMethodsReachOpenConversation(t *testing.T) {
 	c.nextWhere("conv.state", func(m obj) bool { return m["process"] == false })
 }
 
-// 侧栏的写操作写完马上推给所有订阅的客户端，不等防抖：A 置顶、B 在防抖期内改回去，
-// 两边最后看到的都和核心一致。客户端照界面的做法，自己的写操作先在本地改上。
 func TestSessionsWritesPushAtOnce(t *testing.T) {
 	e := testEnv(t)
 	writeSession(t, e, sessionA, "一")
@@ -288,7 +268,6 @@ func TestSessionsWritesPushAtOnce(t *testing.T) {
 	inProcessCore(t, e, sessions.WatchOptions{Debounce: time.Hour, Poll: time.Hour})
 	a, b := startServe(t, e, testIdle), startServe(t, e, testIdle)
 	views := map[*serveClient]map[string]obj{a: {}, b: {}}
-	// follow 让 c 一条条收推送、记进它的列表，直到 want
 	follow := func(c *serveClient, want func(map[string]obj) bool) {
 		t.Helper()
 		c.nextWhere("zeta_sessions", func(m obj) bool {
@@ -326,7 +305,6 @@ func TestSessionsWritesPushAtOnce(t *testing.T) {
 	a.ok("sessions.archive", `"session":"`+sessionA+`","archived":true`)
 	both(field("archived", true))
 
-	// 两边的列表和新订阅拿到的整份一样
 	fresh := map[string]obj{}
 	c := startServe(t, e, testIdle)
 	c.ok("sessions.watch", "")
@@ -341,7 +319,6 @@ func TestSessionsWritesPushAtOnce(t *testing.T) {
 	both(func(v map[string]obj) bool { return v[sessionA] == nil })
 }
 
-// applyPush 把一行 zeta_sessions 记进客户端的列表 view：整份时先清空。
 func applyPush(view map[string]obj, m obj) {
 	if m["full"] == true {
 		clear(view)
@@ -355,7 +332,6 @@ func applyPush(view map[string]obj, m obj) {
 	}
 }
 
-// sessions.end：核心里开着的会话经那个对话结束进程（同 conv.end），对话推 process 为假；没进程了再结束答 0。
 func TestSessionsEndEndsTheOpenConversation(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
@@ -376,7 +352,6 @@ func TestSessionsEndEndsTheOpenConversation(t *testing.T) {
 	}
 }
 
-// 删会话同结束：核心里没开着、本包托管的闲着的进程还在跑这个会话时，先结束它再删记录，不留给看门狗（它之后退出时还会写那份记录）。
 func TestSessionsDeleteEndsAnOwnHostedProcess(t *testing.T) {
 	e := testEnv(t)
 	// 搭法同下面 TestSessionsEndEndsAnOwnHostedProcess
@@ -393,7 +368,6 @@ func TestSessionsDeleteEndsAnOwnHostedProcess(t *testing.T) {
 	}
 }
 
-// 核心里没开着、本包托管的进程还在时（客户端都放开了），sessions.end 直接结束它；另一个包托管的不动。
 func TestSessionsEndEndsAnOwnHostedProcess(t *testing.T) {
 	e := testEnv(t)
 	// 先搭好托管进程、再起核心：核心起来时扫一遍托管目录（adoptHosts），pid 不是还在跑的 claude 的目录当作结束了删掉，

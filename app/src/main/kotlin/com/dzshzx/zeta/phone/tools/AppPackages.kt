@@ -97,7 +97,6 @@ internal object AppPackages {
     private fun pmOutput(stdout: String, stderr: String): String =
         (stdout.trim() + "\n" + stderr.trim()).trim().take(300).ifEmpty { "pm 没有输出" }
 
-    /** 以 root 把 Android 一侧的 [source] 抄进 Zeta 自己的文件 [target]。 */
     private fun copyIn(sh: Shell, source: String, target: File, rawPath: String) {
         val result = sh.run(DeviceApps.copyCommand(source, target.path), COPY_TIMEOUT_MS)
         when {

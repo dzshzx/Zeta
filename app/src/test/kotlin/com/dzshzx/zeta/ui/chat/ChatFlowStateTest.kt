@@ -11,7 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 聊天页顶层密封流转态（[ChatFlowState]）与消息操作确认决议（[PendingConfirm]）的纯 JVM 状态机单元测试。 */
 class ChatFlowStateTest {
     private fun prompt(id: String) =
         PermissionRequest(requestId = id, toolName = "Bash", input = JsonObject(emptyMap()))
@@ -61,11 +60,9 @@ class ChatFlowStateTest {
         state.openUsage()
         assertEquals(ChatOverlay.Usage, state.overlay)
 
-        // 用量弹窗内点击「重新登录」直接原子切换为登录页
         state.openRelogin()
         assertEquals(ChatOverlay.Relogin, state.overlay)
 
-        // 旧用量弹窗退场时触发的 dismissIf 不得误关新切入的登录页
         state.dismissIf<ChatOverlay.Usage>()
         assertEquals(ChatOverlay.Relogin, state.overlay)
 
@@ -101,7 +98,6 @@ class ChatFlowStateTest {
         assertEquals(ChatOverlay.None, firstConv.overlay)
         assertEquals(2, firstConv.openRemoteDirPicker())
 
-        // 切到下一个对话新建 ChatFlowState，仍共享递增序号，不回退为 0 或复用 1
         val secondConv = ChatFlowState(counter)
         assertEquals(ChatOverlay.None, secondConv.overlay)
         assertEquals(2, secondConv.remoteCwdOpenKey)
@@ -136,7 +132,6 @@ class ChatFlowStateTest {
         assertTrue(state.isPromptMinimized(first))
         assertFalse(state.isPromptOpen(first))
 
-        // 新请求到来（requestId 改变）自动视为未收起
         assertFalse(state.isPromptMinimized(second))
         assertTrue(state.isPromptOpen(second))
 
@@ -267,7 +262,6 @@ class ChatFlowStateTest {
     fun pendingConfirmResolvesRegenerateAndDeleteScopesDeterministically() {
         val changes = CodeRewind.Changes(files = listOf("a.kt"), insertions = 3, deletions = 1)
 
-        // 重新生成：无代码改动时即使勾选也不还原代码；有改动时按勾选决定
         val regen = PendingConfirm(turn(), RewindConfirmKind.Regenerate(restoreCode = true))
         assertTrue(regen.isRegenerate)
         assertEquals(RewindResolution.Regenerate(restoreCode = false), regen.resolve())
@@ -278,12 +272,10 @@ class ChatFlowStateTest {
         regen.kind = RewindConfirmKind.Regenerate(restoreCode = false)
         assertEquals(RewindResolution.Regenerate(restoreCode = false), regen.resolve())
 
-        // 删除：无代码改动时所有范围都退化为仅删对话
         val delete = PendingConfirm(turn(), RewindConfirmKind.Delete(DeleteScope.CodeOnly))
         assertFalse(delete.isRegenerate)
         assertEquals(RewindResolution.DeleteConversation(restoreCode = false), delete.resolve())
 
-        // 删除：有代码改动时严格区分三选一
         delete.changes = changes
         assertEquals(RewindResolution.RestoreCodeOnly, delete.resolve())
 

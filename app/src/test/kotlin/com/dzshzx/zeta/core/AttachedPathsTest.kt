@@ -26,7 +26,6 @@ class AttachedPathsTest {
         assertEquals("/", AttachedPaths.path(root))
         assertEquals("/", AttachedPaths.label(root))
 
-        // 复制进来的文件还是原来的样子
         val upload = "/home/u/.cache/zeta/files/ab12cd34/报告.pdf"
         assertFalse(AttachedPaths.isReference(upload))
         assertEquals(upload, AttachedPaths.path(upload))
@@ -71,7 +70,6 @@ class AttachedPathsTest {
             "/workspace",
             AttachedPaths.linuxPathFor("/data/local/zeta/workspace", shares, rootfs),
         )
-        // Eta 的目录不是 Zeta 的工作区，只是 /data/local/tmp 下的一个目录
         assertEquals(
             "/data/local/tmp/eta/claude",
             AttachedPaths.linuxPathFor("/data/local/tmp/eta/claude", shares, rootfs),
@@ -84,7 +82,6 @@ class AttachedPathsTest {
             "/home/dzshzx",
             AttachedPaths.linuxPathFor("$rootfs/home/dzshzx", shares, rootfs),
         )
-        // 套着的共享文件夹取最具体的那个
         assertEquals(
             "/mnt/shared/Download/a",
             AttachedPaths.linuxPathFor("/sdcard/Download/a", shares, rootfs),
@@ -94,7 +91,6 @@ class AttachedPathsTest {
             AttachedPaths.linuxPathFor("/storage/emulated/0/DCIM", shares, rootfs),
         )
         assertEquals("/mnt/shared/sdcard", AttachedPaths.linuxPathFor("/sdcard", shares, rootfs))
-        // 没共享的内部存储在 Linux 里看不到
         assertNull(
             AttachedPaths.linuxPathFor(
                 "/sdcard/DCIM",
@@ -112,7 +108,6 @@ class AttachedPathsTest {
         assertNull(AttachedPaths.linuxPathFor("relative", shares, rootfs))
     }
 
-    /** app_control install 收到的是 Claude 在 Linux 里看到的路径，以 root 在 Android 一侧读之前换回去。 */
     @Test
     fun linuxPathsMapToAndroid() {
         val shares = listOf(SharedFolder("Download", "/storage/emulated/0/Download"))
@@ -121,12 +116,10 @@ class AttachedPathsTest {
             AttachedPaths.androidPathFor(path, shares, root, home = "/home/zeta")
         assertEquals("/data/local/zeta/workspace/a.apk", map("/workspace/a.apk"))
         assertEquals("/data/local/zeta/workspace", map("/workspace/"))
-        // 共享文件夹换回它真正绑定的目录（内部存储绑的是 /data/media/<用户>）
         assertEquals("/data/media/0/Download/x.apk", map("/mnt/shared/Download/x.apk"))
         assertEquals("$rootfs/home/zeta/app.apk", map("~/app.apk"))
         assertEquals("$rootfs/tmp/b.apk", map("/tmp/./c/../b.apk"))
         assertEquals("$rootfs/mnt/shared/Other/x", map("/mnt/shared/Other/x"))
-        // Linux 里原样绑进去的、只有 Android 才有的，原样用
         assertEquals("/data/local/tmp/x.apk", map("/data/local/tmp/x.apk"))
         assertEquals("/sdcard/Download/x.apk", map("/sdcard/Download/x.apk"))
         assertEquals("/storage/emulated/0/x.apk", map("/storage/emulated/0/x.apk"))
@@ -162,14 +155,12 @@ class AttachedPathsTest {
         )
     }
 
-    /** 托管目录按包分开（测试版是 zeta-dev），脚本里不能写死正式版的目录。 */
     @Test
     fun pathCheckScriptFollowsZetaName() {
         assertFalse(PathCheck.Script.contains(".cache/zeta/"))
         assertTrue(PathCheck.Script.contains("\${ZETA_NAME:-zeta}"))
     }
 
-    /** 在本机的 sh 里真跑一遍查路径的脚本（用 JVM 自己当“对话进程”，它看到的和新开的环境一样）。 */
     @Test
     fun pathCheckScriptRunsInShell() {
         TestDeps.require(
@@ -207,7 +198,6 @@ class AttachedPathsTest {
             assertEquals(PathKind.File, run(file.path, key))
             assertEquals(PathKind.Missing, run(dir.path + "/nope", key))
             assertEquals(PathKind.Folder, run(dir.path, "no-such-host"))
-            // 一次查几个：顺序同参数（恢复草稿时看复制进去的文件还在不在）
             assertEquals(
                 listOf(PathKind.File, PathKind.Missing, PathKind.Folder),
                 runAll(listOf(file.path, dir.path + "/gone", dir.path), null),

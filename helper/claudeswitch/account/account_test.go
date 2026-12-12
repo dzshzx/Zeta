@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// home 建一个临时 HOME，里面有 ~/.claude 与 ~/.claude-batch。
 func home(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "home")
@@ -36,7 +35,6 @@ func TestDefaultConfigDirReadsTheSwitchRecord(t *testing.T) {
 	if got := Name(); got != Default {
 		t.Errorf("no record: %q", got)
 	}
-	// 合写法的名字照用（账号名、历史有效名 claude 或非账号目标名），不合写法或保留的回落 Default
 	for content, want := range map[string]string{"second\n": "second", "gateway": "gateway", "work-2\n": "work-2",
 		"claude\n": "claude", "claude-a\n": "claude-a",
 		"../x": Default, "": Default, "Work": Default, "accounts": Default, "pending": Default, "add": Default} {
@@ -79,8 +77,6 @@ func TestConfigDirResolvingToTheDefaultCountsAsDefault(t *testing.T) {
 	}
 }
 
-// 路径的后半段不存在时，存在的前半段照样解析符号链接：~/.claude 还没建、配置目录经一个指向 HOME 的链接写出来，
-// 两边解析后相同，仍算默认目录。
 func TestMissingDirectoriesStillResolveThroughLinks(t *testing.T) {
 	dir := home(t)
 	if err := os.Remove(filepath.Join(dir, ".claude")); err != nil {
@@ -99,10 +95,10 @@ func TestMissingDirectoriesStillResolveThroughLinks(t *testing.T) {
 
 func TestOtherConfigDirIsNamedAfterItsDirectory(t *testing.T) {
 	dir := home(t)
-	switchedTo(t, dir, "second") // 另设的配置目录不看记录
+	switchedTo(t, dir, "second")
 	cases := map[string]string{
 		"~/.claude-batch":                    "claude-batch",
-		filepath.Join(dir, "batch-config"):   "batch-config", // 目录不存在也照目录名
+		filepath.Join(dir, "batch-config"):   "batch-config",
 		filepath.Join(dir, "..hidden") + "/": "hidden",
 	}
 	for configDir, want := range cases {

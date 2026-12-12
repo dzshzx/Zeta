@@ -33,7 +33,6 @@ class AssistantTest {
         waitUntil("面板上显示假 Claude 的回答 assistant-ok", 20_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).textContains("assistant-ok"))
         }
-        // 收起浮窗，不给下一个测试留着
         backFromPanel()
         waitUntil("按返回键后浮窗收起", 10_000) { Zeta.resumedActivity() != PANEL }
     }

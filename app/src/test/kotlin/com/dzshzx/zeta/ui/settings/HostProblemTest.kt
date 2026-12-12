@@ -18,7 +18,6 @@ import org.robolectric.annotation.Config
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HostProblemTest {
-    // 刚删掉的远程主机（页面退场动画期间还在画）：手机的 Linux 环境就绪时，也不能把本机的 Linux 用户名当成这台的状态
     @Test
     fun removedRemoteHostIsNotReportedAsThePhone() {
         val app = ApplicationProvider.getApplicationContext<Application>()

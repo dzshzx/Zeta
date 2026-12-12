@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// modelsServer 是假的中转：按 handler 答 /v1/models，记下每次请求带的鉴权头对不对。
 type modelsServer struct {
 	*httptest.Server
 	apiKey, bearer, version []bool
@@ -77,7 +76,6 @@ func TestRelayModelsParse(t *testing.T) {
 	}
 }
 
-// 不填密钥时用已保存的中转的密钥文件；读不到时说先填密钥。
 func TestRelayModelsStoredKey(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -96,7 +94,6 @@ func TestRelayModelsStoredKey(t *testing.T) {
 	}
 }
 
-// 出错说得出原因，都不带密钥：401、404、别的状态、不是 JSON、太大、超时、跨源重定向（不跟过去，密钥不发给那边）。
 func TestRelayModelsErrors(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -132,7 +129,6 @@ func TestRelayModelsErrors(t *testing.T) {
 		t.Fatal("跨源重定向不该把请求发过去")
 	}
 
-	// 同源的重定向照跟
 	same := newModelsServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
 			http.Redirect(w, r, "/real/v1/models", http.StatusFound)
@@ -144,7 +140,6 @@ func TestRelayModelsErrors(t *testing.T) {
 		t.Fatalf("同源重定向：%+v %v", got, err)
 	}
 
-	// 超时：服务器一直不答，等到调用方给的期限
 	release := make(chan struct{})
 	slow := newModelsServer(t, func(http.ResponseWriter, *http.Request) { <-release })
 	defer close(release)
@@ -153,7 +148,6 @@ func TestRelayModelsErrors(t *testing.T) {
 	if _, err := host.RelayModels(short, ModelsQuery{BaseURL: slow.URL, Key: testKey}); saidKey(err) != "errModelsTimeout" {
 		t.Fatalf("超时：%v", err)
 	}
-	// 连不上
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
 	if _, err := host.RelayModels(ctx(t), ModelsQuery{BaseURL: dead.URL, Key: testKey}); saidKey(err) != "errModelsNetwork" {

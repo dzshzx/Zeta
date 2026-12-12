@@ -81,7 +81,6 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 	}
 	wrong2 := sshtest.NewKey(t)
 
-	// 服务端只允许 rsa-sha2-256 / rsa-sha2-512，显式排除 ssh-rsa（SHA-1）
 	server := sshtest.StartWithOptions(t, t.TempDir(), sshtest.Options{
 		PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoED25519},
 	}, rsaSigner.PublicKey())
@@ -101,12 +100,10 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 		t.Fatalf("matched = %q, want k-rsa-sha2", matched)
 	}
 
-	// 指定错误密钥时只试那一把，必须拒绝
 	if _, _, _, err := links.ProbeWithKey(target, "k-wrong1", seen, "echo no", 10*time.Second); err == nil {
 		t.Fatal("expected rejection when selecting wrong key")
 	}
 
-	// Start 在未指定 Key 时试通后触发 SetOnKeyMatched，随后写回 Key 再 Start 复用连接不重拨
 	var mu sync.Mutex
 	var gotHost, gotKey string
 	matchedCh := make(chan struct{}, 1)
@@ -152,8 +149,6 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 	}
 }
 
-// 自动模式（Key=""）试通并被上层写回 Key 后，仍在途的旧自动模式调用（Key=""）必须继续复用同一条连接，
-// 不能把已升格的连接拆掉而打断并发通道；显式切换为别的密钥或 DropKey 后才重建。
 func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 	k1 := sshtest.NewKey(t)
 	k2 := sshtest.NewKey(t)
@@ -179,7 +174,6 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 	}
 	dialedAfterAuto := server.Dialed()
 
-	// 上层写回匹配到的 k-1 后开启一条进行中的长通道
 	hMatched := hAuto
 	hMatched.Key = "k-1"
 	pLong, err := links.Start(hMatched, "cat")
@@ -188,7 +182,6 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 	}
 	defer pLong.Close()
 
-	// 在途的旧自动模式调用（如未重建的 WatchSessions）再次 Start(Key="") 不得拆掉 pLong 所在连接
 	p2, err := links.Start(hAuto, "echo still-shared")
 	if err != nil {
 		t.Fatalf("Start in-flight auto: %v", err)
@@ -203,7 +196,6 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 		t.Fatalf("unexpected redial: before=%d after=%d", dialedAfterAuto, server.Dialed())
 	}
 
-	// 显式切换到另一把密钥 k-2 时仍应换新连接
 	hOther := hAuto
 	hOther.Key = "k-2"
 	p3, err := links.Start(hOther, "echo k2")
@@ -217,7 +209,6 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 		t.Fatalf("explicit key switch should redial once: before=%d after=%d", dialedAfterAuto, server.Dialed())
 	}
 
-	// DropKey 释放已删密钥对应的 link 记录，后续自动模式应重新拨号而非滞留在已删密钥上
 	links.DropKey("k-2")
 	dialedBeforeAuto := server.Dialed()
 	p4, err := links.Start(hAuto, "echo after-drop")
@@ -232,7 +223,6 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 	}
 }
 
-// 候选密钥数超过服务端 MaxAuthTries 上限时，自动分批（并在提前断开时缩批）试通后面的密钥。
 func TestCandidatesExceedMaxAuthTries(t *testing.T) {
 	for _, maxTries := range []int{2, 3, 6} {
 		t.Run("maxAuthTries="+strconv.Itoa(maxTries), func(t *testing.T) {
@@ -242,7 +232,6 @@ func TestCandidatesExceedMaxAuthTries(t *testing.T) {
 				signers = append(signers, sshtest.NewKey(t))
 				ids = append(ids, "k-"+strconv.Itoa(i))
 			}
-			// 让第 6 把（索引 5）是唯一授权密钥
 			server := sshtest.StartWithOptions(t, t.TempDir(), sshtest.Options{
 				MaxAuthTries: maxTries,
 			}, signers[5].PublicKey())

@@ -140,7 +140,6 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
     }
 }
 
-/** 后台屏幕全屏查看器的玻璃顶栏，后面铺往画面中间淡出的压暗渐变。 */
 @Composable
 private fun AgentDisplayTopBar(
     title: String,

@@ -11,13 +11,11 @@ import (
 // 「别处运行」卡片照它画；那边退出了（没人占着了）就解开 blocked。客户端不用轮询 conv.occupant、也不用代发 conv.handoff，
 // 只在用户点「接管」时发 conv.handoff。
 
-// occupantPoll 是 blocked 时多久查一次占着会话的进程；测试里调快。
 var occupantPoll = 3 * time.Second
 
 // occupantAfter 是盯着那边时每轮等多久的计时；测试里换成由测试自己放行的。
 var occupantAfter = time.After
 
-// occupantView 是 conv.state 的 occupant：blocked 时查到的样子，不 blocked 或还没查到时为 nil。
 func (c *Conversation) occupantView() *sessionproto.Occupancy {
 	if !c.blocked {
 		return nil
@@ -31,7 +29,6 @@ func (c *Conversation) noProcessHere() bool {
 	return c.proc == nil && c.attachAfterHistory == nil && !c.blocked
 }
 
-// withoutProcess 是在别的 goroutine 里问的 noProcessHere；对话已关闭时为假。
 func (c *Conversation) withoutProcess() bool {
 	v, err := c.Call(func() (any, error) { return c.noProcessHere(), nil })
 	return err == nil && v == true
@@ -105,7 +102,6 @@ func stampOf(file string) recordStamp {
 	return recordStamp{fi.Size(), fi.ModTime().UnixNano()}
 }
 
-// recordFile 是这个对话现在的会话记录：按会话号找（新对话打开时还没有），找不到时用打开时给的。
 func (c *Conversation) recordFile() string {
 	if file := c.deps.Store.sessionFile(c.session); file != "" {
 		return file
@@ -113,7 +109,6 @@ func (c *Conversation) recordFile() string {
 	return c.file
 }
 
-// freshRecord 是解开前读出的一段历史（Deps.Store.History 的结果）。
 type freshRecord struct {
 	file string
 	res  HistoryResult
@@ -194,7 +189,6 @@ func (c *Conversation) followOccupant(session string, wait bool) {
 	}
 }
 
-// occupantSeen：查到了那边的样子 seen。没人占着了就解开（fresh 同 unblock 的）；返回接着要查的会话号，不用再查时为空。
 func (c *Conversation) occupantSeen(seen sessionproto.Occupancy, fresh *freshRecord) string {
 	switch {
 	case !c.blocked:

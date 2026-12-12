@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// 实时收到的图经真核心推来时只有 key（options.image_refs），画到时经取大块数据的连接用 conv.image 取回原样的图。
 func TestInlineImagesByKeyThroughCore(t *testing.T) {
 	e := newE2E(t, `{"steps":[{"text":"看到了"}]}
 `)

@@ -9,7 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 界面像这样套 state.delta 交来的条目变化：Full 换掉整份，别的按 at、remove 剪接。
 func applyChatItems(t *testing.T, shown []items.Item, ch *Chat) []items.Item {
 	t.Helper()
 	if ch == nil {
@@ -28,7 +27,6 @@ func applyChatItems(t *testing.T, shown []items.Item, ch *Chat) []items.Item {
 	return shown
 }
 
-// 新对话：打开时 state.delta 交整份条目，之后只交变化，套上以后和整份（since=0）一样；等确认时带着请求，answer 把回应交给核心。
 func TestChatItemsAndAnswer(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -52,7 +50,6 @@ func TestChatItemsAndAnswer(t *testing.T) {
 	if fg == nil || fg.Opening || !fg.Connected || len(fg.Items) != 1 || !fg.Items[0].Full {
 		t.Fatalf("打开后 %+v", fg)
 	}
-	// 还没有标题：标题是补的占位字，另带 untitled 让顶栏改写「工具 · 模型」
 	if !fg.Untitled || fg.Title == "" {
 		t.Fatalf("无标题时应带占位标题与 untitled：title=%q untitled=%v", fg.Title, fg.Untitled)
 	}
@@ -74,7 +71,6 @@ func TestChatItemsAndAnswer(t *testing.T) {
 	if ct := dTurn.Conversations[0]; ct.Untitled || ct.Title == "" {
 		t.Fatalf("有了标题以后不再带 untitled：title=%q untitled=%v", ct.Title, ct.Untitled)
 	}
-	// since=0 整份重交，和套出来的一样
 	full := fullState(t, c).ForegroundChat()
 	if full == nil || len(full.Items) != 1 || !full.Items[0].Full || len(shown) == 0 || !reflect.DeepEqual(shown, full.Items[0].Items) {
 		t.Fatalf("套出来的 %+v，整份 %+v", shown, full)
@@ -107,7 +103,6 @@ func replyJSON(v any) string {
 	return string(data)
 }
 
-// 切换到 Conv==nil 的对话（正在打开或设备已断开）时，必须带 Full:true 空条目清掉旧对话条目，且离线设备标明 Off=true。
 func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	blockOpen := false
@@ -143,7 +138,6 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 		t.Fatal("第一个对话应有条目")
 	}
 
-	// 1) 切到一个正在打开中的新对话（Conv==nil）：必须发 Full:true 空条目，apply 后清空旧条目
 	blockOpen = true
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	dc.pull(t, c)
@@ -160,7 +154,6 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 	close(releaseOpen)
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && !ch.Opening })
 
-	// 2) 设备断开（Off=true）后再打开新对话：Chat.Off 为真，且同样清空条目
 	call[map[string]bool](t, c, "connect", map[string]any{"id": id, "on": false})
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	dc.pull(t, c)

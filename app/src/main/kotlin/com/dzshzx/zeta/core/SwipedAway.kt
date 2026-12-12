@@ -7,10 +7,6 @@ import android.os.SystemClock
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 
-/**
- * 上一个 Zeta 进程是不是被用户从最近任务里划掉的。是的话，被系统重新拉起的进程不主动起中枢，来由和恢复的时机见 docs/core.md「Android
- * 共用中枢」里「从最近任务划掉之后」一条。
- */
 internal object SwipedAway {
     /** HyperOS 划掉时的退出原因：系统记成「其他」，说明是这个词（Xiaomi 17 实测）。 */
     private const val HYPEROS_SWIPE = "SwipeUpClean"

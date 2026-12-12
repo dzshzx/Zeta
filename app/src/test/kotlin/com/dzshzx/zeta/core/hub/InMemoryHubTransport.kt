@@ -66,30 +66,23 @@ internal class InMemoryHubTransport(
 
     override fun currentPid(): Long? = if (isRunning) syntheticPid else null
 
-    /** 已记录的全部 RPC 请求（按发起顺序）。 */
     val recordedCalls: List<RecordedCall>
         get() = calls.toList()
 
-    /** 累计触发 [requestSnapshot]（含首次快照与错误重同步）的次数。 */
     val snapshotRequests: Int
         get() = snapshotCount.get()
 
-    /** 按方法名筛选已记录的 RPC 请求。 */
     fun calls(method: String): List<RecordedCall> = calls.filter { it.method == method }
 
-    /** 返回最近一次指定方法的请求；未调用过时为 null。 */
     fun lastCall(method: String): RecordedCall? = calls.lastOrNull { it.method == method }
 
-    /** 清空已记录的请求历史。 */
     fun clearCalls() {
         calls.clear()
         callQueue.clear()
     }
 
-    /** 分配一个单调递增的新状态序号，供测试推送增量使用。 */
     fun nextSeq(): Long = seq.incrementAndGet()
 
-    /** 阻塞等待下一条指定 [method] 的 RPC 请求（跳过期间其他方法），超时抛 [AssertionError]。 */
     fun awaitCall(method: String, timeoutMs: Long = 5_000L): RecordedCall {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
@@ -100,7 +93,6 @@ internal class InMemoryHubTransport(
         }
     }
 
-    /** 注册转发型 `core` RPC 处理器（按内层 `params.method` 分发，传给处理器的是 `params.params` 与完整外层参数）。 */
     fun onCore(
         coreMethod: String,
         handler: (params: JsonObject, envelope: JsonObject) -> JsonElement?,
@@ -112,17 +104,14 @@ internal class InMemoryHubTransport(
         handlers.putIfAbsent("core") { envelope -> dispatchCore(envelope) }
     }
 
-    /** 注册简化版 `core` RPC 处理器（仅按内层 `params` 处理）。 */
     fun onCore(coreMethod: String, handler: (JsonObject) -> JsonElement?): InMemoryHubTransport =
         onCore(coreMethod) { inner, _ -> handler(inner) }
 
-    /** 按内层 `core` 方法名筛选已记录的 `core` 转发请求，返回内层 `params`。 */
     fun coreCalls(coreMethod: String): List<JsonObject> =
         calls("core")
             .filter { (it.params["method"] as? JsonPrimitive)?.content == coreMethod }
             .map { it.params["params"] as? JsonObject ?: JsonObject(emptyMap()) }
 
-    /** 注册标准对话生命周期应答（`open`/`new`/`fork`/`bg.open_and_send` 返回递增 `conv_id`），便于集成测试穿过真实桥接。 */
     fun installDefaultConvHandlers(): InMemoryHubTransport = apply {
         onCall("open") { buildJsonObject { put("conv_id", "c${convSeq.incrementAndGet()}") } }
         onCall("new") { buildJsonObject { put("conv_id", "c${convSeq.incrementAndGet()}") } }
@@ -145,7 +134,6 @@ internal class InMemoryHubTransport(
         }
     }
 
-    /** 构造并推送一条仅含对话集合变化的 `state.delta`，穿过真实 `@Serializable` 解码与投影管线。 */
     fun pushConversationsDelta(
         conversations: List<JsonObject>,
         foregroundConvId: String? = null,
@@ -226,24 +214,17 @@ internal class InMemoryHubTransport(
         else defaultHandler("core", envelope)
     }
 
-    /** 注册指定 [method] 的应答处理器。 */
     fun onCall(method: String, handler: (JsonObject) -> JsonElement): InMemoryHubTransport = apply {
         handlers[method] = handler
     }
 
-    /** 让指定 [method] 抛出带 [error] 的 [HubException]。 */
     fun failCall(method: String, error: String): InMemoryHubTransport =
         onCall(method) { throw HubException(error) }
 
-    /** 设置未命中显式处理器时的默认处理器。 */
     fun onCallDefault(handler: (String, JsonObject) -> JsonElement): InMemoryHubTransport = apply {
         defaultHandler = handler
     }
 
-    /**
-     * 模拟启动失败：调用 [start] / [call] 时通知 [HubTransport.LifecycleObserver.onStartFailed] 并抛
-     * [HubException]。
-     */
     fun failStart(
         exit: HubExit,
         failures: Int = 1,
@@ -253,13 +234,11 @@ internal class InMemoryHubTransport(
         startErrorMessage = message.ifEmpty { "hub start failed" }
     }
 
-    /** 清除启动失败模拟，恢复正常启动。 */
     fun clearStartFailure(): InMemoryHubTransport = apply {
         startFailure = null
         startErrorMessage = null
     }
 
-    /** 配置全量快照提供者（在 [requestSnapshot] 与 [ensureInitialSnapshot] 时派发）。 */
     fun setSnapshot(state: JsonObject, snapshotSeq: Long = seq.get()): InMemoryHubTransport =
         apply {
             snapshotProvider = {
@@ -274,16 +253,13 @@ internal class InMemoryHubTransport(
             }
         }
 
-    /** 用强类型 [StateWire] 配置全量快照。 */
     fun setSnapshot(state: StateWire): InMemoryHubTransport =
         setSnapshot(HubWireJson.encodeObject(StateWire.serializer(), state), state.seq)
 
-    /** 自定义 [requestSnapshot] 行为（例如首轮失败、二轮成功）。 */
     fun setSnapshotProvider(provider: () -> HubDelta): InMemoryHubTransport = apply {
         snapshotProvider = provider
     }
 
-    /** 模拟冷启动首份设备快照尚未就绪：[ready] 为假时返回非全量空增量，为真时返回空全量快照。 */
     fun setPendingSnapshot(ready: () -> Boolean = { false }): InMemoryHubTransport =
         setSnapshotProvider {
             val isReady = ready()
@@ -325,16 +301,11 @@ internal class InMemoryHubTransport(
         return syntheticPid
     }
 
-    /** 启动回调闸门：[reached] 表示启动线程已标记运行中、停在通知 onStarted 之前；放开 [release] 后它才接着通知。 */
     class StartedHold {
         val reached = CountDownLatch(1)
         val release = CountDownLatch(1)
     }
 
-    /**
-     * 让下一次启动停在「已标记运行中、还没通知 onStarted」之间，摆出真实中枢客户端里的那个空档：启动线程在锁外才通知观察者， 别的线程这时调用 [start]
-     * 直接返回，可能先拉到并解码首份快照。
-     */
     fun holdStartedCallbacks(): StartedHold = StartedHold().also { startedHold = it }
 
     override fun call(
@@ -381,26 +352,21 @@ internal class InMemoryHubTransport(
             }
     }
 
-    /** 主动向所有已注册监听者推送一条状态增量（更新 [stateSeq]；监听者抛错且非全量时触发 [requestSnapshot]）。 */
     fun pushDelta(delta: HubDelta) {
         if (closed.get()) return
         deliverDelta(delta)
     }
 
-    /** 解码原始 JSON 增量并推送。 */
     fun pushDelta(raw: JsonObject) = pushDelta(ZetaHubProtocol.decodeDelta(raw))
 
-    /** 编码强类型 [StateDeltaWire] 并推送。 */
     fun pushDelta(wire: StateDeltaWire) =
         pushDelta(HubWireJson.encodeObject(StateDeltaWire.serializer(), wire))
 
-    /** 主动向所有已注册监听者推送一条结构化事件（按协议不推高 [stateSeq]）。 */
     fun pushEvent(event: HubEvent) {
         if (closed.get()) return
         eventListeners.forEach { notifyQuietly { it(event) } }
     }
 
-    /** 解码原始事件 JSON 并推送。 */
     fun pushEvent(raw: JsonObject, eventSeq: Long = 0L) =
         pushEvent(ZetaHubProtocol.decodeEvent(raw, eventSeq))
 
@@ -436,9 +402,7 @@ internal class InMemoryHubTransport(
     private fun notifyQuietly(action: () -> Unit) {
         try {
             action()
-        } catch (_: Throwable) {
-            // 测试通知与 ZetaHubClient 一致，隔离单个监听者异常
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun deliverDelta(delta: HubDelta) {

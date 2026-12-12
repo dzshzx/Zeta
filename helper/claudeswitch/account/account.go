@@ -31,7 +31,6 @@ const StateDir = ".local/state/claude-switch"
 
 const currentFile = StateDir + "/current"
 
-// namePattern 是名字的写法：小写字母、数字和连字符，字母或数字开头，至多 32 个字符。
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // reservedNames 不能当名字：claude-switch 的子命令（update 是 v0.0.6 及更早的程序里的，那些程序还装在一些机器上），
@@ -92,7 +91,6 @@ func ConfigDir(raw, home string) string {
 	return realpath(expandUser(raw, home))
 }
 
-// expandUser 只展开 "~" 与 "~/…"；"~用户名" 这种写法原样返回。
 func expandUser(path, home string) string {
 	if path == "~" {
 		return home
@@ -103,7 +101,6 @@ func expandUser(path, home string) string {
 	return path
 }
 
-// realpath 是不要求路径存在的 realpath：存在的前缀解析符号链接，不存在的后半段原样接上。
 func realpath(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {

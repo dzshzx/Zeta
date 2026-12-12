@@ -9,7 +9,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.UserPrompt
 
-/** 统一状态半屏抽屉的页签：待办清单或后台与多代理。 */
 enum class StatusSheetTab {
     Todos,
     Agents,
@@ -43,7 +42,6 @@ sealed interface ChatOverlay {
     data object AgentDisplayViewer : ChatOverlay
 }
 
-/** 跨对话单调递增的远程目录选择器打开序号，避免换对话后复用旧序号导致选择器跳过重置。 */
 class RemoteCwdKeyCounter(initial: Int = 0) {
     var current: Int = initial
         private set
@@ -51,20 +49,14 @@ class RemoteCwdKeyCounter(initial: Int = 0) {
     fun next(): Int = ++current
 }
 
-/**
- * 聊天页顶层流转态状态机：统一管理所有互斥弹窗/滑入页与待回应弹层收起态。 换对话时通过重建或调用 [resetForConversation]
- * 清理当前弹层与收起态，同时保留远程目录选择器序号单调递增。
- */
 @Stable
 class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKeyCounter()) {
     var overlay: ChatOverlay by mutableStateOf(ChatOverlay.None)
         private set
 
-    /** 最近一次打开远程目录选择器的序号，供退场动画期间保持不变。 */
     var remoteCwdOpenKey: Int by mutableIntStateOf(remoteCwdKeys.current)
         private set
 
-    /** 用户主动收起的待回应弹层请求号；新请求（requestId 不同）到来时自动恢复展开。 */
     var minimizedPromptRequestId: String? by mutableStateOf(null)
         private set
 
@@ -194,7 +186,6 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
             ) != ChatOverlay.None
 }
 
-/** 跨出 pageBlurSource 给外层回到底部按钮同步显示状态和底部栏高度。 */
 @Stable
 internal class BackToBottomOverlayState {
     var visible by mutableStateOf(false)
@@ -202,5 +193,4 @@ internal class BackToBottomOverlayState {
     var bottomBarHeightPx by mutableIntStateOf(0)
 }
 
-/** 聊天页底栏的实测像素高度，供顶栏/空状态页的模型切换菜单限高，避免伸到底栏下面。 */
 internal val LocalChatBottomBarHeightPx = staticCompositionLocalOf<() -> Int> { { 0 } }

@@ -12,10 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// TestLiveAnswerImagesAsyncStatAndOverwrite 验证：
-// 1. 流式输出（Streaming == true）期间绝不调用 FileVersion Stat；
-// 2. 回答定稿（Streaming == false）后在后台异步 Stat（不阻塞 conv.loop）并回写带版本的 answer_images；
-// 3. 同一路径被覆写后，第二轮定稿回答拿到新版本，第一轮回答保留原版本。
 func TestLiveAnswerImagesAsyncStatAndOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "square.png")
@@ -45,7 +41,6 @@ func TestLiveAnswerImagesAsyncStatAndOverwrite(t *testing.T) {
 	l := h.link(0)
 	h.feed(c, l, initLine("s1"))
 
-	// 流式输出包含完整图片语法但尚未定稿：不应触发 Stat。
 	h.feed(c, l,
 		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
@@ -55,14 +50,12 @@ func TestLiveAnswerImagesAsyncStatAndOverwrite(t *testing.T) {
 		t.Fatalf("流式期间不应调用 Stat，实际调用 %d 次", n)
 	}
 
-	// 定稿（content_block_stop + assistant + result）：conv.loop 不应被阻塞在 gate 上。
 	h.feed(c, l,
 		`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
 		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"红图如下：\n\n![红](square.png)"}]}}`,
 		resultOK,
 	)
 	waitFor(t, "异步 Stat 启动", func() bool { return statCount.Load() == 1 })
-	// 放行 Stat 前，conv.loop 依然可立即响应调用（证明未阻塞主循环）。
 	if _, err := c.Call(func() (any, error) { return nil, nil }); err != nil {
 		t.Fatalf("异步 Stat 期间 conv.loop 被阻塞：%v", err)
 	}
@@ -80,7 +73,6 @@ func TestLiveAnswerImagesAsyncStatAndOverwrite(t *testing.T) {
 		t.Fatal("第一轮文件版本为空")
 	}
 
-	// 覆写同一图片文件为不同大小并推进修改时间，第二轮回答再引用同一路径。
 	if err := os.WriteFile(imgPath, []byte("blue-v2-longer"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -104,14 +96,12 @@ func TestLiveAnswerImagesAsyncStatAndOverwrite(t *testing.T) {
 	if v2 == "" || v2 == v1 {
 		t.Fatalf("覆写后第二轮版本应变化：v1=%q v2=%q", v1, v2)
 	}
-	// 第一轮条目应保留原始 v1 版本。
 	it1After := h.item(1, "answer", "红图如下：\n\n![红](square.png)")
 	if got := answerImageVersion(t, it1After["answer_images"].(map[string]any)); got != v1 {
 		t.Fatalf("第一轮版本不应被覆写：got=%q want=%q", got, v1)
 	}
 }
 
-// TestHistoryAnswerImagesUsesPrecollectedVersions 验证读历史时已采集好的 FileVersions 会直接填入条目且不再重复 Stat。
 func TestHistoryAnswerImagesUsesPrecollectedVersions(t *testing.T) {
 	var statCalls atomic.Int32
 	h := newHarness(t)
@@ -143,7 +133,6 @@ func TestHistoryAnswerImagesUsesPrecollectedVersions(t *testing.T) {
 	}
 }
 
-// TestSubagentAnswerImagesFileAndLive 验证子代理通道（读盘与实时流定稿）都能拆解图片并附带文件版本。
 func TestSubagentAnswerImagesFileAndLive(t *testing.T) {
 	fake := &fakeSubagent{reply: func(n int, _ SubagentRequest) (SubagentResult, error) {
 		if n == 0 {
@@ -191,7 +180,6 @@ func TestSubagentAnswerImagesFileAndLive(t *testing.T) {
 		t.Fatalf("子代理读盘版本不对：%q", got)
 	}
 
-	// 再推送一条子代理实时回答，验证异步 Stat 回写 live-v2。
 	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"sm2","content":[{"type":"text","text":"实时图：\n\n![实时](live.png)"}]}}`)
 	c.bg.Wait()
 	waitFor(t, "子代理实时回答异步回写版本", func() bool {

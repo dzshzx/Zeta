@@ -1,4 +1,3 @@
-// Claude Code 两个账号（claude 与 claude-b）按会话登记拆分用量与读数。
 package usagestats
 
 import (
@@ -15,19 +14,16 @@ import (
 	"time"
 )
 
-// acctMessage 是带会话号的 Claude 消息。
 func acctMessage(msgID, session, ts string, out int64, sidechain bool) obj {
 	return with(claudeMessage(msgID, out, ts, "claude-opus-5"), obj{"sessionId": session, "isSidechain": sidechain})
 }
 
 func acctMsg(msgID, session, ts string) obj { return acctMessage(msgID, session, ts, 10, false) }
 
-// acctReg 是一条会话账号登记。
 func acctReg(t *testing.T, ts, session, account string) obj {
 	return obj{"ts": mustParseTs(t, ts), "session_id": session, "account": account}
 }
 
-// acctTarget 是会话切到 claude-switch 非账号目标的登记（hook 写 "target": true）。
 func acctTarget(t *testing.T, ts, session string) obj {
 	return obj{"ts": mustParseTs(t, ts), "session_id": session, "account": "gateway", "target": true}
 }
@@ -45,7 +41,6 @@ func acctAny(rows []obj) []any {
 	return out
 }
 
-// acctResumeRegs：旧会话 old 登记在 claude-b，resume 出的新会话 new 登记在 claude。
 func acctResumeRegs(t *testing.T) []obj {
 	return []obj{
 		acctReg(t, "2026-10-17T00:00:00Z", "old", "claude-b"),
@@ -53,7 +48,6 @@ func acctResumeRegs(t *testing.T) []obj {
 	}
 }
 
-// acctFile 是 projects/proj 下的一个会话文件；mtime 非 0 时设成该 Unix 秒。
 type acctFile struct {
 	name    string
 	records []obj
@@ -74,8 +68,6 @@ func acctWriteFiles(t *testing.T, ctx *Context, files []acctFile) {
 	}
 }
 
-// acctCopyBeforeOriginal：按 acctResumeRegs 登记；复制件 new.jsonl 的 mtime 更早，先被扫到。
-// copy 为 nil 时写一条复制消息 m_copy；original 为 nil 时不写旧会话文件。
 func acctCopyBeforeOriginal(t *testing.T, ctx *Context, copy, original []obj) {
 	t.Helper()
 	if copy == nil {
@@ -89,7 +81,6 @@ func acctCopyBeforeOriginal(t *testing.T, ctx *Context, copy, original []obj) {
 	acctWriteFiles(t, ctx, files)
 }
 
-// acctSources 返回 ukey → 记在哪个来源下。
 func acctSources(t *testing.T, ctx *Context) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -108,13 +99,11 @@ func acctOutputTokens(t *testing.T, ctx *Context, ukey string) int64 {
 	return rows[0].Int("output_tokens")
 }
 
-// TestSessionAccountAttribution 覆盖登记与归属的各场景：每个场景写登记与会话文件、同步一次 claude，比对各消息的归属。
 func TestSessionAccountAttribution(t *testing.T) {
 	cases := []struct {
-		name  string
-		regs  func(t *testing.T) []obj
-		files func() []acctFile
-		// copyBeforeOriginal 为真时改用 acctCopyBeforeOriginal 布置（copy/original 取 files 里的 new/old）
+		name               string
+		regs               func(t *testing.T) []obj
+		files              func() []acctFile
 		copyBeforeOriginal bool
 		want               map[string]string
 		check              func(t *testing.T, ctx *Context)
@@ -127,7 +116,6 @@ func TestSessionAccountAttribution(t *testing.T) {
 			want: map[string]string{"m1": "claude-a"},
 		},
 		{
-			// 非账号目标那段走 API Key：不进报表；同一会话 resume 换过号的，只计订阅账号那段
 			name: "target_sessions_are_not_counted",
 			regs: func(t *testing.T) []obj {
 				return []obj{
@@ -157,7 +145,6 @@ func TestSessionAccountAttribution(t *testing.T) {
 			},
 		},
 		{
-			// 非账号目标的会话 resume（新会话仍是目标或已换回订阅账号）：复制件先被扫到，原件在目标下，复制件也只算目标
 			name: "target_resume_copies_stay_target",
 			regs: func(t *testing.T) []obj {
 				return []obj{
@@ -183,7 +170,6 @@ func TestSessionAccountAttribution(t *testing.T) {
 			},
 		},
 		{
-			// 登记里的任何账号名都按它自己的账号入库（claude-switch add 加的号）；不符合账号名规则的登记忽略，会话归主号
 			name: "registered_sessions_and_subagents_go_to_their_accounts",
 			regs: func(t *testing.T) []obj {
 				return []obj{
@@ -205,7 +191,7 @@ func TestSessionAccountAttribution(t *testing.T) {
 			want: map[string]string{"m_main": "claude-b", "m_sub": "claude-b", "m_a": "claude", "m_x": "work", "m_y": "claude-a"},
 			check: func(t *testing.T, ctx *Context) {
 				rows := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey='m_main'")
-				if len(rows) != 1 || rows[0].IsNull("cost") { // 沿用 claude 的价格表
+				if len(rows) != 1 || rows[0].IsNull("cost") {
 					t.Errorf("m_main cost 为空: %v", rows)
 				}
 			},
@@ -277,8 +263,6 @@ func TestSessionAccountAttribution(t *testing.T) {
 	}
 }
 
-// acctArrange 布置一个场景的登记与会话文件。copyBeforeOriginal 为真时改用 acctCopyBeforeOriginal 布置
-// （copy/original 取 filesOf 里的 new/old），否则写 regs 给出的登记与 filesOf 给出的会话文件；regs、filesOf 可为 nil。
 func acctArrange(t *testing.T, ctx *Context, regs func(t *testing.T) []obj, filesOf func() []acctFile, copyBeforeOriginal bool) {
 	var files []acctFile
 	if filesOf != nil {
@@ -308,7 +292,6 @@ func TestResumeCopiedMessagesAreNotDoubleCounted(t *testing.T) {
 	acctRegister(t, ctx, acctResumeRegs(t)...)
 	acctWriteFiles(t, ctx, []acctFile{{"old.jsonl", []obj{acctMsg("m_old", "old", "2026-10-17T01:00:00Z")}, 0}})
 	mustSync(t, ctx, "claude")
-	// resume 把旧消息复制进新会话文件：sessionId 换成新会话，时间仍是旧的
 	acctWriteFiles(t, ctx, []acctFile{{"new.jsonl", []obj{
 		acctMessage("m_old", "new", "2026-10-17T01:00:00Z", 20, false),
 		acctMsg("m_new", "new", "2026-10-17T06:00:00Z"),
@@ -385,7 +368,7 @@ func TestClaudeBSyncReusesClaudeScan(t *testing.T) {
 	acctWriteFiles(t, ctx, []acctFile{{"s.jsonl", []obj{acctMsg("m", "s", "2026-10-17T01:00:00Z")}, 0}})
 	claude := primary
 	before := claude.scans
-	first := mustSync(t, ctx, "claude-b") // 单独选 claude-b 时由 claude 扫一遍
+	first := mustSync(t, ctx, "claude-b")
 	if claude.scans-before != 1 || first.EventsAdded != 1 {
 		t.Errorf("扫描 %d 次、EventsAdded=%d, want 1 与 1", claude.scans-before, first.EventsAdded)
 	}
@@ -420,7 +403,6 @@ func TestMainUsesSharedPriceTableForClaudeB(t *testing.T) {
 	db := ctx.DB
 	for _, q := range []string{
 		"UPDATE price_checks SET checked_at = checked_at - 7200",
-		// claude-b 里有个对齐之前就入库的未知模型：不应触发提前对齐
 		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, " +
 			"cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id) " +
 			"VALUES ('claude-b', 'claude', 'claude-b', 'u', 1000, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')",
@@ -485,8 +467,6 @@ func TestDeferredCopySurvivesFailureDuringFinish(t *testing.T) {
 	}
 }
 
-// 报表列出的账号：主号、各工具读数文件、库里有数据的多工具来源；
-// 非账号目标不列，且命名为 codex 的 Claude 账号与 Codex 的 codex:codex 互不冲突。
 func TestReportListsDiscoveredAccounts(t *testing.T) {
 	ctx := newTestContext(t)
 	writeJSONL(t, ctx.Args.rateLimitLog("work"), obj{"ts": 1790000100, "window": "seven_day", "used_percentage": 5.0, "resets_at": 1790442000})

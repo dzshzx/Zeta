@@ -89,7 +89,6 @@ func (t Task) MarshalJSON() ([]byte, error) {
 	}{fields(t), t.Running(), t.Readable()})
 }
 
-// same：两份内容一样（指针字段比指向的值）。
 func same(a, b Task) bool {
 	if !samePtr(a.EndedAt, b.EndedAt) || !samePtr(a.ToolUses, b.ToolUses) || !sessionproto.SameWorkflow(a.Workflow, b.Workflow) {
 		return false
@@ -147,7 +146,6 @@ func ParseOutput(answer []byte) Output {
 	return Output{Text: a.Response.Output, TotalBytes: a.Response.TotalBytes, Truncated: a.Response.Truncated}
 }
 
-// decode 解出 data 里认得的字段。某个字段的类型对不上时当它没有，别的字段照常解出；data 不是 JSON 时返回 false。
 func decode(data []byte, v any) bool {
 	err := json.Unmarshal(data, v)
 	var typeErr *json.UnmarshalTypeError

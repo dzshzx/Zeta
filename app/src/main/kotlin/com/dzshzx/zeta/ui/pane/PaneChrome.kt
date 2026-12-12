@@ -65,7 +65,6 @@ import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 
-/** 侧栏顶部叠层：负责顶部安全区与标准渐变色带，行内高度与边距由 [PaneTopBarRow] 对齐聊天页 [PageTopBar]。 */
 @Composable
 internal fun BoxScope.PaneTopOverlay(
     isScrolled: () -> Boolean,
@@ -95,7 +94,6 @@ internal fun BoxScope.PaneTopOverlay(
     }
 }
 
-/** 侧栏顶栏的标准主行壳：最小高度、底部留白与水平边距统一对齐聊天页 [PageTopBar]，供常态与多选顶栏共用，超大字号下允许自适应撑高防裁切。 */
 @Composable
 internal fun PaneTopBarRow(content: @Composable RowScope.() -> Unit) {
     Row(
@@ -109,7 +107,6 @@ internal fun PaneTopBarRow(content: @Composable RowScope.() -> Unit) {
     )
 }
 
-/** 侧栏底部浮层容器：渐变色带托底，并向搜索胶囊与操作胶囊组下发边栏玻璃样式上下文。 */
 @Composable
 internal fun BoxScope.PaneBottomOverlay(
     surface: Color,
@@ -162,10 +159,8 @@ internal fun DismissEmptySearchOnImeHide(
     }
 }
 
-/** 底栏右侧变形胶囊的宽度过渡时长（ms），单调无过冲，与图标错峰切换对齐。 */
 private const val PaneBottomActionWidthAnimMs = 200
 
-/** 底栏右侧图标切换的错峰淡出/淡入时长（ms）：旧图标先淡出后再淡入新图标，避免两套图标重叠。 */
 private const val PaneBottomActionFadeOutMs = 80
 private const val PaneBottomActionFadeInMs = 120
 
@@ -186,14 +181,12 @@ private val PaneBottomActionExit =
 
 private val PaneBottomActionSizeTransform = SizeTransform(clip = false)
 
-/** 侧栏底栏右侧单玻璃胶囊的三种模式，供宽度过渡与图标错峰切换共享同一状态源。 */
 private enum class PaneBottomActionMode {
     Cancel,
     ArchiveAndSettings,
     SettingsOnly,
 }
 
-/** 侧栏底部：搜索框与右侧统一的单块液态玻璃操作胶囊（搜索展开时为关闭，常态为归档+设置或单设置）。 */
 @Composable
 internal fun PaneBottomBar(
     query: String,
@@ -226,7 +219,6 @@ internal fun PaneBottomBar(
             expanded = searchExpanded,
             onQueryChange = onQueryChange,
             onExpandedChange = onSearchExpandedChange,
-            // 过渡期间确保右侧胶囊内 unbounded 淡出按钮绝不拦截搜索框右缘点击
             modifier = Modifier.weight(1f).zIndex(1f),
         )
         Spacer(Modifier.width(8.dp))
@@ -246,7 +238,6 @@ internal fun PaneBottomBar(
     }
 }
 
-/** 侧栏底栏右侧统一玻璃胶囊：在单钮（关闭或仅设置）与双钮（归档+设置）之间沿单块液态玻璃平滑变形。 */
 @Composable
 private fun PaneBottomActionPill(
     mode: PaneBottomActionMode,
@@ -359,7 +350,6 @@ private fun PaneBottomActionIcons(
     }
 }
 
-/** 归档切换键：看归档时为返回全部，常态为进入归档；在淡出过渡中保持图标不闪空。 */
 @Composable
 private fun ArchiveToggle(
     showArchived: Boolean,
@@ -383,7 +373,6 @@ private fun ArchiveToggle(
     }
 }
 
-/** 底部的搜索框：纯玻璃搜索输入胶囊，自带搜索图标和清空键；右侧关闭钮由 `PaneBottomActionPill` 统一承载。键盘上的“搜索”只收起键盘，结果随打字出来。 */
 @Composable
 private fun SearchCapsule(
     query: String,

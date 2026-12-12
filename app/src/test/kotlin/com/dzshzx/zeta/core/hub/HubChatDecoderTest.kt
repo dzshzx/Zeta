@@ -40,7 +40,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 中枢推来的聊天页怎么解：新旧版本间可选字段缺失按缺省处理；有这个字段但格式不对时报错（[HubFormatException]），不当成没有； 条目增量和这边对不上时不再往下套，等整份。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -87,7 +86,6 @@ class HubChatDecoderTest {
         assertEquals("", chat.state.sessionLink)
     }
 
-    /** 会话链接照中枢给的原样解出来，「更多」菜单据此决定有没有「复制会话链接」。 */
     @Test
     fun sessionLink() {
         val link = "Claude Code session s1 | cwd: /w"
@@ -98,7 +96,6 @@ class HubChatDecoderTest {
         assertEquals(link, chat.state.sessionLink)
     }
 
-    /** 输入栏的模式清单、按钮文案和本对话全部放行照中枢给的解出来；Claude Code 对话没有 allow_all，是 null；allow_all 不是对象时报错。 */
     @Test
     fun composerModesAndAllowAll() {
         val agy =
@@ -147,7 +144,6 @@ class HubChatDecoderTest {
         }
     }
 
-    /** 中枢推送的 `composer.model`、`composer.effort_levels` 与 `composer.usage.model` 完整解码；格式不对报错。 */
     @Test
     fun composerModelEffortLevelsAndUsageLabel() {
         val state =
@@ -199,7 +195,6 @@ class HubChatDecoderTest {
         assertEquals("50K / 200K · 25.0%", state.usage.context)
         assertTrue(state.usage.contextKnown)
 
-        // 能不能点开只看中枢给的 can_open：有可选项但 can_open 为假时不能点开，缺这个字段时按不能、不报错
         val closed =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -222,7 +217,6 @@ class HubChatDecoderTest {
                 .state
         assertFalse(missing.composerModel.canOpen)
 
-        // 空数组 effort_levels:[] 代表不可调思考强度（与缺失时的 null 区分）
         val locked =
             HubChatDecoder.decodeDelta(
                     delta("""{"conv_id":"r1/w1","composer":{"effort_levels":[]}}"""),
@@ -261,7 +255,6 @@ class HubChatDecoderTest {
         assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","items":{"full":true}}"""))
         }
-        // 丢掉一项就整串错位：变化里有一项不是对象时整份报错，不跳过
         assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(
                 delta(
@@ -288,12 +281,10 @@ class HubChatDecoderTest {
         assertTrue(conv.applyHubProjection(full))
         assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })
 
-        // 越界的增量：不套，留着现有条目
         val outOfRange = chat("""{"at":5,"remove":0,"items":[${answer("a9", "九")}]}""")
         assertFalse(conv.applyHubProjection(outOfRange))
         assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })
 
-        // 对不上以后，套得上的增量也不套（会套错位置），直到整份来
         val fitting = chat("""{"at":0,"remove":1,"items":[${answer("a1", "改")}]}""")
         assertFalse(conv.applyHubProjection(fitting))
         assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })
@@ -333,7 +324,6 @@ class HubChatDecoderTest {
         assertEquals(1, full.members.size)
         assertEquals("c-a", full.members[0].conversationId)
 
-        // 缺省字段按零值解码：核心在没人工作时省掉 workingCount，读出来就是 0（不按成员状态另数，协调者在工作也不算）
         val legacy =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -442,7 +432,6 @@ class HubChatDecoderTest {
             listOf(ArtifactGroup.IMAGE, ArtifactGroup.DOCUMENT),
             items.take(2).map { it.group },
         )
-        // 没带种类的（旧核心）按文字，没带分组的归其余
         assertEquals(ArtifactKind.TEXT, items[2].kind)
         assertEquals(ArtifactGroup.OTHER, items[2].group)
 
@@ -456,7 +445,6 @@ class HubChatDecoderTest {
         assertEquals("", image.content)
     }
 
-    /** 协同工作板成员页：等着被唤醒的是 waiting，看板上的说法由中枢出好字；不是成员时没有这句。 */
     @Test
     fun swarmMemberSubagentPage() {
         val member =
@@ -479,7 +467,6 @@ class HubChatDecoderTest {
         assertEquals("", plain.swarmStatusText)
     }
 
-    /** 非全量 state.delta 省略未变化的大字段时，客户端保留上一份状态；显式发 [] 或 null 时清空。 */
     @Test
     fun omittedDeltaFieldsPreservePreviousAndExplicitEmptyClears() {
         val conv = newConversation()
@@ -505,7 +492,6 @@ class HubChatDecoderTest {
             conv.applyHubProjection(HubChatDecoder.decodeSnapshot(snapObj).foregroundChat()!!),
         )
 
-        // 仅带标量字段与 items.append 的增量：省略全部 9 个大字段，原有大字段必须完整保留
         val slimDelta =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -544,7 +530,6 @@ class HubChatDecoderTest {
         assertEquals(1, kept.queued.size)
         assertEquals("头尾", (conv.items.single() as AnswerItem).text)
 
-        // 显式清空：[] / null 覆盖为空
         val clearDelta =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -572,7 +557,6 @@ class HubChatDecoderTest {
         assertEquals("", cleared.modeLabel)
     }
 
-    /** conv.items 的 append 增量支持回答、中间说明与工作组折叠思考步骤，不匹配时返回 fits=false 触发整份重发。 */
     @Test
     fun itemAppendAppliesAndDetectsMismatch() {
         val conv = newConversation()
@@ -596,7 +580,6 @@ class HubChatDecoderTest {
         assertEquals("想法", (conv.items[1] as ThoughtItem).text)
         assertEquals("思考", ((conv.items[2] as WorkItem).steps.single() as ThinkingStep).text)
 
-        // ID 不匹配 -> fits = false
         val bad =
             chat(
                 """{"full":false,"at":0,"remove":0,"items":[],"append":{"id":"wrong","text":"x"}}""",
@@ -605,10 +588,6 @@ class HubChatDecoderTest {
         assertEquals("答案", (conv.items[0] as AnswerItem).text)
     }
 
-    /**
-     * 回归验证： 1. raw_queued 未变被省略而 composer 变化并携带 queued 预览时，不得用单行预览覆盖原完整 queued（正文与分段）； 2. 后台对话持续省略
-     * composer 时，顶层 chosen_model 清空与 conv_mode 变化应生效，不得被旧值覆盖。
-     */
     @Test
     fun deltaPreservesRawQueuedWhenComposerUpdatesAndAllowsBgModelModeChanges() {
         val conv = newConversation()
@@ -627,7 +606,6 @@ class HubChatDecoderTest {
         assertEquals("第一行\n第二行", conv.view.state.queued.single().text)
         assertEquals(listOf("/a/b.kt"), conv.view.state.queued.single().files)
 
-        // composer 发生变化并附带 queued 预览，但 raw_queued 未变被省略 -> 完整 queued 保留不变
         val composerOnlyDelta =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -643,7 +621,6 @@ class HubChatDecoderTest {
         assertEquals("第一行\n第二行", conv.view.state.queued.single().text)
         assertEquals(listOf("/a/b.kt"), conv.view.state.queued.single().files)
 
-        // 后台对话（composer 恒为 null 被省略）清空 chosen_model 并切换 conv_mode -> 新值生效
         val bgConv = newConversation()
         val bgInit =
             HubChatDecoder.decodeDelta(
@@ -672,7 +649,6 @@ class HubChatDecoderTest {
         assertEquals("default", bgConv.view.state.mode.shown)
     }
 
-    /** 工作流和协同队伍：整份带来，之后的增量没带就留着，带空就清掉；认不出的状态不丢整份。 */
     @Test
     fun workflowsAndCrewDecodeAndSurviveOmission() {
         val conv = newConversation()
@@ -716,7 +692,6 @@ class HubChatDecoderTest {
         assertTrue(conv.crewRecords.isEmpty())
     }
 
-    /** 工作流页：进度和子代理明细在同一个对象里。 */
     @Test
     fun workflowPageDecodes() {
         val page =
@@ -735,7 +710,6 @@ class HubChatDecoderTest {
         assertEquals(WorkflowMark.Failed, agents.first().mark)
     }
 
-    /** 断线重连时先来一份轻的，既没有任务也没有后台状态：列着的后台任务不能先消失再回来。 */
     @Test
     fun lightReopenKeepsBackgroundTasksListed() {
         val conv = newConversation()
@@ -809,7 +783,6 @@ class HubChatDecoderTest {
         assertEquals("正在读取执行树…", tree.fallback?.subtitle)
         assertEquals("协调调度", tree.fallback?.filterChoices?.single()?.label)
 
-        // 省略 agent_tree 的增量必须保留原有执行树摘要
         val slim =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -823,7 +796,6 @@ class HubChatDecoderTest {
         assertEquals("深度编码", conv.agentTree?.title)
         assertEquals(8L, conv.view.state.watchedRev)
 
-        // 显式 null 清空 agent_tree
         val cleared =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -881,7 +853,6 @@ class HubChatDecoderTest {
         assertTrue(killedSubagent.meta!!.failed)
     }
 
-    /** convSubagentOf：缺省或空串 state 映射为 Loading，非空未知值回退 Unfinished；解析 error 字段。 */
     @Test
     fun convSubagentStateAndErrorMapping() {
         val missingState = convSubagentOf("s1", ZetaHubProtocol.parseObject("""{}"""), emptyList())
@@ -906,7 +877,6 @@ class HubChatDecoderTest {
         assertEquals("执行超时", unknownState.error)
     }
 
-    /** 轮次占用摘要在连接正常且忙碌时生效，断线重连或轮次结束省略下发时自动清零，避免陈旧状态条掩盖断线提示。 */
     @Test
     fun turnActivityClearsWhenOfflineOrIdle() {
         val conv = newConversation()
@@ -922,7 +892,6 @@ class HubChatDecoderTest {
         assertEquals("tool", conv.turnActivity?.kind)
         assertTrue(conv.turnActivity?.prominent == true)
 
-        // 主机断线重连（connected=false, busy=true）时 turnActivity 退让为 null，确保重连提示可见
         val offlineDelta =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -936,7 +905,6 @@ class HubChatDecoderTest {
         assertTrue(conv.offline)
         assertEquals(null, conv.turnActivity)
 
-        // 重连恢复且轮次结束（省略 turn_activity）后不应残留旧状态条
         val idleDelta =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -950,7 +918,6 @@ class HubChatDecoderTest {
         assertEquals(null, conv.turnActivity)
     }
 
-    /** raw_queued 与 composer.queued 均正确解码 wait_mode 与 can_cancel（缺省或 null 时 canCancel=true）。 */
     @Test
     fun queuedMessagesDecodeWaitModeAndCanCancel() {
         val raw =

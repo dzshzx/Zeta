@@ -57,18 +57,18 @@ func TestInitialAndParentPath(t *testing.T) {
 
 func TestBuildShortcutsDedupeCollisionAndLimit(t *testing.T) {
 	got := BuildShortcuts("/home/u/work", "/home/u", []string{
-		"/home/u/work",          // 与默认目录重复
-		"/home/u",               // 与家目录重复
-		"/",                     // 与根目录重复
-		"relative",              // 无效相对路径
-		"/home/u/work/Zeta",     // 1
-		"/srv/a/app",            // 2（重名）
-		"/srv/b/app",            // 3（重名）
-		"/srv/a/app",            // 重复
-		"/opt/one",              // 4
-		"/opt/two",              // 5
-		"/opt/three",            // 6
-		"/opt/seven-over-limit", // 超过 6 个应截掉
+		"/home/u/work",
+		"/home/u",
+		"/",
+		"relative",
+		"/home/u/work/Zeta",
+		"/srv/a/app",
+		"/srv/b/app",
+		"/srv/a/app",
+		"/opt/one",
+		"/opt/two",
+		"/opt/three",
+		"/opt/seven-over-limit",
 	})
 	want := []Shortcut{
 		{Kind: ShortcutDefault, Path: "/home/u/work"},
@@ -112,7 +112,6 @@ func TestStateFiveVisualStatesAndHiddenToggle(t *testing.T) {
 		t.Fatal("显示隐藏文件夹默认必须关闭")
 	}
 
-	// 1. 正常状态
 	_, seq, ok := st.BeginLoad(st.Path)
 	if !ok || !st.Loading || st.CanConfirm() {
 		t.Fatalf("加载中状态不对：ok=%v loading=%v confirm=%v", ok, st.Loading, st.CanConfirm())
@@ -137,7 +136,6 @@ func TestStateFiveVisualStatesAndHiddenToggle(t *testing.T) {
 		t.Fatalf("隐藏开启时列表不对：%+v", vis)
 	}
 
-	// 2. 路径栏有未提交修改：原列表变淡、按钮置灰；按「前往」后恢复
 	st.SetInput("/home/u/work/Ze")
 	if st.Status() != StatusEditing || !st.DimList() || st.CanConfirm() || !st.HasUncommittedInput() {
 		t.Fatalf("编辑中状态不对：status=%v dim=%v confirm=%v", st.Status(), st.DimList(), st.CanConfirm())
@@ -152,7 +150,6 @@ func TestStateFiveVisualStatesAndHiddenToggle(t *testing.T) {
 		t.Fatalf("提交后未恢复正常：status=%v confirm=%v dim=%v", st.Status(), st.CanConfirm(), st.DimList())
 	}
 
-	// 3. 目录不存在 / 不是目录 / 没有权限：只剩上级目录，按钮置灰
 	for _, kind := range []ProblemKind{ProblemMissing, ProblemNotDir, ProblemDenied} {
 		_, seq, _ = st.BeginLoad("/srv/bad")
 		st.ApplyList(seq, ListResult{Path: "/srv/bad", ProblemKind: kind, Problem: "bad dir"})
@@ -161,7 +158,6 @@ func TestStateFiveVisualStatesAndHiddenToggle(t *testing.T) {
 		}
 	}
 
-	// 4. 连不上设备：按钮仍可用，路径栏仍可直接改路径
 	_, seq, _ = st.BeginLoad("/home/u/work/Zeta")
 	st.ApplyList(seq, ListResult{Path: "/home/u/work/Zeta", Unreachable: "timeout"})
 	if st.Status() != StatusUnreachable || !st.CanConfirm() {
@@ -179,7 +175,6 @@ func TestStateFiveVisualStatesAndHiddenToggle(t *testing.T) {
 		t.Fatal("连不上但输入非法相对路径时不应允许确认")
 	}
 
-	// 5. 文件夹超过 2000 个：截断标志为真，按钮可用
 	_, seq, _ = st.BeginLoad("/")
 	st.ApplyList(seq, ListResult{Path: "/", Entries: []Entry{{Name: "etc"}}, Total: 2500, Truncated: true})
 	if st.Status() != StatusReady || !st.Truncated || st.Total != 2500 || !st.CanConfirm() || st.CanGoUp() {
@@ -195,7 +190,6 @@ func TestStateApplyCheckThreeOutcomes(t *testing.T) {
 		return st
 	}
 
-	// 结果 1：进得去 → 两种模式都 ConfirmAccept
 	for _, mode := range []Mode{ModeNewChat, ModeDefaultCwd} {
 		st := newReady(mode)
 		p, seq, ok := st.BeginCheck()
@@ -208,7 +202,6 @@ func TestStateApplyCheckThreeOutcomes(t *testing.T) {
 		}
 	}
 
-	// 结果 2：进不去 → 两种模式都 ConfirmBlocked，原因写进列表区、按钮置灰、不关选择器
 	for _, mode := range []Mode{ModeNewChat, ModeDefaultCwd} {
 		st := newReady(mode)
 		p, seq, _ := st.BeginCheck()
@@ -218,7 +211,6 @@ func TestStateApplyCheckThreeOutcomes(t *testing.T) {
 		}
 	}
 
-	// 结果 3：查不成（连不上）或「连接」关着 → 新对话放行（ConfirmAccept），默认工作目录问「仍然保存」（ConfirmAskSave）
 	for _, res := range []CheckResult{
 		{Path: "/home/u/work", Unchecked: "timeout"},
 		{Path: "/home/u/work", Off: true},
@@ -248,7 +240,6 @@ func TestStateStaleResponsesAndInvalidInput(t *testing.T) {
 		t.Fatal("最新回包应被采纳")
 	}
 
-	// 提交非绝对路径：不发请求，直接报 ProblemInvalid
 	st.SetInput("relative/dir")
 	if _, _, ok := st.SubmitInput(); ok {
 		t.Fatal("相对路径不应发起加载")
@@ -256,12 +247,10 @@ func TestStateStaleResponsesAndInvalidInput(t *testing.T) {
 	if st.Status() != StatusProblem || st.ProblemKind != ProblemInvalid || st.Problem == "" || st.CanConfirm() {
 		t.Fatalf("非法路径状态不对：status=%v kind=%v problem=%q", st.Status(), st.ProblemKind, st.Problem)
 	}
-	// 同文本重设不离开 ProblemInvalid
 	st.SetInput("relative/dir")
 	if st.Status() != StatusProblem || st.HasUncommittedInput() {
 		t.Fatalf("未改输入时应保持 ProblemInvalid：status=%v dirty=%v", st.Status(), st.HasUncommittedInput())
 	}
-	// 改回旧路径 s.Path（/home/u/a/b）时应标记为未提交，允许重新按「前往」加载
 	st.SetInput("/home/u/a/b")
 	if st.Status() != StatusEditing || !st.HasUncommittedInput() || st.CanConfirm() {
 		t.Fatalf("ProblemInvalid 后改回旧路径应可重新提交：status=%v dirty=%v confirm=%v", st.Status(), st.HasUncommittedInput(), st.CanConfirm())
@@ -275,7 +264,6 @@ func TestStateStaleResponsesAndInvalidInput(t *testing.T) {
 		}
 	}
 
-	// 过时的核对结果被忽略
 	_, seq3, _ := st.BeginLoad("/home/u")
 	st.ApplyList(seq3, ListResult{Path: "/home/u"})
 	_, cseq1, _ := st.BeginCheck()

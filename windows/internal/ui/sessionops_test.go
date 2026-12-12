@@ -18,7 +18,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// opsFixture 是 box 上列着三个会话的侧栏：修登录页（今天）、看看日志（今天）、部署脚本（更早，进程已经结束）。
 func newOpsFixture(t *testing.T) *chatFixture {
 	t.Helper()
 	f := newChatFixture(t)
@@ -189,7 +188,6 @@ func TestMultiSelect(t *testing.T) {
 	}
 	f.see(t, "该对话正在进行中", "1 项操作失败：对话正在进行，请结束后再删除")
 	f.click(t, "好")
-	// 核心没删的照原样放回列表，选择取消了
 	f.see(t, "修登录页")
 	f.notSee(t, "看看日志", "部署脚本")
 	if len(f.app.ops.selected) != 0 {
@@ -220,7 +218,6 @@ func TestMultiSelect(t *testing.T) {
 	}
 }
 
-// ctrlClick 按着 Ctrl 点一行。
 func (f *chatFixture) ctrlClick(t *testing.T, row string) {
 	t.Helper()
 	if err := f.tt.ClickWith(ui.Cmd, row); err != nil {
@@ -229,8 +226,6 @@ func (f *chatFixture) ctrlClick(t *testing.T, row string) {
 	f.tt.Frame()
 }
 
-// 全选（照资源管理器的 Ctrl+A）：焦点在侧栏列表上时选上眼前列着的全部；焦点在输入框里时 Ctrl+A 归输入框。多选时右键菜单最上面
-// 是「全选」，都选上了灰着。搜索时只选搜索结果，换掉搜索前选的。
 func TestSelectAll(t *testing.T) {
 	f := newOpsFixture(t)
 	f.newChat(t)
@@ -322,8 +317,6 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 	f.notSee(t, "导出没成功")
 }
 
-// 结束对话（同手机版的结束对话、终端里的 /exit）：还在运行的会话右键里才有；
-// 空闲会话直接结束，还在进行或别处运行的先弹确认框；闲着和进行中的经 sessions.end 结束，别处运行的经 sessions.end_elsewhere 停掉那边；结束了的马上标成已结束。
 func TestEndConversation(t *testing.T) {
 	f := newOpsFixture(t)
 	if err := f.tt.RightClick("部署脚本"); err != nil {
@@ -375,7 +368,6 @@ func TestEndConversation(t *testing.T) {
 	}
 }
 
-// 多选时「结束 N 个对话」只算、只结束还在运行的；先问，其中有还在进行的说会一并停掉。
 func TestEndSelectedConversations(t *testing.T) {
 	f := newOpsFixture(t)
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "waiting"}})
@@ -406,7 +398,6 @@ func TestEndSelectedConversations(t *testing.T) {
 	}
 }
 
-// ended：列表里会话 id 标成了已结束。
 func (f *chatFixture) ended(id string) bool {
 	for _, s := range f.hub.Sessions() {
 		if s.ID == id {
@@ -475,7 +466,6 @@ func diskDraftKeys(t *testing.T, f *chatFixture) []string {
 	return keys
 }
 
-// 删会话成功时清掉内存与盘上草稿（含正在打开的会话），因 ErrActive 失败时不误清草稿。
 func TestDeleteSessionForgetsDraftAndPreservesActiveDraft(t *testing.T) {
 	f := newOpsFixture(t)
 	// 假 serve 打开会话时推回该会话自身的 ID 与标题（匹配真实 zeta-helper）
@@ -550,7 +540,6 @@ func TestDeleteSessionForgetsDraftAndPreservesActiveDraft(t *testing.T) {
 	}
 }
 
-// 归档列表里最后一个会话被取消归档后，当帧应直接回到全部对话，不闪空提示。
 func TestUnarchiveLastSessionDoesNotFlashEmpty(t *testing.T) {
 	f := newOpsFixture(t)
 	f.menu(t, "部署脚本", "归档")
@@ -573,7 +562,6 @@ func TestUnarchiveLastSessionDoesNotFlashEmpty(t *testing.T) {
 	f.notSee(t, "暂无归档对话")
 }
 
-// 显式多选入口、顶底栏操作与各退出守卫（收起侧栏、快捷键切会话清搜索、单选态右键归档退出、selectRange 越界防护）。
 func TestExplicitMultiSelectAndExitGuards(t *testing.T) {
 	f := newOpsFixture(t)
 	// 右键「选择」进入显式多选态并默认选中该项，再普通单击另一行切换勾选而不打开对话
@@ -589,7 +577,6 @@ func TestExplicitMultiSelectAndExitGuards(t *testing.T) {
 	if len(f.app.chosen()) != 2 {
 		t.Fatalf("单击加选后应选中 2 个，实际 %d", len(f.app.chosen()))
 	}
-	// 全选与全不选保持在多选态内
 	f.click(t, "全选")
 	if len(f.app.chosen()) != 3 {
 		t.Fatalf("点顶栏全选后应选中 3 个，实际 %d", len(f.app.chosen()))

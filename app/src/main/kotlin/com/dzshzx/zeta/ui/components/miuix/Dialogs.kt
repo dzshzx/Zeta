@@ -62,25 +62,18 @@ import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 对话框外框圆角：与底部面板及聊天底栏统一为 32dp。 */
 private val DialogCornerRadius = ZetaCorner.Sheet
 
-/** 无毛玻璃或不支持着色器时的对话框架回退轮廓：使用连续曲率路径而非 `GlassShape` 默认的固定圆弧。 */
 private val DialogFallbackShape = ContinuousRoundedShape(DialogCornerRadius)
 
-/** 对话框外边距：左右 12dp、底距导航栏 8dp，与底部面板和输入浮岛同底对齐。 */
 internal val DialogOutsideMargin = DpSize(CardGroupHorizontalPadding, BottomBarVerticalPadding)
 
-/** 对话框内容左右与底部留白：16dp，与 32dp 外壳减 16dp 得到 16dp 按钮圆角严格同心，也与卡片行内边距一致。 */
 val DialogContentPadding: Dp = CardRowHorizontalPadding
 
-/** 标题、说明、按钮栏之间的竖向间距。 */
 private val DialogBlockGap = 12.dp
 
-/** 面板只留上下内边距，左右由各块自己缩进，这样自定义内容能铺满整宽、选项行按下时整行高亮。 */
 private val PanelInsideMargin = DpSize(0.dp, DialogContentPadding)
 
-/** 说明超过这么多行就左对齐：多行居中时每行起点参差，不好读。 */
 private const val CenteredSummaryMaxLines = 2
 
 /**
@@ -129,7 +122,6 @@ fun PageDialog(
         motion = DialogMotion.Glass,
         surface = surface,
     ) {
-        // 对话框里的内容不在顶/底栏里：清掉 LocalInGlassTopBar，不继承边栏的玻璃样式
         CompositionLocalProvider(
             LocalInGlassTopBar provides false,
             LocalPanelButtonCorner provides ZetaCorner.Card,
@@ -170,7 +162,6 @@ private fun DialogTitle(title: String) {
     )
 }
 
-/** 说明和自定义内容：占剩下的高度但不撑满，超出时在这里纵向滚动，还有内容没露出来的一头渐隐。 */
 @Composable
 private fun ColumnScope.DialogScrollArea(
     summary: String?,
@@ -202,7 +193,6 @@ fun DialogSummaryText(text: String, modifier: Modifier = Modifier) {
     val style =
         styles.main.copy(fontSize = styles.body1.fontSize, color = DialogDefaults.summaryColor())
     val measurer = rememberTextMeasurer(cacheSize = 4)
-    // 排版结果在测量时写入、绘制时读：换了文字或宽度只重画这一块
     val laidOut = remember { mutableStateOf<TextLayoutResult?>(null) }
     val policy =
         remember(text, style, measurer) { SummaryMeasurePolicy(text, style, measurer, laidOut) }
@@ -223,7 +213,6 @@ fun DialogSummaryText(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** [DialogSummaryText] 的测量：在测量阶段按可用宽度排版，排出来不超过两行用居中，否则左对齐，所以第一帧的对齐就是对的；不用子组合，父布局问固有尺寸时也答得上来。 */
 private class SummaryMeasurePolicy(
     private val text: String,
     private val style: TextStyle,
@@ -238,7 +227,6 @@ private class SummaryMeasurePolicy(
         measurer.measure(
             text,
             style.copy(textAlign = align),
-            // 排版宽度固定为可用宽度：只给上限时一行字会按自身宽度排，居中就成了靠左
             constraints =
                 if (maxWidth == Constraints.Infinity) Constraints()
                 else Constraints.fixedWidth(maxWidth),
@@ -370,10 +358,6 @@ fun NoticeDialog(
     }
 }
 
-/**
- * 把铺满整宽的 [options] 和缩进的 [content] 拼成对话框的自定义内容；两者都没有时返回 null，对话框里就没有这一块；按两者记住：调用方的 lambda
- * 没变时交出去的还是同一个，对话框外层重组时这块内容跳过重组。
- */
 @Composable
 private fun rememberDialogExtras(
     options: (@Composable () -> Unit)?,
@@ -397,10 +381,8 @@ private fun DialogExtras(options: (@Composable () -> Unit)?, content: (@Composab
     }
 }
 
-/** 输入框最多显示几行，再长就在框里滚动。 */
 private const val InputDialogMaxLines = 5
 
-/** 只填一项文字的确认对话框：说明下面一个带清除键的输入框（[label] 是框里的占位字），最多显示五行。每次打开都自动聚焦、弹出键盘，光标在已有文字末尾。 */
 @Composable
 fun TextInputDialog(
     show: Boolean,

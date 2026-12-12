@@ -44,7 +44,6 @@ func AgySettingsDraftPatch(base AgySettings, d AgySettingsDraft) AgySettingsPatc
 	return p
 }
 
-// changedValue 在 cur 与 base 不同时返回 cur 的指针，相同时返回 nil（不改）。
 func changedValue[T comparable](cur, base T) *T {
 	if cur == base {
 		return nil
@@ -52,7 +51,6 @@ func changedValue[T comparable](cur, base T) *T {
 	return &cur
 }
 
-// changedText 同 changedValue，两边先去掉首尾空白。
 func changedText(cur, base string) *string {
 	return changedValue(strings.TrimSpace(cur), strings.TrimSpace(base))
 }
@@ -66,8 +64,6 @@ func orchestratorDraftPatch(base AgyOrchestrator, d AgyOrchestratorDraft) *AgyOr
 	return &AgyOrchestratorPatch{PlannerModel: pm, PlannerEffort: pe, ExecutorModel: em, ExecutorEffort: ee}
 }
 
-// orchestratorRoleDraftPatch 是一个编排角色改过的部分：模型没换只发思考强度（沿用原来的模型和写法）；
-// 换成「跟随默认」发空模型（删掉这一项）；换了模型发新模型，思考强度为空时按模型取默认档位。
 func orchestratorRoleDraftPatch(baseModel, baseEffort, model, effort string) (*string, *string) {
 	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)
 	switch {

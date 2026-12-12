@@ -179,7 +179,6 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
 
-	// 1) 通过 apply_flag_settings 设置 allow 与 deny 规则
 	b.controlApplyFlagSettings("cfg-1", json.RawMessage(`{
 		"permissions": {
 			"allow": ["command(git status)", "mcp(phone/report_scheduled_run)"],
@@ -189,7 +188,6 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 	out.Reset()
 	acpOut.Reset()
 
-	// 命中 allow：自动批准，不向客户端发 control_request
 	b.onPermissionRequest(json.RawMessage("1"), json.RawMessage(`{
 		"sessionId":"s1",
 		"toolCall":{"toolCallId":"tc-1","name":"run_command","kind":"execute","rawInput":{"CommandLine":"git status"}},
@@ -204,7 +202,6 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 	}
 	acpOut.Reset()
 
-	// 命中 deny：自动拒绝
 	b.onPermissionRequest(json.RawMessage("2"), json.RawMessage(`{
 		"sessionId":"s1",
 		"toolCall":{"toolCallId":"tc-2","name":"run_command","kind":"execute","rawInput":{"CommandLine":"rm -rf /tmp/x"}},
@@ -234,7 +231,6 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 	b.prompts.DrainAll()
 	out.Reset()
 
-	// 2) permissions: null 撤回全部规则后，原来的 allow 规则不再自动放行
 	b.controlApplyFlagSettings("cfg-2", json.RawMessage(`{"permissions":null}`))
 	out.Reset()
 	acpOut.Reset()

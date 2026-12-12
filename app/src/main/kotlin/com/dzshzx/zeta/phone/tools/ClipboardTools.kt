@@ -81,7 +81,6 @@ internal object ClipboardTools : PhoneToolGroup {
                     ?: Strings.phoneTitleWriteClipboard()
         }
 
-    /** 以 root 起辅助进程，返回它的标准输出和标准错误（结果和失败原因都打在标准输出上）。 */
     private fun run(context: Context, mode: String, stdin: String?): String {
         val result =
             RootExec.run(

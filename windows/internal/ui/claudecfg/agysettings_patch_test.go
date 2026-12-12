@@ -8,9 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
-// 保存时带上打开时读到的设置（base）和整页草稿（draft），由核心只写改过的字段（核心侧测试
-// helper/internal/configrpc/agysettings_test.go）。这里核对两端约好的形状：base 原样是读到的设置；
-// 草稿里没动的信任工作区、按 ID 写的编排模型都照读到的原值填，核心比对后才不会把它们算成改过、盖掉别处的修改或改写写法。
 func TestAgySettingsSaveSendsBaseAndDraft(t *testing.T) {
 	initial := coreapi.AgySettings{
 		Orchestrator: coreapi.AgyOrchestrator{

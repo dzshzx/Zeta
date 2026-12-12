@@ -71,7 +71,6 @@ private enum class LinuxEdit {
     Cwd,
 }
 
-/** Linux 环境的管理页：用哪个环境、安装、体检与修复、Claude Code 的版本和账号。 */
 @Composable
 internal fun LinuxScreen(
     onBack: () -> Unit,
@@ -151,7 +150,6 @@ internal fun LinuxScreen(
             )
         },
     ) {
-        // Zeta 经 root 进入这个 Debian 环境，以其中的普通用户（运行用户）身份运行 Claude Code
         item(key = "env") { EnvGroup(env, current, onEdit = edit) }
 
         if (own?.complete != true) {
@@ -184,13 +182,11 @@ internal fun LinuxScreen(
     LinuxFilesPages(page = filesPage.takeIf { ready }, onClose = { filesPage = null })
 }
 
-/** 环境可用后，体检结果和 SSH 状态还没有的先查一次。 */
 private fun loadMissingStatus(environment: EnvController) {
     if (environment.health == null) environment.checkHealth()
     if (environment.ssh == null) environment.refreshSsh()
 }
 
-/** 改 Debian 根目录或默认工作目录的输入框；[kind] 是最近一次打开的那种，关闭动画期间文案不变。 */
 @Composable
 private fun LinuxEditDialog(
     show: Boolean,
@@ -216,7 +212,6 @@ private fun LinuxEditDialog(
     )
 }
 
-/** 卸载一样可选工具前说明会删掉什么、留下什么。 */
 private fun removeOptionalSummary(name: String): String =
     when (name) {
         "go" -> Strings.setupRemoveGo()
@@ -233,7 +228,6 @@ private fun setupStateText(state: SetupState): String =
         SetupState.Ready -> Strings.setupStateReady()
     }
 
-/** 自带环境还没装完时的入口。 */
 @Composable
 private fun InstallGroup(running: Boolean, own: EnvStatus?, onOpenInstall: () -> Unit) {
     PreferenceGroup(footer = Strings.setupInstallFooter()) {
@@ -252,7 +246,6 @@ private fun InstallGroup(running: Boolean, own: EnvStatus?, onOpenInstall: () ->
     }
 }
 
-/** 「环境」一组：状态、位置、路径、运行用户、默认工作目录、重新检测。 */
 @Composable
 private fun EnvGroup(
     env: LinuxEnvConfig?,
@@ -272,7 +265,6 @@ private fun EnvGroup(
             DropdownPreference(
                 title = Strings.setupLocation(),
                 value = locationName(current),
-                // 有对话正在进行时不能切换
                 enabled = environment.canSwitchEnvironment,
                 entries =
                     listOf(
@@ -318,7 +310,6 @@ private fun EnvGroup(
     }
 }
 
-/** 环境可用时才有的几组：体检、可选工具、文件与远程访问、Claude Code。 */
 private fun LazyListScope.readyItems(
     environment: EnvController,
     ownRootfs: Boolean,
@@ -332,9 +323,6 @@ private fun LazyListScope.readyItems(
 ) {
     val health = environment.health
     item(key = "health") { HealthGroup(health, maintenanceRunning) }
-    // 基础环境里已经有 git、ripgrep 这些常用工具，这里是按需再装的。环境里原来就有的（不是 Zeta 装的）只显示版本。
-    // Go 顺带配好 ~/go/bin；Python 是 uv 管理的最新版，带 pip；Node.js 的全局包装在 ~/.npm-global；
-    // APK 分析包括 jadx、apktool、smali/baksmali，环境里没有 Java 时一并装上 OpenJDK。
     item(key = "optional") {
         PreferenceGroup(
             title = Strings.setupOptionalTools(),
@@ -363,7 +351,6 @@ private fun LazyListScope.readyItems(
     item(key = "files") {
         FilesGroup(
             ssh = environment.ssh,
-            // 磁盘镜像只管 Zeta 自带的环境
             image = environment.image.status.takeIf { ownRootfs },
             onOpenFiles = onOpenFiles,
             onOpenSsh = onOpenSsh,
@@ -381,7 +368,6 @@ private fun LazyListScope.readyItems(
     }
 }
 
-/** 「体检」一组：检查环境的结果和修复。 */
 @Composable
 private fun HealthGroup(health: EnvHealth?, maintenanceRunning: Boolean) {
     val environment = LocalPlatform.current.environment
@@ -411,7 +397,6 @@ private fun healthSummary(checking: Boolean, health: EnvHealth?): String =
         else -> healthFindings(health).joinToString(" · ")
     }
 
-/** 体检结果的各条：先列问题（没有就是环境正常），再是 Debian 版本和剩余空间。 */
 private fun healthFindings(health: EnvHealth): List<String> = buildList {
     if (health.missing.isNotEmpty())
         add(Strings.setupHealthMissing(health.missing.joinToString(Strings.setupListSeparator())))
@@ -422,7 +407,6 @@ private fun healthFindings(health: EnvHealth): List<String> = buildList {
     add(Strings.setupHealthFree(formatBytes(health.freeBytes)))
 }
 
-/** 「文件与远程访问」一组：文件浏览、共享文件夹、SSH 服务。 */
 @Composable
 private fun FilesGroup(
     ssh: SshStatus?,
@@ -474,7 +458,6 @@ private fun sshSummary(ssh: SshStatus?): String =
         else -> Strings.setupSshNotRunning()
     }
 
-/** 「Claude Code」一组：版本、更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 private fun ClaudeGroup(
     health: EnvHealth?,
@@ -498,7 +481,6 @@ private fun ClaudeGroup(
     )
 }
 
-/** 正在做或刚做完的维护（修复、更新、装卸可选工具、SSH 的操作）：做完了点一下收起。 */
 @Composable
 internal fun MaintenanceGroup(maintenance: EnvController.Maintenance, onDismiss: () -> Unit) {
     PreferenceGroup(title = maintenance.title) {
@@ -517,7 +499,6 @@ internal fun MaintenanceGroup(maintenance: EnvController.Maintenance, onDismiss:
     }
 }
 
-/** 安装向导：列出每一步的状态，失败了可以原地重试（接着没做完的那一步）。 */
 @Composable
 internal fun EnvInstallScreen(
     onBack: () -> Unit,
@@ -613,7 +594,6 @@ private fun InstallPrepareGroup(
 ) {
     PreferenceGroup(
         title = Strings.setupInstallPrepare(),
-        // 装在 LinuxEnv.OWN_BASE
         footer = Strings.setupInstallPrepareFooter(),
     ) {
         item {
@@ -621,7 +601,6 @@ private fun InstallPrepareGroup(
                 Strings.setupUserName(),
                 shownUser,
                 summary = Strings.setupUserNameSummary(),
-                // 已有用户、正在装或装完时只读
                 onClick = if (canEditUser) onEditUser else null,
             )
         }
@@ -636,11 +615,9 @@ private fun InstallPrepareGroup(
     }
 }
 
-/** 安装的一步：完成、进度（正在做的那步）、失败或空着。 */
 @Composable
 private fun InstallStepRow(step: InstallStep, installer: EnvInstaller, complete: Boolean) {
     val current = installer.running && installer.step == step
-    // 建磁盘镜像这一步做得久：写清在做哪一小步、用了多久
     val imageOp = installer.imageOp?.takeIf { current && step == InstallStep.Image }
     val now = if (imageOp != null) nowSeconds() else 0L
     StepRow(
@@ -662,17 +639,14 @@ private fun InstallStepRow(step: InstallStep, installer: EnvInstaller, complete:
     )
 }
 
-/** 安装完成后还需登录的命令行工具（按安装选项顺序）；全部已登录时返回空。 */
 internal fun pendingLoginHarnesses(
     cli: InstallCli,
     signedIn: (String) -> Boolean,
 ): List<String> = cli.harnesses().filterNot(signedIn)
 
-/** 装完后底部「登录」按钮登录哪个工具：只装一种时是还没登录的那个；两种都装时上方的账号分组已逐个列出登录入口，底部不放（返回 null）。 */
 internal fun bottomLoginHarness(cli: InstallCli, signedIn: (String) -> Boolean): String? =
     if (cli == InstallCli.Both) null else pendingLoginHarnesses(cli, signedIn).firstOrNull()
 
-/** 同时安装两种工具完成后，在底部按钮上方列出两者的账号状态与快捷登录入口。 */
 @Composable
 private fun InstallBothLoginGroup(onOpenLogin: (String) -> Unit) {
     val environment = LocalPlatform.current.environment
@@ -689,7 +663,6 @@ private fun InstallBothLoginGroup(onOpenLogin: (String) -> Unit) {
     }
 }
 
-/** 安装页底部的按钮：安装中是取消；装完是切换环境或登录（只装一种时），再加完成；其余是开始或继续安装。 */
 @Composable
 private fun InstallActions(
     cli: InstallCli,
@@ -755,7 +728,6 @@ private fun InstallActions(
     }
 }
 
-/** 主机 [backend] 上登录账号：打开授权页，把页面给的授权码或回调网址贴回来。登录命令由那台的核心跑（[com.dzshzx.zeta.core.LoginFlow]）。 */
 @Composable
 internal fun LoginScreen(
     backend: String,
@@ -774,7 +746,6 @@ internal fun LoginScreen(
         flow.cancel()
         onBack()
     }
-    // 远程设备的名字放在「当前状态」上：标题再加设备名就放不下了
     val statusTitle =
         if (backend == Backends.LOCAL) Strings.setupLoginStatus()
         else Strings.setupLoginStatusOn(deviceSettings.backendName(backend))
@@ -836,7 +807,6 @@ internal fun LoginScreen(
     }
 }
 
-/** 登录页顶部「当前状态」读的账号：手机本机的先用环境检查时查到的，查不到的和远程主机的看那台的账号清单（没读过就读一次）。 */
 @Composable
 private fun loginAccount(
     backend: String,
@@ -860,7 +830,6 @@ private fun loginAccount(
     }
 }
 
-/** 「当前状态」一组：是否已登录，登录了就带上邮箱和套餐；在用中转时写中转名和地址。 */
 @Composable
 private fun LoginStatusGroup(account: AccountStatus?, title: String) {
     PreferenceGroup(title = title) {
@@ -888,9 +857,6 @@ private fun LoginStatusGroup(account: AccountStatus?, title: String) {
     }
 }
 
-/**
- * 等授权码和验证中的两步：打开或复制登录页，贴回授权码（[takesUrl] 时也可以是跳转后的网址）后完成登录。用哪家的账号登录照工具描述的 [provider] 说，没有时说「要添加的账号」。
- */
 private fun LazyListScope.loginCodeItems(
     state: LoginState,
     code: String,
@@ -949,7 +915,6 @@ private fun LazyListScope.loginCodeItems(
     item(key = "submit") {
         ListButtonBar(
             ButtonBarAction(
-                // 忙时字隐去、只念给读屏
                 if (state is LoginState.Verifying) Strings.setupLoginVerifying()
                 else Strings.setupLoginFinish(),
                 enabled = code.isNotBlank(),
@@ -969,13 +934,11 @@ private fun openLoginPage(context: Context, url: String) {
     }
 }
 
-/** 登录列表里的一行按钮，左右和列表的组对齐。 */
 @Composable
 private fun ListButtonBar(action: ButtonBarAction) {
     ButtonBar(action, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
-/** 一样可选工具的一行。没装：点一下安装。Zeta 装的：弹出菜单，可以更新或卸载。 别处装的（环境里原来就有，或者手动装的）：只显示版本，不提供任何操作。 */
 @Composable
 private fun OptionalToolRow(
     name: String,

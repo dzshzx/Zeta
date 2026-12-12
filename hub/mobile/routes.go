@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 强类型通用应答，替代散落的 map[string]string / map[string]bool。
 type (
 	// ErrorReply 是 Call 出错时的统一应答。
 	ErrorReply struct {
@@ -53,16 +52,8 @@ func RegisteredMethods() []string {
 	return slices.Sorted(maps.Keys(routes))
 }
 
-// 方法表：每个领域在自己的文件里用 init 登记自己的方法（会话 sessions.go、设置 settings_*.go……），参数各自解，
-// 不往一个共用的 switch 和参数结构里加。方法名不能重复，重了在 init 时 panic，测试一跑就报。
-//
-// 三种跑法：
-//   - onLoop：在核心 goroutine 上跑（读写中枢都在这里），很快返回。
-//   - inChat：按 conv_id（空则解析为 foregroundID）等待对话就绪并执行，等待真实结果直接回传错误。
-//   - blocking：在调用方的线程上跑，可以等网络（界面在后台线程上调）；要碰中枢时自己 c.Do。
 var routes = map[string]route{}
 
-// convDo 是 inChat 的方法算出来、要对目标活跃对话做的事。
 type convDo = func(ctx context.Context, conv *chat.Conversation) error
 
 type route struct {
@@ -70,7 +61,7 @@ type route struct {
 	chat     func(raw json.RawMessage) (convDo, error)
 	blocking func(c *Core, raw json.RawMessage) (any, error)
 	deliver  func(c *Core, raw json.RawMessage, deliver func(any, error))
-	quiet    bool // 只读：跑完不算有变化（见 job.quiet）
+	quiet    bool
 }
 
 func register(name string, r route) {
@@ -80,7 +71,6 @@ func register(name string, r route) {
 	routes[name] = r
 }
 
-// onLoop 登记一个在核心 goroutine 上跑的方法，参数解成 P。
 func onLoop[P any](name string, f func(c *Core, p P) (any, error)) {
 	register(name, route{loop: func(c *Core, raw json.RawMessage) (any, error) {
 		p, err := decode[P](raw)
@@ -91,7 +81,6 @@ func onLoop[P any](name string, f func(c *Core, p P) (any, error)) {
 	}})
 }
 
-// reading 同 onLoop，只是只读、不算有变化。
 func reading[P any](name string, f func(c *Core, p P) (any, error)) {
 	onLoop(name, f)
 	r := routes[name]
@@ -99,8 +88,6 @@ func reading[P any](name string, f func(c *Core, p P) (any, error)) {
 	routes[name] = r
 }
 
-// inChat 登记一个按 conv_id（空解析为 foregroundID）定位活跃对话的操作：
-// 共享 30s 预算覆盖 WaitReady + 执行，并在 Hub 主循环内与超时严格原子互斥，执行结果与错误直接回传调用方。
 func inChat[P any](name string, f func(p P) (convDo, error)) {
 	register(name, route{chat: func(raw json.RawMessage) (convDo, error) {
 		p, err := decode[P](raw)
@@ -111,7 +98,6 @@ func inChat[P any](name string, f func(p P) (convDo, error)) {
 	}})
 }
 
-// convIDOf 取路由参数里的 conv_id；没有或解不出时为空（由中枢解析为 foregroundID）。
 func convIDOf(raw json.RawMessage) string {
 	var ref struct {
 		ConvID string `json:"conv_id"`
@@ -122,7 +108,6 @@ func convIDOf(raw json.RawMessage) string {
 	return ref.ConvID
 }
 
-// blocking 登记一个在调用方线程上跑、可以等的方法。
 func blocking[P any](name string, f func(c *Core, p P) (any, error)) {
 	register(name, route{blocking: func(c *Core, raw json.RawMessage) (any, error) {
 		p, err := decode[P](raw)
@@ -133,7 +118,6 @@ func blocking[P any](name string, f func(c *Core, p P) (any, error)) {
 	}})
 }
 
-// blockingDeliver 同 blocking，但将 deliver 交给实现方（可在核心 goroutine 上于 changed 推送前同步写出应答）。
 func blockingDeliver[P any](name string, f func(c *Core, p P, deliver func(any, error))) {
 	register(name, route{deliver: func(c *Core, raw json.RawMessage, deliver func(any, error)) {
 		p, err := decode[P](raw)
@@ -145,8 +129,6 @@ func blockingDeliver[P any](name string, f func(c *Core, p P, deliver func(any, 
 	}})
 }
 
-// convBlocking 登记一个按 conv_id（空解析为 foregroundID）等待活跃对话就绪并执行的阻塞请求：
-// 共享 timeout 覆盖 WaitReady + 执行，在 Hub 主循环内与超时严格原子互斥。
 func convBlocking[P any](name string, timeout time.Duration, f func(ctx context.Context, conv *chat.Conversation, p P) (any, error)) {
 	register(name, route{blocking: func(c *Core, raw json.RawMessage) (any, error) {
 		p, err := decode[P](raw)
@@ -159,7 +141,6 @@ func convBlocking[P any](name string, timeout time.Duration, f func(ctx context.
 	}})
 }
 
-// convReading 登记一个按 conv_id（空解析为 foregroundID）等待活跃对话就绪并只读查询的路由（quiet，不触发 changed）。
 func convReading[P any](name string, f func(c *Core, conv *chat.Conversation, p P) (any, error)) {
 	register(name, route{blocking: func(c *Core, raw json.RawMessage) (any, error) {
 		p, err := decode[P](raw)
@@ -180,11 +161,8 @@ func decode[P any](raw json.RawMessage) (P, error) {
 	return p, nil
 }
 
-// none 是没有参数的方法的参数。
 type none struct{}
 
-// dispatchWith 按方法表跑 method，并在完成时把 (result, err) 交给 deliver。
-// 对 onLoop/reading 方法，deliver 在核心 goroutine 上当场调用，严格早于本批结束的 changed 通知和后续推送。
 func (c *Core) dispatchWith(method string, raw json.RawMessage, deliver func(any, error)) {
 	r, found := routes[method]
 	if !found {
@@ -234,9 +212,6 @@ type convCallResult struct {
 	err error
 }
 
-// runConvBlocking 在共享 timeout 预算内按 convID（空解析为 ForegroundID）等待对话就绪并在后台执行 do。
-// WaitReady 的超时/取消与启动执行 do(ctx, conv) 在 Hub 主循环内严格原子互斥，绝不在超时后晚发。
-// onLoopSetup（可选）在进入 WaitReady 之前于核心主循环同步执行（例如 chat.send 携带 unattended 时标记 keepAlive）。
 func (c *Core) runConvBlocking(
 	convID string,
 	timeout time.Duration,
@@ -247,7 +222,6 @@ func (c *Core) runConvBlocking(
 	return c.runConvCall(convID, timeout, quiet, true, onLoopSetup, do)
 }
 
-// runConvSync 按 convID（空解析为 ForegroundID）等待对话就绪后，在核心主循环同步执行 read（用于只读快照读取）。
 func (c *Core) runConvSync(
 	convID string,
 	timeout time.Duration,
@@ -328,8 +302,6 @@ func (c *Core) runConvCall(
 	}
 }
 
-// 转给一台设备核心的方法（docs/core.md 的 config.*、diag.*、system.*、storage.*、images.* 及只读的 sessions.image、sessions.export、conv.image）：
-// 结果原样交给界面，界面自己解。对话与会话写操作、账号等有中枢自己的状态，仍经中枢的方法，不从这里绕过去。
 var forwarded = []string{"config.", "diag.", "system.", "storage.", "images."}
 
 var forwardedExact = map[string]bool{
@@ -339,8 +311,6 @@ var forwardedExact = map[string]bool{
 	"conv.image":      true,
 }
 
-// coreTimeout 是转发一个请求最多等多久（同桌面版设置页的请求）；slowMethods 是要跑 claude 或连 MCP 服务器的
-// （docs/core.md 标「慢」的，和 claude update），各自等得更久（同桌面版配置页的 3 分钟；claude update 核心自己最多 5 分钟）。
 const coreTimeout = 60 * time.Second
 
 var slowMethods = map[string]time.Duration{
@@ -388,7 +358,6 @@ func init() {
 	})
 }
 
-// remote 是设备 backend 的核心请求和那几样（核心 goroutine 上取），连不上时出错。
 func (c *Core) remote(backend string) (*hub.Remote, error) {
 	var r *hub.Remote
 	var name string
@@ -402,7 +371,6 @@ func (c *Core) remote(backend string) (*hub.Remote, error) {
 	return r, nil
 }
 
-// forward 把 method 转给设备 backend 的核心，最多等 timeout，结果原样交回。
 func (c *Core) forward(backend, method string, params map[string]any, timeout time.Duration) (any, error) {
 	r, err := c.remote(backend)
 	if err != nil {

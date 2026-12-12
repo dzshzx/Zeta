@@ -18,7 +18,6 @@ import (
 	"strings"
 )
 
-// syncResult 是 sync 的输出：每个对端拉回与推送各一份导入结果。
 type syncResult struct {
 	Hosts    map[string]*peerSync `json:"hosts"`
 	Warnings []string             `json:"warnings"`
@@ -31,7 +30,6 @@ type peerSync struct {
 	Error  string       `json:"error,omitempty"`
 }
 
-// remoteRun 经 ssh 在对端执行 zeta-helper 的子命令，session 拿到它的标准输入与标准输出；测试替换它。
 var remoteRun = func(args *Args, host string, remoteArgs []string, session func(stdin io.WriteCloser, stdout io.Reader) error) error {
 	quoted := []string{args.RemoteCommand}
 	for _, a := range remoteArgs {
@@ -98,8 +96,6 @@ type unreachableError struct{ msg string }
 
 func (e *unreachableError) Error() string { return e.msg }
 
-// syncHosts 依次与各对端同步，一台出错不影响其余各台。出错的记进该对端的 error 与警告；
-// 连不上（对端离线）以外的错误另让 sync 以退出码 1 结束。
 func syncHosts(ctx *Context, hosts []string, result *syncResult) {
 	for _, host := range hosts {
 		p, err := syncPeer(ctx, host)
@@ -176,7 +172,6 @@ func autoSync(ctx *Context) error {
 	return nil
 }
 
-// attemptKey 是 meta 表里记与某个对端上次尝试同步的时刻的键。
 func attemptKey(host string) string { return "sync_attempt:" + host }
 
 // syncPeer 与一个对端互相同步，一次 ssh（两边各做什么见 transfer.go 的 exchange 与 servePeer）。
@@ -199,7 +194,6 @@ func syncPeer(ctx *Context, host string) (*peerSync, error) {
 	return result, err
 }
 
-// renderAny 是 --text 的输出：报表与 sync 结果各有写法。
 func renderAny(result any) string {
 	switch r := result.(type) {
 	case *syncResult:

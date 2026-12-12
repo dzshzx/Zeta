@@ -128,7 +128,6 @@ func TestAgyQuestionElicitationOtherAndDecline(t *testing.T) {
 		t.Fatalf("q1_other = %v", content["q1_other"])
 	}
 
-	// 普通 MCP 表单（含非 q1 键）不得误转成 ask_question
 	b.onElicitationRequest(json.RawMessage("33"), json.RawMessage(`{
 		"serverName":"deploy",
 		"message":"发布前确认",

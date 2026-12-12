@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// adding 是添加远程设备页的状态。
 type adding struct {
 	keys       []string // 这台电脑 ~/.ssh 里能选的私钥
 	key        string   // 接下来加的设备用哪把，空是自动选择
@@ -89,7 +88,6 @@ func (a *App) addSection(c *ui.Context) {
 	})
 }
 
-// addHost 先连一次 target，连上了才加。
 func (a *App) addHost(target string) {
 	if a.add.probing != "" {
 		return
@@ -149,7 +147,6 @@ func keyChoice(c *ui.Context, keys []string, chosen string, disabled bool, onCha
 	})
 }
 
-// keyLabel 是私钥 key 给人看的名字；空是自动选择。
 func keyLabel(key string) string {
 	if key == "" {
 		return locales.DevicesAutoKey()

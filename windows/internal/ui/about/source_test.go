@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/update"
 )
 
-// 点「源码」用浏览器打开这个版本的源码；点鸣谢里的一项打开它的主页。
 func TestSourceAndCreditsOpenLinks(t *testing.T) {
 	_, _, _, tt := newPage(appversion.Version{Code: 815, Name: "0.7.7-dev.3+gabc1234"}, update.Status{})
 	for _, s := range []string{"源码", "abc1234", "鸣谢", "Eta", "mygo", "Go x/crypto"} {
@@ -73,7 +72,6 @@ func TestCreditsMatchGoMod(t *testing.T) {
 	}
 }
 
-// directLinkedModules 返回 dir 下本仓主模块包直接导入的第三方模块路径列表。
 func directLinkedModules(t *testing.T, dir, goos string) []string {
 	t.Helper()
 	out := goList(t, dir, goos, "-f",

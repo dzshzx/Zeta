@@ -32,5 +32,4 @@ var credits = []credit{
 	{fixed("modernc.org/sqlite"), locales.AboutCreditSqlite, "https://gitlab.com/cznic/sqlite", "modernc.org/sqlite"},
 }
 
-// fixed 是不分语言的名字（项目名）。
 func fixed(s string) func() string { return func() string { return s } }

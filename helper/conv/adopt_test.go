@@ -23,13 +23,11 @@ func TestAdoptHosts(t *testing.T) {
 		{Key: "tasks", Session: "s2", File: "/s2.jsonl", Cwd: "/w", Lines: 3, Tasks: 1},
 	})
 
-	// 闲着的不接也不动（留给看门狗），历史载完才接：两个都接上了，各从日志的下一行读起
 	waitAttachCount(t, h, 2)
 	if got := slices.Sorted(slices.Values(h.attaches)); !reflect.DeepEqual(got, []string{"asking@8", "tasks@4"}) {
 		t.Fatalf("接上的：%v", got)
 	}
 
-	// 客户端打开同一个会话拿到的就是接回的那个：还在回答，确认请求重新排上了
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	h.settle(c)
@@ -40,7 +38,6 @@ func TestAdoptHosts(t *testing.T) {
 	if mode := h.state(1, "mode").(map[string]any); mode["process"] != "acceptEdits" {
 		t.Fatalf("权限模式：%v", mode)
 	}
-	// 答了确认，回答照常推回来
 	h.call(1, "conv.answer", map[string]any{"conv": "a", "request_id": "p1", "reply": map[string]any{"kind": "allow"}})
 	l := linkOf(t, h, "asking")
 	if resp := l.lines("control_response"); len(resp) != 1 {
@@ -51,7 +48,6 @@ func TestAdoptHosts(t *testing.T) {
 		t.Fatalf("条目 %v，busy %v", got, h.state(1, "busy"))
 	}
 
-	// 再扫一次：已经接着的不再接
 	h.m.Adopt([]Hosted{{Key: "asking", Session: "s1", Busy: true}})
 	if len(h.attaches) != 2 {
 		t.Fatalf("重复处理：接上 %v", h.attaches)
@@ -71,7 +67,6 @@ func linkOf(t *testing.T, h *harness, key string) *fakeLink {
 	return nil
 }
 
-// 接不上托管进程：列表里说明原因，这一轮按结束算（不再显示在回答、确认请求不排上），之后发消息照常起新进程接着会话。
 func TestReattachFails(t *testing.T) {
 	h := newHarness(t)
 	h.m.deps.Host.Attach = func(string, int) (Link, error) { return nil, errors.New("输出日志没了") }
@@ -196,13 +191,11 @@ func waitAttachCount(t *testing.T, h *harness, want int) {
 	})
 }
 
-// waitProcess 等对话 c 接上托管进程。
 func waitProcess(t *testing.T, h *harness, c *Conversation) {
 	t.Helper()
 	waitFor(t, "对话接上托管进程", func() bool { h.settle(c); return h.state(1, "process") == true })
 }
 
-// 同一批录制 stream-json 样本：实时 conv 消费与 host.Tracker -> conv.Adopt 交班恢复后的核心状态完全一致。
 func TestHostTrackerAndConvAdoptParity(t *testing.T) {
 	samples := []struct {
 		name    string
@@ -274,7 +267,6 @@ func TestHostTrackerAndConvAdoptParity(t *testing.T) {
 	}
 }
 
-// 接管仍在运行的进程时：不把历史记录里的 effort 当成用户显式覆盖，且 initialize 返回的 current_model 覆盖历史变体模型 ID。
 func TestAdoptIgnoresHistoryEffortAndUsesInitCurrentModel(t *testing.T) {
 	h := newHarness(t)
 	h.history = HistoryResult{
@@ -297,7 +289,6 @@ func TestAdoptIgnoresHistoryEffortAndUsesInitCurrentModel(t *testing.T) {
 	c := h.conv(1, "a")
 	h.settle(c)
 
-	// 接管时未从历史恢复为显式 effort 覆盖，且历史变体模型先占位
 	if got := h.state(1, "effort"); got != nil {
 		t.Fatalf("adopt 时不应从历史恢复 effort 显式覆盖，实际 %v", got)
 	}

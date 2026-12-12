@@ -2,7 +2,6 @@ package appversion
 
 import "testing"
 
-// 源码那一行：正式版是 tag，测试版是版本名里的提交号，认不出时是仓库首页（同手机版 ZetaInfo.sourceRef）。
 func TestSourceRef(t *testing.T) {
 	for _, c := range []struct{ name, ref, url string }{
 		{"0.7.6", "v0.7.6", Repo + "/tree/v0.7.6"},

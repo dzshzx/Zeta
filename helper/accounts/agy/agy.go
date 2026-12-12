@@ -227,8 +227,6 @@ func CurrentAccount(home string) (name, accountID string, isRelay bool) {
 	return store.CurrentAccount(home)
 }
 
-// ---------- Gemini 模型拉取 ----------
-
 func fetchGeminiModels(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error) {
 	body, err := accounts.FetchModelsJSON(ctx, geminiModelsEndpoint(baseURL), map[string]string{
 		"x-goog-api-key": key,
@@ -280,8 +278,6 @@ func parseGeminiOrOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 	}
 	return out, nil
 }
-
-// ---------- settings.json 中转配置钩子 ----------
 
 // errAgySettingsInvalid：agy 的 settings.json 不是 JSON 对象，中转的设置写不进去。
 var errAgySettingsInvalid = locales.Err("cfgSettingsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
@@ -368,8 +364,6 @@ func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {
 	}
 	return obj, true, nil
 }
-
-// ---------- 活跃 agy 进程扫描 ----------
 
 func scanAgyProcs(home string) []accounts.Proc {
 	seen := map[int]bool{}

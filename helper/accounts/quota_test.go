@@ -117,7 +117,6 @@ func TestEventsUpdateTheirWindowsAndKeepTheRest(t *testing.T) {
 
 	server, _ := ParseUsage([]byte(usageAnswer), now)
 	merged, _, _ := ApplyEvent(&server, event(0.9, "allowed", "allowed_warning"), now.Add(time.Millisecond))
-	// 5 小时窗口是新出现的，放在最前；每周的被事件的数替换，服务器挑的头条标记留着；按模型分的那行不动
 	if got := kinds(merged); !slices.Equal(got, []string{"session", "weekly_all", "weekly_scoped"}) {
 		t.Fatalf("合并以后 %q", got)
 	}
@@ -132,7 +131,6 @@ func TestEventsUpdateTheirWindowsAndKeepTheRest(t *testing.T) {
 	if !rejected.Blocked || !rejected.BlockedUntil.Equal(time.UnixMilli(1_795_057_510_000)) {
 		t.Fatalf("被拒：%+v", rejected)
 	}
-	// 过了解除时刻：不再算被拒，5 小时窗口从零开始
 	later := rejected.At(time.UnixMilli(1_795_057_510_001))
 	if later.Blocked || later.Windows[0].Used != 0 || !later.Windows[0].ResetsAt.IsZero() {
 		t.Fatalf("过了重置时刻：%+v", later)
@@ -164,7 +162,6 @@ func TestSnapshotRoundTrips(t *testing.T) {
 }
 
 func TestApplyEventTimezoneZeroResetAndClearsUnavailable(t *testing.T) {
-	// ParseUsage 产出 UTC 时间，随后同值 rate_limit_event 不因时区 Location 不同误判 changed=true
 	prev := Snapshot{
 		Windows: []Window{{
 			Kind: "session", Group: "session", LimitID: "five_hour", WindowMinutes: 300, Step: 1, Used: 0.29,
@@ -177,7 +174,6 @@ func TestApplyEventTimezoneZeroResetAndClearsUnavailable(t *testing.T) {
 	if _, changed, err := ApplyEvent(&prev, same, now.Add(time.Second)); err != nil || changed {
 		t.Fatalf("同值不同时区事件不应算变化：changed=%v err=%v", changed, err)
 	}
-	// resetsAt <= 0 视作未知（零值时间），不被 At(now) 立即清零
 	zeroReset := []byte(`{"unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":0}}}`)
 	got, changed, err := ApplyEvent(nil, zeroReset, now)
 	if err != nil || !changed || !got.Windows[0].ResetsAt.IsZero() {
@@ -186,13 +182,11 @@ func TestApplyEventTimezoneZeroResetAndClearsUnavailable(t *testing.T) {
 	if at := got.At(now); at.Windows[0].Used != 0.4 {
 		t.Fatalf("零值重置时刻不应被 At 归零：%+v", at.Windows)
 	}
-	// 收到有效窗口时应清除旧的 Unavailable 标记
 	unavail := Snapshot{Unavailable: true, UpdatedAt: now}
 	recovered, changed, err := ApplyEvent(&unavail, same, now.Add(time.Second))
 	if err != nil || !changed || recovered.Unavailable {
 		t.Fatalf("收到有效窗口应清除 Unavailable：changed=%v err=%v snap=%+v", changed, err, recovered)
 	}
-	// 窗口过期后 At 同步清掉 Active，避免归零窗口继续被当作头条
 	exp := Snapshot{Windows: []Window{{Kind: "session", Group: "session", Used: 0.9, ResetsAt: now.Add(time.Minute), Active: true}}}
 	if cleared := exp.At(now.Add(2 * time.Minute)); cleared.Windows[0].Used != 0 || cleared.Windows[0].Active {
 		t.Fatalf("过期窗口应清零并取消 Active：%+v", cleared.Windows[0])
@@ -246,7 +240,6 @@ func TestExtraUsageExtendedFields(t *testing.T) {
 		t.Fatalf("extra.weekly.resetsAt = %v", ex.Weekly.ResetsAt)
 	}
 
-	// JSON round-trip 无损保留所有新增字段
 	data, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +335,6 @@ func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 空外层 status 携带独立模型桶 limits：应新增桶窗口且不覆盖默认桶、不抢占 Active
 	sparkEvent := []byte(`{"limits":[
 		{"kind":"session_scoped","group":"session","percent":15.25,"resets_at":"2026-11-21T18:00:00Z","scope":{"model":{"display_name":"GPT-5.3-Codex-Spark"}}},
 		{"kind":"weekly_scoped","group":"weekly","percent":90.5,"resets_at":"2026-11-28T18:00:00Z","is_active":true,"scope":{"model":{"display_name":"GPT-5.3-Codex-Spark"}}}
@@ -360,12 +352,10 @@ func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 		t.Fatalf("独立桶字段或 Active 不符：%+v", afterSpark.Windows[2:])
 	}
 
-	// 同值重复事件：空外层 status 且窗口未变时 changed 应为 false
 	if _, changed, err := ApplyEvent(&afterSpark, sparkEvent, now.Add(2*time.Second)); err != nil || changed {
 		t.Fatalf("同值多桶事件不应触发变更：changed=%v err=%v", changed, err)
 	}
 
-	// 再次更新独立桶：原地更新，不产生重复窗口，不改动默认桶
 	sparkUpdated := []byte(`{"limits":[
 		{"kind":"session_scoped","group":"session","percent":22.5,"resets_at":"2026-11-21T18:00:00Z","scope":{"model":{"display_name":"GPT-5.3-Codex-Spark"}}}
 	]}`)
@@ -374,7 +364,6 @@ func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 		t.Fatalf("独立桶原地更新失败：changed=%v err=%v wins=%+v", changed, err, afterSpark2.Windows)
 	}
 
-	// 空外层 status 更新窗口时，不得误清已有的 Blocked 状态
 	blockedPrev := afterSpark2
 	blockedPrev.Blocked = true
 	blockedPrev.BlockedUntil = now.Add(time.Hour)
@@ -389,7 +378,6 @@ func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 		t.Fatalf("更新默认桶后窗口状态不对：%+v", afterDefault.Windows)
 	}
 
-	// 收到有效 limits 窗口且外层 status 为空时，应清除旧的 Unavailable
 	unavail := Snapshot{Unavailable: true, UpdatedAt: now}
 	recovered, changed, err := ApplyEvent(&unavail, defaultUpdated, now.Add(5*time.Second))
 	if err != nil || !changed || recovered.Unavailable || len(recovered.Windows) != 1 {
@@ -422,7 +410,6 @@ func TestWindowMetadataAndExplicitStep(t *testing.T) {
 		t.Fatalf("seven_day_opus 元数据不对：%+v", s.Windows[2])
 	}
 
-	// 2. UsageRow.WithMeta 显式透传 limit_id 与 step=0（连续浮点）
 	rowsRaw, err := MarshalQuota("antigravity", "", []UsageRow{
 		NewUsageRow("weekly_scoped", "weekly", "Gemini", 604800, 40, "2026-11-22T02:05:10Z").WithMeta("gemini", 0),
 	}, nil, "", nil)
@@ -477,8 +464,6 @@ func TestParseQuotaPayloadShapesAndErrors(t *testing.T) {
 }
 
 func TestApplyEventUpgradesLegacyWindowMetadata(t *testing.T) {
-	// 磁盘残留旧缓存缺少 limit_id / window_minutes / step（反序列化后 Step=0）；
-	// 收到同值 rate_limit_event 时应视为变更并补全 Step=1，避免读数日志误写 step=0。
 	legacy := Snapshot{
 		Windows: []Window{{
 			Kind: "session", Group: "session", Used: 0.29,
@@ -588,20 +573,17 @@ func TestApplyEventUpdatesExtraBalanceIdempotently(t *testing.T) {
 		t.Fatalf("初始解析不对：%+v (%v)", base, err)
 	}
 
-	// 同值 extra_usage 事件不触发变化
 	sameEv := []byte(`{"extra_usage":{"is_enabled":true,"balance_credits":48212,"currency":"credits","decimal_places":0}}`)
 	if _, changed, err := ApplyEvent(&base, sameEv, now.Add(time.Second)); err != nil || changed {
 		t.Fatalf("同值 extra 事件不应算变化：changed=%v err=%v", changed, err)
 	}
 
-	// 余额扣减后触发变化并保留既有窗口
 	decEv := []byte(`{"extra_usage":{"is_enabled":true,"balance_credits":48100,"currency":"credits","decimal_places":0}}`)
 	next, changed, err := ApplyEvent(&base, decEv, now.Add(2*time.Second))
 	if err != nil || !changed || len(next.Windows) != 1 || next.Extra == nil || next.Extra.BalanceMin == nil || *next.Extra.BalanceMin != 48100 {
 		t.Fatalf("余额更新失败：changed=%v err=%v snap=%+v", changed, err, next)
 	}
 
-	// ParseQuotaPayload 接受纯 extra_usage 事件
 	if snap, err := ParseQuotaPayload(decEv, now); err != nil || snap.Extra == nil || snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 48100 {
 		t.Fatalf("ParseQuotaPayload(extra) = %+v (%v)", snap, err)
 	}
@@ -614,7 +596,6 @@ func TestMergeUsageExtraRetentionAndTransitions(t *testing.T) {
 	extraDisabled := &Extra{Enabled: false}
 	win := Window{Kind: "session", Group: "session", Used: 0.2, ResetsAt: now.Add(time.Hour)}
 
-	// 1. prev 有窗口，新快照无窗口只带 Extra（这次没取到窗口）：窗口留着旧的、换上新 Extra，fresh=false
 	prevWithWin := Snapshot{Windows: []Window{win}, UpdatedAt: now}
 	parsedExtraOnly := Snapshot{Extra: extraEnabled, UpdatedAt: now.Add(time.Minute)}
 	merged, fresh := MergeUsage(&prevWithWin, parsedExtraOnly, now.Add(time.Minute))
@@ -623,13 +604,11 @@ func TestMergeUsageExtraRetentionAndTransitions(t *testing.T) {
 		t.Fatalf("没取到窗口时应保留旧窗口并换上新 Extra：fresh=%v snap=%+v", fresh, merged)
 	}
 
-	// 1b. prev 没有窗口，新快照只带 Extra（只有积分的账号）：照常合并为 fresh
 	merged, fresh = MergeUsage(&Snapshot{UpdatedAt: now}, parsedExtraOnly, now.Add(time.Minute))
 	if !fresh || len(merged.Windows) != 0 || merged.Extra == nil || *merged.Extra.BalanceMin != 2331 {
 		t.Fatalf("只有积分的快照应合并为 fresh：fresh=%v snap=%+v", fresh, merged)
 	}
 
-	// 2. prev 只有 Extra，新快照既无窗口也无启用 Extra：保留 prev（fresh=false）
 	prevExtraOnly := Snapshot{Extra: extraEnabled, UpdatedAt: now}
 	emptyParsed := Snapshot{UpdatedAt: now.Add(time.Minute)}
 	kept, fresh := MergeUsage(&prevExtraOnly, emptyParsed, now.Add(time.Minute))
@@ -637,7 +616,6 @@ func TestMergeUsageExtraRetentionAndTransitions(t *testing.T) {
 		t.Fatalf("空快照不应冲掉既有 Extra：fresh=%v snap=%+v", fresh, kept)
 	}
 
-	// 3. prev 有 Extra，新快照带窗口但 Extra 为 nil（如积分探测偶发失败）：沿用 prev.Extra
 	prevBoth := Snapshot{Windows: []Window{win}, Extra: extraEnabled, UpdatedAt: now}
 	parsedWinNoExtra := Snapshot{Windows: []Window{{Kind: "session", Group: "session", Used: 0.5, ResetsAt: now.Add(time.Hour)}}, UpdatedAt: now.Add(time.Minute)}
 	retained, fresh := MergeUsage(&prevBoth, parsedWinNoExtra, now.Add(time.Minute))
@@ -646,14 +624,12 @@ func TestMergeUsageExtraRetentionAndTransitions(t *testing.T) {
 		t.Fatalf("新应答缺 Extra 时应保留旧 Extra：fresh=%v snap=%+v", fresh, retained)
 	}
 
-	// 4. 新快照显式上报 Extra.Enabled=false：覆盖旧 Extra（不再沿用旧余额）
 	parsedExplicitOff := Snapshot{Windows: []Window{win}, Extra: extraDisabled, UpdatedAt: now.Add(time.Minute)}
 	cleared, fresh := MergeUsage(&prevBoth, parsedExplicitOff, now.Add(time.Minute))
 	if !fresh || cleared.Extra == nil || cleared.Extra.Enabled {
 		t.Fatalf("显式关闭的 Extra 应覆盖旧缓存：fresh=%v snap=%+v", fresh, cleared)
 	}
 
-	// 5. 金额型 Extra（Claude 的额外用量）跟着每次应答走：新应答不带时不沿用旧的
 	usd := 1300.0
 	dp2 := 2
 	prevUSD := Snapshot{Windows: []Window{win}, Extra: &Extra{Enabled: true, LimitMin: &usd, Currency: "USD", DecimalPlaces: &dp2}, UpdatedAt: now}

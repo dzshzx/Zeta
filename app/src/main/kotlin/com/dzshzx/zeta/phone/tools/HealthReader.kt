@@ -27,7 +27,6 @@ import kotlinx.coroutines.runBlocking
  * grant` 授予；读到的数据只在内存里，不写日志、不留存。
  */
 internal object HealthReader {
-    /** 每类最多取这么多条记录，够算一年内的汇总。 */
     private const val PAGE = 1_000
 
     fun available(context: Context): Boolean = runCatching {

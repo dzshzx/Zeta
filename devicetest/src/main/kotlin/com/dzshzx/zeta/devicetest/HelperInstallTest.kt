@@ -19,7 +19,6 @@ import org.junit.Test
  *
  * 装法的细节（留几份、删哪份、链接怎么换）由 Go 的 TestInstallKeepsLatestVersions 等测试管，这里只看设备上真的走了这条路、装出来的能跑。
  */
-// 验的就是冷启动后中枢第一次用 zeta-helper 时装上它：要先停着换掉 bin 目录再冷启动
 @ColdStart
 class HelperInstallTest {
     @get:Rule val zeta = ZetaRule()
@@ -31,7 +30,6 @@ class HelperInstallTest {
             "ZetaDeviceTest",
             "Debian 的 CPU：${Device.sh("chroot ${Zeta.ROOTFS} /usr/bin/uname -m").trim()}",
         )
-        // 停着时换掉 bin 目录，再冷启动：读会话列表时才第一次用到 zeta-helper
         Zeta.whileStopped(
             """
             rm -rf $bin && mkdir -m 755 $bin && printf old > $bin/$OLD && chmod 644 $bin/$OLD
@@ -51,7 +49,6 @@ class HelperInstallTest {
                         it != OLD && it.matches(Regex("zeta-helper-[0-9a-f]{16}"))
                     }
             }
-        // 装的那条命令删旧版本、换链接在改名之后，等三条链接都指过来再看
         waitUntil("链接 ${LINKS.joinToString("、")} 均指向 $installed", 10_000) {
             LINKS.all { Device.run("readlink $bin/$it").out.trim() == installed }
         }
@@ -74,10 +71,8 @@ class HelperInstallTest {
     }
 
     private companion object {
-        /** 冒充旧版本的假文件。 */
         const val OLD = "zeta-helper-0000000000000000"
 
-        /** 指向最新版的链接名（client/hostlink 的 HelperLinks，由 Go 的 TestHelperLinksMatchDeviceTest 核对）。 */
         val LINKS = listOf("zeta-helper", "zeta-phone-use", "zeta-peers")
     }
 }

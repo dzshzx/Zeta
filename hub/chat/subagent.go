@@ -39,12 +39,10 @@ type Subagent struct {
 	// Items 是它的记录，和聊天条目同格式。每次推送换成新的切片，拿到的不会被后来的推送改掉；只读。
 	Items []items.Item `json:"-"`
 	// Rev 每收到一次推送加一：界面据此知道要不要换条目（ChangesSince）。
-	Rev int `json:"-"`
-	// changes 是最近几次推送带来的条目变化，最后一项把条目带到 Rev 这一版；整份推来时从它重记。
+	Rev     int `json:"-"`
 	changes []ItemsChange
 }
 
-// keptChanges 是 Subagent 最多记着最近几次的条目变化。
 const keptChanges = 64
 
 // ChangesSince 是从 rev 那一版到现在的条目变化，依次套上（Full 的整份换，别的 Splice）就是 Items；
@@ -81,7 +79,7 @@ func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 	if p != nil {
 		s = *p
 	}
-	var meta SubagentMeta // 另起一份，不改记着的那份
+	var meta SubagentMeta
 	if s.Meta != nil {
 		meta = *s.Meta
 	}
@@ -171,7 +169,6 @@ func (c *Conversation) fillSubagentFromSwarm(toolUseID string, s *Subagent, meta
 	}
 }
 
-// applySubagent 合并一条 conv.subagent 推送，有变化时返回 true。没在看着的子代理的推送不要。
 func (c *Conversation) applySubagent(line []byte) bool {
 	var msg struct {
 		ToolUseID string `json:"tool_use_id"`
@@ -196,7 +193,6 @@ func (c *Conversation) applySubagent(line []byte) bool {
 	if !msg.Full {
 		next, err := items.Splice(cur.Items, msg.At, msg.Remove, list)
 		if err != nil {
-			// 和核心那份对不上了（不该发生）：再看一次，核心从整份推起
 			log.Printf("chat: %s 的子代理 %s：%v，重新看", c.name, msg.ToolUseID, err)
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), OpenTimeout)
@@ -207,7 +203,6 @@ func (c *Conversation) applySubagent(line []byte) bool {
 		}
 		list = next
 	}
-	// 记下这次的变化，好让界面照着改它那份（拿到的旧切片不受影响：只往后加、从前面截）
 	kept := append(cur.changes, msg.ItemsChange)
 	if msg.Full {
 		kept = []ItemsChange{msg.ItemsChange}

@@ -4,7 +4,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiObject2
 
-/** 系统设置的包名：手机工具测试在后台屏幕上开的应用。 */
 const val SETTINGS_APP = "com.android.settings"
 
 /**
@@ -20,19 +19,14 @@ object Zeta {
     /** shell 里展开成测试版安装包（base.apk）的路径；装了别的版本以后也跟着变，所以每次现查。 */
     const val APK = "\$(pm path $PKG | sed -n 's/^package://p' | grep -m1 'base.apk\$')"
 
-    /** 带上它（布尔 true）打开测试版：开一个空的新对话（MainActivity.acceptNewChat，只有测试版认）。 */
     const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
 
-    /** 带上主机的编号打开测试版：直接打开那台主机的设置页（SettingsLink.HOST_EXTRA，只有测试版认）。 */
     const val EXTRA_SETTINGS_HOST = "com.dzshzx.zeta.extra.SETTINGS_HOST"
 
-    /** 带上页名打开：直接打开设置里的那一页（SettingsLink.EXTRA，通知用的，页名是 SettingsSubPage.link）。 */
     const val EXTRA_SETTINGS_PAGE = "com.dzshzx.zeta.extra.SETTINGS_PAGE"
 
-    /** 带上会话号打开：切到那个对话（MainActivity.acceptConversation，胶囊和通知用的）。 */
     const val EXTRA_CONVERSATION = "com.dzshzx.zeta.extra.CONVERSATION"
 
-    /** 空的新对话上的开场白。 */
     const val GREETING = "开始新对话"
 
     /** 设备 Debian 的根目录、Zeta 用的 Linux 用户（tools/devicetest 按本机配置传进来）和他的家目录。 */
@@ -41,7 +35,6 @@ object Zeta {
     val home: String
         get() = "$ROOTFS/home/$linuxUser"
 
-    /** 测试版的托管目录：每个对话一个子目录，out.jsonl 是 Claude（或假 Claude）的输出。 */
     val hosts: String
         get() = "$home/.cache/zeta-dev/hosts"
 
@@ -122,7 +115,6 @@ object Zeta {
     // 每次新建：BySelector 的 text()、desc() 这些是改它自己再返回自己，共用一个会把条件越叠越多
     private fun inputBox(): BySelector = By.displayId(0).pkg(PKG).clazz("android.widget.EditText")
 
-    /** 等聊天页的输入框出来。 */
     fun composer(timeoutMs: Long = 20_000): UiObject2 =
         waitFor("测试版的输入框", timeoutMs) { Device.ui.findObject(inputBox()) }
 
@@ -162,7 +154,6 @@ object Zeta {
             ?.toIntOrNull()
     }
 
-    /** 设备上这个进程还在。 */
     fun alive(pid: Int): Boolean = Device.run("[ -d /proc/$pid ]").ok
 
     /**
@@ -174,7 +165,6 @@ object Zeta {
             .find(Device.sh("dumpsys activity activities | grep -E 'ResumedActivity' || true"))
             ?.value
 
-    /** 测试版有 Activity 在前台（resumed）。 */
     fun resumed(): Boolean = resumedActivity() != null
 
     /** 名字以 [component] 开头的 Activity（比如 "com.android.settings/"）的状态（RESUMED、STOPPED 等）；没有时为 null。 */
@@ -186,7 +176,6 @@ object Zeta {
             .removePrefix("state=")
             .ifEmpty { null }
 
-    /** 测试版的界面停下了（onStop 过）。 */
     fun uiStopped(): Boolean = activityState("$PKG/") == "STOPPED"
 
     /**
@@ -201,7 +190,6 @@ object Zeta {
         waitUntil("测试版的界面停下（onStop）", 20_000) { uiStopped() }
     }
 
-    /** 窗口列表里挂着 Zeta 的悬浮窗口 [title]（ZetaCapsule、ZetaResultCard 等，读法见 [ZetaWindows]）。 */
     fun hasWindow(title: String): Boolean = title in ZetaWindows.now().overlays
 
     /** 名字以 [component] 开头的 Activity（比如 "com.android.settings/"）所在的屏号。 */
@@ -216,7 +204,6 @@ object Zeta {
         return found
     }
 
-    /** 测试版运行日志（files/diag/events.jsonl）的末尾 [lines] 行。 */
     fun events(lines: Int = 50): String =
         Device.run("tail -n $lines $DATA/files/diag/events.jsonl").out
 }

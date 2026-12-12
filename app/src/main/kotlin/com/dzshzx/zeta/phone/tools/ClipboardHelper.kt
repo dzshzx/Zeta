@@ -45,7 +45,6 @@ object ClipboardHelper {
                 "set" -> {
                     val text = System.`in`.readBytes().toString(Charsets.UTF_8)
                     if (text.isEmpty()) {
-                        // 空的就是清空，和剪贴板本来什么都没有一样
                         invoke(clipboard, "clearPrimaryClip")
                     } else {
                         val clip = ClipData.newPlainText("Zeta", text)

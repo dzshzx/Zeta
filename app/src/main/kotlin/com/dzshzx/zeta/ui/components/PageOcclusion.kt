@@ -23,14 +23,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-/** 当前界面内容是否被上层全屏静止页遮挡，或属于收起不可见的侧栏槽位。 */
 val LocalPageOccluded = compositionLocalOf { false }
 
-/** 当前动画过渡是否已完成进场并静止显示在画面最前方。 */
 internal val MutableTransitionState<Boolean>.isSettledVisible: Boolean
     get() = currentState && targetState && isIdle
 
-/** 已进场静止页面的可观察登记集合：退出栈时按活跃列表即时同步失效，退场首帧立即解除遮挡。 */
 @Stable
 internal class SettledPageSet<T : Any> {
     private val settled = mutableStateMapOf<T, Boolean>()
@@ -78,7 +75,6 @@ fun ProvidePageOcclusion(
     }
 }
 
-/** 延迟在宿主自身作用域内读取 [occluded]，避免把高层容器拖进局部遮挡过渡状态引发的整屏重组。 */
 @Composable
 fun ProvidePageOcclusion(
     occluded: () -> Boolean,

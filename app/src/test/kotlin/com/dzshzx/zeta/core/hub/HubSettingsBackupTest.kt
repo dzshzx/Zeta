@@ -60,7 +60,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** 真 `zeta-hub` 偏好/排序/置顶/备份导出导入端到端验证，以及删除设备时的定时/通知规则清理测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -122,7 +121,6 @@ class HubSettingsBackupTest {
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
-        // 1. 修改归属中枢的设置与排序：写入 files/hub/zeta.json，不写进 zeta.xml（dark 除外，仅单向首帧缓存）
         deviceSettings.setDarkTheme(true)
         deviceSettings.setAutoLoadRemoteImages(true)
         deviceSettings.setWrapLines(false)
@@ -150,7 +148,6 @@ class HubSettingsBackupTest {
         assertFalse("updateCheckedAt 不应写入 zeta.xml", "updateCheckedAt" in xmlAll)
         assertFalse("updateNotified 不应写入 zeta.xml", "updateNotified" in xmlAll)
 
-        // 2. 导出备份（合并 zeta.xml 与中枢实时状态），清空/翻转后再导入，核对两处完全还原
         val exported =
             SettingsBackup.export(
                 snapshotOf(runtime),
@@ -221,7 +218,6 @@ class HubSettingsBackupTest {
         )
         assertFalse(runtime.settings.keepScreenOn)
 
-        // 再比对一次应无任何差异，且 zeta.xml 仍不含任何仅存中枢的键
         val secondPlan = SettingsBackup.plan(parsed, snapshotOf(runtime))
         assertTrue("导入后再次比对不应再有变更：${secondPlan.changes}", secondPlan.changes.isEmpty())
         val xmlAfter = app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE).all
@@ -272,11 +268,9 @@ class HubSettingsBackupTest {
                     startAndroidServices = false,
                 )
                 .also(runtimes::add)
-        // 离线启动时无远程设备，残留定时任务与通知规则均被清理
         assertEquals(listOf("t-local"), ScheduleStore.load(app).map { it.id })
         assertEquals(listOf("n-local"), NotifyRuleStore.load(app).map { it.id })
 
-        // 加上在用设备并写入规则，删除该设备时即刻清理其定时任务与通知规则
         runtime.deviceSettings.updateRemoteHosts(listOf(aliveRemote))
         ScheduleStore.update(app) {
             listOf(sampleTask("t-local", Backends.LOCAL), sampleTask("t-alive", aliveRemote.id))
@@ -311,7 +305,6 @@ class HubSettingsBackupTest {
         val deviceSettings = DeviceSettingsStore(settings = settings, bridgeProvider = { bridge })
         bridge = HubBridge(deviceSettings = deviceSettings) { transport }.also(bridges::add)
 
-        // 1. 尚未配置本机 Linux 环境时直接返回提示，不调中枢
         settings.env = null
         assertEquals(
             Strings.settingsBackupCwdNoEnv(),
@@ -319,13 +312,11 @@ class HubSettingsBackupTest {
         )
         assertTrue(calls.isEmpty())
 
-        // 2. 与当前默认工作目录相同时提前返回 null，不调中枢
         settings.env =
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/workspace")
         assertNull(cwdProblem(settings, deviceSettings, bridge, "/workspace"))
         assertTrue(calls.isEmpty())
 
-        // 3. 不同目录经 composer.check_paths 校验，绝不覆盖已保存的默认工作目录
         replyKinds = listOf("folder")
         assertNull(cwdProblem(settings, deviceSettings, bridge, "/workspace/proj"))
         assertEquals(listOf(Backends.LOCAL to listOf("/workspace/proj")), calls)
@@ -357,7 +348,6 @@ class HubSettingsBackupTest {
             cwdProblem(settings, deviceSettings, bridge, "/workspace/empty"),
         )
 
-        // 4. 桥接为空时返回 Unknown 提示
         assertEquals(
             Strings.settingsBackupCwdUnknown(),
             cwdProblem(settings, deviceSettings, null, "/workspace/other"),
@@ -484,7 +474,6 @@ class HubSettingsBackupTest {
         deviceSettings.setAutoUpdateCheck(true)
         deviceSettings.setLocalClaude(Backends.LOCAL, autoCompact = true)
         runtime.host.flushSync()
-        // 偏好、本机 Claude 配置依次经真 zeta-hub 写成，常用指令那步没写成，工作目录那步没走到
         failPromptsReplace = true
         val cwd = deviceSettings.defaultCwd(Backends.LOCAL)
         val keep = runtime.settings.keepScreenOn
@@ -513,7 +502,6 @@ class HubSettingsBackupTest {
             },
         )
 
-        // 中枢里前几步已是新值，内存跟上；没写成的和没走到的留着原值
         assertFalse(runtime.bridge.config.readPrefs()!!.autoUpdateCheck)
         assertFalse(deviceSettings.autoUpdateCheck)
         assertFalse(runtime.bridge.config.readLocalClaude(Backends.LOCAL)!!.autoCompact)
@@ -524,7 +512,6 @@ class HubSettingsBackupTest {
 
     @Test
     fun everyHubKeyHasAWriteStep() {
-        // 写中枢的各步只认自己管到的项：中枢的项没有对应的一步时，导入会悄悄不写它
         assertEquals(SettingsBackup.HUB_KEYS + "cwd", HUB_STEP_KEYS)
     }
 

@@ -41,15 +41,9 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 
-/*
- * 常用指令：用户存下来的提问，点一下填进输入框，改一改再发。入口在输入框的“+”菜单里；
- * 长按自己发过的消息可以“收藏”。列表里新建、编辑、上移下移、删除。不进 `/` 菜单，那里是 Claude Code 的斜杠命令。
- */
-
 /** 正在编辑的一条；[id] 为 null 是新建。 */
 class PromptDraft(val id: String?, val name: String, val text: String)
 
-/** 聊天页上常用指令的界面状态：列表开没开、在编辑哪条、在等哪条的删除确认。三个对话框一次只开一个，编辑和删除完回到列表。 */
 @Stable
 class PromptsUi(
     private val store: SavedPromptStore,
@@ -77,13 +71,11 @@ class PromptsUi(
         listOpen = false
     }
 
-    /** 填进输入框：空着就整个换上，有字就插在光标处（选中了字就替换选中的）。 */
     fun pick(prompt: SavedPrompt) {
         listOpen = false
         insertPrompt(input, prompt.text)
     }
 
-    /** 新建：输入框里正好有字时先填上，方便把正在写的存下来。 */
     fun startNew() {
         listOpen = false
         editing = PromptDraft(null, "", input.text.toString().takeIf { it.isNotBlank() }.orEmpty())
@@ -130,7 +122,6 @@ class PromptsUi(
         listOpen = true
     }
 
-    /** 长按消息里的“收藏”：直接存，不弹编辑框；同样的内容存过就不再存。 */
     fun saveMessage(text: String) {
         val list = store.load()
         if (SavedPrompts.findSame(list, text) != null) {
@@ -154,7 +145,6 @@ fun rememberPromptsUi(input: TextFieldState): PromptsUi {
     return remember(input, prompts, platform) { PromptsUi(prompts, platform::toast, input) }
 }
 
-/** 把常用指令放进输入框：空着就整个换上；有字就插在光标处，替换选中的字，光标停在插入内容的后面。 */
 fun insertPrompt(input: TextFieldState, text: String) {
     if (input.text.isBlank()) {
         input.setTextAndPlaceCursorAtEnd(text)
@@ -168,7 +158,6 @@ fun insertPrompt(input: TextFieldState, text: String) {
     }
 }
 
-/** 常用指令的列表、编辑和删除确认。Miuix 的对话框，要在它的 Scaffold 里才显示。 */
 @Composable
 fun SavedPromptsDialogs(ui: PromptsUi) {
     SavedPromptsListDialog(ui)
@@ -262,7 +251,6 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
                 ),
             )
         }
-    // 起了名字的：名字加两行内容；没起名字的直接显示内容，不把开头重复一遍
     val named = prompt.name.isNotBlank()
     PickerRow(
         title = if (named) prompt.name.trim() else flowed(prompt.text),
@@ -270,7 +258,6 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
         subtitle = if (named) flowed(prompt.text) else null,
         titleMaxLines = if (named) 1 else 2,
     ) {
-        // 按钮比图标四周各大一圈：往右挪回去，图标的右缘和对话框里按钮栏的右缘对齐
         RowMoreMenu(
             Strings.composerMoreActions(),
             entries,
@@ -280,7 +267,6 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
     }
 }
 
-/** 清单里显示的内容：多行的指令接成一段，不然只显示两行时第二行停在原文的换行处，末尾成了「。…」。 接口两边有一边是中日韩文字或全角标点时直接接上，两边都是西文时空一格。 */
 private fun flowed(text: String): String =
     text
         .lines()
@@ -294,7 +280,6 @@ private fun flowed(text: String): String =
 @Composable
 private fun PromptEditorDialog(ui: PromptsUi) {
     val draft = ui.editing
-    // 对话框收起的动画里还要显示原来的内容
     val current = rememberRetained(draft)
     var name by remember(current) { mutableStateOf(current?.name.orEmpty()) }
     var text by remember(current) { mutableStateOf(current?.text.orEmpty()) }
@@ -331,7 +316,6 @@ private fun PromptEditorDialog(ui: PromptsUi) {
             minLines = 3,
             maxLines = 8,
         )
-        // 空着时不报错，“保存”变灰就够了
         if (problem != null && text.isNotEmpty()) {
             SmallNote(problem, error = true)
         }

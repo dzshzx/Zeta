@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 面板的几个请求转给聊天页对话的 conv.mcp_*，参数照传、结果原样交回；核心答的出错原样成了 error。
 func TestMCPPanelRoutes(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	const servers = `{"servers":[{"name":"github","status":"connected","action":"toggle","can_logout":true,"summary":"已连接 · 2 个工具"}]}`
@@ -59,7 +58,6 @@ func TestMCPPanelRoutes(t *testing.T) {
 	}
 }
 
-// 聊天页没开对话时答出错，不去连设备。
 func TestMCPPanelWithoutChat(t *testing.T) {
 	c, _ := newCore(t)
 	if got := failure(c, "chat.mcp_status", `{}`); got == "" {
@@ -67,7 +65,6 @@ func TestMCPPanelWithoutChat(t *testing.T) {
 	}
 }
 
-// 新的 Claude Code 对话也能设启动项（can_edit_launch），set_agent、set_extra_dirs 转给核心。
 func TestComposerLaunchOptionsForClaude(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	if comp := composerOf(t, x.c); !comp.CanEditLaunch {

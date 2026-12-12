@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceInfoTest {
-    // 真机 dumpsys battery（节选）
     private val battery =
         """
         Current Battery Service state:
@@ -91,7 +90,6 @@ class DeviceInfoTest {
 
     @Test
     fun locationPicksNewestFix() {
-        // 真机 dumpsys location 的格式，坐标是编的
         val text =
             """
             true
@@ -118,7 +116,6 @@ class DeviceInfoTest {
 
     @Test
     fun savedWifi() {
-        // WifiConfigStore.xml 的结构，名字和密码都是编的
         val xml =
             """
             <NetworkList>
@@ -157,7 +154,6 @@ class DeviceInfoTest {
                 .trimIndent()
         val nets = DeviceInfo.parseWifiStore(xml)
         assertEquals(listOf("Cafe & Bar", "Open Net", "中文", "家\uD83D\uDE00"), nets.map { it.ssid })
-        // 字符引用按码位还原：表情不会变成半个代理对
         assertEquals("\uD83D\uDC31cat's", nets[3].password)
         assertEquals("p<ss word", nets[0].password)
         assertEquals("WPA/WPA2", nets[0].security)

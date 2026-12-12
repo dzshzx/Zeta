@@ -42,7 +42,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 
 private val HookScopeValues = listOf("user", "project")
 
-/** 钩子页下面的说明：用户级、项目级钩子文件照工具描述说，描述里没给时不说。 */
 private fun hooksFooter(desc: HarnessDesc): String? =
     if (desc.hooksFile.isEmpty() || desc.projectHooksFile.isEmpty()) null
     else Strings.setupAgyHooksFooter(desc.hooksFile, desc.projectHooksFile)

@@ -61,12 +61,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
 
-// 全应用统一的 Miuix / HyperOS 4 柔光玻璃体系：统一走 shading = false 与降采样模糊管线，配官方 GlassMaterials 与
-// GlassEdgeStrokes。
-
-/** 全应用柔光玻璃参数出口。 */
 object ClearGlass {
-    /** 是否可以对 [backdrop] 采样渲染实时柔光模糊（背景有效、允许毛玻璃且运行期支持着色器）。 */
     @Composable
     @ReadOnlyComposable
     fun canSampleGlass(backdrop: Backdrop?): Boolean =
@@ -79,18 +74,15 @@ object ClearGlass {
         LocalMiuixBlurEnabled.current && isRuntimeShaderSupported()
     }
 
-    /** 边栏小操作控件（顶/底栏圆钮、操作胶囊组、搜索与下拉胶囊）的轻薄柔光材质（20dp 降采样模糊）。 */
     @Composable
     @ReadOnlyComposable
     fun thinMaterial(): GlassMaterial = GlassMaterials.puredThinGlass(MiuixTheme.colorScheme.isDark)
 
-    /** 浮在正文或网页上的输入浮岛、状态横条与查找栏柔光材质，采用 Miuix 原生 `popupViewGlass`（60dp 降采样模糊）。 */
     @Composable
     @ReadOnlyComposable
     fun floatPanelMaterial(): GlassMaterial =
         GlassMaterials.popupViewGlass(MiuixTheme.colorScheme.isDark)
 
-    /** 边栏圆钮、胶囊、弹出菜单与对话框共用的轻量边缘光效。 */
     @Composable
     @ReadOnlyComposable
     fun smallStroke(): EdgeStroke =
@@ -100,7 +92,6 @@ object ClearGlass {
             dark = GlassEdgeStrokes.SmallDark,
         )
 
-    /** 底部面板与浮层卡片共用的中等边缘光效。 */
     @Composable
     @ReadOnlyComposable
     fun middleStroke(): EdgeStroke =
@@ -110,19 +101,15 @@ object ClearGlass {
             dark = GlassEdgeStrokes.MiddleDark,
         )
 
-    /** 浮层控件共用的标准柔和投影。 */
     fun shadow(): GlassShadow = GlassShadows.Regular
 
-    /** 顶栏静止在顶部时圆钮与胶囊的静态填充色（对齐 `puredThinGlass` 在浅色与深色纯底上的合成外观，免去实时背景模糊采样）。 */
     @Composable
     @ReadOnlyComposable
     fun restingCapsuleFill(): Color =
         if (MiuixTheme.colorScheme.isDark) Color(0xA0262626) else Color(0xCCFFFFFF)
 
-    /** 底部面板与弹层玻璃材质，直接对齐 Miuix `GlassBottomSheetDefaults.material()`。 */
     @Composable fun panelMaterial(): GlassMaterial = GlassBottomSheetDefaults.material()
 
-    /** 无法启用实时柔光着色器或无背景可采样时，底部面板与对话框的实底回退色（对齐侧栏底板以与 `paneCardColor` 拉开明暗层次）。 */
     @Composable @ReadOnlyComposable fun panelFallbackColor(): Color = paneBaseColor()
 
     /**
@@ -145,10 +132,8 @@ object ClearGlass {
     @Composable fun popupVisuals(): GlassPopupVisuals = GlassPopupDefaults.visuals()
 }
 
-/** 当前内容是否处于玻璃面板容器（对话框、半屏弹层、输入浮岛等）内部：内部控件改用面板内样式且禁止二次采样底层背景。 */
 val LocalOnGlassPanel = staticCompositionLocalOf { false }
 
-/** 当前玻璃面板容器自身是否已启用实时柔光模糊底板（跨越 `renderInRootScaffold` 浮层宿主保留调用处的实时采样状态）。 */
 internal val LocalLiveGlassPanel = staticCompositionLocalOf { false }
 
 /**
@@ -178,26 +163,20 @@ internal fun OnGlassPanel(liveGlass: Boolean, content: @Composable () -> Unit) {
     )
 }
 
-/**
- * 当前玻璃控件应采样的背景：已在玻璃面板内（[LocalOnGlassPanel]）时返回 null，禁止二次采样底层绕过外层模糊；否则直接采样整页背景 [LocalPageBackdrop]。
- */
 @Composable
 @ReadOnlyComposable
 internal fun currentGlassBackdrop(): Backdrop? =
     if (LocalOnGlassPanel.current) null else LocalPageBackdrop.current
 
-/** 胶囊形玻璃轮廓：圆角按短边自动收成半圆。 */
 val CapsuleGlassShape: GlassShape =
     GlassShape(CornerSize(50), CornerSize(50), CornerSize(50), CornerSize(50))
 
-/** 非胶囊圆角玻璃卡片的统一连续曲率轮廓（沿用 Miuix 默认 `smoothing = 1f`）。 */
 fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius)
 
 /** 按 [GlassShape] 生成与之轮廓重合的 G2 连续圆角 [Shape]，供无着色器回退、内容裁切与描边使用。 */
 fun glassOutlineShape(shape: GlassShape): Shape =
     ContinuousRoundedShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart)
 
-/** 采样 [backdrop] 前在降采样画布与扩散留边范围叠加窗口暗幕色，让底部面板在模糊后保留与周围暗幕一致的通透明暗基准。 */
 private class PreDimmedBackdrop(
     private val backdrop: Backdrop,
     private val scrimColor: State<Color>,
@@ -291,7 +270,6 @@ fun Modifier.clearPanelGlass(
     )
 }
 
-/** 胶囊/圆形柔光玻璃表面：圆钮、操作胶囊组、搜索胶囊共用；停在顶部无需背景采样时以静态半透明圆底配合边缘光效和投影绘制，零模糊开销；位于玻璃面板内或不可用着色器时退回轻量实底填充。 */
 @Composable
 fun Modifier.clearGlassCapsule(
     backdrop: Backdrop?,
@@ -328,7 +306,6 @@ private fun Modifier.restingCapsuleSurface(fill: Color): Modifier =
         fallback = Modifier.clip(CircleShape).background(fill, CircleShape),
     )
 
-/** 玻璃胶囊共用的按压缩放、点击/长按与禁用穿透拦截修饰符。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.glassClickable(
@@ -374,12 +351,6 @@ internal fun Modifier.glassClickable(
     return glassPress(interaction).then(click)
 }
 
-/**
- * 柔光玻璃圆形操作钮：
- * - 在顶栏（`LocalInGlassTopBar && !LocalOnGlassPanel`）内停在顶部（`LocalGlassBarFloating == false`）时经
- *   [clearGlassCapsule] 保留静态半透明圆底、柔和投影与高光描边，不做背景采样与实时模糊；内容滚入顶栏下方后切至 `puredThinGlass` 实时柔光模糊。
- * - 在底栏、侧栏外独立按钮及常驻浮现场景下默认始终呈现柔光圆底。
- */
 @Composable
 fun ClearGlassButton(
     onClick: () -> Unit,
@@ -424,7 +395,6 @@ fun ClearGlassButton(
     }
 }
 
-/** 柔光玻璃文字胶囊按钮：自适应文字宽度，与 [ClearGlassButton] 等高、同材质，适合空白页等独立主动作。 */
 @Composable
 fun ClearGlassActionPill(
     text: String,

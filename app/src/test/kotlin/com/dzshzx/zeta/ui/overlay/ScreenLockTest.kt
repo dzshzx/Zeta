@@ -27,7 +27,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** [ScreenLock] 单例在 Android 环境下的广播注册幂等性、系统电源/锁屏状态刷新与悬浮层隐藏判断。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -74,11 +73,9 @@ class ScreenLockTest {
         assertTrue(shadowOf(app).hasReceiverForIntent(Intent(Intent.ACTION_SCREEN_ON)))
         assertTrue(shadowOf(app).hasReceiverForIntent(Intent(Intent.ACTION_USER_PRESENT)))
 
-        // 重复 attach 会先注销旧接收器，不重复注册
         ScreenLock.attach(app)
         assertEquals(1, screenReceiverCount())
 
-        // 锁屏后 detach 会注销接收器并将状态复位为 false
         shadowOf(powerManager).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         idle()
@@ -88,7 +85,6 @@ class ScreenLockTest {
         assertEquals(0, screenReceiverCount())
         assertFalse(ScreenLock.locked.value)
 
-        // 重复 detach 不抛异常且保持复位状态
         ScreenLock.detach()
         assertEquals(0, screenReceiverCount())
         assertFalse(ScreenLock.locked.value)
@@ -112,26 +108,22 @@ class ScreenLockTest {
         ScreenLock.attach(app)
         assertFalse(ScreenLock.locked.value)
 
-        // 息屏广播触发刷新为锁定
         shadowOf(powerManager).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         idle()
         assertTrue(ScreenLock.locked.value)
 
-        // 亮屏但仍在锁屏界面上，继续保持锁定
         shadowOf(powerManager).setIsInteractive(true)
         shadowOf(keyguardManager).setKeyguardLocked(true)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
         idle()
         assertTrue(ScreenLock.locked.value)
 
-        // 用户解锁广播触发恢复显示
         shadowOf(keyguardManager).setKeyguardLocked(false)
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         idle()
         assertFalse(ScreenLock.locked.value)
 
-        // 亮屏时锁屏界面已不在（如无锁屏密码），直接解除锁定
         shadowOf(powerManager).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         idle()
@@ -157,7 +149,6 @@ class ScreenLockTest {
             idle()
             assertTrue(ScreenLock.locked.value)
 
-            // 锁屏上亮屏后的窗口变化：系统仍报锁着，不得放出悬浮层
             shadowOf(powerManager).setIsInteractive(true)
             service.onAccessibilityEvent(windowChanged)
             assertTrue(ScreenLock.locked.value)
@@ -187,12 +178,10 @@ class ScreenLockTest {
             app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
             idle()
             assertTrue(ScreenLock.hides(Display.DEFAULT_DISPLAY))
-            // 调试构建下非 0 号虚拟屏豁免锁屏隐藏
             assertFalse(ScreenLock.hides(7))
             assertFalse(ScreenLock.hides(null as AccessibilityService?))
             assertTrue(ScreenLock.hides(service))
 
-            // 当调试构建把 phoneDisplay 指向虚拟屏时，服务主屏也不被锁屏隐藏
             app.getSharedPreferences("zeta", Context.MODE_PRIVATE)
                 .edit()
                 .putInt("phoneDisplay", 7)

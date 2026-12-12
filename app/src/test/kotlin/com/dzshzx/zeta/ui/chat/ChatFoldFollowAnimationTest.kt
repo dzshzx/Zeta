@@ -76,7 +76,6 @@ import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 聊天页展开/收起工作组与任务清单条时的逐帧布局与同帧贴底回归测试。 */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
     @Test
@@ -174,19 +173,16 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
             }
         }
 
-        // 1. 展开与收起中间工作组
         compose.runOnUiThread { midExpanded = true }
         assertPinnedAcrossFrames("mid-expand", 16)
         compose.runOnUiThread { midExpanded = false }
         assertPinnedAcrossFrames("mid-collapse", 14)
 
-        // 2. 展开与收起末尾工作组
         compose.runOnUiThread { lastExpanded = true }
         assertPinnedAcrossFrames("last-expand", 16)
         compose.runOnUiThread { lastExpanded = false }
         assertPinnedAcrossFrames("last-collapse", 14)
 
-        // 3. 动画中途连续翻转：展开 -> 收起 -> 再展开
         compose.runOnUiThread { midExpanded = true }
         assertPinnedAcrossFrames("rapid-open-1", 4)
         compose.runOnUiThread { midExpanded = false }
@@ -305,13 +301,11 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
             }
         }
 
-        // 1. 展开与收起底栏排队条（直接位于状态泳道下方）
         compose.onNodeWithText(Strings.chatQueuedCount(2)).performClick()
         assertGapAcrossFrames("queue-expand", 16)
         compose.onNodeWithText(Strings.chatQueuedCount(2)).performClick()
         assertGapAcrossFrames("queue-collapse", 14)
 
-        // 2. 点开与关闭待办半屏抽屉，底栏高度与间距保持不变
         compose
             .onNodeWithContentDescription(
                 Strings.chatTodoA11y(
@@ -331,7 +325,6 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
             abs(gapAfterSheet - expectedGap) <= 2,
         )
 
-        // 3. 展开再收起中间工作组
         compose.onNodeWithText(Strings.chatStepsDone(8)).performClick()
         assertGapAcrossFrames("chat-work-expand", 16)
         compose.onNodeWithText(Strings.chatStepsDone(8)).performClick()
@@ -392,7 +385,6 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
         }
         advanceUi(1_000)
 
-        // 向上翻阅历史：暂停贴底跟随并停在中间工作组附近
         compose.runOnUiThread {
             follow.pause()
             listState.requestScrollToItem(8, 0)
@@ -435,7 +427,6 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
         compose.waitForIdle()
         assertFalse(listState.canScrollForward)
 
-        // 模拟高优先级 UserInput 滚动正在占用 MutatorMutex 时列表继续增长，触发 Default 优先级抢占取消
         val holdStarted = CompletableDeferred<Unit>()
         val releaseHold = CompletableDeferred<Unit>()
         scope.launch {
@@ -454,7 +445,6 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
         assertTrue("手势抢占结束后 FollowBottom 仍应保持活跃", follow.following)
         assertFalse("手势抢占结束后即使无更多新内容也应自动补滚到底部", listState.canScrollForward)
 
-        // 释放后再次增长：确认后续内容继续自动贴底
         compose.runOnUiThread { repeat(5) { rows += rows.size } }
         compose.waitForIdle()
         assertFalse("手势抢占结束后新增内容仍应自动滚到底部", listState.canScrollForward)
@@ -486,18 +476,15 @@ class ChatFoldFollowAnimationTest : ComposeUiTest(motionScale = 1f) {
         val countAfterInit = recorded.recordCount
         assertTrue("首帧应完成初始录制", countAfterInit >= 1)
 
-        // 冻结态仅局部重绘（布局未变）：不应触发离屏重录
         compose.runOnUiThread { pulse++ }
         compose.waitForIdle()
         assertEquals("冻结态仅重绘时不应重录离屏背景", countAfterInit, recorded.recordCount)
 
-        // 折叠展开导致布局变化时即使仍处冻结态也应立即重录离屏背景
         compose.runOnUiThread { expanded = true }
         compose.waitForIdle()
         val countAfterExpand = recorded.recordCount
         assertTrue("折叠展开导致布局变化时即使仍处冻结态也应立即重录离屏背景", countAfterExpand > countAfterInit)
 
-        // 冻结态卸载列表与重新挂载列表时也应首帧失效并重录离屏背景
         compose.runOnUiThread { showList = false }
         compose.waitForIdle()
         val countAfterDetach = recorded.recordCount

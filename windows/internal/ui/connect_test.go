@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 设备页拨掉「连接」：对话连接关掉，聊天窗格说已断开、给「连接」；设置首页注明已断开。点「连接」在新连接上重新打开那个会话。
 func TestConnectSwitch(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")

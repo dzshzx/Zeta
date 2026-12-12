@@ -24,7 +24,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 样本都是编造的。 */
 class CalendarWritesTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
@@ -86,7 +85,6 @@ class CalendarWritesTest {
         assertEquals(utc("2026-11-21"), one.long("dtend"))
         assertEquals("UTC", one.str("eventTimezone"))
         assertEquals(1, one.int("allDay"))
-        // 结束日和开始同一天时按一天算
         val same =
             CalendarWrites.createValues(
                 input(
@@ -204,7 +202,6 @@ class CalendarWritesTest {
 
     @Test
     fun updateKeepsTimezoneAndShiftsAllDay() {
-        // 定时日程改时间：沿用日程自己的时区
         val paris = timed + ("eventTimezone" to JsonPrimitive("Europe/Paris"))
         val kept = CalendarWrites.updateValues(input("end" to "2026-11-20T16:00"), paris, zone)
         assertEquals(listOf("dtstart", "dtend", "eventTimezone", "allDay"), kept.keys.toList())
@@ -221,7 +218,6 @@ class CalendarWritesTest {
                 "rrule" to null,
                 "original_id" to null,
             )
-        // 全天改成定时：用当前时区，只给 start 时保持原来的时长
         val toTimed =
             CalendarWrites.updateValues(
                 input("all_day" to false, "start" to "2026-11-21T09:00"),
@@ -232,7 +228,6 @@ class CalendarWritesTest {
         assertEquals(ms("2026-11-23T09:00"), toTimed.long("dtend"))
         assertEquals(zone.id, toTimed.str("eventTimezone"))
         assertEquals(0, toTimed.int("allDay"))
-        // 全天日程只给 start：保持天数平移；只给 end：开始日不变
         val shifted = CalendarWrites.updateValues(input("start" to "2026-11-25"), allDay, zone)
         assertEquals(listOf("dtstart", "dtend", "eventTimezone", "allDay"), shifted.keys.toList())
         assertEquals(utc("2026-11-25"), shifted.long("dtstart"))
@@ -241,7 +236,6 @@ class CalendarWritesTest {
         val endOnly = CalendarWrites.updateValues(input("end" to "2026-11-24"), allDay, zone)
         assertEquals(utc("2026-11-20"), endOnly.long("dtstart"))
         assertEquals(utc("2026-11-24"), endOnly.long("dtend"))
-        // 标题、地点、说明排在时间前面，标题不能改成空的
         val texts =
             CalendarWrites.updateValues(
                 input("description" to "d", "title" to "t2", "start" to "2026-11-21T09:00"),
@@ -266,7 +260,6 @@ class CalendarWritesTest {
             CalendarWrites.updateValues(input("title" to "x"), recurring, zone)
         }
         assertThrows(BadInput::class.java) { CalendarWrites.updateValues(input(), timed, zone) }
-        // 只改提醒也算有改动
         assertTrue(
             CalendarWrites.updateValues(input("reminders" to listOf(15)), timed, zone).isEmpty(),
         )
@@ -298,7 +291,6 @@ class CalendarWritesTest {
         assertEquals(1, update[0].int("expect"))
         assertEquals("event_id = ?", update[1].str("selection"))
         assertEquals(5, update[2].obj("values")!!.int("event_id"))
-        // 没给 reminders 时不动提醒
         assertEquals(
             listOf("update"),
             CalendarWrites.updateBatch(5, buildJsonObject { put("title", "x") }, null)

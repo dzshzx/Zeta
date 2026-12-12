@@ -26,10 +26,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 账号页背后的 [AccountService] 与 [LoginFlow] 在统一中枢桥接（[HubBridge]）驱动下的状态流转：
- * 刷新、登录授权码本地校验与提交、取消登录、切换/移除账号、阻断原因提示、中转保存与删除。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -121,14 +117,12 @@ class AccountServiceTest {
         val waiting = login.state as LoginState.WaitingCode
         assertEquals("https://claude.ai/oauth/authorize?code=true&state=fake", waiting.url)
 
-        // 少了 # 和后半段：本地先退回，不发给中枢
         login.submit("only-half")
         flush()
         assertTrue(transport.calls("accounts.code").isEmpty())
         assertEquals(waiting.url, (login.state as LoginState.WaitingCode).url)
         assertTrue((login.state as LoginState.WaitingCode).notice!!.contains("授权码不完整"))
 
-        // 提交合法授权码并由中枢推回完成态
         accountsReply =
             encodeAccounts(
                 AccountsWire(
@@ -142,7 +136,6 @@ class AccountServiceTest {
         assertEquals("b@example.com", service.state?.current?.email)
         assertEquals(listOf("claude-b", "claude"), service.state!!.all.map { it.id })
 
-        // 切换回 claude
         accountsReply =
             encodeAccounts(
                 AccountsWire(loaded = true, accounts = listOf(rowA, rowB)),
@@ -153,7 +146,6 @@ class AccountServiceTest {
         assertEquals("a@example.com", service.state?.current?.email)
         assertNull(service.problem)
 
-        // 移除 claude-b
         accountsReply = encodeAccounts(AccountsWire(loaded = true, accounts = listOf(rowA)))
         service.remove(accB)
         flush()
@@ -199,7 +191,6 @@ class AccountServiceTest {
 
     @Test
     fun staleLoginSavedWhileStartingIsIgnored() {
-        // 上一次登录刚成功，中枢还没收到这次开始时推来的旧快照：不当成这次登录成功
         accountsReply = encodeAccounts(AccountsWire(loaded = true, loginSaved = "codex-b"))
         login.start()
         flush()
@@ -231,13 +222,11 @@ class AccountServiceTest {
         flush()
         assertTrue(login.state is LoginState.WaitingCode)
 
-        // 登录没了、中枢没说记下了哪个号：不算登录成功
         accountsReply = encodeAccounts(AccountsWire(loaded = true))
         service.refresh()
         flush()
         assertEquals(LoginState.Idle, login.state)
 
-        // 登录命令自己完成了登录：中枢结束登录并说记下了新号
         accountsReply = waiting
         login.start()
         flush()

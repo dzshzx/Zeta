@@ -11,7 +11,6 @@ import kotlinx.coroutines.delay
 internal suspend fun currentMotionScale(): Float =
     currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
 
-/** 按 [currentMotionScale] 缩放后等 [millis] 毫秒，倍率为 0 时不等：用来等一段动画放完。 */
 internal suspend fun scaledDelay(millis: Long) {
     val scale = currentMotionScale()
     if (scale > 0f) delay((millis * scale).toLong())

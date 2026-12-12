@@ -297,7 +297,6 @@ func (s *SwarmSnapshot) MemberBrief(name string) string {
 	return ""
 }
 
-// cutMentionPrefix 去掉 text 开头的「@name」（不分大小写，后面须是空白或结尾），返回剩下的部分。
 func cutMentionPrefix(text, name string) (string, bool) {
 	tag := "@" + name
 	if len(text) < len(tag) || !strings.EqualFold(text[:len(tag)], tag) {

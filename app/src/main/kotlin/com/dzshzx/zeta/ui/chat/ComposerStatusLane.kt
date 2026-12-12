@@ -68,10 +68,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val LanePillHeight = 36.dp
 
-/** 泳道主位上的工作流或协同队伍，空着时 [content] 为 null。 */
 @Immutable private data class CrewSlot(val content: CrewDockContent?)
 
-/** 泳道左侧的代理胶囊：[label] 是「代理 N」或「后台 N」，[activity] 是当前在做的事（只在撑满整行时显示）。 */
 @Immutable
 internal data class LaneAgentSummary(
     val label: String,
@@ -81,10 +79,6 @@ internal data class LaneAgentSummary(
     val count: Int,
 )
 
-/**
- * 「后台与多代理」的入口：对话里有执行树、工作板、普通后台任务或本机后台虚拟屏时非空。「⋮」菜单项与抽屉页签都只认它，[total] 是固定总数（中枢的
- * `background.total`，有虚拟屏时加一），运行与否都不变。
- */
 @Immutable internal data class BackgroundEntries(val total: Int)
 
 @Immutable
@@ -96,13 +90,6 @@ internal data class ComposerStatusSummary(
     val todoSummary: String,
 )
 
-/**
- * 输入框上方的严格单行泳道：工作流在跑、协同队伍还在、中枢判定后台活跃、有本机后台虚拟屏（含休眠）或有未完成待办时显示，其余情况整行收起。 各种状态同时有也只占这一行，不往上叠。
- * - 工作流或协同队伍（[CrewDock]）占主位，翻阅历史时也在；同时有的待办、别的代理缩成右侧的圆形标记，主位点开后只剩它自己；
- * - 只有代理时，代理胶囊撑满整行（与待办胶囊同高同样式），写「● 代理 N」加当前在做的事；
- * - 与待办同时出现时左右并排：左侧自适应的待办胶囊，右侧只写个数的圆形代理标记（[AgentCountBadge]）；
- * - 上滑翻阅历史脱离底部（`!follow.following`）时待办和代理自动收起，把阅读面积还给历史记录。
- */
 @Composable
 internal fun ComposerStatusLane(
     conversation: Conversation,
@@ -113,7 +100,6 @@ internal fun ComposerStatusLane(
     val summary = rememberComposerStatusSummary(conversation)
     val crew = crewDockContent(conversation)
     val others = follow.following && (summary.agents != null || summary.todos != null)
-    // 收起的动画期间照原样画完，不中途换成别的
     val shownCrew = rememberRetained(CrewSlot(crew).takeIf { crew != null || others })?.content
     AnimatedVisibility(
         visible = crew != null || others,
@@ -203,10 +189,6 @@ internal fun buildComposerStatusSummary(
     )
 }
 
-/**
- * 泳道代理胶囊：后台活跃或有本机后台虚拟屏时才有；数字是工作流和协同队伍以外正在跑的个数（中枢的 `background.rest`，虚拟屏另加一），那两样由 [CrewDock] 显示。
- * 后面那句在做的事取中枢的进度；只有虚拟屏时写虚拟屏上最近打开的应用名 [screenApp]。
- */
 internal fun buildLaneAgentSummary(
     conversation: Conversation,
     hasScreen: Boolean,
@@ -236,7 +218,6 @@ internal fun buildLaneAgentSummary(
     )
 }
 
-/** 「⋮」菜单项与抽屉「后台与多代理」页签的入口；什么都没有时为 null。 */
 internal fun buildBackgroundEntries(
     conversation: Conversation,
     hasScreen: Boolean,
@@ -246,7 +227,6 @@ internal fun buildBackgroundEntries(
     return BackgroundEntries(total = bg.total + if (hasScreen) 1 else 0)
 }
 
-/** 与待办同时出现时右侧的代理标记：与泳道同高的固定正圆，只写个数，不写「代理」「后台」；两位数缩小字号仍是同一个圆，超过 99 写 99；读屏与长按提示给出完整的「代理 N」「后台 N」。 */
 @Composable
 private fun AgentCountBadge(
     agents: LaneAgentSummary,
@@ -264,7 +244,6 @@ private fun AgentCountBadge(
         if (agents.tone == StatusTone.Neutral) colors.fill16 else accent.copy(alpha = borderAlpha)
     val a11y = Strings.chatLaneAgentsA11y(agents.label)
     val shown = agents.count.coerceIn(0, 99)
-    // 固定 dp 字号：圆的大小不随系统字号变，跟着放大会顶出圆
     val digit =
         with(LocalDensity.current) { (if (shown >= 10) BadgeTwoDigits else BadgeOneDigit).toSp() }
     LaneBadge(size, agents.label, a11y, a11y, LaneAgentBadgeTag, onClick, tintFill, borderColor) {
@@ -285,7 +264,6 @@ private fun AgentCountBadge(
     }
 }
 
-/** 泳道右侧的圆形标记：长按出 [tooltip]，读屏念 [a11y]。 */
 @Composable
 private fun LaneBadge(
     size: Dp,
@@ -319,7 +297,6 @@ private fun LaneBadge(
     }
 }
 
-/** 工作流或协同队伍占着主位时右侧的待办标记：和主位同高的正圆，只画进度圆环；读屏与长按提示念完整的进度和当前这一项。 */
 @Composable
 private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: () -> Unit) {
     val a11y = Strings.chatTodoA11y(todos.done, todos.total, summary.todoSummary)
@@ -337,16 +314,13 @@ private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: 
     }
 }
 
-/** 待办缩成圆形标记时的测试标签。 */
 internal const val LaneTodoBadgeTag = "lane-todo-badge"
 
 private val BadgeOneDigit = 15.dp
 private val BadgeTwoDigits = 12.5.dp
 
-/** 并排时右侧圆形代理标记的测试标签。 */
 internal const val LaneAgentBadgeTag = "lane-agent-badge"
 
-/** 只有代理、没有待办时撑满整行的代理胶囊：与待办胶囊同高同样式，写「● 代理 N」加当前在做的事。 */
 @Composable
 private fun AgentStatusRow(
     agents: LaneAgentSummary,
@@ -486,7 +460,6 @@ private fun TodoStatusPill(
     }
 }
 
-/** 当前进度比例的小圆环（与数字 `position/total` 对齐）；全部完成时是完成记号。 */
 @Composable
 internal fun TodoProgressRing(position: Int, total: Int, allDone: Boolean) {
     if (allDone) {
@@ -499,7 +472,6 @@ internal fun TodoProgressRing(position: Int, total: Int, allDone: Boolean) {
             tween(300),
             label = "todo-progress",
         )
-    // 和全部完成时的记号一样大，换过去时不跳
     CircularProgressIndicator(
         progress = { fraction },
         strokeWidth = 2.2.dp,

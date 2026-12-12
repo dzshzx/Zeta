@@ -76,7 +76,6 @@ func namedToken(lowerText, lowerName string) bool {
 	return false
 }
 
-// splitCopyPrefix 拆分 "<prefix>-<digits>" 形式的成员副本名；不匹配时返回空串。
 func splitCopyPrefix(lowerName string) string {
 	dash := strings.LastIndexByte(lowerName, '-')
 	if dash <= 0 || dash == len(lowerName)-1 {
@@ -227,7 +226,6 @@ func storedChannelSet(m map[string]*[]string, name string) *[]string {
 	return m[name]
 }
 
-// buildChannelRegistry 从 board.jsonl 的控制消息重建频道注册表（保持创建顺序）。
 func buildChannelRegistry(msgs []rawBoardMsg) []SwarmChannel {
 	var order []string
 	byName := map[string]*SwarmChannel{}
@@ -267,7 +265,6 @@ func buildChannelRegistry(msgs []rawBoardMsg) []SwarmChannel {
 	return out
 }
 
-// currentMemberChannels 还原成员当前存储的频道集合：以日志中最后一条涉及该成员的控制消息为准，否则沿用 members.json 缓存。
 func currentMemberChannels(name string, stored *[]string, msgs []rawBoardMsg) *[]string {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if controlTouches(msgs[i].Control, name) {
@@ -277,7 +274,6 @@ func currentMemberChannels(name string, stored *[]string, msgs []rawBoardMsg) *[
 	return stored
 }
 
-// memberChannelsAt 返回成员在每条消息时刻生效的存储频道集合（与 msgs 等长）。
 func memberChannelsAt(name string, current *[]string, msgs []rawBoardMsg) []*[]string {
 	set := current
 	for _, m := range msgs {
@@ -296,7 +292,6 @@ func memberChannelsAt(name string, current *[]string, msgs []rawBoardMsg) []*[]s
 	return out
 }
 
-// channelTimeline 记录各频道的创建与归档序号，按消息序号判断某个频道当时是否处于活跃状态。
 type channelTimeline struct {
 	reg      map[string]SwarmChannel
 	created  map[string]int

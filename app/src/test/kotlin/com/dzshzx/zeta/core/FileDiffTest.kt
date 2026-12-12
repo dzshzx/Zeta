@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 改文件的对比照核心下发的 `diff` 画：核心算好了改法和标记，这里只数增删的行。 */
 class FileDiffTest {
     private val hunk =
         DiffHunk(

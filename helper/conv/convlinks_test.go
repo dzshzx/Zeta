@@ -10,10 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// TestLiveConversationLinksAsyncCheckAndCombinedImages 验证：
-// 1. 流式期间不触发 SessionFile 检查；
-// 2. 回答与思考定稿后在后台异步检查目标会话存在性（不阻塞 conv.loop）；
-// 3. 当回答同时包含 AnswerImages 与缺失的 conversation:// 链接时，RenderedText 在去图正文的基础上改写。
 func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	const (
 		idExist   = "11112222-aaaa-bbbb-cccc-1234567890ab"
@@ -30,7 +26,7 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	var gateOnce sync.Once
 
 	h := newHarness(t)
-	t.Cleanup(func() { gateOnce.Do(func() { close(gate) }) }) // 中途失败也放行，收尾不干等
+	t.Cleanup(func() { gateOnce.Do(func() { close(gate) }) })
 	h.m.deps.Store.Home = dir
 	h.m.deps.Store.FileVersion = func(string) string { return "v1" }
 	h.m.deps.Store.SessionFile = func(id string) string {
@@ -48,7 +44,6 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	l := h.link(0)
 	h.feed(c, l, initLine("s1"))
 
-	// 流式输出中：不应触发 SessionFile 检查。
 	h.feed(c, l,
 		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}`,
@@ -58,7 +53,6 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 		t.Fatalf("流式思考期间不应调用 SessionFile，实际 %d", n)
 	}
 
-	// 思考定稿，再推流式回答并定稿（同时带图片与现存/缺失两种链接）。
 	h.feed(c, l,
 		`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
 		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}`,
@@ -75,7 +69,6 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	gateOnce.Do(func() { close(gate) })
 	answerText := "参考 [旧话](conversation://" + idExist + ") 和 [已删](conversation://" + idMissing + ")\n\n![图](pic.png)"
 	wantRendered := "参考 [旧话](conversation://" + idExist + ") 和 已删 (deadbeef)"
-	// 图片挪出正文后会再查一轮链接，等到最后那一轮的结果
 	waitFor(t, "思考和回答里的链接改写完", func() bool {
 		h.settle(c)
 		return h.item(1, "thought", "先看 <conversation://"+idMissing+">")["rendered_text"] == "先看 deadbeef" &&
@@ -93,7 +86,6 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	}
 }
 
-// TestHistoryConversationLinksUsesPrecollectedExists 验证读历史与更早一页已采集好的 SessionExists 会直接填入且不重复查盘。
 func TestHistoryConversationLinksUsesPrecollectedExists(t *testing.T) {
 	const (
 		idExist   = "11112222-aaaa-bbbb-cccc-1234567890ab"
@@ -136,7 +128,6 @@ func TestHistoryConversationLinksUsesPrecollectedExists(t *testing.T) {
 	}
 }
 
-// TestSubagentConversationLinksFileAndLive 验证子代理查看页（读盘与实时流定稿）都解析与改写 conversation:// 链接。
 func TestSubagentConversationLinksFileAndLive(t *testing.T) {
 	const (
 		idExist   = "11112222-aaaa-bbbb-cccc-1234567890ab"

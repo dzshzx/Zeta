@@ -113,7 +113,6 @@ type agySave struct {
 	Draft coreapi.AgySettingsDraft `json:"draft"`
 }
 
-// decodeAgySave 取出 config.agy.settings.update 带的 base 和 draft；只发 patch 或缺 base 都算错。
 func decodeAgySave(params map[string]any) (agySave, error) {
 	var got agySave
 	if params["patch"] != nil || params["base"] == nil || params["draft"] == nil {
@@ -173,21 +172,18 @@ func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 		locales.ClaudecfgAgyProxyPassword(),
 	)
 
-	// 切换开关与清除密码都留在草稿，不立刻发请求
 	f.press(locales.ClaudecfgSandbox())
 	f.clickButtonN(locales.CommonDelete(), 0)
 	f.see(locales.ClaudecfgAgyProxyClearPassPending())
 	if len(*saves) != 0 {
 		t.Fatalf("编辑草稿不应立刻提交，收到 %d 次", len(*saves))
 	}
-	// 可点取消撤销待清除标记，再点一次重新标记
 	f.clickButtonN(locales.CommonCancel(), 0)
 	if f.tt.HasText(locales.ClaudecfgAgyProxyClearPassPending()) {
 		t.Fatal("取消后仍显示待清除提示")
 	}
 	f.clickButtonN(locales.CommonDelete(), 0)
 
-	// 点击顶部保存：带着打开时读到的设置和整页草稿一起发，由核心只写改过的开关与清除密码
 	f.click(locales.CommonSave())
 	if len(*saves) != 1 {
 		t.Fatalf("点保存应发送 1 次，实际 %d 次", len(*saves))
@@ -217,7 +213,6 @@ func TestAgySettingsLeaveConfirm(t *testing.T) {
 		t.Fatal("无改动时 Back 应直接退出子页")
 	}
 
-	// 有改动时 Back 弹确认框；点取消留在页面，点放弃退出
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
 	f.press(locales.ClaudecfgSandbox())
 	if !f.page.Back() {
@@ -239,7 +234,6 @@ func TestAgySettingsLeaveConfirm(t *testing.T) {
 	}
 }
 
-// 确认密码框输入新密码时自动复位 clearProxyPass。
 func TestAgySettingsPasswordInputResetsClearFlag(t *testing.T) {
 	initial := coreapi.AgySettings{
 		SandboxProxy: coreapi.AgySandboxProxy{HasPassword: true},
@@ -276,7 +270,6 @@ func TestAgySettingsPasswordInputResetsClearFlag(t *testing.T) {
 	}
 }
 
-// 初次加载失败时原地显示错误和重试按钮，点重试后正常加载设置。
 func TestAgySettingsLoadFailureRetry(t *testing.T) {
 	attempts := 0
 	f := newMemFixture(t, Options{Harness: "agy"})
@@ -302,7 +295,6 @@ func TestAgySettingsLoadFailureRetry(t *testing.T) {
 	}
 }
 
-// 产物审查策略下拉从工具描述的 ArtifactReviewPolicies 动态构造，支持按当前界面语言重说及自定义选项。
 func TestAgyArtifactReviewPoliciesFollowDescriptor(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	i18n.SetLocaleFunc(func() string { return "en" })

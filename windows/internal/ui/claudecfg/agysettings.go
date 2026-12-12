@@ -83,7 +83,6 @@ func (p *Page) applyAgySettingsData(d coreapi.AgySettings) {
 	s.workspacesRaw = strings.Join(d.TrustedWorkspaces, "\n")
 }
 
-// envLines 是 text 里去掉首尾空白后不空的各行。
 func envLines(text string) []string {
 	var out []string
 	for _, l := range strings.Split(text, "\n") {
@@ -139,7 +138,6 @@ func (p *Page) agySettingsDirty() bool {
 	return !sameEnvLines(s.workspacesRaw, base.TrustedWorkspaces)
 }
 
-// agySettingsDraft 是整页草稿；保存时和打开（或上次保存）时读到的设置一起发给核心，由核心只写改过的字段。
 func (p *Page) agySettingsDraft() coreapi.AgySettingsDraft {
 	s := &p.agySet
 	return coreapi.AgySettingsDraft{

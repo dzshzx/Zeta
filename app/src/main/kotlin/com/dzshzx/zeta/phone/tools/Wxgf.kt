@@ -81,7 +81,6 @@ internal object Wxgf {
         }
     }
 
-    /** 送进码流、取出第一帧画面转成 JPEG，最多等 [TIMEOUT_MS]。解不出来时抛出异常。 */
     private fun decode(codec: MediaCodec, stream: ByteArray, quality: Int): ByteArray {
         val info = MediaCodec.BufferInfo()
         var fed = 0
@@ -98,7 +97,6 @@ internal object Wxgf {
         throw IllegalStateException("HEVC 解码器没解出画面（${codec.name}）")
     }
 
-    /** 解码器有空的输入缓冲时送下一样：先是整段码流 [stream]，再是结束标记。[fed] 是已经送了几样（0、1、2），返回这次送完以后的。 */
     private fun feed(codec: MediaCodec, stream: ByteArray, fed: Int): Int {
         if (fed >= 2) return fed
         val input = codec.dequeueInputBuffer(10_000)
@@ -114,7 +112,6 @@ internal object Wxgf {
         return fed + 1
     }
 
-    /** 输出缓冲 [output] 里有画面就转成 JPEG，并把缓冲还给解码器。没有画面时返回 null。 */
     private fun outputJpeg(
         codec: MediaCodec,
         output: Int,

@@ -92,13 +92,12 @@ type turnState struct {
 	stream      *turnStream
 	start       time.Time
 	sid         string
-	steered     bool // 已被后续单步插话（step-inject）接管，本 prompt 返回时不收尾整轮
-	interrupted bool // 整轮已被打断或 /clear 取消，不再触发后续单步插话或迟到开始事件
+	steered     bool
+	interrupted bool
 	finished    bool
 	released    bool
 }
 
-// bridgeCapabilities 是桥向 helper/conv 声明的能力列表（出现在 initialize 应答与每轮 system/init 中）。
 var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
 
 type sessionOpenCall struct {
@@ -148,12 +147,9 @@ type bridge struct {
 	cumCacheRead  int64
 	cumCacheWrite int64
 
-	activeTasks map[string]*bgTask
-	// knownSubagents：本会话派发过（或登记过）的子代理元信息，正常/报错结束后仍保留以便 send_message 唤醒时恢复跟踪。
-	knownSubagents map[string]knownSubagent
-	// claimedSubagents：本会话里已认给某次 invoke_subagent 的子代理会话号，按参数反查时不再认给别的调用。
-	claimedSubagents map[string]bool
-	// unresolvedSubagents：完成时还没认出子代理的 invoke_subagent（结果还没写进父会话记录），由异步轮询接着找。
+	activeTasks         map[string]*bgTask
+	knownSubagents      map[string]knownSubagent
+	claimedSubagents    map[string]bool
 	unresolvedSubagents []*unresolvedSubagent
 	subagentTask        map[string]string
 	subagentLabels      map[string]string
@@ -163,7 +159,7 @@ type bridge struct {
 	allowedTools        []permRule
 
 	prompts bridgekit.PromptRegistry[pendingPrompt]
-	ids     bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
+	ids     bridgekit.IDSource
 
 	turnSeq             int
 	activeTurn          *turnState
@@ -186,22 +182,18 @@ type bridge struct {
 	outOfTurnIdleTimeout time.Duration
 	afterFunc            func(timerKind, time.Duration, func()) func() bool
 	onTurnReleased       func(*turnState)
-	// afterPromptReply 仅供测试：session/prompt 的调用协程拿到应答后、继续收尾前回调，用来摆出调用协程晚醒的次序。
-	afterPromptReply func(*turnState)
-	outOfTurnStop    func() bool
+	afterPromptReply     func(*turnState)
+	outOfTurnStop        func() bool
 }
 
-// timerKind 是桥里一个定时器的用途：测试换上自己的定时器时按它认是哪一个。
 type timerKind int
 
 const (
-	timerOutOfTurnIdle      timerKind = iota // 轮外流没有新事件满了时限
-	timerMediaRecheck                        // 工具完成后复查写入磁盘的图
-	timerSwarmOutputRecheck                  // 协同工具完成后延迟补读记录输出
+	timerOutOfTurnIdle timerKind = iota
+	timerMediaRecheck
+	timerSwarmOutputRecheck
 )
 
-// afterOnLoop 过 d 之后把 fn 投到桥的事件队列上跑，返回撤掉它的函数；测试经 afterFunc 换成自己控制的定时器。
-// 没有事件队列（单元测试直接调处理函数）时没处可投，不起定时器。
 func (b *bridge) afterOnLoop(kind timerKind, d time.Duration, fn func()) func() bool {
 	post := func() { b.PostToLoop(fn) }
 	if b.afterFunc != nil {
@@ -736,7 +728,6 @@ func acpModeToZeta(mode string) string {
 	return mode
 }
 
-// applyPermissionModeRPC 把模式切到 mode；mode 须是 zetaModeToACP 认得的。
 func (b *bridge) applyPermissionModeRPC(mode string) {
 	acp, _ := zetaModeToACP(mode)
 	b.RunOnLoop(func() { b.userMode = mode })
@@ -752,7 +743,6 @@ func (b *bridge) allowAllState() (on, locked bool) {
 	return b.allowAll || b.allowAllLocked, b.allowAllLocked
 }
 
-// withModeFields 给 system 行（init、status）填上模式和全部放行开关：permissionMode、allowAll、allowAllLocked。
 func (b *bridge) withModeFields(line map[string]any) map[string]any {
 	on, locked := b.allowAllState()
 	line["permissionMode"] = b.effectiveMode()
@@ -761,7 +751,6 @@ func (b *bridge) withModeFields(line map[string]any) map[string]any {
 	return line
 }
 
-// emitModeStatus 报一行 system status，带上现在的模式和全部放行开关。
 func (b *bridge) emitModeStatus() {
 	b.Emit(b.withModeFields(map[string]any{"type": "system", "subtype": "status"}))
 }

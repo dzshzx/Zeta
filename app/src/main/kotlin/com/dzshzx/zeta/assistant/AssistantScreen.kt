@@ -83,13 +83,10 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 内容层在状态栏下面再让出的高度：面板最高长到这里。 */
 private val TopClearance = 88.dp
 
-/** 唤起态整列上推这么多松手，打开 Zeta。 */
 private val IdleOpenDistance = 56.dp
 
-/** 唤起态整列往上拖时的跟手比例。 */
 private const val IdleLiftRatio = 0.45f
 
 /**
@@ -171,12 +168,10 @@ internal fun AssistantScreen(
     }
 }
 
-/** 浮窗的几个动作。组合之间是同一个实例、同一组函数，里面总是调最新传进来的回调：往下传给输入栏、建议行时不因回调换了实例而重组， 流式出字时这些子项都能跳过。 */
 private class AssistantActions(
     private val latest: State<Callbacks>,
     private val keyboard: () -> SoftwareKeyboardController?,
 ) {
-    /** 用户要发一句话：先收起软键盘，再交给调用方。 */
     private fun send(text: String) {
         keyboard()?.hide()
         latest.value.send(text)
@@ -193,7 +188,6 @@ private class AssistantActions(
     val stop: () -> Unit = { latest.value.stop() }
 }
 
-/** 调用方这一次组合传进来的回调和发送状态。 */
 private class Callbacks(
     val send: (String) -> Unit,
     val toggle: () -> Unit,
@@ -218,7 +212,6 @@ private fun rememberActions(
     return remember { AssistantActions(latest) { keyboard } }
 }
 
-/** 软键盘弹着：键盘底部高度大于导航栏。只在这个布尔值变化时引起重组。 */
 @Composable
 private fun keyboardUp(): Boolean {
     val ime = WindowInsets.ime
@@ -229,7 +222,6 @@ private fun keyboardUp(): Boolean {
     return up
 }
 
-/** 进场动画：压暗、内容淡入、内容上移，外加一段弹键盘前的等待。都服从动画倍率。 */
 private class EntryMotion {
     val dim = Animatable(0f)
     val fade = Animatable(0f)
@@ -255,7 +247,6 @@ private class EntryMotion {
     }
 }
 
-/** 进场放完以后，[wanted] 为真时等窗口真正拿到焦点，再把焦点交给输入框并弹键盘。只做一次。 */
 @Composable
 private fun AutoFocus(motion: EntryMotion, wanted: Boolean, focus: FocusRequester) {
     val window = LocalWindowInfo.current
@@ -270,7 +261,6 @@ private fun AutoFocus(motion: EntryMotion, wanted: Boolean, focus: FocusRequeste
     }
 }
 
-/** 压暗与托底：压暗在唤起态和面板态两种颜色之间插值；托底只在唤起态，垫在输入栏和键盘交界处。 */
 @Composable
 private fun Scrim(
     palette: AssistantPalette,
@@ -307,14 +297,12 @@ private fun Scrim(
     )
 }
 
-/** 内容层要跟的几个动画值。 */
 private class ContentLayers(
     val motion: EntryMotion,
     val exit: State<Float>,
     val panel: State<Float>,
 )
 
-/** 贴底的一列：先让出状态栏和 [TopClearance]，剩下的是可用区；底部让出键盘和导航栏，左右让出导航栏和刘海。面板态时面板底色画在这些内边距外面， 一直铺到屏幕底边。 */
 @Composable
 private fun ContentColumn(
     layers: ContentLayers,
@@ -331,11 +319,9 @@ private fun ContentColumn(
     val density = LocalDensity.current
     val opener by rememberUpdatedState(onOpen)
     val dismisser by rememberUpdatedState(onDismiss)
-    // 拖动阈值按密度换成像素：密度变了要重新建
     val drag = remember(density, haptics) { IdleDrag(haptics, density) }
     val shape = remember { SquircleShape(PanelCorner, PanelCorner, 0.dp, 0.dp) }
     val strokes = remember(density) { PanelStrokes(density) }
-    // 面板外形的绘制缓存按配色、形状和描边记住：外层重组时修饰符不变，缓存的路径和渐变不重建
     val frame =
         remember(palette, shape, strokes, layers) {
             Modifier.panelFrame(palette, shape, strokes, layers.panel)
@@ -363,7 +349,6 @@ private fun ContentColumn(
                     }
                     .then(frame)
                     .then(if (framed) Modifier.clip(shape) else Modifier)
-                    // 列内的点按都在这里吃掉，只有列以外的压暗区才关浮窗
                     .pointerInput(Unit) { detectTapGestures {} }
                     .then(
                         if (hasReply) Modifier
@@ -399,21 +384,14 @@ private fun ContentColumn(
     }
 }
 
-/**
- * 唤起态整列的竖向拖动：往上有阻尼，往下 1:1；松手时上推够了打开 Zeta、下拉够了关掉，然后回到原位。
- *
- * 拖动中的位移直接写进状态，由图层在绘制时读；只有松手归位交给动画。
- */
 private class IdleDrag(private val haptics: HapticFeedback, density: Density) {
     private val openAt = with(density) { IdleOpenDistance.toPx() }
     private val dismissAt = with(density) { AssistantDismissDistance.toPx() }
     private var raw = 0f
     private var armed = false
 
-    /** 手指拖出的位移（往上已乘阻尼）。 */
     private var dragged by mutableFloatStateOf(0f)
 
-    /** 松手后归位的动画；[returning] 为真时位移取它。 */
     private val back = Animatable(0f)
     private var returning by mutableStateOf(false)
     private var settling: Job? = null
@@ -431,7 +409,6 @@ private class IdleDrag(private val haptics: HapticFeedback, density: Density) {
         try {
             input.detectVerticalDragGestures(
                 onDragStart = {
-                    // 归位途中又按住：从此刻的位置接着跟手
                     settling?.cancel()
                     val now = offset
                     returning = false
@@ -478,7 +455,6 @@ private class IdleDrag(private val haptics: HapticFeedback, density: Density) {
     }
 }
 
-/** 面板上半截：把手加回答区，高度由 [SheetState] 定，超出部分裁掉。 */
 @Composable
 private fun PanelTop(
     sheet: SheetState,
@@ -506,7 +482,6 @@ private fun PanelTop(
     }
 }
 
-/** 面板顶上的把手：点了或从最高档再上拉够了打开 Zeta；上拉时下面淡入提示，拉够了把手变宽变主色并振动一次。 */
 @Composable
 private fun Handle(
     sheet: SheetState,
@@ -515,7 +490,6 @@ private fun Handle(
     onRelease: (SheetRelease) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    // 拉取位置每次手指移动都变，这里只在够不够打开 Zeta 翻转时重组
     val ready by remember(sheet) { derivedStateOf { sheet.handoffReady } }
     val hinting by
         remember(sheet) { derivedStateOf { sheet.handoffProgress > HandoffHintProgress } }
@@ -561,7 +535,6 @@ private fun Handle(
     }
 }
 
-/** 把手下面的上拉提示：没拉够时是次文字色的「继续上拉」，拉够了是主色的「松手进入」。[alpha] 只在绘制时读。 */
 @Composable
 private fun HandoffHint(
     ready: Boolean,

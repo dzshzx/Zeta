@@ -28,10 +28,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/**
- * 诊断页「zeta-hub 子进程」一组照退出记录列出累计退出、连续启动失败和每一次退出的进程号，点开一次退出的详情有退出码。 记录怎么算由
- * ZetaHubClientTest、HubExitsTest 管。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -50,7 +46,6 @@ class HubExitsPageTest {
 
     private val now = System.currentTimeMillis()
 
-    /** 一次运行满门槛后被 kill -9，接着三次起来很快就被 kill -9（连续启动失败到 3 次）。 */
     private val log =
         HubExitLog().apply {
             record(HubExit(now - 60_000, 4123, 45_000, 137, false, true, "", ""))

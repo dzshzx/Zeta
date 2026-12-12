@@ -36,15 +36,12 @@ internal data class PermissionItem(
     val summary: String?,
     val value: String,
     val status: PermissionStatus,
-    /** 一键授予能经 root 处理它。 */
     val rootFixable: Boolean,
 ) {
-    /** 算进“几项需关注”里。 */
     val needsAttention: Boolean
         get() = status == PermissionStatus.Attention || status == PermissionStatus.Missing
 }
 
-/** 权限检查与修复的界面适配层：核心检查与 `RootExec` 修复在 [PermissionHealthCore]，这里负责文案映射与系统设置页跳转。 */
 internal object PermissionHealth {
     fun items(
         snapshot: PermissionSnapshot?,
@@ -58,7 +55,6 @@ internal object PermissionHealth {
             )
             .map(::toItem)
 
-    /** 修不了时去的系统设置页。 */
     fun settingsIntent(context: Context, id: PermissionId): Intent? {
         val pkg = context.packageName
         val details =
@@ -235,7 +231,6 @@ internal fun <T> rememberPermissionState(read: (Context) -> T): T {
     return state
 }
 
-/** 页面显示期间在后台线程每秒重新读一次完整权限快照（避免主线程首帧执行多项跨进程系统查询）；回到前台时立即刷新。 */
 @Composable
 internal fun rememberPermissionSnapshot(): PermissionSnapshot? {
     val app = LocalContext.current.applicationContext

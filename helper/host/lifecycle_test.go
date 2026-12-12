@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 把新进程停在监听之前就退出。即便旧的套接字还连得上，也不能报告新进程就绪。
 func TestSpawnWaitsForOwnDaemon(t *testing.T) {
 	mgr, home := setupDaemonTest(t, true)
 	const key = "stale"
@@ -91,7 +90,6 @@ type pausedChild struct {
 
 func (p pausedChild) Terminate() { close(p.terminating); <-p.release }
 
-// 子进程已经退出，但停止协程仍在发信号。清理要等它返回。
 func TestShutdownJoinsStopSequence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		child := pausedChild{terminating: make(chan struct{}), release: make(chan struct{})}

@@ -6,12 +6,10 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** [AlertNotice]：提醒上写什么、给哪些按钮，以及按选项回答时的答案。 */
 class AlertNoticeTest {
     private fun question(vararg options: String, multi: Boolean = false) =
         Question("先改哪个？", "顺序", options.map { QuestionOption(it, "") }, multiSelect = multi)
 
-    /** 核心推来的提问：AskUserQuestion 是要用户回答的（asks_input）。 */
     private fun ask(vararg questions: Question) =
         PermissionRequest(
             "q",
@@ -34,7 +32,6 @@ class AlertNoticeTest {
                 emptyList(),
                 look = ToolLook(icon = "terminal", title = "清掉构建目录"),
             )
-        // 详情（命令）是经中枢的 tool.detail 取来的
         val notice = AlertNotice.waiting(request, toolDetail = "rm -rf build")
         assertEquals("需要你确认：清掉构建目录", notice.text)
         assertEquals("超级岛右边只放等的是什么", "清掉构建目录", notice.subject)
@@ -94,7 +91,6 @@ class AlertNoticeTest {
             AlertNotice.permissionReply(request, AlertReply.Answer("文档")),
         )
         assertEquals(PermissionReply.Allow, AlertNotice.permissionReply(request, AlertReply.Allow))
-        // 通知上的“拒绝”写不了理由：和弹层里直接拒绝一样，这一轮停下
         assertEquals(
             PermissionReply.Deny(null),
             AlertNotice.permissionReply(request, AlertReply.Deny),
@@ -103,7 +99,6 @@ class AlertNoticeTest {
 
     @Test
     fun elicitationOnlyOpensTheConversation() {
-        // 那一句是核心写好的（helper/prompt）
         val form =
             ElicitationRequest(
                 "e1",

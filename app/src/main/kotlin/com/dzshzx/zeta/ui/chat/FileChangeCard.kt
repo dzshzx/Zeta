@@ -75,19 +75,14 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 折叠时先露出的对比行数。 */
 private const val PreviewLines = 12
 
-/** 展开后最多画这么多行，再多的只报个数（整份重写的大文件）。 */
 private const val MaxShownLines = 1500
 
-/** 一行太长时只画前面这些字。 */
 private const val MaxLineChars = 400
 
-/** 工作组折叠时，在摘要下面直接露出的改动最多几处。 */
 private const val CollapsedCards = 3
 
-/** 长按弹出「复制路径」菜单；[enabled] 为 false 或 [path] 为空时不挂长按手势，直接渲染内容。菜单项经 `remember` 缓存，避免每次重组重新分配。 */
 @Composable
 internal fun CopyPathMenu(
     path: String,
@@ -120,10 +115,6 @@ internal fun CopyPathMenu(
     LongPressMenu(entries = entries, modifier = modifier, content = content)
 }
 
-/**
- * 文件路径栏：单行等宽路径（中间省略）加右侧复制按钮，可选前置变动标签（如新文件、已重写）；两者都空时不画。[inset] 是左边留白： 放在改动卡里时和卡里的对比行对齐，直接放在展开内容里时是
- * 0。
- */
 @Composable
 internal fun FilePathBar(
     path: String,
@@ -168,7 +159,6 @@ internal fun FilePathBar(
     }
 }
 
-/** 时间线里改文件的一步（核心给了改动 [ToolStep.diff] 的；没改成的核心不给，照普通步骤显示报错）：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。 */
 @Composable
 fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
     var open by rememberSaveable(step.id) { mutableStateOf(false) }
@@ -194,7 +184,6 @@ fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
     }
 }
 
-/** 工作组折叠时摘要下面露出的改动：最多 [CollapsedCards] 处，多出来的点一下展开整组看。 */
 @Composable
 fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
     val changes = steps.mapNotNull { (it as? ToolStep)?.diff }
@@ -205,7 +194,6 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
     ) {
         changes.take(CollapsedCards).forEach { diff -> FileChangeCard(diff, header = true) }
         if (changes.size > CollapsedCards) {
-            // 和改动卡末尾的展开行同一个零件；左缘和上面几张改动卡的边对齐
             FoldToggleRow(
                 text = Strings.chatMoreChanges(changes.size - CollapsedCards),
                 expanded = false,
@@ -216,7 +204,6 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
     }
 }
 
-/** “+3 −1”。 */
 @Composable
 private fun ChangeCounts(diff: FileDiff, modifier: Modifier = Modifier) {
     val palette = rememberDiffPalette()
@@ -276,7 +263,6 @@ private fun FileChangeCardBody(diff: FileDiff, header: Boolean) {
     }
 }
 
-/** 卡片里的对比本身：长的先只露前 [PreviewLines] 行，底下带展开全部的一行（展开后还有太长没显示的行时注明）。 */
 @Composable
 private fun ChangeBody(diff: FileDiff) {
     val palette = rememberDiffPalette()
@@ -311,7 +297,6 @@ private fun ChangeBody(diff: FileDiff) {
     if (diff.truncated) TruncatedNote()
 }
 
-/** 记录里的内容被截断时的说明。 */
 @Composable
 private fun TruncatedNote() {
     SmallNote(
@@ -320,13 +305,11 @@ private fun TruncatedNote() {
     )
 }
 
-/** 工作卡里标题行和展开内容之间的细线（工作过程、改动卡片都用），颜色是 [rememberWorkInk] 的边线色。 */
 @Composable
 fun WorkCardDivider() {
     Box(Modifier.fillMaxWidth().height(0.5.dp).background(rememberWorkInk().border))
 }
 
-/** 没有可对比的行时的说明：新建的是空文件，否则是没有改动。 */
 @Composable
 private fun NoLinesNote(diff: FileDiff) {
     SmallNote(
@@ -335,7 +318,6 @@ private fun NoLinesNote(diff: FileDiff) {
     )
 }
 
-/** 要显示的各段对比，段与段之间是省略记号。 */
 @Composable
 private fun HunkList(
     shown: List<DiffHunk>,
@@ -351,7 +333,6 @@ private fun HunkList(
     }
 }
 
-/** 卡片顶上的一行：编辑图标（和步骤列表里写入、编辑那一步同一个；新建与否由后面的改动方式说明）、文件名、改动方式、增删行数和展开箭头，点它展开或收起对比。 */
 @Composable
 private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -414,7 +395,6 @@ private fun kindLabel(diff: FileDiff): String? =
         else -> null
     }
 
-/** 两段改动之间省略的没变的行。 */
 @Composable
 private fun HunkGap(palette: DiffPalette) {
     Box(
@@ -431,9 +411,6 @@ private fun HunkGap(palette: DiffPalette) {
     }
 }
 
-/**
- * 一段对比：跟随全局设置 [LocalWrapLines]。开启折行时逐行排布，行号与增删底色精确对齐折行后的逻辑行高； 关闭折行时画成两块文字（左边行号和记号固定不动，右边内容横向滑动）。
- */
 @Composable
 private fun HunkText(
     lines: List<DiffLine>,
@@ -526,7 +503,6 @@ private fun WrappedHunkText(
     }
 }
 
-/** 单行对比左边的行号（删掉的行用旧行号）与增删记号。 */
 private fun gutterLine(
     line: DiffLine,
     numbered: Boolean,
@@ -534,7 +510,6 @@ private fun gutterLine(
     palette: DiffPalette,
 ): AnnotatedString = buildAnnotatedString { appendGutterLine(line, numbered, numberWidth, palette) }
 
-/** 一段对比左边固定的那块：每行的行号（删掉的行用旧行号）和增删记号。 */
 private fun gutterText(
     lines: List<DiffLine>,
     numbered: Boolean,
@@ -567,7 +542,6 @@ private fun AnnotatedString.Builder.appendGutterLine(
     }
 }
 
-/** 在整行后面画增删行的底色，上下边取右边文字排版出的每行位置。 */
 private fun DrawScope.drawLineBackgrounds(
     lines: List<DiffLine>,
     result: TextLayoutResult,
@@ -590,13 +564,11 @@ private fun DrawScope.drawLineBackgrounds(
     }
 }
 
-/** 制表符展开，回车和别的换行符去掉，免得一行排成几行、和行号对不上。 */
 private fun displayLine(text: String): String {
     val clean = text.replace("\t", "    ").replace("\r", "").replace(' ', ' ').replace(' ', ' ')
     return if (clean.length > MaxLineChars) clean.take(MaxLineChars) + " …" else clean
 }
 
-/** 从头取最多 [limit] 行，最后一段可能只取一部分。 */
 private fun takeLines(hunks: List<DiffHunk>, limit: Int): List<DiffHunk> {
     var left = limit
     val result = ArrayList<DiffHunk>()
@@ -608,7 +580,6 @@ private fun takeLines(hunks: List<DiffHunk>, limit: Int): List<DiffHunk> {
     return result
 }
 
-/** 行号栏的宽度（字符数）：最大行号有几位；不带行号的是 0。 */
 private fun numberWidth(diff: FileDiff): Int =
     if (diff.numbered) maxLineNumber(diff.hunks).toString().length else 0
 
@@ -637,7 +608,6 @@ private fun rememberDiffPalette(): DiffPalette {
     }
 }
 
-/** 单独成函数：七个按深浅取值的分支放进 [rememberDiffPalette] 会超出认知复杂度上限。 */
 private fun diffPalette(
     dark: Boolean,
     ink: Color,

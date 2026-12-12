@@ -78,7 +78,6 @@ func TestRealSteps(t *testing.T) {
 		return Step{}
 	}
 
-	// 引号、变量、换行都原样还原
 	find("exec_command", "command", `cd src && printf "it's \"quoted\" \$HOME\n" | tee /tmp/q.txt`)
 	find("exec_command", "command", "python3 - <<'PY'\nprint('one')\n")
 	if s := find("exec_command", "command", "exit 3"); !s.IsErr || s.Result == "" {
@@ -89,7 +88,6 @@ func TestRealSteps(t *testing.T) {
 	}
 	find("exec_command", "read_path", "/repo/notes.txt")
 
-	// 一次补丁里的新建、修改、删除、改名各成一步
 	if s := find("file_add", "path", "/repo/src/util.go"); !strings.Contains(s.Input["content"].(string), "func greeting") || s.Extra["type"] != "create" {
 		t.Errorf("新建 = %+v", s)
 	}
@@ -116,7 +114,6 @@ func TestRealSteps(t *testing.T) {
 	find("web_search", "query", "loopvar")
 }
 
-// 某个字段换了格式时只丢那个字段，步骤照样显示。
 func TestUnknownFieldShapeKeepsStep(t *testing.T) {
 	it, ok := Parse(json.RawMessage(`{"type":"commandExecution","id":"c","command":"/bin/bash -lc 'echo hi'","exitCode":{"code":1},"commandActions":"none","aggregatedOutput":"hi\n"}`))
 	if steps := it.Steps(); !ok || len(steps) != 1 || steps[0].Input["command"] != "echo hi" || steps[0].Result != "hi\n" {
@@ -132,7 +129,7 @@ func TestUnwrap(t *testing.T) {
 	for in, want := range map[string]string{
 		`/usr/bin/zsh -lc 'cat a b'`:        `cat a b`,
 		`/usr/bin/zsh -lc "sh -c 'exit 3'"`: `sh -c 'exit 3'`,
-		`/bin/bash -lc "a`:                  `/bin/bash -lc "a`, // 引号没配上，原样
+		`/bin/bash -lc "a`:                  `/bin/bash -lc "a`,
 		`/usr/bin/zsh -lc "a \\"'$HOME'"b"`: `a \$HOMEb`,
 		`git status`:                        `git status`,
 		`python3 -c 'print(1)'`:             `python3 -c 'print(1)'`,
@@ -220,7 +217,6 @@ func TestParseOutputLeftovers(t *testing.T) {
 	if text, images := ParseOutput(json.RawMessage(`[]`)); text != "" || images != nil {
 		t.Errorf("空的内容块 = %q %v", text, images)
 	}
-	// 从一段文字中间截到了图片数据里
 	cut := `{"content":[{"type":"text","text":"开头…900 chars truncated…AAAABASE64","mimeType":"image/png"}]}`
 	if got, ok := cutResultText(cut); !ok || got != "开头…900 chars truncated…" {
 		t.Errorf("截断的结果 = %q %v", got, ok)

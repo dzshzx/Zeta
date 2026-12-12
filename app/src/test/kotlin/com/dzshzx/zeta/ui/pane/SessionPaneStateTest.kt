@@ -7,7 +7,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 侧栏密封流转态（[SessionPaneFlowState]、[SessionPaneMode]、[SessionPaneDialog]）的纯 JVM 状态转移单元测试。 */
 class SessionPaneStateTest {
     private fun session(
         id: String,
@@ -50,7 +49,6 @@ class SessionPaneStateTest {
 
         state = state.dismissDialog()
         assertEquals(SessionPaneDialog.None, state.dialog)
-        // 再次关闭保持同一引用，不触发多余拷贝
         assertSame(state, state.dismissDialog())
     }
 
@@ -111,7 +109,6 @@ class SessionPaneStateTest {
         assertFalse(expanded.canExpandSearch(revealed = false))
         assertFalse(expanded.enterSelection("a").canExpandSearch(revealed = true))
 
-        // 退出多选后原搜索展开态自动恢复
         assertTrue(expanded.enterSelection("a").exitSelection().canExpandSearch(revealed = true))
     }
 
@@ -125,25 +122,21 @@ class SessionPaneStateTest {
                 .enterSelection("a")
                 .openConfirm(prompt)
 
-        // 切换主机：清模式、清弹窗、退归档、清远端定位项
         val afterHost = busy.onHostChanged()
         assertEquals(SessionPaneMode.Browse, afterHost.mode)
         assertEquals(SessionPaneDialog.None, afterHost.dialog)
         assertFalse(afterHost.showArchived)
         assertEquals(emptyList<SessionSummary>(), afterHost.farRevealed)
 
-        // 侧栏收起且搜索词非空：保留 searchExpanded，但清理模式、弹窗与远端定位项
         val hiddenWithQuery = busy.onPaneHidden(queryEmpty = false)
         assertEquals(SessionPaneMode.Browse, hiddenWithQuery.mode)
         assertEquals(SessionPaneDialog.None, hiddenWithQuery.dialog)
         assertEquals(emptyList<SessionSummary>(), hiddenWithQuery.farRevealed)
         assertTrue(hiddenWithQuery.searchExpanded)
 
-        // 侧栏收起且搜索词为空：连同搜索展开态一起收起
         val hiddenEmpty = busy.onPaneHidden(queryEmpty = true)
         assertFalse(hiddenEmpty.searchExpanded)
 
-        // 存储页定位归档会话：重置模式与搜索、关闭弹窗并切至归档视角
         val afterReveal = busy.onRevealTarget(archived = true)
         assertEquals(SessionPaneMode.Browse, afterReveal.mode)
         assertEquals(SessionPaneDialog.None, afterReveal.dialog)
@@ -183,14 +176,12 @@ class SessionPaneStateTest {
         val selecting = SessionPaneFlowState().enterSelection("a")
         val epoch = selecting.actionEpoch
 
-        // 同一代次内：允许弹出确认框或退出多选
         assertEquals(
             SessionPaneDialog.Confirm(prompt),
             selecting.openConfirmIfCurrent(epoch, prompt).dialog,
         )
         assertFalse(selecting.exitSelectionIfCurrent(epoch).selecting)
 
-        // 切主机、收起侧栏或重新进入多选后，旧代次的晚到回调不弹窗也不误退新多选
         val afterHost = selecting.onHostChanged()
         assertEquals(SessionPaneDialog.None, afterHost.openConfirmIfCurrent(epoch, prompt).dialog)
 

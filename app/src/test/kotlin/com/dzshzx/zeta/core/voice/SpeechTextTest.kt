@@ -70,7 +70,6 @@ class SpeechTextTest {
             "详见官方文档，或者看链接。",
             read("详见[官方文档](https://example.com/docs)，或者看 https://example.com/x?y=1 。"),
         )
-        // 链接文字本身就是网址时只念“链接”
         assertEquals("打开链接。", read("打开 [https://example.com](https://example.com) 。"))
         assertEquals("见链接。", read("见 <https://example.com>。"))
     }
@@ -118,7 +117,6 @@ class SpeechTextTest {
         assertEquals("", read("   "))
     }
 
-    /** 补的话跟着回答的语言：没有汉字的回答念英文的，不看界面语言。 */
     @Test
     fun englishAnswersGetEnglishPlaceholders() {
         assertEquals(
@@ -155,7 +153,7 @@ class SpeechTextTest {
 
     @Test
     fun chunksHardSplitWithoutPunctuationAndKeepSurrogatePairs() {
-        val emoji = "😀".repeat(8) // 16 个 char
+        val emoji = "😀".repeat(8)
         val pieces = SpeechText.chunks(emoji, limit = 5)
         assertEquals(emoji, pieces.joinToString(""))
         assertTrue(pieces.all { it.length <= 5 && !it.last().isHighSurrogate() })

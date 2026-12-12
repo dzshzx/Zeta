@@ -76,7 +76,6 @@ internal constructor(
 
     private val focusState = derivedStateOf { pickFocus() }
 
-    /** 刚结束一轮、胶囊还停留着显示“已完成”的那个，及那一句。 */
     private class Linger(val focus: ConversationFocus, val text: String)
 
     private var linger by mutableStateOf<Linger?>(null)
@@ -93,19 +92,10 @@ internal constructor(
     var resultCard by mutableStateOf<TurnResult?>(null)
         private set
 
-    /** 正在结束的这一轮用过手机工具的那个对话（[turnEnding] 记下，紧接着的 [turnFinished] 取走：那时手机工具的状态已经清了）。 */
     private var endingWithPhone: Conversation? = null
 
-    /** 最近一次结束时弹了结果卡片的对话的 [Conversation.openKey]：完成提醒据此不响铃（后台运行的也是）。只记 key，不留住对话。 */
     private var carded: String? = null
 
-    /**
-     * 胶囊显示谁：
-     * - 刚结束一轮的那个先停留 [FINISHED_LINGER_MS]（显示“已完成”），期间它又开始了就照常显示；
-     * - 否则在进行中、这一轮用过手机（看屏或动手）的对话，暂停着、用户正接管着的对话，以及正在显示的外部客户端（[BridgeFocus.shown]）里， 照 [choose]
-     *   挑：接管着的优先，其余取最近用手机的；
-     * - Zeta 的聊天页正显示着这个对话、它又没有后台屏幕时不显示（聊天页上已经看得到进度，照 Eta）。 只读可观察的状态，由 [focusState] 缓存。
-     */
     private fun pickFocus(): OverlayFocus? {
         fun visible(c: Conversation) =
             !(conversations.isWatching(c) && c.phoneTools?.agentDisplay == null)
@@ -129,7 +119,6 @@ internal constructor(
         return choose(items + clients)
     }
 
-    /** [focus] 正停留在“已完成”时的那一句，否则为 null。 */
     internal fun finishingText(focus: ConversationFocus): String? =
         linger?.takeIf { it.focus === focus && !focus.conversation.busy }?.text
 
@@ -193,11 +182,9 @@ internal constructor(
         sync()
     }
 
-    /** 用户看着的、后台运行起的对话不发通知（后台运行的由 ScheduleRunner 提醒）。 */
     private fun quiet(conversation: Conversation) =
         conversations.isWatching(conversation) || conversation.unattended != null
 
-    /** 采一份当前快照交给 [FocusCoordinator] 归约，并把结果渲染到 [AgentService] 与 [Notifier]。 */
     internal fun sync() {
         var decision = coordinator.reconcile(snapshot())
         var clearCompleted = decision.completed == CompletedNoticeAction.Clear
@@ -210,7 +197,6 @@ internal constructor(
         applyServiceDecision(decision)
     }
 
-    /** 补拉工具确认详情；回调若在本次调用内同步完成则返回 true，异步完成时在回调里再触发 [sync]。 */
     private fun fetchToolDetailSync(fetch: ToolDetailFetch): Boolean {
         var inSync = true
         var fetchedSync = false
@@ -327,17 +313,14 @@ internal constructor(
         else text
     }
 
-    /** 提醒的标题：对话标题。 */
     private fun title(conversation: Conversation) = conversation.title.ifBlank { "Zeta" }
 
-    /** 一轮结束时要不要弹结果卡片（见 [ResultCardPolicy.shows]），要的话换上这一轮的。返回弹了没有。 */
     private fun offerResultCard(
         conversation: Conversation,
         usedPhone: Boolean,
         stopped: Boolean,
     ): Boolean {
         val others = conversations.liveConversations.filter { it !== conversation }
-        // 后台运行上报了没有变化：跑完不提醒，卡片也不弹
         val show =
             conversation.unattended?.quiet != true &&
                 ResultCardPolicy.shows(
@@ -376,7 +359,6 @@ internal constructor(
     internal fun showedResultCard(conversation: Conversation): Boolean =
         carded == conversation.openKey
 
-    /** 开了“回答自动朗读”时，正显示着的对话这一轮以回答收尾就念出来（出错、停在工具步骤上的不念）。 定时任务起的对话不念：用户多半不在跟前。 */
     private fun autoRead(conversation: Conversation, eventAnswer: String = "") {
         if (
             !settings.autoReadAnswers ||
@@ -402,13 +384,10 @@ internal constructor(
         }
     }
 
-    /** 有对话在回答时按协调器给的间隔刷新当前步骤（步骤文字变化不会触发活动回调）。 */
     private val liveTick = Runnable { sync() }
 
-    /** 节流记下的进度到点后重新归约并刷新前台服务通知。 */
     private val flushProgress = Runnable { sync() }
 
-    /** 胶囊的一个候选：[usedAt] 是它最近一次用手机的时间（墙上时钟）。 */
     internal class FocusCandidate(val focus: OverlayFocus, val usedAt: Long)
 
     internal companion object {
@@ -420,7 +399,6 @@ internal constructor(
                 )
                 ?.focus
 
-        /** 一轮结束后胶囊停留显示“已完成”多久。 */
         private const val FINISHED_LINGER_MS = 2_000L
     }
 }

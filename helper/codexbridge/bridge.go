@@ -51,8 +51,8 @@ type queuedSteer struct {
 
 type turnState struct {
 	turnID             string
-	prevTurnID         string // 上一轮的编号：它迟到的通知不算这一轮的
-	clearing           bool   // 为了清空会话而停，停不成也不接着跑
+	prevTurnID         string
+	clearing           bool
 	usage              usage.CodexUsage
 	lastCompactID      string
 	q                  queuedPrompt
@@ -94,15 +94,15 @@ type bridge struct {
 	effortOverridden bool
 	speed            speedState
 	userMode         string
-	modeChosen       bool // userMode 是起进程时指定的或后来选的，不照配置定
-	configRead       bool // config/read 读成过（见 loadConfig）
+	modeChosen       bool
+	configRead       bool
 	models           json.RawMessage
 	windowSize       int64
 	contextTokens    int64
-	lastTurnID       string // 最近结束的一轮
+	lastTurnID       string
 	deniedTools      []string
 
-	ids         bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
+	ids         bridgekit.IDSource
 	prompts     bridgekit.PromptRegistry[pendingPrompt]
 	activeTasks map[string]*bgTask
 
@@ -110,7 +110,7 @@ type bridge struct {
 	queue        bridgekit.PromptQueue[queuedPrompt]
 	curStream    *turnStream
 	onSteerReply func()
-	noticed      map[string]bool // 已经提示过的话
+	noticed      map[string]bool
 }
 
 var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
@@ -128,7 +128,6 @@ func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 	}
 }
 
-// newBridge 按启动参数建桥接，还没起 app-server；不认识的权限模式按自动审批，不能落到完全放行。
 func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *bridge {
 	userMode, ok := harnessdef.NormalizeCodexMode(opts.PermissionMode)
 	if !ok {
@@ -191,7 +190,6 @@ func (b *bridge) start() error {
 	return nil
 }
 
-// load 读开会话要用的配置、模型与技能。配置在模型之前读：默认模型以配置的为准。
 func (b *bridge) load() {
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -226,7 +224,7 @@ func (b *bridge) loadModels() {
 	var defModel string
 	tiers := map[string][]string{}
 	efforts := map[string]modelEffort{}
-	params := map[string]any{"includeHidden": true} // 隐藏的模型不进菜单，但要知道它们的速度档
+	params := map[string]any{"includeHidden": true}
 	for range maxModelPages {
 		raw, err := b.rpc.Call("model/list", params)
 		if err != nil {
@@ -259,16 +257,14 @@ func (b *bridge) loadModels() {
 	})
 }
 
-// maxModelPages 防止服务端一直给下一页时停不下来。
 const maxModelPages = 20
 
-// modelPage 是一页模型清单。
 type modelPage struct {
 	efforts  map[string]modelEffort
 	models   []map[string]any
 	tiers    map[string][]string // 各模型标准以外能用的速度档；隐藏的模型不进 models，速度档照记（config.toml 可能正用着它）
-	defModel string              // 标为默认的那个
-	next     string              // 下一页的游标
+	defModel string
+	next     string
 }
 
 func parseModelList(raw json.RawMessage) modelPage {
@@ -362,7 +358,6 @@ func (b *bridge) ensureThread() error {
 		return nil
 	}
 	if !configRead {
-		// 配置写坏时上次没读成，用户改好后在同一个对话里重发
 		b.loadConfig()
 	}
 
@@ -632,7 +627,6 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	go func() {
 		_, err := b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID})
 		b.PostToLoop(func() {
-			// 应答回来前这一轮已经结束的，目的已达到
 			if err != nil && !t.finished {
 				if !t.clearing {
 					t.interrupted = false
@@ -646,7 +640,6 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	}()
 }
 
-// cancelPendingSteersLocked 取消 t 上所有尚未消费的待注入插话，发出 command_lifecycle/cancelled 并清空列表。
 func (b *bridge) cancelPendingSteersLocked(t *turnState) {
 	if t == nil || len(t.pendingSteers) == 0 {
 		return
@@ -664,7 +657,6 @@ func (b *bridge) cancelPendingSteersLocked(t *turnState) {
 	}
 }
 
-// fallbackSteersFromLocked 将从 target 起尚未消费且未取消的待注入插话按原始顺序放回 b.queue 队首，防止消息丢失或乱序。
 func (b *bridge) fallbackSteersFromLocked(t *turnState, target *queuedSteer) {
 	if t == nil || target == nil {
 		return
@@ -723,7 +715,6 @@ func (b *bridge) pumpSteersLocked(t *turnState) {
 	go func() {
 		inputs, err := b.buildUserInputs(next.q.blocks, next.q.notes)
 		if err != nil {
-			// 退回排队，轮到它自己开一轮时报给用户
 			b.PostToLoop(func() { b.handleSteerReplyLocked(t, next, tid, err) })
 			return
 		}
@@ -748,7 +739,6 @@ func (b *bridge) handleSteerReplyLocked(t *turnState, next *queuedSteer, tid str
 		return
 	}
 	if t.interrupted {
-		// 停下来了就随这一轮取消；没停成时接着发，这条没发成的重发
 		next.sent = err == nil
 		return
 	}
@@ -1201,8 +1191,6 @@ func (b *bridge) runReviewTurn(t *turnState) {
 	})
 }
 
-// reviewTarget 是 /review 后面的参数 args 要审查的东西：没写时是还没提交的改动，--base <分支> 是和那个分支的差异，
-// --commit <提交> 是那次提交，别的当作对审查的要求。
 func reviewTarget(args string) map[string]any {
 	words := strings.Fields(args)
 	switch {
@@ -1216,7 +1204,6 @@ func reviewTarget(args string) map[string]any {
 	return map[string]any{"type": "custom", "instructions": args}
 }
 
-// buildUserInputs 把 Zeta 入站文本与 base64 图片转为 codex app-server 的 UserInput 数组（text / localImage / skill）。
 func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(notes)+len(blocks))
 	for _, n := range notes {

@@ -32,7 +32,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 聊天页毛玻璃静止冻结状态机与玻璃区几何判定的确定性单元测试（虚拟时钟，无 sleep）。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatBlurFreezeTest {
     @Test
@@ -172,17 +171,14 @@ class ChatBlurFreezeTest {
             runCurrent()
             assertTrue("前置应已进入冻结态（$name）", frozen)
 
-            // 相同信号重复到达不打断冻结态
             signals.tryEmit(initial.copy())
             runCurrent()
             assertTrue("无视觉变化的重复信号不应解冻（$name）", frozen)
 
-            // 触发变化：必须立刻解冻
             signals.tryEmit(changed)
             runCurrent()
             assertFalse("触发 $name 变化时必须立刻解冻", frozen)
 
-            // 稳定满 150ms 后重新冻结
             advanceTimeBy(CHAT_BLUR_FREEZE_SETTLE_MS - 1)
             runCurrent()
             assertFalse("$name 变化后未满 150ms 不应提前重冻结", frozen)
@@ -235,7 +231,6 @@ class ChatBlurFreezeTest {
                 visibleItems = emptyList(),
             )
 
-        // 安全区范围 [0, 1900]：新对话顶部下方或贴底等待都不重叠玻璃区
         assertFalse(
             isIndicatorItemInGlassBand(
                 baseLayout.copy(
@@ -260,7 +255,6 @@ class ChatBlurFreezeTest {
             ),
         )
 
-        // 滚进顶栏毛玻璃区（offset < 0）
         assertTrue(
             isIndicatorItemInGlassBand(
                 baseLayout.copy(
@@ -273,7 +267,6 @@ class ChatBlurFreezeTest {
             ),
         )
 
-        // 滚进底栏毛玻璃区（offset + size > safeBottom）
         assertTrue(
             isIndicatorItemInGlassBand(
                 baseLayout.copy(
@@ -313,7 +306,6 @@ class ChatBlurFreezeTest {
                 busy = true,
             ),
         )
-        // 运行中的 WorkItem 与加载更早记录时的顶部行也要纳入防穿帮集合
         val runningWork =
             WorkItem("w1", listOf(ThinkingStep("s1", "思考中", running = true, seconds = 3)))
         val doneWork =
@@ -440,7 +432,6 @@ class ChatBlurFreezeTest {
             )
         }
 
-        // 折叠状态下每 80ms 到思考文本增量：不得打断冻结态
         repeat(3) { idx ->
             pushThinkingDelta(seq = 2L + idx, text = "段落$idx")
             advanceTimeBy(80)
@@ -448,19 +439,16 @@ class ChatBlurFreezeTest {
             assertTrue("折叠思考第 $idx 次追加期间必须保持冻结态", frozen)
         }
 
-        // 用户展开思考行：必须立即切换为订阅 live items 并解冻
         expandedThinking.setExpanded("w1:t1", true)
         Snapshot.sendApplyNotifications()
         runCurrent()
         assertFalse("展开思考行后必须立刻解冻", frozen)
 
-        // 展开状态下继续追加思考文本（不足 150ms）：持续保持活跃不冻结
         pushThinkingDelta(seq = 10L, text = "展开后续写")
         advanceTimeBy(100)
         runCurrent()
         assertFalse("思考行展开且思考持续流出时不应冻结", frozen)
 
-        // 收起思考行并稳定满 150ms 后恢复冻结
         expandedThinking.setExpanded("w1:t1", false)
         Snapshot.sendApplyNotifications()
         runCurrent()

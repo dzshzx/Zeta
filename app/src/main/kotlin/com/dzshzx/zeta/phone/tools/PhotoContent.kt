@@ -61,12 +61,6 @@ internal object PhotoContent {
     const val UNREADABLE = "相册的 AI 索引读不到（小米澎湃 AI 引擎 com.xiaomi.aicr 的 AiSearchDataProvider）："
     const val INDEX_EMPTY = "相册的 AI 索引是空的：小米澎湃 AI 引擎还没分析过照片（或相册的 AI 搜索没开），按内容搜不到，只能用 photos 按文件名找。"
 
-    // ---- 拼查询 ----
-
-    /**
-     * 标签名对得上关键词：和它一样的（英文不分大小写）；词表里一个一样的都没有时，退到名字里包含它的。 [alias] 是 scene_tag 表在外层查询里的别名前缀（"t." 或
-     * ""）；子查询里的 scene_tag 总是词表本身。
-     */
     private fun tagMatch(alias: String) =
         "${alias}scene_tag = ? COLLATE NOCASE OR (NOT EXISTS (SELECT 1 FROM scene_tag WHERE scene_tag = ? COLLATE NOCASE) " +
             "AND ${alias}scene_tag LIKE ? ESCAPE '\\')"
@@ -141,8 +135,6 @@ internal object PhotoContent {
             1_000,
         )
 
-    // ---- 读 ----
-
     /** 查一次：先查索引，再按路径换回 MediaStore 的 _id。读不到时抛出异常，message 说明原因。 */
     fun search(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
         val ops = searchOps(request)
@@ -173,8 +165,6 @@ internal object PhotoContent {
         )
     }
 
-    // ---- 排版 ----
-
     private val WHITESPACE = Regex("\\s+")
 
     /** [text] 里第一处 [query]（不分大小写）连同前后文，共约 [width] 字；空白并成一个空格，截断处加省略号。没有命中返回 null。 */
@@ -182,7 +172,6 @@ internal object PhotoContent {
         val flat = text.replace(WHITESPACE, " ").trim()
         val at = flat.indexOf(query, ignoreCase = true)
         if (at < 0) return null
-        // 前文占三分之一，余下给后文
         val from = (at - (width - query.length).coerceAtLeast(0) / 3).coerceAtLeast(0)
         val to = (from + width).coerceAtLeast(at + query.length).coerceAtMost(flat.length)
         return (if (from > 0) "…" else "") +
@@ -238,7 +227,6 @@ internal object PhotoContent {
         for (t in tags) {
             val id = t.long("tag_id") ?: continue
             val name = t.text("scene_tag")?.takeIf { it.isNotBlank() } ?: continue
-            // 各语言的名字各一行：取和关键词一样的那个，没有就取第一个
             if (id !in matched || name.equals(query, ignoreCase = true)) matched[id] = name
         }
         val byPath = media.associateBy { it.text("_data") }

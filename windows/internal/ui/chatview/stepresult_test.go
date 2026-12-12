@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// 核心自己写的工具结果（已中断、! 命令的退出码）按界面语言出字；工具的原文照原样。
 func TestStepResultSaysTheUILanguage(t *testing.T) {
 	interrupted := items.Step{Kind: items.Tool, Name: "Bash", Status: items.ToolFailed, Result: "已中断", ResultCode: "stepInterrupted"}
 	if detail := stepBody(interrupted, "en"); !strings.HasSuffix(detail, "Interrupted") {

@@ -25,7 +25,6 @@ type OptionalField[T any] struct {
 	Value T
 }
 
-// SomeField 构造显式写出的 OptionalField。
 func SomeField[T any](v T) OptionalField[T] {
 	return OptionalField[T]{Set: true, Value: v}
 }
@@ -209,7 +208,6 @@ type Chat struct {
 	Recalled       *coreapi.Message                         `json:"recalled,omitempty"`
 }
 
-// chatFieldMask 控制单次 Chat 投影中哪几个可省略大字段需要显式填充输出。
 type chatFieldMask struct {
 	commands    bool
 	composer    bool
@@ -218,7 +216,7 @@ type chatFieldMask struct {
 	artifacts   bool
 	swarm       bool
 	agentTree   bool
-	crews       bool // Workflows 和 SwarmCrew
+	crews       bool
 	recordSteps bool
 	prompts     bool
 	rawQueued   bool
@@ -330,8 +328,6 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 		Items:          []chat.ItemsChange{},
 	}
 	if ch.Conv == nil || u == nil {
-		// 对话处于停泊态（Parked）或增量重接（fullItems=false）时保持 Items 为空切片 []，绝不下发 [{Full:true, Items:[]}] 清空客户端本地缓存；
-		// 仅首次新建/切入离线占位（!Parked && fullItems）下发空全量以清空上一对话。
 		if fullItems && !ch.Parked {
 			out.Items = []chat.ItemsChange{{Full: true, Items: []items.Item{}}}
 		}
@@ -366,14 +362,11 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.WatchedRev = u.Revs.Watched
 
 	fillAndroidScalarFields(&out, s)
-	// fullItems 的调用方都用 ReadSince(0, 0, true) 读出 u，那份 Full 条目是锁内新克隆的，归这里独占
 	appendChatDeltas(&out, u, fullItems, locale)
 	c.fillChatLargeFields(&out, ch, isFG, u, mask, locale)
 	return out
 }
 
-// appendChatDeltas 把 u 的条目变化按界面语言出字后追加到 out。owned 为真时 u.Items 的条目切片归调用方独占
-// （ReadSince 的 forceFull 读取），就地出字；否则它们是对话变更日志里的原件，出字改在副本上。
 func appendChatDeltas(out *Chat, u *chat.Update, owned bool, locale string) {
 	for _, change := range u.Items {
 		if len(change.Items) > 0 {
@@ -479,7 +472,6 @@ func projectTodos(src []sessionproto.Todo, locale string) []Todo {
 	return todos
 }
 
-// chatSwarm 是对话状态里的协同工作板；还没有成员时 members 写成空数组，界面按数组解码。
 func chatSwarm(s *coreapi.SwarmState) *coreapi.SwarmState {
 	if s == nil || s.Members != nil {
 		return s
@@ -504,15 +496,12 @@ func fillAndroidScalarFields(out *Chat, s chat.State) {
 	out.Recalled = s.Recalled
 }
 
-// said 把条目里核心按种类码写的字（提示、工具结果、工具调用的标题）换成界面语言说的，界面只管显示 text、result、title。改的是副本。
 func said(list []items.Item, locale string) []items.Item {
 	out := slices.Clone(list)
 	saidInPlace(out, locale)
 	return out
 }
 
-// saidInPlace 同 said，但直接改 list 里的条目（list 须归调用方独占）。条目的 Steps 可能和对话里的那份共用底层数组，
-// 只在确有一步的字要换时才克隆。
 func saidInPlace(list []items.Item, locale string) {
 	for i := range list {
 		it := &list[i]
@@ -533,7 +522,6 @@ func saidInPlace(list []items.Item, locale string) {
 	}
 }
 
-// saidStepPatch 按界面语言出字一份 StepPatch 副本，避免就地改写对话变更日志里的步骤原件。
 func saidStepPatch(sp *items.StepPatch, locale string) *items.StepPatch {
 	if sp == nil {
 		return nil

@@ -39,7 +39,6 @@ type subAgentActivity struct {
 	callID, threadID, kind string
 }
 
-// parseSubAgentActivity 读一条 event_msg 的 payload，是带子会话 ID 的 SubAgentActivity 时返回它。
 func parseSubAgentActivity(payload json.RawMessage) (subAgentActivity, bool) {
 	if !bytes.Contains(payload, []byte(`"SubAgentActivity"`)) {
 		return subAgentActivity{}, false
@@ -51,7 +50,6 @@ func parseSubAgentActivity(payload json.RawMessage) (subAgentActivity, bool) {
 	return subAgentActivity{callID: it.ID, threadID: it.AgentThreadID, kind: it.Kind}, true
 }
 
-// observe 读一条 event_msg 的 payload，是 SubAgentActivity 时记下调用与子会话的对应。
 func (m *subAgentThreads) observe(payload json.RawMessage) {
 	if act, ok := parseSubAgentActivity(payload); ok {
 		m.record(act)
@@ -323,7 +321,7 @@ func ReadSubagentZst(path string) ([]byte, error) {
 // 当 startLine > 0 时先从 path 前序行恢复当前模型、思考强度与首条指令状态。
 func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
 	if len(data) == 0 {
-		return nil, startLine // 查看页会反复来问，没有新内容时不重读前面的
+		return nil, startLine
 	}
 	codexDir, sid, _ := ParseTranscriptPath(path)
 	b := &timelineBuilder{

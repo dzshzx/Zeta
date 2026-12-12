@@ -35,7 +35,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 
-/** [ScheduleReceiver] 闹钟到点广播（含缺 `EXTRA_TASK` 早退与正常触发 [ScheduleRunner]）及系统重排广播测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -144,7 +143,6 @@ class ScheduleReceiverTest {
             )
         ScheduleStore.update(app) { listOf(task) }
 
-        // 先取消掉已有闹钟并写入孤儿 ARMED 记录，验证只有受支持广播会重排并清理孤儿
         ScheduleAlarms.cancel(app, "boot-task")
         val prefs = app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
         prefs.edit().putStringSet(ScheduleAlarms.ARMED, setOf("boot-task", "orphan")).commit()

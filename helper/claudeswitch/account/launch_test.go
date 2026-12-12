@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// putFile 在 dir 下写 rel 这个文件，目录不在时建上。
 func putFile(t *testing.T, dir, rel, content string) {
 	t.Helper()
 	path := filepath.Join(dir, rel)

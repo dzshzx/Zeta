@@ -6,10 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 远程主机的连接检查结果与地址换算。 */
 class RemoteHostsTest {
 
-    /** 置顶按主机分开记：手机上的就是会话号（和以前存的一样），远程主机的带编号。 */
     @Test
     fun pinKeysKeepHostsApart() {
         val local = SessionSummary("s1", "/f", "/w", "", "", 0L, backend = Backends.LOCAL)
@@ -18,7 +16,6 @@ class RemoteHostsTest {
         assertEquals("r-1/s1", remote.pinKey)
     }
 
-    /** 设备的名字：起了名字用它，没起时用设备自己报的主机名，还没记下时是地址。起的名字不能和别的设备现在的名字重复，留空是不起。 */
     @Test
     fun namesFallBackToTheDevicesOwn() {
         assertEquals(
@@ -97,7 +94,6 @@ class RemoteHostsTest {
             RemoteHosts.Probe.Ok("/h", "2.1.329", "Linux aarch64"),
             probe("zeta_home /h\nzeta_claude 2.1.329\nzeta_system Linux aarch64\n"),
         )
-        // 主机名查到了就带上，查不到（空的）是 null
         assertEquals(
             "DEVBOX",
             (probe(
@@ -125,7 +121,6 @@ class RemoteHostsTest {
                 .reason
                 .contains("claude"),
         )
-        // zeta-helper 只有 Linux 的 arm64、amd64 两份
         for (system in listOf("Linux riscv64", "Darwin arm64", "")) {
             val failed =
                 probe("zeta_home /h\nzeta_claude 2.1.329\nzeta_system $system\n")

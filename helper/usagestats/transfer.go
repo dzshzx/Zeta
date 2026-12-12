@@ -46,7 +46,7 @@ import (
 const (
 	syncFormat  = "agent-usage-sync"
 	syncVersion = 5
-	importBatch = 1000    // 导入时一条语句写入的请求数
+	importBatch = 1000
 	frameSize   = 1 << 20 // 每帧压缩前的字节数：收方收完一帧就能开始入库
 )
 
@@ -66,7 +66,6 @@ type hello struct {
 	Vector   map[string]int64 `json:"vector"`
 }
 
-// importStats 是一次导入的结果；sync 的输出里每个方向一份。
 type importStats struct {
 	From          string `json:"from"`         // 发送方的库编号
 	Received      int    `json:"received"`     // 收到的请求与读数行数（含已有、没再写的）
@@ -89,7 +88,6 @@ func readJSONFile(path string, out any) error {
 	return nil
 }
 
-// writeJSONLine 写一行 JSON：消息的 hello 行、对端回的导入结果。
 func writeJSONLine(w io.Writer, v any) error {
 	b, err := json.Marshal(v)
 	if err == nil {
@@ -166,7 +164,6 @@ UNION SELECT DISTINCT tool, account, account_id FROM readings WHERE account_id I
 	return out, nil
 }
 
-// instanceID 是本库的编号：首次用到时随机生成，删库重建后是新编号。
 func (d *DB) instanceID() (string, error) {
 	v, err := d.meta("instance")
 	if err != nil {
@@ -179,7 +176,6 @@ func (d *DB) instanceID() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	// 不覆盖：两个进程同时给新库编号时，以先写进去的为准
 	if _, err := d.Exec("INSERT OR IGNORE INTO meta (key, value) VALUES ('instance', ?)", hex.EncodeToString(b)); err != nil {
 		return "", err
 	}
@@ -207,7 +203,6 @@ func vector(db *DB) (string, map[string]int64, error) {
 	return instance, vec, nil
 }
 
-// syncLocal：本机三家工具会话日志与各账号的读数先入库，发出去的才是最新的用量。一次运行只做一次。
 func (ctx *Context) syncLocal() error {
 	if ctx.localSynced {
 		return nil
@@ -227,7 +222,6 @@ func (ctx *Context) syncLocal() error {
 	return nil
 }
 
-// export 把整份写到 w（对端向量为空），另一台用 import 读入。
 func runExport(args *Args, w io.Writer) error {
 	db, ctx, err := openContext(args, !args.NoSync)
 	if err != nil {
@@ -247,7 +241,6 @@ func runImport(args *Args, r io.Reader) (*importStats, error) {
 	return stats, err
 }
 
-// runPeer 是 sync 在对端执行的一边：收发起方的向量，发它缺的行，再收它发来的、本机缺的行，最后回导入结果。
 func runPeer(args *Args, r io.Reader, w io.Writer) error {
 	db, ctx, err := openContext(args, !args.NoSync)
 	if err != nil {
@@ -257,7 +250,6 @@ func runPeer(args *Args, r io.Reader, w io.Writer) error {
 	return servePeer(ctx, r, w)
 }
 
-// servePeer 是 peer 的本体，与发起方的 exchange 一问一答。
 func servePeer(ctx *Context, r io.Reader, w io.Writer) error {
 	ctx.syncAccountsCache, ctx.syncAccountsLoaded = true, false
 	defer func() { ctx.syncAccountsCache, ctx.syncAccountsLoaded = false, false }()
@@ -279,7 +271,6 @@ func servePeer(ctx *Context, r io.Reader, w io.Writer) error {
 	return fw.end()
 }
 
-// exchange 是 sync 发起方的一边：先报本机的向量，收对端发来的、本机缺的行，再发对端缺的行，最后收对端的导入结果。
 func exchange(ctx *Context, r io.Reader, w io.Writer) (pulled, pushed *importStats, err error) {
 	ctx.syncAccountsCache, ctx.syncAccountsLoaded = true, false
 	defer func() { ctx.syncAccountsCache, ctx.syncAccountsLoaded = false, false }()
@@ -302,7 +293,6 @@ func exchange(ctx *Context, r io.Reader, w io.Writer) (pulled, pushed *importSta
 	return pulled, pushed, nil
 }
 
-// writeMessage 写一条消息：hello 与对端向量之后的行；rows 为假时只写 hello（发起方先报向量）。
 func writeMessage(ctx *Context, fw *frameWriter, theirs map[string]int64, rows bool) error {
 	instance, mine, err := vector(ctx.DB)
 	if err != nil {
@@ -381,7 +371,6 @@ func appendJSONString(b []byte, s string) []byte {
 	return append(append(append(b, '"'), s...), '"')
 }
 
-// events 写出出处 o（nil 为本机）序号大于 from 的全量非目标请求（不再按 limit_id 过滤，5 类正交 token 直传）。
 func (x *rowWriter) events(db *DB, o *string, origin string, from int64) error {
 	const q = "SELECT source, tool, account, account_id, ukey, ts, file, model, tier, " +
 		"fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, " +
@@ -436,7 +425,6 @@ func (x *rowWriter) events(db *DB, o *string, origin string, from int64) error {
 	})
 }
 
-// readings 写出出处 o（nil 为本机）序号大于 from 的全量非目标读数（携带 limit_id、window_minutes 与 step）。
 func (x *rowWriter) readings(db *DB, o *string, origin string, from int64) error {
 	const q = "SELECT source, tool, account, account_id, limit_id, window_minutes, ts, used_percent, step, resets_at, dropped_from, seq " +
 		"FROM readings WHERE origin IS ? AND seq > ? ORDER BY seq"
@@ -486,7 +474,6 @@ func (x *rowWriter) readings(db *DB, o *string, origin string, from int64) error
 	})
 }
 
-// accountMapper 负责跨机 (tool, account_id) 到本地槽位名的映射及同名异号冲突校验。
 type accountMapper struct {
 	ctx          *Context
 	localByID    map[[2]string]string
@@ -568,7 +555,6 @@ func (m *accountMapper) resolve(tool, remoteAcct, rowAcctID string, ts float64) 
 	return remoteAcct, acctID, nil
 }
 
-// readMessage 读一条消息合并进库，返回导入结果与发送方的版本向量。整条消息在一个事务里，出错或不完整时什么都不写。
 func readMessage(ctx *Context, fr *frameReader) (*importStats, map[string]int64, error) {
 	br := bufio.NewReaderSize(fr.message(), 1<<16)
 	line, err := br.ReadBytes('\n')
@@ -618,14 +604,14 @@ func readMessage(ctx *Context, fr *frameReader) (*importStats, map[string]int64,
 
 type importer struct {
 	ctx      *Context
-	own      string // 本库编号
+	own      string
 	mapper   *accountMapper
 	existing int64 // 导入前库里的请求数；第一次写请求时才数，-1 为还没数
 	strs     []string
 	prevMs   int64
 	prevSeq  int64
-	accounts map[string]bool // 已核对过的来源名
-	events   int             // 已收的请求数
+	accounts map[string]bool
+	events   int
 	batch    []*Event
 	seen     map[string]int64 // 各出处这条消息里出现过的最大序号，含没写入的
 	stats    *importStats
@@ -633,7 +619,6 @@ type importer struct {
 	later    []*Event
 }
 
-// lines 逐行处理 hello 之后的内容，读到结束帧为止。
 func (in *importer) lines(br *bufio.Reader) error {
 	var cols [][]byte
 	for n := 2; ; n++ {

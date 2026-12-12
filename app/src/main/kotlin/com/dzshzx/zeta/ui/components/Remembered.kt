@@ -21,7 +21,6 @@ import com.dzshzx.zeta.core.WallClock
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
-/** 记住最后一个非空值：对话框、页面退场动画期间内容还在，不会先变空再消失。 */
 @Composable
 fun <T> rememberRetained(value: T?): T? {
     var last by remember { mutableStateOf(value) }
@@ -64,7 +63,6 @@ fun <T> whileStarted(read: () -> T): T {
     return last.value
 }
 
-/** [whileStarted] 记下的最后一份：普通字段，不是快照状态，看不见时不读 [read] 就不订阅它的变化。 */
 private class LastValue<T>(var value: T)
 
 /**
@@ -94,7 +92,6 @@ fun WatchWhileStarted(
     }
 }
 
-/** 按 [style] 排一行字的高度：图标、记号放在这么高的框里居中，就对着第一行字的中线。量的是一个中文字（中文字形比拉丁字母高，取高的那个）， 只跟样式走，文字变了不用重量。 */
 @Composable
 fun rememberLineHeight(style: TextStyle): Dp {
     val measurer = rememberTextMeasurer()

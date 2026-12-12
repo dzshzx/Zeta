@@ -92,7 +92,6 @@ func For(name string) Harness {
 	return Default
 }
 
-// common 是两种工具都认的参数：模型、权限模式、思考强度、追加的系统提示（hint 是发图的规矩，排在最前）。
 func common(args []string, l Launch, hint string) []string {
 	if l.Model != "" {
 		args = append(args, "--model", l.Model)
@@ -109,7 +108,6 @@ func common(args []string, l Launch, hint string) []string {
 	return args
 }
 
-// choices 是对话里选的子代理和额外的目录。
 func choices(args []string, l Launch) []string {
 	if l.Agent != "" {
 		args = append(args, "--agent", l.Agent)
@@ -128,7 +126,6 @@ func imagesNote(readTool string) string {
 		"read the original file with " + readTool + " or other tools instead of guessing."
 }
 
-// unaliasManual 把逐项确认的 CLI 别名 manual 换成 default。
 func unaliasManual(mode string) string {
 	if mode == "manual" {
 		return "default"

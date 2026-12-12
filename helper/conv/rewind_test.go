@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// twoTurns 开一个对话，走完两轮（「一」→「回答一」，「二」→「回答二」），会话号 s1、标题「问题」。
 func twoTurns(t *testing.T) (*harness, *Conversation, *fakeLink) {
 	t.Helper()
 	h := newHarness(t)
@@ -32,7 +31,6 @@ func twoTurns(t *testing.T) (*harness, *Conversation, *fakeLink) {
 	return h, c, l
 }
 
-// item 是客户端 client 手里种类为 kind、文字为 text 的那一项。
 func (h *harness) item(client int, kind, text string) map[string]any {
 	h.t.Helper()
 	h.mu.Lock()
@@ -47,7 +45,6 @@ func (h *harness) item(client int, kind, text string) map[string]any {
 	return nil
 }
 
-// lastRequest 是写进 l 的最后一个 subtype 控制请求的 request 一项和请求号。
 func lastRequest(t *testing.T, l *fakeLink, subtype string) (map[string]any, string) {
 	t.Helper()
 	reqs := l.lines("control_request/" + subtype)
@@ -58,7 +55,6 @@ func lastRequest(t *testing.T, l *fakeLink, subtype string) (map[string]any, str
 	return last["request"].(map[string]any), last["request_id"].(string)
 }
 
-// respond 扮 Claude Code 应答请求号 id：response 是应答里 response 一项的 JSON；errText 不为空时答 error。
 func (h *harness) respond(c *Conversation, l *fakeLink, id, response, errText string) {
 	h.t.Helper()
 	body := map[string]any{"subtype": "success", "request_id": id}
@@ -72,7 +68,6 @@ func (h *harness) respond(c *Conversation, l *fakeLink, id, response, errText st
 	h.feed(c, l, string(b))
 }
 
-// sentTexts 是写进 l 的各条用户消息的文字。
 func sentTexts(l *fakeLink) []string {
 	var out []string
 	for _, m := range l.lines("user") {
@@ -99,7 +94,6 @@ func TestRewriteWaitsForCut(t *testing.T) {
 	if req["target_message_uuid"] != first["uuid"] || req["last_seen_user_message_uuid"] != second["uuid"] {
 		t.Fatalf("剪会话的请求：%v", req)
 	}
-	// 答应之前：列表已经是改过的样子，消息还没交出去，不收新消息
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:新的一"}) {
 		t.Fatalf("剪的期间的条目：%v", got)
 	}
@@ -127,7 +121,6 @@ func TestRewriteWaitsForCut(t *testing.T) {
 	}
 }
 
-// 剪的期间点停止：没有可打断的，剪完把消息交出去后马上停，不照样回答一轮。没剪成时已经放回输入框，不再停。
 func TestStopWhileWaitingForCut(t *testing.T) {
 	for _, refused := range []string{"", "busy"} {
 		h, c, l := twoTurns(t)
@@ -219,7 +212,6 @@ func TestRewindAbortedWhenProcessGoes(t *testing.T) {
 			if recalled["text"] != "改过的二" || h.state(1, "can_rewind") != true {
 				t.Fatalf("放回的 %v，can_rewind %v", recalled, h.state(1, "can_rewind"))
 			}
-			// 迟到的应答不再管用
 			h.respond(c, l, id, `{"rewound":true}`, "")
 			if got := sentTexts(l); len(got) != 2 {
 				t.Fatalf("收掉以后又发了：%v", got)
@@ -248,7 +240,6 @@ func TestDrop(t *testing.T) {
 		t.Fatalf("只剪不发，却发了：%v", got)
 	}
 
-	// 没剪成：恢复原样，说明原因
 	first := h.item(1, "user", "一")
 	h.call(1, "conv.drop", map[string]any{"conv": "a", "target": first["id"]})
 	_, id = lastRequest(t, l, "rewind_conversation")
@@ -275,7 +266,6 @@ func TestRewindRefusedWhileBusy(t *testing.T) {
 	if n := len(l.lines("control_request/rewind_conversation")); n != 0 {
 		t.Fatalf("发了 %d 个剪会话的请求", n)
 	}
-	// 不认得的条目
 	h.feed(c, l, resultOK)
 	b, _ := json.Marshal(map[string]any{"conv": "a", "target": h.item(1, "answer", "回答一")["id"]})
 	if _, err := h.m.Request(1, "conv.drop", b); err != errNoTarget {
@@ -283,7 +273,6 @@ func TestRewindRefusedWhileBusy(t *testing.T) {
 	}
 }
 
-// codeChangesAsync 在后台发 conv.code_changes（它要等应答才回），返回拿结果的通道。
 func (h *harness) codeChangesAsync(target any) <-chan any {
 	out := make(chan any, 1)
 	b, _ := json.Marshal(map[string]any{"conv": "a", "target": target})
@@ -297,7 +286,6 @@ func (h *harness) codeChangesAsync(target any) <-chan any {
 	return out
 }
 
-// waitRequest 等 l 里出现第 n 个 subtype 控制请求，返回它的 request 一项和请求号。
 func waitRequest(t *testing.T, l *fakeLink, subtype string, n int) (map[string]any, string) {
 	t.Helper()
 	waitFor(t, fmt.Sprintf("第 %d 个 %s", n, subtype), func() bool { return len(l.lines("control_request/"+subtype)) >= n })
@@ -318,7 +306,6 @@ func TestCodeChanges(t *testing.T) {
 		t.Fatalf("会动到的：%#v", v)
 	}
 
-	// 没有可还原的：null
 	for i, response := range []string{`{"canRewind":false,"error":"no checkpoints"}`, `{"canRewind":true,"filesChanged":[]}`} {
 		got = h.codeChangesAsync(first["id"])
 		_, id = waitRequest(t, l, "rewind_files", i+2)
@@ -328,7 +315,6 @@ func TestCodeChanges(t *testing.T) {
 			t.Fatalf("应答 %s 的结果：%#v，编成 %s", response, v, b)
 		}
 	}
-	// 现在不能还原：不问 Claude Code，直接 null
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
 	if v := <-h.codeChangesAsync(first["id"]); v != nil || len(l.lines("control_request/rewind_files")) != 3 {
 		t.Fatalf("回答进行中：%#v", v)
@@ -349,7 +335,6 @@ func TestRestoreCode(t *testing.T) {
 		t.Fatalf("还原成的条目：%v", got)
 	}
 
-	// 没还原成
 	h.call(1, "conv.restore_code", map[string]any{"conv": "a", "target": second["id"]})
 	_, id = lastRequest(t, l, "rewind_files")
 	h.respond(c, l, id, `{"canRewind":false,"error":"No file checkpoint found for this message."}`, "")
@@ -373,7 +358,6 @@ func TestRestoreCodeThenDrop(t *testing.T) {
 	h.call(1, "conv.restore_code", map[string]any{"conv": "a", "target": second["id"], "drop": true})
 	_, id := lastRequest(t, l, "rewind_files")
 	h.respond(c, l, id, `{"canRewind":true}`, "")
-	// 还原成了接着剪这一轮，剪的期间照样不收新消息
 	req, id := lastRequest(t, l, "rewind_conversation")
 	if req["target_message_uuid"] != second["uuid"] || h.state(1, "can_rewind") != false {
 		t.Fatalf("接着删的请求 %v，can_rewind %v", req, h.state(1, "can_rewind"))
@@ -383,7 +367,6 @@ func TestRestoreCodeThenDrop(t *testing.T) {
 		t.Fatalf("条目 %v，can_rewind %v", got, h.state(1, "can_rewind"))
 	}
 
-	// 没还原成就不删
 	first := h.item(1, "user", "一")
 	h.call(1, "conv.restore_code", map[string]any{"conv": "a", "target": first["id"], "drop": true})
 	_, id = lastRequest(t, l, "rewind_files")
@@ -396,7 +379,6 @@ func TestRestoreCodeThenDrop(t *testing.T) {
 	}
 }
 
-// forkFrom 从客户端 1 的对话 a 里条目 last 所在那一轮之后分支，新对话叫 b。
 func (h *harness) forkFrom(last any) *Conversation {
 	h.t.Helper()
 	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": last})
@@ -408,7 +390,6 @@ func (h *harness) forkFrom(last any) *Conversation {
 	return b
 }
 
-// clientState 是客户端 client 手里名字为 name 的那个对话的状态（从推送里拼出来的）。
 func (h *harness) clientState(client int, name string) map[string]any {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -427,7 +408,6 @@ func (h *harness) clientState(client int, name string) map[string]any {
 	return state
 }
 
-// clientItems 是客户端 client 手里名字为 name 的那个对话的条目文字。
 func (h *harness) clientItems(client int, name string) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -474,12 +454,10 @@ func TestForkFromMiddle(t *testing.T) {
 		state["reported_model"] != "claude-fake" || state["can_rewind"] != true {
 		t.Fatalf("分支的状态：%v", state)
 	}
-	// 原对话不动
 	if got := h.clientItems(1, "a"); !reflect.DeepEqual(got, []string{"user:一", "answer:回答一", "user:二", "answer:回答二"}) {
 		t.Fatalf("原对话的条目：%v", got)
 	}
 
-	// 第一条消息：起进程从原会话复制，先剪掉下一轮再发
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "换个问法"})
 	bl := h.link(1)
 	h.settle(b)
@@ -506,7 +484,6 @@ func TestForkFromMiddle(t *testing.T) {
 	if h.clientState(1, "b")["session"] != "s2" || b.forkSource != "s1" {
 		t.Fatalf("分支的会话 %v，原会话 %q", h.clientState(1, "b")["session"], b.forkSource)
 	}
-	// 有了自己的会话以后接着它，不再剪
 	bl.emit(host.Exit{})
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再来"})
 	if args := strings.Join(h.starts[2].Args, " "); !strings.Contains(args, "--resume s2") || strings.Contains(args, "--fork-session") {
@@ -536,7 +513,6 @@ func TestForkCutFails(t *testing.T) {
 		t.Fatalf("放回的 %v，发出去的 %v", recalled, sentTexts(bl))
 	}
 
-	// 换了进程要重新剪
 	bl.emit(host.Exit{})
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再试"})
 	if n := len(h.link(2).lines("control_request/rewind_conversation")); n != 1 {
@@ -562,8 +538,6 @@ func TestRewriteInUnsentFork(t *testing.T) {
 	h, _, _ := twoTurns(t)
 	second := h.item(1, "user", "二")
 	b := h.forkFrom(h.item(1, "answer", "回答二")["id"])
-	// 分支还没发过消息时改写第一轮：报原会话的最后一条，剪成了不再另剪
-	// 客户端手里现在是分支的条目（推送不分对话，后拿起的 b 盖过了 a）
 	first := h.item(1, "user", "一")
 	h.call(1, "conv.rewrite", map[string]any{"conv": "b", "target": first["id"], "text": "新的一"})
 	bl := h.link(1)
@@ -626,14 +600,12 @@ func TestBranchEnd(t *testing.T) {
 			t.Fatalf("%s：%d %q %q %v", tc.comment, end, cut, msgID, ok)
 		}
 	}
-	// 不支持剪会话也不支持按点分叉时只能从最后一轮分支
 	if _, _, _, ok := branchEnd(items, id(1), false, false); ok {
 		t.Fatal("不能剪会话时中间轮不该给分支")
 	}
 	if end, cut, msgID, ok := branchEnd(items, id(3), false, false); !ok || end != 4 || cut != "" || msgID != "" {
 		t.Fatalf("不能剪会话时最后一轮应可整段分支：end=%d cut=%q msgID=%q ok=%v", end, cut, msgID, ok)
 	}
-	// 支持按点分叉（Antigravity）时：有 ForkAnchor 的中间轮返回该锚点且不走 cut；无锚点则拒绝
 	if _, _, _, ok := branchEnd(items, id(1), false, true); ok {
 		t.Fatal("按点分叉缺少 ForkAnchor 时中间轮不该给分支")
 	}
@@ -644,26 +616,22 @@ func TestBranchEnd(t *testing.T) {
 	if end, cut, msgID, ok := branchEnd(items, id(3), false, true); !ok || end != 4 || cut != "" || msgID != "" {
 		t.Fatalf("按点分叉最后一轮应整段分支：end=%d cut=%q msgID=%q ok=%v", end, cut, msgID, ok)
 	}
-	// 下一轮的消息没有 uuid：剪不准
 	items[2].UUID = ""
 	if _, _, _, ok := branchEnd(items, id(1), true, false); ok {
 		t.Fatal("剪不准也给分支")
 	}
-	// 两种方式都支持时，剪不准就退到分叉锚点；界面上的「可分支」与实际分支用同一个判断，不会一边能点一边报错
 	if end, cut, msgID, ok := branchEnd(items, id(1), true, true); !ok || end != 2 || cut != "" || msgID != "step-1" {
 		t.Fatalf("剪不准时应退到分叉锚点：end=%d cut=%q msgID=%q ok=%v", end, cut, msgID, ok)
 	}
 	if _, _, ok := roundCut(items, 0, 2, true, true); !ok {
 		t.Fatal("界面判断与实际分支不一致")
 	}
-	// 第一条用户消息之前的内容不属于任何一轮
 	notice := &transcript.Item{Kind: "notice", ID: "n0", Text: "载入历史"}
 	if _, _, _, ok := branchEnd(slices.Insert(items, 0, notice), "n0", true, false); ok {
 		t.Fatal("第一条用户消息之前也给分支")
 	}
 }
 
-// 分支标题用发起分支的客户端的语言写；两种语言的分支标记都认，从别的语言的分支再分支也不叠前缀。
 func TestBranchTitle(t *testing.T) {
 	cases := []struct {
 		title string
@@ -689,7 +657,6 @@ func TestBranchTitle(t *testing.T) {
 	}
 }
 
-// Codex 支持从最后一轮末尾分支（Caps.Fork=true, Caps.Rewind=false），不能从中间轮剪断。
 func TestForkCodexLastTurnOnly(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
@@ -707,14 +674,12 @@ func TestForkCodexLastTurnOnly(t *testing.T) {
 		`{"type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"text","text":"答二"}]}}`,
 		resultOK)
 
-	// 中间轮不允许分支（Rewind=false）
 	firstAns := h.item(1, "answer", "答一")["id"]
 	bMid, _ := json.Marshal(map[string]any{"conv": "a", "as": "b", "last": firstAns})
 	if _, err := h.m.Request(1, "conv.fork", bMid); err != errForkHere {
 		t.Fatalf("Codex 中间轮分支应被拒：%v", err)
 	}
 
-	// 最后一轮末尾正常分支
 	lastAns := h.item(1, "answer", "答二")["id"]
 	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": lastAns})
 	bConv := h.conv(1, "b")

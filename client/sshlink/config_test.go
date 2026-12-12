@@ -57,7 +57,6 @@ func TestParseResolvedConfigTokensAndNoneValues(t *testing.T) {
 		t.Fatalf("KnownHostsFiles = %v, want %v", cfg.KnownHostsFiles, wantKH)
 	}
 
-	// HostKeyAlias 非 none 时优先用作 lookup；ProxyJump/ProxyCommand 非 none 时 HasProxy 为真
 	withProxy := "hostname 10.0.0.9\nuser bob\nport 2200\nhostkeyalias alias-key\nproxyjump bastion\n"
 	cfg2, err := ParseResolvedConfig("jump-box", withProxy, "/home/zeta", "zeta")
 	if err != nil {
@@ -107,7 +106,6 @@ func TestConfigHostsFollowsIncludesSafely(t *testing.T) {
 		t.Fatal(err)
 	}
 	mainCfg := "Include config.d/*.conf\nHost main-box *\n  HostName 10.0.0.1\n"
-	// 故意含反向循环 Include，验证不死循环
 	subCfg := "Include ../config\nHost sub-a sub-b\n  HostName 10.0.0.2\n"
 	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(mainCfg), 0600); err != nil {
 		t.Fatal(err)
@@ -171,7 +169,6 @@ func TestProbeWithCandidatesTrustAndPassphrase(t *testing.T) {
 	links := NewLinks(KeyAuth{Signer: wrongSigner}, time.Minute)
 	serverHostKey := EncodeHostKey(server.HostKey.PublicKey())
 
-	// 1. 无 known_hosts 记录 -> TrustUnknown（不自动信任）
 	rUnknown, err := links.ProbeWithCandidates(CandidateProbeOptions{
 		Target:  target,
 		Command: "echo hi",
@@ -183,7 +180,6 @@ func TestProbeWithCandidatesTrustAndPassphrase(t *testing.T) {
 		t.Fatalf("expected TrustUnknown, got res=%+v err=%v", rUnknown, err)
 	}
 
-	// 2. known_hosts 指纹对不上 -> TrustMismatch（不自动信任）
 	otherHostKey := EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	rMismatch, err := links.ProbeWithCandidates(CandidateProbeOptions{
 		Target:          target,
@@ -197,7 +193,6 @@ func TestProbeWithCandidatesTrustAndPassphrase(t *testing.T) {
 		t.Fatalf("expected TrustMismatch, got res=%+v err=%v", rMismatch, err)
 	}
 
-	// 3. known_hosts 命中，但候选里有效的私钥带口令 -> 提示 NeedsPassphrase
 	rLocked, err := links.ProbeWithCandidates(CandidateProbeOptions{
 		Target:          target,
 		Command:         "echo hi",
@@ -211,7 +206,6 @@ func TestProbeWithCandidatesTrustAndPassphrase(t *testing.T) {
 		t.Fatalf("expected ErrPassphraseMissing for id_locked, got res=%+v err=%v", rLocked, err)
 	}
 
-	// 4. 补上口令后探测成功，返回通过的那把候选的去口令 PEM 与元数据
 	rOk, err := links.ProbeWithCandidates(CandidateProbeOptions{
 		Target:          target,
 		Command:         "echo migrated",

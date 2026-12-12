@@ -46,13 +46,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 纯 JVM 验证 `core/hub/wire/` 的 `@Serializable` 协议层：
- * - [OptionalField] 三态语义（键缺失 `Absent`、显式 `null`、显式 `[]`/值）的编解码；
- * - 对齐 `hub/mobile/testdata/state_*.json` 全部黄金样本的强类型解码；
- * - 单一来源的 [LocalEnvSpec] 与 [SharedFolderSpec] 编码一致性（`init` 与 `local.*` 零漂移）；
- * - `dirpicker.*`、`probe.via`、`drafts.*`、`prefs.set` 与坏格式报错（[HubFormatException]）。
- */
 class HubWireTest {
     private val fixtureDir = File("../hub/mobile/testdata")
 
@@ -248,7 +241,6 @@ class HubWireTest {
                         away = true,
                     ),
             )
-        // 验证 stdio 请求中 method/id 顺序稳定（与协议及测试脚本约定一致）
         assertEquals(listOf("method", "id", "params"), initReq.keys.toList())
         val initParams = initReq["params"]!!.jsonObject
         val initLocalEnv = initParams["local_env"]!!.jsonObject
@@ -395,7 +387,6 @@ class HubWireTest {
             )
         }
 
-        // 显式 null 标量回落默认值、efforts 数组内的 null 元素被安全跳过
         val coercedDefaults =
             HubConfigDecoder.decodeDefaults(
                 HubWireJson.parseObject(
@@ -591,8 +582,6 @@ class HubWireTest {
     private companion object {
         val STRICT_JSON = Json { ignoreUnknownKeys = false }
 
-        // 以下白名单均按 JSON 路径精确声明，仅涵盖由核心或中枢自用、Android 端有意不读的字段；
-        // 任一路径不再出现在样本里时 decodeStrict 会主动报错提醒清理。
         val STATE_ANDROID_IGNORED_PATHS = emptySet<String>()
 
         val STATE_DELTA_ANDROID_IGNORED_PATHS = emptySet<String>()
@@ -601,17 +590,17 @@ class HubWireTest {
 
         val ACCOUNTS_IGNORED_PATHS =
             setOf(
-                "draft", // 中转编辑草稿态，Android 等中转操作时按原始 JSON 读，不走强类型解码
+                "draft",
             )
 
         val SYSTEM_HARNESSES_IGNORED_PATHS =
             setOf(
-                "harnesses[].files.settings", // 核心侧读写配置文件使用
-                "harnesses[].mode_unset", // 中枢组装输入栏模式按钮使用
-                "harnesses[].fallback_models", // 中枢组装模型菜单使用
-                "harnesses[].model_efforts", // 中枢按模型匹配思考强度使用
-                "harnesses[].caps.in_process_quota", // 核心/中枢判断额度查询方式使用
-                "harnesses[].caps.catalog_models", // 中枢判断模型目录是否直接作为模型清单使用
+                "harnesses[].files.settings",
+                "harnesses[].mode_unset",
+                "harnesses[].fallback_models",
+                "harnesses[].model_efforts",
+                "harnesses[].caps.in_process_quota",
+                "harnesses[].caps.catalog_models",
             )
     }
 }

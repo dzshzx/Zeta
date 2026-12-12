@@ -48,7 +48,6 @@ object ReadAloud {
     private var focus: AudioFocusRequest? = null
     private var noisyRegistered = false
 
-    /** 读完多久后放掉引擎（它是另一个应用里的服务，常连着占资源）。 */
     private const val IDLE_SHUTDOWN_MS = 120_000L
 
     private val attributes =
@@ -158,7 +157,6 @@ object ReadAloud {
         DiagLog.info(DiagTopic.App, "朗读：开始，${chunks.size} 段，${chunks.sumOf { it.length }} 字")
     }
 
-    /** 引擎连好了再做 [then]（参数是连没连上）。连接是异步的，连着的时候又来的请求只留最后一个。 */
     private fun withEngine(context: Context, then: (Boolean) -> Unit) {
         if (engine != null && engineReady) {
             then(true)

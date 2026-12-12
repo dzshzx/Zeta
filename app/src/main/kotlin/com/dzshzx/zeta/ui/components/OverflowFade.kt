@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
 
-/** 单次离屏合成的最大边长（像素），远低于 GPU 16,384 px 纹理上限，避免超长内容分配离屏层失败退回主画布后被 DstIn 乘黑。 */
 internal const val MaxOffscreenTilePx = 4096f
 
 private val LayerPaint = Paint()
@@ -106,7 +105,6 @@ private fun ContentDrawScope.drawSolidVerticalEdge(
     )
 }
 
-/** 当前画布裁剪边界与本节点范围的交集；裁剪区为空时返回 [Rect.Zero] 直接跳过绘制。 */
 private fun ContentDrawScope.visibleDrawRect(clip: android.graphics.Rect): Rect {
     if (!drawContext.canvas.nativeCanvas.getClipBounds(clip)) return Rect.Zero
     val full = Rect(0f, 0f, size.width, size.height)
@@ -115,7 +113,6 @@ private fun ContentDrawScope.visibleDrawRect(clip: android.graphics.Rect): Rect 
     return clipped.intersect(full)
 }
 
-/** 把 [area] 按 [MaxOffscreenTilePx] 切成不重叠的小块；普通屏幕视口通常只有 1 块。 */
 internal inline fun forEachOffscreenTile(area: Rect, block: (Rect) -> Unit) {
     var top = area.top
     while (top < area.bottom) {
@@ -130,7 +127,6 @@ internal inline fun forEachOffscreenTile(area: Rect, block: (Rect) -> Unit) {
     }
 }
 
-/** 在单个 [tile] 离屏层里绘制内容，并用 DstIn 把落在该片内的边缘渐隐擦淡；完全不落入渐隐区的中间片直接绘制。 */
 private fun ContentDrawScope.drawFadedTile(
     tile: Rect,
     brushes: VerticalEdgeBrushCache,
@@ -166,7 +162,6 @@ internal fun tileOverlapsFade(
     return hitsStart || hitsEnd
 }
 
-/** 把视口的一头（[atStart] 是上边）[length] 像素在 [tile] 范围内擦成渐隐。 */
 private fun ContentDrawScope.fadeVerticalEdge(
     brushes: VerticalEdgeBrushCache,
     length: Float,
@@ -185,7 +180,6 @@ private fun ContentDrawScope.fadeVerticalEdge(
     )
 }
 
-/** 缓存纵向渐隐所需的两端色彩数组与渐变画刷，避免滚动与局部动画重绘时每帧分配临时列表与着色器。 */
 private class VerticalEdgeBrushCache(private val invert: Boolean) {
     private var cachedColor = Color.Unspecified
     private var startColors = emptyList<Color>()

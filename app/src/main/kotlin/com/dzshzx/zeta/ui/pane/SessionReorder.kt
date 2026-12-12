@@ -32,10 +32,6 @@ import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// 侧栏全局手动排序拖动状态与视觉：
-// 长按弹出菜单后，手指不松开直接上下拖动即收起菜单并浮起完整一行的液态玻璃卡片，原槽位留空、其余会话实时平滑让位；
-// 跨过「置顶 / 对话」分界线时直接实时滑入目标组（原本无置顶时拖到「对话」标题上方即自动现出「置顶」组），所见即所得。
-
 internal const val PinnedHeaderKey = "h-pinned"
 internal const val ChatsHeaderKey = "h-chats"
 
@@ -49,7 +45,6 @@ private data class SessionHit(
     val index: Int,
 )
 
-/** 侧栏全局手动排序拖动状态：维护「置顶」与「对话」两组的实时让位预览，支持同组调序与跨组拖进/拖出置顶，并排除仅存于本地的远端定位会话。 */
 internal class SessionReorderState(
     private val listState: LazyListState,
     private val onMove:
@@ -68,18 +63,14 @@ internal class SessionReorderState(
     val draggingKey: String?
         get() = draggingSession?.pinKey
 
-    /** 手指当前在侧栏容器里的纵坐标（像素）。 */
     var pointerYInPane by mutableFloatStateOf(0f)
         private set
 
-    /** 按下点相对被拖行顶部的纵向偏移（像素），让液态玻璃浮卡稳贴手指不跳动。 */
     private var grabOffsetY by mutableFloatStateOf(0f)
 
-    /** 完整一行液态玻璃浮卡顶部相对侧栏容器顶部的纵坐标（像素）。 */
     val floatingTopY: Float
         get() = pointerYInPane - grabOffsetY
 
-    /** 列表是否停在最顶部（供浮卡上边界夹紧时给首个分组标题留白）。 */
     val atTop: Boolean
         get() = !listState.canScrollBackward
 
@@ -100,11 +91,9 @@ internal class SessionReorderState(
     private var farPinned: List<SessionSummary> = emptyList()
     private var farChats: List<SessionSummary> = emptyList()
 
-    /** 上次手指移动时列表排版尚未跟上实时预览，需在下一帧排版落稳后补算落位。 */
     val hasPendingPlacement: Boolean
         get() = placementDirty
 
-    /** [pinKey] 是否属于中枢主列表、允许参与拖动和无障碍调序（仅存于本地定位的会话返回 false）。 */
     fun canReorder(pinKey: String): Boolean = pinKey !in excludedKeys
 
     /** 渲染「置顶」组时使用的列表：拖动中返回实时预览（保留尾部的不可重排定位项），常态原样返回 [source]。 */
@@ -117,10 +106,8 @@ internal class SessionReorderState(
         if (draggingSession == null) source
         else if (farChats.isEmpty()) previewChats else previewChats + farChats
 
-    /** [sessionKey] 是否正被手指拖着（原槽位隐身留空，由顶层液态玻璃卡片承载视觉）。 */
     fun isDragging(sessionKey: String): Boolean = draggingKey == sessionKey
 
-    /** 同步当前置顶组、对话组与仅存于本地的远端定位键集合；拖动中可排序成员集合发生外部变化时取消拖动，避免拿着陈旧快照提交。 */
     fun syncGroups(
         pinned: List<SessionSummary>,
         chats: List<SessionSummary>,
@@ -172,14 +159,12 @@ internal class SessionReorderState(
         return true
     }
 
-    /** 拖动过程中更新垂直位移 [deltaY]，并在手指跨过邻项中线或分组边界时实时让位。 */
     fun dragBy(deltaY: Float, sessionKey: String) {
         if (draggingKey == null || sessionKey != draggingKey) return
         pointerYInPane += deltaY
         updatePlacement()
     }
 
-    /** 根据当前手指位置与可见项排版实时更新槽位。 */
     fun updatePlacement() {
         val active = draggingSession ?: return
         val info = listState.layoutInfo
@@ -200,7 +185,6 @@ internal class SessionReorderState(
         }
     }
 
-    /** 靠近视口顶/底边界时的自动滚动速度（像素/帧）。 */
     fun edgeScrollStep(edgeZonePx: Float): Float {
         if (draggingSession == null) return 0f
         val info = listState.layoutInfo
@@ -218,7 +202,6 @@ internal class SessionReorderState(
         }
     }
 
-    /** 松手提交当前实时落位并清零拖动状态。 */
     fun finish(sessionKey: String) {
         if (draggingKey != sessionKey) return
         if (placementDirty) updatePlacement()
@@ -241,7 +224,6 @@ internal class SessionReorderState(
         }
     }
 
-    /** 放弃本次拖动，恢复原位。 */
     fun cancel() {
         draggingSession = null
         originalPinned = false
@@ -315,7 +297,6 @@ internal class SessionReorderState(
         currentInPinned = targetPinned
         currentIndex = clamped
         rebuildPreviewMeta()
-        // 锁定滚动锚点，阻止 LazyColumn 追随首项 key 跳滚
         listState.requestScrollToItem(
             listState.firstVisibleItemIndex,
             listState.firstVisibleItemScrollOffset,
@@ -412,7 +393,6 @@ internal class SessionReorderState(
     }
 }
 
-/** 记住 [SessionReorderState]，并在拖动手指靠近视口边缘时按帧自动滚动列表并更新实时让位。 */
 @Composable
 internal fun rememberSessionReorderState(
     listState: LazyListState,
@@ -447,10 +427,6 @@ internal fun rememberSessionReorderState(
     return state
 }
 
-/**
- * 拖动中跟随手指的完整一行液态玻璃浮卡：位于 `PageBlurHost(paneBackdrop)` 内（`pageBlurSource` 之外），直接采样侧栏列表做真实毛玻璃透射，
- * 深浅模式与顶底栏、玻璃菜单材质统一。位置读取推迟到 `.offset` 布局阶段，避免每像素拖动触发浮卡重组。
- */
 @Composable
 internal fun DraggedSessionOverlay(
     state: SessionReorderState,

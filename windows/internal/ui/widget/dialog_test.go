@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 对话框开着时按 Enter 点的是带焦点的那个按钮：有推荐的就是推荐的，没有就是第一个危险操作的；点了以后关上。
 func TestAlertEnterClicksTheFocusedAction(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -36,7 +35,6 @@ func TestAlertEnterClicksTheFocusedAction(t *testing.T) {
 	}
 }
 
-// 填一行字的对话框：还不能提交（ok 为假）时在框里按 Enter 不提交、不关；能提交时 Enter 提交并关上。
 func TestInputDialogEnterSubmitsOnlyWhenOK(t *testing.T) {
 	open, value, submitted := true, "", 0
 	tt := tester.New(func(ctx *ui.Context) {
@@ -59,7 +57,6 @@ func TestInputDialogEnterSubmitsOnlyWhenOK(t *testing.T) {
 	}
 }
 
-// 很长的说明在内容区内滚动，底部操作按钮仍保持在可视区域内并可点击。
 func TestAlertLongMessageKeepsButtonsVisible(t *testing.T) {
 	open, chosen := true, -1
 	longMsg := strings.Repeat("这是一段用于验证弹窗内容滚动的长说明文本。\n", 80)

@@ -140,7 +140,6 @@ type SyncStats struct {
 	EventsAdded  int `json:"events_added"`
 }
 
-// baseSource 提供各来源共用的默认属性。
 type baseSource struct {
 	name               string
 	tool               string
@@ -247,13 +246,11 @@ func parseSourceKey(src string) (tool, acct string, ok bool) {
 	return acctlog.ToolClaude, src, validToolAccount(acctlog.ToolClaude, src)
 }
 
-// isValidSourceName 报告 src 是否为合法的报表来源名（含三家工具）。
 func isValidSourceName(src string) bool {
 	_, _, ok := parseSourceKey(src)
 	return ok
 }
 
-// targetSourceFor 返回工具对应的非账号/中转目标来源名（以 @ 开头，不进报表与同步）。
 func targetSourceFor(tool string) string {
 	if tool == "" || tool == acctlog.ToolClaude {
 		return targetSource
@@ -261,17 +258,14 @@ func targetSourceFor(tool string) string {
 	return targetSource + ":" + tool
 }
 
-// isTargetSource 报告来源名是否为任意工具的非账号/中转目标。
 func isTargetSource(src string) bool {
 	return src == targetSource || strings.HasPrefix(src, targetSource+":")
 }
 
-// isSubscriptionPool 报告 limit_id 是否属于订阅额度池（非订阅池如 extra_usage 不进入周期报告与额度估算）。
 func isSubscriptionPool(limitID string) bool {
 	return limitID != "" && limitID != "extra_usage"
 }
 
-// priceOwner 返回负责价格表的来源；价格相关的读写一律经它。
 func priceOwner(src Source) Source {
 	if from := src.PriceFrom(); from != "" {
 		if owner, ok := sources[from]; ok {
@@ -282,15 +276,12 @@ func priceOwner(src Source) Source {
 	return src
 }
 
-// sources 是来源名 → 来源实例，各来源在运行时按名互查。
 var sources = map[string]Source{}
 
-// sourceNames 按名排序的全部来源名。
 func sourceNames() []string { return slices.Sorted(maps.Keys(sources)) }
 
 func init() { resetSources() }
 
-// resetSources 清空运行时账号表；各工具与账号随后由 discoverAccounts 与入库重新登记。
 func resetSources() {
 	clear(sources)
 }

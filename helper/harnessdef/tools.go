@@ -101,7 +101,6 @@ type Tool struct {
 	// Image：结果里带着 Path 那张图（读的是图片时的 ToolRead、ToolImageGen）。
 	Image bool
 
-	// shown 是 Subagent 编辑页上的叫法（工具描述的 Tools），为空的不列进描述；common 的是那页上逐个勾选的常用工具。
 	shown  locales.Msg
 	common bool
 }
@@ -183,7 +182,6 @@ var toolIndex = sync.OnceValue(func() map[string]Tool {
 	return m
 })
 
-// infoTools 是表 tools 里有叫法的那些，按表里的先后：工具描述的 Tools。
 func infoTools(tools []Tool) []sessionproto.HarnessTool {
 	var out []sessionproto.HarnessTool
 	for _, t := range tools {
@@ -195,13 +193,11 @@ func infoTools(tools []Tool) []sessionproto.HarnessTool {
 	return out
 }
 
-// tool 是表里的一行，called 补上叫法。
 func tool(name string, kind ToolKind, keys Tool) Tool {
 	keys.Name, keys.Kind = name, kind
 	return keys
 }
 
-// called 是叫法为 shown 的这一行；common 的是 Subagent 编辑页上逐个勾选的。
 func (t Tool) called(shown locales.Msg, common bool) Tool {
 	t.shown, t.common = shown, common
 	return t

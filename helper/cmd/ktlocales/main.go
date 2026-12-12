@@ -25,18 +25,15 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// source 是文字表的源语言，生成的取字函数的说明里写它的文字。
 const source = "zh-Hans"
 
-// catalog 是一份文字表和它生成的 Kotlin 对象。
 type catalog struct {
-	dir    string // 文字表目录，相对仓根
+	dir    string
 	name   string // 打进包里的 Java 资源目录 locales/<name>/（app/build.gradle.kts 的 catalogResources）
-	object string // 生成的 Kotlin 对象名
-	doc    string // 对象的说明
+	object string
+	doc    string
 }
 
-// outDir 是生成的 Kotlin 文件放的目录，相对仓根；文件名是 <对象名>.gen.kt。
 const outDir = "app/src/main/kotlin/com/dzshzx/zeta/i18n"
 
 var catalogs = []catalog{
@@ -50,7 +47,6 @@ var catalogs = []catalog{
 	},
 }
 
-// defaultRoot 从当前目录向上找仓根（含 go.mod 与 helper/locales 目录），找不到时回落到 "."。
 func defaultRoot() string {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -81,7 +77,6 @@ func main() {
 	}
 }
 
-// write 读 c 的源语言文字表，生成的代码和已有的不一样时写出。
 func write(root string, c catalog) error {
 	data, err := os.ReadFile(filepath.Join(root, c.dir, source+".json"))
 	if err != nil {
@@ -102,16 +97,13 @@ func write(root string, c catalog) error {
 	return os.WriteFile(out, code, 0o644)
 }
 
-// key 是源语言文字表里的一句话。
 type key struct {
 	name, message, description string
 	params                     []param
 }
 
-// param 是一句话的一个参数：消息里的名字和 ARB 的类型（String、int、double、num、DateTime、Object）。
 type param struct{ name, typ string }
 
-// arbTypes 是 ARB 占位类型对应的 Kotlin 类型。
 var arbTypes = map[string]string{
 	"String":   "String",
 	"int":      "Int",
@@ -121,7 +113,6 @@ var arbTypes = map[string]string{
 	"Object":   "Any",
 }
 
-// parse 读源语言文字表：键按文件里的先后，带上 @键 里的说明和占位。
 func parse(data []byte) ([]key, error) {
 	names, values, err := orderedObject(data)
 	if err != nil {
@@ -144,7 +135,6 @@ func parse(data []byte) ([]key, error) {
 	return keys, nil
 }
 
-// readMeta 读 @键：说明和占位；占位先按声明的先后，再补上消息里用到、没声明的。
 func (k *key) readMeta(raw json.RawMessage) error {
 	m, err := i18n.ParseMessage(k.message)
 	if err != nil {
@@ -202,7 +192,6 @@ func inferType(kind string) string {
 	return "String"
 }
 
-// orderedObject 读一个 JSON 对象：键按出现的先后，值原样。
 func orderedObject(data []byte) ([]string, map[string]json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {

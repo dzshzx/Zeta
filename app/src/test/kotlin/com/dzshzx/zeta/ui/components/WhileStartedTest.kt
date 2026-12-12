@@ -15,7 +15,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.experimental.categories.Category
 
-/** 界面看不见时，经 [whileStarted] 读的状态变了也不重组；[WatchWhileStarted] 随 STARTED 生命周期配对启停订阅并取最新回调。 */
 @Category(RobolectricTests::class)
 class WhileStartedTest : ComposeUiTest() {
     @Test
@@ -67,7 +66,6 @@ class WhileStartedTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals(listOf("start:all"), events)
 
-        // 仅更新筛选词（key 不变）不重启订阅，等待 ON_STOP / ON_START 时取最新回调
         compose.runOnUiThread { filter = "worker-a" }
         compose.waitForIdle()
         assertEquals(listOf("start:all"), events)
@@ -112,7 +110,6 @@ class WhileStartedTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals(listOf("start:k1"), events)
 
-        // 切换订阅键时须用旧键触发 onStop，不得误用新键取消
         compose.runOnUiThread { targetKey = "k2" }
         compose.waitForIdle()
         assertEquals(listOf("start:k1", "stop:k1", "start:k2"), events)
@@ -121,7 +118,6 @@ class WhileStartedTest : ComposeUiTest() {
         compose.waitForIdle()
         assertEquals(listOf("start:k1", "stop:k1", "start:k2", "stop:k2"), events)
 
-        // 已处于停止态时离开组合，不再重复触发 onStop
         compose.runOnUiThread { visible = false }
         compose.waitForIdle()
         assertEquals(listOf("start:k1", "stop:k1", "start:k2", "stop:k2"), events)

@@ -10,7 +10,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** [AppUpdates] 依赖的纯 JVM 边界逻辑测试（[autoCheckPrefs]、[checkedToday]、状态与步骤模型）。 */
 class AppUpdatesPureTest {
     private fun hubPrefs(
         autoCheck: Boolean,
@@ -59,7 +58,6 @@ class AppUpdatesPureTest {
         assertFalse("0 时间戳表示从未检查", checkedToday(0L, noonShanghai, shanghai))
         assertFalse("负时间戳在现代日期下不算今天", checkedToday(-1L, noonShanghai, shanghai))
 
-        // 当天零点整与 23:59:59.999 边界
         val startOfDay =
             LocalDateTime.parse("2026-11-19T00:00:00").atZone(shanghai).toInstant().toEpochMilli()
         val endOfDay =
@@ -77,7 +75,6 @@ class AppUpdatesPureTest {
             ),
         )
 
-        // 同一绝对时刻在上海与纽约处于不同日期
         val shanghaiMorning =
             LocalDateTime.parse("2026-11-19T08:00:00").atZone(shanghai).toInstant()
         assertFalse(
@@ -100,7 +97,6 @@ class AppUpdatesPureTest {
             ),
         )
 
-        // 夏令时切换日（23 小时短日）照常按本地日历日判断
         val dstStart =
             LocalDateTime.parse("2026-03-08T00:30:00").atZone(newYork).toInstant().toEpochMilli()
         val afterJump = LocalDateTime.parse("2026-03-08T23:30:00").atZone(newYork).toInstant()

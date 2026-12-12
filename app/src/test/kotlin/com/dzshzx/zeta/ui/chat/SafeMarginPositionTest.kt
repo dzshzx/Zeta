@@ -9,7 +9,6 @@ import com.dzshzx.zeta.ui.components.miuix.SafeMarginPosition
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 底栏按钮的长按说明：横向收进离窗口左右边各一个安全距离的范围，竖向照原样。 */
 class SafeMarginPositionTest {
     private fun at(x: Int) =
         SafeMarginPosition(

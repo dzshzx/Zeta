@@ -31,7 +31,6 @@ class ModeReattachTest {
         )
         val log = FakeLog()
         Zeta.send("fake-reattach-1")
-        // 假 Claude 先说一句，再等标记
         log.awaitLine("assistant", 30_000)
         val pid = waitFor("托管目录里的进程号（日志 ${log.path}）", 5_000) { log.hostPid() }
         try {
@@ -54,7 +53,6 @@ class ModeReattachTest {
     }
 }
 
-/** 一行 assistant 消息里的文字部分，连成一串。 */
 private fun textOf(line: JSONObject): String {
     val content = line.getJSONObject("message").optJSONArray("content") ?: return ""
     return (0 until content.length())

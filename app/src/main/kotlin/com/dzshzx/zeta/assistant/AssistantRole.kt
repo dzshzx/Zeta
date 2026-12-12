@@ -193,7 +193,6 @@ object PowerKeyLog {
     private val TIME = Regex("\\d{2}:\\d{2}:\\d{2}")
     private val LEAD = Regex("^[^\\u4e00-\\u9fffa-z]+")
 
-    /** 每行取时间（时:分:秒）和标签后面的消息。 */
     private fun messages(text: String, tag: String): List<Pair<String?, String>> =
         text
             .lineSequence()

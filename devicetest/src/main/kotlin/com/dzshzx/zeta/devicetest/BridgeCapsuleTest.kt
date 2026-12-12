@@ -29,7 +29,6 @@ class BridgeCapsuleTest {
         shortenTimers(TestTimer.BridgeLinger to LINGER_MS)
         Zeta.coldStart()
 
-        // 在主屏上滑一下聊天区的空白处
         val swipe =
             BridgeClient.talk(
                 "workstation",
@@ -45,10 +44,8 @@ class BridgeCapsuleTest {
                 ),
             )
         assertTrue("在主屏上滑动没成功：$swipe", swipe.ok(3))
-        // 滑动这次调用的停留到这时为止：之后还挂着的窗口才是下面这次等待撑着的
         val swipeLingerEnds = SystemClock.uptimeMillis() + LINGER_MS + 500
 
-        // 再让主屏上等一阵：等待期间两个窗口都在
         val wait =
             BridgeClient.start(
                 "workstation",
@@ -67,7 +64,6 @@ class BridgeCapsuleTest {
         assertTrue("主屏上的等待结束前没看到两个窗口（滑动那次的停留过后）", stillWaiting)
         assertTrue("主屏上的等待没做完：$waited", waited.ok(4))
 
-        // 最后一个调用结束：停留过后两个窗口都收起
         val gone =
             within("调用结束、停留过后胶囊和边缘流光都收起", LINGER_MS + 10_000L) {
                 ZetaWindows.now().also { seen = it }.overlays.intersect(OVERLAYS).isEmpty()
@@ -76,10 +72,8 @@ class BridgeCapsuleTest {
     }
 
     private companion object {
-        /** 外部入口的胶囊在最后一个调用结束后停留多久（调短后）。 */
         const val LINGER_MS = 2_000
 
-        /** 主屏上等多久：在这期间查两个窗口。 */
         const val WAIT_MS = 6_000
 
         val OVERLAYS = setOf("ZetaCapsule", "ZetaEdgeGlow")

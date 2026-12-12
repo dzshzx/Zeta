@@ -6,7 +6,6 @@ import "github.com/dzshzx/Zeta/helper/transcript"
 // 和 conv.rewrite、conv.fork 执行时的核对（rewindTarget、branchEnd）用同一套判断，只是提前算好，客户端照着显示按钮，不再自己分轮。
 // 一轮从一条用户消息起，到下一条用户消息之前；第一条用户消息之前的内容不属于任何一轮。
 
-// isUser：这一项是用户消息，一轮从它开始。
 func isUser(it *transcript.Item) bool { return it.Kind == transcript.KindUser }
 
 // rewindable：Claude Code 认得这条用户消息（有 uuid），能从它剪会话、还原代码。
@@ -32,8 +31,6 @@ func roundCut(items []*transcript.Item, start, end int, canRewind, canForkAtTurn
 	return "", "", false
 }
 
-// roundLast 是一轮里操作行挂的那一项：最后一项不是灰色提示的（回答、工作过程、出错提示）；只有灰色提示时为空。
-// rest 是这一轮用户消息之后的各项。
 func roundLast(rest []*transcript.Item) string {
 	for i := len(rest) - 1; i >= 0; i-- {
 		if it := rest[i]; it.Kind != transcript.KindNotice || it.Error {

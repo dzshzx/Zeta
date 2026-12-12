@@ -10,8 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
-// 会话列表跟着核心报的忙闲变（conv.activity），走真的 serve 和核心：这个中枢的侧栏开着，另一个客户端经同一个核心
-// 接着一个会话发一条，假 Claude 答到一半停住，侧栏里那个会话是「回答中」；放它答完，变成「新回答」（不是这边开的、也不在眼前）。
 func TestAnotherClientsTurnShowsAsAnsweringThenUnread(t *testing.T) {
 	e := newE2E(t, `{"steps":[{"text":"前半"},{"wait":"go","ms":20000},{"text":"后半"}]}`+"\n")
 	h := e.hub
@@ -44,7 +42,6 @@ func TestAnotherClientsTurnShowsAsAnsweringThenUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 放行：假 Claude 等的是剧本旁边 marks/ 下的文件
 	marks := filepath.Join(e.server.Home, ".local/bin/marks")
 	if err := os.MkdirAll(marks, 0o755); err != nil {
 		t.Fatal(err)

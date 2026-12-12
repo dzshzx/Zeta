@@ -13,7 +13,6 @@ import (
 // 工具描述（sessionproto.HarnessInfo）的内容：核心经 system.harnesses 下发，中枢没连上核心时用编进自己的这一份。
 // 能力从 Caps 来，其余是这种工具不依赖主机的事实。叫法按源语言写、带种类码，中枢按界面语言重说（HarnessInfo.In）。
 
-// option 是要按界面语言说的选项；fixed 是不分语言的（模型名）。
 func option(value string, said locales.Msg) sessionproto.HarnessOption {
 	return sessionproto.HarnessOption{Value: value, Label: said.In(""), LabelCode: said.Key}
 }
@@ -26,7 +25,6 @@ func fixed(value, label string) sessionproto.HarnessOption {
 	return sessionproto.HarnessOption{Value: value, Label: label}
 }
 
-// subagentModelsHead 是两种工具模型菜单都有的前两项：不写、跟随主对话。
 func subagentModelsHead() []sessionproto.HarnessOption {
 	return []sessionproto.HarnessOption{option("", locales.M("harnessModelDefault")), option("inherit", locales.M("harnessModelInherit"))}
 }
@@ -194,7 +192,6 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	})
 })
 
-// withEffortMenu 填上按描述算出的工具级思考强度菜单（HarnessInfo.EffortMenu）；三种工具的描述在只算一次的 OnceValue 里经它交出去。
 func withEffortMenu(info sessionproto.HarnessInfo) sessionproto.HarnessInfo {
 	info.EffortMenu = info.EffortLevelsFor("")
 	return info

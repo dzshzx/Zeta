@@ -39,7 +39,6 @@ func (a stubMultiAuth) Resolve(target, key string) (sshlink.Route, error) {
 
 func (stubMultiAuth) Rejected(sshlink.Route) error { return sshlink.Problem("rejected") }
 
-// box 是测试里的一台设备：sshtest 的服务器，命令在临时家目录里真跑 bash。
 type box struct {
 	server *sshtest.Server
 	links  *sshlink.Links
@@ -60,7 +59,6 @@ func newBox(t *testing.T) *box {
 	return &box{server: server, links: links, host: h, shell: hostlink.NewDirectShell(links, h, LinuxName, "")}
 }
 
-// file 在设备的家目录里写一个文件，mode 是权限。
 func (b *box) file(t *testing.T, rel, text string, mode os.FileMode) string {
 	t.Helper()
 	path := filepath.Join(b.server.Home, rel)
@@ -73,7 +71,6 @@ func (b *box) file(t *testing.T, rel, text string, mode os.FileMode) string {
 	return path
 }
 
-// fakeClaude 在 ~/.local/bin 放一个只会报版本的 claude（登录 shell 的 PATH 补上了这个目录）。
 func (b *box) fakeClaude(t *testing.T) {
 	b.file(t, ".local/bin/claude", "#!/bin/sh\necho '2.1.330 (Claude Code)'\n", 0o755)
 }
@@ -96,11 +93,9 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	if !strings.HasPrefix(f.Summary(), "Claude Code 2.1.330 · Linux ") {
 		t.Errorf("summary %q", f.Summary())
 	}
-	// 记下的指纹对得上才连
 	if _, err := ProbeWithTZ(b.links, b.host.Target, b.host.HostKey, "", ""); err != nil {
 		t.Errorf("expected key: %v", err)
 	}
-	// 自动探测带回通过认证的私钥标识
 	wrongKey, goodKey := sshtest.NewKey(t), sshtest.NewKey(t)
 	authServer := sshtest.Start(t, t.TempDir(), goodKey.PublicKey())
 	authLinks := sshlink.NewLinks(stubMultiAuth{ids: []string{"k-wrong", "k-good"}, signers: []ssh.Signer{wrongKey, goodKey}}, time.Minute)
@@ -172,7 +167,6 @@ func TestParseProbe(t *testing.T) {
 	}
 }
 
-// events 收 Serve 的回调，给测试按顺序等。
 type events struct {
 	mu       sync.Mutex
 	updates  []hostlink.SessionsUpdate
@@ -208,7 +202,6 @@ func (e *events) problem(why string) {
 	e.changed <- struct{}{}
 }
 
-// waitFor 等 cond 成立，最多 20 秒（serve 合并变化要等 2 秒）。
 func (e *events) waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.After(20 * time.Second)
@@ -244,7 +237,6 @@ func loadTestHelper(t testing.TB) *hostlink.Program {
 	return testHelperTmpl.Clone()
 }
 
-// 正式版的 zeta-helper 让主机从那个版本的 Release 下载（资产名同 tools/release 的 helperAsset）；测试版没有地方下。
 func TestProgramDownloadFollowsBuild(t *testing.T) {
 	t.Parallel()
 	if programDownload("zeta-helper", appversion.Version{Code: 7, Name: "0.7.6-dev.3+gabc1234"}) != nil {
@@ -255,7 +247,6 @@ func TestProgramDownloadFollowsBuild(t *testing.T) {
 	}
 }
 
-// 正式版和手机正式版同包，别的构建和手机测试版同包（docs/desktop.md）。
 func TestLinuxNameFollowsBuild(t *testing.T) {
 	t.Parallel()
 	if linuxName(true) != "zeta" || linuxName(false) != "zeta-dev" {
@@ -266,7 +257,6 @@ func TestLinuxNameFollowsBuild(t *testing.T) {
 	}
 }
 
-// 经手机 Debian 的 OpenSSH 连不上时它说的几种原因，各翻成一句按界面语言说的话；认不出的原样给最后一行，过长截断。
 func TestOpenSSHProblem(t *testing.T) {
 	long := strings.Repeat("长", 250)
 	cases := []struct{ stderr, zh, en string }{
@@ -296,7 +286,6 @@ func TestOpenSSHProblem(t *testing.T) {
 	}
 }
 
-// 兼容旧版核心不返回 harness 字段，或返回大小写/空白不规范的值：host 解析入口统一归一。
 func TestParseNormalizedSessions(t *testing.T) {
 	t.Parallel()
 	line := []byte(`{"full":true,"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":" AGY "},{"id":"c","file":"/h","harness":"other"}]}`)
@@ -312,7 +301,6 @@ func TestParseNormalizedSessions(t *testing.T) {
 	}
 }
 
-// NewDevicesWithLinks 直接复用调用方传入的 *sshlink.Links 与 *hostlink.Program，不另建也不替换。
 func TestNewDevicesWithLinksReusesProvidedLinks(t *testing.T) {
 	t.Parallel()
 	links := sshlink.NewLinks(stubMultiAuth{}, time.Minute)

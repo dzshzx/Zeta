@@ -11,12 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// cleanupRun 是一次在跑的工作流：改完了，正在审查（一个失败、两个在跑、一个在排队），返修还没开始。
 var cleanupRun = `{"id":"wf1","type":"local_workflow","kind":"agent","description":"按清单清理四个仓并审查返修","tool_use_id":"toolu_wf1",
  "started_at":` + ms(now.Add(-226*time.Second)) + `,"state":"running","running":true,"workflow":{"name":"history-cleanup-followups","tokens":715000,"phases":[
  {"title":"修改","total":4,"done":4},{"title":"审查","total":6,"done":2,"failed":1,"running":2,"queued":["审查:保留期安全"]},{"title":"返修","total":0}]}}`
 
-// cleanupEnded 是同一次工作流做完以后。
 var cleanupEnded = `"process":true,"tasks":[],"agent_tree":{"roots":[],"totalNodes":0,"workflows":[{"id":"wf1","toolUseId":"toolu_wf1",
  "title":"按清单清理四个仓并审查返修","status":"completed","startedAt":` + ms(now.Add(-320*time.Second)) + `,"endedAt":` + ms(now) + `,
  "workflow":{"name":"history-cleanup-followups","phases":[{"title":"修改","total":4,"done":4},{"title":"审查","total":6,"done":5,"failed":1}]}}]}`
@@ -27,7 +25,6 @@ func cleanupNode(id, phase, label, status, rest string, seconds int) string {
 		`,"startedAt":` + ms(from) + `,"updatedAt":` + ms(from.Add(time.Duration(seconds)*time.Second)) + `}`
 }
 
-// cleanupAgents 是这次工作流各个子代理的明细（conv.agent_tree）。
 var cleanupAgents = `{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":0,"nodes":[` + strings.Join([]string{
 	`{"id":"wf1","parentId":"s1","depth":1,"typeName":"workflow","status":"waiting"}`,
 	cleanupNode("m1", "修改", "修改:文档仓", "completed", `"tokens":52000,"summary":"删掉 12 处过时说明"`, 92),
@@ -41,14 +38,12 @@ var cleanupAgents = `{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","tot
 	cleanupNode("r5", "审查", "审查:指纹与名册契约", "completed", `"tokens":62000,"summary":"一处注释过时，其余通过"`, 58),
 }, ",") + `]}`
 
-// cleanupChat 是发起它的那轮对话，后面又聊了两轮。
 const cleanupChat = `[{"kind":"user","id":"u1","text":"按清单把四个仓清一遍，改完要审查"},
  {"kind":"work","id":"k1","steps":[{"kind":"tool","id":"toolu_wf1","name":"Workflow","status":"success","input":{"name":"history-cleanup-followups"}}]},
  {"kind":"answer","id":"a1","text":"已经开始，跑完我会告诉你结果。"},
  {"kind":"user","id":"u2","text":"发版脚本里的版本号是在哪改的？"},{"kind":"answer","id":"a2","text":"在 build.gradle.kts 里，发版流程会自动递增，不用手动改。"},
  {"kind":"user","id":"u3","text":"那顺便把旧的说明删掉"},{"kind":"answer","id":"a3","text":"已删掉，文档里另外两处引用也一起改了。"}]`
 
-// powerMembers 是一支协同队伍的名册；工作板上的多一份正在做的事。
 func powerMembers(board bool) string {
 	var out []string
 	for _, m := range [][5]string{
@@ -99,11 +94,8 @@ const powerChat = `[{"kind":"user","id":"u1","text":"组个 swarm 治理前后�
  {"kind":"work","id":"k2","steps":[{"kind":"tool","id":"s2","name":"run_command","status":"success","swarm":true,"input":{"CommandLine":"swarm add monitor"}}]},
  {"kind":"user","id":"u2","text":"现在哪块最慢？"},{"kind":"answer","id":"a2","text":"中枢那块。刚审查出 3 处问题，hub-delta 正在改。"}]`
 
-// rows 是读屏名字为 name 的按钮个数。
 func (f *chatFixture) rows(name string) int { return len(uitest.Buttons(f.tt, name)) }
 
-// 工作流在跑时：胶囊写「工作流 N」，右侧栏一张卡列出各阶段，不再出现「后台运行」卡；聊天里发起的那一步后面留一行记录，
-// 点卡底部和点记录都打开工作流页。
 func TestWorkflowRunInRailAndStream(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -114,7 +106,6 @@ func TestWorkflowRunInRailAndStream(t *testing.T) {
 	if n := f.rows("按清单清理四个仓并审查返修"); n != 1 {
 		t.Fatalf("聊天里要正好一行记录，有 %d 行", n)
 	}
-	// 发起它的那一步由记录行代替，不再单独画一张步骤卡
 	f.notSee(t, "运行工作流")
 	// 用时每秒走字
 	f.app.now = func() time.Time { return now.Add(time.Second) }
@@ -134,7 +125,6 @@ func TestWorkflowRunInRailAndStream(t *testing.T) {
 		}
 	}
 
-	// 做完以后：右侧栏没有它了，聊天里那行写结局，后台任务页里还找得到
 	f.push(cleanupEnded)
 	f.notSee(t, "查看每个子代理", "工作流 2")
 	f.see(t, "10 个子代理 · 1 个失败 · 5 分 20 秒")
@@ -146,7 +136,6 @@ func TestWorkflowRunInRailAndStream(t *testing.T) {
 	f.notSee(t, "停止")
 }
 
-// 工作流页：正在做的阶段展开、做完的收起，点标题行切换；子代理点开完整步骤，排队的点不了；停止要先确认。
 func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -157,7 +146,6 @@ func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 	f.see(t, "已结束", "2 个运行中", "1 个失败", "用时 3 分 46 秒", "共 715K Token",
 		"审查:文档配置一致", "接口返回 400：请求内容过长", "Haiku 5.5 · 38 秒 · 41K Token", "审查:保留期安全", "排队中", "4/4 · 1 分 55 秒")
 	f.notSee(t, "修改:手册", "正在读取…")
-	// 页面算过一次后，明细和模型清单再变都要跟上
 	f.pushEvent(strings.Replace(cleanupAgents, "读取 internal/storage/migrate.go", "运行 go vet ./...", 1))
 	f.see(t, "运行 go vet ./...")
 	f.push(`"models":[{"value":"claude-haiku-5-5","displayName":"小俳句"}]`)
@@ -187,7 +175,6 @@ func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 	}
 }
 
-// 协同队伍还在时：胶囊写「协同 N」，右侧栏列出整队的名字、身份和正在做的；聊天里只在第一次加成员的地方留一行记录。
 func TestSwarmCrewInRailAndStream(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -204,12 +191,10 @@ func TestSwarmCrewInRailAndStream(t *testing.T) {
 	}
 	f.click(t, "返回")
 
-	// 出错的成员在名单里看得出来
 	f.push(`"swarm":{"title":"前后台耗电治理与渲染优化","workingCount":1,"alertCount":1,"members":[{"name":"hub-delta","role":"worker","kind":"build","status":"waiting","alertKind":"error"}]}`)
 	f.see(t, "hub-delta", "出错")
 }
 
-// 窗口放不下右侧栏时，同样的内容在输入框上方：收起时一行，点开是整张卡；放得下时不重复出现。
 func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -242,7 +227,6 @@ func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
 	f.notSee(t, "2 个工作流正在运行")
 }
 
-// 协同工作板：宽窗口成员与消息板并排，窄窗口分两个页签；最新的消息在最上面，更早的在最底下载入。
 func TestSwarmBoardLayoutAndOrder(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -277,7 +261,6 @@ func TestSwarmBoardLayoutAndOrder(t *testing.T) {
 	f.notSee(t, "已交办 5 个成员")
 }
 
-// 停在最上面时新消息直接出现；往下翻着时来了新消息，正看的那条不动。
 func TestSwarmNewMessageKeepsPlace(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -313,7 +296,6 @@ func TestSwarmNewMessageKeepsPlace(t *testing.T) {
 	}
 }
 
-// 协同工作板一个成员都读不出来时，右侧栏照样留一张卡说原因，并能打开看板。
 func TestSwarmBoardWithoutMembersStaysReachable(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

@@ -33,16 +33,9 @@ import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.rememberConfigClient
 import com.dzshzx.zeta.ui.setup.runConfig
 
-/*
- * 一台主机上新对话的默认值：读写那台 Claude Code 自己的设置（~/.claude/settings.json，[DeviceSettingsStore.claudeDefaults]），
- * 和那边终端里 /model、/effort 存为默认是同一份，所以每台主机各是各的。对话里选的只管那个对话，不改这里。
- */
-
-/** 还没读到工具 [harness] 的设置（环境没就绪、读失败）时的一行（主机页的「新对话默认」一组只剩它，默认思考强度页同样）。 */
 private fun notReadFor(harness: String): String =
     Strings.settingsDefaultsNotRead(Harnesses.title(harness))
 
-/** 没设默认模型时「默认模型」的值：用账号时是工具内置的默认，走中转时跟随设备设置。 */
 internal fun defaultModelFollowLabel(choices: HubModelChoices, harness: String): String =
     if (choices.isRelay) harnessFollowLabel(harness)
     else Strings.settingsDefaultsModelBuiltin(Harnesses.title(harness))
@@ -59,7 +52,6 @@ internal fun effortFooter(waiting: Boolean, harness: String): String {
     }
 }
 
-/** 改主机 [backend] 上的一项默认值：在后台写那台的 settings.json，写成了更新设备设置缓存，没写成弹一句原因。 */
 @Composable
 private fun rememberDefaultsWriter(
     backend: String,
@@ -119,7 +111,6 @@ private fun rememberDefaultsWriter(
     }
 }
 
-/** 「默认模型」由核心按来源写入；跟随是清除当前来源的覆盖。 */
 @Composable
 internal fun DefaultModelPreference(
     backend: String,
@@ -147,7 +138,6 @@ internal fun DefaultModelPreference(
     }
 }
 
-/** 思考强度按模型分档的工具的「默认思考强度」内联下拉：档位、当前值与是否允许清回默认直接取自中枢下发的 [HubEffortConfig]。 */
 @Composable
 internal fun PerModelEffortPreference(
     backend: String,
@@ -170,7 +160,6 @@ internal fun PerModelEffortPreference(
     }
 }
 
-/** Codex 的「默认速度」（config.toml 的 service_tier）：选项由中枢按各模型能用的档位列好，没设时是第一项（标准）。 */
 @Composable
 internal fun DefaultSpeedPreference(backend: String, harness: String) {
     val deviceSettings = LocalDeviceSettings.current
@@ -180,7 +169,6 @@ internal fun DefaultSpeedPreference(backend: String, harness: String) {
         title = Strings.settingsDefaultsSpeed(),
         choices = speeds,
         value = deviceSettings.claudeDefaults(backend, harness)?.speed ?: speeds.first().first,
-        // 配置里写着当前套餐用不了的档位
         unknown = { it.replaceFirstChar(Char::uppercase) },
         followLabel = null,
     ) { value ->
@@ -207,7 +195,6 @@ private fun TokenChoicePreference(
     }
 }
 
-/** Codex 的「自动压缩阈值」（~/.codex/config.toml 的 model_auto_compact_token_limit）。 */
 @Composable
 internal fun AutoCompactLimitPreference(
     backend: String,
@@ -227,7 +214,6 @@ internal fun AutoCompactLimitPreference(
     }
 }
 
-/** Codex 的「自动压缩计数范围」（model_auto_compact_token_limit_scope）：默认 / 全量上下文 / 前缀后正文。 */
 @Composable
 internal fun AutoCompactLimitScopePreference(
     backend: String,
@@ -247,10 +233,6 @@ internal fun AutoCompactLimitScopePreference(
     }
 }
 
-/**
- * 「上下文窗口」：settings.json 的 autoCompactWindow，会话用到这么多 token 就算满，自动压缩按它算；跟随是删掉它，按模型本身的窗口。 设置里是别的数
- * （终端里改的）时照样列出来。已经在跑的对话下次起进程时生效。
- */
 @Composable
 internal fun CompactWindowPreference(
     backend: String,
@@ -269,10 +251,6 @@ internal fun CompactWindowPreference(
     }
 }
 
-/**
- * 「默认权限模式」（另有全部放行的工具叫「默认模式」）：列工具描述里的模式，写那种工具自己的设置（Claude Code 的 permissions.defaultMode、Antigravity
- * 的 agentMode）。
- */
 @Composable
 internal fun DefaultPermissionModePreference(
     backend: String,
@@ -293,10 +271,6 @@ internal fun DefaultPermissionModePreference(
     }
 }
 
-/**
- * 「默认工具放行」（[com.dzshzx.zeta.core.HarnessCaps.toolPermission]，Antigravity 的 settings.json 的
- * toolPermission，没写时核心答逐项审核），模式不动。选全部放行以后，之后开始的对话的 「本对话全部放行」开着且关不掉（核心定）。
- */
 @Composable
 internal fun DefaultToolPermissionPreference(
     backend: String,
@@ -315,10 +289,6 @@ internal fun DefaultToolPermissionPreference(
     }
 }
 
-/**
- * 「默认思考强度」（思考强度分固定几档的工具 [harness]）：右边的值列出各模型的设置（和同组下拉行一样写在右边，放不下时省略），点开逐个模型改
- * （[DefaultEffortScreen]）。设置还没读到时整组只有一行说明（[DefaultsGroupPending]），不画这一行。
- */
 @Composable
 internal fun DefaultEffortEntry(
     backend: String,
@@ -336,10 +306,6 @@ internal fun DefaultEffortEntry(
     )
 }
 
-/**
- * 设置 › 一台主机 › 默认思考强度（工具 [harness] 的）：当前主力模型与已单独配置的旧模型各一行，未单独配置的旧版与其他模型统一由末尾「其他模型」（顶层
- * `effortLevel`）接管；「跟随」是删掉该项配置。
- */
 @Composable
 internal fun DefaultEffortScreen(
     backend: String,
@@ -390,7 +356,6 @@ internal fun DefaultEffortScreen(
     }
 }
 
-/** 各模型一行（「跟随」叫 [followLabel]），行过滤与分档规则由中枢统一投影下发；未单独配置的旧版与其他模型统一归入末尾「其他模型」。 */
 private fun PreferenceGroupScope.effortItems(
     rows: List<HubEffortRow>,
     followLabel: String,
@@ -412,10 +377,6 @@ private fun PreferenceGroupScope.effortItems(
     }
 }
 
-/**
- * 「Opus 5.5 超高，Fable 5.2 高」：优先使用中枢统一投影的 [HubEffortConfig.rows] 标题，使外层摘要与配置页内模型展示名一致； 未携带投影时回退
- * [choices]（见 [HubModelChoices.idName]）；只有顶层的就是那一档，都没设时说由工具 [harness] 定。
- */
 internal fun effortSummary(
     defaults: ClaudeDefaults,
     choices: HubModelChoices,
@@ -463,11 +424,6 @@ internal fun effortSummary(
     }
 }
 
-/**
- * 设置首页一台主机那一行右边的值：默认模型和它的默认思考强度，比如「Opus 5.5 · 超高」。未指定模型时写「内置默认」（主机页下拉里 「Claude Code
- * 内置默认」的短说法，首页地方小；走中转时和下拉一样写 [defaultModelFollowLabel]）；非默认别名按中枢清单 [choices] 映射到完整 ID
- * 再查按模型存的思考强度，没单独设时用顶层那一档，都没设时只写模型。
- */
 internal fun hostDefaultsSummary(
     defaults: ClaudeDefaults,
     choices: HubModelChoices,
@@ -487,10 +443,6 @@ internal fun hostDefaultsSummary(
     return listOfNotNull(name, effort).joinToString(" · ")
 }
 
-/**
- * 主机 [backend] 上还没读到工具 [harness] 的设置时，「新对话默认」一组里只放这一行：能用时是正在读取，用不了时说读不到和为什么（[hostProblem]）。
- * 一行行灰着各写一遍「尚未读取」、右边又显示跟随之类的值，会让人以为读到了。
- */
 @Composable
 internal fun DefaultsGroupPending(
     backend: String,
@@ -512,7 +464,6 @@ internal fun DefaultsGroupPending(
     }
 }
 
-/** 模型下拉还没拿到清单、只能灰着时副标题写的原因：设备能用就是正在读取，用不了是设备的状态（[hostProblem]）。 */
 internal fun modelListPending(
     deviceSettings: DeviceSettingsStore,
     backend: String,

@@ -17,10 +17,6 @@ import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 
-/**
- * 行内构建的输入。[source] 与解析的文本等长、偏移一一对应，但取的是调用方的原文（`\(` 换成的 `$$` 在这里还是 `\(`）， 所有显示出来的字都从它取。[links]
- * 是引用式链接定义（标签已规整），流式中途为 null，引用式链接一律按原文显示。
- */
 internal class InlineContext(
     val source: String,
     val style: MarkdownInlineStyle,
@@ -29,14 +25,12 @@ internal class InlineContext(
 
 internal class InlineResult(val text: AnnotatedString, val maths: List<InlineMath>)
 
-/** 把一个段落（标题内容、表格单元格）的行内语法树换成富文本：记号不显示，行内公式处写原文并挂上占位键，首尾空白去掉。 */
 internal fun buildInline(nodes: List<ASTNode>, context: InlineContext): InlineResult {
     val emitter = InlineEmitter(context)
     emitter.siblings(nodes)
     return emitter.finish()
 }
 
-/** 同一层兄弟里的一项：普通节点、一串强调记号、一对 `<kbd>` 包住的内容。 */
 private sealed interface InlineItem {
     class Node(val node: ASTNode) : InlineItem
 
@@ -71,7 +65,6 @@ private class InlineEmitter(private val context: InlineContext) {
     private val style = context.style
     private val out = AnnotatedString.Builder()
 
-    /** 还没写进 [out] 的普通文字：整段一起解码转义和实体，记号切开的转义也能认出来。 */
     private val pending = StringBuilder()
     private val maths = ArrayList<InlineMath>()
     private var afterLineBreak = false
@@ -90,7 +83,6 @@ private class InlineEmitter(private val context: InlineContext) {
         var start = 0
         var end = text.length
         while (start < end && text[start].isLeadingSpace()) start++
-        // 块末尾的空白全部去掉，包括行内代码收尾的窄空格：底块右缘紧贴字形，表格列宽也不被它撑开
         while (end > start && text[end - 1].isWhitespace()) end--
         if (start == 0 && end == text.length) return InlineResult(built, maths)
         val trimmed = built.subSequence(start, end)
@@ -117,7 +109,6 @@ private class InlineEmitter(private val context: InlineContext) {
         pending.setLength(0)
     }
 
-    /** 一层兄弟节点：先分出强调记号和 `<kbd>`，按宽松规则给记号配对，再依次写出。 */
     fun siblings(nodes: List<ASTNode>) {
         val items = plan(nodes)
         val partner = pairMarkers(items)
@@ -190,7 +181,6 @@ private class InlineEmitter(private val context: InlineContext) {
     private fun isTag(node: ASTNode, tag: Regex) =
         node.type == MarkdownTokenTypes.HTML_TAG && tag.matches(text(node))
 
-    /** 一层兄弟里 `</kbd>` 的位置：第一次要找时扫一遍，之后按开头的位置往前走，落单的 `<kbd>` 很多时也不反复扫到行尾。 */
     private inner class KbdCloses(private val nodes: List<ASTNode>) {
         private var closes: IntArray? = null
         private var cursor = 0
@@ -208,7 +198,6 @@ private class InlineEmitter(private val context: InlineContext) {
         }
     }
 
-    /** 解析器没消化掉的 `*`、`**`、`~~` 再配一次对：开头记号后面紧跟非空白，结尾记号前面紧跟非空白，同种同长才配，就近配对。 返回每一项配上的另一项下标，没配上为 -1。 */
     private fun pairMarkers(items: List<InlineItem>): IntArray {
         val partner = IntArray(items.size) { -1 }
         val stack = ArrayList<Int>()
@@ -234,7 +223,6 @@ private class InlineEmitter(private val context: InlineContext) {
         return before != null && !before.isWhitespace()
     }
 
-    /** 栈里离得最近的同种同长开头记号在栈里的下标，没有时 -1。 */
     private fun matchingOpener(items: List<InlineItem>, stack: List<Int>, item: InlineItem.Marker) =
         stack.indexOfLast {
             val other = items[it] as InlineItem.Marker
@@ -252,7 +240,6 @@ private class InlineEmitter(private val context: InlineContext) {
 
     private fun text(node: ASTNode): String = source.substring(node.startOffset, node.endOffset)
 
-    /** 写了非空白的东西：换行后的缩进跳过、硬换行后的换行合并到此为止。 */
     private fun markText() {
         afterLineBreak = false
         justBroke = false
@@ -278,7 +265,6 @@ private class InlineEmitter(private val context: InlineContext) {
             in SkippedTokens -> Unit
             MarkdownTokenTypes.HTML_TAG ->
                 if (LineBreakTag.matches(text(node))) {
-                    // 和硬换行一样：紧跟的换行合并进来，下一行行首的空白跳过
                     pending.append('\n')
                     justBroke = true
                     afterLineBreak = true
@@ -324,7 +310,6 @@ private class InlineEmitter(private val context: InlineContext) {
         }
     }
 
-    /** 强调类节点：去掉两头的分隔记号（最多 [max] 个），中间按样式写。 */
     private fun styled(node: ASTNode, delimiter: IElementType, max: Int, span: SpanStyle) {
         val children = node.children
         var lead = 0
@@ -359,7 +344,6 @@ private class InlineEmitter(private val context: InlineContext) {
         out.withInlineCode(style.codeColor) { append(code) }
     }
 
-    /** 能放行的网址写成可点链接，不放行时只写文字（文字里的其他样式保留）。 */
     private inline fun link(url: String?, content: () -> Unit) {
         val safe = url?.let(::safeLinkUrl)
         flush()
@@ -423,7 +407,6 @@ private class InlineEmitter(private val context: InlineContext) {
         link(url) { pending.append(url) }
     }
 
-    /** 图片不加载，显示成替代文字（为空时显示地址），地址能放行时是可点的链接。 */
     private fun image(node: ASTNode) {
         val target =
             node.children.firstOrNull {
@@ -449,7 +432,6 @@ private class InlineEmitter(private val context: InlineContext) {
         link(url) { pending.append(alt.ifEmpty { url.orEmpty() }) }
     }
 
-    /** 行内公式：排得了时写原文（换行换成空格）并挂占位键；排不了时原文照普通文字显示。 */
     private fun math(node: ASTNode) {
         val open = node.children.first()
         val close = node.children.last()
@@ -487,7 +469,6 @@ private class InlineEmitter(private val context: InlineContext) {
     }
 }
 
-/** 块首要去掉的空白：普通空格、制表、换行。块首行内代码前面的窄空格保留，它是底块左边的留白。 */
 private fun Char.isLeadingSpace() = this == ' ' || this == '\t' || this == '\n' || this == '\r'
 
 /** 引用式链接的标签规整：去掉方括号，不分大小写，连续空白算一个。 */
@@ -544,7 +525,6 @@ internal fun decodeText(raw: String): String {
     return out.toString()
 }
 
-/** [at] 处（`&`）的实体：认得时返回（替换文字，实体之后的位置），否则 null。 */
 private fun entityAt(raw: String, at: Int): Pair<String, Int>? {
     // 实体名最长 MAX_ENTITY_NAME 个字符：`;` 只在这个范围里找，不往后扫整段
     var semi = -1

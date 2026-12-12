@@ -8,9 +8,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 出了事要挂在界面上、过一会儿还看得见的话（聊天窗格打不开的原因、账号页的出错、接管没成等），存成出事的数据（err、参数），
-// 显示时再出字：换了语言跟着变。这里是存下来的出错怎么说。
-
 // ErrorText 是 err 按界面现在的语言怎么说：核心答的出错（*hostlink.ReplyError，code 是核心文字表的键）按 code 和 args
 // 重新出字（取字规则见 `corelocales.Msg.InOr`）；别的（包了一层的、主机或 Claude Code 给的原文）是 err.Error()。err 为 nil 时是空。
 func ErrorText(err error) string {
@@ -33,7 +30,6 @@ func Wrap(err error, how func(string) string) error {
 	return &saying{say: func() string { return how(ErrorText(err)) }, err: err}
 }
 
-// saying 是 Err、Wrap 给的出错；用指针，Err 给的能当哨兵错误用 == 比较。
 type saying struct {
 	say func() string
 	err error

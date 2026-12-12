@@ -96,7 +96,6 @@ private const val BandFadeDurationMs = 100
 private val CenteredTitleMinEdgePadding = 16.dp
 internal const val PageTopBarBackgroundTag = "page_top_bar_background"
 
-/** 顶栏、底栏与页面边缘使用的窗口安全区（状态栏、导航栏与挖孔），不订阅软键盘，避免打字或键盘动画触发无关重组。 */
 @Composable
 fun barSafeInsets(): WindowInsets {
     val cutout = WindowInsets.displayCutout
@@ -104,36 +103,25 @@ fun barSafeInsets(): WindowInsets {
     return remember(cutout, bars) { cutout.union(bars) }
 }
 
-/** 需随软键盘抬起的输入底栏安全区（状态栏、导航栏、挖孔与软键盘）。 */
 @Composable fun barSafeWithImeInsets(): WindowInsets = WindowInsets.safeDrawing
 
-/** 玻璃顶栏主行高度（按钮与标题的垂直居中基准），侧栏顶栏与查看器页复用同一口径。 */
 val PageTopBarRowHeight = TopAppBarDefaults.CollapsedHeight
 
-/** 玻璃顶栏主行下方预留的过渡间距。 */
 val PageTopBarBottomPadding = TopAppBarDefaults.LargeTitleBottomPadding
 
 /** 玻璃顶栏不含顶部状态栏/挖孔的总高度（[PageTopBarRowHeight] + [PageTopBarBottomPadding]）。 */
 val PageTopBarTotalHeight = PageTopBarRowHeight + PageTopBarBottomPadding
 
-/** 顶栏右侧多个独立玻璃圆钮之间的标准间距。 */
 private val PageTopBarActionGap = 8.dp
 
-/** 顶栏渐变色带向下探出栏底的柔和延展高度。 */
 private val TopBarBandOverhang = 16.dp
 
-/** 顶栏渐变色带在栏底以上开始渐隐的距离，确保标题与副标题落在高不透明度区段内不与下方正文叠字。 */
 private val TopBarBandFadeInset = 24.dp
 
-/** 顶栏渐变色带顶部最高不透明度，对标 Miuix 玻璃顶栏的柔和压底。 */
 private const val TopBarBandMaxAlpha = 0.96f
 
 private const val TopBarBandSteps = 16
 
-/**
- * 顶栏固定底端渐隐色带（对标 Miuix `GlassTopAppBar` 内部 `TopAppBarFixedFadeBrush`）： 上方区段保持 [TopBarBandMaxAlpha]
- * 托住状态栏、主标题与副标题，仅底端固定高度按五次平滑阶跃渐隐至透明， 并在栏底向下延展 [TopBarBandOverhang] 消除硬边；不占布局高度，也不分配离屏层。
- */
 @Composable
 internal fun TopBarBand(
     surface: Color,

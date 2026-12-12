@@ -103,7 +103,6 @@ func (s State) computeTurnActivity(list []items.Item, locale string) TurnActivit
 }
 
 func activeListTurnActivity(list []items.Item, locale string, msgs locales.Messages) (TurnActivity, bool) {
-	// 从末尾往前找当前仍在进行中的流式正文或工作组：跳过刚创建的空流式占位块。
 	for i := len(list) - 1; i >= 0; i-- {
 		it := list[i]
 		if (it.Kind == items.Answer || it.Kind == items.Thought) && it.Streaming {

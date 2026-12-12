@@ -71,7 +71,6 @@ func (a *fakeAgy) answer(method string, params map[string]any) (any, bool, error
 	return nil, false, nil
 }
 
-// last 是最后收到的改动（方法名和参数的 JSON）。
 func (a *fakeAgy) last(t *testing.T) (string, string) {
 	t.Helper()
 	if len(a.calls) == 0 {
@@ -90,7 +89,6 @@ func newAgyFixture(t *testing.T, a *fakeAgy) *fixture {
 	return f
 }
 
-// switchNames 是页上各个开关的读屏名字。
 func (f *fixture) switchNames() []string {
 	f.tt.Frame()
 	var out []string
@@ -102,7 +100,6 @@ func (f *fixture) switchNames() []string {
 	return out
 }
 
-// switchOn 是读屏名字是 name 的开关开着没有。
 func (f *fixture) switchOn(name string) bool {
 	f.t.Helper()
 	f.tt.Frame()
@@ -115,7 +112,6 @@ func (f *fixture) switchOn(name string) bool {
 	return false
 }
 
-// 钩子页：列出用户的和插件带来的钩子，插件的只读、没有开关和按钮；开关、新建、删除（先确认）都交给核心，页面换成核心回的清单。
 func TestAgyHooksPage(t *testing.T) {
 	a := &fakeAgy{hooks: []coreapi.AgyHookEntry{
 		{Name: "lint", Scope: "user", Enabled: true, Event: "PreToolUse", Command: "npm run lint"},
@@ -215,7 +211,6 @@ func TestAgyHookTimeoutValidation(t *testing.T) {
 	}
 }
 
-// 插件页：名字、版本和说明；开关、安装（去掉首尾空白）、卸载（先确认）都交给核心，页面换成核心回的清单。
 func TestAgyPluginsPage(t *testing.T) {
 	a := &fakeAgy{plugins: []coreapi.AgyPlugin{{Name: "acme", Version: "1.2.0", Description: "格式化", Enabled: true}}}
 	f := newAgyFixture(t, a)
@@ -246,7 +241,6 @@ func TestAgyPluginsPage(t *testing.T) {
 	}
 }
 
-// Sidecar 页：没有说明的写它的 ID；开关交给核心，页面换成核心回的清单。
 func TestAgySidecarsPage(t *testing.T) {
 	a := &fakeAgy{sidecars: []coreapi.AgySidecar{
 		{ID: "web", DisplayName: "Web 预览", Description: "本地预览服务"},
@@ -267,7 +261,6 @@ func TestAgySidecarsPage(t *testing.T) {
 	}
 }
 
-// clickButtonN 点第 n 个（从 0 数）名叫 name 的按钮。
 func (f *fixture) clickButtonN(name string, n int) {
 	f.t.Helper()
 	f.tt.Frame()

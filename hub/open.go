@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// openRequest 是聊天窗格与后台共用的对话打开参数，统一经 openConv 查重、切焦点与分配稳定 convID。
 type openRequest struct {
 	foreground    bool
 	keepAlive     bool
@@ -31,7 +30,6 @@ type openRequest struct {
 	done          func(conv *chat.Conversation, convID string, err error)
 }
 
-// isConvActive 报告对话此刻是否仍在进行（在回答、等确认、有运行中的后台任务，或断线前仍在回答并等待重连恢复）。
 func isConvActive(conv *chat.Conversation) bool {
 	if conv == nil {
 		return false
@@ -43,8 +41,6 @@ func isConvActive(conv *chat.Conversation) bool {
 	return len(st.Prompts) > 0 || st.ActiveBackgroundCount() > 0
 }
 
-// openConv 是中枢唯一的对话打开入口：在 convTable 单表内按对话身份（设备加会话号，没有会话号时加 key）统一判重。
-// 已经开着或正在打开的直接复用或切焦点，不打开第二份，稳定 convID 保持不变。主线程上调用。
 func (h *Hub) openConv(req openRequest) string {
 	notify := func(conv *chat.Conversation, convID string, err error) {
 		if req.done != nil {
@@ -116,7 +112,6 @@ func (h *Hub) reuseExisting(req openRequest, notify func(*chat.Conversation, str
 		return e.id, true
 
 	default:
-		// 仅在设备离线时命中前台失败占位
 		if req.foreground {
 			return e.id, true
 		}
@@ -287,7 +282,6 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 	h.run(func() {
 		var cwdProblem error
 		if checkCwd {
-			// 查不成（连不上等）时不拦：打开时会报连不上
 			cwdProblem, _ = h.files.CheckDir(x, chatSpec.Cwd)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
@@ -343,7 +337,6 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	e.key = cmp.Or(conv.Key(), e.key)
 	e.touchUrgent(h.convs)
 
-	// 若该对话既不在前台也不带 keepAlive，且也不是开启 trackRunning 后的进行中对话：静默释放。
 	inForeground := h.convs.foregroundID == e.id
 	if !inForeground {
 		e.syncBackgroundState(conv.State())
@@ -368,7 +361,6 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 		done("background")
 	}
 
-	// 将最新手机工具配置、away/silent 状态与按实际 harness 刷新的 options 同步到刚就绪的对话，补齐打开途中变化的配置。
 	openedHarness := sessionproto.NormalizeHarness(cmp.Or(conv.State().Harness, e.session.Harness))
 	h.refreshOpenedOptions(e, conv, openedHarness)
 	h.syncOneConvAway(conv)
@@ -402,7 +394,6 @@ func (h *Hub) finishFailedOpening(e *convEntry, conn *chatConn, cwdProblem error
 
 	inForeground := h.convs.foregroundID == e.id
 	if inForeground && e.keyOnly && isConversationGone(err) {
-		// 按 key 接回失败且核心确认对话已不存在：沿用同一 convID 回退为新对话重新打开
 		e.key = ""
 		e.keyOnly = false
 		e.checkCwd = true
@@ -441,8 +432,6 @@ func isConversationGone(err error) bool {
 	return errors.As(err, &coded) && coded.Code() == "conversation_gone"
 }
 
-// hasUnnamedPending 扫单表报告设备 backend 上是否存在尚不知道会话号的进行中或打开中对话：
-// 此时核心推来带会话号的 conv.activity 可能指的就是它，必须暂缓按忙闲打开，避免重复开第二份。
 func (h *Hub) hasUnnamedPending(backend string) bool {
 	for _, e := range h.convs.entries {
 		if e.backend != backend {
@@ -458,7 +447,6 @@ func (h *Hub) hasUnnamedPending(backend string) bool {
 	return false
 }
 
-// retryPendingActivity 在无会话号对话拿到会话号、停止活跃或结束打开后，按最近一份忙闲补查是否有其他进行中会话需要接回。
 func (h *Hub) retryPendingActivity(backend string) {
 	if !h.trackRunning || len(h.activity[backend]) == 0 || h.hasUnnamedPending(backend) {
 		return
@@ -466,9 +454,6 @@ func (h *Hub) retryPendingActivity(backend string) {
 	h.openRunningFromActivity(backend, h.activity[backend])
 }
 
-// abandonConnOpenings 在连接 c 关闭时作废其上的在途打开尝试，防止新连接上的重开误命中旧连接的在途请求。
-// 被作废的条目由调用方接着处理（换连法后 reopenBackend 重开，断开设备前已先关掉）；没人接手的
-// （例如同一条没连上过的连接上另一个对话打开失败、连接被丢掉）在本轮之后照常重开，不停在「打开中」。
 func (h *Hub) abandonConnOpenings(c *chatConn) {
 	var stranded []*convEntry
 	for _, e := range h.convs.entries {
@@ -490,15 +475,12 @@ func (h *Hub) abandonConnOpenings(c *chatConn) {
 	})
 }
 
-// reopenBackend 扫单表在设备 id 更换连接后，统一重开该设备的全部活跃对话（前台与后台共用同一条路径），稳定 convID 保持不变。
 func (h *Hub) reopenBackend(id string) {
 	for _, e := range h.convs.forBackend(id) {
 		h.reopenEntry(e)
 	}
 }
 
-// reopenEntry 在新连接上重新打开条目 e：沿用原 convID、焦点、keepAlive、unattended 与在途等待者，
-// 还没有会话号的按核心 key 接回。原连接已关闭，不再发 conv.close。
 func (h *Hub) reopenEntry(e *convEntry) {
 	if e == nil {
 		return

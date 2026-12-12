@@ -238,7 +238,6 @@ data class ToolStep(
     /** 工具调用开始与结束的时刻（Unix 毫秒），0 表示未知或尚未结束。 */
     override val startedAt: Long = 0L,
     val endedAt: Long = 0L,
-    /** 核心算好的样子：图标、标题、手机工具名。 */
     val look: ToolLook = ToolLook(),
 ) : WorkStep {
     /** 结果用界面语言说出来：核心写的按种类码出字，Claude Code 给的原样。 */
@@ -315,7 +314,6 @@ fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
         external = o.bool("external") == true,
         archived = o.bool("archived") == true,
         backend = backend,
-        // 核心没给这一项时（比它旧）当作还在运行，不把整个列表都灰掉
         live = o.bool("live") != false,
         harness = Harnesses.normalize(o.str("harness")),
     )

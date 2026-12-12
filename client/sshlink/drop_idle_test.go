@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// TestDropIdleDropsOnlyInactiveLinks 验证 DropIdle 只关闭 active==0 的空闲直连 SSH 连接，不误伤活跃通道。
 func TestDropIdleDropsOnlyInactiveLinks(t *testing.T) {
 	_, auth, h := device(t)
 	hIdle := h
@@ -44,7 +43,6 @@ func TestDropIdleDropsOnlyInactiveLinks(t *testing.T) {
 	}
 }
 
-// TestDropIdleMidDialCancelLeavesNoSocket 验证在途 SSH 握手被 ctx 取消并与 DropIdle 并发时，已建立的 TCP 连接会被全部关闭不残留。
 func TestDropIdleMidDialCancelLeavesNoSocket(t *testing.T) {
 	_, auth, h := device(t)
 	h.ID = "h-race"

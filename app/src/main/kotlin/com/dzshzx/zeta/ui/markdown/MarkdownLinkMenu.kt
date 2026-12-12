@@ -48,22 +48,15 @@ private const val PATH_CLIP_LABEL = "path"
 /** 命中超链接后的地址和该链接所在行的锚点矩形（控件局部像素坐标）。 */
 internal data class LinkHit(val url: String, val anchor: IntRect)
 
-/** 一次链接菜单会话：[seq] 递增保证每次挂载新锚点实例，避免复用上一次锚点的过期坐标。 */
 private data class ActiveLinkMenu(val seq: Int, val hit: LinkHit)
 
-/** 持有最新文字排版结果而不触发 Compose 重组。 */
 private class LayoutHolder {
     var value: TextLayoutResult? = null
 }
 
-/** 文本中是否包含可交互的网址链接注解。 */
 internal fun AnnotatedString.hasUrlLinks(): Boolean =
     getLinkAnnotations(0, length).any { it.item is LinkAnnotation.Url }
 
-/**
- * 为含超链接的 Markdown 文字块提供长按与鼠标右键菜单：无链接或当前宿主禁用长按菜单时直接透传渲染， 不额外包外层容器；仅当按下点精确落在超链接字形上时接管长按，避免与外层
- * `SelectionContainer` 冲突， 短按打开链接、垂直滚动列表和长按普通文字均照常工作。
- */
 @Composable
 internal fun MarkdownLinkMenuHost(
     text: AnnotatedString,
@@ -92,7 +85,6 @@ internal fun MarkdownLinkMenuHost(
             }
         }
     val onDismiss = remember { { showMenu = false } }
-    // 等新锚点完成布局与 onPlaced 后再展开菜单，确保 AnchoredMenu 读到当前链接的精确窗口坐标与宽度
     LaunchedEffect(activeMenu?.seq) {
         if (activeMenu != null) {
             withFrameNanos {}
@@ -104,7 +96,6 @@ internal fun MarkdownLinkMenuHost(
         propagateMinConstraints = true,
     ) {
         content(Modifier) { layoutHolder.value = it }
-        // 单独一层不传播最小尺寸约束的 overlay，避免表格单元格等 fillMaxWidth 约束拉宽锚点
         activeMenu?.let { current ->
             Box(Modifier.matchParentSize()) {
                 key(current.seq) { LinkAnchoredMenu(current.hit, showMenu, onDismiss) }
@@ -173,7 +164,6 @@ internal fun findLinkHit(layout: TextLayoutResult, pos: Offset): LinkHit? {
     return LinkHit(url, linkAnchorRect(layout, line, range.start, range.end))
 }
 
-/** 先按最近光标位置快速定位链接，若落在代理对低位或行内占位零宽框则回退扫描当前行的链接字符框。 */
 private fun findLinkRangeAt(
     text: AnnotatedString,
     layout: TextLayoutResult,
@@ -195,7 +185,6 @@ private fun findLinkRangeAt(
     }
 }
 
-/** 从最近光标位置精确定位实际包含 [pos] 的字符下标。 */
 private fun hitCharIndex(layout: TextLayoutResult, length: Int, pos: Offset): Int? {
     val offset = layout.getOffsetForPosition(pos)
     if (offset in 0 until length && layout.getBoundingBox(offset).contains(pos)) return offset
@@ -217,7 +206,6 @@ private fun rangeContainsPos(
     return false
 }
 
-/** 计算超链接在命中的 [line] 这一行上的水平包络框作为菜单锚点。 */
 private fun linkAnchorRect(
     layout: TextLayoutResult,
     line: Int,

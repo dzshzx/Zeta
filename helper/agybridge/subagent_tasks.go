@@ -20,8 +20,7 @@ const (
 	asyncIdleConfirmPolls    = 2
 	asyncFailConfirmPolls    = 2
 	subagentReviveGrace      = 10 * time.Second
-	// maxUnresolvedPolls：完成时没认出子代理的 invoke_subagent 最多再找这么多轮（约 30 秒），仍没有就不再找。
-	maxUnresolvedPolls = 20
+	maxUnresolvedPolls       = 20
 )
 
 type knownSubagent struct {
@@ -30,7 +29,6 @@ type knownSubagent struct {
 	agentType   string
 }
 
-// unresolvedSubagent 是一次完成时还没认出子代理的 invoke_subagent。
 type unresolvedSubagent struct {
 	callID string
 	tr     *trackedTool
@@ -230,8 +228,6 @@ func recipientFromSendMessage(raw json.RawMessage) string {
 	return strings.TrimSpace(s)
 }
 
-// reviveSubagentOnSendMessage 在父会话通过 send_message 唤醒已完成或已报错停下的子代理时，
-// 重新将其登记入后台任务并补发 task_started，避免任务栏漏显或在空闲后被误收。
 func (b *bridge) reviveSubagentOnSendMessage(callID string, tr *trackedTool) {
 	id := recipientFromSendMessage(tr.rawInput)
 	if !agystore.IsSessionID(id) || id == b.SessionID() {
@@ -276,8 +272,6 @@ func (b *bridge) deferSubagentCall(callID string, tr *trackedTool) {
 	b.ensureAsyncWatch()
 }
 
-// resolveUnresolvedSubagents 到父会话记录里接着找完成时没认出的子代理：找到了补发这次调用的结果、登记后台任务，
-// 找满 maxUnresolvedPolls 轮仍没有就放弃。读记录不占事件队列。
 func (b *bridge) resolveUnresolvedSubagents() {
 	if b.agyDir == "" {
 		return
@@ -323,7 +317,6 @@ func subagentCallArgs(tr *trackedTool) agystore.SubagentCallArgs {
 	return agystore.SubagentCallArgs{Role: tr.subagentRole, TypeName: tr.subagentType, Prompt: tr.subagentPrompt}
 }
 
-// startResolvedSubagent 认出了 u 的子代理 childID：登记任务、带上回执重发这次调用的结果，再按结果定任务。
 func (b *bridge) startResolvedSubagent(u *unresolvedSubagent, childID, output string) {
 	u.tr.subagentID = childID
 	if output != "" && strings.Join(u.tr.texts, "") == "" {
@@ -386,7 +379,6 @@ func (b *bridge) finishWatcherIfIdle() bool {
 	return idle
 }
 
-// pollAsyncTasks 轮询所有异步子代理与异步后台命令的进度与完成状态；每轮只读一次树供全部活跃子代理复用。
 func (b *bridge) pollAsyncTasks() {
 	if b.agyDir == "" {
 		return
@@ -550,9 +542,6 @@ type reconciledTask struct {
 	summary string
 }
 
-// reconcileActiveTasksAfterTurn 在 session/prompt 结束后结束仍停留在 activeTasks 中的子代理任务，
-// 防止 /boost 等异步子代理完成后后台任务条与会话活跃状态永久卡在运行中；
-// 对刚派发尚未写入文件、刚被 send_message 唤醒或仍在后台运行的异步子代理保持跟踪，由异步轮询负责结束。
 func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error) {
 	var (
 		snaps  []activeTaskSnap
@@ -656,7 +645,6 @@ func (b *bridge) reconcileTaskSnap(
 	return item, true
 }
 
-// stoppedTaskStatus 把子代理停下的原因换成 task_notification 的 status。
 func stoppedTaskStatus(stopped string) string {
 	switch stopped {
 	case agystore.SubagentKilled, agystore.SubagentStopped:

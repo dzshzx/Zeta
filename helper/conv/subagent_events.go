@@ -28,8 +28,6 @@ type agentResult struct {
 	} `json:"tool_use_result"`
 }
 
-// observe 跟着输出流里和子代理有关的事件：记下 Agent 调用和子代理 id 的对应、子代理的结局，
-// 子代理内部的消息交给有人看着的那个子代理。e 是 line 解出来的。
 func (s *subagentObserver) observe(e event, line []byte) {
 	switch {
 	case e.Type == "system" && (e.Subtype == "task_started" || e.Subtype == "task_notification"):
@@ -113,7 +111,6 @@ func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 	s.refreshByAgentID(sys.TaskID)
 }
 
-// bindCallToAgent 记录 callID -> agentID 映射，并把按 callID 早开的查看页迁入规范 AgentID。
 func (s *subagentObserver) bindCallToAgent(callID, agentID string) {
 	if callID == "" || agentID == "" {
 		return
@@ -130,7 +127,6 @@ func (s *subagentObserver) bindCallToAgent(callID, agentID string) {
 	}
 }
 
-// refreshByAgentID：子代理 id 的结局变了，有人看着的那个重新算在不在跑、接着读记录。
 func (s *subagentObserver) refreshByAgentID(id string) {
 	for _, l := range s.logs {
 		if len(l.watchers) > 0 && s.agentID(l) == id {
@@ -140,7 +136,6 @@ func (s *subagentObserver) refreshByAgentID(id string) {
 	}
 }
 
-// processEnded：进程没了，有人看着的子代理都不再算在跑。
 func (s *subagentObserver) processEnded() {
 	s.active = recent{}
 	for _, l := range s.logs {
@@ -150,7 +145,6 @@ func (s *subagentObserver) processEnded() {
 	}
 }
 
-// agentCall 是发起子代理的 Agent 调用的参数里查看页用得着的几项。
 type agentCall struct {
 	Description string `json:"description"`
 	AgentType   string `json:"subagent_type"`
@@ -211,8 +205,6 @@ func (s *subagentObserver) fillStatus(l *subagentLog, status *subagentStatus) {
 	status.Meta = &meta
 }
 
-// fillSwarmSubagentStatus 同 fillStatus，给 swarm 成员页：说明、类型以名册为准，指令用消息板上交给它的那一帖
-// （没有交办帖的成员，比如协调者，仍用记录里的第一条输入）。
 func fillSwarmSubagentStatus(l *subagentLog, status *subagentStatus) {
 	status.Prompt = cmp.Or(l.swarm.prompt, status.Prompt)
 	sm := l.swarm.meta

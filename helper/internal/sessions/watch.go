@@ -288,8 +288,6 @@ func existingParent(p, home string) string {
 	}
 }
 
-// ensureWatches 按 wanted 列出的目录登记监听。列出之后、登记上级目录之前新建的子目录不会有事件，
-// 所以登记了新目录就重列一遍，直到没有新的可登记。
 func (w *SessionWatch) ensureWatches(wanted func() map[string]uint32) {
 	if w.notify == nil {
 		w.blind = true
@@ -308,7 +306,6 @@ func (w *SessionWatch) ensureWatches(wanted func() map[string]uint32) {
 	}
 }
 
-// syncWatches 让登记的监听与 want 一致，返回是否登记了新目录。
 func (w *SessionWatch) syncWatches(want map[string]uint32) (added bool) {
 	fd := int(w.notify.Fd())
 	for dir, have := range w.watched {

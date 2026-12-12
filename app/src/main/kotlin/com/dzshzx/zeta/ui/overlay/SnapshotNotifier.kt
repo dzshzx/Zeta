@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object SnapshotNotifier {
     private val started = AtomicBoolean(false)
 
-    /** 无障碍服务连上时调用；已经挂上就什么都不做。 */
     fun ensureStarted() {
         if (!started.compareAndSet(false, true)) return
         val main = Handler(Looper.getMainLooper())

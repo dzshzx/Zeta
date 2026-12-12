@@ -66,7 +66,6 @@ func (t *trackedSigner) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
 	return t.signed(t.inner.Sign(orRand(r), data))
 }
 
-// signed 在签名成功时通知 onSign，原样返回签名结果。
 func (t *trackedSigner) signed(sig *ssh.Signature, err error) (*ssh.Signature, error) {
 	if err == nil && t.onSign != nil {
 		t.onSign()

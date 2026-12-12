@@ -99,7 +99,6 @@ internal constructor(
     var hubBridge: HubBridge? = null
         private set
 
-    /** 已经在界面起来时读过 Zeta 直连的主机（[onUiStarted]）。 */
     internal var directStarted: Boolean = false
         private set
 
@@ -200,7 +199,6 @@ internal constructor(
             }
     }
 
-    /** 中枢启动即失败时在界面上弹一条提示：原因与连续失败次数（次数另记在诊断页「zeta-hub 子进程」一组）。 */
     private val hubStartFailures =
         object : ZetaHubClient.ChildObserver {
             override fun onStartFailed(exit: HubExit, failures: Int) {
@@ -215,7 +213,6 @@ internal constructor(
     val zetaHub: ZetaHubClient
         get() = zetaHubLazy.value
 
-    /** 初始化诊断日志与运行期设置观察（早于第一次起 `zeta-hub`）。 */
     internal fun initDiagnostics() {
         settings.observeRuntimeConfig(::syncConversationRuntimeConfig)
         HubExitLog.shared.attach(File(app.filesDir, "diag/hub-exits.json"))
@@ -228,7 +225,6 @@ internal constructor(
         }
     }
 
-    /** 各模块就绪后启动统一中枢桥、前后台/息屏/网络监听与后台入口。 */
     internal fun start() {
         started = true
         activateHubBridge()
@@ -294,7 +290,6 @@ internal constructor(
         transportOverride?.shutdown()
     }
 
-    /** 本机 Debian 环境检查就绪后向已运行的 `zeta-hub` 补报 `local.set_env` 与时区。 */
     internal fun onLocalEnvironmentReady() {
         val bridge = hubBridge ?: return
         val env = settings.env ?: return
@@ -308,7 +303,6 @@ internal constructor(
         NotifyRuleStore.update(app) { list -> list.filter { it.backend in ids } }
     }
 
-    /** 替换或显式挂载统一中枢桥（测试专用）。 */
     internal fun attachBridgeForTest(bridge: HubBridge) {
         detachHubBridge()
         hubBridge = bridge
@@ -396,7 +390,6 @@ internal constructor(
     private fun isScreenInteractive(): Boolean =
         app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
-    /** 界面所在的副屏（后台虚拟屏）；在主屏或取不到所在屏幕时为空，按主屏算。 */
     private fun secondaryDisplayOf(activity: Activity): Display? =
         activityDisplay(activity)?.takeIf { it.displayId != Display.DEFAULT_DISPLAY }
 
@@ -480,7 +473,6 @@ internal constructor(
             platformProvider().turnEvents.activityChanged()
             return
         }
-        // 已在锁屏息屏静默态（如锁屏通知短暂亮屏后再次熄屏、全程未解锁）：不重开宽限期也不重置已有宽限计时
         if (silentState) {
             platformProvider().turnEvents.activityChanged()
             return
@@ -622,7 +614,6 @@ internal constructor(
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) =
                     Unit
 
-                // 解锁回到 Zeta 时只有这里能知道已越过锁屏（见 hasResumedMainActivity）；平常切回已在 onActivitiesChanged 报过
                 override fun onActivityResumed(activity: Activity) {
                     val wasInteractive = isUiInteractive()
                     resumedActivities.add(activity)

@@ -103,7 +103,6 @@ func TestRelaySettingsHooksRestoreAndValidate(t *testing.T) {
 	home, h := loggedInAgy(t)
 	ctx := context.Background()
 	writeAgySettings(t, home, `{"model":"user-model","ui":{"theme":"dark"}}`)
-	// 中转保留名仍为 "agy"
 	var said *locales.Error
 	if err := h.SaveRelay(ctx, accounts.RelayInput{Name: "agy", Key: "k-agy", Create: true}); !errors.As(err, &said) || said.Key != "errAgyRelayName" {
 		t.Fatalf("SaveRelay(\"agy\") = %v, want errAgyRelayName", err)
@@ -134,7 +133,6 @@ func TestRelaySettingsHooksRestoreAndValidate(t *testing.T) {
 		}
 	}
 
-	// 用户原本没设 model：换回账号时移除中转写入的 model
 	writeAgySettings(t, home, `{"ui":{"theme":"dark"}}`)
 	if err := h.Switch(ctx, "r1"); err != nil {
 		t.Fatal(err)
@@ -183,7 +181,6 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 		t.Fatalf("从中转换回账号时坏 settings.json 不应阻断：%v", err)
 	}
 
-	// settings.json 是目录时应拦下切换
 	home2, h2 := loggedInAgy(t)
 	saveRelays(t, h2, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
 	if err := os.MkdirAll(agySettingsPath(home2), 0o755); err != nil {
@@ -265,7 +262,6 @@ func TestQueryUsageParsingAndActiveWindow(t *testing.T) {
 		t.Fatalf("unexpected credits extra: %+v", snap.Extra)
 	}
 
-	// 切到中转后拒绝查询额度
 	saveRelays(t, h, accounts.RelayInput{Name: "r1"})
 	if err := h.Switch(context.Background(), "r1"); err != nil {
 		t.Fatal(err)
@@ -408,14 +404,12 @@ func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {
 	h.Wait = time.Hour
 	saveRelays(t, h, accounts.RelayInput{Name: "r1"})
 
-	// 别的家目录和短命令 usage 不算阻碍
 	spawnFakeAgy(t, t.TempDir(), nil)
 	spawnFakeAgy(t, home, []string{"usage", "--json"})
 	if procs := h.Procs(); len(procs) != 0 {
 		t.Fatalf("无关进程不应算作阻碍：%+v", procs)
 	}
 
-	// 同家目录别处运行的 agy -> errAgyBlockedElsewhere
 	pid, _ := spawnFakeAgy(t, home, nil)
 	var busy *accounts.BusyError
 	if err := h.Switch(context.Background(), "r1"); !errors.As(err, &busy) || busy.Own || busy.Blocker.Key != "errAgyBlockedElsewhere" {
@@ -430,7 +424,6 @@ func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {
 func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 	home, h := loggedInAgy(t)
 	ctx := context.Background()
-	// 初始 OAuth 模型写入 settings.json，权限 0600 验证不会降权
 	settingsPath := agySettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -439,7 +432,6 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 新建未设模型的中转并切过去，此时不应覆盖原模型
 	saveRelays(t, h, accounts.RelayInput{Name: "r1"})
 	if err := h.Switch(ctx, "r1"); err != nil {
 		t.Fatal(err)
@@ -461,7 +453,6 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 		t.Fatalf("切到无模型中转后 model = %q, want oauth-orig-model", got)
 	}
 
-	// 在用期间设置默认模型，应写入中转模型并记录原模型，且保留 0600 权限
 	if active, err := h.Store.SetRelayDefaultModel(ctx, home, "gemini-2.5-pro"); err != nil || !active {
 		t.Fatalf("SetRelayDefaultModel: active=%v err=%v", active, err)
 	}
@@ -472,7 +463,6 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 		t.Fatalf("settings.json 权限应保持 0600，得到 %v (err=%v)", info.Mode().Perm(), err)
 	}
 
-	// 清空默认模型应立即恢复原 OAuth 模型
 	if active, err := h.Store.SetRelayDefaultModel(ctx, home, ""); err != nil || !active {
 		t.Fatalf("清空 SetRelayDefaultModel: active=%v err=%v", active, err)
 	}
@@ -480,7 +470,6 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 		t.Fatalf("清空中转模型后 model = %q, want oauth-orig-model", got)
 	}
 
-	// 再次通过 SaveRelay 设置默认模型，随后切回账号也应恢复原 OAuth 模型
 	if err := h.SaveRelay(ctx, accounts.RelayInput{Name: "r1", BaseURL: "https://relay.example.com", Model: "gemini-2.5-flash"}); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +488,6 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 	home, h := loggedInAgy(t)
 	ctx := context.Background()
 
-	// 准备第二个已归档账号 agy-b 与中转 r1。
 	if pending, err := h.PrepareLogin(ctx); err != nil || pending != "agy-b" {
 		t.Fatalf("PrepareLogin = %q, %v", pending, err)
 	}
@@ -553,21 +541,18 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 		}
 	}
 
-	// 1. 账号切账号：agy-b -> agy-a
 	seedAll(t)
 	if err := h.Switch(ctx, "agy-a"); err != nil {
 		t.Fatalf("Switch agy-a: %v", err)
 	}
 	assertState(t, "Switch agy-b -> agy-a")
 
-	// 2. 账号切中转：agy-a -> r1
 	seedAll(t)
 	if err := h.Switch(ctx, "r1"); err != nil {
 		t.Fatalf("Switch r1: %v", err)
 	}
 	assertState(t, "Switch agy-a -> r1")
 
-	// 3. PrepareLogin 与 FinishLogin
 	seedAll(t)
 	pending, err := h.PrepareLogin(ctx)
 	if err != nil {
@@ -582,14 +567,12 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 	}
 	assertState(t, "FinishLogin")
 
-	// 4. Logout
 	seedAll(t)
 	if err := h.Logout(ctx); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
 	assertState(t, "Logout")
 
-	// 5. XDG_CONFIG_HOME 边界：仅当 HOME == home 时才清理 XDG_CONFIG_HOME 下的作用域文件，且保留其 plugin-secrets.json
 	if err := h.Switch(ctx, "agy-a"); err != nil {
 		t.Fatalf("Switch agy-a before XDG checks: %v", err)
 	}
@@ -610,7 +593,6 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 		t.Fatalf("HOME == home 时应保留 %s: %v", customSecrets, err)
 	}
 
-	// HOME != home 时不得触碰外部 XDG_CONFIG_HOME
 	outsideHome := t.TempDir()
 	outsideXDG := filepath.Join(t.TempDir(), "outside-xdg")
 	outsideScope := filepath.Join(outsideXDG, "antigravity", "credential-user-scope")
@@ -628,7 +610,6 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 	ctx := context.Background()
 
-	// 1. 提取顶层 id_token_email（忽略大小写），OAuth access_token 刷新后写回槽位且身份键、套餐与额度不漂移。
 	home1, h1 := setupAgyHost(t)
 	tok1 := `{"id_token_email":"User@Example.com","access_token":"agy-access-v1","refresh_token":"agy-rt"}`
 	tok2 := `{"id_token_email":"user@example.com","access_token":"agy-access-v2","refresh_token":"agy-rt"}`
@@ -670,14 +651,12 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 		t.Fatalf("刷新后不应产生孤立缓存文件：len=%d err=%v", len(entries), err)
 	}
 
-	// 跨机使用不同访问令牌与不同大小写邮箱，产出相同账号 ID。
 	home2, _ := setupAgyHost(t)
 	writeFakeToken(t, home2, `{"id_token_email":"  USER@example.com ","access_token":"agy-other-host"}`)
 	if got := store.ActiveAccountID(home2); got != wantID {
 		t.Fatalf("跨机 ActiveAccountID = %q, want %q", got, wantID)
 	}
 
-	// 2. 缺失 id_token_email 时回退完整文件指纹前 16 位。
 	homeFallback, _ := setupAgyHost(t)
 	writeFakeToken(t, homeFallback, `{"access_token":"opaque-without-email"}`)
 	fp, ok := store.FileFingerprint(oauthTokenPath(homeFallback))
@@ -693,7 +672,6 @@ func TestAgyEmailDisplaySingleAndMultiAccount(t *testing.T) {
 	ctx := context.Background()
 	home, h := setupAgyHost(t)
 
-	// 单账号未建槽位，直接从 id_token_email 读取邮箱，且 SaveCurrentPlan 不清掉邮箱。
 	writeFakeToken(t, home, `{"id_token_email":"alice@example.com","access_token":"tok-a"}`)
 	SaveCurrentPlan(home, "Google AI Pro")
 	st, err := h.List(ctx)
@@ -701,7 +679,6 @@ func TestAgyEmailDisplaySingleAndMultiAccount(t *testing.T) {
 		t.Fatalf("单账号 agy 邮箱/套餐不对：%+v (%v)", st.Current, err)
 	}
 
-	// 建槽位并新增第二个账号，切回后两者都显示邮箱。
 	if _, err := h.PrepareLogin(ctx); err != nil {
 		t.Fatalf("PrepareLogin: %v", err)
 	}
@@ -718,7 +695,6 @@ func TestAgyEmailDisplaySingleAndMultiAccount(t *testing.T) {
 	}
 }
 
-// 登录记下新号后问一次套餐名存下；问不到时套餐名仍是占位的 Antigravity，带「套餐未知」的种类码，额度也一样。
 func TestLoginProbesPlanAndUnknownUntilKnown(t *testing.T) {
 	home, h := setupAgyHost(t)
 	orig := LoginCommandFunc
@@ -773,7 +749,6 @@ func TestLoginProbesPlanAndUnknownUntilKnown(t *testing.T) {
 	}
 }
 
-// 存过的套餐名就是真的，哪怕恰好和占位名一样（Antigravity）也不说「套餐未知」；额度同样。
 func TestSavedPlanEqualToPlaceholderIsKnown(t *testing.T) {
 	home, h := loggedInAgy(t)
 	SaveCurrentPlan(home, "Antigravity")
@@ -792,7 +767,6 @@ func TestSavedPlanEqualToPlaceholderIsKnown(t *testing.T) {
 	}
 }
 
-// 问套餐的这几秒里换了号（在用的凭据变了）：问到的套餐不记到换上来的号名下。
 func TestLoginProbeSkipsPlanAfterSwitch(t *testing.T) {
 	home, h := setupAgyHost(t)
 	orig := LoginCommandFunc
@@ -803,7 +777,7 @@ func TestLoginProbeSkipsPlanAfterSwitch(t *testing.T) {
 		return exec.Command("bash", "-c", script, "--", tokenPath)
 	}
 	h.ProbePlan = func(context.Context, string) (string, error) {
-		writeFakeToken(t, home, "tok-someone-else") // 别处换成了另一个号
+		writeFakeToken(t, home, "tok-someone-else")
 		return "Google AI Ultra", nil
 	}
 	var flow LoginFlow

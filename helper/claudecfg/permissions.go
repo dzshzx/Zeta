@@ -21,7 +21,6 @@ const (
 	Deny  Behavior = "deny"
 )
 
-// behaviors 按“拒绝 > 询问 > 允许”排：列规则、取最严的都按这个顺序。
 var behaviors = []Behavior{Deny, Ask, Allow}
 
 // Rule 是一条规则和它所在的表。
@@ -146,7 +145,6 @@ func RuleMalformed(rule string) bool { return parseRule(rule).malformed }
 
 var errInvalidPermissions = locales.Err("cfgPermissionsInvalid", "path", harnessdef.Claude.Info().Files.Settings)
 
-// wrapPermissionsErr 把「permissions 不对」说成这种工具自己的设置文件。
 func (s *Store) wrapPermissionsErr(err error) error {
 	if err == errInvalidPermissions {
 		return locales.Err("cfgPermissionsInvalid", "path", s.settingsDisplayPath())
@@ -180,7 +178,6 @@ func rulesOf(s *object) (Rules, error) {
 	return out, nil
 }
 
-// strongest：拒绝 > 询问 > 允许；都没有时为空。
 func strongest(bs []Behavior) Behavior {
 	for _, b := range behaviors {
 		if slices.Contains(bs, b) {
@@ -194,7 +191,6 @@ func strongest(bs []Behavior) Behavior {
 // 拒绝、询问表里照样是整个工具。
 var workingDirStar = []string{"Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "LSP", "SendUserFile"}
 
-// wholeTool：这条规则在 b 表里是不是管整个工具。
 func wholeTool(b Behavior, p parsedRule) bool {
 	return p.whole() && !(b == Allow && p.hasContent && slices.Contains(workingDirStar, p.tool))
 }
@@ -326,7 +322,6 @@ func withTool(s *object, tool string, b Behavior) error {
 	})
 }
 
-// withRule 把一条规则加到 b 表；同一条在别的表里的先去掉（一条规则只放一处）。已经在了就不动。
 func withRule(s *object, b Behavior, rule string) error {
 	rs, err := rulesOf(s)
 	if err != nil {
@@ -356,8 +351,6 @@ func withoutRule(s *object, b Behavior, rule string) error {
 
 var errRuleChanged = locales.Err("cfgRuleChanged")
 
-// replaceRule 把 b 表里的 rule 换成 nb 表里的 nr；同一张表时留在原位（同一条的其余几处、原有的 nr 去掉）。
-// 原来那条已经不在了（别人改过文件）时报错，让界面重新读。
 func replaceRule(s *object, b Behavior, rule string, nb Behavior, nr string) error {
 	rs, err := rulesOf(s)
 	if err != nil {
@@ -549,7 +542,6 @@ func (s *Store) ReadPermissionsView(q PermissionsQuery) (PermissionsView, error)
 	return p.view(s, settings, rs, q.Cwd, q.Server, q.Tools), nil
 }
 
-// editPermissionsChecked 在权限互斥锁下执行带持久化内容版本校验的设置更新。
 func (s *Store) editPermissionsChecked(expectedVersion string, edit func(*object) error) (*object, Rules, error) {
 	defer s.lockPermissions()()
 	settings, err := s.updateSettings(func(o *object) error {

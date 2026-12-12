@@ -34,7 +34,6 @@ func runCommandDescription(raw json.RawMessage) string {
 	return ""
 }
 
-// registerActiveTask 将任务写入 activeTasks 并统一推送 background_tasks_changed 与 task_started 事件。
 func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackgrounded bool) {
 	if b.activeTasks == nil {
 		b.activeTasks = map[string]*bgTask{}
@@ -60,8 +59,6 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 	b.Emit(ev)
 }
 
-// settleBackgroundCommand 在 run_command 超时转入异步后台时登记为 local_bash 后台任务，
-// 推送 task_started 与 background_tasks_changed 并拉起异步轮询盯住其结束通知。
 func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID string) {
 	if tr.failed || tr.backgroundID != "" || taskID == "" {
 		return
@@ -79,7 +76,6 @@ func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID 
 	b.ensureAsyncWatch()
 }
 
-// applyManageTaskUpdate 在 manage_task(kill / status) 完成后同步收尾对应的 local_bash 后台任务。
 func (b *bridge) applyManageTaskUpdate(tr *trackedTool, resText string) {
 	if tr.failed || tr.name != "manage_task" || len(b.activeTasks) == 0 {
 		return

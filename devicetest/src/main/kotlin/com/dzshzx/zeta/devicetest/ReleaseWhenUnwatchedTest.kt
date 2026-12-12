@@ -57,7 +57,6 @@ class ReleaseWhenUnwatchedTest {
     private val project: String
         get() = "${Zeta.home}/.claude/projects/${CWD.replace('/', '-')}"
 
-    /** 在 Debian 里摆一份一问一答的测试会话（工作目录和 ~/.claude/projects 下对应的目录都建好），交给 Linux 用户。 */
     private fun seedSession(id: String) {
         val ts = Instant.now().toString()
         fun line(type: String, uuid: String, message: JSONObject) =
@@ -87,7 +86,6 @@ class ReleaseWhenUnwatchedTest {
         )
     }
 
-    /** 在开着的测试版里按会话号打开这份会话（同从胶囊打开），等聊天页换成它（看得到摆好的回答）。 */
     private fun openConversation(id: String) {
         Zeta.launch(Zeta.EXTRA_CONVERSATION to id)
         waitUntil("聊天页换成摆好的测试会话", 15_000) {
@@ -95,7 +93,6 @@ class ReleaseWhenUnwatchedTest {
         }
     }
 
-    /** 收掉测试会话：结束托管的进程和还登记着这份会话的进程，删掉登记、会话记录和工作目录。 */
     private fun dropSession(id: String, pid: Int?) {
         Device.run(
             """
@@ -111,7 +108,6 @@ class ReleaseWhenUnwatchedTest {
     }
 
     private companion object {
-        /** 测试会话在 Debian 里的工作目录。 */
         const val CWD = "/tmp/zeta-release-unwatched"
     }
 }

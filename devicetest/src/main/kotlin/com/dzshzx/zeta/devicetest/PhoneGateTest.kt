@@ -29,7 +29,6 @@ class PhoneGateTest {
         try {
             sleepsAndWakes()
         } finally {
-            // 收掉后台屏幕上开的设置
             Device.run("am force-stop $SETTINGS")
         }
     }
@@ -40,17 +39,13 @@ class PhoneGateTest {
                 "假 Claude · 后台屏幕睡下",
                 Step.text("我在后台屏幕上打开系统设置。"),
                 Step.phone("open_app", "app" to SETTINGS, "display" to "background"),
-                // 测试读到工具结果再放标记，进程才退出：不和进程退出抢
                 Step.wait("seen"),
                 Step.exit(1),
             ),
             turn("假 Claude · 后台屏幕醒来", Step.phone("screen"), Step.text("后台屏幕醒了。")),
         )
-        // 设置只留后台屏幕上这一个：下面按它的状态看后台屏幕是不是真的睡下、醒来
         Device.sh("am force-stop $SETTINGS")
-        // 不要求冷启动：测试版没在跑时打开它，开着时拉到前台
         Zeta.launch()
-        // 进程换了以后同一个对话的托管日志会重写：按调用号记下每次读到的工具结果
         val results = ToolResults()
 
         Zeta.send("gate-sleep")

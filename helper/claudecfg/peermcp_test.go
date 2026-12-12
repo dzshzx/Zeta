@@ -55,7 +55,6 @@ func TestPeerMcpInstallAndUninstallAgyAndCodex(t *testing.T) {
 		t.Fatalf("Codex 配置应包含 zeta-peers 及 env_vars: %s", string(rawCodex))
 	}
 
-	// 卸载应幂等移除
 	st2, err := s.UninstallPeerMcp(ctx, nil)
 	if err != nil {
 		t.Fatal(err)

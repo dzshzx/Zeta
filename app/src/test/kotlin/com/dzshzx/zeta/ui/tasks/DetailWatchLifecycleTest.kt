@@ -57,12 +57,6 @@ import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.robolectric.Shadows.shadowOf
 
-/**
- * 详情页（执行树看板、协同工作板、子代理查看页与后台任务详情）的生命周期订阅行为：
- * - `ON_STOP` 暂停远端 `watch` 轮询且保留本地缓存与当前筛选词，并冻结 `whileStarted` 界面读取；
- * - `ON_START` 按最新筛选词恢复远端订阅；
- * - 离开页面销毁组合时清理本地缓存（处于停止态离开不重复退订）。
- */
 @Category(RobolectricTests::class)
 class DetailWatchLifecycleTest : ComposeUiTest() {
     private val transports = mutableListOf<InMemoryHubTransport>()
@@ -211,7 +205,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         )
         assertNotNull(conversation.agentTreeBoard)
 
-        // 切到汇报页签并选中节点一筛选
         compose.onNodeWithText(Strings.agentTreeTabMessages(2)).performClick()
         settle(runtime)
         compose.onNode(hasText("节点一") and hasClickAction()).performClick()
@@ -222,7 +215,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
             compose.onAllNodesWithText("来自节点二的消息").fetchSemanticsNodes().isEmpty(),
         )
 
-        // ON_STOP：仅停远端 watch，不清空 agentTreeBoard 缓存与筛选词，并冻结 UI
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         settle(runtime)
@@ -253,7 +245,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
             compose.onAllNodesWithText("息屏期间后台更新").fetchSemanticsNodes().isEmpty(),
         )
 
-        // ON_START：按最新筛选词 n1 恢复订阅与拉取
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         settle(runtime)
@@ -267,7 +258,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
             compose.onAllNodesWithText("来自节点二的消息").fetchSemanticsNodes().isEmpty(),
         )
 
-        // 离页销毁：发 watch=false 且清理本地缓存
         transport.clearCalls()
         compose.runOnUiThread { visible = false }
         settle(runtime)
@@ -353,7 +343,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         assertEquals(listOf(WatchEvent("swarm", true)), watchEvents(transport, "swarm"))
         assertNotNull(conversation.swarmBoard)
 
-        // 切到消息板，选中成员 worker-a 与频道 #design
         compose.onNodeWithText(Strings.swarmTabFeed(3)).performClick()
         settle(runtime)
         compose.onNode(hasText("worker-a") and hasClickAction()).performClick()
@@ -364,7 +353,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         assertTrue(compose.onAllNodesWithText("默认频道动态").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("其他成员设计动态").fetchSemanticsNodes().isEmpty())
 
-        // ON_STOP：停远端 watch，保留 swarmBoard 与筛选词
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         settle(runtime)
@@ -393,7 +381,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         settle(runtime)
         assertTrue(compose.onAllNodesWithText("息屏期间协同动态").fetchSemanticsNodes().isEmpty())
 
-        // ON_START：带最新成员筛选词 worker-a 恢复订阅，频道筛选 #design 亦保留
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         settle(runtime)
@@ -406,7 +393,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         assertTrue(compose.onAllNodesWithText("默认频道动态").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("其他成员设计动态").fetchSemanticsNodes().isEmpty())
 
-        // 停止态下离页销毁：不重复发 watch=false，仍正常清理 swarmBoard 缓存
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         settle(runtime)
@@ -420,7 +406,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         assertNull("停止态离页销毁后也应清空 swarmBoard 缓存", conversation.swarmBoard)
     }
 
-    /** 工作流页订阅的是执行树那块看板：退到后台停掉、留着已读到的，回来按同一次工作流重读，离开时清掉。 */
     @Test
     fun workflowScreenPausesWatchAndRereadsSameRun() {
         val transport =
@@ -532,7 +517,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         assertNotNull(conversation.subagent("tu-1"))
         compose.onNodeWithText("初始子代理步骤").assertExists()
 
-        // ON_STOP：停远端 watch，不清空 subagents 缓存，且后续推送不触发界面更新（whileStarted 生效）
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         settle(runtime)
@@ -558,7 +542,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         )
         compose.onNodeWithText("初始子代理步骤").assertExists()
 
-        // ON_START：恢复远端订阅并补齐最新步骤
         transport.clearCalls()
         currentStep.set("恢复后子代理步骤")
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
@@ -569,7 +552,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         )
         compose.onNodeWithText("恢复后子代理步骤").assertExists()
 
-        // 读取失败点重试时先清理本地缓存回到加载态，再重新订阅
         failRead.set(true)
         compose.runOnUiThread {
             conversation.coreSubagent(
@@ -604,7 +586,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         )
         compose.onNodeWithText("重试成功步骤").assertExists()
 
-        // 离页销毁：停订并清理本地缓存
         transport.clearCalls()
         compose.runOnUiThread { visible = false }
         settle(runtime)
@@ -681,13 +662,11 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         }
         settle(runtime)
 
-        // 点进任务详情页
         compose.onNodeWithText("测试命令任务").performClick()
         settle(runtime)
         assertEquals(listOf(WatchEvent("output", true, "t-cmd")), watchEvents(transport, "output"))
         compose.onNodeWithText("初始命令输出").assertExists()
 
-        // ON_STOP：停掉 watchTaskOutput 且后台更新 output 时界面冻结不重组
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         settle(runtime)
@@ -700,7 +679,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         assertTrue(compose.onAllNodesWithText("息屏新输出").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("初始命令输出").assertExists()
 
-        // ON_START：恢复 watchTaskOutput 并同步显示最新输出
         transport.clearCalls()
         outputText.set("亮屏恢复输出")
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
@@ -708,7 +686,6 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         assertEquals(listOf(WatchEvent("output", true, "t-cmd")), watchEvents(transport, "output"))
         compose.onNodeWithText("亮屏恢复输出").assertExists()
 
-        // 离开页面时取消输出订阅
         transport.clearCalls()
         compose.runOnUiThread { visible = false }
         settle(runtime)

@@ -38,7 +38,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 「总览」页的列表项：告警条、协调者和整队目标，再是按计划分组的成员（已结束的收在最后）。分组和字都是中枢排好的。 */
 internal fun LazyListScope.swarmOverviewItems(
     board: SwarmPage,
     endedExpanded: Boolean,
@@ -87,7 +86,6 @@ internal fun LazyListScope.swarmOverviewItems(
     }
 }
 
-/** 协调者和整队目标。协调者就是主对话，点了回到对话。 */
 @Composable
 private fun SwarmCoordinatorCard(lineup: SwarmLineup, onOpenConversation: () -> Unit) {
     Card(
@@ -154,7 +152,6 @@ private fun LazyListScope.swarmGroupItems(
 private val MemberAvatar = 36.dp
 private val MemberTextStart = CardRowHorizontalPadding + MemberAvatar + 12.dp
 
-/** 一个成员：头像，名字和身份，下面一行 [second]（计划里给它的任务），工作中时再一行在做什么，出错时写出了什么错。 */
 @Composable
 private fun SwarmMemberRow(member: SwarmCrewMember, second: String, onOpen: (() -> Unit)?) {
     Row(

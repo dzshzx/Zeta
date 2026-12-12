@@ -45,10 +45,8 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
-/** 一轮里多久没有输出就在等待行上显示“已等待 N 秒”。 */
 private const val IdleHintSeconds = 15
 
-/** 聊天列表里画一条消息要用的东西：这个对话、各轮能做的操作、Markdown 缓存和打开子代理查看页。 */
 @Stable
 internal class ChatRows(
     val conversation: Conversation,
@@ -61,11 +59,9 @@ internal class ChatRows(
     val expandedThinking: ExpandedThinkingTracker? = null,
 )
 
-/** 消息 [key] 在聊天列表里是第几项（前面有 [leading] 项不是消息）；不在了是 -1。 */
 internal fun listIndexOf(shown: List<ChatItem>, key: Any, leading: Int): Int =
     shown.indexOfFirst { it.id == key }.let { if (it < 0) -1 else it + leading }
 
-/** 查找查整个对话：打开查找栏时把还没载入的更早记录一次载完（整份记录只读一遍），之后只在载入的内容里查。 没读成就停下，查找栏里说明；点“更早的记录”那行重试成功后接着载。 */
 @Composable
 internal fun LoadEarlierWhileFinding(find: ChatFindState, conversation: Conversation) {
     LaunchedEffect(find.active) {
@@ -79,7 +75,6 @@ internal fun LoadEarlierWhileFinding(find: ChatFindState, conversation: Conversa
     }
 }
 
-/** 输入栏上面那一块：载入历史时转圈，有内容就是聊天列表（空对话页作为兄弟层叠在 pageBlurSource 之外）。 */
 @Composable
 internal fun ChatContent(
     conversation: Conversation,
@@ -117,7 +112,6 @@ internal fun ChatContent(
     }
 }
 
-/** 有内容的对话：“更早的记录”那行、各条消息，在等输出时最后是等待行。 */
 @Composable
 private fun ConversationList(
     conversation: Conversation,
@@ -177,7 +171,6 @@ private fun ConversationList(
     }
 }
 
-/** 超过 [IdleHintSeconds] 无新输出时仅单次翻转可见态，用 snapshotFlow 追踪 lastActivityAt 避免列表随活动时间戳频繁重组。 */
 @Composable
 private fun rememberIdleReached(conversation: Conversation): Boolean {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -209,7 +202,6 @@ private suspend fun awaitIdleThreshold(lastAt: Long) {
     }
 }
 
-/** 列表末尾等待行：仅在需要展示“已等待 N 秒”时订阅共享整秒时钟，避免每秒重组外层列表。 */
 @Composable
 private fun ConversationWaitingRow(
     conversation: Conversation,
@@ -237,7 +229,6 @@ private fun ConversationWaitingRow(
     TypingRow(text)
 }
 
-/** 要不要在列表末尾显示等待行：高关注阻塞态已由输入栏上方状态条承接，不重复显示；其余场景在未明显出字或有状态说明时显示。 */
 private fun showsWaiting(
     conversation: Conversation,
     last: ChatItem?,
@@ -254,7 +245,6 @@ private fun showsWaiting(
     return !producing
 }
 
-/** 聊天列表里的一条：提问气泡、回答、一组步骤或提示，后面跟着这一轮能做的操作。 */
 @Composable
 private fun ChatRow(item: ChatItem, rows: ChatRows) {
     val conversation = rows.conversation

@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 工作流和协同队伍随 state.delta 交：进度、成员或进程在不在变了才写出，没变时省略；工作流页另取。
 func TestWorkflowsAndCrewFollowState(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
@@ -37,7 +36,6 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 	var conv *chat.Conversation
 	c.Do(func() { conv = c.hub.Conv(c.hub.ForegroundID()).Conv })
 	l := d.Chat(id)
-	// push 推一条 conv.state，等它生效后取增量，返回合好的前台对话和这次增量里的。
 	push := func(fields string) (fg, delta *Chat) {
 		t.Helper()
 		before := conv.ReadSince(0, 0, false).Revs

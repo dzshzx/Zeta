@@ -37,7 +37,6 @@ class TaskLabelsTest {
             "子代理 · general-purpose",
             TaskLabels.kind(task(TaskKind.Agent, agent = "general-purpose")),
         )
-        // 没有说明就用命令的第一行
         assertEquals(
             "make test",
             TaskLabels.title(

@@ -18,7 +18,6 @@ const (
 	sidebarMax = 480
 )
 
-// layout 是窗口布局的状态。
 type layout struct {
 	width  float32 // 侧栏宽度
 	hidden bool    // 侧栏收起来了
@@ -28,7 +27,6 @@ type layout struct {
 	searchFocus bool
 }
 
-// loadLayout 从设置读侧栏的宽度和收没收起，以及界面缩放。
 func (a *App) loadLayout() {
 	s := a.hub.Settings()
 	a.layout = layout{width: s.SidebarWidth(), hidden: s.SidebarHidden()}
@@ -52,8 +50,6 @@ func (a *App) toggleSidebar() {
 	a.hub.Settings().SetSidebarHidden(a.layout.hidden)
 }
 
-// frame 排侧栏和右边的页 main：侧栏开着时两者之间是能拖的分隔线；收起时 main 占满，左上角浮着展开侧栏和新对话两个按钮。
-// 在设置里时侧栏是设置的分类，收起了也照样显示。
 func (a *App) frame(c *ui.Context, main func()) {
 	// 侧栏收起、进了设置、行被滤掉时没建到菜单开着或聚焦中的那一行，清掉记着的（见 sessionOps.moreOpen/moreFocus）
 	a.ops.moreSeen = false
@@ -158,7 +154,6 @@ var chatKeys = []struct {
 	{"Ctrl+A", locales.ShortcutSelectAll},
 }
 
-// shortcuts 接上窗口的快捷键。对话框开着时都不响（OnWindowShortcut 的规矩）。
 func (a *App) shortcuts(c *ui.Context) {
 	a.selectionKeys(c)
 	hosts := len(a.hub.Hosts()) > 0
@@ -171,7 +166,6 @@ func (a *App) shortcuts(c *ui.Context) {
 	}
 }
 
-// focusSearch 把焦点放进侧栏的搜索框（在设置里时先回到对话，侧栏收着时先展开）。
 func (a *App) focusSearch() {
 	a.leaveSettings()
 	if a.layout.hidden {
@@ -181,7 +175,6 @@ func (a *App) focusSearch() {
 	a.layout.searchFocus = true
 }
 
-// shortcutsSection 是设置「常规」里的快捷键：窗口的和聊天页的，一行一个，键在右边。
 func shortcutsSection(c *ui.Context) {
 	widget.Group(c, locales.ShortcutsTitle(), "", func(l *widget.List) {
 		for _, sc := range shortcuts {
@@ -195,7 +188,6 @@ func shortcutsSection(c *ui.Context) {
 	})
 }
 
-// openSession 在聊天窗格里打开会话 s。
 func (a *App) openSession(s hostlink.Session) {
 	a.clearSelection()
 	a.page = pageHome
@@ -205,7 +197,6 @@ func (a *App) openSession(s hostlink.Session) {
 	a.hub.OpenSession(s)
 }
 
-// stepSession 打开侧栏列表里当前会话的下一个（step 1）或上一个（-1），到头了绕回去；没开着列表里的会话时从头或尾开始。
 func (a *App) stepSession(step int) {
 	list := a.visible()
 	if len(list) == 0 {
@@ -228,14 +219,12 @@ func (a *App) stepSession(step int) {
 	a.openSession(list[at])
 }
 
-// openNth 打开侧栏列表里第 i 个（从 0 数）会话，没有那么多时什么也不做。
 func (a *App) openNth(i int) {
 	if list := a.visible(); i < len(list) {
 		a.openSession(list[i])
 	}
 }
 
-// nextWaiting 打开当前会话之后、下一个等你回应（确认、提问）的会话，绕到头再找；没有就什么也不做。
 func (a *App) nextWaiting() {
 	list := a.visible()
 	at := -1

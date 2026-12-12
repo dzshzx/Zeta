@@ -49,17 +49,14 @@ internal constructor(
     var waitingScreenshot by mutableStateOf(waitingScreenshot)
         private set
 
-    /** 系统说一共有几份应用内容、已经收了哪几份。 */
     private var expected = 1
     private val received = HashSet<Int>()
     private var reading = 0
     private var closed = false
 
-    /** 浮窗上显示的应用名：有焦点的那个。 */
     val focusedApp: ScreenApp?
         get() = apps.firstOrNull { it.focused } ?: apps.firstOrNull()
 
-    /** 什么都没采到（也不再等了）。 */
     val empty: Boolean
         get() = apps.isEmpty() && screenshot == null && !waitingAssist && !waitingScreenshot
 
@@ -130,7 +127,6 @@ internal constructor(
         }
     }
 
-    /** 用户把屏幕内容去掉了，或者浮窗关了：迟到的不再收。 */
     internal fun close() {
         closed = true
         waitingAssist = false
@@ -138,12 +134,10 @@ internal constructor(
     }
 
     companion object {
-        /** 唤起后最多等系统多久交齐应用内容和截图。 */
         const val WAIT_MS = 2_000L
         private const val MAX_ACTIVITIES = 4
         private val main = Handler(Looper.getMainLooper())
 
-        /** 同一个包的读到了内容就替换前台清单里只有包名的那一项，否则加在后面。 */
         internal fun merge(apps: List<ScreenApp>, read: ScreenApp): List<ScreenApp> {
             val index = apps.indexOfFirst {
                 it.packageName == read.packageName && it.lines.isEmpty() && it.webUri == null

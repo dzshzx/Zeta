@@ -35,7 +35,6 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
  * Miuix 的几处缺口，Zeta 在本地补着（见 docs/ui.md「补上游缺口」）。这里断言缺口还在：升级 Miuix 后哪条失败，说明上游已经补上，删掉对应的本地补丁，再删掉这条断言。
  */
 class MiuixGapsTest : ComposeUiTest() {
-    /** 补丁在 `IconActionButton`：不能点时自己把图标染成 disabledOnSurface，并补上按钮角色和「已停用」。 */
     @Test
     fun iconButtonLeavesDisabledLookToCaller() {
         var inner = Color.Unspecified
@@ -57,7 +56,6 @@ class MiuixGapsTest : ComposeUiTest() {
             )
     }
 
-    /** 补丁在 ui/components/miuix 的 `TextField`（TextFields.kt）：用 Miuix 的 TextFieldValue 版本，光标自己管。 */
     @Test
     fun stringTextFieldStartsWithCursorAtStart() {
         var text by mutableStateOf("/workspace")
@@ -75,7 +73,6 @@ class MiuixGapsTest : ComposeUiTest() {
         )
     }
 
-    /** 补丁在 `SegmentedTabs`：外面套一层 Box 承接调用方的宽度，另补上不能点的样子。 */
     @Test
     fun tabRowWithContourIgnoresCallerWidth() {
         compose.setContent {

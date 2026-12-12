@@ -32,13 +32,11 @@ func catalogKeys(t *testing.T, file string) map[string]bool {
 	return keys
 }
 
-// keyUse 是代码里一处 locales.M、locales.Err：键直接写成字符串时 key 是它，否则 literal 为假。
 type keyUse struct {
 	file, fn, key string
 	literal       bool
 }
 
-// keyUses 列出文件 p 里的 locales.M、locales.Err 调用。
 func keyUses(p string) ([]keyUse, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), p, nil, 0)
 	if err != nil {
@@ -56,7 +54,6 @@ func keyUses(p string) ([]keyUse, error) {
 	return uses, nil
 }
 
-// localesCall：call 是 locales.M 或 locales.Err 时返回函数名，否则为空。
 func localesCall(call *ast.CallExpr) string {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || (sel.Sel.Name != "M" && sel.Sel.Name != "Err") {
@@ -77,7 +74,6 @@ func keyUseOf(file, fn string, arg ast.Expr) keyUse {
 	return keyUse{file: file, fn: fn, key: key, literal: true}
 }
 
-// coreGoFiles 是核心里除了文字表包和 testdata 的 Go 文件。
 func coreGoFiles() ([]string, error) {
 	var files []string
 	err := filepath.WalkDir("..", func(p string, d fs.DirEntry, err error) error {
@@ -94,7 +90,6 @@ func coreGoFiles() ([]string, error) {
 	return files, err
 }
 
-// 核心代码里 locales.M、locales.Err 的键直接写成字符串、在文字表里：拼出来的键查不出写错。
 func TestKeysUsedExist(t *testing.T) {
 	keys := catalogKeys(t, "zh-Hans.json")
 	files, err := coreGoFiles()
@@ -122,7 +117,6 @@ func TestKeysUsedExist(t *testing.T) {
 	}
 }
 
-// 按语言出字：英文、源语言，没有的语言退回源语言；参数代进去。
 func TestMsgIn(t *testing.T) {
 	m := M("noticeStopped")
 	if m.In("en") != "Stopped" || m.String() != "已停止" || m.In("de") != "已停止" {
@@ -133,7 +127,6 @@ func TestMsgIn(t *testing.T) {
 	}
 }
 
-// 核心推来的话：认识的种类码按语言出字；文字表里没有的（核心比出字的这一方新）和没有种类码的用附带的原文，In 照旧给键名。
 func TestMsgInOr(t *testing.T) {
 	if got := M("noticeStopped").InOr("en", "已停止"); got != "Stopped" {
 		t.Errorf("认识的种类码：%q", got)
@@ -150,8 +143,6 @@ func TestMsgInOr(t *testing.T) {
 	}
 }
 
-// 嵌在参数里的话（核心自己的 Msg，或客户端从 JSON 解回来的 {code, args}）有不认识的种类码时，整句用附带的原文；
-// 都认识时照常按语言出字。
 func TestMsgInOrNested(t *testing.T) {
 	const text = "未发送：新核心的原因"
 	newer := M("noticeNotSent", "reason", M("reasonFromNewerCore"))
@@ -168,7 +159,6 @@ func TestMsgInOrNested(t *testing.T) {
 	}
 }
 
-// List 连几项：分隔与 listSeparator 一致；不认 listJoin 的旧客户端整句用原文（经 JSON 往返的出字见 helper/conv 的 notices_test.go）。
 func TestList(t *testing.T) {
 	for _, lang := range []string{"", "en"} {
 		sep := M("listSeparator").In(lang)
@@ -182,7 +172,6 @@ func TestList(t *testing.T) {
 	if got := List("only"); got != "only" {
 		t.Errorf("一项时 %v，想要原样", got)
 	}
-	// 旧客户端：文字表里没有 listJoin（这里用改了码的样子模拟），整句退回原文
 	old := M("noticeWritesLostTargets", "reason", "EIO", "targets", map[string]any{"code": "listJoinFromNewerCore"})
 	if got := old.InOr("en", "原文"); got != "原文" {
 		t.Errorf("不认得拼接的码时应退回原文：%q", got)

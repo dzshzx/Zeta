@@ -33,10 +33,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * 输入栏的斜杠命令与 `$` 技能提示：通过真实 `zeta-hub` 的 `composer.suggest` / `composer.complete` /
- * `composer.settings_command` 驱动，覆盖句中空一格触发、光标中段替换、本地设置命令能力门控与 Codex `$` 技能。
- */
 class SlashSuggestionsScreenTest : ComposeUiTest() {
     @get:Rule val tempDirRule = TestDir("slash-suggestions-screen")
     private var realHub: ZetaHubClient? = null
@@ -155,16 +151,13 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
         field.performTextInput("帮我 /co")
         waitForText("/compact", substring = true)
         compose.onAllNodesWithText("/review").assertCountEquals(0)
-        // 命令名和参数提示在同一段标题里
         compose.onNodeWithText("/compact", substring = true).performClick()
         waitForFieldText("帮我 /compact ")
 
-        // 紧挨着别的字不出
         field.performTextInput("你好/c")
         compose.waitForIdle()
         compose.onAllNodesWithText("/clear").assertCountEquals(0)
 
-        // 光标挪回句中那个词：按 / 到光标的字列，点了只换掉那个词
         field.performTextInput(" 再 /re 完")
         val text = "帮我 /compact 你好/c 再 /re 完"
         field.performTextInputSelection(TextRange(text.indexOf("/re") + 2))

@@ -33,13 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.shadows.ShadowDialog
 
-/**
- * Antigravity 对话产物从聊天页到产物页再回来：「更多」菜单里的「产物（4）」、产物页的图片卡片、文档卡片和不能预览的文件，
- * 点文档整篇打开（看得到预览里没有的末行），点图片看大图，返回键一层层退回产物页、聊天页。页面切换用应用最外层的 [ZetaApp]。
- * 产物清单、正文和图照核心的应答摆（`chat.artifact_read`、`sessions.image`）。
- */
 class ArtifactsFlowTest : ComposeUiTest() {
-    /** 图片缓存是全进程共用的：用自己的会话目录，不吃别的用例取过的图。 */
     private val brain = "/home/zeta/.gemini/antigravity-cli/brain/" + UUID.randomUUID()
 
     private val artifactsJson =
@@ -67,7 +61,6 @@ class ArtifactsFlowTest : ComposeUiTest() {
             ),
         )
 
-    /** 整篇文档：预览只有开头，末行要整篇打开、滚到底才看得到。 */
     private val plan = buildString {
         append("# Walkthrough plan\n\nFirst paragraph of the plan.\n\n")
         for (i in 1..30) append("- step $i of the plan\n")
@@ -126,7 +119,6 @@ class ArtifactsFlowTest : ComposeUiTest() {
         compose.onNodeWithText("trace.bin").assertExists()
         pageList().performScrollToNode(hasText("implementation_plan.md"))
 
-        // 文档：整篇打开，滚到底看得到末行；返回回到产物页
         compose.onNodeWithText("implementation_plan.md").performClick()
         awaitMain(10_000) { shown("step 1 of the plan", 1, substring = true) }
         compose
@@ -144,7 +136,6 @@ class ArtifactsFlowTest : ComposeUiTest() {
         awaitMain(10_000) { !shown("ZETA-END", 1, substring = true) }
         assertTrue(shown(Strings.chatArtifactsTitle(), 1))
 
-        // 图片：经 sessions.image 取到，点开看大图；返回回到产物页，再返回回到聊天页
         awaitMain(10_000) {
             compose
                 .onAllNodesWithContentDescription(Strings.chatImage())
@@ -162,20 +153,17 @@ class ArtifactsFlowTest : ComposeUiTest() {
         compose.onNodeWithText("Artifacts ready.").assertExists()
     }
 
-    /** 按返回键：看大图开着时交给它的窗口（Compose 的 Dialog），否则交给页面。 */
     private fun back() = compose.runOnUiThread {
         val dialog = ShadowDialog.getLatestDialog() as? ComponentDialog
         if (dialog?.isShowing == true) dialog.onBackPressedDispatcher.onBackPressed()
         else compose.activity.onBackPressedDispatcher.onBackPressed()
     }
 
-    /** 产物页那一整页的列表（含文档卡片的那个能滚的节点；那排图片自己也能横着滚）。 */
     private fun pageList() =
         compose.onNode(
             hasScrollToNodeAction() and hasAnyDescendant(hasText("build.log")),
         )
 
-    /** 看大图开着：底栏有「保存到相册」。 */
     private fun viewerOpen() =
         compose
             .onAllNodesWithContentDescription(Strings.chatSaveToGallery())
@@ -187,7 +175,6 @@ class ArtifactsFlowTest : ComposeUiTest() {
             atLeast
 
     private companion object {
-        /** 8×8 的纯色 PNG。 */
         const val PNG =
             "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"
     }

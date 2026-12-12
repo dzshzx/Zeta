@@ -360,7 +360,6 @@ func estimateCost(model string, u *apiUsage) (usd float64, ok bool) {
 	return costOfTokens(p, t, shortLived, u.Speed == "fast"), true
 }
 
-// estimateTokensCost 按模型标价估算一组四项 token 的美元数（无缓存分档、非快速模式）。
 func estimateTokensCost(model string, t Tokens) (float64, bool) {
 	p, ok := priceOf(model)
 	if !ok || t.Total() <= 0 {

@@ -27,7 +27,6 @@ func TestCheckDirExplainsWhyItCannotEnter(t *testing.T) {
 	if got := locales.ErrorText(denied); got != "无权限访问「box」上的 /srv" {
 		t.Errorf("没有权限：%q", got)
 	}
-	// 切换界面语言后，已存下的目录错误应按新语言重新出字
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	i18n.SetLocaleFunc(func() string { return "en" })
 	if got := locales.ErrorText(denied); got != locales.In("en").HostDirDenied("box", "/srv") {
@@ -62,13 +61,11 @@ func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 			t.Fatalf("修改端点属性后不应复用旧连接记录: %+v", mutated)
 		}
 	}
-	// 手动断开触发 Retain 不应抹掉历史连通记录，重新开启连接时仍保留冷拆自动重试能力
 	d.Retain([]string{"r-other"})
 	if !d.hasConnected(h) {
 		t.Fatal("Retain 不应清空历史连通端点记录")
 	}
 
-	// 自动选钥模式首次连通记下 key=""，随后 SetHostMatchedKey 回填 keyID 仍视为同端点；再改到另一把显式密钥才失效
 	autoHost := sshlink.Host{ID: "r-auto", Via: sshlink.ViaDirect, Target: "u@box:22", Key: "", HostKey: "hk1"}
 	d.markConnected(autoHost)
 	resolved := autoHost
@@ -77,7 +74,6 @@ func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 		t.Fatal("自动选钥首次回填 keyID 后应仍命中已连通端点")
 	}
 
-	// OpenChat 与 OpenBulk 即便对已连通端点也必须快速失败（RetryInitial=false），避免复用连接的目录/搜索/大块请求在主机离线时阻塞至超时
 	b := newBox(t)
 	b.server.Close()
 	offlineDevices := &Devices{Links: b.links}

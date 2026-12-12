@@ -14,14 +14,12 @@ func TestSwarmWatchFullIncrementalAndReconnect(t *testing.T) {
 	link, client, conv, notified := opened(t)
 	ctx := context.Background()
 
-	// 未订阅时的 conv.swarm 推送应被忽略。
 	*notified = 0
 	client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"未订阅","members":[],"messages":[]}`))
 	if b := conv.SwarmBoard(); b.Watched || b.Loaded || b.Rev != 0 || *notified != 0 {
 		t.Fatalf("未订阅时不应接收推送：%+v notified=%d", b, *notified)
 	}
 
-	// 开始订阅看板。
 	if err := conv.Watch(ctx, SwarmTarget(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +30,6 @@ func TestSwarmWatchFullIncrementalAndReconnect(t *testing.T) {
 		t.Fatalf("首推到达前状态不对：%+v", b)
 	}
 
-	// 首推全量。
 	client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"协作任务","backend":"local",
 		"head":12,"boardEpoch":1,"workingCount":1,"alertCount":1,"omitted":10,"total":12,"lastPostTime":"10:02:00",
 		"plan":{"goal":{"title":"完成接入","line":"中枢看板"},"tasks":{"worker-1":"写单测"}},
@@ -59,7 +56,6 @@ func TestSwarmWatchFullIncrementalAndReconnect(t *testing.T) {
 	}
 	firstSnap := b.Messages
 
-	// 增量追加（含重复 seq 12 与新帖 13）：去重升序追加，并保持本地 Omitted=10，旧快照切片不受影响。
 	client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":false,"id":"sw-1","title":"协作任务","backend":"local",
 		"head":13,"boardEpoch":1,"workingCount":0,"alertCount":0,"omitted":999,"total":13,"lastPostTime":"10:03:00",
 		"members":[
@@ -84,7 +80,6 @@ func TestSwarmWatchFullIncrementalAndReconnect(t *testing.T) {
 		t.Fatalf("旧快照切片被修改：%+v", firstSnap)
 	}
 
-	// 仅元数据变更（无 messages）：保留已加载帖子与 Omitted。
 	client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":false,"id":"sw-1","title":"新标题","backend":"local",
 		"head":13,"boardEpoch":1,"total":13,"readError":"plan.json: bad json","stale":true,"members":[]}`))
 	b = conv.SwarmBoard()
@@ -92,7 +87,6 @@ func TestSwarmWatchFullIncrementalAndReconnect(t *testing.T) {
 		t.Fatalf("仅元数据增量不对：%+v", b)
 	}
 
-	// 断线重连后自动重新订阅看板（连同其它已订阅目标各一次）。
 	if err := conv.Watch(ctx, SubagentTarget("tu-1"), true); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +108,6 @@ func TestSwarmWatchFullIncrementalAndReconnect(t *testing.T) {
 		t.Fatalf("重连重订顺序不对：\ngot:  %v\nwant: %v", got, want)
 	}
 
-	// 取消订阅后清理状态，忽略后续推送。
 	if err := conv.Watch(ctx, SwarmTarget(), false); err != nil {
 		t.Fatal(err)
 	}
@@ -136,12 +129,10 @@ func TestSwarmLoadEarlierAndLocateSeq(t *testing.T) {
 	}
 	link.took()
 
-	// 初始窗口：已加载 #11..#12，前面省略 10 条（#1..#10）。
 	client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","head":12,"boardEpoch":2,"omitted":10,"total":12,"members":[],
 		"messages":[{"seq":11,"agent":"coordinator","text":"p11"},{"seq":12,"agent":"worker-1","text":"see #4"}]}`))
 	*notified = 0
 
-	// 1. 定位已在已加载帖子中的 #12：不发请求。
 	loc, err := conv.LocateSwarmSeq(ctx, 12)
 	if err != nil || !loc.Found || loc.Index != 1 || loc.Seq != 12 {
 		t.Fatalf("定位已加载序号失败：%+v err=%v", loc, err)
@@ -150,7 +141,6 @@ func TestSwarmLoadEarlierAndLocateSeq(t *testing.T) {
 		t.Fatalf("已在已加载帖子中不应发请求：%v", got)
 	}
 
-	// 2. 定位落在省略区间中的 #4：自动调 LoadSwarmEarlier(ctx, 11, 0, 4) 拉回并合并。
 	link.results[coreapi.MethodConvSwarmEarlier] = `{"messages":[
 		{"seq":4,"agent":"coordinator","text":"target #4"},
 		{"seq":5,"agent":"worker-1","text":"p5"},
@@ -178,13 +168,11 @@ func TestSwarmLoadEarlierAndLocateSeq(t *testing.T) {
 		t.Fatalf("定位参数不对：%s", calls[0].params)
 	}
 
-	// 3. 定位区间内缺失的序号 #7（> firstSeq=4）：不发请求，返回未找到。
 	loc, err = conv.LocateSwarmSeq(ctx, 7)
 	if err != nil || loc.Found || loc.Index != -1 || len(link.took()) != 0 {
 		t.Fatalf("区间内缺失序号不应发请求：%+v err=%v", loc, err)
 	}
 
-	// 4. 分页拉取更早帖子（beforeSeq=0 自动推导为最早已加载的 4）。
 	link.results[coreapi.MethodConvSwarmEarlier] = `{"messages":[
 		{"seq":1,"agent":"coordinator","text":"p1"},
 		{"seq":2,"agent":"worker-1","text":"p2"},
@@ -202,7 +190,6 @@ func TestSwarmLoadEarlierAndLocateSeq(t *testing.T) {
 		t.Fatalf("分页参数不对：%v", calls)
 	}
 
-	// 5. 返回 Stale: true 时自动重新触发 WatchSwarm(ctx, true) 拉全量。
 	link.results[coreapi.MethodConvSwarmEarlier] = `{"messages":[],"omitted":0,"total":5,"boardEpoch":3,"stale":true}`
 	res, err = conv.LoadSwarmEarlier(ctx, 4, 20, 0)
 	if err != nil || !res.Stale {
@@ -225,19 +212,15 @@ func TestSwarmFilterMessages(t *testing.T) {
 		{Seq: 6, Agent: "coordinator", Text: "频道控制", Control: &coreapi.SwarmControl{Op: "create", Channel: "backend"}},
 	})
 
-	// 空串返回全部。
 	if got := swarmSeqs(FilterSwarmMessages(msgs, "")); !reflect.DeepEqual(got, []int{1, 2, 3, 4, 5, 6}) {
 		t.Fatalf("空筛选应返回全部：%v", got)
 	}
-	// worker-1：#1(@all)、#2(自己发的)、#4(@#backend 经 ViaChannel)、#5(直接 @worker-1)。
 	if got := swarmSeqs(FilterSwarmMessages(msgs, "worker-1")); !reflect.DeepEqual(got, []int{1, 2, 4, 5}) {
 		t.Fatalf("按 worker-1 筛选结果不对：%v", got)
 	}
-	// worker-2：#1(@all)、#3(直接 @worker-2)、#5(自己发的)。
 	if got := swarmSeqs(FilterSwarmMessages(msgs, "WORKER-2")); !reflect.DeepEqual(got, []int{1, 3, 5}) {
 		t.Fatalf("按 worker-2 筛选结果不对：%v", got)
 	}
-	// 不存在的成员只收到 @all。
 	if got := swarmSeqs(FilterSwarmMessages(msgs, "ghost")); !reflect.DeepEqual(got, []int{1}) {
 		t.Fatalf("按未知成员筛选结果不对：%v", got)
 	}
@@ -370,7 +353,6 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 		t.Fatalf("已终止的成员不对：%v", terminated)
 	}
 
-	// 告警严重度归并：beta 同时有 quota + error -> error；gamma -> warning；alpha 只有 stuck -> ""
 	byName := map[string]SwarmBoardMember{}
 	for _, m := range board.Members {
 		byName[m.Name] = m
@@ -384,12 +366,10 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 	if byName["alpha"].AlertSeverity != "" {
 		t.Fatalf("alpha stuck 不应标为成员告警：%+v", byName["alpha"])
 	}
-	// 告警自动补齐 ConversationID
 	if board.Alerts[4].ConversationID != "c-alpha" || board.Alerts[1].Severity != SwarmAlertSeverityError {
 		t.Fatalf("告警解析不对：%+v", board.Alerts)
 	}
 
-	// 顶栏副摘要：alpha(1 工作中) · coord(1 等待) · beta(1 出错) · gamma(1 额度用完) · dead+stopped(2 已终止，dead 的旧告警不算进出错) · 最新消息 21:53
 	zhSub := board.Subtitle("zh-Hans")
 	wantZh := "1 工作中 · 1 等待 · 1 出错 · 1 额度用完 · 2 已终止 · 最新消息 21:53"
 	if zhSub != wantZh {
@@ -400,7 +380,6 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 		t.Fatalf("en Subtitle = %q", enSub)
 	}
 
-	// 词法切分与短时间
 	if board.Messages[0].ShortTime != "12-03 19:24" {
 		t.Fatalf("ShortTime = %q", board.Messages[0].ShortTime)
 	}
@@ -418,7 +397,6 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 	if !reflect.DeepEqual(board.Messages[0].Tokens, wantTokens) {
 		t.Fatalf("Tokens = %+v\nwant   = %+v", board.Messages[0].Tokens, wantTokens)
 	}
-	// @提及在句末标点前收尾
 	punct := TokenizeSwarmBody("mention @coordinator. ask @node-2.b-", nil)
 	wantPunct := []SwarmTextToken{
 		{Kind: SwarmTokenPlain, Text: "mention "},
@@ -431,14 +409,12 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 		t.Fatalf("punct Tokens = %+v", punct)
 	}
 
-	// 已终止成员不保留告警，与副摘要口径一致。
 	for _, m := range board.Members {
 		if m.Terminated && m.AlertSeverity != "" {
 			t.Fatalf("已终止成员 %q 不应保留 AlertSeverity=%q", m.Name, m.AlertSeverity)
 		}
 	}
 
-	// FilterChoices：协调者优先 → 未终止优先 → 按名称排序；空名册兜底从帖子提取。
 	choices := board.FilterChoices()
 	if len(choices) == 0 || choices[0] != "coord" {
 		t.Fatalf("FilterChoices 应将协调者排在首位：%v", choices)

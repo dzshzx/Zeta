@@ -15,7 +15,6 @@ class BrowserPageTest {
 
     @Test
     fun decodeUnwrapsTheStringifiedResult() {
-        // evaluateJavascript 交回的是 JSON 编码过的字符串
         val raw = JsonPrimitive("""{"ok":true,"n":3}""").toString()
         assertEquals(3, BrowserPage.decode(raw)!!["n"].toString().toInt())
         assertNull(BrowserPage.decode("null"))
@@ -82,14 +81,12 @@ class BrowserPageTest {
         val lines = text.lines()
         assertEquals("「Example Domain」 https://example.com/a", lines[0])
         assertEquals("视口 412×800（CSS 像素）；页面高 2000，看到的是 0–800，下面还有 1200", lines[1])
-        // 视口里的按位置排：4、5（top 100）在 3（top 300）前面；6 在视口下方
         val i4 = lines.indexOfFirst { it.startsWith("[4]") }
         val i5 = lines.indexOfFirst { it.startsWith("[5]") }
         val i3 = lines.indexOfFirst { it.startsWith("[3]") }
         val below = lines.indexOf("视口下方：")
         val i6 = lines.indexOfFirst { it.startsWith("[6]") }
         assertTrue(i4 in 0 until i5 && i5 < i3 && i3 < below && below < i6)
-        // 文字收拢空白、空行最多一行
         assertTrue(
             text.endsWith(
                 "视口里的文字：\nExample Domain\nThis domain is for use in examples.\n\nMore information...",

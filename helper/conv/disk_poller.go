@@ -19,7 +19,6 @@ func (p *diskPoller) stopPoll() {
 	p.interval = 0
 }
 
-// syncPoll 按 intervalFn 算出的最新间隔启停或重排下一次异步轮询；正在读时不重复排定时器。
 func (p *diskPoller) syncPoll(
 	do func(func()),
 	intervalFn func() (time.Duration, bool),

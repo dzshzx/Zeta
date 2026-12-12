@@ -15,7 +15,6 @@ class SwipedAwayTest {
 
     @Test
     fun otherExitsRecoverAsBefore() {
-        // 中枢子进程意外退出后 Zeta 自己结束进程、root 按进程号结束、强行停止、更新安装、读不到说明
         assertFalse(SwipedAway.matches(ApplicationExitInfo.REASON_SIGNALED, null))
         assertFalse(
             SwipedAway.matches(ApplicationExitInfo.REASON_USER_REQUESTED, "stop com.dzshzx.zeta"),

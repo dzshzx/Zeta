@@ -15,7 +15,6 @@ import (
 // 同步审批和异步提问各自按到达顺序排在 c.prompts 里，客户端一次展示第一个。
 // 主对话和后台子代理可能同时各有一个在等。
 
-// enqueuePrompt：同一个号已经在等（接回进程时重放过来的）就不再排一次。
 func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 	for i, q := range c.prompts {
 		if q.RequestID == p.RequestID {
@@ -96,7 +95,6 @@ func leanPrompts(src []*prompt.Prompt) []*prompt.Prompt {
 // CancelReasonNewMessage 是 control_cancel_request 的 reason：Antigravity 的协调者自己醒来输出时用户发了新消息，桥撤回当时挂着的确认。
 const CancelReasonNewMessage = "new_message"
 
-// dropPrompt 收起 requestID 那个确认，返回它在不在。
 func (c *Conversation) dropPrompt(requestID string) bool {
 	n := len(c.prompts)
 	c.prompts = slices.DeleteFunc(c.prompts, func(p *prompt.Prompt) bool { return p.RequestID == requestID })
@@ -143,7 +141,6 @@ func (c *Conversation) findPrompt(requestID string, kind prompt.Kind) *prompt.Pr
 	return c.prompts[i]
 }
 
-// answer 回应一次 can_use_tool（工具确认、计划审批、提问）或跨对话入站扣留（KindPeerHold）。
 func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 	if p := c.findPrompt(requestID, prompt.KindPeerHold); p != nil {
 		return c.answerPeerHold(p, reply)
@@ -167,7 +164,6 @@ func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 	return nil
 }
 
-// 异步回答是本轮的用户消息。无论普通消息选了哪种排队方式，回答都立即送入正在执行的会话。
 func (c *Conversation) answerAsync(p *prompt.Prompt, r prompt.Reply) error {
 	if r.Kind == prompt.ReplyDeny {
 		c.respond(p.RequestID, struct{}{})

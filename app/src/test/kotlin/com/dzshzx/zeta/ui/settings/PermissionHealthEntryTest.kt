@@ -14,7 +14,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 验证设置首页「权限健康」入口的警示色调判定与读屏状态语义。 */
 class PermissionHealthEntryTest : ComposeUiTest() {
     private fun item(id: PermissionId, status: PermissionStatus) =
         PermissionItem(

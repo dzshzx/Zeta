@@ -97,8 +97,8 @@ func dedupeTargets(targets []string) []string {
 type DebianSSHTransport struct {
 	Local Transport    // 本机 Debian 的传输层（通常是 *DebianEnv）
 	Host  sshlink.Host // 远程主机信息
-	Name  string       // ZETA_NAME
-	TZ    string       // 交给远程主机的时区（TZ），空时回退 LocalTimeZone()
+	Name  string
+	TZ    string // 交给远程主机的时区（TZ），空时回退 LocalTimeZone()
 }
 
 func (t DebianSSHTransport) tz() string { return orLocalTimeZone(t.TZ) }

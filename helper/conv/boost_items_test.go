@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// /boost 时子代理（带 parent_tool_use_id）的工具调用和结果不进主对话的条目：主对话里只有它自己发起子代理的那一步和答复。
 func TestBoostSubagentToolsStayOutOfMainItems(t *testing.T) {
 	const (
 		rootID = "f3929e14-b14c-4169-9fca-fab9dc9dbd57"

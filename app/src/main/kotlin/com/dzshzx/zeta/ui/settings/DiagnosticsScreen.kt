@@ -83,7 +83,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 诊断页里再往下的一层。 */
 private sealed interface DiagPage {
     data object Log : DiagPage
 
@@ -92,10 +91,6 @@ private sealed interface DiagPage {
     data class HubExitDetail(val exit: HubExit) : DiagPage
 }
 
-/**
- * 设置里的「诊断」：Zeta 自己的运行日志（能筛）、本机环境与权限状态、所选设备（本机或直连/经 Debian 远程设备） 经核心 `diag.*` 取回的进程错误输出与 CLI
- * 调试日志，以及打码后导出诊断包。
- */
 @Composable
 internal fun DiagnosticsScreen(
     onBack: () -> Unit,
@@ -171,7 +166,6 @@ internal fun DiagnosticsScreen(
         }
 
     val loadedFiles = filesState?.getOrNull()
-    // 分组只在列表变了时算一次，两组拿到的是同一个列表对象，别的状态变化时 LogFilesGroup 可以跳过重组
     val grouped = remember(loadedFiles) { loadedFiles?.partition { it.kind == LogKind.Debug } }
     val filesError = filesState?.exceptionOrNull()?.message
     MiuixPage(
@@ -197,7 +191,6 @@ internal fun DiagnosticsScreen(
                 LogDeviceGroup(backends, selectedBackend) { selectedBackend = it }
             }
         }
-        // 对话进程写到标准错误的内容（运行中 + 最近结束）；经核心 diag.files 读取，直连远程主机也能看
         item(key = "stderr") {
             LogFilesGroup(
                 title = Strings.diagStderrTitle(),
@@ -210,7 +203,6 @@ internal fun DiagnosticsScreen(
                 page = DiagPage.File(selectedBackend, it)
             }
         }
-        // 各工具的调试日志（核心 diag.files 给的，在哪由核心定）
         item(key = "debug") {
             LogFilesGroup(
                 title = Strings.diagDebugTitle(),
@@ -281,7 +273,6 @@ private fun ExportDiagGroup(exporting: Boolean, onExport: () -> Unit) {
     }
 }
 
-/** 诊断包导出完的提示：几个文件，或失败的原因。 */
 private fun reportExport(context: Context, result: Result<Int>) {
     val message =
         result.fold(
@@ -291,7 +282,6 @@ private fun reportExport(context: Context, result: Result<Int>) {
     context.showToast(message, long = result.isFailure)
 }
 
-/** 运行日志是 Zeta 自己记下的关键事件：进 Linux 环境、helper 出错、手机工具失败、 无障碍服务被关或加回、定时任务触发。存在应用数据里，Zeta 被关掉后还在。 */
 @Composable
 private fun RunLogGroup(entries: List<DiagEntry>, onOpen: () -> Unit) {
     val errors = entries.count { it.level == DiagLevel.Error }
@@ -324,7 +314,6 @@ private fun runLogSummary(count: Int, warnings: Int): String =
         else -> Strings.diagRunLogCount(count)
     }
 
-/** 环境信息：短的值放右边，长的（路径、系统版本）放标题下面。 */
 @Composable
 private fun EnvironmentGroup(probe: LinuxProbe?, probing: Boolean) {
     val context = LocalContext.current
@@ -343,7 +332,6 @@ private fun EnvironmentGroup(probe: LinuxProbe?, probing: Boolean) {
     }
 }
 
-/** 权限状态，和权限健康页是同一份检查。 */
 @Composable
 private fun PermissionsGroup(snapshot: PermissionSnapshot?) {
     val settings = LocalSettings.current
@@ -358,10 +346,6 @@ private fun PermissionsGroup(snapshot: PermissionSnapshot?) {
     }
 }
 
-/**
- * 某台设备的一类日志文件，点一个看它的末尾。[files] 为 null 是设备不可用或核心调用失败（还在查时转圈，查完说明 [unavailable]）， 空的时候是
- * [empty]（标题和说明）。
- */
 @Composable
 private fun LogFilesGroup(
     title: String,
@@ -406,7 +390,6 @@ private fun LogFileRow(file: LogFile, onClick: () -> Unit) {
     )
 }
 
-/** 运行日志：新的在上面，可以按类别和轻重筛。 */
 @Composable
 private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
     var topicIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -416,7 +399,6 @@ private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
     val levels = listOf(DiagLevel.Info, DiagLevel.Warn, DiagLevel.Error)
     val topic = topics.getOrNull(topicIndex)
     val level = levels.getOrElse(levelIndex) { DiagLevel.Info }
-    // 显示前也打码：消息里可能带着进程的错误输出
     val shown =
         remember(entries, topic, level) {
             entries
@@ -530,7 +512,6 @@ private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
     }
 }
 
-/** 一个日志文件的最后 64 KB。显示前也打码。 */
 @Composable
 private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBack: () -> Unit) {
     var text by remember(file) { mutableStateOf<String?>(null) }
@@ -562,7 +543,6 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         item(key = "info") {
             Column(
                 Modifier.fillMaxWidth()
-                    // 左右和页面底板上的说明（FooterHint）、下面卡片里的字对齐
                     .padding(horizontal = 28.dp)
                     .padding(top = 4.dp, bottom = 10.dp),
             ) {

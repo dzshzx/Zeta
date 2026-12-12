@@ -24,7 +24,6 @@ func runningSessions(list []hostlink.Session) []hostlink.Session {
 	})
 }
 
-// sessionStopsWork 报告结束 s 是否会中断正在进行的工作或在别处运行的进程。
 func (h *Hub) sessionStopsWork(s hostlink.Session) bool {
 	if s.External {
 		return true
@@ -74,8 +73,6 @@ func (h *Hub) sessionsEndSummary(running []hostlink.Session, locale string) stri
 	}
 }
 
-// planEndChat 判定对话 convID（空则解析为前台对话）是否可结束以及是否需要二次确认；
-// 不可结束时 canEnd 为假，可结束且空闲时 canEnd 为真、confirm 为 nil，需要确认时返回带本地化文案的 ActionConfirm。
 func (h *Hub) planEndChat(convID, locale string) (canEnd bool, confirm *ActionConfirm) {
 	e := h.convs.resolve(convID)
 	if e == nil || e.conv == nil {

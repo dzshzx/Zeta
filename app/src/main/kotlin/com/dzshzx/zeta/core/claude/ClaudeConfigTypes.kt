@@ -3,11 +3,6 @@ package com.dzshzx.zeta.core.claude
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.serialization.Serializable
 
-/*
- * 「Claude Code 配置」各页显示的东西：核心 config.* 方法的结果（docs/core.md「Claude Code 配置」，Go 里是 helper/claudecfg），
- * 由 [ClaudeConfigCore] 从应答里读出来。这里只有数据，怎么算的都在核心里。
- */
-
 /**
  * settings.json 里新对话的默认值。Claude Code 的 /model、/effort 存为默认时写的就是这几项（2.1.329）； 「只用于这个会话」的不写文件，Zeta
  * 对话里选的也一样，只管那个对话。
@@ -45,8 +40,6 @@ data class ClaudeDefaults(
     val speed: String? = null,
 )
 
-// ---------- 记忆 ----------
-
 data class ConfigFile(val path: String, val exists: Boolean, val size: Long)
 
 data class MemoryProject(val key: String, val label: String, val count: Int, val isDefault: Boolean)
@@ -80,8 +73,6 @@ data class MemoryOverview(
 /** 读到的一个文本文件；[sha] 是读到时内容的 sha256，写回时核心用它判断中间有没有被别人改过。 */
 data class TextDocument(val content: String, val sha: String, val exists: Boolean)
 
-// ---------- Skills ----------
-
 data class SkillInfo(
     /** 文件夹名，也是 Skill 的名字（/名字、skillOverrides 的键）。 */
     val name: String,
@@ -104,8 +95,6 @@ sealed interface SkillImport {
     /** 已经有同名的，要用户确认替换。 */
     data class Exists(val name: String, val description: String) : SkillImport
 }
-
-// ---------- Subagent ----------
 
 @Serializable
 data class Subagent(
@@ -135,8 +124,6 @@ data class SubagentDraft(
     /** 空是不写 effort。 */
     val effort: String = "",
 )
-
-// ---------- MCP ----------
 
 /** 配置里的一个 MCP 服务器。密钥只说有没有：网址里的查询参数、像是密钥的参数，核心已经抹掉了。 */
 data class McpServer(
@@ -173,8 +160,6 @@ data class McpStatus(val statuses: Map<String, McpState>, val connectors: List<M
 }
 
 data class McpTool(val name: String, val description: String)
-
-// ---------- 主机级手机工具 MCP（zeta-phone-use） ----------
 
 /** 单个工具（Claude Code / Antigravity / Codex）上独立手机工具 MCP（zeta-phone-use）的安装与配置状态。 */
 data class PhoneMcpHarnessStatus(
@@ -213,8 +198,6 @@ data class PeerMcpStatus(
     val binaryReady: Boolean,
     val harnesses: List<PeerMcpHarnessStatus>,
 )
-
-// ---------- 工具权限 ----------
 
 /** settings.json 里 permissions 的三张表。 */
 enum class PermissionBehavior(val key: String) {

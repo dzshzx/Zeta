@@ -17,7 +17,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 照片、文字、地点都是编造的。 */
 class PhotoContentTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val now = ZonedDateTime.of(2026, 11, 19, 10, 30, 0, 0, zone).toInstant().toEpochMilli()
@@ -70,7 +69,6 @@ class PhotoContentTest {
             gallery.arr("projection")!!.map { it.jsonPrimitive.content },
         )
         val selection = gallery.str("selection")!!
-        // 分页在子查询里：多取一条；Provider 不认 offset，辅助进程那边不再跳
         assertTrue(
             selection,
             selection.endsWith("ORDER BY timestamp DESC, long_id DESC LIMIT 6 OFFSET 10))"),
@@ -93,7 +91,6 @@ class PhotoContentTest {
             ),
             gallery.arr("args")!!.map { it.jsonPrimitive.content },
         )
-        // 每个 ? 都有参数
         assertEquals(selection.count { it == '?' }, gallery.arr("args")!!.size)
 
         assertEquals(PhotoContent.SCENE_TAG, tags.str("uri"))
@@ -129,7 +126,6 @@ class PhotoContentTest {
         val s = PhotoContent.snippet(long, "订单号", 30)!!
         assertTrue(s, s.startsWith("…") && s.endsWith("…") && "订单号" in s)
         assertEquals(30 + 2, s.length)
-        // 前文约三分之一
         assertEquals(1 + (30 - 3) / 3, s.indexOf("订单号"))
         assertEquals("订单号 7…", PhotoContent.snippet("订单号 778899", "订单号", 5))
         assertNull(PhotoContent.snippet("没有", "发票", 30))
@@ -255,7 +251,6 @@ class PhotoContentTest {
         val none =
             PhotoContent.format(emptyList(), false, emptyList(), emptyList(), false, r, zone, now)
         assertTrue(none, none.startsWith("照片内容里没有找到「发票」"))
-        // 这一页的照片都已删除：仍给出继续翻页的提示
         val gone =
             PhotoContent.format(
                 listOf(

@@ -41,19 +41,12 @@ import kotlin.math.max
 import kotlin.math.sin
 import kotlinx.coroutines.flow.first
 
-/** 流光头部落到轨道终点、底部光场升满的时刻（秒）。 */
 private const val WakeHandoffSeconds: Float = 0.42f
 
-/** 唤起光效整段时间轴的长度（秒）。 */
 private const val WakeTotalSeconds = 0.64f
 
-/** 放完或浮窗要关时，整层淡出的时长。 */
 private const val WakeFadeMillis = 260
 
-/**
- * 浮窗唤起时播一次的光效：第一次组合时开始，时间轴线性走完 [WakeTotalSeconds]；放完或 [visible] 变假时（先到者为准）停在当时那一帧淡出， 淡到 0
- * 后移出组合。时间和不透明度只在绘制时读，逐帧只重画。
- */
 @Composable
 internal fun WakeGlow(visible: Boolean, bottomCornerRadius: Float, modifier: Modifier = Modifier) {
     val time = remember { Animatable(0f) }
@@ -100,7 +93,6 @@ private val StandardEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 private val StreakEasing = CubicBezierEasing(0.20f, 0f, 0.12f, 1f)
 private val RiseEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
-/** 光效用到的几何量：都按尺寸、密度和圆角半径算好，尺寸不变时逐帧复用。 */
 private class GlowGeometry(
     val width: Float,
     val height: Float,
@@ -160,7 +152,6 @@ private class GlowGeometry(
     }
 }
 
-/** 光效的画笔、渐变和模糊参数：按密度和是否硬件画布建好，逐帧只改不透明度和位置。 */
 private class GlowPaints(private val dp: Float) {
     private var hardware: Boolean? = null
 
@@ -249,7 +240,6 @@ private fun progress(t: Float, start: Float, length: Float): Float =
 private val PowerKeyInner = Color(0xFF93C5FD).copy(alpha = 0.42f)
 private val PowerKeyMid = Color(0xFFC4B5FD).copy(alpha = 0.26f)
 
-/** 第一层：电源键处亮起的一团光，往下漂、变大、淡去。 */
 private fun DrawScope.drawPowerKeyGlow(g: GlowGeometry, t: Float, layer: Float) {
     if (t >= WakeTotalSeconds) return
     val drift = StandardEasing.transform(progress(t, 0f, 0.46f))
@@ -286,7 +276,6 @@ private fun DrawScope.drawPowerKeyGlow(g: GlowGeometry, t: Float, layer: Float) 
 private val StreakHeadCenter = Color(0xFFFFF8EB)
 private val StreakHeadMid = Color(0xFFF472B6).copy(alpha = 0.58f)
 
-/** 第二层：一条流光沿右边框往下，绕过右下角滑到底边。 */
 private fun DrawScope.drawStreak(g: GlowGeometry, paints: GlowPaints, t: Float, layer: Float) {
     if (t < 0.05f || t >= 0.48f) return
     val fade = if (t < WakeHandoffSeconds) 1f else 1f - (t - WakeHandoffSeconds) / 0.06f
@@ -331,7 +320,6 @@ private fun DrawScope.drawStreak(g: GlowGeometry, paints: GlowPaints, t: Float, 
     )
 }
 
-/** 底部光场四团柔光的横向占比、中心色、不透明度。 */
 private val FieldBlobs =
     listOf(
         Triple(0.32f, Color(0xFF4F8BFF), 0.66f),
@@ -340,7 +328,6 @@ private val FieldBlobs =
         Triple(0.30f, Color(0xFFFFE4B5), 0.54f),
     )
 
-/** 第三层：底部光场升起，四团柔光缓慢左右漂移，贴边一道细光流动、呼吸。 */
 private fun DrawScope.drawBottomField(
     g: GlowGeometry,
     paints: GlowPaints,
@@ -374,7 +361,6 @@ private fun DrawScope.drawBottomField(
     drawRim(g, paints, t, rise, layer)
 }
 
-/** 贴边细光：U 形两端随升起进度伸长，渐变横向流动，亮度呼吸。 */
 private fun DrawScope.drawRim(
     g: GlowGeometry,
     paints: GlowPaints,

@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// fixtures 是 helper 的归约器对照用例产出的条目（helper/testdata/transcript），和 serve 推来的同一种 JSON。
 func fixtures(t *testing.T) map[string][]Item {
 	t.Helper()
 	paths, err := filepath.Glob("../../../helper/testdata/transcript/*.items.json")
@@ -52,7 +51,6 @@ func TestDecodeFixtures(t *testing.T) {
 	if read.Diff != nil || read.Running() {
 		t.Errorf("Read 不该有改动、不该在跑：%+v", read)
 	}
-	// 有改动的那几步：行号对上
 	var patched []Step
 	for _, list := range all {
 		for _, s := range append(stepsOf(list, "Edit"), stepsOf(list, "Write")...) {
@@ -76,7 +74,6 @@ func TestDecodeFixtures(t *testing.T) {
 	}
 }
 
-// stepsOf 是列表里某个工具的各次调用。
 func stepsOf(list []Item, name string) []Step {
 	var out []Step
 	for _, it := range list {
@@ -89,7 +86,6 @@ func stepsOf(list []Item, name string) []Step {
 	return out
 }
 
-// 字段省略（omitempty）或写成 null 时按零值。
 func TestDecodeMissingFields(t *testing.T) {
 	list, err := Decode([]byte(`[
 		{"kind":"user","id":"u"},
@@ -274,7 +270,6 @@ func TestDecodeConversationLinks(t *testing.T) {
 	}
 }
 
-// 用户条目上核心算好的这一轮能做什么照原样解出来。
 func TestRounds(t *testing.T) {
 	list, err := Decode([]byte(`[{"kind":"notice","id":"n0"},
 		{"kind":"user","id":"u1","uuid":"x1","rewindable":true,"round_last":"a1"},{"kind":"work","id":"w1"},{"kind":"answer","id":"a1"},
@@ -313,7 +308,6 @@ func TestApplyAppend(t *testing.T) {
 	if err != nil || got[3].Steps[1].Text != "步骤一→步骤二" || list[3].Steps[1].Text != "步骤一" {
 		t.Fatalf("工作组思考追加失败：got=%+v orig=%q err=%v", got, list[3].Steps[1].Text, err)
 	}
-	// 越界、ID 不匹配、种类不对、找不到思考步骤均返回错误
 	bad := []struct {
 		at int
 		ap Append

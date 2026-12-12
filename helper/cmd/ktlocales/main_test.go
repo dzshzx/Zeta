@@ -19,7 +19,6 @@ const sample = `{
   "keywords": "{in} {0} {catalog} {in_}"
 }`
 
-// 键按文件里的先后；占位先按声明的先后、再补消息里的，类型照声明或照 mygo 推断；参数名避开关键字和函数体里的名字。
 func TestGeneratesTypedFunctions(t *testing.T) {
 	keys, err := parse([]byte(sample))
 	if err != nil {
@@ -71,7 +70,6 @@ func TestRejectsBrokenCatalogs(t *testing.T) {
 	}
 }
 
-// 生成的文件只在内容变了时才写：检查重新生成后靠「已跟踪文件不变」核对，没变时不动修改时间。
 func TestWritesOnlyChanges(t *testing.T) {
 	root := t.TempDir()
 	c := catalog{dir: "locales", name: "x", object: "XStrings"}

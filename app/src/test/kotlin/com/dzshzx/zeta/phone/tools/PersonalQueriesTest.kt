@@ -20,11 +20,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 样本都是编造的。 */
 class PersonalQueriesTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
-    /** 2026-11-19 10:30 北京时间。 */
     private val now = ZonedDateTime.of(2026, 11, 19, 10, 30, 0, 0, zone).toInstant().toEpochMilli()
 
     private fun ms(text: String) = PersonalQueries.parseTime(text, zone)!!
@@ -549,7 +547,6 @@ class PersonalQueriesTest {
             1_000L,
             PersonalQueries.mediaTime(row("datetaken" to 1_000, "date_added" to 5)),
         )
-        // 拍摄时间是 0 和没有一样，查询里的 MEDIA_TIME 也是这样（NULLIF）
         assertEquals(5_000L, PersonalQueries.mediaTime(row("datetaken" to 0, "date_added" to 5)))
         assertEquals(5_000L, PersonalQueries.mediaTime(row("datetaken" to null, "date_added" to 5)))
         assertNull(PersonalQueries.mediaTime(row("_id" to 1)))
@@ -570,7 +567,6 @@ class PersonalQueriesTest {
                     ),
                 )
                 .single()
-        // 录音机的目录有 .nomedia，录音只在 files 表里，按类型认作音频
         assertEquals(PersonalQueries.FILES, audio.str("uri"))
         assertEquals(
             "(media_type = 2 OR mime_type LIKE 'audio/%') AND " +
@@ -578,7 +574,6 @@ class PersonalQueriesTest {
                 "(COALESCE(NULLIF(date_modified, 0), date_added) >= CAST(? AS INTEGER))",
             audio.str("selection"),
         )
-        // 文件的时间是秒
         assertEquals(
             List(4) { "%会议%" } + (ms("2026-11-18") / 1000).toString(),
             audio.arr("args")!!.map { it.jsonPrimitive.content },
@@ -881,7 +876,6 @@ class PersonalToolsTest {
             kotlinx.serialization.json
                 .JsonArray(PersonalTools.tools.map { it.definition })
                 .toString()
-        // 约 2.5k token 的预算：英文定义大约 4 个字符一个 token
         println("personal tools definition: ${json.length} chars")
         assertTrue("definitions are ${json.length} chars", json.length <= 8_000)
         val names = PersonalTools.tools.map { it.name }

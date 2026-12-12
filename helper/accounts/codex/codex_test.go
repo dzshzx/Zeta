@@ -43,7 +43,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// 编译期验证 *Host 与 QuotaStore 满足 helper/harness.go 的接口契约。
 var (
 	_ interface {
 		List(context.Context) (accounts.State, error)
@@ -128,7 +127,6 @@ func TestReadAuthStatusAndNoSecretLeak(t *testing.T) {
 	}
 }
 
-// 回归验证 Codex 侧修复的中转缺陷：保留名 codex 过滤、errCodexRelayName 报错文案、HasKey/KeyEditable 填充与反射密钥过滤。
 func TestCodexRelayFixesAndOpenAIModels(t *testing.T) {
 	home := t.TempDir()
 	host := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
@@ -224,13 +222,11 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 		t.Fatalf("List meta = %+v (%v)", listed.Current, err)
 	}
 
-	// API Key 模式优雅降级
 	writeAuthFile(t, home, `{"auth_mode":"api_key","OPENAI_API_KEY":"sk-dummy-only"}`)
 	if _, err := QueryUsageJSON(context.Background(), home); err == nil {
 		t.Fatal("API Key 模式 QueryUsageJSON 应返回错误")
 	}
 
-	// FormatUsageAndMetaFromRaw + sk- API Key 登录
 	out, email, plan, err := FormatUsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@b.com","planType":"plus"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":12.5,"windowDurationMins":300},"planType":"plus"}}`),
@@ -256,7 +252,6 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 	if m, _ := res.(map[string]string); m["name"] != "codex-a" {
 		t.Fatalf("expected codex-a, got %v", res)
 	}
-	// API Key 登录不经 Start，同样从登录状态机的出口记下（切换日志、额度推送都从这里走）
 	if saved := host2.loginFlow().Flow().LastSaved(); saved.Name != "codex-a" || saved.ID == "" {
 		t.Fatalf("LastSaved after api key login = %+v", saved)
 	}
@@ -269,7 +264,6 @@ func spawnFakeCodex(t *testing.T, home string, args []string, env ...string) (in
 	return proctest.Start(t, cmd)
 }
 
-// 回归验证 Codex 活跃进程冲突检测与 Blocker 阻断（终端、其他 Zeta、本包退出等待、短命令/探针排除）。
 func TestScanCodexProcsBlocksAndWaits(t *testing.T) {
 	home := t.TempDir()
 	host := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
@@ -284,7 +278,6 @@ func TestScanCodexProcsBlocksAndWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 其他家目录、短命令 --version、只读额度探针都不算阻碍
 	spawnFakeCodex(t, t.TempDir(), nil)
 	spawnFakeCodex(t, home, []string{"--version"})
 	spawnFakeCodex(t, home, []string{"app-server", "--listen", "stdio://"}, codexQuotaProbeEnv+"=1")
@@ -292,7 +285,6 @@ func TestScanCodexProcsBlocksAndWaits(t *testing.T) {
 		t.Fatalf("无关进程不应算作阻碍：%+v", procs)
 	}
 
-	// 1. 终端里运行的 codex -> errCodexBlockedElsewhere，List 报告 Blocker
 	otherPID, otherStdin := spawnFakeCodex(t, home, nil)
 	var busy *accounts.BusyError
 	if err := host.Switch(ctx, "r1"); !errors.As(err, &busy) || busy.Own || busy.Blocker.Key != "errCodexBlockedElsewhere" {
@@ -303,7 +295,6 @@ func TestScanCodexProcsBlocksAndWaits(t *testing.T) {
 		t.Fatalf("List procs=%+v blocker=%q err=%v", st.Procs, st.Blocker, err)
 	}
 
-	// 2. 同时存在其他 Zeta 包与终端 codex -> errCodexBlockedBoth
 	otherZetaPID, otherZetaStdin := spawnFakeCodex(t, home, []string{"app-server"}, "ZETA_HOST=zeta-other/k1")
 	busy = nil
 	if err := host.Switch(ctx, "r1"); !errors.As(err, &busy) || busy.Own || busy.Blocker.Key != "errCodexBlockedBoth" {
@@ -314,7 +305,6 @@ func TestScanCodexProcsBlocksAndWaits(t *testing.T) {
 	proctest.WaitExit(t, otherPID)
 	proctest.WaitExit(t, otherZetaPID)
 
-	// 3. 只有本包进程 -> EndIdle 后等待其退出再完成切换
 	_, mineStdin := spawnFakeCodex(t, home, []string{"app-server"}, "ZETA_HOST=zeta-test/k1")
 	host.EndIdle = func() { _ = mineStdin.Close() }
 	if err := host.Switch(ctx, "r1"); err != nil {
@@ -329,7 +319,6 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 	ctx := context.Background()
 	const fakeKey = "sk-dummy-stable-key-123456"
 
-	// 1. ParseAuthStatus：OAuth 取 tokens.account_id；API Key 取哈希且不泄漏原文；缺少 account_id 时为空。
 	stOAuth := ParseAuthStatus([]byte(`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-1"}}`))
 	if !stOAuth.LoggedIn || stOAuth.Mode != AuthChatGPT || stOAuth.AccountID != "acct-codex-01" {
 		t.Fatalf("OAuth ParseAuthStatus = %+v", stOAuth)
@@ -343,7 +332,6 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 		t.Fatalf("legacy ParseAuthStatus = %+v", stLegacy)
 	}
 
-	// 2. OAuth access_token 刷新后写回槽位、保留套餐且跨机账号 ID 一致。
 	home1 := t.TempDir()
 	host1 := NewHost(home1, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
 	v1 := `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-v1"}}`
@@ -369,7 +357,6 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 		t.Fatalf("刷新后的 Codex 凭据未写回槽位：%q (%v)", string(slotRaw), err)
 	}
 
-	// 第二台主机以不同令牌、不同格式登录同一账号与同一 API Key，账号 ID 保持稳定。
 	home2 := t.TempDir()
 	writeAuthFile(t, home2, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-other-host","refresh_token":"rt-2"}}`)
 	if got := store.ActiveAccountID(home2); got != wantID {
@@ -416,7 +403,6 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 		t.Fatalf("List 输出泄露令牌原文")
 	}
 
-	// 无 id_token 时，单账号无槽位经 SaveCurrentMeta 写入邮箱并在 List 回填。
 	home2 := t.TempDir()
 	host2 := NewHost(home2, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
 	writeAuthFile(t, home2, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-meta-1","access_token":"tok-2"}}`)
@@ -426,7 +412,6 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 		t.Fatalf("无槽位 SaveCurrentMeta 回填失败：%+v (%v)", listed2.Current, err)
 	}
 
-	// FormatUsageAndMetaFromRaw 正确规范化套餐名并兼容仅 rateLimits 携带 planType。
 	_, email, plan, err := FormatUsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"from-rpc@example.com","planType":"plus"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
@@ -440,7 +425,6 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 	); err != nil || email2 != "" || plan2 != "ChatGPT Pro 200" {
 		t.Fatalf("FormatUsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
 	}
-	// 账号接口认不出套餐时，用额度接口报的。
 	if _, _, plan3, err := FormatUsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@example.com","planType":"unknown"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"prolite"}}`),
@@ -449,7 +433,6 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 	}
 }
 
-// Codex 自管的远程控制后台服务与看门进程不拦切换；切换后重启本账号目录下的后台服务，别的家目录下的不动。
 func TestManagedDaemonRestartedOnSwitch(t *testing.T) {
 	home := t.TempDir()
 	otherHome := t.TempDir()
@@ -471,7 +454,7 @@ func TestManagedDaemonRestartedOnSwitch(t *testing.T) {
 		t.Fatalf("后台服务与看门进程不应算作阻碍：%+v", procs)
 	}
 
-	t.Setenv(fakeCodexEnv, "1") // 让被调起的 restart 命令走假 codex 分支
+	t.Setenv(fakeCodexEnv, "1")
 	if err := host.Switch(ctx, "r1"); err != nil {
 		t.Fatalf("Switch: %v", err)
 	}

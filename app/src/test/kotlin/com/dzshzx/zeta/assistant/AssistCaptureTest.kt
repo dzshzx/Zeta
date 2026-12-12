@@ -30,7 +30,6 @@ class AssistCaptureTest {
 
     private fun screen(pkg: String) = ScreenApp(pkg, pkg, lines = listOf("$pkg 的内容"))
 
-    /** 等后台读完、投回主线程的那一步也做完。 */
     private fun settled() {
         joinThreadsNamed("zeta-assist-read")
         shadowOf(Looper.getMainLooper()).idle()
@@ -65,7 +64,6 @@ class AssistCaptureTest {
         assertTrue("重复的一份不算第二份", capture.waitingAssist)
     }
 
-    /** 系统说的份数再多，最多等 4 份。 */
     @Test
     fun waitsForAtMostFourParts() {
         val capture = capture()
@@ -76,7 +74,6 @@ class AssistCaptureTest {
         assertEquals(4, capture.apps.size)
     }
 
-    /** 读出错的那一份照样算交了，不会一直等。 */
     @Test
     fun aFailedReadStillCounts() {
         val capture = capture()
@@ -85,7 +82,6 @@ class AssistCaptureTest {
         assertEquals(emptyList<ScreenApp>(), capture.apps)
     }
 
-    /** 读到一半浮窗关了：读完的结果不再放进来，关了以后来的也不读。 */
     @Test
     fun nothingIsTakenAfterClose() {
         val capture = capture(listOf(ScreenApp("com.a", "A")))
@@ -121,7 +117,6 @@ class AssistCaptureTest {
         assertTrue(capture.waitingAssist)
     }
 
-    /** 发送时等不齐就不等了：过了时限两样都算到齐，[AssistCapture.empty] 据此判断。 */
     @Test
     fun settleGivesUpAfterTheTimeout() {
         val capture = capture()

@@ -215,7 +215,6 @@ func WindowBackground(dark *bool) string {
 
 func darkColorsWindow() ui.Color { return dark.Window }
 
-// argb 是 0xAARRGGBB 写法（透明度在前）的十六进制颜色值。
 func argb(v uint32) ui.Color {
 	return ui.Color{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: uint8(v >> 24)}
 }

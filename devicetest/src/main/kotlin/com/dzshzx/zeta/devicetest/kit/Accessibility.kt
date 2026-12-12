@@ -9,7 +9,6 @@ package com.dzshzx.zeta.devicetest.kit
 object ZetaAccessibility {
     const val SERVICE = "${Zeta.PKG}/com.dzshzx.zeta.phone.ZetaAccessibilityService"
 
-    /** 把测试版追加进启用列表、打开无障碍总开关（已经在就不动列表）。 */
     fun enable() {
         Device.sh(
             """
@@ -26,7 +25,6 @@ object ZetaAccessibility {
         )
     }
 
-    /** 测试版在启用列表里，无障碍总开关也开着。 */
     fun enabled(): Boolean =
         Device.run(
                 """
@@ -37,7 +35,6 @@ object ZetaAccessibility {
             )
             .ok
 
-    /** 启用列表的原文，失败信息里用。 */
     fun describe(): String =
         Device.run(
                 "echo \"列表：$(settings get secure enabled_accessibility_services)，总开关：$(settings get secure accessibility_enabled)\"",

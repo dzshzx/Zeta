@@ -20,8 +20,6 @@ var projectRootTests = []string{
 	"TestBackgroundSubagentRecordIsReadWhileItRuns",
 }
 
-// TestSubagentRecordsIgnoreGitAboveTempDir 在临时目录的上一层放一个空的 .git，把上面这些测试放到它下面重跑一遍：
-// harness 把测试工作目录钉成项目根，上层残留的 .git 不应改变子代理记录所在的项目目录。
 func TestSubagentRecordsIgnoreGitAboveTempDir(t *testing.T) {
 	if os.Getenv(nestedRunEnv) != "" {
 		t.Skip("已在嵌套运行里")

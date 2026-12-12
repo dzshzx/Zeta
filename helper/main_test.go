@@ -31,7 +31,7 @@ func TestRenameAppendsCompactCustomTitle(t *testing.T) {
 	e := testEnv(t)
 	id := "77777777-7777-7777-7777-777777777777"
 	file := e.Root + "/-p/" + id + ".jsonl"
-	writeFile(t, file, `{"type":"user","message":{"content":"hi"}}`) // 末尾没有换行
+	writeFile(t, file, `{"type":"user","message":{"content":"hi"}}`)
 	title, err := harness.RenameSession(file, "  新\t标题 \"q\" \\ \x01  ")
 	if err != nil || title != "新 标题 \"q\" \\ \x01" {
 		t.Errorf("title %q, err %v", title, err)
@@ -89,7 +89,6 @@ func TestArchiveKeepsOnlyExistingSessions(t *testing.T) {
 	if data, _ := os.ReadFile(e.Archive); string(data) != a+"\n"+b+"\n" {
 		t.Errorf("archive file %q", data)
 	}
-	// 取消归档时顺手清掉记录已经不在的（b 没有记录文件）
 	if err := sessions.ArchiveSessions(e, []string{a}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +97,6 @@ func TestArchiveKeepsOnlyExistingSessions(t *testing.T) {
 	}
 }
 
-// 几处同时改归档（核心里几个客户端）一个一个来，谁归档的都不丢。
 func TestArchiveConcurrentWritersKeepAll(t *testing.T) {
 	e := testEnv(t)
 	var ids []string
@@ -127,20 +125,17 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 	t.Setenv("AGENT_USAGE_DATA_DIR", home+"/usage-data")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
-	// 1. zeta-helper usage version
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"usage", "version"}, &stdout, &stderr); code != 0 || stdout.Len() == 0 || stderr.Len() != 0 {
 		t.Fatalf("usage version: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 
-	// 2. zeta-helper switch --json
 	stdout.Reset()
 	stderr.Reset()
 	if code := run([]string{"switch", "--json"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), `"codex"`) || stderr.Len() != 0 {
 		t.Fatalf("switch --json: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 
-	// 3. zeta-helper session-start：非 resume 仅登记不释放托管进程，resume 既登记又释放，登记失败仍静默退出 0。
 	e := harness.NewEnvAt(home, "zeta")
 	writeFile(t, home+"/.codex/auth.json", `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-s","access_token":"tok-1"}}`)
 	writeFile(t, home+"/.gemini/antigravity-cli/antigravity-oauth-token", `{"id_token_email":"u@agy.example","access_token":"tok-2"}`)
@@ -184,7 +179,6 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 		t.Fatalf("三家工具各 4 种 source 应登记 12 条：got %d (bad=%d err=%v)", len(entries), bad, err)
 	}
 
-	// 登记目录不可写时仍返回退出码 0、stdout 为空、stderr 有诊断
 	blocker := home + "/not-a-dir"
 	writeFile(t, blocker, "x")
 	t.Setenv("AGENT_USAGE_DATA_DIR", blocker)

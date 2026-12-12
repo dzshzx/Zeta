@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.conv.WorkflowPageGroup
 import com.dzshzx.zeta.core.conv.WorkflowPhase
 import com.dzshzx.zeta.core.conv.WorkflowRun
 
-/** 界面测试共用的工作流和协同队伍：一次审查到一半、有一个失败的工作流；一支两个人在工作、一个出错的队伍。 */
 internal object CrewSamples {
     val run =
         WorkflowRun(

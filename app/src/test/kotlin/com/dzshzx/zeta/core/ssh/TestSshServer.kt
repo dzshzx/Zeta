@@ -30,10 +30,8 @@ class TestSshServer(
     val home: File,
     private val authorizedFingerprint: String = clientKey.fingerprint,
 ) : AutoCloseable {
-    // 用 MINA 自己生成 Ed25519 主机密钥：它经 BouncyCastle 认 Ed25519 密钥，认不出 JDK 的
     private val hostKeyPair = KeyUtils.generateKeyPair(KeyPairProvider.SSH_ED25519, 256)
 
-    /** SSH 主机公钥（无算法前缀的纯 Base64，格式同 `client/sshlink/host.go` 的 `EncodeHostKey`）。 */
     val hostKey: String =
         Base64.getEncoder()
             .encodeToString(
@@ -59,11 +57,9 @@ class TestSshServer(
     val target: SshTarget
         get() = SshTarget("zeta-test", "127.0.0.1", relay.port)
 
-    /** 服务器上现在有几条连接。 */
     val sessions: Int
         get() = server.activeSessions.size
 
-    /** 现有各条连接谈成的密钥交换和主机密钥算法。 */
     val negotiated: List<Pair<String, String>>
         get() =
             server.activeSessions.map {
@@ -71,10 +67,8 @@ class TestSshServer(
                     it.getNegotiatedKexParameter(KexProposalOption.SERVERKEYS)
             }
 
-    /** 像断网一样掐断现有的连接。 */
     fun cut() = relay.cut()
 
-    /** 为 true 时连不上：新连接一连上就被关掉。端口一直占着，不让并行的别的测试拿去用。 */
     var down: Boolean
         get() = relay.down
         set(value) {
@@ -86,7 +80,6 @@ class TestSshServer(
         runCatching { server.stop(true) }
     }
 
-    /** sh -c 跑一条命令；setsid 让它自成一组，连接断了时整组结束。 */
     private class ShellCommand(private val command: String, private val home: File) : Command {
         private lateinit var input: InputStream
         private lateinit var output: OutputStream
@@ -156,7 +149,6 @@ class TestSshServer(
         }
     }
 
-    /** 本机端口上的中转：把连进来的连接接到服务器上，[cut] 时两头一起关掉。 */
     private class Relay(private val upstream: Int) : AutoCloseable {
         private val listener = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         private val sockets = Collections.synchronizedList(ArrayList<Socket>())

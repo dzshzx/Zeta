@@ -14,7 +14,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 便签内容都是编造的。 */
 class MiuiNotesTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val now = ZonedDateTime.of(2026, 11, 19, 10, 30, 0, 0, zone).toInstant().toEpochMilli()
@@ -60,7 +59,6 @@ class MiuiNotesTest {
             MiuiNotes.LIST_COLUMNS,
             op.arr("projection")!!.map { it.jsonPrimitive.content },
         )
-        // 走 PersonalQueries.ops 也是同一个查询
         assertEquals(
             op,
             PersonalQueries.ops(request("query" to "购物_清单", "start" to "2026-11-01")).single(),
@@ -87,7 +85,6 @@ class MiuiNotesTest {
             "周末清单\n[x] 牛奶\n[ ] 面包 & 鸡蛋\n---\n[图片]\n[录音]\n\n1 < 2",
             MiuiNotes.plainText(rich),
         )
-        // 纯文字原样：尖括号和转义写法都不动，只理换行
         assertEquals(
             "a < b and &amp;\n\nc",
             MiuiNotes.plainText(" a < b and &amp;\r\n\r\n\r\n\r\nc "),

@@ -21,13 +21,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 自画图标（[ZetaIcons]）的图形边界。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37])
 class ZetaIconsTest {
-    /** 规格里「图形落在 2–22 之内」：每条路径（套上所在组的旋转、缩放、平移）按描边中线算边界，不算线宽。 */
     @Test
     fun drawnIconsStayInsideTheMargin() {
         val gauges =
@@ -82,12 +80,10 @@ class ZetaIconsTest {
     }
 
     private companion object {
-        /** 坐标写到小数点后两位，旋转后会有一点误差。 */
         const val SLACK = 0.05f
     }
 }
 
-/** [ZetaIcons] 里的全部自画图标（名字、图形），按反射列出：新加的图标不用登记。 */
 internal fun drawnZetaIcons(): List<Pair<String, ImageVector>> =
     ZetaIcons::class
         .java

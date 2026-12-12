@@ -506,7 +506,6 @@ func TestRevokingWithoutRulesChangesNothing(t *testing.T) {
 	d.turn("plain", "create_scheduled_task")
 	seen := f.promptsCount()
 
-	// 未加过规则时直接撤规则并紧接着发消息
 	revokedID := d.applyRules(nil)
 	f.enqueue("create_scheduled_task", "run_scheduled_task")
 	d.user("by hand")

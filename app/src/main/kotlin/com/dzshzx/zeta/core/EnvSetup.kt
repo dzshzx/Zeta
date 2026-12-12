@@ -114,7 +114,6 @@ data class EnvHealth(
 private val AnsiEscape =
     Regex("\u001B\\[[0-9;?]*[A-Za-z]|\u001B\\][^\u0007\u001B]*(\u0007|\u001B\\\\)|\r")
 
-/** 脚本输出的一行，去掉终端控制符。 */
 fun cleanLine(line: String): String = AnsiEscape.replace(line, "").trim()
 
 /** 安装脚本的进度行「@zeta progress <已完成> <总数>」折成 0 到 1；数不对、总数不是正数时是 null。 */
@@ -262,7 +261,6 @@ class EnvInstaller(
         process?.let(RootExec::kill)
     }
 
-    /** 返回 null 表示全部完成，否则是失败原因。 */
     private fun install(userName: String, cli: InstallCli): String? {
         val base = LinuxEnv.OWN_BASE
         val rootfs = LinuxEnv.OWN_ROOTFS
@@ -281,7 +279,6 @@ class EnvInstaller(
         } else {
             val official =
                 "https://github.com/termux/proot-distro/releases/download/v4.29.0/${artifact.file}"
-            // 压缩包有校验，走代理也不怕被换掉内容；官方地址连不上时才用
             runAndroid(
                     InstallStep.Download,
                     "download",
@@ -347,7 +344,6 @@ class EnvInstaller(
 
     private fun markDone(vararg steps: InstallStep) = main.post { done = done + steps }
 
-    /** 转成磁盘镜像（已经是镜像就跳过）。转换在 Android 一侧的后台做，这边等它做完；取消也要等它做完才停。 */
     private fun runImage(): String? {
         if (cancelled) return Strings.coreCancelled()
         main.post {
@@ -417,7 +413,6 @@ class EnvInstaller(
                 if (tail.isEmpty()) "" else "\n" + tail.joinToString("\n"))
     }
 
-    /** 安装脚本输出的一行：进度、出错原因（返回它）或普通输出（留最后 6 行，最新一行显示出来）。 */
     private fun onScriptLine(line: String, tail: ArrayDeque<String>): String? {
         when {
             line.startsWith("@zeta progress ") ->

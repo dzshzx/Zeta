@@ -16,7 +16,6 @@ import kotlinx.serialization.json.JsonObject
 /** 指向某台设备上一个会话的轻量引用（供 `hub/mobile` 的批量会话操作 RPC 使用）。 */
 data class SessionRef(val backend: String, val id: String)
 
-/** 从 `zeta-hub` 的 `state.delta` 解码出的会话列表投影补丁。 */
 internal data class HubSessionPatch(
     val full: Boolean,
     val devices: HubDevicesPatch? = null,
@@ -33,7 +32,6 @@ internal data class HubSessionPatch(
     val failedMessage: String? = null,
 )
 
-/** 将 `hub/mobile` 的 `State` / `StateDelta` 经 `core/hub/wire` 解码为 [HubSessionPatch]。 */
 internal object HubSessionDecoder {
     fun decodeSnapshot(state: JsonObject): HubSessionPatch {
         val wire = HubWireJson.decode(StateWire.serializer(), state, "state")

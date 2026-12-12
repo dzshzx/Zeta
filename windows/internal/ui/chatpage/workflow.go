@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// workflowView 是工作流页：一次工作流的总进度，和各阶段的每个子代理。
 type workflowView struct {
 	id          string
 	watchFailed string
@@ -23,14 +22,12 @@ type workflowView struct {
 	cachedPage chat.WorkflowPage
 }
 
-// workflowPageKey 是页面算自哪一版状态、执行树看板和模型清单（显示名从清单里查，清单可能晚到）。
 type workflowPageKey struct {
 	crews           crewsKey
 	board           int
 	models, devices uint64
 }
 
-// page 是工作流 r 的页面，算它的东西没变时不重算。
 func (v *workflowView) page(a *Page, p *chatPane, r chat.WorkflowRun, board chat.AgentTreeBoard, lang string) chat.WorkflowPage {
 	key := workflowPageKey{crews: p.crews.key, board: board.Rev, models: p.modelsRev}
 	if a.hub != nil {
@@ -43,10 +40,8 @@ func (v *workflowView) page(a *Page, p *chatPane, r chat.WorkflowRun, board chat
 	return v.cachedPage
 }
 
-// workflowWideRow 是子代理一行放得下「模型 · 用时 · Token」的最窄页宽，再窄时它写到下面一行。
 const workflowWideRow float32 = 640
 
-// openWorkflow 打开工作流 id 的页面。各个子代理的明细在执行树看板里，所以看着执行树。
 func (a *Page) openWorkflow(p *chatPane, id string) {
 	v := &workflowView{id: id, folds: map[string]bool{}}
 	p.pages.stack = append(p.pages.stack, subpage{workflow: v})
@@ -90,7 +85,6 @@ func (a *Page) workflowPage(c *ui.Context, p *chatPane, v *workflowView) {
 	})
 }
 
-// workflowStop 是顶栏右边的「停止」，点了先确认；不在跑时没有。
 func (a *Page) workflowStop(c *ui.Context, p *chatPane, page chat.WorkflowPage) func() {
 	t, ok := findTask(p.state, page.ID)
 	if !ok || !page.Running() || !p.state.Process {
@@ -107,7 +101,6 @@ func (a *Page) workflowStop(c *ui.Context, p *chatPane, page chat.WorkflowPage) 
 	}
 }
 
-// workflowSummary 是最上面的汇总卡：已结束几个，右边是在跑和失败的个数、用时、Token，下面一条总进度。
 func (a *Page) workflowSummary(c *ui.Context, page chat.WorkflowPage) {
 	k := widget.Of(c)
 	type part struct {
@@ -154,7 +147,6 @@ func (a *Page) workflowSummary(c *ui.Context, page chat.WorkflowPage) {
 	})
 }
 
-// workflowGroup 是一个阶段：标题行点了展开收起，展开时下面一张卡列出它的子代理；还没有子代理的没有可展开的。
 func (a *Page) workflowGroup(c *ui.Context, p *chatPane, v *workflowView, g chat.WorkflowPageGroup) {
 	k := widget.Of(c)
 	open, touched := v.folds[g.Title]
@@ -193,7 +185,6 @@ func (a *Page) workflowGroup(c *ui.Context, p *chatPane, v *workflowView, g chat
 	}).Margin(0, 16, 8, 16)
 }
 
-// workflowAgentRow 是一个子代理，点了看它的完整步骤；还没开始的没有步骤，点不了。
 func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent chat.WorkflowAgent, wide bool) {
 	c := l.Context()
 	k := widget.Of(c)
@@ -236,7 +227,6 @@ func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent c
 	})
 }
 
-// workflowRows 是后台任务页里的各次工作流，一行一次，结束了的也在。
 func (a *Page) workflowRows(c *ui.Context, p *chatPane, runs []chat.WorkflowRun) {
 	if len(runs) == 0 {
 		return

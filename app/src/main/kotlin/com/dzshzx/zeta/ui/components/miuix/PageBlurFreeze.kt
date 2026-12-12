@@ -32,14 +32,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.transformLatest
 
-/** 页面毛玻璃静止冻结的默认稳定窗口（不随系统动画倍率缩短）。 */
 internal const val PAGE_BLUR_FREEZE_SETTLE_MS = 150L
 
-/**
- * 通用毛玻璃静止冻结状态机：
- * - 任一信号变化或存在阻断条件时立即发出 `false`（解冻）；
- * - 信号持续不变满 [settleMs] 并完成至少一帧绘制 [awaitRenderedFrame] 后发出 `true`。
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun <T> observeBlurFrozen(
     signals: Flow<T>,
@@ -58,10 +52,6 @@ internal fun <T> observeBlurFrozen(
         }
         .distinctUntilChanged()
 
-/**
- * 触摸交互追踪器：在 [PointerEventPass.Initial] 旁路监听按下与抬起（不消费任何手势），
- * 让用户点击开关、按钮、长按菜单或拖动列表时立即解冻并在松手后继续录制一个稳定窗口，确保弹层与顶底栏拿到最新画面。
- */
 @Stable
 internal class BlurInteractionTracker {
     var touching by mutableStateOf(false)
@@ -77,7 +67,6 @@ internal class BlurInteractionTracker {
     }
 }
 
-/** 旁路记录容器上的手指交互，驱动静止冻结在点击/拖动瞬间解冻。 */
 internal fun Modifier.trackBlurInteraction(tracker: BlurInteractionTracker): Modifier =
     pointerInput(tracker) {
         awaitPointerEventScope {
@@ -88,7 +77,6 @@ internal fun Modifier.trackBlurInteraction(tracker: BlurInteractionTracker): Mod
         }
     }
 
-/** 通用页面静止冻结信号：阻断态复用静态常量避免热路径分配。 */
 internal data class PageBlurFreezeSignal(
     val blocked: Boolean,
     val layoutFingerprint: Long,
@@ -104,10 +92,6 @@ private val BlockedPageBlurFreezeSignal =
         extraKey = null,
     )
 
-/**
- * 通用列表页（[MiuixPage]、侧栏列表等）静止冻结状态： 滚动、手指交互、[blocked] 为真或列表几何/[extraKey] 变化时解冻，静止满
- * [PAGE_BLUR_FREEZE_SETTLE_MS] 后冻结， 使页内呼吸点、转圈与整秒秒表不再触发整页离屏重录。
- */
 @Composable
 internal fun rememberLazyListBlurFrozen(
     backdrop: PageLayerBackdrop?,
@@ -145,7 +129,6 @@ internal fun rememberLazyListBlurFrozen(
     return frozen
 }
 
-/** 通用静态/整窗容器（如侧栏抽屉整窗录制）的静止冻结状态。 */
 @Composable
 internal fun rememberStaticBlurFrozen(
     backdrop: PageLayerBackdrop?,
@@ -182,14 +165,12 @@ internal fun rememberStaticBlurFrozen(
     return frozen
 }
 
-/** 支持在 `LazyListState` 与单/双向 `ScrollState` 间切换的页面共用冻结位置键。 */
 internal data class ScrollableBlurPositionKey(
     val layoutFingerprint: Long,
     val scrollX: Int,
     val scrollY: Int,
 )
 
-/** 判断当前活跃滚动容器是否正在滚动（用于阻断页面毛玻璃静止冻结）。 */
 internal fun scrollableBlurBlocked(
     usesLazyList: Boolean,
     listState: LazyListState,
@@ -199,7 +180,6 @@ internal fun scrollableBlurBlocked(
     if (usesLazyList) listState.isScrollInProgress
     else verticalScroll.isScrollInProgress || horizontalScroll?.isScrollInProgress == true
 
-/** 读取当前活跃滚动容器的位置指纹或偏移量（用于静止冻结状态机探测滚动变化）。 */
 internal fun scrollableBlurPositionKey(
     usesLazyList: Boolean,
     listState: LazyListState,
@@ -212,16 +192,11 @@ internal fun scrollableBlurPositionKey(
         ScrollableBlurPositionKey(0L, horizontalScroll?.value ?: 0, verticalScroll.value)
     }
 
-/**
- * 列表布局或滚动位置发生变化时在绘制前立刻失效静止冻结的离屏录制，避免折叠展开或滚动首帧先画出一帧旧毛玻璃。
- * 空闲态仅发生重绘（如跳点/呼吸）不改布局几何，不触发失效，保持静止冻结省电语义；活跃非冻结态跳过失效调用。
- */
 internal fun Modifier.invalidateBackdropOnLayoutChange(
     backdrop: PageLayerBackdrop?,
     listState: LazyListState,
 ): Modifier = backdrop?.let { this then BackdropLayoutInvalidateElement(it, listState) } ?: this
 
-/** 默认读取当前 [LocalPageBackdrop] 的重载，供 [MiuixPageScaffold] 子树直接挂载而无需层层透传 backdrop。 */
 internal fun Modifier.invalidateBackdropOnLayoutChange(listState: LazyListState): Modifier =
     this then BackdropLayoutInvalidateElement(backdrop = null, listState = listState)
 
@@ -295,7 +270,6 @@ private class BackdropLayoutInvalidateNode(
     }
 }
 
-/** 零分配计算当前列表可见项与视口留白的几何指纹，仅用于探测静止冻结后首帧布局变化。 */
 internal fun layoutGeometryFingerprint(info: LazyListLayoutInfo): Long {
     var h = 1125899906842597L
     h = h * 31L + info.totalItemsCount

@@ -3,8 +3,6 @@ package com.dzshzx.zeta.core.hub.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// ---- 账号、中转与额度（对应 `hub/mobile/accounts.go`）----
-
 @Serializable internal data class AccountLoginWire(val url: String = "", val notice: String = "")
 
 @Serializable
@@ -88,8 +86,6 @@ internal data class AccountsWire(
     val quota: QuotaViewWire? = null,
     val reading: Boolean = false,
 )
-
-// ---- 偏好、本地 Claude 选项与模型清单（对应 `hub/mobile/devices.go`、`claudecfg.go`）----
 
 @Serializable
 internal data class PrefsWire(

@@ -35,7 +35,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 浮窗专用的一组颜色，按深浅色各一套。 */
 @Immutable
 internal data class AssistantPalette(
     val panel: Color,
@@ -95,13 +94,11 @@ internal data class AssistantPalette(
     }
 }
 
-/** 跟着当前主题取浮窗的配色。 */
 @Composable
 @ReadOnlyComposable
 internal fun assistantPalette(): AssistantPalette =
     if (MiuixTheme.colorScheme.isDark) AssistantPalette.Dark else AssistantPalette.Light
 
-/** 浮起面的投影档：输入栏一档，屏幕行、建议问题、说明块这类小胶囊一档。 */
 internal enum class Lift(
     private val lightRadius: Dp,
     private val lightAlpha: Float,
@@ -116,7 +113,6 @@ internal enum class Lift(
         else Shadow(radius = lightRadius, color = Color.Black, alpha = lightAlpha)
 }
 
-/** 浮起胶囊的细描边宽度。 */
 private val CapsuleOutlineWidth = 0.75.dp
 
 /**
@@ -143,23 +139,19 @@ internal fun Modifier.floating(
                 }
                 drawOutline(outline, fill())
                 drawContent()
-                // 描边骑在轮廓线上，一半在外，不随内容裁剪
                 drawOutline(outline, palette.outline, style = stroke)
             }
         }
         .clip(shape)
 }
 
-/** 浮窗里的强调曲线：起步快、收尾很缓。 */
 internal val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/** 出场的曲线：越走越快。 */
 internal val ExitEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 
 private val PressDownSpring = folmeSpring<Float>(damping = 1f, response = 0.25f)
 private val PressUpSpring = folmeSpring<Float>(damping = 0.45f, response = 0.5f)
 
-/** 按下时缩到多少：越小的控件缩得越多，38dp 的圆键约 0.867。 */
 internal fun pressedScale(shortSideDp: Float): Float =
     0.85f + 0.12f * ((shortSideDp - 20f) / 130f).coerceIn(0f, 1f)
 
@@ -184,14 +176,12 @@ internal fun Modifier.pressScale(): Modifier {
         }
 }
 
-/** 发送键的上箭头：19dp 的方形画布上按 24 单位网格画，圆头圆角。 */
 @Composable
 internal fun SendArrow(color: () -> Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(19.dp)) {
         val unit = size.minDimension / ArrowGrid
         val ink = color()
         val stroke = Stroke(width = 2.25f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        // 竖线和箭翼分两笔画：半透明时两笔在箭头尖上叠得更浓
         val stem =
             Path().apply {
                 moveTo(12f * unit, 18.4f * unit)

@@ -379,7 +379,6 @@ func (c *Core) dirPickerGo(p dirPickerGoParams) (DirPickerSnapshot, error) {
 	return sess.snapshotLocked("", "", "", false), nil
 }
 
-// dirPickerSet 把路径栏文本与「显示隐藏文件夹」开关交给状态机，不发起列目录。
 func (c *Core) dirPickerSet(p dirPickerSetParams) DirPickerSnapshot {
 	sess := c.dirPickers.get(p.PickerID)
 	if sess == nil {
@@ -419,7 +418,6 @@ func (s *dirPickerSession) beginConfirm(input *string) confirmStart {
 		return confirmStart{done: true, reply: s.snapshotLocked("", "", "", false)}
 	}
 	if input != nil {
-		// 客户端点「使用」时带上路径栏的最新文本，免得 dirpicker.set 还在路上时按旧文本判断
 		s.state.SetInput(*input)
 	}
 	target, seq, ok := s.state.BeginCheck()

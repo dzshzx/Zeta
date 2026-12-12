@@ -1,4 +1,3 @@
-// 日志行的取数规则：哪些行入库、入库的数是多少、哪些行按坏行跳过。这里固定的是入库结果，不是报错原文。
 package usagestats
 
 import (
@@ -11,7 +10,6 @@ import (
 
 type raw = json.RawMessage
 
-// claudeLine 是 claudeMessage 的一行日志，edit 可就地改记录、message 与 usage（值可用 raw 写原文）。
 func claudeLine(t *testing.T, edit func(rec, msg, usage obj)) string {
 	t.Helper()
 	rec := claudeMessage("m1", 10, "2026-09-02T00:00:00Z", "claude-opus-5")
@@ -24,7 +22,6 @@ func claudeLine(t *testing.T, edit func(rec, msg, usage obj)) string {
 	return string(b)
 }
 
-// eventTokens 是一条请求入库后的 fresh_input、cached、5m、1h、output、reasoning。
 type eventTokens [6]int64
 
 func TestClaudeLineAcceptanceRules(t *testing.T) {
@@ -41,9 +38,9 @@ func TestClaudeLineAcceptanceRules(t *testing.T) {
 	cases := []struct {
 		name string
 		edit func(rec, msg, usage obj)
-		line string       // 不为空时直接用这一行
-		want *eventTokens // 入库时的计数；nil 表示不入库
-		bad  bool         // 不入库时是否按坏行跳过
+		line string
+		want *eventTokens
+		bad  bool
 	}{
 		{name: "原样", edit: func(_, _, _ obj) {}, want: &base},
 		{name: "input 空串当 0", edit: usage("input_tokens", `""`), want: &eventTokens{0, 1000, 100, 200, 10, 0}},
@@ -119,7 +116,6 @@ func TestClaudeLineAcceptanceRules(t *testing.T) {
 	}
 }
 
-// 额度读数：整数写成小数或指数、数字字符串、布尔都按数取；取不出数的行跳过并在 warning 里给出行号。
 func TestReadingLineAcceptanceRules(t *testing.T) {
 	ctx := newTestContext(t)
 	lines := []string{
@@ -129,11 +125,11 @@ func TestReadingLineAcceptanceRules(t *testing.T) {
 		`{"ts": 1790000004, "used_percentage": true, "resets_at": 1790442000.7}`,
 		`{"ts": 1790000005, "used_percentage": 32, "resets_at": 1790442000, "dropped_from": null}`,
 		`{"ts": 1790000006, "used_percentage": 33, "resets_at": 1790442000, "dropped_from": 40}`,
-		`{"ts": 1790000007, "used_percentage": "abc", "resets_at": 1790442000}`,                   // 第 7 行
-		`{"ts": 1790000008, "used_percentage": null, "resets_at": 1790442000}`,                    // 第 8 行
-		`{"ts": 1790000009, "used_percentage": 34}`,                                               // 第 9 行
-		`{"ts": 1790000010, "used_percentage": 35, "resets_at": 1790442000, "dropped_from": "x"}`, // 第 10 行
-		`[1]`, // 第 11 行
+		`{"ts": 1790000007, "used_percentage": "abc", "resets_at": 1790442000}`,
+		`{"ts": 1790000008, "used_percentage": null, "resets_at": 1790442000}`,
+		`{"ts": 1790000009, "used_percentage": 34}`,
+		`{"ts": 1790000010, "used_percentage": 35, "resets_at": 1790442000, "dropped_from": "x"}`,
+		`[1]`,
 	}
 	writeFile(t, ctx.Args.rateLimitLog("claude"), strings.Join(lines, "\n")+"\n")
 	if err := primary.CollectReadings(ctx); err != nil {
@@ -165,13 +161,12 @@ func TestReadingLineAcceptanceRules(t *testing.T) {
 	}
 }
 
-// 会话号不是字符串时，登记与会话日志两边按同一写法比对，仍能对上。
 func TestNonStringSessionIDMatchesRegistration(t *testing.T) {
 	ctx := newTestContext(t)
 	writeFile(t, ctx.Args.sessionAccountLog(),
 		`{"ts": 0, "session_id": 42, "account": "claude-b"}`+"\n"+
 			`{"ts": 0, "session_id": null, "account": "claude-b"}`+"\n"+
-			`{"ts": 0, "account": "claude-b"}`+"\n") // 第 3 行缺 session_id，跳过
+			`{"ts": 0, "account": "claude-b"}`+"\n")
 	writeJSONL(t, filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "s.jsonl"),
 		with(ingestClaudeMessage("m_num", 10), obj{"sessionId": 42}),
 		with(ingestClaudeMessage("m_null", 10), obj{"sessionId": nil}),
@@ -186,7 +181,6 @@ func TestNonStringSessionIDMatchesRegistration(t *testing.T) {
 	}
 }
 
-// 行错误写明字段与期望类型。
 func TestLineErrorsNameFieldAndType(t *testing.T) {
 	ctx := newTestContext(t)
 	src := primary

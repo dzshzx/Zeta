@@ -35,7 +35,6 @@ func gradleRepo(t *testing.T) string {
 	return dir
 }
 
-// startGradle 在假仓里起一个名叫 name 的构建，标准错误写到 err-<名字>；slots 为空时使用脚本默认值。
 func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
 	t.Helper()
 	stderr, err := os.Create(filepath.Join(dir, "err-"+name))
@@ -64,7 +63,6 @@ func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
 	return cmd
 }
 
-// awaitGradle 等到 cond 成立；30 秒只防卡死，正常时几百毫秒内就成立。
 func awaitGradle(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -88,8 +86,6 @@ func queued(dir, name string) func() bool {
 	}
 }
 
-// 名额满时先来先得：C 先排上、D 后到，空出来的名额不管是哪一个都轮到 C，D 接着等下一个。
-// 曾经排队的只盯着按进程号挑中的那一个名额，后到的却逐个试，于是合入前检查一再被后到的本地构建挤掉。
 func TestGradleQueueFirstComeFirstServed(t *testing.T) {
 	for _, freed := range []string{"a", "b"} {
 		t.Run("先空出 "+freed, func(t *testing.T) {
@@ -124,7 +120,6 @@ func TestGradleQueueFirstComeFirstServed(t *testing.T) {
 	}
 }
 
-// 未设 ZETA_GRADLE_SLOTS 时默认只留 1 个名额，第二个构建排队等待直到第一个结束。
 func TestGradleQueueDefaultsToSingleSlot(t *testing.T) {
 	dir := gradleRepo(t)
 	at := func(f string) string { return filepath.Join(dir, f) }

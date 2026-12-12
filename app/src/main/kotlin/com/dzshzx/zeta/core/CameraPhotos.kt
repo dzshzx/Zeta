@@ -14,7 +14,6 @@ import java.time.format.DateTimeFormatter
 object CameraPhotos {
     const val DIR = "camera"
 
-    /** 这个进程里拍成的照片的文件名：草稿在输入栏点开看原图时还读它们。 */
     private val kept = mutableSetOf<String>()
 
     /** 给下一张照片起好文件名，返回交给相机写的地址。先删掉目录里没登记在用的：以前的进程留下的照片，没人再读。 */

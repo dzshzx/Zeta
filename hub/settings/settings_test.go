@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/appversion"
 )
 
-// sampleFile 是一份设置文件：各种类型都有，还有这一版不用的项。
 func sampleFile(t *testing.T) (dir string, hostKey string) {
 	t.Helper()
 	hostKey = sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
@@ -94,7 +93,6 @@ func TestRemovingAHostForgetsItsSettings(t *testing.T) {
 	if got, _ := s.store.Strings(keyRemoteClaude); !reflect.DeepEqual(got, []string{"r-2/autoCompact=true"}) {
 		t.Errorf("remoteClaude %v", got)
 	}
-	// 置顶不跟着删，同 Kotlin 版
 	if len(s.Pins()) != 2 {
 		t.Errorf("pins %v", s.Pins())
 	}
@@ -114,14 +112,12 @@ func TestMissingAndBrokenFiles(t *testing.T) {
 	if err == nil || s.Backend() != Local {
 		t.Errorf("broken file: %v", err)
 	}
-	// 坏了的照样能写，写完是好的
 	if err := s.SetBackend("r-1"); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"backend":{"t":"s","v":"r-1"}`) {
 		t.Errorf("rewritten %s", data)
 	}
-	// 坏的那份挪在旁边留着
 	kept, _ := filepath.Glob(path + ".bad-*")
 	if len(kept) != 1 {
 		t.Fatalf("坏文件该留一份在旁边：%v", kept)
@@ -131,11 +127,9 @@ func TestMissingAndBrokenFiles(t *testing.T) {
 	}
 }
 
-// 设置文件在却读不出来时，这次运行不写它：拿空的一份盖上去，设备清单就没了。
 func TestUnreadableFileIsNotOverwritten(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "zeta.json")
-	// 读一个目录会报错，而且不是「文件不在」
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +173,6 @@ func readRaw(t *testing.T, dir string) map[string]json.RawMessage {
 func TestUpdatePrefsKeysAndTypes(t *testing.T) {
 	dir, _ := sampleFile(t)
 	s, _ := Load(dir)
-	// sampleFile 里存过 updateCheckedAt（l）、updateNotified（i），没存过 autoUpdateCheck
 	if !s.AutoUpdateCheck() || s.UpdateCheckedAt().UnixMilli() != 1700000000000 || s.UpdateNotified() != 7 {
 		t.Errorf("read %v %v %d", s.AutoUpdateCheck(), s.UpdateCheckedAt(), s.UpdateNotified())
 	}
@@ -202,7 +195,6 @@ func TestUpdatePrefsKeysAndTypes(t *testing.T) {
 	}
 }
 
-// 外观：键 dark 是布尔值，跟随系统时没有这个键（同手机版）。
 func TestDarkKey(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Load(dir)
@@ -230,7 +222,6 @@ func TestDarkKey(t *testing.T) {
 	}
 }
 
-// 自动加载网络图片：键和类型同手机版（autoLoadRemoteImages，布尔），没设过是关着。
 func TestAutoLoadRemoteImagesKey(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := Load(dir)
@@ -248,7 +239,6 @@ func TestAutoLoadRemoteImagesKey(t *testing.T) {
 	}
 }
 
-// 代码与文本框自动折行：键 wrapLines（布尔），没设过是开着，关了能重新读取。
 func TestWrapLinesKey(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := Load(dir)
@@ -266,7 +256,6 @@ func TestWrapLinesKey(t *testing.T) {
 	}
 }
 
-// 半透明：桌面版自己的键 desktopTranslucent（布尔），没设过是开着，关了能重新读取。
 func TestTranslucentKey(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := Load(dir)
@@ -284,7 +273,6 @@ func TestTranslucentKey(t *testing.T) {
 	}
 }
 
-// 设置目录：正式版的不能变（%APPDATA%\Zeta，装新版照旧读得到）；测试版另一个目录，和正式版互不干扰。
 func TestDirName(t *testing.T) {
 	release, dev := appversion.Version{Code: 812, Name: "0.7.6"}, appversion.Version{Code: 815, Name: "0.7.7-dev.3+gabc1234"}
 	for _, tc := range []struct {
@@ -390,7 +378,6 @@ func TestBusySendMode(t *testing.T) {
 	if got := s.BusySendMode(); got != BusySendAfterStep {
 		t.Fatalf("invalid BusySendMode = %q, want %q", got, BusySendAfterStep)
 	}
-	// 从旧版配置读取 "queue" / "steer" 时自动迁移到新档位
 	for _, tc := range []struct {
 		stored string
 		want   BusySendMode

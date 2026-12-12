@@ -73,7 +73,6 @@ data class HubDelta(
     val removedConvIds: List<String> = emptyList(),
     val raw: JsonObject,
 ) {
-    /** 由 [ZetaHubProtocol.decodeDelta] 预解码的强类型协议载荷，供各桥接复用、避免重复解析。 */
     internal var wire: StateDeltaWire? = null
 }
 
@@ -108,10 +107,6 @@ class HubException(message: String, cause: Throwable? = null) : IOException(mess
 class HubFormatException(field: String, expected: String) :
     IllegalStateException("zeta-hub field \"$field\" is not $expected")
 
-/**
- * `zeta-hub` stdio JSON-line 协议编解码器（经 `core/hub/wire` `@Serializable` DTO 实现，对齐
- * `hub/androidbridge`）。
- */
 internal object ZetaHubProtocol {
     const val PROTOCOL_VERSION = 1
 

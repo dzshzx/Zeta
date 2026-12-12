@@ -1,5 +1,3 @@
-// PhoneTools 的读屏：当前屏幕的尺寸、无障碍服务、状态行、控件列表（编号就从这里来）和截图。
-
 package com.dzshzx.zeta.phone
 
 import android.app.KeyguardManager
@@ -27,7 +25,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-/** 一次无障碍读屏快照：编号控件列表、展示行、是否截断、首控件包名、前台应用与输入法状态。 */
 internal class ScreenSnapshot(
     val found: List<Seen>,
     val lines: List<String>,
@@ -37,7 +34,6 @@ internal class ScreenSnapshot(
     val imeShown: Boolean = false,
 )
 
-/** 屏幕观察极窄端口：统一封装屏幕尺寸读取、无障碍控件快照与节点来源、前台及桌面应用查询。 */
 internal interface ScreenObserver {
     /** 读某块屏的物理尺寸；查不到（例如他进程虚拟屏）返回 null，调用方再问 `wm size`。 */
     fun displaySize(displayId: Int): Screen?
@@ -144,7 +140,6 @@ internal fun PhoneTools.service(): ZetaAccessibilityService? {
     ZetaAccessibilityService.instance?.let {
         return it
     }
-    // 开关开着但服务没连上（刚装好、被系统断开）：用 root 把它打开
     if (!AccessibilityGuard.enable(context)) return null
     return ZetaAccessibilityService.instance
 }
@@ -157,7 +152,6 @@ private fun PhoneTools.stateLine(screen: Screen): String {
         notes.joinToString("") { "；$it" }
 }
 
-/** 在主屏上操作时状态行补的几句：屏幕关着、锁着屏、后台屏幕上还开着应用。 */
 private fun PhoneTools.mainScreenNotes(): List<String> {
     val power = context.getSystemService(PowerManager::class.java)
     val guard = context.getSystemService(KeyguardManager::class.java)
@@ -177,7 +171,6 @@ private fun PhoneTools.mainScreenNotes(): List<String> {
     }
 }
 
-/** 当前屏幕最上面的界面（`包名/.类名`），经 root 读任务栈。 */
 private fun PhoneTools.topActivity(): String? {
     val tasks = rootTasks().filter { it.displayId == display }
     return (tasks.firstOrNull { it.visible } ?: tasks.firstOrNull())
@@ -185,7 +178,6 @@ private fun PhoneTools.topActivity(): String? {
         ?.let(SystemOutput::shortComponent)
 }
 
-/** [detail]：screen 主动看屏时多报前台的界面（要多跑一次 root 命令，动作之后的观察不报）。 */
 private fun PhoneTools.describe(screen: Screen, maxNodes: Int, detail: Boolean = false): String {
     val snap =
         observer.snapshot(display, screen, maxNodes)
@@ -213,7 +205,6 @@ private fun PhoneTools.describe(screen: Screen, maxNodes: Int, detail: Boolean =
     }
 }
 
-/** describe 走一遍控件树时攒下的：按编号操作用的控件、给 Claude 的每一行、截没截断、第一个列出的控件所在的包。 */
 private class ControlListing(private val screen: Screen, private val maxNodes: Int) {
     val found = ArrayList<Seen>()
     val lines = ArrayList<String>()
@@ -238,7 +229,6 @@ private class ControlListing(private val screen: Screen, private val maxNodes: I
         }
     }
 
-    /** 列出一个控件：没有大小的不列。 */
     private fun add(node: AccessibilityNodeInfo, label: String, description: String) {
         val bounds = Rect().also(node::getBoundsInScreen)
         if (bounds.width() <= 0 || bounds.height() <= 0) return
@@ -247,7 +237,6 @@ private class ControlListing(private val screen: Screen, private val maxNodes: I
         found += Seen(node, bounds)
     }
 
-    /** 控件列表里的一行：编号、类名、文字、描述、id、中心位置（截图坐标）和状态。 */
     private fun line(
         node: AccessibilityNodeInfo,
         label: String,
@@ -269,7 +258,6 @@ private class ControlListing(private val screen: Screen, private val maxNodes: I
         if (flags.isNotEmpty()) append(' ').append(flags.joinToString("·"))
     }
 
-    /** 有文字、有描述或者能操作的控件才列出来。 */
     private fun isInteresting(
         node: AccessibilityNodeInfo,
         label: String,
@@ -283,7 +271,6 @@ private class ControlListing(private val screen: Screen, private val maxNodes: I
             node.isScrollable ||
             node.isCheckable
 
-    /** 控件的状态：能怎么操作、勾没勾选、选没选中等。 */
     private fun flags(node: AccessibilityNodeInfo): List<String> {
         val flags = ArrayList<String>()
         if (node.isClickable) flags += "可点"
@@ -332,7 +319,6 @@ internal fun PhoneTools.observe(
     }
 }
 
-/** 截图，缩到“截图坐标”的大小，JPEG，base64。 */
 private fun PhoneTools.capture(screen: Screen): String? {
     val raw: Bitmap =
         if (onAgentDisplay) (screenRef as? VirtualScreen)?.capture() ?: return null

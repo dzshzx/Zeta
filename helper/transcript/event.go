@@ -107,7 +107,6 @@ type Block struct {
 	Ref string `json:"ref"`
 }
 
-// input 是工具调用的参数，不是对象时当作还没有。
 func (b Block) input() json.RawMessage {
 	if bytes.HasPrefix(bytes.TrimSpace(b.Input), []byte("{")) {
 		return b.Input

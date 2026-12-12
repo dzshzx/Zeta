@@ -206,7 +206,6 @@ func TestParseBroadcast(t *testing.T) {
 	}
 }
 
-// 表里每条命令都要有说明和执行，名字不重复。
 func TestCommandsTable(t *testing.T) {
 	seen := map[string]bool{}
 	for _, s := range commands {
@@ -283,7 +282,6 @@ func TestHubPrefsSetAndFormat(t *testing.T) {
 	}
 }
 
-// 手机上带 --main 的命令要显式给开关才放行，只截图的不用；模拟器上都不用。
 func TestMainAllowed(t *testing.T) {
 	cases := []struct {
 		argv    []string
@@ -319,7 +317,6 @@ func TestMainAllowed(t *testing.T) {
 	}
 }
 
-// 开关只认 ZETA_ALLOW_PHONE_MAIN=1：没设、空、别的值都当没给。
 func TestPhoneMainAllowed(t *testing.T) {
 	for value, want := range map[string]bool{"": false, "0": false, "yes": false, "true": false, "1": true} {
 		t.Setenv(allowPhoneMain, value)

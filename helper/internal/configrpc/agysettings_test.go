@@ -25,9 +25,6 @@ func testAgyCatalog() agystore.ModelCatalog {
 	}}}
 }
 
-// 设置页打开后，别处（如终端里）改了 settings.json：加了一个信任工作区、改了代理。
-// 用户在页面上只改了规划模型的思考强度，带着打开时读到的设置（base）和整页草稿（draft）保存：
-// 只写改过的规划思考强度，别处的修改保留，按 ID 写的执行模型不被改写成展示名。
 func TestAgySettingsUpdateWithBaseKeepsExternalEdits(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
@@ -61,7 +58,6 @@ func TestAgySettingsUpdateWithBaseKeepsExternalEdits(t *testing.T) {
 	}
 	base := call("config.agy.settings.read", map[string]any{"harness": "agy"})
 
-	// 页面上的整页草稿：照打开时读到的填，只把规划思考强度改成 high。
 	draft := claudecfg.AgySettingsDraft{
 		Orchestrator: claudecfg.AgyOrchestratorDraft{
 			PlannerModel: base.Orchestrator.PlannerModel, PlannerEffort: "high",

@@ -170,7 +170,6 @@ type Link interface {
 	Events() <-chan host.Event
 }
 
-// now 是现在的时刻（毫秒）。
 func (d Deps) now() int64 {
 	if d.Now != nil {
 		return d.Now().UnixMilli()

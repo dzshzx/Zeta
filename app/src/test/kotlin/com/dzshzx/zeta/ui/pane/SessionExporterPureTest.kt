@@ -14,7 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** [SessionExporter] 与导出命名/文案边界的纯 JVM 单元测试（不依赖 Android/Robolectric，进快速门禁）。 */
 class SessionExporterPureTest {
     private fun session(id: String = "s1", title: String = "", preview: String = "") =
         SessionSummary(

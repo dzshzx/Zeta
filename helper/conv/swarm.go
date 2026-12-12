@@ -61,7 +61,6 @@ type swarmMsg struct {
 	Messages []sessionproto.SwarmMessage `json:"messages,omitempty"`
 }
 
-// swarmWatcher 记着推给一个客户端的最后一份基线，用于判断推增量还是全量。
 type swarmWatcher struct {
 	started    bool
 	id         string
@@ -72,7 +71,6 @@ type swarmWatcher struct {
 	metaJSON   []byte
 }
 
-// swarmHost 是 swarmObserver 与主对话之间的窄回调接缝。
 type swarmHost struct {
 	do          func(func())
 	bgAdd       func(int)
@@ -125,12 +123,10 @@ func (s *swarmObserver) hasNonSilentWatcher() bool {
 	return false
 }
 
-// view 是推出去的工作板慢变状态；只有工具读得到工作板（Harness.Swarm）时才会有。
 func (s *swarmObserver) view() *sessionproto.SwarmState {
 	return sessionproto.CloneSwarm(s.state)
 }
 
-// workingAgentIDs 返回当前存活进程下正在工作的 swarm 成员标识集合（供去重活跃计数）。
 func (s *swarmObserver) workingAgentIDs() []string {
 	if s.state == nil || s.host.context == nil {
 		return nil
@@ -165,13 +161,11 @@ func (s *swarmObserver) readSnapshot() *sessionproto.SwarmSnapshot {
 	return read(session)
 }
 
-// refreshOnly 从磁盘同步慢变 swarm 状态与活跃看板订阅，返回慢变状态是否有变化（不触发 onChanged 和轮询启停）。
 func (s *swarmObserver) refreshOnly() bool {
 	s.readGen++
 	return s.applySnapshot(s.readSnapshot())
 }
 
-// refresh 从磁盘刷新 swarm 状态，变化时通知主对话并同步轮询状态。
 func (s *swarmObserver) refresh() {
 	if s.refreshOnly() && s.host.onChanged != nil {
 		s.host.onChanged()
@@ -179,13 +173,11 @@ func (s *swarmObserver) refresh() {
 	s.syncPoll()
 }
 
-// processEnded 在进程结束时清理在途 swarm 工具追踪并刷新终态。
 func (s *swarmObserver) processEnded() {
 	clear(s.toolIDs)
 	s.refresh()
 }
 
-// observeAssistant 记录新发起的 swarm 相关工具调用并在磁盘有记录时顺手刷新。
 func (s *swarmObserver) observeAssistant(m *transcript.Message) {
 	if s.host.reader == nil || s.host.reader() == nil || m == nil {
 		return
@@ -224,8 +216,6 @@ func (s *swarmObserver) observeUser(m *transcript.Message) {
 	}
 }
 
-// watch：客户端 client 开始（watch 为真）或停止订阅当前对话的协同工作板。
-// 开始时先同步读一次磁盘并推整份快照，随后由单条轮询线按节奏刷新；再发一次 watch:true 从整份重推。
 func (s *swarmObserver) watch(client int, watch bool) error {
 	if !watch {
 		s.unwatch(client)
@@ -244,7 +234,6 @@ func (s *swarmObserver) watch(client int, watch bool) error {
 	return nil
 }
 
-// unwatch：客户端 client 退订或放开对话。
 func (s *swarmObserver) unwatch(client int) {
 	delete(s.watchers, client)
 }
@@ -260,7 +249,6 @@ func (s *swarmObserver) workingCount() int {
 	return s.state.WorkingCount
 }
 
-// wakeFromAway 在客户端切回前台时立即恢复协同工作板磁盘刷新与轮询。
 func (s *swarmObserver) wakeFromAway() {
 	if s.host.session == nil || s.host.reader == nil || s.host.context == nil {
 		return
@@ -326,7 +314,6 @@ func (s *swarmObserver) pollInterval() (time.Duration, bool) {
 	return firstPositive(s.host.poll.Swarm, defaultSwarmPoll), true
 }
 
-// firstPositive 是 ds 里第一个大于 0 的间隔；都不是时为 0。
 func firstPositive(ds ...time.Duration) time.Duration {
 	for _, d := range ds {
 		if d > 0 {
@@ -364,8 +351,6 @@ func (s *swarmObserver) readAsync() {
 	)
 }
 
-// applySnapshot 用最新磁盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
-// 慢变状态有变化时返回 true。
 func (s *swarmObserver) applySnapshot(snap *sessionproto.SwarmSnapshot) bool {
 	s.snap = snap
 	next := snap.State()
@@ -627,7 +612,6 @@ func earlierStartIndex(msgs []sessionproto.SwarmMessage, endIdx, beforeSeq, limi
 	return max(0, endIdx-limit)
 }
 
-// lookupMember 严格核对会话号 convID 是否属于当前对话的本地 swarm 名册。
 func (s *swarmObserver) lookupMember(convID string) (*sessionproto.SwarmSnapshot, sessionproto.SwarmMemberDetail, bool) {
 	if s.host.session == nil || s.host.reader == nil || !fsutil.IsSessionID(convID) {
 		return nil, sessionproto.SwarmMemberDetail{}, false

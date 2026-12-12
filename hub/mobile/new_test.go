@@ -8,8 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// new 同时带设备和工作目录、设备又不是上次选的那台时（Android 每次都这样发），只开一个对话：
-// 换设备不能先在默认目录开一个、再在指定目录开一个，否则设备上会多起一个 Claude Code 进程。
 func TestNewOnOtherBackendWithCwdOpensOnce(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	var mu sync.Mutex

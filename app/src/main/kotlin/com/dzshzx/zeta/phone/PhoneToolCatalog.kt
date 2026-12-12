@@ -5,11 +5,6 @@ import com.dzshzx.zeta.phone.tools.PhoneToolGroups
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/**
- * 交给 Claude 的整份手机工具清单（MCP 的 tools/list）：屏幕这一套加上各工具组的（含浏览器、定时任务、系统应用工具）。
- * 每个工具的中文都只从这里取：工具权限页上的名字（[labels]），聊天里的步骤和顶部胶囊上这一步做了什么（[title]）。
- * 调用按名字分派，重名的只有一个调得到，所以名字不能重复（PhoneToolGroupsTest 核对）。
- */
 internal object PhoneToolCatalog {
     val tools: List<PhoneTool>
         get() = ScreenToolDefs.tools + PhoneToolGroups.all.flatMap { it.tools }

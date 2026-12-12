@@ -9,8 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// conv.tool_detail 按需取主对话步骤、子代理步骤与待确认请求详情；
-// 核心返回的错误直接交给界面。
 func TestToolDetailCallerAndFallback(t *testing.T) {
 	f := newChatFixture(t)
 	var seen []map[string]any
@@ -60,7 +58,6 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 		t.Errorf("确认参数：%v", seen[2])
 	}
 
-	// 普通错误不回退
 	nextErr = errors.New("disconnected")
 	if _, err := stepLoad("step-1", "en"); err == nil || !strings.Contains(err.Error(), "disconnected") {
 		t.Fatalf("瞬时断连错误应直接返回：%v", err)

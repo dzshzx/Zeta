@@ -11,8 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// addDevice 加一台假设备，核心的请求交给 answer。
-// addAnswering 加一台设备，它的核心照 answer 应答。
 func addAnswering(t *testing.T, c *Core, d *hubtest.Devices, answer func(hubtest.Call) (json.RawMessage, error)) string {
 	t.Helper()
 	d.OnChat = func(l *hubtest.ChatLink) {
@@ -22,7 +20,6 @@ func addAnswering(t *testing.T, c *Core, d *hubtest.Devices, answer func(hubtest
 	return addDevice(t, c, d)
 }
 
-// 自动压缩、压缩时机、自动标题存在客户端本地，各台各设；没设过时是默认值，改了重新读取是新的。
 func TestClaudeLocalSettings(t *testing.T) {
 	c, d := newCore(t)
 	id := addAnswering(t, c, d, func(hubtest.Call) (json.RawMessage, error) { return nil, nil })
@@ -43,7 +40,6 @@ func TestClaudeLocalSettings(t *testing.T) {
 	}
 }
 
-// 有生效中转时是中转报的具体 ID；没有时要 Claude Code 的清单，假连接起不来时用常用的别名。
 func TestClaudeModelChoices(t *testing.T) {
 	c, d := newCore(t)
 	relay := true
@@ -114,7 +110,6 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 	if merged.Defaults.Model != "opus" || merged.Local.AutoCompact {
 		t.Fatalf("merged defaults = %+v", merged)
 	}
-	// 远端同步失败时本地不改写。
 	failSet = true
 	raw, _ := json.Marshal(map[string]any{"backend": id, "harness": "claude", "autoCompact": true})
 	if out := string(c.Call("claudecfg.setlocal", raw)); !strings.Contains(out, `"error"`) {
@@ -123,13 +118,11 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 	if afterFail := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id}); afterFail.AutoCompact {
 		t.Fatalf("local autoCompact should stay false after sync failure: %+v", afterFail)
 	}
-	// 远端同步成功后本地更新。
 	failSet = false
 	afterOK := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "harness": "claude", "autoCompact": true})
 	if !synced || !afterOK.AutoCompact {
 		t.Fatalf("expected synced=true and autoCompact=true, got synced=%v local=%+v", synced, afterOK)
 	}
-	// 未指定 harness 时（如备份导入/离线写入）仅写本地，不触发远端同步。
 	failSet = true
 	localOnly := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "autoCompact": false})
 	if localOnly.AutoCompact {
@@ -137,7 +130,6 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 	}
 }
 
-// claudecfg.defaults 附带统一投影的 effort 配置，且 claudecfg.effort 可按当前缓存或显式传入模型清单无 I/O 重算。
 func TestClaudeEffortConfigRPC(t *testing.T) {
 	c, d := newCore(t)
 	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
@@ -168,7 +160,6 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 		}
 	})
 
-	// 1) Claude Code（fixed）：claudecfg.defaults 返回已配置的模型行与「其他模型」行
 	dd := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
 	if dd.Effort.Mode != "fixed" || len(dd.Effort.Rows) < 2 {
 		t.Fatalf("claude defaults effort = %+v", dd.Effort)
@@ -180,7 +171,6 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 		t.Fatalf("claude other-models row = %+v", last)
 	}
 
-	// 2) Antigravity（per_model）：先加载模型缓存，再拉 defaults 与 claudecfg.effort 均返回内联档位
 	agyModels := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
 	if len(agyModels.AgentModels) != 0 {
 		t.Fatalf("Antigravity 子代理只支持固定档位：%+v", agyModels.AgentModels)
@@ -189,7 +179,6 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 	if agyDD.Effort.InlineValue != "xhigh" || len(agyDD.Effort.InlineLevels) != 4 {
 		t.Fatalf("agy defaults effort = %+v", agyDD.Effort)
 	}
-	// 切到 Orchestrator 后调 claudecfg.effort 重算，内联下拉隐藏
 	orchEffort := call[cfg.EffortConfig](t, c, "claudecfg.effort", map[string]any{
 		"backend": id,
 		"harness": "agy",
@@ -202,7 +191,6 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 		t.Fatalf("Orchestrator 不应展示内联思考强度：%+v", orchEffort)
 	}
 
-	// 3) Codex（per_model + EffortStandalone）：未指定默认模型或走中转时仍返回可清空的内联档位
 	codexDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "codex"})
 	if !codexDD.Effort.InlineClearable || codexDD.Effort.InlineValue != "high" || len(codexDD.Effort.InlineLevels) == 0 {
 		t.Fatalf("codex defaults effort = %+v", codexDD.Effort)

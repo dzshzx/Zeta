@@ -10,14 +10,11 @@ import (
 
 // speedState 是会话的速度档（Codex 的 service_tier）。
 type speedState struct {
-	// chosen 是用户在这个对话里选的，没选过时为空
 	chosen string
-	// config 是配置里的默认，没设时为空
 	config string
 	// thread 是会话原来的：续接的照会话记录恢复，新会话照配置；没设时为空。当前模型不支持时 Codex 打开会话不报它，新会话用 config 补上
 	thread string
-	// tiers 是各模型标准以外能用的速度档；没拿到模型清单时为空
-	tiers map[string][]string
+	tiers  map[string][]string
 }
 
 // wanted 是当前模型 model 实际该用的速度档：选过的优先，模型不支持时按标准（同 Codex 终端，选的仍记着，换回支持的模型又生效）。

@@ -67,11 +67,6 @@ internal class PhoneHost(
     private val settings: Settings,
     private val conversationsProvider: () -> ConversationStore,
 ) : PhoneRegistry {
-    /**
-     * 每个会话的手机工具，按 sessionId（新对话还没有时按 key）登记。后台屏幕比 Claude Code 进程活得久：
-     * 进程结束、重新打开会话时新建的对话对象从这里拿回原来那份，屏上的应用还是原来的样子。 主线程和工具线程（[makeRoom]）都会访问，用它自己当锁；持锁时不调用会去拿
-     * PhoneTools 锁的东西。
-     */
     private val phones = HashMap<String, PhoneTools>()
 
     private val bridge by lazy {
@@ -159,10 +154,6 @@ internal class PhoneHost(
             }
         }
 
-    /**
-     * 用手机工具 [phone] 的对话正在进行（后台任务在跑也算）。按对话仓库手上的对话查，不让手机工具拿着对话：
-     * 对话收掉后有后台屏幕的手机工具还被登记着，拿着对话就连它的聊天内容、图片一起留住；收掉的对话也自然算不忙。 读的都是快照状态，任何线程上都能调用。
-     */
     private fun phoneBusy(phone: PhoneTools): Boolean =
         conversationsProvider().liveConversations.any {
             it.phoneSession === phone && (it.busy || it.backgroundTasks > 0)
@@ -173,7 +164,6 @@ internal class PhoneHost(
         val target = phone as? PhoneTools ?: return
         val stale =
             synchronized(phones) {
-                // 已经不在登记里（没人用被丢掉、销毁了）就别再登记回去，否则以后打开这个会话会拿到一份建不了屏的
                 if (phones[from] !== target) return
                 phones.remove(from)
                 phones.put(to, target)?.takeIf { it !== target }
@@ -191,7 +181,6 @@ internal class PhoneHost(
                         .filter { it !in inUse && it.slot.alive == null }
                         .also { phones.values.removeAll(it.toSet()) }
             }
-        // 销毁而不只是丢开：还没结束的工具调用就不会再给它建出一块没人管的屏
         unused.forEach { it.destroy() }
     }
 
@@ -213,11 +202,6 @@ internal class PhoneHost(
         allPhones().forEach { it.slot.sleepIfIdle() }
     }
 
-    /**
-     * [phone] 要新建一块后台屏幕（工具线程上）。全应用已有 [MAX_SCREENS] 块时（对话的和外部客户端的一起算）先腾出来：
-     * 只挑对话没在进行、外部客户端没有调用在处理的，用户正看着的当前对话放最后，其余最久没用的先收；都在忙就照样建。 收屏另起线程做，这里不会去拿别的 PhoneTools
-     * 的锁，两个对话同时建屏也不会互相卡住。
-     */
     private fun makeRoom(phone: PhoneTools) {
         val others = allPhones().filter { it !== phone && it.slot.alive != null }
         ScreenRoom.toFree(

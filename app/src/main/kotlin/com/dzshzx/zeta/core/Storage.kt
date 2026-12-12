@@ -526,7 +526,6 @@ object AndroidCache {
                         attrs: BasicFileAttributes,
                     ): FileVisitResult {
                         if (attrs.isRegularFile) bytes += attrs.size()
-                        // 符号链接里没有数据，它自己的修改时刻不算
                         if (!attrs.isSymbolicLink)
                             newest = maxOf(newest, attrs.lastModifiedTime().toMillis())
                         return FileVisitResult.CONTINUE
@@ -540,7 +539,6 @@ object AndroidCache {
         return Measure(bytes, newest)
     }
 
-    /** 能删的直接下一层：不是符号链接，真实路径就在 [root] 的真实路径下面，不在 [skip] 里，十分钟内没写过。 */
     private fun candidates(root: File, skip: Set<String>, now: Long): List<Pair<Path, Measure>> {
         val base = root.toPath()
         if (Files.isSymbolicLink(base) || !Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS))

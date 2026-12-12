@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// 要找的那行跨在两块的边界上、后面还跟着比一块还长的行，也找得到；交给 match 的行不带换行；[lo, hi) 之外的不算。
 func TestFindAcrossChunks(t *testing.T) {
 	want := `{"want":1}`
 	big := `{"x":"` + strings.Repeat("x", chunk+100) + `"}`
@@ -27,7 +26,6 @@ func TestFindAcrossChunks(t *testing.T) {
 	}
 }
 
-// 第 n 行开头的位置；不到 n 行时是全长。
 func TestLineStart(t *testing.T) {
 	data := "a\nbb\nccc\n"
 	for n, want := range map[int]int64{1: 0, 2: 2, 3: 5, 4: 9, 9: 9} {

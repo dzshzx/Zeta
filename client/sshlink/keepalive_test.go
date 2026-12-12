@@ -58,13 +58,12 @@ func (c *silentConn) cut() {
 	c.cutOnce.Do(func() { close(c.dead) })
 }
 
-// keepaliveStub 是进程内 SSH 测试服务，统计建连次数，并支持挂起通道打开。
 type keepaliveStub struct {
 	listener   net.Listener
 	hostKey    ssh.Signer
 	authorized [][]byte
 	dialCount  atomic.Int64
-	probes     atomic.Int64 // 收到的保活包
+	probes     atomic.Int64
 
 	mu           sync.Mutex
 	conns        []net.Conn
@@ -269,7 +268,6 @@ func stubLinks(t *testing.T, pause, wait time.Duration) (*keepaliveStub, *Links,
 	}
 }
 
-// 拨通的连接一有数据就算有动静：握手和命令的数据刚到过，间隔没到就不该发保活包。
 func TestKeepaliveHearsRealConnection(t *testing.T) {
 	stub, links, h, _ := stubLinks(t, time.Hour, time.Hour)
 	for range 5 {
@@ -282,7 +280,6 @@ func TestKeepaliveHearsRealConnection(t *testing.T) {
 	}
 }
 
-// 1 -> 0 -> 1 复用同一连接后不丢保活，闲置期静默断连后重用也会在探活保护下重连。
 func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 	t.Run("reuse keeps keepalive active", func(t *testing.T) {
 		stub, links, h, conn := stubLinks(t, 50*time.Millisecond, 150*time.Millisecond)
@@ -293,7 +290,6 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 			t.Fatalf("dialCount = %d, want 1", stub.dialCount.Load())
 		}
 
-		// 1 -> 0 -> 1 复用同一连接后切断底层通路，保活必须能唤醒并发现断连
 		p, err := links.Start(h, "hold")
 		if err != nil {
 			t.Fatal(err)
@@ -324,7 +320,6 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 		if r := run(t, links, h, "ok"); r.Code != 0 || r.Stdout != "ok\n" {
 			t.Fatalf("第一次执行失败：%+v", r)
 		}
-		// 闲置期静默断连后直接用无超时 Start 复用，应靠保活探出死连接并重拨成功
 		conn().cut()
 		done := make(chan Result, 1)
 		go func() { done <- run(t, links, h, "ok") }()
@@ -371,7 +366,6 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 		}
 		release()
 
-		// 取消的是本次开通道，健康的复用连接应继续保留给后续命令
 		if r := run(t, links, h, "ok"); r.Code != 0 || r.Stdout != "ok\n" {
 			t.Fatalf("后续命令执行失败：%+v", r)
 		}
@@ -381,7 +375,6 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 	})
 }
 
-// 系统时间向后回拨导致 line.heard() 落在当前时间之后时，since 应钳制为 0，不能把保活等待拉长到回拨时长。
 func TestKeepaliveClampsClockRollback(t *testing.T) {
 	key := sshtest.NewKey(t)
 	stub := newKeepaliveStub(t, key.PublicKey())
@@ -414,7 +407,6 @@ func TestKeepaliveClampsClockRollback(t *testing.T) {
 	}()
 	go lk.keepalive(c, line, stop, wake)
 
-	// 模拟 line.heard() 落在当前时刻之后 1 小时（如时钟回拨场景），并立即切断对端通路
 	line.at.Store(int64(time.Since(heardEpoch)+time.Hour) + 1)
 	raw.cut()
 

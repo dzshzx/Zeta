@@ -13,9 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 工作流（Claude Code 的 Workflow）：脚本编排好以后照着跑，用户只看进度。输入框上方的进度条（桌面端是右侧栏）、
-// 聊天里那行记录和工作流页都画这里算好的样子，字已按界面语言出好。
-
 // WorkflowMark 是一次运行、一个阶段或一个子代理的状态图标。
 type WorkflowMark string
 
@@ -70,7 +67,6 @@ type WorkflowRun struct {
 	Current int             `json:"current"`
 }
 
-// Running：还在跑。
 func (r WorkflowRun) Running() bool { return r.Mark == WorkflowRunning }
 
 // WorkflowCount 是一组子代理的计数：Ended 是已结束的（含失败的），Total 是已经派出的（含排队的）。进度条按它们画。
@@ -100,7 +96,6 @@ func (s State) WorkflowRuns(lang string) []WorkflowRun {
 	return out
 }
 
-// eachWorkflow 逐个给出各次工作流：执行树里的 r 和后台任务 t，缺哪个哪个是零值，两处都有时是同一个 id。
 func (s State) eachWorkflow(fn func(r coreapi.WorkflowRunSummary, t *tasks.Task)) {
 	var runs []coreapi.WorkflowRunSummary
 	if s.AgentTree != nil {
@@ -120,10 +115,8 @@ func (s State) eachWorkflow(fn func(r coreapi.WorkflowRunSummary, t *tasks.Task)
 	}
 }
 
-// isWorkflowTask：后台任务 t 是一次工作流（Claude Code 的 task_type）。
 func isWorkflowTask(t tasks.Task) bool { return t.Type == "local_workflow" || t.Workflow != nil }
 
-// workflowsActive 是还在跑的各次工作流里在跑的子代理数；停在两批之间的也算一个，它还没完。
 func (s State) workflowsActive() int {
 	n := 0
 	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
@@ -142,8 +135,6 @@ func (s State) workflowsActive() int {
 	return n
 }
 
-// workflowLive 是一次工作流的状态和进度。还在跑时以后台任务 t 的为准（它有没开始的阶段和排队的），
-// 结束后以执行树里的 r 为准（它读的是整份结果）。
 func (s State) workflowLive(r coreapi.WorkflowRunSummary, t *tasks.Task) (WorkflowMark, *coreapi.Workflow) {
 	if t != nil && (t.Running() || r.EndedAt == 0) {
 		progress := t.Workflow
@@ -246,7 +237,6 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 		r.Phases = append(r.Phases, v)
 	}
 	if r.Running() && r.Current < 0 {
-		// 两批之间：停在最后派过子代理的那个阶段，一个都没派时是第一个
 		r.Current = min(len(r.Phases)-1, 0)
 		for i, p := range r.Phases {
 			if p.Total > 0 {
@@ -344,7 +334,7 @@ func (r WorkflowRun) Page(board AgentTreeBoard, lang string, modelLists ...[]Mod
 			}
 			to = max(to, n.UpdatedAt)
 		}
-		delete(byPhase, p.Title) // 同名的阶段只挂一次
+		delete(byPhase, p.Title)
 		if from > 0 && to > from && p.Mark != WorkflowRunning {
 			g.Elapsed = tasks.FormatElapsedIn(lang, to-from)
 		}

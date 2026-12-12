@@ -12,7 +12,6 @@ import com.dzshzx.zeta.phone.PhoneTools
 import java.util.IdentityHashMap
 import kotlin.concurrent.thread
 
-/** 空实现 [PhoneRegistry]，供不挂载 Android 手机工具宿主的纯逻辑与设置单元测试复用。 */
 internal object NoOpPhoneRegistry : PhoneRegistry {
     override fun phoneFor(key: String, backend: String): PhoneSession? = null
 
@@ -23,7 +22,6 @@ internal object NoOpPhoneRegistry : PhoneRegistry {
     override fun dropExcept(kept: Set<PhoneSession>) = Unit
 }
 
-/** 空实现 [TurnEvents]，供纯逻辑与协议单元测试复用。 */
 internal object NoOpTurnEvents : TurnEvents {
     override fun watchChanged() = Unit
 
@@ -103,17 +101,13 @@ internal constructor(
             turnEvents.watchChanged()
         }
 
-    /** 切走的对话（parked）：不在前台显示、仍保持追踪的对话，按切走先后排列。 */
     private val parked = mutableStateListOf<Conversation>()
 
-    /** 冷启动时 Debian 尚未就绪、待就绪后打开的会话号。 */
     private var openWhenReady: String? = null
 
-    /** 正在被后台运行（定时任务、通知触发、数字助理等）观察的对话及其监听集合。 */
     private val backgroundObservers =
         IdentityHashMap<Conversation, MutableList<BackgroundRunObserver>>()
 
-    /** 每个对话当前排期的延迟回收任务，重复触发时先取消旧任务避免堆积。 */
     private val retireTasks = IdentityHashMap<Conversation, Runnable>()
 
     /** Zeta 手上的全部对话：当前对话在前，随后是切到后台仍在跑的对话（可观察）。 */
@@ -365,7 +359,6 @@ internal constructor(
             source = source,
             child = child,
             last = turnItemId,
-            // 分叉应答后、轮到这里之前用户已经切走：child 已在中枢绑定，却不是当前对话也不在后台列表里，没人会收它，这里放掉
             onForked = {
                 if (current === source) replaceCurrent(child) else bridge.leaveBackground(child)
             },
@@ -400,7 +393,6 @@ internal constructor(
         }
     }
 
-    /** 本机环境就绪后补打开挂起的会话请求。 */
     internal fun consumePendingOpenOnReady() {
         openWhenReady?.let {
             openWhenReady = null
@@ -520,8 +512,6 @@ internal constructor(
         current = next
         phoneRegistry.prune()
     }
-
-    // ---- 对话事件汇聚与转发 ----
 
     fun sessionChanged(conversation: Conversation, from: String, to: String) {
         conversation.phoneSession?.let { phoneRegistry.rekey(it, from, to) }

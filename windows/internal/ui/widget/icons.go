@@ -145,7 +145,6 @@ var (
 	IconBoltDouble = icon("bolt-double")
 )
 
-// gauges 是思考强度的表盘，按 steps、level、Ultracode 开没开记着，画过的不再画。
 var gauges struct {
 	sync.Mutex
 	m map[gaugeKey]*ui.SVG

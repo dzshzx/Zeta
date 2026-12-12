@@ -14,10 +14,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 编译期守卫：*host.Link 直接满足 conv.Link，不再需要 hostlink 包装层与逐进程 pump goroutine。
 var _ Link = (*host.Link)(nil)
 
-// 依赖方向守卫：helper/conv（含测试）不得反向导入任何具体引擎存储包（agystore、codexstore）。
 func TestConvDoesNotImportEngineStores(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -56,8 +54,6 @@ func TestConvDoesNotImportEngineStores(t *testing.T) {
 	}
 }
 
-// 模拟 host.immediateExitLink（带缓冲已写入 Exit 并立即关闭的通道）：
-// Conversation.loop 直接消费 host.Event，无需额外 goroutine，也能正确回退 blocked 并撤回未送达消息。
 func TestDirectHostEventImmediateExitAndClosedChannelSafety(t *testing.T) {
 	t.Run("immediate_held_elsewhere", func(t *testing.T) {
 		h := newHarness(t)
@@ -87,7 +83,6 @@ func TestDirectHostEventImmediateExitAndClosedChannelSafety(t *testing.T) {
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "你好"})
 		c, l := h.conv(1, "a"), h.link(0)
 		close(l.events)
-		// 通道关闭后 loop 应自动摘除已关闭的通道并继续正常响应 Call，不忙等也不死锁。
 		done := make(chan struct{})
 		go func() {
 			_, _ = c.Call(func() (any, error) { return c.proc != nil && c.proc.events == nil, nil })
@@ -101,7 +96,6 @@ func TestDirectHostEventImmediateExitAndClosedChannelSafety(t *testing.T) {
 	})
 }
 
-// 验证 swarmObserver 可通过窄接缝 swarmHost 独立工作，不依赖 Conversation 内部字段。
 func TestSwarmObserverStandalone(t *testing.T) {
 	const sid = "12345678-1234-1234-1234-1234567890ab"
 	const memberID = "87654321-4321-4321-4321-ba0987654321"

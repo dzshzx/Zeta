@@ -29,8 +29,6 @@ const futureDescriptor = `{
   "telemetry": {"enabled": false}
 }`
 
-// 设备页照工具描述画，不看工具名：工具名是 claude，描述说的是另一种叫法、没有自动压缩和自动标题、记忆页列规则文件、
-// 另有一页钩子；描述里本版不认识的字段和配置页（foo_dashboard）不报错、不画。
 func TestSectionsFollowDescriptorNotName(t *testing.T) {
 	var info sessionproto.HarnessInfo
 	if err := json.Unmarshal([]byte(futureDescriptor), &info); err != nil {

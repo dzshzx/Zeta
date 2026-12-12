@@ -14,7 +14,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// 请 Android 应用完成的反向回调方法名。
 const (
 	callPublicKey   = "public_key"   // 取 Zeta 自身 Keystore 密钥的公钥（SSH 线上格式）
 	callSign        = "sign"         // 用 Keystore 私钥对 data 签名
@@ -178,7 +177,6 @@ func (s *server) handleDropKey(r request) {
 	}
 }
 
-// androidKeyStore 是 Android 管道回调密钥库的薄适配器，实现 host.KeyStore。
 type androidKeyStore struct{ s *server }
 
 func (k androidKeyStore) OwnSigner() (ssh.Signer, error) {

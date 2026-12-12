@@ -1,9 +1,4 @@
 #!/bin/bash
-# 把桌面版要带到主机上的程序和资源放进两处内嵌目录（go:embed 读它们，不进 Git）：
-# 1. hub/assets/helperbin/gen：zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
-#    与 APK 里的逐字节一致，主机按内容哈希装的是同一份；独立目录避免改 helper/ 击穿下游仅依赖 ratex/licenses 的 Go 测试缓存。
-# 2. hub/assets/gen：排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）与关于页列的开源许可全文。
-# 检查在检查 hub/、windows/ 之前跑它；改了 helper/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/hub/assets/gen
@@ -11,7 +6,6 @@ helper_out=$root/hub/assets/helperbin/gen
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# 清理拆分前的历史残留目录，防止旧 zeta-helper 继续留在 hub/assets/gen 中被内嵌。
 rm -rf "$root/hub/assets/gen/zeta-helper"
 mkdir -p "$tmp/helper/zeta-helper" "$tmp/licenses"
 
@@ -23,7 +17,7 @@ wait_all() {
   return "$fail"
 }
 
-sync_dir() { # <源目录> <目标目录>：增量同步，仅覆盖内容或权限有变化的文件，再清理多余文件与空目录
+sync_dir() {
   local src=$1 dst=$2 rel
   mkdir -p "$dst"
   while IFS= read -r -d '' rel; do
@@ -50,12 +44,8 @@ sync_dir() { # <源目录> <目标目录>：增量同步，仅覆盖内容或权
   done < <(cd "$dst" && find . -mindepth 1 -depth -print0)
 }
 
-# zeta-helper 的构建序号（main.build）：helper/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
 build=$(git -C "$root" log -1 --format=%ct -- helper go.mod go.sum 2>/dev/null || true)
 
-# 排公式的 RaTeX（同手机版的 ratex-android，版本取 gradle/libs.versions.toml 的 ratex）：npm 包 ratex-wasm 里编好的 wasm 和 KaTeX 的 TTF 字体，
-# 桌面版用 wazero 跑它（hub/mathtex）。包按 sha256 核对，存在用户缓存目录里，核对过的就不再下载。
-# 手机版升级 RaTeX 后这里对不上版本会失败：把 ratex_version、ratex_sha256 改成新版本的（npm 包的 sha256）。
 ratex_version=0.1.16
 ratex_sha256=8d43782743633071097884384e534476b27e95f5249a95df3eac031b40d3fcf8
 want=$(sed -n 's/^ratex = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
@@ -111,7 +101,6 @@ extract_ratex() {
   printf '%s %s\n' "$ratex_version" "$ratex_sha256" >"$out/ratex/.stamp"
 }
 
-# 在后台解包改写 .stamp 前记录初始状态，避免版本升级时误把旧许可证当成最新缓存直接复用
 ratex_was_ready=0
 if ratex_ready; then
   ratex_was_ready=1
@@ -127,9 +116,6 @@ pids+=("$!")
 wait_all "${pids[@]}"
 sync_dir "$tmp/helper" "$helper_out"
 
-# 第三方许可证全文，关于页列它们（windows/internal/ui/about）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
-# 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
-# 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$tmp/licenses
 cp "$root/LICENSE" "$lic/Zeta"
 {
@@ -139,10 +125,9 @@ cp "$root/LICENSE" "$lic/Zeta"
 cp "$go_root/LICENSE" "$lic/Go"
 printf '%s\tGo\t%s\tGo\n' app "$go_version" host "$go_version" >"$lic/index.tsv"
 
-list_licenses() { # <模块目录> <GOOS> <包模式...>
+list_licenses() {
   local dir=$1 goos=$2
   shift 2
-  # 每个模块一行（一定要有许可证）；包所在目录不是模块根目录的，那个包也一行（目录里另有许可证时单列，像 mygo 的 internal/shader 是 Apache-2.0）
   (cd "$dir" && GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 go list -deps \
     -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}} module{{if ne .Dir $.Dir}}{{"\n"}}{{$.ImportPath}} {{.Version}} {{$.Dir}} package{{end}}{{end}}{{end}}{{end}}' "$@") |
     sed '/^$/d' | LC_ALL=C sort -u
@@ -150,7 +135,7 @@ list_licenses() { # <模块目录> <GOOS> <包模式...>
 
 declare -A license_file_cache=()
 
-write_licenses() { # <用在哪> <列表文件>
+write_licenses() {
   local where=$1 list=$2 path version from kind files f first name notice
   while read -r path version from kind; do
     if [[ -v license_file_cache[$from] ]]; then
@@ -208,7 +193,6 @@ else
     printf '\nratex.wasm 静态链接的 Rust 标准库和 crate 按各自的许可证（MIT、Apache-2.0、Unicode-3.0）分发，清单见 https://github.com/erweixin/RaTeX/blob/v%s/Cargo.lock\n' "$ratex_version"
   } >"$lic/ratex"
 fi
-# 桌面版带着它们（hub/mathtex 排、用这些字体画）
 printf 'app\tgithub.com/erweixin/RaTeX（ratex-wasm）\t%s\tratex\n' "$ratex_version" >>"$lic/index.tsv"
 {
   printf 'Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>)\n'

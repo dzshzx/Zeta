@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// slashCommands 是测试里核心报的几个命令（还没起进程时是它记着的那份）。
 const slashCommands = `"commands":[{"name":"compact","description":"压缩上下文","argumentHint":"<说明>"},` +
 	`{"name":"clear","description":"清空对话","argumentHint":""},{"name":"review","description":"审查改动","argumentHint":""}]`
 
@@ -52,7 +51,7 @@ func TestSlashCommandsFilterAndInsert(t *testing.T) {
 	if f.app.pane.draft != "/review " {
 		t.Fatalf("点了填进去的：%q", f.app.pane.draft)
 	}
-	f.tt.Key(0, ui.KeyBackspace) // 去掉空格又列出来
+	f.tt.Key(0, ui.KeyBackspace)
 	f.see(t, "/review")
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
@@ -100,7 +99,6 @@ func TestSlashCommandsMidText(t *testing.T) {
 	}
 }
 
-// 列表比输入框先建、按键时的字可能比草稿新：光标按上一帧的加上多打、删掉的字数算。
 func TestSlashCaretFollowsTyping(t *testing.T) {
 	m := slashMenu{caret: 3, caretText: "ab/"}
 	if got := m.caretIn("ab/co"); got != 5 {
@@ -121,7 +119,7 @@ func TestSlashPreparesTheProcess(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":false,"commands":null,"models":null`)
 	f.click(t, "模型")
-	f.see(t, "Opus", "Sonnet", "Haiku") // 还没报清单时的后备
+	f.see(t, "Opus", "Sonnet", "Haiku")
 	f.clickMenuItem(t, "Fable")
 	if got := f.link().Took(); len(got) != 1 || got[0].Method != "conv.model" || got[0].JSON() != `{"conv":"w1","value":"fable"}` {
 		t.Fatalf("新对话选 Fable：%+v", got)
@@ -136,7 +134,6 @@ func TestSlashPreparesTheProcess(t *testing.T) {
 	if got := f.link().Methods(); len(got) != 1 || got[0] != "conv.prepare" {
 		t.Fatalf("打 / 时：%v", got)
 	}
-	// 起好了：命令和模型随 conv.state 推来
 	f.push(`"process":true,` + slashCommands + `,"models":[{"value":"default","displayName":"默认"},` +
 		`{"value":"claude-opus-5-5","displayName":"Opus 5.5"},{"value":"claude-sonnet-5","displayName":"Sonnet 5"}]`)
 	f.see(t, "/review", "审查改动")
@@ -149,7 +146,6 @@ func TestSlashPreparesTheProcess(t *testing.T) {
 	f.see(t, "Opus 5.5", "Sonnet 5")
 	f.notSee(t, "Fable", "Haiku")
 	f.tt.CloseMenu()
-	// 进程结束了（/exit、主机上闲置超时）：光标停在「/c」后面时不自己问（不然放着的草稿会让进程一直起着），下一个 / 才问
 	f.click(t, "消息")
 	f.tt.Key(0, ui.KeyEnd)
 	f.push(`"process":false`)
@@ -190,7 +186,7 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newChatFixture(t)
-			f.withHosts(t, "other") // 侧栏所选的不是对话所在的那台
+			f.withHosts(t, "other")
 			f.click(t, "修登录页")
 			f.push(`"cwd":"/home/box/this-chat"`)
 			p := f.app.pane
@@ -205,7 +201,6 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 			} else {
 				f.tt.Key(0, ui.KeyEnter)
 			}
-			// 设备页那一半（直达权限页、按对话的工作目录读、返回时设备首页只读一次）在 ui 包的 TestChatOpensDeviceSettings
 			want := settingsOpened{id: f.id, tool: sessionproto.HarnessClaude, permissions: tc.permissions, cwd: "/home/box/this-chat"}
 			if len(f.shell.settings) != 1 || f.shell.settings[0] != want {
 				t.Fatalf("应打开当前对话设备的设置，实际为 %+v", f.shell.settings)

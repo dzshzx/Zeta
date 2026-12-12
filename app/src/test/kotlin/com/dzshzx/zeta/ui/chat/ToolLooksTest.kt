@@ -13,7 +13,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 工具调用照核心给的样子画：标题照下发的，手机工具的标题从手机工具目录取，图标类别认不出的是扳手。 */
 class ToolLooksTest {
     private fun step(name: String, look: ToolLook, input: JsonObject?) =
         ToolStep("t", name, input, ToolStatus.Running, null, look = look)
@@ -29,7 +28,6 @@ class ToolLooksTest {
         assertEquals("跑单元测试", bash.titleSaid())
         assertEquals(ZetaIcons.Terminal, bash.look.iconVector())
 
-        // 有种类码时按界面语言出字
         val read =
             ToolLook(
                 icon = "file",
@@ -39,7 +37,6 @@ class ToolLooksTest {
             )
         assertEquals(CoreStrings.chatToolRead("Main.kt"), read.titleFor(null))
 
-        // 新的图标类别、没给标题：扳手、「工具」
         assertEquals(ZetaIcons.Wrench, ToolLook(icon = "later").iconVector())
         assertEquals(CoreStrings.chatToolGeneric(), ToolLook().titleSaid())
     }
@@ -78,7 +75,6 @@ class ToolLooksTest {
             )
         assertEquals("点按「确定」", direct.titleSaid())
 
-        // Antigravity 经 call_mcp_tool 调的：参数在 phone_args 里
         val nested =
             step(
                 "call_mcp_tool",

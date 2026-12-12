@@ -15,7 +15,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 外部入口一行一条的 MCP 转发（[PhoneBridge.serve]）：真套接字和 root 身份要在设备上验（devicetest 的 PhoneBridgeTest）。 */
 class PhoneBridgeTest {
     private fun reply(message: JsonObject): JsonObject = buildJsonObject {
         put("jsonrpc", "2.0")
@@ -56,7 +55,6 @@ class PhoneBridgeTest {
         assertEquals(setOf(1, 2), replies.map { it["id"]!!.jsonPrimitive.int }.toSet())
     }
 
-    /** 慢的调用不挡后面的：两个调用同时在处理，先完成的先写回。处理函数里抛的错会被 serve 接住、变成出错回复， 所以在处理函数里只记下等没等到对方，回到测试线程再断言。 */
     @Test
     fun callsRunConcurrently() {
         val both = CountDownLatch(2)
@@ -85,7 +83,6 @@ class PhoneBridgeTest {
         assertEquals("坏了", only["error"]!!.jsonObject["message"]!!.jsonPrimitive.content)
     }
 
-    /** 只有工具调用报开始、结束（胶囊据此显示），出错的也报结束；initialize、tools/list 不报。 */
     @Test
     fun reportsToolCallsOnly() {
         val events = java.util.Collections.synchronizedList(mutableListOf<Boolean>())

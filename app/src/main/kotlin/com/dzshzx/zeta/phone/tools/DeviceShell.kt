@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone.tools
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.RootExec
 
-/** 设备工具执行命令的口子：平时是 [rootShell]，单元测试里换成假的。 */
 internal fun interface Shell {
     fun run(command: String, timeoutMs: Long): CommandResult
 }
@@ -123,10 +122,8 @@ internal fun contentRows(output: String, columns: List<String>): List<Map<String
 
 private val ROW = Regex("^Row: \\d+ ")
 
-/** 包名格式（不查是否存在）。 */
 internal val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
 
-/** 毫秒数说成「1 小时 5 分」这样。 */
 internal fun spoken(ms: Long): String {
     val total = ms / 1000
     val h = total / 3600
@@ -139,7 +136,6 @@ internal fun spoken(ms: Long): String {
     }
 }
 
-/** 字节数说成 KB / MB / GB。 */
 internal fun bytes(value: Long): String =
     when {
         value >= 1L shl 30 ->

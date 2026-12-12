@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 internal object ScreenLock {
     private val state = MutableStateFlow(false)
 
-    /** 屏幕关着或锁屏界面在。 */
     val locked: StateFlow<Boolean>
         get() = state
 
@@ -62,10 +61,8 @@ internal object ScreenLock {
         if (state.value) refresh()
     }
 
-    /** [displayId] 上的悬浮层此刻该不该收起。 */
     fun hides(displayId: Int): Boolean = overlayHiddenByLock(displayId, locked = state.value)
 
-    /** [service] 主屏上的悬浮层此刻该不该收起。 */
     fun hides(service: AccessibilityService?): Boolean =
         service != null && hides(OverlayWindow.mainDisplay(service))
 
@@ -78,11 +75,9 @@ internal object ScreenLock {
     }
 }
 
-/** 息屏或锁屏界面在。 */
 internal fun screenLocked(interactive: Boolean, keyguardLocked: Boolean): Boolean =
     !interactive || keyguardLocked
 
-/** 调试构建只管真主屏（0 号屏）；正式版不豁免非 0 号屏。 */
 internal fun overlayHiddenByLock(
     displayId: Int,
     locked: Boolean,

@@ -1,4 +1,3 @@
-// SQLite 封装的显式事务：成功提交、出错整体回滚、不能嵌套；事务外的语句各自提交。旧版本库删除重建。
 package usagestats
 
 import (
@@ -61,8 +60,6 @@ func TestTxCommitsOrRollsBack(t *testing.T) {
 	}
 }
 
-// 事务先读后写时，另一个进程在两者之间提交了写入：Tx 一开始就占写锁，另一边按 busy_timeout 等待或报忙，
-// 本事务的写入照常成功。
 func TestTxWritesAfterConcurrentCommit(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -92,8 +89,6 @@ func TestTxWritesAfterConcurrentCommit(t *testing.T) {
 	}
 }
 
-// 旧 schema 版本（含 -wal/-shm 伴随文件）打开时直接删旧库重建空库（新 instance、空 origins、最新 user_version），
-// 不走旧口径迁移分支；随后从本地日志可重新完整入库。
 func TestOpenDBRebuildsOnOldSchemaVersion(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -115,7 +110,6 @@ func TestOpenDBRebuildsOnOldSchemaVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Close()
-	// 伪造残留的 -wal 与 -shm 文件，验证重建时一并清理
 	_ = os.WriteFile(dbPath+"-wal", []byte("stale wal"), 0o644)
 	_ = os.WriteFile(dbPath+"-shm", []byte("stale shm"), 0o644)
 
@@ -146,7 +140,6 @@ func TestOpenDBRebuildsOnOldSchemaVersion(t *testing.T) {
 	}
 }
 
-// eventFields 加上 id 正好是 events 表的全部列。
 func TestEventFieldsCoverTable(t *testing.T) {
 	ctx := newTestContext(t)
 	cols, err := tableColumns(ctx.DB, "events")

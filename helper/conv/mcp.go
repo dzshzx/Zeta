@@ -50,7 +50,6 @@ const (
 	legacyPhoneServer = "phone"
 )
 
-// parseMCPStatus 读 mcp_status 应答的 response，定好每台怎么显示，小字用语言 lang。
 func parseMCPStatus(raw json.RawMessage, lang string) MCPStatus {
 	var r struct {
 		MCPServers []struct {
@@ -89,7 +88,7 @@ func parseMCPStatus(raw json.RawMessage, lang string) MCPStatus {
 			line = locales.M("mcpRowNeedsAuth", "transport", s.Transport)
 		case s.Status == "failed" && s.Error != "":
 			srv.Action = "reconnect"
-			srv.Summary = s.Error // Claude Code 的原文，不翻译
+			srv.Summary = s.Error
 		case s.Status == "failed":
 			srv.Action = "reconnect"
 			line = locales.M("mcpRowFailed")
@@ -106,7 +105,6 @@ func parseMCPStatus(raw json.RawMessage, lang string) MCPStatus {
 	return out
 }
 
-// scopeArg 是配置在哪一级：认得的是一句话（用户级、项目级等），认不得的（启动参数给的 dynamic 这类）照原值。
 func scopeArg(scope string) any {
 	switch scope {
 	case "user":
@@ -135,7 +133,6 @@ func (c *Conversation) mcpProcess(client int) (*process, error) {
 	return c.proc, nil
 }
 
-// mcpFailed 是 Claude Code 答了出错时给客户端的错误，带它的原文。
 func mcpFailed(r controlResponse) error { return locales.Err("errMcpFailed", "detail", r.Error) }
 
 // mcpRequest 发 body：取不到进程、Claude Code 答了出错时把错误放进返回的通道；成了交给 then（在对话的 goroutine 上），
@@ -169,7 +166,6 @@ func (c *Conversation) mcpAsk(client int, body map[string]any) <-chan answer {
 	})
 }
 
-// statusTo 问 mcp_status，结果（小字用语言 lang）经 wrap 放进 out。
 func statusTo(p *process, out chan<- answer, lang string, wrap func(MCPStatus) any) {
 	p.request(control("mcp_status"), func(r controlResponse) {
 		if !r.ok() {
@@ -182,12 +178,10 @@ func statusTo(p *process, out chan<- answer, lang string, wrap func(MCPStatus) a
 
 func asStatus(s MCPStatus) any { return s }
 
-// reconnectThenStatus 重连 name 再取状态：登录后用。重连失败也照样取状态，失败原因在那台服务器的小字里。
 func reconnectThenStatus(p *process, name string, out chan<- answer, lang string, wrap func(MCPStatus) any) {
 	p.request(control("mcp_reconnect", "serverName", name), func(controlResponse) { statusTo(p, out, lang, wrap) })
 }
 
-// mcpLogin 开始登录 name（mcp_authenticate）。
 func (c *Conversation) mcpLogin(client int, name string) <-chan answer {
 	return c.mcpRequest(client, control("mcp_authenticate", "serverName", name), func(p *process, r controlResponse, out chan<- answer, lang string) {
 		var a struct {

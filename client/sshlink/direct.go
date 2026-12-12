@@ -10,7 +10,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// TrustStatus 表示直连探测时对方主机公钥与 known_hosts 记录的核对结果。
 const (
 	TrustOK       = "ok"
 	TrustUnknown  = "unknown"
@@ -43,13 +42,13 @@ type CandidateProbeOptions struct {
 type CandidateProbeResult struct {
 	HostKey             string // 看到的对方主机公钥（base64）
 	TrustStatus         string // TrustOK / TrustUnknown / TrustMismatch
-	MatchedID           string // 认证通过的候选 ID
+	MatchedID           string
 	MatchedName         string
 	MatchedExternal     bool   // 通过的是否外部候选（成功后才保存进密钥库）
 	MatchedPEM          string // 外部候选去口令后的 OpenSSH PEM
 	MatchedPublicKey    string // authorized_keys 行
 	MatchedFingerprint  string // SHA256:...
-	MatchedAlgorithm    string // 公钥算法类型
+	MatchedAlgorithm    string
 	NeedsPassphraseID   string // 若无口令候选均未通，需要口令的首个候选 ID
 	NeedsPassphraseName string // 同上的候选名称
 	Result              Result

@@ -58,10 +58,8 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-/** 等待输入私钥口令的待导入内容（仅驻留内存，不持久化）。 */
 internal class PendingKeyImport(val name: String, val rawText: String)
 
-/** 管理导入私钥过程中的异步读取、口令重试与保存状态。 */
 internal class SshKeyImportController(
     private val scope: CoroutineScope,
     private val readUri: suspend (Uri) -> Result<Pair<String, String>>,
@@ -190,7 +188,6 @@ internal class SshKeyImportController(
     }
 }
 
-/** 独立 SSH 密钥管理页：查看/复制 Zeta 公钥、管理已导入密钥（查看公钥与删除）、从文件或本机 Debian 导入。 */
 @Composable
 internal fun SshKeysScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -353,7 +350,6 @@ fun OwnKeyGroup(key: Result<SshKey>?, onShow: () -> Unit, onOpenKeys: (() -> Uni
     }
 }
 
-/** 行里显示的指纹：SHA256 指纹整串有 50 个字符，在行的副标题里会折成两三行，所以只留开头和结尾，中间用省略号。要核对整串的地方（认主机指纹的确认框）照旧显示全文。 */
 fun shortFingerprint(fingerprint: String): String {
     val hash = fingerprint.substringAfter(':')
     if (hash.length <= SHORT_FINGERPRINT_HEAD + SHORT_FINGERPRINT_TAIL + 1) return fingerprint
@@ -443,7 +439,6 @@ private fun ImportedKeysGroup(
     }
 }
 
-/** Zeta 的公钥整行（authorized_keys 的写法），放在等宽块里，带复制键。 */
 @Composable
 fun OwnKeyDialog(
     show: Boolean,
@@ -528,7 +523,6 @@ private fun DeleteKeyDialog(
     )
 }
 
-/** 解锁加了密码短语的私钥 [name]：密钥页导入、直连 Debian 时遇到带密码的密钥都用它。 */
 @Composable
 internal fun PassphraseDialog(
     show: Boolean,

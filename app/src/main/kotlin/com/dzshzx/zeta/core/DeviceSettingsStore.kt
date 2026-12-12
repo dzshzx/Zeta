@@ -81,7 +81,6 @@ data class HubImportedSettings(
     }
 }
 
-/** 设备与工具组合键。 */
 internal data class DeviceHarnessKey(val backend: String, val harness: String)
 
 /** 统一单一写代次防旧器：按域键（偏好、单设备本地 Claude 选项、设备工具模型状态）维护单调递增写代次，避免晚到的异步读取结果覆盖最新修改。 */
@@ -145,7 +144,6 @@ internal constructor(
 ) {
     private val main = MainHandler()
 
-    /** 统一单一写代次表：偏好、本地 Claude 设置、模型与默认配置共用同一套防旧机制。 */
     internal val writeGens = SettingsWriteGenerations()
 
     /** 中枢设备清单是否已同步过至少一次全量/设备快照（可观察，供聊天页等待首帧设备态后再开空白对话）。 */
@@ -233,7 +231,6 @@ internal constructor(
     internal fun needsDebian(backend: String): Boolean =
         hubNeedsDebian[backend] ?: (backend == Backends.LOCAL)
 
-    /** 主机 [backend] 当前是否可用。 */
     fun usable(backend: String): Boolean {
         if (backend !in backends) return false
         if (remoteHost(backend)?.connected == false) return false
@@ -255,8 +252,6 @@ internal constructor(
             else -> Strings.coreHubHostNoDebian(host.name)
         }
     }
-
-    // ---- 偏好设置 ----
 
     fun setDarkTheme(dark: Boolean?) {
         writeGens.advance(SettingsWriteGenerations.PREFS)
@@ -319,8 +314,6 @@ internal constructor(
         hubBusySendMode = prefs.busySendMode
         prefsSynced = true
     }
-
-    // ---- 本地 Claude 选项与默认工具 ----
 
     fun claudeLocal(backend: String): HubClaudeLocal =
         hubClaudeLocals[backend]
@@ -420,8 +413,6 @@ internal constructor(
             hubDefaultHarnesses[Backends.LOCAL] = Harnesses.normalize(it)
         }
     }
-
-    // ---- 设备操作与名称/目录 ----
 
     fun addRemoteHost(
         target: String,
@@ -642,8 +633,6 @@ internal constructor(
         }
     }
 
-    // ---- 侧栏设备选择 ----
-
     fun selectBackend(backend: String) {
         if (backend !in backends) return
         if (backend == rawBackend && onCurrentBackend() == backend) return
@@ -672,8 +661,6 @@ internal constructor(
         else onRelistBackend(backend)
         refreshClaudeDefaults(backend)
     }
-
-    // ---- 中枢设备快照投影 ----
 
     internal fun applyHubDevices(patch: HubDevicesPatch) {
         val firstSync = !devicesSynced
@@ -708,7 +695,6 @@ internal constructor(
     internal fun harnessDescription(backend: String, harness: String): HarnessDesc =
         descriptions[harnessKey(backend, harness)] ?: Harnesses.desc(harness)
 
-    // 工具描述可能晚于模型清单到达。只重读已请求过且描述变了的清单，旧请求的回调随之失效。
     private fun updateDescriptions(next: Map<DeviceHarnessKey, HarnessDesc>) {
         val previous = descriptions
         if (previous == next) return
@@ -788,8 +774,6 @@ internal constructor(
         }
     }
 
-    // ---- 模型清单与默认配置缓存（复用统一单一写代次） ----
-
     private fun harnessKey(backend: String, harness: String = Harnesses.DEFAULT): DeviceHarnessKey =
         DeviceHarnessKey(backend, Harnesses.normalize(harness))
 
@@ -841,7 +825,6 @@ internal constructor(
                 }
             }
             else -> {
-                // 思考强度相关输入已变更而同步投影未就绪，先清空旧投影避免与新 defaults 分裂
                 state.effortConfig = null
                 state.effortError = null
                 refreshEffortConfig(backend, harness, defaults)
@@ -933,7 +916,6 @@ internal constructor(
                 effortError = null
                 effortConfig = merged.effort
             } else {
-                // 模型清单在读取期间已完成更新或未带回投影，立即基于最新模型清单重算，避免锁死在 unknown 投影
                 effortConfig = null
                 effortError = null
                 refreshEffortConfig(backend, harness, merged.defaults)
@@ -945,7 +927,6 @@ internal constructor(
     fun modelEpoch(backend: String, harness: String = Harnesses.DEFAULT): Any =
         writeGens.current(SettingsWriteGenerations.model(backend, harness))
 
-    /** 模型清单内容变更代次，供写默认后校验预取的思考强度投影是否基于最新模型清单。 */
     internal fun choicesGen(backend: String, harness: String = Harnesses.DEFAULT): Long =
         modelStates[harnessKey(backend, harness)]?.choicesGen ?: 0L
 

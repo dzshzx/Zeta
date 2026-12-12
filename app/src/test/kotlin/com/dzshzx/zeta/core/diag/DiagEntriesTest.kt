@@ -11,7 +11,6 @@ import org.junit.Test
 class DiagEntriesTest {
     private val zone = ZoneId.of("Asia/Shanghai")
 
-    /** 2026-11-19 10:00:00.123（北京时间）。 */
     private val at = 1_795_053_600_123L
 
     @Test

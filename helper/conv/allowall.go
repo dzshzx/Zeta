@@ -35,7 +35,6 @@ func (c *Conversation) allowAllLocked() bool {
 	return locked != nil && locked()
 }
 
-// allowAllView 是推出去的开关；工具没有全部放行时没有（null）。
 func (c *Conversation) allowAllView() *allowAllView {
 	if !c.def().Caps().AllowAll {
 		return nil
@@ -44,8 +43,6 @@ func (c *Conversation) allowAllView() *allowAllView {
 	return &allowAllView{On: c.allow.user || locked, Locked: locked}
 }
 
-// chooseAllowAll：用户开关本对话全部放行（conv.set_allow_all），只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。
-// 锁定时关了也照样开着（桥那边当开着）。
 func (c *Conversation) chooseAllowAll(on bool) error {
 	if !c.def().Caps().AllowAll {
 		return errAllowAllAgyOnly
@@ -58,7 +55,6 @@ func (c *Conversation) chooseAllowAll(on bool) error {
 	return nil
 }
 
-// switchAllowAll 把进程的全部放行切到 on，已经是了不发（进程的开关未知时照发）。只有工具有全部放行的对话有。
 func (c *Conversation) switchAllowAll(p *process, on bool) {
 	if !c.def().Caps().AllowAll || (on == c.allow.process && !c.allow.processUnknown) {
 		return

@@ -39,7 +39,6 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 		_ = os.Chtimes(p, mt, mt)
 	}
 
-	// 短记录：尾部就有回答，SummaryCache.get 一次即标记 hasReply=true。
 	shortID := "77777777-0000-0000-0001-000000000001"
 	shortPath := e.Root + "/-p/" + shortID + ".jsonl"
 	writeLinesForTest(t, shortPath,
@@ -49,7 +48,6 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 	)
 	_ = os.Chtimes(shortPath, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
 
-	// 长记录：回答落在头尾 64KB 之外，未命中时不补齐，命中后由 ensureReply 补齐并置 hasReply=true。
 	longID := "77777777-0000-0000-0001-000000000002"
 	longPath := e.Root + "/-p/" + longID + ".jsonl"
 	writeLinesForTest(t, longPath,
@@ -103,8 +101,6 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 	}
 }
 
-// 旧 agy 会话的概要缓存只在它自己在共用摘要库里那一行变了时失效：别的会话在跑、库跟着变时照用缓存，
-// 它自己的标题在库里改了时照样读到新的。
 func TestAgySummaryCacheFollowsItsOwnSummaryRow(t *testing.T) {
 	sqliteBin, err := exec.LookPath("sqlite3")
 	if err != nil {
@@ -162,7 +158,6 @@ INSERT INTO conversation_summaries (conversation_id, title, preview, step_count,
 	}
 }
 
-// 最近会话的回调停到总期限之后，旧标题也要在原期限内搜完。
 func TestSearchKeepsTimeForOlderSessionsWhenRecentOverruns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := harness.NewEnvAt(t.TempDir(), "zeta")
@@ -244,7 +239,6 @@ func TestSearchSkipsUnopenedPipe(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		// 给阻塞在打开操作上的旧实现放行。
 		if w, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
 			_ = w.Close()
 		}

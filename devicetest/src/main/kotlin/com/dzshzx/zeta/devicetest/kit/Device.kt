@@ -45,7 +45,6 @@ object Device {
         UiDevice.getInstance(instrumentation)
     }
 
-    /** `am instrument -e <名字> <值>` 传进来的参数（tools/devicetest 传 linuxUser、artifacts）。 */
     fun arg(name: String): String? = InstrumentationRegistry.getArguments().getString(name)
 
     class Result(val out: String, val err: String, val code: Int) {
@@ -89,7 +88,6 @@ object Device {
         return r.out
     }
 
-    /** 以 root 把 [data] 写成设备上的文件 [path]（权限 [mode]）。 */
     fun writeFile(path: String, data: ByteArray, mode: String = "644") {
         val encoded = Base64.encodeToString(data, Base64.DEFAULT)
         sh(
@@ -109,17 +107,14 @@ object Device {
             }
     }
 
-    /** shell 里的单引号字符串。 */
     fun q(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
 
-    /** 按返回键，写进 trace。 */
     fun back() {
         val began = SystemClock.uptimeMillis()
         ui.pressBack()
         trace("按", began, "返回键")
     }
 
-    /** 截主屏存到设备上的 [path]（PNG）。 */
     fun screenshot(path: String) {
         run("screencap -p > ${q(path)}")
     }
@@ -151,7 +146,6 @@ fun <T : Any> waitFor(
     }
 }
 
-/** 等 [condition] 成立，见 [waitFor]。 */
 fun waitUntil(
     what: String,
     timeoutMs: Long,
@@ -162,7 +156,6 @@ fun waitUntil(
     waitFor(what, timeoutMs, pollMs, seen) { if (condition()) Unit else null }
 }
 
-/** 点这个控件（UiObject2.click，同步注入），[what] 写进 trace。 */
 fun UiObject2.tap(what: String) {
     val began = SystemClock.uptimeMillis()
     click()
@@ -173,7 +166,6 @@ fun UiObject2.tap(what: String) {
 fun jsonOrEmpty(text: String): JSONObject =
     text.trim().let { if (it.isEmpty()) JSONObject() else JSONObject(it) }
 
-/** 每条 shell 命令、每次等待的用时打到 logcat（标签 ZetaDeviceTest），慢在哪一步看这里：`adb logcat -s ZetaDeviceTest`。 */
 internal fun trace(kind: String, since: Long, what: String) {
     Log.d("ZetaDeviceTest", "$kind ${SystemClock.uptimeMillis() - since}ms ${what.take(120)}")
 }

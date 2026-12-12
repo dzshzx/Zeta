@@ -150,7 +150,6 @@ object DiagLog {
     /** 每条也交给平台的日志（手机上是 logcat），[init] 时给。 */
     @Volatile private var echo: (DiagLevel, String) -> Unit = { _, _ -> }
 
-    /** 文件里现在有多少行（含已经不在内存里的旧行）。只在 [io] 线程上碰。 */
     private var lines = 0
 
     private val changes = MutableStateFlow(0L)
@@ -162,7 +161,6 @@ object DiagLog {
     /** 应用启动时调用一次（HubHost 初始化诊断时）：重新读取上次留下的记录 [target]，之后的都写进它；每条另交给 [echo]（手机上是 logcat）。 */
     fun init(target: File, echo: (DiagLevel, String) -> Unit = { _, _ -> }) {
         this.echo = echo
-        // init 之前记下的几条只在内存里，读完旧文件后补写进去；之后记的各自排队写
         val early =
             synchronized(lock) {
                 if (file != null) return
@@ -178,7 +176,6 @@ object DiagLog {
             lines = old.size
             val loaded = old.mapNotNull(DiagEntries::decode)
             synchronized(lock) {
-                // 旧记录排在这次启动以来记下的前面
                 val fresh = ring.toList()
                 ring.clear()
                 ring.addAll(loaded)

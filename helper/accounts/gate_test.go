@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// closing 等到 g 已经关上（Close 开始了）：新的 Enter 拿到 ErrClosing。
 func closing(g *Gate) {
 	for {
 		_, leave, err := g.Enter(context.Background())
@@ -24,7 +23,6 @@ func closing(g *Gate) {
 	}
 }
 
-// 换号做到一半（pending.json 已写、凭据还没写）时核心要退出：Close 等它做完才返回，pending.json 不会留下；之后到的换号拒绝。
 func TestGateCloseWaitsForSwitchInProgress(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -82,7 +80,6 @@ func TestGateCloseWaitsForSwitchInProgress(t *testing.T) {
 	}
 }
 
-// 还在等本包的进程退出时核心要退出：不再等，没动登录就返回（出错是 ErrClosing，和关上以后才到的一样），Close 也跟着返回。
 func TestGateCloseStopsWaitingForProcesses(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -91,7 +88,7 @@ func TestGateCloseStopsWaitingForProcesses(t *testing.T) {
 	mine := h.spawn("claude", "ZETA_HOST=zeta/host-1")
 	h.register(mine, "idle")
 	waiting := make(chan struct{})
-	host.EndIdle = func() { close(waiting) } // 不结束它：换号会一直等下去
+	host.EndIdle = func() { close(waiting) }
 	switched := make(chan error, 1)
 	go func() { switched <- host.Switch(context.Background(), "claude-b") }()
 	<-waiting

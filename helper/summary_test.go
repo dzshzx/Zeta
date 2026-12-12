@@ -11,9 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// 概要只读记录的头尾（summarize）。
-
-// filler 是一行约 n 字节、概要用不上的记录（助手的回答）。
 func filler(n int) string {
 	return `{"type":"assistant","message":{"content":[{"type":"text","text":"` + strings.Repeat("x", n) + `"}]}}`
 }
@@ -66,7 +63,7 @@ func TestSummaryHeadReadsOnUntilAUserMessage(t *testing.T) {
 	e := testEnv(t)
 	path := e.Root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
 	writeLines(t, path,
-		filler(2*claudestore.LiteBytes), // 用户的话之前就已超过 claudestore.LiteBytes
+		filler(2*claudestore.LiteBytes),
 		`{"type":"user","message":{"content":"`+strings.Repeat("长", claudestore.LiteBytes)+`"}}`,
 		filler(3*claudestore.LiteBytes),
 	)
@@ -83,7 +80,6 @@ func TestSummarySlashCommandFirstStopsLooking(t *testing.T) {
 		filler(2*claudestore.LiteBytes),
 		`{"type":"user","message":{"content":"中间的话"}}`,
 		filler(2*claudestore.LiteBytes),
-		// 结尾那段里的话也不是第一句
 		`{"type":"user","message":{"content":"继续"}}`,
 		filler(100),
 	)
@@ -92,7 +88,6 @@ func TestSummarySlashCommandFirstStopsLooking(t *testing.T) {
 	}
 }
 
-// 结尾那段里有剪到第一条消息之前的记号：之后的第一句才是预览。
 func TestSummaryRewindInTheTail(t *testing.T) {
 	e := testEnv(t)
 	for _, first := range []string{"原来的第一句", "/goal 原来的"} {

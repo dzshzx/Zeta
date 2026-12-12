@@ -25,12 +25,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * 验证 [HubAccountsOps] 的前后台门控与显式 `accounts_changed` 过滤：
- * - 前台下，仅含 `chat` / `sessions` / `background` 或无载荷（如 `last_activity` 被剥离）的无关增量不会触发 `accounts` RPC；
- * - 携带 `accounts_changed: true`（无论单独还是与 `chat` 合并）或 `devices` 的增量立刻同步；
- * - 退后台时跳过全部被动同步（含仅经 `AccountService.refresh` 加入、未建 `QuotaService` 的目标），回前台再补同步。
- */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -75,7 +69,6 @@ class HubAccountsBridgeSyncGuardTest {
         refreshLocalAccountAndWait()
         drainAll()
 
-        // 连续到达对话、会话列表与无载荷（如 last_activity 剥离）增量：不触发任何 accounts RPC
         val beforeStreaming = accountsCallCount()
         emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}]}""")
         emitDelta("""{"sessions":[]}""")
@@ -88,7 +81,6 @@ class HubAccountsBridgeSyncGuardTest {
             accountsCallCount(),
         )
 
-        // 中枢显式标记 accounts_changed -> 立刻同步
         currentEmail = "b@example.com"
         emitDelta("""{"accounts_changed":true}""")
         drainAll()
@@ -97,7 +89,6 @@ class HubAccountsBridgeSyncGuardTest {
             accounts.accounts(Backends.LOCAL).state?.current?.email == "b@example.com"
         }
 
-        // devices 增量 -> 立刻同步
         val beforeDevices = accountsCallCount()
         emitDelta("""{"devices":[]}""")
         drainAll()
@@ -110,7 +101,6 @@ class HubAccountsBridgeSyncGuardTest {
         refreshLocalAccountAndWait()
         drainAll()
 
-        // 账号/被动额度刷新与对话流式更新在同一增量合并：accounts_changed=true 立即触发同步，无需定时器
         currentEmail = "b@example.com"
         val beforeCoalesced = accountsCallCount()
         emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}],"accounts_changed":true}""")
@@ -123,7 +113,6 @@ class HubAccountsBridgeSyncGuardTest {
             accounts.accounts(Backends.LOCAL).state?.current?.email == "b@example.com"
         }
 
-        // 后续纯对话增量不再触发 accounts RPC
         val afterSynced = accountsCallCount()
         emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}]}""")
         emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}]}""")
@@ -134,14 +123,12 @@ class HubAccountsBridgeSyncGuardTest {
     @Test
     fun backgroundBlocksNonQuotaWatchedTargetsUntilForeground() {
         setForeground(true)
-        // 只调 AccountService.refresh，不创建 QuotaService
         refreshLocalAccountAndWait()
         drainAll()
 
         setForeground(false)
         val afterBackground = accountsCallCount()
 
-        // 退后台后即使收到 accounts_changed 或 devices 增量，也不触发任何 accounts RPC
         currentEmail = "after-bg@example.com"
         emitDelta("""{"accounts_changed":true}""")
         emitDelta("""{"devices":[]}""")
@@ -152,7 +139,6 @@ class HubAccountsBridgeSyncGuardTest {
             accountsCallCount(),
         )
 
-        // 回到前台立刻对 watched 补同步
         setForeground(true)
         drainAll()
         assertTrue("回到前台应对 watched 补同步", accountsCallCount() > afterBackground)
@@ -163,7 +149,6 @@ class HubAccountsBridgeSyncGuardTest {
 
     @Test
     fun coldBackgroundRefreshCompletesWithoutStartingPassiveBackgroundSync() {
-        // 冷启动默认在后台（foreground == false）
         assertEquals(false, foreground)
         refreshLocalAccountAndWait()
         drainAll()

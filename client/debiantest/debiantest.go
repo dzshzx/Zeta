@@ -15,13 +15,13 @@ import (
 
 // Fake 是搭好的假 Debian，测试结束时整个目录删掉。
 type Fake struct {
-	Dir    string // 下面几样都在这个目录里
+	Dir    string
 	Rootfs string // chroot 的目标，只放了 bin/sh（进环境前查它可执行）
-	Home   string // Linux 用户的家目录
+	Home   string
 	// Bin 排在 Debian 里命令的 PATH 最前：放进去的同名程序顶替这台电脑上的（比如假的 ssh）
 	Bin     string
-	Su      string // 假 su，交给 DebianEnv.SetSuBinary
-	BusyBox string // 假 BusyBox，填进 DebianConfig.BusyBox
+	Su      string
+	BusyBox string
 
 	SuLog    string // 每进一次环境（每次 su）记一行
 	MountLog string // 每次 mount 的参数记一行
@@ -65,7 +65,6 @@ func New(t testing.TB) *Fake {
 		"if [ \"$1\" = \"-c\" ]; then shift; fi\n" +
 		"exec /bin/sh -c \"$1\"\n"
 	for path, body := range map[string]string{
-		// MOUNT_AND_CHROOT 进环境前查 $R/bin/sh 可执行
 		filepath.Join(f.Rootfs, "bin", "sh"): "#!/bin/sh\nexit 0\n",
 		f.Su:                                 su,
 		f.BusyBox:                            busyBox,
@@ -155,5 +154,4 @@ case "$cmd" in
 esac
 `
 
-// quote 把 s 包成 POSIX shell 的单引号字面量。
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

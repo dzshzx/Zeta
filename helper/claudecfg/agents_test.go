@@ -27,7 +27,6 @@ func TestAgentsSaveKeepsUnknownKeysAndRenames(t *testing.T) {
 		t.Fatalf("parsed %+v", a)
 	}
 
-	// 改名：放在原来的子目录里，旧文件删掉，不认识的键和注释原样留着
 	file, err := c.SaveAgent(&a, SubagentDraft{Name: "code-reviewer", Description: "审查: 改动", Model: "opus", Tools: []string{}, Prompt: "新提示词"})
 	if err != nil || file != "team/code-reviewer.md" {
 		t.Fatal(file, err)
@@ -40,11 +39,9 @@ func TestAgentsSaveKeepsUnknownKeysAndRenames(t *testing.T) {
 		t.Error("old file kept")
 	}
 
-	// 新建：同名的已经有了
 	if _, err := c.SaveAgent(nil, SubagentDraft{Name: "plain", Description: "x"}); err == nil || !strings.Contains(err.Error(), "已存在名为 plain") {
 		t.Errorf("duplicate: %v", err)
 	}
-	// 编辑期间被别人改过
 	stale := c.Agents()[0]
 	write(t, filepath.Join(dir, "plain.md"), "改过了\n")
 	if _, err := c.SaveAgent(&stale, SubagentDraft{Name: "plain", Description: "x"}); err == nil || !strings.Contains(err.Error(), "已被修改") {
@@ -78,7 +75,6 @@ func TestAgentsEffort(t *testing.T) {
 		t.Fatalf("parsed %+v", a)
 	}
 
-	// 改档位：effort 跟在 model 后面，不认识的键照旧留着
 	draft := SubagentDraft{Name: "fast", Description: "快速检查", Model: "haiku", Effort: "xhigh", Tools: nil, Prompt: "快一点。"}
 	if _, err := c.SaveAgent(&a, draft); err != nil {
 		t.Fatal(err)
@@ -88,7 +84,6 @@ func TestAgentsEffort(t *testing.T) {
 		t.Errorf("saved:\n%s\nwant:\n%s", got, want)
 	}
 
-	// 清空：effort 那一行没了
 	a = c.Agents()[0]
 	draft.Effort = ""
 	if _, err := c.SaveAgent(&a, draft); err != nil {
@@ -99,7 +94,6 @@ func TestAgentsEffort(t *testing.T) {
 		t.Errorf("cleared:\n%s\nwant:\n%s", got, want)
 	}
 
-	// 不认得的档位：新填的拒绝，文件里原来就写着、没改动的照原样留着
 	a = c.Agents()[0]
 	draft.Effort = "turbo"
 	if _, err := c.SaveAgent(&a, draft); err == nil || !strings.Contains(err.Error(), "turbo") {
@@ -140,7 +134,6 @@ func TestAgyAgentsLeaveEffortAlone(t *testing.T) {
 	}
 }
 
-// 读出来的 Subagent 带着各工具给人看的叫法：描述里有的用它的叫法（按请求的语言），MCP 工具写成「服务器 · 工具」，别的照名字。
 func TestAgentsCarryToolLabels(t *testing.T) {
 	home, c := newHost(t)
 	write(t, filepath.Join(home, ".claude", "agents", "a.md"),
@@ -290,7 +283,6 @@ func TestCodexAgentsTOML(t *testing.T) {
 		t.Fatalf("project agent parsed wrong: %+v", p)
 	}
 
-	// 编辑与改名：保留未知 TOML 键 sandbox_mode，删掉旧 .toml 文件
 	savedFile, err := c.SaveAgent(&u, SubagentDraft{
 		Name:        "code-reviewer",
 		Description: "深度审查",
@@ -314,7 +306,6 @@ func TestCodexAgentsTOML(t *testing.T) {
 		t.Fatalf("reloaded wrong: %+v", reloaded)
 	}
 
-	// 新建写出 .toml
 	created, err := c.SaveAgent(nil, SubagentDraft{Name: "planner", Description: "拆解任务", Prompt: "先列计划。"})
 	if err != nil || created != "planner.toml" {
 		t.Fatalf("create toml agent = (%q, %v)", created, err)
@@ -323,7 +314,6 @@ func TestCodexAgentsTOML(t *testing.T) {
 		t.Fatal("planner.toml not created")
 	}
 
-	// 删除仅允许 .toml，拒绝 .md
 	if err := c.DeleteAgent("ignored.md"); err == nil {
 		t.Fatal("DeleteAgent accepted .md for codex")
 	}

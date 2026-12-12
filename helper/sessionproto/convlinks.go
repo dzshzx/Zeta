@@ -9,7 +9,6 @@ import (
 
 const conversationSchemePrefix = "conversation://"
 
-// convLinkRe 匹配 Markdown 链接 `[标签](conversation://<id>)` 或自动链接 `<conversation://<id>>`。
 var convLinkRe = regexp.MustCompile(`(?i)\[([^\]\r\n]*)\]\((conversation://([0-9a-fA-F-]{8,64}))\)|<(conversation://([0-9a-fA-F-]{8,64}))>`)
 
 // ConversationLink 记录回答或思考中解析出的一条会话题外/跳转引用。

@@ -8,15 +8,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// noticeCase 是一条提示的期望：种类码、简体中文与英文出字。
 type noticeCase struct {
 	name         string
 	m            locales.Msg
 	code, zh, en string
 }
 
-// checkNotices 核对种类码与中英文出字；还核对经 JSON 推给客户端、解回来（嵌着的话变成带 code 的 map）后出字一样，
-// 即中枢与桌面版收到的样子。
 func checkNotices(t *testing.T, cases []noticeCase) {
 	t.Helper()
 	for _, tc := range cases {
@@ -79,7 +76,6 @@ func TestAPIErrorNotice(t *testing.T) {
 		{"只有线索", notice(event{IsNetworkDown: true}), "noticeApiErrorHints", "接口请求出错：网络连接断开", "API request failed: network disconnected"},
 		{"什么都没有", notice(event{}), "noticeApiError", "接口请求出错", "API request failed"},
 	})
-	// 只有原文：原样显示 Claude Code 的报错（Message 补 Formatted 的空）
 	if m, raw := apiErrorNotice(event{Error: &apiErrorDetail{Message: "overloaded_error"}}); m.Key != "" || raw != "overloaded_error" {
 		t.Fatalf("只有原文时应原样显示：种类码 %q、原文 %q", m.Key, raw)
 	}
@@ -106,7 +102,6 @@ func TestInstructionSizeMsg(t *testing.T) {
 	})
 }
 
-// addActionError：原文细节原样跟在后面；空细节只说做什么失败了。
 func TestAddActionError(t *testing.T) {
 	c := &Conversation{r: transcript.New("p")}
 	c.addActionError(locales.M("noticeSetModelFailed"), " model not found ")
@@ -122,7 +117,6 @@ func TestAddActionError(t *testing.T) {
 	})
 }
 
-// 托管进程没起来：「启动失败」只说一遍，后面是托管进程的原因，冒号按语言统一。
 func TestStartFailedNoticeFromHost(t *testing.T) {
 	checkNotices(t, []noticeCase{
 		{"提前退出带输出", startFailedNotice(locales.Err("errHostExitedOutput", "reason", "exit status 1", "output", "boom"), "/w", "Claude Code"),

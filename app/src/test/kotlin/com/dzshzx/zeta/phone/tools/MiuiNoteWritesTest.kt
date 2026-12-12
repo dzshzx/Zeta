@@ -17,7 +17,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 便签内容都是编造的。 */
 class MiuiNoteWritesTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val ms = PersonalQueries.parseTime("2026-11-19T09:00", zone)!!
@@ -90,7 +89,6 @@ class MiuiNoteWritesTest {
             input("noteId" to 7, "content" to "新正文"),
             MiuiNoteWrites.updateArgs(7, input("content" to " 新正文 "), note),
         )
-        // 给空正文就是清空
         assertEquals(
             input("noteId" to 7, "content" to ""),
             MiuiNoteWrites.updateArgs(7, input("content" to ""), note),
@@ -109,7 +107,6 @@ class MiuiNoteWritesTest {
                     "<text>周末</text>\n<input type=\"checkbox\" checked=\"true\" />牛奶\n☺ 1a2b3c",
             )
         bad("便签 #7 是旧版富文本") { MiuiNoteWrites.updateArgs(7, input("content" to "牛奶"), rich) }
-        // 只改标题可以
         assertEquals(
             input("noteId" to 7, "title" to "周末"),
             MiuiNoteWrites.updateArgs(7, input("title" to "周末"), rich),
@@ -118,7 +115,6 @@ class MiuiNoteWritesTest {
         bad("便签 #7 的正文超过 ${PersonalQueries.ITEM_MAX} 字") {
             MiuiNoteWrites.updateArgs(7, input("content" to "短"), long)
         }
-        // 新版便签是 Markdown，图片是一行链接，读出来就是原文，可以整篇替换
         val markdown = row("content" to "清单\n![](https://com.miui.notes/image/abc)")
         assertEquals(
             "新的",
@@ -150,7 +146,6 @@ class MiuiNoteWritesTest {
         assertEquals("note_update", update.str("name"))
         assertEquals(input("noteId" to 7, "title" to "新"), update["arguments"])
 
-        // 读取核对：和 search_personal 按 id 读的同一个查询（只读得到列表里看得到的便签）
         assertEquals(
             MiuiNotes.searchOp(SearchRequest(PersonalSource.Notes, null, null, null, 7, 1, 0)),
             MiuiNotes.readOp(7),
@@ -185,7 +180,6 @@ class MiuiNoteWritesTest {
         assertNull(MiuiNoteWrites.mismatch(row("title" to "买菜", "content" to "鸡蛋\r\n牛奶\n"), args))
         assertEquals("正文", MiuiNoteWrites.mismatch(row("title" to "买菜", "content" to "鸡蛋"), args))
         assertEquals("标题和正文", MiuiNoteWrites.mismatch(row("title" to "买", "content" to null), args))
-        // 便签存正文时把字面的 \n 换成换行
         assertEquals("a\nb\nc", MiuiNoteWrites.stored("a\\nb\\r\\nc"))
         assertNull(
             MiuiNoteWrites.mismatch(
@@ -193,7 +187,6 @@ class MiuiNoteWritesTest {
                 MiuiNoteWrites.createArgs(input("title" to "t", "content" to "a\\nb")),
             ),
         )
-        // 只改标题时不核对正文
         assertNull(
             MiuiNoteWrites.mismatch(
                 row("title" to "新", "content" to "原来的"),

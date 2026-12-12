@@ -78,7 +78,6 @@ func TestFoldThinkingStream(t *testing.T) {
 
 func TestFoldThinkingHistoryAndDefaultUnfolded(t *testing.T) {
 	r := New("h-")
-	// 先有一个工具调用工作组，后续带 fold 的 thinking 应并入同一个工作组
 	r.ApplyAssistant(Message{
 		ID: "m-1",
 		Content: Content{Blocks: []Block{

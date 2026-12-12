@@ -23,7 +23,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 确定性单元测试：验证 [ConversationReducer] 的单一有序不可变归约语义（乱序序号、增量合并与越界重同步、 空白打开复位、晚到后台快照防护与断连恢复）。 */
 class ConversationReducerTest {
     private fun initialSnapshot(sessionId: String? = null) =
         ConversationSnapshot(
@@ -91,11 +90,9 @@ class ConversationReducerTest {
         val r1 = ConversationReducer.reduce(s0, ConversationEvent.BeginBlankOpen)
         assertEquals(ConversationOpenPhase.OpeningBlank, r1.snapshot.openPhase)
 
-        // 模拟 `new` 失败或缺少 conv_id：精确复位回 Idle，允许再次尝试
         val r2 = ConversationReducer.reduce(r1.snapshot, ConversationEvent.BlankOpenFailed)
         assertEquals(ConversationOpenPhase.Idle, r2.snapshot.openPhase)
 
-        // 再次发起并成功拿到 conv_id
         val r3 = ConversationReducer.reduce(r2.snapshot, ConversationEvent.BeginBlankOpen)
         val r4 = ConversationReducer.reduce(r3.snapshot, ConversationEvent.BlankOpenSucceeded)
         assertEquals(ConversationOpenPhase.Attached, r4.snapshot.openPhase)
@@ -116,7 +113,6 @@ class ConversationReducerTest {
         assertTrue(p10.snapshot.busy)
         assertEquals(10L, p10.snapshot.lastProjectionSeq)
 
-        // 更旧的 delta（seq=8 < 10）被直接丢弃，不把 busy 覆写回 false
         val staleDelta =
             ConversationReducer.reduce(
                 p10.snapshot,
@@ -129,7 +125,6 @@ class ConversationReducerTest {
         assertTrue(staleDelta.snapshot.busy)
         assertEquals("新标题", staleDelta.snapshot.view.state.title)
 
-        // 落后于投影序号的 turnFinished（seq=9 <= 10）：触发完成通知但保留新忙碌态
         val staleFinished =
             ConversationReducer.reduce(
                 p10.snapshot,
@@ -143,7 +138,6 @@ class ConversationReducerTest {
         assertTrue("落后序号的 turnFinished 不得覆盖新忙碌态", staleFinished.snapshot.busy)
         assertEquals("旧轮回答", staleFinished.effects.turnFinished?.answer)
 
-        // 落后于投影序号的 pendingChanged（seq=10 <= 10）被忽略
         val stalePending =
             ConversationReducer.reduce(
                 p10.snapshot,
@@ -151,7 +145,6 @@ class ConversationReducerTest {
             )
         assertTrue(stalePending.snapshot.prompts.isEmpty())
 
-        // 重连后的全量快照即使 seq 重置为 1 也会正确重锚并恢复最新状态
         val reconnectFull =
             ConversationReducer.reduce(
                 p10.snapshot,
@@ -208,7 +201,6 @@ class ConversationReducerTest {
         assertTrue(r2.effects.itemsFit)
         assertEquals("你好，世界", (r2.snapshot.view.items.single() as AnswerItem).text)
 
-        // 越界增量：保留原条目、置 hubItemsStale = true 并返回 itemsFit = false 通知桥请整份重发
         val bad = ItemsChange(full = false, at = 99, remove = 1, items = emptyList())
         val r3 =
             ConversationReducer.reduce(
@@ -223,7 +215,6 @@ class ConversationReducerTest {
         assertTrue(r3.snapshot.hubItemsStale)
         assertEquals("你好，世界", (r3.snapshot.view.items.single() as AnswerItem).text)
 
-        // 整份重同步到达后恢复 fits = true
         val resync =
             ItemsChange(
                 full = true,
@@ -252,7 +243,6 @@ class ConversationReducerTest {
         val baseRev = started.snapshot.revision
         assertTrue(started.snapshot.busy)
 
-        // 先收到 turnFinished 与新的 pendingChanged
         val finished =
             ConversationReducer.reduce(
                 started.snapshot,
@@ -264,7 +254,6 @@ class ConversationReducerTest {
                 ConversationEvent.HubPendingChanged(listOf(permission("req-new"))),
             )
 
-        // 晚到的 bg.open_and_send 快照（busy=true, prompts=[]）不得回退 busy 或清空新确认
         val lateInfo =
             HubBackgroundInfo(
                 convId = "c-bg",
@@ -286,7 +275,6 @@ class ConversationReducerTest {
         assertEquals(listOf("req-new"), afterLate.snapshot.prompts.map { it.requestId })
         assertEquals("s-bg", afterLate.snapshot.sessionId)
 
-        // 释放后晚到快照同样不得复活
         val released =
             ConversationReducer.reduce(
                 started.snapshot,
@@ -444,7 +432,6 @@ class ConversationReducerTest {
                 members = listOf(SwarmMember()),
             )
 
-        // process == false 且 activeTasks == 0 时，不回退计入执行树或协同工作板的未收口活跃数
         assertEquals(
             0,
             dedupActiveTasks(
@@ -464,7 +451,6 @@ class ConversationReducerTest {
             )
         assertEquals(0, ConversationReducer.countRunning(deadState))
 
-        // process == false 时仅统计仍在运行中的普通任务
         val cmdTask =
             BackgroundTask(
                 id = "cmd-1",
@@ -488,7 +474,6 @@ class ConversationReducerTest {
             ),
         )
 
-        // process == true 且 activeTasks 省略时，正常按节点与成员回退计数
         assertEquals(
             4,
             dedupActiveTasks(
@@ -612,13 +597,11 @@ class ConversationReducerTest {
             )
         }
 
-        // 首次从空白变为非空白时放行一次 listItems 更新，使展开标记生效
         appendThinking(2L, "先想")
         val afterFirstNonBlank = conv.listItems
         assertNotSame("首次出现非空白思考应更新 listItems", afterBlank, afterFirstNonBlank)
         assertEquals("先想", ((conv.items[1] as WorkItem).steps.single() as ThinkingStep).text)
 
-        // 后续连续思考正文追加时 listItems 保持同一引用，而 items 与 liveThinkingText 保持最新正文
         appendThinking(3L, "一步")
         assertSame(afterFirstNonBlank, conv.listItems)
         appendThinking(4L, "，再算")
@@ -634,7 +617,6 @@ class ConversationReducerTest {
             conv.liveThinkingText("w1", "t1", fallback = ""),
         )
 
-        // 思考结束（running 翻转与耗时写入）时立即同步进 listItems
         val finishPatch =
             ItemsChange(
                 full = false,
@@ -672,7 +654,6 @@ class ConversationReducerTest {
         assertEquals(4, finishedStep.seconds)
         assertEquals("先想一步，再算一下", finishedStep.text)
 
-        // 已结束的 ThinkingStep 若因重连或历史重同步补全正文，不得被 listItems 吞掉
         val afterFinish = conv.listItems
         assertTrue(
             conv.applyHubProjection(

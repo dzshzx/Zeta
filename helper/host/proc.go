@@ -17,7 +17,6 @@ import (
 // 实现方从 stdin 读取 stream-json 请求，向 stdout 写出 stream-json 事件，将诊断日志写入 stderr，并返回退出码。
 type BridgeFunc func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 
-// childProc 统一封装外部 CLI 子进程与进程内桥接的生命周期操作。
 type childProc interface {
 	PID() int
 	Stdin() io.WriteCloser
@@ -27,12 +26,11 @@ type childProc interface {
 	Kill()
 }
 
-// execChild 托管一个外部可执行程序子进程（如 claude 或 fake-claude.sh）。
 type execChild struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
-	mark   string // ZETA_HOST=<name>/<key>
+	mark   string
 	root   hostRoot
 }
 
@@ -75,7 +73,6 @@ func (c *execChild) Kill() {
 	signalHosted(c.mark, &c.root, syscall.SIGKILL)
 }
 
-// bridgeChild 在 host-run 进程内直接运行桥接函数，不 fork 子进程。
 type bridgeChild struct {
 	stdinW  *io.PipeWriter
 	stdoutR *io.PipeReader

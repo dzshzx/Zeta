@@ -12,8 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// 界面不在眼前时不留连接：会话列表订阅断开、列表留着上次的，聊天窗格的对话关掉后对话连接也关；
-// 这期间别处叫 Refresh 也不重新订阅。回到眼前时重新订阅，对话连接等要用时再起。
 func TestAwayDropsSubscriptionsAndIdleChatConn(t *testing.T) {
 	f := newChatFixture(t)
 	h, d, id := f.hub, f.devices, f.id
@@ -59,7 +57,6 @@ func TestAwayDropsSubscriptionsAndIdleChatConn(t *testing.T) {
 	}
 }
 
-// 不在眼前时后台还开着对话的那台，对话连接留着（对话在跑、要发通知）；后台对话关掉以后才关。
 func TestAwayKeepsChatConnWhileBackgroundConvOpen(t *testing.T) {
 	f := newChatFixture(t)
 	h, id := f.hub, f.id
@@ -77,7 +74,6 @@ func TestAwayKeepsChatConnWhileBackgroundConvOpen(t *testing.T) {
 	}
 }
 
-// 不在眼前时后台打开失败，空闲下来的对话连接也关掉。
 func TestAwayClosesChatConnAfterFailedBackgroundOpen(t *testing.T) {
 	f := newChatFixture(t)
 	h, d, id := f.hub, f.devices, f.id
@@ -106,7 +102,6 @@ func TestAwayClosesChatConnAfterFailedBackgroundOpen(t *testing.T) {
 	}
 }
 
-// 不在眼前时后台打开进行中被取消，打开收尾后空闲下来的对话连接也关掉。
 func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
 	d := hubtest.NewDevices()
 	openEntered := make(chan struct{})
@@ -153,13 +148,11 @@ func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
 	})
 	close(release)
 	<-openDone
-	// 等后台 open 返回并在主线程完成收尾后，空闲对话连接立即关闭
 	ah.waitFor(t, 3*time.Second, "取消在途后台打开并收尾后关闭空闲对话连接", func() bool {
 		return link != nil && link.Closed()
 	})
 }
 
-// 不在眼前时若有在途核心 RPC（如 system.agy_update），对话连接留着；调用结束后空闲下来再关。
 func TestAwayKeepsChatConnWhileCoreCallInFlight(t *testing.T) {
 	d := hubtest.NewDevices()
 	callEntered := make(chan struct{})

@@ -102,8 +102,6 @@ func decodeCursor(raw string) (deltaCursor, bool) {
 	return cur, true
 }
 
-// stateDelta 是完全无副作用、可重复幂等调用的纯游标状态投影：
-// 绝不修改 Core、Hub 或 Conversation 的任何状态与游标。
 func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	h := c.hub
 	seq := c.seq.Load()
@@ -248,12 +246,9 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 		curGen = ch.Conv.Gen()
 	}
 
-	// 新对话或底层 *chat.Conversation 实例更换（Opening->Ready / 重连重建）：整份交付该对话
 	if !existed || prevCC.Gen != curGen {
 		if ch.Conv == nil {
 			nextConvs[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
-			// 退后台/锁屏停泊或重接打开期间：下发轻量状态变更（Connected=false, Parked/Opening, Busy=false）
-			// 且省略大字段与 Items，既避免卡死 busy=true，又保留客户端本地缓存消息。
 			if existed && prevCC.Gen != 0 && (ch.Parked || ch.Opening) {
 				return c.buildChat(ch, isFG, nil, chatFieldMask{}, false, locale), true
 			}
@@ -272,8 +267,6 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 		return Chat{}, false
 	}
 
-	// 先只比版本号：对话、元数据、连接问题、环境与前后台都没变时 ReadSince 读不出条目、也不会出补丁，
-	// 游标原样沿用，省掉锁内复制整份状态
 	if !env.any() && isFG == wasFG && ch.MetaRev == prevCC.Meta && connProb == prevCC.ConnProb {
 		revs, itemSeq, _ := ch.Conv.Versions()
 		if cc := convCursorFromRevs(curGen, ch.MetaRev, connProb, revs, itemSeq); cc == prevCC {
@@ -282,7 +275,6 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 		}
 	}
 
-	// 轮次结局不进状态（回合结束经 Config.Event 推），轮次游标给最大值，ReadSinceIn 不读轮次
 	u := ch.Conv.ReadSinceIn(prevCC.ItemSeq, math.MaxUint64, false, locale)
 	nextConvs[ch.ConvID] = convCursorFromUpdate(curGen, ch.MetaRev, connProb, u)
 

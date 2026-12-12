@@ -26,10 +26,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 
-/**
- * 输入栏底栏的模型按钮（在权限模式与思考强度之间）：按中枢给的图标键（[com.dzshzx.zeta.core.conv.ComposerModelMenu.iconKey]）画图标，
- * 点开是模型菜单（含切换工具），长按与读屏给出模型全名。不能切换时变灰、不隐藏。
- */
 @Composable
 internal fun ModelButton(conversation: Conversation) {
     val deviceSettings = LocalDeviceSettings.current
@@ -53,24 +49,18 @@ internal fun ModelButton(conversation: Conversation) {
     }
 }
 
-/** 模型图标里的元素符号字号（dp，不随系统字号缩放：底栏圆钮大小固定，跟着放大会撑出圆钮）。 */
 internal object ModelGlyph {
-    /** 单字母元素（H、C）。 */
     val Single: Dp = 15.5.dp
 
-    /** 双字母元素（Ne、Ar）。 */
     val Double: Dp = 13.5.dp
 
-    /** Orchestrator 外框中间的元素符号。 */
     val Orchestrator: Dp = 11.dp
 
-    /** Orchestrator 外框比 20dp 图标位大，画满 36dp 圆钮里的 26dp。 */
     val Halo: Dp = 26.dp
 }
 
 private val agyElements = mapOf("neon" to "Ne", "hydrogen" to "H", "carbon" to "C", "argon" to "Ar")
 
-/** 按图标键画模型图标；认不出的键（含空串、codex.gpt）一律画通用图标。 */
 @Composable
 internal fun ModelIcon(
     key: String,
@@ -117,7 +107,6 @@ private fun modelVector(key: String): ImageVector? =
         else -> null
     }
 
-/** 元素符号：固定 dp 字号，双字母稍收字距；按字号微调上移抵消行高里的降部留白，使字符视觉垂直居中。 */
 @Composable
 private fun ElementGlyph(symbol: String, size: Dp) {
     val fontSize = with(LocalDensity.current) { size.toSp() }

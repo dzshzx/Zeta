@@ -19,21 +19,18 @@ import (
 // 账号与额度（accounts.*、quota.*）。请求走这台给对话用的那条 serve 连接（chatConn），不另开。
 type Remote struct {
 	// Core 是这台的核心，发不针对哪种工具的请求（system.*、diag.*、转发的 core 方法）。
-	Core *coreapi.Client
-	// tools 是每种工具的那几样，键是工具名（harnessdef.Harness 的 Name）。
+	Core  *coreapi.Client
 	tools map[string]remoteTool
 
 	conn *chatConn
 }
 
-// remoteTool 是一台设备上一种工具的：对它发请求的核心（coreapi.Client.WithHarness）、账号、额度。
 type remoteTool struct {
 	core     *coreapi.Client
 	accounts *accounts.Service
 	quota    *accounts.Quota
 }
 
-// tool 是工具 harness 的那几样；空串和不认识的名字是默认工具（harnessdef.For）。
 func (r *Remote) tool(harness string) remoteTool { return r.tools[harnessdef.For(harness).Name()] }
 
 // CoreFor 是这台设备上对工具 harness 发请求的核心。
@@ -91,8 +88,6 @@ func (h *Hub) Remote(id string) *Remote {
 	return r
 }
 
-// remoteCaller 把设置的请求交给对话连接（coreapi.Caller）。不是 serve 答的出错（连不上）时，
-// 一次都没连上的连接丢掉，下次打开设置页时重新连。
 type remoteCaller struct {
 	conn *chatConn
 	dead func()
@@ -113,8 +108,6 @@ func (c *remoteCaller) Call(ctx context.Context, method string, params map[strin
 	return raw, err
 }
 
-// usageSource 借这台上本客户端开着进程的对话问额度（conv.quota）；没有可借的进程、借的进程没等到应答就结束了时
-// 返回空，由核心的 quota.usage 自己问。
 type usageSource struct {
 	conn    *chatConn
 	harness string
@@ -135,7 +128,6 @@ func (s usageSource) Usage(ctx context.Context) (json.RawMessage, error) {
 	return nil, nil
 }
 
-// deviceConvs 是本客户端在这台上对应 harness 的对话（accounts.Conversations）：换号、记下账号前看忙不忙，闲着的进程收掉。
 type deviceConvs struct {
 	conn    *chatConn
 	run     func(func())
@@ -196,12 +188,8 @@ func (h *Hub) SetDefaultHarness(backend, harness string) error {
 	return err
 }
 
-// options 是在设备 backend 上起进程用的设置：那台的自动标题、自动压缩和压缩时机（设置里各台各设各的，
-// 自动压缩的环境变量只给工具描述里有自动压缩的工具）。
 func (h *Hub) options(backend, harness string) coreapi.Options {
 	d := claudecfg.DeviceSettings(h.settings.Store(), backend)
-	// 条目里实时收到的图只要 key，画到时经 conv.image 取（InlineImageLoader）：带图的对话整份推一次就是几十 MB；
-	// 工具步骤和确认只传摘要，按需再取完整内容。
 	o := coreapi.Options{
 		AutoTitle: d.AutoTitle(),
 		ImageRefs: true,

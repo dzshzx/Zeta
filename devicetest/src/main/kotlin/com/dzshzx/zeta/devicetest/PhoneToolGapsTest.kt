@@ -31,13 +31,11 @@ class PhoneToolGapsTest {
 
     @Test
     fun installGesturesRecordingAndRemoval() {
-        // Claude 给的是它在 Linux 里看到的路径：放在 Debian 的 /tmp（Android 一侧在 rootfs 里）
         val apk = Device.instrumentation.context.assets.open("probe.apk").use { it.readBytes() }
         removeProbe()
         Device.writeFile("${Zeta.ROOTFS}$PROBE_APK", apk)
         try {
             FakeClaude.play(turn("假 Claude · 手机工具里要系统真做的", *steps()))
-            // 不要求冷启动：测试版没在跑时打开它，开着时拉到前台
             Zeta.launch()
             Zeta.send("phone-tool-gaps")
             val results = ToolResults()
@@ -55,12 +53,10 @@ class PhoneToolGapsTest {
 
     private fun steps() =
         arrayOf(
-            // 1–4：安装、找到、打开；刚装的应用冷启动，open_app 交回时可能还没画出字：等它画出来再看计数
             Step.phone("app_control", "action" to "install", "path" to PROBE_APK),
             Step.phone("find_apps", "query" to "Zeta Probe"),
             Step.phone("open_app", "app" to PROBE),
             Step.phone("wait", "match" to "probe taps", "timeout_ms" to 15_000),
-            // 5–8：后台屏幕录屏，中间双击、拖动
             Step.phone("screen_record", "action" to "start", "time_limit_seconds" to 30),
             Step.phone("tap", "match" to "probe taps", "count" to 2),
             Step.phone(
@@ -73,14 +69,11 @@ class PhoneToolGapsTest {
                 "hold_ms" to 800,
             ),
             Step.phone("screen_record", "action" to "stop"),
-            // 9：清数据（测试先看过 files/ 里有探针留下的文件）
             Step.wait("before-clear"),
             Step.phone("app_control", "action" to "clear_data", "package" to PROBE),
-            // 10–11：卸载，再卸一次（已经没了）
             Step.wait("cleared"),
             Step.phone("app_control", "action" to "uninstall", "package" to PROBE),
             Step.phone("app_control", "action" to "uninstall", "package" to PROBE),
-            // 12–14：主屏（Zeta 的「主屏」就是模拟器的 0 号屏）录一段，只录、不动它，到时限自己停
             Step.phone("screen", "display" to "main"),
             Step.phone("screen_record", "action" to "start", "time_limit_seconds" to 1),
             Step.wait("main-stopped"),
@@ -94,7 +87,6 @@ class PhoneToolGapsTest {
         expect(results.await(3, TOOL_MS), false, "已在后台屏幕上打开 Zeta Probe")
         val waited = results.await(4, TOOL_MS)
         expect(waited, false, "probe taps=0 doubles=0 drags=0")
-        // 拖动用的是定好的坐标：后台屏幕得比它大
         val size = Regex("""(\d+)×(\d+)（截图坐标）""").find(waited.text)
         assertTrue("读不出后台屏幕的大小：${waited.text.take(200)}", size != null)
         val (w, h) = size!!.destructured
@@ -106,7 +98,6 @@ class PhoneToolGapsTest {
 
     private fun gestures(results: ToolResults) {
         expect(results.await(5, TOOL_MS), false, "开始录屏：后台屏幕")
-        // 双击被认成双击，不是两次单击
         expect(results.await(6, TOOL_MS), false, "probe taps=0 doubles=1 drags=0")
         expect(results.await(7, TOOL_MS), false, "doubles=1 drags=1")
         val stopped = results.await(8, TOOL_MS)
@@ -128,7 +119,6 @@ class PhoneToolGapsTest {
 
     private fun recordsMainScreen(results: ToolResults) {
         expect(results.await(13, TOOL_MS), false, "开始录屏：主屏")
-        // 系统的 screenrecord 到了时限自己退出，之后再让剧本叫停
         waitUntil("主屏的 screenrecord 到时限退出", 15_000) {
             Device.run("pidof screenrecord").out.isBlank()
         }
@@ -146,7 +136,6 @@ class PhoneToolGapsTest {
         )
     }
 
-    /** 录屏结果里的录像路径（Linux 里的），记下来测完删掉。 */
     private fun recording(result: ToolResult): String {
         val path = Regex("""/home/[^（\s]*\.mp4""").find(result.text)?.value
         assertTrue("结果里没有录像的路径：${result.text.take(400)}", path != null)
@@ -154,7 +143,6 @@ class PhoneToolGapsTest {
         return path
     }
 
-    /** 录像 [linuxPath]（Linux 里的路径）里视频轨的帧数，系统的解封装器读不了时为 0。 */
     private fun videoFrames(linuxPath: String): Int {
         val bytes = Device.readFile(Zeta.ROOTFS + linuxPath)
         if (bytes.isEmpty()) return 0
@@ -203,10 +191,8 @@ class PhoneToolGapsTest {
     private companion object {
         const val PROBE = "com.dzshzx.zeta.probe"
 
-        /** 探针 APK 在 Debian 里的路径。 */
         const val PROBE_APK = "/tmp/zeta-probe.apk"
 
-        /** 拖动：在探针整屏的字上竖着拖（截图坐标）。 */
         const val SWIPE_X = 200
         const val SWIPE_Y1 = 400
         const val SWIPE_Y2 = 900

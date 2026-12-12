@@ -21,10 +21,8 @@ const (
 	enterPath = "/data/local/tmp/zeta-enter.sh"
 )
 
-// phoneScreen 是手机主屏：模拟器上的虚拟屏照它建，测试脚本里的坐标两边通用。
 var phoneScreen = [3]int{1220, 2656, 520}
 
-// vd 是一次调用的上下文：操作哪个包、在哪台设备上。
 type vd struct {
 	tools   string // 本仓的 tools/ 目录
 	sdk     string
@@ -52,7 +50,6 @@ func newVD(dev bool) *vd {
 	return v
 }
 
-// toolsDir 是 tools/：程序编在 tools/vdisplay/build/vd。
 func toolsDir() string {
 	exe, err := os.Executable()
 	if err == nil {
@@ -93,7 +90,6 @@ func (v *vd) connect() {
 	}
 }
 
-// pickDevice 按 ZETA_DEVICE（want，默认 emu）选设备：测试版默认在模拟器上；正式版只在手机上，手机 Debian 里跑时就是这台手机。
 func pickDevice(dev, onPhone bool, want string) (string, error) {
 	if want == "" {
 		want = "emu"
@@ -122,7 +118,6 @@ func (v *vd) lease() {
 	v.tool("phone-lock", kind)
 }
 
-// tool 跑 tools/ 下的一个脚本，输入输出直通；失败时带着它的退出码退出。
 func (v *vd) tool(name string, args ...string) {
 	cmd := exec.Command(filepath.Join(v.tools, name), args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -135,7 +130,6 @@ func (v *vd) tool(name string, args ...string) {
 	}
 }
 
-// setting 是本机的开发配置（同 tools/config.sh）：环境变量优先，其次是本仓的 git config zeta.<key>，都没有就是 def。
 func (v *vd) setting(env, key, def string) string {
 	value, seen := v.settings[env]
 	if !seen {
@@ -182,7 +176,6 @@ type result struct {
 	code           int
 }
 
-// capture 跑 argv，data 不为 nil 时经标准输入传过去（为 nil 时标准输入是 /dev/null）。
 func capture(argv []string, data []byte) result {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if data != nil {
@@ -225,7 +218,6 @@ func (v *vd) run(cmd string, data []byte, seconds int) result {
 // android 在 Android 一侧以 root 跑 cmd，返回标准输出；失败时退出。
 func (v *vd) android(cmd string) string { return v.androidIn(cmd, nil) }
 
-// androidIn 和 android 一样，data 经标准输入传过去。
 func (v *vd) androidIn(cmd string, data []byte) string {
 	r := v.run(cmd, data, 120)
 	if r.code != 0 {
@@ -234,7 +226,6 @@ func (v *vd) androidIn(cmd string, data []byte) string {
 	return string(r.stdout)
 }
 
-// try 和 android 一样，失败也只返回标准输出。
 func (v *vd) try(cmd string) string {
 	return string(v.run(cmd, nil, 120).stdout)
 }

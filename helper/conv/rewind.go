@@ -32,10 +32,9 @@ var (
 type pendingRewind struct {
 	done   func()
 	failed func(reason locales.Msg)
-	stop   bool // 等着的时候点了停止
+	stop   bool
 }
 
-// canRewind：现在能编辑、重新生成、删除一轮、还原代码或分支。这一轮已经结束，也没有别的事在等。
 func (c *Conversation) canRewind() bool {
 	caps := c.def().Caps()
 	if !caps.Rewind && !caps.Fork {
@@ -96,7 +95,6 @@ func (c *Conversation) rewrite(client int, target string, m Message) error {
 	return nil
 }
 
-// drop 删除 target 开始的这一轮和之后的内容（只剪不发）。
 func (c *Conversation) drop(client int, target string) error {
 	i, uuid, err := c.rewindTarget(target)
 	if err != nil {
@@ -182,7 +180,6 @@ func (c *Conversation) restoreCode(client int, target string, drop bool, m Messa
 	return nil
 }
 
-// recall：没能交出去的新消息放回输入框（还没开始这一轮，不推 conv.turn）。空消息什么也不做。
 func (c *Conversation) recall(m Message) {
 	if m.empty() {
 		return
@@ -191,7 +188,6 @@ func (c *Conversation) recall(m Message) {
 	c.changed()
 }
 
-// abandon：没能发出的消息，这一轮作罢，文字和附件放回输入框。reason 是原因：一句话（locales.Msg）或原文。
 func (c *Conversation) abandon(m *outgoing, reason any) {
 	c.turnActive = false
 	c.busy = false
@@ -209,7 +205,6 @@ func (c *Conversation) startRewind(p *process, body any, failure func(controlRes
 	c.changed()
 }
 
-// finishRewind：pending 有了结果，reason 是没成的原因（成了时 Key 为空）。已经按失败收掉的（进程退出、对话关闭）不再处理。
 func (c *Conversation) finishRewind(pending *pendingRewind, reason locales.Msg) {
 	if pending == nil || pending != c.rewind {
 		return
@@ -230,12 +225,10 @@ func (c *Conversation) finishRewind(pending *pendingRewind, reason locales.Msg) 
 	}
 }
 
-// abortRewind：进程没了，还在等的剪切按失败收掉，原因是 reason。
 func (c *Conversation) abortRewind(reason locales.Msg) {
 	c.finishRewind(c.rewind, reason)
 }
 
-// afterRewind 是剪完以后要做的事：剪的期间读出来的更早一页（见 conv.earlier），列表已经是剪完（或恢复）的样子，现在接上。
 func (c *Conversation) afterRewind() {
 	if f := c.deferredEarlier; f != nil {
 		c.deferredEarlier = nil
@@ -252,7 +245,6 @@ func (c *Conversation) lastSeen(items []*transcript.Item) string {
 	return lastSeenUser(items)
 }
 
-// lastSeenUser 是列表里最后一条有 uuid 的用户消息。
 func lastSeenUser(items []*transcript.Item) string {
 	for _, it := range slices.Backward(items) {
 		if it.Kind == transcript.KindUser && it.UUID != "" {
@@ -262,7 +254,6 @@ func lastSeenUser(items []*transcript.Item) string {
 	return ""
 }
 
-// rewindConversationRequest 是 rewind_conversation 控制请求。
 type rewindConversationRequest struct {
 	Subtype  string `json:"subtype"`
 	Target   string `json:"target_message_uuid"`
@@ -273,7 +264,6 @@ func rewindConversation(target, lastSeen string) rewindConversationRequest {
 	return rewindConversationRequest{Subtype: "rewind_conversation", Target: target, LastSeen: lastSeen}
 }
 
-// rewindFilesRequest 是 rewind_files 控制请求。
 type rewindFilesRequest struct {
 	Subtype       string `json:"subtype"`
 	UserMessageID string `json:"user_message_id"`
@@ -284,14 +274,12 @@ func rewindFiles(target string, dryRun bool) rewindFilesRequest {
 	return rewindFilesRequest{Subtype: "rewind_files", UserMessageID: target, DryRun: dryRun}
 }
 
-// rewindAnswer 是 rewind_conversation 应答的 response 一项。
 type rewindAnswer struct {
 	Rewound bool   `json:"rewound"`
 	Reason  string `json:"reason"`
 	Error   string `json:"error"`
 }
 
-// rewindFailure 读 rewind_conversation 的应答：没剪成时是给用户看的原因，剪成了时 Key 为空。
 func rewindFailure(r controlResponse) locales.Msg {
 	if !r.ok() {
 		if r.Error == "" {
@@ -324,7 +312,6 @@ func rewindFailure(r controlResponse) locales.Msg {
 	return locales.M("rewindNotDoneUnknown")
 }
 
-// filesAnswer 是 rewind_files 应答的 response 一项。
 type filesAnswer struct {
 	CanRewind    bool     `json:"canRewind"`
 	Error        string   `json:"error"`
@@ -340,7 +327,6 @@ type CodeChanges struct {
 	Deletions  int      `json:"deletions"`
 }
 
-// dryRunChanges 读 dry_run 的应答：没有可还原的（没打开快照、这条消息之后没改过文件）为 nil。
 func dryRunChanges(r controlResponse) *CodeChanges {
 	var a filesAnswer
 	if !r.ok() || !decodeAnswer(r, &a) || !a.CanRewind || len(a.FilesChanged) == 0 {
@@ -349,7 +335,6 @@ func dryRunChanges(r controlResponse) *CodeChanges {
 	return &CodeChanges{Files: a.FilesChanged, Insertions: a.Insertions, Deletions: a.Deletions}
 }
 
-// restoreFailure 读真还原的应答：没还原成时是给用户看的原因，成了时 Key 为空。
 func restoreFailure(r controlResponse) locales.Msg {
 	if !r.ok() {
 		if r.Error == "" {
@@ -370,7 +355,6 @@ func restoreFailure(r controlResponse) locales.Msg {
 	return locales.M("restoreNoSnapshot")
 }
 
-// decodeAnswer 把应答的 response 一项解进 v；没有这一项或解不开时返回 false。
 func decodeAnswer(r controlResponse, v any) bool {
 	return len(r.Response) > 0 && string(r.Response) != "null" && json.Unmarshal(r.Response, v) == nil
 }

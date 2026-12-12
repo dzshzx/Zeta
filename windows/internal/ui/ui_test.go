@@ -19,7 +19,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// fixture 是一个不连设备的窗口：假设备（hubtest），后台的事当场跑完，时钟停在 now。
 type fixture struct {
 	devices *hubtest.Devices
 	hub     *hub.Hub
@@ -39,7 +38,6 @@ func newFixture(t *testing.T) *fixture {
 	return &fixture{devices: d, hub: h, app: app, tt: tester.New(app.View, uitest.WindowWidth, 860)}
 }
 
-// withHosts 先加好名叫 names 的几台。
 func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
 	t.Helper()
 	hosts := hubfix.AddHosts(t, f.hub, f.devices, names...)
@@ -73,7 +71,6 @@ func TestFirstRunAddsADeviceFromTheSSHConfig(t *testing.T) {
 	if f.shows("已添加") {
 		t.Error("added hosts listed before any was added")
 	}
-	// 选一把私钥再加
 	f.click(t, "自动选择")
 	f.click(t, "work")
 	if f.app.add.key != "~/.ssh/work" {
@@ -88,7 +85,6 @@ func TestFirstRunAddsADeviceFromTheSSHConfig(t *testing.T) {
 	if x.Target != "box" || x.Key != "~/.ssh/work" || f.hub.Backend() != x.ID {
 		t.Errorf("host %+v", x)
 	}
-	// 加过的不再列；侧栏换到它
 	f.see(t, "已添加", "lab")
 	if f.tt.HasText("暂无设备") {
 		t.Error("sidebar still empty")
@@ -129,7 +125,7 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 		{ID: "s3", Title: "归档的", Updated: at(13), Archived: true},
 	}})
 	f.tt.Frame()
-	f.see(t, "对话", "修登录页", "看看日志", "别处运行中") // 目录在悬停提示里，别处运行的标在标题后面
+	f.see(t, "对话", "修登录页", "看看日志", "别处运行中")
 	f.notSee(t, "置顶", "归档的")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
@@ -161,9 +157,9 @@ func TestHostSwitcherListsAllDevices(t *testing.T) {
 	}
 	f.devices.Push(hosts[1].ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "b", Title: "实验室的", Cwd: "/x/exp", Updated: at(11)}}})
 	f.tt.Frame()
-	f.see(t, "盒子上的", "实验室的", "box", "lab", "全部设备") // 列着全部设备时标题后面是设备名
+	f.see(t, "盒子上的", "实验室的", "box", "lab", "全部设备")
 	f.click(t, "全部设备")
-	f.clickMenuItem(t, "lab") // 菜单里那一项（会话行后面也有「lab」两个字）
+	f.clickMenuItem(t, "lab")
 	f.see(t, "实验室的")
 	f.notSee(t, "盒子上的")
 	f.devices.Fail(hosts[1].ID, "连不上 lab：网络不通")
@@ -176,14 +172,12 @@ func TestEditingADevice(t *testing.T) {
 	f.devices.KeyList = []string{"~/.ssh/k"}
 	hosts := f.withHosts(t, "box", "lab")
 	f.click(t, "设置")
-	// 侧栏的设备菜单上也写着 box：点设置页里那一行（按钮）
 	f.clickButton(t, "box", 0)
 	if f.app.page != pageDevice || f.app.device != hosts[0].ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
 	f.see(t, "/home/box", "SHA256:")
 
-	// 改名：点那一行弹出输入框，和别的设备重名时不让存
 	f.click(t, "自定义设备名")
 	f.app.edit.name = "lab"
 	f.tt.Frame()
@@ -212,7 +206,6 @@ func TestEditingADevice(t *testing.T) {
 		t.Errorf("cwd %q", x.DefaultCwd)
 	}
 
-	// 改私钥：连上了才存
 	f.click(t, "自动选择")
 	f.click(t, "k")
 	f.see(t, "SSH 密钥已改为 k")

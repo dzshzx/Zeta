@@ -109,7 +109,6 @@ func certDigests(out string) []string {
 	return digests
 }
 
-// apkFacts 是从包里读出来的、核对要看的事实。
 type apkFacts struct {
 	Package     string
 	VersionName string
@@ -191,7 +190,6 @@ func checkSignature(f apkFacts, certs []string) error {
 	return errors.Join(problems...)
 }
 
-// checkRelease 在签名之外再核对包名、版本名和 versionCode。
 func checkRelease(f apkFacts, certs []string, version string, code int) error {
 	var problems []error
 	if f.Package != packageName {
@@ -209,7 +207,6 @@ func checkRelease(f apkFacts, certs []string, version string, code int) error {
 	return errors.Join(problems...)
 }
 
-// signingSetup 是签名和核对都要的：仓根、build-tools、登记的证书。
 func signingSetup() (root string, bt buildTools, certs []string, err error) {
 	if root, err = repoRoot(); err != nil {
 		return
@@ -233,7 +230,6 @@ func signArgs(apk, keystore, alias, lineage, out string, keyPass bool) []string 
 		"--out", out, apk)
 }
 
-// runSign 先核对 release/lineage.bin 与登记的证书一致，再签名，签完重新读取核对签名。
 func runSign(args []string) error {
 	fs := flag.NewFlagSet("sign", flag.ContinueOnError)
 	apk := fs.String("apk", "", "release 构建出的未签名包")
@@ -278,7 +274,6 @@ func runSign(args []string) error {
 	return nil
 }
 
-// runVerify 核对一个签好的正式版包。
 func runVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	apk := fs.String("apk", "", "签好的包")

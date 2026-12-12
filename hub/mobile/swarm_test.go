@@ -32,16 +32,13 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
 
-	// 建立增量基准，验证后续 swarm 推送走同一条序号且不破坏 state.delta 对齐。
 	dc := newDeltaClient(t, c)
 	baseSeq := dc.state.Seq
 
-	// 未订阅前调用 swarm 返回 watched=false。
 	if page := call[SwarmPage](t, c, "swarm", nil); page.Watched || page.Loaded || page.Messages == nil {
 		t.Fatalf("未订阅时快照不对：%+v", page)
 	}
 
-	// watch kind="swarm" 订阅看板。
 	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": true})
 	l := d.Chat(id)
 	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvSwarm) })
@@ -49,7 +46,6 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	convName := ""
 	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
 
-	// 看板还没推来：先用对话状态里的成员占位，不给空页。
 	l.Push(`{"type":"conv.state","conv":"` + convName + `","swarm":{"title":"协同发布","members":[{"name":"w1","status":"working","conversationId":"conv-w1"}]}}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Swarm != nil })
 	if page := call[SwarmPage](t, c, "swarm", nil); !page.Watched || page.Loaded || page.Title != "协同发布" || len(page.Lineup.Groups) != 1 {
@@ -73,7 +69,6 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		t.Fatalf("conv.swarm 推送应递增统一序号：before=%d after=%d", seqBeforePush, c.Seq())
 	}
 
-	// state.delta 仍按旧 baseSeq + cursor 正常增量对齐，不误回退全量。
 	delta := dc.pull(t, c)
 	if delta.Full {
 		t.Fatalf("swarm 推送不应破坏 state.delta 增量基准：%+v", delta)
@@ -82,10 +77,8 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		t.Fatalf("delta.Seq=%d 应大于 baseSeq=%d", delta.Seq, baseSeq)
 	}
 
-	// 中文界面取看板快照（活跃成员按工作中→等待排序，w1 在前，带告警严重度与展示状态、顶栏副摘要、正文词法切分与短时间）。
 	assertSwarmZhPage(t, call[SwarmPage](t, c, "swarm", nil))
 
-	// 按成员筛选。
 	filtered := call[SwarmPage](t, c, "swarm", map[string]string{"member": "w1"})
 	if filtered.MemberFilter != "w1" || len(filtered.Messages) != 2 {
 		t.Fatalf("按 w1 筛选应保留 #11(@all) 与 #12(自发)：%+v", filtered.Messages)
@@ -95,11 +88,9 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		t.Fatalf("按 ghost 筛选应只保留 @all：%+v", filteredGhost.Messages)
 	}
 
-	// 切英文界面再取，文案切为英文。
 	i18n.SetLocaleFunc(func() string { return "en" })
 	assertSwarmEnPage(t, call[SwarmPage](t, c, "swarm", nil))
 
-	// 多机远端不支持说明（中英文）。
 	l.Push(`{"type":"conv.swarm","conv":"` + convName + `","full":true,"id":"sw-remote","backend":"remote-box","remoteUnsupported":true,"members":[]}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().RemoteUnsupported })
 	enRemote := call[SwarmPage](t, c, "swarm", nil)
@@ -112,11 +103,9 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		t.Fatalf("中文多机不支持提示不对：%+v", zhRemote)
 	}
 
-	// 退订。
 	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": false})
 	until(t, c, changed, func() bool { return !c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Watched })
 
-	// conv.state.swarm 缺 members 时 state.delta 下发仍保证 members 为 []（界面按数组解码）。
 	l.Push(`{"type":"conv.state","conv":"` + convName + `","swarm":{"title":"远端","remoteUnsupported":true,"backend":"cloud"}}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Swarm != nil })
 	rawState := c.Call("state.delta", []byte(`{"since":0}`))
@@ -207,7 +196,6 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 		`"messages":[{"seq":19,"agent":"coordinator","text":"p19"},{"seq":20,"agent":"w1","text":"see #6"}]}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Loaded })
 
-	// 1. locate_seq 命中已加载帖（#20）：不发 conv.swarm_earlier。
 	loc := call[SwarmEarlierReply](t, c, "swarm.earlier", map[string]any{"locate_seq": 20})
 	if !loc.Located || !loc.Found || loc.LocateSeq != 20 || loc.LocateIndex != 1 {
 		t.Fatalf("已加载定位不对：%+v", loc)
@@ -219,7 +207,6 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 2. locate_seq 落在省略区间（#6）：自动发 conv.swarm_earlier 并合并到看板。
 	mu.Lock()
 	nextEarlier = json.RawMessage(`{"messages":[{"seq":6,"agent":"coordinator","text":"p6"},{"seq":18,"agent":"w1","text":"p18"}],"omitted":5,"total":20,"boardEpoch":1}`)
 	mu.Unlock()
@@ -235,7 +222,6 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 		t.Fatalf("合并后看板帖子不对：%v", gotSeqs)
 	}
 
-	// 3. 分页模式（before_seq + limit）。
 	mu.Lock()
 	nextEarlier = json.RawMessage(`{"messages":[{"seq":4,"agent":"w1","text":"p4"},{"seq":5,"agent":"w1","text":"p5"}],"omitted":3,"total":20,"boardEpoch":1}`)
 	mu.Unlock()
@@ -244,7 +230,6 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 		t.Fatalf("分页拉取结果不对：%+v", paged)
 	}
 
-	// 4. stale 响应自动触发 conv.swarm {watch: true} 重拉全量。
 	mu.Lock()
 	nextEarlier = json.RawMessage(`{"messages":[],"omitted":0,"total":4,"boardEpoch":2,"stale":true}`)
 	mu.Unlock()

@@ -7,11 +7,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** 起 app_process 辅助进程的脚本：五个调用方各自的样子，逐字固定。 */
 class AppProcessTest {
     private val apk = "/data/app/~~x/com.dzshzx.zeta.dev-y/base.apk"
 
-    // 经 busyboxScript 跑（$1 是 BusyBox）用它的 tr；经 rootShell 跑没有 $1，用系统的 tr
     private val envBusyBox =
         """for kv in $("$1" tr '\000' ' ' < /proc/$(pidof system_server)/environ); do case "${'$'}kv" in BOOTCLASSPATH=*|DEX2OATBOOTCLASSPATH=*|SYSTEMSERVERCLASSPATH=*|ANDROID_*=*) export "${'$'}kv";; esac; done; """
     private val envSystem =
@@ -41,8 +39,6 @@ class AppProcessTest {
         assertFalse(actual, actual.contains(LinuxEnv.MOUNT_IMAGE))
     }
 
-    // 剪贴板也不把标准错误并进标准输出（不加 2>&1）：辅助进程的结果和失败原因都打在标准输出上，
-    // 调用方把两路拼在一起找最后一行结果，并不并结果一样
     @Test
     fun clipboard() =
         assertEquals(
@@ -67,7 +63,6 @@ class AppProcessTest {
             ),
             appProcess(apk, ProviderHelper::class.java.name, listOf(request)),
         )
-        // 以 system 身份起
         assertEquals(
             RootExec.busyboxScript(
                 envBusyBox +

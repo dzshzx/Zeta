@@ -10,15 +10,12 @@ import androidx.compose.ui.text.AnnotatedString
  */
 @Immutable class MarkdownDocument internal constructor(val blocks: List<MarkdownBlock>)
 
-/** 文档里的一块。直接子类型只有下面七种（页面内查找对它做穷尽的 `when`），段落、标题、代码块都是 [MarkdownTextBlock]。 */
 sealed interface MarkdownBlock {
     /** 块在原文里的起始偏移。 */
     val start: Int
 }
 
-/** 画成一段富文本的块：段落、标题、代码块正文、表格单元格。 */
 sealed interface MarkdownTextBlock : MarkdownBlock {
-    /** 画出来的文字：不含 Markdown 记号，行内公式处是公式原文。 */
     val text: AnnotatedString
 
     /** 段落里的行内公式，按出现顺序；排版失败的公式不在这里，按原文显示。 */
@@ -38,9 +35,7 @@ internal constructor(
     val end: Int,
     val latex: String,
     internal val layout: MathLayout,
-    /** 左边紧挨全角字：左侧补出间距。 */
     internal val padStart: Boolean,
-    /** 右边紧挨全角字：右侧补出间距。 */
     internal val padEnd: Boolean,
 )
 
@@ -82,7 +77,6 @@ internal constructor(
 class MarkdownQuote internal constructor(override val start: Int, val blocks: List<MarkdownBlock>) :
     MarkdownBlock
 
-/** GitHub 提示块的种类。 */
 enum class MarkdownAlertKind {
     Note,
     Tip,

@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// helper 的各份用例都画得出来，用户消息和回答的字都在屏上。
 func TestRendersHelperFixtures(t *testing.T) {
 	for name, list := range helperFixtures(t) {
 		t.Run(name, func(t *testing.T) {
@@ -64,7 +63,6 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 	}
 }
 
-// 工作组默认折叠成一行摘要，点开是逐步的时间线；点一步看它的参数和结果。
 func TestWorkGroupExpands(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
@@ -122,7 +120,6 @@ func TestWorkGroupExpands(t *testing.T) {
 	}
 }
 
-// 在跑的一组：标题说正在处理哪一步；发起子代理的一步点了交给调用方，不在原地展开。
 func TestRunningGroupAndSubagent(t *testing.T) {
 	ch := New()
 	var opened []string
@@ -144,7 +141,6 @@ func TestRunningGroupAndSubagent(t *testing.T) {
 	}
 }
 
-// 改文件的一步：时间线里标题带增删行数，对比默认收着；点标题展开，再点收起。
 func TestEditStepShowsDiff(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
@@ -169,7 +165,6 @@ func TestEditStepShowsDiff(t *testing.T) {
 	}
 }
 
-// 单步文件改动工作组直接扁平化为单层卡片，默认收成一行，点标题展开对比、再点收起。
 func TestCollapsedChangeCardFolds(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 1))
@@ -202,7 +197,6 @@ func TestCollapsedChangeCardFolds(t *testing.T) {
 	}
 }
 
-// 折叠时最多露出三处改动，多的点一下展开整组。
 func TestCollapsedChangesLimit(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 5))
@@ -220,7 +214,6 @@ func TestCollapsedChangesLimit(t *testing.T) {
 	}
 }
 
-// 长改动先只露前几行，点了展开全部。
 func TestLongChangeExpands(t *testing.T) {
 	var content strings.Builder
 	for k := range 30 {
@@ -263,7 +256,6 @@ func TestLongChangeExpands(t *testing.T) {
 	}
 }
 
-// 回答显现完以后有复制键，点了复制原文。
 func TestCopyAnswer(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
@@ -278,7 +270,6 @@ func TestCopyAnswer(t *testing.T) {
 	}
 }
 
-// 流式的回答：还没有字时是三个点，字到了逐段显示，送完有复制键；增量替换越界时报错、不改列表。
 func TestStreamingSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "u", Text: "你好"}, {Kind: items.Answer, ID: "a", Streaming: true}})
@@ -310,7 +301,6 @@ func TestStreamingSplice(t *testing.T) {
 	}
 }
 
-// 换掉条目时，改过的那一步按新内容重算对比；没换的留着。
 func TestSpliceRecomputesChanges(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 2))
@@ -334,7 +324,6 @@ func TestSpliceRecomputesChanges(t *testing.T) {
 	}
 }
 
-// 展开的工具步骤显示它的命令和结果；换掉条目（结果变了）时显示新的结果。
 func TestExpandedStepFollowsSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
@@ -361,7 +350,6 @@ func TestExpandedStepFollowsSplice(t *testing.T) {
 	}
 }
 
-// 在底部时跟着新内容走；往上翻以后来了新内容不拽回底部；ScrollToEnd 回到底部。
 func TestFollowsEnd(t *testing.T) {
 	ch := New()
 	ch.SetItems(longConversation("a", 10))
@@ -396,7 +384,6 @@ func TestFollowsEnd(t *testing.T) {
 	}
 }
 
-// 往上翻到顶附近时载入更早的一页，只载一次；接上以后正看着的那条留在原处。
 func TestLoadsEarlierOnScrollUp(t *testing.T) {
 	ch := New()
 	ch.SetItems(longConversation("n", 12))
@@ -455,7 +442,6 @@ func TestLoadsEarlierOnScrollUp(t *testing.T) {
 	}
 }
 
-// 内容不满一屏、翻不动时点那一行载入；没读到时说明原因，能重试的点了重试。
 func TestEarlierRowClick(t *testing.T) {
 	ch := New()
 	ch.SetItems(longConversation("x", 1))
@@ -488,7 +474,6 @@ func TestEarlierRowClick(t *testing.T) {
 	}
 }
 
-// 实时收到的图直接画；会话记录里的经调用方给的函数取，同一张只取一次；取不到时说明。
 func TestImages(t *testing.T) {
 	shot := testPNG(t, 64, 48)
 	var mu sync.Mutex
@@ -527,7 +512,6 @@ func TestImages(t *testing.T) {
 	}
 }
 
-// 没给取图的函数时，会话记录里的图显示为取不到，不出错。
 func TestImageWithoutLoader(t *testing.T) {
 	ch := New()
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"Read","status":"success",
@@ -546,7 +530,6 @@ func TestImageWithoutLoader(t *testing.T) {
 	}
 }
 
-// 提示：出错的和普通的都显示；用户消息带的附件显示名字。
 func TestNoticesAndFiles(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
@@ -564,7 +547,6 @@ func TestNoticesAndFiles(t *testing.T) {
 	}
 }
 
-// 图片文件和它的缩小图（图的 original）画成一张：只画缩略图，不另画文件小标签；别的文件照常画。
 func TestPictureFileShownOnlyAsItsThumbnail(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString(testPNG(t, 120, 80))
 	ch := New()
@@ -578,7 +560,6 @@ func TestPictureFileShownOnlyAsItsThumbnail(t *testing.T) {
 	}
 }
 
-// 回答里的链接交给调用方打开；Markdown 里的图（核心拆解在 AnswerImages 里）经调用方给的函数取。
 func TestAnswerLinksAndImages(t *testing.T) {
 	shot := testPNG(t, 120, 80)
 	var opened []string
@@ -613,8 +594,6 @@ func TestAnswerLinksAndImages(t *testing.T) {
 	}
 }
 
-// 用户消息的气泡最宽是聊天区内容宽度的 bubbleWidthPercent：窗口宽时跟着宽（不再固定 316），窄时不伸出去；
-// 带的几张缩略图排不下时折行，也不伸出去。
 func TestBubbleFollowsWidth(t *testing.T) {
 	text := strings.Repeat("把这几张图里的数据整理成一张表格，", 8)
 	for _, width := range []int{1400, 700, 300} {
@@ -644,7 +623,6 @@ func TestBubbleFollowsWidth(t *testing.T) {
 	}
 }
 
-// 中间说明（带文字的思考）不折进工作组：工作组收着时也直接看得到，排在它前后的位置；没有复制键。
 func TestThoughtShowsInline(t *testing.T) {
 	list := decodeItems(t, `[
 		{"kind":"user","id":"u1","text":"看看构建"},
@@ -673,7 +651,6 @@ func TestThoughtShowsInline(t *testing.T) {
 	}
 }
 
-// 代码块顶栏提供折行开关和复制按钮：默认开启自动折行，点取消折行后恢复单行横向滚动（高度变小），再点开启折行恢复原高度，且多个代码块、工具详情与 Diff 共用同一全局开关；点复制把代码写入剪贴板。
 func TestCodeBlockWrapToggle(t *testing.T) {
 	longLine := "const message = \"" + strings.Repeat("alpha-beta-gamma-", 12) + "end\""
 	answer := "看这段代码：\n\n```go\n" + longLine + "\n```\n"
@@ -724,7 +701,6 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 	}
 }
 
-// 全局折行开关同步控制工具详情等宽块与文件改动对比视图，修改全局值后两处立即随宽度折行或取消折行。
 func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
 	longText := strings.Repeat("segment-0123456789-", 14) + "end"
 	globalWrap := true
@@ -790,7 +766,6 @@ func TestGlobalWrapControlsToolDetailAndDiff(t *testing.T) {
 	}
 }
 
-// 超过 4 张图时，第 5 张及以后的图片虽然缩略图未全部平铺，仍应与 Files 去重，不重复显示为文件标签。
 func TestUserMessageDeduplicatesFilesBeyondFourImages(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{
@@ -926,7 +901,6 @@ type contextErr string
 
 func (e contextErr) Error() string { return string(e) }
 
-// 长用户气泡向下拖选和无顶栏遮挡时的长 Markdown 回答向上拖选均应触发列表边缘自动滚动。
 func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
 	makeLines := func(prefix string, n int) string {
 		var b strings.Builder
@@ -987,7 +961,6 @@ func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
 	}
 }
 
-// 单步工作组扁平化、1→2 步流式增长自动迁移展开状态键，以及文件编辑步骤失败态展示。
 func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
 	ch := New()
 	step1 := items.Step{
@@ -1034,7 +1007,6 @@ func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
 	}
 }
 
-// firstLine 是第一行不空的文字，超过 limit 个字时截断加省略号。
 func firstLine(text string, limit int) string {
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)

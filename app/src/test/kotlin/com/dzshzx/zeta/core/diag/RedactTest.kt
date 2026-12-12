@@ -5,13 +5,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 诊断包打码。值都是一眼能看出是假的（fake-…），推送前的密钥扫描不会把它们当成真凭据。 */
 class RedactTest {
     private val mask = Redact.MASK
 
     private fun redacted(text: String): String =
         Redact.text(text).also { out ->
-            // 打过码的再打一遍不变
             assertEquals("应当幂等：$out", out, Redact.text(out))
         }
 
@@ -30,7 +28,6 @@ class RedactTest {
             """{"Authorization":"Bearer $mask","Accept":"*/*"}""",
             redacted("""{"Authorization":"Bearer fake-token-3","Accept":"*/*"}"""),
         )
-        // 拆开写，免得推送前的密钥扫描把测试语料当成真的 curl 凭据
         val header = "Authorization: Bearer"
         assertEquals(
             "curl -H '$header $mask' https://example.invalid",
@@ -47,7 +44,6 @@ class RedactTest {
         )
         assertEquals(""""cookie": "$mask"""", redacted(""""cookie": "sid=fake-cookie-3""""))
         assertHidden("session_cookie=fake-cookie-4", "fake-cookie-4")
-        // 只是提到这个词的不动
         assertEquals("the cookies jar is empty", redacted("the cookies jar is empty"))
     }
 
@@ -67,7 +63,6 @@ class RedactTest {
         )
         assertEquals("client_secret = '$mask'", redacted("client_secret = 'fake-secret-1'"))
         assertEquals("X-Api-Key: $mask", redacted("X-Api-Key: fake-key-3"))
-        // 不像机密的键，值里嵌着的照样打
         assertEquals(
             "url: https://example.invalid/?token=$mask",
             redacted("url: https://example.invalid/?token=fake-token-12"),
@@ -118,7 +113,6 @@ class RedactTest {
         )
         assertEquals("tool --token=$mask -p", redacted("tool --token=fake-token-9 -p"))
         assertEquals("tool --password '$mask'", redacted("tool --password 'fake-pass-2'"))
-        // 后面跟的是另一个参数，不是值
         assertEquals("tool --verbose --model opus", redacted("tool --verbose --model opus"))
         assertEquals(
             "tool --verbose --token $mask",
@@ -132,7 +126,6 @@ class RedactTest {
             "git clone https://someone:$mask@example.invalid/x.git",
             redacted("git clone https://someone:fake-pass-3@example.invalid/x.git"),
         )
-        // 端口不是密码
         assertEquals("http://localhost:8080/a@b", redacted("http://localhost:8080/a@b"))
     }
 
@@ -144,19 +137,16 @@ class RedactTest {
         assertEquals("gh $mask x", redacted("gh ghp_fakefakefakefake01 x"))
         assertEquals("slack $mask", redacted("slack xoxb-fake-fake-01"))
         assertEquals("jwt $mask end", redacted("jwt eyJfake.eyJfake.fakesig end"))
-        // 普通的词不误伤
         assertEquals("task-runner desk-lamp skip-it", redacted("task-runner desk-lamp skip-it"))
     }
 
     @Test
     fun privateKeyBlocks() {
-        // 拆开写，理由同上
         val kind = "OPENSSH PRIVATE"
         val begin = "-----BEGIN $kind KEY-----"
         val end = "-----END $kind KEY-----"
         val text = "before\n$begin\nfake-key-material-1\nfake-key-material-2\n$end\nafter"
         assertEquals("before\n$begin\n$mask\n$end\nafter", redacted(text))
-        // 尾部截断、没有 END 的也打到末尾
         val bare = "PRIVATE"
         assertHidden("-----BEGIN $bare KEY-----\nfake-key-material-3", "fake-key-material-3")
     }

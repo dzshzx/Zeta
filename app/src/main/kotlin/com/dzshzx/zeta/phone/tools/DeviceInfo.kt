@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone.tools
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** device_info：电池、温度、内存、存储、网络、位置、内存和存储大户、已保存的 Wi-Fi 密码。 */
 internal object DeviceInfo {
     val WHAT = listOf("overview", "location", "top_memory", "top_storage", "wifi_passwords")
 
@@ -46,9 +45,6 @@ internal object DeviceInfo {
         s["cellular"]?.let(::cellular)?.let { append("\ncellular: ").append(it) }
     }
 
-    /**
-     * device 一节（市场名、型号、Android 版本、HyperOS 版本、内部版本号各一行）→ `Xiaomi 17, Android 16, HyperOS 3.0 (…)`。
-     */
     private fun device(text: String): String {
         val d = text.lines().map { it.trim() }
         return buildString {
@@ -62,7 +58,6 @@ internal object DeviceInfo {
         }
     }
 
-    /** screen 一节 → `on, locked`、`off (Asleep)`。读不出亮灭时为 null。 */
     private fun screen(text: String): String? {
         val wake = Regex("mWakefulness=(\\w+)").find(text)?.groupValues?.get(1) ?: return null
         val locked = Regex("isKeyguardShowing=(true|false)").find(text)?.groupValues?.get(1)
@@ -71,7 +66,6 @@ internal object DeviceInfo {
         return state + if (locked == "true") ", locked" else ", unlocked"
     }
 
-    /** cellular 一节（运营商、网络类型各一行，双卡时逗号分开）→ `中国移动 / 中国联通 (NR / LTE)`。没有运营商时为 null。 */
     private fun cellular(text: String): String? {
         val c = text.lines().map { it.trim() }
         val operator = distinctParts(c.getOrNull(0))
@@ -80,7 +74,6 @@ internal object DeviceInfo {
         return operator + if (type.isNotEmpty()) " ($type)" else ""
     }
 
-    /** 逗号分开的几项去掉空的和重复的，用 ` / ` 连起来。 */
     private fun distinctParts(line: String?): String =
         line.orEmpty().split(',').filter { it.isNotBlank() }.distinct().joinToString(" / ")
 
@@ -191,8 +184,6 @@ internal object DeviceInfo {
         return "${bytes(free)} free of ${bytes(total)}"
     }
 
-    // ---- 位置 ----
-
     const val LOCATION_SCRIPT =
         "cmd location is-location-enabled; cat /proc/uptime; dumpsys location | grep -E 'last location=Location\\['; true"
 
@@ -265,8 +256,6 @@ internal object DeviceInfo {
         }
     }
 
-    // ---- 内存、存储大户 ----
-
     fun topMemoryCommand(limit: Int): String =
         "ps -A -o RSS,PID,NAME -k -RSS | head -n ${limit + 1}"
 
@@ -310,8 +299,6 @@ internal object DeviceInfo {
             .take(limit)
             .joinToString("\n") { "${it.first}: ${bytes(it.second)} (${it.third})" }
     }
-
-    // ---- 已保存的 Wi-Fi ----
 
     const val WIFI_STORE = "/data/misc/apexdata/com.android.wifi/WifiConfigStore.xml"
 

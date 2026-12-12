@@ -9,11 +9,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
-// TestAdversarial_ResolveAccountNameProtectsUnmigratedBareSlot 验证存在未迁裸槽位时，
-// 另一账号的活跃凭据不会落入默认首槽 <builtin>-a 导致混账。
 func TestAdversarial_ResolveAccountNameProtectsUnmigratedBareSlot(t *testing.T) {
 	rig := newTestRig(t, nil)
-	// 磁盘存在未迁移的裸槽位 eng.token（账号 A）
 	barePath := rig.store.SlotPath(rig.home, rig.store.spec.Builtin)
 	if err := os.MkdirAll(filepath.Dir(barePath), 0o700); err != nil {
 		t.Fatal(err)
@@ -21,7 +18,6 @@ func TestAdversarial_ResolveAccountNameProtectsUnmigratedBareSlot(t *testing.T) 
 	if err := os.WriteFile(barePath, []byte("cred-account-A"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// 当前活跃凭据是账号 B（未归档）
 	rig.writeCred(t, "cred-account-B")
 
 	name, _, isRelay := rig.store.CurrentAccount(rig.home)
@@ -33,7 +29,6 @@ func TestAdversarial_ResolveAccountNameProtectsUnmigratedBareSlot(t *testing.T) 
 	}
 }
 
-// TestAdversarial_SlotstoreRelayReservesFirstSlot 验证 slotstore 中转校验保留 <builtin>-a。
 func TestAdversarial_SlotstoreRelayReservesFirstSlot(t *testing.T) {
 	rig := newTestRig(t, nil)
 	first := acctlog.FirstSlot(rig.store.spec.Builtin)

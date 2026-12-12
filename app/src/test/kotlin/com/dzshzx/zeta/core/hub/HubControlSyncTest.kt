@@ -30,7 +30,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 控制队列上的同步调用与配置读：只读不排进控制队列但排在已提交的配置写之后、控制线程上发起同步调用不自锁、关闭时排队中的同步调用立即返回、 取客户端失败时把真实原因交给调用方。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -98,7 +97,6 @@ class HubControlSyncTest {
         reader.join(5_000L)
         assertFalse(reader.isAlive)
 
-        // 中枢启动时还会排一次异步刷新偏好，只看写入之后的部分
         val methods = transport.recordedCalls.map { it.method }.filter { it.startsWith("prefs") }
         assertEquals(
             "读要排在已提交的写之后：$methods",
@@ -139,7 +137,6 @@ class HubControlSyncTest {
     @Test
     fun closeReleasesReaderWaitingOnQueuedConfigWrite() {
         holdControlQueue()
-        // 排队一笔配置写，它会被占住控制队列的排序写挡在后面
         bridge.config.setPrefs(HubPrefsPatch(autoUpdateCheck = false))
         val returned = AtomicBoolean(false)
         val result = AtomicReference<Any?>(Unit)
@@ -173,7 +170,6 @@ class HubControlSyncTest {
         assertTrue("前置任务应已占住控制队列", sortEntered.await(5, TimeUnit.SECONDS))
     }
 
-    /** 等 [worker] 进入等待（阻塞在 future 或写入标记上），确认它的请求已经发出。 */
     private fun awaitBlocked(worker: Thread) {
         val deadline = System.currentTimeMillis() + 5_000L
         while (System.currentTimeMillis() < deadline) {

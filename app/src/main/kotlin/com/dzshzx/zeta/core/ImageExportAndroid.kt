@@ -17,7 +17,6 @@ import java.io.File
 /** 分享时把图写到缓存里的这个目录，FileProvider 只开放它（`res/xml/zeta_shared_images.xml`）。 */
 private const val ShareDir = "shared_images"
 
-/** 相册里放 Zeta 存的图的目录（Environment.DIRECTORY_PICTURES 下的 Zeta）。 */
 private const val GalleryDir = "Pictures/Zeta"
 
 /** 存进系统相册（Pictures/Zeta），成了返回 true。写到一半失败时删掉建了一半的条目。阻塞。 */

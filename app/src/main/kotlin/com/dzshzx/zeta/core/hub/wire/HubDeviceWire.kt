@@ -3,8 +3,6 @@ package com.dzshzx.zeta.core.hub.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// ---- 主机探测与设备管理（已于 #7 / #11 定型）----
-
 @Serializable
 internal data class ProbeViaParamsWire(
     val target: String,
@@ -66,8 +64,6 @@ internal data class DeviceCheckReplyWire(
 @Serializable internal data class LocalConfigHostsReplyWire(val hosts: List<String>? = null)
 
 @Serializable internal data class LocalEnsureHelperReplyWire(val path: String? = null)
-
-// ---- 远程目录选择器 `dirpicker.*`（对应 `hub/mobile/dirs.go`）----
 
 @Serializable
 internal data class DirPickerOpenParamsWire(

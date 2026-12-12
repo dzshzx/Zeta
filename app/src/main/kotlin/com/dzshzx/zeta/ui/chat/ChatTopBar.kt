@@ -58,7 +58,6 @@ import com.dzshzx.zeta.ui.settings.harnessBadge
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 顶栏中间内容：空新对话放最高层的主机切换胶囊，有内容或不可用时显示标题/模型。 */
 @Composable
 internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean) {
     if (usable && !conversation.hasItems && !conversation.loadingHistory) {
@@ -68,32 +67,22 @@ internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean) {
     }
 }
 
-/**
- * 聊天页顶栏：共用的玻璃小顶栏（[PageTopBar]；左边历史对话，右边“更多”菜单，都是玻璃圆钮），标题位置放 [title]。顶栏使用标准渐变色带，
- * 聊天列表离开顶部时显出（[listState] 为 null 时不显），栏内玻璃按钮直接采样页面背景 [backdrop]。
- */
 @Composable
 internal fun ChatTopBar(
     backdrop: PageLayerBackdrop?,
     listState: LazyListState?,
     onOpenPane: (() -> Unit)?,
     onNewChat: () -> Unit,
-    /** 结束当前对话；没有可结束的（空的新对话）时为 null。 */
     onEnd: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onFind: (() -> Unit)?,
-    /** 打开新对话启动项弹窗；不可编辑时为 null，菜单里没有这一项。 */
     onLaunch: (() -> Unit)?,
     launchActive: Boolean,
-    /** 打开 MCP 服务器面板；不是 Claude Code 对话时为 null，菜单里没有这一项。 */
     onMcp: (() -> Unit)?,
-    /** 「后台与多代理 · N」的 N；对话里有执行树、工作板、后台任务或虚拟屏时非空，菜单里才有打开抽屉后台页签 [onBackground] 的那一项。 */
     backgroundCount: Int?,
     onBackground: () -> Unit,
-    /** 对话产物的个数；有产物时菜单里才有打开产物页 [onArtifacts] 的那一项。 */
     artifactCount: Int,
     onArtifacts: () -> Unit,
-    /** 把会话链接放进剪贴板；还没有会话号（空白新对话）时为 null，菜单里没有这一项。 */
     onCopyLink: (() -> Unit)?,
     title: @Composable () -> Unit,
 ) {
@@ -151,14 +140,6 @@ internal fun ChatTopBar(
     )
 }
 
-/**
- * 顶栏中间：只显示信息，不可点（切换模型在输入栏底栏的模型按钮，见 [ModelButton]）。两行结构：
- * - 有标题：标题，副标题空闲时是「主机 · 工具 · 模型」、忙碌时是实时状态与秒表；
- * - 没标题：标题位写「工具 · 模型」，副标题只放主机名（本机不放）或忙碌时的实时状态；
- * - 输入框上方的泳道（[ComposerStatusLane]）有内容时副标题留空：后台与待办只在泳道里说一次。
- *
- * 模型名是中枢推来的 [Conversation.shownModelName]。
- */
 @Composable
 private fun ChatHeader(conversation: Conversation) {
     val lane =
@@ -199,7 +180,6 @@ private fun ChatHeader(conversation: Conversation) {
     }
 }
 
-/** 顶栏副标题：忙碌且有高关注轮次状态时平滑切为带蓝点的单行实时状态。行高固定为两者中较高的（带状态点的实时状态行）， 没有副标题时也占这一行：标题位置不随忙闲、有无主机名上下跳动。 */
 @Composable
 private fun ChatHeaderSubtitle(liveActivity: TurnActivity?, staticSubtitle: String) {
     Box(contentAlignment = Alignment.Center) {
@@ -252,7 +232,6 @@ private fun LiveTurnSubtitleRow(act: TurnActivity) {
     }
 }
 
-/** 独立秒表作用域：把每秒刷新的 [rememberNow] 限在单个数字文本内，避免整块顶栏每秒重组。 */
 @Composable
 private fun TopBarElapsedLabel(startedAt: Long, color: Color) {
     val ms = (rememberNow() - startedAt).coerceAtLeast(0L)
@@ -278,7 +257,6 @@ private fun StaticModelSubtitleRow(staticSubtitle: String) {
     )
 }
 
-/** 切换 Agent 与模型的胶囊控件：空对话页中央，带前置图标。 */
 @Composable
 internal fun AgentModelPill(
     conversation: Conversation,
@@ -303,7 +281,6 @@ internal fun AgentModelPill(
     }
 }
 
-/** Agent / 模型下拉菜单的公共锚点容器，统一管理展开状态、懒加载菜单项与 [AnchoredMenu]。 */
 @Composable
 private fun AgentModelMenuBox(
     conversation: Conversation,
@@ -337,8 +314,6 @@ internal fun rememberAgentModelEntries(
     menu: ComposerModelMenu,
     show: Boolean,
 ): List<MenuEntry> {
-    // 首次点开前不构造模型菜单树；开过一次后保留到换对话，确保关闭退场动画期间 entries 不变。
-    // 标记用普通数组而不是 State：它在组合期间写，只给本次组合读，不需要触发重组
     val opened = remember(conversation) { BooleanArray(1) }
     if (show) opened[0] = true
     if (!opened[0]) return emptyList()
@@ -412,7 +387,6 @@ private fun overflowEntries(
                     },
                     onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
                     backgroundCount?.let {
-                        // 与工具卡片里「子代理」同一个线条图标（Tasks 是已勾选的复选框，像开关）
                         MenuItem(
                             Strings.chatStatusTabAgents(it),
                             MiuixSymbolIcons.MindMap,

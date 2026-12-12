@@ -6,7 +6,6 @@ import (
 	"errors"
 )
 
-// object 是保留键序的 JSON 对象，值原样保留为 JSON 文本：换号只搬动顶层字段，不改写里面的值。
 type object struct {
 	keys []string
 	vals map[string]json.RawMessage
@@ -16,8 +15,6 @@ func newObject() *object { return &object{vals: map[string]json.RawMessage{}} }
 
 var errNotObject = errors.New("不是 JSON 对象")
 
-// parseObject 解析一个 JSON 对象；语法错误原样返回，合法 JSON 但不是对象时返回 errNotObject。
-// 重复的键取最后一个值、留在第一次出现的位置。
 func parseObject(data []byte) (*object, error) {
 	if !json.Valid(data) {
 		var probe any
@@ -56,7 +53,6 @@ func (o *object) get(key string) (json.RawMessage, bool) {
 
 func (o *object) len() int { return len(o.keys) }
 
-// filter 按键挑出一部分，键序不变。
 func (o *object) filter(keep func(string) bool) *object {
 	out := newObject()
 	for _, k := range o.keys {
@@ -67,7 +63,6 @@ func (o *object) filter(keep func(string) bool) *object {
 	return out
 }
 
-// merged 是 o 与 other 合并的结果：other 的键覆盖同名值（位置不动），新键接在后面。
 func (o *object) merged(other *object) *object {
 	out := newObject()
 	for _, src := range []*object{o, other} {
@@ -78,7 +73,6 @@ func (o *object) merged(other *object) *object {
 	return out
 }
 
-// child 取值为对象的字段；没有这个字段时是空对象，值不是对象时报错。
 func (o *object) child(key string) (*object, error) {
 	raw, ok := o.get(key)
 	if !ok {
@@ -106,13 +100,11 @@ func (o *object) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// field 是写 JSON 时的一个有序字段。
 type field struct {
 	key   string
 	value any
 }
 
-// fields 按给定顺序写成 JSON 对象。
 type fields []field
 
 func (fs fields) MarshalJSON() ([]byte, error) {
@@ -127,7 +119,6 @@ func (fs fields) MarshalJSON() ([]byte, error) {
 	return o.MarshalJSON()
 }
 
-// pretty 是两格缩进的 JSON，结尾不带换行。
 func pretty(v any) ([]byte, error) {
 	compact, err := marshal(v)
 	if err != nil {
@@ -140,7 +131,6 @@ func pretty(v any) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// decode 把 JSON 文本解成通用值；坏的文本当作 null。
 func decode(raw json.RawMessage) any {
 	var v any
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -149,13 +139,11 @@ func decode(raw json.RawMessage) any {
 	return v
 }
 
-// str 是字符串字段的值；缺省、null 或不是字符串时为空串。
 func str(raw json.RawMessage) string {
 	s, _ := decode(raw).(string)
 	return s
 }
 
-// text 是 JSON 值放进说明文字时的样子：字符串取原文，其余用 JSON 写法。
 func text(raw json.RawMessage) string {
 	if s, ok := decode(raw).(string); ok {
 		return s
@@ -163,7 +151,6 @@ func text(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// marshal 把 v 编码成紧凑 JSON，不转义 <、>、&，结尾不带换行。
 func marshal(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)

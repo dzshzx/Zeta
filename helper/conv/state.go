@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// stateFields 是 conv.state 的各个字段（见 docs/core.md）。每个字段都写出来，变成零值时客户端也收得到。
 func (c *Conversation) stateFields() map[string]json.RawMessage {
 	queued := make([]messageView, len(c.queued))
 	for i, m := range c.queued {
@@ -70,8 +69,6 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 	}
 }
 
-// turnStartedAt 是推出去的 turn_started_at：在忙时是本轮开始的主机时刻，闲着或不知道时为 0。
-// 中枢拿它和执行树根节点的开始时刻（同一台主机的时钟）比，判断哪些子代理是本轮派出的。
 func turnStartedAt(busy bool, at int64) int64 {
 	if !busy {
 		return 0
@@ -79,11 +76,8 @@ func turnStartedAt(busy bool, at int64) int64 {
 	return at
 }
 
-// publishedActivity 是推出去的 last_activity：取整到秒。流式回答时每批输出都更新最近活动的时刻，
-// 客户端只拿它算「已等待 N 秒」，取整以后最多每秒多推一次，不是每批输出都推。
 func publishedActivity(ms int64) int64 { return ms - ms%1000 }
 
-// nilIfEmpty：没选的（空串）编成 null，和 model 一样。
 func nilIfEmpty(s string) *string {
 	if s == "" {
 		return nil
@@ -98,7 +92,6 @@ func nonNull(v json.RawMessage, empty string) json.RawMessage {
 	return v
 }
 
-// messageView 是排队的、撤回的消息在 conv.state 里的样子。
 type messageView struct {
 	UUID      string   `json:"uuid"`
 	Text      string   `json:"text"`
@@ -116,13 +109,11 @@ type itemAppend struct {
 	Text   string `json:"text"`
 }
 
-// stepPatchUpdate 描述工作组里一个已有下标位置的单步变更。
 type stepPatchUpdate struct {
 	Index int              `json:"index"`
 	Step  *transcript.Step `json:"step"`
 }
 
-// stepPatch 描述单个工作组条目的增量变更：修改若干已有下标步骤与/或尾部追加新步骤。
 type stepPatch struct {
 	ID      string             `json:"id"`
 	Updates []stepPatchUpdate  `json:"updates,omitempty"`
@@ -282,14 +273,11 @@ func stepPatchFor(opts Options, sp *itemsMsg) *itemsMsg {
 	return &copied
 }
 
-// publishedItems 记着上次推出去的条目（哪一项、改到第几次与文本快照），下次只推变了的那一段、流式追加增量或单步增量。
 type publishedItems struct {
 	items []*transcript.Item
 	snaps []publishedSnap
 }
 
-// delta 是从上次推出去的到 now 的一次替换：前后都没变的部分不动，中间这段换掉。没变时为 nil。
-// 优先只追加文本，其次更新工作组里的步骤，其余情况替换变化的条目。
 func (p *publishedItems) delta(now []*transcript.Item) *itemsMsg {
 	same := func(i, j int) bool { return now[i] == p.items[j] && now[i].Rev() == p.snaps[j].rev }
 	head := 0
@@ -319,7 +307,6 @@ func (p *publishedItems) delta(now []*transcript.Item) *itemsMsg {
 	return d
 }
 
-// update 只重算变更区间 [head : len(now)-tail] 的快照，复用途中已确认未变的前后缀区间。
 func (p *publishedItems) update(now []*transcript.Item, head, tail int) {
 	oldLen, newLen := len(p.items), len(now)
 	if cap(p.items) < newLen || cap(p.snaps) < newLen {
@@ -376,7 +363,6 @@ func (c *Conversation) hostKey() string {
 	return c.proc.link.Key()
 }
 
-// statusText 是 conv.state 的 status：源语言的那句；没有时为空。
 func statusText(m locales.Msg) string {
 	if m.Key == "" {
 		return ""

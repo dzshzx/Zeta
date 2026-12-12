@@ -45,10 +45,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 对话框与半屏弹层内容里的选项行和小标题。
-// 单选行常驻圆形单选框、多选行常驻圆角方形复选框，圆圈对齐首行文字中轴；选中态配极轻主题色底，行间配清晰细分割线。
-
-/** 对话框选项行的种类：单选（圆形单选框）、复选（圆角方形复选框）、开关。 */
 enum class DialogOptionKind {
     Radio,
     Checkbox,
@@ -63,14 +59,12 @@ private val IndicatorSize = 20.dp
 private val IndicatorGap = 12.dp
 private val CheckboxCorner = ZetaCorner.Compact
 
-/** 选项行选中态的淡主题色底，供 [DialogOptionRow] 与其下方附属区（[DialogOptionExtras]）统一复用。 */
 @Composable
 internal fun dialogOptionSelectedColor(): Color {
     val colors = MiuixTheme.colorScheme
     return colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.08f)
 }
 
-/** 选项行选中后紧接的附属区容器（如「其他」输入框、选项预览与备注），统一复用选中底色与 [LocalOptionRowPadding]。 */
 @Composable
 internal fun DialogOptionExtras(
     bottomPadding: Dp = 10.dp,
@@ -146,7 +140,6 @@ fun DialogOptionRow(
     }
 }
 
-/** 面板、对话框里两行之间的细线。 */
 @Composable
 internal fun PanelRowDivider(startIndent: Dp, endIndent: Dp) {
     val colors = MiuixTheme.colorScheme
@@ -291,7 +284,6 @@ private fun OptionTitleWithBadge(
     color: Color,
 ) {
     val badgeId = "optionBadge"
-    // 按字符数估算紧凑小签占位宽（每个中文约 13sp + 左右内边距 14sp），紧贴标题末尾，不另占一行顶偏左侧圆圈
     val badgeWidthSp = (badge.length * 13 + 18).sp
     val combined = buildAnnotatedString {
         if (annotatedTitle != null) append(annotatedTitle) else append(title)
@@ -322,7 +314,6 @@ private fun OptionTitleWithBadge(
     )
 }
 
-/** 推荐选项小标：中性柔和微标签，标明推荐项但不抢底栏主按钮的饱和主题蓝。 */
 @Composable
 private fun OptionRecommendBadge(text: String) {
     val colors = MiuixTheme.colorScheme

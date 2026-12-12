@@ -60,10 +60,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 停手这么久后把草稿存盘。 */
 private const val DraftSaveDelayMs = 600L
 
-/** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡、待回应收起条或输入区；未弹键盘时在底边铺轻渐隐遮挡碎字。 */
 @Composable
 internal fun ConversationBottomOverlay(
     conversation: Conversation,
@@ -84,7 +82,6 @@ internal fun ConversationBottomOverlay(
 ) {
     val pending = conversation.pending
     val promptMinimized = flow.isPromptMinimized(pending)
-    // 待回应弹层展开且侧栏未遮挡时底栏退让，避免悬浮卡片底边缝隙露出一截收起条或无用输入框
     if (
         pending != null &&
             !promptMinimized &&
@@ -94,7 +91,6 @@ internal fun ConversationBottomOverlay(
     ) {
         return
     }
-    // 侧栏展开时忽略全局软键盘高度，避免侧栏搜索弹出键盘把右侧被推开的聊天输入栏一并顶起
     val bottomInsets =
         if (paneOpen) {
             barSafeInsets().only(WindowInsetsSides.Bottom)
@@ -156,7 +152,6 @@ internal fun ConversationBottomOverlay(
     }
 }
 
-/** 输入区：单行双胶囊泳道、编辑与排队提示条，下面是输入栏，加上用量对话框。 */
 @Composable
 private fun ConversationInput(
     conversation: Conversation,
@@ -183,7 +178,6 @@ private fun ConversationInput(
     val attachments = draft.attachments
     val uploads = draft.uploads
     Column(modifier = modifier) {
-        // 负载标识只在对话里有了消息以后显示、去问：还没发过消息的新对话不为它连主机
         val hostCpu = rememberHostCpu(conversation.backend, active = hasItems)
         ComposerStatusLane(
             conversation = conversation,
@@ -236,7 +230,6 @@ private fun ConversationInput(
             onPickImages = onPickImages,
             onTakePhoto = onTakePhoto,
             onPickFiles = onPickFiles,
-            // 手机上的文件夹只有手机本机的 Debian 绑得进去
             onPickFolder = pathAttach::openFolder.takeIf { conversation.backend == Backends.LOCAL },
             onEnterPath = pathAttach::openPath,
             onOpenPrompts = prompts::open,
@@ -270,9 +263,7 @@ private fun ConversationInput(
                     onAllowAll = conversation::setAllowAll,
                     modeLabel = shownModeLabel,
                 )
-                // 对话有内容时一直在；空对话页中央已有模型胶囊
                 if (hasItems) ModelButton(conversation)
-                // 载入历史期间不能改：载完要照会话记录恢复思考强度
                 EffortChip(
                     effort = conversation.appliedEffort,
                     modes = conversation.effortModes,
@@ -285,7 +276,6 @@ private fun ConversationInput(
                     onSpeed = conversation::chooseSpeed,
                 )
                 UsageButton(conversation.usage, onClick = flow::openUsage)
-                // 窄屏一行放不下时不画负载键（见 LocalComposerNarrow）
                 if (hasItems && !LocalComposerNarrow.current)
                     HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
             },
@@ -318,7 +308,6 @@ private fun ConversationInput(
     }
 }
 
-/** 未弹键盘时托在屏幕底边与输入栏下半截之间的轻渐隐，遮住手势条后的碎字而不盖住输入栏上方；弹键盘后直接透出悬浮卡片。 */
 @Composable
 private fun Modifier.bottomEdgeFade(): Modifier {
     val surface = baseSurfaceColor()
@@ -382,7 +371,6 @@ private data class DraftSendSnapshot(
     }
 }
 
-/** 发出输入栏里的内容（正在编辑旧消息时是改写那一轮）；裸设置命令经中枢识别后只开设置页、保留附件。 */
 private fun sendDraft(
     text: String,
     drafts: ComposerDrafts,
@@ -413,7 +401,6 @@ private fun sendDraft(
     dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
 }
 
-/** 判定 `/` 开头草稿是否为本地设置命令：进入异步前先快照附件与状态，并在不可取消块内完成回落发送以防退出组合丢消息。 */
 private fun sendSlashCandidate(
     text: String,
     drafts: ComposerDrafts,
@@ -507,20 +494,14 @@ private fun dispatchSendDraft(
             onConfirmEnd = flow::openEndConfirm,
         )
     } else if (!actions.submitEdit(text, images, files)) {
-        // 还不能改写：内容留在输入框里
         draft.input.setTextAndPlaceCursorAtEnd(text)
         return
     }
     draft.attachments.clear()
     draft.uploads.clear()
-    // 发出去了：存着的那份马上清掉，不等停手存盘
     drafts.save(draft, cleared = true)
 }
 
-/**
- * 输入栏的内容随手存盘（[ComposerDrafts]）：内容变了、停手 [DraftSaveDelayMs] 后存一次（只挪光标不算），离开这个对话（切走、界面重建）时马上存。
- * 编辑旧消息时输入框里是那条消息，不存，存着的仍是编辑前的草稿；离开时先取消编辑，把编辑前的草稿放回来再存。
- */
 @Composable
 internal fun SaveDraft(drafts: ComposerDrafts, draft: ComposerDraft, actions: MessageActions) {
     LaunchedEffect(draft) {
@@ -548,7 +529,6 @@ internal fun SaveDraft(drafts: ComposerDrafts, draft: ComposerDraft, actions: Me
     }
 }
 
-/** 引用 Linux 里已有的一个路径（不用上传，一开始就是传好的样子）；已经引用过的不再加。 */
 fun MutableList<FileUpload>.addPath(path: String) {
     if (none { it.path == path })
         add(

@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// updates 是测试里的更新功能：状态直接摆，记下点了什么。
 type updates struct {
 	enabled bool
 	status  update.Status
@@ -332,5 +331,4 @@ func goBin(t *testing.T) string {
 	return gobin
 }
 
-// shows 说界面上有没有正好是 s 的一段字（HasText 是包含，「自动检查更新」里也有「检查更新」）。
 func shows(tt *ui.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }

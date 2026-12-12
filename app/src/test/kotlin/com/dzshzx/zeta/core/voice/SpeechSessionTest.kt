@@ -55,7 +55,6 @@ class SpeechSessionTest {
     private val service: ShadowSpeechRecognizer
         get() = Shadow.extract(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
 
-    /** 识别器最近一次收到的开始收音请求：每次开始听都是新的一个。 */
     private val lastListen: Intent?
         get() = service.lastRecognizerIntent
 
@@ -85,14 +84,12 @@ class SpeechSessionTest {
         val second = lastListen
         assertNotSame("一句结束后接着听", first, second)
 
-        // 没人说话，服务超时结束这一句：照样接着听，不算出错
         service.triggerOnError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
         idleFor(SpeechInput.RESTART_DELAY_MS)
         assertNotSame("超时结束后接着听", second, lastListen)
         assertTrue(errors.isEmpty())
         assertTrue(delivered.isEmpty())
 
-        // 松手：等服务交回最后一句，交出去的是各句连起来的
         service.triggerOnPartialResults(words("出去走走"))
         input.finish()
         assertEquals(SpeechPhase.Finishing, input.state.value.phase)
@@ -103,7 +100,6 @@ class SpeechSessionTest {
         assertTrue(errors.isEmpty())
     }
 
-    /** 没人说话就松手：服务回「客户端出错」（stopListening 和它自己结束撞上），按收尾交空串，不报错。 */
     @Test
     fun releaseWithNothingHeardEndsWithEmptyText() {
         ready()
@@ -115,7 +111,6 @@ class SpeechSessionTest {
         assertEquals(SpeechPhase.Idle, input.state.value.phase)
     }
 
-    /** 一句刚结束、还没接着听时松手：没有在录的，马上用已有的文字收尾，不再开始听。 */
     @Test
     fun releaseBetweenSentencesDeliversAtOnce() {
         ready()
@@ -128,7 +123,6 @@ class SpeechSessionTest {
         assertSame("收尾后不再接着听", pending, lastListen)
     }
 
-    /** 松手后服务一直不回：到点用已有的文字收尾。 */
     @Test
     fun silentServiceIsCutOffAfterRelease() {
         ready()

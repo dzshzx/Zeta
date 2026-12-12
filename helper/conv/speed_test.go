@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// speedRequests 是写进 l 的各次 apply_flag_settings 里速度档的值（不带这一项的不算）。
 func speedRequests(l *fakeLink) []string {
 	var out []string
 	for _, m := range l.lines("control_request/apply_flag_settings") {
@@ -26,7 +25,6 @@ func wantSpeed(t *testing.T, h *harness, want any) {
 	}
 }
 
-// codexChat 开一个 Codex 新对话 a；defaultSpeed 是工具设置里的默认速度档。
 func codexChat(t *testing.T, defaultSpeed string) *harness {
 	t.Helper()
 	h := newHarness(t)
@@ -35,7 +33,6 @@ func codexChat(t *testing.T, defaultSpeed string) *harness {
 	return h
 }
 
-// startCodex 在对话 a 里发一条消息，会话开始（会话号 s1）。
 func (h *harness) startCodex() (*Conversation, *fakeLink) {
 	h.t.Helper()
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
@@ -44,7 +41,6 @@ func (h *harness) startCodex() (*Conversation, *fakeLink) {
 	return c, l
 }
 
-// 没起进程时选的先记着，起进程后下发；进程在时当场改，再问实际生效的。
 func TestSpeedSentOnStartAndLive(t *testing.T) {
 	h := codexChat(t, "")
 	wantSpeed(t, h, sessionproto.SpeedStandard)
@@ -66,7 +62,6 @@ func TestSpeedSentOnStartAndLive(t *testing.T) {
 	}
 }
 
-// 没选过时不下发，显示工具设置里的默认；进程报来后以它为准，认不出的档位（flex）按标准显示。
 func TestSpeedNotChosenFollowsReported(t *testing.T) {
 	h := codexChat(t, "priority")
 	wantSpeed(t, h, "priority")
@@ -76,12 +71,11 @@ func TestSpeedNotChosenFollowsReported(t *testing.T) {
 	}
 	answerSettings(h, c, l, `{"serviceTier":"ultrafast"}`)
 	wantSpeed(t, h, "ultrafast")
-	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "low"}) // 再问一次设置
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "low"})
 	answerSettings(h, c, l, `{"serviceTier":"flex"}`)
 	wantSpeed(t, h, sessionproto.SpeedStandard)
 }
 
-// 当前模型不支持选的那一档：进程报来的是标准，显示标准；选的仍记着，进程重起后照样下发。
 func TestUnsupportedSpeedShownAsStandardButKept(t *testing.T) {
 	h := codexChat(t, "")
 	h.call(1, "conv.speed", map[string]any{"conv": "a", "value": "ultrafast"})
@@ -93,7 +87,6 @@ func TestUnsupportedSpeedShownAsStandardButKept(t *testing.T) {
 	}
 }
 
-// 进程没了之后换模型：显示的是用户选的（不支持的由中枢按标准显示），和下次起进程时下发的一致，不停在旧模型报的标准上。
 func TestChosenSpeedShownWithoutProcess(t *testing.T) {
 	h := codexChat(t, "")
 	h.call(1, "conv.speed", map[string]any{"conv": "a", "value": "ultrafast"})
@@ -105,7 +98,6 @@ func TestChosenSpeedShownWithoutProcess(t *testing.T) {
 	wantSpeed(t, h, "ultrafast")
 }
 
-// 核心更新前启动、还在跑的进程不认速度档，却照样回成功：撤销选的，退回原来显示的并说明。
 func TestSpeedRejectedByOldProcess(t *testing.T) {
 	h := codexChat(t, "priority")
 	c, l := h.startCodex()
@@ -118,7 +110,6 @@ func TestSpeedRejectedByOldProcess(t *testing.T) {
 	}
 }
 
-// 下发失败退回原来的并报错。
 func TestSpeedApplyFailureRollsBack(t *testing.T) {
 	h := codexChat(t, "")
 	c, l := h.startCodex()
@@ -131,7 +122,6 @@ func TestSpeedApplyFailureRollsBack(t *testing.T) {
 	}
 }
 
-// 没有速度档的工具不报这一项，也不让选；认不出的值报错。
 func TestSpeedOnlyForCodex(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -147,7 +137,6 @@ func TestSpeedOnlyForCodex(t *testing.T) {
 	}
 }
 
-// 客户端记着的选择（choices）补得回来；切工具后清掉。
 func TestSpeedInChoicesAndClearedBySwitch(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex,
@@ -159,7 +148,6 @@ func TestSpeedInChoicesAndClearedBySwitch(t *testing.T) {
 	wantSpeed(t, h, sessionproto.SpeedStandard)
 }
 
-// 打开历史会话先显示记录里最后的速度档（旧写法 fast 也认），起进程不下发：Codex 续接时自己恢复。
 func TestSpeedRestoredFromHistory(t *testing.T) {
 	h := newHarness(t)
 	h.history = HistoryResult{Speed: "fast", Events: []HistoryEvent{histUser("u1", "旧问题"), histAnswer("m1", "旧回答")}}
@@ -174,7 +162,6 @@ func TestSpeedRestoredFromHistory(t *testing.T) {
 	}
 }
 
-// 记录里最后是标准（或认不出的档位）时就显示标准，不拿工具设置里的默认顶上。
 func TestStandardRestoredFromHistoryBeatsDefault(t *testing.T) {
 	for _, recorded := range []string{sessionproto.SpeedStandard, "flex"} {
 		h := newHarness(t)

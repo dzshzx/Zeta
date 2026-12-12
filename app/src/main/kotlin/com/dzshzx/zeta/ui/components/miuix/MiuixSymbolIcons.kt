@@ -80,7 +80,6 @@ object MiuixSymbolIcons {
     val ChevronBackward by symbol { MiuixIcons.Symbol.ChevronBackward }
     val ChevronForward by symbol { MiuixIcons.Symbol.ChevronForward }
     val Clear by symbol { MiuixIcons.Symbol.Clear }
-    /** 单笔画的 X。 */
     val Close1 by symbol { MiuixIcons.Symbol.Close1 }
     val Community by symbol { MiuixIcons.Symbol.Community }
     val Compress by symbol { MiuixIcons.Symbol.Compress }
@@ -90,9 +89,7 @@ object MiuixSymbolIcons {
     val Delete by symbol { MiuixIcons.Symbol.Delete }
     val Download by symbol { MiuixIcons.Symbol.Download }
     val Edit by symbol { MiuixIcons.Symbol.Edit }
-    /** 圆圈里一个感叹号：普通的出错（读不出、连不上、超时）。盾牌形的 [Report] 只给权限、安全类。 */
     val Error2 by symbol { MiuixIcons.Symbol.Error2 }
-    /** 四个角加中心点的全屏图形。 */
     val ExpandMore1 by symbol { MiuixIcons.Symbol.ExpandMore1 }
     val Favorites by symbol { MiuixIcons.Symbol.Favorites }
     val File by symbol { MiuixIcons.Symbol.File }
@@ -121,7 +118,6 @@ object MiuixSymbolIcons {
     val Refresh by symbol { MiuixIcons.Symbol.Refresh }
     val Rename by symbol { MiuixIcons.Symbol.Rename }
     val ReplyAll by symbol { MiuixIcons.Symbol.ReplyAll }
-    /** 盾牌里一个感叹号：只给权限、安全类的警示；普通出错用 [Error2]。 */
     val Report by symbol { MiuixIcons.Symbol.Report }
     val Search by symbol { MiuixIcons.Symbol.Search }
     val SelectAll by symbol { MiuixIcons.Symbol.SelectAll }
@@ -129,7 +125,6 @@ object MiuixSymbolIcons {
     val Share by symbol { MiuixIcons.Symbol.Share }
     val Show by symbol { MiuixIcons.Symbol.Show }
     val Sidebar by symbol { MiuixIcons.Symbol.Sidebar }
-    /** 向下箭头加三条横线。 */
     val Sort1 by symbol { MiuixIcons.Symbol.Sort1 }
     val Tasks by symbol { MiuixIcons.Symbol.Tasks }
     val Theme by symbol { MiuixIcons.Symbol.Theme }

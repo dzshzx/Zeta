@@ -32,7 +32,6 @@ func taskKind(t tasks.Task) string {
 	return locales.TasksKindOther()
 }
 
-// taskPageTitle 是详情页的标题：只说种类，子代理的类型另起一行，免得被截断。
 func taskPageTitle(t tasks.Task) string {
 	if t.Kind == tasks.KindAgent {
 		return locales.TasksKindAgent()
@@ -40,7 +39,6 @@ func taskPageTitle(t tasks.Task) string {
 	return tasks.SingleLine(taskKind(t))
 }
 
-// taskTitle 是一行标题：优先压平后的任务说明，没有说明就取命令首行非空白文字，都没有时说种类。
 func taskTitle(t tasks.Task) string {
 	if s := tasks.SingleLine(t.Description); s != "" {
 		return s
@@ -53,7 +51,6 @@ func taskTitle(t tasks.Task) string {
 	return tasks.SingleLine(taskKind(t))
 }
 
-// taskState 是任务状态的说法和颜色档位（子代理页照它说，见 subagentState）。stopping：正在停止。
 func taskState(s tasks.State, stopping bool) (string, widget.StatusTone) {
 	switch {
 	case stopping:
@@ -70,7 +67,6 @@ func taskState(s tasks.State, stopping bool) (string, widget.StatusTone) {
 	return locales.TasksStateEnded(), widget.StatusDisabled
 }
 
-// taskSummary 是列表里的说明行：「后台命令 · 已运行 2 分 05 秒」「子代理 · 已完成 · 用时 6 秒」。now 是毫秒。
 func taskSummary(t tasks.Task, now int64) string {
 	elapsed := tasks.FormatElapsedIn(i18n.Locale(), t.ElapsedMs(now))
 	switch {
@@ -83,7 +79,6 @@ func taskSummary(t tasks.Task, now int64) string {
 	return locales.TasksSummaryDone(taskKind(t), state, elapsed)
 }
 
-// outputHeader 是输出上方的一句：读到多少、是不是只显示了最后一段。
 func outputHeader(o tasks.Output) string {
 	switch {
 	case o.TotalBytes <= 0:
@@ -112,8 +107,6 @@ func clipRunes(s string, limit int) string {
 	return string([]rune(s)[:limit]) + "…"
 }
 
-// conversationState 是后台对话一行的状态（同手机版 TaskLabels.conversation，桌面版没有定时任务，不带它的名字）：
-// 等确认、在回答、后台任务在跑，都没有时是快要收起了。
 func conversationState(waiting, busy bool, tasks int) string {
 	switch {
 	case waiting:

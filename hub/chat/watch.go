@@ -10,10 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
-// 看着的东西：子代理的记录（conv.subagent）、后台命令的输出（conv.task_output）、协同工作板看板（conv.swarm）
-// 和多代理执行树看板（conv.agent_tree）。看着时核心先推一份、之后变了再推；断线重连后重新打开对话时一起重新看上（rewatch）。
-// 四样记在同一个集合里（Conversation.watched），按种类和 id。
-
 // Target 是能看着的一样东西：子代理（ID 是发起它的 Agent 调用或规范节点 ID）、后台任务（ID 是任务）、协同工作板看板或执行树看板（ID 为空）。
 type Target struct {
 	kind targetKind
@@ -41,7 +37,6 @@ func SwarmTarget() Target { return Target{kind: watchSwarm} }
 // AgentTreeTarget 是当前对话的多代理执行树看板，看着时用 AgentTreeBoard 取投影后的状态。
 func AgentTreeTarget() Target { return Target{kind: watchAgentTree} }
 
-// watch 经对话句柄开始（watch 为真）或停止看着 t。
 func (t Target) watch(ctx context.Context, v coreapi.Conv, watch bool) error {
 	switch t.kind {
 	case watchSubagent:
@@ -68,14 +63,12 @@ func (c *Conversation) Watch(ctx context.Context, t Target, watch bool) error {
 	return c.do(func(v coreapi.Conv) error { return t.watch(ctx, v, watch) })
 }
 
-// watchedAs 是看着的 t 最近推来的样子（*T）：没在看着时 ok 为假，看着但还没推来时 v 为 nil。调用方持着 c.mu。
 func watchedAs[T any](c *Conversation, t Target) (v *T, ok bool) {
 	got, ok := c.watched[t]
 	v, _ = got.(*T)
 	return v, ok
 }
 
-// rewatch 在重新打开对话以后把看着的都重新看上（核心从整份推起）。
 func (c *Conversation) rewatch(ctx context.Context) {
 	c.mu.Lock()
 	targets := slices.SortedFunc(maps.Keys(c.watched), func(a, b Target) int {

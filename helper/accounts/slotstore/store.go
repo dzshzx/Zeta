@@ -334,7 +334,7 @@ func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 }
 
 type slotRef struct {
-	key          string // 稳定身份键（AccountKey）
+	key          string
 	fileFP       string // 完整凭据文件 SHA-256（用于检测令牌刷新等文件内容变更）
 	hasAccountID bool   // 身份键是否源自稳定的 CredInfo.AccountID（而非文件指纹回退）
 	email        string // 从凭据文件只读提取的安全邮箱摘要（不含任何令牌原文）
@@ -445,7 +445,7 @@ type stateSnapshot struct {
 	accounts.State
 	ds    DiskState
 	taken map[string]bool
-	slots map[string]slotRef // name -> 稳定身份键与完整文件指纹
+	slots map[string]slotRef
 }
 
 func (s *Store) readSlots(home string) (map[string]slotRef, bool) {
@@ -1333,8 +1333,6 @@ func (h *Host) Remove(ctx context.Context, name string) error {
 		return nil
 	})
 }
-
-// ---------- 进程检测与换号阻碍 ----------
 
 type procID struct {
 	pid   int

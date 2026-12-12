@@ -114,7 +114,7 @@ type claudeTranscriptScan struct {
 	updatedAt            int64
 	lastActivity         string
 	lastActivityKind     string
-	lastActivityMsg      *locales.Msg // lastActivity 是工具调用时它的标题，标题是原文时为空
+	lastActivityMsg      *locales.Msg
 	lastAnswer           string
 	lastAnswerTs         int64
 	lastAnswerTime       string
@@ -136,7 +136,7 @@ type claudeTranscriptScan struct {
 	spawns               map[string]claudeSpawnInfo
 	toolResults          map[string]claudeToolResultInfo
 	taskNotifs           map[string]claudeTaskNotif
-	workflowRuns         map[string]claudeWorkflowLaunch // 运行号 → 发起它的 Workflow 调用的结果
+	workflowRuns         map[string]claudeWorkflowLaunch
 	sendMsgs             []claudeSendMsg
 	peerMsgs             []claudePeerMsg
 }
@@ -144,20 +144,20 @@ type claudeTranscriptScan struct {
 type claudeTreeSnapEntry struct {
 	subDir        string
 	subDirStat    fsutil.FileStat
-	watchDirs     map[string]fsutil.FileStat // subDir 为空（无 subagents 目录）时记录待复核目录的 stat，避免轮询反复 ReadDir
+	watchDirs     map[string]fsutil.FileStat
 	rootFile      string
 	rootStat      fsutil.FileStat
 	metaStats     map[string]fsutil.FileStat
 	jsonlStats    map[string]fsutil.FileStat
-	dirStats      map[string]fsutil.FileStat // 工作流运行的各层目录
+	dirStats      map[string]fsutil.FileStat
 	lastNow       time.Time
 	nextRecheckAt time.Time
 	snap          *sessionproto.AgentTreeSnapshot
 }
 
 type claudeScanCacheEntry struct {
-	committed *claudeTranscriptScan // 止于最后一个 \n 的状态与偏移
-	view      *claudeTranscriptScan // 含本次临时应用的 EOF 未换行完整尾行（无尾行时与 committed 同指针）
+	committed *claudeTranscriptScan
+	view      *claudeTranscriptScan
 }
 
 // AgentTreeReader 是带文件级 stat 缓存、并发安全的 Claude Code 多层执行树只读读取器。

@@ -19,10 +19,8 @@ import com.dzshzx.zeta.core.voice.SpeechBackend
  * 里排着的消息，销毁前已经排上的开始仍可能在销毁后送到，这时不再创建下游。
  */
 class ZetaRecognitionService : RecognitionService() {
-    /** 当前会话；没有时为 null。只在主线程读写。 */
     private var session: Session? = null
 
-    /** 服务已经销毁：之后送到的开始不再创建下游。 */
     private var destroyed = false
 
     override fun getMaxConcurrentSessionsCount(): Int = 1
@@ -53,7 +51,6 @@ class ZetaRecognitionService : RecognitionService() {
     }
 
     private fun start(intent: Intent, caller: Callback) {
-        // 旧会话直接丢掉：它的调用方不再收到任何回调，也不收错误
         session?.let(::end)
         val target = downstream()
         if (target == null) {
@@ -80,7 +77,6 @@ class ZetaRecognitionService : RecognitionService() {
         }
     }
 
-    /** 这次转给谁：本机声明了识别服务接口的全部服务里挑一个；查不到时为 null。 */
     private fun downstream(): ComponentName? {
         val installed = runCatching {
             packageManager
@@ -93,7 +89,6 @@ class ZetaRecognitionService : RecognitionService() {
             ?.let(ComponentName::unflattenFromString)
     }
 
-    /** 结束 [ended]：它还是当前会话时才清掉、销毁下游；已经被新会话顶掉的不再碰。 */
     private fun end(ended: Session) {
         if (session !== ended) return
         session = null
@@ -103,13 +98,11 @@ class ZetaRecognitionService : RecognitionService() {
 
     private class Session(val caller: Callback, val recognizer: SpeechRecognizer)
 
-    /** 把下游的回调转给 [owner] 的调用方；[owner] 已不是当前会话时一概不转。 */
     private inner class Relay(private val owner: Session) : RecognitionListener {
         private fun forward(block: Callback.() -> Unit) {
             if (session === owner) owner.caller.safely(block)
         }
 
-        /** 转完这一条，会话就结束了。 */
         private fun finish(block: Callback.() -> Unit) {
             if (session !== owner) return
             owner.caller.safely(block)
@@ -136,7 +129,6 @@ class ZetaRecognitionService : RecognitionService() {
 
         override fun onLanguageDetection(results: Bundle) = forward { languageDetection(results) }
 
-        // 下游自定义的事件调用方不认识，不转
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
         override fun onError(code: Int) = finish { error(code) }

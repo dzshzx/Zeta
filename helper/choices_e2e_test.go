@@ -40,8 +40,6 @@ func wantModel(t *testing.T, args []string, model string) {
 	}
 }
 
-// 客户端等 conv.model 的应答超时、放弃了（手机端 60 秒）：请求已经写出去，核心照样执行。同一条连接上的 conv.* 一个一个处理，
-// 所以它总在客户端接着发的 conv.send 之前生效，第一条消息起的进程带着选的模型。
 func TestModelChoiceNotAwaitedStillPrecedesTheSend(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
@@ -55,8 +53,6 @@ func TestModelChoiceNotAwaitedStillPrecedesTheSend(t *testing.T) {
 	wantModel(t, hostedArgs(t, e, view), "sonnet")
 }
 
-// 选了模型以后核心交班（Zeta 升级、换共享文件夹）：新核心里没有这个还没发过消息的对话。客户端（hub/chat）重连时：
-// 按 key 重开答 conversation_gone，再按打开时的参数带上 choices 新开，第一条消息起的进程带着选的模型。
 func TestModelChoiceSurvivesHandover(t *testing.T) {
 	e, p := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)

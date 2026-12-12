@@ -43,7 +43,6 @@ func TestEarlierPage(t *testing.T) {
 	if got := h.texts(1); !reflect.DeepEqual(got, want) || h.state(1, "earlier") != float64(0) || h.state(1, "earlier_loading") != false {
 		t.Fatalf("条目 %v，earlier %v，earlier_loading %v", got, h.state(1, "earlier"), h.state(1, "earlier_loading"))
 	}
-	// 新的一页是一次接在最前面的替换，不是整份：客户端据此保住正看着的位置
 	h.mu.Lock()
 	var pages []map[string]any
 	for _, m := range h.client(1).msgs[before:] {
@@ -92,7 +91,6 @@ func waitLoaded(t *testing.T, h *harness, c *Conversation) {
 	waitFor(t, "历史载完", func() bool { h.settle(c); return h.state(1, "loading_history") == false })
 }
 
-// 剪的期间读出来的更早一页等剪完再接上：接在剪完以后的列表前面。
 func TestEarlierWaitsForRewind(t *testing.T) { synctest.Test(t, testEarlierWaitsForRewind) }
 func testEarlierWaitsForRewind(t *testing.T) {
 	h := newHarness(t)
@@ -151,7 +149,6 @@ func testEarlierWaitsForRewind(t *testing.T) {
 	}
 }
 
-// 打开空的新对话：整份的条目是空数组，没选的思考强度是 null（和模型一样）。
 func TestEmptyConversationEncoding(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -169,7 +166,6 @@ func TestEmptyConversationEncoding(t *testing.T) {
 	}
 }
 
-// 打开时读会话记录失败：列表里说明原因、不再显示载入中，对话照样能用；接回的托管进程也照样接上。
 func TestHistoryReadFails(t *testing.T) {
 	h := newHarness(t)
 	h.m.deps.Store.History = func(HistoryRequest) (HistoryResult, error) { return HistoryResult{}, errors.New("权限不够") }
@@ -201,7 +197,6 @@ func TestHistoryReadFails(t *testing.T) {
 	}
 }
 
-// 更早的一页读失败：应答里带原因，列表和 earlier 都不变，不再显示载入中；之后再要能照常接上。
 func TestEarlierReadFails(t *testing.T) {
 	h := newHarness(t)
 	h.history = HistoryResult{

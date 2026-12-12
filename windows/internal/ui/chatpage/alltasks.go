@@ -15,7 +15,6 @@ import (
 // 后台对话一行里写着它有几个任务在跑。面板占右边主区域；点一个任务看详情，详情和子代理页就是聊天窗格那几页
 // （taskpages.go，压在窗格的页栈上），返回回到面板；点一个对话切过去，回到聊天。
 
-// openAllTasks 打开后台任务面板（侧栏的「后台任务」）：聊天窗格上盖着的页先关掉，面板从列表开始。
 func (a *Page) openAllTasks() {
 	if p := a.pane; p != nil {
 		a.closePages(p)
@@ -23,7 +22,6 @@ func (a *Page) openAllTasks() {
 	a.shell.ShowTasks(true)
 }
 
-// leaveAllTasks 回到聊天。
 func (a *Page) leaveAllTasks() { a.shell.ShowTasks(false) }
 
 // TasksEntry 是侧栏顶上的「后台任务」：有后台对话或任务在运行时行尾是个数（同手机版侧栏入口那一行，它把两样分开写，
@@ -62,7 +60,6 @@ func (a *Page) TasksPanel(c *ui.Context) {
 	}
 }
 
-// backgroundChats 是「后台对话」一组：一行一个，下面一行是它在干什么（列着全部设备时前面是设备名），点了切过去。
 func (a *Page) backgroundChats(c *ui.Context) {
 	chats := a.hub.BackgroundChats()
 	widget.Group(c, locales.TasksBackgroundChats(len(chats)), locales.TasksBackgroundChatsFooter(), func(l *widget.List) {
@@ -80,7 +77,6 @@ func (a *Page) backgroundChats(c *ui.Context) {
 	})
 }
 
-// noTasks 是没有后台任务时的一组。
 func noTasks(c *ui.Context) {
 	widget.Group(c, "", locales.TasksListFooter(), func(l *widget.List) {
 		l.Row(widget.Row{Title: locales.TasksNone(), Summary: locales.TasksNoneSummary()})

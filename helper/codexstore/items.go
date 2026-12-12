@@ -21,8 +21,6 @@ import (
 //     实时给的一样，历史就按它们还原；response_item 是发给模型的原文，夹着注入的提示与包着多条命令的 exec 脚本。
 //   - 没写：老版本 Codex，只有 response_item，见 consumeResponseItem。
 
-// historyBase 是分叉出来的会话沿用的那段历史：会话 ThreadID 的记录里编号小于 End 的行。只有打开会话时还原它；
-// 列表预览、搜索和执行树只看分叉之后的，分叉之前的归原会话，免得两个会话重复命中。
 type historyBase struct {
 	ThreadID string `json:"thread_id"`
 	End      int    `json:"end_ordinal_exclusive"`
@@ -34,7 +32,6 @@ type ownLines struct {
 	from    int
 }
 
-// inherited 报告 rl 是不是从父会话带来的；要按先后喂每一行。
 func (o *ownLines) inherited(rl rolloutLine) bool {
 	if rl.Type != "session_meta" {
 		return rl.Ordinal < o.from
@@ -55,27 +52,24 @@ func (o *ownLines) skips(rl rolloutLine) bool {
 	return o.inherited(rl) && rl.Type != "turn_context"
 }
 
-// pendingCall 是 response_item 里还没等到输出的一次工具调用。
 type pendingCall struct {
 	id, name string
 	ts       int64
 	input    map[string]any
-	steps    int // 调用发出时已有的步骤条目数
+	steps    int
 }
 
-// itemState 是按条目还原历史时的状态。
 type itemState struct {
-	on         bool // 这份记录按条目还原
+	on         bool
 	nested     bool // exec 脚本里跑的命令都另有条目
 	userImages []transcript.Block
 	review     reviewState
 	calls      []pendingCall
 	stepIDs    map[string]bool
 	steps      int
-	agentPaths map[string]string // 派子代理的调用 → 子代理的路径
+	agentPaths map[string]string
 }
 
-// byItems 报告这份记录是不是按条目还原。
 func (m sessionMetaPayload) byItems() bool { return m.HistoryMode == "paginated" }
 
 // nestedItems 报告 exec 脚本里跑的命令是不是都另存了一条步骤：从 0.149 起如此。
@@ -85,7 +79,6 @@ func (m sessionMetaPayload) nestedItems() bool {
 	return m.byItems() && (err != nil || minor >= 149)
 }
 
-// isSubagent 报告这是不是子代理一类的会话（子代理、审查、自动审批），它们不单独列出。
 func (m sessionMetaPayload) isSubagent() bool {
 	var src any
 	_ = json.Unmarshal(m.Source, &src)
@@ -93,7 +86,6 @@ func (m sessionMetaPayload) isSubagent() bool {
 	return sub
 }
 
-// subagentRecords 记着看过的记录是不是子代理的：开头那行写好就不再变。
 var subagentRecords sync.Map
 
 // IsSubagentRecord 报告记录 path 是不是子代理一类的会话，只读开头一行；读不出来时当作不是。
@@ -129,7 +121,6 @@ func parseItemEvent(payload json.RawMessage) (it codexitem.Item, startedAt int64
 	return it, ev.StartedAtMs, ok
 }
 
-// consumeItemCompleted 处理一条 item_completed。
 func (b *timelineBuilder) consumeItemCompleted(ts int64, raw json.RawMessage) {
 	it, startedAt, ok := parseItemEvent(raw)
 	if !ok {
@@ -164,7 +155,7 @@ func (b *timelineBuilder) consumeItemCompleted(ts int64, raw json.RawMessage) {
 // reviewState 记着是不是正在审查：这期间的用户消息是 Codex 写给审查代理的要求，不是用户说的。
 type reviewState struct {
 	on   bool
-	turn bool // 审查自己的那一轮已经开始
+	turn bool
 }
 
 // turnStarted 处理一条 task_started。进入审查后的第一轮是审查自己的，再开一轮说明审查中途断了（进程被杀），没有写退出。
@@ -175,8 +166,6 @@ func (r *reviewState) turnStarted() {
 	r.turn = r.on
 }
 
-// message 按先后看每一条条目，it 是用户看得到的消息时给出角色与正文，别的都是空的。历史、列表预览与搜索都按它认消息；
-// messageMarkers 是它和 turnStarted 要看的那几种行，逐行读时先按这个筛。
 func (r *reviewState) message(it codexitem.Item) (role, text string) {
 	switch it.Type {
 	case "enteredReviewMode":
@@ -193,7 +182,6 @@ func (r *reviewState) message(it codexitem.Item) (role, text string) {
 	return "", ""
 }
 
-// read 读一条 event_msg 的 payload，返回同 message。
 func (r *reviewState) read(payload json.RawMessage) (role, text string) {
 	if it, _, ok := parseItemEvent(payload); ok {
 		return r.message(it)
@@ -231,7 +219,6 @@ func (b *timelineBuilder) addSteps(started, done int64, it codexitem.Item) {
 	}
 }
 
-// resultContent 是工具结果的内容；images 的第一张是当前这一行里的第 first 张。
 func (b *timelineBuilder) resultContent(text string, images []codexitem.Image, first int) transcript.Content {
 	var blocks []transcript.Block
 	for i, img := range images {
@@ -248,7 +235,6 @@ func (b *timelineBuilder) resultContent(text string, images []codexitem.Image, f
 	return transcript.Content{Blocks: blocks}
 }
 
-// imageBlock 是当前这一行里第 index 张图的位置，界面要看时由 ReadSessionImage 取。
 func (b *timelineBuilder) imageBlock(index int) transcript.Block {
 	return transcript.Block{Type: "image", Ref: fmt.Sprintf("%s%d.%d", b.refPrefix, b.line-1, index)}
 }
@@ -291,7 +277,6 @@ func (b *timelineBuilder) consumeModelItem(ts int64, raw json.RawMessage) {
 	}
 }
 
-// consumeCallOutput 处理调用 callID 的输出：已有步骤条目的不用看，大多数是这种，不解析它的内容。
 func (b *timelineBuilder) consumeCallOutput(ts int64, callID string, raw json.RawMessage) {
 	i := slices.IndexFunc(b.items.calls, func(c pendingCall) bool { return c.id == callID })
 	if i < 0 {
@@ -313,7 +298,6 @@ func (b *timelineBuilder) consumeCallOutput(ts int64, callID string, raw json.Ra
 	b.addCallOutput(ts, c.id, b.resultContent(cmp.Or(b.items.agentPaths[c.id], text), images, 0))
 }
 
-// onlyCall 报告工具 name 是不是从来没有另外的步骤条目：这些不用等输出就能显示。
 func onlyCall(name string) bool {
 	switch name {
 	case "wait": // exec 脚本的等待，和旧版等子代理的 wait 同名
@@ -325,14 +309,12 @@ func onlyCall(name string) bool {
 	return ok && (t.Kind == harnessdef.ToolSubagent || t.Kind == harnessdef.ToolManageSubagent)
 }
 
-// showPending 显示还没有输出的调用：正在跑的，或者中途被停下的。之后读到它的步骤或输出时编号相同，界面认得是同一次。
 func (b *timelineBuilder) showPending() {
 	calls := slices.Clone(b.items.calls)
 	b.flushCalls()
 	b.items.calls = calls
 }
 
-// flushCalls 把到记录末尾还没有输出的调用补成没有结果的步骤。
 func (b *timelineBuilder) flushCalls() {
 	for _, c := range b.items.calls {
 		if !onlyCall(c.name) && !b.hasOwnStep(c) {
@@ -342,7 +324,6 @@ func (b *timelineBuilder) flushCalls() {
 	b.items.calls = nil
 }
 
-// addLoneCall 显示没有步骤条目的调用；只跑一条命令的 exec 脚本显示成那条命令。
 func (b *timelineBuilder) addLoneCall(c pendingCall) {
 	if script, _ := c.input["command"].(string); c.name == "exec" && len(execTool.FindAllStringIndex(script, 2)) == 1 {
 		if command := scriptCommand(script); command != "" {
@@ -352,7 +333,6 @@ func (b *timelineBuilder) addLoneCall(c pendingCall) {
 	b.addCall(c)
 }
 
-// hasOwnStep 报告调用 c 做的事已经由步骤条目给出，不用再显示一遍。
 func (b *timelineBuilder) hasOwnStep(c pendingCall) bool {
 	if hiddenCall(c.name, b.items.nested) {
 		return true
@@ -363,13 +343,12 @@ func (b *timelineBuilder) hasOwnStep(c pendingCall) bool {
 	return b.items.stepIDs[c.id]
 }
 
-// hiddenCall 报告工具 name 的调用是不是从来不单独成一步；nested 见 nestedItems。历史与执行树的步数都按它。
 func hiddenCall(name string, nested bool) bool {
 	switch name {
 	case "exec", "wait":
 		return nested
 	case "request_user_input_async", "send_user_message_async":
-		return true // 问题本身是一条回复
+		return true
 	}
 	return false
 }
@@ -477,7 +456,7 @@ func (b *timelineBuilder) consumeBase(base historyBase) {
 	b.own = ownLines{}
 	defer func() {
 		b.line, b.refPrefix, b.items, b.forkDepth, b.own = own.line, own.refPrefix, own.items, own.forkDepth, own.own
-		b.tl.openTurnID = "" // 分叉时原会话还在跑的那一轮不归这个会话
+		b.tl.openTurnID = ""
 	}()
 	for {
 		raw, err := rr.nextLine()
@@ -491,17 +470,14 @@ func (b *timelineBuilder) consumeBase(base historyBase) {
 	b.flushCalls()
 }
 
-// maxForkDepth 防止记录互相引用时停不下来。
 const maxForkDepth = 32
 
-// execCommand、execTool 认 exec 脚本里跑的命令、调用的工具。
 var (
 	execCommand = regexp.MustCompile("\\bcmd[\"']?\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)'|`((?:[^`\\\\]|\\\\.)*)`)")
 	execTool    = regexp.MustCompile(`\btools\.(\w+)`)
 	jsEscapes   = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\"`, `"`, `\'`, "'", "\\`", "`", `\$`, "$")
 )
 
-// scriptCommand 是 exec 脚本 script 里跑的第一条命令，没有写成字面量的命令时为空。
 func scriptCommand(script string) string {
 	m := execCommand.FindStringSubmatch(script)
 	if m == nil {
@@ -510,7 +486,6 @@ func scriptCommand(script string) string {
 	return jsEscapes.Replace(m[1] + m[2] + m[3])
 }
 
-// scriptTool 是 exec 脚本 script 里调用的第一个工具，没有时为空。
 func scriptTool(script string) string {
 	if m := execTool.FindStringSubmatch(script); m != nil {
 		return m[1]
