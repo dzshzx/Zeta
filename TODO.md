@@ -22,11 +22,6 @@
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
 
-### 在高负载下复现
-
-- [ ] **查清搜索旧会话标题时偶尔只扫到第一份记录就超时的问题。**（起点 `helper/search_test.go` 的 `TestSearchOlderTitlesNotStarvedBySlowTopSession`）
-- [ ] **查清新建项目目录后偶尔收不到会话列表更新的问题。**（起点 `helper/serve_test.go` 的 `TestServeWatchWaitsForTheProjectsDirectory`）
-
 ## 排队
 
 ### 会话、桥接与工具链

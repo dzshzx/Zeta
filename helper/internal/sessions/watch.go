@@ -167,7 +167,7 @@ func (w *SessionWatch) run() {
 			_ = w.notify.Close()
 		}
 	}()
-	w.ensureWatches()
+	w.ensureWatches(w.wantedDirs)
 	if w.publish(true) != nil {
 		return
 	}
@@ -195,13 +195,13 @@ func (w *SessionWatch) run() {
 				continue
 			}
 		case <-w.again:
-			w.ensureWatches()
+			w.ensureWatches(w.wantedDirs)
 			if w.publish(true) != nil {
 				return
 			}
 			continue
 		}
-		w.ensureWatches()
+		w.ensureWatches(w.wantedDirs)
 		if w.publish(false) != nil {
 			return
 		}
@@ -275,13 +275,23 @@ func existingParent(p, home string) string {
 	}
 }
 
-func (w *SessionWatch) ensureWatches() {
+// ensureWatches 按 wanted 列出的目录登记监听。列出之后、登记上级目录之前新建的子目录不会有事件，
+// 所以登记了新目录就重列一遍，直到没有新的可登记。
+func (w *SessionWatch) ensureWatches(wanted func() map[string]uint32) {
 	if w.notify == nil {
 		w.blind = true
 		return
 	}
-	w.blind = false
-	want := w.wantedDirs()
+	for {
+		w.blind = false
+		if !w.syncWatches(wanted()) {
+			return
+		}
+	}
+}
+
+// syncWatches 让登记的监听与 want 一致，返回是否登记了新目录。
+func (w *SessionWatch) syncWatches(want map[string]uint32) (added bool) {
 	fd := int(w.notify.Fd())
 	for dir, have := range w.watched {
 		if mask, ok := want[dir]; !ok || mask != have.mask || !fsutil.IsDirFollow(dir) {
@@ -299,7 +309,9 @@ func (w *SessionWatch) ensureWatches() {
 			continue
 		}
 		w.watched[dir] = watch{wd: int32(wd), mask: mask}
+		added = true
 	}
+	return added
 }
 
 // Snapshot 拍一次当前会话列表快照（测试或一次性拉取使用）。

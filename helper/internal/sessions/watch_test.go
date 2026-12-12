@@ -1,6 +1,8 @@
 package sessions
 
 import (
+	"maps"
+	"os"
 	"slices"
 	"testing"
 
@@ -39,5 +41,30 @@ func TestSessionWatchForcedItems(t *testing.T) {
 	remove, _ := got["remove"].([]string)
 	if len(upsert) != 1 || upsert[0]["id"] != sessionA || !slices.Equal(remove, []string{gone}) {
 		t.Fatalf("Force 后发的：%v", got)
+	}
+}
+
+// 列出目录之后、登记上级目录之前才建的项目目录没有事件可等，登记完要重列一遍把它补上。
+func TestSessionWatchCatchesDirCreatedWhileRegistering(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	if err := os.MkdirAll(e.Root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := &SessionWatch{e: e, watched: map[string]watch{}}
+	w.open()
+	if w.notify == nil {
+		t.Fatal("inotify 打不开")
+	}
+	defer w.notify.Close()
+	late := e.Root + "/-late"
+	w.ensureWatches(func() map[string]uint32 {
+		want := w.wantedDirs()
+		if err := os.MkdirAll(late, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return want
+	})
+	if _, ok := w.watched[late]; !ok {
+		t.Fatalf("没有监听刚建的项目目录，已监听 %v", slices.Sorted(maps.Keys(w.watched)))
 	}
 }

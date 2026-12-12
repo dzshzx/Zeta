@@ -546,3 +546,15 @@ func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
 		t.Fatal("等不到 OnSaved")
 	}
 }
+
+// 登录进程给出网址后马上退出，两个通道同时就绪：每次都以网址为准，不报没有网址。
+func TestWaitURLPrefersURLOverExit(t *testing.T) {
+	for range 64 { // select 在就绪的通道里随机挑，一次看不出来
+		run := &loginRun{url: make(chan string, 1), done: make(chan struct{}), timeouts: Timeouts{}.withDefaults()}
+		run.url <- "https://example.com/auth"
+		close(run.done)
+		if u, err := run.waitURL(); err != nil || u != "https://example.com/auth" {
+			t.Fatalf("waitURL = %q, %v", u, err)
+		}
+	}
+}
