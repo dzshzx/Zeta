@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
 data class ClaudeDefaults(
     /** model；null 是没设，用 Claude Code 内置的默认模型。 */
     val model: String?,
-    /** permissions.defaultMode；null 是没设（逐项确认）。Antigravity 是 agentMode 对应的四种之一，没写时核心答 auto。 */
+    /** permissions.defaultMode；null 是没设，按工具描述的默认模式。Antigravity 是 agentMode 对应的四种之一，没写时核心答 auto。 */
     val permissionMode: String?,
     /** 按模型存的思考强度（modelSettings.<模型>.effortLevel），按文件里的顺序；/effort 存为默认时写这里。 */
     val efforts: Map<String, String>,

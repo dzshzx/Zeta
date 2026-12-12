@@ -2,7 +2,6 @@ package com.dzshzx.zeta.phone.tools
 
 import android.app.Application
 import android.content.Context
-import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.arr
@@ -427,11 +426,8 @@ internal object ScheduleTools : PhoneToolGroup {
         return validateMode(raw, targetHarness)
     }
 
-    private fun defaultScheduleMode(targetHarness: String): String {
-        val desc = Harnesses.desc(targetHarness)
-        return desc.modeForRisk(HarnessOption.RISK_AUTO)
-            ?: desc.defaultMode.ifEmpty { Schedules.DEFAULT_MODE }
-    }
+    private fun defaultScheduleMode(targetHarness: String): String =
+        Harnesses.desc(targetHarness).autoModeOr(Schedules.DEFAULT_MODE)
 
     private fun allowAll(input: JsonObject, targetHarness: String): Boolean {
         val value = input.bool("allow_all") ?: false

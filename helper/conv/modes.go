@@ -54,9 +54,8 @@ func (m *modes) defaultMode() string {
 	return m.claudeDefault()
 }
 
-// switchTo：要把进程切到 mode 时返回 true（要发 set_permission_mode）；mode 为空或进程已经是了返回 false。
+// switchTo：要把进程切到 mode（规整过的）时返回 true（要发 set_permission_mode）；mode 为空或进程已经是了返回 false。
 func (m *modes) switchTo(mode string) bool {
-	mode = m.normalize(mode)
 	if mode == "" || mode == m.process {
 		return false
 	}

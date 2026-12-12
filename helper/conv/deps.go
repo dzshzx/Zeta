@@ -115,7 +115,7 @@ type PollConfig struct {
 // 不按名字分支：某一样为 nil 就是这种工具没有它，入口照样能调，答「没有」。不依赖主机的（能做什么、进程怎么起）在
 // helper/harnessdef（Conversation.def）。
 type Harness struct {
-	// DefaultMode 是这种工具设置里新对话的默认权限模式，没设时为空
+	// DefaultMode 是这种工具设置里新对话的默认权限模式，没设时为空或这种工具的默认
 	DefaultMode func() string
 	// Quota 收下这种工具给的这台主机的订阅额度（核心里接到额度存储，quota.get 读的那份）：输出里的 rate_limit_event、
 	// 起进程时顺便问的 get_usage。nil 时这些不管，起进程时也不问额度

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 type cmdApprovalParams struct {
@@ -254,9 +255,11 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	}
 	_ = json.Unmarshal(resp, &perm)
 	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(perm.UpdatedPermissions)
-	if setMode != "" && validPermissionMode(setMode) {
-		b.userMode = normalizePermissionMode(setMode)
-		b.emitModeStatus()
+	if setMode != "" {
+		if mode, ok := harnessdef.NormalizeCodexMode(setMode); ok {
+			b.userMode = mode
+			b.emitModeStatus()
+		}
 	}
 
 	if pp.kind == "permissions" {

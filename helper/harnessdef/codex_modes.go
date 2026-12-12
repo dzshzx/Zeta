@@ -14,22 +14,36 @@ const (
 	CodexReviewerAuto      = "auto_review"
 )
 
-// NormalizeCodexMode 把权限模式的名字规整成上面两种之一；空串是默认的完全放行，不认识的 ok 为假。
-// 另认别的工具的模式名和旧版本的名字（正在跑的旧进程、旧版客户端还会报来）：原来就是全部放行的还是完全放行，其余都是自动审批。
-func NormalizeCodexMode(mode string) (string, bool) {
-	switch strings.TrimSpace(mode) {
-	case "", CodexModeFullAccess, "danger-full-access", "bypassPermissions":
-		return CodexModeFullAccess, true
-	case CodexModeAutoReview, "auto", "full-auto", "on-request", "default", "acceptEdits", "read-only", "plan":
-		return CodexModeAutoReview, true
-	default:
-		return "", false
-	}
+// codexModeAliases 是旧版本的名字（存着的定时任务、正在跑的旧进程、旧版客户端还会报来）和别的工具的模式名现在算哪种：
+// 原来就是全部放行的还是完全放行，其余都是自动审批。随工具描述下发（HarnessInfo.ModeAliases），客户端换算存着的旧名字也照它。
+var codexModeAliases = map[string]string{
+	"danger-full-access": CodexModeFullAccess,
+	"bypassPermissions":  CodexModeFullAccess,
+	"full-auto":          CodexModeAutoReview,
+	"on-request":         CodexModeAutoReview,
+	"read-only":          CodexModeAutoReview,
+	"auto":               CodexModeAutoReview,
+	"default":            CodexModeAutoReview,
+	"acceptEdits":        CodexModeAutoReview,
+	"plan":               CodexModeAutoReview,
 }
 
-// CodexReviewer 是权限模式 mode 对应的 approvals_reviewer；不认识的按用户本人。
+// NormalizeCodexMode 把权限模式的名字规整成上面两种之一；空串是默认的完全放行，不认识的 ok 为假。
+func NormalizeCodexMode(mode string) (string, bool) {
+	mode = strings.TrimSpace(mode)
+	switch mode {
+	case "":
+		return CodexModeFullAccess, true
+	case CodexModeAutoReview, CodexModeFullAccess:
+		return mode, true
+	}
+	norm, ok := codexModeAliases[mode]
+	return norm, ok
+}
+
+// CodexReviewer 是规整过的权限模式 mode 对应的 approvals_reviewer。
 func CodexReviewer(mode string) string {
-	if norm, _ := NormalizeCodexMode(mode); norm == CodexModeAutoReview {
+	if mode == CodexModeAutoReview {
 		return CodexReviewerAuto
 	}
 	return CodexReviewerUser

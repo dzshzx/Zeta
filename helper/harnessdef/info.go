@@ -190,6 +190,7 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		PermissionModes:        optionValues(modeOpts),
 		PermissionModeOptions:  modeOpts,
 		DefaultMode:            CodexModeFullAccess,
+		ModeAliases:            codexModeAliases,
 		ModeUnset:              option("", locales.M("harnessModeUnsetPermissions")),
 		AutoCompactLimitScopes: autoCompactLimitScopes,
 		FallbackModels: []sessionproto.HarnessOption{

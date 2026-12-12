@@ -670,6 +670,17 @@
         }
       ],
       "default_mode": "full-access",
+      "mode_aliases": {
+        "acceptEdits": "auto-review",
+        "auto": "auto-review",
+        "bypassPermissions": "full-access",
+        "danger-full-access": "full-access",
+        "default": "auto-review",
+        "full-auto": "auto-review",
+        "on-request": "auto-review",
+        "plan": "auto-review",
+        "read-only": "auto-review"
+      },
       "mode_unset": {
         "value": "",
         "label": "默认权限",

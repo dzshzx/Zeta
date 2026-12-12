@@ -31,6 +31,8 @@ type HarnessInfo struct {
 	PermissionModeOptions []HarnessOption `json:"permission_mode_options,omitempty"`
 	// DefaultMode 是没设权限模式时工具用的那个
 	DefaultMode string `json:"default_mode"`
+	// ModeAliases 是这种工具还认的别的模式名（旧版本的、别的工具的）现在算哪种；客户端存着旧名字时照它换
+	ModeAliases map[string]string `json:"mode_aliases,omitempty"`
 	// ModeUnset 是还没选权限模式、进程也还没报时输入栏模式按钮上的叫法（Value 为空）
 	ModeUnset HarnessOption `json:"mode_unset"`
 	// ToolPermissions 是新对话默认值里「默认工具放行」的几档（Caps.ToolPermission 为真时才有），按菜单里的先后；保留供旧客户端兼容解码

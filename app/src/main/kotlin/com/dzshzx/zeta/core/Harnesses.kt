@@ -73,9 +73,9 @@ object Harnesses {
     /**
      * 按工具能力与风险等级规整存下来的权限模式与全部放行：
      * - 没有「全部放行」的工具一律关掉 [allowAll]；
-     * - [mode] 已在目标工具的模式表中时直接保留；
-     * - 否则按原模式的风险等级映射：目标工具有全部放行且原模式是 danger 时拆成 auto + allowAll=true；
-     *   其他已识别风险映射到目标工具同风险档位或默认模式，默认就是完全放行的工具（Codex）取它的自动档，不悄悄放宽； 无法识别的非法模式原样保留供校验报错。
+     * - [mode] 已在目标工具的模式表中时直接保留，是它认得的旧名字（[HarnessDesc.modeAliases]）时换成现用的；
+     * - 否则按原模式的风险等级映射（原工具的旧名字先换成现用的）：目标工具有全部放行且原模式是 danger 时拆成 auto + allowAll=true；
+     *   其他已识别风险映射到目标工具同风险档位，没有那一档的取它的自动档，不悄悄放宽；无法识别的非法模式原样保留供校验报错。
      */
     fun normalizePermission(
         harness: String,
@@ -85,19 +85,19 @@ object Harnesses {
         val d = desc(harness)
         val effectiveAllowAll = allowAll && d.caps.allowAll
         if (mode in d.permissionModes) return mode to effectiveAllowAll
-        val risk =
-            permissionModeRisk(mode).ifEmpty {
-                return mode to effectiveAllowAll
-            }
-        if (d.caps.allowAll && risk == HarnessOption.RISK_DANGER) {
-            val autoMode = d.modeForRisk(HarnessOption.RISK_AUTO) ?: d.defaultMode.ifEmpty { mode }
-            return autoMode to true
+        d.modeAliases[mode]?.let {
+            return it to effectiveAllowAll
         }
-        val fallback =
-            d.defaultMode.takeIf { d.permissionModeRisk(it) != HarnessOption.RISK_DANGER }
-                ?: d.modeForRisk(HarnessOption.RISK_AUTO)
-        val mapped = d.modeForRisk(risk) ?: fallback.orEmpty().ifEmpty { mode }
-        return mapped to effectiveAllowAll
+        val risk =
+            permissionModeRisk(mode)
+                .ifEmpty {
+                    permissionModeRisk(ALL.firstNotNullOfOrNull { desc(it).modeAliases[mode] })
+                }
+                .ifEmpty {
+                    return mode to effectiveAllowAll
+                }
+        if (d.caps.allowAll && risk == HarnessOption.RISK_DANGER) return d.autoModeOr(mode) to true
+        return (d.modeForRisk(risk) ?: d.autoModeOr(mode)) to effectiveAllowAll
     }
 
     /** 全部放行开着（[on]）、工具也有这一项时为真：没有全部放行的工具一律当关着。 */
@@ -246,6 +246,8 @@ data class HarnessDesc(
     val permissionModeOptions: List<HarnessOption> = emptyList(),
     /** 没设时的默认模式 */
     val defaultMode: String = "",
+    /** 还认的别的模式名（旧版本的、别的工具的）现在算哪种 */
+    val modeAliases: Map<String, String> = emptyMap(),
     /** 默认工具放行的几档（只有 [HarnessCaps.toolPermission] 的工具有） */
     val toolPermissions: List<String> = emptyList(),
     /** 结构化默认工具放行选项（含本地化叫法）；缺失时回退 [toolPermissions] */
@@ -289,6 +291,10 @@ data class HarnessDesc(
 
     fun modeForRisk(risk: String): String? =
         resolvedPermissionModeOptions.firstOrNull { it.risk == risk }?.value
+
+    /** 自动放行的那档；没有时是工具的默认，描述缺失时是 [fallback]。 */
+    fun autoModeOr(fallback: String): String =
+        modeForRisk(HarnessOption.RISK_AUTO) ?: defaultMode.ifEmpty { fallback }
 
     val commonTools: List<HarnessTool>
         get() = tools.filter { it.common }
@@ -351,6 +357,7 @@ data class HarnessDesc(
                 permissionModes = wire.permissionModes.orEmpty(),
                 permissionModeOptions = optionsOf(wire.permissionModeOptions),
                 defaultMode = wire.defaultMode,
+                modeAliases = wire.modeAliases.orEmpty(),
                 toolPermissions = wire.toolPermissions.orEmpty(),
                 toolPermissionOptions = optionsOf(wire.toolPermissionOptions),
                 artifactReviewPolicies = optionsOf(wire.artifactReviewPolicies),
