@@ -17,6 +17,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -27,6 +28,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -194,7 +196,13 @@ class AssistantScreenTest {
             answer += "字"
             compose.waitForIdle()
         }
-        compose.onNodeWithText("答字字字字字", substring = true).assertExists()
+        // 流式的字在后台线程解析，解析完才画上，主线程空闲不等于已经画上
+        awaitMain {
+            compose
+                .onAllNodesWithText("答字字字字字", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
         assertEquals("流式出字时建议行不重组", before, reads[0])
     }
 
