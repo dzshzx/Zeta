@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -368,6 +369,7 @@ func coreEnv(t *testing.T) (*env, core.Paths) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv(core.DirEnv, dir+"/core")
 	t.Setenv(testMainEnv, "1")
+	installTestCore(t, e)
 	p, err := core.Locate(e.Home, e.Name)
 	if err != nil {
 		t.Fatal(err)
@@ -497,7 +499,7 @@ func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
 // zeta-helper core：已有核心在听时新起的直接退出；收到 SIGTERM 时退出码 0、删掉套接字文件。
 func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 	_, p := coreEnv(t)
-	exe, _ := os.Executable()
+	exe, _ := coreExecutable()
 	first := exec.Command(exe, "core")
 	done, err := ready.Start(first, time.Now().Add(5*time.Second))
 	if err != nil {
@@ -550,4 +552,28 @@ func TestClosingServeInterruptsBlockedRelay(t *testing.T) {
 			t.Fatal("客户端不读输出时转发协程无法退出")
 		}
 	})
+}
+
+func installTestCore(t *testing.T, e *env) {
+	t.Helper()
+	src, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(e.Home, ".cache", e.Name, "bin", "zeta-helper-test")
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(src, dst); err != nil {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, data, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := coreExecutable
+	coreExecutable = func() (string, error) { return dst, nil }
+	t.Cleanup(func() { coreExecutable = saved })
 }

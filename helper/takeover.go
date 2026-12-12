@@ -2,7 +2,6 @@ package main
 
 import (
 	"net"
-	"os"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
@@ -17,7 +16,7 @@ type takeover struct {
 }
 
 func cmdCoreTakeover(e *harness.Env, o *fsutil.Emitter) error {
-	exe, err := os.Executable()
+	exe, err := coreExecutable()
 	if err != nil {
 		return err
 	}
