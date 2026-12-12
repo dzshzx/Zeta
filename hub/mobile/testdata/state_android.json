@@ -51,7 +51,7 @@
       "cwd": "/home/me/notes",
       "preview": "[图片]",
       "preview_code": "previewImage",
-      "session_link": "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记"
+      "session_link": "Antigravity conversation s2 | cwd: /home/me/notes | host: pc-host | title: 整理笔记"
     }
   ],
   "problem": "",
@@ -182,7 +182,7 @@
       "occupant": null,
       "handing": false,
       "handoff_problem": "",
-      "session_link": "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记",
+      "session_link": "Antigravity conversation s2 | cwd: /home/me/notes | host: pc-host | title: 整理笔记",
       "key": "k-7",
       "loading_history": true,
       "chosen_model": "gemini-3-pro",

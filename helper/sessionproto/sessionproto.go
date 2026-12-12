@@ -114,7 +114,7 @@ func NormalizeHarness(h string) string {
 	}
 }
 
-// SessionLinkHead 是会话链接第一行里会话号前面的说法：说清是哪种工具的会话，后面直接接会话号。
+// SessionLinkHead 是会话链接中会话号前面的说法：说清是哪种工具的会话，后面直接接会话号。
 // 链接给另一个会话里的模型读，用固定的英文写法。
 func SessionLinkHead(harness string) string {
 	switch NormalizeHarness(harness) {

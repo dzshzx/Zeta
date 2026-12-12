@@ -10,8 +10,8 @@ import (
 // Link 是对话菜单里「复制会话链接」复制出去的那个会话：贴给另一个 Claude Code 或 Antigravity 会话，它不用把会话全列一遍
 // 就能找到这个会话、读它的记录、给它发消息。
 //
-// 文字给模型读，用固定的英文写法，不随界面语言变。各行的依据（Claude Code 2.1.333、agy 1.5.20 实测）：
-//   - 第一行是工具和会话号。会话号是两种工具找记录的钥匙：Claude Code 的在 ~/.claude/projects/<目录>/<会话号>.jsonl，
+// 文字给模型读，用固定的英文写法，不随界面语言变。各字段的依据（Claude Code 2.1.333、agy 1.5.20 实测）：
+//   - 开头是工具和会话号。会话号是两种工具找记录的钥匙：Claude Code 的在 ~/.claude/projects/<目录>/<会话号>.jsonl，
 //     Antigravity 的在 ~/.gemini/antigravity-cli/brain/<会话号>/；续接也按它（claude --resume、agy --conversation）。
 //     Claude Code 的 SendMessage 不认会话号，认的是 ~/.claude/sessions 里这个会话号登记的名字，那个名字只在进程活着时登记，
 //     复制下来以后进程可能已经换了，所以不写进来，由读的一方按会话号去查。
@@ -26,7 +26,7 @@ type Link struct {
 	Title   string
 }
 
-// linkTitleMax 是 title 一行最多留多少个字，再长的截断加省略号。
+// linkTitleMax 是 title 字段最多留多少个字，再长的截断加省略号。
 const linkTitleMax = 80
 
 // Link 是这个对话的会话链接（Host 由调用方按对话所在的设备填）。
@@ -36,20 +36,21 @@ func (s State) Link() Link {
 
 // String 是放进剪贴板的文字；还没有会话号（空白新对话、还没开始的分支）时为空，界面据此不显示这一项。
 func (l Link) String() string {
-	if l.Session == "" {
+	session := oneLine(l.Session)
+	if session == "" {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(sessionproto.SessionLinkHead(l.Harness))
-	b.WriteString(l.Session)
-	line := func(key, value string) {
+	b.WriteString(session)
+	field := func(key, value string) {
 		if value = oneLine(value); value != "" {
-			b.WriteString("\n" + key + ": " + value)
+			b.WriteString(" | " + key + ": " + value)
 		}
 	}
-	line("cwd", l.Cwd)
-	line("host", l.Host)
-	line("title", clip(oneLine(l.Title), linkTitleMax))
+	field("cwd", l.Cwd)
+	field("host", l.Host)
+	field("title", clip(oneLine(l.Title), linkTitleMax))
 	return b.String()
 }
 

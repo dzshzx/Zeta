@@ -88,12 +88,12 @@ class HubChatDecoderTest {
     /** 会话链接照中枢给的原样解出来，「更多」菜单据此决定有没有「复制会话链接」。 */
     @Test
     fun sessionLink() {
-        val link = "Claude Code session s1\\ncwd: /w"
+        val link = "Claude Code session s1 | cwd: /w"
         val chat =
             HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","session_link":"$link"}"""))
                 .conversations
                 .single()
-        assertEquals("Claude Code session s1\ncwd: /w", chat.state.sessionLink)
+        assertEquals(link, chat.state.sessionLink)
     }
 
     /** 输入栏的模式清单、按钮文案和本对话全部放行照中枢给的解出来；Claude Code 对话没有 allow_all，是 null；allow_all 不是对象时报错。 */

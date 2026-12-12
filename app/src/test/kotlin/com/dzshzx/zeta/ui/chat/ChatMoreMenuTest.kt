@@ -119,7 +119,7 @@ class ChatMoreMenuTest : ComposeUiTest() {
     @Test
     fun copySessionLinkPutsTheLinkOnTheClipboard() {
         show()
-        val link = "Claude Code session s-link\ncwd: /workspace/claude"
+        val link = "Claude Code session s-link | cwd: /workspace/claude"
         compose.runOnUiThread {
             runtime.conversations.current.core { it.copy(session = "s-link", sessionLink = link) }
         }

@@ -183,7 +183,7 @@ func TestProbeAddListOpen(t *testing.T) {
 	if fg == nil || fg.Session != "s1" || fg.Backend != id || fg.Title != "第一个" {
 		t.Fatalf("对话 %+v", fg)
 	}
-	if want := "Claude Code session s1\ncwd: /home/me/w\nhost: me@box\ntitle: 第一个"; fg.SessionLink != want {
+	if want := "Claude Code session s1 | cwd: /home/me/w | host: me@box | title: 第一个"; fg.SessionLink != want {
 		t.Fatalf("会话链接 %q，要的是 %q", fg.SessionLink, want)
 	}
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
