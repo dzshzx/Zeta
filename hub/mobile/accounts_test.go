@@ -3,6 +3,7 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -102,7 +103,7 @@ func TestAccountsSwitch(t *testing.T) {
 		len(v.Quota.Windows) != 1 || v.Quota.Windows[0].Percent != "42%" || v.Quota.Windows[0].Severity != "warning" {
 		t.Fatalf("打开时 %+v", v)
 	}
-	if h := v.Quota.Headline; h == nil || *h != v.Quota.Windows[0] {
+	if h := v.Quota.Headline; h == nil || !reflect.DeepEqual(*h, v.Quota.Windows[0]) {
 		t.Fatalf("只能显示一个时 %+v", h)
 	}
 	if len(v.Relays) != 1 || v.Relays[0].KeyEditable || v.Relay != "" {

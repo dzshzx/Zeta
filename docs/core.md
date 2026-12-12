@@ -20,3 +20,9 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 - **进程不随核心重启而结束**：对话 CLI / 桥接由 `zeta-helper host-run` 托管，`serve` / `core` 重启、升级或崩溃不中断进行中的对话。`serve` 仅在自身构建序号严格新于运行中核心时触发 `core.handover`；新核心只接回活跃对话（回答中、待确认、有后台任务），闲置托管进程由看门狗按 `~/.config/<ZETA_NAME>/idle-minutes` 回收。
 - **Android 挂载命名空间顺序**：手机端每次进 Debian 使用独立 `unshare -m`。共享文件夹增删后，对看不到新挂载的对话必须**先 `conv.end`、再 `zeta-helper core-takeover`**；顺序反了新核心不接闲置进程导致无法结束，下次启动仍会接回旧挂载的进程。
 - **Android 划掉重拉不启中枢**：HyperOS 划掉最近任务（`SwipeUpClean`）后约 1 秒会因无障碍/数字助理绑定重拉进程，此时不主动拉起 `zeta-hub`（`core/SwipedAway.kt`），待用户打开界面或触发后台能力时再启。
+
+## Antigravity 的额度和后台命令
+
+- 额度窗口里，`remaining` 是剩余次数，零次也是有效读数。`unavailable` 表示缺少读数。这两种情况下 `used` 为 `null`，不画进度条，不向用量统计写入百分比。按次窗口到期后须重新查询才能知道余额。
+- `manage_task` 调用成功只代表请求处理完毕。主动停止有明确的取消回执，跳过停止或只给出 `DONE` 与日志路径时，要等父会话的退出码才能区分执行成功与失败。
+- ACP 的 `usage_update.used` 表示当前上下文占用。`_meta.antigravity.turnUsage` 为本轮累计用量，只有轮外回复取最后一次推送结算。普通轮次以 `session/prompt` 应答为准。

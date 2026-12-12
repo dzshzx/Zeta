@@ -66,6 +66,8 @@ type Look struct {
 	Path string `json:"path,omitempty"`
 	// HasDetail 指示该工具调用是否存在可展开的详情正文（由核心与 Detail 生成规则同口径计算），供精简推送后客户端判断是否可展开。
 	HasDetail bool `json:"has_detail,omitempty"`
+	// ResultInDetail 表示详情包含最终结果，加载成功后替换预览。
+	ResultInDetail bool `json:"result_in_detail,omitempty"`
 	// Swarm：这一步给协同工作板加了成员，客户端在对话里第一次出现的地方留一行记录，点了打开工作板。
 	Swarm bool `json:"swarm,omitempty"`
 }

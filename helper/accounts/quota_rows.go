@@ -9,11 +9,14 @@ import (
 // UsageRow 是各工具构造 get_usage 兼容载荷与多桶 rate_limit_event 时共用的单条额度窗口行，
 // JSON 结构与 ParseUsage / ApplyEvent 读取的 rate_limits.limits 对齐。
 type UsageRow struct {
+	Remaining   *int64 `json:"remaining,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+
 	Kind          string         `json:"kind"`
 	Group         string         `json:"group"`
 	LimitID       string         `json:"limit_id,omitempty"`
 	WindowSeconds int            `json:"window_seconds,omitempty"`
-	Percent       float64        `json:"percent"`
+	Percent       *float64       `json:"percent"`
 	Step          *float64       `json:"step,omitempty"`
 	ResetsAt      string         `json:"resets_at"`
 	Active        bool           `json:"is_active,omitempty"`
@@ -47,7 +50,7 @@ func NewUsageRow(kind, group, scope string, windowSeconds int, percent float64, 
 		Kind:          kind,
 		Group:         group,
 		WindowSeconds: windowSeconds,
-		Percent:       ClampPercent(percent),
+		Percent:       new(ClampPercent(percent)),
 		ResetsAt:      resetsAt,
 	}
 	if scope != "" {

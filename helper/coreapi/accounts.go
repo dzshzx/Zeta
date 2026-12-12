@@ -270,6 +270,10 @@ func (s *Severity) UnmarshalText(b []byte) error {
 
 // QuotaWindow 是订阅额度的一个窗口：5 小时、每周、每周里按模型分的……种类和次序都照服务器给的。
 type QuotaWindow struct {
+	// 次数与比例互斥。次数为零仍有读数，Unavailable 表示两者都没有。
+	Remaining   *int64 `json:"remaining,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+
 	Kind  string `json:"kind"`
 	Group string `json:"group"`
 	// Scope 是按模型或入口分的窗口的显示名，不分的为空。
@@ -293,8 +297,21 @@ func (w QuotaWindow) LabelIn(locale string) string {
 	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(locale, w.Label)
 }
 
+// Ratio 仅在上游提供比例时返回进度条的值。
+func (w QuotaWindow) Ratio() *float64 {
+	if w.Unavailable || w.Remaining != nil {
+		return nil
+	}
+	return &w.Used
+}
+
 // PercentText 是界面上显示的已用百分数（不带百分号），按上游读数精度取小数位，见 FormatPercent。
-func (w QuotaWindow) PercentText() string { return FormatPercent(w.Used*100, w.Step) }
+func (w QuotaWindow) PercentText() string {
+	if w.Unavailable || w.Remaining != nil {
+		return ""
+	}
+	return FormatPercent(w.Used*100, w.Step)
+}
 
 // percentDigits 是读数精度步长 step（百分点）对应的显示小数位：step 有几位小数就显示几位，最多 2 位；
 // 连续浮点、不知道精度（step 为 0）或步长细于 0.01 时取 2 位。
@@ -378,6 +395,10 @@ func (s QuotaSnapshot) At(now time.Time) QuotaSnapshot {
 		out.Windows = make([]QuotaWindow, len(s.Windows))
 		for i, w := range s.Windows {
 			if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
+				if w.Remaining != nil {
+					w.Remaining = nil
+					w.Unavailable = true
+				}
 				w.Used, w.ResetsAt, w.Severity, w.Active = 0, time.Time{}, SeverityNormal, false
 			}
 			out.Windows[i] = w
@@ -394,6 +415,12 @@ func (s QuotaSnapshot) At(now time.Time) QuotaSnapshot {
 func (s QuotaSnapshot) Headline() (w QuotaWindow, ok bool) {
 	if len(s.Windows) == 0 {
 		return QuotaWindow{}, false
+	}
+	if slices.ContainsFunc(s.Windows, func(w QuotaWindow) bool { return w.Unavailable }) {
+		available := slices.DeleteFunc(slices.Clone(s.Windows), func(w QuotaWindow) bool { return w.Unavailable })
+		if len(available) > 0 {
+			s.Windows = available
+		}
 	}
 	if s.Blocked {
 		return slices.MaxFunc(s.Windows, func(a, b QuotaWindow) int {

@@ -2,6 +2,7 @@ package claudecfg
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -347,5 +348,35 @@ func TestAgyMemoryWorkspaceRuleDirFallbackAndPriority(t *testing.T) {
 	write(t, filepath.Join(repo, ".agents", "rules", "d.md"), "d")
 	if got := s.Memory(repo, "").Dir; got != filepath.Join(repo, ".agents", "rules") {
 		t.Fatalf(".agents 应优先于 .agent，Dir = %q", got)
+	}
+}
+
+func TestPrivateConfigReplacement(t *testing.T) {
+	home := t.TempDir()
+	s := New(home).ForHarness("agy")
+	path := agyMcpConfigPath(home)
+	for i, mode := range []os.FileMode{0, 0o644, 0o600, 0o644} {
+		if i > 0 {
+			if err := os.Chmod(path, mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.updateAgyMcpFile(func(o *object) error { o.set("probe", strings.Repeat("a", min(3, i+1))); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("MCP %v %v", info, err)
+		}
+	}
+	ordinary := filepath.Join(home, "note.md")
+	write(t, ordinary, "old")
+	if err := os.Chmod(ordinary, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store(ordinary, []byte("new"), "*", ""); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(ordinary); err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("普通文件 %v %v", info, err)
 	}
 }

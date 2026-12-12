@@ -127,7 +127,7 @@ internal object HubAccountsDecoder {
 
     private fun toQuotaWindow(wire: QuotaWindowWire): QuotaWindow? {
         val label = wire.label ?: return null
-        val used = wire.used ?: return null
+        val value = wire.percent ?: return null
         val severity =
             when (wire.severity) {
                 "critical" -> QuotaSeverity.Critical
@@ -136,8 +136,8 @@ internal object HubAccountsDecoder {
             }
         return QuotaWindow(
             label = label,
-            percent = wire.percent ?: "0",
-            used = used,
+            percent = value,
+            used = wire.used,
             severity = severity,
             reset = wire.reset,
         )

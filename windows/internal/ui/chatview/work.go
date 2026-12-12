@@ -364,14 +364,15 @@ type detailText struct{ locale, text string }
 
 // DetailEntry 是步骤或待确认请求按需拉取核心详情的异步缓存项（含按界面语言失效与失败退避重试）。
 type DetailEntry struct {
-	mu         sync.Mutex
-	id         string
-	locale     string
-	text       string
-	done       bool
-	retryAt    time.Time
-	wasRunning bool
-	err        error
+	resultInDetail bool
+	mu             sync.Mutex
+	id             string
+	locale         string
+	text           string
+	done           bool
+	retryAt        time.Time
+	wasRunning     bool
+	err            error
 }
 
 func (e *DetailEntry) staleWhenUpdated() bool {
@@ -448,7 +449,11 @@ func (ch *Chat) stepBody(c *ui.Context, s items.Step, locale string) string {
 		return s.Text
 	}
 	if ch.LoadToolDetail != nil && s.ID != "" && s.HasDetail {
-		return stepDetail(ch.asyncToolDetail(c, s, locale), s.ResultSaid(locale))
+		detail := ch.asyncToolDetail(c, s, locale)
+		if s.ResultInDetail && detail != "" {
+			return detail
+		}
+		return stepDetail(detail, s.ResultSaid(locale))
 	}
 	if !s.HasDetail && len(s.Input) == 0 {
 		return stepDetail("", s.ResultSaid(locale))
@@ -465,7 +470,12 @@ func (ch *Chat) asyncToolDetail(c *ui.Context, s items.Step, locale string) stri
 	if ch.toolDetails == nil {
 		ch.toolDetails = map[string]*DetailEntry{}
 	}
-	text, entry := ch.toolDetails[s.ID].Resolve(c, s.ID, locale, s.Status == items.ToolRunning, ch.Now, &ch.detailPending, ch.LoadToolDetail)
+	prev := ch.toolDetails[s.ID]
+	if prev != nil && prev.resultInDetail != s.ResultInDetail {
+		prev = nil
+	}
+	text, entry := prev.Resolve(c, s.ID, locale, s.Status == items.ToolRunning, ch.Now, &ch.detailPending, ch.LoadToolDetail)
+	entry.resultInDetail = s.ResultInDetail
 	ch.toolDetails[s.ID] = entry
 	return text
 }

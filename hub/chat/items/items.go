@@ -170,6 +170,8 @@ type Step struct {
 	Path string `json:"path"`
 	// HasDetail 为真表示核心里保留着展开后的详情文本，客户端点开时再按 conv.tool_detail 懒加载。
 	HasDetail bool `json:"has_detail,omitempty"`
+	// ResultInDetail 表示详情包含最终结果，加载成功后替换预览。
+	ResultInDetail bool `json:"result_in_detail,omitempty"`
 	// Swarm：这一步给协同工作板加了成员（核心定的），对话里第一次出现的地方留一行记录。
 	Swarm bool `json:"swarm,omitempty"`
 }

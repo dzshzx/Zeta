@@ -4023,6 +4023,34 @@ func (msgs Messages) AccountsExtraNoMonthlyLimit() string {
 	return Catalog.Format(msgs.locale, "accountsExtraNoMonthlyLimit", nil)
 }
 
+// AccountsQuotaMissing says "额度数据不可用"
+// in the language the app shows.
+//
+// 额度窗口没有读数。
+func AccountsQuotaMissing() string { return In(i18n.Locale()).AccountsQuotaMissing() }
+
+// AccountsQuotaMissing says "额度数据不可用"
+// in the language of msgs.
+//
+// 额度窗口没有读数。
+func (msgs Messages) AccountsQuotaMissing() string {
+	return Catalog.Format(msgs.locale, "accountsQuotaMissing", nil)
+}
+
+// AccountsQuotaCount says "剩余 {count} 次"
+// in the language the app shows.
+//
+// 额度窗口剩余的可用次数。
+func AccountsQuotaCount(count string) string { return In(i18n.Locale()).AccountsQuotaCount(count) }
+
+// AccountsQuotaCount says "剩余 {count} 次"
+// in the language of msgs.
+//
+// 额度窗口剩余的可用次数。
+func (msgs Messages) AccountsQuotaCount(count string) string {
+	return Catalog.Format(msgs.locale, "accountsQuotaCount", map[string]any{"count": count})
+}
+
 // AccountsPercent says "{percent}%"
 // in the language the app shows.
 //

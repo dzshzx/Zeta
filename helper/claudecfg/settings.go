@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -120,14 +121,21 @@ func updateObjectFile(
 		if err != nil {
 			return nil, invalidSettingsErr(displayPath)
 		}
-		if string(before) == string(after) {
-			return root, nil
+		if bytes.Equal(before, after) {
+			if !doc.Exists {
+				return root, nil
+			}
+			if st, err := os.Stat(path); err == nil && st.Mode().Perm() == 0o600 {
+				return root, nil
+			}
+			// 重复保存时只收紧权限，保留原有格式与注释。
+			after = []byte(doc.Content)
 		}
 		expected := doc.SHA
 		if !doc.Exists {
 			expected = "-"
 		}
-		_, err = store(path, after, expected, "")
+		_, err = storeConfig(path, after, expected)
 		if err == nil {
 			return root, nil
 		}

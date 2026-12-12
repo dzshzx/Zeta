@@ -2,6 +2,7 @@ package agy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -206,108 +208,59 @@ func TestParseAgyCreditsExtraDistinguishesFailureFromNoCredits(t *testing.T) {
 	}
 }
 
-func TestQueryUsageOmitsMissingRemainingFractionBuckets(t *testing.T) {
+func TestUsageBucketKinds(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
-	cases := []struct {
-		name        string
-		usageJSON   string
-		wantWindows int
-		wantUsed    []float64
-		wantFresh   bool
+	home, _ := setupAgyHost(t)
+	store := NewQuotaStore(home)
+	for _, tc := range []struct {
+		field       string
+		used        float64
+		remaining   int64
+		unavailable bool
+		severity    accounts.Severity
 	}{
-		{
-			name: "部分桶缺失remaining_fraction时不合成假0%",
-			usageJSON: `{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
-				`{"name":"Gemini Models","buckets":[` +
-				`{"id":"gemini-weekly","window":"weekly","reset_time":"2026-12-16T09:47:55Z"},` +
-				`{"id":"gemini-5h","window":"5h","remaining_fraction":0.25,"reset_time":"2026-12-10T12:00:00Z"}` +
-				`]},` +
-				`{"name":"Claude and GPT models","buckets":[` +
-				`{"id":"3p-weekly","window":"weekly","remaining_fraction":0,"reset_time":"2026-12-16T09:47:55Z"},` +
-				`{"id":"3p-5h","window":"5h"}` +
-				`]}]}}}`,
-			wantWindows: 2,
-			wantUsed:    []float64{0.75, 1.0},
-			wantFresh:   true,
-		},
-		{
-			name: "全部桶缺失remaining_fraction时返回空窗口并触发保留旧窗口兜底",
-			usageJSON: `{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
-				`{"name":"Gemini Models","buckets":[` +
-				`{"id":"gemini-weekly","window":"weekly","reset_time":"2026-12-16T09:47:55Z"},` +
-				`{"id":"gemini-5h","window":"5h"}` +
-				`]}]}}}`,
-			wantWindows: 0,
-			wantFresh:   false,
-		},
+		{`"remaining_fraction":0.25`, .75, -1, false, accounts.Normal},
+		{`"remaining_fraction":0`, 1, -1, false, accounts.Critical},
+		{`"remaining_amount":0`, 0, 0, false, accounts.Critical},
+		{`"remaining_amount":7`, 0, 7, false, accounts.Normal},
+		{`"remaining_amount":null`, 0, -1, true, accounts.Normal},
+		{`"remaining_fraction":null`, 0, -1, true, accounts.Normal},
+		{`"remaining_fraction":1,"remaining_amount":0`, 0, -1, false, accounts.Normal},
+		{`"id":"missing"`, 0, -1, true, accounts.Normal},
+	} {
+		rows, err := parseAgyUsageRows([]byte(`{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","reset_time":"2026-12-16T09:47:55Z",`+tc.field+`}]}]}}}`), nil)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("%s: %v %v", tc.field, rows, err)
+		}
+		raw, err := accounts.MarshalUsagePayload("antigravity", "", rows, accounts.NewCreditsExtra(1500))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, fresh, err := store.Usage(raw, now)
+		if err != nil || !fresh || len(snap.Windows) != 1 || snap.Extra == nil {
+			t.Fatalf("%s: %+v %v %v", tc.field, snap, fresh, err)
+		}
+		w := snap.Windows[0]
+		if w.Used != tc.used || w.Unavailable != tc.unavailable || (w.Remaining == nil) != (tc.remaining < 0) || w.Remaining != nil && *w.Remaining != tc.remaining || w.Severity != tc.severity {
+			t.Fatalf("%s: %+v", tc.field, w)
+		}
+		wire, err := json.Marshal(w)
+		var view coreapi.QuotaWindow
+		if err != nil || json.Unmarshal(wire, &view) != nil || view.Unavailable != tc.unavailable || (view.Ratio() == nil) != (tc.remaining >= 0 || tc.unavailable) || view.Remaining != nil && *view.Remaining != tc.remaining {
+			t.Fatalf("%s: RPC %s", tc.field, wire)
+		}
+		entries := accounts.SnapshotReadingEntries("agy", "a", "", snap)
+		if (len(entries) == 1) != (tc.remaining < 0 && !tc.unavailable) {
+			t.Fatalf("%s: %+v", tc.field, entries)
+		}
+		now = now.Add(time.Minute)
 	}
+}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			home, _ := setupAgyHost(t)
-			writeFakeToken(t, home, `{"id_token_email":"dev@example.com"}`)
-			t.Setenv("AGENT_USAGE_DATA_DIR", "")
-
-			origUsage := UsageCommandFunc
-			origCredits := CreditsCommandFunc
-			t.Cleanup(func() {
-				UsageCommandFunc = origUsage
-				CreditsCommandFunc = origCredits
-			})
-			CreditsCommandFunc = func(context.Context, string) ([]byte, error) {
-				return []byte(`{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":1500}}}`), nil
-			}
-
-			// 先写入一份有效的旧窗口快照，验证全部桶缺失时走保留旧窗口兜底。
-			qs := NewQuotaStore(home)
-			UsageCommandFunc = func(context.Context, string) ([]byte, error) {
-				return []byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
-					`{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.6,"reset_time":"2026-12-16T09:47:55Z"}]}]}}}`), nil
-			}
-			seedRaw, err := QueryUsageJSON(context.Background(), home)
-			if err != nil {
-				t.Fatalf("seed QueryUsageJSON: %v", err)
-			}
-			if _, fresh, err := qs.Usage(seedRaw, now); err != nil || !fresh {
-				t.Fatalf("seed qs.Usage: fresh=%v err=%v", fresh, err)
-			}
-
-			// 再执行本次用例输出
-			UsageCommandFunc = func(context.Context, string) ([]byte, error) {
-				return []byte(tc.usageJSON), nil
-			}
-			raw, err := QueryUsageJSON(context.Background(), home)
-			if err != nil {
-				t.Fatalf("QueryUsageJSON: %v", err)
-			}
-			parsed, err := accounts.ParseUsage(raw, now.Add(time.Minute))
-			if err != nil {
-				t.Fatalf("ParseUsage: %v", err)
-			}
-			if len(parsed.Windows) != tc.wantWindows {
-				t.Fatalf("parsed.Windows = %d，期望 %d：%+v", len(parsed.Windows), tc.wantWindows, parsed.Windows)
-			}
-			for i, want := range tc.wantUsed {
-				if math.Abs(parsed.Windows[i].Used-want) > 1e-12 {
-					t.Fatalf("window[%d].Used = %.6f，期望 %.6f", i, parsed.Windows[i].Used, want)
-				}
-			}
-
-			merged, fresh, err := qs.Usage(raw, now.Add(time.Minute))
-			if err != nil {
-				t.Fatalf("qs.Usage: %v", err)
-			}
-			if fresh != tc.wantFresh {
-				t.Fatalf("qs.Usage fresh = %v，期望 %v", fresh, tc.wantFresh)
-			}
-			if !tc.wantFresh {
-				if len(merged.Windows) != 1 || math.Abs(merged.Windows[0].Used-0.4) > 1e-12 {
-					t.Fatalf("全部桶缺失时应保留旧窗口（Used=0.4）：%+v", merged.Windows)
-				}
-				if merged.Extra == nil || !merged.Extra.Enabled || merged.Extra.BalanceMin == nil || *merged.Extra.BalanceMin != 1500 {
-					t.Fatalf("保留旧窗口时应同时更新新积分余额：%+v", merged.Extra)
-				}
-			}
-		})
+func TestActiveQuotaSkipsUnavailable(t *testing.T) {
+	rows := []accounts.UsageRow{{Group: "weekly", Unavailable: true}, {Group: "session", Remaining: new(int64(0))}}
+	markDefaultActive(rows)
+	if rows[0].Active || !rows[1].Active {
+		t.Fatalf("%+v", rows)
 	}
 }

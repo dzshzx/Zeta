@@ -24,7 +24,8 @@ type Reducer struct {
 	order   map[string][]*liveBlock // 各条消息的增量块，按到达顺序：终稿按种类依次认领
 	claimed map[string]int          // 各条消息的终稿已经认领到第几个增量块
 
-	tools map[string]stepRef // 工具调用 id → 它那一步
+	mcpTasks map[string]string
+	tools    map[string]stepRef // 工具调用 id → 它那一步
 	// 会话记录里载入的回答（消息 id → 文字）：重新接上进程时，输出日志会把同样的块再送一遍
 	historyTexts map[string]map[string]bool
 	shell        *stepRef // 上一条 ! 命令那一步，等它的输出那行填结果
@@ -450,6 +451,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 			s.EndedAt = opts.At
 		}
 		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
+		r.trackMCP(s)
 		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
 		if b.IsError {
 			s.Status = ToolFailed
@@ -520,6 +522,7 @@ func (r *Reducer) KeepToolsOf(old *Reducer) {
 	for id, ref := range old.tools {
 		if _, ok := r.tools[id]; !ok {
 			r.tools[id] = ref
+			r.trackMCP(ref.step)
 		}
 	}
 }

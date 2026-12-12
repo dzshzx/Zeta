@@ -63,13 +63,14 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 // settleBackgroundCommand 在 run_command 超时转入异步后台时登记为 local_bash 后台任务，
 // 推送 task_started 与 background_tasks_changed 并拉起异步轮询盯住其结束通知。
 func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, resText string) {
-	if tr.failed {
+	if tr.failed || tr.backgroundID != "" {
 		return
 	}
 	taskID := agystore.ParseBgCommandID(resText)
 	if taskID == "" {
 		return
 	}
+	tr.backgroundID = taskID
 	if _, exists := b.activeTasks[taskID]; exists {
 		return
 	}
@@ -103,7 +104,10 @@ func (b *bridge) applyManageTaskUpdate(tr *trackedTool, resText string) {
 	}
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "kill":
-		b.finishActiveTask(taskID, "stopped", "")
+		// ACP 的 completed 只说明调用成功。跳过停止时，DONE 也可能对应非零退出码。
+		if agystore.BgCommandCancelled(taskID, resText) {
+			b.finishActiveTask(taskID, "stopped", "")
+		}
 	case "status":
 		if st, done := parseManageTaskStatus(resText); done {
 			b.finishActiveTask(taskID, st, "")
@@ -113,13 +117,18 @@ func (b *bridge) applyManageTaskUpdate(tr *trackedTool, resText string) {
 
 func parseManageTaskStatus(out string) (string, bool) {
 	for _, line := range strings.Split(out, "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Status:")
+		line = strings.TrimSpace(line)
+		if line == "Output:" || line == "Command output:" {
+			break
+		}
+		rest, ok := strings.CutPrefix(line, "Status:")
 		if !ok {
 			continue
 		}
 		switch strings.ToUpper(strings.TrimSpace(rest)) {
 		case "DONE", "COMPLETED":
-			return agystore.BgCommandExitStatus(out), true
+			st := agystore.BgCommandExitStatus(out)
+			return st, st != ""
 		case "FAILED", "ERROR":
 			return "failed", true
 		case "KILLED", "STOPPED", "CANCELLED":
@@ -133,4 +142,48 @@ func parseManageTaskStatus(out string) (string, bool) {
 
 func activeTaskType(t *bgTask) string {
 	return cmp.Or(t.taskType, "local_agent")
+}
+
+// ACP 有时只在进程结束时发送 run_command 的终态，转后台的回执先写在会话记录中。
+func (b *bridge) pendingCommands() map[string]*trackedTool {
+	var pending map[string]*trackedTool
+	if b.curStream != nil && b.agyDir != "" {
+		for id, tr := range b.curStream.tools {
+			if tr.name == "run_command" && !tr.done && tr.backgroundID == "" && len(tr.rawInput) > 0 {
+				if pending == nil {
+					pending = make(map[string]*trackedTool)
+				}
+				pending[id] = tr
+			}
+		}
+	}
+	return pending
+}
+
+func (b *bridge) discoverBackgroundCommands() {
+	var sid string
+	var pending map[string]*trackedTool
+	if !b.RunOnLoop(func() { sid = b.SessionID(); pending = b.pendingCommands() }) || len(pending) == 0 {
+		return
+	}
+	tail := agystore.ReadToolOutputTail(b.agyDir, sid)
+	if tail == nil {
+		return
+	}
+	b.RunOnLoop(func() {
+		if b.SessionID() != sid || b.curStream == nil {
+			return
+		}
+		for id, tr := range pending {
+			if b.curStream.tools[id] != tr || tr.done || tr.backgroundID != "" {
+				continue
+			}
+			s := &b.swarmOutputs
+			out, step, ok := tail.FindAfter(tr.name, id, tr.rawInput, s.minStep, s.claimed)
+			if ok && strings.HasPrefix(agystore.ParseBgCommandID(out), sid+"/task-") {
+				s.claimStep(step)
+				b.settleBackgroundCommand(id, tr, out)
+			}
+		}
+	})
 }

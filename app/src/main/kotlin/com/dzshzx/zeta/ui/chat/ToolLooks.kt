@@ -79,6 +79,7 @@ fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
         name = step.name,
         input = step.input,
         hasDetail = step.look.hasDetail,
+        resultInDetail = step.look.resultInDetail,
         running = step.status == ToolStatus.Running,
         load = load,
     )
@@ -109,10 +110,11 @@ private fun rememberCachedToolDetail(
     hasDetail: Boolean,
     running: Boolean,
     load: Boolean,
+    resultInDetail: Boolean = false,
 ): String? {
     val ctx = LocalToolDetailContext.current
     val langTag = UiLanguage.current
-    val cacheKey = toolDetailCacheKey(langTag, ctx.subagentId, stepId, promptId)
+    val cacheKey = toolDetailCacheKey(langTag, ctx.subagentId, stepId, promptId, resultInDetail)
     val cached = cacheKey?.let { ctx.conversation?.toolDetailCache?.get(it) }
     val noDetail = !hasDetail && input.isNullOrEmpty()
     val detail =
@@ -157,11 +159,12 @@ private fun toolDetailCacheKey(
     subagentId: String,
     stepId: String,
     promptId: String,
+    resultInDetail: Boolean,
 ): ToolDetailCacheKey? =
     if (stepId.isEmpty() && promptId.isEmpty()) {
         null
     } else {
-        ToolDetailCacheKey(langTag, subagentId, stepId, promptId)
+        ToolDetailCacheKey(langTag, subagentId, stepId, promptId, resultInDetail)
     }
 
 private fun initialToolDetail(cached: String?, noDetail: Boolean): String? =

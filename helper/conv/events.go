@@ -190,6 +190,7 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 	case "command_lifecycle":
 		return c.handleLifecycle(lf)
 	case "result":
+		c.refreshMCP()
 		// /effort（含 /effort ultracode on|off）改了思考强度或 Ultracode 也不另发事件，问一次实际生效的
 		if e.LocalCommand == "effort" {
 			c.querySettings(p)
@@ -288,6 +289,10 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		return c.noticePluginErrors(p, e.PluginErrors) || hooks
 	case "hook_response":
 		p.collectHookContext(e)
+	case "task_notification":
+		if e.ParentToolUseID == "" {
+			c.refreshMCP()
+		}
 	case "background_tasks_changed":
 		c.handleBackgroundTasksChanged(lf.TaskCount)
 	case "status":

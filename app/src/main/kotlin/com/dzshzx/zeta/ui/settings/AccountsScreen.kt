@@ -161,7 +161,8 @@ internal fun AccountsEntry(
         endActions = {
             if (headline != null) {
                 PreferenceValue(
-                    Strings.settingsAccountsUsedPercent(headline.percent),
+                    if (headline.used == null) headline.percent
+                    else Strings.settingsAccountsUsedPercent(headline.percent),
                     color = severityColor(headline.severity, Color.Unspecified),
                 )
             }

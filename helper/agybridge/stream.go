@@ -56,6 +56,11 @@ type acpToolBlock struct {
 }
 
 type acpUsageUpdate struct {
+	Meta struct {
+		Antigravity struct {
+			TurnUsage *acpUsage `json:"turnUsage"`
+		} `json:"antigravity"`
+	} `json:"_meta"`
 	Used int64 `json:"used"`
 	Size int64 `json:"size"`
 }
@@ -100,6 +105,7 @@ type bgTask struct {
 }
 
 type trackedTool struct {
+	backgroundID    string
 	name            string
 	inputSent       bool
 	done            bool
@@ -120,6 +126,7 @@ type turnStream struct {
 	*bridgekit.TurnStream
 	tools                 map[string]*trackedTool
 	outOfTurn             bool
+	turnUsage             *acpUsage
 	startedAt             time.Time
 	idleGen               int
 	usedSwarm             bool
@@ -329,7 +336,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
-	} else if agystore.IsSwarmTool(tr.name) && finished && !tr.done {
+	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task") && finished && !tr.done {
 		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
 	if finished && !tr.done {
@@ -338,6 +345,9 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {
 		b.emitSubagentStarted(callID, tr)
+	}
+	if !finished && tr.name == "run_command" && len(tr.rawInput) > 0 && b.agyDir != "" {
+		b.ensureAsyncWatch()
 	}
 	if !finished || tr.done {
 		return
@@ -564,6 +574,10 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 	var u acpUsageUpdate
 	if json.Unmarshal(raw, &u) != nil {
 		return
+	}
+	// 轮外唤醒没有 session/prompt 应答。只取最后一次累计值，正常轮次仍只按应答结算。
+	if ts := b.curStream; ts != nil && ts.outOfTurn && u.Meta.Antigravity.TurnUsage != nil {
+		ts.turnUsage = u.Meta.Antigravity.TurnUsage
 	}
 	if u.Size > 0 {
 		b.windowSize = u.Size

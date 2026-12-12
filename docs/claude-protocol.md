@@ -38,3 +38,9 @@
 ## Ultracode（2.1.345 实测）
 
 开关、状态、`/effort ultracode on|off` 与进程结束后 `--resume` 不恢复，已由 `helper/tests/contract/ultracode` 锁定。契约外的一条：提示词里写关键词 `ultracode` 只在终端交互输入框里触发，`-p --input-format stream-json` 下即使设置了 `workflowKeywordTriggerEnabled: true` 也不触发（发给模型的请求里没有确认提醒），所以 Zeta 只给会话开关，不识别关键词。
+
+## 后台 MCP 工具（2.1.346 实测）
+
+- `task_started` 的 `task_type` 为 `mcp_task`。转入后台时，工具结果里有任务号。结束时 `task_notification` 只有摘要，`output_file` 指向的文件可能不存在，`get_task_output` 也不接受这类任务。
+- 正文在会话记录里，`turnOrigin` 为 `task_notification` 的用户消息用 `<task-id>` 标识任务。核心把 `<result>` 归回原工具步骤。超过 50,000 字符时正文通常只剩预览和文件路径，工具可通过 `_meta["anthropic/maxResultSizeChars"]` 提高上限。
+- `result_in_detail` 为真时，展开后用 `conv.tool_detail` 的完整详情替换预览。详情只读本会话 `tool-results` 下的普通文本文件，超过 4 MiB、文件失效、路径不符或遇到符号链接时保留预览和原路径。

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -166,6 +167,15 @@ var storeMu sync.Mutex
 // expected 是读到时的 sha256：* 不检查直接覆盖，- 表示应当还不存在；现有内容对不上时返回 ErrConflict，什么都不改。
 // removeAfter 是写成以后要删掉的旧文件（Subagent 改名用）。返回新内容的 sha256。
 func store(path string, content []byte, expected, removeAfter string) (string, error) {
+	return storeFile(path, content, expected, removeAfter, false)
+}
+
+// 配置中的环境变量、请求头和中转凭据在临时文件阶段就必须只允许当前用户读写。
+func storeConfig(path string, content []byte, expected string) (string, error) {
+	return storeFile(path, content, expected, "", true)
+}
+
+func storeFile(path string, content []byte, expected, removeAfter string, private bool) (string, error) {
 	// 核对和改名之间不让本进程里别的请求插进来（核心并发处理请求）；和 Claude Code 之间照旧是尽力而为
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -190,6 +200,12 @@ func store(path string, content []byte, expected, removeAfter string) (string, e
 		if cur != expected {
 			return "", ErrConflict
 		}
+	}
+	if private {
+		if err := atomicfile.WriteDurable(target, content, 0o600); err != nil {
+			return "", locales.Err("cfgWriteFailed", "reason", pathReason(err))
+		}
+		return sha256Hex(content), nil
 	}
 	tmp := filepath.Join(dir, "."+filepath.Base(target)+".zeta-"+strconv.Itoa(os.Getpid())+"-"+strconv.FormatUint(rand.Uint64(), 36))
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)

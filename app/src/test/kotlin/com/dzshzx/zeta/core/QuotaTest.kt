@@ -57,6 +57,18 @@ class QuotaTest {
     }
 
     @Test
+    fun countsAndMissingQuotaHaveNoBar() {
+        val v =
+            HubAccountsDecoder.decodeQuota(
+                obj(
+                    """{"windows":[{"label":"A","percent":"0 remaining","used":null},{"label":"B","percent":"Quota unavailable","used":null}]}""",
+                ),
+            )!!
+        assertEquals(listOf("0 remaining", "Quota unavailable"), v.windows.map { it.percent })
+        assertTrue(v.windows.all { it.used == null })
+    }
+
+    @Test
     fun missingOrMalformedQuotaIsNothing() {
         assertNull(HubAccountsDecoder.decodeQuota(null))
         val v =

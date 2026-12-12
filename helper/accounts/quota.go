@@ -62,6 +62,10 @@ func SeverityOf(used float64) Severity {
 
 // Window 是订阅额度的一个窗口：5 小时、每周、每周里按模型分的……账号的套餐有哪些就有哪些，种类和次序都照服务器给的。
 type Window struct {
+	// 次数与比例互斥。次数为零仍有读数，Unavailable 表示两者都没有。
+	Remaining   *int64 `json:"remaining,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+
 	// Kind 是服务器的分类（session、weekly_all、weekly_scoped，以后可能有新的），Group 是它的大类。
 	Kind  string `json:"kind"`
 	Group string `json:"group"`
@@ -85,6 +89,18 @@ type Window struct {
 	// 不另带 args：Window 要能用 == 比较（Event 据此判断变没变）。
 	Label     string `json:"label"`
 	LabelCode string `json:"labelCode,omitempty"`
+}
+
+// MarshalJSON 在 RPC 和额度缓存里明确区分零用量与没有比例的窗口。
+func (w Window) MarshalJSON() ([]byte, error) {
+	type fields Window
+	if w.Remaining == nil && !w.Unavailable {
+		return json.Marshal(fields(w))
+	}
+	return json.Marshal(struct {
+		fields
+		Used *float64 `json:"used"`
+	}{fields: fields(w)})
 }
 
 // LabelIn 是窗口的名字在语言 lang 里怎么说，取字规则见 `locales.Msg.InOr`。
@@ -226,6 +242,10 @@ func (s Snapshot) At(now time.Time) Snapshot {
 		out.Windows = make([]Window, len(s.Windows))
 		for i, w := range s.Windows {
 			if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
+				if w.Remaining != nil {
+					w.Remaining = nil
+					w.Unavailable = true
+				}
 				w.Used, w.ResetsAt, w.Severity, w.Active = 0, time.Time{}, Normal, false
 			}
 			out.Windows[i] = w
@@ -296,6 +316,9 @@ type usageExtraWindow struct {
 }
 
 type usageRow struct {
+	Remaining   *int64 `json:"remaining,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+
 	Kind           string   `json:"kind"`
 	Group          string   `json:"group"`
 	LimitID        string   `json:"limit_id"`
@@ -441,14 +464,15 @@ func serverRows(rows []usageRow) []Window {
 	var out []Window
 	for _, r := range rows {
 		pct, step := resolveRowPercent(r)
-		if pct == nil {
+		if pct == nil && r.Remaining == nil && !r.Unavailable {
 			continue
 		}
 		w := Window{
 			Kind:          r.Kind,
 			Group:         r.Group,
 			Step:          step,
-			Used:          *pct / 100,
+			Remaining:     r.Remaining,
+			Unavailable:   r.Unavailable,
 			ResetsAt:      parseTime(r.ResetsAt),
 			Active:        r.Active,
 			WindowMinutes: windowMinutesFromRow(r),
@@ -462,7 +486,12 @@ func serverRows(rows []usageRow) []Window {
 			}
 		}
 		w.LimitID = cmp.Or(strings.TrimSpace(r.LimitID), inferLimitID(w.Kind, w.Group, w.Scope))
-		w.Severity = parseSeverity(r.Severity, w.Used)
+		if pct != nil {
+			w.Used = *pct / 100
+			w.Severity = parseSeverity(r.Severity, w.Used)
+		} else if w.Remaining != nil && *w.Remaining == 0 {
+			w.Severity = Critical
+		}
 		out = append(out, w)
 	}
 	return out
@@ -789,7 +818,7 @@ func SnapshotReadingEntries(tool, acctName, acctID string, snap Snapshot) []read
 	}
 	out := make([]reading.Entry, 0, len(snap.Windows))
 	for _, w := range snap.Windows {
-		if w.ResetsAt.IsZero() || math.IsNaN(w.Used) || math.IsInf(w.Used, 0) {
+		if w.Remaining != nil || w.Unavailable || w.ResetsAt.IsZero() || math.IsNaN(w.Used) || math.IsInf(w.Used, 0) {
 			continue
 		}
 		limitID := cmp.Or(strings.TrimSpace(w.LimitID), inferLimitID(w.Kind, w.Group, w.Scope))
@@ -844,6 +873,7 @@ func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
 func (w Window) Equal(other Window) bool {
 	return w.Kind == other.Kind && w.Group == other.Group && w.Scope == other.Scope &&
 		w.LimitID == other.LimitID && w.WindowMinutes == other.WindowMinutes && w.Step == other.Step &&
+		equalPtr(w.Remaining, other.Remaining) && w.Unavailable == other.Unavailable &&
 		w.Used == other.Used && w.ResetsAt.Equal(other.ResetsAt) && w.Severity == other.Severity &&
 		w.Active == other.Active && w.Label == other.Label && w.LabelCode == other.LabelCode
 }

@@ -55,8 +55,9 @@ type endsScan struct {
 }
 
 type pendingEndCall struct {
-	id   string
-	kill *killCall
+	id      string
+	kill    *killCall
+	command string
 }
 
 type killCall struct {
@@ -174,22 +175,34 @@ var (
 	bgCmdExitCodeRe  = regexp.MustCompile(`(?m)^Command exited with code (\d+)\.?$`)
 )
 
-// BgCommandExitStatus 根据命令输出中的首条退出码行判定完成状态（非 "0" 退出码按 failed 计，避免命令标准输出干扰或前缀误判）。
+// BgCommandExitStatus 只认回执里的退出码，命令输出中出现的同名行不算。
+// manage_task 的 DONE 可能只附日志路径，须等父会话报告退出码。
 func BgCommandExitStatus(out string) string {
-	head := out
-	if before, _, ok := strings.Cut(out, "\nCommand output:"); ok {
-		head = before
-	}
-	if m := bgCmdExitCodeRe.FindStringSubmatch(head); len(m) == 2 {
-		if m[1] != "0" {
-			return "failed"
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+		if line == "Command output:" || line == "Output:" {
+			break
 		}
-		return "completed"
+		if m := bgCmdExitCodeRe.FindStringSubmatch(line); len(m) == 2 {
+			if m[1] != "0" {
+				return "failed"
+			}
+			return "completed"
+		}
 	}
-	if m := bgCmdExitCodeRe.FindStringSubmatch(out); len(m) == 2 && m[1] != "0" {
-		return "failed"
+	return ""
+}
+
+// BgCommandCancelled 只认明确的停止回执。Skipped killing 和空回执都要等退出通知。
+func BgCommandCancelled(id, out string) bool {
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "Created At:") || strings.HasPrefix(line, "Completed At:") {
+			continue
+		}
+		return line == "Killed" || line == `Task "`+id+`" cancelled.`
 	}
-	return "completed"
+	return false
 }
 
 // ParseBgCommandID 从 run_command 转后台回执的首条正文行提取任务编号，
@@ -287,7 +300,7 @@ func (sc *endsScan) apply(line []byte) {
 		sc.calls = sc.calls[:0]
 	}
 	switch {
-	case isPlanner && bytes.Contains(line, markManage):
+	case isPlanner && (bytes.Contains(line, markManage) || bytes.Contains(line, []byte("manage_task"))):
 		sc.applyPlanner(line)
 	case bytes.Contains(line, markGeneric) && (len(sc.calls) > 0 || bytes.Contains(line, markAsyncReceipt) || bytes.Contains(line, markBgCmdReceipt)):
 		sc.applyGeneric(line)
@@ -309,7 +322,14 @@ func (sc *endsScan) applyPlanner(line []byte) {
 		if kc, ok := parseKillCall(tc); ok {
 			kp = &kc
 		}
-		sc.calls = append(sc.calls, pendingEndCall{id: tc.ID, kill: kp})
+		call := pendingEndCall{id: tc.ID, kill: kp}
+		if tc.Name == "manage_task" {
+			args := DecodeToolArgs(tc.Args)
+			if args["Action"] == "kill" {
+				call.command, _ = args["TaskId"].(string)
+			}
+		}
+		sc.calls = append(sc.calls, call)
 	}
 }
 
@@ -369,7 +389,9 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 			if next := strings.Index(seg, "\n[Message] "); next >= 0 {
 				seg = seg[:next]
 			}
-			ended[id] = BgCommandExitStatus(seg)
+			if outcome := BgCommandExitStatus(seg); outcome != "" && ended[id] != "stopped" {
+				ended[id] = outcome
+			}
 		}
 		sc.ends.bgEnded = ended
 	}
@@ -394,6 +416,14 @@ func (sc *endsScan) consumeGenericCall(st rawStep, out string) {
 	}
 	call := sc.calls[idx]
 	sc.calls = append(sc.calls[:idx], sc.calls[idx+1:]...)
+	if call.command != "" && st.Status == "DONE" && BgCommandCancelled(call.command, out) && sc.ends.bgEnded[call.command] == "" {
+		ended := maps.Clone(sc.ends.bgEnded)
+		if ended == nil {
+			ended = map[string]string{}
+		}
+		ended[call.command] = "stopped"
+		sc.ends.bgEnded = ended
+	}
 	if call.kill != nil && st.Status != "ERROR" && KillSucceeded(out) {
 		sc.applyKill(*call.kill)
 	}

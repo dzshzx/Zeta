@@ -2,11 +2,13 @@ package agybridge
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -297,6 +299,11 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 		ProtocolVersion   int `json:"protocolVersion"`
 		AgentCapabilities struct {
 			LoadSession bool `json:"loadSession"`
+			Meta        struct {
+				Antigravity struct {
+					TurnUsage bool `json:"turnUsage"`
+				} `json:"antigravity"`
+			} `json:"_meta"`
 		} `json:"agentCapabilities"`
 		AgentInfo struct {
 			Name    string `json:"name"`
@@ -318,7 +325,45 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 	if !initRes.AgentCapabilities.LoadSession {
 		t.Fatalf("expected agentCapabilities.loadSession=true in %s", raw)
 	}
+	if agyVersionAtLeast(initRes.AgentInfo.Version, [3]int{1, 5, 30}) && !initRes.AgentCapabilities.Meta.Antigravity.TurnUsage {
+		t.Fatal("ACP 未声明 turnUsage")
+	}
 	if len(initRes.AuthMethods) == 0 {
 		t.Fatalf("expected non-empty authMethods in %s", raw)
+	}
+}
+
+func TestLiveAgyMCPMode(t *testing.T) {
+	bin := harness.RequireLiveCLI(t, "agy", "ZETA_AGY_VERSION")
+	home := t.TempDir()
+	path := agystore.MCPConfigPath(home)
+	for i, name := range []string{"first", "second"} {
+		if i > 0 {
+			if err := os.Chmod(path, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command(bin, "mcp", "add", name, "--", "echo", "ok")
+		cmd.Dir = home
+		cmd.Env = []string{"HOME=" + home, "PATH=" + harness.SearchPath(), "XDG_CONFIG_HOME=" + home, "XDG_RUNTIME_DIR=" + home}
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("MCP 配置权限 %v %v", info, err)
+		}
+	}
+}
+
+func TestOutOfTurnUsageOnce(t *testing.T) {
+	var out, acp bytes.Buffer
+	b := newTestBridge(&out, &acp)
+	b.startOutOfTurnStreamLocked()
+	for range 2 {
+		b.onUsageUpdate(json.RawMessage(`{"used":9258,"_meta":{"antigravity":{"turnUsage":{"inputTokens":2220,"outputTokens":1028,"cachedReadTokens":7038,"thoughtTokens":1009}}}}`))
+	}
+	b.finishOutOfTurnLocked("end_turn")
+	if b.cumInput != 2220 || b.cumOutput != 1028 || b.cumCacheRead != 7038 || b.contextTokens != 9258 {
+		t.Fatalf("输入 %d，输出 %d，缓存 %d，上下文 %d", b.cumInput, b.cumOutput, b.cumCacheRead, b.contextTokens)
 	}
 }

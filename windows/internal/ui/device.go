@@ -300,7 +300,10 @@ func (a *App) toolSummary(c *ui.Context, r *hub.Remote, tool string) string {
 		return version
 	}
 	if h, ok := headline(r.QuotaFor(tool), c.Now()); ok {
-		return locales.DeviceToolSummary(version, acct.PercentLabel(h))
+		if h.Ratio() == nil {
+			return version + " · " + acct.WindowLabel(h)
+		}
+		return locales.DeviceToolSummary(version, acct.WindowLabel(h))
 	}
 	return version
 }
