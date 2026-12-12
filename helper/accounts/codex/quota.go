@@ -323,22 +323,37 @@ func sortBuckets(in []RateLimitBucket) []RateLimitBucket {
 	return out
 }
 
+// formatPlanType 把 Codex 的套餐代号换成 OpenAI 对外用的名称，与 Codex 自己 /status 的叫法一致
+// （openai/codex 的 codex-rs/tui/src/subscription.rs）。没收录的代号原样返回。
 func formatPlanType(raw string) string {
 	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
 	switch strings.ToLower(s) {
-	case "plus":
-		return "ChatGPT Plus"
-	case "pro":
-		return "ChatGPT Pro"
-	case "team":
-		return "ChatGPT Team"
-	case "enterprise":
-		return "ChatGPT Enterprise"
 	case "free":
 		return "ChatGPT Free"
+	case "go":
+		return "ChatGPT Go"
+	case "plus":
+		return "ChatGPT Plus"
+	case "prolite":
+		return "ChatGPT Pro 100"
+	case "pro":
+		return "ChatGPT Pro 200"
+	case "promax":
+		return "ChatGPT Pro 500"
+	case "team", "self_serve_business_usage_based":
+		return "ChatGPT Business"
+	case "self_serve_business_prolite":
+		return "ChatGPT Business Premium"
+	case "business", "enterprise", "ent26", "enterprise_cbp_usage_based":
+		return "ChatGPT Enterprise"
+	case "enterprise_cbp_automation":
+		return "ChatGPT Enterprise (Automation)"
+	case "edu":
+		return "ChatGPT Edu"
+	case "edu_plus":
+		return "ChatGPT Edu Plus"
+	case "edu_pro":
+		return "ChatGPT Edu Pro"
 	default:
 		return s
 	}

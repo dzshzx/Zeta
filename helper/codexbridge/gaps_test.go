@@ -55,13 +55,13 @@ func TestInProcessUsageNormalization(t *testing.T) {
 		t.Fatalf("get_usage failed: %v", r)
 	}
 	payload := r["response"].(map[string]any)
-	if payload["rate_limits_available"] != true || payload["plan_name"] != "ChatGPT Pro" {
+	if payload["rate_limits_available"] != true || payload["plan_name"] != "ChatGPT Pro 200" {
 		t.Fatalf("unexpected normalized usage payload: %v", payload)
 	}
 	// 验证对话内额度查询同步回写了邮箱与规范化套餐名（即使单账号未建槽位）。
 	host := codexacct.NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
 	st, err := host.List(context.Background())
-	if err != nil || st.Current == nil || st.Current.Email != "u@example.com" || st.Current.Plan != "ChatGPT Pro" {
+	if err != nil || st.Current == nil || st.Current.Email != "u@example.com" || st.Current.Plan != "ChatGPT Pro 200" {
 		t.Fatalf("对话内查额度未回写邮箱与套餐：%+v (%v)", st.Current, err)
 	}
 }
