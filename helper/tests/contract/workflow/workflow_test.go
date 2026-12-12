@@ -135,7 +135,13 @@ func TestWorkflowProgressAndRecords(t *testing.T) {
 	}}); !reflect.DeepEqual(list[0].Workflow, want) {
 		t.Errorf("各阶段进度：%+v", list[0].Workflow)
 	}
-	run, agents, ids := treeOf(t, reader, projects, session)
+	// 完成通知可能比执行记录落盘早到
+	var agents map[string]seen
+	var ids map[string]string
+	harness.WaitUntil(10*time.Second, func() bool {
+		run, agents, ids = treeOf(t, reader, projects, session)
+		return run.Status == sessionproto.AgentNodeCompleted
+	})
 	if run.ID != list[0].ID || run.Status != sessionproto.AgentNodeCompleted || run.Label != "probe" || run.Role != "探针工作流" {
 		t.Errorf("工作流节点要和后台任务 %s 对得上：%+v", list[0].ID, run)
 	}
