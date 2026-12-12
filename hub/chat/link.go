@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -42,10 +43,10 @@ func (l Link) String() string {
 	}
 	var b strings.Builder
 	b.WriteString(sessionproto.SessionLinkHead(l.Harness))
-	b.WriteString(session)
+	b.WriteString(linkValue(session))
 	field := func(key, value string) {
 		if value != "" {
-			b.WriteString(" | " + key + ": " + value)
+			b.WriteString(linkSeparator + key + ": " + linkValue(value))
 		}
 	}
 	field("cwd", oneLine(l.Cwd))
@@ -63,4 +64,14 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n-1]) + "…"
+}
+
+const linkSeparator = " | "
+
+// 含分隔符的值用双引号标出边界，原本以双引号开头的值也要转义。
+func linkValue(s string) string {
+	if strings.Contains(s, linkSeparator) || strings.HasPrefix(s, `"`) {
+		return strconv.Quote(s)
+	}
+	return s
 }
