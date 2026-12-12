@@ -169,6 +169,14 @@ func TestAgyAgentToolsUseYAMLSequence(t *testing.T) {
 	}
 }
 
+func TestCodexAgentRequiresPrompt(t *testing.T) {
+	c := New(t.TempDir()).ForHarness("codex")
+	draft := SubagentDraft{Name: "review", Description: "检查", Prompt: " \n "}
+	if _, err := c.SaveAgent(nil, draft); err == nil || len(c.Agents()) != 0 {
+		t.Fatalf("不应保存没有系统提示词的 Codex 子代理：%v", err)
+	}
+}
+
 func TestCodexAgentModelAndEffort(t *testing.T) {
 	c := New(t.TempDir()).ForHarness("codex")
 	draft := SubagentDraft{Name: "review", Description: "检查", Prompt: "检查改动。", Model: "gpt-6.3-astra"}

@@ -1284,7 +1284,11 @@
   "@cfgAgentNoDescription": {
     "description": "Subagent 页出错：没写 description。"
   },
-  "cfgAgentBadEffort": "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话",
+  "cfgAgentNoPrompt": "请填写系统提示词，否则 Codex 无法加载这个子代理。",
+  "@cfgAgentNoPrompt": {
+    "description": "保存 Codex 子代理时缺少必填的 developer_instructions。"
+  },
+  "cfgAgentBadEffort": "思考强度「{value}」无效。请选择可用档位，或留空跟随对话。",
   "@cfgAgentBadEffort": {
     "description": "Subagent 页出错：effort 不是认得的档位。",
     "placeholders": {
