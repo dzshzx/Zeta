@@ -46,12 +46,12 @@ func (l Link) String() string {
 	b.WriteString(linkValue(session))
 	field := func(key, value string) {
 		if value != "" {
-			b.WriteString(linkSeparator + key + ": " + linkValue(value))
+			b.WriteString(linkSeparator + key + ": " + value)
 		}
 	}
-	field("cwd", oneLine(l.Cwd))
-	field("host", oneLine(l.Host))
-	field("title", clip(oneLine(l.Title), linkTitleMax))
+	field("cwd", linkDirectory(l.Cwd))
+	field("host", linkValue(oneLine(l.Host)))
+	field("title", linkValue(clip(oneLine(l.Title), linkTitleMax)))
 	return b.String()
 }
 
@@ -74,4 +74,12 @@ func linkValue(s string) string {
 		return strconv.Quote(s)
 	}
 	return s
+}
+
+// 工作目录中的空白属于路径。合并空白会改变路径时，保留原值并转义换行等字符。
+func linkDirectory(s string) string {
+	if oneLine(s) != s {
+		return strconv.Quote(s)
+	}
+	return linkValue(s)
 }
