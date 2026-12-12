@@ -15,7 +15,9 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // forkState 是一个还没发过消息的分支要做的剪切或定点分叉信息。
@@ -73,6 +75,7 @@ func (c *Conversation) deliver(p *process, m *outgoing) {
 // 模型不带进启动参数：--fork-session 复制出的会话由 Claude Code 照原会话的记录接着用原来的模型，
 // shownModel 只是 Claude Code 报来之前先显示的。思考强度 Claude Code 不恢复，effort 接着用；权限模式也一样。
 type forkPlan struct {
+	fullUsage     *usage.Tracker
 	source        string
 	cut           string
 	forkMessageID string
@@ -128,8 +131,15 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	if c.effort == "" {
 		appliedEffort = c.usage.AppliedEffort()
 	}
+	// Codex 的 thread/fork 复制整份记录，后续通知从父会话累计继续。
+	var full *usage.Tracker
+	if c.harness == sessionproto.HarnessCodex && end == len(c.r.Items) {
+		full = usage.New()
+		full.PrependHistory(c.usage)
+	}
 	return &forkPlan{
-		source: c.session, cut: cut, forkMessageID: forkMsgID, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
+		fullUsage: full,
+		source:    c.session, cut: cut, forkMessageID: forkMsgID, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
 		cwd: c.cwd, title: c.title, harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
@@ -141,6 +151,9 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 
 // startFork 把 plan 摆进刚建的对话：先显示到那一轮为止的内容和一句说明，起进程时从原会话复制。
 func (c *Conversation) startFork(plan *forkPlan) {
+	if plan.fullUsage != nil {
+		c.usage = plan.fullUsage
+	}
 	// 新内容的编号要和原对话带来的那些错开
 	c.r = transcript.New("b" + newUUID()[:8] + "-")
 	c.r.Items = plan.items

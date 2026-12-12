@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +43,7 @@ type Timeline struct {
 	sessionID     string
 	mainTokens    usage.Tokens
 	usageEvents   []usageEvent
+	openTurnID    string
 	subagentCalls []subagentCallRecord
 }
 
@@ -298,13 +301,16 @@ func (tl *Timeline) FullUsage(children map[string]map[string][3]int64) *usage.Tr
 		case ev.compact:
 			t.ObserveHistory([]byte(compactBoundary))
 		case ev.childCall != "":
-			for model, v := range children[ev.childCall] {
+			models := children[ev.childCall]
+			for _, model := range slices.Sorted(maps.Keys(models)) {
+				v := models[model]
 				t.AddCodexChild(ev.sample.TurnID, model, usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
 			}
 		default:
 			t.ObserveCodex(ev.sample)
 		}
 	}
+	t.ResumeCodexTurn(tl.openTurnID)
 	return t
 }
 
@@ -362,6 +368,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 		if json.Unmarshal(rl.Payload, &tc) == nil {
 			if tc.TurnID != "" {
 				b.turnID = tc.TurnID
+				b.tl.openTurnID = tc.TurnID
 			}
 			if tc.Model != "" {
 				b.currentModel = tc.Model
@@ -405,8 +412,14 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 	if json.Unmarshal(raw, &ev) != nil {
 		return
 	}
-	if ev.Type == "task_started" {
+	switch ev.Type {
+	case "task_started":
 		b.turnID = ev.TurnID
+		b.tl.openTurnID = ev.TurnID
+	case "turn_aborted", "task_complete":
+		if ev.TurnID == "" || ev.TurnID == b.tl.openTurnID {
+			b.tl.openTurnID = ""
+		}
 	}
 	if ev.Type != "token_count" || ev.Info == nil {
 		return

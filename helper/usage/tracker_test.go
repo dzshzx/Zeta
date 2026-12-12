@@ -761,7 +761,7 @@ func TestCodexUsageDuringHistoryLoadAndResume(t *testing.T) {
 		t.Fatal("重复的累计通知不应再次计入")
 	}
 	u := tracker.Snapshot(nil)
-	if len(u.Turns) != 1 || u.Total != (Tokens{Input: 190, CacheRead: 600, Output: 70}) || *u.Turns[0].DurationMs != 500 || *u.ContextTokens != 150 || u.CostPartial {
+	if len(u.Turns) != 1 || u.Total != (Tokens{Input: 190, CacheRead: 600, Output: 70}) || u.Turns[0].DurationMs == nil || *u.Turns[0].DurationMs != 500 || u.ContextTokens == nil || *u.ContextTokens != 150 || u.CostPartial {
 		t.Fatalf("恢复时重复计入或丢失用量: %+v", u)
 	}
 	tracker.ObserveCodex(CodexUsage{TurnID: "b", Total: &Tokens{Input: 180, CacheRead: 680, Output: 72}})
@@ -773,5 +773,61 @@ func TestCodexUsageDuringHistoryLoadAndResume(t *testing.T) {
 	tracker.ObserveCodex(CodexUsage{TurnID: "c", Model: "gpt-5.4", Total: &Tokens{Input: 8}})
 	if got := tracker.Snapshot(nil); len(got.Turns) != 3 || got.Turns[2].Tokens.Input != 8 {
 		t.Fatalf("清空后没有从零开始统计: %+v", got)
+	}
+}
+
+func TestCodexClearAndCompactDuringLoad(t *testing.T) {
+	history := New()
+	history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-5.4", Window: 200000, Total: &Tokens{Input: 100}})
+	meter := New()
+	meter.AwaitHistory()
+	observe(meter,
+		`{"type":"system","subtype":"init"}`,
+		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"a","total":{"input":110}}}}`,
+		`{"type":"conversation_reset"}`,
+		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"b","total":{"input":20}}}}`,
+		`{"type":"system","subtype":"compact_boundary"}`)
+	meter.PrependHistory(history)
+	got := meter.Snapshot(nil)
+	if got.Total.Input != 130 || len(got.Turns) != 2 || got.Turns[1].Tokens.Input != 20 || got.ContextTokens != nil || got.Compactions != 1 {
+		t.Fatalf("清空、压缩顺序不对：%+v", got)
+	}
+}
+
+func TestCodexLegacyResultAfterAdoption(t *testing.T) {
+	for _, total := range []int{100, 130} {
+		history := New()
+		history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-5.4", Total: &Tokens{Input: 100}})
+		meter := New()
+		meter.PrependHistory(history)
+		meter.ProcessStarted(nil, 0)
+		const result = `{"type":"result","duration_ms":30,"usage":{"input_tokens":10},"modelUsage":{"gpt-5.4":{"inputTokens":%d}}}`
+		observe(meter, fmt.Sprintf(result, total), `{"type":"system","subtype":"init"}`, fmt.Sprintf(result, total+40))
+		got := meter.Snapshot(nil)
+		if len(got.Turns) != 2 || got.Turns[0].Tokens.Input != int64(total) || got.Turns[1].Tokens.Input != 40 {
+			t.Fatalf("接回旧进程时重复计入或丢失用量：%+v", got)
+		}
+	}
+}
+
+func TestCodexLatestWindowOverridesEarlierQuery(t *testing.T) {
+	meter := New()
+	meter.ContextUsageAnswered([]byte(`{"response":{"model":"gpt-5.4","maxTokens":200000}}`))
+	meter.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-5.4", Window: 475000, Total: &Tokens{Input: 237500}})
+	got := meter.Snapshot(nil)
+	if got.ContextWindow == nil || *got.ContextWindow != 475000 || got.Fraction == nil || *got.Fraction != 0.5 {
+		t.Fatalf("窗口未更新：%+v", got)
+	}
+}
+
+func TestCodexLegacyAdoptBeforeFirstUsage(t *testing.T) {
+	history := New()
+	history.ObserveCodex(CodexUsage{TurnID: "first", Model: "gpt-5.4", Total: &Tokens{Input: 100}})
+	history.ResumeCodexTurn("second")
+	meter := New()
+	meter.PrependHistory(history)
+	observe(meter, `{"type":"result","modelUsage":{"gpt-5.4":{"inputTokens":175}}}`)
+	if got := meter.Snapshot(nil); len(got.Turns) != 2 || got.Turns[1].Tokens.Input != 75 {
+		t.Fatalf("未收到读数的进行中轮次并入了上一轮：%+v", got)
 	}
 }

@@ -277,3 +277,46 @@ func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
 	h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"two","duration_ms":50,"stop_reason":"cancelled","usage":{"input_tokens":20,"output_tokens":5}}`)
 	check()
 }
+
+func TestCodexUsageForkAndEarlier(t *testing.T) {
+	h := newHarness(t)
+	history := usage.New()
+	const compact = `{"type":"system","subtype":"compact_boundary"}`
+	history.ObserveHistory([]byte(compact))
+	history.ObserveCodex(usage.CodexUsage{TurnID: "one", Model: "gpt-5.4", Total: &usage.Tokens{Input: 100}})
+	h.history = HistoryResult{FullUsage: history, Skipped: 4, Anchor: "u0", Events: []HistoryEvent{histUser("u1", "问题"), histAnswer("m1", "回答")}}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w", "harness": "codex"})
+	parent := h.conv(1, "a")
+	waitLoaded(t, h, parent)
+	last := h.item(1, "answer", "回答")["id"]
+	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": last})
+	fork := h.conv(1, "b")
+	h.settle(fork)
+	check := func(turns int, input int64) {
+		t.Helper()
+		var u usage.Usage
+		b, _ := json.Marshal(h.state(1, "usage"))
+		if err := json.Unmarshal(b, &u); err != nil {
+			t.Fatal(err)
+		}
+		if len(u.Turns) != turns || u.Total.Input != input || u.Compactions != 1 {
+			t.Fatalf("分支用量 = %s", b)
+		}
+	}
+	check(1, 100)
+	h.mu.Lock()
+	h.history = HistoryResult{UsageAlreadyCounted: true, Events: []HistoryEvent{
+		histUser("u0", "旧问题"), {Type: "system", Subtype: "compact_boundary", Raw: json.RawMessage(compact)},
+	}}
+	h.mu.Unlock()
+	h.call(1, "conv.earlier", map[string]any{"conv": "b"})
+	h.settle(fork)
+	check(1, 100)
+	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "继续"})
+	h.feed(fork, h.link(0), initLine("s2"), `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"two","model":"gpt-5.4","total":{"input":120}}}}`)
+	check(2, 120)
+	v, err := parent.Call(func() (any, error) { return parent.usage.Snapshot(nil), nil })
+	if err != nil || v.(usage.Usage).Total.Input != 100 {
+		t.Fatalf("分支改动了父会话用量：%v %v", v, err)
+	}
+}

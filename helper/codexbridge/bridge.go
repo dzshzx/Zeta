@@ -834,6 +834,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		sid = b.SessionID()
 		t.sid = sid
 		model = b.currentModel
+		t.usage.Model = model
 		if b.effortOverridden {
 			effort = b.currentEffort
 		}
@@ -967,7 +968,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	if isErr && errMsg != "" {
 		res["result"] = errMsg
 	}
-	model := cmp.Or(b.currentModel, "codex")
+	model := cmp.Or(t.usage.Model, "codex")
 	if last := t.usage.Last; last != nil {
 		res["usage"] = usage.APITokens{
 			Input: last.Input, Output: last.Output, CacheRead: last.CacheRead, CacheWrite: last.CacheWrite,

@@ -378,7 +378,7 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 func checkLiveUsage(t *testing.T, u ctxusage.Usage) {
 	t.Helper()
 	if len(u.Turns) != 1 || u.Total != (ctxusage.Tokens{Input: 1300, CacheRead: 400, Output: 350}) ||
-		u.TotalCost == nil || u.CostPartial || *u.ContextTokens != 1200 || *u.ContextWindow != 200000 {
+		u.TotalCost == nil || u.CostPartial || u.ContextTokens == nil || *u.ContextTokens != 1200 || u.ContextWindow == nil || *u.ContextWindow != 200000 {
 		t.Fatalf("用量 = %+v", u)
 	}
 }
@@ -2165,4 +2165,34 @@ func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
 			t.Fatalf("unexpected turn texts: %v", gotTexts)
 		}
 	})
+}
+
+func TestCodexUsageKeepsTurnModel(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Model: "gpt-5.4"}})
+	notify := func(n int) {
+		h.srv.notify("thread/tokenUsage/updated", map[string]any{"threadId": "thr-1", "turnId": "a", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": n}}})
+	}
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "a", "status": "inProgress"}})
+		notify(100)
+	})
+	h.sendInbound(map[string]any{"type": "user", "message": map[string]any{"content": "start"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "stream_event" })
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "switch", "request": map[string]any{"subtype": "set_model", "model": "gpt-6.3-astra"}})
+	h.waitControlResp("switch")
+	notify(200)
+	h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "a", "status": "completed"}})
+	res := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	models, _ := res["modelUsage"].(map[string]any)
+	if models["gpt-5.4"] == nil {
+		t.Fatalf("结算模型不对：%v", models)
+	}
+	meter := ctxusage.New()
+	for _, frame := range h.outBuf.Lines() {
+		line, _ := json.Marshal(frame)
+		meter.Observe(line)
+	}
+	if got := meter.Snapshot(nil); got.Model != "gpt-5.4" || got.Total.Input != 200 {
+		t.Fatalf("本轮模型不对：%+v", got)
+	}
 }
