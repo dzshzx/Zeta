@@ -30,6 +30,7 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	var gateOnce sync.Once
 
 	h := newHarness(t)
+	t.Cleanup(func() { gateOnce.Do(func() { close(gate) }) }) // 中途失败也放行，收尾不干等
 	h.m.deps.Store.Home = dir
 	h.m.deps.Store.FileVersion = func(string) string { return "v1" }
 	h.m.deps.Store.SessionFile = func(id string) string {
@@ -72,22 +73,19 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 		t.Fatalf("异步检查期间 conv.loop 被阻塞：%v", err)
 	}
 	gateOnce.Do(func() { close(gate) })
-	c.bg.Wait()
-	h.settle(c)
+	answerText := "参考 [旧话](conversation://" + idExist + ") 和 [已删](conversation://" + idMissing + ")\n\n![图](pic.png)"
+	wantRendered := "参考 [旧话](conversation://" + idExist + ") 和 已删 (deadbeef)"
+	// 图片挪出正文后会再查一轮链接，等到最后那一轮的结果
+	waitFor(t, "思考和回答里的链接改写完", func() bool {
+		h.settle(c)
+		return h.item(1, "thought", "先看 <conversation://"+idMissing+">")["rendered_text"] == "先看 deadbeef" &&
+			h.item(1, "answer", answerText)["rendered_text"] == wantRendered
+	})
 
-	thought := h.item(1, "thought", "先看 <conversation://"+idMissing+">")
-	if thought["rendered_text"] != "先看 deadbeef" {
-		t.Fatalf("思考条目的 rendered_text 不对：%#v", thought)
-	}
-
-	ans := h.item(1, "answer", "参考 [旧话](conversation://"+idExist+") 和 [已删](conversation://"+idMissing+")\n\n![图](pic.png)")
+	ans := h.item(1, "answer", answerText)
 	ai, _ := ans["answer_images"].(map[string]any)
 	if ai == nil || ai["text"] != "参考 [旧话](conversation://"+idExist+") 和 [已删](conversation://"+idMissing+")" {
 		t.Fatalf("回答 answer_images 不对：%#v", ans)
-	}
-	wantRendered := "参考 [旧话](conversation://" + idExist + ") 和 已删 (deadbeef)"
-	if ans["rendered_text"] != wantRendered {
-		t.Fatalf("回答 rendered_text = %v, want %q (item=%#v)", ans["rendered_text"], wantRendered, ans)
 	}
 	links, _ := ans["conversation_links"].([]any)
 	if len(links) != 2 {

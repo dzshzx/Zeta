@@ -263,19 +263,23 @@ func (h *harness) feed(c *Conversation, l *fakeLink, lines ...string) {
 
 func (h *harness) settle(c *Conversation) {
 	h.t.Helper()
-	// 各个拿着的客户端该有的条目（声明了 image_refs 的是去掉图片原文的那份）
-	wants := map[int][]byte{}
+	// 各个拿着的客户端该有的条目（声明了 image_refs 的是去掉图片原文的那份）和实际拼出来的。
+	// 两样都在对话的 goroutine 里取：推送也在那里发，取的时候不会有后台结果插进来
+	wants, gots := map[int][]byte{}, map[int][]any{}
 	// 先把攒着的推出去：推之前核心才给各轮算好能做什么（markRounds）
 	_, _ = c.Call(func() (any, error) {
 		c.flush()
 		for id := range c.holders {
 			wants[id], _ = json.Marshal(itemsFor(c.options[id], c.r.Items))
 		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for id, cl := range h.clients {
+			gots[id] = cl.items
+		}
 		return nil, nil
 	})
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for id, cl := range h.clients {
+	for id, got := range gots {
 		b, ok := wants[id]
 		if !ok { // 只核对拿着这个对话的客户端
 			continue
@@ -285,7 +289,6 @@ func (h *harness) settle(c *Conversation) {
 		if want == nil {
 			want = []any{}
 		}
-		got := cl.items
 		if got == nil {
 			got = []any{}
 		}
