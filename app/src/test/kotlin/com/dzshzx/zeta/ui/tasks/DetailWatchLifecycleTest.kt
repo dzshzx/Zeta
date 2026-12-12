@@ -654,6 +654,10 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
                     ),
                 ),
             )
+            put(
+                "background",
+                buildJsonObject { put("extra", JsonArray(listOf(JsonPrimitive("t-cmd")))) },
+            )
         }
         settle(runtime)
         transport.clearCalls()

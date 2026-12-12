@@ -58,6 +58,8 @@ data class WorkflowPhase(
     val failed: Int = 0,
     val total: Int = 0,
     val progress: String = "",
+    /** 在页面上一开始要不要展开。 */
+    val expanded: Boolean = false,
 )
 
 /** 一次工作流的页面（中枢的 `workflow`）：[run] 之外是各阶段连同子代理，次序中枢排好。 */

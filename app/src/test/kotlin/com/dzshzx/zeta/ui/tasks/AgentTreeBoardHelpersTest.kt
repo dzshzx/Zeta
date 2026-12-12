@@ -3,10 +3,7 @@ package com.dzshzx.zeta.ui.tasks
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.TaskKind
-import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.ChatAgentTree
@@ -20,7 +17,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
@@ -37,100 +33,6 @@ class AgentTreeBoardHelpersTest {
     fun tearDown() {
         ZetaRuntime.ifCreated()?.host?.shutdown()
         ZetaRuntime.setForTest(null)
-    }
-
-    @Test
-    fun extraBackgroundTasksExcludesPureSwarmMembersAndTreeRoots() {
-        val runtime = Fixtures.readyRuntime(app)
-        val conv = Conversation(runtime.conversations, "/workspace/demo", "s-swarm", "Pure Swarm")
-        val memberById =
-            BackgroundTask(
-                id = "conv-alpha",
-                type = "local_agent",
-                kind = TaskKind.Agent,
-                description = "alpha worker",
-                command = null,
-                agentType = "worker",
-                toolUseId = null,
-                startedAt = 1_000L,
-                state = TaskState.Running,
-            )
-        val memberByToolUse =
-            BackgroundTask(
-                id = "task-beta",
-                type = "local_agent",
-                kind = TaskKind.Agent,
-                description = "beta worker",
-                command = null,
-                agentType = "worker",
-                toolUseId = "conv-beta",
-                startedAt = 1_100L,
-                state = TaskState.Running,
-            )
-        val swarmRootOnly =
-            BackgroundTask(
-                id = "root-swarm-only",
-                type = "local_agent",
-                kind = TaskKind.Agent,
-                description = "gamma worker",
-                command = null,
-                agentType = "worker",
-                toolUseId = null,
-                startedAt = 1_200L,
-                state = TaskState.Completed,
-            )
-        conv.core {
-            it.copy(
-                process = true,
-                tasks = listOf(memberById, memberByToolUse, swarmRootOnly),
-                agentTree =
-                    ChatAgentTree(
-                        mode = "swarm",
-                        hasNonSwarm = false,
-                        totalNodes = 3,
-                        activeCount = 2,
-                        roots =
-                            listOf(
-                                ChatAgentTreeRoot(
-                                    id = "root-swarm-only",
-                                    role = "gamma",
-                                    status = "completed",
-                                    swarm = true,
-                                ),
-                            ),
-                    ),
-                swarm =
-                    SwarmState(
-                        title = "Pure Swarm",
-                        workingCount = 2,
-                        members =
-                            listOf(
-                                SwarmMember(
-                                    conversationId = "conv-alpha",
-                                ),
-                                SwarmMember(
-                                    conversationId = "conv-beta",
-                                ),
-                            ),
-                    ),
-            )
-        }
-        assertTrue(extraBackgroundTasks(conv).isEmpty())
-
-        val extraCmd =
-            BackgroundTask(
-                id = "cmd-1",
-                type = "bash",
-                kind = TaskKind.Command,
-                description = "go test",
-                command = "go test ./...",
-                agentType = null,
-                toolUseId = null,
-                startedAt = 1_300L,
-                state = TaskState.Running,
-            )
-        conv.core { it.copy(tasks = it.tasks + extraCmd) }
-        assertEquals(listOf("cmd-1"), extraBackgroundTasks(conv).map { it.id })
     }
 
     @Test

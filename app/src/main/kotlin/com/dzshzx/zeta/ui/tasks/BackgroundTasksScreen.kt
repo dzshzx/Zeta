@@ -662,25 +662,10 @@ private fun outputText(output: TaskOutput?, text: String?, processAlive: Boolean
         else -> text
     }
 
-/** 工作流（Claude Code 的 task_type）：有自己的页面，不当普通后台任务列。 */
-private fun isWorkflowTask(task: BackgroundTask): Boolean = task.type == "local_workflow"
-
-/** 排除工作流和已在 `agentTree.roots` 或 `swarm.members` 里登记的代理任务，避免多代理执行树、协同工作板与普通后台任务重复计数或重复展示。 */
+/** 要单独列出的普通后台任务，是哪些由中枢定（工作流和执行树、协同工作板里已有的不在内）。 */
 internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTask> {
-    val tasks = conversation.tasks.list.filterNot(::isWorkflowTask)
-    if (tasks.isEmpty()) return tasks
-    val covered = buildSet {
-        conversation.agentTree?.roots?.forEach { root ->
-            if (root.id.isNotEmpty()) add(root.id)
-        }
-        conversation.swarm?.members?.forEach { member ->
-            if (member.conversationId.isNotEmpty()) add(member.conversationId)
-        }
-    }
-    if (covered.isEmpty()) return tasks
-    return tasks.filter { task ->
-        task.id !in covered && (task.toolUseId.isNullOrEmpty() || task.toolUseId !in covered)
-    }
+    val ids = conversation.background.extra
+    return conversation.tasks.list.filter { it.id in ids }
 }
 
 /** 侧栏「后台运行」入口当前是否可见。 */

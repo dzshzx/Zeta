@@ -403,4 +403,5 @@ internal data class BackgroundStatusWire(
     val tone: String = "",
     val activity: String = "",
     val order: List<String> = emptyList(),
+    val extra: List<String> = emptyList(),
 )

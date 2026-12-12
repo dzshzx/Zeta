@@ -48,6 +48,13 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 
 	convName := ""
 	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
+
+	// 看板还没推来：先用对话状态里的成员占位，不给空页。
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","swarm":{"title":"协同发布","members":[{"name":"w1","status":"working","conversationId":"conv-w1"}]}}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Swarm != nil })
+	if page := call[SwarmPage](t, c, "swarm", nil); !page.Watched || page.Loaded || page.Title != "协同发布" || len(page.Lineup.Groups) != 1 {
+		t.Fatalf("占位的页面：%+v", page)
+	}
 	seqBeforePush := c.Seq()
 	l.Push(`{"type":"conv.swarm","conv":"` + convName + `","full":true,"id":"sw-1","title":"协同发布","backend":"local",` +
 		`"head":12,"boardEpoch":1,"workingCount":1,"alertCount":1,"omitted":10,"total":12,"lastPostTime":"11:00:00",` +

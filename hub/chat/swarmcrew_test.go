@@ -54,6 +54,9 @@ func TestSwarmCrew(t *testing.T) {
 // 总览：协调者单列，其余按计划分组；没列进计划的归到其他，已结束的收在最后。
 func TestSwarmLineup(t *testing.T) {
 	b := SwarmBoardFromState(crewState().Swarm)
+	if got := b.Subtitle("zh-Hans"); got != "1 工作中 · 2 等待 · 1 额度用完 · 1 已终止" {
+		t.Errorf("看板还没推来时也要数出告警：%q", got)
+	}
 	b.Plan = &coreapi.SwarmPlan{Goal: &coreapi.SwarmPlanGoal{Title: "短", Line: "降后台唤醒"}, Tasks: map[string]string{"bg-power": "收窄唤醒锁", "old": "旧的"},
 		Threads: []coreapi.SwarmPlanThread{{Title: "空的", Tasks: []string{"没有这个人"}}, {Title: "后台", Tasks: []string{"bg-power"}}}}
 	shape := func(l SwarmLineup) (out []string) {

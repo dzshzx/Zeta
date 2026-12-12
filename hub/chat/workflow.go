@@ -88,6 +88,8 @@ type WorkflowPhase struct {
 	WorkflowCount
 	// Progress 是「3/6」或「未开始」。
 	Progress string `json:"progress"`
+	// Expanded 是在页面上一开始要不要展开：正在做的，或结束后有失败的、只有一个的。
+	Expanded bool `json:"expanded,omitempty"`
 	queued   []string
 }
 
@@ -247,6 +249,10 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 			}
 		}
 	}
+	for i := range r.Phases {
+		p := &r.Phases[i]
+		p.Expanded = i == r.Current || (!r.Running() && (p.Failed > 0 || len(r.Phases) == 1))
+	}
 	if r.Running() && running > 0 {
 		r.Summary = msgs.WorkflowRunningCount(running)
 	}
@@ -285,12 +291,11 @@ type WorkflowPage struct {
 	Groups []WorkflowPageGroup `json:"groups"`
 }
 
-// WorkflowPageGroup 是页面上的一个阶段。Expanded 是一开始要不要展开，Elapsed 是做完用了多久。
+// WorkflowPageGroup 是页面上的一个阶段，Elapsed 是做完用了多久。
 type WorkflowPageGroup struct {
 	WorkflowPhase
-	Expanded bool            `json:"expanded,omitempty"`
-	Elapsed  string          `json:"elapsed,omitempty"`
-	Agents   []WorkflowAgent `json:"agents"`
+	Elapsed string          `json:"elapsed,omitempty"`
+	Agents  []WorkflowAgent `json:"agents"`
 }
 
 // WorkflowAgent 是页面上的一个子代理：失败的在前，再是在跑的、排队的、做完的、停了的。
@@ -324,7 +329,7 @@ func (r WorkflowRun) Page(board AgentTreeBoard, lang string, modelLists ...[]Mod
 		title := cmp.Or(tasks.SingleLine(n.Phase), msgs.WorkflowAgentsGroup())
 		byPhase[title] = append(byPhase[title], n)
 	}
-	for i, p := range r.Phases {
+	for _, p := range r.Phases {
 		g := WorkflowPageGroup{WorkflowPhase: p, Agents: []WorkflowAgent{}}
 		var from, to int64
 		for _, n := range byPhase[p.Title] {
@@ -348,7 +353,6 @@ func (r WorkflowRun) Page(board AgentTreeBoard, lang string, modelLists ...[]Mod
 		slices.SortStableFunc(g.Agents, func(a, b WorkflowAgent) int {
 			return cmp.Compare(workflowAgentRank(a.Mark), workflowAgentRank(b.Mark))
 		})
-		g.Expanded = i == r.Current || (!r.Running() && (p.Failed > 0 || len(r.Phases) == 1))
 		out.Groups = append(out.Groups, g)
 	}
 	if r.Running() {

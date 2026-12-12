@@ -86,7 +86,14 @@ type SwarmEarlierReply struct {
 
 func init() {
 	convReading("swarm", func(c *Core, conv *chat.Conversation, p swarmParams) (any, error) {
-		return buildSwarmPage(conv.SwarmBoard(), p.Member, i18n.Locale()), nil
+		board := conv.SwarmBoard()
+		if !board.Loaded {
+			// 看板还没推来，先拿对话状态里的成员占位
+			watched := board.Watched
+			board = chat.SwarmBoardFromState(conv.State().Swarm)
+			board.Watched = watched
+		}
+		return buildSwarmPage(board, p.Member, i18n.Locale()), nil
 	})
 	blocking("swarm.earlier", func(c *Core, p swarmEarlierParams) (any, error) {
 		return c.runConvBlocking(p.ConvID, chatOpTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
