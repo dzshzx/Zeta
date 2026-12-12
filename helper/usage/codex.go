@@ -1,5 +1,7 @@
 package usage
 
+import "strconv"
+
 // CodexUsage 是同一次请求的会话累计和最近用量。历史记录和实时通知共用同一套分轮与计价逻辑。
 type CodexUsage struct {
 	TurnID string  `json:"turn_id"`
@@ -24,6 +26,31 @@ func (t *Tracker) observeCodexEvent(e event) bool {
 		return t.changed()
 	}
 	return false
+}
+
+// ResumeCodexTurn 标记记录末尾仍在运行的轮次。可能已经开轮，但还没收到第一笔用量。
+func (t *Tracker) ResumeCodexTurn(id string) {
+	t.legacyResumeTurn = id
+}
+
+// 核心升级时旧桥仍可能在运行。它只在 result 里给出会话累计和最后一次请求。
+func (t *Tracker) observeLegacyCodexResult(e event) bool {
+	total, _ := sumModels(e.ModelUsage)
+	id := t.legacyResumeTurn
+	if id == "" {
+		id = "legacy-result-" + strconv.Itoa(len(t.turns))
+	}
+	s := CodexUsage{TurnID: id, Model: singleModelKey(e.ModelUsage), Total: &total, Window: orZero(t.windowOf(e.ModelUsage))}
+	if last, ok := e.Usage.tokens(); ok {
+		s.Last = &last
+	}
+	changed := t.ObserveCodex(s)
+	if id == t.codexTurn && e.DurationMs != nil {
+		t.turns[len(t.turns)-1].DurationMs = e.DurationMs
+		changed = t.changed()
+	}
+	t.legacyResumeTurn = ""
+	return changed
 }
 
 // ObserveCodex 按累计差额入账。中断和恢复时 Codex 会重复发送上一次请求的读数。
@@ -55,6 +82,7 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 	}
 	t.setContext(last.Total() - last.Output)
 	t.addCodexTokens(s.TurnID, t.model, delta)
+	t.legacyResumeTurn = s.TurnID
 	return t.changed()
 }
 

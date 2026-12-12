@@ -236,7 +236,9 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	if spec.File != "" {
 		c.loadingHistory = true
-		c.usage.AwaitHistory()
+		if c.harness == sessionproto.HarnessCodex {
+			c.usage.AwaitHistory()
+		}
 	}
 	go c.loop()
 	if spec.File != "" {

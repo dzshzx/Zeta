@@ -36,6 +36,7 @@ type Tracker struct {
 	turns             []Turn
 	codexTotal        Tokens
 	codexTurn         string
+	legacyResumeTurn  string
 	pendingCodex      []event
 	compactions       int
 	appliedEffort     string
@@ -173,11 +174,18 @@ func (t *Tracker) Observe(line []byte) bool {
 		return false
 	}
 	main := e.ParentToolUseID == nil
+	if main && t.pendingCodex != nil && (e.Type == "result" || e.Type == "conversation_reset" ||
+		e.Type == "system" && (e.Subtype == "compact_boundary" || e.Subtype == "init") ||
+		e.Event != nil && e.Event.CodexUsage != nil) {
+		t.pendingCodex = append(t.pendingCodex, e)
+		return false
+	}
+	return t.observeEvent(e)
+}
+
+func (t *Tracker) observeEvent(e event) bool {
+	main := e.ParentToolUseID == nil
 	if main && (e.CodexTurnID != "" || (e.Event != nil && e.Event.CodexUsage != nil)) {
-		if t.pendingCodex != nil {
-			t.pendingCodex = append(t.pendingCodex, e)
-			return false
-		}
 		return t.observeCodexEvent(e)
 	}
 	switch e.Type {
@@ -190,8 +198,14 @@ func (t *Tracker) Observe(line []byte) bool {
 		}
 		return changed
 	case "result":
+		if t.codexTotal.Total() > 0 && len(e.ModelUsage) > 0 && e.TotalCostUSD == nil {
+			return t.observeLegacyCodexResult(e)
+		}
 		return t.observeResult(&e)
 	case "system":
+		if e.Subtype == "init" {
+			t.legacyResumeTurn = ""
+		}
 		if e.Subtype != "compact_boundary" {
 			return false
 		}
@@ -204,7 +218,10 @@ func (t *Tracker) Observe(line []byte) bool {
 		t.contextTokens = nil
 		t.estimated = true
 		t.baseTokens, t.baseCost = nil, nil
-		t.codexTotal, t.codexTurn = Tokens{}, ""
+		if t.codexTotal.Total() > 0 {
+			t.modelWindow = nil
+		}
+		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
 		clear(t.liveMsgs)
 		t.mainSettled, t.extMainTotal, t.extMainModel = Tokens{}, Tokens{}, ""
 		clear(t.childBase)
@@ -625,6 +642,7 @@ func (t *Tracker) flushHistoryTurn() {
 func (t *Tracker) PrependHistory(history *Tracker) {
 	if t.codexTurn == "" && history.codexTotal.Total() > 0 {
 		t.codexTotal, t.codexTurn = history.codexTotal, history.codexTurn
+		t.legacyResumeTurn = history.legacyResumeTurn
 	}
 	if t.modelWindow == nil {
 		t.modelWindow = history.modelWindow
@@ -639,7 +657,7 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	}
 	t.compactions += history.compactions
 	for _, e := range t.pendingCodex {
-		t.observeCodexEvent(e)
+		t.observeEvent(e)
 	}
 	t.pendingCodex = nil
 	t.changed()
@@ -691,6 +709,8 @@ func (t *Tracker) SnapshotFor(known *Windows, harness string) Usage {
 		CompactAt:        compactThreshold(t.reportedThreshold, t.compactPercent),
 	}
 	switch w, ok := known.WindowFor(harness, t.model); {
+	case t.codexTotal.Total() > 0 && t.modelWindow != nil:
+		u.ContextWindow = ptr(*t.modelWindow)
 	case t.claudeWindow != nil:
 		u.ContextWindow = ptr(*t.claudeWindow)
 	case t.model != "" && ok:

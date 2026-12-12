@@ -50,8 +50,9 @@ type turnStream struct {
 }
 
 func (b *bridge) newTurnStream() *turnStream {
+	t := b.activeTurn
 	return &turnStream{
-		TurnStream:    bridgekit.NewTurnStream(b.ids.Next("codex-turn-"), b.Emit, func() string { return b.currentModel }),
+		TurnStream:    bridgekit.NewTurnStream(b.ids.Next("codex-turn-"), b.Emit, func() string { return t.usage.Model }),
 		streamedItems: map[string]bool{},
 		tools:         map[string]*trackedTool{},
 	}
@@ -813,10 +814,8 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 	if last := p.TokenUsage.Last; last != nil {
 		b.contextTokens = cmp.Or(last.InputTokens, last.TotalTokens)
 	}
-	t.usage = usage.CodexUsage{
-		TurnID: id, Model: b.currentModel, Window: b.windowSize,
-		Last: p.TokenUsage.Last.tokens(), Total: p.TokenUsage.Total.tokens(),
-	}
+	t.usage.TurnID, t.usage.Window = id, b.windowSize
+	t.usage.Last, t.usage.Total = p.TokenUsage.Last.tokens(), p.TokenUsage.Total.tokens()
 	b.Emit(bridgekit.StreamEvent(map[string]any{
 		"type":        "message_delta",
 		"usage":       map[string]any{"input_tokens": b.contextTokens},

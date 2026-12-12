@@ -569,7 +569,7 @@ func TestCodexUsageAcrossPagesAndInterruptedTurns(t *testing.T) {
 	tracker.PrependHistory(res.FullUsage)
 	u := tracker.Snapshot(nil)
 	want := []ctxusage.Tokens{{Input: 70, CacheRead: 80, Output: 18}, {Input: 70, CacheRead: 130, Output: 20}, {Input: 10, CacheRead: 200, Output: 7}}
-	if len(u.Turns) != len(want) || u.CostPartial || u.TotalCost == nil || !u.CostEstimated || *u.ContextTokens != 210 || *u.ContextWindow != 475000 {
+	if len(u.Turns) != len(want) || u.CostPartial || u.TotalCost == nil || !u.CostEstimated || u.ContextTokens == nil || *u.ContextTokens != 210 || u.ContextWindow == nil || *u.ContextWindow != 475000 {
 		t.Fatalf("用量 = %+v", u)
 	}
 	for i, w := range want {
