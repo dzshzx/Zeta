@@ -214,6 +214,21 @@ class HarnessesTest {
             "bogus" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bogus", false),
         )
+        // 旧版本存下的 Codex 模式名：留在 Codex 上换成现用的，换到别的工具按它现在的风险走
+        for (old in listOf("read-only", "on-request", "full-auto")) {
+            assertEquals(
+                "auto-review" to false,
+                Harnesses.normalizePermission(Harnesses.CODEX, old, false),
+            )
+            assertEquals(
+                "auto" to false,
+                Harnesses.normalizePermission(Harnesses.CLAUDE, old, false),
+            )
+        }
+        assertEquals(
+            "full-access" to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "danger-full-access", false),
+        )
         assertTrue(Harnesses.allowAll(Harnesses.AGY, true))
         assertFalse(Harnesses.allowAll(Harnesses.AGY, false))
         assertFalse(Harnesses.allowAll(Harnesses.CLAUDE, true))

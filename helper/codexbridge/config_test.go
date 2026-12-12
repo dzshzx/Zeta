@@ -146,7 +146,7 @@ func TestSwitchModeChangesReviewer(t *testing.T) {
 
 // 附加目录没有沙箱可放开，作为工作区根目录告诉 Codex；要绝对路径。
 func TestExtraDirsBecomeWorkspaceRoots(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Home: "/home/u", ExtraDirs: []string{"/extra", "~/lib", "sub", "/repo"}}})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Home: "/home/u", ExtraDirs: []string{"/extra", "~/lib", "sub", "/repo/", "/repo/../extra"}}})
 	open, _ := h.initialize("thread/start", "gpt-5.4")
 	if want := []string{"/repo", "/extra", "/home/u/lib", "/repo/sub"}; !slices.Equal(open.WorkspaceRoots, want) {
 		t.Fatalf("工作区根目录 = %v，应为 %v", open.WorkspaceRoots, want)

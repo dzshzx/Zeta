@@ -63,7 +63,7 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	agentTree := e.codexAgentTree()
 	defaultMode := &DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultModeFromConfig}
 	return &conv.Harness{
-		DefaultMode: func() string { return cmp.Or(defaultMode.Get(), harnessdef.CodexModeFullAccess) },
+		DefaultMode: func() string { return cmp.Or(defaultMode.Get(), harnessdef.Codex.Info().DefaultMode) },
 		Quota:       acctrpc.NewQuotaSink(quota, quotaChanged),
 		QueryQuota:  func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
 		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {

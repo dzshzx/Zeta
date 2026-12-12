@@ -113,27 +113,33 @@ func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 	}
 }
 
+// newBridge 按启动参数建桥接，还没起 app-server；不认识的权限模式按自动审批，不能落到完全放行。
+func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *bridge {
+	userMode, ok := harnessdef.NormalizeCodexMode(opts.PermissionMode)
+	if !ok {
+		userMode = harnessdef.CodexModeAutoReview
+		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using "+userMode+"\n")
+	}
+	return &bridge{
+		Runtime:          bridgekit.NewRuntime(ctx, stdout),
+		opts:             opts,
+		home:             opts.Home,
+		stderr:           stderr,
+		userMode:         userMode,
+		currentModel:     opts.Model,
+		currentEffort:    opts.Effort,
+		effortOverridden: strings.TrimSpace(opts.Effort) != "",
+		title:            opts.Title,
+	}
+}
+
 // RunWithOptions 以给定配置在当前进程内运行 codex 桥接，直到 stdin 关闭、ctx 取消或子进程退出，返回退出码。
 func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdout, stderr io.Writer) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	opts.Options = opts.Options.WithDefaults()
-	if !validPermissionMode(opts.PermissionMode) {
-		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using "+harnessdef.CodexModeAutoReview+"\n")
-		opts.PermissionMode = harnessdef.CodexModeAutoReview
-	}
-	b := &bridge{
-		Runtime:          bridgekit.NewRuntime(ctx, stdout),
-		opts:             opts,
-		home:             opts.Home,
-		stderr:           stderr,
-		userMode:         normalizePermissionMode(opts.PermissionMode),
-		currentModel:     opts.Model,
-		currentEffort:    opts.Effort,
-		effortOverridden: strings.TrimSpace(opts.Effort) != "",
-		title:            opts.Title,
-	}
+	b := newBridge(ctx, opts, stdout, stderr)
 	if err := b.start(); err != nil {
 		_, _ = io.WriteString(stderr, "codexbridge: "+err.Error()+"\n")
 		return 1
@@ -418,11 +424,12 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 			b.ReplyControlSuccess(reqID, map[string]any{})
 		})
 	case "set_permission_mode":
-		if !validPermissionMode(req.Mode) {
+		mode, ok := harnessdef.NormalizeCodexMode(req.Mode)
+		if !ok {
 			b.ReplyControlError(reqID, "unknown permission mode: "+req.Mode)
 			return
 		}
-		b.userMode = normalizePermissionMode(req.Mode)
+		b.userMode = mode
 		b.emitModeStatus()
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	case "apply_flag_settings":
@@ -460,7 +467,7 @@ func (b *bridge) controlInitialize(reqID string) {
 		resp := map[string]any{
 			"models":                  models,
 			"commands":                cmds,
-			"current_permission_mode": normalizePermissionMode(b.userMode),
+			"current_permission_mode": b.userMode,
 			"capabilities":            bridgeCapabilities,
 		}
 		if b.currentModel != "" {
@@ -829,7 +836,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 			"subtype":        "init",
 			"session_id":     sid,
 			"model":          model,
-			"permissionMode": normalizePermissionMode(mode),
+			"permissionMode": mode,
 			"capabilities":   bridgeCapabilities,
 		})
 		b.curStream = t.stream
@@ -1004,7 +1011,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 			"subtype":        "init",
 			"session_id":     newID,
 			"model":          b.currentModel,
-			"permissionMode": normalizePermissionMode(b.userMode),
+			"permissionMode": b.userMode,
 			"capabilities":   bridgeCapabilities,
 		})
 		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
@@ -1142,6 +1149,6 @@ func (b *bridge) emitModeStatus() {
 	b.Emit(map[string]any{
 		"type":           "system",
 		"subtype":        "status",
-		"permissionMode": normalizePermissionMode(b.userMode),
+		"permissionMode": b.userMode,
 	})
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
@@ -217,22 +218,11 @@ func newConfiguredHarness(t *testing.T, opts RunOptions, config map[string]any) 
 		})
 	})
 
-	home := opts.Home
-	if home == "" {
-		home = t.TempDir()
+	if opts.Home == "" {
+		opts.Home = t.TempDir()
 	}
 	outBuf := &syncBuffer{notify: make(chan struct{}, 1)}
-	b := &bridge{
-		Runtime:          bridgekit.NewRuntime(context.Background(), outBuf),
-		opts:             opts,
-		home:             home,
-		stderr:           io.Discard,
-		userMode:         normalizePermissionMode(opts.PermissionMode),
-		currentModel:     opts.Model,
-		currentEffort:    opts.Effort,
-		effortOverridden: strings.TrimSpace(opts.Effort) != "",
-		title:            opts.Title,
-	}
+	b := newBridge(context.Background(), opts, outBuf, io.Discard)
 	b.StartQueues()
 	b.rpc = bridgekit.NewClient(srv.c2sW, srv.s2cR, codexClientConfig(
 		func(method string, params json.RawMessage) {
@@ -425,9 +415,9 @@ func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
 }
 
 func TestApprovalsAndUserInput(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: harnessdef.CodexModeAutoReview}})
 
-	// 1. on-request 下 fileChange 同样走交互审批（不再伪造 acceptEdits 自动放行）
+	// 1. 自动审批时仍落到用户这里的改文件确认由用户答，桥接不代答
 	doneFC := make(chan bridgekit.RPCMessage, 1)
 	go func() {
 		doneFC <- h.srv.request("fc-1", "item/fileChange/requestApproval", map[string]any{
@@ -1333,7 +1323,7 @@ func assertPermissionApprovalResult(t *testing.T, res map[string]any, tc permApp
 }
 
 func TestPermissionsApprovalPrompts(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: harnessdef.CodexModeAutoReview}})
 	permCases := []permApprovalCase{
 		{
 			name:      "allow_turn",
@@ -1373,7 +1363,7 @@ func TestPermissionsApprovalPrompts(t *testing.T) {
 }
 
 func TestElicitationPrompts(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: harnessdef.CodexModeAutoReview}})
 
 	elReply1 := make(chan bridgekit.RPCMessage, 1)
 	go func() {
@@ -1434,7 +1424,7 @@ func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
 		t.Fatal("isToolDenied matched unrelated tool")
 	}
 
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: harnessdef.CodexModeAutoReview}})
 	h.sendInbound(map[string]any{
 		"type":       "control_request",
 		"request_id": "deny-set",
@@ -1485,7 +1475,7 @@ func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
 }
 
 func TestControlEndSessionCancelsPromptsAndInterruptsTurn(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: harnessdef.CodexModeAutoReview}})
 	exitCh := make(chan int, 1)
 	go func() {
 		exitCh <- h.b.WaitExit(h.b.rpcDone())

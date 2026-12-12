@@ -9,20 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// validPermissionMode 判断是不是 Codex 认得的权限模式（空串等同完全放行）。
-func validPermissionMode(mode string) bool {
-	_, ok := harnessdef.NormalizeCodexMode(mode)
-	return ok
-}
-
-// normalizePermissionMode 把 mode 规整成 Codex 的权限模式；不认识的按自动审批。
-func normalizePermissionMode(mode string) string {
-	if norm, ok := harnessdef.NormalizeCodexMode(mode); ok {
-		return norm
-	}
-	return harnessdef.CodexModeAutoReview
-}
-
 // loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：没带 --permission-mode 时权限模式照它定；
 // 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时都按没设处理。
 func (b *bridge) loadConfig() {
@@ -65,6 +51,8 @@ func (b *bridge) workspaceRoots() []string {
 			d = filepath.Join(b.home, rest)
 		} else if !filepath.IsAbs(d) {
 			d = filepath.Join(b.opts.Cwd, d)
+		} else {
+			d = filepath.Clean(d)
 		}
 		if !slices.Contains(roots, d) {
 			roots = append(roots, d)
