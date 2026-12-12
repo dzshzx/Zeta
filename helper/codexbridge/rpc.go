@@ -29,7 +29,7 @@ func defaultRPCTimeout(method string) time.Duration {
 		return rpcTimeoutInitialize
 	case "thread/start", "thread/resume", "thread/fork", "turn/start", "turn/steer", "review/start":
 		return rpcTimeoutThreadOpen
-	case "model/list", "skills/list", "config/read", "thread/name/set", "account/read", "account/rateLimits/read":
+	case "model/list", "skills/list", "config/read", "thread/name/set", "thread/settings/update", "account/read", "account/rateLimits/read":
 		return rpcTimeoutControl
 	case "turn/interrupt":
 		return rpcTimeoutInterrupt

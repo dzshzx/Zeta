@@ -119,6 +119,7 @@ class ClaudeDefaultsTest {
             chat.chooseModel("fable")
             chat.chooseEffort("low")
             chat.choosePermissionMode("plan")
+            chat.chooseSpeed("priority")
             h.transport.awaitCall("new")
             val model = h.transport.awaitCall("composer.model")
             val convId = checkNotNull(h.bridge.convIdOf(chat))
@@ -126,6 +127,7 @@ class ClaudeDefaultsTest {
             assertEquals("fable", model.params.str("value"))
             assertEquals("low", h.transport.awaitCall("composer.effort").params.str("value"))
             assertEquals("plan", h.transport.awaitCall("composer.mode").params.str("value"))
+            assertEquals("priority", h.transport.awaitCall("composer.speed").params.str("value"))
             // 选了以后显示中枢推来的模式
             h.transport.pushConversationsDelta(
                 conversations =

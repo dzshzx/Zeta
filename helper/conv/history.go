@@ -79,6 +79,7 @@ type HistoryResult struct {
 	TodoSeed            []*transcript.Step
 	Model               string
 	Effort              string // 历史记录中最后一次真实回答实际使用的思考强度（含工具默认）
+	Speed               string // 历史记录中最后的速度档（Codex 的 service_tier）；没有时为空
 	SwitchedModel       string
 	HookSeen            []string
 	UsageBaseline       *HistoryUsageBaseline
@@ -255,6 +256,7 @@ func (c *Conversation) loadHistory(file string) {
 				switched = ""
 			}
 			c.restoreModel(read.res.Model, switched)
+			c.restoreSpeed(read.res.Speed)
 			if attach == nil {
 				c.restoreEffort(read.res.Effort)
 			} else if c.effort == "" && !c.effortTouched && c.model == nil && slices.Contains(sessionproto.KnownEffortLevels, read.res.Effort) {
@@ -304,6 +306,8 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.effortTouched = false
 	c.saveSessionEffort()
 	c.restoreEffort(read.res.Effort)
+	c.speed = speed{}
+	c.restoreSpeed(read.res.Speed)
 	c.swarm.refresh()
 	c.agentTree.refreshAsync()
 	c.syncLiveUsagePoll()

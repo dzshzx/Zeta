@@ -225,6 +225,12 @@ internal data class ComposerQueuedPreviewWire(
 )
 
 @Serializable
+internal data class ComposerSpeedWire(
+    val active: String = "",
+    val choices: List<ComposerChoiceWire>? = null,
+)
+
+@Serializable
 internal data class ComposerWire(
     val model: ComposerModelMenuWire? = null,
     val effort: String = "",
@@ -232,6 +238,8 @@ internal data class ComposerWire(
     @SerialName("effort_levels") val effortLevels: List<String>? = null,
     /** 思考强度菜单里的 Ultracode 开关：null 是不给开关，否则是开着没有。 */
     val ultracode: Boolean? = null,
+    /** 思考强度菜单里的速度档（Codex）：choices 为空时不列。 */
+    val speed: ComposerSpeedWire? = null,
     val mode: String = "",
     @SerialName("mode_label") val modeLabel: String = "",
     val modes: List<ComposerChoiceWire>? = null,

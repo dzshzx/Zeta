@@ -117,6 +117,10 @@ func openDB(dataDir string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := repriceUltrafastOnce(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -147,6 +151,21 @@ func runCalibrationRepairsOnce(db *DB) error {
 			return err
 		}
 		return db.setMeta(usageCalibrationRepairMetaKey, "1")
+	})
+}
+
+const ultrafastRepriceMetaKey = "usage_ultrafast_reprice_v1"
+
+// repriceUltrafastOnce 首次升级时清空 Codex Ultrafast 用量的旧金额（入库时没有倍率，按 1× 计），由后续 RepriceMissing 重算。
+func repriceUltrafastOnce(db *DB) error {
+	if v, err := db.meta(ultrafastRepriceMetaKey); err != nil || v != nil {
+		return err
+	}
+	return db.Tx(func() error {
+		if _, err := db.Exec("UPDATE events SET cost=NULL, price_id=NULL WHERE tool='codex' AND tier='ultrafast'"); err != nil {
+			return err
+		}
+		return db.setMeta(ultrafastRepriceMetaKey, "1")
 	})
 }
 

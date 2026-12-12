@@ -13,6 +13,7 @@ var (
 	errLaunchLocked         = locales.Err("errLaunchLocked")
 	errSandboxAgyOnly       = locales.Err("errSandboxAgyOnly")
 	errUltracodeUnsupported = locales.Err("errUltracodeUnsupported")
+	errSpeedUnsupported     = locales.Err("errSpeedUnsupported")
 )
 
 // editLaunch 在对话还没开始时照 set 改启动项。为斜杠命令、MCP 面板预先起好的进程（还没有会话号、没有条目、

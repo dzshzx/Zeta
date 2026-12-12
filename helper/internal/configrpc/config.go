@@ -63,6 +63,7 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.defaults.setPermissionMode":   withParams(setDefaultPermissionMode),
 	"config.defaults.setToolPermission":   withParams(setDefaultToolPermission),
 	"config.defaults.setEffort":           withParams(setDefaultEffort),
+	"config.defaults.setSpeed":            withParams(setDefaultSpeed),
 	"config.defaults.setCompactWindow":    withParams(setCompactWindow),
 	"config.defaults.setAutoCompact":      withParams(setAutoCompact),
 	"config.defaults.setAutoCompactLimit": withParams(setAutoCompactLimit),
@@ -234,6 +235,10 @@ func setDefaultPermissionMode(ctx context.Context, s *claudecfg.Store, p valuePa
 		return nil, errConfigParams
 	}
 	return s.SetDefaultPermissionMode(ctx, p.Value)
+}
+
+func setDefaultSpeed(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+	return s.SetDefaultSpeed(ctx, p.Value)
 }
 
 func setDefaultToolPermission(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {

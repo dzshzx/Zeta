@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -89,6 +90,76 @@ class EffortChipTest : ComposeUiTest() {
             plain.root.filterIsInstance<VectorPath>().size + 1,
             bolt.root.filterIsInstance<VectorPath>().size,
         )
+    }
+
+    /** 速度档是档位后面单独一组单选，勾在生效的那一档；模型不支持思考强度时只列这一组。 */
+    @Test
+    fun speedGroupChecksActiveAndReportsPick() {
+        val speed =
+            ComposerSpeed(
+                "priority",
+                listOf(
+                    "default" to "标准",
+                    "priority" to "Fast",
+                    "ultrafast" to "Ultrafast",
+                ),
+            )
+        val levels = EffortLevels.filter { it.first in listOf("low", "high") }
+        val picked = mutableListOf<String>()
+        val groups =
+            effortMenuEntries(
+                "默认",
+                "high",
+                levels,
+                speed = speed,
+                onSpeed = { picked += it },
+                onPick = {},
+            )
+        assertEquals(2, groups.size)
+        assertEquals(speed.choices.map { it.second }, groups[1].items.map { it.text })
+        assertEquals(listOf(false, true, false), groups[1].items.map { it.selected })
+        assertEquals(
+            listOf(ZetaIcons.UltracodeOff, ZetaIcons.UltracodeOn, ZetaIcons.BoltDouble),
+            groups[1].items.map { it.icon },
+        )
+        // 档位前面是对应格数的刻度表，「默认」刻度全暗；整个菜单都不打勾
+        assertEquals(List(3) { effortGauge(it, 2) }, groups[0].items.map { it.icon })
+        assertTrue(groups.all { g -> g.items.none { it.check } })
+        groups[1].items.forEach { it.onClick?.invoke() }
+        assertEquals(listOf("default", "priority", "ultrafast"), picked)
+
+        val speedOnly = effortMenuEntries("默认", null, emptyList(), speed = speed, onPick = {})
+        assertEquals(speed.choices.map { it.second }, speedOnly.single().items.map { it.text })
+    }
+
+    /** 比标准快时按钮的读屏说明带上速度，点菜单里的一档报出它的值。 */
+    @Test
+    fun effortChipSaysFasterSpeedAndPicksFromMenu() {
+        val picked = mutableListOf<String>()
+        val speed = ComposerSpeed("priority", listOf("default" to "标准", "priority" to "Fast"))
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
+                    Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                        EffortChip(
+                            effort = "high",
+                            applied = "high",
+                            allowed = listOf("low", "high"),
+                            onChange = {},
+                            speed = speed,
+                            onSpeed = { picked += it },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val description = Strings.composerEffortDescriptionSpeed(effortLabel("high")!!, "Fast")
+        compose.onNode(hasContentDescription(description)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("标准").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("default"), picked)
     }
 
     @Test

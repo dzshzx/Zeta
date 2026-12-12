@@ -698,7 +698,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 		case "queued":
 			r.Queued++
 			composerDirty = true
-		case "models", "effort", "ultracode", "agent", "extra_dirs", "sandbox", "allow_all", "steering":
+		case "models", "effort", "ultracode", "speed", "agent", "extra_dirs", "sandbox", "allow_all", "steering":
 			composerDirty = true
 		case "process", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier":
 			coreDirty = true

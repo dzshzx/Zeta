@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,8 +93,9 @@ import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
 // 弹层挂在最外层的 Miuix Scaffold 上，拿页面背景（LocalPageBackdrop）做毛玻璃。
 
 /**
- * 菜单里的一项。[icon] 画在文字前面；[alert] 的（删除这类）文字和图标都是红色；[selected] 的打勾；[children] 非空时点它在旁边弹出下一层， 这一项自己的
- * [onClick] 不用。 [stateDescription] 是读屏在名字之后念的状态：开关这类不打勾、只靠图标分开关的项用它念出开没开。
+ * 菜单里的一项。[icon] 画在文字前面；[alert] 的（删除这类）文字和图标都是红色；[selected] 的打勾，[check] 为假时不打勾、图标和文字都用主题色
+ * （每项前面都有图标的单选菜单用它）；[children] 非空时点它在旁边弹出下一层， 这一项自己的 [onClick] 不用。 [stateDescription]
+ * 是读屏在名字之后念的状态：开关这类不打勾、只靠图标分开关的项用它念出开没开。
  */
 @Immutable
 data class MenuItem(
@@ -103,6 +105,7 @@ data class MenuItem(
     val enabled: Boolean = true,
     val alert: Boolean = false,
     val selected: Boolean = false,
+    val check: Boolean = true,
     val summary: String? = null,
     val children: List<MenuEntry>? = null,
     val stateDescription: String? = null,
@@ -497,19 +500,26 @@ private fun MenuRow(
     onClick: () -> Unit,
 ) {
     val enabled = groupEnabled && item.enabled
+    val tinted = item.selected && !item.check
     val contentColor =
-        if (item.alert) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceContainer
+        when {
+            item.alert -> MiuixTheme.colorScheme.error
+            tinted -> MiuixTheme.colorScheme.primary
+            else -> MiuixTheme.colorScheme.onSurfaceContainer
+        }
     GlassPopupItem(
         text = item.text,
         onClick = onClick,
         modifier =
-            item.stateDescription?.let { state -> modifier.semantics { stateDescription = state } }
-                ?: modifier,
+            modifier.semantics {
+                item.stateDescription?.let { stateDescription = it }
+                if (!item.check) selected = item.selected
+            },
         // Miuix 只在给了图标时画图标位；组里别的项有图标时，给一个空图标占住同样的位置
         icon = item.icon ?: BlankMenuIcon.takeIf { iconSlot },
         summary = item.summary,
         enabled = enabled,
-        selected = item.selected,
+        selected = item.selected && item.check,
         showArrow = item.hasChildItems(),
         contentColor = contentColor,
         // 灰着的项 Miuix 只把文字和图标调淡，勾照样是主题色：和上面能点的选中项的勾一样亮，分不出哪个才是当前的。

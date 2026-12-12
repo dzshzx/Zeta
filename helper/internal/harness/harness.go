@@ -117,6 +117,7 @@ type Timeline struct {
 	Switches   []claudestore.ModelSwitch
 	MetaModel  string
 	MetaEffort string
+	MetaSpeed  string
 	HookSeen   []string
 	Usages     func(*Env) SubagentUsages
 	FullUsage  func() (*ctxusage.Tracker, SubagentUsages)
@@ -348,7 +349,7 @@ func launchWithRelayEnv(args []string, env, relayEnv map[string]string) ([]strin
 	return args, env
 }
 
-// DefaultModeCache 按文件大小和修改时刻缓存默认权限模式读取结果。
+// DefaultModeCache 按文件大小和修改时刻缓存从设置文件读出的一项默认值（权限模式；给了 Parse 时由它定，如速度档）。
 type DefaultModeCache struct {
 	Path  string
 	Parse func([]byte) string

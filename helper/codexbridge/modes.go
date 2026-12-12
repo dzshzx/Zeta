@@ -11,7 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：没指定过权限模式时照它定；
+// loadConfig 经 config/read 读 Codex 在 cwd 下生效的配置（含项目层）：没指定过权限模式时照它定，默认速度档也在这里；
 // 默认模型没设时留空，由 loadModels 补上 Codex 的内置默认。读不到时不知道用户设的是哪一档，没指定过就先按自动审批，
 // 不悄悄放宽；打开会话前再读一次（ensureThread）。
 func (b *bridge) loadConfig() {
@@ -24,6 +24,7 @@ func (b *bridge) loadConfig() {
 			Model             string `json:"model"`
 			ApprovalsReviewer string `json:"approvals_reviewer"`
 			SandboxMode       string `json:"sandbox_mode"`
+			ServiceTier       string `json:"service_tier"`
 			// ApprovalPolicy 通常是字符串，也可能是按类别细分的对象，那时不看它
 			ApprovalPolicy any `json:"approval_policy"`
 		} `json:"config"`
@@ -42,6 +43,7 @@ func (b *bridge) loadConfig() {
 	b.RunOnLoop(func() {
 		b.configRead = err == nil
 		b.defaultModel = cmp.Or(strings.TrimSpace(res.Config.Model), b.defaultModel)
+		b.speed.config = res.Config.ServiceTier
 		if !b.modeChosen {
 			b.userMode = mode
 		}

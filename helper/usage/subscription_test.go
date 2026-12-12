@@ -144,6 +144,28 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 		t.Fatalf("gpt-6.1 fast rule = %+v, want TierFactor=2.5 LongContextPremium=false CacheWriteFactor=0", rule61)
 	}
 
+	// 速度档倍率照官方订阅内额度一栏：6.2、6.3 代 fast 2x，6.2 代 ultrafast 6x，6、6.1 代 ultrafast 8x，不支持的模型 1x
+	for _, tc := range []struct {
+		model, tier string
+		want        float64
+	}{
+		{"gpt-6.3-astra", "priority", 2},
+		{"gpt-6.2-sol", "fast", 2},
+		{"gpt-6.1-terra", "priority", 2.5},
+		{"gpt-6.2-astra", "ultrafast", 6},
+		{"gpt-6.2-sol", "Ultrafast", 6},
+		{"gpt-6-astra", "ultrafast", 8},
+		{"gpt-6.1-sol", "ultrafast", 8},
+		{"gpt-6.3-astra", "ultrafast", 1},
+		{"gpt-6.1-terra", "ultrafast", 1},
+		{"gpt-5.6-luna", "ultrafast", 1},
+		{"gpt-6.2-sol", "default", 1},
+	} {
+		if got := SubscriptionRuleFor("codex", tc.model, tc.tier, at).TierFactor; got != tc.want {
+			t.Errorf("%s %s 倍率 = %v，应为 %v", tc.model, tc.tier, got, tc.want)
+		}
+	}
+
 	// 3. gpt-5.6-sol 修正单价为 5 / 0.5 / 30（非旧 4 / 0.4 / 20）
 	solToks := TokenCounts{FreshInput: 1_000_000, CachedInput: 1_000_000, Output: 100_000}
 	gotSol, ok := EstimateSubscriptionCost("codex", "gpt-5.6-sol", "standard", solToks, time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), false)

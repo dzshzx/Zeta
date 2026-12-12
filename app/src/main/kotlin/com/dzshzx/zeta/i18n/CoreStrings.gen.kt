@@ -351,6 +351,20 @@ object CoreStrings {
     fun noticeSetUltracodeFailed(): String = catalog.say("noticeSetUltracodeFailed")
 
     /**
+     * 「切换速度失败」
+     *
+     * 控制请求出错：在 Codex 对话里切换速度档（标准、Fast、Ultrafast）失败。
+     */
+    fun noticeSetSpeedFailed(): String = catalog.say("noticeSetSpeedFailed")
+
+    /**
+     * 「没能切换速度：这个对话的 Codex 进程是 Zeta 更新前启动的。发送 /exit 结束它，再重新选。」
+     *
+     * Codex 对话里选了速度档（标准、Fast、Ultrafast），但背后的进程是旧版本启动的，不认速度档。/exit 是在输入框里发的命令，不翻译。
+     */
+    fun noticeSpeedNeedsNewProcess(): String = catalog.say("noticeSpeedNeedsNewProcess")
+
+    /**
      * 「处理跨对话消息失败」
      *
      * 控制请求出错：放行或丢弃另一个对话发来的消息失败。
@@ -1042,6 +1056,13 @@ object CoreStrings {
      * 出错应答：在不是 Claude Code 的对话里开关 Ultracode。Ultracode 是产品名，不翻译。
      */
     fun errUltracodeUnsupported(): String = catalog.say("errUltracodeUnsupported")
+
+    /**
+     * 「此对话不支持这一档速度」
+     *
+     * 出错应答：在没有速度档的对话（不是 Codex）里切换速度，或给了不认识的速度档。
+     */
+    fun errSpeedUnsupported(): String = catalog.say("errSpeedUnsupported")
 
     /**
      * 「仅 Antigravity 对话有「本对话全部放行」」

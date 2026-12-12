@@ -433,6 +433,7 @@ class HubWireTest {
         val models = HubConfigDecoder.decodeModels(parseFixture("claudecfg_models.json"))
         assertEquals("high", modelsWire.orchestratorModels?.single()?.defaultEffort)
         assertEquals("high", models.orchestratorModels.single().defaultEffort)
+        assertEquals(listOf("default" to "标准", "priority" to "Fast"), models.speeds)
 
         val defaultsWire =
             decodeStrict(
@@ -457,6 +458,7 @@ class HubWireTest {
         assertEquals("total", defaults.defaults.autoCompactTokenLimitScope)
         assertEquals(true, defaults.defaults.autoCompactEnabled)
         assertEquals("high", defaults.effort?.inlineValue)
+        assertEquals("priority", defaults.defaults.speed)
 
         val accountsWire =
             decodeStrict(

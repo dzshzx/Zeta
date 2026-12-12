@@ -1,0 +1,202 @@
+package codexbridge
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync/atomic"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
+)
+
+// newSpeedHarness 起一个桥接：fast-only 只有 Fast，both 两档都有，plain 只有标准；thread 是 Codex 打开会话时报的速度档（空为 null）。
+func newSpeedHarness(t *testing.T, opts bridgekit.Options, model, thread string) (h *testHarness, turnSpeed func() any) {
+	t.Helper()
+	return newConfiguredSpeedHarness(t, opts, model, thread, nil)
+}
+
+func newConfiguredSpeedHarness(t *testing.T, opts bridgekit.Options, model, thread string, config map[string]any) (h *testHarness, turnSpeed func() any) {
+	t.Helper()
+	h = newConfiguredHarness(t, RunOptions{Options: opts}, config)
+	h.srv.on("model/list", func(id, params json.RawMessage) {
+		var p struct{ IncludeHidden bool }
+		_ = json.Unmarshal(params, &p)
+		entry := func(name string, tiers ...string) map[string]any {
+			list := []any{}
+			for _, tier := range tiers {
+				list = append(list, map[string]any{"id": tier, "name": tier, "description": ""})
+			}
+			return map[string]any{"id": name, "model": name, "displayName": name, "isDefault": name == "both", "serviceTiers": list}
+		}
+		models := []any{entry("both", "ultrafast", "priority", "flex"), entry("fast-only", "priority"), entry("plain")}
+		if p.IncludeHidden { // 同 Codex：没要就不给
+			hidden := entry("hidden", "priority")
+			hidden["hidden"] = true
+			models = append(models, hidden)
+		}
+		h.srv.reply(id, map[string]any{"data": models})
+	})
+	h.b.loadModels()
+	method := "thread/start"
+	if opts.Resume != "" {
+		method = "thread/resume"
+	}
+	h.srv.on(method, func(id, _ json.RawMessage) {
+		reply := map[string]any{"model": model, "thread": map[string]any{"id": "thr-1"}, "serviceTier": nil}
+		if thread != "" {
+			reply["serviceTier"] = thread
+		}
+		h.srv.reply(id, reply)
+	})
+	h.control("initialize", nil)
+	next := h.turns()
+	return h, func() any { return next().ServiceTier }
+}
+
+var controlSeq atomic.Int64
+
+// control 发一个控制请求，返回应答。
+func (h *testHarness) control(subtype string, fields map[string]any) map[string]any {
+	h.t.Helper()
+	id := fmt.Sprintf("%s-%d", subtype, controlSeq.Add(1))
+	request := map[string]any{"subtype": subtype}
+	for k, v := range fields {
+		request[k] = v
+	}
+	return h.controlReply(id, request)
+}
+
+func (h *testHarness) setSpeed(value string) map[string]any {
+	h.t.Helper()
+	return h.control("apply_flag_settings", map[string]any{"settings": map[string]any{"serviceTier": value}})
+}
+
+// appliedSpeed 是 get_settings 报的实际生效的速度档。
+func (h *testHarness) appliedSpeed() any {
+	h.t.Helper()
+	body, _ := h.control("get_settings", nil)["response"].(map[string]any)
+	applied, _ := body["applied"].(map[string]any)
+	return applied["serviceTier"]
+}
+
+// 模型清单带上各模型能用的速度档，从慢到快；flex 不是速度档，不列。
+func TestModelListCarriesSpeedTiers(t *testing.T) {
+	h, _ := newSpeedHarness(t, bridgekit.Options{}, "both", "")
+	var models []struct {
+		Value      string
+		SpeedTiers []string
+	}
+	h.b.RunOnLoop(func() { _ = json.Unmarshal(h.b.models, &models) })
+	got := map[string][]string{}
+	for _, m := range models {
+		got[m.Value] = m.SpeedTiers
+	}
+	if _, shown := got["hidden"]; shown || !slices.Equal(got["both"], []string{"priority", "ultrafast"}) || !slices.Equal(got["fast-only"], []string{"priority"}) || len(got["plain"]) != 0 {
+		t.Fatalf("各模型的速度档：%v", got)
+	}
+}
+
+// 没选过、会话也没设时报标准，每轮也明说标准，报的和跑的一致。
+func TestStandardSpeedSentWhenUnset(t *testing.T) {
+	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{}, "both", "")
+	if applied, sent := h.appliedSpeed(), turnSpeed(); applied != "default" || sent != "default" {
+		t.Fatalf("没设时报的是 %v，带的是 %v", applied, sent)
+	}
+}
+
+// 模型清单里没有速度档的（旧版 Codex、不支持的服务商）不带：旧版认不得 default。
+func TestSpeedNotSentWithoutTiers(t *testing.T) {
+	h := newTestHarness(t, RunOptions{})
+	h.b.loadModels()
+	if got := h.turns()().ServiceTier; got != nil {
+		t.Fatalf("不该带速度档：%v", got)
+	}
+}
+
+// 隐藏的模型不进菜单，速度档照样认；清单里没有的模型由 Codex 判断，不擅自降成标准。
+func TestSpeedKeptForHiddenAndUnlistedModels(t *testing.T) {
+	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{Resume: "thr-1"}, "both", "priority")
+	for _, model := range []string{"hidden", "vendor/both"} {
+		h.control("set_model", map[string]any{"model": model})
+		if applied, sent := h.appliedSpeed(), turnSpeed(); applied != "priority" || sent != "priority" {
+			t.Fatalf("模型 %s 报的是 %v、带的是 %v", model, applied, sent)
+		}
+	}
+}
+
+// 配置里默认 Ultrafast、新对话先用不支持的模型：Codex 打开会话时不报这一档，却仍记着。
+// 不支持时明说标准，换到支持的模型照配置来，报的和跑的始终一致。
+func TestConfiguredSpeedFollowsModel(t *testing.T) {
+	h, turnSpeed := newConfiguredSpeedHarness(t, bridgekit.Options{}, "fast-only", "", map[string]any{"service_tier": "ultrafast"})
+	for _, step := range []struct{ model, want string }{{"fast-only", "default"}, {"both", "ultrafast"}, {"fast-only", "default"}} {
+		h.control("set_model", map[string]any{"model": step.model})
+		if applied, sent := h.appliedSpeed(), turnSpeed(); applied != step.want || sent != step.want {
+			t.Fatalf("模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
+		}
+	}
+}
+
+// 选的那一档每轮都带；切回标准也要明说（default），不能省掉不带。
+func TestChosenSpeedSentEveryTurn(t *testing.T) {
+	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{}, "both", "")
+	for _, want := range []string{"ultrafast", "priority", "default"} {
+		if resp := h.setSpeed(want); resp["subtype"] != "success" {
+			t.Fatalf("选 %s：%v", want, resp)
+		}
+		if got := h.appliedSpeed(); got != want {
+			t.Fatalf("选 %s 后报的是 %v", want, got)
+		}
+		for range 2 {
+			if got := turnSpeed(); got != want {
+				t.Fatalf("选 %s 后这一轮带的是 %v", want, got)
+			}
+		}
+	}
+	if resp := h.setSpeed("warp"); resp["subtype"] != "error" {
+		t.Fatalf("认不出的速度档应报错：%v", resp)
+	}
+}
+
+// 续接的会话沿用 Codex 恢复的那一档。换到不支持的模型按标准跑，换回来恢复：Codex 会把会话改成标准，不会自己换回来。
+func TestResumedSpeedSurvivesUnsupportedModel(t *testing.T) {
+	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{Resume: "thr-1"}, "both", "ultrafast")
+	for _, step := range []struct{ model, want string }{
+		{"both", "ultrafast"}, {"fast-only", "default"}, {"plain", "default"}, {"both", "ultrafast"},
+	} {
+		h.control("set_model", map[string]any{"model": step.model})
+		if got := h.appliedSpeed(); got != step.want {
+			t.Fatalf("模型 %s 报的是 %v，应为 %s", step.model, got, step.want)
+		}
+		if got := turnSpeed(); got != step.want {
+			t.Fatalf("模型 %s 这一轮带的是 %v，应为 %s", step.model, got, step.want)
+		}
+	}
+}
+
+// 压缩与审查的请求带不了模型、思考强度和速度档：先写进会话设置，再发请求。
+func TestThreadSettingsSyncedBeforeCompactAndReview(t *testing.T) {
+	for _, tc := range []struct{ command, method string }{{"/compact", "thread/compact/start"}, {"/review", "review/start"}} {
+		t.Run(tc.method, func(t *testing.T) {
+			h, _ := newSpeedHarness(t, bridgekit.Options{}, "both", "")
+			h.control("set_model", map[string]any{"model": "fast-only"})
+			h.control("apply_flag_settings", map[string]any{"settings": map[string]any{"effortLevel": "high"}})
+			h.setSpeed("priority")
+			calls := make(chan string, 4)
+			h.srv.on("thread/settings/update", func(id, params json.RawMessage) {
+				var p struct{ ThreadID, Model, Effort, ServiceTier string }
+				_ = json.Unmarshal(params, &p)
+				calls <- fmt.Sprint(p)
+				h.srv.reply(id, map[string]any{})
+			})
+			h.srv.on(tc.method, func(id, _ json.RawMessage) {
+				calls <- tc.method
+				h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-x", "status": "completed"}})
+			})
+			h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": tc.command}})
+			if first, second := <-calls, <-calls; first != "{thr-1 fast-only high priority}" || second != tc.method {
+				t.Fatalf("发出的顺序：%q、%q", first, second)
+			}
+		})
+	}
+}

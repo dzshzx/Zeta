@@ -30,6 +30,21 @@
 
 - **25× credit 全局缩放约去**：订阅 credit 对 standard 档各模型等比缩放，取相对等值美元时约去全局常数，其余 standard 档模型按官方 API 单价 `×1`；`gpt-6.2-astra` 在官方 API 将缓存读单价从 `gpt-6-astra` 的 `$1.00` 降至 `$0.40` 后，同档位纯净区间实测（28 区间、合计 `38%` vs `gpt-6-astra` 40 区间、合计 `77%`）每等值美元扣额为 `gpt-6-astra` 的 `1.83×`，据此设 `gpt-6.2-astra` 订阅倍率为 `1.8×`。
 
+### 速度档倍率
+
+相对同一模型的标准速度，取[官方价格页](https://learn.chatgpt.com/docs/pricing.md)「Speed multipliers」里订阅内额度（Included usage）一栏：
+
+| 模型 | Fast（`priority`） | Ultrafast（`ultrafast`） |
+|---|---|---|
+| GPT-6.3 Astra | 2× | 不支持 |
+| GPT-6.2 Astra、GPT-6.2 Sol | 2× | 6× |
+| GPT-6.1 Sol、GPT-6 Astra | 2.5× | 8× |
+| GPT-6.1 Terra、GPT-6 Sol、GPT-6 Luna | 2.5× | 不支持 |
+
+- **不支持的按 1× 计**：模型不支持用户设的那一档时，Codex 实际按标准速度跑，会话记录里仍写着那一档。
+- **不按套餐写死能用哪档**：服务端给的模型清单（`model/list` 的 `serviceTiers`、`models_cache.json` 的 `service_tiers`）已按当前账号的套餐筛过。
+- **不区分的两种情况**：额度用完后改扣另购 credit 时倍率不同（Fast 都是 2×；Ultrafast 在 GPT-6.2 上到 2027-02-28 为 3×，其余 6×）；ChatGPT Business 的 Fast 到 2026-12-31 按标准速度计。两种都照上表计。
+
 ### 待实测项
 
 - **`gpt-6.3-astra` 订阅倍率**：官方 API 单价与 `gpt-6.2-astra` 相同；OpenAI 发布时称 Plus、Pro、Business 订阅可用量约为 `gpt-6.2-astra` 的 3 倍，暂按 `1.8 / 3 = 0.6×` 计。待同档位纯净区间成对实测后替换；替换时须在 `helper/usagestats/db.go` 仿照 `runCalibrationRepairsOnce` 新增一次修复，清空该模型已记金额交由 `RepriceMissing` 重算，否则历史用量仍按 `0.6×` 计。

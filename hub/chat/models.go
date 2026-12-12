@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,6 +26,7 @@ func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
 			ResolvedModel:         m.ID,
 			SupportsEffort:        m.SupportsEffort,
 			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
+			SpeedTiers:            slices.Clone(m.SpeedTiers),
 		}
 	}
 	return out
@@ -95,15 +97,17 @@ func (o ModelOption) DeclaredEffortLevels() []string {
 	return nil
 }
 
+// activeModel 是对话现在用的模型：选过的、工具报的、后备的依次取，都没有时为空。
+func (s State) activeModel(fallbackModel string) string {
+	if s.Model != nil && *s.Model != "" && *s.Model != DefaultModel {
+		return *s.Model
+	}
+	return cmp.Or(s.ReportedModel, fallbackModel)
+}
+
 // EffortLevels 按对话状态与后备清单（空白对话尚未收到 initialize 时）计算当前生效模型支持的思考强度档位。
 func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption) []string {
-	active := s.ReportedModel
-	if s.Model != nil && *s.Model != "" && *s.Model != DefaultModel {
-		active = *s.Model
-	}
-	if active == "" {
-		active = fallbackModel
-	}
+	active := s.activeModel(fallbackModel)
 	info := harnessInfo(s.Harness)
 	if len(s.Models) == 0 {
 		return effortLevelsIn(info, active, fallbackLists...)
@@ -509,6 +513,7 @@ type ModelChoice struct {
 	IDName       string   `json:"idName,omitempty"`
 	Older        bool     `json:"older"`
 	EffortLevels []string `json:"effortLevels"`
+	SpeedTiers   []string `json:"-"` // 标准以外能用的速度档，供 DefaultSpeedChoices 汇总
 	Orchestrator bool     `json:"orchestrator,omitempty"`
 	Preset       string   `json:"preset,omitempty"`
 }
@@ -524,6 +529,7 @@ func BuildModelChoices(latest, older []ModelOption) []ModelChoice {
 			IDName:       ReadableModel(m.FullID()),
 			Older:        old,
 			EffortLevels: m.DeclaredEffortLevels(),
+			SpeedTiers:   m.SpeedTiers,
 		}
 		if IsOrchestratorModel(m.Value) {
 			item.Orchestrator = true

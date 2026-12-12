@@ -86,23 +86,24 @@ func (h *testHarness) initialize(method, threadModel string) (openParams, map[st
 	return <-ch, body
 }
 
-// sentPermissions 是一次 turn/start 里的权限参数。
-type sentPermissions struct {
+// sentTurn 是一次 turn/start 里的权限参数与速度档。
+type sentTurn struct {
 	ApprovalPolicy    any            `json:"approvalPolicy"`
 	ApprovalsReviewer string         `json:"approvalsReviewer"`
 	SandboxPolicy     map[string]any `json:"sandboxPolicy"`
+	ServiceTier       any            `json:"serviceTier"`
 }
 
-// turns 让 turn/start 立即完成，返回一个发一条消息、取这一轮权限参数的函数。
-func (h *testHarness) turns() func() sentPermissions {
-	ch := make(chan sentPermissions, 1)
+// turns 让 turn/start 立即完成，返回一个发一条消息、取这一轮参数的函数。
+func (h *testHarness) turns() func() sentTurn {
+	ch := make(chan sentTurn, 1)
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
-		var p sentPermissions
+		var p sentTurn
 		_ = json.Unmarshal(params, &p)
 		ch <- p
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn", "status": "completed"}})
 	})
-	return func() sentPermissions {
+	return func() sentTurn {
 		h.t.Helper()
 		h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
 		return <-ch

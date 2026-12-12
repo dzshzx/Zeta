@@ -334,6 +334,7 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 	"conv.model":     func(c *Conversation, _ int, r request) (any, error) { c.chooseModel(value(r)); return nil, nil },
 	"conv.effort":    func(c *Conversation, _ int, r request) (any, error) { c.chooseEffort(value(r)); return nil, nil },
 	"conv.ultracode": func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseUltracode(r.On) },
+	"conv.speed":     func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseSpeed(value(r)) },
 	"conv.mode":      func(c *Conversation, _ int, r request) (any, error) { c.chooseMode(value(r)); return nil, nil },
 	"conv.harness":   func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseHarness(value(r)) },
 	"conv.preset": func(c *Conversation, _ int, r request) (any, error) {

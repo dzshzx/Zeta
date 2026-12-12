@@ -226,6 +226,7 @@ type Choices struct {
 	Sandbox   *bool     `json:"sandbox,omitempty"`
 	AllowAll  *bool     `json:"allow_all,omitempty"`
 	Ultracode *bool     `json:"ultracode,omitempty"`
+	Speed     *string   `json:"speed,omitempty"`
 }
 
 // Open 打开这个对话（conv.open）；接着推来整份的 conv.state 和 conv.items，可能比应答先到。
@@ -306,6 +307,11 @@ func (v Conv) SetEffort(ctx context.Context, value *string) error {
 // SetUltracode 开关这个对话的 Ultracode（conv.ultracode）：每个任务都用 Workflow 工具编排多个子代理，只有 Claude Code 有；只管本次会话进程，进程结束就关。
 func (v Conv) SetUltracode(ctx context.Context, on bool) error {
 	return call(ctx, v.c, "conv.ultracode", v.p(params{"on": on}))
+}
+
+// SetSpeed 选这个对话的速度档（conv.speed），取值见 sessionproto.SpeedStandard 等；只有 Codex 有，下一轮起生效。
+func (v Conv) SetSpeed(ctx context.Context, value string) error {
+	return call(ctx, v.c, "conv.speed", v.p(params{"value": value}))
 }
 
 // SetMode 只管这个对话的权限模式（conv.mode）；nil 回到默认。

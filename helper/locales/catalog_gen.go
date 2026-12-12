@@ -830,6 +830,40 @@ func (msgs Messages) NoticeSetUltracodeFailed() string {
 	return Catalog.Format(msgs.locale, "noticeSetUltracodeFailed", nil)
 }
 
+// NoticeSetSpeedFailed says "切换速度失败"
+// in the language the app shows.
+//
+// 控制请求出错：在 Codex
+// 对话里切换速度档（标准、Fast、Ultrafast）失败。
+func NoticeSetSpeedFailed() string { return In(i18n.Locale()).NoticeSetSpeedFailed() }
+
+// NoticeSetSpeedFailed says "切换速度失败"
+// in the language of msgs.
+//
+// 控制请求出错：在 Codex
+// 对话里切换速度档（标准、Fast、Ultrafast）失败。
+func (msgs Messages) NoticeSetSpeedFailed() string {
+	return Catalog.Format(msgs.locale, "noticeSetSpeedFailed", nil)
+}
+
+// NoticeSpeedNeedsNewProcess says "没能切换速度：这个对话的 Codex 进程是 Zeta 更新前启动的。发送 /exit 结束它，再重新选。"
+// in the language the app shows.
+//
+// Codex
+// 对话里选了速度档（标准、Fast、Ultrafast），但背后的进程是旧版本启动的，不认速度档。/exit
+// 是在输入框里发的命令，不翻译。
+func NoticeSpeedNeedsNewProcess() string { return In(i18n.Locale()).NoticeSpeedNeedsNewProcess() }
+
+// NoticeSpeedNeedsNewProcess says "没能切换速度：这个对话的 Codex 进程是 Zeta 更新前启动的。发送 /exit 结束它，再重新选。"
+// in the language of msgs.
+//
+// Codex
+// 对话里选了速度档（标准、Fast、Ultrafast），但背后的进程是旧版本启动的，不认速度档。/exit
+// 是在输入框里发的命令，不翻译。
+func (msgs Messages) NoticeSpeedNeedsNewProcess() string {
+	return Catalog.Format(msgs.locale, "noticeSpeedNeedsNewProcess", nil)
+}
+
 // NoticePeerHandleFailed says "处理跨对话消息失败"
 // in the language the app shows.
 //
@@ -2352,6 +2386,22 @@ func ErrUltracodeUnsupported() string { return In(i18n.Locale()).ErrUltracodeUns
 // Ultracode。Ultracode 是产品名，不翻译。
 func (msgs Messages) ErrUltracodeUnsupported() string {
 	return Catalog.Format(msgs.locale, "errUltracodeUnsupported", nil)
+}
+
+// ErrSpeedUnsupported says "此对话不支持这一档速度"
+// in the language the app shows.
+//
+// 出错应答：在没有速度档的对话（不是
+// Codex）里切换速度，或给了不认识的速度档。
+func ErrSpeedUnsupported() string { return In(i18n.Locale()).ErrSpeedUnsupported() }
+
+// ErrSpeedUnsupported says "此对话不支持这一档速度"
+// in the language of msgs.
+//
+// 出错应答：在没有速度档的对话（不是
+// Codex）里切换速度，或给了不认识的速度档。
+func (msgs Messages) ErrSpeedUnsupported() string {
+	return Catalog.Format(msgs.locale, "errSpeedUnsupported", nil)
 }
 
 // ErrAllowAllAgyOnly says "仅 Antigravity 对话有「本对话全部放行」"

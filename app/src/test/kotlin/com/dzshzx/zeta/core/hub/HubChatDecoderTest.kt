@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
@@ -158,6 +159,7 @@ class HubChatDecoderTest {
                             """"older":[{"value":"claude-opus-4-6","name":"Opus 4.6"}]},""" +
                             """"applied_effort":"high","can_edit_launch":true,""" +
                             """"effort_levels":["low","medium","high"],"ultracode":true,""" +
+                            """"speed":{"active":"priority","choices":[{"value":"default","name":"标准"},{"value":"priority","name":"Fast"}]},""" +
                             """"usage":{"model":"Opus 5.5","context":"50K / 200K · 25.0%","context_known":true,"fraction":0.25}}}""",
                     ),
                 )
@@ -185,6 +187,15 @@ class HubChatDecoderTest {
         assertTrue(state.canEditLaunch)
         assertEquals(listOf("low", "medium", "high"), state.effortLevels)
         assertEquals(true, state.ultracode)
+        assertEquals(
+            ComposerSpeed(
+                "priority",
+                listOf("default" to "标准", "priority" to "Fast"),
+            ),
+            state.speed,
+        )
+        assertEquals("Fast", state.speed.fasterLabel)
+        assertNull(state.speed.copy(active = "default").fasterLabel)
         assertEquals("Opus 5.5", state.usage.model)
         assertEquals("50K / 200K · 25.0%", state.usage.context)
         assertTrue(state.usage.contextKnown)

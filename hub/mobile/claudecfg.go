@@ -48,6 +48,8 @@ type modelChoices struct {
 	Source             string                  `json:"source"`
 	Models             []ModelChoice           `json:"models"`
 	OrchestratorModels []cfg.OrchestratorModel `json:"orchestratorModels,omitempty"`
+	// Speeds 是「默认速度」的选项（chat.DefaultSpeedChoices）；没有时不显示那一行
+	Speeds []chat.MenuChoice `json:"speeds,omitempty"`
 }
 
 func (c *Core) deviceCwd(backend string) (string, error) {
@@ -210,7 +212,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 		if source == cfg.ModelSourceUnknown {
 			return unknown
 		}
-		return modelChoices{Source: source, Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}
+		return modelChoices{Source: source, Models: models, OrchestratorModels: cfg.OrchestratorModels(models), Speeds: chat.DefaultSpeedChoices(models)}
 	}
 	c.Do(func() {
 		if !s.Available() {

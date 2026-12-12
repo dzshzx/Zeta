@@ -38,23 +38,12 @@ func (c *Conversation) chooseUltracode(on bool) error {
 	prev, picked := c.ultracode, &on
 	c.ultracode.on, c.ultracode.picked = on, picked
 	c.changed()
-	p := c.proc
-	if p == nil {
-		return nil
-	}
-	p.request(ultracodeControl(on), func(r controlResponse) {
-		if r.ok() || p != c.proc {
-			return
-		}
-		// 之后又选过的不动
+	// 应答 success 不等于开上了（这个进程用不了时照样回 success），以随后 get_settings 报的为准
+	c.pushSetting(ultracodeControl(on), locales.M("noticeSetUltracodeFailed"), func() {
 		if c.ultracode.picked == picked {
 			c.ultracode.on, c.ultracode.picked = prev.on, prev.picked
 		}
-		c.addActionError(locales.M("noticeSetUltracodeFailed"), r.Error)
-		c.changed()
 	})
-	// 应答 success 不等于开上了（这个进程用不了时照样回 success），以 get_settings 报的为准
-	c.querySettings(p)
 	return nil
 }
 

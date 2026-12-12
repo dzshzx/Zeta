@@ -40,6 +40,7 @@ type Timeline struct {
 	Owners        []string
 	Model         string
 	Effort        string
+	Speed         string // 最后一次会话设置里的 service_tier，没记过会话设置时为空
 	codexDir      string
 	sessionID     string
 	mainTokens    usage.Tokens
@@ -474,6 +475,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			if b.collectUsage {
 				b.consumeTokenCount(rl.Payload)
 			}
+			b.consumeSpeed(rl.Payload)
 		}
 	case "response_item":
 		if b.items.on {
@@ -490,6 +492,23 @@ func (tu *tokenUsageFields) tokens() *usage.Tokens {
 	}
 	v := normalizeCodexTokens(tu)
 	return &usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2], CacheWrite: tu.CacheWriteInputTokens}
+}
+
+// consumeSpeed 记下会话的速度档：开会话、改设置时 Codex 都会写一条 thread_settings_applied，
+// 里面是完整的设置，没有 service_tier 就是标准。
+func (b *timelineBuilder) consumeSpeed(raw json.RawMessage) {
+	if !bytes.Contains(raw, []byte(`"thread_settings_applied"`)) {
+		return
+	}
+	var ev struct {
+		Type           string `json:"type"`
+		ThreadSettings struct {
+			ServiceTier string `json:"service_tier"`
+		} `json:"thread_settings"`
+	}
+	if json.Unmarshal(raw, &ev) == nil && ev.Type == "thread_settings_applied" {
+		b.tl.Speed = cmp.Or(ev.ThreadSettings.ServiceTier, sessionproto.SpeedStandard)
+	}
 }
 
 func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {

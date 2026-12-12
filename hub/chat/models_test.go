@@ -440,7 +440,7 @@ func TestEffortSpecUltracodeToggle(t *testing.T) {
 // 不然只变这个字段时手机端增量里不带输入栏、一直显示旧值（Ultracode 开关就漏过）。新加字段时在这里归一类。
 func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
 	composer := []string{
-		"usage", "queued", "models", "effort", "ultracode", "agent", "extra_dirs", "sandbox", "allow_all", "steering",
+		"usage", "queued", "models", "effort", "ultracode", "speed", "agent", "extra_dirs", "sandbox", "allow_all", "steering",
 		"process", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier",
 	}
 	other := []string{

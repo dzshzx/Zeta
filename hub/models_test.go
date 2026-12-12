@@ -510,6 +510,21 @@ func TestModelSourceSetHarnessDetectsSupportsEffortChange(t *testing.T) {
 	}
 }
 
+// 账号换了套餐：模型一样、只有能用的速度档变了，也算清单变了。
+func TestModelListKeyCoversSpeedTiers(t *testing.T) {
+	pro, plus := []chat.ModelOption{{Value: "gpt-6.2-sol", SpeedTiers: []string{"priority", "ultrafast"}}}, []chat.ModelOption{{Value: "gpt-6.2-sol", SpeedTiers: []string{"priority"}}}
+	if modelSetKey(pro) == modelSetKey(plus) {
+		t.Fatal("速度档不同的两份清单认成了同一份")
+	}
+	s := &ModelSource{harness: &ModelHarness{}}
+	s.setHarness(plus)
+	gen := s.Gen()
+	s.setHarness(pro)
+	if s.Gen() == gen || !slices.Equal(s.HarnessModels()[0].SpeedTiers, []string{"priority", "ultrafast"}) {
+		t.Fatalf("速度档变了没更新：%+v", s.HarnessModels())
+	}
+}
+
 // 目录即工具清单的工具：开场时拿到旧清单的对话不能把设备清单改成它的；它报的和目录对不上时重读一次目录，
 // 同一份清单（几个旧对话轮流上报时也一样）不反复重读；对话自己的输入栏列它自己报的，设置页与还没报清单的对话列目录的。
 func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {

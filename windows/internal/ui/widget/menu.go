@@ -37,6 +37,12 @@ func (m *Menu) Choice(label string, on bool) bool {
 	return m.entry(Entry{Label: label, On: on}, m.parts.RadioItem(on))
 }
 
+// Pick 加单选的一项，前面是这一档的图标：on 时不打勾，图标和名字用主题蓝（每项都有图标的菜单用它，同手机版 MenuItem.check 为假）。
+// 返回这一次是不是选了它。
+func (m *Menu) Pick(icon *ui.SVG, label string, on bool) bool {
+	return m.entry(Entry{Icon: icon, Label: label, tinted: on}, m.parts.RadioItem(on))
+}
+
 // Separator 加一条分隔线。
 func (m *Menu) Separator() {
 	ui.Box(m.c).Height(1).Margin(4, 10).Background(Of(m.c).Divider)
@@ -89,6 +95,7 @@ type Entry struct {
 	On       bool
 	Disabled bool
 	Danger   bool
+	tinted   bool // 图标和名字用主题蓝，见 Pick
 }
 
 // Add 加一项，返回这一次是不是选了它。
@@ -117,8 +124,11 @@ func (m *Menu) entry(e Entry, it ui.Element) bool {
 	k := Of(c)
 	m.styleItem(it.Label(e.Label).Padding(5, 10), e.Disabled)
 	color := k.Text
-	if e.Danger {
+	switch {
+	case e.Danger:
 		color = k.Error
+	case e.tinted:
+		color = k.PrimaryText
 	}
 	it.Children(func() {
 		if e.Icon != nil {

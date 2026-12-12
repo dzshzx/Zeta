@@ -104,7 +104,8 @@ func TestJSONContractFixtures(t *testing.T) {
 					Latest: []Choice{{Value: "opus", Name: "Opus 4.6"}}, Older: []Choice{},
 				},
 				Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
-				Mode: "default", ModeLabel: "默认", Modes: []Choice{{Value: "default", Name: "默认"}},
+				Speed: chat.SpeedSpec{Active: "priority", Choices: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}}},
+				Mode:  "default", ModeLabel: "默认", Modes: []Choice{{Value: "default", Name: "默认"}},
 				Queued: []Queued{{UUID: "q1", Preview: "接着检查测试"}},
 				Usage: UsageView{
 					Level: "normal", AppliedEffort: "high", ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "80.0%",
@@ -574,6 +575,7 @@ func contractClaudeCfgModels() modelChoices {
 			Value: "gemini-3-pro", Label: "Gemini 3 Pro", ID: "gemini-3-pro",
 			EffortLevels: []string{"low", "medium", "high"}, DefaultEffort: "high",
 		}},
+		Speeds: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}},
 	}
 }
 
@@ -589,6 +591,7 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 			ToolPermission:             "proceed-in-sandbox",
 			AutoCompactTokenLimit:      250_000,
 			AutoCompactTokenLimitScope: "total",
+			Speed:                      "priority",
 		},
 		Local: cfg.LocalSettings{
 			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents,

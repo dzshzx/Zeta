@@ -168,6 +168,7 @@ internal data class ClaudeDefaultsWire(
     val toolPermission: String = "",
     val autoCompactTokenLimit: Long = 0L,
     val autoCompactTokenLimitScope: String = "",
+    val speed: String = "",
 )
 
 @Serializable
@@ -203,4 +204,5 @@ internal data class ModelChoicesWire(
     val source: String = "",
     val models: List<ModelChoiceWire>? = null,
     val orchestratorModels: List<OrchestratorModelWire>? = null,
+    val speeds: List<ComposerChoiceWire>? = null,
 )

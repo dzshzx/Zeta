@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/klauspost/compress/zstd"
@@ -486,6 +487,27 @@ func TestManagedDaemonCmdline(t *testing.T) {
 	for _, tc := range cases {
 		if got := IsCodexManagedDaemonCmdline(tc.argv); got != tc.want {
 			t.Errorf("IsCodexManagedDaemonCmdline(%v) = %v, want %v", tc.argv, got, tc.want)
+		}
+	}
+}
+
+// 会话的速度档取最后一次会话设置里记的；那一条里没有 service_tier 就是标准，和没记过会话设置分得开。
+func TestReadTimelineSpeed(t *testing.T) {
+	settings := func(tier string) string {
+		return `{"timestamp":"2026-12-05T10:00:09.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol",` + tier + `"cwd":"/w"}}}` + "\n"
+	}
+	for _, tc := range []struct{ name, extra, want string }{
+		{"没记过", "", ""},
+		{"取最后一次", settings(`"service_tier":"priority",`) + settings(`"service_tier":"ultrafast",`), "ultrafast"},
+		{"切回标准", settings(`"service_tier":"priority",`) + settings(``), sessionproto.SpeedStandard},
+	} {
+		path := filepath.Join(t.TempDir(), "rollout-2026-12-05T10-00-00-"+testSID1+".jsonl")
+		if err := os.WriteFile(path, []byte(sampleRolloutLines(testSID1, "/w", "问", "答")+tc.extra), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tl, err := ReadTimeline(path)
+		if err != nil || tl.Speed != tc.want {
+			t.Errorf("%s：速度档 %q，应为 %q（%v）", tc.name, tl.Speed, tc.want, err)
 		}
 	}
 }

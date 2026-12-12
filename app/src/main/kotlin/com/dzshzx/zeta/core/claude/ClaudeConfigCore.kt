@@ -137,6 +137,10 @@ class ClaudeConfigCore(
     fun setDefaultToolPermission(value: String): ClaudeDefaults =
         parseDefaults(result("config.defaults.setToolPermission") { put("value", value) })
 
+    /** Codex 的默认速度档（config.toml 的 service_tier）。 */
+    fun setDefaultSpeed(value: String): ClaudeDefaults =
+        parseDefaults(result("config.defaults.setSpeed") { put("value", value) })
+
     /** 默认思考强度：[model] 是完整模型 ID 时只改这个模型的，null 时改没单独设的模型用的那一档；[level] 为 null 是删掉。 */
     fun setDefaultEffort(model: String?, level: String?): ClaudeDefaults =
         parseDefaults(

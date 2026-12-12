@@ -676,6 +676,10 @@
   "@claudecfgDefaultEffort": {
     "description": "新对话默认的一行，也是点进去那一页的标题。"
   },
+  "claudecfgDefaultSpeed": "默认速度",
+  "@claudecfgDefaultSpeed": {
+    "description": "Codex「新对话默认」的一行：标准、Fast、Ultrafast，写 config.toml 的 service_tier。"
+  },
   "claudecfgDefaultMode": "默认权限模式",
   "@claudecfgDefaultMode": {
     "description": "新对话默认的一行。"
@@ -2119,6 +2123,18 @@
       "effort": {
         "type": "String",
         "example": "思考强度：高"
+      }
+    }
+  },
+  "composerEffortSpeed": "{effort}，{speed} 速度",
+  "@composerEffortSpeed": {
+    "description": "思考强度按钮的悬停提示和读屏名字，Codex 对话的速度档比标准快时在原来那句后面补上。speed 是产品名 Fast 或 Ultrafast。",
+    "placeholders": {
+      "effort": {
+        "type": "String"
+      },
+      "speed": {
+        "type": "String"
       }
     }
   },
@@ -6332,6 +6348,10 @@
   "claudecfgDefaultsSandboxOff": "默认权限模式也写入终端共用的配置，并关闭其中的沙箱。",
   "@claudecfgDefaultsSandboxOff": {
     "description": "「新对话默认」说明里的一句：工具描述的 mode_turns_off_sandbox 为真时才有。"
+  },
+  "claudecfgDefaultsEffortSpeedPerModel": "默认模型、默认思考强度和默认速度与终端共用同一项设置。",
+  "@claudecfgDefaultsEffortSpeedPerModel": {
+    "description": "同 claudecfgDefaultsEffortPerModel，这一组里还有「默认速度」时用。"
   },
   "claudecfgDefaultsContextWindow": "上下文窗口表示对话的 token 上限，自动压缩以此为基准；若超出模型自身上限，则以模型上限为准。",
   "@claudecfgDefaultsContextWindow": {

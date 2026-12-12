@@ -506,6 +506,22 @@ object ZetaIcons {
         }
     }
 
+    /** 速度档菜单里的 Ultrafast：左边一道完整的 [UltracodeOn]，右上方叠着同一道露出来的半道，两道之间留一条等宽的缝。 */
+    val BoltDouble: ImageVector by lazy {
+        icon {
+            addPath(
+                addPathNodes(
+                    "M10.69 5.28 3.36 14.49h5.59L7.9 21.25 15.23 12.04H9.64Z" +
+                        "M12.39 9.69h2.84A2.36 2.36 0 0 1 17.07 13.51L13.4 18.12 13.31 18.72 20.64 9.51H15.05L16.1 2.75 12.83 6.86Z",
+                ),
+                fill = SolidColor(Color.Black),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.3f,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }
+
     /** 代码与配置文件（`</>`）：按 Miuix 线条符号的视觉比例收紧边界。 */
     val Code: ImageVector by lazy {
         icon {

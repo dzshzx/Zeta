@@ -261,6 +261,7 @@ type Composer struct {
 	AppliedEffort string         `json:"applied_effort"`
 	EffortLevels  []string       `json:"effort_levels"`
 	Ultracode     *bool          `json:"ultracode,omitempty"` // 思考强度菜单里的 Ultracode 开关：没有时不给开关，否则是开着没有
+	Speed         chat.SpeedSpec `json:"speed"`               // 思考强度菜单里的速度档（Codex）：choices 为空时不列
 	Mode          string         `json:"mode"`
 	ModeLabel     string         `json:"mode_label"`
 	Modes         []Choice       `json:"modes"`
@@ -327,7 +328,8 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	v := &Composer{
 		Model:  menu,
 		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels, Ultracode: effort.Ultracode,
-		Mode: proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes,
+		Speed: chat.BuildSpeedSpec(s, menu.Harness, fallbackModel, latest, older),
+		Mode:  proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, supportsAutoCompact, locale, s.Models, latest, older),
 	}
@@ -513,6 +515,9 @@ func init() {
 		On bool `json:"on"`
 	}) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetUltracode(ctx, p.On) }, nil
+	})
+	inChat("composer.speed", func(p harnessValueParams) (convDo, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetSpeed(ctx, p.Value) }, nil
 	})
 	inChat("composer.mode", func(p choiceParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, p.Value) }, nil

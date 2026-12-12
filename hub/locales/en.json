@@ -278,5 +278,6 @@
   "turnQueueWaitBackground": "Will send after background command finishes",
   "turnQueueWaitTask": "Will send after background task finishes",
   "turnQueueWaitReply": "Will send after this reply",
+  "speedStandard": "Standard",
   "turnQueueWaitFullTurn": "Waiting for full reply to finish"
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -85,6 +87,7 @@ type bridge struct {
 	defaultEffort    string
 	currentEffort    string
 	effortOverridden bool
+	speed            speedState
 	userMode         string
 	modeChosen       bool // userMode 是起进程时指定的或后来选的，不照配置定
 	configRead       bool // config/read 读成过（见 loadConfig）
@@ -216,18 +219,20 @@ func (b *bridge) shutdown() {
 func (b *bridge) loadModels() {
 	var list []map[string]any
 	var defModel string
-	params := map[string]any{}
+	tiers := map[string][]string{}
+	params := map[string]any{"includeHidden": true} // 隐藏的模型不进菜单，但要知道它们的速度档
 	for range maxModelPages {
 		raw, err := b.rpc.Call("model/list", params)
 		if err != nil {
 			break
 		}
-		page, def, next := parseModelList(raw)
-		list, defModel = append(list, page...), cmp.Or(defModel, def)
-		if next == "" {
+		page := parseModelList(raw)
+		list, defModel = append(list, page.models...), cmp.Or(defModel, page.defModel)
+		maps.Copy(tiers, page.tiers)
+		if page.next == "" {
 			break
 		}
-		params["cursor"] = next
+		params["cursor"] = page.next
 	}
 	if defModel == "" && len(list) > 0 {
 		defModel, _ = list[0]["value"].(string)
@@ -238,6 +243,7 @@ func (b *bridge) loadModels() {
 	encoded, _ := json.Marshal(list)
 	b.RunOnLoop(func() {
 		b.models = encoded
+		b.speed.tiers = tiers
 		b.defaultModel = cmp.Or(b.defaultModel, defModel)
 		if b.currentModel == "default" {
 			b.currentModel = b.defaultModel
@@ -248,8 +254,15 @@ func (b *bridge) loadModels() {
 // maxModelPages 防止服务端一直给下一页时停不下来。
 const maxModelPages = 20
 
-// parseModelList 读一页模型清单：可用的模型、标为默认的那个、下一页的游标。
-func parseModelList(raw json.RawMessage) (out []map[string]any, defModel, next string) {
+// modelPage 是一页模型清单。
+type modelPage struct {
+	models   []map[string]any
+	tiers    map[string][]string // 各模型标准以外能用的速度档；隐藏的模型不进 models，速度档照记（config.toml 可能正用着它）
+	defModel string              // 标为默认的那个
+	next     string              // 下一页的游标
+}
+
+func parseModelList(raw json.RawMessage) modelPage {
 	var res struct {
 		Data []struct {
 			ID                        string `json:"id"`
@@ -261,23 +274,25 @@ func parseModelList(raw json.RawMessage) (out []map[string]any, defModel, next s
 			SupportedReasoningEfforts []struct {
 				ReasoningEffort string `json:"reasoningEffort"`
 			} `json:"supportedReasoningEfforts"`
+			ServiceTiers sessionproto.ServiceTiers `json:"serviceTiers"`
 		} `json:"data"`
 		NextCursor string `json:"nextCursor"`
 	}
 	if json.Unmarshal(raw, &res) != nil {
-		return nil, "", ""
+		return modelPage{}
 	}
-	out = make([]map[string]any, 0, len(res.Data))
+	page := modelPage{models: make([]map[string]any, 0, len(res.Data)), tiers: make(map[string][]string, len(res.Data)), next: res.NextCursor}
 	for _, m := range res.Data {
-		if m.Hidden {
-			continue
-		}
 		val := cmp.Or(m.Model, m.ID)
 		if val == "" {
 			continue
 		}
-		if m.IsDefault && defModel == "" {
-			defModel = val
+		page.tiers[val] = m.ServiceTiers.Speeds()
+		if m.Hidden {
+			continue
+		}
+		if m.IsDefault && page.defModel == "" {
+			page.defModel = val
 		}
 		levels := make([]string, 0, len(m.SupportedReasoningEfforts))
 		for _, e := range m.SupportedReasoningEfforts {
@@ -294,9 +309,12 @@ func parseModelList(raw json.RawMessage) (out []map[string]any, defModel, next s
 			entry["supportsEffort"] = true
 			entry["supportedEffortLevels"] = levels
 		}
-		out = append(out, entry)
+		if len(page.tiers[val]) > 0 {
+			entry["speedTiers"] = page.tiers[val]
+		}
+		page.models = append(page.models, entry)
 	}
-	return out, defModel, res.NextCursor
+	return page
 }
 
 func fallbackModels() ([]map[string]any, string) {
@@ -356,6 +374,7 @@ func (b *bridge) ensureThread() error {
 	var res struct {
 		Model           string `json:"model"`
 		ReasoningEffort string `json:"reasoningEffort"`
+		ServiceTier     string `json:"serviceTier"`
 		Thread          struct {
 			ID string `json:"id"`
 		} `json:"thread"`
@@ -366,6 +385,10 @@ func (b *bridge) ensureThread() error {
 	var initTitle string
 	b.RunOnLoop(func() {
 		initTitle = b.applyThreadResultLocked(res.Thread.ID, res.Model, res.ReasoningEffort)
+		b.speed.thread = res.ServiceTier
+		if resume == "" {
+			b.speed.thread = cmp.Or(res.ServiceTier, b.speed.config)
+		}
 	})
 	if resume == "" && initTitle != "" {
 		_, _ = b.rpc.Call("thread/name/set", map[string]any{"threadId": res.Thread.ID, "name": initTitle})
@@ -437,7 +460,9 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		})
 	case "get_settings":
 		b.AfterConfigOnLoop(func() {
-			b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
+			b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{
+				"effort": b.currentEffort, "serviceTier": b.speed.wanted(b.currentModel),
+			}})
 		})
 	case "get_usage":
 		go b.controlGetUsage(reqID)
@@ -534,33 +559,37 @@ func (b *bridge) controlGetUsage(reqID string) {
 
 func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
 	var fields map[string]json.RawMessage
-	var rawEffort json.RawMessage
-	var hasEffort bool
-	if json.Unmarshal(rawSettings, &fields) == nil {
-		rawEffort, hasEffort = fields["effortLevel"]
-		if rawPerms, ok := fields["permissions"]; ok {
-			var p struct {
-				Deny []string `json:"deny"`
-			}
-			if json.Unmarshal(rawPerms, &p) == nil {
-				b.deniedTools = normalizeDeniedTools(p.Deny)
-			}
+	_ = json.Unmarshal(rawSettings, &fields)
+	text := func(key string) (value string, ok bool) {
+		raw, ok := fields[key]
+		_ = json.Unmarshal(raw, &value)
+		return strings.TrimSpace(value), ok
+	}
+	effort, hasEffort := text("effortLevel")
+	tier, hasTier := text("serviceTier")
+	speed, known := sessionproto.NormalizeSpeed(tier)
+	if hasTier && !known {
+		b.ReplyControlError(reqID, "unknown service tier: "+tier)
+		return
+	}
+	if rawPerms, ok := fields["permissions"]; ok {
+		var p struct {
+			Deny []string `json:"deny"`
+		}
+		if json.Unmarshal(rawPerms, &p) == nil {
+			b.deniedTools = normalizeDeniedTools(p.Deny)
 		}
 	}
-	if !hasEffort {
+	if !hasEffort && !hasTier {
 		b.ReplyControlSuccess(reqID, map[string]any{})
 		return
 	}
 	b.AfterConfigOnLoop(func() {
-		var lv string
-		_ = json.Unmarshal(rawEffort, &lv)
-		lv = strings.TrimSpace(lv)
-		if lv != "" {
-			b.currentEffort = lv
-			b.effortOverridden = true
-		} else {
-			b.currentEffort = b.defaultEffort
-			b.effortOverridden = false
+		if hasEffort {
+			b.currentEffort, b.effortOverridden = cmp.Or(effort, b.defaultEffort), effort != ""
+		}
+		if hasTier {
+			b.speed.chosen = speed
 		}
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	})
@@ -841,9 +870,42 @@ func (b *bridge) releaseTurnLocked(t *turnState) {
 	b.scheduleNextLocked()
 }
 
+// turnChoices 是开轮时用的会话号、模型、思考强度、速度档和权限模式。model、effort、speed 为空时不发，由 Codex 照会话的来。
+type turnChoices struct {
+	sid, model, effort, speed, mode string
+}
+
+func (b *bridge) turnChoicesLocked() turnChoices {
+	c := turnChoices{sid: b.SessionID(), model: b.currentModel, speed: b.speed.override(b.currentModel), mode: b.userMode}
+	if b.effortOverridden {
+		c.effort = b.currentEffort
+	}
+	return c
+}
+
+// params 是 turn/start 与 thread/settings/update 共有的那几项。
+func (c turnChoices) params() map[string]any {
+	p := map[string]any{"threadId": c.sid}
+	for key, value := range map[string]string{"model": c.model, "effort": c.effort, "serviceTier": c.speed} {
+		if value != "" {
+			p[key] = value
+		}
+	}
+	return p
+}
+
+// callWithSettings 发请求里带不了模型、思考强度、速度档的开轮请求（review/start、thread/compact/start）：先把这几项写进会话设置。
+func (b *bridge) callWithSettings(c turnChoices, method string, params map[string]any, onReply func(json.RawMessage, error)) {
+	if _, err := b.rpc.Call("thread/settings/update", c.params()); err != nil {
+		onReply(nil, err)
+		return
+	}
+	_, _ = b.rpc.CallOrdered(method, params, onReply)
+}
+
 // runStreamTurn 发出开轮请求（普通、审查或压缩）。call 须用 CallOrdered 并把 onReply 原样传入：
 // 应答由读 app-server 输出的协程按到达顺序投进事件循环，不会落到紧随其后的 turn/completed 等通知之后。
-func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error))) {
+func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply func(json.RawMessage, error))) {
 	if t.q.UUID != "" {
 		if !b.RunOnLoop(func() {
 			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})
@@ -867,28 +929,17 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		return
 	}
 
-	var (
-		sid, model, effort, mode string
-		notes                    []string
-	)
+	var c turnChoices
 	if !b.RunOnLoop(func() {
-		sid = b.SessionID()
-		t.sid = sid
-		model = b.currentModel
-		t.usage.Model = model
-		if b.effortOverridden {
-			effort = b.currentEffort
-		}
-		mode = b.userMode
-		if !t.q.review && !t.q.compact {
-			notes = t.q.notes
-		}
+		c = b.turnChoicesLocked()
+		t.sid = c.sid
+		t.usage.Model = c.model
 		b.Emit(map[string]any{
 			"type":           "system",
 			"subtype":        "init",
-			"session_id":     sid,
-			"model":          model,
-			"permissionMode": mode,
+			"session_id":     c.sid,
+			"model":          c.model,
+			"permissionMode": c.mode,
 			"capabilities":   bridgeCapabilities,
 		})
 		b.curStream = t.stream
@@ -896,7 +947,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		return
 	}
 
-	call(sid, model, effort, mode, notes, func(resRaw json.RawMessage, err error) {
+	call(c, func(resRaw json.RawMessage, err error) {
 		b.PostToLoop(func() { b.handleTurnStartReplyLocked(t, resRaw, err) })
 	})
 }
@@ -943,25 +994,17 @@ func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
 }
 
 func (b *bridge) runPromptTurn(t *turnState) {
-	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error)) {
-		inputs, err := b.buildUserInputs(t.q.blocks, notes)
+	b.runStreamTurn(t, func(c turnChoices, onReply func(json.RawMessage, error)) {
+		inputs, err := b.buildUserInputs(t.q.blocks, t.q.notes)
 		if err != nil {
 			onReply(nil, err)
 			return
 		}
-		params := map[string]any{
-			"threadId":          sid,
-			"input":             inputs,
-			"approvalPolicy":    harnessdef.CodexApprovalOnRequest,
-			"approvalsReviewer": harnessdef.CodexReviewer(mode),
-			"sandboxPolicy":     map[string]any{"type": "dangerFullAccess"},
-		}
-		if model != "" {
-			params["model"] = model
-		}
-		if effort != "" {
-			params["effort"] = effort
-		}
+		params := c.params()
+		params["input"] = inputs
+		params["approvalPolicy"] = harnessdef.CodexApprovalOnRequest
+		params["approvalsReviewer"] = harnessdef.CodexReviewer(c.mode)
+		params["sandboxPolicy"] = map[string]any{"type": "dangerFullAccess"}
 		_, _ = b.rpc.CallOrdered("turn/start", params, onReply)
 	})
 }
@@ -1086,15 +1129,15 @@ func (b *bridge) stopAllActiveTasks() {
 // runCompactTurn 压缩上下文。Codex 把压缩当成一轮来跑：应答立即返回且不带轮次编号，编号从 turn/started 来，
 // 压缩标记跟 contextCompaction 步骤走，这一轮由 turn/completed 收尾。
 func (b *bridge) runCompactTurn(t *turnState) {
-	b.runStreamTurn(t, func(sid, _, _, _ string, _ []string, onReply func(json.RawMessage, error)) {
-		_, _ = b.rpc.CallOrdered("thread/compact/start", map[string]any{"threadId": sid}, onReply)
+	b.runStreamTurn(t, func(c turnChoices, onReply func(json.RawMessage, error)) {
+		b.callWithSettings(c, "thread/compact/start", map[string]any{"threadId": c.sid}, onReply)
 	})
 }
 
 func (b *bridge) runReviewTurn(t *turnState) {
-	b.runStreamTurn(t, func(sid, _, _, _ string, _ []string, onReply func(json.RawMessage, error)) {
-		_, _ = b.rpc.CallOrdered("review/start", map[string]any{
-			"threadId": sid,
+	b.runStreamTurn(t, func(c turnChoices, onReply func(json.RawMessage, error)) {
+		b.callWithSettings(c, "review/start", map[string]any{
+			"threadId": c.sid,
 			"delivery": "inline",
 			"target":   reviewTarget(strings.TrimSpace(strings.TrimPrefix(t.q.text, "/review"))),
 		}, onReply)

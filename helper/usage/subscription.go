@@ -57,7 +57,7 @@ func PoolOf(tool, model, tier string) PoolInfo {
 type SubscriptionRule struct {
 	// ModelFactor 是相对基准模型的订阅倍率（如 Claude Sonnet 5.5 为 1.35、Fable 5.2 为 2.6、agy Carbon 2026-12-01 起为 3.0）。
 	ModelFactor float64
-	// TierFactor 是服务档位相对 standard 档的倍率（如 Codex 6/6.1 代 fast 为 2.5，Claude extra_usage fast 为 2.0）。
+	// TierFactor 是服务档位相对 standard 档的倍率（如 Codex 6/6.1 代 fast 为 2.5、ultrafast 为 8，Claude extra_usage fast 为 2.0）。
 	TierFactor float64
 	// CachedInputFactor 是相对官方 API 缓存读单价的调节系数（当前均为 1.0，便于实测后独立调整）。
 	CachedInputFactor float64
@@ -108,13 +108,15 @@ func SubscriptionRuleForNormalized(tool, norm, tier string, at time.Time) Subscr
 	}
 }
 
-// NormalizeTier 将各家日志中的服务档位名归一为 standard / fast / batch / flex。
+// NormalizeTier 将各家日志中的服务档位名归一为 standard / fast / ultrafast / batch / flex。
 func NormalizeTier(tier string) string {
 	switch strings.ToLower(strings.TrimSpace(tier)) {
 	case "", "default", "auto", "standard":
 		return "standard"
 	case "priority", "fast", "fast mode":
 		return "fast"
+	case "ultrafast":
+		return "ultrafast"
 	case "batch":
 		return "batch"
 	case "flex":
@@ -172,10 +174,27 @@ func codexSubscriptionRule(norm, normTier string) SubscriptionRule {
 		default:
 			rule.TierFactor = 2.0
 		}
+	case "ultrafast":
+		rule.TierFactor = codexUltrafastFactor(norm)
 	case "batch", "flex":
 		rule.TierFactor = 0.5
 	}
 	return rule
+}
+
+// codexUltrafastFactor 是 Ultrafast 在订阅内额度的倍率，与 API 价目和另购 credit 的倍率不同（见 docs/usage-pricing.md「速度档倍率」）。
+// 模型不支持时 Codex 按标准跑，会话记录里却照写用户设的 ultrafast，所以是 1。
+func codexUltrafastFactor(norm string) float64 {
+	switch norm {
+	case "gpt-6-astra", "gpt-6.1-sol":
+		return 8
+	case "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna":
+		return 1
+	}
+	if strings.HasPrefix(norm, "gpt-5") {
+		return 1
+	}
+	return 6
 }
 
 func isCodexGen6Or61(norm string) bool {
