@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -19,7 +20,6 @@ import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Antigravity 在聊天里的几处：新对话工具切换、会话角标与主机设置页切换。 */
 class AgyChatTest : ComposeUiTest() {
 
     @Test
@@ -43,13 +43,15 @@ class AgyChatTest : ComposeUiTest() {
                 }
             }
         }
-        compose.onNodeWithText("Claude · 默认").performClick()
-        compose.onNodeWithText("Antigravity").performClick()
+        val model = Strings.chatModel()
+        compose.onNodeWithText("${Harnesses.shortTitle(Harnesses.CLAUDE)} · $model").performClick()
+        compose.onNodeWithText(Harnesses.title(Harnesses.AGY)).performClick()
         val switched = transport.awaitCall("composer.harness")
         assertEquals(Harnesses.AGY, switched.params.str("value"))
         awaitCore { runtime.conversations.current.harness == Harnesses.AGY }
-        compose.onNodeWithText("Antigravity · 默认").assertExists()
-        compose.onNodeWithText("告诉 Antigravity 要做什么").assertExists()
+        val tool = Harnesses.shortTitle(Harnesses.AGY)
+        compose.onNodeWithText("$tool · $model").assertExists()
+        compose.onNodeWithText(Strings.composerHintIdle(tool)).assertExists()
     }
 
     @Test
@@ -112,7 +114,6 @@ class AgyChatTest : ComposeUiTest() {
         }
         compose.onNodeWithText("新对话默认工具").assertExists()
         compose.onNodeWithText("Antigravity 内置默认").assertExists()
-        // Antigravity 的模式和工具放行分开两行，没有 Claude Code 那行「默认权限模式」
         compose.onNodeWithText("默认模式").assertExists()
         compose.onNodeWithText("默认工具放行").assertExists()
         compose.onNodeWithText("默认权限模式").assertDoesNotExist()
