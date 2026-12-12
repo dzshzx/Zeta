@@ -7,6 +7,7 @@ import (
 
 // RelayModel 是中转或模型目录报的一个模型。
 type RelayModel struct {
+	DefaultEffort         string   `json:"defaultEffort,omitempty"`
 	ID                    string   `json:"id"`
 	DisplayName           string   `json:"displayName"`
 	SupportsEffort        *bool    `json:"supportsEffort,omitempty"`
@@ -49,12 +50,13 @@ func SpeedTiersOf(ids []string) []string {
 	return out
 }
 
-// ModelCatalog 是生效中转的名称、默认模型和可用模型列表。没有生效中转时三个字段都为空；中转没设默认模型时 Model 为空，
-// 由调用方填上继承的用户级默认值。
+// ModelCatalog 是当前来源的模型清单和继承值。ModelEfforts 按完整模型 ID 指定强度，优先于 Effort。
 type ModelCatalog struct {
-	Relay  string       `json:"relay"`
-	Model  string       `json:"model"`
-	Models []RelayModel `json:"models"`
+	Effort       string            `json:"effort,omitempty"`
+	ModelEfforts map[string]string `json:"modelEfforts,omitempty"`
+	Relay        string            `json:"relay"`
+	Model        string            `json:"model"`
+	Models       []RelayModel      `json:"models"`
 }
 
 // ServiceTiers 是 Codex 模型声明的服务档位（model/list 的 serviceTiers、models_cache.json 的 service_tiers）。

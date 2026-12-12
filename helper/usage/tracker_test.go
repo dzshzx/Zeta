@@ -393,6 +393,7 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 		"gemini-pro-orchestrator":        4,
 		"gemini-pro-orchestrator-argon":  4,
 		"gemini-pro-orchestrator-neon":   3,
+		"gpt-5.4-persistent":             2.5,
 		"gpt-5.4-ultra":                  2.5,
 		"gpt-5.4-ultra-20261101":         2.5,
 		"gpt-6.3-astra":                  8,

@@ -316,7 +316,7 @@ func (s *ModelSource) setHarness(list []chat.ModelOption) {
 	h := s.harness
 	if slices.EqualFunc(h.list, list, func(a, b chat.ModelOption) bool {
 		return a.Value == b.Value && a.DisplayName == b.DisplayName && a.Description == b.Description &&
-			a.ResolvedModel == b.ResolvedModel &&
+			a.ResolvedModel == b.ResolvedModel && a.DefaultEffort == b.DefaultEffort &&
 			equalBoolPtr(a.SupportsEffort, b.SupportsEffort) &&
 			equalBoolPtr(a.SupportsFastMode, b.SupportsFastMode) &&
 			slices.Equal(a.SupportedEffortLevels, b.SupportedEffortLevels) &&
@@ -364,7 +364,7 @@ func (s *ModelSource) rereadIfDiffers(reported []chat.ModelOption) {
 	}
 	// 每次画输入栏都会来：两份一样是常态，先直接比，不分配内存
 	if slices.EqualFunc(reported, s.harness.list, func(a, b chat.ModelOption) bool {
-		return a.Value == b.Value && slices.Equal(a.SpeedTiers, b.SpeedTiers)
+		return a.Value == b.Value && a.DefaultEffort == b.DefaultEffort && slices.Equal(a.SupportedEffortLevels, b.SupportedEffortLevels) && slices.Equal(a.SpeedTiers, b.SpeedTiers)
 	}) {
 		return
 	}
@@ -380,12 +380,12 @@ func (s *ModelSource) rereadIfDiffers(reported []chat.ModelOption) {
 	s.hub.readModelCatalog(s)
 }
 
-// modelSetKey 是清单里模型值和速度档的集合（排好序拼起来）：两边来源的排序不同也认作同一份清单；
+// modelSetKey 是清单里模型值、强度和速度档的集合（排好序拼起来）：两边来源的排序不同也认作同一份清单；
 // 账号换了套餐时模型可能不变、只有速度档变，所以速度档也算进去。
 func modelSetKey(list []chat.ModelOption) string {
 	values := make([]string, len(list))
 	for i, m := range list {
-		values[i] = strings.Join(append([]string{m.Value}, m.SpeedTiers...), " ")
+		values[i] = strings.Join([]string{m.Value, m.DefaultEffort, strings.Join(m.SupportedEffortLevels, ","), strings.Join(m.SpeedTiers, ",")}, " ")
 	}
 	slices.Sort(values)
 	return strings.Join(values, "\n")

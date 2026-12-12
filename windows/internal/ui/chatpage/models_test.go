@@ -24,7 +24,7 @@ func TestComposerUsesRelayModelIDs(t *testing.T) {
 	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"},{"id":"relay-b","displayName":"Relay B"}]}`
 	f.newChat(t)
 	f.push(`"models":` + uitest.ReportedModels)
-	f.click(t, "模型：默认（Relay A）")
+	f.click(t, "模型：Relay A")
 	f.see(t, "Relay A", "Relay B")
 	f.notSee(t, "Opus 5.5", "Sonnet 5.5", "更多模型")
 	f.clickMenuItem(t, "Relay B")
@@ -43,7 +43,7 @@ func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	if calls := f.sent("config.models.read"); len(calls) != 1 {
 		t.Fatalf("模型目录过期后未重读：%q", calls)
 	}
-	f.click(t, "模型：默认")
+	f.click(t, "模型：Opus 5.5")
 	f.see(t, "Opus 5.5", "Sonnet 5.5", "更多模型")
 	f.notSee(t, "Opus 4.6")
 	f.click(t, "更多模型")
@@ -64,32 +64,35 @@ func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	}
 }
 
-// 按钮标签与选中态：默认指向当前模型写「默认（…）」；沿会话记录接着别的模型只写模型名；显式选模型写 ChosenName。
+// 继承和显式选择都勾选实际模型。
 func TestComposerModelButtonLabels(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"reported_model":"claude-opus-5-5","models":` + uitest.ReportedModels)
-	f.see(t, "默认（Opus 5.5）")
-	f.click(t, "模型：默认（Opus 5.5）")
+	f.see(t, "Opus 5.5")
+	f.click(t, "模型：Opus 5.5")
 	radios := f.menuItems(ui.RoleMenuItemRadio)
-	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || !radios[idx].Checked {
-		t.Fatalf("默认指向当前模型时应勾选默认项：%+v", radios)
+	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Opus 5.5" }); idx < 0 || !radios[idx].Checked {
+		t.Fatalf("应勾选 Opus：%+v", radios)
 	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 
 	f.push(`"model":"default"`)
-	f.see(t, "默认（Opus 5.5）")
+	f.see(t, "Opus 5.5")
 
-	// 接着旧会话的非默认模型：不写「默认（…）」，菜单仍勾选「默认」
+	// 接着旧会话时照会话选中。
 	f.push(`"model":null,"reported_model":"claude-sonnet-4-6"`)
 	f.see(t, "Sonnet 4.6")
 	f.notSee(t, "默认（Sonnet 4.6）")
 	f.click(t, "模型：Sonnet 4.6")
+	f.click(t, "更多模型")
 	radios = f.menuItems(ui.RoleMenuItemRadio)
-	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || !radios[idx].Checked {
-		t.Fatalf("未选模型时默认项应保持勾选：%+v", radios)
+	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Sonnet 4.6" }); idx < 0 || !radios[idx].Checked {
+		t.Fatalf("应勾选 Sonnet：%+v", radios)
 	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
 	f.clickMenuItem(t, "Opus 5.5")
 	if got := f.sent("conv.model"); !slices.Equal(got, []string{`{"conv":"w1","value":"opus"}`}) {
 		t.Fatalf("选中模型请求：%q", got)
@@ -103,7 +106,7 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Opus 5.5" }); idx < 0 || !radios[idx].Checked {
 		t.Fatalf("显式选模型时应勾选 Opus 5.5：%+v", radios)
 	}
-	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || radios[idx].Checked {
+	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx >= 0 {
 		t.Fatalf("显式选模型时不应勾选默认：%+v", radios)
 	}
 }
@@ -125,10 +128,10 @@ func TestComposerModelMenuDisabledWhenRelayEmpty(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","models":[]}`
 	f.newChat(t)
-	if btn := f.control(t, "模型：默认"); !btn.Disabled {
+	if btn := f.control(t, "模型"); !btn.Disabled {
 		t.Fatalf("空列表的中转模型按钮应禁用：%+v", btn)
 	}
-	f.click(t, "模型：默认")
+	f.click(t, "模型")
 	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("空列表中转不应打开模型菜单：%+v", items)
 	}
@@ -162,16 +165,16 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	f.tt.Frame()
 
 	f.newChat(t)
-	if btn := f.control(t, "模型：默认"); btn.Disabled {
+	if btn := f.control(t, "模型"); btn.Disabled {
 		t.Fatalf("切换账号前模型按钮应可点：%+v", btn)
 	}
 	deferPost = true
 	f.hub.Remote(f.id).AccountsFor("").Switch(coreapi.Account{Name: "other"})
 	f.tt.Frame()
-	if btn := f.control(t, "模型：默认"); !btn.Disabled {
+	if btn := f.control(t, "模型"); !btn.Disabled {
 		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)
 	}
-	f.click(t, "模型：默认")
+	f.click(t, "模型")
 	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("切换账号中不应打开模型菜单：%+v", items)
 	}
@@ -184,10 +187,10 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 		}
 	}
 	f.tt.Frame()
-	if btn := f.control(t, "模型：默认"); btn.Disabled {
+	if btn := f.control(t, "模型"); btn.Disabled {
 		t.Fatalf("切换账号完成后模型按钮应恢复可点：%+v", btn)
 	}
-	f.click(t, "模型：默认")
+	f.click(t, "模型")
 	f.see(t, "Opus", "Sonnet")
 }
 
@@ -208,8 +211,8 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	f.click(t, "命令行工具：Claude Code")
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy"`)
-	f.click(t, "模型：默认")
-	f.see(t, "默认", "Orchestrator", "Gemini 4 Neon")
+	f.click(t, "模型")
+	f.see(t, "Orchestrator", "Gemini 4 Neon")
 	for _, hidden := range []string{"Neon", "Carbon", "Orchestrator (Neon)", "Orchestrator (Carbon)"} {
 		if f.shows(hidden) {
 			t.Fatalf("展开子菜单前不应直接列出 %q：%q", hidden, f.tt.Texts())
@@ -243,11 +246,11 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"},{"id":"relay-b","displayName":"Relay B"}]}`
 	f.newChat(t)
-	f.see(t, "默认（Relay A）")
+	f.see(t, "Relay A")
 
 	f.hub.SetDefaultModel(f.id, sessionproto.HarnessClaude, f.hub.Remote(f.id), "relay-b")
 	f.tt.Frame()
-	f.see(t, "默认（Relay B）")
+	f.see(t, "Relay B")
 }
 
 // 对话后推来的模型清单也用来解析按钮上的名字：中转时它不进模型来源（来源代数不变），按钮也要跟着换成显示名，不停在原始 ID。
@@ -262,7 +265,7 @@ func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
 	f.notSee(t, "x-model")
 }
 
-// 思考强度表盘格数按当前模型支持档位数缩放，且已选中档位超出当前模型允许范围时菜单仍保留勾选条目。
+// 切换模型后不展示越界档位。
 func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	// Gauge(level, 0) 不除零崩溃
 	if g := widget.Gauge(0, 0, false); g == nil {
@@ -283,7 +286,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy","process":true,"reported_model":"claude-opus-5-5-high","effort":"high"`)
 
-	spec := chat.BuildEffortSpec(f.app.pane.state, "", f.hub.ModelLists(f.id, sessionproto.HarnessAgy, f.app.pane.state.Models)...)
+	spec := chat.BuildEffortSpec(f.app.pane.state, "", "", f.hub.ModelLists(f.id, sessionproto.HarnessAgy, f.app.pane.state.Models)...)
 	if len(spec.Levels) != 3 || spec.ActiveIndex != 3 {
 		t.Fatalf("3-level spec = %+v", spec)
 	}
@@ -291,15 +294,9 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 		t.Fatalf("gauge icon should scale steps to len(spec.Levels)=3")
 	}
 
-	// 已选 effort 超出当前模型 3 档范围（如 max）时，展开菜单仍应有勾选条目
 	f.push(`"effort":"max"`)
-	f.see(t, locales.ComposerEffortChosen(locales.ClaudecfgEffortMax()))
-	f.click(t, locales.ComposerEffortChosen(locales.ClaudecfgEffortMax()))
-	radios := f.menuItems(ui.RoleMenuItemRadio)
-	idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == locales.ClaudecfgEffortMax() })
-	if idx < 0 || !radios[idx].Checked {
-		t.Fatalf("超出档位范围的已选值应在菜单中保留勾选：%#v", radios)
-	}
+	f.click(t, "思考强度：高")
+	f.notSee(t, locales.ClaudecfgEffortMax())
 }
 
 // Claude Code 对话的思考强度菜单：核心报了能用才在分隔线下多一项 Ultracode；读屏看到的是勾选框项（开着时勾着），档位那组照旧只有一个勾；
@@ -314,7 +311,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 
 	// 没有这一项（录音里的核心报了能用，这里推成没报）
 	f.push(`"ultracode":null`)
-	f.click(t, "思考强度：默认（中）")
+	f.click(t, "思考强度：中")
 	if got := ultracodeItems(); len(got) != 0 {
 		t.Fatalf("没报 ultracode 时不该有开关：%+v", got)
 	}
@@ -322,7 +319,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	f.link().Took()
 
 	f.push(`"ultracode":{"on":false,"available":true}`)
-	f.click(t, "思考强度：默认（中）")
+	f.click(t, "思考强度：中")
 	if got := ultracodeItems(); len(got) != 1 || got[0].Checked {
 		t.Fatalf("关着时：%+v", got)
 	}
@@ -332,7 +329,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	}
 
 	f.push(`"ultracode":{"on":true,"available":true}`)
-	label := locales.ComposerEffortUltracode("思考强度：默认（中）")
+	label := locales.ComposerEffortUltracode("思考强度：中")
 	f.see(t, label)
 	f.click(t, label)
 	if got := ultracodeItems(); len(got) != 1 || !got[0].Checked {
@@ -347,7 +344,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 	}
 
 	f.push(`"ultracode":{"on":false,"available":false}`)
-	f.click(t, "思考强度：默认（中）")
+	f.click(t, "思考强度：中")
 	if got := ultracodeItems(); len(got) != 0 {
 		t.Fatalf("用不了时不该有开关：%+v", got)
 	}
@@ -356,7 +353,7 @@ func TestComposerUltracodeToggle(t *testing.T) {
 
 	// 模型不支持思考强度：按钮只为 Ultracode 露出来，菜单里没有档位那组
 	f.push(`"ultracode":{"on":false,"available":true},"reported_model":"plain","models":[{"value":"plain","displayName":"Plain","resolvedModel":"plain","supportsEffort":false}]`)
-	f.click(t, "思考强度：默认（中）")
+	f.click(t, "思考强度")
 	if got := ultracodeItems(); len(got) != 1 {
 		t.Fatalf("模型不支持思考强度时应仍有 Ultracode 开关：%+v", got)
 	}
@@ -376,7 +373,7 @@ func TestComposerSpeedChoices(t *testing.T) {
 			`"supportsEffort":true,"supportedEffortLevels":["low","medium","high"],"speedTiers":` + tiers + `}]`
 	}
 	f.push(`"harness":"codex","ultracode":null,"speed":"default",` + model(`["priority","ultrafast"]`))
-	const label = "思考强度：默认（中）"
+	const label = "思考强度：中"
 	checked := func() []string {
 		var names []string
 		for _, a := range f.menuItems(ui.RoleMenuItemRadio) {
@@ -388,7 +385,7 @@ func TestComposerSpeedChoices(t *testing.T) {
 	}
 	f.click(t, label)
 	f.see(t, "标准", "Fast", "Ultrafast")
-	if got := checked(); !slices.Equal(got, []string{"默认", "标准"}) {
+	if got := checked(); !slices.Equal(got, []string{"中", "标准"}) {
 		t.Fatalf("勾着的：%v", got)
 	}
 	f.link().Took()
@@ -401,7 +398,7 @@ func TestComposerSpeedChoices(t *testing.T) {
 	fast := locales.ComposerEffortSpeed(label, "Ultrafast")
 	f.see(t, fast)
 	f.click(t, fast)
-	if got := checked(); !slices.Equal(got, []string{"默认", "Ultrafast"}) {
+	if got := checked(); !slices.Equal(got, []string{"中", "Ultrafast"}) {
 		t.Fatalf("换成 Ultrafast 后勾着的：%v", got)
 	}
 	f.click(t, "标准")
@@ -412,4 +409,34 @@ func TestComposerSpeedChoices(t *testing.T) {
 	f.push(model(`[]`))
 	f.click(t, label)
 	f.notSee(t, "标准")
+}
+
+func TestComposerCodexModesAndSpeed(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.replay("turn")
+	f.push(`"harness":"codex","ultracode":null,"reported_model":"astra","models":[{"value":"astra","supportedEffortLevels":["low","high","ultra","persistent"],"speedTiers":["priority"]}],"effort":"ultra","speed":"priority"`)
+	f.click(t, locales.ComposerEffortSpeed(locales.ComposerEffortChosen("Ultra"), "Fast"))
+	var checked []string
+	for _, row := range f.menuItems(ui.RoleMenuItemRadio) {
+		if row.Name == "默认" {
+			t.Fatal("不应出现默认项")
+		}
+		if row.Checked {
+			checked = append(checked, row.Name)
+		}
+	}
+	if !slices.Equal(checked, []string{"Ultra", "Fast"}) {
+		t.Fatal(checked)
+	}
+	f.click(t, "Persistent")
+	if got := f.sent("conv.effort"); !slices.Equal(got, []string{`{"conv":"w1","value":"persistent"}`}) {
+		t.Fatal(got)
+	}
+	f.push(`"effort":"persistent","speed":"default"`)
+	f.click(t, locales.ComposerEffortChosen("Persistent"))
+	f.click(t, "高")
+	if got := f.sent("conv.effort"); !slices.Equal(got, []string{`{"conv":"w1","value":"high"}`}) {
+		t.Fatal(got)
+	}
 }

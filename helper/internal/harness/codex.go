@@ -68,8 +68,27 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	return &conv.Harness{
 		DefaultMode:  func() string { return cmp.Or(defaultMode.Get(), harnessdef.Codex.Info().DefaultMode) },
 		DefaultSpeed: defaultSpeed.Get,
-		Quota:        acctrpc.NewQuotaSink(quota, quotaChanged),
-		QueryQuota:   func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
+		CachedModels: func() json.RawMessage {
+			if codex.CurrentRelay(e.Tilde()) != "" {
+				return nil
+			}
+			models := claudecfg.CodexCachedModels(e.Home)
+			if len(models) == 0 {
+				return nil
+			}
+			type option struct {
+				Value string `json:"value"`
+				sessionproto.RelayModel
+			}
+			list := make([]option, len(models))
+			for i, m := range models {
+				list[i] = option{m.ID, m}
+			}
+			raw, _ := json.Marshal(list)
+			return raw
+		},
+		Quota:      acctrpc.NewQuotaSink(quota, quotaChanged),
+		QueryQuota: func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
 		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
 			if includeMessages {
 				return agentTree.Read(codexDir, session)

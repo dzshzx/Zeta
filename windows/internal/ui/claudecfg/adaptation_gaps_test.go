@@ -139,7 +139,7 @@ func TestCodexSubagentEffortMenu(t *testing.T) {
 	if !codex.Caps.SubagentEffort || len(codex.Caps.EffortLevels) != 0 {
 		t.Fatalf("前置条件异常：SubagentEffort=%v EffortLevels=%v", codex.Caps.SubagentEffort, codex.Caps.EffortLevels)
 	}
-	want := []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+	want := []string{"low", "medium", "high", "xhigh", "max"}
 	got := agentEfforts(codex.EffortMenu)
 	if len(got) != len(want)+1 {
 		t.Fatalf("思考强度档位数不对：got=%d want=%d", len(got), len(want)+1)

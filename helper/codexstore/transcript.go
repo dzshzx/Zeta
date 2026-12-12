@@ -446,10 +446,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 				b.currentModel = tc.Model
 				b.tl.Model = tc.Model
 			}
-			if tc.Effort != "" {
-				b.currentEffort = tc.Effort
-				b.tl.Effort = tc.Effort
-			}
+			b.currentEffort, b.tl.Effort = tc.Effort, tc.Effort
 		}
 	case "compacted":
 		if b.collectUsage {
@@ -475,7 +472,7 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			if b.collectUsage {
 				b.consumeTokenCount(rl.Payload)
 			}
-			b.consumeSpeed(rl.Payload)
+			b.consumeThreadSettings(rl.Payload)
 		}
 	case "response_item":
 		if b.items.on {
@@ -494,19 +491,25 @@ func (tu *tokenUsageFields) tokens() *usage.Tokens {
 	return &usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2], CacheWrite: tu.CacheWriteInputTokens}
 }
 
-// consumeSpeed 记下会话的速度档：开会话、改设置时 Codex 都会写一条 thread_settings_applied，
+// consumeThreadSettings 记下会话的模型、强度和速度档：开会话、改设置时 Codex 都会写一条 thread_settings_applied，
 // 里面是完整的设置，没有 service_tier 就是标准。
-func (b *timelineBuilder) consumeSpeed(raw json.RawMessage) {
+func (b *timelineBuilder) consumeThreadSettings(raw json.RawMessage) {
 	if !bytes.Contains(raw, []byte(`"thread_settings_applied"`)) {
 		return
 	}
 	var ev struct {
 		Type           string `json:"type"`
 		ThreadSettings struct {
-			ServiceTier string `json:"service_tier"`
+			Model           string `json:"model"`
+			ReasoningEffort string `json:"reasoning_effort"`
+			ServiceTier     string `json:"service_tier"`
 		} `json:"thread_settings"`
 	}
 	if json.Unmarshal(raw, &ev) == nil && ev.Type == "thread_settings_applied" {
+		if model := ev.ThreadSettings.Model; model != "" {
+			b.tl.Model, b.currentModel = model, model
+		}
+		b.tl.Effort, b.currentEffort = ev.ThreadSettings.ReasoningEffort, ev.ThreadSettings.ReasoningEffort
 		b.tl.Speed = cmp.Or(ev.ThreadSettings.ServiceTier, sessionproto.SpeedStandard)
 	}
 }

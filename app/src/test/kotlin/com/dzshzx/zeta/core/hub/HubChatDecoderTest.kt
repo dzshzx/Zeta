@@ -154,8 +154,8 @@ class HubChatDecoderTest {
             HubChatDecoder.decodeDelta(
                     delta(
                         """{"conv_id":"r1/w1","composer":{""" +
-                            """"model":{"available":true,"can_open":true,"harness":true,"chosen":"opus","chosen_name":"Opus 5.5",""" +
-                            """"in_use":"Opus 5.5","in_use_default":true,"icon_key":"claude.opus",""" +
+                            """"model":{"available":true,"can_open":true,"chosen":"opus","chosen_name":"Opus 5.5",""" +
+                            """"icon_key":"claude.opus",""" +
                             """"orchestrators":[{"value":"orch-a","name":"Neon"}],""" +
                             """"latest":[{"value":"opus","name":"Opus 5.5"}],""" +
                             """"older":[{"value":"claude-opus-4-6","name":"Opus 4.6"}]},""" +
@@ -172,11 +172,8 @@ class HubChatDecoderTest {
             ComposerModelMenu(
                 available = true,
                 canOpen = true,
-                harness = true,
                 chosen = "opus",
                 chosenName = "Opus 5.5",
-                inUse = "Opus 5.5",
-                inUseDefault = true,
                 iconKey = "claude.opus",
                 orchestrators = listOf(ComposerModelChoice("orch-a", "Neon")),
                 latest = listOf(ComposerModelChoice("opus", "Opus 5.5")),
@@ -184,7 +181,7 @@ class HubChatDecoderTest {
             ),
             state.composerModel,
         )
-        assertEquals("opus", state.model)
+        assertNull(state.model)
         assertEquals("high", state.appliedEffort)
         assertTrue(state.canEditLaunch)
         assertEquals(listOf("low", "medium", "high"), state.effortLevels)
@@ -207,7 +204,7 @@ class HubChatDecoderTest {
             HubChatDecoder.decodeDelta(
                     delta(
                         """{"conv_id":"r1/w1","composer":{"model":{"available":true,"can_open":false,""" +
-                            """"harness":true,"latest":[{"value":"opus","name":"Opus 5.5"}]}}}""",
+                            """"latest":[{"value":"opus","name":"Opus 5.5"}]}}}""",
                     ),
                 )
                 .conversations
@@ -217,7 +214,7 @@ class HubChatDecoderTest {
         val missing =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","composer":{"model":{"available":true,"harness":true}}}""",
+                        """{"conv_id":"r1/w1","composer":{"model":{"available":true}}}""",
                     ),
                 )
                 .conversations
@@ -494,7 +491,7 @@ class HubChatDecoderTest {
                     """"composer":{"mode":"plan","mode_label":"计划","modes":[{"value":"plan","name":"计划"}],""" +
                     """"effort":"high","applied_effort":"high","effort_levels":["low","high"],"agent":"reviewer","extra_dirs":["/lib"],"sandbox":true,""" +
                     """"can_edit_launch":true,"steering":true,"allow_all":{"on":true,"locked":false},""" +
-                    """"model":{"available":true,"can_open":true,"harness":true,"chosen":"opus","chosen_name":"Opus","in_use":"Opus"},""" +
+                    """"model":{"available":true,"can_open":true,"chosen":"opus","chosen_name":"Opus"},""" +
                     """"usage":{"model":"Opus","context":"50K / 200K · 25.0%","context_known":true,"fraction":0.25,"level":"normal","show_totals":true,"input":"10","output":"20"}},""" +
                     """"tasks":[{"id":"t1","kind":"bash","description":"build","state":"running"}],""" +
                     """"todos":[{"key":"k1","content":"修增量","status":"in_progress"}],""" +
@@ -529,7 +526,7 @@ class HubChatDecoderTest {
         assertEquals(listOf("plan" to "计划"), kept.modes)
         assertEquals("plan", kept.mode.shown)
         assertEquals(AllowAll(on = true, locked = false), kept.allowAll)
-        assertEquals("Opus", kept.composerModel.inUse)
+        assertEquals("Opus", kept.composerModel.chosenName)
         assertEquals("Opus", kept.usage.model)
         assertEquals("50K / 200K · 25.0%", kept.usage.context)
         assertTrue(kept.usage.contextKnown)

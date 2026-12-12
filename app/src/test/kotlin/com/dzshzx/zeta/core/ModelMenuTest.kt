@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 样例模型声明的思考强度档位。 */
-private val SampleEffortLevels = listOf("low", "medium", "high", "xhigh", "max", "ultra")
+private val SampleEffortLevels = listOf("low", "medium", "high", "xhigh", "max")
 
 /** 中枢 `claudecfg.models` 返回的 Claude Code 模型清单样例（按最新/旧版分好层）。 */
 internal val ReportedModelChoices: HubModelChoices =
@@ -66,9 +66,8 @@ internal val ReportedComposerModelMenu: ComposerModelMenu =
     ComposerModelMenu(
         available = true,
         canOpen = true,
-        harness = true,
-        inUse = "Opus 5.5",
-        inUseDefault = true,
+        chosen = "opus",
+        chosenName = "Opus 5.5",
         latest =
             ReportedModelChoices.models
                 .filterNot { it.older }
@@ -213,81 +212,28 @@ class ModelMenuTest {
         assertTrue(fromSession.none { it.selected })
     }
 
-    /** 聊天页菜单：接旧会话且未在对话内选模型时不勾「默认」；中转不列「默认」；点「默认」回传 null。 */
     @Test
-    fun buildAgentModelEntriesHandlesSessionRestoreRelayAndUnavailable() {
-        val picked = mutableListOf<String?>()
-        val resumedEntries =
+    fun checkInheritedModelWithoutDefault() {
+        var selected: String? = null
+        val rows =
             buildAgentModelEntries(
-                menu =
-                    ComposerModelMenu(
-                        available = true,
-                        canOpen = true,
-                        harness = true,
-                        chosen = "",
-                        inUse = "Sonnet 5.5",
-                        inUseDefault = false,
-                        latest = listOf(ComposerModelChoice("opus", "Opus 5.5")),
-                    ),
-                harness = Harnesses.CLAUDE,
-                canSwitchHarness = false,
-                modelFromSession = true,
-                onSelectHarness = {},
-                onSelectModel = { picked += it },
-            )
-        val resumedItems = resumedEntries.single().items
-        assertEquals(listOf("默认", "Opus 5.5"), resumedItems.map { it.text })
-        assertTrue(resumedItems.none { it.selected })
-        resumedItems.first().onClick?.invoke()
-        assertEquals(listOf<String?>(null), picked)
-
-        // 新对话默认选中「默认」
-        val freshItems =
-            buildAgentModelEntries(
-                    menu =
-                        ComposerModelMenu(
-                            available = true,
-                            canOpen = true,
-                            harness = true,
-                            latest = listOf(ComposerModelChoice("opus", "Opus 5.5")),
-                        ),
-                    harness = Harnesses.CLAUDE,
-                    canSwitchHarness = false,
-                    modelFromSession = false,
-                    onSelectHarness = {},
-                    onSelectModel = {},
+                    ReportedComposerModelMenu.copy(chosen = "opus"),
+                    Harnesses.CLAUDE,
+                    false,
+                    {},
+                    { selected = it },
                 )
-                .single()
-                .items
-        assertTrue(freshItems.first().selected)
-
-        // 中转模式无「默认」项
-        val relayItems =
-            buildAgentModelEntries(
-                    menu =
-                        ComposerModelMenu(
-                            available = true,
-                            canOpen = true,
-                            harness = false,
-                            latest = listOf(ComposerModelChoice("r1", "Relay 1")),
-                        ),
-                    harness = Harnesses.CLAUDE,
-                    canSwitchHarness = false,
-                    modelFromSession = false,
-                    onSelectHarness = {},
-                    onSelectModel = {},
-                )
-                .single()
-                .items
-        assertEquals(listOf("Relay 1"), relayItems.map { it.text })
-
+                .flatMap { it.items }
+        assertTrue(rows.none { it.text == "默认" })
+        assertEquals("Opus 5.5", rows.single { it.selected }.text)
+        rows.first { it.text == "Opus 5.5" }.onClick?.invoke()
+        assertEquals("opus", selected)
         // 模型菜单不可用时：允许切工具的新对话只保留工具切换，已有对话返回空列表
         val unavailableNew =
             buildAgentModelEntries(
                 menu = ComposerModelMenu(available = false),
                 harness = Harnesses.CLAUDE,
                 canSwitchHarness = true,
-                modelFromSession = false,
                 onSelectHarness = {},
                 onSelectModel = {},
             )
@@ -297,7 +243,6 @@ class ModelMenuTest {
                 menu = ComposerModelMenu(available = false),
                 harness = Harnesses.CLAUDE,
                 canSwitchHarness = false,
-                modelFromSession = false,
                 onSelectHarness = {},
                 onSelectModel = {},
             )

@@ -115,6 +115,7 @@ func agyCachedModelsJSON(home string) json.RawMessage {
 		Value                 string   `json:"value"`
 		DisplayName           string   `json:"displayName"`
 		SupportsEffort        bool     `json:"supportsEffort"`
+		DefaultEffort         string   `json:"defaultEffort,omitempty"`
 		SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
 	}
 	models := make([]modelEntry, len(cat.Models))
@@ -123,7 +124,7 @@ func agyCachedModelsJSON(home string) json.RawMessage {
 			Value:                 m.ID,
 			DisplayName:           cmp.Or(m.DisplayName, m.ID),
 			SupportsEffort:        len(m.SupportedEffortLevels) > 0,
-			SupportedEffortLevels: m.SupportedEffortLevels,
+			SupportedEffortLevels: m.SupportedEffortLevels, DefaultEffort: m.DefaultEffort,
 		}
 	}
 	raw, err := json.Marshal(models)

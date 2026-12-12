@@ -160,7 +160,7 @@ internal data class HubChatState(
 
     private fun mergeComposerFields(cur: ConvState, prev: ConvState): ConvState =
         cur.copy(
-            model = cur.model ?: prev.composerModel.chosen.ifEmpty { null },
+            effortModes = prev.effortModes,
             effort = prev.effort,
             appliedEffort = prev.appliedEffort,
             effortLevels = prev.effortLevels,
@@ -333,7 +333,7 @@ internal object HubChatDecoder {
     private fun toConvState(wire: ChatWire, composer: ComposerWire?): ConvState {
         val mode = toMode(wire.convMode, composer)
         val composerModel = toComposerModel(composer?.model)
-        val model = wire.chosenModel.ifEmpty { null } ?: composerModel.chosen.ifEmpty { null }
+        val model = wire.chosenModel.ifEmpty { null }
         return ConvState(
             key = wire.key,
             session = wire.session.ifEmpty { null },
@@ -367,6 +367,7 @@ internal object HubChatDecoder {
             commands = toCommands(wire.commands.valueOrNull()),
             composerModel = composerModel,
             effortLevels = composer?.effortLevels,
+            effortModes = toChoicePairs(composer?.effortModes),
             ultracode = composer?.ultracode,
             speed = composer?.speed?.let(::toSpeed) ?: ComposerSpeed(),
             usage = toUsageView(composer?.usage),
@@ -375,7 +376,6 @@ internal object HubChatDecoder {
             canRewind = wire.canRewind,
             rewinding = wire.rewinding,
             lastActivity = wire.lastActivity,
-            modelFromSession = wire.modelFromSession,
             harness = Harnesses.normalize(wire.harness),
             agent = composer?.agent?.ifEmpty { null },
             extraDirs = composer?.extraDirs.orEmpty(),
@@ -470,11 +470,8 @@ internal object HubChatDecoder {
         return ComposerModelMenu(
             available = menu.available,
             canOpen = menu.canOpen,
-            harness = menu.harness,
             chosen = menu.chosen,
             chosenName = menu.chosenName,
-            inUse = menu.inUse,
-            inUseDefault = menu.inUseDefault,
             iconKey = menu.iconKey,
             orchestrators = toModelChoices(menu.orchestrators),
             latest = toModelChoices(menu.latest),

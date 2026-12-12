@@ -511,3 +511,18 @@ func TestReadTimelineSpeed(t *testing.T) {
 		}
 	}
 }
+
+func TestReadTimelineEffortModes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollout-2026-12-05T10-00-00-"+testSID1+".jsonl")
+	lines := sampleRolloutLines(testSID1, "/w", "问", "答")
+	for _, mode := range []string{"ultra", "persistent", ""} {
+		lines += `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"astra","reasoning_effort":"` + mode + `","service_tier":"priority"}}}` + "\n"
+		if err := os.WriteFile(path, []byte(lines), 0600); err != nil {
+			t.Fatal(err)
+		}
+		tl, err := ReadTimeline(path)
+		if err != nil || tl.Model != "astra" || tl.Effort != mode || tl.Speed != "priority" {
+			t.Fatalf("恢复 %q 失败：%+v，%v", mode, tl, err)
+		}
+	}
+}

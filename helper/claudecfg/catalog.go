@@ -153,16 +153,19 @@ func (st *Store) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
 			out.Models = []RelayModel{}
 		}
 	}
-	if out.Relay != "" {
-		if out.Model == "" {
-			// 用户级设置读不到时仍可列出模型，只是没有可继承的默认模型。
-			d, _ := st.localDefaults(ctx)
-			out.Model = d.Model
-		}
-		return out, nil
-	}
-	if st.spec.defaults.localModelCatalog != nil {
+	if out.Relay == "" && st.spec.defaults.localModelCatalog != nil {
 		return st.spec.defaults.localModelCatalog(ctx, st), nil
+	}
+	d, _ := st.localDefaults(ctx)
+	if out.Model == "" {
+		out.Model = d.Model
+	}
+	out.Effort = d.Effort
+	for _, v := range d.Efforts {
+		if out.ModelEfforts == nil {
+			out.ModelEfforts = map[string]string{}
+		}
+		out.ModelEfforts[v.Model] = v.Level
 	}
 	return out, nil
 }
@@ -173,16 +176,24 @@ func (st *Store) agyModelCatalog(ctx context.Context) ModelCatalog {
 	for i, m := range cat.Models {
 		supports := len(m.SupportedEffortLevels) > 0
 		models[i] = RelayModel{
-			ID:                    m.ID,
+			ID: m.ID, DefaultEffort: m.DefaultEffort,
 			DisplayName:           m.DisplayName,
 			SupportsEffort:        &supports,
 			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
 		}
 	}
-	// 用户级设置读不到时仍可列出模型，只是没有默认模型
-	var model string
+	// 设置未指定时，沿用新会话探测到的活动模型。
+	model := cat.DefaultModel
 	if s, err := st.readSettings(); err == nil {
-		model = agyDefaultsWithCatalog(s, cat).Model
+		d := agyDefaultsWithCatalog(s, cat)
+		if d.Model != "" {
+			model = d.Model
+		}
+		for i := range models {
+			if models[i].ID == model && d.Effort != "" {
+				models[i].DefaultEffort = d.Effort
+			}
+		}
 	}
 	return ModelCatalog{Models: models, Model: model}
 }

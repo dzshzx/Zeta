@@ -120,7 +120,7 @@ func TestSlashPreparesTheProcess(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":false,"commands":null,"models":null`)
-	f.click(t, "模型：默认")
+	f.click(t, "模型")
 	f.see(t, "Opus", "Sonnet", "Haiku") // 还没报清单时的后备
 	f.clickMenuItem(t, "Fable")
 	if got := f.link().Took(); len(got) != 1 || got[0].Method != "conv.model" || got[0].JSON() != `{"conv":"w1","value":"fable"}` {
@@ -145,7 +145,7 @@ func TestSlashPreparesTheProcess(t *testing.T) {
 	if got := f.link().Methods(); len(got) != 0 {
 		t.Fatalf("已经接着进程又问了：%v", got)
 	}
-	f.click(t, "模型：默认")
+	f.click(t, "模型")
 	f.see(t, "Opus 5.5", "Sonnet 5")
 	f.notSee(t, "Fable", "Haiku")
 	f.tt.CloseMenu()

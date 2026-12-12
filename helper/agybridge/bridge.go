@@ -411,7 +411,7 @@ func (b *bridge) openSessionOnce() error {
 	}
 	settings := b.readAgySettings()
 	relay, settingsModel := settings.relay, settings.model
-	if len(cat.Models) > 0 && !relay {
+	if len(cat.Models) > 0 && !relay && !inherited {
 		_ = agystore.SaveModelCatalog(b.home, cat)
 	}
 	var initModel, initEffort, initMode string
@@ -656,6 +656,9 @@ func (b *bridge) applyModelOption(opt acpConfigOption) {
 			"value":       m.Value,
 			"displayName": cmp.Or(m.Name, m.Value),
 			"description": m.Description,
+		}
+		if base, ok := b.catalog.FindBase(m.Value); ok {
+			entry["defaultEffort"] = base.DefaultEffort
 		}
 		if levels, hasInfo := b.catalog.EffortLevels(m.Value); hasInfo {
 			entry["supportsEffort"] = len(levels) > 0

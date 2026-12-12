@@ -228,7 +228,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	if spec.attach != nil {
 		c.adopt(spec.attach)
-	} else if explicit := deps.Store.Efforts.Get(spec.Session); explicit != "" {
+	} else if explicit := deps.Store.Efforts.Get(spec.Session); sessionproto.ValidEffort(harness, explicit) {
 		c.effort = explicit
 	}
 	if spec.File != "" {

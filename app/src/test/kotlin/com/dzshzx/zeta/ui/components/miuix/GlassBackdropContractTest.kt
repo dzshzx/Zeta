@@ -316,7 +316,6 @@ class GlassBackdropContractTest : ComposeUiTest() {
                             )
                             EffortChip(
                                 effort = "high",
-                                applied = "high",
                                 allowed = listOf("low", "medium", "high"),
                                 onChange = {},
                             )

@@ -155,7 +155,7 @@ func SplitEffortVariant(id string) (base, level string, ok bool) {
 
 // StripDisplayEffortSuffix 去掉模型展示名末尾附带的英文思考强度后缀（如 " (High)"）。
 func StripDisplayEffortSuffix(name string) string {
-	for _, suffix := range []string{" (None)", " (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)", " (Ultra)"} {
+	for _, suffix := range []string{" (None)", " (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)"} {
 		if trimmed, ok := strings.CutSuffix(name, suffix); ok && trimmed != "" {
 			return trimmed
 		}

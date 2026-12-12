@@ -115,6 +115,7 @@ data class ConvState(
     val composerModel: ComposerModelMenu = ComposerModelMenu(),
     /** 当前模型支持的思考强度档位（`composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
     val effortLevels: List<String>? = null,
+    val effortModes: List<Pair<String, String>> = emptyList(),
     /** 思考强度菜单里的 Ultracode 开关（`composer.ultracode`）：null 是不给开关（不是 Claude Code，或这个进程用不了），否则是开着没有。 */
     val ultracode: Boolean? = null,
     /** 思考强度菜单里的速度档（`composer.speed`，Codex 才有）；没有可选的档位时 `choices` 为空。 */
@@ -130,8 +131,6 @@ data class ConvState(
     val rewinding: Boolean = false,
     /** 最近一次有动静的时刻（Unix 毫秒，取整到秒，主机的时钟），界面据此显示「已等待 N 秒」；0 是还没有过。 */
     val lastActivity: Long = 0,
-    /** 模型由 Claude Code 照会话记录定（接着已有会话或是分支，又没在这个对话里指定模型）：模型菜单这时不勾任何一项。 */
-    val modelFromSession: Boolean = false,
     /** 接着的托管进程的标识（托管目录 hosts/<它>），没接着进程时为 null。 */
     val hostKey: String? = null,
     /** 这个对话用的命令行工具（[Harnesses.ALL] 之一）。 */
@@ -164,19 +163,14 @@ data class ConvState(
 /** 输入栏模型菜单里的一项（对应 `hub/mobile.Choice`）。 */
 @Immutable data class ComposerModelChoice(val value: String, val name: String)
 
-/**
- * 输入栏模型菜单与当前展示状态（对应 `hub/mobile.ModelMenu`）：由中枢统一计算可用性、能不能点开、当前模型名与分层选项。 [harness] 为真时菜单顶部带「默认」项。
- */
+/** 输入栏模型菜单与当前展示状态（对应 `hub/mobile.ModelMenu`）：由中枢统一计算可用性、能不能点开、当前模型名与分层选项。 */
 @Immutable
 data class ComposerModelMenu(
     val available: Boolean = false,
     /** 能不能点开模型菜单（中枢算好的 `can_open`；中枢没给时按不能）。 */
     val canOpen: Boolean = false,
-    val harness: Boolean = false,
     val chosen: String = "",
     val chosenName: String = "",
-    val inUse: String = "",
-    val inUseDefault: Boolean = false,
     /** 底栏模型按钮的图标键（中枢 `chat.ModelIconKey`），空串时按 generic 画。 */
     val iconKey: String = "",
     val orchestrators: List<ComposerModelChoice> = emptyList(),

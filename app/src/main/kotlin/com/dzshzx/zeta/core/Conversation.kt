@@ -269,10 +269,6 @@ class Conversation(
     val model: String?
         get() = slots.model
 
-    /** 模型由 Claude Code 照会话记录定：接着已有的会话，用户也没在这个对话里指定过（核心说的）。 */
-    val modelFromSession: Boolean
-        get() = slots.modelFromSession
-
     /** Claude Code 报的、这个对话实际在用的模型；还不知道时是 null。 */
     val reportedModel: String?
         get() = slots.reportedModel
@@ -281,12 +277,12 @@ class Conversation(
     val composerModel: ComposerModelMenu
         get() = slots.composerModel
 
-    /** 顶栏和胶囊写的具体模型名（优先已选模型，其次在用模型，都没有时写「默认」）。 */
+    /** 顶栏和胶囊写中枢解析的实际模型名。 */
     val shownModelName: String
-        get() =
-            slots.composerModel.chosenName
-                .ifEmpty { slots.composerModel.inUse }
-                .ifEmpty { Strings.coreModelDefault() }
+        get() = slots.composerModel.chosenName.ifEmpty { Strings.chatModel() }
+
+    val effortModes: List<Pair<String, String>>
+        get() = slots.effortModes
 
     /** 当前模型支持的思考强度档位（中枢 `composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
     val effortLevels: List<String>?
@@ -1251,11 +1247,11 @@ class Conversation(
         var untitled by mutableStateOf(initial.view.state.untitled)
 
         var model by mutableStateOf(initial.view.state.model)
-        var modelFromSession by mutableStateOf(initial.view.state.modelFromSession)
         var reportedModel by mutableStateOf(initial.view.state.reportedModel)
         var composerModel by mutableStateOf(initial.view.state.composerModel)
         var effort by mutableStateOf(initial.view.state.effort)
         var appliedEffort by mutableStateOf(initial.view.state.appliedEffort)
+        var effortModes by mutableStateOf(initial.view.state.effortModes)
         var effortLevels by mutableStateOf(initial.view.state.effortLevels)
         var ultracode by mutableStateOf(initial.view.state.ultracode)
         var speed by mutableStateOf(initial.view.state.speed)
@@ -1344,11 +1340,11 @@ class Conversation(
 
         private fun publishComposer(st: ConvState) {
             setIfChanged(model, st.model) { model = it }
-            setIfChanged(modelFromSession, st.modelFromSession) { modelFromSession = it }
             setIfChanged(reportedModel, st.reportedModel) { reportedModel = it }
             setIfChanged(composerModel, st.composerModel) { composerModel = it }
             setIfChanged(effort, st.effort) { effort = it }
             setIfChanged(appliedEffort, st.appliedEffort) { appliedEffort = it }
+            setIfChanged(effortModes, st.effortModes) { effortModes = it }
             setIfChanged(effortLevels, st.effortLevels) { effortLevels = it }
             setIfChanged(ultracode, st.ultracode) { ultracode = it }
             setIfChanged(speed, st.speed) { speed = it }

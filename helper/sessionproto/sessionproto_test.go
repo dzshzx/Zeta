@@ -87,7 +87,7 @@ func TestSplitEffortVariantAndStripDisplaySuffix(t *testing.T) {
 		{"gemini-4-neon-xhigh", "gemini-4-neon", "xhigh", true},
 		{"x-none", "x", "none", true},
 		{"gemini-4-neon-none", "gemini-4-neon", "none", true},
-		{"gpt-5.4-ultra", "gpt-5.4", "ultra", true},
+		{"gpt-5.4-ultra", "", "", false},
 		{"claude-opus-5-5-max", "claude-opus-5-5", "max", true},
 		{"gemini-4-neon", "", "", false},
 		{"-ultra", "", "", false},
@@ -107,7 +107,7 @@ func TestSplitEffortVariantAndStripDisplaySuffix(t *testing.T) {
 		"Gemini 4 Neon (XHigh)":  "Gemini 4 Neon",
 		"Gemini 4 Neon (Extra)":  "Gemini 4 Neon",
 		"Claude Opus 5.5 (Max)":  "Claude Opus 5.5",
-		"GPT-5.4 (Ultra)":        "GPT-5.4",
+		"GPT-5.4 (Ultra)":        "GPT-5.4 (Ultra)",
 		" (Ultra)":               " (Ultra)",
 		"Orchestrator (Neon)":    "Orchestrator (Neon)",
 	} {
@@ -122,7 +122,7 @@ func TestKnownAndFallbackEffortLevels(t *testing.T) {
 	if KnownEffortLevels[0] != "none" || KnownEffortLevels[1] != "low" {
 		t.Fatalf("KnownEffortLevels = %v，want none 在 low 前", KnownEffortLevels)
 	}
-	want := []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+	want := []string{"low", "medium", "high", "xhigh", "max"}
 	if !slices.Equal(FallbackEffortLevels, want) {
 		t.Fatalf("FallbackEffortLevels = %v, want %v", FallbackEffortLevels, want)
 	}

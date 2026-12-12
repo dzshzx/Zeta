@@ -589,9 +589,9 @@ func TestEffortPageModelLevelsSkipAndOutOfRange(t *testing.T) {
 	if f.tt.HasText("Haiku 4.5") {
 		t.Fatalf("显式声明不支持思考强度的模型不应出现在思考强度页：%q", f.tt.Texts())
 	}
-	// 已设值 ultra 不在 Opus 5.5 的 3 档内，仍应选中本地化「极高」而非静默显示「跟随」
-	if got := f.dropdownValue("Opus 5.5"); got != locales.ClaudecfgEffortUltra() {
-		t.Fatalf("Opus 5.5 下拉当前选中 = %q，期望 %q", got, locales.ClaudecfgEffortUltra())
+	// 已设值 ultra 不在 Opus 5.5 的 3 档内，保留原始配置值
+	if got := f.dropdownValue("Opus 5.5"); got != "ultra" {
+		t.Fatalf("Opus 5.5 下拉当前选中 = %q，期望 %q", got, "ultra")
 	}
 	// Opus 5.5 使用模型级档位（含追加的 ultra），不含 max
 	f.press("Opus 5.5")
@@ -610,8 +610,8 @@ func TestModelEffortRowByIDAndOutOfRange(t *testing.T) {
 		{Value: "gpt-alias", Label: "GPT-5.4", ID: "gpt-5.4", EffortLevels: []string{"low", "medium", "high"}},
 	}, ModelSourceHarness, false)
 	f.page.Load()
-	if got := f.dropdownValue(locales.ClaudecfgDefaultEffort()); got != locales.ClaudecfgEffortUltra() {
-		t.Fatalf("默认思考强度当前选中 = %q，期望 %q", got, locales.ClaudecfgEffortUltra())
+	if got := f.dropdownValue(locales.ClaudecfgDefaultEffort()); got != "ultra" {
+		t.Fatalf("默认思考强度当前选中 = %q，期望 %q", got, "ultra")
 	}
 }
 

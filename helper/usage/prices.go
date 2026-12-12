@@ -195,6 +195,10 @@ func normTool(tool string) string {
 }
 
 func stripEffortSuffix(name string) string {
+	// 计价还要认历史用量里的模式后缀，不据此推断模型支持的档位。
+	if i := strings.LastIndexByte(name, '-'); i > 0 && sessionproto.IsCodexMode(name[i+1:]) {
+		return name[:i]
+	}
 	if base, _, ok := sessionproto.SplitEffortVariant(name); ok {
 		return base
 	}

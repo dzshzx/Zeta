@@ -274,8 +274,8 @@ private fun ConversationInput(
                 if (hasItems) ModelButton(conversation)
                 // 载入历史期间不能改：载完要照会话记录恢复思考强度
                 EffortChip(
-                    effort = conversation.effort,
-                    applied = conversation.appliedEffort,
+                    effort = conversation.appliedEffort,
+                    modes = conversation.effortModes,
                     enabled = !conversation.loadingHistory,
                     allowed = conversation.effortLevels.orEmpty(),
                     onChange = conversation::chooseEffort,

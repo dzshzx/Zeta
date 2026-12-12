@@ -474,3 +474,78 @@ func TestAdoptResetEffortDuringHistoryLoadSyncsAttachedProcess(t *testing.T) {
 		t.Fatalf("附着已运行进程后应补发 effortLevel: null，实际 settings=%v", settings)
 	}
 }
+
+func TestCodexModesReopen(t *testing.T) {
+	for _, mode := range []string{"ultra", "persistent"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "session-efforts.json")
+			store, err := LoadEffortStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := newHarness(t)
+			h.m.deps.Store.Efforts = store
+			h.history = HistoryResult{Model: "astra", Effort: mode, Events: []HistoryEvent{histUser("u", "旧问题"), histAnswer("a", "回答")}}
+			open := map[string]any{"conv": "a", "session": "s1", "file": "/s.jsonl", "cwd": "/w", "harness": "codex"}
+			h.call(1, "conv.open", open)
+			c := h.conv(1, "a")
+			waitLoaded(t, h, c)
+			h.settle(c)
+			if h.state(1, "effort") != nil || appliedEffortOf(h, 1) != mode {
+				t.Fatal("应继承历史模式")
+			}
+			h.call(1, "conv.effort", map[string]any{"conv": "a", "value": mode})
+			h.settle(c)
+			reloaded, err := LoadEffortStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range []string{"codex", "claude", "agy"} {
+				next := newHarness(t)
+				next.m.deps.Store.Efforts = reloaded
+				open["harness"] = tool
+				next.call(1, "conv.open", open)
+				conv := next.conv(1, "a")
+				waitLoaded(t, next, conv)
+				next.settle(conv)
+				if tool != "codex" {
+					if got := next.state(1, "effort"); got != nil {
+						t.Fatal(tool, got)
+					}
+					continue
+				}
+				if got := next.state(1, "effort"); got != mode {
+					t.Fatal(got)
+				}
+				next.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
+				next.settle(conv)
+				if !strings.Contains(strings.Join(next.starts[0].Args, " "), "--effort "+mode) {
+					t.Fatal(next.starts[0].Args)
+				}
+			}
+		})
+	}
+}
+
+func TestCodexModesBeforeFirstTurn(t *testing.T) {
+	h := newHarness(t)
+	toolOf(&h.m.deps, sessionproto.HarnessCodex).CachedModels = func() json.RawMessage {
+		return json.RawMessage(`[
+ {"value":"astra","supportedEffortLevels":["low","ultra","persistent"]},
+ {"value":"sol","supportedEffortLevels":["low","ultra"]}]`)
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+	c := h.conv(1, "a")
+	for _, step := range []struct {
+		op, value string
+		want      any
+	}{
+		{"model", "astra", nil}, {"effort", "persistent", "persistent"}, {"model", "sol", nil}, {"effort", "persistent", nil}, {"effort", "ultra", "ultra"}, {"model", "astra", "ultra"}, {"effort", "low", "low"},
+	} {
+		h.call(1, "conv."+step.op, map[string]any{"conv": "a", "value": step.value})
+		h.settle(c)
+		if got := h.state(1, "effort"); got != step.want {
+			t.Fatalf("%s %s 后强度为 %v，期望 %v", step.op, step.value, got, step.want)
+		}
+	}
+}

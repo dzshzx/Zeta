@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"slices"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
@@ -49,7 +48,7 @@ func readEffortStore(path string) (map[string]string, error) {
 		known = map[string]string{}
 	}
 	for id, lv := range known {
-		if id == "" || !slices.Contains(sessionproto.KnownEffortLevels, lv) {
+		if id == "" || !sessionproto.KnownEffortValue(lv) {
 			delete(known, id)
 		}
 	}
@@ -71,7 +70,7 @@ func (s *EffortStore) Set(session, level string) error {
 	if s == nil || session == "" {
 		return nil
 	}
-	if level != "" && !slices.Contains(sessionproto.KnownEffortLevels, level) {
+	if level != "" && !sessionproto.KnownEffortValue(level) {
 		return nil
 	}
 	s.mu.Lock()

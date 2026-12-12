@@ -77,8 +77,6 @@ func TestServeRelays(t *testing.T) {
 	}
 }
 
-const emptyModelCatalog = `{"relay":"","model":"","models":[]}`
-
 func modelCatalog(t *testing.T) string {
 	t.Helper()
 	return mustConfig(t, `{"method":"config.models.read"}`)
@@ -118,7 +116,7 @@ func TestServeModelCatalog(t *testing.T) {
 	writeFile(t, user, `{"model":"inherited"}`)
 	writeFile(t, filepath.Join(home, "relay.key"), key)
 	writeFile(t, target, `{"env":{"ANTHROPIC_BASE_URL":`+quoteJSON(srv.URL)+`},"apiKeyHelper":"cat ~/relay.key"}`)
-	if got := modelCatalog(t); got != emptyModelCatalog {
+	if got := modelCatalog(t); got != `{"relay":"","model":"inherited","models":[]}` {
 		t.Fatalf("未选择目标时：%s", got)
 	}
 	selectRelay(t, home)
@@ -251,7 +249,7 @@ func TestServeRelayModelOverride(t *testing.T) {
 			}
 			writeFile(t, user, settings)
 			selectRelay(t, home)
-			if got := modelCatalog(t); got != emptyModelCatalog {
+			if got := modelCatalog(t); got != `{"relay":"","model":"ordinary","models":[]}` {
 				t.Fatalf("自配地址时：%s", got)
 			}
 			if got := mustConfig(t, `{"method":"config.defaults.read"}`); !strings.Contains(got, `"model":"ordinary"`) {

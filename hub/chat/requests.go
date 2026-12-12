@@ -112,7 +112,7 @@ func (c *Conversation) SetAllowAll(ctx context.Context, on bool) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetAllowAll(ctx, on) })
 }
 
-// SetHarness 切换尚未开始的新对话所用的 CLI 工具（"claude" 或 "agy"），并记录进 Choices.Harness。
+// SetHarness 切换尚未开始的新对话所用的 CLI 工具，并记录进 Choices.Harness。
 func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	h := sessionproto.NormalizeHarness(value)
 	if err := c.do(func(v coreapi.Conv) error { return v.SetHarness(ctx, h) }); err != nil {
@@ -129,7 +129,8 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.Sandbox = nil
 	c.spec.Choices.Ultracode = nil
 	c.spec.Choices.Speed = nil
-	if c.state.Session == "" {
+	// 状态可能早于请求应答到达，只清理仍属于原工具的字段。
+	if c.state.Session == "" && c.state.Harness != h {
 		c.state.Harness = h
 		// 核心切工具时也清掉；先在这边清，核心推来新状态前不留着上一个工具的开关
 		c.state.Ultracode = nil

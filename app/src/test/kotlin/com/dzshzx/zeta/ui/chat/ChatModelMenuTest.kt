@@ -48,11 +48,8 @@ class ChatModelMenuTest : ComposeUiTest() {
                     ComposerModelMenuWire(
                         available = menu.available,
                         canOpen = menu.canOpen,
-                        harness = menu.harness,
                         chosen = menu.chosen,
                         chosenName = menu.chosenName,
-                        inUse = menu.inUse,
-                        inUseDefault = menu.inUseDefault,
                         latest = menu.latest.map { ComposerChoiceWire(it.value, it.name) },
                         older = menu.older.map { ComposerChoiceWire(it.value, it.name) },
                     ),
@@ -73,8 +70,7 @@ class ChatModelMenuTest : ComposeUiTest() {
         transport.onCall("composer.model") { params ->
             val value = params.str("value").orEmpty()
             val name = ReportedModelChoices.models.firstOrNull { it.value == value }?.label ?: value
-            val updated =
-                ReportedComposerModelMenu.copy(chosen = value, chosenName = name, inUse = name)
+            val updated = ReportedComposerModelMenu.copy(chosen = value, chosenName = name)
             transport.pushChat(conv, full = false) {
                 put("chosen_model", value)
                 put("composer", composerJson(updated))
@@ -140,10 +136,8 @@ class ChatModelMenuTest : ComposeUiTest() {
                     ComposerModelMenu(
                         available = true,
                         canOpen = true,
-                        harness = true,
                         chosen = "m-1",
                         chosenName = "Model Choice 1",
-                        inUse = "Model Choice 1",
                         latest = manyModels,
                     ),
             )

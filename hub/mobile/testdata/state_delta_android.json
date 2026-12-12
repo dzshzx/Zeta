@@ -29,8 +29,7 @@
       "earlier_loading": false,
       "occupant": null,
       "handing": false,
-      "handoff_problem": "",
-      "model_from_session": true
+      "handoff_problem": ""
     }
   ],
   "removed_conv_ids": [

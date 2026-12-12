@@ -21,7 +21,7 @@ func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
 	out := make([]ModelOption, len(models))
 	for i, m := range models {
 		out[i] = ModelOption{
-			Value:                 m.ID,
+			Value: m.ID, DefaultEffort: m.DefaultEffort,
 			DisplayName:           m.DisplayName,
 			ResolvedModel:         m.ID,
 			SupportsEffort:        m.SupportsEffort,
@@ -573,17 +573,15 @@ type ModelMenuInput struct {
 	AccountWorking bool
 }
 
-// ModelMenuSpec 是跨端共用的输入栏模型选择器投影。InUseIsDefault：没选模型时，在用的就是「默认」现在指向的那个
-// （或清单说不出默认指向谁）；为假时按钮只写 InUse，不写「默认」，免得照会话记录接着别的模型的对话也显示成默认。
+// ModelMenuSpec 的 Chosen 是界面选中的实际模型，不写回会话覆盖值。
 type ModelMenuSpec struct {
-	Available      bool
-	Harness        bool
-	CanOpen        bool
-	Chosen         string
-	ChosenName     string
-	InUse          string
-	InUseIsDefault bool
-	FallbackModel  string
+	Available       bool
+	Harness         bool
+	CanOpen         bool
+	Chosen          string
+	ChosenName      string
+	InheritedEffort string
+	FallbackModel   string
 	// IconKey 是底栏模型按钮的图标键（ModelIconKey），按选的、在用的、「默认」指向的模型依次取。
 	IconKey       string
 	Orchestrators []MenuChoice
@@ -600,7 +598,7 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 		Older:  []MenuChoice{},
 	}
 	// 不走中转且对话报过清单时，它的输入栏列它这次会话能选的；设备清单（HarnessModels，可能来自目录或别的对话）只用来解析显示名。
-	// 走中转时对话报的是工具自己的清单，「默认」指向的不是中转的模型，不能拿来判断在用的是不是默认
+	// 走中转时使用中转目录。
 	own := in.HarnessModels
 	if len(in.State.Models) > 0 && in.Catalog.Relay == "" {
 		own = in.State.Models
@@ -608,24 +606,38 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 	var latest, older []ModelOption
 	if in.Ready {
 		latest, older = ResolveModelOptions(in.Catalog, own, in.Tool)
-		spec.FallbackModel = in.Catalog.Model
 	}
 	spec.LatestOptions, spec.OlderOptions = latest, older
 	spec.Available = in.Ready && !in.AccountWorking
 	spec.Harness = spec.Available && in.Catalog.Relay == ""
-	spec.CanOpen = spec.Available && (spec.Harness || len(latest) > 0)
-
 	nameLists := modelNameLists(latest, older, in)
-	if reported := EffectiveReportedModel(in.State, in.Catalog); reported != "" {
-		spec.InUse = resolveModelName(reported, nameLists, in.Catalog.Models)
-		spec.InUseIsDefault = IsDefaultTarget(reported, own, latest, older)
+	active := EffectiveReportedModel(in.State, in.Catalog)
+	if in.State.Model != nil && *in.State.Model != "" && *in.State.Model != DefaultModel {
+		active = *in.State.Model
 	}
-	if in.State.Model != nil && *in.State.Model != DefaultModel {
-		spec.Chosen = *in.State.Model
-		if spec.Chosen != "" {
-			spec.ChosenName = resolveModelName(spec.Chosen, nameLists, in.Catalog.Models)
+	if active == "" || active == DefaultModel {
+		active = in.Catalog.Model
+	}
+	if active == DefaultModel {
+		active = ""
+	}
+
+	if active == "" {
+		for _, o := range own {
+			if o.Value == DefaultModel {
+				active = o.ResolvedModel
+				break
+			}
 		}
 	}
+	spec.FallbackModel = active
+	spec.Chosen = active
+	if o, ok := menuModel(active, latest, older); ok {
+		spec.Chosen = o.Value
+		spec.InheritedEffort = in.Catalog.ModelEfforts[o.FullID()]
+	}
+	spec.InheritedEffort = cmp.Or(spec.InheritedEffort, in.Catalog.ModelEfforts[active], in.Catalog.Effort)
+	spec.ChosenName = resolveModelName(spec.Chosen, nameLists, in.Catalog.Models)
 	sub, flat := SplitOrchestrators(latest, func(o ModelOption) string { return o.Value })
 	if len(sub) > 0 {
 		spec.Orchestrators = make([]MenuChoice, 0, len(sub))
@@ -636,14 +648,29 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 			})
 		}
 	}
-	iconModel := menuIconModel(spec, EffectiveReportedModel(in.State, in.Catalog), own)
-	spec.IconKey = modelIconKeyWithName(iconModel, resolveModelName(iconModel, nameLists, in.Catalog.Models))
+	spec.IconKey = modelIconKeyWithName(active, spec.ChosenName)
 	spec.Latest = nonDefaultMenuChoices(flat)
 	spec.Older = nonDefaultMenuChoices(older)
+	spec.CanOpen = spec.Available && len(spec.Latest)+len(spec.Older)+len(spec.Orchestrators) > 0
 	return spec
 }
 
-// modelNameLists 汇总用于解析 InUse / ChosenName 显示名的候选模型清单：
+// menuModel 将进程报告的完整 ID 或变体映射到实际列出的选项（可能是别名）。
+func menuModel(id string, lists ...[]ModelOption) (ModelOption, bool) {
+	for _, list := range lists {
+		if m, ok := MatchModelTarget(list, id, func(m ModelOption) (string, string) {
+			if m.Value == DefaultModel {
+				return "", ""
+			}
+			return m.Value, m.ResolvedModel
+		}, nil); ok {
+			return m, true
+		}
+	}
+	return ModelOption{}, false
+}
+
+// modelNameLists 汇总用于解析 ChosenName 显示名的候选模型清单：
 // 即使 Ready 尚未为真（重开对话首帧目录仍在加载），也优先从对话初始快照自带的 Models 与已缓存的 HarnessModels 中查找显示名。
 func modelNameLists(latest, older []ModelOption, in ModelMenuInput) [][]ModelOption {
 	var lists [][]ModelOption
@@ -714,8 +741,7 @@ func nonDefaultMenuChoices(list []ModelOption) []MenuChoice {
 // EffortSpec 是跨端共用的思考强度选择器规则投影。
 type EffortSpec struct {
 	Visible     bool
-	Chosen      string
-	Applied     string
+	Modes       []MenuChoice
 	Active      string
 	ActiveIndex int
 	Levels      []string
@@ -735,17 +761,37 @@ func EffortLevelIndex(level string, levels []string) int {
 	return 0
 }
 
-// BuildEffortSpec 统一计算当前模型的思考强度可见性、允许档位、选中值与生效值，以及菜单里的 Ultracode 开关。
-func BuildEffortSpec(s State, fallbackModel string, lists ...[]ModelOption) EffortSpec {
+// EffortMenu 用配置补全进程还未上报的强度，不把继承的值写成显式覆盖。
+func (m ModelMenuSpec) EffortMenu(s State) EffortSpec {
+	return BuildEffortSpec(s, m.FallbackModel, m.InheritedEffort, m.LatestOptions, m.OlderOptions)
+}
+
+// BuildEffortSpec 按当前模型声明分开普通档位和特殊模式。
+func BuildEffortSpec(s State, fallbackModel, inherited string, lists ...[]ModelOption) EffortSpec {
 	levels := s.EffortLevels(fallbackModel, lists...)
-	chosen := ""
+	model := s.activeModel(fallbackModel)
+	o, ok := menuModel(model, s.Models)
+	if !ok {
+		o, _ = menuModel(model, lists...)
+	}
+	var modes []MenuChoice
+	for _, choice := range []MenuChoice{{sessionproto.CodexUltra, "Ultra"}, {sessionproto.CodexPersistent, "Persistent"}} {
+		if sessionproto.ValidEffort(s.Harness, choice.Value) && slices.Contains(o.SupportedEffortLevels, choice.Value) {
+			modes = append(modes, choice)
+		}
+	}
+	var chosen, active, variant string
+	if base, level, ok := sessionproto.SplitEffortVariant(model); ok && base == o.Value {
+		variant = level
+	}
 	if s.Effort != nil {
 		chosen = *s.Effort
 	}
-	applied := s.Usage.AppliedEffort
-	active := chosen
-	if active == "" {
-		active = applied
+	for _, v := range []string{chosen, s.Usage.AppliedEffort, variant, inherited, o.DefaultEffort} {
+		if v != "" && (slices.Contains(levels, v) || slices.ContainsFunc(modes, func(c MenuChoice) bool { return c.Value == v })) {
+			active = v
+			break
+		}
 	}
 	var ultracode *bool
 	if u := s.Ultracode; u != nil && u.Available {
@@ -753,24 +799,11 @@ func BuildEffortSpec(s State, fallbackModel string, lists ...[]ModelOption) Effo
 		ultracode = &on
 	}
 	return EffortSpec{
-		Visible:     len(levels) > 0 || ultracode != nil,
+		Visible:     len(levels) > 0 || len(modes) > 0 || ultracode != nil,
 		Ultracode:   ultracode,
-		Chosen:      chosen,
-		Applied:     applied,
+		Modes:       modes,
 		Active:      active,
 		ActiveIndex: EffortLevelIndex(active, levels),
 		Levels:      levels,
 	}
-}
-
-// IsDefaultTarget：模型 id 是不是清单里「默认」那一项现在对应的完整模型（含思考强度变体后缀）；清单说不出默认指向谁时算是。
-func IsDefaultTarget(id string, lists ...[]ModelOption) bool {
-	base, _, hasVariant := sessionproto.SplitEffortVariant(id)
-	for _, models := range lists {
-		if i := slices.IndexFunc(models, func(o ModelOption) bool { return o.Value == DefaultModel }); i >= 0 && models[i].ResolvedModel != "" {
-			resolved := models[i].ResolvedModel
-			return resolved == id || (hasVariant && resolved == base)
-		}
-	}
-	return true
 }

@@ -87,11 +87,8 @@
         "model": {
           "available": true,
           "can_open": true,
-          "harness": true,
-          "chosen": "",
-          "chosen_name": "",
-          "in_use": "Gemini 3 Pro",
-          "in_use_default": true,
+          "chosen": "gemini-3-pro",
+          "chosen_name": "Gemini 3 Pro",
           "orchestrators": [
             {
               "value": "gemini-3-pro",
@@ -253,7 +250,6 @@
       "occupant": null,
       "handing": false,
       "handoff_problem": "",
-      "model_from_session": true,
       "commands": [],
       "raw_queued": []
     }

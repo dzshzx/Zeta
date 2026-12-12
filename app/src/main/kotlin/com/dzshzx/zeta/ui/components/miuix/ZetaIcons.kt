@@ -25,6 +25,22 @@ import kotlin.math.sin
  *   } }`，`ZetaIconsTest` 按反射列出来，不用登记。
  */
 object ZetaIcons {
+    val Ultra by lazy {
+        icon {
+            line(
+                "M15 19v-1.2c0-2.7-2.9-4.3-6.5-4.3S2 15.1 2 17.8V19 M12 7.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0 M15 4.3a3.4 3.4 0 0 1 0 6.5 M17 13.7c2.9.4 5 2 5 4.1V19",
+            )
+        }
+    }
+    val Persistent by lazy {
+        icon {
+            line(
+                "M12 12C9.8 9.1 8.4 7 6.2 7C3.7 7 2 9.1 2 12C2 14.9 3.7 17 6.2 17C10.4 17 13.6 7 17.8 7C20.3 7 22 9.1 22 12C22 14.9 20.3 17 17.8 17C15.6 17 14.2 14.9 12 12Z",
+                2f,
+            )
+        }
+    }
+
     /** 品牌标 ζ：和启动图标、通知小图标（app 的 res/drawable/ic_stat_zeta.xml）同一笔，线比别的图标粗。 */
     val Brand: ImageVector by lazy {
         icon {
