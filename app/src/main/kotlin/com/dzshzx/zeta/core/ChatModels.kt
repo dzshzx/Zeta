@@ -125,13 +125,6 @@ data class SlashCommand(
     val kind: String = "",
 )
 
-/** 发送时把附件（见 [AttachedPaths]）写成消息开头的几行，Claude 据此去读。 */
-fun withAttachedFiles(text: String, files: List<String>): String =
-    if (files.isEmpty()) text
-    else
-        files.joinToString("\n") { AttachedPaths.header(it) } +
-            if (text.isEmpty()) "" else "\n\n$text"
-
 /** 回答或思考里解析出的一条 `conversation://` 会话引用（核心 `conversation_links`）。 */
 @Immutable
 data class ConversationLink(

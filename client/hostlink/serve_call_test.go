@@ -239,7 +239,7 @@ func waitConnected(t *testing.T, ch <-chan struct{}, timeout time.Duration, msg 
 	}
 }
 
-// KickAll 在 Serve 处于长退避等待时必须立刻打断退避、重置退避计数并重新连上。
+// Kick 在 Serve 处于长退避等待时必须立刻打断退避、重置退避计数并重新连上。
 func TestServeKickInterruptsBackoffAndResetsAttempt(t *testing.T) {
 	b := newBox(t)
 	var failNext atomic.Bool
@@ -278,16 +278,16 @@ func TestServeKickInterruptsBackoffAndResetsAttempt(t *testing.T) {
 	b.server.DropAll()
 	waitForAttempt(t, backoffAttempts, 2)
 
-	// 3. 网络恢复：允许 Open 成功，调用 KickAll() 打断 10 分钟退避并瞬间连上
+	// 3. 网络恢复：允许 Open 成功，调用 Kick() 打断 10 分钟退避并瞬间连上
 	failNext.Store(false)
-	KickAll()
-	waitConnected(t, connectedCh, 5*time.Second, "KickAll did not wake Serve from long backoff")
+	s.Kick()
+	waitConnected(t, connectedCh, 5*time.Second, "Kick did not wake Serve from long backoff")
 
 	// 4. 确认新连接能正常处理请求
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	got, err := s.Call(ctx, "good", map[string]any{"n": 42})
 	if err != nil || string(got) != `{"echo":42}` {
-		t.Fatalf("Call after KickAll: %s, %v", got, err)
+		t.Fatalf("Call after Kick: %s, %v", got, err)
 	}
 }

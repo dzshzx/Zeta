@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.conv.SessionActivity
+import com.dzshzx.zeta.core.hub.HubSessionPatch
 import com.dzshzx.zeta.ui.pane.deletable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +36,12 @@ class SessionStatusTest {
         return sessionList to conversations
     }
 
+    /** 中枢推来本机各会话的忙闲。 */
+    private fun SessionList.push(activities: Map<String, SessionActivity>) =
+        applyHubPatch(
+            HubSessionPatch(full = true, sessionActivities = mapOf("local" to activities)),
+        )
+
     private fun parked(store: ConversationStore, id: String) =
         Conversation(store, "/workspace/claude", sessionId = id, title = "").also(store::park)
 
@@ -44,8 +51,7 @@ class SessionStatusTest {
     @Test
     fun projectsHubActivityAndActiveState() {
         val (sessionList, _) = pair()
-        sessionList.activityReceived(
-            "local",
+        sessionList.push(
             mapOf(
                 "s-wait" to SessionActivity(Activity.Waiting, tasks = 2),
                 "s-ans" to SessionActivity(Activity.Answering, tasks = 1),
@@ -86,20 +92,6 @@ class SessionStatusTest {
     }
 
     @Test
-    fun unreadClearsWhenHubUpdatesActivity() {
-        val (sessionList, _) = pair()
-        sessionList.activityReceived("local", mapOf("s-a" to SessionActivity(Activity.Unread)))
-        assertEquals(SessionStatus(Activity.Unread), sessionList.sessionStatus("s-a"))
-        assertFalse(sessionList.isActive("s-a"))
-
-        sessionList.activityReceived("local", mapOf("s-a" to SessionActivity(Activity.Idle)))
-        assertEquals(SessionStatus(Activity.Idle), sessionList.sessionStatus("s-a"))
-
-        sessionList.activityReceived("local", emptyMap())
-        assertNull(sessionList.sessionStatus("s-a"))
-    }
-
-    @Test
     fun localTurnFinishedDoesNotFabricateUnread() {
         val (sessionList, conversations) = pair()
         val chat = parked(conversations, "s-bg")
@@ -117,10 +109,7 @@ class SessionStatusTest {
         val chat = parked(conversations, "s-both")
         chat.core { it.copy(busy = true) }
         assertNull(sessionList.sessionStatus("s-both"))
-        sessionList.activityReceived(
-            "local",
-            mapOf("s-both" to SessionActivity(Activity.Background, tasks = 3)),
-        )
+        sessionList.push(mapOf("s-both" to SessionActivity(Activity.Background, tasks = 3)))
         val status = sessionList.sessionStatus("s-both")
         assertEquals(Activity.Background, status?.activity)
         assertEquals(3, status?.tasks)

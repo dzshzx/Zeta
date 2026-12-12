@@ -489,10 +489,11 @@ class ClaudeConfigCoreTest {
         assertEquals("config.mcp.setToken", tokenMethod)
         assertEquals("tok-1", tokenParams.str("token"))
 
-        client.addStdioServer("s", "/bin/x", listOf("a"), mapOf("E" to "1"))
+        client.addStdioServerForm("s", "/bin/x", "a 'b c'", "E=1")
         val (stdioMethod, stdioParams) = transport.lastCore()
         assertEquals("config.mcp.addStdio", stdioMethod)
-        assertEquals("1", stdioParams.obj("env")?.str("E"))
+        assertEquals("a 'b c'", stdioParams.str("argsText"))
+        assertEquals("E=1", stdioParams.str("envText"))
     }
 
     @Test
