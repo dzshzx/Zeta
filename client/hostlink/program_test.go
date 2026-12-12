@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -102,14 +103,10 @@ func TestConcurrentInstallsAllSucceed(t *testing.T) {
 	}
 	installed := filepath.Join(home, p.RelativePath(testName))
 	dir := filepath.Dir(installed)
-	if link, err := os.Readlink(filepath.Join(dir, ZetaHelper)); err != nil || link != filepath.Base(installed) {
-		t.Errorf("zeta-helper 链接：%q %v", link, err)
-	}
-	if link, err := os.Readlink(filepath.Join(dir, ZetaPhoneUse)); err != nil || link != filepath.Base(installed) {
-		t.Errorf("zeta-phone-use 链接：%q %v", link, err)
-	}
-	if link, err := os.Readlink(filepath.Join(dir, ZetaPeers)); err != nil || link != filepath.Base(installed) {
-		t.Errorf("zeta-peers 链接：%q %v", link, err)
+	for _, name := range HelperLinks {
+		if link, err := os.Readlink(filepath.Join(dir, name)); err != nil || link != filepath.Base(installed) {
+			t.Errorf("%s 链接：%q %v", name, link, err)
+		}
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -119,8 +116,32 @@ func TestConcurrentInstallsAllSucceed(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if want := []string{ZetaHelper, filepath.Base(installed), ZetaPeers, ZetaPhoneUse}; !slices.Equal(names, want) {
+	if want := installedNames(filepath.Base(installed)); !slices.Equal(names, want) {
 		t.Errorf("装完留下 %q，要 %q（临时文件、临时链接都不留）", names, want)
+	}
+}
+
+// installedNames 是装好后 bin 目录里该有的名字（按名字排）：各条链接和程序本身 file。
+func installedNames(file string) []string {
+	return slices.Sorted(slices.Values(append([]string{file}, HelperLinks...)))
+}
+
+// 设备测试 HelperInstallTest 里的链接名清单和这里的一样：加了链接，那份要排队上模拟器才跑的测试不会漏改。
+func TestHelperLinksMatchDeviceTest(t *testing.T) {
+	kt, err := os.ReadFile("../../devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/HelperInstallTest.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := regexp.MustCompile(`val LINKS =\s*listOf\(([^)]*)\)`).FindSubmatch(kt)
+	if list == nil {
+		t.Fatal("HelperInstallTest.kt 里没找到 LINKS")
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(list[1], -1) {
+		got = append(got, string(m[1]))
+	}
+	if !slices.Equal(got, HelperLinks) {
+		t.Errorf("HelperInstallTest 的 LINKS 是 %q，要和 HelperLinks 一样 %q", got, HelperLinks)
 	}
 }
 
