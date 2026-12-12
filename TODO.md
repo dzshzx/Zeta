@@ -11,6 +11,11 @@
 
 ## 先核实
 
+### Android 平台行为
+
+- [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `phone/tools/HotspotHelper.kt`）
+- [ ] **核实内置浏览器退出和闲置后是否释放界面引用，并检查截图编码所在的线程。**（起点 `phone/browser/AgentBrowser.kt`）
+
 ### 在真实 Claude Code 上取样
 
 - [ ] **实测取消 `!` 命令且无后续回答时的事件序列，修正对话保持忙碌的问题。**（起点 `helper/conv/events.go`）
@@ -35,6 +40,7 @@
 
 ### 跨端界面、侧栏与交互
 
+- [ ] **页面更换生命周期所有者时，让毛玻璃背景跟随新的页面暂停和恢复。**（起点 `ui/components/miuix/MiuixBlur.kt`）
 - [ ] **查清本机对话调用手机工具、下一轮报错结束后，切到空白新对话仍偶尔显示“正在思考”胶囊的原因并修复。**（起点 `LocalChatTest.threeTurnsFollowTheScenario`）
 - [ ] **桌面版添加账号因登录完成而结束时说明登录成功（如「已登录 X」），与手机版一致。**（起点 `windows/internal/ui/accounts/accounts.go`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
@@ -46,7 +52,6 @@
 - [ ] **在聊天中显示 MCP 工具返回结果里的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **收敛 Windows 桌面端控件禁用态传入时机，避免禁用控件仍显手型光标与悬停高亮。**（起点 `windows/internal/ui/widget/`）
 - [ ] **启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
-- [ ] **消除远程目录选择器编辑路径与切换目录的并发覆盖，并修正 Android 同步失败后不再重发。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
 - [ ] **连接层和设置里给用户看的报错统一纳入文字表。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
 - [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
 - [ ] **在核心与中枢统一后台任务入口汇总口径。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)

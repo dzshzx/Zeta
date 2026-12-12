@@ -5,7 +5,7 @@
 ## 进度
 
 - [ ] 启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器（见「工作目录全面接入远程目录选择器」）
-- [ ] 目录选择器 `dirpicker.set` 与 `dirpicker.go` 增加顺序隔离，并修正 Android 同步失败后不再重发（见「目录选择器顺序隔离与同步修正」）
+- [x] 目录选择器按顺序提交输入和切换目录，保留同步失败后尚未确认的改动（见「目录选择器顺序隔离与同步修正」）
 
 ## 工作目录全面接入远程目录选择器
 
@@ -15,6 +15,6 @@
 
 ## 目录选择器顺序隔离与同步修正
 
-- **现状**：用户编辑路径栏后紧接着进入子目录时，慢到的 `dirpicker.set` 可能在 `hub/mobile/dirs.go` 执行 `dirpicker.go` 释放锁查远端期间覆写 `Input` 并置 `dirty=true`，导致 `ApplyList` 跳过更新路径栏；此外 Android `app/src/main/kotlin/com/dzshzx/zeta/ui/setup/RemoteDirPickerScreen.kt` 的 `markSyncing` 在发 RPC 前就推进了 `syncedShowHidden`，同步失败后不会重发。
-- **做法**：为 `dirpicker.set` 带上基准状态序号（或将客户端 `dirpicker.set` 与 `dirpicker.go` 串行化），拒绝早于 `BeginLoad` 的旧 `set` 覆盖新目录路径栏；Android 侧改为仅在 `dirpicker.set` 成功后推进 `syncedShowHidden`。
-- **验收**：单元测试覆盖慢到 `dirpicker.set` 不覆盖新目录路径栏，以及 Android `dirpicker.set` 失败后重试切换仍会重新发送。
+Android 的 `DirPickerAdapter` 按会话串行发送请求，只用中枢返回的快照判断哪些输入和开关已同步。切换目录或确认期间，旧编辑的回包不会改写路径栏。同步失败后，重新切换开关或刷新仍可提交未确认的改动。
+
+`DirPickerAdapterTest` 覆盖打开前开始观察、同步失败后重试，以及编辑请求尚未完成时进入子目录的顺序。
