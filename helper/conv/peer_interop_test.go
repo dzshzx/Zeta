@@ -536,10 +536,10 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 		t.Fatalf("忙时排队出队后应保留 Peer 元数据，got=%+v", peers)
 	}
 
-	// 3. Codex full-auto 视为免审批：低权限发信触发扣留；用户选 ReplyAllow（仅本次）交付且不把 hop 清零
+	// 3. Codex 自动审批视为免审批：低权限发信触发扣留；用户选 ReplyAllow（仅本次）交付且不把 hop 清零
 	links[0].emit(host.Line{Data: []byte(`{"type":"result","subtype":"success","is_error":false}`)})
 	_, _ = c.Call(func() (any, error) {
-		c.modes.user = "full-auto"
+		c.modes.user = "auto-review"
 		return nil, nil
 	})
 	held, err := m.DeliverPeer(targetSid, sessionproto.HarnessCodex, "Codex 实现", PeerDeliveryRequest{
@@ -549,7 +549,7 @@ func TestDeliverPeerBusyQueueAlreadyOpenAndCodexFullAuto(t *testing.T) {
 		Text:            "需要确认的消息",
 	})
 	if err != nil || held.Status != "held_for_approval" || held.Detail != "permission-mismatch" {
-		t.Fatalf("Codex full-auto 应对低权限发信触发扣留，got=%+v err=%v", held, err)
+		t.Fatalf("Codex 自动审批应对低权限发信触发扣留，got=%+v err=%v", held, err)
 	}
 	if _, err := m.Request(1, "conv.answer", []byte(`{"conv":"x","request_id":"zpeer:`+held.HoldID+`","reply":{"kind":"allow"}}`)); err != nil {
 		t.Fatalf("放行核心扣留失败：%v", err)

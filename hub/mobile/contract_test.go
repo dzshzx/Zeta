@@ -588,6 +588,7 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 			AutoCompactEnabled:         &autoCompact,
 			ToolPermission:             "proceed-in-sandbox",
 			ApprovalPolicy:             "on-request",
+			ApprovalsReviewer:          "auto_review",
 			SandboxMode:                "workspace-write",
 			AutoCompactTokenLimit:      250_000,
 			AutoCompactTokenLimitScope: "total",
@@ -720,6 +721,9 @@ func contractSystemHarnesses() sessionproto.HarnessesReply {
 			}},
 			ApprovalPolicies: []sessionproto.HarnessOption{{
 				Value: "on-request", Label: "按需审批", LabelCode: "approvalOnRequest",
+			}},
+			ApprovalsReviewers: []sessionproto.HarnessOption{{
+				Value: "auto_review", Label: "自动审批", LabelCode: "approvalsReviewerAuto",
 			}},
 			SandboxModes: []sessionproto.HarnessOption{{
 				Value: "workspace-write", Label: "工作区可写", LabelCode: "sandboxWorkspaceWrite",

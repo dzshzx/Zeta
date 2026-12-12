@@ -209,6 +209,7 @@ private fun PreferenceGroupScope.permissionDefaultItems(
 ) {
     if (desc.hasOrthogonalPermissions) {
         item { DefaultApprovalPolicyPreference(backend, harness) }
+        item { DefaultApprovalsReviewerPreference(backend, harness) }
         item { DefaultSandboxModePreference(backend, harness) }
     } else {
         item { DefaultPermissionModePreference(backend, harness) }

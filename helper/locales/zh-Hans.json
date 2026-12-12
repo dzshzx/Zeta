@@ -1977,25 +1977,17 @@
   "@harnessModeBypass": {
     "description": "权限模式选项：跳过全部权限确认与沙箱限制。"
   },
-  "harnessModeCodexReadOnly": "只读规划",
-  "@harnessModeCodexReadOnly": {
-    "description": "Codex 权限快捷档：approval_policy=on-request + sandbox_mode=read-only。"
-  },
   "harnessModeCodexOnRequest": "按需询问",
   "@harnessModeCodexOnRequest": {
-    "description": "Codex 权限快捷档：approval_policy=on-request + sandbox_mode=workspace-write。"
+    "description": "Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=user，要审批时问用户，不改沙箱。"
   },
-  "harnessModeCodexFullAuto": "全自动（限工作区）",
-  "@harnessModeCodexFullAuto": {
-    "description": "Codex 权限快捷档：approval_policy=never + sandbox_mode=workspace-write。"
+  "harnessModeCodexAutoReview": "自动审批",
+  "@harnessModeCodexAutoReview": {
+    "description": "Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=auto_review，要审批时交给 Codex 的自动审核，不改沙箱。"
   },
-  "harnessModeCodexFullAccess": "完全放行",
-  "@harnessModeCodexFullAccess": {
-    "description": "Codex 权限快捷档：approval_policy=never + sandbox_mode=danger-full-access。"
-  },
-  "harnessCodexApprovalUntrusted": "仅信任安全命令",
-  "@harnessCodexApprovalUntrusted": {
-    "description": "Codex config.toml approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。"
+  "harnessModeCodexNever": "从不询问",
+  "@harnessModeCodexNever": {
+    "description": "Codex 对话的审批方式：approval_policy=never，不审批，沙箱挡下的直接失败，不改沙箱。与设置页审批策略的「从不询问」同词。"
   },
   "harnessCodexApprovalOnRequest": "按需询问",
   "@harnessCodexApprovalOnRequest": {
@@ -2004,6 +1996,14 @@
   "harnessCodexApprovalNever": "从不询问",
   "@harnessCodexApprovalNever": {
     "description": "Codex config.toml approval_policy=never：不弹窗审批，按沙箱策略直接执行。"
+  },
+  "harnessCodexReviewerUser": "你本人",
+  "@harnessCodexReviewerUser": {
+    "description": "Codex config.toml approvals_reviewer=user：要审批的操作由用户本人确认。"
+  },
+  "harnessCodexReviewerAuto": "自动审批",
+  "@harnessCodexReviewerAuto": {
+    "description": "Codex config.toml approvals_reviewer=auto_review：要审批的操作交给 Codex 的自动审核。"
   },
   "harnessCodexSandboxReadOnly": "只读",
   "@harnessCodexSandboxReadOnly": {

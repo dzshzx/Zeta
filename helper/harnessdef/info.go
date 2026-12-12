@@ -170,15 +170,17 @@ func IsAutoApproveMode(h Harness, mode string) bool {
 var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	c := codex{}
 	modeOpts := []sessionproto.HarnessOption{
-		modeOption(CodexModeReadOnly, locales.M("harnessModeCodexReadOnly"), sessionproto.RiskPlan),
 		modeOption(CodexModeOnRequest, locales.M("harnessModeCodexOnRequest"), sessionproto.RiskSafe),
-		modeOption(CodexModeFullAuto, locales.M("harnessModeCodexFullAuto"), sessionproto.RiskAuto),
-		modeOption(CodexModeFullAccess, locales.M("harnessModeCodexFullAccess"), sessionproto.RiskDanger),
+		modeOption(CodexModeAutoReview, locales.M("harnessModeCodexAutoReview"), sessionproto.RiskAuto),
+		modeOption(CodexModeNever, locales.M("harnessModeCodexNever"), sessionproto.RiskDanger),
 	}
 	approvalPolicies := []sessionproto.HarnessOption{
-		option(CodexApprovalUntrusted, locales.M("harnessCodexApprovalUntrusted")),
 		option(CodexApprovalOnRequest, locales.M("harnessCodexApprovalOnRequest")),
 		option(CodexApprovalNever, locales.M("harnessCodexApprovalNever")),
+	}
+	approvalsReviewers := []sessionproto.HarnessOption{
+		option(CodexReviewerUser, locales.M("harnessCodexReviewerUser")),
+		option(CodexReviewerAuto, locales.M("harnessCodexReviewerAuto")),
 	}
 	sandboxModes := []sessionproto.HarnessOption{
 		option(CodexSandboxReadOnly, locales.M("harnessCodexSandboxReadOnly")),
@@ -205,6 +207,7 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		ModeUnset:              option("", locales.M("harnessModeUnsetPermissions")),
 		AutoCompactLimitScopes: autoCompactLimitScopes,
 		ApprovalPolicies:       approvalPolicies,
+		ApprovalsReviewers:     approvalsReviewers,
 		SandboxModes:           sandboxModes,
 		FallbackModels: []sessionproto.HarnessOption{
 			fixed("gpt-5.4", "GPT-5.4"),

@@ -4,22 +4,17 @@
 
 ## 进度
 
-- [ ] 权限模型按沙箱与审批分离适配（见「权限模型分离」）
+- [x] 权限模型按沙箱与审批分离适配（见「权限模型分离」）
 - [ ] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
 - [ ] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
 - [ ] 补齐历史用户图片恢复（见「历史用户图片恢复」）
 
 ## 权限模型分离
 
-- **现状**：没在对话里选过权限时，`helper/codexbridge/modes.go` 的 `loadConfig` 启动时经 `config/read` 读 Codex 生效的 `approval_policy`、`sandbox_mode`，由 `helper/harnessdef/codex_modes.go` 归约为 4 个快捷档之一再展开，归约有损：`on-request + danger-full-access` 按 `on-request + workspace-write` 跑（沙箱比配置紧），`untrusted` 按 `on-request` 跑。`approvals_reviewer`（`user` / `auto_review`，对应 `--approve-for-me`）只在桥接层接了一半：同一次 `config/read` 读到的值由 `thread/start|resume|fork` 与 `turn/start` 显式带上，配置没设时按 `user` 发（`codex-cli 0.175.0` 起没设时符合条件的 OpenAI 会话默认 `auto_review`）；设置页与聊天页还没有入口。
-- **做法**：
-  - **设置页**：独立暴露 Codex 原生 3 项配置，直接读写 `~/.codex/config.toml` 原值——`sandbox_mode`（`read-only` / `workspace-write` / `danger-full-access`）、`approval_policy`（`on-request` / `never`，兼容 `untrusted`）、`approvals_reviewer`（`user` / `auto_review`）。
-  - **聊天页**：只保留 1 个 3 档模式选择器，**只切换审批方式、不改动沙箱范围**，移除只读档：
-    1. **按需询问**：`approvalPolicy = on-request`、`approvalsReviewer = user`
-    2. **自动审批**：`approvalPolicy = on-request`、`approvalsReviewer = auto_review`
-    3. **完全放行**：`approvalPolicy = never`
-  - **桥接与会话层**：`helper/codexbridge` 以 `config.toml` 的 `sandbox_mode` 为基线（再叠加 `--sandbox` 收紧与 `--add-dir` 可写目录），仅按聊天页审批模式覆盖 `approvalPolicy` / `approvalsReviewer`；旧会话或外部传入的 `read-only` / `plan` / `full-auto` / `danger-full-access` 等旧模式名在桥接层做兼容映射，不再出现在界面选项中；后台运行切回用户默认时恢复配置基线，不再经有损快捷档展开。
-- **验收**：单元测试覆盖 `danger-full-access + on-request + auto_review`、`danger-full-access + never`、`danger-full-access + on-request + user`、后台运行切回用户默认以及 `--sandbox` / `--add-dir` 叠加，均不篡改沙箱或审批策略；设置页两端可独立读写三项，聊天页只展示 3 档并正确下发。
+- **设置页**：`approval_policy`（`on-request` / `never`）、`approvals_reviewer`（`user` / `auto_review`）、`sandbox_mode` 三项分开设，直接读写 `~/.codex/config.toml`。不提供 `untrusted`：`codex-cli 0.177.3` 已不支持，写了整个 Codex 起不来。审批人没设时 Zeta 按用户本人审批，所以显示「你本人」，不列「内置默认」。
+- **聊天页**：一个审批方式选择器，三档「按需询问」「自动审批」「从不询问」，与设置页同词，只定审批策略与审批人，不动沙箱。
+- **桥接**：`helper/codexbridge/modes.go` 启动时经 `config/read` 读生效配置作基线，沙箱一直照配置（含 `[sandbox_workspace_write]`，再叠加 `--sandbox` 收紧与 `--add-dir`）；审批方式等于配置对应的那种时审批策略照配置原值，按类别细分的不丢。
+- **旧档名**：`harnessdef.NormalizeCodexMode` 把 `read-only`、`full-auto`、`danger-full-access` 换成不比原来宽的审批方式，供接回旧版本起的进程与旧版客户端用。
 
 ## 控制应答与通知隔离
 

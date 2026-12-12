@@ -97,13 +97,17 @@ class HarnessesTest {
         assertEquals(HarnessCaps.EFFORT_PER_MODEL, codex.caps.effort)
         assertTrue(codex.caps.effortStandalone)
         assertEquals(
-            listOf("read-only", "on-request", "full-auto", "danger-full-access"),
+            listOf("on-request", "auto-review", "never"),
             codex.permissionModes,
         )
         assertEquals("on-request", codex.defaultMode)
         assertEquals(
-            listOf("untrusted", "on-request", "never"),
+            listOf("on-request", "never"),
             codex.approvalPolicies.map { it.value },
+        )
+        assertEquals(
+            listOf("user", "auto_review"),
+            codex.approvalsReviewers.map { it.value },
         )
         assertEquals(
             listOf("read-only", "workspace-write", "danger-full-access"),
@@ -114,8 +118,8 @@ class HarnessesTest {
             codex.autoCompactLimitScopes.map { it.value },
         )
         assertTrue(codex.autoCompactLimitScopes.all { it.labelCode.isNotEmpty() })
-        assertEquals(HarnessOption.RISK_PLAN, codex.permissionModeRisk("read-only"))
-        assertEquals(HarnessOption.RISK_DANGER, codex.permissionModeRisk("danger-full-access"))
+        assertEquals(HarnessOption.RISK_AUTO, codex.permissionModeRisk("auto-review"))
+        assertEquals(HarnessOption.RISK_DANGER, codex.permissionModeRisk("never"))
         assertTrue(codex.relayUrlOptional)
         assertTrue(codex.loginTakesUrl)
         assertEquals("~/.codex/AGENTS.md", codex.globalRulesFile)
@@ -206,15 +210,15 @@ class HarnessesTest {
         )
         assertEquals("plan" to true, Harnesses.normalizePermission(Harnesses.AGY, "plan", true))
         assertEquals(
-            "full-auto" to false,
+            "auto-review" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "auto", false),
         )
         assertEquals(
-            "read-only" to false,
+            "on-request" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "plan", false),
         )
         assertEquals(
-            "danger-full-access" to false,
+            "never" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bypassPermissions", true),
         )
         assertEquals(

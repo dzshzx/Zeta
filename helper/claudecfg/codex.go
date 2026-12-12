@@ -15,7 +15,7 @@ import (
 )
 
 // OpenAI Codex CLI（codex）的配置目录与映射：
-//   - 主配置：~/.codex/config.toml（model、model_reasoning_effort、model_context_window、approval_policy、sandbox_mode、mcp_servers.*）
+//   - 主配置：~/.codex/config.toml（model、model_reasoning_effort、model_context_window、approval_policy、approvals_reviewer、sandbox_mode、mcp_servers.*）
 //   - 全局指令与规则：~/.codex/AGENTS.md、~/.codex/rules/*.rules / *.md
 //   - 技能与子代理：~/.codex/skills、~/.codex/agents
 //   - 工作区定制：<wsRoot>/AGENTS.md、<wsRoot>/.agents/skills
@@ -41,45 +41,31 @@ func readPositiveInt64(s *object, key string) int64 {
 }
 
 func codexDefaultsOf(s *object) Defaults {
-	approval := nonBlank(s, "approval_policy")
-	sandbox := nonBlank(s, "sandbox_mode")
 	return Defaults{
 		Model:                      nonBlank(s, "model"),
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
 		CompactWindow:              readCompactWindow(s, "model_context_window"),
-		PermissionMode:             harnessdef.CodexPolicyToMode(approval, sandbox),
-		ApprovalPolicy:             approval,
-		SandboxMode:                sandbox,
+		PermissionMode:             codexModeOf(s),
+		ApprovalPolicy:             nonBlank(s, "approval_policy"),
+		ApprovalsReviewer:          nonBlank(s, "approvals_reviewer"),
+		SandboxMode:                nonBlank(s, "sandbox_mode"),
 		AutoCompactTokenLimit:      readPositiveInt64(s, "model_auto_compact_token_limit"),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Efforts:                    []ModelEffort{},
 	}
 }
 
-// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析 Codex 权限快捷档；文件无效或未设时返回空串。
+func codexModeOf(s *object) string {
+	return harnessdef.CodexPolicyToMode(nonBlank(s, "approval_policy"), nonBlank(s, "approvals_reviewer"))
+}
+
+// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析新对话默认的审批方式；文件无效或未设时返回空串。
 func CodexDefaultModeFromConfig(data []byte) string {
 	o, err := parseTOMLObject(data)
 	if err != nil {
 		return ""
 	}
-	return harnessdef.CodexPolicyToMode(nonBlank(o, "approval_policy"), nonBlank(o, "sandbox_mode"))
-}
-
-// applyCodexDefaultMode 把 Codex 原生快捷档（含旧别名）映射为 ~/.codex/config.toml 的 approval_policy + sandbox_mode。
-// 空串表示清除两项，恢复 Codex 内置默认。
-func applyCodexDefaultMode(s *object, mode string) error {
-	if strings.TrimSpace(mode) == "" {
-		s.del("approval_policy")
-		s.del("sandbox_mode")
-		return nil
-	}
-	approval, sandbox, ok := harnessdef.CodexModeToPolicy(mode)
-	if !ok {
-		return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())
-	}
-	s.set("approval_policy", approval)
-	s.set("sandbox_mode", sandbox)
-	return nil
+	return codexModeOf(o)
 }
 
 func (st *Store) setCodexDefaultModel(ctx context.Context, model string) (Defaults, error) {

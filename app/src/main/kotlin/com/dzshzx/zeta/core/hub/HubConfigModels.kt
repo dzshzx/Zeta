@@ -278,6 +278,7 @@ internal object HubConfigDecoder {
             compactWindow = w.compactWindow.takeIf { it > 0 },
             toolPermission = w.toolPermission.ifEmpty { null },
             approvalPolicy = w.approvalPolicy.ifEmpty { null },
+            approvalsReviewer = w.approvalsReviewer.ifEmpty { null },
             sandboxMode = w.sandboxMode.ifEmpty { null },
             autoCompactEnabled = w.autoCompactEnabled,
             autoCompactTokenLimit = w.autoCompactTokenLimit.takeIf { it > 0 },

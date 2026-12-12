@@ -64,48 +64,15 @@ command = "echo hi"
 
 	assertCodexOrthogonalDefaults(t, ctx, st)
 
-	for _, tc := range []struct {
-		mode     string
-		wantMode string
-		approval string
-		sandbox  string
-	}{
-		{"read-only", "read-only", "on-request", "read-only"},
-		{"on-request", "on-request", "on-request", "workspace-write"},
-		{"full-auto", "full-auto", "never", "workspace-write"},
-		{"danger-full-access", "danger-full-access", "never", "danger-full-access"},
-		// 旧别名向后兼容
-		{"default", "on-request", "on-request", "workspace-write"},
-		{"plan", "read-only", "on-request", "read-only"},
-		{"auto", "full-auto", "never", "workspace-write"},
-		{"bypassPermissions", "danger-full-access", "never", "danger-full-access"},
-		{"", "", "", ""},
-	} {
-		d, err := st.SetDefaultPermissionMode(ctx, tc.mode)
-		if err != nil {
-			t.Fatalf("SetDefaultPermissionMode(%q): %v", tc.mode, err)
-		}
-		if d.PermissionMode != tc.wantMode || d.ApprovalPolicy != tc.approval || d.SandboxMode != tc.sandbox {
-			t.Fatalf("mode %q -> %+v, want (%q, %q, %q)", tc.mode, d, tc.wantMode, tc.approval, tc.sandbox)
-		}
-		rawBytes, err := os.ReadFile(cfgPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if gotFromHelper := CodexDefaultModeFromConfig(rawBytes); gotFromHelper != tc.wantMode {
-			t.Fatalf("CodexDefaultModeFromConfig(%q) = %q, want %q", tc.mode, gotFromHelper, tc.wantMode)
-		}
-		var doc map[string]any
-		if err := toml.Unmarshal(rawBytes, &doc); err != nil {
-			t.Fatalf("config.toml invalid after mode %q: %v", tc.mode, err)
-		}
-		gotApproval, _ := doc["approval_policy"].(string)
-		gotSandbox, _ := doc["sandbox_mode"].(string)
-		if gotApproval != tc.approval || gotSandbox != tc.sandbox {
-			t.Fatalf("mode %q wrote (%q, %q), want (%q, %q)", tc.mode, gotApproval, gotSandbox, tc.approval, tc.sandbox)
-		}
-		assertCodexUnknownFieldsPreserved(t, doc)
+	var doc map[string]any
+	rawBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := toml.Unmarshal(rawBytes, &doc); err != nil {
+		t.Fatalf("config.toml invalid: %v", err)
+	}
+	assertCodexUnknownFieldsPreserved(t, doc)
 
 	// 清除 model 和 effort
 	if _, err := st.SetDefaultModel(ctx, ""); err != nil {
@@ -191,24 +158,57 @@ func TestCodexCompactWindow(t *testing.T) {
 
 func assertCodexOrthogonalDefaults(t *testing.T, ctx context.Context, st *Store) {
 	t.Helper()
-	got, err := st.SetDefaultApprovalPolicy(ctx, "untrusted")
-	if err != nil || got.ApprovalPolicy != "untrusted" || got.SandboxMode != "workspace-write" {
-		t.Fatalf("SetDefaultApprovalPolicy(untrusted) = %+v, err=%v", got, err)
+	// 三项各写各的，对话的审批方式由前两项合起来，和沙箱无关；空串是清除
+	for _, step := range []struct {
+		set      func(context.Context, string) (Defaults, error)
+		value    string
+		approval string
+		reviewer string
+		sandbox  string
+		mode     string
+	}{
+		{st.SetDefaultSandboxMode, "danger-full-access", "on-request", "", "danger-full-access", "on-request"},
+		{st.SetDefaultApprovalsReviewer, "auto_review", "on-request", "auto_review", "danger-full-access", "auto-review"},
+		{st.SetDefaultApprovalPolicy, "never", "never", "auto_review", "danger-full-access", "never"},
+		{st.SetDefaultSandboxMode, "read-only", "never", "auto_review", "read-only", "never"},
+		{st.SetDefaultApprovalPolicy, "", "", "auto_review", "read-only", "auto-review"},
+		{st.SetDefaultApprovalsReviewer, "", "", "", "read-only", ""},
+		{st.SetDefaultSandboxMode, "", "", "", "", ""},
+	} {
+		got, err := step.set(ctx, step.value)
+		if err != nil || got.ApprovalPolicy != step.approval || got.ApprovalsReviewer != step.reviewer || got.SandboxMode != step.sandbox || got.PermissionMode != step.mode {
+			t.Fatalf("设成 %q 后 = %+v（err=%v），应为 %+v", step.value, got, err, step)
+		}
+		raw, err := os.ReadFile(st.Home() + "/.codex/config.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := CodexDefaultModeFromConfig(raw); mode != step.mode {
+			t.Fatalf("CodexDefaultModeFromConfig = %q，应为 %q", mode, step.mode)
+		}
 	}
-	got, err = st.SetDefaultSandboxMode(ctx, "read-only")
-	if err != nil || got.ApprovalPolicy != "untrusted" || got.SandboxMode != "read-only" || got.PermissionMode != "read-only" {
-		t.Fatalf("SetDefaultSandboxMode(read-only) = %+v, err=%v", got, err)
+	// untrusted 是 Codex 已不支持的旧值，写进去 Codex 起不来
+	for _, bad := range []string{"bogus", "untrusted"} {
+		if _, err := st.SetDefaultApprovalPolicy(ctx, bad); err == nil {
+			t.Fatalf("SetDefaultApprovalPolicy(%s) 应失败", bad)
+		}
 	}
-	if _, err := st.SetDefaultApprovalPolicy(ctx, "bogus"); err == nil {
-		t.Fatal("SetDefaultApprovalPolicy(bogus) 应失败")
+	if _, err := st.SetDefaultApprovalsReviewer(ctx, "bogus"); err == nil {
+		t.Fatal("SetDefaultApprovalsReviewer(bogus) 应失败")
 	}
 	if _, err := st.SetDefaultSandboxMode(ctx, "bogus"); err == nil {
 		t.Fatal("SetDefaultSandboxMode(bogus) 应失败")
+	}
+	if _, err := st.SetDefaultPermissionMode(ctx, "never"); err == nil {
+		t.Fatal("Codex 没有单一默认权限模式，SetDefaultPermissionMode 应失败")
 	}
 	for _, h := range []string{"claude", "agy"} {
 		other := New(t.TempDir()).ForHarness(h)
 		if _, err := other.SetDefaultApprovalPolicy(ctx, "on-request"); err == nil {
 			t.Fatalf("%s SetDefaultApprovalPolicy 应失败", h)
+		}
+		if _, err := other.SetDefaultApprovalsReviewer(ctx, "user"); err == nil {
+			t.Fatalf("%s SetDefaultApprovalsReviewer 应失败", h)
 		}
 		if _, err := other.SetDefaultSandboxMode(ctx, "workspace-write"); err == nil {
 			t.Fatalf("%s SetDefaultSandboxMode 应失败", h)

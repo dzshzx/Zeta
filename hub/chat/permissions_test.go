@@ -21,7 +21,7 @@ func TestPermissionModesForAllHarnesses(t *testing.T) {
 	}
 
 	codexModes := PermissionModesFor("codex")
-	wantCodex := []string{"read-only", "on-request", "full-auto", "danger-full-access"}
+	wantCodex := []string{"on-request", "auto-review", "never"}
 	var gotCodex []string
 	for _, m := range codexModes {
 		gotCodex = append(gotCodex, m.Value)

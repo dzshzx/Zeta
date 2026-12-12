@@ -115,6 +115,13 @@
           "label_code": "approvalOnRequest"
         }
       ],
+      "approvals_reviewers": [
+        {
+          "value": "auto_review",
+          "label": "自动审批",
+          "label_code": "approvalsReviewerAuto"
+        }
+      ],
       "sandbox_modes": [
         {
           "value": "workspace-write",

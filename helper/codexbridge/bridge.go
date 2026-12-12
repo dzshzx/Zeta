@@ -80,15 +80,13 @@ type bridge struct {
 	currentEffort    string
 	effortOverridden bool
 	userMode         string
-	// approvalsReviewer 是启动时从 Codex 生效配置读到的 approvals_reviewer，没设时为空（见 loadConfig）。
-	// 只在 start 里写一次，之后只读。
-	approvalsReviewer string
-	models            json.RawMessage
-	windowSize        int64
-	contextTokens     int64
-	lastUsage         *tokenBreakdown
-	totalUsage        *tokenBreakdown
-	deniedTools       []string
+	config           codexConfig // 只在 start 里写一次（loadConfig），之后只读
+	models           json.RawMessage
+	windowSize       int64
+	contextTokens    int64
+	lastUsage        *tokenBreakdown
+	totalUsage       *tokenBreakdown
+	deniedTools      []string
 
 	ids         bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
 	prompts     bridgekit.PromptRegistry[pendingPrompt]
@@ -340,11 +338,12 @@ func (b *bridge) ensureThread() error {
 }
 
 func (b *bridge) threadOpenRequest(resume string, fork bool, model, mode string) (string, map[string]any) {
+	perm := b.permissionsFor(mode)
 	params := map[string]any{
 		"cwd":               b.opts.Cwd,
-		"approvalPolicy":    threadApprovalPolicy(mode),
-		"approvalsReviewer": b.threadApprovalsReviewer(),
-		"sandbox":           threadSandboxMode(mode, b.opts.Sandbox),
+		"approvalPolicy":    perm.approvalPolicy,
+		"approvalsReviewer": perm.approvalsReviewer,
+		"sandbox":           perm.sandbox,
 	}
 	if model != "" {
 		params["model"] = model
@@ -888,22 +887,19 @@ func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
 func (b *bridge) runPromptTurn(t *turnState) {
 	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error)) {
 		inputs := b.buildUserInputs(t.q.blocks, notes)
-		pol := buildTurnPolicy(mode, b.opts.Cwd, b.opts.ExtraDirs, model, effort, b.opts.SystemPrompt, b.opts.Sandbox)
+		perm := b.permissionsFor(mode)
 		params := map[string]any{
 			"threadId":          sid,
 			"input":             inputs,
-			"approvalPolicy":    pol.approvalPolicy,
-			"approvalsReviewer": b.threadApprovalsReviewer(),
-			"sandboxPolicy":     pol.sandboxPolicy,
+			"approvalPolicy":    perm.approvalPolicy,
+			"approvalsReviewer": perm.approvalsReviewer,
+			"sandboxPolicy":     b.sandboxPolicy(perm.sandbox),
 		}
 		if model != "" {
 			params["model"] = model
 		}
 		if effort != "" {
 			params["effort"] = effort
-		}
-		if pol.collaborationMode != nil {
-			params["collaborationMode"] = pol.collaborationMode
 		}
 		_, _ = b.rpc.CallOrdered("turn/start", params, onReply)
 	})

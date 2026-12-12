@@ -7168,84 +7168,54 @@ func (msgs Messages) HarnessModeBypass() string {
 	return Catalog.Format(msgs.locale, "harnessModeBypass", nil)
 }
 
-// HarnessModeCodexReadOnly says "只读规划"
-// in the language the app shows.
-//
-// Codex 权限快捷档：approval_policy=on-request +
-// sandbox_mode=read-only。
-func HarnessModeCodexReadOnly() string { return In(i18n.Locale()).HarnessModeCodexReadOnly() }
-
-// HarnessModeCodexReadOnly says "只读规划"
-// in the language of msgs.
-//
-// Codex 权限快捷档：approval_policy=on-request +
-// sandbox_mode=read-only。
-func (msgs Messages) HarnessModeCodexReadOnly() string {
-	return Catalog.Format(msgs.locale, "harnessModeCodexReadOnly", nil)
-}
-
 // HarnessModeCodexOnRequest says "按需询问"
 // in the language the app shows.
 //
-// Codex 权限快捷档：approval_policy=on-request +
-// sandbox_mode=workspace-write。
+// Codex
+// 对话的审批方式：approval_policy=on-request、approvals_reviewer=user，要审批时问用户，不改沙箱。
 func HarnessModeCodexOnRequest() string { return In(i18n.Locale()).HarnessModeCodexOnRequest() }
 
 // HarnessModeCodexOnRequest says "按需询问"
 // in the language of msgs.
 //
-// Codex 权限快捷档：approval_policy=on-request +
-// sandbox_mode=workspace-write。
+// Codex
+// 对话的审批方式：approval_policy=on-request、approvals_reviewer=user，要审批时问用户，不改沙箱。
 func (msgs Messages) HarnessModeCodexOnRequest() string {
 	return Catalog.Format(msgs.locale, "harnessModeCodexOnRequest", nil)
 }
 
-// HarnessModeCodexFullAuto says "全自动（限工作区）"
+// HarnessModeCodexAutoReview says "自动审批"
 // in the language the app shows.
 //
-// Codex 权限快捷档：approval_policy=never +
-// sandbox_mode=workspace-write。
-func HarnessModeCodexFullAuto() string { return In(i18n.Locale()).HarnessModeCodexFullAuto() }
+// Codex
+// 对话的审批方式：approval_policy=on-request、approvals_reviewer=auto_review，要审批时交给
+// Codex 的自动审核，不改沙箱。
+func HarnessModeCodexAutoReview() string { return In(i18n.Locale()).HarnessModeCodexAutoReview() }
 
-// HarnessModeCodexFullAuto says "全自动（限工作区）"
+// HarnessModeCodexAutoReview says "自动审批"
 // in the language of msgs.
 //
-// Codex 权限快捷档：approval_policy=never +
-// sandbox_mode=workspace-write。
-func (msgs Messages) HarnessModeCodexFullAuto() string {
-	return Catalog.Format(msgs.locale, "harnessModeCodexFullAuto", nil)
+// Codex
+// 对话的审批方式：approval_policy=on-request、approvals_reviewer=auto_review，要审批时交给
+// Codex 的自动审核，不改沙箱。
+func (msgs Messages) HarnessModeCodexAutoReview() string {
+	return Catalog.Format(msgs.locale, "harnessModeCodexAutoReview", nil)
 }
 
-// HarnessModeCodexFullAccess says "完全放行"
+// HarnessModeCodexNever says "从不询问"
 // in the language the app shows.
 //
-// Codex 权限快捷档：approval_policy=never +
-// sandbox_mode=danger-full-access。
-func HarnessModeCodexFullAccess() string { return In(i18n.Locale()).HarnessModeCodexFullAccess() }
+// Codex
+// 对话的审批方式：approval_policy=never，不审批，沙箱挡下的直接失败，不改沙箱。与设置页审批策略的「从不询问」同词。
+func HarnessModeCodexNever() string { return In(i18n.Locale()).HarnessModeCodexNever() }
 
-// HarnessModeCodexFullAccess says "完全放行"
+// HarnessModeCodexNever says "从不询问"
 // in the language of msgs.
 //
-// Codex 权限快捷档：approval_policy=never +
-// sandbox_mode=danger-full-access。
-func (msgs Messages) HarnessModeCodexFullAccess() string {
-	return Catalog.Format(msgs.locale, "harnessModeCodexFullAccess", nil)
-}
-
-// HarnessCodexApprovalUntrusted says "仅信任安全命令"
-// in the language the app shows.
-//
-// Codex config.toml
-// approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。
-func HarnessCodexApprovalUntrusted() string { return In(i18n.Locale()).HarnessCodexApprovalUntrusted() }
-
-// HarnessCodexApprovalUntrusted says "仅信任安全命令"
-// in the language of msgs.
-//
-// Codex config.toml
-// approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。
-func (msgs Messages) HarnessCodexApprovalUntrusted() string {
-	return Catalog.Format(msgs.locale, "harnessCodexApprovalUntrusted", nil)
+// Codex
+// 对话的审批方式：approval_policy=never，不审批，沙箱挡下的直接失败，不改沙箱。与设置页审批策略的「从不询问」同词。
+func (msgs Messages) HarnessModeCodexNever() string {
+	return Catalog.Format(msgs.locale, "harnessModeCodexNever", nil)
 }
 
 // HarnessCodexApprovalOnRequest says "按需询问"
@@ -7278,6 +7248,40 @@ func HarnessCodexApprovalNever() string { return In(i18n.Locale()).HarnessCodexA
 // approval_policy=never：不弹窗审批，按沙箱策略直接执行。
 func (msgs Messages) HarnessCodexApprovalNever() string {
 	return Catalog.Format(msgs.locale, "harnessCodexApprovalNever", nil)
+}
+
+// HarnessCodexReviewerUser says "你本人"
+// in the language the app shows.
+//
+// Codex config.toml
+// approvals_reviewer=user：要审批的操作由用户本人确认。
+func HarnessCodexReviewerUser() string { return In(i18n.Locale()).HarnessCodexReviewerUser() }
+
+// HarnessCodexReviewerUser says "你本人"
+// in the language of msgs.
+//
+// Codex config.toml
+// approvals_reviewer=user：要审批的操作由用户本人确认。
+func (msgs Messages) HarnessCodexReviewerUser() string {
+	return Catalog.Format(msgs.locale, "harnessCodexReviewerUser", nil)
+}
+
+// HarnessCodexReviewerAuto says "自动审批"
+// in the language the app shows.
+//
+// Codex config.toml
+// approvals_reviewer=auto_review：要审批的操作交给 Codex
+// 的自动审核。
+func HarnessCodexReviewerAuto() string { return In(i18n.Locale()).HarnessCodexReviewerAuto() }
+
+// HarnessCodexReviewerAuto says "自动审批"
+// in the language of msgs.
+//
+// Codex config.toml
+// approvals_reviewer=auto_review：要审批的操作交给 Codex
+// 的自动审核。
+func (msgs Messages) HarnessCodexReviewerAuto() string {
+	return Catalog.Format(msgs.locale, "harnessCodexReviewerAuto", nil)
 }
 
 // HarnessCodexSandboxReadOnly says "只读"

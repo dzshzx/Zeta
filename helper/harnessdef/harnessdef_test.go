@@ -171,6 +171,9 @@ func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
 	for _, opt := range info.ApprovalPolicies {
 		checkLabel(t, info.Name+" 的审批策略 "+opt.Value, opt.Label, opt.LabelCode)
 	}
+	for _, opt := range info.ApprovalsReviewers {
+		checkLabel(t, info.Name+" 的审批人 "+opt.Value, opt.Label, opt.LabelCode)
+	}
 	for _, opt := range info.SandboxModes {
 		checkLabel(t, info.Name+" 的沙箱模式 "+opt.Value, opt.Label, opt.LabelCode)
 	}
@@ -315,18 +318,29 @@ func TestCodexModeMappingSymmetry(t *testing.T) {
 		t.Fatal("Claude/Agy 不应声明正交权限选项")
 	}
 	for _, mode := range info.PermissionModes {
-		ap, sb, ok := CodexModeToPolicy(mode)
-		if !ok || !ValidCodexApprovalPolicy(ap) || !ValidCodexSandboxMode(sb) {
-			t.Fatalf("CodexModeToPolicy(%q) = (%q, %q, %v)", mode, ap, sb, ok)
-		}
-		if back := CodexPolicyToMode(ap, sb); back != mode {
-			t.Fatalf("CodexPolicyToMode(%q, %q) = %q, want %q", ap, sb, back, mode)
+		ap, reviewer := CodexModeToPolicy(mode)
+		if back := CodexPolicyToMode(ap, reviewer); back != mode {
+			t.Fatalf("CodexPolicyToMode(%q, %q) = %q, want %q", ap, reviewer, back, mode)
 		}
 	}
-	// 没有完全对应的组合：要询问的不能归到不询问的档
-	for _, approval := range []string{"", CodexApprovalUntrusted, CodexApprovalOnRequest} {
-		if got := CodexPolicyToMode(approval, CodexSandboxDangerFullAccess); got != CodexModeOnRequest {
-			t.Fatalf("CodexPolicyToMode(%q, danger-full-access) = %q, want on-request", approval, got)
+	for _, tc := range []struct{ approval, reviewer, want string }{
+		{"", "", ""},
+		{"", CodexReviewerAuto, CodexModeAutoReview},
+		{"", CodexReviewerUser, CodexModeOnRequest},
+		{CodexApprovalNever, CodexReviewerAuto, CodexModeNever},
+	} {
+		if got := CodexPolicyToMode(tc.approval, tc.reviewer); got != tc.want {
+			t.Fatalf("CodexPolicyToMode(%q, %q) = %q, want %q", tc.approval, tc.reviewer, got, tc.want)
+		}
+	}
+	// 旧档名换成不比原来宽的审批方式；空串是没指定，不能变成一种
+	for old, want := range map[string]string{
+		"": "", "read-only": CodexModeOnRequest, "full-auto": CodexModeAutoReview, "danger-full-access": CodexModeNever,
+		"default": CodexModeOnRequest, "plan": CodexModeOnRequest, "auto": CodexModeAutoReview, "bypassPermissions": CodexModeNever,
+		"bogus": "bogus",
+	} {
+		if got := Codex.NormalizeMode(old); got != want {
+			t.Fatalf("Codex.NormalizeMode(%q) = %q, want %q", old, got, want)
 		}
 	}
 	if _, ok := NormalizeCodexMode("bogus"); ok {

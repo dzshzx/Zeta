@@ -317,6 +317,29 @@ internal fun DefaultApprovalPolicyPreference(
     }
 }
 
+/** 「审批人」：Codex 的 ~/.codex/config.toml 顶层 approvals_reviewer；没设时 Zeta 按用户本人审批，取首项，没有「内置默认」。 */
+@Composable
+internal fun DefaultApprovalsReviewerPreference(
+    backend: String,
+    harness: String,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val desc = Harnesses.desc(harness)
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsApprovalsReviewer(),
+        choices = desc.approvalsReviewers.map { it.value to it.label },
+        value =
+            defaults?.let {
+                it.approvalsReviewer ?: desc.approvalsReviewers.firstOrNull()?.value
+            },
+        followLabel = null,
+    ) { value ->
+        value?.let { write { setDefaultApprovalsReviewer(it) } }
+    }
+}
+
 /** 「沙箱模式」：正交权限模型工具（Codex）的 ~/.codex/config.toml 顶层 sandbox_mode。 */
 @Composable
 internal fun DefaultSandboxModePreference(

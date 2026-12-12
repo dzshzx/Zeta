@@ -2,92 +2,62 @@ package harnessdef
 
 import "strings"
 
-// Codex CLI 原生正交权限模型的取值（~/.codex/config.toml 的 approval_policy 与 sandbox_mode）
-// 以及对话栏提供的 4 个一一对应原生快捷档；claudecfg 与 codexbridge 共用本文件，消除读写分叉。
+// Codex 的权限分三项，各写在 ~/.codex/config.toml 顶层：approval_policy（什么时候要审批）、approvals_reviewer（审批交给谁）
+// 与 sandbox_mode（命令能碰到什么）。配置页三项分开设；对话栏只有一个审批方式选择器，选的是前两项的组合，不动沙箱。
 const (
-	CodexApprovalUntrusted = "untrusted"
 	CodexApprovalOnRequest = "on-request"
 	CodexApprovalNever     = "never"
+
+	CodexReviewerUser = "user"
+	CodexReviewerAuto = "auto_review"
 
 	CodexSandboxReadOnly         = "read-only"
 	CodexSandboxWorkspaceWrite   = "workspace-write"
 	CodexSandboxDangerFullAccess = "danger-full-access"
 
-	CodexModeReadOnly   = "read-only"
-	CodexModeOnRequest  = "on-request"
-	CodexModeFullAuto   = "full-auto"
-	CodexModeFullAccess = "danger-full-access"
+	CodexModeOnRequest  = "on-request"  // 要审批时问用户
+	CodexModeAutoReview = "auto-review" // 要审批时交给 Codex 的自动审核
+	CodexModeNever      = "never"       // 从不审批，沙箱挡下的直接失败
 )
 
-// NormalizeCodexMode 将 Codex 快捷档名称（含旧客户端/旧任务可能残留的 Claude 别名）规范化为 4 个原生快捷档之一；
-// 空串归为默认档 CodexModeOnRequest，无法识别时 ok 为假。
+// NormalizeCodexMode 把审批方式的名字规整成上面三种之一；空串是默认的按需询问，不认识的 ok 为假。
+// 另认两类名字：别的工具的模式名，和连着沙箱一起定的旧档名（正在跑的旧进程、旧版客户端还会报来）。旧档换成不比原来宽的审批方式。
 func NormalizeCodexMode(mode string) (string, bool) {
 	switch strings.TrimSpace(mode) {
-	case "", CodexModeOnRequest, "default", "acceptEdits", CodexApprovalUntrusted:
+	case "", CodexModeOnRequest, "default", "acceptEdits", "plan", "read-only":
 		return CodexModeOnRequest, true
-	case CodexModeReadOnly, "plan":
-		return CodexModeReadOnly, true
-	case CodexModeFullAuto, "auto":
-		return CodexModeFullAuto, true
-	case CodexModeFullAccess, "bypassPermissions":
-		return CodexModeFullAccess, true
+	case CodexModeAutoReview, "auto", "full-auto":
+		return CodexModeAutoReview, true
+	case CodexModeNever, "bypassPermissions", "danger-full-access":
+		return CodexModeNever, true
 	default:
 		return "", false
 	}
 }
 
-// CodexModeToPolicy 把 Codex 原生快捷档（含旧别名）映射为一对原生的 (approval_policy, sandbox_mode)。
-func CodexModeToPolicy(mode string) (approvalPolicy, sandboxMode string, ok bool) {
-	norm, valid := NormalizeCodexMode(mode)
-	if !valid {
-		return "", "", false
-	}
-	switch norm {
-	case CodexModeReadOnly:
-		return CodexApprovalOnRequest, CodexSandboxReadOnly, true
-	case CodexModeFullAuto:
-		return CodexApprovalNever, CodexSandboxWorkspaceWrite, true
-	case CodexModeFullAccess:
-		return CodexApprovalNever, CodexSandboxDangerFullAccess, true
+// CodexModeToPolicy 是审批方式 mode（NormalizeCodexMode 认得的名字，不认识的按按需询问）对应的 approval_policy 与 approvals_reviewer。
+func CodexModeToPolicy(mode string) (approvalPolicy, reviewer string) {
+	switch norm, _ := NormalizeCodexMode(mode); norm {
+	case CodexModeAutoReview:
+		return CodexApprovalOnRequest, CodexReviewerAuto
+	case CodexModeNever:
+		return CodexApprovalNever, CodexReviewerUser
 	default:
-		return CodexApprovalOnRequest, CodexSandboxWorkspaceWrite, true
+		return CodexApprovalOnRequest, CodexReviewerUser
 	}
 }
 
-// CodexPolicyToMode 把 ~/.codex/config.toml 中的 (approval_policy, sandbox_mode) 归约为对应的 Codex 快捷档；
-// 两者均为空时返回空串（未显式设置）。只有 approval_policy 是 never 才归到不询问的档，没有完全对应的组合宁可多问。
-func CodexPolicyToMode(approvalPolicy, sandboxMode string) string {
-	approval := strings.TrimSpace(approvalPolicy)
-	sandbox := strings.TrimSpace(sandboxMode)
-	if approval == "" && sandbox == "" {
-		return ""
-	}
+// CodexPolicyToMode 是配置里的 approval_policy 与 approvals_reviewer 合起来的审批方式；两项都没设时是空串。
+func CodexPolicyToMode(approvalPolicy, reviewer string) string {
+	approval, reviewer := strings.TrimSpace(approvalPolicy), strings.TrimSpace(reviewer)
 	switch {
-	case sandbox == CodexSandboxReadOnly:
-		return CodexModeReadOnly
-	case sandbox == CodexSandboxDangerFullAccess && approval == CodexApprovalNever:
-		return CodexModeFullAccess
+	case approval == "" && reviewer == "":
+		return ""
 	case approval == CodexApprovalNever:
-		return CodexModeFullAuto
+		return CodexModeNever
+	case reviewer == CodexReviewerAuto || reviewer == "guardian_subagent": // 后者是 Codex 仍认的旧名
+		return CodexModeAutoReview
 	default:
 		return CodexModeOnRequest
 	}
-}
-
-// ValidCodexApprovalPolicy 报告 v 是否为合法的 Codex approval_policy（空串表示清除恢复默认）。
-func ValidCodexApprovalPolicy(v string) bool {
-	switch strings.TrimSpace(v) {
-	case "", CodexApprovalUntrusted, CodexApprovalOnRequest, CodexApprovalNever:
-		return true
-	}
-	return false
-}
-
-// ValidCodexSandboxMode 报告 v 是否为合法的 Codex sandbox_mode（空串表示清除恢复默认）。
-func ValidCodexSandboxMode(v string) bool {
-	switch strings.TrimSpace(v) {
-	case "", CodexSandboxReadOnly, CodexSandboxWorkspaceWrite, CodexSandboxDangerFullAccess:
-		return true
-	}
-	return false
 }

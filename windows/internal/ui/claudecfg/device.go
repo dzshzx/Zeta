@@ -129,6 +129,7 @@ func (p *Page) defaultsSection(c *ui.Context) {
 		}
 		if h.HasOrthogonalPermissions() {
 			p.approvalPolicyRow(l, *d, disabled)
+			p.approvalsReviewerRow(l, *d, disabled)
 			p.sandboxModeRow(l, *d, disabled)
 		} else {
 			p.permissionModeRow(l, *d, disabled)
@@ -321,6 +322,14 @@ func (p *Page) approvalPolicyRow(l *widget.List, d coreapi.Defaults, disabled bo
 		})
 }
 
+// approvalsReviewerRow 是 Codex 的「审批人」：没设时 Zeta 按用户本人审批，取首项。
+func (p *Page) approvalsReviewerRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+	p.firstByDefaultRow(l, "default-approvals-reviewer", locales.ClaudecfgApprovalsReviewer(), p.harness().ApprovalsReviewers, d.ApprovalsReviewer, disabled,
+		func(ctx context.Context, v string) (coreapi.Defaults, error) {
+			return p.opts.Core.SetDefaultApprovalsReviewer(ctx, v)
+		})
+}
+
 func (p *Page) sandboxModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	p.orthogonalChoiceRow(l, "default-sandbox-mode", locales.ClaudecfgSandboxMode(), p.harness().SandboxModes, d.SandboxMode, disabled,
 		func(ctx context.Context, v string) (coreapi.Defaults, error) {
@@ -357,17 +366,21 @@ func (p *Page) orthogonalChoiceRow(l *widget.List, key, title string, opts []ses
 
 // toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时取首项；改它不动模式。
 func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	values, labels := optionChoices(p.harness().ResolvedToolPermissionOptions(), "")
-	fallback := ""
-	if len(values) > 0 {
-		fallback = values[0]
-	}
-	valueChoice(l, "default-tool-perm", locales.ClaudecfgDefaultToolPerm(), values, labels, cmp.Or(d.ToolPermission, fallback), disabled,
-		func(v string) {
-			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				return p.opts.Core.SetDefaultToolPermission(ctx, v)
-			})
+	p.firstByDefaultRow(l, "default-tool-perm", locales.ClaudecfgDefaultToolPerm(), p.harness().ResolvedToolPermissionOptions(), d.ToolPermission, disabled,
+		func(ctx context.Context, v string) (coreapi.Defaults, error) {
+			return p.opts.Core.SetDefaultToolPermission(ctx, v)
 		})
+}
+
+// firstByDefaultRow 是没设时按首项显示的一行下拉，没有「内置默认」一项。
+func (p *Page) firstByDefaultRow(l *widget.List, key, title string, opts []sessionproto.HarnessOption, current string, disabled bool, set func(context.Context, string) (coreapi.Defaults, error)) {
+	values, labels := optionChoices(opts, "")
+	if current == "" && len(values) > 0 {
+		current = values[0]
+	}
+	valueChoice(l, key, title, values, labels, current, disabled, func(v string) {
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return set(ctx, v) })
+	})
 }
 
 // valueChoice 是一行下拉：values 各项叫 labels 里同位置的名字，current 不在其中时原样列在最后（选它不改）。

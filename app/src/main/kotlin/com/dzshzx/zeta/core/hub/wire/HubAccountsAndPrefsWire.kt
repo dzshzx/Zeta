@@ -167,6 +167,7 @@ internal data class ClaudeDefaultsWire(
     val autoCompactEnabled: Boolean? = null,
     val toolPermission: String = "",
     val approvalPolicy: String = "",
+    val approvalsReviewer: String = "",
     val sandboxMode: String = "",
     val autoCompactTokenLimit: Long = 0L,
     val autoCompactTokenLimitScope: String = "",

@@ -653,18 +653,11 @@
         ]
       },
       "permission_modes": [
-        "read-only",
         "on-request",
-        "full-auto",
-        "danger-full-access"
+        "auto-review",
+        "never"
       ],
       "permission_mode_options": [
-        {
-          "value": "read-only",
-          "label": "只读规划",
-          "label_code": "harnessModeCodexReadOnly",
-          "risk": "plan"
-        },
         {
           "value": "on-request",
           "label": "按需询问",
@@ -672,15 +665,15 @@
           "risk": "safe"
         },
         {
-          "value": "full-auto",
-          "label": "全自动（限工作区）",
-          "label_code": "harnessModeCodexFullAuto",
+          "value": "auto-review",
+          "label": "自动审批",
+          "label_code": "harnessModeCodexAutoReview",
           "risk": "auto"
         },
         {
-          "value": "danger-full-access",
-          "label": "完全放行",
-          "label_code": "harnessModeCodexFullAccess",
+          "value": "never",
+          "label": "从不询问",
+          "label_code": "harnessModeCodexNever",
           "risk": "danger"
         }
       ],
@@ -704,11 +697,6 @@
       ],
       "approval_policies": [
         {
-          "value": "untrusted",
-          "label": "仅信任安全命令",
-          "label_code": "harnessCodexApprovalUntrusted"
-        },
-        {
           "value": "on-request",
           "label": "按需询问",
           "label_code": "harnessCodexApprovalOnRequest"
@@ -717,6 +705,18 @@
           "value": "never",
           "label": "从不询问",
           "label_code": "harnessCodexApprovalNever"
+        }
+      ],
+      "approvals_reviewers": [
+        {
+          "value": "user",
+          "label": "你本人",
+          "label_code": "harnessCodexReviewerUser"
+        },
+        {
+          "value": "auto_review",
+          "label": "自动审批",
+          "label_code": "harnessCodexReviewerAuto"
         }
       ],
       "sandbox_modes": [
