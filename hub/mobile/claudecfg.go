@@ -47,6 +47,7 @@ type ModelChoice = chat.ModelChoice
 type modelChoices struct {
 	Source             string                  `json:"source"`
 	Models             []ModelChoice           `json:"models"`
+	AgentModels        []cfg.AgentModel        `json:"agentModels,omitempty"`
 	OrchestratorModels []cfg.OrchestratorModel `json:"orchestratorModels,omitempty"`
 	// Speeds 是「默认速度」的选项（chat.DefaultSpeedChoices）；没有时不显示那一行
 	Speeds []chat.MenuChoice `json:"speeds,omitempty"`
@@ -212,7 +213,10 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 		if source == cfg.ModelSourceUnknown {
 			return unknown
 		}
-		return modelChoices{Source: source, Models: models, OrchestratorModels: cfg.OrchestratorModels(models), Speeds: chat.DefaultSpeedChoices(models)}
+		return modelChoices{
+			Source: source, Models: models, OrchestratorModels: cfg.OrchestratorModels(models),
+			AgentModels: cfg.AgentModels(c.hub.Harness(backend, h), models), Speeds: chat.DefaultSpeedChoices(models),
+		}
 	}
 	c.Do(func() {
 		if !s.Available() {

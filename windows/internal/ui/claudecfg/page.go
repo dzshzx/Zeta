@@ -54,6 +54,7 @@ func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool
 	p.models, p.modelSource, p.modelsPending = models, src, pending
 	p.modelsGen++
 	p.orchModels = cfg.OrchestratorModels(models)
+	p.agentModels = cfg.AgentModels(p.harness(), models)
 }
 
 func (p *Page) modelSourceName() string {
@@ -174,6 +175,7 @@ type Page struct {
 	models         []Model                 // 默认模型下拉的选项（SetModelChoices）
 	modelsGen      uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
 	orchModels     []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
+	agentModels    []cfg.AgentModel        // 子代理可选的具体模型及强度
 	effortCache    effortConfigCache       // 默认思考强度投影按输入缓存，避免即时模式每帧重算
 	modelSource    ModelSourceKind         // 模型从哪来
 	modelsPending  bool                    // 还在读设备的模型清单

@@ -19,6 +19,8 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TestDeviceHarness
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
@@ -191,7 +193,65 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
     }
 
     @Test
-    fun codexAgentEditorIncludesUltraInBaseEffortChoices() {
+    fun codexAgentEditorFollowsDeviceModelsWithoutResettingDraft() {
+        val current = setUpEmptyAgents()
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    ClaudeAgentsScreen(Backends.LOCAL, onBack = {}, harness = Harnesses.CODEX)
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.setupAgentsNone()))
+        compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("reviewer")
+        fun report(vararg models: HubModelChoice) {
+            compose.runOnIdle {
+                current.deviceSettings.updateModelChoices(
+                    Backends.LOCAL,
+                    HubModelChoices(
+                        HubModelChoices.SOURCE_HARNESS,
+                        models.toList(),
+                        agentModels = models.toList(),
+                    ),
+                    Harnesses.CODEX,
+                )
+            }
+        }
+        report(
+            HubModelChoice("gpt-6.3-astra", "GPT-6.3-Astra"),
+            HubModelChoice(
+                "gpt-6.2-sol",
+                "GPT-6.2-Sol",
+                older = true,
+                effortLevels = listOf("high", "ultra"),
+            ),
+        )
+        compose.onNodeWithText(Strings.setupAgentsModel()).scrollIntoView()
+        compose.tap(Strings.setupAgentsModel())
+        compose.onNodeWithText("GPT-6.3-Astra").assertExists()
+        compose.onNodeWithText("GPT-5.4").assertDoesNotExist()
+        compose.tap("GPT-6.2-Sol")
+        compose.onNodeWithText("GPT-6.2-Sol").assertExists()
+        compose.onNodeWithText(Strings.setupAgentsAllTools()).assertDoesNotExist()
+        compose.tap(Strings.setupAgentsEffort())
+        compose.onNodeWithText(effortLabel("max")!!).assertDoesNotExist()
+        compose.tap(effortLabel("ultra")!!)
+        report(HubModelChoice("custom", "Custom"))
+        compose.onNodeWithText("gpt-6.2-sol").assertExists()
+        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+        compose.tap(Strings.setupAgentsModel())
+        compose.tap("Custom")
+        compose.onNodeWithText(Strings.setupAgentsEffortFollow()).assertExists()
+        compose.onNodeWithText("reviewer").assertExists()
+    }
+
+    @Test
+    fun codexAgentWithoutModelUsesBaseEffortChoices() {
         val transport =
             InMemoryHubTransport().onCore("config.agents.list") { Json.parseToJsonElement("[]") }
         val current = testDeviceHarness(app, transport = transport).also { harness = it }

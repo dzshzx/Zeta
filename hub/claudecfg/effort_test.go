@@ -12,6 +12,23 @@ import (
 	"github.com/dzshzx/Zeta/hub/claudecfg"
 )
 
+func TestAgentModelsKeepClaudeAliasesAndOfferDistinctIDs(t *testing.T) {
+	info := harnessdef.Claude.Info()
+	models := []chat.ModelChoice{
+		{Value: "opus", Label: "Opus", ID: "claude-opus-5-5", IDName: "Opus 5.5"},
+		{Value: "opus[1m]", ID: "claude-opus-5-5"},
+		{Value: "sonnet", Label: "Sonnet"},
+		{Value: "claude-opus-4-7", Label: "Opus 4.7", Older: true, EffortLevels: []string{}},
+	}
+	want := []claudecfg.AgentModel{
+		{Value: "claude-opus-5-5", Label: "Opus 5.5"},
+		{Value: "claude-opus-4-7", Label: "Opus 4.7", EffortLevels: []string{}},
+	}
+	if got := claudecfg.AgentModels(info, models); !reflect.DeepEqual(got, want) {
+		t.Fatalf("子代理固定选项之外的模型 = %+v", got)
+	}
+}
+
 func TestBuildEffortConfigFixed(t *testing.T) {
 	claudeInfo := harnessdef.For(sessionproto.HarnessClaude).Info()
 	claudeDefault := []string{"low", "medium", "high", "xhigh", "max"}

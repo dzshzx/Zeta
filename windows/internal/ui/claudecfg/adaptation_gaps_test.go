@@ -158,6 +158,25 @@ func TestCodexSubagentEffortMenu(t *testing.T) {
 	if f.page.agents.draft.effort != "high" {
 		t.Fatalf("选中思考强度后 draft.effort=%q，期望 high", f.page.agents.draft.effort)
 	}
+	if f.tt.HasText(locales.ClaudecfgAllTools()) {
+		t.Fatal("Codex 不支持在子代理文件里勾选工具")
+	}
+	f.page.SetModelChoices([]Model{
+		{Value: "astra", Label: "Astra", EffortLevels: []string{"high"}, SupportedEffortLevels: []string{"high", "persistent"}},
+		{Value: "luna", Label: "Luna", EffortLevels: []string{"high"}},
+	}, ModelSourceHarness, false)
+	f.pick(locales.ClaudecfgAgentModel(), "Astra")
+	if f.page.agents.draft.effort != "high" {
+		t.Fatal("换模型时应保留仍可用的强度")
+	}
+	f.pick(locales.ClaudecfgAgentEffort(), EffortLabel("persistent"))
+	if f.page.agents.draft.effort != "persistent" {
+		t.Fatal("未选中 Persistent")
+	}
+	f.pick(locales.ClaudecfgAgentModel(), "Luna")
+	if f.page.agents.draft.effort != "" {
+		t.Fatal("切换到不支持 Persistent 的模型时应清除显式档位")
+	}
 }
 
 // 记忆页：自动整理记忆（autoDream）开关读写。

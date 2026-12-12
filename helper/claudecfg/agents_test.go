@@ -152,6 +152,25 @@ func TestAgentsCarryToolLabels(t *testing.T) {
 	}
 }
 
+func TestCodexAgentModelAndEffort(t *testing.T) {
+	c := New(t.TempDir()).ForHarness("codex")
+	draft := SubagentDraft{Name: "review", Description: "检查", Prompt: "检查改动。", Model: "gpt-6.3-astra"}
+	var original *Subagent
+	for _, effort := range []string{"ultra", "persistent", ""} {
+		draft.Effort = effort
+		if effort == "" {
+			draft.Model = ""
+		}
+		if _, err := c.SaveAgent(original, draft); err != nil {
+			t.Fatal(err)
+		}
+		original = &c.Agents()[0]
+		if original.Model != draft.Model || original.Effort != effort {
+			t.Fatalf("保存后模型与强度不符：%+v", original)
+		}
+	}
+}
+
 func TestCodexAgentsTOML(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(home, "repo")

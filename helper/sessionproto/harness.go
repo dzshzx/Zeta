@@ -48,7 +48,7 @@ type HarnessInfo struct {
 	// EffortMenu 是工具级的思考强度菜单：还不知道是哪个模型、或模型没声明档位又不按模型分时列的几档（Subagent 的思考强度、
 	// 设备设置里没选具体模型时的默认思考强度），从低到高；不能设思考强度时省略。由 harnessdef 按 EffortLevelsFor("") 算好下发，各端照着列，不自己兜底
 	EffortMenu []string `json:"effort_menu,omitempty"`
-	// SubagentModels 是 Subagent 定义里模型（model）的选项，按菜单里的先后；值为空是不写（默认），inherit 是跟随主对话
+	// SubagentModels 是子代理模型菜单的固定项。空值省略 model，支持 inherit 的工具另列显式继承。
 	SubagentModels []HarnessOption `json:"subagent_models"`
 	// Tools 是给 Subagent 定义里的工具（tools）起叫法用的表：Common 为真的是编辑页上逐个勾选的常用工具（按这里的先后），
 	// 其余只在列出已选工具时用它的叫法；不在表里的工具照工具名显示
@@ -140,6 +140,9 @@ type HarnessCaps struct {
 	PermissionExtras bool `json:"permission_extras,omitempty"`
 	// SubagentEffort：Subagent 定义里能设思考强度（effort）
 	SubagentEffort bool `json:"subagent_effort,omitempty"`
+	// 子代理可在固定项之外选择设备模型，或在定义里指定工具白名单。
+	SubagentDeviceModels bool `json:"subagent_device_models,omitempty"`
+	SubagentTools        bool `json:"subagent_tools,omitempty"`
 	// AutoTitle：新对话一轮答完后请工具起标题（设备设置的自动标题对它起作用）
 	AutoTitle bool `json:"auto_title,omitempty"`
 	// Ultracode：有 Claude Code 的 Ultracode（每个任务都用 Workflow 工具编排多个子代理），对话里能开关（conv.ultracode）

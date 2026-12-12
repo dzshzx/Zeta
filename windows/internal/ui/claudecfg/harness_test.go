@@ -2,6 +2,7 @@ package claudecfg
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -52,6 +53,24 @@ func TestSectionsFollowDescriptorNotName(t *testing.T) {
 	}
 	if got := agentEfforts(info.EffortMenu); len(got) != 3 || got[1].Value != "low" || got[2].Value != "high" {
 		t.Errorf("思考强度选项：%+v", got)
+	}
+}
+
+func TestAgentModelsFollowDeviceCatalog(t *testing.T) {
+	f := newMemFixture(t, Options{Harness: sessionproto.HarnessCodex})
+	f.page.SetModelChoices([]Model{
+		{Value: "gpt-6.3-astra", Label: "GPT-6.3-Astra"},
+		{Value: "gpt-6.2-sol", Label: "GPT-6.2-Sol", Older: true},
+	}, ModelSourceHarness, false)
+	if got := labels(f.page.agentModelList()); !slices.Equal(got, []string{"默认", "GPT-6.3-Astra", "GPT-6.2-Sol"}) {
+		t.Fatalf("子代理模型选项：%q", got)
+	}
+	f.page.SetModelChoices([]Model{{Value: "relay-id", Label: "Relay"}}, ModelSourceRelay, false)
+	if got := f.page.agentModelList(); len(got) != 2 || got[1].Value != "relay-id" || f.page.agentModelLabel("relay-id") != "Relay" {
+		t.Fatalf("切换中转后子代理应只列出当前中转的模型：%q", labels(got))
+	}
+	if got := f.page.agentModelLabel("gpt-6.2-sol"); got != "gpt-6.2-sol" {
+		t.Fatalf("目录外的模型应保留原值，得到 %q", got)
 	}
 }
 

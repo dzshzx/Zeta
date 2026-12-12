@@ -26,9 +26,11 @@ import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -59,12 +61,17 @@ import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 模型菜单（工具描述里的 Subagent 模型）：值为空是不写 model，Claude Code 让 Subagent 跟随主对话的模型（除非设了
- * CLAUDE_CODE_SUBAGENT_MODEL）； `inherit` 是跟随主对话。
- */
-private fun modelOptions(desc: HarnessDesc): List<Pair<String, String>> =
-    desc.subagentModels.map { it.value to it.label }
+/** 对支持指定具体模型的工具，复用设备设置的清单。 */
+@Composable
+private fun agentModels(backend: String, desc: HarnessDesc): List<HubModelChoice> {
+    if (!desc.caps.subagentDeviceModels) return emptyList()
+    val settings = LocalDeviceSettings.current
+    val usable = settings.usable(backend)
+    LaunchedEffect(settings, backend, desc.name, usable) {
+        if (usable) settings.ensureModelChoices(backend, desc.name)
+    }
+    return settings.modelChoices(backend, desc.name).agentModels
+}
 
 /** 编辑页上逐个勾选的常用工具（工具描述里标了 common 的）；别的（比如 MCP 工具 mcp__服务器__工具）写进“其他工具”。 */
 private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
@@ -98,6 +105,9 @@ internal fun ClaudeAgentsScreen(
 
     LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
     val desc = Harnesses.desc(harness)
+    val models = agentModels(backend, desc)
+    fun modelLabel(value: String) =
+        models.firstOrNull { it.value.equals(value, true) }?.label ?: desc.subagentModelLabel(value)
 
     val shownAgent = rememberRetained(inspected)
     val shownDeleting = rememberRetained(deleting)
@@ -144,7 +154,9 @@ internal fun ClaudeAgentsScreen(
                     }
                 },
             ) {
-                shownAgent?.let { agent -> AgentDetail(agent = agent, desc = desc) }
+                shownAgent?.let { agent ->
+                    AgentDetail(agent, modelLabel(agent.model), desc.caps.subagentTools)
+                }
             }
             ConfirmDialog(
                 show = deleting != null,
@@ -192,8 +204,7 @@ internal fun ClaudeAgentsScreen(
                                     title = agent.name.ifBlank { agent.file },
                                     summary = agent.description.clipLine(90).ifBlank { null },
                                     endActions = {
-                                        desc
-                                            .subagentModelLabel(agent.model)
+                                        modelLabel(agent.model)
                                             .takeIf { it.isNotBlank() }
                                             ?.let { PreferenceValue(it) }
                                     },
@@ -213,6 +224,7 @@ internal fun ClaudeAgentsScreen(
                 backend = backend,
                 harness = harness,
                 current = target.agent,
+                models = models,
                 onBack = { editor = null },
                 onSaved = {
                     editor = null
@@ -232,7 +244,7 @@ private fun shownTools(agent: Subagent): List<String> {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgentDetail(agent: Subagent, desc: HarnessDesc) {
+private fun AgentDetail(agent: Subagent, modelLabel: String, showTools: Boolean) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
     GlassSectionCard(insideMargin = PaddingValues(16.dp)) {
@@ -255,16 +267,17 @@ private fun AgentDetail(agent: Subagent, desc: HarnessDesc) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = Strings.setupAgentsModelTools(desc.subagentModelLabel(agent.model)),
+                    text = if (showTools) Strings.setupAgentsModelTools(modelLabel) else modelLabel,
                     style = styles.footnote1,
                     color = colors.onSurfaceVariantSummary,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    shownTools(agent).forEach { tool -> TextTag(tool, mono = true) }
-                }
+                if (showTools)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        shownTools(agent).forEach { tool -> TextTag(tool, mono = true) }
+                    }
             }
             if (agent.extraKeys.isNotEmpty()) {
                 Text(
@@ -314,6 +327,7 @@ private fun AgentEditor(
     backend: String,
     harness: String,
     current: Subagent?,
+    models: List<HubModelChoice>,
     onBack: () -> Unit,
     onSaved: () -> Unit,
 ) {
@@ -391,27 +405,38 @@ private fun AgentEditor(
         item(key = "model") {
             AgentModelGroup(
                 model = form.model,
+                models = models,
                 effort = form.effort,
                 desc = desc,
                 enabled = !saving,
-                onModelChange = { form = form.copy(model = it) },
+                onModelChange = { model ->
+                    if (model != form.model) {
+                        val levels = agentLevels(desc, models, model)
+                        form =
+                            form.copy(
+                                model = model,
+                                effort = form.effort.takeIf { it in levels }.orEmpty(),
+                            )
+                    }
+                },
                 onEffortChange = { form = form.copy(effort = it) },
             )
         }
-        item(key = "tools") {
-            AgentToolsGroup(
-                desc = desc,
-                allTools = form.allTools,
-                onAllToolsChange = { form = form.copy(allTools = it) },
-                checked = form.checked,
-                onToolCheckedChange = { tool, on ->
-                    form = form.copy(checked = form.checked.toggled(tool, on))
-                },
-                others = form.others,
-                onOthersChange = { form = form.copy(others = it) },
-                enabled = !saving,
-            )
-        }
+        if (desc.caps.subagentTools)
+            item(key = "tools") {
+                AgentToolsGroup(
+                    desc = desc,
+                    allTools = form.allTools,
+                    onAllToolsChange = { form = form.copy(allTools = it) },
+                    checked = form.checked,
+                    onToolCheckedChange = { tool, on ->
+                        form = form.copy(checked = form.checked.toggled(tool, on))
+                    },
+                    others = form.others,
+                    onOthersChange = { form = form.copy(others = it) },
+                    enabled = !saving,
+                )
+            }
         item(key = "prompt") {
             FieldGroup(
                 title = Strings.setupAgentsPrompt(),
@@ -452,14 +477,18 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度；再是工具描述里的工具级思考强度菜单（effortMenu）。 */
-private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> =
-    listOf("" to Strings.setupAgentsEffortFollow()) + effortChoices(desc.effortMenu)
+private fun agentLevels(
+    desc: HarnessDesc,
+    models: List<HubModelChoice>,
+    model: String,
+): List<String> =
+    models.firstOrNull { it.value.equals(model, true) }?.effortLevels ?: desc.effortMenu
 
 /** 选模型和思考强度；文件里写的不在选项里时把它加到最后，原样保留。 */
 @Composable
 private fun AgentModelGroup(
     model: String,
+    models: List<HubModelChoice>,
     effort: String,
     desc: HarnessDesc,
     enabled: Boolean,
@@ -476,7 +505,9 @@ private fun AgentModelGroup(
         item {
             OptionDropdown(
                 title = Strings.setupAgentsModel(),
-                baseOptions = modelOptions(desc),
+                baseOptions =
+                    desc.subagentModels.map { it.value to it.label } +
+                        models.map { it.value to it.label },
                 value = model,
                 enabled = enabled,
                 onChange = onModelChange,
@@ -485,7 +516,11 @@ private fun AgentModelGroup(
         if (desc.caps.subagentEffort) {
             item(key = "effort") {
                 val lang = UiLanguage.current
-                val efforts = remember(desc.effortMenu, lang) { effortOptions(desc) }
+                val levels = agentLevels(desc, models, model)
+                val efforts =
+                    remember(levels, lang) {
+                        listOf("" to Strings.setupAgentsEffortFollow()) + effortChoices(levels)
+                    }
                 OptionDropdown(
                     title = Strings.setupAgentsEffort(),
                     baseOptions = efforts,

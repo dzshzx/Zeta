@@ -187,11 +187,10 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			fixed("gpt-5.2-codex", "GPT-5.2 Codex"),
 		},
 		ModelEfforts: []sessionproto.HarnessModelEffort{{Match: "mini", Levels: []string{"low", "medium", "high"}}},
-		SubagentModels: append(subagentModelsHead(),
-			fixed("gpt-5.4", "GPT-5.4"),
-			fixed("gpt-5.3-codex", "GPT-5.3 Codex")),
-		Tools:      infoTools(c.Tools()),
-		HookEvents: sessionproto.CodexHookEvents,
+		// Codex 未指定模型时省略 model，显式写 inherit 会被当作具体模型名。
+		SubagentModels: []sessionproto.HarnessOption{option("", locales.M("harnessModelDefault"))},
+		Tools:          infoTools(c.Tools()),
+		HookEvents:     sessionproto.CodexHookEvents,
 	})
 })
 

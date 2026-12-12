@@ -214,6 +214,7 @@ internal data class OrchestratorModelWire(
 internal data class ModelChoicesWire(
     val source: String = "",
     val models: List<ModelChoiceWire>? = null,
+    val agentModels: List<ModelChoiceWire>? = null,
     val orchestratorModels: List<OrchestratorModelWire>? = null,
     val speeds: List<ComposerChoiceWire>? = null,
 )

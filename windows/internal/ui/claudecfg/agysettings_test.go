@@ -16,7 +16,7 @@ import (
 )
 
 func TestAgySettingsDraftAndOrchestratorEffortRules(t *testing.T) {
-	p := New(Options{Harness: "agy"})
+	p := New(Options{Harness: "agy", Describe: func(name string) sessionproto.HarnessInfo { return builtin(t, name) }})
 	p.SetModelChoices([]Model{
 		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "models/gemini-4-neon", EffortLevels: []string{"low", "medium", "high"}},
 		{Value: "claude-sonnet", Label: "Claude Sonnet", ID: "claude-sonnet-4-6", EffortLevels: []string{"low", "medium"}},

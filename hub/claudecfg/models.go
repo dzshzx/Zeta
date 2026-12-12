@@ -3,11 +3,53 @@ package claudecfg
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
+
+// AgentModel 是子代理固定选项之外的具体模型。nil 档位沿用工具菜单，空列表表示模型不支持指定强度。
+type AgentModel struct {
+	Value        string   `json:"value"`
+	Label        string   `json:"label"`
+	EffortLevels []string `json:"effortLevels"`
+}
+
+// AgentModels 按设备菜单的顺序列出可写进子代理文件的模型。别名已在固定项里时，仍可用完整 ID 锁定版本。
+func AgentModels(info sessionproto.HarnessInfo, models []chat.ModelChoice) []AgentModel {
+	if !info.Caps.SubagentDeviceModels {
+		return nil
+	}
+	seen := make(map[string]bool)
+	for _, m := range info.SubagentModels {
+		seen[strings.ToLower(m.Value)] = true
+	}
+	var out []AgentModel
+	for _, m := range models {
+		id := cmp.Or(m.ID, m.Value)
+		key := strings.ToLower(id)
+		if id == "" || seen[key] || m.Orchestrator {
+			continue
+		}
+		seen[key] = true
+		label := m.Label
+		if id != m.Value {
+			label = cmp.Or(m.IDName, id)
+		}
+		levels := m.EffortLevels
+		if len(m.SupportedEffortLevels) > 0 {
+			levels = slices.DeleteFunc(slices.Clone(m.SupportedEffortLevels), func(level string) bool {
+				return !sessionproto.ValidAgentEffort(info.Name, level)
+			})
+		} else if levels == nil && info.Caps.Effort == sessionproto.EffortPerModel {
+			levels = info.EffortLevelsFor(id)
+		}
+		out = append(out, AgentModel{Value: id, Label: cmp.Or(label, id), EffortLevels: levels})
+	}
+	return out
+}
 
 // ModelSource* 标识配置页模型清单的来源（同 claudecfg.models 的 source）。
 const (
