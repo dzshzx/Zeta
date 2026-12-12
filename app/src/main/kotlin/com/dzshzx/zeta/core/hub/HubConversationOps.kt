@@ -462,10 +462,16 @@ internal constructor(
 
     fun prepare(conversation: Conversation) = submitChatRpc(conversation, "chat.prepare")
 
-    fun interrupt(conversation: Conversation) =
+    /**
+     * 停止。走紧急通道，进行中的回答马上停；[sendInFlight]（这个对话有消息还在往中枢送）时在写通道上、那条消息之后再停一次：
+     * 紧急的那次可能先到，核心看到的是还没有这一轮、没有可停的，那条消息随后照样开始一轮。
+     */
+    fun interrupt(conversation: Conversation, sendInFlight: Boolean = false) {
         submitUrgentOnConv(conversation) { client, convId ->
             client.call("interrupt", JsonObject(emptyMap()).onConv(convId))
         }
+        if (sendInFlight) submitAfterSends(conversation, "interrupt")
+    }
 
     /**
      * 紧急交互（中断、答权限）：对话已绑定或在前台时直走工作池，不被同一对话写通道上的慢调用卡住； 尚未绑定的后台对话要先开后台对话， 这一步放到它自己的写通道上，和 [chatTarget]
@@ -500,12 +506,15 @@ internal constructor(
     }
 
     /** 插话要排在同一对话已提交的 `chat.send` 之后，否则会先于那条消息到达中枢而落空，所以走对话写通道。 */
-    fun steer(conversation: Conversation) {
+    fun steer(conversation: Conversation) = submitAfterSends(conversation, "composer.steer")
+
+    /** 在写通道上调 [method]，排在已提交的消息之后；还没绑定的后台对话没有可操作的，不为它另开。 */
+    private fun submitAfterSends(conversation: Conversation, method: String) {
         submitConvWrite(conversation) { client ->
             awaitPendingOpen(conversation)
             val convId = optionalConvId(conversation)
             if (convId == null && !isForeground(conversation)) return@submitConvWrite
-            client.call("composer.steer", JsonObject(emptyMap()).onConv(convId))
+            client.call(method, JsonObject(emptyMap()).onConv(convId))
         }
     }
 

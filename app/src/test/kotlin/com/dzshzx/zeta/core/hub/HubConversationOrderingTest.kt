@@ -38,8 +38,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /**
- * 对话写操作之间的先后：`fork` 与 `open` 同走控制队列、`steer` 排在同一对话已提交的 `chat.send` 之后、 未绑定后台对话的紧急交互不另开后台对话、在途打开
- * 迟迟不结束时不另开一次、过期的空白打开不回报失败。用闸门控制调用顺序，只等事件。
+ * 对话写操作之间的先后：`fork` 与 `open` 同走控制队列、`steer` 和发送途中点的停止排在同一对话已提交的 `chat.send` 之后、
+ * 未绑定后台对话的紧急交互不另开后台对话、在途打开 迟迟不结束时不另开一次、过期的空白打开不回报失败。用闸门控制调用顺序，只等事件。
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
@@ -176,6 +176,41 @@ class HubConversationOrderingTest {
         settle()
 
         assertEquals(listOf("chat.send", "composer.steer"), order.toList())
+    }
+
+    /** 点了发送、消息还没到中枢就点停止：马上停一次（可能正在回答），消息送到后再停一次，不让它照样开始一轮。 */
+    @Test
+    fun interruptWhileSendingAlsoStopsTheMessageOnItsWay() {
+        val order = CopyOnWriteArrayList<String>()
+        val sendEntered = CountDownLatch(1)
+        val interrupted = CountDownLatch(1)
+        val sendGate = gate()
+        transport.onCall("chat.send") {
+            sendEntered.countDown()
+            sendGate.await(5, TimeUnit.SECONDS)
+            order += "chat.send"
+            InMemoryHubTransport.OK_REPLY
+        }
+        transport.onCall("interrupt") {
+            order += "interrupt"
+            interrupted.countDown()
+            InMemoryHubTransport.OK_REPLY
+        }
+        val conv = openCurrent("s-a")
+
+        conv.send("先发的消息")
+        assertTrue("chat.send 应已到达中枢", sendEntered.await(5, TimeUnit.SECONDS))
+        conv.interrupt()
+        assertTrue("停止不等还在发的消息", interrupted.await(5, TimeUnit.SECONDS))
+        sendGate.countDown()
+        settle()
+        assertEquals(listOf("interrupt", "chat.send", "interrupt"), order.toList())
+
+        // 没有在发的消息时只停一次
+        order.clear()
+        conv.interrupt()
+        settle()
+        assertEquals(listOf("interrupt"), order.toList())
     }
 
     @Test

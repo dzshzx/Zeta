@@ -8,6 +8,7 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 - **公共协议类型放 `helper/sessionproto`**：只放类型、常量与纯函数，不依赖核心其余包，供核心与 Go 客户端共用，不各写一份。
 - **回复中发送与排队元数据（`conv.send` / `conv.state`）**：
   - `conv.send` 的 `busy_mode` 可选值：`after_step`（默认，当前步骤完成后发送）、`interrupt`（立即打断当前轮并重开新轮）、`after_turn`（暂扣在核心会话层，整轮 `result` 后再开启新轮）；旧字段 `steer: true` 在 `busy_mode` 为空时按 `interrupt` 兼容。
+  - `conv.interrupt` 只停核心已经收到的：客户端在消息还没送到时点停止，要在那条消息送到后再停一次。停止和消息一起到达命令行工具时，这一轮不会开始，也没有 `result`，只有这条消息的 `cancelled`；核心把它放回输入框，按已停止结束。
   - `conv.state` 的 `queued[]` 各项携带 `wait_mode`（`after_step` / `interrupt` / `after_turn`）与 `can_cancel`（布尔值，缺失按 `true`）：声明 `step_inject_non_cancellable_v1` 能力的引擎（Codex、Antigravity）在 `after_step` 提前递入子进程后标 `can_cancel: false`，两端据此隐藏/禁用单条撤回与删除入口，仅保留 `conv.steer`（立即打断并发送）。
 - **本轮开始时刻（`conv.state.turn_started_at`）**：核心在每轮开始时（发出消息、Claude Code 自己起一轮、排队消息接着开始）按主机时钟记下，在忙时下发，闲着为 0。中枢拿它与执行树根节点的 `startedAt`（同一台主机的时钟，取自工具记录）比较，判定本轮派出的子代理，按秒取整（Antigravity 记录只精确到秒），只认核心报的忙碌。核心接回托管进程时不知道本轮何时开始，下发 0，此时只按在跑的节点算。
 - **工作流（Claude Code 的 Workflow）与协同队伍（Antigravity swarm）不混进执行树**：`conv.agent_tree` 推送仍带工作流的节点，`sessionproto.SplitWorkflowNodes` 把它们分出来，`AgentTreeState.Workflows` 单独给每次运行的进度，`Roots` 与各计数只管其余的。在跑时以后台任务的进度为准（有没开始的阶段和排队的），结束后以磁盘上的整份结果为准。
