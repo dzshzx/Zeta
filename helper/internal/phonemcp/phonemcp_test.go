@@ -38,13 +38,10 @@ func echoServer(t *testing.T, name string) net.Listener {
 	return l
 }
 
-func testBridge(woke *[]string, onWake func()) Bridge {
+func testBridge(woke *[]string) Bridge {
 	b := RealBridge
 	b.Wake = func(_ context.Context, pkg string) error {
 		*woke = append(*woke, pkg)
-		if onWake != nil {
-			onWake()
-		}
 		return nil
 	}
 	b.Wait = 30 * time.Second
@@ -58,7 +55,7 @@ func TestPhoneMCPRelays(t *testing.T) {
 	defer l.Close()
 	var woke []string
 	var out, errOut bytes.Buffer
-	code := Run(testBridge(&woke, nil), []string{pkg, "desk-1"}, io.NopCloser(strings.NewReader("{\"id\":1}\n{\"id\":2}\n")), &out, &errOut)
+	code := Run(testBridge(&woke), []string{pkg, "desk-1"}, io.NopCloser(strings.NewReader("{\"id\":1}\n{\"id\":2}\n")), &out, &errOut)
 	if code != 0 {
 		t.Fatalf("退出码 %d：%s", code, errOut.String())
 	}
@@ -73,7 +70,7 @@ func TestPhoneMCPRelays(t *testing.T) {
 func TestPhoneMCPWaitsForWake(t *testing.T) {
 	pkg := fmt.Sprintf("com.example.w%d", os.Getpid())
 	var woke []string
-	b := testBridge(&woke, nil)
+	b := testBridge(&woke)
 	attempts := 0
 	b.Dial = func(ctx context.Context, name string) (net.Conn, error) {
 		attempts++
@@ -99,7 +96,7 @@ func TestPhoneMCPWaitsForWake(t *testing.T) {
 func TestPhoneMCPGivesUp(t *testing.T) { synctest.Test(t, testPhoneMCPGivesUp) }
 func testPhoneMCPGivesUp(t *testing.T) {
 	var woke []string
-	b := testBridge(&woke, nil)
+	b := testBridge(&woke)
 	b.Wait = 101 * time.Millisecond
 	b.Wake = func(ctx context.Context, _ string) error { <-ctx.Done(); return ctx.Err() }
 	first := true
@@ -137,7 +134,7 @@ func TestPhoneMCPRejectsBadPackage(t *testing.T) {
 	for _, args := range [][]string{nil, {"zeta"}, {"com.x;rm"}, {"a.b", "c d"}, {"a.b", "c", "d"}} {
 		var woke []string
 		var out, errOut bytes.Buffer
-		if code := Run(testBridge(&woke, nil), args, io.NopCloser(strings.NewReader("")), &out, &errOut); code != 1 || len(woke) != 0 {
+		if code := Run(testBridge(&woke), args, io.NopCloser(strings.NewReader("")), &out, &errOut); code != 1 || len(woke) != 0 {
 			t.Fatalf("%v：退出码 %d，叫起 %v", args, code, woke)
 		}
 	}
@@ -150,7 +147,7 @@ func TestPhoneMCPJoinsInputOnDisconnect(t *testing.T) {
 		input, w := io.Pipe()
 		defer w.Close()
 		var woke []string
-		b := testBridge(&woke, nil)
+		b := testBridge(&woke)
 		b.Dial = func(context.Context, string) (net.Conn, error) { return client, nil }
 		if code := Run(b, []string{"com.example.app"}, input, io.Discard, io.Discard); code != 0 {
 			t.Fatal(code)

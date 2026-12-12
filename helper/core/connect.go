@@ -13,8 +13,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/ready"
 )
 
-// startWait 是拉起核心后最多等多久它听上。
-var startWait = 5 * time.Second
+// startWait 是拨号、必要时启动核心、读取问候共用的总时限。
+const startWait = 5 * time.Second
 
 // maxLog：日志超过这么大时，下次拉起核心前清空（核心起不来、反复拉起时不至于一直长）。
 const maxLog = 1 << 20

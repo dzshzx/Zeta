@@ -144,8 +144,8 @@ func TestWatchCoalescesBurstsAndJoinsOnUnwatch(t *testing.T) {
 		if pushes.Load() != 1 {
 			t.Fatalf("初始推送 %d 次", pushes.Load())
 		}
+		writeLinesForTest(t, e.Root+"/-w/aaaaaaaa-0000-0000-0000-000000000001.jsonl", `{"type":"user","message":{"content":"消息"}}`)
 		for i := range 10 {
-			writeLinesForTest(t, e.Root+"/-w/aaaaaaaa-0000-0000-0000-000000000001.jsonl", `{"type":"user","message":{"content":"消息"}}`)
 			events <- true
 			synctest.Wait()
 			if i < 9 {
