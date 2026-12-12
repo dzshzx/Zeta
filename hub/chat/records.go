@@ -27,7 +27,7 @@ type recordKey struct{ items, tasks, tree, swarm uint64 }
 
 func (c *Conversation) recordsLocked() map[string]CrewGroup {
 	r := c.revs
-	key := recordKey{r.ItemsStruct, r.Tasks, r.AgentTree, r.Swarm}
+	key := recordKey{r.RecordSteps, r.Tasks, r.AgentTree, r.Swarm}
 	if key != c.recordKey {
 		c.recordKey = key
 		c.records = c.state.crewGroups(c.items)
@@ -38,9 +38,9 @@ func (c *Conversation) recordsLocked() map[string]CrewGroup {
 func (s State) crewGroups(list []items.Item) map[string]CrewGroup {
 	runs := map[string][]string{}
 	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
-		id, step := r.ID, r.ToolUseID
+		id, step := workflowID(r, t), r.ToolUseID
 		if t != nil {
-			id, step = t.ID, cmp.Or(step, t.ToolUseID)
+			step = cmp.Or(step, t.ToolUseID)
 		}
 		if step != "" {
 			runs[step] = append(runs[step], id)
@@ -74,4 +74,22 @@ func (s State) crewGroups(list []items.Item) map[string]CrewGroup {
 		}
 	}
 	return out
+}
+
+func containsSteps(list []items.Item) bool {
+	return slices.ContainsFunc(list, func(it items.Item) bool { return len(it.Steps) > 0 })
+}
+
+// 仅更新工具的进度、结果或耗时时，不用遍历历史、重发记录行。
+func changesRecordSteps(before []items.Step, patch items.StepPatch) bool {
+	if len(patch.Append) > 0 {
+		return true
+	}
+	for _, u := range patch.Updates {
+		prev := before[u.Index]
+		if prev.ID != u.Step.ID || prev.Swarm != u.Step.Swarm {
+			return true
+		}
+	}
+	return false
 }

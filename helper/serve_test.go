@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/internal/ready"
@@ -562,22 +563,12 @@ func TestClosingServeInterruptsBlockedRelay(t *testing.T) {
 
 func installTestCore(t *testing.T, e *env) {
 	t.Helper()
-	src, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dst := filepath.Join(e.Home, ".cache", e.Name, "bin", "zeta-helper-test")
 	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(src, dst); err != nil {
-		data, err := os.ReadFile(src)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(dst, data, 0700); err != nil {
-			t.Fatal(err)
-		}
+	if err := fsutil.LinkExecutable(dst); err != nil {
+		t.Fatal(err)
 	}
 	saved := coreExecutable
 	coreExecutable = func() (string, error) { return dst, nil }

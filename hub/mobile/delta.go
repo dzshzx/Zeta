@@ -45,23 +45,24 @@ type StateDelta struct {
 }
 
 type convCursor struct {
-	Gen       uint64 `json:"g,omitempty"`
-	Meta      uint64 `json:"m,omitempty"`
-	ConnProb  uint64 `json:"p,omitempty"`
-	ItemSeq   uint64 `json:"i,omitempty"`
-	Core      uint64 `json:"c,omitempty"`
-	Conn      uint64 `json:"n,omitempty"`
-	Cmd       uint64 `json:"cm,omitempty"`
-	Usage     uint64 `json:"u,omitempty"`
-	Tasks     uint64 `json:"tk,omitempty"`
-	Todos     uint64 `json:"td,omitempty"`
-	Art       uint64 `json:"ar,omitempty"`
-	Swarm     uint64 `json:"sw,omitempty"`
-	AgentTree uint64 `json:"at,omitempty"`
-	Watched   uint64 `json:"wt,omitempty"`
-	Prompts   uint64 `json:"pr,omitempty"`
-	Queued    uint64 `json:"q,omitempty"`
-	Comp      uint64 `json:"cp,omitempty"`
+	Gen         uint64 `json:"g,omitempty"`
+	Meta        uint64 `json:"m,omitempty"`
+	ConnProb    uint64 `json:"p,omitempty"`
+	ItemSeq     uint64 `json:"i,omitempty"`
+	RecordSteps uint64 `json:"rs,omitempty"`
+	Core        uint64 `json:"c,omitempty"`
+	Conn        uint64 `json:"n,omitempty"`
+	Cmd         uint64 `json:"cm,omitempty"`
+	Usage       uint64 `json:"u,omitempty"`
+	Tasks       uint64 `json:"tk,omitempty"`
+	Todos       uint64 `json:"td,omitempty"`
+	Art         uint64 `json:"ar,omitempty"`
+	Swarm       uint64 `json:"sw,omitempty"`
+	AgentTree   uint64 `json:"at,omitempty"`
+	Watched     uint64 `json:"wt,omitempty"`
+	Prompts     uint64 `json:"pr,omitempty"`
+	Queued      uint64 `json:"q,omitempty"`
+	Comp        uint64 `json:"cp,omitempty"`
 }
 
 type deltaCursor struct {
@@ -307,16 +308,17 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 		env.models ||
 		env.accounts
 	return chatFieldMask{
-		commands:  u.Revs.Commands != prevCC.Cmd,
-		tasks:     u.Revs.Tasks != prevCC.Tasks,
-		todos:     u.Revs.Todos != prevCC.Todos,
-		artifacts: u.Revs.Artifacts != prevCC.Art,
-		swarm:     u.Revs.Swarm != prevCC.Swarm,
-		agentTree: u.Revs.AgentTree != prevCC.AgentTree || (u.Revs.Swarm != prevCC.Swarm && u.State.AgentTree != nil),
-		crews:     u.Revs.Tasks != prevCC.Tasks || u.Revs.Swarm != prevCC.Swarm || u.Revs.AgentTree != prevCC.AgentTree,
-		prompts:   u.Revs.Prompts != prevCC.Prompts,
-		rawQueued: u.Revs.Queued != prevCC.Queued,
-		composer:  (isFG != wasFG) || (isFG && composerDirty),
+		commands:    u.Revs.Commands != prevCC.Cmd,
+		tasks:       u.Revs.Tasks != prevCC.Tasks,
+		todos:       u.Revs.Todos != prevCC.Todos,
+		artifacts:   u.Revs.Artifacts != prevCC.Art,
+		swarm:       u.Revs.Swarm != prevCC.Swarm,
+		agentTree:   u.Revs.AgentTree != prevCC.AgentTree || (u.Revs.Swarm != prevCC.Swarm && u.State.AgentTree != nil),
+		crews:       u.Revs.Tasks != prevCC.Tasks || u.Revs.Swarm != prevCC.Swarm || u.Revs.AgentTree != prevCC.AgentTree,
+		recordSteps: u.Revs.RecordSteps != prevCC.RecordSteps,
+		prompts:     u.Revs.Prompts != prevCC.Prompts,
+		rawQueued:   u.Revs.Queued != prevCC.Queued,
+		composer:    (isFG != wasFG) || (isFG && composerDirty),
 	}
 }
 
@@ -326,23 +328,24 @@ func convCursorFromUpdate(gen, meta, connProb uint64, u chat.Update) convCursor 
 
 func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq uint64) convCursor {
 	return convCursor{
-		Gen:       gen,
-		Meta:      meta,
-		ConnProb:  connProb,
-		ItemSeq:   itemSeq,
-		Core:      r.Core,
-		Conn:      r.Connected,
-		Cmd:       r.Commands,
-		Usage:     r.Usage,
-		Tasks:     r.Tasks,
-		Todos:     r.Todos,
-		Art:       r.Artifacts,
-		Swarm:     r.Swarm,
-		AgentTree: r.AgentTree,
-		Watched:   r.Watched,
-		Prompts:   r.Prompts,
-		Queued:    r.Queued,
-		Comp:      r.Composer,
+		Gen:         gen,
+		Meta:        meta,
+		ConnProb:    connProb,
+		ItemSeq:     itemSeq,
+		RecordSteps: r.RecordSteps,
+		Core:        r.Core,
+		Conn:        r.Connected,
+		Cmd:         r.Commands,
+		Usage:       r.Usage,
+		Tasks:       r.Tasks,
+		Todos:       r.Todos,
+		Art:         r.Artifacts,
+		Swarm:       r.Swarm,
+		AgentTree:   r.AgentTree,
+		Watched:     r.Watched,
+		Prompts:     r.Prompts,
+		Queued:      r.Queued,
+		Comp:        r.Composer,
 	}
 }
 

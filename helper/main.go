@@ -68,15 +68,6 @@ var (
 )
 
 func main() {
-	if len(os.Args) == 2 {
-		switch os.Args[1] {
-		case "serve", "core", "core-takeover":
-			if err := checkInstallDir(harness.NewEnv()); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-		}
-	}
 	info := buildInfo()
 	agybridge.ClientVersion = info.Version
 	if len(os.Args) > 0 && filepath.Base(os.Args[0]) == phonehub.ServerName {
@@ -96,14 +87,6 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		os.Exit(runHostDaemon(os.Args[2:]))
-	}
-	if len(os.Args) == 2 && os.Args[1] == "serve" {
-		_ = cmdServe(harness.NewEnv(), serveIdle, relayFile(os.Stdin, os.O_RDONLY), relayFile(os.Stdout, os.O_WRONLY))
-		os.Exit(0)
-	}
-	if len(os.Args) == 2 && os.Args[1] == "core" {
-		e := harness.NewEnv()
-		os.Exit(runCore(e, coreHandler, coreIdle))
 	}
 	os.Exit(runWithIO(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
@@ -219,6 +202,22 @@ func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	e := harness.NewEnv()
+	if len(args) == 1 {
+		switch args[0] {
+		case "serve", "core", "core-takeover":
+			if err := checkInstallDir(e); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			if args[0] == "core" {
+				return runCore(e, coreHandler, coreIdle)
+			}
+			if args[0] == "serve" {
+				_ = cmdServe(e, serveIdle, relayFile(os.Stdin, os.O_RDONLY), relayFile(os.Stdout, os.O_WRONLY))
+				return 0
+			}
+		}
+	}
 	o := fsutil.NewEmitter(stdout)
 	err := runCommand(e, o, args)
 	o.Flush()

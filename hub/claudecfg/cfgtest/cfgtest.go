@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/testinput"
 )
 
@@ -163,7 +164,7 @@ func Start(t testing.TB) *Serve {
 		defer close(readDone)
 		s.read(lines)
 	}()
-	if _, err := s.Call(t.Context(), "core.client", map[string]any{"protocol": 2}); err != nil {
+	if _, err := s.Call(t.Context(), "core.client", map[string]any{"protocol": hostlink.Protocol}); err != nil {
 		t.Fatal(err)
 	}
 	s.calls = nil

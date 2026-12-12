@@ -271,8 +271,7 @@ data class HarnessDesc(
     val loginTakesUrl: Boolean
         get() = login == LOGIN_CODE_OR_URL
 
-    val permissionModes: List<String>
-        get() = permissionModeOptions.map { it.value }
+    val permissionModes: List<String> = permissionModeOptions.map { it.value }
 
     fun permissionModeOption(value: String?): HarnessOption? = value?.let { v ->
         permissionModeOptions.firstOrNull { it.value == v }

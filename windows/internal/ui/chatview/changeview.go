@@ -123,7 +123,7 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 	if p.Trigger.Changed() {
 		ch.list.HoldPlace()
 	}
-	path := s.FilePath()
+	path := s.Path
 	trigger := widget.Surface{Shape: widget.ShapeControl}.Paint(p.Trigger).FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if path != "" {
 		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
