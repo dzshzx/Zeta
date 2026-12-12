@@ -68,3 +68,39 @@ func TestSessionWatchCatchesDirCreatedWhileRegistering(t *testing.T) {
 		t.Fatalf("没有监听刚建的项目目录，已监听 %v", slices.Sorted(maps.Keys(w.watched)))
 	}
 }
+
+// 项目目录删掉又建、或挪走换了新的，中间没来得及重新登记：路径没变，监听要换到新目录上。
+func TestSessionWatchFollowsRecreatedDir(t *testing.T) {
+	for what, remove := range map[string]func(string) error{
+		"删掉": os.Remove,
+		"挪走": func(dir string) error { return os.Rename(dir, dir+".old") },
+	} {
+		e := harness.NewEnvAt(t.TempDir(), "zeta")
+		dir := e.Root + "/-p"
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		w := &SessionWatch{e: e, watched: map[string]watch{}}
+		w.open()
+		if w.notify == nil {
+			t.Fatal("inotify 打不开")
+		}
+		defer w.notify.Close()
+		w.ensureWatches(w.wantedDirs)
+		before := w.watched[dir]
+		w.ensureWatches(w.wantedDirs)
+		if w.watched[dir] != before {
+			t.Fatalf("目录没变，登记却从 %v 变成 %v", before, w.watched[dir])
+		}
+		if err := remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		w.ensureWatches(w.wantedDirs)
+		if w.watched[dir].wd == before.wd {
+			t.Fatalf("%s重建后还指着原来的目录", what)
+		}
+	}
+}

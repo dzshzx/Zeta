@@ -254,21 +254,25 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 
 // waitURL 等登录进程给出授权网址；进程没给就退出了，或等过 URLWait（这时杀掉它）时返回错误。
 func (r *loginRun) waitURL() (string, error) {
+	timedOut := false
 	select {
 	case u := <-r.url:
 		return u, nil
 	case <-r.done:
-		// 给出网址后马上退出的，两个通道会同时就绪；网址在 done 关闭前已发出，以它为准。
-		select {
-		case u := <-r.url:
-			return u, nil
-		default:
-			return "", r.failure(locales.Err("errLoginNoURL"))
-		}
 	case <-time.After(r.timeouts.URLWait):
+		timedOut = true
+	}
+	// 网址和另外两件事可能同时就绪（给出网址后马上退出的，网址在 done 关闭前已发出）；有网址就以它为准。
+	select {
+	case u := <-r.url:
+		return u, nil
+	default:
+	}
+	if timedOut {
 		r.kill()
 		return "", locales.Err("errLoginURLTimeout")
 	}
+	return "", r.failure(locales.Err("errLoginNoURL"))
 }
 
 // watch 等登录进程退出后收尾：进程以 0 退出就调 Finish 保存新账号（最多 FinishWait），否则中止。

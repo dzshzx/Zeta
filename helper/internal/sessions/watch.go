@@ -300,13 +300,18 @@ func (w *SessionWatch) syncWatches(want map[string]uint32) (added bool) {
 		}
 	}
 	for dir, mask := range want {
-		if _, ok := w.watched[dir]; ok {
-			continue
-		}
+		// 已登记的也再登记一次：还是原来那个目录时内核给回同一个编号；删掉重建、挪走换新的，编号会变。
 		wd, err := syscall.InotifyAddWatch(fd, dir, mask)
 		if err != nil {
 			w.blind = true
 			continue
+		}
+		have, ok := w.watched[dir]
+		if ok && have.wd == int32(wd) {
+			continue
+		}
+		if ok {
+			_, _ = syscall.InotifyRmWatch(fd, uint32(have.wd))
 		}
 		w.watched[dir] = watch{wd: int32(wd), mask: mask}
 		added = true
