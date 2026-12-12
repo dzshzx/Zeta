@@ -344,7 +344,7 @@ func formatPlanType(raw string) string {
 		return "ChatGPT Business"
 	case "self_serve_business_prolite":
 		return "ChatGPT Business Premium"
-	case "business", "enterprise", "ent26", "enterprise_cbp_usage_based":
+	case "business", "enterprise", "ent26", "enterprise_cbp_usage_based", "hc_consumption", "law", "finserv":
 		return "ChatGPT Enterprise"
 	case "enterprise_cbp_automation":
 		return "ChatGPT Enterprise (Automation)"
@@ -354,6 +354,10 @@ func formatPlanType(raw string) string {
 		return "ChatGPT Edu Plus"
 	case "edu_pro":
 		return "ChatGPT Edu Pro"
+	case "sci":
+		return "ChatGPT Academic Researchers"
+	case "sci_plus":
+		return "ChatGPT Academic Researchers Plus"
 	default:
 		return s
 	}
