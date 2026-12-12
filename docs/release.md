@@ -16,12 +16,14 @@ gh workflow run release.yml --repo dzshzx/Zeta --ref master -f bump=patch   # �
 - `-f dry_run=true`：只构建、签名并核对，不打 tag、不发布。
 - `-f hosted_gate=true`：本机 runner 不在线时加。不加时构建等本机 runner 上线才开始。先用 `gh api repos/dzshzx/Zeta/actions/runners --jq '.runners[] | [.name, .status] | @tsv'` 查：有登记的 runner 且全部是 `offline` 才算不在线。
 
-`gh workflow run` 打印这次运行的网址，末尾的数字是运行编号。用它等运行结束，再看发布的版本：
+`gh workflow run` 打印这次运行的网址，末尾的数字是运行编号。日常发版只确认运行成功、版本号符合预期、附件齐全，不下载 APK 或 MSI。
 
 ```sh
 gh run watch <运行编号> --repo dzshzx/Zeta --exit-status
-gh release view --repo dzshzx/Zeta --json tagName,url
+gh release view --repo dzshzx/Zeta --json tagName,url,assets --jq '.tagName, .url, (.assets[] | [.name, .state, .size] | @tsv)'
 ```
+
+附件应包含本版 APK 和 MSI、各自的 `.sha256`、`update.json` 和 `update.json.sig`、Linux amd64 和 arm64 两份 zeta-helper 压缩包。每个附件的状态应为 `uploaded`，大小应大于零。
 
 运行失败时，用 `gh run view <运行编号> --repo dzshzx/Zeta --log-failed` 看失败的 job，修好后用同一条命令重跑。头提交上已有 tag 但 Release 没发布时，重跑沿用这个版本续发。两次发版按 `concurrency` 排队，同一个提交已发过版时第二次在 `version` 一步失败，不会重复发布。
 
@@ -49,5 +51,9 @@ gh release view --repo dzshzx/Zeta --json tagName,url
 ## 排障与人工核对
 
 - **签名/打包报证书或公钥不匹配**：Secret 与 `release/` 文件不是同一套；切勿只改仓内公钥了事（会破坏旧桌面版验签）。
-- **核对 Release**：`gh release download vX.Y.Z --repo dzshzx/Zeta --dir <空目录> --pattern 'Zeta-v*.apk' --pattern 'Zeta-v*.apk.sha256' --pattern update.json && go -C tools/release run . check-download -dir <空目录>`。
+- 仅在下载异常或发版流程变更后，按需下载受影响的安装包核验。核对 Android 版时单独使用空目录，里面不能放 MSI。
+
+  ```sh
+  gh release download vX.Y.Z --repo dzshzx/Zeta --dir <空目录> --pattern 'Zeta-v*.apk' --pattern 'Zeta-v*.apk.sha256' --pattern update.json && go -C tools/release run . check-download -dir <空目录>
+  ```
 - **模拟器试测应用内更新**：测试版可用 `vd prefs-set updateDevManifest=http://10.0.2.2:<端口>/update.json updateDevCert=<调试证书SHA256>`（`BuildConfig.TEST_BUILD` 守门，正式版 R8 裁剪）。
