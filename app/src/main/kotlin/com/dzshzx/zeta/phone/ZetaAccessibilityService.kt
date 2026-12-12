@@ -53,10 +53,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         instance = this
         // 悬浮层的 snapshotFlow 靠它收到状态变化：这个服务可能比任何界面都先起来
         SnapshotNotifier.ensureStarted()
-        // 顶部状态胶囊和主屏边缘光都挂在这个服务上；锁屏时收起，先把锁屏状态备好
         ScreenLock.attach(this)
-        // 悬浮层要用 hub。用户刚把 Zeta 从最近任务划掉、系统为了这个服务把进程拉起来时不为它们去建 hub
-        // （建了就会连远程主机、接着发通知），等 hub 因为别的事建出来再挂，见 SwipedAway
         if (ZetaRuntime.ifCreated() == null && SwipedAway.lastExit(this)) {
             DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
             Notifier.clearProgress(this)
@@ -100,7 +97,6 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // 为后台屏幕禁了音频焦点的应用出现在主屏上（用户自己打开的）：改回去
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         ScreenLock.onWindowChanged()
         AudioFocusGuard.current?.onWindowShown(event.packageName?.toString(), event.displayId) {
@@ -165,8 +161,6 @@ class ZetaAccessibilityService : AccessibilityService() {
                 }
             }
     }
-
-    // ---- 手势 ----
 
     /**
      * 沿 [path] 做一次手势，等它做完。返回是否完成。[pressMs] 大于 0 时先在起点按住不动这么久再走（拖动：按住拿起，再挪过去）。 [holdMs] 大于 0
@@ -233,7 +227,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 做 [block]（参数是不是在主屏上）：主屏上的手势经过胶囊时，先请胶囊让开（上移淡出、不接收触摸，否则会被它截走），等动画走完再做。 */
     private inline fun clearOfCapsule(
         displayId: Int,
         path: Path,
@@ -266,7 +259,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 几段（路径和时长）接成不抬手的一笔：每段一个手势，依次派发。 */
     private fun chained(displayId: Int, parts: List<Pair<Path, Long>>): List<GestureDescription> {
         var stroke: GestureDescription.StrokeDescription? = null
         return parts.mapIndexed { i, (part, ms) ->
@@ -279,7 +271,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 派发一段手势并等它做完。返回是否完成。 */
     private fun dispatchAndWait(description: GestureDescription, durationMs: Long): Boolean {
         val done = CountDownLatch(1)
         var completed = false
@@ -318,7 +309,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         )
     }
 
-    /** 手势路径（逐点取样，向外放宽一点）有没有碰到胶囊。 */
     private fun crossesCapsule(path: Path): Boolean {
         val capsule = OverlayBridge.capsuleBounds ?: return false
         val margin = CLEARANCE_MARGIN_DP * resources.displayMetrics.density
@@ -341,14 +331,13 @@ class ZetaAccessibilityService : AccessibilityService() {
         } while (measure.nextContour())
         if (sampled) return false
         // 点按只有一个 moveTo，量不出长度：按路径的外框算
-        val bounds = RectF().also(path::computeBounds)
+        val bounds = RectF().also { path.computeBounds(it, true) }
         return bounds.left <= area.right &&
             area.left <= bounds.right &&
             bounds.top <= area.bottom &&
             area.top <= bounds.bottom
     }
 
-    // 让路的计数：多个手势（或截图兜底）同时要胶囊让开时，最后一个结束后才回来
     private val yieldLock = Any()
     private var yieldHolds = 0
     private var yieldedAt = 0L
@@ -356,7 +345,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         synchronized(yieldLock) { if (yieldHolds == 0) OverlayBridge.yielded.value = false }
     }
 
-    /** 请胶囊让开，返回还要等多久它才让完（已经让开着就不用再等）。 */
     private fun holdCapsule(): Long =
         synchronized(yieldLock) {
             main.removeCallbacks(restoreCapsule)
@@ -369,7 +357,6 @@ class ZetaAccessibilityService : AccessibilityService() {
             (yieldedAt + YIELD_ANIMATION_MS - now).coerceAtLeast(0L)
         }
 
-    /** 让胶囊回来。恢复带去抖（照 Eta）：动作之后通常紧接着看一眼屏幕、再做下一步， 连续的点按、滑动只在最后一次之后才回来，胶囊不会随每一步上下闪。 */
     private fun releaseCapsule(delayMs: Long) =
         synchronized(yieldLock) {
             yieldHolds = (yieldHolds - 1).coerceAtLeast(0)
@@ -378,8 +365,6 @@ class ZetaAccessibilityService : AccessibilityService() {
                 main.postDelayed(restoreCapsule, delayMs)
             }
         }
-
-    // ---- 截图 ----
 
     /**
      * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），Claude 看到的只有屏幕上的应用本身。
@@ -437,7 +422,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 这块屏上此刻有没有 Zeta 自己的悬浮层。 */
     private fun overlaysShown(displayId: Int, windows: List<AccessibilityWindowInfo>): Boolean {
         // 触摸穿透的窗口（边缘光、触摸指示）不一定出现在无障碍窗口列表里，所以也问一下它们自己
         if (
@@ -470,7 +454,6 @@ class ZetaAccessibilityService : AccessibilityService() {
     /** 要截的一个窗口。[frame] 是窗口内容在屏上的位置（根节点的范围），[bounds] 是无障碍报的（触摸）范围。 */
     private class Target(val id: Int, val frame: Rect, val bounds: Rect, val critical: Boolean)
 
-    /** 逐窗口截图再拼起来，跳过 Zeta 自己的浮层。 */
     private fun compositeShot(displayId: Int, windows: List<AccessibilityWindowInfo>): Shot {
         // 别的进程建的虚拟屏应用自己查不到尺寸：按各窗口的范围估
         val size =
@@ -567,7 +550,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 黑底上按层级从下往上画各个窗口。 */
     private fun merge(size: Point, targets: List<Target>, bitmaps: Map<Int, Bitmap>): Bitmap? =
         runCatching {
             val output = Bitmap.createBitmap(size.x, size.y, Bitmap.Config.ARGB_8888)
@@ -615,7 +597,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         return size.takeIf { it.x > 0 && it.y > 0 }
     }
 
-    /** 整屏截一张。 */
     private fun displayShot(displayId: Int): Bitmap? {
         val done = CountDownLatch(1)
         var bitmap: Bitmap? = null
@@ -655,21 +636,16 @@ class ZetaAccessibilityService : AccessibilityService() {
         var instance: ZetaAccessibilityService? = null
             private set
 
-        /** 运行时建出来后给那时连着的服务挂悬浮层。不拿着某一个服务实例：服务断开重连后登记的还是这同一个。 */
         private val attachWhenRuntimeCreated: (ZetaRuntime) -> Unit = {
             instance?.attachOverlays()
         }
 
-        /** 手势路径向外放宽多少再和胶囊比（照 Eta 胶囊触摸范围的余量，略放大）。 */
         private const val CLEARANCE_MARGIN_DP = 12f
 
-        /** 胶囊让路的动画时长（照 Eta：180ms 上移淡出）；等它走完再注入，触摸穿透也已经生效。 */
         private const val YIELD_ANIMATION_MS = 180L
 
-        /** 最后一个手势结束后多久胶囊回来（照 Eta 900ms）。 */
         private const val RESTORE_AFTER_GESTURE_MS = 900L
 
-        /** 截图兜底时至少等这么久，让藏起来的边缘光、触摸指示真正从屏上消失。 */
         private const val ASIDE_SETTLE_MS = 120L
     }
 }

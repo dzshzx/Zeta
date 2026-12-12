@@ -12,8 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
@@ -32,6 +31,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSsh
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -65,10 +65,8 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private val Vias = listOf(RemoteHost.Via.Direct, RemoteHost.Via.Debian)
 
-/** 加一台主机时连接检查的结果，给对话框显示。 */
 private class ProbeNotice(val title: String, val message: String)
 
-/** 正在连的地址，和是从哪一行加的（那一行显示「正在连接」）。同一时间只连一个。 */
 private class Probing(val target: String, val fromConfig: Boolean)
 
 /**
@@ -85,10 +83,9 @@ fun RemoteHostsScreen(
     val deviceSettings = LocalDeviceSettings.current
     val ssh = LocalSsh.current
     val scope = rememberCoroutineScope()
-    @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val hosts = deviceSettings.remoteHosts
     val debian = deviceSettings.usable(Backends.LOCAL)
-    // Zeta 的密钥：第一次打开时从 Keystore 取（没有就生成），取不到时是原因
     var key by remember { mutableStateOf<Result<SshKey>?>(null) }
     var probing by remember { mutableStateOf<Probing?>(null) }
     var notice by remember { mutableStateOf<ProbeNotice?>(null) }
@@ -189,7 +186,7 @@ fun RemoteHostsScreen(
                 authorized = authorized,
                 onCopy = {
                     showingKey = false
-                    authorized?.let { clipboard.setText(AnnotatedString(it)) }
+                    authorized?.let { copyText(context, "ssh_public_key", it) }
                 },
                 onDismiss = { showingKey = false },
             )
@@ -230,7 +227,6 @@ fun RemoteHostsScreen(
     }
 }
 
-/** 构造添加成功后的提示。 */
 private fun addedNotice(
     host: RemoteHost,
     via: RemoteHost.Via,
@@ -249,7 +245,6 @@ private fun addedNotice(
     )
 }
 
-/** 输入地址加设备：有 Debian 时能选连法；直连要 Zeta 的密钥读得到。 */
 @Composable
 private fun TypeAddressDialog(
     show: Boolean,
@@ -305,7 +300,6 @@ private fun TypeAddressDialog(
     }
 }
 
-/** 「加设备」一组：从手机 Debian 的 ~/.ssh/config 选（有 Debian 时）、输入地址；正在连的那一行写着在连谁。 */
 @Composable
 private fun AddHostGroup(
     debian: Boolean,
@@ -339,13 +333,11 @@ private fun AddHostGroup(
     }
 }
 
-/** 正在从那一行（[fromConfig]：从 ~/.ssh/config 选的，还是输入的）加的设备：「正在连接 …」；不是这一行时是 null。 */
 private fun connecting(adding: Probing?, fromConfig: Boolean): String? =
     adding
         ?.takeIf { it.fromConfig == fromConfig }
         ?.let { Strings.setupRemoteConnectingTo(RemoteHosts.displayTarget(it.target)) }
 
-/** 手机 Debian 的 ~/.ssh/config 里能选的主机：读之前是 null，读不到时是原因。 */
 @Composable
 private fun rememberConfigHosts(reload: Int): Result<List<String>>? {
     val deviceSettings = LocalDeviceSettings.current
@@ -372,7 +364,6 @@ private fun rememberConfigHosts(reload: Int): Result<List<String>>? {
     return hosts
 }
 
-/** 从手机 Debian 的 ~/.ssh/config 里选一台（经 Debian 的 OpenSSH 连）：Host 行里的具体主机，[known] 里已经加过的不列。 */
 @Composable
 private fun SshConfigHostsScreen(
     known: Set<String>,
@@ -440,14 +431,11 @@ fun RemoteHostScreen(
     var disconnecting by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var check by remember { mutableStateOf<String?>(null) }
-    // 正在试着改成的连法
     var switching by remember { mutableStateOf<RemoteHost.Via?>(null) }
     var notice by remember { mutableStateOf<ProbeNotice?>(null) }
     val lastNotice = rememberRetained(notice)
-    // 直连时对方现在的主机公钥（和记下的不一样），等用户决定认不认
     var changedKey by remember { mutableStateOf<String?>(null) }
     val lastChangedKey = rememberRetained(changedKey)
-    // 删掉以后退场动画期间 host 已经是 null：用最后一份画
     LaunchedEffect(host) { if (host == null) onBack() }
 
     val directFlow =
@@ -587,7 +575,6 @@ fun RemoteHostScreen(
     }
 }
 
-/** 「连接」开关拨了：打开、或那台上没有对话在进行时直接照做；有对话在进行时先 [ask] 确认再断开。 */
 private fun connectOrAsk(
     deviceSettings: DeviceSettingsStore,
     conversations: ConversationStore,
@@ -651,7 +638,6 @@ private fun RemoteHostDialogs(
     )
 }
 
-/** 断开有对话在进行的主机前的确认：它们在那边接着跑。 */
 @Composable
 private fun DisconnectDialog(
     host: RemoteHost,
@@ -672,7 +658,6 @@ private fun DisconnectDialog(
     )
 }
 
-/** 发起连接方式切换：经 Debian 转直连走统一 Debian 配置迁移流程，其余先按目标连法探测再改。 */
 private fun launchViaSwitch(
     deviceSettings: DeviceSettingsStore,
     conversations: ConversationStore,
@@ -723,7 +708,6 @@ private fun launchViaSwitch(
     }
 }
 
-/** 经 Debian 的主机切直连前检查：Debian 需就绪（读配置和私钥）且该主机没有进行中的对话。 */
 private fun switchToDirectFromDebianRefusal(
     deviceSettings: DeviceSettingsStore,
     conversations: ConversationStore,
@@ -736,7 +720,6 @@ private fun switchToDirectFromDebianRefusal(
         else -> null
     }
 
-/** 改连法前先看能不能改：别名不能直连，Debian 要就绪，有对话在进行时不改。能改时为 null。 */
 private fun switchRefusal(
     deviceSettings: DeviceSettingsStore,
     conversations: ConversationStore,
@@ -753,7 +736,6 @@ private fun switchRefusal(
         else -> null
     }
 
-/** 探测成功后向中枢写回连法切换并更新本地状态，返回给用户看的结果。 */
 private suspend fun applyViaSwitch(
     deviceSettings: DeviceSettingsStore,
     conversations: ConversationStore,
@@ -788,7 +770,6 @@ private suspend fun applyViaSwitch(
     )
 }
 
-/** 「检查连接」一组；上次检查的结果写在下面。 */
 @Composable
 private fun CheckGroup(check: String?, checking: Boolean, switching: Boolean, onCheck: () -> Unit) {
     PreferenceGroup(footer = check) {
@@ -803,7 +784,6 @@ private fun CheckGroup(check: String?, checking: Boolean, switching: Boolean, on
     }
 }
 
-/** 「连接方式」下拉：经手机 Debian 或 Zeta 直连；[switching] 是正在试着改成的。 */
 @Composable
 private fun ViaChoice(
     host: RemoteHost,
@@ -823,7 +803,6 @@ private fun ViaChoice(
     )
 }
 
-/** 直连设备的「登录密钥」下拉：自动 / Zeta 的密钥 / 各已导入密钥。 */
 @Composable
 private fun LoginKeyChoice(
     host: RemoteHost,
@@ -865,7 +844,6 @@ private fun LoginKeyChoice(
     )
 }
 
-/** 主机页的「连接」一组：「连接」开关、自定义设备名、地址、连接方式、登录密钥、主机指纹、家目录、默认工作目录。 */
 @Composable
 private fun ConnectionGroup(
     host: RemoteHost,
@@ -913,7 +891,6 @@ private fun ConnectionGroup(
                 )
             }
         }
-        // 和上面的地址一样是只读的值，放在右侧（太长时省略）；默认工作目录点进去能改，路径放在说明里
         item { ValueRow(Strings.setupRemoteHome(), host.home) }
         item {
             ArrowPreference(

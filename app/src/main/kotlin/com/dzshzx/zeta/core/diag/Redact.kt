@@ -24,36 +24,26 @@ object Redact {
             }
         s =
             HEADER.replace(s) { m ->
-                val scheme = m.groupValues[5].takeIf { it.isNotEmpty() }?.let { "$it " }.orEmpty()
-                m.groupValues[1] +
-                    m.groupValues[2] +
-                    m.groupValues[1] +
-                    m.groupValues[3] +
-                    m.groupValues[4] +
-                    scheme +
-                    MASK
+                val (quote, name, separator, valueQuote, scheme) = m.destructured
+                val prefix = quote + name + quote + separator + valueQuote
+                if (scheme.isEmpty()) prefix + MASK else "$prefix$scheme $MASK"
             }
         s = URL_PASSWORD.replace(s) { m -> m.groupValues[1] + MASK + "@" }
         s =
             FLAG.replace(s) { m ->
-                if (!secretName(m.groupValues[1]) || literal(m.groupValues[4])) m.value
-                else
-                    m.groupValues[1] + m.groupValues[2] + m.groupValues[3] + MASK + m.groupValues[3]
+                val (flag, separator, quote, value) = m.destructured
+                if (!secretName(flag) || literal(value)) m.value
+                else flag + separator + quote + MASK + quote
             }
         s = keyValues(s)
         for ((pattern, replacement) in SHAPES) s = pattern.replace(s, replacement)
         return s
     }
 
-    /**
-     * 名字像机密的键值对打码。名字不像的，值里还可能嵌着别的键值对（`url: https://x/?token=…`、 JSON 字符串里转义过的
-     * JSON），对值再走一遍；值总比整段短，不会没完。
-     */
     private fun keyValues(text: String): String =
         KEY_VALUE.replace(text) { m ->
-            val name = m.groupValues[2]
-            val value = m.groupValues[4]
-            val prefix = m.groupValues[1] + name + m.groupValues[1] + m.groupValues[3]
+            val (quote, name, separator, value) = m.destructured
+            val prefix = quote + name + quote + separator
             when {
                 normalize(name) in HEADERS || literal(value) -> m.value
                 secretName(name) -> prefix + masked(value)
@@ -71,7 +61,6 @@ object Redact {
     private fun normalize(name: String): String =
         name.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
 
-    /** 不用打码的值：开关、空值、空串，或者已经打过码的。 */
     private fun literal(value: String): Boolean {
         val bare = value.removePrefix("\\").trim('"', '\'', '\\')
         return bare.isEmpty() ||
@@ -79,7 +68,6 @@ object Redact {
             bare.lowercase() in setOf("true", "false", "null", "none", "undefined")
     }
 
-    /** 保留值两边的引号（含转义过的引号），里面换成 [MASK]。 */
     private fun masked(value: String): String =
         when {
             value.startsWith("\\\"") -> "\\\"$MASK\\\""
@@ -109,7 +97,6 @@ object Redact {
             "auth",
         )
 
-    /** 这几个由 [HEADER] 处理过了，键值对那一步不再动。 */
     private val HEADERS = setOf("authorization", "proxyauthorization", "cookie", "setcookie")
 
     private val PRIVATE_KEY =
@@ -117,7 +104,6 @@ object Redact {
             "-----BEGIN ([A-Z0-9 ]*)PRIVATE KEY-----[\\s\\S]*?(?:-----END \\1PRIVATE KEY-----|\\z)",
         )
 
-    // 1 键名两边的引号，2 键名，3 分隔符，4 值前面的引号，5 方案名（Bearer 等）；值到行尾或引号为止
     private val HEADER =
         Regex(
             "(?i)(\\\\?[\"']?)\\b(proxy-authorization|authorization|set-cookie|cookie)\\1(\\s*[:=]\\s*)(\\\\?[\"']?)" +
@@ -129,7 +115,6 @@ object Redact {
     // 命令行参数：--api-key xxx、--token=xxx；-p 'xxx' 不算（名字不像机密）。值不以 - 开头，免得把下一个参数误当成值
     private val FLAG = Regex("(--?[A-Za-z][A-Za-z0-9-]*)(\\s+|=)([\"']?)([^\\s\"'-][^\\s\"']*)\\3")
 
-    // 1 键名两边的引号（可以是转义过的 \"），2 键名，3 分隔符，4 值
     private val KEY_VALUE =
         Regex(
             "(\\\\?[\"']|)([A-Za-z_][A-Za-z0-9_.-]{0,63})\\1(\\s*[:=]\\s*)" +

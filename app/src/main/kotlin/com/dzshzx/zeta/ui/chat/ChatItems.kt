@@ -37,8 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,6 +66,7 @@ import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -107,7 +107,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 聊天条目与子代理页、数字助理浮窗共享的水平缩进契约：[text] 是正文、气泡与普通提示留白，[card] 是卡片外缘留白。 */
 @Immutable data class ChatItemInsets(val text: Dp = 20.dp, val card: Dp = text)
 
-/** 当前列表上下文的聊天条目水平缩进：聊天页默认 `20.dp`，子代理页与浮窗在列表入口提供各自口径。 */
 val LocalChatItemInsets = staticCompositionLocalOf { ChatItemInsets() }
 
 private val UserBubbleShape =
@@ -129,7 +128,6 @@ fun UserBubble(
     editing: Boolean = false,
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
-    /** 收藏为常用指令。 */
     onSave: (() -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.text,
 ) {
@@ -138,28 +136,22 @@ fun UserBubble(
     else OwnUserBubble(item, modifier, editing, onEdit, onDelete, onSave, inset)
 }
 
-/** 会话消息收着时露出正文的前几行。 */
 private const val PeerCollapsedLines = 4
 
-/**
- * 另一个 Claude Code 会话发来的消息（会话互通）：和用户消息一样是 Claude 要回应的输入，所以靠右；但不是用户亲手写的，不用用户的气泡，用工作组那样的分组卡（Miuix
- * [Card]）：顶上一行图标和「来自对话 名字」，下面是正文。正文排出来超过 [PeerCollapsedLines] 行时默认收着，点顶上那行展开；对话内查找命中它时展开。 长按复制正文。
- */
 @Composable
 private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset: Dp) {
-    @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val text by rememberUpdatedState(item.text)
     val menu =
-        remember(clipboard) {
+        remember(context) {
             userMenuEntries(
-                onCopy = { clipboard.setText(AnnotatedString(text)) },
+                onCopy = { copyText(context, "text", text) },
                 onSave = null,
                 onEdit = null,
                 onDelete = null,
             )
         }
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    // 收着的那版排出来超过几行才算长、才能展开；展开后不再排收着的那版，所以记下来
     var long by remember(item.id, item.text) { mutableStateOf(false) }
     val query = LocalTextFinder.current?.query.orEmpty()
     val found = remember(item.text, query) { findOccurrences(item.text, query).isNotEmpty() }
@@ -179,7 +171,6 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset:
                 val peerTitle = peerSenderTitle(peer, item.peerHarness)
                 val openConversation = LocalOpenConversationLink.current
                 val peerSession = item.peerSession
-                // 标题行：消息气泡图标和「来自对话 名字」；正文长时末尾带展开箭头，点整行展开或收起
                 FoldHeaderRow(
                     icon = MiuixSymbolIcons.Community,
                     title = peerTitle,
@@ -206,10 +197,6 @@ internal fun peerSenderTitle(peer: String, harness: String?): String =
         ?.let { Strings.chatFromSessionWithHarness(Harnesses.shortTitle(it), peer) }
         ?: Strings.chatFromSession(peer)
 
-/**
- * 会话消息的正文：展开时是能被查找高亮的全文；收着时最多 [PeerCollapsedLines] 行，排不下时报 [onOverflow]。 不像用户自己的气泡那样按 Markdown
- * 着色：那份着色是为了和输入框里打字时看到的一样，这段文字不是在输入框里写的。
- */
 @Composable
 private fun PeerBody(item: UserItem, open: Boolean, onOverflow: () -> Unit) {
     val style =
@@ -241,7 +228,6 @@ private fun PeerBody(item: UserItem, open: Boolean, onOverflow: () -> Unit) {
     }
 }
 
-/** 用户自己发的消息：图片、附件和文字气泡，长按菜单见 [UserBubble]。 */
 @Composable
 private fun OwnUserBubble(
     item: UserItem,
@@ -252,7 +238,7 @@ private fun OwnUserBubble(
     onSave: (() -> Unit)?,
     inset: Dp,
 ) {
-    @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val text by rememberUpdatedState(item.text)
     val edit by rememberUpdatedState(onEdit)
     val delete by rememberUpdatedState(onDelete)
@@ -260,9 +246,9 @@ private fun OwnUserBubble(
     val hasText = item.text.isNotEmpty()
     val canSave = onSave != null && item.text.isNotBlank()
     val menu =
-        remember(hasText, onEdit != null, onDelete != null, canSave, clipboard) {
+        remember(hasText, onEdit != null, onDelete != null, canSave, context) {
             userMenuEntries(
-                onCopy = if (hasText) ({ clipboard.setText(AnnotatedString(text)) }) else null,
+                onCopy = if (hasText) ({ copyText(context, "text", text) }) else null,
                 onSave = if (canSave) ({ save?.invoke() }) else null,
                 onEdit = if (onEdit != null) ({ edit?.invoke() }) else null,
                 onDelete = if (onDelete != null) ({ delete?.invoke() }) else null,
@@ -273,7 +259,6 @@ private fun OwnUserBubble(
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.End,
     ) {
-        // 图片文件和它的缩小图画成一张：画出了缩小图的文件不另画小标签（缩略图最多四张，其余的照样画小标签）
         val files =
             remember(item.files, item.images) {
                 item.files.withoutImageFiles(item.images.take(UserThumbnailMax).map { it.original })
@@ -282,7 +267,6 @@ private fun OwnUserBubble(
     }
 }
 
-/** 用户自己发的消息内容（缩略图、附件标签与文字气泡），整块挂在长按菜单里。 */
 @Composable
 private fun OwnUserContent(item: UserItem, files: List<String>, editing: Boolean) {
     val hasText = item.text.isNotEmpty()
@@ -304,15 +288,12 @@ private fun OwnUserContent(item: UserItem, files: List<String>, editing: Boolean
     }
 }
 
-/** 用户消息里最多画几张缩略图。 */
 private const val UserThumbnailMax = 4
 
-/** 去掉 [originals] 里的文件：图片文件和它的缩小图算一个，画了（或数了）缩小图的文件不再单算。排队条也用。 */
 fun List<String>.withoutImageFiles(originals: List<String?>): List<String> = filterNot {
     it in originals
 }
 
-/** 用户消息带的图片：最多四张缩略图排一行，只有一张时画大些。 */
 @Composable
 private fun UserImages(item: UserItem, last: Boolean) {
     Row(
@@ -328,7 +309,6 @@ private fun UserImages(item: UserItem, last: Boolean) {
     }
 }
 
-/** 用户消息的文字气泡；[editing] 时描一圈主题色边。字是原文，照输入框的样子按 Markdown 着色（[markdownSourceText]），查找高亮叠在上面。 */
 @Composable
 private fun UserTextBubble(item: UserItem, editing: Boolean) {
     val colors = MiuixTheme.colorScheme
@@ -359,7 +339,6 @@ private fun UserTextBubble(item: UserItem, editing: Boolean) {
     }
 }
 
-/** 用户消息的长按菜单：复制、收藏、编辑一组，删除单独一组、标成红色。 */
 private fun userMenuEntries(
     onCopy: (() -> Unit)?,
     onSave: (() -> Unit)?,
@@ -381,7 +360,6 @@ private fun userMenuEntries(
     return listOf(MenuEntry(items = main), MenuEntry(items = danger))
 }
 
-/** 不在流式、也没有条目占着的 Markdown 流式状态随时删掉，终态结果交给静态缓存。 */
 @Composable
 fun DiscardFinishedMarkdownStates(
     cache: StreamingMarkdownStateCache,
@@ -405,16 +383,12 @@ fun AnswerBlock(
     item: AnswerItem,
     cache: StreamingMarkdownStateCache,
     modifier: Modifier = Modifier,
-    /** 复制键后面的操作（这一轮的最后一段回答才有：重新生成、删除、分支）。 */
     actions: (@Composable () -> Unit)? = null,
-    /** 左右留白：默认取 [LocalChatItemInsets]，聊天页 20dp，数字助理浮窗 16dp，子代理页 28dp。 */
     inset: Dp = LocalChatItemInsets.current.text,
-    /** 写完后下面带复制键（和 [actions]）；中间说明不带。 */
     copyable: Boolean = true,
 ) {
     val displayText = item.displayText
     val imageGroups = item.answerImages?.groups.orEmpty()
-    // 流式状态跟着消息走：结束后等逐字显现收尾，再换成可选中文本的静态排版。
     val streamingState =
         if (item.streaming || cache.states.containsKey(item.id)) cache.getOrCreate(item.id)
         else null
@@ -459,7 +433,6 @@ fun AnswerBlock(
     }
 }
 
-/** 流式回答内容：挂载缓存引用并用稳定回调驱动 [StreamingMarkdown]，同时隔离 [AnswerBlock] 复杂度。 */
 @Composable
 private fun StreamingAnswerContent(
     streamingState: StreamingMarkdownState,
@@ -467,7 +440,6 @@ private fun StreamingAnswerContent(
     isStreaming: Boolean,
     onRevealCompleteChange: (Boolean) -> Unit,
 ) {
-    // 显示流式排版期间占着这份状态：回答结束时列表不删它，换成静态排版或滚出列表时才放开
     DisposableEffect(streamingState) {
         streamingState.attachContent()
         onDispose { streamingState.detachContent() }
@@ -478,7 +450,6 @@ private fun StreamingAnswerContent(
     val onRevealComplete =
         remember(streamingState) {
             { complete: Boolean ->
-                // 先把终态排版交给静态缓存，换过去的第一帧就是最终排版，不经过原文占位
                 if (complete) {
                     streamingState.snapshot?.let(staticMarkdownDocumentCache::put)
                 }
@@ -495,7 +466,6 @@ private fun StreamingAnswerContent(
     )
 }
 
-/** 中间说明：同回答一样排正文，不带复制键。 */
 @Composable
 fun ThoughtBlock(
     item: ThoughtItem,
@@ -518,10 +488,8 @@ fun ThoughtBlock(
     )
 }
 
-/** 回答正文下面的图片：单张照原样铺开，连着的几张是一个图片组。 */
 @Composable
 private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
-    // 按组的第一张图认组：流式输出时组里多了图，翻到的页和展开与否都留着
     groups.forEach { group ->
         key(group.first().key) {
             if (group.size == 1) ChatImage(group.first(), Modifier.padding(top = 10.dp))
@@ -539,7 +507,6 @@ fun NoticeRow(
 ) {
     val colors = MiuixTheme.colorScheme
     if (item.error || item.code == "noticeHookContext") {
-        // 出错提示和 hook 原文都是又长又分行的块：靠左、可选中；出错的是出错提示块
         val horizontal = if (item.error) cardInset else inset
         SelectionContainer(
             modifier = modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 6.dp),
@@ -609,7 +576,6 @@ fun WorkCard(
     }
 }
 
-/** 追踪当前页面是否存在已展开且仍在流式运行中的 [ThinkingStep] 行，供聊天页与子代理页按需解冻页面毛玻璃。 */
 @Stable
 internal class ExpandedThinkingTracker {
     private val expandedStepIds = mutableStateMapOf<String, Boolean>()
@@ -632,7 +598,6 @@ fun WorkGroup(
     modifier: Modifier = Modifier,
     expandedByDefault: Boolean = false,
     onOpenSubagent: ((String) -> Unit)? = null,
-    /** 卡片左右离页面边的距离：默认取 [LocalChatItemInsets]，聊天页 20dp，子代理页 12dp。 */
     inset: Dp = LocalChatItemInsets.current.card,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
     onThinkingExpandedChange: ((String, Boolean) -> Unit)? = null,
@@ -656,7 +621,6 @@ fun WorkGroup(
         onToggle = { expanded = !expanded },
         modifier = modifier.padding(horizontal = inset, vertical = 4.dp),
         trailing = running?.let { { StepElapsedLabel(it) } },
-        // 折叠着也直接露出改了哪些文件
         collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },
     ) {
         Column {
@@ -709,7 +673,6 @@ private val ThinkingSentenceSplitRegex = Regex("""(?<=[。！？])\s*|(?<=[.!?])
 private const val THINKING_MIN_LAST_LINE_CODE_POINTS = 12
 private const val THINKING_MIN_LAST_SENTENCE_CODE_POINTS = 16
 
-/** 从流式或完整思考文本提取适合收起态工作组卡片标题单行预览的最近一句摘要；全为空或仅格式符时返回空串。 */
 internal fun thinkingPreviewLine(text: String): String {
     if (text.isBlank()) return ""
     val chosen = latestThinkingLine(text) ?: return ""
@@ -787,7 +750,6 @@ private fun stripThinkingBlockPrefixes(line: String): String {
     return s
 }
 
-/** 工作过程表头的图标：[running] 是在跑的那一步，工具用它自己的图标，思考是灯泡；都做完了（null）是对勾。数字助理浮窗也用。 */
 fun workIcon(running: WorkStep?): ImageVector =
     when (running) {
         is ToolStep -> running.look.iconVector()
@@ -802,9 +764,7 @@ fun WorkStepRow(
     liveThinkingText: ((ThinkingStep) -> String)? = null,
     onThinkingExpandedChange: ((String, Boolean) -> Unit)? = null,
 ) {
-    // 改文件的一步直接画成红绿对比
     if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
-    // 发起子代理的一步：点了看它在做什么，不在这里展开
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
     TrackThinkingStepExpanded(step, expanded, onThinkingExpandedChange)
@@ -854,7 +814,6 @@ private fun rememberWorkStepDetail(
             } else {
                 step.text
             }
-        // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
         is ToolStep -> {
             val presented = rememberToolDetail(step, load = expanded)
             if (step.look.resultInDetail && !presented.isNullOrEmpty()) presented
@@ -864,7 +823,6 @@ private fun rememberWorkStepDetail(
         }
     }
 
-/** 一步在时间线里的样子：图标、标题、能不能展开，工具调用还有结果状态（思考没有）。工具调用的详情展开时才取，有参数或结果就能展开。 */
 private class StepSummary(
     val icon: ImageVector,
     val title: String,
@@ -894,7 +852,6 @@ private fun thinkingTitle(step: ThinkingStep): String =
         else -> Strings.chatThinkingDone()
     }
 
-/** 工具调用展开后的详情：调用的说明，空一行接结果（太长的截到 3000 字）。 */
 private fun toolDetail(presented: String, result: String?): String = buildString {
     append(presented.trim())
     result
@@ -909,7 +866,6 @@ private fun toolDetail(presented: String, result: String?): String = buildString
         }
 }
 
-/** 一步的标题行：点了展开详情，发起子代理的一步点了进子代理查看页（[subagent]）。 */
 @Composable
 private fun WorkStepHeader(
     step: WorkStep,
@@ -941,7 +897,6 @@ private fun WorkStepHeaderRow(
     subagent: ((String) -> Unit)?,
     onToggle: () -> Unit,
 ) {
-    // 发起子代理的一步点了进子代理查看页，末尾是跳转键而不是展开箭头
     FoldHeaderRow(
         icon = summary.icon,
         title = summary.title,
@@ -994,7 +949,6 @@ private fun ToolStatusTrail(step: WorkStep) {
     }
     val tool = step as? ToolStep ?: return
     when (tool.status) {
-        // 完成是常态，不标状态：只在用时够长时留一个用时。要留意的只有失败。
         ToolStatus.Running,
         ToolStatus.Success -> StepElapsedLabel(tool)
         ToolStatus.Failed -> {
@@ -1009,7 +963,6 @@ private fun ToolStatusTrail(step: WorkStep) {
     }
 }
 
-/** 标题行末尾进子代理查看页的箭头记号：整行已由 [FoldHeaderRow] 承接点击与读屏说明，此处直接画图标与同级 [Chevron] 右缘齐平。 */
 @Composable
 private fun SubagentOpener() {
     Icon(
@@ -1020,7 +973,6 @@ private fun SubagentOpener() {
     )
 }
 
-/** 一步展开后的详情：思考按 Markdown 排，工具调用是等宽字的内嵌块，太宽时横向滚动。 */
 @Composable
 private fun WorkStepDetail(step: WorkStep, detail: String) {
     if (step is ThinkingStep) {

@@ -43,9 +43,9 @@ internal object BackgroundStart {
 /** checkOpNoThrow 的返回值：allow 是有，ignore、deny（errored）是没有；default、foreground 说不准。 */
 internal fun backgroundStartModeAllowed(mode: Int): Boolean? =
     when (mode) {
-        0 -> true // MODE_ALLOWED
-        1,
-        2 -> false // MODE_IGNORED、MODE_ERRORED
+        AppOpsManager.MODE_ALLOWED -> true
+        AppOpsManager.MODE_IGNORED,
+        AppOpsManager.MODE_ERRORED -> false
         else -> null
     }
 

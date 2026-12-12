@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone.tools
 
+import android.provider.CalendarContract
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.str
 import java.time.Instant
@@ -23,7 +24,6 @@ import kotlinx.serialization.json.put
 /** 调用参数不对：message 原样交给 Claude（见 [ToolError]）。 */
 internal class BadInput(message: String) : ToolError(message)
 
-/** search_personal 的数据来源。 */
 internal enum class PersonalSource(val key: String, val label: String) {
     Calendar("calendar", "日程"),
     Calendars("calendars", "日历"),
@@ -62,7 +62,6 @@ internal data class SearchRequest(
     val offset: Int,
 )
 
-/** 一行查询结果：列名到值。 */
 internal typealias Row = Map<String, JsonElement>
 
 internal fun Row.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -70,10 +69,6 @@ internal fun Row.text(key: String): String? = (this[key] as? JsonPrimitive)?.con
 internal fun Row.long(key: String): Long? =
     (this[key] as? JsonPrimitive)?.let { it.longOrNull ?: it.contentOrNull?.toLongOrNull() }
 
-/**
- * 个人数据查询的纯逻辑：参数校验、拼 Provider 查询、把结果排成给 Claude 看的文字、从短信和通知里认验证码。 不碰 Android 运行时，全部有单元测试；真正的读写在
- * [PersonalTools] 经 [RootProvider] 做。
- */
 internal object PersonalQueries {
     const val DEFAULT_LIMIT = 20
     const val MAX_LIMIT = 50
@@ -114,11 +109,6 @@ internal object PersonalQueries {
     private const val MIME_NAME = "vnd.android.cursor.item/name"
     private const val MIME_PHONE = "vnd.android.cursor.item/phone_v2"
     private const val MIME_EMAIL = "vnd.android.cursor.item/email_v2"
-
-    /** CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR：到这一级才能写。 */
-    private const val CAL_ACCESS_CONTRIBUTOR = 500
-
-    // ---- 时间 ----
 
     /**
      * 读时间：带偏移的 ISO 8601（`2026-11-19T08:00+08:00`、`…Z`），不带偏移的按 [zone] 当地时间（`2026-11-19T08:00`、
@@ -182,8 +172,6 @@ internal object PersonalQueries {
         }
     }
 
-    // ---- 参数 ----
-
     fun searchRequest(input: JsonObject, now: Long, zone: ZoneId): SearchRequest {
         val source =
             PersonalSource.of(input.str("source"))
@@ -208,7 +196,6 @@ internal object PersonalQueries {
         else SearchRequest(source, query, start, end, null, limit, offset)
     }
 
-    /** 按 id 取一条：要是整数，通知、验证码、健康、照片内容不支持。 */
     private fun requestId(input: JsonObject, source: PersonalSource): Long? {
         val id =
             (input["id"] as? JsonPrimitive)?.let { it.longOrNull ?: throw BadInput("id 必须是整数") }
@@ -226,7 +213,6 @@ internal object PersonalQueries {
         return id
     }
 
-    /** 关键词：去掉首尾空白，空的当没给，最多 200 字。 */
     private fun requestQuery(input: JsonObject): String? =
         input
             .str("query")
@@ -236,7 +222,6 @@ internal object PersonalQueries {
                 if (it.length > 200) throw BadInput("query 最多 200 字")
             }
 
-    /** 给的 [start]、[end] 按来源补上默认的时间窗口。 */
     private fun searchWindow(
         source: PersonalSource,
         id: Long?,
@@ -273,15 +258,12 @@ internal object PersonalQueries {
         return from to to
     }
 
-    /** 健康数据的汇总总在一个窗口里算：默认最近 7 天（含今天）。 */
     private fun healthWindow(start: Long?, end: Long?, now: Long, zone: ZoneId): Pair<Long, Long> {
         val to = end ?: now
         val from = start ?: HealthSummary.defaultStart(to, zone)
         if (to - from > MAX_WINDOW_DAYS * DAY) throw BadInput("健康数据的时间范围最多 $MAX_WINDOW_DAYS 天")
         return from to to
     }
-
-    // ---- 拼查询 ----
 
     /** 一次 query 操作，交给 [ProviderHelper]。 */
     fun queryOp(
@@ -306,7 +288,6 @@ internal object PersonalQueries {
         put("maxChars", maxChars)
     }
 
-    /** 关键词在这几列里任一列出现。 */
     private fun anyLike(columns: List<String>, query: String): Pair<String, List<String>> {
         val pattern = likePattern(query)
         return columns.joinToString(" OR ") { "$it LIKE ? ESCAPE '\\'" } to columns.map { pattern }
@@ -344,7 +325,6 @@ internal object PersonalQueries {
     /** 媒体库里的目录本身（MTP 的 association 格式）不算文件。 */
     private const val NOT_DIRECTORY = "format IS NULL OR format != 12289"
 
-    /** 音频、文件、下载各查哪张表、哪些列，[kind] 是额外的筛选，[searched] 是关键词匹配的列。 */
     private class FileQuery(
         val uri: String,
         val columns: List<String>,
@@ -642,8 +622,6 @@ internal object PersonalQueries {
             "download_uri",
         )
 
-    // ---- 排版 ----
-
     private val CLOCK = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     private val HOUR_MINUTE = DateTimeFormatter.ofPattern("HH:mm")
     private val WHITESPACE = Regex("\\s+")
@@ -772,7 +750,6 @@ internal object PersonalQueries {
             if (person.name.isNullOrBlank()) person.name = r.text("display_name")
             val value = r.text("data1")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
             when (r.text("mimetype")) {
-                // 同一个号码常以几种写法各存一份（+86 138…、138 …），按数字只留第一种写法
                 MIME_PHONE -> person.phones.putIfAbsent(phoneKey(value), value)
                 MIME_EMAIL -> person.emails += value
             }
@@ -911,7 +888,9 @@ internal object PersonalQueries {
                     .append(' ')
                     .append(r.text("calendar_displayName") ?: "(无名)")
                 append(" (").append(r.text("account_type") ?: "local").append(") ")
-                append(if (access >= CAL_ACCESS_CONTRIBUTOR) "可写" else "只读")
+                append(
+                    if (access >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) "可写" else "只读",
+                )
                 if (r.long("isPrimary") == 1L) append("，主日历")
                 if (r.long("visible") == 0L) append("，已隐藏")
             }
@@ -927,8 +906,8 @@ internal object PersonalQueries {
     fun pickCalendar(rows: List<Row>): Long? =
         rows
             .filter {
-                (it.long("calendar_access_level") ?: 0) >= CAL_ACCESS_CONTRIBUTOR &&
-                    it.long("visible") != 0L
+                (it.long("calendar_access_level") ?: 0) >=
+                    CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR && it.long("visible") != 0L
             }
             .sortedWith(
                 compareBy(
@@ -1042,8 +1021,6 @@ internal object PersonalQueries {
             else -> "${bytes}B"
         }
 
-    // ---- 通知 ----
-
     /**
      * 一条通知，来自 [ProviderHelper] 的 notifications。[state]：active 当前的，removed 最近移除的，history 系统通知历史里的。
      */
@@ -1151,8 +1128,6 @@ internal object PersonalQueries {
     const val HISTORY_OFF =
         "（系统的通知历史没有开启，只查得到当前通知栏里的。用户在 Zeta 的「设置 → 权限健康 → 通知历史」点一下即可开启，之后能查 24 小时内已划掉的通知）"
 
-    // ---- 验证码 ----
-
     private val CODE_HINT =
         Regex(
             "验证码|校验码|动态码|确认码|安全码|动态密码|一次性密码|登录码|认证码|verification code|security code|confirmation code|" +
@@ -1160,7 +1135,6 @@ internal object PersonalQueries {
             RegexOption.IGNORE_CASE,
         )
 
-    /** 4 到 8 位数字，前后不连着别的字母数字，不是金额、日期、尾号、时长的一部分。 */
     private val CODE =
         Regex(
             "(?<![0-9A-Za-z])(?<![0-9][.,])(?<!尾号)(?<!末四位)([0-9]{4,8})(?![0-9A-Za-z%/-])(?![.,][0-9])" +
@@ -1174,7 +1148,6 @@ internal object PersonalQueries {
         return CODE.findAll(text)
             .minByOrNull { code ->
                 hints.minOf { hint ->
-                    // 数字在字样后面更常见：在前面的多算一点距离
                     if (code.range.first > hint.last) code.range.first - hint.last
                     else (hint.first - code.range.last) * 2
                 }
@@ -1208,7 +1181,6 @@ internal object PersonalQueries {
                             ?: return@mapNotNull null
                     Code(code, label(n.pkg), n.time, "通知")
                 }
-        // 短信到了往往也弹一条通知：同一个码只报一次，短信优先
         val seen = HashSet<String>()
         return (fromSms + fromNotices)
             .sortedWith(compareBy({ it.via != "短信" }, { -it.time }))

@@ -126,8 +126,6 @@ object ProviderHelper {
             else -> throw IllegalArgumentException("unknown op ${op.str("op")}")
         }
 
-    // ---- Provider ----
-
     /** 调用方身份：包名要和 uid 对得上（root 是 “root”，system 是 “android”）。 */
     private val attribution: AttributionSource by lazy {
         val uid = Process.myUid()
@@ -293,7 +291,6 @@ object ProviderHelper {
             }
         }
 
-    @Suppress("UNCHECKED_CAST")
     private fun batch(op: JsonObject, user: Int): JsonObject {
         val authority = op.str("authority") ?: throw IllegalArgumentException("no authority")
         val operations = ArrayList<ContentProviderOperation>()
@@ -323,7 +320,11 @@ object ProviderHelper {
         }
         Lease(authority, user).use { lease ->
             val results =
-                lease.call("applyBatch", authority, operations) as Array<ContentProviderResult>
+                Array<ContentProviderResult>::class
+                    .java
+                    .cast(
+                        requireNotNull(lease.call("applyBatch", authority, operations)),
+                    )
             return buildJsonObject {
                 put("ok", true)
                 putJsonArray("results") {
@@ -335,8 +336,6 @@ object ProviderHelper {
             }
         }
     }
-
-    // ---- 图片 ----
 
     private fun image(op: JsonObject, user: Int): JsonObject {
         val uri = Uri.parse(op.str("uri") ?: throw IllegalArgumentException("no uri"))
@@ -374,8 +373,6 @@ object ProviderHelper {
             }
         }
     }
-
-    // ---- 通知 ----
 
     private fun notifications(op: JsonObject): JsonObject {
         val binder =
