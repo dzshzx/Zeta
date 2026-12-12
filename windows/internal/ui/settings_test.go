@@ -33,7 +33,9 @@ type settingsFixture struct {
 	posts   chan func()
 	updates *fakeUpdates
 	// relay 不空时这台在用中转 relay（不是订阅账号）：账号里没有在用的，quota.get 带 relay，conv.quota 被拒。
-	relay string
+	relay        string
+	resetCredits bool
+	consumed     bool
 }
 
 func newSettingsFixture(t *testing.T) *settingsFixture {
@@ -77,6 +79,26 @@ func (f *settingsFixture) ensureServe(t *testing.T) {
 
 // answer 是假 serve 的应答：config.*、diag.* 在未启动真 serve 时返回 {} 桩，启动后交给真 serve；账号和额度照格式编。
 func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
+	if f.resetCredits && c.Str("harness") == "codex" {
+		switch c.Method {
+		case "system.cli":
+			return json.RawMessage(`{"version":"0.177.3"}`), nil
+		case "accounts.list":
+			return json.RawMessage(`{"current":{"name":"codex","email":"user@example.com","plan":"ChatGPT Pro 200","current":true},"accounts":[{"name":"codex","email":"user@example.com","plan":"ChatGPT Pro 200","current":true}]}`), nil
+		case "quota.consumeResetCredit":
+			if c.Str("key") != "first" || f.consumed {
+				return nil, errors.New("过期确认")
+			}
+			f.consumed = true
+			return json.RawMessage(`"reset"`), nil
+		case "quota.get", "quota.usage":
+			at := time.Now().UTC()
+			if f.consumed {
+				return json.RawMessage(`{"fresh":true,"snapshot":{"updatedAt":"` + at.Format(time.RFC3339Nano) + `","resetCredits":1,"resetKey":"next","windows":[{"kind":"session","label":"5 小时","used":0}]}}`), nil
+			}
+			return json.RawMessage(`{"fresh":true,"snapshot":{"resetCredits":2,"resetKey":"first","subscription":"codex","plan":"ChatGPT Pro 200","updatedAt":"` + at.Format(time.RFC3339) + `","windows":[{"kind":"session","label":"5 小时","labelCode":"quotaSession","used":1,"severity":"critical","resetsAt":"` + at.Add(2*time.Hour).Format(time.RFC3339) + `"},{"kind":"weekly_all","label":"每周 · 全部模型","labelCode":"quotaWeeklyAll","used":0.73,"resetsAt":"` + at.Add(72*time.Hour).Format(time.RFC3339) + `"}]}}`), nil
+		}
+	}
 	switch {
 	case strings.HasPrefix(c.Method, "config."), strings.HasPrefix(c.Method, "diag."):
 		if f.serve == nil {
@@ -492,4 +514,28 @@ func TestBusySendModeSetting(t *testing.T) {
 		t.Fatalf("BusySendMode = %q, want %q", got, settings.BusySendAfterStep)
 	}
 	f.see(t, "当前步骤完成后发送")
+}
+
+func TestSettingsResetCredit(t *testing.T) {
+	f := newSettingsFixture(t)
+	f.resetCredits = true
+	f.withHosts(t, "workstation")
+	f.click(t, "设置")
+	f.until(t, "读到额度", func() bool { return f.shows("已用 86%") })
+	f.clickButton(t, "workstation", 0)
+	f.until(t, "工具版本", func() bool { return f.shows("30 分钟") })
+	f.clickButton(t, "Codex", 0)
+	f.click(t, "账号与额度")
+	f.until(t, "账号页", func() bool { return f.shows("user@example.com") && f.shows("使用") })
+	f.click(t, "使用")
+	f.see(t, "使用 1 张重置卡？", "取消")
+	f.click(t, "取消")
+	if f.consumed {
+		t.Fatal("取消后仍然使用了重置卡")
+	}
+	f.click(t, "使用")
+	f.see(t, "使用 1 张重置卡？")
+	f.click(t, "使用")
+	f.until(t, "刷新余额", func() bool { return f.shows("重置卡 · 剩余 1 张") })
+	f.see(t, "0%", "已使用 1 张重置卡，额度已重置。")
 }
