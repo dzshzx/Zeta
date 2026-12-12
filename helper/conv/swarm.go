@@ -512,18 +512,9 @@ func buildSwarmBoardMeta(snap *sessionproto.SwarmSnapshot) swarmBoardMeta {
 			Kind:           m.Kind,
 			Model:          m.Model,
 			Status:         m.Status,
-			WakeMode:       m.WakeMode,
 			ConversationID: m.ConversationID,
-			Steps:          m.Steps,
 			Activity:       m.Activity,
-			ActivityKind:   m.ActivityKind,
-			Posts:          m.Posts,
-			LastPostSeq:    m.LastPostSeq,
-			LastPostTime:   m.LastPostTime,
-			Unread:         m.Unread,
-			Channels:       slices.Clone(m.Channels),
 			Failure:        m.Failure,
-			IsRoleWorker:   m.IsRoleWorker,
 		}
 	}
 	return swarmBoardMeta{

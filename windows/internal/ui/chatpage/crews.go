@@ -201,12 +201,7 @@ func foldButton(c *ui.Context, label string, open *bool) ui.Element {
 	k := widget.Of(c)
 	b := ui.ButtonBase(c.Key("fold")).Label(label).FillWidth().Padding(0, stripContentX).AlignItems(ui.Center).
 		Expanded(*open).Cursor(ui.CursorPointer).FocusRingOffset(-2)
-	switch {
-	case b.Pressed():
-		b.Background(k.Press)
-	case b.Hovered():
-		b.Background(k.Hover)
-	}
+	paintRowState(k, b)
 	b.OnClick(func() { *open = !*open })
 	return b
 }

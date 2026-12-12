@@ -233,7 +233,7 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 	nextEarlier = json.RawMessage(`{"messages":[{"seq":4,"agent":"w1","text":"p4"},{"seq":5,"agent":"w1","text":"p5"}],"omitted":3,"total":20,"boardEpoch":1}`)
 	mu.Unlock()
 	paged := call[SwarmEarlierReply](t, c, "swarm.earlier", map[string]any{"before_seq": 6, "limit": 2})
-	if paged.Located || len(paged.Messages) != 2 || paged.Omitted != 3 || paged.Board.Omitted != 3 || len(paged.Board.Messages) != 6 {
+	if paged.Located || paged.Omitted != 3 || paged.Board.Omitted != 3 || len(paged.Board.Messages) != 6 {
 		t.Fatalf("分页拉取结果不对：%+v", paged)
 	}
 

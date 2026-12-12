@@ -165,17 +165,6 @@ func (s State) AgentTask(toolUseID string) (t tasks.Task, ok bool) {
 	return tasks.Task{}, false
 }
 
-// RunningTasks 是还在跑的后台任务数。
-func (s State) RunningTasks() int {
-	n := 0
-	for _, t := range s.Tasks {
-		if t.Running() {
-			n++
-		}
-	}
-	return n
-}
-
 // CanEnd 报告当前是否存在可结束的存活进程或外部占用。
 func (s State) CanEnd() bool {
 	return s.Process || s.Blocked
@@ -191,112 +180,40 @@ func (s State) EndNeedsConfirm() bool {
 	return s.Blocked || s.HasRunningWork()
 }
 
-// CoveredTaskIDs 返回已被工作流、执行树根节点或协同工作板成员覆盖的任务 ID 集合；两者均无有效 ID 时返回 nil。
-func (s State) CoveredTaskIDs() map[string]bool {
-	var n int
-	if s.AgentTree != nil {
-		n += len(s.AgentTree.Roots)
-	}
-	if s.Swarm != nil {
-		n += len(s.Swarm.Members)
-	}
-	covered := make(map[string]bool, n)
-	for _, t := range s.Tasks {
-		if isWorkflowTask(t) {
-			covered[t.ID] = true
-		}
-	}
-	if s.AgentTree != nil {
-		for _, r := range s.AgentTree.Roots {
-			if r.ID != "" {
-				covered[r.ID] = true
-			}
-		}
-	}
-	if s.Swarm != nil {
-		for _, m := range s.Swarm.Members {
-			if m.ConversationID != "" {
-				covered[m.ConversationID] = true
-			}
-		}
-	}
-	if len(covered) == 0 {
-		return nil
-	}
-	return covered
-}
-
 // HasExtraTasks 报告 s.Tasks 中是否存在未被工作流、执行树根节点或协同工作板成员覆盖的普通任务，无额外堆分配。
 func (s State) HasExtraTasks() bool {
-	if len(s.Tasks) == 0 {
-		return false
-	}
-	for _, t := range s.Tasks {
-		if !isTaskCovered(t, s.AgentTree, s.Swarm) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(s.Tasks, func(t tasks.Task) bool { return !s.taskCovered(t) })
 }
 
 // FinishedExtraTasksCount 统计 s.Tasks 中已结束且未被工作流、执行树根节点或协同工作板成员覆盖的普通任务数，无额外堆分配。
 func (s State) FinishedExtraTasksCount() int {
 	n := 0
 	for _, t := range s.Tasks {
-		if !t.Running() && !isTaskCovered(t, s.AgentTree, s.Swarm) {
+		if !t.Running() && !s.taskCovered(t) {
 			n++
 		}
 	}
 	return n
 }
 
-func isTaskCovered(t tasks.Task, tree *coreapi.AgentTreeState, swarm *coreapi.SwarmState) bool {
+// taskCovered：后台任务 t 已经由工作流、执行树根节点或协同工作板成员代表，不再单列。
+func (s State) taskCovered(t tasks.Task) bool {
 	if isWorkflowTask(t) {
 		return true
 	}
-	if tree != nil {
-		for _, r := range tree.Roots {
-			if r.ID != "" && (r.ID == t.ID || (t.ToolUseID != "" && r.ID == t.ToolUseID)) {
-				return true
-			}
-		}
+	same := func(id string) bool { return id != "" && (id == t.ID || id == t.ToolUseID) }
+	if s.AgentTree != nil && slices.ContainsFunc(s.AgentTree.Roots, func(r coreapi.AgentTreeRootSummary) bool { return same(r.ID) }) {
+		return true
 	}
-	if swarm != nil {
-		for _, m := range swarm.Members {
-			if m.ConversationID != "" && (m.ConversationID == t.ID || (t.ToolUseID != "" && m.ConversationID == t.ToolUseID)) {
-				return true
-			}
-		}
-	}
-	return false
+	return s.Swarm != nil && slices.ContainsFunc(s.Swarm.Members, func(m coreapi.SwarmMember) bool { return same(m.ConversationID) })
 }
 
 // ExtraTasks 返回 s.Tasks 中未被工作流、执行树根节点或协同工作板成员覆盖的普通任务，保持原有顺序；无覆盖时直接返回原切片。
 func (s State) ExtraTasks() []tasks.Task {
-	if len(s.Tasks) == 0 {
+	if !slices.ContainsFunc(s.Tasks, s.taskCovered) {
 		return s.Tasks
 	}
-	covered := s.CoveredTaskIDs()
-	if len(covered) == 0 {
-		return s.Tasks
-	}
-	var out []tasks.Task
-	for i, t := range s.Tasks {
-		if covered[t.ID] || (t.ToolUseID != "" && covered[t.ToolUseID]) {
-			if out == nil {
-				out = make([]tasks.Task, 0, len(s.Tasks)-1)
-				out = append(out, s.Tasks[:i]...)
-			}
-			continue
-		}
-		if out != nil {
-			out = append(out, t)
-		}
-	}
-	if out == nil {
-		return s.Tasks
-	}
-	return out
+	return slices.DeleteFunc(slices.Clone(s.Tasks), s.taskCovered)
 }
 
 // ActiveBackgroundCount 返回按代理 ID 去重后的活跃后台计数（工作流里在跑的 + 非代理任务 + 去重后的在跑子代理/协同成员/执行树节点）。

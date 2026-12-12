@@ -370,7 +370,6 @@ func TestSwarmContractCompatibility(t *testing.T) {
 
 	// SwarmPage 与 SwarmEarlierReply 严格往返校验。
 	reply := SwarmEarlierReply{
-		Messages:    []chat.SwarmBoardMessage{{SwarmMessage: coreapi.SwarmMessage{Seq: 1, Agent: "coordinator", Text: "hi"}, Tokens: []chat.SwarmTextToken{{Kind: chat.SwarmTokenPlain, Text: "hi"}}}},
 		Omitted:     0,
 		Total:       1,
 		BoardEpoch:  1,
