@@ -635,7 +635,6 @@
       },
       "rule_example": "",
       "caps": {
-        "sandbox": true,
         "auto_compact_limit": true,
         "context_window": true,
         "rule_files": true,
@@ -653,17 +652,10 @@
         ]
       },
       "permission_modes": [
-        "on-request",
         "auto-review",
-        "never"
+        "full-access"
       ],
       "permission_mode_options": [
-        {
-          "value": "on-request",
-          "label": "按需询问",
-          "label_code": "harnessModeCodexOnRequest",
-          "risk": "safe"
-        },
         {
           "value": "auto-review",
           "label": "自动审批",
@@ -671,13 +663,13 @@
           "risk": "auto"
         },
         {
-          "value": "never",
-          "label": "从不询问",
-          "label_code": "harnessModeCodexNever",
+          "value": "full-access",
+          "label": "完全放行",
+          "label_code": "harnessModeCodexFullAccess",
           "risk": "danger"
         }
       ],
-      "default_mode": "on-request",
+      "default_mode": "full-access",
       "mode_unset": {
         "value": "",
         "label": "默认权限",
@@ -693,47 +685,6 @@
           "value": "body_after_prefix",
           "label": "前缀后正文",
           "label_code": "harnessCodexCompactScopeBodyAfterPrefix"
-        }
-      ],
-      "approval_policies": [
-        {
-          "value": "on-request",
-          "label": "按需询问",
-          "label_code": "harnessCodexApprovalOnRequest"
-        },
-        {
-          "value": "never",
-          "label": "从不询问",
-          "label_code": "harnessCodexApprovalNever"
-        }
-      ],
-      "approvals_reviewers": [
-        {
-          "value": "user",
-          "label": "你本人",
-          "label_code": "harnessCodexReviewerUser"
-        },
-        {
-          "value": "auto_review",
-          "label": "自动审批",
-          "label_code": "harnessCodexReviewerAuto"
-        }
-      ],
-      "sandbox_modes": [
-        {
-          "value": "read-only",
-          "label": "只读",
-          "label_code": "harnessCodexSandboxReadOnly"
-        },
-        {
-          "value": "workspace-write",
-          "label": "工作区可写",
-          "label_code": "harnessCodexSandboxWorkspaceWrite"
-        },
-        {
-          "value": "danger-full-access",
-          "label": "完全访问",
-          "label_code": "harnessCodexSandboxDangerFullAccess"
         }
       ],
       "fallback_models": [

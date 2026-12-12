@@ -3361,74 +3361,18 @@ object CoreStrings {
     fun harnessModeBypass(): String = catalog.say("harnessModeBypass")
 
     /**
-     * 「按需询问」
-     *
-     * Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=user，要审批时问用户，不改沙箱。
-     */
-    fun harnessModeCodexOnRequest(): String = catalog.say("harnessModeCodexOnRequest")
-
-    /**
      * 「自动审批」
      *
-     * Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=auto_review，要审批时交给 Codex 的自动审核，不改沙箱。
+     * Codex 权限模式：要审批的操作（内置的高危命令等）不问用户，交给 Codex 的自动审核，可能同意也可能拒绝。
      */
     fun harnessModeCodexAutoReview(): String = catalog.say("harnessModeCodexAutoReview")
 
     /**
-     * 「从不询问」
+     * 「完全放行」
      *
-     * Codex 对话的审批方式：approval_policy=never，不审批，沙箱挡下的直接失败，不改沙箱。与设置页审批策略的「从不询问」同词。
+     * Codex 权限模式：内置的高危命令（rm -rf 一类）弹出来问用户，其余全部放行。
      */
-    fun harnessModeCodexNever(): String = catalog.say("harnessModeCodexNever")
-
-    /**
-     * 「按需询问」
-     *
-     * Codex config.toml approval_policy=on-request：由模型在需要时请求用户审批。
-     */
-    fun harnessCodexApprovalOnRequest(): String = catalog.say("harnessCodexApprovalOnRequest")
-
-    /**
-     * 「从不询问」
-     *
-     * Codex config.toml approval_policy=never：不弹窗审批，按沙箱策略直接执行。
-     */
-    fun harnessCodexApprovalNever(): String = catalog.say("harnessCodexApprovalNever")
-
-    /**
-     * 「你本人」
-     *
-     * Codex config.toml approvals_reviewer=user：要审批的操作由用户本人确认。
-     */
-    fun harnessCodexReviewerUser(): String = catalog.say("harnessCodexReviewerUser")
-
-    /**
-     * 「自动审批」
-     *
-     * Codex config.toml approvals_reviewer=auto_review：要审批的操作交给 Codex 的自动审核。
-     */
-    fun harnessCodexReviewerAuto(): String = catalog.say("harnessCodexReviewerAuto")
-
-    /**
-     * 「只读」
-     *
-     * Codex config.toml sandbox_mode=read-only：仅允许读取文件，不允许写入。
-     */
-    fun harnessCodexSandboxReadOnly(): String = catalog.say("harnessCodexSandboxReadOnly")
-
-    /**
-     * 「工作区可写」
-     *
-     * Codex config.toml sandbox_mode=workspace-write：允许在工作区内读写文件与运行命令。
-     */
-    fun harnessCodexSandboxWorkspaceWrite(): String = catalog.say("harnessCodexSandboxWorkspaceWrite")
-
-    /**
-     * 「完全访问」
-     *
-     * Codex config.toml sandbox_mode=danger-full-access：关闭沙箱隔离，允许完全访问主机。
-     */
-    fun harnessCodexSandboxDangerFullAccess(): String = catalog.say("harnessCodexSandboxDangerFullAccess")
+    fun harnessModeCodexFullAccess(): String = catalog.say("harnessModeCodexFullAccess")
 
     /**
      * 「逐项审核」

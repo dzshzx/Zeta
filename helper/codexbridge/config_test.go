@@ -3,6 +3,7 @@ package codexbridge
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
@@ -26,24 +27,24 @@ func TestConfigReadUsesSessionDir(t *testing.T) {
 	}
 }
 
-func TestConfigReadErrorAsksUser(t *testing.T) {
+func TestConfigReadErrorUsesDefaultMode(t *testing.T) {
 	h := newTestHarness(t, RunOptions{})
 	h.srv.on("config/read", func(id, _ json.RawMessage) {
 		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "method not found"}})
 	})
 	h.b.loadConfig()
-	want := permissions{"on-request", "user", "workspace-write"}
-	if got := h.b.permissionsFor(h.b.userMode); got != want {
-		t.Fatalf("config/read 失败时的权限 = %+v，应为 %+v", got, want)
+	if h.b.userMode != "full-access" {
+		t.Fatalf("config/read 失败时的权限模式 = %q", h.b.userMode)
 	}
 }
 
 // openParams 是打开会话时发给 Codex 的权限与模型参数。
 type openParams struct {
-	ApprovalPolicy    any    `json:"approvalPolicy"`
-	ApprovalsReviewer string `json:"approvalsReviewer"`
-	Sandbox           string `json:"sandbox"`
-	Model             string `json:"model"`
+	ApprovalPolicy    any      `json:"approvalPolicy"`
+	ApprovalsReviewer string   `json:"approvalsReviewer"`
+	Sandbox           string   `json:"sandbox"`
+	Model             string   `json:"model"`
+	WorkspaceRoots    []string `json:"runtimeWorkspaceRoots"`
 }
 
 // initialize 打开会话，返回 method 收到的参数与 initialize 应答；Codex 报会话在用 threadModel。
@@ -96,114 +97,97 @@ func (h *testHarness) setMode(mode string) {
 	}
 }
 
-// 审批方式只定审批策略和审批人，沙箱一直照配置；没指定审批方式时三项都照配置。
-func TestModeChangesApprovalOnly(t *testing.T) {
+// 权限模式只定审批人：不管配置和模式是什么，都不开沙箱、都让 Codex 来问（never 会不问就拒绝高危命令）。没指定时照配置。
+func TestPermissionModes(t *testing.T) {
 	granular := map[string]any{"granular": map[string]any{"rules": true}}
 	for _, tc := range []struct {
-		name     string
-		mode     string
-		config   map[string]any
-		wantMode string
-		approval any
-		reviewer string
-		sandbox  string
-		turnBox  string
+		name         string
+		mode         string
+		config       map[string]any
+		want, review string
 	}{
-		{"配置没设", "", map[string]any{}, "on-request", "on-request", "user", "workspace-write", "workspaceWrite"},
-		{
-			"照配置：从不询问加完全访问", "", map[string]any{"approval_policy": "never", "sandbox_mode": "danger-full-access"},
-			"never", "never", "user", "danger-full-access", "dangerFullAccess",
-		},
-		{
-			"照配置：按需询问加完全访问", "", map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "danger-full-access"},
-			"on-request", "on-request", "user", "danger-full-access", "dangerFullAccess",
-		},
-		{
-			"照配置：自动审批加完全访问", "", map[string]any{"approval_policy": "on-request", "approvals_reviewer": "auto_review", "sandbox_mode": "danger-full-access"},
-			"auto-review", "on-request", "auto_review", "danger-full-access", "dangerFullAccess",
-		},
-		{
-			"照配置：只读", "", map[string]any{"approval_policy": "never", "sandbox_mode": "read-only"},
-			"never", "never", "user", "read-only", "readOnly",
-		},
-		{
-			"照配置：审批按类别细分", "", map[string]any{"approval_policy": granular},
-			"on-request", granular, "user", "workspace-write", "workspaceWrite",
-		},
-		{
-			"指定的审批方式盖过配置，沙箱不动", "on-request", map[string]any{"approval_policy": "never", "sandbox_mode": "danger-full-access"},
-			"on-request", "on-request", "user", "danger-full-access", "dangerFullAccess",
-		},
-		{
-			"指定从不询问不会放开沙箱", "never", map[string]any{"sandbox_mode": "read-only"},
-			"never", "never", "user", "read-only", "readOnly",
-		},
-		{
-			"旧档名不会放开沙箱", "danger-full-access", map[string]any{},
-			"never", "never", "user", "workspace-write", "workspaceWrite",
-		},
+		{"配置没设", "", map[string]any{}, "full-access", "user"},
+		{"配置是从不审批加完全访问", "", map[string]any{"approval_policy": "never", "sandbox_mode": "danger-full-access"}, "full-access", "user"},
+		{"配置开了沙箱也不开", "", map[string]any{"approval_policy": "on-request", "sandbox_mode": "read-only"}, "full-access", "user"},
+		{"配置是自动审核", "", map[string]any{"approval_policy": "on-request", "approvals_reviewer": "auto_review"}, "auto-review", "auto_review"},
+		{"审批按类别细分时看审批人", "", map[string]any{"approval_policy": granular, "approvals_reviewer": "auto_review"}, "auto-review", "auto_review"},
+		{"指定的盖过配置", "full-access", map[string]any{"approvals_reviewer": "auto_review"}, "full-access", "user"},
+		{"旧档名", "read-only", map[string]any{}, "auto-review", "auto_review"},
+		{"不认识的不放宽", "bogus", map[string]any{}, "auto-review", "auto_review"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: tc.mode}}, tc.config)
 			turn := h.turns()
 			open, resp := h.initialize("thread/start", "gpt-5.4")
-			if !reflect.DeepEqual(open.ApprovalPolicy, tc.approval) || open.ApprovalsReviewer != tc.reviewer || open.Sandbox != tc.sandbox {
-				t.Fatalf("thread/start 权限 = %+v，应为 (%v, %q, %q)", open, tc.approval, tc.reviewer, tc.sandbox)
+			if open.ApprovalPolicy != "on-request" || open.ApprovalsReviewer != tc.review || open.Sandbox != "danger-full-access" || open.WorkspaceRoots != nil {
+				t.Fatalf("thread/start 权限 = %+v，审批人应为 %q", open, tc.review)
 			}
-			if resp["current_permission_mode"] != tc.wantMode {
-				t.Fatalf("报给对话的审批方式 = %v，应为 %q", resp["current_permission_mode"], tc.wantMode)
+			if resp["current_permission_mode"] != tc.want {
+				t.Fatalf("报给对话的权限模式 = %v，应为 %q", resp["current_permission_mode"], tc.want)
 			}
-			if got := turn(); !reflect.DeepEqual(got.ApprovalPolicy, tc.approval) || got.ApprovalsReviewer != tc.reviewer || got.SandboxPolicy["type"] != tc.turnBox {
-				t.Fatalf("turn/start 权限 = %+v，应为 (%v, %q, %q)", got, tc.approval, tc.reviewer, tc.turnBox)
+			if got := turn(); got.ApprovalPolicy != "on-request" || got.ApprovalsReviewer != tc.review || got.SandboxPolicy["type"] != "dangerFullAccess" {
+				t.Fatalf("turn/start 权限 = %+v，审批人应为 %q", got, tc.review)
 			}
 		})
 	}
 }
 
-// 后台运行切走再切回用户的默认：沙箱始终不变，切回后审批照配置原值。
-func TestSwitchBackRestoresConfig(t *testing.T) {
-	granular := map[string]any{"granular": map[string]any{"rules": true}}
-	h := newConfiguredHarness(t, RunOptions{}, map[string]any{"approval_policy": granular, "approvals_reviewer": "auto_review", "sandbox_mode": "danger-full-access"})
+func TestSwitchModeChangesReviewer(t *testing.T) {
+	h := newTestHarness(t, RunOptions{})
 	turn := h.turns()
-	_, resp := h.initialize("thread/start", "gpt-5.4")
-	config := turn()
-	h.setMode("never")
-	if got := turn(); got.ApprovalPolicy != "never" || got.SandboxPolicy["type"] != "dangerFullAccess" {
-		t.Fatalf("切到从不询问后的权限 = %+v", got)
-	}
-	h.setMode(resp["current_permission_mode"].(string))
-	if got := turn(); !reflect.DeepEqual(got, config) || !reflect.DeepEqual(got.ApprovalPolicy, any(granular)) || got.ApprovalsReviewer != "auto_review" {
-		t.Fatalf("切回后的权限 = %+v，应和配置的 %+v 一样", got, config)
+	h.initialize("thread/start", "gpt-5.4")
+	for _, step := range []struct{ mode, reviewer string }{{"auto-review", "auto_review"}, {"full-access", "user"}} {
+		h.setMode(step.mode)
+		if got := turn(); got.ApprovalsReviewer != step.reviewer || got.SandboxPolicy["type"] != "dangerFullAccess" {
+			t.Fatalf("切到 %s 后的权限 = %+v", step.mode, got)
+		}
 	}
 }
 
-// --sandbox 只把完全访问收到工作区可写；可写目录是会话目录、配置里的和 --add-dir 的，配置的网络与临时目录设置照用。
-func TestWorkspaceSandbox(t *testing.T) {
+// 附加目录没有沙箱可放开，作为工作区根目录告诉 Codex；要绝对路径。
+func TestExtraDirsBecomeWorkspaceRoots(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Home: "/home/u", ExtraDirs: []string{"/extra", "~/lib", "sub", "/repo"}}})
+	open, _ := h.initialize("thread/start", "gpt-5.4")
+	if want := []string{"/repo", "/extra", "/home/u/lib", "/repo/sub"}; !slices.Equal(open.WorkspaceRoots, want) {
+		t.Fatalf("工作区根目录 = %v，应为 %v", open.WorkspaceRoots, want)
+	}
+}
+
+// 完全放行：高危命令、MCP 服务器要填的表单和提问留给用户，别的确认当场替用户同意；自动审批时落到用户这里的一律由用户答。
+func TestFullAccessAutoAccepts(t *testing.T) {
+	perms := map[string]any{"network": map[string]any{"enabled": true}}
 	for _, tc := range []struct {
 		name   string
-		opts   bridgekit.Options
-		config map[string]any
-		want   map[string]any
+		method string
+		params map[string]any
+		reply  map[string]any // 空是留给用户
 	}{
+		{"高危命令", "item/commandExecution/requestApproval", map[string]any{"itemId": "i", "command": "rm -rf ./x"}, nil},
+		{"改文件", "item/fileChange/requestApproval", map[string]any{"itemId": "i"}, map[string]any{"decision": "accept"}},
+		{"申请权限", "item/permissions/requestApproval", map[string]any{"itemId": "i", "permissions": perms}, map[string]any{"permissions": perms, "scope": "turn"}},
 		{
-			"--sandbox 收紧完全访问", bridgekit.Options{Cwd: "/repo", Sandbox: true}, map[string]any{"approval_policy": "never", "sandbox_mode": "danger-full-access"},
-			map[string]any{"type": "workspaceWrite", "writableRoots": []any{"/repo"}, "networkAccess": true, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false},
+			"调 MCP 工具", "mcpServer/elicitation/request",
+			map[string]any{"serverName": "toy", "mode": "form", "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call"}},
+			map[string]any{"action": "accept", "content": map[string]any{}},
 		},
-		{"--sandbox 不放宽只读", bridgekit.Options{Cwd: "/repo", Sandbox: true}, map[string]any{"sandbox_mode": "read-only"}, map[string]any{"type": "readOnly", "networkAccess": false}},
-		{
-			"合并可写目录并照配置的细项", bridgekit.Options{Cwd: "/repo", ExtraDirs: []string{"/extra", "/opt"}},
-			map[string]any{"sandbox_mode": "workspace-write", "sandbox_workspace_write": map[string]any{"writable_roots": []string{"/opt"}, "network_access": false, "exclude_slash_tmp": true}},
-			map[string]any{"type": "workspaceWrite", "writableRoots": []any{"/repo", "/opt", "/extra"}, "networkAccess": false, "excludeTmpdirEnvVar": false, "excludeSlashTmp": true},
-		},
+		{"MCP 服务器的表单", "mcpServer/elicitation/request", map[string]any{"serverName": "toy", "mode": "form", "_meta": nil}, nil},
+		{"提问", "item/tool/requestUserInput", map[string]any{"itemId": "i", "questions": []any{}}, nil},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newConfiguredHarness(t, RunOptions{Options: tc.opts}, tc.config)
-			turn := h.turns()
-			h.initialize("thread/start", "gpt-5.4")
-			if got := turn().SandboxPolicy; !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("沙箱 = %v，应为 %v", got, tc.want)
-			}
-		})
+		for _, mode := range []string{"full-access", "auto-review"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				h := newTestHarness(t, RunOptions{Options: bridgekit.Options{PermissionMode: mode}})
+				if mode == "full-access" && tc.reply != nil {
+					var got map[string]any
+					_ = json.Unmarshal(h.srv.request("ask", tc.method, tc.params).Result, &got)
+					if !reflect.DeepEqual(got, tc.reply) {
+						t.Fatalf("答复 = %v，应为 %v", got, tc.reply)
+					}
+					return
+				}
+				h.srv.send(map[string]any{"id": "ask", "method": tc.method, "params": tc.params})
+				h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
+			})
+		}
 	}
 }
 

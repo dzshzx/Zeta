@@ -75,7 +75,7 @@ object Harnesses {
      * - 没有「全部放行」的工具一律关掉 [allowAll]；
      * - [mode] 已在目标工具的模式表中时直接保留；
      * - 否则按原模式的风险等级映射：目标工具有全部放行且原模式是 danger 时拆成 auto + allowAll=true；
-     *   其他已识别风险映射到目标工具同风险档位或默认模式；无法识别的非法模式原样保留供校验报错。
+     *   其他已识别风险映射到目标工具同风险档位或默认模式，默认就是完全放行的工具（Codex）取它的自动档，不悄悄放宽； 无法识别的非法模式原样保留供校验报错。
      */
     fun normalizePermission(
         harness: String,
@@ -93,7 +93,10 @@ object Harnesses {
             val autoMode = d.modeForRisk(HarnessOption.RISK_AUTO) ?: d.defaultMode.ifEmpty { mode }
             return autoMode to true
         }
-        val mapped = d.modeForRisk(risk) ?: d.defaultMode.ifEmpty { mode }
+        val fallback =
+            d.defaultMode.takeIf { d.permissionModeRisk(it) != HarnessOption.RISK_DANGER }
+                ?: d.modeForRisk(HarnessOption.RISK_AUTO)
+        val mapped = d.modeForRisk(risk) ?: fallback.orEmpty().ifEmpty { mode }
         return mapped to effectiveAllowAll
     }
 
@@ -251,10 +254,6 @@ data class HarnessDesc(
     val artifactReviewPolicies: List<HarnessOption> = emptyList(),
     /** 自动压缩计数范围的非空选项（只有 [HarnessCaps.autoCompactLimit] 的工具有） */
     val autoCompactLimitScopes: List<HarnessOption> = emptyList(),
-    /** 正交权限模型的审批策略与沙箱模式选项（Codex CLI） */
-    val approvalPolicies: List<HarnessOption> = emptyList(),
-    val approvalsReviewers: List<HarnessOption> = emptyList(),
-    val sandboxModes: List<HarnessOption> = emptyList(),
     /** Subagent 定义里模型的选项，按菜单里的先后（值为空是不写，`inherit` 是跟随主对话） */
     val subagentModels: List<HarnessOption> = emptyList(),
     /** 给 Subagent 的工具起叫法用的表 */
@@ -271,10 +270,6 @@ data class HarnessDesc(
     /** 能粘贴授权后跳转到的网址 */
     val loginTakesUrl: Boolean
         get() = login == LOGIN_CODE_OR_URL
-
-    /** 是否采用审批策略 × 沙箱模式的正交权限模型（Codex） */
-    val hasOrthogonalPermissions: Boolean
-        get() = approvalPolicies.isNotEmpty() && sandboxModes.isNotEmpty()
 
     /** 结构化默认工具放行选项；旧版核心未下发时从 [toolPermissions] 构造兜底。 */
     val resolvedToolPermissionOptions: List<HarnessOption>
@@ -360,9 +355,6 @@ data class HarnessDesc(
                 toolPermissionOptions = optionsOf(wire.toolPermissionOptions),
                 artifactReviewPolicies = optionsOf(wire.artifactReviewPolicies),
                 autoCompactLimitScopes = optionsOf(wire.autoCompactLimitScopes),
-                approvalPolicies = optionsOf(wire.approvalPolicies),
-                approvalsReviewers = optionsOf(wire.approvalsReviewers),
-                sandboxModes = optionsOf(wire.sandboxModes),
                 subagentModels = optionsOf(wire.subagentModels),
                 tools =
                     wire.tools.orEmpty().mapNotNull { t ->

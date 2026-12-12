@@ -1044,27 +1044,6 @@ object Strings {
     fun settingsDefaultsAgyToolPerm(): String = catalog.say("settingsDefaultsAgyToolPerm")
 
     /**
-     * 「审批策略」
-     *
-     * 设备页 Codex「新对话默认」的一行：approval_policy。
-     */
-    fun settingsDefaultsApprovalPolicy(): String = catalog.say("settingsDefaultsApprovalPolicy")
-
-    /**
-     * 「审批人」
-     *
-     * 设备页 Codex「新对话默认」的一行：approvals_reviewer。
-     */
-    fun settingsDefaultsApprovalsReviewer(): String = catalog.say("settingsDefaultsApprovalsReviewer")
-
-    /**
-     * 「沙箱模式」
-     *
-     * 设备页 Codex「新对话默认」的一行：sandbox_mode。
-     */
-    fun settingsDefaultsSandboxMode(): String = catalog.say("settingsDefaultsSandboxMode")
-
-    /**
      * 「权限模式：{mode}」
      *
      * 输入栏权限模式按钮的无障碍说明。

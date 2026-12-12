@@ -80,8 +80,7 @@ func TestLaunchArgs(t *testing.T) {
 
 	got = Codex.LaunchArgs(l)
 	want = []string{"--cwd", "/w", "--resume", "s1", "--model", "m", "--permission-mode", "plan", "--effort", "high",
-		"--append-system-prompt", prompt(got), "--title", "标题", "--agent", "rev", "--add-dir", "/a",
-		"--sandbox"}
+		"--append-system-prompt", prompt(got), "--title", "标题", "--agent", "rev", "--add-dir", "/a"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Codex 的参数：\n%q\n应为\n%q", got, want)
 	}
@@ -167,15 +166,6 @@ func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
 		if opt.Risk == "" {
 			t.Errorf("%s 的模式 %q 缺少风险等级", info.Name, opt.Value)
 		}
-	}
-	for _, opt := range info.ApprovalPolicies {
-		checkLabel(t, info.Name+" 的审批策略 "+opt.Value, opt.Label, opt.LabelCode)
-	}
-	for _, opt := range info.ApprovalsReviewers {
-		checkLabel(t, info.Name+" 的审批人 "+opt.Value, opt.Label, opt.LabelCode)
-	}
-	for _, opt := range info.SandboxModes {
-		checkLabel(t, info.Name+" 的沙箱模式 "+opt.Value, opt.Label, opt.LabelCode)
 	}
 	if (len(info.ToolPermissions) > 0) != info.Caps.ToolPermission {
 		t.Errorf("%s 的工具放行档位和能力对不上", info.Name)
@@ -309,35 +299,27 @@ func TestPermissionRulesCapAndTracksTask(t *testing.T) {
 	}
 }
 
-func TestCodexModeMappingSymmetry(t *testing.T) {
-	info := Codex.Info()
-	if !info.HasOrthogonalPermissions() {
-		t.Fatal("Codex 应声明正交权限选项")
-	}
-	if Claude.Info().HasOrthogonalPermissions() || Agy.Info().HasOrthogonalPermissions() {
-		t.Fatal("Claude/Agy 不应声明正交权限选项")
-	}
-	for _, mode := range info.PermissionModes {
-		ap, reviewer := CodexModeToPolicy(mode)
-		if back := CodexPolicyToMode(ap, reviewer); back != mode {
-			t.Fatalf("CodexPolicyToMode(%q, %q) = %q, want %q", ap, reviewer, back, mode)
+func TestCodexModes(t *testing.T) {
+	for _, mode := range Codex.Info().PermissionModes {
+		if back := CodexConfigMode(CodexApprovalOnRequest, CodexReviewer(mode)); back != mode {
+			t.Fatalf("%q 写进配置再读回来是 %q", mode, back)
 		}
 	}
 	for _, tc := range []struct{ approval, reviewer, want string }{
-		{"", "", ""},
+		{"", "", CodexModeFullAccess},
+		{"never", CodexReviewerAuto, CodexModeFullAccess},
 		{"", CodexReviewerAuto, CodexModeAutoReview},
-		{"", CodexReviewerUser, CodexModeOnRequest},
-		{CodexApprovalNever, CodexReviewerAuto, CodexModeNever},
+		{"on-request", "guardian_subagent", CodexModeAutoReview},
 	} {
-		if got := CodexPolicyToMode(tc.approval, tc.reviewer); got != tc.want {
-			t.Fatalf("CodexPolicyToMode(%q, %q) = %q, want %q", tc.approval, tc.reviewer, got, tc.want)
+		if got := CodexConfigMode(tc.approval, tc.reviewer); got != tc.want {
+			t.Fatalf("CodexConfigMode(%q, %q) = %q, want %q", tc.approval, tc.reviewer, got, tc.want)
 		}
 	}
-	// 旧档名换成不比原来宽的审批方式；空串是没指定，不能变成一种
+	// 旧名字：原来就全部放行的还是完全放行，其余都是自动审批；空串是没指定，不能变成一种
 	for old, want := range map[string]string{
-		"": "", "read-only": CodexModeOnRequest, "full-auto": CodexModeAutoReview, "danger-full-access": CodexModeNever,
-		"default": CodexModeOnRequest, "plan": CodexModeOnRequest, "auto": CodexModeAutoReview, "bypassPermissions": CodexModeNever,
-		"bogus": "bogus",
+		"": "", "danger-full-access": CodexModeFullAccess, "bypassPermissions": CodexModeFullAccess,
+		"read-only": CodexModeAutoReview, "on-request": CodexModeAutoReview, "full-auto": CodexModeAutoReview,
+		"default": CodexModeAutoReview, "plan": CodexModeAutoReview, "auto": CodexModeAutoReview, "bogus": "bogus",
 	} {
 		if got := Codex.NormalizeMode(old); got != want {
 			t.Fatalf("Codex.NormalizeMode(%q) = %q, want %q", old, got, want)

@@ -170,22 +170,8 @@ func IsAutoApproveMode(h Harness, mode string) bool {
 var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	c := codex{}
 	modeOpts := []sessionproto.HarnessOption{
-		modeOption(CodexModeOnRequest, locales.M("harnessModeCodexOnRequest"), sessionproto.RiskSafe),
 		modeOption(CodexModeAutoReview, locales.M("harnessModeCodexAutoReview"), sessionproto.RiskAuto),
-		modeOption(CodexModeNever, locales.M("harnessModeCodexNever"), sessionproto.RiskDanger),
-	}
-	approvalPolicies := []sessionproto.HarnessOption{
-		option(CodexApprovalOnRequest, locales.M("harnessCodexApprovalOnRequest")),
-		option(CodexApprovalNever, locales.M("harnessCodexApprovalNever")),
-	}
-	approvalsReviewers := []sessionproto.HarnessOption{
-		option(CodexReviewerUser, locales.M("harnessCodexReviewerUser")),
-		option(CodexReviewerAuto, locales.M("harnessCodexReviewerAuto")),
-	}
-	sandboxModes := []sessionproto.HarnessOption{
-		option(CodexSandboxReadOnly, locales.M("harnessCodexSandboxReadOnly")),
-		option(CodexSandboxWorkspaceWrite, locales.M("harnessCodexSandboxWorkspaceWrite")),
-		option(CodexSandboxDangerFullAccess, locales.M("harnessCodexSandboxDangerFullAccess")),
+		modeOption(CodexModeFullAccess, locales.M("harnessModeCodexFullAccess"), sessionproto.RiskDanger),
 	}
 	autoCompactLimitScopes := []sessionproto.HarnessOption{
 		option(CodexCompactScopeTotal, locales.M("harnessCodexCompactScopeTotal")),
@@ -203,12 +189,9 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Caps:                   c.Caps().HarnessCaps,
 		PermissionModes:        optionValues(modeOpts),
 		PermissionModeOptions:  modeOpts,
-		DefaultMode:            CodexModeOnRequest,
+		DefaultMode:            CodexModeFullAccess,
 		ModeUnset:              option("", locales.M("harnessModeUnsetPermissions")),
 		AutoCompactLimitScopes: autoCompactLimitScopes,
-		ApprovalPolicies:       approvalPolicies,
-		ApprovalsReviewers:     approvalsReviewers,
-		SandboxModes:           sandboxModes,
 		FallbackModels: []sessionproto.HarnessOption{
 			fixed("gpt-5.4", "GPT-5.4"),
 			fixed("gpt-5.3-codex", "GPT-5.3 Codex"),

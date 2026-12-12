@@ -32,10 +32,6 @@ data class ClaudeDefaults(
      * request-review）；Claude Code 为 null。
      */
     val toolPermission: String? = null,
-    /** 只有 Codex CLI 有：~/.codex/config.toml 的 approval_policy、approvals_reviewer 与 sandbox_mode。 */
-    val approvalPolicy: String? = null,
-    val approvalsReviewer: String? = null,
-    val sandboxMode: String? = null,
     /** Claude Code 的 settings.json 中 autoCompactEnabled，null 表示未显式设置。 */
     val autoCompactEnabled: Boolean? = null,
     /** 只有 Codex CLI 有：自动压缩阈值（model_auto_compact_token_limit），null 表示未设。 */

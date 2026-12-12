@@ -108,27 +108,6 @@
           "label_code": "compactScopeTotal"
         }
       ],
-      "approval_policies": [
-        {
-          "value": "on-request",
-          "label": "按需审批",
-          "label_code": "approvalOnRequest"
-        }
-      ],
-      "approvals_reviewers": [
-        {
-          "value": "auto_review",
-          "label": "自动审批",
-          "label_code": "approvalsReviewerAuto"
-        }
-      ],
-      "sandbox_modes": [
-        {
-          "value": "workspace-write",
-          "label": "工作区可写",
-          "label_code": "sandboxWorkspaceWrite"
-        }
-      ],
       "fallback_models": [
         {
           "value": "gemini-3-pro",

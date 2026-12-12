@@ -71,19 +71,13 @@ func TestFindHarness(t *testing.T) {
 	}
 }
 
-func TestHarnessInfoPermissionModeOptionsAndOrthogonal(t *testing.T) {
+func TestHarnessInfoPermissionModeOptions(t *testing.T) {
 	h := HarnessInfo{
 		Name: HarnessCodex,
 		PermissionModeOptions: []HarnessOption{
-			{Value: "auto-review", Label: "自动审批", LabelCode: "harnessModeCodexAutoReview", Description: "只读", DescriptionCode: "harnessCodexSandboxReadOnly", Risk: RiskAuto},
-			{Value: "never", Label: "从不询问", LabelCode: "harnessModeCodexNever", Risk: RiskDanger},
+			{Value: "auto-review", Label: "自动审批", LabelCode: "harnessModeCodexAutoReview", Description: "完全放行", DescriptionCode: "harnessModeCodexFullAccess", Risk: RiskAuto},
+			{Value: "full-access", Label: "完全放行", LabelCode: "harnessModeCodexFullAccess", Risk: RiskDanger},
 		},
-		ApprovalPolicies:   []HarnessOption{{Value: "on-request", Label: "按需询问", LabelCode: "harnessCodexApprovalOnRequest"}},
-		ApprovalsReviewers: []HarnessOption{{Value: "user", Label: "你本人", LabelCode: "harnessCodexReviewerUser"}},
-		SandboxModes:       []HarnessOption{{Value: "workspace-write", Label: "工作区可写", LabelCode: "harnessCodexSandboxWorkspaceWrite"}},
-	}
-	if !h.HasOrthogonalPermissions() {
-		t.Fatal("应识别为正交权限模型")
 	}
 	if got := h.PermissionModeRisk("auto-review"); got != RiskAuto {
 		t.Fatalf("PermissionModeRisk(auto-review) = %q, want %q", got, RiskAuto)
@@ -95,11 +89,8 @@ func TestHarnessInfoPermissionModeOptionsAndOrthogonal(t *testing.T) {
 	if en.PermissionModeOptions[0].Label != "Auto review" {
 		t.Fatalf("英文模式标签 = %q", en.PermissionModeOptions[0].Label)
 	}
-	if en.PermissionModeOptions[0].Description != "Read-only" {
+	if en.PermissionModeOptions[0].Description != "Full access" {
 		t.Fatalf("英文模式说明 = %q", en.PermissionModeOptions[0].Description)
-	}
-	if en.ApprovalPolicies[0].Label != "Ask on request" || en.ApprovalsReviewers[0].Label != "You" || en.SandboxModes[0].Label != "Workspace write" {
-		t.Fatalf("英文正交选项 = %+v / %+v / %+v", en.ApprovalPolicies, en.ApprovalsReviewers, en.SandboxModes)
 	}
 	// 原对象未被 In 修改
 	if h.PermissionModeOptions[0].Label != "自动审批" {

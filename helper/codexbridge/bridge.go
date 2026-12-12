@@ -80,7 +80,6 @@ type bridge struct {
 	currentEffort    string
 	effortOverridden bool
 	userMode         string
-	config           codexConfig // 只在 start 里写一次（loadConfig），之后只读
 	models           json.RawMessage
 	windowSize       int64
 	contextTokens    int64
@@ -120,8 +119,8 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 	}
 	opts.Options = opts.Options.WithDefaults()
 	if !validPermissionMode(opts.PermissionMode) {
-		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using default\n")
-		opts.PermissionMode = ""
+		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using "+harnessdef.CodexModeAutoReview+"\n")
+		opts.PermissionMode = harnessdef.CodexModeAutoReview
 	}
 	b := &bridge{
 		Runtime:          bridgekit.NewRuntime(ctx, stdout),
@@ -338,12 +337,14 @@ func (b *bridge) ensureThread() error {
 }
 
 func (b *bridge) threadOpenRequest(resume string, fork bool, model, mode string) (string, map[string]any) {
-	perm := b.permissionsFor(mode)
 	params := map[string]any{
 		"cwd":               b.opts.Cwd,
-		"approvalPolicy":    perm.approvalPolicy,
-		"approvalsReviewer": perm.approvalsReviewer,
-		"sandbox":           perm.sandbox,
+		"approvalPolicy":    harnessdef.CodexApprovalOnRequest,
+		"approvalsReviewer": harnessdef.CodexReviewer(mode),
+		"sandbox":           harnessdef.CodexSandboxOff,
+	}
+	if roots := b.workspaceRoots(); roots != nil {
+		params["runtimeWorkspaceRoots"] = roots
 	}
 	if model != "" {
 		params["model"] = model
@@ -887,13 +888,12 @@ func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
 func (b *bridge) runPromptTurn(t *turnState) {
 	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error)) {
 		inputs := b.buildUserInputs(t.q.blocks, notes)
-		perm := b.permissionsFor(mode)
 		params := map[string]any{
 			"threadId":          sid,
 			"input":             inputs,
-			"approvalPolicy":    perm.approvalPolicy,
-			"approvalsReviewer": perm.approvalsReviewer,
-			"sandboxPolicy":     b.sandboxPolicy(perm.sandbox),
+			"approvalPolicy":    harnessdef.CodexApprovalOnRequest,
+			"approvalsReviewer": harnessdef.CodexReviewer(mode),
+			"sandboxPolicy":     map[string]any{"type": "dangerFullAccess"},
 		}
 		if model != "" {
 			params["model"] = model
