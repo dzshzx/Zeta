@@ -13,7 +13,8 @@
     "autoCompactEnabled": true,
     "toolPermission": "proceed-in-sandbox",
     "autoCompactTokenLimit": 250000,
-    "autoCompactTokenLimitScope": "total"
+    "autoCompactTokenLimitScope": "total",
+    "speed": "priority"
   },
   "local": {
     "autoCompact": true,

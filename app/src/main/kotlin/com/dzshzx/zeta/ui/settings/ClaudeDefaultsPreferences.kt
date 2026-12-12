@@ -170,6 +170,24 @@ internal fun PerModelEffortPreference(
     }
 }
 
+/** Codex 的「默认速度」（config.toml 的 service_tier）：选项由中枢按各模型能用的档位列好，没设时是第一项（标准）。 */
+@Composable
+internal fun DefaultSpeedPreference(backend: String, harness: String) {
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val speeds = deviceSettings.modelChoices(backend, harness).speeds
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsSpeed(),
+        choices = speeds,
+        value = deviceSettings.claudeDefaults(backend, harness)?.speed ?: speeds.first().first,
+        // 配置里写着当前套餐用不了的档位
+        unknown = { it.replaceFirstChar(Char::uppercase) },
+        followLabel = null,
+    ) { value ->
+        value?.let { write { setDefaultSpeed(it) } }
+    }
+}
+
 @Composable
 private fun TokenChoicePreference(
     title: String,

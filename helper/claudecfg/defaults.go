@@ -31,6 +31,9 @@ type Defaults struct {
 	// ~/.codex/config.toml 顶层的 model_auto_compact_token_limit 与 model_auto_compact_token_limit_scope。
 	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
 	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
+
+	// Speed 只有 Codex CLI 有：~/.codex/config.toml 的 service_tier（取值见 sessionproto.SpeedStandard 等），没设时为空
+	Speed string `json:"speed,omitempty"`
 }
 
 // ModelEffort 是按模型存的一档思考强度。
@@ -245,6 +248,20 @@ func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (De
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
 			s.set("toolPermission", value)
+			return nil
+		})
+	})
+}
+
+// SetDefaultSpeed 设 Codex 的默认速度档（config.toml 的 service_tier），终端里的 codex 也照它；空是删掉，按标准。
+func (st *Store) SetDefaultSpeed(ctx context.Context, value string) (Defaults, error) {
+	speed, ok := sessionproto.NormalizeSpeed(value)
+	if !st.spec.Caps().Speed || !ok {
+		return Defaults{}, st.unsupportedConfigErr()
+	}
+	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error {
+			setOrDelete(s, "service_tier", optional(speed))
 			return nil
 		})
 	})

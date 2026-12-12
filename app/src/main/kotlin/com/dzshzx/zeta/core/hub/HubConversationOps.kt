@@ -714,6 +714,9 @@ internal constructor(
     fun setUltracode(conversation: Conversation, on: Boolean) =
         submitChatRpc(conversation, "composer.ultracode", buildJsonObject { put("on", on) })
 
+    fun setSpeed(conversation: Conversation, value: String) =
+        submitChatRpc(conversation, "composer.speed", buildJsonObject { put("value", value) })
+
     fun setAllowAll(conversation: Conversation, on: Boolean) =
         submitChatRpc(
             conversation,

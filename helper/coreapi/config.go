@@ -36,6 +36,8 @@ type Defaults struct {
 	// AutoCompactTokenLimit 与 AutoCompactTokenLimitScope 只有 Codex CLI 有。
 	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
 	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
+	// Speed 只有 Codex CLI 有：默认速度档（sessionproto.SpeedStandard 等），没设时为空。
+	Speed string `json:"speed,omitempty"`
 }
 
 // ModelEffort 是按模型存的一档思考强度。
@@ -70,6 +72,11 @@ func (cl *Client) SetDefaultToolPermission(ctx context.Context, value string) (D
 // SetDefaultEffort 设默认思考强度：model 是完整模型 ID，空是没单独设的模型共用的那一档；level 空是删掉（config.defaults.setEffort）。
 func (cl *Client) SetDefaultEffort(ctx context.Context, model, level string) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setEffort", params{"model": model, "value": level})
+}
+
+// SetDefaultSpeed 设 Codex 的默认速度档（config.defaults.setSpeed）；空是删掉，按标准。
+func (cl *Client) SetDefaultSpeed(ctx context.Context, value string) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setSpeed", params{"value": value})
 }
 
 // SetCompactWindow 设上下文窗口（token 数）；0 是按模型的（config.defaults.setCompactWindow）。

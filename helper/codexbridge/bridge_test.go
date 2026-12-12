@@ -203,6 +203,9 @@ func newConfiguredHarness(t *testing.T, opts RunOptions, config map[string]any) 
 			},
 		})
 	})
+	srv.on("thread/settings/update", func(id, params json.RawMessage) {
+		srv.reply(id, map[string]any{})
+	})
 	srv.on("skills/list", func(id, params json.RawMessage) {
 		srv.reply(id, map[string]any{"data": []any{}})
 	})
@@ -654,7 +657,8 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("live codex model/list failed: %v", err)
 	}
-	models, defModel, _ := parseModelList(modelsRaw)
+	page := parseModelList(modelsRaw)
+	models, defModel := page.models, page.defModel
 	if len(models) == 0 || defModel == "" {
 		t.Fatalf("expected non-empty live model list, got %d (default=%q)", len(models), defModel)
 	}

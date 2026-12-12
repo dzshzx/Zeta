@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
@@ -45,6 +46,7 @@ import com.dzshzx.zeta.core.hub.wire.BackgroundStatusWire
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
 import com.dzshzx.zeta.core.hub.wire.ComposerModelMenuWire
+import com.dzshzx.zeta.core.hub.wire.ComposerSpeedWire
 import com.dzshzx.zeta.core.hub.wire.ComposerTurnWire
 import com.dzshzx.zeta.core.hub.wire.ComposerUsageWire
 import com.dzshzx.zeta.core.hub.wire.ComposerWire
@@ -145,6 +147,7 @@ internal data class HubChatState(
             appliedEffort = prev.appliedEffort,
             effortLevels = prev.effortLevels,
             ultracode = prev.ultracode,
+            speed = prev.speed,
             mode = cur.mode.copy(shown = cur.mode.shown.ifEmpty { prev.mode.shown }),
             modeLabel = prev.modeLabel,
             modes = prev.modes,
@@ -337,12 +340,13 @@ internal object HubChatDecoder {
             appliedEffort = composer?.appliedEffort?.ifEmpty { null },
             mode = mode,
             modeLabel = composer?.modeLabel.orEmpty(),
-            modes = toModes(composer?.modes),
+            modes = toChoicePairs(composer?.modes),
             allowAll = composer?.allowAll?.let(::toAllowAll),
             commands = toCommands(wire.commands.valueOrNull()),
             composerModel = composerModel,
             effortLevels = composer?.effortLevels,
             ultracode = composer?.ultracode,
+            speed = composer?.speed?.let(::toSpeed) ?: ComposerSpeed(),
             usage = toUsageView(composer?.usage),
             canSwitchHarness = wire.canSwitchHarness,
             canEditLaunch = composer?.canEditLaunch == true,
@@ -432,6 +436,9 @@ internal object HubChatDecoder {
     private fun toAllowAll(wire: AllowAllWire): AllowAll =
         AllowAll(on = wire.on, locked = wire.locked)
 
+    private fun toSpeed(wire: ComposerSpeedWire): ComposerSpeed =
+        ComposerSpeed(wire.active, toChoicePairs(wire.choices))
+
     private fun toComposerModel(menu: ComposerModelMenuWire?): ComposerModelMenu {
         if (menu == null) return ComposerModelMenu()
         return ComposerModelMenu(
@@ -463,7 +470,7 @@ internal object HubChatDecoder {
     }
 
     /** 输入栏的 `modes`：`[{value, name}]`，名字中枢已按界面语言出好。 */
-    private fun toModes(list: List<ComposerChoiceWire>?): List<Pair<String, String>> =
+    private fun toChoicePairs(list: List<ComposerChoiceWire>?): List<Pair<String, String>> =
         list.orEmpty().mapNotNull { choice ->
             choice.value.takeIf { it.isNotEmpty() }?.let { it to choice.name }
         }

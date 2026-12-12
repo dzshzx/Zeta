@@ -35,5 +35,15 @@
       ],
       "defaultEffort": "high"
     }
+  ],
+  "speeds": [
+    {
+      "value": "default",
+      "name": "标准"
+    },
+    {
+      "value": "priority",
+      "name": "Fast"
+    }
   ]
 }

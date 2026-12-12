@@ -177,6 +177,8 @@ data class HubModelChoices(
     val source: String,
     val models: List<HubModelChoice>,
     val orchestratorModels: List<HubOrchestratorModel> = emptyList(),
+    /** 「默认速度」的选项（值和叫法，第一项是标准）；空的不显示那一行。 */
+    val speeds: List<Pair<String, String>> = emptyList(),
 ) {
     val isHarness: Boolean
         get() = source == SOURCE_HARNESS
@@ -280,6 +282,7 @@ internal object HubConfigDecoder {
             autoCompactEnabled = w.autoCompactEnabled,
             autoCompactTokenLimit = w.autoCompactTokenLimit.takeIf { it > 0 },
             autoCompactTokenLimitScope = w.autoCompactTokenLimitScope,
+            speed = w.speed.ifEmpty { null },
         )
     }
 
@@ -359,6 +362,7 @@ internal object HubConfigDecoder {
             source = source,
             models = models,
             orchestratorModels = orchestratorModels,
+            speeds = wire.speeds.orEmpty().map { it.value to it.name },
         )
     }
 }

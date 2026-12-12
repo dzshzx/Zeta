@@ -376,6 +376,38 @@ func TestCodexMemoryRulesAndSkills(t *testing.T) {
 	}
 }
 
+// 默认速度写 config.toml 的 service_tier：Codex 的旧写法 fast 读作 priority；选标准时明写 default，不靠删键。
+func TestCodexDefaultSpeed(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, "model = \"gpt-6.2-sol\"\nservice_tier = \"fast\"\n")
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+	d, err := st.Defaults(ctx)
+	if err != nil || d.Speed != "priority" {
+		t.Fatalf("Speed=%q err=%v", d.Speed, err)
+	}
+	for _, v := range []string{"ultrafast", "default", "priority"} {
+		d, err := st.SetDefaultSpeed(ctx, v)
+		if err != nil || d.Speed != v || d.Model != "gpt-6.2-sol" {
+			t.Fatalf("设成 %s：%+v err=%v", v, d, err)
+		}
+		raw, err := os.ReadFile(cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := CodexDefaultSpeedFromConfig(raw); got != v || !strings.Contains(string(raw), "service_tier") {
+			t.Fatalf("设成 %s 后读出 %q，文件：%s", v, got, raw)
+		}
+	}
+	if _, err := st.SetDefaultSpeed(ctx, "warp"); err == nil {
+		t.Fatal("认不出的速度档应报错")
+	}
+	if _, err := New(home).ForHarness("claude").SetDefaultSpeed(ctx, "priority"); err == nil {
+		t.Fatal("Claude Code 没有默认速度，应报错")
+	}
+}
+
 func TestCodexModelsCacheCatalog(t *testing.T) {
 	home := t.TempDir()
 	write(t, filepath.Join(home, ".codex", "models_cache.json"), `{
@@ -384,6 +416,7 @@ func TestCodexModelsCacheCatalog(t *testing.T) {
       "slug": "gpt-6.2-sol",
       "display_name": "GPT-6.2-Sol",
       "visibility": "list",
+      "service_tiers": [{"id": "ultrafast", "name": "Ultrafast"}, {"id": "priority", "name": "Fast"}],
       "supported_reasoning_levels": [{"effort": "low"}, {"effort": "medium"}, {"effort": "high"}, {"effort": "xhigh"}]
     },
     {
@@ -418,6 +451,9 @@ func TestCodexModelsCacheCatalog(t *testing.T) {
 	}
 	if len(cat.Models) != 2 || cat.Models[0].ID != "gpt-6.2-sol" || len(cat.Models[0].SupportedEffortLevels) != 4 || cat.Models[1].ID != "gpt-5.3-codex" {
 		t.Fatalf("ModelCatalog=%+v", cat)
+	}
+	if got := cat.Models[0].SpeedTiers; !slices.Equal(got, []string{"priority", "ultrafast"}) || len(cat.Models[1].SpeedTiers) != 0 {
+		t.Fatalf("速度档：%v、%v", got, cat.Models[1].SpeedTiers)
 	}
 }
 

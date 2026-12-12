@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvState
@@ -290,6 +291,10 @@ class Conversation(
     /** 思考强度菜单里的 Ultracode 开关（中枢 `composer.ultracode`）：null 是不给开关，否则是开着没有。 */
     val ultracode: Boolean?
         get() = slots.ultracode
+
+    /** 思考强度菜单里的速度档（中枢 `composer.speed`），Codex 对话才有。 */
+    val speed: ComposerSpeed
+        get() = slots.speed
 
     /** 用户在这个对话里的权限模式；null 是还没选过、也还没报过。 */
     val permissionMode: String?
@@ -739,6 +744,11 @@ class Conversation(
     /** 用户在思考强度菜单里开关 Ultracode（每个任务都用 Workflow 编排多个子代理）：只管本次会话进程，进程结束就关。 */
     fun setUltracode(on: Boolean) {
         hubBridge?.setUltracode(this, on)
+    }
+
+    /** 用户在思考强度菜单里选 Codex 的速度档：只管这个对话，下一轮起生效。 */
+    fun chooseSpeed(value: String) {
+        hubBridge?.setSpeed(this, value)
     }
 
     /** 用户在输入栏选的权限模式：只管这个对话，之后按它跑。 */
@@ -1215,6 +1225,7 @@ class Conversation(
         var appliedEffort by mutableStateOf(initial.view.state.appliedEffort)
         var effortLevels by mutableStateOf(initial.view.state.effortLevels)
         var ultracode by mutableStateOf(initial.view.state.ultracode)
+        var speed by mutableStateOf(initial.view.state.speed)
         var mode by mutableStateOf(initial.view.state.mode)
         var modeLabel by mutableStateOf(initial.view.state.modeLabel)
         var modes by mutableStateOf(initial.view.state.modes)
@@ -1304,6 +1315,7 @@ class Conversation(
             setIfChanged(appliedEffort, st.appliedEffort) { appliedEffort = it }
             setIfChanged(effortLevels, st.effortLevels) { effortLevels = it }
             setIfChanged(ultracode, st.ultracode) { ultracode = it }
+            setIfChanged(speed, st.speed) { speed = it }
             setIfChanged(mode, st.mode) { mode = it }
             setIfChanged(modeLabel, st.modeLabel) { modeLabel = it }
             setIfChanged(modes, st.modes) { modes = it }

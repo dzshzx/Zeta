@@ -1744,6 +1744,13 @@ object Strings {
     fun composerEffortDescription(level: String): String = catalog.say("composerEffortDescription", mapOf("level" to level))
 
     /**
+     * 「思考强度：{level}，速度：{speed}」
+     *
+     * 输入栏思考强度按钮的无障碍说明，Codex 对话的速度档比标准快时用。speed 如「Fast」。
+     */
+    fun composerEffortDescriptionSpeed(level: String, speed: String): String = catalog.say("composerEffortDescriptionSpeed", mapOf("level" to level, "speed" to speed))
+
+    /**
      * 「思考强度：{level}，Ultracode 已开」
      *
      * 输入栏思考强度按钮的无障碍说明，Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）开着时用。Ultracode 是产品名，不翻译。
@@ -13966,9 +13973,9 @@ object Strings {
     fun relayDeleteFailed(reason: String): String = catalog.say("relayDeleteFailed", mapOf("reason" to reason))
 
     /**
-     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指对话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}{sandbox, select, yes {默认权限模式也写入终端共用的配置，并关闭其中的沙箱。} other {}}」
+     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} per_model_speed {默认模型、默认思考强度和默认速度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指对话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}{sandbox, select, yes {默认权限模式也写入终端共用的配置，并关闭其中的沙箱。} other {}}」
      *
-     * 设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空）；{context} 为 yes 时工具能设上下文窗口；{sandbox} 为 yes 时设默认权限模式会关掉工具配置里的沙箱。
+     * 设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空），per_model_speed 是这一组里还有「默认速度」；{context} 为 yes 时工具能设上下文窗口；{sandbox} 为 yes 时设默认权限模式会关掉工具配置里的沙箱。
      */
     fun settingsDefaultsFooter(tool: String, effort: String, context: String, sandbox: String): String = catalog.say("settingsDefaultsFooter", mapOf("tool" to tool, "effort" to effort, "context" to context, "sandbox" to sandbox))
 
@@ -14041,6 +14048,13 @@ object Strings {
      * 设备页「新对话默认」的一行。
      */
     fun settingsDefaultsMode(): String = catalog.say("settingsDefaultsMode")
+
+    /**
+     * 「默认速度」
+     *
+     * 设备页 Codex「新对话默认」的一行：标准、Fast、Ultrafast。
+     */
+    fun settingsDefaultsSpeed(): String = catalog.say("settingsDefaultsSpeed")
 
     /**
      * 「默认思考强度」

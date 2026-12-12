@@ -60,10 +60,12 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	cfgPath := codexDir + "/config.toml"
 	agentTree := e.codexAgentTree()
 	defaultMode := &DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultModeFromConfig}
+	defaultSpeed := &DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultSpeedFromConfig}
 	return &conv.Harness{
-		DefaultMode: func() string { return cmp.Or(defaultMode.Get(), harnessdef.Codex.Info().DefaultMode) },
-		Quota:       acctrpc.NewQuotaSink(quota, quotaChanged),
-		QueryQuota:  func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
+		DefaultMode:  func() string { return cmp.Or(defaultMode.Get(), harnessdef.Codex.Info().DefaultMode) },
+		DefaultSpeed: defaultSpeed.Get,
+		Quota:        acctrpc.NewQuotaSink(quota, quotaChanged),
+		QueryQuota:   func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
 		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
 			if includeMessages {
 				return agentTree.Read(codexDir, session)
@@ -275,6 +277,7 @@ func (r codexRecord) ReadTimeline() (*Timeline, error) {
 		Owners:     tl.Owners,
 		MetaModel:  tl.Model,
 		MetaEffort: tl.Effort,
+		MetaSpeed:  tl.Speed,
 		FullUsage: func() (*usage.Tracker, SubagentUsages) {
 			u := tl.HistoryUsage(r.codexDir, r.path)
 			return tl.FullUsage(u.ByCall), SubagentUsages{NewModelSubagents("codex-children", u)}

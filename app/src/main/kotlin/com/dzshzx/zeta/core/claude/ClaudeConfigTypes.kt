@@ -41,6 +41,8 @@ data class ClaudeDefaults(
      * "body_after_prefix"。
      */
     val autoCompactTokenLimitScope: String = "",
+    /** 只有 Codex CLI 有：默认速度档（config.toml 的 service_tier），null 是没设，按标准。 */
+    val speed: String? = null,
 )
 
 // ---------- 记忆 ----------

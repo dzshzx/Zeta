@@ -153,6 +153,19 @@
           "medium",
           "high"
         ],
+        "speed": {
+          "active": "priority",
+          "choices": [
+            {
+              "value": "default",
+              "name": "标准"
+            },
+            {
+              "value": "priority",
+              "name": "Fast"
+            }
+          ]
+        },
         "mode": "default",
         "mode_label": "默认",
         "modes": [

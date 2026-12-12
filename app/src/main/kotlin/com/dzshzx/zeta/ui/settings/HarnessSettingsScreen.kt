@@ -139,6 +139,7 @@ private fun hostDefaultsGroup(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
+    val hasSpeed = deviceSettings.modelChoices(backend, harness).speeds.isNotEmpty()
     val effortConfig =
         if (desc.caps.effortPerModel) deviceSettings.effortConfig(backend, harness) else null
     PreferenceGroup(
@@ -146,7 +147,7 @@ private fun hostDefaultsGroup(
         footer =
             Strings.settingsDefaultsFooter(
                 desc.title,
-                desc.caps.effort,
+                if (desc.caps.effortPerModel && hasSpeed) "per_model_speed" else desc.caps.effort,
                 if (desc.caps.contextWindow) "yes" else "no",
                 if (desc.caps.modeTurnsOffSandbox) "yes" else "no",
             ),
@@ -181,6 +182,9 @@ private fun hostDefaultsGroup(
                     onOpen = { onOpen(HarnessPage.DefaultEffort) },
                 )
             }
+        }
+        if (hasSpeed) {
+            item { DefaultSpeedPreference(backend, harness) }
         }
         permissionDefaultItems(backend, harness, desc)
         contextDefaultItems(backend, harness, desc)

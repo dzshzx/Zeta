@@ -596,6 +596,28 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 		t.Errorf("seven_day_gemini 与 gemini 2 秒抖动应归并到同一 resets_at，实际 %+v", resetsRows)
 	}
 
+	// repriceUltrafastOnce 存量迁移：只清空 Codex Ultrafast 的金额
+	if _, err := ctx.DB.Exec(
+		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) VALUES "+
+			"('codex:codex-a', 'codex', 'codex-a', 'm_ultrafast_old', ?, 's.jsonl', 'gpt-6.2-sol', 'ultrafast', 1000, 0, 0, 0, 0, 0, 0, 'codex', 1.0, 20), "+
+			"('codex:codex-a', 'codex', 'codex-a', 'm_fast_old', ?, 's.jsonl', 'gpt-6.2-sol', 'fast', 1000, 0, 0, 0, 0, 0, 0, 'codex', 1.0, 21)",
+		float64(begin+1300), float64(begin+1400),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", ultrafastRepriceMetaKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := repriceUltrafastOnce(ctx.DB); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustQuery(t, ctx, "SELECT ukey FROM events WHERE ukey IN ('m_ultrafast_old', 'm_fast_old') AND cost IS NULL"); len(got) != 1 || got[0]["ukey"] != "m_ultrafast_old" {
+		t.Errorf("应只清空 Ultrafast 的金额，实际 %v", got)
+	}
+	if _, err := ctx.DB.Exec("DELETE FROM events WHERE ukey IN ('m_ultrafast_old', 'm_fast_old')"); err != nil {
+		t.Fatal(err)
+	}
+
 	// E) subPoolSpecs 应命中非标准模型写法（Claude Fable 5.2、claude-3-5-sonnet-20241022）
 	if _, err := ctx.DB.Exec(
 		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) VALUES "+

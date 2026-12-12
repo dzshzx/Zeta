@@ -642,6 +642,7 @@
         "skill_toggle": true,
         "dollar_skill_trigger": true,
         "subagent_effort": true,
+        "speed": true,
         "in_process_quota": true,
         "catalog_models": true,
         "effort": "per_model",

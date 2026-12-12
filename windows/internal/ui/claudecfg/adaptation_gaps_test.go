@@ -308,3 +308,22 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 		}
 	}
 }
+
+// Codex 的「默认速度」：选项照模型清单里各模型能用的档位，写进 config.toml 的 service_tier；配置里是当前用不了的档位也照样显示。
+func TestCodexDefaultSpeed(t *testing.T) {
+	f := newFixture(t, Options{Harness: sessionproto.HarnessCodex})
+	if f.tt.HasText(locales.ClaudecfgDefaultSpeed()) {
+		t.Fatal("没有模型能用别的速度时不该有这一行")
+	}
+	f.page.SetModelChoices([]Model{{Value: "gpt-6.2-sol", Label: "GPT-6.2 Sol", SpeedTiers: []string{sessionproto.SpeedFast}}}, ModelSourceHarness, false)
+	f.see(locales.ClaudecfgDefaultSpeed(), "标准")
+	f.pick(locales.ClaudecfgDefaultSpeed(), "Fast")
+	if raw := f.serve.Read(".codex/config.toml"); !strings.Contains(raw, "service_tier") || !strings.Contains(raw, sessionproto.SpeedFast) {
+		t.Fatalf("没写进 config.toml：%s", raw)
+	}
+	f.see("Fast")
+
+	f.serve.Write(t, ".codex/config.toml", "service_tier = \"ultrafast\"\n")
+	f.page.Load()
+	f.see("Ultrafast")
+}

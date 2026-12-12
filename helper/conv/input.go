@@ -589,6 +589,8 @@ type Choices struct {
 	AllowAll *bool `json:"allow_all,omitempty"`
 	// Ultracode 是 Claude Code 对话的 Ultracode 开关（conv.ultracode）
 	Ultracode *bool `json:"ultracode,omitempty"`
+	// Speed 是 Codex 对话的速度档（conv.speed）
+	Speed *string `json:"speed,omitempty"`
 }
 
 // chooseHarness 在对话尚未开始时切换引擎（claude / agy）。
@@ -616,6 +618,7 @@ func (c *Conversation) chooseHarness(value string) error {
 	c.sandbox = false
 	c.allow.user = false
 	c.ultracode = ultracode{}
+	c.speed = speed{}
 	c.changed()
 	return nil
 }
@@ -640,6 +643,9 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	// 对照用户选的，不对照显示的：显示关着可能只是进程还没报来，明确选了关要盖过设置文件里默认的开
 	if v := ch.Ultracode; v != nil && (c.ultracode.picked == nil || *c.ultracode.picked != *v) {
 		_ = c.chooseUltracode(*v)
+	}
+	if v := ch.Speed; v != nil && *v != c.speed.picked {
+		_ = c.chooseSpeed(*v)
 	}
 	if v := ch.Hint; v != nil {
 		c.launchHint = *v
@@ -678,19 +684,27 @@ func (c *Conversation) chooseEffort(value string) {
 	}
 	c.saveSessionEffort()
 	c.changed()
-	p := c.proc
-	if p == nil {
-		return
-	}
-	p.request(effortSettingsControl(value), func(r controlResponse) {
-		if r.ok() || p != c.proc {
-			return
-		}
+	c.pushSetting(effortSettingsControl(value), locales.M("noticeSetEffortFailed"), func() {
 		if c.effort == value {
 			c.effort = prevEffort
 			c.saveSessionEffort()
 		}
-		c.addActionError(locales.M("noticeSetEffortFailed"), r.Error)
+	})
+}
+
+// pushSetting 把用户刚改的设置 req 当场告诉进程（没起来时不发，由起进程时带上），再问实际生效的。
+// 没改成时调 undo 退回原来的（之后又选过的由 undo 自己认出来不动），并报 failed 这句。
+func (c *Conversation) pushSetting(req map[string]any, failed locales.Msg, undo func()) {
+	p := c.proc
+	if p == nil {
+		return
+	}
+	p.request(req, func(r controlResponse) {
+		if r.ok() || p != c.proc {
+			return
+		}
+		undo()
+		c.addActionError(failed, r.Error)
 		c.changed()
 	})
 	c.querySettings(p)

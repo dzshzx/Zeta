@@ -125,6 +125,8 @@ var (
 var (
 	IconUltracodeOn  = icon("ultracode-on")
 	IconUltracodeOff = icon("ultracode-off")
+	// IconBoltDouble 是速度档菜单里的 Ultrafast（同 ZetaIcons.BoltDouble）；标准、Fast 用上面两个
+	IconBoltDouble = icon("bolt-double")
 )
 
 // gauges 是思考强度的表盘，按 steps、level、Ultracode 开没开记着，画过的不再画。

@@ -56,6 +56,8 @@ type State struct {
 	AllowAll *AllowAll `json:"allow_all"`
 	// Ultracode 是 Claude Code 对话的 Ultracode（每个任务都用 Workflow 工具编排多个子代理）；别的工具的对话没有（nil）。
 	Ultracode *Ultracode `json:"ultracode"`
+	// Speed 是 Codex 对话在用的速度档（sessionproto.SpeedStandard 等）；别的工具的对话没有（nil）。
+	Speed *string `json:"speed"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
 	Prompts []prompt.Prompt `json:"prompts"`
 	Tasks   []tasks.Task    `json:"tasks"`
@@ -454,6 +456,8 @@ type ModelOption struct {
 	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
 	// SupportsFastMode 表示模型是否支持 Fast Mode。
 	SupportsFastMode *bool `json:"supportsFastMode,omitempty"`
+	// SpeedTiers 是 Codex 模型标准以外能用的速度档，服务端已按账号的套餐筛过。
+	SpeedTiers []string `json:"speedTiers,omitempty"`
 }
 
 // DefaultModel 是模型菜单里「默认」那一项的值（Claude Code 认的写法）。

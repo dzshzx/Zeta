@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // OpenAI Codex CLI（codex）的配置目录与映射：
@@ -48,8 +49,24 @@ func codexDefaultsOf(s *object) Defaults {
 		PermissionMode:             codexModeSetting(s),
 		AutoCompactTokenLimit:      readPositiveInt64(s, "model_auto_compact_token_limit"),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
+		Speed:                      codexSpeedOf(s),
 		Efforts:                    []ModelEffort{},
 	}
+}
+
+// codexSpeedOf 是配置里的速度档（service_tier）；没设或不是速度档（如 flex）时是空串。
+func codexSpeedOf(s *object) string {
+	v, _ := sessionproto.NormalizeSpeed(nonBlank(s, "service_tier"))
+	return v
+}
+
+// CodexDefaultSpeedFromConfig 从 ~/.codex/config.toml 原文读新对话默认的速度档；文件无效或未设时返回空串。
+func CodexDefaultSpeedFromConfig(data []byte) string {
+	o, err := parseTOMLObject(data)
+	if err != nil {
+		return ""
+	}
+	return codexSpeedOf(o)
 }
 
 // codexModeOf 是配置对应的权限模式；三个键都没设时是空串。
@@ -122,12 +139,13 @@ func (st *Store) codexModelCatalog(ctx context.Context) ModelCatalog {
 }
 
 type codexCachedModel struct {
-	Slug                     string            `json:"slug"`
-	ID                       string            `json:"id"`
-	DisplayName              string            `json:"display_name"`
-	Name                     string            `json:"name"`
-	Visibility               string            `json:"visibility"`
-	SupportedReasoningLevels []json.RawMessage `json:"supported_reasoning_levels"`
+	Slug                     string                    `json:"slug"`
+	ID                       string                    `json:"id"`
+	DisplayName              string                    `json:"display_name"`
+	Name                     string                    `json:"name"`
+	Visibility               string                    `json:"visibility"`
+	SupportedReasoningLevels []json.RawMessage         `json:"supported_reasoning_levels"`
+	ServiceTiers             sessionproto.ServiceTiers `json:"service_tiers"`
 }
 
 func readCodexModelsCache(path string) []RelayModel {
@@ -162,6 +180,7 @@ func readCodexModelsCache(path string) []RelayModel {
 			DisplayName:           cmp.Or(strings.TrimSpace(m.DisplayName), strings.TrimSpace(m.Name), id),
 			SupportsEffort:        &supports,
 			SupportedEffortLevels: levels,
+			SpeedTiers:            m.ServiceTiers.Speeds(),
 		})
 	}
 	return out

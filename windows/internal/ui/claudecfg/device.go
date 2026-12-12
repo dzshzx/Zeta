@@ -110,7 +110,8 @@ func (p *Page) defaultsPendingRow(l *widget.List, title string) {
 func (p *Page) defaultsSection(c *ui.Context) {
 	d := p.defaults
 	h := p.harness()
-	footer := defaultsFooter(h)
+	speeds := chat.DefaultSpeedChoices(p.models)
+	footer := defaultsFooter(h, len(speeds) > 0)
 	if p.modelsPending {
 		footer = locales.ClaudecfgModelsPending() + "\n\n" + footer
 	}
@@ -127,6 +128,9 @@ func (p *Page) defaultsSection(c *ui.Context) {
 		case sessionproto.EffortFixed:
 			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(p.effortConfig(*d), h.Names.Title), "", true, func() { p.push(viewEffort) })
 		}
+		if len(speeds) > 0 {
+			p.speedRow(l, *d, speeds, disabled)
+		}
 		p.permissionModeRow(l, *d, disabled)
 		if h.Caps.ToolPermission {
 			p.toolPermissionRow(l, *d, disabled)
@@ -140,14 +144,18 @@ func (p *Page) defaultsSection(c *ui.Context) {
 	})
 }
 
-// defaultsFooter 是「新对话默认」的说明：思考强度怎么存照工具描述的分档方式，能设上下文窗口时再说它和自动压缩的关系。
-func defaultsFooter(h sessionproto.HarnessInfo) string {
+// defaultsFooter 是「新对话默认」的说明：思考强度怎么存照工具描述的分档方式，能设上下文窗口时再说它和自动压缩的关系；
+// speed：这一组里有「默认速度」。
+func defaultsFooter(h sessionproto.HarnessInfo, speed bool) string {
 	effort, context, sandbox := "", "", ""
 	switch h.Caps.Effort {
 	case sessionproto.EffortFixed:
 		effort = locales.ClaudecfgDefaultsEffortFixed()
 	case sessionproto.EffortPerModel:
 		effort = locales.ClaudecfgDefaultsEffortPerModel()
+		if speed {
+			effort = locales.ClaudecfgDefaultsEffortSpeedPerModel()
+		}
 	}
 	if h.Caps.ContextWindow {
 		context = locales.ClaudecfgDefaultsContextWindow()
@@ -289,6 +297,21 @@ func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices 
 		})
 	}
 	choices(m, flat)
+}
+
+// speedRow 是 Codex 的默认速度（config.toml 的 service_tier），speeds 是各模型能用的速度档。
+func (p *Page) speedRow(l *widget.List, d coreapi.Defaults, speeds []chat.MenuChoice, disabled bool) {
+	values, labels := make([]string, len(speeds)), make([]string, len(speeds))
+	for i, s := range speeds {
+		values[i], labels[i] = s.Value, s.Name
+	}
+	current := cmp.Or(d.Speed, sessionproto.SpeedStandard)
+	if !slices.Contains(values, current) {
+		values, labels = append(values, current), append(labels, chat.SpeedName(current))
+	}
+	valueChoice(l, "default-speed", locales.ClaudecfgDefaultSpeed(), values, labels, current, disabled, func(v string) {
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetDefaultSpeed(ctx, v) })
+	})
 }
 
 // permissionModeRow 是默认权限模式，几种照中枢给的（按工具描述），没写时是描述里的 default_mode；另有「默认工具放行」的工具

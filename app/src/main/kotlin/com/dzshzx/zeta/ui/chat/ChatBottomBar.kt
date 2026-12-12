@@ -272,6 +272,8 @@ private fun ConversationInput(
                     onChange = conversation::chooseEffort,
                     ultracode = conversation.ultracode,
                     onUltracode = conversation::setUltracode,
+                    speed = conversation.speed,
+                    onSpeed = conversation::chooseSpeed,
                 )
                 UsageButton(conversation.usage, onClick = flow::openUsage)
                 // 窄屏一行放不下时不画负载键（见 LocalComposerNarrow）

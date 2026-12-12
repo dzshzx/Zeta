@@ -109,6 +109,10 @@
         "effort": "",
         "applied_effort": "medium",
         "effort_levels": [],
+        "speed": {
+          "active": "",
+          "choices": null
+        },
         "mode": "plan",
         "mode_label": "计划",
         "modes": [

@@ -82,7 +82,7 @@ func TestBarIconsMatchAndroid(t *testing.T) {
 		"model-codex-astra": "ModelCodexAstra", "model-codex-sol": "ModelCodexSol", "model-codex-terra": "ModelCodexTerra",
 		"model-codex-luna": "ModelCodexLuna", "model-orchestrator-halo": "ModelOrchestratorHalo",
 		"model-default": "ModelDefault", "model-generic": "ModelGeneric",
-		"ultracode-on": "UltracodeOn", "ultracode-off": "UltracodeOff",
+		"ultracode-on": "UltracodeOn", "ultracode-off": "UltracodeOff", "bolt-double": "BoltDouble",
 	}
 	for file, name := range files {
 		svg, err := os.ReadFile("icons/" + file + ".svg")

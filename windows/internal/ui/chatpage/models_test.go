@@ -364,3 +364,52 @@ func TestComposerUltracodeToggle(t *testing.T) {
 		t.Fatalf("模型不支持思考强度时不该列档位：%+v", radios)
 	}
 }
+
+// Codex 对话的思考强度菜单另有一组速度档：列当前模型能用的，勾在生效的那一档；点了发 conv.speed；比标准快时按钮名字补一句。
+// 模型只有标准时没有这一组。
+func TestComposerSpeedChoices(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.replay("turn")
+	model := func(tiers string) string {
+		return `"reported_model":"gpt-6.2-sol","models":[{"value":"gpt-6.2-sol","displayName":"GPT-6.2 Sol","resolvedModel":"gpt-6.2-sol",` +
+			`"supportsEffort":true,"supportedEffortLevels":["low","medium","high"],"speedTiers":` + tiers + `}]`
+	}
+	f.push(`"harness":"codex","ultracode":null,"speed":"default",` + model(`["priority","ultrafast"]`))
+	const label = "思考强度：默认（中）"
+	checked := func() []string {
+		var names []string
+		for _, a := range f.menuItems(ui.RoleMenuItemRadio) {
+			if a.Checked {
+				names = append(names, a.Name)
+			}
+		}
+		return names
+	}
+	f.click(t, label)
+	f.see(t, "标准", "Fast", "Ultrafast")
+	if got := checked(); !slices.Equal(got, []string{"默认", "标准"}) {
+		t.Fatalf("勾着的：%v", got)
+	}
+	f.link().Took()
+	f.click(t, "Ultrafast")
+	if got := f.sent("conv.speed"); !slices.Equal(got, []string{`{"conv":"w1","value":"ultrafast"}`}) {
+		t.Fatalf("选 Ultrafast：%v", got)
+	}
+
+	f.push(`"speed":"ultrafast"`)
+	fast := locales.ComposerEffortSpeed(label, "Ultrafast")
+	f.see(t, fast)
+	f.click(t, fast)
+	if got := checked(); !slices.Equal(got, []string{"默认", "Ultrafast"}) {
+		t.Fatalf("换成 Ultrafast 后勾着的：%v", got)
+	}
+	f.click(t, "标准")
+	if got := f.sent("conv.speed"); !slices.Equal(got, []string{`{"conv":"w1","value":"default"}`}) {
+		t.Fatalf("切回标准：%v", got)
+	}
+
+	f.push(model(`[]`))
+	f.click(t, label)
+	f.notSee(t, "标准")
+}

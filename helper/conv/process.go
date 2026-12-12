@@ -248,6 +248,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 		compactPercent = 0
 	}
 	c.applyUltracode(p)
+	c.applySpeed(p)
 	c.usage.ProcessStarted(carried, compactPercent)
 	c.queryUsage(p)
 	c.autoQueryQuota(p)
@@ -355,7 +356,8 @@ func (c *Conversation) queryUsage(p *process) {
 func (c *Conversation) querySettings(p *process) {
 	p.request(control("get_settings"), func(r controlResponse) {
 		effortChanged := c.usage.SettingsAnswered(raw(r))
-		if c.ultracodeAnswered(r) || effortChanged {
+		speedChanged := c.speedAnswered(r)
+		if c.ultracodeAnswered(r) || effortChanged || speedChanged {
 			c.changed()
 		}
 	})

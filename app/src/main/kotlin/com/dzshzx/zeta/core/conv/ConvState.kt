@@ -117,6 +117,8 @@ data class ConvState(
     val effortLevels: List<String>? = null,
     /** 思考强度菜单里的 Ultracode 开关（`composer.ultracode`）：null 是不给开关（不是 Claude Code，或这个进程用不了），否则是开着没有。 */
     val ultracode: Boolean? = null,
+    /** 思考强度菜单里的速度档（`composer.speed`，Codex 才有）；没有可选的档位时 `choices` 为空。 */
+    val speed: ComposerSpeed = ComposerSpeed(),
     val usage: UsageView = UsageView(),
     /** 这个对话能否切换命令行工具（中枢 `can_switch_harness`）。 */
     val canSwitchHarness: Boolean = false,
@@ -636,3 +638,20 @@ data class BackgroundStatus(
     /** 执行树、工作板、后台任务几类入口从上到下的顺序（`tree`、`swarm`、`tasks`），中枢按最近开始的时刻排好，新的在上。 */
     val order: List<String> = emptyList(),
 )
+
+/** 速度档菜单（中枢的 `chat.SpeedSpec`）：[active] 是实际生效的那一档，[choices] 是值和写好的叫法，从慢到快。 */
+@Immutable
+data class ComposerSpeed(
+    val active: String = "",
+    val choices: List<Pair<String, String>> = emptyList(),
+) {
+    /** 比标准快时是那一档的叫法，标准时为 null。 */
+    val fasterLabel: String?
+        get() = choices.firstOrNull { it.first == active && active != STANDARD }?.second
+
+    companion object {
+        /** 标准、Ultrafast 的值（核心 `sessionproto.SpeedStandard`、`SpeedUltrafast`）。 */
+        const val STANDARD = "default"
+        const val ULTRAFAST = "ultrafast"
+    }
+}

@@ -150,6 +150,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 	res := conv.HistoryResult{
 		Skipped:       start,
 		TodoSeed:      TodoSeed(t.Events[:start]),
+		Speed:         t.MetaSpeed,
 		SwitchedModel: SwitchedModel(t),
 		HookSeen:      t.HookSeen,
 	}

@@ -4115,6 +4115,24 @@ func (msgs Messages) TurnQueueWaitReply() string {
 	return Catalog.Format(msgs.locale, "turnQueueWaitReply", nil)
 }
 
+// SpeedStandard says "标准"
+// in the language the app shows.
+//
+// Codex
+// 输入栏菜单与默认速度设置里的一档（另两档是产品名
+// Fast、Ultrafast）。
+func SpeedStandard() string { return In(i18n.Locale()).SpeedStandard() }
+
+// SpeedStandard says "标准"
+// in the language of msgs.
+//
+// Codex
+// 输入栏菜单与默认速度设置里的一档（另两档是产品名
+// Fast、Ultrafast）。
+func (msgs Messages) SpeedStandard() string {
+	return Catalog.Format(msgs.locale, "speedStandard", nil)
+}
+
 // TurnQueueWaitFullTurn says "等待整轮回复完成后发送"
 // in the language the app shows.
 //

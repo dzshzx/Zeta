@@ -91,6 +91,12 @@ func (c *Conversation) SetEffort(ctx context.Context, value *string) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetEffort(ctx, value) })
 }
 
+// SetSpeed 选 Codex 对话的速度档（sessionproto.SpeedStandard 等），下一轮起生效；记进 Choices，见 SetModel。
+func (c *Conversation) SetSpeed(ctx context.Context, value string) error {
+	c.keepChoice(&c.spec.Choices.Speed, &value)
+	return c.do(func(v coreapi.Conv) error { return v.SetSpeed(ctx, value) })
+}
+
 // SetMode 见 SetModel。
 func (c *Conversation) SetMode(ctx context.Context, value *string) error {
 	c.keepChoice(&c.spec.Choices.Mode, value)
@@ -122,10 +128,12 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.Agent = nil
 	c.spec.Choices.Sandbox = nil
 	c.spec.Choices.Ultracode = nil
+	c.spec.Choices.Speed = nil
 	if c.state.Session == "" {
 		c.state.Harness = h
 		// 核心切工具时也清掉；先在这边清，核心推来新状态前不留着上一个工具的开关
 		c.state.Ultracode = nil
+		c.state.Speed = nil
 		c.revs.Core++
 		c.revs.Composer++
 	}

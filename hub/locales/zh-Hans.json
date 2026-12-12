@@ -1888,6 +1888,10 @@
   "@turnQueueWaitReply": {
     "description": "排队条副说明：当前正在回复或等待模型响应。"
   },
+  "speedStandard": "标准",
+  "@speedStandard": {
+    "description": "Codex 输入栏菜单与默认速度设置里的一档（另两档是产品名 Fast、Ultrafast）。"
+  },
   "turnQueueWaitFullTurn": "等待整轮回复完成后发送",
   "@turnQueueWaitFullTurn": {
     "description": "排队条副说明：排队消息设置为等待整轮回复彻底完成后再发送。"

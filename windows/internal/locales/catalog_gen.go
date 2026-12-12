@@ -1549,6 +1549,22 @@ func (msgs Messages) ClaudecfgDefaultEffort() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultEffort", nil)
 }
 
+// ClaudecfgDefaultSpeed says "默认速度"
+// in the language the app shows.
+//
+// Codex「新对话默认」的一行：标准、Fast、Ultrafast，写
+// config.toml 的 service_tier。
+func ClaudecfgDefaultSpeed() string { return In(i18n.Locale()).ClaudecfgDefaultSpeed() }
+
+// ClaudecfgDefaultSpeed says "默认速度"
+// in the language of msgs.
+//
+// Codex「新对话默认」的一行：标准、Fast、Ultrafast，写
+// config.toml 的 service_tier。
+func (msgs Messages) ClaudecfgDefaultSpeed() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultSpeed", nil)
+}
+
 // ClaudecfgDefaultMode says "默认权限模式"
 // in the language the app shows.
 //
@@ -5445,6 +5461,26 @@ func ComposerEffortUltracode(effort string) string {
 // 是产品名，不翻译。
 func (msgs Messages) ComposerEffortUltracode(effort string) string {
 	return Catalog.Format(msgs.locale, "composerEffortUltracode", map[string]any{"effort": effort})
+}
+
+// ComposerEffortSpeed says "{effort}，{speed} 速度"
+// in the language the app shows.
+//
+// 思考强度按钮的悬停提示和读屏名字，Codex
+// 对话的速度档比标准快时在原来那句后面补上。speed
+// 是产品名 Fast 或 Ultrafast。
+func ComposerEffortSpeed(effort string, speed string) string {
+	return In(i18n.Locale()).ComposerEffortSpeed(effort, speed)
+}
+
+// ComposerEffortSpeed says "{effort}，{speed} 速度"
+// in the language of msgs.
+//
+// 思考强度按钮的悬停提示和读屏名字，Codex
+// 对话的速度档比标准快时在原来那句后面补上。speed
+// 是产品名 Fast 或 Ultrafast。
+func (msgs Messages) ComposerEffortSpeed(effort string, speed string) string {
+	return Catalog.Format(msgs.locale, "composerEffortSpeed", map[string]any{"effort": effort, "speed": speed})
 }
 
 // ComposerEffortMeta says "思考 {level}"
@@ -16243,6 +16279,24 @@ func ClaudecfgDefaultsSandboxOff() string { return In(i18n.Locale()).ClaudecfgDe
 // mode_turns_off_sandbox 为真时才有。
 func (msgs Messages) ClaudecfgDefaultsSandboxOff() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsSandboxOff", nil)
+}
+
+// ClaudecfgDefaultsEffortSpeedPerModel says "默认模型、默认思考强度和默认速度与终端共用同一项设置。"
+// in the language the app shows.
+//
+// 同
+// claudecfgDefaultsEffortPerModel，这一组里还有「默认速度」时用。
+func ClaudecfgDefaultsEffortSpeedPerModel() string {
+	return In(i18n.Locale()).ClaudecfgDefaultsEffortSpeedPerModel()
+}
+
+// ClaudecfgDefaultsEffortSpeedPerModel says "默认模型、默认思考强度和默认速度与终端共用同一项设置。"
+// in the language of msgs.
+//
+// 同
+// claudecfgDefaultsEffortPerModel，这一组里还有「默认速度」时用。
+func (msgs Messages) ClaudecfgDefaultsEffortSpeedPerModel() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortSpeedPerModel", nil)
 }
 
 // ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
