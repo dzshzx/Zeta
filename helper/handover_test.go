@@ -152,3 +152,34 @@ func TestUninstalledHelperLeavesRunningCoreAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallDirResolvesHomeButRejectsExternalProgram(t *testing.T) {
+	e, p := coreEnv(t, "zeta")
+	pid := startCoreBuilt(t, p, "5")
+	alias := t.TempDir() + "/home"
+	if err := os.Symlink(e.Home, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", alias)
+	installed, err := coreExecutable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(installed, "core").CombinedOutput(); err != nil {
+		t.Fatalf("家目录别名：%v %s", err, out)
+	}
+	outside, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := installed + "-external"
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(link, "core-takeover").CombinedOutput(); err == nil || !strings.Contains(string(out), "拒绝启动") {
+		t.Fatalf("错误放行目录外的程序：%v %s", err, out)
+	}
+	if pid == 0 || corePid(p) != pid || !listening(p) {
+		t.Fatal("原核心受到影响")
+	}
+}

@@ -84,19 +84,25 @@ func (o *serveOut) reply(id json.RawMessage, err error) {
 }
 
 type serveSession struct {
-	e    *harness.Env
 	o    *serveOut
 	core *coreLink
 }
 
 func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.WriteCloser) error {
-	s := &serveSession{e: e, o: newServeOut(out)}
-	info := buildInfo()
+	s := &serveSession{o: newServeOut(out)}
 	link, err := dialCore(e, s.o)
-	if errors.Is(err, errCoreProtocol) {
+	if err != nil {
+		if !errors.Is(err, errCoreProtocol) {
+			err = errors.New("无法连接 Zeta 核心：" + err.Error())
+		}
 		return s.o.send(fsutil.Obj{"type": "zeta_hello", "protocol": 0, "error": err.Error()})
 	}
 	s.core = link
+	return s.run(idle, in, out)
+}
+
+func (s *serveSession) run(idle time.Duration, in io.ReadCloser, out io.WriteCloser) error {
+	info := buildInfo()
 	defer s.close(out)
 	hostname, _ := os.Hostname()
 	hello := fsutil.Obj{"type": "zeta_hello", "protocol": serveProtocol, "build": info.Build, "version": info.Version, "hostname": hostname}
@@ -124,7 +130,7 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 			if !s.handle(line) {
 				return nil
 			}
-		case <-s.coreGone():
+		case <-s.core.gone:
 			return nil
 		case <-timer.C:
 			return nil
@@ -137,16 +143,7 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 func (s *serveSession) close(out io.Closer) {
 	// 转发协程可能停在向客户端写数据，关核心连接只能中断另一端的读取。
 	_ = out.Close()
-	if s.core != nil {
-		s.core.close()
-	}
-}
-
-func (s *serveSession) coreGone() <-chan struct{} {
-	if s.core == nil {
-		return nil
-	}
-	return s.core.gone
+	s.core.close()
 }
 
 func readRequests(in io.Reader, lines chan<- []byte, stop <-chan struct{}) {
@@ -175,7 +172,7 @@ func (s *serveSession) handle(line []byte) bool {
 	if req.Method == "core.client" {
 		line = withSSHSource(line, os.Getenv("SSH_CONNECTION"))
 	}
-	return s.forward(req.ID, line)
+	return s.core.write(line) == nil
 }
 
 func withSSHSource(line []byte, ssh string) []byte {
@@ -193,18 +190,6 @@ func withSSHSource(line []byte, ssh string) []byte {
 		return line
 	}
 	return out
-}
-
-func (s *serveSession) forward(id json.RawMessage, line []byte) bool {
-	if s.core == nil {
-		link, err := dialCore(s.e, s.o)
-		if err != nil {
-			s.o.reply(id, errors.New("core unavailable: "+err.Error()))
-			return true
-		}
-		s.core = link
-	}
-	return s.core.write(line) == nil
 }
 
 type coreLink struct {
