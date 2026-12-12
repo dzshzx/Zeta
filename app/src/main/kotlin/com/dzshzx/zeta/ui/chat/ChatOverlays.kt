@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.CwdProblem
-import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.i18n.Strings
@@ -52,7 +51,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 
-/** 聊天页顶层弹层（审批、结束确认、MCP 面板、启动项、本机目录编辑）：挂在 PageBlurHost 内以复用页面背景。 */
 @Composable
 internal fun ChatScreenSheets(
     conversation: Conversation,
@@ -65,9 +63,7 @@ internal fun ChatScreenSheets(
     onOpenSwarm: (String) -> Unit = onOpenTasks,
     onOpenAgentTree: (String) -> Unit = onOpenTasks,
     onOpenWorkflow: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
-    /** 打开子代理查看页：对话的 key、子代理节点 ID 或 tool_use id。 */
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
-    /** 打开普通后台任务的详情：对话的 key、任务 ID。 */
     onOpenTask: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
 ) {
     val conversations = LocalConversations.current
@@ -150,7 +146,6 @@ internal fun ChatScreenSheets(
     )
     val localCwd = visible as? ChatOverlay.LocalCwd
     val retainedCwdDraft = rememberRetained(localCwd?.draft) ?: ""
-    // 按对话分键：切走对话时取消还在跑的目录检查，免得检查通过后把用户带进以旧对话目录新建的对话
     key(conversation) {
         CwdEditDialog(
             backend = conversation.backend,
@@ -167,7 +162,6 @@ internal fun ChatScreenSheets(
     }
 }
 
-/** 对话所在设备的登录页（用量弹窗里「重新登录」打开）：返回时取消没走完的登录，和账号页一样。 */
 @Composable
 internal fun ChatReloginOverlay(
     conversation: Conversation,
@@ -217,7 +211,6 @@ internal fun ChatRemoteDirPickerOverlay(
     }
 }
 
-/** 叠在 pageBlurSource 外面的回到底部玻璃圆钮，按底部栏实测高度紧贴其右上方。 */
 @Composable
 internal fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOverlayState) {
     BackToBottomButton(
@@ -231,7 +224,6 @@ internal fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOv
     )
 }
 
-/** 不贴底时浮在列表底部的“回到底部”按钮：就是一个底栏圆钮（[BarButton]），尺寸、材质、长按说明都和底栏一样。 */
 @Composable
 internal fun BackToBottomButton(
     visible: Boolean,
@@ -250,7 +242,6 @@ internal fun BackToBottomButton(
     }
 }
 
-/** 当前对话所在的远程主机「连接」关着（[DeviceSettingsStore.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
 @Composable
 internal fun DisconnectedMessage(backend: String, padding: PaddingValues) {
     val deviceSettings = LocalDeviceSettings.current
@@ -292,7 +283,6 @@ private fun CwdEditDialog(
         confirmEnabled = draft.trim().startsWith("/"),
         onConfirm = {
             val path = draft.trim()
-            // 先看那台上进不进得去：进不去就留着对话框让用户改，不然发出消息才知道起不来
             scope.launch {
                 val problem =
                     withContext(Dispatchers.IO) {

@@ -62,7 +62,6 @@ internal constructor(
     private val detailLane = runtime.newLane()
     private val resyncPending = AtomicBoolean(false)
 
-    // 对话与中枢 conv_id 的双向映射、在途打开令牌与分桶写通道，统一受 mapLock 保护
     private val convById = HashMap<String, Conversation>()
     private val idByConv = IdentityHashMap<Conversation, String>()
     private val knownServerConvIds = HashSet<String>()
@@ -71,14 +70,11 @@ internal constructor(
     private val pendingOpenIds = IdentityHashMap<Conversation, Long>()
     private val pendingOpenFutures = IdentityHashMap<Conversation, CompletableFuture<Unit>>()
     private val convWriteLanes = IdentityHashMap<Conversation, HubBridgeRuntime.SerialLane>()
-    // 各对话还没送到中枢的消息条数
     private val pendingSends = IdentityHashMap<Conversation, Int>()
     private var nextOpenSeq: Long = 0L
 
-    // 等在途打开的上限；测试里调小以便确定性地复现超时
     @Volatile internal var pendingOpenWaitMs: Long = ZetaHubClient.DEFAULT_CALL_TIMEOUT_MS
 
-    /** 中枢确认的当前前台对话编号（空串表示无前台对话），受 [mapLock] 保护。 */
     private var hubForegroundConvId: String = ""
 
     private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
@@ -87,13 +83,11 @@ internal constructor(
     private val pendingExtrasTarget = AtomicReference<Conversation?>(null)
     private val swarmBoard = WatchedBoard("swarm", fetch = ::fetchSwarmNow)
     private val agentTreeBoard = WatchedBoard("agent_tree", fetch = ::fetchAgentTreeNow)
-    // 工作流页读的也是执行树那块看板，订阅的种类一样
     private val workflowBoard =
         WatchedBoard("agent_tree", detail = "workflow", fetch = ::fetchWorkflowNow)
     private val watchedBoards = listOf(swarmBoard, agentTreeBoard, workflowBoard)
 
-    // 见 [scheduleWatchedExtrasFallback]；只在主线程读写
-    private var extrasFallback: Runnable? = null
+    private var watchedExtrasRefreshTask: Runnable? = null
 
     private var watchingCount: Int = 0
     private val watchLiveCounts = IdentityHashMap<Conversation, Int>()
@@ -195,7 +189,6 @@ internal constructor(
                     throw err
                 }
                 .getOrThrow()
-            // 票据过期（对话已不是当前对话或被更新的打开取代）时静默返回，不把失败落到已离开的对话上
             when (outcome) {
                 OpenOutcome.Bound -> runtime.main.post { conversation.onBlankOpened() }
                 OpenOutcome.Unbound -> fail()
@@ -378,7 +371,6 @@ internal constructor(
         }
     }
 
-    /** 在写通道上送一条消息，送到（或送不出去）之前记在 [pendingSends] 里，供 [interrupt] 判断。 */
     private fun submitSend(
         conversation: Conversation,
         awaitControl: Boolean = false,
@@ -502,10 +494,6 @@ internal constructor(
         if (sendInFlight) submitAfterSends(conversation, "interrupt")
     }
 
-    /**
-     * 紧急交互（中断、答权限）：对话已绑定或在前台时直走工作池，不被同一对话写通道上的慢调用卡住； 尚未绑定的后台对话要先开后台对话， 这一步放到它自己的写通道上，和 [chatTarget]
-     * 的后台分支串行，避免两边各开一个、先开的那个成了孤儿。
-     */
     private fun submitUrgentOnConv(
         conversation: Conversation,
         onUnavailable: (() -> Unit)? = null,
@@ -542,7 +530,6 @@ internal constructor(
     /** 插话要排在同一对话已提交的 `chat.send` 之后，否则会先于那条消息到达中枢而落空，所以走对话写通道。 */
     fun steer(conversation: Conversation) = submitAfterSends(conversation, "composer.steer")
 
-    /** 在写通道上调 [method]，排在已提交的消息之后；还没绑定的后台对话没有可操作的，不为它另开。 */
     private fun submitAfterSends(conversation: Conversation, method: String) {
         submitConvWrite(conversation) { client ->
             awaitPendingOpen(conversation)
@@ -799,7 +786,6 @@ internal constructor(
         }
     }
 
-    /** 告诉中枢开始或停止看着 [kind]（[id] 是其中哪一个，看板没有），开始时先读一遍。 */
     private fun submitWatch(
         conversation: Conversation,
         kind: String,
@@ -830,7 +816,6 @@ internal constructor(
         )
     }
 
-    /** 正看着的一块看板：哪个对话的、其中哪一个（成员、节点或工作流，空为全部）；有新推送时重新读一遍。 */
     private inner class WatchedBoard(
         private val kind: String,
         private val detail: String = kind,
@@ -855,7 +840,6 @@ internal constructor(
                 submitWatch(conversation, kind, true) { fetch(it, conversation, selected) }
             } else {
                 submitConvWrite(conversation) { client ->
-                    // 中枢对一种看板只记看没看：同一对话还有别的页面看着同一种时不能停
                     if (watchedBoards.none { it.kind == kind && it.target === conversation }) {
                         sendWatch(client, conversation, kind, false)
                     }
@@ -1197,8 +1181,6 @@ internal constructor(
             as? JsonObject
     }
 
-    // ---- 增量解码与统一归约投递 ----
-
     internal fun decodeDeltaOrResync(delta: HubDelta): HubChatPatch? {
         val patch = decodeOrResync { HubChatDecoder.decodeDelta(delta) } ?: return null
         trackServerConvIds(patch)
@@ -1248,7 +1230,6 @@ internal constructor(
         if (currentExtrasChanged) refreshWatchedExtras(current) else scheduleWatchedExtrasFallback()
     }
 
-    /** 当前对话的订阅序号、后台任务、协同工作板或执行树字段这次带了新值（非全量增量里省略的大字段表示没变）。 */
     private fun touchesWatchedExtras(
         patch: HubChatPatch,
         chat: HubChatState,
@@ -1260,13 +1241,8 @@ internal constructor(
             ChatOmittedField.Swarm !in chat.omittedFields ||
             ChatOmittedField.AgentTree !in chat.omittedFields
 
-    /**
-     * 看着的任务输出、子代理记录、协同工作板与执行树由核心单独推送，中枢只在统一序号上报一次「有变化」。这次推送若和别的对话
-     * 或当前对话正文的变化合进同一份增量，增量里看不出来，所以这类增量不立刻整份拉取，而是最多每 [EXTRAS_FALLBACK_DELAY_MS]
-     * 补拉一次：流式期间不再每条增量都拉，合并进去的推送也最多晚这么久显示。
-     */
     private fun scheduleWatchedExtrasFallback() {
-        if (extrasFallback != null) return
+        if (watchedExtrasRefreshTask != null) return
         if (
             watchedTasks.isEmpty() &&
                 watchedSubagents.isEmpty() &&
@@ -1275,10 +1251,10 @@ internal constructor(
             return
         }
         val task = Runnable {
-            extrasFallback = null
+            watchedExtrasRefreshTask = null
             if (!runtime.closed.get()) conversations?.current?.let(::refreshWatchedExtras)
         }
-        extrasFallback = task
+        watchedExtrasRefreshTask = task
         runtime.main.postDelayed(task, EXTRAS_FALLBACK_DELAY_MS)
     }
 
@@ -1350,11 +1326,6 @@ internal constructor(
         return ProjectionTarget(owner, lazyCreated = owner === created)
     }
 
-    /**
-     * 为中枢推来的对话新建了 [created]：登记到 [convId]、放进后台，返回 [convId] 归谁。
-     *
-     * 新建途中，打开的应答可能已在别的线程上把它登记给了发消息的对话，那就用那个；顶掉它，后面的变化和结束提醒它都收不到。
-     */
     private fun parkUnlessBound(
         convId: String,
         created: Conversation,
@@ -1430,9 +1401,9 @@ internal constructor(
     }
 
     private fun refreshWatchedExtras(target: Conversation) {
-        extrasFallback?.let {
+        watchedExtrasRefreshTask?.let {
             runtime.main.removeCallbacks(it)
-            extrasFallback = null
+            watchedExtrasRefreshTask = null
         }
         val client = runtime.binding.running ?: return
         if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
@@ -1484,8 +1455,6 @@ internal constructor(
             }
         }
     }
-
-    // ---- 实时事件分发 ----
 
     fun onEvent(event: HubEvent) {
         if (runtime.closed.get()) return
@@ -1618,11 +1587,8 @@ internal constructor(
         conv.coreWorkflowPage(HubChatDecoder.decodeWorkflowPage(res))
     }
 
-    // ---- 打开令牌与 conv_id 注册 ----
-
     private class OpenTicket(val token: Long, val future: CompletableFuture<Unit>)
 
-    /** 一次打开（`open`/`new`/`fork`）的结果：登记成功、中枢没给出 `conv_id`、或票据已过期（被切走或被更新的打开取代）。 */
     private enum class OpenOutcome {
         Bound,
         Unbound,
@@ -1638,7 +1604,6 @@ internal constructor(
 
     private data class DetachForegroundResult(val wasForeground: Boolean, val convId: String?)
 
-    /** 签发打开票据；[replace] 为假且已有在途票据时不签（返回 null），免得替换掉正在进行的打开、让中枢开出没人认领的对话。 */
     private fun issueOpenTicket(
         conversation: Conversation,
         requireForeground: Boolean,
@@ -1674,7 +1639,6 @@ internal constructor(
         ticket.future.complete(Unit)
     }
 
-    /** 等这个对话在途的打开结束；没有在途打开或已结束时返回真，等超时返回假。 */
     private fun awaitPendingOpen(conversation: Conversation): Boolean {
         val future = synchronized(mapLock) { pendingOpenFutures[conversation] } ?: return true
         return runCatching { future.get(pendingOpenWaitMs, TimeUnit.MILLISECONDS) }
@@ -1778,7 +1742,6 @@ internal constructor(
         }
 
     private fun chatTarget(client: HubTransport, conversation: Conversation): String? {
-        // 在途的打开迟迟不结束时以打不开失败，不另开一次（另开会让中枢开两次、先开的那个没人认领）
         check(awaitPendingOpen(conversation)) { Strings.coreConvCantOpen() }
         if (isForeground(conversation)) {
             ensureCurrentOpened(client, conversation)
@@ -1797,7 +1760,6 @@ internal constructor(
     private fun ensureCurrentOpened(client: HubTransport, conversation: Conversation) {
         if (isOpenInForeground(conversation)) return
         runtime.awaitControlSettled()
-        // 控制队列上排在前面的 open 可能已经把它打开了
         if (isOpenInForeground(conversation)) return
         openCurrent(client, conversation)
     }
@@ -1967,7 +1929,6 @@ internal constructor(
         private const val LONG_CALL_TIMEOUT_MS = 60_000L
         private const val MCP_CALL_TIMEOUT_MS = 150_000L
         private const val REST_EARLIER_TIMEOUT_MS = 10 * 60_000L
-        // 核心看着任务输出时每秒问一次，补拉间隔与它一致
         private const val EXTRAS_FALLBACK_DELAY_MS = 1_000L
     }
 }

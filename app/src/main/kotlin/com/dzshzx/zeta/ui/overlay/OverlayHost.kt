@@ -32,20 +32,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** 胶囊界面读的状态，全部由 [OverlayHost] 在主线程上改。 */
 @Stable
 internal class CapsuleState {
-    /** 正在画的对话；焦点没了以后还留着，好把退场动画放完。 */
     var focus by mutableStateOf<OverlayFocus?>(null)
 
     /** 要不要显示（焦点没了时为 false，放退场动画）。 */
     var shown by mutableStateOf(false)
     var expanded by mutableStateOf(false)
 
-    /** 在输入补充：窗口可获焦点，好弹输入法。 */
     var inputMode by mutableStateOf(false)
 
-    /** 给 Claude 在主屏上的手势让路。 */
     var yielded by mutableStateOf(false)
 
     /** “全屏”放大动画进行中：胶囊先退场，画面由全屏窗口接着画。 */
@@ -98,29 +94,23 @@ object OverlayHost {
     private var scope: CoroutineScope? = null
 
     private var capsule: OverlayWindow? = null
-    /** 窗口当前是不是展开档（展开前先撑大，收起放完才缩回，所以和 [CapsuleState.expanded] 不总一致）。 */
     private var windowExpanded = false
     private var contentHeightPx = 0
-    /** 胶囊所在屏幕的高（像素），转屏时跟着更新。 */
     private var screenHeightPx = 0
 
     private var materialize: OverlayWindow? = null
-    /** 正在“全屏”的那个对话（动画放到整屏时把它的应用移到主屏，只移一次）。 */
     private var materializeFocus: OverlayFocus? = null
     private val materializeTimeout = Runnable { finishMaterialize() }
     private val applyLater = Runnable { applyWindow() }
 
-    /** 胶囊正显示的对话：显示着时订阅它的实时内容（[Conversation.watchLive]），胶囊上的步骤、补充后的进展不用等它换进聊天窗格。 */
     private var watched: Conversation? = null
 
     fun attach(service: AccessibilityService) {
         detach()
         this.service = service
         val alerts = ZetaRuntime.get(service.application).platform.alerts
-        // snapshotFlow 收得到变化靠 SnapshotNotifier（服务连上时挂好）
         scope =
             MainScope().apply {
-                // 锁屏、息屏时当作没有焦点：胶囊退场，解锁后再出来（见 ScreenLock）
                 launch {
                     combine(snapshotFlow { alerts.overlayFocus }, ScreenLock.locked) { focus, _ ->
                             focus.takeUnless {
@@ -129,7 +119,6 @@ object OverlayHost {
                         }
                         .collect(::onFocus)
                 }
-                // 后台屏幕出现、消失时换窗口档位（展开时有画面的那档更宽更高）
                 launch { snapshotFlow { state.focus?.screen != null }.collect { applyWindow() } }
                 launch {
                     OverlayBridge.yielded.collect { yielded ->
@@ -168,12 +157,10 @@ object OverlayHost {
                 removeCapsule()
                 state.focus = null
             } else {
-                // 正常退场：先放退场动画，放完（onExitSettled）再移除窗口
                 applyWindow()
             }
             return
         }
-        // 换了一个对话：收起来，从头看
         if (state.focus !== next) state.expanded = false
         state.focus = next
         state.shown = true
@@ -195,11 +182,9 @@ object OverlayHost {
         OverlayWindow.params(1, 1, gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
             windowAnimations = 0
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            // 窗口原点就是屏幕原点，y 才正好是状态栏下沿，水平居中的范围也才是整块屏
             fitInsetsTypes = 0
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            // dumpsys window 里按这个名字认（仪器测试 devicetest 的 CapsuleLiveTest）
             title = "ZetaCapsule"
         }
 
@@ -218,7 +203,6 @@ object OverlayHost {
         contentHeightPx = 0
         applyWindow()
         if (!window.show()) {
-            // 挂载失败（如测试虚拟屏已销毁）立即回收，避免胶囊窗口和对话订阅泄漏
             removeCapsule()
             state.shown = false
             state.focus = null
@@ -243,7 +227,6 @@ object OverlayHost {
         true
     }
 
-    /** 按当前状态算窗口的尺寸和标志，有变化才 updateViewLayout。 */
     private fun applyWindow() {
         val window = capsule ?: return
         val lp = window.params
@@ -267,7 +250,6 @@ object OverlayHost {
                 else -> ControlsHeightDp
             }
         val width = px(widthDp)
-        // 档位按 Eta 的字体量好；字体或系统设置不同、内容放不下时撑大，免得把底部按钮裁掉
         val height = maxOf(px(heightDp), contentHeightPx + px(ContentMarginDp))
         var flags = lp.flags
         flags = flags.with(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, !state.inputMode)
@@ -321,7 +303,6 @@ object OverlayHost {
                     return
                 }
                 if (!state.shown || state.materializing) return
-                // 先把窗口撑到展开档，再开始动画
                 windowExpanded = true
                 applyWindow()
                 state.expanded = true
@@ -339,7 +320,6 @@ object OverlayHost {
             }
 
             override fun onExitSettled() {
-                // 这是在窗口自己的组合里回调的，移除窗口放到下一轮
                 main.post {
                     if (state.shown || capsule == null) return@post
                     removeCapsule()
@@ -356,7 +336,6 @@ object OverlayHost {
             override fun reportContentHeight(px: Int) {
                 if (contentHeightPx == px) return
                 contentHeightPx = px
-                // 这是在布局过程中回调的，窗口参数到下一轮再改
                 main.removeCallbacks(applyLater)
                 main.post(applyLater)
             }
@@ -368,7 +347,6 @@ object OverlayHost {
                 measureScreen(window)
                 if (window.params.y == y && screenHeightPx == height) return
                 if (window.params.y != y) window.update()
-                // 画布高度跟着屏幕剩下的高度变
                 applyWindow()
             }
 
@@ -390,7 +368,6 @@ object OverlayHost {
             }
         }
 
-    /** “全屏”：画面从展开画面的位置弹簧放大到整屏、圆角过渡成屏幕圆角（单独一个全屏、触摸穿透的窗口）， 放到整屏时再把应用移到主屏，停一会儿等应用在主屏上画出来，再淡出。 */
     private fun startMaterialize(stage: ComposeRect, frame: VirtualScreen.Frame?) {
         val service = service ?: return
         val focus = state.focus ?: return
@@ -436,11 +413,9 @@ object OverlayHost {
             }
         materialize = window
         if (!window.show()) {
-            // 窗口没加上：不放动画，直接移过去
             finishMaterialize()
             return
         }
-        // 兜底：动画因为什么原因没放完，也别让胶囊一直藏着、应用一直留在后台
         main.postDelayed(materializeTimeout, MaterializeTimeoutMs)
     }
 
@@ -450,7 +425,6 @@ object OverlayHost {
         focus.handoffToMain()
     }
 
-    /** 锁屏/息屏时中止全屏过渡：销毁过渡窗口，不把后台应用切到主屏。 */
     private fun cancelMaterialize() {
         main.removeCallbacks(materializeTimeout)
         materializeFocus = null
@@ -469,7 +443,6 @@ object OverlayHost {
         applyWindow()
     }
 
-    /** 量胶囊所在屏幕：窗口上沿放在状态栏下沿，记下屏幕高。建窗口和转屏时调用（要走一次 IPC，不放在 applyWindow 里）。 */
     private fun measureScreen(window: OverlayWindow) {
         val metrics = runCatching {
             window.context.getSystemService(WindowManager::class.java).currentWindowMetrics
@@ -481,29 +454,17 @@ object OverlayHost {
         window.params.y = statusBarHeight(window, metrics)
     }
 
-    /** 状态栏下沿（含挖孔）。 */
     private fun statusBarHeight(window: OverlayWindow, metrics: WindowMetrics?): Int {
-        val context = window.context
-        val insets = runCatching {
-            metrics!!
-                .windowInsets
-                .getInsetsIgnoringVisibility(
-                    WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
-                )
-                .top
+        val types = WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()
+        val top = runCatching {
+            metrics?.windowInsets?.getInsetsIgnoringVisibility(types)?.top
         }
-            .getOrDefault(0)
-        if (insets > 0) return insets
-        @Suppress("DiscouragedApi", "InternalInsetResource")
-        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        val dimen =
-            if (id != 0) runCatching { context.resources.getDimensionPixelSize(id) }.getOrDefault(0)
-            else 0
-        return if (dimen > 0) dimen
-        else (28 * context.resources.displayMetrics.density).roundToInt()
+            .getOrNull()
+        return top?.takeIf { it > 0 }
+            ?: window.view.rootWindowInsets?.getInsetsIgnoringVisibility(types)?.top
+            ?: (28 * window.context.resources.displayMetrics.density).roundToInt()
     }
 
-    // 窗口高度档位（dp）：胶囊上下各留 6dp，下方再多留一点给阴影；宽度档位见 CapsuleLayout.windowWidth。
     private const val CollapsedHeightDp = 60
     private const val ControlsHeightDp = 124
     private const val InputHeightDp = 260

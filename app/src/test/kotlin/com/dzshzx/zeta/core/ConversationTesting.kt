@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.os.Looper
-import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -12,10 +11,6 @@ import java.io.File
 import java.time.Duration
 import org.robolectric.Shadows.shadowOf
 
-/**
- * 摆出核心推来的样子：当前状态经 [change] 改过后照到对话上（[Conversation.mirror]，和真推送走同一条路，存储与提醒一样收到通知）。
- * 不连核心，只看界面、提醒这些怎么跟着变。后台任务除工作流外都当成要单独列出的；有任务已在执行树或工作板里时，自己给 [BackgroundStatus.extra]。
- */
 internal fun Conversation.core(change: (ConvState) -> ConvState) {
     val next = change(view.state)
     val given = next.background.extra
@@ -26,14 +21,9 @@ internal fun Conversation.core(change: (ConvState) -> ConvState) {
     mirror(view.copy(state = next.copy(background = background), connected = true))
 }
 
-/** 摆出核心推来的条目。 */
 internal fun Conversation.coreItems(items: List<ChatItem>) =
     mirror(view.copy(items = items, connected = true))
 
-/**
- * 独立设备与设置模块测试夹具：仅装配 [Settings]、[DeviceSettingsStore]、[HubBridge] 与 [InMemoryHubTransport]，不挂载
- * Debian 与手机工具。
- */
 internal class TestDeviceHarness(
     val settings: Settings,
     val transport: InMemoryHubTransport,
@@ -51,7 +41,6 @@ internal class TestDeviceHarness(
     }
 }
 
-/** 构造独立设备与设置模块测试环境（供设置页、主题、模型与设备管理单元测试使用）。 */
 internal fun testDeviceHarness(
     app: Application,
     transport: InMemoryHubTransport = InMemoryHubTransport(),
@@ -74,7 +63,6 @@ internal fun testDeviceHarness(
     return TestDeviceHarness(settings, transport, deviceSettings, bridge)
 }
 
-/** 构造基于 [InMemoryHubTransport] 的测试用 [ZetaRuntime]，不拉起真实 `zeta-hub` 子进程。 */
 internal fun testRuntime(
     app: Application,
     transport: InMemoryHubTransport = InMemoryHubTransport(),
@@ -125,7 +113,6 @@ internal fun awaitMain(timeoutMs: Long = 20_000, condition: () -> Boolean) {
     }
 }
 
-/** 同 [awaitMain]，每轮另把主线程的时钟往前拨一点：核心推来的变化要攒一会儿（延后投递）才照到对话上。 */
 internal fun awaitCore(timeoutMs: Long = 20_000, condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (true) {
@@ -149,10 +136,6 @@ internal fun waitUntil(seconds: Int = 60, condition: () -> Boolean): Boolean {
     return false
 }
 
-/**
- * 等名叫 [name] 的线程都结束。被测代码在调用里同步决定要不要起这样一条线程、起了再去做事时，用它确认「什么也没发生」：调用返回后等这些线程收尾，
- * 再看有没有多出的请求或改动，不靠睡一段固定时长。
- */
 internal fun joinThreadsNamed(name: String, seconds: Long = 30) {
     Thread.getAllStackTraces().keys.filter { it.name == name }.forEach { it.join(seconds * 1000) }
 }

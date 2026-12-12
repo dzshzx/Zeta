@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.phone.browser
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
@@ -72,9 +71,7 @@ import kotlinx.serialization.json.putJsonArray
  *
  * WebView 只在主线程上碰；工具调用在各自的线程上，经 [onMain] 切过去，同一时间只做一个（[op]）。
  */
-@SuppressLint("StaticFieldLeak")
 internal object AgentBrowser {
-    // ---- 浏览器页看的状态（只在主线程上改） ----
 
     var url by mutableStateOf("")
         private set
@@ -102,8 +99,6 @@ internal object AgentBrowser {
     var agentAction by mutableStateOf<String?>(null)
         private set
 
-    // ---- WebView（只在主线程上碰） ----
-
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var app: Context? = null
     private var view: WebView? = null
@@ -117,8 +112,6 @@ internal object AgentBrowser {
 
     /** 闲置太久收掉 WebView 时存下的浏览记录，下次要用时恢复。 */
     private var saved: Bundle? = null
-
-    // ---- 加载状态（主线程写，工具线程读） ----
 
     /**
      * 导航开始的次数：onPageStarted 要等服务器回了话（提交）才来，所以页面自己发起的跳转在 shouldOverrideUrlLoading 里就记上， Zeta 自己
@@ -135,16 +128,12 @@ internal object AgentBrowser {
     /** 下一个元素编号：跨页面递增。 */
     @Volatile private var nextId = 1
 
-    /** 页面自己做了 Claude 不知道的事（弹窗、下载、被拦下的跳转、用户清了数据……），下一次结果开头告诉它。 */
     private val notes = ConcurrentLinkedQueue<String>()
 
-    /** 用户动过浏览器：下一次结果开头告诉 Claude 页面可能变了。 */
     private val touched = AtomicBoolean(false)
 
-    /** 同一时间只执行一个 Claude 的浏览器操作。公平锁：几个对话一起用时按先后排队。 */
     private val op = ReentrantLock(true)
 
-    /** 接管的闸门：工具线程在 [BrowserGate.await] 里等，主线程开关。 */
     private val gate =
         BrowserGate(
             TimeUnit.MINUTES.toMillis(GATE_TIMEOUT_MINUTES),
@@ -153,15 +142,12 @@ internal object AgentBrowser {
 
     private val idleRelease = Runnable { releaseIfIdle() }
 
-    // ---- Claude 的调用 ----
-
     /** 执行一次 browser 调用（工具线程上，可以阻塞）。 */
     fun execute(context: Context, input: JsonObject): JsonObject {
         app = context.applicationContext
         val (request, problem) = BrowserRequest.parse(input)
         if (request == null) return toolFailure(problem ?: "参数不对")
         return op.withLock {
-            // 用户接管着就先等着；排在别的调用后面时也是拿到锁以后再看，免得排队期间用户接管了却没等
             gate.await()?.let {
                 return@withLock toolFailure(it)
             }
@@ -182,7 +168,6 @@ internal object AgentBrowser {
                                 ?: ("浏览器出错：" + (failure.message ?: failure.javaClass.simpleName)),
                         )
                     }
-                // 这次操作中途冒出来的说明（弹窗、拦下的下载）也一并交回去
                 val late = buildList { while (true) add(notes.poll() ?: break) }
                 withNotes(result, head, late)
             } finally {
@@ -433,7 +418,6 @@ internal object AgentBrowser {
 
     /** 页面概况（给 Claude 的标准结果）。[head]：放在最前面的几句。 */
     private fun pageView(head: List<String>): JsonObject {
-        // 动作已经做了，读概况失败不算这次失败：说一句，让 Claude 稍后再看
         val value =
             try {
                 evaluate(BrowserScripts.snapshot(nextId, BrowserLimits.VIEW_TEXT + 500))
@@ -599,8 +583,6 @@ internal object AgentBrowser {
         return JsonObject(result + ("content" to JsonArray(merged)))
     }
 
-    // ---- 接管 ----
-
     private fun setControl(control: Boolean) {
         userControlling = control
         gate.hold(control)
@@ -619,8 +601,6 @@ internal object AgentBrowser {
 
     /** 用户停止了这一轮：在闸门前等着的浏览器操作作废（任何线程）。几个对话共用一个浏览器，别的对话等着的也一并作废，它们会收到这句说明。 */
     fun cancelWaiting(reason: String = "用户停止了操作，这次浏览器操作没有执行") = gate.cancel(reason)
-
-    // ---- 浏览器页的操作（主线程上） ----
 
     /** 地址栏：网址或搜索词。返回问题，没有问题返回 null。 */
     fun navigateByUser(context: Context, input: String): String? {
@@ -663,7 +643,6 @@ internal object AgentBrowser {
         notes.add("用户清除了浏览器数据（Cookie、登录状态、缓存都没了），之前的页面已关闭")
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
-            // 还在浏览器页上：放一个新的空白 WebView
             if (container != null && host === container) attach(container, container.context)
             done()
         }
@@ -699,9 +678,6 @@ internal object AgentBrowser {
     /** 浏览器页要显示的：现在有没有页面。 */
     fun hasPage(): Boolean = url.isNotBlank() && url != "about:blank"
 
-    // ---- WebView 的生命周期（主线程上） ----
-
-    @SuppressLint("SetJavaScriptEnabled")
     private fun ensureView(): WebView {
         view?.let {
             return it
@@ -741,7 +717,6 @@ internal object AgentBrowser {
         }
         wrapper = wrap
         view = v
-        // 浏览器页开着就由 attach 放过去；否则先放进屏幕外的窗口
         if (host == null) park(v)
         saved?.let {
             v.restoreState(it)
@@ -849,7 +824,6 @@ internal object AgentBrowser {
         override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
             val link = request.url.toString()
             if (BrowserUrls.allowed(link)) {
-                // 页面自己发起的跳转：现在就记上开始，好让动作之后知道要等加载
                 if (request.isForMainFrame && v === view) navigationStarting()
                 return false
             }
@@ -900,7 +874,6 @@ internal object AgentBrowser {
             httpStatus = response.statusCode
         }
 
-        @SuppressLint("WebViewClientOnReceivedSslError")
         override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
             if (v === view) notes.add("${BrowserUrls.describe(error.url)} 的证书有问题，已拒绝连接")
@@ -918,7 +891,6 @@ internal object AgentBrowser {
                     (if (last.isNotBlank()) "（之前在 ${BrowserUrls.describe(last)}）" else "") +
                     "，要继续请重新 open",
             )
-            // 浏览器页还开着：放一个新的空白 WebView
             host?.let { attach(it, it.context) }
             return true
         }
@@ -1017,8 +989,6 @@ internal object AgentBrowser {
         }
     }
 
-    // ---- 线程 ----
-
     /** 在主线程上执行并等结果（工具线程上调用）；主线程没响应时报 [BrowserFailure]，原话交给 Claude。 */
     private fun <T> onMain(block: () -> T): T =
         try {
@@ -1035,6 +1005,5 @@ internal object AgentBrowser {
     private const val GATE_TIMEOUT_MINUTES = 30L
     private const val SHOT_QUALITY = 75
 
-    /** 这么久没用、浏览器页也没开，就收掉 WebView。 */
     private const val IDLE_RELEASE_MS = 15 * 60_000L
 }

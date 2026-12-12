@@ -82,41 +82,28 @@ class ComposerDraft constructor(text: String = "", selection: TextRange = TextRa
  */
 class ComposerDrafts {
 
-    /** 内存里的草稿，按会话号；存盘的都在这里。 */
     private val live = HashMap<String, ComposerDraft>()
 
-    /** 内存里各会话草稿所属设备，供冷启动回填时校验已上传文件。 */
     private val liveBackends = HashMap<String, String>()
 
-    /** 已经开始、还没有会话号的对话的草稿，按对话的 key：重开 Zeta 后找不回这个对话，不存盘。 */
     private val unsaved = HashMap<String, ComposerDraft>()
 
-    /** 还没开始的新对话那一份，和正显示着它的那个对话。 */
     private var fresh: ComposerDraft? = null
     private var freshOwner: Conversation? = null
 
-    /** 中枢已保存的草稿快照（已由中枢按上限裁好），按 key。 */
     private val records = LinkedHashMap<String, DraftRecord>()
 
-    /** 最近一次写入还没得到中枢成功回包的草稿 key，用于保存失败后重发，同时避免无改动离开时误发重复保存。 */
     private val unsyncedKeys = HashSet<String>()
 
-    /**
-     * 这台设备向中枢写过（存过、删过、改记过）的草稿 key。写入排在冷启动 `drafts.list` 之后，`drafts.list` 回来时这些 key
-     * 的记录已经旧了（比如发出了消息、清空了输入框），不回填进输入栏。
-     */
-    private val writtenKeys = HashSet<String>()
+    private val locallyChangedKeys = HashSet<String>()
 
-    /** 侧栏显示的一行，按会话号（可观察）。 */
     private val previews = mutableStateMapOf<String, String>()
 
     /** 输入栏的后台活（读图片、把文件复制进 Linux、恢复存下来的草稿）在这里跑：切到别的对话时接着做完， 结果落进原来那份草稿，不会停在「复制中」。 */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** 草稿图片恢复读取排成一队，避免并发拉取争抢。 */
     private val disk = Dispatchers.IO.limitedParallelism(1)
 
-    /** Go 共用中枢桥接；草稿持久化、图片读取与远端文件校验统一走 `zeta-hub`。 */
     @Volatile private var hubBridge: HubBridge? = null
 
     internal val bridge: HubBridge?
@@ -147,12 +134,12 @@ class ComposerDrafts {
             currentFresh != null &&
                 currentFresh.isEmpty() &&
                 freshOwner?.notStarted != false &&
-                NEW !in writtenKeys
+                NEW !in locallyChangedKeys
         ) {
             records[NEW]?.let { hydrate(currentFresh, it, freshOwner?.backend ?: Backends.LOCAL) }
         }
         for ((id, draft) in live) {
-            if (!draft.isEmpty() || id in writtenKeys) continue
+            if (!draft.isEmpty() || id in locallyChangedKeys) continue
             val record = records[id] ?: continue
             hydrate(draft, record, liveBackends[id] ?: Backends.LOCAL)
         }
@@ -177,7 +164,6 @@ class ComposerDrafts {
         unsyncedKeys += keys
     }
 
-    /** 用 `zeta-hub` 返回的草稿预览表全量刷新侧栏预览（主线程调用）。 */
     internal fun applyHubPreviews(hubPreviews: Map<String, String>) {
         (previews.keys - hubPreviews.keys).forEach(previews::remove)
         for ((key, line) in hubPreviews) {
@@ -185,7 +171,6 @@ class ComposerDrafts {
         }
     }
 
-    /** 将 `zeta-hub` `state.sessions` 推来的草稿预览增量合并到侧栏预览（主线程调用）。 */
     internal fun applyHubSessionPreviews(sessionPreviews: Map<String, String>) {
         for ((id, line) in sessionPreviews) {
             if (line.isEmpty()) previews.remove(id)
@@ -233,16 +218,15 @@ class ComposerDrafts {
             drop(NEW)
             val id = owner.sessionId
             if (id == null) {
-                // 刚发出第一条、会话号还没来：先放在内存里，存着的新对话那份已经去掉
                 unsaved[owner.key] = draft
                 unsyncedKeys += NEW
-                writtenKeys += NEW
+                locallyChangedKeys += NEW
                 hubBridge?.composer?.saveDraft(NEW, null, emptyMap())
                 return
             }
             live[id] = draft
             liveBackends[id] = owner.backend
-            writtenKeys += NEW
+            locallyChangedKeys += NEW
             hubBridge?.composer?.rekeyDraft(NEW, id)
             return store(id, draft, force = true)
         }
@@ -267,7 +251,7 @@ class ComposerDrafts {
         liveBackends.remove(from)
         live[to] = draft
         liveBackends[to] = conversation.backend
-        writtenKeys += if (wasFresh) NEW else from
+        locallyChangedKeys += if (wasFresh) NEW else from
         hubBridge?.composer?.rekeyDraft(if (wasFresh) NEW else from, to)
         store(to, draft, force = true)
     }
@@ -293,26 +277,24 @@ class ComposerDrafts {
         return records.remove(key) != null
     }
 
-    /** 存 [key] 下的那份；[force] 是改记了地方，存着的那份已经去掉，没东西可存也要发一次。 */
     private fun store(key: String, draft: ComposerDraft, force: Boolean = false) {
         val record = draft.record(key, System.currentTimeMillis())
         if (record == null) {
             val retry = key in unsyncedKeys
             if (!drop(key) && !force && !retry) return
             unsyncedKeys += key
-            writtenKeys += key
+            locallyChangedKeys += key
             hubBridge?.composer?.saveDraft(key, null, emptyMap())
             return
         }
         if (!force && key !in unsyncedKeys && record.sameContent(records[key])) return
         records[key] = record
         unsyncedKeys += key
-        writtenKeys += key
+        locallyChangedKeys += key
         val images = draft.attachments.associate { it.id to it.base64 }
         hubBridge?.composer?.saveDraft(key, record, images)
     }
 
-    /** 存盘的草稿重新做成输入栏用的那份。文字和路径马上就有；图片经中枢读取、复制进 Linux 的文件经中枢核对还在不在，之后再补上或去掉。 */
     private fun restore(record: DraftRecord, backend: String): ComposerDraft {
         val draft =
             ComposerDraft(record.text, TextRange(record.selectionStart, record.selectionEnd))
@@ -320,7 +302,6 @@ class ComposerDrafts {
         return draft
     }
 
-    /** 原地回填冷启动首帧已分配且尚未编辑的空草稿（文字、光标、路径附件与异步图片/缺失文件核对）。 */
     private fun hydrate(draft: ComposerDraft, record: DraftRecord, backend: String) {
         draft.input.edit {
             replace(0, length, record.text)
@@ -366,7 +347,6 @@ class ComposerDrafts {
                 images.filter { image -> draft.attachments.none { it.id == image.id } },
             )
             if (missing.isNotEmpty()) draft.uploads.removeAll { it.path in missing }
-            // 读不出来的图片、已经不在的文件，存着的那份也去掉；读取完成前存过一次的，把图片补回去
             save(draft)
         }
     }
@@ -378,7 +358,6 @@ class ComposerDrafts {
     ): Set<String> {
         if (copied.isEmpty()) return emptySet()
         val kinds = composer.checkPaths(backend, copied.map(AttachedPaths::path))
-        // 查不成（进不了环境、连不上）时当作都还在
         return copied.zip(kinds).filter { it.second == PathKind.Missing }.map { it.first }.toSet()
     }
 
@@ -388,7 +367,6 @@ class ComposerDrafts {
 
         private val ImageName = Regex("[A-Za-z0-9-]{1,64}")
 
-        /** 合法的图片文件名 ID。 */
         private fun imageName(id: String): String? = id.takeIf { ImageName.matches(it) }
     }
 }

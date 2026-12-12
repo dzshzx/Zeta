@@ -31,7 +31,6 @@ private const val TAG = "ZetaMath"
  */
 private const val DEFAULT_INK = 0xFF010203.toInt()
 
-/** RaTeX 排版引擎（[MathTypesetter] 的默认引擎），用法见 [NativeMathEngine]。 */
 internal object RaTeXMathEngine :
     MathEngine by NativeMathEngine(
         { latex, display ->
@@ -39,7 +38,6 @@ internal object RaTeXMathEngine :
         },
     )
 
-/** 调原生排版库排公式。解析报错、参数非法以及原生层抛出的其他运行时异常（结果解码失败等）都只算这一个公式失败； 原生库加载失败时记一条警告，本进程之后全部按失败处理。 */
 internal class NativeMathEngine(private val parse: (String, Boolean) -> DisplayList) : MathEngine {
     private val unavailable = AtomicBoolean(false)
 
@@ -72,18 +70,16 @@ internal class NativeMathEngine(private val parse: (String, Boolean) -> DisplayL
 internal object MathFonts {
     private const val ASSET_DIR = "fonts"
 
-    /** RaTeX 自带的加载清单里没有的字体：资源路径到字体名。 */
-    private val Extra = mapOf("Caligraphic-Bold" to "fonts/KaTeX_Caligraphic-Bold.ttf")
+    /** RaTeX 自带的加载清单里没有的字体。 */
+    private val extraFontPaths = mapOf("Caligraphic-Bold" to "fonts/KaTeX_Caligraphic-Bold.ttf")
 
     private val started = AtomicBoolean(false)
     private val extra = ConcurrentHashMap<String, Typeface>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 字体是否就绪。快照状态：绘制时读，就绪后自动重画。 */
     var ready by mutableStateOf(false)
         private set
 
-    /** 字体加载失败，公式一律显示原文。快照状态：组合时读，失败时自动换成原文。 */
     var failed by mutableStateOf(false)
         private set
 
@@ -96,7 +92,7 @@ internal object MathFonts {
             }
                 .onFailure { Log.w(TAG, "KaTeX fonts: $it") }
                 .getOrDefault(0)
-            for ((name, path) in Extra) {
+            for ((name, path) in extraFontPaths) {
                 runCatching { Typeface.createFromAsset(app.assets, path) }
                     .onSuccess { extra[name] = it }
                     .onFailure { Log.w(TAG, "font $path: $it") }
@@ -105,7 +101,6 @@ internal object MathFonts {
         }
     }
 
-    /** 按字体名取字体；个别字体名找不到时用系统默认字体。 */
     fun typeface(name: String): Typeface =
         extra[name]
             ?: runCatching { RaTeXFontLoader.getTypeface(name) }.getOrNull()
@@ -137,7 +132,6 @@ internal class MathPainter(layout: MathLayout, fontPx: Float, ink: Color) {
     }
 }
 
-/** 没写颜色的部分换成 [ink]；写明的颜色保留，[ink] 不是完全不透明时一起乘上它的透明度。 */
 private fun DisplayList.recolored(ink: Color): DisplayList {
     val inkColor = RaTeXColor(ink.red, ink.green, ink.blue, ink.alpha)
     val alpha = ink.alpha

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone.tools
 
+import android.provider.CalendarContract
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
 import java.time.Instant
@@ -27,9 +28,6 @@ internal object CalendarWrites {
     const val MAX_DESCRIPTION = 8_000
     const val MAX_REMINDERS = 5
     const val MAX_REMINDER_MINUTES = 40_320
-
-    /** CalendarContract.Reminders.METHOD_ALERT */
-    private const val METHOD_ALERT = 1
 
     private fun utcMidnight(date: LocalDate): Long =
         date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -59,7 +57,6 @@ internal object CalendarWrites {
                     )
             }
 
-    /** 全天日程的结束日（不含）：没给或和开始同一天时取第二天。 */
     private fun allDayEnd(start: LocalDate, end: LocalDate?): LocalDate =
         when {
             end == null || end == start -> start.plusDays(1)
@@ -141,7 +138,6 @@ internal object CalendarWrites {
         return values
     }
 
-    /** 修改时给了的标题、地点、说明。标题不能改成空的。 */
     private fun JsonObjectBuilder.putChangedTexts(input: JsonObject) {
         text(input, "title", MAX_TITLE)?.let {
             if (it.isEmpty()) throw BadInput("title 不能为空")
@@ -151,11 +147,9 @@ internal object CalendarWrites {
         text(input, "description", MAX_DESCRIPTION)?.let { put("description", it) }
     }
 
-    /** 改成（或仍是）定时日程时写的时区：原来是全天的用当前时区 [zone]，否则沿用日程自己的。 */
     private fun timedZone(event: Row, zone: ZoneId): String =
         if (event.long("allDay") == 1L) zone.id else event.text("eventTimezone") ?: zone.id
 
-    /** 修改成全天日程的起止（原来是 [oldStart]–[oldEnd]）：没给的一头照原来的；只给了 start（[startGiven]）时保持原来的天数平移。 */
     private fun JsonObjectBuilder.putAllDayMove(
         input: JsonObject,
         zone: ZoneId,
@@ -176,10 +170,6 @@ internal object CalendarWrites {
         put("allDay", 1)
     }
 
-    /**
-     * 修改成定时日程的起止（原来是 [oldStart]–[oldEnd]）：没给的一头照原来的；只给了 start（[startGiven]）时保持原来的时长平移。 [timezone]
-     * 是要写的时区（[timedZone]）。
-     */
     private fun JsonObjectBuilder.putTimedMove(
         input: JsonObject,
         zone: ZoneId,
@@ -210,7 +200,7 @@ internal object CalendarWrites {
             put("uri", PersonalQueries.REMINDERS)
             putJsonObject("values") {
                 put("minutes", minutes)
-                put("method", METHOD_ALERT)
+                put("method", CalendarContract.Reminders.METHOD_ALERT)
             }
             putJsonObject("refs") { put("event_id", 0) }
         }
@@ -238,7 +228,7 @@ internal object CalendarWrites {
                 putJsonObject("values") {
                     put("event_id", id)
                     put("minutes", minutes)
-                    put("method", METHOD_ALERT)
+                    put("method", CalendarContract.Reminders.METHOD_ALERT)
                 }
             }
         }

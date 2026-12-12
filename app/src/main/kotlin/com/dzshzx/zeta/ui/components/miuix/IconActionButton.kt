@@ -13,16 +13,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
@@ -34,7 +34,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 是否在玻璃顶栏的按钮槽里：玻璃顶栏给它的按钮槽提供 true，是 [IconActionButton] 的 glass 参数的默认值。 */
 val LocalInGlassTopBar = staticCompositionLocalOf { false }
 
-/** 44dp 玻璃圆钮内图标尺寸，与 [GlassActionPillGroup] 内的 [IconButtonSize.Large]（24dp）统一基准。 */
 private val GlassTopBarIconSize = IconButtonSize.Large.icon
 
 /**
@@ -140,19 +139,11 @@ private fun IconActionContent(
 
 /** 平的图标按钮的尺寸档位：外框（按下时的圆）和图标的大小。调用处按位置选一档，不各自传数。点按区都由 Compose 补足到 48dp，档位只管看上去多大。 */
 enum class IconButtonSize(val box: Dp, val icon: Dp) {
-    /** 附件、缩略图角上的移除键。 */
     Mini(22.dp, 14.dp),
-
-    /** 消息下方、代码块标题栏、卡片里、提示条上、侧栏分组标题行里的小按钮。 */
     Small(30.dp, 16.dp),
-
-    /** 查找栏、列表行尾、输入框尾部、悬浮胶囊上的按钮，输入栏底栏的玻璃圆钮（[com.dzshzx.zeta.ui.chat.BarButton]）。 */
     Medium(36.dp, 20.dp),
-
-    /** 侧栏顶部和底部的圆钮、行尾的「更多」、看图底栏。 */
     Large(40.dp, 24.dp);
 
-    /** 外框比图标每边多出的一圈。按钮贴着一列内容的边放时把这一圈让出去，图标的边才和那一列对齐。 */
     val inset: Dp
         get() = (box - icon) / 2
 }
@@ -193,10 +184,8 @@ fun FlatIconButton(
     )
 }
 
-/** 复制后对勾停留多久再变回复制图标。 */
 private const val CopiedFeedbackMillis = 1_500L
 
-/** 复制成功的短暂对勾反馈：调用返回的函数后置 true，过 [CopiedFeedbackMillis] 自动恢复 false。 */
 @Composable
 internal fun rememberCopiedFeedback(key: Any?): Pair<Boolean, () -> Unit> {
     var copied by remember(key) { mutableStateOf(false) }
@@ -209,7 +198,6 @@ internal fun rememberCopiedFeedback(key: Any?): Pair<Boolean, () -> Unit> {
     return copied to { copied = true }
 }
 
-/** 复制键（回答下方、代码块标题栏、路径栏）：点了把 [text] 放进剪贴板，图标换成主题色的对勾，过一会儿复原。 */
 @Composable
 fun CopyIconButton(
     text: String,
@@ -218,7 +206,7 @@ fun CopyIconButton(
     modifier: Modifier = Modifier,
     contentDescription: String = Strings.commonCopy(),
 ) {
-    @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val (copied, markCopied) = rememberCopiedFeedback(text)
     FlatIconButton(
         icon = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
@@ -227,7 +215,7 @@ fun CopyIconButton(
         modifier = modifier,
         tint = if (copied) MiuixTheme.colorScheme.primary else tint,
     ) {
-        clipboard.setText(AnnotatedString(text))
+        copyText(context, "text", text)
         markCopied()
     }
 }
