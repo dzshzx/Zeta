@@ -487,10 +487,7 @@ func TestAgentTreeRootsMatchBoardOrder(t *testing.T) {
 				tc.nodes[i].ParentID, tc.nodes[i].Depth = "s1", 1
 			}
 			st := sessionproto.NewAgentTreeSnapshot("s1", tc.nodes, nil, nil, 0).State()
-			var sheet []string
-			for _, r := range NonSwarmAgentTreeRoots(st, nil) {
-				sheet = append(sheet, r.ID)
-			}
+			sheet := nodeIDs(AgentTreeBoardFromState(st, nil, true).Nodes)
 			board := nodeIDs(ProjectAgentTree(coreapi.AgentTreePush{SessionID: "s1", Nodes: tc.nodes}, 1).Nodes)
 			if !slices.Equal(sheet, tc.want) || !slices.Equal(board, tc.want) {
 				t.Fatalf("抽屉=%v 看板=%v，想要 %v", sheet, board, tc.want)

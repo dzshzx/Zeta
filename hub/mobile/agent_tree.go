@@ -53,7 +53,7 @@ type ChatAgentTree struct {
 	AlertCount   int    `json:"alertCount,omitempty"`
 	ActiveLabel  string `json:"activeLabel,omitempty"`
 	ActiveAction string `json:"activeAction,omitempty"`
-	// Roots 新开始的在前（见 chat.AgentTreeRootsNewestFirst）。
+	// Roots 新派出的在前（见 chat.AgentTreeRootsNewestFirst）。
 	Roots    []ChatAgentTreeRoot         `json:"roots"`
 	Entry    *chat.AgentTreeEntrySummary `json:"entry,omitempty"`
 	Fallback *AgentTreePage              `json:"fallback,omitempty"`
