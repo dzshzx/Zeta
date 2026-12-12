@@ -369,7 +369,7 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 	if hasRow && row.ParentID != "" {
 		return Summary{}, false, nil
 	}
-	preview = cmp.Or(preview, transcript.FormatShellPreview(strings.TrimSpace(row.Preview)))
+	preview = cmp.Or(preview, sessionproto.PromptPreview(transcript.FormatShellPreview(row.Preview)))
 	previewCode := ""
 	if preview == "" {
 		if !hasUserInput {
@@ -501,14 +501,14 @@ func (hs *headState) observeUserInput(content string) {
 	if _, body, ok := sessionproto.ParseZetaPeerEnvelope(raw); ok {
 		raw = body
 	}
-	txt := transcript.FormatShellPreview(raw)
+	txt := sessionproto.PromptPreview(transcript.FormatShellPreview(raw))
 	if txt == "" {
 		return
 	}
 	if hs.first == "" {
 		hs.first = txt
 	}
-	if !strings.HasPrefix(txt, "/") {
+	if sessionproto.PromptBody(txt) != "" {
 		hs.preview = txt
 	}
 }

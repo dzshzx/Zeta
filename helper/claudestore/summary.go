@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/lastline"
@@ -226,30 +225,13 @@ func (s *summaryScan) user(line []byte) {
 	if text == "" {
 		return
 	}
-	text = previewText(text)
+	text = sessionproto.PromptPreview(text)
 	if s.first == "" {
 		s.first = text
 	}
-	if !strings.HasPrefix(text, "/") {
+	if sessionproto.PromptBody(text) != "" {
 		s.prompt = text
 	}
-}
-
-func previewText(text string) string {
-	var kept []string
-	lines := strings.Split(text, "\n")
-	for _, l := range lines {
-		if _, ok := fsutil.AttachedName(l); !ok {
-			kept = append(kept, l)
-		}
-	}
-	if joined := strings.TrimSpace(strings.Join(kept, "\n")); joined != "" {
-		return joined
-	}
-	if name, ok := fsutil.AttachedName(lines[0]); ok {
-		return name
-	}
-	return text
 }
 
 // IsReply：这一行是主线上一轮回答完的那条 assistant 消息（stop_reason 不是 tool_use、pause_turn），返回它的时刻（毫秒）。

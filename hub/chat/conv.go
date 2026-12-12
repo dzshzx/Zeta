@@ -425,8 +425,10 @@ func (c *Conversation) open(ctx context.Context) error {
 	}
 	c.mu.Lock()
 	spec := c.spec
-	if c.state.Session != "" {
+	if c.state.Session != "" && c.state.Session != spec.Session {
+		// 换过会话号时由核心按新号查记录，不能再传原会话的文件、标题和预览。
 		spec.Session = c.state.Session
+		spec.File, spec.Title, spec.Preview = "", "", ""
 	}
 	// 还没有会话号时按核心给的 key 接回核心里那一个（连接重建后），不另开一个：它可能正在回答第一条消息
 	key := ""
@@ -436,7 +438,7 @@ func (c *Conversation) open(ctx context.Context) error {
 	drops := c.drops
 	optSeq := c.optSeq
 	c.mu.Unlock()
-	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
+	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title, Preview: spec.Preview,
 		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices}
 	err := c.api.Open(ctx, open)
 	if err != nil && key != "" && !c.forked && !spec.KeyOnly && codeOf(err) == codeConversationGone {

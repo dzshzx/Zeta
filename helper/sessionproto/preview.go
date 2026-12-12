@@ -8,6 +8,42 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
+// PromptPreview 去掉附件标记，只有附件时只显示第一个文件名。
+func PromptPreview(text string) string {
+	var kept []string
+	var first string
+	for line := range strings.SplitSeq(text, "\n") {
+		if name, ok := fsutil.AttachedName(strings.TrimSpace(line)); ok {
+			if first == "" {
+				first = name
+			}
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if body := strings.TrimSpace(strings.Join(kept, "\n")); body != "" {
+		return body
+	}
+	return first
+}
+
+// PromptBody 取请求正文，略过没有参数的命令和切换模型的指令。带任务的技能命令保留参数。
+func PromptBody(text string) string {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "/") {
+		return text
+	}
+	fields := strings.Fields(text)
+	name := fields[0][1:]
+	if name == "" || strings.IndexFunc(name, func(r rune) bool { return !IsCommandNameRune(r) }) >= 0 {
+		return text
+	}
+	if fields[0] == "/model" && len(fields) == 2 {
+		return ""
+	}
+	return strings.TrimSpace(text[len(fields[0]):])
+}
+
 // MaxTurnPreviewRunes 是一轮结束通知预览的最大字符数（按 Unicode 码点计）。
 // 140 字在桌面端气泡通知（Windows NOTIFYICONDATAW.Info 上限 255 UTF-16 码元）与移动端通知栏都留有余量。
 const MaxTurnPreviewRunes = 140

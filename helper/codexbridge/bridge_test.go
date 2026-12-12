@@ -1223,6 +1223,11 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 	}
 }
 
+func (h *testHarness) waitOutTitle(want string) {
+	h.t.Helper()
+	h.waitEvent(func(m map[string]any) bool { return m["subtype"] == "session_title_changed" && m["title"] == want })
+}
+
 func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 	t.Run("resume", func(t *testing.T) {
 		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{
@@ -1254,11 +1259,34 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 		}
 	})
 
+	t.Run("native_name", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Resume: "thr-native"}})
+		h.srv.on("thread/resume", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"thread": map[string]any{"id": "thr-native", "name": "原生名称", "preview": "用户首句"}})
+		})
+		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-native", "request": map[string]any{"subtype": "initialize"}})
+		h.waitOutTitle("原生名称")
+		h.notifyRaw("thread/name/updated", `{"threadId":"thr-native","threadName":"改名后"}`)
+		h.waitOutTitle("改名后")
+	})
+
 	t.Run("fork_then_clear_starts_fresh", func(t *testing.T) {
 		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{
-			Cwd: "/repo", Resume: "thr-src", ForkSession: true,
+			Cwd: "/repo", Resume: "thr-src", ForkSession: true, Title: "分支 · 原题",
 		}}, map[string]any{"approvals_reviewer": "auto_review"})
 		var forkParams map[string]any
+		names := make(chan string, 2)
+		h.srv.on("thread/name/set", func(id, params json.RawMessage) {
+			var p struct {
+				ThreadID string `json:"threadId"`
+				Name     string
+			}
+			if err := json.Unmarshal(params, &p); err != nil {
+				t.Error(err)
+			}
+			names <- p.ThreadID + "=" + p.Name
+			h.srv.reply(id, map[string]any{})
+		})
 		startCalls := 0
 		h.srv.on("thread/fork", func(id, params json.RawMessage) {
 			_ = json.Unmarshal(params, &forkParams)
@@ -1285,6 +1313,9 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 		})
 		if startCalls != 1 {
 			t.Fatalf("expected thread/start once after /clear, got %d", startCalls)
+		}
+		if len(names) != 1 || <-names != "thr-forked=分支 · 原题" {
+			t.Fatal("分支标题只应写给新分支，/clear 后不能再写上一条的标题")
 		}
 	})
 }

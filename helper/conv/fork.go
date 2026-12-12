@@ -141,7 +141,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	return &forkPlan{
 		fullUsage: full,
 		source:    c.session, cut: cut, forkMessageID: forkMsgID, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
-		cwd: c.cwd, title: c.title, harness: c.harness,
+		cwd: c.cwd, title: c.displayTitle(), harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
 		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, ultracode: c.ultracode.forFork(), speed: c.speed.forFork(), mode: c.modes.user,

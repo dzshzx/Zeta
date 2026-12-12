@@ -443,7 +443,7 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 		return PeerDeliveryResult{}, errors.New("消息内容不能为空")
 	}
 	if c.blocked {
-		return blockedPeerResult(c.session, c.harness, c.title), nil
+		return blockedPeerResult(c.session, c.harness, c.displayTitle()), nil
 	}
 	if c.rewind != nil {
 		return PeerDeliveryResult{}, errRewinding
@@ -470,7 +470,7 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 			Text:            body,
 			BusyMode:        busyMode,
 		})
-		return queuedForOpenResult(c.session, c.harness, c.title), nil
+		return queuedForOpenResult(c.session, c.harness, c.displayTitle()), nil
 	}
 	nextHop := req.FromHop + 1
 	if nextHop > MaxPeerAutoHops {
@@ -542,7 +542,7 @@ func (c *Conversation) holdCorePeer(
 		Status:    "held_for_approval",
 		SessionID: c.session,
 		Harness:   c.harness,
-		Title:     c.title,
+		Title:     c.displayTitle(),
 		HoldID:    holdID,
 		Detail:    cause,
 	}
@@ -585,7 +585,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, body string, b
 		Status:    status,
 		SessionID: c.session,
 		Harness:   c.harness,
-		Title:     c.title,
+		Title:     c.displayTitle(),
 	}, nil
 }
 
@@ -636,7 +636,7 @@ func (c *Conversation) peerSummaryLocked() PeerConvSummary {
 	return PeerConvSummary{
 		SessionID:   c.session,
 		Harness:     c.harness,
-		Title:       c.title,
+		Title:       c.displayTitle(),
 		Cwd:         c.cwd,
 		State:       c.activity().State,
 		AutoApprove: c.isAutoApproveMode(),

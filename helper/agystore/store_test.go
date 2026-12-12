@@ -472,3 +472,11 @@ func TestWriteZetaMetaPreservesAndClearsEffort(t *testing.T) {
 		t.Fatalf("并发合并写元数据丢失字段：%#v", got)
 	}
 }
+
+func TestCommandWithTaskIsPreview(t *testing.T) {
+	p, _, _, _, _ := scanHead([]byte(`{"type":"USER_INPUT","content":"<USER_REQUEST>/skill 整理数据</USER_REQUEST>"}
+{"type":"USER_INPUT","content":"是的"}`))
+	if p != "/skill 整理数据" {
+		t.Fatal(p)
+	}
+}

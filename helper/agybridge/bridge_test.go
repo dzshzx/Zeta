@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -406,7 +407,10 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		sid1 = "aaaaaaaa-bbbb-cccc-dddd-000000000001"
 		sid2 = "aaaaaaaa-bbbb-cccc-dddd-000000000002"
 	)
-	h := startInProcBridge(t, "")
+	h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Title: "清空之前"}})
+	if err := os.MkdirAll(filepath.Join(h.b.agyDir, "brain", sid2), 0700); err != nil {
+		t.Fatal(err)
+	}
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "first turn"}})
 	new1 := h.waitACP("first session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
@@ -454,6 +458,9 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": new2.ID, "result": map[string]any{"sessionId": sid2, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-pro"}}}})
 
 	p2 := h.waitACP("post-clear session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	if meta := agystore.ReadZetaMeta(h.b.agyDir, sid2); meta.Cwd == "" || meta.Title != "" {
+		t.Fatalf("清空后记录未写入或继承了旧标题 %q", meta.Title)
+	}
 	if strings.Contains(string(p2.Params), "should be cancelled") {
 		t.Fatalf("step-inject message before /clear should not run after /clear: %s", p2.Params)
 	}

@@ -22,9 +22,10 @@ type Item struct {
 	ID   string
 
 	// userMessage、agentMessage、plan、reasoning
-	Text      string
-	Questions []AsyncQuestion
-	Replies   []QuestionReply
+	Text         string
+	Questions    []AsyncQuestion
+	Replies      []QuestionReply
+	HasUserImage bool
 
 	// commandExecution：Command 已去掉 zsh -lc 一类的外壳。
 	Command  string
@@ -215,7 +216,7 @@ func Parse(raw json.RawMessage) (it Item, ok bool) {
 	it.Status = camel(get[string](f, "status"))
 	switch it.Type {
 	case "userMessage":
-		it.Text, it.Replies = userText(f)
+		it.parseUserMessage(f)
 	case "agentMessage", "plan":
 		if it.Type == "agentMessage" && get[string](f, "delivery") == "async" {
 			it.Questions = asyncQuestions(it.ID, f)
@@ -438,20 +439,26 @@ func (it *Item) parseWebSearch(f fields) {
 	it.Results = get[[]WebResult](f, "results")
 }
 
-// userText 是用户消息里的文字；图片、选中的技能等各有自己的块，不算。
-func userText(f fields) (string, []QuestionReply) {
+// parseUserMessage 解析用户正文、异步提问的回答和有无图片，忽略选中的技能块。
+func (it *Item) parseUserMessage(f fields) {
 	var texts []string
-	var replies []QuestionReply
 	for _, b := range get[[]fields](f, "content") {
-		if t := strings.TrimSpace(get[string](b, "text")); get[string](b, "type") == "text" && t != "" {
+		switch camel(get[string](b, "type")) {
+		case "image", "localImage":
+			it.HasUserImage = true
+		case "text":
+			t := strings.TrimSpace(get[string](b, "text"))
+			if t == "" {
+				continue
+			}
 			if answers := ParseQuestionReply(t); len(answers) > 0 {
-				replies = append(replies, answers...)
+				it.Replies = append(it.Replies, answers...)
 				t = DisplayReplies(answers)
 			}
 			texts = append(texts, t)
 		}
 	}
-	return strings.Join(texts, "\n"), replies
+	it.Text = strings.Join(texts, "\n")
 }
 
 // contentText 是消息内容块里的文字。

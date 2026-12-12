@@ -72,6 +72,20 @@ class ConversationReducerTest {
         )
 
     @Test
+    fun sessionChangeDoesNotCarryOverTitle() {
+        val original =
+            ConversationReducer.reduce(
+                    initialSnapshot("old"),
+                    ConversationEvent.HubSessionMetadata("old", title = "原题"),
+                )
+                .snapshot
+        val reset =
+            ConversationReducer.reduce(original, ConversationEvent.HubSessionMetadata("new"))
+        assertEquals("", reset.snapshot.view.state.title)
+        assertEquals(null, reset.effects.titleChanged)
+    }
+
+    @Test
     fun blankOpenLifecycleResetsOnFailureAndAttachesOnSuccess() {
         val s0 = initialSnapshot()
         val r1 = ConversationReducer.reduce(s0, ConversationEvent.BeginBlankOpen)

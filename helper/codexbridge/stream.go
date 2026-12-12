@@ -598,7 +598,11 @@ func (b *bridge) onThreadNameUpdated(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
-	title := strings.TrimSpace(cmp.Or(p.ThreadName, p.Name))
+	b.updateThreadName(cmp.Or(p.ThreadName, p.Name))
+}
+
+func (b *bridge) updateThreadName(name string) {
+	title := strings.TrimSpace(name)
 	if title == "" {
 		return
 	}

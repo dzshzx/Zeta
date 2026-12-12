@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -37,5 +38,16 @@ func TestPageStartSplitsFewestCalls(t *testing.T) {
 		if events[at].Type != "assistant" {
 			t.Errorf("每页 %d 条时从第 %d 条切，把调用和结果分开了", size, at)
 		}
+	}
+}
+
+func TestHistoryRestoresFirstPromptWithoutList(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	path := e.Root + "/-w/77777777-0000-0000-0001-000000000001.jsonl"
+	writeLinesForTest(t, path, `{"type":"user","uuid":"a","message":{"role":"user","content":"<command-name>/skill</command-name><command-args>整理数据</command-args>"}}`,
+		`{"type":"user","uuid":"b","parentUuid":"a","message":{"role":"user","content":"是的"}}`)
+	res, err := ReadHistory(e, conv.HistoryRequest{File: path, NeedTitle: true})
+	if err != nil || res.Title != "" || res.Preview != "/skill 整理数据" {
+		t.Fatalf("标题 %q，预览 %q，错误 %v", res.Title, res.Preview, err)
 	}
 }

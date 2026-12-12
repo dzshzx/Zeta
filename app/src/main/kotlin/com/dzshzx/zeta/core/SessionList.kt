@@ -67,7 +67,9 @@ class SessionList(
         get() = hubPinnedKeys
 
     /** 刚自动起好、列表可能还没读到的标题，按会话。在主线程上用。 */
-    private val freshTitles = HashMap<String, String>()
+    private data class PendingTitle(val old: String, val title: String)
+
+    private val freshTitles = HashMap<SessionRef, PendingTitle>()
 
     /** 挂载 Go 共用中枢桥接。在主线程上调用。 */
     fun attachHubBridge(bridge: HubBridge) {
@@ -344,22 +346,30 @@ class SessionList(
     /** 读到了整份列表。在主线程上调用。 */
     fun listed(list: List<SessionSummary>) {
         sessions = list.map { s ->
-            val fresh = freshTitles[s.id] ?: return@map s
-            if (s.title == fresh) freshTitles.remove(s.id)
-            s.copy(title = fresh)
+            val key = SessionRef(s.backend, s.id)
+            val fresh = freshTitles[key] ?: return@map s
+            if (s.title == fresh.old) s.copy(title = fresh.title)
+            else {
+                freshTitles.remove(key)
+                s
+            }
         }
     }
 
     /** 重读了其中几项（[found]）：换掉列表里的同一会话，没有的加进去。在主线程上调用。 */
     fun merged(found: List<SessionSummary>) {
-        val ids = found.mapTo(HashSet()) { it.id }
-        listed(found + sessions.filterNot { it.id in ids })
+        val keys = found.mapTo(HashSet()) { it.pinKey }
+        listed(found + sessions.filterNot { it.pinKey in keys })
     }
 
     /** 给会话 [sessionId] 起好了标题：列表里只改这一项。在主线程上调用。 */
-    fun titled(sessionId: String, title: String) {
-        freshTitles[sessionId] = title
-        sessions = sessions.map { if (it.id == sessionId) it.copy(title = title) else it }
+    fun titled(backend: String, sessionId: String, title: String) {
+        val key = SessionRef(backend, sessionId)
+        val current = sessions.firstOrNull { it.backend == backend && it.id == sessionId }
+        if (current != null && current.title != title) {
+            freshTitles[key] = PendingTitle(freshTitles[key]?.old ?: current.title, title)
+        }
+        patchSession(backend, sessionId) { it.copy(title = title) }
     }
 
     /** 在主机 [backend] 上按 id 查会话概要（`sessions.lookup`）。耗时，别在主线程调用。 */
@@ -393,7 +403,7 @@ class SessionList(
     fun rename(summary: SessionSummary, title: String) {
         val clean = title.trim().replace(Regex("\\s+"), " ").take(200)
         if (clean.isEmpty()) return
-        freshTitles.remove(summary.id)
+        freshTitles.remove(SessionRef(summary.backend, summary.id))
         patchSession(summary.backend, summary.id) { it.copy(title = clean) }
         sessionOps?.rename(summary.backend, summary.id, clean)
     }
@@ -452,10 +462,11 @@ class SessionList(
         val ids = summaries.mapTo(HashSet()) { it.id }
         if (ids.isEmpty()) return
         onCloseSessions(ids)
-        sessions = sessions.filterNot { it.id in ids }
         val pinKeys = summaries.mapTo(HashSet()) { it.pinKey }
+        summaries.forEach { freshTitles.remove(SessionRef(it.backend, it.id)) }
+        sessions = sessions.filterNot { it.pinKey in pinKeys }
         hubPinnedKeys = hubPinnedKeys - pinKeys
-        if (searching) searchResults = searchResults.filterNot { it.id in ids }
+        if (searching) searchResults = searchResults.filterNot { it.pinKey in pinKeys }
         sessionOps?.delete(summaries.map { SessionRef(it.backend, it.id) })
     }
 
@@ -480,6 +491,7 @@ class SessionList(
 
     /** 换了环境或主机：原来的会话都不再列出。 */
     fun clear() {
+        freshTitles.clear()
         sessions = emptyList()
         problem = null
         hubPinnedKeys = emptySet()

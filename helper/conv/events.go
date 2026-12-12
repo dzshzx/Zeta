@@ -217,7 +217,10 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		c.setSession(lf.SessionID)
 		c.sendPeerDeliveryConfig(p)
 		c.hookContextCleared(p)
-		c.title = ""
+		c.title, c.preview = "", ""
+		c.awaitingFirst = true
+		c.userRenamed = false
+		c.autoName = nil
 		c.queryUsage(p)
 		c.r.AddNoticeMsg(locales.M("noticeContextCleared"), false)
 		return true
@@ -304,7 +307,8 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		c.queryUsage(p)
 		return true
 	case "session_title_changed":
-		if strings.TrimSpace(e.Title) != "" && !c.userRenamed && c.autoTitleEnabled() {
+		if strings.TrimSpace(e.Title) != "" && !c.userRenamed && (!c.def().Caps().AutoTitle || c.autoTitleEnabled()) {
+			c.autoName = nil
 			c.title = e.Title
 			c.changed()
 		}

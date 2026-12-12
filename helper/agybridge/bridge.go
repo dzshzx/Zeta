@@ -456,7 +456,7 @@ func (b *bridge) openSessionOnce() error {
 		if b.opts.Cwd != "" {
 			m.Cwd = b.opts.Cwd
 		}
-		if initTitle != "" {
+		if !resumed && initTitle != "" {
 			m.Title = initTitle
 		}
 		if appliedModel != "" {

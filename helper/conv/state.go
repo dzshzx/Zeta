@@ -25,7 +25,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"key":             raw(c.ID),
 		"harness":         raw(c.harness),
 		"session":         raw(c.session),
-		"title":           raw(c.title),
+		"title":           raw(c.displayTitle()),
 		"cwd":             raw(c.cwd),
 		"process":         raw(c.proc != nil),
 		"busy":            raw(c.busy),

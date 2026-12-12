@@ -271,6 +271,7 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 		File:    e.session.File,
 		Cwd:     e.session.Cwd,
 		Title:   e.session.Title,
+		Preview: e.session.Preview,
 		Harness: e.session.Harness,
 		Options: opts,
 		BeforeOpen: func(conv *chat.Conversation) {

@@ -124,7 +124,10 @@ class Conversation(
 
     /** 标题：核心报的（改名后核心推来新的），还没报时是打开时列表里的。 */
     val title: String
-        get() = slots.title.ifEmpty { snapshot.initialTitle }
+        get() =
+            slots.title.ifEmpty {
+                if (sessionId == snapshot.initialSession) snapshot.initialTitle else ""
+            }
 
     /**
      * 会话正被别处（比如终端里的 Claude Code）占着：不让发送，等用户把它接过来（[handoff]）或那边自己退出。以核心 conv.state 的 blocked 为准：
@@ -1163,7 +1166,7 @@ class Conversation(
         effects.handoffState?.let { (handing, problem) -> handoff.applyHubState(handing, problem) }
         effects.sessionChanged?.let { (from, to) -> store.sessionChanged(this, from, to) }
         effects.titleChanged?.let { (sid, title) ->
-            store.sessionListProvider()?.titled(sid, title)
+            store.sessionListProvider()?.titled(backend, sid, title)
         }
         if (effects.pendingChanged) store.onPendingChanged(this)
         if (effects.detachPhone) phoneSession?.detach()

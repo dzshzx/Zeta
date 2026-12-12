@@ -53,7 +53,8 @@ type Conversation struct {
 	bg   sync.WaitGroup
 
 	cwd     string
-	title   string
+	title   string // 用户、工具或分支指定的名称
+	preview string // 首条消息，仅用于显示
 	harness string
 	session string
 	file    string // 会话记录，载入历史用
@@ -132,7 +133,8 @@ type Conversation struct {
 	openedSession            string
 	stepInjectNonCancellable bool // 当前引擎单步插话需提前递入子进程内部信箱，等待期间不可单条撤回/删除（Codex、Antigravity）
 	inited                   bool // 这个进程是否已收到 initialize 应答或首帧 system/init
-	autoName                 autoTitle
+	awaitingFirst            bool // 新建或 /clear 后还没有发出第一条消息
+	autoName                 *autoTitle
 	userRenamed              bool                        // 用户已手动改名，不再被自动标题覆盖
 	subagents                subagentObserver            // 子代理观察器与查看页（subagent.go）
 	taskOutputs              map[string]*taskOutputWatch // 有客户端看着输出的后台任务（taskoutput.go）
@@ -147,6 +149,7 @@ type Conversation struct {
 	device  Device          // starter 是哪台设备（Deps.Coord.ClientDevice）；原子同步到托管元信息见 device.go
 	// syncedMeta 记录上次已同步到托管进程的元信息，仅在有变化时做一次原子更新
 	syncedMeta struct {
+		title      string
 		key        string
 		userMode   string
 		userEffort string
@@ -196,6 +199,7 @@ type Spec struct {
 	File      string // 会话记录，载入历史用
 	Cwd       string
 	Title     string
+	Preview   string
 	Harness   string
 	Blocked   bool                    // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
 	Occupant  *sessionproto.Occupancy // Blocked 时已经查到的那边的样子
@@ -208,8 +212,9 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	harness := sessionproto.NormalizeHarness(spec.Harness)
 	c := &Conversation{
 		ID: id, deps: deps, send: send, in: make(chan func(), 256), quit: make(chan struct{}), done: make(chan struct{}),
-		cwd: spec.Cwd, title: spec.Title, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
-		r: transcript.New(""), shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
+		cwd: spec.Cwd, title: spec.Title, preview: spec.Preview, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
+		awaitingFirst: spec.Session == "" && spec.File == "" && spec.attach == nil,
+		r:             transcript.New(""), shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		options: map[int]Options{}, holders: map[int]string{},
 		cursors: map[int]*clientCursor{},
 		usage:   usage.New(), tasks: tasks.New(),
@@ -239,7 +244,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	go c.loop()
 	if spec.File != "" {
-		go c.loadHistory(spec.File)
+		go c.loadHistory(spec.File, spec.Title == "" && spec.Preview == "")
 	}
 	return c
 }
