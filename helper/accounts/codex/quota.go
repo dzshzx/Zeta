@@ -198,7 +198,8 @@ func applyRateLimitsResult(snap *AppServerSnapshot, raw json.RawMessage) error {
 	if snap.Credits == nil {
 		snap.Credits = pickCreditsSnapshot(rlResp.RateLimits, rlResp.RateLimitsByLimitID)
 	}
-	if snap.PlanType == "" {
+	// 账号接口的套餐取自登录令牌，认不出时（unknown）改用额度接口由服务端报的。
+	if snap.PlanType == "" || snap.PlanType == "unknown" {
 		if rlResp.RateLimits != nil && rlResp.RateLimits.PlanType != "" {
 			snap.PlanType = rlResp.RateLimits.PlanType
 		} else {
