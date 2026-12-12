@@ -124,8 +124,15 @@ func Start(t testing.TB) *Serve {
 		t.Fatal(err)
 	}
 	s := &Serve{Home: t.TempDir(), waiting: map[int]chan reply{}}
-	cmd := exec.Command(bin, "serve")
-	cmd.Env = []string{"HOME=" + s.Home, "PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "LANG=C.UTF-8"}
+	installed := filepath.Join(s.Home, ".cache/zeta-dev/bin/zeta-helper")
+	if err := os.MkdirAll(filepath.Dir(installed), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(bin, installed); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(installed, "serve")
+	cmd.Env = []string{"ZETA_NAME=zeta-dev", "HOME=" + s.Home, "PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "LANG=C.UTF-8"}
 	cmd.Dir = s.Home
 	in, err := cmd.StdinPipe()
 	if err != nil {
