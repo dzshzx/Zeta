@@ -8,10 +8,20 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 )
 
-// 上一轮派出、已跑完的根节点（开始于 100 秒）。
 const doneRoot = `{"id":"r1","role":"旧审查","status":"completed","startedAt":100000}`
 
-// 本轮派出：根节点开始时刻不早于核心报的本轮开始时刻（哪怕已跑完）即算，本轮结束即退场。
+func TestDispatchedThisTurnKeepsMillisecondPrecision(t *testing.T) {
+	s := State{Busy: true, TurnStartedAt: 200500}
+	for _, tc := range []struct {
+		started int64
+		want    int
+	}{{199999, 0}, {200000, 1}, {200499, 0}, {200500, 1}, {200501, 1}} {
+		if got := s.dispatchedThisTurn([]coreapi.AgentTreeRootSummary{{StartedAt: tc.started}}); got != tc.want {
+			t.Errorf("started %d: got %d, want %d", tc.started, got, tc.want)
+		}
+	}
+}
+
 func TestBackgroundDispatchedThisTurnByTurnStart(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true,"agent_tree":{"totalNodes":1,"roots":[` + doneRoot + `]}}`))
@@ -19,7 +29,6 @@ func TestBackgroundDispatchedThisTurnByTurnStart(t *testing.T) {
 		t.Fatalf("空闲且只有上一轮的已完成节点：应不活跃但有入口，got %+v", bg)
 	}
 
-	// 中枢先知道本轮开始、核心状态还没到：不拿手上旧的开始时刻去比
 	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"started"}`))
 	if bg := conv.Background(); bg.Active {
 		t.Fatalf("核心还没报本轮开始时刻：不应活跃，got %+v", bg)
@@ -29,7 +38,6 @@ func TestBackgroundDispatchedThisTurnByTurnStart(t *testing.T) {
 		t.Fatalf("本轮还没派出：不应活跃，got %+v", bg)
 	}
 
-	// Antigravity 的开始时刻只精确到秒：与本轮开始同一秒的根节点也算本轮
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"agent_tree":{"totalNodes":2,"roots":[` + doneRoot + `,{"id":"r2","role":"新审查","status":"completed","startedAt":200000}]}}`))
 	bg := conv.Background()
 	if !bg.Active || bg.Running != 0 || bg.Rest != 1 || bg.Total != 2 || bg.Tone != BackgroundToneRunning {
@@ -40,14 +48,12 @@ func TestBackgroundDispatchedThisTurnByTurnStart(t *testing.T) {
 	if bg := conv.Background(); bg.Active {
 		t.Fatalf("本轮结束后应退场，got %+v", bg)
 	}
-	// 下一轮开始、核心状态还没到：上一轮的开始时刻已清掉，上一轮派出的 r2 不算本轮
 	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"started"}`))
 	if bg := conv.Background(); bg.Active {
 		t.Fatalf("下一轮刚开始不应把上一轮派出的算进来，got %+v", bg)
 	}
 }
 
-// 核心不知道本轮何时开始（接回进程，turn_started_at 为 0）：已跑完的根节点不算本轮派出，只看是否还有东西在跑。
 func TestBackgroundUnknownTurnStart(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":true,"session":"s1","busy":true,"process":true,"agent_tree":{"totalNodes":1,"roots":[` + doneRoot + `]}}`))
@@ -60,7 +66,6 @@ func TestBackgroundUnknownTurnStart(t *testing.T) {
 	}
 }
 
-// 菜单项与抽屉标题的 N 是总数（执行树节点 + 工作板成员 + 普通后台任务），运行与否不变；泳道数字是正在跑的个数。
 func TestBackgroundTotalIsSumAndStable(t *testing.T) {
 	tree := &coreapi.AgentTreeState{TotalNodes: 3, ActiveCount: 2, Roots: []coreapi.AgentTreeRootSummary{
 		{ID: "a", Status: sessionproto.AgentNodeRunning, ActiveCount: 1, Activity: "检索界面入口", Role: "Android Chat Auditor"},
@@ -93,7 +98,6 @@ func TestBackgroundTotalIsSumAndStable(t *testing.T) {
 	}
 }
 
-// 告警（失败节点）只影响颜色，不让历史执行树一直显示：空闲时有失败也不活跃、不着警告色。
 func TestBackgroundFailureOnlyAffectsTone(t *testing.T) {
 	failedTree := &coreapi.AgentTreeState{TotalNodes: 2, AlertCount: 1, Roots: []coreapi.AgentTreeRootSummary{
 		{ID: "a", Status: sessionproto.AgentNodeFailed},
@@ -112,7 +116,6 @@ func TestBackgroundFailureOnlyAffectsTone(t *testing.T) {
 	}
 }
 
-// Kind 只看在跑的：跑完的后台命令、这一轮派出过已结束的子代理都不改变它。
 func TestBackgroundKindOnlyCountsRunning(t *testing.T) {
 	cmd := tasks.Task{ID: "t1", Kind: tasks.KindCommand, State: tasks.StateCompleted}
 	agent := tasks.Task{ID: "t2", Kind: tasks.KindAgent, State: tasks.StateRunning}

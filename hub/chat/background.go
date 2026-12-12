@@ -125,7 +125,6 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 // RestActive 是工作流和协同队伍以外在跑的个数。
 func (s State) RestActive() int { return s.restActive(s.ExtraTasks()) }
 
-// restActive 是 ActiveBackgroundCount 去掉工作流和协同队伍以后的数，extra 是 ExtraTasks。
 func (s State) restActive(extra []tasks.Task) int {
 	rest := State{Process: s.Process, Tasks: extra}
 	if s.AgentTree != nil {
@@ -134,7 +133,6 @@ func (s State) restActive(extra []tasks.Task) int {
 	return rest.ActiveBackgroundCount()
 }
 
-// backgroundKind 是在跑的是哪一类，rest 是工作流和协同队伍以外在跑的个数。
 func (s State) backgroundKind(rest int, extra []tasks.Task) string {
 	workflow := s.workflowsActive() > 0
 	swarm := s.Process && s.Swarm != nil && s.Swarm.WorkingCount > 0
@@ -195,24 +193,21 @@ func (s State) BackgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []str
 	return out
 }
 
-// dispatchedThisTurn 数本轮派出的根节点：开始时刻不早于核心给的本轮开始时刻（同一台主机的时钟，各自取自工具记录与核心）。
-// 比较按秒取整，因为 Antigravity 的记录只精确到秒。只认核心报的忙碌：中枢自己先知道本轮开始、核心状态还没到时，
-// 手上的开始时刻可能还是上一轮的。核心不知道本轮何时开始（接回进程）时为 0。
 func (s State) dispatchedThisTurn(roots []coreapi.AgentTreeRootSummary) int {
 	if !s.Busy || s.TurnStartedAt <= 0 {
 		return 0
 	}
-	from := s.TurnStartedAt - s.TurnStartedAt%1000
+	// Antigravity 的部分记录只精确到秒。
+	turnSecond := s.TurnStartedAt - s.TurnStartedAt%1000
 	n := 0
 	for _, r := range roots {
-		if r.StartedAt >= from {
+		if r.StartedAt >= s.TurnStartedAt || (r.StartedAt > 0 && r.StartedAt == turnSecond) {
 			n++
 		}
 	}
 	return n
 }
 
-// waitingRoots 数进程在世时处于等待（等子代理、等工作板）的根节点：它们没在跑，但这一摊活还没完。
 func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
 	if !s.Process {
 		return 0
@@ -228,7 +223,6 @@ func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
 
 func isNonAgentTask(t tasks.Task) bool { return t.Kind != tasks.KindAgent && t.Type != "local_agent" }
 
-// backgroundActivity 取泳道那句当前在做的事：运行中的执行树根节点进度（最新的在前）优先，其次运行中的普通后台任务。
 func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task) string {
 	if s.Process {
 		for _, r := range roots {
@@ -257,7 +251,6 @@ func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []
 	return ""
 }
 
-// hasFailedAgent 报告执行树或工作板里有失败节点/出错成员（只用于着色）。
 func (s State) hasFailedAgent(roots []coreapi.AgentTreeRootSummary) bool {
 	if s.Swarm != nil && s.Swarm.AlertCount > 0 {
 		return true
@@ -273,7 +266,6 @@ func (s State) hasFailedAgent(roots []coreapi.AgentTreeRootSummary) bool {
 	return false
 }
 
-// Background 是此刻的「后台与多代理」状态投影。
 func (c *Conversation) Background() BackgroundStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
