@@ -28,7 +28,6 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberNow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
-/** 磁盘镜像页上要先确认的操作。 */
 private enum class ImageAsk {
     Convert,
     Resize,
@@ -36,18 +35,24 @@ private enum class ImageAsk {
     DeleteOld,
 }
 
-/** 「磁盘镜像」：Zeta 自带的 Debian 存在镜像文件里时的大小、检查、释放空间；还是普通目录时转成镜像。 */
 @Composable
 internal fun DiskImageScreen(onBack: () -> Unit) {
     val image = LocalPlatform.current.environment.image
-    val status = image.status
+    LaunchedEffect(image) { image.refresh() }
+    DiskImageContent(image, image.status, onBack)
+}
+
+@Composable
+internal fun DiskImageContent(
+    image: DiskImageController,
+    status: DiskImageStatus?,
+    onBack: () -> Unit,
+) {
     var asking by remember { mutableStateOf<ImageAsk?>(null) }
     var lastAsking by remember { mutableStateOf(ImageAsk.Check) }
     asking?.let { lastAsking = it }
     var sizeDraft by remember { mutableStateOf("") }
-    // 做完的维护结果点一下收起；状态文件里一直留着上一次的，这边只记收起过哪一次
     var dismissed by remember { mutableStateOf<DiskImageOp?>(null) }
-    LaunchedEffect(Unit) { image.refresh() }
     val ask: (ImageAsk) -> Unit = { kind ->
         if (kind == ImageAsk.Convert || kind == ImageAsk.Resize)
             sizeDraft =
@@ -128,7 +133,6 @@ private fun NoImageGroup() {
     }
 }
 
-/** 「镜像」一组：挂没挂上、上限、Debian 里的用量、实际占手机多少。 */
 @Composable
 private fun ImageGroup(status: DiskImageStatus) {
     PreferenceGroup(title = Strings.setupImageGroup(), footer = Strings.setupImageFooter()) {
@@ -153,7 +157,6 @@ private fun ImageGroup(status: DiskImageStatus) {
     }
 }
 
-/** 「维护」一组：释放空间不用停 Debian；调整大小、检查要先停，有对话在进行时不让做。 */
 @Composable
 private fun MaintainGroup(
     image: DiskImageController,
@@ -205,17 +208,14 @@ private fun MaintainGroup(
     }
 }
 
-/** 还是普通目录时：说明为什么要转，转成镜像。 */
 @Composable
 private fun ConvertGroup(
     image: DiskImageController,
     converting: Boolean,
     ask: (ImageAsk) -> Unit,
 ) {
-    // 转换进行中时下面的进度一组就是它，不再放一组同名的
     if (converting) return
     val conversations = LocalConversations.current
-    // 为什么要转、转的时候会怎样都放在组下说明；有对话在进行、转不了时，第二段换成原因
     PreferenceGroup(
         title = Strings.setupImageConvertGroup(),
         footer =
@@ -279,18 +279,15 @@ private fun ImageDialogs(
     )
 }
 
-/** 输入上限时的说明：Debian 现在用了多少、手机还剩多少，以及要先停 Debian。 */
 private fun sizeHint(kind: ImageAsk, status: DiskImageStatus?): String {
     val free = status?.freeBytes?.let(::formatBytes) ?: "?"
     return if (kind == ImageAsk.Convert) Strings.setupImageConvertHint(free)
     else Strings.setupImageResizeHint(status?.usedBytes?.let(::formatBytes) ?: "?", free)
 }
 
-/** 在做的、一小时内做完的维护才显示：状态文件里一直留着上一次的结果。 */
 private fun recent(op: DiskImageOp): Boolean =
     op.running || WallClock.millis() / 1000 - op.time < 3600
 
-/** 做完（或被打断）的一项维护在维护卡片上的样子：标题是哪一项，内容是结果。 */
 private fun opCard(op: DiskImageOp): EnvController.Maintenance =
     EnvController.Maintenance(
         title = opTitle(op.name),
@@ -299,13 +296,11 @@ private fun opCard(op: DiskImageOp): EnvController.Maintenance =
         ok = !op.interrupted && op.succeeded,
     )
 
-/** 一项维护：进行中的列出各步与进度，做完的是结果卡片，点一下收起。 */
 @Composable
 private fun OpGroup(op: DiskImageOp, onDismiss: () -> Unit) {
     if (op.running) OpProgressGroup(op) else MaintenanceGroup(opCard(op), onDismiss = onDismiss)
 }
 
-/** 进行中的一项维护：开头一行是总共用了多久，下面每一步一行，做完的写「完成」，正在做的有进度条（复制时）或转圈加这一步用了多久，后面的灰着。时间每秒都在走，免得看着像卡住了。 */
 @Composable
 private fun OpProgressGroup(op: DiskImageOp) {
     PreferenceGroup(title = opTitle(op.name)) {
@@ -352,7 +347,6 @@ private fun OpStepRow(op: DiskImageOp, step: String, index: Int) {
     )
 }
 
-/** 正在做的这一步的一句话：复制时是「4.5 GB / 10.1 GB · 38 MB/s · 约剩 2 分钟」，别的步骤是这一步用了多久（统计大小再加一句要多久）。 */
 internal fun runningStepText(op: DiskImageOp, now: Long): String {
     val progress = op.progress
     if (op.message == "copy" && progress != null) {
@@ -373,16 +367,13 @@ internal fun runningStepText(op: DiskImageOp, now: Long): String {
         .joinToString(" · ")
 }
 
-/** 安装向导里建磁盘镜像那一步的说明：第一行在做哪一小步，第二行是 [runningStepText]，和磁盘镜像页上那一步的说明一样。 */
 internal fun installImageText(op: DiskImageOp, now: Long): String =
     listOf(stepTitle(op.steps[op.stepIndex]), runningStepText(op, now))
         .filter { it.isNotEmpty() }
         .joinToString("\n")
 
-/** 每秒变一次的当前时刻（Unix 秒）：让显示的已用时间一直在走。 */
 @Composable internal fun nowSeconds(): Long = rememberNow() / 1000
 
-/** 用了多久，如 0:48、3:42、1:05:09。 */
 internal fun clockText(seconds: Long): String {
     val s = seconds.coerceAtLeast(0)
     val h = s / 3600
@@ -429,7 +420,6 @@ private fun resultText(op: DiskImageOp): String =
             else Strings.setupImageResultFixed()
     }
 
-/** Linux 环境页「磁盘镜像」一行的说明。 */
 internal fun diskImageSummary(status: DiskImageStatus?): String =
     when {
         status == null -> Strings.setupImageSummaryIdle()
@@ -442,5 +432,4 @@ internal fun diskImageSummary(status: DiskImageStatus?): String =
         else -> Strings.setupImageNone()
     }
 
-/** 镜像上限按填的时候的单位（GB，1024 进制的整数）显示，和输入框、调整大小的结果一致。 */
 private fun limitText(bytes: Long): String = "${bytes / DiskImageStatus.GB} GB"

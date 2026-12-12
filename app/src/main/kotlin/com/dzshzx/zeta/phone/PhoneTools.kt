@@ -1,6 +1,3 @@
-// PhoneTools 类本身：状态、用户控制与悬浮层状态、MCP 入口、生命周期和 Android 侧命令。
-// 各工具的实现按职责放在同目录的 PhoneTools*.kt 里，写成 PhoneTools 的扩展函数。
-
 package com.dzshzx.zeta.phone
 
 import android.content.Context
@@ -208,8 +205,6 @@ internal constructor(
         return slot.wakeIfAsleep(screen, ::lostAgentDisplay)
     }
 
-    // ---- 悬浮层（顶部胶囊、主屏边缘光）用的状态 ----
-
     /** 一次正在进行的手机工具调用，用人话说是在做什么（“点按「搜索」”）。[toolUseId] 对上聊天里正在跑的那一步时胶囊用它。 */
     data class CallInfo(val toolUseId: String?, val tool: String, val text: String)
 
@@ -375,7 +370,7 @@ internal constructor(
     }
 
     /** 这次调用看屏或动手了（工具线程上）。 */
-    private fun engage() {
+    internal fun engage() {
         val now = clock()
         main.post {
             engagedThisTurn = true
@@ -485,8 +480,6 @@ internal constructor(
         return JsonObject(result + ("content" to JsonArray(merged)))
     }
 
-    // ---- MCP ----
-
     /** 是否已在首次 tools/call 触发过无障碍守卫检查（initialize 改由主机本地缓存应答后需在此补检）。 */
     @Volatile private var accessibilityChecked = false
 
@@ -498,7 +491,6 @@ internal constructor(
             when (message.str("method")) {
                 "initialize" ->
                     buildJsonObject {
-                        // 对话开始用手机工具：无障碍服务要是被系统关了，趁这时加回去
                         accessibilityChecked = true
                         AccessibilityGuard.checkSoon("对话开始用手机工具")
                         put(
@@ -528,7 +520,6 @@ internal constructor(
                     if (callsInFlight.incrementAndGet() == 1) main.post { onChanged() }
                     try {
                         runCatching {
-                            // 用户暂停或接管时先在这里等着
                             gate.await()?.let { toolFailure(it) }
                                 ?: call(name, arguments, toolUseId, harness)
                         }
@@ -591,8 +582,6 @@ internal constructor(
         }
         resetOverlay()
     }
-
-    // ---- Android 侧命令 ----
 
     /** 在 Android 侧（全局挂载命名空间）以 root 执行。 */
     internal fun root(command: String, timeoutMs: Long = 15_000) = shell.run(command, timeoutMs)

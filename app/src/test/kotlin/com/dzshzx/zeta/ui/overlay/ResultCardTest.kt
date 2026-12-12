@@ -24,7 +24,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.Fixtures.force
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
@@ -34,10 +33,6 @@ import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows
 
-/**
- * 一轮结束后屏幕底部的结果卡片怎么收起（没碰多久、碰了重新计时、下滑、按钮），hub 那边卡片跟着哪些状态走，一轮结束时弹不弹、 完成通知响不响。弹、留的规则本身见 core 的
- * ResultCardPolicyTest。
- */
 class ResultCardTest : ComposeUiTest() {
     @Test
     fun dismissesAfterIdle() {
@@ -157,7 +152,6 @@ class ResultCardTest : ComposeUiTest() {
         assertEquals(portrait, backToPortrait)
     }
 
-    /** 平台告警侧：卡片的内容跟着聊天记录；回到 Zeta、这个对话又开始一轮时卡片不再留。 */
     @Test
     fun runtimeDropsTheCard() {
         val runtime = Fixtures.readyRuntime(app)
@@ -181,7 +175,6 @@ class ResultCardTest : ComposeUiTest() {
         assertFalse("这个对话又开始一轮", alerts.keepsResultCard(card, locked = false))
         conversations.current.core { it.copy(busy = false) }
 
-        // 出错提示比一轮结束晚一步进聊天列表：卡片跟着变成错误
         runtime.showChat(
             "打开计算器",
             listOf(
@@ -194,10 +187,6 @@ class ResultCardTest : ComposeUiTest() {
         assertTrue(card.failed)
     }
 
-    /**
-     * 一轮结束的真实路径（onTurnEnding → onTurnFinished）：这一轮用过手机、Zeta 不在前台、无障碍服务连着，就弹卡片，
-     * 完成通知照发但归进不提醒的组（不响铃、不横幅）；没用手机的一轮不弹，通知照常提醒。
-     */
     @Test
     fun turnEndOffersCardAndSilencesTheAlert() {
         val runtime = Fixtures.readyRuntime(app)
@@ -214,10 +203,11 @@ class ResultCardTest : ComposeUiTest() {
         service.set(null, Robolectric.buildService(ZetaAccessibilityService::class.java).get())
         try {
             val conversation = conversations.current
-            conversation.phone.force("engagedThisTurn", true)
+            conversation.phone.engage()
+            awaitUi { conversation.phone.engagedThisTurn }
             conversations.onTurnEnding(conversation, "已完成")
-            // 真实顺序里，onTurnFinished 之前手机工具的这一轮状态已经清掉了
-            conversation.phone.force("engagedThisTurn", false)
+            conversation.phone.onTurnEnded()
+            awaitUi { !conversation.phone.engagedThisTurn }
             conversations.onTurnFinished(conversation)
             val card = alerts.resultCard
             assertTrue("用过手机：弹卡片", card != null && card.conversation === conversation)
@@ -258,7 +248,6 @@ class ResultCardTest : ComposeUiTest() {
         advance(100)
     }
 
-    /** 先让触摸之类改的状态落到界面上（快照变更经主线程的消息队列送达），再拨时钟。 */
     private fun advance(ms: Long) {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(ms)

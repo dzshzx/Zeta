@@ -19,7 +19,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 纯 JVM 内存假后台屏：实现 [AgentDisplay]，可精确控制存活、休眠、唤醒失败与意外退出回调。 */
 internal class FakeAgentDisplay(
     override val displayId: Int = 7,
     override val width: Int = 1080,
@@ -69,7 +68,6 @@ internal class FakeAgentDisplay(
         onGone = null
     }
 
-    /** 模拟辅助进程意外退出（不经过 [close]）。 */
     fun crash() {
         if (!alive) return
         val callback = onGone
@@ -79,7 +77,6 @@ internal class FakeAgentDisplay(
     }
 }
 
-/** 纯 JVM 假主线程投递器：同步执行即时任务，延迟任务由测试手动触发。 */
 internal class ImmediateMainThread : MainThread {
     data class Delayed(val action: Runnable, val delayMs: Long)
 
@@ -104,7 +101,6 @@ internal class ImmediateMainThread : MainThread {
     }
 }
 
-/** 纯 JVM 假 root shell：记录每条命令，按前缀或自定义处理器返回结果。 */
 internal class RecordingShell(
     private val handler: (String) -> CommandResult = { CommandResult(0, "", "") },
 ) : Shell {
@@ -116,7 +112,6 @@ internal class RecordingShell(
     }
 }
 
-/** 纯 JVM 假屏幕观察端口：可切换每次读屏返回的控件编号与桌面应用列表。 */
 internal class FakeScreenObserver(
     var mainSize: PhoneTools.Screen = PhoneTools.Screen(1080, 2400),
     var apps: List<InstalledApps.Launcher> = emptyList(),
@@ -176,7 +171,6 @@ internal class FakeScreenObserver(
         apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
 }
 
-/** 纯 JVM 内存 [SharedPreferences]，免起 Robolectric 即可构造真实 [Settings]。 */
 internal class MemorySharedPreferences(initial: Map<String, Any?> = emptyMap()) :
     SharedPreferences {
     private val data = LinkedHashMap<String, Any?>(initial)
@@ -186,9 +180,9 @@ internal class MemorySharedPreferences(initial: Map<String, Any?> = emptyMap()) 
     override fun getString(key: String?, defValue: String?): String? =
         (data[key] as? String) ?: defValue
 
-    @Suppress("UNCHECKED_CAST")
     override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-        (data[key] as? Set<String>)?.toMutableSet() ?: defValues
+        data[key]?.let { values -> (values as Set<*>).mapTo(linkedSetOf()) { it as String } }
+            ?: defValues
 
     override fun getInt(key: String?, defValue: Int): Int = (data[key] as? Int) ?: defValue
 

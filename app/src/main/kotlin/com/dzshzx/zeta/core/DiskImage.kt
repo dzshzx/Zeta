@@ -226,7 +226,6 @@ class DiskImageController(
     var status by mutableStateOf<DiskImageStatus?>(null)
         private set
 
-    /** 正在发一个请求（查状态之外的：释放空间、开始一项维护）。 */
     var acting by mutableStateOf(false)
         private set
 
@@ -238,26 +237,17 @@ class DiskImageController(
 
     @Volatile private var polling = false
 
-    /** 已完成的 [refresh] 次数（主线程落完 [show] 后递增），供界面测试确定性等待首轮状态查询结束。 */
-    internal var refreshCount: Int = 0
-        private set
-
     fun refresh() {
         thread(name = "zeta-image", isDaemon = true) {
             val s = service.status()
-            main.post {
-                show(s)
-                refreshCount++
-            }
+            main.post { show(s) }
         }
     }
 
     private fun show(s: DiskImageStatus?) {
         val wasBusy = status?.busy == true
         status = s
-        if (s?.busy == true) poll()
-        // 做完一项要停 Debian 的维护：服务的状态跟着变了
-        else if (wasBusy) refreshSsh()
+        if (s?.busy == true) poll() else if (wasBusy) refreshSsh()
     }
 
     /** 有维护在做时每两秒查一次，直到做完。 */
