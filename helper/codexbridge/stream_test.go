@@ -1,0 +1,326 @@
+package codexbridge
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
+)
+
+// notifyRaw 发一条通知；params 按 codex-cli 0.177.3 的真实写法给。
+func (h *testHarness) notifyRaw(method, params string) {
+	h.t.Helper()
+	if !json.Valid([]byte(params)) {
+		h.t.Errorf("params 不是 JSON：%s", params)
+	}
+	h.srv.notify(method, json.RawMessage(params))
+}
+
+// runTurn 发一条消息开一轮，由 serve 发这一轮的通知，等到结果后返回全部输出。
+func (h *testHarness) runTurn(serve func()) []map[string]any {
+	h.t.Helper()
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.notifyRaw("turn/started", `{"threadId":"thr-1","turn":{"id":"t-1","status":"inProgress"}}`)
+		serve()
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	return h.outBuf.Lines()
+}
+
+const turnDone = `{"threadId":"thr-1","turn":{"id":"t-1","status":"completed"}}`
+
+// toolCalls 是输出里的工具调用，按先后：名字、参数。
+func toolCalls(lines []map[string]any) (names []string, inputs []map[string]any) {
+	for _, m := range lines {
+		msg, _ := m["message"].(map[string]any)
+		content, _ := msg["content"].([]any)
+		for _, c := range content {
+			if b, _ := c.(map[string]any); m["type"] == "assistant" && b["type"] == "tool_use" {
+				in, _ := b["input"].(map[string]any)
+				names, inputs = append(names, b["name"].(string)), append(inputs, in)
+			}
+		}
+	}
+	return names, inputs
+}
+
+func texts(lines []map[string]any) []string {
+	var out []string
+	for _, m := range lines {
+		msg, _ := m["message"].(map[string]any)
+		content, _ := msg["content"].([]any)
+		for _, c := range content {
+			if b, _ := c.(map[string]any); m["type"] == "assistant" && b["type"] == "text" {
+				out = append(out, b["text"].(string))
+			}
+		}
+	}
+	return out
+}
+
+func TestOtherThreadStaysOut(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	lines := h.runTurn(func() {
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"subAgentActivity","id":"call-1","kind":"started","agentThreadId":"child","agentPath":"/root/count_files","model":"gpt-6.1-terra"}}`)
+		h.notifyRaw("turn/started", `{"threadId":"child","turn":{"id":"t-child"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"child","turnId":"t-child","item":{"type":"commandExecution","id":"c-child","command":"/usr/bin/zsh -lc 'ls -la'","status":"completed","exitCode":0}}`)
+		h.notifyRaw("item/completed", `{"threadId":"child","turnId":"t-child","item":{"type":"agentMessage","id":"m-child","text":"子代理的话"}}`)
+		h.notifyRaw("turn/completed", `{"threadId":"child","turn":{"id":"t-child","status":"completed"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"subAgentActivity","id":"call-2","kind":"interacted","agentThreadId":"child","agentPath":"/root/count_files"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"m-1","text":"有 4 个文件"}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	if names, in := toolCalls(lines); !slices.Equal(names, []string{"spawn_agent", "send_message"}) || in[0]["task_name"] != "count_files" {
+		t.Errorf("工具步骤 = %v %v，应只有派出子代理、给它发消息两步", names, in)
+	}
+	if got := texts(lines); !slices.Equal(got, []string{"有 4 个文件"}) {
+		t.Errorf("回复 = %q", got)
+	}
+}
+
+func TestSteerRunsOnce(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	started := make(chan struct{}, 2)
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-1","clientId":null,"content":[{"type":"text","text":"go","text_elements":[]}]}}`)
+		started <- struct{}{}
+	})
+	h.srv.on("turn/steer", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turnId": "t-1"})
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-2","clientId":null,"content":[{"type":"text","text":"再加一步","text_elements":[]}]}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
+	<-started
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "再加一步"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-2" })
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	// 收尾后没有排着的消息，也没有另开一轮
+	h.b.RunOnLoop(func() {
+		if h.b.activeTurn != nil {
+			t.Error("追加的消息又另开了一轮")
+		}
+	})
+	if len(started) != 0 {
+		t.Error("turn/start 发了两次")
+	}
+}
+
+func TestReviewEndsWithItsOwnTurn(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	h.srv.on("review/start", func(id, _ json.RawMessage) {
+		// 审查在内部子线程里跑，turn/started 带的是那边的编号，turn/completed 带的是应答里的
+		h.notifyRaw("turn/started", `{"threadId":"thr-1","turn":{"id":"t-inner","status":"inProgress"}}`)
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}, "reviewThreadId": "thr-1"})
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"enteredReviewMode","id":"t-1","review":"current changes"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"exitedReviewMode","id":"t-1","review":"没有问题"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"m-1","text":"没有问题"}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "/review"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["subtype"] == "success" })
+	lines := h.outBuf.Lines()
+	if names, _ := toolCalls(lines); !slices.Equal(names, []string{"review_mode"}) {
+		t.Errorf("工具步骤 = %v", names)
+	}
+	if got := texts(lines); !slices.Equal(got, []string{"没有问题"}) {
+		t.Errorf("回复 = %q，审查结论应只出现一次", got)
+	}
+}
+
+func TestStepsFromRealShapes(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	change := `{"threadId":"thr-1","turnId":"t-1","item":{"type":"fileChange","id":"fc","status":%s,"changes":[` +
+		`{"path":"/repo/a.go","kind":{"type":"update","move_path":null},"diff":"@@ -1,2 +1,2 @@\n-old\n+new\n ctx\n"},` +
+		`{"path":"/repo/n.txt","kind":{"type":"add"},"diff":"hi\n"}]}}`
+	lines := h.runTurn(func() {
+		h.notifyRaw("item/started", strings.Replace(change, "%s", `"inProgress"`, 1))
+		h.notifyRaw("item/completed", strings.Replace(change, "%s", `"completed"`, 1))
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"webSearch","id":"ws","query":"","action":null,"results":null}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"webSearch","id":"ws","query":"Go 1.27","action":{"type":"search","query":"Go 1.27","queries":null},"results":[{"type":"text_result","title":"Go 1.27","url":"https://go.dev","snippet":"发布"}]}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	names, in := toolCalls(lines)
+	if !slices.Equal(names, []string{"file_change", "file_add", "web_search"}) {
+		t.Fatalf("工具步骤 = %v", names)
+	}
+	if in[1]["content"] != "hi\n" || in[2]["query"] != "Go 1.27" {
+		t.Errorf("参数 = %v", in)
+	}
+	results := 0
+	for _, m := range lines {
+		if m["type"] == "user" {
+			results++
+		}
+	}
+	if results != 3 {
+		t.Errorf("结果 %d 条，应每步一条", results)
+	}
+}
+
+func TestNotices(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	lines := h.runTurn(func() {
+		h.notifyRaw("warning", `{"threadId":"thr-1","message":"额度快用完了"}`)
+		h.notifyRaw("warning", `{"threadId":"thr-1","message":"额度快用完了"}`)
+		h.notifyRaw("warning", `{"threadId":"child","message":"别的线程"}`)
+		h.notifyRaw("guardianWarning", `{"threadId":"thr-1","message":"Automatic approval review approved (risk: low): ls"}`)
+		h.notifyRaw("configWarning", `{"summary":"配置有误","details":"第 3 行"}`)
+		h.notifyRaw("mcpServer/startupStatus/updated", `{"threadId":"thr-1","name":"docs","status":"failed","error":"连不上"}`)
+		h.notifyRaw("hook/completed", `{"threadId":"thr-1","turnId":"t-1","run":{"entries":[{"kind":"context","text":"不显示"},{"kind":"stop","text":"hook 叫停"}]}}`)
+		h.notifyRaw("error", `{"threadId":"thr-1","turnId":"t-1","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}`)
+		h.notifyRaw("model/rerouted", `{"threadId":"thr-1","turnId":"t-1","fromModel":"a","toModel":"b","reason":"highRiskCyberActivity"}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	var got []string
+	var retry, fallback bool
+	for _, m := range lines {
+		switch m["subtype"] {
+		case "notice":
+			got = append(got, m["content"].(string))
+		case "api_retry":
+			retry = m["attempt"] == 2.0
+		case "model_fallback":
+			fallback = m["fallback_model"] == "b"
+		}
+	}
+	if want := []string{"额度快用完了", "配置有误\n第 3 行", "MCP docs: 连不上", "hook 叫停"}; !slices.Equal(got, want) {
+		t.Errorf("提示 = %q，应为 %q", got, want)
+	}
+	if !retry || !fallback {
+		t.Errorf("重试=%v 换模型=%v", retry, fallback)
+	}
+}
+
+func TestResolvedRequestClosesPrompt(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.srv.send(map[string]any{"id": 7, "method": "item/commandExecution/requestApproval", "params": json.RawMessage(
+			`{"threadId":"thr-1","turnId":"t-1","itemId":"cmd","command":"/usr/bin/zsh -lc 'rm a.txt'","cwd":"/repo"}`)})
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
+	ask := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
+	req, _ := ask["request"].(map[string]any)
+	if in, _ := req["input"].(map[string]any); in["command"] != "rm a.txt" {
+		t.Errorf("确认里的命令 = %v，应去掉外壳", in["command"])
+	}
+	// 子代理的确认也弹给用户，收回时带的是它的线程
+	h.notifyRaw("serverRequest/resolved", `{"threadId":"child","requestId":7}`)
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "control_cancel_request" && m["request_id"] == ask["request_id"]
+	})
+}
+
+// controlReply 发一条控制请求，返回它的应答。
+func (h *testHarness) controlReply(reqID string, request map[string]any) map[string]any {
+	h.t.Helper()
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": reqID, "request": request})
+	ev := h.waitEvent(func(m map[string]any) bool {
+		r, _ := m["response"].(map[string]any)
+		return m["type"] == "control_response" && r["request_id"] == reqID
+	})
+	return ev["response"].(map[string]any)
+}
+
+func TestControlErrorsAreReported(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Title: "原名"}})
+	fail := func(id, _ json.RawMessage) {
+		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "不行"}})
+	}
+	h.srv.on("turn/interrupt", fail)
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"m-1","text":"在做"}}`)
+	})
+	h.srv.on("thread/name/set", func(id, _ json.RawMessage) { h.srv.reply(id, map[string]any{}) })
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "assistant" })
+	h.srv.on("thread/name/set", fail)
+	if r := h.controlReply("r-1", map[string]any{"subtype": "interrupt"}); r["subtype"] != "error" {
+		t.Errorf("停不下来应报错：%v", r)
+	}
+	if r := h.controlReply("r-2", map[string]any{"subtype": "rename_session", "title": "新名"}); r["subtype"] != "error" {
+		t.Errorf("改不了名应报错：%v", r)
+	}
+	h.b.RunOnLoop(func() {
+		if h.b.title != "原名" {
+			t.Errorf("没改成，标题却成了 %q", h.b.title)
+		}
+	})
+	// 上一轮的出错通知不影响这一轮
+	h.notifyRaw("error", `{"threadId":"thr-1","turnId":"t-0","willRetry":false,"error":{"message":"旧的"}}`)
+	h.notifyRaw("turn/completed", turnDone)
+	if r := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" }); r["subtype"] != "success" {
+		t.Errorf("这一轮应当正常结束：%v", r)
+	}
+}
+
+func TestBadImageStopsTheTurn(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	h.srv.on("turn/start", func(_, _ json.RawMessage) { t.Error("图片坏了，不该发出去") })
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": []any{
+		map[string]any{"type": "text", "text": "看图"},
+		map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": "!!"}},
+	}}})
+	r := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	if text, _ := r["result"].(string); r["is_error"] != true || !strings.Contains(text, "图片") {
+		t.Errorf("应说明图片没发出去：%v", r)
+	}
+}
+
+func TestReviewTarget(t *testing.T) {
+	for args, want := range map[string]string{
+		"":                `{"type":"uncommittedChanges"}`,
+		"--base main":     `{"branch":"main","type":"baseBranch"}`,
+		"--commit abc123": `{"sha":"abc123","type":"commit"}`,
+		"只看 a.go\n重点是并发":  `{"instructions":"只看 a.go\n重点是并发","type":"custom"}`,
+		"--base":          `{"instructions":"--base","type":"custom"}`,
+	} {
+		if got, _ := json.Marshal(reviewTarget(args)); string(got) != want {
+			t.Errorf("reviewTarget(%q) = %s，应为 %s", args, got, want)
+		}
+	}
+}
+
+func TestLoadModelsReadsEveryPage(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	h.srv.on("model/list", func(id, params json.RawMessage) {
+		if strings.Contains(string(params), `"cursor":"p2"`) {
+			h.srv.reply(id, json.RawMessage(`{"data":[{"model":"b","isDefault":true}],"nextCursor":null}`))
+			return
+		}
+		h.srv.reply(id, json.RawMessage(`{"data":[{"model":"a"}],"nextCursor":"p2"}`))
+	})
+	h.b.RunOnLoop(func() { h.b.defaultModel = "" })
+	h.b.loadModels()
+	h.b.RunOnLoop(func() {
+		if s := string(h.b.models); !strings.Contains(s, `"a"`) || !strings.Contains(s, `"b"`) || h.b.defaultModel != "b" {
+			t.Errorf("模型 = %s，默认 %q", s, h.b.defaultModel)
+		}
+	})
+}
+
+// 子代理可能在主对话这一轮结束之后才做完；出错时 Codex 只发它自己那一轮的结束通知。
+func TestSubagentEndsAfterMainTurn(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	h.runTurn(func() {
+		for _, id := range []string{"a", "b"} {
+			h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"subAgentActivity","id":"call-`+id+`","kind":"started","agentThreadId":"`+id+`","agentPath":"/root/`+id+`"}}`)
+		}
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"subAgentActivity","id":"done-a","kind":"completed","agentThreadId":"a","agentPath":"/root/a"}}`)
+	h.notifyRaw("turn/completed", `{"threadId":"b","turn":{"id":"t-b","status":"failed","error":{"message":"额度用完"}}}`)
+	for id, want := range map[string]string{"a": "completed", "b": "failed"} {
+		ev := h.waitEvent(func(m map[string]any) bool { return m["subtype"] == "task_notification" && m["task_id"] == id })
+		if ev["status"] != want {
+			t.Errorf("子代理 %s 的结局 = %v，应为 %s", id, ev["status"], want)
+		}
+	}
+}

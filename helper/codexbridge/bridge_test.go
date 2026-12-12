@@ -654,7 +654,7 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("live codex model/list failed: %v", err)
 	}
-	models, defModel := parseModelList(modelsRaw)
+	models, defModel, _ := parseModelList(modelsRaw)
 	if len(models) == 0 || defModel == "" {
 		t.Fatalf("expected non-empty live model list, got %d (default=%q)", len(models), defModel)
 	}
@@ -1057,7 +1057,9 @@ func TestCompactCommandStartsAndHandlesFailure(t *testing.T) {
 			h.srv.notify("turn/started", map[string]any{"threadId": p.ThreadID, "turn": map[string]any{"id": "compact-1"}})
 			h.srv.notify("thread/tokenUsage/updated", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 120}}})
 			h.srv.reply(id, map[string]any{})
-			h.srv.notify("item/started", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1", "item": map[string]any{"type": "contextCompaction", "id": "cmp"}})
+			item := map[string]any{"threadId": p.ThreadID, "turnId": "compact-1", "item": map[string]any{"type": "contextCompaction", "id": "cmp"}}
+			h.srv.notify("item/started", item)
+			h.srv.notify("item/completed", item)
 			h.srv.notify("thread/compacted", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1"})
 			h.srv.notify("thread/tokenUsage/updated", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 200}}})
 			h.srv.notify("turn/completed", map[string]any{"threadId": p.ThreadID, "turn": map[string]any{"id": "compact-1", "status": "completed", "durationMs": 42}})

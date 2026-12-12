@@ -81,6 +81,8 @@ func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {
 //     Claude Code 给的对比。
 //   - 改一处（ToolEdit）：Edits 里有旧内容的第一对（新内容没给时是删掉）；都没有、只有 Content 时当作整段加上的。
 //   - 改多处（ToolMultiEdit）：Chunks 列表里的每一处，各按 Edits 认。
+//   - 删除（ToolDelete）：Content 是删掉的整份内容。
+//   - 改名（ToolMove）：参数里没有改动，只按 patch 画。
 //
 // 全部替换看 ReplaceAll（改多处时每一处也看）。
 func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff {
@@ -93,6 +95,10 @@ func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff
 		change = singleEditChange
 	case harnessdef.ToolMultiEdit:
 		change = multiEditChange
+	case harnessdef.ToolDelete:
+		change = deletedFile
+	case harnessdef.ToolMove:
+		change = func(harnessdef.Tool, string, map[string]any, bool) *Diff { return nil } // 改了内容时结果里带着对比
 	default:
 		return nil
 	}
@@ -129,17 +135,31 @@ func patchDiff(t harnessdef.Tool, path string, input map[string]any, patch *Patc
 	}
 }
 
-// addedLines 是整段新内容：每行都是加上的，行号从 1 起。
-func addedLines(text string) []Hunk {
+// wholeText 是整段内容都是 kind（加上的或去掉的），行号从 1 起。
+func wholeText(text, kind string) []Hunk {
 	lines := SplitDiffLines(text)
 	if len(lines) == 0 {
 		return []Hunk{}
 	}
 	diffLines := make([]DiffLine, len(lines))
 	for i, line := range lines {
-		diffLines[i] = DiffLine{Kind: DiffAdded, Text: line, New: i + 1}
+		diffLines[i] = DiffLine{Kind: kind, Text: line}
+		if kind == DiffRemoved {
+			diffLines[i].Old = i + 1
+		} else {
+			diffLines[i].New = i + 1
+		}
 	}
 	return []Hunk{{Lines: diffLines}}
+}
+
+func deletedFile(t harnessdef.Tool, path string, input map[string]any, clipped bool) *Diff {
+	raw, ok := firstStrPresent(input, t.Content...)
+	if !ok {
+		return nil
+	}
+	content, truncated := unclipText(raw, clipped)
+	return &Diff{Path: path, Numbered: true, Truncated: truncated, Hunks: wholeText(content, DiffRemoved)}
 }
 
 func writeAsNewFile(t harnessdef.Tool, path string, input map[string]any, clipped bool) *Diff {
@@ -148,7 +168,7 @@ func writeAsNewFile(t harnessdef.Tool, path string, input map[string]any, clippe
 		return nil
 	}
 	content, truncated := unclipText(raw, clipped)
-	return &Diff{Path: path, Created: true, Numbered: true, Truncated: truncated, Hunks: addedLines(content)}
+	return &Diff{Path: path, Created: true, Numbered: true, Truncated: truncated, Hunks: wholeText(content, DiffAdded)}
 }
 
 // editPair 是一处改动的新旧内容：pairs（旧内容键、新内容键）里有旧内容的第一对；新内容没给时是空串（删掉旧内容）。
@@ -171,7 +191,7 @@ func singleEditChange(t harnessdef.Tool, path string, input map[string]any, clip
 			return nil
 		}
 		newText, truncated := unclipText(newRaw, clipped)
-		return &Diff{Path: path, Truncated: truncated, Hunks: addedLines(newText)}
+		return &Diff{Path: path, Truncated: truncated, Hunks: wholeText(newText, DiffAdded)}
 	}
 	oldText, oldTrunc := unclipText(oldRaw, clipped)
 	newText, newTrunc := unclipText(newRaw, clipped)

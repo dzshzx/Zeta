@@ -332,6 +332,10 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		return c.handleElicitationComplete(e, lf)
 	case "session_state_changed":
 		c.handleSessionStateChanged(lf)
+	case "notice":
+		// Codex 桥接转来的警告，原文显示
+		c.r.AddNotice(strings.TrimSpace(e.Content), true)
+		return true
 	case "instruction_size_warning":
 		c.addErrorNotice(instructionSizeMsg(e), strings.TrimSpace(e.Content))
 		return true

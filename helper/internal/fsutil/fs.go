@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -447,4 +448,16 @@ func OpenRegularFile(path string) (*os.File, FileStat, error) {
 		return nil, st, os.ErrInvalid
 	}
 	return f, st, nil
+}
+
+// LocalPath 把 file:// 地址换成本机路径，别的原样。
+func LocalPath(s string) string {
+	rest, ok := strings.CutPrefix(s, "file://")
+	if !ok {
+		return s
+	}
+	if u, err := url.Parse(s); err == nil && u.Path != "" {
+		return u.Path
+	}
+	return rest
 }

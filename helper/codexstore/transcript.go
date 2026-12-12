@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -62,6 +63,11 @@ type sessionMetaPayload struct {
 	AgentNickname string          `json:"agent_nickname"`
 	AgentRole     string          `json:"agent_role"`
 	Source        json.RawMessage `json:"source"`
+	CLIVersion    string          `json:"cli_version"`
+	HistoryMode   string          `json:"history_mode"`
+	HistoryBase   *historyBase    `json:"history_base"`
+	// SubagentHistoryStart 是子代理自己的第一行的编号，前面的行是从父会话带来的上下文
+	SubagentHistoryStart int `json:"subagent_history_start_ordinal"`
 }
 
 type turnContextPayload struct {
@@ -113,11 +119,14 @@ type tokenUsageFields struct {
 }
 
 type summaryAcc struct {
-	cwd     string
-	model   string
-	preview string
-	created int64
-	replied int64
+	items    bool // 用户消息以条目为准，见 items.go
+	review   reviewState
+	subagent bool // 子代理、审查、自动审批的会话
+	cwd      string
+	model    string
+	preview  string
+	created  int64
+	replied  int64
 }
 
 func mayAffectSummary(raw []byte) bool {
@@ -129,6 +138,8 @@ func mayAffectSummary(raw []byte) bool {
 	}
 	if bytes.Contains(raw, []byte(`"event_msg"`)) {
 		return bytes.Contains(raw, []byte(`"user_message"`)) ||
+			bytes.Contains(raw, []byte(`"UserMessage"`)) ||
+			bytes.Contains(raw, []byte(`ReviewMode"`)) ||
 			bytes.Contains(raw, []byte(`"agent_message"`)) ||
 			bytes.Contains(raw, []byte(`"task_complete"`))
 	}
@@ -157,6 +168,11 @@ func (a *summaryAcc) consumeSessionMeta(raw json.RawMessage) {
 	if json.Unmarshal(raw, &m) != nil {
 		return
 	}
+	var src struct {
+		Subagent json.RawMessage `json:"subagent"`
+	}
+	a.subagent = a.subagent || (json.Unmarshal(m.Source, &src) == nil && len(src.Subagent) > 0)
+	a.items = m.byItems()
 	if m.Cwd != "" {
 		a.cwd = m.Cwd
 	}
@@ -183,16 +199,27 @@ func (a *summaryAcc) consumeResponseItem(raw json.RawMessage, ts int64) {
 	if json.Unmarshal(raw, &ri) != nil || ri.Type != "message" {
 		return
 	}
-	text := extractContentText(ri.Content)
-	if ri.Role == "user" && a.preview == "" && text != "" && !isInternalUserContext(text) {
-		if _, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
-			text = body
+	switch ri.Role {
+	case "user":
+		if !a.items {
+			a.setPreview(extractContentText(ri.Content))
 		}
-		if text != "" {
-			a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(text)), 200)
+	case "assistant":
+		if ts > a.replied && extractContentText(ri.Content) != "" {
+			a.replied = ts
 		}
-	} else if ri.Role == "assistant" && text != "" && ts > a.replied {
-		a.replied = ts
+	}
+}
+
+func (a *summaryAcc) setPreview(text string) {
+	if a.preview != "" || text == "" || isInternalUserContext(text) {
+		return
+	}
+	if _, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
+		text = body
+	}
+	if text != "" {
+		a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(text)), 200)
 	}
 }
 
@@ -203,14 +230,13 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 	}
 	switch ev.Type {
 	case "user_message":
-		if a.preview == "" && ev.Message != "" && !isInternalUserContext(ev.Message) {
-			msg := ev.Message
-			if _, body, ok := sessionproto.ParseZetaPeerEnvelope(msg); ok {
-				msg = body
-			}
-			if msg != "" {
-				a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(msg)), 200)
-			}
+		a.setPreview(ev.Message)
+	case "item_completed":
+		if a.preview != "" {
+			return
+		}
+		if it, ok := parseItemEvent(raw); ok && !a.review.hides(it) && it.Type == "userMessage" {
+			a.setPreview(it.Text)
 		}
 	case "agent_message", "task_complete":
 		if (ev.Message != "" || ev.LastAgentMessage != "") && ts > a.replied {
@@ -219,7 +245,8 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 	}
 }
 
-// Summarize 扫描 rollout 文件（.jsonl 或 .jsonl.zst）并结合 session_index.jsonl 生成会话概要。
+// Summarize 扫描 rollout 文件（.jsonl 或 .jsonl.zst）并结合 session_index.jsonl 生成会话概要；
+// 子代理一类的会话不单独列出，ok 为 false，它们从派出它们的对话里看。
 func Summarize(codexDir, path string) (Summary, bool, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -254,6 +281,9 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 		if json.Unmarshal(raw, &rl) == nil {
 			acc.consumeLine(rl)
 		}
+		if acc.subagent {
+			return Summary{}, false, nil
+		}
 	}
 
 	updated := fi.ModTime().UnixMilli()
@@ -281,7 +311,13 @@ type timelineBuilder struct {
 	currentModel    string
 	currentEffort   string
 	turnID          string
+	inheritedTotal  usage.Tokens // 从父会话带来的累计用量，不算这个会话的
 	pendingSubagent map[string]subagentCallSpec
+	own             ownLines
+	items           itemState
+	line            int    // 读过的行数
+	refPrefix       string // 图片位置的前缀：正在读分叉之前那份记录时是它的会话 ID
+	forkDepth       int
 }
 
 // 用量与可见消息分开记录。请求可能只调用工具，也可能在最后一条文字回复之后才上报用量。
@@ -315,16 +351,29 @@ func (tl *Timeline) FullUsage(children map[string]map[string][3]int64) *usage.Tr
 }
 
 func (b *timelineBuilder) addEvent(ev conv.HistoryEvent) {
+	b.insertEvent(ev, len(b.tl.Events))
+}
+
+func (b *timelineBuilder) insertEvent(ev conv.HistoryEvent, at int) {
 	b.seq++
 	uid := fmt.Sprintf("codex-%d", b.seq)
 	ev.UUID = uid
-	b.tl.Events = append(b.tl.Events, ev)
-	b.tl.Owners = append(b.tl.Owners, uid)
+	b.tl.Events = slices.Insert(b.tl.Events, at, ev)
+	b.tl.Owners = slices.Insert(b.tl.Owners, at, uid)
+}
+
+// startedAt 是 ts 时开始的步骤该放的位置：记录按做完的先后写，跑得久的命令要放回它开始的地方。
+func (b *timelineBuilder) startedAt(ts int64) int {
+	at := len(b.tl.Events)
+	for ts > 0 && at > 0 && b.tl.Events[at-1].Timestamp > ts {
+		at--
+	}
+	return at
 }
 
 func (b *timelineBuilder) addToolUse(ts int64, callID, name string, input map[string]any) {
 	msgID := fmt.Sprintf("codex-msg-%d", b.seq+1)
-	b.addEvent(conv.HistoryEvent{
+	b.insertEvent(conv.HistoryEvent{
 		Type:      "assistant",
 		Timestamp: ts,
 		Effort:    b.currentEffort,
@@ -340,10 +389,14 @@ func (b *timelineBuilder) addToolUse(ts int64, callID, name string, input map[st
 				}},
 			},
 		},
-	})
+	}, b.startedAt(ts))
 }
 
-func (b *timelineBuilder) addToolResult(ts int64, callID, outText string, res *transcript.ToolUseResult) {
+func (b *timelineBuilder) addToolResult(ts int64, callID, outText string) {
+	b.addToolResultContent(ts, callID, false, transcript.Content{Text: outText}, nil)
+}
+
+func (b *timelineBuilder) addToolResultContent(ts int64, callID string, isErr bool, content transcript.Content, res *transcript.ToolUseResult) {
 	b.addEvent(conv.HistoryEvent{
 		Type:          "user",
 		Timestamp:     ts,
@@ -353,16 +406,41 @@ func (b *timelineBuilder) addToolResult(ts int64, callID, outText string, res *t
 				Blocks: []transcript.Block{{
 					Type:      "tool_result",
 					ToolUseID: callID,
-					Content:   transcript.Content{Text: outText},
+					IsError:   isErr,
+					Content:   content,
 				}},
 			},
 		},
 	})
 }
 
+// consumeRaw 读记录的一行；end 大于 0 时，读到编号不小于它的行返回 false。
+func (b *timelineBuilder) consumeRaw(raw []byte, end int) bool {
+	b.line++
+	var rl rolloutLine
+	if json.Unmarshal(raw, &rl) != nil {
+		return true
+	}
+	if end > 0 && rl.Ordinal >= end {
+		return false
+	}
+	b.consumeLine(rl)
+	return true
+}
+
 func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 	ts := parseTimestampMillis(rl.Timestamp)
+	inherited := b.own.inherited(rl)
 	switch rl.Type {
+	case "session_meta":
+		var m sessionMetaPayload
+		if inherited || json.Unmarshal(rl.Payload, &m) != nil {
+			return
+		}
+		if m.HistoryBase != nil {
+			b.consumeBase(*m.HistoryBase)
+		}
+		b.items.on, b.items.nested = m.byItems(), m.nestedItems()
 	case "turn_context":
 		var tc turnContextPayload
 		if json.Unmarshal(rl.Payload, &tc) == nil {
@@ -380,6 +458,9 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			}
 		}
 	case "compacted":
+		if inherited {
+			return
+		}
 		if b.collectUsage {
 			b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{compact: true})
 		}
@@ -391,11 +472,22 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 		})
 	case "event_msg":
 		b.threads.observe(rl.Payload)
-		if b.collectUsage {
-			b.consumeTokenCount(rl.Payload)
+		// 步骤条目可能带着很长的输出或图片，先按类型分开，不把每一行都解析两遍
+		if bytes.Contains(rl.Payload, []byte(`"item_completed"`)) {
+			if b.items.on && !inherited {
+				b.consumeItemCompleted(ts, rl.Payload)
+			}
+		} else if b.collectUsage {
+			b.consumeTokenCount(rl.Payload, inherited)
 		}
 	case "response_item":
-		b.consumeResponseItem(ts, rl.Payload)
+		switch {
+		case inherited:
+		case b.items.on:
+			b.consumeModelItem(ts, rl.Payload)
+		default:
+			b.consumeResponseItem(ts, rl.Payload)
+		}
 	}
 }
 
@@ -407,7 +499,7 @@ func (tu *tokenUsageFields) tokens() *usage.Tokens {
 	return &usage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2], CacheWrite: tu.CacheWriteInputTokens}
 }
 
-func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
+func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage, inherited bool) {
 	var ev eventMsgPayload
 	if json.Unmarshal(raw, &ev) != nil {
 		return
@@ -428,7 +520,14 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.currentModel, Window: ev.Info.ModelContextWindow,
 		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
 	}
+	if inherited {
+		if sample.Total != nil {
+			b.inheritedTotal = *sample.Total
+		}
+		return
+	}
 	if sample.Total != nil {
+		*sample.Total = sample.Total.Sub(b.inheritedTotal)
 		b.tl.mainTokens = *sample.Total
 	} else if sample.Last != nil {
 		b.tl.mainTokens = b.tl.mainTokens.Add(*sample.Last)
@@ -438,56 +537,112 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 
 func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 	text := extractContentText(ri.Content)
+	switch ri.Role {
+	case "user":
+		if !isInternalUserContext(text) {
+			b.addUserMessage(ts, text, nil)
+		}
+	case "assistant":
+		b.addAssistantMessage(ts, text)
+	}
+}
+
+func (b *timelineBuilder) addUserMessage(ts int64, text string, images []transcript.Block) {
+	var peerMeta sessionproto.PeerMeta
+	var rawEnvelope string
+	if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
+		peerMeta = meta
+		rawEnvelope = text
+		text = body
+	}
+	blocks := images
+	if text != "" {
+		blocks = append([]transcript.Block{{Type: "text", Text: text}}, images...)
+	}
+	if len(blocks) == 0 {
+		return
+	}
+	// 旧记录没有轮次标识时才按用户消息分轮，避免把同轮追加的消息算成新一轮。
+	if b.turnID == "" || strings.HasPrefix(b.turnID, "legacy-") {
+		b.turnID = fmt.Sprintf("legacy-%d", b.seq+1)
+	}
+	b.addEvent(conv.HistoryEvent{
+		Type:            "user",
+		Timestamp:       ts,
+		Peer:            peerMeta.Name,
+		PeerSession:     peerMeta.Session,
+		PeerHarness:     peerMeta.Harness,
+		PeerMsgID:       peerMeta.MsgID,
+		PeerIsZeta:      peerMeta.IsZeta,
+		RawPeerEnvelope: rawEnvelope,
+		Message:         &transcript.Message{Content: transcript.Content{Blocks: blocks}},
+	})
+}
+
+func (b *timelineBuilder) addAssistantMessage(ts int64, text string) {
 	if text == "" {
 		return
 	}
-	switch ri.Role {
-	case "user":
-		if isInternalUserContext(text) {
-			return
-		}
-		// 旧记录没有轮次标识时才按用户消息分轮，避免把同轮追加的消息算成新一轮。
-		if b.turnID == "" || strings.HasPrefix(b.turnID, "legacy-") {
-			b.turnID = fmt.Sprintf("legacy-%d", b.seq+1)
-		}
-		var peerMeta sessionproto.PeerMeta
-		var rawEnvelope string
-		if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
-			peerMeta = meta
-			rawEnvelope = text
-			text = body
-		}
-		b.addEvent(conv.HistoryEvent{
-			Type:            "user",
-			Timestamp:       ts,
-			Peer:            peerMeta.Name,
-			PeerSession:     peerMeta.Session,
-			PeerHarness:     peerMeta.Harness,
-			PeerMsgID:       peerMeta.MsgID,
-			PeerIsZeta:      peerMeta.IsZeta,
-			RawPeerEnvelope: rawEnvelope,
-			Message: &transcript.Message{
-				Content: transcript.Content{
-					Blocks: []transcript.Block{{Type: "text", Text: text}},
-				},
+	b.addEvent(conv.HistoryEvent{
+		Type:      "assistant",
+		Timestamp: ts,
+		Effort:    b.currentEffort,
+		Message: &transcript.Message{
+			ID:    fmt.Sprintf("codex-msg-%d", b.seq+1),
+			Model: b.currentModel,
+			Content: transcript.Content{
+				Blocks: []transcript.Block{{Type: "text", Text: text}},
 			},
-		})
-	case "assistant":
-		msgID := fmt.Sprintf("codex-msg-%d", b.seq+1)
-		ev := conv.HistoryEvent{
-			Type:      "assistant",
-			Timestamp: ts,
-			Effort:    b.currentEffort,
-			Message: &transcript.Message{
-				ID:    msgID,
-				Model: b.currentModel,
-				Content: transcript.Content{
-					Blocks: []transcript.Block{{Type: "text", Text: text}},
-				},
-			},
-		}
-		b.addEvent(ev)
+		},
+	})
+}
+
+func (b *timelineBuilder) addThinking(ts int64, text string) {
+	if text == "" {
+		return
 	}
+	b.addEvent(conv.HistoryEvent{
+		Type:      "assistant",
+		Timestamp: ts,
+		Effort:    b.currentEffort,
+		Message: &transcript.Message{
+			ID:    fmt.Sprintf("codex-msg-%d", b.seq+1),
+			Model: b.currentModel,
+			Content: transcript.Content{
+				Blocks: []transcript.Block{{Type: "thinking", Thinking: text}},
+			},
+		},
+	})
+}
+
+// addCall 加一次工具调用；是派子代理的就记下，等输出来了对上子会话。
+func (b *timelineBuilder) addCall(c pendingCall) {
+	if isSubagentToolName(c.name) {
+		if b.collectUsage {
+			b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: usage.CodexUsage{TurnID: b.turnID}, childCall: c.id})
+		}
+		if b.pendingSubagent == nil {
+			b.pendingSubagent = map[string]subagentCallSpec{}
+		}
+		b.pendingSubagent[c.id] = extractSpawnSpec(c.name, c.input)
+	}
+	b.addToolUse(c.ts, c.id, c.name, c.input)
+}
+
+func (b *timelineBuilder) addCallOutput(ts int64, callID string, content transcript.Content) {
+	var res *transcript.ToolUseResult
+	if spec, ok := b.pendingSubagent[callID]; ok {
+		delete(b.pendingSubagent, callID)
+		if childID := b.threads.childOf(b.codexDir, callID, content.Flatten()); childID != "" {
+			res = &transcript.ToolUseResult{AgentID: childID}
+			b.tl.subagentCalls = append(b.tl.subagentCalls, subagentCallRecord{
+				callID:  callID,
+				childID: childID,
+				spec:    spec,
+			})
+		}
+	}
+	b.addToolResultContent(ts, callID, false, content, res)
 }
 
 func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
@@ -499,50 +654,15 @@ func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
 	case "message":
 		b.consumeMessage(ts, ri)
 	case "reasoning":
-		if text := cmp.Or(extractContentText(ri.Summary), extractContentText(ri.Content)); text != "" {
-			msgID := fmt.Sprintf("codex-msg-%d", b.seq+1)
-			b.addEvent(conv.HistoryEvent{
-				Type:      "assistant",
-				Timestamp: ts,
-				Effort:    b.currentEffort,
-				Message: &transcript.Message{
-					ID:    msgID,
-					Model: b.currentModel,
-					Content: transcript.Content{
-						Blocks: []transcript.Block{{Type: "thinking", Thinking: text}},
-					},
-				},
-			})
-		}
+		b.addThinking(ts, cmp.Or(extractContentText(ri.Summary), extractContentText(ri.Content)))
 	case "function_call", "custom_tool_call":
-		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq+1))
-		in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
-		if isSubagentToolName(ri.Name) {
-			if b.collectUsage {
-				b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{sample: usage.CodexUsage{TurnID: b.turnID}, childCall: callID})
-			}
-			if b.pendingSubagent == nil {
-				b.pendingSubagent = map[string]subagentCallSpec{}
-			}
-			b.pendingSubagent[callID] = extractSpawnSpec(ri.Name, in)
-		}
-		b.addToolUse(ts, callID, ri.Name, in)
+		b.addCall(pendingCall{
+			id: cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq+1)), name: ri.Name, ts: ts,
+			input: decodeToolInputFor(ri.Name, ri.Arguments, ri.Input),
+		})
 	case "function_call_output", "custom_tool_call_output":
-		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq))
-		outText := decodeToolOutput(ri.Output)
-		var res *transcript.ToolUseResult
-		if spec, ok := b.pendingSubagent[callID]; ok {
-			delete(b.pendingSubagent, callID)
-			if childID := b.threads.childOf(b.codexDir, callID, outText); childID != "" {
-				res = &transcript.ToolUseResult{AgentID: childID}
-				b.tl.subagentCalls = append(b.tl.subagentCalls, subagentCallRecord{
-					callID:  callID,
-					childID: childID,
-					spec:    spec,
-				})
-			}
-		}
-		b.addToolResult(ts, callID, outText, res)
+		text, images := codexitem.ParseOutput(ri.Output)
+		b.addCallOutput(ts, cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq)), b.resultContent(text, images, 0))
 	case "web_search_call":
 		b.consumeWebSearchCall(ts, ri)
 	case "local_shell_call":
@@ -556,19 +676,11 @@ func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
 
 func (b *timelineBuilder) consumeMCPCall(ts int64, ri responseItemPayload) {
 	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-mcp-%d", b.seq+1))
-	server := cmp.Or(ri.Server, ri.ServerLabel)
-	tool := cmp.Or(ri.Tool, ri.Name)
-	name := tool
-	if server != "" && tool != "" {
-		name = "mcp__" + server + "__" + tool
-	}
-	if name == "" {
-		name = "mcp_tool"
-	}
+	name := codexitem.QualifiedTool(cmp.Or(ri.Server, ri.ServerLabel), cmp.Or(ri.Tool, ri.Name), "mcp_tool")
 	in := decodeToolInputFor(name, ri.Arguments, ri.Input)
 	b.addToolUse(ts, callID, name, in)
 	if outText := cmp.Or(decodeToolOutput(ri.Output), decodeToolOutput(ri.Result)); outText != "" {
-		b.addToolResult(ts, callID, outText, nil)
+		b.addToolResult(ts, callID, outText)
 	}
 }
 
@@ -600,7 +712,7 @@ func (b *timelineBuilder) consumeLocalShellCall(ts int64, ri responseItemPayload
 	if len(ri.Action) > 0 {
 		_ = json.Unmarshal(ri.Action, &act)
 	}
-	in := map[string]any{"command": strings.Join(act.Command, " ")}
+	in := map[string]any{"command": codexitem.CommandOf(act.Command)}
 	if act.Workdir != "" {
 		in["workdir"] = act.Workdir
 	}
@@ -615,7 +727,7 @@ func (b *timelineBuilder) consumeImageGenCall(ts int64, ri responseItemPayload) 
 	}
 	b.addToolUse(ts, callID, "image_generation", in)
 	if outText := decodeToolOutput(ri.Result); outText != "" {
-		b.addToolResult(ts, callID, outText, nil)
+		b.addToolResult(ts, callID, outText)
 	}
 }
 
@@ -641,11 +753,9 @@ func ReadTimeline(path string) (*Timeline, error) {
 		if rerr != nil {
 			return nil, rerr
 		}
-		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) == nil {
-			b.consumeLine(rl)
-		}
+		b.consumeRaw(raw, 0)
 	}
+	b.flushCalls()
 	return b.tl, nil
 }
 
@@ -660,55 +770,81 @@ func SearchTranscript(ctx context.Context, path, needle string) (role, text stri
 	}
 	defer rr.Close()
 
+	var items bool
+	var review reviewState
 	for i := 0; ; i++ {
 		if i&255 == 0 && ctx != nil && ctx.Err() != nil {
 			return "", "", false
 		}
 		raw, rerr := rr.nextLine()
-		if rerr == io.EOF {
-			return "", "", false
-		}
 		if rerr != nil {
 			return "", "", false
 		}
-		if r, txt, hit := matchRolloutSearchLine(raw, needle); hit {
-			return r, txt, true
+		if i == 0 {
+			var rl rolloutLine
+			var m sessionMetaPayload
+			items = json.Unmarshal(raw, &rl) == nil && json.Unmarshal(rl.Payload, &m) == nil && m.byItems()
+		}
+		if items {
+			role, text = searchableItem(raw, &review)
+		} else {
+			role, text = searchableMessage(raw)
+		}
+		if role == "user" {
+			if _, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
+				text = body
+			}
+			text = transcript.FormatShellPreview(text)
+		}
+		if text != "" && strings.Contains(strings.ToLower(text), needle) {
+			return role, text, true
 		}
 	}
 }
 
-func matchRolloutSearchLine(raw []byte, needle string) (role, text string, ok bool) {
-	if !bytes.Contains(raw, []byte(`"response_item"`)) || !bytes.Contains(raw, []byte(`"message"`)) {
-		return "", "", false
+// searchableItem 是一条用户消息或回复条目的角色与正文，别的行是空的。
+func searchableItem(raw []byte, review *reviewState) (role, text string) {
+	if !bytes.Contains(raw, []byte(`"UserMessage"`)) && !bytes.Contains(raw, []byte(`"AgentMessage"`)) && !bytes.Contains(raw, []byte(`ReviewMode"`)) {
+		return "", ""
 	}
 	var rl rolloutLine
-	if json.Unmarshal(raw, &rl) != nil || rl.Type != "response_item" {
-		return "", "", false
+	if json.Unmarshal(raw, &rl) != nil || rl.Type != "event_msg" {
+		return "", ""
 	}
+	it, ok := parseItemEvent(rl.Payload)
+	if !ok || review.hides(it) {
+		return "", ""
+	}
+	switch it.Type {
+	case "userMessage":
+		return "user", it.Text
+	case "agentMessage":
+		return "assistant", it.Text
+	}
+	return "", ""
+}
+
+// searchableMessage 同 searchableItem，读老版本记录里的消息。
+func searchableMessage(raw []byte) (role, text string) {
+	if !bytes.Contains(raw, []byte(`"response_item"`)) || !bytes.Contains(raw, []byte(`"message"`)) {
+		return "", ""
+	}
+	var rl rolloutLine
 	var ri responseItemPayload
-	if json.Unmarshal(rl.Payload, &ri) != nil || ri.Type != "message" {
-		return "", "", false
-	}
-	if ri.Role != "user" && ri.Role != "assistant" {
-		return "", "", false
+	if json.Unmarshal(raw, &rl) != nil || rl.Type != "response_item" || json.Unmarshal(rl.Payload, &ri) != nil || ri.Type != "message" {
+		return "", ""
 	}
 	t := extractContentText(ri.Content)
-	if t == "" {
-		return "", "", false
-	}
-	if ri.Role == "user" {
+	switch ri.Role {
+	case "user":
 		if isInternalUserContext(t) || strings.HasPrefix(t, "<bash-stdout>") || strings.HasPrefix(t, "<bash-stderr>") {
-			return "", "", false
+			return "", ""
 		}
-		if _, body, ok := sessionproto.ParseZetaPeerEnvelope(t); ok {
-			t = body
-		}
-		t = transcript.FormatShellPreview(t)
+		return "user", t
+	case "assistant":
+		return "assistant", t
 	}
-	if strings.Contains(strings.ToLower(t), needle) {
-		return ri.Role, t, true
-	}
-	return "", "", false
+	return "", ""
 }
 
 func extractContentText(raw json.RawMessage) string {
@@ -735,7 +871,19 @@ func extractContentText(raw json.RawMessage) string {
 	return strings.TrimSpace(strings.Join(texts, "\n"))
 }
 
+// decodeToolInputFor 读工具 name 的参数：去掉密文，计划换成各工具通用的写法。
 func decodeToolInputFor(name string, rawArgs, rawInput json.RawMessage) map[string]any {
+	in := dropEncrypted(decodeRawToolInput(name, rawArgs, rawInput))
+	if name == "update_plan" && in["plan"] != nil {
+		var plan []codexitem.PlanStep
+		if json.Unmarshal(fsutil.MarshalRaw(in["plan"]), &plan) == nil {
+			return codexitem.PlanInput(plan)
+		}
+	}
+	return in
+}
+
+func decodeRawToolInput(name string, rawArgs, rawInput json.RawMessage) map[string]any {
 	var rawStr string
 	for _, raw := range []json.RawMessage{rawInput, rawArgs} {
 		trimmed := bytes.TrimSpace(raw)
@@ -797,12 +945,20 @@ func decodeToolOutput(raw json.RawMessage) string {
 	return string(trimmed)
 }
 
+// internalContextPrefixes 是 Codex 以用户身份发给模型的内部内容的开头，见 codex-rs/core/src/context。
+var internalContextPrefixes = []string{
+	"<environment_context>", "<INSTRUCTIONS>", "<user_instructions>", "# AGENTS.md instructions",
+	"<user_action>", "<turn_aborted>", "<subagent_notification>", "<recommended_plugins>",
+}
+
 func isInternalUserContext(text string) bool {
 	trimmed := strings.TrimSpace(text)
-	return strings.HasPrefix(trimmed, "<environment_context>") ||
-		strings.HasPrefix(trimmed, "<INSTRUCTIONS>") ||
-		strings.HasPrefix(trimmed, "<user_instructions>") ||
-		isCodexSkillInjection(trimmed)
+	for _, prefix := range internalContextPrefixes {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return isCodexSkillInjection(trimmed)
 }
 
 func isCodexSkillInjection(trimmed string) bool {

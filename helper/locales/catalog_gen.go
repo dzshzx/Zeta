@@ -2554,6 +2554,22 @@ func (msgs Messages) ErrResendImage(reason string) string {
 	return Catalog.Format(msgs.locale, "errResendImage", map[string]any{"reason": reason})
 }
 
+// ErrCodexImage says "图片没能交给 Codex：{reason}"
+// in the language the app shows.
+//
+// 出错应答：发给 Codex
+// 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
+func ErrCodexImage(reason string) string { return In(i18n.Locale()).ErrCodexImage(reason) }
+
+// ErrCodexImage says "图片没能交给 Codex：{reason}"
+// in the language of msgs.
+//
+// 出错应答：发给 Codex
+// 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
+func (msgs Messages) ErrCodexImage(reason string) string {
+	return Catalog.Format(msgs.locale, "errCodexImage", map[string]any{"reason": reason})
+}
+
 // ErrResendEmpty says "这条消息没有可重发的内容"
 // in the language the app shows.
 //
@@ -6140,6 +6156,64 @@ func ChatToolEdit(name string) string { return In(i18n.Locale()).ChatToolEdit(na
 // 工具步骤的标题：编辑文件，name 是文件名。
 func (msgs Messages) ChatToolEdit(name string) string {
 	return Catalog.Format(msgs.locale, "chatToolEdit", map[string]any{"name": name})
+}
+
+// ChatToolDelete says "删除 {name}"
+// in the language the app shows.
+//
+// 工具步骤的标题：删除文件，name 是文件名。
+func ChatToolDelete(name string) string { return In(i18n.Locale()).ChatToolDelete(name) }
+
+// ChatToolDelete says "删除 {name}"
+// in the language of msgs.
+//
+// 工具步骤的标题：删除文件，name 是文件名。
+func (msgs Messages) ChatToolDelete(name string) string {
+	return Catalog.Format(msgs.locale, "chatToolDelete", map[string]any{"name": name})
+}
+
+// ChatToolMove says "重命名 {from} → {to}"
+// in the language the app shows.
+//
+// 工具步骤的标题：改名或移动文件，from、to
+// 是原来和现在的文件名。
+func ChatToolMove(from string, to string) string { return In(i18n.Locale()).ChatToolMove(from, to) }
+
+// ChatToolMove says "重命名 {from} → {to}"
+// in the language of msgs.
+//
+// 工具步骤的标题：改名或移动文件，from、to
+// 是原来和现在的文件名。
+func (msgs Messages) ChatToolMove(from string, to string) string {
+	return Catalog.Format(msgs.locale, "chatToolMove", map[string]any{"from": from, "to": to})
+}
+
+// ChatToolReview says "代码审查"
+// in the language the app shows.
+//
+// 工具步骤的标题：开始代码审查（Codex 的 /review）。
+func ChatToolReview() string { return In(i18n.Locale()).ChatToolReview() }
+
+// ChatToolReview says "代码审查"
+// in the language of msgs.
+//
+// 工具步骤的标题：开始代码审查（Codex 的 /review）。
+func (msgs Messages) ChatToolReview() string {
+	return Catalog.Format(msgs.locale, "chatToolReview", nil)
+}
+
+// ChatToolImageGen says "生成图片"
+// in the language the app shows.
+//
+// 工具步骤的标题：生成一张图片。
+func ChatToolImageGen() string { return In(i18n.Locale()).ChatToolImageGen() }
+
+// ChatToolImageGen says "生成图片"
+// in the language of msgs.
+//
+// 工具步骤的标题：生成一张图片。
+func (msgs Messages) ChatToolImageGen() string {
+	return Catalog.Format(msgs.locale, "chatToolImageGen", nil)
 }
 
 // ChatToolGrep says "搜索 {pattern}"

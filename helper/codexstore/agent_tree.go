@@ -163,6 +163,8 @@ type codexRolloutScan struct {
 	childTerminals    map[string]codexParentTermSignal
 	sendStamps        map[string]codexParentStamp
 	threads           subAgentThreads
+	own               ownLines
+	nested            bool // exec 脚本里跑的命令都另有条目，步骤数按条目算
 }
 
 type codexTreeSnapEntry struct {
@@ -1199,6 +1201,12 @@ func agentQuotaLike(s string) bool {
 func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codexRolloutScan) {
 	tsMs := parseTimestampMillis(rl.Timestamp)
 	consumedOnly := false
+	if st.own.inherited(rl) {
+		if rl.Type == "turn_context" {
+			applyCodexScanTurnContext(rl.Payload, st)
+		}
+		return
+	}
 	switch rl.Type {
 	case "session_meta":
 		applyCodexScanSessionMeta(rl.Payload, st)
@@ -1208,6 +1216,9 @@ func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codex
 		if act, ok := parseSubAgentActivity(rl.Payload); ok {
 			applyCodexSubAgentActivity(act, lineNo, tsMs, st)
 			return
+		}
+		if st.nested && bytes.Contains(rl.Payload, []byte(`"item_completed"`)) {
+			countCodexStep(rl.Payload, st)
 		}
 		consumedOnly = applyCodexScanEventMsg(rl.Payload, rl.Timestamp, lineNo, tsMs, st)
 	case "response_item":
@@ -1223,11 +1234,23 @@ func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codex
 	}
 }
 
+// countCodexStep 数 exec 脚本里做的一步；直接调用的工具另有 response_item，由 applyCodexToolCall 数。
+func countCodexStep(payload json.RawMessage, st *codexRolloutScan) {
+	it, ok := parseItemEvent(payload)
+	if !ok || it.Type == "collabAgentToolCall" || len(it.Steps()) == 0 {
+		return
+	}
+	if _, direct := st.pendingTools[it.ID]; !direct {
+		st.toolUses++
+	}
+}
+
 func applyCodexScanSessionMeta(payload json.RawMessage, st *codexRolloutScan) {
 	var sm sessionMetaPayload
 	if json.Unmarshal(payload, &sm) != nil {
 		return
 	}
+	st.nested = sm.nestedItems()
 	role, nick := parseSubagentSource(sm.Source)
 	st.metaRole = cmp.Or(st.metaRole, role, sm.AgentRole)
 	st.metaNickname = cmp.Or(st.metaNickname, nick, sm.AgentNickname)
@@ -1400,7 +1423,9 @@ func recordCodexChildTerminal(st *codexRolloutScan, target string, sig codexPare
 func applyCodexToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) {
 	callID := cmp.Or(ri.CallID, "l"+strconv.FormatInt(lineNo, 10))
 	in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
-	st.toolUses++
+	if !st.nested || (ri.Name != "exec" && ri.Name != "wait") {
+		st.toolUses++
+	}
 	st.completed = false
 	st.aborted = false
 	st.failed = false
@@ -1745,6 +1770,9 @@ func applyCodexMessageItem(ri responseItemPayload, timeStr string, lineNo, tsMs 
 }
 
 func codexToolActivity(name string, in map[string]any) string {
+	if script, ok := in["command"].(string); ok && name == "exec" {
+		in = map[string]any{"command": cmp.Or(scriptCommand(script), scriptTool(script))}
+	}
 	for _, k := range []string{"description", "cmd", "command", "path", "query"} {
 		if s, ok := in[k].(string); ok && strings.TrimSpace(s) != "" {
 			return fsutil.TruncateRunes(fsutil.FirstLine(s), 80)
@@ -1906,6 +1934,7 @@ type codexMsgLookup struct {
 	pendingSend    *sessionproto.AgentTreeMessageContent
 	pendingSendID  string
 	threads        subAgentThreads
+	own            ownLines
 }
 
 func newCodexMsgLookup(codexDir, nodeID, messageID string) codexMsgLookup {
@@ -1964,6 +1993,9 @@ func readCodexMessageFromRollout(codexDir, path, nodeID, messageID string) (sess
 func (lk *codexMsgLookup) inspectRaw(raw []byte, lineNo int64) (sessionproto.AgentTreeMessageContent, bool) {
 	var rl rolloutLine
 	if json.Unmarshal(raw, &rl) != nil {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	if lk.own.inherited(rl) {
 		return sessionproto.AgentTreeMessageContent{}, false
 	}
 	tsMs := parseTimestampMillis(rl.Timestamp)

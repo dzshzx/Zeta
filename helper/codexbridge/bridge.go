@@ -18,6 +18,7 @@ import (
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -98,6 +99,7 @@ type bridge struct {
 	queue        bridgekit.PromptQueue[queuedPrompt]
 	curStream    *turnStream
 	onSteerReply func()
+	noticed      map[string]bool // 已经提示过的话
 }
 
 var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
@@ -209,11 +211,23 @@ func (b *bridge) shutdown() {
 // loadModels 读模型清单，配置没设默认模型时补上清单里的。没指定模型时 currentModel 留空、打开会话不带 model：
 // 新会话由 Codex 照配置定，续接的由它照会话记录恢复，定下的随应答带回（applyThreadResultLocked）。
 func (b *bridge) loadModels() {
-	raw, err := b.rpc.Call("model/list", map[string]any{})
 	var list []map[string]any
 	var defModel string
-	if err == nil {
-		list, defModel = parseModelList(raw)
+	params := map[string]any{}
+	for range maxModelPages {
+		raw, err := b.rpc.Call("model/list", params)
+		if err != nil {
+			break
+		}
+		page, def, next := parseModelList(raw)
+		list, defModel = append(list, page...), cmp.Or(defModel, def)
+		if next == "" {
+			break
+		}
+		params["cursor"] = next
+	}
+	if defModel == "" && len(list) > 0 {
+		defModel, _ = list[0]["value"].(string)
 	}
 	if len(list) == 0 {
 		list, defModel = fallbackModels()
@@ -228,7 +242,11 @@ func (b *bridge) loadModels() {
 	})
 }
 
-func parseModelList(raw json.RawMessage) ([]map[string]any, string) {
+// maxModelPages 防止服务端一直给下一页时停不下来。
+const maxModelPages = 20
+
+// parseModelList 读一页模型清单：可用的模型、标为默认的那个、下一页的游标。
+func parseModelList(raw json.RawMessage) (out []map[string]any, defModel, next string) {
 	var res struct {
 		Data []struct {
 			ID                        string `json:"id"`
@@ -241,12 +259,12 @@ func parseModelList(raw json.RawMessage) ([]map[string]any, string) {
 				ReasoningEffort string `json:"reasoningEffort"`
 			} `json:"supportedReasoningEfforts"`
 		} `json:"data"`
+		NextCursor string `json:"nextCursor"`
 	}
 	if json.Unmarshal(raw, &res) != nil {
-		return nil, ""
+		return nil, "", ""
 	}
-	out := make([]map[string]any, 0, len(res.Data))
-	var defModel string
+	out = make([]map[string]any, 0, len(res.Data))
 	for _, m := range res.Data {
 		if m.Hidden {
 			continue
@@ -275,10 +293,7 @@ func parseModelList(raw json.RawMessage) ([]map[string]any, string) {
 		}
 		out = append(out, entry)
 	}
-	if defModel == "" && len(out) > 0 {
-		defModel, _ = out[0]["value"].(string)
-	}
-	return out, defModel
+	return out, defModel, res.NextCursor
 }
 
 func fallbackModels() ([]map[string]any, string) {
@@ -556,17 +571,26 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	}
 	sid := b.SessionID()
 	var turnID string
-	if b.activeTurn != nil {
-		b.activeTurn.interrupted = true
-		turnID = b.activeTurn.turnID
+	t := b.activeTurn
+	if t != nil {
+		t.interrupted = true
+		turnID = t.turnID
 	}
 	if sid == "" || turnID == "" {
 		b.ReplyControlSuccess(reqID, map[string]any{})
 		return
 	}
 	go func() {
-		_, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID})
-		b.PostToLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+		_, err := b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID})
+		b.PostToLoop(func() {
+			// 应答回来前这一轮已经结束的，目的已达到
+			if err != nil && !t.finished {
+				t.interrupted = false
+				b.ReplyControlError(reqID, err.Error())
+				return
+			}
+			b.ReplyControlSuccess(reqID, map[string]any{})
+		})
 	}()
 }
 
@@ -640,7 +664,12 @@ func (b *bridge) pumpSteersLocked(t *turnState) {
 	t.steerInFlight = true
 	tid := t.turnID
 	go func() {
-		inputs := b.buildUserInputs(next.q.blocks, next.q.notes)
+		inputs, err := b.buildUserInputs(next.q.blocks, next.q.notes)
+		if err != nil {
+			// 退回排队，轮到它自己开一轮时报给用户
+			b.PostToLoop(func() { b.handleSteerReplyLocked(t, next, tid, err) })
+			return
+		}
 		// 应答按到达顺序投进事件循环，不会落到紧随其后的 item/started、turn/completed 通知之后。
 		_, _ = b.rpc.CallOrdered("turn/steer", map[string]any{
 			"threadId":       sid,
@@ -674,16 +703,23 @@ func (b *bridge) handleSteerReplyLocked(t *turnState, next *queuedSteer, tid str
 }
 
 func (b *bridge) controlRename(reqID, title string) {
-	b.title = strings.TrimSpace(title)
+	name := strings.TrimSpace(title)
 	sid := b.SessionID()
-	if sid == "" || b.title == "" {
+	if sid == "" || name == "" {
+		b.title = name
 		b.ReplyControlSuccess(reqID, map[string]any{})
 		return
 	}
-	name := b.title
 	go func() {
-		_, _ = b.rpc.Call("thread/name/set", map[string]any{"threadId": sid, "name": name})
-		b.PostToLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+		_, err := b.rpc.Call("thread/name/set", map[string]any{"threadId": sid, "name": name})
+		b.PostToLoop(func() {
+			if err != nil {
+				b.ReplyControlError(reqID, err.Error())
+				return
+			}
+			b.title = name
+			b.ReplyControlSuccess(reqID, map[string]any{})
+		})
 	}()
 }
 
@@ -886,18 +922,12 @@ type turnStartResult struct {
 }
 
 func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
-	if res.Turn.ID != "" && t.turnID == "" {
-		t.turnID = res.Turn.ID
-		if t.interrupted && b.SessionID() != "" && !t.finished {
-			sid, tid := b.SessionID(), t.turnID
-			go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
-		}
-		if !t.interrupted && !t.finished && (res.Turn.Status == "" || res.Turn.Status == "inProgress") {
-			b.pumpSteersLocked(t)
-		}
+	running := res.Turn.Status == "" || res.Turn.Status == "inProgress"
+	if res.Turn.ID != "" && t.turnID != res.Turn.ID && running {
+		b.setTurnIDLocked(t, res.Turn.ID)
 	}
 	// 若服务端同步返回了终态（极少见），兜底收尾；正常流程由 turn/completed 通知收尾。
-	if res.Turn.Status != "" && res.Turn.Status != "inProgress" && !t.finished {
+	if !running && !t.finished {
 		errMsg := ""
 		if res.Turn.Error != nil {
 			errMsg = res.Turn.Error.Message
@@ -909,7 +939,11 @@ func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
 
 func (b *bridge) runPromptTurn(t *turnState) {
 	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error)) {
-		inputs := b.buildUserInputs(t.q.blocks, notes)
+		inputs, err := b.buildUserInputs(t.q.blocks, notes)
+		if err != nil {
+			onReply(nil, err)
+			return
+		}
 		params := map[string]any{
 			"threadId":          sid,
 			"input":             inputs,
@@ -1043,6 +1077,8 @@ func (b *bridge) stopAllActiveTasks() {
 	}
 }
 
+// runCompactTurn 压缩上下文。Codex 把压缩当成一轮来跑：应答立即返回且不带轮次编号，编号从 turn/started 来，
+// 压缩标记跟 contextCompaction 步骤走，这一轮由 turn/completed 收尾。
 func (b *bridge) runCompactTurn(t *turnState) {
 	b.runStreamTurn(t, func(sid, _, _, _ string, _ []string, onReply func(json.RawMessage, error)) {
 		_, _ = b.rpc.CallOrdered("thread/compact/start", map[string]any{"threadId": sid}, onReply)
@@ -1054,13 +1090,28 @@ func (b *bridge) runReviewTurn(t *turnState) {
 		_, _ = b.rpc.CallOrdered("review/start", map[string]any{
 			"threadId": sid,
 			"delivery": "inline",
-			"target":   map[string]any{"type": "uncommittedChanges"},
+			"target":   reviewTarget(strings.TrimSpace(strings.TrimPrefix(t.q.text, "/review"))),
 		}, onReply)
 	})
 }
 
+// reviewTarget 是 /review 后面的参数 args 要审查的东西：没写时是还没提交的改动，--base <分支> 是和那个分支的差异，
+// --commit <提交> 是那次提交，别的当作对审查的要求。
+func reviewTarget(args string) map[string]any {
+	words := strings.Fields(args)
+	switch {
+	case len(words) == 0:
+		return map[string]any{"type": "uncommittedChanges"}
+	case len(words) == 2 && words[0] == "--base":
+		return map[string]any{"type": "baseBranch", "branch": words[1]}
+	case len(words) == 2 && words[0] == "--commit":
+		return map[string]any{"type": "commit", "sha": words[1]}
+	}
+	return map[string]any{"type": "custom", "instructions": args}
+}
+
 // buildUserInputs 把 Zeta 入站文本与 base64 图片转为 codex app-server 的 UserInput 数组（text / localImage / skill）。
-func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string) []map[string]any {
+func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(notes)+len(blocks))
 	for _, n := range notes {
 		out = append(out, map[string]any{"type": "text", "text": n})
@@ -1073,9 +1124,11 @@ func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string
 			out = append(out, map[string]any{"type": "text", "text": blk.Text})
 			attachedSkills = b.appendMatchedSkills(attachedSkills, seenSkills, blk.Text)
 		case "image":
-			if p, err := b.writeTempImage(blk.MediaType, blk.Data); err == nil {
-				out = append(out, map[string]any{"type": "localImage", "path": p})
+			p, err := b.writeTempImage(blk.MediaType, blk.Data)
+			if err != nil {
+				return nil, locales.Err("errCodexImage", "reason", locales.ErrArg(err))
 			}
+			out = append(out, map[string]any{"type": "localImage", "path": p})
 		}
 	}
 	for _, sk := range attachedSkills {
@@ -1085,7 +1138,7 @@ func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string
 			"path": sk.Path,
 		})
 	}
-	return out
+	return out, nil
 }
 
 func (b *bridge) writeTempImage(mediaType, b64 string) (string, error) {

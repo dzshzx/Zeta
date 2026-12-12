@@ -3,12 +3,13 @@ package codexbridge
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
+	"path"
+	"slices"
 	"strings"
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -37,7 +38,6 @@ type bgTask struct {
 }
 
 type trackedTool struct {
-	name      string
 	inputSent bool
 	done      bool
 	outputBuf strings.Builder
@@ -58,7 +58,19 @@ func (b *bridge) newTurnStream() *turnStream {
 	}
 }
 
+// handleServerNotify 处理 app-server 的通知。Codex 终端界面不显示的通知这里也不管（见 codex-rs/tui/src/chatwidget/protocol.rs）。
 func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
+	if method == "serverRequest/resolved" {
+		// 按确认的编号对应，子代理的确认也是弹给用户的
+		b.onRequestResolved(params)
+		return
+	}
+	if other := b.otherThread(params); other != "" {
+		if method == "turn/completed" {
+			b.onSubagentTurnCompleted(other, params)
+		}
+		return
+	}
 	switch method {
 	case "turn/started":
 		b.onTurnStarted(params)
@@ -68,6 +80,8 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 		b.onTextDelta(params, "text")
 	case "item/reasoning/textDelta", "item/reasoning/summaryTextDelta":
 		b.onTextDelta(params, "thinking")
+	case "item/reasoning/summaryPartAdded":
+		b.onReasoningPartAdded(params)
 	case "item/plan/delta":
 		b.onTextDelta(params, "text")
 	case "item/commandExecution/outputDelta", "item/fileChange/outputDelta":
@@ -90,6 +104,39 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 		go b.reloadSkillsAndEmit()
 	case "error":
 		b.onErrorNotification(params)
+	case "warning", "guardianWarning", "configWarning", "model/rerouted", "mcpServer/startupStatus/updated", "hook/completed":
+		b.onNoticeNotification(method, params)
+	}
+}
+
+// otherThread 是通知所属的别的线程，属于主对话时为空。子代理的通知也从同一条连接来，混进来会把它的步骤、回复算到主对话里，
+// 还会在它结束时提前结束主对话这一轮。子代理自己的内容由核心读它的会话记录显示。
+func (b *bridge) otherThread(params json.RawMessage) string {
+	var p struct {
+		ThreadID string `json:"threadId"`
+	}
+	sid := b.SessionID()
+	if json.Unmarshal(params, &p) != nil || sid == "" || p.ThreadID == sid {
+		return ""
+	}
+	return p.ThreadID
+}
+
+// onSubagentTurnCompleted：子代理出错或被停下时 Codex 不发 subAgentActivity，只有它自己这一轮的结束通知。
+func (b *bridge) onSubagentTurnCompleted(threadID string, raw json.RawMessage) {
+	var p struct {
+		Turn struct {
+			Status string `json:"status"`
+		} `json:"turn"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return
+	}
+	switch p.Turn.Status {
+	case "failed":
+		b.finishSubagentTask(threadID, "failed")
+	case "interrupted":
+		b.finishSubagentTask(threadID, "stopped")
 	}
 }
 
@@ -128,16 +175,22 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
-	if b.activeTurn.matches(p.ThreadID, p.Turn.ID) && p.Turn.ID != "" {
-		first := b.activeTurn.turnID == ""
-		b.activeTurn.turnID = p.Turn.ID
-		if first && b.activeTurn.interrupted && b.SessionID() != "" && !b.activeTurn.finished {
-			sid, tid := b.SessionID(), b.activeTurn.turnID
-			go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
-		}
-		if first && !b.activeTurn.interrupted && !b.activeTurn.finished {
-			b.pumpSteersLocked(b.activeTurn)
-		}
+	// 轮次编号以开轮请求的应答为准，通知只在还不知道时补上：审查时这条通知带的是内部子线程的编号
+	if t := b.activeTurn; p.Turn.ID != "" && t.matches(p.ThreadID, p.Turn.ID) && t.turnID == "" {
+		b.setTurnIDLocked(t, p.Turn.ID)
+	}
+}
+
+// setTurnIDLocked 记下轮次编号，并补做等着它的事：中断、发出中途追加的消息。
+func (b *bridge) setTurnIDLocked(t *turnState, id string) {
+	t.turnID = id
+	sid := b.SessionID()
+	switch {
+	case t.finished || sid == "":
+	case t.interrupted:
+		go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": id}) }()
+	default:
+		b.pumpSteersLocked(t)
 	}
 }
 
@@ -173,16 +226,21 @@ func (b *bridge) onTurnCompleted(raw json.RawMessage) {
 
 func (b *bridge) onErrorNotification(raw json.RawMessage) {
 	var p struct {
-		WillRetry bool `json:"willRetry"`
+		WillRetry bool   `json:"willRetry"`
+		TurnID    string `json:"turnId"`
 		Error     struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if json.Unmarshal(raw, &p) != nil || p.WillRetry {
+	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
-	if b.activeTurn != nil && !b.activeTurn.finished {
-		dur := max(int64(0), b.Now().Sub(b.activeTurn.start).Milliseconds())
+	if p.WillRetry {
+		b.emitRetrying(p.Error.Message)
+		return
+	}
+	if t := b.activeTurn; t != nil && !t.finished && (p.TurnID == "" || t.turnID == "" || p.TurnID == t.turnID) {
+		dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
 		b.finishActiveTurnLocked("failed", cmp.Or(p.Error.Message, "codex turn failed"), dur)
 	}
 }
@@ -222,70 +280,6 @@ func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
 	}
 }
 
-type codexItem struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
-
-	// agentMessage / plan
-	Text string `json:"text"`
-
-	// reasoning
-	Summary []string `json:"summary"`
-	Content []string `json:"content"`
-
-	// commandExecution
-	Command          string `json:"command"`
-	Cwd              string `json:"cwd"`
-	Status           string `json:"status"`
-	ExitCode         *int   `json:"exitCode"`
-	AggregatedOutput string `json:"aggregatedOutput"`
-
-	// fileChange
-	Changes []fileChangeEntry `json:"changes"`
-
-	// mcpToolCall
-	Server    string          `json:"server"`
-	Tool      string          `json:"tool"`
-	Arguments json.RawMessage `json:"arguments"`
-	Result    json.RawMessage `json:"result"`
-	Error     json.RawMessage `json:"error"`
-
-	// webSearch
-	Query   string          `json:"query"`
-	Action  json.RawMessage `json:"action"`
-	Results json.RawMessage `json:"results"`
-
-	// collabAgentToolCall
-	Prompt            string          `json:"prompt"`
-	ReceiverThreadIDs []string        `json:"receiverThreadIds"`
-	AgentsStates      json.RawMessage `json:"agentsStates"`
-
-	// dynamicToolCall
-	Namespace    string          `json:"namespace"`
-	ContentItems json.RawMessage `json:"contentItems"`
-	Success      *bool           `json:"success"`
-
-	// imageGeneration
-	RevisedPrompt string `json:"revisedPrompt"`
-	SavedPath     string `json:"savedPath"`
-	Failure       string `json:"failure"`
-
-	// sleep
-	DurationMs int64 `json:"durationMs"`
-
-	// enteredReviewMode / exitedReviewMode
-	Review string `json:"review"`
-
-	// subAgentActivity
-	Kind          string `json:"kind"`
-	AgentPath     string `json:"agentPath"`
-	AgentThreadID string `json:"agentThreadId"`
-	Model         string `json:"model"`
-
-	// imageView
-	Path string `json:"path"`
-}
-
 func popNextSteerLocked(t *turnState) *queuedSteer {
 	for len(t.pendingSteers) > 0 {
 		st := t.pendingSteers[0]
@@ -299,176 +293,190 @@ func popNextSteerLocked(t *turnState) *queuedSteer {
 	return nil
 }
 
-func (b *bridge) onItemStarted(raw json.RawMessage) {
+func parseItemParams(raw json.RawMessage) (codexitem.Item, bool) {
 	var env struct {
-		Item codexItem `json:"item"`
+		Item json.RawMessage `json:"item"`
 	}
 	if json.Unmarshal(raw, &env) != nil {
+		return codexitem.Item{}, false
+	}
+	return codexitem.Parse(env.Item)
+}
+
+func (b *bridge) onItemStarted(raw json.RawMessage) {
+	it, ok := parseItemParams(raw)
+	if !ok {
 		return
 	}
+	b.endActivity(it)
 	ts := b.curStream
 	if ts == nil {
 		return
 	}
-	it := env.Item
-	if it.Type == "userMessage" {
-		t := b.activeTurn
-		if t == nil || t.finished || t.stream != ts {
-			return
+	switch it.Type {
+	case "userMessage":
+		b.onUserMessageStarted(ts)
+	case "contextCompaction":
+		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": b.SessionID()})
+	default:
+		for _, s := range it.Steps() {
+			b.startStep(ts, s)
 		}
-		if !t.seenInitialUserMsg {
-			t.seenInitialUserMsg = true
-			return
-		}
-		if t.interrupted {
-			return
-		}
-		st := popNextSteerLocked(t)
-		if st == nil {
-			return
-		}
-		t.stream.CloseOpenBlock()
-		t.stream.AdvanceMsg()
-		if st.q.UUID != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
-		}
+	}
+}
+
+// onUserMessageStarted：Codex 收下了一条用户消息。第一条是开这一轮的，之后的是中途追加的，按发送顺序对上。
+func (b *bridge) onUserMessageStarted(ts *turnStream) {
+	t := b.activeTurn
+	if t == nil || t.finished || t.stream != ts {
 		return
 	}
-	if it.ID == "" {
+	if !t.seenInitialUserMsg {
+		t.seenInitialUserMsg = true
 		return
 	}
-	if it.Type == "contextCompaction" {
-		b.compactBoundary(raw, it.ID)
+	if t.interrupted {
 		return
 	}
-	toolName, input := mapItemToTool(it)
-	if toolName == "" {
+	st := popNextSteerLocked(t)
+	if st == nil {
 		return
 	}
-	b.startToolBlock(ts, it.ID, toolName, input)
+	t.stream.CloseOpenBlock()
+	t.stream.AdvanceMsg()
+	if st.q.UUID != "" {
+		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
+	}
 }
 
 func (b *bridge) onItemCompleted(raw json.RawMessage) {
-	var env struct {
-		Item codexItem `json:"item"`
-	}
-	if json.Unmarshal(raw, &env) != nil || env.Item.ID == "" {
+	it, ok := parseItemParams(raw)
+	if !ok || it.ID == "" {
 		return
 	}
+	b.endActivity(it)
 	ts := b.curStream
 	if ts == nil {
 		return
 	}
-	it := env.Item
 	switch it.Type {
 	case "agentMessage", "plan":
 		if !ts.streamedItems[it.ID] && it.Text != "" {
 			ts.WriteDelta("text", it.Text)
 		}
 		ts.CloseOpenBlock()
-		return
 	case "reasoning":
-		if !ts.streamedItems[it.ID] {
-			txt := strings.Join(it.Summary, "\n")
-			if txt == "" {
-				txt = strings.Join(it.Content, "\n")
-			}
-			if txt != "" {
-				ts.WriteDelta("thinking", txt)
-			}
+		if !ts.streamedItems[it.ID] && it.Text != "" {
+			ts.WriteDelta("thinking", it.Text)
 		}
 		ts.CloseOpenBlock()
-		return
-	case "contextCompaction", "userMessage":
-		return
-	case "subAgentActivity":
-		b.onSubAgentActivity(it)
-		return
+	case "contextCompaction":
+		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": nil, "session_id": b.SessionID()})
+		b.compactBoundary(raw, it.ID)
+	default:
+		for _, s := range it.Steps() {
+			b.finishStep(ts, it, s)
+		}
 	}
+}
 
-	toolName, input := mapItemToTool(it)
-	if toolName == "" {
-		return
+// startStep 把一条步骤作为工具调用发出去；参数还不知道时先只开卡片。
+func (b *bridge) startStep(ts *turnStream, s codexitem.Step) *trackedTool {
+	tr, exists := ts.tools[s.ID]
+	if !exists {
+		tr = &trackedTool{}
+		ts.tools[s.ID] = tr
+		ts.StartToolBlock(s.ID, s.Tool)
+	} else if !tr.inputSent {
+		ts.BeginToolPrep()
 	}
-	tr := b.startToolBlock(ts, it.ID, toolName, input)
+	if !tr.inputSent && !s.Pending {
+		tr.inputSent = true
+		// 工具名可能和开卡片时不同：联网搜索做完才知道是搜索还是打开网页
+		ts.EmitToolInput(s.ID, s.Tool, s.Input)
+	}
+	return tr
+}
+
+func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step) {
+	s.Pending = false
+	tr := b.startStep(ts, s)
 	if tr.done {
 		return
 	}
 	tr.done = true
-	resText, isErr := formatItemResult(it, tr.outputBuf.String())
-	content := buildToolResultContent(it, resText)
-	ev := bridgekit.ToolResultEvent("", it.ID, isErr, content)
-	if extra := b.buildToolUseResult(it, isErr); extra != nil {
-		ev["tool_use_result"] = extra
+	if s.Result == "" {
+		s.Result = tr.outputBuf.String()
+	}
+	ev := bridgekit.ToolResultEvent("", s.ID, s.IsErr, toolResultContent(s))
+	if s.Extra != nil {
+		ev["tool_use_result"] = s.Extra
+	}
+	agentID := ""
+	switch {
+	case it.Type == "collabAgentToolCall" && !s.IsErr:
+		agentID = b.trackCollab(it, s.Tool)
+	case it.Type == "subAgentActivity" && it.Kind == "started":
+		agentID = it.AgentThreadID
+		b.trackSubagentStarted(it.ID, agentID, path.Base(it.AgentPath))
+	}
+	if agentID != "" {
+		ev["tool_use_result"] = map[string]any{"agentId": agentID}
 	}
 	b.Emit(ev)
 	ts.AdvanceMsg()
 }
 
-func buildToolResultContent(it codexItem, resText string) any {
-	var imgPath string
-	switch it.Type {
-	case "imageGeneration":
-		imgPath = it.SavedPath
-	case "imageView":
-		imgPath = it.Path
+// toolResultContent 是工具结果的内容：没有图片时就是文字，有图片时是内容块。
+func toolResultContent(s codexitem.Step) any {
+	var blocks []any
+	for _, img := range s.Images {
+		if mediaType, data, ok := img.Load(); ok {
+			blocks = append(blocks, map[string]any{
+				"type":   "image",
+				"source": map[string]any{"type": "base64", "media_type": mediaType, "data": data},
+			})
+		}
 	}
-	imgBlk := readImageToolBlock(imgPath)
-	if imgBlk == nil {
-		return resText
+	if len(blocks) == 0 {
+		return s.Result
 	}
-	blocks := make([]any, 0, 2)
-	if resText != "" {
-		blocks = append(blocks, map[string]any{"type": "text", "text": resText})
+	if s.Result != "" {
+		blocks = append([]any{map[string]any{"type": "text", "text": s.Result}}, blocks...)
 	}
-	blocks = append(blocks, imgBlk)
 	return blocks
 }
 
-func (b *bridge) buildToolUseResult(it codexItem, isErr bool) map[string]any {
-	switch it.Type {
-	case "fileChange":
-		return buildFileChangePatch(it.Changes)
-	case "collabAgentToolCall":
-		if isErr || len(it.ReceiverThreadIDs) == 0 {
-			return nil
-		}
-		switch mapCollabToolName(it.Tool) {
-		case "spawn_agent":
-			for _, id := range it.ReceiverThreadIDs {
-				if id != "" {
-					b.trackSubagentStarted(it.ID, id, cmp.Or(it.Prompt, it.Tool))
-				}
-			}
-			return map[string]any{"agentId": it.ReceiverThreadIDs[0]}
-		case "close_agent", "interrupt_agent":
-			for _, id := range it.ReceiverThreadIDs {
-				if id != "" {
-					b.finishSubagentTask(id, "stopped")
-				}
-			}
-			return nil
-		default:
-			return nil
-		}
-	default:
-		return nil
+// trackCollab 按协作工具的结果更新在跑的子代理；派出了新的子代理时返回它的会话 ID。
+func (b *bridge) trackCollab(it codexitem.Item, tool string) string {
+	ids := slices.DeleteFunc(slices.Clone(it.ReceiverThreadIDs), func(id string) bool { return id == "" })
+	if len(ids) == 0 {
+		return ""
 	}
+	switch tool {
+	case "spawn_agent":
+		for _, id := range ids {
+			b.trackSubagentStarted(it.ID, id, cmp.Or(it.Prompt, it.Tool))
+		}
+		return ids[0]
+	case "close_agent", "interrupt_agent":
+		for _, id := range ids {
+			b.finishSubagentTask(id, "stopped")
+		}
+	}
+	return ""
 }
 
-func (b *bridge) onSubAgentActivity(it codexItem) {
-	if it.AgentThreadID == "" {
+// endActivity 收尾做完或被停下的子代理；子代理可能在主对话这一轮结束之后才做完。
+func (b *bridge) endActivity(it codexitem.Item) {
+	if it.Type != "subAgentActivity" {
 		return
 	}
 	switch it.Kind {
-	case "started":
-		b.trackSubagentStarted(it.ID, it.AgentThreadID, cmp.Or(it.AgentPath, it.Model))
 	case "completed":
 		b.finishSubagentTask(it.AgentThreadID, "completed")
 	case "interrupted":
 		b.finishSubagentTask(it.AgentThreadID, "stopped")
-	case "failed", "errored":
-		b.finishSubagentTask(it.AgentThreadID, "failed")
 	}
 }
 
@@ -527,243 +535,10 @@ func (b *bridge) emitBackgroundTasksChanged() {
 	})
 }
 
-func (b *bridge) startToolBlock(ts *turnStream, callID, toolName string, input map[string]any) *trackedTool {
-	tr, exists := ts.tools[callID]
-	if !exists {
-		tr = &trackedTool{name: toolName}
-		ts.tools[callID] = tr
-		ts.StartToolBlock(callID, toolName)
-	} else {
-		ts.BeginToolPrep()
-	}
-	if !tr.inputSent {
-		tr.inputSent = true
-		ts.EmitToolInput(callID, tr.name, input)
-	}
-	return tr
-}
-
-func mapItemToTool(it codexItem) (string, map[string]any) {
-	switch it.Type {
-	case "commandExecution":
-		in := map[string]any{"command": it.Command}
-		if it.Cwd != "" {
-			in["cwd"] = it.Cwd
-		}
-		return "exec_command", in
-	case "fileChange":
-		return "file_change", mapFileChangeInput(it)
-	case "mcpToolCall":
-		return mapNamedToolInput(it.Server, it.Tool, "mcp_tool", it.Arguments)
-	case "webSearch":
-		return mapWebSearchTool(it)
-	case "collabAgentToolCall":
-		return mapCollabAgentTool(it)
-	case "dynamicToolCall":
-		return mapNamedToolInput(it.Namespace, it.Tool, "dynamic_tool", it.Arguments)
-	case "imageGeneration":
-		return "image_generation", mapImageGenInput(it)
-	case "sleep":
-		return "sleep", map[string]any{"duration_ms": fmt.Sprintf("%dms", it.DurationMs)}
-	case "enteredReviewMode", "exitedReviewMode":
-		return "review_mode", map[string]any{"review": cmp.Or(it.Review, it.Type)}
-	case "imageView":
-		return "view_image", map[string]any{"path": it.Path}
-	default:
-		return "", nil
-	}
-}
-
-func mapFileChangeInput(it codexItem) map[string]any {
-	in := map[string]any{}
-	if len(it.Changes) == 0 {
-		return in
-	}
-	in["path"] = it.Changes[0].Path
-	if len(it.Changes) > 1 {
-		paths := make([]string, 0, len(it.Changes))
-		for _, ch := range it.Changes {
-			paths = append(paths, ch.Path)
-		}
-		in["paths"] = paths
-	}
-	return in
-}
-
-func mapNamedToolInput(ns, tool, fallback string, rawArgs json.RawMessage) (string, map[string]any) {
-	name := tool
-	if ns != "" && tool != "" {
-		name = "mcp__" + ns + "__" + tool
-	}
-	var in map[string]any
-	if len(rawArgs) > 0 {
-		_ = json.Unmarshal(rawArgs, &in)
-	}
-	return cmp.Or(name, fallback), in
-}
-
-func mapWebSearchTool(it codexItem) (string, map[string]any) {
-	var act struct {
-		Type    string `json:"type"`
-		URL     string `json:"url"`
-		Pattern string `json:"pattern"`
-		Query   string `json:"query"`
-	}
-	if len(it.Action) > 0 {
-		_ = json.Unmarshal(it.Action, &act)
-	}
-	switch act.Type {
-	case "openPage":
-		return "_fetch", map[string]any{"url": cmp.Or(act.URL, it.Query)}
-	case "findInPage":
-		in := map[string]any{"query": cmp.Or(act.Pattern, it.Query)}
-		if act.URL != "" {
-			in["url"] = act.URL
-		}
-		if act.Pattern != "" {
-			in["pattern"] = act.Pattern
-		}
-		return "web_search", in
-	default:
-		return "web_search", map[string]any{"query": cmp.Or(it.Query, act.Query)}
-	}
-}
-
-func mapCollabAgentTool(it codexItem) (string, map[string]any) {
-	toolName := mapCollabToolName(it.Tool)
-	in := map[string]any{}
-	if it.Prompt != "" {
-		in["prompt"] = it.Prompt
-		in["message"] = it.Prompt
-	}
-	if len(it.ReceiverThreadIDs) > 0 {
-		in["target"] = it.ReceiverThreadIDs[0]
-		in["id"] = it.ReceiverThreadIDs[0]
-	}
-	if toolName == "spawn_agent" {
-		in["description"] = cmp.Or(it.Tool, "subagent")
-	}
-	return toolName, in
-}
-
-func mapImageGenInput(it codexItem) map[string]any {
-	in := map[string]any{}
-	if it.Prompt != "" {
-		in["prompt"] = it.Prompt
-	}
-	if it.RevisedPrompt != "" {
-		in["revisedPrompt"] = it.RevisedPrompt
-	}
-	if it.SavedPath != "" {
-		in["savedPath"] = it.SavedPath
-	}
-	return in
-}
-
-func mapCollabToolName(tool string) string {
-	return cmp.Or(harnessdef.NormalizeCodexCollabToolName(tool), "spawn_agent")
-}
-
-func formatItemResult(it codexItem, streamedOut string) (string, bool) {
-	failed := it.Status == "failed" || it.Status == "declined"
-	switch it.Type {
-	case "commandExecution":
-		return formatCommandResult(it, streamedOut, failed)
-	case "fileChange":
-		return formatFileChangeResult(it, streamedOut), failed
-	case "mcpToolCall":
-		if nonNullRaw(it.Error) {
-			return stringifyRaw(it.Error), true
-		}
-		return stringifyRaw(it.Result), failed
-	case "webSearch":
-		if nonNullRaw(it.Results) {
-			return stringifyRaw(it.Results), failed
-		}
-		return it.Query, failed
-	case "collabAgentToolCall":
-		if nonNullRaw(it.AgentsStates) {
-			return stringifyRaw(it.AgentsStates), failed
-		}
-		return strings.Join(it.ReceiverThreadIDs, ", "), failed
-	case "dynamicToolCall":
-		return formatDynamicToolResult(it, failed)
-	case "imageGeneration":
-		if it.Failure != "" {
-			return it.Failure, true
-		}
-		return cmp.Or(it.SavedPath, it.RevisedPrompt), failed
-	case "sleep":
-		return fmt.Sprintf("slept %dms", it.DurationMs), failed
-	case "enteredReviewMode", "exitedReviewMode":
-		return cmp.Or(it.Review, it.Type), failed
-	default:
-		return streamedOut, failed
-	}
-}
-
-func nonNullRaw(b json.RawMessage) bool {
-	return len(b) > 0 && string(b) != "null"
-}
-
-func formatCommandResult(it codexItem, streamedOut string, failed bool) (string, bool) {
-	out := cmp.Or(it.AggregatedOutput, streamedOut)
-	if it.ExitCode != nil && *it.ExitCode != 0 {
-		failed = true
-		if out == "" {
-			out = fmt.Sprintf("exit code %d", *it.ExitCode)
-		}
-	}
-	return out, failed
-}
-
-func formatFileChangeResult(it codexItem, streamedOut string) string {
-	if len(it.Changes) == 0 {
-		return streamedOut
-	}
-	var sb strings.Builder
-	for i, ch := range it.Changes {
-		if i > 0 {
-			sb.WriteByte('\n')
-		}
-		sb.WriteString(ch.Path)
-		if ch.Diff != "" {
-			sb.WriteByte('\n')
-			sb.WriteString(ch.Diff)
-		}
-	}
-	return sb.String()
-}
-
-func formatDynamicToolResult(it codexItem, failed bool) (string, bool) {
-	if it.Success != nil && !*it.Success {
-		failed = true
-	}
-	if nonNullRaw(it.ContentItems) {
-		return stringifyRaw(it.ContentItems), failed
-	}
-	return stringifyRaw(it.Result), failed
-}
-
-func stringifyRaw(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	return string(raw)
-}
-
 func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 	var p struct {
-		TurnID      string `json:"turnId"`
-		Explanation string `json:"explanation"`
-		Plan        []struct {
-			Step   string `json:"step"`
-			Status string `json:"status"`
-		} `json:"plan"`
+		Explanation string               `json:"explanation"`
+		Plan        []codexitem.PlanStep `json:"plan"`
 	}
 	if json.Unmarshal(raw, &p) != nil || len(p.Plan) == 0 {
 		return
@@ -772,17 +547,8 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 	if ts == nil {
 		return
 	}
-	steps := make([]map[string]any, 0, len(p.Plan))
-	for _, s := range p.Plan {
-		st := s.Status
-		if st == "inProgress" {
-			st = "in_progress"
-		}
-		steps = append(steps, map[string]any{"title": s.Step, "status": st})
-	}
 	callID := b.ids.Next("codex-plan-")
-	tr := b.startToolBlock(ts, callID, "update_plan", map[string]any{"steps": steps})
-	tr.done = true
+	b.startStep(ts, codexitem.Step{ID: callID, Tool: "update_plan", Input: codexitem.PlanInput(p.Plan)}).done = true
 	b.Emit(bridgekit.ToolResultEvent("", callID, false, cmp.Or(p.Explanation, "plan updated")))
 	ts.AdvanceMsg()
 }

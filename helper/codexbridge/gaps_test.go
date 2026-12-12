@@ -130,7 +130,7 @@ func TestFileChangePatchSubagentTasksAndImagePreview(t *testing.T) {
 				"id": "fc-1", "type": "fileChange", "status": "completed",
 				"changes": []any{
 					map[string]any{
-						"path": "a.go", "kind": "update",
+						"path": "a.go", "kind": map[string]any{"type": "update", "move_path": nil},
 						"diff": "@@ -1,2 +1,2 @@\n-old\n+new\n ctx\n",
 					},
 				},
@@ -276,31 +276,31 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 				"receiverThreadIds": []string{"child-ok"}, "status": "completed",
 			},
 		})
-		// 5. subAgentActivity failed / errored 应结束任务并报 failed；interrupt_agent 应结束任务并报 stopped
+		// 5. subAgentActivity completed 报 completed、interrupted 报 stopped；interrupt_agent 报 stopped
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
-				"id": "sp-act-fail", "type": "collabAgentToolCall", "tool": "spawnAgent",
-				"prompt": "will fail", "receiverThreadIds": []string{"child-act-fail"}, "status": "completed",
+				"id": "sp-act-done", "type": "collabAgentToolCall", "tool": "spawnAgent",
+				"prompt": "will finish", "receiverThreadIds": []string{"child-act-done"}, "status": "completed",
 			},
 		})
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
-				"id": "act-fail", "type": "subAgentActivity", "kind": "failed", "agentThreadId": "child-act-fail",
+				"id": "act-done", "type": "subAgentActivity", "kind": "completed", "agentThreadId": "child-act-done",
 			},
 		})
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
-				"id": "sp-act-err", "type": "collabAgentToolCall", "tool": "spawnAgent",
-				"prompt": "will error", "receiverThreadIds": []string{"child-act-err"}, "status": "completed",
+				"id": "sp-act-intr", "type": "collabAgentToolCall", "tool": "spawnAgent",
+				"prompt": "will stop", "receiverThreadIds": []string{"child-act-intr"}, "status": "completed",
 			},
 		})
 		h.srv.notify("item/completed", map[string]any{
 			"threadId": "thr-1", "turnId": "t-collab",
 			"item": map[string]any{
-				"id": "act-err", "type": "subAgentActivity", "kind": "errored", "agentThreadId": "child-act-err",
+				"id": "act-intr", "type": "subAgentActivity", "kind": "interrupted", "agentThreadId": "child-act-intr",
 			},
 		})
 		h.srv.notify("item/completed", map[string]any{
@@ -363,7 +363,7 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 			t.Fatalf("不应为 %s 发送 task_started", forbidden)
 		}
 	}
-	for _, wantStart := range []string{"child-ok", "child-legacy", "child-act-fail", "child-act-err", "child-intr"} {
+	for _, wantStart := range []string{"child-ok", "child-legacy", "child-act-done", "child-act-intr", "child-intr"} {
 		if !started[wantStart] {
 			t.Fatalf("应为 %s 发送 task_started，实际 started=%v", wantStart, started)
 		}
@@ -371,8 +371,8 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 	if notified["child-ok"] != "stopped" || notified["child-intr"] != "stopped" {
 		t.Fatalf("close_agent/interrupt_agent 后通知状态 = (%q, %q), want stopped", notified["child-ok"], notified["child-intr"])
 	}
-	if notified["child-act-fail"] != "failed" || notified["child-act-err"] != "failed" {
-		t.Fatalf("subAgentActivity(failed/errored) 后通知状态 = (%q, %q), want failed", notified["child-act-fail"], notified["child-act-err"])
+	if notified["child-act-done"] != "completed" || notified["child-act-intr"] != "stopped" {
+		t.Fatalf("subAgentActivity(completed/interrupted) 后通知状态 = (%q, %q), want completed、stopped", notified["child-act-done"], notified["child-act-intr"])
 	}
 	if notified["child-legacy"] != "stopped" {
 		t.Fatalf("/clear 后残留任务 child-legacy 通知状态 = %q, want stopped", notified["child-legacy"])

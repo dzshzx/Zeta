@@ -905,16 +905,6 @@
           "name": "read_mcp_resource",
           "label": "读取资源",
           "label_code": "harnessToolReadResource"
-        },
-        {
-          "name": "image_generation",
-          "label": "读取文件",
-          "label_code": "harnessToolRead"
-        },
-        {
-          "name": "review_mode",
-          "label": "提交计划",
-          "label_code": "harnessToolSubmitPlan"
         }
       ],
       "hook_events": [

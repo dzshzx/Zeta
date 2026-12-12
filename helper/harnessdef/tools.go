@@ -13,7 +13,7 @@ import (
 type ToolKind string
 
 const (
-	// ToolCommand 执行命令：Label 是命令说明，Text 是命令。
+	// ToolCommand 执行命令：Label 是命令说明，Text 是命令。没有说明时按命令做的事写标题：Path 是它读的文件，Extra 是它搜的词。
 	ToolCommand ToolKind = "command"
 	// ToolRead 读文件、看大纲或列目录：Path。Image 为真的读的是图片时结果里带着那张图。
 	ToolRead ToolKind = "read"
@@ -23,6 +23,10 @@ const (
 	ToolEdit ToolKind = "edit"
 	// ToolMultiEdit 改多处：Path、ReplaceAll；Chunks 是改动的列表，列表里每一项按 Edits、ReplaceAll 认。
 	ToolMultiEdit ToolKind = "multi_edit"
+	// ToolDelete 删除文件：Path、Content（删掉的内容）。
+	ToolDelete ToolKind = "delete"
+	// ToolMove 改名或移动文件，可同时改内容：Path 是新路径，Extra 是原路径。
+	ToolMove ToolKind = "move"
 	// ToolGrep 在文件中搜索：Text 是搜索词，Path 是搜索的目录。
 	ToolGrep ToolKind = "grep"
 	// ToolGlob 按文件名找：Text 是模式，没有时取 Path（搜索的目录）的末段。
@@ -48,6 +52,10 @@ const (
 	ToolAsk ToolKind = "ask"
 	// ToolPlan 提交计划：Text 是计划。
 	ToolPlan ToolKind = "plan"
+	// ToolReview 开始代码审查：Text 是审查范围。
+	ToolReview ToolKind = "review"
+	// ToolImageGen 生成图片：Text 是提示词，Path 是存下的图片。Image 为真时结果里带着那张图。
+	ToolImageGen ToolKind = "image_gen"
 	// ToolSkill 使用 Skill：Text 是 Skill 名。
 	ToolSkill ToolKind = "skill"
 	// ToolSteps 更新任务步骤（参数 steps）。
@@ -88,7 +96,7 @@ type Tool struct {
 	Text []string
 	// Label 是给人看的说明：命令说明、子代理的任务、操作。
 	Label []string
-	// Extra 是第二个参数：搜索限定的网站、对网页提的要求。
+	// Extra 是第二个参数：搜索限定的网站、对网页提的要求、命令搜的词、改名前的路径。
 	Extra []string
 	// Image：读的是图片时结果里带着那张图（ToolRead）。
 	Image bool
@@ -311,7 +319,8 @@ var (
 func (codex) Tools() []Tool { return codexTools }
 
 var codexTools = []Tool{
-	tool("exec_command", ToolCommand, Tool{Label: []string{"description", "justification"}, Text: []string{"cmd", "command"}}).called(locales.M("harnessToolBash"), true),
+	tool("exec_command", ToolCommand, Tool{Label: []string{"description", "justification"}, Text: []string{"cmd", "command"},
+		Path: []string{"read_path"}, Extra: []string{"search_query"}}).called(locales.M("harnessToolBash"), true),
 	tool("apply_patch", ToolEdit, Tool{Path: []string{"path", "file_path"}, Edits: [][2]string{{"old_string", "new_string"}}}).called(locales.M("harnessToolEdit"), true),
 	tool("web_search", ToolWebSearch, Tool{Text: []string{"query"}}).called(locales.M("harnessToolWebSearch"), true),
 	tool("view_image", ToolRead, Tool{Path: []string{"path", "file_path"}, Image: true}).called(locales.M("harnessToolRead"), true),
@@ -322,6 +331,10 @@ var codexTools = []Tool{
 	tool("write_stdin", ToolManageTask, Tool{Label: []string{"chars"}, Text: []string{"session_id"}}).called(locales.M("harnessToolManageTask"), false),
 	tool("js_repl", ToolCommand, Tool{Text: []string{"code", "input"}}).called(locales.M("harnessToolBash"), false),
 	tool("file_change", ToolEdit, Tool{Path: []string{"path", "file_path"}, Edits: [][2]string{{"old_string", "new_string"}}}).called(locales.M("harnessToolEdit"), false),
+	// file_change、file_add、file_delete、file_move 是 helper/codexitem 把一次改动按文件拆开后的步骤名
+	tool("file_add", ToolWrite, Tool{Path: []string{"path"}, Content: []string{"content"}}),
+	tool("file_delete", ToolDelete, Tool{Path: []string{"path"}, Content: []string{"content"}}),
+	tool("file_move", ToolMove, Tool{Path: []string{"path"}, Extra: []string{"from"}}),
 	tool("wait_agent", ToolManageSubagent, Tool{Label: []string{"target", "id"}, Text: []string{"timeout_ms"}}).called(locales.M("harnessToolManageSubagents"), false),
 	tool("wait", ToolManageTask, Tool{Text: []string{"cell_id", "ids"}}).called(locales.M("harnessToolManageTask"), false),
 	tool("list_agents", ToolManageSubagent, Tool{}).called(locales.M("harnessToolManageSubagents"), false),
@@ -330,7 +343,7 @@ var codexTools = []Tool{
 	tool("resume_agent", ToolManageSubagent, Tool{Label: []string{"target", "id"}}).called(locales.M("harnessToolManageSubagents"), false),
 	tool("close_agent", ToolManageSubagent, Tool{Label: []string{"target", "id"}}).called(locales.M("harnessToolManageSubagents"), false),
 	tool("interrupt_agent", ToolManageSubagent, Tool{Label: []string{"target", "id"}}).called(locales.M("harnessToolManageSubagents"), false),
-	tool("sleep", ToolSchedule, Tool{Text: []string{"duration_ms"}}).called(locales.M("harnessToolSchedule"), false),
+	tool("sleep", ToolSchedule, Tool{Text: []string{"duration", "duration_ms"}}).called(locales.M("harnessToolSchedule"), false),
 	tool("request_user_input", ToolAsk, Tool{}).called(locales.M("harnessToolAsk"), false),
 	tool("request_user_input_async", ToolAsk, Tool{}).called(locales.M("harnessToolAsk"), false),
 	tool("update_plan", ToolSteps, Tool{}).called(locales.M("harnessToolSteps"), false),
@@ -341,6 +354,6 @@ var codexTools = []Tool{
 	tool("list_files_by_prefix", ToolGlob, Tool{Text: []string{"prefix"}}).called(locales.M("harnessToolGlob"), false),
 	tool("list_mcp_resources", ToolMcpResource, Tool{Label: []string{"server"}}).called(locales.M("harnessToolListResources"), false),
 	tool("read_mcp_resource", ToolMcpResource, Tool{Label: []string{"uri", "server"}}).called(locales.M("harnessToolReadResource"), false),
-	tool("image_generation", ToolRead, Tool{Path: []string{"savedPath"}, Text: []string{"revisedPrompt", "prompt"}, Image: true}).called(locales.M("harnessToolRead"), false),
-	tool("review_mode", ToolPlan, Tool{Text: []string{"review"}}).called(locales.M("harnessToolSubmitPlan"), false),
+	tool("image_generation", ToolImageGen, Tool{Path: []string{"savedPath"}, Text: []string{"revisedPrompt", "prompt"}, Image: true}),
+	tool("review_mode", ToolReview, Tool{Text: []string{"review"}}),
 }

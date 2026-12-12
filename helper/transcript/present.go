@@ -3,6 +3,7 @@ package transcript
 import (
 	"cmp"
 	"encoding/json"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -267,8 +268,23 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:
 		detail, hasDetail := editDetail(path, in, t.Edits, needDetail)
 		return lookFileMsgDetail(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), path, detail, hasDetail, lang)
+	case harnessdef.ToolDelete:
+		detail, hasDetail := writeDetail(path, in, t.Content, needDetail)
+		return lookFileMsgDetail(IconEdit, locales.M("chatToolDelete", "name", baseName(path)), path, detail, hasDetail, lang)
+	case harnessdef.ToolMove:
+		from := firstNonEmpty(in, t.Extra...)
+		to := baseName(path)
+		if to == baseName(from) {
+			to = path // 换了目录、没改名
+		}
+		return lookFileMsg(IconEdit, locales.M("chatToolMove", "from", baseName(from), "to", to), path, from+"\n→ "+path, lang)
+	case harnessdef.ToolReview:
+		return lookMsg(IconSearch, withDetail(locales.M("chatToolReview"), firstLine(text, 80)), text, lang)
+	case harnessdef.ToolImageGen:
+		return lookFileMsg(FileIcon(cmp.Or(path, "image.png")), withDetail(locales.M("chatToolImageGen"), firstLine(text, 40)), path,
+			strings.TrimSpace(text+"\n"+path), lang)
 	case harnessdef.ToolCommand:
-		return presentCommandTool(firstNonEmpty(in, t.Label...), text, lang)
+		return presentCommandTool(firstNonEmpty(in, t.Label...), text, path, firstNonEmpty(in, t.Extra...), lang)
 	case harnessdef.ToolGrep:
 		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(text, 40)), pretty(), lang)
 	case harnessdef.ToolGlob:
@@ -377,13 +393,25 @@ func presentCallMcpTool(in map[string]any, pretty func() string, lang string) To
 	return lookMsg(IconPuzzle, locales.M("chatToolGeneric"), pretty(), lang)
 }
 
-func presentCommandTool(summary, command, lang string) ToolPresentation {
+// leadingCd 是命令开头换目录的那一段：标题只有一行，略过它才看得到真正做的事。
+var leadingCd = regexp.MustCompile(`^\s*cd\s+(?:'[^']*'|"[^"]*"|[^\s;&|<>()'"]+)\s*(?:&&|;|\n)\s*`)
+
+// presentCommandTool 是执行命令的展示：标题用说明 summary，没有时按它读的文件 readPath、搜的词 query 写，都没有才用命令本身。
+func presentCommandTool(summary, command, readPath, query, lang string) ToolPresentation {
+	if strings.TrimSpace(summary) == "" {
+		switch {
+		case readPath != "":
+			return lookFileMsg(FileIcon(readPath), locales.M("chatToolRead", "name", baseName(readPath)), readPath, command, lang)
+		case query != "":
+			return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(query, 40)), command, lang)
+		}
+	}
 	title := summary
 	if strings.ContainsAny(title, "\r\n") || (len(title) > 80 && utf8.RuneCountInString(title) > 80) {
 		title = firstLine(title, 80)
 	}
 	if strings.TrimSpace(title) == "" {
-		title = firstLine(command, 80)
+		title = cmp.Or(firstLine(command[len(leadingCd.FindString(command)):], 80), firstLine(command, 80))
 	}
 	if title == "" {
 		return lookMsg(IconTerminal, locales.M("chatToolRunCommand"), command, lang)
