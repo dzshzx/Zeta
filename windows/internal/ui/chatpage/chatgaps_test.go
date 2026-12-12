@@ -212,7 +212,7 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	f.see(t,
 		"正在等待子代理 · Windows Desktop Researcher · Read hub.go", "18 秒", "查看",
 		"· 等待后台子代理完成后发送",
-		"1 代理", "后台运行", "1 运行中", "Windows Desktop Researcher", "最近动作：Read hub.go", "查看多代理执行树",
+		"代理 1", "后台运行", "1 运行中", "Windows Desktop Researcher", "最近动作：Read hub.go", "查看多代理执行树",
 	)
 	f.link().Took()
 	f.click(t, "查看")
@@ -319,7 +319,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.pushItems(`[{"kind":"answer","id":"a1","text":"协同中。"}]`)
 		f.push(fmt.Sprintf(`"process":true,"busy":true,"tasks":[{"id":"ag1","kind":"agent","started_at":%d,"state":"running"}],`+
 			`"swarm":{"title":"核心重构","workingCount":1,"members":[{"name":"worker-1","status":"working","conversationId":"ag1"}]}`, started))
-		f.see(t, "正在等待协同成员 · worker-1", "12 秒", "查看", "后台运行", "worker-1", "查看协同工作板")
+		f.see(t, "正在等待协同成员 · worker-1", "12 秒", "查看", "worker-1", "打开消息板与分工")
 		f.click(t, "查看")
 		if got := f.sent("conv.swarm"); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 			t.Fatalf("点击流尾查看应打开协同工作板看板：%v", got)
@@ -342,7 +342,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		started := now.Add(-11 * time.Second).UnixMilli()
 		f.pushItems(`[{"kind":"answer","id":"a1","text":"等待命令。"}]`)
 		f.push(fmt.Sprintf(`"process":true,"busy":true,"tasks":[{"id":"cmd1","kind":"command","description":"go build","started_at":%d,"state":"running"}]`, started))
-		f.see(t, "正在等待后台命令 · go build", "11 秒", "查看", "1 任务", "后台运行", "1 运行中", "go build", "查看后台任务")
+		f.see(t, "正在等待后台命令 · go build", "11 秒", "查看", "后台 1", "后台运行", "1 运行中", "go build", "查看后台任务")
 		f.click(t, "查看")
 		f.see(t, "后台任务", "go build")
 	})

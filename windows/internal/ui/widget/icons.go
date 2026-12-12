@@ -96,6 +96,20 @@ var (
 	IconPlus          = icon("plus")           // 输入栏底栏的添加附件（同 ZetaIcons.Plus，比 COUI 的加号粗，和底栏别的图标一致）
 )
 
+// 工作流与协同队伍的图标。流程、巡检是 Zeta 自己画的，其余路径取自 Lucide（ISC，https://lucide.dev，许可见关于页），
+// 线宽改成和别的图标一样的 1.7。
+var (
+	IconFlow       = icon("flow")
+	IconPulse      = icon("pulse")
+	IconTeam       = icon("lucide-users-round")
+	IconNetwork    = icon("lucide-network")
+	IconOps        = icon("lucide-server")
+	IconBuild      = icon("lucide-square-pen")
+	IconResearch   = icon("lucide-telescope")
+	IconReview     = icon("lucide-clipboard-check")
+	IconCircleUser = icon("lucide-circle-user-round")
+)
+
 // 输入栏底栏模型按钮的图标（同 ZetaIcons.Model*，按中枢的模型图标键选，见 ModelMarkFor）。
 var (
 	IconModelClaudeFable  = icon("model-claude-fable")

@@ -13,6 +13,9 @@
 - **仅纵向局部滚动加 `overflowFade`**：横向滚动区（`horizontalScrollOnOverflow`、代码块、公式、宽表格与横向标签栏）直接在视口边界裁切、不加左右边缘渐隐；`Modifier.overflowFade` 仅用于有边界的纵向滚动区（`MonoBlock`、`ChatStrip`、对话框、底部面板、`PromptSheet`、`ResultCard`），纯实底容器传入 `fadeColor` 改走主画布渐变覆盖、跳过 `saveLayer`。
 - **图标选义不选名**：优先用 `MiuixSymbolIcons`（注意 `ExpandMore1` 是全屏四角，向下折角用 `ZetaIcons.ChevronDown`，玻璃顶栏返回用 `MiuixSymbolIcons.ChevronBackward`）；自绘图标放 `ZetaIcons.kt`。
 
+- **三种多代理各有样子**：普通子代理是圆点加名字，工作流是状态图标加进度条，协同队伍是带身份图标的头像（`ui/components/CrewParts.kt`）。进展只在输入框上方更新，翻历史、接着聊天都不收起；聊天里只留一行记录。成员「正在做什么」那一行用进行中的蓝字，是上面「不把整句染色」的唯一例外。
+- **输入框上方的状态只占一行**（`ComposerStatusLane`）：工作流或协同队伍占主位，待办和其余代理（`background.rest`）缩成右侧的圆形标记，不往上叠第二条胶囊；主位点开后只剩它自己。
+
 ## 设置页信息密度
 
 - **首页分组顺序**：设备 → 手机与工具 → 通用 → 关于；每个设置项只在单一位置修改，其他页面仅指引跳转。

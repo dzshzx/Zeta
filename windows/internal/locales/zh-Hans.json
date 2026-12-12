@@ -6107,10 +6107,6 @@
   "@composerAllowAllLocked": {
     "description": "设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。"
   },
-  "swarmOpen": "查看协同工作板",
-  "@swarmOpen": {
-    "description": "右侧会话详情轨后台运行白卡直接打开协同工作板看板时的按钮文案。"
-  },
   "swarmAlertCount": "{count} 条告警",
   "@swarmAlertCount": {
     "description": "协同工作板入口行或摘要里的告警条数。",
@@ -6118,26 +6114,6 @@
       "count": {
         "type": "int",
         "example": "1"
-      }
-    }
-  },
-  "swarmTabOverview": "总览与成员（{count}）",
-  "@swarmTabOverview": {
-    "description": "协同工作板看板的第一个页签：总览与成员，括号内为成员数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
-  },
-  "swarmTabMessages": "消息板（{count}）",
-  "@swarmTabMessages": {
-    "description": "协同工作板看板的第二个页签：消息板，括号内为帖子总数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "4"
       }
     }
   },
@@ -6151,57 +6127,9 @@
       }
     }
   },
-  "swarmPlanTitle": "目标与任务进度",
-  "@swarmPlanTitle": {
-    "description": "协同工作板总览页中计划卡片的分组标题。"
-  },
-  "swarmMembersTitle": "成员名册",
-  "@swarmMembersTitle": {
-    "description": "协同工作板总览页中成员列表卡片的分组标题。"
-  },
-  "swarmMembersFooter": "点击成员可查看它的完整对话与工具步骤记录。",
-  "@swarmMembersFooter": {
-    "description": "协同工作板成员名册卡片底部的提示说明。"
-  },
   "swarmMembersEmpty": "暂无成员",
   "@swarmMembersEmpty": {
     "description": "协同工作板尚无成员时的空状态说明。"
-  },
-  "swarmMemberStats": "{steps} 步 · {posts} 帖 · {unread} 条未读",
-  "@swarmMemberStats": {
-    "description": "协同工作板成员行中的统计信息：步数、发帖数、未读数。",
-    "placeholders": {
-      "steps": {
-        "type": "int",
-        "example": "8"
-      },
-      "posts": {
-        "type": "int",
-        "example": "1"
-      },
-      "unread": {
-        "type": "int",
-        "example": "0"
-      }
-    }
-  },
-  "swarmEndedMembers": "已终止成员（{count}）",
-  "@swarmEndedMembers": {
-    "description": "协同工作板成员名册底部折叠已终止成员的行标题。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
-  "swarmExpand": "展开",
-  "@swarmExpand": {
-    "description": "协同工作板展开已终止成员的标签。"
-  },
-  "swarmCollapse": "收起",
-  "@swarmCollapse": {
-    "description": "协同工作板收起已终止成员的标签。"
   },
   "swarmFilterAll": "全部",
   "@swarmFilterAll": {
@@ -6211,17 +6139,17 @@
   "@swarmChannelAll": {
     "description": "消息板按频道筛选芯片的第一项：显示全部频道。"
   },
-  "swarmFollowLatest": "跟随最新",
-  "@swarmFollowLatest": {
-    "description": "消息板右上角自动滚到最新消息的开关标签。"
+  "boardFollowLatest": "跟随最新",
+  "@boardFollowLatest": {
+    "description": "执行树「汇报与交接」页自动滚到最新消息的开关标签。"
   },
-  "swarmBackToLatest": "回到最新",
-  "@swarmBackToLatest": {
-    "description": "消息板上滚离开底部后浮出的回到底部按钮文案。"
+  "boardBackToLatest": "回到最新",
+  "@boardBackToLatest": {
+    "description": "执行树「汇报与交接」页上滚离开底部后浮出的回到底部按钮文案。"
   },
   "swarmLoadEarlier": "加载更早消息（已省略 {count} 条）",
   "@swarmLoadEarlier": {
-    "description": "消息板顶部存在省略帖子时的加载更早按钮。",
+    "description": "消息板最底下的加载更早按钮：更早的帖子还有省略时显示。",
     "placeholders": {
       "count": {
         "type": "int",
@@ -6679,26 +6607,6 @@
   "@inspectorHide": {
     "description": "聊天页顶栏右侧会话详情轨开关按钮在展开态的读屏名字和悬停提示。"
   },
-  "inspectorPillAgents": "{count} 代理",
-  "@inspectorPillAgents": {
-    "description": "聊天页顶栏右侧会话详情轨开关胶囊上有活跃代理时的计数片段。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
-  "inspectorPillTasks": "{count} 任务",
-  "@inspectorPillTasks": {
-    "description": "聊天页顶栏右侧会话详情轨开关胶囊上有运行中后台任务时的计数片段。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
   "inspectorPillTodos": "待办 {progress}",
   "@inspectorPillTodos": {
     "description": "聊天页顶栏右侧会话详情轨开关胶囊上仅有待办进度时的短标签。",
@@ -6744,5 +6652,103 @@
   "inspectorViewAgentTree": "查看多代理执行树",
   "@inspectorViewAgentTree": {
     "description": "右侧会话详情轨后台运行白卡底部的可点击跳转行，点击打开多代理执行树看板。"
+  },
+  "swarmTabOverview": "总览",
+  "@swarmTabOverview": {
+    "description": "协同工作板窄窗口的第一个页签：成员与分工。"
+  },
+  "swarmTabMessages": "消息板",
+  "@swarmTabMessages": {
+    "description": "协同工作板窄窗口的第二个页签：消息板，旁边另画帖子总数。"
+  },
+  "inspectorPillWorkflow": "工作流 {count}",
+  "@inspectorPillWorkflow": {
+    "description": "聊天页顶栏会话详情开关胶囊：在跑的只有工作流时，后面是在跑的子代理数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "inspectorPillSwarm": "协同 {count}",
+  "@inspectorPillSwarm": {
+    "description": "聊天页顶栏会话详情开关胶囊：在跑的只有协同队伍时，后面是在工作的成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "inspectorPillAgents": "代理 {count}",
+  "@inspectorPillAgents": {
+    "description": "聊天页顶栏会话详情开关胶囊：在跑的都是子代理时，后面是个数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "inspectorPillBackground": "后台 {count}",
+  "@inspectorPillBackground": {
+    "description": "聊天页顶栏会话详情开关胶囊：在跑的还有后台命令这类任务时，后面是个数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "workflowViewAgents": "查看每个子代理",
+  "@workflowViewAgents": {
+    "description": "右侧栏和输入框上方的工作流进度卡底部一行，点了打开工作流页。"
+  },
+  "workflowRunningMany": "{count} 个工作流正在运行",
+  "@workflowRunningMany": {
+    "description": "输入框上方的固定条收起时，同时在跑几个工作流合成的一行。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "workflowEnded": "已结束",
+  "@workflowEnded": {
+    "description": "工作流页汇总卡上「7/10」后面的说明：已结束的子代理数和总数。"
+  },
+  "workflowElapsed": "用时 {elapsed}",
+  "@workflowElapsed": {
+    "description": "工作流页汇总卡上的用时。",
+    "placeholders": {
+      "elapsed": {
+        "type": "String",
+        "example": "3 分 46 秒"
+      }
+    }
+  },
+  "workflowGone": "该工作流已不存在",
+  "@workflowGone": {
+    "description": "打开的工作流已经不在对话里时的说明。"
+  },
+  "workflowWatchFailed": "无法读取子代理明细：{error}",
+  "@workflowWatchFailed": {
+    "description": "打开工作流页时没能读到各个子代理的明细。",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "connection lost"
+      }
+    }
+  },
+  "workflowGroup": "工作流",
+  "@workflowGroup": {
+    "description": "后台任务页里列出各次工作流的分组标题。"
+  },
+  "swarmOpenBoard": "打开消息板与分工",
+  "@swarmOpenBoard": {
+    "description": "右侧栏和输入框上方的协同队伍名单底部一行，点了打开协同工作板。"
   }
 }

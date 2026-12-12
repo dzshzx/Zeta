@@ -106,13 +106,9 @@ class AgentTreeBoardHelpersTest {
                         members =
                             listOf(
                                 SwarmMember(
-                                    name = "alpha",
-                                    status = "working",
                                     conversationId = "conv-alpha",
                                 ),
                                 SwarmMember(
-                                    name = "beta",
-                                    status = "working",
                                     conversationId = "conv-beta",
                                 ),
                             ),
@@ -185,7 +181,7 @@ class AgentTreeBoardHelpersTest {
             SwarmState(
                 title = "History Swarm",
                 workingCount = 1,
-                members = listOf(SwarmMember(name = "alpha", status = "working")),
+                members = listOf(SwarmMember()),
             )
         conv.core {
             it.copy(

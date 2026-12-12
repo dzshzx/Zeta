@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.alertSeverityTone
 
 /** 看板顶部告警条的通用展示项（供协同工作板与多代理执行树看板共用）。 */
 @Immutable

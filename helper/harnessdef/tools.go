@@ -64,7 +64,7 @@ const (
 	ToolManageTask ToolKind = "manage_task"
 	// ToolSchedule 定时计划：Text 是到时交给模型的提示词。
 	ToolSchedule ToolKind = "schedule"
-	// ToolWorkflow 运行工作流：Text 是说明，Path 是脚本。
+	// ToolWorkflow 运行工作流：Text 是脚本正文（没有时取脚本路径、名字或说明），Path 是脚本文件。
 	ToolWorkflow ToolKind = "workflow"
 	// ToolMcpResource 列出或读取 MCP 资源：Label 是服务器或资源地址。
 	ToolMcpResource ToolKind = "mcp_resource"
@@ -247,7 +247,7 @@ var claudeTools = []Tool{
 	tool("CronList", ToolSchedule, Tool{}),
 	tool("Monitor", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}),
 	tool("PowerShell", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}),
-	tool("Workflow", ToolWorkflow, Tool{Text: []string{"description"}, Path: []string{"script_path"}}),
+	tool("Workflow", ToolWorkflow, Tool{Text: []string{"script", "scriptPath", "name", "description"}, Path: []string{"scriptPath"}}),
 	tool("EnterWorktree", ToolManageTask, Tool{Label: []string{"name"}, Text: []string{"path"}}),
 	tool("ExitWorktree", ToolManageTask, Tool{Label: []string{"action"}}),
 	tool("LSP", ToolGrep, Tool{Text: []string{"operation"}, Path: []string{"filePath"}}),

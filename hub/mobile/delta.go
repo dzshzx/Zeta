@@ -311,8 +311,9 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 		tasks:     u.Revs.Tasks != prevCC.Tasks,
 		todos:     u.Revs.Todos != prevCC.Todos,
 		artifacts: u.Revs.Artifacts != prevCC.Art,
-		swarm:     u.Revs.Swarm != prevCC.Swarm || (u.State.Swarm != nil && len(u.State.Swarm.Members) > 0 && env.models),
+		swarm:     u.Revs.Swarm != prevCC.Swarm,
 		agentTree: u.Revs.AgentTree != prevCC.AgentTree || (u.Revs.Swarm != prevCC.Swarm && u.State.AgentTree != nil),
+		crews:     u.Revs.Tasks != prevCC.Tasks || u.Revs.Swarm != prevCC.Swarm || u.Revs.AgentTree != prevCC.AgentTree,
 		prompts:   u.Revs.Prompts != prevCC.Prompts,
 		rawQueued: u.Revs.Queued != prevCC.Queued,
 		composer:  (isFG != wasFG) || (isFG && composerDirty),
@@ -469,6 +470,8 @@ func copyOmittedChatFields(dst, prev *Chat) {
 	applyOptional(&dst.Artifacts, prev.Artifacts)
 	applyOptional(&dst.Swarm, prev.Swarm)
 	applyOptional(&dst.AgentTree, prev.AgentTree)
+	applyOptional(&dst.Workflows, prev.Workflows)
+	applyOptional(&dst.SwarmCrew, prev.SwarmCrew)
 	applyOptional(&dst.Prompts, prev.Prompts)
 	applyOptional(&dst.RawQueued, prev.RawQueued)
 }

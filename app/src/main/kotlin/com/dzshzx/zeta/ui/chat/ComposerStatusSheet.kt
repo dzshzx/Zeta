@@ -37,6 +37,7 @@ import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalPlatform
@@ -46,21 +47,21 @@ import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabContent
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
+import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
 import com.dzshzx.zeta.ui.components.miuix.dialogOptionSelectedColor
 import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.tasks.agentNodeDotTone
 import com.dzshzx.zeta.ui.tasks.agentNodeTextTone
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
 import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import com.dzshzx.zeta.ui.tasks.taskStateTone
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -75,6 +76,9 @@ internal sealed interface SheetTarget {
     data object AgentTreeBoard : SheetTarget
 
     data object SwarmBoard : SheetTarget
+
+    /** 一次工作流的页面，[run] 是哪一次。 */
+    data class Workflow(val run: String) : SheetTarget
 
     data object TasksPanel : SheetTarget
 
@@ -94,6 +98,7 @@ internal data class SheetRow(
 )
 
 internal enum class SheetCardKind {
+    Workflow,
     AgentTree,
     Swarm,
     Tasks,
@@ -227,7 +232,7 @@ private fun SheetTodoRow(entry: TodoEntry, showDivider: Boolean) {
     val completed = entry.status == TodoStatus.Completed
     val rowBg = if (inProgress) Modifier.background(dialogOptionSelectedColor()) else Modifier
     Column(Modifier.fillMaxWidth()) {
-        if (showDivider) SheetRowDivider(startIndent = 44.dp)
+        if (showDivider) PanelRowDivider(startIndent = 44.dp, endIndent = 16.dp)
         Row(
             modifier =
                 Modifier.fillMaxWidth().then(rowBg).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -313,8 +318,8 @@ private fun AgentsSheetBody(conversation: Conversation, onOpen: (SheetTarget) ->
 @Immutable internal data class SheetScreen(val asleep: Boolean, val app: String?)
 
 /**
- * 按对话状态算出「后台与多代理」页签的卡片（纯函数，对照表测试直接调）。执行树、工作板与后台任务按中枢给的顺序（`background.order`，新开始的在上）；
- * 顺序里没有的卡片（还没算出后台状态，或几份状态没在同一次推送里到齐）按执行树、工作板、后台任务的先后接在后面，宁可排得不准也不让卡片消失； 本机后台虚拟屏不是代理，固定在最后。
+ * 按对话状态算出「后台与多代理」页签的卡片（纯函数，对照表测试直接调）。工作流、执行树、工作板与后台任务按中枢给的顺序（`background.order`，新开始的在上）；
+ * 顺序里没有的卡片（还没算出后台状态，或几份状态没在同一次推送里到齐）按工作流、执行树、工作板、后台任务的先后接在后面，宁可排得不准也不让卡片消失； 本机后台虚拟屏不是代理，固定在最后。
  */
 internal fun buildAgentsSheetCards(
     conversation: Conversation,
@@ -323,6 +328,9 @@ internal fun buildAgentsSheetCards(
     val extra = extraBackgroundTasks(conversation)
     val byKind =
         listOfNotNull(
+                conversation.workflows
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { "workflow" to workflowCard(it) },
                 conversation.agentTree
                     ?.takeIf { it.hasNonSwarm }
                     ?.let { "tree" to agentTreeCard(it) },
@@ -336,6 +344,35 @@ internal fun buildAgentsSheetCards(
     return order.mapNotNull(byKind::get) +
         byKind.filterKeys { it !in order }.values +
         listOfNotNull(screen?.let(::screenCard))
+}
+
+/** 工作流卡片：只有一次时整行点进它的页面，有几次时逐行列出，各自直达。 */
+private fun workflowCard(runs: List<WorkflowRun>): SheetCard {
+    val single = runs.singleOrNull()
+    return SheetCard(
+        kind = SheetCardKind.Workflow,
+        title = single?.title ?: Strings.workflowTitle(),
+        subtitle = single?.now.orEmpty(),
+        dotTone = single?.mark?.textTone,
+        rowTarget = single?.let { SheetTarget.Workflow(it.id) },
+        rows =
+            if (single != null) emptyList()
+            else {
+                runs.map { run ->
+                    SheetRow(
+                        title = run.title,
+                        detail = run.now,
+                        status = "",
+                        statusTone = StatusTone.Neutral,
+                        dotTone = run.mark.textTone,
+                        breathing = run.running,
+                        target = SheetTarget.Workflow(run.id),
+                    )
+                }
+            },
+        footer = null,
+        footerTarget = null,
+    )
 }
 
 /**
@@ -523,7 +560,7 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
         card.rows.forEach { row -> SheetRowView(row = row, onClick = { onOpen(row.target) }) }
         val footerTarget = card.footerTarget
         if (card.footer != null && footerTarget != null) {
-            SheetRowDivider(startIndent = 16.dp)
+            PanelRowDivider(startIndent = 16.dp, endIndent = 16.dp)
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -547,7 +584,7 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
 @Composable
 private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    SheetRowDivider(startIndent = 34.dp)
+    PanelRowDivider(startIndent = 34.dp, endIndent = 16.dp)
     Row(
         modifier =
             Modifier.fillMaxWidth()
@@ -589,14 +626,4 @@ private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
         }
         RowArrow()
     }
-}
-
-@Composable
-private fun SheetRowDivider(startIndent: androidx.compose.ui.unit.Dp) {
-    val colors = MiuixTheme.colorScheme
-    HorizontalDivider(
-        modifier = Modifier.padding(start = startIndent, end = 16.dp),
-        thickness = 0.7.dp,
-        color = colors.onSurface.copy(alpha = if (colors.isDark) 0.14f else 0.09f),
-    )
 }

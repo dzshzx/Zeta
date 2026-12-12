@@ -3,6 +3,8 @@ package tasks
 import (
 	"cmp"
 	"slices"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // maxWorkflowAgents 是记着名字的工作流子代理最多几个。
@@ -28,6 +30,7 @@ type WorkflowItem struct {
 	LastProgressAt int64  `json:"lastProgressAt"`
 	DurationMs     int64  `json:"durationMs"`
 	ToolCalls      int    `json:"toolCalls"`
+	Tokens         int64  `json:"tokens"`
 	ResultPreview  string `json:"resultPreview"`
 	Error          string `json:"error"`
 }
@@ -40,33 +43,16 @@ const (
 // IsAgent：这一项是子代理。
 func (i WorkflowItem) IsAgent() bool { return i.Type == workflowAgentItem }
 
-// Workflow 是一个工作流任务的总进度：按脚本里声明的先后列出各阶段，还没开始的也在内。
-type Workflow struct {
-	Name   string          `json:"name,omitempty"`
-	Phases []WorkflowPhase `json:"phases"`
-}
-
-// WorkflowPhase 是一个阶段里子代理的计数；Total 是已经派出的（含排队的），脚本后面还会不会再派不知道。
-// Title 为空的那一组是脚本里没归到阶段的子代理。
-type WorkflowPhase struct {
-	Title   string `json:"title"`
-	Total   int    `json:"total"`
-	Queued  int    `json:"queued,omitempty"`
-	Running int    `json:"running,omitempty"`
-	Done    int    `json:"done,omitempty"`
-	Failed  int    `json:"failed,omitempty"`
-}
-
-// workflowOf 把进度清单归成各阶段的计数。
-func workflowOf(name string, items []WorkflowItem) *Workflow {
-	w := &Workflow{Name: name}
+// WorkflowOf 把进度清单归成各阶段的计数；name 是工作流的名字。
+func WorkflowOf(name string, items []WorkflowItem) *sessionproto.Workflow {
+	w := &sessionproto.Workflow{Name: name, Phases: []sessionproto.WorkflowPhase{}}
 	at := map[int]int{} // 阶段序号 → 在 Phases 里的下标
-	phase := func(index int, title string) *WorkflowPhase {
+	phase := func(index int, title string) *sessionproto.WorkflowPhase {
 		i, ok := at[index]
 		if !ok {
 			i = len(w.Phases)
 			at[index] = i
-			w.Phases = append(w.Phases, WorkflowPhase{Title: title})
+			w.Phases = append(w.Phases, sessionproto.WorkflowPhase{Title: title})
 		}
 		return &w.Phases[i]
 	}
@@ -83,22 +69,19 @@ func workflowOf(name string, items []WorkflowItem) *Workflow {
 		}
 		p := phase(it.PhaseIndex, it.PhaseTitle)
 		p.Total++
+		w.Tokens += it.Tokens
 		switch {
 		case it.State == "done":
 			p.Done++
 		case it.State == "error":
 			p.Failed++
 		case it.StartedAt == 0:
-			p.Queued++
+			p.Queued = append(p.Queued, it.Label)
 		default:
 			p.Running++
 		}
 	}
 	return w
-}
-
-func sameWorkflow(a, b *Workflow) bool {
-	return a == b || (a != nil && b != nil && a.Name == b.Name && slices.Equal(a.Phases, b.Phases))
 }
 
 // WorkflowAgentLabel 是工作流子代理 agentID 的名字（脚本里给的 label）；不是工作流派出的、或没有名字时为空。

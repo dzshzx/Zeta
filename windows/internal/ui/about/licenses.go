@@ -1,6 +1,7 @@
 package about
 
 import (
+	_ "embed"
 	"errors"
 	"strconv"
 	"strings"
@@ -15,10 +16,16 @@ type License struct {
 	Module  string // 模块路径，Go 标准库是 "Go"
 	Version string
 	file    string // assets 里 licenses/ 下的文件名
+	text    string // 全文直接带在这里的，没有 file
 }
 
 // Text 是许可证全文。
-func (l License) Text() string { return readLicense(l.file) }
+func (l License) Text() string {
+	if l.text != "" {
+		return l.text
+	}
+	return readLicense(l.file)
+}
 
 // zetaLicense 是 Zeta 自己的许可证（Apache-2.0）全文。
 func zetaLicense() string { return readLicense("Zeta") }
@@ -45,8 +52,15 @@ func licenses() ([]License, error) {
 		}
 		out = append(out, License{Where: f[0], Module: f[1], Version: f[2], file: f[3]})
 	}
-	return out, nil
+	return append(out, lucide), nil
 }
+
+// lucide 是工作流与协同队伍用的几个图标（widget/icons/lucide-*.svg），不是 Go 模块，assets 里没有它的许可，单独带着。
+//
+//go:embed lucide-LICENSE.txt
+var lucideLicense string
+
+var lucide = License{Where: "app", Module: "Lucide", Version: "1.77.0", text: lucideLicense}
 
 // Title 是列表里这一项的写法：模块和版本；Go 标准库写成「Go 标准库与运行时 1.27.4」。
 func (l License) Title() string {

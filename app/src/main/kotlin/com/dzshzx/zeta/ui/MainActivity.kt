@@ -63,6 +63,7 @@ import com.dzshzx.zeta.ui.tasks.AgentTreeBoardScreen
 import com.dzshzx.zeta.ui.tasks.AllConversations
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksScreen
 import com.dzshzx.zeta.ui.tasks.SwarmBoardScreen
+import com.dzshzx.zeta.ui.tasks.WorkflowScreen
 import java.lang.ref.WeakReference
 
 class MainActivity : ComponentActivity() {
@@ -328,6 +329,9 @@ internal fun ZetaApp(conversationRequests: Int) {
                     onOpenTasks = { pages.open(AppPage.Tasks(it)) },
                     onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
                     onOpenAgentTree = { pages.open(AppPage.AgentTreeBoard(it)) },
+                    onOpenWorkflow = { conversation, run ->
+                        pages.open(AppPage.Workflow(conversation, run))
+                    },
                     onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
                     onOpenSubagent = { conversation, use ->
                         pages.open(AppPage.Subagent(conversation, use))
@@ -420,6 +424,16 @@ internal fun ZetaApp(conversationRequests: Int) {
             is AppPage.AgentTreeBoard ->
                 AgentTreeBoardScreen(
                     conversationKey = page.conversationKey,
+                    onBack = { pages.close(page) },
+                    onOpenConversation = { key ->
+                        conversations.openConversation(key)
+                        showChat()
+                    },
+                )
+            is AppPage.Workflow ->
+                WorkflowScreen(
+                    conversationKey = page.conversation,
+                    runId = page.run,
                     onBack = { pages.close(page) },
                     onOpenConversation = { key ->
                         conversations.openConversation(key)

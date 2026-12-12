@@ -43,12 +43,9 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextTag
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
@@ -62,18 +59,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal data class SwarmFeedCallbacks(
     val memberFilter: String,
     val channelFilter: String,
-    val followingLatest: Boolean,
     val loadingEarlier: Boolean,
     val highlightedSeq: Int?,
     val statusHint: String?,
+    val earlierError: String?,
     val onSelectMember: (String) -> Unit,
     val onSelectChannel: (String) -> Unit,
-    val onToggleFollow: () -> Unit,
     val onLoadEarlier: () -> Unit,
     val onLocateSeq: (Int) -> Unit,
 )
 
-/** 「消息板」页的列表项：筛选芯片条、可选提示条、加载更早按钮与帖子卡片列表。 */
+/** 「消息板」页的列表项：筛选芯片条、可选提示条和帖子卡片。[displayedMessages] 已经是新的在上，更早的往下翻，加载更早的按钮在最后。 */
 internal fun LazyListScope.swarmFeedItems(
     board: SwarmPage,
     displayedMessages: List<SwarmMessage>,
@@ -81,19 +77,13 @@ internal fun LazyListScope.swarmFeedItems(
 ) {
     val channels = board.visibleChannels
     item(key = "feed-filters") {
-        val members =
-            remember(board.filterChoices, board.members, board.messages) {
-                board.filterChoices.ifEmpty { memberFilterChoices(board) }
-            }
         SwarmFeedFilterSection(
-            members = members,
+            members = board.filterChoices,
             channels = channels,
             memberFilter = callbacks.memberFilter,
             channelFilter = callbacks.channelFilter,
-            followingLatest = callbacks.followingLatest,
             onSelectMember = callbacks.onSelectMember,
             onSelectChannel = callbacks.onSelectChannel,
-            onToggleFollow = callbacks.onToggleFollow,
         )
     }
     if (!callbacks.statusHint.isNullOrBlank()) {
@@ -101,15 +91,6 @@ internal fun LazyListScope.swarmFeedItems(
             ListNotice(
                 text = callbacks.statusHint,
                 tone = StatusTone.Neutral,
-            )
-        }
-    }
-    if (board.omitted > 0) {
-        item(key = "feed-earlier") {
-            SwarmLoadEarlierRow(
-                omitted = board.omitted,
-                loading = callbacks.loadingEarlier,
-                onClick = callbacks.onLoadEarlier,
             )
         }
     }
@@ -124,11 +105,16 @@ internal fun LazyListScope.swarmFeedItems(
                 }
             }
         }
+        swarmEarlierItems(board, callbacks)
         return
     }
     itemsIndexed(
         displayedMessages,
-        key = { index, msg -> if (msg.seq > 0) "msg:${msg.seq}" else "msg:unseq:$index" },
+        // 没有序号的按从旧到新第几条记，上面来了新帖子不会变
+        key = { index, msg ->
+            if (msg.seq > 0) "msg:${msg.seq}"
+            else "msg:unseq:${displayedMessages.lastIndex - index}"
+        },
     ) { _, msg ->
         SwarmPostCard(
             msg = msg,
@@ -136,15 +122,23 @@ internal fun LazyListScope.swarmFeedItems(
             onLocateSeq = callbacks.onLocateSeq,
         )
     }
+    swarmEarlierItems(board, callbacks)
 }
 
-private fun memberFilterChoices(board: SwarmPage): List<String> {
-    val names = LinkedHashSet<String>()
-    board.members.forEach { if (it.name.isNotBlank()) names += it.name }
-    if (names.isEmpty()) {
-        board.messages.forEach { if (it.agent.isNotBlank()) names += it.agent }
+private fun LazyListScope.swarmEarlierItems(board: SwarmPage, callbacks: SwarmFeedCallbacks) {
+    if (board.omitted <= 0) return
+    item(key = "feed-earlier") {
+        SwarmLoadEarlierRow(
+            omitted = board.omitted,
+            loading = callbacks.loadingEarlier,
+            onClick = callbacks.onLoadEarlier,
+        )
     }
-    return names.toList()
+    if (!callbacks.earlierError.isNullOrBlank()) {
+        item(key = "feed-earlier-error") {
+            ListNotice(text = callbacks.earlierError, tone = StatusTone.Neutral)
+        }
+    }
 }
 
 @Composable
@@ -153,52 +147,36 @@ private fun SwarmFeedFilterSection(
     channels: List<SwarmChannel>,
     memberFilter: String,
     channelFilter: String,
-    followingLatest: Boolean,
     onSelectMember: (String) -> Unit,
     onSelectChannel: (String) -> Unit,
-    onToggleFollow: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val scroll = rememberScrollState()
-            Row(
-                modifier = Modifier.weight(1f).horizontalScroll(scroll),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SelectPill(
-                    text = Strings.swarmFilterAll(),
-                    selected = memberFilter.isEmpty(),
-                    onClick = { onSelectMember("") },
-                )
-                members.forEach { name ->
-                    SelectPill(
-                        text = name,
-                        selected = memberFilter.equals(name, ignoreCase = true),
-                        onClick = {
-                            val next =
-                                if (memberFilter.equals(name, ignoreCase = true)) "" else name
-                            onSelectMember(next)
-                        },
-                    )
-                }
-            }
-            // 跟随最新是开关，不是又一个筛选项：用全应用唯一的开启态图标键，和筛选胶囊的选中样子分开
-            FlatIconButton(
-                icon = ZetaIcons.ArrowDown,
-                contentDescription = Strings.swarmFollowLatest(),
-                size = IconButtonSize.Medium,
-                selected = followingLatest,
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                onClick = onToggleFollow,
+            SelectPill(
+                text = Strings.swarmFilterAll(),
+                selected = memberFilter.isEmpty(),
+                onClick = { onSelectMember("") },
             )
+            members.forEach { name ->
+                SelectPill(
+                    text = name,
+                    selected = memberFilter.equals(name, ignoreCase = true),
+                    onClick = {
+                        val next = if (memberFilter.equals(name, ignoreCase = true)) "" else name
+                        onSelectMember(next)
+                    },
+                )
+            }
         }
         if (channels.isNotEmpty()) {
             SwarmChannelFilterRow(
@@ -264,8 +242,6 @@ private fun SwarmPostCard(
     val targetBg = if (highlighted) colors.primary.copy(alpha = 0.14f) else cardSurfaceColor()
     val containerColor by animateColorAsState(targetBg, label = "swarm-post-bg")
     val isBrief = msg.kind.equals("brief", ignoreCase = true)
-    // 左侧色条标出成员自己发的帖子，协调者的交办和频道变更不带。色条画在内容左边的留白里，带不带色条的卡片内容左缘一样
-    val showAccentBar = !isBrief && msg.control == null
 
     Box(
         modifier =
@@ -273,7 +249,6 @@ private fun SwarmPostCard(
                 .padding(horizontal = 12.dp)
                 .padding(bottom = 12.dp)
                 .cardSurface(containerColor)
-                .then(if (showAccentBar) Modifier.boardAccentBar(colors.primary) else Modifier)
                 .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

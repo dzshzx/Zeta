@@ -32,7 +32,7 @@ func TestBackgroundDispatchedThisTurnByTurnStart(t *testing.T) {
 	// Antigravity 的开始时刻只精确到秒：与本轮开始同一秒的根节点也算本轮
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"agent_tree":{"totalNodes":2,"roots":[` + doneRoot + `,{"id":"r2","role":"新审查","status":"completed","startedAt":200000}]}}`))
 	bg := conv.Background()
-	if !bg.Active || bg.Running != 0 || bg.Lane != 1 || bg.Total != 2 || bg.Tone != BackgroundToneRunning {
+	if !bg.Active || bg.Running != 0 || bg.Rest != 1 || bg.Total != 2 || bg.Tone != BackgroundToneRunning {
 		t.Fatalf("本轮派出过且本轮未结束：应活跃，got %+v", bg)
 	}
 

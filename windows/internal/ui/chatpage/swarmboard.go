@@ -14,12 +14,13 @@ import (
 
 const swarmHighlightDuration = 2 * time.Second
 
-// swarmMessagesBody 是看板的「消息板」页：顶部成员/频道筛选与跟随最新开关，中间可虚拟滚动的帖子卡片流，
-// 底部自然预留后续发帖输入区的挂载位。
-func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
+// swarmMessagesBody 是看板的「消息板」：顶部按成员、频道筛选，下面是可虚拟滚动的帖子，最新的在最上面。notices 为真时先写看板的告示（并排时左边已经写了）。
+func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard, notices bool) {
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
-			swarmBoardNotices(c, v, board)
+			if notices {
+				swarmBoardNotices(c, v, board)
+			}
 			if v.earlierError != "" {
 				ui.Column(c).FillWidth().Padding(0, 16, 6, 16).Children(func() {
 					widget.Notice(c, locales.SwarmLoadEarlierFailed(v.earlierError), widget.Failure)
@@ -54,17 +55,12 @@ func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 		v.reconcileChannelFilter(channels)
 	}
 
-	ui.Column(c).FillWidth().Padding(10, 16, 6, 16).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				swarmFilterChip(c, locales.SwarmFilterAll(), v.filterMember == "", func() { v.setFilter("", v.filterChannel) })
-				for _, name := range members {
-					selected := strings.EqualFold(v.filterMember, name)
-					memberName := name
-					swarmFilterChip(c, memberName, selected, func() { v.setFilter(memberName, v.filterChannel) })
-				}
-			})
-			boardFollowLatestSwitch(c, &v.followLatest, v.setFollowLatest)
+	ui.Column(c).FillWidth().Padding(12, 16, 6, 16).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			swarmFilterChip(c, locales.SwarmFilterAll(), v.filterMember == "", func() { v.setFilter("", v.filterChannel) })
+			for _, name := range members {
+				swarmFilterChip(c, name, strings.EqualFold(v.filterMember, name), func() { v.setFilter(name, v.filterChannel) })
+			}
 		})
 		if len(channels) > 0 {
 			swarmChannelFilterRow(c, v, channels)
@@ -95,18 +91,13 @@ func (v *swarmView) setFilter(member, channel string) {
 	v.locate.Cancel()
 }
 
-func (v *swarmView) setFollowLatest(on bool) {
-	v.followLatest = on
-	v.msgList.FollowEnd = on
-	if on {
-		// 跟随最新优先于尚未完成的 #序号 定位。
-		v.pendingScrollSeq = 0
-		v.locate.Cancel()
-		v.scrollPending = true
-		v.msgList.ScrollToEnd()
-	} else {
-		v.scrollPending = false
+// lineup 是看板的成员与分工，看板没变时不重排。
+func (v *swarmView) lineup(board chat.SwarmBoard, lang string) chat.SwarmLineup {
+	if board.Rev > 0 && v.cachedLineupRev == board.Rev && v.cachedLineupLang == lang {
+		return v.cachedLineup
 	}
+	v.cachedLineupRev, v.cachedLineupLang, v.cachedLineup = board.Rev, lang, board.Lineup(lang)
+	return v.cachedLineup
 }
 
 func (v *swarmView) filterMeta(board chat.SwarmBoard) (members, channels []string) {
@@ -170,51 +161,47 @@ func filterSwarmBoardMessages(board chat.SwarmBoard, member, channel string) []c
 
 func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
 	msgs := v.filteredMessages(board)
+	// 中枢按先后给，这里倒过来画：第 0 行是最新的
+	at := func(row int) int { return len(msgs) - 1 - row }
+	// 停在最上面时新消息直接出现在眼前；往下翻着时钉住正看的那条
+	first, last := v.msgList.Visible()
+	v.msgList.KeepOffset = last >= first && first == 0
 	if v.pendingScrollSeq > 0 {
 		if idx := chat.FindSwarmSeq(msgs, v.pendingScrollSeq); idx >= 0 {
-			v.msgList.ScrollTo(idx, ui.Center)
+			v.msgList.ScrollTo(at(idx), ui.Center)
 			v.pendingScrollSeq = 0
 		}
 	}
-	v.msgList.FollowEnd = v.followLatest
 	v.msgList.Key = func(row int) any {
-		if row >= 0 && row < len(msgs) && msgs[row].Seq > 0 {
-			return msgs[row].Seq
+		if i := at(row); i >= 0 && i < len(msgs) && msgs[i].Seq > 0 {
+			return msgs[i].Seq
 		}
-		return "unseq/" + strconv.Itoa(row)
+		return "unseq/" + strconv.Itoa(at(row))
 	}
-
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		list := ui.List(c.Key("swarm/messages"), &v.msgList, len(msgs), func(row int) {
-			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Children(func() {
-				if row == 0 && board.Omitted > 0 {
-					a.swarmLoadEarlierButton(c, p, v, board.Omitted)
-				}
-				a.swarmMessageSegment(c, p, v, msgs[row], row, row == 0, row == len(msgs)-1)
-			})
-		})
-		list.Children(func() {
-			if len(msgs) == 0 {
-				ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Children(func() {
-					if board.Omitted > 0 {
-						a.swarmLoadEarlierButton(c, p, v, board.Omitted)
-					}
-					emptyText := locales.SwarmMessagesEmpty()
-					if v.filterMember != "" || v.filterChannel != "" {
-						emptyText = locales.SwarmMessagesFilteredEmpty()
-					}
-					widget.Group(c, "", "", func(l *widget.List) { l.Message(emptyText) })
-				})
+	list := ui.List(c.Key("swarm/messages"), &v.msgList, len(msgs), func(row int) {
+		ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Children(func() {
+			a.swarmMessageCard(c, p, v, msgs[at(row)], at(row))
+			if row == len(msgs)-1 && board.Omitted > 0 {
+				a.swarmLoadEarlierButton(c, p, v, board.Omitted)
 			}
 		})
-		list.Grow(1).MinHeight(0).Padding(4, 0, 24, 0).Label(locales.SwarmMessagesListLabel())
+	})
+	list.Children(func() {
 		if len(msgs) > 0 {
-			syncBoardFollowState(&v.msgList, &v.followLatest, &v.scrollPending)
+			return
 		}
-		boardBackToLatestOverlay(c, boardShowBackToLatest(&v.msgList, len(msgs), v.followLatest), locales.SwarmBackToLatest(), func() {
-			v.setFollowLatest(true)
+		ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Children(func() {
+			emptyText := locales.SwarmMessagesEmpty()
+			if v.filterMember != "" || v.filterChannel != "" {
+				emptyText = locales.SwarmMessagesFilteredEmpty()
+			}
+			widget.Group(c, "", "", func(l *widget.List) { l.Message(emptyText) })
+			if board.Omitted > 0 {
+				a.swarmLoadEarlierButton(c, p, v, board.Omitted)
+			}
 		})
 	})
+	list.Grow(1).MinHeight(0).Padding(4, 0, 24, 0).Label(locales.SwarmMessagesListLabel())
 }
 
 func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, omitted int) {
@@ -231,17 +218,18 @@ func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, 
 	})
 }
 
-func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage, row int, first, last bool) {
+// swarmMessageCard 是一条帖子，一条一张卡；i 是它在帖子里的下标。
+func (a *Page) swarmMessageCard(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage, i int) {
 	k := widget.Of(c)
-	fill := k.Card
+	surface := widget.CardSurface(k)
 	if m.Seq > 0 && m.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) {
-		fill = widget.StatusFill(k, widget.StatusRunning)
+		surface.Fill = widget.StatusFill(k, widget.StatusRunning)
 	}
 	key := strconv.Itoa(m.Seq)
 	if m.Seq <= 0 {
-		key = "unseq/" + strconv.Itoa(row)
+		key = "unseq/" + strconv.Itoa(i)
 	}
-	boardMessageSegment(c, key, fill, first, last, func() {
+	surface.Paint(ui.Column(c.Key(key))).Margin(0, 16, 8, 16).Padding(10, 14, 12, 14).Gap(4).Children(func() {
 		swarmMessageHeader(c, m)
 		a.swarmMessageBody(c, p, v, m)
 	})
@@ -378,7 +366,6 @@ func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
 				v.filterMember = ""
 				v.filterChannel = ""
 			}
-			v.setFollowLatest(false)
 			v.pendingScrollSeq = seq
 			v.highlightSeq = seq
 			v.highlightUntil = a.now().Add(swarmHighlightDuration)

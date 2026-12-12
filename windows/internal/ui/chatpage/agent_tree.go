@@ -452,7 +452,7 @@ func (a *Page) agentTreeMessagesStream(c *ui.Context, p *chatPane, v *agentTreeV
 		if len(msgs) > 0 {
 			syncBoardFollowState(&v.msgList, &v.followLatest, &v.scrollPending)
 		}
-		boardBackToLatestOverlay(c, boardShowBackToLatest(&v.msgList, len(msgs), v.followLatest), locales.SwarmBackToLatest(), func() {
+		boardBackToLatestOverlay(c, boardShowBackToLatest(&v.msgList, len(msgs), v.followLatest), locales.BoardBackToLatest(), func() {
 			v.setFollowLatest(true)
 		})
 	})

@@ -99,7 +99,7 @@ const maxStopSummaryTitleRunes = 80
 // stopSummary 是停止确认框里的说明：是哪个任务；子代理停下后 Claude 会接着处理。
 func stopSummary(t tasks.Task) string {
 	title := clipRunes(taskTitle(t), maxStopSummaryTitleRunes)
-	if t.Kind == tasks.KindAgent {
+	if t.Kind == tasks.KindAgent && t.Workflow == nil {
 		return locales.TasksStopAgentNote(title)
 	}
 	return title

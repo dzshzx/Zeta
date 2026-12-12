@@ -1,0 +1,80 @@
+package chat
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+func crewState() State {
+	return State{Process: true, Session: "s",
+		Swarm: &coreapi.SwarmState{Title: "耗电治理", WorkingCount: 1, Members: []coreapi.SwarmMember{
+			{Name: "coordinator", Role: "coordinator", Kind: sessionproto.SwarmKindCoordinator, Status: "waiting", ConversationID: "s"},
+			{Name: "a-monitor", Role: "monitor", Kind: sessionproto.SwarmKindMonitor, Status: "waiting", ConversationID: "c0"},
+			{Name: "bg-power", Role: "worker", Kind: sessionproto.SwarmKindBuild, Identity: "后台耗电作者", Status: "working", ConversationID: "c1"},
+			{Name: "old", Role: "worker", Status: "killed", ConversationID: "c2"},
+			{Name: "verifier", Role: "worker", Status: "waiting", ConversationID: "c3", AlertKind: "quota"},
+		}},
+		AgentTree: &coreapi.AgentTreeState{Roots: []coreapi.AgentTreeRootSummary{{ID: "c1", Swarm: true, Status: sessionproto.AgentNodeRunning, Activity: "运行\ngo test"}}},
+	}
+}
+
+func TestSwarmCrew(t *testing.T) {
+	s := crewState()
+	want := &SwarmCrew{Title: "耗电治理", Live: true, Record: "进行中", Members: []SwarmCrewMember{
+		{Name: "coordinator", Identity: "协调者", Kind: "coordinator"},
+		{Name: "bg-power", Identity: "后台耗电作者", Kind: "build", ID: "c1", Working: true, Activity: "运行 go test"},
+		{Name: "verifier", Kind: "member", ID: "c3", Alert: "额度用完", AlertSeverity: SwarmAlertSeverityWarning},
+		{Name: "a-monitor", Identity: "巡检员", Kind: "monitor", ID: "c0"},
+	}}
+	if got := s.SwarmCrew("zh-Hans"); !reflect.DeepEqual(got, want) {
+		t.Errorf("队伍\n%+v\n要\n%+v", got, want)
+	}
+	if bg := s.BackgroundStatus(false); bg.Kind != BackgroundKindSwarm || bg.Running != 1 || bg.Rest != 0 {
+		t.Errorf("后台状态：%+v", bg)
+	}
+	s.Process = false
+	if got := s.SwarmCrew("zh-Hans"); got.Live || got.Members[1].Working || got.Record != "3 个成员" {
+		t.Errorf("进程没了：%+v", got)
+	}
+	s = crewState()
+	for i := range s.Swarm.Members[2:] {
+		s.Swarm.Members[2+i].Status = "killed"
+	}
+	if got := s.SwarmCrew("zh-Hans"); got.Live {
+		t.Error("只剩协调者和巡检，队伍就散了")
+	}
+	if (State{}).SwarmCrew("zh-Hans") != nil {
+		t.Error("没有协同队伍")
+	}
+}
+
+// 总览：协调者单列，其余按计划分组；没列进计划的归到其他，已结束的收在最后。
+func TestSwarmLineup(t *testing.T) {
+	b := SwarmBoardFromState(crewState().Swarm)
+	b.Plan = &coreapi.SwarmPlan{Goal: &coreapi.SwarmPlanGoal{Title: "短", Line: "降后台唤醒"}, Tasks: map[string]string{"bg-power": "收窄唤醒锁", "old": "旧的"},
+		Threads: []coreapi.SwarmPlanThread{{Title: "空的", Tasks: []string{"没有这个人"}}, {Title: "后台", Tasks: []string{"bg-power"}}}}
+	shape := func(l SwarmLineup) (out []string) {
+		for _, g := range l.Groups {
+			line := g.Title + ":"
+			for _, m := range g.Members {
+				line += " " + m.Name
+			}
+			out = append(out, line)
+		}
+		return out
+	}
+	l := b.Lineup("zh-Hans")
+	if want := []string{"后台: bg-power", "其他成员: verifier a-monitor", "已结束 · 1: old"}; !reflect.DeepEqual(shape(l), want) {
+		t.Errorf("分组 %q，要 %q", shape(l), want)
+	}
+	if l.Coordinator == nil || l.Coordinator.Name != "coordinator" || l.Assigned != "已交办 3 个成员" || l.Goal != "降后台唤醒" || l.Groups[0].Members[0].Task != "收窄唤醒锁" || !l.Groups[2].Collapsed {
+		t.Errorf("总览：%+v", l)
+	}
+	b.Plan = nil
+	if want := []string{": bg-power verifier a-monitor", "已结束 · 1: old"}; !reflect.DeepEqual(shape(b.Lineup("zh-Hans")), want) {
+		t.Errorf("没有计划就是一份名单：%q", shape(b.Lineup("zh-Hans")))
+	}
+}

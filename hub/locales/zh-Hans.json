@@ -1634,6 +1634,126 @@
       }
     }
   },
+  "recordOngoing": "进行中",
+  "@recordOngoing": {
+    "description": "聊天里工作流、协同队伍那行记录：还在进行。"
+  },
+  "workflowUntitled": "工作流",
+  "@workflowUntitled": {
+    "description": "没有说明也没有名字的工作流的标题。"
+  },
+  "workflowAgentsGroup": "子代理",
+  "@workflowAgentsGroup": {
+    "description": "工作流里没归到任何阶段的子代理的小标题。"
+  },
+  "workflowNotStarted": "未开始",
+  "@workflowNotStarted": {
+    "description": "工作流的阶段还没开始。"
+  },
+  "workflowNotRun": "未执行",
+  "@workflowNotRun": {
+    "description": "工作流已经结束，这个阶段或子代理没跑。"
+  },
+  "mobileWorkflowGone": "找不到这次工作流了",
+  "@mobileWorkflowGone": {
+    "description": "打开工作流页时对话里已经没有这次运行。"
+  },
+  "workflowQueued": "排队中",
+  "@workflowQueued": {
+    "description": "工作流的子代理在排队。"
+  },
+  "workflowFailed": "失败",
+  "@workflowFailed": {
+    "description": "工作流或它的子代理失败。"
+  },
+  "workflowRunningCount": "{count} 个运行中",
+  "@workflowRunningCount": {
+    "description": "工作流进度：在跑的子代理数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "workflowFailedCount": "{count} 个失败",
+  "@workflowFailedCount": {
+    "description": "工作流进度：失败的子代理数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "workflowAgentCount": "{count} 个子代理",
+  "@workflowAgentCount": {
+    "description": "工作流结束后的记录：一共派了几个子代理。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "11"
+      }
+    }
+  },
+  "workflowTokens": "共 {tokens} Token",
+  "@workflowTokens": {
+    "description": "工作流各子代理用量之和。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "715K"
+      }
+    }
+  },
+  "workflowAgentTokens": "{tokens} Token",
+  "@workflowAgentTokens": {
+    "description": "工作流一个子代理的用量。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "41K"
+      }
+    }
+  },
+  "swarmUntitled": "协同队伍",
+  "@swarmUntitled": {
+    "description": "没有标题的协同队伍。"
+  },
+  "swarmMemberCount": "{count} 个成员",
+  "@swarmMemberCount": {
+    "description": "聊天里协同队伍那行记录：结束后写成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "6"
+      }
+    }
+  },
+  "swarmAssigned": "已交办 {count} 个成员",
+  "@swarmAssigned": {
+    "description": "工作板总览里协调者那张卡片：交办了几个成员。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "6"
+      }
+    }
+  },
+  "swarmOtherMembers": "其他成员",
+  "@swarmOtherMembers": {
+    "description": "工作板总览里没列进计划分组的成员的小标题。"
+  },
+  "swarmEndedMembers": "已结束 · {count}",
+  "@swarmEndedMembers": {
+    "description": "工作板总览里已结束的成员的小标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
   "accountsExtraUsage": "额外用量",
   "@accountsExtraUsage": {
     "description": "额度列表里带预付余额的额外付费额度行标题。"

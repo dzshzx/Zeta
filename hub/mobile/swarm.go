@@ -32,46 +32,6 @@ type (
 	}
 )
 
-// SwarmMemberView 是移动端看板中的单个成员，在 coreapi.SwarmBoardMember 基础上附带已按当前界面语言填好的状态、展示状态、角色文案、模型显示名、已终止标记与告警严重度。
-type SwarmMemberView struct {
-	coreapi.SwarmBoardMember
-	StatusText        string `json:"statusText"`
-	DisplayStatusText string `json:"displayStatusText"`
-	RoleText          string `json:"roleText,omitempty"`
-	ModelName         string `json:"modelName,omitempty"`
-	Terminated        bool   `json:"terminated,omitempty"`
-	AlertSeverity     string `json:"alertSeverity,omitempty"`
-}
-
-// ChatSwarm 是对话状态里的协同工作板（Chat.Swarm）：核心的 conv.state.swarm，成员带按界面语言写好的状态文字。
-type ChatSwarm struct {
-	coreapi.SwarmState
-	Members []ChatSwarmMember `json:"members"`
-}
-
-// ChatSwarmMember 是 ChatSwarm 的一个成员，StatusText 是状态按界面语言出好的字（同看板上的说法），ModelName 是解析好的模型显示名。
-type ChatSwarmMember struct {
-	coreapi.SwarmMember
-	StatusText string `json:"statusText"`
-	ModelName  string `json:"modelName,omitempty"`
-}
-
-// chatSwarm 把核心的协同工作板状态 s 按界面语言 locale 填好状态文字与模型显示名；members 至少是空数组（界面按数组解码）。
-func chatSwarm(s *coreapi.SwarmState, locale string, modelLists ...[]chat.ModelOption) *ChatSwarm {
-	if s == nil {
-		return nil
-	}
-	out := &ChatSwarm{SwarmState: *s, Members: make([]ChatSwarmMember, len(s.Members))}
-	for i, m := range s.Members {
-		out.Members[i] = ChatSwarmMember{
-			SwarmMember: m,
-			StatusText:  chat.SwarmStatusText(m.Status, locale),
-			ModelName:   chat.ModelName(m.Model, modelLists...),
-		}
-	}
-	return out
-}
-
 // SwarmAlertView 是移动端看板中的一条告警，在 coreapi.SwarmAlert 基础上附带已按当前界面语言填好的展示文案与归并严重度（ConversationID 已补齐）。
 type SwarmAlertView struct {
 	coreapi.SwarmAlert
@@ -79,7 +39,7 @@ type SwarmAlertView struct {
 	Severity string `json:"severity,omitempty"`
 }
 
-// SwarmPage 是 swarm 方法的结果：合并并整理好的协同工作板状态，所有展示文案、名册分组排序、顶栏副摘要与帖子词法切分已填好。
+// SwarmPage 是 swarm 方法的结果：合并并整理好的协同工作板状态，展示文案、成员分组、顶栏副摘要与帖子词法切分已填好。
 type SwarmPage struct {
 	Watched           bool                     `json:"watched"`
 	Loaded            bool                     `json:"loaded"`
@@ -102,14 +62,12 @@ type SwarmPage struct {
 	LastPostTime      string                   `json:"lastPostTime,omitempty"`
 	MemberFilter      string                   `json:"memberFilter,omitempty"`
 	FilterChoices     []string                 `json:"filterChoices"`
-	Plan              *coreapi.SwarmPlan       `json:"plan,omitempty"`
 	Channels          []coreapi.SwarmChannel   `json:"channels"`
 	VisibleChannels   []coreapi.SwarmChannel   `json:"visibleChannels"`
 	Alerts            []SwarmAlertView         `json:"alerts"`
-	Members           []SwarmMemberView        `json:"members"`
-	ActiveMembers     []SwarmMemberView        `json:"activeMembers"`
-	TerminatedMembers []SwarmMemberView        `json:"terminatedMembers"`
 	Messages          []chat.SwarmBoardMessage `json:"messages"`
+	// Lineup 是总览：协调者和按计划分好组的成员。
+	Lineup chat.SwarmLineup `json:"lineup"`
 }
 
 // SwarmEarlierReply 是 swarm.earlier 方法的结果：
@@ -129,23 +87,23 @@ type SwarmEarlierReply struct {
 
 func init() {
 	convReading("swarm", func(c *Core, conv *chat.Conversation, p swarmParams) (any, error) {
-		return buildSwarmPage(conv.SwarmBoard(), p.Member, i18n.Locale(), c.convModelLists(conv)...), nil
+		return buildSwarmPage(conv.SwarmBoard(), p.Member, i18n.Locale()), nil
 	})
 	blocking("swarm.earlier", func(c *Core, p swarmEarlierParams) (any, error) {
 		return c.runConvBlocking(p.ConvID, chatOpTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
-			return handleSwarmEarlier(ctx, conv, p, c.convModelListsBlocking(conv)...)
+			return handleSwarmEarlier(ctx, conv, p)
 		})
 	})
 }
 
-func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEarlierParams, modelLists ...[]chat.ModelOption) (any, error) {
+func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEarlierParams) (any, error) {
 	locale := i18n.Locale()
 	if p.LocateSeq > 0 {
 		loc, err := conv.LocateSwarmSeq(ctx, p.LocateSeq)
 		if err != nil {
 			return nil, err
 		}
-		page := buildSwarmPage(loc.Board, p.Member, locale, modelLists...)
+		page := buildSwarmPage(loc.Board, p.Member, locale)
 		idx := loc.Index
 		if strings.TrimSpace(p.Member) != "" {
 			idx = chat.FindSwarmSeq(page.Messages, p.LocateSeq)
@@ -174,38 +132,11 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 		BoardEpoch:  res.BoardEpoch,
 		Stale:       res.Stale,
 		LocateIndex: -1,
-		Board:       buildSwarmPage(conv.SwarmBoard(), p.Member, locale, modelLists...),
+		Board:       buildSwarmPage(conv.SwarmBoard(), p.Member, locale),
 	}, nil
 }
 
-func projectSwarmMembers(src []chat.SwarmBoardMember, locale string, modelLists ...[]chat.ModelOption) []SwarmMemberView {
-	out := make([]SwarmMemberView, len(src))
-	for i, m := range src {
-		out[i] = SwarmMemberView{
-			SwarmBoardMember:  m.SwarmBoardMember,
-			StatusText:        m.StatusText(locale),
-			DisplayStatusText: m.DisplayStatusText(locale),
-			RoleText:          m.RoleText(locale),
-			ModelName:         chat.ModelName(m.Model, modelLists...),
-			Terminated:        m.Terminated,
-			AlertSeverity:     m.AlertSeverity,
-		}
-	}
-	return out
-}
-
-func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]chat.ModelOption) SwarmPage {
-	active := projectSwarmMembers(b.ActiveMembers, locale, modelLists...)
-	terminated := projectSwarmMembers(b.TerminatedMembers, locale, modelLists...)
-	var members []SwarmMemberView
-	if len(active) > 0 || len(terminated) > 0 || len(b.Members) == 0 {
-		members = slices.Concat(active, terminated)
-		if members == nil {
-			members = []SwarmMemberView{}
-		}
-	} else {
-		members = projectSwarmMembers(b.Members, locale, modelLists...)
-	}
+func buildSwarmPage(b chat.SwarmBoard, member, locale string) SwarmPage {
 	alerts := make([]SwarmAlertView, len(b.Alerts))
 	for i, a := range b.Alerts {
 		alerts[i] = SwarmAlertView{
@@ -250,13 +181,10 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]ch
 		LastPostTime:      b.LastPostTime,
 		MemberFilter:      filter,
 		FilterChoices:     filterChoices,
-		Plan:              b.Plan,
 		Channels:          channels,
 		VisibleChannels:   visibleChannels,
 		Alerts:            alerts,
-		Members:           members,
-		ActiveMembers:     active,
-		TerminatedMembers: terminated,
 		Messages:          msgs,
+		Lineup:            b.Lineup(locale),
 	}
 }

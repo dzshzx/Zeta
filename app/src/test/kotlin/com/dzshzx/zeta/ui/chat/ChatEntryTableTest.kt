@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.CrewSamples
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.ZetaApp
@@ -107,7 +108,7 @@ class ChatEntryTableTest : ComposeUiTest() {
         BackgroundStatus(
             active = true,
             running = 2,
-            lane = 2,
+            rest = 2,
             total = 3,
             hasEntries = true,
             tone = "running",
@@ -250,6 +251,39 @@ class ChatEntryTableTest : ComposeUiTest() {
                 cards = listOf(SheetCardKind.Tasks, SheetCardKind.Screen),
             ),
             Row(
+                "只有工作流",
+                {
+                    it.copy(
+                        process = true,
+                        workflows = listOf(CrewSamples.run),
+                        tasks =
+                            listOf(
+                                BackgroundTask(
+                                    id = "wf-1",
+                                    type = "local_workflow",
+                                    kind = TaskKind.Other,
+                                    description = "按清单清理四个仓并审查返修",
+                                    command = null,
+                                    agentType = null,
+                                    toolUseId = "tu-wf",
+                                    startedAt = 0L,
+                                ),
+                            ),
+                        background =
+                            BackgroundStatus(
+                                active = true,
+                                running = 2,
+                                total = 10,
+                                hasEntries = true,
+                            ),
+                    )
+                },
+                lane = null,
+                todoPill = false,
+                menu = 10,
+                cards = listOf(SheetCardKind.Workflow),
+            ),
+            Row(
                 "没有标题",
                 { it.copy(title = "") },
                 lane = null,
@@ -285,6 +319,28 @@ class ChatEntryTableTest : ComposeUiTest() {
             assertEquals("${row.name}：抽屉卡片", row.cards, cards.map { it.kind })
             assertEntriesUnique(row.name, cards)
         }
+    }
+
+    /** 工作流在抽屉里：一次时整行直达，几次时逐行各自直达；行里写此刻的阶段或最后的结果。 */
+    @Test
+    fun workflowCardLeadsToEachRun() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("工作流", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        conv.core { it.copy(workflows = listOf(CrewSamples.run)) }
+        val single = buildAgentsSheetCards(conv, null).single()
+        assertEquals(SheetTarget.Workflow("wf-1"), single.rowTarget)
+        assertEquals("审查 3/6", single.subtitle)
+        conv.core {
+            it.copy(workflows = listOf(CrewSamples.run.copy(id = "wf-2"), CrewSamples.finished))
+        }
+        val several = buildAgentsSheetCards(conv, null).single()
+        assertNull(several.rowTarget)
+        assertEquals(
+            listOf(SheetTarget.Workflow("wf-2"), SheetTarget.Workflow("wf-1")),
+            several.rows.map { it.target },
+        )
+        assertEquals(CrewSamples.finished.record, several.rows.last().detail)
     }
 
     /** 失败只在抽屉里显示，泳道不显示：根节点都结束了时执行树卡片收成一行，圆点是告警色，副标题带告警数。 */
@@ -380,8 +436,7 @@ class ChatEntryTableTest : ComposeUiTest() {
                 it.copy(
                     process = true,
                     agentTree = tree(*runningRoots, running = true),
-                    swarm =
-                        SwarmState(members = listOf(SwarmMember(name = "m", status = "working"))),
+                    swarm = SwarmState(members = listOf(SwarmMember())),
                     tasks = listOf(task),
                     background = runningBg.copy(order = order),
                 )

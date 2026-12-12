@@ -356,6 +356,20 @@ internal object ThirdParty {
                     note = Strings.thirdPartyKatexNote(RATEX_VERSION, KATEX_FONTS.size),
                 ),
                 Component(
+                    name = "Lucide",
+                    version = "1.77.0",
+                    // server 一个取自 Feather，仍是 MIT
+                    license = "ISC AND MIT",
+                    url = "https://github.com/lucide-icons/lucide",
+                    copyright =
+                        listOf(
+                            "Copyright (c) 2026 Lucide Icons and Contributors",
+                            "Copyright (c) 2013-present Cole Bemis",
+                        ),
+                    note = Strings.thirdPartyLucideNote(),
+                    files = listOf(APP_SOURCES + "ui/components/miuix/ZetaIcons.kt"),
+                ),
+                Component(
                     name = Strings.thirdPartyRatexRust(),
                     version = Strings.thirdPartyWithRatex(RATEX_VERSION),
                     license = "Apache-2.0 AND MIT AND Unicode-3.0",

@@ -508,6 +508,8 @@ func buildSwarmBoardMeta(snap *sessionproto.SwarmSnapshot) swarmBoardMeta {
 		members[i] = sessionproto.SwarmBoardMember{
 			Name:           m.Name,
 			Role:           m.Role,
+			Identity:       m.Identity,
+			Kind:           m.Kind,
 			Model:          m.Model,
 			Status:         m.Status,
 			WakeMode:       m.WakeMode,

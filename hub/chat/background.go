@@ -19,9 +19,18 @@ const (
 
 // 「后台与多代理」里的几类入口（BackgroundStatus.Order 的取值）。
 const (
-	BackgroundEntryTree  = "tree"
-	BackgroundEntrySwarm = "swarm"
-	BackgroundEntryTasks = "tasks"
+	BackgroundEntryWorkflow = "workflow"
+	BackgroundEntryTree     = "tree"
+	BackgroundEntrySwarm    = "swarm"
+	BackgroundEntryTasks    = "tasks"
+)
+
+// 在跑的是哪一类（BackgroundStatus.Kind 的取值），决定胶囊上写「工作流 N」「协同 N」「代理 N」还是「后台 N」。
+const (
+	BackgroundKindWorkflow = "workflow"
+	BackgroundKindSwarm    = "swarm"
+	BackgroundKindAgents   = "agents"
+	BackgroundKindMixed    = "mixed" // 有不是代理的后台任务
 )
 
 // BackgroundStatus 是聊天页「后台与多代理」各入口共用的投影：输入框上方泳道、「⋮」菜单项与抽屉标题都只读它。
@@ -30,16 +39,19 @@ type BackgroundStatus struct {
 	// Active：后台活跃。执行树、工作板或普通后台任务有东西在跑，有根节点在等子代理或工作板，或本轮派出过子代理且本轮未结束。
 	// 失败只影响 Tone，不影响 Active。
 	Active bool `json:"active"`
-	// Running 是正在跑的个数（泳道胶囊上的数字），按代理去重，同 State.ActiveBackgroundCount。
+	// Running 是正在跑的个数（桌面端标题栏胶囊上的数字），按代理去重，同 State.ActiveBackgroundCount。
 	Running int `json:"running"`
-	// Lane 是泳道胶囊上的数字：有在跑的就是 Running；没有时依次取本轮派出的根节点数、在等待的根节点数，不显示「代理 0」。
-	Lane int `json:"lane"`
+	// Rest 是手机泳道上的数字，不算工作流和协同队伍（它们另有进度条）：有在跑的就是在跑的个数；没有时依次取本轮派出的根节点数、
+	// 在等待的根节点数；为 0 时不显示。
+	Rest int `json:"rest"`
 	// Total 是菜单项「后台与多代理 · N」与抽屉标题的 N：执行树节点数 + 工作板成员数 + 普通后台任务数，运行与否都不变口径。
 	Total int `json:"total"`
 	// HasEntries：对话里有执行树、工作板或普通后台任务，菜单项据此出现。
 	HasEntries bool `json:"hasEntries"`
-	// AgentsOnly：在跑的或留下的都是代理（执行树、工作板、代理类后台任务），泳道写「代理 N」，否则写「后台 N」。
+	// AgentsOnly：除工作流和协同队伍外，在跑的或留下的都是代理（执行树、代理类后台任务），泳道写「代理 N」，否则写「后台 N」。
 	AgentsOnly bool `json:"agentsOnly"`
+	// Kind 是在跑的是哪一类（BackgroundKind*）：只有一类时写那一类，混着时按 AgentsOnly 写代理或后台。
+	Kind string `json:"kind"`
 	// Tone 是泳道胶囊颜色：running、warning（在跑且有失败）或 neutral。
 	Tone string `json:"tone"`
 	// Activity 是泳道「代理 N」后面那句当前在做的事（单行），没有时为空。
@@ -56,7 +68,17 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	hasSwarm := HasSwarmBoard(s.Swarm)
 	extra := s.ExtraTasks()
 
-	total := 0
+	total, workflows := 0, 0
+	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
+		workflows++
+		n := 0
+		if _, p := s.workflowLive(r, t); p != nil {
+			for _, ph := range p.Phases {
+				n += ph.Total
+			}
+		}
+		total += max(n, 1)
+	})
 	if hasTree {
 		total += max(s.AgentTree.TotalNodes, len(roots))
 	}
@@ -72,14 +94,15 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	}
 	waiting := s.waitingRoots(roots)
 	active := running > 0 || dispatched > 0 || waiting > 0
-	lane := cmp.Or(running, dispatched, waiting)
+	rest := cmp.Or(s.restActive(extra), dispatched, waiting)
 	out := BackgroundStatus{
 		Active:     active,
 		Running:    running,
-		Lane:       lane,
+		Rest:       rest,
 		Total:      total,
-		HasEntries: hasTree || hasSwarm || len(extra) > 0,
+		HasEntries: workflows > 0 || hasTree || hasSwarm || len(extra) > 0,
 		AgentsOnly: !hasNonAgentTask(extra),
+		Kind:       s.backgroundKind(rest, extra),
 		Tone:       BackgroundToneNeutral,
 		Activity:   s.backgroundActivity(roots, extra),
 		Order:      s.BackgroundOrder(hasTree, hasSwarm, extra),
@@ -93,13 +116,40 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	return out
 }
 
+// RestActive 是工作流和协同队伍以外在跑的个数。
+func (s State) RestActive() int { return s.restActive(s.ExtraTasks()) }
+
+// restActive 是 ActiveBackgroundCount 去掉工作流和协同队伍以后的数，extra 是 ExtraTasks。
+func (s State) restActive(extra []tasks.Task) int {
+	rest := State{Process: s.Process, Tasks: extra}
+	if s.AgentTree != nil {
+		rest.AgentTree = &coreapi.AgentTreeState{Roots: s.AgentTree.Roots, ActiveCount: s.AgentTree.ActiveCount}
+	}
+	return rest.ActiveBackgroundCount()
+}
+
+// backgroundKind 是在跑的是哪一类，rest 是工作流和协同队伍以外在跑的个数。
+func (s State) backgroundKind(rest int, extra []tasks.Task) string {
+	workflow := s.workflowsActive() > 0
+	swarm := s.Process && s.Swarm != nil && s.Swarm.WorkingCount > 0
+	switch {
+	case workflow && !swarm && rest == 0:
+		return BackgroundKindWorkflow
+	case swarm && !workflow && rest == 0:
+		return BackgroundKindSwarm
+	case hasNonAgentTask(extra):
+		return BackgroundKindMixed
+	}
+	return BackgroundKindAgents
+}
+
 // HasSwarmBoard 报告协同工作板有东西可看：有成员、多机不支持或读盘出错（错误只有空白不算）。
 func HasSwarmBoard(sw *coreapi.SwarmState) bool {
 	return sw != nil && (len(sw.Members) > 0 || sw.RemoteUnsupported || strings.TrimSpace(sw.ReadError) != "")
 }
 
-// BackgroundOrder 按最近开始的时刻排执行树、工作板与普通后台任务三类入口（即 BackgroundStatus.Order），新的在上；
-// 时刻相同时保持执行树、工作板、后台任务的先后。三类入口有没有由调用方算好传进来，桌面端详情轨每帧画时不必再算一遍。
+// BackgroundOrder 按最近开始的时刻排工作流、执行树、工作板与普通后台任务几类入口（即 BackgroundStatus.Order），新的在上；
+// 时刻相同时保持这里的先后。后三类入口有没有由调用方算好传进来，桌面端详情轨每帧画时不必再算一遍。
 func (s State) BackgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []string {
 	type entry struct {
 		kind string
@@ -107,6 +157,17 @@ func (s State) BackgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []str
 	}
 	treeAt, swarmAt := agentTreeLatestStarts(s.AgentTree, s.Swarm)
 	var list []entry
+	var workflowAt int64 = -1
+	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
+		at := r.StartedAt
+		if t != nil {
+			at = cmp.Or(at, t.StartedAt)
+		}
+		workflowAt = max(workflowAt, at)
+	})
+	if workflowAt >= 0 {
+		list = append(list, entry{BackgroundEntryWorkflow, workflowAt})
+	}
 	if hasTree {
 		list = append(list, entry{BackgroundEntryTree, treeAt})
 	}

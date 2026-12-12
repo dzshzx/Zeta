@@ -1,6 +1,8 @@
 package chatview
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -75,6 +77,38 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 		}
 	}
 	ch.workImages(c, it.Steps)
+}
+
+// Record 是聊天里的一行记录：工作流或协同队伍在这里发起，之后的进度在右侧栏和它自己的页面，这一行只说有过这回事。
+type Record struct {
+	Icon *ui.SVG
+	// Title 是说明，End 是行尾的灰字（「进行中」，或结束后的结果）。
+	Title, End string
+	// Step 是发起它的那一步的 tool_use id；那一组只有这一步时，这一行代替那张步骤卡。空的总是另起一行。
+	Step string
+	// Open 在点了这一行时调。
+	Open func()
+}
+
+// recorded：这一组只有一步，而且记录行说的就是它，不用再画步骤卡。
+func recorded(it items.Item, recs []Record) bool {
+	return len(it.Steps) == 1 && slices.ContainsFunc(recs, func(r Record) bool { return r.Step == it.Steps[0].ID })
+}
+
+// records 画工作组后面的记录行。
+func (ch *Chat) records(c *ui.Context, recs []Record) {
+	k := widget.Of(c)
+	for i, r := range recs {
+		b := ui.ButtonBase(c.Key("record/"+strconv.Itoa(i))).Label(r.Title).Description(r.End).FillWidth().MinHeight(42).Padding(0, 14).Gap(10).
+			AlignItems(ui.Center).MarginY(4).Cursor(ui.CursorPointer).FocusRingOffset(-2).OnClick(r.Open)
+		widget.Surface{Shape: widget.ShapeRow, Fill: k.Card, Edge: k.Divider}.PaintInteractive(c, b)
+		b.Children(func() {
+			ui.Icon(c, r.Icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
+			ui.Text(c, r.Title).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, r.End).FontSize(widget.SizeBodyS).FontFeatures("tnum").TextColor(k.Tertiary).SingleLine().Shrink(0)
+			ui.Icon(c, iconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
+		})
+	}
 }
 
 // syncWorkExpandState 在工作组从单步流式增长到多步（1 → 2+）时，将单步展开状态键同步迁移到整组，避免已展开卡片突然收起。

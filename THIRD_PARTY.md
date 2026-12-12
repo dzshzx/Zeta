@@ -54,6 +54,21 @@ RaTeX 0.1.16 排版公式所用的字体，随其 AAR 打包进 assets/fonts/（
     Copyright (c) 2014-2018 Khan Academy (<www.khanacademy.org>),
     with Reserved Font Names KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur, KaTeX_Main, KaTeX_Math, KaTeX_SansSerif, KaTeX_Script, KaTeX_Size1, KaTeX_Size2, KaTeX_Size3, KaTeX_Size4, KaTeX_Typewriter.
 
+### Lucide
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| 1.77.0 | ISC AND MIT | https://github.com/lucide-icons/lucide |
+
+协同队伍和成员身份的图标（users-round、network、square-pen、telescope、clipboard-check、server、circle-user-round），线宽改成 Zeta 自己的。
+
+    Copyright (c) 2026 Lucide Icons and Contributors
+    Copyright (c) 2013-present Cole Bemis
+
+文件：
+
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt`
+
 ### RaTeX 原生库里的 Rust 代码
 
 | 版本 | 许可证 | 上游 |

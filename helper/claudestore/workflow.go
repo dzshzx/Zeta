@@ -44,11 +44,11 @@ func agentRecordDirs(subDir string) []string {
 
 // claudeWorkflowLaunch 是主对话里 Workflow 调用的结果（toolUseResult）：运行中只有这里说得出任务号和名字。
 type claudeWorkflowLaunch struct {
-	taskID, name, summary string
-	tsMs                  int64
+	toolUseID, taskID, name, summary string
+	tsMs                             int64
 }
 
-func recordClaudeWorkflowLaunch(tuRes fsutil.Obj, tsMs int64, st *claudeTranscriptScan) {
+func recordClaudeWorkflowLaunch(content any, tuRes fsutil.Obj, tsMs int64, st *claudeTranscriptScan) {
 	run := fsutil.AsString(tuRes["runId"])
 	if run == "" || fsutil.AsString(tuRes["taskType"]) != "local_workflow" {
 		return
@@ -56,12 +56,16 @@ func recordClaudeWorkflowLaunch(tuRes fsutil.Obj, tsMs int64, st *claudeTranscri
 	if st.workflowRuns == nil {
 		st.workflowRuns = map[string]claudeWorkflowLaunch{}
 	}
-	st.workflowRuns[run] = claudeWorkflowLaunch{
+	launch := claudeWorkflowLaunch{
 		taskID:  fsutil.AsString(tuRes["taskId"]),
 		name:    fsutil.AsString(tuRes["workflowName"]),
 		summary: fsutil.AsString(tuRes["summary"]),
 		tsMs:    tsMs,
 	}
+	for _, item := range fsutil.AsList(content) {
+		launch.toolUseID = cmp.Or(launch.toolUseID, fsutil.AsString(fsutil.AsObj(item)["tool_use_id"]))
+	}
+	st.workflowRuns[run] = launch
 }
 
 // workflowResult 是 <会话>/workflows/<运行号>.json 里用到的部分。
@@ -243,6 +247,7 @@ func (w workflowRun) nodes(sessionID string, launch claudeWorkflowLaunch, notif 
 		Role:      strings.TrimSpace(cmp.Or(res.Summary, res.WorkflowName)),
 		Label:     strings.TrimSpace(cmp.Or(res.WorkflowName, w.id)),
 		StartedAt: res.StartTime,
+		ToolUseID: launch.toolUseID,
 	}
 	ended := w.res != nil || notif.status != ""
 	var agents []sessionproto.AgentTreeNode
@@ -254,6 +259,11 @@ func (w workflowRun) nodes(sessionID string, launch claudeWorkflowLaunch, notif 
 		}
 	}
 	slices.SortStableFunc(agents, func(a, b sessionproto.AgentTreeNode) int { return cmp.Compare(a.StartedAt, b.StartedAt) })
+	if w.res != nil {
+		self.Workflow = tasks.WorkflowOf(self.Label, w.res.Progress)
+	} else {
+		self.Workflow = workflowOfNodes(self.Label, agents)
+	}
 	running := false
 	for i := range agents {
 		a := &agents[i]
@@ -284,6 +294,32 @@ func (w workflowRun) nodes(sessionID string, launch claudeWorkflowLaunch, notif 
 	return append([]sessionproto.AgentTreeNode{self}, agents...)
 }
 
+// workflowOfNodes 从已经开始的子代理 nodes 归出各阶段的进度：还在跑的运行没有整份清单，排队的和没开始的阶段这里看不到。
+// 不带用量：它每条消息都变，运行中的用量看后台任务的进度。
+func workflowOfNodes(name string, nodes []sessionproto.AgentTreeNode) *sessionproto.Workflow {
+	w := tasks.WorkflowOf(name, nil)
+	at := map[string]int{}
+	for _, n := range nodes {
+		i, ok := at[n.Phase]
+		if !ok {
+			i = len(w.Phases)
+			at[n.Phase] = i
+			w.Phases = append(w.Phases, sessionproto.WorkflowPhase{Title: n.Phase})
+		}
+		p := &w.Phases[i]
+		p.Total++
+		switch n.Status {
+		case sessionproto.AgentNodeRunning:
+			p.Running++
+		case sessionproto.AgentNodeCompleted:
+			p.Done++
+		case sessionproto.AgentNodeFailed:
+			p.Failed++
+		}
+	}
+	return w
+}
+
 // agentNodes 是已结束的运行里各子代理的节点；排到了没开始的没有记录，不列。
 func (w *workflowResult) agentNodes() []sessionproto.AgentTreeNode {
 	var out []sessionproto.AgentTreeNode
@@ -298,6 +334,7 @@ func (w *workflowResult) agentNodes() []sessionproto.AgentTreeNode {
 			Phase:     it.PhaseTitle,
 			Model:     it.Model,
 			ToolUses:  it.ToolCalls,
+			Tokens:    it.Tokens,
 			Summary:   fsutil.TruncateRunes(strings.TrimSpace(it.ResultPreview), sessionproto.AgentNodeSummaryMaxRunes),
 			StartedAt: it.StartedAt,
 			UpdatedAt: max(it.LastProgressAt, it.StartedAt+it.DurationMs),
@@ -328,7 +365,7 @@ func (a workflowAgent) node(ended bool) sessionproto.AgentTreeNode {
 	}
 	if sc := a.scan; sc != nil {
 		n.Model = cmp.Or(sc.model, n.Model)
-		n.Steps, n.ToolUses = sc.steps, sc.toolUses
+		n.Steps, n.ToolUses, n.Tokens = sc.steps, sc.toolUses, sc.tokens
 		n.StartedAt, n.UpdatedAt = sc.startedAt, sc.updatedAt
 		n.Summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), sessionproto.AgentNodeSummaryMaxRunes)
 	}
@@ -346,6 +383,9 @@ func (a workflowAgent) node(ended bool) sessionproto.AgentTreeNode {
 		n.Status = sessionproto.AgentNodeStopped
 	case a.scan != nil:
 		n.Activity, n.ActivityKind = a.scan.lastActivity, a.scan.lastActivityKind
+		if n.ActivityKind == "tool" {
+			n.ActivityMsg = a.scan.lastActivityMsg
+		}
 	}
 	return n
 }

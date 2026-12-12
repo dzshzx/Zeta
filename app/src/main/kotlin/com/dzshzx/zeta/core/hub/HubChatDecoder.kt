@@ -36,6 +36,9 @@ import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.TurnActivity
+import com.dzshzx.zeta.core.conv.WorkflowPage
+import com.dzshzx.zeta.core.conv.WorkflowPageRest
+import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.backgroundTaskOf
 import com.dzshzx.zeta.core.conv.userPromptOf
@@ -96,6 +99,8 @@ internal enum class ChatOmittedField {
     Artifacts,
     Swarm,
     AgentTree,
+    Workflows,
+    SwarmCrew,
     Prompts,
     RawQueued,
 }
@@ -136,6 +141,8 @@ internal data class HubChatState(
             artifacts = keepOrUse(ChatOmittedField.Artifacts, prev.artifacts, cur.artifacts),
             swarm = keepOrUse(ChatOmittedField.Swarm, prev.swarm, cur.swarm),
             agentTree = keepOrUse(ChatOmittedField.AgentTree, prev.agentTree, cur.agentTree),
+            workflows = keepOrUse(ChatOmittedField.Workflows, prev.workflows, cur.workflows),
+            swarmCrew = keepOrUse(ChatOmittedField.SwarmCrew, prev.swarmCrew, cur.swarmCrew),
             prompts = keepOrUse(ChatOmittedField.Prompts, prev.prompts, cur.prompts),
             queued = keepOrUse(ChatOmittedField.RawQueued, prev.queued, cur.queued),
         )
@@ -279,6 +286,8 @@ internal object HubChatDecoder {
                 wire.artifacts to ChatOmittedField.Artifacts,
                 wire.swarm to ChatOmittedField.Swarm,
                 wire.agentTree to ChatOmittedField.AgentTree,
+                wire.workflows to ChatOmittedField.Workflows,
+                wire.swarmCrew to ChatOmittedField.SwarmCrew,
                 wire.prompts to ChatOmittedField.Prompts,
                 wire.rawQueued to ChatOmittedField.RawQueued,
             )
@@ -361,6 +370,8 @@ internal object HubChatDecoder {
             artifacts = toArtifacts(wire.artifacts.valueOrNull()),
             swarm = wire.swarm.valueOrNull()?.let(::decodeSwarm),
             agentTree = wire.agentTree.valueOrNull()?.let(HubAgentTreeDecoder::decodeChatAgentTree),
+            workflows = wire.workflows.valueOrNull().orEmpty(),
+            swarmCrew = wire.swarmCrew.valueOrNull(),
             activeTasks = wire.activeTasks,
             background = wire.background?.let(::toBackgroundStatus) ?: BackgroundStatus(),
             untitled = wire.untitled,
@@ -373,8 +384,8 @@ internal object HubChatDecoder {
         BackgroundStatus(
             active = wire.active,
             running = wire.running,
-            lane = wire.lane,
             total = wire.total,
+            rest = wire.rest,
             hasEntries = wire.hasEntries,
             agentsOnly = wire.agentsOnly,
             tone = wire.tone,
@@ -608,6 +619,15 @@ internal object HubChatDecoder {
 
     fun decodeAgentTreePage(obj: JsonObject): AgentTreePage =
         HubAgentTreeDecoder.decodeAgentTreePage(obj)
+
+    fun decodeWorkflowPage(obj: JsonObject): WorkflowPage {
+        val rest = HubWireJson.decode(WorkflowPageRest.serializer(), obj, "workflow")
+        return WorkflowPage(
+            run = HubWireJson.decode(WorkflowRun.serializer(), obj, "workflow"),
+            loaded = rest.loaded,
+            groups = rest.groups,
+        )
+    }
 
     fun decodeAgentTreeMessageContent(obj: JsonObject): AgentTreeMessageContent =
         HubAgentTreeDecoder.decodeAgentTreeMessageContent(obj)

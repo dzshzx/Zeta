@@ -20,6 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Conversation
@@ -53,16 +57,19 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
 import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.tintFill
-import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
 import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val LanePillHeight = 36.dp
+
+/** 泳道主位上的工作流或协同队伍，空着时 [content] 为 null。 */
+@Immutable private data class CrewSlot(val content: CrewDockContent?)
 
 /** 泳道左侧的代理胶囊：[label] 是「代理 N」或「后台 N」，[activity] 是当前在做的事（只在撑满整行时显示）。 */
 @Immutable
@@ -78,14 +85,7 @@ internal data class LaneAgentSummary(
  * 「后台与多代理」的入口：对话里有执行树、工作板、普通后台任务或本机后台虚拟屏时非空。「⋮」菜单项与抽屉页签都只认它，[total] 是固定总数（中枢的
  * `background.total`，有虚拟屏时加一），运行与否都不变。
  */
-@Immutable
-internal data class BackgroundEntries(
-    val total: Int,
-    val hasTree: Boolean,
-    val hasSwarm: Boolean,
-    val hasExtraTasks: Boolean,
-    val hasScreen: Boolean,
-)
+@Immutable internal data class BackgroundEntries(val total: Int)
 
 @Immutable
 internal data class ComposerStatusSummary(
@@ -97,10 +97,11 @@ internal data class ComposerStatusSummary(
 )
 
 /**
- * 输入框上方的严格单行泳道：只在中枢判定后台活跃、有本机后台虚拟屏（含休眠）或有未完成待办时显示，其余情况整行收起。
+ * 输入框上方的严格单行泳道：工作流在跑、协同队伍还在、中枢判定后台活跃、有本机后台虚拟屏（含休眠）或有未完成待办时显示，其余情况整行收起。 各种状态同时有也只占这一行，不往上叠。
+ * - 工作流或协同队伍（[CrewDock]）占主位，翻阅历史时也在；同时有的待办、别的代理缩成右侧的圆形标记，主位点开后只剩它自己；
  * - 只有代理时，代理胶囊撑满整行（与待办胶囊同高同样式），写「● 代理 N」加当前在做的事；
  * - 与待办同时出现时左右并排：左侧自适应的待办胶囊，右侧只写个数的圆形代理标记（[AgentCountBadge]）；
- * - 上滑翻阅历史脱离底部（`!follow.following`）时自动收起，把阅读面积还给历史记录。
+ * - 上滑翻阅历史脱离底部（`!follow.following`）时待办和代理自动收起，把阅读面积还给历史记录。
  */
 @Composable
 internal fun ComposerStatusLane(
@@ -110,9 +111,12 @@ internal fun ComposerStatusLane(
     modifier: Modifier = Modifier,
 ) {
     val summary = rememberComposerStatusSummary(conversation)
-    val visible = follow.following && (summary.agents != null || summary.todos != null)
+    val crew = crewDockContent(conversation)
+    val others = follow.following && (summary.agents != null || summary.todos != null)
+    // 收起的动画期间照原样画完，不中途换成别的
+    val shownCrew = rememberRetained(CrewSlot(crew).takeIf { crew != null || others })?.content
     AnimatedVisibility(
-        visible = visible,
+        visible = crew != null || others,
         enter = FoldEnter,
         exit = FoldExit,
         label = "composer-status-lane",
@@ -123,12 +127,22 @@ internal fun ComposerStatusLane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val openAgents = { flow.openStatusSheet(StatusSheetTab.Agents) }
+            val openTodos = { flow.openStatusSheet(StatusSheetTab.Todos) }
+            if (shownCrew != null) {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                CrewDock(shownCrew, expanded, { expanded = !expanded }, Modifier.weight(1f))
+                if (others && !expanded) {
+                    summary.todos?.let { TodoBadge(it, summary, openTodos) }
+                    summary.agents?.let { AgentCountBadge(it, openAgents, DockRowHeight) }
+                }
+                return@Row
+            }
             summary.todos?.let { todos ->
                 TodoStatusPill(
                     todos = todos,
                     position = summary.todoPosition,
                     summary = summary.todoSummary,
-                    onClick = { flow.openStatusSheet(StatusSheetTab.Todos) },
+                    onClick = openTodos,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -190,7 +204,7 @@ internal fun buildComposerStatusSummary(
 }
 
 /**
- * 泳道代理胶囊：中枢判定后台活跃或有本机后台虚拟屏时才有；数字是正在跑的个数（中枢的 `background.lane`，虚拟屏另加一）。
+ * 泳道代理胶囊：后台活跃或有本机后台虚拟屏时才有；数字是工作流和协同队伍以外正在跑的个数（中枢的 `background.rest`，虚拟屏另加一），那两样由 [CrewDock] 显示。
  * 后面那句在做的事取中枢的进度；只有虚拟屏时写虚拟屏上最近打开的应用名 [screenApp]。
  */
 internal fun buildLaneAgentSummary(
@@ -200,12 +214,13 @@ internal fun buildLaneAgentSummary(
     screenApp: String? = null,
 ): LaneAgentSummary? {
     val bg = conversation.background
-    if (!bg.active && !hasScreen) return null
+    val active = bg.active && bg.rest > 0
+    if (!active && !hasScreen) return null
     val screenAwake = hasScreen && !screenAsleep
-    val count = (if (bg.active) bg.lane else 0) + (if (hasScreen) 1 else 0)
+    val count = (if (active) bg.rest else 0) + (if (hasScreen) 1 else 0)
     val tone =
         when {
-            bg.active -> hubBoardTone(bg.tone) ?: StatusTone.Running
+            active -> hubBoardTone(bg.tone) ?: StatusTone.Running
             screenAwake -> StatusTone.Running
             else -> StatusTone.Neutral
         }
@@ -214,7 +229,7 @@ internal fun buildLaneAgentSummary(
         else Strings.chatLaneBackground(count)
     return LaneAgentSummary(
         label = label,
-        activity = if (bg.active) bg.activity else screenApp.takeIf { hasScreen }.orEmpty(),
+        activity = if (active) bg.activity else screenApp.takeIf { hasScreen }.orEmpty(),
         tone = tone,
         breathing = tone == StatusTone.Running,
         count = count,
@@ -228,18 +243,16 @@ internal fun buildBackgroundEntries(
 ): BackgroundEntries? {
     val bg = conversation.background
     if (!bg.hasEntries && !hasScreen) return null
-    return BackgroundEntries(
-        total = bg.total + if (hasScreen) 1 else 0,
-        hasTree = conversation.agentTree?.hasNonSwarm == true,
-        hasSwarm = conversation.swarm?.hasBoard == true,
-        hasExtraTasks = extraBackgroundTasks(conversation).isNotEmpty(),
-        hasScreen = hasScreen,
-    )
+    return BackgroundEntries(total = bg.total + if (hasScreen) 1 else 0)
 }
 
 /** 与待办同时出现时右侧的代理标记：与泳道同高的固定正圆，只写个数，不写「代理」「后台」；两位数缩小字号仍是同一个圆，超过 99 写 99；读屏与长按提示给出完整的「代理 N」「后台 N」。 */
 @Composable
-private fun AgentCountBadge(agents: LaneAgentSummary, onClick: () -> Unit) {
+private fun AgentCountBadge(
+    agents: LaneAgentSummary,
+    onClick: () -> Unit,
+    size: Dp = LanePillHeight,
+) {
     val colors = MiuixTheme.colorScheme
     val accent = statusColor(agents.tone)
     val tintAlpha = if (colors.isDark) 0.24f else 0.13f
@@ -254,39 +267,78 @@ private fun AgentCountBadge(agents: LaneAgentSummary, onClick: () -> Unit) {
     // 固定 dp 字号：圆的大小不随系统字号变，跟着放大会顶出圆
     val digit =
         with(LocalDensity.current) { (if (shown >= 10) BadgeTwoDigits else BadgeOneDigit).toSp() }
-    AnchoredTooltip(text = agents.label) {
+    LaneBadge(size, agents.label, a11y, a11y, LaneAgentBadgeTag, onClick, tintFill, borderColor) {
+        Text(
+            text = shown.toString(),
+            style =
+                MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = digit,
+                    lineHeight = digit,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                    letterSpacing = 0.sp,
+                ),
+            color = statusTextColor(agents.tone),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/** 泳道右侧的圆形标记：长按出 [tooltip]，读屏念 [a11y]。 */
+@Composable
+private fun LaneBadge(
+    size: Dp,
+    tooltip: String,
+    a11y: String,
+    clickLabel: String,
+    tag: String,
+    onClick: () -> Unit,
+    fill: Color,
+    border: Color,
+    content: @Composable () -> Unit,
+) {
+    AnchoredTooltip(text = tooltip) {
         Box(
             modifier =
-                Modifier.size(LanePillHeight)
+                Modifier.size(size)
                     .clearGlassCapsule(
                         backdrop = currentGlassBackdrop(),
                         fallbackFill = cardSurfaceColor(),
                     )
-                    .background(tintFill, CircleShape)
-                    .border(0.75.dp, borderColor, CircleShape)
+                    .background(fill, CircleShape)
+                    .border(0.75.dp, border, CircleShape)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = a11y, onClick = onClick)
+                    .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
                     .semantics { contentDescription = a11y }
-                    .testTag(LaneAgentBadgeTag),
+                    .testTag(tag),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = shown.toString(),
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = digit,
-                        lineHeight = digit,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                        letterSpacing = 0.sp,
-                    ),
-                color = statusTextColor(agents.tone),
-                maxLines = 1,
-                softWrap = false,
-            )
+            content()
         }
     }
 }
+
+/** 工作流或协同队伍占着主位时右侧的待办标记：和主位同高的正圆，只画进度圆环；读屏与长按提示念完整的进度和当前这一项。 */
+@Composable
+private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: () -> Unit) {
+    val a11y = Strings.chatTodoA11y(todos.done, todos.total, summary.todoSummary)
+    LaneBadge(
+        size = DockRowHeight,
+        tooltip = "${summary.todoPosition}/${todos.total} ${summary.todoSummary}",
+        a11y = a11y,
+        clickLabel = Strings.chatTodoExpand(),
+        tag = LaneTodoBadgeTag,
+        onClick = onClick,
+        fill = Color.Transparent,
+        border = MiuixTheme.colorScheme.fill16,
+    ) {
+        TodoProgressRing(summary.todoPosition, todos.total, todos.allDone)
+    }
+}
+
+/** 待办缩成圆形标记时的测试标签。 */
+internal const val LaneTodoBadgeTag = "lane-todo-badge"
 
 private val BadgeOneDigit = 15.dp
 private val BadgeTwoDigits = 12.5.dp

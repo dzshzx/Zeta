@@ -109,7 +109,7 @@ fun DialogOptionRow(
     val isSwitch = kind == DialogOptionKind.Switch
     Column(modifier.fillMaxWidth()) {
         if (showDivider) {
-            OptionRowDivider(
+            PanelRowDivider(
                 startIndent =
                     if (isSwitch) horizontalPadding
                     else horizontalPadding + IndicatorSize + IndicatorGap,
@@ -146,8 +146,9 @@ fun DialogOptionRow(
     }
 }
 
+/** 面板、对话框里两行之间的细线。 */
 @Composable
-private fun OptionRowDivider(startIndent: Dp, endIndent: Dp) {
+internal fun PanelRowDivider(startIndent: Dp, endIndent: Dp) {
     val colors = MiuixTheme.colorScheme
     HorizontalDivider(
         modifier = Modifier.padding(start = startIndent, end = endIndent),

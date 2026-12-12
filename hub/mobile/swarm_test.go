@@ -37,7 +37,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	baseSeq := dc.state.Seq
 
 	// 未订阅前调用 swarm 返回 watched=false。
-	if page := call[SwarmPage](t, c, "swarm", nil); page.Watched || page.Loaded || page.Members == nil || page.Messages == nil {
+	if page := call[SwarmPage](t, c, "swarm", nil); page.Watched || page.Loaded || page.Messages == nil {
 		t.Fatalf("未订阅时快照不对：%+v", page)
 	}
 
@@ -55,7 +55,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		`"channels":[{"name":"hub","topic":"中枢"}],` +
 		`"alerts":[{"id":"a1","kind":"quota","member":"w1","detail":"429"}],` +
 		`"members":[` +
-		`{"name":"coordinator","role":"coordinator","model":"opus","status":"waiting","steps":3},` +
+		`{"name":"coordinator","role":"coordinator","kind":"coordinator","model":"opus","status":"waiting","steps":3},` +
 		`{"name":"w1","role":"worker","model":"sonnet","status":"working","conversationId":"conv-w1","steps":8,"channels":["hub"]}],` +
 		`"messages":[` +
 		`{"seq":11,"agent":"coordinator","text":"@all 开始","all":true},` +
@@ -123,13 +123,12 @@ func assertSwarmZhPage(t *testing.T, page SwarmPage) {
 	if !page.Watched || !page.Loaded || page.Rev != 1 || page.Title != "协同发布" || page.Omitted != 10 || page.Total != 12 {
 		t.Fatalf("中文看板快照不对：%+v", page)
 	}
-	if len(page.ActiveMembers) != 2 || len(page.TerminatedMembers) != 0 ||
-		page.ActiveMembers[0].Name != "w1" || page.ActiveMembers[0].RoleText != "执行成员" ||
-		page.ActiveMembers[0].StatusText != "工作中" || page.ActiveMembers[0].DisplayStatusText != "额度用完" ||
-		page.ActiveMembers[0].AlertSeverity != "warning" ||
-		page.ActiveMembers[1].Name != "coordinator" || page.ActiveMembers[1].RoleText != "协调者" ||
-		page.ActiveMembers[1].StatusText != "等待" || page.ActiveMembers[1].DisplayStatusText != "等待" {
-		t.Fatalf("中文成员整理与文案不对：%+v", page.ActiveMembers)
+	coord := page.Lineup.Coordinator
+	if coord == nil || coord.Name != "coordinator" || coord.Identity != "协调者" || len(page.Lineup.Groups) != 1 {
+		t.Fatalf("中文成员分组不对：%+v", page.Lineup)
+	}
+	if m := page.Lineup.Groups[0].Members; len(m) != 1 || m[0].Name != "w1" || m[0].Alert != "额度用完" || m[0].AlertSeverity != "warning" {
+		t.Fatalf("中文成员文案不对：%+v", m)
 	}
 	if !strings.Contains(page.Subtitle, "1 额度用完") || !strings.Contains(page.Subtitle, "1 等待") || !strings.Contains(page.Subtitle, "11:00") {
 		t.Fatalf("中文顶栏副摘要不对：%q", page.Subtitle)
@@ -148,10 +147,9 @@ func assertSwarmZhPage(t *testing.T, page SwarmPage) {
 
 func assertSwarmEnPage(t *testing.T, enPage SwarmPage) {
 	t.Helper()
-	if enPage.ActiveMembers[0].StatusText != "Working" || enPage.ActiveMembers[0].DisplayStatusText != "Out of quota" ||
-		enPage.ActiveMembers[1].RoleText != "Coordinator" || enPage.ActiveMembers[1].StatusText != "Waiting" ||
+	if enPage.Lineup.Groups[0].Members[0].Alert != "Out of quota" || enPage.Lineup.Coordinator.Identity != "Coordinator" ||
 		!strings.Contains(enPage.Alerts[0].Text, "quota") || !strings.Contains(enPage.Subtitle, "out of quota") {
-		t.Fatalf("英文文案不对：members=%+v alerts=%+v subtitle=%q", enPage.ActiveMembers, enPage.Alerts, enPage.Subtitle)
+		t.Fatalf("英文文案不对：lineup=%+v alerts=%+v subtitle=%q", enPage.Lineup, enPage.Alerts, enPage.Subtitle)
 	}
 }
 

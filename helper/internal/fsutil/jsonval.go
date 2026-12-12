@@ -330,6 +330,18 @@ func CompactJSON(v any) string {
 	return strings.TrimSuffix(buf.String(), "\n")
 }
 
+// IndentJSON 把值写成缩进两格、给人看的 JSON（不转义 HTML 字符）；写不出来时为空。
+func IndentJSON(v any) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if enc.Encode(v) != nil {
+		return ""
+	}
+	return strings.TrimSuffix(buf.String(), "\n")
+}
+
 // MarshalRaw 将值编码为不转义 HTML 且不带换行的 json.RawMessage。
 func MarshalRaw(v any) json.RawMessage {
 	if v == nil {

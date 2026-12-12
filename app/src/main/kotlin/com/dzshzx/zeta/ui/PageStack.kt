@@ -66,6 +66,9 @@ sealed interface AppPage {
     /** 多代理执行树与 `/boost` 看板页：查看对话（key）的执行树阶段与汇报流。 */
     @Serializable data class AgentTreeBoard(val conversationKey: String) : AppPage
 
+    /** 一次工作流的页面：[conversation] 是对话的 key，[run] 是哪一次。 */
+    @Serializable data class Workflow(val conversation: String, val run: String) : AppPage
+
     /** 对话产物页：对话（key）里 Antigravity 写下的文件。 */
     @Serializable data class Artifacts(val conversation: String) : AppPage
 }

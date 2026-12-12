@@ -317,7 +317,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             it.copy(
                 process = true,
                 background =
-                    BackgroundStatus(active = true, running = 1, lane = 1, tone = "warning"),
+                    BackgroundStatus(active = true, running = 3, rest = 1, tone = "warning"),
             )
         }
         val summary = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
@@ -425,7 +425,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 activeTasks = 1,
                 swarm = SwarmState(title = "远端协同", remoteUnsupported = true),
                 background =
-                    BackgroundStatus(active = true, running = 1, lane = 1, hasEntries = true),
+                    BackgroundStatus(active = true, running = 1, rest = 1, hasEntries = true),
             )
         }
 
@@ -472,7 +472,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         val flow = ChatFlowState()
         val conv = sideBySideLane(lane = 2, flow = flow)
         for ((lane, shown) in listOf(2 to "2", 12 to "12", 150 to "99")) {
-            conv.core { it.copy(background = it.background.copy(running = lane, lane = lane)) }
+            conv.core { it.copy(background = it.background.copy(running = lane, rest = lane)) }
             flow.dismiss()
             compose.waitForIdle()
 
@@ -530,7 +530,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     BackgroundStatus(
                         active = true,
                         running = lane,
-                        lane = lane,
+                        rest = lane,
                         tone = "running",
                         agentsOnly = true,
                     ),
@@ -806,7 +806,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                     BackgroundStatus(
                         active = true,
                         running = 1,
-                        lane = 1,
+                        rest = 1,
                         total = 3,
                         hasEntries = true,
                         tone = "running",

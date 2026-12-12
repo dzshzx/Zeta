@@ -67,6 +67,8 @@ type chatPane struct {
 	find findBar
 	// load 是输入栏上的负载标识（hostload.go）。
 	load hostLoad
+	// crews 是对话里的工作流和协同队伍（crews.go）。
+	crews paneCrews
 	// wait 是等待行上「已等待 N 秒」从哪一刻算起。
 	wait waitMark
 	// alerted 是提醒过的最后一个等回应的请求；alertNote 是正为它显示着的通知的编号，没有时为空（notify.go）。
@@ -123,6 +125,7 @@ func (a *Page) Sync() {
 		p.list.Now = a.now
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
 		p.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
+		p.list.Records = func(it items.Item) []chatview.Record { return a.records(p, it) }
 		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }
 		p.list.HarnessShort = func(h string) string {
 			if info, ok := sessionproto.FindHarness(a.hub.Harnesses(p.src.Backend), h); ok {
@@ -156,9 +159,13 @@ func (a *Page) Sync() {
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
 	p.state, p.connected = u.State, u.Connected
 	p.list.WaitingPrompt = len(u.State.Prompts) > 0
+	p.crews.sync(p.conv, u, i18n.Locale())
 	syncInspectorOpen(p)
 	a.trackDraft(p)
 	applyConvItemChanges(p, c.Conv, u.Items)
+	if len(u.Items) > 0 {
+		p.crews.findSwarmItem(p.list.Items())
+	}
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
 	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,
@@ -348,7 +355,7 @@ func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
 }
 
 func (a *Page) inspectorAvailable(p *chatPane) bool {
-	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && hasInspectorContent(p.state)
+	return p.src.Conv != nil && !a.hub.Off(p.src.Backend) && !p.src.Opening && !loadingHistory(p) && hasInspectorContent(p)
 }
 
 func (a *Page) showInspectorRail(c *ui.Context, p *chatPane) bool {

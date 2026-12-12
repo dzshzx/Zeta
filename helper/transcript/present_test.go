@@ -70,6 +70,8 @@ func TestPresentClaudeTools(t *testing.T) {
 		{"ask-en", "AskUserQuestion", `{"questions":[]}`, "en", IconQuestion, "Ask you a question", "", `"questions"`, ""},
 		{"plan-zh", "ExitPlanMode", `{"plan":"1. step one"}`, "zh-Hans", IconChecklist, "提交计划", "1. step one", "", ""},
 		{"plan-json-en", "ExitPlanMode", `{"other":true}`, "en", IconChecklist, "Submit plan", "", `"other": true`, ""},
+		{"workflow-script", "Workflow", `{"script":"run(() => a && b)\nnext()"}`, "zh-Hans", IconSparkle, "运行工作流", "run(() => a && b)\nnext()", "", ""},
+		{"json-not-escaped", "Skill", `{"skill":"x","args":"a => b"}`, "zh-Hans", IconSparkle, "Skill x", "", "a => b", ""},
 		{"skill-zh", "Skill", `{"skill":"code-review"}`, "zh-Hans", IconSparkle, "Skill code-review", "", `"skill"`, ""},
 	})
 	if got := PresentLook("Bash", rawJSON(`{}`), "zh-Hans").Title; got != "执行命令" {
@@ -223,5 +225,14 @@ func TestStepPresentAndJSON(t *testing.T) {
 	}
 	if strings.Contains(string(nonPhone), "phone_tool") {
 		t.Fatalf("non-phone presentation should omit phone_tool: %s", nonPhone)
+	}
+}
+
+// 只有加成员的那一步算起了协同队伍，对话里的记录行靠它定位置。
+func TestSwarmLaunchMark(t *testing.T) {
+	for input, want := range map[string]bool{`{"action":"add","name":"a"}`: true, `{"action":"kill","name":"a"}`: false, `{"action":"title","title":"x"}`: false} {
+		if got := PresentLook("swarm", json.RawMessage(input), "").Swarm; got != want {
+			t.Errorf("%s：%v，要 %v", input, got, want)
+		}
 	}
 }

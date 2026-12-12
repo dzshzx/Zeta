@@ -715,8 +715,13 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 	if composerDirty {
 		r.Composer++
 	}
-	if prev.Process != next.Process && next.AgentTree != nil {
-		r.AgentTree++
+	if prev.Process != next.Process {
+		if next.AgentTree != nil {
+			r.AgentTree++
+		}
+		if next.Swarm != nil {
+			r.Swarm++
+		}
 	}
 	urgent := prev.Busy != next.Busy ||
 		prev.Blocked != next.Blocked ||

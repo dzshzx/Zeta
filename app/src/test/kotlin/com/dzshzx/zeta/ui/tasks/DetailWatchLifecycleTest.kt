@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -322,20 +323,10 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
                         },
                     )
                     put(
-                        "members",
+                        "filterChoices",
                         buildJsonArray {
-                            add(
-                                buildJsonObject {
-                                    put("name", "worker-a")
-                                    put("status", "working")
-                                },
-                            )
-                            add(
-                                buildJsonObject {
-                                    put("name", "worker-b")
-                                    put("status", "waiting")
-                                },
-                            )
+                            add("worker-a")
+                            add("worker-b")
                         },
                     )
                     put("messages", msgs)
@@ -427,6 +418,56 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         settle(runtime)
         assertEquals(emptyList<WatchEvent>(), watchEvents(transport, "swarm"))
         assertNull("停止态离页销毁后也应清空 swarmBoard 缓存", conversation.swarmBoard)
+    }
+
+    /** 工作流页订阅的是执行树那块看板：退到后台停掉、留着已读到的，回来按同一次工作流重读，离开时清掉。 */
+    @Test
+    fun workflowScreenPausesWatchAndRereadsSameRun() {
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("workflow") { params ->
+                buildJsonObject {
+                    put("loaded", true)
+                    put("id", params.str("task").orEmpty())
+                    put("title", "清理四个仓")
+                    put("mark", "running")
+                }
+            }
+        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.CLAUDE)
+        transport.clearCalls()
+
+        val owner = TestOwner()
+        var visible by mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ProvideAppModules(runtime) {
+                    ZetaTheme(windowBackdrop = false) {
+                        if (visible) WorkflowScreen(conversation.key, "wf-1", onBack = {})
+                    }
+                }
+            }
+        }
+        settle(runtime)
+        assertEquals(listOf(WatchEvent("agent_tree", true)), watchEvents(transport, "agent_tree"))
+        assertEquals("wf-1", transport.calls("workflow").single().params.str("task"))
+        compose.onNodeWithText("清理四个仓").assertExists()
+
+        transport.clearCalls()
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
+        settle(runtime)
+        assertEquals(listOf(WatchEvent("agent_tree", false)), watchEvents(transport, "agent_tree"))
+        assertNotNull("退到后台不清已读到的", conversation.workflowPage)
+
+        transport.clearCalls()
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        settle(runtime)
+        assertEquals(listOf(WatchEvent("agent_tree", true)), watchEvents(transport, "agent_tree"))
+        assertEquals("wf-1", transport.calls("workflow").single().params.str("task"))
+
+        transport.clearCalls()
+        compose.runOnUiThread { visible = false }
+        settle(runtime)
+        assertEquals(listOf(WatchEvent("agent_tree", false)), watchEvents(transport, "agent_tree"))
+        assertNull("离开后清掉", conversation.workflowPage)
     }
 
     @Test

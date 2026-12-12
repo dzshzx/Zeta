@@ -15,6 +15,7 @@ import (
 
 const agentTreeMessageTimeout = 15 * time.Second
 
+// 工作流页（workflow）也读这块看板，先同样 watch。
 // 多代理执行树看板只读读取（agent_tree）与节点间消息全文按需拉取（agent_tree.message）：
 // 界面先通过 watch {kind: "agent_tree", on: true} 订阅，推送到达时经 WatchedRev 与 seq 通知 changed，
 // 界面再调 agent_tree 取投影并本地化好的看板快照；展开截断汇报时按需调 agent_tree.message。
@@ -188,6 +189,13 @@ type AgentTreePage struct {
 }
 
 func init() {
+	convReading("workflow", func(c *Core, conv *chat.Conversation, p taskParams) (any, error) {
+		page, ok := conv.State().WorkflowPage(conv.AgentTreeBoard(), p.Task, i18n.Locale(), c.convModelLists(conv)...)
+		if !ok {
+			return nil, locales.Err(locales.MobileWorkflowGone)
+		}
+		return page, nil
+	})
 	convReading("agent_tree", func(c *Core, conv *chat.Conversation, p agentTreeParams) (any, error) {
 		return buildAgentTreePage(conv.AgentTreeBoard(), p.NodeID, i18n.Locale(), c.convModelLists(conv)...), nil
 	})

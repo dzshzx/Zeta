@@ -115,7 +115,7 @@ class AgyBoostTest : ComposeUiTest() {
             put(
                 "background",
                 json(
-                    """{"active":true,"running":1,"lane":1,"total":1,"hasEntries":true,"agentsOnly":true,""" +
+                    """{"active":true,"running":1,"rest":1,"total":1,"hasEntries":true,"agentsOnly":true,""" +
                         """"tone":"running","activity":"Layer 0 Coding Worker · Run unit tests"}""",
                 ),
             )

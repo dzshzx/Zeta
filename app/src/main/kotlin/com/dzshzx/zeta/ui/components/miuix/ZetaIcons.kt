@@ -398,6 +398,94 @@ object ZetaIcons {
         }
     }
 
+    /** 工作流：一处分出三路。 */
+    val Workflow: ImageVector by lazy {
+        icon {
+            line(
+                "M8 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM21 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z" +
+                    "M21 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM21 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z",
+            )
+            line("M8 12h8M8 12c5 0 3-6.5 8-6.5M8 12c5 0 3 6.5 8 6.5")
+        }
+    }
+
+    // 协同队伍和成员身份的图标：路径取自 Lucide（许可见 core/about/ThirdParty.kt），线宽照这里的规格；桌面版是
+    // windows/internal/ui/widget/icons/lucide-*.svg。
+
+    /** 协同队伍（Lucide users-round）。 */
+    val SwarmTeam: ImageVector by lazy {
+        icon {
+            line(
+                "M18 21a8 8 0 0 0-16 0M15 8a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3",
+            )
+        }
+    }
+
+    /** 身份：协调（Lucide network）。 */
+    val SwarmCoordinator: ImageVector by lazy {
+        icon {
+            line(
+                "M17 16h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" +
+                    "M3 16h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" +
+                    "M10 2h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z" +
+                    "M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8",
+            )
+        }
+    }
+
+    /** 身份：实现（Lucide square-pen）。 */
+    val SwarmBuild: ImageVector by lazy {
+        icon {
+            line(
+                "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014" +
+                    "a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
+            )
+        }
+    }
+
+    /** 身份：调研（Lucide telescope）。 */
+    val SwarmResearch: ImageVector by lazy {
+        icon {
+            line(
+                "m10.065 12.493-6.18 1.318a.934.934 0 0 1-1.108-.702l-.537-2.15a1.07 1.07 0 0 1 .691-1.265l13.504-4.44" +
+                    "M13.56 11.747l4.332-.924M16 21l-3.105-6.21" +
+                    "M16.485 5.94a2 2 0 0 1 1.455-2.425l1.09-.272a1 1 0 0 1 1.212.727l1.515 6.06a1 1 0 0 1-.727 1.213" +
+                    "l-1.09.272a2 2 0 0 1-2.425-1.455zM6.158 8.633l1.114 4.456M8 21l3.105-6.21" +
+                    "M14 13a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+            )
+        }
+    }
+
+    /** 身份：审查（Lucide clipboard-check）。 */
+    val SwarmReview: ImageVector by lazy {
+        icon {
+            line(
+                "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z" +
+                    "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 14l2 2 4-4",
+            )
+        }
+    }
+
+    /** 身份：运维（Lucide server）。 */
+    val SwarmOps: ImageVector by lazy {
+        icon {
+            line(
+                "M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" +
+                    "M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2ZM6 6h.01M6 18h.01",
+            )
+        }
+    }
+
+    /** 身份：没有归进别的一类的普通成员（Lucide circle-user-round）。 */
+    val SwarmMember: ImageVector by lazy {
+        icon {
+            line(
+                "M17.925 20.056a6 6 0 0 0-11.851.001M16 11a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z" +
+                    "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z",
+            )
+        }
+    }
+
     /** 没勾的复选框。 */
     val CheckboxBlank: ImageVector by lazy {
         icon {

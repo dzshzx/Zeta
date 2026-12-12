@@ -18,12 +18,13 @@ import (
 // 它们盖住聊天窗格，返回键一层层退回去；跟着窗格走，换了对话就都关掉。
 
 // subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，
-// agentTree 是多代理执行树与 /boost 流水线看板，artifacts 是对话产物页，doc 是点开的一份文档产物；都没有时是任务列表。
+// agentTree 是多代理执行树与 /boost 流水线看板，workflow 是工作流页，artifacts 是对话产物页，doc 是点开的一份文档产物；都没有时是任务列表。
 type subpage struct {
 	task      *taskView
 	agent     *subagentView
 	swarm     *swarmView
 	agentTree *agentTreeView
+	workflow  *workflowView
 	artifacts bool
 	doc       *artifactDoc
 }
@@ -60,7 +61,7 @@ func (a *Page) openTask(p *chatPane, t tasks.Task) {
 	}
 }
 
-// watching 是这一页看着的东西：子代理页看着子代理，后台命令、监视器的详情页看着输出，看板页看着协同工作板或执行树；别的页没有。
+// watching 是这一页看着的东西：子代理页看着子代理，后台命令、监视器的详情页看着输出，看板页看着协同工作板或执行树，工作流页也看着执行树；别的页没有。
 func (s subpage) watching() (chat.Target, bool) {
 	switch {
 	case s.agent != nil:
@@ -69,7 +70,7 @@ func (s subpage) watching() (chat.Target, bool) {
 		return chat.OutputTarget(s.task.id), true
 	case s.swarm != nil:
 		return chat.SwarmTarget(), true
-	case s.agentTree != nil:
+	case s.agentTree != nil, s.workflow != nil:
 		return chat.AgentTreeTarget(), true
 	}
 	return chat.Target{}, false
@@ -126,6 +127,8 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 			a.swarmPage(c, p, top.swarm)
 		case top.agentTree != nil:
 			a.agentTreePage(c, p, top.agentTree)
+		case top.workflow != nil:
+			a.workflowPage(c, p, top.workflow)
 		case top.doc != nil:
 			a.artifactDocPage(c, p, top.doc)
 		case top.artifacts:
@@ -153,7 +156,7 @@ func (a *Page) taskListPage(c *ui.Context, p *chatPane) {
 	}
 }
 
-// chatTasksBody 渲染单个对话的看板入口卡片与普通后台任务分组（taskListPage 与 TasksPanel 共用）；返回是否有在跑任务。
+// chatTasksBody 渲染单个对话的各次工作流、看板入口卡片与普通后台任务分组（taskListPage 与 TasksPanel 共用）；返回是否有在跑任务。
 func (a *Page) chatTasksBody(c *ui.Context, p *chatPane, groupTitle string) (running bool) {
 	if p == nil {
 		noTasks(c)
@@ -161,15 +164,16 @@ func (a *Page) chatTasksBody(c *ui.Context, p *chatPane, groupTitle string) (run
 	}
 	hasTree := hasAgentTreeEntry(p.state)
 	hasSwarm := chat.HasSwarmBoard(p.state.Swarm)
+	a.workflowRows(c, p, p.crews.runs)
 	if hasTree {
 		a.agentTreeEntryCard(c, p, p.state)
 	}
 	if hasSwarm {
 		a.swarmEntryCard(c, p, p.state.Swarm)
 	}
-	list := p.state.ExtraTasks() // 核心给的顺序：在跑的在前，各自按开始时间新的在前；已归并到执行树或协同工作板的代理任务不再重复列出
+	list := p.state.ExtraTasks() // 核心给的顺序：在跑的在前，各自按开始时间新的在前；工作流和已归并到执行树或协同工作板的代理任务不再重复列出
 	if len(list) == 0 {
-		if !hasTree && !hasSwarm {
+		if !hasTree && !hasSwarm && len(p.crews.runs) == 0 {
 			noTasks(c)
 		}
 		return false
