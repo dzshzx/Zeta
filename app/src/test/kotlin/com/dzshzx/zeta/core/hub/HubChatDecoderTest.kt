@@ -695,6 +695,7 @@ class HubChatDecoderTest {
                     """"ended":3,"failed":1,"total":6,"summary":"2 个运行中","failures":"1 个失败","record":"进行中","current":1,""" +
                     """"phases":[{"title":"修改","mark":"done","ended":2,"failed":0,"total":2,"progress":"2/2"},""" +
                     """{"title":"审查","mark":"running","ended":1,"failed":1,"total":4,"progress":"1/4"},{"title":"返修","mark":"将来才有的","progress":"未开始"}]}],""" +
+                    """"crew_records":{"k":{"workflows":["w1"],"swarm":true,"hidden":["add"]}},""" +
                     """"swarm_crew":{"title":"队伍","live":true,"record":"进行中","members":[{"name":"a","kind":"review","working":true,"activity":"读取"}]}""",
             ),
         )
@@ -704,14 +705,18 @@ class HubChatDecoderTest {
         assertEquals(1, run.currentPhase?.failed)
         assertEquals(WorkflowMark.Pending, run.phases.last().mark)
         assertEquals(SwarmKind.Review, conv.swarmCrew?.members?.single()?.kind)
+        assertEquals(listOf("w1"), conv.crewRecords["k"]?.workflows)
+        assertEquals(listOf("add"), conv.crewRecords["k"]?.hidden)
 
         push(""","busy":true""")
         assertEquals("没带就沿用", run, conv.workflows.single())
         assertEquals("队伍", conv.swarmCrew?.title)
+        assertEquals(true, conv.crewRecords["k"]?.swarm)
 
-        push(""","workflows":[],"swarm_crew":null""")
+        push(""","workflows":[],"swarm_crew":null,"crew_records":null""")
         assertTrue(conv.workflows.isEmpty())
         assertNull(conv.swarmCrew)
+        assertTrue(conv.crewRecords.isEmpty())
     }
 
     /** 工作流页：进度和子代理明细在同一个对象里。 */
