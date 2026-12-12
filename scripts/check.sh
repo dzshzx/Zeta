@@ -11,13 +11,26 @@
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。
 # 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
 set -euo pipefail
-cd "$(dirname "$0")/.."
-
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # 直接运行 scripts/check.sh 且本机装有跨仓动态排队器时，按整机实时余量统一准入；
-# 经 wt check 调度已持有租约（AGENT_LOAD_GATE_LEASE）或 CI 环境下直接直通，不重复排队。
-if [[ ${CI:-} != true && ${GITHUB_ACTIONS:-} != true && ${AGENT_LOAD_GATE:-1} != 0 && -z ${AGENT_LOAD_GATE_LEASE:-} ]] && command -v agent-hooks >/dev/null 2>&1; then
-  exec agent-hooks load-gate --kind check --mem-mb 4096 -- bash "$0" "$@"
+# 已持有存活租约（经 wt check 调度）或 CI 环境下直接直通，过期租约仍正常回落排队。
+if [[ ${_ZETA_CHECK_GATED:-0} != 1 && ${CI:-} != true && ${GITHUB_ACTIONS:-} != true ]] && command -v agent-hooks >/dev/null 2>&1; then
+  case ${AGENT_LOAD_GATE:-} in
+    0 | false | off | FALSE | OFF) ;;
+    *)
+      _lg_live=0
+      if [[ -n ${AGENT_LOAD_GATE_LEASE:-} && -f $AGENT_LOAD_GATE_LEASE ]] && command -v flock >/dev/null 2>&1; then
+        _lg_rc=0
+        flock -n -E 11 "$AGENT_LOAD_GATE_LEASE" true 2>/dev/null || _lg_rc=$?
+        [[ $_lg_rc -eq 11 ]] && _lg_live=1
+      fi
+      if [[ $_lg_live -eq 0 ]]; then
+        exec env _ZETA_CHECK_GATED=1 agent-hooks load-gate --kind check -- bash "$self" "$@"
+      fi
+      ;;
+  esac
 fi
+cd "$(dirname "$0")/.."
 
 STATICCHECK="honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 KTFMT_VERSION=0.65

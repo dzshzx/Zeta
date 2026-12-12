@@ -2,6 +2,26 @@
 # 用本项目的 JDK（见 tools/java-home）和 Android SDK 启动 Gradle wrapper，参数原样传给 gradlew。
 # 工作站和手机 Debian 的 SDK 都在 ~/Android/Sdk；这样工作树里不用放 local.properties。
 set -euo pipefail
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+# 若本机装有跨仓动态排队器（agent-hooks load-gate）且不在 CI 中，在拿 Gradle 名额前先按整机余量准入，
+# 保证与上层检查入口一致的锁序（load-gate -> zeta-gradle 槽位），避免 AB-BA 死锁；
+# 已持有存活租约时直接放行，不额外拉起包装进程。
+if [[ ${_ZETA_GRADLE_GATED:-0} != 1 && ${CI:-} != true && ${GITHUB_ACTIONS:-} != true ]] && command -v agent-hooks >/dev/null 2>&1; then
+  case ${AGENT_LOAD_GATE:-} in
+    0 | false | off | FALSE | OFF) ;;
+    *)
+      _lg_live=0
+      if [[ -n ${AGENT_LOAD_GATE_LEASE:-} && -f $AGENT_LOAD_GATE_LEASE ]] && command -v flock >/dev/null 2>&1; then
+        _lg_rc=0
+        flock -n -E 11 "$AGENT_LOAD_GATE_LEASE" true 2>/dev/null || _lg_rc=$?
+        [[ $_lg_rc -eq 11 ]] && _lg_live=1
+      fi
+      if [[ $_lg_live -eq 0 ]]; then
+        exec env _ZETA_GRADLE_GATED=1 agent-hooks load-gate --kind gradle -- bash "$self" "$@"
+      fi
+      ;;
+  esac
+fi
 cd "$(dirname "$0")/.."
 JAVA_HOME=$(tools/java-home)
 export JAVA_HOME
@@ -43,10 +63,4 @@ own_scope zeta-gradle 10G
 export MALLOC_ARENA_MAX=2
 # settings.gradle.kts 认这个变量：没经本脚本、直接运行 ./gradlew 的构建在那里失败
 export ZETA_TOOLS_GRADLE=1
-# 若本机装有跨仓动态排队器（agent-hooks load-gate）且不在 CI 中，拿完 Gradle 名额后一并按整机 CPU/内存余量准入；
-# 经 wt check 等上层入口已持有租约时会直接放行，不重复排队。
-LOAD_GATE=()
-if [[ ${CI:-} != true && ${GITHUB_ACTIONS:-} != true && ${AGENT_LOAD_GATE:-1} != 0 ]] && command -v agent-hooks >/dev/null 2>&1; then
-  LOAD_GATE=(agent-hooks load-gate --kind gradle --mem-mb 4096 --)
-fi
-exec "${LOAD_GATE[@]}" "${OWN_SCOPE[@]}" ./gradlew "$@"
+exec "${OWN_SCOPE[@]}" ./gradlew "$@"
