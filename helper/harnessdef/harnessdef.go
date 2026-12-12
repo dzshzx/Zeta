@@ -22,6 +22,8 @@ type Harness interface {
 	// Info 是这种工具的描述（system.harnesses 下发的一项）。
 	// 结果只读：几个调用方拿到的是同一份。
 	Info() sessionproto.HarnessInfo
+	// NormalizeMode 把权限模式名换成这种工具现用的写法（CLI 的别名、旧版本的名字）；空串和不认识的原样返回。
+	NormalizeMode(mode string) string
 	// LaunchEnv 是起对话进程时另加的环境变量，没有时为 nil。调用方不改它。
 	LaunchEnv() map[string]string
 	// Tools 是这种工具的工具调用名和参数怎么认（ToolNamed 合起来查）。结果只读。
@@ -126,10 +128,20 @@ func imagesNote(readTool string) string {
 		"read the original file with " + readTool + " or other tools instead of guessing."
 }
 
+// unaliasManual 把逐项确认的 CLI 别名 manual 换成 default。
+func unaliasManual(mode string) string {
+	if mode == "manual" {
+		return "default"
+	}
+	return mode
+}
+
 type claude struct{}
 
 func (claude) Name() string        { return sessionproto.HarnessClaude }
 func (claude) DisplayName() string { return "Claude Code" }
+
+func (claude) NormalizeMode(mode string) string { return unaliasManual(mode) }
 
 func (claude) Caps() Caps {
 	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, HarnessCaps: sessionproto.HarnessCaps{
@@ -211,6 +223,8 @@ func (agy) LaunchArgs(l Launch) []string {
 
 func (agy) LaunchEnv() map[string]string { return nil }
 
+func (agy) NormalizeMode(mode string) string { return unaliasManual(mode) }
+
 type codex struct{}
 
 func (codex) Name() string        { return sessionproto.HarnessCodex }
@@ -251,3 +265,10 @@ func (codex) LaunchArgs(l Launch) []string {
 }
 
 func (codex) LaunchEnv() map[string]string { return nil }
+
+func (codex) NormalizeMode(mode string) string {
+	if norm, ok := NormalizeCodexMode(mode); ok && mode != "" {
+		return norm
+	}
+	return mode
+}

@@ -139,7 +139,7 @@ func placeholderTitle(text string, m Message, lang string) string {
 // 每条都做，不记上一条是谁发的；模式没变就不发。进程还没起来时按这个模式起。返回进程，起不来时为 nil。
 // Antigravity 的本对话全部放行同样按发的人定：用户的照用户的开关（c.allow.user），后台运行的照这条消息的 runAllowAll。
 func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.RawMessage) *process {
-	mode, allow := normalizeMode(runMode), c.allow.user
+	mode, allow := c.modes.normalize(runMode), c.allow.user
 	if mode == "" {
 		mode = c.modes.forUser()
 	}
@@ -176,7 +176,7 @@ func (c *Conversation) switchMode(p *process, mode string) {
 }
 
 func (c *Conversation) switchModeWithRollback(p *process, mode string, onFail func()) {
-	mode = normalizeMode(mode)
+	mode = c.modes.normalize(mode)
 	prevProcess := c.modes.process
 	if c.modes.switchTo(mode) {
 		p.request(control("set_permission_mode", "mode", mode), func(r controlResponse) {
@@ -706,7 +706,7 @@ func effortSettingsControl(level string) map[string]any {
 
 // chooseMode：用户在输入栏选的权限模式，只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。
 func (c *Conversation) chooseMode(value string) {
-	value = normalizeMode(value)
+	value = c.modes.normalize(value)
 	prevUser := c.modes.user
 	c.modes.user = value
 	if p := c.proc; p != nil {

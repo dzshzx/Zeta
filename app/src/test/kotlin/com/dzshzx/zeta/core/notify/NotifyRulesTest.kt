@@ -290,9 +290,8 @@ class NotifyRulesTest {
         assertEquals("default", r.permissionMode)
         assertFalse(NotifyRules.hasRisk(r.harness, r.permissionMode, r.allowAll))
         assertFalse(NotifyRules.hasRisk(Harnesses.CODEX, "on-request", false))
-        assertFalse(NotifyRules.hasRisk(Harnesses.CODEX, "read-only", false))
-        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "full-auto", false))
-        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "danger-full-access", false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "auto-review", false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "never", false))
         assertEquals(5, r.cooldownMinutes)
         assertEquals(NotifyRules.DEFAULT_DAILY_LIMIT, r.dailyLimit)
     }

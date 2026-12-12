@@ -1070,6 +1070,7 @@
   "claudecfgDefaultModeShort": "Default mode",
   "claudecfgDefaultToolPerm": "Default tool approval",
   "claudecfgApprovalPolicy": "Approval policy",
+  "claudecfgApprovalsReviewer": "Reviewer",
   "claudecfgSandboxMode": "Sandbox mode",
   "composerModeGroup": "Mode",
   "composerToolGroup": "Tool approval",

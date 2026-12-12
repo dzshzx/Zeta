@@ -13,6 +13,7 @@
     "autoCompactEnabled": true,
     "toolPermission": "proceed-in-sandbox",
     "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
     "sandboxMode": "workspace-write",
     "autoCompactTokenLimit": 250000,
     "autoCompactTokenLimitScope": "total"

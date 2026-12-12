@@ -1051,6 +1051,13 @@ object Strings {
     fun settingsDefaultsApprovalPolicy(): String = catalog.say("settingsDefaultsApprovalPolicy")
 
     /**
+     * 「审批人」
+     *
+     * 设备页 Codex「新对话默认」的一行：approvals_reviewer。
+     */
+    fun settingsDefaultsApprovalsReviewer(): String = catalog.say("settingsDefaultsApprovalsReviewer")
+
+    /**
      * 「沙箱模式」
      *
      * 设备页 Codex「新对话默认」的一行：sandbox_mode。

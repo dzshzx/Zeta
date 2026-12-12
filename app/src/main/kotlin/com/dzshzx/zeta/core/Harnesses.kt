@@ -253,6 +253,7 @@ data class HarnessDesc(
     val autoCompactLimitScopes: List<HarnessOption> = emptyList(),
     /** 正交权限模型的审批策略与沙箱模式选项（Codex CLI） */
     val approvalPolicies: List<HarnessOption> = emptyList(),
+    val approvalsReviewers: List<HarnessOption> = emptyList(),
     val sandboxModes: List<HarnessOption> = emptyList(),
     /** Subagent 定义里模型的选项，按菜单里的先后（值为空是不写，`inherit` 是跟随主对话） */
     val subagentModels: List<HarnessOption> = emptyList(),
@@ -360,6 +361,7 @@ data class HarnessDesc(
                 artifactReviewPolicies = optionsOf(wire.artifactReviewPolicies),
                 autoCompactLimitScopes = optionsOf(wire.autoCompactLimitScopes),
                 approvalPolicies = optionsOf(wire.approvalPolicies),
+                approvalsReviewers = optionsOf(wire.approvalsReviewers),
                 sandboxModes = optionsOf(wire.sandboxModes),
                 subagentModels = optionsOf(wire.subagentModels),
                 tools =

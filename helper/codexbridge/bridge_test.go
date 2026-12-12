@@ -285,51 +285,6 @@ func TestBuildAppServerArgs(t *testing.T) {
 	}
 }
 
-func TestCodexNativePermissionModes(t *testing.T) {
-	t.Parallel()
-	pOnReq := buildTurnPolicy("on-request", "/repo", []string{"/extra"}, "gpt-5.4", "high", "", false)
-	if pOnReq.approvalPolicy != "on-request" || pOnReq.sandboxPolicy["type"] != "workspaceWrite" || pOnReq.collaborationMode != nil {
-		t.Fatalf("on-request policy mismatch: %+v", pOnReq)
-	}
-	pReadOnly := buildTurnPolicy("read-only", "/repo", nil, "gpt-5.4", "high", "be concise", false)
-	if pReadOnly.approvalPolicy != "on-request" || pReadOnly.sandboxPolicy["type"] != "readOnly" || pReadOnly.collaborationMode == nil || pReadOnly.collaborationMode["mode"] != "plan" {
-		t.Fatalf("read-only policy mismatch: %+v", pReadOnly)
-	}
-	settings := pReadOnly.collaborationMode["settings"].(map[string]any)
-	if settings["model"] != "gpt-5.4" || settings["reasoning_effort"] != "high" {
-		t.Fatalf("read-only settings mismatch: %+v", settings)
-	}
-	pFullAuto := buildTurnPolicy("full-auto", "/repo", nil, "gpt-5.4", "", "", false)
-	if pFullAuto.approvalPolicy != "never" || pFullAuto.sandboxPolicy["type"] != "workspaceWrite" {
-		t.Fatalf("full-auto policy mismatch: %+v", pFullAuto)
-	}
-	pFullAccess := buildTurnPolicy("danger-full-access", "/repo", nil, "gpt-5.4", "", "", false)
-	if pFullAccess.approvalPolicy != "never" || pFullAccess.sandboxPolicy["type"] != "dangerFullAccess" {
-		t.Fatalf("danger-full-access policy mismatch: %+v", pFullAccess)
-	}
-	// sandbox=true 时 danger-full-access 强制收紧为 workspaceWrite
-	pSandboxed := buildTurnPolicy("danger-full-access", "/repo", nil, "gpt-5.4", "", "", true)
-	if pSandboxed.approvalPolicy != "never" || pSandboxed.sandboxPolicy["type"] != "workspaceWrite" {
-		t.Fatalf("sandboxed danger-full-access mismatch: %+v", pSandboxed)
-	}
-	if got := threadSandboxMode("danger-full-access", true); got != "workspace-write" {
-		t.Fatalf("threadSandboxMode(danger-full-access, true) = %q, want workspace-write", got)
-	}
-	// 旧别名归一化到原生快捷档
-	for legacy, want := range map[string]string{
-		"":                  "on-request",
-		"default":           "on-request",
-		"acceptEdits":       "on-request",
-		"plan":              "read-only",
-		"auto":              "full-auto",
-		"bypassPermissions": "danger-full-access",
-	} {
-		if got := normalizePermissionMode(legacy); got != want {
-			t.Fatalf("normalizePermissionMode(%q) = %q, want %q", legacy, got, want)
-		}
-	}
-}
-
 func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
 
@@ -533,8 +488,8 @@ func TestApprovalsAndUserInput(t *testing.T) {
 	}
 }
 
-func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "plan", Effort: "high"}})
+func TestImageInputInterruptAndSteer(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Effort: "high"}})
 
 	var gotTurnParams map[string]any
 	turnStarted := make(chan struct{})
@@ -589,11 +544,7 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatalf("expected system/init capabilities to include step_inject_non_cancellable_v1, got %v", initEv["capabilities"])
 	}
 
-	// 验证 Plan 模式与 localImage 写入文件
-	cm, _ := gotTurnParams["collaborationMode"].(map[string]any)
-	if cm == nil || cm["mode"] != "plan" {
-		t.Fatalf("expected plan collaborationMode, got %v", gotTurnParams["collaborationMode"])
-	}
+	// 验证 localImage 写入文件
 	inputs := gotTurnParams["input"].([]any)
 	if len(inputs) != 2 || inputs[1].(map[string]any)["type"] != "localImage" {
 		t.Fatalf("expected text + localImage inputs, got %v", inputs)
@@ -1259,7 +1210,7 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 
 	t.Run("fork_then_clear_starts_fresh", func(t *testing.T) {
 		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{
-			Cwd: "/repo", Resume: "thr-src", ForkSession: true, PermissionMode: "default",
+			Cwd: "/repo", Resume: "thr-src", ForkSession: true,
 		}}, map[string]any{"approvals_reviewer": "auto_review"})
 		var forkParams map[string]any
 		startCalls := 0

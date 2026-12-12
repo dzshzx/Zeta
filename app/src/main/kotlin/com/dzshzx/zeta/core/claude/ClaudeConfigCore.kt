@@ -141,6 +141,10 @@ class ClaudeConfigCore(
     fun setDefaultApprovalPolicy(value: String?): ClaudeDefaults =
         parseDefaults(result("config.defaults.setApprovalPolicy") { put("value", value.orEmpty()) })
 
+    /** Codex 的默认审批人（approvals_reviewer）。 */
+    fun setDefaultApprovalsReviewer(value: String): ClaudeDefaults =
+        parseDefaults(result("config.defaults.setApprovalsReviewer") { put("value", value) })
+
     /** Codex 的默认沙箱模式（sandbox_mode）；null 表示清除恢复内置默认。 */
     fun setDefaultSandboxMode(value: String?): ClaudeDefaults =
         parseDefaults(result("config.defaults.setSandboxMode") { put("value", value.orEmpty()) })

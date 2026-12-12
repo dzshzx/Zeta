@@ -27,9 +27,11 @@ type Defaults struct {
 	// 「本对话全部放行」开着且关不掉
 	ToolPermission string `json:"toolPermission,omitempty"`
 
-	// ApprovalPolicy 与 SandboxMode 只有 Codex CLI 有：~/.codex/config.toml 顶层的 approval_policy 与 sandbox_mode。
-	ApprovalPolicy string `json:"approvalPolicy,omitempty"`
-	SandboxMode    string `json:"sandboxMode,omitempty"`
+	// ApprovalPolicy、ApprovalsReviewer 与 SandboxMode 只有 Codex CLI 有：~/.codex/config.toml 顶层的 approval_policy、
+	// approvals_reviewer 与 sandbox_mode。PermissionMode 是前两项合起来的审批方式（harnessdef.CodexPolicyToMode）
+	ApprovalPolicy    string `json:"approvalPolicy,omitempty"`
+	ApprovalsReviewer string `json:"approvalsReviewer,omitempty"`
+	SandboxMode       string `json:"sandboxMode,omitempty"`
 	// AutoCompactTokenLimit 与 AutoCompactTokenLimitScope 只有 Codex CLI 有：
 	// ~/.codex/config.toml 顶层的 model_auto_compact_token_limit 与 model_auto_compact_token_limit_scope。
 	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
@@ -220,7 +222,11 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, tokens int64, scope st
 }
 
 // SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
+// Codex 没有这一项，审批与沙箱分开设。
 func (st *Store) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
+	if st.spec.defaults.applyMode == nil {
+		return Defaults{}, st.unsupportedConfigErr()
+	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error { return st.spec.defaults.applyMode(s, mode) })
 	})
@@ -256,6 +262,11 @@ func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (De
 // SetDefaultApprovalPolicy 设默认审批策略（~/.codex/config.toml 的 approval_policy；空串表示清除恢复内置默认）。
 func (st *Store) SetDefaultApprovalPolicy(ctx context.Context, value string) (Defaults, error) {
 	return st.setOrthogonalDefault(ctx, "approval_policy", st.spec.Info().ApprovalPolicies, value)
+}
+
+// SetDefaultApprovalsReviewer 设默认审批人（~/.codex/config.toml 的 approvals_reviewer；空串表示清除，Zeta 按用户本人审批）。
+func (st *Store) SetDefaultApprovalsReviewer(ctx context.Context, value string) (Defaults, error) {
+	return st.setOrthogonalDefault(ctx, "approvals_reviewer", st.spec.Info().ApprovalsReviewers, value)
 }
 
 // SetDefaultSandboxMode 设默认沙箱模式（~/.codex/config.toml 的 sandbox_mode；空串表示清除恢复内置默认）。

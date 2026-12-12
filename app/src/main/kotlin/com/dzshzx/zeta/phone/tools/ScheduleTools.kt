@@ -419,7 +419,7 @@ internal object ScheduleTools : PhoneToolGroup {
         return mode
     }
 
-    /** permission_mode；没给或给了空字符串时按工具取自动执行档位（Claude/Agy 为 auto，Codex 为 full-auto）。 */
+    /** permission_mode；没给或给了空字符串时按工具取自动执行档位（Claude/Agy 为 auto，Codex 为 auto-review）。 */
     private fun mode(input: JsonObject, targetHarness: String): String {
         val raw =
             input.str("permission_mode")?.trim()?.takeIf { it.isNotEmpty() }

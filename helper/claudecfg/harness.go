@@ -25,7 +25,7 @@ type harnessPaths struct {
 type harnessDefaults struct {
 	read              func(ctx context.Context, st *Store, settings *object) Defaults
 	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
-	applyMode         func(settings *object, mode string) error
+	applyMode         func(settings *object, mode string) error // 没有单一默认权限模式的工具为 nil
 	setEffort         func(ctx context.Context, st *Store, model, level string) (Defaults, error)
 	compactWindowKey  string // 设置文件里上下文窗口的顶层键名（空表示不支持）
 	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
@@ -217,7 +217,6 @@ var (
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)
 			},
-			applyMode: applyCodexDefaultMode,
 			setEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
 				return st.setCodexDefaultEffort(ctx, level)
 			},

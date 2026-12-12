@@ -33,9 +33,10 @@ type Defaults struct {
 	// ToolPermission 只有 Antigravity 有：默认工具放行（request-review、proceed-in-sandbox、always-proceed、strict），
 	// Claude Code 为空。是 always-proceed 时各对话的「本对话全部放行」开着且关不掉
 	ToolPermission string `json:"toolPermission,omitempty"`
-	// ApprovalPolicy 与 SandboxMode 只有 Codex CLI 有：~/.codex/config.toml 的 approval_policy 与 sandbox_mode。
-	ApprovalPolicy string `json:"approvalPolicy,omitempty"`
-	SandboxMode    string `json:"sandboxMode,omitempty"`
+	// ApprovalPolicy、ApprovalsReviewer 与 SandboxMode 只有 Codex CLI 有：~/.codex/config.toml 的 approval_policy、approvals_reviewer 与 sandbox_mode。
+	ApprovalPolicy    string `json:"approvalPolicy,omitempty"`
+	ApprovalsReviewer string `json:"approvalsReviewer,omitempty"`
+	SandboxMode       string `json:"sandboxMode,omitempty"`
 	// AutoCompactTokenLimit 与 AutoCompactTokenLimitScope 只有 Codex CLI 有。
 	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
 	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
@@ -73,6 +74,11 @@ func (cl *Client) SetDefaultToolPermission(ctx context.Context, value string) (D
 // SetDefaultApprovalPolicy 设 Codex 的默认审批策略（config.defaults.setApprovalPolicy）；空串表示清除恢复内置默认。
 func (cl *Client) SetDefaultApprovalPolicy(ctx context.Context, value string) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setApprovalPolicy", params{"value": value})
+}
+
+// SetDefaultApprovalsReviewer 设 Codex 的默认审批人（config.defaults.setApprovalsReviewer）；空串表示清除。
+func (cl *Client) SetDefaultApprovalsReviewer(ctx context.Context, value string) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setApprovalsReviewer", params{"value": value})
 }
 
 // SetDefaultSandboxMode 设 Codex 的默认沙箱模式（config.defaults.setSandboxMode）；空串表示清除恢复内置默认。

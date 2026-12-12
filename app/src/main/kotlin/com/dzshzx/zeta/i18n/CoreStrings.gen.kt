@@ -3361,39 +3361,25 @@ object CoreStrings {
     fun harnessModeBypass(): String = catalog.say("harnessModeBypass")
 
     /**
-     * 「只读规划」
-     *
-     * Codex 权限快捷档：approval_policy=on-request + sandbox_mode=read-only。
-     */
-    fun harnessModeCodexReadOnly(): String = catalog.say("harnessModeCodexReadOnly")
-
-    /**
      * 「按需询问」
      *
-     * Codex 权限快捷档：approval_policy=on-request + sandbox_mode=workspace-write。
+     * Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=user，要审批时问用户，不改沙箱。
      */
     fun harnessModeCodexOnRequest(): String = catalog.say("harnessModeCodexOnRequest")
 
     /**
-     * 「全自动（限工作区）」
+     * 「自动审批」
      *
-     * Codex 权限快捷档：approval_policy=never + sandbox_mode=workspace-write。
+     * Codex 对话的审批方式：approval_policy=on-request、approvals_reviewer=auto_review，要审批时交给 Codex 的自动审核，不改沙箱。
      */
-    fun harnessModeCodexFullAuto(): String = catalog.say("harnessModeCodexFullAuto")
+    fun harnessModeCodexAutoReview(): String = catalog.say("harnessModeCodexAutoReview")
 
     /**
-     * 「完全放行」
+     * 「从不询问」
      *
-     * Codex 权限快捷档：approval_policy=never + sandbox_mode=danger-full-access。
+     * Codex 对话的审批方式：approval_policy=never，不审批，沙箱挡下的直接失败，不改沙箱。与设置页审批策略的「从不询问」同词。
      */
-    fun harnessModeCodexFullAccess(): String = catalog.say("harnessModeCodexFullAccess")
-
-    /**
-     * 「仅信任安全命令」
-     *
-     * Codex config.toml approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。
-     */
-    fun harnessCodexApprovalUntrusted(): String = catalog.say("harnessCodexApprovalUntrusted")
+    fun harnessModeCodexNever(): String = catalog.say("harnessModeCodexNever")
 
     /**
      * 「按需询问」
@@ -3408,6 +3394,20 @@ object CoreStrings {
      * Codex config.toml approval_policy=never：不弹窗审批，按沙箱策略直接执行。
      */
     fun harnessCodexApprovalNever(): String = catalog.say("harnessCodexApprovalNever")
+
+    /**
+     * 「你本人」
+     *
+     * Codex config.toml approvals_reviewer=user：要审批的操作由用户本人确认。
+     */
+    fun harnessCodexReviewerUser(): String = catalog.say("harnessCodexReviewerUser")
+
+    /**
+     * 「自动审批」
+     *
+     * Codex config.toml approvals_reviewer=auto_review：要审批的操作交给 Codex 的自动审核。
+     */
+    fun harnessCodexReviewerAuto(): String = catalog.say("harnessCodexReviewerAuto")
 
     /**
      * 「只读」

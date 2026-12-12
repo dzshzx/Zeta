@@ -220,6 +220,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	c.ultracode.on = spec.Ultracode
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
+	c.modes.normalize = func(mode string) string { return c.def().NormalizeMode(mode) }
 	// 还没起进程时先给这台主机上记着的斜杠命令与模型清单，起了进程换成它报的
 	c.setCommands(deps.Store.Commands.recallRawFor(harness, spec.Cwd))
 	if fn := c.tool().CachedModels; fn != nil {
