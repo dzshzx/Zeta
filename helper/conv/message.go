@@ -42,6 +42,7 @@ func orderImages(images []Image, files []string) []Image {
 // outgoing 是一条要发给引擎的用户消息：回答进行中时先排队（queued），按发送时机交给进程。
 type outgoing struct {
 	uuid           string
+	asyncAnswer    bool     // 只能插入原轮次，被拒绝时退回输入框
 	wireUUID       string   // 实际写入进程 stdin 的 uuid；打断重发时换新值，避免 Claude Code 按 uuid 去重
 	staleWireUUIDs []string // 打断重发轮换前的旧 wireUUID；仅用于匹配已在途的 command_lifecycle/started 防止重复发送
 	text           string

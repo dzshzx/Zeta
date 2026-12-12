@@ -238,13 +238,17 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	reg, ok := b.prompts.Take(reqID)
 	if !ok {
+		var answer codexitem.AsyncAnswer
+		if json.Unmarshal(resp, &answer) == nil && answer.UUID != "" {
+			b.cancelAnswer(answer.UUID)
+		}
 		return
 	}
 	pp := &reg.Data
 	switch pp.kind {
 	case "async":
-		// 核心通过普通用户消息发回答，这里同步撤掉托管进程与其他客户端的待答提醒。
 		b.EmitPromptCancel(reqID, "")
+		b.steerAnswer(pp.async, resp)
 		return
 	case "elicitation":
 		var el struct {

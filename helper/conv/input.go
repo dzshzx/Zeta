@@ -349,7 +349,7 @@ func (c *Conversation) steer() {
 	c.steeringUUID = c.queued[0].uuid
 	c.stopForSteer()
 	for _, m := range c.queued {
-		if m.phase == held {
+		if m.phase == held || m.asyncAnswer {
 			continue
 		}
 		oldWire := m.sendUUID()

@@ -170,15 +170,23 @@ type PromptRegistry[T any] struct {
 	items []RegisteredPrompt[T]
 }
 
-// Register 序列化 control_request 帧并登记到注册表，随后经 emitRaw 输出。
+// Pending 返回当前请求的浅副本，供按原顺序更新或撤回。
+func (r *PromptRegistry[T]) Pending() []RegisteredPrompt[T] { return slices.Clone(r.items) }
+
+// Register 登记或原位更新同号请求，同时更新重连快照。
 func (r *PromptRegistry[T]) Register(reqID string, reqBody map[string]any, data T, emitRaw func([]byte)) {
 	wireMap := map[string]any{"type": "control_request", "request_id": reqID, "request": reqBody}
 	wireBytes, _ := json.Marshal(wireMap)
-	r.items = append(r.items, RegisteredPrompt[T]{
+	p := RegisteredPrompt[T]{
 		ReqID:    reqID,
 		WireLine: wireBytes,
 		Data:     data,
-	})
+	}
+	if i := slices.IndexFunc(r.items, func(old RegisteredPrompt[T]) bool { return old.ReqID == reqID }); i >= 0 {
+		r.items[i] = p
+	} else {
+		r.items = append(r.items, p)
+	}
 	if emitRaw != nil {
 		emitRaw(wireBytes)
 	}

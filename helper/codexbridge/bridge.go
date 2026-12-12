@@ -34,11 +34,12 @@ type RunOptions struct {
 
 type queuedPrompt struct {
 	bridgekit.PromptMeta
-	blocks  []bridgekit.InboundBlock
-	text    string
-	notes   []string
-	compact bool
-	review  bool
+	blocks      []bridgekit.InboundBlock
+	text        string
+	notes       []string
+	compact     bool
+	review      bool
+	asyncAnswer bool
 }
 
 type queuedSteer struct {
@@ -677,6 +678,11 @@ func (b *bridge) fallbackSteersFromLocked(t *turnState, target *queuedSteer) {
 	for i := len(tail) - 1; i >= 0; i-- {
 		st := tail[i]
 		if !st.cancelled && !st.consumed {
+			if st.q.asyncAnswer {
+				st.cancelled = true
+				b.cancelAnswer(st.q.UUID)
+				continue
+			}
 			b.queue.PushFront(st.q)
 		}
 	}
