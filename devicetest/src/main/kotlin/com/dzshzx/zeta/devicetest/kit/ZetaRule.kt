@@ -47,7 +47,7 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
             description.getAnnotation(ColdStart::class.java)
                 ?: description.testClass?.getAnnotation(ColdStart::class.java)
         if (!started) Clean.reset(ui = false) // 上一次运行半路没了留下的
-        if (!started) Device.sh(ANIMATIONS)
+        if (!started) Device.sh("$ANIMATIONS; $NO_HEADS_UP")
         HubPrefs.baseline("backend" to "local")
         when {
             cold != null -> Zeta.forceStop()
@@ -114,6 +114,12 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
          */
         private const val ANIMATIONS =
             "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 1"
+
+        /**
+         * 一次运行开头关掉系统的横幅通知：模拟器上别的应用随时会来消息，横幅收起的那半秒多里通知栏的窗口盖满整个屏幕，
+         * 这时点哪里都点在通知栏上，到不了测试版（量到过发送键这样点丢）。测试版的结果卡片是自己的悬浮窗口，不受影响。
+         */
+        private const val NO_HEADS_UP = "settings put global heads_up_notifications_enabled 0"
 
         /** 这个测试开始的记号（设备上的文件）。 */
         const val MARK = "/data/local/tmp/zeta-devicetest.mark"
