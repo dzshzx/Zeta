@@ -88,7 +88,10 @@ internal constructor(
     private val swarmRefreshPending = AtomicBoolean(false)
     @Volatile private var watchedAgentTree: Conversation? = null
     @Volatile private var watchedAgentTreeNodeId: String = ""
+    @Volatile private var watchedWorkflow: Conversation? = null
+    @Volatile private var watchedWorkflowId: String = ""
     private val agentTreeRefreshPending = AtomicBoolean(false)
+    private val workflowRefreshPending = AtomicBoolean(false)
 
     // 见 [scheduleWatchedExtrasFallback]；只在主线程读写
     private var extrasFallback: Runnable? = null
@@ -763,6 +766,25 @@ internal constructor(
         }
     }
 
+    /** 告诉中枢开始或停止看着 [kind] 这块看板，开始时先读一遍。 */
+    private fun submitBoardWatch(
+        conversation: Conversation,
+        kind: String,
+        on: Boolean,
+        fetch: (HubTransport) -> Unit,
+    ) =
+        submitConvWrite(conversation) { client ->
+            client.call(
+                "watch",
+                buildJsonObject {
+                        put("kind", kind)
+                        put("on", on)
+                    }
+                    .onConv(optionalConvId(conversation)),
+            )
+            if (on) fetch(client)
+        }
+
     fun watchSwarm(conversation: Conversation, watching: Boolean, member: String = "") {
         updateDetailWatch(conversation, "swarm", watching)
         if (watching) {
@@ -772,17 +794,8 @@ internal constructor(
             watchedSwarm = null
             watchedSwarmMember = ""
         }
-        submitConvWrite(conversation) { client ->
-            val convId = optionalConvId(conversation)
-            client.call(
-                "watch",
-                buildJsonObject {
-                        put("kind", "swarm")
-                        put("on", watching)
-                    }
-                    .onConv(convId),
-            )
-            if (watching) fetchSwarmNow(client, conversation, watchedSwarmMember)
+        submitBoardWatch(conversation, "swarm", watching) { client ->
+            fetchSwarmNow(client, conversation, watchedSwarmMember)
         }
     }
 
@@ -800,23 +813,29 @@ internal constructor(
             watchedAgentTree = null
             watchedAgentTreeNodeId = ""
         }
-        submitConvWrite(conversation) { client ->
-            val convId = optionalConvId(conversation)
-            client.call(
-                "watch",
-                buildJsonObject {
-                        put("kind", "agent_tree")
-                        put("on", on)
-                    }
-                    .onConv(convId),
-            )
-            if (on) fetchAgentTreeNow(client, conversation, watchedAgentTreeNodeId)
+        submitBoardWatch(conversation, "agent_tree", on) { client ->
+            fetchAgentTreeNow(client, conversation, watchedAgentTreeNodeId)
         }
     }
 
     fun fetchAgentTree(conversation: Conversation, nodeId: String = "") {
         if (watchedAgentTree === conversation) watchedAgentTreeNodeId = nodeId
         submitConvWrite(conversation) { client -> fetchAgentTreeNow(client, conversation, nodeId) }
+    }
+
+    /** 工作流页读的也是执行树那块看板，订阅的种类一样。 */
+    fun watchWorkflow(conversation: Conversation, runId: String, on: Boolean) {
+        updateDetailWatch(conversation, "workflow", on)
+        if (on) {
+            watchedWorkflow = conversation
+            watchedWorkflowId = runId
+        } else if (watchedWorkflow === conversation) {
+            watchedWorkflow = null
+            watchedWorkflowId = ""
+        }
+        submitBoardWatch(conversation, "agent_tree", on) { client ->
+            fetchWorkflowNow(client, conversation, runId)
+        }
     }
 
     fun loadAgentTreeMessage(
@@ -1186,7 +1205,8 @@ internal constructor(
             watchedTasks.isEmpty() &&
                 watchedSubagents.isEmpty() &&
                 watchedSwarm == null &&
-                watchedAgentTree == null
+                watchedAgentTree == null &&
+                watchedWorkflow == null
         ) {
             return
         }
@@ -1339,6 +1359,7 @@ internal constructor(
         }
         if (watchedSwarm === target) scheduleSwarmRefresh(client)
         if (watchedAgentTree === target) scheduleAgentTreeRefresh(client)
+        if (watchedWorkflow === target) scheduleWorkflowRefresh(client)
     }
 
     private fun scheduleExtrasRefresh(target: Conversation) {
@@ -1397,6 +1418,13 @@ internal constructor(
             pending = agentTreeRefreshPending,
             targetOf = { watchedAgentTree },
             fetch = { watched -> fetchAgentTreeNow(client, watched, watchedAgentTreeNodeId) },
+        )
+
+    private fun scheduleWorkflowRefresh(client: HubTransport) =
+        scheduleBoardRefresh(
+            pending = workflowRefreshPending,
+            targetOf = { watchedWorkflow },
+            fetch = { watched -> fetchWorkflowNow(client, watched, watchedWorkflowId) },
         )
 
     private fun scheduleBoardRefresh(
@@ -1544,6 +1572,14 @@ internal constructor(
             runCatching { client.call("agent_tree", params) as? JsonObject }.getOrNull() ?: return
         val page = HubChatDecoder.decodeAgentTreePage(res)
         conv.coreAgentTreeBoard(page)
+    }
+
+    private fun fetchWorkflowNow(client: HubTransport, conv: Conversation, runId: String) {
+        if (runId.isEmpty()) return
+        val params = buildJsonObject { put("task", runId) }.onConv(optionalConvId(conv))
+        val res =
+            runCatching { client.call("workflow", params) as? JsonObject }.getOrNull() ?: return
+        conv.coreWorkflowPage(HubChatDecoder.decodeWorkflowPage(res))
     }
 
     // ---- 打开令牌与 conv_id 注册 ----
@@ -1708,6 +1744,10 @@ internal constructor(
         if (watchedAgentTree?.let(predicate) == true) {
             watchedAgentTree = null
             watchedAgentTreeNodeId = ""
+        }
+        if (watchedWorkflow?.let(predicate) == true) {
+            watchedWorkflow = null
+            watchedWorkflowId = ""
         }
     }
 

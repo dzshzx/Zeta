@@ -28,20 +28,23 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	}
 }
 
-// dockTray 仅在存在排队消息或正在编辑消息时在输入栏上方渲染精简输入控制条，无输入态堆叠时保持输入框上方完全清空。
+// dockTray 在输入栏上方渲染附着托盘：窗口放不下右侧栏时的工作流与协同队伍固定条、排队消息、正在编辑消息；都没有时输入框上方完全清空。
 func (a *Page) dockTray(c *ui.Context, p *chatPane) {
 	hasQueued := len(p.state.Queued) > 0
 	hasEdit := len(p.state.Prompts) == 0 && !p.state.Blocked && p.acts.editing != nil
-	if !hasQueued && !hasEdit {
-		return
-	}
 	var sections []func()
+	if !a.inspectorFits(c) {
+		sections = a.crewDock(c, p)
+	}
 	if hasQueued {
 		act := p.state.TurnActivity(p.list.Items(), c.Locale())
 		sections = append(sections, func() { a.queueStrip(c, p, act) })
 	}
 	if hasEdit {
 		sections = append(sections, func() { a.editStrip(c, p) })
+	}
+	if len(sections) == 0 {
+		return
 	}
 	k := widget.Of(c)
 	widget.DockTray(c, func() {
@@ -157,9 +160,7 @@ func (a *Page) turnElapsedText(c *ui.Context, act chat.TurnActivity, waiting boo
 	if waiting || act.StartedAt <= 0 {
 		return ""
 	}
-	ms := max(a.now().UnixMilli()-act.StartedAt, 0)
-	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
-	return tasks.FormatElapsedIn(locale, ms)
+	return tasks.FormatElapsedIn(locale, a.tickSince(c, act.StartedAt))
 }
 
 func (a *Page) turnStatusAction(p *chatPane, act chat.TurnActivity) (string, func()) {

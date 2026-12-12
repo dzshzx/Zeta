@@ -3563,6 +3563,258 @@ func (msgs Messages) AgentTreeNodeTools(count int) string {
 	return Catalog.Format(msgs.locale, "agentTreeNodeTools", map[string]any{"count": count})
 }
 
+// RecordOngoing says "进行中"
+// in the language the app shows.
+//
+// 聊天里工作流、协同队伍那行记录：还在进行。
+func RecordOngoing() string { return In(i18n.Locale()).RecordOngoing() }
+
+// RecordOngoing says "进行中"
+// in the language of msgs.
+//
+// 聊天里工作流、协同队伍那行记录：还在进行。
+func (msgs Messages) RecordOngoing() string {
+	return Catalog.Format(msgs.locale, "recordOngoing", nil)
+}
+
+// WorkflowUntitled says "工作流"
+// in the language the app shows.
+//
+// 没有说明也没有名字的工作流的标题。
+func WorkflowUntitled() string { return In(i18n.Locale()).WorkflowUntitled() }
+
+// WorkflowUntitled says "工作流"
+// in the language of msgs.
+//
+// 没有说明也没有名字的工作流的标题。
+func (msgs Messages) WorkflowUntitled() string {
+	return Catalog.Format(msgs.locale, "workflowUntitled", nil)
+}
+
+// WorkflowAgentsGroup says "子代理"
+// in the language the app shows.
+//
+// 工作流里没归到任何阶段的子代理的小标题。
+func WorkflowAgentsGroup() string { return In(i18n.Locale()).WorkflowAgentsGroup() }
+
+// WorkflowAgentsGroup says "子代理"
+// in the language of msgs.
+//
+// 工作流里没归到任何阶段的子代理的小标题。
+func (msgs Messages) WorkflowAgentsGroup() string {
+	return Catalog.Format(msgs.locale, "workflowAgentsGroup", nil)
+}
+
+// WorkflowNotStarted says "未开始"
+// in the language the app shows.
+//
+// 工作流的阶段还没开始。
+func WorkflowNotStarted() string { return In(i18n.Locale()).WorkflowNotStarted() }
+
+// WorkflowNotStarted says "未开始"
+// in the language of msgs.
+//
+// 工作流的阶段还没开始。
+func (msgs Messages) WorkflowNotStarted() string {
+	return Catalog.Format(msgs.locale, "workflowNotStarted", nil)
+}
+
+// WorkflowNotRun says "未执行"
+// in the language the app shows.
+//
+// 工作流已经结束，这个阶段或子代理没跑。
+func WorkflowNotRun() string { return In(i18n.Locale()).WorkflowNotRun() }
+
+// WorkflowNotRun says "未执行"
+// in the language of msgs.
+//
+// 工作流已经结束，这个阶段或子代理没跑。
+func (msgs Messages) WorkflowNotRun() string {
+	return Catalog.Format(msgs.locale, "workflowNotRun", nil)
+}
+
+// MobileWorkflowGone says "找不到这次工作流了"
+// in the language the app shows.
+//
+// 打开工作流页时对话里已经没有这次运行。
+func MobileWorkflowGone() string { return In(i18n.Locale()).MobileWorkflowGone() }
+
+// MobileWorkflowGone says "找不到这次工作流了"
+// in the language of msgs.
+//
+// 打开工作流页时对话里已经没有这次运行。
+func (msgs Messages) MobileWorkflowGone() string {
+	return Catalog.Format(msgs.locale, "mobileWorkflowGone", nil)
+}
+
+// WorkflowQueued says "排队中"
+// in the language the app shows.
+//
+// 工作流的子代理在排队。
+func WorkflowQueued() string { return In(i18n.Locale()).WorkflowQueued() }
+
+// WorkflowQueued says "排队中"
+// in the language of msgs.
+//
+// 工作流的子代理在排队。
+func (msgs Messages) WorkflowQueued() string {
+	return Catalog.Format(msgs.locale, "workflowQueued", nil)
+}
+
+// WorkflowFailed says "失败"
+// in the language the app shows.
+//
+// 工作流或它的子代理失败。
+func WorkflowFailed() string { return In(i18n.Locale()).WorkflowFailed() }
+
+// WorkflowFailed says "失败"
+// in the language of msgs.
+//
+// 工作流或它的子代理失败。
+func (msgs Messages) WorkflowFailed() string {
+	return Catalog.Format(msgs.locale, "workflowFailed", nil)
+}
+
+// WorkflowRunningCount says "{count} 个运行中"
+// in the language the app shows.
+//
+// 工作流进度：在跑的子代理数。
+func WorkflowRunningCount(count int) string { return In(i18n.Locale()).WorkflowRunningCount(count) }
+
+// WorkflowRunningCount says "{count} 个运行中"
+// in the language of msgs.
+//
+// 工作流进度：在跑的子代理数。
+func (msgs Messages) WorkflowRunningCount(count int) string {
+	return Catalog.Format(msgs.locale, "workflowRunningCount", map[string]any{"count": count})
+}
+
+// WorkflowFailedCount says "{count} 个失败"
+// in the language the app shows.
+//
+// 工作流进度：失败的子代理数。
+func WorkflowFailedCount(count int) string { return In(i18n.Locale()).WorkflowFailedCount(count) }
+
+// WorkflowFailedCount says "{count} 个失败"
+// in the language of msgs.
+//
+// 工作流进度：失败的子代理数。
+func (msgs Messages) WorkflowFailedCount(count int) string {
+	return Catalog.Format(msgs.locale, "workflowFailedCount", map[string]any{"count": count})
+}
+
+// WorkflowAgentCount says "{count} 个子代理"
+// in the language the app shows.
+//
+// 工作流结束后的记录：一共派了几个子代理。
+func WorkflowAgentCount(count int) string { return In(i18n.Locale()).WorkflowAgentCount(count) }
+
+// WorkflowAgentCount says "{count} 个子代理"
+// in the language of msgs.
+//
+// 工作流结束后的记录：一共派了几个子代理。
+func (msgs Messages) WorkflowAgentCount(count int) string {
+	return Catalog.Format(msgs.locale, "workflowAgentCount", map[string]any{"count": count})
+}
+
+// WorkflowTokens says "共 {tokens} Token"
+// in the language the app shows.
+//
+// 工作流各子代理用量之和。
+func WorkflowTokens(tokens string) string { return In(i18n.Locale()).WorkflowTokens(tokens) }
+
+// WorkflowTokens says "共 {tokens} Token"
+// in the language of msgs.
+//
+// 工作流各子代理用量之和。
+func (msgs Messages) WorkflowTokens(tokens string) string {
+	return Catalog.Format(msgs.locale, "workflowTokens", map[string]any{"tokens": tokens})
+}
+
+// WorkflowAgentTokens says "{tokens} Token"
+// in the language the app shows.
+//
+// 工作流一个子代理的用量。
+func WorkflowAgentTokens(tokens string) string { return In(i18n.Locale()).WorkflowAgentTokens(tokens) }
+
+// WorkflowAgentTokens says "{tokens} Token"
+// in the language of msgs.
+//
+// 工作流一个子代理的用量。
+func (msgs Messages) WorkflowAgentTokens(tokens string) string {
+	return Catalog.Format(msgs.locale, "workflowAgentTokens", map[string]any{"tokens": tokens})
+}
+
+// SwarmUntitled says "协同队伍"
+// in the language the app shows.
+//
+// 没有标题的协同队伍。
+func SwarmUntitled() string { return In(i18n.Locale()).SwarmUntitled() }
+
+// SwarmUntitled says "协同队伍"
+// in the language of msgs.
+//
+// 没有标题的协同队伍。
+func (msgs Messages) SwarmUntitled() string {
+	return Catalog.Format(msgs.locale, "swarmUntitled", nil)
+}
+
+// SwarmMemberCount says "{count} 个成员"
+// in the language the app shows.
+//
+// 聊天里协同队伍那行记录：结束后写成员数。
+func SwarmMemberCount(count int) string { return In(i18n.Locale()).SwarmMemberCount(count) }
+
+// SwarmMemberCount says "{count} 个成员"
+// in the language of msgs.
+//
+// 聊天里协同队伍那行记录：结束后写成员数。
+func (msgs Messages) SwarmMemberCount(count int) string {
+	return Catalog.Format(msgs.locale, "swarmMemberCount", map[string]any{"count": count})
+}
+
+// SwarmAssigned says "已交办 {count} 个成员"
+// in the language the app shows.
+//
+// 工作板总览里协调者那张卡片：交办了几个成员。
+func SwarmAssigned(count int) string { return In(i18n.Locale()).SwarmAssigned(count) }
+
+// SwarmAssigned says "已交办 {count} 个成员"
+// in the language of msgs.
+//
+// 工作板总览里协调者那张卡片：交办了几个成员。
+func (msgs Messages) SwarmAssigned(count int) string {
+	return Catalog.Format(msgs.locale, "swarmAssigned", map[string]any{"count": count})
+}
+
+// SwarmOtherMembers says "其他成员"
+// in the language the app shows.
+//
+// 工作板总览里没列进计划分组的成员的小标题。
+func SwarmOtherMembers() string { return In(i18n.Locale()).SwarmOtherMembers() }
+
+// SwarmOtherMembers says "其他成员"
+// in the language of msgs.
+//
+// 工作板总览里没列进计划分组的成员的小标题。
+func (msgs Messages) SwarmOtherMembers() string {
+	return Catalog.Format(msgs.locale, "swarmOtherMembers", nil)
+}
+
+// SwarmEndedMembers says "已结束 · {count}"
+// in the language the app shows.
+//
+// 工作板总览里已结束的成员的小标题。
+func SwarmEndedMembers(count int) string { return In(i18n.Locale()).SwarmEndedMembers(count) }
+
+// SwarmEndedMembers says "已结束 · {count}"
+// in the language of msgs.
+//
+// 工作板总览里已结束的成员的小标题。
+func (msgs Messages) SwarmEndedMembers(count int) string {
+	return Catalog.Format(msgs.locale, "swarmEndedMembers", map[string]any{"count": count})
+}
+
 // AccountsExtraUsage says "额外用量"
 // in the language the app shows.
 //

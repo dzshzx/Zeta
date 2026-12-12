@@ -331,6 +331,10 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 		WorkingCount: workingCount,
 		AlertCount:   len(alerts),
 	}
+	for i := range snap.Members {
+		m := &snap.Members[i]
+		m.Identity, m.Kind = swarmMemberIdentity(m.Name, m.Role, snap.MemberBrief(m.Name))
+	}
 	if len(errs) > 0 {
 		snap.ReadError = strings.Join(errs, "; ")
 		snap.Stale = true

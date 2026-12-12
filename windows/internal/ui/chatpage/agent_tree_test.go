@@ -62,7 +62,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
 		t.Fatalf("侧栏入口应去重计数：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "1 代理", "后台运行", "1 运行中", "初版实现", "1 分 30 秒", "最近动作：运行单元测试：go test ./windows/internal/ui/chatpage", "1 条告警", "查看多代理执行树")
+	f.see(t, "代理 1", "后台运行", "1 运行中", "初版实现", "1 分 30 秒", "最近动作：运行单元测试：go test ./windows/internal/ui/chatpage", "1 条告警", "查看多代理执行树")
 
 	// 点击详情轨入口一步直达执行树看板，订阅 conv.agent_tree。
 	f.click(t, "查看多代理执行树")
@@ -117,7 +117,7 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	if count, tip := f.entry(t); count != "3" || tip != "3 个任务在运行" {
 		t.Fatalf("共存侧栏计数应为 3：count=%q tip=%q", count, tip)
 	}
-	f.see(t, "3 任务", "后台运行", "3 运行中", "初版实现", "alpha", "Sample Swarm", "监听构建日志", "查看多代理执行树", "查看后台任务")
+	f.see(t, "后台 3", "后台运行", "2 运行中", "初版实现", "alpha", "Sample Swarm", "监听构建日志", "查看多代理执行树", "查看后台任务")
 
 	// 点右侧详情轨「查看后台任务」进入后台任务汇总页，顶部并列深度编码与协同工作板入口卡，下方不再重复列出已被覆盖的 dc-1。
 	f.click(t, "查看后台任务")
@@ -135,13 +135,14 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 
-	// 全部结束时：无活跃项自动收起右轨，手动展开后见「已结束」态与双入口，点击进入后台任务汇总页。
+	// 全部结束时：无活跃项自动收起右轨，手动展开后见「已结束」态与执行树入口；散了的协同队伍不占右轨，从后台任务页进。
 	f.push(`"process":false,"tasks":[],"agent_tree":{"totalNodes":4,"activeCount":0,"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"多代理执行树可视化改造","status":"completed"}]},"swarm":{"title":"Sample Swarm","workingCount":0,"members":[{"name":"alpha","role":"worker","status":"killed","conversationId":"conv_alpha"}]}`)
 	f.see(t, "详情", "展开会话详情")
 	f.click(t, "展开会话详情")
-	f.see(t, "后台运行", "已结束", "多代理执行树可视化改造", "Sample Swarm", "查看多代理执行树", "查看后台任务")
-	f.click(t, "查看后台任务")
-	f.see(t, "深度编码", "协同工作板")
+	f.see(t, "后台运行", "已结束", "多代理执行树可视化改造", "查看多代理执行树")
+	f.notSee(t, "Sample Swarm")
+	f.click(t, "后台任务")
+	f.see(t, "深度编码", "协同工作板", "Sample Swarm")
 }
 
 // 打开执行树看板后从侧栏切换会话：leavePane 自动关闭子页异步作用域并退订 conv.agent_tree。

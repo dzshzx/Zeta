@@ -10,6 +10,7 @@ object Licenses {
             "Apache-2.0" to "Apache License 2.0",
             "MIT" to "MIT License",
             "BSD-3-Clause" to "BSD 3-Clause License",
+            "ISC" to "ISC License",
             "OFL-1.1" to "SIL Open Font License 1.1",
             "Unicode-3.0" to "Unicode License v3",
         )

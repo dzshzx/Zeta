@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,6 +46,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * - [centeredTitle] 为 true 或提供 [titleContent] 时，标题区按左右 [navigationIcon] / [actions] 实测宽度对称避让并水平居中。
  * - 顶栏容器本身不拦截触摸，只有按钮槽（[navigationIcon]、[actions]）、[bottomContent] 和 [titleContent]
  *   内的可点击件接触摸，空白处和纯文本标题直接透给下面的页面。
+ * - [subtitle] 是居中标题下面的一行小字，有它时标题和聊天页顶栏一样小一号。
  */
 @Composable
 fun PageTopBar(
@@ -58,6 +60,7 @@ fun PageTopBar(
     bottomContent: @Composable () -> Unit = {},
     band: Brush? = null,
     titleContent: (@Composable () -> Unit)? = null,
+    subtitle: String = "",
 ) {
     val useCenteredTitle = centeredTitle || titleContent != null
     PageBlurHost(backdrop) {
@@ -77,6 +80,7 @@ fun PageTopBar(
                 title = {
                     PageTopBarTitle(
                         title = title,
+                        subtitle = subtitle,
                         centered = useCenteredTitle,
                         titleContent = titleContent,
                     )
@@ -179,6 +183,7 @@ private fun topBarFixedFadeBrush(surface: Color, totalHeight: Float, fadeHeight:
 @Composable
 private fun PageTopBarTitle(
     title: String,
+    subtitle: String,
     centered: Boolean,
     titleContent: (@Composable () -> Unit)?,
 ) {
@@ -186,15 +191,29 @@ private fun PageTopBarTitle(
         titleContent()
     } else if (title.isNotEmpty()) {
         if (centered) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = title,
+                    style =
+                        if (subtitle.isEmpty()) MiuixTheme.textStyles.title3
+                        else MiuixTheme.textStyles.headline2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         } else {
             Text(
                 text = title,

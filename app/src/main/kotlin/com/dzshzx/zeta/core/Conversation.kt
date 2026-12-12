@@ -23,9 +23,12 @@ import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
+import com.dzshzx.zeta.core.conv.SwarmCrew
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.core.conv.WorkflowPage
+import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubChatState
@@ -441,6 +444,10 @@ class Conversation(
     var agentTreeBoard by mutableStateOf<AgentTreePage?>(null)
         private set
 
+    /** 看着的那次工作流的页面（中枢 `workflow`）。 */
+    var workflowPage by mutableStateOf<WorkflowPage?>(null)
+        private set
+
     private val main = MainHandler()
 
     // ---- 打开、放开
@@ -706,6 +713,14 @@ class Conversation(
     val agentTree: ChatAgentTree?
         get() = slots.agentTree
 
+    /** 对话里的各次工作流，新的在前。 */
+    val workflows: List<WorkflowRun>
+        get() = slots.workflows
+
+    /** 对话里的协同队伍；没派过时为 null。 */
+    val swarmCrew: SwarmCrew?
+        get() = slots.swarmCrew
+
     /** 设新对话的启动项（对话开始前才行）。[sandbox] 只有 Antigravity 有，Claude Code 对话传 null。 */
     fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) {
         hubBridge?.setLaunchOptions(this, agent, dirs, sandbox)
@@ -943,6 +958,16 @@ class Conversation(
         agentTreeBoard = null
     }
 
+    /** 工作流页可见（[on]）时订阅或暂停 [runId] 这一次的进展；离开页面再调用 [clearWorkflowPage] 清理本地缓存。 */
+    fun watchWorkflow(runId: String, on: Boolean) {
+        hubBridge?.watchWorkflow(this, runId, on)
+    }
+
+    /** 离开工作流页时清理本地缓存快照。 */
+    fun clearWorkflowPage() {
+        workflowPage = null
+    }
+
     /** 按节点筛选刷新多代理执行树看板快照（空串表示全部）。 */
     fun fetchAgentTreeBoard(nodeId: String = "") {
         hubBridge?.fetchAgentTree(this, nodeId)
@@ -1035,6 +1060,11 @@ class Conversation(
     /** 直接设置多代理执行树看板快照（供测试和截图使用）。 */
     fun mirrorAgentTreeBoard(page: AgentTreePage?) {
         agentTreeBoard = page
+    }
+
+    /** 看着的工作流有了进展。 */
+    internal fun coreWorkflowPage(page: WorkflowPage) {
+        main.post { workflowPage = page }
     }
 
     /** 看着的后台任务输出有了变化。 */
@@ -1132,6 +1162,7 @@ class Conversation(
             subagentVersion++
             swarmBoard = null
             agentTreeBoard = null
+            workflowPage = null
             toolDetailCache.clear()
         }
         effects.handoffState?.let { (handing, problem) -> handoff.applyHubState(handing, problem) }
@@ -1213,6 +1244,8 @@ class Conversation(
         var artifacts by mutableStateOf(initial.view.state.artifacts)
         var swarm by mutableStateOf(initial.view.state.swarm)
         var agentTree by mutableStateOf(initial.view.state.agentTree)
+        var workflows by mutableStateOf(initial.view.state.workflows)
+        var swarmCrew by mutableStateOf(initial.view.state.swarmCrew)
         var activeTasks by mutableStateOf(initial.view.state.activeTasks)
         var background by mutableStateOf(initial.view.state.background)
         var untitled by mutableStateOf(initial.view.state.untitled)
@@ -1301,6 +1334,8 @@ class Conversation(
             setIfChanged(artifacts, st.artifacts) { artifacts = it }
             setIfChanged(swarm, st.swarm) { swarm = it }
             setIfChanged(agentTree, st.agentTree) { agentTree = it }
+            setIfChanged(workflows, st.workflows) { workflows = it }
+            setIfChanged(swarmCrew, st.swarmCrew) { swarmCrew = it }
             setIfChanged(activeTasks, st.activeTasks) { activeTasks = it }
             setIfChanged(background, st.background) { background = it }
             setIfChanged(untitled, st.untitled) { untitled = it }

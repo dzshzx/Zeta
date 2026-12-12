@@ -5,13 +5,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ZetaRuntime
-import com.dzshzx.zeta.core.conv.SwarmBoardMember
+import com.dzshzx.zeta.core.conv.SwarmCrew
+import com.dzshzx.zeta.core.conv.SwarmCrewMember
+import com.dzshzx.zeta.core.conv.SwarmKind
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.alertSeverityTone
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,20 +65,23 @@ class SwarmBoardHelpersTest {
         assertNull(alertSeverityTone("stuck"))
     }
 
+    /** 看板首次推送还没到时，先用队伍条的成员画总览。 */
     @Test
-    fun fallbackSwarmPagePartitionsActiveAndTerminated() {
-        val state =
-            SwarmState(
-                title = "Demo",
+    fun fallbackSwarmPageUsesTheCrew() {
+        val state = SwarmState(title = "Demo", members = listOf(SwarmMember()))
+        val crew =
+            SwarmCrew(
                 members =
                     listOf(
-                        SwarmMember(name = "alpha", status = "working"),
-                        SwarmMember(name = "old", status = "killed"),
+                        SwarmCrewMember(name = "coordinator", kind = SwarmKind.Coordinator),
+                        SwarmCrewMember(name = "alpha"),
                     ),
             )
-        val page = fallbackSwarmPage(state)
-        assertEquals(listOf("alpha"), page.activeMembers.map { it.name })
-        assertEquals(listOf("old"), page.terminatedMembers.map { it.name })
+        val page = fallbackSwarmPage(state, crew)
+        assertEquals("Demo", page.title)
+        assertEquals("coordinator", page.lineup.coordinator?.name)
+        assertEquals(listOf("alpha"), page.lineup.groups.single().members.map { it.name })
+        assertFalse(page.loaded)
     }
 
     @Test
@@ -89,7 +95,7 @@ class SwarmBoardHelpersTest {
                     SwarmState(
                         title = "Sample Swarm",
                         workingCount = 2,
-                        members = listOf(SwarmMember(name = "alpha", status = "working")),
+                        members = listOf(SwarmMember()),
                     ),
             )
         }
@@ -101,28 +107,5 @@ class SwarmBoardHelpersTest {
         assertEquals(0, conv.swarmWorkingCount)
         assertEquals(0, conv.backgroundTasks)
         assertFalse(conv.active)
-    }
-
-    @Test
-    fun memberMetaLinePrefersHubModelName() {
-        val withDisplay =
-            SwarmBoardMember(
-                name = "alpha",
-                model = "gemini-4-neon-high",
-                modelName = "Gemini 4 Neon",
-                steps = 3,
-                posts = 2,
-                unread = 1,
-            )
-        val fallback =
-            SwarmBoardMember(
-                name = "beta",
-                model = "claude-opus-4-6",
-                steps = 1,
-                posts = 0,
-                unread = 0,
-            )
-        assertTrue(memberMetaLine(withDisplay).startsWith("Gemini 4 Neon · "))
-        assertTrue(memberMetaLine(fallback).startsWith("claude-opus-4-6 · "))
     }
 }

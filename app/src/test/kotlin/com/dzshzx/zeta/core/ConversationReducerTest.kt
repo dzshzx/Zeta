@@ -427,7 +427,7 @@ class ConversationReducerTest {
             SwarmState(
                 title = "Demo",
                 workingCount = 2,
-                members = listOf(SwarmMember(name = "alpha", status = "working")),
+                members = listOf(SwarmMember()),
             )
 
         // process == false 且 activeTasks == 0 时，不回退计入执行树或协同工作板的未收口活跃数

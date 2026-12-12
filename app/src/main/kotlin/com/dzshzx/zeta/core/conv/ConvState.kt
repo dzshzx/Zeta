@@ -142,6 +142,9 @@ data class ConvState(
     val artifacts: List<ArtifactInfo> = emptyList(),
     val swarm: SwarmState? = null,
     val agentTree: ChatAgentTree? = null,
+    /** 对话里的各次工作流，新的在前。 */
+    val workflows: List<WorkflowRun> = emptyList(),
+    val swarmCrew: SwarmCrew? = null,
     /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑代理/协同/执行树节点）。 */
     val activeTasks: Int = 0,
     /** 中枢算好的「后台与多代理」状态（泳道、「⋮」菜单项与抽屉标题共用）。 */
@@ -237,36 +240,8 @@ data class ArtifactContent(
     val kind: String = ArtifactKind.TEXT,
 )
 
-@Immutable
-data class SwarmMember(
-    val name: String,
-    val model: String = "",
-    val modelName: String = "",
-    val role: String = "",
-    val status: String = "",
-    val conversationId: String = "",
-)
-
-/** 协同成员的状态：工作板给的状态词去掉两头空白、不分大小写认；排列顺序就是名册里的先后。 */
-enum class MemberStatus {
-    Working,
-    Waiting,
-    Other,
-    Killed,
-    Stopped;
-
-    val terminated: Boolean
-        get() = this == Killed || this == Stopped
-}
-
-fun memberStatus(status: String): MemberStatus =
-    when (status.trim().lowercase()) {
-        "working" -> MemberStatus.Working
-        "waiting" -> MemberStatus.Waiting
-        "killed" -> MemberStatus.Killed
-        "stopped" -> MemberStatus.Stopped
-        else -> MemberStatus.Other
-    }
+/** 工作板名册里的一个成员，这里只认它是哪个代理；画出来的样子在 [SwarmCrew]。 */
+@Immutable data class SwarmMember(val conversationId: String = "")
 
 @Immutable
 data class SwarmState(
@@ -628,14 +603,14 @@ internal fun codeChangesOf(o: JsonObject): CodeRewind.Changes =
 data class BackgroundStatus(
     val active: Boolean = false,
     val running: Int = 0,
-    /** 泳道胶囊上的数字：有在跑的是 [running]，都跑完了但本轮派出过时是本轮派出的根节点数。 */
-    val lane: Int = 0,
     val total: Int = 0,
+    /** 泳道胶囊上的数字：有在跑的是在跑的个数，都跑完了但本轮派出过时是本轮派出的根节点数。工作流和协同队伍有自己的进度条，不算在内；为 0 时不显示胶囊。 */
+    val rest: Int = 0,
     val hasEntries: Boolean = false,
     val agentsOnly: Boolean = true,
     val tone: String = "",
     val activity: String = "",
-    /** 执行树、工作板、后台任务几类入口从上到下的顺序（`tree`、`swarm`、`tasks`），中枢按最近开始的时刻排好，新的在上。 */
+    /** 执行树、工作板、后台任务几类入口从上到下的顺序（`tree`、`swarm`、`workflow`、`tasks`），中枢按最近开始的时刻排好，新的在上。 */
     val order: List<String> = emptyList(),
 )
 

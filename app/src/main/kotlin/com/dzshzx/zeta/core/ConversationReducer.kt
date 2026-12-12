@@ -542,6 +542,8 @@ internal object ConversationReducer {
                 tasks = st.tasks.filterNot { it.running },
                 swarm = null,
                 agentTree = null,
+                workflows = st.workflows.filterNot { it.running },
+                swarmCrew = null,
                 activeTasks = 0,
                 watchedRev = 0L,
                 hostKey = null,

@@ -351,7 +351,7 @@ func TestOptionalFieldExplicitClearAndOmit(t *testing.T) {
 		ConvID:    "r1/w1",
 		Backend:   "r1",
 		Commands:  SomeSlice[chat.Command](nil),
-		Swarm:     SomeField[*ChatSwarm](nil),
+		Swarm:     SomeField[*coreapi.SwarmState](nil),
 		RawQueued: SomeSlice[coreapi.Message](nil),
 	}
 	raw, err := json.Marshal(ch)

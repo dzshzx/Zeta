@@ -104,6 +104,8 @@ type AgentTreeBoard struct {
 	TotalMessages int                     `json:"totalMessages,omitempty"`
 	ReadError     string                  `json:"readError,omitempty"`
 	Stale         bool                    `json:"stale,omitempty"`
+	// workflowAgents 是各次工作流（按 id）派出的子代理：它们单列在工作流页，不在 Nodes 里。
+	workflowAgents map[string][]coreapi.AgentTreeNode
 }
 
 // BoostKindOf 根据节点 TypeName 识别其归属的 /boost 委托类型；非 /boost 节点返回空串。
@@ -862,7 +864,8 @@ func (c *Conversation) applyAgentTree(line []byte) bool {
 // 仅当最新顶层节点属于 /boost 流水线时顶栏采用 boost 模式，其余普通子代理仍保留在 Nodes 中供混合展示。
 func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
 	alerts, alertSevByNode := projectAgentTreeAlerts(push.Alerts)
-	nodes, nodeMap := projectAgentTreeNodes(push.Nodes, alertSevByNode)
+	rest, workflows := sessionproto.SplitWorkflowNodes(push.Nodes)
+	nodes, nodeMap := projectAgentTreeNodes(rest, alertSevByNode)
 	msgs := projectAgentTreeMessages(push.Messages, nodeMap, len(push.Nodes) > 0)
 	pipelines := buildBoostPipelines(nodes)
 	activeCount := countActiveBoardNodes(nodes)
@@ -884,6 +887,12 @@ func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
 		TotalMessages: max(push.TotalMessages, len(msgs)),
 		ReadError:     push.ReadError,
 		Stale:         push.Stale,
+	}
+	if len(workflows) > 0 {
+		board.workflowAgents = make(map[string][]coreapi.AgentTreeNode, len(workflows))
+		for _, w := range workflows {
+			board.workflowAgents[w.Run.ID] = w.Agents
+		}
 	}
 	if len(pipelines) > 0 && !board.UnpipelinedFirst() {
 		board.Mode = AgentTreeModeBoost

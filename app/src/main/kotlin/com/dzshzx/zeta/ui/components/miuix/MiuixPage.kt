@@ -69,6 +69,7 @@ fun Modifier.miuixPageScroll(): Modifier =
 fun MiuixPageScaffold(
     title: String,
     modifier: Modifier = Modifier,
+    subtitle: String = "",
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
@@ -104,6 +105,7 @@ fun MiuixPageScaffold(
         topBar = {
             MiuixPageTopBar(
                 title = title,
+                subtitle = subtitle,
                 backdrop = pageBackdrop,
                 onBack = onBack,
                 isContentScrolled = isContentScrolled,
@@ -169,12 +171,14 @@ private fun Modifier.imeInsetBackground(enabled: Boolean): Modifier {
 /**
  * 内容是一个列表的 [MiuixPageScaffold]：带页面滚动行为和滚动条，末尾留 32dp。
  *
+ * @param subtitle 标题下面的一行小字。
  * @param dialogs 页面的对话框和底部面板。放在这里、和列表并排，才拿得到页面背景，也不会在所在的列表项滚出屏幕时被销毁。
  */
 @Composable
 fun MiuixPage(
     title: String,
     modifier: Modifier = Modifier,
+    subtitle: String = "",
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
@@ -190,6 +194,7 @@ fun MiuixPage(
     MiuixPageScaffold(
         title = title,
         modifier = modifier,
+        subtitle = subtitle,
         onBack = onBack,
         actions = actions,
         topBarBottomContent = topBarBottomContent,
@@ -310,6 +315,7 @@ private fun MiuixPageBottomBar(
 @Composable
 private fun MiuixPageTopBar(
     title: String,
+    subtitle: String,
     backdrop: Backdrop?,
     onBack: (() -> Unit)?,
     isContentScrolled: Boolean,
@@ -318,6 +324,7 @@ private fun MiuixPageTopBar(
 ) {
     PageTopBar(
         title = title,
+        subtitle = subtitle,
         isContentScrolled = isContentScrolled,
         backdrop = backdrop,
         centeredTitle = true,

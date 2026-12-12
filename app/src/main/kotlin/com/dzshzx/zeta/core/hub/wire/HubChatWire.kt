@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.core.hub.wire
 
+import com.dzshzx.zeta.core.conv.SwarmCrew
+import com.dzshzx.zeta.core.conv.WorkflowRun
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -8,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * 活跃对话投影（对应 `hub/mobile.Chat`）。
  *
- * 9 个可省略大字段使用 [OptionalField]，严格区分键缺失（保留旧值）与显式 `[]`/`null`（替换或清空）； 尚待 `#10` 调整线格式的局部载荷（`occupant`、
+ * 11 个可省略大字段使用 [OptionalField]，严格区分键缺失（保留旧值）与显式 `[]`/`null`（替换或清空）； 尚待 `#10` 调整线格式的局部载荷（`occupant`、
  * `swarm`、条目内容）保持 `JsonObject` 透传，避免与并行任务冲突。
  */
 @Serializable
@@ -49,7 +51,7 @@ internal data class ChatWire(
     @SerialName("last_activity") val lastActivity: Long = 0L,
     val recalled: ConvMessageWire? = null,
     val items: List<ItemsChangeWire>? = null,
-    // 9 个可省略大字段（OptionalField 三态语义）
+    // 11 个可省略大字段（OptionalField 三态语义）
     val commands: OptionalField<List<SlashCommandWire>?> = OptionalField.Absent,
     val composer: OptionalField<ComposerWire?> = OptionalField.Absent,
     val tasks: OptionalField<List<JsonObject>?> = OptionalField.Absent,
@@ -58,6 +60,8 @@ internal data class ChatWire(
     val swarm: OptionalField<JsonObject?> = OptionalField.Absent,
     @SerialName("agent_tree")
     val agentTree: OptionalField<ChatAgentTreeWire?> = OptionalField.Absent,
+    val workflows: OptionalField<List<WorkflowRun>?> = OptionalField.Absent,
+    @SerialName("swarm_crew") val swarmCrew: OptionalField<SwarmCrew?> = OptionalField.Absent,
     @SerialName("active_tasks") val activeTasks: Int = 0,
     val background: BackgroundStatusWire? = null,
     val untitled: Boolean = false,
@@ -392,8 +396,8 @@ internal data class RewriteParamsWire(
 internal data class BackgroundStatusWire(
     val active: Boolean = false,
     val running: Int = 0,
-    val lane: Int = 0,
     val total: Int = 0,
+    val rest: Int = 0,
     val hasEntries: Boolean = false,
     val agentsOnly: Boolean = false,
     val tone: String = "",

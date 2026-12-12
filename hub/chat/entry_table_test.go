@@ -58,10 +58,10 @@ type entryWant struct {
 
 func checkEntries(t *testing.T, st State, nodes []sessionproto.AgentTreeNode, bg BackgroundStatus, want entryWant) {
 	t.Helper()
-	if bg.Active != want.active || bg.Lane != want.lane || bg.Tone != want.tone || bg.HasEntries != want.hasEntries || bg.Total != want.total {
+	if bg.Active != want.active || bg.Rest != want.lane || bg.Tone != want.tone || bg.HasEntries != want.hasEntries || bg.Total != want.total {
 		t.Fatalf("后台投影不符：want %+v，got %+v", want, bg)
 	}
-	if bg.Active && bg.Lane == 0 {
+	if bg.Active && bg.Kind == BackgroundKindAgents && bg.Rest == 0 {
 		t.Fatalf("泳道活跃时不显示「代理 0」：%+v", bg)
 	}
 	if bg.Active && bg.Running > 0 && bg.Activity == "" {
@@ -236,7 +236,7 @@ func TestEntryTableModelIconFromFixtures(t *testing.T) {
 func TestBackgroundWaitingRootCountsActive(t *testing.T) {
 	tree := &coreapi.AgentTreeState{TotalNodes: 1, Roots: []coreapi.AgentTreeRootSummary{{ID: "r", Status: sessionproto.AgentNodeWaiting}}}
 	bg := State{Process: true, AgentTree: tree}.BackgroundStatus(false)
-	if !bg.Active || bg.Lane != 1 || bg.Tone != BackgroundToneRunning {
+	if !bg.Active || bg.Rest != 1 || bg.Tone != BackgroundToneRunning {
 		t.Fatalf("等待中的根节点应算活跃，got %+v", bg)
 	}
 	if bg := (State{AgentTree: tree}).BackgroundStatus(false); bg.Active {

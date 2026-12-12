@@ -60,22 +60,18 @@ func (a *Page) chatStreamWidth(c *ui.Context, p *chatPane) float32 {
 	return avail
 }
 
-// hasInspectorContent 报告当前对话是否存在待办或后台运行/历史记录；两者都没有时隐藏顶栏详情开关，不留空轨。
-func hasInspectorContent(s chat.State) bool {
-	return len(s.Todos) > 0 || hasInspectorBackground(s)
+// hasInspectorContent 报告当前对话有没有东西放进右侧详情轨：待办、在跑的工作流、还在的协同队伍、子代理与后台任务。
+// 都没有时隐藏顶栏详情开关，不留空轨；结束了的工作流和队伍从聊天里的记录行或后台任务页进。
+func hasInspectorContent(p *chatPane) bool {
+	return len(p.state.Todos) > 0 || p.crews.any() || hasInspectorBackground(p.state)
 }
 
-// shouldAutoOpenInspector 报告当前对话状态是否存在待办或活跃后台项，用于默认展开右侧详情轨。
-func shouldAutoOpenInspector(s chat.State) bool {
-	return len(s.Todos) > 0 || s.ActiveBackgroundCount() > 0
-}
-
-// syncInspectorOpen 在用户未手动切换过开关时，根据待办或活跃后台项同步右侧详情轨的默认展开态。
+// syncInspectorOpen 在用户未手动切换过开关时，有待办、活跃后台项或还在的协同队伍就默认展开右侧详情轨。
 func syncInspectorOpen(p *chatPane) {
 	if p == nil || p.inspectorTouched {
 		return
 	}
-	p.inspectorOpen = shouldAutoOpenInspector(p.state)
+	p.inspectorOpen = len(p.state.Todos) > 0 || p.state.ActiveBackgroundCount() > 0 || p.crews.any()
 }
 
 type inspectorPillInfo struct {
@@ -84,30 +80,27 @@ type inspectorPillInfo struct {
 	hasDot bool
 }
 
-func hasNonAgentRunningTask(s chat.State) bool {
-	for _, t := range s.Tasks {
-		if t.Running() && t.Kind != tasks.KindAgent && t.Type != "local_agent" {
-			return true
-		}
-	}
-	return false
-}
-
 func hasInspectorAlert(s chat.State) bool {
 	return (s.AgentTree != nil && s.AgentTree.AlertCount > 0) ||
 		(s.Swarm != nil && s.Swarm.AlertCount > 0)
 }
 
 func inspectorPillSummary(s chat.State) inspectorPillInfo {
-	active := s.ActiveBackgroundCount()
+	status := s.BackgroundStatus(s.Busy)
+	active := status.Running
 	hasTodos := len(s.Todos) > 0
 	var parts []string
 	if active > 0 {
-		if hasNonAgentRunningTask(s) {
-			parts = append(parts, locales.InspectorPillTasks(active))
-		} else {
-			parts = append(parts, locales.InspectorPillAgents(active))
+		text := locales.InspectorPillAgents
+		switch status.Kind {
+		case chat.BackgroundKindWorkflow:
+			text = locales.InspectorPillWorkflow
+		case chat.BackgroundKindSwarm:
+			text = locales.InspectorPillSwarm
+		case chat.BackgroundKindMixed:
+			text = locales.InspectorPillBackground
 		}
+		parts = append(parts, text(active))
 	}
 	if hasTodos {
 		pos := todoPosition(s.Todos)
@@ -178,7 +171,8 @@ func (a *Page) inspectorToggleButton(c *ui.Context, p *chatPane) {
 	})
 }
 
-// inspectorRail 是右侧可折叠的「会话详情轨」：宽 300 DIP、Sidebar 底色、左侧 1px 分隔线，展示任务进度与后台运行卡片。
+// inspectorRail 是右侧可折叠的「会话详情轨」：宽 300 DIP、Sidebar 底色、左侧 1px 分隔线，从上到下是任务进度、在跑的工作流、协同队伍、
+// 子代理与后台任务。
 func (a *Page) inspectorRail(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	ui.Column(c.Key("inspector-rail")).Width(inspectorRailWidth).FillHeight().Shrink(0).
@@ -188,6 +182,7 @@ func (a *Page) inspectorRail(c *ui.Context, p *chatPane) {
 				if len(p.state.Todos) > 0 {
 					inspectorTodoCard(c, p.state.Todos)
 				}
+				a.crewCards(c, p)
 				if hasInspectorBackground(p.state) {
 					a.inspectorBackgroundCard(c, p)
 				}
@@ -268,19 +263,29 @@ func inspectorTodoMark(c *ui.Context, s string) {
 	}
 }
 
+// hasInspectorBackground 报告有没有普通子代理或后台任务；工作流和协同队伍另有自己的卡，不算在里面。
 func hasInspectorBackground(s chat.State) bool {
-	return hasAgentTreeEntry(s) || chat.HasSwarmBoard(s.Swarm) || hasExtraBackgroundTasks(s)
+	return hasAgentTreeEntry(s) || hasExtraBackgroundTasks(s)
 }
 
+// inspectorBackgroundCard 是「后台运行」卡：普通子代理的执行树和后台任务。
 func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	s := p.state
-	active := s.ActiveBackgroundCount()
+	hasTree := hasAgentTreeEntry(s)
+	// 详情轨只画在跑的后台任务，排位也只按在跑的算，免得刚结束的任务把这一组顶上去
+	var running []tasks.Task
+	for _, t := range s.ExtraTasks() {
+		if t.Running() {
+			running = append(running, t)
+		}
+	}
+	active := s.RestActive()
 	tone := widget.StatusNeutral
 	if active > 0 {
 		tone = widget.StatusRunning
 	}
-	if hasInspectorAlert(s) {
+	if hasTree && s.AgentTree.AlertCount > 0 {
 		tone = widget.StatusWarning
 	}
 	card := widget.CardSurface(k).Paint(ui.Column(c)).FillWidth().Clip()
@@ -297,36 +302,30 @@ func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 		})
 		ui.Box(c).FillWidth().Height(1).Background(k.Divider)
 		ui.Column(c).FillWidth().Padding(10, 14, 12, 14).Gap(10).Children(func() {
-			hasTree := hasAgentTreeEntry(s)
-			hasSwarm := chat.HasSwarmBoard(s.Swarm)
-			// 详情轨只画在跑的后台任务，排位也只按在跑的算，免得刚结束的任务把这一组顶上去
-			var running []tasks.Task
-			for _, t := range s.ExtraTasks() {
-				if t.Running() {
-					running = append(running, t)
-				}
-			}
-			// 执行树、工作板与在跑的后台任务按中枢的顺序，新开始的在上
-			for _, kind := range s.BackgroundOrder(hasTree, hasSwarm, running) {
+			// 执行树与在跑的后台任务按中枢的顺序，新开始的在上
+			for _, kind := range s.BackgroundOrder(hasTree, false, running) {
 				switch kind {
 				case chat.BackgroundEntryTree:
 					a.inspectorAgentTreeItem(c, s)
-				case chat.BackgroundEntrySwarm:
-					a.inspectorSwarmItem(c, s)
 				case chat.BackgroundEntryTasks:
 					for _, t := range running {
 						a.inspectorTaskItem(c, p, t)
 					}
 				}
 			}
-			if !hasTree && !hasSwarm && len(running) == 0 {
+			if !hasTree && len(running) == 0 {
 				if finished := s.FinishedExtraTasksCount(); finished > 0 {
 					ui.Text(c, locales.TasksSummaryFinishedTasks(finished)).FontSize(widget.SizeBodyXS).
 						TextColor(k.Secondary).SingleLine().Ellipsis("…").FillWidth()
 				}
 			}
 		})
-		a.inspectorBackgroundJumps(c, p, s)
+		if hasTree {
+			inspectorJumpRow(c, "inspector-agent-tree", locales.InspectorViewAgentTree(), func() { a.openAgentTree(p) })
+		}
+		if !hasTree || hasExtraBackgroundTasks(s) {
+			inspectorJumpRow(c, "inspector-all-tasks", locales.TasksView(), p.openTasks)
+		}
 	})
 }
 
@@ -372,86 +371,6 @@ func (a *Page) inspectorAgentTreeItem(c *ui.Context, s chat.State) {
 	})
 }
 
-func (a *Page) inspectorSwarmItem(c *ui.Context, s chat.State) {
-	k := widget.Of(c)
-	sw := s.Swarm
-	if sw == nil {
-		return
-	}
-	boardTitle := cmp.Or(swarmStateTitle(sw), locales.TasksSwarmTitle())
-	shown := 0
-	for _, m := range sw.Members {
-		if !s.Process || isSwarmNonWorkerMember(m) || !strings.EqualFold(strings.TrimSpace(m.Status), "working") {
-			continue
-		}
-		shown++
-		elapsed := a.formatElapsedSince(c, taskStartedAtByID(s.Tasks, m.ConversationID))
-		act := taskProgressByID(s.Tasks, m.ConversationID)
-		ui.Column(c.Key("inspector-swarm/" + m.Name)).FillWidth().Gap(2).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
-				ui.Text(c, m.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
-					TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-				if elapsed != "" {
-					ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
-						TextColor(k.Secondary).SingleLine().Shrink(0)
-				}
-			})
-			switch {
-			case act != "":
-				ui.Text(c, locales.InspectorRecentAction(act)).FontSize(widget.SizeBodyXS).
-					TextColor(k.Secondary).SingleLine().Ellipsis("…").Padding(0, 0, 0, 20)
-			case boardTitle != "":
-				ui.Text(c, boardTitle).FontSize(widget.SizeBodyXS).
-					TextColor(k.Secondary).SingleLine().Ellipsis("…").Padding(0, 0, 0, 20)
-			}
-		})
-	}
-	if shown == 0 {
-		summary := swarmEntrySummary(sw, c.Locale())
-		ui.Column(c.Key("inspector-swarm-summary")).FillWidth().Gap(2).Children(func() {
-			ui.Text(c, boardTitle).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…").FillWidth()
-			if summary != "" {
-				ui.Text(c, summary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").FillWidth()
-			}
-		})
-	}
-	if sw.AlertCount > 0 {
-		ui.Text(c, locales.SwarmAlertCount(sw.AlertCount)).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).
-			TextColor(widget.StatusTextColor(k, widget.StatusWarning))
-	}
-}
-
-// isSwarmNonWorkerMember 排除协调者与观察者角色（narrator/monitor 及 narrator-<数字>/monitor-<数字>），与 hub/chat 口径对齐。
-func isSwarmNonWorkerMember(m sessionproto.SwarmMember) bool {
-	role := strings.ToLower(strings.TrimSpace(m.Role))
-	if role != "" && role != "worker" {
-		return true
-	}
-	name := strings.ToLower(strings.TrimSpace(m.Name))
-	for _, prefix := range []string{"narrator", "monitor"} {
-		if name == prefix {
-			return true
-		}
-		if rest, ok := strings.CutPrefix(name, prefix+"-"); ok && isAllASCIIDigits(rest) {
-			return true
-		}
-	}
-	return false
-}
-
-func isAllASCIIDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func (a *Page) inspectorTaskItem(c *ui.Context, p *chatPane, t tasks.Task) {
 	k := widget.Of(c)
 	title := taskTitle(t)
@@ -489,23 +408,7 @@ func (a *Page) inspectorTaskItem(c *ui.Context, p *chatPane, t tasks.Task) {
 	})
 }
 
-func (a *Page) inspectorBackgroundJumps(c *ui.Context, p *chatPane, s chat.State) {
-	hasTree := hasAgentTreeEntry(s)
-	hasSwarm := chat.HasSwarmBoard(s.Swarm)
-	hasExtra := hasExtraBackgroundTasks(s)
-	switch {
-	case hasTree:
-		inspectorJumpRow(c, "inspector-agent-tree", locales.InspectorViewAgentTree(), func() { a.openAgentTree(p) })
-		if hasSwarm || hasExtra {
-			inspectorJumpRow(c, "inspector-all-tasks", locales.TasksView(), p.openTasks)
-		}
-	case hasSwarm && !hasExtra:
-		inspectorJumpRow(c, "inspector-swarm", locales.SwarmOpen(), func() { a.openSwarm(p) })
-	default:
-		inspectorJumpRow(c, "inspector-all-tasks", locales.TasksView(), p.openTasks)
-	}
-}
-
+// inspectorJumpRow 是一张卡底部的一行，点了打开它的整页。
 func inspectorJumpRow(c *ui.Context, key, label string, onClick func()) {
 	k := widget.Of(c)
 	ui.Box(c).FillWidth().Height(1).Background(k.Divider)
@@ -518,9 +421,8 @@ func inspectorJumpRow(c *ui.Context, key, label string, onClick func()) {
 		b.Background(k.Hover)
 	}
 	b.Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
-			TextColor(k.PrimaryText).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		ui.Icon(c, widget.IconForward).Size(14, 14).TextColor(k.PrimaryText).Shrink(0)
+		ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Margin(0, -3, 0, 0).Shrink(0)
 	})
 	b.OnClick(onClick)
 }
@@ -529,33 +431,14 @@ func (a *Page) formatElapsedSince(c *ui.Context, startedAt int64) string {
 	if startedAt <= 0 {
 		return ""
 	}
+	return tasks.FormatElapsedIn(c.Locale(), a.tickSince(c, startedAt))
+}
+
+// tickSince 是从 startedAt 到现在的毫秒数，并安排在它满下一秒时重画。
+func (a *Page) tickSince(c *ui.Context, startedAt int64) int64 {
 	ms := max(a.now().UnixMilli()-startedAt, 0)
 	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
-	return tasks.FormatElapsedIn(c.Locale(), ms)
-}
-
-func taskStartedAtByID(list []tasks.Task, id string) int64 {
-	if id == "" {
-		return 0
-	}
-	for _, t := range list {
-		if t.Running() && t.StartedAt > 0 && (t.ID == id || t.ToolUseID == id) {
-			return t.StartedAt
-		}
-	}
-	return 0
-}
-
-func taskProgressByID(list []tasks.Task, id string) string {
-	if id == "" {
-		return ""
-	}
-	for _, t := range list {
-		if t.Running() && (t.ID == id || t.ToolUseID == id) {
-			return tasks.SingleLine(t.Progress)
-		}
-	}
-	return ""
+	return ms
 }
 
 func agentTreeRunningStartedAt(s chat.State) int64 {

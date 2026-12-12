@@ -11,6 +11,7 @@ import (
 	"errors"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // Kind 是后台任务是什么：后台命令（Bash 的 run_in_background）、监视器（Monitor）、后台子代理，或别的种类。
@@ -60,7 +61,7 @@ type Task struct {
 	Summary string `json:"summary,omitempty"`
 	Error   string `json:"error,omitempty"`
 	// Workflow 是工作流（Workflow 工具）各阶段的进度；别的任务、还没收到进度时为 nil。换新时整个换掉，不就地改。
-	Workflow *Workflow `json:"workflow,omitempty"`
+	Workflow *sessionproto.Workflow `json:"workflow,omitempty"`
 }
 
 // Running：还在跑。
@@ -90,7 +91,7 @@ func (t Task) MarshalJSON() ([]byte, error) {
 
 // same：两份内容一样（指针字段比指向的值）。
 func same(a, b Task) bool {
-	if !samePtr(a.EndedAt, b.EndedAt) || !samePtr(a.ToolUses, b.ToolUses) || !sameWorkflow(a.Workflow, b.Workflow) {
+	if !samePtr(a.EndedAt, b.EndedAt) || !samePtr(a.ToolUses, b.ToolUses) || !sessionproto.SameWorkflow(a.Workflow, b.Workflow) {
 		return false
 	}
 	a.EndedAt, b.EndedAt, a.ToolUses, b.ToolUses = nil, nil, nil, nil

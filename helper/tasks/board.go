@@ -292,7 +292,7 @@ func (b *Board) enrich(t *Task, start *event) {
 		t.AgentType = start.SubagentType
 	}
 	if t.Workflow == nil && start.WorkflowName != "" {
-		t.Workflow = &Workflow{Name: start.WorkflowName, Phases: []WorkflowPhase{}}
+		t.Workflow = WorkflowOf(start.WorkflowName, nil)
 	}
 	if blank(t.Description) {
 		t.Description = ""
@@ -361,7 +361,7 @@ func (b *Board) progressed(e *event) bool {
 		if t.Workflow != nil {
 			name = t.Workflow.Name
 		}
-		t.Workflow = workflowOf(name, e.WorkflowProgress)
+		t.Workflow = WorkflowOf(name, e.WorkflowProgress)
 		for _, it := range e.WorkflowProgress {
 			if it.IsAgent() && it.AgentID != "" && it.Label != "" {
 				b.workflowAgents.put(it.AgentID, it.Label)

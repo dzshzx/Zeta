@@ -83,6 +83,8 @@ fun ChatScreen(
     onOpenSwarm: (String) -> Unit = onOpenTasks,
     /** 只有多代理执行树时从任务条一步直达看板页，参数是对话的 key。 */
     onOpenAgentTree: (String) -> Unit = onOpenTasks,
+    /** 打开一次工作流的页面：对话的 key、哪一次。 */
+    onOpenWorkflow: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
     /** 打开对话产物页，参数是对话的 key。 */
     onOpenArtifacts: (String) -> Unit = {},
     /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）或执行树节点 ID。 */
@@ -114,11 +116,20 @@ fun ChatScreen(
     // 挂在 Scaffold 外侧：Miuix 弹层（OverlayDialog / BottomSheetOverlayLayout，含计划审批页）
     // 在 Scaffold 的 MiuixPopupHost 内渲染，放内侧会收不到这些会话级上下文。
     val remoteDirTransition = remember(conversation) { MutableTransitionState(false) }
+    val currentOpenWorkflow by rememberUpdatedState(onOpenWorkflow)
+    val currentOpenSwarm by rememberUpdatedState(onOpenSwarm)
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
     CompositionLocalProvider(
         LocalChatBottomBarHeightPx provides bottomBarHeightPx,
         LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
         LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
+        LocalCrewPages provides
+            remember(conversation) {
+                CrewPages(
+                    openWorkflow = { run -> currentOpenWorkflow(conversation.key, run) },
+                    openSwarm = { currentOpenSwarm(conversation.key) },
+                )
+            },
     ) {
         Box(Modifier.fillMaxSize()) {
             ProvidePageOcclusion(
@@ -204,6 +215,7 @@ fun ChatScreen(
                                 onOpenTasks = onOpenTasks,
                                 onOpenSwarm = onOpenSwarm,
                                 onOpenAgentTree = onOpenAgentTree,
+                                onOpenWorkflow = onOpenWorkflow,
                                 onOpenSubagent = onOpenSubagent,
                                 onOpenTask = onOpenTask,
                             )

@@ -11,7 +11,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -22,7 +21,6 @@ import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
-import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -31,14 +29,12 @@ import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.rememberTabSwitchMotion
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 /**
@@ -74,7 +70,7 @@ fun SwarmBoardScreen(
     DisposableEffect(conversation) { onDispose { conversation.clearSwarmBoard() } }
 
     val liveBoard = whileStarted { conversation.swarmBoard }
-    val board = liveBoard ?: fallbackSwarmPage(conversation.swarm)
+    val board = liveBoard ?: fallbackSwarmPage(conversation.swarm, conversation.swarmCrew)
 
     SwarmBoardPage(
         board = board,
@@ -129,41 +125,36 @@ private fun locateSwarmMessage(
 
 internal class SwarmBoardUiState(
     initialTab: SwarmTab,
-    terminatedExpanded: Boolean = false,
+    endedExpanded: Boolean = false,
     channelFilter: String = "",
-    followingLatest: Boolean = true,
 ) {
     var tab by mutableStateOf(initialTab)
-    var terminatedExpanded by mutableStateOf(terminatedExpanded)
+    var endedExpanded by mutableStateOf(endedExpanded)
     var channelFilter by mutableStateOf(channelFilter)
-    var followingLatest by mutableStateOf(followingLatest)
     var loadingEarlier by mutableStateOf(false)
     var highlightedSeq by mutableStateOf<Int?>(null)
     var pendingLocateSeq by mutableStateOf<Int?>(null)
     var statusHint by mutableStateOf<String?>(null)
+    var earlierError by mutableStateOf<String?>(null)
 
     companion object {
         @Serializable
         private data class Saved(
             val tab: String = SwarmTab.Overview.name,
-            val terminatedExpanded: Boolean = false,
+            val endedExpanded: Boolean = false,
             val channelFilter: String = "",
-            val followingLatest: Boolean = true,
         )
 
         val Saver =
             mappedJsonSaver<SwarmBoardUiState, Saved>(
-                toSaved = {
-                    Saved(it.tab.name, it.terminatedExpanded, it.channelFilter, it.followingLatest)
-                },
+                toSaved = { Saved(it.tab.name, it.endedExpanded, it.channelFilter) },
                 fromSaved = { saved ->
                     val tab =
                         SwarmTab.entries.firstOrNull { it.name == saved.tab } ?: SwarmTab.Overview
                     SwarmBoardUiState(
                         initialTab = tab,
-                        terminatedExpanded = saved.terminatedExpanded,
+                        endedExpanded = saved.endedExpanded,
                         channelFilter = saved.channelFilter,
-                        followingLatest = saved.followingLatest,
                     )
                 },
             )
@@ -194,7 +185,6 @@ fun SwarmBoardPage(
         }
     val overviewState = rememberLazyListState()
     val feedState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val effectiveChannel =
         remember(board.loaded, board.visibleChannels, ui.channelFilter) {
             if (!board.loaded) ui.channelFilter
@@ -205,20 +195,19 @@ fun SwarmBoardPage(
             ui.channelFilter = effectiveChannel
         }
     }
+    // 中枢给的是从旧到新；这里新的在上，往下翻是更早的
     val displayedMessages =
         remember(board.messages, effectiveChannel) {
-            filterMessagesByChannel(board.messages, effectiveChannel)
+            filterMessagesByChannel(board.messages, effectiveChannel).asReversed()
         }
 
     SwarmFeedEffects(
         tab = ui.tab,
         feedState = feedState,
         displayedMessages = displayedMessages,
-        followingLatest = ui.followingLatest,
         pendingLocateSeq = ui.pendingLocateSeq,
         highlightedSeq = ui.highlightedSeq,
         headerCount = feedHeaderCount(board, ui.statusHint),
-        onCancelFollow = { ui.followingLatest = false },
         onLocated = { seq ->
             ui.pendingLocateSeq = null
             ui.highlightedSeq = seq
@@ -234,13 +223,13 @@ fun SwarmBoardPage(
             onSelectMember = onSelectMember,
             onLoadEarlier = onLoadEarlier,
             onLocateSeq = onLocateSeq,
-            onScrollEnd = { scope.launch { feedState.scrollToEnd() } },
         )
 
     val activeListState = if (ui.tab == SwarmTab.Overview) overviewState else feedState
     val tabMotion = rememberTabSwitchMotion()
     MiuixPage(
         title = board.title.ifBlank { Strings.tasksSwarmTitle() },
+        subtitle = board.subtitle,
         onBack = onBack,
         listState = activeListState,
     ) {
@@ -265,12 +254,10 @@ private fun rememberFeedCallbacks(
     onLoadEarlier: (onDone: (error: String?) -> Unit) -> Unit,
     onLocateSeq:
         (seq: Int, onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit) -> Unit,
-    onScrollEnd: () -> Unit,
 ): SwarmFeedCallbacks {
     val currentSelectMember by rememberUpdatedState(onSelectMember)
     val currentLoadEarlier by rememberUpdatedState(onLoadEarlier)
     val currentLocateSeq by rememberUpdatedState(onLocateSeq)
-    val currentScrollEnd by rememberUpdatedState(onScrollEnd)
     val selectMember =
         remember(ui) {
             { next: String ->
@@ -285,14 +272,6 @@ private fun rememberFeedCallbacks(
                 ui.channelFilter = next
             }
         }
-    val toggleFollow =
-        remember(ui) {
-            {
-                val next = !ui.followingLatest
-                ui.followingLatest = next
-                if (next) currentScrollEnd()
-            }
-        }
     val loadEarlier = remember(ui) { { triggerLoadEarlier(ui, currentLoadEarlier) } }
     val locateSeq =
         remember(ui) {
@@ -301,13 +280,12 @@ private fun rememberFeedCallbacks(
     return SwarmFeedCallbacks(
         memberFilter = memberFilter,
         channelFilter = channelFilter,
-        followingLatest = ui.followingLatest,
         loadingEarlier = ui.loadingEarlier,
         highlightedSeq = ui.highlightedSeq,
         statusHint = ui.statusHint,
+        earlierError = ui.earlierError,
         onSelectMember = selectMember,
         onSelectChannel = selectChannel,
-        onToggleFollow = toggleFollow,
         onLoadEarlier = loadEarlier,
         onLocateSeq = locateSeq,
     )
@@ -319,11 +297,10 @@ private fun triggerLoadEarlier(
 ) {
     if (ui.loadingEarlier) return
     ui.loadingEarlier = true
-    ui.followingLatest = false
-    ui.statusHint = null
+    ui.earlierError = null
     onLoadEarlier { err ->
         ui.loadingEarlier = false
-        if (!err.isNullOrBlank()) ui.statusHint = Strings.swarmEarlierFailed(err)
+        if (!err.isNullOrBlank()) ui.earlierError = Strings.swarmEarlierFailed(err)
     }
 }
 
@@ -334,7 +311,6 @@ private fun triggerLocateSeq(
     onLocateSeq:
         (seq: Int, onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit) -> Unit,
 ) {
-    ui.followingLatest = false
     ui.statusHint = null
     onLocateSeq(seq) { found, clearFilter, err ->
         when {
@@ -358,10 +334,6 @@ private fun LazyListScope.swarmPageItems(
     onOpenMember: (String) -> Unit,
     onOpenConversation: () -> Unit,
 ) {
-    val subtitle = board.subtitle
-    if (subtitle.isNotEmpty()) {
-        item(key = "swarm-subtitle") { FooterHint(subtitle) }
-    }
     if (board.remoteUnsupported) {
         item(key = "swarm-remote-unsupported") {
             // 第一句是为什么看不了（中枢给的，带着在哪），第二句是出路：点了回到对话看协调者的汇报
@@ -379,7 +351,7 @@ private fun LazyListScope.swarmPageItems(
         SegmentedTabs(
             tabs =
                 listOf(
-                    Strings.swarmTabOverview(board.members.size),
+                    Strings.swarmTabOverview(),
                     Strings.swarmTabFeed(messageCount),
                 ),
             selectedIndex = ui.tab.ordinal,
@@ -403,9 +375,10 @@ private fun LazyListScope.swarmPageItems(
             SwarmTab.Overview ->
                 swarmOverviewItems(
                     board = board,
-                    terminatedExpanded = ui.terminatedExpanded,
-                    onToggleTerminated = { ui.terminatedExpanded = !ui.terminatedExpanded },
+                    endedExpanded = ui.endedExpanded,
+                    onToggleEnded = { ui.endedExpanded = !ui.endedExpanded },
                     onOpenMember = onOpenMember,
+                    onOpenConversation = onOpenConversation,
                 )
             SwarmTab.Feed ->
                 swarmFeedItems(
@@ -419,10 +392,8 @@ private fun LazyListScope.swarmPageItems(
 
 private fun feedHeaderCount(board: SwarmPage, statusHint: String?): Int {
     var count = 2 // tabs + filters
-    if (board.subtitle.isNotEmpty()) count++
     if (board.readError.isNotBlank()) count++
     if (!statusHint.isNullOrBlank()) count++
-    if (board.omitted > 0) count++
     return count
 }
 
@@ -431,22 +402,12 @@ private fun SwarmFeedEffects(
     tab: SwarmTab,
     feedState: LazyListState,
     displayedMessages: List<SwarmMessage>,
-    followingLatest: Boolean,
     pendingLocateSeq: Int?,
     highlightedSeq: Int?,
     headerCount: Int,
-    onCancelFollow: () -> Unit,
     onLocated: (Int) -> Unit,
     onClearHighlight: () -> Unit,
 ) {
-    BoardFollowEffects(
-        active = tab == SwarmTab.Feed,
-        listState = feedState,
-        lastKey = displayedMessages.lastOrNull()?.seq ?: 0,
-        itemCount = displayedMessages.size,
-        followingLatest = followingLatest,
-        onCancelFollow = onCancelFollow,
-    )
     // 点击 #序号 定位后滚动到目标帖并短暂高亮
     LaunchedEffect(tab, pendingLocateSeq, displayedMessages) {
         val targetSeq = pendingLocateSeq ?: return@LaunchedEffect

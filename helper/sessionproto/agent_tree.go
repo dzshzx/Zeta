@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 var agentQuotaErrRe = regexp.MustCompile(`(?i)quota|rate.?limit|resource_exhausted|exhausted your capacity|\b429\b|overloaded`)
@@ -43,28 +45,42 @@ type AgentTreeAlert struct {
 
 // AgentTreeNode 是多代理执行树中的单个子代理节点（不含顶层主会话本身）。
 type AgentTreeNode struct {
-	ID              string        `json:"id"`
-	ParentID        string        `json:"parentId,omitempty"`
-	Depth           int           `json:"depth"`
-	TypeName        string        `json:"typeName,omitempty"`
-	Role            string        `json:"role,omitempty"`
-	Label           string        `json:"label,omitempty"`
-	Phase           string        `json:"phase,omitempty"` // 工作流子代理所在的阶段
-	Model           string        `json:"model,omitempty"`
-	Status          string        `json:"status"` // running | waiting | completed | failed | stopped | killed
-	WaitReason      string        `json:"waitReason,omitempty"`
-	Killed          bool          `json:"killed,omitempty"`
-	SwarmMember     bool          `json:"swarmMember,omitempty"`
-	Steps           int           `json:"steps,omitempty"`
-	ToolUses        int           `json:"toolUses,omitempty"`
-	Activity        string        `json:"activity,omitempty"`
-	ActivityKind    string        `json:"activityKind,omitempty"`
+	ID       string `json:"id"`
+	ParentID string `json:"parentId,omitempty"`
+	Depth    int    `json:"depth"`
+	TypeName string `json:"typeName,omitempty"`
+	Role     string `json:"role,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Phase    string `json:"phase,omitempty"` // 工作流子代理所在的阶段
+	// ToolUseID 是发起这次工作流的工具调用，Workflow 是它各阶段的进度；只有工作流节点有。
+	ToolUseID    string    `json:"toolUseId,omitempty"`
+	Workflow     *Workflow `json:"workflow,omitempty"`
+	Tokens       int64     `json:"tokens,omitempty"` // 工作流子代理的用量（口径见 Workflow.Tokens）
+	Model        string    `json:"model,omitempty"`
+	Status       string    `json:"status"` // running | waiting | completed | failed | stopped | killed
+	WaitReason   string    `json:"waitReason,omitempty"`
+	Killed       bool      `json:"killed,omitempty"`
+	SwarmMember  bool      `json:"swarmMember,omitempty"`
+	Steps        int       `json:"steps,omitempty"`
+	ToolUses     int       `json:"toolUses,omitempty"`
+	Activity     string    `json:"activity,omitempty"`
+	ActivityKind string    `json:"activityKind,omitempty"`
+	// ActivityMsg 是 Activity 那次工具调用的标题（「读取 main.go」），界面按自己的语言出字；只有工作流的子代理带，标题是原文时为空。
+	ActivityMsg     *locales.Msg  `json:"activityMsg,omitempty"`
 	Summary         string        `json:"summary,omitempty"`
 	Failure         *AgentFailure `json:"failure,omitempty"`
 	SpawnStepIndex  int           `json:"spawnStepIndex,omitempty"`
 	StartedAt       int64         `json:"startedAt,omitempty"`
 	UpdatedAt       int64         `json:"updatedAt,omitempty"`
 	TranscriptMtime int64         `json:"transcriptMtime,omitempty"`
+}
+
+// ActivityIn 是此刻在做的事按语言 lang 出的字。
+func (n AgentTreeNode) ActivityIn(lang string) string {
+	if n.ActivityMsg == nil {
+		return n.Activity
+	}
+	return n.ActivityMsg.InOr(lang, n.Activity)
 }
 
 // FailureAlert 是节点失败对应的告警；没失败时 ok 为 false。
@@ -116,6 +132,27 @@ type AgentTreeRootSummary struct {
 	StartedAt int64 `json:"startedAt,omitempty"`
 }
 
+// WorkflowRunSummary 是执行树里一次工作流的摘要：它单列，不算在 AgentTreeState 的根节点和计数里。
+type WorkflowRunSummary struct {
+	ID string `json:"id"` // 和后台任务同一个 id
+	// ToolUseID 是发起它的那次工具调用。
+	ToolUseID string    `json:"toolUseId,omitempty"`
+	Title     string    `json:"title,omitempty"` // 发起时写的说明
+	Status    string    `json:"status"`
+	StartedAt int64     `json:"startedAt,omitempty"`
+	EndedAt   int64     `json:"endedAt,omitempty"` // 还没结束时为 0
+	Workflow  *Workflow `json:"workflow,omitempty"`
+}
+
+// Same：两份摘要一样（Workflow 比内容）。
+func (r WorkflowRunSummary) Same(o WorkflowRunSummary) bool {
+	if !SameWorkflow(r.Workflow, o.Workflow) {
+		return false
+	}
+	r.Workflow, o.Workflow = nil, nil
+	return r == o
+}
+
 // AgentTreeState 是随 conv.state.agent_tree 推送的引擎无关慢变摘要。
 type AgentTreeState struct {
 	Roots        []AgentTreeRootSummary `json:"roots"` // 按产生先后，旧的在前（见 AgentSpawnOrder）
@@ -124,6 +161,7 @@ type AgentTreeState struct {
 	AlertCount   int                    `json:"alertCount,omitempty"`
 	ActiveLabel  string                 `json:"activeLabel,omitempty"`
 	ActiveAction string                 `json:"activeAction,omitempty"`
+	Workflows    []WorkflowRunSummary   `json:"workflows,omitempty"`
 }
 
 // CloneAgentTreeState 深拷贝 AgentTreeState，避免对外发布时发生并发修改。
@@ -138,6 +176,7 @@ func CloneAgentTreeState(s *AgentTreeState) *AgentTreeState {
 		AlertCount:   s.AlertCount,
 		ActiveLabel:  s.ActiveLabel,
 		ActiveAction: s.ActiveAction,
+		Workflows:    slices.Clone(s.Workflows),
 	}
 }
 
@@ -293,8 +332,8 @@ func (n *AgentTreeNode) startKey() (tier int, ts int64) {
 	return 0, cmp.Or(n.UpdatedAt, n.TranscriptMtime)
 }
 
-// rootsInSpawnOrder 按产生先后（旧在前）列出根节点。比较口径只按非 swarm 的根节点定，和只展示它们的看板一致。
-func (s *AgentTreeSnapshot) rootsInSpawnOrder(nonSwarm []AgentTreeNode) []*AgentTreeNode {
+// rootsInSpawnOrder 按产生先后（旧在前）列出 all 里的根节点。比较口径只按非 swarm 的根节点定，和只展示它们的看板一致。
+func (s *AgentTreeSnapshot) rootsInSpawnOrder(all, nonSwarm []AgentTreeNode) []*AgentTreeNode {
 	rootsOf := func(list []AgentTreeNode) []*AgentTreeNode {
 		var out []*AgentTreeNode
 		for i := range list {
@@ -304,19 +343,57 @@ func (s *AgentTreeSnapshot) rootsInSpawnOrder(nonSwarm []AgentTreeNode) []*Agent
 		}
 		return out
 	}
-	roots := rootsOf(s.Nodes)
+	roots := rootsOf(all)
 	slices.SortStableFunc(roots, NewAgentSpawnOrder(rootsOf(nonSwarm)).Compare)
 	return roots
 }
 
-// State 投影出适合随 conv.state.agent_tree 推送的慢变摘要；无节点时返回 nil。
+// WorkflowNodes 是执行树里的一次工作流：Run 是它自己的节点，Agents 是它派出的子代理。
+type WorkflowNodes struct {
+	Run    AgentTreeNode
+	Agents []AgentTreeNode
+}
+
+// SplitWorkflowNodes 把工作流和它派出的子代理从执行树里分出来，rest 是其余节点，次序都不变。
+func SplitWorkflowNodes(src []AgentTreeNode) (rest []AgentTreeNode, runs []WorkflowNodes) {
+	at := map[string]int{}
+	for _, n := range src {
+		if n.TypeName == AgentTypeWorkflow {
+			at[n.ID] = len(runs)
+			runs = append(runs, WorkflowNodes{Run: n})
+		}
+	}
+	if len(runs) == 0 {
+		return src, nil
+	}
+	for _, n := range src {
+		if i, ok := at[n.ParentID]; ok {
+			runs[i].Agents = append(runs[i].Agents, n)
+		} else if n.TypeName != AgentTypeWorkflow {
+			rest = append(rest, n)
+		}
+	}
+	return rest, runs
+}
+
+func (w WorkflowNodes) summary() WorkflowRunSummary {
+	out := WorkflowRunSummary{ID: w.Run.ID, ToolUseID: w.Run.ToolUseID, Title: w.Run.Role, Status: w.Run.Status,
+		StartedAt: w.Run.StartedAt, Workflow: w.Run.Workflow}
+	if IsAgentNodeTerminal(w.Run.Status) {
+		out.EndedAt = w.Run.UpdatedAt
+	}
+	return out
+}
+
+// State 投影出适合随 conv.state.agent_tree 推送的慢变摘要；无节点时返回 nil。工作流单列在 Workflows，不进根节点和计数。
 // 汇总计数、告警与活跃动作仅统计非 swarm 子树（与看板 FilterNonSwarmAgentTreeNodes 同口径），
 // 同时在 Roots 中标记拥有非 swarm 后代的 swarm 根节点。
 func (s *AgentTreeSnapshot) State() *AgentTreeState {
 	if s == nil || len(s.Nodes) == 0 {
 		return nil
 	}
-	nonSwarmNodes, hasNonSwarmChild := FilterNonSwarmAgentTreeNodes(s.Nodes)
+	nodes, workflows := SplitWorkflowNodes(s.Nodes)
+	nonSwarmNodes, hasNonSwarmChild := FilterNonSwarmAgentTreeNodes(nodes)
 	activeCount, activeLabel, activeAction := summarizeActiveAgentNodes(nonSwarmNodes)
 	alertCount := 0
 	if len(s.Alerts) > 0 {
@@ -330,13 +407,13 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 			}
 		}
 	}
-	ordered := s.rootsInSpawnOrder(nonSwarmNodes)
+	ordered := s.rootsInSpawnOrder(nodes, nonSwarmNodes)
 	roots := make([]AgentTreeRootSummary, 0, len(ordered))
 	rootIDs := make(map[string]bool, len(ordered))
 	for _, n := range ordered {
 		rootIDs[strings.TrimSpace(n.ID)] = true
 	}
-	subtrees := groupNodesByRoot(s.Nodes, rootIDs)
+	subtrees := groupNodesByRoot(nodes, rootIDs)
 	for _, n := range ordered {
 		id := strings.TrimSpace(n.ID)
 		count, _, action := summarizeActiveAgentNodes(subtrees[id])
@@ -354,6 +431,10 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 			StartedAt:        n.StartedAt,
 		})
 	}
+	runs := make([]WorkflowRunSummary, len(workflows))
+	for i, w := range workflows {
+		runs[i] = w.summary()
+	}
 	return &AgentTreeState{
 		Roots:        roots,
 		TotalNodes:   len(nonSwarmNodes),
@@ -361,6 +442,7 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 		AlertCount:   alertCount,
 		ActiveLabel:  activeLabel,
 		ActiveAction: activeAction,
+		Workflows:    runs,
 	}
 }
 

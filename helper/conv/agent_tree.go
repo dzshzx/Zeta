@@ -354,7 +354,8 @@ func agentTreeStateEqual(a, b *sessionproto.AgentTreeState) bool {
 		a.AlertCount == b.AlertCount &&
 		a.ActiveLabel == b.ActiveLabel &&
 		a.ActiveAction == b.ActiveAction &&
-		slices.Equal(a.Roots, b.Roots)
+		slices.Equal(a.Roots, b.Roots) &&
+		slices.EqualFunc(a.Workflows, b.Workflows, sessionproto.WorkflowRunSummary.Same)
 }
 
 const agentTreePushPrefix = `{"type":"conv.agent_tree",`

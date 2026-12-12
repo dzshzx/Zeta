@@ -155,18 +155,6 @@ func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
 	return c.modelLists(backend, conv.State())
 }
 
-// convModelListsBlocking 供 blocking 路由安全读取对话的模型候选列表。
-func (c *Core) convModelListsBlocking(conv *chat.Conversation) [][]chat.ModelOption {
-	var lists [][]chat.ModelOption
-	c.wait(func() { lists = c.convModelLists(conv) }, true)
-	if len(lists) == 0 && conv != nil {
-		if s := conv.State(); len(s.Models) > 0 {
-			lists = [][]chat.ModelOption{s.Models}
-		}
-	}
-	return lists
-}
-
 func toMenuChoices(list []chat.MenuChoice) []Choice {
 	if list == nil {
 		return nil

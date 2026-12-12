@@ -16990,14 +16990,14 @@ object Strings {
     fun tasksSwarmRemoteShort(): String = catalog.say("tasksSwarmRemoteShort")
 
     /**
-     * 「总览与成员（{count}）」
+     * 「总览」
      *
-     * 协同工作板页签：总览与成员（带成员数）。
+     * 协同工作板页签：协调者、目标和成员分工。
      */
-    fun swarmTabOverview(count: Int): String = catalog.say("swarmTabOverview", mapOf("count" to count))
+    fun swarmTabOverview(): String = catalog.say("swarmTabOverview")
 
     /**
-     * 「消息（{count}）」
+     * 「消息板 {count}」
      *
      * 协同工作板页签：成员发的消息（带帖子总数）。
      */
@@ -17011,27 +17011,6 @@ object Strings {
     fun swarmLoading(): String = catalog.say("swarmLoading")
 
     /**
-     * 「目标与任务进度」
-     *
-     * 协同工作板总览页里目标与计划分组的标题。
-     */
-    fun swarmPlanTitle(): String = catalog.say("swarmPlanTitle")
-
-    /**
-     * 「成员名册」
-     *
-     * 协同工作板总览页里成员名册分组的标题。
-     */
-    fun swarmMembersTitle(): String = catalog.say("swarmMembersTitle")
-
-    /**
-     * 「点击成员进入子代理查看页，查看完整记录。」
-     *
-     * 协同工作板总览页里成员名册底部的说明文字。
-     */
-    fun swarmMembersFooter(): String = catalog.say("swarmMembersFooter")
-
-    /**
      * 「暂无成员」
      *
      * 协同工作板成员名册为空时的占位文案。
@@ -17039,46 +17018,11 @@ object Strings {
     fun swarmMembersEmpty(): String = catalog.say("swarmMembersEmpty")
 
     /**
-     * 「{count} 步」
-     *
-     * 协同工作板成员行里已执行的步数。
-     */
-    fun swarmMemberSteps(count: Int): String = catalog.say("swarmMemberSteps", mapOf("count" to count))
-
-    /**
-     * 「{count} 条消息」
-     *
-     * 协同工作板成员行里发到工作板上的消息数。
-     */
-    fun swarmMemberPosts(count: Int): String = catalog.say("swarmMemberPosts", mapOf("count" to count))
-
-    /**
-     * 「{count} 未读」
-     *
-     * 协同工作板成员行里尚未读取的帖子数。
-     */
-    fun swarmMemberUnread(count: Int): String = catalog.say("swarmMemberUnread", mapOf("count" to count))
-
-    /**
-     * 「已终止成员（{count}）」
-     *
-     * 成员名册底部折叠的已终止成员分组标题。
-     */
-    fun swarmTerminatedGroup(count: Int): String = catalog.say("swarmTerminatedGroup", mapOf("count" to count))
-
-    /**
      * 「全部」
      *
      * 消息板成员筛选条里表示全部成员的选项。
      */
     fun swarmFilterAll(): String = catalog.say("swarmFilterAll")
-
-    /**
-     * 「跟随最新」
-     *
-     * 协同工作板消息页筛选条右边「跟随最新」开关图标的读屏说明和长按提示：开着时有新消息自动滚到底部。
-     */
-    fun swarmFollowLatest(): String = catalog.say("swarmFollowLatest")
 
     /**
      * 「读取更早的消息（已省略 {count} 条）」
@@ -17996,4 +17940,81 @@ object Strings {
      * 统一状态抽屉里当前正在执行的待办项行尾状态标签。
      */
     fun chatStatusTodoInProgress(): String = catalog.say("chatStatusTodoInProgress")
+
+    /**
+     * 「{count} 个工作流进行中」
+     *
+     * 输入框上方的进度条：同时有几个工作流在跑时的标题。
+     */
+    fun workflowDockMany(count: Int): String = catalog.say("workflowDockMany", mapOf("count" to count))
+
+    /**
+     * 「查看每个子代理」
+     *
+     * 输入框上方展开的工作流进度最后一行，点了进工作流页。
+     */
+    fun workflowOpenPage(): String = catalog.say("workflowOpenPage")
+
+    /**
+     * 「已结束」
+     *
+     * 工作流页顶上「7/10 已结束」里数字后面的字。
+     */
+    fun workflowEnded(): String = catalog.say("workflowEnded")
+
+    /**
+     * 「工作流」
+     *
+     * 工作流页没有标题时的标题，也是后台任务页里列工作流那一组的标题。
+     */
+    fun workflowTitle(): String = catalog.say("workflowTitle")
+
+    /**
+     * 「正在读取工作流…」
+     *
+     * 工作流页正在读取。
+     */
+    fun workflowLoading(): String = catalog.say("workflowLoading")
+
+    /**
+     * 「找不到这次工作流了」
+     *
+     * 打开工作流页时对话里已经没有这次运行。
+     */
+    fun workflowGone(): String = catalog.say("workflowGone")
+
+    /**
+     * 「停止这个工作流？」
+     *
+     * 停止工作流的确认框标题。
+     */
+    fun workflowStopConfirm(): String = catalog.say("workflowStopConfirm")
+
+    /**
+     * 「没做完的子代理会一起停下，主对话会收到通知并继续处理。」
+     *
+     * 停止工作流的确认框说明。
+     */
+    fun workflowStopNote(): String = catalog.say("workflowStopNote")
+
+    /**
+     * 「打开消息板与分工」
+     *
+     * 输入框上方展开的协同队伍最后一行，点了进协同工作板。
+     */
+    fun swarmOpenBoard(): String = catalog.say("swarmOpenBoard")
+
+    /**
+     * 「{count} 个工作流」
+     *
+     * 侧栏后台运行入口里工作流的个数。
+     */
+    fun tasksEntryWorkflow(count: Int): String = catalog.say("tasksEntryWorkflow", mapOf("count" to count))
+
+    /**
+     * 「协同队伍和成员身份的图标（users-round、network、square-pen、telescope、clipboard-check、server、circle-user-round），线宽改成 Zeta 自己的。」
+     *
+     * 开源许可页 Lucide 一条的说明。
+     */
+    fun thirdPartyLucideNote(): String = catalog.say("thirdPartyLucideNote")
 }

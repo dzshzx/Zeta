@@ -21,16 +21,20 @@ func HeaderWith(c *ui.Context, title string, back, right func()) {
 	HeaderSubtitle(c, title, "", back, right)
 }
 
-// HeaderSubtitle 同 HeaderWith，标题右侧可带一行次要副标题。
+// HeaderSubtitle 同 HeaderWith，subtitle 不为空时标题下面再写一行小字，两行的字号同聊天页顶栏。
 func HeaderSubtitle(c *ui.Context, title, subtitle string, back, right func()) {
 	k := Of(c)
 	TitleRow(c).Children(func() {
 		if back != nil {
 			IconButton(c, IconBack, locales.WidgetBack()).OnClick(back)
 		}
-		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
-		if subtitle != "" {
-			ui.Text(c, subtitle).FontSize(SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).Margin(0, 0, 0, 4)
+		if subtitle == "" {
+			ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
+		} else {
+			ui.Column(c).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Text(c, title).FontSize(SizeBodyM).FontWeight(SemiBold).TextColor(k.Text).SingleLine().Ellipsis("…")
+				ui.Text(c, subtitle).FontSize(SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+			})
 		}
 		if right != nil {
 			ui.Spacer(c)

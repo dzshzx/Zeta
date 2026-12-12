@@ -60,8 +60,8 @@ func boardFollowLatestSwitch(c *ui.Context, follow *bool, onChange func(bool)) {
 	k := widget.Of(c)
 	prev := *follow
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, locales.SwarmFollowLatest()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
-		widget.Switch(c, follow).Label(locales.SwarmFollowLatest())
+		ui.Text(c, locales.BoardFollowLatest()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+		widget.Switch(c, follow).Label(locales.BoardFollowLatest())
 	})
 	if *follow != prev && onChange != nil {
 		onChange(*follow)

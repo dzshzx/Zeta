@@ -235,6 +235,8 @@ data class ToolStep(
     val resultArgs: JsonObject? = null,
     /** 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的。 */
     val subagent: Boolean = false,
+    /** 这一步建起了协同队伍，聊天里在它后面画队伍的记录行。核心定的。 */
+    val swarm: Boolean = false,
     /** 工具调用开始与结束的时刻（Unix 毫秒），0 表示未知或尚未结束。 */
     override val startedAt: Long = 0L,
     val endedAt: Long = 0L,

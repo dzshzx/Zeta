@@ -9,8 +9,10 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmChannel
+import com.dzshzx.zeta.core.conv.SwarmCrewMember
+import com.dzshzx.zeta.core.conv.SwarmLineup
+import com.dzshzx.zeta.core.conv.SwarmLineupGroup
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
@@ -24,29 +26,6 @@ import org.junit.Test
 /** 协同看板配置变更（转屏）后保留当前标签页、频道筛选、已结束成员展开状态和打开的成员详情。 */
 class SwarmBoardSaveStateTest : ComposeUiTest() {
     private fun sampleBoard(): SwarmPage {
-        val workerA =
-            SwarmBoardMember(
-                name = "worker-a",
-                role = "worker",
-                roleText = "执行成员",
-                model = "sonnet",
-                status = "working",
-                statusText = "工作中",
-                displayStatusText = "工作中",
-                conversationId = "conv-a",
-            )
-        val workerDone =
-            SwarmBoardMember(
-                name = "worker-done",
-                role = "worker",
-                roleText = "执行成员",
-                model = "sonnet",
-                status = "killed",
-                statusText = "已终止",
-                displayStatusText = "已终止",
-                conversationId = "conv-done",
-                terminated = true,
-            )
         val channels = listOf(SwarmChannel(name = "general"), SwarmChannel(name = "design"))
         return SwarmPage(
             watched = true,
@@ -60,9 +39,15 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
             boardEpoch = 1,
             workingCount = 1,
             total = 2,
-            members = listOf(workerA, workerDone),
-            activeMembers = listOf(workerA),
-            terminatedMembers = listOf(workerDone),
+            lineup =
+                SwarmLineup(
+                    groups =
+                        listOf(
+                            SwarmLineupGroup(
+                                members = listOf(SwarmCrewMember(name = "worker-a", id = "conv-a")),
+                            ),
+                        ),
+                ),
             channels = channels,
             visibleChannels = channels,
             messages =
@@ -94,9 +79,8 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
         val original =
             SwarmBoardUiState(
                 initialTab = SwarmTab.Feed,
-                terminatedExpanded = true,
+                endedExpanded = true,
                 channelFilter = "design",
-                followingLatest = false,
             )
         val saved =
             with(SwarmBoardUiState.Saver) {
@@ -104,9 +88,8 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
             }
         val restored = SwarmBoardUiState.Saver.restore(saved!!)!!
         assertEquals(SwarmTab.Feed, restored.tab)
-        assertEquals(true, restored.terminatedExpanded)
+        assertEquals(true, restored.endedExpanded)
         assertEquals("design", restored.channelFilter)
-        assertEquals(false, restored.followingLatest)
     }
 
     @Test

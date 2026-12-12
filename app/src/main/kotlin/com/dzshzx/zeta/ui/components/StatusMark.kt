@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -14,7 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 圆形状态记号表示的状态。每种状态固定一个形状和一种语义颜色（[tone]），在哪一页都画成一样。 除「完成」是实心圆加对勾外，其余都是一圈细环，环里各画一样东西：不靠颜色也分得开。 */
+/** 圆形状态记号表示的状态。每种状态固定一个形状和一种语义颜色（[tone]），在哪一页都画成一样。 除「完成」「失败」是实心圆外，其余都是一圈细环，环里各画一样东西：不靠颜色也分得开。 */
 enum class StatusMarkKind(val tone: StatusTone) {
     /** 进行中：在跑、在回答、正在做的这一项。 */
     Running(StatusTone.Running),
@@ -30,6 +31,12 @@ enum class StatusMarkKind(val tone: StatusTone) {
 
     /** 完成、有新结果：实心圆加对勾。 */
     Done(StatusTone.Success),
+
+    /** 失败：实心圆加叉。 */
+    Failed(StatusTone.Error),
+
+    /** 没做完就停了：环里一个方块。 */
+    Stopped(StatusTone.Neutral),
 
     /** 没在做事：空闲、等待分配、还没开始。只有一圈环。 */
     Idle(StatusTone.Neutral),
@@ -48,11 +55,19 @@ enum class StatusMarkSize(val diameter: Dp) {
 private const val GRID = 12f
 private const val STROKE = 1.4f
 
-/** 圆形状态记号：[kind] 定形状和颜色，[size] 定大小。纯展示，不加底色。 */
+/** 圆形状态记号：[kind] 定形状和颜色，[size] 定大小，[tint] 只在整页去色、完成不用绿色时才给。纯展示，不加底色。 */
 @Composable
-fun StatusMark(kind: StatusMarkKind, size: StatusMarkSize, modifier: Modifier = Modifier) {
-    val color = statusColor(kind.tone)
-    val glyph = MiuixTheme.colorScheme.onPrimary
+fun StatusMark(
+    kind: StatusMarkKind,
+    size: StatusMarkSize,
+    modifier: Modifier = Modifier,
+    tint: Color = statusColor(kind.tone),
+) {
+    val color = tint
+    // 换了颜色的实心圆在深色下可能是浅底，里面的笔画跟着页面底色走才看得清
+    val glyph =
+        if (tint == statusColor(kind.tone)) MiuixTheme.colorScheme.onPrimary
+        else MiuixTheme.colorScheme.surface
     // 转动的角度只在图形层变换阶段读：每走一步只改旋转矩阵，不重画画布、不污染父层
     val clock =
         if (kind == StatusMarkKind.Running) rememberIndicatorClock(IndicatorPace.Fast) else null
@@ -82,6 +97,15 @@ fun StatusMark(kind: StatusMarkKind, size: StatusMarkSize, modifier: Modifier = 
                 mark.bar(-2.5f, 0.1f, -0.8f, 1.8f, glyph)
                 mark.bar(-0.8f, 1.8f, 2.6f, -1.6f, glyph)
             }
+            StatusMarkKind.Failed -> {
+                drawCircle(color)
+                mark.bar(-2f, -2f, 2f, 2f, glyph)
+                mark.bar(2f, -2f, -2f, 2f, glyph)
+            }
+            StatusMarkKind.Stopped -> {
+                mark.ring()
+                mark.square(1.5f)
+            }
             StatusMarkKind.Idle -> mark.ring()
         }
     }
@@ -102,6 +126,14 @@ private class MarkScope(private val draw: DrawScope, private val color: Color) {
             draw.center + Offset(x2 * unit, y2 * unit),
             stroke,
             StrokeCap.Round,
+        )
+
+    /** 圆心处边长 2×[half] 的实心方块。 */
+    fun square(half: Float) =
+        draw.drawRect(
+            color,
+            draw.center - Offset(half * unit, half * unit),
+            Size(2 * half * unit, 2 * half * unit),
         )
 
     /**

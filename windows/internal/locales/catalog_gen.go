@@ -15765,20 +15765,6 @@ func (msgs Messages) ComposerAllowAllLocked() string {
 	return Catalog.Format(msgs.locale, "composerAllowAllLocked", nil)
 }
 
-// SwarmOpen says "查看协同工作板"
-// in the language the app shows.
-//
-// 右侧会话详情轨后台运行白卡直接打开协同工作板看板时的按钮文案。
-func SwarmOpen() string { return In(i18n.Locale()).SwarmOpen() }
-
-// SwarmOpen says "查看协同工作板"
-// in the language of msgs.
-//
-// 右侧会话详情轨后台运行白卡直接打开协同工作板看板时的按钮文案。
-func (msgs Messages) SwarmOpen() string {
-	return Catalog.Format(msgs.locale, "swarmOpen", nil)
-}
-
 // SwarmAlertCount says "{count} 条告警"
 // in the language the app shows.
 //
@@ -15791,34 +15777,6 @@ func SwarmAlertCount(count int) string { return In(i18n.Locale()).SwarmAlertCoun
 // 协同工作板入口行或摘要里的告警条数。
 func (msgs Messages) SwarmAlertCount(count int) string {
 	return Catalog.Format(msgs.locale, "swarmAlertCount", map[string]any{"count": count})
-}
-
-// SwarmTabOverview says "总览与成员（{count}）"
-// in the language the app shows.
-//
-// 协同工作板看板的第一个页签：总览与成员，括号内为成员数。
-func SwarmTabOverview(count int) string { return In(i18n.Locale()).SwarmTabOverview(count) }
-
-// SwarmTabOverview says "总览与成员（{count}）"
-// in the language of msgs.
-//
-// 协同工作板看板的第一个页签：总览与成员，括号内为成员数。
-func (msgs Messages) SwarmTabOverview(count int) string {
-	return Catalog.Format(msgs.locale, "swarmTabOverview", map[string]any{"count": count})
-}
-
-// SwarmTabMessages says "消息板（{count}）"
-// in the language the app shows.
-//
-// 协同工作板看板的第二个页签：消息板，括号内为帖子总数。
-func SwarmTabMessages(count int) string { return In(i18n.Locale()).SwarmTabMessages(count) }
-
-// SwarmTabMessages says "消息板（{count}）"
-// in the language of msgs.
-//
-// 协同工作板看板的第二个页签：消息板，括号内为帖子总数。
-func (msgs Messages) SwarmTabMessages(count int) string {
-	return Catalog.Format(msgs.locale, "swarmTabMessages", map[string]any{"count": count})
 }
 
 // SwarmWatchFailed says "无法订阅协同工作板：{error}"
@@ -15835,48 +15793,6 @@ func (msgs Messages) SwarmWatchFailed(error string) string {
 	return Catalog.Format(msgs.locale, "swarmWatchFailed", map[string]any{"error": error})
 }
 
-// SwarmPlanTitle says "目标与任务进度"
-// in the language the app shows.
-//
-// 协同工作板总览页中计划卡片的分组标题。
-func SwarmPlanTitle() string { return In(i18n.Locale()).SwarmPlanTitle() }
-
-// SwarmPlanTitle says "目标与任务进度"
-// in the language of msgs.
-//
-// 协同工作板总览页中计划卡片的分组标题。
-func (msgs Messages) SwarmPlanTitle() string {
-	return Catalog.Format(msgs.locale, "swarmPlanTitle", nil)
-}
-
-// SwarmMembersTitle says "成员名册"
-// in the language the app shows.
-//
-// 协同工作板总览页中成员列表卡片的分组标题。
-func SwarmMembersTitle() string { return In(i18n.Locale()).SwarmMembersTitle() }
-
-// SwarmMembersTitle says "成员名册"
-// in the language of msgs.
-//
-// 协同工作板总览页中成员列表卡片的分组标题。
-func (msgs Messages) SwarmMembersTitle() string {
-	return Catalog.Format(msgs.locale, "swarmMembersTitle", nil)
-}
-
-// SwarmMembersFooter says "点击成员可查看它的完整对话与工具步骤记录。"
-// in the language the app shows.
-//
-// 协同工作板成员名册卡片底部的提示说明。
-func SwarmMembersFooter() string { return In(i18n.Locale()).SwarmMembersFooter() }
-
-// SwarmMembersFooter says "点击成员可查看它的完整对话与工具步骤记录。"
-// in the language of msgs.
-//
-// 协同工作板成员名册卡片底部的提示说明。
-func (msgs Messages) SwarmMembersFooter() string {
-	return Catalog.Format(msgs.locale, "swarmMembersFooter", nil)
-}
-
 // SwarmMembersEmpty says "暂无成员"
 // in the language the app shows.
 //
@@ -15889,64 +15805,6 @@ func SwarmMembersEmpty() string { return In(i18n.Locale()).SwarmMembersEmpty() }
 // 协同工作板尚无成员时的空状态说明。
 func (msgs Messages) SwarmMembersEmpty() string {
 	return Catalog.Format(msgs.locale, "swarmMembersEmpty", nil)
-}
-
-// SwarmMemberStats says "{steps} 步 · {posts} 帖 · {unread} 条未读"
-// in the language the app shows.
-//
-// 协同工作板成员行中的统计信息：步数、发帖数、未读数。
-func SwarmMemberStats(steps int, posts int, unread int) string {
-	return In(i18n.Locale()).SwarmMemberStats(steps, posts, unread)
-}
-
-// SwarmMemberStats says "{steps} 步 · {posts} 帖 · {unread} 条未读"
-// in the language of msgs.
-//
-// 协同工作板成员行中的统计信息：步数、发帖数、未读数。
-func (msgs Messages) SwarmMemberStats(steps int, posts int, unread int) string {
-	return Catalog.Format(msgs.locale, "swarmMemberStats", map[string]any{"steps": steps, "posts": posts, "unread": unread})
-}
-
-// SwarmEndedMembers says "已终止成员（{count}）"
-// in the language the app shows.
-//
-// 协同工作板成员名册底部折叠已终止成员的行标题。
-func SwarmEndedMembers(count int) string { return In(i18n.Locale()).SwarmEndedMembers(count) }
-
-// SwarmEndedMembers says "已终止成员（{count}）"
-// in the language of msgs.
-//
-// 协同工作板成员名册底部折叠已终止成员的行标题。
-func (msgs Messages) SwarmEndedMembers(count int) string {
-	return Catalog.Format(msgs.locale, "swarmEndedMembers", map[string]any{"count": count})
-}
-
-// SwarmExpand says "展开"
-// in the language the app shows.
-//
-// 协同工作板展开已终止成员的标签。
-func SwarmExpand() string { return In(i18n.Locale()).SwarmExpand() }
-
-// SwarmExpand says "展开"
-// in the language of msgs.
-//
-// 协同工作板展开已终止成员的标签。
-func (msgs Messages) SwarmExpand() string {
-	return Catalog.Format(msgs.locale, "swarmExpand", nil)
-}
-
-// SwarmCollapse says "收起"
-// in the language the app shows.
-//
-// 协同工作板收起已终止成员的标签。
-func SwarmCollapse() string { return In(i18n.Locale()).SwarmCollapse() }
-
-// SwarmCollapse says "收起"
-// in the language of msgs.
-//
-// 协同工作板收起已终止成员的标签。
-func (msgs Messages) SwarmCollapse() string {
-	return Catalog.Format(msgs.locale, "swarmCollapse", nil)
 }
 
 // SwarmFilterAll says "全部"
@@ -15977,44 +15835,44 @@ func (msgs Messages) SwarmChannelAll() string {
 	return Catalog.Format(msgs.locale, "swarmChannelAll", nil)
 }
 
-// SwarmFollowLatest says "跟随最新"
+// BoardFollowLatest says "跟随最新"
 // in the language the app shows.
 //
-// 消息板右上角自动滚到最新消息的开关标签。
-func SwarmFollowLatest() string { return In(i18n.Locale()).SwarmFollowLatest() }
+// 执行树「汇报与交接」页自动滚到最新消息的开关标签。
+func BoardFollowLatest() string { return In(i18n.Locale()).BoardFollowLatest() }
 
-// SwarmFollowLatest says "跟随最新"
+// BoardFollowLatest says "跟随最新"
 // in the language of msgs.
 //
-// 消息板右上角自动滚到最新消息的开关标签。
-func (msgs Messages) SwarmFollowLatest() string {
-	return Catalog.Format(msgs.locale, "swarmFollowLatest", nil)
+// 执行树「汇报与交接」页自动滚到最新消息的开关标签。
+func (msgs Messages) BoardFollowLatest() string {
+	return Catalog.Format(msgs.locale, "boardFollowLatest", nil)
 }
 
-// SwarmBackToLatest says "回到最新"
+// BoardBackToLatest says "回到最新"
 // in the language the app shows.
 //
-// 消息板上滚离开底部后浮出的回到底部按钮文案。
-func SwarmBackToLatest() string { return In(i18n.Locale()).SwarmBackToLatest() }
+// 执行树「汇报与交接」页上滚离开底部后浮出的回到底部按钮文案。
+func BoardBackToLatest() string { return In(i18n.Locale()).BoardBackToLatest() }
 
-// SwarmBackToLatest says "回到最新"
+// BoardBackToLatest says "回到最新"
 // in the language of msgs.
 //
-// 消息板上滚离开底部后浮出的回到底部按钮文案。
-func (msgs Messages) SwarmBackToLatest() string {
-	return Catalog.Format(msgs.locale, "swarmBackToLatest", nil)
+// 执行树「汇报与交接」页上滚离开底部后浮出的回到底部按钮文案。
+func (msgs Messages) BoardBackToLatest() string {
+	return Catalog.Format(msgs.locale, "boardBackToLatest", nil)
 }
 
 // SwarmLoadEarlier says "加载更早消息（已省略 {count} 条）"
 // in the language the app shows.
 //
-// 消息板顶部存在省略帖子时的加载更早按钮。
+// 消息板最底下的加载更早按钮：更早的帖子还有省略时显示。
 func SwarmLoadEarlier(count int) string { return In(i18n.Locale()).SwarmLoadEarlier(count) }
 
 // SwarmLoadEarlier says "加载更早消息（已省略 {count} 条）"
 // in the language of msgs.
 //
-// 消息板顶部存在省略帖子时的加载更早按钮。
+// 消息板最底下的加载更早按钮：更早的帖子还有省略时显示。
 func (msgs Messages) SwarmLoadEarlier(count int) string {
 	return Catalog.Format(msgs.locale, "swarmLoadEarlier", map[string]any{"count": count})
 }
@@ -17247,34 +17105,6 @@ func (msgs Messages) InspectorHide() string {
 	return Catalog.Format(msgs.locale, "inspectorHide", nil)
 }
 
-// InspectorPillAgents says "{count} 代理"
-// in the language the app shows.
-//
-// 聊天页顶栏右侧会话详情轨开关胶囊上有活跃代理时的计数片段。
-func InspectorPillAgents(count int) string { return In(i18n.Locale()).InspectorPillAgents(count) }
-
-// InspectorPillAgents says "{count} 代理"
-// in the language of msgs.
-//
-// 聊天页顶栏右侧会话详情轨开关胶囊上有活跃代理时的计数片段。
-func (msgs Messages) InspectorPillAgents(count int) string {
-	return Catalog.Format(msgs.locale, "inspectorPillAgents", map[string]any{"count": count})
-}
-
-// InspectorPillTasks says "{count} 任务"
-// in the language the app shows.
-//
-// 聊天页顶栏右侧会话详情轨开关胶囊上有运行中后台任务时的计数片段。
-func InspectorPillTasks(count int) string { return In(i18n.Locale()).InspectorPillTasks(count) }
-
-// InspectorPillTasks says "{count} 任务"
-// in the language of msgs.
-//
-// 聊天页顶栏右侧会话详情轨开关胶囊上有运行中后台任务时的计数片段。
-func (msgs Messages) InspectorPillTasks(count int) string {
-	return Catalog.Format(msgs.locale, "inspectorPillTasks", map[string]any{"count": count})
-}
-
 // InspectorPillTodos says "待办 {progress}"
 // in the language the app shows.
 //
@@ -17375,4 +17205,202 @@ func InspectorViewAgentTree() string { return In(i18n.Locale()).InspectorViewAge
 // 右侧会话详情轨后台运行白卡底部的可点击跳转行，点击打开多代理执行树看板。
 func (msgs Messages) InspectorViewAgentTree() string {
 	return Catalog.Format(msgs.locale, "inspectorViewAgentTree", nil)
+}
+
+// SwarmTabOverview says "总览"
+// in the language the app shows.
+//
+// 协同工作板窄窗口的第一个页签：成员与分工。
+func SwarmTabOverview() string { return In(i18n.Locale()).SwarmTabOverview() }
+
+// SwarmTabOverview says "总览"
+// in the language of msgs.
+//
+// 协同工作板窄窗口的第一个页签：成员与分工。
+func (msgs Messages) SwarmTabOverview() string {
+	return Catalog.Format(msgs.locale, "swarmTabOverview", nil)
+}
+
+// SwarmTabMessages says "消息板"
+// in the language the app shows.
+//
+// 协同工作板窄窗口的第二个页签：消息板，旁边另画帖子总数。
+func SwarmTabMessages() string { return In(i18n.Locale()).SwarmTabMessages() }
+
+// SwarmTabMessages says "消息板"
+// in the language of msgs.
+//
+// 协同工作板窄窗口的第二个页签：消息板，旁边另画帖子总数。
+func (msgs Messages) SwarmTabMessages() string {
+	return Catalog.Format(msgs.locale, "swarmTabMessages", nil)
+}
+
+// InspectorPillWorkflow says "工作流 {count}"
+// in the language the app shows.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的只有工作流时，后面是在跑的子代理数。
+func InspectorPillWorkflow(count int) string { return In(i18n.Locale()).InspectorPillWorkflow(count) }
+
+// InspectorPillWorkflow says "工作流 {count}"
+// in the language of msgs.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的只有工作流时，后面是在跑的子代理数。
+func (msgs Messages) InspectorPillWorkflow(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorPillWorkflow", map[string]any{"count": count})
+}
+
+// InspectorPillSwarm says "协同 {count}"
+// in the language the app shows.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的只有协同队伍时，后面是在工作的成员数。
+func InspectorPillSwarm(count int) string { return In(i18n.Locale()).InspectorPillSwarm(count) }
+
+// InspectorPillSwarm says "协同 {count}"
+// in the language of msgs.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的只有协同队伍时，后面是在工作的成员数。
+func (msgs Messages) InspectorPillSwarm(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorPillSwarm", map[string]any{"count": count})
+}
+
+// InspectorPillAgents says "代理 {count}"
+// in the language the app shows.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的都是子代理时，后面是个数。
+func InspectorPillAgents(count int) string { return In(i18n.Locale()).InspectorPillAgents(count) }
+
+// InspectorPillAgents says "代理 {count}"
+// in the language of msgs.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的都是子代理时，后面是个数。
+func (msgs Messages) InspectorPillAgents(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorPillAgents", map[string]any{"count": count})
+}
+
+// InspectorPillBackground says "后台 {count}"
+// in the language the app shows.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的还有后台命令这类任务时，后面是个数。
+func InspectorPillBackground(count int) string {
+	return In(i18n.Locale()).InspectorPillBackground(count)
+}
+
+// InspectorPillBackground says "后台 {count}"
+// in the language of msgs.
+//
+// 聊天页顶栏会话详情开关胶囊：在跑的还有后台命令这类任务时，后面是个数。
+func (msgs Messages) InspectorPillBackground(count int) string {
+	return Catalog.Format(msgs.locale, "inspectorPillBackground", map[string]any{"count": count})
+}
+
+// WorkflowViewAgents says "查看每个子代理"
+// in the language the app shows.
+//
+// 右侧栏和输入框上方的工作流进度卡底部一行，点了打开工作流页。
+func WorkflowViewAgents() string { return In(i18n.Locale()).WorkflowViewAgents() }
+
+// WorkflowViewAgents says "查看每个子代理"
+// in the language of msgs.
+//
+// 右侧栏和输入框上方的工作流进度卡底部一行，点了打开工作流页。
+func (msgs Messages) WorkflowViewAgents() string {
+	return Catalog.Format(msgs.locale, "workflowViewAgents", nil)
+}
+
+// WorkflowRunningMany says "{count} 个工作流正在运行"
+// in the language the app shows.
+//
+// 输入框上方的固定条收起时，同时在跑几个工作流合成的一行。
+func WorkflowRunningMany(count int) string { return In(i18n.Locale()).WorkflowRunningMany(count) }
+
+// WorkflowRunningMany says "{count} 个工作流正在运行"
+// in the language of msgs.
+//
+// 输入框上方的固定条收起时，同时在跑几个工作流合成的一行。
+func (msgs Messages) WorkflowRunningMany(count int) string {
+	return Catalog.Format(msgs.locale, "workflowRunningMany", map[string]any{"count": count})
+}
+
+// WorkflowEnded says "已结束"
+// in the language the app shows.
+//
+// 工作流页汇总卡上「7/10」后面的说明：已结束的子代理数和总数。
+func WorkflowEnded() string { return In(i18n.Locale()).WorkflowEnded() }
+
+// WorkflowEnded says "已结束"
+// in the language of msgs.
+//
+// 工作流页汇总卡上「7/10」后面的说明：已结束的子代理数和总数。
+func (msgs Messages) WorkflowEnded() string {
+	return Catalog.Format(msgs.locale, "workflowEnded", nil)
+}
+
+// WorkflowElapsed says "用时 {elapsed}"
+// in the language the app shows.
+//
+// 工作流页汇总卡上的用时。
+func WorkflowElapsed(elapsed string) string { return In(i18n.Locale()).WorkflowElapsed(elapsed) }
+
+// WorkflowElapsed says "用时 {elapsed}"
+// in the language of msgs.
+//
+// 工作流页汇总卡上的用时。
+func (msgs Messages) WorkflowElapsed(elapsed string) string {
+	return Catalog.Format(msgs.locale, "workflowElapsed", map[string]any{"elapsed": elapsed})
+}
+
+// WorkflowGone says "该工作流已不存在"
+// in the language the app shows.
+//
+// 打开的工作流已经不在对话里时的说明。
+func WorkflowGone() string { return In(i18n.Locale()).WorkflowGone() }
+
+// WorkflowGone says "该工作流已不存在"
+// in the language of msgs.
+//
+// 打开的工作流已经不在对话里时的说明。
+func (msgs Messages) WorkflowGone() string {
+	return Catalog.Format(msgs.locale, "workflowGone", nil)
+}
+
+// WorkflowWatchFailed says "无法读取子代理明细：{error}"
+// in the language the app shows.
+//
+// 打开工作流页时没能读到各个子代理的明细。
+func WorkflowWatchFailed(error string) string { return In(i18n.Locale()).WorkflowWatchFailed(error) }
+
+// WorkflowWatchFailed says "无法读取子代理明细：{error}"
+// in the language of msgs.
+//
+// 打开工作流页时没能读到各个子代理的明细。
+func (msgs Messages) WorkflowWatchFailed(error string) string {
+	return Catalog.Format(msgs.locale, "workflowWatchFailed", map[string]any{"error": error})
+}
+
+// WorkflowGroup says "工作流"
+// in the language the app shows.
+//
+// 后台任务页里列出各次工作流的分组标题。
+func WorkflowGroup() string { return In(i18n.Locale()).WorkflowGroup() }
+
+// WorkflowGroup says "工作流"
+// in the language of msgs.
+//
+// 后台任务页里列出各次工作流的分组标题。
+func (msgs Messages) WorkflowGroup() string {
+	return Catalog.Format(msgs.locale, "workflowGroup", nil)
+}
+
+// SwarmOpenBoard says "打开消息板与分工"
+// in the language the app shows.
+//
+// 右侧栏和输入框上方的协同队伍名单底部一行，点了打开协同工作板。
+func SwarmOpenBoard() string { return In(i18n.Locale()).SwarmOpenBoard() }
+
+// SwarmOpenBoard says "打开消息板与分工"
+// in the language of msgs.
+//
+// 右侧栏和输入框上方的协同队伍名单底部一行，点了打开协同工作板。
+func (msgs Messages) SwarmOpenBoard() string {
+	return Catalog.Format(msgs.locale, "swarmOpenBoard", nil)
 }

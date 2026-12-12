@@ -87,6 +87,7 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 resultCode = o.str("result_code").orEmpty(),
                 resultArgs = o["result_args"] as? JsonObject,
                 subagent = o.bool("subagent") == true,
+                swarm = o.bool("swarm") == true,
                 startedAt = o.long("started_at") ?: 0L,
                 endedAt = o.long("ended_at") ?: 0L,
                 look = ToolLook.of(o),

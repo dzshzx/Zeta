@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -65,6 +66,8 @@ type Look struct {
 	Path string `json:"path,omitempty"`
 	// HasDetail 指示该工具调用是否存在可展开的详情正文（由核心与 Detail 生成规则同口径计算），供精简推送后客户端判断是否可展开。
 	HasDetail bool `json:"has_detail,omitempty"`
+	// Swarm：这一步给协同工作板加了成员，客户端在对话里第一次出现的地方留一行记录，点了打开工作板。
+	Swarm bool `json:"swarm,omitempty"`
 }
 
 // TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -200,9 +203,7 @@ func presentToolMap(name string, input map[string]any, lang string, needDetail b
 		if !formattedDone {
 			formattedDone = true
 			if len(input) > 0 {
-				if b, err := json.MarshalIndent(input, "", "  "); err == nil {
-					formatted = string(b)
-				}
+				formatted = fsutil.IndentJSON(input)
 			}
 		}
 		return formatted
@@ -493,7 +494,9 @@ func presentSwarmTool(in map[string]any, pretty func() string, lang string) Tool
 			summary = firstLine(cmp.Or(name, action), 40)
 		}
 	}
-	return lookMsg(IconAgent, withDetail(locales.M("chatToolSwarm"), summary), pretty(), lang)
+	look := lookMsg(IconAgent, withDetail(locales.M("chatToolSwarm"), summary), pretty(), lang)
+	look.Swarm = strOf(in, "action") == "add"
+	return look
 }
 
 func presentPostMessageTool(in map[string]any, pretty func() string, lang string, needDetail bool) ToolPresentation {

@@ -21,6 +21,9 @@ type (
 	AgentTreeMessage        = sessionproto.AgentTreeMessage
 	AgentTreeRootSummary    = sessionproto.AgentTreeRootSummary
 	AgentTreeState          = sessionproto.AgentTreeState
+	WorkflowRunSummary      = sessionproto.WorkflowRunSummary
+	Workflow                = sessionproto.Workflow
+	WorkflowPhase           = sessionproto.WorkflowPhase
 	AgentTreePush           = sessionproto.AgentTreePush
 	AgentTreeMessageContent = sessionproto.AgentTreeMessageContent
 )

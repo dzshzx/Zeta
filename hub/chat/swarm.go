@@ -49,37 +49,11 @@ type SwarmBoardAlert struct {
 	Severity string `json:"severity,omitempty"`
 }
 
-// SwarmBoardMember 是协同工作板中的单个成员视图，在核心结构上补充已终止标记、归并告警严重度与按界面语言出字的方法。
+// SwarmBoardMember 是协同工作板中的单个成员视图，在核心结构上补充已终止标记与归并告警严重度。
 type SwarmBoardMember struct {
 	coreapi.SwarmBoardMember
 	Terminated    bool   `json:"terminated,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
-}
-
-// StatusText 返回该成员原始状态按界面语言 lang 展示的文案。
-func (m SwarmBoardMember) StatusText(lang string) string {
-	return SwarmStatusText(m.Status, lang)
-}
-
-// DisplayStatusText 返回该成员在名册与任务行尾展示的状态词：活跃成员有告警时说「出错」或「额度用完」，已终止成员或无告警时用原始状态词。
-func (m SwarmBoardMember) DisplayStatusText(lang string) string {
-	if m.Terminated {
-		return m.StatusText(lang)
-	}
-	msgs := locales.In(lang)
-	switch m.AlertSeverity {
-	case SwarmAlertSeverityError:
-		return msgs.SwarmMemberErrored()
-	case SwarmAlertSeverityWarning:
-		return msgs.SwarmMemberOutOfQuota()
-	default:
-		return m.StatusText(lang)
-	}
-}
-
-// RoleText 返回该成员角色按界面语言 lang 展示的文案。
-func (m SwarmBoardMember) RoleText(lang string) string {
-	return SwarmRoleText(m.Role, lang)
 }
 
 // SwarmBoard 是 conv.swarm 推送与 conv.swarm_earlier 分页合并后的协同工作板快照，
@@ -105,8 +79,6 @@ type SwarmBoard struct {
 	Channels          []coreapi.SwarmChannel `json:"channels,omitempty"`
 	Alerts            []SwarmBoardAlert      `json:"alerts,omitempty"`
 	Members           []SwarmBoardMember     `json:"members"`
-	ActiveMembers     []SwarmBoardMember     `json:"activeMembers,omitempty"`
-	TerminatedMembers []SwarmBoardMember     `json:"terminatedMembers,omitempty"`
 	Messages          []SwarmBoardMessage    `json:"messages"`
 }
 
@@ -157,12 +129,14 @@ func SwarmBoardFromState(s *coreapi.SwarmState) SwarmBoard {
 		rawMembers[i] = coreapi.SwarmBoardMember{
 			Name:           m.Name,
 			Role:           m.Role,
+			Identity:       m.Identity,
+			Kind:           m.Kind,
 			Model:          m.Model,
 			Status:         m.Status,
 			ConversationID: m.ConversationID,
 		}
 	}
-	members, active, terminated, _ := organizeSwarmRoster(rawMembers, nil)
+	members, _ := organizeSwarmRoster(rawMembers, nil)
 	return SwarmBoard{
 		Title:             s.Title,
 		Backend:           s.Backend,
@@ -171,8 +145,6 @@ func SwarmBoardFromState(s *coreapi.SwarmState) SwarmBoard {
 		AlertCount:        s.AlertCount,
 		ReadError:         s.ReadError,
 		Members:           members,
-		ActiveMembers:     active,
-		TerminatedMembers: terminated,
 	}
 }
 
@@ -218,9 +190,12 @@ func (b SwarmBoard) Subtitle(lang string) string {
 	if !b.Loaded && len(b.Members) == 0 && !b.RemoteUnsupported {
 		return msgs.SwarmLoading()
 	}
-	active, terminatedCount := b.subtitleRoster()
-	var working, waiting, errored, outOfQuota int
-	for _, m := range active {
+	var working, waiting, errored, outOfQuota, terminated int
+	for _, m := range b.Members {
+		if m.Terminated {
+			terminated++
+			continue
+		}
 		switch m.AlertSeverity {
 		case SwarmAlertSeverityError:
 			errored++
@@ -235,7 +210,7 @@ func (b SwarmBoard) Subtitle(lang string) string {
 			}
 		}
 	}
-	if len(b.Members) == 0 && len(active) == 0 && terminatedCount == 0 {
+	if len(b.Members) == 0 {
 		working = b.WorkingCount
 	}
 	var parts []string
@@ -251,40 +226,13 @@ func (b SwarmBoard) Subtitle(lang string) string {
 	if outOfQuota > 0 {
 		parts = append(parts, msgs.SwarmSummaryOutOfQuota(outOfQuota))
 	}
-	if terminatedCount > 0 {
-		parts = append(parts, msgs.SwarmSummaryTerminated(terminatedCount))
+	if terminated > 0 {
+		parts = append(parts, msgs.SwarmSummaryTerminated(terminated))
 	}
 	if t := SwarmShortTime(b.LastPostTime); t != "" {
 		parts = append(parts, msgs.SwarmSummaryLastPost(t))
 	}
 	return strings.Join(parts, " · ")
-}
-
-func (b SwarmBoard) subtitleRoster() (active []SwarmBoardMember, terminatedCount int) {
-	if len(b.ActiveMembers) > 0 || len(b.TerminatedMembers) > 0 || len(b.Members) == 0 {
-		return b.ActiveMembers, len(b.TerminatedMembers)
-	}
-	var sevByMember map[string]string
-	if len(b.Alerts) > 0 {
-		rawAlerts := make([]coreapi.SwarmAlert, len(b.Alerts))
-		for i, a := range b.Alerts {
-			rawAlerts[i] = a.SwarmAlert
-		}
-		sevByMember = swarmSeveritiesByMember(rawAlerts)
-	}
-	active = make([]SwarmBoardMember, 0, len(b.Members))
-	for _, m := range b.Members {
-		if m.Terminated || IsSwarmTerminated(m.Status) {
-			terminatedCount++
-			continue
-		}
-		if m.AlertSeverity == "" {
-			key := strings.ToLower(strings.TrimSpace(m.Name))
-			m.AlertSeverity = memberAlertSeverity(sevByMember[key], m.Failure)
-		}
-		active = append(active, m)
-	}
-	return active, terminatedCount
 }
 
 // FilterChoices 返回消息板成员筛选芯片名称列表（协调者优先 → 未终止优先 → 按名称不区分大小写排序）；
@@ -640,15 +588,14 @@ func scanSwarmSeqRef(text string, hash int, allowed map[int]bool) (int, int) {
 	return end, seq
 }
 
-// organizeSwarmRoster 按成员告警与最后一步出错归并严重度，按「工作中 → 等待 → 其余」（同档协调者在前）
-// 排序活跃成员并拆分已终止成员，同时为告警补齐严重度与可跳转的成员会话号。
+// organizeSwarmRoster 按成员告警与最后一步出错归并严重度、标出已终止的成员（次序照名册），同时为告警补齐严重度与可跳转的成员会话号。
 func organizeSwarmRoster(rawMembers []coreapi.SwarmBoardMember, rawAlerts []coreapi.SwarmAlert) (
-	all, active, terminated []SwarmBoardMember,
+	members []SwarmBoardMember,
 	alerts []SwarmBoardAlert,
 ) {
 	sevByMember := swarmSeveritiesByMember(rawAlerts)
 	convByMember := make(map[string]string, len(rawMembers))
-	active, terminated = []SwarmBoardMember{}, []SwarmBoardMember{}
+	members = make([]SwarmBoardMember, 0, len(rawMembers))
 	for _, m := range rawMembers {
 		key := strings.ToLower(strings.TrimSpace(m.Name))
 		if id := strings.TrimSpace(m.ConversationID); id != "" && convByMember[key] == "" {
@@ -659,23 +606,9 @@ func organizeSwarmRoster(rawMembers []coreapi.SwarmBoardMember, rawAlerts []core
 		if !terminatedFlag {
 			sev = memberAlertSeverity(sevByMember[key], m.Failure)
 		}
-		bm := SwarmBoardMember{
-			SwarmBoardMember: m,
-			Terminated:       terminatedFlag,
-			AlertSeverity:    sev,
-		}
-		if bm.Terminated {
-			terminated = append(terminated, bm)
-		} else {
-			active = append(active, bm)
-		}
+		members = append(members, SwarmBoardMember{SwarmBoardMember: m, Terminated: terminatedFlag, AlertSeverity: sev})
 	}
-	sortSwarmActiveMembers(active)
-	all = make([]SwarmBoardMember, 0, len(active)+len(terminated))
-	all = append(all, active...)
-	all = append(all, terminated...)
-	alerts = enrichSwarmAlerts(rawAlerts, convByMember)
-	return all, active, terminated, alerts
+	return members, enrichSwarmAlerts(rawAlerts, convByMember)
 }
 
 func swarmSeveritiesByMember(rawAlerts []coreapi.SwarmAlert) map[string]string {
@@ -697,23 +630,6 @@ func memberAlertSeverity(fromAlerts string, failure *coreapi.SwarmFailure) strin
 		fSev = SwarmAlertSeverityError
 	}
 	return mergeSwarmSeverity(fromAlerts, fSev)
-}
-
-func sortSwarmActiveMembers(active []SwarmBoardMember) {
-	slices.SortStableFunc(active, func(a, b SwarmBoardMember) int {
-		if c := cmp.Compare(swarmActiveRank(a.Status), swarmActiveRank(b.Status)); c != 0 {
-			return c
-		}
-		aCoord := strings.EqualFold(strings.TrimSpace(a.Role), "coordinator")
-		bCoord := strings.EqualFold(strings.TrimSpace(b.Role), "coordinator")
-		if aCoord != bCoord {
-			if aCoord {
-				return -1
-			}
-			return 1
-		}
-		return 0
-	})
 }
 
 func enrichSwarmAlerts(rawAlerts []coreapi.SwarmAlert, convByMember map[string]string) []SwarmBoardAlert {
@@ -741,17 +657,6 @@ func mergeSwarmSeverity(cur, next string) string {
 		return SwarmAlertSeverityWarning
 	}
 	return ""
-}
-
-func swarmActiveRank(status string) int {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "working":
-		return 0
-	case "waiting":
-		return 1
-	default:
-		return 2
-	}
 }
 
 // ToSwarmBoardMessages 把核心帖子切片包装为带词法切分与短时间的看板帖子切片；
@@ -836,7 +741,7 @@ func (c *Conversation) applySwarm(line []byte) bool {
 }
 
 func buildSwarmBoardFromPush(cur *SwarmBoard, push coreapi.SwarmPush) SwarmBoard {
-	members, active, terminated, alerts := organizeSwarmRoster(push.Members, push.Alerts)
+	members, alerts := organizeSwarmRoster(push.Members, push.Alerts)
 	next := SwarmBoard{
 		Watched:           true,
 		Loaded:            true,
@@ -857,8 +762,6 @@ func buildSwarmBoardFromPush(cur *SwarmBoard, push coreapi.SwarmPush) SwarmBoard
 		Channels:          push.Channels,
 		Alerts:            alerts,
 		Members:           members,
-		ActiveMembers:     active,
-		TerminatedMembers: terminated,
 	}
 	incoming := ToSwarmBoardMessages(push.Messages)
 	if push.Full {

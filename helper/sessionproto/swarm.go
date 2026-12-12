@@ -6,12 +6,27 @@ import (
 	"unicode"
 )
 
+// SwarmKind* 是成员身份的归类，给头像用；按交办里写明的身份归，没写明的是普通成员。
+const (
+	SwarmKindCoordinator = "coordinator"
+	SwarmKindMonitor     = "monitor"
+	SwarmKindBuild       = "build"
+	SwarmKindResearch    = "research"
+	SwarmKindReview      = "review"
+	SwarmKindOps         = "ops"
+	SwarmKindMember      = "member"
+)
+
 // SwarmMember 是协同工作板（swarm）中的一位成员（慢变字段，随 conv.state.swarm 推送）。
 type SwarmMember struct {
-	Name           string `json:"name"`
-	Model          string `json:"model,omitempty"`
-	Role           string `json:"role,omitempty"`
-	Status         string `json:"status"` // "working" | "waiting" | "killed"
+	Name  string `json:"name"`
+	Model string `json:"model,omitempty"`
+	Role  string `json:"role,omitempty"`
+	// Identity 是协调者在交办里给它的身份原文，没写明时为空；Kind 是归类（SwarmKind*）。
+	Identity       string `json:"identity,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+	Status         string `json:"status"`              // "working" | "waiting" | "killed"
+	AlertKind      string `json:"alertKind,omitempty"` // 它身上的告警（SwarmAlert.Kind），没有时为空
 	ConversationID string `json:"conversationId,omitempty"`
 }
 
@@ -119,6 +134,8 @@ type SwarmAlert struct {
 type SwarmBoardMember struct {
 	Name           string        `json:"name"`
 	Role           string        `json:"role,omitempty"`
+	Identity       string        `json:"identity,omitempty"`
+	Kind           string        `json:"kind,omitempty"`
 	Model          string        `json:"model,omitempty"`
 	Status         string        `json:"status"`
 	WakeMode       string        `json:"wakeMode,omitempty"`
@@ -175,6 +192,8 @@ type SwarmMemberDetail struct {
 	Name               string        `json:"name"`
 	ConversationID     string        `json:"conversationId,omitempty"`
 	Role               string        `json:"role,omitempty"`
+	Identity           string        `json:"identity,omitempty"`
+	Kind               string        `json:"kind,omitempty"`
 	Model              string        `json:"model,omitempty"`
 	DesiredModel       string        `json:"desiredModel,omitempty"`
 	AppliedModel       string        `json:"appliedModel,omitempty"`
@@ -235,8 +254,15 @@ func (s *SwarmSnapshot) State() *SwarmState {
 			Name:           m.Name,
 			Model:          m.Model,
 			Role:           m.Role,
+			Identity:       m.Identity,
+			Kind:           m.Kind,
 			Status:         m.Status,
 			ConversationID: m.ConversationID,
+		}
+	}
+	for _, a := range s.Alerts {
+		if i := slices.IndexFunc(members, func(m SwarmMember) bool { return m.Name == a.Member }); i >= 0 {
+			members[i].AlertKind = a.Kind
 		}
 	}
 	return &SwarmState{

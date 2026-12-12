@@ -254,11 +254,10 @@ func TestSwarmMemberLocalizedTexts(t *testing.T) {
 		{"custom", "custom", "custom"},
 	}
 	for _, tc := range statusCases {
-		m := SwarmBoardMember{SwarmBoardMember: coreapi.SwarmBoardMember{Status: tc.raw}}
-		if got := m.StatusText("zh-Hans"); got != tc.zh {
+		if got := SwarmStatusText(tc.raw, "zh-Hans"); got != tc.zh {
 			t.Fatalf("status %q zh = %q, want %q", tc.raw, got, tc.zh)
 		}
-		if got := m.StatusText("en"); got != tc.en {
+		if got := SwarmStatusText(tc.raw, "en"); got != tc.en {
 			t.Fatalf("status %q en = %q, want %q", tc.raw, got, tc.en)
 		}
 	}
@@ -273,11 +272,10 @@ func TestSwarmMemberLocalizedTexts(t *testing.T) {
 		{"reviewer", "reviewer", "reviewer"},
 	}
 	for _, tc := range roleCases {
-		m := SwarmBoardMember{SwarmBoardMember: coreapi.SwarmBoardMember{Role: tc.raw}}
-		if got := m.RoleText("zh-Hans"); got != tc.zh {
+		if got := SwarmRoleText(tc.raw, "zh-Hans"); got != tc.zh {
 			t.Fatalf("role %q zh = %q, want %q", tc.raw, got, tc.zh)
 		}
-		if got := m.RoleText("en"); got != tc.en {
+		if got := SwarmRoleText(tc.raw, "en"); got != tc.en {
 			t.Fatalf("role %q en = %q, want %q", tc.raw, got, tc.en)
 		}
 	}
@@ -362,19 +360,14 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 		},
 	})
 
-	// 活跃顺序：working -> waiting(coord first, then beta, gamma) -> other；已终止单独拆出
-	var activeNames, termNames []string
-	for _, m := range board.ActiveMembers {
-		activeNames = append(activeNames, m.Name)
+	var terminated []string
+	for _, m := range board.Members {
+		if m.Terminated {
+			terminated = append(terminated, m.Name)
+		}
 	}
-	for _, m := range board.TerminatedMembers {
-		termNames = append(termNames, m.Name)
-	}
-	if !reflect.DeepEqual(activeNames, []string{"alpha", "coord", "beta", "gamma", "other"}) {
-		t.Fatalf("活跃成员排序不对：%v", activeNames)
-	}
-	if !reflect.DeepEqual(termNames, []string{"dead", "stopped"}) {
-		t.Fatalf("已终止成员分组不对：%v", termNames)
+	if !reflect.DeepEqual(terminated, []string{"dead", "stopped"}) {
+		t.Fatalf("已终止的成员不对：%v", terminated)
 	}
 
 	// 告警严重度归并：beta 同时有 quota + error -> error；gamma -> warning；alpha 只有 stuck -> ""
@@ -382,10 +375,10 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 	for _, m := range board.Members {
 		byName[m.Name] = m
 	}
-	if byName["beta"].AlertSeverity != SwarmAlertSeverityError || byName["beta"].DisplayStatusText("zh-Hans") != "出错" {
+	if byName["beta"].AlertSeverity != SwarmAlertSeverityError {
 		t.Fatalf("beta 严重度不对：%+v", byName["beta"])
 	}
-	if byName["gamma"].AlertSeverity != SwarmAlertSeverityWarning || byName["gamma"].DisplayStatusText("zh-Hans") != "额度用完" {
+	if byName["gamma"].AlertSeverity != SwarmAlertSeverityWarning {
 		t.Fatalf("gamma 严重度不对：%+v", byName["gamma"])
 	}
 	if byName["alpha"].AlertSeverity != "" {
@@ -438,16 +431,10 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 		t.Fatalf("punct Tokens = %+v", punct)
 	}
 
-	// 已终止成员不保留告警状态词，与副摘要口径一致。
-	if len(board.TerminatedMembers) == 0 {
-		t.Fatal("应包含已终止成员")
-	}
-	for _, tm := range board.TerminatedMembers {
-		if tm.AlertSeverity != "" {
-			t.Fatalf("已终止成员 %q 不应保留 AlertSeverity=%q", tm.Name, tm.AlertSeverity)
-		}
-		if got := tm.DisplayStatusText("zh-Hans"); got != tm.StatusText("zh-Hans") {
-			t.Fatalf("已终止成员 %q DisplayStatusText=%q, want %q", tm.Name, got, tm.StatusText("zh-Hans"))
+	// 已终止成员不保留告警，与副摘要口径一致。
+	for _, m := range board.Members {
+		if m.Terminated && m.AlertSeverity != "" {
+			t.Fatalf("已终止成员 %q 不应保留 AlertSeverity=%q", m.Name, m.AlertSeverity)
 		}
 	}
 

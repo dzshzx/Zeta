@@ -304,53 +304,31 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	uitest.NotSee(t, openingTester, "任务进度", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 }
 
-// 进程已死或协同成员仅为协调者/观察者时，右侧轨协同卡片不渲染假转圈。
-func TestInspectorSwarmDeadProcessOrNonWorkerNoSpinner(t *testing.T) {
-	railSpinnerCount := func(tt *ui.Tester) int {
-		railLeft := float32(uitest.WindowWidth) - inspectorRailWidth
-		n := 0
-		for _, a := range tt.AccessAll() {
-			if a.Role == ui.RoleProgress && a.Now < a.Min && a.Bounds.X >= railLeft {
-				n++
+// 协同队伍只有还在（进程活着、有没结束的成员在做事的人里）时才占右侧栏；散了的或只剩旁观的不画，也不显示详情开关。
+func TestInspectorShowsOnlyLiveSwarm(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		live        bool
+	}{
+		{"进程没了", `"process":false,"swarm":{"title":"核心重构","members":[{"name":"worker-1","role":"worker","status":"working"}]}`, false},
+		{"只有协调者和旁观的", `"process":true,"swarm":{"title":"核心重构","members":[{"name":"lead","role":"coordinator","status":"working"},{"name":"monitor","role":"worker","status":"working"}]}`, false},
+		{"都结束了", `"process":true,"swarm":{"title":"核心重构","members":[{"name":"worker-1","role":"worker","status":"killed"}]}`, false},
+		{"都在等", `"process":true,"swarm":{"title":"核心重构","members":[{"name":"worker-1","role":"worker","status":"waiting"}]}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChatFixture(t)
+			f.newChat(t)
+			f.push(tc.state)
+			if tc.live {
+				f.see(t, "核心重构", "worker-1", "打开消息板与分工", "收起会话详情")
+			} else {
+				f.notSee(t, "核心重构", "打开消息板与分工", "展开会话详情", "收起会话详情")
 			}
-		}
-		return n
+		})
 	}
-
-	t.Run("dead_process_no_spinner", func(t *testing.T) {
-		f := newChatFixture(t)
-		f.newChat(t)
-		f.push(`"process":false,"busy":false,"swarm":{"title":"核心重构","workingCount":0,"members":[{"name":"worker-1","role":"worker","status":"working","conversationId":"ag1"}]}`)
-		f.click(t, "展开会话详情")
-		f.see(t, "后台运行", "已结束", "核心重构", "查看协同工作板")
-		if got := railSpinnerCount(f.tt); got != 0 {
-			t.Fatalf("进程已死时详情轨不应渲染转圈：count=%d", got)
-		}
-	})
-
-	t.Run("non_worker_only_no_spinner", func(t *testing.T) {
-		f := newChatFixture(t)
-		f.newChat(t)
-		f.push(`"process":true,"busy":false,"swarm":{"title":"协同观察","workingCount":0,"members":[{"name":"lead","role":"coordinator","status":"working"},{"name":"narrator-1","role":"worker","status":"working"},{"name":"monitor","role":"worker","status":"working"}]}`)
-		f.click(t, "展开会话详情")
-		f.see(t, "后台运行", "协同观察", "查看协同工作板")
-		if got := railSpinnerCount(f.tt); got != 0 {
-			t.Fatalf("协调者/观察者成员不应渲染转圈：count=%d", got)
-		}
-	})
-
-	t.Run("alive_worker_shows_spinner", func(t *testing.T) {
-		f := newChatFixture(t)
-		f.newChat(t)
-		f.push(`"process":true,"busy":false,"swarm":{"title":"协同执行","workingCount":1,"members":[{"name":"worker-1","role":"worker","status":"working","conversationId":"ag1"}]}`)
-		f.see(t, "后台运行", "1 运行中", "worker-1", "查看协同工作板")
-		if got := railSpinnerCount(f.tt); got != 1 {
-			t.Fatalf("进程存活且存在 working worker 时应渲染 1 个转圈：count=%d", got)
-		}
-	})
 }
 
-// 右侧详情轨在 agent_tree 与 todos 共存时展示汇总头「1 代理 · 3/4」及各状态区块，手动收起后隐藏详情区并保留顶栏摘要。
+// 右侧详情轨在 agent_tree 与 todos 共存时展示汇总头「代理 1 · 3/4」及各状态区块，手动收起后隐藏详情区并保留顶栏摘要。
 func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
@@ -393,7 +371,7 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f.push(stateJSON)
 
 	f.see(t,
-		"1 代理 · 3/4", "收起会话详情",
+		"代理 1 · 3/4", "收起会话详情",
 		"任务进度", "后台运行",
 		"Go Hub & SSH Transport Adversary", "主会话逐条复跑核验发现", "查看多代理执行树",
 		"正在等待子代理 · Go Hub & SSH Transport Adversary · send_message", "18 分", "查看",
@@ -401,7 +379,7 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f.notSee(t, "上下文与工作区")
 
 	f.click(t, "收起会话详情")
-	f.see(t, "1 代理 · 3/4", "展开会话详情", "正在等待子代理 · Go Hub & SSH Transport Adversary · send_message")
+	f.see(t, "代理 1 · 3/4", "展开会话详情", "正在等待子代理 · Go Hub & SSH Transport Adversary · send_message")
 	f.notSee(t, "任务进度", "查看多代理执行树")
 }
 
@@ -437,34 +415,5 @@ func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 	}
 	if got := f.tt.Clipboard(); got != "/home/box/Zeta" {
 		t.Fatalf("已有消息副标题右键复制路径 = %q，期望 /home/box/Zeta", got)
-	}
-}
-
-// 详情轨「后台运行」里执行树与协同工作板按各自最近开始的根节点排，新的在上。
-func TestInspectorNewerOfTreeAndSwarmOnTop(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		swarmStart int
-		swarmFirst bool
-	}{
-		{"swarm_newer", 5000, true},
-		{"tree_newer", 500, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newChatFixture(t)
-			f.newChat(t)
-			f.push(fmt.Sprintf(`"process":true,"busy":false,`+
-				`"swarm":{"title":"协同重构","workingCount":0,"members":[{"name":"worker-1","role":"worker","status":"stopped","conversationId":"ag1"}]},`+
-				`"agent_tree":{"totalNodes":1,"roots":[`+
-				`{"id":"plain","typeName":"research","role":"旧调研","status":"completed","startedAt":1000},`+
-				`{"id":"ag1","swarm":true,"status":"stopped","startedAt":%d}]}`, tc.swarmStart))
-			f.click(t, "展开会话详情")
-			f.see(t, "旧调研", "协同重构")
-			tree, _ := f.tt.Access("旧调研")
-			swarm, _ := f.tt.Access("协同重构")
-			if got := swarm.Bounds.Y < tree.Bounds.Y; got != tc.swarmFirst {
-				t.Fatalf("工作板在上=%v，想要 %v（工作板 y=%v，执行树 y=%v）", got, tc.swarmFirst, swarm.Bounds.Y, tree.Bounds.Y)
-			}
-		})
 	}
 }

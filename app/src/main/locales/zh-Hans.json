@@ -12449,16 +12449,11 @@
   "@tasksSwarmRemoteShort": {
     "description": "成员分布在多台设备上的协同工作板，在后台任务页入口和聊天页任务条里的简短说明。"
   },
-  "swarmTabOverview": "总览与成员（{count}）",
+  "swarmTabOverview": "总览",
   "@swarmTabOverview": {
-    "description": "协同工作板页签：总览与成员（带成员数）。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
+    "description": "协同工作板页签：协调者、目标和成员分工。"
   },
-  "swarmTabFeed": "消息（{count}）",
+  "swarmTabFeed": "消息板 {count}",
   "@swarmTabFeed": {
     "description": "协同工作板页签：成员发的消息（带帖子总数）。",
     "placeholders": {
@@ -12471,65 +12466,13 @@
   "@swarmLoading": {
     "description": "首次进入协同工作板、等待首份快照时的提示。"
   },
-  "swarmPlanTitle": "目标与任务进度",
-  "@swarmPlanTitle": {
-    "description": "协同工作板总览页里目标与计划分组的标题。"
-  },
-  "swarmMembersTitle": "成员名册",
-  "@swarmMembersTitle": {
-    "description": "协同工作板总览页里成员名册分组的标题。"
-  },
-  "swarmMembersFooter": "点击成员进入子代理查看页，查看完整记录。",
-  "@swarmMembersFooter": {
-    "description": "协同工作板总览页里成员名册底部的说明文字。"
-  },
   "swarmMembersEmpty": "暂无成员",
   "@swarmMembersEmpty": {
     "description": "协同工作板成员名册为空时的占位文案。"
   },
-  "swarmMemberSteps": "{count} 步",
-  "@swarmMemberSteps": {
-    "description": "协同工作板成员行里已执行的步数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmMemberPosts": "{count} 条消息",
-  "@swarmMemberPosts": {
-    "description": "协同工作板成员行里发到工作板上的消息数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmMemberUnread": "{count} 未读",
-  "@swarmMemberUnread": {
-    "description": "协同工作板成员行里尚未读取的帖子数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmTerminatedGroup": "已终止成员（{count}）",
-  "@swarmTerminatedGroup": {
-    "description": "成员名册底部折叠的已终止成员分组标题。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "swarmFilterAll": "全部",
   "@swarmFilterAll": {
     "description": "消息板成员筛选条里表示全部成员的选项。"
-  },
-  "swarmFollowLatest": "跟随最新",
-  "@swarmFollowLatest": {
-    "description": "协同工作板消息页筛选条右边「跟随最新」开关图标的读屏说明和长按提示：开着时有新消息自动滚到底部。"
   },
   "swarmLoadEarlier": "读取更早的消息（已省略 {count} 条）",
   "@swarmLoadEarlier": {
@@ -13198,5 +13141,59 @@
   "chatStatusTodoInProgress": "进行中",
   "@chatStatusTodoInProgress": {
     "description": "统一状态抽屉里当前正在执行的待办项行尾状态标签。"
+  },
+  "workflowDockMany": "{count} 个工作流进行中",
+  "@workflowDockMany": {
+    "description": "输入框上方的进度条：同时有几个工作流在跑时的标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowOpenPage": "查看每个子代理",
+  "@workflowOpenPage": {
+    "description": "输入框上方展开的工作流进度最后一行，点了进工作流页。"
+  },
+  "workflowEnded": "已结束",
+  "@workflowEnded": {
+    "description": "工作流页顶上「7/10 已结束」里数字后面的字。"
+  },
+  "workflowTitle": "工作流",
+  "@workflowTitle": {
+    "description": "工作流页没有标题时的标题，也是后台任务页里列工作流那一组的标题。"
+  },
+  "workflowLoading": "正在读取工作流…",
+  "@workflowLoading": {
+    "description": "工作流页正在读取。"
+  },
+  "workflowGone": "找不到这次工作流了",
+  "@workflowGone": {
+    "description": "打开工作流页时对话里已经没有这次运行。"
+  },
+  "workflowStopConfirm": "停止这个工作流？",
+  "@workflowStopConfirm": {
+    "description": "停止工作流的确认框标题。"
+  },
+  "workflowStopNote": "没做完的子代理会一起停下，主对话会收到通知并继续处理。",
+  "@workflowStopNote": {
+    "description": "停止工作流的确认框说明。"
+  },
+  "swarmOpenBoard": "打开消息板与分工",
+  "@swarmOpenBoard": {
+    "description": "输入框上方展开的协同队伍最后一行，点了进协同工作板。"
+  },
+  "tasksEntryWorkflow": "{count} 个工作流",
+  "@tasksEntryWorkflow": {
+    "description": "侧栏后台运行入口里工作流的个数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "thirdPartyLucideNote": "协同队伍和成员身份的图标（users-round、network、square-pen、telescope、clipboard-check、server、circle-user-round），线宽改成 Zeta 自己的。",
+  "@thirdPartyLucideNote": {
+    "description": "开源许可页 Lucide 一条的说明。"
   }
 }

@@ -236,7 +236,7 @@ func subagentEvent(o fsutil.Obj, number int64, markPrompt bool) (conv.SubagentEv
 }
 
 func subagentUserEvent(content any, number int64, markPrompt bool) (conv.SubagentEvent, bool) {
-	text := UserText(content)
+	text := workflowTaskText(UserText(content))
 	blocks := imageRefs(content, int(number))
 	blocks = append(blocks, documentRefs(content)...)
 	if text != "" {
@@ -252,6 +252,23 @@ func subagentUserEvent(content any, number int64, markPrompt bool) (conv.Subagen
 			Content: transcript.Content{Blocks: blocks},
 		},
 	}, true
+}
+
+// workflowTaskText 去掉工作流交给子代理的消息外面那层说明：第一行是 Claude Code 写给模型的（「[Workflow harness — …] …」），
+// 正文从第二行起、每行缩进两格。转述用户原话的那条（user request）给用户看是多余的，整条去掉，返回空；别的消息原样返回。
+func workflowTaskText(text string) string {
+	head, body, ok := strings.Cut(text, "\n")
+	if !ok || !strings.HasPrefix(head, "[Workflow harness — ") {
+		return text
+	}
+	if strings.HasPrefix(head, "[Workflow harness — user request]") {
+		return ""
+	}
+	lines := strings.Split(body, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimPrefix(l, "  ")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ReadJSONLSubagentChunk 从普通 .jsonl 文件按字节偏移增量读取整行块。

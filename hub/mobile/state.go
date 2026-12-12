@@ -150,7 +150,7 @@ type Session struct {
 }
 
 // Chat 是一条活跃对话的投影（前台与后台共用）。Items 是按游标切片的条目增量：Full 时第一项是整份，界面依次套上。
-// 9 个可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、AgentTree、Composer、Commands、RawQueued）
+// 可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、AgentTree、Workflows、SwarmCrew、Composer、Commands、RawQueued）
 // 统一使用 OptionalField + omitzero：全量快照与发生变更时显式写出（清空写出 [] 或 null），未变化时从 JSON 中省略。
 type Chat struct {
 	ConvID           string `json:"conv_id,omitempty"`
@@ -160,50 +160,53 @@ type Chat struct {
 	CanSwitchHarness bool   `json:"can_switch_harness"`
 	Title            string `json:"title"`
 	// Untitled：对话还没有标题，Title 是中枢补的占位字（「新对话」）；顶栏据此改写「工具 · 模型」。
-	Untitled         bool                                  `json:"untitled,omitempty"`
-	Cwd              string                                `json:"cwd"`
-	Off              bool                                  `json:"off,omitempty"`
-	Opening          bool                                  `json:"opening"`
-	Parked           bool                                  `json:"parked,omitempty"`
-	Problem          string                                `json:"problem"`
-	LinkProblem      string                                `json:"link_problem"`
-	Connected        bool                                  `json:"connected"`
-	Busy             bool                                  `json:"busy"`
-	Blocked          bool                                  `json:"blocked"`
-	Status           string                                `json:"status"`
-	TurnActivity     *chat.TurnActivity                    `json:"turn_activity,omitempty"`
-	Model            string                                `json:"model"`
-	Earlier          int                                   `json:"earlier"`
-	Prompts          OptionalField[[]prompt.Prompt]        `json:"prompts,omitzero"`
-	Items            []chat.ItemsChange                    `json:"items"`
-	Tasks            OptionalField[[]tasks.Task]           `json:"tasks,omitzero"`
-	Todos            OptionalField[[]Todo]                 `json:"todos,omitzero"`
-	Artifacts        OptionalField[[]coreapi.ArtifactInfo] `json:"artifacts,omitzero"`
-	Swarm            OptionalField[*ChatSwarm]             `json:"swarm,omitzero"`
-	AgentTree        OptionalField[*ChatAgentTree]         `json:"agent_tree,omitzero"`
-	ActiveTasks      int                                   `json:"active_tasks,omitempty"`
-	Background       *chat.BackgroundStatus                `json:"background,omitempty"`
-	WatchedRev       uint64                                `json:"watched_rev,omitempty"`
-	Process          bool                                  `json:"process"`
-	CanEnd           bool                                  `json:"can_end,omitempty"`
-	Composer         OptionalField[*Composer]              `json:"composer,omitzero"`
-	CanRewind        bool                                  `json:"can_rewind"`
-	Rewinding        bool                                  `json:"rewinding"`
-	EarlierLoading   bool                                  `json:"earlier_loading"`
-	Occupant         *sessionproto.Occupancy               `json:"occupant"`
-	Handing          bool                                  `json:"handing"`
-	HandoffProblem   string                                `json:"handoff_problem"`
-	Handoff          *chat.HandoffCard                     `json:"handoff,omitempty"`
-	SessionLink      string                                `json:"session_link,omitempty"`
-	Key              string                                `json:"key,omitempty"`
-	LoadingHistory   bool                                  `json:"loading_history,omitempty"`
-	ChosenModel      string                                `json:"chosen_model,omitempty"`
-	ModelFromSession bool                                  `json:"model_from_session,omitempty"`
-	ConvMode         *chat.Mode                            `json:"conv_mode,omitempty"`
-	Commands         OptionalField[[]chat.Command]         `json:"commands,omitzero"`
-	LastActivity     int64                                 `json:"last_activity,omitempty"`
-	RawQueued        OptionalField[[]coreapi.Message]      `json:"raw_queued,omitzero"`
-	Recalled         *coreapi.Message                      `json:"recalled,omitempty"`
+	Untitled     bool                                  `json:"untitled,omitempty"`
+	Cwd          string                                `json:"cwd"`
+	Off          bool                                  `json:"off,omitempty"`
+	Opening      bool                                  `json:"opening"`
+	Parked       bool                                  `json:"parked,omitempty"`
+	Problem      string                                `json:"problem"`
+	LinkProblem  string                                `json:"link_problem"`
+	Connected    bool                                  `json:"connected"`
+	Busy         bool                                  `json:"busy"`
+	Blocked      bool                                  `json:"blocked"`
+	Status       string                                `json:"status"`
+	TurnActivity *chat.TurnActivity                    `json:"turn_activity,omitempty"`
+	Model        string                                `json:"model"`
+	Earlier      int                                   `json:"earlier"`
+	Prompts      OptionalField[[]prompt.Prompt]        `json:"prompts,omitzero"`
+	Items        []chat.ItemsChange                    `json:"items"`
+	Tasks        OptionalField[[]tasks.Task]           `json:"tasks,omitzero"`
+	Todos        OptionalField[[]Todo]                 `json:"todos,omitzero"`
+	Artifacts    OptionalField[[]coreapi.ArtifactInfo] `json:"artifacts,omitzero"`
+	Swarm        OptionalField[*coreapi.SwarmState]    `json:"swarm,omitzero"`
+	AgentTree    OptionalField[*ChatAgentTree]         `json:"agent_tree,omitzero"`
+	// Workflows、SwarmCrew 是对话里的各次工作流和协同队伍（chat.WorkflowRun、chat.SwarmCrew），画输入框上方的进度条和聊天里的记录行。
+	Workflows        OptionalField[[]chat.WorkflowRun] `json:"workflows,omitzero"`
+	SwarmCrew        OptionalField[*chat.SwarmCrew]    `json:"swarm_crew,omitzero"`
+	ActiveTasks      int                               `json:"active_tasks,omitempty"`
+	Background       *chat.BackgroundStatus            `json:"background,omitempty"`
+	WatchedRev       uint64                            `json:"watched_rev,omitempty"`
+	Process          bool                              `json:"process"`
+	CanEnd           bool                              `json:"can_end,omitempty"`
+	Composer         OptionalField[*Composer]          `json:"composer,omitzero"`
+	CanRewind        bool                              `json:"can_rewind"`
+	Rewinding        bool                              `json:"rewinding"`
+	EarlierLoading   bool                              `json:"earlier_loading"`
+	Occupant         *sessionproto.Occupancy           `json:"occupant"`
+	Handing          bool                              `json:"handing"`
+	HandoffProblem   string                            `json:"handoff_problem"`
+	Handoff          *chat.HandoffCard                 `json:"handoff,omitempty"`
+	SessionLink      string                            `json:"session_link,omitempty"`
+	Key              string                            `json:"key,omitempty"`
+	LoadingHistory   bool                              `json:"loading_history,omitempty"`
+	ChosenModel      string                            `json:"chosen_model,omitempty"`
+	ModelFromSession bool                              `json:"model_from_session,omitempty"`
+	ConvMode         *chat.Mode                        `json:"conv_mode,omitempty"`
+	Commands         OptionalField[[]chat.Command]     `json:"commands,omitzero"`
+	LastActivity     int64                             `json:"last_activity,omitempty"`
+	RawQueued        OptionalField[[]coreapi.Message]  `json:"raw_queued,omitzero"`
+	Recalled         *coreapi.Message                  `json:"recalled,omitempty"`
 }
 
 // chatFieldMask 控制单次 Chat 投影中哪几个可省略大字段需要显式填充输出。
@@ -215,18 +218,19 @@ type chatFieldMask struct {
 	artifacts bool
 	swarm     bool
 	agentTree bool
+	crews     bool // Workflows 和 SwarmCrew
 	prompts   bool
 	rawQueued bool
 }
 
 var allChatFields = chatFieldMask{
 	commands: true, composer: true, tasks: true, todos: true,
-	artifacts: true, swarm: true, agentTree: true, prompts: true, rawQueued: true,
+	artifacts: true, swarm: true, agentTree: true, crews: true, prompts: true, rawQueued: true,
 }
 
 func (m chatFieldMask) any() bool {
 	return m.commands || m.composer || m.tasks || m.todos ||
-		m.artifacts || m.swarm || m.agentTree || m.prompts || m.rawQueued
+		m.artifacts || m.swarm || m.agentTree || m.crews || m.prompts || m.rawQueued
 }
 
 func (c *Core) device(x sshlink.Host) Device {
@@ -399,10 +403,14 @@ func fillEmptyChatFields(out *Chat, mask chatFieldMask) {
 		out.Artifacts = SomeSlice[coreapi.ArtifactInfo](nil)
 	}
 	if mask.swarm {
-		out.Swarm = SomeField[*ChatSwarm](nil)
+		out.Swarm = SomeField[*coreapi.SwarmState](nil)
 	}
 	if mask.agentTree {
 		out.AgentTree = SomeField[*ChatAgentTree](nil)
+	}
+	if mask.crews {
+		out.Workflows = SomeSlice[chat.WorkflowRun](nil)
+		out.SwarmCrew = SomeField[*chat.SwarmCrew](nil)
 	}
 	if mask.composer {
 		out.Composer = SomeField[*Composer](nil)
@@ -434,10 +442,14 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 		out.Artifacts = SomeSlice(s.Artifacts)
 	}
 	if mask.swarm {
-		out.Swarm = SomeField(c.projectSwarm(out.Backend, s, locale))
+		out.Swarm = SomeField(chatSwarm(s.Swarm))
 	}
 	if mask.agentTree {
 		out.AgentTree = SomeField(chatAgentTree(s.AgentTree, s.Swarm, s.Process, locale))
+	}
+	if mask.crews {
+		out.Workflows = SomeSlice(s.WorkflowRuns(locale))
+		out.SwarmCrew = SomeField(s.SwarmCrew(locale))
 	}
 	if mask.commands {
 		out.Commands = SomeSlice(s.Commands)
@@ -462,11 +474,14 @@ func projectTodos(src []sessionproto.Todo, locale string) []Todo {
 	return todos
 }
 
-func (c *Core) projectSwarm(backend string, s chat.State, locale string) *ChatSwarm {
-	if s.Swarm != nil && len(s.Swarm.Members) > 0 {
-		return chatSwarm(s.Swarm, locale, c.modelLists(backend, s)...)
+// chatSwarm 是对话状态里的协同工作板；还没有成员时 members 写成空数组，界面按数组解码。
+func chatSwarm(s *coreapi.SwarmState) *coreapi.SwarmState {
+	if s == nil || s.Members != nil {
+		return s
 	}
-	return chatSwarm(s.Swarm, locale)
+	out := *s
+	out.Members = []coreapi.SwarmMember{}
+	return &out
 }
 
 func fillAndroidScalarFields(out *Chat, s chat.State) {

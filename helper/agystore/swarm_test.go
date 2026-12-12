@@ -701,6 +701,9 @@ func TestSwarmMemberBriefMatchesAssignment(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s 记录的第二条应是交办：%q", name, bodies[1])
 		}
+		if m, ok := snap.MemberByConversationID(id); !ok || m.Kind != "member" {
+			t.Fatalf("%s 的归类：%+v", name, m)
+		}
 		if got := snap.MemberBrief(name); got != assignment {
 			t.Fatalf("%s 的交办帖正文不对：\n got %q\nwant %q", name, got, assignment)
 		}

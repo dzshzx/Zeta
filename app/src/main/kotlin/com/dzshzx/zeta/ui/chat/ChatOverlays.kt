@@ -63,6 +63,7 @@ internal fun ChatScreenSheets(
     onOpenTasks: (String) -> Unit = {},
     onOpenSwarm: (String) -> Unit = onOpenTasks,
     onOpenAgentTree: (String) -> Unit = onOpenTasks,
+    onOpenWorkflow: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
     /** 打开子代理查看页：对话的 key、子代理节点 ID 或 tool_use id。 */
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
     /** 打开普通后台任务的详情：对话的 key、任务 ID。 */
@@ -123,6 +124,7 @@ internal fun ChatScreenSheets(
                 is SheetTarget.Task -> onOpenTask(key, target.id)
                 SheetTarget.AgentTreeBoard -> onOpenAgentTree(key)
                 SheetTarget.SwarmBoard -> onOpenSwarm(key)
+                is SheetTarget.Workflow -> onOpenWorkflow(key, target.run)
                 SheetTarget.TasksPanel -> onOpenTasks(key)
                 SheetTarget.ScreenViewer -> flow.openAgentDisplayViewer()
             }

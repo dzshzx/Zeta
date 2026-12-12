@@ -63,6 +63,31 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 const val AllConversations = "*"
 
 @Composable
+private fun WorkflowEntriesGroup(
+    conversations: List<Conversation>,
+    current: Conversation,
+    onOpenWorkflow: (Conversation, String) -> Unit,
+) {
+    PreferenceGroup(title = Strings.workflowTitle()) {
+        conversations.forEach { c ->
+            val conversation =
+                taskGroupTitle(c, all = true, current = c === current).takeIf {
+                    conversations.size > 1
+                }
+            c.workflows.forEach { run ->
+                item(key = "workflow:${c.key}:${run.id}") {
+                    ListRow(
+                        title = run.title,
+                        summary = listOfNotNull(conversation, run.now).joinToString(" · "),
+                        onClick = { onOpenWorkflow(c, run.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AgentTreeEntriesGroup(
     conversations: List<Conversation>,
     all: Boolean,
@@ -138,12 +163,15 @@ internal fun Conversation.label(): String = title.ifBlank { Strings.tasksUntitle
 /** 正在看哪个对话的哪个任务。 */
 private data class TaskRef(val conversation: String, val task: String)
 
-/** 面板上盖着的页：[viewing] 是任务详情，[steps] 是子代理查看页，[swarm] 是协同工作板看板，[agentTree] 是多代理执行树看板。 */
+/**
+ * 面板上盖着的页：[viewing] 是任务详情，[steps] 是子代理查看页，[swarm] 是协同工作板看板，[agentTree] 是多代理执行树看板，[workflow] 是一次工作流。
+ */
 private class OpenedTask {
     var viewing by mutableStateOf<TaskRef?>(null)
     var steps by mutableStateOf<TaskRef?>(null)
     var swarm by mutableStateOf<String?>(null)
     var agentTree by mutableStateOf<String?>(null)
+    var workflow by mutableStateOf<TaskRef?>(null)
 
     /** 点了对话 [conversation] 的 [task]：子代理直接进它的查看页；还不知道是哪一步发起的（task_started 没到）才看任务详情。 */
     fun open(conversation: String, task: BackgroundTask) {
@@ -230,6 +258,19 @@ private fun LazyListScope.backgroundBoardEntryItems(
     all: Boolean,
     opened: OpenedTask,
 ): Boolean {
+    val workflowConvs = shown.filter { it.workflows.isNotEmpty() }
+    if (workflowConvs.isNotEmpty()) {
+        item(key = "workflow-entries") {
+            WorkflowEntriesGroup(
+                conversations = workflowConvs,
+                current = conversations.current,
+                onOpenWorkflow = { c, run ->
+                    focusConversation(conversations, c)
+                    opened.workflow = TaskRef(c.key, run)
+                },
+            )
+        }
+    }
     val treeConvs = shown.filter { it.agentTree?.hasNonSwarm == true }
     if (treeConvs.isNotEmpty()) {
         item(key = "agent-tree-entries") {
@@ -258,7 +299,7 @@ private fun LazyListScope.backgroundBoardEntryItems(
             )
         }
     }
-    return treeConvs.isNotEmpty() || swarmConvs.isNotEmpty()
+    return workflowConvs.isNotEmpty() || treeConvs.isNotEmpty() || swarmConvs.isNotEmpty()
 }
 
 private fun focusConversation(conversations: ConversationStore, c: Conversation) {
@@ -285,6 +326,15 @@ private fun BackgroundTaskOverlays(
             ref.conversation,
             ref.task,
             onBack = { opened.steps = null },
+            onOpenConversation = onOpenConversation,
+        )
+    }
+
+    SlideInPage(opened.workflow, onBack = { opened.workflow = null }) { ref ->
+        WorkflowScreen(
+            conversationKey = ref.conversation,
+            runId = ref.task,
+            onBack = { opened.workflow = null },
             onOpenConversation = onOpenConversation,
         )
     }
@@ -612,9 +662,12 @@ private fun outputText(output: TaskOutput?, text: String?, processAlive: Boolean
         else -> text
     }
 
-/** 排除已在 `agentTree.roots` 或 `swarm.members` 里登记的代理任务，避免多代理执行树、协同工作板与普通后台任务重复计数或重复展示。 */
+/** 工作流（Claude Code 的 task_type）：有自己的页面，不当普通后台任务列。 */
+private fun isWorkflowTask(task: BackgroundTask): Boolean = task.type == "local_workflow"
+
+/** 排除工作流和已在 `agentTree.roots` 或 `swarm.members` 里登记的代理任务，避免多代理执行树、协同工作板与普通后台任务重复计数或重复展示。 */
 internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTask> {
-    val tasks = conversation.tasks.list
+    val tasks = conversation.tasks.list.filterNot(::isWorkflowTask)
     if (tasks.isEmpty()) return tasks
     val covered = buildSet {
         conversation.agentTree?.roots?.forEach { root ->
@@ -630,26 +683,18 @@ internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTa
     }
 }
 
-private fun isTaskCoveredByBoards(task: BackgroundTask, conversation: Conversation): Boolean {
-    val id = task.id
-    val toolUseId = task.toolUseId.orEmpty()
-    val matchesId: (String) -> Boolean = { candidate ->
-        candidate.isNotEmpty() &&
-            (candidate == id || (toolUseId.isNotEmpty() && candidate == toolUseId))
-    }
-    return conversation.agentTree?.roots.orEmpty().any { matchesId(it.id) } ||
-        conversation.swarm?.members.orEmpty().any { matchesId(it.conversationId) }
-}
-
 private fun hasExtraBackgroundTasks(conversation: Conversation): Boolean =
-    conversation.tasks.list.any { !isTaskCoveredByBoards(it, conversation) }
+    extraBackgroundTasks(conversation).isNotEmpty()
 
 /** 侧栏「后台运行」入口当前是否可见。 */
 internal fun hasBackgroundTasksEntry(conversations: ConversationStore): Boolean {
     if (conversations.parkedConversations.isNotEmpty()) return true
     val live = conversations.liveConversations
     return live.any { c ->
-        hasExtraBackgroundTasks(c) || c.swarm?.hasBoard == true || c.agentTree?.hasNonSwarm == true
+        hasExtraBackgroundTasks(c) ||
+            c.workflows.isNotEmpty() ||
+            c.swarm?.hasBoard == true ||
+            c.agentTree?.hasNonSwarm == true
     }
 }
 
@@ -665,11 +710,13 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     }
     val swarmBoards = live.count { it.swarm?.hasBoard == true }
     val treeBoards = live.count { it.agentTree?.hasNonSwarm == true }
+    val workflows = live.sumOf { it.workflows.size }
     if (
         conversations == 0 &&
             runningTasks == 0 &&
             finishedTasks == 0 &&
             swarmBoards == 0 &&
+            workflows == 0 &&
             treeBoards == 0
     ) {
         return
@@ -678,6 +725,9 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         listOfNotNull(
                 conversations.takeIf { it > 0 }?.let { Strings.tasksEntryConversations(it) },
                 runningTasks.takeIf { it > 0 }?.let { Strings.tasksEntryRunning(it) },
+                workflows
+                    .takeIf { it > 0 && runningTasks == 0 }
+                    ?.let { Strings.tasksEntryWorkflow(it) },
                 treeBoards
                     .takeIf { it > 0 && runningTasks == 0 }
                     ?.let { Strings.tasksEntryAgentTree(it) },

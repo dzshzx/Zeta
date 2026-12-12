@@ -22,6 +22,8 @@ import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.SubagentState
+import com.dzshzx.zeta.core.conv.SwarmKind
+import com.dzshzx.zeta.core.conv.WorkflowMark
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.convSubagentOf
@@ -360,19 +362,13 @@ class HubChatDecoderTest {
                     """"head":12,"boardEpoch":2,"workingCount":1,"alertCount":1,"omitted":8,"total":12,""" +
                     """"readError":"io err","readNotice":"读取最新数据失败","stale":true,"lastPostTime":"21:53:00",""" +
                     """"memberFilter":"alpha",""" +
-                    """"plan":{"goal":{"title":"Run test","line":"Dispatch commands"},"tasks":{"alpha":"Run echo"},""" +
-                    """"threads":[{"id":"t1","title":"Minimal","goal":"Check echo","tasks":["alpha"]}]},""" +
+                    """"filterChoices":["coordinator","alpha"],""" +
+                    """"lineup":{"coordinator":{"name":"coordinator","identity":"协调者","kind":"coordinator"},"assigned":"已交办 2 个成员","goal":"Dispatch commands",""" +
+                    """"groups":[{"title":"Minimal","members":[{"name":"alpha","identity":"命令执行作者","kind":"build","id":"c-a","working":true,"activity":"运行 echo","task":"Run echo"}]},""" +
+                    """{"title":"已结束 · 1","collapsed":true,"members":[{"name":"scout","kind":"research","id":"c-s"}]}]},""" +
                     """"channels":[{"name":"main"},{"name":"hub","topic":"中枢","createdBy":"coordinator","archived":false}],""" +
                     """"visibleChannels":[{"name":"hub","topic":"中枢","createdBy":"coordinator","archived":false}],""" +
                     """"alerts":[{"id":"a1","kind":"error","member":"beta","conversationId":"c-b","detail":"exit 1","since":100,"text":"beta 出错","severity":"error"}],""" +
-                    """"members":[{"name":"alpha","role":"worker","roleText":"执行成员","model":"Gemini","status":"working","statusText":"工作中","displayStatusText":"工作中",""" +
-                    """"conversationId":"c-a","steps":8,"activity":"运行 echo","activityKind":"tool","posts":1,"unread":0,"channels":["hub"],"isRoleWorker":true,"terminated":false,"alertSeverity":""},""" +
-                    """{"name":"scout","role":"worker","roleText":"执行成员","model":"Gemini","status":"killed","statusText":"已终止","displayStatusText":"已终止",""" +
-                    """"conversationId":"c-s","terminated":true,"alertSeverity":""}],""" +
-                    """"activeMembers":[{"name":"alpha","role":"worker","roleText":"执行成员","model":"Gemini","status":"working","statusText":"工作中","displayStatusText":"工作中",""" +
-                    """"conversationId":"c-a","steps":8,"activity":"运行 echo","activityKind":"tool","posts":1,"unread":0,"channels":["hub"],"isRoleWorker":true,"terminated":false,"alertSeverity":""}],""" +
-                    """"terminatedMembers":[{"name":"scout","role":"worker","roleText":"执行成员","model":"Gemini","status":"killed","statusText":"已终止","displayStatusText":"已终止",""" +
-                    """"conversationId":"c-s","terminated":true,"alertSeverity":""}],""" +
                     """"messages":[{"seq":12,"agent":"coordinator","text":"@alpha see #1","time":"21:53:00","shortTime":"21:53","kind":"brief","channel":"main",""" +
                     """"mentions":["alpha"],"all":false,"channelMentions":[],"viaChannel":[],"seqRefs":[1],""" +
                     """"tokens":[{"kind":"mention","text":"@alpha"},{"kind":"plain","text":" see "},{"kind":"seq_ref","text":"#1","seq":1}]}]}""",
@@ -386,18 +382,23 @@ class HubChatDecoderTest {
         assertEquals(8, page.omitted)
         assertEquals(12, page.total)
         assertEquals("alpha", page.memberFilter)
-        assertEquals("Run test", page.plan?.goal?.title)
-        assertEquals("Run echo", page.plan?.tasks?.get("alpha"))
-        assertEquals(1, page.plan?.threads?.size)
+        assertEquals(listOf("coordinator", "alpha"), page.filterChoices)
+        val coordinator = page.lineup.coordinator!!
+        assertEquals("协调者", coordinator.identity)
+        assertEquals(SwarmKind.Coordinator, coordinator.kind)
+        assertEquals("已交办 2 个成员", page.lineup.assigned)
+        assertEquals("Dispatch commands", page.lineup.goal)
+        val (minimal, ended) = page.lineup.groups
+        val alpha = minimal.members.single()
+        assertEquals("Run echo", alpha.task)
+        assertEquals("c-a", alpha.id)
+        assertEquals(SwarmKind.Build, alpha.kind)
+        assertTrue(alpha.working)
+        assertTrue(ended.collapsed)
         assertEquals(listOf("main", "hub"), page.channels.map { it.name })
         assertEquals(listOf("hub"), page.visibleChannels.map { it.name })
         assertEquals("beta 出错", page.alerts.single().text)
         assertEquals("error", page.alerts.single().severity)
-        assertEquals(listOf("alpha"), page.activeMembers.map { it.name })
-        assertEquals(listOf("scout"), page.terminatedMembers.map { it.name })
-        assertTrue(page.terminatedMembers.single().terminated)
-        assertEquals("执行成员", page.activeMembers.single().roleText)
-        assertEquals("工作中", page.activeMembers.single().displayStatusText)
         val msg = page.messages.single()
         assertEquals("21:53", msg.shortTime)
         assertEquals(listOf(1), msg.seqRefs)
@@ -678,13 +679,71 @@ class HubChatDecoderTest {
         assertEquals("default", bgConv.view.state.mode.shown)
     }
 
+    /** 工作流和协同队伍：整份带来，之后的增量没带就留着，带空就清掉；认不出的状态不丢整份。 */
+    @Test
+    fun workflowsAndCrewDecodeAndSurviveOmission() {
+        val conv = newConversation()
+        fun push(extra: String) =
+            conv.applyHubProjection(
+                HubChatDecoder.decodeDelta(
+                        delta(
+                            """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true$extra}""",
+                        ),
+                    )
+                    .conversations
+                    .single(),
+            )
+        assertTrue(
+            push(
+                ""","workflows":[{"id":"w1","toolUseId":"tu1","title":"清理","name":"cleanup","mark":"running","startedAt":5,""" +
+                    """"ended":3,"failed":1,"total":6,"summary":"2 个运行中","failures":"1 个失败","record":"进行中","current":1,""" +
+                    """"phases":[{"title":"修改","mark":"done","ended":2,"failed":0,"total":2,"progress":"2/2"},""" +
+                    """{"title":"审查","mark":"running","ended":1,"failed":1,"total":4,"progress":"1/4"},{"title":"返修","mark":"将来才有的","progress":"未开始"}]}],""" +
+                    """"swarm_crew":{"title":"队伍","live":true,"record":"进行中","members":[{"name":"a","kind":"review","working":true,"activity":"读取"}]}""",
+            ),
+        )
+        val run = conv.workflows.single()
+        assertTrue(run.running)
+        assertEquals("审查", run.currentPhase?.title)
+        assertEquals(1, run.currentPhase?.failed)
+        assertEquals(WorkflowMark.Pending, run.phases.last().mark)
+        assertEquals(SwarmKind.Review, conv.swarmCrew?.members?.single()?.kind)
+
+        push(""","busy":true""")
+        assertEquals("没带就沿用", run, conv.workflows.single())
+        assertEquals("队伍", conv.swarmCrew?.title)
+
+        push(""","workflows":[],"swarm_crew":null""")
+        assertTrue(conv.workflows.isEmpty())
+        assertNull(conv.swarmCrew)
+    }
+
+    /** 工作流页：进度和子代理明细在同一个对象里。 */
+    @Test
+    fun workflowPageDecodes() {
+        val page =
+            HubChatDecoder.decodeWorkflowPage(
+                ZetaHubProtocol.parseObject(
+                    """{"id":"w1","title":"清理","mark":"running","ended":1,"total":2,"tokens":"共 41K Token","loaded":true,"phases":[],"current":-1,""" +
+                        """"groups":[{"title":"审查","mark":"running","progress":"1/2","expanded":true,"agents":[""" +
+                        """{"id":"a1","label":"文档","mark":"failed","detail":"请求过长","meta":"Haiku","status":"失败"},{"label":"手册","mark":"pending","status":"排队中"}]}]}""",
+                ),
+            )
+        assertTrue(page.loaded)
+        assertEquals("共 41K Token", page.run.tokens)
+        assertNull("没有正在做的阶段", page.run.currentPhase)
+        val agents = page.groups.single().agents
+        assertEquals(listOf("a1", ""), agents.map { it.id })
+        assertEquals(WorkflowMark.Failed, agents.first().mark)
+    }
+
     @Test
     fun agentTreeStatePageMessageAndOmittedPreservationDecode() {
         val conv = newConversation()
         val fullChat =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","title":"新对话","untitled":true,"connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"lane":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","title":"新对话","untitled":true,"connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"rest":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
                             """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
                             """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
                             """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","stageKind":"coordinator"}],""" +
@@ -704,7 +763,7 @@ class HubChatDecoderTest {
             BackgroundStatus(
                 active = true,
                 running = 3,
-                lane = 3,
+                rest = 3,
                 total = 5,
                 hasEntries = true,
                 agentsOnly = false,

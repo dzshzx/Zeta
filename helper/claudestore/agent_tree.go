@@ -20,6 +20,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 const (
@@ -107,10 +108,12 @@ type claudeTranscriptScan struct {
 	model                string
 	steps                int
 	toolUses             int
+	tokens               int64 // 最后一条回答的上下文大小，与 Claude Code 报的子代理用量同口径
 	startedAt            int64
 	updatedAt            int64
 	lastActivity         string
 	lastActivityKind     string
+	lastActivityMsg      *locales.Msg // lastActivity 是工具调用时它的标题，标题是原文时为空
 	lastAnswer           string
 	lastAnswerTs         int64
 	lastAnswerTime       string
@@ -1356,6 +1359,9 @@ func applyClaudeAssistantLine(o fsutil.Obj, lineNo, tsMs int64, timeStr string, 
 	if sr := fsutil.AsString(msg["stop_reason"]); sr != "" {
 		st.lastStopReason = sr
 	}
+	if u := fsutil.AsObj(msg["usage"]); len(u) > 0 {
+		st.tokens = fsutil.ToInt64(u["input_tokens"]) + fsutil.ToInt64(u["cache_creation_input_tokens"]) + fsutil.ToInt64(u["cache_read_input_tokens"]) + fsutil.ToInt64(u["output_tokens"])
+	}
 
 	isErrMsg := fsutil.Truthy(o["isApiErrorMessage"])
 	var texts []string
@@ -1385,6 +1391,10 @@ func applyClaudeAssistantLine(o fsutil.Obj, lineNo, tsMs int64, timeStr string, 
 			}
 			st.lastActivity = act
 			st.lastActivityKind = "tool"
+			st.lastActivityMsg = nil
+			if look := transcript.PresentLookMap(tname, tin, ""); look.TitleCode != "" {
+				st.lastActivityMsg = &locales.Msg{Key: look.TitleCode, Args: look.TitleArgs}
+			}
 			recordClaudeToolMessage(tname, tid, lineNo, tsMs, timeStr, tin, st)
 		}
 	}
@@ -1468,7 +1478,7 @@ func applyClaudeUserLine(o fsutil.Obj, tsMs int64, timeStr string, st *claudeTra
 	content := fsutil.AsObj(o["message"])["content"]
 	if HasToolResult(content) {
 		tuRes := fsutil.AsObj(o["toolUseResult"])
-		recordClaudeWorkflowLaunch(tuRes, tsMs, st)
+		recordClaudeWorkflowLaunch(content, tuRes, tsMs, st)
 		resAsync := fsutil.AsString(tuRes["status"]) == "async_launched" || fsutil.Truthy(tuRes["isAsync"])
 		for _, item := range fsutil.AsList(content) {
 			blk := fsutil.AsObj(item)

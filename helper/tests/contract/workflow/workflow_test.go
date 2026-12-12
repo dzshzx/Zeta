@@ -130,7 +130,7 @@ func TestWorkflowProgressAndRecords(t *testing.T) {
 	if len(list) != 1 || list[0].Kind != tasks.KindAgent || list[0].State != tasks.StateCompleted {
 		t.Fatalf("后台任务：%+v", list)
 	}
-	if want := (&tasks.Workflow{Name: "probe", Phases: []tasks.WorkflowPhase{
+	if want := (&sessionproto.Workflow{Name: "probe", Tokens: 30, Phases: []sessionproto.WorkflowPhase{
 		{Title: "Read", Total: 2, Done: 2}, {Title: "Check", Total: 1, Failed: 1},
 	}}); !reflect.DeepEqual(list[0].Workflow, want) {
 		t.Errorf("各阶段进度：%+v", list[0].Workflow)

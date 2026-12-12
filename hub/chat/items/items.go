@@ -170,6 +170,8 @@ type Step struct {
 	Path string `json:"path"`
 	// HasDetail 为真表示核心里保留着展开后的详情文本，客户端点开时再按 conv.tool_detail 懒加载。
 	HasDetail bool `json:"has_detail,omitempty"`
+	// Swarm：这一步给协同工作板加了成员（核心定的），对话里第一次出现的地方留一行记录。
+	Swarm bool `json:"swarm,omitempty"`
 }
 
 // FilePath 返回这一步关联的文件路径：优先核心 Look 下发的 Path，旧核心没带时回退到 Diff.Path。
