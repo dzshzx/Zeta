@@ -501,12 +501,6 @@ func (b AgentTreeBoard) PartitionUnpipelined() (extra []AgentTreeBoardNode, extr
 	return extra, extraFirst
 }
 
-// UnpipelinedNodes 返回看板节点中未归入任何 /boost 流水线的其余节点（保持原有先序与新在前顺序）。
-func (b AgentTreeBoard) UnpipelinedNodes() []AgentTreeBoardNode {
-	extra, _ := b.PartitionUnpipelined()
-	return extra
-}
-
 // UnpipelinedFirst 报告最新顶层节点是否属于未归入 /boost 流水线的普通子代理（零分配短路判断）；
 // 为真时，混合总览页应把普通子代理分组排在旧 /boost 流水线上方。
 func (b AgentTreeBoard) UnpipelinedFirst() bool {
@@ -575,12 +569,6 @@ func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
 		appendNode(&b.Nodes[i])
 	}
 	return out
-}
-
-// AgentTreeStateTitle 返回 conv.state.agent_tree 对应的模式本地化标题。
-func AgentTreeStateTitle(s *coreapi.AgentTreeState, lang string) string {
-	mode, boostKind := AgentTreeModeFromState(s)
-	return AgentTreeTitle(mode, boostKind, "", lang)
 }
 
 // AgentTreeActiveDetail 返回单行化并去重后的当前活跃标签与动作（无则返回空串）。

@@ -1057,11 +1057,6 @@ class Conversation(
         main.post { agentTreeBoard = page }
     }
 
-    /** 直接设置多代理执行树看板快照（供测试和截图使用）。 */
-    fun mirrorAgentTreeBoard(page: AgentTreePage?) {
-        agentTreeBoard = page
-    }
-
     /** 看着的工作流有了进展。 */
     internal fun coreWorkflowPage(page: WorkflowPage) {
         main.post { workflowPage = page }
