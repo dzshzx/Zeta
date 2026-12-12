@@ -72,6 +72,13 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 	if fg, _ = push(`"swarm":` + string(raw)); !fg.SwarmCrew.Value.Live || len(fg.Workflows.Value) != 1 {
 		t.Errorf("队伍：%+v", fg.SwarmCrew.Value)
 	}
+	before := conv.ReadSince(0, 0, false).ItemSeq
+	l.Push(`{"type":"conv.items","conv":"` + conv.Name() + `","full":true,"items":[{"kind":"work","id":"k","steps":[{"id":"add","swarm":true}]}]}`)
+	until(t, c, changed, func() bool { return conv.ReadSince(0, 0, false).ItemSeq != before })
+	dc.pull(t, c)
+	if g := dc.state.ForegroundChat().CrewRecords.Value["k"]; !g.Swarm || len(g.Hidden) != 1 || g.Hidden[0] != "add" {
+		t.Fatalf("步骤晚到时缺少记录行：%+v", g)
+	}
 	if fg, _ = push(`"process":false`); fg.SwarmCrew.Value.Live {
 		t.Error("进程没了，队伍就不在了")
 	}
