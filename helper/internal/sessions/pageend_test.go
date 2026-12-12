@@ -41,6 +41,19 @@ func TestPageStartSplitsFewestCalls(t *testing.T) {
 	}
 }
 
+func TestEarlierPageIncludesLaterMCPResult(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	path := e.Root + "/-w/77777777-0000-0000-0001-000000000001.jsonl"
+	writeLinesForTest(t, path,
+		`{"type":"assistant","uuid":"a","message":{"role":"assistant","id":"msg","content":[{"type":"tool_use","id":"tool","name":"mcp__probe__large","input":{}}]}}`,
+		`{"type":"user","uuid":"b","parentUuid":"a","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool","content":"MCP tool \"probe/large\" was moved to the background as task k1"}]}}`,
+		`{"type":"user","uuid":"c","parentUuid":"b","turnOrigin":"task_notification","message":{"role":"user","content":"<task-notification><task-id>k1</task-id><status>completed</status><summary>MCP task k1</summary><result>完成</result></task-notification>"}}`)
+	res, err := ReadHistory(e, conv.HistoryRequest{File: path, Paging: true, End: 2, Rest: true})
+	if err != nil || len(res.Events) != 2 || len(res.LaterMCPNotices) != 1 {
+		t.Fatalf("读取前页得到 %d 条事件和 %d 条通知，错误 %v", len(res.Events), len(res.LaterMCPNotices), err)
+	}
+}
+
 func TestHistoryRestoresFirstPromptWithoutList(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	path := e.Root + "/-w/77777777-0000-0000-0001-000000000001.jsonl"

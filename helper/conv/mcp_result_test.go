@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -36,9 +37,10 @@ func TestMCPResultReplayAndFile(t *testing.T) {
 	if !live.ApplyMCPNotice(notices[0]) || live.ApplyMCPNotice(notices[0]) {
 		t.Fatal("通知应只接收一次")
 	}
+	earlier := readHistory(HistoryResult{Events: events, LaterMCPNotices: []string{notice}}, file, "", false).reducer
 	events = append(events, HistoryEvent{Type: "system", Subtype: "mcp_result", Text: notice})
 	history := readHistory(HistoryResult{Events: events}, file, "", false).reducer
-	for _, items := range [][]*transcript.Item{live.Items, history.Items} {
+	for _, items := range [][]*transcript.Item{live.Items, history.Items, earlier.Items} {
 		step, ok := findWorkToolStep(items, "tool")
 		if !ok || step.Result != preview || !step.ResultInDetail || !step.HasDetail {
 			t.Fatal("实时或回放未保留结果预览")
@@ -73,7 +75,13 @@ func TestBackgroundMCPDetailRPC(t *testing.T) {
 	if err := os.WriteFile(path, []byte(full), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h.m.deps.Store.SessionFile = func(string) string { return file }
+	var delay atomic.Bool
+	h.m.deps.Store.SessionFile = func(string) string {
+		if delay.Swap(false) {
+			return ""
+		}
+		return file
+	}
 	h.call(1, "conv.open", map[string]any{"conv": "w", "cwd": "/w", "options": map[string]any{"lean_steps": true, "step_patch": true}})
 	h.call(1, "conv.send", map[string]any{"conv": "w", "text": "go"})
 	c, l := h.conv(1, "w"), h.link(0)
@@ -93,6 +101,7 @@ func TestBackgroundMCPDetailRPC(t *testing.T) {
 	if err := os.WriteFile(file, append(line, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	delay.Store(true)
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"k1","status":"completed","summary":"probe/large","mcp_task":{}}`)
 	waitFor(t, "MCP 详情包含原文件路径和全文", func() bool { return strings.HasSuffix(detail(), path+"\n\n"+full) })
 	if err := os.Remove(path); err != nil {
