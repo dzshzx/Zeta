@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/claudestore"
@@ -232,8 +233,6 @@ func SearchSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, qu
 	if needle == "" {
 		return SearchDone{}, errors.New("empty query")
 	}
-	ctx, cancel := context.WithTimeout(ctx, e.SearchTime)
-	defer cancel()
 	sorted := SortedSessionFiles(e.SessionFiles())
 	paths := make([]string, len(sorted))
 	for i, f := range sorted {
@@ -253,12 +252,14 @@ func SearchSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, qu
 		}
 	}
 	done := SearchDone{Total: len(files), Complete: true}
-	topCtx := ctx
-	if len(older) > 0 && e.SearchTime/2 > 0 {
-		var cancelTop context.CancelFunc
-		topCtx, cancelTop = context.WithTimeout(ctx, e.SearchTime/2)
-		defer cancelTop()
+	// 时限从列完文件后算起。有更早会话时最近会话最多用一半；最近会话超时多久才停下，都不占更早会话那一半。
+	topTime := e.SearchTime
+	if len(older) > 0 {
+		topTime /= 2
 	}
+	start := time.Now()
+	topCtx, cancelTop := context.WithTimeout(ctx, topTime)
+	defer cancelTop()
 	quoted := fsutil.AppendQuoted(nil, needle)
 	q := harness.SearchQuery{Ctx: topCtx, Needle: needle, Escaped: string(quoted[1 : len(quoted)-1]), Lang: lang}
 	for _, f := range top {
@@ -275,7 +276,12 @@ func SearchSessions(ctx context.Context, e *harness.Env, cache *SummaryCache, qu
 	if topCtx.Err() != nil {
 		done.Complete = false
 	}
-	if len(older) > 0 && !searchOlderSessions(ctx, e, cache, older, files, needle, &done.Scanned, &done.Matched, found) {
+	if len(older) == 0 {
+		return done, nil
+	}
+	olderCtx, cancelOlder := context.WithTimeout(ctx, max(e.SearchTime-time.Since(start), e.SearchTime/2))
+	defer cancelOlder()
+	if !searchOlderSessions(olderCtx, e, cache, older, files, needle, &done.Scanned, &done.Matched, found) {
 		done.Complete = false
 	}
 	return done, nil

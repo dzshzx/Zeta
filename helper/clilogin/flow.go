@@ -237,23 +237,37 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 		hooks.OnAbort()
 		return nil, err
 	}
+	u, err := run.waitURL()
+	if err != nil {
+		run.abort()
+		return nil, err
+	}
+	f.mu.Lock()
+	run.id = loginIDs.Next("")
+	run.before = before
+	f.cur, f.last = run, run
+	run.life = time.AfterFunc(timeouts.Life, func() { f.stop(run) })
+	f.mu.Unlock()
+	go f.watch(run)
+	return map[string]string{"url": u, "name": name, "id": run.id}, nil
+}
+
+// waitURL 等登录进程给出授权网址；进程没给就退出了，或等过 URLWait（这时杀掉它）时返回错误。
+func (r *loginRun) waitURL() (string, error) {
 	select {
-	case u := <-run.url:
-		f.mu.Lock()
-		run.id = loginIDs.Next("")
-		run.before = before
-		f.cur, f.last = run, run
-		run.life = time.AfterFunc(timeouts.Life, func() { f.stop(run) })
-		f.mu.Unlock()
-		go f.watch(run)
-		return map[string]string{"url": u, "name": name, "id": run.id}, nil
-	case <-run.done:
-		run.abort()
-		return nil, run.failure(locales.Err("errLoginNoURL"))
-	case <-time.After(timeouts.URLWait):
-		run.kill()
-		run.abort()
-		return nil, locales.Err("errLoginURLTimeout")
+	case u := <-r.url:
+		return u, nil
+	case <-r.done:
+		// 给出网址后马上退出的，两个通道会同时就绪；网址在 done 关闭前已发出，以它为准。
+		select {
+		case u := <-r.url:
+			return u, nil
+		default:
+			return "", r.failure(locales.Err("errLoginNoURL"))
+		}
+	case <-time.After(r.timeouts.URLWait):
+		r.kill()
+		return "", locales.Err("errLoginURLTimeout")
 	}
 }
 

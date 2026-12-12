@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -158,4 +159,38 @@ INSERT INTO conversation_summaries (conversation_id, title, preview, step_count,
 	if s := get(); s.Title != "Second Title" {
 		t.Fatalf("自己那一行变了应读到新标题：title %q", s.Title)
 	}
+}
+
+// 最近会话那一段不管拖多久，更早会话仍有自己的一半时限。
+func TestSearchKeepsTimeForOlderSessionsWhenRecentOverruns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := harness.NewEnvAt(t.TempDir(), "zeta")
+		now := time.Now()
+		write := func(id, title string, age time.Duration) {
+			p := e.Root + "/-p/" + id + ".jsonl"
+			writeLinesForTest(t, p, `{"type":"user","message":{"content":"needle `+title+`"}}`)
+			if err := os.Chtimes(p, now.Add(-age), now.Add(-age)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range harness.ListLimit {
+			write(fmt.Sprintf("88888888-0000-0000-0000-%012d", i), "recent", time.Duration(i+1)*time.Minute)
+		}
+		olderID := "88888888-0000-0000-0001-000000000001"
+		write(olderID, "older", 200*time.Hour)
+
+		var got []string
+		_, err := SearchSessions(t.Context(), e, NewSummaryCache(), "needle", "", func(m SearchMatch) {
+			if len(got) == 0 {
+				time.Sleep(2 * e.SearchTime) // 搜最近会话时卡住，超过整个时限
+			}
+			got = append(got, m.ID)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[1] != olderID {
+			t.Fatalf("应只找到第一份最近会话和更早会话：%v", got)
+		}
+	})
 }
