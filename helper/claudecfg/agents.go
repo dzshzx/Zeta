@@ -277,8 +277,9 @@ func renderTOMLAgent(d SubagentDraft, original string) ([]byte, error) {
 	return renderTOML(o)
 }
 
-// renderAgent 拼出文件内容；original 是原文件的内容（新建为空），从里面留下不认识的键。known 是这个工具改写的键。
-func renderAgent(d SubagentDraft, original string, known []string) string {
+// renderAgent 拼出文件内容，从原文件保留不认识的键。
+func renderAgent(d SubagentDraft, original string, paths harnessPaths) string {
+	known := paths.agentKeys
 	lines := []string{"---", "name: " + strings.TrimSpace(d.Name), "description: " + yamlValue(strings.TrimSpace(d.Description))}
 	if m := strings.TrimSpace(d.Model); m != "" {
 		lines = append(lines, "model: "+yamlValue(m))
@@ -295,6 +296,11 @@ func renderAgent(d SubagentDraft, original string, known []string) string {
 		}
 		if len(cleaned) == 0 {
 			lines = append(lines, "tools: []")
+		} else if paths.agentToolsList {
+			lines = append(lines, "tools:")
+			for _, tool := range cleaned {
+				lines = append(lines, "  - "+yamlValue(tool))
+			}
 		} else {
 			lines = append(lines, "tools: "+yamlValue(strings.Join(cleaned, ", ")))
 		}
@@ -360,7 +366,7 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 			return "", err
 		}
 	} else {
-		payload = []byte(renderAgent(d, originalText, known))
+		payload = []byte(renderAgent(d, originalText, s.spec.paths))
 	}
 	_, err := store(dir+"/"+target, payload, expected, removeAfter)
 	if err == ErrConflict {
