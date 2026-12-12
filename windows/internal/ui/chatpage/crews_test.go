@@ -157,6 +157,11 @@ func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 	f.see(t, "已结束", "2 个运行中", "1 个失败", "用时 3 分 46 秒", "共 715K Token",
 		"审查:文档配置一致", "接口返回 400：请求内容过长", "Haiku 5.5 · 38 秒 · 41K Token", "审查:保留期安全", "排队中", "4/4 · 1 分 55 秒")
 	f.notSee(t, "修改:手册", "正在读取…")
+	// 页面算过一次后，明细和模型清单再变都要跟上
+	f.pushEvent(strings.Replace(cleanupAgents, "读取 internal/storage/migrate.go", "运行 go vet ./...", 1))
+	f.see(t, "运行 go vet ./...")
+	f.push(`"models":[{"value":"claude-haiku-5-5","displayName":"小俳句"}]`)
+	f.see(t, "小俳句 · 38 秒 · 41K Token")
 
 	f.clickRole(t, ui.RoleButton, "修改")
 	f.see(t, "修改:手册", "章节编号已重排")

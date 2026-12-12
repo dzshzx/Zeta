@@ -67,7 +67,7 @@ internal fun Modifier.boardAccentBar(color: Color): Modifier = drawBehind {
     )
 }
 
-/** 消息流共用的跟随最新副作用：用户手动拖动开始时立刻取消跟随；开启跟随且当前页签可见时，有新消息自动滚到底部。 */
+/** 执行树消息流跟随最新的副作用：用户手动拖动开始时立刻取消跟随；开启跟随且当前页签可见时，有新消息自动滚到底部。 */
 @Composable
 internal fun BoardFollowEffects(
     active: Boolean,

@@ -83,15 +83,12 @@ internal constructor(
     private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
     private val extrasRefreshPending = AtomicBoolean(false)
     private val pendingExtrasTarget = AtomicReference<Conversation?>(null)
-    @Volatile private var watchedSwarm: Conversation? = null
-    @Volatile private var watchedSwarmMember: String = ""
-    private val swarmRefreshPending = AtomicBoolean(false)
-    @Volatile private var watchedAgentTree: Conversation? = null
-    @Volatile private var watchedAgentTreeNodeId: String = ""
-    @Volatile private var watchedWorkflow: Conversation? = null
-    @Volatile private var watchedWorkflowId: String = ""
-    private val agentTreeRefreshPending = AtomicBoolean(false)
-    private val workflowRefreshPending = AtomicBoolean(false)
+    private val swarmBoard = WatchedBoard("swarm", fetch = ::fetchSwarmNow)
+    private val agentTreeBoard = WatchedBoard("agent_tree", fetch = ::fetchAgentTreeNow)
+    // 工作流页读的也是执行树那块看板，订阅的种类一样
+    private val workflowBoard =
+        WatchedBoard("agent_tree", detail = "workflow", fetch = ::fetchWorkflowNow)
+    private val watchedBoards = listOf(swarmBoard, agentTreeBoard, workflowBoard)
 
     // 见 [scheduleWatchedExtrasFallback]；只在主线程读写
     private var extrasFallback: Runnable? = null
@@ -742,44 +739,25 @@ internal constructor(
     fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
         if (watching) watchedTasks.add(taskId) else watchedTasks.remove(taskId)
         updateDetailWatch(conversation, "task:$taskId", watching)
-        submitConvWrite(conversation) { client ->
-            val convId = optionalConvId(conversation)
-            client.call(
-                "watch",
-                buildJsonObject {
-                        put("kind", "output")
-                        put("id", taskId)
-                        put("on", watching)
-                    }
-                    .onConv(convId),
-            )
-            if (watching) fetchTaskOutput(client, conversation, taskId)
+        submitWatch(conversation, "output", watching, taskId) { client ->
+            fetchTaskOutput(client, conversation, taskId)
         }
     }
 
     fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
         if (watching) watchedSubagents.add(toolUseId) else watchedSubagents.remove(toolUseId)
         updateDetailWatch(conversation, "subagent:$toolUseId", watching)
-        submitConvWrite(conversation) { client ->
-            val convId = optionalConvId(conversation)
-            client.call(
-                "watch",
-                buildJsonObject {
-                        put("kind", "subagent")
-                        put("id", toolUseId)
-                        put("on", watching)
-                    }
-                    .onConv(convId),
-            )
-            if (watching) fetchSubagent(client, conversation, toolUseId)
+        submitWatch(conversation, "subagent", watching, toolUseId) { client ->
+            fetchSubagent(client, conversation, toolUseId)
         }
     }
 
-    /** 告诉中枢开始或停止看着 [kind] 这块看板，开始时先读一遍。 */
-    private fun submitBoardWatch(
+    /** 告诉中枢开始或停止看着 [kind]（[id] 是其中哪一个，看板没有），开始时先读一遍。 */
+    private fun submitWatch(
         conversation: Conversation,
         kind: String,
         on: Boolean,
+        id: String = "",
         fetch: (HubTransport) -> Unit,
     ) =
         submitConvWrite(conversation) { client ->
@@ -787,6 +765,7 @@ internal constructor(
                 "watch",
                 buildJsonObject {
                         put("kind", kind)
+                        if (id.isNotEmpty()) put("id", id)
                         put("on", on)
                     }
                     .onConv(optionalConvId(conversation)),
@@ -794,58 +773,70 @@ internal constructor(
             if (on) fetch(client)
         }
 
-    fun watchSwarm(conversation: Conversation, watching: Boolean, member: String = "") {
-        updateDetailWatch(conversation, "swarm", watching)
-        if (watching) {
-            watchedSwarm = conversation
-            watchedSwarmMember = member
-        } else if (watchedSwarm === conversation) {
-            watchedSwarm = null
-            watchedSwarmMember = ""
+    /** 正看着的一块看板：哪个对话的、其中哪一个（成员、节点或工作流，空为全部）；有新推送时重新读一遍。 */
+    private inner class WatchedBoard(
+        private val kind: String,
+        private val detail: String = kind,
+        private val fetch: (HubTransport, Conversation, String) -> Unit,
+    ) {
+        @Volatile private var target: Conversation? = null
+        @Volatile private var selected: String = ""
+        private val refreshPending = AtomicBoolean(false)
+
+        val watched: Boolean
+            get() = target != null
+
+        fun watch(conversation: Conversation, on: Boolean, id: String) {
+            updateDetailWatch(conversation, detail, on)
+            if (on) {
+                target = conversation
+                selected = id
+            } else {
+                clearIf { it === conversation }
+            }
+            submitWatch(conversation, kind, on) { client -> fetch(client, conversation, selected) }
         }
-        submitBoardWatch(conversation, "swarm", watching) { client ->
-            fetchSwarmNow(client, conversation, watchedSwarmMember)
+
+        fun select(conversation: Conversation, id: String) {
+            if (target === conversation) selected = id
+            submitConvWrite(conversation) { client -> fetch(client, conversation, id) }
+        }
+
+        fun clearIf(predicate: (Conversation) -> Boolean) {
+            if (target?.let(predicate) == true) {
+                target = null
+                selected = ""
+            }
+        }
+
+        fun refresh(client: HubTransport, conversation: Conversation) {
+            if (target !== conversation || runtime.closed.get()) return
+            if (!refreshPending.compareAndSet(false, true)) return
+            val queued =
+                runtime.executeTracked(laneFor(conversation)) {
+                    refreshPending.set(false)
+                    if (runtime.closed.get()) return@executeTracked
+                    val now = target ?: return@executeTracked
+                    if (now === conversations?.current) fetch(client, now, selected)
+                }
+            if (!queued) refreshPending.set(false)
         }
     }
 
-    fun fetchSwarm(conversation: Conversation, member: String = "") {
-        if (watchedSwarm === conversation) watchedSwarmMember = member
-        submitConvWrite(conversation) { client -> fetchSwarmNow(client, conversation, member) }
-    }
+    fun watchSwarm(conversation: Conversation, watching: Boolean, member: String = "") =
+        swarmBoard.watch(conversation, watching, member)
 
-    fun watchAgentTree(conversation: Conversation, on: Boolean, nodeId: String = "") {
-        updateDetailWatch(conversation, "agent_tree", on)
-        if (on) {
-            watchedAgentTree = conversation
-            watchedAgentTreeNodeId = nodeId
-        } else if (watchedAgentTree === conversation) {
-            watchedAgentTree = null
-            watchedAgentTreeNodeId = ""
-        }
-        submitBoardWatch(conversation, "agent_tree", on) { client ->
-            fetchAgentTreeNow(client, conversation, watchedAgentTreeNodeId)
-        }
-    }
+    fun fetchSwarm(conversation: Conversation, member: String = "") =
+        swarmBoard.select(conversation, member)
 
-    fun fetchAgentTree(conversation: Conversation, nodeId: String = "") {
-        if (watchedAgentTree === conversation) watchedAgentTreeNodeId = nodeId
-        submitConvWrite(conversation) { client -> fetchAgentTreeNow(client, conversation, nodeId) }
-    }
+    fun watchAgentTree(conversation: Conversation, on: Boolean, nodeId: String = "") =
+        agentTreeBoard.watch(conversation, on, nodeId)
 
-    /** 工作流页读的也是执行树那块看板，订阅的种类一样。 */
-    fun watchWorkflow(conversation: Conversation, runId: String, on: Boolean) {
-        updateDetailWatch(conversation, "workflow", on)
-        if (on) {
-            watchedWorkflow = conversation
-            watchedWorkflowId = runId
-        } else if (watchedWorkflow === conversation) {
-            watchedWorkflow = null
-            watchedWorkflowId = ""
-        }
-        submitBoardWatch(conversation, "agent_tree", on) { client ->
-            fetchWorkflowNow(client, conversation, runId)
-        }
-    }
+    fun fetchAgentTree(conversation: Conversation, nodeId: String = "") =
+        agentTreeBoard.select(conversation, nodeId)
+
+    fun watchWorkflow(conversation: Conversation, runId: String, on: Boolean) =
+        workflowBoard.watch(conversation, on, runId)
 
     fun loadAgentTreeMessage(
         conversation: Conversation,
@@ -1213,9 +1204,7 @@ internal constructor(
         if (
             watchedTasks.isEmpty() &&
                 watchedSubagents.isEmpty() &&
-                watchedSwarm == null &&
-                watchedAgentTree == null &&
-                watchedWorkflow == null
+                watchedBoards.none { it.watched }
         ) {
             return
         }
@@ -1383,9 +1372,7 @@ internal constructor(
         if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
             scheduleExtrasRefresh(target)
         }
-        if (watchedSwarm === target) scheduleSwarmRefresh(client)
-        if (watchedAgentTree === target) scheduleAgentTreeRefresh(client)
-        if (watchedWorkflow === target) scheduleWorkflowRefresh(client)
+        watchedBoards.forEach { it.refresh(client, target) }
     }
 
     private fun scheduleExtrasRefresh(target: Conversation) {
@@ -1430,49 +1417,6 @@ internal constructor(
                 }
             }
         }
-    }
-
-    private fun scheduleSwarmRefresh(client: HubTransport) =
-        scheduleBoardRefresh(
-            pending = swarmRefreshPending,
-            targetOf = { watchedSwarm },
-            fetch = { watched -> fetchSwarmNow(client, watched, watchedSwarmMember) },
-        )
-
-    private fun scheduleAgentTreeRefresh(client: HubTransport) =
-        scheduleBoardRefresh(
-            pending = agentTreeRefreshPending,
-            targetOf = { watchedAgentTree },
-            fetch = { watched -> fetchAgentTreeNow(client, watched, watchedAgentTreeNodeId) },
-        )
-
-    private fun scheduleWorkflowRefresh(client: HubTransport) =
-        scheduleBoardRefresh(
-            pending = workflowRefreshPending,
-            targetOf = { watchedWorkflow },
-            fetch = { watched -> fetchWorkflowNow(client, watched, watchedWorkflowId) },
-        )
-
-    private fun scheduleBoardRefresh(
-        pending: AtomicBoolean,
-        targetOf: () -> Conversation?,
-        fetch: (Conversation) -> Unit,
-    ) {
-        if (runtime.closed.get() || !pending.compareAndSet(false, true)) return
-        val target = targetOf()
-        if (target == null) {
-            pending.set(false)
-            return
-        }
-        val queued =
-            runtime.executeTracked(laneFor(target)) {
-                pending.set(false)
-                if (runtime.closed.get()) return@executeTracked
-                val watched = targetOf() ?: return@executeTracked
-                if (watched !== conversations?.current) return@executeTracked
-                fetch(watched)
-            }
-        if (!queued) pending.set(false)
     }
 
     // ---- 实时事件分发 ----
@@ -1762,20 +1706,10 @@ internal constructor(
         it === conversation
     }
 
-    private fun clearWatchedBoardsWhere(predicate: (Conversation) -> Boolean) {
-        if (watchedSwarm?.let(predicate) == true) {
-            watchedSwarm = null
-            watchedSwarmMember = ""
+    private fun clearWatchedBoardsWhere(predicate: (Conversation) -> Boolean) =
+        watchedBoards.forEach {
+            it.clearIf(predicate)
         }
-        if (watchedAgentTree?.let(predicate) == true) {
-            watchedAgentTree = null
-            watchedAgentTreeNodeId = ""
-        }
-        if (watchedWorkflow?.let(predicate) == true) {
-            watchedWorkflow = null
-            watchedWorkflowId = ""
-        }
-    }
 
     private fun chatTarget(client: HubTransport, conversation: Conversation): String? {
         // 在途的打开迟迟不结束时以打不开失败，不另开一次（另开会让中枢开两次、先开的那个没人认领）

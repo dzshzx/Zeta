@@ -188,7 +188,7 @@ private fun DockHeader(
 }
 
 @Composable
-private fun RowScope.DockTitle(text: String) {
+private fun RowScope.DockTitle(text: String, modifier: Modifier = Modifier.weight(1f)) {
     Text(
         text = text,
         style = dockTextStyle(),
@@ -196,7 +196,7 @@ private fun RowScope.DockTitle(text: String) {
         color = MiuixTheme.colorScheme.onBackground,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
     )
 }
 
@@ -287,15 +287,7 @@ private fun WorkflowDockLine(runs: List<WorkflowRun>, onToggle: () -> Unit) {
             DockTitle(title)
             return@DockHeader
         }
-        Text(
-            text = title,
-            style = dockTextStyle(),
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 160.dp),
-        )
+        DockTitle(title, Modifier.widthIn(max = 160.dp))
         Spacer(Modifier.width(DockGap))
         WorkflowBar(ended, failed, total, Modifier.weight(1f))
         Spacer(Modifier.width(DockGap))

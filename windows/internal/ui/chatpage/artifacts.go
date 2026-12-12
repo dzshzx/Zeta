@@ -230,12 +230,7 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 		if art.Path != "" {
 			open.Tooltip(art.Path).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
 		}
-		switch {
-		case open.Pressed():
-			open.Background(k.Press)
-		case open.Hovered():
-			open.Background(k.Hover)
-		}
+		paintRowState(k, open)
 		open.OnClick(func() { a.openArtifact(p, art) })
 	})
 }

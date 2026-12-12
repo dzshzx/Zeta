@@ -104,7 +104,6 @@ data class SwarmPage(
 /** 协同工作板更早帖子分页或 `#序号` 定位结果（对应 `hub/mobile.SwarmEarlierReply`）。 */
 @Immutable
 data class SwarmEarlierReply(
-    val messages: List<SwarmMessage> = emptyList(),
     val omitted: Int = 0,
     val total: Int = 0,
     val boardEpoch: Int = 0,

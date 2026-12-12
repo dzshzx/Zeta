@@ -21,6 +21,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
 const (
@@ -1360,7 +1361,10 @@ func applyClaudeAssistantLine(o fsutil.Obj, lineNo, tsMs int64, timeStr string, 
 		st.lastStopReason = sr
 	}
 	if u := fsutil.AsObj(msg["usage"]); len(u) > 0 {
-		st.tokens = fsutil.ToInt64(u["input_tokens"]) + fsutil.ToInt64(u["cache_creation_input_tokens"]) + fsutil.ToInt64(u["cache_read_input_tokens"]) + fsutil.ToInt64(u["output_tokens"])
+		st.tokens = ctxusage.Tokens{
+			Input: fsutil.ToInt64(u["input_tokens"]), Output: fsutil.ToInt64(u["output_tokens"]),
+			CacheRead: fsutil.ToInt64(u["cache_read_input_tokens"]), CacheWrite: fsutil.ToInt64(u["cache_creation_input_tokens"]),
+		}.Total()
 	}
 
 	isErrMsg := fsutil.Truthy(o["isApiErrorMessage"])

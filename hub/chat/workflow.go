@@ -27,6 +27,22 @@ const (
 	WorkflowStopped WorkflowMark = "stopped" // 没做完就被停了
 )
 
+// Text 是状态的说法（「运行中」「已完成」「失败」「已停止」）；没开始的各处说法不同，这里为空。
+func (m WorkflowMark) Text(lang string) string {
+	msgs := locales.In(lang)
+	switch m {
+	case WorkflowRunning:
+		return msgs.AgentTreeStatusRunning()
+	case WorkflowDone:
+		return msgs.AgentTreeStatusCompleted()
+	case WorkflowFailed:
+		return msgs.WorkflowFailed()
+	case WorkflowStopped:
+		return msgs.AgentTreeStatusStopped()
+	}
+	return ""
+}
+
 // WorkflowRun 是一次工作流的进度。
 type WorkflowRun struct {
 	ID        string `json:"id"`
@@ -245,11 +261,8 @@ func (r WorkflowRun) record(lang string) string {
 		return msgs.RecordOngoing()
 	}
 	var parts []string
-	switch r.Mark {
-	case WorkflowFailed:
-		parts = append(parts, msgs.WorkflowFailed())
-	case WorkflowStopped:
-		parts = append(parts, msgs.AgentTreeStatusStopped())
+	if r.Mark != WorkflowDone {
+		parts = append(parts, r.Mark.Text(lang))
 	}
 	if r.Total > 0 {
 		parts = append(parts, msgs.WorkflowAgentCount(r.Total))
@@ -365,17 +378,18 @@ func workflowAgentOf(n coreapi.AgentTreeNode, lang string, modelLists ...[]Model
 	a := WorkflowAgent{ID: n.ID, Label: tasks.SingleLine(cmp.Or(n.Label, n.ID)), Detail: n.Summary}
 	switch n.Status {
 	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
-		a.Mark, a.Status, a.Detail = WorkflowRunning, msgs.AgentTreeStatusRunning(), n.ActivityIn(lang)
+		a.Mark, a.Detail = WorkflowRunning, n.ActivityIn(lang)
 	case sessionproto.AgentNodeCompleted:
-		a.Mark, a.Status = WorkflowDone, msgs.AgentTreeStatusCompleted()
+		a.Mark = WorkflowDone
 	case sessionproto.AgentNodeFailed:
-		a.Mark, a.Status = WorkflowFailed, msgs.WorkflowFailed()
+		a.Mark = WorkflowFailed
 		if n.Failure != nil {
 			a.Detail = cmp.Or(n.Failure.Text, a.Detail)
 		}
 	default:
-		a.Mark, a.Status = WorkflowStopped, msgs.AgentTreeStatusStopped()
+		a.Mark = WorkflowStopped
 	}
+	a.Status = a.Mark.Text(lang)
 	a.Detail = tasks.SingleLine(a.Detail)
 	var meta []string
 	if model := strings.TrimSpace(ModelName(n.Model, modelLists...)); model != "" {

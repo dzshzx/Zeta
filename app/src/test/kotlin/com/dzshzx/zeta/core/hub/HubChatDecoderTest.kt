@@ -409,8 +409,7 @@ class HubChatDecoderTest {
 
         val earlierJson =
             ZetaHubProtocol.parseObject(
-                """{"messages":[{"seq":1,"agent":"coordinator","text":"init","time":"21:50:00","shortTime":"21:50",""" +
-                    """"tokens":[{"kind":"plain","text":"init"}]}],"omitted":0,"total":12,""" +
+                """{"omitted":0,"total":12,""" +
                     """"boardEpoch":2,"stale":false,"located":true,"found":true,"locateSeq":1,"locateIndex":0,""" +
                     """"board":$pageJson}""",
             )
@@ -419,9 +418,6 @@ class HubChatDecoderTest {
         assertTrue(earlier.found)
         assertEquals(1, earlier.locateSeq)
         assertEquals(0, earlier.locateIndex)
-        assertEquals(1, earlier.messages.single().seq)
-        assertEquals("21:50", earlier.messages.single().shortTime)
-        assertEquals(1, earlier.messages.single().tokens.size)
         assertEquals("Sample Swarm", earlier.board.title)
     }
 

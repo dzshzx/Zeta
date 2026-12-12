@@ -70,7 +70,6 @@ internal object HubSwarmDecoder {
 
     fun decodeSwarmEarlier(obj: JsonObject): SwarmEarlierReply =
         SwarmEarlierReply(
-            messages = obj.objectArray("messages").map(::decodeMessage),
             omitted = obj.int("omitted") ?: 0,
             total = obj.int("total") ?: 0,
             boardEpoch = obj.int("boardEpoch") ?: 0,

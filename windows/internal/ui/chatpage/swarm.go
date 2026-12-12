@@ -248,12 +248,10 @@ func swarmCoordinatorCard(c *ui.Context, lineup chat.SwarmLineup) {
 
 // swarmGroupToggle 是收着的一组的标题，点了展开收起。
 func swarmGroupToggle(c *ui.Context, title string, open *bool) {
-	b := widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(c, ui.ButtonBase(c.Key("toggle")).Label(title).Expanded(*open).Cursor(ui.CursorPointer))
-	b.Margin(4, 20).Padding(0, 8, 0, 12).MinHeight(32).AlignItems(ui.Center).Children(func() {
+	boardFoldHeader(c.Key("toggle"), title, *open, func() { *open = !*open }).MinHeight(32).AlignItems(ui.Center).Children(func() {
 		widget.SectionHeading(c, title).Grow(1)
 		widget.FoldChevron(c, *open, 16)
 	})
-	b.OnClick(func() { *open = !*open })
 }
 
 // swarmNameLine 是名字和它旁边的身份，出错的写在行尾。

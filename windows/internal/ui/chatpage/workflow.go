@@ -7,7 +7,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
-	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -19,6 +18,29 @@ type workflowView struct {
 	watchFailed string
 	// folds 是用户点过的阶段（按在脚本里的名字）展开没有；没点过的照中枢给的。
 	folds map[string]bool
+
+	cachedKey  workflowPageKey
+	cachedPage chat.WorkflowPage
+}
+
+// workflowPageKey 是页面算自哪一版状态、执行树看板和模型清单（显示名从清单里查，清单可能晚到）。
+type workflowPageKey struct {
+	crews           crewsKey
+	board           int
+	models, devices uint64
+}
+
+// page 是工作流 r 的页面，算它的东西没变时不重算。
+func (v *workflowView) page(a *Page, p *chatPane, r chat.WorkflowRun, board chat.AgentTreeBoard, lang string) chat.WorkflowPage {
+	key := workflowPageKey{crews: p.crews.key, board: board.Rev, models: p.modelsRev}
+	if a.hub != nil {
+		key.devices = a.hub.StateRevs().Models
+	}
+	if board.Rev > 0 && v.cachedKey == key {
+		return v.cachedPage
+	}
+	v.cachedKey, v.cachedPage = key, r.Page(board, lang, a.modelLists(p)...)
+	return v.cachedPage
 }
 
 // workflowWideRow 是子代理一行放得下「模型 · 用时 · Token」的最窄页宽，再窄时它写到下面一行。
@@ -48,7 +70,7 @@ func (a *Page) workflowPage(c *ui.Context, p *chatPane, v *workflowView) {
 	if p.src.Conv != nil {
 		board = p.src.Conv.AgentTreeBoard()
 	}
-	page := p.crews.runs[at].Page(board, c.Locale(), a.modelLists(p)...)
+	page := v.page(a, p, p.crews.runs[at], board, c.Locale())
 	widget.HeaderSubtitle(c, page.Title, page.Name, back, a.workflowStop(c, p, page))
 	widget.Body(c, "workflow/"+v.id, func() {
 		a.workflowSummary(c, page)
@@ -100,9 +122,9 @@ func (a *Page) workflowSummary(c *ui.Context, page chat.WorkflowPage) {
 	}
 	switch page.Mark {
 	case chat.WorkflowFailed:
-		add(clientlocales.WorkflowFailed(), k.Error)
+		add(page.Mark.Text(c.Locale()), k.Error)
 	case chat.WorkflowStopped:
-		add(clientlocales.AgentTreeStatusStopped(), k.Secondary)
+		add(page.Mark.Text(c.Locale()), k.Secondary)
 	}
 	add(page.Summary, k.Secondary)
 	add(page.Failures, k.Error)
@@ -139,16 +161,15 @@ func (a *Page) workflowGroup(c *ui.Context, p *chatPane, v *workflowView, g chat
 	if !touched {
 		open = g.Expanded
 	}
-	var row ui.Element
 	foldable := len(g.Agents) > 0
+	var row ui.Element
 	if foldable {
-		row = widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(c, ui.ButtonBase(c.Key("phase")).Label(g.Title).Expanded(open).Cursor(ui.CursorPointer))
-		row.OnClick(func() { v.folds[g.Title] = !open })
+		row = boardFoldHeader(c.Key("phase"), g.Title, open, func() { v.folds[g.Title] = !open })
 	} else {
-		row = ui.Row(c.Key("phase"))
+		row = ui.Row(c.Key("phase")).Margin(4, 20).Padding(0, 8, 0, 12)
 	}
 	// 图标、标题、箭头和下面卡片里各行的对齐
-	row.Margin(4, 20).Padding(0, 8, 0, 12).MinHeight(36).Gap(12).AlignItems(ui.Center).Children(func() {
+	row.MinHeight(36).Gap(12).AlignItems(ui.Center).Children(func() {
 		widget.StatusMark(c, stepMark(g.Mark), 16)
 		ui.Text(c, g.Title).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(phaseInk(k, g.WorkflowPhase, k.Text)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		progress := g.Progress
@@ -223,22 +244,22 @@ func (a *Page) workflowRows(c *ui.Context, p *chatPane, runs []chat.WorkflowRun)
 	k := widget.Of(c)
 	widget.Group(c, locales.WorkflowGroup(), "", func(l *widget.List) {
 		for _, r := range runs {
-			summary, state, tone := r.Now, clientlocales.AgentTreeStatusCompleted(), widget.StatusNeutral
+			summary, tone := r.Now, widget.StatusNeutral
 			switch r.Mark {
 			case chat.WorkflowRunning:
-				state, tone = clientlocales.AgentTreeStatusRunning(), widget.StatusRunning
+				tone = widget.StatusRunning
 				if r.Failures != "" {
 					summary += " · " + r.Failures
 				}
 			case chat.WorkflowFailed:
-				state, tone = clientlocales.WorkflowFailed(), widget.StatusError
+				tone = widget.StatusError
 			case chat.WorkflowStopped:
-				state, tone = clientlocales.AgentTreeStatusStopped(), widget.StatusDisabled
+				tone = widget.StatusDisabled
 			}
 			l.Row(widget.Row{
 				Key: "workflow/" + r.ID, Title: r.Title, Summary: summary, SummaryMaxLines: 2, Arrow: true,
 				End: func() {
-					ui.Text(c, state).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, tone)).SingleLine().Shrink(0)
+					ui.Text(c, r.Mark.Text(c.Locale())).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, tone)).SingleLine().Shrink(0)
 				},
 				OnClick: func() { a.openWorkflow(p, r.ID) },
 			})

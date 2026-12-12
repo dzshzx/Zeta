@@ -683,15 +683,12 @@ internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTa
     }
 }
 
-private fun hasExtraBackgroundTasks(conversation: Conversation): Boolean =
-    extraBackgroundTasks(conversation).isNotEmpty()
-
 /** 侧栏「后台运行」入口当前是否可见。 */
 internal fun hasBackgroundTasksEntry(conversations: ConversationStore): Boolean {
     if (conversations.parkedConversations.isNotEmpty()) return true
     val live = conversations.liveConversations
     return live.any { c ->
-        hasExtraBackgroundTasks(c) ||
+        extraBackgroundTasks(c).isNotEmpty() ||
             c.workflows.isNotEmpty() ||
             c.swarm?.hasBoard == true ||
             c.agentTree?.hasNonSwarm == true

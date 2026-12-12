@@ -68,6 +68,23 @@ func boardFollowLatestSwitch(c *ui.Context, follow *bool, onChange func(bool)) {
 	}
 }
 
+// paintRowState 给整行可点的按钮画按下和悬停的底色。
+func paintRowState(k *widget.Colors, b ui.Element) {
+	switch {
+	case b.Pressed():
+		b.Background(k.Press)
+	case b.Hovered():
+		b.Background(k.Hover)
+	}
+}
+
+// boardFoldHeader 是点了展开收起的一组的标题行，文字和下面卡片里各行的对齐；里面的内容由调用方填。
+func boardFoldHeader(c *ui.Context, label string, open bool, toggle func()) ui.Element {
+	b := widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(c, ui.ButtonBase(c).Label(label).Expanded(open).Cursor(ui.CursorPointer))
+	b.OnClick(toggle)
+	return b.Margin(4, 20).Padding(0, 8, 0, 12)
+}
+
 func boardAlertRow(c *ui.Context, keyPrefix string, alert boardAlertItem, onClick func(targetID string)) {
 	k := widget.Of(c)
 	targetID := strings.TrimSpace(alert.targetID)
@@ -75,12 +92,7 @@ func boardAlertRow(c *ui.Context, keyPrefix string, alert boardAlertItem, onClic
 	var row ui.Element
 	if targetID != "" && onClick != nil {
 		row = ui.ButtonBase(c.Key(key)).Label(alert.text).Cursor(ui.CursorPointer).FocusRingOffset(-2)
-		switch {
-		case row.Pressed():
-			row.Background(k.Press)
-		case row.Hovered():
-			row.Background(k.Hover)
-		}
+		paintRowState(k, row)
 		row.OnClick(func() { onClick(targetID) })
 	} else {
 		row = ui.Row(c.Key(key))

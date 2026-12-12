@@ -36,6 +36,8 @@ type chatPane struct {
 	modelMenu modelMenuCache
 	// connected：对话开着、连接在；断线重连期间为假，照旧显示，操作会失败。
 	connected bool
+	// modelsRev 在对话报来的模型清单可能变了时递增（中枢的 Revs.Composer）。
+	modelsRev uint64
 	// historyDue：核心读过会话记录（见过 loading_history），读出的条目还没到（loadingHistory）。
 	historyDue bool
 
@@ -157,7 +159,7 @@ func (a *Page) Sync() {
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
-	p.state, p.connected = u.State, u.Connected
+	p.state, p.connected, p.modelsRev = u.State, u.Connected, u.Revs.Composer
 	p.list.WaitingPrompt = len(u.State.Prompts) > 0
 	p.crews.sync(p.conv, u, i18n.Locale())
 	syncInspectorOpen(p)

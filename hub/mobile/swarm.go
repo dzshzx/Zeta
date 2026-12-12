@@ -71,18 +71,17 @@ type SwarmPage struct {
 }
 
 // SwarmEarlierReply 是 swarm.earlier 方法的结果：
-// 既带本次拉取的更早帖子区间（分页模式），也带 #序号 定位结果与合并后的最新看板快照。
+// #序号 定位结果，和合并了这次拉取的最新看板快照。
 type SwarmEarlierReply struct {
-	Messages    []chat.SwarmBoardMessage `json:"messages"`
-	Omitted     int                      `json:"omitted"`
-	Total       int                      `json:"total"`
-	BoardEpoch  int                      `json:"boardEpoch,omitempty"`
-	Stale       bool                     `json:"stale,omitempty"`
-	Located     bool                     `json:"located,omitempty"`
-	Found       bool                     `json:"found,omitempty"`
-	LocateSeq   int                      `json:"locateSeq,omitempty"`
-	LocateIndex int                      `json:"locateIndex"`
-	Board       SwarmPage                `json:"board"`
+	Omitted     int       `json:"omitted"`
+	Total       int       `json:"total"`
+	BoardEpoch  int       `json:"boardEpoch,omitempty"`
+	Stale       bool      `json:"stale,omitempty"`
+	Located     bool      `json:"located,omitempty"`
+	Found       bool      `json:"found,omitempty"`
+	LocateSeq   int       `json:"locateSeq,omitempty"`
+	LocateIndex int       `json:"locateIndex"`
+	Board       SwarmPage `json:"board"`
 }
 
 func init() {
@@ -109,7 +108,6 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 			idx = chat.FindSwarmSeq(page.Messages, p.LocateSeq)
 		}
 		return SwarmEarlierReply{
-			Messages:    []chat.SwarmBoardMessage{},
 			Omitted:     loc.Board.Omitted,
 			Total:       loc.Board.Total,
 			BoardEpoch:  loc.Board.BoardEpoch,
@@ -126,7 +124,6 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 		return nil, err
 	}
 	return SwarmEarlierReply{
-		Messages:    chat.ToSwarmBoardMessages(res.Messages),
 		Omitted:     res.Omitted,
 		Total:       res.Total,
 		BoardEpoch:  res.BoardEpoch,

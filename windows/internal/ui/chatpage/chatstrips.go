@@ -140,12 +140,7 @@ func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivit
 		if actionText != "" && onClick != nil {
 			b := ui.ButtonBase(c.Key("turn-stream-action")).Label(actionText).Padding(3, 8).
 				Radius(widget.RadiusPill).Gap(2).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
-			switch {
-			case b.Pressed():
-				b.Background(k.Press)
-			case b.Hovered():
-				b.Background(k.Hover)
-			}
+			paintRowState(k, b)
 			b.Children(func() {
 				ui.Text(c, actionText).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).
 					TextColor(widget.StatusTextColor(k, tone)).SingleLine()
