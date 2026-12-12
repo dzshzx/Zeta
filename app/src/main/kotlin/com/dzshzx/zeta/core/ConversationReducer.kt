@@ -473,7 +473,8 @@ internal object ConversationReducer {
         val state = cur.view.state
         val nextSession = event.sessionId?.takeIf { it.isNotEmpty() } ?: state.session
         val nextKey = event.key.ifEmpty { state.key }
-        val nextTitle = event.title.ifEmpty { state.title }
+        val nextTitle =
+            event.title.ifEmpty { if (nextSession == cur.sessionId) state.title else "" }
         if (nextSession == state.session && nextKey == state.key && nextTitle == state.title) {
             return ConversationReduceResult(cur)
         }
@@ -825,6 +826,7 @@ internal object ConversationReducer {
             if (
                 nextTitle != before.view.state.title &&
                     nextTitle.isNotEmpty() &&
+                    !updated.view.state.untitled &&
                     updated.sessionId != null
             ) {
                 updated.sessionId!! to nextTitle

@@ -80,6 +80,7 @@ type request struct {
 	File        string              `json:"file"`
 	Cwd         string              `json:"cwd"`
 	Title       string              `json:"title"`
+	Preview     string              `json:"preview"`
 	Harness     string              `json:"harness"`
 	Options     *Options            `json:"options"`
 	Choices     *Choices            `json:"choices"` // conv.open：客户端替还没有会话号的对话记着的选择（见 Choices）
@@ -427,7 +428,7 @@ func (m *Manager) open(client int, r request) error {
 	if c == nil {
 		harness := m.resolveOpenHarness(r)
 		m.seq++
-		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: r.Cwd, Title: r.Title,
+		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: r.Cwd, Title: r.Title, Preview: r.Preview,
 			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode}, m.deps, m.send)
 		m.all[c] = true
 		if r.Session != "" {

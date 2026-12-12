@@ -387,7 +387,8 @@ func (b *bridge) ensureThread() error {
 		ReasoningEffort string `json:"reasoningEffort"`
 		ServiceTier     string `json:"serviceTier"`
 		Thread          struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
 		} `json:"thread"`
 	}
 	if json.Unmarshal(resRaw, &res) != nil || res.Thread.ID == "" {
@@ -396,12 +397,15 @@ func (b *bridge) ensureThread() error {
 	var initTitle string
 	b.RunOnLoop(func() {
 		initTitle = b.applyThreadResultLocked(res.Thread.ID, res.Model, res.ReasoningEffort)
+		if b.title == "" && !fork {
+			b.updateThreadName(res.Thread.Name)
+		}
 		b.speed.thread = res.ServiceTier
 		if resume == "" {
 			b.speed.thread = cmp.Or(res.ServiceTier, b.speed.config)
 		}
 	})
-	if resume == "" && initTitle != "" {
+	if (resume == "" || fork && res.Thread.ID != resume) && initTitle != "" {
 		_, _ = b.rpc.Call("thread/name/set", map[string]any{"threadId": res.Thread.ID, "name": initTitle})
 	}
 	return nil
@@ -767,7 +771,9 @@ func (b *bridge) controlRename(reqID, title string) {
 				b.ReplyControlError(reqID, err.Error())
 				return
 			}
-			b.title = name
+			if b.SessionID() == sid {
+				b.title = name
+			}
 			b.ReplyControlSuccess(reqID, map[string]any{})
 		})
 	}()
@@ -1119,6 +1125,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 	if !b.RunOnLoop(func() {
 		b.stopAllActiveTasks()
 		b.SetSessionID("")
+		b.title = ""
 		b.contextTokens = 0
 		b.ResetContextNotes()
 		if t.q.UUID != "" {

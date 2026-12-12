@@ -55,7 +55,7 @@ func TestOpenBySessionFindsTheRecord(t *testing.T) {
 	waitLoaded(t, h, h.conv(1, "a"))
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.historyReqs) != 1 || h.historyReqs[0] != (HistoryRequest{File: "/found/s1.jsonl", Cwd: "/w"}) {
+	if len(h.historyReqs) != 1 || h.historyReqs[0] != (HistoryRequest{File: "/found/s1.jsonl", Cwd: "/w", NeedTitle: true}) {
 		t.Fatalf("载入的记录：%+v", h.historyReqs)
 	}
 }

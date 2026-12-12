@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -40,10 +41,10 @@ func TestUserTextRestoresCommandsAndDropsInjected(t *testing.T) {
 			t.Errorf("UserText(%#v) = %q, want %q", c.content, got, c.want)
 		}
 	}
-	if got := previewText("[Attached file: /a/b.txt]\n[Attached file: /c]"); got != "b.txt" {
+	if got := sessionproto.PromptPreview("[Attached file: /a/b.txt]\n[Attached file: /c]"); got != "b.txt" {
 		t.Errorf("previewText only attachments = %q", got)
 	}
-	if got := previewText("[Attached file: /a/b.txt]\n  看图 "); got != "看图" {
+	if got := sessionproto.PromptPreview("[Attached file: /a/b.txt]\n  看图 "); got != "看图" {
 		t.Errorf("previewText = %q", got)
 	}
 }

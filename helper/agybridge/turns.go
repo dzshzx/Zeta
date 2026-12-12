@@ -653,6 +653,7 @@ func (b *bridge) runClear(uuid string) {
 	if !b.RunOnLoop(func() {
 		b.resumed = false
 		b.prompted = false
+		b.title = ""
 		b.opts.Resume = ""
 		b.opts.ForkSession = false
 		b.opts.ForkMessageID = ""

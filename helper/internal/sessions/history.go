@@ -154,6 +154,12 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		SwitchedModel: SwitchedModel(t),
 		HookSeen:      t.HookSeen,
 	}
+	// 例如点击通知时列表还没到。用整份记录的首句，不能取当前页的第一条。
+	if req.NeedTitle {
+		if summary, ok, err := rec.Summarize(nil); err == nil && ok {
+			res.Title, res.Preview = summary.Title, summary.Preview
+		}
+	}
 	if start > 0 {
 		res.Anchor = t.Owners[start-1]
 	}

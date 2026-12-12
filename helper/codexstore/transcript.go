@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -195,8 +196,12 @@ func (a *summaryAcc) consumeResponseItem(raw json.RawMessage, ts int64) {
 	}
 	switch ri.Role {
 	case "user":
-		if !a.items {
-			a.setPreview(extractContentText(ri.Content))
+		if !a.items && a.preview == "" {
+			text := extractContentText(ri.Content)
+			if text == "" && codexitem.CountImages(ri.Content) > 0 {
+				text = locales.M("previewImage").String()
+			}
+			a.setPreview(text)
 		}
 	case "assistant":
 		if ts > a.replied && extractContentText(ri.Content) != "" {
@@ -206,14 +211,14 @@ func (a *summaryAcc) consumeResponseItem(raw json.RawMessage, ts int64) {
 }
 
 func (a *summaryAcc) setPreview(text string) {
-	if a.preview != "" || text == "" || isInternalUserContext(text) {
+	if a.preview != "" || text == "" || (!a.items && isInternalUserContext(text)) || len(codexitem.ParseQuestionReply(text)) > 0 {
 		return
 	}
 	if _, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
 		text = body
 	}
 	if text != "" {
-		a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(text)), 200)
+		a.preview = sessionproto.CleanTitle(sessionproto.PromptPreview(transcript.FormatShellPreview(text)))
 	}
 }
 
@@ -229,8 +234,13 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 		if a.preview != "" {
 			return
 		}
-		if role, text := a.review.read(raw); role == "user" {
-			a.setPreview(text)
+		if item, _, ok := parseItemEvent(raw); ok {
+			if role, text := a.review.message(item); role == "user" && len(item.Replies) == 0 {
+				if text == "" && item.HasUserImage {
+					text = locales.M("previewImage").String()
+				}
+				a.setPreview(text)
+			}
 		}
 	case "task_started":
 		a.review.turnStarted()

@@ -128,6 +128,20 @@ func (f *chatFixture) run(do func(conv *chat.Conversation) error) {
 	}
 }
 
+func TestSessionPreviewIsNotAName(t *testing.T) {
+	f := newChatFixture(t)
+	f.hub.OpenSession(hostlink.Session{ID: "s1", Backend: f.id, File: "/f", Cwd: "/w", Preview: "首句"})
+	calls := f.link().Took()
+	if len(calls) != 1 || calls[0].Str("preview") != "首句" || calls[0].Str("title") != "" {
+		t.Fatalf("打开参数 %v", calls)
+	}
+	ch := f.hub.Conv(f.hub.ForegroundID())
+	f.hub.handleStateEvent(f.id, ch.Conv, chat.State{Session: "s1"}, chat.State{Session: "s2", Cwd: "/w"})
+	if s := f.hub.Conv(ch.ConvID).Session; s.ID != "s2" || s.Label() != "" || s.File != "" {
+		t.Fatalf("清空后仍携带旧会话信息 %+v", s)
+	}
+}
+
 func TestOpeningASessionAndSwitching(t *testing.T) {
 	f := newChatFixture(t)
 	s := hostlink.Session{ID: "s1", File: "/home/zeta/.claude/projects/-w/s1.jsonl", Cwd: "/w", Title: "修 bug", Backend: f.id}

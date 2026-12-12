@@ -65,14 +65,14 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
 		c.peerHopCount = 0
 	}
+	clearCmd := isClearCommand(text, m.Images, m.Files)
+	if c.awaitingFirst && !clearCmd {
+		c.initTitle(text, m, client)
+	}
 	// ! 开头的一行：直接执行命令并回放，随后由 shellIntoContext 交回上下文并触发模型接着回复
 	if m.Mode == "" && !m.AllowAll && len(m.Images) == 0 && len(m.Files) == 0 && len(text) > 1 && text[0] == '!' {
 		c.runShell(strings.TrimSpace(text[1:]), m.Text)
 		return nil
-	}
-	if strings.TrimSpace(c.title) == "" {
-		c.title = placeholderTitle(text, m, c.deps.Coord.langOf(client))
-		c.autoName.arm(c.title)
 	}
 	p := c.authorize(m.Mode, m.AllowAll, m.Rules)
 	if p == nil {
@@ -80,7 +80,6 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	}
 	wasBusy := c.busy
 	busyMode := sessionproto.ParseBusySendMode(m.BusyMode)
-	clearCmd := isClearCommand(text, m.Images, m.Files)
 	if wasBusy && clearCmd {
 		// /clear 覆盖此前暂扣在会话层、尚未写入进程的排队消息，并清掉可能指向已丢弃项的插话标记
 		c.dropHeldQueued()
@@ -111,7 +110,7 @@ func (c *Conversation) deliverStaged(p *process, out *outgoing, immediate bool) 
 
 // placeholderTitle 是新对话第一句话截出来的临时标题，等 Claude Code 起好标题再换。只有图时用发消息的客户端的语言 lang 写「图片」。
 func placeholderTitle(text string, m Message, lang string) string {
-	first, _, _ := strings.Cut(text, "\n")
+	first, _, _ := strings.Cut(sessionproto.PromptPreview(text), "\n")
 	if r := []rune(first); len(r) > 40 {
 		first = string(r[:40])
 	}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -322,6 +323,11 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		e.lastPrompts = nextSig
 	}
 
+	if prev.Session != "" && next.Session != "" && prev.Session != next.Session {
+		// /clear 换了会话号，旧的文件和首句不能留给新会话。
+		e.session = hostlink.Session{Backend: backend, ID: next.Session, Cwd: next.Cwd, Harness: next.Harness, Title: next.Title}
+		e.touchMeta()
+	}
 	if e.id != h.convs.foregroundID {
 		e.syncBackgroundState(next)
 	} else {

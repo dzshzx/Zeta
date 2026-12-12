@@ -322,7 +322,7 @@ func TestDisconnectAndReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := link.took()
-	if len(calls) != 1 || calls[0].method != "conv.open" || !strings.Contains(calls[0].params, `"session":"s2"`) ||
+	if len(calls) != 1 || calls[0].method != "conv.open" || !strings.Contains(calls[0].params, `"session":"s2"`) || strings.Contains(calls[0].params, `"file"`) ||
 		!strings.Contains(calls[0].params, `"conv":"w1"`) || !strings.Contains(calls[0].params, `"compact_percent":80`) {
 		t.Fatalf("重连后的打开：%v", calls)
 	}

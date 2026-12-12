@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -346,5 +347,24 @@ func TestMessagesAfterUnfinishedReview(t *testing.T) {
 	}
 	if s, _, _ := Summarize("", path); s.Preview != "接着说" {
 		t.Errorf("预览 = %q", s.Preview)
+	}
+}
+
+func TestFirstUserPreview(t *testing.T) {
+	for _, tc := range []struct{ content, want string }{
+		{`{"type":"text","text":"[Attached file: /a/file.png]\n\n/skill 处理图片"},{"type":"skill","name":"skill"}`, "/skill 处理图片"},
+		{`{"type":"local_image","path":"/a/image.png"}`, locales.M("previewImage").String()},
+		{`{"type":"text","text":"[Attached file: /a/note.txt]"}`, "note.txt"},
+		{`{"type":"text","text":"# AGENTS.md instructions 怎么写"}`, "# AGENTS.md instructions 怎么写"},
+	} {
+		dir := Dir(t.TempDir())
+		path := rollout(t, dir, testSID1, 0, meta(testSID1, ""),
+			item(`{"type":"UserMessage","id":"answer","content":[{"type":"text","text":"<send_user_message_question_reply>[{\"questionItemId\":\"q\",\"question\":\"继续吗\",\"answer\":\"是\"}]</send_user_message_question_reply>"}]}`),
+			item(`{"type":"UserMessage","id":"u1","content":[`+tc.content+`]}`),
+			item(`{"type":"UserMessage","id":"u2","content":[{"type":"text","text":"继续"}]}`))
+		s, ok, err := Summarize(dir, path)
+		if err != nil || !ok || s.Title != "" || s.Preview != tc.want {
+			t.Fatalf("标题 %q，预览 %q，要 %q，错误 %v", s.Title, s.Preview, tc.want, err)
+		}
 	}
 }

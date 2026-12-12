@@ -91,7 +91,7 @@ class SessionListTest {
     fun freshTitleSurvivesAStaleList() {
         val (list, _) = pair()
         list.listed(listOf(summary("a", "你好")))
-        list.titled("a", "起好的标题")
+        list.titled(Backends.LOCAL, "a", "起好的标题")
         assertEquals("起好的标题", list.sessions.single().title)
         list.listed(listOf(summary("a", "你好")))
         assertEquals("起好的标题", list.sessions.single().title)
@@ -111,13 +111,31 @@ class SessionListTest {
                 summary("a", "你好").copy(updated = 10),
             ),
         )
-        list.titled("a", "起好的标题")
+        list.titled(Backends.LOCAL, "a", "起好的标题")
         list.merged(listOf(summary("a", "你好").copy(preview = "新的一轮", updated = 30)))
         assertEquals(listOf("a", "b"), list.sessions.map { it.id }.sorted())
         assertEquals("新的一轮", list.sessions.first { it.id == "a" }.preview)
         assertEquals("起好的标题", list.sessions.first { it.id == "a" }.title)
         list.merged(listOf(summary("c").copy(updated = 25)))
         assertEquals(listOf("a", "b", "c"), list.sessions.map { it.id }.sorted())
+    }
+
+    @Test
+    fun pendingTitleIsScopedToDeviceAndYieldsToAnotherRename() {
+        val (list, _) = pair()
+        val local = summary("a", "原题")
+        val remote = local.copy(backend = "remote")
+        list.listed(listOf(local, remote))
+        list.titled("remote", "a", "新题")
+        assertEquals(listOf("原题", "新题"), list.sessions.map { it.title })
+        list.listed(listOf(local, remote))
+        assertEquals(listOf("原题", "新题"), list.sessions.map { it.title })
+        list.merged(listOf(remote.copy(title = "外部改名")))
+        assertEquals(listOf("外部改名", "原题"), list.sessions.map { it.title })
+        list.titled("remote", "a", "临时标题")
+        list.clear()
+        list.listed(listOf(remote))
+        assertEquals("原题", list.sessions.single().title)
     }
 
     @Test

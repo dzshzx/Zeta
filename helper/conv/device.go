@@ -19,7 +19,7 @@ func (c *Conversation) startedBy(client int) {
 	c.device = c.deps.Coord.deviceOf(client)
 }
 
-// syncHostMeta 将本对话有变化的 user_mode、user_effort、ultracode、allow_all、client 合并为单次原子元信息更新发给托管进程。
+// syncHostMeta 把标题、设置和客户端的变化一起发给托管进程。
 func (c *Conversation) syncHostMeta() {
 	if c.proc == nil || c.deps.Host.UpdateMeta == nil {
 		return
@@ -29,6 +29,11 @@ func (c *Conversation) syncHostMeta() {
 
 	var patch host.MetaPatch
 	changed := false
+	if !sameKey || c.syncedMeta.title != c.title {
+		title := c.title
+		patch.Title = &title
+		changed = true
+	}
 
 	if c.modes.user != "" && (!sameKey || c.syncedMeta.userMode != c.modes.user) {
 		m := c.modes.user
@@ -61,6 +66,7 @@ func (c *Conversation) syncHostMeta() {
 	}
 	if c.deps.Host.UpdateMeta(key, patch) == nil {
 		c.syncedMeta.key = key
+		c.syncedMeta.title = c.title
 		c.syncedMeta.userMode = c.modes.user
 		c.syncedMeta.userEffort = c.effort
 		c.syncedMeta.ultracode = c.ultracode.on

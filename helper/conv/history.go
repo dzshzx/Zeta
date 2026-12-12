@@ -16,12 +16,13 @@ import (
 // Paging 为 false 时读最新的一段；为 true 时读第 End 条之前的一页（Rest 为 true 时一次读完剩下的全部），
 // Anchor 非空时核对第 End-1 条的来源行标识，对不上则结果带 Stale: true。
 type HistoryRequest struct {
-	File   string
-	Cwd    string
-	Paging bool
-	End    int
-	Anchor string
-	Rest   bool
+	NeedTitle bool // 只拿会话号打开时，客户端可能还没读到列表
+	File      string
+	Cwd       string
+	Paging    bool
+	End       int
+	Anchor    string
+	Rest      bool
 }
 
 // HistoryUsageBaseline 是历史载入时刻磁盘主会话与子会话的全量基线，用于避免实时轮询与历史重复计算。
@@ -73,6 +74,8 @@ type HistoryEvent struct {
 
 // HistoryResult 是 Deps.Store.History 读出的一段历史及其表头信息。
 type HistoryResult struct {
+	Title               string
+	Preview             string
 	Stale               bool
 	Skipped             int
 	Anchor              string
@@ -225,11 +228,14 @@ func hasUserVisibleContent(m *transcript.Message) bool {
 }
 
 // loadHistory 在后台读会话记录（最近的一段），读完排回对话的 goroutine 接到列表前面。
-func (c *Conversation) loadHistory(file string) {
-	res, err := c.deps.Store.History(HistoryRequest{File: file, Cwd: c.cwd})
+func (c *Conversation) loadHistory(file string, needTitle bool) {
+	res, err := c.deps.Store.History(HistoryRequest{File: file, Cwd: c.cwd, NeedTitle: needTitle})
 	c.do(func() {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
+		if needTitle && c.title == "" && c.session == c.openedSession {
+			c.title, c.preview = res.Title, res.Preview
+		}
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
 		read := readHistoryWithLedger(res, file, c.session, "h", c.busy && (c.proc != nil || attach != nil), c.deps.Store.PeerLedger)
 		stamps := applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, res.FileVersions)

@@ -75,6 +75,7 @@ type Spec struct {
 	File    string
 	Cwd     string
 	Title   string
+	Preview string
 	Harness string
 	// Options 是起进程用的设置，打开以后可以用 SetOptions 改。
 	Options coreapi.Options

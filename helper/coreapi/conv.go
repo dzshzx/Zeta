@@ -197,6 +197,7 @@ type OpenSpec struct {
 	Key     string
 	Cwd     string
 	Title   string
+	Preview string
 	Harness string
 	// Options 总是发。
 	Options Options
@@ -227,7 +228,7 @@ func (v Conv) Open(ctx context.Context, s OpenSpec) error {
 	if s.Choices != (Choices{}) {
 		p["choices"] = s.Choices
 	}
-	for k, val := range map[string]string{"session": s.Session, "file": s.File, "key": s.Key, "cwd": s.Cwd, "title": s.Title, "harness": s.Harness} {
+	for k, val := range map[string]string{"session": s.Session, "file": s.File, "key": s.Key, "cwd": s.Cwd, "title": s.Title, "preview": s.Preview, "harness": s.Harness} {
 		if val != "" {
 			p[k] = val
 		}
