@@ -48,7 +48,7 @@ type Chat struct {
 	// OpenSubagent：给了时，发起子代理的那一步点了调它（参数是那一步的 tool_use id），不在原地展开。
 	OpenSubagent func(toolUseID string)
 	// Records 给出一个工作组后面要画的记录行（它发起的工作流、组建的协同队伍），没给时不画。
-	Records func(it items.Item) []Record
+	Records func(it items.Item) (items.Item, []Record)
 	// OpenConversation：给了时，回答或思考里点击了 conversation://<id> 链接，传给它验证并在当前主机打开该会话。
 	OpenConversation func(sessionID string)
 	// HarnessShort 把工具标识转成短名（如跨 CLI 对等消息卡片显示对方来源工具）；没给时只显示对话名。
@@ -445,9 +445,9 @@ func (ch *Chat) item(c *ui.Context, row int) {
 	case items.Work:
 		var recs []Record
 		if ch.Records != nil {
-			recs = ch.Records(it)
+			it, recs = ch.Records(it)
 		}
-		if !recorded(it, recs) {
+		if len(it.Steps) > 0 {
 			ch.workGroup(c, it, row)
 		}
 		ch.records(c, recs)

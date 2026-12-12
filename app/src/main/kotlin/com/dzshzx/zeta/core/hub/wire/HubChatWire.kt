@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub.wire
 
+import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.core.conv.SwarmCrew
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import kotlinx.serialization.SerialName
@@ -61,6 +62,8 @@ internal data class ChatWire(
     @SerialName("agent_tree")
     val agentTree: OptionalField<ChatAgentTreeWire?> = OptionalField.Absent,
     val workflows: OptionalField<List<WorkflowRun>?> = OptionalField.Absent,
+    @SerialName("crew_records")
+    val crewRecords: OptionalField<Map<String, CrewGroup>?> = OptionalField.Absent,
     @SerialName("swarm_crew") val swarmCrew: OptionalField<SwarmCrew?> = OptionalField.Absent,
     @SerialName("active_tasks") val activeTasks: Int = 0,
     val background: BackgroundStatusWire? = null,

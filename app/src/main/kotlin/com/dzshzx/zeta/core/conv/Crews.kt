@@ -154,3 +154,11 @@ data class SwarmLineupGroup(
     val collapsed: Boolean = false,
     val members: List<SwarmCrewMember> = emptyList(),
 )
+
+@Immutable
+@Serializable
+data class CrewGroup(
+    val workflows: List<String> = emptyList(),
+    val swarm: Boolean = false,
+    val hidden: List<String> = emptyList(),
+)

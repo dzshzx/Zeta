@@ -472,6 +472,7 @@ func copyOmittedChatFields(dst, prev *Chat) {
 	applyOptional(&dst.AgentTree, prev.AgentTree)
 	applyOptional(&dst.Workflows, prev.Workflows)
 	applyOptional(&dst.SwarmCrew, prev.SwarmCrew)
+	applyOptional(&dst.CrewRecords, prev.CrewRecords)
 	applyOptional(&dst.Prompts, prev.Prompts)
 	applyOptional(&dst.RawQueued, prev.RawQueued)
 }

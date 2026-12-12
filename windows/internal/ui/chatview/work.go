@@ -1,7 +1,6 @@
 package chatview
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,15 +83,9 @@ type Record struct {
 	Icon *ui.SVG
 	// Title 是说明，End 是行尾的灰字（「进行中」，或结束后的结果）。
 	Title, End string
-	// Step 是发起它的那一步的 tool_use id；那一组只有这一步时，这一行代替那张步骤卡。空的总是另起一行。
-	Step string
+
 	// Open 在点了这一行时调。
 	Open func()
-}
-
-// recorded：这一组只有一步，而且记录行说的就是它，不用再画步骤卡。
-func recorded(it items.Item, recs []Record) bool {
-	return len(it.Steps) == 1 && slices.ContainsFunc(recs, func(r Record) bool { return r.Step == it.Steps[0].ID })
 }
 
 // records 画工作组后面的记录行。

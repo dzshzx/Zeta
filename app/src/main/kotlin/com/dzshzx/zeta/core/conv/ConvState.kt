@@ -144,6 +144,7 @@ data class ConvState(
     val agentTree: ChatAgentTree? = null,
     /** 对话里的各次工作流，新的在前。 */
     val workflows: List<WorkflowRun> = emptyList(),
+    val crewRecords: Map<String, CrewGroup> = emptyMap(),
     val swarmCrew: SwarmCrew? = null,
     /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑代理/协同/执行树节点）。 */
     val activeTasks: Int = 0,

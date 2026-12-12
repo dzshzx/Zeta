@@ -100,6 +100,7 @@ internal enum class ChatOmittedField {
     Swarm,
     AgentTree,
     Workflows,
+    CrewRecords,
     SwarmCrew,
     Prompts,
     RawQueued,
@@ -144,6 +145,8 @@ internal data class HubChatState(
             swarm = keepOrUse(ChatOmittedField.Swarm, prev.swarm, cur.swarm),
             agentTree = keepOrUse(ChatOmittedField.AgentTree, prev.agentTree, cur.agentTree),
             workflows = keepOrUse(ChatOmittedField.Workflows, prev.workflows, cur.workflows),
+            crewRecords =
+                keepOrUse(ChatOmittedField.CrewRecords, prev.crewRecords, cur.crewRecords),
             swarmCrew = keepOrUse(ChatOmittedField.SwarmCrew, prev.swarmCrew, cur.swarmCrew),
             background =
                 if (backgroundMissing && ChatOmittedField.Tasks in omittedFields) {
@@ -296,6 +299,7 @@ internal object HubChatDecoder {
                 wire.swarm to ChatOmittedField.Swarm,
                 wire.agentTree to ChatOmittedField.AgentTree,
                 wire.workflows to ChatOmittedField.Workflows,
+                wire.crewRecords to ChatOmittedField.CrewRecords,
                 wire.swarmCrew to ChatOmittedField.SwarmCrew,
                 wire.prompts to ChatOmittedField.Prompts,
                 wire.rawQueued to ChatOmittedField.RawQueued,
@@ -380,6 +384,7 @@ internal object HubChatDecoder {
             swarm = wire.swarm.valueOrNull()?.let(::decodeSwarm),
             agentTree = wire.agentTree.valueOrNull()?.let(HubAgentTreeDecoder::decodeChatAgentTree),
             workflows = wire.workflows.valueOrNull().orEmpty(),
+            crewRecords = wire.crewRecords.valueOrNull().orEmpty(),
             swarmCrew = wire.swarmCrew.valueOrNull(),
             activeTasks = wire.activeTasks,
             background = wire.background?.let(::toBackgroundStatus) ?: BackgroundStatus(),

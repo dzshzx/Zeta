@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.ConvView
+import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SwarmCrew
@@ -718,6 +719,9 @@ class Conversation(
         get() = slots.workflows
 
     /** 对话里的协同队伍；没派过时为 null。 */
+    val crewRecords: Map<String, CrewGroup>
+        get() = slots.crewRecords
+
     val swarmCrew: SwarmCrew?
         get() = slots.swarmCrew
 
@@ -1240,6 +1244,7 @@ class Conversation(
         var swarm by mutableStateOf(initial.view.state.swarm)
         var agentTree by mutableStateOf(initial.view.state.agentTree)
         var workflows by mutableStateOf(initial.view.state.workflows)
+        var crewRecords by mutableStateOf(initial.view.state.crewRecords)
         var swarmCrew by mutableStateOf(initial.view.state.swarmCrew)
         var activeTasks by mutableStateOf(initial.view.state.activeTasks)
         var background by mutableStateOf(initial.view.state.background)
@@ -1330,6 +1335,7 @@ class Conversation(
             setIfChanged(swarm, st.swarm) { swarm = it }
             setIfChanged(agentTree, st.agentTree) { agentTree = it }
             setIfChanged(workflows, st.workflows) { workflows = it }
+            setIfChanged(crewRecords, st.crewRecords) { crewRecords = it }
             setIfChanged(swarmCrew, st.swarmCrew) { swarmCrew = it }
             setIfChanged(activeTasks, st.activeTasks) { activeTasks = it }
             setIfChanged(background, st.background) { background = it }
