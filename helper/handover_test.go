@@ -53,7 +53,7 @@ func useBuild(t *testing.T, n string) {
 
 // 新版本的 serve 连上旧核心：让它交班，拉起自己这个版本的；旧版本的 serve 再连上来照用新核心，不交班。
 func TestNewerServeTakesOverTheCore(t *testing.T) {
-	e, p := coreEnv(t)
+	e, p := coreEnv(t, "zeta")
 	old := startCoreBuilt(t, p, "5")
 
 	useBuild(t, "9")
@@ -81,7 +81,7 @@ func TestNewerServeTakesOverTheCore(t *testing.T) {
 
 // core-takeover：在跑的核心（版本一样也算）交班，本进程拉起新的；没有核心在跑时直接拉起一个。
 func TestCoreTakeoverReplacesTheCore(t *testing.T) {
-	e, p := coreEnv(t)
+	e, p := coreEnv(t, "zeta")
 	useBuild(t, "7")
 	got := mustCall(t, e, "core-takeover")[0]
 	if got["replaced"] != false || corePid(p) == 0 {
@@ -131,7 +131,7 @@ func TestHandoverWaitsForCleanupAfterEOF(t *testing.T) {
 }
 
 func TestUninstalledHelperLeavesRunningCoreAlone(t *testing.T) {
-	e, p := coreEnv(t)
+	e, p := coreEnv(t, "zeta")
 	if e.Name != "zeta" {
 		t.Fatal(e.Name)
 	}

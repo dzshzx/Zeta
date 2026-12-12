@@ -150,9 +150,7 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 
 // 核心里开着的对话正在回答时不删，答完以后照删。
 func TestSessionsDeleteWaitsForTheTurn(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半"}]}`)
 	c := startServe(t, e, testIdle)
 	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))

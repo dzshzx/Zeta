@@ -255,9 +255,7 @@ func TestSessionsSearchCancels(t *testing.T) {
 
 // 会话在核心里开着时，改名经那个对话（标题跟着变）；删除先结束它的进程，记录照删。
 func TestSessionsMethodsReachOpenConversation(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
 	c := startServe(t, e, testIdle)
 	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))
@@ -359,9 +357,7 @@ func applyPush(view map[string]obj, m obj) {
 
 // sessions.end：核心里开着的会话经那个对话结束进程（同 conv.end），对话推 process 为假；没进程了再结束答 0。
 func TestSessionsEndEndsTheOpenConversation(t *testing.T) {
-	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.Home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.Name)
+	e, _ := coreEnv(t, "zeta-dev")
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
 	c := startServe(t, e, testIdle)
 	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))

@@ -356,9 +356,9 @@ func TestMain(m *testing.M) {
 
 // coreEnv 给这个测试一个临时家目录和一个短的核心目录（套接字路径有长度上限），返回 env 和这个版本核心的文件。
 // 测试结束时结束还持着锁的核心。
-func coreEnv(t *testing.T) (*env, core.Paths) {
+func coreEnv(t *testing.T, name string) (*env, core.Paths) {
 	t.Helper()
-	e := testEnv(t)
+	e := newEnvAt(t.TempDir(), name)
 	t.Cleanup(func() { proctest.KillUsing(t, e.Home) })
 	t.Setenv("HOME", e.Home)
 	t.Setenv("ZETA_NAME", e.Name)
@@ -436,7 +436,7 @@ func listening(p core.Paths) bool {
 
 // 两个客户端各起一个 serve：conv. 请求经 serve 到同一个核心再回来，ping 照旧由 serve 答；核心没了 serve 都退出。
 func TestServeForwardsConversationsToOneCore(t *testing.T) {
-	e, p := coreEnv(t)
+	e, p := coreEnv(t, "zeta")
 	a := startServe(t, e, testIdle)
 	b := startServe(t, e, testIdle)
 	if listening(p) {
@@ -483,7 +483,7 @@ func TestServeForwardsConversationsToOneCore(t *testing.T) {
 
 // 核心起不来（这里是套接字路径太长）：这个请求答出错，serve 照常在。
 func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
-	e, _ := coreEnv(t)
+	e, _ := coreEnv(t, "zeta")
 	t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
 	c := startServe(t, e, testIdle)
 	c.send(`{"id":1,"method":"conv.open"}`)
@@ -498,7 +498,7 @@ func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
 
 // zeta-helper core：已有核心在听时新起的直接退出；收到 SIGTERM 时退出码 0、删掉套接字文件。
 func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
-	_, p := coreEnv(t)
+	_, p := coreEnv(t, "zeta")
 	exe, _ := coreExecutable()
 	first := exec.Command(exe, "core")
 	done, err := ready.Start(first, time.Now().Add(5*time.Second))
