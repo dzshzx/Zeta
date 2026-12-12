@@ -118,6 +118,8 @@ internal data class HubChatState(
     val itemChanges: List<ItemsChange>,
     val omittedFields: Set<ChatOmittedField> = emptySet(),
     val parked: Boolean = false,
+    /** 这份没带后台状态：正在重新打开的对话只有一份轻的，界面上的后台任务照上一份留着。 */
+    val backgroundMissing: Boolean = false,
 ) {
     /** 把本次增量里因未变化而省略的大字段从上一份 [previous] 保留下来；全量快照或未省略时直接返回 [state]。 */
     fun mergeState(previous: ConvState): ConvState {
@@ -143,6 +145,12 @@ internal data class HubChatState(
             agentTree = keepOrUse(ChatOmittedField.AgentTree, prev.agentTree, cur.agentTree),
             workflows = keepOrUse(ChatOmittedField.Workflows, prev.workflows, cur.workflows),
             swarmCrew = keepOrUse(ChatOmittedField.SwarmCrew, prev.swarmCrew, cur.swarmCrew),
+            background =
+                if (backgroundMissing && ChatOmittedField.Tasks in omittedFields) {
+                    cur.background.copy(extra = prev.background.extra)
+                } else {
+                    cur.background
+                },
             prompts = keepOrUse(ChatOmittedField.Prompts, prev.prompts, cur.prompts),
             queued = keepOrUse(ChatOmittedField.RawQueued, prev.queued, cur.queued),
         )
@@ -274,6 +282,7 @@ internal object HubChatDecoder {
             itemChanges = toItemChanges(wire.items, wire.key),
             omittedFields = if (isDelta) detectOmittedFields(wire) else emptySet(),
             parked = wire.parked,
+            backgroundMissing = wire.background == null,
         )
     }
 

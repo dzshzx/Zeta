@@ -793,17 +793,27 @@ internal constructor(
         fetch: (HubTransport) -> Unit,
     ) =
         submitConvWrite(conversation) { client ->
-            client.call(
-                "watch",
-                buildJsonObject {
-                        put("kind", kind)
-                        if (id.isNotEmpty()) put("id", id)
-                        put("on", on)
-                    }
-                    .onConv(optionalConvId(conversation)),
-            )
+            sendWatch(client, conversation, kind, on, id)
             if (on) fetch(client)
         }
+
+    private fun sendWatch(
+        client: HubTransport,
+        conversation: Conversation,
+        kind: String,
+        on: Boolean,
+        id: String = "",
+    ) {
+        client.call(
+            "watch",
+            buildJsonObject {
+                    put("kind", kind)
+                    if (id.isNotEmpty()) put("id", id)
+                    put("on", on)
+                }
+                .onConv(optionalConvId(conversation)),
+        )
+    }
 
     /** 正看着的一块看板：哪个对话的、其中哪一个（成员、节点或工作流，空为全部）；有新推送时重新读一遍。 */
     private inner class WatchedBoard(
@@ -826,7 +836,16 @@ internal constructor(
             } else {
                 clearIf { it === conversation }
             }
-            submitWatch(conversation, kind, on) { client -> fetch(client, conversation, selected) }
+            if (on) {
+                submitWatch(conversation, kind, true) { fetch(it, conversation, selected) }
+            } else {
+                submitConvWrite(conversation) { client ->
+                    // 中枢对一种看板只记看没看：同一对话还有别的页面看着同一种时不能停
+                    if (watchedBoards.none { it.kind == kind && it.target === conversation }) {
+                        sendWatch(client, conversation, kind, false)
+                    }
+                }
+            }
         }
 
         fun select(conversation: Conversation, id: String) {

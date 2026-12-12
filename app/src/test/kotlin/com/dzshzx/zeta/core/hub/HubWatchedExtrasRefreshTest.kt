@@ -9,8 +9,10 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Settings
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -138,6 +140,27 @@ class HubWatchedExtrasRefreshTest {
         settle()
         assertEquals(1, taskOutputCalls())
     }
+
+    /** 工作流页和执行树页看的是中枢里的同一种看板：关掉其中一页时另一页还要接着收推送，两页都关了才停。 */
+    @Test
+    fun closingOneBoardKeepsTheSharedSubscription() {
+        val conv = conversations.current
+        bridge.conversations.watchWorkflow(conv, "w1", on = true)
+        bridge.conversations.watchAgentTree(conv, on = true)
+        settle()
+        bridge.conversations.watchAgentTree(conv, on = false)
+        settle()
+        assertEquals("工作流页还开着", 0, boardStops())
+        bridge.conversations.watchWorkflow(conv, "w1", on = false)
+        settle()
+        assertEquals(1, boardStops())
+    }
+
+    private fun boardStops(): Int =
+        transport.calls("watch").count {
+            it.params["kind"]?.jsonPrimitive?.content == "agent_tree" &&
+                it.params["on"]?.jsonPrimitive?.boolean == false
+        }
 
     private fun pushChat(convId: String, text: String? = null, tasks: Boolean = false) {
         val chat = buildJsonObject {

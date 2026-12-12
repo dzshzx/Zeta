@@ -36,7 +36,7 @@ type SwarmCrewMember struct {
 	// Working：正在工作，头像右下角是蓝点，Activity 是正在做的。
 	Working  bool   `json:"working,omitempty"`
 	Activity string `json:"activity,omitempty"`
-	// Alert 是出了什么错（「出错」「额度用完」），AlertSeverity 是它的严重度（SwarmAlertSeverity*）；没有时都为空。
+	// Alert 是出了什么事（「出错」「额度用完」「无进展」），AlertSeverity 是它的严重度（SwarmAlertSeverity*）；没有时都为空。
 	Alert         string `json:"alert,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
 }
@@ -64,8 +64,12 @@ func (s State) SwarmCrew(lang string) *SwarmCrew {
 				activity = s.AgentTree.Roots[i].Activity
 			}
 		}
-		out.Members = append(out.Members, SwarmCrewMember{Name: m.Name, Identity: m.Identity, Kind: m.Kind, ID: m.ConversationID,
-			Working: s.Process && m.Status == "working", Activity: activity, AlertSeverity: SwarmAlertSeverity(m.AlertKind)}.said(m.Role, lang))
+		member := SwarmCrewMember{Name: m.Name, Identity: m.Identity, Kind: m.Kind, ID: m.ConversationID,
+			Working: s.Process && m.Status == "working", Activity: activity, AlertSeverity: SwarmAlertSeverity(m.AlertKind)}.said(m.Role, lang)
+		if m.AlertKind == "stuck" {
+			member.Alert, member.AlertSeverity = msgs.SwarmMemberStuck(), SwarmAlertSeverityWarning
+		}
+		out.Members = append(out.Members, member)
 	}
 	slices.SortStableFunc(out.Members, func(a, b SwarmCrewMember) int { return cmp.Compare(swarmCrewRank(a.Kind), swarmCrewRank(b.Kind)) })
 	out.Record = msgs.SwarmMemberCount(workers)
@@ -142,7 +146,10 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 	var threads []coreapi.SwarmPlanThread
 	var plan map[string]string
 	if b.Plan != nil {
-		threads, plan = b.Plan.Threads, b.Plan.Tasks
+		threads, plan = b.Plan.Threads, make(map[string]string, len(b.Plan.Tasks))
+		for name, task := range b.Plan.Tasks {
+			plan[swarmNameKey(name)] = task
+		}
 		if b.Plan.Goal != nil {
 			out.Goal = strings.TrimSpace(cmp.Or(b.Plan.Goal.Line, b.Plan.Goal.Title))
 		}
@@ -155,7 +162,7 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 	ended := SwarmGroup{Collapsed: true}
 	assigned := 0
 	for _, m := range b.crewOrder() {
-		v := SwarmLineupMember{SwarmCrewMember: m.crewMember(lang), Task: tasks.SingleLine(plan[m.Name])}
+		v := SwarmLineupMember{SwarmCrewMember: m.crewMember(lang), Task: tasks.SingleLine(plan[swarmNameKey(m.Name)])}
 		if v.Kind == sessionproto.SwarmKindCoordinator {
 			out.Coordinator = &v
 			continue
@@ -168,7 +175,7 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 			continue
 		}
 		i := slices.IndexFunc(threads, func(th coreapi.SwarmPlanThread) bool {
-			return slices.Contains(th.Tasks, m.Name)
+			return slices.ContainsFunc(th.Tasks, func(name string) bool { return swarmNameKey(name) == swarmNameKey(m.Name) })
 		})
 		if i < 0 {
 			others.Members = append(others.Members, v)
@@ -196,6 +203,9 @@ func (b SwarmBoard) Lineup(lang string) SwarmLineup {
 	}
 	return out
 }
+
+// swarmNameKey 是认成员名用的：计划由模型写，大小写和空白可能和名册不一样。
+func swarmNameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 // crewOrder 是名册的成员，次序同队伍条。
 func (b SwarmBoard) crewOrder() []SwarmBoardMember {

@@ -733,6 +733,30 @@ class HubChatDecoderTest {
         assertEquals(WorkflowMark.Failed, agents.first().mark)
     }
 
+    /** 断线重连时先来一份轻的，既没有任务也没有后台状态：列着的后台任务不能先消失再回来。 */
+    @Test
+    fun lightReopenKeepsBackgroundTasksListed() {
+        val conv = newConversation()
+        fun apply(chat: String) =
+            assertTrue(
+                conv.applyHubProjection(
+                    HubChatDecoder.decodeDelta(delta(chat)).conversations.single(),
+                ),
+            )
+        apply(
+            """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"background":{"active":true,"running":1,"extra":["t1"]},"tasks":[{"id":"t1","status":"running"}]}""",
+        )
+        assertEquals(listOf("t1"), conv.background.extra)
+
+        apply("""{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":false}""")
+        assertEquals(listOf("t1"), conv.background.extra)
+
+        apply(
+            """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"background":{"active":false}}""",
+        )
+        assertEquals(emptyList<String>(), conv.background.extra)
+    }
+
     @Test
     fun agentTreeStatePageMessageAndOmittedPreservationDecode() {
         val conv = newConversation()

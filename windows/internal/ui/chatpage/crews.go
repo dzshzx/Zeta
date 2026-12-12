@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 
@@ -72,6 +73,11 @@ func (w *paneCrews) live() *chat.SwarmCrew {
 
 func (w *paneCrews) any() bool { return w.live() != nil || len(w.active) > 0 }
 
+// boardProblem：协同工作板在，但没有成员可画（读盘出错，或在别的机器上）；右侧栏留一张卡说明原因。
+func (w *paneCrews) boardProblem(s chat.State) bool {
+	return w.crew == nil && chat.HasSwarmBoard(s.Swarm)
+}
+
 // records 是条目 it 后面的记录行：它发起的各次工作流，和它组建的协同队伍。
 func (a *Page) records(p *chatPane, it items.Item) []chatview.Record {
 	var out []chatview.Record
@@ -103,6 +109,13 @@ func (a *Page) crewCards(c *ui.Context, p *chatPane) {
 		card("swarm", func() {
 			crewHeader(c, widget.IconTeam, crew.Title, "", nil)
 			crewMembers(c, crew.Members, widget.Of(c).Card, false)
+			a.swarmJump(c, p)
+		})
+	}
+	if p.crews.boardProblem(p.state) {
+		card("swarm", func() {
+			crewHeader(c, widget.IconTeam, cmp.Or(swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle()), "", nil)
+			ui.Text(c, swarmEntrySummary(p.state.Swarm, c.Locale())).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Secondary).Padding(0, stripContentX, 8, stripContentX)
 			a.swarmJump(c, p)
 		})
 	}

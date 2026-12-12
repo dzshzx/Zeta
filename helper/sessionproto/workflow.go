@@ -18,8 +18,9 @@ type WorkflowPhase struct {
 	Running int    `json:"running,omitempty"`
 	Done    int    `json:"done,omitempty"`
 	Failed  int    `json:"failed,omitempty"`
-	// Queued 是排到了还没开始的子代理的名字：它们没有编号和记录，别处看不到。
-	Queued []string `json:"queued,omitempty"`
+	// Queued 是排到了还没开始的个数，QueuedLabels 是它们的名字：它们没有编号和记录，别处看不到。
+	Queued       int      `json:"queued,omitempty"`
+	QueuedLabels []string `json:"queuedLabels,omitempty"`
 }
 
 // SameWorkflow：两份进度一样。
@@ -28,6 +29,6 @@ func SameWorkflow(a, b *Workflow) bool {
 		return a == b
 	}
 	return a == b || (a.Name == b.Name && a.Tokens == b.Tokens && slices.EqualFunc(a.Phases, b.Phases, func(x, y WorkflowPhase) bool {
-		return x.Title == y.Title && x.Total == y.Total && x.Running == y.Running && x.Done == y.Done && x.Failed == y.Failed && slices.Equal(x.Queued, y.Queued)
+		return x.Title == y.Title && x.Total == y.Total && x.Running == y.Running && x.Done == y.Done && x.Failed == y.Failed && x.Queued == y.Queued && slices.Equal(x.QueuedLabels, y.QueuedLabels)
 	}))
 }

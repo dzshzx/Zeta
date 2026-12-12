@@ -217,7 +217,7 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 		v := WorkflowPhase{
 			Title:         cmp.Or(tasks.SingleLine(p.Title), msgs.WorkflowAgentsGroup()),
 			WorkflowCount: WorkflowCount{Ended: p.Done + p.Failed, Failed: p.Failed, Total: p.Total},
-			queued:        p.Queued,
+			queued:        p.QueuedLabels,
 		}
 		v.Progress = strconv.Itoa(v.Ended) + "/" + strconv.Itoa(v.Total)
 		switch {

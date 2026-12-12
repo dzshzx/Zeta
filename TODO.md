@@ -29,6 +29,7 @@
 - [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
+- [ ] **核心用一个阶段字段表示一条消息走到哪一步（已交出、已开始、扣着、正在撤回），代替现在分开记的五个标记，停止与撤回只按阶段判断。**（起点 `helper/conv/conv.go` 的 `starting`）
 - [ ] **工具参数里的大整数照原样显示，不再经浮点数变成别的数（三家工具都一样）。**（起点 `helper/transcript/present.go` 的 `parseInputObject`）
 - [ ] **看正在跑的 Codex 子代理时接着上次的位置还原，不再每次有新内容都从记录开头重读。**（起点 `helper/codexstore/subagent.go` 的 `seedSubagentState`）
 - [ ] **Codex 对话的默认权限档、分支会话与恢复默认后的思考强度，界面显示和实际跑的保持一致。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
@@ -48,6 +49,7 @@
 - [ ] **消除远程目录选择器编辑路径与切换目录的并发覆盖，并修正 Android 同步失败后不再重发。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
 - [ ] **连接层和设置里给用户看的报错统一纳入文字表。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
 - [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
+- [ ] **工作流和协同队伍的记录行挂在哪组步骤后面由中枢算好下发，两端只渲染（现为 Android、桌面各算一遍）。**（起点 `windows/internal/ui/chatpage/crews.go` 的 `records`）
 - [ ] **在核心与中枢统一后台任务入口汇总口径。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **消除 Android 侧栏会话操作跨端同 ID 串扰，并将导出统一迁至中枢。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)

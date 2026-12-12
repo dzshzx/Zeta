@@ -72,8 +72,8 @@ func TestBackgroundTotalIsSumAndStable(t *testing.T) {
 		{ID: "t2", Kind: tasks.KindCommand, State: tasks.StateCompleted, Description: "go test ./..."},
 	}
 	running := State{Process: true, Busy: true, AgentTree: tree, Tasks: cmds}.BackgroundStatus(true)
-	if running.Total != 5 || running.Running != 2 || !running.Active || running.AgentsOnly {
-		t.Fatalf("运行时：总数 5、在跑 2、含命令不算纯代理，got %+v", running)
+	if running.Total != 5 || running.Running != 2 || !running.Active || !running.AgentsOnly {
+		t.Fatalf("运行时：总数 5、在跑 2、在跑的都是代理（命令已跑完），got %+v", running)
 	}
 	if running.Activity != "Android Chat Auditor · 检索界面入口" {
 		t.Fatalf("泳道那句应取运行中根节点自己的进度，got %q", running.Activity)
@@ -88,8 +88,8 @@ func TestBackgroundTotalIsSumAndStable(t *testing.T) {
 	}
 
 	onlyTasks := State{Tasks: cmds}.BackgroundStatus(false)
-	if onlyTasks.Total != 2 || !onlyTasks.HasEntries {
-		t.Fatalf("只有后台任务时 N 不能是 0，got %+v", onlyTasks)
+	if onlyTasks.Total != 2 || !onlyTasks.HasEntries || onlyTasks.AgentsOnly {
+		t.Fatalf("只有后台命令：N 不能是 0，不算纯代理，got %+v", onlyTasks)
 	}
 }
 

@@ -1380,6 +1380,10 @@
   "@swarmMemberErrored": {
     "description": "协同工作板成员存在错误告警时的展示状态词。"
   },
+  "swarmMemberStuck": "无进展",
+  "@swarmMemberStuck": {
+    "description": "协同队伍成员名字旁的告警：在工作但超过 10 分钟没有动静。"
+  },
   "swarmMemberOutOfQuota": "额度用完",
   "@swarmMemberOutOfQuota": {
     "description": "协同工作板成员存在额度告警时的展示状态词。"

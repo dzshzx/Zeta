@@ -130,7 +130,8 @@ type SwarmAlert struct {
 	Since          int64  `json:"since,omitempty"`
 }
 
-// SwarmBoardMember 是 conv.swarm 推送中单个成员的动态视图。
+// SwarmBoardMember 是 conv.swarm 推送中单个成员的动态视图。WakeMode、Steps、ActivityKind、Posts、LastPost*、Unread、Channels、
+// IsRoleWorker 现在的界面不读，照样下发给还在用它们的旧客户端。
 type SwarmBoardMember struct {
 	Name           string        `json:"name"`
 	Role           string        `json:"role,omitempty"`
@@ -138,9 +139,18 @@ type SwarmBoardMember struct {
 	Kind           string        `json:"kind,omitempty"`
 	Model          string        `json:"model,omitempty"`
 	Status         string        `json:"status"`
+	WakeMode       string        `json:"wakeMode,omitempty"`
 	ConversationID string        `json:"conversationId,omitempty"`
+	Steps          int           `json:"steps,omitempty"`
 	Activity       string        `json:"activity,omitempty"`
+	ActivityKind   string        `json:"activityKind,omitempty"`
+	Posts          int           `json:"posts,omitempty"`
+	LastPostSeq    int           `json:"lastPostSeq,omitempty"`
+	LastPostTime   string        `json:"lastPostTime,omitempty"`
+	Unread         int           `json:"unread,omitempty"`
+	Channels       []string      `json:"channels,omitempty"`
 	Failure        *SwarmFailure `json:"failure,omitempty"`
+	IsRoleWorker   bool          `json:"isRoleWorker,omitempty"`
 }
 
 // SwarmPush 是 conv.swarm 推送负载：Full 为真时整份替换帖子窗口与 Omitted；

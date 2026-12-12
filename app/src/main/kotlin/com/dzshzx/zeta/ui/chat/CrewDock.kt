@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -62,6 +61,7 @@ import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -85,7 +85,7 @@ internal const val SwarmDockTag = "swarm-dock"
 /** 工作流都跑完、协同队伍也不在了时为 null。 */
 @Composable
 internal fun crewDockContent(conversation: Conversation): CrewDockContent? {
-    val content by
+    val content =
         remember(conversation) {
             derivedStateOf {
                 val runs = conversation.workflows.filter { it.running }
@@ -93,7 +93,7 @@ internal fun crewDockContent(conversation: Conversation): CrewDockContent? {
                 if (runs.isEmpty() && crew == null) null else CrewDockContent(runs, crew)
             }
         }
-    return content
+    return whileStarted { content.value }
 }
 
 /**

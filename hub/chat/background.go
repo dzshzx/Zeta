@@ -48,7 +48,7 @@ type BackgroundStatus struct {
 	Total int `json:"total"`
 	// HasEntries：对话里有执行树、工作板或普通后台任务，菜单项据此出现。
 	HasEntries bool `json:"hasEntries"`
-	// AgentsOnly：除工作流和协同队伍外，在跑的或留下的都是代理（执行树、代理类后台任务），泳道写「代理 N」，否则写「后台 N」。
+	// AgentsOnly：除工作流和协同队伍外都是代理（执行树、代理类后台任务），泳道写「代理 N」，否则写「后台 N」；有在跑的时只看在跑的，同 Rest。
 	AgentsOnly bool `json:"agentsOnly"`
 	// Kind 是在跑的是哪一类（BackgroundKind*）：只有一类时写那一类，混着时看在跑的里有没有不是代理的，写代理或后台。
 	Kind string `json:"kind"`
@@ -104,7 +104,7 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 		Rest:       rest,
 		Total:      total,
 		HasEntries: workflows > 0 || hasTree || hasSwarm || len(extra) > 0,
-		AgentsOnly: !slices.ContainsFunc(extra, isNonAgentTask),
+		AgentsOnly: !slices.ContainsFunc(extra, func(t tasks.Task) bool { return isNonAgentTask(t) && (restActive == 0 || t.Running()) }),
 		Kind:       s.backgroundKind(restActive, extra),
 		Tone:       BackgroundToneNeutral,
 		Activity:   s.backgroundActivity(roots, extra),
