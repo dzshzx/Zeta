@@ -13,6 +13,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# 直接运行 scripts/check.sh 且本机装有跨仓动态排队器时，按整机实时余量统一准入；
+# 经 wt check 调度已持有租约（AGENT_LOAD_GATE_LEASE）或 CI 环境下直接直通，不重复排队。
+if [[ ${CI:-} != true && ${GITHUB_ACTIONS:-} != true && ${AGENT_LOAD_GATE:-1} != 0 && -z ${AGENT_LOAD_GATE_LEASE:-} ]] && command -v agent-hooks >/dev/null 2>&1; then
+  exec agent-hooks load-gate --kind check --mem-mb 4096 -- bash "$0" "$@"
+fi
+
 STATICCHECK="honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 KTFMT_VERSION=0.65
 KTFMT_JAR_SHA256=aba9753b6ab387926179ab7318ba8e0c33dad483ebc72f633e79522265b15214
@@ -68,16 +74,25 @@ check_no_python
 # 按源码文字查的禁用写法与命名规定（各条的缘由见脚本里的注释）
 scripts/source-rules.sh
 
-# 轻量并行：把不写同一文件、内存开销可控的检查分批并发跑，各自输出落独立临时文件后按登记顺序回放，
-# 避免日志交错；任一项失败都会等完同批并打印全部输出再退出。Gradle 阶段单独留在后面串行，避免叠加内存峰值。
+# 轻量并行：把不写同一文件、内存开销可控的检查分批并发跑，并用信号量将同批活跃子进程数限制在 par_max（默认 4），
+# 避免单次 check.sh 同时起 15 路 Go 工具链压满 CPU 与 L3 缓存；各自输出落独立临时文件后按登记顺序回放，
+# 任一项失败都会等完同批并打印全部输出再退出。Gradle 阶段单独留在后面串行，避免叠加内存峰值。
 par_dir=$(mktemp -d)
-trap 'rm -rf "$par_dir"' EXIT
+par_max=${ZETA_CHECK_PAR_MAX:-4}
+mkfifo "$par_dir/sem"
+exec 9<>"$par_dir/sem"
+for ((_par_i = 0; _par_i < par_max; _par_i++)); do printf '\n' >&9; done
+trap 'exec 9>&- 2>/dev/null || true; rm -rf "$par_dir"' EXIT
 par_pids=()
 par_logs=()
 
 par_start() {
   local log="$par_dir/${#par_pids[@]}.log"
-  "$@" >"$log" 2>&1 &
+  (
+    IFS= read -r -u 9
+    trap 'printf "\n" >&9' EXIT
+    "$@" 9>&-
+  ) >"$log" 2>&1 &
   par_pids+=("$!")
   par_logs+=("$log")
 }

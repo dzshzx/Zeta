@@ -48,7 +48,7 @@ func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+filepath.Join(dir, "run"), "ZETA_TEST_DIR="+dir)
+	cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+filepath.Join(dir, "run"), "ZETA_TEST_DIR="+dir, "AGENT_LOAD_GATE=0")
 	if slots != "" {
 		cmd.Env = append(cmd.Env, "ZETA_GRADLE_SLOTS="+slots)
 	}

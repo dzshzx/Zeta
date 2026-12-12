@@ -3,7 +3,7 @@
 # agent 会话的分组里。会话分组有自己的内存上限，这些进程却是各会话共用的：记在谁头上，谁撞上限时
 # 内核就在谁的分组里回收和查杀，别的会话的构建和共用的模拟器也跟着卡住或被杀。
 #
-# 只在当前进程位于 agent 会话的分组（agent-cpu-*.scope）之下、用户总线在时才包一层；手机 Debian、本机 CI runner、
+# 只在当前进程位于 app-agent.slice 之下、用户总线在时才包一层；手机 Debian、本机 CI runner、
 # 托管机照旧直接启动。新分组和会话分组同级，挂在 app-agent.slice 下，仍受它的合计内存上限管。
 # 设置和会话分组一致：撞上自己的上限时只杀单个进程（OOMPolicy=continue），交换最多 1G，结束后立即回收。
 #
@@ -13,7 +13,7 @@
 own_scope() {
   OWN_SCOPE=()
   local bus=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus cg
-  read -r cg </proc/self/cgroup && [[ $cg =~ /agent-cpu-[^/]*\.scope$ ]] || return 0
+  read -r cg </proc/self/cgroup && [[ $cg =~ /app-agent\.slice/ ]] || return 0
   [[ -S $bus ]] && command -v systemd-run >/dev/null || return 0
   # shellcheck disable=SC2034 # 由 source 本文件的脚本使用
   OWN_SCOPE=(systemd-run --user --scope --quiet --collect --expand-environment=no --slice=app-agent.slice --unit="$1-$$"

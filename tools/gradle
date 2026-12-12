@@ -43,4 +43,10 @@ own_scope zeta-gradle 10G
 export MALLOC_ARENA_MAX=2
 # settings.gradle.kts 认这个变量：没经本脚本、直接运行 ./gradlew 的构建在那里失败
 export ZETA_TOOLS_GRADLE=1
-exec "${OWN_SCOPE[@]}" ./gradlew "$@"
+# 若本机装有跨仓动态排队器（agent-hooks load-gate）且不在 CI 中，拿完 Gradle 名额后一并按整机 CPU/内存余量准入；
+# 经 wt check 等上层入口已持有租约时会直接放行，不重复排队。
+LOAD_GATE=()
+if [[ ${CI:-} != true && ${GITHUB_ACTIONS:-} != true && ${AGENT_LOAD_GATE:-1} != 0 ]] && command -v agent-hooks >/dev/null 2>&1; then
+  LOAD_GATE=(agent-hooks load-gate --kind gradle --mem-mb 4096 --)
+fi
+exec "${LOAD_GATE[@]}" "${OWN_SCOPE[@]}" ./gradlew "$@"
