@@ -26,14 +26,10 @@ import (
 // 浏览器最后跳到的 localhost 网址；交回没成时说原因、留在登录视图能再贴，成了回到列表。不用贴网址的（claude.ai 连接器）
 // 只说「登录完成后回来点刷新」。核心说不用登录（网址为空）时直接换上它给的状态。请求最多等 chat.MCPTimeout。
 
-// mcpPanelWidth 是面板的宽，比一般的对话框宽一些，放得下名字、小字和右边的操作。
 const mcpPanelWidth = 520
 
-// mcpPanel 是 MCP 面板的状态。
 type mcpPanel struct {
 	open bool
-	// seq 每次打开加一：关上又打开以后，上次打开时发出、晚到的结果不落到这次上。
-	seq int
 	// loading：在读状态（打开、刷新）。servers 读到过一次以后不为 nil（核心给的列表没有服务器时是空切片）。
 	loading bool
 	servers []coreapi.MCPServer
@@ -57,7 +53,6 @@ type mcpLogin struct {
 	copiedAt  time.Time
 }
 
-// openMCP 打开 MCP 面板并读一次状态。
 func (a *Page) openMCP(p *chatPane) {
 	p.prepareModal()
 	p.dialog.openMCP()
@@ -71,24 +66,22 @@ func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Con
 	if s == nil {
 		return
 	}
-	seq := s.seq
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chat.MCPTimeout)
 		defer cancel()
 		done := work(ctx, conv)
 		return func() {
-			if p.dialog.mcpFor(seq) != nil {
+			if p.dialog.mcpState() == s {
 				done()
 			}
 		}
 	}, func(err error) {
-		if p.dialog.mcpFor(seq) != nil {
+		if p.dialog.mcpState() == s {
 			abandoned(err)
 		}
 	})
 }
 
-// refreshMCP 重新读状态，整份换上。
 func (a *Page) refreshMCP(p *chatPane) {
 	s := p.dialog.mcpState()
 	if s == nil {
@@ -109,7 +102,6 @@ func (a *Page) refreshMCP(p *chatPane) {
 	}, func(err error) { done(coreapi.MCPStatus{}, err) })
 }
 
-// mcpAct 对服务器 name 做一件回来整份状态的事（开关、重连、退出登录）：那一行显示进度，成了换上新状态，没成时原因写在那一行下面。
 func (a *Page) mcpAct(p *chatPane, name string, do func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error)) {
 	s := p.dialog.mcpState()
 	if s == nil {
@@ -126,7 +118,6 @@ func (a *Page) mcpAct(p *chatPane, name string, do func(ctx context.Context, con
 	}, func(err error) { done(coreapi.MCPStatus{}, err) })
 }
 
-// mcpLoginStart 是点了「登录」：核心给了登录页就打开浏览器、换成登录视图；不用登录时换上它给的状态。
 func (a *Page) mcpLoginStart(p *chatPane, name string) {
 	s := p.dialog.mcpState()
 	if s == nil {
@@ -150,7 +141,6 @@ func (a *Page) mcpLoginStart(p *chatPane, name string) {
 	})
 }
 
-// mcpSubmit 交回登录后浏览器最后的网址：成了回到列表、换上新状态；没成时原因写在输入框下面，留在登录视图。
 func (a *Page) mcpSubmit(p *chatPane) {
 	s := p.dialog.mcpState()
 	if s == nil {
@@ -179,7 +169,6 @@ func (a *Page) mcpSubmit(p *chatPane) {
 	}, func(err error) { done(coreapi.MCPStatus{}, err) })
 }
 
-// mark 记下服务器 name 的操作开始（on）或结束了。
 func (s *mcpPanel) mark(name string, on bool) {
 	if s.busy == nil {
 		s.busy = map[string]bool{}
@@ -192,7 +181,6 @@ func (s *mcpPanel) mark(name string, on bool) {
 	delete(s.busy, name)
 }
 
-// settle 套上对服务器 name 的一次操作的结果：成了整份换上 servers 并清理各行旧报错，没成时记下原因。
 func (s *mcpPanel) settle(name string, servers []coreapi.MCPServer, err error) {
 	if err != nil {
 		if s.rowFailed == nil {
@@ -204,7 +192,6 @@ func (s *mcpPanel) settle(name string, servers []coreapi.MCPServer, err error) {
 	s.servers, s.rowFailed = servers, nil
 }
 
-// mcpDialog 画开着的 MCP 面板：列表或登录视图。
 func (a *Page) mcpDialog(c *ui.Context, p *chatPane) {
 	s := p.dialog.mcpState()
 	if s == nil {
@@ -234,7 +221,6 @@ func (a *Page) mcpDialog(c *ui.Context, p *chatPane) {
 	}
 }
 
-// mcpListView 是面板的列表：标题和刷新、说明，读取中、出错或空着时的一句，服务器一行行，Zeta 挂的一组在最后。
 func (a *Page) mcpListView(c *ui.Context, p *chatPane, s *mcpPanel) {
 	k := widget.Of(c)
 	widget.DialogTitleWith(c, locales.McpTitle(), locales.McpSummary(a.hub.Name(p.src.Backend)), func() {
@@ -270,7 +256,6 @@ func (a *Page) mcpListView(c *ui.Context, p *chatPane, s *mcpPanel) {
 	})
 }
 
-// splitMCP 把 Zeta 自己挂的（builtin）分出来放在最后一组，别的照核心给的先后。服务器只有几台，每帧分一次就够。
 func splitMCP(all []coreapi.MCPServer) (own, zeta []coreapi.MCPServer) {
 	for _, srv := range all {
 		if srv.Builtin {
@@ -282,7 +267,6 @@ func splitMCP(all []coreapi.MCPServer) (own, zeta []coreapi.MCPServer) {
 	return own, zeta
 }
 
-// mcpGroup 是一组服务器（一张卡片），空的不画。
 func (a *Page) mcpGroup(c *ui.Context, p *chatPane, s *mcpPanel, list []coreapi.MCPServer) {
 	if len(list) == 0 {
 		return
@@ -298,7 +282,6 @@ func (a *Page) mcpGroup(c *ui.Context, p *chatPane, s *mcpPanel, list []coreapi.
 	})
 }
 
-// mcpRow 是一台服务器一行：状态点、名字和核心给的小字（出错时用 InlineError），右边核心给的操作；那一行上次操作没成的原因在小字下面。
 func (a *Page) mcpRow(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 	k := widget.Of(c)
 	row := ui.Row(c).FillWidth().MinHeight(44).Padding(8, 16).Gap(12).AlignItems(ui.Center)
@@ -328,7 +311,6 @@ func (a *Page) mcpRow(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPSe
 	})
 }
 
-// mcpAction 是一行右边的操作：进行中或连接中转圈，不然照核心给的 action：开关（status 为 connected 时开着）、「登录」、「重连」，没有就不画。
 func (a *Page) mcpAction(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 	if s.busy[srv.Name] || (srv.Action == "" && (srv.Status == "pending" || srv.Status == "connecting")) {
 		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Shrink(0)
@@ -354,7 +336,6 @@ func (a *Page) mcpAction(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MC
 	}
 }
 
-// mcpTone 是状态点的语义色：已连接绿，需要登录橙，出错红，连接中蓝，已关闭等其余弱灰。
 func mcpTone(status string) widget.StatusTone {
 	switch status {
 	case "connected":
