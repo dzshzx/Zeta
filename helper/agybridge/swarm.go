@@ -143,7 +143,7 @@ func (b *bridge) finishOutOfTurnLocked(stopReason string) {
 	b.curStream = nil
 	b.cancelPendingPrompts(stopReason == "cancelled")
 	durMs := max(int64(0), b.Now().Sub(ts.startedAt).Milliseconds())
-	b.emitPromptResult(b.SessionID(), acpPromptResult{StopReason: stopReason}, durMs)
+	b.emitPromptResult(b.SessionID(), acpPromptResult{StopReason: stopReason, Usage: ts.turnUsage}, durMs)
 }
 
 type awaitingSwarmTool struct {
@@ -151,7 +151,7 @@ type awaitingSwarmTool struct {
 	tr     *trackedTool
 }
 
-// swarmOutputBackfill 记着哪些协同工具完成时输出还没写入磁盘，与已认领过的步骤下标，
+// swarmOutputBackfill 记着哪些协同工具或后台任务管理调用完成时输出还没写入磁盘，与已认领过的步骤下标，
 // 在记录写入文件后延迟补查并重发 tool_result，同时避开历史同名调用与重复扫尾窗。
 type swarmOutputBackfill struct {
 	minStep     int
@@ -251,6 +251,7 @@ func (b *bridge) claimSwarmOutputs(force bool) {
 		a.tr.texts = []string{out}
 		if a.tr.done {
 			b.emitToolResult(a.callID, a.tr)
+			b.applyManageTaskUpdate(a.tr, out)
 		}
 	}
 	s.awaiting = kept

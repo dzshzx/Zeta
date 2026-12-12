@@ -259,6 +259,7 @@ private fun HarnessRow(
 private fun harnessSummary(problem: HostState?, version: String, headline: QuotaWindow?): String =
     when {
         problem != null -> problem.text
+        headline != null && headline.used == null -> "$version · ${headline.percent}"
         headline != null -> Strings.settingsHostHarnessQuota(version, headline.percent)
         else -> version
     }

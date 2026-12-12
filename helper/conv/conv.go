@@ -59,6 +59,8 @@ type Conversation struct {
 	file    string // 会话记录，载入历史用
 
 	r              *transcript.Reducer
+	mcpReading     bool
+	mcpReadAgain   bool
 	answerImages   map[*transcript.Item]answerImageStamp
 	convLinks      map[*transcript.Item]convLinkStamp
 	dirty          bool

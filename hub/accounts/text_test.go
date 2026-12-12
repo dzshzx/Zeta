@@ -162,3 +162,16 @@ func TestFormatExtraLegacyAndLargeCredits(t *testing.T) {
 		t.Fatalf("negZero credits = %+v", negZeroCredits)
 	}
 }
+
+func TestQuotaKinds(t *testing.T) {
+	windows := []coreapi.QuotaWindow{{Unavailable: true, Scope: "Gemini", Group: "weekly"}, {Remaining: new(int64(0)), Active: true}, {Remaining: new(int64(9))}, {Used: 0.75}}
+	for i, want := range []string{"额度数据不可用", "剩余 0 次", "剩余 9 次", "75%"} {
+		if got := WindowLabel(windows[i]); got != want || (windows[i].Ratio() != nil) != (i == 3) {
+			t.Fatalf("%d: %q", i, got)
+		}
+	}
+	h, ok := (coreapi.QuotaSnapshot{Windows: windows}).Headline()
+	if !ok || h.Remaining == nil || *h.Remaining != 0 {
+		t.Fatal("无读数的周窗口不应遮住零次余额")
+	}
+}

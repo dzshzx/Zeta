@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -27,15 +28,38 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 		return nil, errGone
 	}
 	lang := cmp.Or(strings.TrimSpace(r.Lang), m.deps.Coord.langOf(client))
+	var file, preview string
 	v, err := c.Call(func() (any, error) {
 		text, err := c.toolDetailText(r.StepID, r.SubagentID, r.PromptID, lang)
 		if err != nil {
 			return nil, err
 		}
+		if r.SubagentID == "" && r.PromptID == "" && c.harness == sessionproto.HarnessClaude {
+			if s, ok := findWorkToolStep(c.r.Items, r.StepID); ok && s.ResultInDetail {
+				preview = s.Result
+				if savedMCP.MatchString(preview) {
+					file = c.deps.Store.sessionFile(c.session)
+				}
+			}
+		}
 		return toolDetailReply{Text: text}, nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if preview != "" {
+		result := preview
+		if file != "" {
+			if full := mcpFullResult(file, preview); full != "" {
+				result = savedMCP.FindStringSubmatch(preview)[1] + "\n\n" + full
+			}
+		}
+		detail := v.(toolDetailReply)
+		if detail.Text != "" {
+			detail.Text += "\n\n"
+		}
+		detail.Text += result
+		return detail, nil
 	}
 	return v, nil
 }

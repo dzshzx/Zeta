@@ -364,7 +364,7 @@ func (b *bridge) finishWatcherIfIdle() bool {
 	idle := true
 	if !b.RunOnLoop(func() {
 		if !b.Closing.Load() {
-			if len(b.unresolvedSubagents) > 0 {
+			if len(b.unresolvedSubagents) > 0 || len(b.pendingCommands()) > 0 {
 				idle = false
 				return
 			}
@@ -387,6 +387,7 @@ func (b *bridge) pollAsyncTasks() {
 	if b.agyDir == "" {
 		return
 	}
+	b.discoverBackgroundCommands()
 	parent, agentIDs, bashIDs := b.collectAsyncTaskIDs()
 	b.pollAsyncAgentIDs(parent, agentIDs)
 	b.pollAsyncBgCommandIDs(parent, bashIDs)
@@ -581,16 +582,16 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		}
 	}
 	var bashOutcomes map[string]string
-	if stopReason != "cancelled" && b.agyDir != "" && len(bashIDs) > 0 {
+	if b.agyDir != "" && len(bashIDs) > 0 {
 		bashOutcomes = agystore.ParentBgCommandEnds(b.agyDir, parent, bashIDs)
 	}
 	var toFinish []reconciledTask
 	for _, snap := range snaps {
 		if snap.taskType == "local_bash" {
-			if stopReason == "cancelled" || b.agyDir == "" {
-				toFinish = append(toFinish, reconciledTask{id: snap.id, status: fallbackStatus})
-			} else if st := bashOutcomes[snap.id]; st != "" {
+			if st := bashOutcomes[snap.id]; st != "" {
 				toFinish = append(toFinish, reconciledTask{id: snap.id, status: st})
+			} else if stopReason == "cancelled" || b.agyDir == "" {
+				toFinish = append(toFinish, reconciledTask{id: snap.id, status: fallbackStatus})
 			}
 			continue
 		}

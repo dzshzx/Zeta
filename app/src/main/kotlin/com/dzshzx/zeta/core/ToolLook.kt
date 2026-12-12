@@ -29,6 +29,7 @@ data class ToolLook(
     val path: String = "",
     /** 核心是否保存着该步骤/确认的展开详情文本，点开时按 `conv.tool_detail` 懒加载。 */
     val hasDetail: Boolean = false,
+    val resultInDetail: Boolean = false,
 ) {
     /** 标题用界面语言说出来；核心没给标题时是「工具」。 */
     fun titleSaid(): String =
@@ -49,6 +50,7 @@ data class ToolLook(
                 phoneArgs = o.obj("phone_args"),
                 path = o.str("path").orEmpty(),
                 hasDetail = o.bool("has_detail") == true,
+                resultInDetail = o.bool("result_in_detail") == true,
             )
     }
 }
@@ -59,6 +61,7 @@ internal data class ToolDetailCacheKey(
     val subagentId: String,
     val stepId: String,
     val promptId: String,
+    val resultInDetail: Boolean = false,
 )
 
 /** 单个会话内缓存按需取回的工具展开详情文本，退出或重连清理对话时清空。 */

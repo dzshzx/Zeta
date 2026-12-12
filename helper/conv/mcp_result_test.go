@@ -1,0 +1,104 @@
+package conv
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
+)
+
+func TestMCPResultReplayAndFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "session.jsonl")
+	path := filepath.Join(dir, "session", "tool-results", "mcp-task-result-123-abc.txt")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	full := strings.Repeat("a", 50000) + "Z"
+	if err := os.WriteFile(path, []byte(full), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	preview := "a… [truncated]\n\n[The complete 50001-character output was saved to " + path + "; read or search it for the portion truncated above.]"
+	notice := "<task-notification>\n<task-id>k1</task-id>\n<status>completed</status>\n<summary>MCP task k1 (probe/large) completed.</summary>\n<result>\n" + preview + "\n</result>\n</task-notification>"
+	line, _ := json.Marshal(map[string]any{"type": "user", "turnOrigin": "task_notification", "message": map[string]string{"content": notice}})
+	if err := os.WriteFile(file, append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notices := mcpNotices(file)
+	if len(notices) != 1 {
+		t.Fatal("未从真实来源读取结果")
+	}
+	events := []HistoryEvent{histToolUse("msg", "tool", "mcp__probe__large", "{}"), histToolResult("tool", `MCP tool "probe/large" is still running after 1s. It was moved to the background as task k1 and keeps running`, false, "")}
+	live := readHistory(HistoryResult{Events: events}, file, "", false).reducer
+	if !live.ApplyMCPNotice(notices[0]) || live.ApplyMCPNotice(notices[0]) {
+		t.Fatal("通知应只接收一次")
+	}
+	events = append(events, HistoryEvent{Type: "system", Subtype: "mcp_result", Text: notice})
+	history := readHistory(HistoryResult{Events: events}, file, "", false).reducer
+	for _, items := range [][]*transcript.Item{live.Items, history.Items} {
+		step, ok := findWorkToolStep(items, "tool")
+		if !ok || step.Result != preview || !step.ResultInDetail || !step.HasDetail {
+			t.Fatal("实时或回放未保留结果预览")
+		}
+	}
+	if mcpFullResult(file, preview) != full {
+		t.Fatal("未读取完整结果")
+	}
+	if mcpFullResult(filepath.Join(dir, "other.jsonl"), preview) != "" {
+		t.Fatal("跨会话读取")
+	}
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path+".old", path); err != nil {
+		t.Fatal(err)
+	}
+	if mcpFullResult(file, preview) != "" {
+		t.Fatal("不应跟随符号链接")
+	}
+}
+
+func TestBackgroundMCPDetailRPC(t *testing.T) {
+	h := newHarness(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "demo.jsonl")
+	path := filepath.Join(dir, "demo", "tool-results", "mcp-task-result-12-xyz.txt")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	full := strings.Repeat("a", 50000) + "Z"
+	if err := os.WriteFile(path, []byte(full), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.m.deps.Store.SessionFile = func(string) string { return file }
+	h.call(1, "conv.open", map[string]any{"conv": "w", "cwd": "/w", "options": map[string]any{"lean_steps": true, "step_patch": true}})
+	h.call(1, "conv.send", map[string]any{"conv": "w", "text": "go"})
+	c, l := h.conv(1, "w"), h.link(0)
+	h.feed(c, l, initLine("demo"),
+		`{"type":"assistant","message":{"id":"msg","content":[{"type":"tool_use","id":"tool","name":"mcp__probe__large","input":{"mode":"test"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool","content":[{"type":"text","text":"MCP tool \"probe/large\" is still running after 1s. It was moved to the background as task k1 and keeps running"}]}]}}`)
+	key := h.state(1, "key")
+	detail := func() string {
+		return h.call(3, "conv.tool_detail", map[string]any{"key": key, "step_id": "tool"}).(toolDetailReply).Text
+	}
+	if strings.Contains(detail(), path) {
+		t.Fatal("完成前不应有文件引用")
+	}
+	preview := "preview\n[The complete 50001-character output was saved to " + path + "; read or search it for the portion truncated above.]"
+	notice := "<task-notification>\n<task-id>k1</task-id>\n<status>completed</status>\n<summary>MCP task k1 (probe/large) completed.</summary>\n<result>\n" + preview + "\n</result>\n</task-notification>"
+	line, _ := json.Marshal(map[string]any{"type": "user", "turnOrigin": "task_notification", "message": map[string]string{"content": notice}})
+	if err := os.WriteFile(file, append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"k1","status":"completed","summary":"probe/large","mcp_task":{}}`)
+	waitFor(t, "MCP 详情包含原文件路径和全文", func() bool { return strings.HasSuffix(detail(), path+"\n\n"+full) })
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(detail(), preview) {
+		t.Fatal("原文件失效后应保留预览和路径")
+	}
+}

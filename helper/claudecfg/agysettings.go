@@ -226,7 +226,7 @@ func mutateJSONMapFor(path, displayPath string, fn func(map[string]any) error) e
 			return err
 		}
 		buf = append(buf, '\n')
-		if _, err := store(path, buf, expected, ""); err == ErrConflict {
+		if _, err := storeConfig(path, buf, expected); err == ErrConflict {
 			continue
 		} else {
 			return err

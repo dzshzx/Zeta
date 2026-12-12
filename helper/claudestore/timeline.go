@@ -126,6 +126,12 @@ func (r *historyReader) record(o fsutil.Obj, number int) {
 		r.user(o, attachment["prompt"], number, row)
 		return
 	}
+	if kind == "user" && o["turnOrigin"] == "task_notification" && !fsutil.Truthy(o["isSidechain"]) {
+		if text := fsutil.AsString(fsutil.AsObj(o["message"])["content"]); strings.Contains(text, "<summary>MCP task ") {
+			r.add(conv.HistoryEvent{Type: "system", Subtype: "mcp_result", Text: text}, row)
+			return
+		}
+	}
 	if (kind != "user" && kind != "assistant") || fsutil.Truthy(o["isSidechain"]) || fsutil.Truthy(o["isMeta"]) {
 		return
 	}

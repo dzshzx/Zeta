@@ -126,8 +126,16 @@ func FormatExtra(e coreapi.QuotaExtra, subscription string) ExtraDisplay {
 	return withUsedPercent(formatMonetaryExtra(e))
 }
 
-// PercentLabel 是额度窗口已用百分比的显示文字（带百分号，按上游读数精度最多 2 位小数）。各端显示额度百分比都用它，不自己拼百分号。
-func PercentLabel(w coreapi.QuotaWindow) string { return locales.AccountsPercent(w.PercentText()) }
+// WindowLabel 给出窗口读数。次数为零时仍显示次数，不换算成比例。
+func WindowLabel(w coreapi.QuotaWindow) string {
+	if w.Unavailable {
+		return locales.AccountsQuotaMissing()
+	}
+	if w.Remaining != nil {
+		return locales.AccountsQuotaCount(strconv.FormatInt(*w.Remaining, 10))
+	}
+	return locales.AccountsPercent(w.PercentText())
+}
 
 // withUsedPercent 在副行末尾带上已用百分比。额外用量的比例是服务端给的浮点或按金额算出的，没有整数步长，按最多 2 位小数显示。
 func withUsedPercent(d ExtraDisplay) ExtraDisplay {

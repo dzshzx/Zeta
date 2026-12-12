@@ -332,7 +332,7 @@ func TestParseUsagePrefersPreciseReadings(t *testing.T) {
 func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 	initialRaw, err := MarshalUsagePayload("codex", "ChatGPT Pro", []UsageRow{
 		NewUsageRow("session", "session", "", 18000, 20, "2026-11-21T17:00:00Z"),
-		{Kind: "weekly_all", Group: "weekly", WindowSeconds: 604800, Percent: 35, ResetsAt: "2026-11-28T17:00:00Z", Active: true},
+		{Kind: "weekly_all", Group: "weekly", WindowSeconds: 604800, Percent: new(35.0), ResetsAt: "2026-11-28T17:00:00Z", Active: true},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)

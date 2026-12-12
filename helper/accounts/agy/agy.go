@@ -336,10 +336,6 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
 	path := agySettingsPath(home)
-	mode := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	}
 	obj, existed, err := loadAgySettingsMap(path)
 	if err != nil {
 		return err
@@ -351,7 +347,7 @@ func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, 
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(path, append(encoded, '\n'), mode)
+	return atomicfile.Write(path, append(encoded, '\n'), 0o600)
 }
 
 func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {

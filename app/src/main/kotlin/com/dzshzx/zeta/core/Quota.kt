@@ -12,10 +12,10 @@ enum class QuotaSeverity {
 @Immutable
 data class QuotaWindow(
     val label: String,
-    /** 已用百分比的显示文字（带百分号，按上游读数精度最多 2 位小数），由中枢写好，界面原样显示。 */
+    /** 已用百分比、剩余次数或额度数据不可用，由中枢写好，界面原样显示。 */
     val percent: String,
     /** 已用比例，通常 0～1；超过上限后偶尔会大于 1。 */
-    val used: Double,
+    val used: Double?,
     val severity: QuotaSeverity,
     /** 「45 分钟后重置」「周六 01:00 重置」；不知道重置时刻时为空。 */
     val reset: String = "",

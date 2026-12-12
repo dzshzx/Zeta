@@ -111,6 +111,8 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 	r := transcript.New(prefix)
 	for _, ev := range res.Events {
 		switch {
+		case ev.Type == "system" && ev.Subtype == "mcp_result":
+			r.ApplyMCPNotice(ev.Text)
 		case ev.Type == "system" && ev.Subtype == "compact_boundary":
 			r.AddNoticeMsg(usage.CompactNotice(ev.Raw), false)
 		case ev.Type == "system" && ev.Subtype == "hook_context":

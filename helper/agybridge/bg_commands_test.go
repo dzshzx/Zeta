@@ -177,6 +177,9 @@ func TestManageTaskStatusInferSubagentIsolationAndClear(t *testing.T) {
 	if st, done := parseManageTaskStatus("Status: DONE\nCommand exited with code 2.\n"); !done || st != "failed" {
 		t.Fatalf("DONE with code 2 = (%q, %v), want failed/true", st, done)
 	}
+	if st, done := parseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log"); done || st != "" {
+		t.Fatalf("缺退出码不应判成功: %q", st)
+	}
 	if got := inferFromInputKeysFor(map[string]any{"Action": "kill", "TaskId": "s/task-1"}, "other", "", ""); got != "manage_task" {
 		t.Fatalf("infer manage_task = %q", got)
 	}
@@ -262,5 +265,77 @@ func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
 	r2, _ := resps[2]["response"].(map[string]any)
 	if r2["subtype"] != "error" {
 		t.Fatalf("req-missing = %v, want error", resps[2])
+	}
+}
+
+func TestManageTaskCompletionOrder(t *testing.T) {
+	for _, tc := range []struct{ name, receipt, code, want string }{
+		{"natural", "Skipped killing", "0", "completed"},
+		{"failed", "Task \"ID\" is not running (status: DONE); nothing to kill.", "7", "failed"},
+		{"empty", "", "7", "failed"},
+		{"cancelled", "Task \"ID\" cancelled.", "", "stopped"},
+	} {
+		for _, diskFirst := range []bool{false, true} {
+			t.Run(tc.name, func(t *testing.T) {
+				var out, acp bytes.Buffer
+				b := newTestBridge(&out, &acp)
+				b.agyDir = t.TempDir()
+				b.curStream = b.newTurnStream()
+				sid := b.SessionID()
+				id := sid + "/task-2"
+				path := agystore.TranscriptPath(b.agyDir, sid)
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				lines := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"sleep 2\""}}]}
+{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + id + `"}
+`
+				writeLog := func() {
+					t.Helper()
+					if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				writeLog()
+				b.onToolUpdate(json.RawMessage(`{"toolCallId":"cmd","name":"run_command","status":"in_progress","rawInput":{"CommandLine":"sleep 2"}}`))
+				b.pollAsyncTasks()
+				if b.activeTasks[id] == nil {
+					t.Fatal("未从记录发现后台任务")
+				}
+				receipt := strings.ReplaceAll(tc.receipt, "ID", id)
+				if tc.code != "" {
+					lines += `{"step_index":3,"source":"SYSTEM","type":"SYSTEM_MESSAGE","content":"[Message] sender=` + id + ` content=Task id \"` + id + `\" finished with result:\nCommand exited with code ` + tc.code + `."}` + "\n"
+				} else {
+					lines += `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"manage_task","args":{"Action":"kill","TaskId":"` + id + `"}}]}
+{"step_index":4,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nTask \"` + id + `\" cancelled."}
+`
+				}
+				if diskFirst {
+					writeLog()
+					b.pollAsyncTasks()
+				}
+				tr := &trackedTool{name: "manage_task", rawInput: json.RawMessage(`{"Action":"kill","TaskId":"` + id + `"}`)}
+				b.applyManageTaskUpdate(tr, receipt)
+				if !diskFirst && tc.code != "" && b.activeTasks[id] == nil {
+					t.Fatal("跳过停止不应提前发通知")
+				}
+				writeLog()
+				b.pollAsyncTasks()
+				b.applyManageTaskUpdate(tr, receipt)
+				b.pollAsyncTasks()
+				n := 0
+				for _, e := range decodeLines(t, &out) {
+					if e["subtype"] == "task_notification" {
+						n++
+						if e["status"] != tc.want {
+							t.Fatalf("终态 %v，期望 %s", e, tc.want)
+						}
+					}
+				}
+				if n != 1 {
+					t.Fatalf("收到 %d 次通知", n)
+				}
+			})
+		}
 	}
 }

@@ -119,6 +119,7 @@ type agyUsageGroup struct {
 
 type agyUsageBucket struct {
 	Window            string   `json:"window"`
+	RemainingAmount   *int64   `json:"remaining_amount"`
 	RemainingFraction *float64 `json:"remaining_fraction"`
 	ResetTime         string   `json:"reset_time"`
 }
@@ -169,9 +170,6 @@ func buildOutRows(groups []agyUsageGroup) []accounts.UsageRow {
 		scope := mapAgyGroupScope(rawName)
 		limitID := mapAgyGroupLimitID(rawName, scope)
 		for _, b := range g.Buckets {
-			if b.RemainingFraction == nil {
-				continue
-			}
 			rows = append(rows, bucketToOutRow(scope, limitID, b))
 		}
 	}
@@ -179,11 +177,20 @@ func buildOutRows(groups []agyUsageGroup) []accounts.UsageRow {
 }
 
 func bucketToOutRow(scope, limitID string, b agyUsageBucket) accounts.UsageRow {
-	rem := *b.RemainingFraction
 	kind, group, winSec := mapAgyBucketWindow(b.Window, scope)
-	// Antigravity remaining_fraction 为连续浮点比例，显式步长为 0。
-	return accounts.NewUsageRow(kind, group, scope, winSec, (1.0-rem)*100.0, cleanAgyResetTime(b.ResetTime)).
-		WithMeta(limitID, 0)
+	row := accounts.NewUsageRow(kind, group, scope, winSec, 0, cleanAgyResetTime(b.ResetTime)).WithMeta(limitID, 0)
+	if b.RemainingFraction != nil {
+		*row.Percent = accounts.ClampPercent((1 - *b.RemainingFraction) * 100)
+	} else {
+		row.Percent = nil
+		row.Step = nil
+		if b.RemainingAmount != nil && *b.RemainingAmount >= 0 {
+			row.Remaining = b.RemainingAmount
+		} else {
+			row.Unavailable = true
+		}
+	}
+	return row
 }
 
 func mapAgyGroupLimitID(rawName, scope string) string {
@@ -202,26 +209,26 @@ func markDefaultActive(rows []accounts.UsageRow) {
 	if len(rows) == 0 {
 		return
 	}
-	bestWeekly, bestAll := -1, 0
-	for i := range rows {
-		if rows[i].Group == "weekly" {
-			if rows[i].ScopeName() == "Gemini" {
-				rows[i].Active = true
-				return
-			}
-			if bestWeekly < 0 || rows[i].Percent > rows[bestWeekly].Percent {
-				bestWeekly = i
-			}
+	best := 0
+	rank := func(r accounts.UsageRow) int {
+		if r.Unavailable {
+			return 0
 		}
-		if rows[i].Percent > rows[bestAll].Percent {
-			bestAll = i
+		if r.Group != "weekly" {
+			return 1
+		}
+		if r.ScopeName() == "Gemini" {
+			return 3
+		}
+		return 2
+	}
+	for i, r := range rows {
+		prev := rows[best]
+		if rank(r) > rank(prev) || (rank(r) == rank(prev) && r.Percent != nil && prev.Percent != nil && *r.Percent > *prev.Percent) {
+			best = i
 		}
 	}
-	if bestWeekly >= 0 {
-		rows[bestWeekly].Active = true
-		return
-	}
-	rows[bestAll].Active = true
+	rows[best].Active = true
 }
 
 func mapAgyGroupScope(raw string) string {

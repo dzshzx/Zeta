@@ -273,6 +273,8 @@
   "accountsExtraMonthlyUsedOfLimit": "Used {used} / {limit} this month",
   "accountsExtraLimit": "Limit {amount}",
   "accountsExtraNoMonthlyLimit": "No monthly limit",
+  "accountsQuotaMissing": "Quota unavailable",
+  "accountsQuotaCount": "{count} remaining",
   "accountsPercent": "{percent}%",
   "accountsExtraUsedPercent": "{percent} used",
   "accountsExtraDetailPercent": "{detail} ({percent})",

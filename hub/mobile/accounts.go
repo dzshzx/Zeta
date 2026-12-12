@@ -82,11 +82,11 @@ type QuotaView struct {
 // WindowView 是一个额度窗口：名字、已用百分比（Percent 是显示用的文字，带百分号，按上游读数精度最多 2 位小数，
 // 见 accounts.PercentLabel）、已用比例、程度（normal、warning、critical）、什么时候重置。
 type WindowView struct {
-	Label    string  `json:"label"`
-	Percent  string  `json:"percent"`
-	Used     float64 `json:"used"`
-	Severity string  `json:"severity"`
-	Reset    string  `json:"reset"`
+	Label    string   `json:"label"`
+	Percent  string   `json:"percent"`
+	Used     *float64 `json:"used"`
+	Severity string   `json:"severity"`
+	Reset    string   `json:"reset"`
 }
 
 // ExtraView 是开着的额外付费额度：Label、Amount（主值，优先显示剩余额度）与 Detail（副行说明）均由中枢按界面语言写好，
@@ -391,7 +391,7 @@ func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
 		return v
 	}
 	window := func(w coreapi.QuotaWindow) WindowView {
-		return WindowView{Label: w.LabelIn(locale), Percent: accounts.PercentLabel(w), Used: w.Used, Severity: w.Severity.String(),
+		return WindowView{Label: w.LabelIn(locale), Percent: accounts.WindowLabel(w), Used: w.Ratio(), Severity: w.Severity.String(),
 			Reset: accounts.ResetText(w.ResetsAt, now)}
 	}
 	for _, w := range s.Windows {

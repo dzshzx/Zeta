@@ -857,7 +857,9 @@ private fun rememberWorkStepDetail(
         // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
         is ToolStep -> {
             val presented = rememberToolDetail(step, load = expanded)
-            if (expanded || presented != null) toolDetail(presented.orEmpty(), step.resultSaid())
+            if (step.look.resultInDetail && !presented.isNullOrEmpty()) presented
+            else if (expanded || presented != null)
+                toolDetail(presented.orEmpty(), step.resultSaid())
             else ""
         }
     }
