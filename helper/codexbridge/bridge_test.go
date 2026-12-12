@@ -1294,6 +1294,7 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 		})
 		h.srv.on("thread/start", func(id, _ json.RawMessage) {
 			startCalls++
+			h.notifyRaw("thread/name/updated", `{"threadId":"thr-forked","threadName":"迟到的旧标题"}`)
 			h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": "thr-new"}})
 		})
 
@@ -2248,6 +2249,9 @@ func TestCodexModeModelSwitch(t *testing.T) {
 		}
 		b.currentModel = "sol"
 		p := b.turnChoicesLocked().params()
+		if b.sentEffort != mode || b.turnChoicesLocked().params()["effort"] != p["effort"] {
+			t.Fatal("尚未成功开轮，重试时丢失了思考强度")
+		}
 		if p["serviceTier"] != "priority" {
 			t.Fatal(p)
 		}

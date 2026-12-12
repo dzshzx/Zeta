@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -83,10 +84,17 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	if stamp == "" || (snap.AccountID != "" && !snap.matchesAccount(stamp)) {
+		return nil, locales.Err("errNoSubscription")
+	}
 	if snap.Email != "" || snap.PlanType != "" {
-		SaveCurrentMeta(home, snap.Email, formatPlanType(snap.PlanType))
+		SaveCurrentMeta(home, stamp, snap.Email, formatPlanType(snap.PlanType))
 	}
 	return formatUsageSnapshot(snap, stamp)
+}
+
+func (snap AppServerSnapshot) matchesAccount(stamp string) bool {
+	return stamp != "" && slotstore.AccountKey(snap.AccountID, "") == stamp && (snap.AccountType == "" || snap.AccountType == "chatgpt")
 }
 
 // formatUsageSnapshot 将 AppServerSnapshot 归一化为 accounts.ParseUsage 兼容的 JSON 载荷。
@@ -106,6 +114,9 @@ func FormatUsageAndMetaFromRaw(stamp string, accountRaw, rateLimitsRaw json.RawM
 	snap, err := parseRawUsageSnapshot(accountRaw, rateLimitsRaw)
 	if err != nil {
 		return nil, "", "", err
+	}
+	if stamp != "" && !snap.matchesAccount(stamp) {
+		return nil, "", "", locales.Err("errNoSubscription")
 	}
 	formatted, err = formatUsageSnapshot(snap, stamp)
 	if err != nil {
@@ -658,24 +669,20 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 func ConsumeResetCredit(ctx context.Context, home, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
 	defer cancel()
-	return NewQuotaStore(home).WithResetCredit(key, func() (string, error) {
+	return NewQuotaStore(home).WithResetCredit(key, func(stamp string) (string, error) {
 		return withAppServer(ctx, home, func(ctx context.Context, w io.Writer, r io.Reader) (string, error) {
-			return runResetCredit(ctx, w, r, key, ReadAuthStatus(home).AccountID)
+			return runResetCredit(ctx, w, r, key, stamp)
 		})
 	})
 }
 
-func runResetCredit(ctx context.Context, w io.Writer, r io.Reader, key, accountID string) (string, error) {
+func runResetCredit(ctx context.Context, w io.Writer, r io.Reader, key, stamp string) (string, error) {
 	scanner, snap, err := startAccountSession(ctx, w, r)
 	if err != nil {
 		return "", err
 	}
 	// 工作区资料缺失时 account/read 可能失败，额度响应本身也能核对账号。
-	verified := snap.AccountType == "chatgpt"
-	if snap.AccountID != "" {
-		verified = snap.AccountID == accountID && (snap.AccountType == "" || snap.AccountType == "chatgpt")
-	}
-	if !verified || key == "" || snap.ResetCredits == nil {
+	if !snap.matchesAccount(stamp) || key == "" || snap.ResetCredits == nil {
 		return "", locales.Err("errNoSubscription")
 	}
 	if *snap.ResetCredits == 0 {

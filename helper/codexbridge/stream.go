@@ -592,10 +592,11 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 
 func (b *bridge) onThreadNameUpdated(raw json.RawMessage) {
 	var p struct {
+		ThreadID   string `json:"threadId"`
 		ThreadName string `json:"threadName"`
 		Name       string `json:"name"`
 	}
-	if json.Unmarshal(raw, &p) != nil {
+	if json.Unmarshal(raw, &p) != nil || p.ThreadID == "" || p.ThreadID != b.SessionID() {
 		return
 	}
 	b.updateThreadName(cmp.Or(p.ThreadName, p.Name))

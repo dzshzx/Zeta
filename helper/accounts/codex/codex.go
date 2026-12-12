@@ -144,7 +144,9 @@ func CurrentRelay(home string) string { return store.CurrentRelay(home) }
 func ActiveRelayEnv(home string) map[string]string { return store.ActiveRelayEnv(home) }
 
 // SaveCurrentMeta 将 account/read 报出的真实邮箱与套餐名按稳定账号键持久化到 state.json。
-func SaveCurrentMeta(home, email, plan string) { store.SaveCurrentMeta(home, email, plan) }
+func SaveCurrentMeta(home, stamp, email, plan string) {
+	store.SaveMetaForAccount(home, stamp, email, plan)
+}
 
 // CurrentAccount 返回当前活跃 Codex 账号或中转的名字、稳定账号身份键与是否为中转。
 func CurrentAccount(home string) (name, accountID string, isRelay bool) {

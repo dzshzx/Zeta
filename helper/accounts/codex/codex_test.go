@@ -353,7 +353,7 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 	if err != nil || name1 != "codex-a" {
 		t.Fatalf("Save = (%q, %v)", name1, err)
 	}
-	SaveCurrentMeta(home1, "dev@example.com", "ChatGPT Pro")
+	SaveCurrentMeta(home1, NewQuotaStore(home1).LoginStamp(), "dev@example.com", "ChatGPT Pro")
 	idBefore := store.ActiveAccountID(home1)
 	wantID := slotstore.AccountKey("acct-codex-01", "")
 	if idBefore != wantID || NewQuotaStore(home1).LoginStamp() != wantID {
@@ -420,7 +420,7 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 	home2 := t.TempDir()
 	host2 := NewHost(home2, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
 	writeAuthFile(t, home2, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-meta-1","access_token":"tok-2"}}`)
-	SaveCurrentMeta(home2, "meta@example.com", "ChatGPT Plus")
+	SaveCurrentMeta(home2, NewQuotaStore(home2).LoginStamp(), "meta@example.com", "ChatGPT Plus")
 	listed2, err := host2.List(ctx)
 	if err != nil || listed2.Current == nil || listed2.Current.Email != "meta@example.com" || listed2.Current.Plan != "ChatGPT Plus" {
 		t.Fatalf("无槽位 SaveCurrentMeta 回填失败：%+v (%v)", listed2.Current, err)
