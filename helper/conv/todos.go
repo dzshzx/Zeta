@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"strconv"
@@ -24,13 +25,11 @@ import (
 // 接着旧会话时，没载入的更早历史里的清单工具调用在读历史时一并给出（todo_seed），先套用它们。
 // 清单的一项是 sessionproto.Todo，客户端照它解。
 
-// todoTools 是清单工具。
 var todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
 
 // createdID 认 TaskCreate 的结果里给的编号。
 var createdID = regexp.MustCompile(`^Task #(\S+) created successfully`)
 
-// todosOf 是 seed（没载入的历史里的清单工具调用）接上列表 items 以后最新的清单；没有清单时是空的。
 func todosOf(seed []*transcript.Step, items []*transcript.Item) []sessionproto.Todo {
 	var b todoBoard
 	for _, s := range seed {
@@ -128,12 +127,11 @@ func ReduceTodoSeed(events []HistoryEvent) []*transcript.Step {
 	return b.Steps()
 }
 
-// todoBoard 按先后套用清单工具调用。
 type todoBoard struct {
-	tasks    map[string]sessionproto.Todo // 已拿到编号的任务
-	order    []string                     // 它们新建的先后
-	creating []sessionproto.Todo          // 发出了、还没拿到编号的 TaskCreate（键是工具调用的 id）
-	written  []sessionproto.Todo          // 最后一次 TodoWrite 的整份清单
+	tasks    map[string]sessionproto.Todo
+	order    []string
+	creating []sessionproto.Todo // 发出了、还没拿到编号的 TaskCreate（键是工具调用的 id）
+	written  []sessionproto.Todo // 最后一次 TodoWrite 的整份清单
 }
 
 func (b *todoBoard) apply(s *transcript.Step) {
@@ -159,7 +157,7 @@ func updateSteps(input map[string]any) []sessionproto.Todo {
 	list := []sessionproto.Todo{}
 	for i, v := range all {
 		item, _ := v.(map[string]any)
-		title := or(str(item, "title"), str(item, "content"))
+		title := cmp.Or(str(item, "title"), str(item, "content"))
 		if title == "" {
 			continue
 		}
@@ -195,18 +193,17 @@ func todoWrite(input map[string]any) []sessionproto.Todo {
 			continue
 		}
 		list = append(list, sessionproto.Todo{Key: "todo-" + strconv.Itoa(i), Content: content,
-			ActiveForm: or(str(item, "activeForm"), content), Status: or(todoStatus(str(item, "status")), sessionproto.TodoPending)})
+			ActiveForm: cmp.Or(str(item, "activeForm"), content), Status: cmp.Or(todoStatus(str(item, "status")), sessionproto.TodoPending)})
 	}
 	return list
 }
 
 func (b *todoBoard) create(s *transcript.Step, input map[string]any) {
-	subject := or(str(input, "subject"), str(input, "title"), str(input, "name"))
+	subject := cmp.Or(str(input, "subject"), str(input, "title"), str(input, "name"))
 	if subject == "" {
 		return
 	}
-	t := sessionproto.Todo{Content: subject, ActiveForm: or(str(input, "activeForm"), str(input, "active_form"), subject), Status: sessionproto.TodoPending}
-	// 上一份清单已经全部做完：这是一份新清单
+	t := sessionproto.Todo{Content: subject, ActiveForm: cmp.Or(str(input, "activeForm"), str(input, "active_form"), subject), Status: sessionproto.TodoPending}
 	if len(b.creating) == 0 && len(b.order) > 0 && b.allDone() {
 		b.tasks, b.order = nil, nil
 	}
@@ -223,7 +220,7 @@ func (b *todoBoard) create(s *transcript.Step, input map[string]any) {
 }
 
 func (b *todoBoard) update(input map[string]any) {
-	id := or(str(input, "taskId"), str(input, "task_id"), str(input, "id"))
+	id := cmp.Or(str(input, "taskId"), str(input, "task_id"), str(input, "id"))
 	if id == "" {
 		return
 	}
@@ -234,7 +231,7 @@ func (b *todoBoard) update(input map[string]any) {
 	}
 	old, known := b.tasks[id]
 	subject := str(input, "subject")
-	content, code := or(subject, old.Content), ""
+	content, code := cmp.Or(subject, old.Content), ""
 	switch {
 	case content == "":
 		fallback := locales.M("todoUntitled", "id", id)
@@ -242,13 +239,13 @@ func (b *todoBoard) update(input map[string]any) {
 	case subject == "":
 		code = old.ContentCode
 	}
-	active := or(str(input, "activeForm"), str(input, "active_form"))
+	active := cmp.Or(str(input, "activeForm"), str(input, "active_form"))
 	// 原来的进行中说法就是旧标题（没单写过）时，换了标题它也跟着换
 	if active == "" && known && (subject == "" || old.ActiveForm != old.Content) {
 		active = old.ActiveForm
 	}
-	b.put(sessionproto.Todo{Key: id, Content: content, ActiveForm: or(active, content),
-		Status: or(todoStatus(requested), old.Status, sessionproto.TodoPending), ContentCode: code})
+	b.put(sessionproto.Todo{Key: id, Content: content, ActiveForm: cmp.Or(active, content),
+		Status: cmp.Or(todoStatus(requested), old.Status, sessionproto.TodoPending), ContentCode: code})
 }
 
 func (b *todoBoard) put(t sessionproto.Todo) {
@@ -304,21 +301,10 @@ func todoStatus(s string) string {
 	return ""
 }
 
-// str 是 m 里 key 的字符串值，只有空白时当没有。
 func str(m map[string]any, key string) string {
 	s, _ := m[key].(string)
 	if strings.TrimSpace(s) == "" {
 		return ""
 	}
 	return s
-}
-
-// or 是第一个不空的。
-func or(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }

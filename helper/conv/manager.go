@@ -33,10 +33,10 @@ type Manager struct {
 	seq       int
 	all       map[*Conversation]bool
 	bySession map[string]*Conversation
-	byName    map[int]map[string]*Conversation // 客户端 → 它起的名字 → 对话
+	byName    map[int]map[string]*Conversation
 
-	activity         map[*Conversation]sessionActivity // 有会话号、有东西可报的对话的忙闲
-	activityWatchers map[int]bool                      // 订阅了 conv.activity 的客户端
+	activity         map[*Conversation]sessionActivity
+	activityWatchers map[int]bool
 
 	stopOnce  sync.Once
 	stopSweep chan struct{}
@@ -67,7 +67,6 @@ func NewManager(deps Deps, send Send) *Manager {
 	return m
 }
 
-// stopSweeper 停止定时清扫 goroutine 并等它退出；重复调用安全。
 func (m *Manager) stopSweeper() {
 	m.stopOnce.Do(func() { close(m.stopSweep) })
 	<-m.sweepDone
@@ -105,15 +104,15 @@ type request struct {
 	Hint        string              `json:"hint"`
 	Target      string              `json:"target"` // 条目 id：conv.rewrite、conv.drop、conv.code_changes、conv.restore_code 指的那条用户消息
 	Drop        bool                `json:"drop"`
-	As          string              `json:"as"`           // conv.fork：新对话在这个客户端里的名字
-	Last        string              `json:"last"`         // conv.fork：从这一项所在那一轮之后分支
-	ToolUseID   string              `json:"tool_use_id"`  // conv.subagent：发起这个子代理的 Agent 调用
-	Resend      bool                `json:"resend"`       // conv.rewrite、conv.restore_code：照 target 原样重发
-	ExtraDirs   []string            `json:"extra_dirs"`   // conv.set_extra_dirs
-	Sandbox     bool                `json:"sandbox"`      // conv.set_sandbox
-	On          bool                `json:"on"`           // conv.ultracode
-	Name        string              `json:"name"`         // conv.artifact_read；conv.mcp_* 的服务器名
-	Enabled     bool                `json:"enabled"`      // conv.mcp_toggle
+	As          string              `json:"as"`          // conv.fork：新对话在这个客户端里的名字
+	Last        string              `json:"last"`        // conv.fork：从这一项所在那一轮之后分支
+	ToolUseID   string              `json:"tool_use_id"` // conv.subagent：发起这个子代理的 Agent 调用
+	Resend      bool                `json:"resend"`      // conv.rewrite、conv.restore_code：照 target 原样重发
+	ExtraDirs   []string            `json:"extra_dirs"`  // conv.set_extra_dirs
+	Sandbox     bool                `json:"sandbox"`     // conv.set_sandbox
+	On          bool                `json:"on"`          // conv.ultracode
+	Name        string              `json:"name"`        // conv.artifact_read；conv.mcp_* 的服务器名
+	Enabled     bool                `json:"enabled"`
 	CallbackURL string              `json:"callback_url"` // conv.mcp_login_callback：登录后浏览器最后跳到的网址
 	BeforeSeq   int                 `json:"beforeSeq"`    // conv.swarm_earlier：取严格早于该序号的帖子
 	Limit       int                 `json:"limit"`        // conv.swarm_earlier：单次条数上限
@@ -187,7 +186,6 @@ func (m *Manager) Start(client int, method string, line []byte) (any, error) {
 	return c.Call(func() (any, error) { return handler(c, client, r) })
 }
 
-// watchParam 是请求里的 watch：没写时为 nil。
 func watchParam(line []byte) *bool {
 	var p struct {
 		Watch *bool `json:"watch"`
@@ -229,7 +227,6 @@ func (m *Manager) startSpecial(c *Conversation, client int, method string, r req
 	return v, true, err
 }
 
-// startEarlier 开始载入更早的一页（conv.earlier），接上以后 Pending 才给出结果。
 func startEarlier(c *Conversation, rest bool) (any, error) {
 	v, err := c.Call(func() (any, error) { return c.loadEarlier(rest) })
 	if err != nil {
@@ -263,7 +260,6 @@ func startAsk(c *Conversation, wait time.Duration, ask func() <-chan answer) (an
 	}), nil
 }
 
-// answer 是要等 Claude Code 应答的请求的结果。
 type answer struct {
 	v   any
 	err error
@@ -278,7 +274,6 @@ type askSpec struct {
 // mcpWait 是管理 MCP 服务器的请求最多等多久：重连、登录后换令牌再重连要连远程服务器。
 const mcpWait = 2 * time.Minute
 
-// asks 是要等 Claude Code 应答才回的请求，在外面等。
 var asks = map[string]askSpec{
 	"conv.task_output":  {ask: func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) }},
 	"conv.quota":        {ask: func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() }},
@@ -303,7 +298,6 @@ var asks = map[string]askSpec{
 	}},
 }
 
-// handlers 是各个只改一个对话的请求。
 var handlers = map[string]func(c *Conversation, client int, r request) (any, error){
 	"conv.options": func(c *Conversation, client int, r request) (any, error) {
 		if r.Options == nil {
@@ -392,7 +386,6 @@ func value(r request) string {
 	return *r.Value
 }
 
-// open 打开一个对话：有会话号且核心里已有这个会话时拿到的就是它，否则新建（有会话记录时载入历史）。
 func (m *Manager) open(client int, r request) error {
 	// 只给会话号时核心自己找它的会话记录，客户端不用拼路径
 	if r.File == "" && r.Session != "" {
@@ -416,7 +409,7 @@ func (m *Manager) open(client int, r request) error {
 	}
 	c := m.bySession[r.Session]
 	if r.Key != "" {
-		c = m.byKey(r.Key)
+		c = m.byKeyLocked(r.Key)
 		if c == nil && r.Session == "" {
 			m.mu.Unlock()
 			return errGone
@@ -466,7 +459,6 @@ func (m *Manager) open(client int, r request) error {
 	return nil
 }
 
-// runningUltracode：会话 session 的进程还在跑（对话闲着被释放或核心重启后、看门狗还没收掉它）且开着 Ultracode。
 func (m *Manager) runningUltracode(session string) bool {
 	if session == "" || m.deps.Host.Running == nil {
 		return false
@@ -475,8 +467,7 @@ func (m *Manager) runningUltracode(session string) bool {
 	return ok && meta.Ultracode
 }
 
-// byKey 是标识为 key 的对话（conv.state 的 key）；持着 m.mu 调用。
-func (m *Manager) byKey(key string) *Conversation {
+func (m *Manager) byKeyLocked(key string) *Conversation {
 	for c := range m.all {
 		if c.ID == key {
 			return c
@@ -501,7 +492,6 @@ func (m *Manager) find(client int, name string) *Conversation {
 	return m.byName[client][name]
 }
 
-// release：客户端放开它叫 name 的对话。
 func (m *Manager) release(client int, name string, c *Conversation) {
 	m.mu.Lock()
 	delete(m.byName[client], name)
@@ -618,7 +608,6 @@ func (m *Manager) ForgetSessionEffort(sessions ...string) {
 	_ = m.deps.Store.Efforts.Delete(sessions...)
 }
 
-// sweep 收掉没人拿着、闲着满 releaseAfter 的对话：断开背后的进程，从核心里去掉；留着的核对 Ultracode 还开没开着。
 func (m *Manager) sweep() {
 	m.mu.Lock()
 	all := make([]*Conversation, 0, len(m.all))
@@ -640,14 +629,13 @@ func (m *Manager) sweep() {
 		}
 		if _, ok := m.activity[c]; ok {
 			delete(m.activity, c)
-			m.pushActivity()
+			m.pushActivityLocked()
 		}
 		m.mu.Unlock()
 		c.close()
 	}
 }
 
-// releasable：没人拿着、又闲着满 releaseAfter，断开进程后返回 true。
 func (c *Conversation) releasable(now time.Time) bool {
 	if len(c.holders) > 0 || c.active() {
 		c.idleFrom = time.Time{}
@@ -667,12 +655,10 @@ func (c *Conversation) releasable(now time.Time) bool {
 	return true
 }
 
-// active：在回答、在等用户回应，或者还有去重后的活跃后台任务 / 代理在跑。
 func (c *Conversation) active() bool {
 	return c.busy || len(c.prompts) > 0 || c.activeBackgroundCount() > 0
 }
 
-// sessionChanged：对话拿到了（或换了）会话号，按会话号找对话的地方跟着换。
 func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

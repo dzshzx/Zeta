@@ -13,8 +13,7 @@ type Activity struct {
 	// State：waiting（等用户回应）、answering（这一轮在回答）、background（这一轮答完了，后台任务还在跑）、idle（进程开着、没在干活）；
 	// 进程没了时为空
 	State string `json:"activity,omitempty"`
-	// Tasks 是还在跑的后台任务数
-	Tasks int `json:"tasks,omitempty"`
+	Tasks int    `json:"tasks,omitempty"`
 	// TurnEnd 是最后一轮结束的时刻（Unix 毫秒），客户端拿它算「不在眼前时答完了一轮、还没看」；这个核心里还没结束过一轮时为 0
 	TurnEnd int64 `json:"turn_end,omitempty"`
 	// TurnOutcome 是最后一轮结束的结局（done、stopped、failed、interrupted）；还没结束过一轮时为空
@@ -23,7 +22,6 @@ type Activity struct {
 	TurnPreview string `json:"turn_preview,omitempty"`
 }
 
-// activeBackgroundCount 返回按 AgentID 去重后的当前活跃后台计数（非代理任务 + 去重后的在跑代理集合）。
 func (c *Conversation) activeBackgroundCount() int {
 	nonAgent := 0
 	boardRunning := 0
@@ -118,7 +116,6 @@ func (c *Conversation) activity() Activity {
 	return a
 }
 
-// reportActivity 在每次推送变化时调用：会话号或忙闲变了就告诉对话表。
 func (c *Conversation) reportActivity() {
 	a := c.activity()
 	if a == c.reported && c.session == c.reportedSession {
@@ -130,13 +127,11 @@ func (c *Conversation) reportActivity() {
 	}
 }
 
-// activityMsg 是 conv.activity 推送：每次变了推整份，键是会话号。
 type activityMsg struct {
 	Type     string              `json:"type"`
 	Sessions map[string]Activity `json:"sessions"`
 }
 
-// activityChanged：对话 c 的会话号或忙闲变了。会话号为空（新对话还没拿到）、什么都没有的不列。
 func (m *Manager) activityChanged(c *Conversation, session string, a Activity) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -145,7 +140,7 @@ func (m *Manager) activityChanged(c *Conversation, session string, a Activity) {
 	} else {
 		m.activity[c] = sessionActivity{session, a}
 	}
-	m.pushActivity()
+	m.pushActivityLocked()
 }
 
 type sessionActivity struct {
@@ -153,8 +148,7 @@ type sessionActivity struct {
 	Activity
 }
 
-// pushActivity 把整份忙闲推给全部订阅客户端。持着 m.mu 调用。
-func (m *Manager) pushActivity() {
+func (m *Manager) pushActivityLocked() {
 	if len(m.activityWatchers) == 0 {
 		return
 	}
@@ -172,7 +166,6 @@ func (m *Manager) activityMsg() *activityMsg {
 	return msg
 }
 
-// watchActivity：客户端 client 订阅（或不再订阅）忙闲；订阅时先给它一份整份的。
 func (m *Manager) watchActivity(client int, watch bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

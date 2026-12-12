@@ -95,7 +95,6 @@ const clientMethod = "core.client"
 
 var errUpdateClient = errors.New("客户端与核心的协议版本不一致，请更新 Zeta")
 
-// deviceMax 是 core.client 报的设备名最多几个字（按字符数），多的截掉。
 const deviceMax = 64
 
 // Client 是连着核心的一个客户端（一条连接）。可以当 map 的键，几个 goroutine 同时 Send 也是一行一行整行写出。
@@ -130,7 +129,6 @@ func (c *Client) Lang() string {
 	return c.lang
 }
 
-// introduce 记下 core.client 报的设备名（空白压成一个空格、去掉控制字符，最多 deviceMax 个字）和界面语言。
 func (c *Client) introduce(raw []byte, protocol int) error {
 	var p struct {
 		Protocol int    `json:"protocol"`
@@ -195,7 +193,6 @@ func (c *Client) write(line []byte) error {
 	return nil
 }
 
-// hangUp 断开连接；先关连接，正卡在写上的 Send 随即出错返回，再记下已断开。
 func (c *Client) hangUp() {
 	_ = c.conn.Close()
 	c.mu.Lock()
@@ -322,18 +319,14 @@ func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error
 			}
 			return nil
 		case <-tick.C:
-			if s.idleSince(h) >= idle {
+			if s.observeIdleDuration(h) >= idle {
 				return nil
 			}
 		}
 	}
 }
 
-// idleSince 是没有客户端、处理器也闲着已经多久了：从第一次看到这样算起，有客户端或处理器不闲时清零、返回 0。
-// 所以退出总在真正闲下来之后满 idle，不会因为查得稀早退一个间隔。问处理器时不持着 s.mu，免得和处理器自己的锁绕在一起。
-// 时刻在问过处理器之后才取：不用 ticker 送来的时刻，负载高时那一拍可能在通道里等了一阵，处理器在这期间才闲下来，
-// 拿它当起点会早退出这么久。
-func (s *Server) idleSince(h Handler) time.Duration {
+func (s *Server) observeIdleDuration(h Handler) time.Duration {
 	s.mu.Lock()
 	connected := len(s.clients) > 0
 	s.mu.Unlock()
@@ -341,7 +334,7 @@ func (s *Server) idleSince(h Handler) time.Duration {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !idle || len(s.clients) > 0 { // 问的时候刚连上一个也算不闲
+	if !idle || len(s.clients) > 0 {
 		s.quietAt = time.Time{}
 		return 0
 	}
@@ -382,7 +375,6 @@ func (s *Server) accept(h Handler) error {
 	}
 }
 
-// serveClient 读一个客户端的请求，直到它断开（或核心要退出），然后告诉处理器它走了。
 func (s *Server) serveClient(h Handler, c *Client) {
 	defer s.wg.Done()
 	sc := bufio.NewScanner(c.conn)
@@ -416,7 +408,6 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 		c.Reply(r.ID, nil, err)
 		return
 	}
-	// 手机和同伴工具直接连接核心，不经客户端。
 	switch r.Method {
 	case "phone.tools", "phone.call", "phone.client_closed", "peer.call":
 	default:
@@ -433,7 +424,6 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 	c.Reply(r.ID, result, err)
 }
 
-// stopAccepting 不再接新连接：关掉监听（自己建的套接字文件，关的时候一起删掉）。
 func (s *Server) stopAccepting() {
 	s.mu.Lock()
 	s.closing = true

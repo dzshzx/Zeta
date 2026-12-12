@@ -1,6 +1,7 @@
 package agycfg
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -15,16 +16,9 @@ const (
 	maxMCPCacheEntries = 32
 )
 
-func homeDir(home string) string {
-	if home == "" {
-		return "/"
-	}
-	return home
-}
-
 // ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config。
 func ConfigDir(home string) string {
-	return filepath.Join(homeDir(home), ".gemini", "config")
+	return filepath.Join(cmp.Or(home, "/"), ".gemini", "config")
 }
 
 // MCPConfigPath 是 agy 用户级 MCP 配置 mcp_config.json 的路径。

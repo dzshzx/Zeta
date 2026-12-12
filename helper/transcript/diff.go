@@ -73,47 +73,35 @@ func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {
 	return Hunk{Lines: lines}, true
 }
 
-// diffOf 算出一次工具调用改了什么、客户端该怎么画；不是改文件的工具、参数还没到、没什么可画时为 nil。
-// 工具按两种工具的表认（harnessdef.ToolNamed），参数键也从表里取。patch 是工具结果里的 structuredPatch（Step.Patch）：
-// 有改动（或说新建了文件）时照它画，带真实行号；否则按参数里的新旧内容对比：
-//
-//   - 整份写（harnessdef.ToolWrite）：Content 是整份新内容。还不知道是不是新建的先当作新文件画，结果说是改写已有的文件时换成
-//     Claude Code 给的对比。
-//   - 改一处（ToolEdit）：Edits 里有旧内容的第一对（新内容没给时是删掉）；都没有、只有 Content 时当作整段加上的。
-//   - 改多处（ToolMultiEdit）：Chunks 列表里的每一处，各按 Edits 认。
-//   - 删除（ToolDelete）：Content 是删掉的整份内容。
-//   - 改名（ToolMove）：参数里没有改动，只按 patch 画。
-//
-// 全部替换看 ReplaceAll（改多处时每一处也看）。
 func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff {
 	t, _ := harnessdef.ToolNamed(name)
-	var change func(harnessdef.Tool, string, map[string]any, bool) *Diff
-	switch t.Kind {
-	case harnessdef.ToolWrite:
-		change = writeAsNewFile
-	case harnessdef.ToolEdit:
-		change = singleEditChange
-	case harnessdef.ToolMultiEdit:
-		change = multiEditChange
-	case harnessdef.ToolDelete:
-		change = deletedFile
-	case harnessdef.ToolMove:
-		change = func(harnessdef.Tool, string, map[string]any, bool) *Diff { return nil } // 改了内容时结果里带着对比
-	default:
-		return nil
-	}
 	path := firstNonEmpty(input, t.Path...)
 	if path == "" {
 		return nil
 	}
 	if patch != nil && (len(patch.Hunks) > 0 || patch.Created) {
-		return patchDiff(t, path, input, patch, clipped)
+		switch t.Kind {
+		case harnessdef.ToolWrite, harnessdef.ToolEdit, harnessdef.ToolMultiEdit, harnessdef.ToolDelete, harnessdef.ToolMove:
+			return patchDiff(t, path, input, patch, clipped)
+		default:
+			return nil
+		}
 	}
-	if patch != nil && t.Kind == harnessdef.ToolWrite {
-		// 整份重写已有的文件、内容没变：Claude Code 给的对比是空的，不当新文件画
-		return &Diff{Path: path, Overwrite: true, Numbered: true, Hunks: []Hunk{}}
+	var p *Diff
+	switch t.Kind {
+	case harnessdef.ToolWrite:
+		if patch != nil {
+			// 整份重写已有的文件、内容没变：Claude Code 给的对比是空的，不当新文件画
+			return &Diff{Path: path, Overwrite: true, Numbered: true, Hunks: []Hunk{}}
+		}
+		p = writeAsNewFile(t, path, input, clipped)
+	case harnessdef.ToolEdit:
+		p = singleEditChange(t, path, input, clipped)
+	case harnessdef.ToolMultiEdit:
+		p = multiEditChange(t, path, input, clipped)
+	case harnessdef.ToolDelete:
+		p = deletedFile(t, path, input, clipped)
 	}
-	p := change(t, path, input, clipped)
 	if p == nil || (len(p.Hunks) == 0 && !p.Created) {
 		return nil
 	}
@@ -135,7 +123,6 @@ func patchDiff(t harnessdef.Tool, path string, input map[string]any, patch *Patc
 	}
 }
 
-// wholeText 是整段内容都是 kind（加上的或去掉的），行号从 1 起。
 func wholeText(text, kind string) []Hunk {
 	lines := SplitDiffLines(text)
 	if len(lines) == 0 {
@@ -161,7 +148,6 @@ func writeAsNewFile(t harnessdef.Tool, path string, input map[string]any, clippe
 	return wholeFile(t, path, input, clipped, DiffAdded)
 }
 
-// wholeFile 是整个文件加上（新建）或去掉（删除）的改动，内容在参数里；没给内容时为 nil。
 func wholeFile(t harnessdef.Tool, path string, input map[string]any, clipped bool, kind string) *Diff {
 	raw, ok := firstStrPresent(input, t.Content...)
 	if !ok {
@@ -171,7 +157,6 @@ func wholeFile(t harnessdef.Tool, path string, input map[string]any, clipped boo
 	return &Diff{Path: path, Created: kind == DiffAdded, Numbered: true, Truncated: truncated, Hunks: wholeText(content, kind)}
 }
 
-// editPair 是一处改动的新旧内容：pairs（旧内容键、新内容键）里有旧内容的第一对；新内容没给时是空串（删掉旧内容）。
 func editPair(m map[string]any, pairs [][2]string) (oldText, newText string, ok bool) {
 	for _, pair := range pairs {
 		if o, ok := strPresent(m, pair[0]); ok {
@@ -225,7 +210,6 @@ func multiEditChange(t harnessdef.Tool, path string, input map[string]any, clipp
 	return p
 }
 
-// anyTrue：m 里 keys 有一个是 true。
 func anyTrue(m map[string]any, keys []string) bool {
 	for _, key := range keys {
 		if v, _ := m[key].(bool); v {
@@ -378,8 +362,6 @@ func replaceAllEdits(oldSize, newSize int) []LineEdit {
 	return edits
 }
 
-// myersDiff 是 Myers O((N+M)·D) 差分；超过 maxEdits 步时返回 nil。
-// 每轮仅保留 k ∈ [-d-1, d+1] 的切片用于回溯，空间复杂度 O(D²)。
 func myersDiff(a, b []string, maxEdits int) []LineEdit {
 	n, m := len(a), len(b)
 	if n == 0 || m == 0 {

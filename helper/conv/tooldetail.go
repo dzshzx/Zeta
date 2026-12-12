@@ -22,7 +22,7 @@ type toolDetailReply struct {
 // 不要求连接拿着该对话，走大块连接取详情，避免大参数步骤或完整文件内容堵塞推送流。
 func (m *Manager) toolDetail(client int, r request) (any, error) {
 	m.mu.Lock()
-	c := m.byKey(r.Key)
+	c := m.byKeyLocked(r.Key)
 	m.mu.Unlock()
 	if c == nil {
 		return nil, errGone
