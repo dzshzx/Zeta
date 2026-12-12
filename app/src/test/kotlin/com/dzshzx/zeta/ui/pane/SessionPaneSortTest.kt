@@ -45,9 +45,11 @@ class SessionPaneSortTest : ComposeUiTest() {
             sessionLink = sessionLink,
         )
 
+    private val yesterdayLink = "Claude Code session 昨天发起的 | cwd: /w"
+
     private val defaultSessions =
         listOf(
-            session("昨天发起的", sessionLink = "Claude Code conversation 昨天发起的 | cwd: /w"),
+            session("昨天发起的", sessionLink = yesterdayLink),
             session("今天发起的"),
             session("三天前的"),
         )
@@ -311,7 +313,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         compose.tap(Strings.sidebarCopyLink())
         val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(
-            "Claude Code conversation 昨天发起的 | cwd: /w",
+            yesterdayLink,
             cm.primaryClip?.getItemAt(0)?.text?.toString(),
         )
     }

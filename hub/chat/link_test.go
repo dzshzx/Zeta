@@ -30,9 +30,9 @@ func TestLinkString(t *testing.T) {
 
 func TestLinkTitleClipped(t *testing.T) {
 	got := Link{Session: "s", Title: strings.Repeat("字", 100)}.String()
-	_, title, _ := strings.Cut(got, " | title: ")
-	if want := strings.Repeat("字", linkTitleMax-1) + "…"; title != want {
-		t.Fatalf("标题 %q，要的是 %q", title, want)
+	want := "Claude Code session s | title: " + strings.Repeat("字", linkTitleMax-1) + "…"
+	if got != want {
+		t.Fatalf("会话链接 %q，要的是 %q", got, want)
 	}
 }
 
