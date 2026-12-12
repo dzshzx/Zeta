@@ -31,6 +31,14 @@ func ValidEffort(tool, value string) bool {
 	return slices.Contains(KnownEffortLevels, value) || tool == HarnessCodex && IsCodexMode(value)
 }
 
+// ValidAgentEffort 校验子代理文件里的强度。菜单还要按具体模型声明的档位筛选。
+func ValidAgentEffort(tool, value string) bool {
+	if tool == HarnessCodex {
+		return value == "minimal" || ValidEffort(tool, value)
+	}
+	return tool == HarnessClaude && slices.Contains(EffortLevels, value)
+}
+
 // FallbackEffortLevels 是工具没声明档位时整张拿来当菜单的几档，从低到高：KnownEffortLevels 去掉 none。
 // none（不思考）只有模型自己声明了才列出来，Claude Code、Codex 等不认它的工具不会冒出这一档。
 var FallbackEffortLevels = EffortLevels

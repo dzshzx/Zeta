@@ -13,7 +13,7 @@ import (
 )
 
 // ~/.claude/agents 下的 Subagent 文件：前言写 name、description、model、effort、tools，正文是系统提示词。改写时只重写这几个键，
-// 界面不管的键（color、permissionMode、skills……）按原文行留着。effort 只有 Claude Code 的子代理支持；实测 agy 1.5.20 的
+// 界面不管的键（color、permissionMode、skills……）按原文行留着。Codex 在 TOML 里用 model_reasoning_effort。实测 agy 1.5.20 的
 // 自定义代理前言（AgentFrontmatter）只解析 name、description、model、tools、subagent 等字段，不解析 effort，
 // define_subagent / invoke_subagent 入参也不含 effort（--effort 仅用于主会话），故 Antigravity（~/.gemini/config/agents）
 // 沿用 ExtraKeys 原样留着。
@@ -246,24 +246,16 @@ func agentTargetFor(original, name, ext string) string {
 	return name + ext
 }
 
-var codexAgentEffortLevels = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
-
 // effortProblem：思考强度只能不写或是合法档位；文件里原来写的别的值没改动时照原样留着。
-func effortProblem(effort, originalText string, tomlFormat bool) error {
-	if effort == "" {
+func effortProblem(effort, originalText string, tool string) error {
+	if effort == "" || sessionproto.ValidAgentEffort(tool, effort) {
 		return nil
 	}
-	if tomlFormat {
-		if slices.Contains(codexAgentEffortLevels, effort) {
-			return nil
-		}
+	if tool == sessionproto.HarnessCodex {
 		if o, err := parseTOMLObject([]byte(originalText)); err == nil && nonBlank(o, "model_reasoning_effort") == effort {
 			return nil
 		}
 		return locales.Err("cfgAgentBadEffort", "value", effort)
-	}
-	if slices.Contains(sessionproto.EffortLevels, effort) {
-		return nil
 	}
 	if frontText, _, ok := splitFront(originalText); ok && parseFront(frontText).get("effort") == effort {
 		return nil
@@ -356,7 +348,7 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 	known := s.agentKeys()
 	tomlFmt := s.spec.paths.tomlAgents
 	if slices.Contains(known, "effort") || slices.Contains(known, "model_reasoning_effort") {
-		if err := effortProblem(d.Effort, originalText, tomlFmt); err != nil {
+		if err := effortProblem(d.Effort, originalText, s.spec.Name()); err != nil {
 			return "", err
 		}
 	}

@@ -56,6 +56,8 @@ internal data class HarnessCapsWire(
     @SerialName("permission_extras") val permissionExtras: Boolean = false,
     @SerialName("auto_title") val autoTitle: Boolean = false,
     @SerialName("subagent_effort") val subagentEffort: Boolean = false,
+    @SerialName("subagent_device_models") val subagentDeviceModels: Boolean = false,
+    @SerialName("subagent_tools") val subagentTools: Boolean = false,
     val effort: String = "",
     @SerialName("effort_levels") val effortLevels: List<String>? = null,
     @SerialName("effort_standalone") val effortStandalone: Boolean = false,

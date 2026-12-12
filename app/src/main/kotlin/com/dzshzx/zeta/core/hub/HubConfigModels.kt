@@ -179,6 +179,7 @@ data class HubModelChoices(
     val orchestratorModels: List<HubOrchestratorModel> = emptyList(),
     /** 「默认速度」的选项（值和叫法，第一项是标准）；空的不显示那一行。 */
     val speeds: List<Pair<String, String>> = emptyList(),
+    val agentModels: List<HubModelChoice> = emptyList(),
 ) {
     val isHarness: Boolean
         get() = source == SOURCE_HARNESS
@@ -363,6 +364,10 @@ internal object HubConfigDecoder {
             models = models,
             orchestratorModels = orchestratorModels,
             speeds = wire.speeds.orEmpty().map { it.value to it.name },
+            agentModels =
+                wire.agentModels.orEmpty().map {
+                    HubModelChoice(it.value, it.label, effortLevels = it.effortLevels)
+                },
         )
     }
 }

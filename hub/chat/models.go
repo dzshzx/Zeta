@@ -510,12 +510,13 @@ type ModelChoice struct {
 	ID    string `json:"id"`
 	// IDName 是完整 ID 给人看的名字（ReadableModel：claude-opus-5-5 是 Opus 5.5），认不出时同 ID；没有完整 ID 时省掉。
 	// 按模型存的设置（思考强度）照它说是哪个模型
-	IDName       string   `json:"idName,omitempty"`
-	Older        bool     `json:"older"`
-	EffortLevels []string `json:"effortLevels"`
-	SpeedTiers   []string `json:"-"` // 标准以外能用的速度档，供 DefaultSpeedChoices 汇总
-	Orchestrator bool     `json:"orchestrator,omitempty"`
-	Preset       string   `json:"preset,omitempty"`
+	IDName                string   `json:"idName,omitempty"`
+	Older                 bool     `json:"older"`
+	EffortLevels          []string `json:"effortLevels"`
+	SupportedEffortLevels []string `json:"-"` // 工具原始声明，包含子代理文件可指定的特殊模式
+	SpeedTiers            []string `json:"-"` // 标准以外能用的速度档，供 DefaultSpeedChoices 汇总
+	Orchestrator          bool     `json:"orchestrator,omitempty"`
+	Preset                string   `json:"preset,omitempty"`
 }
 
 // BuildModelChoices 把分好层的模型清单转换为默认模型下拉项（过滤 DefaultModel，标注 Older 与 Orchestrator 预设）。
@@ -523,13 +524,14 @@ func BuildModelChoices(latest, older []ModelOption) []ModelChoice {
 	out := make([]ModelChoice, 0, len(latest)+len(older))
 	add := func(m ModelOption, old bool) {
 		item := ModelChoice{
-			Value:        m.Value,
-			Label:        m.Name(),
-			ID:           m.FullID(),
-			IDName:       ReadableModel(m.FullID()),
-			Older:        old,
-			EffortLevels: m.DeclaredEffortLevels(),
-			SpeedTiers:   m.SpeedTiers,
+			Value:                 m.Value,
+			Label:                 m.Name(),
+			ID:                    m.FullID(),
+			IDName:                ReadableModel(m.FullID()),
+			Older:                 old,
+			EffortLevels:          m.DeclaredEffortLevels(),
+			SupportedEffortLevels: m.SupportedEffortLevels,
+			SpeedTiers:            m.SpeedTiers,
 		}
 		if IsOrchestratorModel(m.Value) {
 			item.Orchestrator = true

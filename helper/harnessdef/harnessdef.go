@@ -147,7 +147,7 @@ func (claude) Caps() Caps {
 	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
 		PermissionRules: true, PermissionExtras: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
-		Ultracode: true, HookToggle: sessionproto.HookToggleGlobal,
+		SubagentDeviceModels: true, SubagentTools: true, Ultracode: true, HookToggle: sessionproto.HookToggleGlobal,
 		Pages: []string{sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks},
 	}}
 }
@@ -185,9 +185,10 @@ func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
 	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
-		Effort:     sessionproto.EffortPerModel,
-		HookToggle: sessionproto.HookTogglePerEntry,
-		Pages:      []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
+		SubagentTools: true,
+		Effort:        sessionproto.EffortPerModel,
+		HookToggle:    sessionproto.HookTogglePerEntry,
+		Pages:         []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
 	}}
 }
 
@@ -233,7 +234,7 @@ func (codex) DisplayName() string { return "Codex" }
 func (codex) Caps() Caps {
 	return Caps{Fork: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
 		ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
-		InProcessQuota: true, CatalogModels: true, ModeTurnsOffSandbox: true, Speed: true,
+		InProcessQuota: true, CatalogModels: true, ModeTurnsOffSandbox: true, Speed: true, SubagentDeviceModels: true,
 		Effort:           sessionproto.EffortPerModel,
 		EffortStandalone: true,
 		HookToggle:       sessionproto.HookToggleGlobal,

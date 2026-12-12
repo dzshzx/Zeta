@@ -40,11 +40,14 @@ type agentDraft struct {
 
 var agentName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-// agentModelList 是模型下拉里的选项：工具描述的 subagent_models（值为空是不写，Subagent 跟随主对话的模型），叫法按界面语言。
+// agentModelList 在工具的固定选项后列出设备可用的具体模型。
 func (p *Page) agentModelList() []Option {
 	var out []Option
 	for _, m := range p.harness().SubagentModels {
 		out = append(out, Option{m.Value, func() string { return m.In(i18n.Locale()).Label }})
+	}
+	for _, m := range p.agentModels {
+		out = append(out, Option{m.Value, fixed(m.Label)})
 	}
 	return out
 }
@@ -248,7 +251,9 @@ func (p *Page) agentPage(c *ui.Context) {
 			})
 		})
 		p.agentModelSection(c)
-		p.agentToolsSection(c)
+		if p.harness().Caps.SubagentTools {
+			p.agentToolsSection(c)
+		}
 		widget.Group(c, locales.ClaudecfgAgentPrompt(), locales.ClaudecfgAgentPromptFooter(), func(l *widget.List) {
 			l.Block(func() {
 				area(c.Key("prompt"), &d.prompt, 8, 24).Placeholder(locales.ClaudecfgAgentPromptPlaceholder()).Label(locales.ClaudecfgAgentPrompt()).Disabled(a.saving).FillWidth()
@@ -271,8 +276,16 @@ func agentDraftEqual(a, b agentDraft) bool {
 		a.allTools == b.allTools && slices.Equal(a.tools(), b.tools())
 }
 
-// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），
-// 再是工具描述里的工具级思考强度菜单（HarnessInfo.EffortMenu，核心按工具算好）。
+func (p *Page) agentLevels(model string) []string {
+	for _, m := range p.agentModels {
+		if strings.EqualFold(m.Value, model) && m.EffortLevels != nil {
+			return m.EffortLevels
+		}
+	}
+	return p.harness().EffortMenu
+}
+
+// agentEfforts 在可选档位前加上“跟随会话”（省略 effort）。
 func agentEfforts(levels []string) []Option {
 	out := []Option{{"", locales.ClaudecfgAgentEffortFollow}}
 	for _, v := range levels {
@@ -288,29 +301,34 @@ func (p *Page) agentModelSection(c *ui.Context) {
 	widget.Group(c, locales.ClaudecfgAgentModel(), locales.ClaudecfgAgentModelFooter(), func(l *widget.List) {
 		item(l, locales.ClaudecfgAgentModel(), "", func() {
 			// 模型别名不分大小写
-			agentChoice(c, "model", locales.ClaudecfgAgentModel(), p.agentModelList(), &d.model, strings.EqualFold, saving)
+			agentChoice(c, "model", locales.ClaudecfgAgentModel(), p.agentModelList(), d.model, strings.EqualFold, saving, func(model string) {
+				if model != d.model && !slices.Contains(p.agentLevels(model), d.effort) {
+					d.effort = ""
+				}
+				d.model = model
+			})
 		})
 		if h := p.harness(); h.Caps.SubagentEffort {
 			item(l, locales.ClaudecfgAgentEffort(), "", func() {
-				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts(h.EffortMenu), &d.effort, func(a, b string) bool { return a == b }, saving)
+				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts(p.agentLevels(d.model)), d.effort, func(a, b string) bool { return a == b }, saving, func(v string) { d.effort = v })
 			})
 		}
 	})
 }
 
-// agentChoice 是编辑页的一个下拉；*value 不在 list 里时加在最后，显示原值。
-func agentChoice(c *ui.Context, key, name string, list []Option, value *string, same func(a, b string) bool, disabled bool) {
+// agentChoice 是编辑页的一个下拉；value 不在 list 里时加在最后，显示原值。
+func agentChoice(c *ui.Context, key, name string, list []Option, value string, same func(a, b string) bool, disabled bool, set func(string)) {
 	values := []string{}
 	labels := []string{}
 	for _, m := range list {
 		values, labels = append(values, m.Value), append(labels, m.Label())
 	}
-	selected := slices.IndexFunc(values, func(v string) bool { return same(v, *value) })
+	selected := slices.IndexFunc(values, func(v string) bool { return same(v, value) })
 	if selected < 0 {
-		values, labels = append(values, *value), append(labels, *value)
+		values, labels = append(values, value), append(labels, value)
 		selected = len(values) - 1
 	}
-	choice(c, key, name, labels, selected, disabled, func(i int) { *value = values[i] })
+	choice(c, key, name, labels, selected, disabled, func(i int) { set(values[i]) })
 }
 
 func (p *Page) agentToolsSection(c *ui.Context) {

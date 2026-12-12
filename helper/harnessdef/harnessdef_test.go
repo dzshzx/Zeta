@@ -190,12 +190,19 @@ func checkTools(t *testing.T, info sessionproto.HarnessInfo) {
 	}
 }
 
-// checkSubagentModels：头两项是不写和跟随主对话，有种类码的照文字表，没有的不能没叫法。
+// checkSubagentModels：默认项不写模型，有种类码的照文字表，没有的不能没叫法。
 func checkSubagentModels(t *testing.T, info sessionproto.HarnessInfo) {
 	t.Helper()
 	models := info.SubagentModels
-	if len(models) < 2 || models[0].Value != "" || models[1].Value != "inherit" {
-		t.Errorf("%s 的 Subagent 模型表：%+v", info.Name, models)
+	if len(models) == 0 || models[0].Value != "" {
+		t.Fatalf("%s 的 Subagent 模型表：%+v", info.Name, models)
+	}
+	if info.Name == sessionproto.HarnessCodex {
+		if len(models) != 1 || !info.Caps.SubagentDeviceModels || info.Caps.SubagentTools {
+			t.Errorf("Codex 应在默认项之后列设备模型，工具权限沿用主对话")
+		}
+	} else if len(models) < 2 || models[1].Value != "inherit" || !info.Caps.SubagentTools {
+		t.Errorf("%s 应支持显式继承与工具白名单", info.Name)
 	}
 	for _, m := range models {
 		if m.LabelCode != "" {

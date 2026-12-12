@@ -169,6 +169,8 @@ data class HarnessCaps(
     val autoTitle: Boolean = false,
     /** Subagent 编辑页能设思考强度 */
     val subagentEffort: Boolean = false,
+    val subagentDeviceModels: Boolean = false,
+    val subagentTools: Boolean = false,
     /** 思考强度怎么分档：[EFFORT_FIXED]、[EFFORT_PER_MODEL]，空串是不能设 */
     val effort: String = "",
     val effortLevels: List<String> = emptyList(),
@@ -404,6 +406,8 @@ data class HarnessDesc(
                     permissionExtras = c.permissionExtras,
                     autoTitle = c.autoTitle,
                     subagentEffort = c.subagentEffort,
+                    subagentDeviceModels = c.subagentDeviceModels,
+                    subagentTools = c.subagentTools,
                     effort = c.effort,
                     effortLevels = c.effortLevels.orEmpty(),
                     effortStandalone = c.effortStandalone,

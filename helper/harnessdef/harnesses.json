@@ -39,6 +39,7 @@
         "rule_files": true,
         "tool_permission": true,
         "permission_rules": true,
+        "subagent_tools": true,
         "in_process_quota": true,
         "catalog_models": true,
         "effort": "per_model",
@@ -369,6 +370,8 @@
         "permission_rules": true,
         "permission_extras": true,
         "subagent_effort": true,
+        "subagent_device_models": true,
+        "subagent_tools": true,
         "auto_title": true,
         "ultracode": true,
         "effort": "fixed",
@@ -622,6 +625,7 @@
         "skill_toggle": true,
         "dollar_skill_trigger": true,
         "subagent_effort": true,
+        "subagent_device_models": true,
         "speed": true,
         "in_process_quota": true,
         "catalog_models": true,
@@ -711,19 +715,6 @@
           "value": "",
           "label": "默认",
           "label_code": "harnessModelDefault"
-        },
-        {
-          "value": "inherit",
-          "label": "跟随主对话",
-          "label_code": "harnessModelInherit"
-        },
-        {
-          "value": "gpt-5.4",
-          "label": "GPT-5.4"
-        },
-        {
-          "value": "gpt-5.3-codex",
-          "label": "GPT-5.3 Codex"
         }
       ],
       "tools": [

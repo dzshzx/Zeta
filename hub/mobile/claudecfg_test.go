@@ -3,6 +3,7 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,16 +57,37 @@ func TestClaudeModelChoices(t *testing.T) {
 		return nil, nil
 	})
 	got := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id})
-	if got.Source != "relay" || len(got.Models) != 1 || got.Models[0].Label != "M One" || got.Models[0].ID != "m1" {
+	if got.Source != "relay" || len(got.Models) != 1 || got.Models[0].Label != "M One" || got.Models[0].ID != "m1" ||
+		len(got.AgentModels) != 1 || got.AgentModels[0].Value != "m1" {
 		t.Fatalf("中转 %+v", got)
 	}
 	relay = false
 	got = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id})
-	if got.Source != "harness" || len(got.Models) == 0 || got.Models[0].Value != "fable" {
+	if got.Source != "harness" || len(got.Models) == 0 || got.Models[0].Value != "fable" || len(got.AgentModels) != 0 {
 		t.Fatalf("Claude Code %+v", got)
 	}
 	if len(got.OrchestratorModels) == 0 {
 		t.Fatalf("expected orchestratorModels populated: %+v", got)
+	}
+}
+
+func TestCodexAgentModelChoices(t *testing.T) {
+	c, d := newCore(t)
+	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
+		if call.Method == "config.models.read" {
+			return json.RawMessage(`{"models":[
+				{"id":"gpt-6.3-astra","displayName":"GPT-6.3-Astra","supportedEffortLevels":["high","ultra","persistent"]},
+				{"id":"gpt-6-luna","displayName":"GPT-6-Luna","supportedEffortLevels":["low","high"]}
+			]}`), nil
+		}
+		return nil, nil
+	})
+	got := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "codex"})
+	if len(got.AgentModels) != 2 || got.AgentModels[0].Value != "gpt-6.3-astra" || got.AgentModels[1].Label != "GPT-6-Luna" ||
+		!slices.Equal(got.AgentModels[0].EffortLevels, []string{"high", "ultra", "persistent"}) ||
+		!slices.Equal(got.AgentModels[1].EffortLevels, []string{"low", "high"}) ||
+		!slices.Equal(got.Models[0].EffortLevels, []string{"high"}) {
+		t.Fatalf("Codex 子代理与默认模型清单：%+v", got)
 	}
 }
 
@@ -158,7 +180,10 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 	}
 
 	// 2) Antigravity（per_model）：先加载模型缓存，再拉 defaults 与 claudecfg.effort 均返回内联档位
-	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
+	agyModels := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
+	if len(agyModels.AgentModels) != 0 {
+		t.Fatalf("Antigravity 子代理只支持固定档位：%+v", agyModels.AgentModels)
+	}
 	agyDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
 	if agyDD.Effort.InlineValue != "xhigh" || len(agyDD.Effort.InlineLevels) != 4 {
 		t.Fatalf("agy defaults effort = %+v", agyDD.Effort)
