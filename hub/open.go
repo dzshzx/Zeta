@@ -149,6 +149,9 @@ func mergeSession(base, incoming hostlink.Session) hostlink.Session {
 	if incoming.Title != "" {
 		out.Title = incoming.Title
 	}
+	if incoming.Preview != "" {
+		out.Preview, out.PreviewCode = incoming.Preview, incoming.PreviewCode
+	}
 	if incoming.Harness != "" {
 		out.Harness = sessionproto.NormalizeHarness(incoming.Harness)
 	}

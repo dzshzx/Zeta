@@ -435,7 +435,7 @@ func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
 		"process", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier",
 	}
 	other := []string{
-		"title", "cwd", "status", "status_code", "status_args", "blocked", "earlier_loading", "recalled", "artifacts",
+		"title", "preview", "cwd", "status", "status_code", "status_args", "blocked", "earlier_loading", "recalled", "artifacts",
 		"swarm", "agent_tree", "prompts", "tasks", "commands", "todos", "occupant", "key", "can_rewind", "rewinding",
 		"last_activity", "turn_started_at",
 	}

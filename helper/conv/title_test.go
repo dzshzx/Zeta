@@ -21,7 +21,7 @@ func TestReopenedSessionNeverNamesItselfFromAReply(t *testing.T) {
 			h.feed(c, l, initLine("s1"), resultOK)
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/more"})
 			h.settle(c)
-			if got := h.state(1, "title"); got != "/skill 初始任务" || h.starts[0].Title != "" || len(l.lines("control_request/generate_session_title")) != 0 {
+			if got := h.state(1, "preview"); h.state(1, "title") != "" || got != "/skill 初始任务" || h.starts[0].Title != "" || len(l.lines("control_request/generate_session_title")) != 0 {
 				t.Fatalf("显示 %q，启动标题 %q", got, h.starts[0].Title)
 			}
 		})
@@ -35,8 +35,18 @@ func TestReopenedSessionHasListPreviewWhileLoading(t *testing.T) {
 	waitLoaded(t, h, c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
 	h.settle(c)
-	if h.state(1, "title") != "来自列表的首句" || h.starts[0].Title != "" {
+	if h.state(1, "title") != "" || h.state(1, "preview") != "来自列表的首句" || h.starts[0].Title != "" {
 		t.Fatal("预览被覆盖或当作了正式名称")
+	}
+}
+
+func TestReopenWithPreviewReadsSavedTitle(t *testing.T) {
+	h := newHarness(t)
+	h.history = HistoryResult{Title: "记录中的标题", Preview: "首句"}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f", "preview": "首句"})
+	waitLoaded(t, h, h.conv(1, "a"))
+	if h.state(1, "title") != "记录中的标题" || h.state(1, "preview") != "首句" {
+		t.Fatal("列表中的预览不应阻止从会话记录读取标题")
 	}
 }
 
@@ -53,7 +63,7 @@ func TestFirstPromptIsOnlyAPreview(t *testing.T) {
 			h.feed(c, l, initLine("s1"), resultOK)
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "是的"})
 			h.settle(c)
-			if got := h.state(1, "title"); got != "/skill 原始请求" || slices.Contains(h.starts[0].Args, "--title") || len(l.lines("control_request/rename_session")) != 0 {
+			if got := h.state(1, "preview"); h.state(1, "title") != "" || got != "/skill 原始请求" || slices.Contains(h.starts[0].Args, "--title") || len(l.lines("control_request/rename_session")) != 0 {
 				t.Fatalf("%s 预启动 %v，标题 %q，首句只能用于预览", tool, prepare, got)
 			}
 			h.feed(c, l, `{"type":"system","subtype":"session_title_changed","title":"工具给的标题"}`)

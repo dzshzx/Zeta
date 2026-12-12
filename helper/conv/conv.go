@@ -244,7 +244,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	go c.loop()
 	if spec.File != "" {
-		go c.loadHistory(spec.File, spec.Title == "" && spec.Preview == "")
+		go c.loadHistory(spec.File, spec.Title == "")
 	}
 	return c
 }

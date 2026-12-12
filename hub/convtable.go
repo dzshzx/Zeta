@@ -161,6 +161,10 @@ func (e *convEntry) syncBackgroundState(next chat.State) {
 		e.session.Title = next.Title
 		changed = true
 	}
+	if next.Preview != "" && e.session.Preview != next.Preview {
+		e.session.Preview = next.Preview
+		changed = true
+	}
 	if next.Cwd != "" && e.session.Cwd != next.Cwd {
 		e.session.Cwd = next.Cwd
 		changed = true

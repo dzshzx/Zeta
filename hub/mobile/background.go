@@ -67,7 +67,7 @@ func (c *Core) bgInfoFrom(ch *hub.Chat) BackgroundInfo {
 		ConvID:     ch.ConvID,
 		Backend:    ch.Backend,
 		SessionID:  ch.Session.ID,
-		Title:      ch.Session.Title,
+		Title:      ch.Session.Label(),
 		Cwd:        ch.Session.Cwd,
 		Harness:    ch.Session.Harness,
 		Prompts:    []prompt.Prompt{},
@@ -77,7 +77,7 @@ func (c *Core) bgInfoFrom(ch *hub.Chat) BackgroundInfo {
 		st := ch.Conv.State()
 		info.SessionID = cmp.Or(st.Session, ch.Conv.Session(), info.SessionID)
 		info.Key = st.Key
-		info.Title = cmp.Or(st.Title, info.Title)
+		info.Title = cmp.Or(st.DisplayTitle(), info.Title)
 		info.Cwd = cmp.Or(st.Cwd, info.Cwd)
 		info.Harness = cmp.Or(st.Harness, info.Harness)
 		info.Busy = ch.Conv.Busy()

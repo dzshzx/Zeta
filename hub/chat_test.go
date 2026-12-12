@@ -142,6 +142,18 @@ func TestSessionPreviewIsNotAName(t *testing.T) {
 	}
 }
 
+func TestParkedPreviewReopensWithoutTitle(t *testing.T) {
+	f := newChatFixture(t)
+	var entry convEntry
+	entry.syncBackgroundState(chat.State{Session: "s1", Preview: "首句", Cwd: "/w"})
+	s := mergeSession(entry.session, hostlink.Session{Backend: f.id, ID: "s1", Preview: "更新的首句"})
+	f.hub.OpenSession(s)
+	calls := f.link().Took()
+	if entry.session.Preview != "首句" || len(calls) != 1 || calls[0].Str("title") != "" || calls[0].Str("preview") != "更新的首句" {
+		t.Fatalf("停泊后重新打开的请求 %v", calls)
+	}
+}
+
 func TestOpeningASessionAndSwitching(t *testing.T) {
 	f := newChatFixture(t)
 	s := hostlink.Session{ID: "s1", File: "/home/zeta/.claude/projects/-w/s1.jsonl", Cwd: "/w", Title: "修 bug", Backend: f.id}

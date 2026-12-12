@@ -363,8 +363,8 @@ func TestOneTurn(t *testing.T) {
 		t.Fatalf("新对话的参数不对：%s", args)
 	}
 	users := l.lines("user")
-	if len(users) != 1 || h.state(1, "busy") != true || h.state(1, "title") != "你好" {
-		t.Fatalf("发出去的：%v，busy %v，标题 %v", users, h.state(1, "busy"), h.state(1, "title"))
+	if len(users) != 1 || h.state(1, "busy") != true || h.state(1, "preview") != "你好" {
+		t.Fatalf("发出去的：%v，busy %v，标题 %v", users, h.state(1, "busy"), h.state(1, "preview"))
 	}
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:你好"}) {
 		t.Fatalf("条目：%v", got)

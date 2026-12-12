@@ -248,8 +248,8 @@ func (a *Page) act(do func(ctx context.Context, conv *chat.Conversation) error) 
 // chatTitle 是对话的标题：核心报的，接着旧会话时是侧栏上那个，新对话是「新对话」。
 func (a *Page) chatTitle(p *chatPane) string {
 	switch {
-	case strings.TrimSpace(p.state.Title) != "":
-		return p.state.Title
+	case strings.TrimSpace(p.state.DisplayTitle()) != "":
+		return p.state.DisplayTitle()
 	case strings.TrimSpace(hub.SessionLabel(p.src.Session, i18n.Locale())) != "":
 		return hub.SessionLabel(p.src.Session, i18n.Locale())
 	}

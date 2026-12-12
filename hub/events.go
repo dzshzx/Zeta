@@ -240,7 +240,7 @@ func (h *Hub) handleHostPhonePush(backend string, c *chatConn, kind string, raw 
 		ev.ConvID = e.id
 		ev.SessionID = cmp.Or(e.session.ID, head.SessionID)
 		ev.Key = cmp.Or(e.key, head.ConvKey)
-		ev.Title = e.session.Title
+		ev.Title = e.session.Label()
 		ev.Unattended = cloneUnattended(e.unattended)
 	}
 	h.emitConvEvent(ev)
@@ -325,7 +325,7 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 
 	if prev.Session != "" && next.Session != "" && prev.Session != next.Session {
 		// /clear 换了会话号，旧的文件和首句不能留给新会话。
-		e.session = hostlink.Session{Backend: backend, ID: next.Session, Cwd: next.Cwd, Harness: next.Harness, Title: next.Title}
+		e.session = hostlink.Session{Backend: backend, ID: next.Session, Cwd: next.Cwd, Harness: next.Harness, Title: next.Title, Preview: next.Preview}
 		e.touchMeta()
 	}
 	if e.id != h.convs.foregroundID {
@@ -493,7 +493,7 @@ func (h *Hub) emitConvClosed(backend string, conv *chat.Conversation, key, sessi
 }
 
 func (h *Hub) convTitle(backend string, conv *chat.Conversation, st chat.State) string {
-	if t := strings.TrimSpace(st.Title); t != "" {
+	if t := strings.TrimSpace(st.DisplayTitle()); t != "" {
 		return t
 	}
 	if sid := cmp.Or(st.Session, conv.Session()); sid != "" {
