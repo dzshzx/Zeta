@@ -7,7 +7,7 @@ import "github.com/dzshzx/Zeta/helper/locales"
 // 这里照做，显示的就是进程实际的；没接着进程时先记着用户选的，起进程时下发。
 type ultracode struct {
 	on     bool // 开着没有：Claude Code 最近一次 get_settings 报的 applied.ultracode；改了还没报、还没起进程时是选的
-	picked bool // 用户选过：起进程时照 on 下发，关着也发（设置文件里可能默认开着）；看到的、没选过的不发
+	picked bool // 用户选过：起进程时照 on 下发，关着也发（设置文件里可能默认开着）；看到的、没选过的不发；分支时原对话开着也算选过
 	// unavailable：Claude Code 报了这个进程用不了（applied.ultracodeAvailable 为假，如设了 CLAUDE_CODE_DISABLE_WORKFLOWS），
 	// 或者报设置时根本没有这一项（还不认 Ultracode 的旧版本）。没报过时不算用不了。
 	unavailable bool

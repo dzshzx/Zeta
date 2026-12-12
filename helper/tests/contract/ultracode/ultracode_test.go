@@ -143,15 +143,8 @@ func TestSlashEffortUltracodeIsLocalCommand(t *testing.T) {
 	f := newFixture(t)
 	c := f.start(nil)
 	c.User("/effort ultracode on", "", nil)
-	var result map[string]any
-	events := c.Until(60*time.Second, func(o map[string]any) bool {
-		if harness.Str(o, "type") == "result" {
-			result = o
-			return true
-		}
-		return false
-	})
-	if got := harness.Str(result, "local_command"); got != "effort" {
+	events := c.Until(60*time.Second, func(o map[string]any) bool { return harness.Str(o, "type") == "result" })
+	if got := harness.Str(events[len(events)-1], "local_command"); got != "effort" {
 		t.Fatalf("result 的 local_command 应为 effort：%q", got)
 	}
 	for _, e := range events {
@@ -164,7 +157,7 @@ func TestSlashEffortUltracodeIsLocalCommand(t *testing.T) {
 	}
 }
 
-// Ultracode 随会话进程结束：开着结束进程，--resume 接上同一会话是关着的，发给模型的新请求也不再开。Zeta 照这个语义显示。
+// Ultracode 随会话进程结束：开着结束进程，--resume 接上同一会话是关着的。Zeta 照这个语义显示。
 func TestUltracodeEndsWithProcess(t *testing.T) {
 	f := newFixture(t)
 	const session = "5f0c3c1e-9a44-4a55-8c1b-0d3f5a7e9b21"
