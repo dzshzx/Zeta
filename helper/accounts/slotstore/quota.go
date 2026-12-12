@@ -2,6 +2,7 @@ package slotstore
 
 import (
 	"cmp"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -143,6 +144,13 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 		q.Store.quotaMu.Unlock()
 		return accounts.Snapshot{}, false, err
 	}
+	// 同一份读数上的重复确认共用一个幂等键。只在核心核对账号后生成，不接受客户端指定的键。
+	if q.Store.spec.Subscription != "codex" || stamp == "" {
+		parsed.ResetCredits = nil
+	}
+	if parsed.ResetCredits != nil && *parsed.ResetCredits > 0 {
+		parsed.ResetKey = rand.Text()
+	}
 	merged, fresh := accounts.MergeUsage(prev, parsed, now)
 	if !fresh {
 		q.Store.quotaMu.Unlock()
@@ -155,6 +163,50 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 	q.Store.quotaMu.Unlock()
 	q.recordReadings(q.Store.resolveAccountName(q.Home, ds, ref), key, merged, now)
 	return merged, true, nil
+}
+
+// WithResetCredit 在账号切换锁内核对确认时的读数，防止旧弹窗用掉另一个账号的卡。
+func (q QuotaStore) WithResetCredit(key string, consume func() (string, error)) (string, error) {
+	var outcome string
+	err := q.Store.withStateLock(q.Home, func() error {
+		account, plan, ok := q.activeEligible()
+		if !ok || key == "" {
+			return errors.New("no active subscription")
+		}
+		// 先撤销本次确认键。即使消费请求超时，其他窗口也不能再次提交旧读数。
+		if err := q.claimResetCredit(account, plan, key); err != nil {
+			return err
+		}
+		var err error
+		outcome, err = consume()
+		if err == nil && outcome == "reset" {
+			// 完整额度查询会保留拒绝标志。收到明确的重置成功后，旧的拒绝才失效。
+			q.Store.quotaMu.Lock()
+			defer q.Store.quotaMu.Unlock()
+			if s, readErr := q.getForKey(account, plan); readErr == nil && s != nil && s.Blocked {
+				s.Blocked, s.BlockedUntil = false, time.Time{}
+				if saveErr := q.save(account, *s); saveErr != nil {
+					log.Printf("清除额度限制失败：%v", saveErr)
+				}
+			}
+		}
+		return err
+	})
+	return outcome, err
+}
+
+func (q QuotaStore) claimResetCredit(account, plan, key string) error {
+	q.Store.quotaMu.Lock()
+	defer q.Store.quotaMu.Unlock()
+	s, err := q.getForKey(account, plan)
+	if err != nil {
+		return err
+	}
+	if s == nil || s.Unavailable || s.ResetKey != key || s.ResetCredits == nil || *s.ResetCredits <= 0 {
+		return errors.New("reset credit snapshot changed")
+	}
+	s.ResetKey = ""
+	return q.save(account, *s)
 }
 
 // Event 将一条 rate_limit_event 并入当前账号额度，并同步写入结构化读数日志。

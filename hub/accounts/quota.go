@@ -40,8 +40,11 @@ type Quota struct {
 	relay      string
 	loginEnded bool
 
-	snapshot   *coreapi.QuotaSnapshot
-	refreshing bool
+	snapshot     *coreapi.QuotaSnapshot
+	refreshing   bool
+	resetting    bool
+	resetOutcome string
+	usedKey      string
 	// gen 是请求世代：换号、切到中转、登出或收到空快照推送时递增，防止早先在途请求返回后覆写新状态。
 	gen uint64
 	// err 是上一次没取到最新的数的原因；stale：取到了，但 Claude Code 这次没拿到服务器的数，显示的还是旧的。
@@ -69,7 +72,7 @@ func (q *Quota) Snapshot() (s coreapi.QuotaSnapshot, ok bool) {
 }
 
 // Refreshing 报告是不是正在取。
-func (q *Quota) Refreshing() bool { return q.refreshing }
+func (q *Quota) Refreshing() bool { return q.refreshing || q.resetting }
 
 // Subscribed 报告核心说过这台在用订阅账号（或未登录），不是中转；还不知道时为假。
 func (q *Quota) Subscribed() bool { return q.known && q.relay == "" }
@@ -91,8 +94,11 @@ func (q *Quota) LoginEnded() bool { return q.loginEnded }
 // 向 Claude Code 要（两次至少隔 15 秒，没有 UsageSource 时也只读存着的）。不是订阅账号、登录已经结束、还不知道时只读 quota.get
 // （看重新登录、换号没有）。
 func (q *Quota) Refresh(force bool) {
-	if q.refreshing {
+	if q.Refreshing() {
 		return
+	}
+	if force {
+		q.resetOutcome = ""
 	}
 	now := q.now()
 	stale := q.snapshot == nil || now.Sub(q.snapshot.UpdatedAt) >= staleAfter
@@ -186,6 +192,7 @@ func (q *Quota) received(reqGen uint64, reqAt time.Time, r fetched) {
 func (q *Quota) follow(relay string, loginEnded bool) {
 	q.known = true
 	if (relay != "" && relay != q.relay) || (loginEnded && !q.loginEnded) {
+		q.resetOutcome, q.usedKey, q.resetting = "", "", false
 		q.snapshot, q.err, q.stale = nil, nil, false
 	}
 	q.relay, q.loginEnded = relay, loginEnded
@@ -193,6 +200,7 @@ func (q *Quota) follow(relay string, loginEnded bool) {
 
 // switched：换了号，上一个号的数不再显示，向 Claude Code 重要一次；若先前有在途请求，推进世代后立即为新号发起。
 func (q *Quota) switched() {
+	q.resetOutcome, q.usedKey, q.resetting = "", "", false
 	q.gen++
 	q.refreshing = false
 	q.snapshot, q.err, q.stale, q.lastAsked = nil, nil, false, time.Time{}
@@ -215,6 +223,7 @@ func (q *Quota) ApplyState(st coreapi.QuotaState) {
 	}
 	q.snapshot = st.Snapshot
 	if st.Snapshot == nil {
+		q.resetOutcome, q.usedKey, q.resetting = "", "", false
 		q.gen++
 		q.refreshing = false
 	}

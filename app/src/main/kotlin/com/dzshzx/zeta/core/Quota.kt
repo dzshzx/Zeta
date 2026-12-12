@@ -30,6 +30,16 @@ data class ExtraUsage(
     val detail: String = "",
 )
 
+@Immutable
+data class ResetCredit(
+    val label: String,
+    val action: String,
+    val title: String,
+    val confirm: String,
+    val key: String,
+    val note: String,
+)
+
 /**
  * 一台设备一种工具的订阅额度，是中枢按读的那一刻写好的样子（`hub/mobile` 的 `QuotaView`，见 docs/core.md「Android 共用中枢」）。
  * 几分钟后重置、几分钟前更新这些相对现在的话随时间变，界面看得见时每分钟重读一次（`QuotaService.reread`）。
@@ -52,4 +62,5 @@ data class QuotaView(
     val refreshing: Boolean = false,
     /** 只能显示一个窗口时显示的那个；没有窗口时为 null。 */
     val headline: QuotaWindow? = null,
+    val resetCredit: ResetCredit? = null,
 )

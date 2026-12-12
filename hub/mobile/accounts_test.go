@@ -299,3 +299,43 @@ func TestAccountsResetTimeUsesDeviceTimeZone(t *testing.T) {
 		t.Fatalf("UTC 重置时间应含 %s，实际 %+v", wantUTC, vUTC.Quota)
 	}
 }
+
+func TestMobileResetCredit(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Str("harness") != "codex" {
+				return json.RawMessage(`{}`), nil
+			}
+			switch req.Method {
+			case "quota.get":
+				return json.RawMessage(`{"snapshot":{"resetCredits":2,"resetKey":"confirm","windows":[{"kind":"session","used":1}],"updatedAt":"2099-01-01T00:00:00Z"}}`), nil
+			case "quota.consumeResetCredit":
+				if req.Str("key") != "confirm" {
+					return nil, errors.New("确认键丢失")
+				}
+				return json.RawMessage(`"reset"`), nil
+			case "quota.usage":
+				return json.RawMessage(`{"fresh":true,"snapshot":{"resetCredits":1,"resetKey":"next","windows":[{"kind":"session","used":0}],"updatedAt":"2099-01-02T00:00:00Z"}}`), nil
+			}
+			return json.RawMessage(`{}`), nil
+		})
+	}
+	id := addBareDevice(t, c)
+	target := map[string]string{"id": id, "harness": "codex"}
+	call[map[string]bool](t, c, "accounts.open", target)
+	until(t, c, changed, func() bool { return c.hub.Remote(id).QuotaFor("codex").ResetCredit() != nil })
+	v := call[Accounts](t, c, "accounts", target)
+	if v.Quota == nil || v.Quota.ResetCredit == nil || v.Quota.ResetCredit.Key != "confirm" {
+		t.Fatalf("卡数不可用：%+v", v.Quota)
+	}
+	target["key"] = v.Quota.ResetCredit.Key
+	call[map[string]bool](t, c, "accounts.consumeResetCredit", target)
+	until(t, c, changed, func() bool { return !c.hub.Remote(id).QuotaFor("codex").Refreshing() })
+	delete(target, "key")
+	v = call[Accounts](t, c, "accounts", target)
+	if v.Quota.ResetCredit.Key != "next" || v.Quota.ResetCredit.Note == "" || v.Quota.Windows[0].Percent != "0%" {
+		t.Fatalf("重置后未刷新：%+v", v.Quota)
+	}
+}

@@ -65,8 +65,9 @@ type LoginState struct {
 
 // QuotaView 是订阅额度：各个窗口、额外用量、一句说明。登录已经结束时只有说明（「登录已失效」）。
 type QuotaView struct {
-	Plan        string `json:"plan"`
-	Unavailable bool   `json:"unavailable"`
+	ResetCredit *accounts.ResetCreditView `json:"reset_credit,omitempty"`
+	Plan        string                    `json:"plan"`
+	Unavailable bool                      `json:"unavailable"`
 	// LoginEnded：在用的登录已经结束，没有窗口，Footnote 是「登录已失效」，不给「刷新」；和 Unavailable（这种登录没有订阅额度）是两回事。
 	LoginEnded  bool         `json:"login_ended"`
 	Blocked     bool         `json:"blocked"`
@@ -129,6 +130,10 @@ type (
 	deviceParams struct {
 		ID      string `json:"id"`
 		Harness string `json:"harness"`
+	}
+	resetCreditParams struct {
+		deviceParams
+		Key string `json:"key"`
 	}
 	refreshParams struct {
 		deviceParams
@@ -207,6 +212,10 @@ func init() {
 			svc.Refresh()
 		}
 		q.Refresh(p.Force)
+		return nil
+	})
+	onRemote("accounts.consumeResetCredit", func(_ *Core, _ *accounts.Service, q *accounts.Quota, _ string, p resetCreditParams) error {
+		q.ConsumeResetCredit(p.Key)
 		return nil
 	})
 	onRemote("accounts.dismiss", func(_ *Core, svc *accounts.Service, _ *accounts.Quota, _ string, _ deviceParams) error {
@@ -376,7 +385,7 @@ func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts
 }
 
 func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
-	v := &QuotaView{Windows: []WindowView{}, Footnote: q.Footnote(now), Refreshing: q.Refreshing(), LoginEnded: q.LoginEnded()}
+	v := &QuotaView{ResetCredit: q.ResetCredit(), Windows: []WindowView{}, Footnote: q.Footnote(now), Refreshing: q.Refreshing(), LoginEnded: q.LoginEnded()}
 	s, ok := q.Snapshot()
 	if !ok {
 		return v

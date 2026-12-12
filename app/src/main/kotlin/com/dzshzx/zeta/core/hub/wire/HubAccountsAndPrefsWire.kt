@@ -25,7 +25,18 @@ internal data class QuotaExtraWire(
 )
 
 @Serializable
+internal data class ResetCreditWire(
+    val label: String,
+    val action: String,
+    val title: String,
+    val confirm: String,
+    val key: String,
+    val note: String,
+)
+
+@Serializable
 internal data class QuotaViewWire(
+    @SerialName("reset_credit") val resetCredit: ResetCreditWire? = null,
     val plan: String = "",
     val unavailable: Boolean = false,
     @SerialName("login_ended") val loginEnded: Boolean = false,

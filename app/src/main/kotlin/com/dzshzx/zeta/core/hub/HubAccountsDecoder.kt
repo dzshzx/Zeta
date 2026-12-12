@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.ExtraUsage
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
+import com.dzshzx.zeta.core.ResetCredit
 import com.dzshzx.zeta.core.hub.wire.AccountRowWire
 import com.dzshzx.zeta.core.hub.wire.AccountsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
@@ -123,6 +124,10 @@ internal object HubAccountsDecoder {
             footnote = wire.footnote,
             refreshing = wire.refreshing,
             headline = wire.headline?.let(::toQuotaWindow),
+            resetCredit =
+                wire.resetCredit?.let {
+                    ResetCredit(it.label, it.action, it.title, it.confirm, it.key, it.note)
+                },
         )
 
     private fun toQuotaWindow(wire: QuotaWindowWire): QuotaWindow? {

@@ -74,6 +74,12 @@ class QuotaService(
         view = if (this.relay != null) null else quota
     }
 
+    fun consumeResetCredit(key: String) {
+        if (key.isNotEmpty() && key == view?.resetCredit?.key) {
+            bridgeProvider()?.accounts?.consumeResetCredit(backend, normalizedHarness, key)
+        }
+    }
+
     /** 设置页、用量弹窗打开时（[force] 为 false：数够新就不问），或者点了刷新。在主线程上调用。 */
     fun refresh(force: Boolean = false) {
         if (relay != null) return
