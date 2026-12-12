@@ -4,7 +4,7 @@
 //   - host.sock：Unix 套接字，按帧收发 attach 续传、消息输入、stop/release 控制、meta 原子更新与实时 snapshot
 //   - out.jsonl：CLI 标准输出日志（stream-json，只追加）
 //   - err.log：运行中标准错误输出（退出时转存最后 64 KB 到 ~/.cache/<ZETA_NAME>/stderr/，保留最近 20 份）
-//   - meta.json：原子替换写入的元信息（pid/harness/session/cwd/title/user_mode/allow_all/client）
+//   - meta.json：原子替换写入的元信息（字段见 Meta）
 package host
 
 import (

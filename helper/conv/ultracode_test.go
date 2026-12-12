@@ -27,6 +27,17 @@ func wantUltracode(t *testing.T, h *harness, on, available bool) {
 	}
 }
 
+// startedChat 开一个新对话 a，发出第一条消息 text，会话已经开始（会话号 s1）。
+func startedChat(t *testing.T, text string) (*harness, *Conversation, *fakeLink) {
+	t.Helper()
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": text})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+	return h, c, l
+}
+
 // answerSettings 扮 Claude Code 应答最后一次 get_settings。
 func answerSettings(h *harness, c *Conversation, l *fakeLink, applied string) {
 	h.t.Helper()
@@ -84,11 +95,7 @@ func TestUltracodeEndsWithProcess(t *testing.T) {
 
 // 没选过时不下发，开着没有照 get_settings 报的（如 settings.json 里开着）。
 func TestUltracodeNotChosenFollowsReported(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
+	h, c, l := startedChat(t, "一")
 	if got := ultracodeRequests(l); len(got) != 0 {
 		t.Fatalf("没选过不该下发：%v", got)
 	}
@@ -109,11 +116,7 @@ func TestUltracodePickedOffSentOnStart(t *testing.T) {
 
 // 这个进程用不了（关了 Workflow）时 apply 照样回 success，以 get_settings 报的为准；旧版本不报这一项也算用不了。
 func TestUltracodeUnavailable(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
+	h, c, l := startedChat(t, "一")
 	// 每次开关都另问一次设置，各答一种
 	turnOn := func(applied string) {
 		h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
@@ -131,11 +134,7 @@ func TestUltracodeUnavailable(t *testing.T) {
 
 // apply_flag_settings 答错时退回原来的并报错。
 func TestUltracodeApplyFailureRollsBack(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
+	h, c, l := startedChat(t, "一")
 	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
 	_, id := lastRequest(t, l, "apply_flag_settings")
 	h.respond(c, l, id, "", "策略不允许")
@@ -145,13 +144,9 @@ func TestUltracodeApplyFailureRollsBack(t *testing.T) {
 	}
 }
 
-// 开关失败只退回选的和开没开，不把中间报来的「用不了」也退回去。
+// 开关失败只退回开没开，不把中间报来的「用不了」也退回去。
 func TestUltracodeApplyFailureKeepsReportedAvailability(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
+	h, c, l := startedChat(t, "一")
 	// 起进程时问的设置还没答，用户先开
 	_, startID := lastRequest(t, l, "get_settings")
 	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
@@ -163,11 +158,7 @@ func TestUltracodeApplyFailureKeepsReportedAvailability(t *testing.T) {
 
 // 输入框里发 /effort ultracode on：Claude Code 不另发事件，本地命令的 result 之后问一次设置。
 func TestUltracodeSlashEffortRefreshesSettings(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/effort ultracode on"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
+	h, c, l := startedChat(t, "/effort ultracode on")
 	before := len(l.lines("control_request/get_settings"))
 	h.feed(c, l, `{"type":"result","subtype":"success","is_error":false,"local_command":"effort","result":"Ultracode on (this session only): dynamic workflows on every task. Effort stays medium."}`)
 	if got := len(l.lines("control_request/get_settings")); got != before+1 {
@@ -179,21 +170,14 @@ func TestUltracodeSlashEffortRefreshesSettings(t *testing.T) {
 
 // 进程报来的 apply_flag_settings（如远程控制改的）同步开关。
 func TestUltracodeReportedFlagChange(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"), `{"type":"apply_flag_settings","settings":{"ultracode":true}}`, resultOK)
+	h, c, l := startedChat(t, "一")
+	h.feed(c, l, `{"type":"apply_flag_settings","settings":{"ultracode":true}}`, resultOK)
 	wantUltracode(t, h, true, true)
 }
 
 // 分支出的新对话沿用原对话的，起它自己的进程时下发。
 func TestUltracodeCarriedIntoFork(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
+	h, c, l := startedChat(t, "一")
 	h.feed(c, l, answerLines("m1", "好的")...)
 	h.feed(c, l, resultOK)
 	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
@@ -202,7 +186,7 @@ func TestUltracodeCarriedIntoFork(t *testing.T) {
 		t.Fatalf("分支没沿用 Ultracode：%+v", b.ultracode)
 	}
 	n := len(h.starts)
-	_, _ = b.Call(func() (any, error) { return b.ensureProcess(b.modes.forUser()), nil })
+	h.call(1, "conv.prepare", map[string]any{"conv": "b"})
 	if got := ultracodeRequests(h.link(n)); !slices.Equal(got, []bool{true}) {
 		t.Fatalf("分支的进程应下发打开：%v", got)
 	}
@@ -245,59 +229,67 @@ func TestUltracodeClearedOnHarnessSwitch(t *testing.T) {
 // 会话进程开着没有记在托管目录的 meta.json（随进程作废）：对话闲着被释放、核心重启以后，进程还在跑时重新打开或接管都照实显示开着，
 // 接上时不会错关；进程结束后就是关着。
 func TestUltracodeShownWhileProcessRuns(t *testing.T) {
-	h := newHarness(t)
-	var synced []bool
-	h.m.deps.Host.UpdateMeta = func(_ string, p host.MetaPatch) error {
-		if p.Ultracode != nil {
-			synced = append(synced, *p.Ultracode)
+	t.Run("开着记进托管元信息", func(t *testing.T) {
+		h := newHarness(t)
+		var synced []bool
+		h.m.deps.Host.UpdateMeta = func(_ string, p host.MetaPatch) error {
+			if p.Ultracode != nil {
+				synced = append(synced, *p.Ultracode)
+			}
+			return nil
 		}
-		return nil
-	}
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"), resultOK)
-	h.settle(c)
-	if !slices.Equal(synced, []bool{true}) {
-		t.Fatalf("开着应记进托管元信息：%v", synced)
-	}
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+		h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": true})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+		h.feed(h.conv(1, "a"), h.link(0), initLine("s1"), resultOK)
+		if !slices.Equal(synced, []bool{true}) {
+			t.Fatalf("开着应记进托管元信息：%v", synced)
+		}
+	})
 
-	for _, running := range []bool{true, false} {
-		h = newHarness(t)
+	reopen := func(t *testing.T, running bool) (*harness, *Conversation) {
+		t.Helper()
+		h := newHarness(t)
 		h.m.deps.Host.Running = func(session string) (host.Meta, bool) {
 			return host.Meta{Session: session, Ultracode: true}, running
 		}
+		h.m.deps.Host.EndHosted = func(string) bool { return running }
 		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
-		c = h.conv(1, "a")
+		c := h.conv(1, "a")
 		h.settle(c)
 		wantUltracode(t, h, running, true)
-		// 看到开着不等于用户选的：那个进程可能在发消息前就被收掉，再起的进程不能替用户补开
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
-		if got := ultracodeRequests(h.link(0)); len(got) != 0 {
-			t.Fatalf("没选过不该下发：%v", got)
-		}
+		return h, c
+	}
+	// 看到开着不等于用户选的：那个进程可能在发消息前就被收掉，再起的进程不能替用户补开
+	for name, running := range map[string]bool{"进程还在时重新打开": true, "进程没了时重新打开": false} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := reopen(t, running)
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+			if got := ultracodeRequests(h.link(0)); len(got) != 0 {
+				t.Fatalf("没选过不该下发：%v", got)
+			}
+		})
 	}
 
-	// 没接着进程时结束会话，也跟着关
-	h = newHarness(t)
-	h.m.deps.Host.Running = func(string) (host.Meta, bool) { return host.Meta{Ultracode: true}, true }
-	h.m.deps.Host.EndHosted = func(string) bool { return true }
-	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
-	h.call(1, "conv.end", map[string]any{"conv": "a"})
-	h.settle(h.conv(1, "a"))
-	wantUltracode(t, h, false, true)
+	t.Run("没接着进程时结束会话", func(t *testing.T) {
+		h, c := reopen(t, true)
+		h.call(1, "conv.end", map[string]any{"conv": "a"})
+		h.settle(c)
+		wantUltracode(t, h, false, true)
+	})
 
-	h = newHarness(t)
-	h.m.Adopt([]Hosted{{Key: "k", Session: "s1", Harness: "claude", Cwd: "/w", Busy: true, Ultracode: true}})
-	waitAttachCount(t, h, 1)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
-	c = h.conv(1, "a")
-	h.settle(c)
-	wantUltracode(t, h, true, true)
-	h.link(0).emit(host.Exit{Code: 0})
-	h.settle(c)
-	wantUltracode(t, h, false, true)
+	t.Run("核心重启后接管", func(t *testing.T) {
+		h := newHarness(t)
+		h.m.Adopt([]Hosted{{Key: "k", Session: "s1", Harness: "claude", Cwd: "/w", Busy: true, Ultracode: true}})
+		waitAttachCount(t, h, 1)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
+		c := h.conv(1, "a")
+		h.settle(c)
+		wantUltracode(t, h, true, true)
+		h.link(0).emit(host.Exit{Code: 0})
+		h.settle(c)
+		wantUltracode(t, h, false, true)
+	})
 }
 
 // 会话还没开始时为斜杠命令预先起的进程收掉（改启动项）后，用户选的开或关都还在，起会话的进程照样下发。
@@ -306,7 +298,7 @@ func TestUltracodeKeptUntilSessionStarts(t *testing.T) {
 		h := newHarness(t)
 		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 		c := h.conv(1, "a")
-		_, _ = c.Call(func() (any, error) { return c.ensureProcess(c.modes.forUser()), nil })
+		h.call(1, "conv.prepare", map[string]any{"conv": "a"})
 		h.call(1, "conv.ultracode", map[string]any{"conv": "a", "on": on})
 		h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "reviewer"})
 		h.settle(c)

@@ -3,7 +3,7 @@ package conv
 import "github.com/dzshzx/Zeta/helper/host"
 
 // 哪台设备在用这个对话：最近一个发消息（或要起进程）的客户端是哪台（Deps.Coord.ClientDevice），
-// 连同 user_mode 与 allow_all 一起经 Deps.Host.UpdateMeta 原子写入托管目录的 meta.json。
+// 连同其他元信息一起经 Deps.Host.UpdateMeta 原子写入托管目录的 meta.json。
 
 // Device 是一台设备：Local 为真是这台主机本机（客户端不经 SSH 连来，或从回环地址连来）；不是本机时 Name 是它的名字，
 // 不知道时为空。都是零值是不知道（旧客户端不报）。
