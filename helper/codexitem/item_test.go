@@ -188,10 +188,19 @@ func TestOtherSteps(t *testing.T) {
 			t.Errorf("生成图片 = %+v", s)
 		}
 	}
+	if s := one(`{"type":"webSearch","id":"w","query":"","action":{"type":"findInPage","url":"https://e.com","pattern":"猫"}}`); s.Pending || s.Input["url"] != "https://e.com" {
+		t.Errorf("页内查找 = %+v", s)
+	}
+	if s := one(`{"type":"subAgentActivity","id":"a","kind":"started","agentThreadId":"x","model":"gpt-6-luna"}`); s.Input["task_name"] != "gpt-6-luna" {
+		t.Errorf("没有路径的子代理 = %+v", s)
+	}
+	if s := one(`{"type":"collabAgentToolCall","id":"c","tool":"spawnAgent","prompt":"gAAAA` + strings.Repeat("x", 90) + `"}`); s.Input["message"] != nil {
+		t.Errorf("密文不该显示：%+v", s.Input)
+	}
 	if s := one(`{"type":"sleep","id":"s","durationMs":1500}`); s.Result != "1.5s" {
 		t.Errorf("等待 = %+v", s)
 	}
-	if it, _ := Parse(json.RawMessage(`{"type":"fileChange","id":"f","status":"declined","changes":[{"path":"a","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-a\n+b\n"}]}`)); it.Steps()[0].Extra != nil || !it.Steps()[0].IsErr {
+	if it, _ := Parse(json.RawMessage(`{"type":"fileChange","id":"f","status":"declined","changes":[{"path":"a","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-a\n+b\n"}]}`)); it.Steps()[0].Extra != nil || !it.Steps()[0].IsErr || !strings.Contains(it.Steps()[0].Result, "+b") {
 		t.Errorf("没同意的改动不该画成改过了：%+v", it.Steps())
 	}
 }
@@ -204,5 +213,16 @@ func TestCountImagesMatchesParseOutput(t *testing.T) {
 		if _, images := ParseOutput(json.RawMessage(raw)); CountImages(json.RawMessage(raw)) != len(images) {
 			t.Errorf("%s：数出 %d 张，解出 %d 张", raw, CountImages(json.RawMessage(raw)), len(images))
 		}
+	}
+}
+
+func TestParseOutputLeftovers(t *testing.T) {
+	if text, images := ParseOutput(json.RawMessage(`[]`)); text != "" || images != nil {
+		t.Errorf("空的内容块 = %q %v", text, images)
+	}
+	// 从一段文字中间截到了图片数据里
+	cut := `{"content":[{"type":"text","text":"开头…900 chars truncated…AAAABASE64","mimeType":"image/png"}]}`
+	if got, ok := cutResultText(cut); !ok || got != "开头…900 chars truncated…" {
+		t.Errorf("截断的结果 = %q %v", got, ok)
 	}
 }

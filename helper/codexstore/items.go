@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -84,6 +85,36 @@ func (m sessionMetaPayload) nestedItems() bool {
 	return m.byItems() && (err != nil || minor >= 149)
 }
 
+// isSubagent 报告这是不是子代理一类的会话（子代理、审查、自动审批），它们不单独列出。
+func (m sessionMetaPayload) isSubagent() bool {
+	var src any
+	_ = json.Unmarshal(m.Source, &src)
+	_, _, sub, _ := parseUsageSource(src)
+	return sub
+}
+
+// subagentRecords 记着看过的记录是不是子代理的：开头那行写好就不再变。
+var subagentRecords sync.Map
+
+// IsSubagentRecord 报告记录 path 是不是子代理一类的会话，只读开头一行；读不出来时当作不是。
+func IsSubagentRecord(path string) bool {
+	if v, ok := subagentRecords.Load(path); ok {
+		return v.(bool)
+	}
+	raw, err := rolloutLineAt(path, 0)
+	if err != nil {
+		return false
+	}
+	var rl rolloutLine
+	var m sessionMetaPayload
+	if json.Unmarshal(raw, &rl) != nil || rl.Type != "session_meta" || json.Unmarshal(rl.Payload, &m) != nil {
+		return false
+	}
+	sub := m.isSubagent()
+	subagentRecords.Store(path, sub)
+	return sub
+}
+
 // parseItemEvent 读一条 event_msg 的 payload，是 item_completed 时返回它的条目和开始的时刻（毫秒，没记时为 0）。
 func parseItemEvent(payload json.RawMessage) (it codexitem.Item, startedAt int64, ok bool) {
 	var ev struct {
@@ -131,18 +162,29 @@ func (b *timelineBuilder) consumeItemCompleted(ts int64, raw json.RawMessage) {
 }
 
 // reviewState 记着是不是正在审查：这期间的用户消息是 Codex 写给审查代理的要求，不是用户说的。
-type reviewState bool
+type reviewState struct {
+	on   bool
+	turn bool // 审查自己的那一轮已经开始
+}
+
+// turnStarted 处理一条 task_started。进入审查后的第一轮是审查自己的，再开一轮说明审查中途断了（进程被杀），没有写退出。
+func (r *reviewState) turnStarted() {
+	if r.on && r.turn {
+		*r = reviewState{}
+	}
+	r.turn = r.on
+}
 
 // message 按先后看每一条条目，it 是用户看得到的消息时给出角色与正文，别的都是空的。历史、列表预览与搜索都按它认消息；
-// messageMarkers 是它要看的那几种条目，逐行读时先按这个筛。
+// messageMarkers 是它和 turnStarted 要看的那几种行，逐行读时先按这个筛。
 func (r *reviewState) message(it codexitem.Item) (role, text string) {
 	switch it.Type {
 	case "enteredReviewMode":
-		*r = true
+		*r = reviewState{on: true}
 	case "exitedReviewMode":
-		*r = false
+		*r = reviewState{}
 	case "userMessage":
-		if !*r {
+		if !r.on {
 			return "user", it.Text
 		}
 	case "agentMessage", "plan":
@@ -151,7 +193,19 @@ func (r *reviewState) message(it codexitem.Item) (role, text string) {
 	return "", ""
 }
 
-var messageMarkers = []string{`"UserMessage"`, `"AgentMessage"`, `"Plan"`, `ReviewMode"`}
+// read 读一条 event_msg 的 payload，返回同 message。
+func (r *reviewState) read(payload json.RawMessage) (role, text string) {
+	if it, _, ok := parseItemEvent(payload); ok {
+		return r.message(it)
+	}
+	var ev eventMsgPayload
+	if json.Unmarshal(payload, &ev) == nil && ev.Type == "task_started" {
+		r.turnStarted()
+	}
+	return "", ""
+}
+
+var messageMarkers = []string{`"task_started"`, `"UserMessage"`, `"AgentMessage"`, `"Plan"`, `ReviewMode"`}
 
 func (b *timelineBuilder) addSteps(started, done int64, it codexitem.Item) {
 	steps := it.Steps()
@@ -271,6 +325,13 @@ func onlyCall(name string) bool {
 	return ok && (t.Kind == harnessdef.ToolSubagent || t.Kind == harnessdef.ToolManageSubagent)
 }
 
+// showPending 显示还没有输出的调用：正在跑的，或者中途被停下的。之后读到它的步骤或输出时编号相同，界面认得是同一次。
+func (b *timelineBuilder) showPending() {
+	calls := slices.Clone(b.items.calls)
+	b.flushCalls()
+	b.items.calls = calls
+}
+
 // flushCalls 把到记录末尾还没有输出的调用补成没有结果的步骤。
 func (b *timelineBuilder) flushCalls() {
 	for _, c := range b.items.calls {
@@ -316,7 +377,7 @@ func hiddenCall(name string, nested bool) bool {
 // dropEncrypted 去掉参数里的密文：派子代理、给子代理发消息时，Codex 记下的正文是加密的。
 func dropEncrypted(in map[string]any) map[string]any {
 	for k, v := range in {
-		if s, ok := v.(string); ok && len(s) > 80 && strings.HasPrefix(s, "gAAAA") && !strings.ContainsAny(s, " \n") {
+		if s, ok := v.(string); ok && codexitem.Encrypted(s) {
 			delete(in, k)
 		}
 	}

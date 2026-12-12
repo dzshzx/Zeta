@@ -234,7 +234,9 @@ func Parse(raw json.RawMessage) (it Item, ok bool) {
 		it.parseWebSearch(f)
 	case "collabAgentToolCall":
 		it.Tool = get[string](f, "tool")
-		it.Prompt = get[string](f, "prompt")
+		if p := get[string](f, "prompt"); !Encrypted(p) {
+			it.Prompt = p
+		}
 		it.ReceiverThreadIDs = get[[]string](f, "receiverThreadIds")
 		it.AgentsStates = get[map[string]AgentState](f, "agentsStates")
 	case "subAgentActivity":
@@ -349,8 +351,8 @@ func (it *Item) parseToolCall(f fields) {
 // cutResultText 处理会话记录里截断过的大结果：Codex 把整个结果的 JSON 从中间截掉，当成一段文字存。
 // 还完整的内容块里的文字照常取出，截断处往后的丢掉；不是这种文字时 ok 为 false。
 func cutResultText(text string) (kept string, ok bool) {
-	const head = `{"content":`
-	if !strings.HasPrefix(text, head) || !strings.Contains(text, " chars truncated…") {
+	const head, mark = `{"content":`, " chars truncated…"
+	if !strings.HasPrefix(text, head) || !strings.Contains(text, mark) {
 		return "", false
 	}
 	dec := json.NewDecoder(strings.NewReader(text[len(head):]))
@@ -364,7 +366,13 @@ func cutResultText(text string) (kept string, ok bool) {
 			break
 		}
 		if f := parseFields(b); get[string](f, "type") == "text" {
-			texts = append(texts, get[string](f, "text"))
+			t := get[string](f, "text")
+			if i := strings.Index(t, mark); i >= 0 {
+				// 从文字中间截的：标记后面接着的是结果末尾的残段，可能是图片数据
+				texts = append(texts, t[:i+len(mark)])
+				break
+			}
+			texts = append(texts, t)
 		}
 	}
 	if len(texts) == 0 && !strings.Contains(text, `"type":"image"`) {
@@ -379,7 +387,7 @@ func ParseOutput(raw json.RawMessage) (string, []Image) {
 	if json.Unmarshal(raw, &text) == nil {
 		return text, nil
 	}
-	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[{")) {
+	if t := bytes.TrimSpace(raw); bytes.HasPrefix(t, []byte("[{")) || bytes.Equal(t, []byte("[]")) {
 		return parseContent(raw)
 	}
 	return string(raw), nil

@@ -187,6 +187,12 @@ func (codexHarness) HoldsRecord(e *Env, real string) bool {
 	return ok
 }
 
+// IsSubagentRecord 报告记录 path 是不是子代理的会话：它从派出它的对话里看，不单独列出。只有 Codex 把它们和主会话存在一起。
+func IsSubagentRecord(path string) bool {
+	r, ok := OpenRecord(path).(codexRecord)
+	return ok && codexstore.IsSubagentRecord(r.path)
+}
+
 func (codexHarness) Records(e *Env) []string {
 	return codexstore.ListedTranscriptFiles(codexstore.Dir(e.Home))
 }

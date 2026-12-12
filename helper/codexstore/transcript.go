@@ -137,7 +137,7 @@ func mayAffectSummary(raw []byte) bool {
 		return bytes.Contains(raw, []byte(`"message"`))
 	}
 	if bytes.Contains(raw, []byte(`"event_msg"`)) {
-		return fsutil.HasAny(raw, `"user_message"`, `"UserMessage"`, `ReviewMode"`, `"agent_message"`, `"task_complete"`)
+		return fsutil.HasAny(raw, `"user_message"`, `"task_started"`, `"UserMessage"`, `ReviewMode"`, `"agent_message"`, `"task_complete"`)
 	}
 	return false
 }
@@ -164,10 +164,7 @@ func (a *summaryAcc) consumeSessionMeta(raw json.RawMessage) {
 	if json.Unmarshal(raw, &m) != nil {
 		return
 	}
-	var src any
-	_ = json.Unmarshal(m.Source, &src)
-	_, _, isSubagent, _ := parseUsageSource(src)
-	a.subagent = a.subagent || isSubagent
+	a.subagent = a.subagent || m.isSubagent()
 	a.items = m.byItems()
 	if m.Cwd != "" {
 		a.cwd = m.Cwd
@@ -231,11 +228,11 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 		if a.preview != "" {
 			return
 		}
-		if it, _, ok := parseItemEvent(raw); ok {
-			if role, text := a.review.message(it); role == "user" {
-				a.setPreview(text)
-			}
+		if role, text := a.review.read(raw); role == "user" {
+			a.setPreview(text)
 		}
+	case "task_started":
+		a.review.turnStarted()
 	case "agent_message", "task_complete":
 		if (ev.Message != "" || ev.LastAgentMessage != "") && ts > a.replied {
 			a.replied = ts
@@ -470,8 +467,13 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			if b.items.on {
 				b.consumeItemCompleted(ts, rl.Payload)
 			}
-		} else if b.collectUsage {
-			b.consumeTokenCount(rl.Payload)
+		} else {
+			if bytes.Contains(rl.Payload, []byte(`"task_started"`)) {
+				b.items.review.read(rl.Payload)
+			}
+			if b.collectUsage {
+				b.consumeTokenCount(rl.Payload)
+			}
 		}
 	case "response_item":
 		if b.items.on {
@@ -771,11 +773,7 @@ func searchableItem(raw []byte, review *reviewState) (role, text string) {
 	if json.Unmarshal(raw, &rl) != nil || rl.Type != "event_msg" {
 		return "", ""
 	}
-	it, _, ok := parseItemEvent(rl.Payload)
-	if !ok {
-		return "", ""
-	}
-	return review.message(it)
+	return review.read(rl.Payload)
 }
 
 // searchableMessage 同 searchableItem，读老版本记录里的消息。

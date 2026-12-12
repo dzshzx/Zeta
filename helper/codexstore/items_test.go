@@ -230,7 +230,11 @@ func TestSubagentSkipsInheritedHistory(t *testing.T) {
 	for _, e := range append(first, second...) {
 		events = append(events, conv.HistoryEvent{Type: e.Type, Message: &e.Message, ToolUseResult: e.ToolUseResult})
 	}
-	wantOutline(t, events, "assistant 开始", `调用 exec_command {"cmd":"make"}`, "结果 好了 图6.0")
+	// 第一次读到时命令还在跑，先显示；读到输出时编号相同，界面认得是同一次
+	wantOutline(t, events, "assistant 开始", `调用 exec_command {"cmd":"make"}`, `调用 exec_command {"cmd":"make"}`, "结果 好了 图6.0")
+	if a, b := events[1].Message.Content.Blocks[0].ID, events[2].Message.Content.Blocks[0].ID; a != b {
+		t.Errorf("同一次调用的编号不同：%q、%q", a, b)
+	}
 	if _, data, err := ReadSessionImage(path, "6.0"); err != nil || data != png1 {
 		t.Errorf("输出里的图片取不到：%q %v", data, err)
 	}
@@ -319,5 +323,28 @@ func TestSubagentUsageExcludesInherited(t *testing.T) {
 	}
 	if u := tl.FullUsage(nil).Snapshot(nil); u.Total != (usage.Tokens{Input: 30, Output: 5}) {
 		t.Errorf("用量 = %+v", u)
+	}
+}
+
+// 审查中途 Codex 被杀，没写退出：之后用户说的话照常显示、搜得到。
+func TestMessagesAfterUnfinishedReview(t *testing.T) {
+	started := [2]string{"event_msg", `{"type":"task_started"}`}
+	path := rollout(t, Dir(t.TempDir()), testSID1, 0,
+		meta(testSID1, ""), started,
+		item(`{"type":"EnteredReviewMode","id":"v1","review":"current changes"}`), started,
+		item(`{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"Review the changes"}]}`),
+		started,
+		item(`{"type":"UserMessage","id":"u2","content":[{"type":"text","text":"接着说"}]}`),
+	)
+	tl, err := ReadTimeline(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOutline(t, tl.Events, `调用 review_mode {"review":"current changes"}`, "结果 ", "user 接着说")
+	if _, _, ok := SearchTranscript(t.Context(), path, "接着说"); !ok {
+		t.Error("搜不到审查之后的消息")
+	}
+	if s, _, _ := Summarize("", path); s.Preview != "接着说" {
+		t.Errorf("预览 = %q", s.Preview)
 	}
 }

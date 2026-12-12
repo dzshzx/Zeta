@@ -139,12 +139,12 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 	case !req.Paging:
 		end = n
 		start = PageStart(PageStarts(t.Events), end, MaxEvents)
-	case req.End <= 0 || req.End > n || (req.Anchor != "" && t.Owners[req.End-1] != req.Anchor):
+	case pageEnd(t.Owners, req.End, req.Anchor) == 0:
 		return conv.HistoryResult{Stale: true}, nil
 	case req.Rest:
-		end = req.End
+		end = pageEnd(t.Owners, req.End, req.Anchor)
 	default:
-		end = req.End
+		end = pageEnd(t.Owners, req.End, req.Anchor)
 		start = PageStart(PageStarts(t.Events), end, HistoryPage)
 	}
 	res := conv.HistoryResult{
@@ -185,6 +185,21 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 	res.FileVersions = collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromHistory(res.Events))
 	res.SessionExists = collectSessionExists(e, assistantLinkTextsFromHistory(res.Events))
 	return res, nil
+}
+
+// pageEnd 是要的那一页到哪里为止：第 end 条的来源行应当是 anchor。Codex 的步骤做完才写进记录，再放回开始的地方，
+// 前面会多出几条、把它往后推，这时按它现在的位置算。对不上（前面的少了、它没了）时为 0。
+func pageEnd(owners []string, end int, anchor string) int {
+	if end <= 0 || end > len(owners) {
+		return 0
+	}
+	if anchor == "" {
+		return end
+	}
+	if i := slices.Index(owners[end-1:], anchor); i >= 0 {
+		return end + i
+	}
+	return 0
 }
 
 func withSubagentUsage(page []conv.HistoryEvent, subagents harness.SubagentUsages, atEnd bool) []conv.HistoryEvent {
@@ -229,9 +244,10 @@ func pageHasToolUse(page []conv.HistoryEvent) bool {
 	return false
 }
 
-// PageBounds 记着每个位置能不能当一页的开头。
+// PageBounds 记着每个位置能不能当一页的开头；Open 是那里还没有结果的调用数，从那里切会把它们和结果分开。
 type PageBounds struct {
 	Turn, Safe []bool
+	Open       []int
 }
 
 func PageStarts(events []conv.HistoryEvent) PageBounds {
@@ -242,10 +258,11 @@ func PageStarts(events []conv.HistoryEvent) PageBounds {
 		results := recordEventToolSpans(e, i, calls, spans)
 		turn[i] = (e.Type == "system" && e.Subtype != "turn_duration") || (e.Type == "user" && results == 0)
 	}
-	b := PageBounds{Turn: make([]bool, len(events)), Safe: make([]bool, len(events))}
+	b := PageBounds{Turn: make([]bool, len(events)), Safe: make([]bool, len(events)), Open: make([]int, len(events))}
 	depth := 0
 	for i := range events {
 		depth += spans[i]
+		b.Open[i] = depth
 		b.Safe[i] = i == 0 || depth == 0
 		b.Turn[i] = i == 0 || (turn[i] && b.Safe[i])
 	}
@@ -292,7 +309,14 @@ func PageStart(b PageBounds, end, size int) int {
 			return best
 		}
 	}
-	return target
+	// 整段都被跑得久的调用跨着：切开的调用越少越好
+	best := target
+	for i := lo; i <= hi && i < len(b.Open); i++ {
+		if b.Open[i] < b.Open[best] || (b.Open[i] == b.Open[best] && abs(i-target) < abs(best-target)) {
+			best = i
+		}
+	}
+	return best
 }
 
 func abs(n int) int {

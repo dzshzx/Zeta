@@ -188,8 +188,22 @@ func ListedFiles(e *harness.Env, pinned map[string]bool) []string {
 	return ListedFrom(e, files, pinned)
 }
 
+// newestListed 是最新的 ListLimit 份会单独列出的记录；子代理的不列，也不占名额。
+func newestListed(newest []string) []string {
+	files := make([]string, 0, min(len(newest), ListLimit))
+	for _, path := range newest {
+		if len(files) == ListLimit {
+			break
+		}
+		if !harness.IsSubagentRecord(path) {
+			files = append(files, path)
+		}
+	}
+	return files
+}
+
 func ListedFrom(e *harness.Env, newest []string, pinned map[string]bool) []string {
-	files := slices.Clip(newest[:min(len(newest), ListLimit)])
+	files := newestListed(newest)
 	listed := make(map[string]bool, len(files))
 	for _, path := range files {
 		listed[harness.SessionIDOfPath(path)] = true
@@ -226,7 +240,7 @@ func SessionTitles(e *harness.Env, cwd string) []string {
 	files := e.SessionFiles()
 	fsutil.SortNewestFirst(files)
 	var titles []string
-	for _, path := range files[:min(len(files), ListLimit)] {
+	for _, path := range newestListed(files) {
 		if s, ok, err := harness.Summarize(path); err == nil && ok && s.Cwd == any(cwd) && s.Title != "" {
 			titles = append(titles, s.Title)
 		}

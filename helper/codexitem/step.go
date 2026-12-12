@@ -116,7 +116,10 @@ func (it Item) changeSteps(failed bool) []Step {
 			s.Extra = bridgekit.WrapStructuredPatch(false, parseHunks(c.Diff))
 		}
 		if failed {
-			s.Extra = nil // 没改成
+			s.Extra = nil // 没改成，原本要改什么写在结果里
+			if c.Kind == "update" && c.Diff != "" {
+				s.Result += "\n" + c.Diff
+			}
 		}
 		out = append(out, s)
 	}
@@ -192,7 +195,7 @@ func (it Item) collabStep(s *Step) {
 func (it Item) activityStep(s *Step) bool {
 	switch it.Kind {
 	case "started":
-		s.Tool, s.Input, s.Result = "spawn_agent", map[string]any{"task_name": path.Base(it.AgentPath)}, it.AgentPath
+		s.Tool, s.Input, s.Result = "spawn_agent", map[string]any{"task_name": it.AgentName()}, it.AgentPath
 		if it.Model != "" {
 			s.Input["model"] = it.Model
 		}
@@ -204,6 +207,19 @@ func (it Item) activityStep(s *Step) bool {
 		return false
 	}
 	return true
+}
+
+// AgentName 是子代理的名字：路径的最后一段，没有路径时用它的模型。
+func (it Item) AgentName() string {
+	if it.AgentPath == "" {
+		return it.Model
+	}
+	return path.Base(it.AgentPath)
+}
+
+// Encrypted 报告 s 是不是密文：派子代理、给子代理发消息时，Codex 给的正文可能是加密的，只有模型能读。
+func Encrypted(s string) bool {
+	return len(s) > 80 && strings.HasPrefix(s, "gAAAA") && !strings.ContainsAny(s, " \n")
 }
 
 // PlanStep 是计划里的一步。
