@@ -82,7 +82,7 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 	case "thread/name/updated":
 		b.onThreadNameUpdated(params)
 	case "thread/compacted":
-		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.SessionID()})
+		b.compactBoundary(params, "")
 	case "account/rateLimits/updated":
 		b.onRateLimitsUpdated(params)
 	case "skills/changed":
@@ -90,6 +90,31 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 	case "error":
 		b.onErrorNotification(params)
 	}
+}
+
+func (b *bridge) compactBoundary(raw json.RawMessage, itemID string) {
+	var p struct {
+		ThreadID string `json:"threadId"`
+		TurnID   string `json:"turnId"`
+	}
+	t := b.activeTurn
+	if json.Unmarshal(raw, &p) != nil || !t.matches(p.ThreadID, p.TurnID) {
+		return
+	}
+	if t.lastCompactID != "" && (itemID == "" || itemID == t.lastCompactID) {
+		return
+	}
+	if t.lastCompactID == "legacy" && itemID != "" {
+		t.lastCompactID = itemID
+		return
+	}
+	t.lastCompactID = cmp.Or(itemID, "legacy")
+	b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": t.sid})
+}
+
+func (t *turnState) matches(threadID, turnID string) bool {
+	return t != nil && !t.finished && t.sid != "" && (threadID == "" || threadID == t.sid) &&
+		(turnID == "" || t.turnID == "" || turnID == t.turnID)
 }
 
 func (b *bridge) onTurnStarted(raw json.RawMessage) {
@@ -102,7 +127,7 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
-	if b.activeTurn != nil && p.Turn.ID != "" {
+	if b.activeTurn.matches(p.ThreadID, p.Turn.ID) && p.Turn.ID != "" {
 		first := b.activeTurn.turnID == ""
 		b.activeTurn.turnID = p.Turn.ID
 		if first && b.activeTurn.interrupted && b.SessionID() != "" && !b.activeTurn.finished {
@@ -131,10 +156,7 @@ func (b *bridge) onTurnCompleted(raw json.RawMessage) {
 		return
 	}
 	t := b.activeTurn
-	if t == nil {
-		return
-	}
-	if p.Turn.ID != "" && t.turnID != "" && p.Turn.ID != t.turnID {
+	if !t.matches(p.ThreadID, p.Turn.ID) {
 		return
 	}
 	errMsg := ""
@@ -315,7 +337,7 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 		return
 	}
 	if it.Type == "contextCompaction" {
-		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.SessionID()})
+		b.compactBoundary(raw, it.ID)
 		return
 	}
 	toolName, input := mapItemToTool(it)
@@ -775,9 +797,7 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 		} `json:"tokenUsage"`
 	}
 	t := b.activeTurn
-	if json.Unmarshal(raw, &p) != nil || t == nil || t.finished || t.sid == "" ||
-		(p.ThreadID != "" && p.ThreadID != t.sid) ||
-		(p.TurnID != "" && t.turnID != "" && p.TurnID != t.turnID) {
+	if json.Unmarshal(raw, &p) != nil || !t.matches(p.ThreadID, p.TurnID) {
 		return
 	}
 	if p.TokenUsage.ModelContextWindow > 0 {

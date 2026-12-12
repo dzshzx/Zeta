@@ -1054,7 +1054,13 @@ func TestCompactCommandStartsAndHandlesFailure(t *testing.T) {
 		gotTIDs = append(gotTIDs, p.ThreadID)
 		mu.Unlock()
 		if cur == 1 {
+			h.srv.notify("turn/started", map[string]any{"threadId": p.ThreadID, "turn": map[string]any{"id": "compact-1"}})
+			h.srv.notify("thread/tokenUsage/updated", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 120}}})
 			h.srv.reply(id, map[string]any{})
+			h.srv.notify("item/started", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1", "item": map[string]any{"type": "contextCompaction", "id": "cmp"}})
+			h.srv.notify("thread/compacted", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1"})
+			h.srv.notify("thread/tokenUsage/updated", map[string]any{"threadId": p.ThreadID, "turnId": "compact-1", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 200}}})
+			h.srv.notify("turn/completed", map[string]any{"threadId": p.ThreadID, "turn": map[string]any{"id": "compact-1", "status": "completed", "durationMs": 42}})
 			return
 		}
 		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "compact failed"}})
@@ -1071,8 +1077,16 @@ func TestCompactCommandStartsAndHandlesFailure(t *testing.T) {
 	resOK := h.waitEvent(func(m map[string]any) bool {
 		return m["type"] == "result" && m["subtype"] == "success" && m["session_id"] == "thr-1"
 	})
-	if resOK["is_error"] == true {
+	if resOK["is_error"] == true || resOK["duration_ms"] != float64(42) {
 		t.Fatalf("compact success result should not be error: %v", resOK)
+	}
+	meter := ctxusage.New()
+	for _, frame := range h.outBuf.Lines() {
+		line, _ := json.Marshal(frame)
+		meter.Observe(line)
+	}
+	if got := meter.Snapshot(nil); got.Compactions != 1 || len(got.Turns) != 1 || got.Total.Input != 200 {
+		t.Fatalf("压缩用量 = %+v", got)
 	}
 
 	h.sendInbound(map[string]any{

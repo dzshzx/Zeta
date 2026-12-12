@@ -47,6 +47,7 @@ type queuedSteer struct {
 type turnState struct {
 	turnID             string
 	usage              usage.CodexUsage
+	lastCompactID      string
 	q                  queuedPrompt
 	stream             *turnStream
 	start              time.Time
@@ -771,6 +772,7 @@ func (b *bridge) scheduleNextLocked() {
 	case q.Clear:
 		go b.runClearTurn(t)
 	case q.compact:
+		t.stream = b.newTurnStream()
 		go b.runCompactTurn(t)
 	case q.review:
 		t.stream = b.newTurnStream()
@@ -798,7 +800,7 @@ func (b *bridge) releaseTurnLocked(t *turnState) {
 	b.scheduleNextLocked()
 }
 
-// runStreamTurn 发出开轮请求（turn/start 或 review/start）。call 须用 CallOrdered 并把 onReply 原样传入：
+// runStreamTurn 发出开轮请求（普通、审查或压缩）。call 须用 CallOrdered 并把 onReply 原样传入：
 // 应答由读 app-server 输出的协程按到达顺序投进事件循环，不会落到紧随其后的 turn/completed 等通知之后。
 func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode string, notes []string, onReply func(json.RawMessage, error))) {
 	if t.q.UUID != "" {
@@ -836,7 +838,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 			effort = b.currentEffort
 		}
 		mode = b.userMode
-		if !t.q.review {
+		if !t.q.review && !t.q.compact {
 			notes = t.q.notes
 		}
 		b.Emit(map[string]any{
@@ -858,6 +860,9 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 }
 
 func (b *bridge) handleTurnStartReplyLocked(t *turnState, resRaw json.RawMessage, err error) {
+	if b.activeTurn != t || t.finished {
+		return
+	}
 	if err != nil {
 		dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
 		b.finishActiveTurnLocked("failed", err.Error(), dur)
@@ -1038,33 +1043,8 @@ func (b *bridge) stopAllActiveTasks() {
 }
 
 func (b *bridge) runCompactTurn(t *turnState) {
-	defer func() {
-		b.PostToLoop(func() { b.releaseTurnLocked(t) })
-	}()
-	if t.q.UUID != "" {
-		b.RunOnLoop(func() {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})
-		})
-	}
-	if !b.WaitBarrier(t.q.WaitCh, b.rpcDone()) {
-		return
-	}
-	if err := b.ensureThread(); err != nil {
-		b.PostToLoop(func() {
-			b.Emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": err.Error()})
-		})
-		return
-	}
-	var sid string
-	b.RunOnLoop(func() { sid = b.SessionID() })
-	_, err := b.rpc.Call("thread/compact/start", map[string]any{"threadId": sid})
-	b.PostToLoop(func() {
-		if err != nil {
-			b.Emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid, "result": err.Error()})
-			return
-		}
-		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": sid})
-		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": sid})
+	b.runStreamTurn(t, func(sid, _, _, _ string, _ []string, onReply func(json.RawMessage, error)) {
+		_, _ = b.rpc.CallOrdered("thread/compact/start", map[string]any{"threadId": sid}, onReply)
 	})
 }
 
