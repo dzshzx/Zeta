@@ -154,7 +154,7 @@ func (p *chatPane) syncAsyncForm() {
 
 func (p *chatPane) updateAsyncForm(next prompt.Prompt) {
 	f := &p.asyncForm
-	if next.RequestID == f.id {
+	if next.RequestID == f.id && len(next.Questions) == len(f.questions) {
 		return
 	}
 	old := *f
@@ -166,12 +166,17 @@ func (p *chatPane) updateAsyncForm(next prompt.Prompt) {
 			f.question.answers[i].otherOn = len(q.Options) == 0
 		}
 	}
-	if old.sending {
-		return
+	if !old.sending || old.id == next.RequestID {
+		p.restoreAnswers(old)
+		f.sending = old.sending && old.id == next.RequestID
 	}
+}
+
+func (p *chatPane) restoreAnswers(old promptForm) {
+	f := &p.asyncForm
 	for i, q := range old.questions {
 		answer := old.question.answers[i]
-		j := slices.IndexFunc(next.Questions, func(n prompt.Question) bool { return n.AnswerKey == q.AnswerKey })
+		j := slices.IndexFunc(f.questions, func(n prompt.Question) bool { return n.AnswerKey == q.AnswerKey })
 		if j >= 0 {
 			f.question.answers[j] = answer
 			f.minimized = old.minimized
@@ -213,14 +218,35 @@ func (a *Page) answer(p *chatPane, pr prompt.Prompt, reply prompt.Reply) {
 	f.sending = true
 	p.failed = nil
 	id := pr.RequestID
+	sent := *f
+	key := p.questionKey()
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Answer(ctx, id, reply)
 	}, func(err error) {
+		if pr.AsyncQuestion {
+			a.failedAnswer(key, sent, err)
+			return
+		}
 		if f.id == id {
 			f.sending = false
 		}
 		p.fail(err)
 	})
+}
+
+// 失败回调可能晚于问题撤回或切换会话。只向原会话交回未发送的文字。
+func (a *Page) failedAnswer(key questionDraftKey, sent promptForm, err error) {
+	sent.sending = false
+	if p := a.pane; p != nil && p.questionKey() == key {
+		if p.asyncForm.id == sent.id {
+			p.asyncForm.sending = false
+		} else {
+			p.restoreAnswers(sent)
+		}
+		p.fail(err)
+		return
+	}
+	a.keepQuestions(key, sent)
 }
 
 // detailBlock 是对话框里一段等宽的原文（命令、参数、预览，同手机版 MonoBlock）：淡灰底、12 的平滑圆角，

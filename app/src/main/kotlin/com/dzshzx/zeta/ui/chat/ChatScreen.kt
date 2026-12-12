@@ -402,7 +402,7 @@ private fun ConversationBody(
     LaunchedEffect(conversation.recalled) {
         conversation.takeRecalled()?.let(sink::putBack)
     }
-    LaunchedEffect(conversation.prompts) {
+    LaunchedEffect(conversation.prompts, draft.questionDrafts.revision) {
         val restored = draft.questionDrafts.recover(conversation.prompts)
         if (restored.isNotBlank())
             input.setTextAndPlaceCursorAtEnd(

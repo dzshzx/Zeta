@@ -424,7 +424,7 @@ private fun QuestionSheet(
 ) {
     val questions = request.questions
     val state =
-        remember(request.requestId) {
+        remember(request.requestId, questions) {
             questions.map {
                 if (request.asyncQuestion && drafts != null) drafts.of(it) else QuestionAnswer()
             }
@@ -459,7 +459,6 @@ private fun QuestionSheet(
             }
         }
         val values = answers()
-        if (request.asyncQuestion) drafts?.submitted(request)
         onReply(
             request,
             if (values.isEmpty() || skip && !request.asyncQuestion) PermissionReply.Deny(null)

@@ -1,10 +1,11 @@
 package chatpage
 
 import (
+	"cmp"
 	"log"
+	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/helper/prompt"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/ui"
@@ -38,19 +39,38 @@ func (p *chatPane) draftView() (text string, images []*comp.InlineImage, files [
 	return p.draft, p.att.Images, p.att.Files
 }
 
+type questionDraftKey struct{ backend, session string }
+
+func (p *chatPane) questionKey() questionDraftKey {
+	return questionDraftKey{p.src.Backend, cmp.Or(p.state.Session, p.src.Session.ID, p.convID)}
+}
+
+func (a *Page) keepQuestions(key questionDraftKey, f promptForm) {
+	if f.id == "" {
+		return
+	}
+	if a.questionDrafts == nil {
+		a.questionDrafts = make(map[questionDraftKey]promptForm)
+	}
+	a.questionDrafts[key] = f
+}
+
 // leaveDraft 在聊天窗格离开对话 p 之前收起它的草稿（正在编辑的消息不要了，输入栏放回编辑前的样子），有没存的改动马上存盘。
 func (a *Page) leaveDraft(p *chatPane) {
 	if p == nil {
 		return
 	}
 	p.cancelEdit()
-	p.updateAsyncForm(prompt.Prompt{})
+	a.keepQuestions(p.questionKey(), p.asyncForm)
 	p.att.BumpGen()
 	a.draftBook().Leave(draftKey(p), p.src.Backend, p.snapshot(), a.now())
 }
 
 // enterDraft 把对话 p 的草稿放回它的输入栏（窗格刚建好、还是空的时候调）。
 func (a *Page) enterDraft(p *chatPane) {
+	key := p.questionKey()
+	p.asyncForm = a.questionDrafts[key]
+	delete(a.questionDrafts, key)
 	text, restored := a.draftBook().Enter(draftKey(p), p.src.Backend, &p.att, comp.RestoreOptions{
 		BuildThumb: decodeDraftThumb,
 		CheckPath:  a.hub.PathChecker(p.src.Backend),
@@ -73,6 +93,11 @@ func (a *Page) ForgetDrafts(ids []string) (wait func()) {
 	if len(ids) == 0 {
 		return nil
 	}
+	for key := range a.questionDrafts {
+		if slices.Contains(ids, key.session) {
+			delete(a.questionDrafts, key)
+		}
+	}
 	return a.draftBook().Forget(ids)
 }
 
@@ -94,7 +119,6 @@ func (a *Page) SaveDrafts() {
 		return
 	}
 	if a.pane != nil {
-		a.pane.updateAsyncForm(prompt.Prompt{})
 		a.trackDraft(a.pane)
 	}
 	b.FlushSync()

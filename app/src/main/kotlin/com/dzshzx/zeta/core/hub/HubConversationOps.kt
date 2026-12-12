@@ -508,18 +508,23 @@ internal constructor(
      */
     private fun submitUrgentOnConv(
         conversation: Conversation,
+        onUnavailable: (() -> Unit)? = null,
         block: (HubTransport, String?) -> Unit,
     ) {
-        submitUrgent { client ->
+        submitUrgent(onUnavailable) { client ->
             awaitPendingOpen(conversation)
             val convId = optionalConvId(conversation)
             if (convId != null || isForeground(conversation)) {
                 block(client, convId)
                 return@submitUrgent
             }
-            submitConvWrite(conversation) { laneClient ->
+            submitConvWrite(conversation, onUnavailable = onUnavailable) { laneClient ->
                 val opened =
-                    ensureBackgroundConvId(laneClient, conversation) ?: return@submitConvWrite
+                    ensureBackgroundConvId(laneClient, conversation)
+                        ?: run {
+                            onUnavailable?.invoke()
+                            return@submitConvWrite
+                        }
                 block(laneClient, opened)
             }
         }
@@ -569,10 +574,20 @@ internal constructor(
         return obj?.let(::convMessageOf)
     }
 
-    fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
+    fun answer(
+        conversation: Conversation,
+        requestId: String,
+        reply: PermissionReply,
+        onDone: ((Boolean) -> Unit)? = null,
+    ) {
         val params = HubConvParams.answerParams(requestId, reply)
-        submitUrgentOnConv(conversation) { client, convId ->
-            client.call("answer", params.onConv(convId))
+        fun finish(ok: Boolean) {
+            if (onDone != null) runtime.main.post { onDone(ok) }
+        }
+        submitUrgentOnConv(conversation, onUnavailable = { finish(false) }) { client, convId ->
+            val result = runCatching { client.call("answer", params.onConv(convId)) }
+            finish(result.isSuccess)
+            result.getOrThrow()
         }
     }
 

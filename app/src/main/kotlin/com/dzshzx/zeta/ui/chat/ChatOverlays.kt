@@ -83,10 +83,15 @@ internal fun ChatScreenSheets(
         if (conversation.hasItems) flow.dismissIf<ChatOverlay.LocalCwd>()
     }
     key(conversation) {
+        val drafts = LocalDrafts.current.of(conversation).questionDrafts
         PromptSheet(
             prompt = conversation.pending.takeUnless { paneOpen },
-            questionDrafts = LocalDrafts.current.of(conversation).questionDrafts,
-            onReply = conversation::reply,
+            questionDrafts = drafts,
+            onReply = { request, reply ->
+                if (request.asyncQuestion)
+                    drafts.submit(request) { done -> conversation.reply(request, reply, done) }
+                else conversation.reply(request, reply)
+            },
             onElicit = conversation::answerElicitation,
             harness = conversation.harness,
             minimized = flow.isPromptMinimized(conversation.pending),

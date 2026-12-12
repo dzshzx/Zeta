@@ -21,7 +21,16 @@ func TestAsyncQuestionCard(t *testing.T) {
 	f.click(t, "下一题")
 	f.click(t, "收起")
 	f.see(t, "需要你回答", "发送")
-	f.click(t, "需要你回答")
+	f.app.SaveDrafts()
+	for i := 0; i < 50 && !f.tt.Focused("需要你回答"); i++ {
+		f.tt.Key(0, ui.KeyTab)
+		f.tt.Frame()
+	}
+	if !f.tt.Focused("需要你回答") {
+		t.Fatal("折叠条无法用 Tab 聚焦")
+	}
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
 	f.click(t, "选乙")
 	f.click(t, "确定")
 	if got := f.sent("conv.answer"); len(got) != 1 || !strings.Contains(got[0], `"answers":{"key1":"选甲","key2":"选乙"}`) {
@@ -44,6 +53,33 @@ func TestAsyncDraftSurvivesApprovalAndCompletion(t *testing.T) {
 	p.syncAsyncForm()
 	p.syncAsyncForm()
 	if p.draft != "主草稿\n\n> 问题\n\n未发出" {
+		t.Fatal(p.draft)
+	}
+}
+
+func TestAsyncQuestionPartialAndLateFailure(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	p := f.app.pane
+	q := prompt.Prompt{Kind: prompt.KindPermission, AsyncQuestion: true, RequestID: "q", Questions: []prompt.Question{{Question: "一", AnswerKey: "a"}, {Question: "二", AnswerKey: "b"}}}
+	p.updateAsyncForm(q)
+	p.asyncForm.question.answers[1].other = "待发"
+	f.app.leaveDraft(p)
+	p.asyncForm = promptForm{}
+	f.app.enterDraft(p)
+	q.Questions = q.Questions[1:]
+	p.updateAsyncForm(q)
+	if p.asyncForm.question.answers[0].other != "待发" || p.draft != "" {
+		t.Fatal("换会话或部分回答后丢失输入")
+	}
+	p.asyncForm.sending = true
+	sent := p.asyncForm
+	p.updateAsyncForm(prompt.Prompt{})
+	if p.draft != "" {
+		t.Fatal("未确认发送结果就退回草稿")
+	}
+	f.app.failedAnswer(p.questionKey(), sent, errors.New("断线"))
+	if p.draft != "> 二\n\n待发" {
 		t.Fatal(p.draft)
 	}
 }
