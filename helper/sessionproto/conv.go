@@ -31,10 +31,10 @@ func ValidEffort(tool, value string) bool {
 	return slices.Contains(KnownEffortLevels, value) || tool == HarnessCodex && IsCodexMode(value)
 }
 
-// ValidAgentEffort 校验子代理文件里的强度。菜单还要按具体模型声明的档位筛选。
+// ValidAgentEffort 校验子代理文件里的强度。Codex 接受模型自定义的非空档位，菜单按目录原值列出。
 func ValidAgentEffort(tool, value string) bool {
 	if tool == HarnessCodex {
-		return value == "minimal" || ValidEffort(tool, value)
+		return strings.TrimSpace(value) != "" && !strings.ContainsAny(value, "\r\n\x00")
 	}
 	return tool == HarnessClaude && slices.Contains(EffortLevels, value)
 }

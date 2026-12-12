@@ -30,6 +30,7 @@ import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -92,13 +93,14 @@ internal fun ClaudeAgentsScreen(
         }
 
     LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
-    val desc = Harnesses.desc(harness)
+    val desc = LocalDeviceSettings.current.harnessDescription(backend, harness)
     val models =
         if (desc.caps.subagentDeviceModels)
             rememberDeviceModelChoices(backend, desc.name).agentModels
         else emptyList()
     fun modelLabel(value: String) =
-        models.firstOrNull { it.value.equals(value, true) }?.label ?: desc.subagentModelLabel(value)
+        models.firstOrNull { !it.fixed && it.value == value }?.label
+            ?: desc.subagentModelLabel(value)
 
     val shownAgent = rememberRetained(inspected)
     val shownDeleting = rememberRetained(deleting)
@@ -213,7 +215,7 @@ internal fun ClaudeAgentsScreen(
         key(target.openId) {
             AgentEditor(
                 backend = backend,
-                harness = harness,
+                desc = desc,
                 current = target.agent,
                 models = models,
                 onBack = { editor = null },
@@ -316,15 +318,14 @@ internal data class AgentFormState(
 @Composable
 private fun AgentEditor(
     backend: String,
-    harness: String,
+    desc: HarnessDesc,
     current: Subagent?,
     models: List<HubModelChoice>,
     onBack: () -> Unit,
     onSaved: () -> Unit,
 ) {
-    val client = rememberConfigClient(backend, harness)
+    val client = rememberConfigClient(backend, desc.name)
     val scope = rememberCoroutineScope()
-    val desc = Harnesses.desc(harness)
     val original = heldWhileLeaving(current)
     val commonNames = remember(desc) { desc.commonTools.map { it.name }.toSet() }
     val initial = remember(original, commonNames) { AgentFormState.of(original, commonNames) }
@@ -402,11 +403,14 @@ private fun AgentEditor(
                 enabled = !saving,
                 onModelChange = { model ->
                     if (model != form.model) {
-                        val levels = agentLevels(desc, models, model)
+                        val next = models.firstOrNull { it.value == model }
+                        val levels = next?.effortLevels ?: desc.effortMenu
                         form =
                             form.copy(
                                 model = model,
-                                effort = form.effort.takeIf { it in levels }.orEmpty(),
+                                effort =
+                                    form.effort.takeIf { it in levels }
+                                        ?: next?.defaultEffort.orEmpty(),
                             )
                     }
                 },
@@ -468,12 +472,15 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-private fun agentLevels(
+/** 具体 ID 精确匹配，只有工具的固定别名忽略大小写。 */
+private fun agentModelValue(
     desc: HarnessDesc,
     models: List<HubModelChoice>,
     model: String,
-): List<String> =
-    models.firstOrNull { it.value.equals(model, true) }?.effortLevels ?: desc.effortMenu
+): String {
+    if (models.any { it.value == model }) return model
+    return desc.subagentModels.firstOrNull { it.value.equals(model, true) }?.value ?: model
+}
 
 /** 选模型和思考强度；文件里写的不在选项里时把它加到最后，原样保留。 */
 @Composable
@@ -486,7 +493,7 @@ private fun AgentModelGroup(
     onModelChange: (String) -> Unit,
     onEffortChange: (String) -> Unit,
 ) {
-    // “默认”是不写 model：Claude Code 同样让它跟随主对话，只有设了环境变量 CLAUDE_CODE_SUBAGENT_MODEL 时改用那个模型
+    val selected = agentModelValue(desc, models, model)
     PreferenceGroup(
         footer =
             if (desc.caps.subagentEffort)
@@ -498,12 +505,12 @@ private fun AgentModelGroup(
             val options =
                 remember(desc.subagentModels, models, lang) {
                     desc.subagentModels.map { it.value to it.label } +
-                        models.map { it.value to it.label }
+                        models.filterNot { it.fixed }.map { it.value to it.label }
                 }
             OptionDropdown(
                 title = Strings.setupAgentsModel(),
                 baseOptions = options,
-                value = model,
+                value = selected,
                 enabled = enabled,
                 onChange = onModelChange,
             )
@@ -511,7 +518,8 @@ private fun AgentModelGroup(
         if (desc.caps.subagentEffort) {
             item(key = "effort") {
                 val lang = UiLanguage.current
-                val levels = agentLevels(desc, models, model)
+                val levels =
+                    models.firstOrNull { it.value == selected }?.effortLevels ?: desc.effortMenu
                 val efforts =
                     remember(levels, lang) {
                         listOf("" to Strings.setupAgentsEffortFollow()) + effortChoices(levels)
@@ -521,7 +529,6 @@ private fun AgentModelGroup(
                     baseOptions = efforts,
                     value = effort,
                     unknown = { effortLabel(it) ?: it },
-                    ignoreCase = false,
                     enabled = enabled,
                     onChange = onEffortChange,
                 )
@@ -530,14 +537,13 @@ private fun AgentModelGroup(
     }
 }
 
-/** 编辑页的一行下拉；[value] 不在 [baseOptions] 里时把它加到最后，按 [unknown] 显示。模型别名不分大小写，effort 照原文比。 */
+/** 编辑页的一行下拉；[value] 不在 [baseOptions] 里时把它加到最后，按 [unknown] 显示。 */
 @Composable
 private fun OptionDropdown(
     title: String,
     baseOptions: List<Pair<String, String>>,
     value: String,
     unknown: (String) -> String = { it },
-    ignoreCase: Boolean = true,
     enabled: Boolean,
     onChange: (String) -> Unit,
 ) =
@@ -548,7 +554,6 @@ private fun OptionDropdown(
         unknown = unknown,
         followLabel = null,
         enabled = enabled,
-        ignoreCase = ignoreCase,
     ) {
         it?.let(onChange)
     }

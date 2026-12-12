@@ -163,7 +163,7 @@ func TestCodexSubagentEffortMenu(t *testing.T) {
 	}
 	f.page.SetModelChoices([]Model{
 		{Value: "astra", Label: "Astra", EffortLevels: []string{"high"}, SupportedEffortLevels: []string{"high", "persistent"}},
-		{Value: "luna", Label: "Luna", EffortLevels: []string{"high"}},
+		{Value: "luna", Label: "Luna", EffortLevels: []string{"low", "medium"}, DefaultEffort: "medium"},
 	}, ModelSourceHarness, false)
 	f.pick(locales.ClaudecfgAgentModel(), "Astra")
 	if f.page.agents.draft.effort != "high" {
@@ -174,8 +174,8 @@ func TestCodexSubagentEffortMenu(t *testing.T) {
 		t.Fatal("未选中 Persistent")
 	}
 	f.pick(locales.ClaudecfgAgentModel(), "Luna")
-	if f.page.agents.draft.effort != "" {
-		t.Fatal("切换到不支持 Persistent 的模型时应清除显式档位")
+	if f.page.agents.draft.effort != "medium" {
+		t.Fatal("切换到不支持 Persistent 的模型时应采用该模型的默认档位")
 	}
 }
 

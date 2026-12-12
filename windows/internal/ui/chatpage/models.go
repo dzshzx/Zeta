@@ -35,6 +35,7 @@ func (a *Page) modelDisplayName(p *chatPane, id string) string {
 // modelFeed 是设备页上次交给配置页的模型来源；没变就不再交。
 type modelFeed struct {
 	source                    *hub.ModelSource
+	descriptors               *sessionproto.HarnessInfo
 	gen                       uint64
 	available, pending, probe bool
 }
@@ -62,12 +63,16 @@ func (a *Page) SyncDeviceModels(cfg *claudecfg.Page, x sshlink.Host, tool string
 			ts.probed = s
 		}
 	}
-	a.feedDeviceModels(cfg, s, available, ts)
+	a.feedDeviceModels(cfg, s, available, ts, x.ID)
 }
 
 // feedDeviceModels 把 s 的模型交给配置页，和上次交的一样时不交。
-func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, available bool, ts *DeviceModels) {
+func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, available bool, ts *DeviceModels, backend string) {
 	feed := modelFeed{source: s, available: available}
+	// 工具描述和模型清单独立到达。中枢换一份描述时也要重新计算子代理选项。
+	if descs := a.hub.Harnesses(backend); len(descs) > 0 {
+		feed.descriptors = &descs[0]
+	}
 	if s != nil {
 		feed.gen, feed.pending, feed.probe = s.Gen(), s.Pending(), s.Probing()
 	}

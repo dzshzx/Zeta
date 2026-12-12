@@ -197,6 +197,8 @@ internal data class ModelChoiceWire(
     val idName: String = "",
     val older: Boolean = false,
     val effortLevels: List<String>? = null,
+    val defaultEffort: String = "",
+    val fixed: Boolean = false,
     val orchestrator: Boolean = false,
     val preset: String = "",
 )

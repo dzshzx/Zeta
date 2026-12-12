@@ -172,6 +172,7 @@ internal constructor(
     private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
+    private var descriptions by mutableStateOf<Map<DeviceHarnessKey, HarnessDesc>>(emptyMap())
     private val modelStates = mutableStateMapOf<DeviceHarnessKey, DeviceModelState>()
 
     /** 当前所有远程主机（由中枢 `state.devices` 投影）。 */
@@ -698,8 +699,34 @@ internal constructor(
         if (remoteHosts != null || patch.full) devicesSynced = true
         if (remoteHosts != null) {
             reconcileHubHostChanges(before, hubRemoteHosts, firstSync, prevLocalCwd)
+            updateDescriptions(patch.descriptions)
         } else if (patch.backendUpdated && onCurrentBackend() != backend) {
             onRenewBlank()
+        }
+    }
+
+    internal fun harnessDescription(backend: String, harness: String): HarnessDesc =
+        descriptions[harnessKey(backend, harness)] ?: Harnesses.desc(harness)
+
+    // 工具描述可能晚于模型清单到达。只重读已请求过且描述变了的清单，旧请求的回调随之失效。
+    private fun updateDescriptions(next: Map<DeviceHarnessKey, HarnessDesc>) {
+        val previous = descriptions
+        if (previous == next) return
+        descriptions = next
+        for ((key, state) in modelStates) {
+            if (state.choices == null && state.readingChoices == null) continue
+            val old = previous[key] ?: Harnesses.desc(key.harness)
+            val new = next[key] ?: Harnesses.desc(key.harness)
+            if (
+                old.caps.subagentDeviceModels == new.caps.subagentDeviceModels &&
+                    old.subagentModels == new.subagentModels &&
+                    old.caps.effort == new.caps.effort &&
+                    old.effortMenu == new.effortMenu
+            )
+                continue
+            state.readingChoices = null
+            state.choices = null
+            refreshModelChoices(key.backend, key.harness)
         }
     }
 
