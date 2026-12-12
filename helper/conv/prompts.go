@@ -51,6 +51,9 @@ func (c *Conversation) subagentLabel(agentID string) (label, code string) {
 			}
 		}
 	}
+	if label := c.tasks.WorkflowAgentLabel(agentID); label != "" {
+		return label, ""
+	}
 	fallback := locales.M("promptBackgroundSubagent")
 	return fallback.String(), fallback.Key
 }

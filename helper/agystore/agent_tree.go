@@ -808,14 +808,8 @@ func nodeAlertOf(node sessionproto.AgentTreeNode, tr *transcriptSummary, now tim
 	if node.Killed {
 		return sessionproto.AgentTreeAlert{}, false, time.Time{}
 	}
-	if node.Failure != nil {
-		return sessionproto.AgentTreeAlert{
-			ID:     "sys-" + node.ID + "-" + node.Failure.Kind,
-			Kind:   node.Failure.Kind,
-			NodeID: node.ID,
-			Label:  node.Label,
-			Detail: node.Failure.Text,
-		}, true, time.Time{}
+	if a, ok := node.FailureAlert(); ok {
+		return a, true, time.Time{}
 	}
 	if node.Status == sessionproto.AgentNodeRunning && tr != nil && tr.MtimeNs > 0 {
 		stuck, sinceMs, stuckNext := agentStuckAlert(tr.MtimeNs, now)

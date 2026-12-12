@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
@@ -24,7 +26,7 @@ type SubagentUsage struct {
 	counted   map[string]bool
 }
 
-// LoadSubagentUsage 读 Claude Code 记录 path 的会话目录里 subagents 下各子代理的 meta（只认真实路径在会话目录里的）。
+// LoadSubagentUsage 读 Claude Code 记录 path 的会话目录里 subagents 下各子代理（含工作流派出的）的 meta（只认真实路径在会话目录里的）。
 func LoadSubagentUsage(projectsDir, path string) *SubagentUsage {
 	session, ok := SessionDir(projectsDir, path)
 	if !ok {
@@ -35,14 +37,16 @@ func LoadSubagentUsage(projectsDir, path string) *SubagentUsage {
 		return nil
 	}
 	s := &SubagentUsage{byCall: map[string]string{}, counted: map[string]bool{}}
-	_ = EachSubagent(dir, func(_, file string, meta fsutil.Obj) bool {
-		if toolUse := fsutil.AsString(meta["toolUseId"]); toolUse != "" {
-			s.byCall[toolUse] = file
-		} else {
-			s.unmatched = append(s.unmatched, file)
-		}
-		return true
-	})
+	for _, d := range agentRecordDirs(dir) {
+		_ = EachSubagent(d, func(_, file string, meta fsutil.Obj) bool {
+			if toolUse := fsutil.AsString(meta["toolUseId"]); toolUse != "" {
+				s.byCall[toolUse] = file
+			} else {
+				s.unmatched = append(s.unmatched, file)
+			}
+			return true
+		})
+	}
 	return s
 }
 
@@ -66,14 +70,37 @@ func (s *SubagentUsage) UnmatchedModels() map[UsageBucket]ctxusage.APITokens {
 	if s == nil || len(s.unmatched) == 0 {
 		return nil
 	}
+	// 工作流一次能派几十个子代理、记录合计上百 MB，所以同时读几份
+	type result struct {
+		models   map[UsageBucket]ctxusage.APITokens
+		children []string
+	}
+	var files []string
+	for _, file := range s.unmatched {
+		if !s.counted[file] {
+			s.counted[file] = true
+			files = append(files, file)
+		}
+	}
+	results := make([]result, len(files))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for i, file := range files {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			m := map[UsageBucket]ctxusage.APITokens{}
+			results[i] = result{m, s.readAgent(file, m)}
+		})
+	}
+	wg.Wait()
 	models := map[UsageBucket]ctxusage.APITokens{}
 	seen := map[string]bool{}
-	for _, file := range s.unmatched {
-		if s.counted[file] {
-			continue
+	for _, r := range results {
+		for k, v := range r.models {
+			models[k] = models[k].Add(v)
 		}
-		s.counted[file] = true
-		for _, child := range s.readAgent(file, models) {
+		for _, child := range r.children {
 			s.total(child, models, seen)
 		}
 	}

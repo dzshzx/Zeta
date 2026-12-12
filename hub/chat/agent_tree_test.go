@@ -796,3 +796,21 @@ func TestHasSwarmBoardIgnoresBlankReadError(t *testing.T) {
 		t.Fatal("有读盘错误算有工作板，nil 不算")
 	}
 }
+
+// 工作流的后台任务和执行树里那个节点是同一个 id：只数它派出的、在跑的子代理，任务本身不另数，也不再单列一行。
+func TestWorkflowTaskCountedByItsAgents(t *testing.T) {
+	s := State{
+		Process: true,
+		Tasks:   []tasks.Task{{ID: "w1", Kind: tasks.KindAgent, State: tasks.StateRunning, ToolUseID: "toolu_wf"}},
+		AgentTree: &coreapi.AgentTreeState{
+			Roots:      []coreapi.AgentTreeRootSummary{{ID: "w1", TypeName: sessionproto.AgentTypeWorkflow, Status: sessionproto.AgentNodeWaiting}},
+			TotalNodes: 4, ActiveCount: 3,
+		},
+	}
+	if got := s.ActiveBackgroundCount(); got != 3 {
+		t.Errorf("在跑的后台数 %d，要 3", got)
+	}
+	if got := s.ExtraTasks(); len(got) != 0 {
+		t.Errorf("执行树里有的不再单列：%+v", got)
+	}
+}

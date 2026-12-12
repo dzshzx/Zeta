@@ -48,6 +48,7 @@ type claudeAgentMeta struct {
 	SpawnDepth    int    `json:"spawnDepth"`
 	Finished      bool   `json:"finished"`
 	StoppedByUser bool   `json:"stoppedByUser"`
+	WorkflowPhase string `json:"workflowPhase"`
 }
 
 type claudeMetaCacheEntry struct {
@@ -131,6 +132,7 @@ type claudeTranscriptScan struct {
 	spawns               map[string]claudeSpawnInfo
 	toolResults          map[string]claudeToolResultInfo
 	taskNotifs           map[string]claudeTaskNotif
+	workflowRuns         map[string]claudeWorkflowLaunch // 运行号 → 发起它的 Workflow 调用的结果
 	sendMsgs             []claudeSendMsg
 	peerMsgs             []claudePeerMsg
 }
@@ -143,6 +145,7 @@ type claudeTreeSnapEntry struct {
 	rootStat      fsutil.FileStat
 	metaStats     map[string]fsutil.FileStat
 	jsonlStats    map[string]fsutil.FileStat
+	dirStats      map[string]fsutil.FileStat // 工作流运行的各层目录
 	lastNow       time.Time
 	nextRecheckAt time.Time
 	snap          *sessionproto.AgentTreeSnapshot
@@ -163,6 +166,9 @@ type AgentTreeReader struct {
 
 	metaMu    sync.Mutex
 	metaCache map[string]*claudeMetaCacheEntry
+
+	workflowResults  statCache[*workflowResult]
+	workflowJournals statCache[workflowJournal]
 
 	fileMu    sync.Mutex
 	fileCache map[string]*claudeScanCacheEntry
@@ -289,6 +295,11 @@ func canReuseClaudeSnap(prev *claudeTreeSnapEntry, now time.Time) bool {
 	if prev.rootFile != "" && fsutil.StatFile(prev.rootFile) != prev.rootStat {
 		return false
 	}
+	for dir, want := range prev.dirStats {
+		if fsutil.StatDir(dir) != want {
+			return false
+		}
+	}
 	for p, want := range prev.metaStats {
 		if fsutil.StatFile(p) != want {
 			return false
@@ -328,14 +339,6 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 	subDir := dirs[0]
 	subDirStat := fsutil.StatDir(subDir)
 	metaNames := r.readSubagentMetaNames(subDir, subDirStat)
-	if len(metaNames) == 0 {
-		return nil, &claudeTreeSnapEntry{
-			subDir:     subDir,
-			subDirStat: subDirStat,
-			lastNow:    now,
-		}
-	}
-
 	rootFile, rootStat := locateClaudeRootFile(subDir)
 	entry := &claudeTreeSnapEntry{
 		subDir:     subDir,
@@ -344,11 +347,13 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 		rootStat:   rootStat,
 		metaStats:  make(map[string]fsutil.FileStat, len(metaNames)),
 		jsonlStats: make(map[string]fsutil.FileStat, len(metaNames)),
+		dirStats:   map[string]fsutil.FileStat{},
 		lastNow:    now,
 	}
 
 	records, rawIDs := r.loadClaudeAgentRecords(subDir, metaNames, entry)
-	if len(records) == 0 {
+	runs := r.loadWorkflowRuns(subDir, entry)
+	if len(records) == 0 && len(runs) == 0 {
 		return nil, entry
 	}
 	var rootScan *claudeTranscriptScan
@@ -368,6 +373,7 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 	topo := buildClaudeTopology(sessionID, rawIDs, records, scanOf, entry.jsonlStats, entry.metaStats)
 	builtByID, alerts, nextRecheckAt := computeClaudeNodesAndAlerts(sessionID, topo, records, entry.jsonlStats, entry.metaStats, scanOf, now)
 	snap := assembleClaudeSnapshot(sessionID, topo, builtByID, alerts, includeMessages, scanOf, records)
+	snap = addWorkflowRuns(snap, runs, rootScan)
 	entry.nextRecheckAt = nextRecheckAt
 	entry.snap = snap
 	return snap, entry
@@ -653,14 +659,8 @@ func computeClaudeNodesAndAlerts(
 			jsonlStats[rec.jsonlPath], metaStats[rec.metaPath], status, waitReason, failure,
 		)
 		builtByID[id] = node
-		if failure != nil {
-			alerts = append(alerts, sessionproto.AgentTreeAlert{
-				ID:     "sys-" + id + "-" + failure.Kind,
-				Kind:   failure.Kind,
-				NodeID: id,
-				Label:  node.Label,
-				Detail: failure.Text,
-			})
+		if a, ok := node.FailureAlert(); ok {
+			alerts = append(alerts, a)
 		}
 	}
 	slices.Reverse(alerts)
@@ -1219,6 +1219,7 @@ func cloneClaudeScan(src *claudeTranscriptScan) claudeTranscriptScan {
 	cp.spawns = maps.Clone(src.spawns)
 	cp.toolResults = maps.Clone(src.toolResults)
 	cp.taskNotifs = maps.Clone(src.taskNotifs)
+	cp.workflowRuns = maps.Clone(src.workflowRuns)
 	cp.sendMsgs = slices.Clone(src.sendMsgs)
 	cp.peerMsgs = slices.Clone(src.peerMsgs)
 	return cp
@@ -1467,6 +1468,7 @@ func applyClaudeUserLine(o fsutil.Obj, tsMs int64, timeStr string, st *claudeTra
 	content := fsutil.AsObj(o["message"])["content"]
 	if HasToolResult(content) {
 		tuRes := fsutil.AsObj(o["toolUseResult"])
+		recordClaudeWorkflowLaunch(tuRes, tsMs, st)
 		resAsync := fsutil.AsString(tuRes["status"]) == "async_launched" || fsutil.Truthy(tuRes["isAsync"])
 		for _, item := range fsutil.AsList(content) {
 			blk := fsutil.AsObj(item)

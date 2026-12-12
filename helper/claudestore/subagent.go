@@ -45,15 +45,22 @@ func subagentDirsWithProjects(projectsDir string, sessions, projects []string) [
 	return dirs
 }
 
+// subagentDirs 是各会话放子代理记录的目录：subagents 本身，和它底下工作流每次运行的目录。
 func subagentDirs(projectsDir string, sessions []string) []string {
 	if len(sessions) == 0 {
 		return nil
 	}
-	return subagentDirsWithProjects(projectsDir, sessions, fsutil.GlobNames(projectsDir, true, nil))
+	var dirs []string
+	for _, dir := range subagentDirsWithProjects(projectsDir, sessions, fsutil.GlobNames(projectsDir, true, nil)) {
+		dirs = append(dirs, agentRecordDirs(dir)...)
+	}
+	return dirs
 }
 
 func findSubagentFile(projectsDir, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
-	for _, dir := range subagentDirs(projectsDir, sessions) {
+	dirs := subagentDirs(projectsDir, sessions)
+	// 先在各目录里按文件名直接找：一个会话能有上百个子代理，逐个读 meta 太慢
+	for _, dir := range dirs {
 		if hint != "" && fsutil.IsSafePathSegment(hint) {
 			p := fsutil.JoinPath(dir, "agent-"+hint+".jsonl")
 			if strings.HasPrefix(fsutil.RealPath(p), dir+"/") && fsutil.IsRegularFollow(p) {
@@ -70,6 +77,8 @@ func findSubagentFile(projectsDir, toolUse, hint string, sessions []string) (Sub
 				return SubagentFound{Path: p, Meta: BuildSubagentMeta(toolUse, meta)}, true, nil
 			}
 		}
+	}
+	for _, dir := range dirs {
 		var (
 			found SubagentFound
 			ok    bool

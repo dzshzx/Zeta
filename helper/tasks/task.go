@@ -59,6 +59,8 @@ type Task struct {
 	// Summary 是结束时的说明：后台命令是退出码那句，子代理是它交回的报告。和 Description 一样时不留。
 	Summary string `json:"summary,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Workflow 是工作流（Workflow 工具）各阶段的进度；别的任务、还没收到进度时为 nil。换新时整个换掉，不就地改。
+	Workflow *Workflow `json:"workflow,omitempty"`
 }
 
 // Running：还在跑。
@@ -88,10 +90,11 @@ func (t Task) MarshalJSON() ([]byte, error) {
 
 // same：两份内容一样（指针字段比指向的值）。
 func same(a, b Task) bool {
-	if !samePtr(a.EndedAt, b.EndedAt) || !samePtr(a.ToolUses, b.ToolUses) {
+	if !samePtr(a.EndedAt, b.EndedAt) || !samePtr(a.ToolUses, b.ToolUses) || !sameWorkflow(a.Workflow, b.Workflow) {
 		return false
 	}
 	a.EndedAt, b.EndedAt, a.ToolUses, b.ToolUses = nil, nil, nil, nil
+	a.Workflow, b.Workflow = nil, nil
 	return a == b
 }
 

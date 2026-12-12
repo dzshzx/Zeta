@@ -113,7 +113,8 @@ func TestLastActivity(t *testing.T) {
 	}
 }
 
-// 后台子代理的确认带 agent_label：can_use_tool 的 agent_id 就是 task_started 的 task_id，经它找回发起的 Agent 调用、取说明。
+// 后台子代理的确认带 agent_label：can_use_tool 的 agent_id 就是 task_started 的 task_id，经它找回发起的 Agent 调用、取说明；
+// 工作流派出的用脚本里给的名字。
 func TestPromptAgentLabel(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -124,13 +125,16 @@ func TestPromptAgentLabel(t *testing.T) {
 		`{"type":"system","subtype":"task_started","task_id":"ag1","tool_use_id":"toolu_a","task_type":"local_agent"}`,
 		`{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"s1","agent_id":"ag1"}}`,
 		`{"type":"control_request","request_id":"r2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"pwd"},"tool_use_id":"s2","agent_id":"ag-unknown"}}`,
-		`{"type":"control_request","request_id":"r3","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"id"},"tool_use_id":"m2"}}`)
+		`{"type":"control_request","request_id":"r3","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"id"},"tool_use_id":"m2"}}`,
+		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"w1","task_type":"local_workflow"}]}`,
+		`{"type":"system","subtype":"task_progress","task_id":"w1","workflow_progress":[{"type":"workflow_agent","index":1,"label":"read:a","agentId":"wa1","state":"start","startedAt":5}]}`,
+		`{"type":"control_request","request_id":"r4","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"s4","agent_id":"wa1"}}`)
 	prompts, _ := h.state(1, "prompts").([]any)
 	var labels []any
 	for _, p := range prompts {
 		labels = append(labels, p.(map[string]any)["agent_label"])
 	}
-	if want := []any{"查资料", "后台子代理", nil}; !reflect.DeepEqual(labels, want) {
+	if want := []any{"查资料", "后台子代理", nil, "read:a"}; !reflect.DeepEqual(labels, want) {
 		t.Fatalf("叫法：%v", labels)
 	}
 }

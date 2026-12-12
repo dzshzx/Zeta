@@ -19,6 +19,9 @@ const (
 	AgentNodeKilled    = "killed"
 )
 
+// AgentTypeWorkflow 是一次工作流（Claude Code 的 Workflow 工具）运行那个节点的 TypeName：它的子节点是派出的子代理，各带所在阶段 Phase。
+const AgentTypeWorkflow = "workflow"
+
 // AgentNodeSummaryMaxRunes 是执行树节点完成摘要的统一最大字符数。
 const AgentNodeSummaryMaxRunes = 200
 
@@ -46,6 +49,7 @@ type AgentTreeNode struct {
 	TypeName        string        `json:"typeName,omitempty"`
 	Role            string        `json:"role,omitempty"`
 	Label           string        `json:"label,omitempty"`
+	Phase           string        `json:"phase,omitempty"` // 工作流子代理所在的阶段
 	Model           string        `json:"model,omitempty"`
 	Status          string        `json:"status"` // running | waiting | completed | failed | stopped | killed
 	WaitReason      string        `json:"waitReason,omitempty"`
@@ -61,6 +65,20 @@ type AgentTreeNode struct {
 	StartedAt       int64         `json:"startedAt,omitempty"`
 	UpdatedAt       int64         `json:"updatedAt,omitempty"`
 	TranscriptMtime int64         `json:"transcriptMtime,omitempty"`
+}
+
+// FailureAlert 是节点失败对应的告警；没失败时 ok 为 false。
+func (n AgentTreeNode) FailureAlert() (a AgentTreeAlert, ok bool) {
+	if n.Failure == nil {
+		return a, false
+	}
+	return AgentTreeAlert{
+		ID:     "sys-" + n.ID + "-" + n.Failure.Kind,
+		Kind:   n.Failure.Kind,
+		NodeID: n.ID,
+		Label:  n.Label,
+		Detail: n.Failure.Text,
+	}, true
 }
 
 // AgentTreeMessage 是执行树内节点间的消息、阶段汇报或系统报错/停止通知（仅带截断预览）。
