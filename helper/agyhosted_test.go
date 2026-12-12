@@ -23,7 +23,7 @@ func agyHosted(t *testing.T, e *env, name, session string) (*mockHost, int) {
 		t.Fatal(err)
 	}
 	pid, _ := stub(t, "exec -a agy sleep 300\n", dir, harness.HostMark+"="+name+"/"+filepath.Base(dir))
-	waitFor(t, func() bool { a, _ := fsutil.ProcArgv(pid); return len(a) > 0 && string(a[0]) == "agy" })
+	waitAgyExec(t, pid, name+"/"+filepath.Base(dir))
 	mh := startMockHost(t, dir, host.Meta{
 		PID:     pid,
 		Harness: sessionproto.HarnessAgy,
@@ -45,8 +45,22 @@ func presenceHolder(t *testing.T, e *env, session, mark string) int {
 	}
 	pid, _ := stub(t, `exec 4<"$1"; : > "`+ready+`"; exec -a agy sleep 300`+"\n", lock, env...)
 	waitFile(t, ready)
+	waitAgyExec(t, pid, mark)
 	waitFor(t, func() bool { return len(agyHeldBy(e, pid)) > 0 })
 	return pid
+}
+
+// waitAgyExec 等进程 pid 换成 agy，且环境里的记号就是 mark（空串即没有记号）：exec 期间 /proc/<pid>/environ 会短暂读成空。
+func waitAgyExec(t *testing.T, pid int, mark string) {
+	t.Helper()
+	waitFor(t, func() bool {
+		a, _ := fsutil.ProcArgv(pid)
+		if len(a) == 0 || string(a[0]) != "agy" {
+			return false
+		}
+		got, _ := fsutil.ProcEnv(pid, harness.HostMark)
+		return got == mark
+	})
 }
 
 func agyHeldBy(e *env, pid int) []string {
