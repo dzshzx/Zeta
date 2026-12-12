@@ -234,7 +234,7 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
 		if needTitle && c.title == "" && c.session == c.openedSession {
-			c.title, c.preview = res.Title, res.Preview
+			c.title, c.preview = res.Title, cmp.Or(res.Preview, c.preview)
 		}
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
 		read := readHistoryWithLedger(res, file, c.session, "h", c.busy && (c.proc != nil || attach != nil), c.deps.Store.PeerLedger)

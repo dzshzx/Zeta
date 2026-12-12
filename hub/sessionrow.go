@@ -87,6 +87,9 @@ func MergeCurrentSession(ch *Chat, st *chat.State) hostlink.Session {
 	if s.Title == "" {
 		s.Title = st.Title
 	}
+	if s.Preview == "" {
+		s.Preview = st.Preview
+	}
 	if st.Cwd != "" {
 		s.Cwd = st.Cwd
 	}

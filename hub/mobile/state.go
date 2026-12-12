@@ -344,7 +344,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.CanEnd = s.CanEnd()
 	out.Harness = sessionproto.NormalizeHarness(s.Harness)
 	out.Session = cmp.Or(s.Session, out.Session)
-	out.Title = cmp.Or(s.Title, out.Title)
+	out.Title = cmp.Or(s.DisplayTitle(), out.Title)
 	if out.Title == "" {
 		out.Title = locales.ChatNewTitle()
 		out.Untitled = true

@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -19,6 +20,7 @@ import (
 type State struct {
 	Session string `json:"session"`
 	Title   string `json:"title"`
+	Preview string `json:"preview"`
 	Cwd     string `json:"cwd"`
 	Harness string `json:"harness"`
 	// Process：接着 Claude Code 或 Antigravity 进程。
@@ -149,6 +151,9 @@ func applyState(s State, line []byte, full bool) (State, map[string]json.RawMess
 	}
 	return s, present, err
 }
+
+// DisplayTitle 只在显示时用首句补空标题，重新打开会话时两者分开传递。
+func (s State) DisplayTitle() string { return cmp.Or(s.Title, s.Preview) }
 
 // StatusIn 是等待指示旁的那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
 func (s State) StatusIn(locale string) string {
