@@ -264,3 +264,29 @@ func TestActiveQuotaSkipsUnavailable(t *testing.T) {
 		t.Fatalf("%+v", rows)
 	}
 }
+
+func TestUsageCannotFollowAccountSwitch(t *testing.T) {
+	home, _ := loggedInAgy(t)
+	store := NewQuotaStore(home)
+	oldUsage, oldCredits := UsageCommandFunc, CreditsCommandFunc
+	t.Cleanup(func() { UsageCommandFunc, CreditsCommandFunc = oldUsage, oldCredits })
+	CreditsCommandFunc = nil
+	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
+		return []byte(`{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_amount":3}]}]}}}`), nil
+	}
+	raw, err := QueryUsageJSON(context.Background(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := store.LoginStamp()
+	writeFakeToken(t, home, `{"id_token_email":"next@example.com"}`)
+	if stamp == "" || store.LoginStamp() == stamp || store.LoginStamp() == "" {
+		t.Fatal("测试未切换到另一有效账号")
+	}
+	if snap, fresh, err := store.Usage(raw, time.Now()); err != nil || fresh || len(snap.Windows) != 0 {
+		t.Fatalf("旧额度串入新账号: fresh=%v err=%v", fresh, err)
+	}
+	if snap, err := store.Get(); err != nil || snap != nil {
+		t.Fatalf("新账号不应有额度缓存: %v", err)
+	}
+}

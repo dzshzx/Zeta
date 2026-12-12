@@ -117,13 +117,22 @@ func (q QuotaStore) normalizeSnapshot(s accounts.Snapshot, fallbackPlan string) 
 
 // Usage 解析并保存一次额度应答（兼容 accounts.ParseUsage 输入格式），并同步写入结构化读数日志。
 func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, error) {
-	parsed, err := accounts.ParseUsage(raw, now)
+	parsed, stamp, err := accounts.ParseStampedUsage(raw, now)
 	if err != nil {
 		return accounts.Snapshot{}, false, err
 	}
 	ds, ref, info, isRelay := q.Store.ensureMigratedInspect(q.Home)
 	q.Store.quotaMu.Lock()
 	key, plan, ok := q.eligibleFrom(ds, ref, info, isRelay)
+	// get_usage 的请求可能跨过账号切换，包括经中枢交回的应答。
+	if stamp != "" && stamp != key {
+		q.Store.quotaMu.Unlock()
+		current, err := q.Get()
+		if current == nil {
+			return accounts.Snapshot{}, false, err
+		}
+		return current.At(now), false, err
+	}
 	parsed = q.normalizeSnapshot(parsed, plan)
 	if !ok {
 		q.Store.quotaMu.Unlock()

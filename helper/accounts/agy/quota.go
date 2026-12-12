@@ -64,10 +64,8 @@ func runAgyCommand(ctx context.Context, home string, agyArgs ...string) ([]byte,
 // QueryUsageJSON 并发通过 `agy usage --json` 与 `agy -p "/credits" --output-format json` 无会话查询订阅额度与 AI Credits，
 // 返回符合 accounts.ParseUsage 输入格式的 JSON；积分查询失败时不影响订阅窗口。
 func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
-	if CurrentRelay(home) != "" {
-		return nil, locales.Err("errNoSubscription")
-	}
-	if _, err := os.Stat(oauthTokenPath(home)); err != nil {
+	stamp := NewQuotaStore(home).LoginStamp()
+	if stamp == "" {
 		return nil, locales.Err("errNoSubscription")
 	}
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
@@ -97,7 +95,7 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 		return nil, err
 	}
 	extra := parseAgyCreditsExtra(<-creditsCh)
-	return accounts.MarshalUsagePayload("antigravity", "", rows, extra)
+	return accounts.MarshalUsageForAccount("antigravity", "", rows, extra, stamp)
 }
 
 type agyUsageEnvelope struct {

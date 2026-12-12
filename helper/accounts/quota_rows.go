@@ -114,6 +114,11 @@ func NewCreditsExtra(balance float64) *UsageExtra {
 
 // MarshalUsagePayload 将额度行列表与可选额外用量序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
 func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra) (json.RawMessage, error) {
+	return MarshalUsageForAccount(subscriptionType, planName, rows, extra, "")
+}
+
+// MarshalUsageForAccount 给经过桥接和中枢转交的额度附上查询时的账号标识，供写缓存时核对。
+func MarshalUsageForAccount(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra, stamp string) (json.RawMessage, error) {
 	if rows == nil {
 		rows = []UsageRow{}
 	}
@@ -125,6 +130,9 @@ func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow, ext
 		"rate_limits_available": true,
 		"subscription_type":     subscriptionType,
 		"rate_limits":           limits,
+	}
+	if stamp != "" {
+		payload["login_stamp"] = stamp
 	}
 	if planName != "" {
 		payload["plan_name"] = planName

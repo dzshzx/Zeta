@@ -261,6 +261,7 @@ func (s Snapshot) At(now time.Time) Snapshot {
 
 // usage 是控制请求 get_usage 的应答（control_response 的 response.response，Claude Code 2.1.328 实测）。
 type usage struct {
+	LoginStamp   string `json:"login_stamp"`
 	Available    *bool  `json:"rate_limits_available"`
 	Subscription string `json:"subscription_type"`
 	Limits       *struct {
@@ -352,14 +353,20 @@ var ErrNotUsage = errors.New("不是额度的应答")
 // ParseUsage 读 get_usage 的应答（control_response 里 response.response 那个对象）。有服务器的额度行时照它显示：
 // 有哪些窗口、叫什么、多紧张都是服务器定的；没有时退回 Claude Code 的 /usage 文字版那几项。
 func ParseUsage(raw []byte, now time.Time) (Snapshot, error) {
+	snap, _, err := ParseStampedUsage(raw, now)
+	return snap, err
+}
+
+// ParseStampedUsage 同时返回桥接查询时的账号标识，避免换号后把旧额度写入新账号。
+func ParseStampedUsage(raw []byte, now time.Time) (Snapshot, string, error) {
 	var u usage
 	if err := json.Unmarshal(raw, &u); err != nil || u.Available == nil {
-		return Snapshot{}, ErrNotUsage
+		return Snapshot{}, "", ErrNotUsage
 	}
 	s := Snapshot{Subscription: u.Subscription, Unavailable: !*u.Available, UpdatedAt: now}
 	l := u.Limits
 	if l == nil {
-		return s, nil
+		return s, u.LoginStamp, nil
 	}
 	if l.Rows != nil {
 		s.Windows = serverRows(*l.Rows)
@@ -368,7 +375,7 @@ func ParseUsage(raw []byte, now time.Time) (Snapshot, error) {
 	}
 	label(s.Windows)
 	s.Extra = parseExtra(l.Extra, l.Spend)
-	return s, nil
+	return s, u.LoginStamp, nil
 }
 
 func parseExtra(e *usageExtra, sp *usageSpend) *Extra {
