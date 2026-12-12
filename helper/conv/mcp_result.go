@@ -82,13 +82,12 @@ func mcpNotices(file string) []string {
 var savedMCP = regexp.MustCompile(`\[The complete [0-9]+-character output was saved to ([^\n]+/tool-results/(mcp-task-result-[0-9]+-[a-zA-Z0-9_-]+\.txt)); read or search it for the portion truncated above\.\]$`)
 
 // 只读当前会话的普通文件。通知里的路径来自工具文本，不能据此打开任意主机文件。
-func mcpFullResult(sessionFile, preview string) string {
-	m := savedMCP.FindStringSubmatch(preview)
-	if m == nil || !strings.HasSuffix(sessionFile, ".jsonl") {
+func mcpFullResult(sessionFile, path, name string) string {
+	if !strings.HasSuffix(sessionFile, ".jsonl") {
 		return ""
 	}
 	dir := strings.TrimSuffix(sessionFile, ".jsonl")
-	if m[1] != filepath.Join(dir, "tool-results", m[2]) {
+	if path != filepath.Join(dir, "tool-results", name) {
 		return ""
 	}
 	root, err := os.OpenRoot(filepath.Dir(sessionFile))
@@ -102,7 +101,7 @@ func mcpFullResult(sessionFile, preview string) string {
 			return ""
 		}
 	}
-	f, err := root.OpenFile(filepath.Join(relative, "tool-results", m[2]), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	f, err := root.OpenFile(filepath.Join(relative, "tool-results", name), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return ""
 	}

@@ -167,7 +167,6 @@ const (
 	behindTurn                        // 排在工具自行发起的一轮之后
 	started                           // 已经开始，cancelled 不再撤回它
 	recalling                         // 已要求撤回到输入框
-	discarding                        // 已要求删除
 )
 
 func (c *Conversation) pendingStart() *outgoing {

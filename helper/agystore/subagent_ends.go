@@ -195,33 +195,31 @@ func BgCommandExitStatus(out string) string {
 
 // BgCommandCancelled 只认明确的停止回执。Skipped killing 和空回执都要等退出通知。
 func BgCommandCancelled(id, out string) bool {
+	line := firstBgCommandBodyLine(out)
+	return line == "Killed" || line == `Task "`+id+`" cancelled.`
+}
+
+func firstBgCommandBodyLine(out string) string {
 	for line := range strings.Lines(out) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "Created At:") || strings.HasPrefix(line, "Completed At:") {
 			continue
 		}
-		return line == "Killed" || line == `Task "`+id+`" cancelled.`
+		return line
 	}
-	return false
+	return ""
 }
 
 // ParseBgCommandID 从 run_command 转后台回执的首条正文行提取任务编号，
 // 跳过可选的 Created At / Completed At 头行，避免把命令标准输出或文件读取内容误判为后台回执。
 func ParseBgCommandID(out string) string {
 	const prefix = "Tool is running as a background task with task id:"
-	for _, rawLine := range strings.Split(out, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "Created At:") || strings.HasPrefix(line, "Completed At:") {
-			continue
-		}
-		rest, ok := strings.CutPrefix(line, prefix)
-		if !ok {
-			return ""
-		}
-		if fields := strings.Fields(rest); len(fields) > 0 {
-			return strings.Trim(fields[0], `"',.`)
-		}
+	rest, ok := strings.CutPrefix(firstBgCommandBodyLine(out), prefix)
+	if !ok {
 		return ""
+	}
+	if fields := strings.Fields(rest); len(fields) > 0 {
+		return strings.Trim(fields[0], `"',.`)
 	}
 	return ""
 }

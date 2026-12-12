@@ -364,7 +364,11 @@ func (b *bridge) finishWatcherIfIdle() bool {
 	idle := true
 	if !b.RunOnLoop(func() {
 		if !b.Closing.Load() {
-			if len(b.unresolvedSubagents) > 0 || len(b.pendingCommands()) > 0 {
+			if len(b.unresolvedSubagents) > 0 {
+				idle = false
+				return
+			}
+			for range b.pendingCommands {
 				idle = false
 				return
 			}

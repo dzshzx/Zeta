@@ -28,60 +28,57 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 		return nil, errGone
 	}
 	lang := cmp.Or(strings.TrimSpace(r.Lang), m.deps.Coord.langOf(client))
-	var file, preview string
 	v, err := c.Call(func() (any, error) {
-		text, err := c.toolDetailText(r.StepID, r.SubagentID, r.PromptID, lang)
-		if err != nil {
-			return nil, err
-		}
-		if r.SubagentID == "" && r.PromptID == "" && c.harness == sessionproto.HarnessClaude {
-			if s, ok := findWorkToolStep(c.r.Items, r.StepID); ok && s.ResultInDetail {
-				preview = s.Result
-				if savedMCP.MatchString(preview) {
-					file = c.deps.Store.sessionFile(c.session)
-				}
-			}
-		}
-		return toolDetailReply{Text: text}, nil
+		return c.toolDetailText(r.StepID, r.SubagentID, r.PromptID, lang)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if preview != "" {
-		result := preview
-		if file != "" {
-			if full := mcpFullResult(file, preview); full != "" {
-				result = savedMCP.FindStringSubmatch(preview)[1] + "\n\n" + full
+	d := v.(toolDetail)
+	if d.preview != "" {
+		result := d.preview
+		if match := savedMCP.FindStringSubmatch(d.preview); match != nil {
+			file := c.deps.Store.sessionFile(d.session)
+			if full := mcpFullResult(file, match[1], match[2]); full != "" {
+				result = match[1] + "\n\n" + full
 			}
 		}
-		detail := v.(toolDetailReply)
-		if detail.Text != "" {
-			detail.Text += "\n\n"
+		if d.text != "" {
+			d.text += "\n\n"
 		}
-		detail.Text += result
-		return detail, nil
+		d.text += result
 	}
-	return v, nil
+	return toolDetailReply{Text: d.text}, nil
 }
 
-func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string) (string, error) {
+type toolDetail struct {
+	text, preview, session string
+}
+
+func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string) (toolDetail, error) {
 	if promptID != "" {
 		p := c.findPrompt(promptID, prompt.KindPermission)
 		if p == nil {
-			return "", errNoPrompt
+			return toolDetail{}, errNoPrompt
 		}
-		return transcript.PresentTool(p.ToolName, p.Input, lang).Detail, nil
+		return toolDetail{text: transcript.PresentTool(p.ToolName, p.Input, lang).Detail}, nil
 	}
 	if stepID == "" {
-		return "", errors.New("缺 step_id 或 prompt_id")
+		return toolDetail{}, errors.New("缺 step_id 或 prompt_id")
 	}
 	if subagentID != "" {
-		return c.subagentToolDetail(subagentID, stepID, lang)
+		text, err := c.subagentToolDetail(subagentID, stepID, lang)
+		return toolDetail{text: text}, err
 	}
-	if s, ok := findWorkToolStep(c.r.Items, stepID); ok {
-		return s.Present(lang).Detail, nil
+	s, ok := findWorkToolStep(c.r.Items, stepID)
+	if !ok {
+		return toolDetail{}, errNoToolStep
 	}
-	return "", errNoToolStep
+	d := toolDetail{text: s.Present(lang).Detail}
+	if c.harness == sessionproto.HarnessClaude && s.ResultInDetail {
+		d.preview, d.session = s.Result, c.session
+	}
+	return d, nil
 }
 
 func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (string, error) {

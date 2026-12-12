@@ -514,7 +514,7 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 	b.emitToolResult(callID, tr)
 	switch tr.name {
 	case "run_command":
-		b.settleBackgroundCommand(callID, tr, resText)
+		b.settleBackgroundCommand(callID, tr, agystore.ParseBgCommandID(resText))
 		return
 	case "manage_task":
 		b.applyManageTaskUpdate(tr, resText)

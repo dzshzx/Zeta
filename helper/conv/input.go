@@ -232,14 +232,7 @@ func (c *Conversation) hasHeldQueuedBefore(target *outgoing) bool {
 }
 
 func (c *Conversation) dropHeldQueued() {
-	kept := c.queued[:0]
-	for _, m := range c.queued {
-		if m.phase != held {
-			kept = append(kept, m)
-		}
-	}
-	clear(c.queued[len(kept):])
-	c.queued = kept
+	c.queued = slices.DeleteFunc(c.queued, func(m *outgoing) bool { return m.phase == held })
 }
 
 func (c *Conversation) transmit(p *process, m *outgoing) {
@@ -429,7 +422,7 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 		return
 	}
 	wireID := m.sendUUID()
-	m.phase = discarding
+	m.phase = handed
 	if recall {
 		m.phase = recalling
 	}

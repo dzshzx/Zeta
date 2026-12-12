@@ -62,12 +62,8 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 
 // settleBackgroundCommand 在 run_command 超时转入异步后台时登记为 local_bash 后台任务，
 // 推送 task_started 与 background_tasks_changed 并拉起异步轮询盯住其结束通知。
-func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, resText string) {
-	if tr.failed || tr.backgroundID != "" {
-		return
-	}
-	taskID := agystore.ParseBgCommandID(resText)
-	if taskID == "" {
+func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID string) {
+	if tr.failed || tr.backgroundID != "" || taskID == "" {
 		return
 	}
 	tr.backgroundID = taskID
@@ -145,25 +141,31 @@ func activeTaskType(t *bgTask) string {
 }
 
 // ACP 有时只在进程结束时发送 run_command 的终态，转后台的回执先写在会话记录中。
-func (b *bridge) pendingCommands() map[string]*trackedTool {
-	var pending map[string]*trackedTool
-	if b.curStream != nil && b.agyDir != "" {
-		for id, tr := range b.curStream.tools {
-			if tr.name == "run_command" && !tr.done && tr.backgroundID == "" && len(tr.rawInput) > 0 {
-				if pending == nil {
-					pending = make(map[string]*trackedTool)
-				}
-				pending[id] = tr
+func (b *bridge) pendingCommands(yield func(string, *trackedTool) bool) {
+	if b.curStream == nil || b.agyDir == "" {
+		return
+	}
+	for id, tr := range b.curStream.tools {
+		if tr.name == "run_command" && !tr.done && tr.backgroundID == "" && len(tr.rawInput) > 0 {
+			if !yield(id, tr) {
+				return
 			}
 		}
 	}
-	return pending
 }
 
 func (b *bridge) discoverBackgroundCommands() {
 	var sid string
 	var pending map[string]*trackedTool
-	if !b.RunOnLoop(func() { sid = b.SessionID(); pending = b.pendingCommands() }) || len(pending) == 0 {
+	if !b.RunOnLoop(func() {
+		sid = b.SessionID()
+		for id, tr := range b.pendingCommands {
+			if pending == nil {
+				pending = make(map[string]*trackedTool)
+			}
+			pending[id] = tr
+		}
+	}) || len(pending) == 0 {
 		return
 	}
 	tail := agystore.ReadToolOutputTail(b.agyDir, sid)
@@ -180,9 +182,12 @@ func (b *bridge) discoverBackgroundCommands() {
 			}
 			s := &b.swarmOutputs
 			out, step, ok := tail.FindAfter(tr.name, id, tr.rawInput, s.minStep, s.claimed)
-			if ok && strings.HasPrefix(agystore.ParseBgCommandID(out), sid+"/task-") {
+			if !ok {
+				continue
+			}
+			if taskID := agystore.ParseBgCommandID(out); strings.HasPrefix(taskID, sid+"/task-") {
 				s.claimStep(step)
-				b.settleBackgroundCommand(id, tr, out)
+				b.settleBackgroundCommand(id, tr, taskID)
 			}
 		}
 	})
