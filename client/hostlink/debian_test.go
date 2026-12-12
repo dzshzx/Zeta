@@ -238,7 +238,7 @@ func TestDebianKillSubtreeKillsAllDescendantsAndTrappedSIGTERM(t *testing.T) {
   (
     trap '' TERM
     echo $BASHPID >> ` + Quote(pidFile) + `
-    exec sleep 30
+    exec sleep 600
   ) &
   echo $BASHPID >> ` + Quote(pidFile) + `
   wait
@@ -251,6 +251,10 @@ wait
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	t.Cleanup(func() {
+		p.Close()
+		_ = p.Wait()
+	})
 	// 等事件（stdout 打印 ready 且 3 个 PID 都写入文件），不硬编码 sleep
 	rd := bufio.NewReader(p.Stdout)
 	line, err := rd.ReadString('\n')
@@ -283,7 +287,7 @@ func TestDebianRunTimeoutKillsSubtreeAndLeavesNoOrphans(t *testing.T) {
 (
   trap '' TERM
   echo $BASHPID >> ` + Quote(pidFile) + `
-  exec sleep 30
+  exec sleep 600
 ) &
 echo $$ >> ` + Quote(pidFile) + `
 wait
