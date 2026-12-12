@@ -30,6 +30,8 @@ type Board struct {
 	started *recent[startedTask]
 	// calls 是主对话最近发起的、可能成为后台任务的工具调用（tool_use id → 工具名和参数），命令要从这里取。
 	calls *recent[call]
+	// workflowAgents 是工作流子代理的 id → 名字，确认框要说清是哪个子代理在问。
+	workflowAgents *recent[string]
 }
 
 type startedTask struct {
@@ -63,7 +65,8 @@ func New() *Board { return NewKeeping(DefaultKeepFinished) }
 // NewKeeping 建一个看板，已结束的留 keepFinished 个。
 func NewKeeping(keepFinished int) *Board {
 	return &Board{keepFinished: keepFinished, entries: map[string]*Task{},
-		started: newRecent[startedTask](maxRemembered), calls: newRecent[call](maxRemembered)}
+		started: newRecent[startedTask](maxRemembered), calls: newRecent[call](maxRemembered),
+		workflowAgents: newRecent[string](maxWorkflowAgents)}
 }
 
 // Tasks 是现在的清单：在跑的排前面，各自按开始时间新的在前（一样时按列出的先后）。返回的是副本。
@@ -137,7 +140,9 @@ type event struct {
 	Usage *struct { // task_progress
 		ToolUses *int `json:"tool_uses"`
 	} `json:"usage"`
-	Patch *struct { // task_updated
+	WorkflowName     string         `json:"workflow_name"`     // 工作流的 task_started
+	WorkflowProgress []WorkflowItem `json:"workflow_progress"` // 工作流的 task_progress：每次都是整份
+	Patch            *struct {      // task_updated
 		Status      *string `json:"status"`
 		EndTime     *int64  `json:"end_time"`
 		Description string  `json:"description"`
@@ -286,6 +291,9 @@ func (b *Board) enrich(t *Task, start *event) {
 	if t.AgentType == "" {
 		t.AgentType = start.SubagentType
 	}
+	if t.Workflow == nil && start.WorkflowName != "" {
+		t.Workflow = &Workflow{Name: start.WorkflowName, Phases: []WorkflowPhase{}}
+	}
 	if blank(t.Description) {
 		t.Description = ""
 		if start.Description != nil {
@@ -347,6 +355,18 @@ func (b *Board) progressed(e *event) bool {
 	}
 	if e.Usage != nil && e.Usage.ToolUses != nil {
 		t.ToolUses = ptr(*e.Usage.ToolUses)
+	}
+	if len(e.WorkflowProgress) > 0 {
+		name := ""
+		if t.Workflow != nil {
+			name = t.Workflow.Name
+		}
+		t.Workflow = workflowOf(name, e.WorkflowProgress)
+		for _, it := range e.WorkflowProgress {
+			if it.IsAgent() && it.AgentID != "" && it.Label != "" {
+				b.workflowAgents.put(it.AgentID, it.Label)
+			}
+		}
 	}
 	return !same(before, *t)
 }
@@ -457,7 +477,7 @@ func kindOf(taskType, tool string) Kind {
 			return KindMonitor
 		}
 		return KindCommand
-	case "local_agent", "remote_agent", "in_process_teammate", "workflow_subagent", "workflow":
+	case "local_agent", "remote_agent", "in_process_teammate", "workflow_subagent", "workflow", "local_workflow":
 		return KindAgent
 	}
 	if strings.HasSuffix(taskType, "_agent") || strings.HasSuffix(taskType, "_subagent") {

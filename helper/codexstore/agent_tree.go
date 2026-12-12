@@ -642,14 +642,8 @@ func computeCodexNodesAndAlerts(
 
 		node := buildCodexTreeNode(codexDir, dn, sc, fileStats[tree.paths[id]], status, waitReason, failure, term, lastSend)
 		builtByID[id] = node
-		if failure != nil {
-			alerts = append(alerts, sessionproto.AgentTreeAlert{
-				ID:     "sys-" + id + "-" + failure.Kind,
-				Kind:   failure.Kind,
-				NodeID: id,
-				Label:  node.Label,
-				Detail: failure.Text,
-			})
+		if a, ok := node.FailureAlert(); ok {
+			alerts = append(alerts, a)
 		}
 	}
 	slices.Reverse(alerts)
