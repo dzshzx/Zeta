@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -8,8 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ToolDetailCacheKey
+import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
@@ -60,37 +63,74 @@ data class ToolDetailContext(
 
 val LocalToolDetailContext = staticCompositionLocalOf { ToolDetailContext() }
 
+@Immutable
+data class ResolvedToolDiff(
+    val diff: FileDiff,
+    val loading: Boolean = false,
+)
+
 @Composable
 fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
-    rememberCachedToolDetail(
-        stepId = step.id,
-        promptId = "",
-        name = step.name,
-        input = step.input,
-        hasDetail = step.look.hasDetail,
-        resultInDetail = step.look.resultInDetail,
-        running = step.status == ToolStatus.Running,
-        load = load,
-    )
+    rememberCachedToolDetailData(
+            stepId = step.id,
+            promptId = "",
+            name = step.name,
+            input = step.input,
+            hasDetail = step.look.hasDetail,
+            resultInDetail = step.look.resultInDetail,
+            running = step.status == ToolStatus.Running,
+            load = load,
+        )
+        ?.text
+
+@Composable
+fun rememberToolDiff(
+    stepId: String,
+    diff: FileDiff,
+    running: Boolean = false,
+    load: Boolean = true,
+): ResolvedToolDiff {
+    if (!diff.deferred || stepId.isEmpty()) {
+        return ResolvedToolDiff(diff)
+    }
+    val data =
+        rememberCachedToolDetailData(
+            stepId = stepId,
+            promptId = "",
+            name = "",
+            input = null,
+            hasDetail = true,
+            running = running,
+            load = load,
+            requireDiff = true,
+        )
+    val loaded = data?.diff?.takeIf { !it.deferred }
+    if (loaded != null) {
+        return ResolvedToolDiff(loaded, loading = false)
+    }
+    val loading = load && data == null && LocalHubBridge.current != null
+    return ResolvedToolDiff(diff, loading = loading)
+}
 
 @Composable
 fun rememberPromptDetail(request: PermissionRequest, load: Boolean = true): String? =
-    rememberCachedToolDetail(
-        stepId = "",
-        promptId = request.requestId,
-        name = request.toolName,
-        input = request.input,
-        hasDetail = request.look.hasDetail,
-        running = false,
-        load = load,
-    )
+    rememberCachedToolDetailData(
+            stepId = "",
+            promptId = request.requestId,
+            name = request.toolName,
+            input = request.input,
+            hasDetail = request.look.hasDetail,
+            running = false,
+            load = load,
+        )
+        ?.text
 
 /**
  * 工具调用展开后的详情：[load] 为真时经中枢取（[toolDetail]），按界面语言算。还没取到时是 null；取不到（中枢正在重连、出错）时隔 [DETAIL_RETRY_MS]
  * 再取，不把失败当成没有详情留着。取到的留着，收起再展开不再取。[name]、[input] 是步骤或工具确认里的，原样交回。
  */
 @Composable
-private fun rememberCachedToolDetail(
+private fun rememberCachedToolDetailData(
     stepId: String,
     promptId: String,
     name: String,
@@ -99,14 +139,29 @@ private fun rememberCachedToolDetail(
     running: Boolean,
     load: Boolean,
     resultInDetail: Boolean = false,
-): String? {
+    requireDiff: Boolean = false,
+): ToolDetailData? {
     val ctx = LocalToolDetailContext.current
     val langTag = UiLanguage.current
     val cacheKey = toolDetailCacheKey(langTag, ctx.subagentId, stepId, promptId, resultInDetail)
-    val cached = cacheKey?.let { ctx.conversation?.toolDetailCache?.get(it) }
+    val cached =
+        cacheKey
+            ?.let { ctx.conversation?.toolDetailCache?.get(it) }
+            ?.takeIf {
+                !requireDiff || it.diff != null
+            }
     val noDetail = !hasDetail && input.isNullOrEmpty()
     val detail =
-        remember(ctx.conversation, cacheKey, name, input, running, hasDetail, langTag) {
+        remember(
+            ctx.conversation,
+            cacheKey,
+            name,
+            input,
+            running,
+            hasDetail,
+            langTag,
+            requireDiff,
+        ) {
             mutableStateOf(initialToolDetail(cached, noDetail))
         }
     if (cached != null && detail.value == null) detail.value = cached
@@ -123,6 +178,7 @@ private fun rememberCachedToolDetail(
             running,
             hasDetail,
             langTag,
+            requireDiff,
         ) {
             if (bridge != null) {
                 loadToolDetailLoop(
@@ -135,6 +191,7 @@ private fun rememberCachedToolDetail(
                     name = name,
                     input = input,
                     running = running,
+                    requireDiff = requireDiff,
                 )
             }
         }
@@ -155,16 +212,16 @@ private fun toolDetailCacheKey(
         ToolDetailCacheKey(langTag, subagentId, stepId, promptId, resultInDetail)
     }
 
-private fun initialToolDetail(cached: String?, noDetail: Boolean): String? =
+private fun initialToolDetail(cached: ToolDetailData?, noDetail: Boolean): ToolDetailData? =
     when {
         cached != null -> cached
-        noDetail -> ""
+        noDetail -> ToolDetailData(text = "")
         else -> null
     }
 
 private suspend fun loadToolDetailLoop(
     bridge: HubBridge,
-    detail: MutableState<String?>,
+    detail: MutableState<ToolDetailData?>,
     ctx: ToolDetailContext,
     cacheKey: ToolDetailCacheKey?,
     stepId: String,
@@ -172,9 +229,10 @@ private suspend fun loadToolDetailLoop(
     name: String,
     input: JsonObject?,
     running: Boolean,
+    requireDiff: Boolean,
 ) {
     while (detail.value == null) {
-        val text =
+        val data =
             bridge.toolDetail(
                 conversation = ctx.conversation,
                 stepId = stepId,
@@ -183,15 +241,16 @@ private suspend fun loadToolDetailLoop(
                 name = name,
                 input = input,
             )
-        if (text == null) {
+        if (data == null || (requireDiff && data.diff == null && running)) {
             delay(DETAIL_RETRY_MS)
             continue
         }
-        val shouldCache = cacheKey != null && (!running || text.isNotEmpty())
+        val shouldCache =
+            cacheKey != null && (!running || data.text.isNotEmpty() || data.diff != null)
         if (shouldCache) {
-            ctx.conversation?.toolDetailCache?.put(cacheKey, text)
+            ctx.conversation?.toolDetailCache?.put(cacheKey, data)
         }
-        detail.value = text
+        detail.value = data
     }
 }
 

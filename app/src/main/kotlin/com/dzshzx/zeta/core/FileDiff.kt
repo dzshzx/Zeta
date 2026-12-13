@@ -34,11 +34,24 @@ data class FileDiff(
     val numbered: Boolean = false,
     val truncated: Boolean = false,
     val replaceAll: Boolean = false,
+    val deferred: Boolean = false,
+    val addedCount: Int? = null,
+    val removedCount: Int? = null,
+    val totalLineCount: Int? = null,
 ) {
-    /** 增删的行数和对比的总行数，画的时候才数。 */
-    val added: Int by lazy { count(DiffKind.Added) }
-    val removed: Int by lazy { count(DiffKind.Removed) }
-    val lineCount: Int by lazy { hunks.sumOf { it.lines.size } }
+    /** 增删的行数和对比的总行数，摘要延迟模式使用核心预填统计，其余画的时候才数。 */
+    val added: Int by lazy {
+        if (deferred || (hunks.isEmpty() && addedCount != null)) addedCount ?: 0
+        else count(DiffKind.Added)
+    }
+    val removed: Int by lazy {
+        if (deferred || (hunks.isEmpty() && removedCount != null)) removedCount ?: 0
+        else count(DiffKind.Removed)
+    }
+    val lineCount: Int by lazy {
+        if (deferred || (hunks.isEmpty() && totalLineCount != null)) totalLineCount ?: 0
+        else hunks.sumOf { it.lines.size }
+    }
 
     private fun count(kind: DiffKind): Int = hunks.sumOf { hunk ->
         hunk.lines.count { it.kind == kind }

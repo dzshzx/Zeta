@@ -346,9 +346,14 @@ type Diff struct {
 	// Numbered：行号是文件里的真实行号；为假时行号只是两段新旧文字里的，不显示。
 	Numbered bool `json:"numbered"`
 	// Truncated：参数被截断过，对比只到截断处。ReplaceAll：文件里所有相同的片段都换了。
-	Truncated  bool   `json:"truncated"`
-	ReplaceAll bool   `json:"replace_all"`
-	Hunks      []Hunk `json:"hunks"`
+	Truncated  bool `json:"truncated"`
+	ReplaceAll bool `json:"replace_all"`
+	// Added、Removed、LineCount：核心在摘要模式下预填的统计行数；Deferred 为真时 Hunks 为空，展开时经 tool_detail 按需拉取。
+	Added     int    `json:"added"`
+	Removed   int    `json:"removed"`
+	LineCount int    `json:"line_count"`
+	Deferred  bool   `json:"deferred"`
+	Hunks     []Hunk `json:"hunks"`
 }
 
 // Hunk 是一段连续的改动连同上下文。

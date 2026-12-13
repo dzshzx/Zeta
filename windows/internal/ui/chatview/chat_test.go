@@ -785,6 +785,76 @@ func TestUserMessageDeduplicatesFilesBeyondFourImages(t *testing.T) {
 	}
 }
 
+func TestDeferredDiffCountsCollapsedAndLoadsFullOnExpand(t *testing.T) {
+	ch := New()
+	var mu sync.Mutex
+	var calls int
+	ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return "/w/big.go\n\nnew code", &items.Diff{
+			Path:     "/w/big.go",
+			Numbered: true,
+			Hunks: []items.Hunk{{Lines: []items.Line{
+				{Kind: items.Removed, Text: "old line", Old: 1},
+				{Kind: items.Added, Text: "new line 1", New: 1},
+				{Kind: items.Added, Text: "new line 2", New: 2},
+			}}},
+		}, nil
+	}
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-defer",
+		Steps: []items.Step{{
+			Kind:      items.Tool,
+			ID:        "edit-defer",
+			Name:      "Edit",
+			Status:    items.ToolSuccess,
+			Title:     "修改 big.go",
+			Path:      "/w/big.go",
+			HasDetail: true,
+			Diff: &items.Diff{
+				Path:      "/w/big.go",
+				Numbered:  true,
+				Added:     2,
+				Removed:   1,
+				LineCount: 3,
+				Deferred:  true,
+			},
+		}},
+	}})
+
+	tt := newTester(ch, 800, 600, false)
+	tt.Frame()
+	if !tt.HasText("+2") || !tt.HasText("−1") {
+		t.Fatalf("折叠态未展示延迟 Diff 的增删统计：%q", tt.Texts())
+	}
+	mu.Lock()
+	if calls != 0 {
+		mu.Unlock()
+		t.Fatalf("折叠态不应触发 LoadToolDetail，calls=%d", calls)
+	}
+	mu.Unlock()
+
+	*ch.editOpen("edit-defer") = true
+	tt.Frame()
+	ch.detailPending.Wait()
+	tt.Frame()
+	mu.Lock()
+	if calls != 1 {
+		mu.Unlock()
+		t.Fatalf("展开后应只调用一次 LoadToolDetail，calls=%d", calls)
+	}
+	mu.Unlock()
+	if added, ok := tt.Access("new line 1"); !ok || added.Role != ui.RoleInsertion {
+		t.Fatalf("展开后未加载并渲染完整新增行：%+v %v (texts=%q)", added, ok, tt.Texts())
+	}
+	if removed, ok := tt.Access("old line"); !ok || removed.Role != ui.RoleDeletion {
+		t.Fatalf("展开后未加载并渲染完整删除行：%+v %v", removed, ok)
+	}
+}
+
 func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 	ch := New()
 	var mu sync.Mutex
@@ -793,19 +863,19 @@ func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 	var nextErr error
 	now := time.Unix(100, 0)
 	ch.Now = func() time.Time { return now }
-	ch.LoadToolDetail = func(stepID, locale string) (string, error) {
+	ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		calls++
 		if nextErr != nil {
 			err := nextErr
 			nextErr = nil
-			return "", err
+			return "", nil, err
 		}
 		if nextText == "" {
-			return "", nil
+			return "", nil, nil
 		}
-		return nextText + " (" + stepID + "," + locale + ")", nil
+		return nextText + " (" + stepID + "," + locale + ")", nil, nil
 	}
 	getCalls := func() int {
 		mu.Lock()

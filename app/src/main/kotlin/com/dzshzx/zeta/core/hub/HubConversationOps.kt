@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PhoneRegistry
+import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
@@ -24,9 +25,11 @@ import com.dzshzx.zeta.core.conv.mcpServersOf
 import com.dzshzx.zeta.core.conv.taskOutputOf
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.fileDiffOf
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.SetTimeZoneParamsWire
+import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Collections
@@ -641,7 +644,7 @@ internal constructor(
         promptId: String = "",
         name: String = "",
         input: JsonObject? = null,
-        onResult: (String?) -> Unit,
+        onResult: (ToolDetailData?) -> Unit,
     ) {
         submitOn(detailLane, onUnavailable = { runtime.main.post { onResult(null) } }) { client ->
             val params =
@@ -653,14 +656,18 @@ internal constructor(
                     name = name,
                     input = input,
                 )
-            val text = params?.let { fetchToolDetail(client, it) }
-            runtime.main.post { onResult(text) }
+            val data = params?.let { fetchToolDetail(client, it) }
+            runtime.main.post { onResult(data) }
         }
     }
 
-    private fun fetchToolDetail(client: HubTransport, params: JsonObject): String? = runCatching {
-        (client.call("tool.detail", params) as? JsonObject)?.str("text")
-    }
+    private fun fetchToolDetail(client: HubTransport, params: JsonObject): ToolDetailData? =
+        runCatching {
+            val obj = client.call("tool.detail", params) as? JsonObject ?: return@runCatching null
+            val text = obj.str("text") ?: return@runCatching null
+            val diff = obj.obj("diff")?.let(::fileDiffOf)
+            ToolDetailData(text = text, diff = diff)
+        }
         .getOrNull()
 
     private fun buildToolDetailParams(

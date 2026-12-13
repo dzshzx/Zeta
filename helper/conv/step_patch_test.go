@@ -364,3 +364,170 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 		t.Fatalf("missing key err = %v, want conversation_gone", err)
 	}
 }
+
+func TestToolDetailIncludesStrippedResultAndDeferredDiff(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{
+		"conv":    "lean",
+		"cwd":     "/w",
+		"options": map[string]any{"lean_steps": true, "step_patch": true},
+	})
+	h.call(2, "conv.open", map[string]any{
+		"conv":    "full",
+		"session": "",
+		"cwd":     "/w",
+		"options": map[string]any{"lean_steps": false, "step_patch": false},
+	})
+	// Re-open the same conversation key from client 2 with lean_steps=false so both observe the same core transcript.
+	c := h.conv(1, "lean")
+	key := h.state(1, "key").(string)
+	h.call(2, "conv.close", map[string]any{"conv": "full"})
+	h.call(2, "conv.open", map[string]any{
+		"conv":    "full",
+		"key":     key,
+		"cwd":     "/w",
+		"options": map[string]any{"lean_steps": false, "step_patch": false},
+	})
+
+	h.call(1, "conv.send", map[string]any{"conv": "lean", "text": "go"})
+	l := h.link(0)
+
+	bigLines := make([]string, 30)
+	for i := range bigLines {
+		bigLines[i] = fmt.Sprintf("line-%02d = %s", i+1, strings.Repeat("x", 40))
+	}
+	bigContent := strings.Join(bigLines, "\n")
+	writeCall, _ := json.Marshal(map[string]any{
+		"type": "assistant",
+		"message": map[string]any{
+			"id": "m-write",
+			"content": []any{map[string]any{
+				"type":  "tool_use",
+				"id":    "w-big",
+				"name":  "Write",
+				"input": map[string]any{"file_path": "/w/big.txt", "content": bigContent},
+			}},
+		},
+	})
+	bashDoneOutput := strings.Repeat("stdout line\n", 120)
+	bashCalls, _ := json.Marshal(map[string]any{
+		"type": "assistant",
+		"message": map[string]any{
+			"id": "m-bash",
+			"content": []any{
+				map[string]any{"type": "tool_use", "id": "b-done", "name": "Bash", "input": map[string]any{"command": "echo hi"}},
+				map[string]any{"type": "tool_use", "id": "b-run", "name": "Bash", "input": map[string]any{"command": "sleep 9"}},
+				map[string]any{"type": "tool_use", "id": "sub-call-1", "name": "Agent", "input": map[string]any{"description": "sub", "prompt": "check"}},
+			},
+		},
+	})
+	bashResults, _ := json.Marshal(map[string]any{
+		"type": "user",
+		"message": map[string]any{
+			"content": []any{
+				map[string]any{"type": "tool_result", "tool_use_id": "w-big", "content": "File created successfully at: /w/big.txt"},
+				map[string]any{"type": "tool_result", "tool_use_id": "b-done", "content": bashDoneOutput},
+				map[string]any{"type": "tool_result", "tool_use_id": "b-run", "is_error": false, "content": "partial"},
+			},
+		},
+	})
+	// Feed w-big + b-done completed, and leave b-run without tool_result? Wait: b-done has Result, w-big has Result+Diff; add a failed step with exit code too.
+	failCall := `{"type":"assistant","message":{"id":"m-fail","content":[{"type":"tool_use","id":"b-fail","name":"Bash","input":{"command":"false"}}]}}`
+	failRes := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b-fail","is_error":true,"content":"Exit code 2\nboom"}]}}`
+
+	// Note: in reducer, tool_result finishes b-run unless omitted; keep b-run running by not feeding tool_result for b-run (or partial only if status stays running).
+	h.feed(c, l, initLine("s1"), string(writeCall), string(bashCalls), string(bashResults), failCall, failRes)
+
+	_, _ = c.Call(func() (any, error) {
+		c.r.ApplyShellAt("<bash-input>false</bash-input>\n<bash-stdout></bash-stdout><bash-exit-code>2</bash-exit-code>", 0)
+		c.flush()
+		c.subagents.log("sub-call-1").t = subagentTranscript{
+			fileEvents: []SubagentEvent{
+				{
+					Type: "assistant",
+					Message: transcript.Message{
+						ID: "sa-m1",
+						Content: transcript.Content{Blocks: []transcript.Block{
+							{Type: "tool_use", ID: "sub-b1", Name: "Bash", Input: json.RawMessage(`{"command":"pwd"}`)},
+							{Type: "tool_use", ID: "sub-w1", Name: "Write", Input: json.RawMessage(fmt.Sprintf(`{"file_path":"/w/sub.txt","content":%q}`, bigContent))},
+						}},
+					},
+				},
+				{
+					Type: "user",
+					Message: transcript.Message{
+						Content: transcript.Content{Blocks: []transcript.Block{
+							{Type: "tool_result", ToolUseID: "sub-b1", Content: transcript.Content{Text: "/w/subcwd\nextra detail"}},
+							{Type: "tool_result", ToolUseID: "sub-w1", Content: transcript.Content{Text: "ok"}},
+						}},
+					},
+				},
+			},
+		}
+		return nil, nil
+	})
+
+	leanBytes, _ := json.Marshal(h.client(1).items)
+	fullBytes, _ := json.Marshal(h.client(2).items)
+	if len(leanBytes) >= len(fullBytes)/2 {
+		t.Fatalf("expected >=50%% lean payload savings, got lean=%d full=%d", len(leanBytes), len(fullBytes))
+	}
+	t.Logf("lean_steps payload slimming: full=%dB lean=%dB (%.1f%% smaller)", len(fullBytes), len(leanBytes), 100*float64(len(fullBytes)-len(leanBytes))/float64(len(fullBytes)))
+
+	steps := map[string]map[string]any{}
+	var shellStep map[string]any
+	for _, it := range h.client(1).items {
+		m := it.(map[string]any)
+		if m["kind"] != "work" {
+			continue
+		}
+		for _, rawStep := range m["steps"].([]any) {
+			sm := rawStep.(map[string]any)
+			if sm["result_code"] != nil {
+				shellStep = sm
+			}
+			if id, ok := sm["id"].(string); ok && id != "" {
+				steps[id] = sm
+			}
+		}
+	}
+	if bDone := steps["b-done"]; bDone["result"] != nil || bDone["result_in_detail"] != true || bDone["has_detail"] != true {
+		t.Fatalf("b-done should strip result with result_in_detail & has_detail: %+v", bDone)
+	}
+	if bFail := steps["b-fail"]; bFail["result"] != nil || bFail["result_in_detail"] != true {
+		t.Fatalf("b-fail error text should be stripped to detail: %+v", bFail)
+	}
+	if shellStep == nil || shellStep["result_code"] != "stepShellNoOutputExit" || shellStep["result"] == nil {
+		t.Fatalf("shell step with ResultCode should keep localized short Result: %+v", shellStep)
+	}
+	wBigDiff := steps["w-big"]["diff"].(map[string]any)
+	if wBigDiff["deferred"] != true || wBigDiff["hunks"] != nil || wBigDiff["added"] != float64(30) || wBigDiff["line_count"] != float64(30) {
+		t.Fatalf("w-big diff should be deferred with precomputed counts: %+v", wBigDiff)
+	}
+	if steps["w-big"]["has_detail"] != true || steps["w-big"]["result"] != nil {
+		t.Fatalf("w-big step should clear result and set has_detail=true: %+v", steps["w-big"])
+	}
+
+	detailBash := h.call(3, "conv.tool_detail", map[string]any{"key": key, "step_id": "b-done"}).(toolDetailReply)
+	if !strings.Contains(detailBash.Text, "echo hi") || !strings.Contains(detailBash.Text, bashDoneOutput) {
+		t.Fatalf("main tool_detail missing stripped Result: %q", detailBash.Text)
+	}
+
+	detailWrite := h.call(3, "conv.tool_detail", map[string]any{"key": key, "step_id": "w-big"}).(toolDetailReply)
+	if detailWrite.Diff == nil || detailWrite.Diff.Deferred || len(detailWrite.Diff.Hunks) != 1 || len(detailWrite.Diff.Hunks[0].Lines) != 30 {
+		t.Fatalf("main tool_detail should include full non-deferred Diff: %+v", detailWrite.Diff)
+	}
+	if !strings.Contains(detailWrite.Text, "/w/big.txt") || !strings.Contains(detailWrite.Text, "File created successfully") {
+		t.Fatalf("main write tool_detail text = %q", detailWrite.Text)
+	}
+
+	detailSubBash := h.call(3, "conv.tool_detail", map[string]any{"key": key, "step_id": "sub-b1", "subagent_id": "sub-call-1"}).(toolDetailReply)
+	if !strings.Contains(detailSubBash.Text, "pwd") || !strings.Contains(detailSubBash.Text, "/w/subcwd\nextra detail") {
+		t.Fatalf("subagent tool_detail missing stripped Result: %q", detailSubBash.Text)
+	}
+
+	detailSubWrite := h.call(3, "conv.tool_detail", map[string]any{"key": key, "step_id": "sub-w1", "subagent_id": "sub-call-1"}).(toolDetailReply)
+	if detailSubWrite.Diff == nil || detailSubWrite.Diff.Deferred || len(detailSubWrite.Diff.Hunks) != 1 || len(detailSubWrite.Diff.Hunks[0].Lines) != 30 {
+		t.Fatalf("subagent write tool_detail should return full Diff: %+v", detailSubWrite.Diff)
+	}
+}

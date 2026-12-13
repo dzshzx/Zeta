@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
 import com.dzshzx.zeta.core.ToolDetailCacheKey
+import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
@@ -470,7 +471,45 @@ class HubBridgeStateTest {
         val capturedDetailParams = AtomicReference<kotlinx.serialization.json.JsonObject?>(null)
         transport.onCall("tool.detail") { params ->
             capturedDetailParams.set(params)
-            buildJsonObject { put("text", "remote body") }
+            if (
+                params["step_id"]?.let {
+                    (it as kotlinx.serialization.json.JsonPrimitive).content
+                } == "s-diff"
+            ) {
+                buildJsonObject {
+                    put("text", "/w/big.kt\n\ncode")
+                    put(
+                        "diff",
+                        buildJsonObject {
+                            put("path", "/w/big.kt")
+                            put("numbered", true)
+                            put(
+                                "hunks",
+                                kotlinx.serialization.json.buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put(
+                                                "lines",
+                                                kotlinx.serialization.json.buildJsonArray {
+                                                    add(
+                                                        buildJsonObject {
+                                                            put("kind", "added")
+                                                            put("text", "val ok = true")
+                                                            put("new", 1)
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                }
+            } else {
+                buildJsonObject { put("text", "remote body") }
+            }
         }
         assertTrue(bridge.start())
         drain()
@@ -591,22 +630,22 @@ class HubBridgeStateTest {
         assertTrue(s2.look.hasDetail)
 
         val latch = CountDownLatch(1)
-        val detailGot = AtomicReference<String?>(null)
+        val detailGot = AtomicReference<ToolDetailData?>(null)
         bridge.toolDetail(
             conversation = conv,
             stepId = "s1",
             subagentId = "sub1",
             name = "Read",
             input = buildJsonObject { put("file_path", "/tmp/big") },
-        ) { text ->
-            detailGot.set(text)
+        ) { data ->
+            detailGot.set(data)
             latch.countDown()
         }
         for (attempt in 0 until 20) {
             shadowOf(Looper.getMainLooper()).idle()
             if (latch.await(50, TimeUnit.MILLISECONDS)) break
         }
-        assertEquals("remote body", detailGot.get())
+        assertEquals(ToolDetailData(text = "remote body"), detailGot.get())
         val sent = capturedDetailParams.get()!!
         assertEquals(
             "c-step",
@@ -622,9 +661,25 @@ class HubBridgeStateTest {
         )
         assertNull("绑定会话时不回传 input", sent["input"])
 
+        val diffLatch = CountDownLatch(1)
+        val diffGot = AtomicReference<ToolDetailData?>(null)
+        bridge.toolDetail(conversation = conv, stepId = "s-diff") { data ->
+            diffGot.set(data)
+            diffLatch.countDown()
+        }
+        for (attempt in 0 until 20) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (diffLatch.await(50, TimeUnit.MILLISECONDS)) break
+        }
+        val diffData = diffGot.get()!!
+        assertEquals("/w/big.kt\n\ncode", diffData.text)
+        assertEquals("/w/big.kt", diffData.diff?.path)
+        assertEquals(false, diffData.diff?.deferred)
+        assertEquals(1, diffData.diff?.added)
+
         val cacheKey = ToolDetailCacheKey("ZH_HANS", "sub1", "s1", "")
-        conv.toolDetailCache.put(cacheKey, "cached")
-        assertEquals("cached", conv.toolDetailCache.get(cacheKey))
+        conv.toolDetailCache.put(cacheKey, ToolDetailData(text = "cached"))
+        assertEquals(ToolDetailData(text = "cached"), conv.toolDetailCache.get(cacheKey))
         conv.leave()
         assertNull("会话离开后应清空详情缓存", conv.toolDetailCache.get(cacheKey))
     }

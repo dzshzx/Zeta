@@ -174,6 +174,7 @@ func (h *Hub) options(_ string, _ string) coreapi.Options {
 	return coreapi.Options{
 		ImageRefs: true,
 		LeanSteps: true,
+		StateRefs: true,
 		Away:      h.effectiveAway(),
 		Silent:    h.silent.Load(),
 	}

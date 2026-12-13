@@ -10,6 +10,9 @@ const (
 	// MaxCompactPhoneInputBytes 是出站精简模式下直连手机工具允许保留的最大参数字节数。
 	MaxCompactPhoneInputBytes = 4096
 	maxCompactFieldBytes      = 256
+	// LeanDiffMaxInlineLines 与 LeanDiffMaxInlineBytes 控制出站精简步骤内联 Diff 的上限；超出时下发摘要并置 Deferred=true。
+	LeanDiffMaxInlineLines = 24
+	LeanDiffMaxInlineBytes = 2048
 )
 
 // LeanItem 生成适用于精简推送的条目浅拷贝（不修改原条目或 Steps）：
@@ -42,7 +45,7 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 		return nil
 	}
 	stripImg := stripImageData && stepHasImageData(s)
-	hasHeavy := leanInput && s.Kind == StepTool && (len(s.Input) > 0 || HasLongPhoneArgs(s.Look.PhoneArgs))
+	hasHeavy := leanInput && stepHasHeavyPayload(s)
 	if !stripImg && !hasHeavy {
 		return s
 	}
@@ -51,7 +54,20 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 		cp.Images = leanImageSlice(s.Images)
 	}
 	if hasHeavy {
-		cp.Input, _ = LeanToolPayload(&cp.Look, cp.Input)
+		if len(cp.Input) > 0 || HasLongPhoneArgs(cp.Look.PhoneArgs) {
+			cp.Input, _ = LeanToolPayload(&cp.Look, cp.Input)
+		}
+		if stepHasStrippableResult(&cp) {
+			cp.Result = ""
+			if cp.Diff == nil {
+				cp.ResultInDetail = true
+				cp.HasDetail = true
+			}
+		}
+		if summary, ok := deferredDiffSummary(cp.Diff); ok {
+			cp.Diff = summary
+			cp.HasDetail = true
+		}
 	}
 	return &cp
 }
@@ -196,9 +212,69 @@ func stepHasImageData(s *Step) bool {
 	return false
 }
 
+func stepHasStrippableResult(s *Step) bool {
+	return s.Result != "" && s.ResultCode == "" && s.Status != ToolRunning
+}
+
+func diffStats(d *Diff) (added, removed, lines, bytes int) {
+	if d == nil {
+		return 0, 0, 0, 0
+	}
+	for _, h := range d.Hunks {
+		for _, l := range h.Lines {
+			lines++
+			bytes += len(l.Text)
+			switch l.Kind {
+			case DiffAdded:
+				added++
+			case DiffRemoved:
+				removed++
+			}
+		}
+	}
+	return added, removed, lines, bytes
+}
+
+func deferredDiffSummary(d *Diff) (*Diff, bool) {
+	if d == nil || d.Deferred {
+		return nil, false
+	}
+	added, removed, lines, bytes := diffStats(d)
+	if lines <= LeanDiffMaxInlineLines && bytes <= LeanDiffMaxInlineBytes {
+		return nil, false
+	}
+	return &Diff{
+		Path:       d.Path,
+		Created:    d.Created,
+		Overwrite:  d.Overwrite,
+		Numbered:   d.Numbered,
+		Truncated:  d.Truncated,
+		ReplaceAll: d.ReplaceAll,
+		Added:      added,
+		Removed:    removed,
+		LineCount:  lines,
+		Deferred:   true,
+	}, true
+}
+
+func stepHasDeferrableDiff(s *Step) bool {
+	if s.Diff == nil || s.Diff.Deferred {
+		return false
+	}
+	_, _, lines, bytes := diffStats(s.Diff)
+	return lines > LeanDiffMaxInlineLines || bytes > LeanDiffMaxInlineBytes
+}
+
+func stepHasHeavyPayload(s *Step) bool {
+	if s.Kind != StepTool {
+		return false
+	}
+	return len(s.Input) > 0 || HasLongPhoneArgs(s.Look.PhoneArgs) || stepHasStrippableResult(s) || stepHasDeferrableDiff(s)
+}
+
 func itemHasHeavyStep(it *Item) bool {
 	for _, s := range it.Steps {
-		if s.Kind == StepTool && (len(s.Input) > 0 || HasLongPhoneArgs(s.Look.PhoneArgs)) {
+		if stepHasHeavyPayload(s) {
 			return true
 		}
 	}

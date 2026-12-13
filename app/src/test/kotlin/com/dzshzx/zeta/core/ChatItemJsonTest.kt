@@ -324,6 +324,26 @@ class ChatItemJsonTest {
         assertEquals(dropZero(o), dropZero(chatItemJson(work)))
     }
 
+    @Test
+    fun deferredDiffRoundTripsAndPreservesPrecomputedCounts() {
+        val o =
+            Json.parseToJsonElement(
+                    """{"kind":"work","id":"w-defer","steps":[{""" +
+                        """"kind":"tool","id":"e-big","name":"Edit","status":"success","has_detail":true,""" +
+                        """"diff":{"path":"/w/big.kt","numbered":true,"added":17,"removed":9,"line_count":26,"deferred":true,"hunks":null}}]}""",
+                )
+                .jsonObject
+        val work = chatItemOf(o) as WorkItem
+        val step = work.steps.single() as ToolStep
+        val diff = step.diff!!
+        assertTrue(diff.deferred)
+        assertTrue(diff.hunks.isEmpty())
+        assertEquals(17, diff.added)
+        assertEquals(9, diff.removed)
+        assertEquals(26, diff.lineCount)
+        assertEquals(dropZero(o), dropZero(chatItemJson(work)))
+    }
+
     private fun dropZero(element: JsonElement): JsonElement =
         when (element) {
             is JsonObject ->

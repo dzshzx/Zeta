@@ -212,7 +212,7 @@ internal constructor(
                 name = fetch.toolName,
                 input = fetch.input,
             ) { detail ->
-                if (!coordinator.onToolDetail(fetch.requestId, detail)) return@toolDetail
+                if (!coordinator.onToolDetail(fetch.requestId, detail?.text)) return@toolDetail
                 if (inSync) fetchedSync = true else sync()
             }
         }

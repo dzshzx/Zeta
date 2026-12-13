@@ -41,16 +41,16 @@ func init() {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), toolDetailTimeout)
 			defer cancel()
-			text, err := caller(ctx, p.StepID, p.SubagentID, p.PromptID, locale)
+			res, err := caller(ctx, p.StepID, p.SubagentID, p.PromptID, locale)
 			if err != nil {
 				return nil, err
 			}
-			return TextReply{Text: text}, nil
+			return ToolDetailReply{Text: res.Text, Diff: res.Diff}, nil
 		}
 		tool := transcript.PresentTool(p.Name, p.Input, locale)
 		if p.StepID != "" {
-			return TextReply{Text: tool.StepDetail(p.Name)}, nil
+			return ToolDetailReply{Text: tool.StepDetail(p.Name)}, nil
 		}
-		return TextReply{Text: tool.Detail}, nil
+		return ToolDetailReply{Text: tool.Detail}, nil
 	})
 }

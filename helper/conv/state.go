@@ -1,14 +1,98 @@
 package conv
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
+
+const maxClientStateRefs = 64
+
+type stateRefKey struct {
+	field  string
+	digest string
+}
+
+type clientStateRefs struct {
+	seen  map[stateRefKey]struct{}
+	order []stateRefKey
+}
+
+// stateRefCache 记录同一客户端连接上已发过的低频静态字段摘要（commands / models），
+// 在 opts.StateRefs 开启时避免重开或切换对话重复推送同一份完整列表。
+type stateRefCache struct {
+	mu       sync.Mutex
+	byClient map[int]*clientStateRefs
+}
+
+func newStateRefCache() *stateRefCache {
+	return &stateRefCache{byClient: map[int]*clientStateRefs{}}
+}
+
+func (sc *stateRefCache) apply(client int, fields map[string]json.RawMessage) {
+	for _, field := range []string{"commands", "models"} {
+		rawVal, ok := fields[field]
+		if !ok || !isNonEmptyJSONList(rawVal) {
+			continue
+		}
+		digest := stateFieldDigest(rawVal)
+		fields[field+"_digest"] = raw(digest)
+		if sc.markOrSeen(client, field, digest) {
+			delete(fields, field)
+		}
+	}
+}
+
+func (sc *stateRefCache) markOrSeen(client int, field, digest string) bool {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	entry := sc.byClient[client]
+	if entry == nil {
+		entry = &clientStateRefs{seen: map[stateRefKey]struct{}{}}
+		sc.byClient[client] = entry
+	}
+	k := stateRefKey{field: field, digest: digest}
+	if _, ok := entry.seen[k]; ok {
+		return true
+	}
+	if len(entry.order) >= maxClientStateRefs {
+		evict := entry.order[0]
+		copy(entry.order, entry.order[1:])
+		entry.order[len(entry.order)-1] = k
+		delete(entry.seen, evict)
+	} else {
+		entry.order = append(entry.order, k)
+	}
+	entry.seen[k] = struct{}{}
+	return false
+}
+
+func (sc *stateRefCache) gone(client int) {
+	if sc == nil {
+		return
+	}
+	sc.mu.Lock()
+	delete(sc.byClient, client)
+	sc.mu.Unlock()
+}
+
+func isNonEmptyJSONList(v json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(v)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) && !bytes.Equal(trimmed, []byte("[]"))
+}
+
+func stateFieldDigest(v json.RawMessage) string {
+	sum := sha256.Sum256(v)
+	return hex.EncodeToString(sum[:8])
+}
 
 func (c *Conversation) stateFields() map[string]json.RawMessage {
 	queued := make([]messageView, len(c.queued))

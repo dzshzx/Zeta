@@ -2,6 +2,7 @@ package coreapi
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -145,9 +146,15 @@ func (cl *Client) ConvImage(ctx context.Context, convKey, key string) (Image, er
 	return get[Image](ctx, cl.c, "conv.image", params{"key": convKey, "image": key})
 }
 
-// ConvToolDetail 取核心里标识为 convKey 的对话中指定工具步骤或待确认请求的展开详情文本（conv.tool_detail）。
+// ToolDetail 是 conv.tool_detail 返回的步骤或待确认请求展开详情（文本与按需延迟的 Diff 原文）。
+type ToolDetail struct {
+	Text string          `json:"text"`
+	Diff json.RawMessage `json:"diff,omitempty"`
+}
+
+// ConvToolDetail 取核心里标识为 convKey 的对话中指定工具步骤或待确认请求的展开详情（conv.tool_detail）。
 // subagentID 为空时查主对话工作组步骤；promptID 非空时查待确认请求；lang 为空时沿用当前连接语言。
-func (cl *Client) ConvToolDetail(ctx context.Context, convKey, stepID, subagentID, promptID, lang string) (string, error) {
+func (cl *Client) ConvToolDetail(ctx context.Context, convKey, stepID, subagentID, promptID, lang string) (ToolDetail, error) {
 	p := params{"key": convKey}
 	if stepID != "" {
 		p["step_id"] = stepID
@@ -161,10 +168,7 @@ func (cl *Client) ConvToolDetail(ctx context.Context, convKey, stepID, subagentI
 	if lang != "" {
 		p["lang"] = lang
 	}
-	r, err := get[struct {
-		Text string `json:"text"`
-	}](ctx, cl.c, "conv.tool_detail", p)
-	return r.Text, err
+	return get[ToolDetail](ctx, cl.c, "conv.tool_detail", p)
 }
 
 // HandOffSession 把会话从别处接过来（sessions.handoff），最多十几秒。

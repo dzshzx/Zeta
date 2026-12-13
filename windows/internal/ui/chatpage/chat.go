@@ -152,7 +152,7 @@ func (a *Page) Sync() {
 		p.itemSeq, p.turnSeq, p.synced = 0, 0, false
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
 		p.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
-		p.list.LoadToolDetail = a.hub.ToolDetailLoader(c.Backend, c.Conv, "")
+		p.list.LoadToolDetail = a.toolDetailLoader(c.Backend, c.Conv, "")
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
@@ -568,4 +568,15 @@ func (a *Page) openConversationLink(p *chatPane, id string) {
 			}
 		}
 	})
+}
+
+func (a *Page) toolDetailLoader(backend string, conv *chat.Conversation, subagentID string) func(stepID, locale string) (string, *items.Diff, error) {
+	load := a.hub.ToolDetailLoader(backend, conv, subagentID)
+	if load == nil {
+		return nil
+	}
+	return func(stepID, locale string) (string, *items.Diff, error) {
+		res, err := load(stepID, locale)
+		return res.Text, res.Diff, err
+	}
 }

@@ -589,7 +589,7 @@ func (c *Conversation) applyState(line []byte) bool {
 	}
 	c.mu.Lock()
 	prev := c.state
-	state, present, err := applyState(c.state, line, msg.Full)
+	state, present, err := applyState(c.state, line, msg.Full, c.client.stateRefs)
 	if err != nil {
 		c.mu.Unlock()
 		log.Printf("chat: %s 的 conv.state 解不开：%v", c.name, err)

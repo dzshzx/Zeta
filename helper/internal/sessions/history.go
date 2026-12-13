@@ -101,8 +101,8 @@ func assistantTextsFromHistory(events []conv.HistoryEvent) []string {
 var ErrReadArgs = errors.New("读会话记录的参数不对")
 
 const (
-	MaxEvents   = 800
-	HistoryPage = 1500
+	MaxEvents   = 160
+	HistoryPage = 400
 )
 
 // SwitchedModel 返回最后一次真实回答之后终端里 /model 换成的模型显示名；之后已有回答或没换过时为空。

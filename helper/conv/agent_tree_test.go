@@ -138,11 +138,13 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		t.Fatalf("双端共享实时流失败: c1=%d c2=%d", len(items1), len(items2))
 	}
 
-	for _, items := range [][]any{items1, items2} {
-		step := items[0].(map[string]any)["steps"].([]any)[0].(map[string]any)
-		if step["path"] != "/tmp/foo.go" || step["result"] != "ok" {
-			t.Fatalf("读文件步骤缺少路径或结果：%v", step)
-		}
+	step1 := items1[0].(map[string]any)["steps"].([]any)[0].(map[string]any)
+	if step1["path"] != "/tmp/foo.go" || step1["result"] != "ok" {
+		t.Fatalf("读文件步骤缺少路径或结果：%v", step1)
+	}
+	step2 := items2[0].(map[string]any)["steps"].([]any)[0].(map[string]any)
+	if step2["path"] != "/tmp/foo.go" || step2["result"] != nil || step2["result_in_detail"] != true || step2["has_detail"] != true {
+		t.Fatalf("lean_steps 子代理读文件步骤应剥离 result 并挂到 detail：%v", step2)
 	}
 	var convKey string
 	_, _ = c.Call(func() (any, error) { convKey = c.ID; return nil, nil })
@@ -153,8 +155,8 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		if err != nil {
 			t.Fatalf("conv.tool_detail(%s) err = %v", subKey, err)
 		}
-		if res.(toolDetailReply).Text != "" {
-			t.Fatalf("conv.tool_detail(%s) 重复了文件栏路径：%v", subKey, res)
+		if got := res.(toolDetailReply).Text; got != "ok" {
+			t.Fatalf("conv.tool_detail(%s) = %q, want %q", subKey, got, "ok")
 		}
 	}
 

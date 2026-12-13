@@ -72,7 +72,7 @@ func TestToolDetail(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return got.(TextReply).Text
+		return got.(ToolDetailReply).Text
 	}
 	if got := call(`{"name":"Write","input":{"file_path":"/w/a.txt","content":"整个文件"}}`); got != "/w/a.txt\n\n整个文件" {
 		t.Errorf("Write 的详情 = %q", got)
@@ -98,6 +98,9 @@ func TestToolDetailFromConvRPC(t *testing.T) {
 	var gotCalls []string
 	d.Handle("conv.tool_detail", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
 		gotCalls = append(gotCalls, req.JSON())
+		if strings.Contains(req.JSON(), `"step_id":"diff-1"`) {
+			return json.RawMessage(`{"text":"remote diff detail","diff":{"path":"/w/big.go","created":true,"numbered":true,"added":1,"line_count":1,"hunks":[{"lines":[{"kind":"added","text":"x","new":1}]}]}}`), nil
+		}
 		return json.RawMessage(`{"text":"remote detail"}`), nil
 	})
 
@@ -117,15 +120,22 @@ func TestToolDetailFromConvRPC(t *testing.T) {
 		return ch != nil && ch.Conv != nil && ch.Conv.Key() == "k-mob"
 	})
 
-	reply := call[TextReply](t, c, "tool.detail", map[string]any{
+	reply := call[ToolDetailReply](t, c, "tool.detail", map[string]any{
 		"conv_id":     opened.ConvID,
 		"step_id":     "s1",
 		"subagent_id": "sub1",
 	})
-	if reply.Text != "remote detail" {
-		t.Fatalf("tool.detail = %q", reply.Text)
+	if reply.Text != "remote detail" || reply.Diff != nil {
+		t.Fatalf("tool.detail = %+v", reply)
 	}
-	if len(gotCalls) != 1 || !strings.Contains(gotCalls[0], `"step_id":"s1"`) || !strings.Contains(gotCalls[0], `"subagent_id":"sub1"`) {
+	diffReply := call[ToolDetailReply](t, c, "tool.detail", map[string]any{
+		"conv_id": opened.ConvID,
+		"step_id": "diff-1",
+	})
+	if diffReply.Text != "remote diff detail" || diffReply.Diff == nil || diffReply.Diff.Deferred || len(diffReply.Diff.Hunks) != 1 || diffReply.Diff.Path != "/w/big.go" {
+		t.Fatalf("tool.detail diff = %+v", diffReply)
+	}
+	if len(gotCalls) != 2 || !strings.Contains(gotCalls[0], `"step_id":"s1"`) || !strings.Contains(gotCalls[0], `"subagent_id":"sub1"`) {
 		t.Fatalf("conv.tool_detail 请求：%v", gotCalls)
 	}
 }
