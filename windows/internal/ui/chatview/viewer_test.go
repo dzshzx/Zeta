@@ -217,6 +217,49 @@ func TestToolImagesOfAGroup(t *testing.T) {
 	pictures(1)
 }
 
+func TestSubagentStepImagesAndNavigation(t *testing.T) {
+	shot := testPNG(t, 60, 40)
+	for _, grouped := range []bool{false, true} {
+		ch := New()
+		ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
+		var opened []string
+		ch.OpenSubagent = func(id string) { opened = append(opened, id) }
+		steps := []items.Step{{
+			Kind: items.Tool, ID: "child", Title: "校对图片", Status: items.ToolSuccess, Subagent: true,
+			Result: "校对记录", Images: []items.Image{{Kind: items.Session, File: "/s.jsonl", Ref: "1.0"}},
+		}}
+		if grouped {
+			steps = append(steps, items.Step{Kind: items.Tool, ID: "next", Title: "读表", Status: items.ToolSuccess})
+		}
+		ch.SetItems([]items.Item{{Kind: items.Work, ID: "w", Steps: steps}})
+		tt := newTester(ch, 900, 700, false)
+		if grouped {
+			uitest.Click(t, tt, "已完成 2 个步骤")
+		}
+		assertFolded := func() {
+			t.Helper()
+			settleImages(ch, tt)
+			uitest.NotSee(t, tt, "校对记录", "查看子代理的步骤")
+			if len(uitest.ImageBounds(tt)) != 0 {
+				t.Fatal("步骤已折叠，仍然显示了校对图")
+			}
+		}
+		assertFolded()
+		uitest.Click(t, tt, "校对图片")
+		settleImages(ch, tt)
+		if len(opened) != 0 || len(uitest.ImageBounds(tt)) != 1 {
+			t.Fatalf("点标题应只展开步骤，实际跳转到 %v，图片数 %d", opened, len(uitest.ImageBounds(tt)))
+		}
+		uitest.See(t, tt, "校对记录")
+		uitest.Click(t, tt, "查看子代理的步骤")
+		if !slices.Equal(opened, []string{"child"}) {
+			t.Fatalf("子代理跳转 = %v", opened)
+		}
+		uitest.Click(t, tt, "校对图片")
+		assertFolded()
+	}
+}
+
 func TestEditImagesFollowDiff(t *testing.T) {
 	shot := testPNG(t, 60, 40)
 	for _, count := range []int{1, 2} {
