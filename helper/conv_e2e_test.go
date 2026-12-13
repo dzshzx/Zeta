@@ -39,9 +39,13 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 	view.until(t, c, func(obj) bool { return view.state["title"] == "假 Claude 起的标题" })
 	got := view.texts()
-	want := []string{"user:你好，介绍一下自己", "thought:想一想", "answer:你好，我是按剧本回话的假 Claude"}
+	want := []string{"user:你好，介绍一下自己", "work:", "answer:你好，我是按剧本回话的假 Claude"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("拼出来的条目：%v", got)
+	}
+	steps := view.items[1].(map[string]any)["steps"].([]any)
+	if len(steps) != 1 || steps[0].(map[string]any)["kind"] != "thinking" || steps[0].(map[string]any)["text"] != "想一想" {
+		t.Fatalf("思考步骤：%v", steps)
 	}
 	if view.state["busy"] != false || view.state["process"] != true || view.state["session"] == "" {
 		t.Fatalf("状态：busy %v process %v session %v", view.state["busy"], view.state["process"], view.state["session"])
