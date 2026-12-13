@@ -15282,13 +15282,6 @@ object Strings {
     fun thirdPartyCouiNote(): String = catalog.say("thirdPartyCouiNote")
 
     /**
-     * 「界面与代码共用的内置可变字体（Zeta Sans SC 与 Zeta Mono SC，组合自 Inter v4.1、Maple Mono Normal NL v7.9 与 Noto Sans SC VF v2.004）。」
-     *
-     * 开源许可页 ZetaSC-VF 内置可变字体一条的说明。
-     */
-    fun thirdPartyZetaFontsNote(): String = catalog.say("thirdPartyZetaFontsNote")
-
-    /**
      * 「KaTeX 字体」
      *
      * 开源许可页一条的名字：RaTeX 排公式用的 KaTeX 字体。

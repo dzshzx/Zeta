@@ -83,11 +83,14 @@ want=$(read_toml_version ratex)
   echo "assets.sh: 手机版的 RaTeX 是 ${want:-（没读出）}，这里固定的是 $ratex_version：改 ratex_version 和 ratex_sha256" >&2
   exit 1
 }
-zeta_fonts_version=$(read_toml_version zeta-fonts)
-zeta_fonts_sha256=$(read_toml_version zetaFontsSha256)
+# 桌面端随包内嵌的小米官方原版 MiSans 可变字体（不修改、不单独再分发，仅从官方压缩包原样提取 MiSansVF.ttf）
+misans_version=4.009
+misans_zip_url=https://hyperos.mi.com/font-download/MiSans.zip
+misans_zip_sha256=b6aa1fc827035922612df8edf36e5609bca1c5441e25cd57572204569b7b81d9
+misans_ttf_sha256=0ddef90648998900175cfdca9a6f087a2544c182f130b0ad4f7e94a03a115e79
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-assets
 tgz=$cache/ratex-wasm-$ratex_version.tgz
-zeta_fonts_ttc=$cache/ZetaSC-VF-v$zeta_fonts_version.ttc
+misans_ttf=$cache/MiSansVF-$misans_version.ttf
 
 ensure_ratex_tgz() {
   ensure_cached_file "$tgz" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz" "$ratex_sha256" "ratex-wasm-$ratex_version.tgz"
@@ -126,22 +129,44 @@ extract_ratex() {
   printf '%s %s\n' "$ratex_version" "$ratex_sha256" >"$out/ratex/.stamp"
 }
 
-ensure_zeta_fonts() {
-  ensure_cached_file "$zeta_fonts_ttc" "https://github.com/dzshzx/zeta-fonts/releases/download/v$zeta_fonts_version/ZetaSC-VF.ttc" "$zeta_fonts_sha256" "ZetaSC-VF-v$zeta_fonts_version.ttc"
+ensure_misans_ttf() {
+  if [[ -f $misans_ttf ]] && sha256sum --status -c <<<"$misans_ttf_sha256  $misans_ttf"; then
+    return 0
+  fi
+  mkdir -p "$cache"
+  local zip=$tmp/MiSans.zip part
+  if [[ -f $cache/MiSans.zip ]] && sha256sum --status -c <<<"$misans_zip_sha256  $cache/MiSans.zip"; then
+    zip=$cache/MiSans.zip
+  else
+    ensure_cached_file "$zip" "$misans_zip_url" "$misans_zip_sha256" "MiSans.zip"
+  fi
+  part=$(mktemp "$cache/MiSansVF-$misans_version.XXXXXX.part")
+  if ! unzip -p "$zip" 'MiSans/*/MiSansVF.ttf' >"$part"; then
+    rm -f "$part"
+    echo "assets.sh: 从 MiSans.zip 提取 MiSansVF.ttf 失败" >&2
+    exit 1
+  fi
+  if ! sha256sum --status -c <<<"$misans_ttf_sha256  $part"; then
+    rm -f "$part"
+    echo "assets.sh: 提取的 MiSansVF.ttf 和固定的 sha256 对不上" >&2
+    exit 1
+  fi
+  chmod 644 "$part"
+  mv -f "$part" "$misans_ttf"
 }
 
-zeta_fonts_ready() {
+misans_ready() {
   local dir=$out/fonts stamp=$out/fonts/.stamp
-  [[ -f $stamp && $(cat "$stamp") == "$zeta_fonts_version $zeta_fonts_sha256" && -s $dir/ZetaSC-VF.ttc ]]
+  [[ -f $stamp && $(cat "$stamp") == "$misans_version $misans_ttf_sha256" && -s $dir/MiSansVF.ttf ]]
 }
 
-extract_zeta_fonts() {
-  zeta_fonts_ready && return 0
-  ensure_zeta_fonts
+extract_misans() {
+  misans_ready && return 0
+  ensure_misans_ttf
   rm -rf "$out/fonts"
   mkdir -p "$out/fonts"
-  cp -p "$zeta_fonts_ttc" "$out/fonts/ZetaSC-VF.ttc"
-  printf '%s %s\n' "$zeta_fonts_version" "$zeta_fonts_sha256" >"$out/fonts/.stamp"
+  cp -p "$misans_ttf" "$out/fonts/MiSansVF.ttf"
+  printf '%s %s\n' "$misans_version" "$misans_ttf_sha256" >"$out/fonts/.stamp"
 }
 
 ratex_was_ready=0
@@ -156,7 +181,7 @@ build_helper amd64 &
 pids+=("$!")
 extract_ratex &
 pids+=("$!")
-extract_zeta_fonts &
+extract_misans &
 pids+=("$!")
 wait_all "${pids[@]}"
 sync_dir "$tmp/helper" "$helper_out"
@@ -247,13 +272,30 @@ printf 'app\tgithub.com/erweixin/RaTeX（ratex-wasm）\t%s\tratex\n' "$ratex_ver
   cat "$root/app/src/main/assets/licenses/OFL-1.1.txt"
 } >"$lic/katex-fonts"
 printf 'app\tgithub.com/KaTeX/KaTeX（KaTeX 字体）\t随 RaTeX %s\tkatex-fonts\n' "$ratex_version" >>"$lic/index.tsv"
-{
-  printf 'Copyright (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name '\''Source'\''.\n'
-  printf 'Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)\n'
-  printf 'Copyright (c) 2022 The Maple Mono Project Authors (https://github.com/subframe7536/maple-font)\n'
-  printf 'Copyright (c) 2026 Zeta Fonts Contributors (https://github.com/dzshzx/zeta-fonts)\n\n'
-  cat "$root/app/src/main/assets/licenses/OFL-1.1.txt"
-} >"$lic/zeta-fonts"
-printf 'app\tgithub.com/dzshzx/zeta-fonts（ZetaSC-VF 内置可变字体）\t%s\tzeta-fonts\n' "$zeta_fonts_version" >>"$lic/index.tsv"
+cat >"$lic/misans" <<'EOF'
+Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+来源：https://hyperos.mi.com/font/download
+
+《MiSans 字体知识产权许可协议》
+
+本《MiSans 字体知识产权许可协议》（以下简称“协议”）是您与小米科技有限责任公司（以下简称“小米”或“许可方”）之间有关安装、使用 MiSans 字体（以下简称“MiSans”或“MiSans 字体”）的法律协议。您在使用 MiSans 的所有或任何部分前，应接受本协议中规定的所有条款和条件。安装、使用 MiSans 的行为表示您同意接受本协议所有条款的约束。否则，请不要安装或使用 MiSans，并应立即销毁和删除所有 MiSans 字体包。
+
+根据本协议的条款和条件，许可方在此授予您一份不可转让的、非独占的、免版税的、可撤销的、全球性的版权许可，使您依照本协议约定使用 MiSans 字体，前提是符合下列条件：
+
+1. 您应在软件中特别注明使用了 MiSans 字体。
+2. 您不得对 MiSans 字体或其任何单独组件进行改编或二次开发。
+3. 您不得单独将 MiSans 字体或其组件对外租赁、再许可、给予、出借或进一步分发字体软件或其任何副本以及重新分发或售卖。此限制不适用于您使用 MiSans 字体创作的任何其他作品。如您使用 MiSans 字体创作宣传素材、logo、应用 App 等，您有权分发或出售该作品。
+
+MiSans Fonts Intellectual Property License Agreement
+
+This MiSans Fonts Intellectual Property License Agreement (hereinafter the "Agreement") is a legal agreement between you and Xiaomi Inc. (hereinafter "Xiaomi" or the "Licensor") regarding the installation and use of MiSans fonts (hereinafter "MiSans" or "MiSans Fonts"). You must accept all terms and conditions set forth in this Agreement before using all or any part of MiSans. Installing and using MiSans will be deemed as your acceptance of this Agreement and your consent to be bound by the terms of this Agreement. If you have any objections, please do not install and/or use MiSans and delete all MiSans font packages immediately.
+
+Subject to the terms and conditions of this Agreement, the Licensor hereby grants you a non-transferable, non-exclusive, royalty-free, revocable, worldwide copyright license to use MiSans Fonts in accordance with this Agreement, provided that the following conditions are met:
+
+1. You should specifically note in the software that MiSans Fonts was used.
+2. You may not adapt or redevelop MiSans Fonts or any of its components.
+3. You may not separately lease, sublicense, give, loan or further distribute MiSans Fonts or its components; nor may you redistribute or sell the font software or any copies thereof. This restriction does not apply to any other work you create using MiSans Fonts. If you use MiSans Fonts to create promotional materials, logos, apps, etc., you have the right to distribute or sell such works.
+EOF
+printf 'app\t小米 MiSans VF（界面字体）\t%s\tmisans\n' "$misans_version" >>"$lic/index.tsv"
 write_licenses host "$tmp/host.list"
 sync_dir "$lic" "$out/licenses"

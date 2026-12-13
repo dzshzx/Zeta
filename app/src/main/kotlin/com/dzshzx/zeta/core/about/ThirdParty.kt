@@ -325,20 +325,6 @@ internal object ThirdParty {
                     files = listOf(APP_SOURCES + "ui/components/miuix/LongPressMenu.kt"),
                 ),
                 Component(
-                    name = "ZetaSC-VF",
-                    version = "1.0.0",
-                    license = "OFL-1.1",
-                    url = "https://github.com/dzshzx/zeta-fonts",
-                    copyright =
-                        listOf(
-                            "Copyright (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.",
-                            "Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)",
-                            "Copyright (c) 2022 The Maple Mono Project Authors (https://github.com/subframe7536/maple-font)",
-                            "Copyright (c) 2026 Zeta Fonts Contributors (https://github.com/dzshzx/zeta-fonts)",
-                        ),
-                    note = Strings.thirdPartyZetaFontsNote(),
-                ),
-                Component(
                     name = Strings.thirdPartyKatexFonts(),
                     version = Strings.thirdPartyWithRatex(RATEX_VERSION),
                     license = "OFL-1.1",

@@ -1,6 +1,7 @@
 package widget_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -88,6 +89,12 @@ func testProgressBarAccess(t *testing.T) {
 func TestMarkdownBaseThemeWeights(t *testing.T) {
 	if got := widget.Theme(false).Font; got != widget.Sans {
 		t.Errorf("Theme.Font = %q，期望 %q", got, widget.Sans)
+	}
+	if !strings.Contains(widget.Sans, "MiSans VF") {
+		t.Errorf("Sans = %q，期望包含 MiSans VF", widget.Sans)
+	}
+	if !strings.HasPrefix(widget.Mono, "Cascadia Mono, Consolas,") || !strings.Contains(widget.Mono, "MiSans VF") {
+		t.Errorf("Mono = %q，期望西文走系统等宽、中文回退 MiSans VF", widget.Mono)
 	}
 	tt := tester.New(func(c *ui.Context) {
 		th := widget.MarkdownBaseTheme(c, 0)

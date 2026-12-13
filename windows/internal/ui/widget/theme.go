@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// 界面字号（单位 DIP）与五档字重（由内置可变字体 ZetaSC-VF.ttc 统一提供，中英文全档一致）。
+// 界面字号（单位 DIP）与五档字重（由内置可变字体 MiSansVF.ttf 连续 wght 轴提供，中英文全档一致）。
 const (
 	SizeHeadlineM  = 20 // 侧栏的 Zeta
 	SizeHeadlineS  = 18 // 对话框标题、小顶栏标题
@@ -28,11 +28,11 @@ const (
 
 var registerFontsOnce sync.Once
 
-// RegisterFonts 将随包内置的可变字体集合（Zeta Sans SC + Zeta Mono SC）注册到 mygo 文字系统。
+// RegisterFonts 将随包内置的可变字体 MiSans VF 注册到 mygo 文字系统。
 // 注册失败时保持静默回退到系统字体，避免无内嵌资源或异常环境下启动中断。
 func RegisterFonts() {
 	registerFontsOnce.Do(func() {
-		data, err := assets.Read("fonts/ZetaSC-VF.ttc")
+		data, err := assets.Read("fonts/MiSansVF.ttf")
 		if err != nil || len(data) == 0 {
 			return
 		}
@@ -82,11 +82,11 @@ func EditorTheme(c *ui.Context, bg ui.Color) *editor.Theme {
 	return th
 }
 
-// Sans 是正文界面字体：内置可变字体 Zeta Sans SC，罕见字与表情回退系统字体。
-const Sans = "Zeta Sans SC, system-ui"
+// Sans 是正文界面字体：内置可变字体 MiSans VF，罕见字与表情回退系统字体。
+const Sans = "MiSans VF, system-ui"
 
-// Mono 是等宽字：内置 2:1 可变字体 Zeta Mono SC，缺字回退系统等宽字。
-const Mono = "Zeta Mono SC, Cascadia Mono, Consolas, monospace"
+// Mono 是等宽字：西文代码走系统等宽（Windows 为 Cascadia Mono / Consolas），中文回退 MiSans VF，其余回退系统等宽字。
+const Mono = "Cascadia Mono, Consolas, MiSans VF, monospace"
 
 // Theme 返回桌面配色的 mygo 主题：mygo 自带的控件（滚动条、输入框、提示、选中的文字）和没换样子的地方跟着它。
 func Theme(darkMode bool) *ui.Theme {

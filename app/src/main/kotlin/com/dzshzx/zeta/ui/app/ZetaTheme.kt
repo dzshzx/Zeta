@@ -20,15 +20,12 @@ import androidx.compose.ui.unit.Density
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.normalizeInterfaceScale
 import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
-import com.dzshzx.zeta.ui.components.ZetaSansFont
 import com.dzshzx.zeta.ui.components.miuix.LocalMiuixBlurEnabled
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.TextStyles
 import top.yukonga.miuix.kmp.theme.ThemeController
-import top.yukonga.miuix.kmp.theme.defaultTextStyles
 
 /**
  * Zeta 的主题：Miuix（HyperOS）的配色和文字样式。
@@ -68,7 +65,7 @@ fun ZetaTheme(
         LocalPlatformDensity provides platformDensity,
         LocalDensity provides appDensity,
     ) {
-        MiuixTheme(controller = controller, textStyles = ZetaTextStyles) {
+        MiuixTheme(controller = controller) {
             CompositionLocalProvider(
                 LocalMiuixBlurEnabled provides windowBackdrop,
                 LocalSquircleEnabled provides false,
@@ -119,26 +116,6 @@ private fun rememberScaledDensity(
 
 private fun baseDensity(densityDpi: Int, initialDensity: Float) =
     if (densityDpi > 0) densityDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT else initialDensity
-
-private val ZetaTextStyles: TextStyles by lazy {
-    val base = defaultTextStyles()
-    base.copy(
-        main = base.main.copy(fontFamily = ZetaSansFont),
-        paragraph = base.paragraph.copy(fontFamily = ZetaSansFont),
-        body1 = base.body1.copy(fontFamily = ZetaSansFont),
-        body2 = base.body2.copy(fontFamily = ZetaSansFont),
-        button = base.button.copy(fontFamily = ZetaSansFont),
-        footnote1 = base.footnote1.copy(fontFamily = ZetaSansFont),
-        footnote2 = base.footnote2.copy(fontFamily = ZetaSansFont),
-        headline1 = base.headline1.copy(fontFamily = ZetaSansFont),
-        headline2 = base.headline2.copy(fontFamily = ZetaSansFont),
-        subtitle = base.subtitle.copy(fontFamily = ZetaSansFont),
-        title1 = base.title1.copy(fontFamily = ZetaSansFont),
-        title2 = base.title2.copy(fontFamily = ZetaSansFont),
-        title3 = base.title3.copy(fontFamily = ZetaSansFont),
-        title4 = base.title4.copy(fontFamily = ZetaSansFont),
-    )
-}
 
 @Suppress("DEPRECATION")
 private fun applyDensity(context: android.content.Context, density: Float, fontScale: Float) {

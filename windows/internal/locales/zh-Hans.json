@@ -1955,6 +1955,10 @@
   "@aboutCreditCoui": {
     "description": "关于页鸣谢里 COUI 2 的介绍。"
   },
+  "aboutCreditMisans": "桌面端界面使用的可变字体（MiSans 字体知识产权许可协议）",
+  "@aboutCreditMisans": {
+    "description": "关于页鸣谢里小米 MiSans 字体的介绍。"
+  },
   "aboutCreditRatex": "用于渲染回答中的数学公式，与手机版相同（MIT）",
   "@aboutCreditRatex": {
     "description": "关于页鸣谢里 RaTeX 的介绍。"
