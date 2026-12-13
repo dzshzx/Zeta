@@ -5,7 +5,16 @@ out=$root/hub/assets/gen
 helper_out=$root/hub/assets/helperbin/gen
 fonts_out=$root/windows/internal/fonts/gen
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup_paths=("$tmp")
+cleanup() {
+  local p
+  for p in "${cleanup_paths[@]}"; do
+    [[ -n $p ]] && rm -rf "$p"
+  done
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 rm -rf "$root/hub/assets/gen/zeta-helper" "$root/hub/assets/gen/fonts"
 mkdir -p "$tmp/helper/zeta-helper" "$tmp/licenses"
@@ -58,12 +67,14 @@ read_toml_version() {
 }
 
 ensure_cached_file() {
-  local dst=$1 url=$2 want=$3 label=$4 dir=${1%/*} part
+  local dst=$1 url=$2 want=$3 label=$4 dir part
   if [[ -f $dst ]] && sha256sum --status -c <<<"$want  $dst"; then
     return 0
   fi
+  dir=$(dirname -- "$dst")
   mkdir -p "$dir"
   part=$(mktemp "$dir/${label}.XXXXXX.part")
+  cleanup_paths+=("$part")
   if ! curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 -o "$part" "$url"; then
     rm -f "$part"
     echo "assets.sh: 下载 $label 失败：$url" >&2
@@ -134,15 +145,27 @@ ensure_misans_ttf() {
   if [[ -f $misans_ttf ]] && sha256sum --status -c <<<"$misans_ttf_sha256  $misans_ttf"; then
     return 0
   fi
+  command -v unzip >/dev/null || {
+    echo "assets.sh: 缺 unzip（Debian/Ubuntu 上运行 sudo apt install unzip）" >&2
+    exit 1
+  }
   mkdir -p "$cache"
-  local zip=$tmp/MiSans.zip part
+  local zip=$tmp/MiSans.zip part matches=()
   if [[ -f $cache/MiSans.zip ]] && sha256sum --status -c <<<"$misans_zip_sha256  $cache/MiSans.zip"; then
     zip=$cache/MiSans.zip
   else
+    cleanup_paths+=("$zip")
     ensure_cached_file "$zip" "$misans_zip_url" "$misans_zip_sha256" "MiSans.zip"
   fi
+  mapfile -t matches < <(unzip -Z1 "$zip" 'MiSans/*/MiSansVF.ttf' || true)
+  if ((${#matches[@]} != 1)); then
+    [[ $zip == "$tmp/"* ]] && rm -f "$zip"
+    echo "assets.sh: MiSans.zip 中期望匹配 1 个 MiSansVF.ttf，实际匹配 ${#matches[@]} 个" >&2
+    exit 1
+  fi
   part=$(mktemp "$cache/MiSansVF-$misans_version.XXXXXX.part")
-  if ! unzip -p "$zip" 'MiSans/*/MiSansVF.ttf' >"$part"; then
+  cleanup_paths+=("$part")
+  if ! unzip -p "$zip" "${matches[0]}" >"$part"; then
     [[ $zip == "$tmp/"* ]] && rm -f "$zip"
     rm -f "$part"
     echo "assets.sh: 从 MiSans.zip 提取 MiSansVF.ttf 失败" >&2
@@ -182,9 +205,21 @@ build_helper arm64 &
 pids+=("$!")
 build_helper amd64 &
 pids+=("$!")
-extract_ratex &
+(
+  cleanup_paths=()
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  extract_ratex
+) &
 pids+=("$!")
-extract_misans &
+(
+  cleanup_paths=()
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  extract_misans
+) &
 pids+=("$!")
 wait_all "${pids[@]}"
 sync_dir "$tmp/helper" "$helper_out"
