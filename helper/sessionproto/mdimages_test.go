@@ -176,7 +176,11 @@ func TestMarkdownLinkedImageKeepsClickableLabel(t *testing.T) {
 		{"[![预览](out/a.png)](https://example.org)", "[预览](https://example.org)"},
 	} {
 		m := SplitMarkdownImages(tc.src, "/w", "")
-		if !slices.Equal(m.FilePaths(), []string{"/w/out/a.png"}) || RewriteMarkdownFileLinks(m.Text, "/w", "") != tc.want {
+		if m == nil {
+			t.Fatalf("未拆出图片：%s", tc.src)
+		}
+		got, _ := ParseMarkdownLinks(m.Text).Rewrite("/w", "", nil)
+		if !slices.Equal(m.FilePaths(), []string{"/w/out/a.png"}) || got != tc.want {
 			t.Errorf("%q 拆图后为 %+v，期望正文 %q", tc.src, m, tc.want)
 		}
 	}

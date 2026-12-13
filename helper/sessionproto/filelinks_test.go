@@ -11,7 +11,7 @@ func TestRewriteMarkdownFileLinks(t *testing.T) {
 		{"[`a.zip`](/tmp/a(1).zip)", "[`a.zip`](file:///tmp/a%281%29.zip)"},
 		{"`[示例](a.zip)`\n```\n[示例](a.zip)\n```\n[包](a.zip)", "`[示例](a.zip)`\n```\n[示例](a.zip)\n```\n[包](file:///work/p/a.zip)"},
 	} {
-		if got := RewriteMarkdownFileLinks(tc.src, "/work/p", "/home/u"); got != tc.want {
+		if got, _ := ParseMarkdownLinks(tc.src).Rewrite("/work/p", "/home/u", nil); got != tc.want {
 			t.Errorf("改写 %q 得到 %q，期望 %q", tc.src, got, tc.want)
 		}
 	}
@@ -23,12 +23,12 @@ func TestMarkdownFileLinksSkipNonFiles(t *testing.T) {
 		"[文件](file:///tmp/a.zip#L3)", "[会话](conversation://deadbeef)", "[跳转](#标题)", "[查询](?a=b)",
 		"[链接](javascript:alert(1))", "[链接](intent:open)", "[链接](data:text/plain,a)", "[链接](a%0Ab.zip)",
 	} {
-		if got := RewriteMarkdownFileLinks(src, "/work", "/home/u"); got != src {
+		if got, _ := ParseMarkdownLinks(src).Rewrite("/work", "/home/u", map[string]bool{"deadbeef": true}); got != src {
 			t.Errorf("误改 %q 为 %q", src, got)
 		}
 	}
 	const src = "[文件](out/a.zip) [家目录](~/a.zip)"
-	if got := RewriteMarkdownFileLinks(src, "", ""); got != src {
+	if got, _ := ParseMarkdownLinks(src).Rewrite("", "", nil); got != src {
 		t.Errorf("缺少工作目录和家目录时误改为 %q", got)
 	}
 }
@@ -46,7 +46,7 @@ func TestMarkdownAttachmentSyntax(t *testing.T) {
 		{"    [示例](out/a.zip)", "    [示例](out/a.zip)"},
 		{"<!-- [示例](out/a.zip) -->", "<!-- [示例](out/a.zip) -->"},
 	} {
-		if got := RewriteMarkdownFileLinks(tc.src, "/w", ""); got != tc.want {
+		if got, _ := ParseMarkdownLinks(tc.src).Rewrite("/w", "", nil); got != tc.want {
 			t.Errorf("%q 得到 %q，期望 %q", tc.src, got, tc.want)
 		}
 	}
@@ -64,7 +64,7 @@ func TestMarkdownSourcePositions(t *testing.T) {
 		{"[网页](https://example.org:8080)", "[网页](https://example.org:8080)"},
 		{"[电话](tel:123)", "[电话](tel:123)"},
 	} {
-		if got := RewriteMarkdownFileLinks(tc.src, "/w", ""); got != tc.want {
+		if got, _ := ParseMarkdownLinks(tc.src).Rewrite("/w", "", nil); got != tc.want {
 			t.Errorf("改写 %q 得到 %q，期望 %q", tc.src, got, tc.want)
 		}
 	}

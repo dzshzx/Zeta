@@ -28,11 +28,8 @@ func convLinkBaseText(it *transcript.Item) (string, bool) {
 	}
 }
 
-func (base convLinkStamp) rewrite(exists map[string]bool) (string, []sessionproto.ConversationLink) {
-	files := sessionproto.RewriteMarkdownFileLinks(base.text, base.cwd, base.home)
-	rewritten, links := sessionproto.RewriteConversationLinks(files, func(id string) bool {
-		return exists[id]
-	})
+func (base convLinkStamp) rewrite(parsed sessionproto.MarkdownLinks, exists map[string]bool) (string, []sessionproto.ConversationLink) {
+	rewritten, links := parsed.Rewrite(base.cwd, base.home, exists)
 	if rewritten == base.text {
 		return "", links
 	}
@@ -64,7 +61,7 @@ func (c *Conversation) applyHistoryConversationLinks(items []*transcript.Item, s
 		}
 		stamp := convLinkStamp{text: base, cwd: c.cwd, home: c.deps.Store.Home}
 		stamps[it] = stamp
-		it.SetConversationLinks(stamp.rewrite(sessionExists))
+		it.SetConversationLinks(stamp.rewrite(sessionproto.ParseMarkdownLinks(base), sessionExists))
 	}
 	return stamps
 }
@@ -108,15 +105,16 @@ func (c *Conversation) syncConvLinkItem(it *transcript.Item) {
 		return
 	}
 	c.convLinks[it] = stamp
-	ids := sessionproto.ExtractConversationLinkIDs(base)
+	parsed := sessionproto.ParseMarkdownLinks(base)
+	ids := parsed.ConversationIDs()
 	if len(ids) == 0 || c.deps.Store.SessionFile == nil {
-		it.SetConversationLinks(stamp.rewrite(nil))
+		it.SetConversationLinks(stamp.rewrite(parsed, nil))
 		return
 	}
-	c.statConversationLinksAsync(it, stamp, ids)
+	c.statConversationLinksAsync(it, stamp, parsed, ids)
 }
 
-func (c *Conversation) statConversationLinksAsync(it *transcript.Item, stamp convLinkStamp, ids []string) {
+func (c *Conversation) statConversationLinksAsync(it *transcript.Item, stamp convLinkStamp, parsed sessionproto.MarkdownLinks, ids []string) {
 	sessionFileFn := c.deps.Store.sessionFile
 	c.bg.Add(1)
 	go func() {
@@ -127,7 +125,7 @@ func (c *Conversation) statConversationLinksAsync(it *transcript.Item, stamp con
 			if !ok || curBase != stamp.text || c.convLinks[it] != stamp {
 				return
 			}
-			if it.SetConversationLinks(stamp.rewrite(exists)) {
+			if it.SetConversationLinks(stamp.rewrite(parsed, exists)) {
 				c.changed()
 			}
 		})

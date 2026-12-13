@@ -37,52 +37,6 @@ func ShortConversationID(id string) string {
 	return id
 }
 
-// ExtractConversationLinkIDs 从 Markdown 文本中提取去重后的会话链接 ID（跳过代码块与行内代码）。
-func ExtractConversationLinkIDs(text string) []string {
-	if !hasConversationScheme(text) {
-		return nil
-	}
-	var ids []string
-	seen := map[string]bool{}
-	walkConversationLinks(text, false, func(match linkMatch) string {
-		if !seen[match.id] {
-			seen[match.id] = true
-			ids = append(ids, match.id)
-		}
-		return ""
-	})
-	return ids
-}
-
-// RewriteConversationLinks 解析 Markdown 中的 conversation:// 链接（跳过代码块、行内代码与图片语法）：
-// - exists(id) 为真时保留可点击链接（`<conversation://id>` 规范化为 `[短ID](conversation://id)` 便于各端点击展示）；
-// - exists(id) 为假时改写为带 8 位短会话 ID 的纯文本。
-// 无任何 conversation:// 链接时返回原串与 nil。
-func RewriteConversationLinks(text string, exists func(id string) bool) (string, []ConversationLink) {
-	if !hasConversationScheme(text) {
-		return text, nil
-	}
-	var links []ConversationLink
-	linkIdx := map[string]int{}
-	out := walkConversationLinks(text, true, func(m linkMatch) string {
-		ok := exists != nil && exists(m.id)
-		if idx, seen := linkIdx[m.id]; !seen {
-			linkIdx[m.id] = len(links)
-			links = append(links, ConversationLink{ID: m.id, Label: m.label, Exists: ok})
-		} else if links[idx].Label == "" && m.label != "" {
-			links[idx].Label = m.label
-		}
-		if ok {
-			return formatExistingLink(m)
-		}
-		return formatMissingLink(m)
-	})
-	if len(links) == 0 {
-		return text, nil
-	}
-	return out, links
-}
-
 func formatExistingLink(m linkMatch) string {
 	if !m.autolink && m.label != "" {
 		return "[" + m.label + "](" + conversationSchemePrefix + m.id + ")"
@@ -124,27 +78,94 @@ type linkMatch struct {
 	autolink bool
 }
 
-func walkConversationLinks(text string, rewrite bool, visit func(m linkMatch) string) string {
-	var b strings.Builder
-	at := 0
+// MarkdownLinks 保存链接在原文中的位置，异步核对会话后可直接生成展示正文。
+type MarkdownLinks struct {
+	text    string
+	targets []markdownTarget
+}
+
+// ParseMarkdownLinks 解析回答或思考中的链接，跳过代码和图片。
+func ParseMarkdownLinks(text string) MarkdownLinks {
+	p := MarkdownLinks{text: text}
+	if !strings.Contains(text, "](") && !strings.Contains(text, "]:") && !hasConversationScheme(text) {
+		return p
+	}
 	for t := range markdownTargets(text) {
-		if t.Kind != parser.Link {
+		if t.Kind == parser.Link {
+			p.targets = append(p.targets, t)
+		}
+	}
+	return p
+}
+
+// ConversationIDs 按出现顺序提取去重后的会话号。
+func (p MarkdownLinks) ConversationIDs() []string {
+	var ids []string
+	seen := map[string]bool{}
+	for _, t := range p.targets {
+		if id, ok := ParseConversationURL(t.Dest); ok && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// ExtractConversationLinkIDs 供历史读取阶段批量核对会话是否存在。
+func ExtractConversationLinkIDs(text string) []string {
+	if !hasConversationScheme(text) {
+		return nil
+	}
+	return ParseMarkdownLinks(text).ConversationIDs()
+}
+
+// Rewrite 同时改写文件和会话链接，返回展示正文及去重后的会话引用。
+func (p MarkdownLinks) Rewrite(cwd, home string, exists map[string]bool) (string, []ConversationLink) {
+	return p.rewrite(func(t markdownTarget) string { return fileLink(p.text, t, cwd, home) }, func(id string) bool { return exists[id] })
+}
+
+// RewriteConversationLinks 只改写会话链接，供通知预览使用。
+func RewriteConversationLinks(text string, exists func(string) bool) (string, []ConversationLink) {
+	if !hasConversationScheme(text) {
+		return text, nil
+	}
+	return ParseMarkdownLinks(text).rewrite(nil, exists)
+}
+
+func (p MarkdownLinks) rewrite(file func(markdownTarget) string, exists func(string) bool) (string, []ConversationLink) {
+	var b strings.Builder
+	var links []ConversationLink
+	linkIdx := map[string]int{}
+	at := 0
+	for _, t := range p.targets {
+		var repl string
+		if id, ok := ParseConversationURL(t.Dest); ok {
+			m := linkMatch{id: id, label: strings.TrimSpace(t.label), autolink: t.Auto}
+			found := exists != nil && exists(id)
+			if idx, seen := linkIdx[id]; !seen {
+				linkIdx[id] = len(links)
+				links = append(links, ConversationLink{ID: id, Label: m.label, Exists: found})
+			} else if links[idx].Label == "" && m.label != "" {
+				links[idx].Label = m.label
+			}
+			if found {
+				repl = formatExistingLink(m)
+			} else {
+				repl = formatMissingLink(m)
+			}
+		} else if file != nil {
+			repl = file(t)
+		}
+		if repl == "" {
 			continue
 		}
-		id, ok := ParseConversationURL(t.Dest)
-		if !ok {
-			continue
-		}
-		repl := visit(linkMatch{id: id, label: strings.TrimSpace(t.label), autolink: t.Auto})
-		if rewrite {
-			b.WriteString(text[at:t.Start])
-			b.WriteString(repl)
-			at = t.End
-		}
+		b.WriteString(p.text[at:t.Start])
+		b.WriteString(repl)
+		at = t.End
 	}
 	if at == 0 {
-		return text
+		return p.text, nil
 	}
-	b.WriteString(text[at:])
-	return b.String()
+	b.WriteString(p.text[at:])
+	return b.String(), links
 }
