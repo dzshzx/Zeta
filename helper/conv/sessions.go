@@ -2,7 +2,9 @@ package conv
 
 import (
 	"errors"
+	"time"
 
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -19,21 +21,52 @@ func (m *Manager) openSession(session string) *Conversation {
 	return m.bySession[session]
 }
 
-// RenameSession 给会话 session 改名。核心里开着这个会话时写会话记录、换对话的标题并让开着的 Claude Code 自己也改名，
+// RenameSession 给会话 session 改名。核心里开着这个会话时走对话改名（支持 RenameViaProcess 且进程存活时先经进程落盘并等待应答），
 // open 为真，written 是实际写下的标题；没开着（或正好收掉了）时什么也不做，open 为假，由调用方自己写会话记录。
 func (m *Manager) RenameSession(session, title string) (written string, open bool, err error) {
 	c := m.openSession(session)
 	if c == nil {
 		return "", false, nil
 	}
-	v, err := c.Call(func() (any, error) { return c.rename(title) })
+	v, err := c.Call(func() (any, error) { return c.startRename(title) })
 	if errors.Is(err, errClosed) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", true, err
 	}
-	return v.(string), true, nil
+	plan := v.(renamePlan)
+	if plan.pending == nil {
+		return plan.written, true, nil
+	}
+	select {
+	case res := <-plan.pending:
+		if res.dropped {
+			// 等待期间进程退出了，降级为直接写盘，避免进程刚巧退出导致改名失败。
+			v, err := c.Call(func() (any, error) { return c.renameDisk(title) })
+			if errors.Is(err, errClosed) {
+				return "", false, nil
+			}
+			if err != nil {
+				return "", true, err
+			}
+			return v.(string), true, nil
+		}
+		if res.err != nil {
+			return "", true, res.err
+		}
+		if _, err := c.Call(func() (any, error) {
+			c.finishProcessRename(plan.session, plan.written)
+			return nil, nil
+		}); errors.Is(err, errClosed) {
+			return "", false, nil
+		}
+		return plan.written, true, nil
+	case <-c.quit:
+		return "", false, nil
+	case <-time.After(renameProcessWait):
+		return "", true, locales.Err("errClaudeNoAnswer")
+	}
 }
 
 // HandOffSession 把会话 session 从别处接过来（同 conv.handoff）：核心里开着这个会话时，交出来了就解开它的输入栏。

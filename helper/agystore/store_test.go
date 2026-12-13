@@ -270,6 +270,10 @@ INSERT INTO conversation_parents VALUES ('` + childID + `','` + parentID + `');
 	if err != nil || strings.TrimSpace(string(out)) != "同步改名" {
 		t.Fatalf("DB title after Rename = %q err=%v", string(out), err)
 	}
+	ftsTitleOut, err := exec.Command(sqliteBin, dbPath, "SELECT title FROM conversations_fts WHERE conversation_id='"+parentID+"';").Output()
+	if err != nil || strings.TrimSpace(string(ftsTitleOut)) != "同步改名" {
+		t.Fatalf("FTS title after Rename = %q err=%v", string(ftsTitleOut), err)
+	}
 
 	if _, err := Delete(agyDir, parentID); err != nil {
 		t.Fatal(err)
@@ -472,5 +476,22 @@ func TestCommandWithTaskIsPreview(t *testing.T) {
 {"type":"USER_INPUT","content":"是的"}`))
 	if p != "/skill 整理数据" {
 		t.Fatal(p)
+	}
+}
+
+func TestSummarizeSquashesMultilinePreview(t *testing.T) {
+	agyDir := t.TempDir()
+	const sid = "aaaaaaaa-1111-4222-8333-444444444444"
+	tPath := TranscriptPath(agyDir, sid)
+	if err := os.MkdirAll(filepath.Dir(tPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"USER_INPUT","created_at":"2026-12-08T10:00:00Z","content":"<USER_REQUEST>\n第一行\n\n  第二行\t第三列\n</USER_REQUEST>"}` + "\n"
+	if err := os.WriteFile(tPath, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum, ok, err := Summarize(agyDir, tPath)
+	if err != nil || !ok || sum.Preview != "第一行 第二行 第三列" {
+		t.Fatalf("Preview 未压单行：sum=%+v ok=%v err=%v", sum, ok, err)
 	}
 }

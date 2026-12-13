@@ -232,7 +232,7 @@ func TestRenameKeepsUserTitle(t *testing.T) {
 	h.m.deps.Store.Rename = names.rename
 	h.m.deps.Store.SessionFile = func(session string) string { return "/p/" + session + ".jsonl" }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "options": map[string]any{"auto_title": true}})
-	if _, err := h.conv(1, "a").rename("早了"); !errors.Is(err, errRenameNoSession) {
+	if _, err := h.conv(1, "a").startRename("早了"); !errors.Is(err, errRenameNoSession) {
 		t.Fatalf("没有会话号时改名：%v", err)
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "帮我写一个排序函数，要稳定排序"})

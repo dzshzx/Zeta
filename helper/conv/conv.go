@@ -241,7 +241,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	go c.loop()
 	if spec.File != "" {
-		go c.loadHistory(spec.File, spec.Title == "")
+		go c.loadHistory(spec.File, spec.Title == "" || c.def().Caps().AutoTitleReeval)
 	}
 	return c
 }

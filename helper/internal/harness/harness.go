@@ -87,19 +87,20 @@ type Record interface {
 
 // Summary 是会话列表里的一项概要。
 type Summary struct {
-	ID        string
-	File      string
-	Cwd       any
-	Title     string
-	Preview   string
-	Updated   int64
-	Created   int64
-	Replied   int64
-	Harness   string
-	OwnMarks  bool
-	Archived  bool
-	Pinned    bool
-	FullReply bool
+	ID          string
+	File        string
+	Cwd         any
+	Title       string
+	TitleCustom bool
+	Preview     string
+	Updated     int64
+	Created     int64
+	Replied     int64
+	Harness     string
+	OwnMarks    bool
+	Archived    bool
+	Pinned      bool
+	FullReply   bool
 }
 
 // PreviewCode 是 Preview 为图片占位文案时的种类码，否则为空。

@@ -2,6 +2,7 @@ package conv
 
 import (
 	"os"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -83,7 +84,11 @@ func (c *Conversation) resumeOccupantWatch() {
 // 还在盯着的那份下次查到时自己停下。
 func (c *Conversation) unblock(fresh *freshRecord) {
 	if fresh != nil && c.blocked && c.proc == nil && !c.loadingHistory {
-		c.reloadHistory(fresh)
+		if fresh.titleOnly {
+			c.applyExternalTitle(fresh.res.Title, fresh.res.TitleCustom, fresh.res.Preview)
+		} else {
+			c.reloadHistory(fresh)
+		}
 	}
 	c.blocked = false
 	c.occupant = nil
@@ -110,31 +115,52 @@ func (c *Conversation) recordFile() string {
 }
 
 type freshRecord struct {
-	file string
-	res  HistoryResult
-	err  error
+	file      string
+	res       HistoryResult
+	err       error
+	titleOnly bool
 }
 
-// recordAfterBlock 在别的 goroutine 里调，要解开前用：锁着期间会话记录变了（终端里又答了几轮）时读出最新的一段历史，
-// 没变或不用重读（有自己的进程、历史还在载入）时为 nil。读的时候还锁着，发不了消息，列表里不会多出记录以外的东西。
+// recordAfterBlock 在别的 goroutine 里调，要解开前用：锁着期间会话记录变了（终端里又答了几轮）时读出最新的一段历史；
+// 即使主记录文件未变（例如 Codex / Antigravity 仅在外部索引里改了标题），也轻量检查一次最新标题。
 func (c *Conversation) recordAfterBlock() *freshRecord {
+	type probe struct {
+		file      string
+		cwd       string
+		curTitle  string
+		changed   bool
+		checkHist bool
+	}
 	v, err := c.Call(func() (any, error) {
-		if !c.blocked || c.proc != nil || c.loadingHistory || c.deps.Store.History == nil {
-			return [2]string{}, nil
+		if !c.blocked || c.proc != nil || c.loadingHistory {
+			return probe{}, nil
 		}
 		file := c.recordFile()
-		if file == "" || stampOf(file) == c.blockedRecord {
-			return [2]string{}, nil
+		if file == "" {
+			return probe{}, nil
 		}
-		return [2]string{file, c.cwd}, nil
+		return probe{
+			file:      file,
+			cwd:       c.cwd,
+			curTitle:  c.title,
+			changed:   stampOf(file) != c.blockedRecord,
+			checkHist: c.deps.Store.History != nil,
+		}, nil
 	})
-	pair, _ := v.([2]string)
-	file, cwd := pair[0], pair[1]
-	if err != nil || file == "" {
+	p, _ := v.(probe)
+	if err != nil || p.file == "" {
 		return nil
 	}
-	res, err := c.deps.Store.History(HistoryRequest{File: file, Cwd: cwd})
-	return &freshRecord{file, res, err}
+	if p.changed && p.checkHist {
+		res, err := c.deps.Store.History(HistoryRequest{File: p.file, Cwd: p.cwd, NeedTitle: true})
+		return &freshRecord{file: p.file, res: res, err: err}
+	}
+	if c.deps.Store.SessionTitle != nil {
+		if title := strings.TrimSpace(c.deps.Store.SessionTitle(p.file)); title != "" && title != p.curTitle {
+			return &freshRecord{file: p.file, titleOnly: true, res: HistoryResult{Title: title}}
+		}
+	}
+	return nil
 }
 
 func (c *Conversation) occupantPollAllowed() bool {

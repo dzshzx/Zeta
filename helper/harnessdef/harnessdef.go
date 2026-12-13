@@ -46,6 +46,10 @@ type Caps struct {
 	StepInjectNonCancellable bool
 	// PeerDelivery：引擎原生支持 stream-json 对等消息扣留审批控制面（set_peer_delivery / decide_held_peer_message）
 	PeerDelivery bool
+	// AutoTitleReeval：长对话推进后允许重新评估并更新自动生成的标题（不覆盖用户手动改名）
+	AutoTitleReeval bool
+	// RenameViaProcess：活跃会话改名优先经子进程控制请求落盘（避免与进程双写索引，并把失败回传调用方）
+	RenameViaProcess bool
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -141,7 +145,7 @@ func (claude) DisplayName() string { return "Claude Code" }
 func (claude) NormalizeMode(mode string) string { return unaliasManual(mode) }
 
 func (claude) Caps() Caps {
-	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, AutoTitleReeval: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
 		PermissionRules: true, PermissionExtras: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
 		SubagentDeviceModels: true, SubagentTools: true, Ultracode: true, HookToggle: sessionproto.HookToggleGlobal,
@@ -229,8 +233,8 @@ func (codex) Name() string        { return sessionproto.HarnessCodex }
 func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
-	return Caps{Fork: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
-		ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
+	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, HarnessCaps: sessionproto.HarnessCaps{
+		AutoTitle: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
 		InProcessQuota: true, CatalogModels: true, ModeTurnsOffSandbox: true, Speed: true, SubagentDeviceModels: true,
 		Effort:           sessionproto.EffortPerModel,
 		EffortStandalone: true,

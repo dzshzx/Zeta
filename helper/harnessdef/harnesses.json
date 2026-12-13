@@ -626,6 +626,7 @@
         "dollar_skill_trigger": true,
         "subagent_effort": true,
         "subagent_device_models": true,
+        "auto_title": true,
         "speed": true,
         "in_process_quota": true,
         "catalog_models": true,

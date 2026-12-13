@@ -261,15 +261,16 @@ func (r claudeRecord) Summarize(known *claudestore.ReplyMark) (Summary, bool, er
 		return Summary{}, false, err
 	}
 	return Summary{
-		ID:      cs.ID,
-		File:    cs.File,
-		Cwd:     cs.Cwd,
-		Title:   cs.Title,
-		Preview: cs.Preview,
-		Updated: cs.Updated,
-		Created: cs.Created,
-		Replied: cs.Replied,
-		Harness: sessionproto.HarnessClaude,
+		ID:          cs.ID,
+		File:        cs.File,
+		Cwd:         cs.Cwd,
+		Title:       cs.Title,
+		TitleCustom: cs.TitleCustom,
+		Preview:     cs.Preview,
+		Updated:     cs.Updated,
+		Created:     cs.Created,
+		Replied:     cs.Replied,
+		Harness:     sessionproto.HarnessClaude,
 	}, true, nil
 }
 

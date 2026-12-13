@@ -152,7 +152,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 	if req.NeedTitle || (!req.Paging && req.Cwd == "") {
 		if summary, ok, err := rec.Summarize(nil); err == nil && ok {
 			if req.NeedTitle {
-				res.Title, res.Preview = summary.Title, summary.Preview
+				res.Title, res.TitleCustom, res.Preview = summary.Title, summary.TitleCustom, summary.Preview
 			}
 			if cwd, _ := summary.Cwd.(string); req.Cwd == "" && filepath.IsAbs(cwd) {
 				res.Cwd = cwd

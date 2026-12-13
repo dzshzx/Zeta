@@ -111,6 +111,8 @@ type bridge struct {
 	curStream    *turnStream
 	onSteerReply func()
 	noticed      map[string]bool
+	titleThreads map[string]*titleThread
+	titleCancel  context.CancelFunc
 }
 
 var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
@@ -455,6 +457,8 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		Model        string          `json:"model"`
 		Mode         string          `json:"mode"`
 		Title        string          `json:"title"`
+		Description  string          `json:"description"`
+		Persist      bool            `json:"persist"`
 		MessageUUID  string          `json:"message_uuid"`
 		CancelQueued bool            `json:"cancel_queued"`
 		Settings     json.RawMessage `json:"settings"`
@@ -505,6 +509,8 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	case "rename_session":
 		b.controlRename(reqID, req.Title)
+	case "generate_session_title":
+		b.controlGenerateSessionTitle(reqID, req.Description, req.Persist)
 	case "end_session":
 		b.controlEndSession(reqID)
 	default:
@@ -752,6 +758,7 @@ func (b *bridge) handleSteerReplyLocked(t *turnState, next *queuedSteer, tid str
 }
 
 func (b *bridge) controlRename(reqID, title string) {
+	b.cancelTitleGenLocked()
 	name := strings.TrimSpace(title)
 	sid := b.SessionID()
 	if sid == "" || name == "" {
@@ -775,6 +782,7 @@ func (b *bridge) controlRename(reqID, title string) {
 }
 
 func (b *bridge) controlEndSession(reqID string) {
+	b.cancelTitleGenLocked()
 	b.Closing.Store(true)
 	b.cancelPendingPrompts()
 	sid := b.SessionID()
@@ -1128,6 +1136,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 	}
 	if !b.RunOnLoop(func() {
 		b.stopAllActiveTasks()
+		b.cancelTitleGenLocked()
 		b.SetSessionID("")
 		b.title = ""
 		b.contextTokens = 0

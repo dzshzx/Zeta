@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -399,7 +398,7 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 		File:        path,
 		Cwd:         cwd,
 		Title:       title,
-		Preview:     truncateRunes(preview, 200),
+		Preview:     sessionproto.CleanTitle(preview),
 		PreviewCode: previewCode,
 		Updated:     updated,
 		Created:     created,
@@ -545,21 +544,7 @@ func cleanWorkspaceItem(s string) string {
 	return fsutil.LocalPath(strings.TrimSpace(strings.Trim(s, `"`)))
 }
 
-func truncateRunes(s string, max int) string {
-	if utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	n := 0
-	for i := range s {
-		if n == max {
-			return s[:i]
-		}
-		n++
-	}
-	return s
-}
-
-// Rename 给 agy 会话改名：写入 annotations/<id>.pbtxt，并在有 sqlite3 时同步更新 conversation_summaries.db。
+// Rename 给 agy 会话改名：写入 annotations/<id>.pbtxt 与 .zeta_meta.json，并在有 sqlite3 时同步更新 conversation_summaries.db（含全文检索表）。
 func Rename(agyDir, id, cleanTitle string) error {
 	if err := SetAnnotationTitle(agyDir, id, cleanTitle); err != nil {
 		return err
@@ -603,7 +588,8 @@ func updateSQLiteTitle(agyDir, id, title string) {
 	escaped := strings.ReplaceAll(title, "'", "''")
 	idEsc := strings.ReplaceAll(id, "'", "''")
 	execSQLite(filepath.Join(agyDir, "conversation_summaries.db"),
-		"UPDATE conversation_summaries SET title = '"+escaped+"' WHERE conversation_id = '"+idEsc+"';")
+		"UPDATE conversation_summaries SET title = '"+escaped+"' WHERE conversation_id = '"+idEsc+"';\n"+
+			"UPDATE conversations_fts SET title = '"+escaped+"' WHERE conversation_id = '"+idEsc+"';")
 }
 
 // Delete 删除一个 agy 会话的本地记录（brain/<id>、conversations/<id>.db*、annotations/<id>.pbtxt、presence/<id>.lock 及摘要行），

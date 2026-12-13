@@ -77,6 +77,12 @@ type pendingPrompt struct {
 }
 
 func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
+	if tid := threadIDFromParams(params); tid != "" {
+		if _, ok := b.titleThreads[tid]; ok {
+			_ = b.rpc.ReplyError(rpcID, -32601, "interactive request disabled for title generation")
+			return
+		}
+	}
 	switch method {
 	case "item/commandExecution/requestApproval":
 		b.onCommandApproval(rpcID, params)

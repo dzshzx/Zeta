@@ -2,9 +2,13 @@ package codexstore
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,15 +22,45 @@ type indexEntry struct {
 }
 
 var (
-	renameMu     sync.Mutex
-	indexCacheMu sync.RWMutex
-	indexCache   = map[string]cachedIndex{}
+	renameMu      sync.Mutex
+	indexCacheMu  sync.RWMutex
+	indexCache    = map[string]cachedIndex{}
+	sqliteBinOnce sync.Once
+	sqliteBinPath string
 )
 
-type cachedIndex struct {
+type fileSig struct {
 	size      int64
 	mtimeNano int64
-	titles    map[string]string
+	exists    bool
+}
+
+type cachedIndex struct {
+	idx    fileSig
+	db     fileSig
+	wal    fileSig
+	titles map[string]string
+}
+
+func sqlite3Path() string {
+	sqliteBinOnce.Do(func() {
+		if p, err := exec.LookPath("sqlite3"); err == nil {
+			sqliteBinPath = p
+		}
+	})
+	return sqliteBinPath
+}
+
+func statSig(path string) fileSig {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return fileSig{}
+	}
+	return fileSig{size: fi.Size(), mtimeNano: fi.ModTime().UnixNano(), exists: true}
+}
+
+func stateDBPath(codexDir string) string {
+	return filepath.Join(codexDir, "state_5.sqlite")
 }
 
 // IndexPath 返回 session_index.jsonl 的路径。
@@ -34,59 +68,126 @@ func IndexPath(codexDir string) string {
 	return filepath.Join(codexDir, "session_index.jsonl")
 }
 
-// IndexStamp 返回 session_index.jsonl 的大小与修改时刻标记，供会话列表缓存失效判断。
+// IndexStamp 返回 session_index.jsonl 与 state_5.sqlite 的大小和修改时刻标记，供会话列表缓存失效判断。
 func IndexStamp(codexDir string) string {
-	fi, err := os.Stat(IndexPath(codexDir))
-	if err != nil {
+	idx := statSig(IndexPath(codexDir))
+	db := statSig(stateDBPath(codexDir))
+	wal := statSig(stateDBPath(codexDir) + "-wal")
+	if !idx.exists && !db.exists {
 		return ""
 	}
-	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
+	return fmt.Sprintf("%t:%d:%d|%t:%d:%d|%t:%d:%d",
+		idx.exists, idx.size, idx.mtimeNano,
+		db.exists, db.size, db.mtimeNano,
+		wal.exists, wal.size, wal.mtimeNano)
 }
 
-// ReadIndex 读取 session_index.jsonl，返回 sessionID → 最新 thread_name 的映射。
-// 按 (codexDir, size, mtimeNano) 缓存，返回的 map 为只读共享视图，调用方不得修改。
-func ReadIndex(codexDir string) map[string]string {
-	path := IndexPath(codexDir)
-	fi, err := os.Stat(path)
+func readSQLiteNames(dbPath string) map[string]string {
+	sqliteBin := sqlite3Path()
+	if sqliteBin == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	const query = "SELECT id, COALESCE(name,'') AS name FROM threads WHERE COALESCE(name,'') <> '';"
+	out, err := exec.CommandContext(ctx, sqliteBin, "-readonly", "-json", dbPath, query).Output()
 	if err != nil {
-		indexCacheMu.Lock()
-		delete(indexCache, path)
-		indexCacheMu.Unlock()
+		return nil
+	}
+	out = bytes.TrimSpace(out)
+	if len(out) == 0 {
+		return nil
+	}
+	var rows []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(out, &rows) != nil {
+		return nil
+	}
+	names := make(map[string]string, len(rows))
+	for _, r := range rows {
+		if id, name := strings.TrimSpace(r.ID), strings.TrimSpace(r.Name); id != "" && name != "" {
+			names[id] = name
+		}
+	}
+	return names
+}
+
+func updateSQLiteName(codexDir, id, title string) {
+	dbPath := stateDBPath(codexDir)
+	st, err := os.Stat(dbPath)
+	if err != nil || st.IsDir() {
+		return
+	}
+	sqliteBin := sqlite3Path()
+	if sqliteBin == "" {
+		return
+	}
+	escaped := strings.ReplaceAll(title, "'", "''")
+	idEsc := strings.ReplaceAll(id, "'", "''")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, sqliteBin, dbPath)
+	cmd.Stdin = strings.NewReader(".bail off\nUPDATE threads SET name = '" + escaped + "' WHERE id = '" + idEsc + "';\n")
+	_ = cmd.Run()
+}
+
+func invalidateIndexCache(codexDir string) {
+	indexCacheMu.Lock()
+	delete(indexCache, codexDir)
+	indexCacheMu.Unlock()
+}
+
+// ReadIndex 读取 session_index.jsonl（并由 state_5.sqlite 的非空 threads.name 兜底），返回 sessionID → 最新线程名的映射。
+// 按 (codexDir, index/db/wal stat) 缓存，返回的 map 为只读共享视图，调用方不得修改。
+func ReadIndex(codexDir string) map[string]string {
+	idxPath := IndexPath(codexDir)
+	dbPath := stateDBPath(codexDir)
+	idxSig := statSig(idxPath)
+	dbSig := statSig(dbPath)
+	walSig := statSig(dbPath + "-wal")
+	if !idxSig.exists && !dbSig.exists {
+		invalidateIndexCache(codexDir)
 		return map[string]string{}
 	}
-	size, mt := fi.Size(), fi.ModTime().UnixNano()
 	indexCacheMu.RLock()
-	if c, ok := indexCache[path]; ok && c.size == size && c.mtimeNano == mt {
+	if c, ok := indexCache[codexDir]; ok && c.idx == idxSig && c.db == dbSig && c.wal == walSig {
 		indexCacheMu.RUnlock()
 		return c.titles
 	}
 	indexCacheMu.RUnlock()
 
 	out := map[string]string{}
-	f, err := os.Open(path)
-	if err != nil {
-		return out
+	if dbSig.exists {
+		maps.Copy(out, readSQLiteNames(dbPath))
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 16*1024), 1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var e indexEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID != "" {
-			out[e.ID] = strings.TrimSpace(e.ThreadName)
+	if idxSig.exists {
+		if f, err := os.Open(idxPath); err == nil {
+			sc := bufio.NewScanner(f)
+			sc.Buffer(make([]byte, 0, 16*1024), 1024*1024)
+			for sc.Scan() {
+				line := strings.TrimSpace(sc.Text())
+				if line == "" {
+					continue
+				}
+				var e indexEntry
+				if json.Unmarshal([]byte(line), &e) == nil && e.ID != "" {
+					if name := strings.TrimSpace(e.ThreadName); name != "" {
+						out[e.ID] = name
+					}
+				}
+			}
+			_ = f.Close()
 		}
 	}
 	indexCacheMu.Lock()
-	indexCache[path] = cachedIndex{size: size, mtimeNano: mt, titles: out}
+	indexCache[codexDir] = cachedIndex{idx: idxSig, db: dbSig, wal: walSig, titles: out}
 	indexCacheMu.Unlock()
 	return out
 }
 
-// ReadTitle 读取会话 id 在 session_index.jsonl 中的自定义标题，没有时为空串。
+// ReadTitle 读取会话 id 在 session_index.jsonl 或 state_5.sqlite 中的自定义标题，没有时为空串。
 func ReadTitle(codexDir, id string) string {
 	if id == "" {
 		return ""
@@ -94,7 +195,7 @@ func ReadTitle(codexDir, id string) string {
 	return ReadIndex(codexDir)[id]
 }
 
-// Rename 向 session_index.jsonl 追加一条改名记录。
+// Rename 向 session_index.jsonl 追加一条改名记录，并在主机有 sqlite3 时同步更新 state_5.sqlite 的 threads.name。
 func Rename(codexDir, id, title string) error {
 	if !IsSessionID(id) {
 		return fmt.Errorf("invalid codex session id: %q", id)
@@ -122,7 +223,12 @@ func Rename(codexDir, id, title string) error {
 	if werr != nil {
 		return werr
 	}
-	return cerr
+	if cerr != nil {
+		return cerr
+	}
+	updateSQLiteName(codexDir, id, title)
+	invalidateIndexCache(codexDir)
+	return nil
 }
 
 // Delete 删除 codexDir 下会话 id 对应的所有 rollout 记录文件。
