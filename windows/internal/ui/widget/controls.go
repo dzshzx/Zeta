@@ -483,17 +483,20 @@ func Segmented(c *ui.Context, key, name string, selected *int, labels ...string)
 				s.Cursor(ui.CursorPointer)
 			}
 			var fill ui.Color
-			weight := 0
 			if i == *selected {
 				fill = selectedFill
 				ControlShadow(s, k)
 				color = k.Text
-				weight = Bold
 			} else if !s.IsDisabled() && s.Hovered() {
 				color = k.Text
 			}
 			Surface{Shape: ShapeCompact, Fill: fill}.Paint(s)
-			s.Children(func() { ui.Text(c, label).FontSize(SizeBodyS).FontWeight(weight).TextColor(color).SingleLine() })
+			s.Children(func() {
+				t := ui.Text(c, label).FontSize(SizeBodyS).TextColor(color).SingleLine()
+				if i == *selected {
+					t.FontWeight(Bold)
+				}
+			})
 		}
 	})
 	return track.Changed()
@@ -517,20 +520,19 @@ func TabBar(c *ui.Context, active int, items []TabItem, onSelect func(int)) {
 				key = item.Label
 			}
 			ink := k.Secondary
-			weight := 0
-			if selected {
-				ink = k.Text
-				weight = Bold
-			}
 			b := ui.ButtonBase(c.Key("tab/"+key)).Label(item.Label).Padding(10, 12).Gap(6).AlignItems(ui.Center).
 				Cursor(ui.CursorPointer).Shrink(0)
 			if selected {
+				ink = k.Text
 				b.BorderWidth(0, 0, 2, 0).BorderColor(k.Primary)
 			} else if b.Hovered() {
 				ink = k.Text
 			}
 			b.Children(func() {
-				ui.Text(c, item.Label).FontSize(SizeBodyS).FontWeight(weight).TextColor(ink).SingleLine()
+				t := ui.Text(c, item.Label).FontSize(SizeBodyS).TextColor(ink).SingleLine()
+				if selected {
+					t.FontWeight(Bold)
+				}
 				if item.Count > 0 {
 					ui.Box(c).MinWidth(18).Height(18).Padding(0, 5).Radius(RadiusPill).Background(k.Chip).
 						Justify(ui.Center).AlignItems(ui.Center).Children(func() {

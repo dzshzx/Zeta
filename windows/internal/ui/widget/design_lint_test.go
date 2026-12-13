@@ -17,7 +17,7 @@ import (
 // 锁死以下可静态精准判定的界面规范红线：
 //  1. 连续圆角：除 widget/shape.go、胶囊（RadiusPill）与正圆/半高胶囊外，禁止直接调用 .Radius(...)；
 //  2. 硬编码颜色：除 widget/colors.go 外，禁止调用 ui.Hex / ui.RGB / ui.RGBA / argb；
-//  3. 裸字重数字：禁止 .FontWeight(非零数字字面量) 及结构体字段 Weight: 非零数字字面量，须用 widget.Bold；
+//  3. 字重规范：禁止裸数字字重（.FontWeight(数字)、字体结构体字面量与 .Weight/.StrongWeight/.LinkWeight 赋值）及 .Bold()，须用 widget.Regular / widget.Bold；
 //  4. 裸阴影调用：除 widget/shape.go 与 widget/dock.go 外，禁止直接调用 .Shadow(...)；
 //  5. 业务层直读 Theme：除 widget/ 包内封装外，禁止直接调用 c.Theme()；
 //  6. 按钮链式覆写高度：禁止对 Small*Button / PrimaryButton 链式覆写 .MinHeight(...)，须传 widget.ButtonHeight；
@@ -68,9 +68,18 @@ func TestDesignLintRejectsNumericWeights(t *testing.T) {
 	src := `package p
 func f() {
 	_ = x.FontWeight(500)
-	_ = s{Weight: 600}
+	_ = x.Bold()
+	_ = ui.Span{Weight: 600}
+	_ = []ui.Span{{Weight: 500}}
+	_ = []*ui.Span{{Weight: 500}}
+	_ = []ui.Span{0: {Weight: 500}}
+	_ = map[string]ui.Span{"a": {Weight: 500}}
+	_ = markdown.Theme{StrongWeight: 600, LinkWeight: 500}
+	r.Color, r.Weight = c, 500
+	th.LinkWeight = 500
 	_ = x.FontWeight(0)
-	_ = s{Weight: 0}
+	_ = ui.Span{Weight: 0}
+	_ = other{Weight: 2}
 }`
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "sample.go", src, 0)
@@ -78,8 +87,8 @@ func f() {
 		t.Fatalf("parse: %v", err)
 	}
 	got := lintFile(fset, file, "sample.go")
-	if len(got) != 2 {
-		t.Fatalf("期望拦截 2 处裸数字字重，实际 %d 处: %v", len(got), got)
+	if len(got) != 11 {
+		t.Fatalf("期望拦截 11 处字重违规（且不误伤非字体结构体），实际 %d 处: %v", len(got), got)
 	}
 }
 
@@ -92,10 +101,20 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 	inWidget := strings.HasPrefix(rel, "widget/")
 
 	ast.Inspect(file, func(n ast.Node) bool {
-		if kv, ok := n.(*ast.KeyValueExpr); ok {
-			if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "Weight" {
-				if v, ok := numericLiteral(kv.Value); ok && v != 0 {
-					add(kv.Pos(), fmt.Sprintf("禁止裸数字字重 Weight: %g，请使用 widget.Bold", v))
+		switch node := n.(type) {
+		case *ast.CompositeLit:
+			checkWeightCompositeLit(node, add)
+			return true
+		case *ast.AssignStmt:
+			if len(node.Lhs) == len(node.Rhs) {
+				for i, lhs := range node.Lhs {
+					sel, ok := lhs.(*ast.SelectorExpr)
+					if !ok || !isFontWeightField(sel.Sel.Name) {
+						continue
+					}
+					if v, ok := numericLiteral(node.Rhs[i]); ok && v != 0 {
+						add(node.Rhs[i].Pos(), fmt.Sprintf("禁止裸数字字重赋值 .%s = %g，请使用 widget.Regular / widget.Bold", sel.Sel.Name, v))
+					}
 				}
 			}
 			return true
@@ -134,8 +153,13 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		case "FontWeight":
 			if len(call.Args) == 1 {
 				if v, ok := numericLiteral(call.Args[0]); ok && v != 0 {
-					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Bold", v))
+					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Regular / widget.Bold", v))
 				}
+			}
+
+		case "Bold":
+			if len(call.Args) == 0 {
+				add(call.Pos(), "禁止直接调用 .Bold()，请统一使用 .FontWeight(widget.Bold)")
 			}
 
 		case "FontSize":
@@ -175,6 +199,79 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 	})
 
 	return out
+}
+
+func isFontWeightField(name string) bool {
+	return name == "Weight" || name == "StrongWeight" || name == "LinkWeight"
+}
+
+func unwrapTypeExpr(expr ast.Expr) ast.Expr {
+	for {
+		switch t := expr.(type) {
+		case *ast.StarExpr:
+			expr = t.X
+		case *ast.ParenExpr:
+			expr = t.X
+		default:
+			return expr
+		}
+	}
+}
+
+func isFontWeightStruct(expr ast.Expr) bool {
+	sel, ok := unwrapTypeExpr(expr).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	switch pkg.Name + "." + sel.Sel.Name {
+	case "ui.Span", "ui.TextRange", "markdown.HeadingStyle", "markdown.Theme":
+		return true
+	}
+	return false
+}
+
+func checkWeightCompositeLit(cl *ast.CompositeLit, add func(token.Pos, string)) {
+	checkFields := func(lit *ast.CompositeLit) {
+		for _, elt := range lit.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok {
+				continue
+			}
+			k, ok := kv.Key.(*ast.Ident)
+			if !ok || !isFontWeightField(k.Name) {
+				continue
+			}
+			if v, ok := numericLiteral(kv.Value); ok && v != 0 {
+				add(kv.Pos(), fmt.Sprintf("禁止裸数字字重 %s: %g，请使用 widget.Regular / widget.Bold", k.Name, v))
+			}
+		}
+	}
+	if isFontWeightStruct(cl.Type) {
+		checkFields(cl)
+		return
+	}
+	var elemType ast.Expr
+	switch ct := cl.Type.(type) {
+	case *ast.ArrayType:
+		elemType = ct.Elt
+	case *ast.MapType:
+		elemType = ct.Value
+	}
+	if elemType == nil || !isFontWeightStruct(elemType) {
+		return
+	}
+	for _, elt := range cl.Elts {
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			elt = kv.Value
+		}
+		if sub, ok := elt.(*ast.CompositeLit); ok && sub.Type == nil {
+			checkFields(sub)
+		}
+	}
 }
 
 func isStandardButtonCall(expr ast.Expr) bool {

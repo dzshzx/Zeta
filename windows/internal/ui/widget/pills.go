@@ -25,11 +25,10 @@ func FilterChip(c *ui.Context, label string, selected bool) ui.Element {
 	}
 	b.Background(fill)
 	b.Children(func() {
-		weight := 0
+		t := ui.Text(c, label).FontSize(SizeBodyXS).TextColor(ink).SingleLine()
 		if selected {
-			weight = Bold
+			t.FontWeight(Bold)
 		}
-		ui.Text(c, label).FontSize(SizeBodyXS).FontWeight(weight).TextColor(ink).SingleLine()
 	})
 	return b
 }

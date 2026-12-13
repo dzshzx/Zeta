@@ -7,7 +7,7 @@ import (
 )
 
 // 界面字号（单位 DIP）。Windows 系统中文（微软雅黑）仅支持常规 400 与粗体 700，
-// 强调统一使用 Bold（700），避免 500/600 引发中英文粗细不一致。
+// 强调统一使用 Bold（700），显式复位常规字重用 Regular（400），避免 500/600 引发中英文粗细不一致。
 const (
 	SizeHeadlineM  = 20 // 侧栏的 Zeta
 	SizeHeadlineS  = 18 // 对话框标题、小顶栏标题
@@ -17,6 +17,7 @@ const (
 	SizeBodyM      = 14 // 行尾的值、按钮
 	SizeBodyS      = 13 // 副标题、说明
 	SizeBodyXS     = 12 // 分组标题、小字
+	Regular        = 400
 	Bold           = 700
 )
 
@@ -43,13 +44,8 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: RadiusCard, CodeBlockPadding: 14.0 / fontSize,
 		Checkbox: checkbox,
 	}
-	headingSizes := [6]float32{1.6, 1.35, 1.15, 1, 0.95, 0.9}
 	for i := range th.Headings {
-		color := k.Text
-		if i == 5 {
-			color = k.Secondary
-		}
-		th.Headings[i] = markdown.HeadingStyle{Size: headingSizes[i], Weight: Bold, Color: color, Top: 1.4, Bottom: 0.55}
+		th.Headings[i].Weight = Bold
 	}
 	return th
 }
