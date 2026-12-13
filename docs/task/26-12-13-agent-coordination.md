@@ -7,9 +7,9 @@
 ## 进度
 
 - [x] 核对官方能力、社区实现、当前命令行接口和 Zeta 现状（见「可复用的能力」）
-- [ ] 验证独立主会话的发现、双向回复和忙闲通知（见「主会话互通」）
-- [ ] 对照官方实现，验证 Claude Code 与 Codex 双向委派（见「跨工具委派」）
-- [ ] 补齐 Antigravity 双向委派，验证异常恢复和两端接续（见「六个方向的验收」）
+- [ ] 里程碑 1：加固可靠投递底座，验证增强版主会话互通（见「主会话互通」）
+- [ ] 里程碑 2：落地三家真只读门禁、核心租约与跨端审批代理，完成单层只读跨工具委派与六向验收（见「跨工具委派」「六个方向的验收」）
+- [ ] 里程碑 3：在单层只读跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派
 
 ## 可复用的能力
 
@@ -23,15 +23,15 @@
 
 **最接近目标的官方成品是 [OpenAI 的 Claude Code 插件](https://github.com/openai/codex-plugin-cc)。** 它通过本机 Codex App Server 工作。`/codex:rescue` 经专用子代理委派，可新建、续接、等待或转后台，再用 `status`、`result`、`cancel` 管理。只读审查可用 `/codex:review`。另一个命令 `/codex:transfer` 导入历史后换工具续聊，适合交接，不能替代结果回传。
 
-反向优先验证 [`claude mcp serve`](https://code.claude.com/docs/en/mcp#use-claude-code-as-an-mcp-server) 的 `Agent`。只向调用方开放本次实验需要的工具，避免把整个工具集授给父会话。OpenAI 已[移除 `codex mcp-server`](https://learn.chatgpt.com/docs/mcp-server)，Codex 仍可调用外部模型上下文协议（MCP）服务，包括 Zeta 的 `zeta-peers`。
+[`claude mcp serve`](https://code.claude.com/docs/en/mcp#use-claude-code-as-an-mcp-server) 会暴露全部 23 个工具且无工具白名单过滤参数，其 `Agent` 缺少 `run_in_background`、`resume` 且忽略 `mode`，仅作短对照核验缺口；委派主力路线由 Zeta 核心直驱三家现有桥接。OpenAI 已[移除 `codex mcp-server`](https://learn.chatgpt.com/docs/mcp-server)，Codex 仍可调用外部模型上下文协议（MCP）服务，包括 Zeta 的 `zeta-peers`。
 
 ### 现场核对与证据边界
 
 用临时 `HOME` 隔离用户配置，以下只核对接口，未向真实会话发消息，也未运行跨工具模型任务。
 
-- Claude Code 2.1.346 的 MCP `initialize` 和 `tools/list` 返回了 `Agent`、`ListAgents`、`SendMessage` 和 `TaskStop`。`Agent` 必填 `description` 与 `prompt`，未列出 `run_in_background`。需实测能否拿到可追问的标识、转交审批和独立取消。
-- Codex 0.177.4 的 `codex app-server generate-json-schema` 中，`CollabAgentTool` 包含 `listAgents`、`sendMessage` 等事件取值。公开的 `ClientRequest` 中未见对应的跨主会话发信方法。`turn/steer` 必须指定 `expectedTurnId`，可防止追问误入下一轮。
-- Antigravity 1.5.30 的 ACP `initialize` 返回协议版本 1，声明 `list`、`load`、`resume`、`fork` 和 `close` 等会话能力。列出或恢复会话不能证明可以向另一个独立进程投递。已有[同机互通实测](archive/26-12-11-conversation-peers.md)记录了会话锁与进程内订阅的限制。
+- Claude Code 2.1.346 的 MCP `initialize` 和 `tools/list` 返回全部 23 个工具（含 `Agent`、`ListAgents`、`SendMessage` 和 `TaskStop`）且无工具过滤参数，`Agent` 缺少 `run_in_background` 与 `resume`。用 `--setting-sources ""` 隔离用户配置会同时丢弃 `~/.claude.json` 中的 `zeta-peers`，且无头进程仍会写入 `~/.claude/sessions/<pid>.json`（含 `messagingSocketPath` 与 `peerProtocol`），会被 [占用扫描](../../helper/occupancy/scan.go) 纳入同机 Claude 对等列表。
+- Codex 0.177.4 的 `codex app-server generate-json-schema` 中，`CollabAgentTool` 包含 `listAgents`、`sendMessage` 等事件取值，公开 `ClientRequest` 无跨主会话发信方法；`turn/steer` 必须指定 `expectedTurnId`。`thread/start` 的 `sandbox` 接受 `"read-only"`，而 `turn/start` 的 `sandboxPolicy` 仅接受 `{"type":"readOnly","networkAccess":false}`（传 `"read-only"` 返回 `-32600`）。
+- Antigravity 1.5.30 的 ACP `initialize` 返回协议版本 1，声明 `list`、`load`、`resume`、`fork` 和 `close` 等会话能力，支持 `--cli_dir_name` 隔离 CLI 子目录的 `settings.json` 并共享 `conversations`/`brain`。实测 `--sandbox` 仅限制代理终端命令，不阻断 stdio MCP（`zeta-peers`）访问本机 TCP 与 Unix 套接字。已有[同机互通实测](archive/26-12-11-conversation-peers.md)记录了会话锁与进程内订阅的限制。
 
 ### 社区做法与适用范围
 
@@ -45,23 +45,33 @@
 
 ## 主会话互通
 
-**现状。** [工具定义](../../helper/internal/peerhub/catalog.go)只开放 `list_conversations` 和 `send_to_conversation`。[路由](../../helper/internal/peerhub/hub.go)从托管进程识别发送者，对 Claude Code 调用方默认隐藏原生可达的 Claude Code 会话。[投递逻辑](../../helper/conv/peer.go)区分已投递、排队、待打开、待审批、被其他进程占用。目标进程不在且没有客户端持有时等用户打开。跨会话的自动触发超过 8 跳，或普通权限发往自动批准会话且未获放行时，需等待审批。
+**现状。** [工具定义](../../helper/internal/peerhub/catalog.go)只开放 `list_conversations` 和 `send_to_conversation`。[路由](../../helper/internal/peerhub/hub.go)从托管进程识别发送者，已返回 `state`（`waiting`/`answering`/`background`/`idle`/`offline`）与 `blocked`（外部进程占用），并对 Claude Code 调用方默认隐藏原生可达的 Claude Code 会话。[投递逻辑](../../helper/conv/peer.go)已拦截 `c.blocked`（返回 `blocked_elsewhere`），区分已投递、排队、待打开、待审批、被其他进程占用；目标进程不在且没有客户端持有时写入台账等用户打开；自动触发超过 8 跳或普通权限发往自动批准会话且未获放行时进入待审批。但当前存在两处缺口：一是未拦截待用户确认的 `waiting` 态（`len(c.prompts) > 0`，例如 [Antigravity 桥接](../../helper/agybridge/turns.go) 在收到新消息时会撤销挂起确认）；二是 `deliverPeerNow` 在把消息交给 [托管连接](../../helper/host/client.go) 前即记录 `delivered`，且 `Link.Send` 无返回值、连接已关闭时静默丢弃。
 
-**做法。** 给三家工具各开两个隔离会话。先在原生工具里用已知目标号验证收发，再试自动发现，分别记录能否回复、能否订阅空闲、收件方是否需要确认。特别验证两个独立 `agy acp` 进程，以及没有共同父线程的两个 Codex 会话。原生路径可用时只走一次，明确拒收或审批中不得换路重发。跨工具沿用 `zeta-peers`，按消息号关联回复。源会话收到空闲通知时，只能判断对方已空闲或退出，不能推断委派成功。
+**做法。**
+- **底座加固**：替换 [消息台账](../../helper/conv/peerledger.go)，拆分执行台账与投递队列，落盘错误上浮、支持 `idempotency_key` 去重与 Peek→Deliver→Ack 两阶段投递；同步改造 `deliverPeerNow` 与 `Link.Send`，把确认点推进到可核验的发送/接收事件，无法确认时标待核实状态。
+- **发现与通知增强**：保留 `list_conversations` 现有 `state`（含 `waiting`）与 `blocked` 语义，补充 `scope`（主机/仓库/目录）、分支与简短工作摘要；`send_to_conversation` 补充 `msg_id`/`reply_to` 与基于 `conv.activity` 的零开销空闲通知；新增 **`waiting` 态（`len(c.prompts) > 0`）禁自动注入守卫**，与现有 `c.blocked` 守卫并列。
+- **双路径纪律**：给三家工具各开两个隔离会话，核验原生与跨工具收发、空闲订阅与确认。原生路径可用时只走一次，明确拒收或审批中不得换路重发。源会话收到空闲通知时，只能判断对方已空闲或退出，不能推断委派成功。
 
 **验收。** 同工具三组、跨工具三组均要双向验证。用不同标记区分同时发出的两个问题，倒序回复也能对应原问题。覆盖忙时排队、离线重开、拒绝、过期、终端占用和自发循环。每条消息只出现一次，主会话之间不因互发消息获得互相停止或读取整段历史的能力。
 
 ## 跨工具委派
 
-**现状。** [会话管理](../../helper/conv/manager.go)将打开和关闭关联到客户端，[执行树](../../helper/sessionproto/agent_tree.go)已有节点、活动、消息与失败摘要。向离线会话排队不会产生独立执行者。[消息台账](../../helper/conv/peerledger.go)的 `persist` 忽略写入错误，`DrainPending` 在投递前取出并清空队列。直接用它保存唯一一份子任务结果，写入失败或进程中断时可能丢失结果。
+**现状。**
+- **权限门禁**：[Codex 桥接](../../helper/codexbridge/bridge.go)固定发送 `dangerFullAccess`；[Codex 权限档位](../../helper/harnessdef/codex_modes.go)将 `"read-only"` 折叠为 `full-auto`（对应 `approvalsReviewer: "auto_review"`），而唯一使用 `approvalsReviewer: "user"` 的 `danger-full-access` 档位会触发 [modes.go](../../helper/codexbridge/modes.go) 的 `autoAccept`，自动同意文件修改、沙箱提权与 MCP 工具调用，且 `onElicitationRequest` 未检查 `deniedTools`。[Antigravity 桥接](../../helper/agybridge/bridge.go)的 `allowAllLocked` 读取默认 `settings.json`，可用 `--cli_dir_name` 隔离只读子配置。
+- **生命周期与热交班**：[会话管理](../../helper/conv/manager.go)在无持有者 30 秒后经 `Leave()` 脱附进程（不停止托管进程，后续可按会话号复接或 `--resume`；[host-run](../../helper/host/daemon.go) 的 `unopenedIdleLimit` 仅作用于尚无会话号的进程），[热交班](../../helper/conv/adopt.go)仅接回活跃进程。向离线会话排队不会产生独立执行者。
+- **审批路由与双端同步**：无持有者的对话在 [conv.go](../../helper/conv/conv.go) 不推送状态；[hub/events.go](../../hub/events.go) 的 `SetTrackRunning` 与 `EventPendingChanged` 仅 Android 启用，Windows 不消费；[prompts.go](../../helper/conv/prompts.go) 的答复、打断标记与 `dismissPrompts()` 绑定单对话进程，不能把子会话审批直接混入父对话 `c.prompts`。
+- **台账与执行树**：[执行树](../../helper/sessionproto/agent_tree.go)已有节点、活动、消息与失败摘要；[消息台账](../../helper/conv/peerledger.go)的 `persist` 忽略写入错误且 `DrainPending` 先清空后投递，需在里程碑 1 一并替换。
 
-**先做对照。** 在同一份只读样例中预埋一处可核实的缺陷，让父会话要求子代理给出文件、行号、理由，再追问一个边界条件。分别试 Claude Code → Codex 官方插件、Codex → Claude Code 的 MCP `Agent`，与 Zeta 现有桥接驱动的独立会话对照。记录是否能定位到这次任务、审批由谁回答、取消是否生效、能否续问、结果是否自动返回、人工操作次数与两边用量。能满足这些条件的官方路径优先复用，按方向单独决定。
+**先做对照。** 在同一份只读样例中预埋一处可核实的缺陷，让父会话要求子代理给出文件、行号、理由，再追问一个边界条件。以 Zeta 核心直驱三家桥接为主力路径，同时对 `codex-plugin-cc`（Claude Code → Codex）与 `claude mcp serve`（Codex → Claude Code）做短对照，记录定位能力、审批归属、取消、续问、自动回传、人工操作次数与两边用量。
 
 ### Zeta 如何补齐官方路径的缺口
 
-1. 父会话通过 MCP 指定目标工具、任务、工作目录和允许使用的材料。Go 核心从托管身份确定父会话，先保存任务号及请求去重标识，再开独立子会话。只传任务所需上下文。先验证单层只读委派，权限不同取更严格的一侧，无法落实时拒绝启动。子会话的确认请求交给用户，父模型不能替用户批准。
-2. 复用 [Claude Code 流式协议](../claude-protocol.md)、[Codex 桥接](../../helper/codexbridge/bridge.go)和 [Antigravity 桥接](../../helper/agybridge/turns.go)。由核心持有任务，启动后立即返回任务号。按主机、工具、会话号和本次轮次关联事件。主会话可查进度、追问、请求取消。完成后追问沿用子会话，另记新一轮，避免按仓库选错最近一次任务。
-3. 分开记录执行结果与投递结果。以对应轮次的结束事件确认完成、失败或取消。任务完成后先可靠保存摘要、证据位置和待投递记录，再通知父会话。父会话忙时排队，离线时等重开。重试沿用同一结果标识，收件方去重。状态不明时先核对原会话，避免重复执行。由 Go 中枢把父子关系投影到现有执行树，Android 与 Windows 均可查看。
+1. **三家真只读与隔离边界**：父会话通过 4–5 个精简 MCP 原语（派发、查进度、追问、取消）指定目标工具、任务、工作目录和允许使用的材料。Go 核心从托管身份确定父会话，先保存任务号及请求去重标识，再开独立子会话，只传任务所需上下文。首期锁死单层只读（`depth=1`、禁子会话再委派），权限不同取更严格一侧，无法落实时拒绝启动：
+   - **Codex**：在 `harnessdef` 新增独立的非自动批准只读档（撤销 `"read-only"` 别名折叠），`turn/start` 传 `sandboxPolicy: {"type":"readOnly","networkAccess":false}`，把 `approvalsReviewer: "user"` 与 `autoAccept` 解耦，在 `onElicitationRequest` 与权限审批中执行 `deniedTools` 并拒绝写与提权。
+   - **Claude Code**：启用只读权限档；若经 `--setting-sources` 隔离用户插件与钩子，须显式用 `--mcp-config`/`--settings` 回注 `zeta-peers` 与中转配置，并在 [占用扫描](../../helper/occupancy/scan.go) 过滤无头委派子会话的 `sessions/<pid>.json`（`cc-socks`），防止其泄漏进顶层对等发现。
+   - **Antigravity**：使用 `agy acp --cli_dir_name` 隔离只读子目录的 `settings.json` 并配合 `--sandbox`（实机工具调用阶段核验审批弹窗），不因全局 `always-proceed` 一律拒启。
+2. **核心租约、审批代理路由与追问**：复用 [Claude Code 流式协议](../claude-protocol.md)、[Codex 桥接](../../helper/codexbridge/bridge.go)和 [Antigravity 桥接](../../helper/agybridge/turns.go)。由核心通过内部租约与代次保住热态子会话内存对象、任务回调与热升级 `Adopt` 接管（无需改动 `host-run` 的 `unopenedIdleLimit`）。启动后立即返回任务号，按主机、工具、会话号和本次轮次关联事件；就绪等待与回复等待共享单一超时预算；Codex 终态判定兼容嵌套 `collabAgentToolCall` 子线程排水。子会话审批在主机核心 `helper/conv` 经**独立代理审批路由表**随父会话推送至 Android 与 Windows 全部持有者，答复按 `(子会话, 轮次, requestID)` 回传子进程、轮次取消即双端撤卡，与父会话自身的 `c.prompts`、`interruptRequested`、`dismissPrompts` 及 `waiting` 态彻底隔离，父模型禁止代批。完成后追问沿用子会话并另记新一轮，避免按仓库选错最近一次任务。
+3. **可靠落盘、确认投递、限长回传与三阶段演进**：分开记录执行结果与投递结果，以对应轮次的结束事件确认完成、失败或取消。任务完成后先可靠保存限长摘要、正文落盘路径引用和待投递记录，再按里程碑 1 的可核验确认机制通知父会话（父会话忙时排队、待审批时不抢占注入、离线时等重开；重试沿用同一结果标识并去重；状态不明时先核对原会话再决定）。结果封装为不可信外部内容；跨工具父子节点投影到现有执行树，Android 与 Windows 均可查看。单层只读跑稳后，在里程碑 3 引入核心托管独立 Git worktree 的受控可写并行委派（协调态留主根、尊重外部终端占用锁、取消或关机不强删脏工作区）。
 
 **验收。** 同时派两次任务，只取消其中一次。另一项须能完成并自动送回证据，父会话可以继续工作。把子代理回复里的指令当作外部内容，不能据此提升权限、再派任务或把其他会话挂到自己名下。复用原生插件时同一任务只计一次进度和用量。
 
