@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -275,15 +276,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.pushItems(string(raw))
 		f.click(t, "正在处理第 2 步 · 核对公式")
 		f.click(t, "读取图片")
-		waitFor(t, f, func() bool {
-			n := 0
-			for _, a := range f.tt.AccessAll() {
-				if a.Role == ui.RoleImage && a.Name == "图片" {
-					n++
-				}
-			}
-			return n == len(images)
-		})
+		waitFor(t, f, func() bool { return len(uitest.ImageBounds(f.tt)) == len(images) })
 		list, ok := f.tt.Find("对话内容")
 		if !ok {
 			t.Fatal("找不到对话内容列表")

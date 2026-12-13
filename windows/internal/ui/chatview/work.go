@@ -232,15 +232,15 @@ func (ch *Chat) singleEditCard(c *ui.Context, card ui.Element, s items.Step, v *
 		widget.FoldChevronProgress(c, p.Progress(), 16)
 	})
 	ch.workRunning[row] = trig.Bounds()
-	panel := p.Panel(func() { ch.changeCard(c, s, v, false) })
+	panel := p.Panel(func() { ch.changeCard(c, s.ID, s.Images, v, false) })
 	if panel.Valid() {
 		panel.FillWidth().Padding(6, 14, 10, 14)
 	}
 }
 
-func (ch *Chat) stepImages(c *ui.Context, s items.Step) {
-	if len(s.Images) > 0 {
-		ch.imageGroupRow(c, "step-images", 4, s.Images, s.Images, 0)
+func (ch *Chat) stepImages(c *ui.Context, images []items.Image) {
+	if len(images) > 0 {
+		ch.imageGroupRow(c, "step-images", 4, images, images, 0)
 	}
 }
 
@@ -480,7 +480,7 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	if detail != "" {
 		ch.stepDetailText(c, detail)
 	}
-	ch.stepImages(c, s)
+	ch.stepImages(c, s.Images)
 }
 
 func (ch *Chat) stepDetailText(c *ui.Context, detail string) {
