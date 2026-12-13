@@ -334,7 +334,7 @@ CREATE TABLE conversation_summaries (
 INSERT INTO conversation_summaries (conversation_id, step_count, parent_conversation_id) VALUES
   ('` + rootID + `', 1, ''),
   ('` + dbChildID + `', 1, '` + rootID + `');`
-	if out, err := exec.Command(sqlite3Path(), dbPath, sql).CombinedOutput(); err != nil {
+	if out, err := exec.Command(fsutil.SQLite3Path(), dbPath, sql).CombinedOutput(); err != nil {
 		t.Fatalf("init sqlite: %v %s", err, out)
 	}
 

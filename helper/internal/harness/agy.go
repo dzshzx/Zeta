@@ -451,6 +451,8 @@ func (r agyRecord) Search(q SearchQuery) (string, string, bool) {
 
 func (r agyRecord) Title() string { return agystore.ReadTitle(r.agyDir, r.id) }
 
+func (r agyRecord) TitleInfo() (string, bool) { return agystore.ReadTitle(r.agyDir, r.id), false }
+
 func (r agyRecord) Image(position string) (files.RecordImage, error) {
 	mt, data, err := agystore.ReadSessionImage(r.agyDir, r.id, position)
 	if err != nil {

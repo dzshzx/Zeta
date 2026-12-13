@@ -2,17 +2,16 @@ package codexstore
 
 import (
 	"bufio"
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 type indexEntry struct {
@@ -22,41 +21,19 @@ type indexEntry struct {
 }
 
 var (
-	renameMu      sync.Mutex
-	indexCacheMu  sync.RWMutex
-	indexCache    = map[string]cachedIndex{}
-	sqliteBinOnce sync.Once
-	sqliteBinPath string
+	renameMu     sync.Mutex
+	indexCacheMu sync.RWMutex
+	indexFillMu  sync.Mutex
+	indexCache   = map[string]cachedIndex{}
 )
 
-type fileSig struct {
-	size      int64
-	mtimeNano int64
-	exists    bool
-}
-
 type cachedIndex struct {
-	idx    fileSig
-	db     fileSig
-	wal    fileSig
-	titles map[string]string
-}
-
-func sqlite3Path() string {
-	sqliteBinOnce.Do(func() {
-		if p, err := exec.LookPath("sqlite3"); err == nil {
-			sqliteBinPath = p
-		}
-	})
-	return sqliteBinPath
-}
-
-func statSig(path string) fileSig {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return fileSig{}
-	}
-	return fileSig{size: fi.Size(), mtimeNano: fi.ModTime().UnixNano(), exists: true}
+	idx       fsutil.FileStat
+	db        fsutil.FileStat
+	wal       fsutil.FileStat
+	idxTitles map[string]string
+	dbTitles  map[string]string
+	merged    map[string]string
 }
 
 func stateDBPath(codexDir string) string {
@@ -68,34 +45,27 @@ func IndexPath(codexDir string) string {
 	return filepath.Join(codexDir, "session_index.jsonl")
 }
 
+func indexSigs(codexDir string) (idx, db, wal fsutil.FileStat) {
+	dbPath := stateDBPath(codexDir)
+	return fsutil.StatFile(IndexPath(codexDir)), fsutil.StatFile(dbPath), fsutil.StatFile(dbPath + "-wal")
+}
+
 // IndexStamp 返回 session_index.jsonl 与 state_5.sqlite 的大小和修改时刻标记，供会话列表缓存失效判断。
 func IndexStamp(codexDir string) string {
-	idx := statSig(IndexPath(codexDir))
-	db := statSig(stateDBPath(codexDir))
-	wal := statSig(stateDBPath(codexDir) + "-wal")
-	if !idx.exists && !db.exists {
+	idx, db, wal := indexSigs(codexDir)
+	if !idx.Exists && !db.Exists {
 		return ""
 	}
 	return fmt.Sprintf("%t:%d:%d|%t:%d:%d|%t:%d:%d",
-		idx.exists, idx.size, idx.mtimeNano,
-		db.exists, db.size, db.mtimeNano,
-		wal.exists, wal.size, wal.mtimeNano)
+		idx.Exists, idx.Size, idx.MtimeNs,
+		db.Exists, db.Size, db.MtimeNs,
+		wal.Exists, wal.Size, wal.MtimeNs)
 }
 
 func readSQLiteNames(dbPath string) map[string]string {
-	sqliteBin := sqlite3Path()
-	if sqliteBin == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
 	const query = "SELECT id, COALESCE(name,'') AS name FROM threads WHERE COALESCE(name,'') <> '';"
-	out, err := exec.CommandContext(ctx, sqliteBin, "-readonly", "-json", dbPath, query).Output()
-	if err != nil {
-		return nil
-	}
-	out = bytes.TrimSpace(out)
-	if len(out) == 0 {
+	out, ok := fsutil.QuerySQLiteJSON(dbPath, query)
+	if !ok || len(out) == 0 {
 		return nil
 	}
 	var rows []struct {
@@ -114,23 +84,35 @@ func readSQLiteNames(dbPath string) map[string]string {
 	return names
 }
 
+func readIndexFile(idxPath string) map[string]string {
+	f, err := os.Open(idxPath)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	out := map[string]string{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 16*1024), 1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var e indexEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID != "" {
+			if name := strings.TrimSpace(e.ThreadName); name != "" {
+				out[e.ID] = name
+			}
+		}
+	}
+	return out
+}
+
 func updateSQLiteName(codexDir, id, title string) {
-	dbPath := stateDBPath(codexDir)
-	st, err := os.Stat(dbPath)
-	if err != nil || st.IsDir() {
-		return
-	}
-	sqliteBin := sqlite3Path()
-	if sqliteBin == "" {
-		return
-	}
-	escaped := strings.ReplaceAll(title, "'", "''")
-	idEsc := strings.ReplaceAll(id, "'", "''")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, sqliteBin, dbPath)
-	cmd.Stdin = strings.NewReader(".bail off\nUPDATE threads SET name = '" + escaped + "' WHERE id = '" + idEsc + "';\n")
-	_ = cmd.Run()
+	escaped := fsutil.QuoteSQL(title)
+	idEsc := fsutil.QuoteSQL(id)
+	fsutil.ExecSQLite(stateDBPath(codexDir),
+		"UPDATE threads SET name = '"+escaped+"' WHERE id = '"+idEsc+"';")
 }
 
 func invalidateIndexCache(codexDir string) {
@@ -140,51 +122,70 @@ func invalidateIndexCache(codexDir string) {
 }
 
 // ReadIndex 读取 session_index.jsonl（并由 state_5.sqlite 的非空 threads.name 兜底），返回 sessionID → 最新线程名的映射。
-// 按 (codexDir, index/db/wal stat) 缓存，返回的 map 为只读共享视图，调用方不得修改。
+// 两层来源按各自文件元数据独立缓存：任一层变化仅重算对应层再重建只读合并映射，调用方不得修改返回值。
 func ReadIndex(codexDir string) map[string]string {
-	idxPath := IndexPath(codexDir)
-	dbPath := stateDBPath(codexDir)
-	idxSig := statSig(idxPath)
-	dbSig := statSig(dbPath)
-	walSig := statSig(dbPath + "-wal")
-	if !idxSig.exists && !dbSig.exists {
+	idxSig, dbSig, walSig := indexSigs(codexDir)
+	if !idxSig.Exists && !dbSig.Exists {
 		invalidateIndexCache(codexDir)
 		return map[string]string{}
 	}
 	indexCacheMu.RLock()
 	if c, ok := indexCache[codexDir]; ok && c.idx == idxSig && c.db == dbSig && c.wal == walSig {
 		indexCacheMu.RUnlock()
-		return c.titles
+		return c.merged
 	}
 	indexCacheMu.RUnlock()
 
-	out := map[string]string{}
-	if dbSig.exists {
-		maps.Copy(out, readSQLiteNames(dbPath))
+	indexFillMu.Lock()
+	defer indexFillMu.Unlock()
+
+	idxSig, dbSig, walSig = indexSigs(codexDir)
+	if !idxSig.Exists && !dbSig.Exists {
+		invalidateIndexCache(codexDir)
+		return map[string]string{}
 	}
-	if idxSig.exists {
-		if f, err := os.Open(idxPath); err == nil {
-			sc := bufio.NewScanner(f)
-			sc.Buffer(make([]byte, 0, 16*1024), 1024*1024)
-			for sc.Scan() {
-				line := strings.TrimSpace(sc.Text())
-				if line == "" {
-					continue
-				}
-				var e indexEntry
-				if json.Unmarshal([]byte(line), &e) == nil && e.ID != "" {
-					if name := strings.TrimSpace(e.ThreadName); name != "" {
-						out[e.ID] = name
-					}
-				}
-			}
-			_ = f.Close()
-		}
+	indexCacheMu.RLock()
+	prev, hasPrev := indexCache[codexDir]
+	indexCacheMu.RUnlock()
+	if hasPrev && prev.idx == idxSig && prev.db == dbSig && prev.wal == walSig {
+		return prev.merged
 	}
+
+	var dbTitles map[string]string
+	switch {
+	case !dbSig.Exists:
+		dbTitles = nil
+	case hasPrev && prev.db == dbSig && prev.wal == walSig:
+		dbTitles = prev.dbTitles
+	default:
+		dbTitles = readSQLiteNames(stateDBPath(codexDir))
+	}
+
+	var idxTitles map[string]string
+	switch {
+	case !idxSig.Exists:
+		idxTitles = nil
+	case hasPrev && prev.idx == idxSig:
+		idxTitles = prev.idxTitles
+	default:
+		idxTitles = readIndexFile(IndexPath(codexDir))
+	}
+
+	merged := make(map[string]string, len(dbTitles)+len(idxTitles))
+	maps.Copy(merged, dbTitles)
+	maps.Copy(merged, idxTitles)
+
 	indexCacheMu.Lock()
-	indexCache[codexDir] = cachedIndex{idx: idxSig, db: dbSig, wal: walSig, titles: out}
+	indexCache[codexDir] = cachedIndex{
+		idx:       idxSig,
+		db:        dbSig,
+		wal:       walSig,
+		idxTitles: idxTitles,
+		dbTitles:  dbTitles,
+		merged:    merged,
+	}
 	indexCacheMu.Unlock()
-	return out
+	return merged
 }
 
 // ReadTitle 读取会话 id 在 session_index.jsonl 或 state_5.sqlite 中的自定义标题，没有时为空串。

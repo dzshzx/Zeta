@@ -305,14 +305,8 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		c.queryUsage(p)
 		return true
 	case "session_title_changed":
-		if strings.TrimSpace(e.Title) != "" && !c.userRenamed && (!c.def().Caps().AutoTitleReeval || c.autoTitleEnabled()) {
-			if c.def().Caps().AutoTitleReeval {
-				c.autoName = &autoTitle{titled: true}
-			} else {
-				c.autoName = nil
-			}
-			c.title = e.Title
-			c.changed()
+		if strings.TrimSpace(e.Title) != "" && !c.userRenamed && (!c.def().Caps().ProcessAutoTitle || c.autoTitleEnabled()) {
+			c.applyProcessTitle(e.Title)
 		}
 	case "commands_changed", "commands_updated":
 		if len(e.Commands) > 0 {

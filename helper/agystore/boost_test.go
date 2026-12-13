@@ -8,13 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
 // requireSQLite 要本机有 sqlite3：读会话摘要库的用例没有它就测不到库里的状态。
 func requireSQLite(t *testing.T) {
 	t.Helper()
-	harness.Require(t, "sqlite3", sqlite3Path() != "")
+	harness.Require(t, "sqlite3", fsutil.SQLite3Path() != "")
 }
 
 func seedBoostDB(t *testing.T, agyDir string, rowsSQL string) {
@@ -34,7 +35,7 @@ func seedBoostDB(t *testing.T, agyDir string, rowsSQL string) {
 		killed INTEGER NOT NULL DEFAULT 0,
 		last_user_input_time TEXT
 	);`
-	cmd := exec.Command(sqlite3Path(), dbPath)
+	cmd := exec.Command(fsutil.SQLite3Path(), dbPath)
 	cmd.Stdin = strings.NewReader(schema + "\n" + rowsSQL + "\n")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("seed boost sqlite db: %v: %s", err, string(out))

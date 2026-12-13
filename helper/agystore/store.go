@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -137,20 +136,6 @@ var dbCache struct {
 	entries map[string]dbCacheEntry
 }
 
-var (
-	sqliteBinOnce sync.Once
-	sqliteBinPath string
-)
-
-func sqlite3Path() string {
-	sqliteBinOnce.Do(func() {
-		if p, err := exec.LookPath("sqlite3"); err == nil {
-			sqliteBinPath = p
-		}
-	})
-	return sqliteBinPath
-}
-
 func readDBRows(agyDir string) map[string]dbSummaryRow {
 	return readDB(agyDir).rows
 }
@@ -215,23 +200,16 @@ func statSig(path string) (int64, int64, bool) {
 }
 
 func querySQLiteSummaries(dbPath string) map[string]dbSummaryRow {
-	sqliteBin := sqlite3Path()
-	if sqliteBin == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
 	const query = "SELECT conversation_id, COALESCE(title,'') AS title, COALESCE(preview,'') AS preview, " +
 		"COALESCE(step_count,0) AS step_count, COALESCE(last_modified_time,'') AS last_modified_time, " +
 		"COALESCE(workspace_uris,'') AS workspace_uris, COALESCE(status,'') AS status, " +
 		"COALESCE(parent_conversation_id,'') AS parent_conversation_id, " +
 		"COALESCE(not_fully_idle,0) AS not_fully_idle, COALESCE(killed,0) AS killed, COALESCE(last_user_input_time,'') AS last_user_input_time " +
 		"FROM conversation_summaries;"
-	out, err := exec.CommandContext(ctx, sqliteBin, "-readonly", "-json", dbPath, query).Output()
-	if err != nil {
+	out, ok := fsutil.QuerySQLiteJSON(dbPath, query)
+	if !ok {
 		return nil
 	}
-	out = bytes.TrimSpace(out)
 	if len(out) == 0 {
 		return map[string]dbSummaryRow{}
 	}
@@ -555,22 +533,6 @@ func Rename(agyDir, id, cleanTitle string) error {
 	return nil
 }
 
-func execSQLite(dbPath, sql string) {
-	st, err := os.Stat(dbPath)
-	if err != nil || st.IsDir() {
-		return
-	}
-	sqliteBin := sqlite3Path()
-	if sqliteBin == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, sqliteBin, dbPath)
-	cmd.Stdin = strings.NewReader(".bail off\n" + sql + "\n")
-	_ = cmd.Run()
-}
-
 // SessionRunStatus 按 conversation_summaries.db 里的 status 与 not_fully_idle 返回 agy 会话的忙闲；
 // 无记录或 sqlite3 不可用时返回 StatusUnknown，避免误报空闲。
 func SessionRunStatus(agyDir, id string) string {
@@ -585,9 +547,9 @@ func SessionRunStatus(agyDir, id string) string {
 }
 
 func updateSQLiteTitle(agyDir, id, title string) {
-	escaped := strings.ReplaceAll(title, "'", "''")
-	idEsc := strings.ReplaceAll(id, "'", "''")
-	execSQLite(filepath.Join(agyDir, "conversation_summaries.db"),
+	escaped := fsutil.QuoteSQL(title)
+	idEsc := fsutil.QuoteSQL(id)
+	fsutil.ExecSQLite(filepath.Join(agyDir, "conversation_summaries.db"),
 		"UPDATE conversation_summaries SET title = '"+escaped+"' WHERE conversation_id = '"+idEsc+"';\n"+
 			"UPDATE conversations_fts SET title = '"+escaped+"' WHERE conversation_id = '"+idEsc+"';")
 }
@@ -663,7 +625,7 @@ func deleteSQLiteSummaries(agyDir string, ids []string) {
 		b.WriteString("DELETE FROM conversations_fts WHERE conversation_id = '" + idEsc + "';\n")
 		b.WriteString("DELETE FROM conversation_parents WHERE conversation_id = '" + idEsc + "';\n")
 	}
-	execSQLite(filepath.Join(agyDir, "conversation_summaries.db"), b.String())
+	fsutil.ExecSQLite(filepath.Join(agyDir, "conversation_summaries.db"), b.String())
 }
 
 // SearchTranscript 在一份 agy transcript.jsonl 里按小写关键词 needle 搜索第一处用户或模型发言命中；

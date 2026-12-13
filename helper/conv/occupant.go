@@ -156,8 +156,9 @@ func (c *Conversation) recordAfterBlock() *freshRecord {
 		return &freshRecord{file: p.file, res: res, err: err}
 	}
 	if c.deps.Store.SessionTitle != nil {
-		if title := strings.TrimSpace(c.deps.Store.SessionTitle(p.file)); title != "" && title != p.curTitle {
-			return &freshRecord{file: p.file, titleOnly: true, res: HistoryResult{Title: title}}
+		title, custom := c.deps.Store.SessionTitle(p.file)
+		if title = strings.TrimSpace(title); title != "" && (title != p.curTitle || custom) {
+			return &freshRecord{file: p.file, titleOnly: true, res: HistoryResult{Title: title, TitleCustom: custom}}
 		}
 	}
 	return nil

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -48,47 +50,131 @@ const (
 	titleMinDescription = 10   // 少于 10 个字不起标题
 )
 
-// describeParts 提取最近一次清空上下文之后的有效提问与回答片段。
-func describeParts(items []*transcript.Item) []string {
-	var parts []string
-	for _, it := range items {
-		var text string
-		switch it.Kind {
-		case transcript.KindNotice:
-			if it.Code == "noticeContextCleared" {
-				parts = nil
-			}
-		case transcript.KindUser:
-			text = sessionproto.PromptBody(sessionproto.PromptPreview(it.Text))
-		case transcript.KindAnswer:
-			text = strings.TrimSpace(it.Text)
-		}
-		if text != "" {
-			parts = append(parts, text)
+func lastClearIndex(items []*transcript.Item) int {
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind == transcript.KindNotice && items[i].Code == "noticeContextCleared" {
+			return i + 1
 		}
 	}
-	return parts
+	return 0
+}
+
+func describeItemText(it *transcript.Item) string {
+	switch it.Kind {
+	case transcript.KindUser:
+		return sessionproto.PromptBody(sessionproto.PromptPreview(it.Text))
+	case transcript.KindAnswer:
+		return strings.TrimSpace(it.Text)
+	default:
+		return ""
+	}
+}
+
+func runePrefix(s string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	n := 0
+	for i := range s {
+		if n == limit {
+			return s[:i]
+		}
+		n++
+	}
+	return s
+}
+
+func runeSuffix(s string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	total := utf8.RuneCountInString(s)
+	if total <= limit {
+		return s
+	}
+	skip := total - limit
+	n := 0
+	for i := range s {
+		if n == skip {
+			return s[i:]
+		}
+		n++
+	}
+	return ""
+}
+
+// collectPrefix 从 items[start:] 正向拼接有效正文，最多收集 limit 个 rune；truncated 表示是否超出 limit。
+func collectPrefix(items []*transcript.Item, start, limit int) (string, bool) {
+	var b strings.Builder
+	count := 0
+	for i := start; i < len(items); i++ {
+		text := describeItemText(items[i])
+		if text == "" {
+			continue
+		}
+		if count > 0 {
+			if count+2 > limit {
+				return strings.TrimSpace(b.String()), true
+			}
+			b.WriteString("\n\n")
+			count += 2
+		}
+		rc := utf8.RuneCountInString(text)
+		if count+rc > limit {
+			b.WriteString(runePrefix(text, limit-count))
+			return strings.TrimSpace(b.String()), true
+		}
+		b.WriteString(text)
+		count += rc
+	}
+	return strings.TrimSpace(b.String()), false
+}
+
+// collectSuffix 从 items[start:] 末尾逆序提取最多 limit 个 rune 的最新正文。
+func collectSuffix(items []*transcript.Item, start, limit int) string {
+	var chunks []string
+	count := 0
+	for i := len(items) - 1; i >= start && count < limit; i-- {
+		text := describeItemText(items[i])
+		if text == "" {
+			continue
+		}
+		if count > 0 {
+			if count+2 >= limit {
+				break
+			}
+			chunks = append(chunks, "\n\n")
+			count += 2
+		}
+		rc := utf8.RuneCountInString(text)
+		if count+rc > limit {
+			chunks = append(chunks, runeSuffix(text, limit-count))
+			break
+		}
+		chunks = append(chunks, text)
+		count += rc
+	}
+	slices.Reverse(chunks)
+	return strings.TrimSpace(strings.Join(chunks, ""))
 }
 
 // describe 把本次会话的提问和回答交给工具起初始标题。带参数的命令只取任务正文。
 func describe(items []*transcript.Item) string {
-	text := []rune(strings.Join(describeParts(items), "\n\n"))
-	if len(text) <= titleMaxDescription {
-		return string(text)
-	}
-	return strings.TrimSpace(string(text[:titleMaxDescription]))
+	s, _ := collectPrefix(items, lastClearIndex(items), titleMaxDescription)
+	return s
 }
 
 // describeWindow 为长对话重评拼接首尾窗口：超过上限时保留开头与最新段落，确保主题转移能被看到。
 func describeWindow(items []*transcript.Item) string {
-	text := []rune(strings.Join(describeParts(items), "\n\n"))
-	if len(text) <= titleMaxDescription {
-		return string(text)
+	start := lastClearIndex(items)
+	full, truncated := collectPrefix(items, start, titleMaxDescription)
+	if !truncated {
+		return full
 	}
 	const sep = "\n…\n"
 	tailLen := titleMaxDescription - titleReevalHead - len([]rune(sep))
-	head := strings.TrimSpace(string(text[:titleReevalHead]))
-	tail := strings.TrimSpace(string(text[len(text)-tailLen:]))
+	head := strings.TrimSpace(runePrefix(full, titleReevalHead))
+	tail := collectSuffix(items, start, tailLen)
 	return head + sep + tail
 }
 
@@ -102,13 +188,14 @@ func (c *Conversation) requestTitle() {
 		c.autoName = nil
 		return
 	}
-	if !c.launchOptions().AutoTitle {
+	if len(c.options) == 0 || !c.autoTitleEnabled() {
 		if !t.titled {
 			c.autoName = nil
 		}
 		return
 	}
-	if t.titled {
+	reeval := t.titled
+	if reeval {
 		if !c.def().Caps().AutoTitleReeval {
 			c.autoName = nil
 			return
@@ -117,66 +204,76 @@ func (c *Conversation) requestTitle() {
 		if t.turnsSince < titleReevalTurns {
 			return
 		}
-		description := describeWindow(c.r.Items)
-		if len([]rune(description)) < titleMinDescription || description == t.lastDesc {
-			return
-		}
-		t.turnsSince = 0
-		t.pending = true
-		p.request(control("generate_session_title", "description", description, "persist", true, "current_title", c.title), func(r controlResponse) {
-			if c.autoName != t {
-				return
-			}
-			t.pending = false
-			if !r.ok() || c.userRenamed {
-				return
-			}
-			t.lastDesc = description
-			var body struct {
-				Title string `json:"title"`
-			}
-			if json.Unmarshal(r.Response, &body) == nil {
-				if next := strings.TrimSpace(body.Title); next != "" && next != c.title {
-					c.title = next
-					c.changed()
-				}
-			}
-		})
-		return
-	}
-	if t.attempts >= titleAttempts {
+	} else if t.attempts >= titleAttempts {
 		c.autoName = nil
 		return
 	}
 	description := describe(c.r.Items)
-	if len([]rune(description)) < titleMinDescription {
+	if reeval {
+		description = describeWindow(c.r.Items)
+		if description == t.lastDesc {
+			return
+		}
+	}
+	if utf8.RuneCountInString(description) < titleMinDescription {
 		return
 	}
-	t.attempts++
+	if reeval {
+		t.turnsSince = 0
+	} else {
+		t.attempts++
+	}
+	c.sendTitleGen(t, p, description, reeval)
+}
+
+func (c *Conversation) sendTitleGen(t *autoTitle, p *process, description string, reeval bool) {
 	t.pending = true
-	p.request(control("generate_session_title", "description", description, "persist", true), func(r controlResponse) {
+	fields := []any{"description", description, "persist", true}
+	if reeval {
+		fields = append(fields, "current_title", c.title)
+	}
+	p.request(control("generate_session_title", fields...), func(r controlResponse) {
 		if c.autoName != t {
 			return
 		}
 		t.pending = false
 		if !r.ok() {
+			if !reeval {
+				c.autoName = nil
+			}
+			return
+		}
+		if c.userRenamed {
 			c.autoName = nil
 			return
 		}
 		var body struct {
 			Title string `json:"title"`
 		}
-		if json.Unmarshal(r.Response, &body) == nil && strings.TrimSpace(body.Title) != "" {
-			c.title = strings.TrimSpace(body.Title)
-			if c.def().Caps().AutoTitleReeval {
-				t.titled = true
-				t.turnsSince = 0
-				t.lastDesc = description
-			} else {
-				c.autoName = nil
-			}
-			c.changed()
+		if json.Unmarshal(r.Response, &body) != nil {
+			return
 		}
+		next := strings.TrimSpace(body.Title)
+		if reeval {
+			t.lastDesc = description
+			if next != "" && next != c.title {
+				c.title = next
+				c.changed()
+			}
+			return
+		}
+		if next == "" {
+			return
+		}
+		c.title = next
+		if c.def().Caps().AutoTitleReeval {
+			t.titled = true
+			t.turnsSince = 0
+			t.lastDesc = description
+		} else {
+			c.autoName = nil
+		}
+		c.changed()
 	})
 }
 
@@ -197,16 +294,76 @@ type renamePlan struct {
 	pending <-chan renameProcessResult
 }
 
+func (c *Conversation) renameTarget() (string, error) {
+	if c.session == "" {
+		return "", errRenameNoSession
+	}
+	file := c.deps.Store.sessionFile(c.session)
+	if file == "" || c.deps.Store.Rename == nil {
+		return "", errRenameNoFile
+	}
+	return file, nil
+}
+
+// applyUserTitle 统一提交用户手动改名后的标题状态并推送变更。
+func (c *Conversation) applyUserTitle(written string) {
+	c.title = written
+	c.autoName = nil
+	c.userRenamed = true
+	c.changed()
+}
+
+// applyProcessTitle 统一收口底层进程推送的 session_title_changed。
+func (c *Conversation) applyProcessTitle(title string) {
+	if c.def().Caps().AutoTitleReeval {
+		c.autoName = &autoTitle{titled: true}
+	} else {
+		c.autoName = nil
+	}
+	c.title = title
+	c.changed()
+}
+
+// applyLoadedTitle 在首次历史载入完成时恢复标题、预览与自动重评资格。
+func (c *Conversation) applyLoadedTitle(title string, custom bool, preview string) {
+	if c.title == "" {
+		c.title, c.preview = title, cmp.Or(preview, c.preview)
+	}
+	if custom {
+		c.userRenamed = true
+		c.autoName = nil
+	} else if !c.userRenamed && c.def().Caps().AutoTitleReeval && c.title != "" && c.autoName == nil {
+		c.autoName = &autoTitle{titled: true}
+	}
+}
+
+// applyExternalTitle 在外部占用解锁重载时同步磁盘上的最新标题与预览；磁盘标题为空时不清空现有标题。
+func (c *Conversation) applyExternalTitle(title string, custom bool, preview string) {
+	if preview != "" && c.preview == "" {
+		c.preview = preview
+	}
+	clean := strings.TrimSpace(title)
+	if clean == "" {
+		return
+	}
+	c.title = clean
+	if custom {
+		c.userRenamed = true
+		c.autoName = nil
+	} else if !c.userRenamed && c.def().Caps().AutoTitleReeval {
+		c.autoName = &autoTitle{titled: true}
+	} else {
+		c.autoName = nil
+	}
+}
+
 // startRename 在对话 goroutine 上准备改名：
 // 支持经子进程直接落盘的工具（RenameViaProcess，如 Codex）在进程存活时发 rename_session 并交由调用方在 loop 外等待应答，
 // 避免双写索引且把子进程错误回传给调用方；其余情况直接写盘并同步通知进程内存态。
 func (c *Conversation) startRename(title string) (renamePlan, error) {
-	if c.session == "" {
-		return renamePlan{}, errRenameNoSession
-	}
-	file := c.deps.Store.sessionFile(c.session)
-	if file == "" || c.deps.Store.Rename == nil {
-		return renamePlan{}, errRenameNoFile
+	file, err := c.renameTarget()
+	if err != nil {
+		return renamePlan{}, err
 	}
 	if p := c.proc; p != nil && c.def().Caps().RenameViaProcess {
 		clean := sessionproto.CleanTitle(title)
@@ -229,7 +386,7 @@ func (c *Conversation) startRename(title string) (renamePlan, error) {
 		)
 		return renamePlan{written: clean, session: c.session, pending: ch}, nil
 	}
-	written, err := c.renameDisk(title)
+	written, err := c.renameDiskAt(file, title)
 	if err != nil {
 		return renamePlan{}, err
 	}
@@ -240,54 +397,27 @@ func (c *Conversation) finishProcessRename(session, written string) {
 	if c.session != session {
 		return
 	}
-	c.title = written
-	c.autoName = nil
-	c.userRenamed = true
-	c.changed()
-}
-
-// applyExternalTitle 在外部占用解锁重载时同步磁盘上的最新标题与预览；磁盘标题为空时不清空现有标题。
-func (c *Conversation) applyExternalTitle(title string, custom bool, preview string) {
-	if preview != "" && c.preview == "" {
-		c.preview = preview
-	}
-	clean := strings.TrimSpace(title)
-	if clean == "" {
-		return
-	}
-	if clean != c.title {
-		c.title = clean
-	}
-	if custom {
-		c.userRenamed = true
-		c.autoName = nil
-	} else if !c.userRenamed && c.def().Caps().AutoTitleReeval {
-		c.autoName = &autoTitle{titled: true}
-	} else {
-		c.autoName = nil
-	}
+	c.applyUserTitle(written)
 }
 
 // renameDisk 写会话记录落盘并更新对话标题；进程开着时另发 rename_session 同步进程内存态。
 func (c *Conversation) renameDisk(title string) (string, error) {
-	if c.session == "" {
-		return "", errRenameNoSession
+	file, err := c.renameTarget()
+	if err != nil {
+		return "", err
 	}
-	file := c.deps.Store.sessionFile(c.session)
-	if file == "" || c.deps.Store.Rename == nil {
-		return "", errRenameNoFile
-	}
+	return c.renameDiskAt(file, title)
+}
+
+func (c *Conversation) renameDiskAt(file, title string) (string, error) {
 	written, err := c.deps.Store.Rename(file, title)
 	if err != nil {
 		return "", err
 	}
-	c.title = written
-	c.autoName = nil
-	c.userRenamed = true
 	if p := c.proc; p != nil {
 		p.request(control("rename_session", "title", written, "source", "host", "session_id", c.session), nil)
 	}
-	c.changed()
+	c.applyUserTitle(written)
 	return written, nil
 }
 

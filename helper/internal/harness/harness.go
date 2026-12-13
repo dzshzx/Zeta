@@ -78,6 +78,7 @@ type Record interface {
 	ExportBlocks() ([]claudestore.ExportBlock, map[string]fsutil.Obj, error)
 	Search(q SearchQuery) (role, snip string, found bool)
 	Title() string
+	TitleInfo() (title string, custom bool)
 	MetaStamp(dbRows map[string]map[string]string) string
 	Image(position string) (files.RecordImage, error)
 	SubagentUsages(e *Env) SubagentUsages
@@ -157,6 +158,11 @@ type SessionStartInfo struct {
 // SessionTitle 读一次会话记录里的标题。
 func SessionTitle(path string) string {
 	return OpenRecord(path).Title()
+}
+
+// SessionTitleInfo 读一次会话记录里的标题及其是否来自用户手动改名。
+func SessionTitleInfo(path string) (string, bool) {
+	return OpenRecord(path).TitleInfo()
 }
 
 // All 是核心认得的全部工具实现。

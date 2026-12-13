@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 func TestExtractUserRequestAndDecodeArgs(t *testing.T) {
@@ -200,7 +202,7 @@ func TestFindSubagentReadsContentField(t *testing.T) {
 
 func TestSQLiteConversationSummariesSchemaAndStatus(t *testing.T) {
 	requireSQLite(t)
-	sqliteBin := sqlite3Path()
+	sqliteBin := fsutil.SQLite3Path()
 	agyDir := t.TempDir()
 	parentID := "11111111-2222-3333-4444-555555555555"
 	childID := "66666666-7777-8888-9999-000000000000"
