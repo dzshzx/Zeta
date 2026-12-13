@@ -130,6 +130,11 @@ func (ch *Chat) holdOrScrollWork(card ui.Element, nowOpen bool, row int) {
 	ch.list.HoldPlace()
 }
 
+// 带图的启动步骤要能原地展开，进入子代理的链接放在详情里。
+func (ch *Chat) opensSubagentDirectly(s *items.Step) bool {
+	return s.Subagent && ch.OpenSubagent != nil && len(s.Images) == 0
+}
+
 func (ch *Chat) singleStepCard(c *ui.Context, s items.Step, row int) {
 	k := widget.Of(c)
 	const singleHeight = 42
@@ -149,7 +154,7 @@ func (ch *Chat) singleStepCard(c *ui.Context, s items.Step, row int) {
 			}
 			return e
 		}
-		if s.Subagent && ch.OpenSubagent != nil {
+		if ch.opensSubagentDirectly(&s) {
 			open := ch.OpenSubagent
 			b := styleHead(ui.ButtonBase(c)).Label(title).Description(locales.ChatViewSubagentSteps()).Cursor(ui.CursorPointer)
 			widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(c, b)
@@ -292,7 +297,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 		}
 		return e
 	}
-	if s.Subagent && ch.OpenSubagent != nil {
+	if ch.opensSubagentDirectly(&s) {
 		open := ch.OpenSubagent
 		b := rowStyle(ui.ButtonBase(c)).Label(title).Description(locales.ChatViewSubagentSteps()).Cursor(ui.CursorPointer)
 		b.Children(func() {
@@ -473,6 +478,10 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	if s.Kind == items.Thinking {
 		markdown.View(c, mathtex.Source(detail), &ch.thinking).FillWidth()
 		return
+	}
+	if open := ch.OpenSubagent; s.Subagent && open != nil {
+		id := s.ID
+		widget.TextButton(c, locales.ChatViewSubagentSteps()).AlignSelf(ui.Start).OnClick(func() { open(id) })
 	}
 	if path := s.Path; path != "" {
 		filePathBar(c, path, "")
