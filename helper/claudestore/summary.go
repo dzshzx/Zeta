@@ -270,11 +270,11 @@ func LastReplyIn(f io.ReaderAt, lo, hi int64) (int64, error) {
 	return at, err
 }
 
-// ReadTitle 读取 Claude Code 会话记录中的最新标题（custom-title 优先于 ai-title），跳过尚未写完的半行。
-func ReadTitle(path string) string {
+// ReadTitleInfo 读取 Claude Code 会话记录中的最新标题及其是否来自用户手动改名（custom-title），跳过尚未写完的半行。
+func ReadTitleInfo(path string) (title string, custom bool) {
 	f, err := fsutil.OpenFile(path)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer f.Close()
 	var s summaryScan
@@ -284,5 +284,11 @@ func ReadTitle(path string) string {
 			s.title(line)
 		}
 	}
-	return cmp.Or(s.custom, s.ai)
+	return cmp.Or(s.custom, s.ai), s.custom != ""
+}
+
+// ReadTitle 读取 Claude Code 会话记录中的最新标题（custom-title 优先于 ai-title），跳过尚未写完的半行。
+func ReadTitle(path string) string {
+	title, _ := ReadTitleInfo(path)
+	return title
 }

@@ -373,17 +373,9 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	}()
 }
 
-// controlRename 同步改名到内存态并落盘（agy acp 协议仅暴露标准 15 个 method，不提供重命名 RPC）。
+// controlRename 同步改名到桥接内存态（磁盘持久化已由核心 conv.renameDisk 单点写入 agystore.Rename；agy acp 无重命名 RPC）。
 func (b *bridge) controlRename(reqID, title string) {
-	sid := b.SessionID()
-	clean := strings.TrimSpace(title)
-	if sid != "" && clean != "" {
-		if err := agystore.Rename(b.agyDir, sid, clean); err != nil {
-			b.ReplyControlError(reqID, err.Error())
-			return
-		}
-	}
-	b.title = clean
+	b.title = strings.TrimSpace(title)
 	b.ReplyControlSuccess(reqID, map[string]any{})
 }
 

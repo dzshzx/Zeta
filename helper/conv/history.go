@@ -238,15 +238,7 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
 		if needTitle && c.session == c.openedSession {
-			if c.title == "" {
-				c.title, c.preview = res.Title, cmp.Or(res.Preview, c.preview)
-			}
-			if res.TitleCustom {
-				c.userRenamed = true
-				c.autoName = nil
-			} else if !c.userRenamed && c.def().Caps().AutoTitleReeval && c.title != "" && c.autoName == nil {
-				c.autoName = &autoTitle{titled: true}
-			}
+			c.applyLoadedTitle(res.Title, res.TitleCustom, res.Preview)
 		}
 		if c.session == c.openedSession {
 			c.restoreHistoryCwd(res.Cwd)

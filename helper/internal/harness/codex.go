@@ -331,6 +331,10 @@ func (r codexRecord) Title() string {
 	return codexstore.ReadTitle(r.codexDir, r.id)
 }
 
+func (r codexRecord) TitleInfo() (string, bool) {
+	return codexstore.ReadTitle(r.codexDir, r.id), false
+}
+
 func (r codexRecord) MetaStamp(dbRows map[string]map[string]string) string {
 	rows, ok := dbRows[r.codexDir]
 	if !ok {

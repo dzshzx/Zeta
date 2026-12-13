@@ -59,17 +59,19 @@ func (b *bridge) newTurnStream() *turnStream {
 
 // handleServerNotify 处理 app-server 的通知。Codex 终端界面不显示的通知这里也不管（见 codex-rs/tui/src/chatwidget/protocol.rs）。
 func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
-	if tid := threadIDFromParams(params); tid != "" {
+	if method == "serverRequest/resolved" {
+		b.onRequestResolved(params)
+		return
+	}
+	var tid string
+	if len(b.titleThreads) > 0 {
+		tid = threadIDFromParams(params)
 		if tt, ok := b.titleThreads[tid]; ok {
 			b.onTitleThreadNotify(tt, method, params)
 			return
 		}
 	}
-	if method == "serverRequest/resolved" {
-		b.onRequestResolved(params)
-		return
-	}
-	if other := b.otherThread(params); other != "" {
+	if other := b.otherThreadID(tid, params); other != "" {
 		if method == "turn/completed" {
 			b.onSubagentTurnCompleted(other, params)
 		}
@@ -114,14 +116,21 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 // otherThread 是通知所属的别的线程，属于主对话时为空。子代理的通知也从同一条连接来，混进来会把它的步骤、回复算到主对话里，
 // 还会在它结束时提前结束主对话这一轮。子代理自己的内容由核心读它的会话记录显示。
 func (b *bridge) otherThread(params json.RawMessage) string {
-	var p struct {
-		ThreadID string `json:"threadId"`
-	}
+	return b.otherThreadID("", params)
+}
+
+func (b *bridge) otherThreadID(tid string, params json.RawMessage) string {
 	sid := b.SessionID()
-	if json.Unmarshal(params, &p) != nil || sid == "" || p.ThreadID == sid {
+	if sid == "" {
 		return ""
 	}
-	return p.ThreadID
+	if tid == "" {
+		tid = threadIDFromParams(params)
+	}
+	if tid == "" || tid == sid {
+		return ""
+	}
+	return tid
 }
 
 // onSubagentTurnCompleted：子代理出错或被停下时 Codex 不发 subAgentActivity，只有它自己这一轮的结束通知。

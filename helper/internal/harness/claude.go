@@ -309,6 +309,8 @@ func (r claudeRecord) Search(q SearchQuery) (string, string, bool) {
 
 func (r claudeRecord) Title() string { return claudestore.ReadTitle(r.path) }
 
+func (r claudeRecord) TitleInfo() (string, bool) { return claudestore.ReadTitleInfo(r.path) }
+
 func (r claudeRecord) Image(position string) (files.RecordImage, error) {
 	mt, data, err := claudestore.ReadSessionImage(r.path, position)
 	if err != nil {

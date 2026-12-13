@@ -85,37 +85,19 @@ func (b *bridge) controlGenerateSessionTitle(reqID, description string, persist 
 
 func (b *bridge) runTitleGeneration(ctx context.Context, cancel context.CancelFunc, reqID, sid, cwd, model, effort, desc string, persist bool) {
 	defer cancel()
-	replyTitle := func(title string) {
-		b.RunOnLoop(func() {
-			if b.Closing.Load() {
-				return
-			}
-			b.ReplyControlSuccess(reqID, map[string]any{"title": title})
-		})
+	title := ""
+	if ctx.Err() == nil {
+		title = b.generateTitleOnEphemeralThread(ctx, cwd, model, effort, desc)
 	}
-	if ctx.Err() != nil {
-		replyTitle("")
-		return
-	}
-
-	title := b.generateTitleOnEphemeralThread(ctx, cwd, model, effort, desc)
-	if title == "" {
-		replyTitle("")
-		return
-	}
-
-	if persist {
+	if title != "" && persist {
 		shouldPersist := false
 		b.RunOnLoop(func() {
 			shouldPersist = !b.Closing.Load() && ctx.Err() == nil && b.SessionID() == sid && strings.TrimSpace(b.title) == ""
 		})
 		if !shouldPersist {
-			replyTitle("")
-			return
-		}
-		if _, err := b.rpc.Call("thread/name/set", map[string]any{"threadId": sid, "name": title}); err != nil {
-			replyTitle("")
-			return
+			title = ""
+		} else if _, err := b.rpc.Call("thread/name/set", map[string]any{"threadId": sid, "name": title}); err != nil {
+			title = ""
 		}
 	}
 
@@ -123,11 +105,12 @@ func (b *bridge) runTitleGeneration(ctx context.Context, cancel context.CancelFu
 		if b.Closing.Load() {
 			return
 		}
-		if ctx.Err() != nil || b.SessionID() != sid || (strings.TrimSpace(b.title) != "" && strings.TrimSpace(b.title) != title) {
-			b.ReplyControlSuccess(reqID, map[string]any{"title": ""})
-			return
+		if title != "" && (ctx.Err() != nil || b.SessionID() != sid || (strings.TrimSpace(b.title) != "" && strings.TrimSpace(b.title) != title)) {
+			title = ""
 		}
-		b.title = title
+		if title != "" {
+			b.title = title
+		}
 		b.ReplyControlSuccess(reqID, map[string]any{"title": title})
 	})
 }

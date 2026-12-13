@@ -48,6 +48,8 @@ type Caps struct {
 	PeerDelivery bool
 	// AutoTitleReeval：长对话推进后允许重新评估并更新自动生成的标题（不覆盖用户手动改名）
 	AutoTitleReeval bool
+	// ProcessAutoTitle：底层进程自身会在后台自动推送 session_title_changed，需受 AutoTitle 设置开关门控
+	ProcessAutoTitle bool
 	// RenameViaProcess：活跃会话改名优先经子进程控制请求落盘（避免与进程双写索引，并把失败回传调用方）
 	RenameViaProcess bool
 }
@@ -145,7 +147,7 @@ func (claude) DisplayName() string { return "Claude Code" }
 func (claude) NormalizeMode(mode string) string { return unaliasManual(mode) }
 
 func (claude) Caps() Caps {
-	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, AutoTitleReeval: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, AutoTitleReeval: true, ProcessAutoTitle: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
 		PermissionRules: true, PermissionExtras: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
 		SubagentDeviceModels: true, SubagentTools: true, Ultracode: true, HookToggle: sessionproto.HookToggleGlobal,

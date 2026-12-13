@@ -54,8 +54,8 @@ type SessionStore struct {
 	SessionHarness func(session, file string) string
 	// Rename 给会话记录 file 改名（追加一行 custom-title），返回实际写下的标题；可以是 nil。
 	Rename func(file, title string) (string, error)
-	// SessionTitle 轻量读取会话记录 file 当前的正式标题（不扫正文），用于外部改名后解锁刷新；可以是 nil。
-	SessionTitle func(file string) string
+	// SessionTitle 轻量读取会话记录 file 当前的正式标题及是否来自用户手动改名（不扫正文），用于外部改名后解锁刷新；可以是 nil。
+	SessionTitle func(file string) (title string, custom bool)
 	// SessionImage 取回会话记录 file 里位置 ref 的一张图（同 sessions.image），重新生成时原样重发用；可以是 nil，那时会话记录里的图发不了。
 	SessionImage func(file, ref string) (Image, error)
 	// SessionTitles 是这台主机上工作目录 cwd 里已有会话的标题，分支起标题时避开重名；可以是 nil。

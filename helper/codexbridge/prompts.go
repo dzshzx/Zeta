@@ -77,8 +77,8 @@ type pendingPrompt struct {
 }
 
 func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
-	if tid := threadIDFromParams(params); tid != "" {
-		if _, ok := b.titleThreads[tid]; ok {
+	if len(b.titleThreads) > 0 {
+		if _, ok := b.titleThreads[threadIDFromParams(params)]; ok {
 			_ = b.rpc.ReplyError(rpcID, -32601, "interactive request disabled for title generation")
 			return
 		}

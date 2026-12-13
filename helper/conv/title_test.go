@@ -264,7 +264,7 @@ func TestUnblockRefreshesTitleChangedExternally(t *testing.T) {
 	h := newHarness(t)
 	h.m.deps.Store.SessionFile = func(session string) string { return rec }
 	diskTitle := "外部改的新名"
-	h.m.deps.Store.SessionTitle = func(file string) string { return diskTitle }
+	h.m.deps.Store.SessionTitle = func(file string) (string, bool) { return diskTitle, false }
 	h.history = HistoryResult{Title: "旧名", Preview: "首句", Events: []HistoryEvent{histUser("u1", "首句")}}
 	busy := "busy"
 	h.m.deps.Coord.Occupant = func(string) sessionproto.Occupancy { return sessionproto.Occupancy{App: "cli", Status: &busy} }
