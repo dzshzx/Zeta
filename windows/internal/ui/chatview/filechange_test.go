@@ -107,3 +107,11 @@ func TestDisplayLineAndHunkStart(t *testing.T) {
 		t.Error("读不出分隔条的起始行")
 	}
 }
+
+func TestDiffCountsUsesDeferredPrecomputedTotals(t *testing.T) {
+	d := step(t, `{"kind":"tool","id":"d1","name":"Edit","status":"success","has_detail":true,"diff":{"path":"/w/big.go","numbered":true,"added":17,"removed":9,"line_count":26,"deferred":true,"hunks":null}}`).Diff
+	added, removed, total := diffCounts(d)
+	if added != 17 || removed != 9 || total != 26 {
+		t.Fatalf("deferred diffCounts = (%d,%d,%d), want (17,9,26)", added, removed, total)
+	}
+}

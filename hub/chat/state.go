@@ -123,10 +123,32 @@ var stateFields = func() map[string]int {
 	return m
 }()
 
-func applyState(s State, line []byte, full bool) (State, map[string]json.RawMessage, error) {
+func applyState(s State, line []byte, full bool, refs *stateRefCache) (State, map[string]json.RawMessage, error) {
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(line, &present); err != nil {
 		return State{}, nil, err
+	}
+	var hydrated map[string]json.RawMessage
+	if refs != nil {
+		for _, field := range []string{"commands", "models"} {
+			rawDigest, hasDigest := present[field+"_digest"]
+			if !hasDigest {
+				continue
+			}
+			var digest string
+			if json.Unmarshal(rawDigest, &digest) != nil || digest == "" {
+				continue
+			}
+			if rawVal, hasField := present[field]; hasField {
+				refs.store(field, digest, rawVal)
+			} else if cached, ok := refs.load(field, digest); ok {
+				present[field] = cached
+				if hydrated == nil {
+					hydrated = map[string]json.RawMessage{}
+				}
+				hydrated[field] = cached
+			}
+		}
 	}
 	prevHarness, prevItems := s.Harness, s.hasItems
 	if full {
@@ -140,6 +162,16 @@ func applyState(s State, line []byte, full bool) (State, map[string]json.RawMess
 		}
 	}
 	err := json.Unmarshal(line, &s)
+	if err == nil {
+		if rawCmds, ok := hydrated["commands"]; ok {
+			err = json.Unmarshal(rawCmds, &s.Commands)
+		}
+	}
+	if err == nil {
+		if rawModels, ok := hydrated["models"]; ok {
+			err = json.Unmarshal(rawModels, &s.Models)
+		}
+	}
 	s.hasItems = prevItems
 	if _, has := present["harness"]; has || s.Harness != "" {
 		s.Harness = sessionproto.NormalizeHarness(s.Harness)

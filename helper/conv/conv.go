@@ -174,6 +174,7 @@ type Conversation struct {
 
 	// lastActivity 是最近一次有动静的时刻（Unix 毫秒）：发出消息、一轮开始、输出改了列表、重试、压缩。客户端据此显示「已等待 N 秒」
 	lastActivity int64
+	stateRefs    *stateRefCache
 }
 
 // Options 是客户端按连接给出的会话推送与进程附加设置（见 docs/core.md 的 options）。
@@ -188,6 +189,8 @@ type Options struct {
 	Silent bool `json:"silent"`
 	// LeanSteps：推给这个客户端的工具步骤和确认请求只带轻量摘要，完整参数按需经 conv.tool_detail 取
 	LeanSteps bool `json:"lean_steps"`
+	// StateRefs：同连接跨对话切换时对低频静态字段（commands / models）按摘要去重，首传后仅下发摘要
+	StateRefs bool `json:"state_refs"`
 }
 
 // Spec 是打开一个对话时给的。
@@ -202,11 +205,16 @@ type Spec struct {
 	Occupant  *sessionproto.Occupancy // Blocked 时已经查到的那边的样子
 	Ultracode bool                    // 打开时会话的进程还在跑、开着 Ultracode（这边还没接上它，发消息时才接）
 	attach    *Hosted                 // 接回的托管进程（Manager.Adopt）
+	stateRefs *stateRefCache          // 同连接跨对话复用的 conv.state 静态字段缓存
 }
 
 // New 建一个对话并开始它的 goroutine；有会话记录时先在后台载入历史。
 func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	harness := sessionproto.NormalizeHarness(spec.Harness)
+	stateRefs := spec.stateRefs
+	if stateRefs == nil {
+		stateRefs = newStateRefCache()
+	}
 	c := &Conversation{
 		ID: id, deps: deps, send: send, in: make(chan func(), 256), quit: make(chan struct{}), done: make(chan struct{}),
 		cwd: spec.Cwd, title: spec.Title, preview: spec.Preview, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
@@ -215,6 +223,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		options: map[int]Options{}, holders: map[int]string{},
 		cursors: map[int]*clientCursor{},
 		usage:   usage.New(), tasks: tasks.New(),
+		stateRefs: stateRefs,
 	}
 	c.ultracode.on = spec.Ultracode
 	c.initObservers()
@@ -732,6 +741,9 @@ func (c *Conversation) sendStateToClient(client int, name string, fields map[str
 	fields["conv"] = raw(name)
 	if _, hasPrompts := fields["prompts"]; hasPrompts && len(c.prompts) > 0 && opts.LeanSteps {
 		fields["prompts"] = raw(leanPrompts(c.prompts))
+	}
+	if opts.StateRefs && c.stateRefs != nil {
+		c.stateRefs.apply(client, fields)
 	}
 	c.send(client, fields)
 }

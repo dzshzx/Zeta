@@ -28,4 +28,21 @@ class FileDiffTest {
         assertEquals(0, diff.removed)
         assertEquals(0, diff.lineCount)
     }
+
+    @Test
+    fun deferredDiffUsesPrecomputedCounts() {
+        val diff =
+            FileDiff(
+                created = false,
+                hunks = emptyList(),
+                path = "/w/large.kt",
+                deferred = true,
+                addedCount = 17,
+                removedCount = 9,
+                totalLineCount = 26,
+            )
+        assertEquals(17, diff.added)
+        assertEquals(9, diff.removed)
+        assertEquals(26, diff.lineCount)
+    }
 }

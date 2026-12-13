@@ -55,6 +55,13 @@ data class ToolLook(
     }
 }
 
+/** `tool.detail` 返回的展开详情（文本与按需延迟取回的完整 Diff）。 */
+@Immutable
+data class ToolDetailData(
+    val text: String,
+    val diff: FileDiff? = null,
+)
+
 internal data class ToolDetailCacheKey(
     val langTag: String,
     val subagentId: String,
@@ -65,12 +72,12 @@ internal data class ToolDetailCacheKey(
 
 internal class ToolDetailCache {
     private val lock = Any()
-    private val entries = HashMap<ToolDetailCacheKey, String>()
+    private val entries = HashMap<ToolDetailCacheKey, ToolDetailData>()
 
-    fun get(key: ToolDetailCacheKey): String? = synchronized(lock) { entries[key] }
+    fun get(key: ToolDetailCacheKey): ToolDetailData? = synchronized(lock) { entries[key] }
 
-    fun put(key: ToolDetailCacheKey, text: String) {
-        synchronized(lock) { entries[key] = text }
+    fun put(key: ToolDetailCacheKey, data: ToolDetailData) {
+        synchronized(lock) { entries[key] = data }
     }
 
     fun clear() {
@@ -79,8 +86,8 @@ internal class ToolDetailCache {
 }
 
 /**
- * 工具调用展开后的详情（整份参数、命令、Write 的整个文件、计划正文……），经中枢的 `tool.detail` 按界面语言算，[onResult] 在主线程上拿到。 当绑定到已打开对话且给出
- * [stepId] 或 [promptId] 时仅上传会话与编号，不回传完整 [input]；离线或兼容场景回退 [name]、[input]。
+ * 工具调用展开后的详情（整份参数、命令、Write 的整个文件、计划正文与按需延迟取回的完整 Diff），经中枢的 `tool.detail` 按界面语言算， [onResult]
+ * 在主线程上拿到。当绑定到已打开对话且给出 [stepId] 或 [promptId] 时仅上传会话与编号，不回传完整 [input]；离线或兼容场景回退 [name]、[input]。
  */
 fun HubBridge.toolDetail(
     conversation: Conversation? = null,
@@ -89,7 +96,7 @@ fun HubBridge.toolDetail(
     promptId: String = "",
     name: String = "",
     input: JsonObject? = null,
-    onResult: (String?) -> Unit,
+    onResult: (ToolDetailData?) -> Unit,
 ) {
     conversations.toolDetail(conversation, stepId, subagentId, promptId, name, input, onResult)
 }
@@ -102,7 +109,7 @@ suspend fun HubBridge.toolDetail(
     promptId: String = "",
     name: String = "",
     input: JsonObject? = null,
-): String? = suspendCancellableCoroutine { cont ->
+): ToolDetailData? = suspendCancellableCoroutine { cont ->
     toolDetail(conversation, stepId, subagentId, promptId, name, input) {
         if (cont.isActive) cont.resume(it)
     }

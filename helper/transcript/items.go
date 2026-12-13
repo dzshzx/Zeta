@@ -225,8 +225,13 @@ type Diff struct {
 	// Truncated：参数被截断过（Step 的 Clipped），对比只到截断处。
 	Truncated bool `json:"truncated,omitempty"`
 	// ReplaceAll：文件里所有相同的片段都换了（Edit 的 replace_all 一类）。
-	ReplaceAll bool   `json:"replace_all,omitempty"`
-	Hunks      []Hunk `json:"hunks"`
+	ReplaceAll bool `json:"replace_all,omitempty"`
+	// Added、Removed、LineCount：Delayed 摘要模式下由核心预填的统计行数；内联 Hunks 下可为零由端侧现算。
+	Added     int    `json:"added,omitempty"`
+	Removed   int    `json:"removed,omitempty"`
+	LineCount int    `json:"line_count,omitempty"`
+	Deferred  bool   `json:"deferred,omitempty"`
+	Hunks     []Hunk `json:"hunks"`
 }
 
 // Hunk 是一段连续的改动连同上下文。

@@ -44,6 +44,8 @@ type Options struct {
 	Silent bool `json:"silent,omitempty"`
 	// LeanSteps：推给这个客户端的条目与工具确认只保留轻量摘要（除直连手机工具外的完整参数由 conv.tool_detail 按需取）。
 	LeanSteps bool `json:"lean_steps,omitempty"`
+	// StateRefs：同连接跨对话切换时按摘要去重低频静态字段（commands / models），减少重复 conv.state 载荷。
+	StateRefs bool `json:"state_refs,omitempty"`
 }
 
 // Outgoing 是要发的一条消息（conv.send；conv.rewrite、conv.restore_code 带的新消息只看 Text、Images、Files）。

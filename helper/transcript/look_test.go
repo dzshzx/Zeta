@@ -307,6 +307,125 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 	}
 }
 
+func TestLeanStepStripsResultAndDefersLargeDiffWithoutMutatingOriginal(t *testing.T) {
+	t.Run("non-diff finished tool result is stripped and moved to detail", func(t *testing.T) {
+		orig := &Step{
+			Kind:   StepTool,
+			ID:     "b1",
+			Name:   "Bash",
+			Status: ToolSuccess,
+			Result: "big stdout output\nline2",
+		}
+		lean := LeanStepWith(orig, false, true)
+		if lean == orig {
+			t.Fatal("expected shallow copy")
+		}
+		if lean.Result != "" || !lean.ResultInDetail || !lean.HasDetail {
+			t.Fatalf("lean step = %+v, want empty Result with ResultInDetail & HasDetail", lean)
+		}
+		if orig.Result != "big stdout output\nline2" || orig.ResultInDetail || orig.HasDetail {
+			t.Fatalf("orig mutated: %+v", orig)
+		}
+	})
+
+	t.Run("result_code and running result are preserved", func(t *testing.T) {
+		withCode := &Step{Kind: StepTool, ID: "b2", Name: "Bash", Status: ToolFailed, Result: "exit 2", ResultCode: "stepShellExit"}
+		if got := LeanStepWith(withCode, false, true); got != withCode || got.Result != "exit 2" {
+			t.Fatalf("ResultCode step should stay unchanged, got %+v", got)
+		}
+		running := &Step{Kind: StepTool, ID: "b3", Name: "Bash", Status: ToolRunning, Result: "running line"}
+		if got := LeanStepWith(running, false, true); got != running || got.Result != "running line" {
+			t.Fatalf("ToolRunning step should keep Result, got %+v", got)
+		}
+	})
+
+	t.Run("small diff stays inline while large diff is deferred with counts", func(t *testing.T) {
+		smallDiff := &Diff{
+			Path:     "/w/small.go",
+			Numbered: true,
+			Hunks: []Hunk{{Lines: []DiffLine{
+				{Kind: DiffRemoved, Text: "old", Old: 1},
+				{Kind: DiffAdded, Text: "new", New: 1},
+			}}},
+		}
+		smallStep := &Step{
+			Kind:   StepTool,
+			ID:     "e1",
+			Name:   "Edit",
+			Status: ToolSuccess,
+			Result: "edited",
+			Diff:   smallDiff,
+		}
+		leanSmall := LeanStepWith(smallStep, false, true)
+		if leanSmall.Result != "" || leanSmall.ResultInDetail {
+			t.Fatalf("diff step should clear Result without ResultInDetail: %+v", leanSmall)
+		}
+		if leanSmall.Diff != smallDiff || leanSmall.Diff.Deferred || len(leanSmall.Diff.Hunks) != 1 {
+			t.Fatalf("small diff should stay inline: %+v", leanSmall.Diff)
+		}
+
+		largeLines := make([]DiffLine, LeanDiffMaxInlineLines+2)
+		for i := range largeLines {
+			if i%3 == 0 {
+				largeLines[i] = DiffLine{Kind: DiffRemoved, Text: "old", Old: i + 1}
+			} else {
+				largeLines[i] = DiffLine{Kind: DiffAdded, Text: "new", New: i + 1}
+			}
+		}
+		largeDiff := &Diff{
+			Path:       "/w/large.go",
+			Created:    false,
+			Overwrite:  true,
+			Numbered:   true,
+			Truncated:  true,
+			ReplaceAll: true,
+			Hunks:      []Hunk{{Lines: largeLines}},
+		}
+		largeStep := &Step{
+			Kind:   StepTool,
+			ID:     "e2",
+			Name:   "Edit",
+			Status: ToolSuccess,
+			Result: "ok",
+			Diff:   largeDiff,
+		}
+		leanLarge := LeanStepWith(largeStep, false, true)
+		if leanLarge.Diff == largeDiff || !leanLarge.Diff.Deferred || !leanLarge.HasDetail {
+			t.Fatalf("large diff should be deferred with HasDetail=true: %+v", leanLarge)
+		}
+		if len(leanLarge.Diff.Hunks) != 0 || leanLarge.Diff.LineCount != len(largeLines) || leanLarge.Diff.Added != 17 || leanLarge.Diff.Removed != 9 {
+			t.Fatalf("unexpected deferred counts: %+v", leanLarge.Diff)
+		}
+		if leanLarge.Diff.Path != "/w/large.go" || !leanLarge.Diff.Overwrite || !leanLarge.Diff.Numbered || !leanLarge.Diff.Truncated || !leanLarge.Diff.ReplaceAll {
+			t.Fatalf("deferred diff flags lost: %+v", leanLarge.Diff)
+		}
+		if len(largeDiff.Hunks) != 1 || largeDiff.Deferred {
+			t.Fatal("original Diff must not be mutated")
+		}
+	})
+
+	t.Run("diff exceeding inline byte budget is also deferred", func(t *testing.T) {
+		byteHeavy := &Diff{
+			Path:  "/w/wide.txt",
+			Hunks: []Hunk{{Lines: []DiffLine{{Kind: DiffAdded, Text: strings.Repeat("x", LeanDiffMaxInlineBytes+1), New: 1}}}},
+		}
+		it := &Item{
+			Kind: KindWork,
+			Steps: []*Step{{
+				Kind:   StepTool,
+				ID:     "w-wide",
+				Name:   "Write",
+				Status: ToolSuccess,
+				Diff:   byteHeavy,
+			}},
+		}
+		leanIt := LeanItem(it, false, true)
+		if leanIt == it || !leanIt.Steps[0].Diff.Deferred || leanIt.Steps[0].Diff.LineCount != 1 || leanIt.Steps[0].Diff.Added != 1 {
+			t.Fatalf("byte-heavy diff should be deferred via LeanItem: %+v", leanIt.Steps[0].Diff)
+		}
+	})
+}
+
 func TestStepRevIncrementsOnStepMutation(t *testing.T) {
 	r := New("")
 	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{

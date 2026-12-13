@@ -181,22 +181,36 @@ fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
             }
         },
     ) {
-        FileChangeCard(diff, header = false, images = step.images)
+        FileChangeCard(
+            diff = diff,
+            header = false,
+            images = step.images,
+            stepId = step.id,
+            running = step.running,
+        )
     }
 }
 
 @Composable
 fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
     val changes = steps.mapNotNull {
-        (it as? ToolStep)?.let { step -> step.diff?.let { diff -> diff to step.images } }
+        (it as? ToolStep)?.let { step ->
+            step.diff?.let { diff -> Triple(step, diff, step.images) }
+        }
     }
     if (changes.isEmpty()) return
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        changes.take(CollapsedCards).forEach { (diff, images) ->
-            FileChangeCard(diff, header = true, images = images)
+        changes.take(CollapsedCards).forEach { (step, diff, images) ->
+            FileChangeCard(
+                diff = diff,
+                header = true,
+                images = images,
+                stepId = step.id,
+                running = step.running,
+            )
         }
         if (changes.size > CollapsedCards) {
             FoldToggleRow(
@@ -236,17 +250,20 @@ fun FileChangeCard(
     header: Boolean,
     modifier: Modifier = Modifier,
     images: List<ImageRef> = emptyList(),
+    stepId: String = "",
+    running: Boolean = false,
 ) {
     var open by
         rememberSaveable(diff.path, diff.lineCount, diff.added, header) {
             mutableStateOf(!header)
         }
+    val resolved = rememberToolDiff(stepId = stepId, diff = diff, running = running, load = open)
     Column(
         modifier = modifier.fillMaxWidth().nestedBlock(),
     ) {
-        FileChangeCardTop(diff, header, open) { open = !open }
+        FileChangeCardTop(resolved.diff, header, open) { open = !open }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            FileChangeCardBody(diff, header, images)
+            FileChangeCardBody(resolved.diff, header, images, loading = resolved.loading)
         }
     }
 }
@@ -263,15 +280,32 @@ private fun FileChangeCardTop(
 }
 
 @Composable
-private fun FileChangeCardBody(diff: FileDiff, header: Boolean, images: List<ImageRef>) {
+private fun FileChangeCardBody(
+    diff: FileDiff,
+    header: Boolean,
+    images: List<ImageRef>,
+    loading: Boolean = false,
+) {
     Column {
         if (header) {
             WorkCardDivider()
             FilePathBar(path = diff.path)
         }
-        ChangeBody(diff)
+        if (diff.deferred) {
+            DeferredDiffNote(loading = loading)
+        } else {
+            ChangeBody(diff)
+        }
         images.forEach { ChatImage(it) }
     }
+}
+
+@Composable
+private fun DeferredDiffNote(loading: Boolean) {
+    SmallNote(
+        if (loading) Strings.commonReading() else Strings.chatNoChanges(),
+        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+    )
 }
 
 @Composable

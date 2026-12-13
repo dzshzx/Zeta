@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -40,6 +41,11 @@ type (
 	// TextReply 是返回单段文本的方法应答（如 license、math.source）。
 	TextReply struct {
 		Text string `json:"text"`
+	}
+	// ToolDetailReply 是 tool.detail 的应答：携带文本详情与（可选）完整 Diff。
+	ToolDetailReply struct {
+		Text string      `json:"text"`
+		Diff *items.Diff `json:"diff,omitempty"`
 	}
 	// PathReply 是返回文件路径的方法应答（如 diag.export）。
 	PathReply struct {

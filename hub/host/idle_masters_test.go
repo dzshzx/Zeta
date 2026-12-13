@@ -41,7 +41,7 @@ func TestCloseIdleDebianMastersSilentWithoutKick(t *testing.T) {
 			if opens.Add(1) == 1 {
 				return sshlink.NewProcess(
 					nopWriteCloser{io.Discard},
-					strings.NewReader(`{"type":"zeta_hello","protocol":3,"hostname":"box"}`+"\n"),
+					strings.NewReader(`{"type":"zeta_hello","protocol":4,"hostname":"box"}`+"\n"),
 					strings.NewReader(""),
 					func() int { return 0 },
 					func() {},

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
+import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
@@ -27,7 +28,10 @@ import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionOption
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.ToolStatus
+import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -39,6 +43,7 @@ import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -700,5 +705,109 @@ class PromptSheetTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText(Strings.composerAllow()).assertIsDisplayed()
         compose.onNodeWithText(Strings.composerDeny()).assertIsDisplayed()
+    }
+
+    @Test
+    fun deferredDiffShowsCountsCollapsedAndHydratesOnExpand() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val detailCalls = AtomicInteger(0)
+        transport.onCall("tool.detail") {
+            detailCalls.incrementAndGet()
+            buildJsonObject {
+                put("text", "/w/big.kt\n\ncode")
+                put(
+                    "diff",
+                    buildJsonObject {
+                        put("path", "/w/big.kt")
+                        put("numbered", true)
+                        put(
+                            "hunks",
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put(
+                                            "lines",
+                                            buildJsonArray {
+                                                add(
+                                                    buildJsonObject {
+                                                        put("kind", "added")
+                                                        put("text", "val hydrated = true")
+                                                        put("new", 1)
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }
+        }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.conversations.current.ensureOpened()
+        runtime.bridge.flush()
+        awaitMain { runtime.bridge.convIdOf(runtime.conversations.current) != null }
+        val deferred =
+            FileDiff(
+                created = false,
+                hunks = emptyList(),
+                path = "/w/big.kt",
+                numbered = true,
+                deferred = true,
+                addedCount = 17,
+                removedCount = 9,
+                totalLineCount = 26,
+            )
+        runtime.showChat(
+            "延迟 Diff",
+            listOf(
+                UserItem("u1", "改文件"),
+                WorkItem(
+                    id = "w-defer",
+                    steps =
+                        listOf(
+                            ToolStep(
+                                id = "edit-defer",
+                                name = "Edit",
+                                input = null,
+                                status = ToolStatus.Success,
+                                result = "",
+                                look =
+                                    ToolLook(
+                                        icon = "edit",
+                                        title = "修改 big.kt",
+                                        path = "/w/big.kt",
+                                        hasDetail = true,
+                                    ),
+                                diff = deferred,
+                            ),
+                        ),
+                ),
+            ),
+        )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("+17").assertIsDisplayed()
+        compose.onNodeWithText("−9").assertIsDisplayed()
+        assertEquals("折叠时不应请求 tool.detail", 0, detailCalls.get())
+
+        compose.onNodeWithText("big.kt").performClick()
+        awaitUi(5_000) { detailCalls.get() == 1 }
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("val hydrated = true").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

@@ -149,21 +149,34 @@ private fun conversationLinksOf(arr: JsonArray?): List<ConversationLink> =
         )
     }
 
-private fun fileDiffOf(o: JsonObject): FileDiff =
-    FileDiff(
+internal fun fileDiffOf(o: JsonObject): FileDiff {
+    val deferred = o.bool("deferred") == true
+    val hunks =
+        o.arr("hunks").orEmpty().mapNotNull { hunk ->
+            (hunk as? JsonObject)?.let {
+                DiffHunk(it.arr("lines").orEmpty().mapNotNull(::diffLineOf))
+            }
+        }
+    val added = o.int("added")
+    val removed = o.int("removed")
+    val lineCount = o.int("line_count")
+    val useCounts =
+        deferred ||
+            (hunks.isEmpty() && ((added ?: 0) > 0 || (removed ?: 0) > 0 || (lineCount ?: 0) > 0))
+    return FileDiff(
         created = o.bool("created") == true,
         path = o.str("path").orEmpty(),
         overwrite = o.bool("overwrite") == true,
         numbered = o.bool("numbered") == true,
         truncated = o.bool("truncated") == true,
         replaceAll = o.bool("replace_all") == true,
-        hunks =
-            o.arr("hunks").orEmpty().mapNotNull { hunk ->
-                (hunk as? JsonObject)?.let {
-                    DiffHunk(it.arr("lines").orEmpty().mapNotNull(::diffLineOf))
-                }
-            },
+        hunks = hunks,
+        deferred = deferred,
+        addedCount = if (useCounts) added else null,
+        removedCount = if (useCounts) removed else null,
+        totalLineCount = if (useCounts) lineCount else null,
     )
+}
 
 /** 对比里的一行；Go 核心把不适用的行号（0）省掉，读成 null。 */
 private fun diffLineOf(element: JsonElement): DiffLine? {

@@ -738,3 +738,52 @@ func TestReadSinceMergesAppendRunsPerItemWithoutTouchingLog(t *testing.T) {
 		t.Fatalf("条目 b 的文字 %q", text)
 	}
 }
+
+func TestStateRefsHydratesAcrossConversationsAndClearsOnDisconnect(t *testing.T) {
+	link := &fakeLink{}
+	client := NewClient(link, nil)
+	conv1, err := client.Open(context.Background(), Spec{Cwd: "/w1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv2, err := client.Open(context.Background(), Spec{Cwd: "/w2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// First conversation receives full commands + models along with digests.
+	client.Handle(line(`{"type":"conv.state","conv":"` + conv1.Name() + `","full":true,"commands":[{"name":"review","description":"Code review"}],"commands_digest":"aaaa1111bbbb2222","models":[{"value":"claude-opus-4-6","displayName":"Claude Opus 4.6"}],"models_digest":"cccc3333dddd4444"}`))
+	st1 := conv1.State()
+	if len(st1.Commands) != 1 || st1.Commands[0].Name != "review" || len(st1.Models) != 1 || st1.Models[0].Value != "claude-opus-4-6" {
+		t.Fatalf("conv1 state not decoded: %+v", st1)
+	}
+
+	// Second conversation on the same connection receives only digests -> hydrated from connection cache.
+	client.Handle(line(`{"type":"conv.state","conv":"` + conv2.Name() + `","full":true,"commands_digest":"aaaa1111bbbb2222","models_digest":"cccc3333dddd4444"}`))
+	st2 := conv2.State()
+	if len(st2.Commands) != 1 || st2.Commands[0].Name != "review" || len(st2.Models) != 1 || st2.Models[0].Value != "claude-opus-4-6" {
+		t.Fatalf("conv2 state not hydrated from client ref cache: %+v", st2)
+	}
+
+	// Delta with empty list clears commands, then digest-only delta restores and bumps Revs.Commands & Revs.Composer.
+	uBefore := conv2.ReadSince(0, 0, true)
+	client.Handle(line(`{"type":"conv.state","conv":"` + conv2.Name() + `","commands":[]}`))
+	if len(conv2.State().Commands) != 0 {
+		t.Fatalf("expected commands cleared: %+v", conv2.State().Commands)
+	}
+	uCleared := conv2.ReadSince(uBefore.ItemSeq, uBefore.TurnSeq, false)
+	client.Handle(line(`{"type":"conv.state","conv":"` + conv2.Name() + `","commands_digest":"aaaa1111bbbb2222","models_digest":"cccc3333dddd4444"}`))
+	uRestored := conv2.ReadSince(uCleared.ItemSeq, uCleared.TurnSeq, false)
+	if len(conv2.State().Commands) != 1 || conv2.State().Commands[0].Name != "review" {
+		t.Fatalf("expected commands hydrated on delta: %+v", conv2.State().Commands)
+	}
+	if uRestored.Revs.Commands <= uCleared.Revs.Commands || uRestored.Revs.Composer <= uCleared.Revs.Composer {
+		t.Fatalf("hydrated delta should bump Commands & Composer revs: before=%+v after=%+v", uCleared.Revs, uRestored.Revs)
+	}
+
+	// Disconnect clears per-connection stateRefs cache.
+	client.Disconnected()
+	if _, ok := client.stateRefs.load("commands", "aaaa1111bbbb2222"); ok {
+		t.Fatal("Disconnected must clear stateRefs cache")
+	}
+}

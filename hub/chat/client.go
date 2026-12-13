@@ -7,6 +7,7 @@
 package chat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log"
@@ -26,11 +27,77 @@ type Client struct {
 	notify func()
 
 	reopenSem chan struct{}
+	stateRefs *stateRefCache
 
 	mu     sync.Mutex
 	seq    int
 	convs  map[string]*Conversation
 	events Events
+}
+
+const maxStateRefEntries = 128
+
+type stateRefKey struct {
+	field  string
+	digest string
+}
+
+// stateRefCache 保存本条连接收过的低频静态元数据（commands / models）原文，
+// 供 conv.state 在仅下发 *_digest 时直接回填，断线（Disconnected）时清空。
+type stateRefCache struct {
+	mu    sync.Mutex
+	byKey map[stateRefKey]json.RawMessage
+	order []stateRefKey
+}
+
+func newStateRefCache() *stateRefCache {
+	return &stateRefCache{byKey: map[stateRefKey]json.RawMessage{}}
+}
+
+func (sc *stateRefCache) store(field, digest string, raw json.RawMessage) {
+	if sc == nil || digest == "" || len(raw) == 0 {
+		return
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if sc.byKey == nil {
+		sc.byKey = map[stateRefKey]json.RawMessage{}
+	}
+	k := stateRefKey{field: field, digest: digest}
+	cp := bytes.Clone(raw)
+	if _, exists := sc.byKey[k]; exists {
+		sc.byKey[k] = cp
+		return
+	}
+	if len(sc.order) >= maxStateRefEntries {
+		evict := sc.order[0]
+		copy(sc.order, sc.order[1:])
+		sc.order[len(sc.order)-1] = k
+		delete(sc.byKey, evict)
+	} else {
+		sc.order = append(sc.order, k)
+	}
+	sc.byKey[k] = cp
+}
+
+func (sc *stateRefCache) load(field, digest string) (json.RawMessage, bool) {
+	if sc == nil || digest == "" {
+		return nil, false
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	raw, ok := sc.byKey[stateRefKey{field: field, digest: digest}]
+	return raw, ok
+}
+
+func (sc *stateRefCache) clear() {
+	if sc == nil {
+		return
+	}
+	sc.mu.Lock()
+	clear(sc.byKey)
+	sc.order = nil
+	sc.mu.Unlock()
 }
 
 // SetEvents 设置结构化生命周期与手机工具事件回调（桌面版不调用时保持零行为变化）。
@@ -56,6 +123,7 @@ func NewClient(link coreapi.Caller, notify func()) *Client {
 		api:       coreapi.New(link),
 		notify:    notify,
 		reopenSem: make(chan struct{}, 1),
+		stateRefs: newStateRefCache(),
 		convs:     map[string]*Conversation{},
 	}
 }
@@ -115,8 +183,9 @@ func (c *Client) Conversations() []*Conversation {
 	return out
 }
 
-// Disconnected：连接断了。各对话标成没连上，等 Reconnected。
+// Disconnected：连接断了。清空按连接缓存的状态去重表，各对话标成没连上，等 Reconnected。
 func (c *Client) Disconnected() {
+	c.stateRefs.clear()
 	for _, conv := range c.Conversations() {
 		conv.disconnected()
 	}

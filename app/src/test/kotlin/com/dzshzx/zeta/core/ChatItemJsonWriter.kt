@@ -190,6 +190,12 @@ private fun fileDiffJson(diff: FileDiff): JsonObject = buildJsonObject {
     put("numbered", diff.numbered)
     put("truncated", diff.truncated)
     put("replace_all", diff.replaceAll)
+    if (diff.deferred) {
+        put("added", diff.added)
+        put("removed", diff.removed)
+        put("line_count", diff.lineCount)
+        put("deferred", true)
+    }
     put("hunks", JsonArray(diff.hunks.map { JsonObject(mapOf("lines" to diffLinesJson(it))) }))
 }
 

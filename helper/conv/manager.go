@@ -37,6 +37,7 @@ type Manager struct {
 
 	activity         map[*Conversation]sessionActivity
 	activityWatchers map[int]bool
+	stateRefs        *stateRefCache
 
 	stopOnce  sync.Once
 	stopSweep chan struct{}
@@ -48,6 +49,7 @@ func NewManager(deps Deps, send Send) *Manager {
 	m := &Manager{deps: deps, send: send, all: map[*Conversation]bool{}, bySession: map[string]*Conversation{},
 		byName: map[int]map[string]*Conversation{}, activity: map[*Conversation]sessionActivity{},
 		activityWatchers: map[int]bool{},
+		stateRefs:        newStateRefCache(),
 		stopSweep:        make(chan struct{}), sweepDone: make(chan struct{})}
 	m.deps.Coord.SessionChanged = m.sessionChanged
 	m.deps.Coord.ActivityChanged = m.activityChanged
@@ -434,7 +436,7 @@ func (m *Manager) open(client int, r request) error {
 		}
 		m.seq++
 		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: cwd, Title: r.Title, Preview: r.Preview,
-			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode}, m.deps, m.send)
+			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode, stateRefs: m.stateRefs}, m.deps, m.send)
 		m.all[c] = true
 		if r.Session != "" {
 			m.bySession[r.Session] = c
@@ -533,6 +535,7 @@ func (m *Manager) Gone(client int) {
 	delete(m.byName, client)
 	delete(m.activityWatchers, client)
 	m.mu.Unlock()
+	m.stateRefs.gone(client)
 	for name, c := range held {
 		m.release(client, name, c)
 	}

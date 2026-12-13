@@ -216,7 +216,7 @@ func TestDebianRunEnvSharedFoldersAndStreamingServe(t *testing.T) {
 	ev := newEvents()
 	srv := StartServe(ServeOptions{
 		Open: func(ctx context.Context) (*sshlink.Process, error) {
-			return shell.StartPlain(`echo '{"type":"zeta_hello","protocol":3,"hostname":"phone"}'; cat`)
+			return shell.StartPlain(`echo '{"type":"zeta_hello","protocol":4,"hostname":"phone"}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,

@@ -22,6 +22,9 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 			nextErr = nil
 			return nil, err
 		}
+		if m["step_id"] == "diff-1" {
+			return json.RawMessage(`{"text":"/w/big.go\n\ncode","diff":{"path":"/w/big.go","created":true,"numbered":true,"added":2,"line_count":2,"hunks":[{"lines":[{"kind":"added","text":"a","new":1},{"kind":"added","text":"b","new":2}]}]}}`), nil
+		}
 		return json.RawMessage(`{"text":"/w/a.txt\n\nline1"}`), nil
 	})
 
@@ -34,8 +37,12 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 
 	stepLoad := f.hub.ToolDetailLoader(ch.Backend, ch.Conv, "")
 	got, err := stepLoad("step-1", "en")
-	if err != nil || got != "/w/a.txt\n\nline1" {
-		t.Fatalf("主对话步骤详情：%q err=%v", got, err)
+	if err != nil || got.Text != "/w/a.txt\n\nline1" || got.Diff != nil {
+		t.Fatalf("主对话步骤详情：%+v err=%v", got, err)
+	}
+	diffRes, err := stepLoad("diff-1", "en")
+	if err != nil || diffRes.Diff == nil || diffRes.Diff.Deferred || len(diffRes.Diff.Hunks) != 1 || diffRes.Diff.Path != "/w/big.go" {
+		t.Fatalf("带 Diff 的步骤详情：%+v err=%v", diffRes, err)
 	}
 	subLoad := f.hub.ToolDetailLoader(ch.Backend, ch.Conv, "agent-7")
 	if _, err := subLoad("step-2", "zh-Hans"); err != nil {
@@ -45,17 +52,17 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 	if _, err := promptLoad("req-9", "en"); err != nil {
 		t.Fatalf("确认详情：%v", err)
 	}
-	if len(seen) != 3 {
-		t.Fatalf("调用次数 = %d，want 3", len(seen))
+	if len(seen) != 4 {
+		t.Fatalf("调用次数 = %d，want 4", len(seen))
 	}
 	if seen[0]["key"] != "k1" || seen[0]["step_id"] != "step-1" || seen[0]["lang"] != "en" {
 		t.Errorf("主对话步骤参数：%v", seen[0])
 	}
-	if seen[1]["key"] != "k1" || seen[1]["step_id"] != "step-2" || seen[1]["subagent_id"] != "agent-7" || seen[1]["lang"] != "zh-Hans" {
-		t.Errorf("子代理参数：%v", seen[1])
+	if seen[2]["key"] != "k1" || seen[2]["step_id"] != "step-2" || seen[2]["subagent_id"] != "agent-7" || seen[2]["lang"] != "zh-Hans" {
+		t.Errorf("子代理参数：%v", seen[2])
 	}
-	if seen[2]["key"] != "k1" || seen[2]["prompt_id"] != "req-9" || seen[2]["lang"] != "en" {
-		t.Errorf("确认参数：%v", seen[2])
+	if seen[3]["key"] != "k1" || seen[3]["prompt_id"] != "req-9" || seen[3]["lang"] != "en" {
+		t.Errorf("确认参数：%v", seen[3])
 	}
 
 	nextErr = errors.New("disconnected")
