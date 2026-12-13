@@ -129,7 +129,7 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 		widget.FoldChevronProgress(c, p.Progress(), 16)
 	})
 	ch.recordRunningStep(s, trigger)
-	panel := p.Panel(func() { ch.changeCard(c, s, v, false) })
+	panel := p.Panel(func() { ch.changeCard(c, s.ID, s.Images, v, false) })
 	if panel.Valid() {
 		panel.FillWidth().Padding(0, 0, 8, 25)
 	}
@@ -154,7 +154,7 @@ func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *b
 	}
 	ui.Column(c).FillWidth().Gap(8).Padding(0, 14, 10, 14).Children(func() {
 		for _, s := range shown {
-			ui.Column(c.Key(s.ID)).FillWidth().Children(func() { ch.changeCard(c, s, ch.changeView(s), true) })
+			ui.Column(c.Key(s.ID)).FillWidth().Children(func() { ch.changeCard(c, s.ID, s.Images, ch.changeView(s), true) })
 		}
 		if count > collapsedCards {
 			widget.TextButton(c, locales.ChatMoreChanges(count-collapsedCards)).AlignSelf(ui.Start).OnClick(func() {
@@ -179,21 +179,21 @@ func changeCounts(c *ui.Context, v *changeView) {
 
 // changeCard 是一处文件改动的红绿对比。header 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数，点它展开或收起
 // 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露前 previewLines 行。
-func (ch *Chat) changeCard(c *ui.Context, s items.Step, v *changeView, header bool) {
+func (ch *Chat) changeCard(c *ui.Context, id string, images []items.Image, v *changeView, header bool) {
 	k := widget.Of(c)
 	body := func(label string) {
 		if bar := filePathBar(c, v.change.Path, label); bar.Valid() {
 			bar.Padding(4, 6, 2, 10)
 		}
 		changeBody(c, v, ch.wrapLines())
-		ch.stepImages(c, s)
+		ch.stepImages(c, images)
 	}
 	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column(c)).FillWidth().Clip().Children(func() {
 		if !header {
 			body(diffLabel(v.change))
 			return
 		}
-		p := ui.CollapsibleBase(c, ch.editOpen(s.ID))
+		p := ui.CollapsibleBase(c, ch.editOpen(id))
 		if p.Trigger.Changed() {
 			ch.list.HoldPlace()
 		}

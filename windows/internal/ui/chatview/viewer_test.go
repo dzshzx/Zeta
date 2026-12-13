@@ -197,12 +197,7 @@ func TestToolImagesOfAGroup(t *testing.T) {
 	pictures := func(want int) []ui.Rect {
 		t.Helper()
 		settleImages(ch, tt)
-		var shown []ui.Rect
-		for _, a := range tt.AccessAll() {
-			if a.Role == ui.RoleImage && a.Name == "图片" {
-				shown = append(shown, a.Bounds)
-			}
-		}
+		shown := uitest.ImageBounds(tt)
 		if len(shown) != want {
 			t.Fatalf("显示了 %d 张图，期望 %d 张", len(shown), want)
 		}

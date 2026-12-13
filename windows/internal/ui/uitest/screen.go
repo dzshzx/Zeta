@@ -127,6 +127,17 @@ func Buttons(tt *ui.Tester, name string) []ui.AccessInfo {
 	return out
 }
 
+// ImageBounds 按无障碍节点顺序返回聊天中标为“图片”的各张图的位置。
+func ImageBounds(tt *ui.Tester) []ui.Rect {
+	var out []ui.Rect
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RoleImage && a.Name == "图片" {
+			out = append(out, a.Bounds)
+		}
+	}
+	return out
+}
+
 // Menu 右键写着 row 的那处，在弹出的菜单里选 item。
 func Menu(t testing.TB, tt *ui.Tester, row, item string) {
 	t.Helper()
