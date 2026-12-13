@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -127,11 +128,12 @@ func Buttons(tt *ui.Tester, name string) []ui.AccessInfo {
 	return out
 }
 
-// ImageBounds 按无障碍节点顺序返回聊天中标为“图片”的各张图的位置。
+// ImageBounds 按无障碍节点顺序返回聊天中各张图片的位置。
 func ImageBounds(tt *ui.Tester) []ui.Rect {
 	var out []ui.Rect
+	label := locales.ChatImage()
 	for _, a := range tt.AccessAll() {
-		if a.Role == ui.RoleImage && a.Name == "图片" {
+		if a.Role == ui.RoleImage && a.Name == label {
 			out = append(out, a.Bounds)
 		}
 	}
