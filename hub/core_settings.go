@@ -29,7 +29,8 @@ func (h *Hub) coreState(id string) *coreSettingsState {
 	return st
 }
 
-func (h *Hub) coreSettingsReceived(id string, snap sessionproto.CoreSettings) {
+// ReceiveCoreSettings 应用从目标主机核心读回、写入返回或实时推送的最新核心设置，并在本地仍有未迁移旧键时以 if_unset 异步补迁。主线程调用。
+func (h *Hub) ReceiveCoreSettings(id string, snap sessionproto.CoreSettings) {
 	h.ApplyCoreSettings(id, snap)
 	h.migrateLegacyCoreSettings(id)
 }
@@ -44,12 +45,6 @@ func (h *Hub) ApplyCoreSettings(id string, snap sessionproto.CoreSettings) {
 	if changed {
 		h.revs.Devices++
 	}
-}
-
-// CommitCoreSettings 在向目标主机核心写入或确认最新核心设置后，清理本地旧版残留键并更新中枢缓存。主线程调用。
-func (h *Hub) CommitCoreSettings(id string, snap sessionproto.CoreSettings) {
-	h.ClearLegacyHostSettings(id)
-	h.ApplyCoreSettings(id, snap)
 }
 
 // RecordAutoCompact 记录最近从目标主机 CLI 配置文件读写到的 autoCompactEnabled 状态。主线程调用。
@@ -225,7 +220,8 @@ func (h *Hub) migrateLegacyCoreSettings(id string) {
 				log.Printf("zeta: 主机设置没迁到「%s」：%v", h.Name(id), err)
 				return
 			}
-			h.CommitCoreSettings(id, snap)
+			h.ClearLegacyHostSettings(id)
+			h.ApplyCoreSettings(id, snap)
 		}
 	})
 }

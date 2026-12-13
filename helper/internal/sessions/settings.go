@@ -15,6 +15,9 @@ import (
 type SettingsHandler struct {
 	store *sysops.SettingsStore
 
+	// sendMu 串行化 Update+broadcast 与订阅初始 Read+Send，避免并发修改/首推在客户端侧乱序覆写；
+	// clients 的增删另由 mu 保护，确保客户端断开（Gone）不会因慢发送而阻塞。
+	sendMu  sync.Mutex
 	mu      sync.Mutex
 	clients map[*core.Client]struct{}
 }
@@ -35,12 +38,14 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		if err := json.Unmarshal(r.Raw, &patch); err != nil {
 			return nil, errors.New("bad params: " + err.Error())
 		}
+		h.sendMu.Lock()
 		snap, changed, err := h.store.Update(patch)
+		if err == nil && changed {
+			h.broadcast(snap)
+		}
+		h.sendMu.Unlock()
 		if err != nil {
 			return nil, err
-		}
-		if changed {
-			h.broadcast(snap)
 		}
 		return snap, nil
 	case "system.settings_watch":
@@ -57,9 +62,11 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 			h.remove(c)
 			return map[string]any{}, nil
 		}
+		h.sendMu.Lock()
 		h.add(c)
 		snap := h.store.Read()
 		_ = c.Send(sessionproto.CoreSettingsPush{Type: "system.settings", Settings: snap})
+		h.sendMu.Unlock()
 		return map[string]any{}, nil
 	default:
 		return nil, errors.New("unknown method: " + r.Method)

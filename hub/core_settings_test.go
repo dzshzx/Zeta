@@ -68,3 +68,61 @@ func TestLegacyHostSettingsAutoMigrateToCoreOnFirstPush(t *testing.T) {
 		t.Fatalf("迁移后 Hub.Host 仍应返回核心默认目录：%+v", x)
 	}
 }
+
+func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.T) {
+	dir := t.TempDir()
+	s, err := settings.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	hostID := "r-unwatched"
+	if err := s.SetHosts([]sshlink.Host{{
+		ID:         hostID,
+		Target:     "u@box",
+		Home:       "/home/u",
+		DefaultCwd: "/home/u/legacy",
+		Via:        sshlink.ViaDirect,
+		HostKey:    d.HostKey(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store().SetStrings("remoteClaude", []string{
+		hostID + "/defaultHarness=agy",
+		hostID + "/autoTitle=false",
+		hostID + "/autoCompactPercent=65",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	h := New(s, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
+	// 不调用 h.Start()，模拟未在侧栏监听的设备直接被打开设备页读取或单字段修改（如改了 defaultCwd）
+	d.PushSettings(hostID, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "/home/u/new",
+		IdleMinutes:    10,
+	})
+	h.ReceiveCoreSettings(hostID, d.CoreSettings(hostID))
+
+	got := d.CoreSettings(hostID)
+	if got.DefaultCwd != "/home/u/new" {
+		t.Fatalf("已显式设置的 default_cwd 不应被旧值覆盖，实际 %q", got.DefaultCwd)
+	}
+	if got.DefaultHarness != sessionproto.HarnessAgy || got.AutoTitle || got.AutoCompactPercent != 65 {
+		t.Fatalf("其余未迁旧字段应经 if_unset 补迁到核心，而非被提前擦除：%+v", got)
+	}
+	if left := s.Store().StringsOr("remoteClaude", nil); len(left) != 0 {
+		t.Fatalf("补迁完成后本地 remoteClaude 应清空，实际 %v", left)
+	}
+
+	// 更改主机连接目标后应失效旧主机的核心设置缓存
+	x, _ := h.Host(hostID)
+	x.Target = "u@other-box"
+	if err := h.UpdateHost(x); err != nil {
+		t.Fatal(err)
+	}
+	if _, ready := h.CoreSettings(hostID); ready {
+		t.Fatalf("更改连接目标后 CoreSettings ready 应为 false")
+	}
+}

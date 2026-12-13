@@ -50,15 +50,19 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         }
     }
     LaunchedEffect(backend, ready, reloads, bridge) {
-        if (ready && (pushedMinutes == null || reloads > 0))
-            runConfig(
-                {
-                    (bridge ?: throw ServeError(Strings.coreNotConnected())).idleMinutes(backend)
-                },
-            ) { result ->
-                result.getOrNull()?.let { minutes = it }
-                failure = result.exceptionOrNull()?.problem()
+        if (!ready) {
+            failure = null
+            return@LaunchedEffect
+        }
+        runConfig(
+            { (bridge ?: throw ServeError(Strings.coreNotConnected())).idleMinutes(backend) },
+        ) { result ->
+            result.getOrNull()?.let {
+                minutes = it
+                deviceSettings.applyLocalIdleMinutes(backend, it)
             }
+            failure = result.exceptionOrNull()?.problem()
+        }
     }
     val current = minutes
     val hostError = problem ?: hostProblem(deviceSettings, backend)?.text
@@ -80,12 +84,12 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         title = Strings.settingsIdleTimeout(),
         summary = if (current != null) null else hostError ?: Strings.commonReading(),
         startAction = {
-            SettingsIcon(MiuixSymbolIcons.Timer, enabled = current != null)
+            SettingsIcon(MiuixSymbolIcons.Timer, enabled = ready && current != null)
         },
         items = choices.map(::idleLabel),
         selectedIndex = choices.indexOf(current),
         unknownValue = "",
-        enabled = current != null,
+        enabled = ready && current != null,
         onSelectedIndexChange = { index ->
             val pick = choices[index]
             scope.runConfig(
@@ -97,7 +101,10 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
                 },
             ) { result ->
                 result
-                    .onSuccess { minutes = it }
+                    .onSuccess {
+                        minutes = it
+                        deviceSettings.applyLocalIdleMinutes(backend, it)
+                    }
                     .onFailure {
                         context.showToast(
                             Strings.settingsDefaultsChangeFailed(it.problem()),

@@ -401,6 +401,7 @@ func watchNeedsRebuild(w io.Closer, hasProblem bool) bool {
 func (h *Hub) clearLocal() {
 	had := h.local != nil
 	h.local = nil
+	delete(h.coreSettings, settings.Local)
 	if h.localEnv != nil {
 		h.localEnv.SetLocal(nil)
 	}
@@ -435,6 +436,7 @@ func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 	h.revs.Problem++
 	h.revs.Side++
 	if changedConn {
+		delete(h.coreSettings, settings.Local)
 		h.DropDebianConversations()
 	}
 	if h.started {
@@ -657,7 +659,7 @@ func (h *Hub) watch(id string) {
 		Settings: func(s sessionproto.CoreSettings) {
 			h.post(func() {
 				if current() {
-					h.coreSettingsReceived(id, s)
+					h.ReceiveCoreSettings(id, s)
 				}
 			})
 		},
@@ -1009,6 +1011,9 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	saveErr := h.setHosts(hosts)
 	h.revs.Devices++
 	if hostConnChanged(old, x) {
+		if old.Target != x.Target || old.Via != x.Via {
+			delete(h.coreSettings, x.ID)
+		}
 		h.unwatch(x.ID)
 		h.closeConn(x.ID)
 		h.closeBulk(x.ID)

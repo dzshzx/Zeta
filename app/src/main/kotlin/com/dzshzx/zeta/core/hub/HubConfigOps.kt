@@ -14,6 +14,7 @@ import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonElement
@@ -31,6 +32,8 @@ import kotlinx.serialization.json.put
 class HubConfigOps
 internal constructor(
     private val deviceSettings: DeviceSettingsStore?,
+    private val isForeground: () -> Boolean = { false },
+    private val toast: (String, Boolean) -> Unit = { _, _ -> },
     private val runtime: HubBridgeRuntime,
 ) {
     private val fallbackWriteGens = SettingsWriteGenerations()
@@ -38,6 +41,24 @@ internal constructor(
         get() = deviceSettings?.writeGens ?: fallbackWriteGens
 
     private val queuedRefreshGen = AtomicLong(NO_REFRESH_QUEUED)
+    private val pendingLocalClaudeWrites = ConcurrentHashMap<String, AtomicInteger>()
+    private val pendingDefaultHarnessWrites = ConcurrentHashMap<String, AtomicInteger>()
+
+    internal fun hasPendingLocalClaudeWrite(backend: String): Boolean =
+        (pendingLocalClaudeWrites[backend]?.get() ?: 0) > 0
+
+    internal fun hasPendingDefaultHarnessWrite(backend: String): Boolean =
+        (pendingDefaultHarnessWrites[backend]?.get() ?: 0) > 0
+
+    private fun incPending(map: ConcurrentHashMap<String, AtomicInteger>, key: String) {
+        map.computeIfAbsent(key) { AtomicInteger(0) }.incrementAndGet()
+    }
+
+    private fun decPending(map: ConcurrentHashMap<String, AtomicInteger>, key: String) {
+        map[key]?.let { counter ->
+            if (counter.decrementAndGet() <= 0) map.remove(key, counter)
+        }
+    }
 
     internal fun onStarted() {
         if (!runtime.closed.get() && deviceSettings != null) refreshPrefs()
@@ -163,9 +184,21 @@ internal constructor(
                 autoTitle,
                 harness,
             )
+        incPending(pendingLocalClaudeWrites, backend)
         submitWrite { client ->
-            val local = writeLocalClaude(client, backend, params) ?: return@submitWrite
-            postLocalClaudeIfCurrent(expectedGen, backend, local)
+            try {
+                val local = writeLocalClaude(client, backend, params)
+                if (local != null) {
+                    postLocalClaudeIfCurrent(expectedGen, backend, local)
+                } else {
+                    fetchLocalClaude(client, backend)?.let {
+                        postLocalClaudeIfCurrent(expectedGen, backend, it)
+                    }
+                    client.requestSnapshot()
+                }
+            } finally {
+                decPending(pendingLocalClaudeWrites, backend)
+            }
         }
     }
 
@@ -196,14 +229,23 @@ internal constructor(
     fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false) {
         if (runtime.closed.get()) return
         val params = defaultHarnessParams(backend, harness, ifUnset)
-        submitWrite { client -> writeDefaultHarness(client, backend, params) }
+        incPending(pendingDefaultHarnessWrites, backend)
+        submitWrite { client ->
+            try {
+                if (!writeDefaultHarness(client, backend, params, notifyOnError = !ifUnset)) {
+                    client.requestSnapshot()
+                }
+            } finally {
+                decPending(pendingDefaultHarnessWrites, backend)
+            }
+        }
     }
 
     fun setDefaultHarnessSync(backend: String, harness: String): Boolean {
         if (runtime.closed.get()) return false
         val params = defaultHarnessParams(backend, harness, ifUnset = false)
         return runWriteSync(false) { client ->
-            writeDefaultHarness(client, backend, params)
+            writeDefaultHarness(client, backend, params, notifyOnError = false)
         }
     }
 
@@ -218,14 +260,23 @@ internal constructor(
         client: HubTransport,
         backend: String,
         params: JsonObject,
+        notifyOnError: Boolean,
     ): Boolean = runCatching {
         client.call("device.setharness", params)
         true
     }
         .onFailure { err ->
-            DiagLog.warn(DiagTopic.App, "zeta-hub 写入默认工具失败（$backend）：${err.message}")
+            val detail = err.message ?: err.javaClass.simpleName
+            DiagLog.warn(DiagTopic.App, "zeta-hub 写入默认工具失败（$backend）：$detail")
+            if (notifyOnError) notifyWriteError(detail)
         }
         .getOrDefault(false)
+
+    private fun notifyWriteError(detail: String) {
+        runtime.main.post {
+            if (!runtime.closed.get() && isForeground()) toast(detail, true)
+        }
+    }
 
     private fun tryQueuePrefsRefresh(gen: Long): Boolean {
         while (true) {
@@ -358,10 +409,12 @@ internal constructor(
         HubConfigDecoder.decodeLocal(client.call("claudecfg.setlocal", params).jsonObject)
     }
         .onFailure { err ->
+            val detail = err.message ?: err.javaClass.simpleName
             DiagLog.warn(
                 DiagTopic.App,
-                "zeta-hub ${if (sync) "同步" else ""}写入本地 Claude 设置失败（$backend）：${err.message}",
+                "zeta-hub ${if (sync) "同步" else ""}写入本地 Claude 设置失败（$backend）：$detail",
             )
+            if (!sync) notifyWriteError(detail)
         }
         .getOrNull()
 

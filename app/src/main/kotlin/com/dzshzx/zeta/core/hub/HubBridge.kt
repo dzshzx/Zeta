@@ -180,7 +180,13 @@ class HubBridge private constructor(private val parts: Parts) {
                     isForeground = isForeground,
                     runtime = runtime,
                 )
-            val configOps = HubConfigOps(deviceSettings = deviceSettings, runtime = runtime)
+            val configOps =
+                HubConfigOps(
+                    deviceSettings = deviceSettings,
+                    isForeground = isForeground,
+                    toast = toast,
+                    runtime = runtime,
+                )
             val composerOps =
                 HubComposerOps(drafts = drafts, tempUploadDir = tempUploadDir, runtime = runtime)
             parts =

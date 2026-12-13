@@ -62,6 +62,9 @@ class UpgradeFixtureTest : ComposeUiTest() {
         assertEquals("/home/zeta", env.home)
         assertEquals("/home/zeta", env.defaultCwd)
         assertFalse(runtime.settings.keepScreenOn)
+        assertFalse("旧版 zeta.json 关闭的自动检查更新应迁入 zeta.xml", runtime.settings.autoUpdateCheck)
+        assertEquals(1_767_225_600_000L, runtime.settings.updateCheckedAt)
+        assertEquals(990, runtime.settings.updateNotified)
 
         assertTrue(runtime.host.zetaHub.start() > 0L)
 

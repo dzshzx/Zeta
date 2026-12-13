@@ -324,7 +324,7 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 		return
 	}
 	getSettings := func() (sessionproto.CoreSettings, bool) { return a.hub.CoreSettings(x.ID) }
-	onSettings := func(cs sessionproto.CoreSettings) { a.hub.CommitCoreSettings(x.ID, cs) }
+	onSettings := func(cs sessionproto.CoreSettings) { a.hub.ReceiveCoreSettings(x.ID, cs) }
 	a.edit.host = claudecfg.NewHost(r.Core, a.run, a.post).BindSettings(getSettings, onSettings)
 	makeCfg := func(tool string) *claudecfg.Page {
 		return claudecfg.New(claudecfg.Options{
