@@ -9,6 +9,8 @@
 
 ## 接下来做
 
+- [ ] **重点研究 Claude Code、Codex、Antigravity 的主会话互通与跨工具子代理委派，验证从派发、跟进到取消和收回结果的全过程。** [研究方案](docs/task/26-12-13-agent-coordination.md)
+
 ## 先核实
 
 ### Android 平台行为
