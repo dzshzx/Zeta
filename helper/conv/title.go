@@ -232,7 +232,7 @@ func (c *Conversation) sendTitleGen(t *autoTitle, p *process, description string
 	if reeval {
 		fields = append(fields, "current_title", c.title)
 	}
-	p.request(control("generate_session_title", fields...), func(r controlResponse) {
+	p.requestOr(control("generate_session_title", fields...), func(r controlResponse) {
 		if c.autoName != t {
 			return
 		}
@@ -274,6 +274,10 @@ func (c *Conversation) sendTitleGen(t *autoTitle, p *process, description string
 			c.autoName = nil
 		}
 		c.changed()
+	}, func() {
+		if c.autoName == t {
+			t.pending = false
+		}
 	})
 }
 
@@ -326,14 +330,21 @@ func (c *Conversation) applyProcessTitle(title string) {
 
 // applyLoadedTitle 在首次历史载入完成时恢复标题、预览与自动重评资格。
 func (c *Conversation) applyLoadedTitle(title string, custom bool, preview string) {
+	clean := strings.TrimSpace(title)
 	if c.title == "" {
-		c.title, c.preview = title, cmp.Or(preview, c.preview)
+		c.title, c.preview = clean, cmp.Or(preview, c.preview)
 	}
 	if custom {
 		c.userRenamed = true
 		c.autoName = nil
-	} else if !c.userRenamed && c.def().Caps().AutoTitleReeval && c.title != "" && c.autoName == nil {
-		c.autoName = &autoTitle{titled: true}
+		return
+	}
+	if clean != "" {
+		if !c.userRenamed && c.def().Caps().AutoTitleReeval {
+			c.autoName = &autoTitle{titled: true}
+		} else {
+			c.autoName = nil
+		}
 	}
 }
 

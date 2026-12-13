@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -303,5 +304,34 @@ func TestUnblockRefreshesTitleChangedExternally(t *testing.T) {
 	h.settle(c2)
 	if got := h.state(1, "title"); got != "终端重命名后的标题" {
 		t.Fatalf("reloadHistory 未刷新外部改名：got %q", got)
+	}
+}
+
+func TestPendingAutoTitleRecoversAfterProcessExit(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "options": map[string]any{"auto_title": true}})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "排查一下进程意外断开后的自动起名"})
+	c, l0 := h.conv(1, "a"), h.link(0)
+	h.feed(c, l0, initLine("s1"))
+	h.feed(c, l0, answerLines("m1", "正在排查")...)
+	h.feed(c, l0, resultOK)
+
+	if n := len(l0.lines("control_request/generate_session_title")); n != 1 {
+		t.Fatalf("首轮应发出 1 次起标题请求，实际 %d", n)
+	}
+	// 尚未回复 generate_session_title 时进程退出，pending 必须复位以便下次起进程继续起名。
+	l0.emit(host.Exit{Reason: "exit"})
+	h.settle(c)
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续补充报错堆栈细节"})
+	l1 := h.link(1)
+	h.feed(c, l1, initLine("s1"))
+	h.feed(c, l1, answerLines("m2", "定位到原因了")...)
+	h.feed(c, l1, resultOK)
+
+	_, retryID := lastRequest(t, l1, "generate_session_title")
+	h.respond(c, l1, retryID, `{"title":"恢复自动起名"}`, "")
+	if got := h.state(1, "title"); got != "恢复自动起名" {
+		t.Fatalf("进程退出后 pending 未复位：title=%q", got)
 	}
 }
