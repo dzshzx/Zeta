@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -205,7 +206,7 @@ func (c *Conversation) compactConfig() (map[string]string, int) {
 		return map[string]string{"DISABLE_AUTO_COMPACT": "1"}, 0
 	}
 	pct := c.deps.coreSettings().AutoCompactPercent
-	if pct >= 1 && pct <= 100 {
+	if pct >= sessionproto.MinCompactPercent && pct <= sessionproto.MaxCompactPercent {
 		return map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": strconv.Itoa(pct)}, pct
 	}
 	return nil, 0

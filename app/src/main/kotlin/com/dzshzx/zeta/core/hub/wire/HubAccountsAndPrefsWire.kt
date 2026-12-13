@@ -173,23 +173,9 @@ internal data class ClaudeDefaultsWire(
 )
 
 @Serializable
-internal data class CoreSettingsWire(
-    @SerialName("default_harness") val defaultHarness: String = "",
-    @SerialName("default_harness_set") val defaultHarnessSet: Boolean = false,
-    @SerialName("auto_title") val autoTitle: Boolean = true,
-    @SerialName("auto_title_set") val autoTitleSet: Boolean = false,
-    @SerialName("auto_compact_percent") val autoCompactPercent: Int = 0,
-    @SerialName("auto_compact_percent_set") val autoCompactPercentSet: Boolean = false,
-    @SerialName("default_cwd") val defaultCwd: String = "",
-    @SerialName("idle_minutes") val idleMinutes: Int = 10,
-    @SerialName("idle_minutes_set") val idleMinutesSet: Boolean = false,
-)
-
-@Serializable
 internal data class DeviceDefaultsWire(
     val local: ClaudeLocalWire = ClaudeLocalWire(),
     val defaults: ClaudeDefaultsWire? = null,
-    val coreSettings: CoreSettingsWire? = null,
     val effort: EffortConfigWire? = null,
 )
 

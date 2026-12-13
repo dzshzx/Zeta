@@ -275,7 +275,7 @@ func (a *App) accountsPage(c *ui.Context, x sshlink.Host) {
 	switch {
 	case a.acct.Title() != "": // 在编辑中转
 		title = a.acct.Title()
-	case len(a.hub.Hosts()) > 1:
+	case a.hub.HostCount() > 1:
 		title = locales.SettingsAccountsOnDevice(x.Name())
 	}
 	a.subPage(c, title, "accounts", a.accountsBack, func() { a.acct.View(c) })
@@ -323,28 +323,21 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 		a.closeDeviceTool()
 		return
 	}
-	a.edit.host = claudecfg.NewHost(r.Core, a.run, a.post).BindSettings(
-		func() (sessionproto.CoreSettings, bool) { return a.hub.CoreSettings(x.ID) },
-		func(cs sessionproto.CoreSettings) {
-			a.hub.ClearLegacyHostSettings(x.ID)
-			a.hub.ApplyCoreSettings(x.ID, cs)
-		},
-	)
+	getSettings := func() (sessionproto.CoreSettings, bool) { return a.hub.CoreSettings(x.ID) }
+	onSettings := func(cs sessionproto.CoreSettings) { a.hub.CommitCoreSettings(x.ID, cs) }
+	a.edit.host = claudecfg.NewHost(r.Core, a.run, a.post).BindSettings(getSettings, onSettings)
 	makeCfg := func(tool string) *claudecfg.Page {
 		return claudecfg.New(claudecfg.Options{
-			Core:         r.CoreFor(tool),
-			Harness:      tool,
-			Describe:     func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
-			Cwd:          x.DefaultCwd,
-			Run:          a.run,
-			Post:         a.post,
-			CoreSettings: func() (sessionproto.CoreSettings, bool) { return a.hub.CoreSettings(x.ID) },
-			OnCoreSettings: func(cs sessionproto.CoreSettings) {
-				a.hub.ClearLegacyHostSettings(x.ID)
-				a.hub.ApplyCoreSettings(x.ID, cs)
-			},
-			WrapLines:    a.hub.Settings().WrapLines,
-			SetWrapLines: a.setWrapLines,
+			Core:           r.CoreFor(tool),
+			Harness:        tool,
+			Describe:       func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
+			Cwd:            x.DefaultCwd,
+			Run:            a.run,
+			Post:           a.post,
+			CoreSettings:   getSettings,
+			OnCoreSettings: onSettings,
+			WrapLines:      a.hub.Settings().WrapLines,
+			SetWrapLines:   a.setWrapLines,
 			OnDefaultModel: func(model string) {
 				a.hub.SetDefaultModel(x.ID, tool, r, model)
 			},

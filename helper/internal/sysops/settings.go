@@ -60,67 +60,14 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	stored := s.loadLocked(true)
 	changed := false
 
-	if patch.DefaultHarness != nil {
-		if !patch.IfUnset || stored.DefaultHarness == nil {
-			val := strings.TrimSpace(*patch.DefaultHarness)
-			if val == "" {
-				if stored.DefaultHarness != nil {
-					stored.DefaultHarness = nil
-					changed = true
-				}
-			} else if stored.DefaultHarness == nil || *stored.DefaultHarness != val {
-				v := val
-				stored.DefaultHarness = &v
-				changed = true
-			}
-		}
-	}
-
-	if patch.AutoTitle != nil {
-		if !patch.IfUnset || stored.AutoTitle == nil {
-			v := *patch.AutoTitle
-			if stored.AutoTitle == nil || *stored.AutoTitle != v {
-				stored.AutoTitle = &v
-				changed = true
-			}
-		}
-	}
-
-	if patch.AutoCompactPercent != nil {
-		if !patch.IfUnset || stored.AutoCompactPercent == nil {
-			v := *patch.AutoCompactPercent
-			if stored.AutoCompactPercent == nil || *stored.AutoCompactPercent != v {
-				stored.AutoCompactPercent = &v
-				changed = true
-			}
-		}
-	}
-
-	if patch.DefaultCwd != nil {
-		if !patch.IfUnset || stored.DefaultCwd == nil || *stored.DefaultCwd == "" {
-			clean, _ := sessionproto.NormalizeDefaultCwd(*patch.DefaultCwd)
-			if clean == "" {
-				if stored.DefaultCwd != nil {
-					stored.DefaultCwd = nil
-					changed = true
-				}
-			} else if stored.DefaultCwd == nil || *stored.DefaultCwd != clean {
-				v := clean
-				stored.DefaultCwd = &v
-				changed = true
-			}
-		}
-	}
-
-	if patch.IdleMinutes != nil {
-		if !patch.IfUnset || stored.IdleMinutes == nil {
-			v := *patch.IdleMinutes
-			if stored.IdleMinutes == nil || *stored.IdleMinutes != v {
-				stored.IdleMinutes = &v
-				changed = true
-			}
-		}
-	}
+	changed = applyOptionalStringPatch(&stored.DefaultHarness, patch.DefaultHarness, patch.IfUnset, strings.TrimSpace) || changed
+	changed = applyPtrPatch(&stored.AutoTitle, patch.AutoTitle, patch.IfUnset) || changed
+	changed = applyPtrPatch(&stored.AutoCompactPercent, patch.AutoCompactPercent, patch.IfUnset) || changed
+	changed = applyOptionalStringPatch(&stored.DefaultCwd, patch.DefaultCwd, patch.IfUnset, func(raw string) string {
+		clean, _ := sessionproto.NormalizeDefaultCwd(raw)
+		return clean
+	}) || changed
+	changed = applyPtrPatch(&stored.IdleMinutes, patch.IdleMinutes, patch.IfUnset) || changed
 
 	if changed {
 		if err := s.saveLocked(stored); err != nil {
@@ -132,6 +79,37 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	}
 
 	return s.snapshotLocked(stored), changed, nil
+}
+
+func applyPtrPatch[T comparable](dst **T, src *T, ifUnset bool) bool {
+	if src == nil || (ifUnset && *dst != nil) {
+		return false
+	}
+	v := *src
+	if *dst != nil && **dst == v {
+		return false
+	}
+	*dst = &v
+	return true
+}
+
+func applyOptionalStringPatch(dst **string, src *string, ifUnset bool, normalize func(string) string) bool {
+	if src == nil || (ifUnset && *dst != nil && **dst != "") {
+		return false
+	}
+	val := normalize(*src)
+	if val == "" {
+		if *dst == nil {
+			return false
+		}
+		*dst = nil
+		return true
+	}
+	if *dst != nil && **dst == val {
+		return false
+	}
+	*dst = &val
+	return true
 }
 
 func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
@@ -154,8 +132,8 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 	}
 	if p.IdleMinutes != nil {
 		v := *p.IdleMinutes
-		if v < 0 || v > MaxIdleMinutes {
-			return locales.Err("errIdleMinutes", "max", strconv.Itoa(MaxIdleMinutes))
+		if v < 0 || v > sessionproto.MaxIdleMinutes {
+			return locales.Err("errIdleMinutes", "max", strconv.Itoa(sessionproto.MaxIdleMinutes))
 		}
 	}
 	return nil
@@ -205,7 +183,7 @@ func sanitizeStored(stored *storedCoreSettings) {
 	}
 	if stored.IdleMinutes != nil {
 		v := *stored.IdleMinutes
-		if v < 0 || v > MaxIdleMinutes {
+		if v < 0 || v > sessionproto.MaxIdleMinutes {
 			stored.IdleMinutes = nil
 		}
 	}
@@ -217,7 +195,7 @@ func readLegacyIdleFile(path string) (int, bool) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || n < 0 || n > MaxIdleMinutes {
+	if err != nil || n < 0 || n > sessionproto.MaxIdleMinutes {
 		return 0, false
 	}
 	return n, true
@@ -236,11 +214,7 @@ func (s *SettingsStore) saveLocked(stored storedCoreSettings) error {
 }
 
 func (s *SettingsStore) snapshotLocked(stored storedCoreSettings) sessionproto.CoreSettings {
-	out := sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
-		AutoTitle:      true,
-		IdleMinutes:    DefaultIdleMinutes,
-	}
+	out := sessionproto.DefaultCoreSettings("")
 	if stored.DefaultHarness != nil {
 		out.DefaultHarness = *stored.DefaultHarness
 		out.DefaultHarnessSet = true

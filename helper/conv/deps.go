@@ -187,11 +187,7 @@ func (d Deps) coreSettings() sessionproto.CoreSettings {
 	if d.Settings != nil {
 		return d.Settings()
 	}
-	return sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
-		AutoTitle:      true,
-		IdleMinutes:    sessionproto.DefaultIdleMinutes,
-	}
+	return sessionproto.DefaultCoreSettings("")
 }
 
 func (d Deps) autoCompactEnabled() bool {

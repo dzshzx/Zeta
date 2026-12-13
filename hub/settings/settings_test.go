@@ -296,40 +296,31 @@ func TestDirName(t *testing.T) {
 	}
 }
 
-func TestLocalNameAndCwdPersistence(t *testing.T) {
+func TestLocalNamePersistence(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.LocalName() != "" || s.LocalCwd() != "" {
-		t.Fatalf("initial localName=%q localCwd=%q", s.LocalName(), s.LocalCwd())
+	if s.LocalName() != "" {
+		t.Fatalf("initial localName=%q", s.LocalName())
 	}
 	if err := s.SetLocalName(" 我的手机 "); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetLocalCwd(" /home/zeta/work "); err != nil {
 		t.Fatal(err)
 	}
 	again, err := Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.LocalName() != "我的手机" || again.LocalCwd() != "/home/zeta/work" {
-		t.Fatalf("reloaded localName=%q localCwd=%q", again.LocalName(), again.LocalCwd())
+	if again.LocalName() != "我的手机" {
+		t.Fatalf("reloaded localName=%q", again.LocalName())
 	}
 	if err := again.SetLocalName(""); err != nil {
-		t.Fatal(err)
-	}
-	if err := again.SetLocalCwd(""); err != nil {
 		t.Fatal(err)
 	}
 	raw := readRaw(t, dir)
 	if _, ok := raw[keyLocalName]; ok {
 		t.Fatalf("empty localName should be removed from file: %s", raw[keyLocalName])
-	}
-	if _, ok := raw[keyLocalCwd]; ok {
-		t.Fatalf("empty localCwd should be removed from file: %s", raw[keyLocalCwd])
 	}
 }
 

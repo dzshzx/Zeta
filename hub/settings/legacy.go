@@ -63,7 +63,7 @@ func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) Leg
 			if v == "default" {
 				zero := 0
 				out.AutoCompactPercent = &zero
-			} else if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 100 {
+			} else if n, err := strconv.Atoi(v); err == nil && n >= sessionproto.MinCompactPercent && n <= sessionproto.MaxCompactPercent {
 				out.AutoCompactPercent = &n
 			}
 		}

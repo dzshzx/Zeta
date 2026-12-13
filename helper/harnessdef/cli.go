@@ -62,6 +62,22 @@ func localCLICand(bin, home string) (string, bool) {
 	return "", false
 }
 
+// HasCLI 检查可执行文件 bin 在当前 PATH 或 <home>/.local/bin 中是否存在；若 bin 包含路径分隔符则直接检查该路径。
+func HasCLI(bin, home string) bool {
+	if bin == "" {
+		return false
+	}
+	if strings.ContainsRune(bin, os.PathSeparator) {
+		info, err := os.Stat(bin)
+		return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+	}
+	if _, err := exec.LookPath(bin); err == nil {
+		return true
+	}
+	_, ok := localCLICand(bin, home)
+	return ok
+}
+
 // LookCLI 给直接起进程（不经 shell）的调用方找 CLI：bin 是裸命令名、本进程的 PATH 里找不到时，
 // 取 <home>/.local/bin 下同名的可执行文件（与 EnvWithLocalBin 补齐后的 PATH 查找顺序一致）；其余情况原样返回 bin。
 func LookCLI(bin, home string) string {

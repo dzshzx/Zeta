@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/host"
-	"github.com/dzshzx/Zeta/helper/internal/sysops"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestSystemSettingsThroughServe(t *testing.T) {
@@ -21,12 +21,12 @@ func TestSystemSettingsThroughServe(t *testing.T) {
 		initPushes = []obj{b.next("system.settings")}
 	}
 	initSnap := asObj(initPushes[len(initPushes)-1]["settings"])
-	if num(t, initSnap["idle_minutes"]) != sysops.DefaultIdleMinutes || initSnap["auto_title"] != true {
+	if num(t, initSnap["idle_minutes"]) != sessionproto.DefaultIdleMinutes || initSnap["auto_title"] != true {
 		t.Fatalf("初始快照不对：%v", initSnap)
 	}
 
 	got := asObj(a.ok("system.settings", ""))
-	if num(t, got["idle_minutes"]) != sysops.DefaultIdleMinutes {
+	if num(t, got["idle_minutes"]) != sessionproto.DefaultIdleMinutes {
 		t.Fatalf("没设时：%v", got)
 	}
 	if got := asObj(a.ok("system.set_settings", `"idle_minutes":30,"default_harness":"agy","auto_title":false,"auto_compact_percent":70,"default_cwd":"/workspace/demo"`)); num(t, got["idle_minutes"]) != 30 ||
@@ -65,11 +65,11 @@ func TestSystemSettingsThroughServe(t *testing.T) {
 func TestIdleLimitFallsBack(t *testing.T) {
 	t.Setenv("ZETA_IDLE_LIMIT", "")
 	e := testEnv(t)
-	if got := host.ReadIdleLimit(e.Home, e.Name); got != sysops.DefaultIdleMinutes {
+	if got := host.ReadIdleLimit(e.Home, e.Name); got != sessionproto.DefaultIdleMinutes {
 		t.Fatalf("没设：%d", got)
 	}
 	writeFile(t, e.Idle, "半小时\n")
-	if got := host.ReadIdleLimit(e.Home, e.Name); got != sysops.DefaultIdleMinutes || sysops.ReadIdleMinutes(e.Idle) != sysops.DefaultIdleMinutes {
-		t.Fatalf("写坏了：%d %d", got, sysops.ReadIdleMinutes(e.Idle))
+	if got := host.ReadIdleLimit(e.Home, e.Name); got != sessionproto.DefaultIdleMinutes {
+		t.Fatalf("写坏了：%d", got)
 	}
 }

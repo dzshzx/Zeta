@@ -504,7 +504,7 @@ func (c *Core) dirPickerConfirm(p dirPickerConfirmParams) (DirPickerSnapshot, er
 	snap, accepted := sess.finishConfirm(start.seq, start.target, res)
 	if accepted && needsSave {
 		cwd := snap.ConfirmPath
-		if _, err := c.setCoreSettings(start.deviceID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd}); err != nil {
+		if _, err := c.setCoreSettings(start.deviceID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd}, nil); err != nil {
 			return DirPickerSnapshot{}, err
 		}
 	}

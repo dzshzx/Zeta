@@ -147,26 +147,23 @@ type Hub struct {
 	run       func(func())
 	post      func(func())
 
-	local                *localDevice
-	started              bool
-	hosts                []sshlink.Host
-	coreSettings         map[string]sessionproto.CoreSettings
-	coreSettingsReady    map[string]bool
-	coreSettingsMigrated map[string]bool
-	probeDefaultHarness  map[string]string
-	pins                 localPins
-	watches              map[string]io.Closer
-	sessions             []hostlink.Session
-	problems             map[string]func() string
-	activity             map[string]map[string]hostlink.Activity
-	lastKnownActivity    map[string]map[string]hostlink.Activity
-	unread               map[string]bool
-	search               search
-	view                 view
-	archiveGen           map[string]uint64
-	unarchiving          map[string]int
-	rankSeq              uint64
-	pendingRanks         map[string]pendingRank
+	local             *localDevice
+	started           bool
+	hosts             []sshlink.Host
+	coreSettings      map[string]*coreSettingsState
+	pins              localPins
+	watches           map[string]io.Closer
+	sessions          []hostlink.Session
+	problems          map[string]func() string
+	activity          map[string]map[string]hostlink.Activity
+	lastKnownActivity map[string]map[string]hostlink.Activity
+	unread            map[string]bool
+	search            search
+	view              view
+	archiveGen        map[string]uint64
+	unarchiving       map[string]int
+	rankSeq           uint64
+	pendingRanks      map[string]pendingRank
 
 	revs               StateRevs
 	connProblemRev     map[string]uint64
@@ -211,35 +208,32 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		panic("hub.New: Conn and Files ports are required")
 	}
 	return &Hub{
-		settings:             s,
-		conn:                 gatedConn{p.Conn},
-		files:                gatedFiles{p.Files},
-		sshConfig:            p.SSHConfig,
-		localEnv:             p.Local,
-		run:                  safeWrap("hub.run", run),
-		post:                 safeWrap("hub.post", post),
-		hosts:                s.Hosts(),
-		coreSettings:         map[string]sessionproto.CoreSettings{},
-		coreSettingsReady:    map[string]bool{},
-		coreSettingsMigrated: map[string]bool{},
-		probeDefaultHarness:  map[string]string{},
-		pins:                 loadPins(s),
-		watches:              map[string]io.Closer{},
-		problems:             map[string]func() string{},
-		conns:                map[string]*chatConn{},
-		remotes:              map[string]*Remote{},
-		connProblemRev:       map[string]uint64{},
-		modelLists:           map[modelKey]*ModelSource{},
-		activity:             map[string]map[string]hostlink.Activity{},
-		lastKnownActivity:    map[string]map[string]hostlink.Activity{},
-		unread:               map[string]bool{},
-		archiveGen:           map[string]uint64{},
-		unarchiving:          map[string]int{},
-		pendingRanks:         map[string]pendingRank{},
-		SearchDelay:          searchDelay,
-		bulks:                map[string]*bulkLink{},
-		bulkIdle:             bulkIdle,
-		convs:                newConvTable(),
+		settings:          s,
+		conn:              gatedConn{p.Conn},
+		files:             gatedFiles{p.Files},
+		sshConfig:         p.SSHConfig,
+		localEnv:          p.Local,
+		run:               safeWrap("hub.run", run),
+		post:              safeWrap("hub.post", post),
+		hosts:             s.Hosts(),
+		coreSettings:      map[string]*coreSettingsState{},
+		pins:              loadPins(s),
+		watches:           map[string]io.Closer{},
+		problems:          map[string]func() string{},
+		conns:             map[string]*chatConn{},
+		remotes:           map[string]*Remote{},
+		connProblemRev:    map[string]uint64{},
+		modelLists:        map[modelKey]*ModelSource{},
+		activity:          map[string]map[string]hostlink.Activity{},
+		lastKnownActivity: map[string]map[string]hostlink.Activity{},
+		unread:            map[string]bool{},
+		archiveGen:        map[string]uint64{},
+		unarchiving:       map[string]int{},
+		pendingRanks:      map[string]pendingRank{},
+		SearchDelay:       searchDelay,
+		bulks:             map[string]*bulkLink{},
+		bulkIdle:          bulkIdle,
+		convs:             newConvTable(),
 	}
 }
 
@@ -463,13 +457,22 @@ func hostConnChanged(a, b sshlink.Host) bool {
 	return a.Target != b.Target || a.Key != b.Key || a.HostKey != b.HostKey || a.Via != b.Via
 }
 
+// HostCount 返回当前设备总数（本机 Debian 若启用计入 1 台 + 远程设备数），不分配切片。主线程上调用。
+func (h *Hub) HostCount() int {
+	n := len(h.hosts)
+	if h.local != nil {
+		n++
+	}
+	return n
+}
+
+func (h *Hub) hostIndex(id string) int {
+	return slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
+}
+
 // Hosts 是设备清单：启用本机 Debian 时 local 排在最前，随后是远程设备；未启用时与远程设备清单完全一致。
 func (h *Hub) Hosts() []sshlink.Host {
-	extra := 0
-	if h.local != nil {
-		extra = 1
-	}
-	all := make([]sshlink.Host, 0, len(h.hosts)+extra)
+	all := make([]sshlink.Host, 0, h.HostCount())
 	if h.local != nil {
 		all = append(all, h.decorateHost(h.local.host()))
 	}
@@ -483,7 +486,7 @@ func (h *Hub) Host(id string) (sshlink.Host, bool) {
 	if id == settings.Local && h.local != nil {
 		return h.decorateHost(h.local.host()), true
 	}
-	i := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
+	i := h.hostIndex(id)
 	if i < 0 {
 		return sshlink.Host{}, false
 	}
@@ -951,7 +954,7 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 		x.Key = key
 	}
 	if dh := f.DefaultHarness(); dh != "" {
-		h.probeDefaultHarness[x.ID] = dh
+		h.coreState(x.ID).snap.DefaultHarness = sessionproto.NormalizeHarness(dh)
 	}
 	first := h.Backend() == ""
 	saveErr := h.setHosts(append(slices.Clone(h.hosts), x))
@@ -979,7 +982,7 @@ func (h *Hub) RenameHost(id, name string) error {
 		}
 		return h.settings.SetLocalName(clean)
 	}
-	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == id })
+	i := h.hostIndex(id)
 	if i < 0 {
 		return nil
 	}
@@ -995,7 +998,7 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	if x.ID == settings.Local {
 		return nil
 	}
-	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == x.ID })
+	i := h.hostIndex(x.ID)
 	if i < 0 {
 		return nil
 	}
@@ -1031,7 +1034,7 @@ func (h *Hub) SetHostMatchedKey(id, keyID string) error {
 	if keyID == "" {
 		return nil
 	}
-	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == id })
+	i := h.hostIndex(id)
 	if i < 0 {
 		return nil
 	}
@@ -1047,7 +1050,7 @@ func (h *Hub) SetHostMatchedKey(id, keyID string) error {
 
 // RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。主线程上调用。
 func (h *Hub) RemoveHost(id string) error {
-	idx := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
+	idx := h.hostIndex(id)
 	if idx < 0 {
 		return nil
 	}
@@ -1068,9 +1071,6 @@ func (h *Hub) RemoveHost(id string) error {
 		h.onHostRemoved(id)
 	}
 	delete(h.coreSettings, id)
-	delete(h.coreSettingsReady, id)
-	delete(h.coreSettingsMigrated, id)
-	delete(h.probeDefaultHarness, id)
 	h.unwatch(id)
 	h.ForgetModels(id)
 	h.Refresh()

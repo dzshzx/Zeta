@@ -271,11 +271,7 @@ func (p *Page) currentCoreSettings() (sessionproto.CoreSettings, bool) {
 	if p.coreSettings != nil {
 		return *p.coreSettings, true
 	}
-	return sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.NormalizeHarness(""),
-		AutoTitle:      true,
-		IdleMinutes:    sessionproto.DefaultIdleMinutes,
-	}, false
+	return sessionproto.DefaultCoreSettings(""), false
 }
 
 func (p *Page) updateCoreSettings(patch sessionproto.CoreSettingsPatch) {

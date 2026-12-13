@@ -101,11 +101,7 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			if coreSettings != nil {
 				return coreSettings.Read()
 			}
-			return sessionproto.CoreSettings{
-				DefaultHarness: e.DetectDefaultHarness(),
-				AutoTitle:      true,
-				IdleMinutes:    sessionproto.DefaultIdleMinutes,
-			}
+			return sessionproto.DefaultCoreSettings(e.DetectDefaultHarness())
 		},
 		AutoCompactEnabled: e.ClaudeAutoCompactEnabled,
 		Harnesses:          tools,

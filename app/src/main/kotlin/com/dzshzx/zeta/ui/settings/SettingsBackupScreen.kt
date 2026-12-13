@@ -29,6 +29,7 @@ import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.SessionIdPattern
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.SettingsBackupCore
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
@@ -427,7 +428,7 @@ private fun readBackup(
     val extraSkips = HashMap<String, String>()
     if (settings.env == null) {
         val noEnv = Strings.settingsBackupCwdNoEnv()
-        for (key in LOCAL_CORE_KEYS) {
+        for (key in SettingsBackupCore.LOCAL_CORE_KEYS) {
             if (key in backup.values) extraSkips[key] = noEnv
         }
     }
@@ -544,9 +545,6 @@ private class HubStep(
     val write: (SavedPromptStore, HubBridge?, Map<String, Any?>) -> Boolean,
 )
 
-private val HUB_CLAUDE_KEYS = setOf("autoCompact", "autoCompactPercent", "autoTitle")
-private val LOCAL_CORE_KEYS = HUB_CLAUDE_KEYS + setOf("defaultHarness", "cwd")
-
 private val HUB_STEPS =
     listOf(
         HubStep(
@@ -554,7 +552,9 @@ private val HUB_STEPS =
         ) { _, bridge, writes ->
             restoreHubPrefs(bridge, writes)
         },
-        HubStep(HUB_CLAUDE_KEYS) { _, bridge, writes -> restoreHubClaude(bridge, writes) },
+        HubStep(SettingsBackupCore.LOCAL_CORE_CLAUDE_KEYS) { _, bridge, writes ->
+            restoreHubClaude(bridge, writes)
+        },
         HubStep(setOf("defaultHarness")) { _, bridge, writes ->
             restoreHubDefaultHarness(bridge, writes)
         },

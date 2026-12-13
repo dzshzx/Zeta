@@ -232,7 +232,7 @@ func (a *App) home(c *ui.Context) {
 	ui.Column(c).Fill().Center().Gap(14).Padding(32).Children(func() {
 		brand(c, 56)
 		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineM + 4).FontWeight(widget.Bold).TextColor(k.Text)
-		if len(a.hub.Hosts()) > 0 {
+		if a.hub.HostCount() > 0 {
 			return
 		}
 		ui.Text(c, locales.DevicesFooter()).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Secondary).MaxWidth(420).

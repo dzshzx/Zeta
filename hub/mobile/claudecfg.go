@@ -60,11 +60,7 @@ func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
 		return claudeLocal{}, err
 	}
 	cs, _ := c.hub.CoreSettings(backend)
-	var autoCompact *bool
-	if v, ok := c.autoCompact[backend]; ok {
-		autoCompact = &v
-	}
-	return cfg.ProjectLocal(cs, autoCompact, cwd), nil
+	return cfg.ProjectLocal(cs, c.hub.AutoCompact(backend), cwd), nil
 }
 
 func init() {
@@ -125,7 +121,7 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 	c.Do(func() {
 		c.hub.ApplyCoreSettings(backend, dd.CoreSettings)
 		if dd.Defaults.AutoCompactEnabled != nil {
-			c.autoCompact[backend] = *dd.Defaults.AutoCompactEnabled
+			c.hub.RecordAutoCompact(backend, *dd.Defaults.AutoCompactEnabled)
 		}
 		dd.Effort = c.buildEffortConfig(backend, h, dd.Defaults)
 	})
@@ -167,10 +163,9 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	if err == nil {
 		c.Do(func() {
 			if p.AutoCompact != nil {
-				c.autoCompact[p.Backend] = *p.AutoCompact
+				c.hub.RecordAutoCompact(p.Backend, *p.AutoCompact)
 			}
-			c.hub.ClearLegacyHostSettings(p.Backend)
-			c.hub.ApplyCoreSettings(p.Backend, cs)
+			c.hub.CommitCoreSettings(p.Backend, cs)
 		})
 	}
 	return res, err

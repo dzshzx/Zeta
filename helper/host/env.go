@@ -50,12 +50,10 @@ func exitCode(err error) int {
 }
 
 const (
-	defaultIdleMinutes = 10
-	maxIdleMinutes     = 1440
-	defaultIdleStep    = 60 * time.Second
-	defaultStopGrace   = 10 * time.Second
-	zetaDevName        = "zeta-dev"
-	devDefaultModel    = "claude-haiku-5-5"
+	defaultIdleStep  = 60 * time.Second
+	defaultStopGrace = 10 * time.Second
+	zetaDevName      = "zeta-dev"
+	devDefaultModel  = "claude-haiku-5-5"
 )
 
 func cacheRoot(home, name string) string {
@@ -201,12 +199,12 @@ func ReadIdleLimit(home, name string) int {
 		var s struct {
 			IdleMinutes *int `json:"idle_minutes"`
 		}
-		if json.Unmarshal(data, &s) == nil && s.IdleMinutes != nil && *s.IdleMinutes >= 0 && *s.IdleMinutes <= maxIdleMinutes {
+		if json.Unmarshal(data, &s) == nil && s.IdleMinutes != nil && *s.IdleMinutes >= 0 && *s.IdleMinutes <= sessionproto.MaxIdleMinutes {
 			return *s.IdleMinutes
 		}
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "idle-minutes")); err == nil {
-		if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && n >= 0 && n <= maxIdleMinutes {
+		if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && n >= 0 && n <= sessionproto.MaxIdleMinutes {
 			return n
 		}
 	}
@@ -215,7 +213,7 @@ func ReadIdleLimit(home, name string) int {
 			return n
 		}
 	}
-	return defaultIdleMinutes
+	return sessionproto.DefaultIdleMinutes
 }
 
 func readIdleStep() time.Duration {
