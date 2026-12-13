@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.SessionImage
@@ -73,7 +72,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
@@ -101,8 +99,8 @@ import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
+import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
-import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -435,12 +433,7 @@ private fun ArtifactPreview(
                 } else {
                     Text(
                         text = item.preview,
-                        style =
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontFamily = MonoFont,
-                                lineHeight = 18.sp,
-                                lineHeightStyle = EditorialLineHeightStyle,
-                            ),
+                        style = MiuixTheme.textStyles.footnote1.mono(),
                         color = MiuixTheme.colorScheme.onSurface,
                     )
                 }
@@ -714,12 +707,7 @@ private fun ArtifactPlainTextBody(
 ) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    val mono =
-        styles.footnote1.copy(
-            fontFamily = MonoFont,
-            lineHeight = 18.sp,
-            lineHeightStyle = EditorialLineHeightStyle,
-        )
+    val mono = styles.footnote1.mono()
     if (wrapLines) {
         LazyColumn(
             state = listState,

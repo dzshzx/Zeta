@@ -51,7 +51,6 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
@@ -70,8 +69,8 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
+import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.statusTextColor
-import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -549,12 +548,7 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
             ) {
                 Text(
                     text = file.path,
-                    style =
-                        MiuixTheme.textStyles.footnote1.copy(
-                            fontFamily = MonoFont,
-                            lineHeight = 18.sp,
-                            lineHeightStyle = EditorialLineHeightStyle,
-                        ),
+                    style = MiuixTheme.textStyles.footnote1.mono(),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Text(

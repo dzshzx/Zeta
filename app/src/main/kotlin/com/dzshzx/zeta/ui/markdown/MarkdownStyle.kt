@@ -6,16 +6,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
@@ -27,9 +27,6 @@ enum class MarkdownTone {
     Answer,
     Thinking,
 }
-
-val EditorialLineHeightStyle: LineHeightStyle =
-    LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
 
 /** 提示块一种的配色：[accent] 画底、边和图标，[title] 写标题字。 */
 @Immutable internal class AlertColors(val accent: Color, val title: Color)
@@ -242,11 +239,9 @@ private fun TextStyle.heading(
     )
 
 internal fun codeTextStyle(tone: MarkdownTone, color: Color): TextStyle =
-    TextStyle(
-        fontFamily = MonoFont,
+    monoTextStyle(
         fontSize = if (tone == MarkdownTone.Answer) 13.sp else 12.sp,
         lineHeight = if (tone == MarkdownTone.Answer) 20.sp else 18.sp,
-        lineHeightStyle = EditorialLineHeightStyle,
         color = color,
     )
 

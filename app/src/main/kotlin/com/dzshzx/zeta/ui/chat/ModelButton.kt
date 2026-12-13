@@ -12,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -20,12 +19,12 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.ZetaSansFont
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun ModelButton(conversation: Conversation) {
@@ -116,8 +115,7 @@ private fun ElementGlyph(symbol: String, size: Dp) {
         text = symbol,
         color = LocalContentColor.current,
         style =
-            TextStyle(
-                fontFamily = ZetaSansFont,
+            MiuixTheme.textStyles.main.copy(
                 fontSize = fontSize,
                 fontWeight = ZetaFontWeight.Medium,
                 lineHeight = fontSize,

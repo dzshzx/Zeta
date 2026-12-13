@@ -13,6 +13,7 @@ androidx-navigationevent = "1.2.0"
 intellijMarkdown = "0.7.18"
 ratex = "0.1.16"
 zeta-fonts = "1.0.0"
+zetaFontsSha256 = "814917d648a6854d20b0deec1fd7bdcaefc14c15775e6e0f54f65945257797d9"
 kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 # 健康连接的公开接口：search_personal 读步数、睡眠、心率等的汇总

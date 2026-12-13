@@ -41,6 +41,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.WorkflowBar
 import com.dzshzx.zeta.ui.components.WorkflowMarkIcon
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.Chevron
@@ -198,7 +199,7 @@ private fun WorkflowSummaryCard(run: WorkflowRun) {
                 Text(
                     text = "${run.ended}/${run.total}",
                     style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = ZetaFontWeight.SemiBold,
                     color = colors.onBackground,
                     modifier = Modifier.alignByBaseline(),
                 )

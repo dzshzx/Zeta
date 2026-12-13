@@ -73,8 +73,8 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.success
-import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -470,14 +470,7 @@ private fun HunkText(
     numberWidth: Int,
     palette: DiffPalette,
 ) {
-    val style = remember {
-        TextStyle(
-            fontFamily = MonoFont,
-            fontSize = 11.5.sp,
-            lineHeight = 17.sp,
-            lineHeightStyle = EditorialLineHeightStyle,
-        )
-    }
+    val style = remember { monoTextStyle(fontSize = 11.5.sp, lineHeight = 17.sp) }
     if (LocalWrapLines.current) {
         WrappedHunkText(lines, numbered, numberWidth, palette, style)
         return
