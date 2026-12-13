@@ -296,8 +296,7 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 
 	f.press(t, "自动压缩上下文")
 	f.until(t, "自动压缩存上", func() bool {
-		entries, _ := f.hub.Settings().Store().Strings("remoteClaude")
-		return strings.Contains(strings.Join(entries, ","), x.ID+"/autoCompact=false")
+		return strings.Contains(f.serve.Read(".claude/settings.json"), `"autoCompactEnabled": false`)
 	})
 
 	f.click(t, "记忆")
