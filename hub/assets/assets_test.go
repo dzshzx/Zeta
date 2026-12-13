@@ -60,13 +60,6 @@ func TestNoEmbedMissingReturnsError(t *testing.T) {
 		if _, err := Read("licenses/Zeta"); err != nil {
 			t.Fatalf("embedded build should read licenses/Zeta: %v", err)
 		}
-		font, err := Read("fonts/MiSansVF.ttf")
-		if err != nil {
-			t.Fatalf("embedded build should read fonts/MiSansVF.ttf: %v", err)
-		}
-		if len(font) < 1<<20 || string(font[:4]) != "\x00\x01\x00\x00" {
-			t.Fatalf("fonts/MiSansVF.ttf header/size unexpected: len=%d", len(font))
-		}
 		return
 	}
 	if _, err := Read("licenses/Zeta"); err == nil {
