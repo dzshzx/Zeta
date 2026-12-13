@@ -298,7 +298,7 @@ func agentTreeNodeLeft(c *ui.Context, n chat.AgentTreeBoardNode, primary, tag, s
 			if tag != "" {
 				widget.Tag(c, tag, agentTreeStageTagTone(n))
 			}
-			ui.Text(c, primary).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Text(c, primary).FontSize(widget.SizeBodyM).FontWeight(widget.Bold).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			if secondary != "" {
 				ui.Text(c, secondary).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
 			}
@@ -317,7 +317,7 @@ func agentTreeNodeRight(c *ui.Context, n chat.AgentTreeBoardNode, clickable bool
 	tone, _ := agentTreeNodeTone(n)
 	statusText := n.DisplayStatusText(c.Locale())
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, statusText).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(widget.StatusTextColor(k, tone)).SingleLine()
+		ui.Text(c, statusText).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, tone)).SingleLine()
 		if clickable {
 			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
 		}
@@ -466,7 +466,7 @@ func (a *Page) agentTreeMessageSegment(c *ui.Context, p *chatPane, v *agentTreeV
 	boardMessageSegment(c, key, k.Card, first, last, func() {
 		agentTreeMessageHeader(c, m)
 		if title := strings.TrimSpace(m.Title); title != "" {
-			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).FillWidth()
+			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).TextColor(k.Text).FillWidth()
 		}
 		a.agentTreeMessageBody(c, p, v, m, key)
 	})
@@ -483,10 +483,10 @@ func agentTreeMessageHeader(c *ui.Context, m chat.AgentTreeBoardMessage) {
 			widget.Tag(c, kindText, agentTreeMsgKindTone(m.Kind))
 			switch {
 			case from != "" && to != "":
-				ui.Text(c, from).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine()
+				ui.Text(c, from).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).TextColor(k.Text).SingleLine()
 				ui.Text(c, "→ "+to).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			case from != "":
-				ui.Text(c, from).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine()
+				ui.Text(c, from).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).TextColor(k.Text).SingleLine()
 			case to != "":
 				ui.Text(c, "→ "+to).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			}

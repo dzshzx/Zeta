@@ -402,7 +402,7 @@ func (ch *Chat) earlierRow(c *ui.Context) {
 				ui.ButtonBase(c).Label(label).Padding(4, 10).MaxWidthPercent(100),
 			)
 			b.Children(func() {
-				ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.PrimaryText).
+				ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).
 					MaxLines(2).Ellipsis("…").TextAlign(ui.Center)
 			}).OnClick(ch.LoadEarlier)
 		case e.Failed != "":

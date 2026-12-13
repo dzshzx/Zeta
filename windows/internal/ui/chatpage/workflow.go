@@ -129,7 +129,7 @@ func (a *Page) workflowSummary(c *ui.Context, page chat.WorkflowPage) {
 	widget.CardSurface(k).Paint(ui.Column(c)).Margin(4, 16, 8, 16).Padding(14, 16, 16, 16).Gap(10).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, strconv.Itoa(page.Ended)+"/"+strconv.Itoa(page.Total)).FontSize(widget.SizeHeadlineM).FontWeight(widget.SemiBold).
+				ui.Text(c, strconv.Itoa(page.Ended)+"/"+strconv.Itoa(page.Total)).FontSize(widget.SizeHeadlineM).FontWeight(widget.Bold).
 					FontFeatures("tnum").TextColor(k.Text).SingleLine()
 				ui.Text(c, locales.WorkflowEnded()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
 			})
@@ -163,7 +163,7 @@ func (a *Page) workflowGroup(c *ui.Context, p *chatPane, v *workflowView, g chat
 	// 图标、标题、箭头和下面卡片里各行的对齐
 	row.MinHeight(36).Gap(12).AlignItems(ui.Center).Children(func() {
 		widget.StatusMark(c, stepMark(g.Mark), 16)
-		ui.Text(c, g.Title).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(phaseInk(k, g.WorkflowPhase, k.Text)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(c, g.Title).FontSize(widget.SizeBodyM).FontWeight(widget.Bold).TextColor(phaseInk(k, g.WorkflowPhase, k.Text)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		progress := g.Progress
 		if g.Elapsed != "" {
 			progress += " · " + g.Elapsed

@@ -361,7 +361,7 @@ func (a *App) selectionHeader(c *ui.Context, vis []hostlink.Session) {
 	}
 	ui.Row(c).FillWidth().Padding(6, 10, 6, 20).Gap(4).AlignItems(ui.Center).Shrink(0).
 		BorderWidth(1, 0, 1, 0).BorderColor(k.Divider).Children(func() {
-		ui.Text(c, title).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(k.Text).
+		ui.Text(c, title).FontSize(widget.SizeBodyM).FontWeight(widget.Bold).TextColor(k.Text).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		allBtn := widget.ToggleIconButton(c, widget.IconTodo, allTip, all).Disabled(!canAll)
 		if allBtn.Clicked() {

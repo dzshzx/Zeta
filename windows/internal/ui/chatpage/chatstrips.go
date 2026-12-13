@@ -118,7 +118,7 @@ func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivit
 	weight := 0
 	if act.Prominent {
 		textColor = k.Text
-		weight = widget.Medium
+		weight = widget.Bold
 	}
 	actionText, onClick := a.turnStatusAction(p, act)
 	ui.Row(c.Key("turn-stream-status")).FillWidth().Padding(10, 4, 4, 4).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -138,7 +138,7 @@ func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivit
 				Radius(widget.RadiusPill).Gap(2).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
 			paintRowState(k, b)
 			b.Children(func() {
-				ui.Text(c, actionText).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).
+				ui.Text(c, actionText).FontSize(widget.SizeBodyXS).
 					TextColor(widget.StatusTextColor(k, tone)).SingleLine()
 				ui.Icon(c, widget.IconForward).Size(12, 12).TextColor(widget.StatusTextColor(k, tone))
 			})
@@ -213,7 +213,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 			case len(queued) > 1:
 				title = locales.ChatQueuedCount(len(queued))
 			}
-			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).Shrink(0)
+			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).TextColor(k.Text).Shrink(0)
 			if queueNote != "" {
 				ui.Text(c, "· "+queueNote).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}

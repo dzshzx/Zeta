@@ -17,7 +17,7 @@ import (
 // 锁死以下可静态精准判定的界面规范红线：
 //  1. 连续圆角：除 widget/shape.go、胶囊（RadiusPill）与正圆/半高胶囊外，禁止直接调用 .Radius(...)；
 //  2. 硬编码颜色：除 widget/colors.go 外，禁止调用 ui.Hex / ui.RGB / ui.RGBA / argb；
-//  3. 裸字重数字：禁止 .FontWeight(非零数字字面量)，须用 widget.Medium / widget.SemiBold / widget.Bold；
+//  3. 裸字重数字：禁止 .FontWeight(非零数字字面量) 及结构体字段 Weight: 非零数字字面量，须用 widget.Bold；
 //  4. 裸阴影调用：除 widget/shape.go 与 widget/dock.go 外，禁止直接调用 .Shadow(...)；
 //  5. 业务层直读 Theme：除 widget/ 包内封装外，禁止直接调用 c.Theme()；
 //  6. 按钮链式覆写高度：禁止对 Small*Button / PrimaryButton 链式覆写 .MinHeight(...)，须传 widget.ButtonHeight；
@@ -64,6 +64,25 @@ func TestDesignLint(t *testing.T) {
 	}
 }
 
+func TestDesignLintRejectsNumericWeights(t *testing.T) {
+	src := `package p
+func f() {
+	_ = x.FontWeight(500)
+	_ = s{Weight: 600}
+	_ = x.FontWeight(0)
+	_ = s{Weight: 0}
+}`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "sample.go", src, 0)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	got := lintFile(fset, file, "sample.go")
+	if len(got) != 2 {
+		t.Fatalf("期望拦截 2 处裸数字字重，实际 %d 处: %v", len(got), got)
+	}
+}
+
 func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 	var out []string
 	add := func(pos token.Pos, msg string) {
@@ -73,6 +92,14 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 	inWidget := strings.HasPrefix(rel, "widget/")
 
 	ast.Inspect(file, func(n ast.Node) bool {
+		if kv, ok := n.(*ast.KeyValueExpr); ok {
+			if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "Weight" {
+				if v, ok := numericLiteral(kv.Value); ok && v != 0 {
+					add(kv.Pos(), fmt.Sprintf("禁止裸数字字重 Weight: %g，请使用 widget.Bold", v))
+				}
+			}
+			return true
+		}
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
@@ -107,7 +134,7 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		case "FontWeight":
 			if len(call.Args) == 1 {
 				if v, ok := numericLiteral(call.Args[0]); ok && v != 0 {
-					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Medium / widget.SemiBold / widget.Bold", v))
+					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Bold", v))
 				}
 			}
 
