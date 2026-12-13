@@ -58,7 +58,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -448,7 +448,7 @@ private fun SessionSubtitle(
             Text(
                 text =
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = statusColor(StatusTone.Warning))) {
+                        withStyle(SpanStyle(color = statusTextColor(StatusTone.Warning))) {
                             append(Strings.sidebarDraft() + " ")
                         }
                         append(draft)

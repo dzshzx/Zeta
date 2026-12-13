@@ -125,6 +125,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         fromText: String,
         deltaPx: Float,
         holdMillis: Long = 650L,
+        steps: Int = 10,
         commit: Boolean = true,
     ) {
         val bounds = compose.onNodeWithText(fromText).getUnclippedBoundsInRoot()
@@ -138,9 +139,9 @@ class SessionPaneSortTest : ComposeUiTest() {
         compose.onRoot().performTouchInput { down(start) }
         compose.mainClock.advanceTimeBy(holdMillis)
         compose.waitForIdle()
-        repeat(10) {
+        repeat(steps) {
             compose.onRoot().performTouchInput {
-                moveBy(Offset(0f, deltaPx / 10f), delayMillis = 16L)
+                moveBy(Offset(0f, deltaPx / steps.toFloat()), delayMillis = 16L)
             }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
@@ -189,27 +190,14 @@ class SessionPaneSortTest : ComposeUiTest() {
 
         val firstBounds = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot()
         val thirdBounds = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot()
-        val start =
+        val deltaPx =
             with(compose.density) {
-                Offset(
-                    ((thirdBounds.left + thirdBounds.right) / 2).toPx(),
-                    ((thirdBounds.top + thirdBounds.bottom) / 2).toPx(),
-                )
+                val targetY = firstBounds.top + (firstBounds.bottom - firstBounds.top) * 0.75f
+                val startY = (thirdBounds.top + thirdBounds.bottom) / 2
+                (targetY - startY).toPx()
             }
-        val targetY =
-            with(compose.density) {
-                (firstBounds.top + (firstBounds.bottom - firstBounds.top) * 0.75f).toPx()
-            }
-        compose.onRoot().performTouchInput { down(start) }
-        compose.mainClock.advanceTimeBy(650L)
-        compose.waitForIdle()
-        compose.onRoot().performTouchInput {
-            moveBy(Offset(0f, targetY - start.y), delayMillis = 16L)
-        }
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        compose.onRoot().performTouchInput { up() }
-        advanceUi()
+
+        holdAndDrag("三天前的", deltaPx, steps = 1)
         runtime.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()
 
