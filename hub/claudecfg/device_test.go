@@ -79,7 +79,7 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 	on := true
 	pct := 80
 	title := true
-	local, updated, err := claudecfg.ApplyPatch(context.Background(), client, "/home/fallback", true, claudecfg.LocalPatch{
+	local, updated, err := claudecfg.ApplyPatch(context.Background(), client, "/home/fallback", true, nil, claudecfg.LocalPatch{
 		AutoCompact:    &on,
 		CompactPercent: &pct,
 		AutoTitle:      &title,

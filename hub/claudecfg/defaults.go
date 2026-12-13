@@ -151,19 +151,21 @@ func ReadDefaults(ctx context.Context, core *coreapi.Client, fallbackCwd string)
 }
 
 // ApplyPatch 将局部修改并发写入目标主机：autoCompact 写远端 CLI settings.json，compactPercent 与 autoTitle 写核心 settings.json。
+// fallbackAutoCompact 为已知的自动压缩开关状态，供不支持 AutoCompact 的工具或仅读 defaults 失败时兜底，避免将已关闭的开关误重置为 true。
 func ApplyPatch(
 	ctx context.Context,
 	core *coreapi.Client,
 	fallbackCwd string,
 	supportsAutoCompact bool,
+	fallbackAutoCompact *bool,
 	patch LocalPatch,
 ) (LocalSettings, sessionproto.CoreSettings, error) {
+	autoCompactEnabled := fallbackAutoCompact
 	var (
-		autoCompactEnabled *bool
-		autoErr            error
-		cs                 sessionproto.CoreSettings
-		csErr              error
-		wg                 sync.WaitGroup
+		autoErr error
+		cs      sessionproto.CoreSettings
+		csErr   error
+		wg      sync.WaitGroup
 	)
 	if supportsAutoCompact {
 		wg.Go(func() {
@@ -173,11 +175,21 @@ func ApplyPatch(
 					autoErr = err
 					return
 				}
-				autoCompactEnabled = d.AutoCompactEnabled
+				if d.AutoCompactEnabled != nil {
+					autoCompactEnabled = d.AutoCompactEnabled
+				} else {
+					v := *patch.AutoCompact
+					autoCompactEnabled = &v
+				}
 				return
 			}
 			if d, err := core.Defaults(ctx); err == nil {
-				autoCompactEnabled = d.AutoCompactEnabled
+				if d.AutoCompactEnabled != nil {
+					autoCompactEnabled = d.AutoCompactEnabled
+				} else {
+					t := true
+					autoCompactEnabled = &t
+				}
 			}
 		})
 	}

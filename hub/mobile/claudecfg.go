@@ -119,9 +119,12 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 		return cfg.DeviceDefaults{}, err
 	}
 	c.Do(func() {
-		c.hub.ApplyCoreSettings(backend, dd.CoreSettings)
-		if dd.Defaults.AutoCompactEnabled != nil {
-			c.hub.RecordAutoCompact(backend, *dd.Defaults.AutoCompactEnabled)
+		c.hub.ReceiveCoreSettings(backend, dd.CoreSettings)
+		if c.hub.Harness(backend, h).Caps.AutoCompact {
+			enabled := dd.Defaults.AutoCompactEnabled == nil || *dd.Defaults.AutoCompactEnabled
+			c.hub.RecordAutoCompact(backend, enabled)
+		} else {
+			dd.Local = cfg.ProjectLocal(dd.CoreSettings, c.hub.AutoCompact(backend), cwd)
 		}
 		dd.Effort = c.buildEffortConfig(backend, h, dd.Defaults)
 	})
@@ -132,6 +135,7 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	var (
 		cwd                 string
 		supportsAutoCompact bool
+		fallbackAutoCompact *bool
 		err                 error
 	)
 	h := sessionproto.NormalizeHarness(p.Harness)
@@ -140,6 +144,7 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 		if err != nil {
 			return
 		}
+		fallbackAutoCompact = c.hub.AutoCompact(p.Backend)
 		if p.Harness != "" {
 			supportsAutoCompact = c.hub.Harness(p.Backend, h).Caps.AutoCompact
 		} else {
@@ -155,17 +160,17 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
-	res, cs, err := cfg.ApplyPatch(ctx, r.CoreFor(h), cwd, supportsAutoCompact, cfg.LocalPatch{
+	res, cs, err := cfg.ApplyPatch(ctx, r.CoreFor(h), cwd, supportsAutoCompact, fallbackAutoCompact, cfg.LocalPatch{
 		AutoCompact:    p.AutoCompact,
 		CompactPercent: p.CompactPercent,
 		AutoTitle:      p.AutoTitle,
 	})
 	if err == nil {
 		c.Do(func() {
-			if p.AutoCompact != nil {
-				c.hub.RecordAutoCompact(p.Backend, *p.AutoCompact)
+			if supportsAutoCompact {
+				c.hub.RecordAutoCompact(p.Backend, res.AutoCompact)
 			}
-			c.hub.CommitCoreSettings(p.Backend, cs)
+			c.hub.ReceiveCoreSettings(p.Backend, cs)
 		})
 	}
 	return res, err

@@ -220,3 +220,44 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 		t.Fatalf("codex relay mini effort = %+v", codexRelayEffort)
 	}
 }
+
+func TestAutoCompactPreservedAcrossNonAutoCompactHarnessAndClearedOnNil(t *testing.T) {
+	c, d := newCore(t)
+	var claudeAutoCompact *bool
+	f := false
+	claudeAutoCompact = &f
+	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
+		if call.Method == "config.defaults.read" {
+			if h, _ := call.Params["harness"].(string); h == "codex" {
+				return json.RawMessage(`{"model":"gpt-5","permissionMode":"default"}`), nil
+			}
+			m := map[string]any{"model": "opus", "permissionMode": "default"}
+			if claudeAutoCompact != nil {
+				m["autoCompactEnabled"] = *claudeAutoCompact
+			}
+			b, _ := json.Marshal(m)
+			return b, nil
+		}
+		return nil, nil
+	})
+	dd := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	if dd.Local.AutoCompact {
+		t.Fatalf("Claude autoCompact=false 应生效：%+v", dd.Local)
+	}
+	codexDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "codex"})
+	if codexDD.Local.AutoCompact {
+		t.Fatalf("读取 Codex defaults 不应把已关闭的 autoCompact 覆盖为 true：%+v", codexDD.Local)
+	}
+	afterCodexSet := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "harness": "codex", "autoTitle": false})
+	if afterCodexSet.AutoCompact || afterCodexSet.AutoTitle {
+		t.Fatalf("修改 Codex autoTitle 不应把 autoCompact 翻回 true：%+v", afterCodexSet)
+	}
+	claudeAutoCompact = nil
+	ddReset := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	if !ddReset.Local.AutoCompact {
+		t.Fatalf("外部删掉 autoCompactEnabled 后应恢复默认 true：%+v", ddReset.Local)
+	}
+	if local := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id}); !local.AutoCompact {
+		t.Fatalf("claudecfg.local 缓存应同步恢复为 true：%+v", local)
+	}
+}

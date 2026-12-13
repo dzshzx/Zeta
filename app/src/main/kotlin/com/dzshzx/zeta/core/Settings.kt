@@ -5,8 +5,16 @@ import android.content.SharedPreferences
 import android.view.Display
 import androidx.compose.runtime.mutableStateOf
 import com.dzshzx.zeta.BuildConfig
+import java.io.File
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 const val MIN_INTERFACE_SCALE = 0.8f
 const val MAX_INTERFACE_SCALE = 1.1f
@@ -139,7 +147,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
                         .putInt("uid", value.uid)
                         .putInt("gid", value.gid)
                         .putString("home", value.home)
-                        .remove("cwd")
                 }
             },
             runtimeKey = "localEnv",
@@ -207,6 +214,14 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         get() =
             prefs.getString("updateDevCert", null)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
 
+    /** 旧版 `zeta.xml` 遗留的本机工作目录，仅用于首次迁往本机核心 `default_cwd`。 */
+    internal fun legacyCwd(): String? = prefs.getString("cwd", null)?.takeIf { it.isNotBlank() }
+
+    /** 清理旧版 `zeta.xml` 遗留的 `cwd` 键。 */
+    internal fun clearLegacyCwd() {
+        if (prefs.contains("cwd")) prefs.edit().remove("cwd").apply()
+    }
+
     /** 存下来的全部设置的一份快照（备份导出、导入前比对用）。 */
     fun snapshot(): Map<String, *> = HashMap(prefs.all)
 
@@ -253,10 +268,41 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
                 }
             return synchronized(this) {
                 shared?.takeIf { it.owner === app }
-                    ?: Settings(app.getSharedPreferences(FILE, Context.MODE_PRIVATE), app).also {
-                        shared = it
+                    ?: run {
+                        val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                        migrateLegacyHubUpdatePrefs(prefs, File(app.filesDir, "hub/zeta.json"))
+                        Settings(prefs, app).also { shared = it }
                     }
             }
+        }
+
+        /**
+         * 从旧版 `files/hub/zeta.json` 一次性迁回仅限 Android 的更新偏好（`autoUpdateCheck` / `updateCheckedAt` /
+         * `updateNotified`），避免老用户升级后关闭的自动检查设置静默丢失。 仅在 `zeta.xml` 尚未包含这三项时执行一次，不写 `zeta.json` 以免与
+         * `zeta-hub` 并发写冲突。
+         */
+        private fun migrateLegacyHubUpdatePrefs(prefs: SharedPreferences, hubFile: File) {
+            if (
+                prefs.contains("autoUpdateCheck") ||
+                    prefs.contains("updateCheckedAt") ||
+                    prefs.contains("updateNotified") ||
+                    !hubFile.isFile
+            ) {
+                return
+            }
+            val root =
+                runCatching { Json.parseToJsonElement(hubFile.readText()).jsonObject }.getOrNull()
+                    ?: return
+            fun valueOf(key: String) = (root[key] as? JsonObject)?.get("v")?.jsonPrimitive
+            val auto = valueOf("autoUpdateCheck")?.booleanOrNull
+            val checkedAt = valueOf("updateCheckedAt")?.longOrNull
+            val notified = valueOf("updateNotified")?.intOrNull
+            if (auto == null && checkedAt == null && notified == null) return
+            val editor = prefs.edit()
+            auto?.let { editor.putBoolean("autoUpdateCheck", it) }
+            checkedAt?.let { editor.putLong("updateCheckedAt", it) }
+            notified?.let { editor.putInt("updateNotified", it) }
+            editor.commit()
         }
     }
 }

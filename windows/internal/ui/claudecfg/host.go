@@ -45,18 +45,15 @@ func (h *Host) BindSettings(get func() (sessionproto.CoreSettings, bool), on fun
 	return h
 }
 
-// Load 读那台的核心设置与 zeta-peers 状态（可能在别的客户端上改过）。中枢已有实时推送缓存时跳过重复读取；读不到时对应项灰着。
+// Load 读那台的核心设置与 zeta-peers 状态（可能在别的客户端上改过）。读不到时对应项灰着。
 func (h *Host) Load() {
 	if h.getSettings != nil {
 		if cs, ok := h.getSettings(); ok {
 			m := cs.IdleMinutes
 			h.idle = &m
-		} else {
-			h.loadSettings()
 		}
-	} else {
-		h.loadSettings()
 	}
+	h.loadSettings()
 	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
 		st, err := h.core.PeerMcpStatus(ctx)
 		return func() {

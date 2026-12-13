@@ -223,13 +223,13 @@ private fun harnessRuntimeGroup(
     PreferenceGroup {
         item { AccountsEntry(backend, harness) { onOpen(HarnessPage.Accounts) } }
         if (caps.autoCompact) {
-            item { AutoCompactSwitch(backend, harness) }
-            item { CompactTimingPreference(backend, harness) }
+            item { AutoCompactSwitch(backend, harness, enabled = ready) }
+            item { CompactTimingPreference(backend, harness, enabled = ready) }
         }
         if (backend != Backends.LOCAL) {
             item { CliUpdateRow(backend, harness, ready, cliVersion, unusableReason) }
         }
-        if (caps.autoTitle) item { AutoTitleSwitch(backend, harness) }
+        if (caps.autoTitle) item { AutoTitleSwitch(backend, harness, enabled = ready) }
     }
 }
 

@@ -54,8 +54,9 @@ type (
 		Key string `json:"key"`
 	}
 	cwdParams struct {
-		ID   string `json:"id"`
-		Path string `json:"path"`
+		ID      string `json:"id"`
+		Path    string `json:"path"`
+		IfUnset bool   `json:"if_unset,omitempty"`
 	}
 	deviceSetHarnessParams struct {
 		ID      string `json:"id"`
@@ -154,7 +155,7 @@ func init() {
 				return nil, locales.Err(locales.MobileCwdNotAbsolute)
 			}
 		}
-		if _, err := c.writeCoreSettings(p.ID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd}, nil); err != nil {
+		if _, err := c.writeCoreSettings(p.ID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd, IfUnset: p.IfUnset}, nil); err != nil {
 			return nil, err
 		}
 		return ok, nil
@@ -470,7 +471,7 @@ func (c *Core) writeCoreSettings(id string, patch sessionproto.CoreSettingsPatch
 		return sessionproto.CoreSettings{}, err
 	}
 	c.Do(func() {
-		c.hub.CommitCoreSettings(id, snap)
+		c.hub.ReceiveCoreSettings(id, snap)
 		if after != nil {
 			after()
 		}

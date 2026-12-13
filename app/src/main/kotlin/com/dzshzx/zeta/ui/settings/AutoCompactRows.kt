@@ -22,13 +22,15 @@ internal fun compactPercentLabel(percent: Int?): String =
 internal fun AutoCompactSwitch(
     backend: String,
     harness: String = Harnesses.DEFAULT,
+    enabled: Boolean = true,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val claude = deviceSettings.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAuto(),
-        startAction = { SettingsIcon(MiuixSymbolIcons.Backup) },
+        startAction = { SettingsIcon(MiuixSymbolIcons.Backup, enabled = enabled) },
         checked = claude.autoCompact,
+        enabled = enabled,
         onCheckedChange = { on ->
             deviceSettings.setLocalClaude(backend, autoCompact = on, harness = harness)
         },
@@ -39,13 +41,15 @@ internal fun AutoCompactSwitch(
 internal fun AutoTitleSwitch(
     backend: String,
     harness: String = Harnesses.DEFAULT,
+    enabled: Boolean = true,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val claude = deviceSettings.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAutoTitle(),
-        startAction = { SettingsIcon(ZetaIcons.Sparkle) },
+        startAction = { SettingsIcon(ZetaIcons.Sparkle, enabled = enabled) },
         checked = claude.autoTitle,
+        enabled = enabled,
         onCheckedChange = { on ->
             deviceSettings.setLocalClaude(backend, autoTitle = on, harness = harness)
         },
@@ -57,20 +61,22 @@ internal fun AutoTitleSwitch(
 internal fun CompactTimingPreference(
     backend: String,
     harness: String = Harnesses.DEFAULT,
+    enabled: Boolean = true,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val claude = deviceSettings.claudeLocal(backend)
     val percent = claude.compactPercent
     val base = claude.effectiveCompactPercents()
     val choices = listOf<Int?>(null) + base + listOfNotNull(percent?.takeIf { it !in base })
+    val canPick = enabled && claude.autoCompact
     DropdownPreference(
         title = Strings.settingsCompactTiming(),
         startAction = {
-            SettingsIcon(MiuixSymbolIcons.Tune, enabled = claude.autoCompact)
+            SettingsIcon(MiuixSymbolIcons.Tune, enabled = canPick)
         },
         items = choices.map(::compactPercentLabel),
         selectedIndex = choices.indexOf(percent),
-        enabled = claude.autoCompact,
+        enabled = canPick,
         onSelectedIndexChange = { index ->
             val chosen = choices.getOrNull(index)
             deviceSettings.setLocalClaude(

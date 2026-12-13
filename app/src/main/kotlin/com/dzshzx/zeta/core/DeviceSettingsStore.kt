@@ -276,6 +276,11 @@ internal constructor(
     /** 核心推送缓存的该主机闲置自动结束时长（分钟）；尚未收到该主机核心推送时为 null。 */
     fun coreIdleMinutes(backend: String): Int? = hubCoreIdleMinutes[backend]
 
+    /** 界面主动修改闲置时长并写入核心成功后更新本地缓存，避免未监听设备重进页读回旧值。 */
+    internal fun applyLocalIdleMinutes(backend: String, minutes: Int) {
+        hubCoreIdleMinutes[backend] = minutes
+    }
+
     fun claudeLocal(backend: String): HubClaudeLocal =
         hubClaudeLocals[backend]
             ?: HubClaudeLocal(
@@ -563,6 +568,14 @@ internal constructor(
         bridgeProvider()?.sessions?.setDeviceCwd(backend, path)
     }
 
+    /** 仅当目标主机核心尚未显式设过默认目录时写入（用于旧版 `zeta.xml` 一次性上迁）。 */
+    fun setDefaultCwdIfUnset(backend: String, path: String) {
+        if (backend == Backends.LOCAL && hubLocalDefaultCwd == null) {
+            hubLocalDefaultCwd = path
+        }
+        bridgeProvider()?.sessions?.setDeviceCwd(backend, path, ifUnset = true)
+    }
+
     fun applyDefaultCwdLocally(backend: String, path: String) {
         if (backend == Backends.LOCAL) {
             hubLocalDefaultCwd = path
@@ -628,26 +641,38 @@ internal constructor(
         val prevLocalCwd = hubLocalDefaultCwd
         val remoteHosts = patch.remoteHosts
         if (remoteHosts != null) {
+            val configOps = bridgeProvider()?.config
             hubRemoteHosts = remoteHosts
-            patch.localDefaultCwd?.let { hubLocalDefaultCwd = it }
+            if (!patch.hasLocalDevice) {
+                hubLocalDefaultCwd = null
+                hubCoreIdleMinutes.remove(Backends.LOCAL)
+                hubDefaultHarnesses.remove(Backends.LOCAL)
+                hubClaudeLocals.remove(Backends.LOCAL)
+            } else {
+                patch.localDefaultCwd?.let { hubLocalDefaultCwd = it }
+            }
             if (patch.localCustomName != null || patch.hasLocalDevice) {
                 hubLocalCustomName = patch.localCustomName
             }
             if (patch.defaultHarnesses.isNotEmpty()) {
                 patch.defaultHarnesses.forEach { (id, harness) ->
-                    hubDefaultHarnesses[id] = harness
+                    if (configOps?.hasPendingDefaultHarnessWrite(id) != true) {
+                        hubDefaultHarnesses[id] = harness
+                    }
                 }
             }
             if (patch.coreSettingsByBackend.isNotEmpty()) {
                 patch.coreSettingsByBackend.forEach { (id, cs) ->
                     hubCoreIdleMinutes[id] = cs.idleMinutes
-                    val cur = claudeLocal(id)
-                    hubClaudeLocals[id] =
-                        cur.copy(
-                            autoTitle = cs.autoTitle,
-                            compactPercent = cs.compactPercent,
-                            cwd = defaultCwd(id),
-                        )
+                    if (configOps?.hasPendingLocalClaudeWrite(id) != true) {
+                        val cur = claudeLocal(id)
+                        hubClaudeLocals[id] =
+                            cur.copy(
+                                autoTitle = cs.autoTitle,
+                                compactPercent = cs.compactPercent,
+                                cwd = defaultCwd(id),
+                            )
+                    }
                 }
             }
             hubNeedsDebian.clear()

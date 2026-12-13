@@ -192,15 +192,24 @@ class EnvController(
         }
         val effectiveCwd = kept ?: detected.defaultCwd
         settings.env = detected.copy(defaultCwd = effectiveCwd)
-        resetLocalCwd = effectiveCwd.takeIf { previousKept != null && it != previousKept }
+        resetLocalCwd = kept ?: effectiveCwd.takeIf { previousKept != null && it != previousKept }
         return SetupState.Ready
     }
 
     private fun onSetupReady(own: EnvStatus) {
         keptCwd = null
-        resetLocalCwd?.let { cwd ->
+        val pendingCwd = resetLocalCwd
+        if (pendingCwd != null) {
             resetLocalCwd = null
-            deviceSettings.setDefaultCwd(Backends.LOCAL, cwd)
+            deviceSettings.setDefaultCwd(Backends.LOCAL, pendingCwd)
+        } else {
+            val legacyCwd = settings.legacyCwd()
+            if (legacyCwd != null) {
+                if (legacyCwd != settings.env?.home) {
+                    deviceSettings.setDefaultCwdIfUnset(Backends.LOCAL, legacyCwd)
+                }
+                settings.clearLegacyCwd()
+            }
         }
         Harnesses.defaultFor(own.harnesses)?.let {
             deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, it)
