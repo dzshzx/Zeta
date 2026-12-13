@@ -641,23 +641,36 @@ func (c *Conversation) pushClientDelta(
 			return
 		}
 		msg := &itemsMsg{Type: "conv.items", Conv: name, Slot: cur.slot, Fence: cur.fence, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))}
-		c.attachSyncCursor(opts, msg)
-		c.send(client, msg)
-		cur.published.update(c.r.Items, 0, 0)
-		cur.needFullItems = false
-	} else if d := cur.published.delta(c.r.Items); d != nil {
+		c.attachSyncCursor(opts, msg, msg.Items)
 		if c.cursorFenceStale(client, cur) {
 			return
 		}
-		if d.StepPatch != nil {
-			d = stepPatchFor(opts, d)
-		} else if d.Append == nil {
-			d = itemsMsgFor(opts, d)
+		c.send(client, msg)
+		cur.published.update(c.r.Items, 0, 0)
+		cur.needFullItems = false
+	} else {
+		if c.cursorFenceStale(client, cur) {
+			return
 		}
-		d.Type, d.Conv, d.Slot, d.Fence = "conv.items", name, cur.slot, cur.fence
-		c.attachSyncCursor(opts, d)
-		c.send(client, d)
+		if d := cur.published.delta(c.r.Items); d != nil {
+			if d.StepPatch != nil {
+				d = stepPatchFor(opts, d)
+			} else if d.Append == nil {
+				d = itemsMsgFor(opts, d)
+			}
+			d.Type, d.Conv, d.Slot, d.Fence = "conv.items", name, cur.slot, cur.fence
+			c.attachSyncCursor(opts, d, nil)
+			if c.cursorFenceStale(client, cur) {
+				cur.needFullItems = true
+				return
+			}
+			c.send(client, d)
+		}
 	}
+	c.finishClientPush(cur, opts, now)
+}
+
+func (c *Conversation) finishClientPush(cur *clientCursor, opts Options, now time.Time) {
 	cur.dirty = false
 	if !c.loadingHistory && cur.pendingSync == nil && !cur.needFullItems {
 		cur.slot = ""
@@ -754,11 +767,6 @@ func (c *Conversation) flushAwayClients() {
 // Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后按其独立游标推增量。
 func (c *Conversation) Hold(client int, name string, opts Options) error {
 	return c.HoldWithSyncFence(client, name, opts, nil, "", 0)
-}
-
-// HoldWithSync：带可选缓存游标的 Hold，供 conv.open 执行条件校验与增量续传。
-func (c *Conversation) HoldWithSync(client int, name string, opts Options, hint *sessionproto.SyncHint) error {
-	return c.HoldWithSyncFence(client, name, opts, hint, "", 0)
 }
 
 // HoldWithSyncFence：带可选缓存游标与槽位令牌的 Hold，供 conv.open 绑定可抢占槽位并拦截过期快照。

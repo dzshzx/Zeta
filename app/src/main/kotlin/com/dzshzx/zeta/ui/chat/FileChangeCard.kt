@@ -208,8 +208,8 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        changes.take(CollapsedCards).forEach { (step, diff, images) ->
-            key(step.id.ifEmpty { diff.path }) {
+        changes.take(CollapsedCards).forEachIndexed { index, (step, diff, images) ->
+            key(step.id.ifEmpty { "${diff.path}:$index" }) {
                 FileChangeCard(
                     diff = diff,
                     header = true,

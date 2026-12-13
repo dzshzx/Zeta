@@ -359,14 +359,14 @@ func (c *Client) Handle(line []byte) bool {
 	if json.Unmarshal(line, &p) != nil || !isConvPush(p.Type) {
 		return false
 	}
-	if p.Type == "conv.state" {
-		c.stateRefs.observeStateLine(line)
-	}
 	if p.Type == "conv.items" && p.Slot != "" && p.Fence > 0 && c.isSlotFenceStale(p.Slot, p.Fence) {
 		return true
 	}
 	conv := c.find(p.Conv)
 	if conv == nil {
+		if p.Type == "conv.state" {
+			c.stateRefs.observeStateLine(line)
+		}
 		return true
 	}
 	if conv.apply(p.Type, line) {

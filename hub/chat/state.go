@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"reflect"
@@ -139,7 +140,9 @@ func applyState(s State, line []byte, full bool, refs *stateRefCache) (State, ma
 			if json.Unmarshal(rawDigest, &digest) != nil || digest == "" {
 				continue
 			}
-			if rawVal, hasField := present[field]; hasField {
+			rawVal, hasField := present[field]
+			trimmed := bytes.TrimSpace(rawVal)
+			if hasField && len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
 				refs.store(field, digest, rawVal)
 			} else if cached, ok := refs.load(field, digest); ok {
 				present[field] = cached

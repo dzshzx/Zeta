@@ -73,6 +73,7 @@ type Conversation struct {
 	records               map[string]CrewGroup
 	connected, opened     bool
 	openedWithSlot        bool
+	openedSilent          bool
 	stale                 bool
 	closed                bool
 	seeded                bool
@@ -188,7 +189,7 @@ func newConversation(client *Client, name string, spec Spec, slot string, fence 
 	seed := spec.Seed
 	spec.BeforeOpen = nil
 	spec.Seed = nil
-	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, openedWithSlot: slot != "", api: client.api.Conv(name), spec: spec,
+	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, openedWithSlot: slot != "", openedSilent: spec.Options.Silent, api: client.api.Conv(name), spec: spec,
 		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
 	if seed != nil {
 		seedItems := cloneItems(seed.Items)
@@ -401,6 +402,7 @@ func (c *Conversation) reopen(ctx context.Context) error {
 	needClose := c.needCloseBeforeReopen
 	drops := c.drops
 	c.openedWithSlot = false
+	c.openedSilent = false
 	c.mu.Unlock()
 	if needClose {
 		closeCtx, cancel := context.WithTimeout(ctx, closeBeforeReopenTimeout)
@@ -669,6 +671,10 @@ func (c *Conversation) applyState(line []byte) bool {
 			PrevDigest: msg.ItemsPrevDigest,
 			Earlier:    state.Earlier,
 		}
+		if !state.LoadingHistory {
+			c.openedWithSlot = false
+			c.openedSilent = false
+		}
 	} else if _, hasEarlier := present["earlier"]; hasEarlier {
 		c.syncCursor.Earlier = state.Earlier
 	}
@@ -797,74 +803,46 @@ func (c *Conversation) applyItems(line []byte) bool {
 			}
 		}
 	}
-	if msg.Full {
+	var (
+		next          []items.Item
+		err           error
+		structChanged = true
+	)
+	switch {
+	case msg.Full:
 		c.revs.RecordSteps++
-		c.items = msg.Items
-		c.state.hasItems = len(c.items) > 0
-		updateCursor()
-		c.appendItemLogLocked(msg)
-		c.revs.ItemsStruct++
-		if c.state.hasItems != prevHasItems {
-			c.revs.Core++
-			c.revs.Composer++
-		}
-		return true
-	}
-	if msg.Append != nil {
-		next, err := items.ApplyAppend(c.items, msg.At, *msg.Append)
-		if err != nil {
-			c.syncCursor = SyncCursor{}
-			log.Printf("chat: %s：%v，重新打开", c.name, err)
-			go c.resync()
-			return false
-		}
-		c.items = next
-		c.state.hasItems = len(c.items) > 0
-		updateCursor()
-		c.appendItemLogLocked(msg)
-		if c.state.hasItems != prevHasItems {
-			c.revs.Core++
-			c.revs.Composer++
-		}
-		return true
-	}
-	if msg.StepPatch != nil {
-		next, err := items.ApplyStepPatch(c.items, msg.At, *msg.StepPatch)
-		if err != nil {
-			c.syncCursor = SyncCursor{}
-			log.Printf("chat: %s：%v，重新打开", c.name, err)
-			go c.resync()
-			return false
-		}
-		if changesRecordSteps(c.items[msg.At].Steps, *msg.StepPatch) {
+		next = msg.Items
+	case msg.Append != nil:
+		next, err = items.ApplyAppend(c.items, msg.At, *msg.Append)
+		structChanged = false
+	case msg.StepPatch != nil:
+		next, err = items.ApplyStepPatch(c.items, msg.At, *msg.StepPatch)
+		if err == nil && changesRecordSteps(c.items[msg.At].Steps, *msg.StepPatch) {
 			c.revs.RecordSteps++
 		}
-		c.items = next
-		c.state.hasItems = len(c.items) > 0
-		updateCursor()
-		c.appendItemLogLocked(msg)
-		c.revs.ItemsStruct++
-		if c.state.hasItems != prevHasItems {
-			c.revs.Core++
-			c.revs.Composer++
+	default:
+		next, err = items.Splice(c.items, msg.At, msg.Remove, msg.Items)
+		if err == nil && (containsSteps(c.items[msg.At:msg.At+msg.Remove]) || containsSteps(msg.Items)) {
+			c.revs.RecordSteps++
 		}
-		return true
 	}
-	next, err := items.Splice(c.items, msg.At, msg.Remove, msg.Items)
 	if err != nil {
 		c.syncCursor = SyncCursor{}
 		log.Printf("chat: %s：%v，重新打开", c.name, err)
 		go c.resync()
 		return false
 	}
-	if containsSteps(c.items[msg.At:msg.At+msg.Remove]) || containsSteps(msg.Items) {
-		c.revs.RecordSteps++
-	}
 	c.items = next
 	c.state.hasItems = len(c.items) > 0
+	if !c.state.LoadingHistory {
+		c.openedWithSlot = false
+		c.openedSilent = false
+	}
 	updateCursor()
 	c.appendItemLogLocked(msg)
-	c.revs.ItemsStruct++
+	if structChanged {
+		c.revs.ItemsStruct++
+	}
 	if c.state.hasItems != prevHasItems {
 		c.revs.Core++
 		c.revs.Composer++
@@ -876,6 +854,7 @@ func (c *Conversation) resync() {
 	c.mu.Lock()
 	c.syncCursor = SyncCursor{}
 	c.openedWithSlot = false
+	c.openedSilent = false
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), OpenTimeout)
 	defer cancel()
@@ -923,6 +902,13 @@ func (c *Conversation) OpenedWithSlot() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.openedWithSlot
+}
+
+// OpenedSilent 报告该对话是否在静默模式下打开且尚未收到非静默完整条目/未变确认。
+func (c *Conversation) OpenedSilent() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.openedSilent
 }
 
 // ClaimSlotDetach 原子抢占解除可抢占槽位的资格：仅在当前仍带槽位标记时清除并返回 true，避免重复派发 conv.detach_slot。

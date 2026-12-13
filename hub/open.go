@@ -566,7 +566,7 @@ func (h *Hub) reopenEntry(e *convEntry) {
 		}
 		e.conv = nil
 	}
-	if prevStatus == convOpening && prevConv != nil {
+	if prevStatus == convOpening && prevConv != nil && (e.opening == nil || e.opening.conv.Load() != prevConv) {
 		h.closeConv(prevConv, nil)
 	}
 	if s.ID == "" || s.Harness != "" {

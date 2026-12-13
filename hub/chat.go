@@ -539,7 +539,7 @@ func (h *Hub) detachForegroundForBackground(e *convEntry) {
 		h.reopenEntry(e)
 		return
 	}
-	if e.status == convReady && e.conv != nil && (e.conv.State().LoadingHistory || h.silent.Load()) && e.conv.ClaimSlotDetach() {
+	if e.status == convReady && e.conv != nil && (e.conv.State().LoadingHistory || h.silent.Load() || e.conv.OpenedSilent()) && e.conv.ClaimSlotDetach() {
 		conv := e.conv
 		h.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
@@ -607,8 +607,12 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 		}
 		return
 	}
-	if conv.Opened() && reason != "deleted" && reason != "host_removed" {
-		if sid := cmp.Or(conv.Session(), e.session.ID); sid != "" {
+	if sid := cmp.Or(conv.Session(), e.session.ID); sid != "" {
+		switch reason {
+		case "deleted":
+			h.snapshotCache().Delete(e.backend, sid)
+		case "host_removed":
+		default:
 			h.syncSnapshotCache(e.backend, sid, conv)
 		}
 	}

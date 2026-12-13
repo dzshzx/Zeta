@@ -40,6 +40,9 @@ func (c *Conversation) itemHash(rawIt, projIt *transcript.Item, opts Options) [1
 	if cached, ok := c.itemHashes[key]; ok && cached.rev == rev {
 		return cached.sum
 	}
+	if projIt == nil {
+		projIt = transcript.LeanItem(rawIt, opts.ImageRefs, opts.LeanSteps)
+	}
 	b, _ := json.Marshal(projIt)
 	full := sha256.Sum256(b)
 	var sum [16]byte
@@ -64,9 +67,13 @@ func (c *Conversation) pruneItemHashes(rawItems []*transcript.Item) {
 }
 
 func (c *Conversation) itemHashesFor(rawItems, projected []*transcript.Item, opts Options) [][16]byte {
-	hashes := make([][16]byte, len(projected))
-	for i := range projected {
-		hashes[i] = c.itemHash(rawItems[i], projected[i], opts)
+	hashes := make([][16]byte, len(rawItems))
+	for i, rawIt := range rawItems {
+		var projIt *transcript.Item
+		if i < len(projected) {
+			projIt = projected[i]
+		}
+		hashes[i] = c.itemHash(rawIt, projIt, opts)
 	}
 	c.pruneItemHashes(rawItems)
 	return hashes
@@ -110,23 +117,22 @@ func (c *Conversation) itemsEpoch(projected []*transcript.Item, hashes [][16]byt
 	return hex.EncodeToString(sum[:16])
 }
 
-func (c *Conversation) syncState(opts Options) (projected []*transcript.Item, epoch, digest, prevDigest string, hashes [][16]byte) {
+func (c *Conversation) syncState(opts Options, preProjected []*transcript.Item) (epoch, digest, prevDigest string, hashes [][16]byte) {
 	rawItems := c.r.Items
-	projected = itemsFor(opts, rawItems)
-	hashes = c.itemHashesFor(rawItems, projected, opts)
+	hashes = c.itemHashesFor(rawItems, preProjected, opts)
 	digest = prefixDigest(hashes)
 	if len(hashes) > 0 {
 		prevDigest = prefixDigest(hashes[:len(hashes)-1])
 	}
-	epoch = c.itemsEpoch(projected, hashes)
-	return projected, epoch, digest, prevDigest, hashes
+	epoch = c.itemsEpoch(rawItems, hashes)
+	return epoch, digest, prevDigest, hashes
 }
 
-func (c *Conversation) attachSyncCursor(opts Options, msg *itemsMsg) {
+func (c *Conversation) attachSyncCursor(opts Options, msg *itemsMsg, preProjected []*transcript.Item) {
 	if msg == nil {
 		return
 	}
-	_, epoch, digest, prevDigest, _ := c.syncState(opts)
+	epoch, digest, prevDigest, _ := c.syncState(opts, preProjected)
 	msg.Epoch = epoch
 	msg.Digest = digest
 	msg.PrevDigest = prevDigest
@@ -137,30 +143,31 @@ func (c *Conversation) buildSyncOutcome(
 	convName string,
 	hint *sessionproto.SyncHint,
 ) (unchanged bool, epoch, digest, prevDigest string, msg *itemsMsg) {
-	projected, epoch, digest, prevDigest, hashes := c.syncState(opts)
+	rawItems := c.r.Items
+	epoch, digest, prevDigest, hashes := c.syncState(opts, nil)
 	sameEpoch := hint != nil && hint.Epoch != "" && epoch == hint.Epoch && c.earlier == hint.Earlier
 	switch {
-	case sameEpoch && len(projected) == hint.Count && digest == hint.Digest:
+	case sameEpoch && len(rawItems) == hint.Count && digest == hint.Digest:
 		return true, epoch, digest, prevDigest, nil
-	case sameEpoch && hint.Count > 0 && len(projected) > hint.Count && prefixDigest(hashes[:hint.Count]) == hint.Digest:
+	case sameEpoch && hint.Count > 0 && len(rawItems) > hint.Count && prefixDigest(hashes[:hint.Count]) == hint.Digest:
 		return false, epoch, digest, prevDigest, &itemsMsg{
 			Type:       "conv.items",
 			Conv:       convName,
 			At:         hint.Count,
 			Remove:     0,
-			Items:      nonNilSlice(projected[hint.Count:]),
+			Items:      nonNilSlice(itemsFor(opts, rawItems[hint.Count:])),
 			Epoch:      epoch,
 			Digest:     digest,
 			PrevDigest: prevDigest,
 		}
-	case sameEpoch && hint.Count > 0 && len(projected) >= hint.Count &&
+	case sameEpoch && hint.Count > 0 && len(rawItems) >= hint.Count &&
 		(hint.Count == 1 || (hint.PrevDigest != "" && prefixDigest(hashes[:hint.Count-1]) == hint.PrevDigest)):
 		return false, epoch, digest, prevDigest, &itemsMsg{
 			Type:       "conv.items",
 			Conv:       convName,
 			At:         hint.Count - 1,
 			Remove:     1,
-			Items:      nonNilSlice(projected[hint.Count-1:]),
+			Items:      nonNilSlice(itemsFor(opts, rawItems[hint.Count-1:])),
 			Epoch:      epoch,
 			Digest:     digest,
 			PrevDigest: prevDigest,
@@ -170,7 +177,7 @@ func (c *Conversation) buildSyncOutcome(
 			Type:       "conv.items",
 			Conv:       convName,
 			Full:       true,
-			Items:      nonNilSlice(projected),
+			Items:      nonNilSlice(itemsFor(opts, rawItems)),
 			Epoch:      epoch,
 			Digest:     digest,
 			PrevDigest: prevDigest,
@@ -200,46 +207,30 @@ func (c *Conversation) applySyncStateFields(
 		msg.Fence = cur.fence
 	}
 	unchanged := msg == nil
+	var state map[string]json.RawMessage
 	if initialFull {
-		state := maps.Clone(nowState)
+		state = maps.Clone(nowState)
 		state["full"] = raw(true)
-		if unchanged {
-			state["items_sync"] = raw("unchanged")
-			state["items_epoch"] = raw(epoch)
-			state["items_digest"] = raw(digest)
-			state["items_prev_digest"] = raw(prevDigest)
-		}
-		c.sendStateToClient(client, name, state, opts)
-		if !unchanged {
-			c.send(client, msg)
-		}
 	} else {
-		delta := stateDeltaFrom(cur.lastState, nowState)
-		if unchanged {
-			if delta == nil {
-				delta = map[string]json.RawMessage{}
-			}
-			delta["items_sync"] = raw("unchanged")
-			delta["items_epoch"] = raw(epoch)
-			delta["items_digest"] = raw(digest)
-			delta["items_prev_digest"] = raw(prevDigest)
-			c.sendStateToClient(client, name, delta, opts)
-		} else {
-			if len(delta) > 0 {
-				c.sendStateToClient(client, name, delta, opts)
-			}
-			c.send(client, msg)
-		}
+		state = stateDeltaFrom(cur.lastState, nowState)
 		cur.lastState = nowState
+	}
+	if unchanged {
+		if state == nil {
+			state = map[string]json.RawMessage{}
+		}
+		state["items_sync"] = raw("unchanged")
+		state["items_epoch"] = raw(epoch)
+		state["items_digest"] = raw(digest)
+		state["items_prev_digest"] = raw(prevDigest)
+	}
+	if len(state) > 0 {
+		c.sendStateToClient(client, name, state, opts)
+	}
+	if !unchanged {
+		c.send(client, msg)
 	}
 	cur.published.update(c.r.Items, 0, 0)
 	cur.needFullItems = false
-	cur.dirty = false
-	if !c.loadingHistory {
-		cur.slot = ""
-		cur.fence = 0
-	}
-	if opts.Away {
-		cur.lastPush = now
-	}
+	c.finishClientPush(cur, opts, now)
 }

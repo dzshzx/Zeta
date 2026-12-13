@@ -782,7 +782,9 @@ func TestConvReadyForegroundMovedToBackgroundDetachesSlot(t *testing.T) {
 					loading := sess == "sA" && !silentMode
 					busy := sess == "sA"
 					l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q,"busy":%v,"loading_history":%v}`, c.Conv(), sess, busy, loading))
-					l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+					if !(silentMode && sess == "sA") {
+						l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+					}
 				case "conv.detach_slot":
 					mu.Lock()
 					detached = append(detached, c.Conv())
@@ -796,6 +798,9 @@ func TestConvReadyForegroundMovedToBackgroundDetachesSlot(t *testing.T) {
 		var backendID, idA, idB, convAName string
 		ah.do(func() {
 			ah.hub.SetTrackRunning(true)
+			if silentMode {
+				ah.hub.SetSilent(true)
+			}
 			x, err := ah.hub.AddHost("box", "", d.Found("box"))
 			if err != nil {
 				t.Fatal(err)
@@ -815,9 +820,6 @@ func TestConvReadyForegroundMovedToBackgroundDetachesSlot(t *testing.T) {
 		ah.do(func() {
 			if keepAlive {
 				ah.hub.MarkKeepAlive(idA, nil)
-			}
-			if silentMode {
-				ah.hub.SetSilent(true)
 			}
 			if useLeave {
 				ah.hub.Leave(idA, false, nil)
@@ -1018,5 +1020,165 @@ func TestAbandonedSeededConvOpeningLateCloseNeverEmitsConvClosed(t *testing.T) {
 		if ev.ConvID == idSlow || ev.SessionID == "sSlow" {
 			t.Fatalf("late close on abandoned seeded convOpening emitted spurious EventConvClosed: %+v", ev)
 		}
+	}
+}
+
+func TestSilentOpenedConvDetachesSlotAfterSetSilentFalseBeforeWake(t *testing.T) {
+	d := hubtest.NewDevices()
+
+	var callsMu sync.Mutex
+	var detachConvs []string
+	var open1Conv string
+	releaseOpt := make(chan struct{})
+	var releaseOptOnce sync.Once
+	t.Cleanup(func() { releaseOptOnce.Do(func() { close(releaseOpt) }) })
+
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			switch c.Method {
+			case "conv.open":
+				sid := c.Str("session")
+				if sid == "s1" {
+					callsMu.Lock()
+					open1Conv = c.Conv()
+					callsMu.Unlock()
+					// 静默模式下仅推 conv.state，不推 conv.items。
+					l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":"s1","busy":true}`, c.Conv()))
+				} else {
+					l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q}`, c.Conv(), sid))
+					l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+				}
+			case "conv.options":
+				// 模拟亮屏后 FlushOptions 仍在途尚未抵达核心。
+				<-releaseOpt
+			case "conv.detach_slot":
+				callsMu.Lock()
+				detachConvs = append(detachConvs, c.Conv())
+				callsMu.Unlock()
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, testPorts(d))
+	var backendID, id1 string
+	ah.do(func() {
+		ah.hub.SetTrackRunning(true)
+		ah.hub.SetSilent(true)
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		backendID = x.ID
+		id1 = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "s1", File: "/s1.jsonl", Cwd: "/w"})
+	})
+
+	ah.waitFor(t, 3*time.Second, "s1 ready while silent", func() bool {
+		c := ah.hub.Conv(id1)
+		return c != nil && !c.Opening && c.Conv != nil
+	})
+
+	// 亮屏将 h.silent 置为 false，但 conv.options 仍在途；立即保活并切换到 s2。
+	ah.do(func() {
+		ah.hub.SetSilent(false)
+		ah.hub.MarkKeepAlive(id1, nil)
+		ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "s2", File: "/s2.jsonl", Cwd: "/w"})
+	})
+
+	ah.waitFor(t, 3*time.Second, "conv.detach_slot sent despite SetSilent(false) in flight", func() bool {
+		callsMu.Lock()
+		defer callsMu.Unlock()
+		return len(detachConvs) == 1 && detachConvs[0] == open1Conv
+	})
+	releaseOptOnce.Do(func() { close(releaseOpt) })
+}
+
+func TestReopenSeededConvOpeningNeverEmitsConvClosedOrDuplicateClose(t *testing.T) {
+	d := hubtest.NewDevices()
+
+	slowEntered := make(chan string, 1)
+	releaseSlow := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseSlow) }) })
+
+	var closeMu sync.Mutex
+	closeCounts := map[string]int{}
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			switch c.Method {
+			case "conv.open":
+				if c.Str("session") == "s1" && c.Str("slot") != "" {
+					select {
+					case slowEntered <- c.Conv():
+					default:
+					}
+					<-releaseSlow
+				}
+				l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q,"busy":true}`, c.Conv(), c.Str("session")))
+				l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+			case "conv.close":
+				closeMu.Lock()
+				closeCounts[c.Conv()]++
+				closeMu.Unlock()
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, testPorts(d))
+	var evMu sync.Mutex
+	var closed []ConvEvent
+	var backendID, id1 string
+	ah.do(func() {
+		ah.hub.OnConvEvent(func(ev ConvEvent) {
+			if ev.Type == EventConvClosed {
+				evMu.Lock()
+				closed = append(closed, ev)
+				evMu.Unlock()
+			}
+		})
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		backendID = x.ID
+		ah.hub.snapshotCache().Put(backendID, "s1", chat.Snapshot{
+			State: chat.State{Session: "s1", Busy: true},
+			Items: []items.Item{{Kind: items.User, ID: "u1", Text: "seed"}},
+		})
+		id1 = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "s1", File: "/s1.jsonl", Cwd: "/w"})
+	})
+
+	firstConv := <-slowEntered
+	ah.do(func() {
+		ah.hub.MarkKeepAlive(id1, nil)
+		// 离焦保活的 seeded convOpening -> reopenEntry 无槽位重开。
+		ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "s2", File: "/s2.jsonl", Cwd: "/w"})
+	})
+
+	ah.waitFor(t, 3*time.Second, "s1 reopened ready", func() bool {
+		c := ah.hub.Conv(id1)
+		return c != nil && !c.Opening
+	})
+	releaseOnce.Do(func() { close(releaseSlow) })
+	ah.waitFor(t, 3*time.Second, "firstConv closed once", func() bool {
+		closeMu.Lock()
+		defer closeMu.Unlock()
+		return closeCounts[firstConv] >= 1
+	})
+	ah.do(func() {})
+
+	closeMu.Lock()
+	gotCloseCount := closeCounts[firstConv]
+	closeMu.Unlock()
+	if gotCloseCount != 1 {
+		t.Fatalf("abandoned seeded convOpening closed %d times, want 1", gotCloseCount)
+	}
+	evMu.Lock()
+	defer evMu.Unlock()
+	if len(closed) != 0 {
+		t.Fatalf("reopening seeded convOpening emitted spurious EventConvClosed: %+v", closed)
 	}
 }

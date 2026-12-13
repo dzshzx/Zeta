@@ -595,13 +595,13 @@ func (m *Manager) Gone(client int) {
 	delete(m.byName, client)
 	delete(m.activityWatchers, client)
 	m.mu.Unlock()
+	for name, c := range held {
+		m.release(client, name, c)
+	}
 	m.stateRefs.gone(client)
 	m.fenceMu.Lock()
 	delete(m.clientSlotFence, client)
 	m.fenceMu.Unlock()
-	for name, c := range held {
-		m.release(client, name, c)
-	}
 }
 
 func (c *Conversation) applyOptions(client int, next Options) {

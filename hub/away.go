@@ -232,7 +232,7 @@ func (h *Hub) parkEntry(e *convEntry, dropIdle bool) {
 	st := conv.State()
 	e.syncBackgroundState(st)
 	e.session.ID = cmp.Or(e.session.ID, conv.Session())
-	if conv.Opened() && e.session.ID != "" {
+	if e.session.ID != "" {
 		h.syncSnapshotCache(e.backend, e.session.ID, conv)
 	}
 	if e.session.ID == "" && isBlankUnstartedConv(conv) {

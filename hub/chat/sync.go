@@ -87,18 +87,7 @@ func cloneItems(src []items.Item) []items.Item {
 				st.Seconds = clonePtr(st.Seconds)
 				st.Input = maps.Clone(st.Input)
 				st.Images = slices.Clone(st.Images)
-				if st.Diff != nil {
-					df := *st.Diff
-					if len(df.Hunks) > 0 {
-						hunks := make([]items.Hunk, len(df.Hunks))
-						for hi, hk := range df.Hunks {
-							hk.Lines = slices.Clone(hk.Lines)
-							hunks[hi] = hk
-						}
-						df.Hunks = hunks
-					}
-					st.Diff = &df
-				}
+				st.Diff = st.Diff.Clone()
 				steps[j] = st
 			}
 			it.Steps = steps

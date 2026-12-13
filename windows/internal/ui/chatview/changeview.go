@@ -146,7 +146,7 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 		widget.FoldChevronProgress(c, p.Progress(), 16)
 	})
 	ch.recordRunningStep(s, trigger)
-	panel := p.Panel(func() { ch.changeCard(c, s.ID, s.Status == items.ToolRunning, s.DetailVer, s.Images, v, false) })
+	panel := p.Panel(func() { ch.changeCard(c, s, v, false) })
 	if panel.Valid() {
 		panel.FillWidth().Padding(0, 0, 8, 25)
 	}
@@ -172,7 +172,7 @@ func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *b
 	ui.Column(c).FillWidth().Gap(8).Padding(0, 14, 10, 14).Children(func() {
 		for _, s := range shown {
 			ui.Column(c.Key(s.ID)).FillWidth().Children(func() {
-				ch.changeCard(c, s.ID, s.Status == items.ToolRunning, s.DetailVer, s.Images, ch.changeView(s), true)
+				ch.changeCard(c, s, ch.changeView(s), true)
 			})
 		}
 		if count > collapsedCards {
@@ -198,12 +198,13 @@ func changeCounts(c *ui.Context, v *changeView) {
 
 // changeCard 是一处文件改动的红绿对比。header 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数，点它展开或收起
 // 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露前 previewLines 行。
-func (ch *Chat) changeCard(c *ui.Context, id string, running bool, detailVer string, images []items.Image, v *changeView, header bool) {
+func (ch *Chat) changeCard(c *ui.Context, s items.Step, v *changeView, header bool) {
 	k := widget.Of(c)
+	running := s.Status == items.ToolRunning
 	body := func(label string) {
 		loading := false
-		if v.change.Deferred && ch.LoadToolDetail != nil && id != "" {
-			_, diff, pending, _ := ch.asyncStepDetailEntry(c, id, c.Locale(), running, false, true, detailVer)
+		if v.change.Deferred && ch.LoadToolDetail != nil && s.ID != "" {
+			_, diff, pending := ch.asyncStepDetailEntry(c, s.ID, c.Locale(), running, false, true, s.DetailVer)
 			if diff != nil && !diff.Deferred {
 				v.applyDiff(diff)
 			} else {
@@ -222,14 +223,14 @@ func (ch *Chat) changeCard(c *ui.Context, id string, running bool, detailVer str
 		} else {
 			changeBody(c, v, ch.wrapLines())
 		}
-		ch.stepImages(c, images)
+		ch.stepImages(c, s.Images)
 	}
 	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column(c)).FillWidth().Clip().Children(func() {
 		if !header {
 			body(diffLabel(v.change))
 			return
 		}
-		p := ui.CollapsibleBase(c, ch.editOpen(id))
+		p := ui.CollapsibleBase(c, ch.editOpen(s.ID))
 		if p.Trigger.Changed() {
 			ch.list.HoldPlace()
 		}
