@@ -45,6 +45,7 @@ func (a *App) SaveLayout() {
 func (a *App) toggleSidebar() {
 	a.layout.hidden = !a.layout.hidden
 	if a.layout.hidden {
+		a.sort.cancel()
 		a.clearSelection()
 	}
 	a.hub.Settings().SetSidebarHidden(a.layout.hidden)

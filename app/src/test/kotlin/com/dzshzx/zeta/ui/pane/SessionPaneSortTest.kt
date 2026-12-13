@@ -183,6 +183,48 @@ class SessionPaneSortTest : ComposeUiTest() {
     }
 
     @Test
+    fun fastJumpToLowerHalfOfFirstRowPlacesBelowFirst() {
+        val moves = mutableListOf<SessionMoveParamsWire>()
+        val runtime = show { moves += it }
+
+        val firstBounds = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot()
+        val thirdBounds = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot()
+        val start =
+            with(compose.density) {
+                Offset(
+                    ((thirdBounds.left + thirdBounds.right) / 2).toPx(),
+                    ((thirdBounds.top + thirdBounds.bottom) / 2).toPx(),
+                )
+            }
+        val targetY =
+            with(compose.density) {
+                (firstBounds.top + (firstBounds.bottom - firstBounds.top) * 0.75f).toPx()
+            }
+        compose.onRoot().performTouchInput { down(start) }
+        compose.mainClock.advanceTimeBy(650L)
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput {
+            moveBy(Offset(0f, targetY - start.y), delayMillis = 16L)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput { up() }
+        advanceUi()
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            listOf("昨天发起的", "三天前的", "今天发起的"),
+            runtime.sessionList.sessions.map { it.id },
+        )
+        assertEquals(1, moves.size)
+        assertEquals("三天前的", moves.single().id)
+        assertEquals("昨天发起的", moves.single().target?.id)
+        assertEquals(false, moves.single().targetPinned)
+        assertEquals(true, moves.single().below)
+    }
+
+    @Test
     fun dragPastChatsHeaderWhenPinnedEmptyPinsSession() {
         val moves = mutableListOf<SessionMoveParamsWire>()
         val runtime = show { moves += it }

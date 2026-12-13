@@ -57,7 +57,7 @@ func (a *App) searchResults(c *ui.Context, add addRow) {
 	}
 	add("title", func() { sectionTitle(c, locales.SearchResults(), true) })
 	for _, s := range results {
-		add(hub.Key(s), func() { a.sessionRow(c, s, h.Snippet(s), false) })
+		add(hub.Key(s), func() { a.sessionRow(c, s, h.Snippet(s), false, false) })
 	}
 	if text := searchFooter(progress); text != "" {
 		add("footer", func() {

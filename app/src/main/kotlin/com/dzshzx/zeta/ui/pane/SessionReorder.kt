@@ -264,10 +264,14 @@ internal class SessionReorderState(
     private fun placeOnHit(hit: SessionHit, contentY: Float) {
         val mid = hit.item.offset + hit.item.size / 2f
         if (hit.pinned == currentInPinned) {
-            val movingDown = hit.index > currentIndex
-            if (movingDown && contentY < mid) return
-            if (!movingDown && contentY > mid) return
-            moveActiveTo(targetPinned = hit.pinned, targetIndex = hit.index)
+            val targetIndex =
+                if (hit.index > currentIndex) {
+                    if (contentY >= mid) hit.index else hit.index - 1
+                } else {
+                    if (contentY <= mid) hit.index else hit.index + 1
+                }
+            if (targetIndex == currentIndex) return
+            moveActiveTo(targetPinned = hit.pinned, targetIndex = targetIndex)
         } else {
             val insertAt = if (contentY >= mid) hit.index + 1 else hit.index
             moveActiveTo(targetPinned = hit.pinned, targetIndex = insertAt)
@@ -464,7 +468,6 @@ internal fun DraggedSessionOverlay(
                 showPin = false,
                 snippet = null,
                 highlight = "",
-                ringColor = rowRingColor(filled = true),
             )
         }
     }
