@@ -4,8 +4,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -39,7 +39,7 @@ fun ListRow(
         Text(
             text = title,
             fontSize = MiuixTheme.textStyles.headline1.fontSize,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Emphasis,
             color = if (enabled) colors.onBackground else disabled,
             maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis,

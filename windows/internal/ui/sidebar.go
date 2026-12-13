@@ -294,7 +294,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	titleWeight := 0
 	if emphasized {
-		titleWeight = widget.Bold
+		titleWeight = widget.SemiBold
 	}
 	switch {
 	case emphasized:
@@ -361,7 +361,7 @@ func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDra
 		highlighted(c, snippet, needle, widget.SizeBodyXS, 0, k.Secondary).MaxLines(2).Ellipsis("…")
 	case hasDraft:
 		ui.RichText(c,
-			ui.Span{Text: locales.SidebarDraft() + " ", Size: widget.SizeBodyXS, Color: k.Warning},
+			ui.Span{Text: locales.SidebarDraft() + " ", Size: widget.SizeBodyXS, Weight: widget.Medium, Color: k.Warning},
 			ui.Span{Text: draft, Size: widget.SizeBodyXS, Color: k.Secondary},
 		).SingleLine().Ellipsis("…")
 	default:
@@ -405,7 +405,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, st hub.
 		tip.Children(func() {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, chatpage.RowTitle(s)).FontSize(widget.SizeBodyM).FontWeight(widget.Bold).TextColor(k.Text).
+					ui.Text(c, chatpage.RowTitle(s)).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(k.Text).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					if s.Updated > 0 {
 						ui.Text(c, ago(time.UnixMilli(s.Updated), a.now())).FontSize(widget.SizeBodyXS).

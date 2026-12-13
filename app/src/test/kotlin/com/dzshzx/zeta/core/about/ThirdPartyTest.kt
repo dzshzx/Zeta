@@ -201,23 +201,30 @@ class ThirdPartyTest {
     }
 
     @Test
-    fun jetBrainsMonoMatches() {
-        val mono = ThirdParty.BUNDLED.single { it.name == "JetBrains Mono NL" }
-        for (path in mono.files) {
-            val names = FontNames.read(File(repo, path).readBytes())
-            assertEquals(path, mono.copyright.single(), names[0])
-            assertTrue(
-                "$path 的版本：${names[5]}",
-                names[5].orEmpty().startsWith("Version ${mono.version};"),
-            )
+    fun zetaFontsMatches() {
+        val entry = ThirdParty.BUNDLED.single { it.name == "ZetaSC-VF" }
+        val ttcPath = checkNotNull(System.getProperty("zeta.fonts.ttc")) { "未设置 -Dzeta.fonts.ttc" }
+        val faces = FontNames.readCollection(File(ttcPath).readBytes())
+        assertEquals("ZetaSC-VF.ttc 应含 2 个字族（Zeta Sans SC / Zeta Mono SC）", 2, faces.size)
+        assertEquals(listOf("Zeta Sans SC", "Zeta Mono SC"), faces.map { it[1] })
+        val listed = entry.copyright.joinToString("\n")
+        for (names in faces) {
+            assertTrue("版本号异常：${names[5]}", names[5].orEmpty().startsWith("Version 1.000"))
+            for (holder in
+                listOf(
+                    "Adobe",
+                    "Inter Project Authors",
+                    "Maple Mono Project Authors",
+                    "Zeta Fonts Contributors",
+                )) {
+                assertTrue(
+                    "${names[1]} 版权行缺少 $holder",
+                    holder in names[0].orEmpty() && holder in listed,
+                )
+            }
         }
-        val fonts =
-            File(repo, "app/src/main/res/font")
-                .list()
-                .orEmpty()
-                .map { "app/src/main/res/font/$it" }
-                .toSet()
-        assertEquals("res/font 里的字体都要有条目", fonts, mono.files.toSet())
+        val resFonts = File(repo, "app/src/main/res/font").list().orEmpty().toSet()
+        assertTrue("res/font 不应残留未登记字体：$resFonts", resFonts.isEmpty())
     }
 
     @Test
@@ -274,14 +281,14 @@ private data class GoMod(
     }
 }
 
-/** 读 TrueType 字体的 name 表（Windows 平台的 UTF-16 记录）：0 是版权，5 是版本。 */
+/** 读 TrueType 字体（单文件或 TTC 集合）的 name 表（Windows 平台的 UTF-16 记录）：0 是版权，1 是族名，5 是版本。 */
 private object FontNames {
-    fun read(font: ByteArray): Map<Int, String> {
+    fun read(font: ByteArray, sfntOffset: Int = 0): Map<Int, String> {
         val buffer = ByteBuffer.wrap(font)
-        val tables = buffer.getShort(4).toInt() and 0xFFFF
+        val tables = buffer.getShort(sfntOffset + 4).toInt() and 0xFFFF
         val record =
             (0 until tables)
-                .map { 12 + 16 * it }
+                .map { sfntOffset + 12 + 16 * it }
                 .first { String(font, it, 4, Charsets.US_ASCII) == "name" }
         val table = buffer.getInt(record + 8)
         val count = buffer.getShort(table + 2).toInt() and 0xFFFF
@@ -297,5 +304,14 @@ private object FontNames {
                 names.putIfAbsent(id, String(font, strings + offset, length, Charsets.UTF_16BE))
         }
         return names
+    }
+
+    fun readCollection(ttc: ByteArray): List<Map<Int, String>> {
+        if (ttc.size < 12 || String(ttc, 0, 4, Charsets.US_ASCII) != "ttcf") {
+            return listOf(read(ttc))
+        }
+        val buffer = ByteBuffer.wrap(ttc)
+        val count = buffer.getInt(8)
+        return (0 until count).map { i -> read(ttc, buffer.getInt(12 + 4 * i)) }
     }
 }

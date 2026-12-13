@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -143,9 +143,9 @@ fun TextTag(text: String, modifier: Modifier = Modifier, mono: Boolean = false) 
     Box(
         modifier =
             modifier
-                .height(TagHeight)
+                .heightIn(min = TagHeight)
                 .zetaSquircleSurface(colors.tonalFill, ZetaCorner.Micro)
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -174,7 +174,7 @@ private fun PillFrame(
     Row(
         modifier =
             modifier
-                .height(PillHeight)
+                .heightIn(min = PillHeight)
                 .widthIn(min = PillHeight, max = maxWidth)
                 .clip(CircleShape)
                 .background(background, CircleShape)
@@ -182,6 +182,8 @@ private fun PillFrame(
                 .padding(
                     start = if (hasIcon) 10.dp else 12.dp,
                     end = if (hasTrailing) 8.dp else 12.dp,
+                    top = 4.dp,
+                    bottom = 4.dp,
                 ),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,

@@ -84,7 +84,7 @@ func highlighted(c *ui.Context, text, needle string, size float32, weight int, c
 	for _, part := range matches(text, needle) {
 		span := ui.Span{Text: part.text, Size: size, Weight: weight, Color: color}
 		if part.hit {
-			span.Color, span.Weight = k.PrimaryText, widget.Bold
+			span.Color, span.Weight = k.PrimaryText, widget.Medium
 		}
 		spans = append(spans, span)
 	}

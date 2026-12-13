@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -304,9 +305,9 @@ private fun MessageKindBadge(text: String, tone: StatusTone?) {
     val fg = if (tone != null) statusTextColor(tone) else colors.onSurfaceVariantSummary
     Box(
         modifier =
-            Modifier.height(20.dp)
+            Modifier.heightIn(min = 20.dp)
                 .zetaSquircleSurface(bg, ZetaCorner.Compact)
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

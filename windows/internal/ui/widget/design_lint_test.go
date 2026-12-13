@@ -17,7 +17,7 @@ import (
 // 锁死以下可静态精准判定的界面规范红线：
 //  1. 连续圆角：除 widget/shape.go、胶囊（RadiusPill）与正圆/半高胶囊外，禁止直接调用 .Radius(...)；
 //  2. 硬编码颜色：除 widget/colors.go 外，禁止调用 ui.Hex / ui.RGB / ui.RGBA / argb；
-//  3. 字重规范：禁止裸数字字重（.FontWeight(数字)、字体结构体字面量与 .Weight/.StrongWeight/.LinkWeight 赋值）及 .Bold()，须用 widget.Regular / widget.Bold；
+//  3. 字重规范：禁止裸数字字重（.FontWeight(数字)、字体结构体字面量与 .Weight/.StrongWeight/.LinkWeight 赋值）及 .Bold()，须用 widget.Regular / Medium / Emphasis / SemiBold / Bold；
 //  4. 裸阴影调用：除 widget/shape.go 与 widget/dock.go 外，禁止直接调用 .Shadow(...)；
 //  5. 业务层直读 Theme：除 widget/ 包内封装外，禁止直接调用 c.Theme()；
 //  6. 按钮链式覆写高度：禁止对 Small*Button / PrimaryButton 链式覆写 .MinHeight(...)，须传 widget.ButtonHeight；

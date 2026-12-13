@@ -1,13 +1,15 @@
 package widget
 
 import (
+	"sync"
+
+	"github.com/dzshzx/Zeta/hub/assets"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// 界面字号（单位 DIP）。Windows 系统中文（微软雅黑）仅支持常规 400 与粗体 700，
-// 强调统一使用 Bold（700），显式复位常规字重用 Regular（400），避免 500/600 引发中英文粗细不一致。
+// 界面字号（单位 DIP）与五档字重（由内置可变字体 ZetaSC-VF.ttc 统一提供，中英文全档一致）。
 const (
 	SizeHeadlineM  = 20 // 侧栏的 Zeta
 	SizeHeadlineS  = 18 // 对话框标题、小顶栏标题
@@ -18,8 +20,25 @@ const (
 	SizeBodyS      = 13 // 副标题、说明
 	SizeBodyXS     = 12 // 分组标题、小字
 	Regular        = 400
+	Medium         = 500
+	Emphasis       = 550
+	SemiBold       = 600
 	Bold           = 700
 )
+
+var registerFontsOnce sync.Once
+
+// RegisterFonts 将随包内置的可变字体集合（Zeta Sans SC + Zeta Mono SC）注册到 mygo 文字系统。
+// 注册失败时保持静默回退到系统字体，避免无内嵌资源或异常环境下启动中断。
+func RegisterFonts() {
+	registerFontsOnce.Do(func() {
+		data, err := assets.Read("fonts/ZetaSC-VF.ttc")
+		if err != nil || len(data) == 0 {
+			return
+		}
+		_ = ui.RegisterFont(data, "")
+	})
+}
 
 // SystemDark 返回窗口当前是否处于深色模式（封装 c.Theme().Dark，避免业务层直接读取 mygo Theme）。
 func SystemDark(c *ui.Context) bool { return c.Theme().Dark }
@@ -37,7 +56,7 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 		checkbox = k.Quaternary
 	}
 	th := markdown.Theme{
-		FontSize: fontSize, LineHeight: 25.0 / 16 / 1.17, CodeFont: Mono, CodeLineHeight: 20.0 / 13 / 1.17,
+		FontSize: fontSize, LineHeight: 25.0 / 16, CodeFont: Mono, CodeLineHeight: 20.0 / 13,
 		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: Bold,
 		CodeBackground: k.CodeEdge, CodeSize: 0.85, BlockSpacing: 0.7, ItemSpacing: 0.3,
 		Rule: k.Divider, QuoteBar: k.Divider, QuoteText: k.Secondary, TableBorder: k.Divider, TableHeader: k.CodeBody,
@@ -45,7 +64,11 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 		Checkbox: checkbox,
 	}
 	for i := range th.Headings {
-		th.Headings[i].Weight = Bold
+		if i == 0 {
+			th.Headings[i].Weight = Bold
+		} else {
+			th.Headings[i].Weight = SemiBold
+		}
 	}
 	return th
 }
@@ -59,12 +82,15 @@ func EditorTheme(c *ui.Context, bg ui.Color) *editor.Theme {
 	return th
 }
 
-// Mono 是等宽字：Windows 上的 Cascadia Mono、Consolas，别处是系统的等宽字。
-const Mono = "Cascadia Mono, Consolas, monospace"
+// Sans 是正文界面字体：内置可变字体 Zeta Sans SC，罕见字与表情回退系统字体。
+const Sans = "Zeta Sans SC, system-ui"
 
-// Theme 返回 桌面配色的 mygo 主题：mygo 自带的控件（滚动条、输入框、提示、选中的文字）和没换样子的地方跟着它。
-// 字用系统的界面字体（Windows 上中文是微软雅黑），正文 14。
+// Mono 是等宽字：内置 2:1 可变字体 Zeta Mono SC，缺字回退系统等宽字。
+const Mono = "Zeta Mono SC, Cascadia Mono, Consolas, monospace"
+
+// Theme 返回桌面配色的 mygo 主题：mygo 自带的控件（滚动条、输入框、提示、选中的文字）和没换样子的地方跟着它。
 func Theme(darkMode bool) *ui.Theme {
+	RegisterFonts()
 	k := For(darkMode)
 	t := ui.LightTheme()
 	if darkMode {
@@ -91,6 +117,7 @@ func Theme(darkMode bool) *ui.Theme {
 	t.ScrollbarStyle.TrackWidth = ScrollbarTrack
 	t.Radius = RadiusRow
 	t.FontSize = SizeBodyM
+	t.Font = Sans
 	return t
 }
 

@@ -194,7 +194,7 @@ func inspectorTodoCard(c *ui.Context, todos []sessionproto.Todo) {
 	card.Children(func() {
 		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 			inspectorTodoRing(c, todos)
-			ui.Text(c, locales.InspectorTodoTitle()).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).
+			ui.Text(c, locales.InspectorTodoTitle()).FontSize(widget.SizeBodyS).FontWeight(widget.SemiBold).
 				TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			ui.Text(c, todoPosition(todos)).FontSize(widget.SizeBodyXS).
 				FontFeatures("tnum").TextColor(countColor).SingleLine().Shrink(0)
@@ -231,7 +231,7 @@ func inspectorTodoRow(c *ui.Context, t sessionproto.Todo) {
 		case sessionproto.TodoCompleted:
 			text.TextColor(k.Tertiary).Strikethrough()
 		case sessionproto.TodoInProgress:
-			text.TextColor(k.Text).FontWeight(widget.Bold)
+			text.TextColor(k.Text).FontWeight(widget.SemiBold)
 		default:
 			text.TextColor(k.Secondary)
 		}
@@ -283,7 +283,7 @@ func (a *Page) inspectorBackgroundCard(c *ui.Context, p *chatPane) {
 	card.Children(func() {
 		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 			widget.StatusDot(c, tone, widget.StatusDotSM)
-			ui.Text(c, locales.InspectorBackgroundTitle()).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).
+			ui.Text(c, locales.InspectorBackgroundTitle()).FontSize(widget.SizeBodyS).FontWeight(widget.SemiBold).
 				TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			if active > 0 {
 				widget.Badge(c, locales.InspectorRunningCount(active), tone)
@@ -334,7 +334,7 @@ func (a *Page) inspectorAgentTreeItem(c *ui.Context, s chat.State) {
 		ui.Column(c.Key("inspector-tree-active")).FillWidth().Gap(3).Children(func() {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
-				ui.Text(c, name).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).
+				ui.Text(c, name).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).
 					TextColor(k.Text).MaxLines(2).Ellipsis("…").Grow(1).MinWidth(0)
 				if elapsed != "" {
 					ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
@@ -353,7 +353,7 @@ func (a *Page) inspectorAgentTreeItem(c *ui.Context, s chat.State) {
 		return
 	}
 	ui.Column(c.Key("inspector-tree-idle")).FillWidth().Gap(2).Children(func() {
-		ui.Text(c, cmp.Or(entry.PrimaryRootTitle, entry.Title)).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).
+		ui.Text(c, cmp.Or(entry.PrimaryRootTitle, entry.Title)).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).
 			TextColor(k.Text).SingleLine().Ellipsis("…").FillWidth()
 		if entry.EntrySummary != "" {
 			ui.Text(c, entry.EntrySummary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).
@@ -377,7 +377,7 @@ func (a *Page) inspectorTaskItem(c *ui.Context, p *chatPane, t tasks.Task) {
 		ui.Column(c).FillWidth().Gap(2).Children(func() {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
-				ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).
+				ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).
 					TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 				if elapsed != "" {
 					ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").

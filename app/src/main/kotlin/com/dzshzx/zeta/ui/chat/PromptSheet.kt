@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -575,12 +574,12 @@ private fun QuestionStepChip(
         }
     Row(
         modifier =
-            Modifier.height(30.dp)
+            Modifier.heightIn(min = 30.dp)
                 .clip(CircleShape)
                 .background(bg, CircleShape)
                 .then(if (selected) Modifier.border(1.dp, borderColor, CircleShape) else Modifier)
                 .clickable(role = Role.Tab, onClick = onClick)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {

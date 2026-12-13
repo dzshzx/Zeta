@@ -185,10 +185,10 @@ func changeCounts(c *ui.Context, v *changeView) {
 	k := widget.Of(c)
 	ui.Row(c).Gap(5).Shrink(0).Children(func() {
 		if v.added > 0 || v.removed == 0 {
-			ui.Text(c, "+"+strconv.Itoa(v.added)).Font(widget.Mono).FontSize(widget.SizeBodyXS).TextColor(k.Success)
+			ui.Text(c, "+"+strconv.Itoa(v.added)).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Success)
 		}
 		if v.removed > 0 {
-			ui.Text(c, "−"+strconv.Itoa(v.removed)).Font(widget.Mono).FontSize(widget.SizeBodyXS).TextColor(k.Error)
+			ui.Text(c, "−"+strconv.Itoa(v.removed)).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Error)
 		}
 	})
 }
@@ -279,7 +279,7 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 	row.Children(func() {
 		ui.Icon(c, iconEdit).Size(14, 14).TextColor(k.Tertiary)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, baseName(d.Path)).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).TextColor(k.Text).SingleLine().
+			ui.Text(c, baseName(d.Path)).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).SingleLine().
 				Ellipsis("…").Shrink(1)
 			if label := diffLabel(d); label != "" {
 				ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
@@ -305,7 +305,7 @@ func expandToggle(c *ui.Context, v *changeView) {
 	}
 	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Gap(6).AlignItems(ui.Center).Label(text).Cursor(ui.CursorPointer).FocusRingOffset(-2)
 	b.Children(func() {
-		ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(k.PrimaryText).Grow(1)
+		ui.Text(c, text).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.PrimaryText).Grow(1)
 		widget.FoldChevronProgress(c, progress, 16)
 	})
 	if b.Clicked() {

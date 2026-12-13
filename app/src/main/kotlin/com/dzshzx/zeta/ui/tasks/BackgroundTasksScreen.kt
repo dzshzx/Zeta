@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.BackgroundTask
@@ -35,6 +34,7 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -708,7 +708,7 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         Spacer(Modifier.width(10.dp))
         Text(
             text = Strings.tasksEntry(),
-            style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+            style = MiuixTheme.textStyles.body2.copy(fontWeight = ZetaFontWeight.Emphasis),
             color = colors.onBackground,
             maxLines = 1,
             softWrap = false,

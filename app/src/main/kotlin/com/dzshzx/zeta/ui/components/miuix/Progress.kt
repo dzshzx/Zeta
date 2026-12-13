@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -41,7 +42,7 @@ fun ProgressCapsule(
         if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
     Box(
         Modifier.widthIn(min = 72.dp)
-            .height(32.dp)
+            .heightIn(min = 32.dp)
             .clip(CircleShape)
             .background(colors.tertiaryContainer)
             .drawBehind {
@@ -72,7 +73,7 @@ fun ProgressCapsule(
 private fun CapsuleText(text: String, color: Color) {
     Text(
         text = text,
-        modifier = Modifier.padding(horizontal = 14.dp),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
         style = MiuixTheme.textStyles.button,
         color = color,
         maxLines = 1,

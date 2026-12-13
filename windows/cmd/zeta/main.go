@@ -84,6 +84,7 @@ func main() {
 	app.DiagDir = diagDir
 	app.RunLog = runLog
 	mygo.App.WhenReady(func() {
+		widget.RegisterFonts()
 		// mygo 的 App.Run 开头会把崩溃输出改到它自己的日志目录；就绪后再接回设置目录的 diag/crash.log
 		// （App.Run 开头到就绪之间的崩溃会写进 mygo 自己的日志目录）。
 		keepCrashes(diagDir)

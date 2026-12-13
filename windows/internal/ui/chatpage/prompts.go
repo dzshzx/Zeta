@@ -345,7 +345,7 @@ func stylePlan(c *ui.Context, openConv func(string), getWrap func() bool, setWra
 	planTheme = widget.MarkdownBaseTheme(c, widget.SizeBodyS)
 	for i := range planTheme.Headings {
 		h := &planTheme.Headings[i]
-		h.Size, h.Top, h.Bottom = 1, 0.6, 0.3
+		h.Size, h.Weight, h.Top, h.Bottom = 1, widget.SemiBold, 0.6, 0.3
 	}
 	planMarkdown.Theme = &planTheme
 	if getWrap != nil {

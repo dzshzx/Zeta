@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.ZetaSansFont
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -274,8 +275,8 @@ private fun SuggestionChip(
                     role = Role.Button,
                     onClick = onClick,
                 )
-                .height(36.dp)
-                .padding(horizontal = 15.dp),
+                .heightIn(min = 36.dp)
+                .padding(horizontal = 15.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -341,7 +342,13 @@ internal fun InputBar(state: ComposerState, keyboardUp: Boolean, palette: Assist
 
 @Composable
 private fun DraftField(state: ComposerState, palette: AssistantPalette, modifier: Modifier) {
-    val style = TextStyle(fontSize = 15.5.sp, lineHeight = 22.sp, color = palette.text)
+    val style =
+        TextStyle(
+            fontFamily = ZetaSansFont,
+            fontSize = 15.5.sp,
+            lineHeight = 22.sp,
+            color = palette.text,
+        )
     val description = Strings.assistantInputDescription()
     BasicTextField(
         state = state.draft,

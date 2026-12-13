@@ -13,13 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSansFont
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
@@ -116,8 +117,9 @@ private fun ElementGlyph(symbol: String, size: Dp) {
         color = LocalContentColor.current,
         style =
             TextStyle(
+                fontFamily = ZetaSansFont,
                 fontSize = fontSize,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = ZetaFontWeight.Medium,
                 lineHeight = fontSize,
                 letterSpacing = if (symbol.length > 1) (-0.025).em else 0.em,
             ),

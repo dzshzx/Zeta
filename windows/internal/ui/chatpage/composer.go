@@ -265,13 +265,12 @@ func (a *Page) setChatHarness(p *chatPane, h string) {
 const (
 	composerMinLines = 3
 	composerFontSize = widget.SizeBodyXL
-	composerLeading  = 1.2
+	composerLeading  = 1.35
 )
 
 // composerMaxLines 是窗口高 winH（DIP）时输入框最多长到几行：窗口高度的三分之一放得下的行数，留三分之二给对话；
 // 不少于手机版的 6 行（小窗口里也照手机的上限）。mygo 的 Lines 按空文本一行的高度算框高：字号乘 composerLeading，
-// 但不低于正文字体本身的行高，所以两者取大的。natural 要量正文字体（Windows 上是 Segoe UI），所以量拉丁字母：
-// 中文字会落到后备字体（微软雅黑等）上，比正文字体高，拿它算会比三分之一少出一两行。
+// 但不低于正文字体本身的行高，所以两者取大的。natural 量正文字体的单行高度。
 func composerMaxLines(winH, natural float32) int {
 	return max(6, int(winH/3/max(natural, composerFontSize*composerLeading)))
 }

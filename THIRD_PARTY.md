@@ -27,20 +27,18 @@ Zeta 本身按 Apache-2.0 授权（[LICENSE](LICENSE)、[NOTICE](NOTICE)），Co
 
 - `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/LongPressMenu.kt`
 
-### JetBrains Mono NL
+### ZetaSC-VF
 
 | 版本 | 许可证 | 上游 |
 |---|---|---|
-| 2.304 | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono |
+| 1.0.0 | OFL-1.1 | https://github.com/dzshzx/zeta-fonts |
 
-代码、命令和日志用的等宽字体（无连字版的 Regular、Bold），未修改。
+界面与代码共用的内置可变字体（Zeta Sans SC 与 Zeta Mono SC，组合自 Inter v4.1、Maple Mono Normal NL v7.9 与 Noto Sans SC VF v2.004）。
 
-    Copyright 2020 The JetBrains Mono NL Project Authors (https://github.com/JetBrains/JetBrainsMonoNL)
-
-文件：
-
-- `app/src/main/res/font/jetbrains_mono_regular.ttf`
-- `app/src/main/res/font/jetbrains_mono_bold.ttf`
+    Copyright (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+    Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+    Copyright (c) 2022 The Maple Mono Project Authors (https://github.com/subframe7536/maple-font)
+    Copyright (c) 2026 Zeta Fonts Contributors (https://github.com/dzshzx/zeta-fonts)
 
 ### KaTeX 字体
 

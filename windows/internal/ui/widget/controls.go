@@ -113,7 +113,7 @@ func button(c *ui.Context, label string, kind buttonKind, large bool, opts ...Bu
 	if edge.A > 0 {
 		b.Border(1, edge)
 	}
-	b.Children(func() { ui.Text(c, label).FontSize(size).TextColor(text).SingleLine() })
+	b.Children(func() { ui.Text(c, label).FontSize(size).FontWeight(Medium).TextColor(text).SingleLine() })
 	return b
 }
 
@@ -175,7 +175,7 @@ func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, co
 		if copied {
 			ui.Icon(c, icon).Size(14, 14).TextColor(k.Primary).Shrink(0)
 		}
-		ui.Text(c, shown).FontSize(SizeBodyS).TextColor(k.Text).SingleLine()
+		ui.Text(c, shown).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.Text).SingleLine()
 	})
 	return b
 }
@@ -346,7 +346,7 @@ func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 		if icon != nil {
 			ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
 		}
-		ui.Text(c, label).FontSize(SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).
+		ui.Text(c, label).FontSize(SizeBodyM).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).
 			MaxWidth(180)
 		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
@@ -494,7 +494,7 @@ func Segmented(c *ui.Context, key, name string, selected *int, labels ...string)
 			s.Children(func() {
 				t := ui.Text(c, label).FontSize(SizeBodyS).TextColor(color).SingleLine()
 				if i == *selected {
-					t.FontWeight(Bold)
+					t.FontWeight(SemiBold)
 				}
 			})
 		}
@@ -531,7 +531,7 @@ func TabBar(c *ui.Context, active int, items []TabItem, onSelect func(int)) {
 			b.Children(func() {
 				t := ui.Text(c, item.Label).FontSize(SizeBodyS).TextColor(ink).SingleLine()
 				if selected {
-					t.FontWeight(Bold)
+					t.FontWeight(SemiBold)
 				}
 				if item.Count > 0 {
 					ui.Box(c).MinWidth(18).Height(18).Padding(0, 5).Radius(RadiusPill).Background(k.Chip).

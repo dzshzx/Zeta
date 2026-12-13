@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.fill8
@@ -138,7 +139,7 @@ private fun answerTokens(colors: Colors, text: TextStyles): ToneTokens {
         body = body,
         headings =
             listOf(
-                body.heading(20.sp, 28.sp, emphasis, (-0.2).sp),
+                body.heading(20.sp, 28.sp, emphasis, (-0.2).sp, weight = ZetaFontWeight.Bold),
                 body.heading(18.sp, 26.sp, emphasis, (-0.1).sp),
                 body.heading(16.5.sp, 24.sp, emphasis),
                 body.heading(16.sp, 24.sp, emphasis),
@@ -200,15 +201,16 @@ private fun buildMarkdownStyle(
         headings = tokens.headings,
         code = codeTextStyle(tone, tokens.textColor),
         table = tokens.table,
-        tableHeader = tokens.table.copy(fontWeight = FontWeight.Bold, color = tokens.emphasis),
-        orderedMarker = tokens.body.copy(fontWeight = FontWeight.Medium, color = secondary),
+        tableHeader =
+            tokens.table.copy(fontWeight = ZetaFontWeight.SemiBold, color = tokens.emphasis),
+        orderedMarker = tokens.body.copy(fontWeight = ZetaFontWeight.Medium, color = secondary),
         codeLabel =
             text.footnote2.copy(
                 fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = ZetaFontWeight.Medium,
                 color = secondary,
             ),
-        alertTitle = text.body2.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
+        alertTitle = text.body2.copy(fontSize = 13.5.sp, fontWeight = ZetaFontWeight.SemiBold),
         hairline = colors.fill8,
         divider = colors.dividerLine,
         container = colors.secondaryContainer,
@@ -229,11 +231,12 @@ private fun TextStyle.heading(
     lineHeight: TextUnit,
     color: Color,
     letterSpacing: TextUnit = this.letterSpacing,
+    weight: FontWeight = ZetaFontWeight.SemiBold,
 ): TextStyle =
     copy(
         fontSize = size,
         lineHeight = lineHeight,
-        fontWeight = FontWeight.Bold,
+        fontWeight = weight,
         letterSpacing = letterSpacing,
         color = color,
     )

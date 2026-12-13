@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ContextLevel
@@ -34,6 +33,7 @@ import com.dzshzx.zeta.core.totalsNotes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -351,7 +351,10 @@ internal fun UsageSectionHeader(
         Text(
             text = title,
             style =
-                MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                MiuixTheme.textStyles.body2.copy(
+                    fontSize = 14.sp,
+                    fontWeight = ZetaFontWeight.Emphasis,
+                ),
             color = ink,
             modifier = Modifier.weight(1f),
         )
@@ -361,7 +364,7 @@ internal fun UsageSectionHeader(
                 style =
                     MiuixTheme.textStyles.body2.copy(
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = ZetaFontWeight.Emphasis,
                         fontFeatureSettings = "tnum",
                     ),
                 color = valueColor,

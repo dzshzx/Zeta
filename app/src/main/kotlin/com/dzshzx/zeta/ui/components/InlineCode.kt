@@ -203,8 +203,9 @@ private fun TextLayoutResult.segmentBlock(
     )
 }
 
+// 匹配 Zeta Mono SC（asc=1.0, desc=-0.25）的垂直包络，中英文胶囊上下视觉对称
 private const val ASCENT_EM = 1.0f
-private const val DESCENT_EM = 0.38f
+private const val DESCENT_EM = 0.30f
 
 private const val PAD_EM = 0.3f
 
