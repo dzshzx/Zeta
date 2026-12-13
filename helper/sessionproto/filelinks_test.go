@@ -1,11 +1,15 @@
 package sessionproto
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 func TestRewriteMarkdownFileLinks(t *testing.T) {
 	for _, tc := range []struct{ src, want string }{
 		{"[最新候选 ZIP](module/release/build.zip)", "[最新候选 ZIP](file:///work/p/module/release/build.zip)"},
-		{"[包](./a.zip) [说明](../README.md#L3)", "[包](file:///work/p/a.zip) [说明](file:///work/README.md)"},
+		{"[包](./a.zip) [说明](../README.md#L3)", "[包](file:///work/p/a.zip) [说明](file:///work/p/../README.md)"},
 		{"[包](a%20b+c.zip)", "[包](file:///work/p/a%20b+c.zip)"},
 		{"[包](<~/下载/a (1).zip> \"标题\")", "[包](<file:///home/u/%E4%B8%8B%E8%BD%BD/a%20%281%29.zip> \"标题\")"},
 		{"[`a.zip`](/tmp/a(1).zip)", "[`a.zip`](file:///tmp/a%281%29.zip)"},
@@ -66,6 +70,45 @@ func TestMarkdownSourcePositions(t *testing.T) {
 	} {
 		if got, _ := ParseMarkdownLinks(tc.src).Rewrite("/w", "", nil); got != tc.want {
 			t.Errorf("改写 %q 得到 %q，期望 %q", tc.src, got, tc.want)
+		}
+	}
+}
+
+func TestRepeatedFileReferenceSize(t *testing.T) {
+	for _, def := range []string{"a.zip \"" + strings.Repeat("X", 4096) + "\"", strings.Repeat("x", 4096) + ".zip"} {
+		src := strings.Repeat("[包][p] ", 128) + "[其他](b.zip)\n\n[p]: " + def
+		got, _ := ParseMarkdownLinks(src).Rewrite("/w", "", nil)
+		if !strings.Contains(got, "[其他](file:///w/b.zip)") || !strings.Contains(got, "[包](file:///w/") {
+			t.Error("普通文件链接或最初的引用丢失")
+		}
+		if len(got) > len(src)*16 {
+			t.Errorf("重复引用将 %d 字节正文展开为 %d 字节", len(src), len(got))
+		}
+	}
+}
+
+func TestMarkdownParentAfterSymlink(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/releases/v1", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root+"/releases/v1", root+"/current"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"/a.png", "/releases/a.png"} {
+		if err := os.WriteFile(root+name, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dest := range []string{"current/../a.png", root + "/current/../a.png", "~/current/../a.png"} {
+		p := ResolveMarkdownImagePath(dest, root, root)
+		data, err := os.ReadFile(p)
+		if err != nil || string(data) != "/releases/a.png" {
+			t.Errorf("%q 读到 %s，错误 %v", dest, data, err)
+		}
+		got, _ := ParseMarkdownLinks("[图]("+dest+")").Rewrite(root, root, nil)
+		if got != "[图](file://"+root+"/current/../a.png)" {
+			t.Errorf("复制路径被修改：%s", got)
 		}
 	}
 }

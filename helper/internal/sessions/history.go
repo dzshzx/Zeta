@@ -30,20 +30,13 @@ func collectSessionExists(e *harness.Env, texts []string) map[string]bool {
 	return exists
 }
 
-func appendLinkCandidate(out []string, s string) []string {
-	if strings.Contains(s, "://") {
-		return append(out, s)
-	}
-	return out
-}
-
 func appendAssistantLinkTexts(out []string, msg transcript.Message) []string {
 	for _, b := range msg.Content.Blocks {
 		switch b.Type {
 		case "text":
-			out = appendLinkCandidate(out, b.Text)
+			out = append(out, b.Text)
 		case "thinking":
-			out = appendLinkCandidate(out, b.Thinking)
+			out = append(out, b.Thinking)
 		}
 	}
 	return out

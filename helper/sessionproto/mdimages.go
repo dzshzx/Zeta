@@ -3,7 +3,6 @@ package sessionproto
 import (
 	"encoding/base64"
 	"hash/fnv"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -139,16 +138,7 @@ func SplitMarkdownImages(text, cwd, home string) *MarkdownImages {
 		}
 		lastEnd = end
 		shown.WriteString(text[at:start])
-		if t.parentLink != "" {
-			label := t.label
-			if strings.TrimSpace(label) == "" {
-				// 空标签的文件链接由文件名补齐，网页链接用域名。
-				if u, err := url.Parse(t.parentLink); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-					label = labelEscaper.Replace(u.Hostname())
-				}
-			}
-			shown.WriteString(label)
-		}
+		shown.WriteString(t.label)
 		at = end
 	}
 	if len(groups) == 0 {

@@ -239,9 +239,8 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 		if needTitle && c.title == "" && c.session == c.openedSession {
 			c.title, c.preview = res.Title, cmp.Or(res.Preview, c.preview)
 		}
-		if c.cwd == "" && res.Cwd != "" && c.session == c.openedSession {
-			c.cwd = res.Cwd
-			c.setCommands(c.deps.Store.Commands.recallRawFor(c.harness, c.cwd))
+		if c.session == c.openedSession {
+			c.restoreHistoryCwd(res.Cwd)
 		}
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
 		read := readHistoryWithLedger(res, file, c.session, "h", c.busy && (c.proc != nil || attach != nil), c.deps.Store.PeerLedger)
@@ -300,6 +299,13 @@ func (c *Conversation) takeHistory(read historyRead, file string, withBaseline b
 	c.seenHookContext(read.res.HookSeen...)
 }
 
+func (c *Conversation) restoreHistoryCwd(cwd string) {
+	if c.cwd == "" && cwd != "" {
+		c.cwd = cwd
+		c.setCommands(c.deps.Store.Commands.recallRawFor(c.harness, cwd))
+	}
+}
+
 // reloadHistory：锁着期间别处（终端里）在会话记录里又写了几轮，解开时照重读的最新一段 fresh 换掉整个列表，
 // 连同用量、任务清单、更早历史的位置、模型和思考强度，同重新打开对话。锁着时没有自己的进程，列表里只有记录里也有的
 // （和几句灰色提示），整个换掉不丢东西；客户端收到的是一次整段替换的 conv.items。读不出来时留着现在的列表、说一句。
@@ -308,6 +314,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 		c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(fresh.err)), true)
 		return
 	}
+	c.restoreHistoryCwd(fresh.res.Cwd)
 	read := readHistoryWithLedger(fresh.res, fresh.file, c.session, "h", false, c.deps.Store.PeerLedger)
 	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
 	c.convLinks = c.applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)
