@@ -6,53 +6,9 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-
-	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 const fileURLPrefix = "file://"
-
-// RewriteMarkdownFileLinks 把主机路径改为两端都能复制路径的 file:// 链接。
-// 仅处理展示正文，不读取文件，也不把网络地址、其他协议或页内锚点解释成主机路径。
-func RewriteMarkdownFileLinks(text, cwd, home string) string {
-	if !strings.Contains(text, "](") && !strings.Contains(text, "]:") {
-		return text
-	}
-	var b strings.Builder
-	at := 0
-	for t := range markdownTargets(text) {
-		if t.Kind != parser.Link || t.Auto {
-			continue
-		}
-		if len(t.Dest) >= len(fileURLPrefix) && strings.EqualFold(t.Dest[:len(fileURLPrefix)], fileURLPrefix) && strings.TrimSpace(t.label) != "" {
-			continue
-		}
-		p := markdownLocalPath(withoutSourcePosition(t.Dest), cwd, home)
-		if !path.IsAbs(p) {
-			continue
-		}
-		target := (&url.URL{Scheme: "file", Path: p}).String()
-		target = strings.ReplaceAll(target, "&", "%26")
-		label := t.label
-		if strings.TrimSpace(label) == "" {
-			label = labelEscaper.Replace(path.Base(p))
-		}
-		if strings.HasPrefix(text[t.Start:t.End], "["+t.label+"](<") {
-			target = "<" + target + ">"
-		}
-		if t.Title != "" {
-			target += ` "` + titleEscaper.Replace(t.Title) + `"`
-		}
-		b.WriteString(text[at:t.Start])
-		b.WriteString("[" + label + "](" + target + ")")
-		at = t.End
-	}
-	if at == 0 {
-		return text
-	}
-	b.WriteString(text[at:])
-	return b.String()
-}
 
 // Codex 的源码链接常在文件扩展名后附加 :行号 或 :行号:列号。
 // 在网址解码前处理，保留文件名中用 %3A 表示的冒号和显式 file:// 目标。
@@ -106,4 +62,28 @@ func markdownLocalPath(raw, cwd, home string) string {
 	default:
 		return ""
 	}
+}
+
+// fileLink 只生成展示文本，不读取文件。空串表示保持原链接。
+func fileLink(text string, t markdownTarget, cwd, home string) string {
+	if t.Auto || (len(t.Dest) >= len(fileURLPrefix) && strings.EqualFold(t.Dest[:len(fileURLPrefix)], fileURLPrefix) && strings.TrimSpace(t.label) != "") {
+		return ""
+	}
+	p := markdownLocalPath(withoutSourcePosition(t.Dest), cwd, home)
+	if !path.IsAbs(p) {
+		return ""
+	}
+	target := (&url.URL{Scheme: "file", Path: p}).String()
+	target = strings.ReplaceAll(target, "&", "%26")
+	label := t.label
+	if strings.TrimSpace(label) == "" {
+		label = labelEscaper.Replace(path.Base(p))
+	}
+	if strings.HasPrefix(text[t.Start:t.End], "["+t.label+"](<") {
+		target = "<" + target + ">"
+	}
+	if t.Title != "" {
+		target += ` "` + titleEscaper.Replace(t.Title) + `"`
+	}
+	return "[" + label + "](" + target + ")"
 }

@@ -3,6 +3,7 @@ package conv
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -192,12 +193,7 @@ func TestMarkdownAttachmentLinkLiveAndHistory(t *testing.T) {
 		if history {
 			spec["session"], spec["file"] = "s1", "/f.jsonl"
 			h.history = HistoryResult{
-				Events: []HistoryEvent{histUser("u1", "打包"), {
-					Type: "assistant",
-					Message: &transcript.Message{ID: "m1", Content: transcript.Content{
-						Blocks: []transcript.Block{{Type: "text", Text: src}},
-					}},
-				}},
+				Events:        []HistoryEvent{histUser("u1", "打包"), histAnswer("m1", src)},
 				SessionExists: map[string]bool{},
 			}
 		}
@@ -218,6 +214,36 @@ func TestMarkdownAttachmentLinkLiveAndHistory(t *testing.T) {
 		h.settle(c)
 		if got := h.item(1, "answer", src)["rendered_text"]; got != want {
 			t.Errorf("history=%t，文件链接显示为 %v，期望 %s", history, got, want)
+		}
+	}
+}
+
+func TestSubagentMarkdownCache(t *testing.T) {
+	cwd := "/first"
+	s := newSubagentObserver(subagentHost{cwd: func() string { return cwd }})
+	l := &subagentLog{}
+	publish := func(text string) *transcript.Item {
+		it := &transcript.Item{Kind: transcript.KindAnswer, ID: "a", Text: text}
+		s.applyMarkdown(l, []*transcript.Item{it})
+		return it
+	}
+	const example = "`![示例](a.png)` [网页](https://example.org)"
+	publish(example)
+	if len(l.answerImages) != 1 || len(l.convLinks) != 1 {
+		t.Fatal("代码示例和普通网页没有缓存空结果")
+	}
+	if n := testing.AllocsPerRun(10, func() {
+		it := transcript.Item{Kind: transcript.KindAnswer, ID: "a", Text: example}
+		s.applyMarkdown(l, []*transcript.Item{&it})
+	}); n != 0 {
+		t.Errorf("命中缓存时每次分配 %v 次", n)
+	}
+	const src = "[包](a.zip) ![图](a.png)"
+	for _, dir := range []string{"/first", "/second", "/first"} {
+		cwd = dir
+		got := publish(src)
+		if got.RenderedText != "[包](file://"+dir+"/a.zip)" || !slices.Equal(got.AnswerImages.FilePaths(), []string{dir + "/a.png"}) {
+			t.Fatalf("工作目录 %s 的链接或图片复用了错误的缓存：%+v", dir, got)
 		}
 	}
 }

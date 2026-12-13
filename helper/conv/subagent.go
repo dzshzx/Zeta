@@ -118,12 +118,17 @@ type subagentLog struct {
 	treeNode     *sessionproto.AgentTreeNode
 	treeSyncSeq  uint64
 
-	// answerImages / answerStatted 缓存已定稿子代理回答的 Markdown 图片拆解与异步 Stat 状态（键为 itemID\x00text\x00cwd）。
-	answerImages  map[string]*sessionproto.MarkdownImages
-	answerStatted map[string]bool
-	// convLinks / convLinkStatted 缓存已定稿子代理回答与思考的 conversation:// 链接改写结果与异步核对状态。
-	convLinks       map[string]cachedConvLinks
-	convLinkStatted map[string]bool
+	// 定稿条目按原文和目录缓存，空结果也能复用。
+	answerImages    map[subagentMarkdownKey]*sessionproto.MarkdownImages
+	answerStatted   map[subagentMarkdownKey]bool
+	convLinks       map[subagentMarkdownKey]cachedConvLinks
+	convLinkStatted map[subagentMarkdownKey]bool
+}
+
+type subagentMarkdownKey struct {
+	kind  transcript.Kind
+	id    string
+	stamp convLinkStamp
 }
 
 type cachedConvLinks struct {
@@ -1179,15 +1184,18 @@ func (s *subagentObserver) applySubagentAnswerItem(l *subagentLog, it *transcrip
 	if it.Kind != transcript.KindAnswer || it.Streaming {
 		return
 	}
-	key := it.ID + "\x00" + it.Text + "\x00" + cwd
+	if !strings.Contains(it.Text, "![") {
+		return
+	}
+	key := subagentMarkdownKey{it.Kind, it.ID, convLinkStamp{text: it.Text, cwd: cwd, home: s.host.home}}
 	if cached, ok := l.answerImages[key]; ok {
 		it.AnswerImages = cached
 		return
 	}
-	parsed := sessionproto.SplitMarkdownImages(it.Text, cwd, s.host.home)
-	if parsed == nil {
+	if l.answerStatted[key] {
 		return
 	}
+	parsed := sessionproto.SplitMarkdownImages(it.Text, cwd, s.host.home)
 	paths := parsed.FilePaths()
 	if len(paths) == 0 || s.host.fileVersion == nil {
 		cacheSubagentAnswerImages(l, key, parsed)
@@ -1203,19 +1211,16 @@ func (s *subagentObserver) applySubagentAnswerItem(l *subagentLog, it *transcrip
 	s.statSubagentImagesAsync(l, key, parsed, paths)
 }
 
-func cacheSubagentAnswerImages(l *subagentLog, key string, parsed *sessionproto.MarkdownImages) {
+func cacheSubagentAnswerImages(l *subagentLog, key subagentMarkdownKey, parsed *sessionproto.MarkdownImages) {
 	if l.answerImages == nil {
-		l.answerImages = map[string]*sessionproto.MarkdownImages{}
+		l.answerImages = map[subagentMarkdownKey]*sessionproto.MarkdownImages{}
 	}
 	l.answerImages[key] = parsed
 }
 
-func (s *subagentObserver) statSubagentImagesAsync(l *subagentLog, key string, parsed *sessionproto.MarkdownImages, paths []string) {
-	if l.answerStatted[key] {
-		return
-	}
+func (s *subagentObserver) statSubagentImagesAsync(l *subagentLog, key subagentMarkdownKey, parsed *sessionproto.MarkdownImages, paths []string) {
 	if l.answerStatted == nil {
-		l.answerStatted = map[string]bool{}
+		l.answerStatted = map[subagentMarkdownKey]bool{}
 	}
 	l.answerStatted[key] = true
 	statFn := s.host.fileVersion
@@ -1241,39 +1246,36 @@ func (s *subagentObserver) applySubagentConvLinkItem(l *subagentLog, it *transcr
 	if !ok {
 		return
 	}
-	key := string(it.Kind) + "\x00" + it.ID + "\x00" + cwd + "\x00" + base
+	key := subagentMarkdownKey{it.Kind, it.ID, convLinkStamp{text: base, cwd: cwd, home: s.host.home}}
 	if cached, hit := l.convLinks[key]; hit {
 		it.RenderedText = cached.rendered
 		it.ConversationLinks = cached.links
 		return
 	}
-	stamp := convLinkStamp{text: base, cwd: cwd, home: s.host.home}
-	ids := sessionproto.ExtractConversationLinkIDs(base)
+	if l.convLinkStatted[key] {
+		return
+	}
+	parsed := sessionproto.ParseMarkdownLinks(base)
+	ids := parsed.ConversationIDs()
 	if len(ids) == 0 || s.host.sessionFile == nil || (l.t.sessionExistsKnown && len(l.t.liveEvents) == 0) {
-		rendered, links := stamp.rewrite(l.t.sessionExists)
-		if rendered == "" && len(links) == 0 {
-			return
-		}
+		rendered, links := key.stamp.rewrite(parsed, l.t.sessionExists)
 		cacheSubagentConvLinks(l, key, cachedConvLinks{rendered: rendered, links: links})
 		it.RenderedText, it.ConversationLinks = rendered, links
 		return
 	}
-	s.statSubagentLinksAsync(l, key, stamp, ids)
+	s.statSubagentLinksAsync(l, key, parsed, ids)
 }
 
-func cacheSubagentConvLinks(l *subagentLog, key string, res cachedConvLinks) {
+func cacheSubagentConvLinks(l *subagentLog, key subagentMarkdownKey, res cachedConvLinks) {
 	if l.convLinks == nil {
-		l.convLinks = map[string]cachedConvLinks{}
+		l.convLinks = map[subagentMarkdownKey]cachedConvLinks{}
 	}
 	l.convLinks[key] = res
 }
 
-func (s *subagentObserver) statSubagentLinksAsync(l *subagentLog, key string, stamp convLinkStamp, ids []string) {
-	if l.convLinkStatted[key] {
-		return
-	}
+func (s *subagentObserver) statSubagentLinksAsync(l *subagentLog, key subagentMarkdownKey, parsed sessionproto.MarkdownLinks, ids []string) {
 	if l.convLinkStatted == nil {
-		l.convLinkStatted = map[string]bool{}
+		l.convLinkStatted = map[subagentMarkdownKey]bool{}
 	}
 	l.convLinkStatted[key] = true
 	sessionFileFn := s.host.sessionFile
@@ -1285,7 +1287,7 @@ func (s *subagentObserver) statSubagentLinksAsync(l *subagentLog, key string, st
 			defer s.host.bgDone()
 		}
 		exists := statSessionExists(ids, sessionFileFn)
-		rendered, links := stamp.rewrite(exists)
+		rendered, links := key.stamp.rewrite(parsed, exists)
 		s.host.do(func() {
 			cacheSubagentConvLinks(l, key, cachedConvLinks{rendered: rendered, links: links})
 			if len(l.watchers) > 0 {
