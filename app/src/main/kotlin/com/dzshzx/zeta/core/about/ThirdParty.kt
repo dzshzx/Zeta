@@ -325,6 +325,22 @@ internal object ThirdParty {
                     files = listOf(APP_SOURCES + "ui/components/miuix/LongPressMenu.kt"),
                 ),
                 Component(
+                    name = "JetBrains Mono NL",
+                    version = "2.304",
+                    license = "OFL-1.1",
+                    url = "https://github.com/JetBrains/JetBrainsMono",
+                    copyright =
+                        listOf(
+                            "Copyright 2020 The JetBrains Mono NL Project Authors (https://github.com/JetBrains/JetBrainsMonoNL)",
+                        ),
+                    note = Strings.thirdPartyJetBrainsMonoNote(),
+                    files =
+                        listOf(
+                            "app/src/main/res/font/jetbrains_mono_regular.ttf",
+                            "app/src/main/res/font/jetbrains_mono_bold.ttf",
+                        ),
+                ),
+                Component(
                     name = Strings.thirdPartyKatexFonts(),
                     version = Strings.thirdPartyWithRatex(RATEX_VERSION),
                     license = "OFL-1.1",

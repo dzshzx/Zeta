@@ -82,8 +82,8 @@ private class InlineEmitter(private val context: InlineContext) {
         val text = built.text
         var start = 0
         var end = text.length
-        while (start < end && text[start].isLeadingSpace()) start++
-        while (end > start && text[end - 1].isWhitespace()) end--
+        while (start < end && text[start].isTrimSpace()) start++
+        while (end > start && text[end - 1].isTrimSpace()) end--
         if (start == 0 && end == text.length) return InlineResult(built, maths)
         val trimmed = built.subSequence(start, end)
         val shifted =
@@ -469,7 +469,8 @@ private class InlineEmitter(private val context: InlineContext) {
     }
 }
 
-private fun Char.isLeadingSpace() = this == ' ' || this == '\t' || this == '\n' || this == '\r'
+private fun Char.isTrimSpace() =
+    this == ' ' || this == '\t' || this == '\n' || this == '\r' || this == '\u200B'
 
 /** 引用式链接的标签规整：去掉方括号，不分大小写，连续空白算一个。 */
 internal fun normalizeLinkLabel(label: String): String =

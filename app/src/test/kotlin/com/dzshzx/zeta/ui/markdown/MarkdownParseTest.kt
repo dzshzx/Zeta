@@ -94,7 +94,7 @@ class MarkdownParseTest {
                 Case("前 \\(x\\) 后", "段落\"前 \\(x\\) 后\" 公式=[x]"),
                 Case("行内 \$\$c\$\$ 块", "段落\"行内 \$\$c\$\$ 块\" 公式=[c]"),
                 Case("[价格 \$5\$](https://x)", "段落\"价格 \$5\$\""),
-                Case("`\$x\$` 后", "段落\"\u2009\$x\$\u2009 后\""),
+                Case("`\$x\$` 后", "段落\"\u00A0\$x\$\u00A0 后\""),
                 Case("看 \\(y\\) 和 \$z\$", "段落\"看 \\(y\\) 和 \$z\$\" 公式=[z]"),
                 Case("转义 \\\$5 和 \$6", "段落\"转义 \$5 和 \$6\""),
             ),
@@ -149,7 +149,7 @@ class MarkdownParseTest {
                 Case("~~删掉。~~后面", "段落\"删掉。后面\""),
                 Case(
                     "按 <kbd>Ctrl</kbd> 和 <KBD >S</kbd>",
-                    "段落\"按 \u2009Ctrl\u2009 和 \u2009S\"",
+                    "段落\"按 \u200B\u00A0Ctrl\u00A0 和 \u200B\u00A0S\u00A0\"",
                 ),
                 Case("落单 <kbd> 原样", "段落\"落单 <kbd> 原样\""),
                 Case("a<br>b<BR />c", "段落\"a\nb\nc\""),
@@ -157,7 +157,7 @@ class MarkdownParseTest {
                 Case("a<br> b", "段落\"a\nb\""),
                 Case("&abcdefghij; &hellip;", "段落\"&abcdefghij; …\""),
                 Case("<span>x</span>", "段落\"<span>x</span>\""),
-                Case("`` a `b` ``", "段落\"\u2009a `b`\""),
+                Case("`` a `b` ``", "段落\"\u00A0a `b`\u00A0\""),
                 Case("[文字 **粗**](https://a.b)", "段落\"文字 粗\""),
                 Case("见 <https://q.r>", "段落\"见 https://q.r\""),
                 Case("![替代](a.png) ![](https://x/i.png)", "段落\"替代 https://x/i.png\""),
@@ -166,22 +166,22 @@ class MarkdownParseTest {
         )
 
     @Test
-    fun blockEndInlineCodeLosesItsTrailingThinSpace() {
+    fun blockEndInlineCodeKeepsSymmetricPadding() {
         check(
             listOf(
-                Case("### 改 `README.md`", "标题3\"改 \u2009README.md\""),
-                Case("- 正式版 `assembleDebug`", "无序[-:[段落\"正式版 \u2009assembleDebug\"]]"),
+                Case("### 改 `README.md`", "标题3\"改 \u200B\u00A0README.md\u00A0\""),
+                Case("- 正式版 `assembleDebug`", "无序[-:[段落\"正式版 \u200B\u00A0assembleDebug\u00A0\"]]"),
                 Case(
                     "| 文件 |\n| --- |\n| `README.md` |",
-                    "表格 对齐[左] 表头[\"文件\"] 行[[\"\u2009README.md\"]]",
+                    "表格 对齐[左] 表头[\"文件\"] 行[[\"\u00A0README.md\u00A0\"]]",
                 ),
-                Case("再用 `tools/gradle` 构建", "段落\"再用 \u2009tools/gradle\u2009 构建\""),
+                Case("再用 `tools/gradle` 构建", "段落\"再用 \u200B\u00A0tools/gradle\u00A0 构建\""),
             ),
         )
         val heading = parseBlocks("### 改 `README.md`").single() as MarkdownHeading
         val code =
             heading.text.getStringAnnotations(INLINE_CODE_TAG, 0, heading.text.length).single()
-        assertEquals("行内代码的注解跟着收到文字末尾", heading.text.length, code.end)
+        assertEquals("行内代码的注解应包含两端不间断空格留白", heading.text.length, code.end)
     }
 
     @Test

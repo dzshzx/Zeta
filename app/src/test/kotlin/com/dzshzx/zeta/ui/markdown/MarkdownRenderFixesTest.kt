@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -36,8 +37,10 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatFind
 import com.dzshzx.zeta.ui.chat.FindSegment
+import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.inlineCodeBlocks
 import io.ratex.DisplayList
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -245,6 +248,62 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertNull(engine.layout("x", display = false))
         fail = false
         assertNotNull(engine.layout("x", display = false))
+    }
+
+    @Test
+    fun inlineCodePaddingStaysSymmetricAcrossLineBreaks() {
+        val sample =
+            "Workflow 运行：`#49121203950`（`version` 26s、`desktop` 44s、`build` 3m25s、`sign` 37s、`publish` 30s），" +
+                "资产：`Zeta-v0.8.23.apk`、`Zeta-v0.8.23.msi`、`update.json`、`update.json.sig`"
+        val paragraph =
+            StreamingGfmParserSession()
+                .parse(sample, isComplete = true, style = TestInlineStyle)
+                .document
+                .blocks
+                .single() as MarkdownParagraph
+        val text = paragraph.text
+        val density = Density(3f, 1f)
+        val measurer = TextMeasurer(createFontFamilyResolver(app), density, LayoutDirection.Ltr)
+        val style = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, letterSpacing = 0.1.sp)
+        val result =
+            measurer.measure(
+                text = text,
+                style = style,
+                constraints = Constraints(maxWidth = (310 * density.density).toInt()),
+            )
+        val ranges = text.getStringAnnotations(INLINE_CODE_TAG, 0, text.length)
+        val blocks = result.inlineCodeBlocks(text)
+        assertEquals("每个短行内代码都应完整落在单行内不被前导空白拆开", ranges.size, blocks.size)
+        val codePx = with(density) { (16.sp * 0.87f).toPx() }
+        var sawLineStart = false
+        for (i in ranges.indices) {
+            val range = ranges[i]
+            val rect = blocks[i].first
+            val firstCode = range.start + 1
+            val lastCode = range.end - 2
+            val padL = result.getBoundingBox(firstCode).left - rect.left
+            val padR = rect.right - result.getBoundingBox(lastCode).right
+            if (rect.left <= 1f) sawLineStart = true
+            assertTrue("第 $i 项左右留白偏窄：padL=$padL padR=$padR", padL > 4f && padR > 4f)
+            assertTrue(
+                "第 $i 项左右留白过宽（不应落成整格等宽）：padL=$padL codePx=$codePx",
+                padL < codePx * 0.48f && padR < codePx * 0.48f,
+            )
+            assertEquals(
+                "第 $i 项（${text.text.substring(firstCode, lastCode + 1)}）左右留白应对称：padL=$padL padR=$padR",
+                padL,
+                padR,
+                1.0f,
+            )
+        }
+        assertTrue("测试宽度应触发至少一个行内代码落在行首", sawLineStart)
+        for (line in 1 until result.lineCount) {
+            val lineStartChar = text.text[result.getLineStart(line)]
+            assertTrue(
+                "行首不应出现孤立顿号或右括号：$lineStartChar",
+                lineStartChar != '、' && lineStartChar != '）',
+            )
+        }
     }
 
     private companion object {

@@ -15282,6 +15282,13 @@ object Strings {
     fun thirdPartyCouiNote(): String = catalog.say("thirdPartyCouiNote")
 
     /**
+     * 「代码、命令和日志用的等宽字体（无连字版的 Regular、Bold），未修改。」
+     *
+     * 开源许可页 JetBrains Mono NL 一条的说明。
+     */
+    fun thirdPartyJetBrainsMonoNote(): String = catalog.say("thirdPartyJetBrainsMonoNote")
+
+    /**
      * 「KaTeX 字体」
      *
      * 开源许可页一条的名字：RaTeX 排公式用的 KaTeX 字体。

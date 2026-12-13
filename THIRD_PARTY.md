@@ -27,6 +27,21 @@ Zeta 本身按 Apache-2.0 授权（[LICENSE](LICENSE)、[NOTICE](NOTICE)），Co
 
 - `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/LongPressMenu.kt`
 
+### JetBrains Mono NL
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| 2.304 | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono |
+
+代码、命令和日志用的等宽字体（无连字版的 Regular、Bold），未修改。
+
+    Copyright 2020 The JetBrains Mono NL Project Authors (https://github.com/JetBrains/JetBrainsMonoNL)
+
+文件：
+
+- `app/src/main/res/font/jetbrains_mono_regular.ttf`
+- `app/src/main/res/font/jetbrains_mono_bold.ttf`
+
 ### KaTeX 字体
 
 | 版本 | 许可证 | 上游 |

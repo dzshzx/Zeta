@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components
 
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontListFontFamily
+import androidx.compose.ui.text.font.FontWeight
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,7 +16,8 @@ class ZetaFontsTest {
     }
 
     @Test
-    fun monoUsesSystemMonospace() {
-        assertEquals(FontFamily.Monospace, MonoFont)
+    fun monoBundlesJetBrainsMonoRegularAndBold() {
+        val mono = MonoFont as FontListFontFamily
+        assertEquals(listOf(FontWeight.Normal, FontWeight.Bold), mono.fonts.map { it.weight })
     }
 }
