@@ -113,15 +113,6 @@ internal constructor(
 
     fun readPrefs(): HubPrefs? = readAfterWrites(null) { client -> fetchPrefs(client, sync = true) }
 
-    fun readAndSyncPrefs(): HubPrefs? {
-        if (runtime.closed.get()) return null
-        val expectedGen = writeGens.current(SettingsWriteGenerations.PREFS)
-        val prefs =
-            readAfterWrites(null) { client -> fetchPrefs(client, sync = true) } ?: return null
-        postPrefsIfCurrent(expectedGen, prefs)
-        return prefs
-    }
-
     fun setPrefs(patch: HubPrefsPatch) {
         if (runtime.closed.get() || patch.isEmpty) return
         writeGens.advance(SettingsWriteGenerations.PREFS)

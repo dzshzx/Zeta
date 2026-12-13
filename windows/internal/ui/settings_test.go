@@ -103,7 +103,7 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 			return json.RawMessage("{}"), nil
 		}
 		return f.serve.Call(context.Background(), c.Method, c.Params)
-	case c.Method == "system.cli", c.Method == "system.idle":
+	case c.Method == "system.cli", c.Method == "system.settings":
 		return deviceSystemAnswer(c), nil
 	case c.Method == "accounts.list" && f.relay != "":
 		return json.RawMessage(`{"current":null,"accounts":[{"name":"claude","email":"a@example.com","subscription":"max"}],` +

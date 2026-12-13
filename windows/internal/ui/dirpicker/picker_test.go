@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -50,10 +51,12 @@ func newPickerFixture(t *testing.T) *pickerFixture {
 	d, h := hubfix.Hub(t)
 	h.Start()
 	x := hubfix.AddHosts(t, h, d, "box")[0]
-	x.DefaultCwd = "/home/box/work"
-	if err := h.UpdateHost(x); err != nil {
-		t.Fatal(err)
-	}
+	h.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "/home/box/work",
+		IdleMinutes:    10,
+	})
 	f := &pickerFixture{devices: d, hub: h, hostID: x.ID}
 	f.tt = tester.New(func(c *ui.Context) {
 		ui.Box(c).Fill()

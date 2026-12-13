@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
@@ -97,26 +98,10 @@ func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	f.app.open(pageDevice)
 	f.tt.Frame()
 
-	f.click(t, "默认工作目录")
-	f.see(t, "「box」已断开", "重试", "无法浏览时仍可直接输入路径")
-	f.typePath(t, "/srv/a")
-	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); a.Disabled {
-		t.Fatal("连不上且输入了有效路径时「使用此目录」应可用")
-	}
-	f.click(t, "使用此目录")
-	f.see(t, "无法核对这个目录", "无法连接「box」，暂时无法确认 /srv/a 是否可访问：「box」已断开。若仍然保存，新建对话时如无法访问会再提示。")
-	f.click(t, "取消")
-	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/home/box" {
-		t.Fatalf("取消了也存了：%q", got.DefaultCwd)
-	}
-
-	f.click(t, "默认工作目录")
-	f.typePath(t, "/srv/b")
-	f.click(t, "使用此目录")
-	f.clickButton(t, "仍然保存", 0)
-	f.tt.Frame()
-	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/srv/b" {
-		t.Fatalf("仍然保存没存上：%q", got.DefaultCwd)
+	// 连接关闭时无法写目标主机核心，默认工作目录行只展示当前路径、不打开选择器
+	f.see(t, "默认工作目录", "/home/box")
+	if f.app.edit.cwdPicker.IsOpen() {
+		t.Fatal("断开的设备不应打开默认目录选择器")
 	}
 	if len(f.devices.Checked()) != 0 {
 		t.Fatalf("断开的设备不该去连：%q", f.devices.Checked())
@@ -167,14 +152,12 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	f.click(t, "自定义设备名")
 	f.app.edit.name = "新机器"
 	f.tt.Frame()
-	cur, ok := f.hub.Host(x.ID)
-	if !ok {
-		t.Fatal("找不到主机")
-	}
-	cur.DefaultCwd = "/srv/updated-1"
-	if err := f.hub.UpdateHost(cur); err != nil {
-		t.Fatal(err)
-	}
+	f.hub.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "/srv/updated-1",
+		IdleMinutes:    10,
+	})
 	f.clickButton(t, "确定", 0)
 	f.tt.Frame()
 	got, _ := f.hub.Host(x.ID)
@@ -182,15 +165,16 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 		t.Fatalf("改名后主机信息被旧副本覆盖：CustomName=%q DefaultCwd=%q", got.CustomName, got.DefaultCwd)
 	}
 
-	// 2. 打开信任新指纹确认框，并在提交前经 hub 更新 DefaultCwd
+	// 2. 打开信任新指纹确认框，并在提交前经核心更新 DefaultCwd
 	f.app.edit.changedKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewTestKeyForDeviceFingerprintCheck000"
 	f.app.edit.trusting = true
 	f.tt.Frame()
-	cur, _ = f.hub.Host(x.ID)
-	cur.DefaultCwd = "/srv/updated-2"
-	if err := f.hub.UpdateHost(cur); err != nil {
-		t.Fatal(err)
-	}
+	f.hub.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "/srv/updated-2",
+		IdleMinutes:    10,
+	})
 	f.clickButton(t, "信任新指纹", 0)
 	f.tt.Frame()
 	got, _ = f.hub.Host(x.ID)

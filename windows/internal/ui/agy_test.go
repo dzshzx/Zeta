@@ -80,8 +80,10 @@ func mockAgyDeviceAnswer(c hubtest.Call, agyUpdated *bool) (json.RawMessage, err
 			*agyUpdated = true
 			return json.RawMessage(`{"ok":true,"before":"0.2.1","version":"0.2.2","output":"updated","note":"已从 0.2.1 更新到 0.2.2"}`), nil
 		}
-	case "system.idle":
-		return json.RawMessage(`{"minutes":0}`), nil
+	case "system.settings":
+		return json.RawMessage(`{"default_harness":"claude","auto_title":true,"auto_compact_percent":0,"idle_minutes":0,"idle_minutes_set":true}`), nil
+	case "system.set_settings":
+		return nil, nil
 	case "config.defaults.read":
 		if c.Str("harness") == "agy" {
 			return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"default","toolPermission":"always-proceed","efforts":[],"effort":"high","compactWindow":0}`), nil
@@ -147,9 +149,7 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 
 	f.press(t, "默认命令行工具")
 	f.clickMenuItem(t, "Antigravity")
-	if got := f.hub.DefaultHarness(hostID); got != "agy" {
-		t.Fatalf("DefaultHarness = %q", got)
-	}
+	uitest.Until(t, f.tt, posts, "保存默认命令行工具", 10*time.Second, func() bool { return f.hub.DefaultHarness(hostID) == "agy" })
 	f.clickButton(t, "Antigravity", 0)
 	uitest.Until(t, f.tt, posts, "读到 Antigravity 新对话默认", 10*time.Second, func() bool { return f.shows("Gemini 4 Neon") })
 	f.see(t, "box", "Antigravity CLI", "0.2.1", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高", "默认模式", "逐项确认", "默认工具放行", "全部放行")

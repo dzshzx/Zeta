@@ -36,13 +36,10 @@ object BusySendModes {
     fun normalize(raw: String?): String = parseOrNull(raw) ?: AFTER_STEP
 }
 
-/** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项。 */
+/** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项（纯 Android 更新配置存在本地 `zeta.xml`）。 */
 data class HubPrefs(
     val dark: Boolean?,
     val autoLoadRemoteImages: Boolean,
-    val autoUpdateCheck: Boolean,
-    val updateCheckedAt: Long,
-    val updateNotified: Int,
     val busySendMode: String = BusySendModes.AFTER_STEP,
     val wrapLines: Boolean = true,
 )
@@ -52,21 +49,12 @@ data class HubPrefsPatch(
     val darkSet: Boolean = false,
     val dark: Boolean? = null,
     val autoLoadRemoteImages: Boolean? = null,
-    val autoUpdateCheck: Boolean? = null,
-    val updateCheckedAt: Long? = null,
-    val updateNotified: Int? = null,
     val busySendMode: String? = null,
     val wrapLines: Boolean? = null,
 ) {
     val isEmpty: Boolean
         get() =
-            !darkSet &&
-                autoLoadRemoteImages == null &&
-                autoUpdateCheck == null &&
-                updateCheckedAt == null &&
-                updateNotified == null &&
-                busySendMode == null &&
-                wrapLines == null
+            !darkSet && autoLoadRemoteImages == null && busySendMode == null && wrapLines == null
 }
 
 /** 从 `zeta-hub` 的 `claudecfg.local` 返回的单台设备本地 Claude 设置。 */
@@ -210,9 +198,6 @@ internal object HubConfigDecoder {
         return HubPrefs(
             dark = wire.dark,
             autoLoadRemoteImages = wire.autoLoadRemoteImages,
-            autoUpdateCheck = wire.autoUpdateCheck,
-            updateCheckedAt = wire.updateCheckedAt,
-            updateNotified = wire.updateNotified,
             busySendMode = BusySendModes.normalize(wire.busySendMode),
             wrapLines = wire.wrapLines,
         )
@@ -225,9 +210,6 @@ internal object HubConfigDecoder {
                 dark =
                     if (patch.darkSet) OptionalField.Present(patch.dark) else OptionalField.Absent,
                 autoLoadRemoteImages = patch.autoLoadRemoteImages,
-                autoUpdateCheck = patch.autoUpdateCheck,
-                updateCheckedAt = patch.updateCheckedAt,
-                updateNotified = patch.updateNotified,
                 busySendMode = patch.busySendMode,
                 wrapLines = patch.wrapLines,
             ),

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -9,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
+	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -214,9 +216,13 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 			l.Row(widget.Row{Title: locales.DeviceFingerprint(), Summary: fp})
 		}
 		l.Row(widget.Row{Title: locales.DeviceHome(), Value: x.Home})
-		l.Row(widget.Row{Title: locales.DeviceDefaultCwd(), Summary: x.DefaultCwd, Arrow: true, OnClick: func() {
-			a.openCwdPicker(x)
-		}})
+		cwdRow := widget.Row{Title: locales.DeviceDefaultCwd(), Summary: x.DefaultCwd, Arrow: true}
+		if a.edit.remote == nil {
+			l.Row(cwdRow).Opacity(0.55)
+		} else {
+			cwdRow.OnClick = func() { a.openCwdPicker(x) }
+			l.Row(cwdRow)
+		}
 		a.checkConnectionRow(c, l, x)
 	})
 }
@@ -243,10 +249,9 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 		}
 	}
 	l.Row(widget.Row{Title: locales.DeviceDefaultHarness(), Summary: locales.DeviceDefaultHarnessSummary(), End: func() {
-		widget.SelectMenuWithValue(c, "default-harness", locales.DeviceDefaultHarness(), chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, false, func(i int) {
-			if err := a.hub.SetDefaultHarness(x.ID, harnesses[i].Name); err != nil {
-				a.say(locales.CommonSaveFailed(), err.Error())
-			}
+		widget.SelectMenuWithValue(c, "default-harness", locales.DeviceDefaultHarness(), chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, a.edit.remote == nil, func(i int) {
+			next := harnesses[i].Name
+			a.saveCoreSettings(x.ID, sessionproto.CoreSettingsPatch{DefaultHarness: &next})
 		})
 	}})
 }
@@ -388,9 +393,6 @@ func (a *App) checkHost(x sshlink.Host) {
 }
 
 func refreshed(x sshlink.Host, f host.Found) sshlink.Host {
-	if x.DefaultCwd == x.Home {
-		x.DefaultCwd = f.Home
-	}
 	x.Home = f.Home
 	if f.Hostname != "" {
 		x.Hostname = f.Hostname
@@ -470,11 +472,29 @@ func (a *App) updateHost(id string, mutate func(*sshlink.Host)) {
 	}
 }
 
-// setCwd 存设备 id 的默认工作目录（按设备独立写入口保存，不覆盖并发修改的其他字段）。
+// setCwd 存设备 id 的默认工作目录到目标主机核心。
 func (a *App) setCwd(id, cwd string) {
-	if err := a.hub.SetHostCwd(id, cwd); err != nil {
-		a.say(locales.CommonSaveFailed(), err.Error())
+	a.saveCoreSettings(id, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd})
+}
+
+func (a *App) saveCoreSettings(id string, patch sessionproto.CoreSettingsPatch) {
+	r := a.hub.Remote(id)
+	if r == nil {
+		return
 	}
+	a.async(func() func() {
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.SlowCallTimeout)
+		defer cancel()
+		snap, err := r.Core.SetSettings(ctx, patch)
+		return func() {
+			if err != nil {
+				a.say(locales.CommonSaveFailed(), err.Error())
+				return
+			}
+			a.hub.ClearLegacyHostSettings(id)
+			a.hub.ApplyCoreSettings(id, snap)
+		}
+	})
 }
 
 func (a *App) syncDeviceModels(x sshlink.Host) {

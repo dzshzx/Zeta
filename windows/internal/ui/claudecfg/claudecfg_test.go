@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
-	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -24,7 +23,10 @@ import (
 
 type noopCore struct{}
 
-func (noopCore) Call(context.Context, string, map[string]any) (json.RawMessage, error) {
+func (noopCore) Call(_ context.Context, method string, _ map[string]any) (json.RawMessage, error) {
+	if method == "system.settings" {
+		return json.RawMessage(`{"default_harness":"claude","auto_title":true,"auto_compact_percent":0,"idle_minutes":10}`), nil
+	}
 	return json.RawMessage("{}"), nil
 }
 
@@ -62,7 +64,6 @@ func newFixture(t *testing.T, opts Options) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Device = cfg.DeviceSettings(prefs, "dev1")
 	opts.Run = func(f func()) { f() }
 	opts.Post = func(f func()) { f() }
 	if opts.Describe == nil { // 没给时照中枢编进去的那份，同没连上过的设备
@@ -163,17 +164,19 @@ func TestDefaultsAndDeviceSettings(t *testing.T) {
 
 	f.press("自动压缩上下文")
 	f.press("自动生成对话标题")
-	got := strings.Join(f.prefs.StringsOr("remoteClaude", nil), ",")
-	if got != "dev1/autoCompact=false,dev1/autoTitle=false" {
-		t.Errorf("remoteClaude %q", got)
+	if got := f.serve.Read(".claude/settings.json"); !strings.Contains(got, `"autoCompactEnabled": false`) {
+		t.Errorf("关闭自动压缩应写入远端 settings.json：%s", got)
+	}
+	if got := f.serve.Read(".config/zeta-dev/settings.json"); !strings.Contains(got, `"auto_title": false`) {
+		t.Errorf("关闭自动标题应写入核心 settings.json：%s", got)
 	}
 
 	f.see("10 分钟")
 	f.pick("闲置超时", "不自动结束")
-	if got := f.serve.Read(".config/zeta-dev/idle-minutes"); got != "0\n" {
-		t.Errorf("idle-minutes %q", got)
+	if got := f.serve.Read(".config/zeta-dev/settings.json"); !strings.Contains(got, `"idle_minutes": 0`) {
+		t.Errorf("settings.json 闲置超时不对：%s", got)
 	}
-	f.serve.Write(t, ".config/zeta-dev/idle-minutes", "45\n")
+	f.serve.Write(t, ".config/zeta-dev/settings.json", `{"idle_minutes":45}`)
 	f.host.Load()
 	f.see("45 分钟")
 }

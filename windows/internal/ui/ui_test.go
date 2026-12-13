@@ -270,10 +270,10 @@ func (f *fixture) clickMenuItem(t *testing.T, name string) {
 	uitest.ClickMenuItem(t, f.tt, name)
 }
 
-// deviceSystemAnswer 是假设备对设备页那几个 system.* 的应答：各工具的 CLI 版本（Codex 没装）和闲置超时 30 分钟。
+// deviceSystemAnswer 是假设备对设备页那几个 system.* 的应答：各工具的 CLI 版本（Codex 没装）和核心设置（闲置超时 30 分钟）。
 func deviceSystemAnswer(c hubtest.Call) json.RawMessage {
-	if c.Method == "system.idle" {
-		return json.RawMessage(`{"minutes":30}`)
+	if c.Method == "system.settings" {
+		return json.RawMessage(`{"default_harness":"claude","auto_title":true,"auto_compact_percent":0,"idle_minutes":30,"idle_minutes_set":true}`)
 	}
 	switch c.Str("harness") {
 	case sessionproto.HarnessAgy:

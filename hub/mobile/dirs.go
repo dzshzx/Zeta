@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -502,14 +503,9 @@ func (c *Core) dirPickerConfirm(p dirPickerConfirmParams) (DirPickerSnapshot, er
 	res, needsSave := c.runDirCheck(start.deviceID, start.mode, start.target)
 	snap, accepted := sess.finishConfirm(start.seq, start.target, res)
 	if accepted && needsSave {
-		var saveErr error
-		c.Do(func() {
-			if _, exists := c.hub.Host(start.deviceID); exists {
-				saveErr = c.hub.SetHostCwd(start.deviceID, snap.ConfirmPath)
-			}
-		})
-		if saveErr != nil {
-			return DirPickerSnapshot{}, saveErr
+		cwd := snap.ConfirmPath
+		if _, err := c.setCoreSettings(start.deviceID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd}); err != nil {
+			return DirPickerSnapshot{}, err
 		}
 	}
 	return snap, nil

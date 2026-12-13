@@ -295,14 +295,15 @@ type SessionWatch struct {
 	Hello    func(hostlink.Hello)
 	Update   func(hostlink.SessionsUpdate)
 	Activity func(map[string]hostlink.Activity)
+	Settings func(sessionproto.CoreSettings)
 	Problem  func(string)
 }
 
-// WatchSessions 订阅设备 h 的会话列表和各会话的忙闲（同一条连接，同 Kotlin 版的 SessionList）。
+// WatchSessions 订阅设备 h 的会话列表、各会话的忙闲与主机核心设置（同一条连接，同 Kotlin 版的 SessionList）。
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	return d.startServe(h, d.hasConnected(h), true, hostlink.ServeOptions{
 		Name:          "sessions:" + h.ID,
-		Subscriptions: []string{"sessions.watch", "conv.activity"},
+		Subscriptions: []string{"sessions.watch", "conv.activity", "system.settings_watch"},
 		Hello:         w.Hello,
 		Message: func(kind string, line []byte) {
 			switch kind {
@@ -320,6 +321,15 @@ func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 					return
 				}
 				w.Activity(a)
+			case "system.settings":
+				s, err := sessionproto.ParseCoreSettings(line)
+				if err != nil {
+					log.Printf("host: 核心设置的推送解不开：%v", err)
+					return
+				}
+				if w.Settings != nil {
+					w.Settings(s)
+				}
 			}
 		},
 		Problem: w.Problem,

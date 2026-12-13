@@ -19,20 +19,38 @@ func (cl *Client) CPU(ctx context.Context) (CPU, error) {
 	return get[CPU](ctx, cl.c, "system.cpu", nil)
 }
 
-type idleReply struct {
-	Minutes int `json:"minutes"`
+// Settings 读这台主机核心持有的主机级设置（system.settings）。
+func (cl *Client) Settings(ctx context.Context) (sessionproto.CoreSettings, error) {
+	return get[sessionproto.CoreSettings](ctx, cl.c, "system.settings", nil)
 }
 
-// IdleMinutes 读这台主机设的闲置超时（分钟，0 是不自动结束；没设时是 10；system.idle）。
-func (cl *Client) IdleMinutes(ctx context.Context) (int, error) {
-	r, err := get[idleReply](ctx, cl.c, "system.idle", nil)
-	return r.Minutes, err
+// SetSettings 按补丁改这台主机核心持有的主机级设置，返回改后的快照并推送给订阅客户端（system.set_settings）。
+func (cl *Client) SetSettings(ctx context.Context, patch sessionproto.CoreSettingsPatch) (sessionproto.CoreSettings, error) {
+	p := params{}
+	if patch.DefaultHarness != nil {
+		p["default_harness"] = *patch.DefaultHarness
+	}
+	if patch.AutoTitle != nil {
+		p["auto_title"] = *patch.AutoTitle
+	}
+	if patch.AutoCompactPercent != nil {
+		p["auto_compact_percent"] = *patch.AutoCompactPercent
+	}
+	if patch.DefaultCwd != nil {
+		p["default_cwd"] = *patch.DefaultCwd
+	}
+	if patch.IdleMinutes != nil {
+		p["idle_minutes"] = *patch.IdleMinutes
+	}
+	if patch.IfUnset {
+		p["if_unset"] = true
+	}
+	return get[sessionproto.CoreSettings](ctx, cl.c, "system.set_settings", p)
 }
 
-// SetIdleMinutes 改这台主机的闲置超时（0～1440），给出改后的值；不合要求时出错、不写（system.set_idle）。
-func (cl *Client) SetIdleMinutes(ctx context.Context, minutes int) (int, error) {
-	r, err := get[idleReply](ctx, cl.c, "system.set_idle", params{"minutes": minutes})
-	return r.Minutes, err
+// WatchSettings 订阅（watch 为真）或退订这台主机核心设置的变更推送（system.settings_watch）。
+func (cl *Client) WatchSettings(ctx context.Context, watch bool) error {
+	return call(ctx, cl.c, "system.settings_watch", params{"watch": watch})
 }
 
 // ClaudeUpdate 是在主机上跑一次 CLI 安装或更新的结果。

@@ -3,6 +3,7 @@ package host
 import (
 	"bufio"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -192,10 +193,19 @@ func systemLocales() ([]string, error) {
 }
 
 // ReadIdleLimit 读取闲置轮数上限（0 表示永不自动退出）。
-// 优先读 ~/.config/<name>/idle-minutes，无效时回退到 ZETA_IDLE_LIMIT，最后默认 10。
+// 优先读 ~/.config/<name>/settings.json 的 idle_minutes，缺失时兼容旧文件 idle-minutes，
+// 均无效时回退到 ZETA_IDLE_LIMIT，最后默认 10。
 func ReadIdleLimit(home, name string) int {
-	p := filepath.Join(home, ".config", cmp.Or(name, "zeta"), "idle-minutes")
-	if data, err := os.ReadFile(p); err == nil {
+	dir := filepath.Join(home, ".config", cmp.Or(name, "zeta"))
+	if data, err := os.ReadFile(filepath.Join(dir, "settings.json")); err == nil {
+		var s struct {
+			IdleMinutes *int `json:"idle_minutes"`
+		}
+		if json.Unmarshal(data, &s) == nil && s.IdleMinutes != nil && *s.IdleMinutes >= 0 && *s.IdleMinutes <= maxIdleMinutes {
+			return *s.IdleMinutes
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "idle-minutes")); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && n >= 0 && n <= maxIdleMinutes {
 			return n
 		}

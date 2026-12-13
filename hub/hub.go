@@ -22,7 +22,6 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -108,14 +107,8 @@ var (
 )
 
 type localDevice struct {
-	cfg          hostlink.DebianConfig
-	customName   string
-	userCwd      string
-	effectiveCwd string
-}
-
-func (l *localDevice) resolveCwd() string {
-	return cmp.Or(l.userCwd, l.cfg.DefaultCwd, l.cfg.Home, "/workspace")
+	cfg        hostlink.DebianConfig
+	customName string
 }
 
 func (l *localDevice) host() sshlink.Host {
@@ -125,7 +118,7 @@ func (l *localDevice) host() sshlink.Host {
 		Hostname:   cmp.Or(l.cfg.DisplayName, settings.Local),
 		Target:     settings.Local,
 		Home:       l.cfg.Home,
-		DefaultCwd: l.effectiveCwd,
+		DefaultCwd: l.fallbackCwd(),
 		Via:        sshlink.ViaDebian,
 	}
 }
@@ -154,22 +147,26 @@ type Hub struct {
 	run       func(func())
 	post      func(func())
 
-	local             *localDevice
-	started           bool
-	hosts             []sshlink.Host
-	pins              localPins
-	watches           map[string]io.Closer
-	sessions          []hostlink.Session
-	problems          map[string]func() string
-	activity          map[string]map[string]hostlink.Activity
-	lastKnownActivity map[string]map[string]hostlink.Activity
-	unread            map[string]bool
-	search            search
-	view              view
-	archiveGen        map[string]uint64
-	unarchiving       map[string]int
-	rankSeq           uint64
-	pendingRanks      map[string]pendingRank
+	local                *localDevice
+	started              bool
+	hosts                []sshlink.Host
+	coreSettings         map[string]sessionproto.CoreSettings
+	coreSettingsReady    map[string]bool
+	coreSettingsMigrated map[string]bool
+	probeDefaultHarness  map[string]string
+	pins                 localPins
+	watches              map[string]io.Closer
+	sessions             []hostlink.Session
+	problems             map[string]func() string
+	activity             map[string]map[string]hostlink.Activity
+	lastKnownActivity    map[string]map[string]hostlink.Activity
+	unread               map[string]bool
+	search               search
+	view                 view
+	archiveGen           map[string]uint64
+	unarchiving          map[string]int
+	rankSeq              uint64
+	pendingRanks         map[string]pendingRank
 
 	revs               StateRevs
 	connProblemRev     map[string]uint64
@@ -214,31 +211,35 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		panic("hub.New: Conn and Files ports are required")
 	}
 	return &Hub{
-		settings:          s,
-		conn:              gatedConn{p.Conn},
-		files:             gatedFiles{p.Files},
-		sshConfig:         p.SSHConfig,
-		localEnv:          p.Local,
-		run:               safeWrap("hub.run", run),
-		post:              safeWrap("hub.post", post),
-		hosts:             s.Hosts(),
-		pins:              loadPins(s),
-		watches:           map[string]io.Closer{},
-		problems:          map[string]func() string{},
-		conns:             map[string]*chatConn{},
-		remotes:           map[string]*Remote{},
-		connProblemRev:    map[string]uint64{},
-		modelLists:        map[modelKey]*ModelSource{},
-		activity:          map[string]map[string]hostlink.Activity{},
-		lastKnownActivity: map[string]map[string]hostlink.Activity{},
-		unread:            map[string]bool{},
-		archiveGen:        map[string]uint64{},
-		unarchiving:       map[string]int{},
-		pendingRanks:      map[string]pendingRank{},
-		SearchDelay:       searchDelay,
-		bulks:             map[string]*bulkLink{},
-		bulkIdle:          bulkIdle,
-		convs:             newConvTable(),
+		settings:             s,
+		conn:                 gatedConn{p.Conn},
+		files:                gatedFiles{p.Files},
+		sshConfig:            p.SSHConfig,
+		localEnv:             p.Local,
+		run:                  safeWrap("hub.run", run),
+		post:                 safeWrap("hub.post", post),
+		hosts:                s.Hosts(),
+		coreSettings:         map[string]sessionproto.CoreSettings{},
+		coreSettingsReady:    map[string]bool{},
+		coreSettingsMigrated: map[string]bool{},
+		probeDefaultHarness:  map[string]string{},
+		pins:                 loadPins(s),
+		watches:              map[string]io.Closer{},
+		problems:             map[string]func() string{},
+		conns:                map[string]*chatConn{},
+		remotes:              map[string]*Remote{},
+		connProblemRev:       map[string]uint64{},
+		modelLists:           map[modelKey]*ModelSource{},
+		activity:             map[string]map[string]hostlink.Activity{},
+		lastKnownActivity:    map[string]map[string]hostlink.Activity{},
+		unread:               map[string]bool{},
+		archiveGen:           map[string]uint64{},
+		unarchiving:          map[string]int{},
+		pendingRanks:         map[string]pendingRank{},
+		SearchDelay:          searchDelay,
+		bulks:                map[string]*bulkLink{},
+		bulkIdle:             bulkIdle,
+		convs:                newConvTable(),
 	}
 }
 
@@ -431,9 +432,7 @@ func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 	dev := &localDevice{
 		cfg:        cfg,
 		customName: h.settings.LocalName(),
-		userCwd:    h.settings.LocalCwd(),
 	}
-	dev.effectiveCwd = dev.resolveCwd()
 	h.local = dev
 	h.revs.Devices++
 	h.revs.LocalName++
@@ -447,11 +446,6 @@ func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 	if h.started {
 		h.Refresh()
 	}
-}
-
-// LocalCwd 返回用户主动设置的本机默认工作目录；未设置时返回空串（表示跟随 Linux 环境默认值）。
-func (h *Hub) LocalCwd() string {
-	return h.settings.LocalCwd()
 }
 
 func localConnChanged(a, b hostlink.DebianConfig) bool {
@@ -471,24 +465,29 @@ func hostConnChanged(a, b sshlink.Host) bool {
 
 // Hosts 是设备清单：启用本机 Debian 时 local 排在最前，随后是远程设备；未启用时与远程设备清单完全一致。
 func (h *Hub) Hosts() []sshlink.Host {
-	if h.local == nil {
-		return h.hosts
+	extra := 0
+	if h.local != nil {
+		extra = 1
 	}
-	all := make([]sshlink.Host, 0, len(h.hosts)+1)
-	all = append(all, h.local.host())
-	all = append(all, h.hosts...)
+	all := make([]sshlink.Host, 0, len(h.hosts)+extra)
+	if h.local != nil {
+		all = append(all, h.decorateHost(h.local.host()))
+	}
+	for _, x := range h.hosts {
+		all = append(all, h.decorateHost(x))
+	}
 	return all
 }
 
 func (h *Hub) Host(id string) (sshlink.Host, bool) {
 	if id == settings.Local && h.local != nil {
-		return h.local.host(), true
+		return h.decorateHost(h.local.host()), true
 	}
 	i := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
 	if i < 0 {
 		return sshlink.Host{}, false
 	}
-	return h.hosts[i], true
+	return h.decorateHost(h.hosts[i]), true
 }
 
 // Name 是设备 id 在界面上的名字。
@@ -649,6 +648,13 @@ func (h *Hub) watch(id string) {
 			h.post(func() {
 				if current() {
 					h.activityReceived(id, a)
+				}
+			})
+		},
+		Settings: func(s sessionproto.CoreSettings) {
+			h.post(func() {
+				if current() {
+					h.coreSettingsReceived(id, s)
 				}
 			})
 		},
@@ -934,16 +940,18 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 		via = sshlink.ViaDirect
 	}
 	x := sshlink.Host{
-		ID:         sshlink.NewID(),
-		Target:     target,
-		Home:       f.Home,
-		DefaultCwd: f.Home,
-		Via:        via,
-		Hostname:   f.Hostname,
+		ID:       sshlink.NewID(),
+		Target:   target,
+		Home:     f.Home,
+		Via:      via,
+		Hostname: f.Hostname,
 	}
 	if via == sshlink.ViaDirect {
 		x.HostKey = f.HostKey
 		x.Key = key
+	}
+	if dh := f.DefaultHarness(); dh != "" {
+		h.probeDefaultHarness[x.ID] = dh
 	}
 	first := h.Backend() == ""
 	saveErr := h.setHosts(append(slices.Clone(h.hosts), x))
@@ -953,11 +961,8 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 		h.revs.Listed++
 		h.revs.Backend++
 	}
-	if d := f.DefaultHarness(); d != harnessdef.Default.Name() {
-		logSave(h.SetDefaultHarness(x.ID, d))
-	}
 	h.Refresh()
-	return x, saveErr
+	return h.decorateHost(x), saveErr
 }
 
 // RenameHost 更新设备 id 的自定义名称（本机设备仅修改本机名称，不影响用户设置目录）。主线程上调用。
@@ -984,30 +989,8 @@ func (h *Hub) RenameHost(id, name string) error {
 	return h.setHosts(hosts)
 }
 
-// SetHostCwd 更新设备 id 的默认工作目录。对本机设备总是将用户设置的目录写入配置文件（即使与当前推导的默认值相同），
-// 传空串时清除用户设置并回退到 Linux 环境默认值。主线程上调用。
-func (h *Hub) SetHostCwd(id, cwd string) error {
-	clean := strings.TrimSpace(cwd)
-	if id == settings.Local {
-		if h.local != nil {
-			h.local.userCwd = clean
-			h.local.effectiveCwd = h.local.resolveCwd()
-			h.revs.Devices++
-		}
-		return h.settings.SetLocalCwd(clean)
-	}
-	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == id })
-	if i < 0 {
-		return nil
-	}
-	hosts := slices.Clone(h.hosts)
-	hosts[i].DefaultCwd = clean
-	h.revs.Devices++
-	return h.setHosts(hosts)
-}
-
-// UpdateHost 存改过的远程设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
-// 本机设备的改名与改目录请使用 RenameHost / SetHostCwd。主线程上调用。
+// UpdateHost 存改过的远程设备 x（改名、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
+// 远程默认工作目录已收拢到目标主机核心，不再持久化在 remoteHosts 中。主线程上调用。
 func (h *Hub) UpdateHost(x sshlink.Host) error {
 	if x.ID == settings.Local {
 		return nil
@@ -1017,6 +1000,7 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 		return nil
 	}
 	old := h.hosts[i]
+	x.DefaultCwd = old.DefaultCwd
 	hosts := slices.Clone(h.hosts)
 	hosts[i] = x
 	saveErr := h.setHosts(hosts)
@@ -1083,6 +1067,10 @@ func (h *Hub) RemoveHost(id string) error {
 	if h.onHostRemoved != nil {
 		h.onHostRemoved(id)
 	}
+	delete(h.coreSettings, id)
+	delete(h.coreSettingsReady, id)
+	delete(h.coreSettingsMigrated, id)
+	delete(h.probeDefaultHarness, id)
 	h.unwatch(id)
 	h.ForgetModels(id)
 	h.Refresh()

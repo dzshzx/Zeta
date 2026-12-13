@@ -67,7 +67,8 @@ type Env struct {
 	Archive  string // ~/.config/<name>/archived
 	Pinned   string // ~/.config/<name>/pinned
 	Order    string // ~/.config/<name>/order
-	Idle     string // ~/.config/<name>/idle-minutes
+	Settings string // ~/.config/<name>/settings.json
+	Idle     string // ~/.config/<name>/idle-minutes（旧版单文件，首次读取时迁移进 Settings）
 	AptRoot  string // /var/cache/apt
 	TmpDir   string // /tmp
 
@@ -149,6 +150,7 @@ func NewEnvAt(home, name string) *Env {
 		Archive:  home + "/.config/" + name + "/archived",
 		Pinned:   home + "/.config/" + name + "/pinned",
 		Order:    home + "/.config/" + name + "/order",
+		Settings: home + "/.config/" + name + "/settings.json",
 		Idle:     home + "/.config/" + name + "/idle-minutes",
 		AptRoot:  "/var/cache/apt",
 		TmpDir:   "/tmp",
@@ -436,4 +438,63 @@ func (e *Env) SessionFile(session string) string {
 		return ""
 	}
 	return files[0]
+}
+
+// DetectDefaultHarness 按 harnessdef.All 顺序（Claude Code 优先，与探测推荐一致）检测这台主机上第一个已安装的 CLI 工具；都未装时返回默认工具名。
+// 仅检查 PATH 与 ~/.local/bin 下的可执行文件存在性，不派生子进程。
+func (e *Env) DetectDefaultHarness() string {
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	if e != nil && e.Home != "" {
+		dirs = append(dirs, filepath.Join(e.Home, ".local", "bin"))
+	}
+	for _, def := range harnessdef.All {
+		h := For(def.Name())
+		bin := strings.TrimSpace(os.Getenv("ZETA_" + strings.ToUpper(h.Name()) + "_BIN"))
+		if bin == "" {
+			if cli := h.CLI(); cli != nil {
+				bin = cli.Command
+			}
+		}
+		if bin != "" && executableExists(bin, dirs) {
+			return h.Name()
+		}
+	}
+	return harnessdef.Default.Name()
+}
+
+func executableExists(bin string, dirs []string) bool {
+	isExec := func(p string) bool {
+		fi, err := os.Stat(p)
+		return err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0
+	}
+	if strings.Contains(bin, "/") {
+		return isExec(bin)
+	}
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		if isExec(filepath.Join(dir, bin)) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClaudeAutoCompactEnabled 读取 ~/.claude/settings.json 的 autoCompactEnabled；缺失或读取失败时返回 true（与 Claude Code 默认一致）。
+func (e *Env) ClaudeAutoCompactEnabled() bool {
+	if e == nil || e.Claude == "" {
+		return true
+	}
+	data, err := os.ReadFile(filepath.Join(e.Claude, "settings.json"))
+	if err != nil {
+		return true
+	}
+	var s struct {
+		AutoCompactEnabled *bool `json:"autoCompactEnabled"`
+	}
+	if json.Unmarshal(data, &s) != nil || s.AutoCompactEnabled == nil {
+		return true
+	}
+	return *s.AutoCompactEnabled
 }

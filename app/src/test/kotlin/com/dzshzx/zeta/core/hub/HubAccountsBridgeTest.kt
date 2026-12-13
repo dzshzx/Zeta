@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AccountsState
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.RelayDraft
@@ -29,8 +28,6 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -277,31 +274,23 @@ class HubAccountsBridgeTest {
             clearCompactPercent = false,
             autoTitle = false,
         )
-        bridge.config.setLocalClaude(
-            backend = Backends.LOCAL,
-            autoCompact = false,
-            compactPercent = 60,
-            clearCompactPercent = false,
-            autoTitle = false,
-        )
         bridge.config.setDefaultHarness(host.id, Harnesses.AGY)
-        bridge.config.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
         bridge.flush()
 
+        awaitMain(15_000) {
+            deviceSettings.defaultHarness(host.id) == Harnesses.AGY &&
+                deviceSettings.claudeLocal(host.id).let {
+                    !it.autoTitle && it.compactPercent == 70
+                }
+        }
         val stored = HubJsonStore.readEntries(HubJsonStore.fileIn(hubDir))
-        val remoteClaudeValues =
-            (stored["remoteClaude"]?.value as? JsonArray)
-                .orEmpty()
-                .map { it.jsonPrimitive.content }
-                .toSet()
-        assertTrue("${host.id}/autoCompact=false" in remoteClaudeValues)
-        assertTrue("${host.id}/autoCompactPercent=70" in remoteClaudeValues)
-        assertTrue("${host.id}/autoTitle=false" in remoteClaudeValues)
-        assertTrue("${host.id}/defaultHarness=agy" in remoteClaudeValues)
-        assertTrue("${Backends.LOCAL}/autoCompact=false" in remoteClaudeValues)
-        assertTrue("${Backends.LOCAL}/autoCompactPercent=60" in remoteClaudeValues)
-        assertTrue("${Backends.LOCAL}/autoTitle=false" in remoteClaudeValues)
-        assertTrue("${Backends.LOCAL}/defaultHarness=agy" in remoteClaudeValues)
+        assertFalse("主机配置已迁到核心，zeta.json 不应再写 remoteClaude", "remoteClaude" in stored)
+        val coreSettingsText = File(home, ".config/zeta-dev/settings.json").readText()
+        assertTrue(coreSettingsText, "\"default_harness\": \"agy\"" in coreSettingsText)
+        assertTrue(coreSettingsText, "\"auto_title\": false" in coreSettingsText)
+        assertTrue(coreSettingsText, "\"auto_compact_percent\": 70" in coreSettingsText)
+        val claudeSettingsText = File(home, ".claude/settings.json").readText()
+        assertTrue(claudeSettingsText, "\"autoCompactEnabled\": false" in claudeSettingsText)
 
         val query = PermissionsQuery(cwd = home.path)
         val rule = PermissionRule(PermissionBehavior.Allow, "Bash(git status:*)")

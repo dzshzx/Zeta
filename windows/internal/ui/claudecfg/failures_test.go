@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
@@ -189,53 +190,65 @@ func TestAutoCompactSyncAndRollbackOnFailure(t *testing.T) {
 
 	f.page.RefreshDefaults()
 	f.tt.Frame()
-	if f.page.opts.Device.AutoCompact() {
-		t.Fatal("RefreshDefaults 应把远端 autoCompactEnabled=false 同步到本地")
+	if f.page.defaults == nil || f.page.defaults.AutoCompactEnabled == nil || *f.page.defaults.AutoCompactEnabled {
+		t.Fatalf("RefreshDefaults 应读取远端 autoCompactEnabled=false：%+v", f.page.defaults)
 	}
 
 	f.press(locales.ClaudecfgAutoCompact())
 	f.see(locales.ClaudecfgChangeFailed(), "settings.json 只读")
 	f.click(locales.ClaudecfgOK())
-	if f.page.opts.Device.AutoCompact() {
-		t.Fatal("远端同步失败时不应改写本地 autoCompact")
+	if f.page.defaults == nil || f.page.defaults.AutoCompactEnabled == nil || *f.page.defaults.AutoCompactEnabled {
+		t.Fatal("远端同步失败时不应改写 autoCompact 状态")
 	}
 
 	failSync = false
 	f.press(locales.ClaudecfgAutoCompact())
-	if !f.page.opts.Device.AutoCompact() {
-		t.Fatal("远端同步成功后本地 autoCompact 应变为 true")
+	if f.page.defaults == nil || f.page.defaults.AutoCompactEnabled == nil || !*f.page.defaults.AutoCompactEnabled {
+		t.Fatal("远端同步成功后 autoCompact 应变为 true")
 	}
 }
 
-func TestAutoCompactWritesLocalOnTheUIThread(t *testing.T) {
+func TestAutoCompactAndAutoTitleUpdateOnTheUIThread(t *testing.T) {
 	f := newMemFixture(t, Options{})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
-		if method == "config.defaults.setAutoCompact" {
+		switch method {
+		case "config.defaults.setAutoCompact":
 			on, _ := params["value"].(bool)
 			return coreapi.Defaults{AutoCompactEnabled: &on}, true, nil
+		case "system.set_settings":
+			autoTitle, _ := params["auto_title"].(bool)
+			return sessionproto.CoreSettings{
+				DefaultHarness: sessionproto.HarnessClaude,
+				AutoTitle:      autoTitle,
+				AutoTitleSet:   true,
+				IdleMinutes:    10,
+			}, true, nil
 		}
 		return nil, false, nil
 	})
 	var background, posted []func()
 	f.page.opts.Run = func(fn func()) { background = append(background, fn) }
 	f.page.opts.Post = func(fn func()) { posted = append(posted, fn) }
-	if !f.page.opts.Device.AutoCompact() {
+	if f.page.defaults == nil || (f.page.defaults.AutoCompactEnabled != nil && !*f.page.defaults.AutoCompactEnabled) {
 		t.Fatal("自动压缩默认应开着")
 	}
 	f.press(locales.ClaudecfgAutoCompact())
-	f.press(locales.ClaudecfgAutoTitle()) // 后台在改时，界面上关掉自动标题
-	if len(background) != 1 {
-		t.Fatalf("应有 1 件后台的事，实际 %d", len(background))
+	f.press(locales.ClaudecfgAutoTitle())
+	if len(background) != 2 {
+		t.Fatalf("应有 2 件后台的事，实际 %d", len(background))
 	}
-	background[0]()
-	if !f.page.opts.Device.AutoCompact() {
-		t.Fatal("后台线程不应写本机设置")
+	for _, fn := range background {
+		fn()
+	}
+	if f.page.defaults.AutoCompactEnabled != nil && !*f.page.defaults.AutoCompactEnabled {
+		t.Fatal("后台线程不应直接改界面状态")
 	}
 	for _, fn := range posted {
 		fn()
 	}
 	f.tt.Frame()
-	if f.page.opts.Device.AutoCompact() || f.page.opts.Device.AutoTitle() {
-		t.Fatalf("回到界面线程后：自动压缩 %v，自动标题 %v，都应已关", f.page.opts.Device.AutoCompact(), f.page.opts.Device.AutoTitle())
+	cs, _ := f.page.currentCoreSettings()
+	if f.page.defaults.AutoCompactEnabled == nil || *f.page.defaults.AutoCompactEnabled || cs.AutoTitle {
+		t.Fatalf("回到界面线程后：自动压缩 %v，自动标题 %v，都应已关", f.page.defaults.AutoCompactEnabled, cs.AutoTitle)
 	}
 }

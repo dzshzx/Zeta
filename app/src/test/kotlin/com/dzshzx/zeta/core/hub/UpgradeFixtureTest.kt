@@ -60,7 +60,7 @@ class UpgradeFixtureTest : ComposeUiTest() {
         assertEquals(5000, env.uid)
         assertEquals(5000, env.gid)
         assertEquals("/home/zeta", env.home)
-        assertEquals("/workspace", env.defaultCwd)
+        assertEquals("/home/zeta", env.defaultCwd)
         assertFalse(runtime.settings.keepScreenOn)
 
         assertTrue(runtime.host.zetaHub.start() > 0L)
@@ -79,9 +79,6 @@ class UpgradeFixtureTest : ComposeUiTest() {
         assertEquals(Backends.LOCAL, deviceSettings.backend)
         assertTrue(deviceSettings.allHosts)
         assertTrue(deviceSettings.autoLoadRemoteImages)
-        assertFalse(deviceSettings.autoUpdateCheck)
-        assertEquals(1_767_225_600_000L, deviceSettings.updateCheckedAt)
-        assertEquals(990, deviceSettings.updateNotified)
         runtime.bridge.config.refreshLocalClaude(Backends.LOCAL)
         runtime.bridge.config.refreshLocalClaude("r-upgrade")
         awaitMain { deviceSettings.claudeLocal(Backends.LOCAL).compactPercent == 42 }

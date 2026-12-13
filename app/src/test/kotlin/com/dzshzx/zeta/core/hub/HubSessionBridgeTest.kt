@@ -340,13 +340,11 @@ class HubSessionBridgeTest {
         deviceSettings.rename(added.id, "工作站甲")
         deviceSettings.setDefaultCwd(added.id, "${remoteHome.path}/work")
         deviceSettings.rename(Backends.LOCAL, "我的测试机")
-        deviceSettings.setDefaultCwd(Backends.LOCAL, "/home/zeta/proj")
         runtime.host.flushSync()
         awaitMain {
             deviceSettings.backendName(added.id) == "工作站甲" &&
                 deviceSettings.defaultCwd(added.id) == "${remoteHome.path}/work" &&
-                deviceSettings.backendName(Backends.LOCAL) == "我的测试机" &&
-                deviceSettings.defaultCwd(Backends.LOCAL) == "/home/zeta/proj"
+                deviceSettings.backendName(Backends.LOCAL) == "我的测试机"
         }
 
         deviceSettings.rename(Backends.LOCAL, "")

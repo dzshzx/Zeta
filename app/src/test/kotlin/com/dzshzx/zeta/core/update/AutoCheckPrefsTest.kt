@@ -1,44 +1,12 @@
 package com.dzshzx.zeta.core.update
 
-import com.dzshzx.zeta.core.hub.HubPrefs
 import java.time.LocalDateTime
 import java.time.ZoneId
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoCheckPrefsTest {
-    private fun hubPrefs(autoCheck: Boolean) =
-        HubPrefs(
-            dark = null,
-            autoLoadRemoteImages = false,
-            autoUpdateCheck = autoCheck,
-            updateCheckedAt = 7L,
-            updateNotified = 3,
-        )
-
-    @Test
-    fun skipsWhenHubPrefsNeverArrived() {
-        assertNull(autoCheckPrefs(fresh = null, synced = null))
-    }
-
-    @Test
-    fun freshPrefsFromHubWin() {
-        val synced = AutoCheckPrefs(enabled = true, checkedAt = 0L, notified = 0)
-        assertEquals(
-            AutoCheckPrefs(enabled = false, checkedAt = 7L, notified = 3),
-            autoCheckPrefs(hubPrefs(autoCheck = false), synced),
-        )
-    }
-
-    @Test
-    fun fallsBackToPrefsSyncedEarlierThisRun() {
-        val synced = AutoCheckPrefs(enabled = false, checkedAt = 1L, notified = 2)
-        assertEquals(synced, autoCheckPrefs(fresh = null, synced = synced))
-    }
-
     private val shanghai = ZoneId.of("Asia/Shanghai")
 
     private fun at(local: String, zone: ZoneId = shanghai) =

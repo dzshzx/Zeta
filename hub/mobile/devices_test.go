@@ -96,47 +96,44 @@ func TestDeviceCwd(t *testing.T) {
 	failed(t, c, "device.setcwd", map[string]string{"id": "gone", "path": "/opt"})
 
 	call[map[string]bool](t, c, "connect", map[string]any{"id": id, "on": false})
-	call[map[string]bool](t, c, "device.setcwd", map[string]string{"id": id, "path": "/opt"})
-	if cwd := device(t, c, id).DefaultCwd; cwd != "/opt" {
-		t.Fatalf("离线保存后 %q", cwd)
+	failed(t, c, "device.setcwd", map[string]string{"id": id, "path": "/opt"})
+	if cwd := device(t, c, id).DefaultCwd; cwd != home+"/work" {
+		t.Fatalf("设备断开时不应改写核心默认目录：%q", cwd)
 	}
 }
 
 func TestPrefs(t *testing.T) {
 	c, _ := newCore(t)
 	init := call[Prefs](t, c, "prefs", nil)
-	if init.Dark != nil || init.AutoLoadRemoteImages || !init.AutoUpdateCheck || init.UpdateCheckedAt != 0 || init.UpdateNotified != 0 || !init.WrapLines {
+	if init.Dark != nil || init.AutoLoadRemoteImages || !init.WrapLines {
 		t.Fatalf("默认 prefs 异常：%+v", init)
 	}
 
 	call[OKReply](t, c, "prefs.set", map[string]any{"auto_load_remote_images": true})
 	afterImg := call[Prefs](t, c, "prefs", nil)
-	if !afterImg.AutoLoadRemoteImages || !afterImg.AutoUpdateCheck || afterImg.Dark != nil || !afterImg.WrapLines {
+	if !afterImg.AutoLoadRemoteImages || afterImg.Dark != nil || !afterImg.WrapLines {
 		t.Fatalf("只改图片开关后：%+v", afterImg)
 	}
 
 	call[OKReply](t, c, "prefs.set", map[string]any{"wrap_lines": false})
 	afterWrap := call[Prefs](t, c, "prefs", nil)
-	if afterWrap.WrapLines || !afterWrap.AutoLoadRemoteImages || !afterWrap.AutoUpdateCheck {
+	if afterWrap.WrapLines || !afterWrap.AutoLoadRemoteImages {
 		t.Fatalf("只改自动折行后：%+v", afterWrap)
 	}
 
 	call[OKReply](t, c, "prefs.set", map[string]any{
-		"dark":              true,
-		"auto_update_check": false,
-		"update_checked_at": int64(1795000300000),
-		"update_notified":   905,
+		"dark": true,
 	})
 	call[OKReply](t, c, "prefs.set", map[string]any{"auto_load_remote_images": false})
 	mid := call[Prefs](t, c, "prefs", nil)
-	if mid.Dark == nil || !*mid.Dark || mid.AutoLoadRemoteImages || mid.AutoUpdateCheck || mid.UpdateCheckedAt != 1795000300000 || mid.UpdateNotified != 905 {
+	if mid.Dark == nil || !*mid.Dark || mid.AutoLoadRemoteImages {
 		t.Fatalf("局部更新后：%+v", mid)
 	}
 
-	call[OKReply](t, c, "prefs.set", map[string]any{"dark": nil, "update_checked_at": int64(0)})
+	call[OKReply](t, c, "prefs.set", map[string]any{"dark": nil})
 	cleared := call[Prefs](t, c, "prefs", nil)
-	if cleared.Dark != nil || cleared.UpdateCheckedAt != 0 || cleared.UpdateNotified != 905 {
-		t.Fatalf("清空 dark 与 checkedAt 后：%+v", cleared)
+	if cleared.Dark != nil {
+		t.Fatalf("清空 dark 后：%+v", cleared)
 	}
 	if _, set := c.hub.Settings().Dark(); set {
 		t.Fatal("dark 清除后不应仍为已设置")
@@ -218,7 +215,7 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	call[OKReply](t, c, "connect", map[string]any{"id": second.ID, "on": false})
 
 	list := fullState(t, c).Devices
-	if len(list) != 2 || list[0].ID != first.ID || list[0].CustomName != "工作站" || list[0].HostKey != hostKey || !list[1].Off || list[1].DefaultHarness != "agy" {
+	if len(list) != 2 || list[0].ID != first.ID || list[0].CustomName != "工作站" || list[0].HostKey != hostKey || !list[1].Off {
 		t.Fatalf("devices = %+v", list)
 	}
 
@@ -282,7 +279,8 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 		t.Fatalf("applied LocalName = %q", dc.state.LocalName)
 	}
 
-	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
+	// 未配置本机 Debian 时无本机核心，不能写核心默认目录，但纯客户端自定义名仍可独立保存
+	failed(t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
 	call[LocalStatus](t, c, "local.set_env", map[string]any{
 		"rootfs":       hostlink.DebianOwnRootfs,
 		"user":         "zeta",
@@ -292,6 +290,7 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 		"default_cwd":  "/home/zeta",
 		"display_name": "Pixel 9",
 	})
+	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
 	dc.pull(t, c)
 	st := dc.state
 	if len(st.Devices) != 1 || st.Devices[0].ID != settings.Local || st.Devices[0].Name != "我的手机" ||
@@ -353,7 +352,7 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 		t.Fatalf("user-saved local cwd overwritten by env default: %+v", st.Devices)
 	}
 
-	c.Do(func() { _ = c.hub.SetHostCwd(settings.Local, "") })
+	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": ""})
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/b"})
 	c.Do(func() { saved = c.hub.LocalCwd() })
 	if saved != "/home/zeta/b" {

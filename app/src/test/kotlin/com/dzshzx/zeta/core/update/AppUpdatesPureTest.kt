@@ -1,53 +1,14 @@
 package com.dzshzx.zeta.core.update
 
-import com.dzshzx.zeta.core.hub.HubPrefs
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdatesPureTest {
-    private fun hubPrefs(
-        autoCheck: Boolean,
-        checkedAt: Long = 100L,
-        notified: Int = 900,
-    ) =
-        HubPrefs(
-            dark = null,
-            autoLoadRemoteImages = false,
-            autoUpdateCheck = autoCheck,
-            updateCheckedAt = checkedAt,
-            updateNotified = notified,
-        )
-
-    @Test
-    fun autoCheckPrefsPrefersFreshOverSyncedAndRequiresAtLeastOne() {
-        assertNull(autoCheckPrefs(fresh = null, synced = null))
-
-        val syncedDisabled = AutoCheckPrefs(enabled = false, checkedAt = 50L, notified = 800)
-        assertEquals(
-            AutoCheckPrefs(enabled = true, checkedAt = 0L, notified = 0),
-            autoCheckPrefs(
-                fresh = hubPrefs(autoCheck = true, checkedAt = 0L, notified = 0),
-                synced = syncedDisabled,
-            ),
-        )
-
-        val syncedEnabled = AutoCheckPrefs(enabled = true, checkedAt = 123L, notified = 901)
-        assertEquals(syncedEnabled, autoCheckPrefs(fresh = null, synced = syncedEnabled))
-        assertEquals(
-            AutoCheckPrefs(enabled = false, checkedAt = 999L, notified = 902),
-            autoCheckPrefs(
-                fresh = hubPrefs(autoCheck = false, checkedAt = 999L, notified = 902),
-                synced = syncedEnabled,
-            ),
-        )
-    }
-
     @Test
     fun checkedTodayHandlesZeroNegativeDstAndTimezoneBoundaries() {
         val shanghai = ZoneId.of("Asia/Shanghai")

@@ -662,9 +662,12 @@ func TestOpenBackgroundUnknownHarnessDoesNotForceDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetDefaultHarness(x.ID, sessionproto.HarnessAgy); err != nil {
-		t.Fatal(err)
-	}
+	d.PushSettings(x.ID, sessionproto.CoreSettings{
+		DefaultHarness:    sessionproto.HarnessAgy,
+		DefaultHarnessSet: true,
+		AutoTitle:         true,
+		IdleMinutes:       10,
+	})
 	h.OpenBackground(BackgroundOpenSpec{Backend: x.ID, SessionID: "unlisted-unknown"}, nil)
 	h.OpenBackground(BackgroundOpenSpec{Backend: x.ID}, nil)
 	if len(opened) != 2 {

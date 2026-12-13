@@ -1,12 +1,15 @@
 package harness
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestNewEnvAtRootHome(t *testing.T) {
@@ -22,6 +25,7 @@ func TestNewEnvAtRootHome(t *testing.T) {
 		{"archive", e.Archive, "/.config/zeta/archived"},
 		{"pinned", e.Pinned, "/.config/zeta/pinned"},
 		{"order", e.Order, "/.config/zeta/order"},
+		{"settings", e.Settings, "/.config/zeta/settings.json"},
 		{"idle", e.Idle, "/.config/zeta/idle-minutes"},
 	} {
 		if tc.got != tc.want {
@@ -56,5 +60,42 @@ func TestNewEnvAtRootHome(t *testing.T) {
 		if u.Tilde() != "/home/u" {
 			t.Errorf("NewEnvAt(%q).Tilde() = %q", home, u.Tilde())
 		}
+	}
+}
+
+func TestDetectDefaultHarnessPriority(t *testing.T) {
+	t.Setenv("PATH", "")
+	t.Setenv("ZETA_CLAUDE_BIN", "")
+	t.Setenv("ZETA_AGY_BIN", "")
+	t.Setenv("ZETA_CODEX_BIN", "")
+
+	makeBin := func(home, name string) {
+		t.Helper()
+		dir := filepath.Join(home, ".local", "bin")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	bothHome := t.TempDir()
+	makeBin(bothHome, "agy")
+	makeBin(bothHome, "codex")
+	makeBin(bothHome, "claude")
+	if got := NewEnvAt(bothHome, "zeta").DetectDefaultHarness(); got != sessionproto.HarnessClaude {
+		t.Fatalf("同时装有 claude/agy/codex 时应优先选 claude，实际 %q", got)
+	}
+
+	agyOnly := t.TempDir()
+	makeBin(agyOnly, "agy")
+	if got := NewEnvAt(agyOnly, "zeta").DetectDefaultHarness(); got != sessionproto.HarnessAgy {
+		t.Fatalf("只装有 agy 时应选 agy，实际 %q", got)
+	}
+
+	emptyHome := t.TempDir()
+	if got := NewEnvAt(emptyHome, "zeta").DetectDefaultHarness(); got != sessionproto.HarnessClaude {
+		t.Fatalf("都未装时应回退 claude，实际 %q", got)
 	}
 }

@@ -433,15 +433,7 @@ func (c *Conversation) renameDiskAt(file, title string) (string, error) {
 }
 
 func (c *Conversation) autoTitleEnabled() bool {
-	if o, ok := c.options[c.starter]; ok {
-		return o.AutoTitle
-	}
-	for _, o := range c.options {
-		if !o.AutoTitle {
-			return false
-		}
-	}
-	return true
+	return c.deps.coreSettings().AutoTitle
 }
 
 var modelName = regexp.MustCompile(`^([A-Z][a-z]+) (\d+(?:\.\d{1,2})*)$`)

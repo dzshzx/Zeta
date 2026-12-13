@@ -361,8 +361,6 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 		done("background")
 	}
 
-	openedHarness := sessionproto.NormalizeHarness(cmp.Or(conv.State().Harness, e.session.Harness))
-	h.refreshOpenedOptions(e, conv, openedHarness)
 	h.syncOneConvAway(conv)
 
 	notifyReadyWaiters(e, conv, nil)
@@ -374,18 +372,6 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	if inForeground && h.effectiveAway() {
 		h.scheduleAwayParkForeground()
 	}
-}
-
-func (h *Hub) refreshOpenedOptions(e *convEntry, conv *chat.Conversation, harness string) {
-	if e.session.Harness != "" || harness == "" || harness == h.Harness(e.backend, "").Name {
-		return
-	}
-	o := h.options(e.backend, harness)
-	h.runTimed(chat.OpenTimeout, func(ctx context.Context) error { return conv.SetBaseOptions(ctx, o) }, func(err error) {
-		if err != nil {
-			log.Printf("hub: failed to refresh opened options for conv %s: %v", e.id, err)
-		}
-	})
 }
 
 func (h *Hub) finishFailedOpening(e *convEntry, conn *chatConn, cwdProblem error, err error) {

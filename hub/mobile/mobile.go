@@ -87,6 +87,7 @@ type Core struct {
 	modelTokens  map[string]*modelToken
 	relay        *relayDraft
 	said         map[string]saidHarnesses
+	autoCompact  map[string]bool
 	busySendRev  uint64
 	draftsRowRev uint64
 
@@ -165,6 +166,7 @@ func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 		changed:     changed,
 		probes:      map[string]probed{},
 		said:        map[string]saidHarnesses{},
+		autoCompact: map[string]bool{},
 		modelTokens: map[string]*modelToken{},
 		wake:        make(chan struct{}, 1),
 		loopDone:    make(chan struct{}),
@@ -181,6 +183,7 @@ func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 	})
 	c.hub.OnHostRemoved(func(id string) {
 		delete(c.said, id)
+		delete(c.autoCompact, id)
 		for k := range c.modelTokens {
 			if strings.HasPrefix(k, id+"/") {
 				delete(c.modelTokens, k)

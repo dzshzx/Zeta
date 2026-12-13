@@ -91,9 +91,6 @@ internal data class AccountsWire(
 internal data class PrefsWire(
     val dark: Boolean? = null,
     @SerialName("auto_load_remote_images") val autoLoadRemoteImages: Boolean = false,
-    @SerialName("auto_update_check") val autoUpdateCheck: Boolean = true,
-    @SerialName("update_checked_at") val updateCheckedAt: Long = 0L,
-    @SerialName("update_notified") val updateNotified: Int = 0,
     @SerialName("busy_send_mode") val busySendMode: String = "",
     @SerialName("wrap_lines") val wrapLines: Boolean = true,
 )
@@ -103,9 +100,6 @@ internal data class PrefsWire(
 internal data class PrefsPatchWire(
     val dark: OptionalField<Boolean?> = OptionalField.Absent,
     @SerialName("auto_load_remote_images") val autoLoadRemoteImages: Boolean? = null,
-    @SerialName("auto_update_check") val autoUpdateCheck: Boolean? = null,
-    @SerialName("update_checked_at") val updateCheckedAt: Long? = null,
-    @SerialName("update_notified") val updateNotified: Int? = null,
     @SerialName("busy_send_mode") val busySendMode: String? = null,
     @SerialName("wrap_lines") val wrapLines: Boolean? = null,
 )
@@ -179,9 +173,23 @@ internal data class ClaudeDefaultsWire(
 )
 
 @Serializable
+internal data class CoreSettingsWire(
+    @SerialName("default_harness") val defaultHarness: String = "",
+    @SerialName("default_harness_set") val defaultHarnessSet: Boolean = false,
+    @SerialName("auto_title") val autoTitle: Boolean = true,
+    @SerialName("auto_title_set") val autoTitleSet: Boolean = false,
+    @SerialName("auto_compact_percent") val autoCompactPercent: Int = 0,
+    @SerialName("auto_compact_percent_set") val autoCompactPercentSet: Boolean = false,
+    @SerialName("default_cwd") val defaultCwd: String = "",
+    @SerialName("idle_minutes") val idleMinutes: Int = 10,
+    @SerialName("idle_minutes_set") val idleMinutesSet: Boolean = false,
+)
+
+@Serializable
 internal data class DeviceDefaultsWire(
     val local: ClaudeLocalWire = ClaudeLocalWire(),
     val defaults: ClaudeDefaultsWire? = null,
+    val coreSettings: CoreSettingsWire? = null,
     val effort: EffortConfigWire? = null,
 )
 

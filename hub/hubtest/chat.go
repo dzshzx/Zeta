@@ -125,6 +125,20 @@ func (l *ChatLink) dispatch(c Call, onCall func(Call) (json.RawMessage, error)) 
 	if strings.HasPrefix(c.Method, "sessions.") || c.Method == "files.ls" {
 		return json.RawMessage(`{}`), nil
 	}
+	switch c.Method {
+	case "system.settings":
+		b, _ := json.Marshal(l.devices.CoreSettings(l.Host))
+		return json.RawMessage(b), nil
+	case "system.set_settings":
+		snap, err := l.devices.applyCoreSettingsPatch(l.Host, c.Params)
+		if err != nil {
+			return nil, err
+		}
+		b, _ := json.Marshal(snap)
+		return json.RawMessage(b), nil
+	case "system.settings_watch":
+		return json.RawMessage(`{}`), nil
+	}
 	return nil, nil
 }
 

@@ -22,16 +22,21 @@ func addAnswering(t *testing.T, c *Core, d *hubtest.Devices, answer func(hubtest
 
 func TestClaudeLocalSettings(t *testing.T) {
 	c, d := newCore(t)
-	id := addAnswering(t, c, d, func(hubtest.Call) (json.RawMessage, error) { return nil, nil })
+	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
+		if call.Method == "config.defaults.setAutoCompact" {
+			return json.RawMessage(`{"autoCompactEnabled":false}`), nil
+		}
+		return nil, nil
+	})
 	got := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id})
 	if !got.AutoCompact || !got.AutoTitle || got.CompactPercent != 0 || len(got.CompactPercents) == 0 || got.Cwd == "" {
 		t.Fatalf("默认 %+v", got)
 	}
-	got = call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "autoTitle": false, "compactPercent": 70})
-	if got.AutoTitle || got.CompactPercent != 70 || !got.AutoCompact {
+	got = call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "autoCompact": false, "autoTitle": false, "compactPercent": 70})
+	if got.AutoTitle || got.CompactPercent != 70 || got.AutoCompact {
 		t.Fatalf("改后 %+v", got)
 	}
-	if again := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id}); again.AutoTitle || again.CompactPercent != 70 {
+	if again := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id}); again.AutoTitle || again.CompactPercent != 70 || again.AutoCompact {
 		t.Fatalf("读回 %+v", again)
 	}
 	raw, _ := json.Marshal(map[string]any{"backend": "gone"})
@@ -92,16 +97,24 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 	c, d := newCore(t)
 	failSet := false
 	synced := false
+	autoCompact := false
 	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
 		switch call.Method {
 		case "config.defaults.read":
-			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[],"effort":"","compactWindow":0,"autoCompactEnabled":false}`), nil
+			b, _ := json.Marshal(map[string]any{
+				"model": "opus", "permissionMode": "default", "efforts": []any{}, "effort": "", "compactWindow": 0, "autoCompactEnabled": autoCompact,
+			})
+			return b, nil
 		case "config.defaults.setAutoCompact":
 			if failSet {
 				return nil, errors.New("remote write failed")
 			}
 			synced = true
-			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[],"effort":"","compactWindow":0,"autoCompactEnabled":true}`), nil
+			autoCompact, _ = call.Params["value"].(bool)
+			b, _ := json.Marshal(map[string]any{
+				"model": "opus", "permissionMode": "default", "efforts": []any{}, "effort": "", "compactWindow": 0, "autoCompactEnabled": autoCompact,
+			})
+			return b, nil
 		default:
 			return nil, nil
 		}
@@ -115,18 +128,17 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 	if out := string(c.Call("claudecfg.setlocal", raw)); !strings.Contains(out, `"error"`) {
 		t.Fatalf("expected sync error, got %s", out)
 	}
-	if afterFail := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id}); afterFail.AutoCompact {
-		t.Fatalf("local autoCompact should stay false after sync failure: %+v", afterFail)
+	afterFail := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	if afterFail.Local.AutoCompact {
+		t.Fatalf("autoCompact should stay false after remote write failure: %+v", afterFail.Local)
 	}
 	failSet = false
-	afterOK := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "harness": "claude", "autoCompact": true})
-	if !synced || !afterOK.AutoCompact {
-		t.Fatalf("expected synced=true and autoCompact=true, got synced=%v local=%+v", synced, afterOK)
+	afterOK := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "harness": "claude", "autoCompact": true, "compactPercent": 70, "autoTitle": false})
+	if !synced || !afterOK.AutoCompact || afterOK.CompactPercent != 70 || afterOK.AutoTitle {
+		t.Fatalf("expected core & remote synced, got synced=%v local=%+v", synced, afterOK)
 	}
-	failSet = true
-	localOnly := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "autoCompact": false})
-	if localOnly.AutoCompact {
-		t.Fatalf("local-only setlocal should update local without remote sync: %+v", localOnly)
+	if got := d.CoreSettings(id); got.AutoCompactPercent != 70 || got.AutoTitle {
+		t.Fatalf("core settings not updated: %+v", got)
 	}
 }
 

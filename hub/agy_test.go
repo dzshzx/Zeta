@@ -32,6 +32,13 @@ func TestAddHostDefaultsToAgyWhenClaudeMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.Start()
+	// 核心按主机已安装 CLI 推荐 agy 并经 system.settings 推送给中枢
+	d.PushSettings(x.ID, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessAgy,
+		AutoTitle:      true,
+		IdleMinutes:    10,
+	})
 	if h.DefaultHarness(x.ID) != "agy" {
 		t.Fatalf("DefaultHarness = %q, want agy", h.DefaultHarness(x.ID))
 	}

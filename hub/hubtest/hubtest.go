@@ -87,6 +87,7 @@ type Devices struct {
 	mu              sync.Mutex
 	hostKey         string
 	handlers        map[string]RPCHandler
+	coreSettings    map[string]sessionproto.CoreSettings
 	rpcCalls        []RecordedCall
 	watchers        []*watcher
 	opened          map[string]int
@@ -458,6 +459,93 @@ func (d *Devices) PushActivity(id string, a map[string]hostlink.Activity) {
 	if w := d.last(id, true); w != nil {
 		w.w.Activity(a)
 	}
+}
+
+// PushSettings 替设备 id 开着的订阅推一份核心设置快照，并同步更新桩内记录。
+func (d *Devices) PushSettings(id string, s sessionproto.CoreSettings) {
+	s.DefaultHarness = sessionproto.NormalizeHarness(s.DefaultHarness)
+	d.mu.Lock()
+	if d.coreSettings == nil {
+		d.coreSettings = map[string]sessionproto.CoreSettings{}
+	}
+	d.coreSettings[id] = s
+	d.mu.Unlock()
+	if w := d.last(id, true); w != nil && w.w.Settings != nil {
+		w.w.Settings(s)
+	}
+}
+
+// CoreSettings 返回测试桩里设备 id 当前持有的核心设置（没设过时返回默认值）。
+func (d *Devices) CoreSettings(id string) sessionproto.CoreSettings {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s, ok := d.coreSettings[id]; ok {
+		return s
+	}
+	return sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		IdleMinutes:    sessionproto.DefaultIdleMinutes,
+	}
+}
+
+func (d *Devices) applyCoreSettingsPatch(id string, raw map[string]any) (sessionproto.CoreSettings, error) {
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return sessionproto.CoreSettings{}, err
+	}
+	var patch sessionproto.CoreSettingsPatch
+	if err := json.Unmarshal(b, &patch); err != nil {
+		return sessionproto.CoreSettings{}, err
+	}
+	d.mu.Lock()
+	if d.coreSettings == nil {
+		d.coreSettings = map[string]sessionproto.CoreSettings{}
+	}
+	cur, ok := d.coreSettings[id]
+	if !ok {
+		cur = sessionproto.CoreSettings{
+			DefaultHarness: sessionproto.HarnessClaude,
+			AutoTitle:      true,
+			IdleMinutes:    sessionproto.DefaultIdleMinutes,
+		}
+	}
+	if patch.DefaultHarness != nil && (!patch.IfUnset || !cur.DefaultHarnessSet) {
+		v := strings.TrimSpace(*patch.DefaultHarness)
+		if v == "" {
+			cur.DefaultHarness = sessionproto.HarnessClaude
+			cur.DefaultHarnessSet = false
+		} else {
+			cur.DefaultHarness = sessionproto.NormalizeHarness(v)
+			cur.DefaultHarnessSet = true
+		}
+	}
+	if patch.AutoTitle != nil && (!patch.IfUnset || !cur.AutoTitleSet) {
+		cur.AutoTitle = *patch.AutoTitle
+		cur.AutoTitleSet = true
+	}
+	if patch.AutoCompactPercent != nil && (!patch.IfUnset || !cur.AutoCompactPercentSet) {
+		cur.AutoCompactPercent = *patch.AutoCompactPercent
+		cur.AutoCompactPercentSet = true
+	}
+	if patch.DefaultCwd != nil && (!patch.IfUnset || cur.DefaultCwd == "") {
+		clean, valid := sessionproto.NormalizeDefaultCwd(*patch.DefaultCwd)
+		if !valid {
+			d.mu.Unlock()
+			return sessionproto.CoreSettings{}, errors.New("默认工作目录须为以 / 开头的绝对路径")
+		}
+		cur.DefaultCwd = clean
+	}
+	if patch.IdleMinutes != nil && (!patch.IfUnset || !cur.IdleMinutesSet) {
+		cur.IdleMinutes = *patch.IdleMinutes
+		cur.IdleMinutesSet = true
+	}
+	d.coreSettings[id] = cur
+	d.mu.Unlock()
+	if w := d.last(id, true); w != nil && w.w.Settings != nil {
+		w.w.Settings(cur)
+	}
+	return cur, nil
 }
 
 // PushStale 替设备 id 已经关掉的订阅推一份（像断开前在路上的推送）。

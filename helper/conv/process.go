@@ -162,6 +162,10 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	for k, v := range o.Env {
 		env[k] = v
 	}
+	compactEnv, compactPercent := c.compactConfig()
+	for k, v := range compactEnv {
+		env[k] = v
+	}
 	for k, v := range c.def().LaunchEnv() {
 		env[k] = v
 	}
@@ -189,8 +193,22 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	p.link = link
 	p.events = link.Events()
 	c.proc = p
-	c.processStarted(p, c.carriedUsage(), o.CompactPercent)
+	c.processStarted(p, c.carriedUsage(), compactPercent)
 	return p
+}
+
+func (c *Conversation) compactConfig() (map[string]string, int) {
+	if !c.def().Caps().AutoCompact {
+		return nil, 0
+	}
+	if !c.deps.autoCompactEnabled() {
+		return map[string]string{"DISABLE_AUTO_COMPACT": "1"}, 0
+	}
+	pct := c.deps.coreSettings().AutoCompactPercent
+	if pct >= 1 && pct <= 100 {
+		return map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": strconv.Itoa(pct)}, pct
+	}
+	return nil, 0
 }
 
 // carriedUsage 是要起的进程带着的累计用量（usage.Carried）：新对话从零起；续上会话、分支时是 --resume 的那份会话记录里

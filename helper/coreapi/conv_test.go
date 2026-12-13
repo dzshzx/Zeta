@@ -40,14 +40,14 @@ func TestConvRequests(t *testing.T) {
 		want   any
 	}{
 		{"打开", "", func(v Conv) (any, error) {
-			return nil, v.Open(ctx, OpenSpec{Session: "s1", Cwd: "/h/p", Options: Options{AutoTitle: true, CompactPercent: 80}})
-		}, "conv.open", `{"conv":"w1","cwd":"/h/p","options":{"auto_title":true,"compact_percent":80},"session":"s1"}`, nil},
+			return nil, v.Open(ctx, OpenSpec{Session: "s1", Cwd: "/h/p", Options: Options{ImageRefs: true}})
+		}, "conv.open", `{"conv":"w1","cwd":"/h/p","options":{"image_refs":true},"session":"s1"}`, nil},
 		{"按 key 重开", "", func(v Conv) (any, error) {
 			return nil, v.Open(ctx, OpenSpec{Key: "c7", File: "/h/s.jsonl", Title: "修 bug", Options: Options{Env: map[string]string{"A": "1"}, SystemPrompt: "p"}})
 		}, "conv.open", `{"conv":"w1","file":"/h/s.jsonl","key":"c7","options":{"env":{"A":"1"},"system_prompt":"p"},"title":"修 bug"}`, nil},
 		{"放开", "", func(v Conv) (any, error) { return nil, v.Close(ctx) }, "conv.close", `{"conv":"w1"}`, nil},
-		{"改设置", "", func(v Conv) (any, error) { return nil, v.SetOptions(ctx, Options{AutoTitle: true}) },
-			"conv.options", `{"conv":"w1","options":{"auto_title":true}}`, nil},
+		{"改设置", "", func(v Conv) (any, error) { return nil, v.SetOptions(ctx, Options{Away: true}) },
+			"conv.options", `{"conv":"w1","options":{"away":true}}`, nil},
 		{"发消息", "", func(v Conv) (any, error) {
 			return nil, v.Send(ctx, Outgoing{Text: "看图", Images: []Image{{MediaType: "image/png", Data: []byte("hi")}}, Files: []string{"/h/a.go"}})
 		}, "conv.send", `{"conv":"w1","files":["/h/a.go"],"images":[{"media_type":"image/png","data":"aGk="}],"text":"看图"}`, nil},
@@ -114,9 +114,9 @@ func TestConvRequests(t *testing.T) {
 		{"分支", "", func(v Conv) (any, error) { return nil, v.Fork(ctx, ForkSpec{As: "w2", Last: "b"}) },
 			"conv.fork", `{"as":"w2","conv":"w1","last":"b"}`, nil},
 		{"带设置分支", "", func(v Conv) (any, error) {
-			return nil, v.Fork(ctx, ForkSpec{As: "w2", Last: "b", Options: &Options{AutoTitle: true}})
+			return nil, v.Fork(ctx, ForkSpec{As: "w2", Last: "b", Options: &Options{ImageRefs: true}})
 		},
-			"conv.fork", `{"as":"w2","conv":"w1","last":"b","options":{"auto_title":true}}`, nil},
+			"conv.fork", `{"as":"w2","conv":"w1","last":"b","options":{"image_refs":true}}`, nil},
 		{"额度", `{"five_hour":{"utilization":12}}`, func(v Conv) (any, error) { return v.Quota(ctx) },
 			"conv.quota", `{"conv":"w1"}`, json.RawMessage(`{"five_hour":{"utilization":12}}`)},
 		{"看子代理", "", func(v Conv) (any, error) { return nil, v.WatchSubagent(ctx, "toolu_1", true) },

@@ -54,7 +54,7 @@ type hostJSON struct {
 	Hostname string `json:"hostname,omitempty"`
 	Target   string `json:"target"`
 	Home     string `json:"home"`
-	Cwd      string `json:"cwd"`
+	Cwd      string `json:"cwd,omitempty"`
 	Via      string `json:"via"`
 	HostKey  string `json:"hostKey,omitempty"`
 	Off      bool   `json:"off,omitempty"`
@@ -109,7 +109,7 @@ func (item hostJSON) host() (Host, bool) {
 	case via == ViaDirect && !keyOK:
 		return Host{}, false
 	}
-	h := Host{ID: item.ID, Target: item.Target, Home: item.Home, DefaultCwd: item.Home, Via: via,
+	h := Host{ID: item.ID, Target: item.Target, Home: item.Home, Via: via,
 		Hostname: strings.TrimSpace(item.Hostname), Off: item.Off}
 	// 早先没起名字时存的是地址：那不算用户起的
 	if name := strings.TrimSpace(item.Name); name != item.Target && name != DisplayTarget(item.Target) {

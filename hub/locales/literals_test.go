@@ -14,8 +14,8 @@ var literalExceptions = []literalcheck.Exception{
 	{"chat.go", "zeta: 关掉对话：%v", literalcheck.WhyLog},
 	{"hub.go", "zeta: 设置没存上：%v", literalcheck.WhyLog},
 	{"pins.go", "zeta: 置顶没迁到「%s」：%v", literalcheck.WhyLog},
+	{"core_settings.go", "zeta: 主机设置没迁到「%s」：%v", literalcheck.WhyLog},
 	{"remote.go", "zeta: 换号前结束对话进程：%v", literalcheck.WhyLog},
-	{"remote.go", "zeta: 对话的设置没改成：%v", literalcheck.WhyLog},
 	{"mobile/composer.go", "zeta: 读草稿：%v", literalcheck.WhyLog},
 	{"composer/draftbook.go", "zeta: 存草稿：%v", literalcheck.WhyLog},
 	{"chat/conv.go", "chat: %s 的 conv.state 解不开：%v", literalcheck.WhyLog},
@@ -35,6 +35,7 @@ var literalExceptions = []literalcheck.Exception{
 	{"diagbundle/bundle.go", "设备", whyBundle + "（设备名为空时的目录名）"},
 	{"host/devices.go", "host: 会话列表的推送解不开：%v", literalcheck.WhyLog},
 	{"host/devices.go", "host: 会话忙闲的推送解不开：%v", literalcheck.WhyLog},
+	{"host/devices.go", "host: 核心设置的推送解不开：%v", literalcheck.WhyLog},
 }
 
 func TestNoHanLiteralsOutsideTheCatalog(t *testing.T) {

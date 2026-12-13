@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/appversion"
-	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
@@ -324,16 +323,26 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 		a.closeDeviceTool()
 		return
 	}
-	a.edit.host = claudecfg.NewHost(r.CoreFor(a.hub.DefaultHarness(x.ID)), a.run, a.post)
+	a.edit.host = claudecfg.NewHost(r.Core, a.run, a.post).BindSettings(
+		func() (sessionproto.CoreSettings, bool) { return a.hub.CoreSettings(x.ID) },
+		func(cs sessionproto.CoreSettings) {
+			a.hub.ClearLegacyHostSettings(x.ID)
+			a.hub.ApplyCoreSettings(x.ID, cs)
+		},
+	)
 	makeCfg := func(tool string) *claudecfg.Page {
 		return claudecfg.New(claudecfg.Options{
 			Core:         r.CoreFor(tool),
 			Harness:      tool,
 			Describe:     func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
 			Cwd:          x.DefaultCwd,
-			Device:       cfg.DeviceSettings(a.hub.Settings().Store(), x.ID),
 			Run:          a.run,
 			Post:         a.post,
+			CoreSettings: func() (sessionproto.CoreSettings, bool) { return a.hub.CoreSettings(x.ID) },
+			OnCoreSettings: func(cs sessionproto.CoreSettings) {
+				a.hub.ClearLegacyHostSettings(x.ID)
+				a.hub.ApplyCoreSettings(x.ID, cs)
+			},
 			WrapLines:    a.hub.Settings().WrapLines,
 			SetWrapLines: a.setWrapLines,
 			OnDefaultModel: func(model string) {

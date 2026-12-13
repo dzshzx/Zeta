@@ -330,8 +330,12 @@ func TestLateBack(t *testing.T) {
 func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
 	f := newMemFixture(t, Options{})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
-		if method == "system.set_idle" {
-			return map[string]any{"minutes": params["minutes"]}, true, nil
+		if method == "system.set_settings" {
+			return map[string]any{
+				"default_harness": "claude",
+				"auto_title":      true,
+				"idle_minutes":    params["idle_minutes"],
+			}, true, nil
 		}
 		return nil, false, nil
 	})

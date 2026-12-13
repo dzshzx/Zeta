@@ -13,7 +13,6 @@ import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
-import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.settings.SettingsLink
@@ -73,16 +72,6 @@ internal sealed interface UpdateStep {
     data class Failed(val reason: String, val retryable: Boolean = true) : UpdateStep
 }
 
-internal data class AutoCheckPrefs(val enabled: Boolean, val checkedAt: Long, val notified: Int)
-
-/**
- * 自动检查用哪份偏好：中枢刚读到的 [fresh]，没读到时用这次运行里同步过的 [synced]。两样都没有时返回 null：
- * 不知道用户开没开自动检查（界面上的默认值不代表用户的选择），这一次不查。
- */
-internal fun autoCheckPrefs(fresh: HubPrefs?, synced: AutoCheckPrefs?): AutoCheckPrefs? =
-    fresh?.let { AutoCheckPrefs(it.autoUpdateCheck, it.updateCheckedAt, it.updateNotified) }
-        ?: synced
-
 /** 上次检查的时刻 [checkedAt]（毫秒，没查过是 0）和 [now] 在 [zone] 里是同一天：今天查过了，不再自动查。 */
 internal fun checkedToday(checkedAt: Long, now: Instant, zone: ZoneId): Boolean =
     LocalDate.ofInstant(Instant.ofEpochMilli(checkedAt), zone) == LocalDate.ofInstant(now, zone)
@@ -127,7 +116,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     /** 设置里点「检查更新」。 */
     fun check() {
         if (!enabled || state == UpdateState.Checking || state is UpdateState.Available) return
-        runtime()?.deviceSettings?.setUpdateCheckedAt(System.currentTimeMillis())
+        settings.updateCheckedAt = System.currentTimeMillis()
         scope.launch { checkNow(notify = false) }
     }
 
@@ -153,25 +142,16 @@ internal class AppUpdates private constructor(private val app: Context) {
         checkedToday(checkedAt, Instant.now(), ZoneId.systemDefault())
 
     private suspend fun autoCheckIfDue() {
-        val rt = runtime()
-        val ds = rt?.deviceSettings
-        val skipRpc =
-            ds != null &&
-                ds.prefsSynced &&
-                (!ds.autoUpdateCheck || checkedToday(ds.updateCheckedAt))
-        val fresh =
-            if (skipRpc) null
-            else withContext(Dispatchers.IO) { rt?.host?.hubBridge?.config?.readAndSyncPrefs() }
-        val synced =
-            ds?.takeIf { it.prefsSynced }
-                ?.let { AutoCheckPrefs(it.autoUpdateCheck, it.updateCheckedAt, it.updateNotified) }
-        val prefs = autoCheckPrefs(fresh, synced) ?: return
-        if (!prefs.enabled || state == UpdateState.Checking || state is UpdateState.Available) {
+        if (
+            !settings.autoUpdateCheck ||
+                state == UpdateState.Checking ||
+                state is UpdateState.Available ||
+                checkedToday(settings.updateCheckedAt)
+        ) {
             return
         }
-        if (checkedToday(prefs.checkedAt)) return
-        ds?.setUpdateCheckedAt(System.currentTimeMillis())
-        checkNow(notify = true, notified = prefs.notified)
+        settings.updateCheckedAt = System.currentTimeMillis()
+        checkNow(notify = true, notified = settings.updateNotified)
     }
 
     private suspend fun checkNow(notify: Boolean, notified: Int = 0) {
@@ -312,10 +292,9 @@ internal class AppUpdates private constructor(private val app: Context) {
     }
 
     private fun notifyOnce(manifest: UpdateManifest, notified: Int) {
-        val ds = runtime()?.deviceSettings
-        val alreadyNotified = if (notified > 0) notified else ds?.updateNotified ?: 0
+        val alreadyNotified = if (notified > 0) notified else settings.updateNotified
         if (alreadyNotified == manifest.versionCode) return
-        ds?.setUpdateNotified(manifest.versionCode)
+        settings.updateNotified = manifest.versionCode
         val open =
             Intent(app, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

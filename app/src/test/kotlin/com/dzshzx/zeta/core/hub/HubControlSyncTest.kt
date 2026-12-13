@@ -90,7 +90,7 @@ class HubControlSyncTest {
     @Test
     fun readPrefsWaitsForEarlierQueuedConfigWrite() {
         holdControlQueue()
-        bridge.config.setPrefs(HubPrefsPatch(autoUpdateCheck = false))
+        bridge.config.setPrefs(HubPrefsPatch(autoLoadRemoteImages = true))
         val reader = thread { bridge.config.readPrefs() }
         awaitBlocked(reader)
         sortGate.countDown()
@@ -137,7 +137,7 @@ class HubControlSyncTest {
     @Test
     fun closeReleasesReaderWaitingOnQueuedConfigWrite() {
         holdControlQueue()
-        bridge.config.setPrefs(HubPrefsPatch(autoUpdateCheck = false))
+        bridge.config.setPrefs(HubPrefsPatch(autoLoadRemoteImages = true))
         val returned = AtomicBoolean(false)
         val result = AtomicReference<Any?>(Unit)
         val reader = thread {
@@ -184,7 +184,6 @@ class HubControlSyncTest {
     private companion object {
         val PREFS = buildJsonObject {
             put("dark", false)
-            put("auto_update_check", true)
         }
     }
 }

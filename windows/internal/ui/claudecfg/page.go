@@ -20,12 +20,15 @@ import (
 
 // Options 是嵌进来时要给的。
 type Options struct {
-	Core    *coreapi.Client // 这台设备的核心：配置（config.*）、CLI 版本（system.cli*）
+	Core    *coreapi.Client // 这台设备的核心：配置（config.*）、主机设置（system.*）、CLI 版本（system.cli*）
 	Harness string          // 配的是哪种工具（协议里的工具名），空是默认工具
 	Cwd     string          // 这台设备的默认工作目录（记忆的默认项目、MCP 的本地配置按它找），空是那边的家目录
-	Device  cfg.Device      // 这台设备的自动压缩、自动标题（客户端本地存的）
 	Run     func(func())    // 在后台跑
 	Post    func(func())    // 交回主线程跑（窗口的 Update）
+	// CoreSettings 实时读取中枢缓存的这台主机核心设置（可为 nil，此时退回本页读回的快照）。
+	CoreSettings func() (sessionproto.CoreSettings, bool)
+	// OnCoreSettings 在本页成功读回或改写主机核心设置后通知外层同步缓存（可为 nil）。
+	OnCoreSettings func(sessionproto.CoreSettings)
 	// OpenZip 让用户选一个 Skill 的 ZIP，返回文件名和内容；取消时 name 为空。nil 时用系统的文件对话框。
 	OpenZip        func() (name string, data []byte, err error)
 	OnDefaultModel func(string) // 成功保存默认模型后通知聊天菜单；可以为 nil
@@ -169,19 +172,21 @@ type Page struct {
 	stack        []stackEntry // 点进去的子页，最后一个在显示
 	wrapFallback bool
 
-	defaults       *coreapi.Defaults
-	defaultsErr    string
-	defaultsSlot   *async.Slot
-	models         []Model                 // 默认模型下拉的选项（SetModelChoices）
-	modelsGen      uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
-	orchModels     []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
-	agentModels    []cfg.AgentModel        // 子代理可选的具体模型及强度
-	effortCache    effortConfigCache       // 默认思考强度投影按输入缓存，避免即时模式每帧重算
-	modelSource    ModelSourceKind         // 模型从哪来
-	modelsPending  bool                    // 还在读设备的模型清单
-	working        bool                    // 正在改新对话默认
-	compactWorking bool                    // 正在同步自动压缩开关
-	claude         claudeState
+	defaults        *coreapi.Defaults
+	defaultsErr     string
+	defaultsSlot    *async.Slot
+	coreSettings    *sessionproto.CoreSettings
+	settingsWorking bool                    // 正在改主机核心设置（自动标题、压缩时机）
+	models          []Model                 // 默认模型下拉的选项（SetModelChoices）
+	modelsGen       uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
+	orchModels      []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
+	agentModels     []cfg.AgentModel        // 子代理可选的具体模型及强度
+	effortCache     effortConfigCache       // 默认思考强度投影按输入缓存，避免即时模式每帧重算
+	modelSource     ModelSourceKind         // 模型从哪来
+	modelsPending   bool                    // 还在读设备的模型清单
+	working         bool                    // 正在改新对话默认
+	compactWorking  bool                    // 正在同步自动压缩开关
+	claude          claudeState
 
 	notice *notice
 
@@ -236,18 +241,61 @@ func (p *Page) Load() {
 	p.LoadCLI()
 }
 
-// RefreshDefaults 重读生效的默认值并同步远端 autoCompactEnabled 到本地；较早的读取或写入回包不能覆盖它。
+// RefreshDefaults 重读生效的远端默认值与核心主机设置；较早的读取或写入回包不能覆盖它。
 func (p *Page) RefreshDefaults() {
 	p.defaults, p.defaultsErr = nil, ""
 	p.defaultsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
-		dd, err := cfg.ReadDefaults(ctx, p.opts.Core, p.opts.Device, p.opts.Cwd)
+		dd, err := cfg.ReadDefaults(ctx, p.opts.Core, p.opts.Cwd)
 		return func() {
 			if err != nil {
 				p.defaultsErr = err.Error()
 				return
 			}
 			d := dd.Defaults
+			cs := dd.CoreSettings
 			p.defaults = &d
+			p.coreSettings = &cs
+			if p.opts.OnCoreSettings != nil {
+				p.opts.OnCoreSettings(cs)
+			}
+		}
+	})
+}
+
+func (p *Page) currentCoreSettings() (sessionproto.CoreSettings, bool) {
+	if p.opts.CoreSettings != nil {
+		if cs, ok := p.opts.CoreSettings(); ok {
+			return cs, true
+		}
+	}
+	if p.coreSettings != nil {
+		return *p.coreSettings, true
+	}
+	return sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.NormalizeHarness(""),
+		AutoTitle:      true,
+		IdleMinutes:    sessionproto.DefaultIdleMinutes,
+	}, false
+}
+
+func (p *Page) updateCoreSettings(patch sessionproto.CoreSettingsPatch) {
+	if p.settingsWorking || p.opts.Core == nil {
+		return
+	}
+	p.settingsWorking = true
+	p.async(func(ctx context.Context) func() {
+		snap, err := p.opts.Core.SetSettings(ctx, patch)
+		return func() {
+			p.settingsWorking = false
+			if err != nil {
+				p.failed(locales.ClaudecfgChangeFailed(), err)
+				return
+			}
+			cs := snap
+			p.coreSettings = &cs
+			if p.opts.OnCoreSettings != nil {
+				p.opts.OnCoreSettings(cs)
+			}
 		}
 	})
 }

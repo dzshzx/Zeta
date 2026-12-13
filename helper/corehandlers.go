@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/peerhub"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/internal/sysops"
 )
 
 func coreHandler(e *harness.Env) core.Handler {
@@ -23,6 +24,8 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	var m core.Mux
 	quota := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
 	harness.WatchLogins(e, quota.ChangedFor, quota.AbortedFor)
+
+	coreSettings := sysops.NewSettingsStore(e.Settings, e.Idle, e.DetectDefaultHarness)
 
 	var convs *sessions.Conversations
 	phone := phonehub.New(phonehub.Options{
@@ -35,7 +38,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 			return convs.Manager.LookupByHostKey(hostKey, providerClient)
 		},
 	})
-	convs = sessions.NewConversations(e, quota, sessions.PhoneHooks{
+	convs = sessions.NewConversations(e, quota, coreSettings, sessions.PhoneHooks{
 		Cancel: phone.OnCancel,
 	})
 	m.Handle("conv.", convs)
@@ -48,6 +51,11 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	m.Handle("sessions.search", sessions.NewSessionSearches(e))
 	m.HandleAsync("sessions.", sessions.SessionOps{Env: e, Convs: convs.Manager, Lists: sessWatch})
 	m.HandleAsync("sessions.end_elsewhere", sessions.EndElsewhereHandler{Env: e})
+
+	settingsHandler := sessions.NewSettingsHandler(coreSettings)
+	m.Handle("system.settings", settingsHandler)
+	m.Handle("system.set_settings", settingsHandler)
+	m.Handle("system.settings_watch", settingsHandler)
 
 	ops := sessions.OneShotHandler{Env: e}
 	m.HandleAsync("storage.", ops)

@@ -3,14 +3,15 @@ package mobile
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -64,9 +65,6 @@ type (
 	prefsParams struct {
 		Dark                 optBool `json:"dark"`
 		AutoLoadRemoteImages *bool   `json:"auto_load_remote_images,omitempty"`
-		AutoUpdateCheck      *bool   `json:"auto_update_check,omitempty"`
-		UpdateCheckedAt      *int64  `json:"update_checked_at,omitempty"`
-		UpdateNotified       *int    `json:"update_notified,omitempty"`
 		BusySendMode         *string `json:"busy_send_mode,omitempty"`
 		WrapLines            *bool   `json:"wrap_lines,omitempty"`
 	}
@@ -94,13 +92,10 @@ func (o *optBool) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Prefs 是由中枢统一保存的用户偏好。
+// Prefs 是由中枢统一保存的用户偏好（纯 Android 更新配置存于 Android 本地 zeta.xml，不经此下发）。
 type Prefs struct {
 	Dark                 *bool  `json:"dark"`
 	AutoLoadRemoteImages bool   `json:"auto_load_remote_images"`
-	AutoUpdateCheck      bool   `json:"auto_update_check"`
-	UpdateCheckedAt      int64  `json:"update_checked_at"`
-	UpdateNotified       int    `json:"update_notified"`
 	BusySendMode         string `json:"busy_send_mode"`
 	WrapLines            bool   `json:"wrap_lines"`
 }
@@ -117,17 +112,15 @@ func init() {
 		}
 		return ok, nil
 	})
-	onLoop("device.setharness", func(c *Core, p deviceSetHarnessParams) (any, error) {
-		if _, found := c.hub.Host(p.ID); !found && p.ID != settings.Local {
-			return nil, locales.Err(locales.MobileDeviceGone)
-		}
-		if p.IfUnset && c.hub.HasDefaultHarness(p.ID) {
-			return ok, nil
-		}
-		if err := c.hub.SetDefaultHarness(p.ID, p.Harness); err != nil {
+	blocking("device.setharness", func(c *Core, p deviceSetHarnessParams) (any, error) {
+		val := sessionproto.NormalizeHarness(p.Harness)
+		if _, err := c.setCoreSettings(p.ID, sessionproto.CoreSettingsPatch{
+			DefaultHarness: &val,
+			IfUnset:        p.IfUnset,
+		}); err != nil {
 			return nil, err
 		}
-		c.refreshDeviceDefault(p.ID)
+		c.Do(func() { c.refreshDeviceDefault(p.ID) })
 		return ok, nil
 	})
 	onLoop("device.rename", func(c *Core, p deviceRenameParams) (any, error) {
@@ -145,16 +138,27 @@ func init() {
 	onLoop("device.trust_hostkey", func(c *Core, p deviceHostKeyParams) (any, error) { return c.trustDeviceHostKey(p) })
 	blocking("device.clear_key", func(c *Core, p deviceClearKeyParams) (any, error) { return c.clearDeviceKey(p) })
 	blocking("device.check", func(c *Core, p idParams) (any, error) { return c.checkDevice(p.ID) })
-	onLoop("device.setcwd", func(c *Core, p cwdParams) (any, error) {
-		x, found := c.hub.Host(p.ID)
+	blocking("device.setcwd", func(c *Core, p cwdParams) (any, error) {
+		var (
+			x     sshlink.Host
+			found bool
+		)
+		c.Do(func() { x, found = c.hub.Host(p.ID) })
 		if !found && p.ID != settings.Local {
 			return nil, locales.Err(locales.MobileDeviceGone)
 		}
-		cwd, valid := hub.NormalizeCwd(p.Path, x.Home)
-		if !valid {
-			return nil, locales.Err(locales.MobileCwdNotAbsolute)
+		var cwd string
+		if strings.TrimSpace(p.Path) != "" {
+			var valid bool
+			cwd, valid = hub.NormalizeCwd(p.Path, x.Home)
+			if !valid {
+				return nil, locales.Err(locales.MobileCwdNotAbsolute)
+			}
 		}
-		return ok, c.hub.SetHostCwd(p.ID, cwd)
+		if _, err := c.setCoreSettings(p.ID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd}); err != nil {
+			return nil, err
+		}
+		return ok, nil
 	})
 	reading("prefs", func(c *Core, _ none) (any, error) {
 		return c.prefs(), nil
@@ -444,22 +448,40 @@ func refreshHostMetadata(cur sshlink.Host, f host.Found) (sshlink.Host, bool) {
 	return cur, changed
 }
 
+func (c *Core) setCoreSettings(id string, patch sessionproto.CoreSettingsPatch) (sessionproto.CoreSettings, error) {
+	var found bool
+	c.Do(func() {
+		_, found = c.hub.Host(id)
+	})
+	if !found && id != settings.Local {
+		return sessionproto.CoreSettings{}, locales.Err(locales.MobileDeviceGone)
+	}
+	r, err := c.remote(id)
+	if err != nil {
+		return sessionproto.CoreSettings{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+	defer cancel()
+	snap, err := r.Core.SetSettings(ctx, patch)
+	if err != nil {
+		return sessionproto.CoreSettings{}, err
+	}
+	c.Do(func() {
+		c.hub.ClearLegacyHostSettings(id)
+		c.hub.ApplyCoreSettings(id, snap)
+	})
+	return snap, nil
+}
+
 func (c *Core) prefs() Prefs {
 	s := c.hub.Settings()
 	var dark *bool
 	if v, set := s.Dark(); set {
 		dark = &v
 	}
-	var checkedAt int64
-	if t := s.UpdateCheckedAt(); !t.IsZero() {
-		checkedAt = t.UnixMilli()
-	}
 	return Prefs{
 		Dark:                 dark,
 		AutoLoadRemoteImages: s.AutoLoadRemoteImages(),
-		AutoUpdateCheck:      s.AutoUpdateCheck(),
-		UpdateCheckedAt:      checkedAt,
-		UpdateNotified:       s.UpdateNotified(),
 		BusySendMode:         string(s.BusySendMode()),
 		WrapLines:            s.WrapLines(),
 	}
@@ -481,15 +503,6 @@ func (c *Core) setPrefs(p prefsParams) error {
 		if err := s.SetWrapLines(*p.WrapLines); err != nil {
 			return err
 		}
-	}
-	if p.AutoUpdateCheck != nil {
-		s.SetAutoUpdateCheck(*p.AutoUpdateCheck)
-	}
-	if p.UpdateCheckedAt != nil {
-		s.SetUpdateCheckedAt(time.UnixMilli(*p.UpdateCheckedAt))
-	}
-	if p.UpdateNotified != nil {
-		s.SetUpdateNotified(*p.UpdateNotified)
 	}
 	if p.BusySendMode != nil {
 		parsed := settings.ParseBusySendMode(*p.BusySendMode)
