@@ -2,7 +2,7 @@
 
 [English](#english)
 
-Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Code](https://github.com/anthropics/claude-code)、[Antigravity CLI](https://antigravity.google)（`agy`）与 [Codex CLI](https://github.com/openai/codex)。多端共用 Go 核心，主力场景是经 SSH 连接远程 Linux 主机开发。
+Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Code](https://github.com/anthropics/claude-code)、[Antigravity CLI](https://antigravity.google) 与 [Codex CLI](https://github.com/openai/codex)。多端共用 Go 核心，主力场景是经 SSH 连接远程 Linux 主机开发。
 
 | 平台 | 界面框架 | 系统与连接 | 状态 |
 |---|---|---|---|
@@ -141,7 +141,7 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
 
 ## English
 
-Zeta is an unofficial cross-platform native client for [Claude Code](https://github.com/anthropics/claude-code), [Antigravity CLI](https://antigravity.google) (`agy`), and [Codex CLI](https://github.com/openai/codex), built on a shared Go core for remote Linux development over SSH.
+Zeta is an unofficial cross-platform native client for [Claude Code](https://github.com/anthropics/claude-code), [Antigravity CLI](https://antigravity.google), and [Codex CLI](https://github.com/openai/codex), built on a shared Go core for remote Linux development over SSH.
 
 - **Platforms**: Windows x64 (Go + mygo, MSI releases) and Android 15+ arm64 (Kotlin + Jetpack Compose + Miuix, APK releases; SSH needs no root, optional local Debian & phone automation need root).
 - **Install**: Download MSI or APK from [Releases](https://github.com/dzshzx/Zeta/releases). For Android, verify `apksigner verify --print-certs` reports SHA-256 `1b89b1ab1d2274b98847c466b19bbf51f9ef997cb08956d9ed4b4caa7fba2403` (Obtainium supported).
