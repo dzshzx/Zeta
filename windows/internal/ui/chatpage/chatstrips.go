@@ -115,10 +115,8 @@ func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivit
 		tone = widget.StatusWarning
 	}
 	textColor := k.Secondary
-	weight := 0
 	if act.Prominent {
 		textColor = k.Text
-		weight = widget.Bold
 	}
 	actionText, onClick := a.turnStatusAction(p, act)
 	ui.Row(c.Key("turn-stream-status")).FillWidth().Padding(10, 4, 4, 4).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -127,8 +125,11 @@ func (a *Page) turnStreamStatus(c *ui.Context, p *chatPane, act chat.TurnActivit
 		} else {
 			widget.SpinnerColored(c, widget.StatusColor(k, tone)).Size(widget.SpinnerXS, widget.SpinnerXS)
 		}
-		ui.Text(c, status).FontSize(widget.SizeBodyS).FontWeight(weight).TextColor(textColor).
+		t := ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(textColor).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		if act.Prominent {
+			t.FontWeight(widget.Bold)
+		}
 		if elapsedText != "" {
 			ui.Text(c, elapsedText).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
 				TextColor(k.Secondary).SingleLine().Shrink(0)

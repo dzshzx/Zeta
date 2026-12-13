@@ -481,13 +481,10 @@ func agentTreeMessageHeader(c *ui.Context, m chat.AgentTreeBoardMessage) {
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 			widget.Tag(c, kindText, agentTreeMsgKindTone(m.Kind))
-			switch {
-			case from != "" && to != "":
+			if from != "" {
 				ui.Text(c, from).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).TextColor(k.Text).SingleLine()
-				ui.Text(c, "→ "+to).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
-			case from != "":
-				ui.Text(c, from).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).TextColor(k.Text).SingleLine()
-			case to != "":
+			}
+			if to != "" {
 				ui.Text(c, "→ "+to).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			}
 		})
