@@ -99,7 +99,7 @@ func FormatFileVersion(mtimeNano, size int64) string {
 
 var (
 	markdownImageRe = regexp.MustCompile(`!\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)`)
-	codeFenceRe     = regexp.MustCompile("(?s)```.*?(```|$)")
+	codeFenceRe     = regexp.MustCompile("(?s)```.*?(```|$)|(?m:^ {0,3}~~~).*?(?m:^ {0,3}~~~+[ \\t]*$|\\z)")
 )
 
 // SplitMarkdownImages 找出 Markdown 正文 text 中引用的图片并从展示正文中拿掉：

@@ -55,7 +55,7 @@ type Item struct {
 	Steps []Step `json:"steps"`
 	// AnswerImages：answer 定稿后核心拆解好的 Markdown 图片（展示正文与按空行分组的图片列表）；无图时为 nil。
 	AnswerImages *AnswerImages `json:"answer_images,omitempty"`
-	// RenderedText：answer / thought 定稿后经核心改写 conversation:// 链接得到的展示正文；无改写时为空。
+	// RenderedText：answer / thought 定稿后经核心改写文件和会话链接得到的展示正文；无改写时为空。
 	RenderedText string `json:"rendered_text,omitempty"`
 	// ConversationLinks：answer / thought 定稿后核心识别出的 conversation:// 会话引用及存在性标记。
 	ConversationLinks []ConversationLink `json:"conversation_links,omitempty"`

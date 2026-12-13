@@ -171,7 +171,7 @@ func TestSubagentConversationLinksFileAndLive(t *testing.T) {
 		return m["rendered_text"] == "已删 目标 (deadbeef)"
 	})
 
-	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"sm2","content":[{"type":"text","text":"实时 <conversation://`+idExist+`>"}]}}`)
+	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"sm2","content":[{"type":"text","text":"实时 [文件](out.zip) <conversation://`+idExist+`>"}]}}`)
 	c.bg.Wait()
 	waitFor(t, "子代理实时回答异步改写链接", func() bool {
 		items, _ := h.subagentView(1, "toolu_1")
@@ -179,6 +179,40 @@ func TestSubagentConversationLinksFileAndLive(t *testing.T) {
 			return false
 		}
 		m1, _ := items[1].(map[string]any)
-		return m1["rendered_text"] == "实时 [11112222](conversation://"+idExist+")"
+		return m1["rendered_text"] == "实时 [文件](file:///w/out.zip) [11112222](conversation://"+idExist+")"
 	})
+}
+
+func TestMarkdownAttachmentLinkLiveAndHistory(t *testing.T) {
+	const src = "[最新候选 ZIP](module/release/build_abc1234.zip)"
+	const want = "[最新候选 ZIP](file:///work/project/module/release/build_abc1234.zip)"
+	for _, history := range []bool{false, true} {
+		h := newHarness(t)
+		spec := map[string]any{"conv": "a", "cwd": "/work/project"}
+		if history {
+			spec["session"], spec["file"] = "s1", "/f.jsonl"
+			h.history = HistoryResult{
+				Events: []HistoryEvent{histUser("u1", "打包"), {
+					Type: "assistant",
+					Message: &transcript.Message{ID: "m1", Content: transcript.Content{
+						Blocks: []transcript.Block{{Type: "text", Text: src}},
+					}},
+				}},
+				SessionExists: map[string]bool{},
+			}
+		}
+		h.call(1, "conv.open", spec)
+		c := h.conv(1, "a")
+		if history {
+			waitLoaded(t, h, c)
+		} else {
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "打包"})
+			h.feed(c, h.link(0), initLine("s1"),
+				`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"`+src+`"}]}}`, resultOK)
+		}
+		h.settle(c)
+		if got := h.item(1, "answer", src)["rendered_text"]; got != want {
+			t.Errorf("history=%t，文件链接显示为 %v，期望 %s", history, got, want)
+		}
+	}
 }

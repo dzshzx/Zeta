@@ -127,12 +127,22 @@ type linkMatch struct {
 }
 
 func walkConversationLinks(text string, rewrite bool, visit func(m linkMatch) string) string {
+	return walkMarkdownProse(text, rewrite, func(seg string) string {
+		return walkProseConversationLinks(seg, rewrite, visit)
+	})
+}
+
+// walkMarkdownProse 分段处理代码围栏外的正文，行内代码的起止只在同一段内配对。
+func walkMarkdownProse(text string, rewrite bool, prose func(string) string) string {
 	fences := codeFenceRe.FindAllStringIndex(text, -1)
+	if len(fences) == 0 {
+		return prose(text)
+	}
 	var b strings.Builder
 	at := 0
 	for _, f := range fences {
 		if f[0] > at {
-			seg := walkProseConversationLinks(text[at:f[0]], rewrite, visit)
+			seg := prose(text[at:f[0]])
 			if rewrite {
 				b.WriteString(seg)
 			}
@@ -143,7 +153,7 @@ func walkConversationLinks(text string, rewrite bool, visit func(m linkMatch) st
 		at = f[1]
 	}
 	if at < len(text) {
-		seg := walkProseConversationLinks(text[at:], rewrite, visit)
+		seg := prose(text[at:])
 		if rewrite {
 			b.WriteString(seg)
 		}

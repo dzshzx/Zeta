@@ -305,7 +305,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	}
 	read := readHistoryWithLedger(fresh.res, fresh.file, c.session, "h", false, c.deps.Store.PeerLedger)
 	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
-	c.convLinks = applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)
+	c.convLinks = c.applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)
 	c.r = read.reducer
 	c.usage = usage.New()
 	c.takeHistory(read, fresh.file, true)
