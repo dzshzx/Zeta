@@ -17,11 +17,8 @@ func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 	if thinking == nil {
 		return
 	}
-	*thinking = *answer
-	thinking.FontSize, thinking.Text, thinking.Strong = widget.SizeBodyM, k.Secondary, k.Secondary
-	thinking.CodeSize = widget.SizeBodyS / widget.SizeBodyM
-	thinking.InlineCodeSize = max(0.85, widget.SizeBodyXS/widget.SizeBodyM)
-	thinking.CodeBlockPadding = 14.0 / widget.SizeBodyM
+	*thinking = widget.MarkdownBaseTheme(c, widget.SizeBodyM)
+	thinking.Text, thinking.Strong = k.Secondary, k.Secondary
 }
 
 type codeCopyKey struct{}
