@@ -76,6 +76,7 @@ type HistoryEvent struct {
 type HistoryResult struct {
 	Cwd                 string // 客户端未提供工作目录时，从会话记录恢复的绝对路径。
 	Title               string
+	TitleCustom         bool // Title 来自用户手动改名（custom-title），自动重评不得覆盖
 	Preview             string
 	Stale               bool
 	Skipped             int
@@ -236,8 +237,16 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 	c.do(func() {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
-		if needTitle && c.title == "" && c.session == c.openedSession {
-			c.title, c.preview = res.Title, cmp.Or(res.Preview, c.preview)
+		if needTitle && c.session == c.openedSession {
+			if c.title == "" {
+				c.title, c.preview = res.Title, cmp.Or(res.Preview, c.preview)
+			}
+			if res.TitleCustom {
+				c.userRenamed = true
+				c.autoName = nil
+			} else if !c.userRenamed && c.def().Caps().AutoTitleReeval && c.title != "" && c.autoName == nil {
+				c.autoName = &autoTitle{titled: true}
+			}
 		}
 		if c.session == c.openedSession {
 			c.restoreHistoryCwd(res.Cwd)
@@ -315,6 +324,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 		return
 	}
 	c.restoreHistoryCwd(fresh.res.Cwd)
+	c.applyExternalTitle(fresh.res.Title, fresh.res.TitleCustom, fresh.res.Preview)
 	read := readHistoryWithLedger(fresh.res, fresh.file, c.session, "h", false, c.deps.Store.PeerLedger)
 	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
 	c.convLinks = c.applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)

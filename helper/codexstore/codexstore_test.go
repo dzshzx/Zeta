@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -518,5 +519,43 @@ func TestReadTimelineEffortModes(t *testing.T) {
 		if err != nil || tl.Model != "astra" || tl.Effort != mode || tl.Speed != "priority" {
 			t.Fatalf("恢复 %q 失败：%+v，%v", mode, tl, err)
 		}
+	}
+}
+
+func TestReadTitleFallsBackToSQLiteAndRenameSyncs(t *testing.T) {
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("sqlite3 not available")
+	}
+	codexDir := t.TempDir()
+	dbPath := filepath.Join(codexDir, "state_5.sqlite")
+	setup := `
+CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT NOT NULL DEFAULT '');
+INSERT INTO threads (id, name, title) VALUES
+  ('` + testSID1 + `', 'SQLite 标题', '首句投影'),
+  ('` + testSID2 + `', NULL, '仅首句不应作为标题');
+`
+	cmd := exec.Command(sqliteBin, dbPath)
+	cmd.Stdin = strings.NewReader(setup)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("init state_5.sqlite: %v (%s)", err, out)
+	}
+
+	if got := ReadTitle(codexDir, testSID1); got != "SQLite 标题" {
+		t.Fatalf("SQLite 兜底标题 = %q，应为 SQLite 标题", got)
+	}
+	if got := ReadTitle(codexDir, testSID2); got != "" {
+		t.Fatalf("threads.name 为空时不应读取 threads.title，got %q", got)
+	}
+
+	if err := Rename(codexDir, testSID1, "更新后标题"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if got := ReadTitle(codexDir, testSID1); got != "更新后标题" {
+		t.Fatalf("session_index 应覆盖 SQLite：got %q", got)
+	}
+	out, err := exec.Command(sqliteBin, dbPath, "SELECT name FROM threads WHERE id='"+testSID1+"';").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "更新后标题" {
+		t.Fatalf("Rename 未同步 state_5.sqlite：out=%q err=%v", string(out), err)
 	}
 }

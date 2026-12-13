@@ -158,11 +158,15 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
-	return cfg.SetLocal(ctx, coreClient, cfg.DeviceSettings(store, p.Backend), cwd, supportsAutoCompact, cfg.LocalPatch{
+	res, err := cfg.SetLocal(ctx, coreClient, cfg.DeviceSettings(store, p.Backend), cwd, supportsAutoCompact, cfg.LocalPatch{
 		AutoCompact:    p.AutoCompact,
 		CompactPercent: p.CompactPercent,
 		AutoTitle:      p.AutoTitle,
 	})
+	if err == nil {
+		c.Do(func() { c.hub.ApplyOptions(p.Backend) })
+	}
+	return res, err
 }
 
 func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {

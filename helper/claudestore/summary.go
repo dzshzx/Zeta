@@ -23,14 +23,15 @@ type ReplyMark struct {
 
 // Summary 是 Claude Code 会话记录的概要。
 type Summary struct {
-	ID      string
-	File    string
-	Cwd     any
-	Title   string
-	Preview string
-	Updated int64
-	Created int64
-	Replied int64
+	ID          string
+	File        string
+	Cwd         any
+	Title       string
+	TitleCustom bool
+	Preview     string
+	Updated     int64
+	Created     int64
+	Replied     int64
 }
 
 // LiteBytes：概要读记录的开头和结尾各最多这么多字节。
@@ -82,14 +83,15 @@ func Summarize(path string, known *ReplyMark) (Summary, bool, error) {
 	updated := fsutil.Millis(fsutil.MtimeOf(fi))
 	created := cmp.Or(s.created, updated)
 	return Summary{
-		ID:      SessionID(path),
-		File:    path,
-		Cwd:     fsutil.OrValue(s.cwd, ""),
-		Title:   title,
-		Preview: fsutil.RunePrefix(preview, 200),
-		Updated: updated,
-		Created: created,
-		Replied: s.replied,
+		ID:          SessionID(path),
+		File:        path,
+		Cwd:         fsutil.OrValue(s.cwd, ""),
+		Title:       title,
+		TitleCustom: s.custom != "",
+		Preview:     sessionproto.CleanTitle(preview),
+		Updated:     updated,
+		Created:     created,
+		Replied:     s.replied,
 	}, true, nil
 }
 

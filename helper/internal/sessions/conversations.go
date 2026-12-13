@@ -77,6 +77,7 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 			SessionFile:    func(session string) string { return e.SessionFile(session) },
 			SessionHarness: func(session, file string) string { return harness.OpenHarness(e, session, file).Name() },
 			Rename:         harness.RenameSession,
+			SessionTitle:   harness.SessionTitle,
 			SessionImage:   func(file, ref string) (conv.Image, error) { return ConvImage(e, file, ref) },
 			SessionTitles:  func(cwd string) []string { return SessionTitles(e, cwd) },
 			Windows:        windows,

@@ -59,6 +59,12 @@ func (b *bridge) newTurnStream() *turnStream {
 
 // handleServerNotify 处理 app-server 的通知。Codex 终端界面不显示的通知这里也不管（见 codex-rs/tui/src/chatwidget/protocol.rs）。
 func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
+	if tid := threadIDFromParams(params); tid != "" {
+		if tt, ok := b.titleThreads[tid]; ok {
+			b.onTitleThreadNotify(tt, method, params)
+			return
+		}
+	}
 	if method == "serverRequest/resolved" {
 		b.onRequestResolved(params)
 		return

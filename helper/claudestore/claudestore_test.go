@@ -184,3 +184,31 @@ func TestReadTitleIgnoresHalfLineAndPrefersCustom(t *testing.T) {
 		t.Fatalf("the half line: %q", got)
 	}
 }
+
+func TestSummarizeSquashesPreviewAndMarksCustomTitle(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "dddddddd-1111-4222-8333-444444444444.jsonl")
+	lines := strings.Join([]string{
+		`{"type":"user","cwd":"/repo","uuid":"u1","timestamp":"2026-12-06T10:00:00Z","message":{"content":"第一行\n\n  第二行\t第三列"}}`,
+		`{"type":"ai-title","aiTitle":"自动标题"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(file, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, ok, err := Summarize(file, nil)
+	if err != nil || !ok {
+		t.Fatalf("Summarize: ok=%v err=%v", ok, err)
+	}
+	if sum.Preview != "第一行 第二行 第三列" {
+		t.Fatalf("Preview 未压单行：%q", sum.Preview)
+	}
+	if sum.Title != "自动标题" || sum.TitleCustom {
+		t.Fatalf("仅 ai-title 时 TitleCustom 应为 false：%+v", sum)
+	}
+	if err := Rename(file, "手工标题"); err != nil {
+		t.Fatal(err)
+	}
+	sum, ok, err = Summarize(file, nil)
+	if err != nil || !ok || sum.Title != "手工标题" || !sum.TitleCustom {
+		t.Fatalf("custom-title 时 TitleCustom 应为 true：%+v err=%v", sum, err)
+	}
+}
