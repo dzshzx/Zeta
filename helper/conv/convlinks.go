@@ -8,7 +8,7 @@ import (
 )
 
 type convLinkStamp struct {
-	text string
+	text, cwd, home string
 }
 
 func convLinkBaseText(it *transcript.Item) (string, bool) {
@@ -28,11 +28,12 @@ func convLinkBaseText(it *transcript.Item) (string, bool) {
 	}
 }
 
-func rewriteLinksWithMap(base string, exists map[string]bool) (string, []sessionproto.ConversationLink) {
-	rewritten, links := sessionproto.RewriteConversationLinks(base, func(id string) bool {
+func (base convLinkStamp) rewrite(exists map[string]bool) (string, []sessionproto.ConversationLink) {
+	files := sessionproto.RewriteMarkdownFileLinks(base.text, base.cwd, base.home)
+	rewritten, links := sessionproto.RewriteConversationLinks(files, func(id string) bool {
 		return exists[id]
 	})
-	if len(links) == 0 || rewritten == base {
+	if rewritten == base.text {
 		return "", links
 	}
 	return rewritten, links
@@ -51,7 +52,7 @@ func statSessionExists(ids []string, sessionFileFn func(string) string) map[stri
 
 // applyHistoryConversationLinks 对从会话记录归约出的已定稿回答与思考套用读历史时预采集的会话存在性映射。
 // sessionExists 为 nil（未在 I/O 边界预采集）时返回 nil，交由主循环异步核对。
-func applyHistoryConversationLinks(items []*transcript.Item, sessionExists map[string]bool) map[*transcript.Item]convLinkStamp {
+func (c *Conversation) applyHistoryConversationLinks(items []*transcript.Item, sessionExists map[string]bool) map[*transcript.Item]convLinkStamp {
 	if sessionExists == nil {
 		return nil
 	}
@@ -61,16 +62,15 @@ func applyHistoryConversationLinks(items []*transcript.Item, sessionExists map[s
 		if !ok {
 			continue
 		}
-		stamps[it] = convLinkStamp{text: base}
-		if rendered, links := rewriteLinksWithMap(base, sessionExists); len(links) > 0 {
-			it.SetConversationLinks(rendered, links)
-		}
+		stamp := convLinkStamp{text: base, cwd: c.cwd, home: c.deps.Store.Home}
+		stamps[it] = stamp
+		it.SetConversationLinks(stamp.rewrite(sessionExists))
 	}
 	return stamps
 }
 
 func (c *Conversation) mergeHistoryConversationLinks(items []*transcript.Item, sessionExists map[string]bool) {
-	if linkStamps := applyHistoryConversationLinks(items, sessionExists); linkStamps != nil {
+	if linkStamps := c.applyHistoryConversationLinks(items, sessionExists); linkStamps != nil {
 		if c.convLinks == nil {
 			c.convLinks = linkStamps
 		} else {
@@ -79,8 +79,7 @@ func (c *Conversation) mergeHistoryConversationLinks(items []*transcript.Item, s
 	}
 }
 
-// syncConversationLinks 在每次 flush 时检查新定稿且正文含 conversation:// 链接的回答与思考条目，
-// 异步在主机上核对目标会话是否存在，并回写 RenderedText 与 ConversationLinks。
+// syncConversationLinks 在回答和思考定稿后解析文件链接，异步核对引用的会话是否存在。
 func (c *Conversation) syncConversationLinks() {
 	if c.convLinks == nil {
 		c.convLinks = map[*transcript.Item]convLinkStamp{}
@@ -104,24 +103,20 @@ func (c *Conversation) syncConvLinkItem(it *transcript.Item) {
 	if !ok {
 		return
 	}
-	if st, seen := c.convLinks[it]; seen && st.text == base {
+	stamp := convLinkStamp{text: base, cwd: c.cwd, home: c.deps.Store.Home}
+	if st, seen := c.convLinks[it]; seen && st == stamp {
 		return
 	}
-	c.convLinks[it] = convLinkStamp{text: base}
+	c.convLinks[it] = stamp
 	ids := sessionproto.ExtractConversationLinkIDs(base)
-	if len(ids) == 0 {
-		it.SetConversationLinks("", nil)
+	if len(ids) == 0 || c.deps.Store.SessionFile == nil {
+		it.SetConversationLinks(stamp.rewrite(nil))
 		return
 	}
-	if c.deps.Store.SessionFile == nil {
-		rendered, links := rewriteLinksWithMap(base, nil)
-		it.SetConversationLinks(rendered, links)
-		return
-	}
-	c.statConversationLinksAsync(it, base, ids)
+	c.statConversationLinksAsync(it, stamp, ids)
 }
 
-func (c *Conversation) statConversationLinksAsync(it *transcript.Item, origBase string, ids []string) {
+func (c *Conversation) statConversationLinksAsync(it *transcript.Item, stamp convLinkStamp, ids []string) {
 	sessionFileFn := c.deps.Store.sessionFile
 	c.bg.Add(1)
 	go func() {
@@ -129,11 +124,10 @@ func (c *Conversation) statConversationLinksAsync(it *transcript.Item, origBase 
 		exists := statSessionExists(ids, sessionFileFn)
 		c.do(func() {
 			curBase, ok := convLinkBaseText(it)
-			if !ok || curBase != origBase {
+			if !ok || curBase != stamp.text || c.convLinks[it] != stamp {
 				return
 			}
-			rendered, links := rewriteLinksWithMap(curBase, exists)
-			if it.SetConversationLinks(rendered, links) {
+			if it.SetConversationLinks(stamp.rewrite(exists)) {
 				c.changed()
 			}
 		})

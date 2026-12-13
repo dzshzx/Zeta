@@ -1,0 +1,34 @@
+package sessionproto
+
+import "testing"
+
+func TestRewriteMarkdownFileLinks(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"[最新候选 ZIP](module/release/build.zip)", "[最新候选 ZIP](file:///work/p/module/release/build.zip)"},
+		{"[包](./a.zip) [说明](../README.md#L3)", "[包](file:///work/p/a.zip) [说明](file:///work/README.md)"},
+		{"[包](a%20b+c.zip)", "[包](file:///work/p/a%20b+c.zip)"},
+		{"[包](<~/下载/a (1).zip> \"标题\")", "[包](<file:///home/u/%E4%B8%8B%E8%BD%BD/a%20%281%29.zip> \"标题\")"},
+		{"[`a.zip`](/tmp/a(1).zip)", "[`a.zip`](file:///tmp/a%281%29.zip)"},
+		{"`[示例](a.zip)`\n```\n[示例](a.zip)\n```\n[包](a.zip)", "`[示例](a.zip)`\n```\n[示例](a.zip)\n```\n[包](file:///work/p/a.zip)"},
+	} {
+		if got := RewriteMarkdownFileLinks(tc.src, "/work/p", "/home/u"); got != tc.want {
+			t.Errorf("改写 %q 得到 %q，期望 %q", tc.src, got, tc.want)
+		}
+	}
+}
+
+func TestMarkdownFileLinksSkipNonFiles(t *testing.T) {
+	for _, src := range []string{
+		"~~~md\n[示例](a.zip)\n~~~", "![图](a.png)", "\\[示例](a.zip)", "[网址](https://example.org/a.zip)", "[网址](//example.org/a.zip)",
+		"[文件](file:///tmp/a.zip#L3)", "[会话](conversation://deadbeef)", "[跳转](#标题)", "[查询](?a=b)",
+		"[链接](javascript:alert(1))", "[链接](intent:open)", "[链接](data:text/plain,a)", "[链接](a%0Ab.zip)",
+	} {
+		if got := RewriteMarkdownFileLinks(src, "/work", "/home/u"); got != src {
+			t.Errorf("误改 %q 为 %q", src, got)
+		}
+	}
+	const src = "[文件](out/a.zip) [家目录](~/a.zip)"
+	if got := RewriteMarkdownFileLinks(src, "", ""); got != src {
+		t.Errorf("缺少工作目录和家目录时误改为 %q", got)
+	}
+}
