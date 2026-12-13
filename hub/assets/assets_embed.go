@@ -7,14 +7,14 @@ import "embed"
 //go:embed gen/licenses gen/ratex
 var files embed.FS
 
-//go:embed gen/fonts/ZetaSC-VF.ttc
-var zetaFontData []byte
+//go:embed gen/fonts/MiSansVF.ttf
+var misansFontData []byte
 
 func IsEmbedded() bool { return true }
 
 func readFallback(name string) ([]byte, error) {
-	if name == "fonts/ZetaSC-VF.ttc" {
-		return zetaFontData, nil
+	if name == "fonts/MiSansVF.ttf" {
+		return misansFontData, nil
 	}
 	return files.ReadFile("gen/" + name)
 }

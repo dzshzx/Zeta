@@ -1,9 +1,7 @@
 package com.dzshzx.zeta.ui.components
 
-import androidx.compose.ui.text.font.FontListFontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ZetaFontsTest {
@@ -17,23 +15,7 @@ class ZetaFontsTest {
     }
 
     @Test
-    fun sansAndMonoExposeExpectedTtcIndicesAndWeights() {
-        val sans = ZetaSansFont as FontListFontFamily
-        val mono = MonoFont as FontListFontFamily
-        val expectedWeights =
-            listOf(
-                FontWeight.Normal,
-                FontWeight.Medium,
-                ZetaFontWeight.Emphasis,
-                FontWeight.SemiBold,
-                FontWeight.Bold,
-                FontWeight.ExtraBold,
-                FontWeight.Black,
-            )
-
-        assertEquals(expectedWeights, sans.fonts.map { it.weight })
-        assertEquals(expectedWeights, mono.fonts.map { it.weight })
-        assertTrue(sans.fonts.all { (it as ZetaTtcFont).ttcIndex == 0 })
-        assertTrue(mono.fonts.all { (it as ZetaTtcFont).ttcIndex == 1 })
+    fun monoUsesSystemMonospace() {
+        assertEquals(FontFamily.Monospace, MonoFont)
     }
 }

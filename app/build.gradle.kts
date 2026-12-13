@@ -1,14 +1,4 @@
-import java.io.InputStream
-import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URI
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.time.Duration
-import java.util.HexFormat
 import javax.inject.Inject
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
@@ -451,18 +441,6 @@ tasks.withType<Test>().configureEach {
             listOf("-Dzeta.programs.zeta-hub=" + zetaHubDir.get().asFile.resolve("zeta-hub").path)
         },
     )
-    val zetaFontsDir = zetaFonts.flatMap { it.outputDir }
-    inputs
-        .dir(zetaFontsDir)
-        .withPropertyName("zetaFonts")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    jvmArgumentProviders.add(
-        CommandLineArgumentProvider {
-            listOf(
-                "-Dzeta.fonts.ttc=" + zetaFontsDir.get().asFile.resolve("fonts/ZetaSC-VF.ttc").path,
-            )
-        },
-    )
     inputs
         .dir("../tools/fake-claude")
         .withPropertyName("fakeClaude")
@@ -514,7 +492,6 @@ tasks.withType<Test>().configureEach {
 
 androidComponents {
     onVariants { variant ->
-        variant.androidResources.noCompress.add("ttc")
         variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
         goPrograms.values.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, GoProgramTask::outputDir)
@@ -610,116 +587,6 @@ abstract class AssetFileTask : DefaultTask() {
     }
 }
 
-/**
- * 下载并校验跨端内置可变字体 ZetaSC-VF.ttc（与 hub/scripts/assets.sh 共用 ~/.cache/zeta-assets/ 缓存）， 写入 generated
- * assets 的 fonts/ZetaSC-VF.ttc 供 Android 加载 ttcIndex=0/1。
- */
-@CacheableTask
-abstract class ZetaFontsTask : DefaultTask() {
-    @get:Input abstract val version: Property<String>
-
-    @get:Input abstract val sha256: Property<String>
-
-    @get:Internal abstract val cacheDir: DirectoryProperty
-
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun fetch() {
-        val ver = version.get()
-        val want = sha256.get()
-        val cache = cacheDir.get().asFile.apply { mkdirs() }
-        val cached = File(cache, "ZetaSC-VF-v$ver.ttc")
-        val out = outputDir.get().asFile
-        out.deleteRecursively()
-        val dst = File(out, "fonts/ZetaSC-VF.ttc").apply { parentFile.mkdirs() }
-
-        // 缓存命中时单遍拷贝并同步校验，校验不过再删缓存走下载；避免先算哈希再拷贝双倍读盘
-        if (cached.isFile) {
-            val tmpOut = Files.createTempFile(dst.parentFile.toPath(), "ZetaSC-VF-", ".part")
-            try {
-                val got =
-                    cached.inputStream().use { input ->
-                        Files.newOutputStream(tmpOut).use { output -> copyAndSha256(input, output) }
-                    }
-                if (got == want) {
-                    moveAtomically(tmpOut, dst.toPath())
-                    return
-                }
-                cached.delete()
-            } finally {
-                Files.deleteIfExists(tmpOut)
-            }
-        }
-
-        val url = "https://github.com/dzshzx/zeta-fonts/releases/download/v$ver/ZetaSC-VF.ttc"
-        val part = Files.createTempFile(cache.toPath(), "ZetaSC-VF-v$ver-", ".part")
-        try {
-            val conn =
-                (URI(url).toURL().openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 30_000
-                    readTimeout = 30_000
-                    instanceFollowRedirects = true
-                }
-            val got =
-                try {
-                    val code = conn.responseCode
-                    if (code !in 200..299) {
-                        error("ZetaFontsTask: 下载 $url 返回 HTTP $code")
-                    }
-                    conn.inputStream.use { input ->
-                        Files.newOutputStream(part).use { output -> copyAndSha256(input, output) }
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            if (got != want) {
-                error("ZetaFontsTask: 下载的 $url 校验不匹配（得到 $got，期望 $want）")
-            }
-            moveAtomically(part, cached.toPath())
-        } finally {
-            Files.deleteIfExists(part)
-        }
-        Files.copy(cached.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING)
-    }
-
-    private fun copyAndSha256(input: InputStream, output: OutputStream): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(1 shl 16)
-        while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            md.update(buf, 0, n)
-            output.write(buf, 0, n)
-        }
-        return HexFormat.of().formatHex(md.digest())
-    }
-
-    private fun moveAtomically(src: Path, dst: Path) {
-        try {
-            Files.move(
-                src,
-                dst,
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-}
-
-val zetaFonts =
-    tasks.register<ZetaFontsTask>("zetaFonts") {
-        version.set(libs.versions.zeta.fonts)
-        sha256.set(libs.versions.zetaFontsSha256)
-        val xdg = providers.environmentVariable("XDG_CACHE_HOME").orNull?.takeIf { it.isNotBlank() }
-        val baseCache =
-            if (xdg != null) File(xdg) else File(System.getProperty("user.home"), ".cache")
-        cacheDir.set(File(baseCache, "zeta-assets"))
-        outputDir.set(layout.buildDirectory.dir("generated/zeta-fonts"))
-    }
-
 val assetFiles: List<TaskProvider<AssetFileTask>> =
     listOf(
         tasks.register<AssetFileTask>("zetaLicense") {
@@ -734,7 +601,6 @@ androidComponents {
         assetFiles.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, AssetFileTask::outputDir)
         }
-        variant.sources.assets?.addGeneratedSourceDirectory(zetaFonts, ZetaFontsTask::outputDir)
     }
 }
 

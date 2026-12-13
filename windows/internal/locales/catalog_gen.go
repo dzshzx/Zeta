@@ -4985,6 +4985,20 @@ func (msgs Messages) AboutCreditCoui() string {
 	return Catalog.Format(msgs.locale, "aboutCreditCoui", nil)
 }
 
+// AboutCreditMisans says "桌面端界面使用的可变字体（MiSans 字体知识产权许可协议）"
+// in the language the app shows.
+//
+// 关于页鸣谢里小米 MiSans 字体的介绍。
+func AboutCreditMisans() string { return In(i18n.Locale()).AboutCreditMisans() }
+
+// AboutCreditMisans says "桌面端界面使用的可变字体（MiSans 字体知识产权许可协议）"
+// in the language of msgs.
+//
+// 关于页鸣谢里小米 MiSans 字体的介绍。
+func (msgs Messages) AboutCreditMisans() string {
+	return Catalog.Format(msgs.locale, "aboutCreditMisans", nil)
+}
+
 // AboutCreditRatex says "用于渲染回答中的数学公式，与手机版相同（MIT）"
 // in the language the app shows.
 //

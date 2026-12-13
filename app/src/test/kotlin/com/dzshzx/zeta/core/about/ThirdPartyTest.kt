@@ -179,17 +179,12 @@ class ThirdPartyTest {
             ThirdParty.RATEX_VERSION,
             maven.single { "io.github.erweixin:ratex-android" in it.artifacts }.version,
         )
-        assertEquals(
-            "升级 zeta-fonts 后需同步更新 ThirdParty.BUNDLED 中 ZetaSC-VF 的版本",
-            versions["zeta-fonts"],
-            ThirdParty.BUNDLED.single { it.name == "ZetaSC-VF" }.version,
-        )
     }
 
     @Test
     fun katexFontsMatch() {
-        val shipped = app.assets.list("fonts").orEmpty().filter { it.startsWith("KaTeX_") }.sorted()
-        assertEquals(ThirdParty.KATEX_FONTS.sorted(), shipped)
+        val shipped = app.assets.list("fonts").orEmpty().sorted()
+        assertEquals("assets/fonts/ 应仅含 RaTeX 的 KaTeX 字体", ThirdParty.KATEX_FONTS.sorted(), shipped)
         val listed =
             ThirdParty.BUNDLED.single { it.name == "KaTeX 字体" }.copyright.joinToString("\n")
         for (font in shipped) {
@@ -201,41 +196,6 @@ class ThirdPartyTest {
                         .trim()
                 }) {
                 assertTrue("$font 的版权人 $holder 不在条目里", holder.isNotBlank() && holder in listed)
-            }
-        }
-    }
-
-    @Test
-    fun zetaFontsMatches() {
-        val entry = ThirdParty.BUNDLED.single { it.name == "ZetaSC-VF" }
-        val ttcPath = checkNotNull(System.getProperty("zeta.fonts.ttc")) { "未设置 -Dzeta.fonts.ttc" }
-        val shipped = asset("fonts/ZetaSC-VF.ttc")
-        assertEquals(
-            "APK assets 中 fonts/ZetaSC-VF.ttc 大小应与构建产物一致",
-            File(ttcPath).length(),
-            shipped.size.toLong(),
-        )
-        val faces = FontNames.readCollection(shipped)
-        assertEquals("ZetaSC-VF.ttc 应含 2 个字族（Zeta Sans SC / Zeta Mono SC）", 2, faces.size)
-        assertEquals(listOf("Zeta Sans SC", "Zeta Mono SC"), faces.map { it[1] })
-        val majorMinor = entry.version.split(".").take(2).joinToString(".")
-        val listed = entry.copyright.joinToString("\n")
-        for (names in faces) {
-            assertTrue(
-                "版本号 ${names[5]} 与登记版本 ${entry.version} 不符",
-                names[5].orEmpty().startsWith("Version $majorMinor"),
-            )
-            for (holder in
-                listOf(
-                    "Adobe",
-                    "Inter Project Authors",
-                    "Maple Mono Project Authors",
-                    "Zeta Fonts Contributors",
-                )) {
-                assertTrue(
-                    "${names[1]} 版权行缺少 $holder",
-                    holder in names[0].orEmpty() && holder in listed,
-                )
             }
         }
         val resFonts = File(repo, "app/src/main/res/font").list().orEmpty().toSet()
@@ -296,20 +256,18 @@ private data class GoMod(
     }
 }
 
-/** 读 TrueType 字体（单文件或 TTC 集合）的 name 表（Windows 平台的 UTF-16 记录）：0 是版权，1 是族名，5 是版本。 */
+/** 读 TrueType 字体的 name 表（Windows 平台的 UTF-16 记录）：0 是版权，5 是版本。 */
 private object FontNames {
-    fun read(font: ByteArray, sfntOffset: Int = 0): Map<Int, String> {
-        require(sfntOffset >= 0 && sfntOffset.toLong() + 12L <= font.size) {
-            "sfnt 偏移越界：$sfntOffset（文件长度 ${font.size}）"
-        }
+    fun read(font: ByteArray): Map<Int, String> {
+        require(font.size >= 12) { "sfnt 文件过短（长度 ${font.size}）" }
         val buffer = ByteBuffer.wrap(font)
-        val tables = buffer.getShort(sfntOffset + 4).toInt() and 0xFFFF
-        require(sfntOffset.toLong() + 12L + 16L * tables <= font.size) {
+        val tables = buffer.getShort(4).toInt() and 0xFFFF
+        require(12L + 16L * tables <= font.size) {
             "sfnt 表目录越界（tables=$tables，文件长度 ${font.size}）"
         }
         val record =
             (0 until tables)
-                .map { sfntOffset + 12 + 16 * it }
+                .map { 12 + 16 * it }
                 .firstOrNull { String(font, it, 4, Charsets.US_ASCII) == "name" }
                 ?: error("字体缺少 name 表")
         val table = Integer.toUnsignedLong(buffer.getInt(record + 8))
@@ -333,24 +291,5 @@ private object FontNames {
                 names.putIfAbsent(id, String(font, start.toInt(), length, Charsets.UTF_16BE))
         }
         return names
-    }
-
-    fun readCollection(ttc: ByteArray): List<Map<Int, String>> {
-        if (ttc.size >= 4 && String(ttc, 0, 4, Charsets.US_ASCII) == "ttcf") {
-            require(ttc.size >= 12) { "截断的 TTC 文件（长度 ${ttc.size}）" }
-            val buffer = ByteBuffer.wrap(ttc)
-            val count = Integer.toUnsignedLong(buffer.getInt(8))
-            require(count > 0 && 12L + 4L * count <= ttc.size) {
-                "TTC 子字体数量异常：$count（文件长度 ${ttc.size}）"
-            }
-            return (0 until count.toInt()).map { i ->
-                val offset = Integer.toUnsignedLong(buffer.getInt(12 + 4 * i))
-                require(offset >= 12L && offset + 12L <= ttc.size) {
-                    "TTC 子字体 #$i 偏移越界：$offset"
-                }
-                read(ttc, offset.toInt())
-            }
-        }
-        return listOf(read(ttc))
     }
 }

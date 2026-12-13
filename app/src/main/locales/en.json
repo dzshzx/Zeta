@@ -2182,7 +2182,6 @@
   "thirdPartyXCryptoNote": "Cryptography library maintained by the Go team. zeta-hub uses its SSH client to connect to remote hosts directly (key exchange, host signature checks, channels). Statically linked into lib/arm64-v8a/libzeta_hub.so.",
   "thirdPartyXImageNote": "Image codecs and scaling library maintained by the Go team. zeta-hub uses it when processing chat image attachments (BMP, WebP, and resizing). Statically linked into lib/arm64-v8a/libzeta_hub.so.",
   "thirdPartyCouiNote": "The long-press menu gesture handling (open the menu only after a still press for the full long-press timeout, without swallowing ordinary taps) was copied from COUI 2 and rewritten; used under Apache-2.0.",
-  "thirdPartyZetaFontsNote": "Bundled variable fonts (Zeta Sans SC and Zeta Mono SC, combining Inter v4.1, Maple Mono Normal NL v7.9, and Noto Sans SC VF v2.004).",
   "thirdPartyKatexFonts": "KaTeX fonts",
   "thirdPartyWithRatex": "Bundled with RaTeX {version}",
   "thirdPartyKatexNote": "Fonts RaTeX {version} uses to typeset formulas, packed into assets/fonts/ with its AAR ({count} KaTeX_*.ttf files), unmodified.",
