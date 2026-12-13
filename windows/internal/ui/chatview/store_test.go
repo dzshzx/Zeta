@@ -359,3 +359,221 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 		t.Fatalf("切回 s1 应首帧立即呈现缓存的 Diff：added=%+v ok=%v texts=%q", added, ok, tt1Back.Texts())
 	}
 }
+
+func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
+	store := NewToolDetailStore(1 << 20)
+	var mu sync.Mutex
+	var calls int
+	var curDetail string
+
+	makeChat := func() *Chat {
+		ch := New()
+		ch.ExpandWork = true
+		ch.ToolDetails = store
+		ch.ToolDetailScope = func() string { return "srv/s-mcp" }
+		ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+			mu.Lock()
+			calls++
+			txt := curDetail
+			mu.Unlock()
+			return txt, nil, nil
+		}
+		return ch
+	}
+
+	curDetail = "interim queued report"
+	initialStep := items.Step{
+		Kind:           items.Tool,
+		ID:             "mcp-1",
+		Name:           "mcp__srv__run",
+		Title:          "Run MCP job",
+		Icon:           "terminal",
+		Status:         items.ToolSuccess,
+		HasDetail:      true,
+		ResultInDetail: true,
+		DetailVer:      "v1",
+	}
+
+	ch1 := makeChat()
+	ch1.SetItems([]items.Item{{Kind: items.Work, ID: "w-mcp", Steps: []items.Step{initialStep}}})
+	*ch1.flag("step:mcp-1", false) = true
+
+	_ = renderOneFrame(ch1, 800, 900)
+	ch1.detailPending.Wait()
+	tt1 := renderOneFrame(ch1, 800, 900)
+	if !tt1.HasText("interim queued report") {
+		t.Fatal("expected interim report rendered")
+	}
+	mu.Lock()
+	c1 := calls
+	mu.Unlock()
+	if c1 != 1 {
+		t.Fatalf("expected 1 LoadToolDetail call, got %d", c1)
+	}
+
+	// Switching sessions with identical DetailVer="v1" serves from ToolDetailStore (cache hit).
+	ch2 := makeChat()
+	ch2.SetItems([]items.Item{{Kind: items.Work, ID: "w-mcp", Steps: []items.Step{initialStep}}})
+	*ch2.flag("step:mcp-1", false) = true
+	tt2 := renderOneFrame(ch2, 800, 900)
+	ch2.detailPending.Wait()
+	if !tt2.HasText("interim queued report") {
+		t.Fatal("expected cached interim report on ch2")
+	}
+	mu.Lock()
+	c2 := calls
+	mu.Unlock()
+	if c2 != 1 {
+		t.Fatalf("expected cache hit on ch2 with same DetailVer, got calls=%d", c2)
+	}
+
+	// ApplyMCPNotice updates detail keeping Status=ToolSuccess and ResultInDetail=true, advancing DetailVer to "v2".
+	mu.Lock()
+	curDetail = "final MCP completion report"
+	mu.Unlock()
+	updatedStep := initialStep
+	updatedStep.DetailVer = "v2"
+
+	// 1) Live update via PatchSteps on ch1 MUST re-fetch and render final report.
+	if err := ch1.PatchSteps(0, items.StepPatch{
+		ID:      "w-mcp",
+		Updates: []items.StepPatchUpdate{{Index: 0, Step: updatedStep}},
+	}); err != nil {
+		t.Fatalf("PatchSteps: %v", err)
+	}
+	_ = renderOneFrame(ch1, 800, 900)
+	ch1.detailPending.Wait()
+	tt1After := renderOneFrame(ch1, 800, 900)
+	if !tt1After.HasText("final MCP completion report") {
+		t.Fatal("PatchSteps did not re-fetch final MCP report")
+	}
+
+	// 2) Reload / SetItems on ch2 with DetailVer="v2" serves fresh report cleanly.
+	ch2.SetItems([]items.Item{{Kind: items.Work, ID: "w-mcp", Steps: []items.Step{updatedStep}}})
+	_ = renderOneFrame(ch2, 800, 900)
+	ch2.detailPending.Wait()
+	tt2After := renderOneFrame(ch2, 800, 900)
+	if !tt2After.HasText("final MCP completion report") {
+		t.Fatal("SetItems did not render updated DetailVer report")
+	}
+}
+
+func TestDeferredDiffRunningPreviewReFetchesAfterCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		runningV  string
+		completeV string
+		viaSet    bool
+	}{
+		{name: "patch_steps_with_detail_ver", runningV: "r1", completeV: "d2", viaSet: false},
+		{name: "set_items_empty_detail_ver", runningV: "", completeV: "", viaSet: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewToolDetailStore(1 << 20)
+			var mu sync.Mutex
+			var calls int
+			var curDiff *items.Diff
+
+			ch := New()
+			ch.ExpandWork = true
+			ch.ToolDetails = store
+			ch.ToolDetailScope = func() string { return "srv/s-diff" }
+			ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+				mu.Lock()
+				calls++
+				d := curDiff
+				mu.Unlock()
+				return "", d, nil
+			}
+
+			mu.Lock()
+			curDiff = &items.Diff{
+				Path:     "big.go",
+				Numbered: false,
+				Added:    1,
+				Hunks: []items.Hunk{{
+					Lines: []items.Line{{Kind: items.Added, Text: "running preview line"}},
+				}},
+			}
+			mu.Unlock()
+
+			runningStep := items.Step{
+				Kind:      items.Tool,
+				ID:        "edit-1",
+				Name:      "Edit",
+				Title:     "Edit big.go",
+				Path:      "big.go",
+				Icon:      "edit",
+				Status:    items.ToolRunning,
+				DetailVer: tc.runningV,
+				Diff:      &items.Diff{Path: "big.go", Deferred: true, Added: 1},
+			}
+			ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-edit", Steps: []items.Step{runningStep}}})
+			*ch.flag("step:edit-1", false) = true
+			*ch.editOpen("edit-1") = true
+
+			_ = renderOneFrame(ch, 800, 900)
+			ch.detailPending.Wait()
+			_ = renderOneFrame(ch, 800, 900)
+			vRunning := ch.changes["edit-1"]
+			if vRunning == nil || vRunning.change == nil || vRunning.change.Deferred || vRunning.change.Numbered ||
+				len(vRunning.change.Hunks) != 1 || vRunning.change.Hunks[0].Lines[0].Text != "running preview line" {
+				t.Fatalf("expected hydrated running preview diff in changeView, got %+v", vRunning)
+			}
+			// Running diff preview MUST NOT pollute cross-session ToolDetailStore.
+			if store.Len() != 0 {
+				t.Fatalf("running diff preview leaked into ToolDetailStore: len=%d", store.Len())
+			}
+
+			// Step finishes with final numbered diff from structuredPatch.
+			mu.Lock()
+			curDiff = &items.Diff{
+				Path:     "big.go",
+				Numbered: true,
+				Added:    1,
+				Hunks: []items.Hunk{{
+					Lines: []items.Line{{Kind: items.Added, New: 42, Text: "final numbered line 42"}},
+				}},
+			}
+			mu.Unlock()
+
+			doneStep := runningStep
+			doneStep.Status = items.ToolSuccess
+			doneStep.DetailVer = tc.completeV
+			doneStep.Diff = &items.Diff{Path: "big.go", Deferred: true, Numbered: true, Added: 1}
+
+			if tc.viaSet {
+				ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-edit", Steps: []items.Step{doneStep}}})
+			} else {
+				if err := ch.PatchSteps(0, items.StepPatch{
+					ID:      "w-edit",
+					Updates: []items.StepPatchUpdate{{Index: 0, Step: doneStep}},
+				}); err != nil {
+					t.Fatalf("PatchSteps: %v", err)
+				}
+			}
+
+			_ = renderOneFrame(ch, 800, 900)
+			ch.detailPending.Wait()
+			_ = renderOneFrame(ch, 800, 900)
+			vDone := ch.changes["edit-1"]
+			if vDone == nil || vDone.change == nil || vDone.change.Deferred || !vDone.change.Numbered ||
+				len(vDone.change.Hunks) != 1 || vDone.change.Hunks[0].Lines[0].Text != "final numbered line 42" ||
+				vDone.change.Hunks[0].Lines[0].New != 42 {
+				t.Fatalf("expected final numbered diff after completion, got %+v", vDone)
+			}
+			mu.Lock()
+			gotCalls := calls
+			mu.Unlock()
+			if gotCalls < 2 {
+				t.Fatalf("expected re-fetch after running->success transition, got calls=%d", gotCalls)
+			}
+			if d, ok := ch.toolDetails["edit-1"].readyDiff(false, tc.completeV); !ok || d == nil || !d.Numbered {
+				t.Fatalf("changeview readyDiff stale or missing final numbered diff: d=%+v ok=%v", d, ok)
+			}
+			if store.Len() != 1 {
+				t.Fatalf("expected completed diff cached in ToolDetailStore, got len=%d", store.Len())
+			}
+		})
+	}
+}

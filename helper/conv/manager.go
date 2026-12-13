@@ -318,6 +318,14 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		c.applyOptions(client, *r.Options)
 		return nil, nil
 	},
+	"conv.detach_slot": func(c *Conversation, client int, _ request) (any, error) {
+		if cur := c.cursors[client]; cur != nil && cur.slot != "" {
+			cur.slot = ""
+			cur.fence = 0
+			cur.dirty = true
+		}
+		return nil, nil
+	},
 	"conv.send": func(c *Conversation, client int, r request) (any, error) {
 		return c.startSend(client, r.Message)
 	},

@@ -1,7 +1,11 @@
 package transcript
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"hash"
 	"strings"
 	"unicode/utf8"
 )
@@ -46,7 +50,8 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 	}
 	stripImg := stripImageData && stepHasImageData(s)
 	hasHeavy := leanInput && stepHasHeavyPayload(s)
-	if !stripImg && !hasHeavy {
+	needVer := leanInput && stepNeedsDetailVer(s)
+	if !stripImg && !hasHeavy && !needVer {
 		return s
 	}
 	cp := *s
@@ -69,7 +74,65 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 			cp.HasDetail = true
 		}
 	}
+	if leanInput && stepNeedsDetailVer(&cp) {
+		cp.DetailVer = stepDetailVer(s)
+	}
 	return &cp
+}
+
+func stepDetailVer(s *Step) string {
+	h := sha256.New()
+	writeVerBytes(h, []byte(s.Name))
+	writeVerBytes(h, s.Input)
+	writeVerBytes(h, []byte(s.Status))
+	writeVerBytes(h, []byte(s.Result))
+	writeVerBytes(h, []byte(s.ResultCode))
+	if s.ResultInDetail {
+		_, _ = h.Write([]byte{1})
+	} else {
+		_, _ = h.Write([]byte{0})
+	}
+	if s.Diff == nil {
+		_, _ = h.Write([]byte{0})
+	} else {
+		_, _ = h.Write([]byte{1})
+		writeVerBytes(h, []byte(s.Diff.Path))
+		var flags byte
+		for i, on := range []bool{s.Diff.Created, s.Diff.Overwrite, s.Diff.Numbered, s.Diff.Truncated, s.Diff.ReplaceAll, s.Diff.Deferred} {
+			if on {
+				flags |= 1 << i
+			}
+		}
+		_, _ = h.Write([]byte{flags})
+		writeVerInt(h, s.Diff.Added)
+		writeVerInt(h, s.Diff.Removed)
+		writeVerInt(h, s.Diff.LineCount)
+		writeVerInt(h, len(s.Diff.Hunks))
+		for _, hk := range s.Diff.Hunks {
+			writeVerInt(h, len(hk.Lines))
+			for _, ln := range hk.Lines {
+				writeVerBytes(h, []byte(ln.Kind))
+				writeVerBytes(h, []byte(ln.Text))
+				writeVerInt(h, ln.Old)
+				writeVerInt(h, ln.New)
+			}
+		}
+	}
+	sum := h.Sum(nil)
+	return hex.EncodeToString(sum[:4])
+}
+
+func writeVerBytes(h hash.Hash, b []byte) {
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(b)))
+	_, _ = h.Write(lenBuf[:])
+	_, _ = h.Write(b)
+}
+
+func writeVerInt(h hash.Hash, v int) {
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], uint64(v))
+	_, _ = h.Write(buf[:])
 }
 
 // HasLongPhoneArgs 报告 PhoneArgs 是否包含需裁剪的长字段或过长数组。
@@ -272,9 +335,13 @@ func stepHasHeavyPayload(s *Step) bool {
 	return len(s.Input) > 0 || HasLongPhoneArgs(s.Look.PhoneArgs) || stepHasStrippableResult(s) || stepHasDeferrableDiff(s)
 }
 
+func stepNeedsDetailVer(s *Step) bool {
+	return s.Kind == StepTool && (s.HasDetail || s.ResultInDetail || (s.Diff != nil && s.Diff.Deferred))
+}
+
 func itemHasHeavyStep(it *Item) bool {
 	for _, s := range it.Steps {
-		if stepHasHeavyPayload(s) {
+		if stepHasHeavyPayload(s) || stepNeedsDetailVer(s) {
 			return true
 		}
 	}

@@ -139,6 +139,8 @@ private fun JsonObjectBuilder.putLook(look: ToolLook) {
     look.phoneArgs?.let { put("phone_args", it) }
     if (look.path.isNotEmpty()) put("path", look.path)
     if (look.hasDetail) put("has_detail", true)
+    if (look.resultInDetail) put("result_in_detail", true)
+    if (look.detailVer.isNotEmpty()) put("detail_ver", look.detailVer)
 }
 
 private fun imageRefJson(image: ImageRef): JsonObject {

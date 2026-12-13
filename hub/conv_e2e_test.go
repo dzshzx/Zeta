@@ -558,3 +558,100 @@ func (e *e2e) flush(t *testing.T) {
 		}
 	}
 }
+
+func TestForegroundActiveConvBackgroundAndReconnectThroughCore(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real core e2e")
+	}
+	e := newE2E(t, `{"steps":[{"text":"前半"},{"wait":"go","ms":20000},{"text":"后半"}]}`+"\n"+`{"steps":[{"text":"二号答"}]}`+"\n")
+	h := e.hub
+	h.SetTrackRunning(true)
+
+	const idBFile = "bbbbbbbb-0000-4000-8000-000000000022"
+	dir := filepath.Join(e.server.Home, ".claude/projects/-w")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, idBFile+".jsonl"),
+		[]byte(`{"type":"user","cwd":"`+e.server.Home+`","sessionId":"`+idBFile+`","message":{"role":"user","content":"旧消息"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var evMu sync.Mutex
+	var idA, idB string
+	var fgATurnAnswer string
+	var fgATurnFinished bool
+
+	h.OnConvEvent(func(ev ConvEvent) {
+		evMu.Lock()
+		defer evMu.Unlock()
+		if idA != "" && ev.ConvID == idA && ev.Type == EventTurnFinished {
+			fgATurnAnswer = ev.Answer
+			fgATurnFinished = true
+		}
+	})
+
+	h.Start()
+	e.until(t, "远端连上且 session B 列出", func() bool {
+		return len(h.Hosts()) > 0 && h.Hosts()[0].Hostname != "" && find(h, idBFile).ID != ""
+	})
+	backendID := h.Hosts()[0].ID
+
+	evMu.Lock()
+	idA = h.NewChat()
+	evMu.Unlock()
+	e.until(t, "A 打开就绪", func() bool {
+		c := h.Conv(idA)
+		return c != nil && !c.Opening && c.Conv != nil && c.Conv.Opened()
+	})
+
+	// Start active turn on A; wait until A is busy with "前半".
+	e.send(t, "问A")
+	e.until(t, "A 正在回答且收到前半", func() bool {
+		c := h.Conv(idA)
+		if c == nil || c.Conv == nil || !c.Conv.Busy() {
+			return false
+		}
+		for _, it := range c.Conv.Items() {
+			if strings.Contains(it.Text, "前半") {
+				return true
+			}
+		}
+		return false
+	})
+
+	// Switch to B in foreground while A stays active in background.
+	idB = h.OpenSession(find(h, idBFile))
+	e.until(t, "B 在前台就绪，A 仍在后台忙碌", func() bool {
+		ca, cb := h.Conv(idA), h.Conv(idB)
+		return h.ForegroundID() == idB && cb != nil && !cb.Opening && cb.Conv != nil && cb.Conv.Connected() &&
+			ca != nil && !ca.Opening && ca.Conv != nil && ca.Conv.Busy()
+	})
+
+	// Drop SSH/serve connection while A is active background & B is foreground, then wait for reconnect.
+	dialed := e.server.Dialed()
+	e.server.DropAll()
+	e.until(t, "断线重连后 A 与 B 都恢复连接且无错误", func() bool {
+		if e.server.Dialed() <= dialed {
+			return false
+		}
+		ca, cb := h.Conv(idA), h.Conv(idB)
+		return ca != nil && ca.Conv != nil && ca.Conv.Connected() && h.ConvLinkProblem(idA) == "" &&
+			cb != nil && cb.Conv != nil && cb.Conv.Connected() && h.ConvLinkProblem(idB) == ""
+	})
+
+	// Unblock fakeclaude for A; background A must receive "后半" and finish turn cleanly!
+	marks := filepath.Join(e.server.Home, ".local/bin/marks")
+	if err := os.MkdirAll(marks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(marks, "go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = backendID
+	e.until(t, "后台 A 收到后半并完成轮次", func() bool {
+		evMu.Lock()
+		defer evMu.Unlock()
+		return fgATurnFinished && strings.Contains(fgATurnAnswer, "后半")
+	})
+}

@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
@@ -335,4 +337,686 @@ func TestChatClientDropsStaleSlotItemsEvenIfConvStillPresent(t *testing.T) {
 func jsonNumStr(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestForegroundToActiveAndKeepAliveClearsSlotFenceAndSurvivesReconnect(t *testing.T) {
+	d := hubtest.NewDevices()
+	conn := &ctxAwareConnector{Devices: d}
+
+	var mu sync.Mutex
+	var openCalls []hubtest.Call
+	var sAFirstDone atomic.Bool
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				mu.Lock()
+				openCalls = append(openCalls, c)
+				mu.Unlock()
+				sess := c.Str("session")
+				busy := sess == "sA" && !sAFirstDone.Swap(true)
+				l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q,"title":"init-%s","busy":%v}`, c.Conv(), sess, sess, busy))
+				l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[{"kind":"user","id":"u-%s","text":"hi"}]}`, c.Conv(), sess))
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	var backendID, idA, idB, convAName string
+	ah.do(func() {
+		ah.hub.SetTrackRunning(true)
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		backendID = x.ID
+		idA = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sA", File: "/sA.jsonl", Cwd: "/w"})
+	})
+	ah.waitFor(t, 3*time.Second, "sA ready", func() bool {
+		c := ah.hub.Conv(idA)
+		if c != nil && !c.Opening && c.Conv != nil && c.Conv.Opened() && c.Conv.Busy() {
+			convAName = c.Conv.Name()
+			return true
+		}
+		return false
+	})
+
+	// Switch to sB in foreground while sA stays open as an active background conversation.
+	ah.do(func() {
+		idB = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sB", File: "/sB.jsonl", Cwd: "/w"})
+	})
+	ah.waitFor(t, 3*time.Second, "sB foreground ready", func() bool {
+		cb := ah.hub.Conv(idB)
+		ca := ah.hub.Conv(idA)
+		return cb != nil && !cb.Opening && ca != nil && !ca.Opening && ah.hub.ForegroundID() == idB
+	})
+
+	// Live conv.state, conv.items, and conv.turn(finished) for background sA MUST still be applied after sB bumped fg fence.
+	link := d.Chat(backendID)
+	link.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"title":"后台更新","busy":false}`, convAName))
+	link.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"at":1,"remove":0,"items":[{"kind":"answer","id":"a-bg","text":"后台完成"}]}`, convAName))
+	link.Push(fmt.Sprintf(`{"type":"conv.turn","conv":%q,"phase":"finished","outcome":"done"}`, convAName))
+	ah.waitFor(t, 3*time.Second, "sA receives background live updates", func() bool {
+		ca := ah.hub.Conv(idA)
+		if ca == nil || ca.Conv == nil {
+			return false
+		}
+		if ca.Conv.State().Title != "后台更新" || ca.Conv.Busy() {
+			return false
+		}
+		items := ca.Conv.Items()
+		return len(items) == 2 && items[1].ID == "a-bg" && items[1].Text == "后台完成"
+	})
+
+	// Disconnect and reconnect MUST reopen sA without context.Canceled or slot=fg.
+	mu.Lock()
+	openCalls = nil
+	mu.Unlock()
+	link.Drop("net drop")
+	ah.waitFor(t, 3*time.Second, "sA disconnected", func() bool {
+		ca := ah.hub.Conv(idA)
+		return ca != nil && ca.Conv != nil && !ca.Conv.Connected()
+	})
+	link.Connect()
+	ah.waitFor(t, 3*time.Second, "sA & sB reconnected", func() bool {
+		ca, cb := ah.hub.Conv(idA), ah.hub.Conv(idB)
+		return ca != nil && ca.Conv != nil && ca.Conv.Connected() &&
+			cb != nil && cb.Conv != nil && cb.Conv.Connected() &&
+			ah.hub.ConvLinkProblem(idA) == ""
+	})
+
+	mu.Lock()
+	reopenCalls := append([]hubtest.Call(nil), openCalls...)
+	openCalls = nil
+	mu.Unlock()
+	var sawReopenA bool
+	for _, c := range reopenCalls {
+		if c.Str("session") == "sA" {
+			sawReopenA = true
+			if slot := c.Str("slot"); slot != "" {
+				t.Fatalf("reopened background sA unexpectedly sent slot=%q: %+v", slot, c.Params)
+			}
+		}
+	}
+	if !sawReopenA {
+		t.Fatalf("expected reopen conv.open for sA, got %+v", reopenCalls)
+	}
+
+	// Pinned keepAlive chat MUST never receive slot="fg" even when focused then moved to background.
+	var idC, idD string
+	ah.do(func() {
+		idC = ah.hub.OpenBackground(BackgroundOpenSpec{Backend: backendID, SessionID: "sC", File: "/sC.jsonl", Cwd: "/w"}, nil)
+	})
+	ah.waitFor(t, 3*time.Second, "keepAlive sC ready", func() bool {
+		cc := ah.hub.Conv(idC)
+		return cc != nil && !cc.Opening && cc.KeepAlive && cc.Conv != nil && cc.Conv.Opened()
+	})
+	ah.do(func() {
+		if !ah.hub.Focus(idC) {
+			t.Fatal("Focus(idC) failed")
+		}
+		idD = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sD", File: "/sD.jsonl", Cwd: "/w"})
+	})
+	ah.waitFor(t, 3*time.Second, "sD ready while sC stays keepAlive", func() bool {
+		cd, cc := ah.hub.Conv(idD), ah.hub.Conv(idC)
+		return cd != nil && !cd.Opening && cc != nil && !cc.Opening && cc.KeepAlive
+	})
+
+	mu.Lock()
+	openCalls = nil
+	mu.Unlock()
+	link.Drop("drop keepAlive")
+	ah.waitFor(t, 3*time.Second, "sC disconnected", func() bool {
+		cc := ah.hub.Conv(idC)
+		return cc != nil && cc.Conv != nil && !cc.Conv.Connected()
+	})
+	link.Connect()
+	ah.waitFor(t, 3*time.Second, "keepAlive sC reconnected", func() bool {
+		cc := ah.hub.Conv(idC)
+		return cc != nil && cc.Conv != nil && cc.Conv.Connected() && ah.hub.ConvLinkProblem(idC) == ""
+	})
+	mu.Lock()
+	keepAliveCalls := append([]hubtest.Call(nil), openCalls...)
+	mu.Unlock()
+	for _, c := range keepAliveCalls {
+		if c.Str("session") == "sC" && c.Str("slot") != "" {
+			t.Fatalf("keepAlive sC sent slot=%q on reopen: %+v", c.Str("slot"), c.Params)
+		}
+	}
+}
+
+func TestFastSwitchForgottenConvStillCachesStateRefsForNext(t *testing.T) {
+	d := hubtest.NewDevices()
+	conn := &ctxAwareConnector{Devices: d}
+
+	s1Entered := make(chan string, 1)
+	releaseS1 := make(chan struct{})
+	s1StatePushed := make(chan struct{})
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method != "conv.open" {
+				return nil, nil
+			}
+			switch c.Str("session") {
+			case "s1":
+				s1Entered <- c.Conv()
+				<-releaseS1
+				return nil, context.Canceled
+			case "s2":
+				// Ensure forgotten w1's conv.state arrives on the wire BEFORE s2's digest-only conv.state.
+				<-s1StatePushed
+				l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":"s2","commands_digest":"cmd-fast","models_digest":"mod-fast"}`, c.Conv()))
+				l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	var backendID, id1, id2 string
+	ah.do(func() {
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		backendID = x.ID
+		id1 = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "s1", File: "/s1.jsonl", Cwd: "/w"})
+	})
+
+	w1Name := <-s1Entered
+	// Switch to s2 BEFORE s1's conv.state arrives, so hub abandons & Forgets w1.
+	ah.do(func() {
+		id2 = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "s2", File: "/s2.jsonl", Cwd: "/w"})
+	})
+	_ = id1
+
+	// Late conv.state from forgotten w1 arrives on the wire with full commands & models.
+	d.Chat(backendID).Push(fmt.Sprintf(
+		`{"type":"conv.state","conv":%q,"full":true,"session":"s1","commands_digest":"cmd-fast","commands":[{"name":"/fast","description":"Fast cmd"}],"models_digest":"mod-fast","models":[{"value":"claude-fast","displayName":"FastModel","description":"m"}]}`,
+		w1Name,
+	))
+	close(s1StatePushed)
+	close(releaseS1)
+
+	ah.waitFor(t, 3*time.Second, "s2 ready with hydrated commands and models", func() bool {
+		c2 := ah.hub.Conv(id2)
+		if c2 == nil || c2.Opening || c2.Conv == nil {
+			return false
+		}
+		st := c2.Conv.State()
+		return len(st.Commands) == 1 && st.Commands[0].Name == "/fast" &&
+			len(st.Models) == 1 && st.Models[0].Value == "claude-fast"
+	})
+}
+
+func TestFastSwitchAbandoningOpeningEntryNeverEmitsConvClosed(t *testing.T) {
+	d := hubtest.NewDevices()
+	conn := &ctxAwareConnector{Devices: d}
+
+	slowEntered := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	var closeSlowOnce, releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseSlow) }) })
+
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method != "conv.open" {
+				return nil, nil
+			}
+			if c.Str("session") == "sSlow" {
+				closeSlowOnce.Do(func() { close(slowEntered) })
+				<-releaseSlow
+				return nil, context.Canceled
+			}
+			l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q}`, c.Conv(), c.Str("session")))
+			l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	var evMu sync.Mutex
+	var closed []ConvEvent
+	var backendID, idSlow, idFast string
+	ah.do(func() {
+		ah.hub.OnConvEvent(func(ev ConvEvent) {
+			if ev.Type == EventConvClosed {
+				evMu.Lock()
+				closed = append(closed, ev)
+				evMu.Unlock()
+			}
+		})
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		backendID = x.ID
+		ah.hub.snapshotCache().Put(backendID, "sSlow", chat.Snapshot{
+			Items: []items.Item{{Kind: items.User, ID: "seed-u1", Text: "seeded"}},
+		})
+		idSlow = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sSlow", File: "/sSlow.jsonl", Cwd: "/w"})
+	})
+
+	<-slowEntered
+	ah.waitFor(t, 3*time.Second, "sSlow seeded conv during convOpening", func() bool {
+		e := ah.hub.convs.get(idSlow)
+		return e != nil && e.status == convOpening && e.conv != nil
+	})
+
+	// Fast switch to sFast abandons opening sSlow; must NOT emit EventConvClosed for sSlow.
+	ah.do(func() {
+		idFast = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sFast", File: "/sFast.jsonl", Cwd: "/w"})
+	})
+	releaseOnce.Do(func() { close(releaseSlow) })
+	ah.waitFor(t, 3*time.Second, "sFast ready", func() bool {
+		c := ah.hub.Conv(idFast)
+		return c != nil && !c.Opening && ah.hub.Conv(idSlow) == nil
+	})
+
+	evMu.Lock()
+	defer evMu.Unlock()
+	for _, ev := range closed {
+		if ev.ConvID == idSlow || ev.SessionID == "sSlow" {
+			t.Fatalf("seeded convOpening emitted spurious EventConvClosed: %+v", ev)
+		}
+	}
+}
+
+func TestActiveSeededConvOpeningDefocusedReopensWithoutSlot(t *testing.T) {
+	run := func(t *testing.T, useLeave bool) {
+		d := hubtest.NewDevices()
+		var mu sync.Mutex
+		var slowOpens []hubtest.Call
+		firstSlowEntered := make(chan string, 1)
+		secondSlowEntered := make(chan struct{}, 1)
+		releaseFirst := make(chan struct{})
+		var releaseOnce sync.Once
+		t.Cleanup(func() { releaseOnce.Do(func() { close(releaseFirst) }) })
+		closedConvs := map[string]bool{}
+		canceledConvs := map[string]bool{}
+
+		d.OnChat = func(l *hubtest.ChatLink) {
+			l.Connect()
+			l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+				switch c.Method {
+				case "conv.open":
+					sess := c.Str("session")
+					if sess == "sSlow" {
+						mu.Lock()
+						n := len(slowOpens)
+						slowOpens = append(slowOpens, c)
+						mu.Unlock()
+						if n == 0 {
+							firstSlowEntered <- c.Conv()
+							<-releaseFirst
+							return nil, context.Canceled
+						}
+						select {
+						case secondSlowEntered <- struct{}{}:
+						default:
+						}
+						l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":"sSlow","busy":true}`, c.Conv()))
+						l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[{"kind":"user","id":"u1","text":"hi"}]}`, c.Conv()))
+						return nil, nil
+					}
+					l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q}`, c.Conv(), sess))
+					l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+				case "conv.close":
+					mu.Lock()
+					closedConvs[c.Conv()] = true
+					mu.Unlock()
+				}
+				return nil, nil
+			})
+		}
+
+		conn := &ctxAwareConnector{
+			Devices: d,
+			onCancel: func(method string, params map[string]any) {
+				if method == "conv.open" {
+					if name, _ := params["conv"].(string); name != "" {
+						mu.Lock()
+						canceledConvs[name] = true
+						mu.Unlock()
+					}
+				}
+			},
+		}
+		ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+		var backendID, idSlow, idOther string
+		ah.do(func() {
+			ah.hub.SetTrackRunning(true)
+			x, err := ah.hub.AddHost("box", "", d.Found("box"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			backendID = x.ID
+			ah.hub.snapshotCache().Put(backendID, "sSlow", chat.Snapshot{
+				Items: []items.Item{{Kind: items.User, ID: "seed-u1", Text: "seeded"}},
+			})
+			idSlow = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sSlow", File: "/sSlow.jsonl", Cwd: "/w"})
+		})
+
+		firstConvName := <-firstSlowEntered
+		// 模拟首条 conv.state(busy=true) 在 conv.open 应答前到达，使 seeded convOpening 变为活跃态（不设 keepAlive）。
+		d.Chat(backendID).Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":"sSlow","busy":true}`, firstConvName))
+		ah.waitFor(t, 3*time.Second, "seeded convOpening becomes active", func() bool {
+			e := ah.hub.convs.get(idSlow)
+			return e != nil && e.status == convOpening && e.conv != nil && !e.keepAlive && isConvActive(e.conv)
+		})
+
+		leaveDone := make(chan error, 1)
+		ah.do(func() {
+			if useLeave {
+				ah.hub.Leave(idSlow, false, func(err error) { leaveDone <- err })
+			} else {
+				idOther = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sOther", File: "/sOther.jsonl", Cwd: "/w"})
+			}
+		})
+		if useLeave {
+			select {
+			case err := <-leaveDone:
+				if err != nil {
+					t.Fatalf("Leave(false) failed: %v", err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("Leave(false) timed out")
+			}
+		}
+
+		select {
+		case <-secondSlowEntered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("expected un-slotted background reopen for active seeded convOpening")
+		}
+		releaseOnce.Do(func() { close(releaseFirst) })
+
+		ah.waitFor(t, 5*time.Second, "abandoned fg open closed and background sSlow ready", func() bool {
+			mu.Lock()
+			okClose := canceledConvs[firstConvName] && closedConvs[firstConvName]
+			mu.Unlock()
+			cSlow := ah.hub.Conv(idSlow)
+			if !okClose || cSlow == nil || cSlow.Opening || cSlow.Conv == nil || !cSlow.Conv.Opened() || cSlow.Foreground {
+				return false
+			}
+			if useLeave {
+				return ah.hub.ForegroundID() == ""
+			}
+			cOther := ah.hub.Conv(idOther)
+			return cOther != nil && !cOther.Opening && ah.hub.ForegroundID() == idOther
+		})
+
+		mu.Lock()
+		opens := append([]hubtest.Call(nil), slowOpens...)
+		mu.Unlock()
+		if len(opens) < 2 {
+			t.Fatalf("expected at least 2 conv.open calls for sSlow, got %d", len(opens))
+		}
+		if opens[0].Str("slot") != "fg" {
+			t.Fatalf("first sSlow open should carry slot=fg, got %s", opens[0].JSON())
+		}
+		if opens[1].Str("slot") != "" || opens[1].Params["fence"] != nil {
+			t.Fatalf("reopened background sSlow must omit slot and fence, got %s", opens[1].JSON())
+		}
+	}
+
+	t.Run("defocus_via_OpenSession_trackRunning", func(t *testing.T) { run(t, false) })
+	t.Run("defocus_via_Leave_nonForce", func(t *testing.T) { run(t, true) })
+}
+
+func TestConvReadyForegroundMovedToBackgroundDetachesSlot(t *testing.T) {
+	run := func(t *testing.T, silentMode, keepAlive, useLeave bool) {
+		d := hubtest.NewDevices()
+		var mu sync.Mutex
+		var detached []string
+
+		d.OnChat = func(l *hubtest.ChatLink) {
+			l.Connect()
+			l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+				switch c.Method {
+				case "conv.open":
+					sess := c.Str("session")
+					loading := sess == "sA" && !silentMode
+					busy := sess == "sA"
+					l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q,"busy":%v,"loading_history":%v}`, c.Conv(), sess, busy, loading))
+					l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+				case "conv.detach_slot":
+					mu.Lock()
+					detached = append(detached, c.Conv())
+					mu.Unlock()
+				}
+				return nil, nil
+			})
+		}
+
+		ah := newAsyncHub(t, testPorts(d))
+		var backendID, idA, idB, convAName string
+		ah.do(func() {
+			ah.hub.SetTrackRunning(true)
+			x, err := ah.hub.AddHost("box", "", d.Found("box"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			backendID = x.ID
+			idA = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sA", File: "/sA.jsonl", Cwd: "/w"})
+		})
+		ah.waitFor(t, 3*time.Second, "sA ready with fg slot", func() bool {
+			c := ah.hub.Conv(idA)
+			if c != nil && !c.Opening && c.Conv != nil && c.Conv.Opened() && c.Conv.OpenedWithSlot() {
+				convAName = c.Conv.Name()
+				return true
+			}
+			return false
+		})
+
+		ah.do(func() {
+			if keepAlive {
+				ah.hub.MarkKeepAlive(idA, nil)
+			}
+			if silentMode {
+				ah.hub.SetSilent(true)
+			}
+			if useLeave {
+				ah.hub.Leave(idA, false, nil)
+			} else {
+				idB = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sB", File: "/sB.jsonl", Cwd: "/w"})
+			}
+		})
+
+		ah.waitFor(t, 3*time.Second, "conv.detach_slot sent for backgrounded sA", func() bool {
+			mu.Lock()
+			n := len(detached)
+			var first string
+			if n > 0 {
+				first = detached[0]
+			}
+			mu.Unlock()
+			cA := ah.hub.Conv(idA)
+			return n == 1 && first == convAName && cA != nil && cA.Conv != nil && !cA.Conv.OpenedWithSlot()
+		})
+
+		// 再次切回前台并移入后台，不得重复发送 conv.detach_slot。
+		ah.do(func() {
+			if !ah.hub.Focus(idA) {
+				t.Fatal("Focus(idA) failed")
+			}
+			if useLeave {
+				ah.hub.Leave(idA, false, nil)
+			} else if idB != "" {
+				ah.hub.Focus(idB)
+			}
+		})
+		ah.do(func() {})
+		mu.Lock()
+		count := len(detached)
+		mu.Unlock()
+		if count != 1 {
+			t.Fatalf("conv.detach_slot count = %d, want 1 (%v)", count, detached)
+		}
+	}
+
+	t.Run("LoadingHistory_trackRunning", func(t *testing.T) { run(t, false, false, false) })
+	t.Run("LoadingHistory_keepAlive", func(t *testing.T) { run(t, false, true, false) })
+	t.Run("LoadingHistory_Leave", func(t *testing.T) { run(t, false, false, true) })
+	t.Run("Silent_keepAlive", func(t *testing.T) { run(t, true, true, false) })
+	t.Run("Silent_trackRunning", func(t *testing.T) { run(t, true, false, false) })
+}
+
+func TestReleaseChatsForDisconnectOnSeededConvOpeningNeverEmitsConvClosed(t *testing.T) {
+	d := hubtest.NewDevices()
+	conn := &ctxAwareConnector{Devices: d}
+
+	slowEntered := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	var closeSlowOnce, releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseSlow) }) })
+
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" && c.Str("session") == "sSlow" {
+				closeSlowOnce.Do(func() { close(slowEntered) })
+				<-releaseSlow
+				return nil, nil
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, Ports{Conn: conn, Files: d, SSHConfig: d, Local: d})
+	var evMu sync.Mutex
+	var closed []ConvEvent
+	var backendID, idSlow string
+	ah.do(func() {
+		ah.hub.OnConvEvent(func(ev ConvEvent) {
+			if ev.Type == EventConvClosed {
+				evMu.Lock()
+				closed = append(closed, ev)
+				evMu.Unlock()
+			}
+		})
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		backendID = x.ID
+		ah.hub.snapshotCache().Put(backendID, "sSlow", chat.Snapshot{
+			Items: []items.Item{{Kind: items.User, ID: "seed-u1", Text: "seeded"}},
+		})
+		idSlow = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sSlow", File: "/sSlow.jsonl", Cwd: "/w"})
+	})
+
+	<-slowEntered
+	ah.waitFor(t, 3*time.Second, "sSlow seeded conv during convOpening", func() bool {
+		e := ah.hub.convs.get(idSlow)
+		return e != nil && e.status == convOpening && e.conv != nil
+	})
+
+	// 主机断开触发 releaseChatsForDisconnect：seeded convOpening 尚未就绪，绝不得发 EventConvClosed。
+	ah.do(func() {
+		if err := ah.hub.SetConnected(backendID, false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	releaseOnce.Do(func() { close(releaseSlow) })
+	ah.waitFor(t, 3*time.Second, "sSlow entry transitioned out of opening after disconnect", func() bool {
+		c := ah.hub.Conv(idSlow)
+		return c != nil && !c.Opening && c.Conv == nil
+	})
+	ah.do(func() {})
+
+	evMu.Lock()
+	defer evMu.Unlock()
+	for _, ev := range closed {
+		if ev.ConvID == idSlow || ev.SessionID == "sSlow" {
+			t.Fatalf("releaseChatsForDisconnect on seeded convOpening emitted spurious EventConvClosed: %+v", ev)
+		}
+	}
+}
+
+func TestAbandonedSeededConvOpeningLateCloseNeverEmitsConvClosed(t *testing.T) {
+	d := hubtest.NewDevices()
+
+	slowEntered := make(chan string, 1)
+	releaseSlow := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseSlow) }) })
+
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method != "conv.open" {
+				return nil, nil
+			}
+			if c.Str("session") == "sSlow" {
+				slowEntered <- c.Conv()
+				// 不感知 ctx 取消，模拟核心恰好已处理完 conv.open 并在放弃后成功返回。
+				<-releaseSlow
+				return nil, nil
+			}
+			l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q}`, c.Conv(), c.Str("session")))
+			l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, testPorts(d))
+	var evMu sync.Mutex
+	var closed []ConvEvent
+	var backendID, idSlow, idFast string
+	var abandonedConv *chat.Conversation
+	ah.do(func() {
+		ah.hub.OnConvEvent(func(ev ConvEvent) {
+			if ev.Type == EventConvClosed {
+				evMu.Lock()
+				closed = append(closed, ev)
+				evMu.Unlock()
+			}
+		})
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		backendID = x.ID
+		ah.hub.snapshotCache().Put(backendID, "sSlow", chat.Snapshot{
+			Items: []items.Item{{Kind: items.User, ID: "seed-u1", Text: "seeded"}},
+		})
+		idSlow = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sSlow", File: "/sSlow.jsonl", Cwd: "/w"})
+	})
+
+	slowConvName := <-slowEntered
+	ah.waitFor(t, 3*time.Second, "sSlow seeded conv during convOpening", func() bool {
+		e := ah.hub.convs.get(idSlow)
+		if e != nil && e.status == convOpening && e.conv != nil {
+			abandonedConv = e.conv
+			return true
+		}
+		return false
+	})
+
+	// 快切到 sFast 放弃 sSlow。
+	ah.do(func() {
+		idFast = ah.hub.OpenSession(hostlink.Session{Backend: backendID, ID: "sFast", File: "/sFast.jsonl", Cwd: "/w"})
+	})
+	// 放行 sSlow 迟到的 conv.open 应答，并触发迟到的 conv.close / Close 路径。
+	releaseOnce.Do(func() { close(releaseSlow) })
+	d.Chat(backendID).Push(fmt.Sprintf(`{"type":"conv.close","conv":%q}`, slowConvName))
+	_ = abandonedConv.Close(context.Background())
+
+	ah.waitFor(t, 3*time.Second, "sFast ready", func() bool {
+		c := ah.hub.Conv(idFast)
+		return c != nil && !c.Opening && ah.hub.Conv(idSlow) == nil
+	})
+	ah.do(func() {})
+
+	evMu.Lock()
+	defer evMu.Unlock()
+	for _, ev := range closed {
+		if ev.ConvID == idSlow || ev.SessionID == "sSlow" {
+			t.Fatalf("late close on abandoned seeded convOpening emitted spurious EventConvClosed: %+v", ev)
+		}
+	}
 }

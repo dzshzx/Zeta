@@ -78,6 +78,7 @@ fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
             input = step.input,
             hasDetail = step.look.hasDetail,
             resultInDetail = step.look.resultInDetail,
+            detailVer = step.look.detailVer,
             running = step.status == ToolStatus.Running,
             load = load,
         )
@@ -89,6 +90,7 @@ fun rememberToolDiff(
     diff: FileDiff,
     running: Boolean = false,
     load: Boolean = true,
+    detailVer: String = "",
 ): ResolvedToolDiff {
     if (!diff.deferred || stepId.isEmpty()) {
         return ResolvedToolDiff(diff)
@@ -100,6 +102,7 @@ fun rememberToolDiff(
             name = "",
             input = null,
             hasDetail = true,
+            detailVer = detailVer,
             running = running,
             load = load,
             requireDiff = true,
@@ -139,17 +142,19 @@ private fun rememberCachedToolDetailData(
     running: Boolean,
     load: Boolean,
     resultInDetail: Boolean = false,
+    detailVer: String = "",
     requireDiff: Boolean = false,
 ): ToolDetailData? {
     val ctx = LocalToolDetailContext.current
     val langTag = UiLanguage.current
-    val cacheKey = toolDetailCacheKey(langTag, ctx.subagentId, stepId, promptId, resultInDetail)
+    val cacheKey =
+        toolDetailCacheKey(langTag, ctx.subagentId, stepId, promptId, resultInDetail, detailVer)
     val cached =
-        cacheKey
-            ?.let { ctx.conversation?.toolDetailCache?.get(it) }
-            ?.takeIf {
-                !requireDiff || it.diff != null
-            }
+        if (running) null
+        else
+            cacheKey
+                ?.let { ctx.conversation?.toolDetailCache?.get(it) }
+                ?.takeIf { !requireDiff || it.diff != null }
     val noDetail = !hasDetail && input.isNullOrEmpty()
     val detail =
         remember(
@@ -205,11 +210,12 @@ private fun toolDetailCacheKey(
     stepId: String,
     promptId: String,
     resultInDetail: Boolean,
+    detailVer: String,
 ): ToolDetailCacheKey? =
     if (stepId.isEmpty() && promptId.isEmpty()) {
         null
     } else {
-        ToolDetailCacheKey(langTag, subagentId, stepId, promptId, resultInDetail)
+        ToolDetailCacheKey(langTag, subagentId, stepId, promptId, resultInDetail, detailVer)
     }
 
 private fun initialToolDetail(cached: ToolDetailData?, noDetail: Boolean): ToolDetailData? =
@@ -245,8 +251,7 @@ private suspend fun loadToolDetailLoop(
             delay(DETAIL_RETRY_MS)
             continue
         }
-        val shouldCache =
-            cacheKey != null && (!running || data.text.isNotEmpty() || data.diff != null)
+        val shouldCache = cacheKey != null && !running
         if (shouldCache) {
             ctx.conversation?.toolDetailCache?.put(cacheKey, data)
         }

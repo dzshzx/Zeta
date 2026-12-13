@@ -255,7 +255,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 	conn := h.chatConn(e.backend)
 	slot := ""
-	if h.convs.foregroundID == e.id {
+	if h.convs.foregroundID == e.id && !e.keepAlive {
 		slot = "fg"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)

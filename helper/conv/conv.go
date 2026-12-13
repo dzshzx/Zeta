@@ -659,6 +659,10 @@ func (c *Conversation) pushClientDelta(
 		c.send(client, d)
 	}
 	cur.dirty = false
+	if !c.loadingHistory && cur.pendingSync == nil && !cur.needFullItems {
+		cur.slot = ""
+		cur.fence = 0
+	}
 	if opts.Away {
 		cur.lastPush = now
 	}
@@ -812,7 +816,8 @@ func (c *Conversation) sendStateToClient(client int, name string, fields map[str
 		fields["prompts"] = raw(leanPrompts(c.prompts))
 	}
 	if opts.StateRefs && c.stateRefs != nil {
-		c.stateRefs.apply(client, fields)
+		c.stateRefs.sendState(client, fields, c.send)
+		return
 	}
 	c.send(client, fields)
 }

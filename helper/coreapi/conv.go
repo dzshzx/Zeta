@@ -527,6 +527,12 @@ func (v Conv) SetAllowAll(ctx context.Context, on bool) error {
 	return call(ctx, v.c, "conv.set_allow_all", v.p(params{"allow_all": on}))
 }
 
+// DetachSlot 解除核心游标上绑定的可抢占前台槽位（conv.detach_slot），
+// 用于保留在后台的对话尚未完成历史载入或处于静默态时，避免后续前台切换将其误拦截。
+func (v Conv) DetachSlot(ctx context.Context) error {
+	return call(ctx, v.c, "conv.detach_slot", v.p(nil))
+}
+
 // Artifacts 列出 Antigravity 会话的产物摘要（conv.artifacts）。
 func (v Conv) Artifacts(ctx context.Context) ([]ArtifactInfo, error) {
 	return get[[]ArtifactInfo](ctx, v.c, "conv.artifacts", v.p(nil))

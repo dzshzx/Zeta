@@ -72,6 +72,7 @@ type Conversation struct {
 	recordKey             recordKey
 	records               map[string]CrewGroup
 	connected, opened     bool
+	openedWithSlot        bool
 	stale                 bool
 	closed                bool
 	seeded                bool
@@ -187,7 +188,7 @@ func newConversation(client *Client, name string, spec Spec, slot string, fence 
 	seed := spec.Seed
 	spec.BeforeOpen = nil
 	spec.Seed = nil
-	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, api: client.api.Conv(name), spec: spec,
+	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, openedWithSlot: slot != "", api: client.api.Conv(name), spec: spec,
 		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
 	if seed != nil {
 		seedItems := cloneItems(seed.Items)
@@ -399,6 +400,7 @@ func (c *Conversation) reopen(ctx context.Context) error {
 	}
 	needClose := c.needCloseBeforeReopen
 	drops := c.drops
+	c.openedWithSlot = false
 	c.mu.Unlock()
 	if needClose {
 		closeCtx, cancel := context.WithTimeout(ctx, closeBeforeReopenTimeout)
@@ -444,11 +446,12 @@ func (c *Conversation) open(ctx context.Context) error {
 	}
 	drops := c.drops
 	optSeq := c.optSeq
+	slot, fence := c.slot, c.fence
 	syncHint := c.syncHintLocked()
 	c.mu.Unlock()
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title, Preview: spec.Preview,
-		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices, Sync: syncHint, Slot: c.slot, Fence: c.fence}
-	if c.client.isSlotFenceStale(c.slot, c.fence) {
+		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices, Sync: syncHint, Slot: slot, Fence: fence}
+	if c.client.isSlotFenceStale(slot, fence) {
 		return context.Canceled
 	}
 	err := c.api.Open(ctx, open)
@@ -494,6 +497,8 @@ func (c *Conversation) markOpened(drops int, optSeq uint64) (connected, wasClose
 	}
 	prevConn := c.connected
 	c.opened = true
+	c.slot = ""
+	c.fence = 0
 	c.stale = c.drops != drops
 	c.connected = !c.stale
 	if c.connected != prevConn {
@@ -870,6 +875,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 func (c *Conversation) resync() {
 	c.mu.Lock()
 	c.syncCursor = SyncCursor{}
+	c.openedWithSlot = false
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), OpenTimeout)
 	defer cancel()
@@ -910,6 +916,24 @@ func (c *Conversation) Connected() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.connected
+}
+
+// OpenedWithSlot 报告该对话当前打开时是否绑定了可抢占槽位（如前台 "fg"），且尚未解除绑定或无槽位重开。
+func (c *Conversation) OpenedWithSlot() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.openedWithSlot
+}
+
+// ClaimSlotDetach 原子抢占解除可抢占槽位的资格：仅在当前仍带槽位标记时清除并返回 true，避免重复派发 conv.detach_slot。
+func (c *Conversation) ClaimSlotDetach() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.openedWithSlot {
+		return false
+	}
+	c.openedWithSlot = false
+	return true
 }
 
 func (c *Conversation) changed() {

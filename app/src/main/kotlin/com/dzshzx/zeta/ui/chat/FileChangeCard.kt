@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -190,6 +191,7 @@ fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
             images = step.images,
             stepId = step.id,
             running = step.running,
+            detailVer = step.look.detailVer,
         )
     }
 }
@@ -207,13 +209,16 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         changes.take(CollapsedCards).forEach { (step, diff, images) ->
-            FileChangeCard(
-                diff = diff,
-                header = true,
-                images = images,
-                stepId = step.id,
-                running = step.running,
-            )
+            key(step.id.ifEmpty { diff.path }) {
+                FileChangeCard(
+                    diff = diff,
+                    header = true,
+                    images = images,
+                    stepId = step.id,
+                    running = step.running,
+                    detailVer = step.look.detailVer,
+                )
+            }
         }
         if (changes.size > CollapsedCards) {
             FoldToggleRow(
@@ -255,18 +260,33 @@ fun FileChangeCard(
     images: List<ImageRef> = emptyList(),
     stepId: String = "",
     running: Boolean = false,
+    detailVer: String = "",
 ) {
-    var open by
-        rememberSaveable(diff.path, diff.lineCount, diff.added, header) {
-            mutableStateOf(!header)
-        }
-    val resolved = rememberToolDiff(stepId = stepId, diff = diff, running = running, load = open)
+    val saveKey = stepId.ifEmpty { "${diff.path}:${diff.lineCount}:${diff.added}" }
+    var open by rememberSaveable(saveKey, header) { mutableStateOf(!header) }
+    // 提升到 FileChangeCard 层保存，避免延迟对比重拉期间短暂切到 DeferredDiffNote 时卸载 ChangeBody 重置展开态。
+    var expanded by rememberSaveable(saveKey) { mutableStateOf(false) }
+    val resolved =
+        rememberToolDiff(
+            stepId = stepId,
+            diff = diff,
+            running = running,
+            load = open,
+            detailVer = detailVer,
+        )
     Column(
         modifier = modifier.fillMaxWidth().nestedBlock(),
     ) {
         FileChangeCardTop(resolved.diff, header, open) { open = !open }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            FileChangeCardBody(resolved.diff, header, images, loading = resolved.loading)
+            FileChangeCardBody(
+                resolved.diff,
+                header,
+                images,
+                expanded = expanded,
+                onToggleExpanded = { expanded = !expanded },
+                loading = resolved.loading,
+            )
         }
     }
 }
@@ -287,6 +307,8 @@ private fun FileChangeCardBody(
     diff: FileDiff,
     header: Boolean,
     images: List<ImageRef>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     loading: Boolean = false,
 ) {
     Column {
@@ -297,7 +319,7 @@ private fun FileChangeCardBody(
         if (diff.deferred) {
             DeferredDiffNote(loading = loading)
         } else {
-            ChangeBody(diff)
+            ChangeBody(diff, expanded, onToggleExpanded)
         }
         images.forEach { ChatImage(it) }
     }
@@ -312,10 +334,8 @@ private fun DeferredDiffNote(loading: Boolean) {
 }
 
 @Composable
-private fun ChangeBody(diff: FileDiff) {
+private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -> Unit) {
     val palette = rememberDiffPalette()
-    var expanded by
-        rememberSaveable(diff.path, diff.lineCount, diff.added) { mutableStateOf(false) }
     val long = diff.lineCount > PreviewLines
     val limit =
         when {
@@ -338,9 +358,8 @@ private fun ChangeBody(diff: FileDiff) {
                 },
             expanded = expanded,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-        ) {
-            expanded = !expanded
-        }
+            onToggle = onToggleExpanded,
+        )
     }
     if (diff.truncated) TruncatedNote()
 }

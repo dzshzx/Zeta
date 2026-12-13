@@ -2,6 +2,7 @@ package conv
 
 import (
 	"bytes"
+	"container/list"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -22,8 +23,9 @@ type stateRefKey struct {
 }
 
 type clientStateRefs struct {
-	seen  map[stateRefKey]struct{}
-	order []stateRefKey
+	sendMu sync.Mutex // 串行化单连接上首传 ref-def 与引用帧的入队顺序，避免并发对话抢跑或被 heldByConv 延迟
+	seen   map[stateRefKey]*list.Element
+	order  *list.List // Front=MRU, Back=LRU
 }
 
 // stateRefCache 记录同一客户端连接上已发过的低频静态字段摘要（commands / models），
@@ -37,42 +39,92 @@ func newStateRefCache() *stateRefCache {
 	return &stateRefCache{byClient: map[int]*clientStateRefs{}}
 }
 
-func (sc *stateRefCache) apply(client int, fields map[string]json.RawMessage) {
+type stateRefField struct {
+	field  string
+	rawVal json.RawMessage
+	digest string
+}
+
+func (sc *stateRefCache) entryFor(client int) *clientStateRefs {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	entry := sc.byClient[client]
+	if entry == nil {
+		entry = &clientStateRefs{
+			seen:  map[stateRefKey]*list.Element{},
+			order: list.New(),
+		}
+		sc.byClient[client] = entry
+	}
+	return entry
+}
+
+func (entry *clientStateRefs) markOrSeenLocked(field, digest string) bool {
+	k := stateRefKey{field: field, digest: digest}
+	if el, ok := entry.seen[k]; ok {
+		entry.order.MoveToFront(el)
+		return true
+	}
+	if entry.order.Len() >= maxClientStateRefs {
+		back := entry.order.Back()
+		delete(entry.seen, back.Value.(stateRefKey))
+		entry.order.Remove(back)
+	}
+	entry.seen[k] = entry.order.PushFront(k)
+	return false
+}
+
+func (sc *stateRefCache) markOrSeen(client int, field, digest string) bool {
+	entry := sc.entryFor(client)
+	entry.sendMu.Lock()
+	defer entry.sendMu.Unlock()
+	return entry.markOrSeenLocked(field, digest)
+}
+
+func (sc *stateRefCache) sendState(client int, fields map[string]json.RawMessage, send Send) {
+	var refs [2]stateRefField
+	n := 0
 	for _, field := range []string{"commands", "models"} {
 		rawVal, ok := fields[field]
 		if !ok || !isNonEmptyJSONList(rawVal) {
 			continue
 		}
-		digest := stateFieldDigest(rawVal)
-		fields[field+"_digest"] = raw(digest)
-		if sc.markOrSeen(client, field, digest) {
-			delete(fields, field)
+		refs[n] = stateRefField{
+			field:  field,
+			rawVal: rawVal,
+			digest: stateFieldDigest(rawVal),
+		}
+		n++
+	}
+	if n == 0 {
+		send(client, fields)
+		return
+	}
+
+	entry := sc.entryFor(client)
+	entry.sendMu.Lock()
+	defer entry.sendMu.Unlock()
+
+	var refDef map[string]json.RawMessage
+	for i := range n {
+		r := refs[i]
+		digestRaw := raw(r.digest)
+		fields[r.field+"_digest"] = digestRaw
+		delete(fields, r.field)
+		if !entry.markOrSeenLocked(r.field, r.digest) {
+			if refDef == nil {
+				refDef = map[string]json.RawMessage{
+					"type": raw("conv.state"),
+				}
+			}
+			refDef[r.field] = r.rawVal
+			refDef[r.field+"_digest"] = digestRaw
 		}
 	}
-}
-
-func (sc *stateRefCache) markOrSeen(client int, field, digest string) bool {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
-	entry := sc.byClient[client]
-	if entry == nil {
-		entry = &clientStateRefs{seen: map[stateRefKey]struct{}{}}
-		sc.byClient[client] = entry
+	if refDef != nil {
+		send(client, refDef)
 	}
-	k := stateRefKey{field: field, digest: digest}
-	if _, ok := entry.seen[k]; ok {
-		return true
-	}
-	if len(entry.order) >= maxClientStateRefs {
-		evict := entry.order[0]
-		copy(entry.order, entry.order[1:])
-		entry.order[len(entry.order)-1] = k
-		delete(entry.seen, evict)
-	} else {
-		entry.order = append(entry.order, k)
-	}
-	entry.seen[k] = struct{}{}
-	return false
+	send(client, fields)
 }
 
 func (sc *stateRefCache) gone(client int) {

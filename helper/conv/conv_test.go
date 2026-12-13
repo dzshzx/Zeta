@@ -87,11 +87,12 @@ func (l *fakeLink) lines(kind string) []map[string]any {
 }
 
 type fakeClient struct {
-	msgs  []map[string]any
-	state map[string]any
-	items []any
-	turns []map[string]any
-	other []map[string]any
+	msgs   []map[string]any
+	state  map[string]any
+	items  []any
+	byConv map[string][]any
+	turns  []map[string]any
+	other  []map[string]any
 }
 
 type harness struct {
@@ -192,13 +193,27 @@ func (c *fakeClient) receive(t *testing.T, m map[string]any) {
 			c.state[k] = v
 		}
 	case "conv.items":
+		if c.byConv == nil {
+			c.byConv = map[string][]any{}
+		}
+		convName, _ := m["conv"].(string)
+		curItems, ok := c.byConv[convName]
+		if !ok || convName == "" {
+			curItems = c.items
+		}
+		saveItems := func(next []any) {
+			if convName != "" {
+				c.byConv[convName] = next
+			}
+			c.items = next
+		}
 		items, _ := m["items"].([]any)
 		if m["full"] == true {
-			c.items = items
+			saveItems(items)
 			return
 		}
 		if a, ok := m["append"].(map[string]any); ok {
-			it := c.items[int(m["at"].(float64))].(map[string]any)
+			it := curItems[int(m["at"].(float64))].(map[string]any)
 			if id, _ := a["step_id"].(string); id != "" {
 				for _, s := range it["steps"].([]any) {
 					if s.(map[string]any)["id"] == id {
@@ -213,7 +228,7 @@ func (c *fakeClient) receive(t *testing.T, m map[string]any) {
 		}
 		if sp, ok := m["step_patch"].(map[string]any); ok {
 			at := int(m["at"].(float64))
-			item := c.items[at].(map[string]any)
+			item := curItems[at].(map[string]any)
 			steps := append([]any{}, item["steps"].([]any)...)
 			if updates, ok := sp["updates"].([]any); ok {
 				for _, u := range updates {
@@ -228,11 +243,11 @@ func (c *fakeClient) receive(t *testing.T, m map[string]any) {
 			return
 		}
 		at, remove := int(m["at"].(float64)), int(m["remove"].(float64))
-		if at+remove > len(c.items) {
-			t.Errorf("增量越界：at %d remove %d，手里 %d 项", at, remove, len(c.items))
+		if at+remove > len(curItems) {
+			t.Errorf("增量越界：at %d remove %d，手里 %d 项", at, remove, len(curItems))
 			return
 		}
-		c.items = append(append(append([]any{}, c.items[:at]...), items...), c.items[at+remove:]...)
+		saveItems(append(append(append([]any{}, curItems[:at]...), items...), curItems[at+remove:]...))
 	case "conv.turn":
 		c.turns = append(c.turns, m)
 	default:
@@ -273,6 +288,17 @@ func (h *harness) feed(c *Conversation, l *fakeLink, lines ...string) {
 func (h *harness) settle(c *Conversation) {
 	h.t.Helper()
 	wants, gots := map[int][]byte{}, map[int][]any{}
+	convNames := map[int]string{}
+	h.m.mu.Lock()
+	for id, names := range h.m.byName {
+		for name, mc := range names {
+			if mc == c {
+				convNames[id] = name
+				break
+			}
+		}
+	}
+	h.m.mu.Unlock()
 	_, _ = c.Call(func() (any, error) {
 		c.flush()
 		for id := range c.holders {
@@ -281,6 +307,12 @@ func (h *harness) settle(c *Conversation) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for id, cl := range h.clients {
+			if name := convNames[id]; name != "" {
+				if items, ok := cl.byConv[name]; ok {
+					gots[id] = items
+					continue
+				}
+			}
 			gots[id] = cl.items
 		}
 		return nil, nil

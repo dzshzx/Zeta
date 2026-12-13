@@ -644,3 +644,150 @@ func TestServeZstdStreamingFramingAndCompressionRatio(t *testing.T) {
 		t.Fatalf("cmdServe exited with err: %v", err)
 	}
 }
+
+type blockingServeWriter struct {
+	mu      sync.Mutex
+	buf     strings.Builder
+	entered chan struct{}
+	once    sync.Once
+	release chan struct{}
+}
+
+func (w *blockingServeWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() {
+		close(w.entered)
+		<-w.release
+	})
+	w.mu.Lock()
+	w.buf.Write(p)
+	w.mu.Unlock()
+	return len(p), nil
+}
+
+func (w *blockingServeWriter) Close() error { return nil }
+
+func (w *blockingServeWriter) snapshot() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+func TestServeOutCancelConvWakesBlockedPushAndDropsStaleBulk(t *testing.T) {
+	w := &blockingServeWriter{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	o := &serveOut{
+		q: core.NewOutboundQueue(core.OutboundConfig{
+			MaxBulkFrames:     4,
+			BlockWhenBulkFull: true,
+		}),
+		bw:     bufio.NewWriterSize(w, 64*1024),
+		broken: make(chan struct{}),
+		done:   make(chan struct{}),
+	}
+	go o.writeLoop()
+
+	// 1st bulk frame enters blockingServeWriter.Write and stalls stdout.
+	_ = o.sendLine([]byte(`{"type":"conv.items","conv":"other","items":[{"text":"` + strings.Repeat("a", core.BulkLineThreshold+64) + `"}]}`))
+	<-w.entered
+
+	// Fill serveOut's MaxBulkFrames (=4) buffer so the next bulk frame genuinely blocks on spaceCond.Wait().
+	for range 4 {
+		_ = o.sendLine([]byte(`{"type":"conv.items","conv":"other","items":[{"text":"` + strings.Repeat("b", core.BulkLineThreshold+64) + `"}]}`))
+	}
+
+	stale := []byte(`{"type":"conv.items","conv":"old","items":[{"text":"STALE_OLD_SNAPSHOT_` + strings.Repeat("o", core.BulkLineThreshold+64) + `"}]}`)
+	entered := make(chan struct{})
+	donePush := make(chan struct{})
+	go func() {
+		close(entered)
+		_ = o.sendLine(stale)
+		close(donePush)
+	}()
+	<-entered
+	select {
+	case <-donePush:
+		t.Fatal("stale serveOut.sendLine returned immediately instead of blocking on full bulk queue")
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	// Finding 5: CancelConv("old") wakes blocked spaceCond waiter and drops stale "old" bulk snapshot cleanly.
+	o.cancelConv("old")
+	select {
+	case <-donePush:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked serveOut.sendLine did not wake on cancelConv")
+	}
+
+	close(w.release)
+	o.drain(time.Second)
+	o.wait()
+
+	if out := w.snapshot(); strings.Contains(out, "STALE_OLD_SNAPSHOT_") || strings.Contains(out, `"conv":"old"`) {
+		t.Fatalf("stale cancelled conv snapshot escaped to stdout: %q", out)
+	}
+}
+
+func TestServeForkReopensClosedConvName(t *testing.T) {
+	e := testEnv(t)
+	writeLines(t, e.Root+"/-w/"+sessionA+".jsonl",
+		`{"type":"user","uuid":"11111111-1111-4111-8111-111111111111","cwd":"/w","message":{"role":"user","content":"第一句"}}`,
+		`{"type":"assistant","uuid":"22222222-2222-4222-8222-222222222222","parentUuid":"11111111-1111-4111-8111-111111111111","message":{"id":"msg_1","role":"assistant","content":[{"type":"text","text":"回答"}]}}`,
+	)
+	inProcessCore(t, e, fastWatch)
+	c := startServe(t, e, testIdle)
+
+	// Open "c1", wait for initial snapshot/reply, then close "c1" so OutboundQueue marks "c1" closed.
+	c.ok("conv.open", fmt.Sprintf(`"conv":"c1","session":%q,"cwd":"/w"`, sessionA))
+	c.nextWhere("conv.items", func(m obj) bool { return m["conv"] == "c1" })
+
+	c.ok("conv.close", `"conv":"c1"`)
+
+	// Open "src" and fork into the previously closed name "c1" without an intervening conv.open("c1").
+	c.ok("conv.open", fmt.Sprintf(`"conv":"src","session":%q,"cwd":"/w"`, sessionA))
+	srcItems := c.nextWhere("conv.items", func(m obj) bool { return m["conv"] == "src" })
+	itemList, _ := srcItems["items"].([]any)
+	if len(itemList) < 2 {
+		t.Fatalf("expected user+answer src items, got %v", srcItems)
+	}
+	lastAnsID, _ := itemList[len(itemList)-1].(map[string]any)["id"].(string)
+
+	c.ok("conv.fork", fmt.Sprintf(`"conv":"src","last":%q,"as":"c1"`, lastAnsID))
+	forkItems := c.nextWhere("conv.items", func(m obj) bool { return m["conv"] == "c1" })
+	if forkItems["full"] != true {
+		t.Fatalf("expected full conv.items for forked c1, got %v", forkItems)
+	}
+}
+
+func TestServeOutLargeAnswerArrivesBeforeTurnFinished(t *testing.T) {
+	// Combine real serveOut(OutboundQueue) + blocking writer pause to force >16 KiB conv.items
+	// and conv.turn(finished) to sit concurrently in OutboundQueue; conv.items MUST flush first.
+	w := &blockingServeWriter{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	o := newServeOut(w)
+
+	// Hold stdout writer inside an unrelated conv bulk frame.
+	_ = o.sendLine([]byte(`{"type":"conv.items","conv":"other","items":[{"text":"` + strings.Repeat("p", core.BulkLineThreshold+32) + `"}]}`))
+	<-w.entered
+
+	bigAnswer := strings.Repeat("A", core.BulkLineThreshold+512)
+	bigItemsLine := `{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[{"kind":"answer","id":"m1:0","text":"` + bigAnswer + `"}]}`
+	turnFinishedLine := `{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done"}`
+
+	_ = o.sendLine([]byte(bigItemsLine))
+	_ = o.sendLine([]byte(turnFinishedLine))
+
+	close(w.release)
+	o.drain(2 * time.Second)
+	o.wait()
+
+	out := w.snapshot()
+	itemsIdx := strings.Index(out, `"id":"m1:0"`)
+	turnIdx := strings.Index(out, `"type":"conv.turn"`)
+	if itemsIdx < 0 || turnIdx < 0 || itemsIdx >= turnIdx {
+		t.Fatalf("expected >16 KiB conv.items before conv.turn(finished), itemsIdx=%d turnIdx=%d", itemsIdx, turnIdx)
+	}
+}

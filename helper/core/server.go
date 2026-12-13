@@ -138,6 +138,13 @@ func (c *Client) CancelConv(conv string) {
 	}
 }
 
+// ReopenConv 清除指定对话名的关闭拦截标记并递增代次，供 conv.open 与 conv.fork 复用同名对话时调用。
+func (c *Client) ReopenConv(conv string) {
+	if c.out != nil {
+		c.out.ReopenConv(conv)
+	}
+}
+
 // ID 是这个核心里客户端的序号，从 1 起，写日志用。
 func (c *Client) ID() uint64 { return c.id }
 
@@ -518,7 +525,16 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 			c.AdvanceSlot(open.Slot, open.Fence)
 		}
 		if r.Conv != "" && c.out != nil {
+			c.ReopenConv(r.Conv)
 			c.out.TrackOpenReq(r.ID, r.Conv)
+		}
+	case "conv.fork":
+		var fork struct {
+			As string `json:"as"`
+		}
+		if json.Unmarshal(line, &fork) == nil && fork.As != "" && c.out != nil {
+			c.ReopenConv(fork.As)
+			c.out.TrackOpenReq(r.ID, fork.As)
 		}
 	case "conv.close":
 		if r.Conv != "" {

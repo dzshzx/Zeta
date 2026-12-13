@@ -215,6 +215,14 @@ func (c *Conversation) End(ctx context.Context) error {
 	return c.do(func(v coreapi.Conv) error { return v.End(ctx) })
 }
 
+// DetachSlot 通知核心解除该对话游标绑定的可抢占槽位（conv.detach_slot），并清除本端槽位标记。
+func (c *Conversation) DetachSlot(ctx context.Context) error {
+	c.mu.Lock()
+	c.openedWithSlot = false
+	c.mu.Unlock()
+	return c.do(func(v coreapi.Conv) error { return v.DetachSlot(ctx) })
+}
+
 // Close 放开这个对话：核心里没人拿着、又闲着时会断开进程。之后这个 Conversation 不再收到推送，重连后也不再打开。
 // 连接断着时不发：那条连接一断，核心那边就放开了。
 func (c *Conversation) Close(ctx context.Context) error {

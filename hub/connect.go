@@ -52,6 +52,7 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 			h.closeEntry(e, "host_disconnected", nil)
 			continue
 		}
+		wasReady := e.status == convReady
 		if e.opening != nil {
 			att := e.opening
 			e.opening = nil
@@ -65,12 +66,14 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 		s := e.session
 		key := e.key
 		if e.conv != nil {
-			st := e.conv.State()
-			if sid := e.conv.Session(); sid != "" {
-				s.ID = sid
+			if wasReady {
+				st := e.conv.State()
+				if sid := e.conv.Session(); sid != "" {
+					s.ID = sid
+				}
+				key = cmp.Or(e.conv.Key(), key)
+				h.handleConvClosed(e.backend, e.conv, st.Key, e.conv.Session(), "host_disconnected")
 			}
-			key = cmp.Or(e.conv.Key(), key)
-			h.handleConvClosed(e.backend, e.conv, st.Key, e.conv.Session(), "host_disconnected")
 			h.convs.unbindConv(e.conv)
 		}
 		s.Harness = e.harness()
