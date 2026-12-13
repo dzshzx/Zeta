@@ -105,6 +105,20 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
     }
 
     @Test
+    fun tapLinkedPreviewCopiesDecodedPathWithReferenceDefinitions() {
+        val harness =
+            mountMarkdown(
+                "[预览](file:///w/out/%E5%9B%BE%20%281%29%26a+b.zip)\n\n[pkg]: out/a.zip",
+            )
+
+        compose.onNodeWithText("预览").performTouchInput { click(Offset(32f, 16f)) }
+        advanceUi(500)
+
+        assertEquals("/w/out/图 (1)&a+b.zip", harness.clipboardText())
+        assertTrue(harness.openedUris.isEmpty())
+    }
+
+    @Test
     fun tapAttachmentLinkCopiesHostPath() {
         val path = "/work/project/module/release/build_abc1234.zip"
         val harness = mountMarkdown("[最新候选 ZIP](file://$path)")

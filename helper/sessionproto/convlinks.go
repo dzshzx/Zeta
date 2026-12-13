@@ -1,15 +1,13 @@
 package sessionproto
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 const conversationSchemePrefix = "conversation://"
-
-var convLinkRe = regexp.MustCompile(`(?i)\[([^\]\r\n]*)\]\((conversation://([0-9a-fA-F-]{8,64}))\)|<(conversation://([0-9a-fA-F-]{8,64}))>`)
 
 // ConversationLink 记录回答或思考中解析出的一条会话题外/跳转引用。
 type ConversationLink struct {
@@ -127,141 +125,26 @@ type linkMatch struct {
 }
 
 func walkConversationLinks(text string, rewrite bool, visit func(m linkMatch) string) string {
-	return walkMarkdownProse(text, rewrite, func(seg string) string {
-		return walkProseConversationLinks(seg, rewrite, visit)
-	})
-}
-
-// walkMarkdownProse 分段处理代码围栏外的正文，行内代码的起止只在同一段内配对。
-func walkMarkdownProse(text string, rewrite bool, prose func(string) string) string {
-	fences := codeFenceRe.FindAllStringIndex(text, -1)
-	if len(fences) == 0 {
-		return prose(text)
-	}
 	var b strings.Builder
 	at := 0
-	for _, f := range fences {
-		if f[0] > at {
-			seg := prose(text[at:f[0]])
-			if rewrite {
-				b.WriteString(seg)
-			}
-		}
-		if rewrite {
-			b.WriteString(text[f[0]:f[1]])
-		}
-		at = f[1]
-	}
-	if at < len(text) {
-		seg := prose(text[at:])
-		if rewrite {
-			b.WriteString(seg)
-		}
-	}
-	if !rewrite {
-		return ""
-	}
-	return b.String()
-}
-
-func walkProseConversationLinks(seg string, rewrite bool, visit func(m linkMatch) string) string {
-	matches := convLinkRe.FindAllStringSubmatchIndex(seg, -1)
-	if len(matches) == 0 {
-		return seg
-	}
-	codeSpans := inlineCodeSpans(seg)
-	var b strings.Builder
-	at := 0
-	for _, loc := range matches {
-		start, end := loc[0], loc[1]
-		if start < at || inCodeSpan(start, end, codeSpans) {
+	for t := range markdownTargets(text) {
+		if t.Kind != parser.Link {
 			continue
 		}
-		// 跳过 Markdown 图片语法 `![...](conversation://...)`
-		if loc[2] >= 0 && start > 0 && seg[start-1] == '!' {
-			continue
-		}
-		m, ok := decodeLinkMatch(seg, loc)
+		id, ok := ParseConversationURL(t.Dest)
 		if !ok {
 			continue
 		}
+		repl := visit(linkMatch{id: id, label: strings.TrimSpace(t.label), autolink: t.Auto})
 		if rewrite {
-			b.WriteString(seg[at:start])
+			b.WriteString(text[at:t.Start])
+			b.WriteString(repl)
+			at = t.End
 		}
-		repl := visit(m)
-		if rewrite {
-			if repl != "" {
-				b.WriteString(repl)
-			} else {
-				b.WriteString(seg[start:end])
-			}
-		}
-		at = end
 	}
-	if !rewrite || at == 0 {
-		return seg
+	if at == 0 {
+		return text
 	}
-	b.WriteString(seg[at:])
+	b.WriteString(text[at:])
 	return b.String()
-}
-
-func decodeLinkMatch(seg string, loc []int) (linkMatch, bool) {
-	if loc[6] >= 0 {
-		return linkMatch{id: seg[loc[6]:loc[7]], label: strings.TrimSpace(seg[loc[2]:loc[3]])}, true
-	}
-	if loc[10] >= 0 {
-		return linkMatch{id: seg[loc[10]:loc[11]], autolink: true}, true
-	}
-	return linkMatch{}, false
-}
-
-func inlineCodeSpans(s string) [][2]int {
-	var spans [][2]int
-	for i := 0; i < len(s); {
-		if s[i] != '`' {
-			i++
-			continue
-		}
-		n := countBackticks(s, i)
-		closeAt := findClosingBackticks(s, i+n, n)
-		if closeAt < 0 {
-			i += n
-			continue
-		}
-		spans = append(spans, [2]int{i, closeAt + n})
-		i = closeAt + n
-	}
-	return spans
-}
-
-func countBackticks(s string, from int) int {
-	n := 0
-	for from+n < len(s) && s[from+n] == '`' {
-		n++
-	}
-	return n
-}
-
-func findClosingBackticks(s string, from, width int) int {
-	for j := from; j < len(s); {
-		if s[j] != '`' {
-			j++
-			continue
-		}
-		k := countBackticks(s, j)
-		if k == width {
-			return j
-		}
-		j += k
-	}
-	return -1
-}
-
-func inCodeSpan(start, end int, spans [][2]int) bool {
-	for _, sp := range spans {
-		if start < sp[1] && end > sp[0] {
-			return true
-		}
-	}
-	return false
 }

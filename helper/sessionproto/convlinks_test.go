@@ -73,3 +73,14 @@ func TestRewriteConversationLinksNoMatchKeepsOriginal(t *testing.T) {
 		t.Fatalf("got=(%q, %+v), want original with nil links", got, links)
 	}
 }
+
+func TestConversationLinkReferencesAndCode(t *testing.T) {
+	const src = "    [示例](conversation://aaaaaaaa)\n\n[旧会话][s]\n\n[s]: conversation://deadbeef"
+	if got := ExtractConversationLinkIDs(src); !reflect.DeepEqual(got, []string{"deadbeef"}) {
+		t.Errorf("会话引用 = %v", got)
+	}
+	got, _ := RewriteConversationLinks(src, nil)
+	if want := "    [示例](conversation://aaaaaaaa)\n\n旧会话 (deadbeef)\n\n[s]: conversation://deadbeef"; got != want {
+		t.Fatalf("展示正文 = %q，期望 %q", got, want)
+	}
+}

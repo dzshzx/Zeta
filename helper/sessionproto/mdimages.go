@@ -3,9 +3,11 @@ package sessionproto
 import (
 	"encoding/base64"
 	"hash/fnv"
-	"regexp"
+	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 // MaxAnswerImages 是一段 Markdown 回答里最多直接拆出来显示的图片张数，超出的原样留在正文里。
@@ -97,39 +99,25 @@ func FormatFileVersion(mtimeNano, size int64) string {
 	return strconv.FormatInt(mtimeNano, 36) + "-" + strconv.FormatInt(size, 36)
 }
 
-var (
-	markdownImageRe = regexp.MustCompile(`!\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)`)
-	codeFenceRe     = regexp.MustCompile("(?s)```.*?(```|$)|(?m:^ {0,3}~~~).*?(?m:^ {0,3}~~~+[ \\t]*$|\\z)")
-)
-
 // SplitMarkdownImages 找出 Markdown 正文 text 中引用的图片并从展示正文中拿掉：
-// 跳过围栏代码块、最多提取 MaxAnswerImages 张不重复图片，按原文中的空白/正文间隔分组；
+// 跳过代码示例，最多提取 MaxAnswerImages 张不重复图片，按原文中的空白/正文间隔分组；
 // 相对路径按 cwd 解析（cwd 为空时不认相对路径），~/ 按 home 展开（home 为空时保留 ~/）。
 // 正文里没有可展示图片时返回 nil。纯内存计算，零文件 I/O。
 func SplitMarkdownImages(text, cwd, home string) *MarkdownImages {
 	if !strings.Contains(text, "![") {
 		return nil
 	}
-	fences := codeFenceRe.FindAllStringIndex(text, -1)
-	inFence := func(at int) bool {
-		for _, f := range fences {
-			if at >= f[0] && at < f[1] {
-				return true
-			}
-		}
-		return false
-	}
 	seen := map[string]bool{}
 	var groups [][]AnswerImage
 	lastEnd, open := -1, false
 	var shown strings.Builder
 	at := 0
-	for _, m := range markdownImageRe.FindAllStringSubmatchIndex(text, -1) {
-		start, end := m[0], m[1]
-		if inFence(start) {
+	for t := range markdownTargets(text) {
+		if t.Kind != parser.Image {
 			continue
 		}
-		im, key, ok := parseMarkdownImageTarget(text[m[2]:m[3]], cwd, home)
+		start, end := t.Start, t.End
+		im, key, ok := parseMarkdownImageTarget(t.Dest, cwd, home)
 		if !ok {
 			continue
 		}
@@ -151,6 +139,16 @@ func SplitMarkdownImages(text, cwd, home string) *MarkdownImages {
 		}
 		lastEnd = end
 		shown.WriteString(text[at:start])
+		if t.parentLink != "" {
+			label := t.label
+			if strings.TrimSpace(label) == "" {
+				// 空标签的文件链接由文件名补齐，网页链接用域名。
+				if u, err := url.Parse(t.parentLink); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+					label = labelEscaper.Replace(u.Hostname())
+				}
+			}
+			shown.WriteString(label)
+		}
 		at = end
 	}
 	if len(groups) == 0 {
@@ -164,8 +162,7 @@ func SplitMarkdownImages(text, cwd, home string) *MarkdownImages {
 }
 
 func parseMarkdownImageTarget(target, cwd, home string) (AnswerImage, string, bool) {
-	switch {
-	case strings.HasPrefix(target, "data:image/") && strings.Contains(target, ";base64,"):
+	if strings.HasPrefix(target, "data:image/") && strings.Contains(target, ";base64,") {
 		data := target[strings.Index(target, ";base64,")+len(";base64,"):]
 		if _, err := base64.StdEncoding.DecodeString(data); err != nil {
 			return AnswerImage{}, "", false
@@ -174,10 +171,10 @@ func parseMarkdownImageTarget(target, cwd, home string) (AnswerImage, string, bo
 		h.Write([]byte(target))
 		key := "d:" + strconv.FormatUint(h.Sum64(), 16) + ":" + strconv.Itoa(len(target))
 		return AnswerImage{Kind: AnswerImageInline, Key: key, Data: data}, "inline:" + key, true
-	case strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "http://"):
+	}
+	if scheme, rest, ok := strings.Cut(target, "://"); ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")) {
+		target = strings.ToLower(scheme) + "://" + rest
 		return AnswerImage{Kind: AnswerImageRemote, URL: target}, "remote:" + target, true
-	case strings.Contains(target, "://") && !strings.HasPrefix(target, "file://"):
-		return AnswerImage{}, "", false
 	}
 	p := ResolveMarkdownImagePath(target, cwd, home)
 	if p == "" {
@@ -189,19 +186,7 @@ func parseMarkdownImageTarget(target, cwd, home string) (AnswerImage, string, bo
 // ResolveMarkdownImagePath 把 Markdown 图片目标（file:// 或本地路径）按 cwd 与 home 规整为主机路径，
 // 并按扩展名校验是否为支持的图片格式；无法解析或不是图片扩展名时返回空串。
 func ResolveMarkdownImagePath(target, cwd, home string) string {
-	raw := strings.ReplaceAll(strings.TrimPrefix(target, "file://"), "%20", " ")
-	p := raw
-	switch {
-	case strings.HasPrefix(raw, "/"):
-	case strings.HasPrefix(raw, "~/"):
-		if home != "" {
-			p = strings.TrimRight(home, "/") + raw[1:]
-		}
-	case cwd == "":
-		return ""
-	default:
-		p = strings.TrimRight(cwd, "/") + "/" + strings.TrimPrefix(raw, "./")
-	}
+	p := markdownLocalPath(target, cwd, home)
 	if ImageMimeByExt(p) == "" {
 		return ""
 	}

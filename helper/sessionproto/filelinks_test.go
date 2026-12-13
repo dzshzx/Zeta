@@ -32,3 +32,22 @@ func TestMarkdownFileLinksSkipNonFiles(t *testing.T) {
 		t.Errorf("缺少工作目录和家目录时误改为 %q", got)
 	}
 }
+
+func TestMarkdownAttachmentSyntax(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"[包][pkg]\n\n[pkg]: release/a.zip", "[包](file:///w/release/a.zip)\n\n[pkg]: release/a.zip"},
+		{"[包][]\n\n[包]: release/a.zip", "[包](file:///w/release/a.zip)\n\n[包]: release/a.zip"},
+		{"[**包**](a\\(2\\).zip)", "[**包**](file:///w/a%282%29.zip)"},
+		{"[包](out/a(1(2)).zip)", "[包](file:///w/out/a%281%282%29%29.zip)"},
+		{"[包](out/100%25%20a%.zip)", "[包](file:///w/out/100%25%20a%25.zip)"},
+		{"[包](out/100%.zip)", "[包](file:///w/out/100%25.zip)"},
+		{"[包](out/a&amp;b.zip)", "[包](file:///w/out/a%26b.zip)"},
+		{"[](out/a.zip)", "[a.zip](file:///w/out/a.zip)"},
+		{"    [示例](out/a.zip)", "    [示例](out/a.zip)"},
+		{"<!-- [示例](out/a.zip) -->", "<!-- [示例](out/a.zip) -->"},
+	} {
+		if got := RewriteMarkdownFileLinks(tc.src, "/w", ""); got != tc.want {
+			t.Errorf("%q 得到 %q，期望 %q", tc.src, got, tc.want)
+		}
+	}
+}
