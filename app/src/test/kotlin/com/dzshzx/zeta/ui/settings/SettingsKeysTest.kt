@@ -63,6 +63,9 @@ class SettingsKeysTest {
             "setAssistantHarness" to "agy",
             "setAssistantModel" to "opus",
             "setAssistantEffort" to "high",
+            "setAutoUpdateCheck" to false,
+            "setUpdateCheckedAt" to 1_795_000_000_000L,
+            "setUpdateNotified" to 900,
         )
 
     private val task =

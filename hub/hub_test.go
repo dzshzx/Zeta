@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -353,28 +354,41 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("after RenameHost: %+v userCwd=%q", got, h.LocalCwd())
 	}
 
-	if err := h.SetHostCwd(settings.Local, "/home/zeta/default"); err != nil {
-		t.Fatal(err)
-	}
+	h.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "/home/zeta/default",
+		IdleMinutes:    10,
+	})
 	if h.LocalCwd() != "/home/zeta/default" {
-		t.Fatalf("LocalCwd after setting same-as-default = %q", h.LocalCwd())
+		t.Fatalf("LocalCwd after core settings = %q", h.LocalCwd())
 	}
 	changedDefault := baseCfg
 	changedDefault.DefaultCwd = "/home/zeta/env-new"
 	h.SetLocal(changedDefault)
 	if got, _ := h.Host(settings.Local); got.DefaultCwd != "/home/zeta/default" {
-		t.Fatalf("user-set cwd should survive env default change: %+v", got)
+		t.Fatalf("core-set cwd should survive env default change: %+v", got)
 	}
 
-	if err := h.SetHostCwd(settings.Local, "/home/zeta/proj"); err != nil {
-		t.Fatal(err)
-	}
+	h.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "/home/zeta/proj",
+		IdleMinutes:    10,
+	})
 	s2, err := settings.Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h2 := New(s2, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
 	h2.SetLocal(baseCfg)
+	// 本地自定义设备名留在 zeta.json；默认工作目录归核心管理，核心推送后生效
+	h2.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "/home/zeta/proj",
+		IdleMinutes:    10,
+	})
 	got2, ok := h2.Host(settings.Local)
 	if !ok || got2.Name() != "开发机" || got2.CustomName != "开发机" || got2.DefaultCwd != "/home/zeta/proj" || h2.LocalCwd() != "/home/zeta/proj" {
 		t.Fatalf("reloaded local = %+v, ok=%v userCwd=%q", got2, ok, h2.LocalCwd())
@@ -387,11 +401,14 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("after clearing custom name: %+v", got3)
 	}
 
-	if err := h2.SetHostCwd(settings.Local, ""); err != nil {
-		t.Fatal(err)
-	}
+	h2.ApplyCoreSettings(settings.Local, sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		DefaultCwd:     "",
+		IdleMinutes:    10,
+	})
 	if got4, _ := h2.Host(settings.Local); got4.DefaultCwd != "/home/zeta/default" || h2.LocalCwd() != "" {
-		t.Fatalf("after clearing user cwd: %+v userCwd=%q", got4, h2.LocalCwd())
+		t.Fatalf("after clearing core cwd: %+v userCwd=%q", got4, h2.LocalCwd())
 	}
 }
 

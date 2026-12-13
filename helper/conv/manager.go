@@ -420,8 +420,12 @@ func (m *Manager) open(client int, r request) error {
 	}
 	if c == nil {
 		harness := m.resolveOpenHarness(r)
+		cwd := r.Cwd
+		if cwd == "" && r.Session == "" && r.File == "" {
+			cwd = m.deps.coreSettings().DefaultCwd
+		}
 		m.seq++
-		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: r.Cwd, Title: r.Title, Preview: r.Preview,
+		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: cwd, Title: r.Title, Preview: r.Preview,
 			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode}, m.deps, m.send)
 		m.all[c] = true
 		if r.Session != "" {
@@ -483,7 +487,7 @@ func (m *Manager) resolveOpenHarness(r request) string {
 	if (r.Session != "" || r.File != "") && m.deps.Store.SessionHarness != nil {
 		return sessionproto.NormalizeHarness(m.deps.Store.SessionHarness(r.Session, r.File))
 	}
-	return sessionproto.NormalizeHarness("")
+	return sessionproto.NormalizeHarness(m.deps.coreSettings().DefaultHarness)
 }
 
 func (m *Manager) find(client int, name string) *Conversation {

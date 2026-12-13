@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/chat"
-	"github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -171,50 +170,12 @@ func (d deviceConvs) CloseIdle() bool {
 	return true
 }
 
-// DefaultHarness 是设备 backend 上新对话默认用的 CLI 工具（"claude" 或 "agy"）。
-func (h *Hub) DefaultHarness(backend string) string {
-	return claudecfg.DeviceSettings(h.settings.Store(), backend).DefaultHarness()
-}
-
-// HasDefaultHarness 返回设备 backend 是否已显式保存过默认 CLI 工具。
-func (h *Hub) HasDefaultHarness(backend string) bool {
-	return claudecfg.DeviceSettings(h.settings.Store(), backend).HasDefaultHarness()
-}
-
-// SetDefaultHarness 设设备 backend 上新对话默认用的 CLI 工具（"claude" 或 "agy"）。
-func (h *Hub) SetDefaultHarness(backend, harness string) error {
-	err := claudecfg.DeviceSettings(h.settings.Store(), backend).SetDefaultHarness(harness)
-	h.revs.Devices++
-	return err
-}
-
-func (h *Hub) options(backend, harness string) coreapi.Options {
-	d := claudecfg.DeviceSettings(h.settings.Store(), backend)
-	o := coreapi.Options{
-		AutoTitle: d.AutoTitle(),
+func (h *Hub) options(_ string, _ string) coreapi.Options {
+	return coreapi.Options{
 		ImageRefs: true,
 		LeanSteps: true,
 		Away:      h.effectiveAway(),
 		Silent:    h.silent.Load(),
-	}
-	o.Env, o.CompactPercent = d.CompactEnv(h.Harness(backend, harness).Caps.AutoCompact)
-	return o
-}
-
-// ApplyOptions 扫单表把设备 backend 改过的自动标题、自动压缩交给该设备上所有已打开的对话（conv.options），下次起进程时生效。离开设备页时调。
-func (h *Hub) ApplyOptions(backend string) {
-	for _, e := range h.convs.forBackend(backend) {
-		if e.conv == nil {
-			continue
-		}
-		o := h.options(backend, e.conv.State().Harness)
-		h.RunOnConv(context.Background(), e.id, func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.SetBaseOptions(ctx, o)
-		}, func(err error) {
-			if err != nil {
-				log.Printf("zeta: 对话的设置没改成：%v", err)
-			}
-		})
 	}
 }
 

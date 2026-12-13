@@ -121,6 +121,12 @@ data class RemoteDirPickerSnapshot(
     val off: Boolean = false,
 )
 
+internal data class HubDeviceCoreSettings(
+    val autoTitle: Boolean,
+    val compactPercent: Int?,
+    val idleMinutes: Int,
+)
+
 internal data class HubDevicesPatch(
     val full: Boolean,
     val remoteHosts: List<RemoteHost>? = null,
@@ -128,6 +134,7 @@ internal data class HubDevicesPatch(
     val localCustomName: String? = null,
     val localDefaultCwd: String? = null,
     val defaultHarnesses: Map<String, String> = emptyMap(),
+    val coreSettingsByBackend: Map<String, HubDeviceCoreSettings> = emptyMap(),
     val descriptions: Map<DeviceHarnessKey, HarnessDesc> = emptyMap(),
     val needsDebianByBackend: Map<String, Boolean> = emptyMap(),
     val localNameUpdated: Boolean = false,
@@ -160,6 +167,7 @@ internal object HubDevicesDecoder {
             localCustomName = decoded?.localCustomName,
             localDefaultCwd = decoded?.localDefaultCwd,
             defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
+            coreSettingsByBackend = decoded?.coreSettingsByBackend.orEmpty(),
             descriptions = decoded?.descriptions.orEmpty(),
             needsDebianByBackend = decoded?.needsDebianByBackend.orEmpty(),
             localNameUpdated = localName != null,
@@ -180,6 +188,7 @@ internal object HubDevicesDecoder {
             localCustomName = decoded.localCustomName,
             localDefaultCwd = decoded.localDefaultCwd,
             defaultHarnesses = decoded.defaultHarnesses,
+            coreSettingsByBackend = decoded.coreSettingsByBackend,
             descriptions = decoded.descriptions,
             needsDebianByBackend = decoded.needsDebianByBackend,
             localNameUpdated = true,
@@ -291,6 +300,7 @@ internal object HubDevicesDecoder {
         val localCustomName: String?,
         val localDefaultCwd: String?,
         val defaultHarnesses: Map<String, String>,
+        val coreSettingsByBackend: Map<String, HubDeviceCoreSettings>,
         val descriptions: Map<DeviceHarnessKey, HarnessDesc>,
         val needsDebianByBackend: Map<String, Boolean>,
     )
@@ -298,6 +308,7 @@ internal object HubDevicesDecoder {
     private fun decodeDevices(list: List<DeviceWire>?): DecodedDevices {
         val remotes = ArrayList<RemoteHost>(list?.size ?: 0)
         val harnesses = LinkedHashMap<String, String>()
+        val coreSettings = LinkedHashMap<String, HubDeviceCoreSettings>()
         val descriptions = mutableMapOf<DeviceHarnessKey, HarnessDesc>()
         val needsDebian = LinkedHashMap<String, Boolean>()
         var hasLocal = false
@@ -312,6 +323,14 @@ internal object HubDevicesDecoder {
             item.defaultHarness
                 .takeIf { it.isNotEmpty() }
                 ?.let { harnesses[id] = Harnesses.normalize(it) }
+            if (item.settingsReady) {
+                coreSettings[id] =
+                    HubDeviceCoreSettings(
+                        autoTitle = item.autoTitle,
+                        compactPercent = item.autoCompactPercent.takeIf { it in 1..100 },
+                        idleMinutes = item.idleMinutes,
+                    )
+            }
             item.needsDebian?.let { needsDebian[id] = it }
             if (id == Backends.LOCAL) {
                 hasLocal = true
@@ -327,6 +346,7 @@ internal object HubDevicesDecoder {
             localCustomName,
             localDefaultCwd,
             harnesses,
+            coreSettings,
             descriptions,
             needsDebian,
         )

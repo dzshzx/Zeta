@@ -53,18 +53,18 @@ fun HubBridge.callCore(
     timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
 ): JsonElement? = config.callCore(backend, method, params, timeoutMs)
 
-/** 主机 [backend] 设的「闲置超时」（分钟，0 是不自动结束）。阻塞，别在主线程上调用。 */
+/** 主机 [backend] 设的「闲置超时」（分钟，0 是不自动结束，取自 `system.settings`）。阻塞，别在主线程上调用。 */
 fun HubBridge.idleMinutes(backend: String): Int {
-    val reply = callCore(backend, "system.idle", JsonObject(emptyMap())) as? JsonObject
-    return reply?.int("minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
+    val reply = callCore(backend, "system.settings", JsonObject(emptyMap())) as? JsonObject
+    return reply?.int("idle_minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
 }
 
-/** 改主机 [backend] 的「闲置超时」，返回写下的值。阻塞，别在主线程上调用。 */
+/** 改主机 [backend] 的「闲置超时」（写入 `system.set_settings`），返回写下的值。阻塞，别在主线程上调用。 */
 fun HubBridge.setIdleMinutes(backend: String, minutes: Int): Int {
     val reply =
-        callCore(backend, "system.set_idle", buildJsonObject { put("minutes", minutes) })
+        callCore(backend, "system.set_settings", buildJsonObject { put("idle_minutes", minutes) })
             as? JsonObject
-    return reply?.int("minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
+    return reply?.int("idle_minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
 }
 
 /** 主机 [backend] 上命令行工具 [harness] 的版本（`system.<工具名>`），没装时为 null。阻塞，别在主线程上调用。 */

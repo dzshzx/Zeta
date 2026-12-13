@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.parseDefaults
+import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubAccountsDecoder
@@ -257,9 +258,10 @@ class HubWireTest {
 
     @Test
     fun prefsPatchUsesOptionalFieldTriStateForDark() {
-        val untouched = HubConfigDecoder.encodePrefsPatch(HubPrefsPatch(autoUpdateCheck = false))
+        val untouched =
+            HubConfigDecoder.encodePrefsPatch(HubPrefsPatch(autoLoadRemoteImages = true))
         assertFalse("darkSet=false 时必须省略 dark 键", "dark" in untouched)
-        assertEquals(JsonPrimitive(false), untouched["auto_update_check"])
+        assertEquals(JsonPrimitive(true), untouched["auto_load_remote_images"])
 
         val clearToSystem =
             HubConfigDecoder.encodePrefsPatch(HubPrefsPatch(darkSet = true, dark = null))
@@ -273,15 +275,13 @@ class HubWireTest {
         val decodedPrefs =
             HubConfigDecoder.decodePrefs(
                 HubWireJson.parseObject(
-                    """{"dark":null,"auto_load_remote_images":true,"wrap_lines":false,"auto_update_check":false,"update_checked_at":42,"update_notified":3}""",
+                    """{"dark":null,"auto_load_remote_images":true,"wrap_lines":false,"busy_send_mode":"after_turn"}""",
                 ),
             )
         assertNull(decodedPrefs.dark)
         assertTrue(decodedPrefs.autoLoadRemoteImages)
         assertFalse(decodedPrefs.wrapLines)
-        assertFalse(decodedPrefs.autoUpdateCheck)
-        assertEquals(42L, decodedPrefs.updateCheckedAt)
-        assertEquals(3, decodedPrefs.updateNotified)
+        assertEquals(BusySendModes.AFTER_TURN, decodedPrefs.busySendMode)
     }
 
     @Test

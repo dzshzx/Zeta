@@ -33,9 +33,6 @@ class HubPrefsSwitchTest : ComposeUiTest() {
                 .onCall("prefs") {
                     buildJsonObject {
                         put("auto_load_remote_images", flag.get())
-                        put("auto_update_check", true)
-                        put("update_checked_at", 0L)
-                        put("update_notified", 0)
                     }
                 }
                 .onCall("prefs.set") { params ->

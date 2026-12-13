@@ -24,9 +24,6 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -133,31 +130,14 @@ class AppUpdatesTest {
         notified: Int = 0,
         syncInitialSnapshot: Boolean = false,
     ): Pair<ZetaRuntime, InMemoryHubTransport> {
-        var curAutoUpdate = autoUpdateCheck
-        var curCheckedAt = checkedAt
-        var curNotified = notified
+        val s = Settings.of(app)
+        s.autoUpdateCheck = autoUpdateCheck
+        s.updateCheckedAt = checkedAt
+        s.updateNotified = notified
         val transport =
             InMemoryHubTransport()
-                .onCall("prefs") {
-                    buildJsonObject {
-                        put("auto_load_remote_images", false)
-                        put("auto_update_check", curAutoUpdate)
-                        put("update_checked_at", curCheckedAt)
-                        put("update_notified", curNotified)
-                    }
-                }
-                .onCall("prefs.set") { params ->
-                    params["auto_update_check"]
-                        ?.jsonPrimitive
-                        ?.content
-                        ?.toBooleanStrictOrNull()
-                        ?.let { curAutoUpdate = it }
-                    params["update_checked_at"]?.jsonPrimitive?.longOrNull?.let {
-                        curCheckedAt = it
-                    }
-                    params["update_notified"]?.jsonPrimitive?.intOrNull?.let { curNotified = it }
-                    InMemoryHubTransport.OK_REPLY
-                }
+                .onCall("prefs") { buildJsonObject { put("auto_load_remote_images", false) } }
+                .onCall("prefs.set") { InMemoryHubTransport.OK_REPLY }
         val runtime =
             testRuntime(
                     app = app,
@@ -195,7 +175,7 @@ class AppUpdatesTest {
         val available = updates.state as UpdateState.Available
         assertEquals(BuildConfig.VERSION_CODE + 1, available.manifest.versionCode)
         assertEquals(UpdateStep.Ready, available.step)
-        assertTrue(runtime.deviceSettings.updateCheckedAt > 0L)
+        assertTrue(runtime.settings.updateCheckedAt > 0L)
 
         hits.clear()
         updates.check()
@@ -221,24 +201,32 @@ class AppUpdatesTest {
         val updates = AppUpdates.get(app)
         updates.preview(true, UpdateState.Idle)
 
-        updates.onForeground()
-        awaitMain { updates.state is UpdateState.Available }
         runtime.bridge.flush()
         shadowOf(Looper.getMainLooper()).idle()
-        val firstPrefsCalls = transport.calls("prefs").size
-        assertTrue(firstPrefsCalls >= 1)
+        val prefsBefore = transport.calls("prefs").size
+        updates.onForeground()
+        awaitMain { !updates.autoChecking }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("state=${updates.state}", updates.state is UpdateState.Available)
+        assertEquals(
+            "自动检查更新直接读本地 zeta.xml，不应额外触发中枢 prefs RPC",
+            prefsBefore,
+            transport.calls("prefs").size,
+        )
+        assertEquals(0, transport.calls("prefs.set").size)
         assertEquals(listOf("/update.json"), hits)
         val notification =
             shadowOf(app.getSystemService(NotificationManager::class.java))
                 .getNotification(Notifier.ID_UPDATE)
         assertNotNull(notification)
-        assertEquals(BuildConfig.VERSION_CODE + 2, runtime.deviceSettings.updateNotified)
+        assertEquals(BuildConfig.VERSION_CODE + 2, runtime.settings.updateNotified)
 
         hits.clear()
         updates.preview(true, UpdateState.Idle)
         updates.onForeground()
         awaitMain { !updates.autoChecking }
-        assertEquals(firstPrefsCalls, transport.calls("prefs").size)
+        assertEquals(prefsBefore, transport.calls("prefs").size)
+        assertEquals(0, transport.calls("prefs.set").size)
         assertEquals(emptyList<String>(), hits)
         assertEquals(UpdateState.Idle, updates.state)
     }
@@ -266,7 +254,11 @@ class AppUpdatesTest {
         assertFalse(runtime2.deviceSettings.prefsSynced)
         updates.preview(true, UpdateState.Idle)
         updates.onForeground()
-        awaitMain { updates.state is UpdateState.Available }
+        awaitMain { !updates.autoChecking }
+        assertTrue(
+            "state=${updates.state} auto=${runtime2.settings.autoUpdateCheck} checked=${runtime2.settings.updateCheckedAt} hits=$hits",
+            updates.state is UpdateState.Available,
+        )
         assertNull(
             shadowOf(app.getSystemService(NotificationManager::class.java))
                 .getNotification(Notifier.ID_UPDATE),

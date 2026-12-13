@@ -11,7 +11,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -48,7 +47,8 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	dark, darkSet := s.Dark()
-	local := claudecfg.DeviceSettings(s.Store(), settings.Local)
+	local := s.LegacyHostSettings(settings.Local, "", "")
+	remote := s.LegacyHostSettings("r-upgrade", "/home/zeta-upgrade", "/home/zeta-upgrade")
 	for _, c := range []struct {
 		what      string
 		got, want any
@@ -63,12 +63,12 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		{"autoUpdateCheck", s.AutoUpdateCheck(), false},
 		{"updateCheckedAt", s.UpdateCheckedAt().UnixMilli(), int64(1767225600000)},
 		{"updateNotified", s.UpdateNotified(), 990},
-		{"localCwd", s.LocalCwd(), "/tmp"},
+		{"localCwd（待迁旧值）", *local.DefaultCwd, "/tmp"},
 		{"localName（本机自定义名称）", s.LocalName(), "升级测试手机"},
-		{"本机的 autoTitle", local.AutoTitle(), false},
-		{"本机的压缩时机", local.CompactPercent(), 42},
-		{"本机的默认工具", local.DefaultHarness(), "agy"},
-		{"r-upgrade 的 autoTitle", claudecfg.DeviceSettings(s.Store(), "r-upgrade").AutoTitle(), false},
+		{"本机的 autoTitle（待迁旧值）", *local.AutoTitle, false},
+		{"本机的压缩时机（待迁旧值）", *local.AutoCompactPercent, 42},
+		{"本机的默认工具（待迁旧值）", *local.DefaultHarness, "agy"},
+		{"r-upgrade 的 autoTitle（待迁旧值）", *remote.AutoTitle, false},
 		{"常用指令", s.Prompts(), []settings.SavedPrompt{{ID: "upgrade-prompt-1", Name: "升级测试指令",
 			Text: "upgrade test prompt"}}},
 	} {

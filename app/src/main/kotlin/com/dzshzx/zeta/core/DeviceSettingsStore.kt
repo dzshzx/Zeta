@@ -32,7 +32,6 @@ data class HubImportedSettings(
     val autoLoadRemoteImages: Boolean? = null,
     val wrapLines: Boolean? = null,
     val busySendMode: String? = null,
-    val autoUpdateCheck: Boolean? = null,
     val pinnedSessions: Set<String>? = null,
     val autoCompact: Boolean? = null,
     val autoCompactPercentSet: Boolean = false,
@@ -42,12 +41,7 @@ data class HubImportedSettings(
     val defaultHarness: String? = null,
 ) {
     val hasPrefsChanges: Boolean
-        get() =
-            darkSet ||
-                autoLoadRemoteImages != null ||
-                wrapLines != null ||
-                busySendMode != null ||
-                autoUpdateCheck != null
+        get() = darkSet || autoLoadRemoteImages != null || wrapLines != null || busySendMode != null
 
     val hasLocalClaudeChanges: Boolean
         get() = autoCompact != null || autoCompactPercentSet || autoTitle != null
@@ -61,7 +55,6 @@ data class HubImportedSettings(
                 autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
                 wrapLines = writes["wrapLines"] as? Boolean,
                 busySendMode = (writes["busySendMode"] as? String)?.let(BusySendModes::normalize),
-                autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
                 pinnedSessions =
                     if ("pinnedSessions" in writes) {
                         (writes["pinnedSessions"] as? Set<*>)
@@ -163,12 +156,10 @@ internal constructor(
     private var hubDarkTheme by mutableStateOf(settings.darkThemeCache)
     private var hubAutoLoadRemoteImages by mutableStateOf(false)
     private var hubWrapLines by mutableStateOf(true)
-    private var hubAutoUpdateCheck by mutableStateOf(true)
-    private var hubUpdateCheckedAt by mutableStateOf(0L)
-    private var hubUpdateNotified by mutableStateOf(0)
     private var hubBusySendMode by mutableStateOf(BusySendModes.AFTER_STEP)
     private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
+    private val hubCoreIdleMinutes = mutableStateMapOf<String, Int>()
     private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
     private var descriptions by mutableStateOf<Map<DeviceHarnessKey, HarnessDesc>>(emptyMap())
     private val modelStates = mutableStateMapOf<DeviceHarnessKey, DeviceModelState>()
@@ -188,18 +179,6 @@ internal constructor(
     /** 代码块、改动对比与等宽文本框是否自动折行。 */
     val wrapLines: Boolean
         get() = hubWrapLines
-
-    /** 是否每天最多自动检查一次更新。 */
-    val autoUpdateCheck: Boolean
-        get() = hubAutoUpdateCheck
-
-    /** 上次检查更新的毫秒时间戳。 */
-    val updateCheckedAt: Long
-        get() = hubUpdateCheckedAt
-
-    /** 最近已发通知的新版本 versionCode。 */
-    val updateNotified: Int
-        get() = hubUpdateNotified
 
     /** 回复进行中发新消息的默认行为（after_step 当前步骤完成后 / interrupt 立即打断 / after_turn 整轮回复完成后）。 */
     val busySendMode: String
@@ -272,24 +251,6 @@ internal constructor(
         bridgeProvider()?.config?.setPrefs(HubPrefsPatch(wrapLines = enabled))
     }
 
-    fun setAutoUpdateCheck(enabled: Boolean) {
-        writeGens.advance(SettingsWriteGenerations.PREFS)
-        hubAutoUpdateCheck = enabled
-        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(autoUpdateCheck = enabled))
-    }
-
-    fun setUpdateCheckedAt(at: Long) {
-        writeGens.advance(SettingsWriteGenerations.PREFS)
-        hubUpdateCheckedAt = at
-        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(updateCheckedAt = at))
-    }
-
-    fun setUpdateNotified(versionCode: Int) {
-        writeGens.advance(SettingsWriteGenerations.PREFS)
-        hubUpdateNotified = versionCode
-        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(updateNotified = versionCode))
-    }
-
     fun setBusySendMode(mode: String) {
         val normalized = BusySendModes.normalize(mode)
         writeGens.advance(SettingsWriteGenerations.PREFS)
@@ -308,12 +269,12 @@ internal constructor(
         settings.updateDarkThemeCache(prefs.dark)
         hubAutoLoadRemoteImages = prefs.autoLoadRemoteImages
         hubWrapLines = prefs.wrapLines
-        hubAutoUpdateCheck = prefs.autoUpdateCheck
-        hubUpdateCheckedAt = prefs.updateCheckedAt
-        hubUpdateNotified = prefs.updateNotified
         hubBusySendMode = prefs.busySendMode
         prefsSynced = true
     }
+
+    /** 核心推送缓存的该主机闲置自动结束时长（分钟）；尚未收到该主机核心推送时为 null。 */
+    fun coreIdleMinutes(backend: String): Int? = hubCoreIdleMinutes[backend]
 
     fun claudeLocal(backend: String): HubClaudeLocal =
         hubClaudeLocals[backend]
@@ -394,7 +355,6 @@ internal constructor(
         imported.autoLoadRemoteImages?.let { hubAutoLoadRemoteImages = it }
         imported.wrapLines?.let { hubWrapLines = it }
         imported.busySendMode?.let { hubBusySendMode = BusySendModes.normalize(it) }
-        imported.autoUpdateCheck?.let { hubAutoUpdateCheck = it }
         onApplyImportedSessionState(imported.pinnedSessions)
         if (imported.hasLocalClaudeChanges) {
             writeGens.advance(SettingsWriteGenerations.localClaude(Backends.LOCAL))
@@ -676,6 +636,18 @@ internal constructor(
             if (patch.defaultHarnesses.isNotEmpty()) {
                 patch.defaultHarnesses.forEach { (id, harness) ->
                     hubDefaultHarnesses[id] = harness
+                }
+            }
+            if (patch.coreSettingsByBackend.isNotEmpty()) {
+                patch.coreSettingsByBackend.forEach { (id, cs) ->
+                    hubCoreIdleMinutes[id] = cs.idleMinutes
+                    val cur = claudeLocal(id)
+                    hubClaudeLocals[id] =
+                        cur.copy(
+                            autoTitle = cs.autoTitle,
+                            compactPercent = cs.compactPercent,
+                            cwd = defaultCwd(id),
+                        )
                 }
             }
             hubNeedsDebian.clear()

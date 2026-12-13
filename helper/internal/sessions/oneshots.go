@@ -30,7 +30,6 @@ type OneShotParams struct {
 	Path     string   `json:"path"`
 	DirsOnly bool     `json:"dirs_only"`
 	Bytes    int64    `json:"bytes"`
-	Minutes  *int     `json:"minutes"`
 	Redact   bool     `json:"redact"`
 	lang     string
 }
@@ -45,8 +44,6 @@ var oneShots = map[string]func(e *harness.Env, p OneShotParams) (any, error){
 	"files.read":         readMethod,
 	"images.file":        fileImageMethod,
 	"system.cpu":         systemCPUMethod,
-	"system.idle":        systemIdleMethod,
-	"system.set_idle":    systemSetIdleMethod,
 	"system.cli":         systemCLIMethod,
 	"system.cli_update":  systemCLIUpdateMethod,
 	"system.cli_install": systemCLIInstallMethod,
@@ -135,17 +132,6 @@ func fileImageMethod(e *harness.Env, p OneShotParams) (any, error) {
 
 func systemCPUMethod(_ *harness.Env, _ OneShotParams) (any, error) {
 	return sysops.ReadHostCPU(), nil
-}
-
-func systemIdleMethod(e *harness.Env, _ OneShotParams) (any, error) {
-	return fsutil.Obj{"minutes": sysops.ReadIdleMinutes(e.Idle)}, nil
-}
-
-func systemSetIdleMethod(e *harness.Env, p OneShotParams) (any, error) {
-	if err := sysops.WriteIdleMinutes(e.Idle, p.Minutes); err != nil {
-		return nil, err
-	}
-	return fsutil.Obj{"minutes": *p.Minutes}, nil
 }
 
 func systemCLIMethod(e *harness.Env, p OneShotParams) (any, error) {

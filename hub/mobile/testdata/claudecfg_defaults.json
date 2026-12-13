@@ -54,6 +54,12 @@
     "autoTitle": true,
     "cwd": "/work"
   },
+  "coreSettings": {
+    "default_harness": "",
+    "auto_title": false,
+    "auto_compact_percent": 0,
+    "idle_minutes": 0
+  },
   "effort": {
     "mode": "fixed",
     "rows": [

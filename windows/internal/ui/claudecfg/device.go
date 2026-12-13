@@ -458,36 +458,42 @@ func effortSummary(ec cfg.EffortConfig, name string) string {
 	return strings.Join(parts, locales.ClaudecfgCommaSeparator())
 }
 
-// runSection 是运行与版本：工具描述里有自动压缩的给自动压缩、压缩时机，有自动标题的给自动标题（这几项存在这台电脑上，每台设备各设各的），
+// runSection 是运行与版本：工具描述里有自动压缩的给自动压缩、压缩时机，有自动标题的给自动标题（存在目标主机核心与 CLI 配置文件中），
 // 再是 CLI 的版本。整台主机一份的闲置超时在 Host。
 func (p *Page) runSection(c *ui.Context) {
-	dev := p.opts.Device
 	h := p.harness()
+	cs, csReady := p.currentCoreSettings()
 	widget.Group(c, h.Names.Title, locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
 		if h.Caps.AutoCompact {
-			p.compactRows(c, l, dev)
+			p.compactRows(c, l, cs, csReady)
 		}
 		if h.Caps.AutoTitle {
-			title := dev.AutoTitle()
-			if l.SwitchRow("auto-title", locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), &title, false) {
-				p.saveDevice(dev.SetAutoTitle(title))
+			title := cs.AutoTitle
+			if l.SwitchRow("auto-title", locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), &title, !csReady || p.settingsWorking) {
+				next := title
+				p.updateCoreSettings(sessionproto.CoreSettingsPatch{AutoTitle: &next})
 			}
 		}
 		p.claudeRow(l)
 	})
 }
 
-// compactRows 是自动压缩的开关和压缩时机。开关先在后台写远端 settings.json，成了再回到界面线程写本机这一项：
-// 本机的自动压缩、压缩时机、自动标题存在同一串里、整串读改写，只在界面线程上写才不会互相盖掉。
-func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
-	on := dev.AutoCompact()
-	if l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, p.compactWorking) {
+// compactRows 是自动压缩的开关和压缩时机：开关直接读写远端 settings.json，压缩时机直接读写主机核心 settings.json。
+func (p *Page) compactRows(c *ui.Context, l *widget.List, cs sessionproto.CoreSettings, csReady bool) {
+	on := true
+	if p.defaults != nil && p.defaults.AutoCompactEnabled != nil {
+		on = *p.defaults.AutoCompactEnabled
+	}
+	if l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, p.defaults == nil || p.compactWorking) {
 		nextOn := on
 		p.compactWorking = true
 		p.async(func(ctx context.Context) func() {
-			var err error
+			var (
+				d   coreapi.Defaults
+				err error
+			)
 			if p.opts.Core != nil {
-				_, err = p.opts.Core.SetAutoCompactEnabled(ctx, nextOn)
+				d, err = p.opts.Core.SetAutoCompactEnabled(ctx, nextOn)
 			}
 			return func() {
 				p.compactWorking = false
@@ -495,18 +501,18 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 					p.failed(locales.ClaudecfgChangeFailed(), err)
 					return
 				}
-				if err := dev.SetAutoCompact(nextOn); err != nil {
-					p.saveDevice(err)
-					return
-				}
 				if p.defaults != nil {
-					v := nextOn
-					p.defaults.AutoCompactEnabled = &v
+					if d.AutoCompactEnabled != nil {
+						p.defaults.AutoCompactEnabled = d.AutoCompactEnabled
+					} else {
+						v := nextOn
+						p.defaults.AutoCompactEnabled = &v
+					}
 				}
 			}
 		})
 	}
-	percent := dev.CompactPercent()
+	percent := cs.AutoCompactPercent
 	points := append([]int{0}, cfg.CompactPercents...)
 	if !slices.Contains(points, percent) {
 		points = append(points, percent)
@@ -516,16 +522,11 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 		labels = append(labels, compactPercentLabel(pt))
 	}
 	item(l, locales.ClaudecfgCompactAt(), "", func() {
-		choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !dev.AutoCompact() || p.compactWorking, func(i int) {
-			p.saveDevice(dev.SetCompactPercent(points[i]))
+		choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !on || !csReady || p.compactWorking || p.settingsWorking, func(i int) {
+			next := points[i]
+			p.updateCoreSettings(sessionproto.CoreSettingsPatch{AutoCompactPercent: &next})
 		})
 	})
-}
-
-func (p *Page) saveDevice(err error) {
-	if err != nil {
-		p.failed(locales.CommonSaveFailed(), err)
-	}
 }
 
 func effortMenuLabels(followLabel string, levels []string) []string {

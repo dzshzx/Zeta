@@ -41,7 +41,7 @@ type serveClient struct {
 
 func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
 	c := startBareServe(t, e, idle)
-	c.ok("core.client", `"protocol":2`)
+	c.ok("core.client", `"protocol":3`)
 	return c
 }
 
@@ -74,7 +74,7 @@ func startServeWith(t *testing.T, serve func(io.ReadCloser, io.WriteCloser) erro
 	}()
 	t.Cleanup(func() { _ = inW.Close() })
 	hostname, _ := os.Hostname()
-	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number("2") || hello["build"] == nil || hello["version"] == nil ||
+	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number("3") || hello["build"] == nil || hello["version"] == nil ||
 		hello["hostname"] != hostname {
 		t.Fatalf("hello %v", hello)
 	}

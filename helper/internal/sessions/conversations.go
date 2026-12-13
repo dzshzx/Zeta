@@ -12,7 +12,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/occupancy"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -29,7 +31,7 @@ type PhoneHooks struct {
 	Cancel func(conv.PhoneHostEvent)
 }
 
-func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHooks) *Conversations {
+func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *sysops.SettingsStore, phone PhoneHooks) *Conversations {
 	h := &Conversations{clients: map[int]*core.Client{}}
 	windows, err := ctxusage.LoadWindows(e.Home + "/.config/" + e.Name + "/context-windows.json")
 	if err != nil {
@@ -95,7 +97,18 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 			PhoneCancel:       phone.Cancel,
 			ResolveClaudePeer: e.ResolveClaudePeer,
 		},
-		Harnesses: tools,
+		Settings: func() sessionproto.CoreSettings {
+			if coreSettings != nil {
+				return coreSettings.Read()
+			}
+			return sessionproto.CoreSettings{
+				DefaultHarness: e.DetectDefaultHarness(),
+				AutoTitle:      true,
+				IdleMinutes:    sessionproto.DefaultIdleMinutes,
+			}
+		},
+		AutoCompactEnabled: e.ClaudeAutoCompactEnabled,
+		Harnesses:          tools,
 	}, h.send)
 	go h.Manager.Adopt(e.HostedProcesses())
 	return h

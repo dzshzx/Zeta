@@ -33,9 +33,6 @@ class BusySendModesTest {
             HubPrefs(
                 dark = null,
                 autoLoadRemoteImages = false,
-                autoUpdateCheck = true,
-                updateCheckedAt = 0L,
-                updateNotified = 0,
             )
         assertEquals(BusySendModes.AFTER_STEP, defaults.busySendMode)
 

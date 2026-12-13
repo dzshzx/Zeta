@@ -161,4 +161,70 @@ class SettingsBackupCoreTest {
         assertEquals(Strings.settingsBusySendAfterStep(), item.show(JsonPrimitive("queue")))
         assertEquals(Strings.settingsBusySendInterrupt(), item.show(JsonPrimitive("steer")))
     }
+
+    @Test
+    fun backupPreservesRemoteBackendOnTasksAndRulesAndKeepsCwdInHubKeys() {
+        assertTrue("cwd 应属于 HUB_KEYS 避免双写 zeta.xml", "cwd" in SettingsBackupCore.HUB_KEYS)
+        assertFalse(
+            "autoUpdateCheck 已迁回本地 zeta.xml，不应在 HUB_KEYS 中",
+            "autoUpdateCheck" in SettingsBackupCore.HUB_KEYS,
+        )
+
+        val remoteTask =
+            com.dzshzx.zeta.core.schedule.ScheduledTask(
+                id = "t-remote",
+                name = "远端巡检",
+                prompt = "检查服务状态",
+                rule =
+                    com.dzshzx.zeta.core.schedule.ScheduleRule.Daily(java.time.LocalTime.of(9, 0)),
+                enabled = true,
+                backend = "r-devbox01",
+                harness = Harnesses.AGY,
+                cwd = "/workspace/ops",
+            )
+        val remoteRule =
+            com.dzshzx.zeta.core.notify.NotifyRule(
+                id = "n-remote",
+                name = "告警转发",
+                packageName = "com.example.alert",
+                appLabel = "Alert",
+                keywords = listOf("error"),
+                window =
+                    com.dzshzx.zeta.core.notify.TimeWindow(
+                        java.time.LocalTime.of(9, 0),
+                        java.time.LocalTime.of(22, 0),
+                    ),
+                prompt = "分析告警",
+                enabled = true,
+                backend = "r-devbox01",
+                harness = Harnesses.CODEX,
+                cwd = "/workspace/ops",
+            )
+        val exported =
+            SettingsBackupCore.export(
+                prefs =
+                    mapOf(
+                        com.dzshzx.zeta.core.schedule.Schedules.KEY to
+                            com.dzshzx.zeta.core.schedule.Schedules.encode(listOf(remoteTask)),
+                        com.dzshzx.zeta.core.notify.NotifyRules.KEY to
+                            com.dzshzx.zeta.core.notify.NotifyRules.encode(listOf(remoteRule)),
+                    ),
+                app = "0.8.22-test",
+                exportedAt = "2026-12-13T16:30:00+08:00",
+            )
+        val valid = SettingsBackupCore.parse(exported) as ParsedBackup.Valid
+        assertTrue("不应跳过任何项：${valid.skipped}", valid.skipped.isEmpty())
+        val plan = SettingsBackupCore.plan(valid, emptyMap<String, Any?>())
+        val writes = SettingsBackupCore.writes(valid, plan)
+        val restoredTasks =
+            com.dzshzx.zeta.core.schedule.Schedules.decode(
+                writes[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String,
+            )
+        val restoredRules =
+            com.dzshzx.zeta.core.notify.NotifyRules.decode(
+                writes[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String,
+            )
+        assertEquals("r-devbox01", restoredTasks.single().backend)
+        assertEquals("r-devbox01", restoredRules.single().backend)
+    }
 }

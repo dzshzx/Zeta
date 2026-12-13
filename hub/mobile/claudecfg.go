@@ -59,8 +59,12 @@ func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
 	if err != nil {
 		return claudeLocal{}, err
 	}
-	d := cfg.DeviceSettings(c.hub.Settings().Store(), backend)
-	return cfg.ReadLocal(d, cwd), nil
+	cs, _ := c.hub.CoreSettings(backend)
+	var autoCompact *bool
+	if v, ok := c.autoCompact[backend]; ok {
+		autoCompact = &v
+	}
+	return cfg.ProjectLocal(cs, autoCompact, cwd), nil
 }
 
 func init() {
@@ -98,13 +102,11 @@ func (c *Core) effortConfig(p effortConfigParams) cfg.EffortConfig {
 
 func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, error) {
 	var (
-		cwd   string
-		store *settings.Store
-		err   error
+		cwd string
+		err error
 	)
 	c.Do(func() {
 		cwd, err = c.deviceCwd(backend)
-		store = c.hub.Settings().Store()
 	})
 	if err != nil {
 		return cfg.DeviceDefaults{}, err
@@ -116,11 +118,15 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
 	h := sessionproto.NormalizeHarness(harness)
-	dd, err := cfg.ReadDefaults(ctx, r.CoreFor(h), cfg.DeviceSettings(store, backend), cwd)
+	dd, err := cfg.ReadDefaults(ctx, r.CoreFor(h), cwd)
 	if err != nil {
 		return cfg.DeviceDefaults{}, err
 	}
 	c.Do(func() {
+		c.hub.ApplyCoreSettings(backend, dd.CoreSettings)
+		if dd.Defaults.AutoCompactEnabled != nil {
+			c.autoCompact[backend] = *dd.Defaults.AutoCompactEnabled
+		}
 		dd.Effort = c.buildEffortConfig(backend, h, dd.Defaults)
 	})
 	return dd, nil
@@ -129,42 +135,43 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	var (
 		cwd                 string
-		store               *settings.Store
 		supportsAutoCompact bool
-		r                   *hub.Remote
 		err                 error
 	)
-	hasHarness := p.Harness != ""
 	h := sessionproto.NormalizeHarness(p.Harness)
 	c.Do(func() {
 		cwd, err = c.deviceCwd(p.Backend)
 		if err != nil {
 			return
 		}
-		store = c.hub.Settings().Store()
-		if hasHarness {
+		if p.Harness != "" {
 			supportsAutoCompact = c.hub.Harness(p.Backend, h).Caps.AutoCompact
-			if supportsAutoCompact {
-				r = c.hub.Remote(p.Backend)
-			}
+		} else {
+			supportsAutoCompact = true
 		}
 	})
 	if err != nil {
 		return claudeLocal{}, err
 	}
-	var coreClient *coreapi.Client
-	if r != nil {
-		coreClient = r.CoreFor(h)
+	r, err := c.remote(p.Backend)
+	if err != nil {
+		return claudeLocal{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
-	res, err := cfg.SetLocal(ctx, coreClient, cfg.DeviceSettings(store, p.Backend), cwd, supportsAutoCompact, cfg.LocalPatch{
+	res, cs, err := cfg.ApplyPatch(ctx, r.CoreFor(h), cwd, supportsAutoCompact, cfg.LocalPatch{
 		AutoCompact:    p.AutoCompact,
 		CompactPercent: p.CompactPercent,
 		AutoTitle:      p.AutoTitle,
 	})
 	if err == nil {
-		c.Do(func() { c.hub.ApplyOptions(p.Backend) })
+		c.Do(func() {
+			if p.AutoCompact != nil {
+				c.autoCompact[p.Backend] = *p.AutoCompact
+			}
+			c.hub.ClearLegacyHostSettings(p.Backend)
+			c.hub.ApplyCoreSettings(p.Backend, cs)
+		})
 	}
 	return res, err
 }

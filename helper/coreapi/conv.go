@@ -30,16 +30,12 @@ func (v Conv) p(p params) params {
 	return p
 }
 
-// Options 是起 Claude Code 进程用的设置（conv.open、conv.options、conv.fork 的 options），都可省，各项见 docs/core.md「对话」。
+// Options 是客户端按连接给的会话推送与进程附加设置（conv.open、conv.options、conv.fork 的 options），都可省，各项见 docs/core.md「对话」。
 type Options struct {
-	// Env 是只给这个 Claude Code 进程的环境变量（比如自动压缩）。
+	// Env 是只给这个对话进程的附加环境变量。
 	Env map[string]string `json:"env,omitempty"`
 	// SystemPrompt 是 --append-system-prompt。
 	SystemPrompt string `json:"system_prompt,omitempty"`
-	// AutoTitle：一轮以后请 Claude Code 起标题。
-	AutoTitle bool `json:"auto_title,omitempty"`
-	// CompactPercent 是自动压缩的百分比，用量条用；0 是没设。
-	CompactPercent int `json:"compact_percent,omitempty"`
 	// ImageRefs：推来的条目里实时收到的图只带 key、不带原文，要看时用 ConvImage 取。
 	ImageRefs bool `json:"image_refs,omitempty"`
 	// Away：这个客户端当前不在前台观看对话；单个客户端 Away 时独立按 2 秒节流推送，全部持有者都 Away/Silent 时暂停磁盘实时用量与空闲轮询。

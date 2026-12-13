@@ -20,6 +20,7 @@ import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.PrefsListStore
@@ -353,10 +354,17 @@ internal fun backupSnapshot(
     out["autoLoadRemoteImages"] = prefs?.autoLoadRemoteImages ?: deviceSettings.autoLoadRemoteImages
     out["wrapLines"] = prefs?.wrapLines ?: deviceSettings.wrapLines
     out["busySendMode"] = prefs?.busySendMode ?: deviceSettings.busySendMode
-    out["autoUpdateCheck"] = prefs?.autoUpdateCheck ?: deviceSettings.autoUpdateCheck
 
     val localClaude =
-        bridge?.config?.readLocalClaude(Backends.LOCAL)
+        (if (settings.env != null) {
+            runCatching {
+                bridge?.config?.fetchDeviceDefaults(Backends.LOCAL, Harnesses.DEFAULT)?.local
+            }
+                .getOrNull()
+        } else {
+            null
+        })
+            ?: bridge?.config?.readLocalClaude(Backends.LOCAL)
             ?: deviceSettings.claudeLocal(Backends.LOCAL)
     out["autoCompact"] = localClaude.autoCompact
     localClaude.compactPercent?.let { out["autoCompactPercent"] = it }
@@ -417,6 +425,12 @@ private fun readBackup(
             is BackupFile.Valid -> parsed
         }
     val extraSkips = HashMap<String, String>()
+    if (settings.env == null) {
+        val noEnv = Strings.settingsBackupCwdNoEnv()
+        for (key in LOCAL_CORE_KEYS) {
+            if (key in backup.values) extraSkips[key] = noEnv
+        }
+    }
     (backup.values["cwd"] as? JsonPrimitive)?.contentOrNull?.let { cwd ->
         cwdProblem(settings, deviceSettings, bridge, cwd)?.let { extraSkips["cwd"] = it }
     }
@@ -531,11 +545,12 @@ private class HubStep(
 )
 
 private val HUB_CLAUDE_KEYS = setOf("autoCompact", "autoCompactPercent", "autoTitle")
+private val LOCAL_CORE_KEYS = HUB_CLAUDE_KEYS + setOf("defaultHarness", "cwd")
 
 private val HUB_STEPS =
     listOf(
         HubStep(
-            setOf("dark", "autoLoadRemoteImages", "wrapLines", "busySendMode", "autoUpdateCheck"),
+            setOf("dark", "autoLoadRemoteImages", "wrapLines", "busySendMode"),
         ) { _, bridge, writes ->
             restoreHubPrefs(bridge, writes)
         },
@@ -578,7 +593,6 @@ private fun hubPrefsPatch(writes: Map<String, Any?>) =
         autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
         wrapLines = writes["wrapLines"] as? Boolean,
         busySendMode = writes["busySendMode"] as? String,
-        autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
     )
 
 private fun restoreHubPrefs(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {

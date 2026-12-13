@@ -80,7 +80,7 @@ func TestDecodeHostsKeepsWhatKotlinKeeps(t *testing.T) {
 	if h := hosts[0]; h.CustomName != "" || h.Name() != "zeta@box" || h.DefaultCwd != "/work" || h.Key != "~/.ssh/k" {
 		t.Errorf("r-1 = %+v", h)
 	}
-	if h := hosts[1]; h.CustomName != "工作站" || h.Hostname != "ws" || h.DefaultCwd != "/home/z" || h.Name() != "工作站" {
+	if h := hosts[1]; h.CustomName != "工作站" || h.Hostname != "ws" || h.DefaultCwd != "" || h.Name() != "工作站" {
 		t.Errorf("r-2 = %+v", h)
 	}
 	if h := hosts[2]; h.Via != ViaDebian || h.HostKey != "" || h.Key != "" {

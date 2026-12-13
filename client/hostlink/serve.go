@@ -19,7 +19,7 @@ import (
 )
 
 // Protocol 和 helper/serve.go 的 serveProtocol 一致。
-const Protocol = 2
+const Protocol = 3
 
 // PingEvery 是多久发一次 ping：比那边的 90 秒短得多，丢一两次也不至于被当成走了。
 const PingEvery = 30 * time.Second

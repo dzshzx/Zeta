@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.update.AppUpdates
@@ -14,7 +15,6 @@ import com.dzshzx.zeta.core.update.UpdateInstaller
 import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CapsuleLook
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
@@ -67,12 +67,12 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
 
 @Composable
 internal fun AutoUpdateSwitch() {
-    val deviceSettings = LocalDeviceSettings.current
+    val settings = Settings.of(LocalContext.current)
     SwitchPreference(
         title = Strings.settingsAutoCheckUpdates(),
         startAction = { SettingsIcon(MiuixSymbolIcons.Update) },
-        checked = deviceSettings.autoUpdateCheck,
-        onCheckedChange = { deviceSettings.setAutoUpdateCheck(it) },
+        checked = settings.autoUpdateCheck,
+        onCheckedChange = { settings.autoUpdateCheck = it },
     )
 }
 

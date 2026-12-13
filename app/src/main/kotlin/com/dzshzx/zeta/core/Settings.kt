@@ -114,7 +114,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
             runtimeKey = "sharedFolders",
         )
 
-    /** Linux 环境和默认工作目录；还没识别出环境时为 null。 */
+    /** Linux 环境信息（默认工作目录归本机核心管理，不再写入 `zeta.xml`）；还没识别出环境时为 null。 */
     var env: LinuxEnvConfig? by
         pref(
             read = {
@@ -126,7 +126,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
                         uid = getInt("uid", 0),
                         gid = getInt("gid", 0),
                         home = home,
-                        defaultCwd = getString("cwd", null) ?: home,
+                        defaultCwd = home,
                     )
                 }
             },
@@ -139,7 +139,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
                         .putInt("uid", value.uid)
                         .putInt("gid", value.gid)
                         .putString("home", value.home)
-                        .putString("cwd", value.defaultCwd)
+                        .remove("cwd")
                 }
             },
             runtimeKey = "localEnv",
@@ -175,6 +175,17 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
 
     /** 对话进行中、Zeta 在前台时保持屏幕常亮。 */
     var keepScreenOn: Boolean by pref("keepScreenOn", true)
+
+    /** 是否每天最多自动检查一次 Android 应用更新（纯 Android 能力，存在本地 `zeta.xml`）。 */
+    var autoUpdateCheck: Boolean by pref("autoUpdateCheck", true)
+
+    /** 上次检查 Android 应用更新的毫秒时间戳。 */
+    var updateCheckedAt: Long by
+        pref({ getLong("updateCheckedAt", 0L) }, { putLong("updateCheckedAt", it) })
+
+    /** 最近已发更新通知的新版本 versionCode。 */
+    var updateNotified: Int by
+        pref({ getInt("updateNotified", 0) }, { putInt("updateNotified", it) })
 
     /** 数字助理新开的对话用的命令行工具；null 表示跟随手机本机默认工具。只影响数字助理开的对话。 */
     var assistantHarness: String? by optionalString("assistantHarness")
@@ -219,7 +230,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         val runtimeKeys = buildSet {
             if ("sharedFolders" in values) add("sharedFolders")
             if ("phoneTools" in values) add("phoneTools")
-            if ("cwd" in values || "user" in values || "rootfs" in values) add("localEnv")
+            if ("user" in values || "rootfs" in values) add("localEnv")
         }
         if (runtimeKeys.isNotEmpty()) runtimeConfigObserver?.invoke(runtimeKeys)
         return true

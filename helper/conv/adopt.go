@@ -130,8 +130,9 @@ func (c *Conversation) attach(h *Hosted) {
 	p.link = link
 	p.events = link.Events()
 	c.proc = p
-	// 接上的进程是以前起的，不知道当时给的自动压缩百分比，按拿着它的客户端现在的设置算
-	c.processStarted(p, nil, c.launchOptions().CompactPercent)
+	// 接回托管进程时按当前核心的自动压缩配置计算用量条触发线
+	_, compactPercent := c.compactConfig()
+	c.processStarted(p, nil, compactPercent)
 	// 若历史异步加载期间用户调整或清空了显式思考强度，附着完成后立即补发给已运行进程
 	if c.effort != h.UserEffort {
 		p.request(effortSettingsControl(c.effort), nil)

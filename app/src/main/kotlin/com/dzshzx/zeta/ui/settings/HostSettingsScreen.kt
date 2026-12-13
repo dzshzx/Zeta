@@ -159,15 +159,16 @@ private fun HostSubPage(
 }
 
 @Composable
-private fun DefaultHarnessPreference(backend: String) {
+private fun DefaultHarnessPreference(backend: String, enabled: Boolean, problemText: String?) {
     val deviceSettings = LocalDeviceSettings.current
     val conversations = LocalConversations.current
     FollowDropdownPreference(
         title = Strings.settingsHostDefaultHarness(),
-        summary = Strings.settingsHostDefaultHarnessSummary(),
+        summary = problemText ?: Strings.settingsHostDefaultHarnessSummary(),
         choices = Harnesses.DISPLAY.map { it to Harnesses.title(it) },
         value = deviceSettings.defaultHarness(backend),
         followLabel = null,
+        enabled = enabled,
         onChange = { picked ->
             val next = picked ?: return@FollowDropdownPreference
             deviceSettings.setDefaultHarness(backend, next)
@@ -185,7 +186,9 @@ private fun LazyListScope.hostCliItems(
     onOpenHarness: (String) -> Unit,
     onOpen: (HostPage) -> Unit,
 ) {
-    item(key = "default-harness") { PreferenceGroup { item { DefaultHarnessPreference(backend) } } }
+    item(key = "default-harness") {
+        PreferenceGroup { item { DefaultHarnessPreference(backend, ready, problem?.text) } }
+    }
     item(key = "harnesses") {
         PreferenceGroup(title = Strings.settingsHostHarnesses()) {
             Harnesses.DISPLAY.forEach { harness ->

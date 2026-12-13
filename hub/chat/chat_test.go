@@ -70,7 +70,7 @@ func opened(t *testing.T) (*fakeLink, *Client, *Conversation, *int) {
 		}
 	}
 	conv, err := client.Open(context.Background(), Spec{Session: "s1", File: "/h/.claude/projects/p/s1.jsonl", Cwd: "/h/p",
-		Options: coreapi.Options{AutoTitle: true, CompactPercent: 80}})
+		Options: coreapi.Options{ImageRefs: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +95,11 @@ func TestOpenSendsSpecAndKeepsPushesBeforeReply(t *testing.T) {
 	link.onCall = func(_ string, params map[string]any) {
 		client.Handle(line(`{"type":"conv.state","conv":"` + params["conv"].(string) + `","full":true,"session":"s9"}`))
 	}
-	conv, err := client.Open(context.Background(), Spec{Cwd: "/h/p", Options: coreapi.Options{AutoTitle: true}})
+	conv, err := client.Open(context.Background(), Spec{Cwd: "/h/p", Options: coreapi.Options{ImageRefs: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []call{{"conv.open", `{"conv":"w1","cwd":"/h/p","options":{"auto_title":true}}`}}
+	want := []call{{"conv.open", `{"conv":"w1","cwd":"/h/p","options":{"image_refs":true}}`}}
 	if got := link.took(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("请求 %v，要 %v", got, want)
 	}
@@ -310,7 +310,7 @@ func TestDisconnectAndReconnect(t *testing.T) {
 	}
 	calls := link.took()
 	if len(calls) != 1 || calls[0].method != "conv.open" || !strings.Contains(calls[0].params, `"session":"s2"`) || strings.Contains(calls[0].params, `"file"`) ||
-		!strings.Contains(calls[0].params, `"conv":"w1"`) || !strings.Contains(calls[0].params, `"compact_percent":80`) {
+		!strings.Contains(calls[0].params, `"conv":"w1"`) || !strings.Contains(calls[0].params, `"image_refs":true`) {
 		t.Fatalf("重连后的打开：%v", calls)
 	}
 	if !conv.Connected() {
@@ -368,7 +368,7 @@ func TestRequests(t *testing.T) {
 		{func() error { return conv.SetModel(ctx, &opus) }, call{"conv.model", `{"conv":"w1","value":"opus"}`}},
 		{func() error { return conv.SetMode(ctx, nil) }, call{"conv.mode", `{"conv":"w1","value":null}`}},
 		{func() error { return conv.SetEffort(ctx, nil) }, call{"conv.effort", `{"conv":"w1","value":null}`}},
-		{func() error { return conv.SetOptions(ctx, coreapi.Options{AutoTitle: true}) }, call{"conv.options", `{"conv":"w1","options":{"auto_title":true}}`}},
+		{func() error { return conv.SetOptions(ctx, coreapi.Options{Away: true}) }, call{"conv.options", `{"conv":"w1","options":{"away":true}}`}},
 		{func() error { return conv.Compact(ctx) }, call{"conv.compact", `{"conv":"w1"}`}},
 		{func() error { return conv.StopTask(ctx, "t1") }, call{"conv.stop_task", `{"conv":"w1","task":"t1"}`}},
 		{func() error { return conv.End(ctx) }, call{"conv.end", `{"conv":"w1"}`}},

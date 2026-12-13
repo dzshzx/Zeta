@@ -160,9 +160,6 @@ func (a *App) View(c *ui.Context) {
 	a.applyZoom(c)
 	a.chat.Sync()
 	a.chat.SaveDraftsWhenDue(c)
-	if a.shown == pageDevice && a.page != pageDevice {
-		a.hub.ApplyOptions(a.device) // 设备页上改过的自动压缩、自动标题
-	}
 	// 上一帧还在后台任务面板、这一帧离开了：面板里点开的任务页一起关掉（chatpage 的 LeftTasks）
 	if a.shown == pageTasks && a.page != pageTasks {
 		a.chat.LeftTasks()

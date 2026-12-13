@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-const fakeServe = `echo '{"type":"zeta_hello","protocol":2,"build":7,"version":"0.7.2","hostname":"box"}'
+const fakeServe = `echo '{"type":"zeta_hello","protocol":3,"build":7,"version":"0.7.2","hostname":"box"}'
 while IFS= read -r l; do
   id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$l" in
@@ -142,7 +142,7 @@ func TestReplyCodeOfOtherErrors(t *testing.T) {
 
 func TestServeReportsTheDeviceFirst(t *testing.T) {
 	b := newBox(t)
-	const fake = `echo '{"type":"zeta_hello","protocol":2,"build":7,"version":"0.7.2","hostname":"box"}'
+	const fake = `echo '{"type":"zeta_hello","protocol":3,"build":7,"version":"0.7.2","hostname":"box"}'
 first=
 intro=
 while IFS= read -r l; do

@@ -42,10 +42,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,8 +107,83 @@ class HubSettingsBackupTest {
             runtime.host.hubBridge,
         )
 
+    /**
+     * Robolectric 测试机没有真 Debian rootfs，给真实 zeta-hub 套一层仅拦截本机核心设置的内存桩， 其余中枢调用（prefs / pins / prompts
+     * / devices）仍直接走真实 zeta-hub 进程。
+     */
+    private fun withLocalCoreStub(
+        delegate: HubTransport,
+        beforeCall: (String, JsonObject) -> Unit = { _, _ -> },
+    ): HubTransport =
+        object : HubTransport by delegate {
+            private var autoCompact = true
+            private var compactPercent = 0
+            private var autoTitle = true
+            private var defaultHarness = Harnesses.CLAUDE
+            private var cwd = "/home/zeta"
+
+            private fun localJson(): JsonObject = buildJsonObject {
+                put("autoCompact", autoCompact)
+                put("compactPercent", compactPercent)
+                putJsonArray("compactPercents") {
+                    for (p in listOf(0, 50, 60, 70, 80, 90)) add(JsonPrimitive(p))
+                }
+                put("autoTitle", autoTitle)
+                put("cwd", cwd)
+            }
+
+            override fun call(
+                method: String,
+                params: JsonObject,
+                timeoutMs: Long,
+                onResult: ((JsonElement) -> Unit)?,
+            ): JsonElement {
+                beforeCall(method, params)
+                val target =
+                    params["backend"]?.jsonPrimitive?.contentOrNull
+                        ?: params["id"]?.jsonPrimitive?.contentOrNull
+                if (target == Backends.LOCAL) {
+                    val reply: JsonElement? =
+                        when (method) {
+                            "claudecfg.local" -> localJson()
+                            "claudecfg.setlocal" -> {
+                                params["autoCompact"]?.jsonPrimitive?.booleanOrNull?.let {
+                                    autoCompact = it
+                                }
+                                params["compactPercent"]?.jsonPrimitive?.intOrNull?.let {
+                                    compactPercent = it
+                                }
+                                params["autoTitle"]?.jsonPrimitive?.booleanOrNull?.let {
+                                    autoTitle = it
+                                }
+                                localJson()
+                            }
+                            "device.setharness" -> {
+                                params["harness"]?.jsonPrimitive?.contentOrNull?.let {
+                                    defaultHarness = Harnesses.normalize(it)
+                                }
+                                InMemoryHubTransport.OK_REPLY
+                            }
+                            "device.setcwd" -> {
+                                params["cwd"]?.jsonPrimitive?.contentOrNull?.let { cwd = it }
+                                InMemoryHubTransport.OK_REPLY
+                            }
+                            else -> null
+                        }
+                    if (reply != null) {
+                        onResult?.invoke(reply)
+                        return reply
+                    }
+                }
+                return delegate.call(method, params, timeoutMs, onResult)
+            }
+        }
+
     @Test
     fun hubPrefsSortAndBackupRoundTripThroughRealZetaHubWithoutWritingHubKeysToZetaXml() {
+        val hubDir = File(tempDir, "hub-roundtrip").apply { mkdirs() }
+        val assetsDir = fakeHubAssets(tempDir, "roundtrip-backup")
+        val realClient = realHubClient(key, assetsDir, hubDir, "Pixel-Backup").also(clients::add)
         val runtime =
             ZetaRuntime(
                     context = app,
@@ -112,21 +191,20 @@ class HubSettingsBackupTest {
                     keyStore = MemorySshKeyStore(),
                     attachHubBridge = true,
                     startAndroidServices = false,
-                    transportOverride = null,
-                    hubProgram = ::hubBinary,
+                    transportOverride = withLocalCoreStub(realClient),
                 )
                 .also(runtimes::add)
         val deviceSettings = runtime.deviceSettings
         runtime.settings.env =
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
-        assertTrue(runtime.host.zetaHub.start() > 0L)
+        assertTrue(realClient.start() > 0L)
 
         deviceSettings.setDarkTheme(true)
         deviceSettings.setAutoLoadRemoteImages(true)
         deviceSettings.setWrapLines(false)
-        deviceSettings.setAutoUpdateCheck(false)
-        deviceSettings.setUpdateCheckedAt(1_795_000_300_000L)
-        deviceSettings.setUpdateNotified(905)
+        runtime.settings.autoUpdateCheck = false
+        runtime.settings.updateCheckedAt = 1_795_000_300_000L
+        runtime.settings.updateNotified = 905
         deviceSettings.setLocalClaude(
             Backends.LOCAL,
             autoCompact = false,
@@ -145,8 +223,9 @@ class HubSettingsBackupTest {
         for (hubOnly in SettingsBackup.HUB_ONLY_KEYS) {
             assertFalse("$hubOnly 不应写入 zeta.xml", hubOnly in xmlAll)
         }
-        assertFalse("updateCheckedAt 不应写入 zeta.xml", "updateCheckedAt" in xmlAll)
-        assertFalse("updateNotified 不应写入 zeta.xml", "updateNotified" in xmlAll)
+        assertEquals(false, xmlAll["autoUpdateCheck"])
+        assertEquals(1_795_000_300_000L, xmlAll["updateCheckedAt"])
+        assertEquals(905, xmlAll["updateNotified"])
 
         val exported =
             SettingsBackup.export(
@@ -160,7 +239,7 @@ class HubSettingsBackupTest {
         deviceSettings.setDarkTheme(null)
         deviceSettings.setAutoLoadRemoteImages(false)
         deviceSettings.setWrapLines(true)
-        deviceSettings.setAutoUpdateCheck(true)
+        runtime.settings.autoUpdateCheck = true
         deviceSettings.setLocalClaude(
             Backends.LOCAL,
             autoCompact = true,
@@ -205,7 +284,7 @@ class HubSettingsBackupTest {
         assertEquals(true, runtime.settings.darkThemeCache)
         assertTrue(prefsAfter.autoLoadRemoteImages)
         assertFalse(prefsAfter.wrapLines)
-        assertFalse(prefsAfter.autoUpdateCheck)
+        assertFalse(runtime.settings.autoUpdateCheck)
         val claudeAfter = runtime.bridge.config.readLocalClaude(Backends.LOCAL)!!
         assertFalse(claudeAfter.autoCompact)
         assertEquals(70, claudeAfter.compactPercent)
@@ -391,7 +470,7 @@ class HubSettingsBackupTest {
                 )
                 .also(runtimes::add)
         val keep = runtime.settings.keepScreenOn
-        val writes = mapOf("autoUpdateCheck" to false, "keepScreenOn" to !keep)
+        val writes = mapOf("autoLoadRemoteImages" to true, "keepScreenOn" to !keep)
         assertEquals(
             BackupWrite.HubFailed,
             writeBackup(app, runtime.settings, runtime.prompts, runtime.host.hubBridge, writes)
@@ -444,17 +523,9 @@ class HubSettingsBackupTest {
         val realClient = realHubClient(key, assetsDir, hubDir, "Pixel-Backup").also(clients::add)
         var failPromptsReplace = false
         val failingPromptsTransport =
-            object : HubTransport by realClient {
-                override fun call(
-                    method: String,
-                    params: JsonObject,
-                    timeoutMs: Long,
-                    onResult: ((JsonElement) -> Unit)?,
-                ): JsonElement {
-                    if (method == "prompts.replace" && failPromptsReplace) {
-                        throw HubException("simulated prompt replace failure")
-                    }
-                    return realClient.call(method, params, timeoutMs, onResult)
+            withLocalCoreStub(realClient) { method, _ ->
+                if (method == "prompts.replace" && failPromptsReplace) {
+                    throw HubException("simulated prompt replace failure")
                 }
             }
         val runtime =
@@ -471,7 +542,8 @@ class HubSettingsBackupTest {
         runtime.settings.env =
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/workspace")
         assertTrue(realClient.start() > 0L)
-        deviceSettings.setAutoUpdateCheck(true)
+        runtime.settings.autoUpdateCheck = true
+        deviceSettings.setAutoLoadRemoteImages(false)
         deviceSettings.setLocalClaude(Backends.LOCAL, autoCompact = true)
         runtime.host.flushSync()
         failPromptsReplace = true
@@ -480,7 +552,7 @@ class HubSettingsBackupTest {
         val prompts = listOf(SavedPrompt("p1", "简报", "总结今日进展"))
         val writes =
             mapOf(
-                "autoUpdateCheck" to false,
+                "autoLoadRemoteImages" to true,
                 "autoCompact" to false,
                 SavedPrompts.KEY to SavedPrompts.encode(prompts),
                 "cwd" to "/workspace/other",
@@ -502,8 +574,8 @@ class HubSettingsBackupTest {
             },
         )
 
-        assertFalse(runtime.bridge.config.readPrefs()!!.autoUpdateCheck)
-        assertFalse(deviceSettings.autoUpdateCheck)
+        assertTrue(runtime.bridge.config.readPrefs()!!.autoLoadRemoteImages)
+        assertTrue(deviceSettings.autoLoadRemoteImages)
         assertFalse(runtime.bridge.config.readLocalClaude(Backends.LOCAL)!!.autoCompact)
         assertFalse(deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
         assertEquals(cwd, deviceSettings.defaultCwd(Backends.LOCAL))
@@ -512,7 +584,7 @@ class HubSettingsBackupTest {
 
     @Test
     fun everyHubKeyHasAWriteStep() {
-        assertEquals(SettingsBackup.HUB_KEYS + "cwd", HUB_STEP_KEYS)
+        assertEquals(SettingsBackup.HUB_KEYS, HUB_STEP_KEYS)
     }
 
     private fun sampleTask(id: String, backend: String) =

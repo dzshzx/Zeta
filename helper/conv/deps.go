@@ -13,11 +13,15 @@ import (
 // 轮询配置（Poll）、各工具在这台主机上的部件（Harnesses）与时钟（Now）。
 // 核心进程里接上真的，测试里按需只填关心的端口字段；未填的回调按无操作兜底。
 type Deps struct {
-	Host      HostRuntime
-	Store     SessionStore
-	Coord     SessionCoord
-	Poll      PollConfig
-	Harnesses map[string]*Harness
+	Host  HostRuntime
+	Store SessionStore
+	Coord SessionCoord
+	Poll  PollConfig
+	// Settings 读取当前主机核心设置（默认 CLI、自动标题、自动压缩百分比、默认目录、闲置超时）；为 nil 时按默认值。
+	Settings func() sessionproto.CoreSettings
+	// AutoCompactEnabled 读取主机的 Claude Code settings.json 自动压缩开关；为 nil 时按 true。
+	AutoCompactEnabled func() bool
+	Harnesses          map[string]*Harness
 	// PublishDelay 是前台流式攒批推送间隔；<=0 时回退默认 publishDelay（100ms）。
 	PublishDelay time.Duration
 	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now
@@ -163,7 +167,7 @@ type Link interface {
 	// Send 写一行进 CLI 的标准输入；接上之前写的存着，接上后按序写。
 	Send(line []byte)
 	// Stop 结束进程（等于终端里 /exit）；Leave 只关掉这条连接、不动进程：没有别的一方接着、又闲着时，
-	// 看门狗过这台主机设的闲置时长后收掉它（docs/core.md「主机」的 system.idle）。都立即返回，之后不再投递事件。
+	// 看门狗过这台主机设的闲置时长后收掉它（docs/core.md「主机」的 system.settings）。都立即返回，之后不再投递事件。
 	Stop() <-chan struct{}
 	Leave()
 	// Key 是托管标识：接上本包现成的进程时换成那个进程的。
@@ -177,6 +181,24 @@ func (d Deps) now() int64 {
 		return d.Now().UnixMilli()
 	}
 	return time.Now().UnixMilli()
+}
+
+func (d Deps) coreSettings() sessionproto.CoreSettings {
+	if d.Settings != nil {
+		return d.Settings()
+	}
+	return sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessClaude,
+		AutoTitle:      true,
+		IdleMinutes:    sessionproto.DefaultIdleMinutes,
+	}
+}
+
+func (d Deps) autoCompactEnabled() bool {
+	if d.AutoCompactEnabled != nil {
+		return d.AutoCompactEnabled()
+	}
+	return true
 }
 
 func (s SessionStore) sessionFile(session string) string {

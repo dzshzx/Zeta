@@ -11,6 +11,8 @@
       "off": false,
       "fingerprint": "",
       "default_harness": "claude",
+      "auto_title": false,
+      "idle_minutes": 0,
       "needs_debian": true,
       "harnesses": null
     },
@@ -24,6 +26,8 @@
       "fingerprint": "SHA256:def",
       "via": "debian",
       "default_harness": "agy",
+      "auto_title": false,
+      "idle_minutes": 0,
       "needs_debian": true,
       "harnesses": null
     }

@@ -400,7 +400,6 @@ class HubBridgeStateTest {
             buildJsonObject {
                 put("dark", false)
                 put("auto_load_remote_images", false)
-                put("auto_update_check", true)
             }
         }
 

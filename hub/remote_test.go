@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/accounts"
-	"github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -177,27 +176,12 @@ func TestAccountsSeeOwnConversations(t *testing.T) {
 	}
 }
 
-func TestOptionsFollowDeviceSettings(t *testing.T) {
+func TestOptionsOnlyCarryClientViewSettings(t *testing.T) {
 	f := newChatFixture(t)
-	dev := claudecfg.DeviceSettings(f.hub.Settings().Store(), f.id)
-	if err := dev.SetCompactPercent(70); err != nil {
-		t.Fatal(err)
-	}
-	if err := dev.SetAutoTitle(false); err != nil {
-		t.Fatal(err)
-	}
 	f.hub.NewChat()
 	open := f.link().Took()[0]
-	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","harness":"claude","options":{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"70"},"compact_percent":70,"image_refs":true,"lean_steps":true}}` {
+	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","harness":"claude","options":{"image_refs":true,"lean_steps":true}}` {
 		t.Fatalf("打开：%s %s", open.Method, open.JSON())
-	}
-	if err := dev.SetAutoCompact(false); err != nil {
-		t.Fatal(err)
-	}
-	f.hub.ApplyOptions(f.id)
-	got := f.link().Took()
-	if len(got) != 1 || got[0].Method != "conv.options" || got[0].JSON() != `{"conv":"w1","options":{"env":{"DISABLE_AUTO_COMPACT":"1"},"image_refs":true,"lean_steps":true}}` {
-		t.Fatalf("改了以后：%+v", got)
 	}
 }
 

@@ -176,12 +176,10 @@ type Conversation struct {
 	lastActivity int64
 }
 
-// Options 是客户端给的、起 Claude Code 进程用的设置（见 docs/core.md 的 options）。
+// Options 是客户端按连接给出的会话推送与进程附加设置（见 docs/core.md 的 options）。
 type Options struct {
-	Env            map[string]string `json:"env"`
-	SystemPrompt   string            `json:"system_prompt"`
-	AutoTitle      bool              `json:"auto_title"`
-	CompactPercent int               `json:"compact_percent"`
+	Env          map[string]string `json:"env"`
+	SystemPrompt string            `json:"system_prompt"`
 	// ImageRefs：推给这个客户端的条目里实时收到的图只带 key、不带原文，要看时用 conv.image 取（images.go）
 	ImageRefs bool `json:"image_refs"`
 	// Away：这个客户端当前不在前台观看对话；单客户端独立按 awayPublishDelay 节流推送，全员 Away/Silent 时暂停磁盘轮询

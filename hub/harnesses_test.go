@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -60,23 +59,5 @@ func TestHarnessesFromCore(t *testing.T) {
 	}
 	if n := len(l.QuotaWatches()) - before; n != len(harnessdef.All) {
 		t.Errorf("没答成时订阅了 %d 种工具的额度", n)
-	}
-}
-
-func TestOptionsFollowHarnessCaps(t *testing.T) {
-	f := newChatFixture(t)
-	dev := claudecfg.DeviceSettings(f.hub.Settings().Store(), f.id)
-	if err := dev.SetCompactPercent(70); err != nil {
-		t.Fatal(err)
-	}
-	if o := f.hub.options(f.id, ""); o.CompactPercent != 70 || o.Env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "70" {
-		t.Fatalf("自带的描述里 Claude Code 有自动压缩：%+v", o)
-	}
-	if o := f.hub.options(f.id, "agy"); o.CompactPercent != 0 || o.Env != nil {
-		t.Fatalf("Antigravity 没有自动压缩：%+v", o)
-	}
-	f.reconnect(func() (json.RawMessage, error) { return json.RawMessage(newerCore), nil })
-	if o := f.hub.options(f.id, ""); o.CompactPercent != 0 || o.Env != nil {
-		t.Fatalf("核心说默认工具没有自动压缩：%+v", o)
 	}
 }

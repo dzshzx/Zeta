@@ -97,10 +97,12 @@ object SettingsBackupCore {
             "updateDevManifest" to Strings::settingsBackupMachineUpdateDevManifest,
             "updateDevCert" to Strings::settingsBackupMachineUpdateDevCert,
             "mutedApps" to Strings::settingsBackupMachineMutedApps,
+            "updateCheckedAt" to Strings::settingsBackupMachineAlarms,
+            "updateNotified" to Strings::settingsBackupMachineAlarms,
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
         )
 
-    /** 归属共用中枢的备份键（导出/比对从中枢读取，导入拆到中枢 RPC 写入）。 */
+    /** 归属共用中枢或本机核心的备份键（导出/比对经中枢读取，导入拆到中枢/核心 RPC 写入）。 */
     val HUB_KEYS: Set<String> =
         setOf(
             "dark",
@@ -109,14 +111,14 @@ object SettingsBackupCore {
             "busySendMode",
             "autoTitle",
             "autoCompact",
-            "autoUpdateCheck",
             "autoCompactPercent",
+            "cwd",
             "pinnedSessions",
             "defaultHarness",
             SavedPrompts.KEY,
         )
 
-    /** 仅存中枢、不再由 Android 写入 `zeta.xml` 的备份键（`dark` 在 `zeta.xml` 保留单向冷启动首帧缓存）。 */
+    /** 仅存中枢或本机核心、不再由 Android 写入 `zeta.xml` 的备份键（`dark` 在 `zeta.xml` 保留单向冷启动首帧缓存）。 */
     val HUB_ONLY_KEYS: Set<String> = HUB_KEYS - "dark"
 
     private val TaskFields =
@@ -125,6 +127,7 @@ object SettingsBackupCore {
             "prompt",
             "rule",
             "enabled",
+            "backend",
             "harness",
             "cwd",
             "model",
@@ -143,6 +146,7 @@ object SettingsBackupCore {
             "window",
             "prompt",
             "enabled",
+            "backend",
             "harness",
             "cwd",
             "model",

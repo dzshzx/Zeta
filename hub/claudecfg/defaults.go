@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 var (
@@ -45,7 +47,7 @@ func shouldRetryDefaults(ctx context.Context, err error) bool {
 	return !errors.Is(err, sshlink.ErrPassphraseMissing)
 }
 
-// LocalSettings 是客户端本地存的每台设备的自动压缩、压缩时机、自动标题、默认工作目录与跨端共用的预设选项档位。
+// LocalSettings 是单台主机上与工具配置页共同展示的核心设置视图及跨端预设档位（真值来自目标主机核心与 CLI 原生配置）。
 type LocalSettings struct {
 	AutoCompact       bool    `json:"autoCompact"`
 	CompactPercent    int     `json:"compactPercent"` // 0 是工具自带默认点（接近上限时）
@@ -57,42 +59,51 @@ type LocalSettings struct {
 	Cwd               string  `json:"cwd"`
 }
 
-// LocalPatch 是修改设备本地偏好的局部参数；nil 字段不改。
+// LocalPatch 是修改主机核心设置与自动压缩开关的局部参数；nil 字段不改。
 type LocalPatch struct {
 	AutoCompact    *bool `json:"autoCompact,omitempty"`
 	CompactPercent *int  `json:"compactPercent,omitempty"`
 	AutoTitle      *bool `json:"autoTitle,omitempty"`
 }
 
-// DeviceDefaults 是合并后的设备默认配置视图：包含远端 defaults、同步后的本地偏好与统一投影的默认思考强度配置。
+// DeviceDefaults 是合并后的设备默认配置视图：包含远端 defaults、核心设置投影与默认思考强度配置。
 type DeviceDefaults struct {
-	Defaults coreapi.Defaults `json:"defaults"`
-	Local    LocalSettings    `json:"local"`
-	Effort   EffortConfig     `json:"effort"`
+	Defaults     coreapi.Defaults          `json:"defaults"`
+	Local        LocalSettings             `json:"local"`
+	CoreSettings sessionproto.CoreSettings `json:"coreSettings"`
+	Effort       EffortConfig              `json:"effort"`
 }
 
-func ReadLocal(dev Device, cwd string) LocalSettings {
+// ProjectLocal 将核心设置快照、自动压缩开关与生效工作目录投影为 LocalSettings 视图。
+func ProjectLocal(cs sessionproto.CoreSettings, autoCompactEnabled *bool, fallbackCwd string) LocalSettings {
+	autoCompact := true
+	if autoCompactEnabled != nil {
+		autoCompact = *autoCompactEnabled
+	}
 	return LocalSettings{
-		AutoCompact:       dev.AutoCompact(),
-		CompactPercent:    dev.CompactPercent(),
+		AutoCompact:       autoCompact,
+		CompactPercent:    cs.AutoCompactPercent,
 		CompactPercents:   slices.Clone(CompactPercents),
 		CompactWindows:    slices.Clone(CompactWindows),
 		AutoCompactLimits: slices.Clone(AutoCompactLimits),
 		IdleChoices:       slices.Clone(IdleChoices),
-		AutoTitle:         dev.AutoTitle(),
-		Cwd:               cwd,
+		AutoTitle:         cs.AutoTitle,
+		Cwd:               cmp.Or(cs.DefaultCwd, fallbackCwd),
 	}
 }
 
-// ReadDefaults 读取远端 defaults，遇瞬态错误按退避重试（不重试服务端明确拒绝、主机公钥变更、密钥缺口令及上下文取消），
-// 将远端显式设置的 autoCompactEnabled 同步到本地设备配置，并返回合并后的远端与本地配置视图。
-func ReadDefaults(ctx context.Context, core *coreapi.Client, dev Device, cwd string) (DeviceDefaults, error) {
+// ReadDefaults 读取远端 CLI defaults 与核心 settings，遇瞬态错误按退避重试。
+func ReadDefaults(ctx context.Context, core *coreapi.Client, fallbackCwd string) (DeviceDefaults, error) {
 	var (
 		d   coreapi.Defaults
+		cs  sessionproto.CoreSettings
 		err error
 	)
 	for attempt := 0; ; attempt++ {
 		d, err = core.Defaults(ctx)
+		if err == nil {
+			cs, err = core.Settings(ctx)
+		}
 		if err == nil {
 			break
 		}
@@ -106,45 +117,48 @@ func ReadDefaults(ctx context.Context, core *coreapi.Client, dev Device, cwd str
 			return DeviceDefaults{}, err
 		}
 	}
-	if d.AutoCompactEnabled != nil {
-		_ = dev.SyncAutoCompactFromDefaults(d.AutoCompactEnabled)
-	}
-	local := ReadLocal(dev, cwd)
-	local.AutoCompact = dev.EffectiveAutoCompact(d.AutoCompactEnabled)
-	return DeviceDefaults{Defaults: d, Local: local}, nil
+	return DeviceDefaults{
+		Defaults:     d,
+		Local:        ProjectLocal(cs, d.AutoCompactEnabled, fallbackCwd),
+		CoreSettings: cs,
+	}, nil
 }
 
-// SetLocal 修改设备本地偏好；当改动 autoCompact 且工具支持自动压缩且远端可用时，
-// 先同步写远端 settings.json 的 autoCompactEnabled，成功后再保存到本地，失败时两边都不改。
-func SetLocal(
+// ApplyPatch 将局部修改写入目标主机：autoCompact 写远端 CLI settings.json，compactPercent 与 autoTitle 写核心 settings.json。
+func ApplyPatch(
 	ctx context.Context,
 	core *coreapi.Client,
-	dev Device,
-	cwd string,
+	fallbackCwd string,
 	supportsAutoCompact bool,
 	patch LocalPatch,
-) (LocalSettings, error) {
-	if patch.AutoCompact != nil {
-		var syncFn func(bool) error
-		if supportsAutoCompact && core != nil {
-			syncFn = func(on bool) error {
-				_, err := core.SetAutoCompactEnabled(ctx, on)
-				return err
-			}
+) (LocalSettings, sessionproto.CoreSettings, error) {
+	var autoCompactEnabled *bool
+	if patch.AutoCompact != nil && supportsAutoCompact {
+		d, err := core.SetAutoCompactEnabled(ctx, *patch.AutoCompact)
+		if err != nil {
+			return LocalSettings{}, sessionproto.CoreSettings{}, err
 		}
-		if err := dev.SetAutoCompactWithSync(*patch.AutoCompact, syncFn); err != nil {
-			return LocalSettings{}, err
+		autoCompactEnabled = d.AutoCompactEnabled
+	}
+	var (
+		cs  sessionproto.CoreSettings
+		err error
+	)
+	if patch.CompactPercent != nil || patch.AutoTitle != nil {
+		cs, err = core.SetSettings(ctx, sessionproto.CoreSettingsPatch{
+			AutoCompactPercent: patch.CompactPercent,
+			AutoTitle:          patch.AutoTitle,
+		})
+	} else {
+		cs, err = core.Settings(ctx)
+	}
+	if err != nil {
+		return LocalSettings{}, sessionproto.CoreSettings{}, err
+	}
+	if autoCompactEnabled == nil && supportsAutoCompact {
+		if d, derr := core.Defaults(ctx); derr == nil {
+			autoCompactEnabled = d.AutoCompactEnabled
 		}
 	}
-	if patch.CompactPercent != nil {
-		if err := dev.SetCompactPercent(*patch.CompactPercent); err != nil {
-			return LocalSettings{}, err
-		}
-	}
-	if patch.AutoTitle != nil {
-		if err := dev.SetAutoTitle(*patch.AutoTitle); err != nil {
-			return LocalSettings{}, err
-		}
-	}
-	return ReadLocal(dev, cwd), nil
+	return ProjectLocal(cs, autoCompactEnabled, fallbackCwd), cs, nil
 }

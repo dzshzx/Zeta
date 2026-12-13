@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
@@ -12,11 +13,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Host 是一台主机上不分工具、整台一份的设置（闲置超时 system.idle 与跨对话互通 MCP config.peer_mcp.*，
+// Host 是一台主机上不分工具、整台一份的设置（闲置超时 system.settings 与跨对话互通 MCP config.peer_mcp.*，
 // 存在那台主机上，各工具的进程共用），画在设备页「这台设备」一组里；各工具自己的设置在 Page。
 type Host struct {
 	core           *coreapi.Client
 	run, post      func(func()) // 同 Options 的 Run、Post
+	getSettings    func() (sessionproto.CoreSettings, bool)
+	onSettings     func(sessionproto.CoreSettings)
 	scope          *async.Scope
 	idle           *int                   // 闲置超时（分钟），还没读到时是 nil
 	idleWorking    bool                   // 正在改闲置超时
@@ -25,7 +28,7 @@ type Host struct {
 	notice         *notice
 }
 
-// NewHost 建一台主机的整台设置；core 是那台的核心（用哪种工具的都行，system.idle 与 config.peer_mcp.* 不分工具），run、post 同 Options。
+// NewHost 建一台主机的整台设置；core 是那台的核心（system.settings 与 config.peer_mcp.* 不分工具），run、post 同 Options。
 func NewHost(core *coreapi.Client, run, post func(func())) *Host {
 	h := &Host{core: core, run: run, post: post}
 	h.scope = async.NewScope(async.FromRunPost(
@@ -35,13 +38,24 @@ func NewHost(core *coreapi.Client, run, post func(func())) *Host {
 	return h
 }
 
-// Load 读那台的闲置超时与 zeta-peers 状态（可能在别的客户端上改过）。读不到（那边的 Zeta 服务比这个旧）时对应项灰着。
+// BindSettings 绑定中枢侧实时核心设置缓存与回写回调，使多端推送变更时设备页立即刷新。
+func (h *Host) BindSettings(get func() (sessionproto.CoreSettings, bool), on func(sessionproto.CoreSettings)) *Host {
+	h.getSettings = get
+	h.onSettings = on
+	return h
+}
+
+// Load 读那台的核心设置与 zeta-peers 状态（可能在别的客户端上改过）。读不到时对应项灰着。
 func (h *Host) Load() {
 	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
-		m, err := h.core.IdleMinutes(ctx)
+		cs, err := h.core.Settings(ctx)
 		return func() {
 			if err == nil {
+				m := cs.IdleMinutes
 				h.idle = &m
+				if h.onSettings != nil {
+					h.onSettings(cs)
+				}
 			}
 		}
 	})
@@ -126,16 +140,29 @@ func peerMcpSummary(st *coreapi.PeerMcpStatus) (summary string, installed, needs
 	return locales.ClaudecfgPeerMcpInstalled(configured, total), true, false
 }
 
+func (h *Host) currentIdle() (int, bool) {
+	if h.getSettings != nil {
+		if cs, ok := h.getSettings(); ok {
+			return cs.IdleMinutes, true
+		}
+	}
+	if h.idle != nil {
+		return *h.idle, true
+	}
+	return 0, false
+}
+
 // IdleRow 是「闲置超时」：存着的值不在几档里时（在别的客户端上设的）也列出来；还没读到时灰着。
 func (h *Host) IdleRow(l *widget.List) {
 	c := l.Context()
 	points := slices.Clone(cfg.IdleChoices)
 	selected := -1
-	if h.idle != nil {
-		if !slices.Contains(points, *h.idle) {
-			points = append(points, *h.idle)
+	curIdle, idleReady := h.currentIdle()
+	if idleReady {
+		if !slices.Contains(points, curIdle) {
+			points = append(points, curIdle)
 		}
-		selected = slices.Index(points, *h.idle)
+		selected = slices.Index(points, curIdle)
 	}
 	var labels []string
 	for _, m := range points {
@@ -146,21 +173,25 @@ func (h *Host) IdleRow(l *widget.List) {
 		if selected >= 0 && selected < len(labels) {
 			value = labels[selected]
 		}
-		widget.SelectMenuWithValue(c, "idle-timeout", locales.ClaudecfgIdleTimeout(), value, labels, selected, h.idle == nil || h.idleWorking, func(i int) {
+		widget.SelectMenuWithValue(c, "idle-timeout", locales.ClaudecfgIdleTimeout(), value, labels, selected, !idleReady || h.idleWorking, func(i int) {
 			if h.idleWorking {
 				return
 			}
 			minutes := points[i]
 			h.idleWorking = true
 			h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
-				m, err := h.core.SetIdleMinutes(ctx, minutes)
+				cs, err := h.core.SetSettings(ctx, sessionproto.CoreSettingsPatch{IdleMinutes: &minutes})
 				return func() {
 					h.idleWorking = false
 					if err != nil {
 						h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
 						return
 					}
+					m := cs.IdleMinutes
 					h.idle = &m
+					if h.onSettings != nil {
+						h.onSettings(cs)
+					}
 				}
 			})
 		})

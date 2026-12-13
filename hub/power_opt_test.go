@@ -52,10 +52,9 @@ func TestSetBaseOptionsPreservesAwayAndSilentUnderConcurrency(t *testing.T) {
 		defer wg.Done()
 		for i := 0; i < 20; i++ {
 			_ = conv.SetBaseOptions(context.Background(), coreapi.Options{
-				AutoTitle:      i%2 == 0,
-				CompactPercent: 75,
-				Away:           false,
-				Silent:         false,
+				ImageRefs: i%2 == 0,
+				Away:      false,
+				Silent:    false,
 			})
 		}
 	}()

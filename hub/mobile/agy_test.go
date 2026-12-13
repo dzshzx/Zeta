@@ -26,7 +26,7 @@ func answerMobileAgy(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, er
 	if req.Method == "accounts.list" {
 		return json.RawMessage(`{"accounts":[],"relays":[]}`), nil
 	}
-	return json.RawMessage(`{}`), nil
+	return nil, nil
 }
 
 func TestMobileDeviceHarnessAndSessionState(t *testing.T) {

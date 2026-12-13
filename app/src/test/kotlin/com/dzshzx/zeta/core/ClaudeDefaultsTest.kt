@@ -462,12 +462,11 @@ class ClaudeDefaultsTest {
                     "autoCompactPercent" to 70,
                     "cwd" to "/workspace/other",
                 )
-            assertTrue(h.settings.restore(mapOf("cwd" to "/workspace/other")))
             h.deviceSettings.applyImported(HubImportedSettings.fromWrites(writes))
             assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoTitle)
             assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
             assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
-            assertEquals("/workspace/other", h.settings.env?.defaultCwd)
+            assertEquals("/workspace/other", h.deviceSettings.defaultCwd(Backends.LOCAL))
             h.conversations.renewBlank()
             assertEquals("/workspace/other", h.conversations.current.cwd)
         }

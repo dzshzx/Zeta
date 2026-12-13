@@ -30,18 +30,25 @@ internal fun idleLabel(minutes: Int): String =
 /**
  * 设备页「闲置超时」：主机 [backend] 上没有客户端看着、又闲着（不在回答、不在等确认、没有后台任务）的 Claude Code 进程，
  * 过这么久由那台的托管进程结束，腾出内存；对话内容留着，下次发消息时接上。值存在那台主机上（docs/core.md「主机」的
- * system.idle），手机和电脑连同一台看到的是同一个，改了马上对已经在跑的进程生效。还没读到时灰着，副标题写「正在读取…」或设备的状态
+ * system.settings），手机和电脑连同一台看到的是同一个，改了马上对已经在跑的进程生效。还没读到时灰着，副标题写「正在读取…」或设备的状态
  * （[hostProblem]）；设备用得了却读不出来（主机上的 Zeta 服务比这个旧、没应答）时换成出错行，写原因、行尾重试。
  */
 @Composable
 internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String? = null) {
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
-    var minutes by remember(backend) { mutableStateOf<Int?>(null) }
+    val pushedMinutes = deviceSettings.coreIdleMinutes(backend)
+    var minutes by remember(backend) { mutableStateOf(pushedMinutes) }
     var failure by remember(backend) { mutableStateOf<String?>(null) }
     var reloads by remember(backend) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    LaunchedEffect(pushedMinutes) {
+        if (pushedMinutes != null) {
+            minutes = pushedMinutes
+            failure = null
+        }
+    }
     LaunchedEffect(backend, ready, reloads, bridge) {
         if (ready)
             runConfig(
@@ -49,7 +56,7 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
                     (bridge ?: throw ServeError(Strings.coreNotConnected())).idleMinutes(backend)
                 },
             ) { result ->
-                minutes = result.getOrNull()
+                result.getOrNull()?.let { minutes = it }
                 failure = result.exceptionOrNull()?.problem()
             }
     }

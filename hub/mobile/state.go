@@ -102,20 +102,24 @@ func (s State) ConvByID(id string) *Chat {
 
 // Device 是一台设备。
 type Device struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	CustomName     string `json:"custom_name,omitempty"`
-	Hostname       string `json:"hostname,omitempty"`
-	Target         string `json:"target"`
-	Home           string `json:"home"`
-	DefaultCwd     string `json:"default_cwd,omitempty"`
-	Off            bool   `json:"off"`
-	HostKey        string `json:"host_key,omitempty"`
-	Fingerprint    string `json:"fingerprint"`
-	Via            string `json:"via,omitempty"`
-	Key            string `json:"key,omitempty"`
-	DefaultHarness string `json:"default_harness,omitempty"`
-	Unavailable    string `json:"unavailable,omitempty"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	CustomName         string `json:"custom_name,omitempty"`
+	Hostname           string `json:"hostname,omitempty"`
+	Target             string `json:"target"`
+	Home               string `json:"home"`
+	DefaultCwd         string `json:"default_cwd,omitempty"`
+	Off                bool   `json:"off"`
+	HostKey            string `json:"host_key,omitempty"`
+	Fingerprint        string `json:"fingerprint"`
+	Via                string `json:"via,omitempty"`
+	Key                string `json:"key,omitempty"`
+	DefaultHarness     string `json:"default_harness,omitempty"`
+	AutoTitle          bool   `json:"auto_title"`
+	AutoCompactPercent int    `json:"auto_compact_percent,omitempty"`
+	IdleMinutes        int    `json:"idle_minutes"`
+	SettingsReady      bool   `json:"settings_ready,omitempty"`
+	Unavailable        string `json:"unavailable,omitempty"`
 	// NeedsDebian 报告这台设备是否依赖手机本机 Debian 环境（local 本身或经 Debian 连接的远程主机）。
 	NeedsDebian bool `json:"needs_debian"`
 	// Harnesses 是这台的工具描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好（harnesses.go）。
@@ -234,23 +238,28 @@ func (m chatFieldMask) any() bool {
 
 func (c *Core) device(x sshlink.Host) Device {
 	h := c.hub
+	cs, ready := h.CoreSettings(x.ID)
 	return Device{
-		ID:             x.ID,
-		Name:           x.Name(),
-		CustomName:     x.CustomName,
-		Hostname:       x.Hostname,
-		Target:         x.Target,
-		Home:           x.Home,
-		DefaultCwd:     x.DefaultCwd,
-		Off:            x.Off,
-		HostKey:        x.HostKey,
-		Fingerprint:    x.Fingerprint(),
-		Via:            x.Via,
-		Key:            x.Key,
-		DefaultHarness: h.DefaultHarness(x.ID),
-		Unavailable:    h.Unavailable(x.ID),
-		NeedsDebian:    h.NeedsDebian(x.ID),
-		Harnesses:      c.harnesses(x.ID),
+		ID:                 x.ID,
+		Name:               x.Name(),
+		CustomName:         x.CustomName,
+		Hostname:           x.Hostname,
+		Target:             x.Target,
+		Home:               x.Home,
+		DefaultCwd:         x.DefaultCwd,
+		Off:                x.Off,
+		HostKey:            x.HostKey,
+		Fingerprint:        x.Fingerprint(),
+		Via:                x.Via,
+		Key:                x.Key,
+		DefaultHarness:     cs.DefaultHarness,
+		AutoTitle:          cs.AutoTitle,
+		AutoCompactPercent: cs.AutoCompactPercent,
+		IdleMinutes:        cs.IdleMinutes,
+		SettingsReady:      ready,
+		Unavailable:        h.Unavailable(x.ID),
+		NeedsDebian:        h.NeedsDebian(x.ID),
+		Harnesses:          c.harnesses(x.ID),
 	}
 }
 
