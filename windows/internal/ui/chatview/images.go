@@ -227,10 +227,6 @@ const (
 )
 
 func (ch *Chat) picture(c *ui.Context, im items.Image) {
-	if ch.waitsForTap(im) {
-		ch.remotePrompt(c, im)
-		return
-	}
 	bmp, done, err := ch.image(c, im)
 	k := widget.Of(c)
 	switch {
