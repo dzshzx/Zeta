@@ -782,3 +782,68 @@ func TestClientPrioritizedWriterAndCancellation(t *testing.T) {
 		}
 	})
 }
+
+type forkReopenHandler struct{}
+
+func (forkReopenHandler) Request(c *Client, r Request) (any, error) {
+	switch r.Method {
+	case "conv.open":
+		_ = c.Send(map[string]any{
+			"type":  "conv.items",
+			"conv":  r.Conv,
+			"full":  true,
+			"items": []any{map[string]any{"text": "OPEN_" + r.Conv}},
+		})
+		return map[string]any{"conv": r.Conv}, nil
+	case "conv.close":
+		c.CancelConv(r.Conv)
+		return map[string]any{}, nil
+	case "conv.fork":
+		var p struct {
+			As string `json:"as"`
+		}
+		_ = json.Unmarshal(r.Raw, &p)
+		_ = c.Send(map[string]any{
+			"type":  "conv.items",
+			"conv":  p.As,
+			"full":  true,
+			"items": []any{map[string]any{"text": "FORK_AS_" + p.As}},
+		})
+		return map[string]any{"conv": p.As}, nil
+	default:
+		return nil, errors.New("unexpected method")
+	}
+}
+
+func (forkReopenHandler) Gone(*Client) {}
+func (forkReopenHandler) Idle() bool   { return false }
+
+func TestCoreServerReopensForkAsTargetConv(t *testing.T) {
+	p := testPaths(t)
+	serve(t, p, forkReopenHandler{}, time.Minute)
+	c := dial(t, p)
+
+	c.send(`{"id":1,"method":"conv.open","conv":"c1","cwd":"/w"}`)
+	if m := c.next(); m["type"] != "conv.items" || m["conv"] != "c1" {
+		t.Fatalf("open push = %v", m)
+	}
+	if m := c.next(); m["type"] != "zeta_reply" || m["ok"] != true {
+		t.Fatalf("open reply = %v", m)
+	}
+
+	if r := c.call(`{"id":2,"method":"conv.close","conv":"c1"}`); r["ok"] != true {
+		t.Fatalf("close reply = %v", r)
+	}
+
+	c.send(`{"id":3,"method":"conv.fork","conv":"src","as":"c1"}`)
+	itemsMsg := c.next()
+	if itemsMsg["type"] != "conv.items" || itemsMsg["conv"] != "c1" {
+		t.Fatalf("after conv.close+conv.fork(as:c1), got %v, want conv.items for c1", itemsMsg)
+	}
+	if b, _ := json.Marshal(itemsMsg); !strings.Contains(string(b), "FORK_AS_c1") {
+		t.Fatalf("missing FORK_AS_c1 payload in %s", b)
+	}
+	if r := c.next(); r["type"] != "zeta_reply" || r["ok"] != true {
+		t.Fatalf("fork reply = %v", r)
+	}
+}

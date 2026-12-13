@@ -238,7 +238,7 @@ func (ch *Chat) singleEditCard(c *ui.Context, card ui.Element, s items.Step, v *
 		widget.FoldChevronProgress(c, p.Progress(), 16)
 	})
 	ch.workRunning[row] = trig.Bounds()
-	panel := p.Panel(func() { ch.changeCard(c, s.ID, s.Status == items.ToolRunning, s.Images, v, false) })
+	panel := p.Panel(func() { ch.changeCard(c, s.ID, s.Status == items.ToolRunning, s.DetailVer, s.Images, v, false) })
 	if panel.Valid() {
 		panel.FillWidth().Padding(6, 14, 10, 14)
 	}
@@ -353,6 +353,7 @@ type detailText struct{ locale, text string }
 // DetailEntry 是步骤或待确认请求按需拉取核心详情的异步缓存项（含按界面语言失效与失败退避重试）。
 type DetailEntry struct {
 	resultInDetail bool
+	detailVer      string
 	mu             sync.Mutex
 	id             string
 	locale         string
@@ -367,24 +368,28 @@ type DetailEntry struct {
 func (e *DetailEntry) staleWhenUpdated() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.done && (e.err != nil || (e.wasRunning && e.text == "" && e.diff == nil))
+	return e.done && (e.err != nil || e.wasRunning)
 }
 
-func (e *DetailEntry) readyDiff() (*items.Diff, bool) {
+func (e *DetailEntry) readyDiff(running bool, detailVer string) (*items.Diff, bool) {
 	if e == nil {
 		return nil, false
 	}
 	e.mu.Lock()
-	diff, ok := e.diff, e.done && e.err == nil && e.diff != nil && !e.diff.Deferred
+	diff, ok := e.diff, e.done && e.err == nil && e.diff != nil && !e.diff.Deferred &&
+		!(e.wasRunning && !running) && e.detailVer == detailVer
 	e.mu.Unlock()
 	return diff, ok
 }
 
-func (e *DetailEntry) reuse(c *ui.Context, id, locale string, running, needDiff bool, now time.Time) (string, *items.Diff, bool, bool) {
+func (e *DetailEntry) reuse(c *ui.Context, id, locale, detailVer string, running bool, now time.Time) (string, *items.Diff, bool, bool) {
 	e.mu.Lock()
-	eid, loc, text, diff, done, retryAt, wasRunning, err := e.id, e.locale, e.text, e.diff, e.done, e.retryAt, e.wasRunning, e.err
+	eid, loc, ver, text, diff, done, retryAt, wasRunning, err := e.id, e.locale, e.detailVer, e.text, e.diff, e.done, e.retryAt, e.wasRunning, e.err
 	e.mu.Unlock()
-	if eid != id || loc != locale {
+	if eid != id || loc != locale || ver != detailVer {
+		return "", nil, false, false
+	}
+	if wasRunning && !running {
 		return "", nil, false, false
 	}
 	if !done {
@@ -396,9 +401,6 @@ func (e *DetailEntry) reuse(c *ui.Context, id, locale string, running, needDiff 
 		}
 		c.After(retryAt.Sub(now))
 		return "", nil, false, true
-	}
-	if wasRunning && !running && (text == "" || (needDiff && diff == nil)) {
-		return "", nil, false, false
 	}
 	return text, diff, false, true
 }
@@ -419,16 +421,27 @@ func (e *DetailEntry) Resolve(
 			return text, nil, err
 		}
 	}
-	text, _, _, entry := e.ResolveFull(c, id, locale, running, false, nowFn, wg, fullLoad)
+	text, _, _, entry := e.resolveFull(c, id, locale, "", running, nowFn, wg, fullLoad)
 	return text, entry
 }
 
-// ResolveFull 复用兼容当前步骤与语言的缓存项，或在未命中、退避到期、运行中缺项已结束时发起异步拉取，
+// ResolveFull 复用兼容当前步骤与语言的缓存项，或在未命中、退避到期、运行中步骤已结束时发起异步拉取，
 // 返回当前正文、完整 Diff、是否仍在加载中以及应持有的缓存项。
 func (e *DetailEntry) ResolveFull(
 	c *ui.Context,
 	id, locale string,
-	running, needDiff bool,
+	running, _ bool,
+	nowFn func() time.Time,
+	wg *sync.WaitGroup,
+	load func(id, locale string) (string, *items.Diff, error),
+) (string, *items.Diff, bool, *DetailEntry) {
+	return e.resolveFull(c, id, locale, "", running, nowFn, wg, load)
+}
+
+func (e *DetailEntry) resolveFull(
+	c *ui.Context,
+	id, locale, detailVer string,
+	running bool,
 	nowFn func() time.Time,
 	wg *sync.WaitGroup,
 	load func(id, locale string) (string, *items.Diff, error),
@@ -437,11 +450,11 @@ func (e *DetailEntry) ResolveFull(
 		nowFn = time.Now
 	}
 	if e != nil {
-		if text, diff, pending, ok := e.reuse(c, id, locale, running, needDiff, nowFn()); ok {
+		if text, diff, pending, ok := e.reuse(c, id, locale, detailVer, running, nowFn()); ok {
 			return text, diff, pending, e
 		}
 	}
-	next := &DetailEntry{id: id, locale: locale, wasRunning: running}
+	next := &DetailEntry{id: id, locale: locale, detailVer: detailVer, wasRunning: running}
 	services := c.Services()
 	if wg != nil {
 		wg.Add(1)
@@ -493,12 +506,12 @@ func (ch *Chat) toolDetailScope() string {
 	return ch.ToolDetailScope()
 }
 
-func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, running, resultInDetail, needDiff bool) (string, *items.Diff, bool, *DetailEntry) {
+func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, running, resultInDetail, needDiff bool, detailVer string) (string, *items.Diff, bool, *DetailEntry) {
 	if ch.toolDetails == nil {
 		ch.toolDetails = map[string]*DetailEntry{}
 	}
 	prev := ch.toolDetails[stepID]
-	if prev != nil && prev.resultInDetail != resultInDetail {
+	if prev != nil && (prev.resultInDetail != resultInDetail || prev.detailVer != detailVer || (prev.wasRunning && !running)) {
 		prev = nil
 	}
 	scope := ch.toolDetailScope()
@@ -509,10 +522,12 @@ func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, runni
 			Locale:         locale,
 			ResultInDetail: resultInDetail,
 			WantDiff:       needDiff,
+			DetailVer:      detailVer,
 		}
 		if cached, ok := ch.ToolDetails.Get(key); ok {
 			entry := &DetailEntry{
 				resultInDetail: resultInDetail,
+				detailVer:      detailVer,
 				id:             stepID,
 				locale:         locale,
 				text:           cached.Text,
@@ -533,6 +548,7 @@ func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, runni
 			Locale:         locale,
 			ResultInDetail: resultInDetail,
 			WantDiff:       needDiff,
+			DetailVer:      detailVer,
 		}
 		load = func(id, loc string) (string, *items.Diff, error) {
 			text, diff, err := base(id, loc)
@@ -542,14 +558,14 @@ func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, runni
 			return text, diff, err
 		}
 	}
-	text, diff, pending, entry := prev.ResolveFull(c, stepID, locale, running, needDiff, ch.Now, &ch.detailPending, load)
+	text, diff, pending, entry := prev.resolveFull(c, stepID, locale, detailVer, running, ch.Now, &ch.detailPending, load)
 	entry.resultInDetail = resultInDetail
 	ch.toolDetails[stepID] = entry
 	return text, diff, pending, entry
 }
 
 func (ch *Chat) asyncToolDetail(c *ui.Context, s items.Step, locale string) string {
-	text, _, _, _ := ch.asyncStepDetailEntry(c, s.ID, locale, s.Status == items.ToolRunning, s.ResultInDetail, s.Diff != nil && s.Diff.Deferred)
+	text, _, _, _ := ch.asyncStepDetailEntry(c, s.ID, locale, s.Status == items.ToolRunning, s.ResultInDetail, s.Diff != nil && s.Diff.Deferred, s.DetailVer)
 	return text
 }
 

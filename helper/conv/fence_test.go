@@ -176,3 +176,280 @@ func TestFenceClearedOnGone(t *testing.T) {
 	}
 	t.Fatal("Gone 后重开未收到推送")
 }
+
+func TestBackgroundConvClearsOpenFenceAfterInitialSnapshot(t *testing.T) {
+	t.Run("no_history", func(t *testing.T) {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "w1", "cwd": "/w", "slot": "fg", "fence": 1})
+		h.call(1, "conv.send", map[string]any{"conv": "w1", "text": "第一问"})
+		c1, l1 := h.conv(1, "w1"), h.link(0)
+		h.feed(c1, l1, initLine("s1"))
+
+		// Initial w1 snapshot/state delivered; now switch foreground slot on client 1 to w2 (fence 2).
+		h.call(1, "conv.open", map[string]any{"conv": "w2", "cwd": "/w2", "slot": "fg", "fence": 2})
+
+		msgStart := func() int {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return len(h.client(1).msgs)
+		}()
+
+		// Active background w1 finishes its turn after fg moved to w2.
+		h.feed(c1, l1, answerLines("m1", "后台回答")...)
+		h.feed(c1, l1, resultOK)
+
+		h.mu.Lock()
+		after := append([]map[string]any(nil), h.client(1).msgs[msgStart:]...)
+		h.mu.Unlock()
+
+		var sawAnswer, sawDoneState bool
+		for _, m := range after {
+			if m["conv"] != "w1" {
+				continue
+			}
+			if _, hasSlot := m["slot"]; hasSlot {
+				t.Fatalf("live background w1 frame still carried slot: %v", m)
+			}
+			if _, hasFence := m["fence"]; hasFence {
+				t.Fatalf("live background w1 frame still carried fence: %v", m)
+			}
+			switch m["type"] {
+			case "conv.items":
+				b, _ := json.Marshal(m)
+				if strings.Contains(string(b), "后台回答") {
+					sawAnswer = true
+				}
+			case "conv.state":
+				if m["busy"] == false {
+					sawDoneState = true
+				}
+			}
+		}
+		if !sawAnswer || !sawDoneState {
+			t.Fatalf("background w1 dropped updates after fg switch: sawAnswer=%v sawDoneState=%v msgs=%v", sawAnswer, sawDoneState, after)
+		}
+	})
+
+	t.Run("loading_history", func(t *testing.T) {
+		h := newHarness(t)
+		h.history = HistoryResult{Events: []HistoryEvent{histUser("u1", "历史问"), histAnswer("m0", "历史答")}}
+		h.historyHold = make(chan struct{})
+		h.call(1, "conv.open", map[string]any{"conv": "w1", "session": "s1", "file": "/f", "slot": "fg", "fence": 1})
+		c1 := h.conv(1, "w1")
+
+		// While still loading history, closing hold allows initial history snapshot with opening fence.
+		close(h.historyHold)
+		waitLoaded(t, h, c1)
+
+		// Initial history snapshot MUST have carried slot="fg", fence=1.
+		h.mu.Lock()
+		msgsBeforeSwitch := append([]map[string]any(nil), h.client(1).msgs...)
+		h.mu.Unlock()
+		var sawInitialWithFence bool
+		for _, m := range msgsBeforeSwitch {
+			if m["conv"] == "w1" && m["type"] == "conv.items" && m["full"] == true && m["slot"] == "fg" && m["fence"] == float64(1) {
+				sawInitialWithFence = true
+			}
+		}
+		if !sawInitialWithFence {
+			t.Fatalf("history full snapshot missing opening slot/fence: %v", msgsBeforeSwitch)
+		}
+
+		// Now switch foreground to w2 (fence 2) while w1 runs in background.
+		h.call(1, "conv.open", map[string]any{"conv": "w2", "cwd": "/w2", "slot": "fg", "fence": 2})
+		h.call(1, "conv.send", map[string]any{"conv": "w1", "text": "继续"})
+		l1 := h.link(0)
+		msgStart := func() int {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return len(h.client(1).msgs)
+		}()
+		h.feed(c1, l1, initLine("s1"))
+		h.feed(c1, l1, answerLines("m1", "历史后继续")...)
+		h.feed(c1, l1, resultOK)
+
+		h.mu.Lock()
+		after := append([]map[string]any(nil), h.client(1).msgs[msgStart:]...)
+		h.mu.Unlock()
+		var sawAnswer bool
+		for _, m := range after {
+			if m["conv"] != "w1" {
+				continue
+			}
+			if _, hasSlot := m["slot"]; hasSlot {
+				t.Fatalf("post-history background w1 frame carried slot: %v", m)
+			}
+			if _, hasFence := m["fence"]; hasFence {
+				t.Fatalf("post-history background w1 frame carried fence: %v", m)
+			}
+			if b, _ := json.Marshal(m); strings.Contains(string(b), "历史后继续") {
+				sawAnswer = true
+			}
+		}
+		if !sawAnswer {
+			t.Fatalf("post-history background w1 did not deliver live answer: %v", after)
+		}
+	})
+}
+
+func TestDetachSlotFlushesSuppressedHistoryAndAllowsSilentWake(t *testing.T) {
+	t.Run("loading_history_suppressed_then_detach_slot", func(t *testing.T) {
+		h := newHarness(t)
+		releaseF1 := make(chan struct{})
+		f1Entered := make(chan struct{})
+		h.m.deps.Store.History = func(req HistoryRequest) (HistoryResult, error) {
+			if req.File == "/f1.jsonl" {
+				close(f1Entered)
+				<-releaseF1
+				return HistoryResult{
+					Events: []HistoryEvent{
+						histUser("u1", "问题 1"),
+						histAnswer("a1", "历史完整回答"),
+					},
+				}, nil
+			}
+			return HistoryResult{
+				Events: []HistoryEvent{
+					histUser("u2", "问题 2"),
+					histAnswer("a2", "回答 2"),
+				},
+			}, nil
+		}
+
+		h.call(1, "conv.open", map[string]any{
+			"conv": "w1", "session": "s1", "file": "/f1.jsonl", "cwd": "/w",
+			"slot": "fg", "fence": 1,
+		})
+		<-f1Entered
+
+		h.call(1, "conv.open", map[string]any{
+			"conv": "w2", "session": "s2", "file": "/f2.jsonl", "cwd": "/w",
+			"slot": "fg", "fence": 2,
+		})
+		c2 := h.conv(1, "w2")
+		waitLoaded(t, h, c2)
+
+		h.mu.Lock()
+		msgsAfterW2 := len(h.client(1).msgs)
+		h.mu.Unlock()
+
+		// 放行 w1 历史读取；因仍绑在过期 fg/fence=1 上，其完成态与历史条目此时应被拦截。
+		c1 := h.conv(1, "w1")
+		close(releaseF1)
+		waitFor(t, "w1 历史回调完成", func() bool {
+			done, err := c1.Call(func() (any, error) {
+				return !c1.loadingHistory, nil
+			})
+			return err == nil && done == true
+		})
+
+		h.mu.Lock()
+		for _, m := range h.client(1).msgs[msgsAfterW2:] {
+			if m["conv"] == "w1" {
+				h.mu.Unlock()
+				t.Fatalf("fenced w1 should not flush before conv.detach_slot: %v", m)
+			}
+		}
+		beforeDetach := len(h.client(1).msgs)
+		h.mu.Unlock()
+
+		// conv.detach_slot 解除槽位绑定后，c.Call 立即 flush，补发 loading_history:false 与全部历史条目（无 slot/fence）。
+		h.call(1, "conv.detach_slot", map[string]any{"conv": "w1"})
+
+		h.mu.Lock()
+		afterDetach := append([]map[string]any(nil), h.client(1).msgs[beforeDetach:]...)
+		h.mu.Unlock()
+
+		var sawLoadingDone, sawFullItems bool
+		for _, m := range afterDetach {
+			if m["conv"] != "w1" {
+				continue
+			}
+			if _, hasSlot := m["slot"]; hasSlot {
+				t.Fatalf("detached w1 frame still carried slot: %v", m)
+			}
+			if _, hasFence := m["fence"]; hasFence {
+				t.Fatalf("detached w1 frame still carried fence: %v", m)
+			}
+			switch m["type"] {
+			case "conv.state":
+				if m["loading_history"] == false {
+					sawLoadingDone = true
+				}
+			case "conv.items":
+				items, _ := m["items"].([]any)
+				b, _ := json.Marshal(m)
+				if len(items) == 2 && strings.Contains(string(b), "历史完整回答") {
+					sawFullItems = true
+				}
+			}
+		}
+		if !sawLoadingDone || !sawFullItems {
+			t.Fatalf("conv.detach_slot did not flush loading_history:false and history items: loadingDone=%v items=%v msgs=%v",
+				sawLoadingDone, sawFullItems, afterDetach)
+		}
+	})
+
+	t.Run("silent_open_detach_slot_then_wake", func(t *testing.T) {
+		h := newHarness(t)
+		h.m.deps.Store.History = func(req HistoryRequest) (HistoryResult, error) {
+			return HistoryResult{
+				Events: []HistoryEvent{
+					histUser("u1", "静默问"),
+					histAnswer("a1", "静默历史回答"),
+				},
+			}, nil
+		}
+
+		h.call(1, "conv.open", map[string]any{
+			"conv": "w1", "session": "s1", "file": "/f1.jsonl", "cwd": "/w",
+			"slot": "fg", "fence": 1,
+			"options": map[string]any{"silent": true},
+		})
+		c1 := h.conv(1, "w1")
+		waitFor(t, "w1 历史加载完成", func() bool {
+			done, err := c1.Call(func() (any, error) {
+				return !c1.loadingHistory, nil
+			})
+			return err == nil && done == true
+		})
+
+		h.call(1, "conv.detach_slot", map[string]any{"conv": "w1"})
+		h.call(1, "conv.open", map[string]any{"conv": "w2", "cwd": "/w2", "slot": "fg", "fence": 2})
+
+		h.mu.Lock()
+		beforeWake := len(h.client(1).msgs)
+		h.mu.Unlock()
+
+		h.call(1, "conv.options", map[string]any{
+			"conv":    "w1",
+			"options": map[string]any{"silent": false},
+		})
+
+		h.mu.Lock()
+		afterWake := append([]map[string]any(nil), h.client(1).msgs[beforeWake:]...)
+		h.mu.Unlock()
+
+		var sawFullItems bool
+		for _, m := range afterWake {
+			if m["conv"] != "w1" {
+				continue
+			}
+			if _, hasSlot := m["slot"]; hasSlot {
+				t.Fatalf("woken detached w1 frame carried slot: %v", m)
+			}
+			if _, hasFence := m["fence"]; hasFence {
+				t.Fatalf("woken detached w1 frame carried fence: %v", m)
+			}
+			if m["type"] == "conv.items" && m["full"] == true {
+				b, _ := json.Marshal(m)
+				if strings.Contains(string(b), "静默历史回答") {
+					sawFullItems = true
+				}
+			}
+		}
+		if !sawFullItems {
+			t.Fatalf("detached silent w1 did not deliver full conv.items on wake: %v", afterWake)
+		}
+	})
+}

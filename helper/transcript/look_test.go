@@ -446,3 +446,98 @@ func TestStepRevIncrementsOnStepMutation(t *testing.T) {
 		t.Fatalf("t2 rev should not change when t1 updated: before=%d after=%d", r2Before, s2.Rev())
 	}
 }
+
+func TestLeanStepDetailVerDeterminismAndChanges(t *testing.T) {
+	nonDetail := &Step{Kind: StepTool, Name: "Read", Status: ToolSuccess, Input: json.RawMessage(`{"file_path":"a.go"}`)}
+	if got := LeanStepWith(nonDetail, true, true); got.DetailVer != "" {
+		t.Fatalf("non-detail step got unexpected DetailVer %q", got.DetailVer)
+	}
+
+	// Finding 7: background MCP tool stays status=success & result_in_detail=true while Result changes.
+	mcpInitial := &Step{
+		Kind:   StepTool,
+		Name:   "mcp__srv__run",
+		Status: ToolSuccess,
+		Result: "queued job 123",
+		Look: Look{
+			HasDetail:      true,
+			ResultInDetail: true,
+		},
+	}
+	mcpFinal := *mcpInitial
+	mcpFinal.Result = "final background report: OK"
+
+	lean1 := LeanStepWith(mcpInitial, true, true)
+	lean1Again := LeanStepWith(mcpInitial, true, true)
+	lean2 := LeanStepWith(&mcpFinal, true, true)
+	if len(lean1.DetailVer) != 8 {
+		t.Fatalf("expected 8-char hex DetailVer, got %q", lean1.DetailVer)
+	}
+	if lean1.DetailVer != lean1Again.DetailVer {
+		t.Fatalf("DetailVer not deterministic: %q != %q", lean1.DetailVer, lean1Again.DetailVer)
+	}
+	if lean1.DetailVer == lean2.DetailVer {
+		t.Fatalf("DetailVer stayed identical (%q) after background MCP Result update", lean1.DetailVer)
+	}
+
+	// Finding 8: deferred diff transitions from ToolRunning preview to ToolSuccess final numbered diff.
+	diffRunning := &Step{
+		Kind:   StepTool,
+		Name:   "Edit",
+		Status: ToolRunning,
+		Diff:   &Diff{Path: "a.go", Deferred: true, Added: 1, Removed: 1},
+	}
+	diffDone := &Step{
+		Kind:   StepTool,
+		Name:   "Edit",
+		Status: ToolSuccess,
+		Diff:   &Diff{Path: "a.go", Deferred: true, Numbered: true, Added: 2, Removed: 1},
+	}
+	d1 := LeanStepWith(diffRunning, true, true)
+	d2 := LeanStepWith(diffDone, true, true)
+	if d1.DetailVer == "" || d2.DetailVer == "" || d1.DetailVer == d2.DetailVer {
+		t.Fatalf("deferred diff DetailVer did not advance: running=%q done=%q", d1.DetailVer, d2.DetailVer)
+	}
+}
+
+func TestLeanItemMatchesLeanStepWithDetailVer(t *testing.T) {
+	hasDetailOnly := &Step{
+		Kind:   StepTool,
+		ID:     "t-detail",
+		Name:   "Bash",
+		Status: ToolSuccess,
+		Look:   Look{HasDetail: true},
+	}
+	alreadyDeferred := &Step{
+		Kind:   StepTool,
+		ID:     "t-diff",
+		Name:   "Edit",
+		Status: ToolSuccess,
+		Diff:   &Diff{Path: "main.go", Deferred: true, Added: 5, Removed: 2, LineCount: 7},
+	}
+	for _, tc := range []struct {
+		name string
+		step *Step
+	}{
+		{"has_detail_no_input_no_result", hasDetailOnly},
+		{"already_deferred_diff_no_input_no_result", alreadyDeferred},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			it := &Item{Kind: KindWork, ID: "w1", Steps: []*Step{tc.step}}
+			leanStep := LeanStepWith(tc.step, false, true)
+			leanItem := LeanItem(it, false, true)
+			if leanStep.DetailVer == "" {
+				t.Fatalf("LeanStepWith returned empty DetailVer for %+v", tc.step)
+			}
+			if leanItem == it {
+				t.Fatalf("LeanItem returned original item without computing DetailVer")
+			}
+			if got := leanItem.Steps[0].DetailVer; got != leanStep.DetailVer {
+				t.Fatalf("LeanItem DetailVer = %q, want %q (from LeanStepWith)", got, leanStep.DetailVer)
+			}
+			if tc.step.DetailVer != "" {
+				t.Fatalf("original step was mutated with DetailVer=%q", tc.step.DetailVer)
+			}
+		})
+	}
+}

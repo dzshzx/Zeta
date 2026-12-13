@@ -172,6 +172,8 @@ type Step struct {
 	HasDetail bool `json:"has_detail,omitempty"`
 	// ResultInDetail 表示详情包含最终结果，加载成功后替换预览。
 	ResultInDetail bool `json:"result_in_detail,omitempty"`
+	// DetailVer 是精简推送下工具详情与延迟 Diff 的版本指纹，用于区分同步骤同状态的中间更新与终稿。
+	DetailVer string `json:"detail_ver,omitempty"`
 	// Swarm：这一步给协同工作板加了成员（核心定的），对话里第一次出现的地方留一行记录。
 	Swarm bool `json:"swarm,omitempty"`
 }

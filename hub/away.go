@@ -233,9 +233,7 @@ func (h *Hub) parkEntry(e *convEntry, dropIdle bool) {
 	e.syncBackgroundState(st)
 	e.session.ID = cmp.Or(e.session.ID, conv.Session())
 	if conv.Opened() && e.session.ID != "" {
-		if snap, ok := conv.Snapshot(); ok {
-			h.snapshotCache().Put(e.backend, e.session.ID, snap)
-		}
+		h.syncSnapshotCache(e.backend, e.session.ID, conv)
 	}
 	if e.session.ID == "" && isBlankUnstartedConv(conv) {
 		e.key = ""

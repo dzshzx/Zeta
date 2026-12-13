@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -32,27 +35,40 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 		return out
 	}
 
-	// Client 1 opens first conversation with state_refs=true -> full commands/models + digests sent.
+	// Client 1 opens first conversation with state_refs=true -> standalone ref-def (no conv) + digest-only conv.state.
 	h.call(1, "conv.open", map[string]any{
 		"conv":    "a",
 		"cwd":     "/w1",
 		"options": map[string]any{"state_refs": true},
 	})
 	msgs1 := stateMsgs(1)
-	if len(msgs1) == 0 {
-		t.Fatal("expected initial conv.state for client 1 conv a")
+	if len(msgs1) < 2 {
+		t.Fatalf("expected ref-def + conv.state for client 1 conv a, got %d: %+v", len(msgs1), msgs1)
 	}
-	first := msgs1[0]
-	cmdDigest, _ := first["commands_digest"].(string)
-	modelDigest, _ := first["models_digest"].(string)
+	refDef := msgs1[0]
+	first := msgs1[1]
+	if _, hasConv := refDef["conv"]; hasConv {
+		t.Fatalf("ref-def frame must omit conv key: %+v", refDef)
+	}
+	cmdDigest, _ := refDef["commands_digest"].(string)
+	modelDigest, _ := refDef["models_digest"].(string)
 	if len(cmdDigest) != 16 || len(modelDigest) != 16 {
-		t.Fatalf("expected 16-hex digests, got cmd=%q model=%q", cmdDigest, modelDigest)
+		t.Fatalf("expected 16-hex digests on ref-def, got cmd=%q model=%q", cmdDigest, modelDigest)
 	}
-	if first["commands"] == nil || first["models"] == nil {
-		t.Fatalf("first conv.open must include full commands & models: %+v", first)
+	if refDef["commands"] == nil || refDef["models"] == nil {
+		t.Fatalf("ref-def frame must include full commands & models: %+v", refDef)
+	}
+	if first["conv"] != "a" || first["commands_digest"] != cmdDigest || first["models_digest"] != modelDigest {
+		t.Fatalf("first conv.state must reference matching digests for conv a: %+v", first)
+	}
+	if _, hasCmd := first["commands"]; hasCmd {
+		t.Fatalf("first conv.state should omit inline commands after ref-def: %+v", first["commands"])
+	}
+	if _, hasModel := first["models"]; hasModel {
+		t.Fatalf("first conv.state should omit inline models after ref-def: %+v", first["models"])
 	}
 
-	// Client 1 opens a second conversation on same connection -> full commands/models omitted, digests kept.
+	// Client 1 opens a second conversation on same connection -> no new ref-def, digests kept.
 	beforeSecond := len(msgs1)
 	h.call(1, "conv.open", map[string]any{
 		"conv":    "b",
@@ -60,8 +76,11 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 		"options": map[string]any{"state_refs": true},
 	})
 	msgs1After := stateMsgs(1)
+	if len(msgs1After) != beforeSecond+1 {
+		t.Fatalf("second conv.open should emit only 1 digest-only conv.state, got %+v", msgs1After[beforeSecond:])
+	}
 	second := msgs1After[beforeSecond]
-	if second["commands_digest"] != cmdDigest || second["models_digest"] != modelDigest {
+	if second["conv"] != "b" || second["commands_digest"] != cmdDigest || second["models_digest"] != modelDigest {
 		t.Fatalf("second conv.open should carry matching digests, got %+v", second)
 	}
 	if _, hasCmd := second["commands"]; hasCmd {
@@ -70,24 +89,31 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 	if _, hasModel := second["models"]; hasModel {
 		t.Fatalf("second conv.open should omit models when digest already sent: %+v", second["models"])
 	}
+	refDefWire, _ := json.Marshal(refDef)
 	firstWire, _ := json.Marshal(first)
 	secondWire, _ := json.Marshal(second)
-	if len(secondWire) >= len(firstWire) {
-		t.Fatalf("expected deduplicated conv.state to be smaller: first=%d second=%d", len(firstWire), len(secondWire))
+	if len(secondWire) >= len(refDefWire)+len(firstWire) {
+		t.Fatalf("expected deduplicated conv.state to be smaller than initial ref-def+state: initial=%d second=%d", len(refDefWire)+len(firstWire), len(secondWire))
 	}
 
-	// Client 2 still gets full commands & models on its own connection.
+	// Client 2 still gets its own ref-def with full commands & models on its own connection.
 	h.call(2, "conv.open", map[string]any{
 		"conv":    "a",
 		"cwd":     "/w1",
 		"options": map[string]any{"state_refs": true},
 	})
-	c2Msg := stateMsgs(2)[0]
-	if c2Msg["commands"] == nil || c2Msg["models"] == nil || c2Msg["commands_digest"] != cmdDigest {
-		t.Fatalf("client 2 must receive full static metadata on first open: %+v", c2Msg)
+	c2Msgs := stateMsgs(2)
+	if len(c2Msgs) < 2 {
+		t.Fatalf("expected ref-def + conv.state for client 2, got %+v", c2Msgs)
+	}
+	if _, hasConv := c2Msgs[0]["conv"]; hasConv || c2Msgs[0]["commands"] == nil || c2Msgs[0]["models"] == nil || c2Msgs[0]["commands_digest"] != cmdDigest {
+		t.Fatalf("client 2 must receive full static metadata ref-def on first open: %+v", c2Msgs[0])
+	}
+	if c2Msgs[1]["conv"] != "a" || c2Msgs[1]["commands_digest"] != cmdDigest || c2Msgs[1]["commands"] != nil {
+		t.Fatalf("client 2 conv.state should carry digest only: %+v", c2Msgs[1])
 	}
 
-	// Commands change on conv "a" -> client 1 gets full updated commands + new digest.
+	// Commands change on conv "a" -> client 1 gets new ref-def + updated digest-only conv.state.
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "go"})
 	c1a := h.conv(1, "a")
 	l := h.link(0)
@@ -96,18 +122,23 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
 	h.call(1, "conv.close", map[string]any{"conv": "b"})
 
-	var updated map[string]any
+	var updatedDef, updatedConv map[string]any
 	for _, m := range stateMsgs(1)[beforeUpdate:] {
 		if m["commands"] != nil {
-			updated = m
+			updatedDef = m
+		} else if updatedDef != nil && m["conv"] == "a" && m["commands_digest"] != nil {
+			updatedConv = m
 			break
 		}
 	}
-	if updated == nil || updated["commands_digest"] == cmdDigest {
-		t.Fatalf("changed commands should send new full payload and new digest: %+v", stateMsgs(1)[beforeUpdate:])
+	if updatedDef == nil || updatedDef["conv"] != nil || updatedDef["commands_digest"] == cmdDigest {
+		t.Fatalf("changed commands should emit new ref-def without conv and with new digest: %+v", stateMsgs(1)[beforeUpdate:])
+	}
+	if updatedConv == nil || updatedConv["commands_digest"] != updatedDef["commands_digest"] {
+		t.Fatalf("changed commands should emit conv a digest-only state after ref-def: def=%+v conv=%+v", updatedDef, updatedConv)
 	}
 
-	// Client 1 disconnects (Manager.Gone) and reconnects -> cache cleared, full commands/models sent again.
+	// Client 1 disconnects (Manager.Gone) and reconnects -> cache cleared, full commands/models ref-def sent again.
 	h.m.Gone(1)
 	h.m.Gone(2)
 	beforeReopen := len(stateMsgs(1))
@@ -116,9 +147,15 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 		"cwd":     "/w1",
 		"options": map[string]any{"state_refs": true},
 	})
-	reopened := stateMsgs(1)[beforeReopen]
-	if reopened["commands"] == nil || reopened["models"] == nil {
-		t.Fatalf("after Manager.Gone, reconnected client 1 should receive full commands & models again: %+v", reopened)
+	reopenedMsgs := stateMsgs(1)[beforeReopen:]
+	if len(reopenedMsgs) < 2 {
+		t.Fatalf("expected ref-def + conv.state after Manager.Gone, got %+v", reopenedMsgs)
+	}
+	if reopenedMsgs[0]["conv"] != nil || reopenedMsgs[0]["commands"] == nil || reopenedMsgs[0]["models"] == nil {
+		t.Fatalf("after Manager.Gone, reconnected client 1 should receive full commands & models ref-def again: %+v", reopenedMsgs[0])
+	}
+	if reopenedMsgs[1]["conv"] != "c" || reopenedMsgs[1]["commands"] != nil || reopenedMsgs[1]["models"] != nil {
+		t.Fatalf("reopened conv c state should reference digests only: %+v", reopenedMsgs[1])
 	}
 
 	// Bounded cache eviction check (> maxClientStateRefs).
@@ -133,5 +170,196 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 	}
 	if seen := sc.markOrSeen(9, "commands", fmt.Sprintf("d%03d", maxClientStateRefs+9)); !seen {
 		t.Fatal("most recent digest should still be cached")
+	}
+}
+
+func TestClientStateRefsLRUEvictionAndRevisit(t *testing.T) {
+	sc := newStateRefCache()
+	for _, field := range []string{"models", "commands"} {
+		for i := range maxClientStateRefs {
+			d := fmt.Sprintf("d%03d", i)
+			if seen := sc.markOrSeen(1, field, d); seen {
+				t.Fatalf("%s first %s unexpectedly seen", field, d)
+			}
+		}
+		// Revisit the oldest digest so true LRU promotes d000 to MRU.
+		if seen := sc.markOrSeen(1, field, "d000"); !seen {
+			t.Fatalf("%s revisit d000 missed", field)
+		}
+		// Adding one more entry past cap=64 must evict d001 (now LRU), NOT d000.
+		if seen := sc.markOrSeen(1, field, "d064"); seen {
+			t.Fatalf("%s first d064 unexpectedly seen", field)
+		}
+		if seen := sc.markOrSeen(1, field, "d000"); !seen {
+			t.Fatalf("%s d000 was evicted despite recent revisit (FIFO instead of LRU)", field)
+		}
+		if seen := sc.markOrSeen(1, field, "d001"); seen {
+			t.Fatalf("%s d001 stayed cached past capacity", field)
+		}
+	}
+}
+
+func TestStateRefsConcurrentSendOrdering(t *testing.T) {
+	cmdsRaw := json.RawMessage(`[{"name":"review","description":"Code review"}]`)
+	modelsRaw := json.RawMessage(`[{"value":"claude-opus-4-6","displayName":"Claude Opus 4.6"}]`)
+	wantCmdDigest := stateFieldDigest(cmdsRaw)
+	wantModelDigest := stateFieldDigest(modelsRaw)
+
+	for iter := range 200 {
+		sc := newStateRefCache()
+		var mu sync.Mutex
+		var wire []map[string]any
+		send := func(_ int, msg any) {
+			b, err := json.Marshal(msg)
+			if err != nil {
+				t.Errorf("iter %d marshal: %v", iter, err)
+				return
+			}
+			var m map[string]any
+			if err := json.Unmarshal(b, &m); err != nil {
+				t.Errorf("iter %d unmarshal: %v", iter, err)
+				return
+			}
+			mu.Lock()
+			wire = append(wire, m)
+			mu.Unlock()
+		}
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for _, convName := range []string{"w1", "w2"} {
+			wg.Add(1)
+			go func(name string) {
+				defer wg.Done()
+				fields := map[string]json.RawMessage{
+					"type":     raw("conv.state"),
+					"conv":     raw(name),
+					"full":     raw(true),
+					"commands": cmdsRaw,
+					"models":   modelsRaw,
+				}
+				<-start
+				sc.sendState(1, fields, send)
+			}(convName)
+		}
+		close(start)
+		wg.Wait()
+
+		if len(wire) != 3 {
+			t.Fatalf("iter %d: expected 3 frames (1 ref-def + 2 digest-only), got %d: %+v", iter, len(wire), wire)
+		}
+		def := wire[0]
+		if _, hasConv := def["conv"]; hasConv {
+			t.Fatalf("iter %d: first frame must be ref-def without conv, got %+v", iter, def)
+		}
+		if def["commands"] == nil || def["models"] == nil || def["commands_digest"] != wantCmdDigest || def["models_digest"] != wantModelDigest {
+			t.Fatalf("iter %d: first frame must define full commands & models, got %+v", iter, def)
+		}
+		seenConvs := map[string]bool{}
+		for _, f := range wire[1:] {
+			name, _ := f["conv"].(string)
+			seenConvs[name] = true
+			if f["commands"] != nil || f["models"] != nil {
+				t.Fatalf("iter %d: conv %q frame must omit inline commands/models: %+v", iter, name, f)
+			}
+			if f["commands_digest"] != wantCmdDigest || f["models_digest"] != wantModelDigest {
+				t.Fatalf("iter %d: conv %q frame digest mismatch: %+v", iter, name, f)
+			}
+		}
+		if !seenConvs["w1"] || !seenConvs["w2"] {
+			t.Fatalf("iter %d: missing conv frames: %+v", iter, seenConvs)
+		}
+	}
+}
+
+func TestStateRefsOutboundQueueHeldByConvOrdering(t *testing.T) {
+	q := core.NewOutboundQueue(core.OutboundConfig{})
+	sc := newStateRefCache()
+	cmdsRaw := json.RawMessage(`[{"name":"review","description":"Code review"}]`)
+	modelsRaw := json.RawMessage(`[{"value":"claude-opus-4-6","displayName":"Claude Opus 4.6"}]`)
+	wantCmdDigest := stateFieldDigest(cmdsRaw)
+	wantModelDigest := stateFieldDigest(modelsRaw)
+
+	sendToQ := func(_ int, msg any) {
+		b, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		accepted, dropped := q.Enqueue(b)
+		if !accepted || dropped {
+			t.Fatalf("Enqueue(%s) = (%v, %v), want (true, false)", string(b), accepted, dropped)
+		}
+	}
+
+	// w1 has a pending >16 KiB bulk conv.items frame, so w1's conv.state will be held in heldByConv["w1"].
+	bigBulk := `{"type":"conv.items","conv":"w1","items":[{"kind":"answer","id":"a1","text":"` + strings.Repeat("X", core.BulkLineThreshold+128) + `"}]}`
+	if accepted, dropped := q.Enqueue([]byte(bigBulk)); !accepted || dropped {
+		t.Fatalf("Enqueue bulk = (%v, %v), want (true, false)", accepted, dropped)
+	}
+
+	// w1 sends conv.state with commands/models first; ref-def (no conv) enters controlQ immediately,
+	// while w1's own digest-only conv.state stays held behind w1's bulk conv.items.
+	sc.sendState(1, map[string]json.RawMessage{
+		"type":     raw("conv.state"),
+		"conv":     raw("w1"),
+		"busy":     raw(false),
+		"commands": cmdsRaw,
+		"models":   modelsRaw,
+	}, sendToQ)
+
+	// w2 sends conv.state referencing the same digests while w1's bulk is still pending.
+	sc.sendState(1, map[string]json.RawMessage{
+		"type":     raw("conv.state"),
+		"conv":     raw("w2"),
+		"full":     raw(true),
+		"commands": cmdsRaw,
+		"models":   modelsRaw,
+	}, sendToQ)
+
+	popJSON := func() (core.OutItem, map[string]any) {
+		t.Helper()
+		it, ok := q.Pop()
+		if !ok {
+			t.Fatal("unexpected closed OutboundQueue")
+		}
+		var m map[string]any
+		if err := json.Unmarshal(it.Line, &m); err != nil {
+			t.Fatalf("unmarshal popped line: %v", err)
+		}
+		return it, m
+	}
+
+	// 1. Standalone ref-def frame MUST pop first (ahead of w2's digest-only conv.state).
+	it1, m1 := popJSON()
+	if it1.Meta.Type != "conv.state" || it1.Meta.Conv != "" || m1["conv"] != nil {
+		t.Fatalf("1st pop must be standalone ref-def without conv, got meta=%+v msg=%+v", it1.Meta, m1)
+	}
+	if m1["commands"] == nil || m1["models"] == nil || m1["commands_digest"] != wantCmdDigest || m1["models_digest"] != wantModelDigest {
+		t.Fatalf("1st pop missing full commands/models or digests: %+v", m1)
+	}
+
+	// 2. w2's digest-only conv.state pops second (after ref-def, before w1's bulk).
+	it2, m2 := popJSON()
+	if it2.Meta.Type != "conv.state" || it2.Meta.Conv != "w2" {
+		t.Fatalf("2nd pop must be w2 conv.state, got meta=%+v msg=%+v", it2.Meta, m2)
+	}
+	if m2["commands"] != nil || m2["models"] != nil || m2["commands_digest"] != wantCmdDigest || m2["models_digest"] != wantModelDigest {
+		t.Fatalf("2nd pop must carry digests only: %+v", m2)
+	}
+
+	// 3. w1's bulk conv.items pops third; w1's conv.state must remain held until FinishBulk("w1").
+	it3, _ := popJSON()
+	if !it3.IsBulk || it3.Meta.Type != "conv.items" || it3.Meta.Conv != "w1" {
+		t.Fatalf("3rd pop must be w1 bulk conv.items, got meta=%+v isBulk=%v", it3.Meta, it3.IsBulk)
+	}
+	q.FinishBulk("w1")
+
+	// 4. w1's digest-only conv.state pops fourth (ordered strictly after w1's bulk conv.items).
+	it4, m4 := popJSON()
+	if it4.Meta.Type != "conv.state" || it4.Meta.Conv != "w1" {
+		t.Fatalf("4th pop must be w1 conv.state after FinishBulk, got meta=%+v msg=%+v", it4.Meta, m4)
+	}
+	if m4["commands"] != nil || m4["models"] != nil || m4["commands_digest"] != wantCmdDigest || m4["models_digest"] != wantModelDigest {
+		t.Fatalf("4th pop must carry digests only: %+v", m4)
 	}
 }

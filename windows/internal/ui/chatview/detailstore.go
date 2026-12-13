@@ -17,6 +17,7 @@ type ToolDetailKey struct {
 	Locale         string
 	ResultInDetail bool
 	WantDiff       bool
+	DetailVer      string
 }
 
 // ToolDetailValue 是 ToolDetailStore 中缓存的不可变工具详情副本。

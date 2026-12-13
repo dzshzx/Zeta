@@ -111,3 +111,68 @@ func TestBackgroundMCPDetailRPC(t *testing.T) {
 		t.Fatal("原文件失效后应保留预览和路径")
 	}
 }
+
+func TestBackgroundMCPNoticeChangesDetailVerWire(t *testing.T) {
+	h := newHarness(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "demo.jsonl")
+	h.m.deps.Store.SessionFile = func(string) string { return file }
+
+	h.call(1, "conv.open", map[string]any{
+		"conv":    "a",
+		"cwd":     "/w",
+		"options": map[string]any{"lean_steps": true, "step_patch": true},
+	})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "跑后台任务"})
+	c, l := h.conv(1, "a"), h.link(0)
+
+	initialPreview := `MCP tool "probe/large" is still running after 1s. It was moved to the background as task k1 and keeps running`
+	h.feed(c, l,
+		initLine("s1"),
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tool_bg","name":"mcp__probe__large","input":{}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool_bg","content":`+mustMarshalStr(initialPreview)+`}]}}`,
+	)
+
+	getStep := func() map[string]any {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		items := h.client(1).byConv["a"]
+		for _, it := range items {
+			m := it.(map[string]any)
+			if m["kind"] == "work" {
+				steps := m["steps"].([]any)
+				return steps[0].(map[string]any)
+			}
+		}
+		return nil
+	}
+
+	s1 := getStep()
+	v1, _ := s1["detail_ver"].(string)
+	if s1["status"] != "success" || s1["result_in_detail"] != true || v1 == "" {
+		t.Fatalf("initial background MCP step unexpected: %v", s1)
+	}
+
+	finalReport := "Final MCP report payload " + strings.Repeat("b", 600)
+	notice := "<task-notification>\n<task-id>k1</task-id>\n<status>completed</status>\n<summary>MCP task k1 (probe/large) completed.</summary>\n<result>\n" + finalReport + "\n</result>\n</task-notification>"
+	line, _ := json.Marshal(map[string]any{"type": "user", "turnOrigin": "task_notification", "message": map[string]string{"content": notice}})
+	if err := os.WriteFile(file, append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"k1","status":"completed","summary":"probe/large","mcp_task":{}}`)
+
+	waitFor(t, "ApplyMCPNotice 更新 wire detail_ver", func() bool {
+		h.settle(c)
+		s2 := getStep()
+		if s2 == nil {
+			return false
+		}
+		v2, _ := s2["detail_ver"].(string)
+		return s2["status"] == "success" && s2["result_in_detail"] == true && v2 != "" && v2 != v1
+	})
+}
+
+func mustMarshalStr(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}

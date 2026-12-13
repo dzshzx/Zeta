@@ -30,6 +30,8 @@ data class ToolLook(
     /** 核心是否保存着该步骤/确认的展开详情文本，点开时按 `conv.tool_detail` 懒加载。 */
     val hasDetail: Boolean = false,
     val resultInDetail: Boolean = false,
+    /** 核心生成的详情内容指纹（精简推送下区分同步骤同状态的中间更新与终稿）。 */
+    val detailVer: String = "",
 ) {
     /** 标题用界面语言说出来；核心没给标题时是「工具」。 */
     fun titleSaid(): String =
@@ -51,6 +53,7 @@ data class ToolLook(
                 path = o.str("path").orEmpty(),
                 hasDetail = o.bool("has_detail") == true,
                 resultInDetail = o.bool("result_in_detail") == true,
+                detailVer = o.str("detail_ver").orEmpty(),
             )
     }
 }
@@ -68,6 +71,7 @@ internal data class ToolDetailCacheKey(
     val stepId: String,
     val promptId: String,
     val resultInDetail: Boolean = false,
+    val detailVer: String = "",
 )
 
 internal class ToolDetailCache {

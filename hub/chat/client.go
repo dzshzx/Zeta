@@ -8,6 +8,7 @@ package chat
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"encoding/json"
 	"log"
@@ -43,16 +44,24 @@ type stateRefKey struct {
 	digest string
 }
 
+type stateRefEntry struct {
+	key stateRefKey
+	raw json.RawMessage
+}
+
 // stateRefCache 保存本条连接收过的低频静态元数据（commands / models）原文，
 // 供 conv.state 在仅下发 *_digest 时直接回填，断线（Disconnected）时清空。
 type stateRefCache struct {
 	mu    sync.Mutex
-	byKey map[stateRefKey]json.RawMessage
-	order []stateRefKey
+	byKey map[stateRefKey]*list.Element
+	order *list.List // Front=MRU, Back=LRU
 }
 
 func newStateRefCache() *stateRefCache {
-	return &stateRefCache{byKey: map[stateRefKey]json.RawMessage{}}
+	return &stateRefCache{
+		byKey: map[stateRefKey]*list.Element{},
+		order: list.New(),
+	}
 }
 
 func (sc *stateRefCache) store(field, digest string, raw json.RawMessage) {
@@ -62,23 +71,25 @@ func (sc *stateRefCache) store(field, digest string, raw json.RawMessage) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	if sc.byKey == nil {
-		sc.byKey = map[stateRefKey]json.RawMessage{}
+		sc.byKey = map[stateRefKey]*list.Element{}
+	}
+	if sc.order == nil {
+		sc.order = list.New()
 	}
 	k := stateRefKey{field: field, digest: digest}
 	cp := bytes.Clone(raw)
-	if _, exists := sc.byKey[k]; exists {
-		sc.byKey[k] = cp
+	if el, exists := sc.byKey[k]; exists {
+		el.Value.(*stateRefEntry).raw = cp
+		sc.order.MoveToFront(el)
 		return
 	}
-	if len(sc.order) >= maxStateRefEntries {
-		evict := sc.order[0]
-		copy(sc.order, sc.order[1:])
-		sc.order[len(sc.order)-1] = k
-		delete(sc.byKey, evict)
-	} else {
-		sc.order = append(sc.order, k)
+	if sc.order.Len() >= maxStateRefEntries {
+		back := sc.order.Back()
+		delete(sc.byKey, back.Value.(*stateRefEntry).key)
+		sc.order.Remove(back)
 	}
-	sc.byKey[k] = cp
+	el := sc.order.PushFront(&stateRefEntry{key: k, raw: cp})
+	sc.byKey[k] = el
 }
 
 func (sc *stateRefCache) load(field, digest string) (json.RawMessage, bool) {
@@ -87,8 +98,40 @@ func (sc *stateRefCache) load(field, digest string) (json.RawMessage, bool) {
 	}
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
-	raw, ok := sc.byKey[stateRefKey{field: field, digest: digest}]
-	return raw, ok
+	el, ok := sc.byKey[stateRefKey{field: field, digest: digest}]
+	if !ok {
+		return nil, false
+	}
+	sc.order.MoveToFront(el)
+	return el.Value.(*stateRefEntry).raw, true
+}
+
+func (sc *stateRefCache) observeStateLine(line []byte) {
+	if sc == nil || !bytes.Contains(line, []byte("_digest")) {
+		return
+	}
+	var msg struct {
+		Commands       json.RawMessage `json:"commands"`
+		CommandsDigest string          `json:"commands_digest"`
+		Models         json.RawMessage `json:"models"`
+		ModelsDigest   string          `json:"models_digest"`
+	}
+	if json.Unmarshal(line, &msg) != nil {
+		return
+	}
+	observeField := func(field, digest string, rawVal json.RawMessage) {
+		if digest == "" {
+			return
+		}
+		trimmed := bytes.TrimSpace(rawVal)
+		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+			sc.store(field, digest, rawVal)
+		} else {
+			sc.load(field, digest)
+		}
+	}
+	observeField("commands", msg.CommandsDigest, msg.Commands)
+	observeField("models", msg.ModelsDigest, msg.Models)
 }
 
 func (sc *stateRefCache) clear() {
@@ -97,7 +140,9 @@ func (sc *stateRefCache) clear() {
 	}
 	sc.mu.Lock()
 	clear(sc.byKey)
-	sc.order = nil
+	if sc.order != nil {
+		sc.order.Init()
+	}
 	sc.mu.Unlock()
 }
 
@@ -313,6 +358,9 @@ func (c *Client) Handle(line []byte) bool {
 	var p push
 	if json.Unmarshal(line, &p) != nil || !isConvPush(p.Type) {
 		return false
+	}
+	if p.Type == "conv.state" {
+		c.stateRefs.observeStateLine(line)
 	}
 	if p.Type == "conv.items" && p.Slot != "" && p.Fence > 0 && c.isSlotFenceStale(p.Slot, p.Fence) {
 		return true

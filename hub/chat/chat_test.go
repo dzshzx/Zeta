@@ -787,3 +787,198 @@ func TestStateRefsHydratesAcrossConversationsAndClearsOnDisconnect(t *testing.T)
 		t.Fatal("Disconnected must clear stateRefs cache")
 	}
 }
+
+func TestReconnectedClearsOpenSlotFenceAfterOpen(t *testing.T) {
+	link := &fakeLink{results: map[string]string{}, errs: map[string]error{}}
+	client := NewClient(link, nil)
+	link.onCall = func(method string, params map[string]any) {
+		if method == "conv.open" {
+			name := params["conv"].(string)
+			client.Handle(line(`{"type":"conv.state","conv":"` + name + `","full":true,"session":"s-` + name + `","busy":false}`))
+			client.Handle(line(`{"type":"conv.items","conv":"` + name + `","full":true,"items":[]}`))
+		}
+	}
+
+	c1, err := client.Open(context.Background(), Spec{Session: "s1", Cwd: "/w1", Slot: "fg"})
+	if err != nil {
+		t.Fatalf("open c1: %v", err)
+	}
+	c1.mu.Lock()
+	c1Slot, c1Fence := c1.slot, c1.fence
+	c1.mu.Unlock()
+	if c1Slot != "" || c1Fence != 0 {
+		t.Fatalf("after markOpened, c1 still retained slot=%q fence=%d", c1Slot, c1Fence)
+	}
+
+	// Open c2 in foreground slot with higher fence=2 while c1 stays open in background.
+	c2, err := client.Open(context.Background(), Spec{Session: "s2", Cwd: "/w2", Slot: "fg"})
+	if err != nil {
+		t.Fatalf("open c2: %v", err)
+	}
+	link.took()
+
+	// Active/keepAlive c1 still accepts live updates without opening slot/fence.
+	if ok := client.Handle(line(`{"type":"conv.items","conv":"` + c1.Name() + `","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"live"}]}`)); !ok {
+		t.Fatal("client.Handle returned false for live background item")
+	}
+	if got := ids(t, c1.Items()); got != "a1" {
+		t.Fatalf("c1 background items = %q, want a1", got)
+	}
+
+	// Disconnect and reconnect MUST succeed for both c1 and c2 without context.Canceled.
+	client.Disconnected()
+	if err := client.Reconnected(context.Background()); err != nil {
+		t.Fatalf("Reconnected failed: %v", err)
+	}
+	if !c1.Connected() || !c2.Connected() {
+		t.Fatalf("after Reconnected: c1=%v c2=%v", c1.Connected(), c2.Connected())
+	}
+	for _, c := range link.took() {
+		if c.method == "conv.open" && strings.Contains(c.params, `"conv":"`+c1.Name()+`"`) {
+			if strings.Contains(c.params, `"slot"`) || strings.Contains(c.params, `"fence"`) {
+				t.Fatalf("reopened c1 unexpectedly carried opening slot/fence: %s", c.params)
+			}
+		}
+	}
+}
+
+func TestStateRefsObservedFromForgottenConvHydratesNextConv(t *testing.T) {
+	link := &fakeLink{results: map[string]string{}, errs: map[string]error{}}
+	client := NewClient(link, nil)
+	link.onCall = func(method string, params map[string]any) {
+		if method == "conv.open" {
+			name := params["conv"].(string)
+			client.Handle(line(`{"type":"conv.items","conv":"` + name + `","full":true,"items":[]}`))
+		}
+	}
+
+	w1, err := client.Open(context.Background(), Spec{Session: "s1", Cwd: "/w1"})
+	if err != nil {
+		t.Fatalf("open w1: %v", err)
+	}
+	w1Name := w1.Name()
+	// Fast switch forgets w1 BEFORE its conv.state containing full commands & models arrives.
+	client.Forget(w1)
+
+	client.Handle(line(`{"type":"conv.state","conv":"` + w1Name + `","full":true,"commands_digest":"cmd-d1","commands":[{"name":"/plan","description":"Plan work"}],"models_digest":"mod-d1","models":[{"value":"claude-sonnet","displayName":"Sonnet","description":"Fast"}]}`))
+
+	w2, err := client.Open(context.Background(), Spec{Session: "s2", Cwd: "/w2"})
+	if err != nil {
+		t.Fatalf("open w2: %v", err)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"` + w2.Name() + `","full":true,"commands_digest":"cmd-d1","models_digest":"mod-d1"}`))
+
+	st := w2.State()
+	if len(st.Commands) != 1 || st.Commands[0].Name != "/plan" {
+		t.Fatalf("w2 Commands = %+v, want [/plan]", st.Commands)
+	}
+	if len(st.Models) != 1 || st.Models[0].Value != "claude-sonnet" {
+		t.Fatalf("w2 Models = %+v, want [claude-sonnet]", st.Models)
+	}
+}
+
+func TestClientStateRefsLRUEvictionAndRevisit(t *testing.T) {
+	t.Run("models_lru", func(t *testing.T) {
+		_, client, w1, _ := opened(t)
+		w1Name := w1.Name()
+		storeModel := func(i int) {
+			d := fmt.Sprintf("mod-%03d", i)
+			client.Handle(line(fmt.Sprintf(
+				`{"type":"conv.state","conv":%q,"models_digest":%q,"models":[{"value":%q,"displayName":%q,"description":"m"}]}`,
+				w1Name, d, d, d,
+			)))
+		}
+		for i := range maxStateRefEntries {
+			storeModel(i)
+		}
+		// 1) Cache hit (load) on 000 MUST promote 000 to MRU front.
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"models_digest":"mod-000"}`, w1Name)))
+		if st := w1.State(); len(st.Models) != 1 || st.Models[0].Value != "mod-000" {
+			t.Fatalf("load mod-000 failed: models=%+v", st.Models)
+		}
+		// Insert 128: cap is 128 so 001 (LRU) must be evicted while 000 stays cached.
+		storeModel(maxStateRefEntries)
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"models_digest":"mod-000"}`, w1Name)))
+		if st := w1.State(); len(st.Models) != 1 || st.Models[0].Value != "mod-000" {
+			t.Fatalf("mod-000 was evicted despite recent load hit: models=%+v", st.Models)
+		}
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"models_digest":"mod-001"}`, w1Name)))
+		if st := w1.State(); len(st.Models) != 0 {
+			t.Fatalf("mod-001 stayed cached after LRU eviction: models=%+v", st.Models)
+		}
+		// 2) Existing-key store on 002 MUST also promote 002 to MRU front.
+		storeModel(2)
+		storeModel(maxStateRefEntries + 1)
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"models_digest":"mod-002"}`, w1Name)))
+		if st := w1.State(); len(st.Models) != 1 || st.Models[0].Value != "mod-002" {
+			t.Fatalf("mod-002 was evicted despite recent store update: models=%+v", st.Models)
+		}
+	})
+
+	t.Run("commands_lru", func(t *testing.T) {
+		_, client, w1, _ := opened(t)
+		w1Name := w1.Name()
+		storeCmd := func(i int) {
+			d := fmt.Sprintf("cmd-%03d", i)
+			client.Handle(line(fmt.Sprintf(
+				`{"type":"conv.state","conv":%q,"commands_digest":%q,"commands":[{"name":%q,"description":"c"}]}`,
+				w1Name, d, "/"+d,
+			)))
+		}
+		for i := range maxStateRefEntries {
+			storeCmd(i)
+		}
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"commands_digest":"cmd-000"}`, w1Name)))
+		if st := w1.State(); len(st.Commands) != 1 || st.Commands[0].Name != "/cmd-000" {
+			t.Fatalf("load cmd-000 failed: commands=%+v", st.Commands)
+		}
+		storeCmd(maxStateRefEntries)
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"commands_digest":"cmd-000"}`, w1Name)))
+		if st := w1.State(); len(st.Commands) != 1 || st.Commands[0].Name != "/cmd-000" {
+			t.Fatalf("cmd-000 was evicted despite recent load hit: commands=%+v", st.Commands)
+		}
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"commands_digest":"cmd-001"}`, w1Name)))
+		if st := w1.State(); len(st.Commands) != 0 {
+			t.Fatalf("cmd-001 stayed cached after LRU eviction: commands=%+v", st.Commands)
+		}
+		storeCmd(2)
+		storeCmd(maxStateRefEntries + 1)
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.state","conv":%q,"commands_digest":"cmd-002"}`, w1Name)))
+		if st := w1.State(); len(st.Commands) != 1 || st.Commands[0].Name != "/cmd-002" {
+			t.Fatalf("cmd-002 was evicted despite recent store update: commands=%+v", st.Commands)
+		}
+	})
+}
+
+func TestTurnFinishReceivesLargeAnswerAfterConvItems(t *testing.T) {
+	link := &fakeLink{results: map[string]string{}, errs: map[string]error{}}
+	client := NewClient(link, nil)
+	var gotAnswer string
+	var gotTurn Turn
+	client.SetEvents(Events{
+		OnTurnFinish: func(_ *Conversation, turn Turn, answer string, clearBusy func()) {
+			gotTurn = turn
+			gotAnswer = answer
+			clearBusy()
+		},
+	})
+	link.onCall = func(method string, params map[string]any) {
+		if method == "conv.open" {
+			name := params["conv"].(string)
+			client.Handle(line(`{"type":"conv.state","conv":"` + name + `","full":true,"busy":true}`))
+			client.Handle(line(`{"type":"conv.items","conv":"` + name + `","full":true,"items":[]}`))
+		}
+	}
+	c, err := client.Open(context.Background(), Spec{Session: "s1", Cwd: "/w"})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	bigText := strings.Repeat("Z", 20*1024)
+	client.Handle(line(`{"type":"conv.items","conv":"` + c.Name() + `","at":0,"remove":0,"items":[{"kind":"user","id":"u1","text":"hi"},{"kind":"answer","id":"a1","text":"` + bigText + `"}]}`))
+	client.Handle(line(`{"type":"conv.turn","conv":"` + c.Name() + `","phase":"finished","outcome":"done"}`))
+
+	if gotTurn.Outcome != OutcomeDone || len(gotAnswer) != len(bigText) {
+		t.Fatalf("OnTurnFinish outcome=%q len(answer)=%d, want %d", gotTurn.Outcome, len(gotAnswer), len(bigText))
+	}
+}

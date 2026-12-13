@@ -324,6 +324,7 @@ func (h *Hub) Leave(convID string, force bool, done func(error)) {
 	}
 	if !force && h.trackRunning && e.conv != nil && isConvActive(e.conv) {
 		e.closeWhenIdle = true
+		h.detachForegroundForBackground(e)
 		done(nil)
 		return
 	}
@@ -530,6 +531,24 @@ func (h *Hub) RunOnConvThen(convID string, do func(ctx context.Context, conv *ch
 	})
 }
 
+func (h *Hub) detachForegroundForBackground(e *convEntry) {
+	if e == nil {
+		return
+	}
+	if e.status == convOpening && e.opening != nil && e.opening.slot != "" {
+		h.reopenEntry(e)
+		return
+	}
+	if e.status == convReady && e.conv != nil && (e.conv.State().LoadingHistory || h.silent.Load()) && e.conv.ClaimSlotDetach() {
+		conv := e.conv
+		h.run(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+			defer cancel()
+			_ = conv.DetachSlot(ctx)
+		})
+	}
+}
+
 func (h *Hub) defocusCurrent() {
 	e := h.convs.foreground()
 	if e == nil {
@@ -537,13 +556,12 @@ func (h *Hub) defocusCurrent() {
 	}
 	h.setForeground("")
 	if e.keepAlive {
-		if e.status == convOpening && e.opening != nil && e.opening.slot != "" {
-			h.reopenEntry(e)
-		}
+		h.detachForegroundForBackground(e)
 		return
 	}
 	if h.trackRunning && e.conv != nil && isConvActive(e.conv) {
 		e.syncBackgroundState(e.conv.State())
+		h.detachForegroundForBackground(e)
 		return
 	}
 	h.closeEntry(e, "closed", nil)
@@ -556,6 +574,7 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 		}
 		return
 	}
+	wasReady := e.status == convReady
 	_, fgCleared := h.convs.remove(e.id)
 	if fgCleared {
 		h.revs.Foreground++
@@ -578,18 +597,19 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 
 	conv := e.conv
 	e.conv = nil
-	if conv == nil {
+	if conv == nil || !wasReady {
+		if conv != nil {
+			h.convs.unbindConv(conv)
+		}
 		h.reconcileAllHosts()
 		if done != nil {
 			done(nil)
 		}
 		return
 	}
-	if e.status == convReady && conv.Opened() && reason != "deleted" && reason != "host_removed" {
+	if conv.Opened() && reason != "deleted" && reason != "host_removed" {
 		if sid := cmp.Or(conv.Session(), e.session.ID); sid != "" {
-			if snap, ok := conv.Snapshot(); ok {
-				h.snapshotCache().Put(e.backend, sid, snap)
-			}
+			h.syncSnapshotCache(e.backend, sid, conv)
 		}
 	}
 	h.handleConvClosed(e.backend, conv, conv.State().Key, conv.Session(), reason)

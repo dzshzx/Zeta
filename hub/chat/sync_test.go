@@ -150,3 +150,53 @@ func TestPrepareAbandonDuringAttachClosesCore(t *testing.T) {
 		t.Fatal("已关闭对话不应留在 Client 登记表")
 	}
 }
+
+func TestConversationOpenedWithSlotAndDetachSlot(t *testing.T) {
+	link := &fakeLink{results: map[string]string{}, errs: map[string]error{}}
+	client := NewClient(link, func() {})
+
+	bgConv, err := client.Open(context.Background(), Spec{Session: "sBG", Cwd: "/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bgConv.OpenedWithSlot() {
+		t.Fatal("无槽位打开的对话不应标记 OpenedWithSlot")
+	}
+	if bgConv.ClaimSlotDetach() {
+		t.Fatal("无槽位打开的对话 ClaimSlotDetach 应返回 false")
+	}
+
+	fgConv, err := client.Open(context.Background(), Spec{Session: "sFG", Cwd: "/p", Slot: "fg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fgConv.OpenedWithSlot() {
+		t.Fatal("带 fg 槽位打开的对话应标记 OpenedWithSlot")
+	}
+	link.took()
+	if err := fgConv.DetachSlot(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fgConv.OpenedWithSlot() {
+		t.Fatal("DetachSlot 后应清除 OpenedWithSlot")
+	}
+	if calls := link.took(); len(calls) != 1 || calls[0].method != "conv.detach_slot" {
+		t.Fatalf("DetachSlot 应发送 conv.detach_slot，实际 %+v", calls)
+	}
+
+	// 断线重连后无槽位 reopen 必须清除 OpenedWithSlot。
+	fgReopen, err := client.Open(context.Background(), Spec{Session: "sReopen", Cwd: "/p", Slot: "fg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fgReopen.OpenedWithSlot() {
+		t.Fatal("带 fg 槽位打开的对话应标记 OpenedWithSlot")
+	}
+	client.Disconnected()
+	if err := client.Reconnected(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fgReopen.OpenedWithSlot() {
+		t.Fatal("无槽位 reopen 后应清除 OpenedWithSlot")
+	}
+}

@@ -235,6 +235,10 @@ func (c *Conversation) applySyncStateFields(
 	cur.published.update(c.r.Items, 0, 0)
 	cur.needFullItems = false
 	cur.dirty = false
+	if !c.loadingHistory {
+		cur.slot = ""
+		cur.fence = 0
+	}
 	if opts.Away {
 		cur.lastPush = now
 	}

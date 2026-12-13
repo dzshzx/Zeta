@@ -79,8 +79,8 @@ func ClassifyFrame(line []byte) FrameMeta {
 			}
 			meta.Type = val
 			i = valEnd
-			// 非 conv.items 且非 zeta_reply 的消息均走 PriorityControl，无需继续扫描其余大字段。
-			if meta.Type != "" && meta.Type != "conv.items" && meta.Type != "zeta_reply" {
+			// 仅对需要提取 conv / slot / fence / full / id / ok 的控制与数据帧继续扫描，其余消息直接走 PriorityControl。
+			if meta.Type != "" && meta.Type != "conv.items" && meta.Type != "conv.turn" && meta.Type != "conv.state" && meta.Type != "zeta_reply" {
 				return meta
 			}
 		case "conv":
@@ -289,14 +289,18 @@ type OutboundConfig struct {
 
 // OutItem 表示从 OutboundQueue 取出的单个待发送帧或控制动作。
 type OutItem struct {
-	Line   []byte
-	Meta   FrameMeta
-	IsBulk bool
-	Action func() error
+	Line     []byte
+	Meta     FrameMeta
+	IsBulk   bool
+	Action   func() error
+	seq      uint64
+	afterSeq uint64
 }
 
+const maxClosedConvs = 256
+
 // OutboundQueue 实现控制面优先、可按槽位令牌与对话名取消的出口调度队列，
-// 并为在途 conv.open 维护单对话应答屏障（保证不先于同对话初始快照返回）。
+// 并为在途 conv.open 应答及同对话 conv.turn / conv.state 维护每对话快照顺序屏障。
 type OutboundQueue struct {
 	cfg OutboundConfig
 
@@ -307,10 +311,17 @@ type OutboundQueue struct {
 	controlBytes     int
 	bulkQ            []OutItem
 	bulkBytes        int
+	nextSeq          uint64
 	inFlightBulkConv string
+	inFlightBulkSeq  uint64
 	openReqConv      map[string]string
 	heldByConv       map[string][]OutItem
+	heldCount        int
 	slotFence        map[string]uint64
+	closedConvs      map[string]struct{}
+	closedOrder      []string
+	convGen          map[string]uint64
+	blockedBulk      map[string]int
 	draining         bool
 	aborted          bool
 }
@@ -334,6 +345,9 @@ func NewOutboundQueue(cfg OutboundConfig) *OutboundQueue {
 		openReqConv: map[string]string{},
 		heldByConv:  map[string][]OutItem{},
 		slotFence:   map[string]uint64{},
+		closedConvs: map[string]struct{}{},
+		convGen:     map[string]uint64{},
+		blockedBulk: map[string]int{},
 	}
 	q.cond = sync.NewCond(&q.mu)
 	q.spaceCond = sync.NewCond(&q.mu)
@@ -366,25 +380,38 @@ func (q *OutboundQueue) Enqueue(line []byte) (accepted bool, dropped bool) {
 	if q.aborted || q.draining {
 		return false, false
 	}
-
-	if meta.Type == "conv.items" && meta.Slot != "" && meta.Fence > 0 {
-		if cur := q.slotFence[meta.Slot]; meta.Fence < cur {
-			return true, true
-		}
+	if q.isDroppedLocked(meta) {
+		return true, true
 	}
 
 	if meta.Type == "zeta_reply" && meta.IDKey != "" {
 		if conv, isOpen := q.openReqConv[meta.IDKey]; isOpen {
 			delete(q.openReqConv, meta.IDKey)
-			if meta.OK && conv != "" && q.hasPendingBulkLocked(conv) {
-				if q.controlOverflowLocked(len(line)) {
-					q.abortLocked()
-					return false, false
+			if meta.OK && conv != "" {
+				if after := q.maxPendingBulkSeqLocked(conv); after > 0 {
+					if q.controlOverflowLocked(len(line)) {
+						q.abortLocked()
+						return false, false
+					}
+					q.heldByConv[conv] = append(q.heldByConv[conv], OutItem{Line: line, Meta: meta, afterSeq: after})
+					q.heldCount++
+					q.controlBytes += len(line)
+					return true, false
 				}
-				q.heldByConv[conv] = append(q.heldByConv[conv], OutItem{Line: line, Meta: meta})
-				q.controlBytes += len(line)
-				return true, false
 			}
+		}
+	}
+
+	if (meta.Type == "conv.turn" || meta.Type == "conv.state") && meta.Conv != "" {
+		if after := q.maxPendingBulkSeqLocked(meta.Conv); after > 0 {
+			if q.controlOverflowLocked(len(line)) {
+				q.abortLocked()
+				return false, false
+			}
+			q.heldByConv[meta.Conv] = append(q.heldByConv[meta.Conv], OutItem{Line: line, Meta: meta, afterSeq: after})
+			q.heldCount++
+			q.controlBytes += len(line)
+			return true, false
 		}
 	}
 
@@ -392,20 +419,42 @@ func (q *OutboundQueue) Enqueue(line []byte) (accepted bool, dropped bool) {
 		(meta.Type == "conv.items" && meta.Conv != "" && q.hasPendingBulkLocked(meta.Conv))
 
 	if isBulk {
-		for q.bulkOverflowLocked(len(line)) {
+		if q.bulkOverflowLocked(len(line)) {
 			if !q.cfg.BlockWhenBulkFull {
 				q.abortLocked()
 				return false, false
 			}
-			q.spaceCond.Wait()
-			if q.aborted || q.draining {
-				return false, false
+			var startGen uint64
+			if meta.Conv != "" {
+				q.blockedBulk[meta.Conv]++
+				startGen = q.convGen[meta.Conv]
+				defer func() {
+					if q.blockedBulk[meta.Conv] > 1 {
+						q.blockedBulk[meta.Conv]--
+					} else {
+						delete(q.blockedBulk, meta.Conv)
+						delete(q.convGen, meta.Conv)
+					}
+				}()
 			}
-			if meta.Slot != "" && meta.Fence > 0 && meta.Fence < q.slotFence[meta.Slot] {
-				return true, true
+			for q.bulkOverflowLocked(len(line)) {
+				q.spaceCond.Wait()
+				if q.aborted || q.draining {
+					return false, false
+				}
+				if q.isDroppedLocked(meta) || (meta.Conv != "" && q.convGen[meta.Conv] != startGen) {
+					return true, true
+				}
 			}
 		}
-		q.bulkQ = append(q.bulkQ, OutItem{Line: line, Meta: meta, IsBulk: true})
+		if q.aborted || q.draining {
+			return false, false
+		}
+		if q.isDroppedLocked(meta) {
+			return true, true
+		}
+		q.nextSeq++
+		q.bulkQ = append(q.bulkQ, OutItem{Line: line, Meta: meta, IsBulk: true, seq: q.nextSeq})
 		q.bulkBytes += len(line)
 		q.cond.Signal()
 		return true, false
@@ -437,10 +486,11 @@ func (q *OutboundQueue) EnqueueControlAction(fn func() error) bool {
 }
 
 func (q *OutboundQueue) controlOverflowLocked(n int) bool {
-	if len(q.controlQ) == 0 && len(q.heldByConv) == 0 {
+	totalFrames := len(q.controlQ) + q.heldCount
+	if totalFrames == 0 {
 		return false
 	}
-	return len(q.controlQ) >= q.cfg.MaxControlFrames || q.controlBytes+n > q.cfg.MaxControlBytes
+	return totalFrames >= q.cfg.MaxControlFrames || q.controlBytes+n > q.cfg.MaxControlBytes
 }
 
 func (q *OutboundQueue) bulkOverflowLocked(n int) bool {
@@ -450,15 +500,50 @@ func (q *OutboundQueue) bulkOverflowLocked(n int) bool {
 	return len(q.bulkQ) >= q.cfg.MaxBulkFrames || q.bulkBytes+n > q.cfg.MaxBulkBytes
 }
 
+func (q *OutboundQueue) isDroppedLocked(meta FrameMeta) bool {
+	if meta.Type != "conv.items" {
+		return false
+	}
+	if meta.Slot != "" && meta.Fence > 0 && meta.Fence < q.slotFence[meta.Slot] {
+		return true
+	}
+	if meta.Conv != "" {
+		if _, closed := q.closedConvs[meta.Conv]; closed {
+			return true
+		}
+	}
+	return false
+}
+
 func (q *OutboundQueue) hasPendingBulkLocked(conv string) bool {
+	return q.maxPendingBulkSeqLocked(conv) > 0
+}
+
+func (q *OutboundQueue) maxPendingBulkSeqLocked(conv string) uint64 {
+	if conv == "" {
+		return 0
+	}
+	var maxSeq uint64
+	if q.inFlightBulkConv == conv && q.inFlightBulkSeq > maxSeq {
+		maxSeq = q.inFlightBulkSeq
+	}
+	for i := range q.bulkQ {
+		if q.bulkQ[i].Meta.Conv == conv && q.bulkQ[i].seq > maxSeq {
+			maxSeq = q.bulkQ[i].seq
+		}
+	}
+	return maxSeq
+}
+
+func (q *OutboundQueue) hasPendingBulkBelowLocked(conv string, afterSeq uint64) bool {
 	if conv == "" {
 		return false
 	}
-	if q.inFlightBulkConv == conv {
+	if q.inFlightBulkConv == conv && q.inFlightBulkSeq <= afterSeq {
 		return true
 	}
 	for i := range q.bulkQ {
-		if q.bulkQ[i].Meta.Conv == conv {
+		if q.bulkQ[i].Meta.Conv == conv && q.bulkQ[i].seq <= afterSeq {
 			return true
 		}
 	}
@@ -493,6 +578,7 @@ func (q *OutboundQueue) Pop() (OutItem, bool) {
 			}
 			q.bulkBytes -= len(item.Line)
 			q.inFlightBulkConv = item.Meta.Conv
+			q.inFlightBulkSeq = item.seq
 			q.spaceCond.Broadcast()
 			return item, true
 		}
@@ -506,32 +592,35 @@ func (q *OutboundQueue) Pop() (OutItem, bool) {
 	}
 }
 
-// FinishBulk 在写完一条 PriorityBulk 帧后调用，解除同对话待发 conv.open 应答的屏障。
+// FinishBulk 在写完一条 PriorityBulk 帧后调用，解除同对话待发控制帧与 conv.open 应答的屏障。
 func (q *OutboundQueue) FinishBulk(conv string) {
 	q.mu.Lock()
 	if q.inFlightBulkConv == conv {
 		q.inFlightBulkConv = ""
+		q.inFlightBulkSeq = 0
 	}
-	q.releaseHeldIfNoBulkLocked(conv)
+	q.releaseHeldIfReadyLocked(conv)
 	q.mu.Unlock()
 }
 
-// AdvanceSlot 推进槽位令牌到 fence，立即丢弃尚未发出的旧代次积压大帧并放行其受阻应答。
+// AdvanceSlot 推进槽位令牌到 fence，立即丢弃尚未发出的旧代次积压大帧并放行其受阻帧。
 func (q *OutboundQueue) AdvanceSlot(slot string, fence uint64) (droppedFrames int, droppedBytes int) {
 	if slot == "" || fence == 0 {
 		return 0, 0
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	advanced := false
 	if fence > q.slotFence[slot] {
 		q.slotFence[slot] = fence
+		advanced = true
 	}
 	curFence := q.slotFence[slot]
 	var affected map[string]struct{}
 	kept := q.bulkQ[:0]
 	for i := range q.bulkQ {
 		item := q.bulkQ[i]
-		if item.Meta.Slot == slot && item.Meta.Fence > 0 && item.Meta.Fence < curFence {
+		if item.Meta.Type == "conv.items" && item.Meta.Slot == slot && item.Meta.Fence > 0 && item.Meta.Fence < curFence {
 			droppedFrames++
 			droppedBytes += len(item.Line)
 			q.bulkBytes -= len(item.Line)
@@ -548,25 +637,40 @@ func (q *OutboundQueue) AdvanceSlot(slot string, fence uint64) (droppedFrames in
 	clear(q.bulkQ[len(kept):])
 	q.bulkQ = kept
 	for conv := range affected {
-		q.releaseHeldIfNoBulkLocked(conv)
+		q.releaseHeldIfReadyLocked(conv)
 	}
-	if droppedFrames > 0 {
+	if droppedFrames > 0 || advanced {
 		q.spaceCond.Broadcast()
 	}
 	return droppedFrames, droppedBytes
 }
 
-// CancelConv 立即丢弃尚未发出的指定对话大帧并放行其受阻应答。
+// CancelConv 标记对话已关闭、递增代次并立即丢弃尚未发出的该对话 conv.items 帧，同时放行其受阻应答。
 func (q *OutboundQueue) CancelConv(conv string) (droppedFrames int, droppedBytes int) {
 	if conv == "" {
 		return 0, 0
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if _, exists := q.closedConvs[conv]; !exists {
+		if len(q.closedOrder) >= maxClosedConvs {
+			old := q.closedOrder[0]
+			copy(q.closedOrder, q.closedOrder[1:])
+			q.closedOrder[len(q.closedOrder)-1] = conv
+			delete(q.closedConvs, old)
+		} else {
+			q.closedOrder = append(q.closedOrder, conv)
+		}
+		q.closedConvs[conv] = struct{}{}
+	}
+	if q.blockedBulk[conv] > 0 {
+		q.convGen[conv]++
+	}
+
 	kept := q.bulkQ[:0]
 	for i := range q.bulkQ {
 		item := q.bulkQ[i]
-		if item.Meta.Conv == conv {
+		if item.Meta.Type == "conv.items" && item.Meta.Conv == conv {
 			droppedFrames++
 			droppedBytes += len(item.Line)
 			q.bulkBytes -= len(item.Line)
@@ -576,11 +680,44 @@ func (q *OutboundQueue) CancelConv(conv string) (droppedFrames int, droppedBytes
 	}
 	clear(q.bulkQ[len(kept):])
 	q.bulkQ = kept
-	q.releaseHeldIfNoBulkLocked(conv)
-	if droppedFrames > 0 {
-		q.spaceCond.Broadcast()
+
+	keptCtrl := q.controlQ[:0]
+	for i := range q.controlQ {
+		item := q.controlQ[i]
+		if item.Meta.Type == "conv.items" && item.Meta.Conv == conv {
+			droppedFrames++
+			droppedBytes += len(item.Line)
+			q.controlBytes -= len(item.Line)
+			continue
+		}
+		keptCtrl = append(keptCtrl, item)
 	}
+	clear(q.controlQ[len(keptCtrl):])
+	q.controlQ = keptCtrl
+
+	q.releaseHeldIfReadyLocked(conv)
+	q.spaceCond.Broadcast()
+	q.cond.Broadcast()
 	return droppedFrames, droppedBytes
+}
+
+// ReopenConv 清除指定对话名的关闭拦截标记，使复用同名的 conv.open / conv.fork 正常接收后续条目；
+// 不递增 convGen 或唤醒 spaceCond，避免对活跃对话的重复打开误伤其正在等待空间的在途大帧。
+func (q *OutboundQueue) ReopenConv(conv string) {
+	if conv == "" {
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if _, exists := q.closedConvs[conv]; exists {
+		delete(q.closedConvs, conv)
+		for i, name := range q.closedOrder {
+			if name == conv {
+				q.closedOrder = append(q.closedOrder[:i], q.closedOrder[i+1:]...)
+				break
+			}
+		}
+	}
 }
 
 // Drain 拒绝新帧并通知写协程在排空当前排队帧后退出。
@@ -618,21 +755,40 @@ func (q *OutboundQueue) abortLocked() {
 	q.bulkQ = nil
 	q.bulkBytes = 0
 	clear(q.heldByConv)
+	q.heldCount = 0
 	clear(q.openReqConv)
+	clear(q.closedConvs)
+	q.closedOrder = nil
+	clear(q.convGen)
+	clear(q.blockedBulk)
 	q.cond.Broadcast()
 	q.spaceCond.Broadcast()
 }
 
-func (q *OutboundQueue) releaseHeldIfNoBulkLocked(conv string) {
-	if conv == "" || q.hasPendingBulkLocked(conv) {
+func (q *OutboundQueue) releaseHeldIfReadyLocked(conv string) {
+	if conv == "" {
 		return
 	}
 	held := q.heldByConv[conv]
 	if len(held) == 0 {
 		return
 	}
-	delete(q.heldByConv, conv)
-	q.controlQ = append(q.controlQ, held...)
+	released := 0
+	for released < len(held) && !q.hasPendingBulkBelowLocked(conv, held[released].afterSeq) {
+		released++
+	}
+	if released == 0 {
+		return
+	}
+	q.controlQ = append(q.controlQ, held[:released]...)
+	q.heldCount -= released
+	if released == len(held) {
+		delete(q.heldByConv, conv)
+	} else {
+		rem := copy(held, held[released:])
+		clear(held[rem:])
+		q.heldByConv[conv] = held[:rem]
+	}
 	q.cond.Signal()
 }
 
@@ -644,10 +800,12 @@ func (q *OutboundQueue) releaseAllHeldLocked() bool {
 	for conv, held := range q.heldByConv {
 		if len(held) > 0 {
 			q.controlQ = append(q.controlQ, held...)
+			q.heldCount -= len(held)
 			moved = true
 		}
 		delete(q.heldByConv, conv)
 	}
+	q.heldCount = 0
 	if moved {
 		q.cond.Signal()
 	}

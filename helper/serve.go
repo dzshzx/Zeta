@@ -42,11 +42,9 @@ type serveOut struct {
 	broken     chan struct{}
 	done       chan struct{}
 
-	mu          sync.Mutex
-	failed      bool
-	writeErr    error
-	closedConvs map[string]bool
-	closedOrder []string
+	mu       sync.Mutex
+	failed   bool
+	writeErr error
 }
 
 func newServeOut(w io.Writer) *serveOut {
@@ -54,10 +52,9 @@ func newServeOut(w io.Writer) *serveOut {
 		q: core.NewOutboundQueue(core.OutboundConfig{
 			BlockWhenBulkFull: true,
 		}),
-		bw:          bufio.NewWriterSize(w, 64*1024),
-		broken:      make(chan struct{}),
-		done:        make(chan struct{}),
-		closedConvs: map[string]bool{},
+		bw:     bufio.NewWriterSize(w, 64*1024),
+		broken: make(chan struct{}),
+		done:   make(chan struct{}),
 	}
 	go o.writeLoop()
 	return o
@@ -82,16 +79,9 @@ func (o *serveOut) sendLine(line []byte) error {
 	}
 	o.mu.Lock()
 	failed := o.failed
-	hasClosed := len(o.closedConvs) > 0
 	o.mu.Unlock()
 	if failed {
 		return errServeBroken
-	}
-	if hasClosed {
-		meta := core.ClassifyFrame(line)
-		if meta.Type == "conv.items" && o.isConvClosed(meta.Conv) {
-			return nil
-		}
 	}
 	accepted, _ := o.q.Enqueue(line)
 	if !accepted {
@@ -100,28 +90,22 @@ func (o *serveOut) sendLine(line []byte) error {
 	return nil
 }
 
-func (o *serveOut) isConvClosed(conv string) bool {
-	if conv == "" {
-		return false
-	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.closedConvs[conv]
-}
-
 func (o *serveOut) isFailed() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.failed
 }
 
+func (o *serveOut) reopenConv(conv string) {
+	if conv != "" {
+		o.q.ReopenConv(conv)
+	}
+}
+
 func (o *serveOut) trackOpenReq(id json.RawMessage, conv string) {
 	if conv == "" {
 		return
 	}
-	o.mu.Lock()
-	delete(o.closedConvs, conv)
-	o.mu.Unlock()
 	o.q.TrackOpenReq(id, conv)
 }
 
@@ -130,23 +114,9 @@ func (o *serveOut) advanceSlot(slot string, fence uint64) {
 }
 
 func (o *serveOut) cancelConv(conv string) {
-	if conv == "" {
-		return
+	if conv != "" {
+		o.q.CancelConv(conv)
 	}
-	o.mu.Lock()
-	if !o.closedConvs[conv] {
-		if len(o.closedOrder) >= 256 {
-			old := o.closedOrder[0]
-			copy(o.closedOrder, o.closedOrder[1:])
-			o.closedOrder[len(o.closedOrder)-1] = conv
-			delete(o.closedConvs, old)
-		} else {
-			o.closedOrder = append(o.closedOrder, conv)
-		}
-		o.closedConvs[conv] = true
-	}
-	o.mu.Unlock()
-	o.q.CancelConv(conv)
 }
 
 func (o *serveOut) enableZstd() error {
@@ -426,8 +396,17 @@ func (s *serveSession) handle(line []byte) bool {
 				s.o.advanceSlot(openReq.Slot, openReq.Fence)
 			}
 			if openReq.Conv != "" {
+				s.o.reopenConv(openReq.Conv)
 				s.o.trackOpenReq(req.ID, openReq.Conv)
 			}
+		}
+	case "conv.fork":
+		var forkReq struct {
+			As string `json:"as"`
+		}
+		if json.Unmarshal(line, &forkReq) == nil && forkReq.As != "" {
+			s.o.reopenConv(forkReq.As)
+			s.o.trackOpenReq(req.ID, forkReq.As)
 		}
 	case "conv.close":
 		var closeReq struct {

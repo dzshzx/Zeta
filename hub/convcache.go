@@ -18,6 +18,17 @@ func (h *Hub) snapshotCache() *convSnapshotCache {
 	return h.convCache
 }
 
+func (h *Hub) syncSnapshotCache(backend, sid string, conv *chat.Conversation) {
+	if backend == "" || sid == "" || conv == nil {
+		return
+	}
+	if snap, ok := conv.Snapshot(); ok {
+		h.snapshotCache().Put(backend, sid, snap)
+	} else if conv.Opened() && !conv.State().LoadingHistory && !conv.HasItems() {
+		h.snapshotCache().Delete(backend, sid)
+	}
+}
+
 type convCacheKey struct {
 	backend   string
 	sessionID string
@@ -214,7 +225,7 @@ func estimateItemBytes(it items.Item) int {
 	for _, s := range it.Steps {
 		n += 128 + len(s.Kind) + len(s.ID) + len(s.Text) + len(s.Name) + len(s.Status) +
 			len(s.Result) + len(s.ResultCode) + len(s.Icon) + len(s.Title) + len(s.TitleCode) +
-			len(s.PhoneTool) + len(s.Path)
+			len(s.PhoneTool) + len(s.Path) + len(s.DetailVer)
 		n += estimateImageListBytes(s.Images)
 		for k, v := range s.Input {
 			n += len(k) + 24
