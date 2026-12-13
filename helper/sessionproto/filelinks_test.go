@@ -51,3 +51,21 @@ func TestMarkdownAttachmentSyntax(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownSourcePositions(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"[main.go:52](/repo/main.go:52)", "[main.go:52](file:///repo/main.go)"},
+		{"[函数](lib/a.ts:14:8)", "[函数](file:///w/lib/a.ts)"},
+		{"[说明](README.md:12)", "[说明](file:///w/README.md)"},
+		{"[原名](a.txt%3A12)", "[原名](file:///w/a.txt:12)"},
+		{"[原名](file:///repo/a.txt:12)", "[原名](file:///repo/a.txt:12)"},
+		{"[版本](out/release:2026)", "[版本](file:///w/out/release:2026)"},
+		{"[行号](src/a.go#L10)", "[行号](file:///w/src/a.go)"},
+		{"[网页](https://example.org:8080)", "[网页](https://example.org:8080)"},
+		{"[电话](tel:123)", "[电话](tel:123)"},
+	} {
+		if got := RewriteMarkdownFileLinks(tc.src, "/w", ""); got != tc.want {
+			t.Errorf("改写 %q 得到 %q，期望 %q", tc.src, got, tc.want)
+		}
+	}
+}

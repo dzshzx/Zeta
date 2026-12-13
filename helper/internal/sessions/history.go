@@ -1,9 +1,11 @@
 package sessions
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -154,9 +156,14 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		HookSeen:      t.HookSeen,
 	}
 	// 例如点击通知时列表还没到。用整份记录的首句，不能取当前页的第一条。
-	if req.NeedTitle {
+	if req.NeedTitle || (!req.Paging && req.Cwd == "") {
 		if summary, ok, err := rec.Summarize(nil); err == nil && ok {
-			res.Title, res.Preview = summary.Title, summary.Preview
+			if req.NeedTitle {
+				res.Title, res.Preview = summary.Title, summary.Preview
+			}
+			if cwd, _ := summary.Cwd.(string); req.Cwd == "" && filepath.IsAbs(cwd) {
+				res.Cwd = cwd
+			}
 		}
 	}
 	if start > 0 {
@@ -193,7 +200,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		}
 		res.Events = withSubagentUsage(page, subagents, end == n)
 	}
-	res.FileVersions = collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromHistory(res.Events))
+	res.FileVersions = collectMessageImageVersions(cmp.Or(req.Cwd, res.Cwd), e.Home, assistantTextsFromHistory(res.Events))
 	res.SessionExists = collectSessionExists(e, assistantLinkTextsFromHistory(res.Events))
 	return res, nil
 }

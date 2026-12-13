@@ -310,8 +310,10 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "go test ./...", "cwd": "/repo"}})
 		h.srv.notify("item/commandExecution/outputDelta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "cmd-1", "delta": "PASS\n"})
 		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "go test ./...", "status": "completed", "exitCode": 0, "aggregatedOutput": "PASS\n"}})
-		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-1", "delta": "All tests passed."})
-		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "m-1", "type": "agentMessage", "text": "All tests passed."}})
+		for _, chunk := range []string{"[源码](/repo/main.go:", "42:3) [包](out/", "app.zip)"} {
+			h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-1", "delta": chunk})
+		}
+		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "m-1", "type": "agentMessage", "text": "[源码](/repo/main.go:42:3) [包](out/app.zip)"}})
 		for _, id := range []string{"other", "turn-1", "turn-1"} {
 			n := 500
 			if id == "other" {
@@ -402,7 +404,7 @@ func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
 			case "tool_use":
 				sawToolUse = sawToolUse || (blk["name"] == "exec_command" && blk["id"] == "cmd-1")
 			case "text":
-				sawText = sawText || blk["text"] == "All tests passed."
+				sawText = sawText || blk["text"] == "[源码](/repo/main.go:42:3) [包](out/app.zip)"
 			case "tool_result":
 				sawToolResult = sawToolResult || (blk["tool_use_id"] == "cmd-1" && blk["content"] == "PASS\n")
 			}

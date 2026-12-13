@@ -208,6 +208,11 @@ func TestMarkdownAttachmentLinkLiveAndHistory(t *testing.T) {
 		} else {
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "打包"})
 			h.feed(c, h.link(0), initLine("s1"),
+				`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
+				`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
+				`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"[最新候选 ZIP](module/"}}}`,
+				`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"release/build_abc1234.zip)"}}}`,
+				`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
 				`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"`+src+`"}]}}`, resultOK)
 		}
 		h.settle(c)

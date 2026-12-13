@@ -551,14 +551,14 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 }
 
 func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
-	text := extractContentText(ri.Content)
 	switch ri.Role {
 	case "user":
+		text := extractContentText(ri.Content)
 		if !isInternalUserContext(text) {
 			b.addUserMessage(ts, text, nil)
 		}
 	case "assistant":
-		b.addAssistantMessage(ts, text)
+		b.addAssistantMessage(ts, decodeContentText(ri.Content, true))
 	}
 }
 
@@ -827,11 +827,19 @@ func searchableMessage(raw []byte) (role, text string) {
 }
 
 func extractContentText(raw json.RawMessage) string {
+	return decodeContentText(raw, false)
+}
+
+// 回放回答时保留 Markdown 缩进和换行，避免把代码示例里的图片和链接当作正文。
+func decodeContentText(raw json.RawMessage, preserveMarkdown bool) string {
 	if len(raw) == 0 {
 		return ""
 	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
+		if preserveMarkdown {
+			return s
+		}
 		return strings.TrimSpace(s)
 	}
 	var parts []struct {
@@ -843,11 +851,15 @@ func extractContentText(raw json.RawMessage) string {
 	}
 	var texts []string
 	for _, p := range parts {
-		if t := strings.TrimSpace(p.Text); t != "" {
-			texts = append(texts, t)
+		text := p.Text
+		if !preserveMarkdown {
+			text = strings.TrimSpace(text)
+		}
+		if text != "" {
+			texts = append(texts, text)
 		}
 	}
-	return strings.TrimSpace(strings.Join(texts, "\n"))
+	return strings.Join(texts, "\n")
 }
 
 func decodeToolInputFor(name string, rawArgs, rawInput json.RawMessage) map[string]any {

@@ -74,6 +74,7 @@ type HistoryEvent struct {
 
 // HistoryResult 是 Deps.Store.History 读出的一段历史及其表头信息。
 type HistoryResult struct {
+	Cwd                 string // 客户端未提供工作目录时，从会话记录恢复的绝对路径。
 	Title               string
 	Preview             string
 	Stale               bool
@@ -237,6 +238,10 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 		c.attachAfterHistory = nil
 		if needTitle && c.title == "" && c.session == c.openedSession {
 			c.title, c.preview = res.Title, cmp.Or(res.Preview, c.preview)
+		}
+		if c.cwd == "" && res.Cwd != "" && c.session == c.openedSession {
+			c.cwd = res.Cwd
+			c.setCommands(c.deps.Store.Commands.recallRawFor(c.harness, c.cwd))
 		}
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
 		read := readHistoryWithLedger(res, file, c.session, "h", c.busy && (c.proc != nil || attach != nil), c.deps.Store.PeerLedger)
