@@ -62,6 +62,8 @@
 - [ ] **两端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **默认配置写入统一经中枢返回最新 `EffortConfig` 投影，移除 `claudecfg.effort` 与移动端二次同步状态机。**（起点 `hub/mobile/claudecfg.go`）
 - [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，删掉投影未到时按自己的规则推算的回退（现不看 `model_efforts`，换模型时据此清掉已选档位）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
+- [ ] **Android 页内查找在构建 `searchableText()` 时剔除行内代码两端填充字符并维护下标映射，使跨行内代码边界的搜索词也能命中高亮。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/TextFind.kt`）
+- [ ] **桌面端计划审批卡片复用 `chatview.Document`，消除包级全局 Markdown 状态并补齐数学公式渲染。**（起点 `windows/internal/ui/chatpage/prompts.go`）
 
 ### 安全、配置与远端连接
 
@@ -81,3 +83,4 @@
 - [ ] **Android 端将手机自动化（`phone/`）、数字助理（`assistant/`）与 LSPosed（`xposed/`）拆出 Gradle 内部子模块。** 触发条件：核心逻辑向 Go 中枢收敛告一段落、模块边界稳定后再拆。
 - [ ] **Codex 敏感提问（`isSecret`）支持两端遮罩输入。** 触发条件：实际遇到 Codex 在提问弹窗索要密码或密钥的场景时再做。
 - [ ] **Windows 端连续圆角切回 mygo 原生 D3D11 着色器路径（含 `mygo/ui/markdown` 内部元素）。** 触发条件：上游 `github.com/egoist/mygo` 为 Windows D3D11 后端补齐连续圆角 SDF 后再做。
+- [ ] **桌面端 Markdown 行内代码启用真实排版水平留白（`PaddingX`）、禁用字距透传（`NoLetterSpacing`）与基于字体度量的对称垂直包络。** 触发条件：上游 `github.com/egoist/mygo` 的 `ui/markdown/spans.go` 与 `ui/richtext.go` 支持后再跟进升级。

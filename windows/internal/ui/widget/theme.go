@@ -41,10 +41,11 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 	th := markdown.Theme{
 		FontSize: fontSize, LineHeight: 25.0 / 16, CodeFont: Mono, CodeLineHeight: 20.0 / 13,
 		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: Bold,
-		CodeBackground: k.CodeEdge, CodeSize: 0.85, BlockSpacing: 0.7, ItemSpacing: 0.3,
+		CodeBackground: k.CodeEdge, CodeSize: SizeBodyS / fontSize, InlineCodeSize: max(0.85, SizeBodyXS/fontSize),
+		BlockSpacing: 0.7, ItemSpacing: 0.3,
 		Rule: k.Divider, QuoteBar: k.Divider, QuoteText: k.Secondary, TableBorder: k.Divider, TableHeader: k.CodeBody,
 		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: RadiusCard, CodeBlockPadding: 14.0 / fontSize,
-		Checkbox: checkbox,
+		Mark: k.FindMatch, Checkbox: checkbox,
 	}
 	for i := range th.Headings {
 		if i == 0 {
@@ -68,8 +69,8 @@ func EditorTheme(c *ui.Context, bg ui.Color) *editor.Theme {
 // Sans 是正文界面字体：内置可变字体 MiSans VF，罕见字与表情回退系统字体。
 const Sans = "MiSans VF, system-ui"
 
-// Mono 是等宽字：西文代码走系统等宽（Windows 为 Cascadia Mono / Consolas），中文回退 MiSans VF，其余回退系统等宽字。
-const Mono = "Cascadia Mono, Consolas, MiSans VF, monospace"
+// Mono 是等宽字：西文代码走系统等宽（Windows 为 Cascadia Mono / Consolas，其余平台经 monospace 保持等宽），中文回退 MiSans VF。
+const Mono = "Cascadia Mono, Consolas, monospace, MiSans VF"
 
 // Theme 返回桌面配色的 mygo 主题：mygo 自带的控件（滚动条、输入框、提示、选中的文字）和没换样子的地方跟着它。
 func Theme(darkMode bool) *ui.Theme {

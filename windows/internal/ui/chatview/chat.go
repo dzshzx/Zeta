@@ -166,8 +166,8 @@ func New() *Chat {
 	noRevealAnim := &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
 	ch.answer.Reveal = noRevealAnim
 	ch.thinking.Reveal = noRevealAnim
-	ch.answer.CodeBlock = codeBlockFor(&ch.answer, ch.wrapLines, ch.setWrapLines)
-	ch.thinking.CodeBlock = codeBlockFor(&ch.thinking, ch.wrapLines, ch.setWrapLines)
+	ch.answer.CodeBlock = CodeBlockHandler(&ch.answer, ch.wrapLines, ch.setWrapLines)
+	ch.thinking.CodeBlock = CodeBlockHandler(&ch.thinking, ch.wrapLines, ch.setWrapLines)
 	onLink := func(raw string) {
 		if ch.linkCtx == nil {
 			return

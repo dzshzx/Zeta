@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
-	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -288,14 +287,13 @@ func (f *finder) matchesIn(id string) ([]Match, int) {
 
 // answerSource 是回答要显示的 Markdown：查找时命中处包上 <mark>（当前那一处再加 <u>），没在查或没有命中时是原文。
 // 当前那一处在这个回答里时，顺带让 Markdown 滚到它所在的块。标好的按查找词和当前那一处记在条目上，没变时不重拼。
-func (ch *Chat) answerSource(c *ui.Context, it items.Item) string {
+func (ch *Chat) answerSource(it items.Item) string {
 	f := &ch.find
 	ms, cur := f.matchesIn(it.ID)
 	t := f.texts[it.ID]
 	if len(ms) == 0 || t == nil || t.src != it.Text {
 		return it.Text
 	}
-	ch.answerTheme.Mark = widget.Of(c).FindMatch
 	if m := t.mark; m.text == "" || m.query != f.query || m.cur != cur {
 		text, at := markSource(t, ms, cur)
 		t.mark = markedSource{query: f.query, cur: cur, text: text, at: at}

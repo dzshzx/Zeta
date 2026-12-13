@@ -14,8 +14,13 @@ import (
 func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 	k := widget.Of(c)
 	*answer = widget.MarkdownBaseTheme(c, widget.SizeBodyXL)
+	if thinking == nil {
+		return
+	}
 	*thinking = *answer
 	thinking.FontSize, thinking.Text, thinking.Strong = widget.SizeBodyM, k.Secondary, k.Secondary
+	thinking.CodeSize = widget.SizeBodyS / widget.SizeBodyM
+	thinking.InlineCodeSize = max(0.85, widget.SizeBodyXS/widget.SizeBodyM)
 	thinking.CodeBlockPadding = 14.0 / widget.SizeBodyM
 }
 
@@ -25,10 +30,6 @@ type codeCopyKey struct{}
 // 顶上一栏写语言、右边是折行开关和复制，下面一条细线；正文 13 的等宽字。
 // 折行状态统一经 getWrap / setWrap 读写全局设置，点击折行开关后立即同步全部代码与文本框。
 func CodeBlockHandler(opts *markdown.Options, getWrap func() bool, setWrap func(bool)) func(*ui.Context, *markdown.CodeBlockView) {
-	return codeBlockFor(opts, getWrap, setWrap)
-}
-
-func codeBlockFor(opts *markdown.Options, getWrap func() bool, setWrap func(bool)) func(*ui.Context, *markdown.CodeBlockView) {
 	return func(c *ui.Context, b *markdown.CodeBlockView) {
 		k := widget.Of(c)
 		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(ui.Column(c)).AlignSelf(ui.Stretch).Clip().MarginY(2)
@@ -59,8 +60,12 @@ func codeBlockFor(opts *markdown.Options, getWrap func() bool, setWrap func(bool
 			ui.Box(c).Height(1).Background(k.CodeEdge)
 			prev := opts.WrapCode
 			opts.WrapCode = wrapped
-			// b.Body 内层列已带 (0.25em, 14, 14, 14) 内边距，这里只补顶距对齐上下 14 DIP，避免左右叠加。
-			b.Body(c).FontSize(widget.SizeBodyS).Padding(10, 0, 0, 0)
+			// b.Body 内层列已带 (0.25em, 14, 14, 14) 内边距与 CodeSize 字号，这里仅按当前正文字号补齐顶距到 14 DIP。
+			bodyFont := float32(widget.SizeBodyXL)
+			if opts.Theme != nil && opts.Theme.FontSize > 0 {
+				bodyFont = opts.Theme.FontSize
+			}
+			b.Body(c).Padding(max(0, 14-bodyFont*0.25), 0, 0, 0)
 			opts.WrapCode = prev
 		})
 	}
@@ -73,10 +78,10 @@ type Document struct {
 	WrapLines    func() bool
 	SetWrapLines func(bool)
 
-	opts          markdown.Options
-	theme, unused markdown.Theme
-	ctx           *ui.Context
-	wrapFallback  bool
+	opts         markdown.Options
+	theme        markdown.Theme
+	ctx          *ui.Context
+	wrapFallback bool
 }
 
 // DocumentLinkHandler 返回文档内 Markdown 链接回调：# 锚点跳到文内对应位置，其余走 OpenMarkdownLink。
@@ -99,7 +104,7 @@ func DocumentLinkHandler(opts *markdown.Options, ctx **ui.Context) func(string) 
 func NewDocument() *Document {
 	d := &Document{wrapFallback: true}
 	d.opts.Theme = &d.theme
-	d.opts.CodeBlock = codeBlockFor(&d.opts, d.wrapLines, d.setWrapLines)
+	d.opts.CodeBlock = CodeBlockHandler(&d.opts, d.wrapLines, d.setWrapLines)
 	d.opts.OnLink = DocumentLinkHandler(&d.opts, &d.ctx)
 	d.opts.LinkMenu = MarkdownLinkMenu(&d.ctx)
 	setMath(&d.opts, &d.theme, answerMathScale)
@@ -124,6 +129,6 @@ func (d *Document) setWrapLines(on bool) {
 func (d *Document) View(c *ui.Context, text string) ui.Element {
 	d.ctx = c
 	d.opts.WrapCode = d.wrapLines()
-	styleMarkdown(c, &d.theme, &d.unused)
+	styleMarkdown(c, &d.theme, nil)
 	return markdown.View(c, mathtex.Source(text), &d.opts)
 }

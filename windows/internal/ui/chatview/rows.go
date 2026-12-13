@@ -88,7 +88,7 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 		case it.Streaming:
 			md = markdown.Stream(c, mathtex.Source(shown.Text), &ch.answer)
 		default:
-			md = markdown.View(c, mathtex.Source(ch.answerSource(c, shown)), &ch.answer)
+			md = markdown.View(c, mathtex.Source(ch.answerSource(shown)), &ch.answer)
 		}
 		md.FillWidth()
 		ch.answerImages(c, it.AnswerImages)
@@ -112,7 +112,7 @@ func (ch *Chat) thoughtBlock(c *ui.Context, it items.Item, row int) {
 		if it.Streaming {
 			md = markdown.Stream(c, mathtex.Source(shown.Text), &ch.answer)
 		} else {
-			md = markdown.View(c, mathtex.Source(ch.answerSource(c, shown)), &ch.answer)
+			md = markdown.View(c, mathtex.Source(ch.answerSource(shown)), &ch.answer)
 		}
 		md.FillWidth()
 	})

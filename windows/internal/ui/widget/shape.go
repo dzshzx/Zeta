@@ -411,6 +411,11 @@ func CardSegment(e ui.Element, k *Colors, fill ui.Color, first, last bool) ui.El
 	return Surface{Shape: ShapeCard, Fill: fill, Edge: k.Divider}.Segment(first, last).Paint(e).Margin(0, 16).Clip()
 }
 
+// InlineBadge 给 RichText 内的行内代码或编号引用挂上统一的圆角底块与左右排版留白（命中 mygo 行内胶囊分支，避免退化为紧贴文字的直角色块）。
+func InlineBadge(e ui.Element, fill ui.Color) ui.Element {
+	return e.Background(fill).Radius(RadiusMicro).Padding(0, 4)
+}
+
 // Shadow 是浮起元素与弹出菜单的统一阴影：往下偏 4、模糊 16。
 func Shadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 4, 16, 0, k.Shadow) }
 
