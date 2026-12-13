@@ -137,15 +137,21 @@ class ChatCoreImagesTest : ComposeUiTest() {
     @Test
     fun subagentShowsOnlyAnswerImageUntilStepOpens() = checkStepImages(expandedByDefault = true)
 
-    private fun checkStepImages(expandedByDefault: Boolean) {
+    @Test
+    fun launchStepKeepsImagesAndSubagentNavigation() =
+        checkStepImages(expandedByDefault = false, launch = true)
+
+    private fun checkStepImages(expandedByDefault: Boolean, launch: Boolean = false) {
         val runtime = Fixtures.readyRuntime(app)
+        var opened: String? = null
         val step =
             ToolStep(
                 id = "s1",
-                name = "view_image",
+                name = if (launch) "invoke_subagent" else "view_image",
                 input = null,
                 status = ToolStatus.Success,
-                result = null,
+                result = if (launch) "校对记录" else null,
+                subagent = launch,
                 images = listOf(InlineImage("check:$tag", PNG)),
                 look = ToolLook("image", "校对图片"),
             )
@@ -164,6 +170,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
                         WorkGroup(
                             WorkItem("w1", listOf(step)),
                             expandedByDefault = expandedByDefault,
+                            onOpenSubagent = { opened = it },
                         )
                         AnswerBlock(answer, remember { StreamingMarkdownStateCache() })
                     }
@@ -177,9 +184,17 @@ class ChatCoreImagesTest : ComposeUiTest() {
             compose.onNodeWithText(Strings.chatStepsDone(1)).performClick()
             images.assertCountEquals(1)
         }
+        compose.onNodeWithText("校对记录").assertDoesNotExist()
         compose.onNodeWithText("校对图片").performClick()
+        assertEquals(null, opened)
         awaitUi { images.fetchSemanticsNodes().size == 2 }
+        if (launch) {
+            compose.onNodeWithText("校对记录").assertExists()
+            compose.onNodeWithText(Strings.chatViewSubagentSteps()).performClick()
+            assertEquals(step.id, opened)
+        }
         compose.onNodeWithText("校对图片").performClick()
+        compose.onNodeWithText("校对记录").assertDoesNotExist()
         images.assertCountEquals(1)
     }
 
