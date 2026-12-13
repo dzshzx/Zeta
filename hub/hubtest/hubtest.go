@@ -482,11 +482,7 @@ func (d *Devices) CoreSettings(id string) sessionproto.CoreSettings {
 	if s, ok := d.coreSettings[id]; ok {
 		return s
 	}
-	return sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
-		AutoTitle:      true,
-		IdleMinutes:    sessionproto.DefaultIdleMinutes,
-	}
+	return sessionproto.DefaultCoreSettings("")
 }
 
 func (d *Devices) applyCoreSettingsPatch(id string, raw map[string]any) (sessionproto.CoreSettings, error) {
@@ -504,11 +500,7 @@ func (d *Devices) applyCoreSettingsPatch(id string, raw map[string]any) (session
 	}
 	cur, ok := d.coreSettings[id]
 	if !ok {
-		cur = sessionproto.CoreSettings{
-			DefaultHarness: sessionproto.HarnessClaude,
-			AutoTitle:      true,
-			IdleMinutes:    sessionproto.DefaultIdleMinutes,
-		}
+		cur = sessionproto.DefaultCoreSettings("")
 	}
 	if patch.DefaultHarness != nil && (!patch.IfUnset || !cur.DefaultHarnessSet) {
 		v := strings.TrimSpace(*patch.DefaultHarness)

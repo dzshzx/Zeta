@@ -92,8 +92,6 @@ internal class AppUpdates private constructor(private val app: Context) {
     internal val autoChecking: Boolean
         get() = fgCheckJob?.isActive == true
 
-    private fun runtime(): ZetaRuntime? = (app as? Application)?.let(ZetaRuntime::get)
-
     private var cleaned = false
 
     /** 每次开始下载、取消时加一：被取消的那次留下的进度回调不再改状态。 */
@@ -151,16 +149,16 @@ internal class AppUpdates private constructor(private val app: Context) {
             return
         }
         settings.updateCheckedAt = System.currentTimeMillis()
-        checkNow(notify = true, notified = settings.updateNotified)
+        checkNow(notify = true)
     }
 
-    private suspend fun checkNow(notify: Boolean, notified: Int = 0) {
+    private suspend fun checkNow(notify: Boolean) {
         state = UpdateState.Checking
         state =
             try {
                 val manifest = http.manifest(UpdateTrust.manifestUrl(settings))
                 if (manifest.isNewerThan(BuildConfig.VERSION_CODE)) {
-                    if (notify) notifyOnce(manifest, notified)
+                    if (notify) notifyOnce(manifest)
                     UpdateState.Available(manifest)
                 } else {
                     UpdateState.UpToDate
@@ -291,9 +289,8 @@ internal class AppUpdates private constructor(private val app: Context) {
         dir.listFiles()?.forEach { it.delete() }
     }
 
-    private fun notifyOnce(manifest: UpdateManifest, notified: Int) {
-        val alreadyNotified = if (notified > 0) notified else settings.updateNotified
-        if (alreadyNotified == manifest.versionCode) return
+    private fun notifyOnce(manifest: UpdateManifest) {
+        if (settings.updateNotified == manifest.versionCode) return
         settings.updateNotified = manifest.versionCode
         val open =
             Intent(app, MainActivity::class.java)

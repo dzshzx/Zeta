@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -70,7 +71,7 @@ type LocalPatch struct {
 type DeviceDefaults struct {
 	Defaults     coreapi.Defaults          `json:"defaults"`
 	Local        LocalSettings             `json:"local"`
-	CoreSettings sessionproto.CoreSettings `json:"coreSettings"`
+	CoreSettings sessionproto.CoreSettings `json:"-"`
 	Effort       EffortConfig              `json:"effort"`
 }
 
@@ -92,18 +93,43 @@ func ProjectLocal(cs sessionproto.CoreSettings, autoCompactEnabled *bool, fallba
 	}
 }
 
-// ReadDefaults 读取远端 CLI defaults 与核心 settings，遇瞬态错误按退避重试。
+// ReadDefaults 并发读取远端 CLI defaults 与核心 settings，遇瞬态错误按退避仅重试未成功一侧。
 func ReadDefaults(ctx context.Context, core *coreapi.Client, fallbackCwd string) (DeviceDefaults, error) {
 	var (
-		d   coreapi.Defaults
-		cs  sessionproto.CoreSettings
-		err error
+		d     coreapi.Defaults
+		cs    sessionproto.CoreSettings
+		gotD  bool
+		gotCS bool
 	)
 	for attempt := 0; ; attempt++ {
-		d, err = core.Defaults(ctx)
-		if err == nil {
-			cs, err = core.Settings(ctx)
+		var (
+			dErr, csErr error
+			wg          sync.WaitGroup
+		)
+		if !gotD {
+			wg.Go(func() {
+				res, err := core.Defaults(ctx)
+				if err == nil {
+					d = res
+					gotD = true
+				} else {
+					dErr = err
+				}
+			})
 		}
+		if !gotCS {
+			wg.Go(func() {
+				res, err := core.Settings(ctx)
+				if err == nil {
+					cs = res
+					gotCS = true
+				} else {
+					csErr = err
+				}
+			})
+		}
+		wg.Wait()
+		err := cmp.Or(dErr, csErr)
 		if err == nil {
 			break
 		}
@@ -124,7 +150,7 @@ func ReadDefaults(ctx context.Context, core *coreapi.Client, fallbackCwd string)
 	}, nil
 }
 
-// ApplyPatch 将局部修改写入目标主机：autoCompact 写远端 CLI settings.json，compactPercent 与 autoTitle 写核心 settings.json。
+// ApplyPatch 将局部修改并发写入目标主机：autoCompact 写远端 CLI settings.json，compactPercent 与 autoTitle 写核心 settings.json。
 func ApplyPatch(
 	ctx context.Context,
 	core *coreapi.Client,
@@ -132,33 +158,45 @@ func ApplyPatch(
 	supportsAutoCompact bool,
 	patch LocalPatch,
 ) (LocalSettings, sessionproto.CoreSettings, error) {
-	var autoCompactEnabled *bool
-	if patch.AutoCompact != nil && supportsAutoCompact {
-		d, err := core.SetAutoCompactEnabled(ctx, *patch.AutoCompact)
-		if err != nil {
-			return LocalSettings{}, sessionproto.CoreSettings{}, err
-		}
-		autoCompactEnabled = d.AutoCompactEnabled
-	}
 	var (
-		cs  sessionproto.CoreSettings
-		err error
+		autoCompactEnabled *bool
+		autoErr            error
+		cs                 sessionproto.CoreSettings
+		csErr              error
+		wg                 sync.WaitGroup
 	)
-	if patch.CompactPercent != nil || patch.AutoTitle != nil {
-		cs, err = core.SetSettings(ctx, sessionproto.CoreSettingsPatch{
-			AutoCompactPercent: patch.CompactPercent,
-			AutoTitle:          patch.AutoTitle,
+	if supportsAutoCompact {
+		wg.Go(func() {
+			if patch.AutoCompact != nil {
+				d, err := core.SetAutoCompactEnabled(ctx, *patch.AutoCompact)
+				if err != nil {
+					autoErr = err
+					return
+				}
+				autoCompactEnabled = d.AutoCompactEnabled
+				return
+			}
+			if d, err := core.Defaults(ctx); err == nil {
+				autoCompactEnabled = d.AutoCompactEnabled
+			}
 		})
-	} else {
-		cs, err = core.Settings(ctx)
 	}
-	if err != nil {
-		return LocalSettings{}, sessionproto.CoreSettings{}, err
-	}
-	if autoCompactEnabled == nil && supportsAutoCompact {
-		if d, derr := core.Defaults(ctx); derr == nil {
-			autoCompactEnabled = d.AutoCompactEnabled
+	wg.Go(func() {
+		if patch.CompactPercent != nil || patch.AutoTitle != nil {
+			cs, csErr = core.SetSettings(ctx, sessionproto.CoreSettingsPatch{
+				AutoCompactPercent: patch.CompactPercent,
+				AutoTitle:          patch.AutoTitle,
+			})
+		} else {
+			cs, csErr = core.Settings(ctx)
 		}
+	})
+	wg.Wait()
+	if autoErr != nil {
+		return LocalSettings{}, sessionproto.CoreSettings{}, autoErr
+	}
+	if csErr != nil {
+		return LocalSettings{}, sessionproto.CoreSettings{}, csErr
 	}
 	return ProjectLocal(cs, autoCompactEnabled, fallbackCwd), cs, nil
 }

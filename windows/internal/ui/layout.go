@@ -76,7 +76,7 @@ func (a *App) frame(c *ui.Context, main func()) {
 			ui.Column(c).Fill().Children(main)
 			ui.Row(c).Absolute().Top(10).Left(10).Gap(2).Children(func() {
 				widget.IconButton(c, widget.IconSidebar, locales.LayoutShowSidebar()).OnClick(a.toggleSidebar)
-				if len(a.hub.Hosts()) > 0 {
+				if a.hub.HostCount() > 0 {
 					widget.IconButton(c, widget.IconNewChat, locales.LayoutNewChat()).OnClick(a.newChat)
 				}
 			})
@@ -164,7 +164,7 @@ var chatKeys = []struct {
 
 func (a *App) shortcuts(c *ui.Context) {
 	a.selectionKeys(c)
-	hosts := len(a.hub.Hosts()) > 0
+	hosts := a.hub.HostCount() > 0
 	s := a.currentSession()
 	for _, sc := range shortcuts {
 		if sc.needs == needHosts && !hosts || sc.needs == needSession && s.ID == "" {

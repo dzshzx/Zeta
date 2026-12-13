@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -13,11 +14,14 @@ import (
 )
 
 type fakeCore struct {
+	mu    sync.Mutex
 	calls []string
 	fn    func(method string, params map[string]any) (json.RawMessage, error)
 }
 
 func (f *fakeCore) Call(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, method)
 	return f.fn(method, params)
 }
@@ -98,7 +102,11 @@ func TestReadDefaultsDoesNotRetryReplyError(t *testing.T) {
 	if err == nil {
 		t.Fatal("期望返回错误")
 	}
-	if len(fc.calls) != 1 {
-		t.Fatalf("ReplyError 不应重试，实际调用 %d 次", len(fc.calls))
+	counts := map[string]int{}
+	for _, m := range fc.calls {
+		counts[m]++
+	}
+	if counts["config.defaults.read"] != 1 || counts["system.settings"] != 1 || len(fc.calls) != 2 {
+		t.Fatalf("ReplyError 不应重试，实际调用 %v", fc.calls)
 	}
 }

@@ -318,7 +318,7 @@ func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
 	call[LocalStatus](t, c, "local.set_env", env)
 	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": "我的手机"})
 	var saved string
-	c.Do(func() { saved = c.hub.Settings().LocalCwd() })
+	c.Do(func() { saved = c.hub.LocalCwd() })
 	if saved != "" {
 		t.Fatalf("只改了名字，默认目录却存成了 %q", saved)
 	}

@@ -102,6 +102,11 @@ object SettingsBackupCore {
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
         )
 
+    /** 归属本机核心或本机 CLI 配置文件的备份键（须具备本机 Linux 环境才能写入）。 */
+    val LOCAL_CORE_CLAUDE_KEYS: Set<String> =
+        setOf("autoTitle", "autoCompact", "autoCompactPercent")
+    val LOCAL_CORE_KEYS: Set<String> = LOCAL_CORE_CLAUDE_KEYS + setOf("defaultHarness", "cwd")
+
     /** 归属共用中枢或本机核心的备份键（导出/比对经中枢读取，导入拆到中枢/核心 RPC 写入）。 */
     val HUB_KEYS: Set<String> =
         setOf(
@@ -109,14 +114,9 @@ object SettingsBackupCore {
             "autoLoadRemoteImages",
             "wrapLines",
             "busySendMode",
-            "autoTitle",
-            "autoCompact",
-            "autoCompactPercent",
-            "cwd",
             "pinnedSessions",
-            "defaultHarness",
             SavedPrompts.KEY,
-        )
+        ) + LOCAL_CORE_KEYS
 
     /** 仅存中枢或本机核心、不再由 Android 写入 `zeta.xml` 的备份键（`dark` 在 `zeta.xml` 保留单向冷启动首帧缓存）。 */
     val HUB_ONLY_KEYS: Set<String> = HUB_KEYS - "dark"

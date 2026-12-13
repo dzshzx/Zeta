@@ -443,9 +443,9 @@ func (e *Env) SessionFile(session string) string {
 // DetectDefaultHarness 按 harnessdef.All 顺序（Claude Code 优先，与探测推荐一致）检测这台主机上第一个已安装的 CLI 工具；都未装时返回默认工具名。
 // 仅检查 PATH 与 ~/.local/bin 下的可执行文件存在性，不派生子进程。
 func (e *Env) DetectDefaultHarness() string {
-	dirs := filepath.SplitList(os.Getenv("PATH"))
-	if e != nil && e.Home != "" {
-		dirs = append(dirs, filepath.Join(e.Home, ".local", "bin"))
+	home := ""
+	if e != nil {
+		home = e.Home
 	}
 	for _, def := range harnessdef.All {
 		h := For(def.Name())
@@ -455,30 +455,11 @@ func (e *Env) DetectDefaultHarness() string {
 				bin = cli.Command
 			}
 		}
-		if bin != "" && executableExists(bin, dirs) {
+		if harnessdef.HasCLI(bin, home) {
 			return h.Name()
 		}
 	}
 	return harnessdef.Default.Name()
-}
-
-func executableExists(bin string, dirs []string) bool {
-	isExec := func(p string) bool {
-		fi, err := os.Stat(p)
-		return err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0
-	}
-	if strings.Contains(bin, "/") {
-		return isExec(bin)
-	}
-	for _, dir := range dirs {
-		if dir == "" {
-			continue
-		}
-		if isExec(filepath.Join(dir, bin)) {
-			return true
-		}
-	}
-	return false
 }
 
 // ClaudeAutoCompactEnabled 读取 ~/.claude/settings.json 的 autoCompactEnabled；缺失或读取失败时返回 true（与 Claude Code 默认一致）。

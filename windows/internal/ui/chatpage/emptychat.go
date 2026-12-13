@@ -35,7 +35,7 @@ func (a *Page) newChatHostButton(c *ui.Context, p *chatPane) {
 
 func (a *Page) newChatHostMenu(c *ui.Context, p *chatPane, toolbar bool) {
 	h := a.hub
-	if !h.AllHosts() || len(h.Hosts()) < 2 || !newChat(p) {
+	if !h.AllHosts() || h.HostCount() < 2 || !newChat(p) {
 		return
 	}
 	at := p.src.Backend

@@ -21,7 +21,7 @@ func (a *App) sidebar(c *ui.Context) {
 		return
 	}
 	k := widget.Of(c)
-	hosts := len(a.hub.Hosts()) > 0
+	hosts := a.hub.HostCount() > 0
 	// 先同步搜索词与归档清空状态，再锁存本帧多选态与可见列表，避免同帧内状态变化导致顶栏/列表/底栏撕裂。
 	if a.query != a.hub.Query() {
 		a.hub.SetQuery(a.query)
@@ -105,7 +105,7 @@ func (a *App) sidebarTop(c *ui.Context) {
 }
 
 func (a *App) newChat() {
-	if len(a.hub.Hosts()) == 0 {
+	if a.hub.HostCount() == 0 {
 		return
 	}
 	a.clearSelection()
@@ -147,7 +147,7 @@ func (a *App) hostSwitcher(c *ui.Context) {
 // 正开着的会话一直在里面；常态下各行可拖动改位置或跨组置顶/取消置顶（sidebarsort.go）。
 func (a *App) sessionGroups(c *ui.Context, add addRow) {
 	h := a.hub
-	if len(h.Hosts()) == 0 {
+	if h.HostCount() == 0 {
 		a.sort.syncView(false, false, "", false, nil)
 		add("message", func() { paneMessage(c, locales.SidebarNoDevices()) })
 		return

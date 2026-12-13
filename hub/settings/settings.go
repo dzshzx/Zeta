@@ -100,20 +100,6 @@ func (s *Settings) SetLocalName(name string) error {
 	return s.store.SetString(keyLocalName, clean)
 }
 
-// LocalCwd 是手机本机新对话的默认工作目录；没设是空。
-func (s *Settings) LocalCwd() string {
-	return strings.TrimSpace(s.store.StringOr(keyLocalCwd, ""))
-}
-
-// SetLocalCwd 存手机本机的默认工作目录；空串时删掉该键。
-func (s *Settings) SetLocalCwd(cwd string) error {
-	clean := strings.TrimSpace(cwd)
-	if clean == "" {
-		return s.store.Delete(keyLocalCwd)
-	}
-	return s.store.SetString(keyLocalCwd, clean)
-}
-
 // Backend 是侧栏正看着的设备编号；没存过是 Local。
 func (s *Settings) Backend() string {
 	return s.store.StringOr(keyBackend, Local)

@@ -35,6 +35,15 @@ type CoreSettings struct {
 	IdleMinutesSet bool `json:"idle_minutes_set,omitempty"`
 }
 
+// DefaultCoreSettings 返回默认的主机核心设置快照（未显式设置时的通用基准值）。
+func DefaultCoreSettings(defaultHarness string) CoreSettings {
+	return CoreSettings{
+		DefaultHarness: NormalizeHarness(defaultHarness),
+		AutoTitle:      true,
+		IdleMinutes:    DefaultIdleMinutes,
+	}
+}
+
 // CoreSettingsPatch 是更新主机核心设置的局部补丁；nil 字段保持不变。
 type CoreSettingsPatch struct {
 	DefaultHarness     *string `json:"default_harness,omitempty"`

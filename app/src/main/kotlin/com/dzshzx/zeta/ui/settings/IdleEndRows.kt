@@ -50,7 +50,7 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         }
     }
     LaunchedEffect(backend, ready, reloads, bridge) {
-        if (ready)
+        if (ready && (pushedMinutes == null || reloads > 0))
             runConfig(
                 {
                     (bridge ?: throw ServeError(Strings.coreNotConnected())).idleMinutes(backend)

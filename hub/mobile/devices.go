@@ -117,10 +117,9 @@ func init() {
 		if _, err := c.setCoreSettings(p.ID, sessionproto.CoreSettingsPatch{
 			DefaultHarness: &val,
 			IfUnset:        p.IfUnset,
-		}); err != nil {
+		}, func() { c.refreshDeviceDefault(p.ID) }); err != nil {
 			return nil, err
 		}
-		c.Do(func() { c.refreshDeviceDefault(p.ID) })
 		return ok, nil
 	})
 	onLoop("device.rename", func(c *Core, p deviceRenameParams) (any, error) {
@@ -155,7 +154,7 @@ func init() {
 				return nil, locales.Err(locales.MobileCwdNotAbsolute)
 			}
 		}
-		if _, err := c.setCoreSettings(p.ID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd}); err != nil {
+		if _, err := c.writeCoreSettings(p.ID, sessionproto.CoreSettingsPatch{DefaultCwd: &cwd}, nil); err != nil {
 			return nil, err
 		}
 		return ok, nil
@@ -197,7 +196,7 @@ func (c *Core) dropDirectKey(key string) {
 func (c *Core) clearHostsKey(key string) error {
 	var updateErr error
 	c.Do(func() {
-		for _, x := range slices.Clone(c.hub.Hosts()) {
+		for _, x := range c.hub.Hosts() {
 			if x.Via == sshlink.ViaDirect && x.Key == key {
 				x.Key = ""
 				if err := c.hub.UpdateHost(x); err != nil && updateErr == nil {
@@ -448,7 +447,7 @@ func refreshHostMetadata(cur sshlink.Host, f host.Found) (sshlink.Host, bool) {
 	return cur, changed
 }
 
-func (c *Core) setCoreSettings(id string, patch sessionproto.CoreSettingsPatch) (sessionproto.CoreSettings, error) {
+func (c *Core) setCoreSettings(id string, patch sessionproto.CoreSettingsPatch, after func()) (sessionproto.CoreSettings, error) {
 	var found bool
 	c.Do(func() {
 		_, found = c.hub.Host(id)
@@ -456,6 +455,10 @@ func (c *Core) setCoreSettings(id string, patch sessionproto.CoreSettingsPatch) 
 	if !found && id != settings.Local {
 		return sessionproto.CoreSettings{}, locales.Err(locales.MobileDeviceGone)
 	}
+	return c.writeCoreSettings(id, patch, after)
+}
+
+func (c *Core) writeCoreSettings(id string, patch sessionproto.CoreSettingsPatch, after func()) (sessionproto.CoreSettings, error) {
 	r, err := c.remote(id)
 	if err != nil {
 		return sessionproto.CoreSettings{}, err
@@ -467,8 +470,10 @@ func (c *Core) setCoreSettings(id string, patch sessionproto.CoreSettingsPatch) 
 		return sessionproto.CoreSettings{}, err
 	}
 	c.Do(func() {
-		c.hub.ClearLegacyHostSettings(id)
-		c.hub.ApplyCoreSettings(id, snap)
+		c.hub.CommitCoreSettings(id, snap)
+		if after != nil {
+			after()
+		}
 	})
 	return snap, nil
 }

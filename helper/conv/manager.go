@@ -419,10 +419,18 @@ func (m *Manager) open(client int, r request) error {
 		}
 	}
 	if c == nil {
-		harness := m.resolveOpenHarness(r)
+		var cs *sessionproto.CoreSettings
+		getCS := func() sessionproto.CoreSettings {
+			if cs == nil {
+				v := m.deps.coreSettings()
+				cs = &v
+			}
+			return *cs
+		}
+		harness := m.resolveOpenHarness(r, getCS)
 		cwd := r.Cwd
 		if cwd == "" && r.Session == "" && r.File == "" {
-			cwd = m.deps.coreSettings().DefaultCwd
+			cwd = getCS().DefaultCwd
 		}
 		m.seq++
 		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: cwd, Title: r.Title, Preview: r.Preview,
@@ -480,14 +488,14 @@ func (m *Manager) byKeyLocked(key string) *Conversation {
 	return nil
 }
 
-func (m *Manager) resolveOpenHarness(r request) string {
+func (m *Manager) resolveOpenHarness(r request, coreSettings func() sessionproto.CoreSettings) string {
 	if r.Harness != "" {
 		return sessionproto.NormalizeHarness(r.Harness)
 	}
 	if (r.Session != "" || r.File != "") && m.deps.Store.SessionHarness != nil {
 		return sessionproto.NormalizeHarness(m.deps.Store.SessionHarness(r.Session, r.File))
 	}
-	return sessionproto.NormalizeHarness(m.deps.coreSettings().DefaultHarness)
+	return sessionproto.NormalizeHarness(coreSettings().DefaultHarness)
 }
 
 func (m *Manager) find(client int, name string) *Conversation {

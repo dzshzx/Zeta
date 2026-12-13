@@ -491,8 +491,7 @@ func (a *App) saveCoreSettings(id string, patch sessionproto.CoreSettingsPatch) 
 				a.say(locales.CommonSaveFailed(), err.Error())
 				return
 			}
-			a.hub.ClearLegacyHostSettings(id)
-			a.hub.ApplyCoreSettings(id, snap)
+			a.hub.CommitCoreSettings(id, snap)
 		}
 	})
 }

@@ -738,6 +738,7 @@ internal constructor(
         modelStates.keys.retainAll { it.backend in ids }
         hubClaudeLocals.keys.retainAll { it == Backends.LOCAL || it in ids }
         hubDefaultHarnesses.keys.retainAll { it == Backends.LOCAL || it in ids }
+        hubCoreIdleMinutes.keys.retainAll { it == Backends.LOCAL || it in ids }
         onCleanupRemovedHosts(ids)
         if (rawBackend !in ids) {
             selectBackend(backends.firstOrNull() ?: Backends.LOCAL)
