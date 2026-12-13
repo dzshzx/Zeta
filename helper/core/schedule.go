@@ -58,7 +58,7 @@ func ClassifyFrame(line []byte) FrameMeta {
 		if b[i] != '"' {
 			return FrameMeta{Priority: PriorityControl}
 		}
-		key, next, ok := readJSONString(b, i)
+		key, next, ok := readJSONKey(b, i)
 		if !ok {
 			return FrameMeta{Priority: PriorityControl}
 		}
@@ -71,7 +71,7 @@ func ClassifyFrame(line []byte) FrameMeta {
 			break
 		}
 
-		switch key {
+		switch string(key) {
 		case "type":
 			val, valEnd, ok := readJSONString(b, i)
 			if !ok {
@@ -153,6 +153,14 @@ func ClassifyFrame(line []byte) FrameMeta {
 			}
 			i = valEnd
 		}
+		if (meta.Type == "conv.turn" || meta.Type == "conv.state") && meta.Conv != "" {
+			return meta
+		}
+		if meta.Type == "zeta_reply" && len(idRaw) > 0 && okSet {
+			meta.IDKey = string(idRaw)
+			meta.OK = okVal
+			return meta
+		}
 	}
 
 	if meta.Type == "conv.items" && (full || len(line) > BulkLineThreshold) {
@@ -177,6 +185,36 @@ func skipWS(b []byte, i int) int {
 		}
 	}
 	return i
+}
+
+func readJSONKey(b []byte, i int) ([]byte, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return nil, i, false
+	}
+	start := i
+	i++
+	escaped := false
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			end := i + 1
+			if !escaped {
+				return b[start+1 : i], end, true
+			}
+			var s string
+			if err := json.Unmarshal(b[start:end], &s); err != nil {
+				return nil, end, false
+			}
+			return []byte(s), end, true
+		}
+		if c == '\\' {
+			escaped = true
+			i += 2
+			continue
+		}
+		i++
+	}
+	return nil, len(b), false
 }
 
 func readJSONString(b []byte, i int) (string, int, bool) {
@@ -354,6 +392,54 @@ func NewOutboundQueue(cfg OutboundConfig) *OutboundQueue {
 	return q
 }
 
+// ObserveRequest 解析影响出口调度的控制请求（conv.open / conv.fork / conv.close），
+// 统一推进槽位令牌、解除旧关闭拦截、登记在途打开屏障或立即取消已关闭对话的积压快照。
+func (q *OutboundQueue) ObserveRequest(id json.RawMessage, method, conv string, line []byte) {
+	if q == nil {
+		return
+	}
+	switch method {
+	case "conv.open":
+		var open struct {
+			Conv  string `json:"conv"`
+			Slot  string `json:"slot"`
+			Fence uint64 `json:"fence"`
+		}
+		if json.Unmarshal(line, &open) == nil {
+			if open.Slot != "" && open.Fence > 0 {
+				q.AdvanceSlot(open.Slot, open.Fence)
+			}
+			if conv == "" {
+				conv = open.Conv
+			}
+		}
+		if conv != "" {
+			q.ReopenConv(conv)
+			q.TrackOpenReq(id, conv)
+		}
+	case "conv.fork":
+		var fork struct {
+			As string `json:"as"`
+		}
+		if json.Unmarshal(line, &fork) == nil && fork.As != "" {
+			q.ReopenConv(fork.As)
+			q.TrackOpenReq(id, fork.As)
+		}
+	case "conv.close":
+		if conv == "" {
+			var cl struct {
+				Conv string `json:"conv"`
+			}
+			if json.Unmarshal(line, &cl) == nil {
+				conv = cl.Conv
+			}
+		}
+		if conv != "" {
+			q.CancelConv(conv)
+		}
+	}
+}
+
 // TrackOpenReq 记录在途 conv.open 的请求号与对话名，用于对其 zeta_reply 施加每对话快照顺序屏障。
 func (q *OutboundQueue) TrackOpenReq(id json.RawMessage, conv string) {
 	if conv == "" {
@@ -384,31 +470,27 @@ func (q *OutboundQueue) Enqueue(line []byte) (accepted bool, dropped bool) {
 		return true, true
 	}
 
-	if meta.Type == "zeta_reply" && meta.IDKey != "" {
-		if conv, isOpen := q.openReqConv[meta.IDKey]; isOpen {
-			delete(q.openReqConv, meta.IDKey)
-			if meta.OK && conv != "" {
-				if after := q.maxPendingBulkSeqLocked(conv); after > 0 {
-					if q.controlOverflowLocked(len(line)) {
-						q.abortLocked()
-						return false, false
-					}
-					q.heldByConv[conv] = append(q.heldByConv[conv], OutItem{Line: line, Meta: meta, afterSeq: after})
-					q.heldCount++
-					q.controlBytes += len(line)
-					return true, false
+	var barrierConv string
+	switch meta.Type {
+	case "zeta_reply":
+		if meta.IDKey != "" {
+			if conv, isOpen := q.openReqConv[meta.IDKey]; isOpen {
+				delete(q.openReqConv, meta.IDKey)
+				if meta.OK {
+					barrierConv = conv
 				}
 			}
 		}
+	case "conv.turn", "conv.state":
+		barrierConv = meta.Conv
 	}
-
-	if (meta.Type == "conv.turn" || meta.Type == "conv.state") && meta.Conv != "" {
-		if after := q.maxPendingBulkSeqLocked(meta.Conv); after > 0 {
+	if barrierConv != "" {
+		if after := q.maxPendingBulkSeqLocked(barrierConv); after > 0 {
 			if q.controlOverflowLocked(len(line)) {
 				q.abortLocked()
 				return false, false
 			}
-			q.heldByConv[meta.Conv] = append(q.heldByConv[meta.Conv], OutItem{Line: line, Meta: meta, afterSeq: after})
+			q.heldByConv[barrierConv] = append(q.heldByConv[barrierConv], OutItem{Line: line, Meta: meta, afterSeq: after})
 			q.heldCount++
 			q.controlBytes += len(line)
 			return true, false
@@ -667,37 +749,35 @@ func (q *OutboundQueue) CancelConv(conv string) (droppedFrames int, droppedBytes
 		q.convGen[conv]++
 	}
 
-	kept := q.bulkQ[:0]
-	for i := range q.bulkQ {
-		item := q.bulkQ[i]
-		if item.Meta.Type == "conv.items" && item.Meta.Conv == conv {
-			droppedFrames++
-			droppedBytes += len(item.Line)
-			q.bulkBytes -= len(item.Line)
-			continue
-		}
-		kept = append(kept, item)
-	}
-	clear(q.bulkQ[len(kept):])
-	q.bulkQ = kept
+	f, b := dropConvItemsLocked(&q.bulkQ, &q.bulkBytes, conv)
+	droppedFrames += f
+	droppedBytes += b
 
-	keptCtrl := q.controlQ[:0]
-	for i := range q.controlQ {
-		item := q.controlQ[i]
-		if item.Meta.Type == "conv.items" && item.Meta.Conv == conv {
-			droppedFrames++
-			droppedBytes += len(item.Line)
-			q.controlBytes -= len(item.Line)
-			continue
-		}
-		keptCtrl = append(keptCtrl, item)
-	}
-	clear(q.controlQ[len(keptCtrl):])
-	q.controlQ = keptCtrl
+	f, b = dropConvItemsLocked(&q.controlQ, &q.controlBytes, conv)
+	droppedFrames += f
+	droppedBytes += b
 
 	q.releaseHeldIfReadyLocked(conv)
 	q.spaceCond.Broadcast()
 	q.cond.Broadcast()
+	return droppedFrames, droppedBytes
+}
+
+func dropConvItemsLocked(qPtr *[]OutItem, bytesPtr *int, conv string) (droppedFrames int, droppedBytes int) {
+	items := *qPtr
+	kept := items[:0]
+	for i := range items {
+		item := items[i]
+		if item.Meta.Type == "conv.items" && item.Meta.Conv == conv {
+			droppedFrames++
+			droppedBytes += len(item.Line)
+			*bytesPtr -= len(item.Line)
+			continue
+		}
+		kept = append(kept, item)
+	}
+	clear(items[len(kept):])
+	*qPtr = kept
 	return droppedFrames, droppedBytes
 }
 

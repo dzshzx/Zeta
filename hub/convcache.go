@@ -19,12 +19,12 @@ func (h *Hub) snapshotCache() *convSnapshotCache {
 }
 
 func (h *Hub) syncSnapshotCache(backend, sid string, conv *chat.Conversation) {
-	if backend == "" || sid == "" || conv == nil {
+	if backend == "" || sid == "" || conv == nil || !conv.Opened() {
 		return
 	}
 	if snap, ok := conv.Snapshot(); ok {
 		h.snapshotCache().Put(backend, sid, snap)
-	} else if conv.Opened() && !conv.State().LoadingHistory && !conv.HasItems() {
+	} else if !conv.State().LoadingHistory && !conv.HasItems() {
 		h.snapshotCache().Delete(backend, sid)
 	}
 }
@@ -233,14 +233,7 @@ func estimateItemBytes(it items.Item) int {
 				n += len(sv)
 			}
 		}
-		if s.Diff != nil {
-			n += len(s.Diff.Path) + 64
-			for _, hk := range s.Diff.Hunks {
-				for _, ln := range hk.Lines {
-					n += len(ln.Text) + 32
-				}
-			}
-		}
+		n += s.Diff.EstimateBytes()
 	}
 	return n
 }

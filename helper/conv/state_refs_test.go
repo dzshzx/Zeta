@@ -388,3 +388,23 @@ func TestStateRefsOutboundQueueHeldByConvOrdering(t *testing.T) {
 		t.Fatalf("w1 的状态应只携带原来的两个摘要，收到 %+v", m4)
 	}
 }
+
+func TestManagerGoneReleasesBeforeClearingStateRefs(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{
+		"conv": "w1", "cwd": "/w",
+		"options": map[string]any{"state_refs": true},
+	})
+	c := h.conv(1, "w1")
+	h.call(1, "conv.send", map[string]any{"conv": "w1", "text": "hi"})
+	h.feed(c, h.link(0), `{"type":"system","subtype":"init","session_id":"s1","slash_commands":["review"]}`)
+
+	h.m.Gone(1)
+
+	h.m.stateRefs.mu.Lock()
+	_, leaked := h.m.stateRefs.byClient[1]
+	h.m.stateRefs.mu.Unlock()
+	if leaked {
+		t.Fatal("stateRefs entry for disconnected client 1 leaked after Manager.Gone")
+	}
+}

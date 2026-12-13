@@ -85,15 +85,6 @@ func (h *Hub) PromptDetailLoader(backend string, conv *chat.Conversation) func(p
 	}
 }
 
-func cloneItemDiff(d *items.Diff) *items.Diff {
-	if d == nil {
-		return nil
-	}
-	cp := *d
-	cp.Hunks = slices.Clone(d.Hunks)
-	return &cp
-}
-
 func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, lang string) (ToolDetailResult, bool) {
 	if promptID != "" {
 		text, ok := fallbackPromptDetail(conv, promptID, lang)
@@ -128,7 +119,7 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 				}
 				var diff *items.Diff
 				if s.Diff != nil && !s.Diff.Deferred {
-					diff = cloneItemDiff(s.Diff)
+					diff = s.Diff.Clone()
 				}
 				if text == "" && diff == nil {
 					return ToolDetailResult{}, false

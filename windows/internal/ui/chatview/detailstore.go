@@ -2,7 +2,6 @@ package chatview
 
 import (
 	"container/list"
-	"slices"
 	"sync"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -89,7 +88,7 @@ func (s *ToolDetailStore) Get(key ToolDetailKey) (ToolDetailValue, bool) {
 	v := el.Value.(*toolDetailStoreItem).val
 	return ToolDetailValue{
 		Text: v.Text,
-		Diff: cloneToolDiff(v.Diff),
+		Diff: v.Diff.Clone(),
 	}, true
 }
 
@@ -98,7 +97,7 @@ func (s *ToolDetailStore) Put(key ToolDetailKey, text string, diff *items.Diff) 
 	if s == nil || key.Scope == "" || key.StepID == "" {
 		return false
 	}
-	cloned := cloneToolDiff(diff)
+	cloned := diff.Clone()
 	size := estimateToolDetailBytes(text, cloned)
 
 	s.mu.Lock()
@@ -139,31 +138,7 @@ func (s *ToolDetailStore) removeLocked(el *list.Element) {
 	s.order.Remove(el)
 }
 
-func cloneToolDiff(d *items.Diff) *items.Diff {
-	if d == nil {
-		return nil
-	}
-	cp := *d
-	if len(d.Hunks) > 0 {
-		hunks := make([]items.Hunk, len(d.Hunks))
-		for i, hk := range d.Hunks {
-			hk.Lines = slices.Clone(hk.Lines)
-			hunks[i] = hk
-		}
-		cp.Hunks = hunks
-	}
-	return &cp
-}
-
 func estimateToolDetailBytes(text string, diff *items.Diff) int64 {
-	total := int64(128) + int64(len(text))
-	if diff != nil {
-		total += int64(len(diff.Path)) + 64
-		for _, hk := range diff.Hunks {
-			for _, ln := range hk.Lines {
-				total += int64(len(ln.Text)) + 32
-			}
-		}
-	}
+	total := int64(128) + int64(len(text)) + int64(diff.EstimateBytes())
 	return max(total, 1)
 }

@@ -358,6 +358,37 @@ type Diff struct {
 	Hunks     []Hunk `json:"hunks"`
 }
 
+// Clone 深拷贝 Diff 及其全部 Hunks 与行切片；nil 时返回 nil。
+func (d *Diff) Clone() *Diff {
+	if d == nil {
+		return nil
+	}
+	cp := *d
+	if len(d.Hunks) > 0 {
+		hunks := make([]Hunk, len(d.Hunks))
+		for i, hk := range d.Hunks {
+			hk.Lines = slices.Clone(hk.Lines)
+			hunks[i] = hk
+		}
+		cp.Hunks = hunks
+	}
+	return &cp
+}
+
+// EstimateBytes 估算 Diff 占用的近似内存字节数，供跨会话缓存预算淘汰使用；nil 时返回 0。
+func (d *Diff) EstimateBytes() int {
+	if d == nil {
+		return 0
+	}
+	n := len(d.Path) + 64
+	for _, hk := range d.Hunks {
+		for _, ln := range hk.Lines {
+			n += len(ln.Text) + 32
+		}
+	}
+	return n
+}
+
 // Hunk 是一段连续的改动连同上下文。
 type Hunk struct {
 	Lines []Line `json:"lines"`

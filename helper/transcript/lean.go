@@ -8,6 +8,7 @@ import (
 	"hash"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 )
 
 const (
@@ -49,8 +50,20 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 		return nil
 	}
 	stripImg := stripImageData && stepHasImageData(s)
-	hasHeavy := leanInput && stepHasHeavyPayload(s)
-	needVer := leanInput && stepNeedsDetailVer(s)
+	if !leanInput || s.Kind != StepTool {
+		if !stripImg {
+			return s
+		}
+		cp := *s
+		cp.Images = leanImageSlice(s.Images)
+		return &cp
+	}
+	hasInput := len(s.Input) > 0
+	hasLongArgs := HasLongPhoneArgs(s.Look.PhoneArgs)
+	stripResult := stepHasStrippableResult(s)
+	diffSummary, deferDiff := deferredDiffSummary(s.Diff)
+	hasHeavy := hasInput || hasLongArgs || stripResult || deferDiff
+	needVer := stepNeedsDetailVer(s)
 	if !stripImg && !hasHeavy && !needVer {
 		return s
 	}
@@ -58,23 +71,28 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 	if stripImg {
 		cp.Images = leanImageSlice(s.Images)
 	}
-	if hasHeavy {
-		if len(cp.Input) > 0 || HasLongPhoneArgs(cp.Look.PhoneArgs) {
-			cp.Input, _ = LeanToolPayload(&cp.Look, cp.Input)
-		}
-		if stepHasStrippableResult(&cp) {
-			cp.Result = ""
-			if cp.Diff == nil {
-				cp.ResultInDetail = true
-				cp.HasDetail = true
+	if hasInput || hasLongArgs {
+		if cp.Look.PhoneTool != "" && len(cp.Look.PhoneArgs) == 0 {
+			cp.Input = CompactPhoneInput(cp.Input)
+		} else {
+			if hasLongArgs {
+				cp.Look.PhoneArgs = compactPhoneArgsMap(cp.Look.PhoneArgs)
 			}
+			cp.Input = nil
 		}
-		if summary, ok := deferredDiffSummary(cp.Diff); ok {
-			cp.Diff = summary
+	}
+	if stripResult {
+		cp.Result = ""
+		if cp.Diff == nil {
+			cp.ResultInDetail = true
 			cp.HasDetail = true
 		}
 	}
-	if leanInput && stepNeedsDetailVer(&cp) {
+	if deferDiff {
+		cp.Diff = diffSummary
+		cp.HasDetail = true
+	}
+	if stepNeedsDetailVer(&cp) {
 		cp.DetailVer = stepDetailVer(s)
 	}
 	return &cp
@@ -82,28 +100,44 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 
 func stepDetailVer(s *Step) string {
 	h := sha256.New()
-	writeVerBytes(h, []byte(s.Name))
+	writeVerString(h, s.Name)
 	writeVerBytes(h, s.Input)
-	writeVerBytes(h, []byte(s.Status))
-	writeVerBytes(h, []byte(s.Result))
-	writeVerBytes(h, []byte(s.ResultCode))
+	writeVerString(h, string(s.Status))
+	writeVerString(h, s.Result)
+	writeVerString(h, s.ResultCode)
+	var b1 [1]byte
 	if s.ResultInDetail {
-		_, _ = h.Write([]byte{1})
-	} else {
-		_, _ = h.Write([]byte{0})
+		b1[0] = 1
 	}
+	_, _ = h.Write(b1[:])
 	if s.Diff == nil {
-		_, _ = h.Write([]byte{0})
+		b1[0] = 0
+		_, _ = h.Write(b1[:])
 	} else {
-		_, _ = h.Write([]byte{1})
-		writeVerBytes(h, []byte(s.Diff.Path))
+		b1[0] = 1
+		_, _ = h.Write(b1[:])
+		writeVerString(h, s.Diff.Path)
 		var flags byte
-		for i, on := range []bool{s.Diff.Created, s.Diff.Overwrite, s.Diff.Numbered, s.Diff.Truncated, s.Diff.ReplaceAll, s.Diff.Deferred} {
-			if on {
-				flags |= 1 << i
-			}
+		if s.Diff.Created {
+			flags |= 1 << 0
 		}
-		_, _ = h.Write([]byte{flags})
+		if s.Diff.Overwrite {
+			flags |= 1 << 1
+		}
+		if s.Diff.Numbered {
+			flags |= 1 << 2
+		}
+		if s.Diff.Truncated {
+			flags |= 1 << 3
+		}
+		if s.Diff.ReplaceAll {
+			flags |= 1 << 4
+		}
+		if s.Diff.Deferred {
+			flags |= 1 << 5
+		}
+		b1[0] = flags
+		_, _ = h.Write(b1[:])
 		writeVerInt(h, s.Diff.Added)
 		writeVerInt(h, s.Diff.Removed)
 		writeVerInt(h, s.Diff.LineCount)
@@ -111,15 +145,22 @@ func stepDetailVer(s *Step) string {
 		for _, hk := range s.Diff.Hunks {
 			writeVerInt(h, len(hk.Lines))
 			for _, ln := range hk.Lines {
-				writeVerBytes(h, []byte(ln.Kind))
-				writeVerBytes(h, []byte(ln.Text))
+				writeVerString(h, string(ln.Kind))
+				writeVerString(h, ln.Text)
 				writeVerInt(h, ln.Old)
 				writeVerInt(h, ln.New)
 			}
 		}
 	}
-	sum := h.Sum(nil)
-	return hex.EncodeToString(sum[:4])
+	var sumBuf [sha256.Size]byte
+	sum := h.Sum(sumBuf[:0])
+	var hexBuf [8]byte
+	hex.Encode(hexBuf[:], sum[:4])
+	return string(hexBuf[:])
+}
+
+func writeVerString(h hash.Hash, s string) {
+	writeVerBytes(h, unsafe.Slice(unsafe.StringData(s), len(s)))
 }
 
 func writeVerBytes(h hash.Hash, b []byte) {

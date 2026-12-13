@@ -30,6 +30,7 @@ const (
 type serveRequest struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
+	Conv   string          `json:"conv"`
 }
 
 type serveOut struct {
@@ -94,23 +95,6 @@ func (o *serveOut) isFailed() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.failed
-}
-
-func (o *serveOut) reopenConv(conv string) {
-	if conv != "" {
-		o.q.ReopenConv(conv)
-	}
-}
-
-func (o *serveOut) trackOpenReq(id json.RawMessage, conv string) {
-	if conv == "" {
-		return
-	}
-	o.q.TrackOpenReq(id, conv)
-}
-
-func (o *serveOut) advanceSlot(slot string, fence uint64) {
-	o.q.AdvanceSlot(slot, fence)
 }
 
 func (o *serveOut) cancelConv(conv string) {
@@ -385,36 +369,8 @@ func (s *serveSession) handle(line []byte) bool {
 			}
 		}
 		line = withSSHSource(line, os.Getenv("SSH_CONNECTION"))
-	case "conv.open":
-		var openReq struct {
-			Conv  string `json:"conv"`
-			Slot  string `json:"slot"`
-			Fence uint64 `json:"fence"`
-		}
-		if json.Unmarshal(line, &openReq) == nil {
-			if openReq.Slot != "" && openReq.Fence > 0 {
-				s.o.advanceSlot(openReq.Slot, openReq.Fence)
-			}
-			if openReq.Conv != "" {
-				s.o.reopenConv(openReq.Conv)
-				s.o.trackOpenReq(req.ID, openReq.Conv)
-			}
-		}
-	case "conv.fork":
-		var forkReq struct {
-			As string `json:"as"`
-		}
-		if json.Unmarshal(line, &forkReq) == nil && forkReq.As != "" {
-			s.o.reopenConv(forkReq.As)
-			s.o.trackOpenReq(req.ID, forkReq.As)
-		}
-	case "conv.close":
-		var closeReq struct {
-			Conv string `json:"conv"`
-		}
-		if json.Unmarshal(line, &closeReq) == nil && closeReq.Conv != "" {
-			s.o.cancelConv(closeReq.Conv)
-		}
+	case "conv.open", "conv.fork", "conv.close":
+		s.o.q.ObserveRequest(req.ID, req.Method, req.Conv, line)
 	}
 	return s.core.write(line) == nil
 }

@@ -229,6 +229,7 @@ func (c *Conversation) Close(ctx context.Context) error {
 	c.client.forget(c)
 	c.mu.Lock()
 	connected := c.connected
+	wasOpened := c.opened
 	prevKey := c.state.Key
 	prevSession := c.state.Session
 	if prevSession == "" {
@@ -242,8 +243,10 @@ func (c *Conversation) Close(ctx context.Context) error {
 		c.revs.StateUrgent++
 	}
 	c.mu.Unlock()
-	if fn := c.client.eventsSnapshot().OnClose; fn != nil && c.ClaimCloseNotify() {
-		fn(c, prevKey, prevSession)
+	if wasOpened {
+		if fn := c.client.eventsSnapshot().OnClose; fn != nil && c.ClaimCloseNotify() {
+			fn(c, prevKey, prevSession)
+		}
 	}
 	if !connected {
 		return nil

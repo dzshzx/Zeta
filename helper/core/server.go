@@ -515,32 +515,7 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 			return
 		}
 	}
-	switch r.Method {
-	case "conv.open":
-		var open struct {
-			Slot  string `json:"slot"`
-			Fence uint64 `json:"fence"`
-		}
-		if json.Unmarshal(line, &open) == nil && open.Slot != "" && open.Fence > 0 {
-			c.AdvanceSlot(open.Slot, open.Fence)
-		}
-		if r.Conv != "" && c.out != nil {
-			c.ReopenConv(r.Conv)
-			c.out.TrackOpenReq(r.ID, r.Conv)
-		}
-	case "conv.fork":
-		var fork struct {
-			As string `json:"as"`
-		}
-		if json.Unmarshal(line, &fork) == nil && fork.As != "" && c.out != nil {
-			c.ReopenConv(fork.As)
-			c.out.TrackOpenReq(r.ID, fork.As)
-		}
-	case "conv.close":
-		if r.Conv != "" {
-			c.CancelConv(r.Conv)
-		}
-	}
+	c.out.ObserveRequest(r.ID, r.Method, r.Conv, line)
 	r.Raw = line
 	result, err := h.Request(c, r)
 	if r.Method == "conv.close" && r.Conv != "" {
