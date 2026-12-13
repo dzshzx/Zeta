@@ -251,32 +251,19 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.notSee(t, "正在执行第 2 步 · 运行集成测试", "定位")
 	})
 
-	// 2b. 工作组标题被下方多张长图顶出视口上方、流尾在视口底部可见时：流尾浮现步骤状态、秒表与「定位」，点击「定位」滚回工作组并抑制重复播报。
+	// 2b. 展开图片详情后滚到底部，运行中的步骤离开视口。点「定位」回到该步骤后不再重复播报。
 	t.Run("work_long_images_locate", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
 		imgData := base64.StdEncoding.EncodeToString(picture(240, 340, color.NRGBA{235, 241, 248, 255}, color.NRGBA{214, 226, 238, 255}))
-		steps := make([]items.Step, 0, 7)
+		var images []items.Image
 		for i := 1; i <= 6; i++ {
-			steps = append(steps, items.Step{
-				Kind:   items.Tool,
-				ID:     fmt.Sprintf("img-%d", i),
-				Name:   "read_file",
-				Icon:   "file",
-				Title:  fmt.Sprintf("读取图片 %d", i),
-				Status: items.ToolSuccess,
-				Images: []items.Image{{Kind: items.Inline, Key: fmt.Sprintf("img-%d", i), Data: imgData}},
-			})
+			images = append(images, items.Image{Kind: items.Inline, Key: fmt.Sprintf("img-%d", i), Data: imgData})
 		}
-		steps = append(steps, items.Step{
-			Kind:      items.Tool,
-			ID:        "cmd-7",
-			Name:      "run_command",
-			Icon:      "terminal",
-			Title:     "Inspect formulas in salary template",
-			Status:    items.ToolRunning,
-			StartedAt: now.Add(-6 * time.Second).UnixMilli(),
-		})
+		steps := []items.Step{
+			{Kind: items.Tool, ID: "cmd", Name: "run_command", Icon: "terminal", Title: "核对公式", Status: items.ToolRunning, StartedAt: now.Add(-6 * time.Second).UnixMilli()},
+			{Kind: items.Tool, ID: "img", Name: "read_file", Icon: "file", Title: "读取图片", Status: items.ToolSuccess, Images: images},
+		}
 		raw, err := json.Marshal([]items.Item{
 			{Kind: items.User, ID: "u1", Text: "核对工资模板公式"},
 			{Kind: items.Work, ID: "w1", Steps: steps},
@@ -286,14 +273,30 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		}
 		f.push(`"busy":true,"process":true`)
 		f.pushItems(string(raw))
+		f.click(t, "正在处理第 2 步 · 核对公式")
+		f.click(t, "读取图片")
+		waitFor(t, f, func() bool {
+			n := 0
+			for _, a := range f.tt.AccessAll() {
+				if a.Role == ui.RoleImage && a.Name == "图片" {
+					n++
+				}
+			}
+			return n == len(images)
+		})
+		list, ok := f.tt.Find("对话内容")
+		if !ok {
+			t.Fatal("找不到对话内容列表")
+		}
+		f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, 3000)
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
-		f.see(t, "正在执行第 7 步 · Inspect formulas in salary template", "定位")
+		f.see(t, "正在执行第 2 步 · 核对公式", "定位")
 		f.click(t, "定位")
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
-		f.see(t, "正在处理第 7 步 · Inspect formulas in salary template", "回到底部")
-		f.notSee(t, "正在执行第 7 步 · Inspect formulas in salary template", "定位")
+		f.see(t, "正在处理第 2 步 · 核对公式", "回到底部")
+		f.notSee(t, "正在执行第 2 步 · 核对公式", "定位")
 	})
 
 	// 3. TurnTargetSwarm：流尾展示等待协同成员与秒表及「查看」，右侧轨展示成员卡片；点击「查看」打开协同工作板看板。

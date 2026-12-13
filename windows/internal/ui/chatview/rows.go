@@ -170,14 +170,14 @@ func (ch *Chat) answerImages(c *ui.Context, imgs *items.AnswerImages) {
 	all := imgs.Flat()
 	at := 0
 	for g, group := range imgs.Groups {
-		ch.imageGroupRow(c, "images:"+strconv.Itoa(g), 10, 0, group, all, at)
+		ch.imageGroupRow(c, "images:"+strconv.Itoa(g), 10, group, all, at)
 		at += len(group)
 	}
 }
 
-// imageGroupRow 画一组图片缩略图（answerImages 与 workImages 共用），用图片缓存键作为稳定 Key。
-func (ch *Chat) imageGroupRow(c *ui.Context, rowKey string, marginTop, marginBottom float32, group, all []items.Image, startAt int) {
-	ui.Row(c.Key(rowKey)).Wrap().Gap(8).Margin(marginTop, 0, marginBottom, 0).MaxWidthPercent(100).Children(func() {
+// imageGroupRow 画回答或步骤详情中的一组图片缩略图，用图片缓存键作为稳定 Key。
+func (ch *Chat) imageGroupRow(c *ui.Context, rowKey string, marginTop float32, group, all []items.Image, startAt int) {
+	ui.Row(c.Key(rowKey)).Wrap().Gap(8).Margin(marginTop, 0, 0, 0).MaxWidthPercent(100).Children(func() {
 		for i, im := range group {
 			key := im.CacheKey()
 			if ch.waitsForTap(im) {

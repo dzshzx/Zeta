@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/transfer"
@@ -162,9 +163,11 @@ func TestImageViewerOfToolImages(t *testing.T) {
 	if !tt.HasText("读取 a.png") {
 		t.Fatalf("单步工作组应直接显示步骤标题：%q", tt.Texts())
 	}
-	if tt.HasText("/a.png") {
-		t.Fatal("单步工作组详情该折叠着")
+	if tt.HasText("/a.png") || tt.HasText("图片无法显示") || len(ch.images.entries) != 0 {
+		t.Fatal("折叠的单步不应显示详情或加载图片")
 	}
+	uitest.Click(t, tt, "读取 a.png")
+	settleImages(ch, tt)
 	if err := tt.Click("图片无法显示"); err != nil {
 		t.Fatal(err)
 	}
@@ -187,39 +190,66 @@ func TestToolImagesOfAGroup(t *testing.T) {
 	ch := New()
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[
-		{"kind":"tool","id":"a","name":"Read","status":"success","input":{"file_path":"/a.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"1.0"}]},
-		{"kind":"tool","id":"b","name":"Read","status":"success","input":{"file_path":"/b.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"}]}]}]`))
+		{"kind":"tool","id":"a","name":"view_image","icon":"image","title":"校对图片","status":"success","images":[{"kind":"session","file":"/s.jsonl","ref":"1.0"},{"kind":"session","file":"/s.jsonl","ref":"1.1"}]},
+		{"kind":"tool","id":"b","name":"Read","status":"success","input":{"file_path":"/b.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"}]}]},
+		{"kind":"answer","id":"reply","text":"核对完成","answer_images":{"text":"核对完成","groups":[[{"kind":"session","file":"/s.jsonl","ref":"3.0"}]]}}]`))
 	tt, w := viewerTester(ch, false, nil)
-	settleImages(ch, tt)
-	pictures := func() (n int, last ui.Rect) {
+	pictures := func(want int) []ui.Rect {
+		t.Helper()
+		settleImages(ch, tt)
+		var shown []ui.Rect
 		for _, a := range tt.AccessAll() {
 			if a.Role == ui.RoleImage && a.Name == "图片" {
-				last = a.Bounds
-				n++
+				shown = append(shown, a.Bounds)
 			}
 		}
-		return n, last
+		if len(shown) != want {
+			t.Fatalf("显示了 %d 张图，期望 %d 张", len(shown), want)
+		}
+		return shown
 	}
-	n, last := pictures()
-	if n != 2 {
-		t.Fatalf("卡片下面有 %d 张图，要 2 张", n)
-	}
-	tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
+	pictures(1)
+	uitest.Click(t, tt, "已完成 2 个步骤")
+	pictures(1)
+	uitest.Click(t, tt, "校对图片")
+	second := pictures(3)[1]
+	tt.ClickAt(second.X+second.W/2, second.Y+second.H/2)
 	tt.Frame()
 	if w.v == nil || !tt.HasText("2 / 2") {
 		t.Fatalf("点第二张：%q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
 	finish(tt)
-	if err := tt.Click("已完成 2 个步骤"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("读取 a.png"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if n, _ := pictures(); n != 2 {
-		t.Errorf("展开那一步后有 %d 张图，图不该在步骤里再画一遍", n)
+	uitest.Click(t, tt, "校对图片")
+	pictures(1)
+	uitest.Click(t, tt, "读取 b.png")
+	pictures(2)
+	uitest.Click(t, tt, "已完成 2 个步骤")
+	pictures(1)
+}
+
+func TestEditImagesFollowDiff(t *testing.T) {
+	shot := testPNG(t, 60, 40)
+	for _, count := range []int{1, 2} {
+		ch := New()
+		ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
+		list := manyEdits(t, count)
+		list[1].Steps[0].Images = []items.Image{{Kind: items.Session, File: "/s.jsonl", Ref: "1.0"}}
+		ch.SetItems(list)
+		tt := newTester(ch, 900, 700, false)
+		title := "编辑 file0.go"
+		if count > 1 {
+			title = "file0.go"
+		}
+		for i, open := range []bool{false, true, false} {
+			if i > 0 {
+				uitest.Click(t, tt, title)
+			}
+			settleImages(ch, tt)
+			if _, shown := tt.AccessByRole(ui.RoleImage, "图片"); shown != open {
+				t.Fatalf("%d 步，文件对比展开 = %t，图片可见 = %t", count, open, shown)
+			}
+		}
 	}
 }
 
