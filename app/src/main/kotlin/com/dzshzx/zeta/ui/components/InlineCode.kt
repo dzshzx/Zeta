@@ -164,23 +164,47 @@ internal fun TextLayoutResult.inlineCodeBlocks(
         with(layoutInput.density) {
             if (fontSize.isSpecified) fontSize.toPx() else FALLBACK_FONT_SP.sp.toPx()
         }
-    val codePx = bodyPx * INLINE_CODE_EM
     val out = ArrayList<Pair<Rect, Color>>()
     for (range in ranges) {
         val fill = range.item.toULongOrNull()?.let(::Color) ?: Color.Unspecified
         val end = minOf(range.end, text.length)
+        val blockPx = annotated.blockFontPx(range.start, end, bodyPx, layoutInput.density)
         var start = range.start
         while (start < end) {
             val line = getLineForOffset(start)
             val segmentEnd = minOf(end, getLineEnd(line))
             if (segmentEnd <= start) break
-            segmentBlock(text.text, line, start, segmentEnd, range.start, end, codePx)?.let {
+            segmentBlock(text.text, line, start, segmentEnd, range.start, end, blockPx)?.let {
                 out += it to fill
             }
             start = segmentEnd
         }
     }
     return out
+}
+
+private fun AnnotatedString.blockFontPx(
+    start: Int,
+    end: Int,
+    bodyPx: Float,
+    density: androidx.compose.ui.unit.Density,
+): Float {
+    val hasPads =
+        end - start > 2 && text[start] == INLINE_CODE_PAD && text[end - 1] == INLINE_CODE_PAD
+    val innerStart = if (hasPads) start + 1 else start
+    val innerEnd = if (hasPads) end - 1 else end
+    val fontSize =
+        spanStyles
+            .lastOrNull {
+                it.start <= innerStart && it.end >= innerEnd && it.item.fontSize.isSpecified
+            }
+            ?.item
+            ?.fontSize ?: return if (hasPads) bodyPx else bodyPx * INLINE_CODE_EM
+    return when {
+        fontSize.isEm -> bodyPx * fontSize.value
+        fontSize.isSp -> with(density) { fontSize.toPx() }
+        else -> bodyPx
+    }
 }
 
 private fun TextLayoutResult.segmentBlock(
