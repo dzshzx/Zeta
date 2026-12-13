@@ -75,6 +75,9 @@ type Page struct {
 	sys System
 	// images 是聊天里、看大图里的图碰本机的几样（imagefiles.go），交给各个聊天列表；碰系统也经 sys。
 	images *imageFiles
+	// imageStore 与 toolDetailStore 为跨对话切换复用的字节预算 LRU 不可变缓存（窗口生命周期内有效）。
+	imageStore      *chatview.ImageStore
+	toolDetailStore *chatview.ToolDetailStore
 	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil。
 	viewer *chatview.Viewer
 
@@ -87,7 +90,17 @@ type Page struct {
 // New 建聊天页。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update），now 是时钟，shell 是窗口外壳；
 // 碰系统经 sys（真的是 OSSystem），图片的临时文件写在 tempImages（真的是 SystemTempImages）。
 func New(h *hub.Hub, run, post func(func()), now func() time.Time, shell Shell, sys System, tempImages string) *Page {
-	a := &Page{hub: h, run: run, post: post, now: now, shell: shell, sys: sys, images: newImageFiles(tempImages, sys)}
+	a := &Page{
+		hub:             h,
+		run:             run,
+		post:            post,
+		now:             now,
+		shell:           shell,
+		sys:             sys,
+		images:          newImageFiles(tempImages, sys),
+		imageStore:      chatview.NewImageStore(0),
+		toolDetailStore: chatview.NewToolDetailStore(0),
+	}
 	a.scope = async.NewScope(async.FromRunPost(func(fn func()) { a.run(fn) }, func(fn func()) { a.post(fn) }))
 	return a
 }

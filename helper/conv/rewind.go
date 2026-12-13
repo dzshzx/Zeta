@@ -80,6 +80,7 @@ func (c *Conversation) rewrite(client int, target string, m Message) error {
 	before := slices.Clone(c.r.Items)
 	lastSeen := c.lastSeen(before)
 	c.r.Items = c.r.Items[:i]
+	c.epochGen++
 	msg := c.stage(text, m.Images, m.Files, sessionproto.BusySendAfterStep)
 	c.startRewind(p, rewindConversation(uuid, lastSeen), rewindFailure,
 		func() {
@@ -90,6 +91,7 @@ func (c *Conversation) rewrite(client int, target string, m Message) error {
 		},
 		func(reason locales.Msg) {
 			c.r.Items = before
+			c.epochGen++
 			c.abandon(msg, reason)
 		})
 	return nil
@@ -108,11 +110,13 @@ func (c *Conversation) drop(client int, target string) error {
 	before := slices.Clone(c.r.Items)
 	lastSeen := c.lastSeen(before)
 	c.r.Items = c.r.Items[:i]
+	c.epochGen++
 	c.changed()
 	c.startRewind(p, rewindConversation(uuid, lastSeen), rewindFailure,
 		func() { c.forkCutDone(p) },
 		func(reason locales.Msg) {
 			c.r.Items = before
+			c.epochGen++
 			c.r.AddNoticeMsg(locales.M("noticeNotDeleted", "reason", reason), true)
 		})
 	return nil
@@ -160,6 +164,7 @@ func (c *Conversation) restoreCode(client int, target string, drop bool, m Messa
 	// 和剪会话一样占着 rewind：期间不收新消息，进程退出、对话关闭时按失败收掉
 	c.startRewind(p, rewindFiles(uuid, false), restoreFailure,
 		func() {
+			c.epochGen++
 			c.r.AddNoticeMsg(locales.M("noticeCodeRestored"), false)
 			switch {
 			case !m.empty():
@@ -174,6 +179,7 @@ func (c *Conversation) restoreCode(client int, target string, drop bool, m Messa
 			}
 		},
 		func(reason locales.Msg) {
+			c.epochGen++
 			c.r.AddNoticeMsg(reason, true)
 			c.recall(m)
 		})

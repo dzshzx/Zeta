@@ -1,0 +1,361 @@
+package chatview
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/egoist/mygo/ui"
+)
+
+func renderOneFrame(ch *Chat, w, h int) *ui.Tester {
+	tt := newTester(ch, w, h, false)
+	tt.Frame()
+	return tt
+}
+
+func TestImageStoreLRUEvictionAndInFlightPreserved(t *testing.T) {
+	pngSmall := testPNG(t, 20, 20) // 20*20*4 = 1600 bytes decoded
+	pngHuge := testPNG(t, 80, 80)  // 80*80*4 = 25600 bytes > budget
+
+	store := NewImageStore(4000) // 可容纳 2 张 1600B 图，放第 3 张必淘汰 LRU
+
+	inFlightStarted := make(chan struct{})
+	releaseInFlight := make(chan struct{})
+	failNext := atomic.Bool{}
+	failNext.Store(true)
+
+	var mu sync.Mutex
+	counts := map[string]int{}
+
+	newPane := func(backend string) *Chat {
+		ch := New()
+		ch.Images = store
+		ch.ImageScope = func(im items.Image) string {
+			return backend + "|" + im.CacheKey()
+		}
+		ch.LoadImage = func(file, ref string, _, _ int) ([]byte, error) {
+			key := file + "#" + ref
+			mu.Lock()
+			counts[key]++
+			mu.Unlock()
+			switch ref {
+			case "inflight":
+				close(inFlightStarted)
+				<-releaseInFlight
+				return pngSmall, nil
+			case "huge":
+				return pngHuge, nil
+			case "flaky":
+				if failNext.Load() {
+					return nil, errors.New("temporary error")
+				}
+				return pngSmall, nil
+			default:
+				return pngSmall, nil
+			}
+		}
+		return ch
+	}
+
+	// 1. 加载 k1、发起 kInFlight，再加载 k2 -> 占用 3200B，在途项不占淘汰队列
+	p1 := newPane("h1")
+	p1.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"a","images":[{"kind":"session","file":"/a.jsonl","ref":"k1"},{"kind":"session","file":"/a.jsonl","ref":"inflight"}]}]`))
+	tt1 := renderOneFrame(p1, 700, 900)
+	<-inFlightStarted
+
+	// 单独完成 k1，再在另一列表加载 k2
+	p2 := newPane("h1")
+	p2.SetItems(decodeItems(t, `[{"kind":"user","id":"u2","text":"b","images":[{"kind":"session","file":"/a.jsonl","ref":"k2"}]}]`))
+	settleImages(p2, renderOneFrame(p2, 700, 900))
+	settleImagesWaitNonBlocking := func(ch *Chat, tt *ui.Tester, targetKey string) {
+		for !store.HasCompleted(targetKey) {
+			time.Sleep(time.Millisecond)
+			tt.Frame()
+		}
+	}
+	settleImagesWaitNonBlocking(p1, tt1, "h1|session:/a.jsonl#k1")
+
+	if !store.HasCompleted("h1|session:/a.jsonl#k1") || !store.HasCompleted("h1|session:/a.jsonl#k2") {
+		t.Fatalf("k1/k2 均应在缓存中：%v", store.UsedBytes())
+	}
+
+	// 切回查看 k1 将其提到 MRU 头部，此时 k2 为 LRU 尾部
+	p1Again := newPane("h1")
+	p1Again.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"a","images":[{"kind":"session","file":"/a.jsonl","ref":"k1"}]}]`))
+	settleImages(p1Again, renderOneFrame(p1Again, 700, 900))
+
+	// 加载 k3 触发淘汰：必须淘汰 LRU 的 k2，保留 MRU 的 k1 且不破坏仍在途的 inflight
+	p3 := newPane("h1")
+	p3.SetItems(decodeItems(t, `[{"kind":"user","id":"u3","text":"c","images":[{"kind":"session","file":"/a.jsonl","ref":"k3"}]}]`))
+	settleImages(p3, renderOneFrame(p3, 700, 900))
+
+	if store.HasCompleted("h1|session:/a.jsonl#k2") {
+		t.Fatal("LRU 尾部 k2 应已被淘汰")
+	}
+	if !store.HasCompleted("h1|session:/a.jsonl#k1") || !store.HasCompleted("h1|session:/a.jsonl#k3") {
+		t.Fatal("MRU k1 与新项 k3 应保持存活")
+	}
+
+	// 单张超预算大图不清空现有缓存
+	pHuge := newPane("h1")
+	pHuge.SetItems(decodeItems(t, `[{"kind":"user","id":"uh","text":"h","images":[{"kind":"session","file":"/a.jsonl","ref":"huge"}]}]`))
+	settleImages(pHuge, renderOneFrame(pHuge, 700, 900))
+	if store.HasCompleted("h1|session:/a.jsonl#huge") || !store.HasCompleted("h1|session:/a.jsonl#k1") {
+		t.Fatal("超大单图不得入池且不得驱逐已有缓存")
+	}
+
+	// 放行在途加载 -> 它仍在 store 中跟踪，完结后也参与淘汰逻辑
+	close(releaseInFlight)
+	settleImages(p1, tt1)
+
+	// 失败项在当前面板不每帧疯狂重拉，但也不锁死 ImageStore：切新面板可重试成功
+	pErr := newPane("h1")
+	pErr.SetItems(decodeItems(t, `[{"kind":"user","id":"ue","text":"err","images":[{"kind":"session","file":"/a.jsonl","ref":"flaky"}]}]`))
+	ttErr := renderOneFrame(pErr, 700, 900)
+	settleImages(pErr, ttErr)
+	ttErr.Frame()
+	ttErr.Frame()
+	mu.Lock()
+	errCalls := counts["/a.jsonl#flaky"]
+	mu.Unlock()
+	if errCalls != 1 {
+		t.Fatalf("同面板失败项重绘多帧不应重复请求，实际 %d 次", errCalls)
+	}
+	if store.HasCompleted("h1|session:/a.jsonl#flaky") {
+		t.Fatal("失败项不得标记为已完成")
+	}
+
+	failNext.Store(false)
+	pRetry := newPane("h1")
+	pRetry.SetItems(decodeItems(t, `[{"kind":"user","id":"ue","text":"retry","images":[{"kind":"session","file":"/a.jsonl","ref":"flaky"}]}]`))
+	settleImages(pRetry, renderOneFrame(pRetry, 700, 900))
+	if !store.HasCompleted("h1|session:/a.jsonl#flaky") {
+		t.Fatal("切换重试时失败项应能恢复并进入 ImageStore")
+	}
+}
+
+func TestImageStoreCrossSessionScopeIsolationAndReuse(t *testing.T) {
+	png := testPNG(t, 24, 24)
+	store := NewImageStore(0)
+
+	var mu sync.Mutex
+	var calls []string
+
+	imageScope := func(backend, sessionID string) func(items.Image) string {
+		return func(im items.Image) string {
+			switch im.Kind {
+			case items.Session, items.File:
+				return backend + "|" + im.CacheKey()
+			case items.Inline:
+				return backend + "|" + sessionID + "|" + im.CacheKey()
+			default:
+				return im.CacheKey()
+			}
+		}
+	}
+
+	makeChat := func(backend, sessionID string) *Chat {
+		ch := New()
+		ch.Images = store
+		ch.ImageScope = imageScope(backend, sessionID)
+		ch.LoadImage = func(file, ref string, _, _ int) ([]byte, error) {
+			mu.Lock()
+			calls = append(calls, backend+":session:"+file+"#"+ref)
+			mu.Unlock()
+			return png, nil
+		}
+		ch.LoadInlineImage = func(key string) ([]byte, error) {
+			mu.Lock()
+			calls = append(calls, backend+":"+sessionID+":inline:"+key)
+			mu.Unlock()
+			return png, nil
+		}
+		ch.LoadMarkdownImage = func(url string) ([]byte, error) {
+			mu.Lock()
+			calls = append(calls, backend+":md:"+url)
+			mu.Unlock()
+			return png, nil
+		}
+		return ch
+	}
+
+	// 1. 会话 s1（主机 box1）：inline:i1 + session + markdown file
+	chA1 := makeChat("box1", "s1")
+	chA1.SetItems(decodeItems(t, `[
+		{"kind":"user","id":"u1","text":"图","images":[{"kind":"inline","key":"i1"},{"kind":"session","file":"/s1.jsonl","ref":"1.0"}]},
+		{"kind":"answer","id":"a1","text":"见图 ![pic](/w/a.png)","answer_images":{"text":"见图","groups":[[{"kind":"file","path":"/w/a.png","version":"v1"}]]}}
+	]`))
+	settleImages(chA1, renderOneFrame(chA1, 700, 900))
+
+	// 2. 会话 s2（主机 box1）：同样叫 inline:i1，但属于不同会话，不能串图！
+	chB := makeChat("box1", "s2")
+	chB.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"B图","images":[{"kind":"inline","key":"i1"}]}]`))
+	settleImages(chB, renderOneFrame(chB, 700, 900))
+
+	// 3. 主机 box2 的同名 session/file 图不能与 box1 串用
+	chHost2 := makeChat("box2", "s1")
+	chHost2.SetItems(decodeItems(t, `[{"kind":"user","id":"u1","text":"H2","images":[{"kind":"session","file":"/s1.jsonl","ref":"1.0"}]}]`))
+	settleImages(chHost2, renderOneFrame(chHost2, 700, 900))
+
+	mu.Lock()
+	beforeSwitchBack := len(calls)
+	mu.Unlock()
+	if beforeSwitchBack != 5 {
+		t.Fatalf("期望 5 次隔离取图（box1 3张 + box1/s2 inline 1张 + box2 session 1张），实际 %d: %v", beforeSwitchBack, calls)
+	}
+
+	// 4. 切回 box1 的会话 s1（新建 Chat 模拟切走再切回）：0 次重新取图！
+	chA2 := makeChat("box1", "s1")
+	chA2.SetItems(chA1.Items())
+	ttA2 := renderOneFrame(chA2, 700, 900)
+	settleImages(chA2, ttA2)
+	mu.Lock()
+	afterSwitchBack := len(calls)
+	mu.Unlock()
+	if afterSwitchBack != beforeSwitchBack {
+		t.Fatalf("切回已缓存会话应 0 次重新取图，实际新增：%v", calls[beforeSwitchBack:])
+	}
+	if n := len(uitest.ImageBounds(ttA2)); n != 3 {
+		t.Fatalf("切回后 3 张缓存图应立即渲染完毕，实际 %d", n)
+	}
+
+	// 5. 并发在途去重：同一缓存键在完成前被两个面板同时渲染，只会触发 1 次 fetch
+	gate := make(chan struct{})
+	var dedupCalls atomic.Int32
+	chCon1 := New()
+	chCon2 := New()
+	for _, ch := range []*Chat{chCon1, chCon2} {
+		ch.Images = store
+		ch.ImageScope = imageScope("box1", "s-dedup")
+		ch.LoadImage = func(file, ref string, _, _ int) ([]byte, error) {
+			dedupCalls.Add(1)
+			<-gate
+			return png, nil
+		}
+		ch.SetItems(decodeItems(t, `[{"kind":"user","id":"ud","text":"d","images":[{"kind":"session","file":"/d.jsonl","ref":"9.0"}]}]`))
+	}
+	ttC1 := renderOneFrame(chCon1, 700, 900)
+	ttC2 := renderOneFrame(chCon2, 700, 900)
+	close(gate)
+	settleImages(chCon1, ttC1)
+	settleImages(chCon2, ttC2)
+	if got := dedupCalls.Load(); got != 1 {
+		t.Fatalf("并发在途同一图期望去重为 1 次拉取，实际 %d", got)
+	}
+}
+
+func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
+	oneDiff := &items.Diff{
+		Path: "/a.go",
+		Hunks: []items.Hunk{{
+			Lines: []items.Line{{Kind: items.Added, Text: strings.Repeat("d", 100)}},
+		}},
+	}
+	smallStore := NewToolDetailStore(900) // 每条约 409B，可容纳 2 条、放第 3 条触发 LRU
+
+	k1 := ToolDetailKey{Scope: "h|s1|", StepID: "st1", Locale: "zh-CN", WantDiff: true}
+	k2 := ToolDetailKey{Scope: "h|s1|", StepID: "st2", Locale: "zh-CN", WantDiff: true}
+	k3 := ToolDetailKey{Scope: "h|s1|", StepID: "st3", Locale: "zh-CN", WantDiff: true}
+	if !smallStore.Put(k1, strings.Repeat("a", 80), oneDiff) || !smallStore.Put(k2, strings.Repeat("b", 80), oneDiff) {
+		t.Fatal("容量内写入失败")
+	}
+	// 访问 k1 使其成为 MRU，插入 k3 淘汰 k2
+	v1, ok := smallStore.Get(k1)
+	if !ok || v1.Diff == nil || v1.Diff.Path != "/a.go" {
+		t.Fatalf("Get(k1) 失败：ok=%v v=%+v", ok, v1)
+	}
+	// 修改返回值里的 Diff 不得污染缓存内部副本
+	v1.Diff.Hunks[0].Lines[0].Text = "mutated"
+	if v1Again, _ := smallStore.Get(k1); v1Again.Diff.Hunks[0].Lines[0].Text == "mutated" {
+		t.Fatal("ToolDetailStore 返回副本必须是不可变隔离的")
+	}
+	if !smallStore.Put(k3, strings.Repeat("c", 80), oneDiff) {
+		t.Fatal("写入 k3 失败")
+	}
+	if _, ok := smallStore.Get(k2); ok {
+		t.Fatal("LRU k2 应已被淘汰")
+	}
+	if smallStore.Put(ToolDetailKey{Scope: "h|s1|", StepID: "big", Locale: "zh-CN"}, strings.Repeat("z", 2048), nil) {
+		t.Fatal("超出总预算的条目不应放入缓存")
+	}
+
+	// Chat 跨会话复用与未命名作用域回退验证
+	store := NewToolDetailStore(0)
+	var mu sync.Mutex
+	var calls []string
+
+	newStepChat := func(scope string) *Chat {
+		ch := New()
+		ch.ToolDetails = store
+		ch.ToolDetailScope = func() string { return scope }
+		ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+			mu.Lock()
+			calls = append(calls, scope+":"+stepID)
+			mu.Unlock()
+			return "详情正文-" + scope + "-" + stepID, &items.Diff{
+				Path: "/w/main.go",
+				Hunks: []items.Hunk{{
+					Lines: []items.Line{{Kind: items.Added, Text: "line-" + stepID}},
+				}},
+			}, nil
+		}
+		ch.SetItems(decodeItems(t, `[{"kind":"work","id":"wk1","steps":[
+			{"kind":"tool","id":"step-1","name":"Edit","input":{"file_path":"/w/main.go"},"status":"success","has_detail":true,"diff":{"path":"/w/main.go","numbered":true,"deferred":true,"added":1,"line_count":1}}
+		]}]`))
+		return ch
+	}
+
+	expandAndSettle := func(ch *Chat) *ui.Tester {
+		tt := renderOneFrame(ch, 800, 900)
+		*ch.editOpen("step-1") = true
+		tt.Frame()
+		ch.detailPending.Wait()
+		tt.Frame()
+		return tt
+	}
+
+	// 1. 会话 s1 展开 step-1
+	ch1 := newStepChat("box|s1|")
+	tt1 := expandAndSettle(ch1)
+	if added, ok := tt1.Access("line-step-1"); !ok || added.Role != ui.RoleInsertion {
+		t.Fatalf("初次展开应加载完整 Diff：added=%+v ok=%v texts=%q", added, ok, tt1.Texts())
+	}
+
+	// 2. 会话 s2 同样 step-1：Scope 不同不串联
+	ch2 := newStepChat("box|s2|")
+	expandAndSettle(ch2)
+
+	// 3. 未命名对话（Scope 为 ""）：只缓存在 Chat 本地，不得污染跨会话缓存
+	chUnnamed := newStepChat("")
+	expandAndSettle(chUnnamed)
+
+	mu.Lock()
+	beforeSwitchBack := slices.Clone(calls)
+	mu.Unlock()
+	if len(beforeSwitchBack) != 3 {
+		t.Fatalf("期望 3 次拉取（s1、s2、unnamed），实际 %v", beforeSwitchBack)
+	}
+
+	// 4. 新建 Chat 切回 box|s1|：展开时 0 次 LoadToolDetail 且首帧直接立即可见！
+	ch1Back := newStepChat("box|s1|")
+	tt1Back := renderOneFrame(ch1Back, 800, 900)
+	*ch1Back.editOpen("step-1") = true
+	tt1Back.Frame()
+
+	mu.Lock()
+	afterSwitchBack := slices.Clone(calls)
+	mu.Unlock()
+	if len(afterSwitchBack) != len(beforeSwitchBack) {
+		t.Fatalf("切回 s1 展开工具详情不应再次请求核心，新增：%v", afterSwitchBack[len(beforeSwitchBack):])
+	}
+	if added, ok := tt1Back.Access("line-step-1"); !ok || added.Role != ui.RoleInsertion {
+		t.Fatalf("切回 s1 应首帧立即呈现缓存的 Diff：added=%+v ok=%v texts=%q", added, ok, tt1Back.Texts())
+	}
+}

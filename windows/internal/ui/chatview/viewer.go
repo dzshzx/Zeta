@@ -143,9 +143,9 @@ func (v *Viewer) View(c *ui.Context) bool {
 	s.bmp, s.done, s.err = v.bitmap(c, s.im)
 	if !s.done && v.from.Files != nil {
 		// 还在取的这张取到时顺手写成交出去用的本地文件，拖出去、复制、保存、打开不用再取（Chat.keepLoaded）
-		v.from.images.keep(s.key)
+		v.from.keepImage(s.im)
 	}
-	s.mime = v.from.exportable(s.key)
+	s.mime = v.from.exportableImage(s.im)
 	fit, at := v.place(c, s.bmp)
 	v.at = at
 	dark := widget.Of(c).Dark
@@ -303,9 +303,9 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 			z := v.zoom.factor()
 			pic := ui.Image(c, s.bmp).Size(fit.W, fit.H).Fit(ui.Contain).Scale(z, z).Translate(v.zoom.x, v.zoom.y).
 				Label(locales.ChatImage()).Description(zoomText(z))
-			if v.from.hasImageMenu(s.key) {
+			if v.from.hasImageMenuFor(s.im, s.key) {
 				pic.ContextMenu(func(m *ui.Menu) {
-					v.from.imageMenu(m, s.key, v.from.exportable(s.key) != "", v.busy(), true, func(act imageAction) { v.act(c, s, act) })
+					v.from.imageMenu(m, s.key, s.mime != "", v.busy(), true, func(act imageAction) { v.act(c, s, act) })
 				})
 			}
 			v.dragOut(c, pic, s)

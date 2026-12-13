@@ -45,6 +45,7 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v.list.OpenConversation = p.list.OpenConversation
 	v.list.OpenImages = func(list []items.Image, index int) { a.openImages(v.list, list, index) }
 	v.list.Files = a.images
+	a.wireStores(v.list, p.src.Backend, p.convID, toolUseID, paneSessionFn(p))
 	v.list.ExpandWork = true
 	// 内容最宽同设置页，步骤连成一张卡片
 	v.list.Width, v.list.Framed = widget.PageWidth, true

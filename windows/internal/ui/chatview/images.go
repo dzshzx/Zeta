@@ -21,9 +21,10 @@ type imageEntry struct {
 	mu  sync.Mutex
 	bmp *ui.Bitmap
 	// mime 是按内容认出的类型（sessionproto.ImageMime），认不出时为空：这时不能复制、保存、打开、拖出去。
-	mime string
-	err  error
-	done bool
+	mime    string
+	err     error
+	done    bool
+	waiters []func()
 	// keep：看大图在它载入时正显示着它（imageCache.keep），取到的原始数据交给 imageCache.loaded。
 	keep bool
 }
@@ -32,6 +33,30 @@ func (e *imageEntry) result() (*ui.Bitmap, bool, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.bmp, e.done, e.err
+}
+
+func (e *imageEntry) addNotify(fn func()) {
+	if fn == nil {
+		return
+	}
+	e.mu.Lock()
+	done := e.done
+	if !done {
+		e.waiters = append(e.waiters, fn)
+	}
+	e.mu.Unlock()
+	if done {
+		fn()
+	}
+}
+
+func (ch *Chat) scopedImageKey(im items.Image) string {
+	if ch.ImageScope != nil {
+		if k := ch.ImageScope(im); k != "" {
+			return k
+		}
+	}
+	return im.CacheKey()
 }
 
 // imageCache 按图片的缓存键记着载入结果（Chat.image）：同一张图只取一次、只解码一次。entries 只在界面线程上读写。
@@ -43,41 +68,70 @@ type imageCache struct {
 }
 
 func (ch *Chat) image(c *ui.Context, im items.Image) (bmp *ui.Bitmap, done bool, err error) {
-	ic, key := &ch.images, im.CacheKey()
+	ic, key := &ch.images, ch.scopedImageKey(im)
 	e, ok := ic.entries[key]
-	if !ok {
-		if ic.entries == nil {
-			ic.entries = map[string]*imageEntry{}
+	if ok {
+		return e.result()
+	}
+	if ic.entries == nil {
+		ic.entries = map[string]*imageEntry{}
+	}
+	var storeItem *imageStoreItem
+	if ch.Images != nil {
+		var hit bool
+		e, storeItem, hit = ch.Images.acquire(key)
+		ic.entries[key] = e
+		if hit {
+			e.addNotify(c.Services().Invalidate)
+			return e.result()
 		}
+	} else {
 		e = &imageEntry{}
 		ic.entries[key] = e
-		services, fetch := c.Services(), ch.fetcher(im)
-		ic.pending.Add(1)
-		loaded := ic.loaded
-		go func() {
-			defer ic.pending.Done()
-			data, err := fetch()
-			var bmp *ui.Bitmap
-			var mime string
-			if err == nil {
-				bmp, err = ui.DecodeBitmap(data)
-			}
-			if err == nil {
-				mime = sessionproto.ImageMime(data)
-			}
-			e.mu.Lock()
-			keep := e.keep
-			e.mu.Unlock()
-			if keep && err == nil && loaded != nil {
-				loaded(im, data, mime)
-			}
-			e.mu.Lock()
-			e.bmp, e.mime, e.err, e.done = bmp, mime, err, true
-			e.mu.Unlock()
-			services.Invalidate()
-		}()
 	}
+	services, fetch := c.Services(), ch.fetcher(im)
+	ic.pending.Add(1)
+	loaded := ic.loaded
+	store := ch.Images
+	go func() {
+		defer ic.pending.Done()
+		data, err := fetch()
+		var bmp *ui.Bitmap
+		var mime string
+		if err == nil {
+			bmp, err = ui.DecodeBitmap(data)
+		}
+		if err == nil {
+			mime = sessionproto.ImageMime(data)
+		}
+		e.mu.Lock()
+		keep := e.keep
+		e.mu.Unlock()
+		if keep && err == nil && loaded != nil {
+			loaded(im, data, mime)
+		}
+		e.mu.Lock()
+		e.bmp, e.mime, e.err, e.done = bmp, mime, err, true
+		waiters := e.waiters
+		e.waiters = nil
+		e.mu.Unlock()
+		if store != nil && storeItem != nil {
+			store.finish(storeItem, bmp, err)
+		}
+		services.Invalidate()
+		for _, notify := range waiters {
+			notify()
+		}
+	}()
 	return e.result()
+}
+
+func (ch *Chat) keepImage(im items.Image) {
+	ch.images.keep(ch.scopedImageKey(im))
+}
+
+func (ch *Chat) exportableImage(im items.Image) string {
+	return ch.exportable(ch.scopedImageKey(im))
 }
 
 // keep 标记缓存键为 key、还在载入的图：载入时取到的原始数据交给 loaded。已经载入了的不用标（数据没留着）。在界面线程上调。
@@ -270,8 +324,14 @@ func (ch *Chat) waitsForTap(im items.Image) bool {
 	if !im.Remote() || ch.allowed[im.CacheKey()] || ch.AutoLoadRemote != nil && ch.AutoLoadRemote() {
 		return false
 	}
-	_, started := ch.images.entries[im.CacheKey()]
-	return !started
+	scopedKey := ch.scopedImageKey(im)
+	if _, started := ch.images.entries[scopedKey]; started {
+		return false
+	}
+	if ch.Images != nil && ch.Images.HasCompleted(scopedKey) {
+		return false
+	}
+	return true
 }
 
 func (ch *Chat) remotePrompt(c *ui.Context, im items.Image) {

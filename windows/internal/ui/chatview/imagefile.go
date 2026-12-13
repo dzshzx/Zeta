@@ -202,9 +202,9 @@ func (act imageAction) failure(err string) string {
 	return locales.ChatImageCopyFailed(err)
 }
 
-// hasImageMenu：缓存键为 key 的图右键有菜单（imageMenu 里至少有一项）。看大图里据此决定挂不挂右键菜单。在界面线程上调。
-func (ch *Chat) hasImageMenu(key string) bool {
-	return ch.exportable(key) != "" || ch.revealable(key) != ""
+// hasImageMenuFor：缓存键为 key 的图右键有菜单（imageMenu 里至少有一项）。看大图里据此决定挂不挂右键菜单。在界面线程上调。
+func (ch *Chat) hasImageMenuFor(im items.Image, key string) bool {
+	return ch.exportableImage(im) != "" || ch.revealable(key) != ""
 }
 
 // revealable 是缓存键为 key 的图这次存到过的地方（能在文件夹中显示），没存过或没给 Files 时为空。

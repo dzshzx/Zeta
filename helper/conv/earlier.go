@@ -82,6 +82,7 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 	c.mergeHistoryConversationLinks(read.reducer.Items, res.SessionExists)
 	c.r.Items = append(read.reducer.Items, c.r.Items...)
 	c.earlier, c.earlierAnchor = res.Skipped, res.Anchor
+	c.epochGen++
 	c.todoSeed = res.TodoSeed
 	if !res.UsageAlreadyCounted {
 		c.usage.PrependHistory(read.usage())

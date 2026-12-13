@@ -92,8 +92,8 @@ func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, inde
 	if copyPath != "" {
 		e.Tooltip(copyPath)
 	}
-	mime := ch.exportable(key)
-	fetchFirst := mime == "" && shown.CacheKey() != key && ch.exportable(shown.CacheKey()) != ""
+	mime := ch.exportableImage(im)
+	fetchFirst := mime == "" && shown.CacheKey() != key && ch.exportableImage(shown) != ""
 	hasImageMenu := mime != "" || fetchFirst || ch.revealable(key) != ""
 	if hasImageMenu || copyPath != "" {
 		e.ContextMenu(func(m *ui.Menu) {

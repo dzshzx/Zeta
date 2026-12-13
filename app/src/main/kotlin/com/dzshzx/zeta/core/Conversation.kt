@@ -205,8 +205,9 @@ class Conversation(
 
     val loadingHistory: Boolean
         get() =
-            slots.loadingHistoryCore ||
-                (slots.openingSession && !slots.everOpened && snapshot.initialSession != null)
+            !hasItems &&
+                (slots.loadingHistoryCore ||
+                    (slots.openingSession && !slots.everOpened && snapshot.initialSession != null))
 
     /** 会话记录里还没载入的更早事件数；全载入了（或是新对话）为 null。往上翻时用 [loadEarlier] 一页页接到前面。 */
     val earlier: Int?

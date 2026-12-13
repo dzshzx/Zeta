@@ -170,15 +170,17 @@ type Hub struct {
 	onForegroundChange func()
 	onHostRemoved      func(id string)
 
-	convs       *convTable
-	conns       map[string]*chatConn
-	bulks       map[string]*bulkLink
-	remotes     map[string]*Remote
-	accountsSeq atomic.Uint64
-	quotaSeq    atomic.Uint64
-	modelLists  map[modelKey]*ModelSource
-	modelSeq    uint64
-	alerted     func(Alert)
+	convs           *convTable
+	convCache       *convSnapshotCache
+	convCacheBudget int
+	conns           map[string]*chatConn
+	bulks           map[string]*bulkLink
+	remotes         map[string]*Remote
+	accountsSeq     atomic.Uint64
+	quotaSeq        atomic.Uint64
+	modelLists      map[modelKey]*ModelSource
+	modelSeq        uint64
+	alerted         func(Alert)
 
 	phoneMu         sync.RWMutex
 	phoneProvider   PhoneProviderConfig
@@ -227,6 +229,7 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		activity:          map[string]map[string]hostlink.Activity{},
 		lastKnownActivity: map[string]map[string]hostlink.Activity{},
 		unread:            map[string]bool{},
+		convCache:         newConvSnapshotCache(defaultConvCacheBudget),
 		archiveGen:        map[string]uint64{},
 		unarchiving:       map[string]int{},
 		pendingRanks:      map[string]pendingRank{},
@@ -406,6 +409,7 @@ func (h *Hub) clearLocal() {
 		h.localEnv.SetLocal(nil)
 	}
 	h.DropDebianConversations()
+	h.snapshotCache().DeleteBackend(settings.Local)
 	if had {
 		h.revs.Devices++
 		h.revs.LocalName++
@@ -438,6 +442,7 @@ func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 	if changedConn {
 		delete(h.coreSettings, settings.Local)
 		h.DropDebianConversations()
+		h.snapshotCache().DeleteBackend(settings.Local)
 	}
 	if h.started {
 		h.Refresh()
@@ -1080,6 +1085,7 @@ func (h *Hub) RemoveHost(id string) error {
 	h.ForgetModels(id)
 	h.Refresh()
 	h.closeBackendConvs(id, "host_removed")
+	h.snapshotCache().DeleteBackend(id)
 	var dropDebian []string
 	if removed.Via == sshlink.ViaDebian && removed.Target != "" {
 		dropDebian = append(dropDebian, removed.Target)

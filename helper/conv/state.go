@@ -206,14 +206,17 @@ type stepPatch struct {
 
 // itemsMsg 是 conv.items：Full 时 Items 是整份，Append 非空时是单条文本追加，StepPatch 非空时是单个工作组单步变更，否则从 At 起去掉 Remove 项、换成 Items。
 type itemsMsg struct {
-	Type      string             `json:"type"`
-	Conv      string             `json:"conv"`
-	Full      bool               `json:"full,omitempty"`
-	At        int                `json:"at"`
-	Remove    int                `json:"remove"`
-	Items     []*transcript.Item `json:"items"`
-	Append    *itemAppend        `json:"append,omitempty"`
-	StepPatch *stepPatch         `json:"step_patch,omitempty"`
+	Type       string             `json:"type"`
+	Conv       string             `json:"conv"`
+	Full       bool               `json:"full,omitempty"`
+	At         int                `json:"at"`
+	Remove     int                `json:"remove"`
+	Items      []*transcript.Item `json:"items"`
+	Append     *itemAppend        `json:"append,omitempty"`
+	StepPatch  *stepPatch         `json:"step_patch,omitempty"`
+	Epoch      string             `json:"epoch,omitempty"`
+	Digest     string             `json:"digest,omitempty"`
+	PrevDigest string             `json:"prev_digest,omitempty"`
 }
 
 type publishedSnap struct {

@@ -262,6 +262,12 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 		e.id, e.backend, e.session.ID, e.key, h.convs.foregroundID == e.id, e.keepAlive)
 
 	opts := h.options(e.backend, e.session.Harness)
+	var seed *chat.Snapshot
+	if e.session.ID != "" {
+		if snap, ok := h.snapshotCache().Get(e.backend, e.session.ID); ok {
+			seed = &snap
+		}
+	}
 	chatSpec := chat.Spec{
 		Session: e.session.ID,
 		Key:     e.key,
@@ -272,10 +278,16 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 		Preview: e.session.Preview,
 		Harness: e.session.Harness,
 		Options: opts,
+		Seed:    seed,
 		BeforeOpen: func(conv *chat.Conversation) {
 			att.conv.Store(conv)
 			h.convs.bindConv(conv, e)
 		},
+	}
+	var prepared *chat.Conversation
+	if seed != nil {
+		prepared = conn.client.Prepare(chatSpec)
+		e.conv = prepared
 	}
 	checkCwd := e.checkCwd
 
@@ -287,7 +299,16 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 		defer cancel()
 		conn.syncPhoneProvider(ctx, h, 10*time.Second)
-		conv, err := conn.client.Open(ctx, chatSpec)
+		var conv *chat.Conversation
+		var err error
+		if prepared != nil {
+			err = conn.client.Attach(ctx, prepared)
+			if err == nil {
+				conv = prepared
+			}
+		} else {
+			conv, err = conn.client.Open(ctx, chatSpec)
+		}
 		h.post(func() {
 			h.finishOpening(att, conv, cwdProblem, err)
 		})
@@ -304,9 +325,16 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	if att.abandoned || e.opening != att || h.convs.get(e.id) != e {
 		done("abandoned")
 		if conv != nil {
+			if e.conv == conv {
+				e.conv = nil
+			}
 			h.convs.unbindConv(conv)
 			h.closeConv(conv, nil)
 		} else if created := att.conv.Load(); created != nil {
+			att.conn.client.Forget(created)
+			if e.conv == created {
+				e.conv = nil
+			}
 			h.convs.unbindConv(created)
 		}
 		h.reconcileAllHosts()
@@ -320,6 +348,10 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	if err != nil {
 		done("failed")
 		if created := att.conv.Load(); created != nil {
+			att.conn.client.Forget(created)
+			if e.conv == created {
+				e.conv = nil
+			}
 			h.convs.unbindConv(created)
 		}
 		h.finishFailedOpening(e, att.conn, cwdProblem, err)
@@ -375,6 +407,11 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 }
 
 func (h *Hub) finishFailedOpening(e *convEntry, conn *chatConn, cwdProblem error, err error) {
+	if e.conv != nil {
+		h.convs.unbindConv(e.conv)
+		conn.client.Forget(e.conv)
+		e.conv = nil
+	}
 	wrapped := locales.Wrap(err, locales.HubOpenFailed)
 	h.dropDeadConn(e.backend, conn)
 
@@ -472,6 +509,8 @@ func (h *Hub) reopenEntry(e *convEntry) {
 		return
 	}
 	wasForeground := h.convs.foregroundID == e.id
+	prevStatus := e.status
+	prevConv := e.conv
 	s := e.session
 	key := e.key
 	if e.conv != nil {
@@ -488,6 +527,9 @@ func (h *Hub) reopenEntry(e *convEntry) {
 			e.setUnattended(prevU)
 		}
 		e.conv = nil
+	}
+	if prevStatus == convOpening && prevConv != nil {
+		h.closeConv(prevConv, nil)
 	}
 	if s.ID == "" || s.Harness != "" {
 		s.Harness = sessionproto.NormalizeHarness(s.Harness)

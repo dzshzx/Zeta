@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -86,6 +87,53 @@ type chatPane struct {
 	dialog paneDialog
 }
 
+func (a *Page) imageScopeFor(backend, convKey string, sessionFn func() string) func(items.Image) string {
+	return func(im items.Image) string {
+		switch im.Kind {
+		case items.Session, items.File:
+			return backend + "|" + im.CacheKey()
+		case items.Inline:
+			return backend + "|" + cmp.Or(sessionFn(), convKey) + "|" + im.CacheKey()
+		case items.Remote:
+			return im.CacheKey()
+		case items.Linked:
+			if im.Remote() {
+				return im.CacheKey()
+			}
+			return backend + "|" + im.CacheKey()
+		}
+		return backend + "|" + im.CacheKey()
+	}
+}
+
+func toolDetailScopeFor(backend, subagentID string, sessionFn func() string) func() string {
+	return func() string {
+		sid := sessionFn()
+		if sid == "" {
+			return ""
+		}
+		return backend + "|" + sid + "|" + subagentID
+	}
+}
+
+func paneSessionFn(p *chatPane) func() string {
+	return func() string {
+		if p.conv != nil {
+			if sid := p.conv.Session(); sid != "" {
+				return sid
+			}
+		}
+		return p.src.Session.ID
+	}
+}
+
+func (a *Page) wireStores(list *chatview.Chat, backend, convKey, subagentID string, sessionFn func() string) {
+	list.Images = a.imageStore
+	list.ImageScope = a.imageScopeFor(backend, convKey, sessionFn)
+	list.ToolDetails = a.toolDetailStore
+	list.ToolDetailScope = toolDetailScopeFor(backend, subagentID, sessionFn)
+}
+
 func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge int) ([]byte, error)) *chatPane {
 	list := chatview.New()
 	list.LoadImage = loadImage
@@ -134,6 +182,7 @@ func (a *Page) Sync() {
 		}
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
 		p.list.Files = a.images
+		a.wireStores(p.list, c.Backend, c.ConvID, "", paneSessionFn(p))
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages
 		p.list.WrapLines = a.wrapLines
 		p.list.SetWrapLines = a.setWrapLines
@@ -302,7 +351,7 @@ func (a *Page) chatStreamArea(c *ui.Context, p *chatPane) {
 		switch {
 		case a.hub.Off(p.src.Backend):
 			a.disconnected(c, p)
-		case p.src.Opening:
+		case p.src.Opening && (p.src.Conv == nil || !p.src.Conv.Seeded() || len(p.list.Items()) == 0):
 			waiting(c, locales.ChatOpening())
 		case p.src.Conv != nil && loadingHistory(p):
 			waiting(c, locales.ChatLoadingHistory())

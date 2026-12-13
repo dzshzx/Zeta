@@ -71,6 +71,9 @@ type Conversation struct {
 	records               map[string]CrewGroup
 	connected, opened     bool
 	stale                 bool
+	closed                bool
+	seeded                bool
+	syncCursor            SyncCursor
 	needCloseBeforeReopen bool
 	drops                 int
 	turnRunning           bool
@@ -125,12 +128,15 @@ type Update struct {
 
 // ItemsChange 是条目的一次变化（conv.items）：Full 时 Items 是整份，Append 非空时是单条流式文本追加，StepPatch 非空时是单个工作组单步变更，否则从 At 起去掉 Remove 项、换成 Items。
 type ItemsChange struct {
-	Full      bool             `json:"full"`
-	At        int              `json:"at"`
-	Remove    int              `json:"remove"`
-	Items     []items.Item     `json:"items"`
-	Append    *items.Append    `json:"append,omitempty"`
-	StepPatch *items.StepPatch `json:"step_patch,omitempty"`
+	Full       bool             `json:"full"`
+	At         int              `json:"at"`
+	Remove     int              `json:"remove"`
+	Items      []items.Item     `json:"items"`
+	Append     *items.Append    `json:"append,omitempty"`
+	StepPatch  *items.StepPatch `json:"step_patch,omitempty"`
+	Epoch      string           `json:"epoch,omitempty"`
+	Digest     string           `json:"digest,omitempty"`
+	PrevDigest string           `json:"prev_digest,omitempty"`
 }
 
 // Turn 是 conv.turn：一轮的起止，界面据此提醒（比如回答完了而窗口不在前台时发通知）。
@@ -176,9 +182,31 @@ func newConversation(client *Client, name string, spec Spec) *Conversation {
 		spec.Harness = sessionproto.NormalizeHarness(spec.Harness)
 	}
 	h := sessionproto.NormalizeHarness(spec.Harness)
+	seed := spec.Seed
 	spec.BeforeOpen = nil
-	return &Conversation{client: client, name: name, gen: nextConvGen.Add(1), api: client.api.Conv(name), spec: spec,
+	spec.Seed = nil
+	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), api: client.api.Conv(name), spec: spec,
 		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
+	if seed != nil {
+		seedItems := cloneItems(seed.Items)
+		seedState := sanitizeSeedState(seed.State)
+		if seedState.Harness == "" {
+			seedState.Harness = h
+		}
+		seedState.hasItems = len(seedItems) > 0
+		c.seeded = true
+		c.state = seedState
+		c.items = seedItems
+		c.syncCursor = seed.Cursor
+		c.syncCursor.Count = len(seedItems)
+		c.syncCursor.Earlier = seedState.Earlier
+		c.itemSeq = 1
+		if seedItems == nil {
+			seedItems = []items.Item{}
+		}
+		c.itemLog = []itemLogEntry{{seq: 1, change: ItemsChange{Full: true, Items: seedItems}}}
+	}
+	return c
 }
 
 // Gen 返回本 *Conversation 实例的全局单调代次。
@@ -399,6 +427,10 @@ func (c *Conversation) open(ctx context.Context) error {
 		return err
 	}
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return context.Canceled
+	}
 	spec := c.spec
 	if c.state.Session != "" && c.state.Session != spec.Session {
 		spec.Session = c.state.Session
@@ -410,9 +442,10 @@ func (c *Conversation) open(ctx context.Context) error {
 	}
 	drops := c.drops
 	optSeq := c.optSeq
+	syncHint := c.syncHintLocked()
 	c.mu.Unlock()
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title, Preview: spec.Preview,
-		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices}
+		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices, Sync: syncHint}
 	err := c.api.Open(ctx, open)
 	if err != nil && key != "" && !c.forked && !spec.KeyOnly && codeOf(err) == codeConversationGone {
 		c.mu.Lock()
@@ -422,12 +455,23 @@ func (c *Conversation) open(ctx context.Context) error {
 		}
 		c.mu.Unlock()
 		open.Key = ""
+		if spec.Session == "" {
+			open.Sync = nil
+		}
 		err = c.api.Open(ctx, open)
 	}
 	if err != nil {
 		return err
 	}
-	if c.markOpened(drops, optSeq) {
+	connected, wasClosed := c.markOpened(drops, optSeq)
+	if wasClosed {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeBeforeReopenTimeout)
+		_ = c.api.Close(closeCtx)
+		cancel()
+		c.client.forget(c)
+		return nil
+	}
+	if connected {
 		c.rewatch(ctx)
 		if c.hasPendingOptions() {
 			_ = c.FlushOptions(ctx)
@@ -437,9 +481,12 @@ func (c *Conversation) open(ctx context.Context) error {
 	return nil
 }
 
-func (c *Conversation) markOpened(drops int, optSeq uint64) bool {
+func (c *Conversation) markOpened(drops int, optSeq uint64) (connected, wasClosed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return false, true
+	}
 	prevConn := c.connected
 	c.opened = true
 	c.stale = c.drops != drops
@@ -456,7 +503,7 @@ func (c *Conversation) markOpened(drops int, optSeq uint64) bool {
 			c.sentOptSeq = optSeq
 		}
 	}
-	return c.connected
+	return c.connected, false
 }
 
 func (c *Conversation) hasPendingOptions() bool {
@@ -582,7 +629,11 @@ func (c *Conversation) applyTurn(line []byte) bool {
 
 func (c *Conversation) applyState(line []byte) bool {
 	var msg struct {
-		Full bool `json:"full"`
+		Full            bool   `json:"full"`
+		ItemsSync       string `json:"items_sync"`
+		ItemsEpoch      string `json:"items_epoch"`
+		ItemsDigest     string `json:"items_digest"`
+		ItemsPrevDigest string `json:"items_prev_digest"`
 	}
 	if json.Unmarshal(line, &msg) != nil {
 		return false
@@ -599,6 +650,17 @@ func (c *Conversation) applyState(line []byte) bool {
 	if msg.Full {
 		c.turnRunning = state.Busy
 		c.busyBeforeDisconnect = false
+	}
+	if msg.ItemsSync == "unchanged" {
+		c.syncCursor = SyncCursor{
+			Epoch:      msg.ItemsEpoch,
+			Count:      len(c.items),
+			Digest:     msg.ItemsDigest,
+			PrevDigest: msg.ItemsPrevDigest,
+			Earlier:    state.Earlier,
+		}
+	} else if _, hasEarlier := present["earlier"]; hasEarlier {
+		c.syncCursor.Earlier = state.Earlier
 	}
 	bumpStateRevs(&c.revs, prev, state, present, msg.Full)
 	c.mu.Unlock()
@@ -709,13 +771,27 @@ func (c *Conversation) applyItems(line []byte) bool {
 		log.Printf("chat: %s 的 conv.items 解不开：%v", c.name, err)
 		return false
 	}
+	epoch, digest, prevDigest := msg.Epoch, msg.Digest, msg.PrevDigest
+	msg.Epoch, msg.Digest, msg.PrevDigest = "", "", ""
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	prevHasItems := c.state.hasItems
+	updateCursor := func() {
+		if epoch != "" {
+			c.syncCursor = SyncCursor{
+				Epoch:      epoch,
+				Count:      len(c.items),
+				Digest:     digest,
+				PrevDigest: prevDigest,
+				Earlier:    c.state.Earlier,
+			}
+		}
+	}
 	if msg.Full {
 		c.revs.RecordSteps++
 		c.items = msg.Items
 		c.state.hasItems = len(c.items) > 0
+		updateCursor()
 		c.appendItemLogLocked(msg)
 		c.revs.ItemsStruct++
 		if c.state.hasItems != prevHasItems {
@@ -727,12 +803,14 @@ func (c *Conversation) applyItems(line []byte) bool {
 	if msg.Append != nil {
 		next, err := items.ApplyAppend(c.items, msg.At, *msg.Append)
 		if err != nil {
+			c.syncCursor = SyncCursor{}
 			log.Printf("chat: %s：%v，重新打开", c.name, err)
 			go c.resync()
 			return false
 		}
 		c.items = next
 		c.state.hasItems = len(c.items) > 0
+		updateCursor()
 		c.appendItemLogLocked(msg)
 		if c.state.hasItems != prevHasItems {
 			c.revs.Core++
@@ -743,6 +821,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 	if msg.StepPatch != nil {
 		next, err := items.ApplyStepPatch(c.items, msg.At, *msg.StepPatch)
 		if err != nil {
+			c.syncCursor = SyncCursor{}
 			log.Printf("chat: %s：%v，重新打开", c.name, err)
 			go c.resync()
 			return false
@@ -752,6 +831,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 		}
 		c.items = next
 		c.state.hasItems = len(c.items) > 0
+		updateCursor()
 		c.appendItemLogLocked(msg)
 		c.revs.ItemsStruct++
 		if c.state.hasItems != prevHasItems {
@@ -762,6 +842,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 	}
 	next, err := items.Splice(c.items, msg.At, msg.Remove, msg.Items)
 	if err != nil {
+		c.syncCursor = SyncCursor{}
 		log.Printf("chat: %s：%v，重新打开", c.name, err)
 		go c.resync()
 		return false
@@ -771,6 +852,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 	}
 	c.items = next
 	c.state.hasItems = len(c.items) > 0
+	updateCursor()
 	c.appendItemLogLocked(msg)
 	c.revs.ItemsStruct++
 	if c.state.hasItems != prevHasItems {
@@ -781,6 +863,9 @@ func (c *Conversation) applyItems(line []byte) bool {
 }
 
 func (c *Conversation) resync() {
+	c.mu.Lock()
+	c.syncCursor = SyncCursor{}
+	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), OpenTimeout)
 	defer cancel()
 	_ = c.api.Close(ctx)
