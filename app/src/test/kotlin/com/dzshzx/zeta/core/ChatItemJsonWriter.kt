@@ -107,6 +107,7 @@ private fun workStepJson(step: WorkStep): JsonObject =
                 put("text", step.text)
                 put("running", step.running)
                 put("seconds", step.seconds)
+                if (step.startedAt > 0L) put("started_at", step.startedAt)
             }
         is ToolStep -> toolStepJson(step)
     }
