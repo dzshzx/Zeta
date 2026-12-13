@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
@@ -33,12 +34,18 @@ const val INLINE_CODE_TAG = "zeta.inlineCode"
 
 private const val INLINE_CODE_EM = 0.87f
 
-internal val InlineCodeFont = SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em)
+internal val InlineCodeFont =
+    SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em, letterSpacing = 0.sp)
 
-private const val INLINE_CODE_PAD = ' '
+/** 行内代码两端的留白样式：用比例字族的不间断空格控制宽度在约 0.30em，避免落进等宽字族拉成一整格，也避免在行首被断行拆开或在行尾/段尾被裁剪。 */
+private val InlineCodePadStyle =
+    SpanStyle(fontFamily = FontFamily.Default, fontSize = 1.05.em, letterSpacing = 0.sp)
+
+private const val INLINE_CODE_PAD = '\u00A0'
+private const val BREAK_OPPORTUNITY = '\u200B'
 
 /**
- * 写入一段行内代码：等宽小一号字，前后各一个窄空格撑出底块左右的留白，整段带上 [INLINE_CODE_TAG] 注解。 [color] 为 [Color.Unspecified]
+ * 写入一段行内代码：等宽小一号字，前后各一个不间断空格撑出底块左右对称的留白，整段带上 [INLINE_CODE_TAG] 注解。 [color] 为 [Color.Unspecified]
  * 时跟正文同色。
  */
 fun AnnotatedString.Builder.withInlineCode(
@@ -57,12 +64,12 @@ fun AnnotatedString.Builder.withInlineBlock(
     fill: Color = Color.Unspecified,
     content: AnnotatedString.Builder.() -> Unit,
 ) {
+    // 不间断空格（U+00A0）属 UAX #14 GL 类，会和前文顿号/汉字粘连；前面补零宽空格允许在前导留白之前换行，但不拆开留白与代码本身。
+    if (length > 0) append(BREAK_OPPORTUNITY)
     pushStringAnnotation(INLINE_CODE_TAG, if (fill.isSpecified) fill.value.toString() else "")
-    withStyle(style) {
-        append(INLINE_CODE_PAD)
-        content()
-        append(INLINE_CODE_PAD)
-    }
+    withStyle(InlineCodePadStyle) { append(INLINE_CODE_PAD) }
+    withStyle(style) { content() }
+    withStyle(InlineCodePadStyle) { append(INLINE_CODE_PAD) }
     pop()
 }
 
@@ -146,7 +153,9 @@ fun Modifier.inlineCodeBackdrop(
             }
     }
 
-private fun TextLayoutResult.inlineCodeBlocks(annotated: AnnotatedString): List<Pair<Rect, Color>> {
+internal fun TextLayoutResult.inlineCodeBlocks(
+    annotated: AnnotatedString,
+): List<Pair<Rect, Color>> {
     val text = layoutInput.text
     val ranges = annotated.getStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
     if (ranges.isEmpty()) return emptyList()
@@ -184,9 +193,9 @@ private fun TextLayoutResult.segmentBlock(
     codePx: Float,
 ): Rect? {
     var first = start
-    while (first < end && text[first].isWhitespace()) first++
+    while (first < end && text[first].isBreakableWhitespace()) first++
     var last = end - 1
-    while (last >= first && text[last].isWhitespace()) last--
+    while (last >= first && text[last].isBreakableWhitespace()) last--
     if (first > last) return null
     val pad = codePx * PAD_EM
     val left =
@@ -203,10 +212,12 @@ private fun TextLayoutResult.segmentBlock(
     )
 }
 
-// 行内代码胶囊的垂直包络（基于字号 em 比例），保证中英文混排时上下视觉对称
-private const val ASCENT_EM = 1.0f
-private const val DESCENT_EM = 0.30f
+private fun Char.isBreakableWhitespace(): Boolean = this != INLINE_CODE_PAD && isWhitespace()
 
-private const val PAD_EM = 0.3f
+// 行内代码胶囊的垂直包络（基于字号 em 比例）：匹配 JetBrains Mono（asc≈0.73em, desc≈0.23em），上下留白视觉对称
+private const val ASCENT_EM = 0.94f
+private const val DESCENT_EM = 0.38f
+
+private const val PAD_EM = 0.34f
 
 private const val FALLBACK_FONT_SP = 14f

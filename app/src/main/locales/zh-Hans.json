@@ -11298,6 +11298,10 @@
   "@thirdPartyCouiNote": {
     "description": "开源许可页 COUI 2 一条的说明。"
   },
+  "thirdPartyJetBrainsMonoNote": "代码、命令和日志用的等宽字体（无连字版的 Regular、Bold），未修改。",
+  "@thirdPartyJetBrainsMonoNote": {
+    "description": "开源许可页 JetBrains Mono NL 一条的说明。"
+  },
   "thirdPartyKatexFonts": "KaTeX 字体",
   "@thirdPartyKatexFonts": {
     "description": "开源许可页一条的名字：RaTeX 排公式用的 KaTeX 字体。"

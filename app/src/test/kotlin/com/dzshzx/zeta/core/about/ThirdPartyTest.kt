@@ -198,8 +198,26 @@ class ThirdPartyTest {
                 assertTrue("$font 的版权人 $holder 不在条目里", holder.isNotBlank() && holder in listed)
             }
         }
-        val resFonts = File(repo, "app/src/main/res/font").list().orEmpty().toSet()
-        assertTrue("res/font 不应残留未登记字体：$resFonts", resFonts.isEmpty())
+    }
+
+    @Test
+    fun jetBrainsMonoMatches() {
+        val mono = ThirdParty.BUNDLED.single { it.name == "JetBrains Mono NL" }
+        for (path in mono.files) {
+            val names = FontNames.read(File(repo, path).readBytes())
+            assertEquals(path, mono.copyright.single(), names[0])
+            assertTrue(
+                "$path 的版本：${names[5]}",
+                names[5].orEmpty().startsWith("Version ${mono.version};"),
+            )
+        }
+        val fonts =
+            File(repo, "app/src/main/res/font")
+                .list()
+                .orEmpty()
+                .map { "app/src/main/res/font/$it" }
+                .toSet()
+        assertEquals("res/font 里的字体都要有条目", fonts, mono.files.toSet())
     }
 
     @Test

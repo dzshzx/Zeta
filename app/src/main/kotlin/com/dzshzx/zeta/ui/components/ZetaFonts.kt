@@ -2,13 +2,15 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.R
 
-/** 跨端统一的五档字重，在 Android 上直接交由系统字体渲染。 */
+/** 跨端统一的五档字重，在 Android 上正文直接交由系统字体渲染。 */
 object ZetaFontWeight {
     val Regular: FontWeight = FontWeight.Normal // 400：正文、副标题、未选中行、小标签
     val Medium: FontWeight = FontWeight.Medium // 500：按钮、底栏圆钮字形、表单标签、搜索命中
@@ -21,8 +23,16 @@ object ZetaFontWeight {
 val EditorialLineHeightStyle: LineHeightStyle =
     LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
 
-/** 等宽字体直接使用系统默认等宽字族，不随包内嵌自定义字体文件。 */
-val MonoFont: FontFamily = FontFamily.Monospace
+/**
+ * 随包的纯西文等宽字体 JetBrains Mono NL（无连字版，Regular + Bold 共约 410 KB）；中日韩文字由系统字体逐字回退。不用
+ * `FontFamily.Monospace`：Android 默认映射到旧版 `DroidSansMono.ttf`（无原生粗体且字形偏老）。
+ */
+val MonoFont: FontFamily by lazy {
+    FontFamily(
+        Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+        Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+    )
+}
 
 /** 将主题文字样式转为多行等宽样式，统一带上 [MonoFont]、行高与 [EditorialLineHeightStyle]。 */
 fun TextStyle.mono(
