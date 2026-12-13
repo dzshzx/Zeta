@@ -70,12 +70,22 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	gateOnce.Do(func() { close(gate) })
 	answerText := "参考 [旧话](conversation://" + idExist + ") 和 [已删](conversation://" + idMissing + ")\n\n![图](pic.png)"
 	wantRendered := "参考 [旧话](conversation://" + idExist + ") 和 已删 (deadbeef)"
-	waitFor(t, "思考和回答里的链接改写完", func() bool {
+	waitFor(t, "回答里的链接改写完", func() bool {
 		h.settle(c)
-		return h.item(1, "thought", "先看 <conversation://"+idMissing+">")["rendered_text"] == "先看 deadbeef" &&
-			h.item(1, "answer", answerText)["rendered_text"] == wantRendered
+		return h.item(1, "answer", answerText)["rendered_text"] == wantRendered
 	})
 
+	v, err := c.Call(func() (any, error) {
+		for _, it := range c.r.Items {
+			if it.Kind == transcript.KindWork && len(it.Steps) == 1 && it.Steps[0].Kind == transcript.StepThinking {
+				return it.Steps[0].Text, nil
+			}
+		}
+		return nil, nil
+	})
+	if err != nil || v != "先看 <conversation://"+idMissing+">" {
+		t.Fatalf("思考步骤未保留原文：%v, %v", v, err)
+	}
 	ans := h.item(1, "answer", answerText)
 	ai, _ := ans["answer_images"].(map[string]any)
 	if ai == nil || ai["text"] != "参考 [旧话](conversation://"+idExist+") 和 [已删](conversation://"+idMissing+")" {

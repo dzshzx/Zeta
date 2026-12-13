@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -131,13 +132,11 @@ type subagentTranscript struct {
 	sessionExistsKnown bool
 
 	// 文件里已经有的 assistant 消息、工具调用、工具结果：输出流里同样的据此丢掉
-	fileMessages         map[string]bool
-	fileToolUses         map[string]bool
-	fileToolCount        int
-	fileResults          map[string]bool
-	fileSyntheticTools   map[string]bool
-	fileSyntheticDone    map[string]bool
-	liveSyntheticCovered map[string]string
+	fileMessages       map[string]bool
+	fileToolUses       map[string]string
+	fileResults        map[string]bool     // 调用 ID → 记录里的工具结果是否带图
+	fileSyntheticTools map[string][]string // 同名同参数也可能执行多次，按出现顺序一一匹配
+	liveToolIDs        map[string]string   // 实时 ID → 记录里合成的 ID
 }
 
 func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= subagentSettleMs }
@@ -190,9 +189,7 @@ func (t *subagentTranscript) applyHead(res SubagentResult) {
 func (t *subagentTranscript) reset() {
 	t.fileEvents = nil
 	t.fileMessages, t.fileToolUses, t.fileResults = nil, nil, nil
-	t.fileToolCount = 0
-	t.fileSyntheticTools, t.fileSyntheticDone = nil, nil
-	t.liveSyntheticCovered = nil
+	t.fileSyntheticTools, t.liveToolIDs = nil, nil
 	t.fileVersions = nil
 	t.fileVersionsKnown = false
 	t.sessionExists = nil
@@ -250,7 +247,7 @@ func syntheticToolSig(name string, input json.RawMessage) string {
 func (t *subagentTranscript) index(e SubagentEvent) {
 	if t.fileMessages == nil {
 		t.fileMessages = map[string]bool{}
-		t.fileToolUses = map[string]bool{}
+		t.fileToolUses = map[string]string{}
 		t.fileResults = map[string]bool{}
 	}
 	switch e.Type {
@@ -270,18 +267,16 @@ func (t *subagentTranscript) indexAssistant(msg transcript.Message) {
 			continue
 		}
 		norm := stripAgentToolPrefix(t.agentID, b.ID)
-		if !t.fileToolUses[b.ID] && !t.fileToolUses[norm] {
-			t.fileToolCount++
+		if t.fileToolUses[norm] != "" {
+			continue
 		}
-		t.fileToolUses[b.ID] = true
-		if norm != b.ID {
-			t.fileToolUses[norm] = true
-		}
+		t.fileToolUses[norm] = b.ID
 		if strings.HasPrefix(b.ID, "agy-") {
 			if t.fileSyntheticTools == nil {
-				t.fileSyntheticTools = map[string]bool{}
+				t.fileSyntheticTools = map[string][]string{}
 			}
-			t.fileSyntheticTools[syntheticToolSig(b.Name, b.Input)] = true
+			sig := syntheticToolSig(b.Name, b.Input)
+			t.fileSyntheticTools[sig] = append(t.fileSyntheticTools[sig], b.ID)
 		}
 	}
 }
@@ -291,73 +286,50 @@ func (t *subagentTranscript) indexUser(msg transcript.Message) {
 		if b.Type != "tool_result" || b.ToolUseID == "" {
 			continue
 		}
-		t.fileResults[b.ToolUseID] = true
-		if norm := stripAgentToolPrefix(t.agentID, b.ToolUseID); norm != b.ToolUseID {
-			t.fileResults[norm] = true
-		}
-		if strings.HasPrefix(b.ToolUseID, "agy-") {
-			t.markSyntheticResultDone(b.ToolUseID)
-		}
+		t.fileResults[stripAgentToolPrefix(t.agentID, b.ToolUseID)] = resultHasImage(b)
 	}
 }
 
-func (t *subagentTranscript) markSyntheticResultDone(toolUseID string) {
-	for i := len(t.fileEvents) - 1; i >= 0; i-- {
-		if t.fileEvents[i].Type != "assistant" {
-			continue
-		}
-		for _, b := range t.fileEvents[i].Message.Content.Blocks {
-			if b.Type == "tool_use" && b.ID == toolUseID {
-				if t.fileSyntheticDone == nil {
-					t.fileSyntheticDone = map[string]bool{}
-				}
-				t.fileSyntheticDone[syntheticToolSig(b.Name, b.Input)] = true
-				return
-			}
-		}
+func resultHasImage(b transcript.Block) bool {
+	return slices.ContainsFunc(b.Content.Blocks, func(inner transcript.Block) bool { return inner.Type == "image" })
+}
+
+func (t *subagentTranscript) fileToolID(id string) string {
+	return cmp.Or(t.fileToolUses[stripAgentToolPrefix(t.agentID, id)], t.liveToolIDs[id])
+}
+
+func (t *subagentTranscript) matchTool(b transcript.Block) bool {
+	if t.fileToolID(b.ID) != "" {
+		return true
 	}
+	if len(t.fileSyntheticTools) == 0 || b.ID == "" {
+		return false
+	}
+	sig := syntheticToolSig(b.Name, b.Input)
+	ids := t.fileSyntheticTools[sig]
+	if len(ids) == 0 {
+		return false
+	}
+	if t.liveToolIDs == nil {
+		t.liveToolIDs = map[string]string{}
+	}
+	t.liveToolIDs[b.ID] = ids[0]
+	t.fileSyntheticTools[sig] = ids[1:]
+	return true
 }
 
 func (t *subagentTranscript) observeLive(e SubagentEvent) bool {
-	t.collectSyntheticCovered(&t.liveSyntheticCovered, e)
-	kept, ok := t.uncovered(e, t.liveSyntheticCovered)
+	kept, ok := t.uncovered(e)
 	if ok {
 		t.liveEvents = append(t.liveEvents, kept)
 	}
 	return ok
 }
 
-func (t *subagentTranscript) collectSyntheticCovered(dst *map[string]string, e SubagentEvent) {
-	if e.Type != "assistant" || len(t.fileSyntheticTools) == 0 {
-		return
-	}
-	for _, b := range e.Message.Content.Blocks {
-		if b.Type != "tool_use" || b.ID == "" {
-			continue
-		}
-		sig := syntheticToolSig(b.Name, b.Input)
-		if !t.fileSyntheticTools[sig] {
-			continue
-		}
-		if *dst == nil {
-			*dst = map[string]string{}
-		}
-		(*dst)[b.ID] = sig
-	}
-}
-
 func (t *subagentTranscript) uncoveredAll(events []SubagentEvent) []SubagentEvent {
-	// 收集已被文件合成 ID 覆盖的实时调用签名，便于同步消除对应 tool_result
-	var syntheticCovered map[string]string
-	if len(t.fileSyntheticTools) > 0 || len(t.liveSyntheticCovered) > 0 {
-		syntheticCovered = maps.Clone(t.liveSyntheticCovered)
-		for _, e := range events {
-			t.collectSyntheticCovered(&syntheticCovered, e)
-		}
-	}
 	var kept []SubagentEvent
 	for _, e := range events {
-		if u, ok := t.uncovered(e, syntheticCovered); ok {
+		if u, ok := t.uncovered(e); ok {
 			kept = append(kept, u)
 		}
 	}
@@ -366,30 +338,21 @@ func (t *subagentTranscript) uncoveredAll(events []SubagentEvent) []SubagentEven
 
 // uncovered 是输出流事件里文件还没有的部分：assistant 留文件里没有的工具调用，和文件里没有的消息的文字、思考；
 // user 只留工具结果（文字是交给它的指令，文件里有）。什么都不剩时 ok 为 false。
-func (t *subagentTranscript) uncovered(e SubagentEvent, syntheticCovered map[string]string) (SubagentEvent, bool) {
+func (t *subagentTranscript) uncovered(e SubagentEvent) (SubagentEvent, bool) {
 	seen := e.Message.ID != "" && t.fileMessages[e.Message.ID]
 	var kept []transcript.Block
 	for _, b := range e.Message.Content.Blocks {
 		var keep bool
 		switch {
 		case e.Type == "assistant" && b.Type == "tool_use":
-			norm := stripAgentToolPrefix(t.agentID, b.ID)
-			covered := t.fileToolUses[b.ID] || t.fileToolUses[norm]
-			if !covered && len(t.fileSyntheticTools) > 0 {
-				covered = t.fileSyntheticTools[syntheticToolSig(b.Name, b.Input)]
-			}
-			keep = !covered
+			keep = !t.matchTool(b)
 		case e.Type == "assistant" && (b.Type == "text" || b.Type == "thinking"):
 			keep = !seen
 		case e.Type == "user" && b.Type == "tool_result":
-			norm := stripAgentToolPrefix(t.agentID, b.ToolUseID)
-			covered := t.fileResults[b.ToolUseID] || t.fileResults[norm]
-			if !covered && syntheticCovered != nil {
-				if sig, ok := syntheticCovered[b.ToolUseID]; ok && t.fileSyntheticDone[sig] {
-					covered = true
-				}
-			}
-			keep = !covered
+			// 文件只写到调用时，把实时结果接到文件那一步。记录只存文字时保留实时图片。
+			b.ToolUseID = cmp.Or(t.fileToolID(b.ToolUseID), b.ToolUseID)
+			hasImage, done := t.fileResults[stripAgentToolPrefix(t.agentID, b.ToolUseID)]
+			keep = !done || (!hasImage && resultHasImage(b))
 		}
 		if keep {
 			kept = append(kept, b)
@@ -424,7 +387,7 @@ func (e SubagentEvent) apply(r *transcript.Reducer, sessionFile string) {
 }
 
 func (t *subagentTranscript) toolUses() int {
-	n := t.fileToolCount
+	n := len(t.fileToolUses)
 	for _, e := range t.liveEvents {
 		for _, b := range e.Message.Content.Blocks {
 			if b.Type == "tool_use" {

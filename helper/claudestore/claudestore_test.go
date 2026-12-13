@@ -212,3 +212,44 @@ func TestSummarizeSquashesPreviewAndMarksCustomTitle(t *testing.T) {
 		t.Fatalf("custom-title 时 TitleCustom 应为 true：%+v err=%v", sum, err)
 	}
 }
+
+func TestAgentHandbackStaysOutOfMainConversation(t *testing.T) {
+	const wrapped = "<agent-message>完成</agent-message>"
+	var r historyReader
+	for _, a := range []fsutil.Obj{
+		{"type": "queued_command", "prompt": "完成", "origin": fsutil.Obj{"kind": "peer", "handback": true}},
+		{"type": "queued_command", "prompt": wrapped, "origin": fsutil.Obj{"kind": "peer"}},
+	} {
+		o := fsutil.Obj{"type": "attachment", "attachment": a}
+		r.record(o, 1)
+		if role, text := SpokenText(o, ""); role != "" || text != "" || len(r.Events) != 0 {
+			t.Fatalf("交回消息混入了对话：%q %q %v", role, text, r.Events)
+		}
+		if _, body, ok := AgentPeerMessage(a); !ok || body == "" {
+			t.Fatal("子代理页丢失交回消息")
+		}
+	}
+	for _, a := range []fsutil.Obj{
+		{"type": "queued_command", "prompt": wrapped},
+		{"type": "queued_command", "prompt": "看看", "origin": fsutil.Obj{"kind": "peer", "from": "uds:peer", "name": "review"}},
+	} {
+		o := fsutil.Obj{"type": "attachment", "attachment": a}
+		r.record(o, 2)
+		if role, text := SpokenText(o, ""); role == "" || text == "" {
+			t.Fatalf("误删真实消息：%v", a)
+		}
+	}
+	if len(r.Events) != 2 || r.Events[1].Peer != "review" {
+		t.Fatalf("真实输入或跨会话消息丢失：%+v", r.Events)
+	}
+}
+
+func TestRepeatedHookContextInHistory(t *testing.T) {
+	var r historyReader
+	r.hookContext(fsutil.Obj{"hookEvent": "SessionStart", "content": []any{"背景", "背景", "补充"}}, "row")
+	r.hookContext(fsutil.Obj{"hookEvent": "SessionStart", "content": []any{"背景"}}, "second")
+	r.flushHooks()
+	if len(r.Events) != 1 || r.Events[0].Text != "背景\n补充" || len(r.HookSeen) != 2 {
+		t.Fatalf("附加内容重复：%+v", r.Timeline)
+	}
+}

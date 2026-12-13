@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -471,7 +472,8 @@ func stepBody(s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
 		return s.Text
 	}
-	return stepDetail(ToolDetail(s.Name, s.Input, locale), s.ResultSaid(locale))
+	tool := transcript.PresentToolMap(s.Name, s.Input, locale)
+	return stepDetail(tool.StepDetail(s.Name), s.ResultSaid(locale))
 }
 
 func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {

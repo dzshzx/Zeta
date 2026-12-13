@@ -480,3 +480,18 @@ func TestPollAsyncTaskSurvivesRetryableAPIErrorsUntilDone(t *testing.T) {
 		t.Fatalf("重试恢复后应以 completed 收口: %v", ev)
 	}
 }
+
+func TestSubagentToolResultIncludesImages(t *testing.T) {
+	var out, acp bytes.Buffer
+	b := newTestBridge(&out, &acp)
+	const child = "11111111-1111-4111-8111-111111111111"
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"` + child + `:call","kind":"read","status":"completed","name":"read_file","rawInput":{"Path":"file.png"},"content":[{"type":"content","content":{"type":"text","text":"done"}},{"type":"content","content":{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="}}]}`))
+	events := decodeLines(t, &out)
+	if len(events) != 2 || events[1]["parent_tool_use_id"] != child || events[1]["type"] != "user" {
+		t.Fatalf("子代理结果归属错误：%v", events)
+	}
+	body, _ := json.Marshal(events[1]["message"])
+	if !bytes.Contains(body, []byte("iVBORw0KGgo=")) || !bytes.Contains(body, []byte("done")) {
+		t.Fatalf("缺少图片或文字：%s", body)
+	}
+}

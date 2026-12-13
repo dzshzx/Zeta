@@ -307,7 +307,7 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		return nil, nil
 	},
 	"conv.send": func(c *Conversation, client int, r request) (any, error) {
-		return nil, c.sendMessage(client, r.Message)
+		return c.startSend(client, r.Message)
 	},
 	"conv.interrupt": func(c *Conversation, _ int, _ request) (any, error) { c.interrupt(); return nil, nil },
 	"conv.steer":     func(c *Conversation, _ int, _ request) (any, error) { c.steer(); return nil, nil },

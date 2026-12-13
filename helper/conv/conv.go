@@ -79,6 +79,7 @@ type Conversation struct {
 	watchingOccupant   bool
 	blockedRecord      recordStamp
 	loadingHistory     bool
+	afterHistory       []func(error) // 打开会话期间收到的发送请求，按到达顺序执行
 	earlier            int
 	earlierAnchor      string // 已载入那段之前的一行（uuid），要更早一页时交回去
 	earlierFile        string // 还没载入的那段在哪份会话记录里（分支是原会话的）

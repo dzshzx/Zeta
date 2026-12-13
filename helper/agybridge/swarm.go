@@ -244,7 +244,7 @@ func (b *bridge) claimSwarmOutputs(force bool) {
 		s.claimStep(stepIdx)
 		a.tr.texts = []string{out}
 		if a.tr.done {
-			b.emitToolResult(a.callID, a.tr)
+			b.emitToolResult("", a.callID, a.tr)
 			b.applyManageTaskUpdate(a.tr, out)
 		}
 	}

@@ -74,7 +74,7 @@ func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string)
 	if !ok {
 		return toolDetail{}, errNoToolStep
 	}
-	d := toolDetail{text: s.Present(lang).Detail}
+	d := toolDetail{text: s.Present(lang).StepDetail(s.Name)}
 	if c.harness == sessionproto.HarnessClaude && s.ResultInDetail {
 		d.preview, d.session = s.Result, c.session
 	}
@@ -87,10 +87,10 @@ func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (stri
 		return "", errNoToolStep
 	}
 	if name, input, ok := l.t.findToolStep(stepID); ok {
-		return transcript.PresentTool(name, input, lang).Detail, nil
+		return transcript.PresentTool(name, input, lang).StepDetail(name), nil
 	}
 	if s, ok := findWorkToolStep(l.t.items(l.running), stepID); ok {
-		return s.Present(lang).Detail, nil
+		return s.Present(lang).StepDetail(s.Name), nil
 	}
 	return "", errNoToolStep
 }

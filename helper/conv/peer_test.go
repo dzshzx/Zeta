@@ -12,11 +12,11 @@ func TestHistoryPeerItem(t *testing.T) {
 	}
 }
 
-func TestHistoryHookContextNotice(t *testing.T) {
+func TestHistoryHookContextStep(t *testing.T) {
 	res := HistoryResult{Events: []HistoryEvent{histUser("u1", "a"), histHook("SessionStart", "仓库信息")}}
 	items := readHistory(res, "/s.jsonl", "h", false).reducer.Items
-	if len(items) != 2 || items[1].Kind != "notice" || items[1].Code != "noticeHookContext" ||
-		items[1].Args["event"] != "SessionStart" || items[1].Args["text"] != "仓库信息" || items[1].Text != "" {
+	if len(items) != 2 || items[1].Kind != "work" || len(items[1].Steps) != 1 ||
+		items[1].Steps[0].ResultCode != "noticeHookContext" || items[1].Steps[0].ResultArgs["text"] != "仓库信息" || items[1].Text != "" {
 		t.Fatalf("条目 %+v", items)
 	}
 }

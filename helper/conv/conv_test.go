@@ -716,3 +716,47 @@ func histToolResult(id, content string, isError bool, agentID string) HistoryEve
 func histHook(event, text string) HistoryEvent {
 	return HistoryEvent{Type: "system", Subtype: "hook_context", HookEvent: event, Text: text}
 }
+
+func (h *harness) sendWhileLoading(text string) Pending {
+	h.t.Helper()
+	v, err := h.m.Start(1, "conv.send", mustJSON(h.t, map[string]any{"conv": "a", "text": text}))
+	p, ok := v.(Pending)
+	if err != nil || !ok || len(h.starts) != 0 {
+		close(h.historyHold)
+		h.t.Fatalf("读历史时提前发出了新消息：%v, %T", err, v)
+	}
+	return p
+}
+
+func TestSendDuringHistoryPreservesOrderAndRepeatedText(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		h := newHarness(t)
+		h.history = HistoryResult{Events: []HistoryEvent{histUser("u1", "继续"), histAnswer("m1", "完成")}}
+		h.historyHold = make(chan struct{})
+		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f"})
+		c := h.conv(1, "a")
+		waits := []Pending{h.sendWhileLoading("继续"), h.sendWhileLoading("再看一遍")}
+		if cancel {
+			h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
+		}
+		close(h.historyHold)
+		for _, wait := range waits {
+			if _, err := wait(); (err != nil) != cancel {
+				t.Fatalf("cancel=%v, err=%v", cancel, err)
+			}
+		}
+		waitLoaded(t, h, c)
+		if cancel {
+			if len(h.starts) != 0 {
+				t.Fatal("取消后仍发出了消息")
+			}
+			continue
+		}
+		if got := h.texts(1); !slices.Equal(got, []string{"user:继续", "answer:完成", "user:继续"}) {
+			t.Fatalf("误删重复输入或重复加载：%v", got)
+		}
+		if queue, _ := h.state(1, "queued").([]any); len(queue) != 1 || queue[0].(map[string]any)["text"] != "再看一遍" {
+			t.Fatalf("排队次序错误：%v", queue)
+		}
+	}
+}

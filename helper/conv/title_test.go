@@ -21,8 +21,11 @@ func TestReopenedSessionNeverNamesItselfFromAReply(t *testing.T) {
 			h.historyHold = make(chan struct{})
 			h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f", "harness": tool, "options": map[string]any{"auto_title": true}})
 			c := h.conv(1, "a")
-			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
+			wait := h.sendWhileLoading("继续")
 			close(h.historyHold)
+			if _, err := wait(); err != nil {
+				t.Fatal(err)
+			}
 			waitLoaded(t, h, c)
 			l := h.link(0)
 			h.feed(c, l, initLine("s1"), resultOK)

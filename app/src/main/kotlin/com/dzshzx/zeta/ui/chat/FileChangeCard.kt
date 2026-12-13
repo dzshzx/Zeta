@@ -44,6 +44,7 @@ import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
+import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.i18n.Strings
@@ -180,19 +181,23 @@ fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
             }
         },
     ) {
-        FileChangeCard(diff, header = false)
+        FileChangeCard(diff, header = false, images = step.images)
     }
 }
 
 @Composable
 fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
-    val changes = steps.mapNotNull { (it as? ToolStep)?.diff }
+    val changes = steps.mapNotNull {
+        (it as? ToolStep)?.let { step -> step.diff?.let { diff -> diff to step.images } }
+    }
     if (changes.isEmpty()) return
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        changes.take(CollapsedCards).forEach { diff -> FileChangeCard(diff, header = true) }
+        changes.take(CollapsedCards).forEach { (diff, images) ->
+            FileChangeCard(diff, header = true, images = images)
+        }
         if (changes.size > CollapsedCards) {
             FoldToggleRow(
                 text = Strings.chatMoreChanges(changes.size - CollapsedCards),
@@ -226,7 +231,12 @@ private fun ChangeCounts(diff: FileDiff, modifier: Modifier = Modifier) {
  * 点它展开或收起对比，默认收成这一行；不带 [header] 的在时间线里，标题行已经管着收起展开。
  */
 @Composable
-fun FileChangeCard(diff: FileDiff, header: Boolean, modifier: Modifier = Modifier) {
+fun FileChangeCard(
+    diff: FileDiff,
+    header: Boolean,
+    modifier: Modifier = Modifier,
+    images: List<ImageRef> = emptyList(),
+) {
     var open by
         rememberSaveable(diff.path, diff.lineCount, diff.added, header) {
             mutableStateOf(!header)
@@ -236,7 +246,7 @@ fun FileChangeCard(diff: FileDiff, header: Boolean, modifier: Modifier = Modifie
     ) {
         FileChangeCardTop(diff, header, open) { open = !open }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            FileChangeCardBody(diff, header)
+            FileChangeCardBody(diff, header, images)
         }
     }
 }
@@ -253,13 +263,14 @@ private fun FileChangeCardTop(
 }
 
 @Composable
-private fun FileChangeCardBody(diff: FileDiff, header: Boolean) {
+private fun FileChangeCardBody(diff: FileDiff, header: Boolean, images: List<ImageRef>) {
     Column {
         if (header) {
             WorkCardDivider()
             FilePathBar(path = diff.path)
         }
         ChangeBody(diff)
+        images.forEach { ChatImage(it) }
     }
 }
 

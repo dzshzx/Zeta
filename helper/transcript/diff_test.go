@@ -506,3 +506,17 @@ func TestLookDiffAndImageReadTheSameKeys(t *testing.T) {
 		t.Fatalf("没给新内容的那一处：%+v", s.Diff)
 	}
 }
+
+func TestStepDetailLeavesPathInFileBar(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"Read", `{"file_path":"/w/a.png"}`, ""},
+		{"view_image", `{"path":"/w/a.png"}`, ""},
+		{"view_file", `{"File":"/w/a.png"}`, ""},
+		{"image_generation", `{"savedPath":"/w/a.png","revisedPrompt":"draw a cat"}`, "draw a cat"},
+	} {
+		p := PresentTool(tc.name, json.RawMessage(tc.input), "")
+		if p.Path != "/w/a.png" || p.StepDetail(tc.name) != tc.want || !strings.Contains(p.Detail, p.Path) {
+			t.Fatalf("%s：路径 %q，步骤 %q，确认 %q", tc.name, p.Path, p.StepDetail(tc.name), p.Detail)
+		}
+	}
+}

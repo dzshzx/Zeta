@@ -510,7 +510,7 @@ func findUUIDInAny(v any) string {
 func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToolUpdate) {
 	resText := toolResultText(tr, u.RawOutput)
 	tr.texts, tr.failed = []string{resText}, u.Status == "failed"
-	b.emitToolResult(callID, tr)
+	b.emitToolResult("", callID, tr)
 	switch tr.name {
 	case "run_command":
 		b.settleBackgroundCommand(callID, tr, agystore.ParseBgCommandID(resText))
@@ -544,7 +544,7 @@ func (b *bridge) settleSubagentCall(tr *trackedTool, resText string) {
 	b.finishActiveTask(tr.subagentID, "completed", "")
 }
 
-func (b *bridge) emitToolResult(callID string, tr *trackedTool) {
+func (b *bridge) emitToolResult(parentID, callID string, tr *trackedTool) {
 	var images []any
 	for _, img := range tr.images {
 		if img.ref != "" {
@@ -553,7 +553,7 @@ func (b *bridge) emitToolResult(callID string, tr *trackedTool) {
 			images = append(images, bridgekit.ImageBlock(img.mediaType, img.data))
 		}
 	}
-	ev := bridgekit.ToolResultEvent("", callID, tr.failed, bridgekit.ResultContent(strings.Join(tr.texts, "\n"), images))
+	ev := bridgekit.ToolResultEvent(parentID, callID, tr.failed, bridgekit.ResultContent(strings.Join(tr.texts, "\n"), images))
 	if tr.patch != nil {
 		ev["tool_use_result"] = tr.patch
 	} else if tr.name == "invoke_subagent" && tr.subagentID != "" {

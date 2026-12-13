@@ -76,7 +76,7 @@ func TestFoldThinkingStream(t *testing.T) {
 	}
 }
 
-func TestFoldThinkingHistoryAndDefaultUnfolded(t *testing.T) {
+func TestThinkingAlwaysStaysInWork(t *testing.T) {
 	r := New("h-")
 	r.ApplyAssistant(Message{
 		ID: "m-1",
@@ -92,7 +92,7 @@ func TestFoldThinkingHistoryAndDefaultUnfolded(t *testing.T) {
 			{Type: "tool_use", ID: "call-2", Name: "edit_file"},
 		}},
 	}, true)
-	// 不带 fold 的 thinking（Claude Code）仍提升为 KindThought
+	// 原生 Claude 的推理块没有 fold，也要和前一步合在一起。
 	r.ApplyAssistant(Message{
 		ID: "m-3",
 		Content: Content{Blocks: []Block{
@@ -100,8 +100,8 @@ func TestFoldThinkingHistoryAndDefaultUnfolded(t *testing.T) {
 		}},
 	}, true)
 
-	if len(r.Items) != 4 {
-		t.Fatalf("items count = %d, want 4: %+v", len(r.Items), r.Items)
+	if len(r.Items) != 3 {
+		t.Fatalf("items count = %d, want 3: %+v", len(r.Items), r.Items)
 	}
 	if r.Items[0].Kind != KindWork || len(r.Items[0].Steps) != 2 || r.Items[0].Steps[1].Kind != StepThinking || r.Items[0].Steps[1].Text != "Target tests passed successfully." {
 		t.Fatalf("item[0] = %+v, want KindWork merging folded StepThinking", r.Items[0])
@@ -109,10 +109,10 @@ func TestFoldThinkingHistoryAndDefaultUnfolded(t *testing.T) {
 	if r.Items[1].Kind != KindAnswer || r.Items[1].Text != "测试全部通过，开始下一步。" {
 		t.Fatalf("item[1] = %+v, want KindAnswer", r.Items[1])
 	}
-	if r.Items[2].Kind != KindWork || len(r.Items[2].Steps) != 1 || r.Items[2].Steps[0].Kind != StepTool {
+	if r.Items[2].Kind != KindWork || len(r.Items[2].Steps) != 2 || r.Items[2].Steps[0].Kind != StepTool {
 		t.Fatalf("item[2] = %+v, want KindWork with tool step", r.Items[2])
 	}
-	if r.Items[3].Kind != KindThought || r.Items[3].Text != "先看一下构建脚本" {
-		t.Fatalf("item[3] = %+v, want KindThought for non-folded thinking", r.Items[3])
+	if r.Items[2].Steps[1].Kind != StepThinking || r.Items[2].Steps[1].Text != "先看一下构建脚本" {
+		t.Fatalf("未标记的推理块没有折叠：%+v", r.Items[2])
 	}
 }

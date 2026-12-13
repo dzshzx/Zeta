@@ -1,8 +1,16 @@
 [
   {
-    "kind": "thought",
-    "id": "m1:0",
-    "text": "想一想，完整的"
+    "kind": "work",
+    "id": "w:m1:0",
+    "steps": [
+      {
+        "kind": "thinking",
+        "id": "m1:0",
+        "text": "想一想，完整的",
+        "seconds": 2,
+        "started_at": 1000
+      }
+    ]
   },
   {
     "kind": "answer",
@@ -36,8 +44,16 @@
     "text": "开头接着说完"
   },
   {
-    "kind": "thought",
-    "id": "m2:1",
-    "text": "后面又想"
+    "kind": "work",
+    "id": "w:m2:1",
+    "steps": [
+      {
+        "kind": "thinking",
+        "id": "m2:1",
+        "text": "后面又想",
+        "seconds": 1,
+        "started_at": 5200
+      }
+    ]
   }
 ]

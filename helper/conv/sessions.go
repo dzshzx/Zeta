@@ -100,6 +100,7 @@ func (m *Manager) EndSession(session string) bool {
 // 对话没接着进程时，本包托管的进程也可能还在跑这个会话（见 Deps.Host.EndHosted；接回的还在等历史载完时也是这样），照样结束它：
 // 用户结束的是会话，不是这条连接。
 func (c *Conversation) end() bool {
+	c.finishWaitingSends(errClosed)
 	if c.proc != nil {
 		c.closeProcess(true)
 		return true

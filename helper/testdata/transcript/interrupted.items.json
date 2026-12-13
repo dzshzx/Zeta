@@ -88,18 +88,13 @@
         "title_args": {
           "name": ""
         }
-      }
-    ]
-  },
-  {
-    "kind": "thought",
-    "id": "m6:0",
-    "text": "还在想"
-  },
-  {
-    "kind": "work",
-    "id": "w:t8",
-    "steps": [
+      },
+      {
+        "kind": "thinking",
+        "id": "m6:0",
+        "text": "还在想",
+        "started_at": 100
+      },
       {
         "kind": "tool",
         "id": "t8",

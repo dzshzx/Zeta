@@ -331,6 +331,11 @@ func SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.Suba
 	hasPrompt := false
 	if startLine > 0 && path != "" {
 		hasPrompt = seedSubagentState(b, path, startLine)
+		for _, c := range b.items.calls {
+			for i := range c.views {
+				c.views[i].result = nil
+			}
+		}
 	}
 	b.tl.Events = nil
 	b.tl.Owners = nil

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.ToolLook
@@ -196,6 +197,40 @@ class ChatCoreImagesTest : ComposeUiTest() {
         compose.onNodeWithText("校对图片").performClick()
         compose.onNodeWithText("校对记录").assertDoesNotExist()
         images.assertCountEquals(1)
+    }
+
+    @Test fun editImagesStayInsideStep() = checkEditImages(false)
+
+    @Test fun editImagesStayInsideFilePreview() = checkEditImages(true)
+
+    private fun checkEditImages(preview: Boolean) {
+        val runtime = Fixtures.readyRuntime(app)
+        val step =
+            ToolStep(
+                "edit1",
+                "Edit",
+                null,
+                ToolStatus.Success,
+                "edited",
+                diff = FileDiff(true, emptyList(), "/w/a.png"),
+                images = listOf(InlineImage("edit:$tag", PNG)),
+                look = ToolLook("edit", "编辑图片"),
+            )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    if (preview) CollapsedFileChanges(listOf(step)) {} else WorkStepRow(step, null)
+                }
+            }
+        }
+        val images = compose.onAllNodesWithContentDescription(Strings.chatImage())
+        val header = compose.onNodeWithText(if (preview) "a.png" else "编辑图片")
+        images.assertCountEquals(0)
+        header.performClick()
+        awaitPicture()
+        images.assertCountEquals(1)
+        header.performClick()
+        images.assertCountEquals(0)
     }
 
     private companion object {

@@ -35,7 +35,6 @@ type liveBlock struct {
 	item    *Item
 	step    *Step
 	started int64
-	fold    bool
 }
 
 type stepRef struct {
@@ -141,14 +140,8 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 		r.Items = append(r.Items, it)
 		lb = &liveBlock{kind: b.Type, item: it}
 	case "thinking":
-		if !b.Fold && strings.TrimSpace(b.Thinking) != "" {
-			it := &Item{Kind: KindThought, ID: at, Text: b.Thinking, Streaming: true}
-			r.Items = append(r.Items, it)
-			lb = &liveBlock{kind: b.Type, item: it}
-			break
-		}
 		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true, StartedAt: now}
-		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now, fold: b.Fold}
+		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now}
 	case "tool_use", "server_tool_use":
 		id := b.ID
 		if id == "" {
@@ -183,14 +176,8 @@ func (r *Reducer) deltaBlock(e StreamEvent) {
 	switch {
 	case e.Delta.Type == "text_delta" && lb.kind == "text":
 		lb.item.Text += e.Delta.Text
-	case e.Delta.Type == "thinking_delta" && lb.kind == "thinking" && lb.step == nil:
-		lb.item.Text += e.Delta.Thinking
 	case e.Delta.Type == "thinking_delta" && lb.kind == "thinking":
 		lb.step.Text += e.Delta.Thinking
-		if !lb.fold && strings.TrimSpace(lb.step.Text) != "" {
-			r.toThought(lb)
-			return
-		}
 		lb.step.rev++
 	default:
 		return
@@ -203,7 +190,7 @@ func (r *Reducer) stopBlock(e StreamEvent, now int64) {
 	switch {
 	case lb == nil:
 		return
-	case lb.kind == "text", lb.kind == "thinking" && lb.step == nil:
+	case lb.kind == "text":
 		lb.item.Streaming = false
 		touch(lb.item)
 	case lb.kind == "thinking" && lb.step.Running:
@@ -281,54 +268,29 @@ func (r *Reducer) finalizeText(id string, b Block, lb *liveBlock, history bool) 
 	}
 }
 
+// 推理块只属于工作步骤。面向用户的进度说明和答复由 text 块提供。
 func (r *Reducer) finalizeThinking(id string, b Block, lb *liveBlock) {
-	switch {
-	case lb != nil && lb.step == nil:
-		if b.Thinking != "" {
-			lb.item.Text = b.Thinking
+	if lb == nil {
+		if strings.TrimSpace(b.Thinking) != "" {
+			r.appendStep(&Step{Kind: StepThinking, ID: r.nextID(id), Text: b.Thinking})
 		}
-		lb.item.Streaming = false
-		touch(lb.item)
-	case lb != nil:
-		if b.Thinking != "" {
-			lb.step.Text = b.Thinking
-		}
-		if !lb.fold && !b.Fold && strings.TrimSpace(b.Thinking) != "" {
-			touch(lb.item)
-			r.toThought(lb)
-			lb.item.Streaming = false
-			return
-		}
-		if b.Thinking != "" || lb.step.Running {
-			lb.step.Running = false
-			touchStep(lb.item, lb.step)
-		}
-	case lb == nil && strings.TrimSpace(b.Thinking) != "":
-		if b.Fold {
-			s := &Step{Kind: StepThinking, ID: r.nextID(id), Text: b.Thinking}
-			r.appendStep(s)
-			return
-		}
-		r.Items = append(r.Items, &Item{Kind: KindThought, ID: r.nextID(id), Text: b.Thinking})
+		return
+	}
+	if b.Thinking != "" {
+		lb.step.Text = b.Thinking
+	}
+	if b.Thinking != "" || lb.step.Running {
+		lb.step.Running = false
+		touchStep(lb.item, lb.step)
 	}
 }
 
-func (r *Reducer) toThought(lb *liveBlock) {
-	group, s := lb.item, lb.step
-	for i, x := range group.Steps {
-		if x == s {
-			group.Steps = append(group.Steps[:i], group.Steps[i+1:]...)
-			break
-		}
-	}
-	if len(group.Steps) == 0 {
-		r.Remove(group)
-	} else {
-		touch(group)
-	}
-	it := &Item{Kind: KindThought, ID: s.ID, Text: s.Text, Streaming: s.Running}
-	r.Items = append(r.Items, it)
-	lb.item, lb.step = it, nil
+// AddHookContext 将启动时注入的上下文收在步骤详情里。
+func (r *Reducer) AddHookContext(event, text string) {
+	s := &Step{Kind: StepTool, ID: r.nextID("hook"), Name: event, Status: ToolSuccess,
+		Look: Look{Icon: IconPuzzle, Title: event + " hook"}}
+	s.setResult(locales.M("noticeHookContext", "event", event, "text", text))
+	r.appendStep(s)
 }
 
 func (r *Reducer) finalizeServerToolResult(b Block, at int64) {

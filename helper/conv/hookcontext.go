@@ -5,13 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
-
-	"github.com/dzshzx/Zeta/helper/locales"
-	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // SessionStart hook 的附加上下文（hook 输出的 JSON 里的 hookSpecificOutput.additionalContext）：读历史时照会话记录里的
-// hook_additional_context 附件显示（helper/history.go 的 hookContext）；进程在跑时记录还没写，这里从输出里的 hook_response
+// hook_additional_context 附件显示（claudestore 的 hookContext）；进程在跑时记录还没写，这里从输出里的 hook_response
 // 得出同样的结果。Claude Code 什么时候跑 hook、什么时候写附件、哪些不再写，见 docs/claude-protocol.md
 // 「SessionStart hook 的附加上下文」。
 
@@ -40,9 +37,9 @@ func (p *process) collectHookContext(e event) {
 	p.hookHeld = p.hookHeld || e.HookName == "SessionStart:compact"
 }
 
-// showHookContext 在一轮开头（init）把攒着的附加上下文合成一条提示，加了时返回 true：这一轮的用户消息已在列表里，提示排在它后面。
-// 会话里已经有过的一段不再显示；这一次里几个 hook 给了同样的一段，Claude Code 各写一遍，这里也各显示一遍。
-// 历史还没载完时（定时任务不等历史载完就发消息）还不知道记录里有过哪些，等载完再显示（loadHistory）。
+// showHookContext 在一轮开头（init）把攒着的附加上下文合成一个步骤，排在这一轮的用户消息后面。
+// 会话里已经有过的一段不再显示；同一批次里重复的段也只保留一次。
+// 历史还没载完时还不知道记录里有过哪些，等载完再显示（loadHistory）。
 func (c *Conversation) showHookContext(p *process) bool {
 	if p.hookHeld {
 		return false
@@ -51,20 +48,19 @@ func (c *Conversation) showHookContext(p *process) bool {
 	if p.hookDue {
 		return false
 	}
-	var fresh, keys []string
+	var fresh []string
 	for _, text := range p.hookContext {
 		if key := HookContextKey(text); !c.hookSeen[key] {
-			keys = append(keys, key)
+			c.seenHookContext(key)
 			fresh = append(fresh, text)
 		}
 	}
-	c.seenHookContext(keys...)
 	p.hookContext = nil
 	text := strings.TrimSpace(strings.Join(fresh, "\n"))
 	if text == "" {
 		return false
 	}
-	addHookContext(c.r, "SessionStart", text)
+	c.r.AddHookContext("SessionStart", text)
 	return true
 }
 
@@ -85,8 +81,4 @@ func (c *Conversation) hookContextCompacted(p *process) {
 // hookContextCleared：/clear 换了新会话，它的记录是空的；原会话里 hook 给了、还没轮到显示的 Claude Code 也不带过来。
 func (c *Conversation) hookContextCleared(p *process) {
 	c.hookSeen, p.hookContext, p.hookHeld, p.hookDue = nil, nil, false, false
-}
-
-func addHookContext(r *transcript.Reducer, event, text string) {
-	r.AddNoticeMsg(locales.M("noticeHookContext", "event", event, "text", text), false).Text = ""
 }

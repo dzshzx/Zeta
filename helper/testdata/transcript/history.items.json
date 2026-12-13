@@ -11,9 +11,15 @@
     "uuid": "uuid-1"
   },
   {
-    "kind": "thought",
-    "id": "hhm-2-3",
-    "text": "历史里的思考"
+    "kind": "work",
+    "id": "w:hhm-2-3",
+    "steps": [
+      {
+        "kind": "thinking",
+        "id": "hhm-2-3",
+        "text": "历史里的思考"
+      }
+    ]
   },
   {
     "kind": "answer",

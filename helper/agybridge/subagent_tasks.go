@@ -144,9 +144,10 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 		return tr.name, shouldBump
 	}
 	tr.done = true
-	resText := toolResultText(tr, u.RawOutput)
+	tr.texts = []string{toolResultText(tr, u.RawOutput)}
+	tr.failed = u.Status == "failed"
+	b.emitToolResult(subagentID, u.ToolCallID, tr)
 	tr.rawInput, tr.texts, tr.images, tr.patch = nil, nil, nil, nil
-	b.Emit(bridgekit.ToolResultEvent(subagentID, u.ToolCallID, u.Status == "failed", resText))
 	return tr.name, shouldBump
 }
 
@@ -323,7 +324,7 @@ func (b *bridge) startResolvedSubagent(u *unresolvedSubagent, childID, output st
 		u.tr.texts = []string{output}
 	}
 	b.emitSubagentStarted(u.callID, u.tr)
-	b.emitToolResult(u.callID, u.tr)
+	b.emitToolResult("", u.callID, u.tr)
 	b.settleSubagentCall(u.tr, strings.Join(u.tr.texts, "\n"))
 }
 

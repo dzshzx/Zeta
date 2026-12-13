@@ -357,3 +357,75 @@ func TestFirstUserPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestImageViewUsesRecordedOutput(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "changed.png")
+	if err := os.WriteFile(path, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const second = "AAAA"
+	output := model(`{"type":"custom_tool_call_output","call_id":"c","output":[{"type":"input_image","image_url":"data:image/png;base64,` + png1 + `"},{"type":"input_text","text":"ok"},{"type":"input_image","image_url":"data:image/png;base64,` + second + `"}]}`)
+	file := rollout(t, Dir(dir), testSID1, 0, meta(testSID1, ""),
+		model(`{"type":"custom_tool_call","call_id":"c","name":"exec","input":"view()"}`),
+		item(`{"type":"ImageView","id":"v1","path":"file://`+path+`"}`),
+		item(`{"type":"ImageView","id":"v2","path":"file://`+path+`.gone.png"}`), output)
+	tl, err := ReadTimeline(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tl.Events) != 4 {
+		t.Fatalf("步骤重复：%v", outline(tl.Events))
+	}
+	for i, want := range []string{png1, second} {
+		images := tl.Events[2*i+1].Message.Content.Blocks[0].Content.Blocks
+		if len(images) != 1 {
+			t.Fatalf("图片丢失：%v", outline(tl.Events))
+		}
+		if _, data, err := ReadSessionImage(file, images[0].Ref); err != nil || data != want {
+			t.Fatalf("图 %d 取回 %q, %v", i, data, err)
+		}
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, _ := SubagentChunkEvents(file, []byte(strings.SplitAfter(string(raw), "\n")[4]), 4)
+	if len(events) != 2 || events[1].Message.Content.Blocks[0].Content.Blocks[0].Ref != "4.1" {
+		t.Fatalf("分段读取时没有更新旧步骤：%+v", events)
+	}
+}
+
+func TestLegacyUserImage(t *testing.T) {
+	file := rollout(t, Dir(t.TempDir()), testSID1, 0, [2]string{"session_meta", `{"id":"` + testSID1 + `"}`},
+		model(`{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,`+png1+`"}]}`))
+	tl, err := ReadTimeline(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOutline(t, tl.Events, "图 1.0")
+}
+
+func TestImageViewAvoidsAmbiguousOutput(t *testing.T) {
+	for _, tc := range []struct {
+		calls int
+		views int
+	}{{2, 1}, {1, 2}} {
+		dir := t.TempDir()
+		lines := [][2]string{meta(testSID1, "")}
+		for i := range tc.calls {
+			lines = append(lines, model(fmt.Sprintf(`{"type":"custom_tool_call","call_id":"c%d","name":"exec","input":"run()"}`, i)))
+		}
+		for i := range tc.views {
+			lines = append(lines, item(fmt.Sprintf(`{"type":"ImageView","id":"v%d","path":"file://%s/missing.png"}`, i, dir)))
+		}
+		lines = append(lines, model(`{"type":"custom_tool_call_output","call_id":"c0","output":[{"type":"input_image","image_url":"data:image/png;base64,`+png1+`"}]}`))
+		tl, err := ReadTimeline(rollout(t, Dir(dir), testSID1, 0, lines...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(outline(tl.Events), "\n"); strings.Contains(got, "图") || len(tl.Events) != 2*tc.views {
+			t.Fatalf("不能确定归属的图片被分给了步骤：%s", got)
+		}
+	}
+}

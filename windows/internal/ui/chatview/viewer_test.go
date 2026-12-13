@@ -162,6 +162,9 @@ func TestImageViewerOfToolImages(t *testing.T) {
 	}
 	uitest.Click(t, tt, "读取 a.png")
 	settleImages(ch, tt)
+	if strings.Count(strings.Join(tt.Texts(), "\n"), "/a.png") != 1 {
+		t.Fatalf("展开后路径只应出现在文件栏：%q", tt.Texts())
+	}
 	if err := tt.Click("图片无法显示"); err != nil {
 		t.Fatal(err)
 	}

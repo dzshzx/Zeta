@@ -27,11 +27,19 @@ func (h *harness) shown() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for i, it := range h.client(1).items {
-		if m := it.(map[string]any); m["code"] == "noticeHookContext" {
-			args, _ := m["args"].(map[string]any)
+		m := it.(map[string]any)
+		if m["kind"] != "work" {
+			continue
+		}
+		for _, raw := range m["steps"].([]any) {
+			step := raw.(map[string]any)
+			if step["result_code"] != "noticeHookContext" {
+				continue
+			}
+			args := step["result_args"].(map[string]any)
 			out[i] = "hook:" + args["text"].(string)
-			if args["event"] != "SessionStart" || m["text"] != nil && m["text"] != "" {
-				h.t.Errorf("提示的事件名或文字不对：%v", m)
+			if args["event"] != "SessionStart" || m["text"] != nil {
+				h.t.Errorf("附加上下文必须留在步骤里：%v", m)
 			}
 		}
 	}
@@ -148,18 +156,18 @@ func TestHookContextWaitsForHistory(t *testing.T) {
 	h.historyHold = make(chan struct{})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "新问题"})
-	l := h.link(0)
-	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("仓库信息")),
-		hookResponse("SessionStart:resume", hookContextOutput("这次新给的")), initLine("s1"))
-	h.expectShown("user:新问题")
+	wait := h.sendWhileLoading("新问题")
 	close(h.historyHold)
+	if _, err := wait(); err != nil {
+		t.Fatal(err)
+	}
 	waitLoaded(t, h, c)
+	h.feed(c, h.link(0), hookResponse("SessionStart:resume", hookContextOutput("仓库信息")),
+		hookResponse("SessionStart:resume", hookContextOutput("这次新给的")), initLine("s1"))
 	h.expectShown("user:旧问题", "hook:仓库信息", "user:新问题", "hook:这次新给的")
 }
 
-// 同一次里几个 hook 给了同样的一段：Claude Code 各写一遍（helper/tests/contract/hookcontext），这里也各显示一遍；
-// 之后再给才不显示。
+// 同一批次和恢复会话时重复注入的内容都只保留一份。
 func TestHookContextSameTextInOneRun(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -167,13 +175,13 @@ func TestHookContextSameTextInOneRun(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("重复")),
 		hookResponse("SessionStart:startup", hookContextOutput("重复")), initLine("s1"), resultOK)
-	h.expectShown("user:一", "hook:重复\n重复")
+	h.expectShown("user:一", "hook:重复")
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 	h.feed(c, h.link(1), hookResponse("SessionStart:resume", hookContextOutput("重复")), initLine("s1"))
-	h.expectShown("user:一", "hook:重复\n重复", "user:二")
+	h.expectShown("user:一", "hook:重复", "user:二")
 }
 
 func TestHookContextAfterClear(t *testing.T) {
@@ -245,8 +253,10 @@ func TestHookContextSeenInFork(t *testing.T) {
 	var hooks []string
 	_, _ = b.Call(func() (any, error) {
 		for _, it := range b.r.Items {
-			if it.Code == "noticeHookContext" {
-				hooks = append(hooks, it.Args["text"].(string))
+			for _, step := range it.Steps {
+				if step.ResultCode == "noticeHookContext" {
+					hooks = append(hooks, step.ResultArgs["text"].(string))
+				}
 			}
 		}
 		return nil, nil

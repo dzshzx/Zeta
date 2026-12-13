@@ -85,7 +85,7 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 		for _, s := range slices.Backward(it.Steps) {
 			if s.Kind == items.Tool && s.ID == stepID {
 				if len(s.Input) > 0 {
-					return transcript.PresentToolMap(s.Name, s.Input, lang).Detail, true
+					return transcript.PresentToolMap(s.Name, s.Input, lang).StepDetail(s.Name), true
 				}
 				return "", false
 			}
