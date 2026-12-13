@@ -224,3 +224,47 @@ func TestGenerateSessionTitleCancelledByManualRename(t *testing.T) {
 		t.Fatalf("thread/name/set 调用异常：%v", setCalls)
 	}
 }
+
+func TestGenerateSessionTitleFailClosedOnConfigReadErrorAndRenameSessionGuard(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	ephemeralStarted := false
+	h.srv.on("thread/start", func(id, raw json.RawMessage) {
+		var p map[string]any
+		_ = json.Unmarshal(raw, &p)
+		if eph, _ := p["ephemeral"].(bool); eph {
+			ephemeralStarted = true
+			h.srv.reply(id, map[string]any{"thread": map[string]any{"id": "thr-title"}})
+			return
+		}
+		h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": "thr-1"}})
+	})
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "排查问题"}})
+	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+
+	// config/read 失败时必须 fail-closed，不启动临时线程。
+	h.srv.on("config/read", func(id, _ json.RawMessage) {
+		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "config unavailable"}})
+	})
+	resp := h.controlReply("gen-fail-closed", map[string]any{
+		"subtype":     "generate_session_title",
+		"description": "排查问题",
+		"persist":     true,
+	})
+	body, _ := resp["response"].(map[string]any)
+	if ephemeralStarted || body["title"] != "" {
+		t.Fatalf("config/read 失败未 fail-closed：ephemeralStarted=%v resp=%v", ephemeralStarted, resp)
+	}
+
+	// rename_session 传入不匹配的 session_id 必须返回错误而非静默成功。
+	if r := h.controlReply("ren-mismatch", map[string]any{
+		"subtype":    "rename_session",
+		"title":      "误改标题",
+		"session_id": "other-thread",
+	}); r["subtype"] != "error" {
+		t.Fatalf("session_id 不匹配应报错：%v", r)
+	}
+}

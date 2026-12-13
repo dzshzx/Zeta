@@ -42,9 +42,16 @@ func (m *Manager) RenameSession(session, title string) (written string, open boo
 	select {
 	case res := <-plan.pending:
 		if res.dropped {
-			// 等待期间进程退出了，降级为直接写盘，避免进程刚巧退出导致改名失败。
-			v, err := c.Call(func() (any, error) { return c.renameDisk(title) })
-			if errors.Is(err, errClosed) {
+			// 等待期间进程退出了：仅在仍是原会话时降级为直接写盘，若期间 /clear 已切换会话则交回调用方按原 session 写盘。
+			var sameSession bool
+			v, err := c.Call(func() (any, error) {
+				if c.session != plan.session {
+					return "", nil
+				}
+				sameSession = true
+				return c.renameDisk(title)
+			})
+			if errors.Is(err, errClosed) || !sameSession {
 				return "", false, nil
 			}
 			if err != nil {

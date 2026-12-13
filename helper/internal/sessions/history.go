@@ -148,11 +148,17 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		SwitchedModel: SwitchedModel(t),
 		HookSeen:      t.HookSeen,
 	}
-	// 例如点击通知时列表还没到。用整份记录的首句，不能取当前页的第一条。
+	// 例如点击通知时列表还没到。用整份记录的首句，不能取当前页的第一条；标题与自定义标记用全量 TitleInfo，避免超 128 KiB 记录漏扫中间段 custom-title。
 	if req.NeedTitle || (!req.Paging && req.Cwd == "") {
+		if req.NeedTitle {
+			res.Title, res.TitleCustom = rec.TitleInfo()
+		}
 		if summary, ok, err := rec.Summarize(nil); err == nil && ok {
 			if req.NeedTitle {
-				res.Title, res.TitleCustom, res.Preview = summary.Title, summary.TitleCustom, summary.Preview
+				if res.Title == "" {
+					res.Title, res.TitleCustom = summary.Title, summary.TitleCustom
+				}
+				res.Preview = summary.Preview
 			}
 			if cwd, _ := summary.Cwd.(string); req.Cwd == "" && filepath.IsAbs(cwd) {
 				res.Cwd = cwd

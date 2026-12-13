@@ -558,4 +558,17 @@ INSERT INTO threads (id, name, title) VALUES
 	if err != nil || strings.TrimSpace(string(out)) != "更新后标题" {
 		t.Fatalf("Rename 未同步 state_5.sqlite：out=%q err=%v", string(out), err)
 	}
+
+	// 后追加的空 thread_name 必须覆盖清空前序记录与 SQLite 中的旧名。
+	f, err := os.OpenFile(IndexPath(codexDir), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"id":"` + testSID1 + `","thread_name":"","updated_at":"2026-12-13T00:00:00Z"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if got := ReadTitle(codexDir, testSID1); got != "" {
+		t.Fatalf("空 thread_name 未覆盖清空旧标题：got %q", got)
+	}
 }

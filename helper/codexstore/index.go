@@ -62,18 +62,21 @@ func IndexStamp(codexDir string) string {
 		wal.Exists, wal.Size, wal.MtimeNs)
 }
 
-func readSQLiteNames(dbPath string) map[string]string {
+func readSQLiteNames(dbPath string) (map[string]string, bool) {
 	const query = "SELECT id, COALESCE(name,'') AS name FROM threads WHERE COALESCE(name,'') <> '';"
 	out, ok := fsutil.QuerySQLiteJSON(dbPath, query)
-	if !ok || len(out) == 0 {
-		return nil
+	if !ok {
+		return nil, false
+	}
+	if len(out) == 0 {
+		return map[string]string{}, true
 	}
 	var rows []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	}
 	if json.Unmarshal(out, &rows) != nil {
-		return nil
+		return nil, false
 	}
 	names := make(map[string]string, len(rows))
 	for _, r := range rows {
@@ -81,7 +84,7 @@ func readSQLiteNames(dbPath string) map[string]string {
 			names[id] = name
 		}
 	}
-	return names
+	return names, true
 }
 
 func readIndexFile(idxPath string) map[string]string {
@@ -100,9 +103,8 @@ func readIndexFile(idxPath string) map[string]string {
 		}
 		var e indexEntry
 		if json.Unmarshal([]byte(line), &e) == nil && e.ID != "" {
-			if name := strings.TrimSpace(e.ThreadName); name != "" {
-				out[e.ID] = name
-			}
+			// 保留空串覆盖，确保后追加的空 thread_name 能清空前序记录或 SQLite 中的旧名。
+			out[e.ID] = strings.TrimSpace(e.ThreadName)
 		}
 	}
 	return out
@@ -151,14 +153,24 @@ func ReadIndex(codexDir string) map[string]string {
 		return prev.merged
 	}
 
-	var dbTitles map[string]string
+	var (
+		dbTitles  map[string]string
+		cachedDB  = dbSig
+		cachedWAL = walSig
+	)
 	switch {
 	case !dbSig.Exists:
 		dbTitles = nil
 	case hasPrev && prev.db == dbSig && prev.wal == walSig:
 		dbTitles = prev.dbTitles
 	default:
-		dbTitles = readSQLiteNames(stateDBPath(codexDir))
+		var ok bool
+		dbTitles, ok = readSQLiteNames(stateDBPath(codexDir))
+		if !ok {
+			// 查询临时失败时不固化 (dbSig, walSig) 缓存键，避免永久锁死在失败结果上。
+			cachedDB = fsutil.FileStat{}
+			cachedWAL = fsutil.FileStat{}
+		}
 	}
 
 	var idxTitles map[string]string
@@ -174,12 +186,17 @@ func ReadIndex(codexDir string) map[string]string {
 	merged := make(map[string]string, len(dbTitles)+len(idxTitles))
 	maps.Copy(merged, dbTitles)
 	maps.Copy(merged, idxTitles)
+	for id, name := range merged {
+		if name == "" {
+			delete(merged, id)
+		}
+	}
 
 	indexCacheMu.Lock()
 	indexCache[codexDir] = cachedIndex{
 		idx:       idxSig,
-		db:        dbSig,
-		wal:       walSig,
+		db:        cachedDB,
+		wal:       cachedWAL,
 		idxTitles: idxTitles,
 		dbTitles:  dbTitles,
 		merged:    merged,

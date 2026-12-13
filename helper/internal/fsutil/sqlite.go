@@ -25,8 +25,9 @@ func SQLite3Path() string {
 	return sqliteBinPath
 }
 
-// QuoteSQL 对 SQL 单引号字面量内容做转义。
+// QuoteSQL 清理可能破坏 sqlite3 CLI 逐行解析的 NUL 与换行控制字符，并对单引号做 SQL 字面量转义。
 func QuoteSQL(s string) string {
+	s = strings.NewReplacer("\x00", "", "\r", " ", "\n", " ").Replace(s)
 	return strings.ReplaceAll(s, "'", "''")
 }
 
@@ -38,7 +39,7 @@ func QuerySQLiteJSON(dbPath, query string) ([]byte, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, sqliteBin, "-readonly", "-json", dbPath, query).Output()
+	out, err := exec.CommandContext(ctx, sqliteBin, "-cmd", ".timeout 3000", "-readonly", "-json", dbPath, query).Output()
 	if err != nil {
 		return nil, false
 	}
@@ -58,6 +59,6 @@ func ExecSQLite(dbPath, sql string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, sqliteBin, dbPath)
-	cmd.Stdin = strings.NewReader(".bail off\n" + sql + "\n")
+	cmd.Stdin = strings.NewReader(".bail off\n.timeout 3000\n" + sql + "\n")
 	_ = cmd.Run()
 }

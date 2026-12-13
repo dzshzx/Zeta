@@ -113,6 +113,8 @@ type bridge struct {
 	noticed      map[string]bool
 	titleThreads map[string]*titleThread
 	titleCancel  context.CancelFunc
+	titleGenSeq  uint64
+	nameSetMu    sync.Mutex
 }
 
 var bridgeCapabilities = []string{"step_inject_non_cancellable_v1"}
@@ -457,6 +459,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		Model        string          `json:"model"`
 		Mode         string          `json:"mode"`
 		Title        string          `json:"title"`
+		SessionID    string          `json:"session_id"`
 		Description  string          `json:"description"`
 		Persist      bool            `json:"persist"`
 		MessageUUID  string          `json:"message_uuid"`
@@ -508,7 +511,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		b.queue.Cancel(req.MessageUUID, b.Emit)
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	case "rename_session":
-		b.controlRename(reqID, req.Title)
+		b.AfterConfigOnLoop(func() { b.controlRename(reqID, req.Title, req.SessionID) })
 	case "generate_session_title":
 		b.controlGenerateSessionTitle(reqID, req.Description, req.Persist)
 	case "end_session":
@@ -757,17 +760,23 @@ func (b *bridge) handleSteerReplyLocked(t *turnState, next *queuedSteer, tid str
 	b.pumpSteersLocked(t)
 }
 
-func (b *bridge) controlRename(reqID, title string) {
+func (b *bridge) controlRename(reqID, title, reqSessionID string) {
+	b.titleGenSeq++
 	b.cancelTitleGenLocked()
 	name := strings.TrimSpace(title)
+	if name == "" {
+		b.ReplyControlError(reqID, "empty title")
+		return
+	}
 	sid := b.SessionID()
-	if sid == "" || name == "" {
-		b.title = name
-		b.ReplyControlSuccess(reqID, map[string]any{})
+	if sid == "" || (reqSessionID != "" && reqSessionID != sid) {
+		b.ReplyControlError(reqID, "session unavailable for rename")
 		return
 	}
 	go func() {
+		b.nameSetMu.Lock()
 		_, err := b.rpc.Call("thread/name/set", map[string]any{"threadId": sid, "name": name})
+		b.nameSetMu.Unlock()
 		b.PostToLoop(func() {
 			if err != nil {
 				b.ReplyControlError(reqID, err.Error())

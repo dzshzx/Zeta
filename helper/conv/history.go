@@ -237,7 +237,7 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 	c.do(func() {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
-		if needTitle && c.session == c.openedSession {
+		if err == nil && needTitle && c.session == c.openedSession {
 			c.applyLoadedTitle(res.Title, res.TitleCustom, res.Preview)
 		}
 		if c.session == c.openedSession {
