@@ -17,15 +17,22 @@ func TestParseArgsAndBuildACPArgs(t *testing.T) {
 		"--add-dir", "/extra/two with space",
 		"--sandbox",
 	})
-	got := buildACPArgs(opts.ExtraDirs, opts.Agent, opts.Sandbox)
+	got := buildACPArgs(opts.ExtraDirs, opts.Agent, opts.Sandbox, "http://127.0.0.1:43210")
 	want := []string{
-		"acp", "--process-per-session",
+		"acp", "--process-per-session", "--disable-telemetry",
+		"--cloud_code_endpoint=http://127.0.0.1:43210",
 		"--add-dir", "/extra/one",
 		"--add-dir", "/extra/two with space",
 		"--agent", "reviewer",
 		"--sandbox",
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("buildACPArgs = %v, want %v", got, want)
+		t.Fatalf("buildACPArgs(with endpoint) = %v, want %v", got, want)
+	}
+
+	gotNoEndpoint := buildACPArgs(nil, "", false, "")
+	wantNoEndpoint := []string{"acp", "--process-per-session", "--disable-telemetry"}
+	if !slices.Equal(gotNoEndpoint, wantNoEndpoint) {
+		t.Fatalf("buildACPArgs(empty endpoint) = %v, want %v", gotNoEndpoint, wantNoEndpoint)
 	}
 }

@@ -55,8 +55,11 @@ func acpClientConfig(onNotify func(string, json.RawMessage), onReq func(json.Raw
 	}
 }
 
-func buildACPArgs(extraDirs []string, agent string, sandbox bool) []string {
-	args := []string{"acp", "--process-per-session"}
+func buildACPArgs(extraDirs []string, agent string, sandbox bool, cloudCodeEndpoint string) []string {
+	args := []string{"acp", "--process-per-session", "--disable-telemetry"}
+	if cloudCodeEndpoint != "" {
+		args = append(args, "--cloud_code_endpoint="+cloudCodeEndpoint)
+	}
 	for _, d := range extraDirs {
 		if d != "" {
 			args = append(args, "--add-dir", d)
@@ -71,13 +74,13 @@ func buildACPArgs(extraDirs []string, agent string, sandbox bool) []string {
 	return args
 }
 
-func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbox bool, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*bridgekit.Client, error) {
+func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbox bool, cloudCodeEndpoint string, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*bridgekit.Client, error) {
 	if agyBin == "" {
 		agyBin = "agy"
 	}
 	return bridgekit.StartClient(bridgekit.StartConfig{
 		Bin:    harnessdef.LookCLI(agyBin, home),
-		Args:   buildACPArgs(extraDirs, agent, sandbox),
+		Args:   buildACPArgs(extraDirs, agent, sandbox, cloudCodeEndpoint),
 		Cwd:    cwd,
 		Home:   home,
 		Env:    []string{"BROWSER=true"},

@@ -275,7 +275,13 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmpHome, ".local", "state"))
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 
-	acp, err := startACP(agyBin, tmpHome, tmpHome, nil, "", false, io.Discard, nil, nil)
+	proxy, err := startCloudCodeProxy("")
+	if err != nil {
+		t.Fatalf("startCloudCodeProxy: %v", err)
+	}
+	defer proxy.Close()
+
+	acp, err := startACP(agyBin, tmpHome, tmpHome, nil, "", false, proxy.URL(), io.Discard, nil, nil)
 	if err != nil {
 		t.Fatalf("startACP: %v", err)
 	}
