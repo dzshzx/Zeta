@@ -297,7 +297,7 @@ func (a *Page) mcpRow(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPSe
 	row.Children(func() {
 		widget.StatusDot(c, mcpTone(srv.Status), widget.StatusDotMD)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, srv.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…")
+			ui.Text(c, srv.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Bold).TextColor(k.Text).SingleLine().Ellipsis("…")
 			if srv.Status == "failed" && srv.Summary != "" {
 				widget.InlineError(c, srv.Summary).MaxLines(3).Ellipsis("…")
 			} else if srv.Summary != "" {

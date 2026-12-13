@@ -40,7 +40,7 @@ func codeBlockFor(opts *markdown.Options, getWrap func() bool, setWrap func(bool
 		copiedAt := ui.Local(box, codeCopyKey{}, func() time.Time { return time.Time{} })
 		box.Children(func() {
 			ui.Row(c).MinHeight(36).Padding(6, 6, 6, 14).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, b.Language).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Secondary).Unselectable()
+				ui.Text(c, b.Language).Font(widget.Mono).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Unselectable()
 				ui.Spacer(c)
 				wrapLabel := locales.ChatWrapLines()
 				if wrapped {

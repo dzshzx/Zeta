@@ -154,7 +154,7 @@ func slashRow(c *ui.Context, cmd chat.Command, trigger string, chosen bool) ui.E
 	widget.Surface{Shape: widget.ShapeComposer.Inner(10), Fill: fill}.Paint(row)
 	row.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, prefix).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(k.PrimaryText).SingleLine().Shrink(0)
+			ui.Text(c, prefix).FontSize(widget.SizeBodyM).FontWeight(widget.Bold).TextColor(k.PrimaryText).SingleLine().Shrink(0)
 			if cmd.ArgumentHint != "" {
 				ui.Text(c, cmd.ArgumentHint).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").
 					Shrink(1).MinWidth(0)

@@ -50,7 +50,7 @@ func (m *Menu) Separator() {
 
 // Heading 加一组的小标题（「模式」「工具放行」这种）：小号灰字，和菜单项的字左对齐，点不了，键盘也不停在它上面。
 func (m *Menu) Heading(text string) {
-	ui.Text(m.c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(Of(m.c).Secondary).Padding(6, 14, 2, 14).SingleLine()
+	ui.Text(m.c, text).FontSize(SizeBodyXS).TextColor(Of(m.c).Secondary).Padding(6, 14, 2, 14).SingleLine()
 }
 
 // CheckEntry 是可勾选的一项：名字下面一行副文字（可以没有），On 时右边打勾，Disabled 时灰着点不了。

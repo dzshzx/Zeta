@@ -6,7 +6,8 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// 界面字号（单位 DIP）。字重：Medium 是 500，SemiBold 是 600，Bold 是 700。
+// 界面字号（单位 DIP）。Windows 系统中文（微软雅黑）仅支持常规 400 与粗体 700，
+// 强调统一使用 Bold（700），避免 500/600 引发中英文粗细不一致。
 const (
 	SizeHeadlineM  = 20 // 侧栏的 Zeta
 	SizeHeadlineS  = 18 // 对话框标题、小顶栏标题
@@ -16,8 +17,6 @@ const (
 	SizeBodyM      = 14 // 行尾的值、按钮
 	SizeBodyS      = 13 // 副标题、说明
 	SizeBodyXS     = 12 // 分组标题、小字
-	Medium         = 500
-	SemiBold       = 600
 	Bold           = 700
 )
 
@@ -36,7 +35,7 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 		// mygo markdown.View 的勾选框对勾固定画成白色，深色下 k.Primary（#EDEDED）会白底白勾不可见，改用中灰底保对比度。
 		checkbox = k.Quaternary
 	}
-	return markdown.Theme{
+	th := markdown.Theme{
 		FontSize: fontSize, LineHeight: 25.0 / 16 / 1.17, CodeFont: Mono, CodeLineHeight: 20.0 / 13 / 1.17,
 		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: Bold,
 		CodeBackground: k.CodeEdge, CodeSize: 0.85, BlockSpacing: 0.7, ItemSpacing: 0.3,
@@ -44,6 +43,15 @@ func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
 		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: RadiusCard, CodeBlockPadding: 14.0 / fontSize,
 		Checkbox: checkbox,
 	}
+	headingSizes := [6]float32{1.6, 1.35, 1.15, 1, 0.95, 0.9}
+	for i := range th.Headings {
+		color := k.Text
+		if i == 5 {
+			color = k.Secondary
+		}
+		th.Headings[i] = markdown.HeadingStyle{Size: headingSizes[i], Weight: Bold, Color: color, Top: 1.4, Bottom: 0.55}
+	}
+	return th
 }
 
 // EditorTheme 返回适配桌面配色的 Diff/编辑器主题，bg 非零时覆盖背景色（如 NestedBlock）。

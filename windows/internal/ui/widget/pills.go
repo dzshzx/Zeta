@@ -25,7 +25,11 @@ func FilterChip(c *ui.Context, label string, selected bool) ui.Element {
 	}
 	b.Background(fill)
 	b.Children(func() {
-		ui.Text(c, label).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(ink).SingleLine()
+		weight := 0
+		if selected {
+			weight = Bold
+		}
+		ui.Text(c, label).FontSize(SizeBodyXS).FontWeight(weight).TextColor(ink).SingleLine()
 	})
 	return b
 }
@@ -35,7 +39,7 @@ func Badge(c *ui.Context, text string, tone StatusTone) ui.Element {
 	k := Of(c)
 	return ui.Box(c).Radius(RadiusPill).Padding(2, 8).Background(StatusFill(k, tone)).Border(1, StatusEdge(k, tone)).
 		Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(StatusTextColor(k, tone)).SingleLine()
+		ui.Text(c, text).FontSize(SizeBodyXS).TextColor(StatusTextColor(k, tone)).SingleLine()
 	})
 }
 
@@ -44,7 +48,7 @@ func Tag(c *ui.Context, text string, tone StatusTone) ui.Element {
 	k := Of(c)
 	return Surface{Shape: ShapeMicro, Fill: StatusFill(k, tone), Edge: StatusEdge(k, tone)}.Paint(ui.Box(c)).
 		Padding(2, 6).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(StatusTextColor(k, tone)).SingleLine()
+		ui.Text(c, text).FontSize(SizeBodyXS).TextColor(StatusTextColor(k, tone)).SingleLine()
 	})
 }
 
@@ -84,6 +88,6 @@ func floatingButtonContent(c *ui.Context, k *Colors, icon *ui.SVG, label string)
 		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(k.Text).Shrink(0)
 	}
 	if label != "" {
-		ui.Text(c, label).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(k.Text).SingleLine()
+		ui.Text(c, label).FontSize(SizeBodyXS).TextColor(k.Text).SingleLine()
 	}
 }

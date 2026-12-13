@@ -34,7 +34,7 @@ func ErrorRow(l *List, title, detail string, onRetry func()) {
 		ui.Row(c).FillWidth().Padding(4, 0).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, IconWarning).Size(18, 18).TextColor(k.Error).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, title).FontSize(SizeBodyM).FontWeight(Medium).TextColor(k.Text)
+				ui.Text(c, title).FontSize(SizeBodyM).FontWeight(Bold).TextColor(k.Text)
 				if detail != "" {
 					ui.Text(c, detail).FontSize(SizeBodyS).LineHeight(1.4).TextColor(k.Secondary).Selectable()
 				}
@@ -52,7 +52,7 @@ func PageMessage(c *ui.Context, title, detail string, actionLabel string, onActi
 	var btn ui.Element
 	ui.Column(c).Fill().Center().Padding(24).Gap(8).Children(func() {
 		if title != "" {
-			ui.Text(c, title).FontSize(SizeBodyM).FontWeight(Medium).TextColor(k.Text).TextAlign(ui.Center)
+			ui.Text(c, title).FontSize(SizeBodyM).FontWeight(Bold).TextColor(k.Text).TextAlign(ui.Center)
 		}
 		if detail != "" {
 			ui.Text(c, detail).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).TextAlign(ui.Center).MaxWidth(420)

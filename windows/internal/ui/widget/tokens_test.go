@@ -84,3 +84,18 @@ func testProgressBarAccess(t *testing.T) {
 		t.Fatalf("ProgressBar 无障碍进度异常: ok=%v now=%v", ok, bar.Now)
 	}
 }
+
+func TestMarkdownBaseThemeWeights(t *testing.T) {
+	tt := tester.New(func(c *ui.Context) {
+		th := widget.MarkdownBaseTheme(c, 0)
+		if th.StrongWeight != widget.Bold {
+			t.Errorf("StrongWeight = %d，期望 %d", th.StrongWeight, widget.Bold)
+		}
+		for i, h := range th.Headings {
+			if h.Weight != widget.Bold {
+				t.Errorf("Headings[%d].Weight = %d，期望 %d", i, h.Weight, widget.Bold)
+			}
+		}
+	}, 200, 100)
+	tt.Frame()
+}

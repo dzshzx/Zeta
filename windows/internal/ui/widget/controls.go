@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 按钮是胶囊（照 ChatGPT）：主按钮黑底白字（深色里白底黑字），次按钮透明底一圈细边，危险操作红底白字。尺寸是桌面的：大的最少 32 高、字 14 Medium，
-// 小的最少 28 高、字 13 Medium；鼠标点，不按手指的触控尺寸放大。不能点时整个变淡。
+// 按钮是胶囊（照 ChatGPT）：主按钮黑底白字（深色里白底黑字），次按钮透明底一圈细边，危险操作红底白字。尺寸是桌面的：大的最少 32 高、字 14，
+// 小的最少 28 高、字 13；鼠标点，不按手指的触控尺寸放大。不能点时整个变淡。
 
 // ButtonOption 配置按钮的可选尺寸参数，消除各业务页对按钮链式覆写 .MinHeight 的散装写法。
 type ButtonOption func(*buttonConfig)
@@ -113,7 +113,7 @@ func button(c *ui.Context, label string, kind buttonKind, large bool, opts ...Bu
 	if edge.A > 0 {
 		b.Border(1, edge)
 	}
-	b.Children(func() { ui.Text(c, label).FontSize(size).FontWeight(Medium).TextColor(text).SingleLine() })
+	b.Children(func() { ui.Text(c, label).FontSize(size).TextColor(text).SingleLine() })
 	return b
 }
 
@@ -175,7 +175,7 @@ func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, co
 		if copied {
 			ui.Icon(c, icon).Size(14, 14).TextColor(k.Primary).Shrink(0)
 		}
-		ui.Text(c, shown).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.Text).SingleLine()
+		ui.Text(c, shown).FontSize(SizeBodyS).TextColor(k.Text).SingleLine()
 	})
 	return b
 }
@@ -346,7 +346,7 @@ func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 		if icon != nil {
 			ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
 		}
-		ui.Text(c, label).FontSize(SizeBodyM).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).
+		ui.Text(c, label).FontSize(SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).
 			MaxWidth(180)
 		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
@@ -483,15 +483,17 @@ func Segmented(c *ui.Context, key, name string, selected *int, labels ...string)
 				s.Cursor(ui.CursorPointer)
 			}
 			var fill ui.Color
+			weight := 0
 			if i == *selected {
 				fill = selectedFill
 				ControlShadow(s, k)
 				color = k.Text
+				weight = Bold
 			} else if !s.IsDisabled() && s.Hovered() {
 				color = k.Text
 			}
 			Surface{Shape: ShapeCompact, Fill: fill}.Paint(s)
-			s.Children(func() { ui.Text(c, label).FontSize(SizeBodyS).FontWeight(Medium).TextColor(color).SingleLine() })
+			s.Children(func() { ui.Text(c, label).FontSize(SizeBodyS).FontWeight(weight).TextColor(color).SingleLine() })
 		}
 	})
 	return track.Changed()
@@ -518,7 +520,7 @@ func TabBar(c *ui.Context, active int, items []TabItem, onSelect func(int)) {
 			weight := 0
 			if selected {
 				ink = k.Text
-				weight = Medium
+				weight = Bold
 			}
 			b := ui.ButtonBase(c.Key("tab/"+key)).Label(item.Label).Padding(10, 12).Gap(6).AlignItems(ui.Center).
 				Cursor(ui.CursorPointer).Shrink(0)
@@ -532,7 +534,7 @@ func TabBar(c *ui.Context, active int, items []TabItem, onSelect func(int)) {
 				if item.Count > 0 {
 					ui.Box(c).MinWidth(18).Height(18).Padding(0, 5).Radius(RadiusPill).Background(k.Chip).
 						Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, itoa(item.Count)).FontSize(SizeBodyXS).FontWeight(Medium).FontFeatures("tnum").
+						ui.Text(c, itoa(item.Count)).FontSize(SizeBodyXS).FontFeatures("tnum").
 							TextColor(k.Secondary).SingleLine()
 					})
 				}
