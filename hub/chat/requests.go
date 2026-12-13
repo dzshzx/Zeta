@@ -226,7 +226,7 @@ func (c *Conversation) Close(ctx context.Context) error {
 	if prevSession == "" {
 		prevSession = c.spec.Session
 	}
-	c.connected, c.opened, c.stale, c.turnRunning = false, false, false, false
+	c.connected, c.opened, c.stale, c.turnRunning, c.closed = false, false, false, false, true
 	if connected {
 		c.revs.Connected++
 		c.revs.Core++

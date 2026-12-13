@@ -322,6 +322,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
 	c.convLinks = c.applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)
 	c.r = read.reducer
+	c.epochGen++
 	c.usage = usage.New()
 	c.takeHistory(read, fresh.file, true)
 	c.restoreModel(read.res.Model, read.res.SwitchedModel)

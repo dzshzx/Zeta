@@ -76,6 +76,12 @@ type Chat struct {
 	// LoadToolDetail 按步骤编号与界面语言从核心按需拉取工具展开详情及（可选的）完整 Diff（在后台 goroutine 调，同一会话缓存）。
 	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
 	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)
+	// Images 与 ImageScope 为可选的跨会话共享图片缓存与作用域键映射；未设置时退化为仅在当前 Chat 内缓存。
+	Images     *ImageStore
+	ImageScope func(items.Image) string
+	// ToolDetails 与 ToolDetailScope 为可选的跨会话已结束工具详情缓存与作用域提供者；未设置或 Scope 为空时仅在当前 Chat 内缓存。
+	ToolDetails     *ToolDetailStore
+	ToolDetailScope func() string
 	// Earlier 是更早记录的情况。
 	Earlier Earlier
 	// Top 是列表顶上被浮着的东西（标题栏）盖住的高度：内容从它下面开始排，往上翻时从它底下滚过去。

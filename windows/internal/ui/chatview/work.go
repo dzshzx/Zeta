@@ -486,6 +486,13 @@ func (ch *Chat) stepBody(c *ui.Context, s items.Step, locale string) string {
 	return text
 }
 
+func (ch *Chat) toolDetailScope() string {
+	if ch.ToolDetailScope == nil {
+		return ""
+	}
+	return ch.ToolDetailScope()
+}
+
 func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, running, resultInDetail, needDiff bool) (string, *items.Diff, bool, *DetailEntry) {
 	if ch.toolDetails == nil {
 		ch.toolDetails = map[string]*DetailEntry{}
@@ -494,7 +501,48 @@ func (ch *Chat) asyncStepDetailEntry(c *ui.Context, stepID, locale string, runni
 	if prev != nil && prev.resultInDetail != resultInDetail {
 		prev = nil
 	}
-	text, diff, pending, entry := prev.ResolveFull(c, stepID, locale, running, needDiff, ch.Now, &ch.detailPending, ch.LoadToolDetail)
+	scope := ch.toolDetailScope()
+	if prev == nil && ch.ToolDetails != nil && !running && scope != "" {
+		key := ToolDetailKey{
+			Scope:          scope,
+			StepID:         stepID,
+			Locale:         locale,
+			ResultInDetail: resultInDetail,
+			WantDiff:       needDiff,
+		}
+		if cached, ok := ch.ToolDetails.Get(key); ok {
+			entry := &DetailEntry{
+				resultInDetail: resultInDetail,
+				id:             stepID,
+				locale:         locale,
+				text:           cached.Text,
+				diff:           cached.Diff,
+				done:           true,
+			}
+			ch.toolDetails[stepID] = entry
+			return cached.Text, cached.Diff, false, entry
+		}
+	}
+	load := ch.LoadToolDetail
+	if ch.ToolDetails != nil && !running && scope != "" && load != nil {
+		store := ch.ToolDetails
+		base := load
+		key := ToolDetailKey{
+			Scope:          scope,
+			StepID:         stepID,
+			Locale:         locale,
+			ResultInDetail: resultInDetail,
+			WantDiff:       needDiff,
+		}
+		load = func(id, loc string) (string, *items.Diff, error) {
+			text, diff, err := base(id, loc)
+			if err == nil {
+				store.Put(key, text, diff)
+			}
+			return text, diff, err
+		}
+	}
+	text, diff, pending, entry := prev.ResolveFull(c, stepID, locale, running, needDiff, ch.Now, &ch.detailPending, load)
 	entry.resultInDetail = resultInDetail
 	ch.toolDetails[stepID] = entry
 	return text, diff, pending, entry

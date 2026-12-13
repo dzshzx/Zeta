@@ -150,11 +150,12 @@ type Spec struct {
 	// BeforeOpen 在新建 *Conversation 后、发出 conv.open 之前同步调用（可为 nil），
 	// 让调用方在首条 conv.state 推送到达之前完成编号与元数据绑定。
 	BeforeOpen func(*Conversation)
+	// Seed 是可选的跨切换 SWR 缓存快照：Prepare 时立即可供 UI 预渲染，Open/Attach 时带其 Cursor 给核心做条件校验。
+	Seed *Snapshot
 }
 
-// Open 打开一个对话。核心里已有这个会话时拿到的就是它（别的客户端也开着时，大家看到的是同一份）。
-// 返回时第一份整份的状态和条目通常已经到了。
-func (c *Client) Open(ctx context.Context, spec Spec) (*Conversation, error) {
+// Prepare 创建并登记一个 *Conversation（若 Spec.Seed 非空则同步写入 SWR 快照），但尚未向核心发送 conv.open。
+func (c *Client) Prepare(spec Spec) *Conversation {
 	c.mu.Lock()
 	c.seq++
 	conv := newConversation(c, "w"+strconv.Itoa(c.seq), spec)
@@ -163,8 +164,30 @@ func (c *Client) Open(ctx context.Context, spec Spec) (*Conversation, error) {
 	if spec.BeforeOpen != nil {
 		spec.BeforeOpen(conv)
 	}
+	return conv
+}
+
+// Attach 对 Prepare 好的对话向核心发出 conv.open；失败时从客户端登记表中移除。
+func (c *Client) Attach(ctx context.Context, conv *Conversation) error {
 	if err := conv.open(ctx); err != nil {
 		c.forget(conv)
+		return err
+	}
+	return nil
+}
+
+// Forget 从客户端登记表中注销尚未打开或已放弃的对话。
+func (c *Client) Forget(conv *Conversation) {
+	if conv != nil {
+		c.forget(conv)
+	}
+}
+
+// Open 打开一个对话。核心里已有这个会话时拿到的就是它（别的客户端也开着时，大家看到的是同一份）。
+// 返回时第一份整份的状态和条目通常已经到了。
+func (c *Client) Open(ctx context.Context, spec Spec) (*Conversation, error) {
+	conv := c.Prepare(spec)
+	if err := c.Attach(ctx, conv); err != nil {
 		return nil, err
 	}
 	return conv, nil

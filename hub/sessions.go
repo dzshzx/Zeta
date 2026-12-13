@@ -289,6 +289,7 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 			stale[s.Backend] = true
 		default:
 			deleted = append(deleted, s)
+			h.snapshotCache().Delete(s.Backend, s.ID)
 			if h.showing(s.Backend, s.ID) {
 				h.CloseChat()
 			}

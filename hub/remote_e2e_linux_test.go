@@ -77,10 +77,6 @@ func (e *e2e) openAndTurn(t *testing.T, text, answer string) {
 	e.turn(t, text, answer)
 }
 
-func (e *e2e) reopened(n int) bool {
-	return e.connected && e.hub.ConvLinkProblem(e.hub.ForegroundID()) == "" && e.fulls == n
-}
-
 type viaDebian struct {
 	*debiantest.Fake
 }

@@ -37,6 +37,7 @@ type clientCursor struct {
 	lastPush      time.Time
 	dirty         bool
 	needFullItems bool
+	pendingSync   *sessionproto.SyncHint
 }
 
 type Conversation struct {
@@ -63,6 +64,8 @@ type Conversation struct {
 	mcpReadAgain   bool
 	answerImages   map[*transcript.Item]answerImageStamp
 	convLinks      map[*transcript.Item]convLinkStamp
+	epochGen       uint64
+	itemHashes     map[itemHashKey]itemHashVal
 	dirty          bool
 	flushTimer     *time.Timer
 	awayFlushTimer *time.Timer
@@ -554,7 +557,7 @@ func (c *Conversation) flushClient(
 ) {
 	cur := c.cursors[client]
 	if cur == nil {
-		c.initClientSnapshot(client, name, opts, getNowState(), now)
+		c.initClientSnapshot(client, name, opts, getNowState(), now, nil)
 		return
 	}
 	if opts.Silent {
@@ -598,12 +601,28 @@ func (c *Conversation) pushClientDelta(
 	nowState map[string]json.RawMessage,
 	now time.Time,
 ) {
+	if cur.pendingSync != nil {
+		if c.loadingHistory {
+			if delta := stateDeltaFrom(cur.lastState, nowState); len(delta) > 0 {
+				cur.lastState = nowState
+				c.sendStateToClient(client, name, delta, opts)
+			}
+			cur.dirty = false
+			return
+		}
+		hint := cur.pendingSync
+		cur.pendingSync = nil
+		c.applySyncStateFields(client, name, opts, cur, nowState, hint, false, now)
+		return
+	}
 	if delta := stateDeltaFrom(cur.lastState, nowState); len(delta) > 0 {
 		cur.lastState = nowState
 		c.sendStateToClient(client, name, delta, opts)
 	}
 	if cur.needFullItems {
-		c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
+		msg := &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))}
+		c.attachSyncCursor(opts, msg)
+		c.send(client, msg)
 		cur.published.update(c.r.Items, 0, 0)
 		cur.needFullItems = false
 	} else if d := cur.published.delta(c.r.Items); d != nil {
@@ -613,6 +632,7 @@ func (c *Conversation) pushClientDelta(
 			d = itemsMsgFor(opts, d)
 		}
 		d.Type, d.Conv = "conv.items", name
+		c.attachSyncCursor(opts, d)
 		c.send(client, d)
 	}
 	cur.dirty = false
@@ -627,25 +647,34 @@ func (c *Conversation) initClientSnapshot(
 	opts Options,
 	nowState map[string]json.RawMessage,
 	now time.Time,
+	hint *sessionproto.SyncHint,
 ) {
-	state := maps.Clone(nowState)
-	state["full"] = raw(true)
-	c.sendStateToClient(client, name, state, opts)
 	if opts.Silent {
+		state := maps.Clone(nowState)
+		state["full"] = raw(true)
+		c.sendStateToClient(client, name, state, opts)
 		c.cursors[client] = &clientCursor{
 			lastState:     nowState,
 			dirty:         true,
 			needFullItems: true,
+			pendingSync:   cloneSyncHint(hint),
 		}
 		return
 	}
-	c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
-	cur := &clientCursor{lastState: nowState}
-	cur.published.update(c.r.Items, 0, 0)
-	if opts.Away {
-		cur.lastPush = now
+	if c.loadingHistory && hint != nil {
+		state := maps.Clone(nowState)
+		state["full"] = raw(true)
+		c.sendStateToClient(client, name, state, opts)
+		c.cursors[client] = &clientCursor{
+			lastState:     nowState,
+			needFullItems: true,
+			pendingSync:   cloneSyncHint(hint),
+		}
+		return
 	}
+	cur := &clientCursor{lastState: nowState}
 	c.cursors[client] = cur
+	c.applySyncStateFields(client, name, opts, cur, nowState, hint, true, now)
 }
 
 func (c *Conversation) scheduleAwayFlushAfter(d time.Duration) {
@@ -696,12 +725,17 @@ func (c *Conversation) flushAwayClients() {
 
 // Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后按其独立游标推增量。
 func (c *Conversation) Hold(client int, name string, opts Options) error {
+	return c.HoldWithSync(client, name, opts, nil)
+}
+
+// HoldWithSync：带可选缓存游标的 Hold，供 conv.open 执行条件校验与增量续传。
+func (c *Conversation) HoldWithSync(client int, name string, opts Options, hint *sessionproto.SyncHint) error {
 	_, err := c.Call(func() (any, error) {
 		c.swarm.refreshOnly()
 		c.flush()
 		c.holders[client] = name
 		c.options[client] = opts
-		c.initClientSnapshot(client, name, opts, c.stateFields(), time.UnixMilli(c.deps.now()))
+		c.initClientSnapshot(client, name, opts, c.stateFields(), time.UnixMilli(c.deps.now()), hint)
 		c.idleFrom = time.Time{}
 		c.swarm.syncPoll()
 		c.agentTree.ensureLoaded()

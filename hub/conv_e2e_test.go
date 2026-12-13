@@ -106,7 +106,10 @@ func TestConversationThroughCore(t *testing.T) {
 	dialed := e.server.Dialed()
 	e.server.DropAll()
 	e.until(t, "看到断线", func() bool { return h.ConvLinkProblem(convID) != "" })
-	e.until(t, "重连以后重新打开", func() bool { return h.ConvLinkProblem(convID) == "" && e.connected && e.fulls == 2 })
+	e.until(t, "重连以后重新打开", func() bool { return e.reopened(2) })
+	if e.fulls != 1 {
+		t.Fatalf("重连未变化应跳过 conv.items（期望 fulls=1，实际 %d）", e.fulls)
+	}
 	if e.server.Dialed() <= dialed {
 		t.Fatal("断线以后没有重新连 SSH")
 	}
@@ -139,6 +142,7 @@ type e2e struct {
 	turnSeq   uint64
 	state     chat.State
 	connected bool
+	connRev   uint64
 	shown     []items.Item
 	turns     []chat.Turn
 	fulls     int
@@ -226,6 +230,10 @@ func (e *e2e) until(t *testing.T, what string, done func() bool) {
 	}
 }
 
+func (e *e2e) reopened(n int) bool {
+	return e.connected && e.hub.ConvLinkProblem(e.hub.ForegroundID()) == "" && e.connRev >= uint64(2*n-1)
+}
+
 func (e *e2e) take(t *testing.T) {
 	t.Helper()
 	c := e.hub.Conv(e.hub.ForegroundID())
@@ -238,7 +246,7 @@ func (e *e2e) take(t *testing.T) {
 	}
 	u := c.Conv.ReadSince(e.itemSeq, e.turnSeq, false)
 	e.itemSeq, e.turnSeq = u.ItemSeq, u.TurnSeq
-	e.state, e.connected = u.State, u.Connected
+	e.state, e.connected, e.connRev = u.State, u.Connected, u.Revs.Connected
 	for _, ch := range u.Items {
 		if ch.Full {
 			e.shown = ch.Items

@@ -199,6 +199,8 @@ type OpenSpec struct {
 	Options Options
 	// Choices 是用户在这个对话里选过的，没选过的不发（见 Choices）。
 	Choices Choices
+	// Sync 是客户端缓存的会话游标，核心据此跳过未变化的 conv.items 或下发增量补丁。
+	Sync *SyncHint
 }
 
 // Choices 是 conv.open 的 choices（核心那边是 helper/conv 的 Choices）：用户在这个对话里选的模型、思考强度和权限模式，
@@ -223,6 +225,9 @@ func (v Conv) Open(ctx context.Context, s OpenSpec) error {
 	p := v.p(params{"options": s.Options})
 	if s.Choices != (Choices{}) {
 		p["choices"] = s.Choices
+	}
+	if s.Sync != nil {
+		p["sync"] = s.Sync
 	}
 	for k, val := range map[string]string{"session": s.Session, "file": s.File, "key": s.Key, "cwd": s.Cwd, "title": s.Title, "preview": s.Preview, "harness": s.Harness} {
 		if val != "" {
@@ -491,6 +496,7 @@ type (
 	ArtifactContent  = sessionproto.ArtifactContent
 	SwarmMember      = sessionproto.SwarmMember
 	SwarmState       = sessionproto.SwarmState
+	SyncHint         = sessionproto.SyncHint
 )
 
 // SetAgent 设新对话（两种工具都行）的 `--agent` 启动项（conv.set_agent）。

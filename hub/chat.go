@@ -578,6 +578,13 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 		}
 		return
 	}
+	if e.status == convReady && conv.Opened() && reason != "deleted" && reason != "host_removed" {
+		if sid := cmp.Or(conv.Session(), e.session.ID); sid != "" {
+			if snap, ok := conv.Snapshot(); ok {
+				h.snapshotCache().Put(e.backend, sid, snap)
+			}
+		}
+	}
 	h.handleConvClosed(e.backend, conv, conv.State().Key, conv.Session(), reason)
 	h.closeConv(conv, done)
 }

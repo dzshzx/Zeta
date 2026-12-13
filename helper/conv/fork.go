@@ -41,6 +41,7 @@ func (c *Conversation) forkPending() bool {
 func (c *Conversation) forkCutDone(p *process) {
 	if c.fork != nil {
 		c.fork.cutIn = p
+		c.epochGen++
 	}
 }
 
@@ -60,6 +61,7 @@ func (c *Conversation) deliver(p *process, m *outgoing) {
 		func(reason locales.Msg) {
 			if m.item != nil {
 				c.r.Remove(m.item)
+				c.epochGen++
 			}
 			c.abandon(m, locales.M("forkFailed", "reason", reason))
 		})
