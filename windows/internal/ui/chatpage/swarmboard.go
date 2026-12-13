@@ -293,19 +293,22 @@ func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m chat
 		for i, tok := range tokens {
 			switch tok.Kind {
 			case chat.SwarmTokenInlineCode:
-				ui.Text(c.Key(i), tok.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).Background(k.CodeEdge)
+				widget.InlineBadge(ui.Text(c.Key(i), tok.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS), k.CodeEdge)
 			case chat.SwarmTokenMention:
 				ui.Text(c.Key(i), tok.Text).TextColor(k.PrimaryText).FontWeight(widget.Emphasis)
 			case chat.SwarmTokenSeqRef:
 				seq := tok.Seq
-				ref := ui.Text(c.Key(i), tok.Text).
-					TextColor(k.PrimaryText).
-					FontWeight(widget.Emphasis).
-					Background(widget.StatusFill(k, widget.StatusRunning)).
+				jumpTip := locales.SwarmJumpToSeq(seq)
+				ref := widget.InlineBadge(
+					ui.Text(c.Key(i), tok.Text).
+						TextColor(k.PrimaryText).
+						FontWeight(widget.Emphasis),
+					widget.StatusFill(k, widget.StatusRunning),
+				).
 					Cursor(ui.CursorPointer).
 					Role(ui.RoleButton).
-					Label(locales.SwarmJumpToSeq(seq)).
-					Tooltip(locales.SwarmJumpToSeq(seq))
+					Label(jumpTip).
+					Tooltip(jumpTip)
 				ref.OnClick(func() { a.locateSwarmSeq(p, v, seq) })
 			default:
 				ui.Text(c.Key(i), tok.Text)

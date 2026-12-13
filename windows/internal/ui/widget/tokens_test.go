@@ -93,7 +93,7 @@ func TestMarkdownBaseThemeWeights(t *testing.T) {
 	if !strings.Contains(widget.Sans, "MiSans VF") {
 		t.Errorf("Sans = %q，期望包含 MiSans VF", widget.Sans)
 	}
-	if !strings.HasPrefix(widget.Mono, "Cascadia Mono, Consolas,") || !strings.Contains(widget.Mono, "MiSans VF") {
+	if !strings.HasPrefix(widget.Mono, "Cascadia Mono, Consolas, monospace,") || !strings.Contains(widget.Mono, "MiSans VF") {
 		t.Errorf("Mono = %q，期望西文走系统等宽、中文回退 MiSans VF", widget.Mono)
 	}
 	tt := tester.New(func(c *ui.Context) {
@@ -103,6 +103,9 @@ func TestMarkdownBaseThemeWeights(t *testing.T) {
 		}
 		if th.LineHeight < 1.5 || th.CodeLineHeight < 1.5 {
 			t.Errorf("LineHeight=%v CodeLineHeight=%v 偏小", th.LineHeight, th.CodeLineHeight)
+		}
+		if thinking := widget.MarkdownBaseTheme(c, widget.SizeBodyM); thinking.InlineCodeSize*thinking.FontSize < widget.SizeBodyXS-1e-3 {
+			t.Errorf("thinking 行内代码字号 = %v DIP，低于最小字号 %v", thinking.InlineCodeSize*thinking.FontSize, widget.SizeBodyXS)
 		}
 		for i, h := range th.Headings {
 			want := widget.SemiBold
