@@ -157,46 +157,48 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 	if reopenedMsgs[1]["conv"] != "c" || reopenedMsgs[1]["commands"] != nil || reopenedMsgs[1]["models"] != nil {
 		t.Fatalf("reopened conv c state should reference digests only: %+v", reopenedMsgs[1])
 	}
-
-	// Bounded cache eviction check (> maxClientStateRefs).
-	sc := newStateRefCache()
-	for i := 0; i < maxClientStateRefs+10; i++ {
-		if seen := sc.markOrSeen(9, "commands", fmt.Sprintf("d%03d", i)); seen {
-			t.Fatalf("unexpected cache hit for new digest %d", i)
-		}
-	}
-	if seen := sc.markOrSeen(9, "commands", "d000"); seen {
-		t.Fatal("oldest digest should have been evicted beyond maxClientStateRefs")
-	}
-	if seen := sc.markOrSeen(9, "commands", fmt.Sprintf("d%03d", maxClientStateRefs+9)); !seen {
-		t.Fatal("most recent digest should still be cached")
-	}
 }
 
-func TestClientStateRefsLRUEvictionAndRevisit(t *testing.T) {
+func TestStateRefsLastSlotAndInlineFallback(t *testing.T) {
 	sc := newStateRefCache()
-	for _, field := range []string{"models", "commands"} {
-		for i := range maxClientStateRefs {
-			d := fmt.Sprintf("d%03d", i)
-			if seen := sc.markOrSeen(1, field, d); seen {
-				t.Fatalf("%s first %s unexpectedly seen", field, d)
-			}
-		}
-		// Revisit the oldest digest so true LRU promotes d000 to MRU.
-		if seen := sc.markOrSeen(1, field, "d000"); !seen {
-			t.Fatalf("%s revisit d000 missed", field)
-		}
-		// Adding one more entry past cap=64 must evict d001 (now LRU), NOT d000.
-		if seen := sc.markOrSeen(1, field, "d064"); seen {
-			t.Fatalf("%s first d064 unexpectedly seen", field)
-		}
-		if seen := sc.markOrSeen(1, field, "d000"); !seen {
-			t.Fatalf("%s d000 was evicted despite recent revisit (FIFO instead of LRU)", field)
-		}
-		if seen := sc.markOrSeen(1, field, "d001"); seen {
-			t.Fatalf("%s d001 stayed cached past capacity", field)
+	var frames []map[string]json.RawMessage
+	send := func(_ int, msg any) { frames = append(frames, msg.(map[string]json.RawMessage)) }
+	commands := func(i int) json.RawMessage {
+		return json.RawMessage(fmt.Sprintf(`[{"name":"cmd%d"}]`, i))
+	}
+	state := func(i int, models json.RawMessage) {
+		frames = nil
+		sc.sendState(1, map[string]json.RawMessage{
+			"type":     raw("conv.state"),
+			"conv":     raw("w1"),
+			"commands": commands(i),
+			"models":   models,
+		}, send)
+	}
+	for i := range maxClientStateRefs - 1 {
+		state(i, raw(nil))
+	}
+	// 只剩一个位置时，同一帧内可以同时引用命令列表、直接发送模型列表。
+	models := json.RawMessage(`[{"value":"new"}]`)
+	state(maxClientStateRefs-1, models)
+	if len(frames) != 2 || frames[0]["commands"] == nil || frames[0]["models"] != nil {
+		t.Fatalf("最后一个位置只应登记命令列表，收到 %s", frames)
+	}
+	checkMixed := func(i int) {
+		t.Helper()
+		m := frames[len(frames)-1]
+		want := stateFieldDigest(commands(i))
+		if m["commands"] != nil || string(m["commands_digest"]) != string(raw(want)) ||
+			string(m["models"]) != string(models) || m["models_digest"] != nil {
+			t.Fatalf("命令列表应按摘要引用，模型列表应保留原文，收到 %s", m)
 		}
 	}
+	checkMixed(maxClientStateRefs - 1)
+	state(0, models)
+	if len(frames) != 1 {
+		t.Fatalf("容量用尽后不应再发送定义帧，收到 %s", frames)
+	}
+	checkMixed(0)
 }
 
 func TestStateRefsConcurrentSendOrdering(t *testing.T) {
@@ -347,19 +349,42 @@ func TestStateRefsOutboundQueueHeldByConvOrdering(t *testing.T) {
 		t.Fatalf("2nd pop must carry digests only: %+v", m2)
 	}
 
-	// 3. w1's bulk conv.items pops third; w1's conv.state must remain held until FinishBulk("w1").
+	// w1 的引用还在等待大帧。即使 w2 又发来足以填满接收端缓存的不同列表，
+	// 整条连接也只能登记固定数量的定义，防止 w1 的定义在引用到达前被淘汰。
+	for i := range 128 {
+		commands := json.RawMessage(fmt.Sprintf(`[{"name":"cmd%d"}]`, i))
+		sc.sendState(1, map[string]json.RawMessage{
+			"type": raw("conv.state"), "conv": raw("w2"), "commands": commands,
+		}, sendToQ)
+		it, m := popJSON()
+		digest := stateFieldDigest(commands)
+		if i < maxClientStateRefs-2 {
+			if it.Meta.Conv != "" || m["commands_digest"] != digest {
+				t.Fatalf("第 %d 次更新缺少命令定义，收到 %v", i+1, m)
+			}
+			it, m = popJSON()
+			if m["commands_digest"] != digest || m["commands"] != nil {
+				t.Fatalf("第 %d 次更新应引用新定义，收到 %v", i+1, m)
+			}
+		} else if m["commands_digest"] != nil || m["commands"] == nil {
+			t.Fatalf("第 %d 次更新超出容量，应直接发送命令列表，收到 %v", i+1, m)
+		}
+		if it.Meta.Conv != "w2" {
+			t.Fatalf("第 %d 次更新应属于 w2，收到 %v", i+1, m)
+		}
+	}
+
 	it3, _ := popJSON()
 	if !it3.IsBulk || it3.Meta.Type != "conv.items" || it3.Meta.Conv != "w1" {
-		t.Fatalf("3rd pop must be w1 bulk conv.items, got meta=%+v isBulk=%v", it3.Meta, it3.IsBulk)
+		t.Fatalf("应收到 w1 的大帧，收到 meta=%+v isBulk=%v", it3.Meta, it3.IsBulk)
 	}
 	q.FinishBulk("w1")
 
-	// 4. w1's digest-only conv.state pops fourth (ordered strictly after w1's bulk conv.items).
 	it4, m4 := popJSON()
 	if it4.Meta.Type != "conv.state" || it4.Meta.Conv != "w1" {
-		t.Fatalf("4th pop must be w1 conv.state after FinishBulk, got meta=%+v msg=%+v", it4.Meta, m4)
+		t.Fatalf("大帧后应收到 w1 的状态，收到 meta=%+v msg=%+v", it4.Meta, m4)
 	}
 	if m4["commands"] != nil || m4["models"] != nil || m4["commands_digest"] != wantCmdDigest || m4["models_digest"] != wantModelDigest {
-		t.Fatalf("4th pop must carry digests only: %+v", m4)
+		t.Fatalf("w1 的状态应只携带原来的两个摘要，收到 %+v", m4)
 	}
 }

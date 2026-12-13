@@ -195,7 +195,7 @@ type Options struct {
 	Silent bool `json:"silent"`
 	// LeanSteps：推给这个客户端的工具步骤和确认请求只带轻量摘要，完整参数按需经 conv.tool_detail 取
 	LeanSteps bool `json:"lean_steps"`
-	// StateRefs：同连接跨对话切换时对低频静态字段（commands / models）按摘要去重，首传后仅下发摘要
+	// StateRefs：同一连接按摘要复用已登记的命令和模型列表，超出容量的新列表直接发送原文。
 	StateRefs bool `json:"state_refs"`
 }
 
