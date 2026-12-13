@@ -14,10 +14,9 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.LocalWrapLines
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
-import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -55,13 +54,7 @@ fun MonoBlock(
                 text =
                     if (text.length > MONO_BLOCK_MAX_CHARS) text.take(MONO_BLOCK_MAX_CHARS) + "\n…"
                     else text,
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontFamily = MonoFont,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        lineHeightStyle = EditorialLineHeightStyle,
-                    ),
+                style = MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp),
                 color = MiuixTheme.colorScheme.onBackground,
                 softWrap = wrap,
                 modifier = textModifier,

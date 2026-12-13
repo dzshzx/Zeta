@@ -60,6 +60,7 @@ import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
@@ -87,7 +88,6 @@ import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.components.whileStarted
-import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder

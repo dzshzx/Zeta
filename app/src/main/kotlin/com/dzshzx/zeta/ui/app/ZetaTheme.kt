@@ -64,12 +64,11 @@ fun ZetaTheme(
                 colorSchemeMode = if (isDark) ColorSchemeMode.Dark else ColorSchemeMode.Light,
             )
         }
-    val textStyles = remember { zetaTextStyles() }
     CompositionLocalProvider(
         LocalPlatformDensity provides platformDensity,
         LocalDensity provides appDensity,
     ) {
-        MiuixTheme(controller = controller, textStyles = textStyles) {
+        MiuixTheme(controller = controller, textStyles = ZetaTextStyles) {
             CompositionLocalProvider(
                 LocalMiuixBlurEnabled provides windowBackdrop,
                 LocalSquircleEnabled provides false,
@@ -121,9 +120,9 @@ private fun rememberScaledDensity(
 private fun baseDensity(densityDpi: Int, initialDensity: Float) =
     if (densityDpi > 0) densityDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT else initialDensity
 
-private fun zetaTextStyles(): TextStyles {
+private val ZetaTextStyles: TextStyles by lazy {
     val base = defaultTextStyles()
-    return base.copy(
+    base.copy(
         main = base.main.copy(fontFamily = ZetaSansFont),
         paragraph = base.paragraph.copy(fontFamily = ZetaSansFont),
         body1 = base.body1.copy(fontFamily = ZetaSansFont),

@@ -46,34 +46,51 @@ sync_dir() {
 
 build=$(git -C "$root" log -1 --format=%ct -- helper go.mod go.sum 2>/dev/null || true)
 
+read_toml_version() {
+  local key=$1 val
+  val=$(sed -n "s/^${key} = \"\\(.*\\)\"$/\\1/p" "$root/gradle/libs.versions.toml")
+  [[ -n $val ]] || {
+    echo "assets.sh: gradle/libs.versions.toml 里读不出 $key" >&2
+    exit 1
+  }
+  printf '%s' "$val"
+}
+
+ensure_cached_file() {
+  local dst=$1 url=$2 want=$3 label=$4 part
+  if [[ -f $dst ]] && sha256sum --status -c <<<"$want  $dst"; then
+    return 0
+  fi
+  mkdir -p "$cache"
+  part=$(mktemp "$cache/${label}.XXXXXX.part")
+  if ! curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 -o "$part" "$url"; then
+    rm -f "$part"
+    echo "assets.sh: 下载 $label 失败：$url" >&2
+    exit 1
+  fi
+  if ! sha256sum --status -c <<<"$want  $part"; then
+    rm -f "$part"
+    echo "assets.sh: 下载的 $label 和固定的 sha256 对不上" >&2
+    exit 1
+  fi
+  mv -f "$part" "$dst"
+}
+
 ratex_version=0.1.16
 ratex_sha256=8d43782743633071097884384e534476b27e95f5249a95df3eac031b40d3fcf8
-want=$(sed -n 's/^ratex = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
+want=$(read_toml_version ratex)
 [[ $want == "$ratex_version" ]] || {
   echo "assets.sh: 手机版的 RaTeX 是 ${want:-（没读出）}，这里固定的是 $ratex_version：改 ratex_version 和 ratex_sha256" >&2
   exit 1
 }
-zeta_fonts_version=1.0.0
-zeta_fonts_sha256=814917d648a6854d20b0deec1fd7bdcaefc14c15775e6e0f54f65945257797d9
-want_fonts=$(sed -n 's/^zeta-fonts = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
-[[ $want_fonts == "$zeta_fonts_version" ]] || {
-  echo "assets.sh: 手机版的 zeta-fonts 是 ${want_fonts:-（没读出）}，这里固定的是 $zeta_fonts_version：改 zeta_fonts_version 和 zeta_fonts_sha256" >&2
-  exit 1
-}
+zeta_fonts_version=$(read_toml_version zeta-fonts)
+zeta_fonts_sha256=$(read_toml_version zetaFontsSha256)
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-assets
 tgz=$cache/ratex-wasm-$ratex_version.tgz
 zeta_fonts_ttc=$cache/ZetaSC-VF-v$zeta_fonts_version.ttc
 
 ensure_ratex_tgz() {
-  if ! [[ -f $tgz ]] || ! sha256sum --status -c <<<"$ratex_sha256  $tgz"; then
-    mkdir -p "$cache"
-    curl -fsSL --retry 3 -o "$tgz.part" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz"
-    sha256sum --status -c <<<"$ratex_sha256  $tgz.part" || {
-      echo "assets.sh: 下载的 ratex-wasm-$ratex_version.tgz 和固定的 sha256 对不上" >&2
-      exit 1
-    }
-    mv "$tgz.part" "$tgz"
-  fi
+  ensure_cached_file "$tgz" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz" "$ratex_sha256" "ratex-wasm-$ratex_version.tgz"
 }
 
 ratex_ready() {
@@ -110,15 +127,7 @@ extract_ratex() {
 }
 
 ensure_zeta_fonts() {
-  if ! [[ -f $zeta_fonts_ttc ]] || ! sha256sum --status -c <<<"$zeta_fonts_sha256  $zeta_fonts_ttc"; then
-    mkdir -p "$cache"
-    curl -fsSL --retry 3 -o "$zeta_fonts_ttc.part" "https://github.com/dzshzx/zeta-fonts/releases/download/v$zeta_fonts_version/ZetaSC-VF.ttc"
-    sha256sum --status -c <<<"$zeta_fonts_sha256  $zeta_fonts_ttc.part" || {
-      echo "assets.sh: 下载的 ZetaSC-VF-v$zeta_fonts_version.ttc 和固定的 sha256 对不上" >&2
-      exit 1
-    }
-    mv "$zeta_fonts_ttc.part" "$zeta_fonts_ttc"
-  fi
+  ensure_cached_file "$zeta_fonts_ttc" "https://github.com/dzshzx/zeta-fonts/releases/download/v$zeta_fonts_version/ZetaSC-VF.ttc" "$zeta_fonts_sha256" "ZetaSC-VF-v$zeta_fonts_version.ttc"
 }
 
 zeta_fonts_ready() {
@@ -129,6 +138,7 @@ zeta_fonts_ready() {
 extract_zeta_fonts() {
   zeta_fonts_ready && return 0
   ensure_zeta_fonts
+  rm -rf "$out/fonts"
   mkdir -p "$out/fonts"
   cp -p "$zeta_fonts_ttc" "$out/fonts/ZetaSC-VF.ttc"
   printf '%s %s\n' "$zeta_fonts_version" "$zeta_fonts_sha256" >"$out/fonts/.stamp"
@@ -163,7 +173,8 @@ printf '%s\tGo\t%s\tGo\n' app "$go_version" host "$go_version" >"$lic/index.tsv"
 list_licenses() {
   local dir=$1 goos=$2
   shift 2
-  (cd "$dir" && GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 go list -deps \
+  # 生成 licenses/ 时尚无 gen/licenses，传 no_embed_assets 避免 go list 提前检查内嵌资产（两套构建的第三方模块完全一致）
+  (cd "$dir" && GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 go list -tags no_embed_assets -deps \
     -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}} module{{if ne .Dir $.Dir}}{{"\n"}}{{$.ImportPath}} {{.Version}} {{$.Dir}} package{{end}}{{end}}{{end}}{{end}}' "$@") |
     sed '/^$/d' | LC_ALL=C sort -u
 }

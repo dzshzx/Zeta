@@ -76,6 +76,7 @@ func (v *changeView) state(wrap bool) *editor.DiffState {
 	shown := takeLines(v.change.Hunks, v.limit())
 	numbered := v.change.Numbered
 	d := &editor.DiffState{
+		Font:          ui.Font{Family: widget.Mono},
 		Layout:        editor.DiffUnified,
 		Indicators:    editor.DiffClassic,
 		FitContent:    true,

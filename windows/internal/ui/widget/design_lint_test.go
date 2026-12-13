@@ -113,7 +113,7 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 						continue
 					}
 					if v, ok := numericLiteral(node.Rhs[i]); ok && v != 0 {
-						add(node.Rhs[i].Pos(), fmt.Sprintf("禁止裸数字字重赋值 .%s = %g，请使用 widget.Regular / widget.Bold", sel.Sel.Name, v))
+						add(node.Rhs[i].Pos(), fmt.Sprintf("禁止裸数字字重赋值 .%s = %g，请使用 widget.Regular / Medium / Emphasis / SemiBold / Bold", sel.Sel.Name, v))
 					}
 				}
 			}
@@ -153,13 +153,13 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		case "FontWeight":
 			if len(call.Args) == 1 {
 				if v, ok := numericLiteral(call.Args[0]); ok && v != 0 {
-					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Regular / widget.Bold", v))
+					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Regular / Medium / Emphasis / SemiBold / Bold", v))
 				}
 			}
 
 		case "Bold":
 			if len(call.Args) == 0 {
-				add(call.Pos(), "禁止直接调用 .Bold()，请统一使用 .FontWeight(widget.Bold)")
+				add(call.Pos(), "禁止直接调用 .Bold()，请统一使用 .FontWeight(widget.Medium / Emphasis / SemiBold / Bold)")
 			}
 
 		case "FontSize":
@@ -246,7 +246,7 @@ func checkWeightCompositeLit(cl *ast.CompositeLit, add func(token.Pos, string)) 
 				continue
 			}
 			if v, ok := numericLiteral(kv.Value); ok && v != 0 {
-				add(kv.Pos(), fmt.Sprintf("禁止裸数字字重 %s: %g，请使用 widget.Regular / widget.Bold", k.Name, v))
+				add(kv.Pos(), fmt.Sprintf("禁止裸数字字重 %s: %g，请使用 widget.Regular / Medium / Emphasis / SemiBold / Bold", k.Name, v))
 			}
 		}
 	}

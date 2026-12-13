@@ -90,7 +90,6 @@ const Mono = "Zeta Mono SC, Cascadia Mono, Consolas, monospace"
 
 // Theme 返回桌面配色的 mygo 主题：mygo 自带的控件（滚动条、输入框、提示、选中的文字）和没换样子的地方跟着它。
 func Theme(darkMode bool) *ui.Theme {
-	RegisterFonts()
 	k := For(darkMode)
 	t := ui.LightTheme()
 	if darkMode {

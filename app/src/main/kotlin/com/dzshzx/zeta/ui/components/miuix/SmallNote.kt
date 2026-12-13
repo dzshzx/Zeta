@@ -10,13 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.statusColor
-import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -34,13 +32,7 @@ fun SmallNote(
     mono: Boolean = false,
 ) {
     val style =
-        if (mono)
-            MiuixTheme.textStyles.footnote1.copy(
-                fontFamily = MonoFont,
-                lineHeight = 18.sp,
-                lineHeightStyle = EditorialLineHeightStyle,
-            )
-        else MiuixTheme.textStyles.footnote1
+        if (mono) MiuixTheme.textStyles.footnote1.mono() else MiuixTheme.textStyles.footnote1
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
     if (!error) {
         Text(text = text, style = style, color = color, modifier = modifier)
