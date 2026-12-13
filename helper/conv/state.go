@@ -2,7 +2,6 @@ package conv
 
 import (
 	"bytes"
-	"container/list"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +14,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
+// 每条连接登记的定义总数不得超过接收端的缓存容量。引用帧可能被同一对话的
+// 大帧阻塞，期间其他对话的定义仍可先到，因此断线前不能淘汰已登记的定义。
 const maxClientStateRefs = 64
 
 type stateRefKey struct {
@@ -23,9 +24,8 @@ type stateRefKey struct {
 }
 
 type clientStateRefs struct {
-	sendMu sync.Mutex // 串行化单连接上首传 ref-def 与引用帧的入队顺序，避免并发对话抢跑或被 heldByConv 延迟
-	seen   map[stateRefKey]*list.Element
-	order  *list.List // Front=MRU, Back=LRU
+	sendMu sync.Mutex // 同一连接上的定义帧必须先于引用它的状态帧入队。
+	seen   map[stateRefKey]bool
 }
 
 // stateRefCache 记录同一客户端连接上已发过的低频静态字段摘要（commands / models），
@@ -50,35 +50,10 @@ func (sc *stateRefCache) entryFor(client int) *clientStateRefs {
 	defer sc.mu.Unlock()
 	entry := sc.byClient[client]
 	if entry == nil {
-		entry = &clientStateRefs{
-			seen:  map[stateRefKey]*list.Element{},
-			order: list.New(),
-		}
+		entry = &clientStateRefs{seen: make(map[stateRefKey]bool)}
 		sc.byClient[client] = entry
 	}
 	return entry
-}
-
-func (entry *clientStateRefs) markOrSeenLocked(field, digest string) bool {
-	k := stateRefKey{field: field, digest: digest}
-	if el, ok := entry.seen[k]; ok {
-		entry.order.MoveToFront(el)
-		return true
-	}
-	if entry.order.Len() >= maxClientStateRefs {
-		back := entry.order.Back()
-		delete(entry.seen, back.Value.(stateRefKey))
-		entry.order.Remove(back)
-	}
-	entry.seen[k] = entry.order.PushFront(k)
-	return false
-}
-
-func (sc *stateRefCache) markOrSeen(client int, field, digest string) bool {
-	entry := sc.entryFor(client)
-	entry.sendMu.Lock()
-	defer entry.sendMu.Unlock()
-	return entry.markOrSeenLocked(field, digest)
 }
 
 func (sc *stateRefCache) sendState(client int, fields map[string]json.RawMessage, send Send) {
@@ -108,10 +83,16 @@ func (sc *stateRefCache) sendState(client int, fields map[string]json.RawMessage
 	var refDef map[string]json.RawMessage
 	for i := range n {
 		r := refs[i]
+		key := stateRefKey{field: r.field, digest: r.digest}
+		known := entry.seen[key]
+		if !known && len(entry.seen) >= maxClientStateRefs {
+			continue // 容量用尽后，新列表随状态帧直接发送原文。
+		}
 		digestRaw := raw(r.digest)
 		fields[r.field+"_digest"] = digestRaw
 		delete(fields, r.field)
-		if !entry.markOrSeenLocked(r.field, r.digest) {
+		if !known {
+			entry.seen[key] = true
 			if refDef == nil {
 				refDef = map[string]json.RawMessage{
 					"type": raw("conv.state"),
