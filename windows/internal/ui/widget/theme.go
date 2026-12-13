@@ -1,9 +1,6 @@
 package widget
 
 import (
-	"sync"
-
-	"github.com/dzshzx/Zeta/hub/assets"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -25,20 +22,6 @@ const (
 	SemiBold       = 600
 	Bold           = 700
 )
-
-var registerFontsOnce sync.Once
-
-// RegisterFonts 将随包内置的可变字体 MiSans VF 注册到 mygo 文字系统。
-// 注册失败时保持静默回退到系统字体，避免无内嵌资源或异常环境下启动中断。
-func RegisterFonts() {
-	registerFontsOnce.Do(func() {
-		data, err := assets.Read("fonts/MiSansVF.ttf")
-		if err != nil || len(data) == 0 {
-			return
-		}
-		_ = ui.RegisterFont(data, "")
-	})
-}
 
 // SystemDark 返回窗口当前是否处于深色模式（封装 c.Theme().Dark，避免业务层直接读取 mygo Theme）。
 func SystemDark(c *ui.Context) bool { return c.Theme().Dark }

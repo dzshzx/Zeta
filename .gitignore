@@ -12,6 +12,7 @@ CLAUDE.local.md
 # hub/scripts/assets.sh 放进去、桌面版编进程序的东西
 /hub/assets/gen/
 /hub/assets/helperbin/gen/
+/windows/internal/fonts/gen/
 # go tool mygo build 在入口目录旁生成的
 windows/cmd/zeta/dist/
 # windows/ 下 go build ./cmd/zeta 编出的本机程序

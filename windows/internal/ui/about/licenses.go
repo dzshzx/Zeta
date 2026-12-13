@@ -52,7 +52,7 @@ func licenses() ([]License, error) {
 		}
 		out = append(out, License{Where: f[0], Module: f[1], Version: f[2], file: f[3]})
 	}
-	return append(out, lucide), nil
+	return append(out, lucide, misans), nil
 }
 
 // lucide 是工作流与协同队伍用的几个图标（widget/icons/lucide-*.svg），不是 Go 模块，assets 里没有它的许可，单独带着。
@@ -61,6 +61,13 @@ func licenses() ([]License, error) {
 var lucideLicense string
 
 var lucide = License{Where: "app", Module: "Lucide", Version: "1.77.0", text: lucideLicense}
+
+// misans 是桌面端随包内嵌的小米官方可变字体（windows/internal/fonts），非 Go 模块，许可全文随关于页一并内嵌。
+//
+//go:embed misans-LICENSE.txt
+var misansLicense string
+
+var misans = License{Where: "app", Module: "MiSans VF", Version: "4.009", text: misansLicense}
 
 // Title 是列表里这一项的写法：模块和版本；Go 标准库写成「Go 标准库与运行时 1.27.4」。
 func (l License) Title() string {

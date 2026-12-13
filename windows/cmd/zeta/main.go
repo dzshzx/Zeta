@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/fonts"
 	_ "github.com/dzshzx/Zeta/windows/internal/locales"
 	zui "github.com/dzshzx/Zeta/windows/internal/ui"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
@@ -84,7 +85,7 @@ func main() {
 	app.DiagDir = diagDir
 	app.RunLog = runLog
 	mygo.App.WhenReady(func() {
-		widget.RegisterFonts()
+		fonts.Register()
 		// mygo 的 App.Run 开头会把崩溃输出改到它自己的日志目录；就绪后再接回设置目录的 diag/crash.log
 		// （App.Run 开头到就绪之间的崩溃会写进 mygo 自己的日志目录）。
 		keepCrashes(diagDir)
