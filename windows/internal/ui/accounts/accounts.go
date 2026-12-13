@@ -269,7 +269,7 @@ func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severit
 	ui.Column(c).FillWidth().Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Bold).FontFeatures("tnum").TextColor(Color(k, sev, k.Text)).SingleLine().Shrink(0)
+			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).FontFeatures("tnum").TextColor(Color(k, sev, k.Text)).SingleLine().Shrink(0)
 		})
 		if used != nil {
 			widget.ProgressBar(c, float32(*used), Color(k, sev, k.Primary), label).Margin(5, 0, 0, 0)

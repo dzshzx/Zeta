@@ -71,6 +71,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -548,7 +549,12 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
             ) {
                 Text(
                     text = file.path,
-                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),
+                    style =
+                        MiuixTheme.textStyles.footnote1.copy(
+                            fontFamily = MonoFont,
+                            lineHeight = 18.sp,
+                            lineHeightStyle = EditorialLineHeightStyle,
+                        ),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Text(

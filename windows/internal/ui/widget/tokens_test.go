@@ -86,14 +86,24 @@ func testProgressBarAccess(t *testing.T) {
 }
 
 func TestMarkdownBaseThemeWeights(t *testing.T) {
+	if got := widget.Theme(false).Font; got != widget.Sans {
+		t.Errorf("Theme.Font = %q，期望 %q", got, widget.Sans)
+	}
 	tt := tester.New(func(c *ui.Context) {
 		th := widget.MarkdownBaseTheme(c, 0)
 		if th.StrongWeight != widget.Bold {
 			t.Errorf("StrongWeight = %d，期望 %d", th.StrongWeight, widget.Bold)
 		}
+		if th.LineHeight < 1.5 || th.CodeLineHeight < 1.5 {
+			t.Errorf("LineHeight=%v CodeLineHeight=%v 偏小", th.LineHeight, th.CodeLineHeight)
+		}
 		for i, h := range th.Headings {
-			if h.Weight != widget.Bold {
-				t.Errorf("Headings[%d].Weight = %d，期望 %d", i, h.Weight, widget.Bold)
+			want := widget.SemiBold
+			if i == 0 {
+				want = widget.Bold
+			}
+			if h.Weight != want {
+				t.Errorf("Headings[%d].Weight = %d，期望 %d", i, h.Weight, want)
 			}
 		}
 	}, 200, 100)

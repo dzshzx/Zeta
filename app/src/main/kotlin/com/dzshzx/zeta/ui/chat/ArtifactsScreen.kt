@@ -56,11 +56,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.SessionImage
@@ -75,6 +75,7 @@ import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -101,6 +102,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurBlocked
 import com.dzshzx.zeta.ui.components.miuix.scrollableBlurPositionKey
 import com.dzshzx.zeta.ui.components.tonalFill
+import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -331,7 +333,7 @@ private fun ArtifactImageCard(
                 Text(
                     text = image.info.name,
                     style = styles.body2,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = ZetaFontWeight.Emphasis,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -388,7 +390,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                 Text(
                     text = item.name,
                     style = styles.footnote1,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = ZetaFontWeight.Emphasis,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -433,7 +435,12 @@ private fun ArtifactPreview(
                 } else {
                     Text(
                         text = item.preview,
-                        style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),
+                        style =
+                            MiuixTheme.textStyles.footnote1.copy(
+                                fontFamily = MonoFont,
+                                lineHeight = 18.sp,
+                                lineHeightStyle = EditorialLineHeightStyle,
+                            ),
                         color = MiuixTheme.colorScheme.onSurface,
                     )
                 }
@@ -707,7 +714,12 @@ private fun ArtifactPlainTextBody(
 ) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    val mono = styles.footnote1.copy(fontFamily = MonoFont)
+    val mono =
+        styles.footnote1.copy(
+            fontFamily = MonoFont,
+            lineHeight = 18.sp,
+            lineHeightStyle = EditorialLineHeightStyle,
+        )
     if (wrapLines) {
         LazyColumn(
             state = listState,

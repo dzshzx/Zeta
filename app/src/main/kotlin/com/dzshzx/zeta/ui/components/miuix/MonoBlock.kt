@@ -17,6 +17,7 @@ import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -59,6 +60,7 @@ fun MonoBlock(
                         fontFamily = MonoFont,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
+                        lineHeightStyle = EditorialLineHeightStyle,
                     ),
                 color = MiuixTheme.colorScheme.onBackground,
                 softWrap = wrap,

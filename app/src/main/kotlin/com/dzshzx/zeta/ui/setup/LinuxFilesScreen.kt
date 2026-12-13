@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.LinuxEntry
@@ -77,6 +78,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
+import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -475,7 +477,12 @@ private fun LazyListScope.previewItems(
         ) {
             Text(
                 text = shown.path,
-                style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),
+                style =
+                    MiuixTheme.textStyles.footnote1.copy(
+                        fontFamily = MonoFont,
+                        lineHeight = 18.sp,
+                        lineHeightStyle = EditorialLineHeightStyle,
+                    ),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Text(

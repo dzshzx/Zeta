@@ -447,7 +447,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 	bar.Children(func() {
 		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(k.Divider)
 		ui.Column(c).Grow(1).MinWidth(0).Justify(ui.Center).Gap(1).Children(func() {
-			ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(widget.Bold).TextColor(k.Text).
+			ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(k.Text).
 				SingleLine().Ellipsis("…").MaxWidthPercent(100)
 			sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
 			if !newChat(p) {

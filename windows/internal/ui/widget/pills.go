@@ -27,7 +27,7 @@ func FilterChip(c *ui.Context, label string, selected bool) ui.Element {
 	b.Children(func() {
 		t := ui.Text(c, label).FontSize(SizeBodyXS).TextColor(ink).SingleLine()
 		if selected {
-			t.FontWeight(Bold)
+			t.FontWeight(SemiBold)
 		}
 	})
 	return b
@@ -87,6 +87,6 @@ func floatingButtonContent(c *ui.Context, k *Colors, icon *ui.SVG, label string)
 		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(k.Text).Shrink(0)
 	}
 	if label != "" {
-		ui.Text(c, label).FontSize(SizeBodyXS).TextColor(k.Text).SingleLine()
+		ui.Text(c, label).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(k.Text).SingleLine()
 	}
 }

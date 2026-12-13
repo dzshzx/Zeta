@@ -90,7 +90,7 @@ func (a *Page) promptRow(c *ui.Context, p *chatPane, pr settings.SavedPrompt, fi
 				title, lines = strings.TrimSpace(pr.Name), 1
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, title).FontSize(widget.SizeBodyM).LineHeight(1.38).FontWeight(widget.Bold).TextColor(k.Text).MaxLines(lines).Ellipsis("…")
+				ui.Text(c, title).FontSize(widget.SizeBodyM).LineHeight(1.38).FontWeight(widget.Emphasis).TextColor(k.Text).MaxLines(lines).Ellipsis("…")
 				if named {
 					ui.Text(c, strings.TrimSpace(pr.Text)).FontSize(widget.SizeBodyS).LineHeight(1.36).TextColor(k.Secondary).MaxLines(2).Ellipsis("…")
 				}

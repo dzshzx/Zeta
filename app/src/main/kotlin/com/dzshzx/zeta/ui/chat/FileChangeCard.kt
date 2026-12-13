@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
@@ -72,6 +74,7 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -408,7 +411,7 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
                     style =
                         MiuixTheme.textStyles.body2.copy(
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = ZetaFontWeight.Emphasis,
                         ),
                     color = colors.onBackground.copy(alpha = 0.86f),
                     maxLines = 1,
@@ -444,7 +447,11 @@ private fun kindLabel(diff: FileDiff): String? =
 private fun HunkGap(palette: DiffPalette) {
     Box(
         modifier =
-            Modifier.fillMaxWidth().padding(vertical = 2.dp).height(18.dp).background(palette.gap),
+            Modifier.fillMaxWidth()
+                .padding(vertical = 2.dp)
+                .heightIn(min = 18.dp)
+                .background(palette.gap)
+                .padding(vertical = 2.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -464,7 +471,12 @@ private fun HunkText(
     palette: DiffPalette,
 ) {
     val style = remember {
-        TextStyle(fontFamily = MonoFont, fontSize = 11.5.sp, lineHeight = 17.sp)
+        TextStyle(
+            fontFamily = MonoFont,
+            fontSize = 11.5.sp,
+            lineHeight = 17.sp,
+            lineHeightStyle = EditorialLineHeightStyle,
+        )
     }
     if (LocalWrapLines.current) {
         WrappedHunkText(lines, numbered, numberWidth, palette, style)
@@ -534,14 +546,14 @@ private fun WrappedHunkText(
                     style = style,
                     color = palette.text,
                     softWrap = false,
-                    modifier = Modifier.padding(start = 8.dp, end = 6.dp),
+                    modifier = Modifier.alignByBaseline().padding(start = 8.dp, end = 6.dp),
                 )
                 Text(
                     text = text,
                     style = style,
                     color = palette.text,
                     softWrap = true,
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    modifier = Modifier.alignByBaseline().weight(1f).padding(end = 10.dp),
                 )
             }
         }

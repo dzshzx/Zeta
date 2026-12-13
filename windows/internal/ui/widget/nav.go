@@ -39,7 +39,7 @@ func navRow(c *ui.Context, icon *ui.SVG, label string, selected bool, end func()
 		}
 		t := ui.Text(c, label).FontSize(SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if selected {
-			t.FontWeight(Bold)
+			t.FontWeight(SemiBold)
 		}
 		if end != nil {
 			end()

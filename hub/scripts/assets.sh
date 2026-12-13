@@ -53,8 +53,16 @@ want=$(sed -n 's/^ratex = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
   echo "assets.sh: 手机版的 RaTeX 是 ${want:-（没读出）}，这里固定的是 $ratex_version：改 ratex_version 和 ratex_sha256" >&2
   exit 1
 }
+zeta_fonts_version=1.0.0
+zeta_fonts_sha256=814917d648a6854d20b0deec1fd7bdcaefc14c15775e6e0f54f65945257797d9
+want_fonts=$(sed -n 's/^zeta-fonts = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
+[[ $want_fonts == "$zeta_fonts_version" ]] || {
+  echo "assets.sh: 手机版的 zeta-fonts 是 ${want_fonts:-（没读出）}，这里固定的是 $zeta_fonts_version：改 zeta_fonts_version 和 zeta_fonts_sha256" >&2
+  exit 1
+}
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-assets
 tgz=$cache/ratex-wasm-$ratex_version.tgz
+zeta_fonts_ttc=$cache/ZetaSC-VF-v$zeta_fonts_version.ttc
 
 ensure_ratex_tgz() {
   if ! [[ -f $tgz ]] || ! sha256sum --status -c <<<"$ratex_sha256  $tgz"; then
@@ -101,6 +109,31 @@ extract_ratex() {
   printf '%s %s\n' "$ratex_version" "$ratex_sha256" >"$out/ratex/.stamp"
 }
 
+ensure_zeta_fonts() {
+  if ! [[ -f $zeta_fonts_ttc ]] || ! sha256sum --status -c <<<"$zeta_fonts_sha256  $zeta_fonts_ttc"; then
+    mkdir -p "$cache"
+    curl -fsSL --retry 3 -o "$zeta_fonts_ttc.part" "https://github.com/dzshzx/zeta-fonts/releases/download/v$zeta_fonts_version/ZetaSC-VF.ttc"
+    sha256sum --status -c <<<"$zeta_fonts_sha256  $zeta_fonts_ttc.part" || {
+      echo "assets.sh: 下载的 ZetaSC-VF-v$zeta_fonts_version.ttc 和固定的 sha256 对不上" >&2
+      exit 1
+    }
+    mv "$zeta_fonts_ttc.part" "$zeta_fonts_ttc"
+  fi
+}
+
+zeta_fonts_ready() {
+  local dir=$out/fonts stamp=$out/fonts/.stamp
+  [[ -f $stamp && $(cat "$stamp") == "$zeta_fonts_version $zeta_fonts_sha256" && -s $dir/ZetaSC-VF.ttc ]]
+}
+
+extract_zeta_fonts() {
+  zeta_fonts_ready && return 0
+  ensure_zeta_fonts
+  mkdir -p "$out/fonts"
+  cp -p "$zeta_fonts_ttc" "$out/fonts/ZetaSC-VF.ttc"
+  printf '%s %s\n' "$zeta_fonts_version" "$zeta_fonts_sha256" >"$out/fonts/.stamp"
+}
+
 ratex_was_ready=0
 if ratex_ready; then
   ratex_was_ready=1
@@ -112,6 +145,8 @@ pids+=("$!")
 build_helper amd64 &
 pids+=("$!")
 extract_ratex &
+pids+=("$!")
+extract_zeta_fonts &
 pids+=("$!")
 wait_all "${pids[@]}"
 sync_dir "$tmp/helper" "$helper_out"
@@ -201,5 +236,13 @@ printf 'app\tgithub.com/erweixin/RaTeX（ratex-wasm）\t%s\tratex\n' "$ratex_ver
   cat "$root/app/src/main/assets/licenses/OFL-1.1.txt"
 } >"$lic/katex-fonts"
 printf 'app\tgithub.com/KaTeX/KaTeX（KaTeX 字体）\t随 RaTeX %s\tkatex-fonts\n' "$ratex_version" >>"$lic/index.tsv"
+{
+  printf 'Copyright (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name '\''Source'\''.\n'
+  printf 'Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)\n'
+  printf 'Copyright (c) 2022 The Maple Mono Project Authors (https://github.com/subframe7536/maple-font)\n'
+  printf 'Copyright (c) 2026 Zeta Fonts Contributors (https://github.com/dzshzx/zeta-fonts)\n\n'
+  cat "$root/app/src/main/assets/licenses/OFL-1.1.txt"
+} >"$lic/zeta-fonts"
+printf 'app\tgithub.com/dzshzx/zeta-fonts（ZetaSC-VF 内置可变字体）\t%s\tzeta-fonts\n' "$zeta_fonts_version" >>"$lic/index.tsv"
 write_licenses host "$tmp/host.list"
 sync_dir "$lic" "$out/licenses"

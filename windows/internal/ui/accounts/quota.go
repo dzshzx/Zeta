@@ -12,13 +12,13 @@ import (
 func QuotaDetails(c *ui.Context, q *acct.Quota) {
 	k := widget.Of(c)
 	if q.LoginEnded() {
-		ui.Text(c, locales.AccountsQuotaTitle()).FontSize(widget.SizeHeadlineXS).FontWeight(widget.Bold).TextColor(k.Text)
+		ui.Text(c, locales.AccountsQuotaTitle()).FontSize(widget.SizeHeadlineXS).FontWeight(widget.SemiBold).TextColor(k.Text)
 		note(c, q.Footnote(c.Now()))
 		return
 	}
 	s, ok := q.Snapshot()
 	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.AccountsQuotaTitle()).FontSize(widget.SizeHeadlineXS).FontWeight(widget.Bold).TextColor(k.Text).Grow(1)
+		ui.Text(c, locales.AccountsQuotaTitle()).FontSize(widget.SizeHeadlineXS).FontWeight(widget.SemiBold).TextColor(k.Text).Grow(1)
 		if plan := s.PlanLabelIn(c.Locale()); ok && plan != "" {
 			ui.Text(c, plan).FontSize(widget.SizeBodyM).TextColor(k.Tertiary)
 		}

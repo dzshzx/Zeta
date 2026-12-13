@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +53,7 @@ import com.dzshzx.zeta.ui.components.SwarmMemberName
 import com.dzshzx.zeta.ui.components.SwarmMemberNow
 import com.dzshzx.zeta.ui.components.WorkflowBar
 import com.dzshzx.zeta.ui.components.WorkflowMarkIcon
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
@@ -181,7 +181,7 @@ private fun RowScope.DockTitle(text: String, modifier: Modifier = Modifier.weigh
     Text(
         text = text,
         style = dockTextStyle(),
-        fontWeight = FontWeight.Medium,
+        fontWeight = ZetaFontWeight.Emphasis,
         color = MiuixTheme.colorScheme.onBackground,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

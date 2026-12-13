@@ -24,6 +24,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -122,6 +123,7 @@ private fun BlockText(
                 fontFamily = MonoFont,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
             )
         } else {
             MiuixTheme.textStyles.body2.copy(lineHeight = 21.sp)

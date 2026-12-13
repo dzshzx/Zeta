@@ -65,7 +65,7 @@ func BarRing(c *ui.Context, fraction float32, ink ui.Color) ui.Element {
 // BarDigits 是圆钮里的两位数（主机负载的 CPU 百分数，同手机版 HostCpuButton）：字高和旁边的图标相当，满载写 99，确切的数在提示里。
 func BarDigits(c *ui.Context, n int, ink ui.Color) ui.Element {
 	size := 14 * barScale
-	return ui.Text(c, itoa(max(0, min(n, 99)))).FontSize(size).FixedLineHeight(size).FontWeight(Bold).FontFeatures("tnum").
+	return ui.Text(c, itoa(max(0, min(n, 99)))).FontSize(size).FixedLineHeight(size).FontWeight(Medium).FontFeatures("tnum").
 		TextColor(ink).SingleLine().Translate(0, -0.35)
 }
 
@@ -118,7 +118,7 @@ func ModelIcon(c *ui.Context, m ModelMark, ink ui.Color) {
 		if m.Symbol == "" {
 			return
 		}
-		t := ui.Text(c, m.Symbol).FontSize(size).FixedLineHeight(size).FontWeight(Bold).TextColor(ink).SingleLine().
+		t := ui.Text(c, m.Symbol).FontSize(size).FixedLineHeight(size).FontWeight(Medium).TextColor(ink).SingleLine().
 			Translate(0, -0.03*size)
 		if len(m.Symbol) > 1 {
 			t.LetterSpacing(-0.025 * size)
