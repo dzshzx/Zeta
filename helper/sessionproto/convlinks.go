@@ -113,9 +113,6 @@ func (p MarkdownLinks) ConversationIDs() []string {
 
 // ExtractConversationLinkIDs 供历史读取阶段批量核对会话是否存在。
 func ExtractConversationLinkIDs(text string) []string {
-	if !hasConversationScheme(text) {
-		return nil
-	}
 	return ParseMarkdownLinks(text).ConversationIDs()
 }
 
@@ -126,9 +123,6 @@ func (p MarkdownLinks) Rewrite(cwd, home string, exists map[string]bool) (string
 
 // RewriteConversationLinks 只改写会话链接，供通知预览使用。
 func RewriteConversationLinks(text string, exists func(string) bool) (string, []ConversationLink) {
-	if !hasConversationScheme(text) {
-		return text, nil
-	}
 	return ParseMarkdownLinks(text).rewrite(nil, exists)
 }
 
@@ -136,8 +130,14 @@ func (p MarkdownLinks) rewrite(file func(markdownTarget) string, exists func(str
 	var b strings.Builder
 	var links []ConversationLink
 	linkIdx := map[string]int{}
+	// 同一引用定义的路径和标题可能很长。按正文长度限制引用展开的额外字节，
+	// 另给短消息留出一个主机路径的空间。普通行内链接不受影响。
+	remaining := 8*len(p.text) + 4096
 	at := 0
 	for _, t := range p.targets {
+		if t.Start < at {
+			continue
+		}
 		var repl string
 		if id, ok := ParseConversationURL(t.Dest); ok {
 			m := linkMatch{id: id, label: strings.TrimSpace(t.label), autolink: t.Auto}
@@ -154,7 +154,19 @@ func (p MarkdownLinks) rewrite(file func(markdownTarget) string, exists func(str
 				repl = formatMissingLink(m)
 			}
 		} else if file != nil {
+			reference := !t.Auto && !t.inlineLink(p.text)
+			if reference && len(t.Dest)+len(t.Title) > remaining {
+				continue
+			}
 			repl = file(t)
+			if reference {
+				extra := len(repl) - (t.End - t.Start)
+				if extra > remaining {
+					remaining = 0
+					continue
+				}
+				remaining -= max(0, extra)
+			}
 		}
 		if repl == "" {
 			continue

@@ -84,3 +84,25 @@ func TestConversationLinkReferencesAndCode(t *testing.T) {
 		t.Fatalf("展示正文 = %q，期望 %q", got, want)
 	}
 }
+
+func TestConversationLinkEntity(t *testing.T) {
+	const src = "[会话](conversation&#58;//deadbeef)"
+	if got := ExtractConversationLinkIDs(src); !reflect.DeepEqual(got, []string{"deadbeef"}) {
+		t.Errorf("未识别转义的会话号：%v", got)
+	}
+	if got, _ := RewriteConversationLinks(src, func(string) bool { return true }); got != "[会话](conversation://deadbeef)" {
+		t.Errorf("预览中的会话链接未转换：%s", got)
+	}
+}
+
+func TestMarkdownNestedAutolink(t *testing.T) {
+	const src = "[<conversation://deadbeef>](out/pkg.zip) [<conversation://deadbeef>](conversation://aaaaaaaa)"
+	p := ParseMarkdownLinks(src)
+	if ids := p.ConversationIDs(); !reflect.DeepEqual(ids, []string{"aaaaaaaa"}) {
+		t.Errorf("内层链接被重复采集：%v", ids)
+	}
+	got, links := p.Rewrite("/w", "", map[string]bool{"aaaaaaaa": true})
+	if got != "[<conversation://deadbeef>](file:///w/out/pkg.zip) [<conversation://deadbeef>](conversation://aaaaaaaa)" || len(links) != 1 {
+		t.Fatalf("嵌套链接改写为 %q，引用 %v", got, links)
+	}
+}

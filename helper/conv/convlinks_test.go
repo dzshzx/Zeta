@@ -247,3 +247,26 @@ func TestSubagentMarkdownCache(t *testing.T) {
 		}
 	}
 }
+
+func TestReloadHistoryResolvesAttachmentCwd(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1"})
+	c := h.conv(1, "a")
+	const src = "[包](out/pkg.zip) ![图](out/a.png)"
+	_, err := c.Call(func() (any, error) {
+		c.reloadHistory(&freshRecord{file: "/s.jsonl", res: HistoryResult{
+			Cwd: "/work", Events: []HistoryEvent{histUser("u1", "打包"), histAnswer("m1", src)},
+			FileVersions: map[string]string{"/work/out/a.png": "v1"}, SessionExists: map[string]bool{},
+		}})
+		c.changed()
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.settle(c)
+	got := h.item(1, "answer", src)
+	if got["rendered_text"] != "[包](file:///work/out/pkg.zip)" || got["answer_images"] == nil || h.state(1, "cwd") != "/work" {
+		t.Errorf("解锁重读未恢复工作目录和图片：%v", got)
+	}
+}

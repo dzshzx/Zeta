@@ -9,8 +9,7 @@ import (
 
 type markdownTarget struct {
 	parser.Inline
-	label      string
-	parentLink string
+	label string
 }
 
 // markdownTargets 按原文位置遍历真正的链接和图片。解析器已处理引用定义、转义和代码范围。
@@ -20,7 +19,7 @@ func markdownTargets(text string) iter.Seq[markdownTarget] {
 		doc := parser.Parse(text)
 		for block := range doc.Len() {
 			nodes := doc.Inlines(block)
-			var parent parser.Inline
+			linkEnd := 0
 			for i := 0; i < len(nodes); i++ {
 				n := nodes[i]
 				if n.Kind != parser.Link && n.Kind != parser.Image {
@@ -28,13 +27,16 @@ func markdownTargets(text string) iter.Seq[markdownTarget] {
 				}
 				t := markdownTarget{Inline: n}
 				if n.Kind == parser.Link {
-					parent = n
+					// 标签内的自动链接与外层范围重叠，只处理外层。图片仍需单独拆出。
+					if i < linkEnd {
+						continue
+					}
+					linkEnd = n.Next
 					if !n.Auto {
 						t.label = markdownLabel(text, n, nodes[i+1:n.Next])
 					}
 				} else {
-					if i < parent.Next {
-						t.parentLink = parent.Dest
+					if i < linkEnd {
 						t.label = imageLinkLabel(nodes[i+1 : n.Next])
 					}
 					i = n.Next - 1

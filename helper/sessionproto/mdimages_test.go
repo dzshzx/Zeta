@@ -145,7 +145,7 @@ func TestMarkdownImageTargets(t *testing.T) {
 		{"![图](out/%E5%9B%BE%23a+b.png#v)", "/w/out/图#a+b.png"},
 		{"![图](file://localhost/tmp/a.png?v=1)", "/tmp/a.png"},
 		{"![图][x]\n\n[x]: out/s.png", "/w/out/s.png"},
-		{"![图](./out/../a.png) ![重复](a.png)", "/w/a.png"},
+		{"![图](./out//./a.png) ![重复](out/a.png)", "/w/out/a.png"},
 	} {
 		m := SplitMarkdownImages(tc.src, "/w", "")
 		if !slices.Equal(m.FilePaths(), []string{tc.want}) || len(m.Groups) != 1 || len(m.Groups[0]) != 1 {
@@ -171,6 +171,8 @@ func TestMarkdownLinkedImageKeepsClickableLabel(t *testing.T) {
 		{"[![预览](out/a.png)](out/pkg.zip)", "[预览](file:///w/out/pkg.zip)"},
 		{"[![](out/a.png)](out/pkg.zip)", "[pkg.zip](file:///w/out/pkg.zip)"},
 		{"[![](out/a.png)](https://example.org/pkg)", "[example.org](https://example.org/pkg)"},
+		{"[下载 ![](out/a.png)](https://example.org/pkg)", "[下载 ](https://example.org/pkg)"},
+		{"[![](out/a.png)![](out/a.png)](https://example.org/pkg)", "[example.org](https://example.org/pkg)"},
 		{"[![**预览**](out/a.png)](out/pkg.zip)", "[预览](file:///w/out/pkg.zip)"},
 		{"[![[内链](other.zip)](out/a.png)](out/pkg.zip)", "[pkg.zip](file:///w/out/pkg.zip)"},
 		{"[![预览](out/a.png)](https://example.org)", "[预览](https://example.org)"},

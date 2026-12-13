@@ -63,3 +63,14 @@ func TestHistoryRestoresFirstPromptWithoutList(t *testing.T) {
 		t.Fatalf("标题 %q，预览 %q，错误 %v", res.Title, res.Preview, err)
 	}
 }
+
+func TestHistoryChecksEncodedConversationLinks(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	const id = "77777777-0000-0000-0001-000000000001"
+	file := e.Root + "/-w/" + id + ".jsonl"
+	writeLinesForTest(t, file, `{"type":"assistant","uuid":"a","message":{"id":"m1","content":[{"type":"text","text":"[会话](conversation&#58;//`+id+`)"}]}}`)
+	res, err := ReadHistory(e, conv.HistoryRequest{File: file, Cwd: "/w"})
+	if err != nil || !res.SessionExists[id] {
+		t.Fatalf("未找到引用的会话：%v，%v", res.SessionExists, err)
+	}
+}
