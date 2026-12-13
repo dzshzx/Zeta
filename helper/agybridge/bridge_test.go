@@ -124,10 +124,12 @@ func TestBridgeEndToEndWithInProcACP(t *testing.T) {
 		"jsonrpc": "2.0", "method": "session/update",
 		"params": map[string]any{"sessionId": sid, "update": map[string]any{"sessionUpdate": "usage_update", "used": 12000, "size": 1048576}},
 	})
-	h.sendACP(map[string]any{
-		"jsonrpc": "2.0", "method": "session/update",
-		"params": map[string]any{"sessionId": sid, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Done!"}}},
-	})
+	for _, chunk := range []string{"[说明](file:///repo/README.md#L", "5) [包](out/", "app.zip)"} {
+		h.sendACP(map[string]any{
+			"jsonrpc": "2.0", "method": "session/update",
+			"params": map[string]any{"sessionId": sid, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": chunk}}},
+		})
+	}
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0", "id": promptReq.ID,
 		"result": map[string]any{
@@ -143,7 +145,7 @@ func TestBridgeEndToEndWithInProcACP(t *testing.T) {
 		if strings.Contains(line, `"structuredPatch"`) {
 			sawPatch = true
 		}
-		if strings.Contains(line, `"Done!"`) {
+		if ev["type"] == "assistant" && strings.Contains(line, `"[说明](file:///repo/README.md#L5) [包](out/app.zip)"`) {
 			sawAnswer = true
 		}
 		if ev["type"] == "result" {

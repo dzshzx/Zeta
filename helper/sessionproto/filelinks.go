@@ -27,7 +27,7 @@ func RewriteMarkdownFileLinks(text, cwd, home string) string {
 		if len(t.Dest) >= len(fileURLPrefix) && strings.EqualFold(t.Dest[:len(fileURLPrefix)], fileURLPrefix) && strings.TrimSpace(t.label) != "" {
 			continue
 		}
-		p := markdownLocalPath(t.Dest, cwd, home)
+		p := markdownLocalPath(withoutSourcePosition(t.Dest), cwd, home)
 		if !path.IsAbs(p) {
 			continue
 		}
@@ -52,6 +52,23 @@ func RewriteMarkdownFileLinks(text, cwd, home string) string {
 	}
 	b.WriteString(text[at:])
 	return b.String()
+}
+
+// Codex 的源码链接常在文件扩展名后附加 :行号 或 :行号:列号。
+// 在网址解码前处理，保留文件名中用 %3A 表示的冒号和显式 file:// 目标。
+var sourcePosition = regexp.MustCompile(`:[0-9]+(:[0-9]+)?$`)
+
+func withoutSourcePosition(raw string) string {
+	if !strings.Contains(raw, ":") || strings.ContainsAny(raw, "?#") || strings.Contains(raw, "://") {
+		return raw
+	}
+	if pos := sourcePosition.FindStringIndex(raw); pos != nil {
+		name := raw[:pos[0]]
+		if ext := path.Ext(name); len(ext) > 1 && !strings.Contains(ext, ":") {
+			return name
+		}
+	}
+	return raw
 }
 
 var titleEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "&", "&amp;")
