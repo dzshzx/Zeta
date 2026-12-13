@@ -590,7 +590,7 @@ internal class ExpandedThinkingTracker {
 
 /**
  * 一组连续的思考与工具调用：默认折叠成一行摘要，点开是逐步的时间线（[expandedByDefault] 时一开始就展开）。 给了 [onOpenSubagent]
- * 时，发起子代理的那一步点了进子代理查看页（参数是那一步的 tool_use id）。
+ * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。
  */
 @Composable
 fun WorkGroup(
@@ -775,11 +775,21 @@ fun WorkStepRow(
     FoldBlock(
         open = expanded && (detail.isNotBlank() || filePath.isNotBlank() || images.isNotEmpty()),
         header = {
-            WorkStepHeader(step, summary, images.isNotEmpty(), expanded, filePath, subagent) {
+            WorkStepHeader(
+                step,
+                summary,
+                images.isNotEmpty(),
+                expanded,
+                filePath,
+                subagent.takeIf { images.isEmpty() },
+            ) {
                 expanded = !expanded
             }
         },
     ) {
+        if (subagent != null && images.isNotEmpty()) {
+            LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
+        }
         if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
         if (detail.isNotBlank()) SelectionContainer { WorkStepDetail(step, detail) }
         images.forEach { image -> ChatImage(image) }
