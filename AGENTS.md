@@ -22,7 +22,7 @@
 
 ## 构建、检查与测试
 
-- **合入前检查**：`bash scripts/check.sh`（检查项与 `ZETA_GATE_FULL=1` 全量模式见脚本开头注释；在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。
+- **合入前检查**：`bash scripts/check.sh`（检查项与 `ZETA_GATE_FULL=1` 全量模式见脚本开头注释；在 Antigravity 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
 - **测试分层**：见 `docs/testing.md`「测试分层」；手机仅用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。
 - **设备占用锁**：统一经 `ZETA_PHONE_OWNER=<任务名> tools/devicetest [类名…]` 或 `tools/phone-run <脚本>` 排队取锁，子代理按此排队执行。细则见 `docs/testing.md`。
