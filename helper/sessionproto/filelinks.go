@@ -6,50 +6,46 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// 只替换行内链接的目标，保留标签、尖括号和可选标题。普通目标允许文件名中带成对括号。
-var fileLinkRe = regexp.MustCompile(`\[[^\[\]\r\n]*\]\([ \t]*(?:<([^<>\r\n]+)>|((?:[^\s<>()]|\([^()\s]*\))+))(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'))?[ \t]*\)`)
+const fileURLPrefix = "file://"
 
 // RewriteMarkdownFileLinks 把主机路径改为两端都能复制路径的 file:// 链接。
 // 仅处理展示正文，不读取文件，也不把网络地址、其他协议或页内锚点解释成主机路径。
 func RewriteMarkdownFileLinks(text, cwd, home string) string {
-	if !strings.Contains(text, "](") {
-		return text
-	}
-	return walkMarkdownProse(text, true, func(seg string) string {
-		return rewriteProseFileLinks(seg, cwd, home)
-	})
-}
-
-func rewriteProseFileLinks(text, cwd, home string) string {
-	matches := fileLinkRe.FindAllStringSubmatchIndex(text, -1)
-	if len(matches) == 0 {
+	if !strings.Contains(text, "](") && !strings.Contains(text, "]:") {
 		return text
 	}
 	var b strings.Builder
 	at := 0
-	spans := inlineCodeSpans(text)
-	for _, m := range matches {
-		start := m[0]
-		if start > 0 && (text[start-1] == '!' || text[start-1] == '\\') {
+	for t := range markdownTargets(text) {
+		if t.Kind != parser.Link || t.Auto {
 			continue
 		}
-		for len(spans) > 0 && spans[0][1] <= start {
-			spans = spans[1:]
-		}
-		if len(spans) > 0 && spans[0][0] <= start {
+		if len(t.Dest) >= len(fileURLPrefix) && strings.EqualFold(t.Dest[:len(fileURLPrefix)], fileURLPrefix) && strings.TrimSpace(t.label) != "" {
 			continue
 		}
-		left, right := m[2], m[3]
-		if left < 0 {
-			left, right = m[4], m[5]
+		p := markdownLocalPath(t.Dest, cwd, home)
+		if !path.IsAbs(p) {
+			continue
 		}
-		if target := markdownFileURL(text[left:right], cwd, home); target != "" {
-			b.WriteString(text[at:left])
-			b.WriteString(target)
-			at = right
+		target := (&url.URL{Scheme: "file", Path: p}).String()
+		target = strings.ReplaceAll(target, "&", "%26")
+		label := t.label
+		if strings.TrimSpace(label) == "" {
+			label = labelEscaper.Replace(path.Base(p))
 		}
+		if strings.HasPrefix(text[t.Start:t.End], "["+t.label+"](<") {
+			target = "<" + target + ">"
+		}
+		if t.Title != "" {
+			target += ` "` + titleEscaper.Replace(t.Title) + `"`
+		}
+		b.WriteString(text[at:t.Start])
+		b.WriteString("[" + label + "](" + target + ")")
+		at = t.End
 	}
 	if at == 0 {
 		return text
@@ -58,25 +54,39 @@ func rewriteProseFileLinks(text, cwd, home string) string {
 	return b.String()
 }
 
-func markdownFileURL(raw, cwd, home string) string {
+var titleEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "&", "&amp;")
+var percentEscape = regexp.MustCompile(`%[[:xdigit:]]{2}|%`)
+
+// markdownLocalPath 只在主机上解析本地目标。查询串和锚点不属于文件名，路径只解码一次。
+func markdownLocalPath(raw, cwd, home string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "" || u.Host != "" || u.Path == "" ||
+	if err != nil && strings.Contains(raw, "%") {
+		// 文件名里的字面百分号可能与 %20 等转义并存。
+		u, err = url.Parse(percentEscape.ReplaceAllStringFunc(raw, func(s string) string {
+			if s == "%" {
+				return "%25"
+			}
+			return s
+		}))
+	}
+	if err != nil || u.Path == "" || u.User != nil || strings.HasPrefix(raw, "//") ||
 		strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") || strings.ContainsFunc(u.Path, unicode.IsControl) {
+		return ""
+	}
+	if u.Scheme != "" && (u.Scheme != "file" || !path.IsAbs(u.Path) || u.Host != "" && !strings.EqualFold(u.Host, "localhost")) {
 		return ""
 	}
 	switch {
 	case path.IsAbs(u.Path):
-		u.Path = path.Clean(u.Path)
+		return path.Clean(u.Path)
 	case strings.HasPrefix(u.Path, "~/"):
 		if !path.IsAbs(home) {
-			return ""
+			return u.Path
 		}
-		u.Path = path.Join(home, u.Path[2:])
+		return path.Join(home, u.Path[2:])
+	case path.IsAbs(cwd):
+		return path.Join(cwd, u.Path)
 	default:
-		if !path.IsAbs(cwd) {
-			return ""
-		}
-		u.Path = path.Join(cwd, u.Path)
+		return ""
 	}
-	return (&url.URL{Scheme: "file", Path: u.Path}).String()
 }

@@ -73,7 +73,7 @@ func TestSplitMarkdownImages(t *testing.T) {
 		},
 		{
 			name:       "网址和 data:image",
-			text:       "![x](https://example.com/x.png \"标题\") ![y](data:image/png;base64,aGk=)",
+			text:       "![x](HTTPS://example.com/x.png \"标题\") ![y](data:image/png;base64,aGk=)",
 			cwd:        "/w",
 			wantText:   "",
 			wantGroups: [][]string{{"https://example.com/x.png", "inline"}},
@@ -135,5 +135,49 @@ func TestMarkdownImagesApplyVersions(t *testing.T) {
 	}
 	if m.ApplyVersions(map[string]string{"/tmp/a.png": v}) {
 		t.Fatal("相同版本不应报告变化")
+	}
+}
+
+func TestMarkdownImageTargets(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"![图](<out/a b(1).png>)", "/w/out/a b(1).png"},
+		{"![图](out/a(1).png)", "/w/out/a(1).png"},
+		{"![图](out/%E5%9B%BE%23a+b.png#v)", "/w/out/图#a+b.png"},
+		{"![图](file://localhost/tmp/a.png?v=1)", "/tmp/a.png"},
+		{"![图][x]\n\n[x]: out/s.png", "/w/out/s.png"},
+		{"![图](./out/../a.png) ![重复](a.png)", "/w/a.png"},
+	} {
+		m := SplitMarkdownImages(tc.src, "/w", "")
+		if !slices.Equal(m.FilePaths(), []string{tc.want}) || len(m.Groups) != 1 || len(m.Groups[0]) != 1 {
+			t.Errorf("%q 得到 %+v，期望只有 %q", tc.src, m, tc.want)
+		}
+	}
+}
+
+func TestMarkdownImageExamplesAreNotLoaded(t *testing.T) {
+	for _, src := range []string{
+		"`![示例](out/a.png)`", "    ![示例](out/a.png)", "\\![示例](out/a.png)",
+		"<!-- ![示例](out/a.png) -->", "![图](//example.org/a.png)", "![图](data:demo.png)",
+		"![图](file://server/tmp/a.png)", "![图](out/%0Aa.png)",
+	} {
+		if m := SplitMarkdownImages(src, "/w", ""); m != nil {
+			t.Errorf("%q 被误解析为 %+v", src, m)
+		}
+	}
+}
+
+func TestMarkdownLinkedImageKeepsClickableLabel(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"[![预览](out/a.png)](out/pkg.zip)", "[预览](file:///w/out/pkg.zip)"},
+		{"[![](out/a.png)](out/pkg.zip)", "[pkg.zip](file:///w/out/pkg.zip)"},
+		{"[![](out/a.png)](https://example.org/pkg)", "[example.org](https://example.org/pkg)"},
+		{"[![**预览**](out/a.png)](out/pkg.zip)", "[预览](file:///w/out/pkg.zip)"},
+		{"[![[内链](other.zip)](out/a.png)](out/pkg.zip)", "[pkg.zip](file:///w/out/pkg.zip)"},
+		{"[![预览](out/a.png)](https://example.org)", "[预览](https://example.org)"},
+	} {
+		m := SplitMarkdownImages(tc.src, "/w", "")
+		if !slices.Equal(m.FilePaths(), []string{"/w/out/a.png"}) || RewriteMarkdownFileLinks(m.Text, "/w", "") != tc.want {
+			t.Errorf("%q 拆图后为 %+v，期望正文 %q", tc.src, m, tc.want)
+		}
 	}
 }

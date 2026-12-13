@@ -207,3 +207,23 @@ func answerImageVersion(t *testing.T, ai map[string]any) string {
 	v, _ := im["version"].(string)
 	return v
 }
+
+func TestHistoryLinkedImageAndAttachment(t *testing.T) {
+	const src = "[![预览](out/%E5%9B%BE.png)][pkg]\n\n[pkg]: <out/图 (1)&a+b.zip>"
+	const want = "[预览](file:///w/out/%E5%9B%BE%20%281%29%26a+b.zip)\n\n[pkg]: <out/图 (1)&a+b.zip>"
+	h := newHarness(t)
+	h.history = HistoryResult{
+		Events:        []HistoryEvent{histUser("u1", "打包"), histAnswer("m1", src)},
+		FileVersions:  map[string]string{"/w/out/图.png": "v1"},
+		SessionExists: map[string]bool{},
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
+	c := h.conv(1, "a")
+	waitLoaded(t, h, c)
+	h.settle(c)
+	it := h.item(1, "answer", src)
+	ai, _ := it["answer_images"].(map[string]any)
+	if it["rendered_text"] != want || ai == nil || answerImageVersion(t, ai) != "v1" {
+		t.Fatalf("历史应保留预览图和可点击的文件名：%#v", it)
+	}
+}
