@@ -19,13 +19,11 @@ import (
 const collapsedCards = 3
 
 // workGroup 画一组连续的思考与工具调用：仅含 1 步时扁平化为单层卡片，消除父子复读；
-// 含多步时默认折叠成一行摘要（折叠时露出改了哪些文件），展开后顶行整行吸顶；
-// 工具结果里的图（Read 打开的图片、截图）画在卡片下面（workImages）。
+// 含多步时默认折叠成一行摘要（折叠时露出改了哪些文件），展开后顶行整行吸顶。
 func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 	ch.syncWorkExpandState(it)
 	if len(it.Steps) == 1 {
 		ch.singleStepCard(c, it.Steps[0], row)
-		ch.workImages(c, it.Steps)
 		return
 	}
 	k := widget.Of(c)
@@ -74,7 +72,6 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			ch.workRunning[row] = card.Bounds()
 		}
 	}
-	ch.workImages(c, it.Steps)
 }
 
 // Record 是聊天里的一行记录：工作流或协同队伍在这里发起，之后的进度在右侧栏和它自己的页面，这一行只说有过这回事。
@@ -235,21 +232,16 @@ func (ch *Chat) singleEditCard(c *ui.Context, card ui.Element, s items.Step, v *
 		widget.FoldChevronProgress(c, p.Progress(), 16)
 	})
 	ch.workRunning[row] = trig.Bounds()
-	panel := p.Panel(func() { ch.changeCard(c, s.ID, v, false) })
+	panel := p.Panel(func() { ch.changeCard(c, s, v, false) })
 	if panel.Valid() {
 		panel.FillWidth().Padding(6, 14, 10, 14)
 	}
 }
 
-func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
-	var all []items.Image
-	for _, s := range steps {
-		all = append(all, s.Images...)
+func (ch *Chat) stepImages(c *ui.Context, s items.Step) {
+	if len(s.Images) > 0 {
+		ch.imageGroupRow(c, "step-images", 4, s.Images, s.Images, 0)
 	}
-	if len(all) == 0 {
-		return
-	}
-	ch.imageGroupRow(c, "work-images", 4, 6, all, all, 0)
 }
 
 func workTitle(tools int, running *items.Step, locale string, collapsed bool) string {
@@ -345,7 +337,7 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, s.Text != ""
 	}
-	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != ""
+	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != ""
 }
 
 const toolDetailRetryDelay = 2 * time.Second
@@ -485,9 +477,13 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	if path := s.Path; path != "" {
 		filePathBar(c, path, "")
 	}
-	if detail == "" {
-		return
+	if detail != "" {
+		ch.stepDetailText(c, detail)
 	}
+	ch.stepImages(c, s)
+}
+
+func (ch *Chat) stepDetailText(c *ui.Context, detail string) {
 	k := widget.Of(c)
 	if ch.wrapLines() {
 		widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Box(c)).FillWidth().Padding(8, 10).Selectable().Children(func() {

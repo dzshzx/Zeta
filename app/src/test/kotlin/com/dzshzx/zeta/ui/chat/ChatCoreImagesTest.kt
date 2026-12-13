@@ -1,11 +1,23 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.AnswerImages
+import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.InlineImage
+import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.ToolStatus
+import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
@@ -16,6 +28,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.put
@@ -117,6 +130,57 @@ class ChatCoreImagesTest : ComposeUiTest() {
         val fetched = transport.coreCalls("sessions.image").single()
         assertEquals(transcript, fetched.str("file"))
         assertEquals(ref, fetched.str("ref"))
+    }
+
+    @Test fun chatShowsOnlyAnswerImageUntilStepOpens() = checkStepImages(expandedByDefault = false)
+
+    @Test
+    fun subagentShowsOnlyAnswerImageUntilStepOpens() = checkStepImages(expandedByDefault = true)
+
+    private fun checkStepImages(expandedByDefault: Boolean) {
+        val runtime = Fixtures.readyRuntime(app)
+        val step =
+            ToolStep(
+                id = "s1",
+                name = "view_image",
+                input = null,
+                status = ToolStatus.Success,
+                result = null,
+                images = listOf(InlineImage("check:$tag", PNG)),
+                look = ToolLook("image", "校对图片"),
+            )
+        val answer =
+            AnswerItem(
+                "a1",
+                "核对完成\n\n![原图](report.png)",
+                streaming = false,
+                answerImages =
+                    AnswerImages("核对完成", listOf(listOf(InlineImage("report:$tag", PNG)))),
+            )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    Column(Modifier.width(220.dp)) {
+                        WorkGroup(
+                            WorkItem("w1", listOf(step)),
+                            expandedByDefault = expandedByDefault,
+                        )
+                        AnswerBlock(answer, remember { StreamingMarkdownStateCache() })
+                    }
+                }
+            }
+        }
+        val images = compose.onAllNodesWithContentDescription(Strings.chatImage())
+        awaitPicture()
+        images.assertCountEquals(1)
+        if (!expandedByDefault) {
+            compose.onNodeWithText(Strings.chatStepsDone(1)).performClick()
+            images.assertCountEquals(1)
+        }
+        compose.onNodeWithText("校对图片").performClick()
+        awaitUi { images.fetchSemanticsNodes().size == 2 }
+        compose.onNodeWithText("校对图片").performClick()
+        images.assertCountEquals(1)
     }
 
     private companion object {
