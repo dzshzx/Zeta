@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -31,6 +32,7 @@ const (
 	sortEdgeMaxStep    float32 = 18  // 单帧最大自动滚动步长（DIP）
 	sortEdgeScrollTick         = 16 * time.Millisecond
 	sortDragScale      float32 = 1.02
+	sortRowCacheSlack          = 64 // rowHeights 超出当前可见总会话数 + 64 时裁剪陈旧键
 )
 
 var sidebarMoveAnim = ui.Smooth
@@ -48,10 +50,13 @@ type sortHit struct {
 }
 
 type sortLayout struct {
-	chatsHeader sortRect
-	hasChatsHdr bool
-	sessions    []sortHit
-	byKey       map[string]sortRect
+	chatsHeader   sortRect
+	hasChatsHdr   bool
+	self          sortRect
+	hasSelf       bool
+	lastPinned    sortRect
+	hasLastPinned bool
+	sessions      []sortHit
 }
 
 type sidebarSort struct {
@@ -59,12 +64,19 @@ type sidebarSort struct {
 	listRect ui.Rect
 
 	// 实测高度缓存（来自 LayoutBounds().H，不受 MoveAnimation 垂直滑行偏移干扰），
-	// 用于在动画滑行期间也能按 previewKeys + scroll.Y 瞬间算出无漂移的稳定槽位坐标。
+	// 用于在动画滑行期间也能按预览顺序 + scroll.Y 瞬间算出无漂移的稳定槽位坐标。
 	rowHeights   map[string]float32
 	defaultRowH  float32
 	headerFirstH float32
 	headerRestH  float32
-	prefixH      float32 // 列表顶部额外行（如 problem 横幅）的总高度
+	hasPrefix    bool    // 当前分组列表顶部是否存在额外行（如 problem 横幅）
+	prefixCacheH float32 // 最近实测到的前置行高度（滚出虚拟列表视口后仍保持有效）
+
+	// 当前列表视图范围，起拖时快照到 viewAllHosts/viewBackend，切设备时自动取消拖动。
+	latestAllHosts bool
+	latestBackend  string
+	viewAllHosts   bool
+	viewBackend    string
 
 	// pending：主鼠标键按在某行上但位移尚未超过阈值。
 	pending    bool
@@ -73,21 +85,22 @@ type sidebarSort struct {
 	pendingDY  float32
 
 	// active：已正式进入拖拽重排态。
-	active        bool
-	session       hostlink.Session
-	key           string
-	origPinned    bool
-	origIndex     int
-	curPinned     bool
-	curIndex      int
-	previewPinned []hostlink.Session
-	previewChats  []hostlink.Session
-	sourcePinned  []hostlink.Session
-	sourceChats   []hostlink.Session
-	allKeys       map[string]bool
-	previewKeys   []string
-	pinnedIndex   map[string]int
-	chatsIndex    map[string]int
+	active            bool
+	session           hostlink.Session
+	key               string
+	origPinned        bool
+	origIndex         int
+	curPinned         bool
+	curIndex          int
+	previewPinned     []hostlink.Session
+	previewChats      []hostlink.Session
+	previewPinnedKeys []string
+	previewChatsKeys  []string
+	sourcePinned      []hostlink.Session
+	sourceChats       []hostlink.Session
+	allKeys           map[string]bool
+	syncByKey         map[string]hostlink.Session
+	layoutSessions    []sortHit
 
 	pointerY    float32 // 指针相对列表容器顶部的纵坐标
 	grabOffsetY float32 // 按下点相对被拖行顶部的纵坐标
@@ -98,6 +111,10 @@ type sidebarSort struct {
 	finishPending bool
 	activeSeen    bool
 	suppressClick string
+	// dismissedKey 记录被 Esc 或外部刷新强制取消时仍按住的行 key：
+	// 在该物理按压松手或系统取消前忽略其后续移动，松手时拦截误点击。
+	dismissedKey  string
+	dismissedSeen bool
 }
 
 func (a *App) canDrag() bool {
@@ -120,17 +137,22 @@ func (s *sidebarSort) beginFrame(listRect ui.Rect) {
 	if s.rowHeights == nil {
 		s.rowHeights = map[string]float32{}
 	}
-	s.prefixH = 0
 	s.dragMoved = false
 	s.finishPending = false
-	s.activeSeen = false
 	s.suppressClick = ""
 }
 
 func (s *sidebarSort) recordPrefixHeight(h float32) {
 	if h > 0 {
-		s.prefixH += h
+		s.prefixCacheH = h
 	}
+}
+
+func (s *sidebarSort) prefixHeight() float32 {
+	if !s.hasPrefix {
+		return 0
+	}
+	return s.prefixCacheH
 }
 
 func (s *sidebarSort) recordHeaderHeight(first bool, h float32) {
@@ -183,7 +205,27 @@ func (s *sidebarSort) sessionHeight(key string) float32 {
 	return sortDefaultRowH
 }
 
-func (s *sidebarSort) syncGroups(groups []hub.SessionGroup) {
+func sameSessionSlice(a, b []hostlink.Session) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// syncView 统一收口侧栏视图前提（可拖态、设备范围、前置横幅与非空分组）及会话快照同步。
+func (s *sidebarSort) syncView(movable, allHosts bool, backend string, hasPrefix bool, groups []hub.SessionGroup) {
+	s.latestAllHosts = allHosts
+	s.latestBackend = backend
+	s.hasPrefix = hasPrefix
+	if !hasPrefix {
+		s.prefixCacheH = 0
+	}
+	if !movable || len(groups) == 0 {
+		s.sourcePinned = nil
+		s.sourceChats = nil
+		s.dismiss()
+		return
+	}
+	if s.active && (allHosts != s.viewAllHosts || backend != s.viewBackend) {
+		s.dismiss()
+	}
 	var pinned, chats []hostlink.Session
 	for _, g := range groups {
 		switch g.Kind {
@@ -193,46 +235,60 @@ func (s *sidebarSort) syncGroups(groups []hub.SessionGroup) {
 			chats = g.Sessions
 		}
 	}
+	if s.active && sameSessionSlice(s.sourcePinned, pinned) && sameSessionSlice(s.sourceChats, chats) {
+		return
+	}
 	s.sourcePinned = pinned
 	s.sourceChats = chats
 	if !s.active {
+		if len(s.rowHeights) > len(pinned)+len(chats)+sortRowCacheSlack {
+			s.pruneRowHeights(pinned, chats)
+		}
 		return
 	}
-	// 拖动期间若外部增删会话导致成员集合变化，安全取消拖动避免越界；仅字段更新则同步快照。
+	// 拖动期间若外部增删会话导致成员集合变化，安全取消拖动并屏蔽本次未松开的按压；仅字段更新则同步快照。
 	if len(pinned)+len(chats) != len(s.allKeys) {
-		s.cancel()
+		s.dismiss()
 		return
 	}
-	byKey := make(map[string]hostlink.Session, len(s.allKeys))
-	for _, item := range pinned {
-		k := hub.Key(item)
-		if !s.allKeys[k] {
-			s.cancel()
-			return
-		}
-		byKey[k] = item
+	if s.syncByKey == nil {
+		s.syncByKey = make(map[string]hostlink.Session, len(s.allKeys))
+	} else {
+		clear(s.syncByKey)
 	}
-	for _, item := range chats {
-		k := hub.Key(item)
-		if !s.allKeys[k] {
-			s.cancel()
-			return
-		}
-		byKey[k] = item
-	}
-	for i, item := range s.previewPinned {
-		if latest, ok := byKey[hub.Key(item)]; ok {
-			s.previewPinned[i] = latest
+	for _, list := range [][]hostlink.Session{pinned, chats} {
+		for _, item := range list {
+			k := hub.Key(item)
+			if !s.allKeys[k] {
+				s.dismiss()
+				return
+			}
+			s.syncByKey[k] = item
 		}
 	}
-	for i, item := range s.previewChats {
-		if latest, ok := byKey[hub.Key(item)]; ok {
-			s.previewChats[i] = latest
+	for _, list := range [][]hostlink.Session{s.previewPinned, s.previewChats} {
+		for i, item := range list {
+			if latest, ok := s.syncByKey[hub.Key(item)]; ok {
+				list[i] = latest
+			}
 		}
 	}
-	if latest, ok := byKey[s.key]; ok {
+	if latest, ok := s.syncByKey[s.key]; ok {
 		s.session = latest
 	}
+}
+
+func (s *sidebarSort) pruneRowHeights(pinned, chats []hostlink.Session) {
+	kept := make(map[string]float32, len(pinned)+len(chats))
+	for _, list := range [][]hostlink.Session{pinned, chats} {
+		for _, item := range list {
+			k := hub.Key(item)
+			if h, ok := s.rowHeights[k]; ok {
+				kept[k] = h
+			}
+		}
+	}
+	s.rowHeights = kept
 }
 
 func (s *sidebarSort) displayGroups(source []hub.SessionGroup) []hub.SessionGroup {
@@ -257,7 +313,30 @@ func (s *sidebarSort) trackRow(row ui.Element, item hostlink.Session, pinned boo
 	rb := row.LayoutBounds()
 	s.recordRowHeight(key, rb.H)
 
-	if s.active && s.key == key {
+	// 刚被 Esc 或外部刷新中断的物理按压：在松手或系统取消前忽略残留移动，松手时拦截误点击。
+	if s.dismissedKey != "" {
+		if key == s.dismissedKey {
+			s.dismissedSeen = true
+			switch {
+			case canceled:
+				s.dismissedKey = ""
+			case held:
+				// 保持拦截直到物理松手。
+			default:
+				s.dismissedKey = ""
+				s.suppressClick = key
+			}
+			return
+		}
+		if held {
+			s.dismissedKey = ""
+		}
+	}
+
+	if s.active {
+		if s.key != key {
+			return
+		}
 		s.activeSeen = true
 		if rb.H > 0 {
 			s.rowHeight = rb.H
@@ -278,50 +357,37 @@ func (s *sidebarSort) trackRow(row ui.Element, item hostlink.Session, pinned boo
 		return
 	}
 
-	if s.active {
-		return
-	}
-
 	if s.pending && s.pendingKey == key {
 		s.activeSeen = true
-		switch {
-		case canceled || !held:
+		if canceled || !held {
 			s.clearPending()
-		default:
-			s.pendingDX += dx
-			s.pendingDY += dy
-			if dy != 0 {
-				s.pointerY += dy
-			}
-			if s.pendingDX*s.pendingDX+s.pendingDY*s.pendingDY >= sortDragThreshold*sortDragThreshold {
-				if s.startActive(item, pinned, rb) {
-					s.dragMoved = true
-				} else {
-					s.clearPending()
-				}
-			}
+			return
 		}
-		return
+		s.pendingDX += dx
+		s.pendingDY += dy
+		if dy != 0 {
+			s.pointerY += dy
+		}
+	} else {
+		if !held || s.pending || item.ID == "" {
+			return
+		}
+		// 新按下某一行：根据当前局部指针与本帧位移反推按下瞬间的 grabOffsetY。
+		_, py, _ := row.PointerPosition()
+		grabY := py - dy
+		if rb.H > 0 {
+			grabY = clampFloat(grabY, 0, rb.H)
+		}
+		s.pending = true
+		s.pendingKey = key
+		s.pendingDX = dx
+		s.pendingDY = dy
+		s.grabOffsetY = grabY
+		s.rowHeight = rb.H
+		s.pointerY = (rb.Y - s.listRect.Y) + py
+		s.activeSeen = true
 	}
 
-	if !held || s.pending || item.ID == "" {
-		return
-	}
-
-	// 新按下某一行：根据当前局部指针与本帧位移反推按下瞬间的 grabOffsetY。
-	_, py, _ := row.PointerPosition()
-	grabY := py - dy
-	if rb.H > 0 {
-		grabY = clampFloat(grabY, 0, rb.H)
-	}
-	s.pending = true
-	s.pendingKey = key
-	s.pendingDX = dx
-	s.pendingDY = dy
-	s.grabOffsetY = grabY
-	s.rowHeight = rb.H
-	s.pointerY = (rb.Y - s.listRect.Y) + py
-	s.activeSeen = true
 	if s.pendingDX*s.pendingDX+s.pendingDY*s.pendingDY >= sortDragThreshold*sortDragThreshold {
 		if s.startActive(item, pinned, rb) {
 			s.dragMoved = true
@@ -349,6 +415,8 @@ func (s *sidebarSort) startActive(item hostlink.Session, pinned bool, rb ui.Rect
 	s.origIndex = idx
 	s.curPinned = pinned
 	s.curIndex = idx
+	s.viewAllHosts = s.latestAllHosts
+	s.viewBackend = s.latestBackend
 	s.previewPinned = slices.Clone(s.sourcePinned)
 	s.previewChats = slices.Clone(s.sourceChats)
 	s.allKeys = make(map[string]bool, len(s.sourcePinned)+len(s.sourceChats))
@@ -362,7 +430,7 @@ func (s *sidebarSort) startActive(item hostlink.Session, pinned bool, rb ui.Rect
 		s.rowHeight = rb.H
 	}
 	s.lastTick = time.Time{}
-	s.rebuildPreviewMeta()
+	s.refreshPreviewKeys()
 	return true
 }
 
@@ -371,6 +439,19 @@ func (s *sidebarSort) clearPending() {
 	s.pendingKey = ""
 	s.pendingDX = 0
 	s.pendingDY = 0
+}
+
+// dismiss 用于 Esc 或外部状态切换导致的中断：在物理左键松开前屏蔽同一按压，避免重新起拖或松手误点击。
+func (s *sidebarSort) dismiss() {
+	switch {
+	case s.active && s.key != "":
+		s.dismissedKey = s.key
+		s.dismissedSeen = true
+	case s.pending && s.pendingKey != "":
+		s.dismissedKey = s.pendingKey
+		s.dismissedSeen = true
+	}
+	s.cancel()
 }
 
 func (s *sidebarSort) cancel() {
@@ -384,10 +465,11 @@ func (s *sidebarSort) cancel() {
 	s.curIndex = -1
 	s.previewPinned = nil
 	s.previewChats = nil
+	s.previewPinnedKeys = nil
+	s.previewChatsKeys = nil
 	s.allKeys = nil
-	s.previewKeys = nil
-	s.pinnedIndex = nil
-	s.chatsIndex = nil
+	s.syncByKey = nil
+	s.layoutSessions = nil
 	s.pointerY = 0
 	s.grabOffsetY = 0
 	s.rowHeight = 0
@@ -396,7 +478,7 @@ func (s *sidebarSort) cancel() {
 	s.finishPending = false
 }
 
-// afterList 在 ui.List 完成本帧所有可见行构建后执行：处理边缘自动滚动、更新实时槽位、提交释放或清场。
+// afterList 在 ui.List 完成本帧所有可见行构建后执行：处理槽位更新、松手提交或清场，并在刚进入边缘区时预约下一滚动帧。
 func (s *sidebarSort) afterList(c *ui.Context, a *App) {
 	if s.pending && !s.activeSeen {
 		s.clearPending()
@@ -406,43 +488,56 @@ func (s *sidebarSort) afterList(c *ui.Context, a *App) {
 	}
 	if !s.activeSeen {
 		s.cancel()
+		c.Invalidate()
 		return
 	}
 	if s.finishPending {
 		s.updatePlacement()
-		s.finish(a)
+		s.finish(c, a)
 		return
 	}
-	scrolled := s.stepEdgeScroll(c)
-	if s.dragMoved || scrolled {
+	if s.dragMoved {
 		if s.updatePlacement() {
 			c.Invalidate()
+		}
+		if s.edgeScrollDir() != 0 {
+			c.After(sortEdgeScrollTick)
 		}
 	}
 }
 
-func (s *sidebarSort) stepEdgeScroll(c *ui.Context) bool {
-	if s.listRect.H <= 0 || s.scroll.MaxY <= 0 {
-		s.lastTick = time.Time{}
-		return false
+func (s *sidebarSort) edgeScrollDir() float32 {
+	if !s.active || s.finishPending || s.listRect.H <= 0 || s.scroll.MaxY <= 0 {
+		return 0
 	}
 	zone := min(sortEdgeScrollZone, s.listRect.H/3)
 	if zone <= 0 {
-		return false
+		return 0
 	}
 	topGap := zone - s.pointerY
 	bottomGap := s.pointerY - (s.listRect.H - zone)
-	var dir float32
 	switch {
 	case topGap > 0 && s.scroll.Y > 0:
-		dir = -clampFloat(topGap/zone, 0, 1)
+		return -clampFloat(topGap/zone, 0, 1)
 	case bottomGap > 0 && s.scroll.Y < s.scroll.MaxY:
-		dir = clampFloat(bottomGap/zone, 0, 1)
+		return clampFloat(bottomGap/zone, 0, 1)
 	default:
+		return 0
+	}
+}
+
+// stepEdgeScroll 须在 ui.List(...).TrackScroll(&a.sort.scroll) 之前调用，确保新偏移被本帧列表布局消费；
+// 同一帧的多 pass 复用相同的 c.Now()，通过 !now.After(s.lastTick) 防止重复步进。
+func (s *sidebarSort) stepEdgeScroll(c *ui.Context) bool {
+	dir := s.edgeScrollDir()
+	if dir == 0 {
 		s.lastTick = time.Time{}
 		return false
 	}
 	now := c.Now()
+	if !s.lastTick.IsZero() && !now.After(s.lastTick) {
+		return false
+	}
 	dt := float32(1.0 / 60.0)
 	if !s.lastTick.IsZero() {
 		if elapsed := float32(now.Sub(s.lastTick).Seconds()); elapsed > 0 && elapsed < 0.25 {
@@ -450,8 +545,7 @@ func (s *sidebarSort) stepEdgeScroll(c *ui.Context) bool {
 		}
 	}
 	s.lastTick = now
-	step := dir * sortEdgeScrollMaxV * dt
-	step = clampFloat(step, -sortEdgeMaxStep, sortEdgeMaxStep)
+	step := clampFloat(dir*sortEdgeScrollMaxV*dt, -sortEdgeMaxStep, sortEdgeMaxStep)
 	nextY := clampFloat(s.scroll.Y+step, 0, s.scroll.MaxY)
 	if math.Abs(float64(nextY-s.scroll.Y)) < 0.25 {
 		return false
@@ -461,21 +555,20 @@ func (s *sidebarSort) stepEdgeScroll(c *ui.Context) bool {
 	return true
 }
 
-func (s *sidebarSort) finish(a *App) {
+func (s *sidebarSort) finish(c *ui.Context, a *App) {
 	active := s.session
+	activeKey := s.key
 	wasPinned, wasIndex := s.origPinned, s.origIndex
 	finalPinned, finalIndex := s.curPinned, s.curIndex
-	var finalGroup []hostlink.Session
+	finalGroup := s.previewChats
 	if finalPinned {
-		finalGroup = slices.Clone(s.previewPinned)
-	} else {
-		finalGroup = slices.Clone(s.previewChats)
+		finalGroup = s.previewPinned
 	}
 	s.cancel()
+	c.Invalidate()
 	if finalPinned == wasPinned && finalIndex == wasIndex {
 		return
 	}
-	activeKey := hub.Key(active)
 	others := make([]hostlink.Session, 0, len(finalGroup))
 	for _, x := range finalGroup {
 		if hub.Key(x) != activeKey {
@@ -495,39 +588,43 @@ func (s *sidebarSort) finish(a *App) {
 	}
 }
 
-// slotLayout 基于 previewKeys、scroll.Y 与各行实测高度计算每个槽位的逻辑纵坐标区间，
-// 不受 ListState.MoveAnimation 视觉滑行偏移影响，高速连续拖曳时零卡顿、零漂移。
+// slotLayout 基于预览列表、scroll.Y 与各行实测高度计算每个槽位的逻辑纵坐标区间，
+// 不受 ListState.MoveAnimation 视觉滑行偏移影响，且复用切片零堆分配。
 func (s *sidebarSort) slotLayout() sortLayout {
-	layout := sortLayout{
-		sessions: make([]sortHit, 0, len(s.previewPinned)+len(s.previewChats)),
-		byKey:    make(map[string]sortRect, len(s.previewKeys)),
-	}
-	y := s.prefixH - s.scroll.Y
-	for _, k := range s.previewKeys {
-		switch k {
-		case sortPinnedHeaderKey:
-			h := s.headerHeight(true)
-			layout.byKey[k] = sortRect{top: y, bottom: y + h}
-			y += h
-		case sortChatsHeaderKey:
-			h := s.headerHeight(len(s.previewPinned) == 0)
-			r := sortRect{top: y, bottom: y + h}
-			layout.chatsHeader = r
-			layout.hasChatsHdr = true
-			layout.byKey[k] = r
-			y += h
-		default:
+	s.layoutSessions = s.layoutSessions[:0]
+	var layout sortLayout
+	y := s.prefixHeight() - s.scroll.Y
+	if len(s.previewPinnedKeys) > 0 {
+		y += s.headerHeight(true)
+		for i, k := range s.previewPinnedKeys {
 			h := s.sessionHeight(k)
 			r := sortRect{top: y + sortRowMarginY, bottom: y + sortRowMarginY + h}
-			layout.byKey[k] = r
-			if idx, ok := s.pinnedIndex[k]; ok {
-				layout.sessions = append(layout.sessions, sortHit{key: k, pinned: true, index: idx, rect: r})
-			} else if idx, ok := s.chatsIndex[k]; ok {
-				layout.sessions = append(layout.sessions, sortHit{key: k, pinned: false, index: idx, rect: r})
+			s.layoutSessions = append(s.layoutSessions, sortHit{key: k, pinned: true, index: i, rect: r})
+			if k == s.key {
+				layout.self, layout.hasSelf = r, true
+			}
+			if i == len(s.previewPinnedKeys)-1 {
+				layout.lastPinned, layout.hasLastPinned = r, true
 			}
 			y += h + 2*sortRowMarginY
 		}
 	}
+	if len(s.previewChatsKeys) > 0 {
+		hdrH := s.headerHeight(len(s.previewPinnedKeys) == 0)
+		layout.chatsHeader = sortRect{top: y, bottom: y + hdrH}
+		layout.hasChatsHdr = true
+		y += hdrH
+		for i, k := range s.previewChatsKeys {
+			h := s.sessionHeight(k)
+			r := sortRect{top: y + sortRowMarginY, bottom: y + sortRowMarginY + h}
+			s.layoutSessions = append(s.layoutSessions, sortHit{key: k, pinned: false, index: i, rect: r})
+			if k == s.key {
+				layout.self, layout.hasSelf = r, true
+			}
+			y += h + 2*sortRowMarginY
+		}
+	}
+	layout.sessions = s.layoutSessions
 	return layout
 }
 
@@ -567,22 +664,24 @@ func (s *sidebarSort) shouldUnpinBelow(layout sortLayout, y float32) bool {
 			return false
 		}
 		hdr := layout.chatsHeader
-		return y > hdr.top+(hdr.bottom-hdr.top)*0.75
+		// 仅剩 1 条置顶会话时，取消置顶会让「置顶」标题消失导致下方普通对话整体上移，
+		// 提前在「对话」标题中线附近（0.45）触发，使指针仍稳稳位于新首行中点之上，避免直接跳过首位。
+		threshold := float32(0.75)
+		if len(s.previewPinned) == 1 {
+			threshold = 0.45
+		}
+		return y > hdr.top+(hdr.bottom-hdr.top)*threshold
 	}
-	if len(s.previewPinned) == 0 {
+	if !layout.hasLastPinned {
 		return false
 	}
-	lastKey := hub.Key(s.previewPinned[len(s.previewPinned)-1])
-	last, ok := layout.byKey[lastKey]
-	if !ok {
-		return false
-	}
+	last := layout.lastPinned
 	return y > last.top+(last.bottom-last.top)*1.15
 }
 
 func (s *sidebarSort) findHitSession(layout sortLayout, y float32) (sortHit, bool) {
 	// 指针正落在被拖项自身占位槽位内，保持当前位置，不抖动。
-	if self, ok := layout.byKey[s.key]; ok && y >= self.top && y <= self.bottom {
+	if layout.hasSelf && y >= layout.self.top && y <= layout.self.bottom {
 		return sortHit{}, false
 	}
 	sessions := layout.sessions
@@ -674,7 +773,7 @@ func (s *sidebarSort) moveActiveTo(targetPinned bool, targetIndex int) bool {
 	}
 	s.curPinned = targetPinned
 	s.curIndex = clamped
-	s.rebuildPreviewMeta()
+	s.refreshPreviewKeys()
 	return true
 }
 
@@ -682,29 +781,15 @@ func removeByKey(list []hostlink.Session, key string) []hostlink.Session {
 	return slices.DeleteFunc(list, func(x hostlink.Session) bool { return hub.Key(x) == key })
 }
 
-func (s *sidebarSort) rebuildPreviewMeta() {
-	keys := make([]string, 0, len(s.previewPinned)+len(s.previewChats)+2)
-	pinMap := make(map[string]int, len(s.previewPinned))
-	if len(s.previewPinned) > 0 {
-		keys = append(keys, sortPinnedHeaderKey)
-		for i, x := range s.previewPinned {
-			k := hub.Key(x)
-			keys = append(keys, k)
-			pinMap[k] = i
-		}
+func (s *sidebarSort) refreshPreviewKeys() {
+	s.previewPinnedKeys = s.previewPinnedKeys[:0]
+	for _, x := range s.previewPinned {
+		s.previewPinnedKeys = append(s.previewPinnedKeys, hub.Key(x))
 	}
-	chatMap := make(map[string]int, len(s.previewChats))
-	if len(s.previewChats) > 0 {
-		keys = append(keys, sortChatsHeaderKey)
-		for i, x := range s.previewChats {
-			k := hub.Key(x)
-			keys = append(keys, k)
-			chatMap[k] = i
-		}
+	s.previewChatsKeys = s.previewChatsKeys[:0]
+	for _, x := range s.previewChats {
+		s.previewChatsKeys = append(s.previewChatsKeys, hub.Key(x))
 	}
-	s.previewKeys = keys
-	s.pinnedIndex = pinMap
-	s.chatsIndex = chatMap
 }
 
 func (s *sidebarSort) floatingTopY() float32 {
@@ -713,7 +798,7 @@ func (s *sidebarSort) floatingTopY() float32 {
 	// 列表停在最顶上时，为首组标题（「置顶」或「对话」）留出空间，避免浮起卡片盖住分组标题，
 	// 拖进置顶区时可一眼看到「置顶」字样与正下方的浮起卡片（对齐移动端 headerReservePx）。
 	if s.scroll.Y <= 0.5 {
-		minTop = max(minTop, s.prefixH+s.headerHeight(true)+sortRowMarginY+2)
+		minTop = max(minTop, s.prefixHeight()+s.headerHeight(true)+sortRowMarginY+2)
 	}
 	if s.listRect.H <= 0 {
 		return max(minTop, top)
@@ -727,7 +812,8 @@ func (s *sidebarSort) floatingTopY() float32 {
 }
 
 func (a *App) groupTitle(c *ui.Context, kind hub.SessionGroupKind, title string, first, movable bool) {
-	header := ui.Box(c.Key(groupHeaderKey(kind))).Margin(0, 10).Padding(sectionTopPadding(first), 10, 4, 10)
+	// 将 first 编入内层节点键，避免置顶组有无切换首帧用上一帧旧规格的 LayoutBounds 污染高度缓存。
+	header := ui.Box(c.Key(fmt.Sprintf("%s:%t", groupHeaderKey(kind), first))).Margin(0, 10).Padding(sectionTopPadding(first), 10, 4, 10)
 	if movable {
 		a.sort.recordHeaderHeight(first, header.LayoutBounds().H)
 	}

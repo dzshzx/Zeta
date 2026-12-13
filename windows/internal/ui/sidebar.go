@@ -17,7 +17,6 @@ import (
 // （支持常态左键拖拽改顺序与跨组置顶，见 sidebarsort.go；搜索时换成结果，看归档时换成归档的）；底下是「设置」和归档的入口。宽度能拖（App.View 里的 ui.Split）。多选照资源管理器，操作在右键菜单里（sessionops.go）。
 func (a *App) sidebar(c *ui.Context) {
 	if a.inSettings() {
-		a.sort.cancel()
 		a.settingsNav(c)
 		return
 	}
@@ -56,16 +55,18 @@ func (a *App) sidebar(c *ui.Context) {
 			})
 		}
 		// 焦点在会话列表上（点过、Tab 到某一行）时 Ctrl+A 全选眼前列着的；在输入框里时归输入框（sessionops.go）
-		if !hosts || selecting || a.hub.Searching() || a.ops.archived {
-			a.sort.cancel()
-		}
-		if a.sort.dragging() {
-			c.OnWindowShortcut(0, ui.KeyEscape, a.sort.cancel)
-		}
 		listWrap := ui.Box(c.Key("sessions-wrap")).Grow(1).MinHeight(0)
 		a.sort.beginFrame(listWrap.LayoutBounds())
 		listWrap.Children(func() {
 			rows := a.sideRows(c)
+			if a.sort.stepEdgeScroll(c) {
+				if a.sort.updatePlacement() {
+					rows = a.sideRows(c)
+				}
+			}
+			if a.sort.dragging() {
+				c.OnWindowShortcut(0, ui.KeyEscape, a.sort.dismiss)
+			}
 			a.sideList.Key = func(i int) any { return rows[i].key }
 			a.sideList.KeepOffset = a.sort.dragging()
 			if a.sort.dragging() {
@@ -121,7 +122,6 @@ func (a *App) hostSwitcher(c *ui.Context) {
 	}
 	widget.MenuButton(c, func(t ui.Element) { widget.Pill(c, t, widget.IconServer, label) }, func(m *widget.Menu) {
 		if m.Choice(locales.SidebarAllHosts(), all) {
-			a.sort.cancel()
 			a.clearSelection()
 			h.ListAll()
 		}
@@ -132,7 +132,6 @@ func (a *App) hostSwitcher(c *ui.Context) {
 				name += " · " + off
 			}
 			if m.Choice(name, !all && x.ID == h.Backend()) {
-				a.sort.cancel()
 				a.clearSelection()
 				h.ListOnly(x.ID)
 			}
@@ -149,30 +148,29 @@ func (a *App) hostSwitcher(c *ui.Context) {
 func (a *App) sessionGroups(c *ui.Context, add addRow) {
 	h := a.hub
 	if len(h.Hosts()) == 0 {
-		a.sort.cancel()
+		a.sort.syncView(false, false, "", false, nil)
 		add("message", func() { paneMessage(c, locales.SidebarNoDevices()) })
 		return
 	}
-	if why := h.Problem(); why != "" {
+	why := h.Problem()
+	hasProblem := why != ""
+	if hasProblem {
 		add("problem", func() {
 			el := paneMessage(c, why)
 			a.sort.recordPrefixHeight(el.LayoutBounds().H)
 		})
 	}
 	groups := h.VisibleGroups(a.now(), a.currentSession())
+	movable := a.canDrag()
+	a.sort.syncView(movable, h.AllHosts(), h.Backend(), hasProblem, groups)
 	if len(groups) == 0 {
-		a.sort.cancel()
 		if h.Problem() == "" {
 			add("message", func() { paneMessage(c, locales.SidebarNoChats()) })
 		}
 		return
 	}
-	movable := a.canDrag()
 	if movable {
-		a.sort.syncGroups(groups)
 		groups = a.sort.displayGroups(groups)
-	} else {
-		a.sort.cancel()
 	}
 	for i, group := range groups {
 		kind := group.Kind
@@ -210,8 +208,10 @@ func (a *App) sideRows(c *ui.Context) []sideRow {
 	add := func(key string, build func()) { rows = append(rows, sideRow{key, build}) }
 	switch {
 	case a.hub.Searching():
+		a.sort.syncView(false, false, "", false, nil)
 		a.searchResults(c, add)
 	case a.ops.archived:
+		a.sort.syncView(false, false, "", false, nil)
 		a.archivedGroup(c, add)
 	default:
 		a.sessionGroups(c, add)
@@ -277,8 +277,8 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	if movable {
 		a.sort.trackRow(row, s, inPinnedGroup)
 	}
-	anyDragging := a.sort.dragging()
-	selfDragging := movable && a.sort.isDragging(key)
+	anyDragging := a.sort.dragging() && !a.sort.finishPending
+	selfDragging := movable && a.sort.isDragging(key) && !a.sort.finishPending
 	if selfDragging {
 		row.Opacity(0).Cursor(ui.CursorGrabbing)
 	}

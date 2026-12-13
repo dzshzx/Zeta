@@ -45,22 +45,29 @@ func (a *App) SaveLayout() {
 func (a *App) toggleSidebar() {
 	a.layout.hidden = !a.layout.hidden
 	if a.layout.hidden {
-		a.sort.cancel()
 		a.clearSelection()
 	}
 	a.hub.Settings().SetSidebarHidden(a.layout.hidden)
 }
 
 func (a *App) frame(c *ui.Context, main func()) {
-	// 侧栏收起、进了设置、行被滤掉时没建到菜单开着或聚焦中的那一行，清掉记着的（见 sessionOps.moreOpen/moreFocus）
+	// 侧栏收起、进了设置、行被滤掉时没建到菜单开着、聚焦中或拖动中的那一行，清掉记着的（见 sessionOps.moreOpen/moreFocus、sidebarSort）
 	a.ops.moreSeen = false
 	a.ops.moreFocusSeen = false
+	a.sort.activeSeen = false
+	a.sort.dismissedSeen = false
 	defer func() {
 		if !a.ops.moreSeen {
 			a.ops.moreOpen = ""
 		}
 		if !a.ops.moreFocusSeen {
 			a.ops.moreFocus = ""
+		}
+		if !a.sort.activeSeen {
+			a.sort.cancel()
+		}
+		if !a.sort.dismissedSeen {
+			a.sort.dismissedKey = ""
 		}
 	}()
 	l := &a.layout

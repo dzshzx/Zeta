@@ -262,7 +262,7 @@ func TestSidebarSortGapOffAxisAndNoClickAfterDrag(t *testing.T) {
 	}
 }
 
-// 回归：长列表拖动到边缘自动滚动。
+// 回归：长列表拖动到边缘后指针保持静止时，仍应随时间推进持续自动滚动（不被 layoutList 覆写停滞）。
 func TestSidebarSortEdgeAutoScroll(t *testing.T) {
 	f := newChatFixture(t)
 	var list []hostlink.Session
@@ -289,16 +289,155 @@ func TestSidebarSortEdgeAutoScroll(t *testing.T) {
 	f.tt.Press(first.X+first.W/2, first.Y+first.H/2)
 	f.tt.Move(first.X+first.W/2, first.Y+first.H/2+16)
 	f.tt.Move(first.X+first.W/2, listBottom-10)
+	f.tt.Frame()
+	yAfterMove := f.app.sort.scroll.Y
 	for range 6 {
 		f.tt.Advance(20 * time.Millisecond)
 		f.tt.Frame()
 	}
-	if f.app.sort.scroll.Y <= 0 {
-		t.Fatalf("拖近列表底边缘未触发自动滚动（scrollY=%.2f, maxY=%.2f）", f.app.sort.scroll.Y, f.app.sort.scroll.MaxY)
+	if f.app.sort.scroll.Y <= yAfterMove+10 {
+		t.Fatalf("指针静止在底边缘时未持续自动滚动（move后=%.2f, 推进6帧后=%.2f, maxY=%.2f）",
+			yAfterMove, f.app.sort.scroll.Y, f.app.sort.scroll.MaxY)
 	}
 	f.tt.Release(first.X+first.W/2, listBottom-10)
 	f.tt.Frame()
 	if got := f.devices.TakeCallStrings("sessions."); len(got) == 0 {
 		t.Error("边缘滚动后松手未提交重排")
+	}
+}
+
+// 回归：按 Esc 取消拖动后，未松开左键继续移动不会重新起拖，松手时也不误打开会话，随后再次单击正常打开。
+func TestSidebarSortEscapeBlocksReDragAndClick(t *testing.T) {
+	f := newChatFixture(t)
+	f.sortSample()
+	f.tt.Frame()
+
+	firstRow := f.rowBox(t, "修登录页")
+	thirdRow := f.rowBox(t, "部署脚本")
+	cx, cy := thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2
+
+	f.tt.Press(cx, cy)
+	f.tt.Move(cx, firstRow.Y+firstRow.H*3/4)
+	f.tt.Frame()
+	if !f.app.sort.dragging() {
+		t.Fatal("应已进入拖拽态")
+	}
+
+	// 按 Esc 取消拖拽：立即退出并还原顺序。
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if f.app.sort.dragging() {
+		t.Fatal("按 Esc 后应立即退出拖拽态")
+	}
+	if got := f.rowOrder(t, "修登录页", "看看日志", "部署脚本"); got != "修登录页 看看日志 部署脚本" {
+		t.Errorf("按 Esc 后顺序未还原：%s", got)
+	}
+
+	// 未松开左键继续移动，不应重新起拖。
+	f.tt.Move(cx, cy-20)
+	f.tt.Move(cx, cy)
+	f.tt.Frame()
+	if f.app.sort.dragging() {
+		t.Fatal("按 Esc 后未松开左键继续移动不应重新起拖")
+	}
+
+	// 在原行内松开左键，不应提交排序也不应误单击打开会话。
+	f.tt.Release(cx, cy)
+	f.tt.Frame()
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
+		t.Errorf("按 Esc 取消后松手不应发出 RPC：%v", got)
+	}
+	if c := f.hub.Conv(f.hub.ForegroundID()); c != nil && c.Session.ID == "s3" {
+		t.Errorf("按 Esc 取消后松手误触发了单击打开会话：%v", c.Session.ID)
+	}
+
+	// 再次正常单击该行，应可正常打开会话。
+	f.tt.Press(cx, cy)
+	f.tt.Release(cx, cy)
+	f.tt.Frame()
+	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s3" {
+		t.Errorf("按 Esc 取消流程结束后再单击未打开会话：%+v", c)
+	}
+}
+
+// 回归：拖回原位并在行外停顿松手，被拖行立刻恢复可见，不卡在 Opacity(0) 透明隐身。
+func TestSidebarSortOffRowReleaseRestoresVisibility(t *testing.T) {
+	f := newChatFixture(t)
+	f.sortSample()
+	f.tt.Frame()
+
+	r := f.rowBox(t, "看看日志")
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	f.tt.Press(cx, cy)
+	f.tt.Move(450, cy-20)
+	f.tt.Move(450, cy)
+	f.tt.Frame()
+	// 停顿一帧后在行外松手（dragX=0, dragY=0 且不在原行边界内）。
+	f.tt.Release(450, cy)
+	if ink := f.darkestInk(t, "看看日志"); ink >= 180 {
+		t.Errorf("拖回原位在行外松手后，原行未恢复可见（最深像素亮度=%d，期望 <180）", ink)
+	}
+}
+
+// 回归：仅有 1 条置顶会话时向下拖过「对话」标题，能稳稳取消置顶并落到普通对话第 0 位，不跳过首位。
+func TestSidebarSortSinglePinnedUnpinLandsAtTop(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "p1", Title: "重点对话", Cwd: "/srv/p1", Updated: at(14), Rank: 500, Pinned: true},
+		{ID: "c1", Title: "普通第一", Cwd: "/srv/c1", Updated: at(13), Rank: 400},
+		{ID: "c2", Title: "普通第二", Cwd: "/srv/c2", Updated: at(12), Rank: 300},
+	}})
+	f.tt.Frame()
+	f.tt.Frame()
+
+	pinRow := f.rowBox(t, "重点对话")
+	hdr, ok := f.tt.Find("对话")
+	if !ok {
+		t.Fatal("找不到「对话」标题")
+	}
+	cx := pinRow.X + pinRow.W/2
+	f.tt.Press(cx, pinRow.Y+pinRow.H/2)
+	f.tt.Move(cx, hdr.Y+hdr.H/2)
+	f.tt.Move(cx, hdr.Y+hdr.H/2+4)
+	f.tt.Release(cx, hdr.Y+hdr.H/2+4)
+	f.tt.Frame()
+
+	if got := f.rowOrder(t, "重点对话", "普通第一", "普通第二"); got != "重点对话 普通第一 普通第二" {
+		t.Errorf("单置顶取消置顶未落在普通对话首位：%s", got)
+	}
+	f.notSee(t, "置顶")
+}
+
+// 回归：存在顶部 Problem 横幅且列表向下滚出横幅后，拖动会话依然按缓存的横幅高度精准定位。
+func TestSidebarSortScrolledPastProblemBanner(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Fail(f.id, "连接暂时中断")
+	var list []hostlink.Session
+	for i := range 25 {
+		id := fmt.Sprintf("s%02d", i)
+		list = append(list, hostlink.Session{
+			ID:      id,
+			File:    "/home/box/.claude/projects/-w/" + id + ".jsonl",
+			Title:   fmt.Sprintf("横幅会话 %02d", i),
+			Cwd:     "/srv/work",
+			Updated: at(14) - int64(i)*60_000,
+			Rank:    float64((25 - i) * 100),
+		})
+	}
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: list})
+	f.tt.Frame()
+	f.tt.Frame()
+
+	// 向下滚动超过 6 行，使顶部 Problem 横幅彻底滚出虚拟列表视口与 overscan。
+	f.app.sideList.ScrollTo(10, ui.Start)
+	f.tt.Frame()
+	f.tt.Frame()
+	if f.tt.HasText("连接暂时中断") {
+		t.Fatal("测试前置失败：Problem 横幅仍在视口内")
+	}
+
+	f.drag(t, "横幅会话 12", "横幅会话 10", true)
+	if got := f.rowOrder(t, "横幅会话 10", "横幅会话 12", "横幅会话 11"); got != "横幅会话 10 横幅会话 12 横幅会话 11" {
+		t.Errorf("横幅滚出视口后拖动落点错位：%s", got)
 	}
 }
