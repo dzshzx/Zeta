@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -113,14 +114,13 @@ func killCore(t *testing.T, home string) {
 		p, err := os.FindProcess(pid)
 		if err == nil {
 			err = p.Kill()
+			_ = p.Release()
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		for running(pid) {
-			if stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err != nil || strings.Contains(string(stat), ") Z ") {
-				break
-			}
+		if out, err := exec.Command("flock", "-s", "-w", "5", lock, "true").CombinedOutput(); err != nil {
+			t.Fatalf("等待核心 %d 释放 %s：%v %s", pid, lock, err, out)
 		}
 		killed++
 	}
