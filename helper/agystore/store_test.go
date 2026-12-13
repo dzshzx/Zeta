@@ -364,9 +364,10 @@ func TestReadTimelineShowsSessionStartHookInPlace(t *testing.T) {
 	tPath := writeTestTranscript(t, t.TempDir(), "hook-session-1",
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\n你好\n</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","content":"`+opening+`The following system message was injected by a SessionStart hook:\n仓库信息\n第二行\n</SYSTEM_MESSAGE>"}`,
-		`{"step_index":2,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","content":"`+opening+`The following system message was injected by a PreInvocation hook:\n每轮都有的\n</SYSTEM_MESSAGE>"}`,
-		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon","content":"嗯"}`,
-		`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"`+opening+`[Message] content=Task finished with result:\nwas injected by a SessionStart hook:\n命令输出里引到的\n</SYSTEM_MESSAGE>"}`)
+		`{"step_index":2,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","content":"`+opening+`The following system message was injected by a SessionStart hook:\n仓库信息\n第二行\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":3,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","content":"`+opening+`The following system message was injected by a PreInvocation hook:\n每轮都有的\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon","content":"嗯"}`,
+		`{"step_index":5,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"`+opening+`[Message] content=Task finished with result:\nwas injected by a SessionStart hook:\n命令输出里引到的\n</SYSTEM_MESSAGE>"}`)
 	tl, err := ReadTimeline(tPath)
 	if err != nil {
 		t.Fatal(err)

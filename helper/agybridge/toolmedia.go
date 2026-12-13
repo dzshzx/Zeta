@@ -140,7 +140,7 @@ func (b *bridge) claimToolMedia() {
 			a.tr.images = append(a.tr.images, toolImage{ref: img.Ref})
 		}
 		if a.tr.done {
-			b.emitToolResult(a.callID, a.tr)
+			b.emitToolResult("", a.callID, a.tr)
 		}
 	}
 }

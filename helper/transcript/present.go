@@ -84,6 +84,20 @@ type ToolPresentation struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// StepDetail 返回文件路径栏之外的内容。权限确认没有路径栏，仍使用完整 Detail。
+func (p ToolPresentation) StepDetail(name string) string {
+	if p.Path != "" {
+		t, _ := harnessdef.ToolNamed(name)
+		switch t.Kind {
+		case harnessdef.ToolRead:
+			return ""
+		case harnessdef.ToolImageGen:
+			return strings.TrimSpace(strings.TrimSuffix(p.Detail, p.Path))
+		}
+	}
+	return p.Detail
+}
+
 // isPeerMCPServer 识别跨对话互通 MCP 服务器名（含 Codex 转写后的下划线形式）。
 func isPeerMCPServer(name string) bool {
 	return name == "zeta-peers" || name == "zeta_peers"

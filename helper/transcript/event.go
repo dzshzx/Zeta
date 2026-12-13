@@ -88,7 +88,7 @@ type Block struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
 	Thinking  string          `json:"thinking"`
-	Fold      bool            `json:"fold,omitempty"` // thinking：折叠进工作组（StepThinking），不提升为顶层中间说明（KindThought）
+	Fold      bool            `json:"fold,omitempty"` // 桥接器的折叠标记。缺省时思考也留在工作组里
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`

@@ -397,22 +397,15 @@ func (b *timelineBuilder) addToolResult(ts int64, callID, outText string) {
 	b.addToolResultContent(ts, callID, false, transcript.Content{Text: outText}, nil)
 }
 
-func (b *timelineBuilder) addToolResultContent(ts int64, callID string, isErr bool, content transcript.Content, res *transcript.ToolUseResult) {
+func (b *timelineBuilder) addToolResultContent(ts int64, callID string, isErr bool, content transcript.Content, res *transcript.ToolUseResult) *transcript.Block {
+	blocks := []transcript.Block{{Type: "tool_result", ToolUseID: callID, IsError: isErr, Content: content}}
 	b.addEvent(conv.HistoryEvent{
 		Type:          "user",
 		Timestamp:     ts,
 		ToolUseResult: res,
-		Message: &transcript.Message{
-			Content: transcript.Content{
-				Blocks: []transcript.Block{{
-					Type:      "tool_result",
-					ToolUseID: callID,
-					IsError:   isErr,
-					Content:   content,
-				}},
-			},
-		},
+		Message:       &transcript.Message{Content: transcript.Content{Blocks: blocks}},
 	})
+	return &blocks[0]
 }
 
 func (b *timelineBuilder) consumeRaw(raw []byte, end int) bool {
@@ -555,7 +548,7 @@ func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 	case "user":
 		text := extractContentText(ri.Content)
 		if !isInternalUserContext(text) {
-			b.addUserMessage(ts, text, nil)
+			b.addUserMessage(ts, text, b.messageImages(ri.Content))
 		}
 	case "assistant":
 		b.addAssistantMessage(ts, decodeContentText(ri.Content, true))

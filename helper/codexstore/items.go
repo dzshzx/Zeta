@@ -57,6 +57,12 @@ type pendingCall struct {
 	ts       int64
 	input    map[string]any
 	steps    int
+	views    []pendingView
+}
+
+type pendingView struct {
+	id     string
+	result *transcript.Block // 子代理分段读取时，上段已经送出的结果不能原地修改
 }
 
 type itemState struct {
@@ -215,8 +221,56 @@ func (b *timelineBuilder) addSteps(started, done int64, it codexitem.Item) {
 			res = &transcript.ToolUseResult{}
 			_ = json.Unmarshal(extra, res)
 		}
-		b.addToolResultContent(done, s.ID, s.IsErr, content, res)
+		result := b.addToolResultContent(done, s.ID, s.IsErr, content, res)
+		if it.Type == "imageView" {
+			b.trackView(result)
+		}
 	}
+}
+
+// ImageView 只记路径，查看时的原图在外层调用的输出里。并行调用归属不明时不猜。
+func (b *timelineBuilder) trackView(result *transcript.Block) {
+	var owner *pendingCall
+	wrappers := 0
+	for i := range b.items.calls {
+		c := &b.items.calls[i]
+		if c.id == result.ToolUseID {
+			c.views = append(c.views, pendingView{result.ToolUseID, result})
+			return
+		}
+		if c.name == "exec" || c.name == "wait" {
+			owner = c
+			wrappers++
+		}
+	}
+	if wrappers == 1 {
+		owner.views = append(owner.views, pendingView{result.ToolUseID, result})
+	}
+}
+
+func (b *timelineBuilder) restoreViews(ts int64, views []pendingView, raw json.RawMessage) {
+	var out struct {
+		Output json.RawMessage `json:"output"`
+	}
+	if json.Unmarshal(raw, &out) != nil || codexitem.CountImages(out.Output) != len(views) {
+		return
+	}
+	for i, view := range views {
+		content := transcript.Content{Blocks: []transcript.Block{b.imageBlock(i)}}
+		if view.result == nil {
+			b.addToolResultContent(ts, view.id, false, content, nil)
+		} else {
+			view.result.Content = content
+		}
+	}
+}
+
+func (b *timelineBuilder) messageImages(raw json.RawMessage) []transcript.Block {
+	var images []transcript.Block
+	for i := range codexitem.CountImages(raw) {
+		images = append(images, b.imageBlock(i))
+	}
+	return images
 }
 
 func (b *timelineBuilder) resultContent(text string, images []codexitem.Image, first int) transcript.Content {
@@ -254,10 +308,7 @@ func (b *timelineBuilder) consumeModelItem(ts int64, raw json.RawMessage) {
 	switch head.Type {
 	case "message":
 		if head.Role == "user" {
-			b.items.userImages = nil
-			for i := range codexitem.CountImages(head.Content) {
-				b.items.userImages = append(b.items.userImages, b.imageBlock(i))
-			}
+			b.items.userImages = b.messageImages(head.Content)
 		}
 	case "function_call", "custom_tool_call":
 		var ri responseItemPayload
@@ -286,6 +337,9 @@ func (b *timelineBuilder) consumeCallOutput(ts int64, callID string, raw json.Ra
 	b.items.calls = slices.Delete(b.items.calls, i, i+1)
 	if !onlyCall(c.name) {
 		if b.hasOwnStep(c) {
+			if len(c.views) > 0 {
+				b.restoreViews(ts, c.views, raw)
+			}
 			return
 		}
 		b.addLoneCall(c)

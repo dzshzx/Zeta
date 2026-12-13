@@ -253,10 +253,10 @@ func (it Item) imageGenStep(s *Step) {
 	}
 	// 画的内容由模型改写过，画完才给
 	s.Pending = it.SavedPath == "" && it.RevisedPrompt == "" && it.ImageData == ""
-	s.Result = cmp.Or(it.SavedPath, it.RevisedPrompt)
-	img := Image{Path: it.SavedPath}
+	// 保存路径和提示词已随参数交给步骤，结果只需附图。
+	img := Image{MediaType: "image/png", Data: it.ImageData}
 	if !img.Usable() {
-		img = Image{MediaType: "image/png", Data: it.ImageData}
+		img = Image{Path: it.SavedPath}
 	}
 	s.Images = []Image{img}
 }

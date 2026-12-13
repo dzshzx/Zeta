@@ -138,6 +138,12 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		t.Fatalf("双端共享实时流失败: c1=%d c2=%d", len(items1), len(items2))
 	}
 
+	for _, items := range [][]any{items1, items2} {
+		step := items[0].(map[string]any)["steps"].([]any)[0].(map[string]any)
+		if step["path"] != "/tmp/foo.go" || step["result"] != "ok" {
+			t.Fatalf("读文件步骤缺少路径或结果：%v", step)
+		}
+	}
 	var convKey string
 	_, _ = c.Call(func() (any, error) { convKey = c.ID; return nil, nil })
 	for _, subKey := range []string{"call-l2", l2ID} {
@@ -147,8 +153,8 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 		if err != nil {
 			t.Fatalf("conv.tool_detail(%s) err = %v", subKey, err)
 		}
-		if res.(toolDetailReply).Text == "" {
-			t.Fatalf("conv.tool_detail(%s) returned empty text", subKey)
+		if res.(toolDetailReply).Text != "" {
+			t.Fatalf("conv.tool_detail(%s) 重复了文件栏路径：%v", subKey, res)
 		}
 	}
 
@@ -918,4 +924,50 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestSubagentResultWhileFileCatchesUp(t *testing.T) {
+	use := func(id string) SubagentEvent {
+		return SubagentEvent{Type: "assistant", Message: transcript.Message{ID: id, Content: transcript.Content{Blocks: []transcript.Block{
+			{Type: "tool_use", ID: id, Name: "read_file", Input: json.RawMessage(`{"Path":"a.png"}`)},
+		}}}}
+	}
+	result := func(id string, image transcript.Block) SubagentEvent {
+		return SubagentEvent{Type: "user", Message: transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{
+			{Type: "tool_result", ToolUseID: id, Content: transcript.Content{Blocks: []transcript.Block{image}}},
+		}}}}
+	}
+	for _, id := range []string{"call", "agy-sid-1-0"} {
+		for _, fileFirst := range []bool{false, true} {
+			var tr subagentTranscript
+			read := func(e SubagentEvent) {
+				tr.applyRead(SubagentResult{File: "f", Meta: SubagentMeta{AgentID: "child"}, Events: []SubagentEvent{e}})
+			}
+			if fileFirst {
+				read(use(id))
+			}
+			tr.observeLive(use("child:call"))
+			image := transcript.Block{Type: "image"}
+			image.Source.Data = "AAAA"
+			tr.observeLive(result("child:call", image))
+			if !fileFirst {
+				read(use(id))
+			}
+			steps := tr.items(true)[0].Steps
+			if len(steps) != 1 || steps[0].Status != transcript.ToolSuccess || len(steps[0].Images) != 1 || steps[0].Images[0].Data != "AAAA" {
+				t.Fatalf("记录仅有调用时，实时结果未接上 %s (fileFirst=%v): %+v", id, fileFirst, steps[0])
+			}
+			tr.observeLive(use("child:next"))
+			tr.observeLive(result("child:next", image))
+			read(result(id, transcript.Block{Type: "text", Text: "done"}))
+			if got := tr.items(true)[0].Steps[0].Images; len(got) != 1 || got[0].Data != "AAAA" {
+				t.Fatal("纯文字记录覆盖了实时图片")
+			}
+			read(result(id, transcript.Block{Type: "image", Ref: "1.0"}))
+			steps = tr.items(true)[0].Steps
+			if len(steps) != 2 || tr.toolUses() != 2 || len(steps[0].Images) != 1 || steps[0].Images[0].Ref != "1.0" || len(steps[1].Images) != 1 || steps[1].Images[0].Data != "AAAA" {
+				t.Fatalf("同参数的另一次调用应单独保留 %s: %+v", id, steps)
+			}
+		}
+	}
 }

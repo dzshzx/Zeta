@@ -181,7 +181,7 @@ func TestOtherSteps(t *testing.T) {
 		`{"type":"imageGeneration","id":"i","status":"completed","revisedPrompt":"a cat","result":"AAAA","savedPath":"/nonexistent/cat.png"}`,
 		`{"type":"ImageGeneration","id":"i","status":"completed","revised_prompt":"a cat","result":"AAAA","saved_path":"/nonexistent/cat.png"}`,
 	} {
-		if s := one(raw); s.Tool != "image_generation" || s.Input["savedPath"] != "/nonexistent/cat.png" || len(s.Images) != 1 || s.Images[0].Data != "AAAA" {
+		if s := one(raw); s.Tool != "image_generation" || s.Result != "" || s.Input["savedPath"] != "/nonexistent/cat.png" || len(s.Images) != 1 || s.Images[0].Data != "AAAA" {
 			t.Errorf("生成图片 = %+v", s)
 		}
 	}

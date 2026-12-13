@@ -277,6 +277,7 @@ type timelineBuilder struct {
 	userTurn     int
 	curUserIdx   int
 	pendingCalls callQueue
+	hookSeen     map[string]bool
 }
 
 // FormatStepID 将 transcript.jsonl 的非负 step_index 格式化为 ACP messageId（"step-<N>"）。
@@ -301,7 +302,16 @@ func (tb *timelineBuilder) apply(st rawStep) {
 	owner := FormatStepID(st.StepIndex)
 	switch st.Type {
 	case "SYSTEM_MESSAGE":
-		if h, ok := parseHookStep(st); ok {
+		h, ok := parseHookStep(st)
+		if !ok {
+			return
+		}
+		if tb.hookSeen == nil {
+			tb.hookSeen = make(map[string]bool)
+		}
+		key := conv.HookContextKey(st.Content)
+		if !tb.hookSeen[key] {
+			tb.hookSeen[key] = true
 			tb.tl.add(h, owner)
 		}
 	case "USER_INPUT":
@@ -320,6 +330,7 @@ func (tb *timelineBuilder) bumpForkAnchor(owner string) {
 }
 
 func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
+	tb.hookSeen = nil
 	tb.pendingCalls = nil
 	turn := tb.userTurn
 	tb.userTurn++

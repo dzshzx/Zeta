@@ -106,6 +106,13 @@ func UserText(content any) string {
 	return text
 }
 
+// 子代理交回的内容由执行树展示。只认带来源的附件，用户粘贴相同文字仍按普通输入处理。
+func agentHandback(attachment fsutil.Obj) bool {
+	origin := fsutil.AsObj(attachment["origin"])
+	return origin["kind"] == "peer" && (fsutil.Truthy(origin["handback"]) ||
+		strings.HasPrefix(strings.TrimSpace(fsutil.AsString(attachment["prompt"])), "<agent-message"))
+}
+
 // PeerMessage 是另一个 Claude Code 会话发来的跨会话消息：Claude Code 把它记成 queued_command 附件。
 // 仅识别跨会话消息（origin.from 以 uds: 开头或外壳为 <cross-session-message>），
 // 子代理交回的消息（origin.kind == "peer" 但带 handback 或 <agent-message> 外壳）不归入此类。
@@ -117,7 +124,7 @@ func PeerMessage(attachment fsutil.Obj) (name, body string, ok bool) {
 	from := fsutil.AsString(origin["from"])
 	prompt := fsutil.AsString(attachment["prompt"])
 	isCrossSession := strings.HasPrefix(from, "uds:") || peerWrapper.MatchString(prompt)
-	if !isCrossSession || fsutil.Truthy(origin["handback"]) {
+	if !isCrossSession || agentHandback(attachment) {
 		return "", "", false
 	}
 	return extractPeerBody(origin, prompt)
@@ -203,7 +210,7 @@ func SpokenText(o fsutil.Obj, lang string) (role, text string) {
 	switch o["type"] {
 	case "attachment":
 		attachment := fsutil.AsObj(o["attachment"])
-		if attachment["type"] != "queued_command" || !fsutil.Truthy(attachment["prompt"]) {
+		if attachment["type"] != "queued_command" || agentHandback(attachment) || !fsutil.Truthy(attachment["prompt"]) {
 			return "", ""
 		}
 		if name, body, ok := PeerMessage(attachment); ok {

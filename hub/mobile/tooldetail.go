@@ -47,6 +47,10 @@ func init() {
 			}
 			return TextReply{Text: text}, nil
 		}
-		return TextReply{Text: transcript.PresentTool(p.Name, p.Input, locale).Detail}, nil
+		tool := transcript.PresentTool(p.Name, p.Input, locale)
+		if p.StepID != "" {
+			return TextReply{Text: tool.StepDetail(p.Name)}, nil
+		}
+		return TextReply{Text: tool.Detail}, nil
 	})
 }

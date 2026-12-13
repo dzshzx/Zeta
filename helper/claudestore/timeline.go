@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
@@ -105,7 +106,7 @@ func (r *historyReader) record(o fsutil.Obj, number int) {
 			r.hookContext(attachment, row)
 			return
 		}
-		if attachment["type"] != "queued_command" || fsutil.Truthy(o["isSidechain"]) {
+		if attachment["type"] != "queued_command" || agentHandback(attachment) || fsutil.Truthy(o["isSidechain"]) {
 			return
 		}
 		if name, body, ok := PeerMessage(attachment); ok {
@@ -179,9 +180,14 @@ func (r *historyReader) hookContext(attachment fsutil.Obj, row string) {
 	}
 	var parts []string
 	for _, p := range fsutil.AsList(attachment["content"]) {
-		if s, ok := p.(string); ok {
+		s, ok := p.(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			continue
+		}
+		key := conv.HookContextKey(s)
+		if !slices.Contains(r.HookSeen, key) {
 			parts = append(parts, s)
-			r.HookSeen = append(r.HookSeen, conv.HookContextKey(s))
+			r.HookSeen = append(r.HookSeen, key)
 		}
 	}
 	text := strings.TrimSpace(strings.Join(parts, "\n"))

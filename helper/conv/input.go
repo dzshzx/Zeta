@@ -42,6 +42,37 @@ func isExitCommand(text string, m Message) bool {
 	return sessionproto.IsExitCommand(text, len(m.Images)+len(m.Files))
 }
 
+// 历史读取和新一轮写盘不能重叠，否则同一轮会同时出现在磁盘快照和实时列表中。
+// 只挂起这次请求的应答，其他请求仍可进入对话循环。
+func (c *Conversation) startSend(client int, m Message) (any, error) {
+	if !c.loadingHistory || m.empty() || isExitCommand(strings.TrimSpace(m.Text), m) {
+		return nil, c.sendMessage(client, m)
+	}
+	done := make(chan error, 1)
+	c.afterHistory = append(c.afterHistory, func(err error) {
+		if err == nil {
+			err = c.sendMessage(client, m)
+		}
+		done <- err
+	})
+	return Pending(func() (any, error) {
+		select {
+		case err := <-done:
+			return nil, err
+		case <-c.quit:
+			return nil, errClosed
+		}
+	}), nil
+}
+
+func (c *Conversation) finishWaitingSends(err error) {
+	waiting := c.afterHistory
+	c.afterHistory = nil
+	for _, send := range waiting {
+		send(err)
+	}
+}
+
 // sendMessage 发一条消息；回答进行中时排队，Claude Code 在下一个工具边界把它并进这一轮，没有可等的就在这一轮结束后另起一轮。
 func (c *Conversation) sendMessage(client int, m Message) error {
 	text := strings.TrimSpace(m.Text)
@@ -275,6 +306,7 @@ func (c *Conversation) runShell(command, typed string) {
 }
 
 func (c *Conversation) interrupt() {
+	c.finishWaitingSends(errClosed)
 	c.cancelPhone()
 	p := c.proc
 	if p == nil || !c.busy {
