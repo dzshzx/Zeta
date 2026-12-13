@@ -180,7 +180,7 @@ func TestOptionsOnlyCarryClientViewSettings(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.NewChat()
 	open := f.link().Took()[0]
-	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","harness":"claude","options":{"image_refs":true,"lean_steps":true,"state_refs":true}}` {
+	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","fence":1,"harness":"claude","options":{"image_refs":true,"lean_steps":true,"state_refs":true},"slot":"fg"}` {
 		t.Fatalf("打开：%s %s", open.Method, open.JSON())
 	}
 }

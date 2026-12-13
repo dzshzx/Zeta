@@ -2,6 +2,7 @@
 # 附件的图片解码与缩放（x/image），排公式时跑 RaTeX 的 wasm 的 wazero（hub/mathtex）和它用的 x/sys。
 # 检查 gate_go_deps 按本清单核对，多一个都失败；本仓目录间的依赖方向由 scripts/check.sh 的 check_main_deps 核对。
 github.com/egoist/mygo
+github.com/klauspost/compress
 github.com/tetratelabs/wazero
 golang.org/x/crypto
 golang.org/x/image

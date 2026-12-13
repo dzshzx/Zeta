@@ -29,10 +29,11 @@ type Client struct {
 	reopenSem chan struct{}
 	stateRefs *stateRefCache
 
-	mu     sync.Mutex
-	seq    int
-	convs  map[string]*Conversation
-	events Events
+	mu        sync.Mutex
+	seq       int
+	convs     map[string]*Conversation
+	slotFence map[string]uint64
+	events    Events
 }
 
 const maxStateRefEntries = 128
@@ -152,13 +153,23 @@ type Spec struct {
 	BeforeOpen func(*Conversation)
 	// Seed 是可选的跨切换 SWR 缓存快照：Prepare 时立即可供 UI 预渲染，Open/Attach 时带其 Cursor 给核心做条件校验。
 	Seed *Snapshot
+	// Slot 是可选的可抢占槽位名（如前台对话 "fg"）；同连接同槽位新打开会递增隔离令牌并过滤旧快照。
+	Slot string
 }
 
 // Prepare 创建并登记一个 *Conversation（若 Spec.Seed 非空则同步写入 SWR 快照），但尚未向核心发送 conv.open。
 func (c *Client) Prepare(spec Spec) *Conversation {
 	c.mu.Lock()
 	c.seq++
-	conv := newConversation(c, "w"+strconv.Itoa(c.seq), spec)
+	var fence uint64
+	if spec.Slot != "" {
+		if c.slotFence == nil {
+			c.slotFence = map[string]uint64{}
+		}
+		fence = c.slotFence[spec.Slot] + 1
+		c.slotFence[spec.Slot] = fence
+	}
+	conv := newConversation(c, "w"+strconv.Itoa(c.seq), spec, spec.Slot, fence)
 	c.convs[conv.name] = conv
 	c.mu.Unlock()
 	if spec.BeforeOpen != nil {
@@ -280,9 +291,20 @@ func (c *Client) forget(conv *Conversation) {
 	c.mu.Unlock()
 }
 
+func (c *Client) isSlotFenceStale(slot string, fence uint64) bool {
+	if slot == "" || fence == 0 {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return fence < c.slotFence[slot]
+}
+
 type push struct {
-	Type string `json:"type"`
-	Conv string `json:"conv"`
+	Type  string `json:"type"`
+	Conv  string `json:"conv"`
+	Slot  string `json:"slot"`
+	Fence uint64 `json:"fence"`
 }
 
 // Handle 处理 serve 推来的一行（不是 zeta_reply 的那些）。是对话的推送时返回 true，别的（会话列表等）返回 false，
@@ -291,6 +313,9 @@ func (c *Client) Handle(line []byte) bool {
 	var p push
 	if json.Unmarshal(line, &p) != nil || !isConvPush(p.Type) {
 		return false
+	}
+	if p.Type == "conv.items" && p.Slot != "" && p.Fence > 0 && c.isSlotFenceStale(p.Slot, p.Fence) {
+		return true
 	}
 	conv := c.find(p.Conv)
 	if conv == nil {

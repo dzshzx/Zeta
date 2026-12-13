@@ -64,7 +64,7 @@ func (c *Conversation) ForkWith(ctx context.Context, spec ForkSpec) (*Conversati
 	c.mu.Unlock()
 	cl.mu.Lock()
 	cl.seq++
-	fork := newConversation(cl, "w"+strconv.Itoa(cl.seq), openSpec)
+	fork := newConversation(cl, "w"+strconv.Itoa(cl.seq), openSpec, "", 0)
 	fork.forked = true
 	cl.convs[fork.name] = fork
 	cl.mu.Unlock()

@@ -4,6 +4,7 @@
 github.com/ebitengine/purego
 github.com/egoist/mygo
 github.com/go-text/typesetting
+github.com/klauspost/compress
 github.com/tetratelabs/wazero
 golang.org/x/crypto
 golang.org/x/image

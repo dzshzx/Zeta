@@ -208,6 +208,8 @@ type stepPatch struct {
 type itemsMsg struct {
 	Type       string             `json:"type"`
 	Conv       string             `json:"conv"`
+	Slot       string             `json:"slot,omitempty"`
+	Fence      uint64             `json:"fence,omitempty"`
 	Full       bool               `json:"full,omitempty"`
 	At         int                `json:"at"`
 	Remove     int                `json:"remove"`

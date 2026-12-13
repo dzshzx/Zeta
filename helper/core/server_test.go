@@ -653,3 +653,132 @@ func TestReplySpeaksTheClientLanguage(t *testing.T) {
 		t.Fatalf("换回中文的 a：%v", r)
 	}
 }
+
+func TestClientPrioritizedWriterAndCancellation(t *testing.T) {
+	readLines := func(t *testing.T, conn net.Conn, n int) []map[string]any {
+		t.Helper()
+		r := bufio.NewReader(conn)
+		out := make([]map[string]any, 0, n)
+		for range n {
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			b, err := r.ReadBytes('\n')
+			if err != nil {
+				t.Fatalf("read line %d: %v", len(out), err)
+			}
+			var m map[string]any
+			if err := json.Unmarshal(b, &m); err != nil {
+				t.Fatalf("unmarshal line: %v", err)
+			}
+			out = append(out, m)
+		}
+		return out
+	}
+
+	t.Run("control_ahead_of_bulk_and_open_reply_order", func(t *testing.T) {
+		clientConn, serverConn := net.Pipe()
+		defer clientConn.Close()
+		c := newClient(1, serverConn)
+		defer c.hangUp()
+
+		// 先发一条阻塞帧让 writeLoop 卡在 serverConn.Write，使后续帧稳定排队在内存优先级队列中。
+		if err := c.Send(map[string]any{"type": "gate", "seq": 0}); err != nil {
+			t.Fatal(err)
+		}
+
+		c.out.TrackOpenReq(json.RawMessage("10"), "w1")
+		if err := c.Send(map[string]any{"type": "conv.state", "conv": "w1", "full": true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Send(map[string]any{
+			"type":  "conv.items",
+			"conv":  "w1",
+			"slot":  "fg",
+			"fence": 1,
+			"full":  true,
+			"items": []map[string]any{{"kind": "answer", "id": "a1", "text": strings.Repeat("A", 32*1024)}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		c.Reply(json.RawMessage("10"), nil, nil)
+		if err := c.Send(map[string]any{"type": "conv.activity"}); err != nil {
+			t.Fatal(err)
+		}
+
+		got := readLines(t, clientConn, 5)
+		if got[0]["type"] != "gate" {
+			t.Fatalf("frame 0 = %v, want gate", got[0])
+		}
+		if got[1]["type"] != "conv.state" || got[2]["type"] != "conv.activity" {
+			t.Fatalf("control frames did not overtake bulk: got[1]=%v got[2]=%v", got[1]["type"], got[2]["type"])
+		}
+		if got[3]["type"] != "conv.items" || got[3]["conv"] != "w1" {
+			t.Fatalf("got[3] = %v, want conv.items for w1", got[3]["type"])
+		}
+		if got[4]["type"] != "zeta_reply" || got[4]["id"] != float64(10) {
+			t.Fatalf("got[4] = %v, want conv.open reply after w1 conv.items", got[4])
+		}
+	})
+
+	t.Run("advance_slot_and_cancel_conv_purge_queued_bulk", func(t *testing.T) {
+		clientConn, serverConn := net.Pipe()
+		defer clientConn.Close()
+		c := newClient(2, serverConn)
+		defer c.hangUp()
+
+		if err := c.Send(map[string]any{"type": "gate", "seq": 0}); err != nil {
+			t.Fatal(err)
+		}
+		c.out.TrackOpenReq(json.RawMessage("10"), "w1")
+		if err := c.Send(map[string]any{
+			"type":  "conv.items",
+			"conv":  "w1",
+			"slot":  "fg",
+			"fence": 1,
+			"full":  true,
+			"items": []map[string]any{{"kind": "answer", "id": "a1", "text": strings.Repeat("B", 32*1024)}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		c.Reply(json.RawMessage("10"), nil, nil)
+
+		c.AdvanceSlot("fg", 2)
+
+		c.out.TrackOpenReq(json.RawMessage("11"), "w2")
+		if err := c.Send(map[string]any{
+			"type":  "conv.items",
+			"conv":  "w2",
+			"slot":  "fg",
+			"fence": 2,
+			"full":  true,
+			"items": []map[string]any{{"kind": "answer", "id": "a2", "text": strings.Repeat("C", 32*1024)}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		c.Reply(json.RawMessage("11"), nil, nil)
+		c.CancelConv("w2")
+
+		got := readLines(t, clientConn, 3)
+		for _, m := range got {
+			if m["type"] == "conv.items" {
+				t.Fatalf("cancelled conv.items must not be sent: %v", m["conv"])
+			}
+		}
+		if got[1]["type"] != "zeta_reply" || got[1]["id"] != float64(10) ||
+			got[2]["type"] != "zeta_reply" || got[2]["id"] != float64(11) {
+			t.Fatalf("expected released replies id=10 and id=11, got %v", got)
+		}
+	})
+
+	t.Run("hangup_unblocks_and_returns_errgone", func(t *testing.T) {
+		clientConn, serverConn := net.Pipe()
+		defer clientConn.Close()
+		c := newClient(3, serverConn)
+		if err := c.Send(map[string]any{"type": "gate"}); err != nil {
+			t.Fatal(err)
+		}
+		c.hangUp()
+		if err := c.Send(map[string]any{"type": "after"}); !errors.Is(err, ErrGone) {
+			t.Fatalf("Send after hangUp = %v, want ErrGone", err)
+		}
+	})
+}

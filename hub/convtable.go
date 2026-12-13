@@ -28,7 +28,10 @@ type openAttempt struct {
 	entry     *convEntry
 	conn      *chatConn
 	conv      atomic.Pointer[chat.Conversation]
+	slot      string
+	cancel    context.CancelFunc
 	abandoned bool
+	closeSent atomic.Bool
 }
 
 type readyWaiter struct {

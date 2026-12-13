@@ -102,6 +102,8 @@ type Client struct {
 	negotiated bool // 仅读请求的协程访问
 	id         uint64
 	conn       net.Conn
+	out        *OutboundQueue
+	writerDone chan struct{}
 
 	mu     sync.Mutex
 	closed bool
@@ -109,6 +111,31 @@ type Client struct {
 	ssh    string // core.client 里 serve 补上的 SSH_CONNECTION，不是经 SSH 连来的或没报过时为空
 	known  bool   // 报过 core.client
 	lang   string // core.client 报的界面语言（BCP 47），没报过时为空，出字用源语言
+}
+
+func newClient(id uint64, conn net.Conn) *Client {
+	c := &Client{
+		id:         id,
+		conn:       conn,
+		out:        NewOutboundQueue(OutboundConfig{}),
+		writerDone: make(chan struct{}),
+	}
+	go c.writeLoop()
+	return c
+}
+
+// AdvanceSlot 推进槽位令牌，丢弃尚未写出的旧代次积压大帧。
+func (c *Client) AdvanceSlot(slot string, fence uint64) {
+	if c.out != nil {
+		c.out.AdvanceSlot(slot, fence)
+	}
+}
+
+// CancelConv 丢弃尚未写出的指定对话积压大帧并放行同对话受阻应答。
+func (c *Client) CancelConv(conv string) {
+	if c.out != nil {
+		c.out.CancelConv(conv)
+	}
 }
 
 // ID 是这个核心里客户端的序号，从 1 起，写日志用。
@@ -180,24 +207,89 @@ func SendAll(clients []*Client, v any) error {
 
 func (c *Client) write(line []byte) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
+	closed := c.closed
+	out := c.out
+	c.mu.Unlock()
+	if closed || out == nil {
 		return ErrGone
 	}
-	_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	if _, err := c.conn.Write(line); err != nil {
-		c.closed = true
-		_ = c.conn.Close()
+	accepted, _ := out.Enqueue(line)
+	if !accepted {
+		c.failWrite()
 		return ErrGone
 	}
 	return nil
 }
 
-func (c *Client) hangUp() {
-	_ = c.conn.Close()
+func (c *Client) writeLoop() {
+	defer close(c.writerDone)
+	for {
+		item, ok := c.out.Pop()
+		if !ok {
+			return
+		}
+		if item.Action != nil {
+			if err := item.Action(); err != nil {
+				c.failWrite()
+				return
+			}
+			continue
+		}
+		_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_, err := c.conn.Write(item.Line)
+		if item.IsBulk {
+			c.out.FinishBulk(item.Meta.Conv)
+		}
+		if err != nil {
+			c.failWrite()
+			return
+		}
+	}
+}
+
+func (c *Client) failWrite() {
 	c.mu.Lock()
 	c.closed = true
 	c.mu.Unlock()
+	if c.out != nil {
+		c.out.Abort()
+	}
+	_ = c.conn.Close()
+}
+
+func (c *Client) hangUp() {
+	c.mu.Lock()
+	c.closed = true
+	out := c.out
+	done := c.writerDone
+	c.mu.Unlock()
+	if out != nil {
+		out.Abort()
+	}
+	_ = c.conn.Close()
+	if done != nil {
+		<-done
+	}
+}
+
+func (c *Client) drainAndHangUp(timeout time.Duration) {
+	c.mu.Lock()
+	c.closed = true
+	out := c.out
+	done := c.writerDone
+	c.mu.Unlock()
+	if out != nil {
+		out.Drain()
+	}
+	if done != nil {
+		timer := time.NewTimer(timeout)
+		select {
+		case <-done:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+	c.hangUp()
 }
 
 // encodeLine 编成一行 JSON（结尾带换行），不转义 HTML 字符。
@@ -363,7 +455,7 @@ func (s *Server) accept(h Handler) error {
 			return nil
 		}
 		s.nextID++
-		c := &Client{id: s.nextID, conn: conn}
+		c := newClient(s.nextID, conn)
 		s.clients[c] = struct{}{}
 		s.wg.Add(1)
 		s.mu.Unlock()
@@ -416,8 +508,28 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 			return
 		}
 	}
+	switch r.Method {
+	case "conv.open":
+		var open struct {
+			Slot  string `json:"slot"`
+			Fence uint64 `json:"fence"`
+		}
+		if json.Unmarshal(line, &open) == nil && open.Slot != "" && open.Fence > 0 {
+			c.AdvanceSlot(open.Slot, open.Fence)
+		}
+		if r.Conv != "" && c.out != nil {
+			c.out.TrackOpenReq(r.ID, r.Conv)
+		}
+	case "conv.close":
+		if r.Conv != "" {
+			c.CancelConv(r.Conv)
+		}
+	}
 	r.Raw = line
 	result, err := h.Request(c, r)
+	if r.Method == "conv.close" && r.Conv != "" {
+		c.CancelConv(r.Conv)
+	}
 	if result == Later && err == nil {
 		return
 	}
@@ -431,14 +543,24 @@ func (s *Server) stopAccepting() {
 	_ = s.ln.Close()
 }
 
-// shutdown 不再接新连接、删掉套接字文件，断开所有客户端并等它们的 Gone 调完，最后放开锁。
+// shutdown 不再接新连接、删掉套接字文件，排空后断开所有客户端并等它们的 Gone 调完，最后放开锁。
 func (s *Server) shutdown() {
 	s.stopAccepting()
 	s.mu.Lock()
+	clients := make([]*Client, 0, len(s.clients))
 	for c := range s.clients {
-		_ = c.conn.Close()
+		clients = append(clients, c)
 	}
 	s.mu.Unlock()
+	var flushWG sync.WaitGroup
+	for _, c := range clients {
+		flushWG.Add(1)
+		go func(cl *Client) {
+			defer flushWG.Done()
+			cl.drainAndHangUp(500 * time.Millisecond)
+		}(c)
+	}
+	flushWG.Wait()
 	s.wg.Wait()
 	_ = os.Remove(s.paths.Socket)
 	_ = s.lock.Close()

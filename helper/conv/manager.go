@@ -21,7 +21,10 @@ const (
 	forkReleaseAfter = 10 * time.Minute
 )
 
-var errGone = codedError{"conversation_gone", locales.Err("errConvGone")}
+var (
+	errGone      = codedError{"conversation_gone", locales.Err("errConvGone")}
+	errStaleOpen = errors.New("stale conv.open fence")
+)
 
 // Manager 是核心进程里的全部对话。客户端用自己起的名字（请求里的 conv）指一个对话，只在它那条连接里有效；
 // 几个客户端打开同一个会话号拿到的是同一个对话。
@@ -39,6 +42,9 @@ type Manager struct {
 	activityWatchers map[int]bool
 	stateRefs        *stateRefCache
 
+	fenceMu         sync.Mutex
+	clientSlotFence map[int]map[string]uint64
+
 	stopOnce  sync.Once
 	stopSweep chan struct{}
 	sweepDone chan struct{}
@@ -50,6 +56,7 @@ func NewManager(deps Deps, send Send) *Manager {
 		byName: map[int]map[string]*Conversation{}, activity: map[*Conversation]sessionActivity{},
 		activityWatchers: map[int]bool{},
 		stateRefs:        newStateRefCache(),
+		clientSlotFence:  map[int]map[string]uint64{},
 		stopSweep:        make(chan struct{}), sweepDone: make(chan struct{})}
 	m.deps.Coord.SessionChanged = m.sessionChanged
 	m.deps.Coord.ActivityChanged = m.activityChanged
@@ -86,6 +93,8 @@ type request struct {
 	Options     *Options               `json:"options"`
 	Choices     *Choices               `json:"choices"` // conv.open：客户端替还没有会话号的对话记着的选择（见 Choices）
 	Sync        *sessionproto.SyncHint `json:"sync"`    // conv.open：客户端缓存游标，用于条件跳过或增量续传
+	Slot        string                 `json:"slot"`    // conv.open：可抢占槽位名（如 "fg"）
+	Fence       uint64                 `json:"fence"`   // conv.open：槽位内单调令牌
 	UUID        string                 `json:"uuid"`
 	Recall      bool                   `json:"recall"`
 	Rest        bool                   `json:"rest"`
@@ -389,7 +398,40 @@ func value(r request) string {
 	return *r.Value
 }
 
+func (m *Manager) advanceSlotFence(client int, slot string, fence uint64) (stale bool) {
+	if slot == "" || fence == 0 {
+		return false
+	}
+	m.fenceMu.Lock()
+	defer m.fenceMu.Unlock()
+	slots := m.clientSlotFence[client]
+	if slots == nil {
+		slots = map[string]uint64{}
+		m.clientSlotFence[client] = slots
+	}
+	cur := slots[slot]
+	if fence < cur {
+		return true
+	}
+	if fence > cur {
+		slots[slot] = fence
+	}
+	return false
+}
+
+func (m *Manager) isFenceStale(client int, slot string, fence uint64) bool {
+	if m == nil || slot == "" || fence == 0 {
+		return false
+	}
+	m.fenceMu.Lock()
+	defer m.fenceMu.Unlock()
+	return fence < m.clientSlotFence[client][slot]
+}
+
 func (m *Manager) open(client int, r request) error {
+	if r.Slot != "" && r.Fence > 0 && m.advanceSlotFence(client, r.Slot, r.Fence) {
+		return errStaleOpen
+	}
 	// 只给会话号时核心自己找它的会话记录，客户端不用拼路径
 	if r.File == "" && r.Session != "" {
 		r.File = m.deps.Store.sessionFile(r.Session)
@@ -406,6 +448,10 @@ func (m *Manager) open(client int, r request) error {
 	blocked := occupant.Status != nil
 	ultracode := existing == nil && m.runningUltracode(r.Session)
 	m.mu.Lock()
+	if r.Slot != "" && r.Fence > 0 && m.isFenceStale(client, r.Slot, r.Fence) {
+		m.mu.Unlock()
+		return errStaleOpen
+	}
 	if m.byName[client][r.Conv] != nil {
 		m.mu.Unlock()
 		return errors.New("这条连接已经有叫 " + r.Conv + " 的对话")
@@ -437,7 +483,7 @@ func (m *Manager) open(client int, r request) error {
 		}
 		m.seq++
 		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: cwd, Title: r.Title, Preview: r.Preview,
-			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode, stateRefs: m.stateRefs}, m.deps, m.send)
+			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode, stateRefs: m.stateRefs, isFenceStale: m.isFenceStale}, m.deps, m.send)
 		m.all[c] = true
 		if r.Session != "" {
 			m.bySession[r.Session] = c
@@ -462,7 +508,12 @@ func (m *Manager) open(client int, r request) error {
 	if r.Options != nil {
 		opts = *r.Options
 	}
-	if err := c.HoldWithSync(client, r.Conv, opts, r.Sync); err != nil {
+	if err := c.HoldWithSyncFence(client, r.Conv, opts, r.Sync, r.Slot, r.Fence); err != nil {
+		m.mu.Lock()
+		if m.byName[client][r.Conv] == c {
+			delete(m.byName[client], r.Conv)
+		}
+		m.mu.Unlock()
 		return err
 	}
 	if r.Session != "" {
@@ -537,6 +588,9 @@ func (m *Manager) Gone(client int) {
 	delete(m.activityWatchers, client)
 	m.mu.Unlock()
 	m.stateRefs.gone(client)
+	m.fenceMu.Lock()
+	delete(m.clientSlotFence, client)
+	m.fenceMu.Unlock()
 	for name, c := range held {
 		m.release(client, name, c)
 	}

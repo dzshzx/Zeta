@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/klauspost/compress/zstd"
 )
 
 // serve：常驻连接。客户端（Zeta 的手机版、桌面版）起一个 zeta-helper serve，经它的标准输入输出说话。
@@ -32,14 +33,34 @@ type serveRequest struct {
 }
 
 type serveOut struct {
-	mu     sync.Mutex
-	w      *bufio.Writer
-	broken chan struct{}
-	failed bool
+	q           *core.OutboundQueue
+	bw          *bufio.Writer
+	zw          *zstd.Encoder
+	zstdEnabled bool
+
+	brokenOnce sync.Once
+	broken     chan struct{}
+	done       chan struct{}
+
+	mu          sync.Mutex
+	failed      bool
+	writeErr    error
+	closedConvs map[string]bool
+	closedOrder []string
 }
 
 func newServeOut(w io.Writer) *serveOut {
-	return &serveOut{w: bufio.NewWriter(w), broken: make(chan struct{})}
+	o := &serveOut{
+		q: core.NewOutboundQueue(core.OutboundConfig{
+			BlockWhenBulkFull: true,
+		}),
+		bw:          bufio.NewWriterSize(w, 64*1024),
+		broken:      make(chan struct{}),
+		done:        make(chan struct{}),
+		closedConvs: map[string]bool{},
+	}
+	go o.writeLoop()
+	return o
 }
 
 func (o *serveOut) send(v any) error {
@@ -53,21 +74,215 @@ func (o *serveOut) send(v any) error {
 }
 
 func (o *serveOut) sendLine(line []byte) error {
+	if len(line) > 0 && line[len(line)-1] != '\n' {
+		buf := make([]byte, len(line)+1)
+		copy(buf, line)
+		buf[len(line)] = '\n'
+		line = buf
+	}
 	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.failed {
+	failed := o.failed
+	hasClosed := len(o.closedConvs) > 0
+	o.mu.Unlock()
+	if failed {
 		return errServeBroken
 	}
-	_, err := o.w.Write(line)
-	if err == nil {
-		err = o.w.Flush()
+	if hasClosed {
+		meta := core.ClassifyFrame(line)
+		if meta.Type == "conv.items" && o.isConvClosed(meta.Conv) {
+			return nil
+		}
 	}
-	if err != nil {
-		o.failed = true
-		close(o.broken)
+	accepted, _ := o.q.Enqueue(line)
+	if !accepted {
+		return errServeBroken
 	}
-	return err
+	return nil
 }
+
+func (o *serveOut) isConvClosed(conv string) bool {
+	if conv == "" {
+		return false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.closedConvs[conv]
+}
+
+func (o *serveOut) isFailed() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.failed
+}
+
+func (o *serveOut) trackOpenReq(id json.RawMessage, conv string) {
+	if conv == "" {
+		return
+	}
+	o.mu.Lock()
+	delete(o.closedConvs, conv)
+	o.mu.Unlock()
+	o.q.TrackOpenReq(id, conv)
+}
+
+func (o *serveOut) advanceSlot(slot string, fence uint64) {
+	o.q.AdvanceSlot(slot, fence)
+}
+
+func (o *serveOut) cancelConv(conv string) {
+	if conv == "" {
+		return
+	}
+	o.mu.Lock()
+	if !o.closedConvs[conv] {
+		if len(o.closedOrder) >= 256 {
+			old := o.closedOrder[0]
+			copy(o.closedOrder, o.closedOrder[1:])
+			o.closedOrder[len(o.closedOrder)-1] = conv
+			delete(o.closedConvs, old)
+		} else {
+			o.closedOrder = append(o.closedOrder, conv)
+		}
+		o.closedConvs[conv] = true
+	}
+	o.mu.Unlock()
+	o.q.CancelConv(conv)
+}
+
+func (o *serveOut) enableZstd() error {
+	ch := make(chan error, 1)
+	ok := o.q.EnqueueControlAction(func() error {
+		if o.zstdEnabled {
+			ch <- nil
+			return nil
+		}
+		marker := []byte(`{"type":"zeta_stream","compress":"zstd"}` + "\n")
+		if _, err := o.bw.Write(marker); err != nil {
+			ch <- err
+			return err
+		}
+		if err := o.bw.Flush(); err != nil {
+			ch <- err
+			return err
+		}
+		zw, err := zstd.NewWriter(o.bw,
+			zstd.WithEncoderLevel(zstd.SpeedFastest),
+			zstd.WithWindowSize(128<<10),
+			zstd.WithEncoderConcurrency(1),
+		)
+		if err != nil {
+			ch <- err
+			return err
+		}
+		o.zw = zw
+		o.zstdEnabled = true
+		ch <- nil
+		return nil
+	})
+	if !ok {
+		return errServeBroken
+	}
+	select {
+	case err := <-ch:
+		return err
+	case <-o.broken:
+		return errServeBroken
+	case <-o.done:
+		return errServeBroken
+	}
+}
+
+func (o *serveOut) writeLoop() {
+	defer close(o.done)
+	defer o.finishZstd()
+	for {
+		item, ok := o.q.Pop()
+		if !ok {
+			return
+		}
+		if item.Action != nil {
+			if err := item.Action(); err != nil {
+				o.markBroken(err)
+				return
+			}
+			continue
+		}
+		err := o.writeFrame(item.Line)
+		if item.IsBulk {
+			o.q.FinishBulk(item.Meta.Conv)
+		}
+		if err != nil {
+			o.markBroken(err)
+			return
+		}
+	}
+}
+
+func (o *serveOut) writeFrame(line []byte) error {
+	if o.zstdEnabled {
+		if _, err := o.zw.Write(line); err != nil {
+			return err
+		}
+		if err := o.zw.Flush(); err != nil {
+			return err
+		}
+		return o.bw.Flush()
+	}
+	if _, err := o.bw.Write(line); err != nil {
+		return err
+	}
+	return o.bw.Flush()
+}
+
+func (o *serveOut) finishZstd() {
+	if o.zw == nil {
+		return
+	}
+	if o.isFailed() {
+		o.zw.Reset(io.Discard)
+		_ = o.zw.Close()
+		o.zw = nil
+		return
+	}
+	_ = o.zw.Close()
+	_ = o.bw.Flush()
+	o.zw = nil
+}
+
+func (o *serveOut) markBroken(err error) {
+	o.mu.Lock()
+	o.failed = true
+	if o.writeErr == nil && err != nil {
+		o.writeErr = err
+	}
+	o.mu.Unlock()
+	o.brokenOnce.Do(func() { close(o.broken) })
+	o.q.Abort()
+}
+
+func (o *serveOut) lastErr() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.writeErr
+}
+
+func (o *serveOut) drain(timeout time.Duration) {
+	o.q.Drain()
+	if timeout <= 0 {
+		<-o.done
+		return
+	}
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case <-o.done:
+	case <-o.broken:
+	case <-t.C:
+	}
+}
+
+func (o *serveOut) abort() { o.markBroken(nil) }
+func (o *serveOut) wait()  { <-o.done }
 
 var errCoreProtocol = errors.New("主机核心的协议版本不一致，请更新 Zeta")
 var errServeBroken = errors.New("client gone")
@@ -95,7 +310,14 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 		if !errors.Is(err, errCoreProtocol) {
 			err = errors.New("无法连接 Zeta 核心：" + err.Error())
 		}
-		return s.o.send(fsutil.Obj{"type": "zeta_hello", "protocol": 0, "error": err.Error()})
+		sendErr := s.o.send(fsutil.Obj{"type": "zeta_hello", "protocol": 0, "error": err.Error()})
+		s.o.drain(time.Second)
+		s.o.abort()
+		s.o.wait()
+		if sendErr != nil {
+			return sendErr
+		}
+		return s.o.lastErr()
 	}
 	s.core = link
 	return s.run(idle, in, out)
@@ -105,7 +327,14 @@ func (s *serveSession) run(idle time.Duration, in io.ReadCloser, out io.WriteClo
 	info := buildInfo()
 	defer s.close(out)
 	hostname, _ := os.Hostname()
-	hello := fsutil.Obj{"type": "zeta_hello", "protocol": serveProtocol, "build": info.Build, "version": info.Version, "hostname": hostname}
+	hello := fsutil.Obj{
+		"type":     "zeta_hello",
+		"protocol": serveProtocol,
+		"build":    info.Build,
+		"version":  info.Version,
+		"hostname": hostname,
+		"compress": []string{"zstd"},
+	}
 	if err := s.o.send(hello); err != nil {
 		return nil
 	}
@@ -124,15 +353,19 @@ func (s *serveSession) run(idle time.Duration, in io.ReadCloser, out io.WriteClo
 		select {
 		case line, ok := <-lines:
 			if !ok {
+				s.o.drain(time.Second)
 				return nil
 			}
 			timer.Reset(idle)
 			if !s.handle(line) {
+				s.o.drain(time.Second)
 				return nil
 			}
 		case <-s.core.gone:
+			s.o.drain(time.Second)
 			return nil
 		case <-timer.C:
+			s.o.drain(time.Second)
 			return nil
 		case <-s.o.broken:
 			return nil
@@ -141,9 +374,11 @@ func (s *serveSession) run(idle time.Duration, in io.ReadCloser, out io.WriteClo
 }
 
 func (s *serveSession) close(out io.Closer) {
-	// 转发协程可能停在向客户端写数据，关核心连接只能中断另一端的读取。
+	// 转发协程可能停在向客户端写数据，关输出与中止队列后再关核心连接。
+	s.o.abort()
 	_ = out.Close()
 	s.core.close()
+	s.o.wait()
 }
 
 func readRequests(in io.Reader, lines chan<- []byte, stop <-chan struct{}) {
@@ -165,12 +400,42 @@ func (s *serveSession) handle(line []byte) bool {
 		s.o.reply(nil, errors.New("not a JSON request"))
 		return true
 	}
-	if req.Method == "ping" {
+	switch req.Method {
+	case "ping":
 		s.o.reply(req.ID, nil)
 		return true
-	}
-	if req.Method == "core.client" {
+	case "core.client":
+		var clientReq struct {
+			Compress string `json:"compress"`
+		}
+		_ = json.Unmarshal(line, &clientReq)
+		if clientReq.Compress == "zstd" {
+			if err := s.o.enableZstd(); err != nil {
+				return false
+			}
+		}
 		line = withSSHSource(line, os.Getenv("SSH_CONNECTION"))
+	case "conv.open":
+		var openReq struct {
+			Conv  string `json:"conv"`
+			Slot  string `json:"slot"`
+			Fence uint64 `json:"fence"`
+		}
+		if json.Unmarshal(line, &openReq) == nil {
+			if openReq.Slot != "" && openReq.Fence > 0 {
+				s.o.advanceSlot(openReq.Slot, openReq.Fence)
+			}
+			if openReq.Conv != "" {
+				s.o.trackOpenReq(req.ID, openReq.Conv)
+			}
+		}
+	case "conv.close":
+		var closeReq struct {
+			Conv string `json:"conv"`
+		}
+		if json.Unmarshal(line, &closeReq) == nil && closeReq.Conv != "" {
+			s.o.cancelConv(closeReq.Conv)
+		}
 	}
 	return s.core.write(line) == nil
 }

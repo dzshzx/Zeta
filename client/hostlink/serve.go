@@ -2,6 +2,7 @@ package hostlink
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,8 @@ import (
 	"io"
 	"log"
 	"maps"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/klauspost/compress/zstd"
 )
 
 // Protocol 和 helper/serve.go 的 serveProtocol 一致。
@@ -52,6 +56,8 @@ type ServeOptions struct {
 	Name string
 	// RetryInitial 为真时，首次拨号失败也按退避继续重连，不因一次瞬时网络未就绪而永久退出。
 	RetryInitial bool
+	// DisableCompress 为真时在握手阶段不请求 zstd 流式压缩（默认在服务端支持时自动启用）。
+	DisableCompress bool
 }
 
 // Hello 是 serve 连上时先发来的招呼（zeta_hello）里客户端要用的。
@@ -458,15 +464,87 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 	return connected, why
 }
 
+const maxServeLine = 64 * 1024 * 1024
+
+func trimServeEOL(b []byte) []byte {
+	b = bytes.TrimSuffix(b, []byte{'\n'})
+	b = bytes.TrimSuffix(b, []byte{'\r'})
+	return b
+}
+
+func readServeLine(br *bufio.Reader, maxLen int) ([]byte, error) {
+	var full []byte
+	for {
+		frag, err := br.ReadSlice('\n')
+		if err == nil {
+			if len(full) == 0 {
+				trimmed := trimServeEOL(frag)
+				if len(trimmed) > maxLen {
+					return nil, bufio.ErrTooLong
+				}
+				return trimmed, nil
+			}
+			if len(full)+len(frag) > maxLen+2 {
+				return nil, bufio.ErrTooLong
+			}
+			full = append(full, frag...)
+			trimmed := trimServeEOL(full)
+			if len(trimmed) > maxLen {
+				return nil, bufio.ErrTooLong
+			}
+			return trimmed, nil
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			if len(full)+len(frag) > maxLen+2 {
+				return nil, bufio.ErrTooLong
+			}
+			full = append(full, frag...)
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			if len(frag) == 0 && len(full) == 0 {
+				return nil, io.EOF
+			}
+			if len(full)+len(frag) > maxLen+2 {
+				return nil, bufio.ErrTooLong
+			}
+			full = append(full, frag...)
+			trimmed := trimServeEOL(full)
+			if len(trimmed) > maxLen {
+				return nil, bufio.ErrTooLong
+			}
+			return trimmed, nil
+		}
+		return nil, err
+	}
+}
+
 // read 一行行读推来的消息：先等招呼，对上了就订阅、开始 ping，之后的交给 Message。对不上协议时返回原因。
 func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) (refused string) {
-	sc := bufio.NewScanner(p.Stdout)
-	sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		line := sc.Bytes()
+	br := bufio.NewReaderSize(p.Stdout, 64*1024)
+	var zr *zstd.Decoder
+	defer func() {
+		if zr != nil {
+			zr.Close()
+		}
+	}()
+	zstdActive := false
+	for {
+		line, err := readServeLine(br, maxServeLine)
+		if err != nil {
+			if zstdActive && !s.isClosed() &&
+				!errors.Is(err, io.EOF) &&
+				!errors.Is(err, io.ErrUnexpectedEOF) &&
+				!errors.Is(err, io.ErrClosedPipe) &&
+				!errors.Is(err, os.ErrClosed) {
+				return "解压 serve 数据失败：" + err.Error()
+			}
+			return ""
+		}
 		var head struct {
 			Type     string          `json:"type"`
 			Protocol int             `json:"protocol"`
+			Compress json.RawMessage `json:"compress"`
 			ID       json.RawMessage `json:"id"`
 			OK       *bool           `json:"ok"`
 			Error    string          `json:"error"`
@@ -479,6 +557,24 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			continue
 		}
 		switch {
+		case *connected && head.Type == "zeta_stream":
+			var algo string
+			_ = json.Unmarshal(head.Compress, &algo)
+			if algo != "zstd" {
+				return "不支持的 serve 流压缩方式：" + algo
+			}
+			if !zstdActive {
+				dec, err := zstd.NewReader(br,
+					zstd.WithDecoderConcurrency(1),
+					zstd.WithDecoderMaxWindow(1<<20),
+				)
+				if err != nil {
+					return "初始化 zstd 解压失败：" + err.Error()
+				}
+				zr = dec
+				br = bufio.NewReaderSize(zr, 64*1024)
+				zstdActive = true
+			}
 		case *connected && head.Type == "zeta_reply":
 			if s.answer(head.ID, head.OK != nil && *head.OK, head.Result, &ReplyError{Message: head.Error, Args: head.Args, code: head.Code}) {
 				continue
@@ -494,11 +590,14 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 		case head.Type == "zeta_hello" && head.Protocol != Protocol:
 			return "客户端与主机的协议版本不一致，请更新 Zeta"
 		case head.Type == "zeta_hello" && head.Protocol == Protocol:
+			var methods []string
+			_ = json.Unmarshal(head.Compress, &methods)
+			wantZstd := !s.opts.DisableCompress && slices.Contains(methods, "zstd")
 			*connected = true
 			s.drainKick()
-			log.Printf("host: serve[%s] connected hostname=%q", s.tag(), head.Hostname)
+			log.Printf("host: serve[%s] connected hostname=%q zstd=%v", s.tag(), head.Hostname, wantZstd)
 			// 排在能 Call 之前：这条连接上的第一条消息就记在这台设备名下、按这个语言出字
-			s.write(p, "core.client", s.introduction(), nil)
+			s.write(p, "core.client", s.introduction(wantZstd), nil)
 			for _, method := range s.opts.Subscriptions {
 				s.send(p, method)
 			}
@@ -510,7 +609,6 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			return clip("zeta-helper serve 的协议对不上："+string(line), 300)
 		}
 	}
-	return ""
 }
 
 // answer 把应答交给等着它的 Call：ok 时是 result，否则是 refusal（原因空着时补上默认的一句）。不是 Call 发的（订阅、ping）返回 false。
@@ -540,10 +638,13 @@ func (s *Serve) answer(rawID json.RawMessage, ok bool, result json.RawMessage, r
 
 func (s *Serve) send(p *sshlink.Process, method string) { s.write(p, method, nil, nil) }
 
-func (s *Serve) introduction() map[string]any {
+func (s *Serve) introduction(wantZstd bool) map[string]any {
 	m := map[string]any{"device": s.opts.Device, "protocol": Protocol}
 	if s.opts.Lang != nil {
 		m["lang"] = s.opts.Lang()
+	}
+	if wantZstd {
+		m["compress"] = "zstd"
 	}
 	return m
 }
@@ -554,7 +655,7 @@ func (s *Serve) Introduce() {
 	p := s.conn
 	s.mu.Unlock()
 	if p != nil {
-		s.write(p, "core.client", s.introduction(), nil)
+		s.write(p, "core.client", s.introduction(false), nil)
 	}
 }
 
