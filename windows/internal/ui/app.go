@@ -62,6 +62,7 @@ type App struct {
 	query    string         // 侧栏搜索框里的字（每帧交给中枢，见 searchField）
 	ops      sessionOps     // 侧栏的会话操作（sessionops.go）
 	sideList ui.ListState   // 侧栏的会话列表（sidebar.go 的 sideRows）
+	sort     sidebarSort    // 侧栏的实时让位拖动排序（sidebarsort.go）
 	rows     []sideRow      // sideRows 每帧重用的切片
 	layout   layout         // 侧栏的宽度、收起（layout.go）
 	zoom     int            // 界面缩放的百分数（zoom.go）

@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -15,10 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -60,7 +57,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
-import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -73,10 +69,6 @@ internal val RowHorizontalPadding = CardRowHorizontalPadding
 internal val SessionRowVerticalMargin = 1.5.dp
 
 internal val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
-
-@Composable
-@ReadOnlyComposable
-internal fun rowRingColor(filled: Boolean): Color = if (filled) paneCardColor() else paneBaseColor()
 
 @Immutable
 internal class RowActions(
@@ -255,7 +247,6 @@ private fun SessionRow(
                     status = status,
                     draft = draft,
                     showPin = showPin,
-                    ringColor = rowRingColor(filled = highlighted),
                     snippet = snippet,
                     highlight = highlight,
                 )
@@ -295,14 +286,8 @@ internal fun RowScope.SessionRowContent(
     showPin: Boolean,
     snippet: String?,
     highlight: String,
-    ringColor: Color,
 ) {
-    SessionHarnessMark(
-        harness = session.harness,
-        live = session.live,
-        selected = highlighted,
-        ringColor = ringColor,
-    )
+    SessionHarnessMark(harness = session.harness, live = session.live)
     Spacer(Modifier.width(10.dp))
     SessionRowText(session, highlighted, draft, snippet, highlight)
     SessionRowMark(status, showPin)
@@ -416,9 +401,9 @@ private fun RowScope.SessionRowText(
                 else highlighted(title, highlight, colors.primary),
             style =
                 MiuixTheme.textStyles.body1.copy(
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 ),
-            color = if (selected) colors.primary else colors.onBackground,
+            color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -427,19 +412,9 @@ private fun RowScope.SessionRowText(
 }
 
 @Composable
-private fun SessionHarnessMark(
-    harness: String,
-    live: Boolean,
-    selected: Boolean,
-    ringColor: Color,
-) {
+private fun SessionHarnessMark(harness: String, live: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val iconTint =
-        when {
-            !live -> colors.onSurfaceVariantActions
-            selected -> colors.primary
-            else -> colors.onBackground.copy(alpha = 0.8f)
-        }
+    val iconTint = if (live) colors.onBackground else colors.onSurfaceVariantActions
     Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
         Icon(
             imageVector = ZetaIcons.harness(harness),
@@ -447,16 +422,6 @@ private fun SessionHarnessMark(
             modifier = Modifier.size(18.dp),
             tint = iconTint,
         )
-        if (live) {
-            Box(
-                modifier =
-                    Modifier.align(Alignment.BottomEnd)
-                        .size(8.dp)
-                        .background(ringColor, CircleShape)
-                        .padding(1.25.dp)
-                        .background(statusColor(StatusTone.Success), CircleShape),
-            )
-        }
     }
 }
 
@@ -483,7 +448,7 @@ private fun SessionSubtitle(
             Text(
                 text =
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = colors.error)) {
+                        withStyle(SpanStyle(color = statusColor(StatusTone.Warning))) {
                             append(Strings.sidebarDraft() + " ")
                         }
                         append(draft)

@@ -449,7 +449,7 @@ func (a *App) archivedGroup(c *ui.Context, add addRow) {
 	}
 	add("title", func() { sectionTitle(c, locales.SessionArchivedCount(len(list)), true) })
 	for _, s := range list {
-		add(hub.Key(s), func() { a.sessionRow(c, s, "", false) })
+		add(hub.Key(s), func() { a.sessionRow(c, s, "", false, false) })
 	}
 }
 

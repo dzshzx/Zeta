@@ -2,11 +2,12 @@ package ui
 
 import (
 	"cmp"
+	"fmt"
 	"image"
-	"math"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/egoist/mygo/ui"
@@ -139,79 +140,165 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	}
 }
 
-func darkBarBounds(img *image.RGBA, maxX, y0, y1 int) (rect image.Rectangle, ok bool) {
+func hasDarkHorizontalBar(img *image.RGBA, x0, x1, y0, y1 int) bool {
 	b := img.Bounds()
-	xMax := min(maxX, b.Max.X)
-	yStart, yEnd := max(y0, b.Min.Y), min(y1, b.Max.Y)
-	for y := yStart; y < yEnd; y++ {
-		for x := b.Min.X; x < xMax; x++ {
+	xs, xe := max(x0, b.Min.X), min(x1, b.Max.X)
+	ys, ye := max(y0, b.Min.Y), min(y1, b.Max.Y)
+	for y := ys; y < ye; y++ {
+		run := 0
+		for x := xs; x < xe; x++ {
 			c := img.RGBAAt(x, y)
-			// 浅色主题下侧栏底色极亮，插入横线为正文深色（R/G/B 均低于 100）。
-			if c.R < 100 && c.G < 100 && c.B < 100 {
-				if !ok {
-					rect = image.Rect(x, y, x+1, y+1)
-					ok = true
-				} else {
-					rect = rect.Union(image.Rect(x, y, x+1, y+1))
+			if c.R < 80 && c.G < 80 && c.B < 80 {
+				run++
+				if run >= 40 {
+					return true
 				}
+			} else {
+				run = 0
 			}
 		}
 	}
-	return rect, ok
+	return false
 }
 
-// 几何回归：无置顶会话时拖到「对话」首项标题行上沿，横线贴 Top(0) 完整渲染（不被滚动视口裁切），
-// 且水平起止范围与 sessionRow 拖拽横线完全一致（均为 [14, W-14]）。
-func TestSidebarSortDropLineGeometry(t *testing.T) {
+// 回归：拖动期间实时让位预览、浮起跟随、不画黑条插入线，取消（CancelPress/Esc）后完整还原且不提交。
+func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 	f := newChatFixture(t)
 	f.sortSample()
 	f.tt.Move(400, 500)
 	f.tt.Frame()
 
+	firstRow := f.rowBox(t, "修登录页")
+	secondRow := f.rowBox(t, "看看日志")
+	thirdRow := f.rowBox(t, "部署脚本")
+
+	// 1. 按住「部署脚本」拖到「修登录页」下半边不松手：列表应立即让位为 修登录页 / 部署脚本 / 看看日志，且未发 RPC。
+	f.tt.Press(thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2)
+	f.tt.Move(thirdRow.X+thirdRow.W/2, secondRow.Y+secondRow.H/4)
+	f.tt.Move(thirdRow.X+thirdRow.W/2, firstRow.Y+firstRow.H*3/4)
+	f.tt.Frame()
+
+	if !f.app.sort.dragging() {
+		t.Fatal("拖动过阈值后应处于拖拽态")
+	}
+	if got := f.rowOrder(t, "修登录页", "看看日志", "部署脚本"); got != "修登录页 部署脚本 看看日志" {
+		t.Errorf("拖动中未实时让位：%s", got)
+	}
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
+		t.Errorf("松手前不应提交排序：%v", got)
+	}
+	// 行间缝隙不再出现旧的黑色插入横线。
+	gapY := int(firstRow.Y + firstRow.H)
+	if hasDarkHorizontalBar(f.tt.Image(), int(firstRow.X)+4, int(firstRow.X+firstRow.W)-4, gapY-1, gapY+4) {
+		t.Error("拖动中行间缝隙仍画出了旧版黑色横线")
+	}
+
+	// 2. 继续往上拖到「对话」标题行上方不松手：实时预览出现「置顶」分组，且浮起卡片留在「置顶」标题下方不遮挡。
 	hdr, ok := f.tt.Find("对话")
 	if !ok {
 		t.Fatal("找不到「对话」标题")
 	}
+	f.tt.Move(thirdRow.X+thirdRow.W/2, hdr.Y+hdr.H/3)
+	f.tt.Advance(350 * time.Millisecond)
+	f.tt.Frame()
+	f.see(t, "置顶")
+	if pinHdr, ok := f.tt.Find("置顶"); ok {
+		overlayTop := f.app.sort.listRect.Y + f.app.sort.floatingTopY()
+		if overlayTop < pinHdr.Y+pinHdr.H {
+			t.Errorf("浮起卡片顶边 %.1f 盖住了「置顶」标题底边 %.1f", overlayTop, pinHdr.Y+pinHdr.H)
+		}
+	}
+
+	// 3. 取消按下（或按 Esc）：立刻还原为原顺序与无置顶状态，且不发任何 RPC。
+	f.tt.CancelPress()
+	f.tt.Frame()
+	if f.app.sort.dragging() {
+		t.Error("取消按下后应退出拖拽态")
+	}
+	f.notSee(t, "置顶")
+	if got := f.rowOrder(t, "修登录页", "看看日志", "部署脚本"); got != "修登录页 看看日志 部署脚本" {
+		t.Errorf("取消拖动后顺序未还原：%s", got)
+	}
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
+		t.Errorf("取消拖动不应发出 RPC：%v", got)
+	}
+}
+
+// 回归：拖动时鼠标移到侧栏外或落在两行缝隙之间，依然按连续纵坐标精准定位；拖回原位松手不误打开会话。
+func TestSidebarSortGapOffAxisAndNoClickAfterDrag(t *testing.T) {
+	f := newChatFixture(t)
+	f.sortSample()
+	f.tt.Frame()
+
 	firstRow := f.rowBox(t, "修登录页")
 	secondRow := f.rowBox(t, "看看日志")
 	thirdRow := f.rowBox(t, "部署脚本")
-	// 侧栏宽度由会话行 Margin(2, 10) 反推：row.X == 10, sidebarW == row.X + row.W + 10。
-	sidebarW := int(math.Round(float64(firstRow.X + firstRow.W + 10)))
 
-	// 1. 拖到无置顶时的首项「对话」标题行上沿，按住不放截帧检查横线像素。
-	f.tt.Press(firstRow.X+firstRow.W/2, firstRow.Y+firstRow.H/2)
-	f.tt.Move(firstRow.X+firstRow.W/2, firstRow.Y+firstRow.H/2-12)
-	f.tt.Move(firstRow.X+firstRow.W/2, hdr.Y+hdr.H/2)
-	f.tt.Frame()
-
-	// 标题行顶部有 6 DIP 内边距，横线画在 Top(0) 处（hdr.Y - 6 附近），扫描 [hdr.Y-8, hdr.Y-1)。
-	hdrLine, found := darkBarBounds(f.tt.Image(), sidebarW, int(hdr.Y)-8, int(hdr.Y)-1)
-	if !found {
-		t.Fatalf("拖到「对话」标题行时未绘制上沿插入横线（hdr=%v）", hdr)
-	}
-	if hdrLine.Dy() < 2 {
-		t.Errorf("首项标题行上沿横线被裁切：高度 = %dpx，期望 2px（rect=%v）", hdrLine.Dy(), hdrLine)
-	}
-	f.tt.CancelPress()
-	f.tt.Frame()
-
-	// 2. 拖到「看看日志」上半边，取得 sessionRow 插入横线的水平范围作对照。
+	// 鼠标横坐标偏到侧栏外的聊天区（x=450），纵坐标落在第一行与第二行之间的缝隙中点。
+	gapMidY := (firstRow.Y + firstRow.H + secondRow.Y) / 2
 	f.tt.Press(thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2)
-	f.tt.Move(thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2-12)
-	f.tt.Move(secondRow.X+secondRow.W/2, secondRow.Y+secondRow.H/4)
+	f.tt.Move(450, secondRow.Y+secondRow.H/2)
+	f.tt.Move(450, gapMidY)
+	f.tt.Release(450, gapMidY)
 	f.tt.Frame()
 
-	rowLine, found := darkBarBounds(f.tt.Image(), sidebarW, int(secondRow.Y)-5, int(secondRow.Y)+1)
-	if !found {
-		t.Fatalf("拖到会话行上沿时未绘制插入横线（row=%v）", secondRow)
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":350,"session":"s3"}`) {
+		t.Fatalf("越界横坐标 + 缝隙落点提交异常：%q", got)
 	}
-	f.tt.CancelPress()
 
-	if math.Abs(float64(hdrLine.Min.X-rowLine.Min.X)) > 1 || math.Abs(float64(hdrLine.Max.X-rowLine.Max.X)) > 1 {
-		t.Errorf("标题行横线水平范围 [%d, %d) 与会话行横线 [%d, %d) 不一致",
-			hdrLine.Min.X, hdrLine.Max.X, rowLine.Min.X, rowLine.Max.X)
+	// 拖出阈值后再拖回原位松手：既不发排序也不误单击打开会话。
+	r := f.rowBox(t, "看看日志")
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	f.tt.Press(cx, cy)
+	f.tt.Move(cx, cy-12)
+	f.tt.Move(cx, cy)
+	f.tt.Release(cx, cy)
+	f.tt.Frame()
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
+		t.Errorf("拖回原位松手不应提交排序：%v", got)
 	}
-	if math.Abs(float64(hdrLine.Min.X-14)) > 1 || math.Abs(float64(hdrLine.Max.X-(sidebarW-14))) > 1 {
-		t.Errorf("标题行横线水平范围 = [%d, %d)，期望 [14, %d)", hdrLine.Min.X, hdrLine.Max.X, sidebarW-14)
+	if c := f.hub.Conv(f.hub.ForegroundID()); c != nil && c.Session.ID == "s2" {
+		t.Errorf("拖动后松手误触发了单击打开会话：%v", c.Session.ID)
+	}
+}
+
+// 回归：长列表拖动到边缘自动滚动。
+func TestSidebarSortEdgeAutoScroll(t *testing.T) {
+	f := newChatFixture(t)
+	var list []hostlink.Session
+	for i := range 30 {
+		id := fmt.Sprintf("s%02d", i)
+		list = append(list, hostlink.Session{
+			ID:      id,
+			File:    "/home/box/.claude/projects/-w/" + id + ".jsonl",
+			Title:   fmt.Sprintf("长会话 %02d", i),
+			Cwd:     "/srv/work",
+			Updated: at(14) - int64(i)*60_000,
+			Rank:    float64((30 - i) * 100),
+		})
+	}
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: list})
+	f.tt.Frame()
+	f.tt.Frame()
+
+	first := f.rowBox(t, "长会话 00")
+	listBottom := f.app.sort.listRect.Y + f.app.sort.listRect.H
+	if listBottom <= first.Y+first.H {
+		t.Fatalf("列表高度异常：%v", f.app.sort.listRect)
+	}
+	f.tt.Press(first.X+first.W/2, first.Y+first.H/2)
+	f.tt.Move(first.X+first.W/2, first.Y+first.H/2+16)
+	f.tt.Move(first.X+first.W/2, listBottom-10)
+	for range 6 {
+		f.tt.Advance(20 * time.Millisecond)
+		f.tt.Frame()
+	}
+	if f.app.sort.scroll.Y <= 0 {
+		t.Fatalf("拖近列表底边缘未触发自动滚动（scrollY=%.2f, maxY=%.2f）", f.app.sort.scroll.Y, f.app.sort.scroll.MaxY)
+	}
+	f.tt.Release(first.X+first.W/2, listBottom-10)
+	f.tt.Frame()
+	if got := f.devices.TakeCallStrings("sessions."); len(got) == 0 {
+		t.Error("边缘滚动后松手未提交重排")
 	}
 }
