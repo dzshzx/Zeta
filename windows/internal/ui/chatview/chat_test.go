@@ -498,13 +498,7 @@ func TestImages(t *testing.T) {
 	if !slices.Equal(asked, []string{"/s.jsonl#1.0", "/s.jsonl#bad"}) {
 		t.Errorf("取图：%q", asked)
 	}
-	images := 0
-	for _, a := range tt.AccessAll() {
-		if a.Role == ui.RoleImage && a.Name == "图片" {
-			images++
-		}
-	}
-	if images != 2 {
+	if images := len(uitest.ImageBounds(tt)); images != 2 {
 		t.Errorf("画出 %d 张图，应为 2", images)
 	}
 	if _, ok := tt.Access("图片无法显示"); !ok {

@@ -72,17 +72,11 @@ func TestImageViewer(t *testing.T) {
 	]`))
 	tt, w := viewerTester(ch, false, files)
 	settleImages(ch, tt)
-	images := tt.AccessAll()
-	var at ui.Rect
-	n := 0
-	for _, a := range images {
-		if a.Role == ui.RoleImage && a.Name == "图片" {
-			if n == 1 {
-				at = a.Bounds
-			}
-			n++
-		}
+	images := uitest.ImageBounds(tt)
+	if len(images) != 3 {
+		t.Fatalf("显示了 %d 张用户图片，期望 3 张", len(images))
 	}
+	at := images[1]
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.Frame()
 	if w.v == nil || !tt.HasText("2 / 3") {

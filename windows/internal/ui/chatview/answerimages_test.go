@@ -8,7 +8,6 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
-	"github.com/egoist/mygo/ui"
 )
 
 func TestAnswerImagesShowAndOpen(t *testing.T) {
@@ -43,12 +42,7 @@ func TestAnswerImagesShowAndOpen(t *testing.T) {
 	if tt.HasText("区域汇总样图") || !tt.HasText("样图出来了：") {
 		t.Errorf("正文：%q", tt.Texts())
 	}
-	var shown []ui.Rect
-	for _, a := range tt.AccessAll() {
-		if a.Role == ui.RoleImage && a.Name == "图片" {
-			shown = append(shown, a.Bounds)
-		}
-	}
+	shown := uitest.ImageBounds(tt)
 	text, _ := tt.Find("样图出来了：")
 	if len(shown) != 2 || shown[0].Y < text.Y+text.H {
 		t.Fatalf("画出的图 %v，正文在 %v", shown, text)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -464,15 +465,7 @@ func TestAnswerImagesFromTheHost(t *testing.T) {
 	}
 	f.push(`"cwd":"/home/box/web"`)
 	f.pushItems(`[{"kind":"answer","id":"a","text":"样图出来了：\n\n![区域汇总样图](/tmp/p/page-0.png)\n\n![蚌马区域样图](out/page-4.png)","answer_images":{"text":"样图出来了：","groups":[[{"kind":"file","path":"/tmp/p/page-0.png"},{"kind":"file","path":"/home/box/web/out/page-4.png"}]]}}]`)
-	waitFor(t, f, func() bool {
-		n := 0
-		for _, a := range f.tt.AccessAll() {
-			if a.Role == ui.RoleImage && a.Name == "图片" {
-				n++
-			}
-		}
-		return n == 2
-	})
+	waitFor(t, f, func() bool { return len(uitest.ImageBounds(f.tt)) == 2 })
 	f.notSee(t, "区域汇总样图", "图片无法显示")
 	f.click(t, "图片")
 	if f.app.viewer == nil {
