@@ -53,8 +53,10 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 			continue
 		}
 		if e.opening != nil {
-			e.opening.abandoned = true
+			att := e.opening
 			e.opening = nil
+			h.convs.unbindConv(att.conv.Load())
+			h.abandonOpenAttempt(att, false)
 		}
 		werr := locales.Err(locales.MobileChatNotOpen)
 		notifyReadyWaiters(e, nil, werr)

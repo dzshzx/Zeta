@@ -32,6 +32,8 @@ const (
 type Send func(client int, msg any)
 
 type clientCursor struct {
+	slot          string
+	fence         uint64
 	lastState     map[string]json.RawMessage
 	published     publishedItems
 	lastPush      time.Time
@@ -178,6 +180,7 @@ type Conversation struct {
 	// lastActivity 是最近一次有动静的时刻（Unix 毫秒）：发出消息、一轮开始、输出改了列表、重试、压缩。客户端据此显示「已等待 N 秒」
 	lastActivity int64
 	stateRefs    *stateRefCache
+	isFenceStale func(client int, slot string, fence uint64) bool
 }
 
 // Options 是客户端按连接给出的会话推送与进程附加设置（见 docs/core.md 的 options）。
@@ -198,17 +201,18 @@ type Options struct {
 
 // Spec 是打开一个对话时给的。
 type Spec struct {
-	Session   string // 接着已有的会话时是它的会话号
-	File      string
-	Cwd       string
-	Title     string
-	Preview   string
-	Harness   string
-	Blocked   bool                    // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
-	Occupant  *sessionproto.Occupancy // Blocked 时已经查到的那边的样子
-	Ultracode bool                    // 打开时会话的进程还在跑、开着 Ultracode（这边还没接上它，发消息时才接）
-	attach    *Hosted                 // 接回的托管进程（Manager.Adopt）
-	stateRefs *stateRefCache          // 同连接跨对话复用的 conv.state 静态字段缓存
+	Session      string // 接着已有的会话时是它的会话号
+	File         string
+	Cwd          string
+	Title        string
+	Preview      string
+	Harness      string
+	Blocked      bool                                             // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
+	Occupant     *sessionproto.Occupancy                          // Blocked 时已经查到的那边的样子
+	Ultracode    bool                                             // 打开时会话的进程还在跑、开着 Ultracode（这边还没接上它，发消息时才接）
+	attach       *Hosted                                          // 接回的托管进程（Manager.Adopt）
+	stateRefs    *stateRefCache                                   // 同连接跨对话复用的 conv.state 静态字段缓存
+	isFenceStale func(client int, slot string, fence uint64) bool // 槽位令牌过期判定（Manager 注入）
 }
 
 // New 建一个对话并开始它的 goroutine；有会话记录时先在后台载入历史。
@@ -226,7 +230,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		options: map[int]Options{}, holders: map[int]string{},
 		cursors: map[int]*clientCursor{},
 		usage:   usage.New(), tasks: tasks.New(),
-		stateRefs: stateRefs,
+		stateRefs: stateRefs, isFenceStale: spec.isFenceStale,
 	}
 	c.ultracode.on = spec.Ultracode
 	c.initObservers()
@@ -547,6 +551,13 @@ func (c *Conversation) flushSynced() {
 	}
 }
 
+func (c *Conversation) cursorFenceStale(client int, cur *clientCursor) bool {
+	if cur == nil || cur.slot == "" || cur.fence == 0 || c.isFenceStale == nil {
+		return false
+	}
+	return c.isFenceStale(client, cur.slot, cur.fence)
+}
+
 func (c *Conversation) flushClient(
 	client int,
 	name string,
@@ -557,7 +568,10 @@ func (c *Conversation) flushClient(
 ) {
 	cur := c.cursors[client]
 	if cur == nil {
-		c.initClientSnapshot(client, name, opts, getNowState(), now, nil)
+		c.initClientSnapshot(client, name, opts, getNowState(), now, nil, "", 0)
+		return
+	}
+	if c.cursorFenceStale(client, cur) {
 		return
 	}
 	if opts.Silent {
@@ -601,6 +615,9 @@ func (c *Conversation) pushClientDelta(
 	nowState map[string]json.RawMessage,
 	now time.Time,
 ) {
+	if c.cursorFenceStale(client, cur) {
+		return
+	}
 	if cur.pendingSync != nil {
 		if c.loadingHistory {
 			if delta := stateDeltaFrom(cur.lastState, nowState); len(delta) > 0 {
@@ -620,18 +637,24 @@ func (c *Conversation) pushClientDelta(
 		c.sendStateToClient(client, name, delta, opts)
 	}
 	if cur.needFullItems {
-		msg := &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))}
+		if c.cursorFenceStale(client, cur) {
+			return
+		}
+		msg := &itemsMsg{Type: "conv.items", Conv: name, Slot: cur.slot, Fence: cur.fence, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))}
 		c.attachSyncCursor(opts, msg)
 		c.send(client, msg)
 		cur.published.update(c.r.Items, 0, 0)
 		cur.needFullItems = false
 	} else if d := cur.published.delta(c.r.Items); d != nil {
+		if c.cursorFenceStale(client, cur) {
+			return
+		}
 		if d.StepPatch != nil {
 			d = stepPatchFor(opts, d)
 		} else if d.Append == nil {
 			d = itemsMsgFor(opts, d)
 		}
-		d.Type, d.Conv = "conv.items", name
+		d.Type, d.Conv, d.Slot, d.Fence = "conv.items", name, cur.slot, cur.fence
 		c.attachSyncCursor(opts, d)
 		c.send(client, d)
 	}
@@ -648,31 +671,32 @@ func (c *Conversation) initClientSnapshot(
 	nowState map[string]json.RawMessage,
 	now time.Time,
 	hint *sessionproto.SyncHint,
+	slot string,
+	fence uint64,
 ) {
+	cur := &clientCursor{slot: slot, fence: fence, lastState: nowState}
+	if c.cursorFenceStale(client, cur) {
+		return
+	}
 	if opts.Silent {
 		state := maps.Clone(nowState)
 		state["full"] = raw(true)
 		c.sendStateToClient(client, name, state, opts)
-		c.cursors[client] = &clientCursor{
-			lastState:     nowState,
-			dirty:         true,
-			needFullItems: true,
-			pendingSync:   cloneSyncHint(hint),
-		}
+		cur.dirty = true
+		cur.needFullItems = true
+		cur.pendingSync = cloneSyncHint(hint)
+		c.cursors[client] = cur
 		return
 	}
 	if c.loadingHistory && hint != nil {
 		state := maps.Clone(nowState)
 		state["full"] = raw(true)
 		c.sendStateToClient(client, name, state, opts)
-		c.cursors[client] = &clientCursor{
-			lastState:     nowState,
-			needFullItems: true,
-			pendingSync:   cloneSyncHint(hint),
-		}
+		cur.needFullItems = true
+		cur.pendingSync = cloneSyncHint(hint)
+		c.cursors[client] = cur
 		return
 	}
-	cur := &clientCursor{lastState: nowState}
 	c.cursors[client] = cur
 	c.applySyncStateFields(client, name, opts, cur, nowState, hint, true, now)
 }
@@ -725,17 +749,28 @@ func (c *Conversation) flushAwayClients() {
 
 // Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后按其独立游标推增量。
 func (c *Conversation) Hold(client int, name string, opts Options) error {
-	return c.HoldWithSync(client, name, opts, nil)
+	return c.HoldWithSyncFence(client, name, opts, nil, "", 0)
 }
 
 // HoldWithSync：带可选缓存游标的 Hold，供 conv.open 执行条件校验与增量续传。
 func (c *Conversation) HoldWithSync(client int, name string, opts Options, hint *sessionproto.SyncHint) error {
+	return c.HoldWithSyncFence(client, name, opts, hint, "", 0)
+}
+
+// HoldWithSyncFence：带可选缓存游标与槽位令牌的 Hold，供 conv.open 绑定可抢占槽位并拦截过期快照。
+func (c *Conversation) HoldWithSyncFence(client int, name string, opts Options, hint *sessionproto.SyncHint, slot string, fence uint64) error {
+	if slot != "" && fence > 0 && c.isFenceStale != nil && c.isFenceStale(client, slot, fence) {
+		return errStaleOpen
+	}
 	_, err := c.Call(func() (any, error) {
+		if slot != "" && fence > 0 && c.isFenceStale != nil && c.isFenceStale(client, slot, fence) {
+			return nil, errStaleOpen
+		}
 		c.swarm.refreshOnly()
 		c.flush()
 		c.holders[client] = name
 		c.options[client] = opts
-		c.initClientSnapshot(client, name, opts, c.stateFields(), time.UnixMilli(c.deps.now()), hint)
+		c.initClientSnapshot(client, name, opts, c.stateFields(), time.UnixMilli(c.deps.now()), hint, slot, fence)
 		c.idleFrom = time.Time{}
 		c.swarm.syncPoll()
 		c.agentTree.ensureLoaded()

@@ -537,6 +537,9 @@ func (h *Hub) defocusCurrent() {
 	}
 	h.setForeground("")
 	if e.keepAlive {
+		if e.status == convOpening && e.opening != nil && e.opening.slot != "" {
+			h.reopenEntry(e)
+		}
 		return
 	}
 	if h.trackRunning && e.conv != nil && isConvActive(e.conv) {
@@ -562,8 +565,12 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 	}
 	log.Printf("chat: close conv=%s backend=%s session=%s status=%d reason=%s", e.id, e.backend, e.session.ID, e.status, reason)
 	if e.opening != nil {
-		e.opening.abandoned = true
+		att := e.opening
 		e.opening = nil
+		if e.conv != att.conv.Load() {
+			h.convs.unbindConv(att.conv.Load())
+		}
+		h.abandonOpenAttempt(att, true)
 	}
 	werr := locales.Err(locales.MobileChatNotOpen)
 	notifyReadyWaiters(e, nil, werr)

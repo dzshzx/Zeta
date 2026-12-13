@@ -201,6 +201,10 @@ type OpenSpec struct {
 	Choices Choices
 	// Sync 是客户端缓存的会话游标，核心据此跳过未变化的 conv.items 或下发增量补丁。
 	Sync *SyncHint
+	// Slot 是客户端为可抢占槽位（如前台对话 "fg"）起的槽位名；为空表示独立打开，不被其他会话切换取消。
+	Slot string
+	// Fence 是客户端在该槽位上分配的单调令牌，用于服务端提前跳过过期快照并在客户端拦截迟到推送。
+	Fence uint64
 }
 
 // Choices 是 conv.open 的 choices（核心那边是 helper/conv 的 Choices）：用户在这个对话里选的模型、思考强度和权限模式，
@@ -229,7 +233,10 @@ func (v Conv) Open(ctx context.Context, s OpenSpec) error {
 	if s.Sync != nil {
 		p["sync"] = s.Sync
 	}
-	for k, val := range map[string]string{"session": s.Session, "file": s.File, "key": s.Key, "cwd": s.Cwd, "title": s.Title, "preview": s.Preview, "harness": s.Harness} {
+	if s.Fence != 0 {
+		p["fence"] = s.Fence
+	}
+	for k, val := range map[string]string{"session": s.Session, "file": s.File, "key": s.Key, "cwd": s.Cwd, "title": s.Title, "preview": s.Preview, "harness": s.Harness, "slot": s.Slot} {
 		if val != "" {
 			p[k] = val
 		}

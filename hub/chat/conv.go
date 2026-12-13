@@ -61,6 +61,8 @@ type Conversation struct {
 	client *Client
 	name   string
 	gen    uint64
+	slot   string
+	fence  uint64
 	api    coreapi.Conv
 	spec   Spec
 
@@ -174,7 +176,7 @@ const (
 	OutcomeInterrupted = sessionproto.TurnOutcomeInterrupted
 )
 
-func newConversation(client *Client, name string, spec Spec) *Conversation {
+func newConversation(client *Client, name string, spec Spec, slot string, fence uint64) *Conversation {
 	if spec.Choices.Harness != nil {
 		spec.Harness = *spec.Choices.Harness
 	}
@@ -185,7 +187,7 @@ func newConversation(client *Client, name string, spec Spec) *Conversation {
 	seed := spec.Seed
 	spec.BeforeOpen = nil
 	spec.Seed = nil
-	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), api: client.api.Conv(name), spec: spec,
+	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, api: client.api.Conv(name), spec: spec,
 		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
 	if seed != nil {
 		seedItems := cloneItems(seed.Items)
@@ -445,7 +447,10 @@ func (c *Conversation) open(ctx context.Context) error {
 	syncHint := c.syncHintLocked()
 	c.mu.Unlock()
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title, Preview: spec.Preview,
-		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices, Sync: syncHint}
+		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices, Sync: syncHint, Slot: c.slot, Fence: c.fence}
+	if c.client.isSlotFenceStale(c.slot, c.fence) {
+		return context.Canceled
+	}
 	err := c.api.Open(ctx, open)
 	if err != nil && key != "" && !c.forked && !spec.KeyOnly && codeOf(err) == codeConversationGone {
 		c.mu.Lock()

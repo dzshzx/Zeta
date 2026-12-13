@@ -188,7 +188,17 @@ func (c *Conversation) applySyncStateFields(
 	initialFull bool,
 	now time.Time,
 ) {
+	if c.cursorFenceStale(client, cur) {
+		return
+	}
 	_, epoch, digest, prevDigest, msg := c.buildSyncOutcome(opts, name, hint)
+	if c.cursorFenceStale(client, cur) {
+		return
+	}
+	if msg != nil && cur != nil {
+		msg.Slot = cur.slot
+		msg.Fence = cur.fence
+	}
 	unchanged := msg == nil
 	if initialFull {
 		state := maps.Clone(nowState)

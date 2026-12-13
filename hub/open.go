@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -253,13 +254,20 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 
 func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 	conn := h.chatConn(e.backend)
+	slot := ""
+	if h.convs.foregroundID == e.id {
+		slot = "fg"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 	att := &openAttempt{
-		entry: e,
-		conn:  conn,
+		entry:  e,
+		conn:   conn,
+		slot:   slot,
+		cancel: cancel,
 	}
 	e.opening = att
-	log.Printf("chat: open start conv=%s backend=%s session=%s key=%s foreground=%v keepAlive=%v",
-		e.id, e.backend, e.session.ID, e.key, h.convs.foregroundID == e.id, e.keepAlive)
+	log.Printf("chat: open start conv=%s backend=%s session=%s key=%s foreground=%v slot=%s keepAlive=%v",
+		e.id, e.backend, e.session.ID, e.key, h.convs.foregroundID == e.id, slot, e.keepAlive)
 
 	opts := h.options(e.backend, e.session.Harness)
 	var seed *chat.Snapshot
@@ -279,40 +287,64 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 		Harness: e.session.Harness,
 		Options: opts,
 		Seed:    seed,
+		Slot:    slot,
 		BeforeOpen: func(conv *chat.Conversation) {
 			att.conv.Store(conv)
 			h.convs.bindConv(conv, e)
 		},
 	}
-	var prepared *chat.Conversation
+	prepared := conn.client.Prepare(chatSpec)
 	if seed != nil {
-		prepared = conn.client.Prepare(chatSpec)
 		e.conv = prepared
 	}
 	checkCwd := e.checkCwd
 
 	h.run(func() {
+		defer cancel()
 		var cwdProblem error
 		if checkCwd {
 			cwdProblem, _ = h.files.CheckDir(x, chatSpec.Cwd)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
-		defer cancel()
+		if ctx.Err() != nil {
+			h.post(func() {
+				h.finishOpening(att, nil, cwdProblem, ctx.Err())
+			})
+			return
+		}
 		conn.syncPhoneProvider(ctx, h, 10*time.Second)
 		var conv *chat.Conversation
-		var err error
-		if prepared != nil {
-			err = conn.client.Attach(ctx, prepared)
-			if err == nil {
-				conv = prepared
-			}
-		} else {
-			conv, err = conn.client.Open(ctx, chatSpec)
+		err := conn.client.Attach(ctx, prepared)
+		if err == nil {
+			conv = prepared
 		}
 		h.post(func() {
 			h.finishOpening(att, conv, cwdProblem, err)
 		})
 	})
+}
+
+func (h *Hub) abandonOpenAttempt(att *openAttempt, sendClose bool) {
+	if att == nil {
+		return
+	}
+	att.abandoned = true
+	if att.cancel != nil {
+		att.cancel()
+	}
+	created := att.conv.Load()
+	if created == nil {
+		return
+	}
+	att.conn.client.Forget(created)
+	if sendClose && att.closeSent.CompareAndSwap(false, true) {
+		name := created.Name()
+		conn := att.conn
+		h.run(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = coreapi.New(conn).Conv(name).Close(ctx)
+		})
+	}
 }
 
 func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProblem error, err error) {
@@ -329,7 +361,11 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 				e.conv = nil
 			}
 			h.convs.unbindConv(conv)
-			h.closeConv(conv, nil)
+			if att.closeSent.CompareAndSwap(false, true) {
+				h.closeConv(conv, nil)
+			} else {
+				att.conn.client.Forget(conv)
+			}
 		} else if created := att.conv.Load(); created != nil {
 			att.conn.client.Forget(created)
 			if e.conv == created {
@@ -481,8 +517,10 @@ func (h *Hub) abandonConnOpenings(c *chatConn) {
 	var stranded []*convEntry
 	for _, e := range h.convs.entries {
 		if e.opening != nil && e.opening.conn == c {
-			e.opening.abandoned = true
+			att := e.opening
 			e.opening = nil
+			h.convs.unbindConv(att.conv.Load())
+			h.abandonOpenAttempt(att, false)
 			stranded = append(stranded, e)
 		}
 	}
@@ -538,8 +576,10 @@ func (h *Hub) reopenEntry(e *convEntry) {
 		key = ""
 	}
 	if e.opening != nil {
-		e.opening.abandoned = true
+		att := e.opening
 		e.opening = nil
+		h.convs.unbindConv(att.conv.Load())
+		h.abandonOpenAttempt(att, true)
 	}
 	if !h.Usable(e.backend) {
 		why := errors.New(h.Unavailable(e.backend))
