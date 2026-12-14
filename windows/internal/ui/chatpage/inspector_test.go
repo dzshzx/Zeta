@@ -361,7 +361,7 @@ func TestInspectorAgentTreeAndTodosCoexistToggle(t *testing.T) {
 	f.notSee(t, "任务进度", "查看多代理执行树")
 }
 
-func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
+func TestWorkingDirectoryRightClickCopiesCwd(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"cwd":"/home/box/Zeta"`)
@@ -369,17 +369,17 @@ func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 	subText := "box · Claude Code · /home/box/Zeta"
 	r, ok := f.tt.Find(subText)
 	if !ok {
-		t.Fatalf("找不到新对话顶栏副标题 %q：%q", subText, f.tt.Texts())
+		t.Fatalf("找不到新对话的工作目录 %q：%q", subText, f.tt.Texts())
 	}
 	f.tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	if err := f.tt.ChooseMenuItem(locales.ChatCopyFilePath()); err != nil {
-		t.Fatalf("新对话副标题选择右键菜单项失败（菜单=%q）：%v", f.tt.Menu(), err)
+		t.Fatalf("新对话工作目录选择右键菜单项失败（菜单=%q）：%v", f.tt.Menu(), err)
 	}
 	if got := f.tt.Clipboard(); got != "/home/box/Zeta" {
-		t.Fatalf("新对话副标题右键复制路径 = %q，期望 /home/box/Zeta", got)
+		t.Fatalf("新对话工作目录右键复制路径 = %q，期望 /home/box/Zeta", got)
 	}
 
-	// 有了消息后副标题退回普通文本，右键同样可复制工作目录路径。
+	// 有了消息后目录移到顶栏，右键同样可复制工作目录路径。
 	f.tt.SetClipboard("")
 	f.pushItems(`[{"kind":"user","id":"u1","text":"你好"}]`)
 	r, ok = f.tt.Find(subText)

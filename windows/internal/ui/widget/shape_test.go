@@ -49,7 +49,8 @@ func TestSurfaceBlurPosition(t *testing.T) {
 	if inside.R <= inside.B+20 {
 		t.Fatalf("毛玻璃面板中心 (260,220) 颜色 %v 未透出下方红色色块", inside)
 	}
-	if outside.R > 30 || outside.G > 30 || outside.B > 30 {
+	bg := widget.For(true).Window
+	if outside.R != bg.R || outside.G != bg.G || outside.B != bg.B {
 		t.Fatalf("毛玻璃面板外的背景 (40,40) 颜色 %v 异常", outside)
 	}
 }

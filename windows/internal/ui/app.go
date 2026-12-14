@@ -245,6 +245,7 @@ func (a *App) home(c *ui.Context) {
 		brand(c, 56)
 		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineM + 4).FontWeight(widget.WeightStrong).TextColor(k.Text)
 		if a.hub.HostCount() > 0 {
+			widget.PrimaryButton(c, locales.EmptyChatTitle()).OnClick(a.newChat).Margin(8, 0, 0, 0)
 			return
 		}
 		ui.Text(c, locales.DevicesFooter()).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Secondary).MaxWidth(420).

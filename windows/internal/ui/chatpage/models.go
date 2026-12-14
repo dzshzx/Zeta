@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -107,8 +108,8 @@ type modelMenuCache struct {
 }
 
 // modelMenu 按对话所在设备与工具用中枢 chat.BuildModelMenu 算出模型菜单与按钮状态（输入未变时复用窗格缓存）。
-// 按钮上按中枢给的图标键画模型图标（同手机版 ModelButton），模型名写在悬停提示和读屏名字里；不能切换时变灰、不隐藏。
-func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
+// 按钮上按中枢给的图标键画模型图标（同手机版 ModelButton），有空间时显示模型名；不能切换时变灰、不隐藏。
+func (a *Page) modelMenu(c *ui.Context, p *chatPane, showName bool) chat.ModelMenuSpec {
 	id := p.src.Backend
 	tool := p.tool()
 	s := a.hub.ModelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
@@ -146,7 +147,11 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 	mark := widget.ModelMarkFor(spec.IconKey)
 	widget.MenuButton(c.Key(key), func(t ui.Element) {
 		t.Disabled(!spec.CanOpen)
-		widget.BarButton(c, t, label, func(ink ui.Color) { widget.ModelIcon(c, mark, ink) })
+		value := ""
+		if showName {
+			value = cmp.Or(spec.ChosenName, locales.ClaudecfgDefaultModel())
+		}
+		widget.BarChoice(c, t, label, value, func(ink ui.Color) { widget.ModelIcon(c, mark, ink) })
 	}, func(m *widget.Menu) {
 		if !spec.Available {
 			return

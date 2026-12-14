@@ -42,7 +42,8 @@ type chatPane struct {
 	// historyDue：核心读过会话记录（见过 loading_history），读出的条目还没到（loadingHistory）。
 	historyDue bool
 
-	draft string
+	draft      string
+	focusDraft bool // 新对话首次可输入时聚焦一次，收放侧栏时不抢走搜索焦点。
 	// marks 是输入框里 Markdown 的显示样式（widget.MarkdownMarks），按 draft 缓存。只改显示，发出去的还是原文。
 	marks widget.MarkdownCache
 	// failed 是上次操作没成的原因（显示时用 clientlocales.ErrorText 说），下次操作成了或换了对话时清掉。
@@ -132,7 +133,7 @@ func (a *Page) wireStores(list *chatview.Chat, backend, convKey, subagentID stri
 func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge int) ([]byte, error)) *chatPane {
 	list := chatview.New()
 	list.LoadImage = loadImage
-	return &chatPane{convID: c.ConvID, src: c, list: list}
+	return &chatPane{convID: c.ConvID, src: c, list: list, focusDraft: c.Fresh()}
 }
 
 func (a *Page) leavePane(p *chatPane) {
@@ -348,11 +349,17 @@ func (a *Page) View(c *ui.Context) {
 		a.pathDialog(c, p)
 		a.savedPrompts(c, p)
 		a.paneDialogs(c, p)
-		a.chatHeader(c, p)
+		centered := a.centerComposer(c, p)
+		a.chatHeader(c, p, centered)
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-				a.chatStreamArea(c, p)
+				a.chatStreamArea(c, p, centered)
+				// 输入框始终在同一层。发出首条消息、调整窗口大小时保留输入焦点和正在组的字。
 				a.chatBottomArea(c, p)
+				if centered {
+					a.startActions(c, p)
+					ui.Box(c).Grow(1.25).MinHeight(0)
+				}
 			})
 			if a.showInspectorRail(c, p) {
 				a.inspectorRail(c, p)
@@ -361,7 +368,7 @@ func (a *Page) View(c *ui.Context) {
 	})
 }
 
-func (a *Page) chatStreamArea(c *ui.Context, p *chatPane) {
+func (a *Page) chatStreamArea(c *ui.Context, p *chatPane, centered bool) {
 	k := widget.Of(c)
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 		showingList := false
@@ -378,7 +385,7 @@ func (a *Page) chatStreamArea(c *ui.Context, p *chatPane) {
 				a.newChatHost(c, p) // 新对话：也能换到别的设备上开（emptychat.go）
 			})
 		case emptyChat(p):
-			a.emptyState(c, p) // 新对话的空白页：标题和建议（emptychat.go）
+			emptyState(c, centered)
 		default:
 			showingList = true
 			a.syncStreamStatus(c, p)
@@ -395,7 +402,7 @@ func (a *Page) chatStreamArea(c *ui.Context, p *chatPane) {
 }
 
 func (a *Page) chatBottomArea(c *ui.Context, p *chatPane) {
-	ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, 12, 12).Gap(6).Children(func() {
+	ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, 16, 12).Gap(6).Children(func() {
 		a.chatNotices(c, p)
 		ui.Column(c).FillWidth().Gap(0).Children(func() {
 			if p.src.Conv != nil {
@@ -445,11 +452,8 @@ const chatWidth = 768 + 24
 
 const headerHeight = widget.TitleBarHeight
 
-// chatHeader 是顶上的标题（照 Codex 客户端）：左上角的对话标题，下面一行小字是设备和工作目录（模型在输入栏右下）；
-// 右侧是会话详情轨开关胶囊与对话菜单「…」，在系统按钮左侧让出空间。
-func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
-	k := widget.Of(c)
-	cwd := a.chatCwd(p)
+// 新对话居中时顶栏只留窗口拖动区域和菜单。其他状态在这里显示标题、设备、工具和目录。
+func (a *Page) chatHeader(c *ui.Context, p *chatPane, centered bool) {
 	start := float32(20)
 	if a.shell.SidebarHidden() {
 		start = 96 // 让出左上角浮着的展开侧栏、新对话两个按钮
@@ -462,32 +466,16 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 	bar := ui.Row(c).FillWidth().Height(headerHeight).Shrink(0).Padding(0, end, 0, start).Gap(12).
 		AlignItems(ui.Center).DragWindow()
 	bar.Children(func() {
-		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(k.Divider)
-		ui.Column(c).Grow(1).MinWidth(0).Justify(ui.Center).Gap(1).Children(func() {
-			ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(widget.WeightPageTitle).TextColor(k.Text).
-				SingleLine().Ellipsis("…").MaxWidthPercent(100)
-			sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
-			if !newChat(p) {
-				ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
-					Ellipsis("…").MaxWidthPercent(100).
-					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, cwd) })
-				return
-			}
-			// 新对话还没发消息：这一行能点，换一个工作目录重开；右键可复制工作目录路径
-			b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Padding(0, 3).
-				Margin(0, 0, 0, -3).MaxWidthPercent(100).AlignSelf(ui.Start).
-				ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, cwd) })
-			var fill ui.Color
-			if b.Hovered() {
-				fill = k.Hover
-			}
-			widget.Surface{Shape: widget.ShapeMicro, Fill: fill}.Paint(b)
-			b.Children(func() {
-				ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
-					Ellipsis("…").Shrink(1)
+		if centered {
+			ui.Spacer(c)
+		} else {
+			k := widget.Of(c)
+			ui.Column(c).Grow(1).MinWidth(0).Justify(ui.Center).Gap(1).Children(func() {
+				ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightPageTitle).TextColor(k.Text).
+					SingleLine().Ellipsis("…").MaxWidthPercent(100)
+				a.workingDirectory(c, p, false)
 			})
-			b.OnClick(func() { a.openCwdPicker(p, cwd) })
-		})
+		}
 		if hasActions {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 				if a.inspectorAvailable(p) {

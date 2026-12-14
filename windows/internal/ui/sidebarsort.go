@@ -22,10 +22,10 @@ const (
 	sortPinnedHeaderKey = "group:pinned"
 	sortChatsHeaderKey  = "group:chats"
 
-	sortRowMarginY     float32 = 2   // sessionRow 上下 Margin(2, 10)
-	sortDefaultRowH    float32 = 52  // sessionRow MinHeight(52)
+	sortRowMarginY     float32 = 1   // 会话行上下各留的间距
+	sortDefaultRowH    float32 = 48  // 会话行最小高度，未测量时也按这个高度估算
 	sortDefaultHeaderH float32 = 28  // 首组标题默认高度（sectionTopPadding(true)=6 + 字高 + 4）
-	sortHeaderDeltaH   float32 = 10  // 非首组与首组标题的顶部间距差（16 - 6）
+	sortHeaderDeltaH   float32 = 4   // 非首组比首组多出的顶部间距
 	sortDragThreshold  float32 = 4   // 移动超过 4 DIP 才算拖动，否则视为单击
 	sortEdgeScrollZone float32 = 48  // 距列表上下边缘 48 DIP 内触发自动滚动
 	sortEdgeScrollMaxV float32 = 420 // 边缘自动滚动最高速度（DIP/s）
@@ -818,7 +818,7 @@ func (a *App) draggedSessionOverlay(c *ui.Context) {
 	}
 	overlay := ui.Box(c.Key("drag-overlay")).Absolute().Left(0).Right(0).Top(a.sort.floatingTopY()).PassThrough()
 	overlay.Children(func() {
-		card := ui.Row(c.Key("drag-card")).Margin(0, 10).MinHeight(52).Padding(7, 8, 7, 10).Gap(10).
+		card := ui.Row(c.Key("drag-card")).Margin(0, 10).MinHeight(sortDefaultRowH).Padding(4, 8).Gap(10).
 			AlignItems(ui.Center).Scale(sortDragScale, sortDragScale).PassThrough()
 		widget.Shadow(widget.Surface{Shape: widget.ShapeRow, Fill: k.Selected, Edge: k.PopupEdge}.Paint(card), k)
 		card.Children(func() {

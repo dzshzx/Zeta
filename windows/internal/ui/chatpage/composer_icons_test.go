@@ -67,8 +67,45 @@ func (f *chatFixture) checkIconsOnly(t *testing.T, names, glyphs, hidden []strin
 	}
 }
 
-func TestComposerToolbarIconsOnly(t *testing.T) {
+func TestComposerLabelsFollowChatWidth(t *testing.T) {
 	f := newChatFixture(t)
+	f.newChat(t)
+	f.replay("turn")
+	const name = "project-specific-long-model-name-with-a-version"
+	f.push(`"reported_model":"` + name + `"`)
+	check := func(showMode, showModel bool) {
+		t.Helper()
+		buttons := f.toolbarButtons(t, locales.ComposerPermissionMode("逐项确认"), locales.ComposerModelDescription(name), locales.ComposerSend())
+		for i, shown := range []bool{showMode, showModel} {
+			b := buttons[i]
+			value := []string{"逐项确认", name}[i]
+			if b.Description != b.Name || (b.Bounds.W > widget.BarButtonSize) != shown {
+				t.Errorf("按钮 %q 的名称显示状态应为 %v，实际 %+v", value, shown, b)
+			}
+			r, ok := f.tt.Find(value)
+			if ok != shown || ok && !f.within(t, r, b.Name) {
+				t.Errorf("按钮 %q 的文字位置不正确，文字 %v，按钮 %v", value, r, b.Bounds)
+			}
+		}
+		if buttons[1].Bounds.X+buttons[1].Bounds.W > buttons[2].Bounds.X || buttons[0].Bounds.Y != buttons[1].Bounds.Y {
+			t.Fatalf("长模型名挤出了工具栏 %v", buttons)
+		}
+	}
+	check(true, true)
+	f.tt.SetSize(1100, 860)
+	f.push(todoList)
+	f.see(t, "收起会话详情")
+	check(false, false)
+	f.click(t, "收起会话详情")
+	check(true, true)
+	f.tt.SetSize(880, 860)
+	f.tt.Frame()
+	check(false, true)
+}
+
+func TestCompactComposerToolbarIconsOnly(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.SetSize(760, 860)
 	f.answers["system.cpu"] = `{"percent":93,"cores":8}`
 	f.withHosts(t, "lab")
 	f.hub.ListAll()
@@ -178,6 +215,8 @@ func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 // 模型按钮按中枢的图标键画：Antigravity 的元素写符号，Orchestrator 的外框中间写它用的元素（同手机版 ModelIcon）。
 func TestComposerModelButtonDrawsIconKey(t *testing.T) {
 	f := agyChat(t, `{"on":false,"locked":false}`)
+	f.tt.SetSize(760, 860)
+	f.tt.Frame()
 	name := locales.ComposerModelDescription("gemini-4-neon")
 	f.checkIconsOnly(t, []string{name}, []string{"Ne"}, nil)
 	if r, ok := f.tt.Find("Ne"); !ok || !f.within(t, r, name) {

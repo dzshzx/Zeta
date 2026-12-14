@@ -21,8 +21,8 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	ready := p.src.Conv != nil && p.src.CwdProblem == nil
 	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
-	// 固定的 Key：上面的附着托盘随对话忙闲来去，输入栏不跟着换身份，不然正在组字的输入法会被打断
-	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key("composer"))).FillWidth().Clip().Padding(8, 10).Gap(2), k).Children(func() {
+	// 按对话固定输入栏的身份，托盘显隐和窗口缩放都不能打断输入法组字。
+	widget.DockShadow(widget.DockSurface(k).Paint(ui.Column(c.Key(p.convID))).FillWidth().Clip().Padding(10, 12).Gap(4), k).Children(func() {
 		a.slashList(c, p)
 		a.composerAttachments(c, p)
 		_, winH := c.Size()
@@ -41,14 +41,24 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 				a.sendWith(tk.Text(), func() { tk.SetText("") })
 				return true
 			})
+		if p.focusDraft && ready && !p.src.Opening {
+			p.focusDraft = false
+			if emptyChat(p) && !p.find.open {
+				in.Focus()
+			}
+		}
 		insertPending(in, p)
 		slashInsert(c, in, p)
 		a.composerToolbar(c, p, ready)
 	})
 }
 
-// composerToolbar 是输入栏底下那排按钮（照手机版 ChatBottomBar 的次序与图标）：左边一排只画图标的圆钮，依次是添加附件、权限模式、
-// 新对话的设备与命令行工具（桌面版才有）、模型、思考强度、上下文用量和主机负载，当前值写在悬停提示与读屏名字里；右边是停止和发送。
+// 按聊天区实际可用宽度分配文字空间。先收起权限名称，再收起模型名称，给附件、用量和发送留位。
+const (
+	modelLabelWidth = 540
+	modeLabelWidth  = 680
+)
+
 func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
@@ -58,12 +68,16 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 			if p.src.Conv == nil {
 				return
 			}
-			a.modeMenu(c, p)
+			width := a.chatStreamWidth(c, p)
+			a.modeMenu(c, p, width >= modeLabelWidth)
 			a.newChatHostButton(c, p)
 			if p.canSwitchHarness() {
 				a.harnessMenu(c, p)
 			}
-			spec := a.modelMenu(c, p)
+			if width >= modelLabelWidth {
+				ui.Spacer(c)
+			}
+			spec := a.modelMenu(c, p, width >= modelLabelWidth)
 			a.effortMenu(c, p, spec)
 			a.usageButton(c, p, spec)
 			a.hostLoadChip(c, p)
@@ -92,6 +106,7 @@ func insertPending(in ui.Element, p *chatPane) {
 		in.ReplaceText(start, end, p.insert)
 	}
 	p.insert = ""
+	in.Focus()
 }
 
 func sendable(p *chatPane, text string) bool {
@@ -168,17 +183,33 @@ func (a *Page) sendWith(text string, clear func()) bool {
 	return true
 }
 
-// modeMenu 是权限模式（同 Composer.kt 的 PermissionModeChip）：用户在这个对话里选的，没选过时是进程此刻用的。按钮上只画盾牌，
-// 模式名写在悬停提示和读屏名字里（「权限模式：逐项确认」）。模式清单、风险等级与模式名均从工具描述读取；
+// modeMenu 是权限模式（同 Composer.kt 的 PermissionModeChip）：用户在这个对话里选的，没选过时是进程此刻用的。窄窗只画盾牌，
+// 悬停提示和读屏名字始终带模式名。模式清单、风险等级与模式名均从工具描述读取；
 // 工具描述里有「本对话全部放行」（caps.allow_all）的分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
-func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
+func (a *Page) modeMenu(c *ui.Context, p *chatPane, showName bool) {
 	info := a.harness(p)
 	current := comp.EffectiveMode(p.state.Mode)
 	label := comp.ModeLabelForInfo(info, current)
 	allowAll := p.state.AllowAll
 	icon := modeIcon(info.PermissionModeRisk(current), allowAll)
 	allowAllGroup := info.Caps.AllowAll
-	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.BarIcon(c, t, icon, locales.ComposerPermissionMode(label)) }, func(m *widget.Menu) {
+	description := locales.ComposerPermissionMode(label)
+	// 全部放行会覆盖当前模式，工具栏和读屏都要说清实际生效的权限。
+	if allowAll != nil && allowAll.On {
+		label = locales.ComposerAllowAll()
+		if allowAll.Locked {
+			label = locales.ComposerAllowAllLocked()
+		}
+		description += " · " + label
+	}
+	if !showName {
+		label = ""
+	}
+	widget.MenuButton(c.Key("mode"), func(t ui.Element) {
+		widget.BarChoice(c, t, description, label, func(ink ui.Color) {
+			ui.Icon(c, icon).Size(widget.BarIconSize, widget.BarIconSize).TextColor(ink)
+		})
+	}, func(m *widget.Menu) {
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
@@ -263,7 +294,7 @@ func (a *Page) setChatHarness(p *chatPane, h string) {
 // 输入框的行数：空着时就有 composerMinLines 行高（桌面上地方够，一行高的框看着像单行输入、长消息也不好写），
 // 随内容长高，到 composerMaxLines 后在框里滚动。
 const (
-	composerMinLines = 3
+	composerMinLines = 2
 	composerFontSize = widget.SizeBodyXL
 	composerLeading  = 1.35
 )
