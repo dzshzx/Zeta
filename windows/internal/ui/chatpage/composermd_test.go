@@ -20,9 +20,9 @@ func TestDraftMarksFollowTyping(t *testing.T) {
 	k := widget.For(false)
 	got := p.marks.Of(k, p.draft, func(string, []ui.TextRange) { t.Error("这一帧应已按当前草稿算过区间，不该再重算") })
 	want := []ui.TextRange{
-		{Start: 2, End: 8, Weight: 700},
-		{Start: 2, End: 4, Color: k.Tertiary, Weight: 400},
-		{Start: 6, End: 8, Color: k.Tertiary, Weight: 400},
+		{Start: 2, End: 8, Weight: widget.WeightStrong},
+		{Start: 2, End: 4, Color: k.Tertiary, Weight: widget.WeightBody},
+		{Start: 6, End: 8, Color: k.Tertiary, Weight: widget.WeightBody},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("ranges %v", got)

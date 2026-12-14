@@ -97,7 +97,7 @@ func boardAlertRow(c *ui.Context, keyPrefix string, alert boardAlertItem, onClic
 	}
 	row.FillWidth().MinHeight(40).Padding(8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, widget.IconWarning).Size(16, 16).TextColor(widget.StatusColor(k, boardAlertTone(alert.severity))).Shrink(0)
-		ui.Text(c, alert.text).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).Grow(1).MinWidth(0)
+		ui.Text(c, alert.text).FontSize(widget.SizeBodyS).FontWeight(widget.WeightLabel).TextColor(k.Text).Grow(1).MinWidth(0)
 		if targetID != "" && onClick != nil {
 			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
 		}

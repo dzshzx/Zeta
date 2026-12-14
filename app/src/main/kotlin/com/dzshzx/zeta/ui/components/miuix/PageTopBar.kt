@@ -26,12 +26,12 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeMeasureScope
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -185,7 +185,7 @@ private fun PageTopBarTitle(
                     style =
                         if (subtitle.isEmpty()) MiuixTheme.textStyles.title3
                         else MiuixTheme.textStyles.headline2,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = ZetaFontWeight.PageTitle,
                     color = MiuixTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -207,7 +207,7 @@ private fun PageTopBarTitle(
                 text = title,
                 color = MiuixTheme.colorScheme.onSurface,
                 fontSize = MiuixTheme.textStyles.title3.fontSize,
-                fontWeight = FontWeight.Medium,
+                fontWeight = ZetaFontWeight.PageTitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 softWrap = false,

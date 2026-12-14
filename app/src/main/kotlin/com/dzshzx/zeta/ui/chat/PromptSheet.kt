@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
@@ -42,6 +41,7 @@ import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -546,7 +546,7 @@ private fun QuestionStepBar(
         Text(
             text = "${activeIndex + 1} / ${questions.size}",
             style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Label,
             color = colors.onSurfaceVariantSummary,
         )
     }
@@ -594,7 +594,7 @@ private fun QuestionStepChip(
         Text(
             text = label,
             style = MiuixTheme.textStyles.footnote1,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (selected) ZetaFontWeight.Selected else ZetaFontWeight.Body,
             color = textColor,
         )
     }

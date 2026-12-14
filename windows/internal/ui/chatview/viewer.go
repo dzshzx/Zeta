@@ -325,7 +325,7 @@ func (v *Viewer) top(c *ui.Context) {
 	ui.Row(c).Absolute().Left(0).Right(0).Top(0).Height(widget.TitleBarHeight).Justify(ui.Center).AlignItems(ui.Center).
 		DragWindow().Children(func() {
 		if len(v.images) > 1 {
-			ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeHeadlineS).FontWeight(widget.SemiBold).
+			ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeHeadlineS).FontWeight(widget.WeightMetric).
 				TextColor(k.Text)
 		}
 	})

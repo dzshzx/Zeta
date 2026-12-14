@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +46,7 @@ import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabContent
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
@@ -265,7 +265,7 @@ private fun TodoRowLabel(
             MiuixTheme.textStyles.body2.copy(
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
-                fontWeight = if (inProgress) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (inProgress) ZetaFontWeight.Selected else ZetaFontWeight.Body,
                 textDecoration = if (completed) TextDecoration.LineThrough else null,
             ),
         color = if (completed) colors.onSurfaceVariantSummary else colors.onBackground,
@@ -278,7 +278,7 @@ private fun TodoInProgressTag() {
     Text(
         text = Strings.chatStatusTodoInProgress(),
         style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.Medium,
+        fontWeight = ZetaFontWeight.Label,
         color = statusTextColor(StatusTone.Running),
         maxLines = 1,
         softWrap = false,
@@ -486,7 +486,7 @@ private fun screenCard(screen: SheetScreen): SheetCard =
 
 @Composable
 private fun sheetCardTitleStyle() =
-    MiuixTheme.textStyles.body1.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    MiuixTheme.textStyles.body1.copy(fontSize = 16.sp, fontWeight = ZetaFontWeight.SectionTitle)
 
 @Composable
 private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
@@ -541,7 +541,7 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
                 Text(
                     text = card.footer,
                     style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = ZetaFontWeight.Action,
                     color = statusTextColor(StatusTone.Running),
                     modifier = Modifier.weight(1f),
                 )
@@ -568,7 +568,7 @@ private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
             Text(
                 text = row.title,
                 style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
+                fontWeight = ZetaFontWeight.ItemTitle,
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -587,7 +587,7 @@ private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
             Text(
                 text = row.status,
                 style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
+                fontWeight = ZetaFontWeight.Label,
                 color = statusTextColor(row.statusTone),
                 maxLines = 1,
                 softWrap = false,

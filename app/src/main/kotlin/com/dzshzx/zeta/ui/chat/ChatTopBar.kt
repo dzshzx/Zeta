@@ -25,7 +25,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
@@ -39,6 +38,7 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -171,7 +171,7 @@ private fun ChatHeader(conversation: Conversation) {
         Text(
             text = title,
             style = MiuixTheme.textStyles.headline2,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = ZetaFontWeight.PageTitle,
             color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -220,7 +220,7 @@ private fun LiveTurnSubtitleRow(act: TurnActivity) {
         Text(
             text = act.text,
             style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Label,
             color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -238,7 +238,7 @@ private fun TopBarElapsedLabel(startedAt: Long, color: Color) {
     Text(
         text = " · ${formatElapsed(ms)}",
         style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
-        fontWeight = FontWeight.Medium,
+        fontWeight = ZetaFontWeight.Label,
         color = color,
         maxLines = 1,
         softWrap = false,

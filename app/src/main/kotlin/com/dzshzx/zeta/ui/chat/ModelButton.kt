@@ -117,7 +117,7 @@ private fun ElementGlyph(symbol: String, size: Dp) {
         style =
             MiuixTheme.textStyles.main.copy(
                 fontSize = fontSize,
-                fontWeight = ZetaFontWeight.Medium,
+                fontWeight = ZetaFontWeight.Action,
                 lineHeight = fontSize,
                 letterSpacing = if (symbol.length > 1) (-0.025).em else 0.em,
             ),

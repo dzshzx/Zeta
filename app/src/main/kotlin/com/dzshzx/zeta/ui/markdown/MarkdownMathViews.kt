@@ -38,13 +38,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import kotlin.math.ceil
 import kotlin.math.max
@@ -85,7 +85,7 @@ internal fun rememberInlineMath(
         resolver
             .resolve(
                 style.fontFamily ?: FontFamily.Default,
-                style.fontWeight ?: FontWeight.Normal,
+                style.fontWeight ?: ZetaFontWeight.Body,
                 style.fontStyle ?: FontStyle.Normal,
             )
             .value as? Typeface

@@ -36,7 +36,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -238,7 +237,7 @@ private fun ChangeCounts(diff: FileDiff, modifier: Modifier = Modifier) {
         MiuixTheme.textStyles.footnote1.copy(
             fontFamily = MonoFont,
             fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Body,
         )
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (diff.added > 0 || diff.removed == 0)
@@ -430,7 +429,7 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
                     style =
                         MiuixTheme.textStyles.body2.copy(
                             fontSize = 13.sp,
-                            fontWeight = ZetaFontWeight.Emphasis,
+                            fontWeight = ZetaFontWeight.ItemTitle,
                         ),
                     color = colors.onBackground.copy(alpha = 0.86f),
                     maxLines = 1,

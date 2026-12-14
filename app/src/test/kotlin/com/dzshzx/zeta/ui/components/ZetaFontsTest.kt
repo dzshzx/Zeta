@@ -7,12 +7,19 @@ import org.junit.Test
 
 class ZetaFontsTest {
     @Test
-    fun fiveTierWeightsMatchContract() {
-        assertEquals(400, ZetaFontWeight.Regular.weight)
-        assertEquals(500, ZetaFontWeight.Medium.weight)
-        assertEquals(550, ZetaFontWeight.Emphasis.weight)
-        assertEquals(600, ZetaFontWeight.SemiBold.weight)
-        assertEquals(700, ZetaFontWeight.Bold.weight)
+    fun semanticWeightRolesMatchContract() {
+        assertEquals(400, ZetaFontWeight.Body.weight)
+        assertEquals(500, ZetaFontWeight.Action.weight)
+        assertEquals(500, ZetaFontWeight.Label.weight)
+        assertEquals(500, ZetaFontWeight.ItemTitle.weight)
+        assertEquals(600, ZetaFontWeight.Selected.weight)
+        assertEquals(600, ZetaFontWeight.PageTitle.weight)
+        assertEquals(600, ZetaFontWeight.DialogTitle.weight)
+        assertEquals(600, ZetaFontWeight.SectionTitle.weight)
+        assertEquals(600, ZetaFontWeight.Metric.weight)
+        assertEquals(600, ZetaFontWeight.MarkdownHeading.weight)
+        assertEquals(500, ZetaFontWeight.MarkdownLink.weight)
+        assertEquals(700, ZetaFontWeight.Strong.weight)
     }
 
     @Test

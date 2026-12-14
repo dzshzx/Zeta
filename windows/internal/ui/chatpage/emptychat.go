@@ -19,7 +19,7 @@ const emptyTitleSize = 28
 func (a *Page) emptyState(c *ui.Context, _ *chatPane) {
 	k := widget.Of(c)
 	ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Gap(4).Padding(32).Children(func() {
-		ui.Text(c, locales.EmptyChatTitle()).FontSize(emptyTitleSize).FontWeight(widget.SemiBold).TextColor(k.Text)
+		ui.Text(c, locales.EmptyChatTitle()).FontSize(emptyTitleSize).FontWeight(widget.WeightPageTitle).TextColor(k.Text)
 	})
 }
 

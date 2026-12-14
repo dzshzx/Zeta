@@ -21,11 +21,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
@@ -118,7 +118,7 @@ fun SelectionHeader(
             text =
                 if (count > 0) Strings.sidebarSelectedCount(count)
                 else Strings.sidebarSelectConversations(),
-            style = MiuixTheme.textStyles.title4.copy(fontWeight = FontWeight.SemiBold),
+            style = MiuixTheme.textStyles.title4.copy(fontWeight = ZetaFontWeight.PageTitle),
             color = MiuixTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

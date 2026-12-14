@@ -25,9 +25,9 @@ func TestUserTextMarksAndFind(t *testing.T) {
 		t.Fatalf("拼回来的字 %q，原文 %q", text, it.Text)
 	}
 	want := map[string]ui.Span{
-		"**":     {Color: k.Tertiary, Weight: 400},
-		"加粗":     {Weight: 700},
-		"`":      {Color: k.Tertiary, Weight: 400},
+		"**":     {Color: k.Tertiary, Weight: widget.WeightBody},
+		"加粗":     {Weight: widget.WeightStrong},
+		"`":      {Color: k.Tertiary, Weight: widget.WeightBody},
 		"gradle": {Color: k.Purple, Background: strong},
 	}
 	for _, s := range spans {

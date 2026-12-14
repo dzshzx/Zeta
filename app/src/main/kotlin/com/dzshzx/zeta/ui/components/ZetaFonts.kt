@@ -10,13 +10,25 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.R
 
-/** 跨端统一的五档字重，在 Android 上正文直接交由系统字体渲染。 */
+/** 跨端同构的字重语义角色表，收敛为四档标准基底字重（400/500/600/700）；在 Android 上正文直接交由系统字体渲染。 */
 object ZetaFontWeight {
-    val Regular: FontWeight = FontWeight.Normal // 400：正文、副标题、未选中行、小标签
-    val Medium: FontWeight = FontWeight.Medium // 500：按钮、底栏圆钮字形、表单标签、搜索命中
-    val Emphasis: FontWeight = FontWeight(550) // 550：卡片与列表项主名、额度百分比
-    val SemiBold: FontWeight = FontWeight.SemiBold // 600：选中态、标题栏/弹窗标题、Markdown H2–H6
-    val Bold: FontWeight = FontWeight.Bold // 700：Markdown 粗体、H1、品牌名
+    private val regular: FontWeight = FontWeight.Normal // 400
+    private val medium: FontWeight = FontWeight.Medium // 500
+    private val semiBold: FontWeight = FontWeight.SemiBold // 600
+    private val bold: FontWeight = FontWeight.Bold // 700
+
+    val Body: FontWeight = regular // 400：正文、未选中行、次要路径与弱化状态文字
+    val Action: FontWeight = medium // 500：按钮、操作胶囊、快捷提问与底栏圆钮字形
+    val Label: FontWeight = medium // 500：状态标签、徽章、占位提示、副标题与搜索命中高亮
+    val ItemTitle: FontWeight = medium // 500：列表项、文件、配置卡片、消息发送者与额度数值
+    val Selected: FontWeight = semiBold // 600：选中态（当前会话、进行中待办、选中步骤标签）
+    val PageTitle: FontWeight = semiBold // 600：顶栏与页面级标题
+    val DialogTitle: FontWeight = semiBold // 600：对话框、底部弹层与表单题干标题
+    val SectionTitle: FontWeight = semiBold // 600：卡片分组、工作流阶段与用量分节标题
+    val Metric: FontWeight = semiBold // 600：徽章计数、进度分子分母与概览指标数值
+    val MarkdownHeading: FontWeight = semiBold // 600：Markdown H2–H6、Thinking H1–H6、表头与提示标题
+    val MarkdownLink: FontWeight = medium // 500：Markdown 行内链接与有序列表序号
+    val Strong: FontWeight = bold // 700：Markdown 粗体、Answer H1 与输入框高亮粗体
 }
 
 /** 居中行高且不裁切首尾留白的排版行高样式，供正文、Markdown、输入框与多行等宽视图共用。 */

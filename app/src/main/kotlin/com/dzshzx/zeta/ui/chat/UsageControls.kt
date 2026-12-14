@@ -353,7 +353,7 @@ internal fun UsageSectionHeader(
             style =
                 MiuixTheme.textStyles.body2.copy(
                     fontSize = 14.sp,
-                    fontWeight = ZetaFontWeight.Emphasis,
+                    fontWeight = ZetaFontWeight.SectionTitle,
                 ),
             color = ink,
             modifier = Modifier.weight(1f),
@@ -364,7 +364,7 @@ internal fun UsageSectionHeader(
                 style =
                     MiuixTheme.textStyles.body2.copy(
                         fontSize = 14.sp,
-                        fontWeight = ZetaFontWeight.Emphasis,
+                        fontWeight = ZetaFontWeight.ItemTitle,
                         fontFeatureSettings = "tnum",
                     ),
                 color = valueColor,

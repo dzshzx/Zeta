@@ -37,7 +37,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.overflowFade
 import kotlin.math.ceil
 import top.yukonga.miuix.kmp.basic.Text
@@ -154,7 +154,7 @@ private fun DialogTitle(title: String) {
                 .padding(start = DialogContentPadding, end = DialogContentPadding, top = 4.dp),
         color = DialogDefaults.titleColor(),
         fontSize = styles.title4.fontSize,
-        fontWeight = FontWeight.Medium,
+        fontWeight = ZetaFontWeight.DialogTitle,
         textAlign = TextAlign.Center,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,

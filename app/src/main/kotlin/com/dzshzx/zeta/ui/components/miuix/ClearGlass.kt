@@ -33,11 +33,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.awaitCancellation
@@ -423,7 +423,7 @@ fun ClearGlassActionPill(
         top.yukonga.miuix.kmp.basic.Text(
             text = text,
             style = MiuixTheme.textStyles.button,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Action,
             color = textColor,
             maxLines = 1,
             softWrap = false,

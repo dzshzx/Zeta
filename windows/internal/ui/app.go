@@ -231,7 +231,7 @@ func (a *App) home(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Column(c).Fill().Center().Gap(14).Padding(32).Children(func() {
 		brand(c, 56)
-		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineM + 4).FontWeight(widget.Bold).TextColor(k.Text)
+		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineM + 4).FontWeight(widget.WeightStrong).TextColor(k.Text)
 		if a.hub.HostCount() > 0 {
 			return
 		}

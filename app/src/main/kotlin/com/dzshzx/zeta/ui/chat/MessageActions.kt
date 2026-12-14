@@ -19,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
@@ -43,6 +42,7 @@ import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -325,7 +325,7 @@ fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
         Text(
             text = Strings.composerEditing(),
             style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Label,
             color = colors.primary,
         )
         Spacer(Modifier.width(8.dp))

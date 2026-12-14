@@ -410,7 +410,7 @@ func (p *Page) documentPreview(c *ui.Context) {
 		empty.OnClick(func() { s.preview = false })
 		empty.Children(func() {
 			ui.Column(c).Grow(1).Center().Gap(6).Children(func() {
-				ui.Text(c, locales.ClaudecfgDocumentEmpty()).FontSize(widget.SizeBodyXL).FontWeight(widget.SemiBold).TextColor(k.Text)
+				ui.Text(c, locales.ClaudecfgDocumentEmpty()).FontSize(widget.SizeBodyXL).FontWeight(widget.WeightSectionTitle).TextColor(k.Text)
 				ui.Text(c, s.doc.placeholder).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
 			})
 		})

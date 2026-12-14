@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
@@ -54,7 +53,7 @@ fun StatusDotLabel(
         Text(
             text = text,
             style = MiuixTheme.textStyles.footnote1,
-            fontWeight = if (mutedText) FontWeight.Normal else FontWeight.Medium,
+            fontWeight = if (mutedText) ZetaFontWeight.Body else ZetaFontWeight.Label,
             color =
                 if (mutedText) MiuixTheme.colorScheme.onSurfaceVariantSummary
                 else statusTextColor(tone),

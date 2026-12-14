@@ -11,7 +11,7 @@ import (
 // PageWidth 是设置页内容最宽多少（卡片 768，两边各留 16），窗口再宽也居中。
 const PageWidth = 768 + 32
 
-// Header 是页面顶上一行，同时是标题栏（TitleRow）：有 back 时左边是浮起的圆形返回键，然后是标题（18 SemiBold）。
+// Header 是页面顶上一行，同时是标题栏（TitleRow）：有 back 时左边是浮起的圆形返回键，然后是标题（18 WeightPageTitle）。
 func Header(c *ui.Context, title string, back func()) {
 	HeaderWith(c, title, back, nil)
 }
@@ -29,10 +29,10 @@ func HeaderSubtitle(c *ui.Context, title, subtitle string, back, right func()) {
 			IconButton(c, IconBack, locales.WidgetBack()).OnClick(back)
 		}
 		if subtitle == "" {
-			ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(SemiBold).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
+			ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(WeightPageTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
 		} else {
 			ui.Column(c).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, title).FontSize(SizeBodyM).FontWeight(SemiBold).TextColor(k.Text).SingleLine().Ellipsis("…")
+				ui.Text(c, title).FontSize(SizeBodyM).FontWeight(WeightPageTitle).TextColor(k.Text).SingleLine().Ellipsis("…")
 				ui.Text(c, subtitle).FontSize(SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
 			})
 		}
@@ -52,7 +52,7 @@ func HeaderCrumb(c *ui.Context, parent, title string, back func()) {
 		}
 		ui.Text(c, parent).FontSize(SizeHeadlineS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Icon(c, IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
-		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(SemiBold).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(0)
+		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(WeightPageTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(0)
 	})
 }
 

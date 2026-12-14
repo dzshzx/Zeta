@@ -3,9 +3,9 @@ package com.dzshzx.zeta.ui.markdown
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -198,13 +198,15 @@ class MarkdownParseTest {
             text.spanStyles
                 .filter { text.text.indexOf(fragment) in it.start until it.end }
                 .map { it.item }
-        assertTrue(spansAt("粗").any { it.fontWeight == FontWeight.Bold && it.color == Color.Green })
+        assertTrue(
+            spansAt("粗").any { it.fontWeight == ZetaFontWeight.Strong && it.color == Color.Green },
+        )
         assertTrue(spansAt("斜").any { it.fontStyle == FontStyle.Italic })
         assertTrue(spansAt("删").any { it.textDecoration == TextDecoration.LineThrough })
         assertTrue(spansAt("码").any { it.color == Color.Blue })
         assertTrue(text.hasStringAnnotations(INLINE_CODE_TAG, 0, text.length))
-        assertTrue("宽松配对的加粗", spansAt("加粗。").any { it.fontWeight == FontWeight.Bold })
-        assertTrue(spansAt("接").none { it.fontWeight == FontWeight.Bold })
+        assertTrue("宽松配对的加粗", spansAt("加粗。").any { it.fontWeight == ZetaFontWeight.Strong })
+        assertTrue(spansAt("接").none { it.fontWeight == ZetaFontWeight.Strong })
     }
 
     @Test

@@ -69,13 +69,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -153,7 +153,7 @@ internal fun ScreenRow(chip: ScreenChip, palette: AssistantPalette, onToggle: ()
                 text = chip.app,
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = ZetaFontWeight.Label,
                 color = if (chip.removed) palette.faint else palette.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -280,7 +280,7 @@ private fun SuggestionChip(
             text = text,
             fontSize = 13.5.sp,
             lineHeight = 18.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = ZetaFontWeight.Action,
             color = palette.text.copy(alpha = SuggestionInkAlpha),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

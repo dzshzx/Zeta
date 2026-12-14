@@ -181,7 +181,7 @@ private fun RowScope.DockTitle(text: String, modifier: Modifier = Modifier.weigh
     Text(
         text = text,
         style = dockTextStyle(),
-        fontWeight = ZetaFontWeight.Emphasis,
+        fontWeight = ZetaFontWeight.ItemTitle,
         color = MiuixTheme.colorScheme.onBackground,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

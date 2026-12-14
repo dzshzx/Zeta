@@ -143,11 +143,11 @@ func (a *Page) workflowDock(c *ui.Context, p *chatPane, runs []chat.WorkflowRun)
 	}
 	dockRow(c, label, widget.IconFlow, open, func() {
 		if len(runs) > 1 || r.Current < 0 || r.Current >= len(r.Phases) {
-			ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			return
 		}
 		phase := r.Phases[r.Current]
-		ui.Text(c, phase.Title).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).SingleLine().Ellipsis("…").MaxWidthPercent(45).Shrink(1).MinWidth(0)
+		ui.Text(c, phase.Title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…").MaxWidthPercent(45).Shrink(1).MinWidth(0)
 		ui.Box(c).Grow(1).MinWidth(40).Children(func() { widget.CountBar(c, phase.Ended, phase.Failed, phase.Total, phaseBarHeight) })
 		ui.Text(c, phase.Progress).FontSize(widget.SizeBodyS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Shrink(0)
 	})
@@ -209,7 +209,7 @@ func crewHeader(c *ui.Context, icon *ui.SVG, title, end string, open *bool) {
 	}
 	row.MinHeight(38).Gap(8).Children(func() {
 		ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
-		ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).
+		ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.WeightSectionTitle).TextColor(k.Text).
 			MaxLines(2).Ellipsis("…").Grow(1).MinWidth(0)
 		if end != "" {
 			ui.Text(c, end).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Shrink(0)
@@ -312,7 +312,7 @@ func crewMembers(c *ui.Context, members []chat.SwarmCrewMember, behind ui.Color,
 						swarmNameLine(c, m, widget.SizeBodyS, k.Text)
 					} else {
 						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, m.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Emphasis).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							ui.Text(c, m.Name).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 							crewAlert(c, m)
 						})
 						if m.Identity != "" {

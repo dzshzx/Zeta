@@ -331,7 +331,7 @@ private fun ArtifactImageCard(
                 Text(
                     text = image.info.name,
                     style = styles.body2,
-                    fontWeight = ZetaFontWeight.Emphasis,
+                    fontWeight = ZetaFontWeight.ItemTitle,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -388,7 +388,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                 Text(
                     text = item.name,
                     style = styles.footnote1,
-                    fontWeight = ZetaFontWeight.Emphasis,
+                    fontWeight = ZetaFontWeight.ItemTitle,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,

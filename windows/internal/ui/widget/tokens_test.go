@@ -86,6 +86,32 @@ func testProgressBarAccess(t *testing.T) {
 	}
 }
 
+func TestWeightRoles(t *testing.T) {
+	cases := []struct {
+		name string
+		got  int
+		want int
+	}{
+		{"WeightBody", widget.WeightBody, 400},
+		{"WeightAction", widget.WeightAction, 500},
+		{"WeightLabel", widget.WeightLabel, 500},
+		{"WeightItemTitle", widget.WeightItemTitle, 500},
+		{"WeightMarkdownLink", widget.WeightMarkdownLink, 500},
+		{"WeightSelected", widget.WeightSelected, 600},
+		{"WeightPageTitle", widget.WeightPageTitle, 600},
+		{"WeightDialogTitle", widget.WeightDialogTitle, 600},
+		{"WeightSectionTitle", widget.WeightSectionTitle, 600},
+		{"WeightMetric", widget.WeightMetric, 600},
+		{"WeightMarkdownHeading", widget.WeightMarkdownHeading, 600},
+		{"WeightStrong", widget.WeightStrong, 700},
+	}
+	for _, tc := range cases {
+		if tc.got != tc.want {
+			t.Errorf("%s = %d，期望 %d", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
 func TestMarkdownBaseThemeWeights(t *testing.T) {
 	if got := widget.Theme(false).Font; got != widget.Sans {
 		t.Errorf("Theme.Font = %q，期望 %q", got, widget.Sans)
@@ -98,8 +124,11 @@ func TestMarkdownBaseThemeWeights(t *testing.T) {
 	}
 	tt := tester.New(func(c *ui.Context) {
 		th := widget.MarkdownBaseTheme(c, 0)
-		if th.StrongWeight != widget.Bold {
-			t.Errorf("StrongWeight = %d，期望 %d", th.StrongWeight, widget.Bold)
+		if th.StrongWeight != widget.WeightStrong {
+			t.Errorf("StrongWeight = %d，期望 %d", th.StrongWeight, widget.WeightStrong)
+		}
+		if th.LinkWeight != widget.WeightMarkdownLink {
+			t.Errorf("LinkWeight = %d，期望 %d", th.LinkWeight, widget.WeightMarkdownLink)
 		}
 		if th.LineHeight < 1.5 || th.CodeLineHeight < 1.5 {
 			t.Errorf("LineHeight=%v CodeLineHeight=%v 偏小", th.LineHeight, th.CodeLineHeight)
@@ -108,9 +137,9 @@ func TestMarkdownBaseThemeWeights(t *testing.T) {
 			t.Errorf("thinking 行内代码字号 = %v DIP，低于最小字号 %v", thinking.InlineCodeSize*thinking.FontSize, widget.SizeBodyXS)
 		}
 		for i, h := range th.Headings {
-			want := widget.SemiBold
+			want := widget.WeightMarkdownHeading
 			if i == 0 {
-				want = widget.Bold
+				want = widget.WeightStrong
 			}
 			if h.Weight != want {
 				t.Errorf("Headings[%d].Weight = %d，期望 %d", i, h.Weight, want)

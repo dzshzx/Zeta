@@ -15,11 +15,11 @@ func MarkdownMarks(k *Colors, text string) []ui.TextRange {
 		r := ui.TextRange{Start: s.Start, End: s.End}
 		switch s.Kind {
 		case mdmarks.Marker:
-			r.Color, r.Weight = k.Tertiary, Regular
+			r.Color, r.Weight = k.Tertiary, WeightBody
 			markers = append(markers, r)
 			continue
 		case mdmarks.Bold, mdmarks.Heading:
-			r.Weight = Bold
+			r.Weight = WeightStrong
 		case mdmarks.Code, mdmarks.CodeBlock:
 			r.Color = k.Purple
 		case mdmarks.Quote:

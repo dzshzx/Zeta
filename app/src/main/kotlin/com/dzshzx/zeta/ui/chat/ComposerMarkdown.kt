@@ -6,10 +6,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
 import com.dzshzx.zeta.ui.components.InlineCodeFont
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.markInlineCode
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.MarkdownStyle
@@ -172,15 +172,16 @@ fun markdownSourceText(text: String, answer: MarkdownStyle): AnnotatedString {
     val styles =
         mapOf(
             ComposerMark.Marker to
-                SpanStyle(color = answer.secondaryColor, fontWeight = FontWeight.Normal),
-            ComposerMark.Bold to SpanStyle(fontWeight = FontWeight.Bold),
+                SpanStyle(color = answer.secondaryColor, fontWeight = ZetaFontWeight.Body),
+            ComposerMark.Bold to SpanStyle(fontWeight = ZetaFontWeight.Strong),
             ComposerMark.Italic to SpanStyle(fontStyle = FontStyle.Italic),
             ComposerMark.Strike to SpanStyle(textDecoration = TextDecoration.LineThrough),
             ComposerMark.CodeBlock to InlineCodeFont,
-            ComposerMark.Heading to SpanStyle(fontWeight = FontWeight.Bold, fontSize = 1.1.em),
+            ComposerMark.Heading to
+                SpanStyle(fontWeight = ZetaFontWeight.Strong, fontSize = 1.1.em),
             ComposerMark.Quote to SpanStyle(color = answer.secondaryColor),
             ComposerMark.Bullet to
-                SpanStyle(color = answer.inline.linkColor, fontWeight = FontWeight.Bold),
+                SpanStyle(color = answer.inline.linkColor, fontWeight = ZetaFontWeight.Strong),
         )
     val (markers, content) =
         composerMarkdownSpans(text).partition { it.mark == ComposerMark.Marker }
