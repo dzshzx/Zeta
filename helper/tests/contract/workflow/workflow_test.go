@@ -128,11 +128,6 @@ func TestWorkflowProgressAndRecords(t *testing.T) {
 	if len(list) != 1 || list[0].Kind != tasks.KindAgent || list[0].State != tasks.StateCompleted {
 		t.Fatalf("后台任务：%+v", list)
 	}
-	if want := (&sessionproto.Workflow{Name: "probe", Tokens: 30, Phases: []sessionproto.WorkflowPhase{
-		{Title: "Read", Total: 2, Done: 2}, {Title: "Check", Total: 1, Failed: 1},
-	}}); !reflect.DeepEqual(list[0].Workflow, want) {
-		t.Errorf("各阶段进度：%+v", list[0].Workflow)
-	}
 	// 完成通知可能比执行记录落盘早到
 	var agents map[string]seen
 	var ids map[string]string
@@ -149,6 +144,12 @@ func TestWorkflowProgressAndRecords(t *testing.T) {
 		"check:all": {"Check", sessionproto.AgentNodeFailed},
 	}; !reflect.DeepEqual(agents, want) {
 		t.Errorf("结束后的执行树：%v", agents)
+	}
+	if want := (&sessionproto.Workflow{Name: "probe", Tokens: 30, Phases: []sessionproto.WorkflowPhase{
+		{Key: "1", Title: "Read", AgentIDs: []string{ids["read:a"], ids["read:b"]}, Total: 2, Done: 2},
+		{Key: "2", Title: "Check", AgentIDs: []string{ids["check:all"]}, Total: 1, Failed: 1},
+	}}); !reflect.DeepEqual(list[0].Workflow, want) {
+		t.Errorf("各阶段进度与执行树不一致：%+v，预期 %+v", list[0].Workflow, want)
 	}
 	// 子代理的记录攒着写，稍后才落盘
 	for label, id := range ids {
