@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -162,4 +163,63 @@ func TestQuoteRestoresAfterSavingAndSending(t *testing.T) {
 	if _, n := f.app.pane.list.FindCount(); n != 1 {
 		t.Fatal("无法在引用里查找")
 	}
+}
+
+func selectAnswerStart(t *testing.T, src, needle string) *chatFixture {
+	t.Helper()
+	f := newChatFixture(t)
+	f.newChat(t)
+	text, err := json.Marshal(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pushItems(`[{"kind":"answer","id":"a","text":` + string(text) + `}]`)
+	line := ""
+	for _, s := range f.tt.Texts() {
+		if strings.Contains(s, needle) {
+			line = s
+			break
+		}
+	}
+	r, ok := f.tt.Find(line)
+	if !ok || line == "" {
+		t.Fatalf("没有找到 %q，可见内容 %q", needle, f.tt.Texts())
+	}
+	y := r.Y + r.H/float32(2*(strings.Count(line, "\n")+1))
+	f.tt.Press(r.X+1, y)
+	f.tt.Move(r.X+39, y)
+	f.tt.Release(r.X+39, y)
+	f.tt.Frame()
+	f.see(t, locales.ChatQuoteSelection())
+	return f
+}
+func TestQuoteFollowsKeyboardSelection(t *testing.T) {
+	const text = "复核边界条件和撤销记录。"
+	for _, key := range []ui.Key{ui.KeyRight, ui.KeyA} {
+		f := selectAnswerStart(t, text, "复核边界")
+		f.tt.Key(ui.Cmd, ui.KeyC)
+		before := f.tt.Clipboard()
+		if key == ui.KeyA {
+			f.tt.Key(ui.Cmd, key)
+		} else {
+			f.tt.Key(ui.Shift, key)
+		}
+		f.tt.Frame()
+		f.tt.Key(ui.Cmd, ui.KeyC)
+		selected := f.tt.Clipboard()
+		if before == selected || selected == "" {
+			t.Fatalf("调整选区失败，得到 %q", selected)
+		}
+		f.click(t, locales.ChatQuoteSelection())
+		if got := f.app.pane.draft; got != "> "+selected+"\n" {
+			t.Fatalf("引用 %q，调整后原生复制 %q，调整前 %q", got, selected, before)
+		}
+	}
+}
+
+func TestQuoteHidesAfterFocusMoves(t *testing.T) {
+	f := selectAnswerStart(t, "先看这句，再输入后续问题。", "先看这句")
+	f.click(t, locales.ComposerMessage())
+	f.tt.Type("接着问")
+	f.notSee(t, locales.ChatQuoteSelection())
 }
