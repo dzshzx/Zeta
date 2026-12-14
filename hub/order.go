@@ -60,16 +60,27 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 }
 
 type pendingRank struct {
-	rank float64
-	gen  uint64
 	base float64
 	rev  uint64
+	last *rankWrite
 }
 
 type rankWrite struct {
-	rank       float64
-	gen, rev   uint64
-	prev, done chan struct{}
+	rank     float64
+	rev      uint64
+	position *pendingRank
+	prev     *rankWrite
+	next     func()
+	settled  bool
+}
+
+// 每次手势登记时就排在上一次之后。置顶或取消归档完成前，后续拖动可以预览，但不能抢先落盘。
+func (w *rankWrite) afterPrevious(f func()) {
+	if w.prev != nil && !w.prev.settled {
+		w.prev.next = f
+		return
+	}
+	f()
 }
 
 type rankBatch struct {
@@ -87,20 +98,19 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 	}
 	for _, c := range changes {
 		key := Key(c.s)
-		h.rankSeq++
-		gen := h.rankSeq
-		b.writes[key] = &rankWrite{rank: c.rank, gen: gen}
-		b.moved = append(b.moved, c.s)
-		pr, ok := h.pendingRanks[key]
-		if !ok {
+		pr := h.pendingRanks[key]
+		if pr == nil {
 			base := c.s
 			if cur, found := h.Session(c.s.Backend, c.s.ID); found {
 				base = cur
 			}
-			pr.base, pr.rev = base.Rank, base.RankRev
+			pr = &pendingRank{base: base.Rank, rev: base.RankRev}
+			h.pendingRanks[key] = pr
 		}
-		pr.gen, pr.rank = gen, c.rank
-		h.pendingRanks[key] = pr
+		w := &rankWrite{rank: c.rank, position: pr, prev: pr.last}
+		pr.last = w
+		b.writes[key] = w
+		b.moved = append(b.moved, c.s)
 		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
 	}
 	return b
@@ -119,7 +129,7 @@ func (b rankBatch) revert(h *Hub) {
 func (b rankBatch) revertOne(h *Hub, s hostlink.Session) {
 	key := Key(s)
 	if w := b.writes[key]; w != nil {
-		h.finishRank(s, w, false)
+		w.afterPrevious(func() { h.finishRank(s, w, false) })
 	}
 }
 
@@ -129,36 +139,37 @@ func (h *Hub) reconcilePendingRank(key string, incoming *hostlink.Session, prev 
 	if pr, ok := h.pendingRanks[key]; ok {
 		if incoming.RankRev >= pr.rev {
 			pr.base, pr.rev = incoming.Rank, incoming.RankRev
-			h.pendingRanks[key] = pr
 		}
-		incoming.Rank, incoming.RankRev = pr.rank, pr.rev
+		incoming.Rank, incoming.RankRev = pr.last.rank, pr.rev
 	} else if incoming.RankRev < prev.RankRev {
 		incoming.Rank, incoming.RankRev = prev.Rank, prev.RankRev
 	}
 }
 
 func (h *Hub) finishRank(s hostlink.Session, w *rankWrite, success bool) {
+	if w.settled {
+		return
+	}
+	w.settled = true
+	w.prev = nil
+	if next := w.next; next != nil {
+		w.next = nil
+		defer next()
+	}
 	key := Key(s)
-	pr, ok := h.pendingRanks[key]
-	if !ok {
-		// 后一次跨组拖动可能在置顶阶段就失败，先于这次排序回执撤销了预览。
-		cur, found := h.Session(s.Backend, s.ID)
-		if !success || !found || w.rev <= cur.RankRev {
-			return
-		}
-		pr.gen, pr.rank = w.gen, cur.Rank
+	pr := h.pendingRanks[key]
+	if pr != w.position {
+		return
 	}
 	if success && w.rev >= pr.rev {
 		pr.base, pr.rev = w.rank, w.rev
 	}
-	if pr.gen != w.gen {
-		// 后一次拖拽若失败，回到此前已成功写入的位置。
-		h.pendingRanks[key] = pr
+	if pr.last != w {
 		return
 	}
 	delete(h.pendingRanks, key)
 	// 只确认版本时同步数据，无需重绘。
-	h.updateCopies(s, func(x *hostlink.Session) { x.Rank, x.RankRev = pr.base, pr.rev }, pr.base != pr.rank)
+	h.updateCopies(s, func(x *hostlink.Session) { x.Rank, x.RankRev = pr.base, pr.rev }, pr.base != w.rank)
 }
 
 func (h *Hub) entryRankChanges(s hostlink.Session, targetPinned bool) []rankChange {
@@ -287,39 +298,40 @@ func lastLiveIndex(list []hostlink.Session) int {
 }
 
 func (h *Hub) orderMoved(moved []hostlink.Session, writes map[string]*rankWrite, failed func(error)) {
-	// 同一会话的连续拖拽按提交顺序写入，其他会话仍可并发。
-	moved = slices.DeleteFunc(slices.Clone(moved), func(s hostlink.Session) bool { key := Key(s); return h.pendingRanks[key].gen != writes[key].gen })
+	// 在主线程等上一批回执结算，避免把排队时间算进本次 RPC 的超时。
+	remaining := len(moved)
+	ready := func() {
+		remaining--
+		if remaining == 0 {
+			h.writeRanks(moved, writes, failed)
+		}
+	}
+	for _, s := range moved {
+		writes[Key(s)].afterPrevious(ready)
+	}
+}
+
+func (h *Hub) writeRanks(moved []hostlink.Session, writes map[string]*rankWrite, failed func(error)) {
+	moved = slices.DeleteFunc(slices.Clone(moved), func(s hostlink.Session) bool {
+		key := Key(s)
+		w := writes[key]
+		if h.pendingRanks[key] == w.position {
+			return false
+		}
+		// 排队期间会话已被删除。
+		h.finishRank(s, w, false)
+		return true
+	})
 	if len(moved) == 0 {
 		return
 	}
-	for _, s := range moved {
-		key := Key(s)
-		w := writes[key]
-		w.prev, w.done = h.rankWrites[key], make(chan struct{})
-		h.rankWrites[key] = w.done
-	}
 	h.each(moved, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
-		key := Key(s)
-		w := writes[key]
-		if w.prev != nil {
-			select {
-			case <-w.prev:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
+		w := writes[Key(s)]
 		var err error
 		w.rev, err = core.OrderSession(ctx, s.ID, w.rank)
 		return err
 	}, func(s hostlink.Session, err error) {
-		key := Key(s)
-		w := writes[key]
-		if h.rankWrites[key] == w.done {
-			delete(h.rankWrites, key)
-		}
-		h.finishRank(s, w, err == nil)
-		// 等批量回执在主线程确认后，下一次拖动才有可回滚的位置。
-		close(w.done)
+		h.finishRank(s, writes[Key(s)], err == nil)
 	}, failed)
 }
 
