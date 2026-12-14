@@ -318,7 +318,7 @@ func (h *Hub) writeRanks(moved []hostlink.Session, writes map[string]*rankWrite,
 		if h.pendingRanks[key] == w.position {
 			return false
 		}
-		// 排队期间会话已被删除。
+		// 排队期间会话已被删除或主机换了连接目标。
 		h.finishRank(s, w, false)
 		return true
 	})
