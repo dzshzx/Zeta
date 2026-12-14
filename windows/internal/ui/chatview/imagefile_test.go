@@ -396,7 +396,8 @@ func TestViewerImageMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, tt, func() bool {
-		return slices.ContainsFunc(files.calls(), func(s string) bool { return strings.HasPrefix(s, "open ") })
+		// Open 在后台返回以后，界面还要收到完成回调才会重新启用菜单。
+		return w.v != nil && !w.v.busy() && slices.ContainsFunc(files.calls(), func(s string) bool { return strings.HasPrefix(s, "open ") })
 	})
 	tt.RightClickAt(ui.Point{X: imageX, Y: imageY})
 	if err := tt.ChooseMenuItem("另存为…"); err != nil {
