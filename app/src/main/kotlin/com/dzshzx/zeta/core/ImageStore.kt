@@ -52,21 +52,23 @@ object ImageStore {
         val backend: String = "",
         val conversation: String = "",
         val agent: String = "",
+        val conversationKey: String = "",
     )
 
-    // 本地文件读不到时会回退到对话里的工具图片，失败记录和正在加载的请求也要区分来源。
+    // 中枢重启后可能再次分配相同的 convId。按界面会话标识隔离原图、位图、失败和在途请求。
     internal fun cacheKey(
         ref: ImageRef,
         backend: String,
         convId: String = "",
         subagentId: String = "",
+        conversationKey: String = "",
     ): CacheKey =
         when (ref) {
             is RemoteImage -> CacheKey(ref.key)
             is SessionImage -> CacheKey(ref.key, backend)
-            is CoreImage -> CacheKey(ref.key, backend, ref.conv, subagentId)
+            is CoreImage -> CacheKey(ref.key, backend, ref.conv, subagentId, conversationKey)
             is FileImage,
-            is InlineImage -> CacheKey(ref.key, backend, convId, subagentId)
+            is InlineImage -> CacheKey(ref.key, backend, convId, subagentId, conversationKey)
         }
 
     internal fun cached(key: CacheKey): ImageBitmap? = cache.get(key)
@@ -99,8 +101,9 @@ object ImageStore {
         backend: String,
         convId: String = "",
         subagentId: String = "",
+        conversationKey: String = "",
     ): ImageBitmap? {
-        val key = cacheKey(ref, backend, convId, subagentId)
+        val key = cacheKey(ref, backend, convId, subagentId, conversationKey)
         cache.get(key)?.let {
             return it
         }
@@ -264,16 +267,12 @@ object ImageStore {
                 return it
             }
         }
-        bridge
-            ?.conversations
-            ?.fetchFileImage(
-                convId = convId.ifEmpty { null },
-                path = path,
-                subagentId = subagentId,
-            )
-            ?.let {
+        // 省略编号会让中枢查前台会话。后台会话尚未绑定时只尝试文件本身。
+        if (convId.isNotEmpty()) {
+            bridge?.conversations?.fetchFileImage(convId, path, subagentId)?.let {
                 return it
             }
+        }
         return if (backend == Backends.LOCAL) null
         else fromCore(bridge, backend, "images.file", buildJsonObject { put("path", path) })
     }

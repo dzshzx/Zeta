@@ -52,7 +52,13 @@ val LocalBackend = staticCompositionLocalOf { Backends.LOCAL }
 data class ImageLoadContext(
     val conversation: Conversation? = null,
     val subagentId: String = "",
-)
+) {
+    internal fun cacheKey(
+        ref: ImageRef,
+        backend: String,
+        convId: String = conversation?.hubConvId.orEmpty(),
+    ) = ImageStore.cacheKey(ref, backend, convId, subagentId, conversation?.key.orEmpty())
+}
 
 val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 
@@ -63,7 +69,7 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
     val backend = LocalBackend.current
     val imageContext = LocalImageContext.current
     val convId = imageContext.conversation?.hubConvId.orEmpty()
-    val cacheKey = ImageStore.cacheKey(ref, backend, convId, imageContext.subagentId)
+    val cacheKey = imageContext.cacheKey(ref, backend, convId)
     return key(cacheKey) {
         produceState(initialValue = ImageStore.cached(cacheKey)?.let(::Loaded)) {
                 if (value == null) {
@@ -76,6 +82,7 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
                                 backend,
                                 convId,
                                 imageContext.subagentId,
+                                imageContext.conversation?.key.orEmpty(),
                             ),
                         )
                 }

@@ -297,13 +297,7 @@ private fun ViewerPage(
     val bitmap = loaded?.bitmap
     if (bitmap != null) {
         val context = LocalImageContext.current
-        val key =
-            ImageStore.cacheKey(
-                ref,
-                LocalBackend.current,
-                context.conversation?.hubConvId.orEmpty(),
-                context.subagentId,
-            )
+        val key = context.cacheKey(ref, LocalBackend.current)
         LaunchedEffect(bitmap, key) { ImageStore.original(key)?.let(onBytes) }
         ZoomableImage(bitmap, zoom, onTap)
         return
