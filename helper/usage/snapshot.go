@@ -11,7 +11,36 @@ type Turn struct {
 	// CostEstimated：费用不是 Claude Code 报的，是按 token 数和价目表估的。从会话记录恢复的含子代理（各按自己的模型估）；
 	// 基线未知的实时一轮（接上的进程还一轮没跑完、/clear 之后，见 Tracker）只有主对话的，不含子代理。
 	CostEstimated bool `json:"cost_estimated,omitempty"`
+
+	// TTFTMs/TTFTSteps 与 DecodeMs/DecodeTokens 是本轮主对话模型步的原始计时累计量（历史旧记录无数据时为空）。
+	TTFTMs       int64 `json:"ttft_ms,omitempty"`
+	TTFTSteps    int   `json:"ttft_steps,omitempty"`
+	DecodeMs     int64 `json:"decode_ms,omitempty"`
+	DecodeTokens int64 `json:"decode_tokens,omitempty"`
 }
+
+// Timing 返回本轮的原始计时累计量。
+func (t Turn) Timing() StepTiming {
+	return StepTiming{
+		TTFTMs:       t.TTFTMs,
+		TTFTSteps:    t.TTFTSteps,
+		DecodeMs:     t.DecodeMs,
+		DecodeTokens: t.DecodeTokens,
+	}
+}
+
+func (t *Turn) addTiming(st StepTiming) {
+	t.TTFTMs += st.TTFTMs
+	t.TTFTSteps += st.TTFTSteps
+	t.DecodeMs += st.DecodeMs
+	t.DecodeTokens += st.DecodeTokens
+}
+
+// AvgTTFTMs 返回本轮模型步的平均首字延迟（毫秒）；无记录时返回 nil。
+func (t Turn) AvgTTFTMs() *int64 { return t.Timing().AvgTTFTMs() }
+
+// TokensPerSecond 返回本轮纯解码加权平均输出速度（tok/s）；无有效记录时返回 nil。
+func (t Turn) TokensPerSecond() *float64 { return t.Timing().TokensPerSecond() }
 
 // Level 是上下文快满时的提醒档位。
 type Level string
@@ -54,14 +83,26 @@ type Usage struct {
 	// CompactFraction 是压缩点在窗口里的位置（0..1）；不知道压缩点时没有。
 	CompactFraction *float32 `json:"compact_fraction,omitempty"`
 	Level           Level    `json:"level"`
+	// AvgTTFTMs 是本对话已记录首字延迟的模型步的算术平均（毫秒）；无记录时没有。
+	AvgTTFTMs *int64 `json:"avg_ttft_ms,omitempty"`
+	// TokensPerSecond 是本对话已结算解码步的加权平均输出速度（tok/s）；无有效记录时没有。
+	TokensPerSecond *float64 `json:"tokens_per_second,omitempty"`
 }
 
 func (u *Usage) fill() {
+	u.fillWithTiming(StepTiming{})
+}
+
+func (u *Usage) fillWithTiming(extra StepTiming) {
 	u.Total = Tokens{}
 	u.TotalCost = nil
+	timing := extra
 	for _, t := range u.Turns {
 		u.addTokensCost(t.Tokens, t.CostUSD, t.CostEstimated)
+		timing = timing.Add(t.Timing())
 	}
+	u.AvgTTFTMs = timing.AvgTTFTMs()
+	u.TokensPerSecond = timing.TokensPerSecond()
 	u.Fraction = ratio(u.ContextTokens, u.ContextWindow)
 	if u.CompactAt != nil && *u.CompactAt > 0 {
 		u.CompactFraction = ratio(u.CompactAt, u.ContextWindow)

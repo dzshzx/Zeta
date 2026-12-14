@@ -107,6 +107,12 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 		}
 		widget.StatLine(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
 		widget.StatLine(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
+		if ttft := comp.FormatTTFT(i18n.Locale(), u.AvgTTFTMs); ttft != "" {
+			widget.StatLine(c, locales.ComposerTTFT(), ttft)
+		}
+		if speed := comp.FormatSpeed(u.TokensPerSecond); speed != "" {
+			widget.StatLine(c, locales.ComposerOutputSpeed(), speed)
+		}
 		if note := totalsNote(u, p.state.Earlier); note != "" {
 			ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 		}
@@ -198,6 +204,6 @@ func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool) (head
 		head += " · " + tasks.FormatElapsedIn(i18n.Locale(), *turn.DurationMs)
 	}
 	cost = comp.FormatCost(turn.CostUSD, turn.CostEstimated)
-	detail = comp.FormatTurnDetail(i18n.Locale(), turn.Tokens, showCacheRead, showCacheWrite)
+	detail = comp.FormatTurnDetail(i18n.Locale(), turn, showCacheRead, showCacheWrite)
 	return head, cost, detail
 }

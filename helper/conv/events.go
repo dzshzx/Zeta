@@ -135,7 +135,7 @@ func (c *Conversation) receive(p *process, line []byte) {
 		m.phase = awaitingStart
 	}
 	now := c.deps.now()
-	if c.usage.Observe(line) {
+	if c.usage.ObserveAt(line, now) {
 		c.changed()
 	}
 	if c.tasks.Observe(line, now) {
@@ -932,6 +932,7 @@ type turnMsg struct {
 func (c *Conversation) startTurn() {
 	c.turnActive = true
 	c.turnStartedAt = c.deps.now()
+	c.usage.MarkRequestStart(c.turnStartedAt)
 	c.setBusy()
 }
 

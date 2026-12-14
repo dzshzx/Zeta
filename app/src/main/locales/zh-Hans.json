@@ -1423,6 +1423,14 @@
   "@composerCost": {
     "description": "用量对话框的一行：本对话累计费用。"
   },
+  "composerTTFT": "首字延迟",
+  "@composerTTFT": {
+    "description": "用量对话框的一行：模型步平均首字延迟（TTFT）。"
+  },
+  "composerOutputSpeed": "输出速度",
+  "@composerOutputSpeed": {
+    "description": "用量对话框的一行：模型纯解码加权平均输出速度（tok/s）。"
+  },
   "composerCostPartialNote": "部分轮次的费用未计入",
   "@composerCostPartialNote": {
     "description": "用量对话框累计一节下的注：有的模型不知道价钱。"

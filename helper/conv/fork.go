@@ -133,6 +133,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	var full *usage.Tracker
 	if c.harness == sessionproto.HarnessCodex && end == len(c.r.Items) {
 		full = usage.New()
+		full.SetExternalTiming(true)
 		full.PrependHistory(c.usage)
 	}
 	return &forkPlan{

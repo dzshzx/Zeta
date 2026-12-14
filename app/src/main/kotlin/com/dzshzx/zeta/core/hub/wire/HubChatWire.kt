@@ -212,6 +212,8 @@ internal data class ComposerUsageWire(
     @SerialName("cache_write") val cacheWrite: String = "",
     val output: String = "",
     val cost: String = "",
+    val ttft: String = "",
+    val speed: String = "",
     @SerialName("cost_partial") val costPartial: Boolean = false,
     val earlier: Boolean = false,
     @SerialName("turn_count") val turnCount: Int = 0,

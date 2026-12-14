@@ -180,6 +180,7 @@
   "usageTurnCacheReadRate": "Cache read {tokens} ({rate})",
   "usageTurnCacheWrite": "Cache write {tokens}",
   "usageTurnOutput": "Out {tokens}",
+  "usageTurnTTFT": "TTFT {ttft}",
   "handoffTitle": "Conversation is running elsewhere",
   "handoffTitleAt": "Conversation is running {place}",
   "handoffQuerying": "Checking its status.",

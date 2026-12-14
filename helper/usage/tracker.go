@@ -52,6 +52,11 @@ type Tracker struct {
 
 	liveMsgs map[string]liveMessage
 
+	// externalTiming 为真时，步级计时由桥接（Codex / Antigravity）显式上报，不启用 Claude 原生流式计时。
+	externalTiming bool
+	liveTiming     StepTiming
+	claudeStep     claudeStepState
+
 	// 外部磁盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
 	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近从磁盘读取的结果；
 	// childBase 是打开会话加载历史时已覆盖的子会话按模型基线，extChildren 是最近从磁盘读取的全部子会话按模型累计。
@@ -81,6 +86,30 @@ type historyMessage struct {
 type liveMessage struct {
 	historyMessage
 	main bool
+}
+
+type claudeStepState struct {
+	reqStart     int64
+	msgID        string
+	firstTokenAt int64
+	lastDeltaAt  int64
+	stepEndAt    int64
+	settled      bool
+	settledIDs   map[string]bool
+}
+
+// SetExternalTiming 声明本对话的步级计时是否由外部桥接显式上报（非 Claude 原生流时设为真）。
+func (t *Tracker) SetExternalTiming(on bool) {
+	t.externalTiming = on
+}
+
+// MarkRequestStart 记录主对话发起模型请求的时刻（Unix 毫秒），供 Claude 原生流计算首字延迟。
+// 尚未收到当前步首字前再次调用会更新为更准确的起点（如剔除冷启动开销）。
+func (t *Tracker) MarkRequestStart(now int64) {
+	if t.externalTiming || now <= 0 || t.claudeStep.firstTokenAt > 0 {
+		return
+	}
+	t.claudeStep.reqStart = now
 }
 
 // New 建一个空的 Tracker。
@@ -139,31 +168,52 @@ type compactMetadata struct {
 	PostTokens *int64 `json:"post_tokens"`
 }
 
+type streamEventPayload struct {
+	CodexUsage   *CodexUsage `json:"codex_usage"`
+	StepTiming   *StepTiming `json:"step_timing"`
+	Type         string      `json:"type"`
+	Message      *message    `json:"message"` // message_start
+	Usage        *apiUsage   `json:"usage"`   // message_delta
+	ContentBlock *struct {
+		Type     string `json:"type"`
+		Text     string `json:"text"`
+		Thinking string `json:"thinking"`
+	} `json:"content_block"` // content_block_start
+	Delta *struct {
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		Thinking    string `json:"thinking"`
+		PartialJSON string `json:"partial_json"`
+	} `json:"delta"` // content_block_delta
+}
+
 type event struct {
-	CodexTurnID     string  `json:"codex_turn_id"`
-	Type            string  `json:"type"`
-	Subtype         string  `json:"subtype"`
-	ParentToolUseID *string `json:"parent_tool_use_id"`
-	Event           *struct {
-		CodexUsage *CodexUsage `json:"codex_usage"`
-		Type       string      `json:"type"`
-		Message    *message    `json:"message"` // message_start
-		Usage      *apiUsage   `json:"usage"`   // message_delta
-	} `json:"event"` // stream_event
-	Message         *message         `json:"message"` // assistant、user
-	CompactMetadata *compactMetadata `json:"compact_metadata"`
+	CodexTurnID     string              `json:"codex_turn_id"`
+	Type            string              `json:"type"`
+	Subtype         string              `json:"subtype"`
+	Status          *string             `json:"status"`
+	ParentToolUseID *string             `json:"parent_tool_use_id"`
+	Event           *streamEventPayload `json:"event"` // stream_event
+	Message         *message            `json:"message"`
+	CompactMetadata *compactMetadata    `json:"compact_metadata"`
 	// result 行
 	ModelUsage   map[string]modelUsage `json:"modelUsage"`
 	TotalCostUSD *float64              `json:"total_cost_usd"`
 	Usage        *apiUsage             `json:"usage"`
 	DurationMs   *int64                `json:"duration_ms"`
+	Timing       *StepTiming           `json:"timing"`
 	// subagent_usage 行（核心读历史时跟在发起子代理的回答后面的，见 helper/subagent_usage.go）
 	ToolUseID string          `json:"tool_use_id"`
 	Models    []subagentModel `json:"models"`
 }
 
-// Observe 处理一行实时输出事件，返回用量有没有变化。
+// Observe 处理一行实时输出事件（不含主机时钟，不推算 Claude 原生流式计时），返回用量有没有变化。
 func (t *Tracker) Observe(line []byte) bool {
+	return t.ObserveAt(line, 0)
+}
+
+// ObserveAt 处理一行实时输出事件，now 为宿主机收到该行的 Unix 毫秒时刻，返回用量有没有变化。
+func (t *Tracker) ObserveAt(line []byte, now int64) bool {
 	var e event
 	if !decode(line, &e) {
 		return false
@@ -175,23 +225,48 @@ func (t *Tracker) Observe(line []byte) bool {
 		t.pendingCodex = append(t.pendingCodex, e)
 		return false
 	}
-	return t.observeEvent(e)
+	return t.observeEvent(e, now)
 }
 
-func (t *Tracker) observeEvent(e event) bool {
+func (t *Tracker) observeEvent(e event, now int64) bool {
 	main := e.ParentToolUseID == nil
 	if main && (e.CodexTurnID != "" || (e.Event != nil && e.Event.CodexUsage != nil)) {
+		t.externalTiming = true
 		return t.observeCodexEvent(e)
 	}
 	switch e.Type {
 	case "stream_event":
-		return main && e.Event != nil && t.observeStream(e.Event.Type, e.Event.Message, e.Event.Usage)
+		if !main || e.Event == nil {
+			return false
+		}
+		changed := false
+		if e.Event.StepTiming != nil && !e.Event.StepTiming.Empty() {
+			t.externalTiming = true
+			t.liveTiming = t.liveTiming.Add(*e.Event.StepTiming)
+			changed = t.changed()
+		}
+		if t.observeStream(e.Event.Type, e.Event.Message, e.Event.Usage) {
+			changed = true
+		}
+		if !t.externalTiming && now > 0 && t.observeClaudeStreamTiming(e.Event, now) {
+			changed = true
+		}
+		return changed
 	case "assistant":
 		changed := main && t.observeMessage(e.Message)
 		if t.observeLiveMessage(e.Message, main) {
 			changed = true
 		}
+		if main && !t.externalTiming && now > 0 && t.observeClaudeAssistantTiming(e.Message, now) {
+			changed = true
+		}
 		return changed
+	case "user":
+		if main && !t.externalTiming && now > 0 && e.Message != nil && hasToolResult(e.Message) {
+			t.resetClaudeActiveStep()
+			t.claudeStep.reqStart = now
+		}
+		return false
 	case "result":
 		if t.codexTotal.Total() > 0 && len(e.ModelUsage) > 0 && e.TotalCostUSD == nil {
 			return t.observeLegacyCodexResult(e)
@@ -201,9 +276,14 @@ func (t *Tracker) observeEvent(e event) bool {
 		if e.Subtype == "init" {
 			t.legacyResumeTurn = ""
 		}
+		if e.Subtype == "status" && e.Status != nil && *e.Status == "compacting" {
+			t.claudeStep.reqStart = 0
+			return false
+		}
 		if e.Subtype != "compact_boundary" {
 			return false
 		}
+		t.claudeStep.reqStart = 0
 		t.compactions++
 		t.contextTokens = postTokens(e.CompactMetadata)
 		t.estimated = true
@@ -218,6 +298,8 @@ func (t *Tracker) observeEvent(e event) bool {
 		}
 		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
 		clear(t.liveMsgs)
+		t.liveTiming = StepTiming{}
+		t.resetClaudeTurn()
 		t.mainSettled, t.extMainTotal, t.extMainModel = Tokens{}, Tokens{}, ""
 		clear(t.childBase)
 		clear(t.extChildren)
@@ -280,6 +362,127 @@ func (t *Tracker) observeStream(kind string, m *message, u *apiUsage) bool {
 	return false
 }
 
+func hasToolResult(m *message) bool {
+	for _, b := range m.Content {
+		if b.Type == "tool_result" {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Tracker) resetClaudeActiveStep() {
+	t.claudeStep.msgID = ""
+	t.claudeStep.firstTokenAt = 0
+	t.claudeStep.lastDeltaAt = 0
+	t.claudeStep.stepEndAt = 0
+	t.claudeStep.settled = false
+}
+
+func (t *Tracker) resetClaudeTurn() {
+	t.claudeStep.reqStart = 0
+	t.resetClaudeActiveStep()
+	clear(t.claudeStep.settledIDs)
+}
+
+func (t *Tracker) observeClaudeStreamTiming(ev *streamEventPayload, now int64) bool {
+	switch ev.Type {
+	case "message_start":
+		t.resetClaudeActiveStep()
+		if ev.Message != nil {
+			t.claudeStep.msgID = ev.Message.ID
+		}
+	case "content_block_start":
+		b := ev.ContentBlock
+		if b == nil {
+			return false
+		}
+		if b.Type == "tool_use" || b.Type == "server_tool_use" || b.Text != "" || b.Thinking != "" {
+			return t.recordClaudeToken(now)
+		}
+	case "content_block_delta":
+		d := ev.Delta
+		if d == nil {
+			return false
+		}
+		if (d.Type == "text_delta" && d.Text != "") ||
+			(d.Type == "thinking_delta" && d.Thinking != "") ||
+			(d.Type == "input_json_delta" && d.PartialJSON != "") {
+			return t.recordClaudeToken(now)
+		}
+	case "message_delta":
+		if ev.Usage != nil {
+			if tokens, ok := ev.Usage.tokens(); ok && tokens.Output > 0 {
+				return t.settleClaudeDecode(max(t.claudeStep.lastDeltaAt, now), tokens.Output)
+			}
+		}
+	case "message_stop":
+		t.claudeStep.stepEndAt = max(t.claudeStep.lastDeltaAt, now)
+	}
+	return false
+}
+
+func (t *Tracker) observeClaudeAssistantTiming(m *message, now int64) bool {
+	if m == nil || m.Usage == nil || t.claudeStep.settled || t.claudeStep.firstTokenAt <= 0 {
+		return false
+	}
+	if t.claudeStep.msgID != "" && m.ID != "" && m.ID != t.claudeStep.msgID {
+		return false
+	}
+	tokens, ok := m.Usage.tokens()
+	if !ok || tokens.Output <= 0 {
+		return false
+	}
+	end := t.claudeStep.stepEndAt
+	if end <= 0 {
+		end = max(t.claudeStep.lastDeltaAt, now)
+	}
+	return t.settleClaudeDecode(end, tokens.Output)
+}
+
+func (t *Tracker) recordClaudeToken(now int64) bool {
+	if t.claudeStep.firstTokenAt == 0 {
+		t.claudeStep.firstTokenAt = now
+		t.claudeStep.lastDeltaAt = now
+		if t.claudeStep.reqStart > 0 && now >= t.claudeStep.reqStart {
+			st := NewTTFTStep(now - t.claudeStep.reqStart)
+			t.claudeStep.reqStart = 0
+			if !st.Empty() {
+				t.liveTiming = t.liveTiming.Add(st)
+				return t.changed()
+			}
+		}
+		return false
+	}
+	if now > t.claudeStep.lastDeltaAt {
+		t.claudeStep.lastDeltaAt = now
+	}
+	return false
+}
+
+func (t *Tracker) settleClaudeDecode(endAt, outputTokens int64) bool {
+	if t.claudeStep.settled || t.claudeStep.firstTokenAt <= 0 || outputTokens <= 0 {
+		return false
+	}
+	if id := t.claudeStep.msgID; id != "" {
+		if t.claudeStep.settledIDs[id] {
+			t.claudeStep.settled = true
+			return false
+		}
+		if t.claudeStep.settledIDs == nil {
+			t.claudeStep.settledIDs = map[string]bool{}
+		}
+		t.claudeStep.settledIDs[id] = true
+	}
+	t.claudeStep.settled = true
+	st := NewDecodeStep(endAt-t.claudeStep.firstTokenAt, outputTokens)
+	if st.Empty() {
+		return false
+	}
+	t.liveTiming = t.liveTiming.Add(st)
+	return t.changed()
+}
+
 func (t *Tracker) observeMessage(m *message) bool {
 	if m == nil {
 		return false
@@ -339,14 +542,22 @@ func (t *Tracker) observeResult(e *event) bool {
 			turnCost, estimated = ptr(usd), true
 		}
 	}
+	if e.Timing != nil && !e.Timing.Empty() {
+		t.externalTiming = true
+		t.liveTiming = t.liveTiming.Add(*e.Timing)
+	}
 	// 斜杠命令（/context 之类）也会出一个 result，但没有请求模型
 	if tokens.Total() > 0 || (turnCost != nil && *turnCost > 0) {
-		t.turns = append(t.turns, Turn{Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated})
+		turn := Turn{Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated}
+		turn.addTiming(t.liveTiming)
+		t.turns = append(t.turns, turn)
 		if tokens.Total() > 0 {
 			t.mainSettled = t.mainSettled.Add(tokens)
 		}
 		t.clearSettledLiveMsgs(baseKnown)
 	}
+	t.liveTiming = StepTiming{}
+	t.resetClaudeTurn()
 	return t.changed()
 }
 
@@ -644,7 +855,7 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	}
 	t.compactions += history.compactions
 	for _, e := range t.pendingCodex {
-		t.observeEvent(e)
+		t.observeEvent(e, 0)
 	}
 	t.pendingCodex = nil
 	t.changed()
@@ -705,7 +916,7 @@ func (t *Tracker) SnapshotFor(known *Windows, harness string) Usage {
 	default:
 		u.ContextWindow = copyPtr(t.modelWindow)
 	}
-	u.fill()
+	u.fillWithTiming(t.liveTiming)
 	t.addLiveExtras(&u)
 	return u
 }

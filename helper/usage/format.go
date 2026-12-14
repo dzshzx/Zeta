@@ -1,6 +1,8 @@
 package usage
 
 import (
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -64,6 +66,36 @@ func FormatCacheHitRate(t Tokens) string {
 		return ""
 	}
 	return fixed(rate, 1) + "%"
+}
+
+// FormatSpeed 按 DSH 显示口径格式化输出速度：>= 10 取整，< 10 最多留一位小数（整值去 .0），单位固定 tok/s；非正数返回空串。
+func FormatSpeed(tps float64) string {
+	if tps <= 0 || math.IsNaN(tps) || math.IsInf(tps, 0) {
+		return ""
+	}
+	if tps >= 10 {
+		return fixed(tps, 0) + " tok/s"
+	}
+	return trimZeros(fixed(tps, 1)) + " tok/s"
+}
+
+// FormatTTFT 按界面语言格式化首字延迟：100ms 内写毫秒，60 秒内留至多一位小数（整值去 .0），满 1 分钟起按分秒展示。
+func FormatTTFT(lang string, ms int64) string {
+	if ms < 0 {
+		return ""
+	}
+	if ms < 100 {
+		return strconv.FormatInt(ms, 10) + " ms"
+	}
+	if ms < 59_950 {
+		return locales.M("elapsedSeconds", "s", trimZeros(fixed(float64(ms)/1000, 1))).In(lang)
+	}
+	totalSec := int64(math.Round(float64(ms) / 1000))
+	h, m, s := totalSec/3600, totalSec%3600/60, totalSec%60
+	if h > 0 {
+		return locales.M("elapsedHours", "h", strconv.FormatInt(h, 10), "m", fmt.Sprintf("%02d", m)).In(lang)
+	}
+	return locales.M("elapsedMinutes", "m", strconv.FormatInt(m, 10), "s", fmt.Sprintf("%02d", s)).In(lang)
 }
 
 // fixed 把不小于 0 的 x 写成 places 位小数，进位和 Kotlin（Java）的 String.format 一样：取能还原 x 的最短十进制写法，

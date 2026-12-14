@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent json.RawMessage) {
@@ -245,6 +246,9 @@ func (b *bridge) runPromptTurn(t *turnState) {
 			return
 		}
 		b.curStream = t.stream
+		if !isCompactPrompt(t.q.text) {
+			t.stream.timing.markRequestStart(b.Now().UnixMilli())
+		}
 	}) || cancelled {
 		return
 	}
@@ -274,6 +278,8 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		t.sid = sid
 		if b.queue.HasClear() || t.interrupted {
 			cancelled = true
+		} else {
+			t.stream.timing.markRequestStart(b.Now().UnixMilli())
 		}
 	}) {
 		return
@@ -418,7 +424,7 @@ func (b *bridge) emitTurnSuccessAndFinishLocked(t *turnState, pr acpPromptResult
 				"session_id": t.sid,
 			})
 		}
-		b.emitPromptResultWithForkID(t.sid, pr, max(int64(0), b.Now().Sub(t.start).Milliseconds()), forkMsgID)
+		b.emitPromptResultWithTiming(t.sid, pr, max(int64(0), b.Now().Sub(t.start).Milliseconds()), forkMsgID, t.stream)
 	}
 	b.finishPreemptionHandoffLocked(t)
 	b.releaseTurnLocked(t)
@@ -538,10 +544,14 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 }
 
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
-	b.emitPromptResultWithForkID(sid, pr, durationMs, "")
+	b.emitPromptResultWithTiming(sid, pr, durationMs, "", nil)
 }
 
 func (b *bridge) emitPromptResultWithForkID(sid string, pr acpPromptResult, durationMs int64, forkMsgID string) {
+	b.emitPromptResultWithTiming(sid, pr, durationMs, forkMsgID, nil)
+}
+
+func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, durationMs int64, forkMsgID string, ts *turnStream) {
 	// 已报过的步号在每个带锚点的 result 处推进（含被抢占后提前收尾的那一轮），磁盘兜底只认比它新的步号
 	if n, ok := agystore.ParseStepID(forkMsgID); ok && n > b.lastReportedStep {
 		b.lastReportedStep = n
@@ -553,6 +563,15 @@ func (b *bridge) emitPromptResultWithForkID(sid string, pr acpPromptResult, dura
 	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
 	cumIn, cumOut, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite
 	used := b.contextTokens
+
+	var remTiming usage.StepTiming
+	if ts != nil && pr.Usage != nil {
+		if remOut := outTok - ts.timing.settledTurnOut; remOut > 0 {
+			ts.timing.settledTurnOut = outTok
+			decMs := ts.timing.consumeDecodeMs(b.Now().UnixMilli())
+			remTiming = usage.NewDecodeStep(decMs, remOut)
+		}
+	}
 
 	subtype := "success"
 	isErr := false
@@ -569,6 +588,9 @@ func (b *bridge) emitPromptResultWithForkID(sid string, pr acpPromptResult, dura
 		"is_error":    isErr,
 		"session_id":  sid,
 		"duration_ms": durationMs,
+	}
+	if !remTiming.Empty() {
+		res["timing"] = remTiming
 	}
 	if pr.StopReason != "" {
 		res["stop_reason"] = pr.StopReason
