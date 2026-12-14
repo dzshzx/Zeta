@@ -254,17 +254,16 @@ func (b *bridge) onErrorNotification(raw json.RawMessage) {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if json.Unmarshal(raw, &p) != nil {
+	t := b.activeTurn
+	if json.Unmarshal(raw, &p) != nil || !t.matches(p.TurnID) {
 		return
 	}
 	if p.WillRetry {
 		b.emitRetrying(p.Error.Message)
 		return
 	}
-	if t := b.activeTurn; t.matches(p.TurnID) {
-		dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
-		b.finishActiveTurnLocked("failed", cmp.Or(p.Error.Message, "codex turn failed"), dur)
-	}
+	dur := max(int64(0), b.Now().Sub(t.start).Milliseconds())
+	b.finishActiveTurnLocked("failed", cmp.Or(p.Error.Message, "codex turn failed"), dur)
 }
 
 func (b *bridge) onTextDelta(raw json.RawMessage, kind string) {
