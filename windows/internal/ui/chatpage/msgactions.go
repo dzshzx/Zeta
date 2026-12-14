@@ -37,6 +37,7 @@ type edit struct {
 	user          items.Item
 	later         int
 	saved         comp.DraftSnapshot
+	next          *comp.DraftSnapshot // 改写失败时暂存等待期间输入的下一条，重试时不带上它
 	loadingImages bool
 	submitting    bool
 }
@@ -242,7 +243,7 @@ func (p *chatPane) cancelEdit() {
 	if x.editing == nil || x.editing.submitting {
 		return
 	}
-	saved := x.editing.saved
+	saved := p.draftToKeep(comp.DraftSnapshot{})
 	x.editing = nil
 	p.att.CancelUploads()
 	p.restore(saved)
@@ -265,6 +266,10 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 		clear()
 	}
 	p.att.Clear()
+	if editing.next != nil {
+		p.restore(*editing.next)
+		editing.next = nil
+	}
 	editing.submitting = true
 	p.list.ScrollToEnd()
 	p.failed = nil

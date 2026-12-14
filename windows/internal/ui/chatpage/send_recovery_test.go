@@ -185,23 +185,83 @@ func TestRewriteKeepsNextDraftWhenLeaving(t *testing.T) {
 	}
 }
 
-func TestRewriteKeepsFoldedNextDraft(t *testing.T) {
-	f, deliver := pendingSend(t, true, false)
-	f.tt.Key(ui.Alt, ui.KeyL)
-	raw := strings.Repeat("日志\n", 2000)
-	f.tt.SetClipboard(raw)
-	f.tt.Key(ui.Cmd, ui.KeyV)
-	if f.app.pane.input.doc.Text().Len() != 1 {
-		t.Fatal("长日志未折叠")
+func TestRewriteFailureKeepsNextDraftSeparate(t *testing.T) {
+	for _, action := range []string{"取消", "重试", "切走"} {
+		t.Run(action, func(t *testing.T) {
+			f, deliver := pendingSend(t, true, true)
+			f.link().Took()
+			f.tt.Key(ui.Alt, ui.KeyL)
+			f.tt.Type("下一条")
+			p := f.app.pane
+			p.att.EntryFile("@NEXT.md", "")
+			deliver()
+			if p.draft != "正在提交" || !slices.Equal(p.att.Entries(), []string{"@README.md"}) || p.failed == nil {
+				t.Fatalf("改写失败后草稿 %q，附件 %v，错误 %v", p.draft, p.att.Entries(), p.failed)
+			}
+			want := "原来的草稿\n下一条"
+			f.app.SaveDrafts()
+			if rec, ok := f.app.draftBook().Record("s1"); !ok || rec.Text != want || len(rec.Files) != 1 || rec.Files[0].Entry != "@NEXT.md" {
+				t.Errorf("失败后保存的草稿 %q，附件 %v", rec.Text, rec.Files)
+			}
+			switch action {
+			case "取消":
+				f.click(t, "取消编辑")
+			case "重试":
+				f.devices.Reply("conv.rewrite", "{}")
+				f.click(t, "发送")
+				calls := f.sent("conv.rewrite")
+				if len(calls) != 1 || !strings.Contains(calls[0], "正在提交") || !strings.Contains(calls[0], "@README.md") || strings.Contains(calls[0], "下一条") || strings.Contains(calls[0], "@NEXT.md") {
+					t.Fatalf("重试带错了内容：%v", calls)
+				}
+				want = "下一条"
+			case "切走":
+				f.newChat(t)
+				f.click(t, "修登录页")
+			}
+			p = f.app.pane
+			if p.draft != want || !slices.Equal(p.att.Entries(), []string{"@NEXT.md"}) || p.acts.editing != nil {
+				t.Fatalf("%s后草稿 %q，附件 %v，仍在编辑 %t", action, p.draft, p.att.Entries(), p.acts.editing != nil)
+			}
+		})
 	}
-	f.tt.Key(0, ui.KeyLeft)
-	f.newChat(t)
-	deliver()
-	f.click(t, "修登录页")
-	p := f.app.pane
-	const prefix = "原来的草稿\n"
-	anchor, caret := p.input.doc.Selection()
-	if p.draft != prefix+raw || p.input.visible != prefix+"\uFFFC" || anchor != len([]rune(prefix)) || caret != anchor {
-		t.Fatalf("切回会话后正文 %d 字节，显示 %d 字节，选区 %d..%d", len(p.draft), len(p.input.visible), anchor, caret)
+}
+
+func TestRewriteKeepsFoldedNextDraft(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		fail, reopen bool
+	}{
+		{"成功", false, false},
+		{"失败", true, false},
+		{"切回后失败", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, deliver := pendingSend(t, true, tc.fail)
+			f.tt.Key(ui.Alt, ui.KeyL)
+			raw := strings.Repeat("日志\n", 2000)
+			f.tt.SetClipboard(raw)
+			f.tt.Key(ui.Cmd, ui.KeyV)
+			if f.app.pane.input.doc.Text().Len() != 1 {
+				t.Fatal("长日志未折叠")
+			}
+			f.tt.Key(0, ui.KeyLeft)
+			f.newChat(t)
+			if tc.reopen {
+				f.click(t, "修登录页")
+				deliver()
+			} else {
+				deliver()
+				f.click(t, "修登录页")
+			}
+			p := f.app.pane
+			prefix := "原来的草稿\n"
+			if tc.fail {
+				prefix = "正在提交\n" + prefix
+			}
+			anchor, caret := p.input.doc.Selection()
+			if p.draft != prefix+raw || p.input.visible != prefix+"\uFFFC" || anchor != len([]rune(prefix)) || caret != anchor {
+				t.Fatalf("切回会话后正文 %d 字节，显示 %d 字节，选区 %d..%d", len(p.draft), len(p.input.visible), anchor, caret)
+			}
+		})
 	}
 }
