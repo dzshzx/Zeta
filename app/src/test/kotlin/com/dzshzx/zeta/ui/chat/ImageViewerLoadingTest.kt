@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -73,6 +74,35 @@ class ImageViewerLoadingTest : ComposeUiTest() {
                 .onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
                 .assertCountEquals(0)
         }
+    }
+
+    @Test
+    fun addingAnImageUpdatesViewerPages() {
+        val transport =
+            InMemoryHubTransport().onCore("conv.image") {
+                Json.parseToJsonElement("""{"media_type":"image/png","data":"$PNG"}""")
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val first = CoreImage(conv = "c-$tag", image = "first-$tag")
+        val refs = mutableStateOf(listOf(first))
+        ImageStore.clearMemory()
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ImageViewer(refs = refs.value, start = 0, onDismiss = {})
+                }
+            }
+        }
+        awaitMain(10_000) {
+            compose
+                .onAllNodesWithContentDescription(Strings.chatImage())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.waitForIdle()
+        refs.value = listOf(first, first.copy(image = "second-$tag"))
+        compose.waitForIdle()
+        compose.onAllNodesWithText("1 / 2").assertCountEquals(1)
     }
 
     @Test

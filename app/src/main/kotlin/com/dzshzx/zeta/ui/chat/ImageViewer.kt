@@ -101,7 +101,13 @@ private const val BarScrimAlpha = 0.7f
  */
 @Composable
 fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
-    val pager = rememberPagerState(initialPage = start) { refs.size }
+    if (refs.isEmpty()) {
+        LaunchedEffect(Unit) { onDismiss(0) }
+        return
+    }
+    // 页数与每页的键必须来自同一份列表，产物可能在查看期间继续增加。
+    val latest by rememberUpdatedState(refs)
+    val pager = rememberPagerState(initialPage = start.coerceIn(refs.indices)) { latest.size }
     val zooms = remember { HashMap<Int, ZoomState>() }
     val zoomed by remember {
         derivedStateOf { zooms.getOrPut(pager.currentPage) { ZoomState() }.zoomed }
@@ -148,10 +154,11 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                             modifier = Modifier.fillMaxSize(),
                             pageSpacing = 16.dp,
                             userScrollEnabled = !zoomed,
-                            key = { page -> refs[page].key },
+                            key = { page -> latest.getOrNull(page)?.key ?: page },
                         ) { page ->
+                            val ref = latest.getOrNull(page) ?: return@HorizontalPager
                             ViewerPage(
-                                refs[page],
+                                ref,
                                 zooms.getOrPut(page) { ZoomState() },
                                 onBytes = { originals[page] = it },
                                 onTap = { chrome = !chrome },
@@ -160,7 +167,9 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                     }
                     PageBlurHost(pageBackdrop) {
                         val page = pager.currentPage
-                        ViewerBars(chrome, pager, refs[page], originals[page], close)
+                        latest.getOrNull(page)?.let {
+                            ViewerBars(chrome, pager, it, originals[page], close)
+                        }
                     }
                 }
             }
