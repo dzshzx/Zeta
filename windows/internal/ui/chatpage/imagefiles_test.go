@@ -12,8 +12,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/egoist/mygo"
 )
+
+func TestFallbackImageScopeSeparatesAgentsAndConversations(t *testing.T) {
+	var page Page
+	scope := func(session, agent string) func(items.Image) string {
+		list := chatview.New()
+		page.wireStores(list, "host", "conversation", agent, func() string { return session })
+		return list.ImageScope
+	}
+	first, second, worker := scope("one", ""), scope("two", ""), scope("one", "worker")
+	for _, im := range []items.Image{{Kind: items.File, Path: "/tmp/gone.png"}, {Kind: items.File, Path: "/tmp/gone.png", Version: "v1"}, {Kind: items.Linked, URL: "/tmp/gone.png"}, {Kind: items.Inline, Key: "i1"}} {
+		if first(im) == second(im) || first(im) == worker(im) || second(im) == worker(im) {
+			t.Fatalf("%v 不同来源的图片会串用", im.Kind)
+		}
+	}
+	for _, im := range []items.Image{{Kind: items.Session, File: "/one.jsonl", Ref: "1"}, {Kind: items.Remote, URL: "https://example.com/a"}} {
+		if first(im) != worker(im) {
+			t.Fatalf("%v 相同来源的图片不能共享", im.Kind)
+		}
+	}
+}
 
 // 临时图片：每张图（按缓存键）一个子目录；这次运行里写过的再要时直接用，不再取；第一次写时清掉放了一天以上的，新的留着。
 func TestTempImages(t *testing.T) {
