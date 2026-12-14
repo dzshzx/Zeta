@@ -3,6 +3,7 @@ package tasks
 import (
 	"cmp"
 	"slices"
+	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -18,7 +19,7 @@ type WorkflowItem struct {
 	Title string `json:"title"`
 
 	Label      string `json:"label"`
-	PhaseIndex int    `json:"phaseIndex"`
+	PhaseIndex *int   `json:"phaseIndex"`
 	PhaseTitle string `json:"phaseTitle"`
 	// AgentID 在子代理真正开始后才有，排队时没有。
 	AgentID string `json:"agentId"`
@@ -45,13 +46,17 @@ func (i WorkflowItem) IsAgent() bool { return i.Type == workflowAgentItem }
 // WorkflowOf 把进度清单归成各阶段的计数；name 是工作流的名字。
 func WorkflowOf(name string, items []WorkflowItem) *sessionproto.Workflow {
 	w := &sessionproto.Workflow{Name: name, Phases: []sessionproto.WorkflowPhase{}}
-	at := map[int]int{} // 阶段序号 → 在 Phases 里的下标
-	phase := func(index int, title string) *sessionproto.WorkflowPhase {
-		i, ok := at[index]
+	at := map[string]int{}
+	phase := func(index *int, title string) *sessionproto.WorkflowPhase {
+		key := "name:" + title
+		if index != nil {
+			key = strconv.Itoa(*index)
+		}
+		i, ok := at[key]
 		if !ok {
 			i = len(w.Phases)
-			at[index] = i
-			w.Phases = append(w.Phases, sessionproto.WorkflowPhase{Title: title})
+			at[key] = i
+			w.Phases = append(w.Phases, sessionproto.WorkflowPhase{Key: key, Title: title})
 		}
 		return &w.Phases[i]
 	}
@@ -59,7 +64,7 @@ func WorkflowOf(name string, items []WorkflowItem) *sessionproto.Workflow {
 	slices.SortStableFunc(items, func(a, b WorkflowItem) int { return cmp.Compare(a.Index, b.Index) })
 	for _, it := range items {
 		if it.Type == workflowPhaseItem {
-			phase(it.Index, it.Title)
+			phase(&it.Index, it.Title)
 		}
 	}
 	for _, it := range items {
@@ -68,6 +73,9 @@ func WorkflowOf(name string, items []WorkflowItem) *sessionproto.Workflow {
 		}
 		p := phase(it.PhaseIndex, it.PhaseTitle)
 		p.Total++
+		if it.AgentID != "" {
+			p.AgentIDs = append(p.AgentIDs, it.AgentID)
+		}
 		w.Tokens += it.Tokens
 		switch {
 		case it.State == "done":

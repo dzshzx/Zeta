@@ -26,12 +26,14 @@ func TestBoardWorkflowProgress(t *testing.T) {
 	eq(t, "有变化", b.see(progress, 3), true)
 	eq(t, "一样的进度不算变化", b.see(progress, 4), false)
 	want := &sessionproto.Workflow{Name: "check", Phases: []sessionproto.WorkflowPhase{
-		{Title: "Read", Total: 5, Queued: []string{"e"}, Running: 2, Done: 1, Failed: 1}, {Title: "Check"}, {Total: 1, Running: 1},
+		{Key: "1", AgentIDs: []string{"x1", "x2", "x3", "x4"}, Title: "Read", Total: 5, Queued: []string{"e"}, Running: 2, Done: 1, Failed: 1}, {Key: "2", Title: "Check"}, {Key: "name:", AgentIDs: []string{"x6"}, Total: 1, Running: 1},
 	}}
 	if got := single(t, b).Workflow; !reflect.DeepEqual(got, want) {
 		t.Fatalf("进度 %+v，要 %+v", got, want)
 	}
-	eq(t, "只有子代理的状态变了", b.see(strings.Replace(progress, `"state":"progress"`, `"state":"done"`, 1), 5), true)
+	updated := strings.Replace(progress, `"state":"progress"`, `"state":"done"`, 1)
+	eq(t, "只有子代理的状态变了", b.see(updated, 5), true)
+	eq(t, "仅成员归属变化也应更新", b.see(strings.Replace(updated, `"agentId":"x3"`, `"agentId":"y3"`, 1), 6), true)
 	eq(t, "子代理的名字", b.WorkflowAgentLabel("x3"), "c")
 	eq(t, "不认识的", b.WorkflowAgentLabel("zz"), "")
 }

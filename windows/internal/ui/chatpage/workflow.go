@@ -15,7 +15,7 @@ import (
 type workflowView struct {
 	id          string
 	watchFailed string
-	// folds 是用户点过的阶段（按在脚本里的名字）展开没有；没点过的照中枢给的。
+	// folds 是用户点过的阶段（按阶段标识）展开没有；没点过的照中枢给的。
 	folds map[string]bool
 
 	cachedKey  workflowPageKey
@@ -73,11 +73,11 @@ func (a *Page) workflowPage(c *ui.Context, p *chatPane, v *workflowView) {
 			boardNoticeBox(c, locales.WorkflowWatchFailed(v.watchFailed), widget.Failure)
 		}
 		loading := !page.Loaded && v.watchFailed == ""
-		for i, g := range page.Groups {
+		for _, g := range page.Groups {
 			if loading {
 				g.Agents = nil // 这时只知道排队的几个，等到齐了一起列
 			}
-			ui.Column(c.Key(strconv.Itoa(i) + "/" + g.Title)).FillWidth().Children(func() { a.workflowGroup(c, p, v, g) })
+			ui.Column(c.Key(g.Key)).FillWidth().Children(func() { a.workflowGroup(c, p, v, g) })
 		}
 		if loading {
 			boardLoadingGroup(c)
@@ -149,14 +149,14 @@ func (a *Page) workflowSummary(c *ui.Context, page chat.WorkflowPage) {
 
 func (a *Page) workflowGroup(c *ui.Context, p *chatPane, v *workflowView, g chat.WorkflowPageGroup) {
 	k := widget.Of(c)
-	open, touched := v.folds[g.Title]
+	open, touched := v.folds[g.Key]
 	if !touched {
 		open = g.Expanded
 	}
 	foldable := len(g.Agents) > 0
 	var row ui.Element
 	if foldable {
-		row = boardFoldHeader(c.Key("phase"), g.Title, open, func() { v.folds[g.Title] = !open })
+		row = boardFoldHeader(c.Key("phase"), g.Title, open, func() { v.folds[g.Key] = !open })
 	} else {
 		row = ui.Row(c.Key("phase")).Margin(4, 20).Padding(0, 8, 0, 12)
 	}

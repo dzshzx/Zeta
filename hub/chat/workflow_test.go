@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -137,6 +138,39 @@ func TestWorkflowRunRecord(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWorkflowPageSeparatesRepeatedPhaseNames(t *testing.T) {
+	var progress []tasks.WorkflowItem
+	if err := json.Unmarshal([]byte(`[
+		{"type":"workflow_phase","index":0,"title":"核对"},
+		{"type":"workflow_phase","index":2,"title":"核对"},
+		{"type":"workflow_agent","index":1,"phaseIndex":0,"phaseTitle":"核对","agentId":"first","state":"done"},
+		{"type":"workflow_agent","index":3,"phaseIndex":2,"phaseTitle":"核对","agentId":"second","state":"error"},
+		{"type":"workflow_agent","index":4,"agentId":"extra","state":"done"}
+	]`), &progress); err != nil {
+		t.Fatal(err)
+	}
+	w := tasks.WorkflowOf("check", progress)
+	s := State{Tasks: []tasks.Task{{ID: "w", Type: "local_workflow", State: tasks.StateCompleted, Workflow: w}}}
+	board := AgentTreeBoard{Loaded: true, workflowAgents: map[string][]coreapi.AgentTreeNode{"w": {
+		{ID: "second", Phase: "核对", Status: sessionproto.AgentNodeFailed, StartedAt: 10000, UpdatedAt: 14000},
+		{ID: "first", Phase: "核对", Status: sessionproto.AgentNodeCompleted, StartedAt: 1000, UpdatedAt: 3000},
+		{ID: "extra", Status: sessionproto.AgentNodeCompleted},
+	}}}
+	page, ok := s.WorkflowPage(board, "w", "zh-Hans")
+	if !ok || len(page.Groups) != 3 {
+		t.Fatalf("第零阶段与未分组成员合并 %+v", page)
+	}
+	for i, want := range []string{"first", "second", "extra"} {
+		g := page.Groups[i]
+		if g.Total != 1 || len(g.Agents) != 1 || g.Agents[0].ID != want {
+			t.Fatalf("第 %d 组成员不符 %+v", i, g)
+		}
+	}
+	if page.Groups[0].Elapsed != "2 秒" || page.Groups[1].Elapsed != "4 秒" || page.Groups[0].Expanded || !page.Groups[1].Expanded {
+		t.Fatalf("同名阶段耗时或展开错误 %+v", page.Groups)
 	}
 }
 
