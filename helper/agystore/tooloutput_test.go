@@ -85,6 +85,22 @@ func TestFindToolOutputAfterFiltersMinStepClaimedAndInputMismatch(t *testing.T) 
 	}
 }
 
+func TestFindAfterUsesResultIDWithoutPlannerID(t *testing.T) {
+	dir := t.TempDir()
+	const sid = "12345678-1234-4234-8234-123456789abf"
+	writeTestTranscript(t, dir, sid,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"test"}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","tool_call_id":"one","content":"first"}`,
+	)
+	tail := ReadToolOutputTail(dir, sid)
+	if _, _, ok := tail.FindAfter("run_command", "two", json.RawMessage(`{"CommandLine":"test"}`), 0, nil); ok {
+		t.Error("按参数取走了明确属于另一调用的结果")
+	}
+	if out, _, ok := tail.FindAfter("", "one", nil, 0, nil); !ok || out != "first" {
+		t.Errorf("未按结果里的编号匹配 %q", out)
+	}
+}
+
 func TestFindAfterCannotClaimAnotherExplicitCall(t *testing.T) {
 	dir := t.TempDir()
 	const sid = "12345678-1234-4234-8234-123456789abf"

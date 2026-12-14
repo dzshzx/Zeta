@@ -175,10 +175,12 @@ func (t *ToolOutputTail) FindAfter(toolName, callID string, rawInput json.RawMes
 	)
 	for i := range t.pairs {
 		p := &t.pairs[i]
-		if callID != "" && (p.call.id == callID || p.call.altID() == callID) && (p.res.genericOutput() != "" || len(p.res.TruncatedFields) > 0) {
+		// 规划记录缺少编号时，配对结果仍可能指明了所属调用。
+		byID := p.res.ToolCallID == callID || (p.res.ToolCallID == "" && (p.call.id == callID || p.call.altID() == callID))
+		if callID != "" && byID && (p.res.genericOutput() != "" || len(p.res.TruncatedFields) > 0) {
 			matchedID = &p.res
 		}
-		if toolName != "" && (callID == "" || p.call.tool.ID == "") && rawToolMatchesNameWith(p.call.tool, toolName, t.ctx.get) {
+		if toolName != "" && (callID == "" || (p.call.tool.ID == "" && p.res.ToolCallID == "")) && rawToolMatchesNameWith(p.call.tool, toolName, t.ctx.get) {
 			candidates = append(candidates, *p)
 		}
 	}
