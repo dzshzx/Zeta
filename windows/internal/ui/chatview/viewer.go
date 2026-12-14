@@ -123,11 +123,6 @@ func (v *Viewer) step(d int) {
 	}
 }
 
-// source 是一张图在来源列表缓存里的载入结果（位图或原生 SVG）。
-func (v *Viewer) source(c *ui.Context, im items.Image) (ui.ImageSource, *ui.SVG, *ui.Bitmap, bool, []byte, bool, error) {
-	return v.from.viewerImage(c, im)
-}
-
 // 看大图页上下留给两条栏的高度，左右留给翻页键的宽度；页码圆点最多画这么多，再多改显示计数。
 const (
 	viewerBottom  = 128
@@ -171,20 +166,22 @@ func (v *Viewer) View(c *ui.Context) bool {
 		s.apply(c, v.from)
 	}
 	s := shot{im: v.images[v.index]}
-	s.key = s.im.CacheKey()
-	s.src, s.svg, s.bmp, s.complexSVG, s.svgData, s.done, s.err = v.source(c, s.im)
-	if !s.done && v.from.Files != nil {
-		// 还在取的这张取到时顺手写成交出去用的本地文件，拖出去、复制、保存、打开不用再取（Chat.keepLoaded）
-		v.from.keepImage(s.im)
+	s.key = v.from.scopedImageKey(s.im)
+	if !v.from.waitsForTap(s.im) {
+		s.src, s.svg, s.bmp, s.complexSVG, s.svgData, s.done, s.err = v.from.viewerImage(c, s.im)
+		if !s.done && v.from.Files != nil {
+			// 保留看大图时取到的原始数据，导出和拖动不必再次获取。
+			v.from.keepImage(s.im)
+		}
+		s.mime = v.from.exportable(s.key)
 	}
-	s.mime = v.from.exportableImage(s.im)
 	fit, at := v.place(c, s.src)
 	v.at = at
 	dark := widget.Of(c).Dark
 	ui.Overlay(c, func() {
 		// 毛玻璃代替深色主题的底色铺满这一层（Themed 默认铺不透明的主题底色）；开合时连同按钮一起淡入淡出
 		page := ui.Themed(c, widget.Theme(true)).Material(v.frost(dark)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		f := v.animate(c, page, s.key, at)
+		f := v.animate(c, page, s.im.CacheKey(), at)
 		if !f.flying && !v.motion.closing && s.complexSVG && v.webKey != s.key {
 			v.destroyWeb()
 			v.webKey = s.key

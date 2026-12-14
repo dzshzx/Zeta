@@ -162,6 +162,30 @@ func openFirst(t *testing.T, tt *ui.Tester, w *viewing) *Viewer {
 	return w.v
 }
 
+func TestImageMenuKeepsExportsSeparateAcrossHosts(t *testing.T) {
+	files := newFakeFiles(t)
+	for i, backend := range []string{"host1", "host2"} {
+		ch := New()
+		ch.ImageScope = func(im items.Image) string { return backend + "|" + im.CacheKey() }
+		png := testPNG(t, 200+i*20, 160)
+		ch.LoadImage = func(string, string, int, int) ([]byte, error) { return png, nil }
+		ch.SetItems(userImages(t, 1))
+		tt, _ := viewerTester(ch, false, files)
+		settleImages(ch, tt)
+		tt.Advance(time.Second)
+		x, y := center(firstImage(t, tt))
+		tt.RightClickAt(x, y)
+		if err := tt.ChooseMenuItem("另存为…"); err != nil {
+			t.Fatal(err)
+		}
+		waitText(t, tt, "已保存到 ")
+		saved := files.saves()
+		if len(saved) != i+1 || !bytes.Equal(saved[i].data, png) {
+			t.Fatalf("主机 %s 保存了其他主机的同名图片", backend)
+		}
+	}
+}
+
 func TestChatImageMenu(t *testing.T) {
 	files := newFakeFiles(t)
 	ch, tt, _, shot := oneImage(t, files, true)
@@ -376,6 +400,7 @@ func TestViewerLoadedImageFetchedOnce(t *testing.T) {
 	var mu sync.Mutex
 	fetches := 0
 	ch := New()
+	ch.ImageScope = func(im items.Image) string { return "host|session|" + im.CacheKey() }
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
 		<-gate
 		mu.Lock()
@@ -391,7 +416,13 @@ func TestViewerLoadedImageFetchedOnce(t *testing.T) {
 	close(gate)
 	settleImages(ch, tt)
 	v := w.v
-	key := ch.items[0].Images[0].CacheKey()
+	key := ch.scopedImageKey(ch.items[0].Images[0])
+	files.mu.Lock()
+	path := files.temps[key]
+	files.mu.Unlock()
+	if path == "" {
+		t.Fatal("查看器的预写文件没有使用会话图片键")
+	}
 	waitFor(t, tt, func() bool { d := v.outs[key]; return d != nil && d.ready() != "" })
 	tt.Key(ui.Cmd, ui.KeyC)
 	waitText(t, tt, "已复制图片")
