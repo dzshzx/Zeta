@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -249,7 +250,7 @@ func TestSwarmPendingScrollClearedByFilter(t *testing.T) {
 	v := f.app.pane.pages.stack[0].swarm
 
 	v.pendingScrollSeq = 99
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if v.pendingScrollSeq != 99 {
 		t.Fatalf("目标不在列表里时应保留待滚动序号，实际 %d", v.pendingScrollSeq)
 	}
@@ -303,7 +304,7 @@ func TestSwarmLoadEarlier(t *testing.T) {
 	f.notSee(t, "加载更早消息（已省略 5 条）")
 
 	for range 30 {
-		f.tt.Scroll(1000, 400, 0, 400)
+		f.tt.Scroll(ui.Point{X: 1000, Y: 400}, 0, 400)
 	}
 	f.tt.Frame()
 	f.answers["conv.swarm_earlier"] = `{"messages":[{"seq":1,"agent":"coordinator","text":"Oldest message 1","time":"21:40"}],"omitted":0,"total":30,"boardEpoch":1}`
@@ -311,7 +312,7 @@ func TestSwarmLoadEarlier(t *testing.T) {
 	if got := f.sent("conv.swarm_earlier"); len(got) != 1 || !strings.Contains(got[0], `"beforeSeq":6`) {
 		t.Fatalf("点加载更早：%v", got)
 	}
-	f.tt.Scroll(1000, 400, 0, 400)
+	f.tt.Scroll(ui.Point{X: 1000, Y: 400}, 0, 400)
 	f.tt.Frame()
 	f.see(t, "Oldest message 1")
 }
@@ -334,19 +335,19 @@ func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
 
 	// 发起一次定位后，在回调回到主线程前又发起新定位：先发起的旧槽占用应被取消并失效。
 	f.app.locateSwarmSeq(f.app.pane, v, 5)
-	if v.highlightSeq != 5 {
-		t.Fatalf("定位 #5 后 highlightSeq = %d，期望 5", v.highlightSeq)
-	}
 	pin5 := v.locate.Pin()
 	f.app.locateSwarmSeq(f.app.pane, v, 10)
+	f.tt.Frame()
 	if pin5() || v.highlightSeq != 10 {
-		t.Fatalf("定位 #10 后旧槽未失效或高亮未更新: pin5=%v highlightSeq=%d", pin5(), v.highlightSeq)
+		t.Fatalf("定位 #10 后旧请求仍有效或高亮未更新：pin5=%v highlightSeq=%d", pin5(), v.highlightSeq)
 	}
 
-	// 切换筛选会取消在途定位槽，使旧回调失效。
+	// 让结果先进入窗口队列，再切换筛选。处理结果时不能跳回刚才请求的 #5。
+	f.app.locateSwarmSeq(f.app.pane, v, 5)
 	before := v.locate.Pin()
 	v.setFilter("alpha", "")
-	if before() {
-		t.Fatal("setFilter 未取消在途定位槽")
+	f.tt.Frame()
+	if before() || v.highlightSeq != 10 {
+		t.Fatalf("切换筛选后旧定位仍生效：active=%v highlightSeq=%d", before(), v.highlightSeq)
 	}
 }

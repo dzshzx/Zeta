@@ -12,7 +12,9 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -102,13 +104,13 @@ func workspaceRulesFooter(f sessionproto.HarnessFiles) string {
 	return locales.ClaudecfgWorkspaceRulesFooter(files, f.RulesDir)
 }
 
-func (p *Page) memoryPage(c *ui.Context) {
+func (p *Page) memoryPage() {
 	m := p.memory.data
 	h := p.harness()
 	title, instFooter, secondTitle, secondFooter := memoryHeaders(h)
-	pageTitle(c, title, p.back, nil)
-	body(c, "memory", func() {
-		widget.Group(c, locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
+	pageTitle(title, p.back, nil)
+	body("memory", func() {
+		widget.Group(locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
 			if p.memory.load.render(l, locales.ClaudecfgMemoryLoadFailed(), p.reloadMemory) || m == nil {
 				return
 			}
@@ -125,7 +127,7 @@ func (p *Page) memoryPage(c *ui.Context) {
 		if p.memory.load.hasError() {
 			return
 		}
-		widget.Group(c, secondTitle, secondFooter, func(l *widget.List) {
+		widget.Group(secondTitle, secondFooter, func(l *widget.List) {
 			if m == nil {
 				loadingRow(l, locales.CommonLoading())
 				return
@@ -133,18 +135,17 @@ func (p *Page) memoryPage(c *ui.Context) {
 			p.autoMemoryRows(l, *m, h)
 		})
 		if m != nil && (m.Index != nil || h.Caps.RuleFiles) {
-			p.memoryFiles(c, *m, h)
+			p.memoryFiles(*m, h)
 		}
 	})
 }
 
 func (p *Page) autoMemoryRows(l *widget.List, m coreapi.Memory, h sessionproto.HarnessInfo) {
-	c := l.Context()
 	if h.Caps.AutoMemory {
-		p.autoMemoryToggle(c, l, m)
-		p.autoDreamToggle(c, l, m)
+		p.autoMemoryToggle(l, m)
+		p.autoDreamToggle(l, m)
 	}
-	p.memoryProjectRow(c, l, m)
+	p.memoryProjectRow(l, m)
 	if idx := m.Index; idx != nil {
 		idxName := fileLabel(idx.Path, cmp.Or(h.Files.MemoryIndex, h.Files.Instructions))
 		summary, value := locales.ClaudecfgMemoryIndexMissing(), ""
@@ -171,25 +172,25 @@ func (p *Page) runMemoryToggle(op func(context.Context) error) {
 	})
 }
 
-func (p *Page) autoMemoryToggle(c *ui.Context, l *widget.List, m coreapi.Memory) {
+func (p *Page) autoMemoryToggle(l *widget.List, m coreapi.Memory) {
 	on := m.AutoMemory && !m.ForcedOff
 	summary := ""
 	if m.ForcedOff {
 		summary = locales.ClaudecfgAutoMemoryForcedOff()
 	}
-	if l.SwitchRow("auto-memory", locales.ClaudecfgAutoMemoryEnable(), summary, &on, m.ForcedOff || p.memory.working) {
+	l.SwitchRow("auto-memory", locales.ClaudecfgAutoMemoryEnable(), summary, &on, m.ForcedOff || p.memory.working).OnChange(viewstate.Action(func() {
 		p.runMemoryToggle(func(ctx context.Context) error { return p.opts.Core.SetAutoMemory(ctx, on) })
-	}
+	}))
 }
 
-func (p *Page) autoDreamToggle(c *ui.Context, l *widget.List, m coreapi.Memory) {
+func (p *Page) autoDreamToggle(l *widget.List, m coreapi.Memory) {
 	on := m.AutoDream
-	if l.SwitchRow("auto-dream", locales.ClaudecfgAutoDreamEnable(), locales.ClaudecfgAutoDreamSummary(), &on, p.memory.working) {
+	l.SwitchRow("auto-dream", locales.ClaudecfgAutoDreamEnable(), locales.ClaudecfgAutoDreamSummary(), &on, p.memory.working).OnChange(viewstate.Action(func() {
 		p.runMemoryToggle(func(ctx context.Context) error { return p.opts.Core.SetAutoDream(ctx, on) })
-	}
+	}))
 }
 
-func (p *Page) memoryProjectRow(c *ui.Context, l *widget.List, m coreapi.Memory) {
+func (p *Page) memoryProjectRow(l *widget.List, m coreapi.Memory) {
 	switch {
 	case m.CustomDir != "":
 		l.Row(widget.Row{Title: locales.ClaudecfgMemoryDir(), Summary: m.CustomDir, Value: locales.ClaudecfgMemoryDirShared()})
@@ -207,7 +208,7 @@ func (p *Page) memoryProjectRow(c *ui.Context, l *widget.List, m coreapi.Memory)
 			}
 		}
 		item(l, locales.ClaudecfgMemoryProject(), "", func() {
-			choice(c, "project", locales.ClaudecfgMemoryProject(), labels, selected, false, func(i int) {
+			choice("project", locales.ClaudecfgMemoryProject(), labels, selected, false, func(i int) {
 				p.memory.project = m.Projects[i].Key
 				p.reloadMemory()
 			})
@@ -215,12 +216,12 @@ func (p *Page) memoryProjectRow(c *ui.Context, l *widget.List, m coreapi.Memory)
 	}
 }
 
-func (p *Page) memoryFiles(c *ui.Context, m coreapi.Memory, h sessionproto.HarnessInfo) {
+func (p *Page) memoryFiles(m coreapi.Memory, h sessionproto.HarnessInfo) {
 	groupTitle := locales.ClaudecfgMemoryFiles(len(m.Files))
 	if h.Caps.RuleFiles {
 		groupTitle = locales.ClaudecfgRulesFiles(len(m.Files))
 	}
-	widget.Group(c, groupTitle, "", func(l *widget.List) {
+	widget.Group(groupTitle, "", func(l *widget.List) {
 		if len(m.Files) == 0 {
 			emptyRow(l, locales.ClaudecfgMemoryFilesEmpty(), locales.ClaudecfgMemoryFilesEmptyHint())
 		}
@@ -233,7 +234,7 @@ func (p *Page) memoryFiles(c *ui.Context, m coreapi.Memory, h sessionproto.Harne
 			if summary == "" {
 				summary = f.FileName
 			}
-			ui.Column(c.Key(f.Path)).Children(func() {
+			ui.Column().Key(f.Path).Children(func() {
 				entry(l, f.Path, name, clipLine(summary, 90), typeLabel(f.Type), true, func() {
 					p.openDocument(document{path: f.Path, title: name, file: f.FileName, deletable: true})
 				})
@@ -326,121 +327,123 @@ func (p *Page) leaveDocument() {
 // documentPage 是整页的文件编辑（同手机版的 DocumentEditorScreen）：上面一行文件名和大小，右边「预览 / 编辑」切换；中间是正文，
 // 预览时照聊天里回答的样子排（去掉开头的 --- 前言块），编辑时是输入框；有改动时底下是保存、放弃。保存时文件在编辑期间被改过
 // （多半是 Claude 改的）先问一声。
-func (p *Page) documentPage(c *ui.Context) {
+func (p *Page) documentPage() {
 	s := &p.doc
-	k := widget.Of(c)
-	dirty := !s.loading && s.draft != s.saved
-	pageTitle(c, s.doc.title, p.leaveDocument, func() { p.documentTitleActions(c) })
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Gap(8).
+	k := widget.Of()
+	pageTitle(s.doc.title, p.leaveDocument, func() { p.documentTitleActions() })
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(widget.PageWidth), style.AlignSelf(style.Center), style.Padding(8, 16, 16, 16), style.Gap(8)).
 		Children(func() {
-			size := int64(len(s.draft))
-			over := size > coreapi.MaxMemoryFile
-			p.documentHeaderRow(c, size, over)
+			p.documentHeaderRow()
 			if s.loading {
 				// 外层 Column 已有 16 DIP 左右留白，直接用无外边距 Card 避免 widget.Group 叠加 16 DIP 导致加载态窄 32 DIP。
-				widget.Card(c.Key("loading"), func(l *widget.List) {
+				widget.Card(func(l *widget.List) {
 					loadingRow(l, locales.CommonLoading())
-				}).FillWidth()
+				}).Key("loading").
+					Style(style.Width(style.Fill))
 				return
 			}
 			if s.preview {
-				p.documentPreview(c)
+				p.documentPreview()
 			} else {
 				// 正文在一张白卡片里，占满剩下的高
-				editor := ui.TextAreaBase(c.Key("document"), &s.draft).Placeholder(s.doc.placeholder).Label(s.doc.file).
-					Disabled(s.saving).Grow(1).FillWidth().Padding(14, 16).FontSize(widget.SizeBodyL).LineHeight(1.55).
-					PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
+				editor := widget.TextArea(&s.draft, 0, 0).Placeholder(s.doc.placeholder).Key("document").Label(s.doc.file).
+					Disabled(s.saving).Style(style.Grow(1), style.Width(style.Fill), style.Padding(14, 16), style.FontSize(widget.SizeBodyL), style.LineHeight(1.55), style.PlaceholderColor(k.Tertiary), style.TextColor(k.Text)).FocusRing(false)
 				if !p.wrapLines() {
-					editor.NoWrap()
+					editor.Style(style.NoWrap(true))
 				}
 				widget.CardSurface(k).Paint(editor)
 			}
-			if dirty || s.saving {
-				p.saveBar(c, over)
-			}
+			ui.Show(viewstate.Bind(func() bool { return s.draft != s.saved || s.saving }), func() {
+				ui.DynamicOn(viewstate.Bind(func() bool { return int64(len(s.draft)) > coreapi.MaxMemoryFile }), func(over bool) { p.saveBar(over) })
+			})
 		})
-	p.documentDialogs(c)
+	p.documentDialogs()
 }
 
-func (p *Page) documentTitleActions(c *ui.Context) {
+func (p *Page) documentTitleActions() {
 	s := &p.doc
 	wrapped := p.wrapLines()
 	wrapLabel := locales.ChatWrapLines()
 	if wrapped {
 		wrapLabel = locales.ChatUnwrapLines()
 	}
-	if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Disabled(s.loading).Clicked() {
+	widget.ToggleIconButton(widget.IconWrapText, wrapLabel, wrapped).Disabled(s.loading).OnClick(viewstate.Action(func() {
 		p.setWrapLines(!wrapped)
-	}
-	widget.CopyIconButton(c, &s.copiedAt, locales.ChatCopyAll(), s.draft, !s.loading && s.draft != "")
-	if s.doc.deletable {
-		widget.SmallDangerButton(c, locales.CommonDelete(), widget.ButtonHeight(widget.ControlMD)).Disabled(s.loading || s.saving).OnClick(func() { s.deleting = true })
-	}
+	}))
+	widget.CopyIconButton(&s.copiedAt, locales.ChatCopyAll(), func() string { return s.draft }, true).
+		Disabled(viewstate.Bind(func() bool { return s.loading || s.draft == "" }))
+	ui.Show(viewstate.Bind(func() bool { return s.doc.deletable }), func() {
+		widget.SmallDangerButton(locales.CommonDelete(), widget.ButtonHeight(widget.ControlMD)).Disabled(s.loading || s.saving).OnClick(viewstate.Action(func() { s.deleting = true }))
+	})
 }
 
-func (p *Page) documentHeaderRow(c *ui.Context, size int64, over bool) {
+func (p *Page) documentHeaderRow() {
 	s := &p.doc
-	k := widget.Of(c)
-	info := s.doc.file + " · " + sizeText(size) + " / " + sizeLimitText(coreapi.MaxMemoryFile)
-	if over {
-		info += " · " + locales.ClaudecfgDocumentOverLimit()
-	}
-	ui.Row(c).FillWidth().Padding(0, 0, 0, 16).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, info).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Grow(1)
+	k := widget.Of()
+	info := viewstate.Bind(func() string {
+		size := int64(len(s.draft))
+		text := s.doc.file + " · " + sizeText(size) + " / " + sizeLimitText(coreapi.MaxMemoryFile)
+		if size > coreapi.MaxMemoryFile {
+			text += " · " + locales.ClaudecfgDocumentOverLimit()
+		}
+		return text
+	})
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 16), style.Align(style.Center)).Children(func() {
+		ui.Text(info).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Grow(1))
 		if !s.loading {
 			mode := 1
 			if s.preview {
 				mode = 0
 			}
-			if widget.Segmented(c, "document-mode", locales.ClaudecfgDocumentMode(), &mode, locales.ClaudecfgDocumentPreview(),
-				locales.CommonEdit()) {
+			widget.Segmented("document-mode", locales.ClaudecfgDocumentMode(), &mode, locales.ClaudecfgDocumentPreview(),
+				locales.CommonEdit()).OnChange(viewstate.Action(func() {
 				s.preview = mode == 0
-			}
+			}))
 		}
 	})
 }
 
-func (p *Page) documentPreview(c *ui.Context) {
+func (p *Page) documentPreview() {
 	s := &p.doc
-	k := widget.Of(c)
+	k := widget.Of()
 	body := stripFrontmatter(s.draft)
 	if strings.TrimSpace(body) == "" {
-		empty := ui.ButtonBase(c.Key("empty")).Label(locales.ClaudecfgDocumentEmptyEdit()).Grow(1).FillWidth().Cursor(ui.CursorText).Padding(24)
+		empty := ui.ButtonBase().Key("empty").Label(locales.ClaudecfgDocumentEmptyEdit()).Style(style.Grow(1), style.Width(style.Fill), style.Cursor(style.CursorText), style.Padding(24))
 		widget.CardSurface(k).Paint(empty)
-		empty.OnClick(func() { s.preview = false })
+		empty.OnClick(viewstate.Action(func() { s.preview = false }))
 		empty.Children(func() {
-			ui.Column(c).Grow(1).Center().Gap(6).Children(func() {
-				ui.Text(c, locales.ClaudecfgDocumentEmpty()).FontSize(widget.SizeBodyXL).FontWeight(widget.WeightSectionTitle).TextColor(k.Text)
-				ui.Text(c, s.doc.placeholder).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
+			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
+				ui.Text(locales.ClaudecfgDocumentEmpty()).Style(style.FontSize(widget.SizeBodyXL), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text))
+				ui.Text(s.doc.placeholder).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
 			})
 		})
 		return
 	}
-	box := ui.Scroll(c.Key("preview")).Grow(1).MinHeight(0).FillWidth()
+	box := ui.ScrollView().Key("preview").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	widget.CardSurface(k).Paint(box)
 	box.Children(func() {
-		ui.Column(c).FillWidth().Padding(14, 16).Children(func() { s.md.View(c, body).FillWidth() })
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16)).Children(func() { s.md.View(body).Style(style.Width(style.Fill)) })
 	})
 }
 
-func (p *Page) saveBar(c *ui.Context, over bool) {
+func (p *Page) saveBar(over bool) {
 	s := &p.doc
-	k := widget.Of(c)
-	ui.Row(c).Gap(8).Padding(4, 0, 0, 16).AlignItems(ui.Center).Children(func() {
+	k := widget.Of()
+	ui.Row().Style(style.Gap(8), style.Padding(4, 0, 0, 16), style.Align(style.Center)).Children(func() {
 		if over {
-			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-				widget.InlineError(c, locales.ClaudecfgDocumentTooLarge())
+			ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				widget.InlineError(locales.ClaudecfgDocumentTooLarge())
 			})
 		} else {
-			ui.Text(c, locales.ClaudecfgDocumentUnsaved()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-			ui.Spacer(c)
+			ui.Text(locales.ClaudecfgDocumentUnsaved()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary))
+			ui.Spacer()
 		}
-		widget.SmallButton(c, locales.ClaudecfgDiscard()).Disabled(s.saving).OnClick(func() { s.draft = s.saved })
+		widget.SmallButton(locales.ClaudecfgDiscard()).Disabled(s.saving).OnClick(viewstate.Action(func() { s.draft = s.saved }))
 		label := locales.CommonSave()
 		if s.saving {
 			label = locales.ClaudecfgSaving()
 		}
-		widget.SmallPrimaryButton(c, label).Disabled(s.saving || over).OnClick(func() { p.saveDocument(false) })
+		widget.SmallPrimaryButton(label).Disabled(s.saving || over).OnClick(viewstate.Action(func() { p.saveDocument(false) }))
 	})
 }
 
@@ -462,17 +465,18 @@ func stripFrontmatter(text string) string {
 	return text
 }
 
-func (p *Page) documentDialogs(c *ui.Context) {
+func (p *Page) documentDialogs() {
 	s := &p.doc
-	if alert(c, &s.conflict, locales.ClaudecfgConflictTitle(), locales.ClaudecfgConflictMessage(),
-		widget.Destructive, locales.CommonCancel(), locales.CommonSaveAnyway()) == 1 {
-		p.saveDocument(true)
-	}
-	if alert(c, &s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard()) == 1 {
+	confirm(&s.conflict, locales.ClaudecfgConflictTitle(), locales.ClaudecfgConflictMessage(),
+		widget.Destructive, locales.CommonCancel(), locales.CommonSaveAnyway(), func() {
+			p.saveDocument(true)
+		})
+	confirm(&s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard(), func() {
 		p.back()
-	}
+	})
+
 	message := locales.ClaudecfgMemoryDeleteMessage(s.doc.file)
-	if alert(c, &s.deleting, locales.ClaudecfgMemoryDeleteTitle(), message, widget.Destructive, locales.CommonCancel(), locales.CommonDelete()) == 1 {
+	confirm(&s.deleting, locales.ClaudecfgMemoryDeleteTitle(), message, widget.Destructive, locales.CommonCancel(), locales.CommonDelete(), func() {
 		path, stay := s.doc.path, s.scope
 		s.saving = true
 		p.async(func(ctx context.Context) func() {
@@ -489,5 +493,5 @@ func (p *Page) documentDialogs(c *ui.Context) {
 				p.reloadMemory()
 			}
 		})
-	}
+	})
 }

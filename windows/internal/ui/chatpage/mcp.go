@@ -10,7 +10,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,6 +32,7 @@ const mcpPanelWidth = 520
 
 type mcpPanel struct {
 	open bool
+	rev  uint64 // 拉取状态或执行操作时更新列表，打开的右键菜单可一直使用。
 	// loading：在读状态（打开、刷新）。servers 读到过一次以后不为 nil（核心给的列表没有服务器时是空切片）。
 	loading bool
 	servers []coreapi.MCPServer
@@ -66,17 +69,20 @@ func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Con
 	if s == nil {
 		return
 	}
+	s.rev++
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chat.MCPTimeout)
 		defer cancel()
 		done := work(ctx, conv)
 		return func() {
 			if p.dialog.mcpState() == s {
+				s.rev++
 				done()
 			}
 		}
 	}, func(err error) {
 		if p.dialog.mcpState() == s {
+			s.rev++
 			abandoned(err)
 		}
 	})
@@ -192,67 +198,66 @@ func (s *mcpPanel) settle(name string, servers []coreapi.MCPServer, err error) {
 	s.servers, s.rowFailed = servers, nil
 }
 
-func (a *Page) mcpDialog(c *ui.Context, p *chatPane) {
+func (a *Page) mcpDialog(p *chatPane) {
+	c := ui.Current()
 	s := p.dialog.mcpState()
 	if s == nil {
 		return
 	}
-	if s.browse != "" {
-		c.OpenURL(s.browse)
-		s.browse = ""
-	}
-	open := true
-	inLogin := s.login != nil
-	widget.WideDialog(c, &open, mcpPanelWidth, func() {
-		if inLogin {
-			a.mcpLoginView(c, p, s, s.login)
-			return
-		}
-		a.mcpListView(c, p, s)
+	ui.DynamicOn(viewstate.Bind(func() *mcpLogin { return s.login }), func(l *mcpLogin) {
+		open := true
+		widget.WideDialog(&open, mcpPanelWidth, func() {
+			if l == nil {
+				chatBranch(func() uint64 { return s.rev }, func() { a.mcpListView(p, s) })
+			} else {
+				if s.browse != "" {
+					c.OpenURL(s.browse)
+					s.browse = ""
+				}
+				a.mcpLoginView(p, s, l)
+			}
+		}, func() {
+			if l == nil {
+				p.dialog.close()
+			} else {
+				s.login = nil
+			}
+		})
 	})
-	if !open {
-		if inLogin {
-			s.login = nil
-		} else {
-			p.dialog.close()
-		}
-	} else if !s.open {
-		p.dialog.close()
-	}
 }
 
-func (a *Page) mcpListView(c *ui.Context, p *chatPane, s *mcpPanel) {
-	k := widget.Of(c)
-	widget.DialogTitleWith(c, locales.McpTitle(), locales.McpSummary(a.hub.Name(p.src.Backend)), func() {
+func (a *Page) mcpListView(p *chatPane, s *mcpPanel) {
+	k := widget.Of()
+	widget.DialogTitleWith(locales.McpTitle(), locales.McpSummary(a.hub.Name(p.src.Backend)), func() {
 		if s.loading && s.servers != nil {
-			widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
+			widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
 		}
-		widget.SmallButton(c.Key("mcp-refresh"), locales.CommonRefresh()).Disabled(s.loading).OnClick(func() { a.refreshMCP(p) })
+		widget.SmallButton(locales.CommonRefresh()).Key("mcp-refresh").Disabled(s.loading).OnClick(viewstate.Action(func() { a.refreshMCP(p) }))
 	})
 	if s.failed != nil {
-		ui.Box(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Shrink(0).Children(func() {
-			widget.Notice(c, clientlocales.ErrorText(s.failed), widget.Failure)
+		ui.Box().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding, 8, widget.DialogPadding), style.NoShrink(true)).Children(func() {
+			widget.Notice(clientlocales.ErrorText(s.failed), widget.Failure)
 		})
 	}
 	switch {
 	case s.servers == nil && s.loading:
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(16, widget.DialogPadding).Children(func() {
-			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
-			ui.Text(c, locales.McpLoading()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(16, widget.DialogPadding)).Children(func() {
+			widget.Spinner().Style(style.Width(widget.SpinnerSM), style.Height(widget.SpinnerSM))
+			ui.Text(locales.McpLoading()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
 		})
 	case s.servers != nil && len(s.servers) == 0:
-		ui.Text(c, locales.McpEmpty()).FontSize(widget.SizeBodyM).TextColor(k.Secondary).Padding(16, widget.DialogPadding)
+		ui.Text(locales.McpEmpty()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.Padding(16, widget.DialogPadding))
 	case s.servers != nil:
 		own, zeta := splitMCP(s.servers)
-		ui.Scroll(c.Key("mcp-list")).FillWidth().MaxHeight(440).Shrink(1).Children(func() {
-			ui.Column(c).FillWidth().Padding(4, 0).Gap(12).Children(func() {
-				a.mcpGroup(c.Key("own"), p, s, own)
-				a.mcpGroup(c.Key("zeta"), p, s, zeta)
+		ui.ScrollView().Key("mcp-list").Style(style.Width(style.Fill), style.MaxHeight(440), style.Shrink(1)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 0), style.Gap(12)).Children(func() {
+				a.mcpGroup(p, s, own)
+				a.mcpGroup(p, s, zeta)
 			})
 		})
 	}
-	widget.ButtonBar(c, func() {
-		widget.DialogButton(c, locales.CommonClose(), widget.Plain).OnClick(func() { s.open = false })
+	widget.ButtonBar(func() {
+		widget.DialogButton(locales.CommonClose(), widget.Plain).OnClick(viewstate.Action(p.dialog.close))
 	})
 }
 
@@ -267,72 +272,73 @@ func splitMCP(all []coreapi.MCPServer) (own, zeta []coreapi.MCPServer) {
 	return own, zeta
 }
 
-func (a *Page) mcpGroup(c *ui.Context, p *chatPane, s *mcpPanel, list []coreapi.MCPServer) {
+func (a *Page) mcpGroup(p *chatPane, s *mcpPanel, list []coreapi.MCPServer) {
 	if len(list) == 0 {
 		return
 	}
-	k := widget.Of(c)
-	widget.DialogList(c, func() {
+	k := widget.Of()
+	widget.DialogList(func() {
 		for i, srv := range list {
 			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, 16).Background(k.Divider)
+				ui.Box().Style(style.Height(1), style.Margin(0, 16), style.Background(k.Divider))
 			}
-			a.mcpRow(c.Key("mcp/"+srv.Name), p, s, srv)
+			a.mcpRow(p, s, srv)
 		}
 	})
 }
 
-func (a *Page) mcpRow(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
-	k := widget.Of(c)
-	row := ui.Row(c).FillWidth().MinHeight(44).Padding(8, 16).Gap(12).AlignItems(ui.Center)
+func (a *Page) mcpRow(p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
+	k := widget.Of()
+	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(8, 16), style.Gap(12), style.Align(style.Center))
 	if srv.CanLogout {
 		row.ContextMenu(func(m *ui.Menu) {
-			if m.Item(locales.McpLogout()).Chosen() {
+			m.Item(locales.McpLogout()).OnClick(viewstate.Action(func() {
 				a.mcpAct(p, srv.Name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
 					return conv.MCPLogout(ctx, srv.Name)
 				})
-			}
+			}))
 		})
 	}
 	row.Children(func() {
-		widget.StatusDot(c, mcpTone(srv.Status), widget.StatusDotMD)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, srv.Name).FontSize(widget.SizeBodyM).FontWeight(widget.WeightItemTitle).TextColor(k.Text).SingleLine().Ellipsis("…")
+		widget.StatusDot(mcpTone(srv.Status), widget.StatusDotMD)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Text(srv.Name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"))
 			if srv.Status == "failed" && srv.Summary != "" {
-				widget.InlineError(c, srv.Summary).MaxLines(3).Ellipsis("…")
+				widget.InlineError(srv.Summary).Style(style.MaxLines(3), style.Ellipsis("…"))
 			} else if srv.Summary != "" {
-				ui.Text(c, srv.Summary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).MaxLines(3).Ellipsis("…").Selectable()
+				ui.Text(srv.Summary).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxLines(3), style.Ellipsis("…")).Selectable()
 			}
 			if err := s.rowFailed[srv.Name]; err != nil {
-				widget.InlineError(c, clientlocales.ErrorText(err)).MaxLines(4).Ellipsis("…")
+				widget.InlineError(clientlocales.ErrorText(err)).Style(style.MaxLines(4), style.Ellipsis("…"))
 			}
 		})
-		a.mcpAction(c, p, s, srv)
+		a.mcpAction(p, s, srv)
 	})
 }
 
-func (a *Page) mcpAction(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
+func (a *Page) mcpAction(p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 	if s.busy[srv.Name] || (srv.Action == "" && (srv.Status == "pending" || srv.Status == "connecting")) {
-		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Shrink(0)
+		widget.Spinner().Style(style.Width(widget.SpinnerSM), style.Height(widget.SpinnerSM), style.NoShrink(true))
 		return
 	}
 	name := srv.Name
 	switch srv.Action {
 	case coreapi.MCPActionToggle:
 		on := srv.Status == "connected"
-		if widget.Switch(c.Key("switch"), &on).Label(name).Changed() {
+		widget.Switch(&on).Key("switch").Label(name).OnChange(viewstate.Action(func() {
+			enabled := on
 			a.mcpAct(p, name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
-				return conv.MCPToggle(ctx, name, on)
+				return conv.MCPToggle(ctx, name, enabled)
 			})
-		}
+		}))
 	case coreapi.MCPActionLogin:
-		widget.SmallPrimaryButton(c.Key("login"), locales.McpLogin()).OnClick(func() { a.mcpLoginStart(p, name) })
+		widget.SmallPrimaryButton(locales.McpLogin()).Key("login").OnClick(viewstate.Action(func() { a.mcpLoginStart(p, name) }))
 	case coreapi.MCPActionReconnect:
-		widget.SmallButton(c.Key("reconnect"), locales.McpReconnect()).OnClick(func() {
+		widget.SmallButton(locales.McpReconnect()).Key("reconnect").OnClick(viewstate.Action(func() {
 			a.mcpAct(p, name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
 				return conv.MCPReconnect(ctx, name)
 			})
-		})
+		}))
 	}
 }
 
@@ -352,51 +358,55 @@ func mcpTone(status string) widget.StatusTone {
 
 // mcpLoginView 是登录视图：标题、说明与快捷操作，要贴网址时一个输入框，交回没成的原因用 Notice 提示；
 // 底部 ButtonBar 成对放「取消」和主操作（「提交」或「刷新」）。
-func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, s *mcpPanel, l *mcpLogin) {
-	k := widget.Of(c)
-	widget.DialogTitle(c, locales.McpLoginTitle(l.name), "")
-	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(12).Children(func() {
+func (a *Page) mcpLoginView(p *chatPane, s *mcpPanel, l *mcpLogin) {
+	c := ui.Current()
+	k := widget.Of()
+	widget.DialogTitle(locales.McpLoginTitle(l.name), "")
+	ui.Column().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding, 4, widget.DialogPadding), style.Gap(12)).Children(func() {
 		if !l.callback {
-			ui.Text(c, locales.McpLoginNoCallback()).FontSize(widget.SizeBodyM).LineHeight(1.5).TextColor(k.Text)
-			ui.Row(c).Gap(8).Children(func() {
-				widget.SmallButton(c, locales.McpLoginReopen()).OnClick(func() { c.OpenURL(l.url) })
+			ui.Text(locales.McpLoginNoCallback()).Style(style.FontSize(widget.SizeBodyM), style.LineHeight(1.5), style.TextColor(k.Text))
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				widget.SmallButton(locales.McpLoginReopen()).OnClick(func() { c.OpenURL(l.url) })
 			})
 			return
 		}
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 			for i, step := range []string{locales.McpLoginStepOpened(), locales.McpLoginStepApprove(), locales.McpLoginStepPaste()} {
-				ui.Text(c, strconv.Itoa(i+1)+". "+step).FontSize(widget.SizeBodyM).LineHeight(1.5).TextColor(k.Text)
+				ui.Text(strconv.Itoa(i+1)+". "+step).Style(style.FontSize(widget.SizeBodyM), style.LineHeight(1.5), style.TextColor(k.Text))
 			}
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			widget.SmallButton(c, locales.McpLoginReopen()).OnClick(func() { c.OpenURL(l.url) })
-			widget.CopyButton(c.Key("mcp-copy"), &l.copiedAt, locales.McpLoginCopy(), l.url, true)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			widget.SmallButton(locales.McpLoginReopen()).OnClick(func() { c.OpenURL(l.url) })
+			widget.CopyButton(&l.copiedAt, locales.McpLoginCopy(), l.url, true).Key("mcp-copy")
 		})
-		in := widget.LineInput(c.Key("mcp-callback"), &l.input, 3).Placeholder(locales.McpLoginPlaceholder()).Label(locales.McpLoginPlaceholder()).
-			Disabled(l.working).AutoFocus()
+		in := widget.TextArea(&l.input, 1, 3).Placeholder(locales.McpLoginPlaceholder())
+		in.Key("mcp-callback").Label(locales.McpLoginPlaceholder()).Style(style.Width(style.Fill)).Disabled(viewstate.Bind(func() bool { return l.working })).AutoFocus()
 		in.OnTextKey(func(tk ui.TextKey) bool {
 			if tk.Key != ui.KeyEnter || tk.Mods != 0 {
 				return false
 			}
 			a.mcpSubmit(p) // 一行网址：Enter 就是提交，不换行
+			viewstate.Refresh()
 			return true
 		})
-		if l.failed != nil {
-			widget.Notice(c, clientlocales.ErrorText(l.failed), widget.Failure)
-		}
+		chatBranch(func() string { return clientlocales.ErrorText(l.failed) }, func() {
+			if l.failed != nil {
+				widget.Notice(clientlocales.ErrorText(l.failed), widget.Failure)
+			}
+		})
 	})
-	widget.ButtonBar(c, func() {
-		if l.callback && l.working {
-			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).AlignSelf(ui.Center)
-		}
-		widget.DialogButton(c.Key("mcp-login-cancel"), locales.CommonCancel(), widget.Plain).OnClick(func() { s.login = nil })
+	widget.ButtonBar(func() {
+		ui.Show(viewstate.Bind(func() bool { return l.callback && l.working }), func() {
+			widget.Spinner().Style(style.Width(widget.SpinnerSM), style.Height(widget.SpinnerSM), style.AlignSelf(style.Center))
+		})
+		widget.DialogButton(locales.CommonCancel(), widget.Plain).Key("mcp-login-cancel").OnClick(viewstate.Action(func() { s.login = nil }))
 		if !l.callback {
-			widget.DialogButton(c, locales.CommonRefresh(), widget.Recommend).OnClick(func() {
+			widget.DialogButton(locales.CommonRefresh(), widget.Recommend).OnClick(viewstate.Action(func() {
 				s.login = nil
 				a.refreshMCP(p)
-			})
+			}))
 			return
 		}
-		widget.DialogButton(c, locales.McpLoginSubmit(), widget.Recommend).Disabled(l.working || strings.TrimSpace(l.input) == "").OnClick(func() { a.mcpSubmit(p) })
+		widget.DialogButton(locales.McpLoginSubmit(), widget.Recommend).Disabled(viewstate.Bind(func() bool { return l.working || strings.TrimSpace(l.input) == "" })).OnClick(viewstate.Action(func() { a.mcpSubmit(p) }))
 	})
 }

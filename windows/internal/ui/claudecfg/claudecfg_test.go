@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -18,7 +19,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,7 +69,13 @@ func newFixture(t *testing.T, opts Options) *fixture {
 		t.Fatal(err)
 	}
 	opts.Run = func(f func()) { f() }
-	opts.Post = func(f func()) { f() }
+	var tt *ui.Tester
+	opts.Post = func(f func()) {
+		f()
+		if tt != nil {
+			tester.Post(tt, func() {})
+		}
+	}
 	if opts.Describe == nil { // 没给时照中枢编进去的那份，同没连上过的设备
 		opts.Describe = func(name string) sessionproto.HarnessInfo {
 			info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), name)
@@ -77,20 +86,23 @@ func newFixture(t *testing.T, opts Options) *fixture {
 	page.Load()
 	host := NewHost(opts.Core, opts.Run, opts.Post)
 	host.Load()
-	view := func(c *ui.Context) {
-		if page.Open() {
-			ui.Column(c).Grow(1).Children(func() { page.SubPage(c) })
-			return
-		}
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(24).Gap(20).Children(func() {
-				page.Sections(c, nil)
-				widget.Group(c, "", "", host.IdleRow)
-				host.Dialogs(c)
+	view := func() {
+		ui.DynamicOn(viewstate.Bind(page.Open), func(open bool) {
+			if open {
+				ui.Column().Style(style.Grow(1)).Children(func() { page.SubPage() })
+				return
+			}
+			ui.ScrollView().Style(style.Grow(1)).Children(func() {
+				ui.Column().Style(style.Padding(24), style.Gap(20)).Children(func() {
+					page.Sections(nil)
+					host.Group("", "")
+					host.Dialogs()
+				})
 			})
 		})
 	}
-	f := &fixture{t: t, serve: serve, base: base, prefs: prefs, page: page, host: host, tt: tester.New(view, 1280, 1600)}
+	tt = tester.New(t, view, 1280, 1600)
+	f := &fixture{t: t, serve: serve, base: base, prefs: prefs, page: page, host: host, tt: tt}
 	f.tt.Frame()
 	return f
 }
@@ -105,10 +117,10 @@ func newMemFixture(t *testing.T, opts Options) *fixture {
 
 func (f *fixture) press(name string) {
 	f.t.Helper()
-	f.tt.Frame()
+	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Name == name && a.Role != ui.RoleText {
-			f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			f.tt.Frame()
 			return
 		}
@@ -140,13 +152,16 @@ func (f *fixture) typeInto(name, text string) {
 
 func (f *fixture) see(texts ...string) {
 	f.t.Helper()
-	f.tt.Frame()
+	f.refresh()
 	for _, text := range texts {
 		if !f.tt.HasText(text) {
 			f.t.Errorf("没有 %q；%q", text, f.tt.Texts())
 		}
 	}
 }
+
+// refresh 把测试对模型的直接改动作为一次窗口更新交给视图。
+func (f *fixture) refresh() { tester.Refresh(f.tt) }
 
 func TestDeviceAndToolReadsPreserveSettingsPush(t *testing.T) {
 	prefs, err := settings.Load(t.TempDir())
@@ -411,6 +426,13 @@ func TestMemoryDocumentCopyAndWrap(t *testing.T) {
 	if !globalWrap {
 		t.Fatal("点自动折行后应写回全局开关为 true")
 	}
+	f.press("编辑")
+	f.typeInto("CLAUDE.md", "新草稿")
+	f.tt.Advance(2 * time.Second)
+	f.press("复制全文")
+	if got := f.tt.Clipboard(); got != f.page.doc.draft || got == content {
+		t.Errorf("复制未保存草稿得到 %q，当前编辑器文字为 %q", got, f.page.doc.draft)
+	}
 }
 
 func TestMemoryDocumentEmptyStartsEditing(t *testing.T) {
@@ -439,7 +461,7 @@ func TestMemoryDocumentLoadingMatchesEditorWidth(t *testing.T) {
 	origPost := f.page.opts.Post
 	f.page.opts.Post = func(fn func()) { pending = append(pending, fn) }
 	f.press("打开CLAUDE.md")
-	f.tt.Frame()
+	f.refresh()
 
 	loadText, ok := f.tt.Find("正在读取…")
 	if !ok {
@@ -463,7 +485,7 @@ func TestMemoryDocumentLoadingMatchesEditorWidth(t *testing.T) {
 	for _, fn := range pending {
 		fn()
 	}
-	f.tt.Frame()
+	f.refresh()
 	f.press("编辑")
 
 	editor, ok := f.tt.AccessByRole(ui.RoleTextField, "CLAUDE.md")
@@ -476,7 +498,7 @@ func TestMemoryDocumentLoadingMatchesEditorWidth(t *testing.T) {
 
 	// 验证可删除文档顶栏中「删除」按钮与「复制全文」图标按钮同为 32 DIP。
 	f.page.doc.doc.deletable = true
-	f.tt.Frame()
+	f.refresh()
 	copyBtn, ok := f.tt.AccessByRole(ui.RoleButton, "复制全文")
 	if !ok {
 		t.Fatalf("未找到复制全文按钮：%q", f.tt.Texts())
@@ -491,7 +513,7 @@ func TestMemoryDocumentLoadingMatchesEditorWidth(t *testing.T) {
 }
 
 func (f *fixture) hasEditor() bool {
-	f.tt.Frame()
+	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Name == "CLAUDE.md" && a.Role == ui.RoleTextField {
 			return true
@@ -553,7 +575,7 @@ func TestDefaultModelWhileAskingForModels(t *testing.T) {
 	f.see("Opus", "Haiku")
 	f.tt.Key(0, ui.KeyEscape)
 	f.page.SetModelChoices([]Model{{Value: "opus", Label: "Opus 5.5"}}, ModelSourceHarness, false)
-	f.tt.Frame()
+	f.refresh()
 	if f.tt.HasText("正在读取该设备的模型清单。") {
 		t.Fatal("要到了还在说")
 	}
@@ -612,7 +634,7 @@ func TestEffortPageModelLevelsSkipAndOutOfRange(t *testing.T) {
 		t.Fatalf("Opus 5.5 下拉不应出现未支持的 max：%q", f.tt.Texts())
 	}
 	f.tt.Key(0, ui.KeyEscape)
-	f.tt.Frame()
+	f.refresh()
 }
 
 // per_model 工具（如 Codex）的默认思考强度行按 Model.ID 匹配默认模型，并在已配置值超出当前模型档位时保留展示。
@@ -803,7 +825,7 @@ func TestAgentAllToolsToggleMarksDirty(t *testing.T) {
 
 func (f *fixture) controlDisabled(name string) bool {
 	f.t.Helper()
-	f.tt.Frame()
+	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Name == name && a.Role != ui.RoleText {
 			return a.Disabled
@@ -825,7 +847,7 @@ func TestNewPageInitialModelSourceUnknown(t *testing.T) {
 
 func (f *fixture) fieldValue(name string) string {
 	f.t.Helper()
-	f.tt.Frame()
+	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Name == name && a.Role == ui.RoleTextField {
 			return a.Value
@@ -838,7 +860,7 @@ func (f *fixture) fieldValue(name string) string {
 func (f *fixture) dropdownValue(name string) string {
 	f.t.Helper()
 	f.press(name)
-	defer func() { f.tt.Key(0, ui.KeyEscape); f.tt.Frame() }()
+	defer func() { f.tt.Key(0, ui.KeyEscape); f.refresh() }()
 	for _, a := range f.tt.AccessAll() {
 		if a.Role == ui.RoleMenuItemRadio && a.Checked {
 			return a.Name
@@ -850,7 +872,7 @@ func (f *fixture) dropdownValue(name string) string {
 
 func (f *fixture) checked(name string) bool {
 	f.t.Helper()
-	f.tt.Frame()
+	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Name == name && a.Role != ui.RoleText {
 			return a.Checked

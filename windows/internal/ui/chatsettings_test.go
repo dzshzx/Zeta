@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
 
 func TestChatOpensDeviceSettings(t *testing.T) {
@@ -26,7 +27,7 @@ func TestChatOpensDeviceSettings(t *testing.T) {
 			if !f.app.openChatDeviceSettings(f.id, sessionproto.HarnessClaude, tc.permissions, "/home/box/this-chat") {
 				t.Fatal("没打开设置")
 			}
-			f.tt.Frame()
+			tester.Refresh(f.tt)
 			if f.app.page != pageDevice || f.app.device != f.id || f.app.cfg == nil || f.app.cfg.Open() != tc.permissions {
 				t.Fatalf("应打开当前对话设备的设置，实际为 %q %q", f.app.page, f.app.device)
 			}

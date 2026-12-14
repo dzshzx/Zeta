@@ -186,7 +186,7 @@ internal object ThirdParty {
                 ),
                 Component(
                     name = "github.com/egoist/mygo",
-                    version = "v0.11.1",
+                    version = "v1.0.0-beta.13",
                     license = "MIT",
                     url = "https://github.com/egoist/mygo",
                     copyright = listOf("Copyright (c) 2026 MyGo contributors"),

@@ -9,9 +9,11 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,12 +26,6 @@ type sessionOps struct {
 	selected map[string]bool // 非 nil 表示处于多选模式（空 map 表示多选态下 0 选中，nil 表示非多选态）；键为 hub.Key
 	anchor   string          // 上次不带 Shift 点的那个（hub.Key），Shift+点击从它选起
 	archived bool            // 侧栏在看归档
-	// moreOpen 是行尾操作菜单开着的那一行（hub.Key）；moreFocus 是行尾操作键当前持有键盘焦点的那一行：
-	// 两者在按钮本应隐藏的帧里保活，待帧尾未再建到（菜单关闭、失焦、行被滤掉或侧栏收起）时由 App.frame 清零。
-	moreOpen      string
-	moreSeen      bool
-	moreFocus     string
-	moreFocusSeen bool
 
 	renaming struct {
 		target hostlink.Session
@@ -55,7 +51,8 @@ type sessionOps struct {
 
 func (o *sessionOps) selecting() bool { return o.selected != nil }
 
-func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
+func (a *App) sessionMenu(m *ui.Menu, s hostlink.Session) {
+	c := ui.Current()
 	if chosen := a.chosen(); len(chosen) > 1 && a.ops.selected[hub.Key(s)] {
 		a.batchMenu(m, chosen)
 		return
@@ -67,37 +64,39 @@ func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	if a.hub.Pinned(s) {
 		pin = locales.SessionUnpin()
 	}
-	if m.Item(pin).Shortcut(ui.Ctrl|ui.Alt, ui.KeyP).Chosen() {
+	m.Item(pin).Shortcut(ui.Ctrl|ui.Alt, ui.KeyP).OnClick(viewstate.Action(func() {
 		a.togglePin(s)
-	}
-	if m.Item(locales.SessionRename()).Shortcut(ui.Ctrl|ui.Alt, ui.KeyR).Chosen() {
+	}))
+	m.Item(locales.SessionRename()).Shortcut(ui.Ctrl|ui.Alt, ui.KeyR).OnClick(viewstate.Action(func() {
 		a.rename(s)
-	}
-	if m.Item(locales.SessionExport()).Chosen() {
+	}))
+	m.Item(locales.SessionExport()).OnClick(viewstate.Action(func() {
 		a.export([]hostlink.Session{s})
+	}))
+	if link := a.hub.RowLink(s); link != "" {
+		m.Item(locales.SessionCopyLink()).OnClick(viewstate.Action(func() {
+			c.WriteClipboard(link)
+			c.Toast(locales.CommonCopied())
+		}))
 	}
-	if link := a.hub.RowLink(s); link != "" && m.Item(locales.SessionCopyLink()).Chosen() {
-		c.Services().WriteClipboard(link)
-		c.Toast(locales.CommonCopied())
-	}
-	if !a.ops.selecting() && m.Item(locales.SessionSelect()).Chosen() {
-		a.enterSelection(s)
+	if !a.ops.selecting() {
+		m.Item(locales.SessionSelect()).OnClick(viewstate.Action(func() { a.enterSelection(s) }))
 	}
 	archive := locales.SessionArchive()
 	if s.Archived {
 		archive = locales.SessionUnarchive()
 	}
-	if m.Item(archive).Shortcut(ui.Ctrl|ui.Shift, ui.KeyA).Chosen() {
+	m.Item(archive).Shortcut(ui.Ctrl|ui.Shift, ui.KeyA).OnClick(viewstate.Action(func() {
 		a.archive(s)
-	}
-	if !s.Ended && m.Item(locales.SessionEnd()).Chosen() {
-		a.end([]hostlink.Session{s})
+	}))
+	if !s.Ended {
+		m.Item(locales.SessionEnd()).OnClick(viewstate.Action(func() { a.end([]hostlink.Session{s}) }))
 	}
 	m.Separator()
 	// 正在进行的也不置灰：能不能删以核心的应答为准（hub.Delete）
-	if m.Item(locales.CommonDelete()).Danger().Chosen() {
+	m.Item(locales.CommonDelete()).Danger().OnClick(viewstate.Action(func() {
 		a.ops.deleting.target, a.ops.deleting.open = s, true
-	}
+	}))
 }
 
 func (a *App) failed(title string) func(error) {
@@ -303,9 +302,9 @@ func (a *App) dropFromSelection(list []hostlink.Session) {
 }
 
 func (a *App) selectAllItem(m *ui.Menu) {
-	if m.Item(locales.SessionSelectAll()).Shortcut(ui.Cmd, ui.KeyA).Disabled(a.allSelected()).Chosen() {
+	m.Item(locales.SessionSelectAll()).Shortcut(ui.Cmd, ui.KeyA).Disabled(a.allSelected()).OnClick(viewstate.Action(func() {
 		a.selectAll()
-	}
+	}))
 	m.Separator()
 }
 
@@ -317,37 +316,38 @@ func (a *App) batchMenu(m *ui.Menu, chosen []hostlink.Session) {
 	if !archive {
 		label = locales.SessionBatchUnarchive(n)
 	}
-	if m.Item(label).Chosen() {
+	m.Item(label).OnClick(viewstate.Action(func() {
 		a.archiveList(chosen, archive)
 		a.clearSelection()
-	}
-	if m.Item(locales.SessionBatchExport(n)).Chosen() {
+	}))
+	m.Item(locales.SessionBatchExport(n)).OnClick(viewstate.Action(func() {
 		a.export(chosen)
-	}
-	if running := runningOf(chosen); len(running) > 0 && m.Item(locales.SessionBatchEnd(len(running))).Chosen() {
-		a.end(running)
-		a.clearSelection()
+	}))
+	if running := runningOf(chosen); len(running) > 0 {
+		m.Item(locales.SessionBatchEnd(len(running))).OnClick(viewstate.Action(func() {
+			a.end(running)
+			a.clearSelection()
+		}))
 	}
 	m.Separator()
-	if m.Item(locales.SessionBatchDelete(n)).Shortcut(0, ui.KeyDelete).Danger().Chosen() {
+	m.Item(locales.SessionBatchDelete(n)).Shortcut(0, ui.KeyDelete).Danger().OnClick(viewstate.Action(func() {
 		a.ops.batch.list, a.ops.batch.open = chosen, true
-	}
+	}))
 }
 
-func (a *App) selectionKeys(c *ui.Context) {
-	if !a.ops.selecting() {
-		return
-	}
-	c.OnWindowShortcut(0, ui.KeyDelete, func() {
-		if chosen := a.chosen(); len(chosen) > 0 {
-			a.ops.batch.list, a.ops.batch.open = chosen, true
-		}
+func (a *App) selectionKeys() {
+	ui.Show(viewstate.Bind(a.ops.selecting), func() {
+		ui.Shortcut(0, ui.KeyDelete, viewstate.Action(func() {
+			if chosen := a.chosen(); len(chosen) > 0 {
+				a.ops.batch.list, a.ops.batch.open = chosen, true
+			}
+		}))
+		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(a.clearSelection))
 	})
-	c.OnWindowShortcut(0, ui.KeyEscape, a.clearSelection)
 }
 
-func (a *App) selectionHeader(c *ui.Context, vis []hostlink.Session) {
-	k := widget.Of(c)
+func (a *App) selectionHeader(vis []hostlink.Session) {
+	k := widget.Of()
 	total, n := a.selectionCounts(vis)
 	canAll := total > 0
 	all := canAll && n == total
@@ -359,20 +359,18 @@ func (a *App) selectionHeader(c *ui.Context, vis []hostlink.Session) {
 	if all {
 		allTip = locales.SessionSelectNone()
 	}
-	ui.Row(c).FillWidth().Padding(6, 10, 6, 20).Gap(4).AlignItems(ui.Center).Shrink(0).
-		BorderWidth(1, 0, 1, 0).BorderColor(k.Divider).Children(func() {
-		ui.Text(c, title).FontSize(widget.SizeBodyM).FontWeight(widget.WeightPageTitle).TextColor(k.Text).
-			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		allBtn := widget.ToggleIconButton(c, widget.IconTodo, allTip, all).Disabled(!canAll)
-		if allBtn.Clicked() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10, 6, 20), style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(1, 0, 1, 0)).Children(func() {
+		ui.Text(title).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightPageTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		allBtn := widget.ToggleIconButton(widget.IconTodo, allTip, all).Disabled(!canAll)
+		allBtn.OnClick(viewstate.Action(func() {
 			a.toggleSelectAll(vis, all)
-		}
-		widget.IconButton(c, widget.IconClose, locales.SessionExitSelection()).OnClick(a.clearSelection)
+		}))
+		widget.IconButton(widget.IconClose, locales.SessionExitSelection()).OnClick(viewstate.Action(a.clearSelection))
 	})
 }
 
-func (a *App) selectionActions(c *ui.Context, vis []hostlink.Session) {
-	k := widget.Of(c)
+func (a *App) selectionActions(vis []hostlink.Session) {
+	k := widget.Of()
 	chosen := a.chosenIn(vis)
 	n := len(chosen)
 	enabled := n > 0
@@ -382,27 +380,26 @@ func (a *App) selectionActions(c *ui.Context, vis []hostlink.Session) {
 		archIcon, archLabel = widget.IconUnarchive, locales.SessionUnarchive()
 	}
 	hasRunning := slices.ContainsFunc(chosen, func(s hostlink.Session) bool { return !s.Ended })
-	ui.Row(c).FillWidth().Padding(6, 8).Gap(2).AlignItems(ui.Center).Shrink(0).
-		BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).Children(func() {
-		selectionActionButton(c, archIcon, archLabel, enabled, false, func() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(6, 8), style.Gap(2), style.Align(style.Center), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		selectionActionButton(archIcon, archLabel, enabled, false, func() {
 			a.archiveList(chosen, archive)
 			a.clearSelection()
 		})
-		selectionActionButton(c, widget.IconDownload, locales.SessionExport(), enabled, false, func() {
+		selectionActionButton(widget.IconDownload, locales.SessionExport(), enabled, false, func() {
 			a.export(chosen)
 		})
-		selectionActionButton(c, widget.IconExit, locales.SessionEndShort(), hasRunning, false, func() {
+		selectionActionButton(widget.IconExit, locales.SessionEndShort(), hasRunning, false, func() {
 			a.end(runningOf(chosen))
 			a.clearSelection()
 		})
-		selectionActionButton(c, widget.IconDelete, locales.CommonDelete(), enabled, true, func() {
+		selectionActionButton(widget.IconDelete, locales.CommonDelete(), enabled, true, func() {
 			a.ops.batch.list, a.ops.batch.open = chosen, true
 		})
 	})
 }
 
-func selectionActionButton(c *ui.Context, icon *ui.SVG, label string, enabled, danger bool, onClick func()) {
-	k := widget.Of(c)
+func selectionActionButton(icon *ui.SVG, label string, enabled, danger bool, onClick func()) {
+	k := widget.Of()
 	ink := k.Text
 	if danger {
 		ink = k.Error
@@ -410,80 +407,85 @@ func selectionActionButton(c *ui.Context, icon *ui.SVG, label string, enabled, d
 	if !enabled {
 		ink = k.DisabledText
 	}
-	b := ui.ButtonBase(c).Label(label).Disabled(!enabled).Grow(1).Width(0).MinHeight(44).Padding(5, 2).
-		Justify(ui.Center).AlignItems(ui.Center)
-	widget.Surface{Shape: widget.ShapeRow}.PaintSidebarInteractive(c, b)
+	b := ui.ButtonBase().Label(label).Disabled(!enabled).Style(style.Grow(1), style.Width(0), style.MinHeight(44), style.Padding(5, 2), style.Justify(style.Center), style.Align(style.Center))
+	widget.Surface{Shape: widget.ShapeRow}.PaintSidebarInteractive(b)
 	if enabled {
-		b.OnClick(onClick)
+		b.OnClick(viewstate.Action(onClick))
 	}
 	b.Children(func() {
-		ui.Column(c).AlignItems(ui.Center).Gap(3).Children(func() {
-			ui.Icon(c, icon).Size(16, 16).TextColor(ink)
-			ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(ink).SingleLine().Ellipsis("…")
+		ui.Column().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
+			ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(ink))
+			ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(ink), style.SingleLine(true), style.Ellipsis("…"))
 		})
 	})
 }
 
-func (a *App) archiveToggle(c *ui.Context) {
-	if a.ops.archived {
-		widget.IconButtonTip(c, widget.IconBack, locales.SessionBackToAll(), 9).OnClick(func() {
-			a.clearSelection()
-			a.ops.archived = false
-		})
-		return
-	}
-	if n := len(a.hub.Archived(a.now(), a.currentSession())); n > 0 {
-		widget.IconButtonTip(c, widget.IconArchive, locales.SessionArchivedCount(n), 9).OnClick(func() {
-			a.clearSelection()
-			a.ops.archived = true
-		})
-	}
+func (a *App) archiveToggle() {
+	ui.DynamicOn(viewstate.Bind(func() int {
+		if a.ops.archived {
+			return -1
+		}
+		return len(a.hub.Archived(a.now(), a.currentSession()))
+	}), func(n int) {
+		switch {
+		case n < 0:
+			widget.IconButtonTip(widget.IconBack, locales.SessionBackToAll(), 9).OnClick(viewstate.Action(func() {
+				a.clearSelection()
+				a.ops.archived = false
+			}))
+		case n > 0:
+			widget.IconButtonTip(widget.IconArchive, locales.SessionArchivedCount(n), 9).OnClick(viewstate.Action(func() {
+				a.clearSelection()
+				a.ops.archived = true
+			}))
+		}
+	})
 }
 
-func (a *App) archivedGroup(c *ui.Context, add addRow) {
+func (a *App) archivedGroup(add addRow) {
 	list := a.hub.Archived(a.now(), a.currentSession())
 	if len(list) == 0 {
 		a.ops.archived = false // 都取消归档了：当帧直接回到全部对话，不闪空提示
-		a.sessionGroups(c, add)
+		a.sessionGroups(add)
 		return
 	}
-	add("title", func() { sectionTitle(c, locales.SessionArchivedCount(len(list)), true) })
+	add(sideRow{key: "title", text: locales.SessionArchivedCount(len(list))})
 	for _, s := range list {
-		add(hub.Key(s), func() { a.sessionRow(c, s, "", false, false) })
+		add(sideRow{key: hub.Key(s), session: s})
 	}
 }
 
-func (a *App) sessionDialogs(c *ui.Context) {
+func (a *App) sessionDialogs() {
 	o := &a.ops
-	h := a.hub
-	if r := &o.renaming; r.open {
-		if widget.InputDialog(c, &r.open, locales.SessionRename(), "", &r.draft, locales.SessionRenamePlaceholder(), locales.CommonOk(), strings.TrimSpace(r.draft) != "") {
-			h.Rename(r.target, r.draft, a.failed(locales.SessionRenameFailed()))
-		}
-	}
-	if d := &o.deleting; d.open {
-		if widget.Alert(c, &d.open, locales.SessionDeleteTitle(), locales.SessionDeleteMessage(deleteName(d.target)),
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive}) == 1 {
-			h.Delete([]hostlink.Session{d.target}, a.forgetDeletedDrafts, a.deleteFailed)
-			a.dropFromSelection([]hostlink.Session{d.target})
-		}
-	}
-	if b := &o.batch; b.open {
-		if widget.Alert(c, &b.open, locales.SessionBatchDeleteTitle(len(b.list)), locales.SessionBatchDeleteMessage(),
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive}) == 1 {
-			h.Delete(b.list, a.forgetDeletedDrafts, a.deleteFailed)
-			a.clearSelection()
-		}
-	}
-	if p := &o.confirming; p.open {
-		if widget.Alert(c, &p.open, p.title, p.summary,
-			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: p.button, Style: widget.Destructive}) == 1 {
-			p.action()
-		}
-		if !p.open {
-			p.action = nil // 关了就放掉它拿着的会话列表
-		}
-	}
+	ui.Show(viewstate.Bind(func() bool { return o.renaming.open }), func() {
+		r := &o.renaming
+		widget.InputDialog(&r.open, locales.SessionRename(), "", &r.draft, locales.SessionRenamePlaceholder(), locales.CommonOk(),
+			func() bool { return strings.TrimSpace(r.draft) != "" }, func() {
+				a.hub.Rename(r.target, r.draft, a.failed(locales.SessionRenameFailed()))
+			})
+	})
+	ui.Show(viewstate.Bind(func() bool { return o.deleting.open }), func() {
+		d := &o.deleting
+		widget.Alert(&d.open, locales.SessionDeleteTitle(), locales.SessionDeleteMessage(deleteName(d.target)),
+			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+				list := []hostlink.Session{d.target}
+				a.hub.Delete(list, a.forgetDeletedDrafts, a.deleteFailed)
+				a.dropFromSelection(list)
+			}})
+	})
+	ui.Show(viewstate.Bind(func() bool { return o.batch.open }), func() {
+		b := &o.batch
+		widget.Alert(&b.open, locales.SessionBatchDeleteTitle(len(b.list)), locales.SessionBatchDeleteMessage(),
+			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+				a.hub.Delete(b.list, a.forgetDeletedDrafts, a.deleteFailed)
+				a.clearSelection()
+			}})
+	})
+	ui.Show(viewstate.Bind(func() bool { return o.confirming.open }), func() {
+		p := &o.confirming
+		widget.Alert(&p.open, p.title, p.summary, widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: p.button, Style: widget.Destructive, Run: p.action})
+		ui.OnCleanup(func() { p.action = nil })
+	})
 }
 
 // runningOf 是 list 里还在运行（有活着的 Claude Code 进程）的会话。

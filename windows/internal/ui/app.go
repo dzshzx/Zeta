@@ -15,8 +15,10 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/diag"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -40,8 +42,9 @@ type App struct {
 
 	page     string
 	device   string // pageDevice 时看的那台
-	shown    string // 上一帧画的那一页（离开设备页时把改过的设置交给开着的对话）
+	shown    string // 离开任务面板时收起任务详情
 	diagOpen atomic.Bool
+	mounted  bool
 
 	cfg  *claudecfg.Page // 设备页上那台的 Claude Code 配置
 	acct *uiacct.Page    // 账号与额度页
@@ -60,19 +63,16 @@ type App struct {
 	notice   *notice // 弹出的结果
 	add      adding
 	edit     editing
-	chat     *chatpage.Page // 聊天页：聊天窗格、后台任务面板、草稿、看大图（chatpage）
-	query    string         // 侧栏搜索框里的字（每帧交给中枢，见 searchField）
-	ops      sessionOps     // 侧栏的会话操作（sessionops.go）
-	sideList ui.ListState   // 侧栏的会话列表（sidebar.go 的 sideRows）
-	sort     sidebarSort    // 侧栏的实时让位拖动排序（sidebarsort.go）
-	rows     []sideRow      // sideRows 每帧重用的切片
-	layout   layout         // 侧栏的宽度、收起（layout.go）
-	zoom     int            // 界面缩放的百分数（zoom.go）
+	chat     *chatpage.Page                  // 聊天页：聊天窗格、后台任务面板、草稿、看大图（chatpage）
+	query    string                          // 侧栏搜索框里的字
+	ops      sessionOps                      // 侧栏的会话操作（sessionops.go）
+	sideList *ui.ListElement[string, string] // 侧栏的会话列表
+	sort     sidebarSort                     // 侧栏的实时让位拖动排序（sidebarsort.go）
+	layout   layout                          // 侧栏的宽度、收起（layout.go）
+	zoom     int                             // 界面缩放的百分数（zoom.go）
 
 	// sys 是碰这台电脑的系统的几样（选文件、保存对话框、默认应用、资源管理器，chatpage 的 System）；New 给真的，测试里换掉。
 	sys chatpage.System
-	// buttonsOverDark 是上次交代给窗口的系统按钮深浅（看大图时按深色底画）。
-	buttonsOverDark bool
 
 	// Window 是真窗口（在不在前台、通知、系统按钮）。New 给的是窗口起来之前的（总在前台、什么也不做），
 	// 窗口起来后由入口换成真的。
@@ -145,12 +145,6 @@ func (a *App) async(work func() func()) {
 	})
 }
 
-// SetVisible 同步窗口当前是否可见，不可见时暂停所有循环指示动画排帧。
-func (a *App) SetVisible(visible bool) { widget.SetAnimationsPaused(!visible) }
-
-// SetFocused 同步窗口当前是否聚焦，失焦时将循环指示动画切到低频节拍。
-func (a *App) SetFocused(focused bool) { widget.SetAnimationsSlow(!focused) }
-
 // DiagOpen 报告当前是否正显示诊断页，供日志变更回调判断是否需要触发界面重绘（并发安全）。
 func (a *App) DiagOpen() bool { return a.diagOpen.Load() }
 
@@ -162,66 +156,107 @@ func (a *App) Close() {
 }
 
 // View 是窗口的内容：黑白灰配色（跟着系统的深浅色），左边侧栏（能拖宽、能收起，layout.go），右边是在看的那一页。
-func (a *App) View(c *ui.Context) {
-	c.SetTheme(widget.Theme(a.dark(widget.SystemDark(c))))
+func (a *App) View() { viewstate.Mount(a.window) }
+
+func (a *App) window() {
+	c := ui.Current()
+	a.mounted = true
+	ui.OnCleanup(func() { a.mounted = false })
 	c.SetMenuPresentation(ui.PopoverMenus)
+	viewstate.BeforeRefresh(a.syncModel)
+	ui.Watch(viewstate.Bind(func() int {
+		return themeOf(a.hub.Settings().Dark())
+	}), func(choice, _ int) {
+		if choice == 0 {
+			c.SetThemes(widget.Theme(false), widget.Theme(true))
+		} else {
+			c.SetTheme(widget.Theme(choice == 2))
+		}
+	})
+	a.shortcuts()
+	// 页面在挂载时取色板，切换深浅色时重新应用。
+	ui.DynamicOn(func() bool { return widget.SystemDark(c) }, func(bool) {
+		a.frame(a.mainPage)
+	})
+	a.sessionDialogs()
+	ui.DynamicOn(viewstate.Bind(func() *notice {
+		if a.notice != nil && a.notice.open {
+			return a.notice
+		}
+		return nil
+	}), func(n *notice) {
+		if n != nil {
+			widget.Alert(&n.open, n.title, n.message, widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend})
+		}
+	})
+	a.chat.ViewImages(func(on bool) { a.Window.ButtonsOverDark(on) })
+}
+
+// Refresh 在窗口的 Update 回调里通知界面。窗口创建前或关闭后收到的结果已留在中枢。
+func (a *App) Refresh() {
+	if a.mounted {
+		viewstate.Refresh()
+	}
+}
+
+func (a *App) syncModel() {
 	widget.SetTranslucent(a.hub.Settings().Translucent())
-	a.SetVisible(a.Window.Visible())
-	a.SetFocused(a.Window.Foreground())
+	widget.SetAnimationsPaused(!a.Window.Visible())
+	widget.SetAnimationsSlow(!a.Window.Foreground())
 	a.diagOpen.Store(a.page == pageDiag)
-	a.applyZoom(c)
+	a.applyZoom()
 	a.chat.Sync()
-	a.chat.SaveDraftsWhenDue(c)
-	// 上一帧还在后台任务面板、这一帧离开了：面板里点开的任务页一起关掉（chatpage 的 LeftTasks）
+	a.syncSettingsModels()
+	a.chat.SaveDraftsWhenDue()
 	if a.shown == pageTasks && a.page != pageTasks {
 		a.chat.LeftTasks()
 	}
 	a.shown = a.page
-	k := widget.Of(c)
-	a.shortcuts(c)
-	a.frame(c, func() {
-		main := ui.Column(c).Fill().Background(k.Window)
-		if a.page != pageHome {
-			main.Background(k.Page)
+}
+
+func (a *App) mainPage() {
+	k := widget.Of()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(viewstate.Bind(func() s.Color {
+		if a.page == pageHome {
+			return k.Window
 		}
-		main.Children(func() {
-			switch {
-			case a.page == pageSettings:
-				a.settingsPage(c)
-			case a.page == pageDevices:
-				a.devicesPage(c)
-			case a.page == pageDevice:
-				a.devicePage(c)
-			case a.page == pageAbout:
-				a.aboutPage(c)
-			case a.page == pageDiag:
-				a.diagPage(c)
-			case a.page == pageTasks:
-				a.chat.TasksPanel(c) // 后台任务面板（chatpage 的 alltasks.go）
-			case chatOpen(a.chat):
-				a.chat.View(c)
+		return k.Page
+	}))).Children(func() {
+		type route struct {
+			page, device string
+			chat         bool
+		}
+		ui.DynamicOn(viewstate.Bind(func() route {
+			return route{a.page, a.device, a.page == pageHome && chatOpen(a.chat)}
+		}), func(r route) {
+			switch r.page {
+			case pageSettings:
+				a.settingsPage()
+			case pageDevices:
+				a.devicesPage()
+			case pageDevice:
+				a.devicePage()
+			case pageAbout:
+				a.aboutPage()
+			case pageDiag:
+				a.diagPage()
+			case pageTasks:
+				a.chat.TasksPanel() // 后台任务面板（chatpage 的 alltasks.go）
 			default:
-				a.home(c)
-				widget.DragStrip(c)
+				if r.chat {
+					a.chat.View()
+				} else {
+					a.home()
+					widget.DragStrip()
+				}
 			}
-			a.updateBar(c)
 		})
+		a.updateBar()
 	})
-	a.sessionDialogs(c)
-	a.noticeDialog(c)
-	a.viewImages(c)
 }
 
 // SaveDrafts 马上把正显示的对话的草稿存盘，等写完才返回（关窗口时，见 chatpage 的 SaveDrafts）。
 func (a *App) SaveDrafts() { a.chat.SaveDrafts() }
-
-// viewImages 画开着的看大图（chatpage），关上了丢掉。看大图是黑底：开着时系统按钮画浅色字形，关上后回到跟着主题（只在变了时交代）。
-func (a *App) viewImages(c *ui.Context) {
-	if on := a.chat.ViewImages(c); on != a.buttonsOverDark {
-		a.buttonsOverDark = on
-		a.Window.ButtonsOverDark(on)
-	}
-}
 
 func (a *App) open(page string) {
 	a.clearSelection()
@@ -239,42 +274,29 @@ func (a *App) open(page string) {
 	}
 }
 
-func (a *App) home(c *ui.Context) {
-	k := widget.Of(c)
-	ui.Column(c).Fill().Center().Gap(14).Padding(32).Children(func() {
-		brand(c, 56)
-		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineM + 4).FontWeight(widget.WeightStrong).TextColor(k.Text)
-		if a.hub.HostCount() > 0 {
-			return
-		}
-		ui.Text(c, locales.DevicesFooter()).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Secondary).MaxWidth(420).
-			TextAlign(ui.Center)
-		widget.PrimaryButton(c, locales.SettingsAddDevice()).OnClick(func() { a.open(pageDevices) }).Margin(8, 0, 0, 0)
+func (a *App) home() {
+	k := widget.Of()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(14), s.Padding(32)).Children(func() {
+		brand(56)
+		ui.Text("Zeta").Style(s.FontSize(widget.SizeHeadlineM+4), s.FontWeight(s.Weight(widget.WeightStrong)), s.TextColor(k.Text))
+		ui.Show(viewstate.Bind(func() bool { return a.hub.HostCount() == 0 }), func() {
+			ui.Text(locales.DevicesFooter()).Style(s.FontSize(widget.SizeBodyS), s.LineHeight(1.5), s.TextColor(k.Secondary), s.MaxWidth(420), s.TextAlign(s.Center))
+			widget.PrimaryButton(locales.SettingsAddDevice()).Style(s.Margin(8, 0, 0, 0)).OnClick(viewstate.Action(func() { a.open(pageDevices) }))
+		})
 	})
 }
 
-func brand(c *ui.Context, size float32) {
-	k := widget.Of(c)
+func brand(size float32) {
+	k := widget.Of()
 	deep := k.Primary.Mix(k.OnPrimary, 0.12)
 	widget.Surface{
 		Shape:    widget.Rounded(size * 0.29),
 		Gradient: ui.LinearGradient{From: k.Primary, To: deep, Angle: 180},
-	}.Paint(ui.Box(c)).Size(size, size).Center().Shrink(0).Children(func() {
-		ui.Icon(c, widget.IconBrand).Size(size*0.78, size*0.78).TextColor(k.OnPrimary)
+	}.Paint(ui.Box()).Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Icon(widget.IconBrand).Style(s.Width(size*0.78), s.Height(size*0.78), s.TextColor(k.OnPrimary))
 	})
 }
 
 func (a *App) say(title, message string) {
 	a.notice = &notice{title: title, message: message, open: true}
-}
-
-func (a *App) noticeDialog(c *ui.Context) {
-	n := a.notice
-	if n == nil {
-		return
-	}
-	widget.Alert(c, &n.open, n.title, n.message, widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend})
-	if !n.open {
-		a.notice = nil
-	}
 }

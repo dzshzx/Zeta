@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"bytes"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -62,7 +63,7 @@ func TestDraftsSurviveRestart(t *testing.T) {
 	for _, entry := range []string{"/home/box/.cache/zeta/files/a/报告.pdf", "/home/box/.cache/zeta/files/b/已清掉.txt", "@/home/box/web/src/"} {
 		f.app.pane.att.EntryFile(entry, "")
 	}
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Advance(comp.DraftSaveDelay)
 	images, err := os.ReadDir(filepath.Join(f.hub.Settings().DraftsDir(), "drafts"))
 	if err != nil || len(images) != 1 {
@@ -84,7 +85,7 @@ func TestDraftsSurviveRestart(t *testing.T) {
 	// 清空以后存着的那份和图片文件都删掉
 	p.att.Clear()
 	p.draft = ""
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Advance(comp.DraftSaveDelay)
 	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 0 {
 		t.Fatalf("清空后还存着：%+v", saved)
@@ -144,7 +145,7 @@ func TestDraftsIgnoreMessageBeingEdited(t *testing.T) {
 	}
 	f.tt.Frame()
 	f.app.pane.draft = "看看有什么 Go 文件"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.tt.Advance(comp.DraftSaveDelay)
 	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 1 || saved[0].Text != "还没发的草稿" {
 		t.Fatalf("编辑时存的：%+v", saved)
@@ -189,7 +190,7 @@ func TestRowDrafts(t *testing.T) {
 	f.click(t, "修登录页")
 	f.app.pane.draft = ""
 	f.app.pane.att.Files = nil
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.newChat(t)
 	if on, tip := marked(); on {
 		t.Fatalf("删空后：标了 %v，提示 %q", on, tip)

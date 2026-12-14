@@ -5,6 +5,7 @@ import (
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
@@ -45,7 +46,6 @@ func (p *Page) loadClaude() {
 }
 
 func (p *Page) claudeRow(l *widget.List) {
-	c := l.Context()
 	st := &p.claude
 	title := p.harness().Names.CLI
 	summary := clientlocales.Now(st.note)
@@ -65,7 +65,7 @@ func (p *Page) claudeRow(l *widget.List) {
 		action, actionLabel = cliInstalling, locales.ClaudecfgClaudeInstall()
 	}
 	l.Row(widget.Row{Title: title, Summary: summary, Value: value, End: func() {
-		widget.SmallButton(c, actionLabel).Disabled(!st.loaded || st.action != cliIdle).OnClick(func() { p.runCLI(action) })
+		widget.SmallButton(actionLabel).Disabled(!st.loaded || st.action != cliIdle).OnClick(viewstate.Action(func() { p.runCLI(action) }))
 	}})
 }
 

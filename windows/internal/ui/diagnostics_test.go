@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/redact"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -182,7 +183,7 @@ func withRunLog(t *testing.T, f *settingsFixture) (*runlog.Log, string) {
 func TestDiagnosticsRunLog(t *testing.T) {
 	f := newSettingsFixture(t)
 	l, dir := withRunLog(t, f)
-	f.tt.SetSize(uitest.WindowWidth, 1400)
+	f.tt.Resize(uitest.WindowWidth, 1400)
 	openDiag(t, f)
 	f.see(t, "运行日志", "查看运行日志", "共 3 条，1 条警告", "1 条错误", "环境", "Zeta 版本", "0.8.0（80）", "界面缩放", "100%")
 
@@ -202,7 +203,7 @@ func TestDiagnosticsRunLog(t *testing.T) {
 	f.click(t, "对话")
 	f.clickMenuItem(t, "全部")
 	l.Add(runlog.Error, runlog.Device, "又连不上")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "又连不上")
 
 	// Esc 先回到诊断的清单

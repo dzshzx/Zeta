@@ -13,13 +13,19 @@ import (
 // Hub 是不连设备的中枢：假设备（hubtest），后台的事当场跑完，设置在测试的临时目录里。还没 Start：调用方接好窗口再 Start。
 func Hub(t testing.TB) (*hubtest.Devices, *hub.Hub) {
 	t.Helper()
+	return HubWithPost(t, func(fn func()) { fn() })
+}
+
+// HubWithPost 将设备结果交给测试窗口处理，模拟真窗口的主线程回调。
+func HubWithPost(t testing.TB, post func(func())) (*hubtest.Devices, *hub.Hub) {
+	t.Helper()
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := hubtest.NewDevices()
 	sync := func(f func()) { f() }
-	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, sync, sync)
+	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, sync, post)
 	h.SearchDelay = 0
 	return d, h
 }

@@ -1,18 +1,18 @@
 package widget
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// FoldChevron 画全应用统一朝向的折叠箭头：收起朝右（0°），展开朝下（90°）。
-func FoldChevron(c *ui.Context, open bool, size float32) ui.Element {
-	var progress float32
-	if open {
-		progress = 1
-	}
-	return FoldChevronProgress(c, progress, size)
-}
-
-// FoldChevronProgress 按展开进度 progress（0 收起到 1 展开）旋转折叠箭头（0°→90°）。
-func FoldChevronProgress(c *ui.Context, progress, size float32) ui.Element {
-	p := max(0, min(1, progress))
-	return ui.Icon(c, IconForward).Size(size, size).TextColor(Of(c).Tertiary).Rotate(90 * p).Shrink(0)
+// FoldChevron 随折叠状态旋转箭头，收起时朝右，展开时朝下。
+func FoldChevron(open func() bool, size float32) ui.Element {
+	return ui.Icon(IconForward).Style(s.Width(size), s.Height(size), s.TextColor(Of().Tertiary), s.NoShrink(true),
+		s.Rotate(func() float32 {
+			if open() {
+				return 90
+			}
+			return 0
+		}), ui.Animate(&ui.Transition{Pose: true}),
+	)
 }

@@ -102,7 +102,7 @@ func TestComposerToolbarIconsOnly(t *testing.T) {
 	// 悬停在圆钮上一会儿，提示气泡里是完整说明
 	model := f.toolbarButtons(t, locales.ComposerModelDescription("claude-fake"))[0]
 	before := countText(f.tt.Texts(), model.Name)
-	f.tt.Move(model.Bounds.X+model.Bounds.W/2, model.Bounds.Y+model.Bounds.H/2)
+	f.tt.MoveTo(ui.Point{X: model.Bounds.X + model.Bounds.W/2, Y: model.Bounds.Y + model.Bounds.H/2})
 	f.tt.Advance(time.Second)
 	f.tt.Frame()
 	if got := countText(f.tt.Texts(), model.Name); got != before+1 {

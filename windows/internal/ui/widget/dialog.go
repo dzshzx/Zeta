@@ -2,6 +2,8 @@ package widget
 
 import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,6 +27,7 @@ const (
 type Action struct {
 	Label string
 	Style Style
+	Run   func()
 }
 
 // DialogWidth 是对话框的宽度。
@@ -33,170 +36,182 @@ const DialogWidth = 440
 // DialogPadding 是对话框里内容离两边的距离。
 const DialogPadding = 24
 
-// Alert 在 *open 为真时显示对话框：标题、说明（可以空，过长时在内容区内滚动）和按钮。返回这一帧点了第几个按钮（从 0 数），
-// 没点是 -1；点了按钮、点遮罩或按 Esc 都关上。
-func Alert(c *ui.Context, open *bool, title, message string, actions ...Action) int {
-	chosen := -1
-	Dialog(c, open, func() {
-		DialogTitle(c, title, message)
-		if i := Actions(c, actions...); i >= 0 {
-			chosen = i
-			*open = false
+// Alert 打开确认对话框。选择按钮后关上对话框并执行该按钮的动作；点击遮罩或按 Esc 只关闭。
+func Alert(open *bool, title, message string, actions ...Action) {
+	AlertWithDismiss(open, title, message, nil, actions...)
+}
+
+// AlertWithDismiss 在用户按 Esc 或点遮罩时额外执行 dismiss，供调用方清理待确认事项。
+func AlertWithDismiss(open *bool, title, message string, dismiss func(), actions ...Action) {
+	dialog(open, DialogWidth, func(close func()) {
+		DialogTitle(title, message)
+		focus := -1
+		for i, a := range actions {
+			if a.Style == Recommend || a.Style == Destructive && focus < 0 {
+				focus = i
+			}
 		}
-	})
-	return chosen
+		ButtonBar(func() {
+			for i, a := range actions {
+				b := DialogButton(a.Label, a.Style).Key(i)
+				if i == focus {
+					b.AutoFocus()
+				}
+				b.OnClick(viewstate.Action(func() {
+					close()
+					if a.Run != nil {
+						a.Run()
+					}
+				}))
+			}
+		})
+	}, dismiss)
 }
 
 // DialogTitle 是对话框顶上的标题和说明（说明可以空，可以多行），左对齐。
-func DialogTitle(c *ui.Context, title, message string) {
-	DialogTitleWith(c, title, message, nil)
+func DialogTitle[V ui.StringValue](title string, message V) {
+	DialogTitleWith(title, message, nil)
 }
 
 // DialogTitleWith 同 DialogTitle，标题行右侧可放状态徽章或操作按钮。
-func DialogTitleWith(c *ui.Context, title, message string, right func()) {
-	k := Of(c)
-	ui.Column(c).FillWidth().Padding(DialogPadding, DialogPadding, 12, DialogPadding).Gap(6).Children(func() {
+func DialogTitleWith[V ui.StringValue](title string, message V, right func()) {
+	c := ui.Current()
+	k := Of()
+	ui.Column().Style(s.Width(s.Fill), s.Padding(DialogPadding, DialogPadding, 12, DialogPadding), s.Gap(6)).Children(func() {
 		if right == nil {
-			ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(WeightDialogTitle).TextColor(k.Text)
+			ui.Text(title).Style(s.FontSize(SizeHeadlineXS), s.FontWeight(s.Weight(WeightDialogTitle)), s.TextColor(k.Text))
 		} else {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(WeightDialogTitle).TextColor(k.Text).Grow(1).MinWidth(0)
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(right)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(title).Style(s.FontSize(SizeHeadlineXS), s.FontWeight(s.Weight(WeightDialogTitle)), s.TextColor(k.Text), s.Grow(1), s.MinWidth(0))
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(right)
 			})
 		}
-		if message != "" {
-			maxH := float32(360)
-			if _, winH := c.Size(); winH > 0 && winH*0.55 < maxH {
-				maxH = winH * 0.55
-			}
-			ui.Scroll(c.Key("dialog-message")).FillWidth().MaxHeight(maxH).Shrink(1).Selectable().Children(func() {
-				ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).
-					FillWidth().Padding(0, ScrollbarTrack, 0, 0)
+		if fixed, static := any(message).(string); !static || fixed != "" {
+			ui.ScrollView().Key("dialog-message").Style(s.Width(s.Fill), s.MaxHeight(func() s.Length {
+				return heightLimit(c, 360, 0.55)
+			}), s.Shrink(1)).Selectable().Children(func() {
+				ui.Text(message).Style(s.FontSize(SizeBodyS), s.LineHeight(1.45), s.TextColor(k.Secondary), s.Width(s.Fill), s.Padding(0, ScrollbarTrack, 0, 0))
 			})
 		}
 	})
 }
 
-// Dialog 在 *open 为真时显示一个对话框面板，内容由 fn 排（标题用 DialogTitle，按钮用 Actions 或 ButtonBar）。
-func Dialog(c *ui.Context, open *bool, fn func()) { WideDialog(c, open, DialogWidth, fn) }
+// Dialog 显示标准宽度的对话框。dismiss 在用户按 Esc 或点遮罩关闭时执行。
+func Dialog(open *bool, fn func(), dismiss ...func()) { WideDialog(open, DialogWidth, fn, dismiss...) }
 
-// WideDialog 同 Dialog，宽 width（放列表的面板这类，比一般的对话框宽）。
-func WideDialog(c *ui.Context, open *bool, width float32, fn func()) {
-	k := Of(c)
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(k.Mask)
-		winW, winH := c.Size()
-		w := width
-		if winW > 32 && w > winW-32 {
-			w = winW - 32
+// WideDialog 显示宽度为 width 的模态面板。
+func WideDialog(open *bool, width float32, fn func(), dismiss ...func()) {
+	var dismissed func()
+	if len(dismiss) > 0 {
+		dismissed = dismiss[0]
+	}
+	dialog(open, width, func(func()) { fn() }, dismissed)
+}
+
+func dialog(open *bool, width float32, fn func(close func()), dismissed func()) {
+	c := ui.Current()
+	show := ui.NewSignal(*open)
+	ui.Watch(viewstate.Bind(func() bool { return *open }), func(on, _ bool) { show.Set(on) })
+	ui.Watch(show.Get, func(on, _ bool) {
+		if !on && *open {
+			*open = false
+			if dismissed != nil {
+				dismissed()
+			}
+			viewstate.Refresh()
 		}
-		DialogShadow(Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel).Width(w).Clip(), k)
-		if winH > 0 {
-			panel.MaxHeight(winH * 0.9)
-		}
-		panel.Children(fn)
 	})
+	ui.DialogBase(show, func(backdrop, panel ui.Element) {
+		k := Of()
+		backdrop.Style(s.Background(k.Mask))
+		panel.Style(s.Width(func() s.Length {
+			w := c.Size().Get().Width
+			if w > 32 {
+				return s.Px(min(width, w-32))
+			}
+			return s.Px(width)
+		}), s.MaxHeight(func() s.Length { return s.Px(c.Size().Get().Height * 0.9) }), s.Overflow(s.Clip))
+		DialogShadow(Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel), k)
+		fn(func() {
+			*open = false
+			show.Set(false)
+		})
+	})
+}
+
+func heightLimit(c *ui.Context, maximum, fraction float32) s.Length {
+	if h := c.Size().Get().Height; h > 0 {
+		return s.Px(min(maximum, h*fraction))
+	}
+	return s.Px(maximum)
 }
 
 // DialogList 是居中对话框内嵌的列表卡片容器：左右对齐 DialogPadding，避免在弹窗内嵌套整页级 Group。
-func DialogList(c *ui.Context, fn func()) ui.Element {
-	k := Of(c)
+func DialogList(fn func()) ui.Element {
+	k := Of()
 	var card ui.Element
-	ui.Box(c).FillWidth().Padding(0, DialogPadding).Children(func() {
-		card = CardSurface(k).Paint(ui.Column(c)).FillWidth().Clip().Children(fn)
+	ui.Box().Style(s.Width(s.Fill), s.Padding(0, DialogPadding)).Children(func() {
+		card = CardSurface(k).Paint(ui.Column()).Style(s.Width(s.Fill), s.Overflow(s.Clip)).Children(fn)
 	})
 	return card
 }
 
-// Actions 是对话框底下一排按钮，返回这一帧点了第几个（没点是 -1）。推荐的那个（没有时是危险操作那个）带焦点，Enter 点它。
-func Actions(c *ui.Context, actions ...Action) int {
-	chosen := -1
-	focus := -1
-	for i, a := range actions {
-		if a.Style == Recommend || (a.Style == Destructive && focus < 0) {
-			focus = i
-		}
-	}
-	ButtonBar(c, func() {
-		for i, a := range actions {
-			b := DialogButton(c.Key(i), a.Label, a.Style)
-			if i == focus {
-				b.AutoFocus()
-			}
-			if b.Clicked() {
-				chosen = i
-			}
-		}
-	})
-	return chosen
-}
-
 // ButtonBar 是对话框底下的一排按钮：靠右，彼此 8，离两边 24、离底 20；按钮宽度跟着字。按钮在 fn 里从左往右加，
 // 主按钮最后加（在最右）。
-func ButtonBar(c *ui.Context, fn func()) {
-	ui.Row(c).FillWidth().Padding(12, DialogPadding, 20, DialogPadding).Gap(8).Justify(ui.End).Wrap().Shrink(0).Children(fn)
+func ButtonBar(fn func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, DialogPadding, 20, DialogPadding), s.Gap(8), s.Justify(s.End), s.Wrap(true), s.NoShrink(true)).Children(fn)
 }
 
 // ButtonBarWith 同 ButtonBar，左侧可放次要操作，右侧放主操作按钮。
-func ButtonBarWith(c *ui.Context, left, right func()) {
-	ui.Row(c).FillWidth().Padding(12, DialogPadding, 20, DialogPadding).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+func ButtonBarWith(left, right func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, DialogPadding, 20, DialogPadding), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		if left != nil {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(left)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(left)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if right != nil {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.End).Wrap().Shrink(0).Children(right)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.End), s.Wrap(true), s.NoShrink(true)).Children(right)
 		}
 	})
 }
 
-// InputDialog 在 *open 为真时显示一个填一行字的对话框（Zeta 的 TextInputDialog）：标题、说明（填什么、或者哪里不对），
-// 一个输入框（label 是占位和读屏名字），下面「取消」和 confirm；ok 为假时 confirm 点不了。点了 confirm（或在框里按 Enter）
-// 返回 true 并关上；取消、点遮罩、按 Esc 只关上。
-func InputDialog(c *ui.Context, open *bool, title, summary string, value *string, label, confirm string, ok bool) bool {
-	done := false
-	Dialog(c, open, func() {
-		DialogTitle(c, title, summary)
-		ui.Box(c).FillWidth().Padding(0, DialogPadding).Children(func() {
-			// 在这一遍里看框里按没按 Enter：OnSubmit 的回调是上一遍登记的、在下一遍开始前才跑，改不到这一遍的 done
-			if LineInput(c.Key("value"), value, 1).Placeholder(label).Label(label).AutoFocus().Submitted() && ok {
-				done = true
+// InputDialog 收集单行文字。输入满足 valid 时，点击确认或在输入框按 Enter 会关闭并提交。
+func InputDialog[V ui.StringValue](open *bool, title string, summary V, value *string, label, confirm string, valid func() bool, submit func()) {
+	dialog(open, DialogWidth, func(close func()) {
+		commit := viewstate.Action(func() {
+			if valid() {
+				close()
+				submit()
 			}
 		})
-		ButtonBar(c, func() {
-			if DialogButton(c, locales.CommonCancel(), Plain).Clicked() {
-				*open = false
-			}
-			if DialogButton(c, confirm, Recommend).Disabled(!ok).Clicked() {
-				done = true
-			}
+		DialogTitle(title, summary)
+		ui.Box().Style(s.Width(s.Fill), s.Padding(0, DialogPadding)).Children(func() {
+			Input(value).Placeholder(label).OnSubmit(commit).Label(label).Key("input").
+				Style(s.Width(s.Fill)).AutoFocus()
 		})
-	})
-	if done {
-		*open = false
-	}
-	return done
+		ButtonBar(func() {
+			DialogButton(locales.CommonCancel(), Plain).OnClick(viewstate.Action(close))
+			DialogButton(confirm, Recommend).Disabled(viewstate.Bind(func() bool { return !valid() })).OnClick(commit)
+		})
+	}, nil)
 }
 
 // Panel 是嵌在页面里的卡片（输入栏位置上的确认、提问，照 ChatGPT 客户端，不遮住对话）：样子同输入栏，标题和说明左对齐；
 // body 超过 maxBody 高（也不超过窗口高的四成半）时滚动；buttons 是底下靠右的一排（用 DialogButton）。
-func Panel(c *ui.Context, title, summary string, maxBody float32, body, buttons func()) {
-	PanelWithAction(c, title, summary, maxBody, nil, body, buttons)
+func Panel(title, summary string, maxBody float32, body, buttons func()) {
+	PanelWithAction(title, summary, maxBody, nil, body, buttons)
 }
 
 // PanelWithAction 在卡片标题右侧放一个操作按钮。
-func PanelWithAction(c *ui.Context, title, summary string, maxBody float32, right, body, buttons func()) {
-	k := Of(c)
-	_, winH := c.Size()
-	if limit := winH * 0.45; winH > 0 && limit < maxBody {
-		maxBody = limit
-	}
-	DockShadow(DockSurface(k).Paint(ui.Column(c)).FillWidth().Clip(), k).Children(func() {
-		DialogTitleWith(c, title, summary, right)
-		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(maxBody).Shrink(1).Children(func() {
+func PanelWithAction(title, summary string, maxBody float32, right, body, buttons func()) {
+	c := ui.Current()
+	k := Of()
+	DockShadow(DockSurface(k).Paint(ui.Column()).Style(s.Width(s.Fill), s.Overflow(s.Clip)), k).Children(func() {
+		DialogTitleWith(title, summary, right)
+		ui.ScrollView().Key("body").Style(s.Width(s.Fill), s.MaxHeight(func() s.Length { return heightLimit(c, maxBody, 0.45) }), s.Shrink(1)).Children(func() {
 			// 上下留 3 DIP 安全区，避免首/末行控件默认外扩 3 DIP 的焦点环被滚动视口裁平。
-			ui.Column(c).FillWidth().Padding(3, 0).Gap(4).Children(body)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(3, 0), s.Gap(4)).Children(body)
 		})
-		ButtonBar(c, buttons)
+		ButtonBar(buttons)
 	})
 }

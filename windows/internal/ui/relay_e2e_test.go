@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,6 +45,7 @@ func TestRelayThroughServe(t *testing.T) {
 	f.app.device = f.host.ID
 	f.app.open(pageDevice)
 	f.app.openAccounts()
+	tester.Refresh(f.tt)
 	f.until(t, "账号页", func() bool { return f.shows("添加中转") && !r.QuotaFor("").Refreshing() })
 
 	f.click(t, "添加中转")

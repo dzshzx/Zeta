@@ -30,14 +30,11 @@ func (d *dragFile) ready() string {
 
 // dragOut 让看大图里当前这张已载入的图 pic 能拖出去：在后台准备临时文件；没放大时挂上拖出去的数据。
 // 认不出类型的图不能拖出去。
-func (v *Viewer) dragOut(c *ui.Context, pic ui.Element, s shot) {
-	if v.from.Files == nil || s.mime == "" || v.motion.closing {
+func (v *Viewer) dragOut(pic ui.Element, s shot) {
+	if v.from.Files == nil || s.mime == "" || v.motion.closing.Peek() {
 		return
 	}
-	d := v.prepare(c, s)
-	if v.zoom.zoomed() {
-		return
-	}
+	d := v.prepare(s)
 	pic.DragDataFrom(func() transfer.Data {
 		v.offered = dragData(d.ready())
 		return v.offered
@@ -48,13 +45,13 @@ func (v *Viewer) dragOut(c *ui.Context, pic ui.Element, s shot) {
 	}})
 }
 
-func (v *Viewer) prepare(c *ui.Context, s shot) *dragFile {
+func (v *Viewer) prepare(s shot) *dragFile {
 	if d := v.outs[s.key]; d != nil {
 		return d
 	}
 	d := &dragFile{done: make(chan struct{})}
 	v.outs[s.key] = d
-	files, services := v.from.Files, c.Services()
+	files := v.from.Files
 	name, fetch := v.from.export(s.im, s.mime)
 	go func() {
 		path, err := files.Temp(s.key, name, fetch)
@@ -63,7 +60,6 @@ func (v *Viewer) prepare(c *ui.Context, s shot) *dragFile {
 		}
 		d.path = path
 		close(d.done)
-		services.Invalidate()
 	}()
 	return d
 }

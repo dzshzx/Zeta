@@ -11,7 +11,7 @@ import (
 )
 
 func TestSourceAndCreditsOpenLinks(t *testing.T) {
-	_, _, _, tt := newPage(appversion.Version{Code: 815, Name: "0.7.7-dev.3+gabc1234"}, update.Status{})
+	_, _, _, tt := newPage(t, appversion.Version{Code: 815, Name: "0.7.7-dev.3+gabc1234"}, update.Status{})
 	for _, s := range []string{"源码", "abc1234", "鸣谢", "Eta", "mygo", "Go x/crypto"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())

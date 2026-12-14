@@ -3,9 +3,15 @@ package chatpage
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	s "github.com/egoist/mygo/style"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -316,5 +322,52 @@ func TestAgentTreeEntryRowFallsBackToConversationName(t *testing.T) {
 	}
 	if n != 1 || !slices.Contains(f.tt.Texts(), "修登录页") {
 		t.Fatalf("组标题只出现一次、行标题是对话名：%q", f.tt.Texts())
+	}
+}
+
+func TestAgentTreeMessageListKeepsScrollPosition(t *testing.T) {
+	board := chat.AgentTreeBoard{Loaded: true}
+	appendMessage := func() {
+		m := chat.AgentTreeBoardMessage{}
+		m.ID = strconv.Itoa(len(board.Messages) + 1)
+		m.Preview = "消息 " + m.ID
+		board.Messages = append(board.Messages, m)
+		board.Rev++
+	}
+	for range 40 {
+		appendMessage()
+	}
+	page := new(Page)
+	v := newAgentTreeView(nil)
+	tt := tester.New(t, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { page.agentTreeMessagesStream(nil, v, func() chat.AgentTreeBoard { return board }) })
+	}, 450, 320)
+	list := v.msgList
+	if !list.AtEnd() {
+		t.Fatal("新打开的汇报流应显示最新消息")
+	}
+	tt.Scroll(ui.Point{X: 220, Y: 160}, 0, -300)
+	first, _ := list.Visible()
+	if v.followLatest || list.AtEnd() {
+		t.Fatal("用户向上翻阅后仍跟随最新消息")
+	}
+	tester.Update(tt, appendMessage)
+	after, _ := list.Visible()
+	if v.msgList != list || after != first {
+		t.Fatalf("新消息改变了正在阅读的位置：%d → %d", first, after)
+	}
+	if err := tt.Click(locales.BoardBackToLatest()); err != nil {
+		t.Fatal(err)
+	}
+	tester.Update(tt, appendMessage)
+	if !list.AtEnd() || !v.followLatest {
+		t.Fatal("回到最新消息后应跟随新增消息")
+	}
+	tester.Update(tt, func() {
+		appendMessage()
+		board.Messages = board.Messages[1:]
+	})
+	if !list.AtEnd() || !v.followLatest {
+		t.Fatal("消息总数不变时仍应跟随最新消息")
 	}
 }

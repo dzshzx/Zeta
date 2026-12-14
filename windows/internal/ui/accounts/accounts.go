@@ -3,14 +3,18 @@
 package accounts
 
 import (
+	"reflect"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -46,58 +50,111 @@ type Page struct {
 
 // View 画这一页（照手机版的账号与额度页：订阅额度、账号、中转三组卡片；在用中转时没有订阅额度一组），编辑中转时是编辑页。第一次画时读一遍账号、
 // 数不够新就问一次额度；离开页面时上一次没做成的原因不再挂着。
-func (p *Page) View(c *ui.Context) {
-	page := ui.Column(c.Key("accounts-page")).FillWidth()
-	ui.Local(page, "opened", func() bool {
-		p.Accounts.Refresh()
-		p.Quota.Refresh(false)
-		return true
-	})
-	page.OnUnmount(func() {
+func (p *Page) View() {
+	page := ui.Column().Key("accounts-page").Style(style.Width(style.Fill))
+	p.Accounts.Refresh()
+	p.Quota.Refresh(false)
+	ui.OnCleanup(func() {
 		p.logoutProblem = ""
 		p.Accounts.DismissProblem()
 	})
 	page.Children(func() {
-		if p.edit != nil {
-			p.editor(c, p.edit)
-			return
-		}
-		if st, loaded := p.Accounts.State(); loaded && st.Blocker != "" {
-			ui.Column(c).Padding(8, 16, 8, 16).Children(func() { widget.Notice(c, st.Blocker, widget.Caution) })
-		}
-		p.quota(c)
-		p.accounts(c)
-		p.relays(c)
-		problem := p.Accounts.Problem()
-		if problem == "" {
-			problem = p.logoutProblem
-		}
-		if problem != "" {
-			ui.Column(c).Padding(0, 16, 16, 16).Children(func() { widget.Notice(c, problem, widget.Failure) })
-		}
+		ui.DynamicOn(viewstate.Bind(func() *acct.RelayDraft { return p.edit }), func(d *acct.RelayDraft) {
+			if d != nil {
+				p.editor(d)
+				return
+			}
+			p.contents()
+		})
+		ui.DynamicOn(viewstate.Bind(p.dialogTitles), func(dialogTitles) { p.dialogs() })
 	})
-	if widget.Alert(c, &p.askSwitch, locales.AccountsSwitchTitle(p.switching.Title()), locales.AccountsSwitchMessage(p.Harness.Names.Command),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend}) == 1 {
-		p.Accounts.Switch(p.switching)
-	}
-	if widget.Alert(c, &p.askRemove, locales.AccountsRemoveTitle(p.removing.Title()), locales.AccountsRemoveMessage(),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonRemove(), Style: widget.Destructive}) == 1 {
-		p.Accounts.Remove(p.removing)
-	}
-	if widget.Alert(c, &p.askLogout, locales.AccountsLogout(), locales.AccountsLogoutMessage(p.Harness.Names.CLI),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsLogout(), Style: widget.Destructive}) == 1 {
-		p.runLogout()
-	}
-	p.relayAlerts(c)
 }
 
-func (p *Page) quota(c *ui.Context) {
+func (p *Page) contents() {
+	rows := ui.NewMemoFunc(viewstate.Bind(p.accountRows), func(a, b accountRows) bool { return reflect.DeepEqual(a, b) })
+	ui.DynamicOn(func() string { return rows.Get().accounts.Blocker }, func(message string) {
+		if message != "" {
+			ui.Column().Style(style.Padding(8, 16, 8, 16)).Children(func() { widget.Notice(message, widget.Caution) })
+		}
+	})
+	watchQuota(p.Quota, p.quota)
+	ui.Dynamic(func() { p.accounts(rows.Get()) })
+	// 登录框只在登录状态变化时重新挂载，额度回包和输入授权码均保留编辑位置。
+	ui.DynamicOn(viewstate.Bind(p.loginState), func(st loginState) {
+		if st.url != "" {
+			l, _ := p.Accounts.Login()
+			p.login(l)
+		}
+	})
+	ui.Dynamic(func() { p.relays(rows.Get()) })
+	ui.DynamicOn(viewstate.Bind(func() string {
+		if s := p.Accounts.Problem(); s != "" {
+			return s
+		}
+		return p.logoutProblem
+	}), func(problem string) {
+		if problem != "" {
+			ui.Column().Style(style.Padding(0, 16, 16, 16)).Children(func() { widget.Notice(problem, widget.Failure) })
+		}
+	})
+}
+
+type accountRows struct {
+	accounts                    coreapi.AccountList
+	loaded, logging, loggingOut bool
+	working                     string
+}
+
+func (p *Page) accountRows() accountRows {
+	accounts, loaded := p.Accounts.State()
+	_, logging := p.Accounts.Login()
+	return accountRows{accounts: accounts, loaded: loaded, logging: logging, loggingOut: p.loggingOut, working: p.Accounts.Working()}
+}
+
+type loginState struct {
+	url, notice, working string
+}
+
+func (p *Page) loginState() loginState {
+	l, _ := p.Accounts.Login()
+	return loginState{l.URL, clientlocales.ErrorText(l.Notice), p.Accounts.Working()}
+}
+
+type dialogTitles struct {
+	switchAccount, removeAccount, switchRelay, removeRelay string
+}
+
+func (p *Page) dialogTitles() dialogTitles {
+	return dialogTitles{p.switching.Title(), p.removing.Title(), p.switchingRelay.Name, p.removingRelay}
+}
+
+func (p *Page) dialogs() {
+	widget.Alert(&p.askSwitch, locales.AccountsSwitchTitle(p.switching.Title()), locales.AccountsSwitchMessage(p.Harness.Names.Command),
+		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend, Run: func() {
+			p.Accounts.Switch(p.switching)
+		}})
+
+	widget.Alert(&p.askRemove, locales.AccountsRemoveTitle(p.removing.Title()), locales.AccountsRemoveMessage(),
+		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonRemove(), Style: widget.Destructive, Run: func() {
+			p.Accounts.Remove(p.removing)
+		}})
+
+	widget.Alert(&p.askLogout, locales.AccountsLogout(), locales.AccountsLogoutMessage(p.Harness.Names.CLI),
+		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsLogout(), Style: widget.Destructive, Run: func() {
+			p.runLogout()
+		}})
+
+	p.relayAlerts()
+}
+
+func (p *Page) quota() {
+	c := ui.Current()
 	q := p.Quota
 	if !q.Shown() { // 在用中转（在用的那个在中转一组里写着「当前」）、还不知道时没有这一组
 		return
 	}
 	if q.LoginEnded() { // 在用的登录已经结束：只有一句「登录已失效」，没有窗口和「刷新」（重新登录在账号那一行）
-		widget.Group(c, locales.AccountsQuotaTitle(), "", func(l *widget.List) { l.Message(q.Footnote(c.Now())) })
+		widget.Group(locales.AccountsQuotaTitle(), "", func(l *widget.List) { l.Message(q.Footnote(c.Now())) })
 		return
 	}
 	s, ok := q.Snapshot()
@@ -112,15 +169,15 @@ func (p *Page) quota(c *ui.Context) {
 		if q.Refreshing() {
 			label = locales.AccountsRefreshing()
 		}
-		widget.SmallButton(c, label).Disabled(q.Refreshing()).OnClick(func() { q.Refresh(true) })
+		widget.SmallButton(label).Disabled(q.Refreshing()).OnClick(viewstate.Action(func() { q.Refresh(true) }))
 	}
-	widget.GroupWith(c, locales.AccountsQuotaTitle(), footer, refresh, func(l *widget.List) {
+	widget.GroupWith(locales.AccountsQuotaTitle(), footer, refresh, func(l *widget.List) {
 		if hasWindows {
 			l.Custom(func() {
-				ui.Column(c).Grow(1).Padding(4, 0).Gap(12).Children(func() {
-					Windows(c, s, c.Now())
+				ui.Column().Style(style.Grow(1), style.Padding(4, 0), style.Gap(12)).Children(func() {
+					Windows(s, c.Now())
 					if credit := q.ResetCredit(); credit != nil {
-						resetCreditRow(c, credit, q.ConsumeResetCredit)
+						resetCreditRow(credit, q.ConsumeResetCredit)
 					}
 				})
 			})
@@ -132,10 +189,10 @@ func (p *Page) quota(c *ui.Context) {
 	})
 }
 
-func (p *Page) accounts(c *ui.Context) {
-	svc := p.Accounts
-	st, loaded := svc.State()
-	widget.Group(c, locales.AccountsTitle(), locales.AccountsFooter(p.Harness.Names.Command), func(l *widget.List) {
+func (p *Page) accounts(rows accountRows) {
+	c := ui.Current()
+	st, loaded := rows.accounts, rows.loaded
+	widget.Group(locales.AccountsTitle(), locales.AccountsFooter(p.Harness.Names.Command), func(l *widget.List) {
 		switch {
 		case !loaded:
 			widget.LoadingRow(l, locales.CommonLoading())
@@ -145,13 +202,13 @@ func (p *Page) accounts(c *ui.Context) {
 		for _, a := range st.Accounts {
 			p.row(l, a, st.IsCurrent(a), c.Now())
 		}
-		busy := svc.Working() != "" || p.loggingOut
-		if _, logging := svc.Login(); loaded && !logging {
+		busy := rows.working != "" || rows.loggingOut
+		if loaded && !rows.logging {
 			l.Row(widget.Row{
 				Key:   "account-add",
 				Title: locales.AccountsAdd(),
 				End: func() {
-					widget.SmallButton(c, locales.CommonAdd()).Disabled(busy).OnClick(p.startLogin)
+					widget.SmallButton(locales.CommonAdd()).Disabled(busy).OnClick(viewstate.Action(p.startLogin))
 				},
 			})
 			if p.Logout != nil && st.Current != nil && st.CurrentRelay() == nil {
@@ -160,20 +217,17 @@ func (p *Page) accounts(c *ui.Context) {
 					Title: locales.AccountsLogout(),
 					// 只有行尾按钮可点：整行再绑一遍就是同一入口出现两次
 					End: func() {
-						widget.SmallDangerButton(c, locales.AccountsLogout()).Disabled(busy).OnClick(func() { p.askLogout = true })
+						widget.SmallDangerButton(locales.AccountsLogout()).Disabled(busy).OnClick(viewstate.Action(func() { p.askLogout = true }))
 					},
 				})
 			}
 		}
-		if w := svc.Working(); w != "" {
+		if w := rows.working; w != "" {
 			widget.LoadingRow(l, w)
-		} else if p.loggingOut {
+		} else if rows.loggingOut {
 			widget.LoadingRow(l, locales.AccountsLoggingOut())
 		}
 	})
-	if l, ok := svc.Login(); ok {
-		p.login(c, l)
-	}
 }
 
 func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Time) {
@@ -184,18 +238,20 @@ func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Tim
 	switch {
 	case current && a.Name == "":
 		row.Value = locales.AccountsCurrent()
-		row.End = func() { widget.SmallPrimaryButton(c, locales.AccountsSave()).Disabled(!idle).OnClick(p.Accounts.Save) }
+		row.End = func() {
+			widget.SmallPrimaryButton(locales.AccountsSave()).Disabled(!idle).OnClick(viewstate.Action(p.Accounts.Save))
+		}
 	case current && a.Expired(now):
 		// 走添加账号同一条登录流程：在用的号先存档，同一个号登回来时核心把它记回原来的名字
 		row.End = func() {
-			widget.SmallPrimaryButton(c, locales.AccountsRelogin()).Disabled(!idle || logging).OnClick(p.startLogin)
+			widget.SmallPrimaryButton(locales.AccountsRelogin()).Disabled(!idle || logging).OnClick(viewstate.Action(p.startLogin))
 		}
 	case current:
 		row.Value = locales.AccountsCurrent()
 	default:
 		row.End = func() {
-			widget.SmallButton(c, locales.AccountsSwitch()).Disabled(!idle).OnClick(func() { p.switching, p.askSwitch = a, true })
-			widget.SmallDangerButton(c, locales.CommonRemove()).Disabled(!idle).OnClick(func() { p.removing, p.askRemove = a, true })
+			widget.SmallButton(locales.AccountsSwitch()).Disabled(!idle).OnClick(viewstate.Action(func() { p.switching, p.askSwitch = a, true }))
+			widget.SmallDangerButton(locales.CommonRemove()).Disabled(!idle).OnClick(viewstate.Action(func() { p.removing, p.askRemove = a, true }))
 		}
 	}
 	l.Row(row)
@@ -238,50 +294,51 @@ func summary(a coreapi.Account, locale string, now time.Time) string {
 	return strings.Join(parts, " · ")
 }
 
-func note(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(widget.Of(c).Secondary)
+func note(text string) ui.Element {
+	return ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(widget.Of().Secondary))
 }
 
 // Windows 画各个额度窗口（同手机版 QuotaControls 的 QuotaWindows）：名字、已用比例、细进度条、什么时候重置；
 // 被拒时先说一句，开了额外用量时最后一行。页面和小控件共用。
-func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
+func Windows(s coreapi.QuotaSnapshot, now time.Time) {
+	c := ui.Current()
 	s = s.At(now)
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 		if s.Blocked {
 			text := locales.AccountsBlocked()
 			if r := acct.ResetText(s.BlockedUntil, now); r != "" {
 				text = locales.AccountsBlockedUntil(r)
 			}
-			widget.InlineError(c, text)
+			widget.InlineError(text)
 		}
 		for _, w := range s.Windows {
-			line(c, w.LabelIn(c.Locale()), acct.WindowUsageLabel(w), w.Ratio(), w.Severity, acct.ResetText(w.ResetsAt, now))
+			line(w.LabelIn(c.Locale()), acct.WindowUsageLabel(w), w.Ratio(), w.Severity, acct.ResetText(w.ResetsAt, now))
 		}
 		if e := s.Extra; e != nil && e.Enabled {
 			d := acct.FormatExtra(*e, s.Subscription)
-			line(c, d.Label, d.Value, d.Used, coreapi.SeverityNormal, d.Detail)
+			line(d.Label, d.Value, d.Used, coreapi.SeverityNormal, d.Detail)
 		}
 	})
 }
 
-func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severity, detail string) {
-	k := widget.Of(c)
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.WeightItemTitle).FontFeatures("tnum").TextColor(Color(k, sev, k.Text)).SingleLine().Shrink(0)
+func line(label, value string, used *float64, sev coreapi.Severity, detail string) {
+	k := widget.Of()
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(value).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.FontFeatures("tnum"), style.TextColor(Color(k, sev, k.Text)), style.SingleLine(true), style.NoShrink(true))
 		})
 		if used != nil {
-			widget.ProgressBar(c, float32(*used), Color(k, sev, k.Primary), label).Margin(5, 0, 0, 0)
+			widget.ProgressBar(float32(*used), Color(k, sev, k.Primary), label).Style(style.Margin(5, 0, 0, 0))
 		}
 		if detail != "" {
-			note(c, detail).Margin(3, 0, 0, 0)
+			note(detail).Style(style.Margin(3, 0, 0, 0))
 		}
 	})
 }
 
 // Color 是紧张程度的颜色：紧张用 StatusError，要注意用 StatusWarning，平时用 normal（未传时用 StatusNeutral）。
-func Color(k *widget.Colors, sev coreapi.Severity, normal ui.Color) ui.Color {
+func Color(k *widget.Colors, sev coreapi.Severity, normal style.Color) style.Color {
 	switch sev {
 	case coreapi.SeverityCritical:
 		return widget.StatusColor(k, widget.StatusError)

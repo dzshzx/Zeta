@@ -11,6 +11,7 @@ import (
 // loadState 管配置子页首次读取与重试的状态：用单飞槽挡住晚到的旧请求，首次失败原地留错和重试，
 // 已有数据时再读失败走弹窗提示，不抹掉已有列表。
 type loadState struct {
+	received uint64 // 成功接受的新数据次数，用于更新当前页的列表
 	slot     *async.Slot
 	writeGen uint64
 	loaded   bool
@@ -37,6 +38,7 @@ func (s *loadState) replace(p *Page) (inView func() bool, reportErr func() bool)
 }
 
 func (s *loadState) succeed() {
+	s.received++
 	s.loaded = true
 	s.err = ""
 }

@@ -7,14 +7,15 @@ import (
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestMenuButtonPopupGap(t *testing.T) {
-	tt := tester.New(func(c *ui.Context) {
-		ui.Box(c).Fill().Padding(40).Children(func() {
-			MenuButton(c, func(tr ui.Element) {
-				tr.Label("打开菜单").Size(80, 32)
+	tt := tester.New(t, func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(40)).Children(func() {
+			MenuButton(func(tr ui.Element) {
+				tr.Label("打开菜单").Style(s.Width(80), s.Height(32))
 			}, func(m *Menu) {
 				m.Item("第一项")
 				m.Item("第二项")
@@ -43,10 +44,10 @@ func TestMenuButtonPopupGap(t *testing.T) {
 }
 
 func TestMenuEntryOnAccessibility(t *testing.T) {
-	tt := tester.New(func(c *ui.Context) {
-		ui.Box(c).Fill().Padding(40).Children(func() {
-			MenuButton(c, func(tr ui.Element) {
-				tr.Label("更多").Size(40, 32)
+	tt := tester.New(t, func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(40)).Children(func() {
+			MenuButton(func(tr ui.Element) {
+				tr.Label("更多").Style(s.Width(40), s.Height(32))
 			}, func(m *Menu) {
 				m.Add(Entry{Label: "已配置项", On: true})
 				m.Add(Entry{Label: "普通项"})
@@ -79,8 +80,8 @@ func TestMenuEntryOnAccessibility(t *testing.T) {
 }
 
 func TestGroupClickableAndPlainRowAlign(t *testing.T) {
-	tt := tester.New(func(c *ui.Context) {
-		Group(c, "", "", func(l *List) {
+	tt := tester.New(t, func() {
+		Group("", "", func(l *List) {
 			l.Row(Row{Title: "可点击项", OnClick: func() {}})
 			l.Row(Row{Title: "只读项"})
 		})
@@ -112,10 +113,10 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 	query := "abc"
 	secret := "123456"
 	show := false
-	tt := tester.New(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Padding(80, 20, 20, 20).Gap(16).Children(func() {
-			SearchField(c, &query, "搜索")
-			PasswordInput(c, "pw", &secret, &show, "密钥", "输入密钥", false)
+	tt := tester.New(t, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(80, 20, 20, 20), s.Gap(16)).Children(func() {
+			SearchField(&query, "搜索")
+			PasswordInput("pw", &secret, &show, "密钥", "输入密钥", false)
 		})
 	}, 400, 300)
 	tt.Frame()
@@ -124,7 +125,7 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 	if !ok {
 		t.Fatalf("未找到清除按钮：%q", tt.Texts())
 	}
-	tt.Move(clearBtn.X+clearBtn.W/2, clearBtn.Y+clearBtn.H/2)
+	tt.MoveTo(ui.Point{X: clearBtn.X + clearBtn.W/2, Y: clearBtn.Y + clearBtn.H/2})
 	tt.Advance(time.Second)
 	// 清除键居中在 34px 搜索框内，顶距搜索框外沿 5 DIP；气泡应明确高于搜索框顶边（clearBtn.Y - 5）。
 	boxTop := clearBtn.Y - 5
@@ -150,10 +151,10 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 }
 
 func TestTooltipExtraGap(t *testing.T) {
-	tt := tester.New(func(c *ui.Context) {
-		ui.Box(c).Fill().Padding(80).Children(func() {
-			b := ui.ButtonBase(c).Label("操作").Size(80, 32)
-			Tooltip(c, b, "额外留白提示", 8)
+	tt := tester.New(t, func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(80)).Children(func() {
+			b := ui.ButtonBase().Label("操作").Style(s.Width(80), s.Height(32))
+			Tooltip(b, "额外留白提示", 8)
 		})
 	}, 400, 300)
 	tt.Frame()
@@ -162,7 +163,7 @@ func TestTooltipExtraGap(t *testing.T) {
 	if !ok {
 		t.Fatal("未找到操作按钮")
 	}
-	tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+	tt.MoveTo(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
 	tt.Advance(time.Second)
 	tip, ok := tt.Find("额外留白提示")
 	if !ok {
@@ -180,16 +181,16 @@ func TestFixedHeightControlsIgnoreLineHeight(t *testing.T) {
 	sel := 0
 	value, secret, show := "值", "123456", false
 	var copiedAt time.Time
-	tt := tester.New(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Gap(10).AlignItems(ui.Start).Children(func() {
-			SmallButton(c, "小按钮")
-			SmallButton(c, "高小按钮", ButtonHeight(ControlLG))
-			DialogButton(c, "大按钮", Plain)
-			CopyButton(c, &copiedAt, "复制", "文字", true)
-			Segmented(c, "seg", "分段", &sel, "甲", "乙")
-			Dropdown(c, ui.ButtonBase(c), "下拉值")
-			Input(c, &value).Label("单行")
-			PasswordInput(c, "pw", &secret, &show, "密钥", "", false)
+	tt := tester.New(t, func() {
+		ui.Column().Style(s.Padding(20), s.Gap(10), s.Align(s.Start)).Children(func() {
+			SmallButton("小按钮")
+			SmallButton("高小按钮", ButtonHeight(ControlLG))
+			DialogButton("大按钮", Plain)
+			CopyButton(&copiedAt, "复制", "文字", true)
+			Segmented("seg", "分段", &sel, "甲", "乙")
+			Dropdown(ui.ButtonBase(), "下拉值")
+			Input(&value).Label("单行")
+			PasswordInput("pw", &secret, &show, "密钥", "", false)
 		})
 	}, 600, 600)
 	tt.Frame()
@@ -200,12 +201,91 @@ func TestFixedHeightControlsIgnoreLineHeight(t *testing.T) {
 		{"小按钮", ControlSM}, {"高小按钮", ControlLG}, {"大按钮", ControlMD}, {"复制", ControlSM},
 		{"甲", ControlSM - 4}, {"下拉值", 30}, {"单行", ControlLG}, {"密钥", ControlLG}, {locales.AccountsRelayShowKey(), ControlLG},
 	} {
-		got, ok := tt.Access(want.name)
+		got, ok := tt.AccessNamed(want.name)
 		if !ok {
 			t.Fatalf("找不到 %s：%q", want.name, tt.Texts())
 		}
 		if math.Abs(float64(got.Bounds.H-want.h)) > 0.5 {
 			t.Errorf("%s 高 %.1f，应为 %.1f", want.name, got.Bounds.H, want.h)
 		}
+	}
+}
+
+// 编辑框在挂载后继续跟随业务字段。外部回填不会触发用户输入的 OnChange 或抢走键盘焦点。
+func TestFormFieldTracksModelAndSubmits(t *testing.T) {
+	var draft, submitted string
+	changes := 0
+	tt := tester.New(t, func() {
+		Input(&draft).OnChange(func() { changes++ }).OnSubmit(func() { submitted = draft }).
+			Label("地址").AutoFocus()
+	}, 280, 90)
+	tt.Type("host")
+	tt.Key(0, ui.KeyEnter)
+	if draft != "host" || submitted != "host" || changes == 0 {
+		t.Fatalf("输入或提交未写回字段，draft=%q, submitted=%q, changes=%d", draft, submitted, changes)
+	}
+	before := changes
+	tester.Update(tt, func() { draft = "new host" })
+	field, ok := tt.AccessByRole(ui.RoleTextField, "地址")
+	if !ok || field.Value != draft || changes != before || !tt.Focused("地址") {
+		t.Fatalf("回填后输入框值=%q，用户编辑次数=%d，焦点=%v", field.Value, changes, tt.Focused("地址"))
+	}
+}
+
+// 布局只挂载一次，复制按钮仍须在点击、再次点击和超时时逐次切换反馈。
+func TestCopyFeedbackUsesWindowClock(t *testing.T) {
+	var copiedAt time.Time
+	tt := tester.New(t, func() { CopyButton(&copiedAt, "复制内容", "要复制的文本", true) }, 220, 80)
+	if err := tt.Click("复制内容"); err != nil {
+		t.Fatal(err)
+	}
+	shown := locales.CommonCopied()
+	if got := tt.Clipboard(); got != "要复制的文本" || !tt.HasText(shown) {
+		t.Fatalf("点击后剪贴板=%q，按钮文字=%q", got, tt.Texts())
+	}
+	tt.Advance(time.Second)
+	if err := tt.Click(shown); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText(shown) {
+		t.Fatalf("第二次复制后反馈提前消失，按钮文字=%q", tt.Texts())
+	}
+	tt.Advance(copiedFeedback)
+	if !tt.HasText("复制内容") || tt.HasText(shown) {
+		t.Fatalf("复制反馈到期后按钮文字=%q", tt.Texts())
+	}
+}
+
+// 分段和开关由原生控件处理键盘与点击，用户回调读取刚选中的值。程序回填只改变控件状态。
+func TestChoiceControlsTrackModel(t *testing.T) {
+	selected, chosen := 0, -1
+	toggle, toggles := false, 0
+	tt := tester.New(t, func() {
+		ui.Column().Children(func() {
+			Segmented("mode", "模式", &selected, "甲", "乙").OnChange(func() { chosen = selected })
+			Card(func(l *List) {
+				l.SwitchRow("enable", "启用", "", &toggle, false).OnChange(func() { toggles++ })
+			})
+		})
+	}, 320, 160)
+	if err := tt.Click("甲"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyRight)
+	if selected != 1 || chosen != 1 {
+		t.Fatalf("键盘选择后索引=%d，回调读到=%d", selected, chosen)
+	}
+	if err := tt.Click("启用"); err != nil {
+		t.Fatal(err)
+	}
+	if !toggle || toggles != 1 {
+		t.Fatalf("点击开关后值=%v，回调运行 %d 次", toggle, toggles)
+	}
+	tester.Update(tt, func() { selected, toggle = 0, false })
+	first, foundRadio := tt.AccessByRole(ui.RoleRadio, "甲")
+	sw, foundSwitch := tt.AccessByRole(ui.RoleSwitch, "启用")
+	if !foundRadio || !first.Checked || !foundSwitch || sw.Checked || chosen != 1 || toggles != 1 {
+		t.Fatalf("回填后单选=%v，开关=%v，用户选中的索引=%d，开关回调次数=%d", first.Checked, sw.Checked, chosen, toggles)
 	}
 }

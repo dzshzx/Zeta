@@ -44,7 +44,7 @@ func (f *fixture) drain(q *[]func()) {
 		*q = (*q)[1:]
 		fn()
 	}
-	f.tt.Frame()
+	f.refresh()
 }
 
 func take(t *testing.T, q *[]func()) func() {
@@ -90,14 +90,14 @@ func TestLateToolsDroppedWhenOpeningProjectServer(t *testing.T) {
 		t.Fatal("切到 project 服务器后 toolsBusy 应重置为 false")
 	}
 	alphaTools()
-	f.tt.Frame()
+	f.refresh()
 	if f.tt.HasText("alpha-tool") {
 		t.Errorf("project 服务器页上出现了 alpha 晚到的工具：%q", f.tt.Texts())
 	}
 }
 
 func shown(f *fixture, text string) bool {
-	f.tt.Frame()
+	f.refresh()
 	if f.tt.HasText(text) {
 		return true
 	}
@@ -346,7 +346,7 @@ func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
 		t.Fatal("闲置超时保存期间应置灰")
 	}
 	save()
-	f.tt.Frame()
+	f.refresh()
 	if f.controlDisabled(locales.ClaudecfgIdleTimeout()) {
 		t.Fatal("闲置超时保存完成后应恢复可用")
 	}

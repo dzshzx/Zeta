@@ -3,6 +3,8 @@ package ui
 import (
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -71,6 +73,13 @@ func TestSettingsAndSearchShortcuts(t *testing.T) {
 	if f.app.query != "登录" {
 		t.Fatalf("Ctrl+K 以后打的字进了 %q", f.app.query)
 	}
+	// 刷新搜索结果时输入框仍然接收键盘输入。
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "new", Title: "登录日志"}}})
+	tester.Refresh(f.tt)
+	f.tt.Type("页")
+	if f.app.query != "登录页" {
+		t.Fatalf("会话列表更新后继续输入，搜索框里是 %q", f.app.query)
+	}
 }
 
 func TestSidebarCollapses(t *testing.T) {
@@ -119,5 +128,5 @@ func (f *chatFixture) reportSession(id string) {
 			f.link().Push(`{"type":"conv.state","conv":"` + c.Conv() + `","session":"` + id + `"}`)
 		}
 	}
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 }

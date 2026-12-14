@@ -65,7 +65,7 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	app.now = func() time.Time { return now }
 	app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: f.updates, Prefs: s}
 	h.Start()
-	f.fixture = &fixture{devices: d, hub: h, app: app, tt: tester.New(app.View, uitest.WindowWidth, 860)}
+	f.fixture = &fixture{devices: d, hub: h, app: app, tt: tester.NewWith(t, app.View, uitest.WindowWidth, 860, ui.TesterOptions{Now: time.Now()})}
 	return f
 }
 
@@ -120,7 +120,7 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 	case c.Method == "conv.quota":
 		return json.RawMessage(`{"rate_limits_available":true}`), nil
 	case c.Method == "quota.get", c.Method == "quota.usage":
-		at := time.Now() // 额度按 Tester 的时钟（起时的真实时刻）看
+		at := time.Now() // 测试窗口和额度应答使用同一时钟
 		updated := at
 		if c.Method == "quota.get" {
 			updated = at.Add(-5 * time.Minute) // 主机存着的数已陈旧，触发向进程问一次最新额度
@@ -188,7 +188,7 @@ func TestSettingsPage(t *testing.T) {
 
 	// 有新版本时「关于」标出来，点进关于页能更新
 	f.updates.available = true
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "有新版本 0.9.0")
 	f.click(t, "关于")
 	if f.app.page != pageAbout {
@@ -281,7 +281,7 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	f.ensureServe(t)
 	f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet"}`)
 	x := f.withHosts(t, "box")[0]
-	f.tt.SetSize(uitest.WindowWidth, 1800)
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
 	if f.app.page != pageDevice || f.app.device != x.ID {
@@ -354,7 +354,7 @@ func TestUpdateNotice(t *testing.T) {
 	f := newFixture(t)
 	f.app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: &fakeUpdates{available: true}, Prefs: f.hub.Settings()}
 	f.app.ShowUpdate("0.9.0")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "Zeta 0.9.0 已发布，可在设置中更新", "查看")
 	f.click(t, "查看")
 	if f.app.page != pageAbout {
@@ -362,7 +362,7 @@ func TestUpdateNotice(t *testing.T) {
 	}
 	f.notSee(t, "Zeta 0.9.0 已发布，可在设置中更新")
 	f.app.ShowUpdate("0.9.0")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.clickButton(t, "关闭提示", 0)
 	f.tt.Frame()
 	f.notSee(t, "Zeta 0.9.0 已发布，可在设置中更新")
@@ -373,7 +373,7 @@ func TestUpdateBarCloseTooltipAndHeight(t *testing.T) {
 	f := newFixture(t)
 	f.app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: &fakeUpdates{available: true}, Prefs: f.hub.Settings()}
 	f.app.ShowUpdate("0.9.0")
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	viewBtn, ok := f.tt.AccessByRole(ui.RoleButton, "查看")
 	if !ok {
@@ -387,7 +387,7 @@ func TestUpdateBarCloseTooltipAndHeight(t *testing.T) {
 		t.Errorf("updateBar 按钮高度不一致：查看=%.1f 关闭=%.1f（期望 %.0f）", viewBtn.Bounds.H, closeBtn.Bounds.H, widget.ControlMD)
 	}
 
-	f.tt.Move(closeBtn.Bounds.X+closeBtn.Bounds.W/2, closeBtn.Bounds.Y+closeBtn.Bounds.H/2)
+	f.tt.MoveTo(ui.Point{X: closeBtn.Bounds.X + closeBtn.Bounds.W/2, Y: closeBtn.Bounds.Y + closeBtn.Bounds.H/2})
 	f.tt.Advance(time.Second)
 	tip, ok := f.tt.AccessByRole(ui.RoleTooltip, "")
 	if !ok {

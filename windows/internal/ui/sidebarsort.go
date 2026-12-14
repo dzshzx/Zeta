@@ -9,13 +9,15 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // 侧栏的全局手动排序拖动（与移动端 SessionReorderState 对齐，排法在 hub/order.go）：
 // 列表固定分「置顶 / 对话」两组，按 Rank 降序（新会话默认在最上面），常态下用鼠标左键按住一行拖动超过阈值即进入重排：
-// 原行在列表里保留透明占位，被拖会话以浮起卡片跟随指针移动；其他行按连续纵坐标实时让位（配合 ListState.MoveAnimation 平滑过渡），
+// 原行在列表里保留透明占位，被拖会话以浮起卡片跟随指针移动；其他行按连续纵坐标实时让位（配合 ListElement.MoveAnimation 平滑过渡），
 // 支持同组换位、跨组拖进置顶区或拖回对话区，拖近列表顶/底边缘时自动滚动；松手即按预览位置提交，按 Esc 或取消按下则还原。
 
 const (
@@ -60,8 +62,10 @@ type sortLayout struct {
 }
 
 type sidebarSort struct {
-	scroll   ui.ScrollState
-	listRect ui.Rect
+	scroll     *ui.ScrollState
+	list       ui.Element
+	stopScroll func()
+	listRect   ui.Rect
 
 	// 实测高度缓存（来自 LayoutBounds().H，不受 MoveAnimation 垂直滑行偏移干扰），
 	// 用于在动画滑行期间也能按预览顺序 + scroll.Y 瞬间算出无漂移的稳定槽位坐标。
@@ -78,11 +82,10 @@ type sidebarSort struct {
 	viewAllHosts   bool
 	viewBackend    string
 
-	// pending：主鼠标键按在某行上但位移尚未超过阈值。
-	pending    bool
+	// pendingKey 是主鼠标键按下且位移尚未超过阈值的行。
 	pendingKey string
-	pendingDX  float32
-	pendingDY  float32
+	pressAt    ui.Point
+	pressY     float32 // 按下位置在列表布局中的纵坐标，不包含正在滑行的位移
 
 	// active：已正式进入拖拽重排态。
 	active            bool
@@ -107,14 +110,10 @@ type sidebarSort struct {
 	rowHeight   float32 // 被拖行高度
 	lastTick    time.Time
 
-	dragMoved     bool
-	finishPending bool
-	activeSeen    bool
 	suppressClick string
 	// dismissedKey 记录被 Esc 或外部刷新强制取消时仍按住的行 key：
 	// 在该物理按压松手或系统取消前忽略其后续移动，松手时拦截误点击。
-	dismissedKey  string
-	dismissedSeen bool
+	dismissedKey string
 }
 
 func (a *App) canDrag() bool {
@@ -131,16 +130,6 @@ func groupHeaderKey(kind hub.SessionGroupKind) string {
 func (s *sidebarSort) dragging() bool { return s.active }
 
 func (s *sidebarSort) isDragging(key string) bool { return s.active && s.key == key }
-
-func (s *sidebarSort) beginFrame(listRect ui.Rect) {
-	s.listRect = listRect
-	if s.rowHeights == nil {
-		s.rowHeights = map[string]float32{}
-	}
-	s.dragMoved = false
-	s.finishPending = false
-	s.suppressClick = ""
-}
 
 func (s *sidebarSort) recordPrefixHeight(h float32) {
 	if h > 0 {
@@ -306,95 +295,92 @@ func (s *sidebarSort) displayGroups(source []hub.SessionGroup) []hub.SessionGrou
 }
 
 // trackRow 挂在每条可拖动的会话行上，驱动按下、越阈值起拖、移动、释放与取消的状态流转。
-func (s *sidebarSort) trackRow(row ui.Element, item hostlink.Session, pinned bool) {
-	key := hub.Key(item)
-	dx, dy, held := row.Dragged()
-	canceled := row.PressCanceled()
-	rb := row.LayoutBounds()
-	s.recordRowHeight(key, rb.H)
-
-	// 刚被 Esc 或外部刷新中断的物理按压：在松手或系统取消前忽略残留移动，松手时拦截误点击。
-	if s.dismissedKey != "" {
-		if key == s.dismissedKey {
-			s.dismissedSeen = true
-			switch {
-			case canceled:
-				s.dismissedKey = ""
-			case held:
-				// 保持拦截直到物理松手。
-			default:
-				s.dismissedKey = ""
-				s.suppressClick = key
-			}
-			return
+func (s *sidebarSort) trackRow(row ui.Element, item func() sideRow, a *App) {
+	key := item().key
+	size := row.Size()
+	ui.Watch(size.Get, func(sz, _ ui.Size) { s.recordRowHeight(key, sz.Height) })
+	ui.OnCleanup(func() {
+		if s.key == key || s.pendingKey == key {
+			s.cancel()
 		}
-		if held {
+		if s.dismissedKey == key {
 			s.dismissedKey = ""
 		}
-	}
-
-	if s.active {
-		if s.key != key {
+	})
+	row.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 || !s.list.Valid() {
 			return
 		}
-		s.activeSeen = true
-		if rb.H > 0 {
-			s.rowHeight = rb.H
-		}
-		switch {
-		case canceled:
-			s.cancel()
-		case held:
-			if dy != 0 {
-				s.pointerY += dy
-				s.dragMoved = true
+		s.listRect = s.list.LayoutBounds()
+		switch ev.Kind {
+		case ui.PointerPress:
+			s.suppressClick, s.dismissedKey = "", ""
+			it := item()
+			if !it.movable || it.session.ID == "" {
+				return
 			}
-		default:
-			// 松手：屏蔽本帧同一行的 Clicked，并在列表构建完成后提交。
-			s.suppressClick = key
-			s.finishPending = true
+			s.pendingKey = key
+			s.pressAt = ev.Window
+			rb := row.LayoutBounds()
+			s.grabOffsetY = clampFloat(ev.Y, 0, rb.H)
+			s.pressY = rb.Y - s.listRect.Y + s.grabOffsetY
+			s.pointerY = s.pressY
+		case ui.PointerMove:
+			if s.dismissedKey == key {
+				return
+			}
+			if s.pendingKey == key {
+				dx, dy := ev.Window.X-s.pressAt.X, ev.Window.Y-s.pressAt.Y
+				if dx*dx+dy*dy < sortDragThreshold*sortDragThreshold {
+					return
+				}
+				it := item()
+				if !s.startActive(it.session, it.pinnedGroup, row.LayoutBounds()) {
+					s.pendingKey = ""
+					return
+				}
+				a.sideList.MoveAnimation(sidebarMoveAnim)
+			}
+			if s.key != key {
+				return
+			}
+			s.pointerY = s.pressY + ev.Window.Y - s.pressAt.Y
+			s.updatePlacement()
+			s.scheduleEdgeScroll()
+			viewstate.Refresh()
+		case ui.PointerRelease:
+			if s.dismissedKey == key {
+				s.suppressRelease(key)
+				s.dismissedKey = ""
+				return
+			}
+			if s.key == key {
+				s.suppressRelease(key)
+				s.pointerY = s.pressY + ev.Window.Y - s.pressAt.Y
+				s.updatePlacement()
+				s.finish(a)
+				viewstate.Refresh()
+			} else if s.pendingKey == key {
+				s.pendingKey = ""
+			}
+		case ui.PointerCancel:
+			if s.pendingKey == key || s.key == key {
+				s.cancel()
+				viewstate.Refresh()
+			}
+			s.dismissedKey = ""
 		}
-		return
-	}
+	})
+}
 
-	if s.pending && s.pendingKey == key {
-		s.activeSeen = true
-		if canceled || !held {
-			s.clearPending()
-			return
+// mygo 在同一次松手事件里先发 PointerRelease，再决定是否发 OnClick。
+func (s *sidebarSort) suppressRelease(key string) {
+	s.suppressClick = key
+	ui.Current().Post(func() {
+		if s.suppressClick == key {
+			s.suppressClick = ""
 		}
-		s.pendingDX += dx
-		s.pendingDY += dy
-		if dy != 0 {
-			s.pointerY += dy
-		}
-	} else {
-		if !held || s.pending || item.ID == "" {
-			return
-		}
-		// 新按下某一行：根据当前局部指针与本帧位移反推按下瞬间的 grabOffsetY。
-		_, py, _ := row.PointerPosition()
-		grabY := py - dy
-		if rb.H > 0 {
-			grabY = clampFloat(grabY, 0, rb.H)
-		}
-		s.pending = true
-		s.pendingKey = key
-		s.pendingDX = dx
-		s.pendingDY = dy
-		s.grabOffsetY = grabY
-		s.rowHeight = rb.H
-		s.pointerY = (rb.Y - s.listRect.Y) + py
-		s.activeSeen = true
-	}
-
-	if s.pendingDX*s.pendingDX+s.pendingDY*s.pendingDY >= sortDragThreshold*sortDragThreshold {
-		if s.startActive(item, pinned, rb) {
-			s.dragMoved = true
-		} else {
-			s.clearPending()
-		}
-	}
+	})
 }
 
 func (s *sidebarSort) startActive(item hostlink.Session, pinned bool, rb ui.Rect) bool {
@@ -407,7 +393,7 @@ func (s *sidebarSort) startActive(item hostlink.Session, pinned bool, rb ui.Rect
 	if idx < 0 {
 		return false
 	}
-	s.clearPending()
+	s.pendingKey = ""
 	s.active = true
 	s.session = item
 	s.key = key
@@ -437,28 +423,19 @@ func (s *sidebarSort) startActive(item hostlink.Session, pinned bool, rb ui.Rect
 	return true
 }
 
-func (s *sidebarSort) clearPending() {
-	s.pending = false
-	s.pendingKey = ""
-	s.pendingDX = 0
-	s.pendingDY = 0
-}
-
 // dismiss 用于 Esc 或外部状态切换导致的中断：在物理左键松开前屏蔽同一按压，避免重新起拖或松手误点击。
 func (s *sidebarSort) dismiss() {
 	switch {
 	case s.active && s.key != "":
 		s.dismissedKey = s.key
-		s.dismissedSeen = true
-	case s.pending && s.pendingKey != "":
+	case s.pendingKey != "":
 		s.dismissedKey = s.pendingKey
-		s.dismissedSeen = true
 	}
 	s.cancel()
 }
 
 func (s *sidebarSort) cancel() {
-	s.clearPending()
+	s.pendingKey = ""
 	s.active = false
 	s.session = hostlink.Session{}
 	s.key = ""
@@ -477,40 +454,37 @@ func (s *sidebarSort) cancel() {
 	s.grabOffsetY = 0
 	s.rowHeight = 0
 	s.lastTick = time.Time{}
-	s.dragMoved = false
-	s.finishPending = false
+	if s.stopScroll != nil {
+		s.stopScroll()
+		s.stopScroll = nil
+	}
 }
 
-// afterList 在 ui.List 完成本帧所有可见行构建后执行：处理槽位更新、松手提交或清场，并在刚进入边缘区时预约下一滚动帧。
-func (s *sidebarSort) afterList(c *ui.Context, a *App) {
-	if s.pending && !s.activeSeen {
-		s.clearPending()
-	}
-	if !s.active {
-		return
-	}
-	if !s.activeSeen {
-		s.cancel()
-		c.Invalidate()
-		return
-	}
-	if s.finishPending {
-		s.updatePlacement()
-		s.finish(c, a)
-		return
-	}
-	if s.dragMoved {
-		if s.updatePlacement() {
-			c.Invalidate()
+// 拖进列表边缘后继续滚动。退出热区、放开鼠标或卸载侧栏时撤掉下一次回调。
+func (s *sidebarSort) scheduleEdgeScroll() {
+	if s.edgeScrollDir() == 0 {
+		if s.stopScroll != nil {
+			s.stopScroll()
+			s.stopScroll = nil
 		}
-		if s.edgeScrollDir() != 0 {
-			c.After(sortEdgeScrollTick)
-		}
+		s.lastTick = time.Time{}
+		return
 	}
+	if s.stopScroll != nil {
+		return
+	}
+	s.stopScroll = ui.Current().After(sortEdgeScrollTick, func() {
+		s.stopScroll = nil
+		if s.stepEdgeScroll() {
+			s.updatePlacement()
+			viewstate.Refresh()
+			s.scheduleEdgeScroll()
+		}
+	})
 }
 
 func (s *sidebarSort) edgeScrollDir() float32 {
-	if !s.active || s.finishPending || s.listRect.H <= 0 || s.scroll.MaxY <= 0 {
+	if !s.active || s.scroll == nil || s.listRect.H <= 0 || s.scroll.MaxY() <= 0 {
 		return 0
 	}
 	zone := min(sortEdgeScrollZone, s.listRect.H/3)
@@ -520,18 +494,17 @@ func (s *sidebarSort) edgeScrollDir() float32 {
 	topGap := zone - s.pointerY
 	bottomGap := s.pointerY - (s.listRect.H - zone)
 	switch {
-	case topGap > 0 && s.scroll.Y > 0:
+	case topGap > 0 && s.scroll.Y() > 0:
 		return -clampFloat(topGap/zone, 0, 1)
-	case bottomGap > 0 && s.scroll.Y < s.scroll.MaxY:
+	case bottomGap > 0 && s.scroll.Y() < s.scroll.MaxY():
 		return clampFloat(bottomGap/zone, 0, 1)
 	default:
 		return 0
 	}
 }
 
-// stepEdgeScroll 须在 ui.List(...).TrackScroll(&a.sort.scroll) 之前调用，确保新偏移被本帧列表布局消费；
-// 同一帧的多 pass 复用相同的 c.Now()，通过 !now.After(s.lastTick) 防止重复步进。
-func (s *sidebarSort) stepEdgeScroll(c *ui.Context) bool {
+func (s *sidebarSort) stepEdgeScroll() bool {
+	c := ui.Current()
 	dir := s.edgeScrollDir()
 	if dir == 0 {
 		s.lastTick = time.Time{}
@@ -549,16 +522,15 @@ func (s *sidebarSort) stepEdgeScroll(c *ui.Context) bool {
 	}
 	s.lastTick = now
 	step := clampFloat(dir*sortEdgeScrollMaxV*dt, -sortEdgeMaxStep, sortEdgeMaxStep)
-	nextY := clampFloat(s.scroll.Y+step, 0, s.scroll.MaxY)
-	if math.Abs(float64(nextY-s.scroll.Y)) < 0.25 {
+	nextY := clampFloat(s.scroll.Y()+step, 0, s.scroll.MaxY())
+	if math.Abs(float64(nextY-s.scroll.Y())) < 0.25 {
 		return false
 	}
-	s.scroll.Y = nextY
-	c.After(sortEdgeScrollTick)
+	s.scroll.ScrollTo(s.scroll.X(), nextY)
 	return true
 }
 
-func (s *sidebarSort) finish(c *ui.Context, a *App) {
+func (s *sidebarSort) finish(a *App) {
 	active := s.session
 	wasPinned, wasIndex := s.origPinned, s.origIndex
 	finalPinned, finalIndex := s.curPinned, s.curIndex
@@ -567,7 +539,6 @@ func (s *sidebarSort) finish(c *ui.Context, a *App) {
 		finalGroup = s.previewPinned
 	}
 	s.cancel()
-	c.Invalidate()
 	if finalPinned == wasPinned && finalIndex == wasIndex {
 		return
 	}
@@ -586,11 +557,11 @@ func (s *sidebarSort) finish(c *ui.Context, a *App) {
 }
 
 // slotLayout 基于预览列表、scroll.Y 与各行实测高度计算每个槽位的逻辑纵坐标区间，
-// 不受 ListState.MoveAnimation 视觉滑行偏移影响，且复用切片零堆分配。
+// 不受 ListElement.MoveAnimation 视觉滑行偏移影响，且复用切片零堆分配。
 func (s *sidebarSort) slotLayout() sortLayout {
 	s.layoutSessions = s.layoutSessions[:0]
 	var layout sortLayout
-	y := s.prefixHeight() - s.scroll.Y
+	y := s.prefixHeight() - s.scroll.Y()
 	if len(s.previewPinnedKeys) > 0 {
 		y += s.headerHeight(true)
 		for i, k := range s.previewPinnedKeys {
@@ -777,7 +748,7 @@ func (s *sidebarSort) floatingTopY() float32 {
 	minTop := sortRowMarginY
 	// 列表停在最顶上时，为首组标题（「置顶」或「对话」）留出空间，避免浮起卡片盖住分组标题，
 	// 拖进置顶区时可一眼看到「置顶」字样与正下方的浮起卡片（对齐移动端 headerReservePx）。
-	if s.scroll.Y <= 0.5 {
+	if s.scroll.Y() <= 0.5 {
 		minTop = max(minTop, s.prefixHeight()+s.headerHeight(true)+sortRowMarginY+2)
 	}
 	if s.listRect.H <= 0 {
@@ -791,38 +762,31 @@ func (s *sidebarSort) floatingTopY() float32 {
 	return clampFloat(top, minTop, maxTop)
 }
 
-func (a *App) groupTitle(c *ui.Context, kind hub.SessionGroupKind, title string, first, movable bool) {
+func (a *App) groupTitle(kind hub.SessionGroupKind, title string, first, movable bool) {
 	// 将 first 编入内层节点键，避免置顶组有无切换首帧用上一帧旧规格的 LayoutBounds 污染高度缓存。
-	header := ui.Box(c.Key(fmt.Sprintf("%s:%t", groupHeaderKey(kind), first))).Margin(0, 10).Padding(sectionTopPadding(first), 10, 4, 10)
+	header := ui.Box().Key(fmt.Sprintf("%s:%t", groupHeaderKey(kind), first)).Style(style.Margin(0, 10), style.Padding(sectionTopPadding(first), 10, 4, 10))
 	if movable {
-		a.sort.recordHeaderHeight(first, header.LayoutBounds().H)
+		sz := header.Size()
+		ui.Watch(sz.Get, func(size, _ ui.Size) { a.sort.recordHeaderHeight(first, size.Height) })
 	}
 	header.Children(func() {
-		widget.SectionHeading(c, title)
+		widget.SectionHeading(title)
 	})
 }
 
-func (a *App) draggedSessionOverlay(c *ui.Context) {
-	if !a.sort.active {
-		return
-	}
-	k := widget.Of(c)
-	s := a.sort.session
-	current := a.showing(s)
-	st := a.rowStatus(s, current)
-	draft, hasDraft := a.chat.RowDraft(s)
-	place := a.place(s, false)
-	titleWeight := 0
-	if current {
-		titleWeight = widget.WeightSelected
-	}
-	overlay := ui.Box(c.Key("drag-overlay")).Absolute().Left(0).Right(0).Top(a.sort.floatingTopY()).PassThrough()
-	overlay.Children(func() {
-		card := ui.Row(c.Key("drag-card")).Margin(0, 10).MinHeight(52).Padding(7, 8, 7, 10).Gap(10).
-			AlignItems(ui.Center).Scale(sortDragScale, sortDragScale).PassThrough()
+func (a *App) draggedSessionOverlay() {
+	k := widget.Of()
+	look := ui.NewMemo(viewstate.Bind(func() sessionLook { return a.sessionLook(sideRow{key: a.sort.key, session: a.sort.session}) }))
+	ui.Box().Key("drag-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0),
+		style.Top(viewstate.Bind(func() style.Length { return style.Px(a.sort.floatingTopY()) }))).PassThrough(true).Children(func() {
+		card := ui.Row().Key("drag-card").Style(style.Margin(0, 10), style.MinHeight(52), style.Padding(7, 8, 7, 10),
+			style.Gap(10), style.Align(style.Center), style.Scale(sortDragScale)).PassThrough(true)
 		widget.Shadow(widget.Surface{Shape: widget.ShapeRow, Fill: k.Selected, Edge: k.PopupEdge}.Paint(card), k)
 		card.Children(func() {
-			a.sessionRowBody(c, s, "", "", place, draft, hasDraft, titleWeight, st, false, false, false, false, false, false)
+			ui.DynamicOn(look.Get, func(v sessionLook) {
+				sessionRowText(v)
+				ui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() { sessionMark(v) })
+			})
 		})
 	})
 }

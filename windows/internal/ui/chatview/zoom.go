@@ -26,18 +26,14 @@ type zoom struct {
 	lastX, lastY float32
 }
 
-func (z *zoom) factor() float32 {
+func (z zoom) factor() float32 {
 	if z.scale == 0 {
 		return 1
 	}
 	return z.scale
 }
 
-func (z *zoom) zoomed() bool { return z.factor() > 1 }
-
-func (z *zoom) reset() {
-	z.scale, z.x, z.y, z.dragging = 1, 0, 0, false
-}
+func (z zoom) zoomed() bool { return z.factor() > 1 }
 
 // clamp 把平移量限制在合理范围内，避免把图拖出显示框；未放大时归零。
 func (z *zoom) clamp(fitW, fitH, roomW, roomH float32) {
@@ -68,26 +64,18 @@ func (z *zoom) by(f, px, py, cx, cy float32) {
 	z.scale, z.x, z.y = next, px-cx-next*qx, py-cy-next*qy
 }
 
-func (z *zoom) handle(ev ui.InputEvent, w, h float32) bool {
-	cx, cy := w/2, h/2
+func (z *zoom) pointer(ev ui.PointerEvent, w, h float32) bool {
 	switch ev.Kind {
-	case ui.InputScroll:
-		return z.scroll(ev, cx, cy)
-	case ui.InputZoom:
-		if ev.Scale > 0 {
-			z.by(ev.Scale, ev.X, ev.Y, cx, cy)
-		}
-		return true
-	case ui.InputPointerDown:
-		return z.press(ev, cx, cy)
-	case ui.InputPointerMove:
+	case ui.PointerPress:
+		return z.press(ev, w/2, h/2)
+	case ui.PointerMove:
 		if !z.dragging || ev.Button != 0 {
 			return false
 		}
 		z.x, z.y = z.x+ev.X-z.lastX, z.y+ev.Y-z.lastY
 		z.lastX, z.lastY = ev.X, ev.Y
 		return true
-	case ui.InputPointerUp:
+	case ui.PointerRelease, ui.PointerCancel:
 		was := z.dragging
 		z.dragging = false
 		return was
@@ -95,7 +83,7 @@ func (z *zoom) handle(ev ui.InputEvent, w, h float32) bool {
 	return false
 }
 
-func (z *zoom) scroll(ev ui.InputEvent, cx, cy float32) bool {
+func (z *zoom) scroll(ev ui.ScrollEvent, cx, cy float32) bool {
 	if ev.Precise && ev.Mods&ui.Ctrl == 0 {
 		if !z.zoomed() {
 			return false
@@ -112,7 +100,7 @@ func (z *zoom) scroll(ev ui.InputEvent, cx, cy float32) bool {
 	return true
 }
 
-func (z *zoom) press(ev ui.InputEvent, cx, cy float32) bool {
+func (z *zoom) press(ev ui.PointerEvent, cx, cy float32) bool {
 	if ev.Button != 0 {
 		return false
 	}

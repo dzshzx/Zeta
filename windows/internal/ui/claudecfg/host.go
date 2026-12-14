@@ -10,6 +10,7 @@ import (
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -75,20 +76,37 @@ func (h *Host) loadSettings() {
 	})
 }
 
-// PeerMcpRow 是「跨对话互通（zeta-peers）」：展示本机各工具的安装数量，并提供一键启停与更新。
-func (h *Host) PeerMcpRow(l *widget.List) {
-	c := l.Context()
+// Group 显示主机上的跨对话互通和闲置超时。读到新设置或开始写入时更新控件。
+func (h *Host) Group(title, footer string) {
+	type state struct {
+		peer                            *coreapi.PeerMcpStatus
+		idle                            int
+		ready, idleWorking, peerWorking bool
+	}
+	ui.DynamicOn(viewstate.Bind(func() state {
+		idle, ready := h.currentIdle()
+		return state{h.peerMcp, idle, ready, h.idleWorking, h.peerMcpWorking}
+	}), func(state) {
+		widget.Group(title, footer, func(l *widget.List) {
+			h.peerMcpRow(l)
+			h.idleRow(l)
+		})
+	})
+}
+
+// peerMcpRow 是「跨对话互通（zeta-peers）」：展示本机各工具的安装数量，并提供一键启停与更新。
+func (h *Host) peerMcpRow(l *widget.List) {
 	summary, installed, needsUpdate := peerMcpSummary(h.peerMcp)
 	item(l, locales.ClaudecfgPeerMcp(), summary, func() {
 		on := installed
 		if needsUpdate && installed {
-			widget.SmallButton(c, locales.ClaudecfgClaudeUpdate()).Disabled(h.peerMcpWorking).OnClick(func() {
+			widget.SmallButton(locales.ClaudecfgClaudeUpdate()).Disabled(h.peerMcpWorking).OnClick(viewstate.Action(func() {
 				h.applyPeerMcp(true)
-			})
+			}))
 		}
-		if widget.Switch(c.Key("peer-mcp"), &on).Label(locales.ClaudecfgPeerMcp()).Disabled(h.peerMcp == nil || h.peerMcpWorking).Changed() {
+		widget.Switch(&on).Key("peer-mcp").Label(locales.ClaudecfgPeerMcp()).Disabled(h.peerMcp == nil || h.peerMcpWorking).OnChange(viewstate.Action(func() {
 			h.applyPeerMcp(on)
-		}
+		}))
 	})
 }
 
@@ -156,9 +174,8 @@ func (h *Host) currentIdle() (int, bool) {
 	return 0, false
 }
 
-// IdleRow 是「闲置超时」：存着的值不在几档里时（在别的客户端上设的）也列出来；还没读到时灰着。
-func (h *Host) IdleRow(l *widget.List) {
-	c := l.Context()
+// idleRow 是「闲置超时」：存着的值不在几档里时（在别的客户端上设的）也列出来；还没读到时灰着。
+func (h *Host) idleRow(l *widget.List) {
 	points := slices.Clone(cfg.IdleChoices)
 	selected := -1
 	curIdle, idleReady := h.currentIdle()
@@ -177,7 +194,7 @@ func (h *Host) IdleRow(l *widget.List) {
 		if selected >= 0 && selected < len(labels) {
 			value = labels[selected]
 		}
-		widget.SelectMenuWithValue(c, "idle-timeout", locales.ClaudecfgIdleTimeout(), value, labels, selected, !idleReady || h.idleWorking, func(i int) {
+		widget.SelectMenuWithValue("idle-timeout", locales.ClaudecfgIdleTimeout(), value, labels, selected, !idleReady || h.idleWorking, func(i int) {
 			if h.idleWorking {
 				return
 			}
@@ -201,5 +218,5 @@ func (h *Host) IdleRow(l *widget.List) {
 	})
 }
 
-// Dialogs 是改没成时的提示框；和 IdleRow 画在同一页上。
-func (h *Host) Dialogs(c *ui.Context) { drawNotice(c, &h.notice) }
+// Dialogs 是改没成时的提示框；和主机设置画在同一页上。
+func (h *Host) Dialogs() { drawNotice(&h.notice) }

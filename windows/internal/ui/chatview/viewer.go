@@ -6,12 +6,14 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
-// 全屏看大图：点聊天里的图时列表发出 OpenImages，调用方建一个 Viewer、每帧画在窗口最上层。遮罩铺满窗口，是毛玻璃（Viewer.frost），
+// 全屏看大图：点聊天里的图时列表发出 OpenImages，调用方建一个 Viewer、挂到窗口最上层。遮罩铺满窗口，是毛玻璃（Viewer.frost），
 // 不管外面是浅色深色都用深色配色；在遮罩上点一下（图和按钮以外、标题栏以下，按下松开之间没拖动）关上。打开时图从聊天里被点的那张
 // 放大出来，关上时缩回去（viewermotion.go）。顶上是返回和「第几张 / 共几张」，多张时两边是上一张、下一张（也可以按左右键），
 // 底下是页码圆点、保存和复制。Esc 关上，Ctrl+C 复制，Ctrl+S 另存为；图上右键是复制、另存为、用默认应用打开（存过的还有在文件夹中显示），
@@ -27,13 +29,13 @@ type ViewerWebView interface {
 // Viewer 是一次看大图：看的是哪一组图、第几张。图从发出 OpenImages 的那个列表的缓存里取，不再取一遍。
 type Viewer struct {
 	from *Chat
-	// images 是这一组图，关上后为空。
+	// images 是打开查看器时选中的一组图片。
 	images []items.Image
-	index  int
+	index  *ui.Signal[int]
 	// task 是正在做或刚做完的复制、保存、打开，done 了之后它的 note 写在底栏下面。
 	task *task
 	// zoom 是这一张的缩放和平移（zoom.go），翻页时回到原大。
-	zoom zoom
+	zoom *ui.Signal[zoom]
 	// tap 认遮罩上的一次点击：图所在的框里按在图外面的，和框外面的遮罩上的。
 	tap tap
 	// motion 是开合的动画（viewermotion.go）。at 是这一张上一帧在看大图里的位置（缩放、平移之后，窗口坐标，没有图时是空的）。
@@ -54,15 +56,17 @@ type tap struct {
 
 const tapSlop = 4
 
-func (t *tap) handle(ev ui.InputEvent, onBackdrop bool) bool {
+func (t *tap) handle(ev ui.PointerEvent, onBackdrop bool) bool {
 	switch ev.Kind {
-	case ui.InputPointerDown:
+	case ui.PointerPress:
 		t.armed, t.x0, t.y0 = ev.Button == 0 && ev.Clicks == 1 && onBackdrop, ev.X, ev.Y
-	case ui.InputPointerMove:
+	case ui.PointerMove:
 		if t.armed && max(abs(ev.X-t.x0), abs(ev.Y-t.y0)) > tapSlop {
 			t.armed = false
 		}
-	case ui.InputPointerUp:
+	case ui.PointerCancel:
+		t.armed = false
+	case ui.PointerRelease:
 		hit := t.armed && ev.Button == 0
 		t.armed = false
 		return hit
@@ -72,21 +76,16 @@ func (t *tap) handle(ev ui.InputEvent, onBackdrop bool) bool {
 
 func abs(f float32) float32 { return max(f, -f) }
 
-func pointer(ev ui.InputEvent) bool {
-	switch ev.Kind {
-	case ui.InputPointerDown, ui.InputPointerUp:
-		return ev.Button == 0
-	case ui.InputPointerMove:
-		return true
-	}
-	return false
-}
-
 // NewViewer 从 list 的第 index 张看起；图是列表 from 里的（OpenImages 发出来的那组）。打开时从这张在聊天里的位置放大出来。
 func NewViewer(from *Chat, list []items.Image, index int) *Viewer {
-	v := &Viewer{from: from, images: slices.Clone(list), index: index, outs: map[string]*dragFile{}}
+	v := &Viewer{
+		from: from, images: slices.Clone(list),
+		index: ui.NewSignal(min(max(index, 0), max(0, len(list)-1))),
+		zoom:  ui.NewSignal(zoom{}), motion: motion{closing: ui.NewSignal(false)},
+		outs: make(map[string]*dragFile),
+	}
 	if index >= 0 && index < len(list) {
-		v.motion.chat = from.placed[list[index].CacheKey()]
+		v.motion.chat = from.imageBounds(list[index].CacheKey())
 	}
 	return v
 }
@@ -95,6 +94,10 @@ func NewViewer(from *Chat, list []items.Image, index int) *Viewer {
 func (v *Viewer) Close() {
 	if v == nil {
 		return
+	}
+	if !v.motion.done {
+		v.motion.done = true
+		v.from.hidden.Set("")
 	}
 	v.destroyWeb()
 }
@@ -108,18 +111,20 @@ func (v *Viewer) destroyWeb() {
 }
 
 func (v *Viewer) close() {
-	if v.motion.closing {
+	if v.motion.closing.Peek() {
 		return
 	}
 	v.destroyWeb()
-	v.motion.close(v.at, v.from.placed[v.images[v.index].CacheKey()])
-	v.zoom.dragging, v.tap = false, tap{}
+	v.motion.close(v.at, v.from.imageBounds(v.images[v.index.Peek()].CacheKey()))
+	v.tap = tap{}
 }
 
 func (v *Viewer) step(d int) {
-	if n := v.index + d; n >= 0 && n < len(v.images) {
+	if n := v.index.Peek() + d; n >= 0 && n < len(v.images) {
 		v.destroyWeb()
-		v.index, v.task, v.zoom, v.tap = n, nil, zoom{}, tap{}
+		v.task, v.tap = nil, tap{}
+		v.zoom.Set(zoom{})
+		v.index.Set(n)
 	}
 }
 
@@ -155,107 +160,137 @@ type shot struct {
 	mime       string
 }
 
-// View 把看大图画在窗口最上层；返回还开着没有（关上了调用方丢掉它）。
-func (v *Viewer) View(c *ui.Context) bool {
-	if len(v.images) == 0 || v.motion.done {
-		v.destroyWeb()
-		return false
-	}
-	v.index = min(max(v.index, 0), len(v.images)-1)
-	s := shot{im: v.images[v.index]}
-	s.key = v.from.scopedImageKey(s.im)
-	if !v.from.waitsForTap(s.im) {
-		s.src, s.svg, s.bmp, s.complexSVG, s.svgData, s.done, s.err = v.from.viewerImage(c, s.im)
-		s.mime = v.from.exportable(s.key)
-	}
-	fit, at := v.place(c, s.src)
-	v.at = at
-	dark := widget.Of(c).Dark
-	ui.Overlay(c, func() {
-		// 毛玻璃代替深色主题的底色铺满这一层（Themed 默认铺不透明的主题底色）；开合时连同按钮一起淡入淡出
-		page := ui.Themed(c, widget.Theme(true)).Material(v.frost(dark)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		f := v.animate(c, page, s.im.CacheKey(), at)
-		if !f.flying && !v.motion.closing && s.complexSVG && v.webKey != s.key {
-			v.destroyWeb()
-			v.webKey = s.key
-			if v.from.NewSVGWebView != nil && len(s.svgData) > 0 {
-				if wv, err := v.from.NewSVGWebView(s.svgData); err == nil && wv != nil {
-					v.web = wv
-				}
-			}
-		}
-		page = page.Modal().Role(ui.RoleDialog).Label(locales.ChatViewer()).Opacity(f.reveal).IgnoreInput(v.motion.closing)
-		page.Children(func() {
-			// 标题栏以下的遮罩，在最底层：点了关上。图所在的框、按钮、两条栏画在它上面，各自接各自的点击
-			ui.Box(c.Key("backdrop")).Absolute().Left(0).Right(0).Top(widget.TitleBarHeight).Bottom(0).HandleInput(v.backdropInput)
-			v.image(c, s, fit, f.flying)
-			v.top(c)
-			if len(v.images) > 1 {
-				pageButton(c, widget.IconChevronBack, locales.ChatPreviousImage(), v.index > 0, true).OnClick(func() { v.step(-1) })
-				pageButton(c, widget.IconForward, locales.ChatNextImage(), v.index < len(v.images)-1, false).OnClick(func() { v.step(1) })
-			}
-			v.bottom(c, s)
-		})
-		if f.flying {
-			// 飞着的图在遮罩上面，不随遮罩淡入淡出
-			flySrc := s.src
-			var flyFill ui.Color
-			if s.svg != nil {
-				flySrc = s.svg.WithDark(false)
-				flyFill = widget.For(false).Card
-			}
-			widget.PaintImage(
-				ui.Box(c.Key("flying")).Absolute().Left(f.rect.X).Top(f.rect.Y).Size(f.rect.W, f.rect.H),
-				widget.Rounded(f.radius),
-				flySrc,
-				ui.Cover,
-				0.5,
-				flyFill,
-			).Opacity(f.alpha).IgnoreInput(true).AccessHidden(true)
-		}
-		if !v.motion.closing {
-			v.keys(c, page, s, fit)
-		}
-	})
-	return true
+// Open 报告本次查看器是否还需要显示，包括正在播放关闭动画的时候。
+func (v *Viewer) Open() bool {
+	return v != nil && len(v.images) != 0 && !v.motion.done
 }
 
-func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot, fit ui.Rect) {
-	room := v.room(c)
-	hasVisual := !isNilImageSource(s.src) && v.web == nil
-	switch {
-	case page.OverlayShortcut(0, ui.KeyEscape):
-		v.close()
-		c.Invalidate()
-	case page.OverlayShortcut(0, ui.KeyLeft):
-		v.step(-1)
-	case page.OverlayShortcut(0, ui.KeyRight):
-		v.step(1)
-	case page.OverlayShortcut(ui.Cmd, ui.KeyC):
-		v.act(c, s, actCopy)
-	case page.OverlayShortcut(ui.Cmd, ui.KeyS):
-		v.act(c, s, actSave)
-	case page.OverlayShortcut(ui.Cmd, ui.KeyEqual), page.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
-		if hasVisual {
-			v.zoom.by(wheelStep, 0, 0, 0, 0)
-			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
-		}
-	case page.OverlayShortcut(ui.Cmd, ui.KeyMinus):
-		if hasVisual {
-			v.zoom.by(1/wheelStep, 0, 0, 0, 0)
-			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
-		}
-	case page.OverlayShortcut(ui.Cmd, ui.Key0):
-		v.zoom.reset()
+// View 挂载窗口最上层的查看器。翻页或取图完成时替换图片，缩放和平移只更新图片的位置。
+func (v *Viewer) View() {
+	if !v.Open() {
+		return
 	}
+	v.mountMotion()
+	dark := widget.Of().Dark
+	ui.Overlay(func() {
+		ui.DynamicOn(v.index.Get, func(index int) { v.showImage(v.images[index], dark) })
+	})
+}
+
+func (v *Viewer) showImage(im items.Image, dark bool) {
+	ui.DynamicOn(viewstate.Bind(func() bool { return v.from.waitsForTap(im) }), func(wait bool) {
+		s := shot{im: im, key: v.from.scopedImageKey(im)}
+		if wait {
+			v.page(s, dark)
+			return
+		}
+		e := v.from.ensureImage(im, v.from.Files)
+		e.display(func() {
+			s.src, s.svg, s.bmp, s.complexSVG, s.svgData, s.done, s.err = e.viewerState()
+			s.mime = v.from.exportable(s.key)
+			v.page(s, dark)
+		})
+	})
+}
+
+type photoLayout struct {
+	room, fit, at ui.Rect
+	pose          style.Transform
+}
+
+func (v *Viewer) page(s shot, dark bool) {
+	size := ui.Current().Size()
+	layout := ui.NewMemo(func() photoLayout {
+		return place(s.src, photoRoom(size.Get()), v.zoom.Get())
+	})
+	ui.Watch(func() ui.Rect { return layout.Get().at }, func(r, _ ui.Rect) { v.at = r })
+	inFlight := ui.NewMemo(func() bool { return v.flight(layout.Get().at).flying })
+	ui.Watch(inFlight.Get, func(flying, _ bool) {
+		hidden := ""
+		if flying && v.motion.chat.W > 0 {
+			hidden = s.im.CacheKey()
+		}
+		v.from.hidden.Set(hidden)
+	})
+
+	page := ui.Themed(widget.Theme(true)).Material(v.frost(dark)).Style(
+		style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+		ui.LiveOpacity(v.motion.progress),
+	).Modal().Role(ui.RoleDialog).Label(locales.ChatViewer()).IgnoreInput(v.motion.closing)
+	page.Children(func() {
+		ui.Box().Key("backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(widget.TitleBarHeight), style.Bottom(0)).OnPointer(func(ev ui.PointerEvent) {
+			if v.tap.handle(ev, true) {
+				v.close()
+			}
+		})
+		ui.DynamicOn(inFlight.Get, func(flying bool) {
+			if !flying && !v.motion.closing.Peek() && s.complexSVG && v.webKey != s.key {
+				v.destroyWeb()
+				v.webKey = s.key
+				if v.from.NewSVGWebView != nil && len(s.svgData) > 0 {
+					if wv, err := v.from.NewSVGWebView(s.svgData); err == nil {
+						v.web = wv
+					}
+				}
+			}
+			v.image(s, layout, flying)
+		})
+		v.top()
+		if len(v.images) > 1 {
+			pageButton(widget.IconChevronBack, locales.ChatPreviousImage(), v.index.Peek() > 0, true).OnClick(func() { v.step(-1) })
+			pageButton(widget.IconForward, locales.ChatNextImage(), v.index.Peek() < len(v.images)-1, false).OnClick(func() { v.step(1) })
+		}
+		v.bottom(s)
+	})
+	ui.Show(inFlight.Get, func() { v.flyingImage(s, layout) })
+	ui.Show(func() bool { return !v.motion.closing.Get() }, func() { v.keys(page, s, layout) })
+}
+
+// flyingImage 在遮罩上方画运动中的图片，沿动画曲线更新裁切轮廓和透明度。
+func (v *Viewer) flyingImage(s shot, layout *ui.Memo[photoLayout]) {
+	src := s.src
+	var fill style.Color
+	if s.svg != nil {
+		src, fill = s.svg.WithDark(false), widget.For(false).Card
+	}
+	f := ui.NewMemo(func() flight { return v.flight(layout.Get().at) })
+	box := ui.Box().Key("flying").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+		r := f.Get().rect
+		return style.Of(style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H))
+	}), ui.LiveOpacity(func() float32 { return f.Get().alpha })).IgnoreInput(true).AccessHidden(true)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		widget.DrawImage(p, r, widget.Rounded(f.Peek().radius), src, ui.Cover, 0.5, fill)
+	})
+	ui.Watch(func() float32 { return f.Get().radius }, func(_, _ float32) { box.Repaint() })
+}
+
+func (v *Viewer) keys(page ui.Element, s shot, layout *ui.Memo[photoLayout]) {
+	page.OverlayShortcut(0, ui.KeyEscape, v.close)
+	page.OverlayShortcut(0, ui.KeyLeft, func() { v.step(-1) })
+	page.OverlayShortcut(0, ui.KeyRight, func() { v.step(1) })
+	page.OverlayShortcut(ui.Cmd, ui.KeyC, func() { v.act(s, actCopy) })
+	page.OverlayShortcut(ui.Cmd, ui.KeyS, func() { v.act(s, actSave) })
+	change := func(factor float32) {
+		if isNilImageSource(s.src) || v.web != nil {
+			return
+		}
+		v.adjust(layout.Peek(), func(z *zoom) { z.by(factor, 0, 0, 0, 0) })
+	}
+	page.OverlayShortcut(ui.Cmd, ui.KeyEqual, func() { change(wheelStep) })
+	page.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual, func() { change(wheelStep) })
+	page.OverlayShortcut(ui.Cmd, ui.KeyMinus, func() { change(1 / wheelStep) })
+	page.OverlayShortcut(ui.Cmd, ui.Key0, func() { v.zoom.Set(zoom{}) })
+}
+
+func (v *Viewer) adjust(p photoLayout, change func(*zoom)) {
+	z := v.zoom.Peek()
+	change(&z)
+	z.clamp(p.fit.W, p.fit.H, p.room.W, p.room.H)
+	v.zoom.Set(z)
 }
 
 func (v *Viewer) busy() bool {
-	if t := v.task; t != nil {
-		done, _, _ := t.state()
-		return !done
-	}
-	return false
+	return v.task != nil && !v.task.done
 }
 
 func (v *Viewer) canSave(s shot) bool { return s.mime != "" && v.from.Files != nil && !v.busy() }
@@ -264,7 +299,7 @@ func (v *Viewer) canCopy(s shot) bool {
 }
 func (v *Viewer) canOpen(s shot) bool { return s.mime != "" && v.from.Files != nil && !v.busy() }
 
-func (v *Viewer) act(c *ui.Context, s shot, act imageAction) {
+func (v *Viewer) act(s shot, act imageAction) {
 	switch act {
 	case actCopy:
 		if !v.canCopy(s) {
@@ -279,217 +314,219 @@ func (v *Viewer) act(c *ui.Context, s shot, act imageAction) {
 			return
 		}
 	}
-	v.task = v.from.start(c, s.im, s.key, s.mime, act)
+	v.task = v.from.start(s.im, s.key, s.mime, act)
 	v.task.inViewer = true
+	viewstate.Refresh()
 }
 
-func (v *Viewer) backdropInput(ev ui.InputEvent) bool {
-	if v.tap.handle(ev, true) {
-		v.close()
-	}
-	return pointer(ev)
-}
-
-func (v *Viewer) place(c *ui.Context, src ui.ImageSource) (fit, at ui.Rect) {
+func place(src ui.ImageSource, room ui.Rect, z zoom) photoLayout {
+	p := photoLayout{room: room}
 	iw, ih := imageSourceSize(src)
-	if iw <= 0 || ih <= 0 {
-		return ui.Rect{}, ui.Rect{}
-	}
-	room := v.room(c)
-	if room.W <= 0 || room.H <= 0 {
-		return ui.Rect{}, ui.Rect{}
+	if iw <= 0 || ih <= 0 || room.W <= 0 || room.H <= 0 {
+		return p
 	}
 	maxScale := float32(2)
 	if _, isSVG := src.(*ui.SVG); isSVG {
 		maxScale = 4
 	}
 	scale := min(room.W/iw, room.H/ih, maxScale)
-	fit.W, fit.H = iw*scale, ih*scale
-	v.zoom.clamp(fit.W, fit.H, room.W, room.H)
-	z := v.zoom.factor()
-	at.W, at.H = fit.W*z, fit.H*z
-	at.X, at.Y = room.X+room.W/2+v.zoom.x-at.W/2, room.Y+room.H/2+v.zoom.y-at.H/2
-	return fit, at
+	p.fit.W, p.fit.H = iw*scale, ih*scale
+	z.clamp(p.fit.W, p.fit.H, room.W, room.H)
+	p.pose = style.Transform{X: z.x, Y: z.y, Scale: z.factor()}
+	p.at.W, p.at.H = p.fit.W*z.factor(), p.fit.H*z.factor()
+	p.at.X, p.at.Y = room.X+room.W/2+z.x-p.at.W/2, room.Y+room.H/2+z.y-p.at.H/2
+	return p
 }
 
-func (v *Viewer) room(c *ui.Context) ui.Rect {
-	w, h := c.Size()
-	return ui.Rect{X: viewerSide, Y: widget.TitleBarHeight, W: w - 2*viewerSide, H: h - widget.TitleBarHeight - viewerBottom}
+func photoRoom(size ui.Size) ui.Rect {
+	return ui.Rect{X: viewerSide, Y: widget.TitleBarHeight, W: size.Width - 2*viewerSide, H: size.Height - widget.TitleBarHeight - viewerBottom}
 }
 
 // image 是中间的图：放在栏和翻页键之间，可以缩放、拖动（zoom.go）；还在取时转圈，取不到时说一声；没点过的网络图先是「加载图片」。
-// fit 是原大时的大小；flying 时图正在开合（这里不画，画飞着的那张）。
-func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
-	k := widget.Of(c)
-	room := v.room(c)
-	box := ui.Column(c.Key("image/" + s.key)).Absolute().Left(viewerSide).Right(viewerSide).Top(widget.TitleBarHeight).
-		Bottom(viewerBottom).Center()
+// layout 跟随窗口尺寸和手势。开合时另外在遮罩上方画移动的图。
+func (v *Viewer) image(s shot, layout *ui.Memo[photoLayout], flying bool) {
+	k := widget.Of()
+	box := ui.Column().Key("image/"+s.key).Style(style.Position(style.Absolute), style.Left(viewerSide), style.Right(viewerSide), style.Top(widget.TitleBarHeight), style.Bottom(viewerBottom), style.Align(style.Center), style.Justify(style.Center))
 	if v.from.waitsForTap(s.im) {
-		box.Children(func() { v.from.remotePrompt(c, s.im) })
+		box.Children(func() { v.from.remotePrompt(s.im) })
 		return
 	}
-	if s.complexSVG && v.web != nil && !flying && !v.motion.closing {
-		box.Padding(12).Children(func() {
-			widget.Surface{Shape: widget.ShapeCard, Fill: widget.For(false).Card}.Paint(ui.Box(c)).Fill().Clip().Children(func() {
-				ui.WebView(c, v.web.Native()).Fill()
+	if s.complexSVG && v.web != nil && !flying && !v.motion.closing.Peek() {
+		box.Style(style.Padding(12)).Children(func() {
+			widget.Surface{Shape: widget.ShapeCard, Fill: widget.For(false).Card}.Paint(ui.Box()).Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
+				ui.WebView(v.web.Native()).Style(style.Width(style.Fill), style.Height(style.Fill))
 			})
 		})
 		return
 	}
 	hasVisual := !isNilImageSource(s.src)
-	// 图上一帧在框里的位置
-	onImage := ui.Rect{X: v.at.X - room.X, Y: v.at.Y - room.Y, W: v.at.W, H: v.at.H}
-	// 滚轮、捏合缩放，放大后拖动，双击切换（zoom.go）；按在图外面点一下是点了遮罩，关上。放大的图超出这块地方的部分不画，免得盖住两条栏
-	box.Clip().HandleInput(func(ev ui.InputEvent) bool {
-		took := hasVisual && v.zoom.handle(ev, room.W, room.H)
-		if took {
-			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
+	box.Style(style.Overflow(style.Clip), style.Cursor(func() style.CursorShape {
+		z := v.zoom.Get()
+		if z.dragging {
+			return style.CursorGrabbing
 		}
-		on := onImage.Contains(ev.X, ev.Y)
-		if v.tap.handle(ev, !on) {
+		if hasVisual && z.zoomed() {
+			return style.CursorGrab
+		}
+		return style.CursorDefault
+	})).OnPointer(func(ev ui.PointerEvent) {
+		p := layout.Peek()
+		if hasVisual {
+			v.adjust(p, func(z *zoom) { z.pointer(ev, p.room.W, p.room.H) })
+		}
+		if v.tap.handle(ev, !p.at.Contains(ev.Window)) {
 			v.close()
-			return true
 		}
-		// 没放大时按在图上的那一下留给图自己：按住拖是把图拖出去（viewerdrag.go）
-		if ev.Kind == ui.InputPointerDown && on && !v.zoom.zoomed() && !took {
-			return false
-		}
-		return took || pointer(ev)
 	})
-	if hasVisual && v.zoom.zoomed() {
-		if v.zoom.dragging {
-			box.Cursor(ui.CursorGrabbing)
-		} else {
-			box.Cursor(ui.CursorGrab)
-		}
+	if hasVisual {
+		box.OnScroll(func(ev ui.ScrollEvent) bool {
+			p := layout.Peek()
+			var took bool
+			v.adjust(p, func(z *zoom) { took = z.scroll(ev, p.room.W/2, p.room.H/2) })
+			return took
+		}).OnPinch(func(ev ui.Pinch) {
+			p := layout.Peek()
+			if ev.Scale > 0 {
+				v.adjust(p, func(z *zoom) { z.by(ev.Scale, ev.X, ev.Y, p.room.W/2, p.room.H/2) })
+			}
+		})
 	}
 	box.Children(func() {
 		switch {
 		case hasVisual && flying:
 		case hasVisual:
-			z := v.zoom.factor()
 			shown := s.src
 			if s.svg != nil {
 				shown = s.svg.WithDark(false)
 			}
-			pic := ui.Image(c, shown).Size(fit.W, fit.H).Fit(ui.Contain).Scale(z, z).Translate(v.zoom.x, v.zoom.y).
-				Label(locales.ChatImage()).Description(zoomText(z))
-			if s.svg != nil {
-				pic.Background(widget.For(false).Card)
-			}
-			if v.from.hasImageMenuFor(s.im, s.key) {
-				pic.ContextMenu(func(m *ui.Menu) {
-					v.from.imageMenu(m, s.key, s.mime != "", s.bmp != nil || s.svg != nil, v.busy(), true, func(act imageAction) { v.act(c, s, act) })
-				})
-			}
-			v.dragOut(c, pic, s)
+			ui.DynamicOn(func() bool { return v.zoom.Get().zoomed() }, func(zoomed bool) {
+				fit := ui.NewMemo(func() ui.Rect { return layout.Get().fit })
+				pic := ui.Image(func() ui.ImageSource { return shown }).Fit(ui.Contain).Style(
+					style.Width(func() float32 { return fit.Get().W }), style.Height(func() float32 { return fit.Get().H }),
+					ui.LivePose(func() style.Transform { return layout.Get().pose }),
+				).Label(locales.ChatImage()).Description(func() string { return zoomText(v.zoom.Get().factor()) })
+				if s.svg != nil {
+					pic.Style(style.Background(widget.For(false).Card))
+				}
+				if v.from.hasImageMenuFor(s.im, s.key) {
+					pic.ContextMenu(func(m *ui.Menu) {
+						v.from.imageMenu(m, s.key, s.mime != "", s.bmp != nil || s.svg != nil, v.busy(), true, func(act imageAction) { v.act(s, act) })
+					})
+				}
+				if !zoomed {
+					v.dragOut(pic, s)
+				}
+			})
 			if s.complexSVG {
-				v.complexSVGBanner(c, s)
+				v.complexSVGBanner(s)
 			}
 		case s.done && s.complexSVG:
-			ui.Column(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconImage).Size(40, 40).TextColor(k.Secondary)
-				ui.Text(c, locales.PreviewComplexSVGNote()).FontSize(widget.SizeBodyM).TextColor(k.Secondary).TextAlign(ui.Center).MaxWidth(420)
+			ui.Column().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Icon(iconImage).Style(style.Width(40), style.Height(40), style.TextColor(k.Secondary))
+				ui.Text(locales.PreviewComplexSVGNote()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.TextAlign(style.Center), style.MaxWidth(420))
 				if v.canOpen(s) {
-					widget.PrimaryButton(c, locales.PreviewOpenDefault()).OnClick(func() { v.act(c, s, actOpen) })
+					widget.PrimaryButton(locales.PreviewOpenDefault()).OnClick(func() { v.act(s, actOpen) })
 				}
 			})
 		case s.done:
-			ui.Column(c).Gap(10).AlignItems(ui.Center).Tooltip(imageError(s.err)).Children(func() {
-				ui.Icon(c, iconImage).Size(40, 40).TextColor(k.Secondary)
-				ui.Text(c, locales.ChatImageUnavailable()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
+			ui.Column().Style(style.Gap(10), style.Align(style.Center)).Tooltip(imageError(s.err)).Children(func() {
+				ui.Icon(iconImage).Style(style.Width(40), style.Height(40), style.TextColor(k.Secondary))
+				ui.Text(locales.ChatImageUnavailable()).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
 			})
 		default:
-			widget.Spinner(c).Size(widget.SpinnerLG, widget.SpinnerLG).Label(locales.ChatImageLoading())
+			widget.Spinner().Style(style.Width(widget.SpinnerLG), style.Height(widget.SpinnerLG)).Label(locales.ChatImageLoading())
 		}
 	})
 }
 
-func (v *Viewer) complexSVGBanner(c *ui.Context, s shot) {
-	k := widget.Of(c)
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.Card, Edge: k.Divider}.Paint(ui.Row(c)).
-		Absolute().Top(8).Padding(6, 12).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.PreviewComplexSVGNote()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+func (v *Viewer) complexSVGBanner(s shot) {
+	k := widget.Of()
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.Card, Edge: k.Divider}.Paint(ui.Row()).
+		Style(style.Position(style.Absolute), style.Top(8), style.Padding(6, 12), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Text(locales.PreviewComplexSVGNote()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 		if v.canOpen(s) {
-			widget.SmallButton(c, locales.PreviewOpenDefault()).OnClick(func() { v.act(c, s, actOpen) })
+			widget.SmallButton(locales.PreviewOpenDefault()).OnClick(func() { v.act(s, actOpen) })
 		}
 	})
 }
 
-func (v *Viewer) top(c *ui.Context) {
-	k := widget.Of(c)
-	ui.Row(c).Absolute().Left(0).Right(0).Top(0).Height(widget.TitleBarHeight).Justify(ui.Center).AlignItems(ui.Center).
+func (v *Viewer) top() {
+	k := widget.Of()
+	ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Height(widget.TitleBarHeight), style.Justify(style.Center), style.Align(style.Center)).
 		DragWindow().Children(func() {
 		if len(v.images) > 1 {
-			ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeHeadlineS).FontWeight(widget.WeightMetric).
-				TextColor(k.Text)
+			ui.Text(strconv.Itoa(v.index.Peek()+1)+" / "+strconv.Itoa(len(v.images))).Style(style.FontSize(widget.SizeHeadlineS), style.FontWeight(style.Weight(widget.WeightMetric)), style.TextColor(k.Text))
 		}
 	})
-	widget.IconButton(c, widget.IconBack, locales.WidgetBack()).Absolute().Left(16).Top((widget.TitleBarHeight - 32) / 2).
+	widget.IconButton(widget.IconBack, locales.WidgetBack()).Style(style.Position(style.Absolute), style.Left(16), style.Top((widget.TitleBarHeight-32)/2)).
 		OnClick(v.close)
 }
 
-func pageButton(c *ui.Context, icon *ui.SVG, label string, enabled, left bool) ui.Element {
-	_, h := c.Size()
-	b := widget.IconButton(c, icon, label).Absolute().Top((widget.TitleBarHeight + h - viewerBottom - 32) / 2)
+func pageButton(icon *ui.SVG, label string, enabled, left bool) ui.Element {
+	c := ui.Current()
+	b := widget.IconButton(icon, label).Style(style.Position(style.Absolute), style.Top(func() float32 { return (widget.TitleBarHeight + c.Size().Get().Height - viewerBottom - 32) / 2 }))
 	if left {
-		b.Left(18)
+		b.Style(style.Left(18))
 	} else {
-		b.Right(18)
+		b.Style(style.Right(18))
 	}
 	return b.Disabled(!enabled)
 }
 
-func (v *Viewer) bottom(c *ui.Context, s shot) {
-	k := widget.Of(c)
-	ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Height(viewerBottom).AlignItems(ui.Center).Justify(ui.End).
-		Padding(0, 0, 18, 0).Gap(6).PassThrough().Children(func() {
+func (v *Viewer) bottom(s shot) {
+	k := widget.Of()
+	ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(viewerBottom), style.Align(style.Center), style.Justify(style.End), style.Padding(0, 0, 18, 0), style.Gap(6)).PassThrough(true).Children(func() {
 		if len(v.images) > 1 {
 			if len(v.images) <= maxViewerDots {
-				ui.Row(c).Gap(6).Children(func() {
+				ui.Row().Style(style.Gap(6)).Children(func() {
 					for i := range v.images {
 						dot := k.Quaternary
-						if i == v.index {
+						if i == v.index.Peek() {
 							dot = k.Text
 						}
-						ui.Box(c.Key(i)).Size(6, 6).Radius(3).Background(dot)
+						ui.Box().Key(i).Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot))
 					}
 				})
 			} else {
-				ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+				ui.Text(strconv.Itoa(v.index.Peek()+1)+" / "+strconv.Itoa(len(v.images))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 			}
 		}
-		ui.Row(c).Gap(8).Children(func() {
-			barAction(c, widget.IconDownload, locales.CommonSave(), !v.canSave(s)).OnClick(func() { v.act(c, s, actSave) })
-			barAction(c, widget.IconCopy, locales.CommonCopy(), !v.canCopy(s)).OnClick(func() { v.act(c, s, actCopy) })
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			barAction(widget.IconDownload, locales.CommonSave()).Disabled(viewstate.Bind(func() bool { return !v.canSave(s) })).OnClick(func() { v.act(s, actSave) })
+			barAction(widget.IconCopy, locales.CommonCopy()).Disabled(viewstate.Bind(func() bool { return !v.canCopy(s) })).OnClick(func() { v.act(s, actCopy) })
 		})
-		v.note(c)
+		v.note()
 	})
 }
 
-func (v *Viewer) note(c *ui.Context) {
-	k := widget.Of(c)
-	note, saved := "", ""
-	if s := v.task; s != nil {
-		_, note, saved = s.state()
-	}
-	ui.Row(c).Gap(10).Height(16).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").MaxWidth(560).Shrink(1)
-		if files := v.from.Files; saved != "" && files != nil {
-			ui.Link(c, locales.ChatShowInFolder(), "").FontSize(widget.SizeBodyXS).OnClick(func() { files.Reveal(saved) })
+func (v *Viewer) note() {
+	k := widget.Of()
+	type status struct{ note, saved string }
+	ui.DynamicOn(viewstate.Bind(func() (result status) {
+		if t := v.task; t != nil {
+			result.note, result.saved = t.note, t.saved
 		}
+		return
+	}), func(result status) {
+		note, saved := result.note, result.saved
+		ui.Row().Style(style.Gap(10), style.Height(16), style.Align(style.Center)).Children(func() {
+			ui.Text(note).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(560), style.Shrink(1))
+			if files := v.from.Files; saved != "" && files != nil {
+				ui.Link(locales.ChatShowInFolder(), "").Style(style.FontSize(widget.SizeBodyXS)).OnClick(func() { files.Reveal(saved) })
+			}
+		})
 	})
 }
 
-func barAction(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
-	k := widget.Of(c)
-	b := widget.Surface{Shape: widget.ShapeCard}.PaintInteractive(c,
-		ui.ButtonBase(c.Key(label)).Label(label).MinWidth(88).Padding(8, 12).Disabled(disabled),
+func barAction(icon *ui.SVG, label string) ui.Element {
+	k := widget.Of()
+	b := widget.Surface{Shape: widget.ShapeCard}.PaintInteractive(
+		ui.ButtonBase().Key(label).Label(label).Style(style.MinWidth(88), style.Padding(8, 12)),
 	)
 	b.Children(func() {
-		ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(24, 24).TextColor(k.Text)
-			ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Text)
+		ui.Column().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+			ui.Icon(icon).Style(style.Width(24), style.Height(24), style.TextColor(k.Text))
+			ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text))
 		})
 	})
 	return b

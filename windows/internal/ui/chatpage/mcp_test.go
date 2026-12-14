@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -167,7 +169,7 @@ func TestMCPLogout(t *testing.T) {
 	if err := f.tt.RightClick("playwright"); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.tt.Menu(); slices.Contains(got, "退出登录") {
+	if got := uitest.MenuItems(f.tt); slices.Contains(got, "退出登录") {
 		t.Errorf("can_logout 为假的也能退出登录：%q", got)
 	}
 }

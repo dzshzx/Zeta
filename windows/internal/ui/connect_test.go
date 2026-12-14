@@ -3,6 +3,7 @@ package ui
 import (
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,7 +14,7 @@ func TestConnectSwitch(t *testing.T) {
 	first.Took()
 	f.app.device = f.id
 	f.app.open(pageDevice)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "使用该设备时自动连接，断开后自动重连")
 	f.press(t, "连接")
 	if !first.Closed() || !f.hub.Off(f.id) {
@@ -25,10 +26,10 @@ func TestConnectSwitch(t *testing.T) {
 		t.Fatal("断开时工具列表的行还能点")
 	}
 	f.app.open(pageSettings)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "已断开")
 	f.app.open(pageHome)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "「box」已断开")
 	f.press(t, "连接")
 	if f.link() == first || f.hub.Off(f.id) {

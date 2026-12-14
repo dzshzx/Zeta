@@ -12,7 +12,9 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -184,25 +186,50 @@ func (p *chatPane) restoreAnswers(old promptForm) {
 	}
 }
 
-func (a *Page) promptCard(c *ui.Context, p *chatPane) {
+func (a *Page) promptCardView(p *chatPane) {
+	type cardState struct {
+		id                 string
+		rev                uint64
+		step               int
+		minimized, sending bool
+		height             float32
+	}
+	chatBranch(func() cardState {
+		if len(p.state.Prompts) == 0 {
+			return cardState{}
+		}
+		pr := p.state.Prompts[0]
+		f := p.formFor(pr)
+		step := 0
+		if f.question != nil {
+			step = f.question.active
+		}
+		height := float32(0)
+		if pr.AsyncQuestion {
+			height = ui.Current().Size().Get().Height
+		}
+		return cardState{pr.RequestID, p.revs.Prompts, step, f.minimized, f.sending, height}
+	}, func() { a.promptCard(p) })
+}
+
+func (a *Page) promptCard(p *chatPane) {
 	if len(p.state.Prompts) == 0 {
 		return
 	}
 	pr := p.state.Prompts[0]
 	f := p.formFor(pr)
 	f.sync(pr)
-	c = c.Key("prompt/" + pr.RequestID)
 	switch f.kind {
 	case promptKindPeerHold:
-		a.peerHoldCard(c, p, pr, f.peerHold)
+		a.peerHoldCard(p, pr, f.peerHold)
 	case promptKindElicit:
-		a.elicitCard(c, p, pr, f.elicit)
+		a.elicitCard(p, pr, f.elicit)
 	case promptKindQuestion:
-		a.questionCard(c, p, pr, f.question)
+		a.questionCard(p, pr, f.question)
 	case promptKindPlan:
-		a.planCard(c, p, pr, f.plan)
+		a.planCard(p, pr, f.plan)
 	default:
-		a.toolCard(c, p, pr, f.tool)
+		a.toolCard(p, pr, f.tool)
 	}
 }
 
@@ -242,26 +269,26 @@ func (a *Page) failedAnswer(key questionDraftKey, sent promptForm, err error) {
 	a.keepQuestions(key, sent)
 }
 
-func detailBlock(c *ui.Context, text string, wrapLines bool) {
+func detailBlock(text string, wrapLines bool) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
 	if r := []rune(text); len(r) > 4000 {
 		text = string(r[:4000]) + "\n…"
 	}
-	k := widget.Of(c)
-	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
+	k := widget.Of()
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding)).Children(func() {
 		var sc ui.Element
 		if wrapLines {
-			sc = ui.Scroll(c.Key("detail-wrap"))
+			sc = ui.ScrollView().Key("detail-wrap")
 		} else {
-			sc = ui.ScrollBoth(c.Key("detail-nowrap"))
+			sc = ui.ScrollView().Style(mygostyle.Overflow(mygostyle.ScrollBoth)).Key("detail-nowrap")
 		}
-		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(sc).FillWidth().MaxHeight(260).Selectable()
+		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(sc).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(260)).Selectable()
 		box.Children(func() {
-			el := ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Secondary).Padding(10, 12)
+			el := ui.Text(text).Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.LineHeight(1.25), mygostyle.Font(widget.Mono), mygostyle.TextColor(k.Secondary), mygostyle.Padding(10, 12))
 			if !wrapLines {
-				el.NoWrap()
+				el.Style(mygostyle.NoWrap(true))
 			}
 		})
 	})
@@ -270,30 +297,38 @@ func detailBlock(c *ui.Context, text string, wrapLines bool) {
 // cardButton 是确认卡片底下的一个按钮，点了做 do。能点时接上键（同 ChatGPT 客户端）：主按钮是 Enter，别的是 Esc；
 // 卡片出来时焦点在主按钮上（原先在侧栏按钮上时 Enter 会点到那边）；焦点在卡片里的输入框时 Enter 归输入框（换行、
 // 提交那一项）。
-func cardButton(c *ui.Context, label string, primary, disabled bool, do func()) {
+func cardButton(label string, primary, disabled bool, do func()) {
+	cardButtonWhen(label, primary, func() bool { return disabled }, do)
+}
+
+func cardButtonWhen(label string, primary bool, disabled func() bool, do func()) {
 	style, key := widget.Plain, ui.KeyEscape
 	if primary {
 		style, key = widget.Recommend, ui.KeyEnter
 	}
-	b := widget.DialogButton(c, label, style).Disabled(disabled).OnClick(do)
+	b := widget.DialogButton(label, style).Disabled(viewstate.Bind(disabled)).OnClick(viewstate.Action(do))
 	if primary {
 		b.AutoFocus()
 	}
-	if !disabled {
-		c.OnWindowShortcut(0, key, do)
-	}
+	ui.Show(viewstate.Bind(func() bool { return !disabled() }), func() {
+		ui.Shortcut(0, key, viewstate.Action(do))
+	})
 }
 
 // toolCard 是工具确认（ToolSheet）：命令或参数；Claude Code 给了「以后不再问」的建议时可以勾「以后不再询问」；
 // 拒绝时可以写理由让 Claude 换个做法。
-func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
-	detail := ""
-	if pr.HasDetail && (len(pr.Input) == 0 || pr.PhoneTool != "") {
-		detail = a.promptDetail(c, p, pr)
-	} else if len(pr.Input) > 0 {
+func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
+	c := ui.Current()
+	detail := func() string {
+		if pr.HasDetail && (len(pr.Input) == 0 || pr.PhoneTool != "") {
+			return a.promptDetail(p, pr)
+		}
+		if len(pr.Input) == 0 {
+			return ""
+		}
 		var input map[string]any
 		_ = json.Unmarshal(pr.Input, &input)
-		detail = chatview.ToolDetail(pr.ToolName, input, c.Locale())
+		return chatview.ToolDetail(pr.ToolName, input, c.Locale())
 	}
 	summary := []string{pr.TitleIn(c.Locale())}
 	if pr.AgentID != "" {
@@ -303,116 +338,95 @@ func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ts *toolPr
 		summary = append(summary, pr.Reason)
 	}
 	f := &p.form
-	widget.Panel(c, locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
-		detailBlock(c, detail, a.wrapLines())
+	widget.Panel(locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
+		ui.DynamicOn(detail, func(text string) { detailBlock(text, a.wrapLines()) })
 		if len(pr.SuggestionLines) > 0 {
-			widget.Choice(c, locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, ts.remember).
-				OnClick(func() { ts.remember = !ts.remember })
+			chatBranch(func() bool { return ts.remember }, func() {
+				widget.Choice(locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, ts.remember).
+					OnClick(viewstate.Action(func() { ts.remember = !ts.remember }))
+			})
 		}
-		ui.Box(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
-			widget.LineInput(c.Key("feedback"), &ts.feedback, 4).Placeholder(locales.PromptDenyPlaceholder()).Label(locales.PromptDenyReason())
+		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding)).Children(func() {
+			widget.LineInput(&ts.feedback, 4, locales.PromptDenyPlaceholder()).Label(locales.PromptDenyReason())
 		})
 	}, func() {
-		deny := locales.PromptDeny()
-		if ts.hasFeedback() {
-			deny = locales.PromptDenyAndTell()
-		}
-		cardButton(c, deny, false, f.sending, func() {
-			a.answer(p, pr, ts.denyReply())
+		chatBranch(ts.hasFeedback, func() {
+			deny := locales.PromptDeny()
+			if ts.hasFeedback() {
+				deny = locales.PromptDenyAndTell()
+			}
+			cardButton(deny, false, f.sending, func() {
+				a.answer(p, pr, ts.denyReply())
+			})
 		})
-		cardButton(c, locales.PromptAllow(), true, f.sending, func() {
+		cardButton(locales.PromptAllow(), true, f.sending, func() {
 			a.answer(p, pr, ts.allowReply(len(pr.SuggestionLines) > 0))
 		})
 	})
 }
 
-// planMarkdown、planTheme 是计划审批里排计划用的 Markdown 设置（只在界面线程上用）：同 Compose 的 PlanSheet，
-// 正文 13，标题和正文一样大、只加粗。
-var (
-	planMarkdown markdown.Options
-	planTheme    markdown.Theme
-	planCtx      *ui.Context
-	planOpenConv func(string)
-	planOpenFile func(string)
-	planGetWrap  func() bool
-	planSetWrap  func(bool)
-)
-
-func stylePlan(c *ui.Context, openConv, openFile func(string), getWrap func() bool, setWrap func(bool)) {
-	planCtx = c
-	planOpenConv = openConv
-	planOpenFile = openFile
-	planGetWrap = getWrap
-	planSetWrap = setWrap
-	planTheme = widget.MarkdownBaseTheme(c, widget.SizeBodyS)
-	for i := range planTheme.Headings {
-		h := &planTheme.Headings[i]
+// planOptions 把计划正文的链接和代码块绑定到显示它的窗口与对话。标题与正文同字号，只加粗。
+func (a *Page) planOptions(p *chatPane, view **markdown.ViewElement) *markdown.Options {
+	theme := widget.MarkdownBaseTheme(widget.SizeBodyS)
+	for i := range theme.Headings {
+		h := &theme.Headings[i]
 		h.Size, h.Weight, h.Top, h.Bottom = 1, widget.WeightMarkdownHeading, 0.6, 0.3
 	}
-	planMarkdown.Theme = &planTheme
-	if getWrap != nil {
-		planMarkdown.WrapCode = getWrap()
-	}
-	if planMarkdown.CodeBlock == nil {
-		planMarkdown.CodeBlock = chatview.CodeBlockHandler(&planMarkdown, func() bool {
-			if planGetWrap != nil {
-				return planGetWrap()
-			}
-			return true
-		}, func(on bool) {
-			if planSetWrap != nil {
-				planSetWrap(on)
-			}
-		})
-	}
-	if planMarkdown.OnLink == nil {
-		docLink := chatview.DocumentLinkHandlerWith(&planMarkdown, &planCtx, func() func(string) { return planOpenFile })
-		planMarkdown.OnLink = func(raw string) {
-			if id, ok := sessionproto.ParseConversationURL(raw); ok {
-				if planOpenConv != nil {
-					planOpenConv(id)
-				}
-				return
-			}
-			docLink(raw)
+	opts := &markdown.Options{Theme: &theme, WrapCode: a.wrapLines()}
+	opts.CodeBlock = chatview.CodeBlockHandler(opts, a.wrapLines, a.setWrapLines)
+	openFile := func(path string) { a.openFileLink(p, path) }
+	docLink := chatview.DocumentLinkHandler(view, openFile)
+	opts.OnLink = func(raw string) {
+		if id, ok := sessionproto.ParseConversationURL(raw); ok {
+			a.openConversationLink(p, id)
+			viewstate.Refresh()
+			return
 		}
-		planMarkdown.LinkMenu = chatview.MarkdownLinkMenu(&planCtx)
+		docLink(raw)
 	}
+	opts.LinkMenu = chatview.MarkdownLinkMenu
+	return opts
 }
 
 // planCard 是计划审批（PlanSheet）：计划正文；批准后自动接受改动或逐项确认；不批准就写下要改什么，Claude 接着完善计划。
-func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPromptState) {
+func (a *Page) planCard(p *chatPane, pr prompt.Prompt, ps *planPromptState) {
 	var input struct {
 		Plan string `json:"plan"`
 	}
 	_ = json.Unmarshal(pr.Input, &input)
 	planText := input.Plan
-	if planText == "" && pr.HasDetail {
-		planText = a.promptDetail(c, p, pr)
-	}
+
 	f := &p.form
-	widget.Panel(c, locales.PromptPlanTitle(), "", 520, func() {
-		ui.Box(c).FillWidth().Padding(4, widget.DialogPadding).Children(func() {
-			stylePlan(c, func(id string) { a.openConversationLink(p, id) }, func(path string) { a.openFileLink(p, path) }, a.wrapLines, a.setWrapLines)
-			markdown.View(c, planText, &planMarkdown).FillWidth()
+	widget.Panel(locales.PromptPlanTitle(), "", 520, func() {
+		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, widget.DialogPadding)).Children(func() {
+			var view *markdown.ViewElement
+			opts := a.planOptions(p, &view)
+			ui.DynamicOn(func() string {
+				if planText == "" && pr.HasDetail {
+					return a.promptDetail(p, pr)
+				}
+				return planText
+			}, func(text string) { view = markdown.View(text, opts); view.Style(mygostyle.Width(mygostyle.Fill)) })
 		})
-		for _, m := range []struct{ value, label string }{{"acceptEdits", locales.PromptPlanAcceptEdits()}, {"default", locales.PromptPlanAskEach()}} {
-			widget.Choice(c.Key(m.value), m.label, "", widget.MarkRadio, ps.mode == m.value).OnClick(func() { ps.mode = m.value })
-		}
-		ui.Box(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
-			widget.LineInput(c.Key("feedback"), &ps.feedback, 4).Placeholder(locales.PromptPlanFeedbackPlaceholder()).Label(locales.PromptPlanFeedbackLabel())
+		chatBranch(func() string { return ps.mode }, func() {
+			for _, m := range []struct{ value, label string }{{"acceptEdits", locales.PromptPlanAcceptEdits()}, {"default", locales.PromptPlanAskEach()}} {
+				widget.Choice(m.label, "", widget.MarkRadio, ps.mode == m.value).Key(m.value).OnClick(viewstate.Action(func() { ps.mode = m.value }))
+			}
+		})
+		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding)).Children(func() {
+			widget.LineInput(&ps.feedback, 4, locales.PromptPlanFeedbackPlaceholder()).Label(locales.PromptPlanFeedbackLabel())
 		})
 	}, func() {
-		cardButton(c, locales.PromptPlanRevise(), false, f.sending || !ps.canRevise(), func() {
+		cardButtonWhen(locales.PromptPlanRevise(), false, func() bool { return f.sending || !ps.canRevise() }, func() {
 			a.answer(p, pr, ps.reviseReply())
 		})
-		cardButton(c, locales.PromptPlanApprove(), true, f.sending, func() {
+		cardButton(locales.PromptPlanApprove(), true, f.sending, func() {
 			a.answer(p, pr, ps.approveReply())
 		})
 	})
 }
 
-func (a *Page) peerHoldCard(c *ui.Context, p *chatPane, pr prompt.Prompt, hs *peerHoldPromptState) {
+func (a *Page) peerHoldCard(p *chatPane, pr prompt.Prompt, hs *peerHoldPromptState) {
 	from := locales.ChatFromSession(pr.PeerFrom)
 	if pr.PeerHarness != "" {
 		if info, ok := sessionproto.FindHarness(a.hub.Harnesses(p.src.Backend), pr.PeerHarness); ok && info.Names.Short != "" {
@@ -424,18 +438,20 @@ func (a *Page) peerHoldCard(c *ui.Context, p *chatPane, pr prompt.Prompt, hs *pe
 		summary = append(summary, locales.PromptPeerHoldTruncated())
 	}
 	f := &p.form
-	widget.Panel(c, locales.PromptPeerHoldTitle(), strings.Join(summary, "\n"), 460, func() {
-		detailBlock(c, pr.PeerPreview, a.wrapLines())
+	widget.Panel(locales.PromptPeerHoldTitle(), strings.Join(summary, "\n"), 460, func() {
+		detailBlock(pr.PeerPreview, a.wrapLines())
 		if pr.PeerCanAlways {
-			widget.Choice(c, locales.PromptPeerHoldAlways(), "", widget.MarkCheck, hs.always).
-				OnClick(func() { hs.always = !hs.always })
+			chatBranch(func() bool { return hs.always }, func() {
+				widget.Choice(locales.PromptPeerHoldAlways(), "", widget.MarkCheck, hs.always).
+					OnClick(viewstate.Action(func() { hs.always = !hs.always }))
+			})
 		}
 	}, func() {
-		cardButton(c, locales.PromptPeerHoldDrop(), false, f.sending, func() {
+		cardButton(locales.PromptPeerHoldDrop(), false, f.sending, func() {
 			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
 		})
 		if pr.PeerCanDeliver {
-			cardButton(c, locales.PromptPeerHoldDeliver(), true, f.sending, func() {
+			cardButton(locales.PromptPeerHoldDeliver(), true, f.sending, func() {
 				kind := prompt.ReplyAllow
 				if hs.always && pr.PeerCanAlways {
 					kind = prompt.ReplyAllowAlways
@@ -446,7 +462,8 @@ func (a *Page) peerHoldCard(c *ui.Context, p *chatPane, pr prompt.Prompt, hs *pe
 	})
 }
 
-func (a *Page) promptDetail(c *ui.Context, p *chatPane, pr prompt.Prompt) string {
+func (a *Page) promptDetail(p *chatPane, pr prompt.Prompt) string {
+	c := ui.Current()
 	if p == nil || p.src == nil || p.src.Conv == nil || pr.RequestID == "" {
 		return ""
 	}
@@ -454,7 +471,7 @@ func (a *Page) promptDetail(c *ui.Context, p *chatPane, pr prompt.Prompt) string
 	if load == nil {
 		return ""
 	}
-	text, entry := p.form.detail.Resolve(c, pr.RequestID, c.Locale(), false, a.now, nil, load)
+	text, entry := p.form.detail.Resolve(pr.RequestID, c.Locale(), false, a.now, nil, load)
 	p.form.detail = entry
 	return text
 }

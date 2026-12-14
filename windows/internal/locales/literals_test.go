@@ -35,6 +35,9 @@ var literalExceptions = []literalcheck.Exception{
 	{"internal/ui/uitest/screen.go", "没有 %q；%q", whyTestAid},
 	{"internal/ui/uitest/screen.go", "右键 %q：%v", whyTestAid},
 	{"internal/ui/uitest/screen.go", "菜单 %q：%v；有 %q", whyTestAid},
+	{"internal/ui/uitest/menus.go", "菜单项 %q 已禁用", whyTestAid},
+	{"internal/ui/uitest/menus.go", "菜单项 %q 在窗口外", whyTestAid},
+	{"internal/ui/uitest/menus.go", "当前菜单里没有 %q", whyTestAid},
 	{"internal/ui/uitest/tester/tester.go", "tester: 缺字体 %s，先装：sudo apt install fonts-noto-cjk", whyTestAid},
 	{"internal/ui/uitest/tester/tester.go", "tester: 交不出 fontconfig 配置：%v", whyTestAid},
 }

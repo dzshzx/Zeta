@@ -1,10 +1,14 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,51 +43,84 @@ func (a *App) startAdding() {
 }
 
 // devicesPage 是添加远程设备：私钥、从 SSH 配置导入、手动添加。加好的各台列在设置页上。
-func (a *App) devicesPage(c *ui.Context) {
-	a.subPage(c, locales.DevicesTitle(), "devices", nil, func() { a.addSection(c) })
+func (a *App) devicesPage() {
+	a.subPage(locales.DevicesTitle(), "devices", nil, func() { a.addSection() })
 }
 
-// addSection 是添加设备：私钥、从 SSH 配置导入、手动添加。
-func (a *App) addSection(c *ui.Context) {
-	busy := a.add.probing != ""
-	widget.Group(c, locales.SettingsAddDevice(), locales.DevicesFooter(), func(l *widget.List) {
+// modelRows 在行数据改变时重建这个分组。mygo 负责在原父元素下挂载新的一组控件。
+func modelRows[T comparable](read func() []T, build func([]T)) {
+	rows := ui.NewMemoFunc(viewstate.Bind(read), slices.Equal)
+	ui.Dynamic(func() { build(rows.Get()) })
+}
+
+// addSection 画私钥选择、从 SSH 配置导入和手动添加。
+func (a *App) addSection() {
+	widget.Group(locales.SettingsAddDevice(), locales.DevicesFooter(), func(l *widget.List) {
 		l.Row(widget.Row{Title: locales.DevicesSshKey(), End: func() {
-			keyChoice(c, a.add.keys, a.add.key, busy, func(key string) { a.add.key = key })
+			modelRows(func() []string { return a.add.keys }, func(keys []string) {
+				type choice struct {
+					key  string
+					busy bool
+				}
+				ui.DynamicOn(viewstate.Bind(func() choice { return choice{a.add.key, a.add.probing != ""} }), func(v choice) {
+					keyChoice(keys, v.key, v.busy, func(key string) { a.add.key = key })
+				})
+			})
 		}})
 	})
-	widget.Group(c, locales.DevicesImport(), locales.DevicesImportFooter(), func(l *widget.List) {
-		switch {
-		case !a.add.configRead:
-			widget.LoadingRow(l, locales.DevicesReadingConfig())
-		case a.add.configErr != "":
-			widget.ErrorRow(l, locales.DevicesConfigError(a.add.configErr), "", a.startAdding)
-		case len(a.add.config) == 0:
-			widget.EmptyRow(l, locales.DevicesConfigEmpty())
-		}
+	type configRow struct {
+		name, err            string
+		ready, probing, busy bool
+	}
+	modelRows(func() []configRow {
+		items := []configRow{{err: a.add.configErr, ready: a.add.configRead}}
 		for _, alias := range a.add.config {
-			l.Row(widget.Row{Key: alias, Title: alias, End: func() {
-				if a.add.probing == alias {
-					ui.Text(c, locales.CommonConnecting()).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Secondary)
-					return
-				}
-				widget.SmallButton(c.Key("add-"+alias), locales.CommonAdd()).Disabled(busy).OnClick(func() { a.addHost(alias) })
-			}})
+			items = append(items, configRow{name: alias, probing: a.add.probing == alias, busy: a.add.probing != ""})
 		}
+		return items
+	}, func(items []configRow) {
+		widget.Group(locales.DevicesImport(), locales.DevicesImportFooter(), func(l *widget.List) {
+			switch {
+			case !items[0].ready:
+				widget.LoadingRow(l, locales.DevicesReadingConfig())
+			case items[0].err != "":
+				widget.ErrorRow(l, locales.DevicesConfigError(items[0].err), "", a.startAdding)
+			case len(items) == 1:
+				widget.EmptyRow(l, locales.DevicesConfigEmpty())
+			}
+			for _, item := range items[1:] {
+				l.Row(widget.Row{Key: item.name, Title: item.name, End: func() {
+					if item.probing {
+						ui.Text(locales.CommonConnecting()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.Of().Secondary))
+					} else {
+						widget.SmallButton(locales.CommonAdd()).Key("add-" + item.name).Disabled(item.busy).OnClick(viewstate.Action(func() { a.addHost(item.name) }))
+					}
+				}})
+			}
+		})
 	})
-	target, valid := sshlink.TargetFor(a.add.draft)
-	submit := func() {
+	submit := viewstate.Action(func() {
 		if t, ok := sshlink.TargetFor(a.add.draft); ok {
 			a.addHost(t)
 		}
-	}
-	widget.Group(c, locales.DevicesManual(), sshlink.ConfigHint(), func(l *widget.List) {
+	})
+	widget.Group(locales.DevicesManual(), sshlink.ConfigHint(), func(l *widget.List) {
 		l.Custom(func() {
-			widget.Input(c.Key("draft"), &a.add.draft).Placeholder(locales.DevicesAddressPlaceholder()).Label(locales.DevicesAddress()).Grow(1).OnSubmit(submit)
-			label := locales.CommonAdd()
-			if busy && a.add.probing == target {
-				label = locales.CommonConnecting()
-			}
-			widget.SmallPrimaryButton(c, label, widget.ButtonHeight(widget.ControlLG)).Disabled(!valid || busy).OnClick(submit)
+			widget.Input(&a.add.draft).Placeholder(locales.DevicesAddressPlaceholder()).OnSubmit(submit).Key("draft").
+				Label(locales.DevicesAddress()).Style(style.Grow(1))
+			ui.DynamicOn(viewstate.Bind(func() bool {
+				target, ok := sshlink.TargetFor(a.add.draft)
+				return ok && a.add.probing == target
+			}), func(connecting bool) {
+				label := locales.CommonAdd()
+				if connecting {
+					label = locales.CommonConnecting()
+				}
+				widget.SmallPrimaryButton(label, widget.ButtonHeight(widget.ControlLG)).Disabled(viewstate.Bind(func() bool {
+					_, ok := sshlink.TargetFor(a.add.draft)
+					return !ok || a.add.probing != ""
+				})).OnClick(submit)
+			})
 		})
 	})
 }
@@ -128,7 +165,7 @@ func addedSummary(f host.Found, key string) string {
 }
 
 // keyChoice 是「SSH 密钥」下拉：自动选择（照 ~/.ssh/config），或 keys 里的一把。选着的那把已经不在 ~/.ssh 里了也列出来。
-func keyChoice(c *ui.Context, keys []string, chosen string, disabled bool, onChange func(string)) {
+func keyChoice(keys []string, chosen string, disabled bool, onChange func(string)) {
 	options := []string{""}
 	options = append(options, keys...)
 	if chosen != "" && !contains(keys, chosen) {
@@ -142,7 +179,7 @@ func keyChoice(c *ui.Context, keys []string, chosen string, disabled bool, onCha
 			selected = i
 		}
 	}
-	widget.SelectMenu(c, "key", locales.DevicesSshKey(), labels, selected, disabled, func(i int) {
+	widget.SelectMenu("key", locales.DevicesSshKey(), labels, selected, disabled, func(i int) {
 		onChange(options[i])
 	})
 }

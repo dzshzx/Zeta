@@ -14,8 +14,10 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,9 +35,17 @@ var now = time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	d, h := hubfix.Hub(t)
-	sync := func(f func()) { f() }
-	f := newWindow(t, h, sync, sync, 860)
+	var f *fixture
+	post := func(fn func()) {
+		if f == nil {
+			fn()
+			return
+		}
+		tester.Post(f.tt, fn)
+	}
+	d, h := hubfix.HubWithPost(t, post)
+	sync := func(fn func()) { fn() }
+	f = newWindow(t, h, sync, post, 860)
 	f.devices = d
 	f.app.now = func() time.Time { return now }
 	h.Now = func() time.Time { return f.app.now() }
@@ -49,7 +59,7 @@ func newWindow(t *testing.T, h *hub.Hub, run, post func(func()), height int) *fi
 	f.shell = &testShell{hub: h, window: &testWindow{front: true}, width: settings.DefaultSidebarWidth}
 	f.app = newTestPage(t, h, run, post, f.shell)
 	h.OnAlert(f.app.Alert)
-	f.tt = tester.NewWith(f.view, uitest.WindowWidth, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	f.tt = tester.NewWith(t, f.view, uitest.WindowWidth, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	return f
 }
 
@@ -61,54 +71,51 @@ func newTestPage(t *testing.T, h *hub.Hub, run, post func(func()), shell Shell) 
 
 func testSystem(a *Page) *uitest.System { return a.sys.(*uitest.System) }
 
-func (f *fixture) view(c *ui.Context) {
+func (f *fixture) view() {
+	c := ui.Current()
 	a, s := f.app, f.shell
 	c.SetTheme(widget.Theme(c.Theme().Dark))
-	a.Sync()
-	a.SaveDraftsWhenDue(c)
-	if s.shown && !s.tasks {
-		a.LeftTasks()
-	}
-	s.shown = s.tasks
-	k := widget.Of(c)
-	ui.Split(c, &s.width, func() { f.sidebar(c) }, func() {
-		main := ui.Column(c).Fill().Background(k.Window)
-		if s.tasks {
-			main.Background(k.Page)
+	viewstate.BeforeRefresh(func() {
+		a.Sync()
+		a.SaveDraftsWhenDue()
+		if s.shown && !s.tasks {
+			a.LeftTasks()
 		}
-		main.Children(func() {
-			state, _ := a.State()
-			switch {
-			case s.tasks:
-				a.TasksPanel(c)
-			case state != nil:
-				a.View(c)
+		s.shown = s.tasks
+	})
+	k := widget.Of()
+	width := ui.NewSignal(s.width)
+	ui.Split(width, func() {
+		// 外壳只展示测试中用到的侧栏控件和会话。设备和会话清单变化才重建。
+		chatBranch(func() hub.StateRevs { return f.hub.StateRevs() }, f.sidebar)
+	}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(viewstate.Bind(func() style.Color {
+			if s.tasks {
+				return k.Page
 			}
+			return k.Window
+		}))).Children(func() {
+			ui.Show(viewstate.Bind(func() bool { return s.tasks }), a.TasksPanel, func() {
+				ui.Show(viewstate.Bind(func() bool { return a.pane != nil }), a.View)
+			})
 		})
-	}).Fill()
-	if s.said != nil {
-		widget.Alert(c, &s.saying, s.said[0], s.said[1], widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend})
-		if !s.saying {
-			s.said = nil
-		}
-	}
-	if on := a.ViewImages(c); on != s.buttonsOverDark {
-		s.buttonsOverDark = on
-		s.window.ButtonsOverDark(on)
-	}
+	}).Style(style.Width(style.Fill), style.Height(style.Fill))
+	ui.Show(viewstate.Bind(func() bool { return s.saying }), func() {
+		widget.Alert(&s.saying, s.said[0], s.said[1], widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend})
+	})
+	a.ViewImages(func(on bool) { s.buttonsOverDark = on; s.window.ButtonsOverDark(on) })
 }
 
-func (f *fixture) sidebar(c *ui.Context) {
-	k := widget.Of(c)
-	ui.Column(c).Fill().Background(k.Sidebar).Padding(48, 10, 8, 10).Gap(6).Children(func() {
+func (f *fixture) sidebar() {
+	k := widget.Of()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar), style.Padding(48, 10, 8, 10), style.Gap(6)).Children(func() {
 		if len(f.hub.Hosts()) == 0 {
 			return
 		}
-		widget.NavItem(c, widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(f.shell.NewChat)
-		f.app.TasksEntry(c)
+		widget.NavItem(widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(viewstate.Action(f.shell.NewChat))
+		f.app.TasksEntry()
 		for _, s := range f.hub.Sessions() {
-			ui.Text(c.Key(hub.Key(s)), RowTitle(s)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().
-				Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).OnClick(func() { f.shell.OpenSession(s) })
+			ui.Text(RowTitle(s)).Key(hub.Key(s)).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.SingleLine(true), style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Focusable().OnClick(viewstate.Action(func() { f.shell.OpenSession(s) }))
 		}
 	})
 }
@@ -116,7 +123,7 @@ func (f *fixture) sidebar(c *ui.Context) {
 func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
 	t.Helper()
 	hosts := hubfix.AddHosts(t, f.hub, f.devices, names...)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	return hosts
 }
 
@@ -138,7 +145,7 @@ func (f *fixture) clickMenuItem(t *testing.T, name string) {
 	uitest.ClickMenuItem(t, f.tt, name)
 }
 
-func (f *fixture) clickRole(t *testing.T, role ui.Role, name string) {
+func (f *fixture) clickRole(t *testing.T, role ui.AccessRole, name string) {
 	t.Helper()
 	uitest.ClickRole(t, f.tt, role, name)
 }

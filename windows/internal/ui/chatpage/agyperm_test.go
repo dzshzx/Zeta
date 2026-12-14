@@ -19,7 +19,7 @@ func agyChat(t *testing.T, allowAll string) *chatFixture {
 	return f
 }
 
-func (f *chatFixture) menuItems(role ui.Role) []ui.AccessInfo {
+func (f *chatFixture) menuItems(role ui.AccessRole) []ui.AccessInfo {
 	return slices.DeleteFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Role != role })
 }
 

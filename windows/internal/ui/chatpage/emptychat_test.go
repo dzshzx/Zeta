@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -40,7 +41,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 		t.Fatal("只列一台时也有设备胶囊")
 	}
 	f.hub.ListAll() // 侧栏的设备切换里选「全部设备」
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "开始新对话")
 	f.click(t, hostPill("box"))
 	f.clickMenuItem(t, "lab")
@@ -67,7 +68,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	if err := f.hub.SetConnected(lab.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.see(t, "「lab」已断开")
 	f.click(t, hostPill("lab"))
 	f.clickMenuItem(t, "box")

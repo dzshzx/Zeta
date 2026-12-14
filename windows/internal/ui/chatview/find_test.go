@@ -65,7 +65,7 @@ func TestAnswerSourceMarksHits(t *testing.T) {
 	if count != 3 || index != 2 {
 		t.Fatalf("第 %d 个，共 %d 个", index, count)
 	}
-	tt := tester.New(func(c *ui.Context) {
+	tt := tester.New(t, func() {
 		got := ch.answerSource(answer)
 		want := "改成 **<mark>粗体</mark>** 和 `tools/gradle`，<mark><u>粗体</u></mark>就好"
 		if got != want {
@@ -78,7 +78,7 @@ func TestAnswerSourceMarksHits(t *testing.T) {
 	if index, count := ch.FindCount(); count != 1 || index != 0 {
 		t.Fatalf("gradle：%d/%d", index, count)
 	}
-	tt = tester.New(func(c *ui.Context) {
+	tt = tester.New(t, func() {
 		if got := ch.answerSource(answer); got != "改成 **粗体** 和 <mark><u>`tools/gradle`</u></mark>，粗体就好" {
 			t.Errorf("代码：%s", got)
 		}
@@ -100,7 +100,7 @@ func TestMarkSourceInlineCodeMultipleHits(t *testing.T) {
 		t.Fatalf("命中：%d/%d，期望 1/2", index, count)
 	}
 	var got string
-	tt := tester.New(func(c *ui.Context) { got = ch.answerSource(answer) }, 400, 300)
+	tt := tester.New(t, func() { ui.Watch(ch.revision.Get, func(_, _ uint64) { got = ch.answerSource(answer) }) }, 400, 300)
 	tt.Frame()
 	want := "检查 <mark><u>`foo bar foo`</u></mark> 和 baz"
 	if got != want {
@@ -141,15 +141,13 @@ func TestFindMarksFollowTheCurrentMatch(t *testing.T) {
 	if _, count := ch.FindCount(); count != 3 {
 		t.Fatalf("共 %d 处", count)
 	}
-	var got string
-	tt := tester.New(func(c *ui.Context) { got = ch.answerSource(answer) }, 400, 300)
-	tt.Frame()
+	got := ch.answerSource(answer)
 	if got != "先 **<mark>粗体</mark>**，再<mark><u>粗体</u></mark>" {
 		t.Fatalf("当前那一处在回答里：%q", got)
 	}
 	ch.FindStep(1) // 当前那一处换到提问里
 	ch.FindCount()
-	tt.Frame()
+	got = ch.answerSource(answer)
 	if got != "先 **<mark>粗体</mark>**，再<mark>粗体</mark>" {
 		t.Fatalf("换到提问里以后：%q", got)
 	}
@@ -158,7 +156,7 @@ func TestFindMarksFollowTheCurrentMatch(t *testing.T) {
 func TestFindExtractsOnlyWhileSearching(t *testing.T) {
 	ch := New()
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "u1", Text: "粗体"}, {Kind: items.Answer, ID: "a1", Text: "先 **粗体**"}})
-	tt := newTester(ch, 600, 800, false)
+	tt := newTester(t, ch, 600, 800, false)
 	push := func(it items.Item) {
 		t.Helper()
 		if err := ch.Splice(len(ch.Items()), 0, []items.Item{it}); err != nil {
@@ -207,7 +205,7 @@ func TestFindHighlightsRewrittenThoughtLinks(t *testing.T) {
 	shown := thought
 	shown.Text = thought.DisplayText()
 	var got string
-	tt := tester.New(func(c *ui.Context) { got = ch.answerSource(shown) }, 400, 300)
+	tt := tester.New(t, func() { got = ch.answerSource(shown) }, 400, 300)
 	tt.Frame()
 	if got != "先看 <mark><u>deadbeef</u></mark>" {
 		t.Fatalf("思考条目改写文本高亮 = %q", got)

@@ -5,7 +5,9 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,6 +27,7 @@ type layout struct {
 	// searchOpen：侧栏搜索栏正展开为输入框；searchFocus：下一帧把焦点放进搜索框（Ctrl+K 或点击入口）。
 	searchOpen  bool
 	searchFocus bool
+	searchInput ui.Element
 }
 
 func (a *App) loadLayout() {
@@ -50,46 +53,26 @@ func (a *App) toggleSidebar() {
 	a.hub.Settings().SetSidebarHidden(a.layout.hidden)
 }
 
-func (a *App) frame(c *ui.Context, main func()) {
-	// 侧栏收起、进了设置、行被滤掉时没建到菜单开着、聚焦中或拖动中的那一行，清掉记着的（见 sessionOps.moreOpen/moreFocus、sidebarSort）
-	a.ops.moreSeen = false
-	a.ops.moreFocusSeen = false
-	a.sort.activeSeen = false
-	a.sort.dismissedSeen = false
-	defer func() {
-		if !a.ops.moreSeen {
-			a.ops.moreOpen = ""
-		}
-		if !a.ops.moreFocusSeen {
-			a.ops.moreFocus = ""
-		}
-		if !a.sort.activeSeen {
-			a.sort.cancel()
-		}
-		if !a.sort.dismissedSeen {
-			a.sort.dismissedKey = ""
-		}
-	}()
-	l := &a.layout
-	if l.hidden && !a.inSettings() {
-		ui.Box(c).Fill().Children(func() {
-			ui.Column(c).Fill().Children(main)
-			ui.Row(c).Absolute().Top(10).Left(10).Gap(2).Children(func() {
-				widget.IconButton(c, widget.IconSidebar, locales.LayoutShowSidebar()).OnClick(a.toggleSidebar)
-				if a.hub.HostCount() > 0 {
-					widget.IconButton(c, widget.IconNewChat, locales.LayoutNewChat()).OnClick(a.newChat)
-				}
+func (a *App) frame(main func()) {
+	width := ui.NewSignal(a.layout.width)
+	hidden := viewstate.Bind(func() bool { return a.layout.hidden && !a.inSettings() })
+	ui.Split(width, func() { ui.Show(func() bool { return !hidden() }, a.sidebar) }, func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(main)
+			ui.Show(hidden, func() {
+				ui.Row().Style(style.Position(style.Absolute), style.Top(10), style.Left(10), style.Gap(2)).Children(func() {
+					widget.IconButton(widget.IconSidebar, locales.LayoutShowSidebar()).OnClick(viewstate.Action(a.toggleSidebar))
+					ui.Show(viewstate.Bind(func() bool { return a.hub.HostCount() > 0 }), func() {
+						widget.IconButton(widget.IconNewChat, locales.LayoutNewChat()).OnClick(viewstate.Action(a.newChat))
+					})
+				})
 			})
 		})
-		return
-	}
-	split := ui.Split(c, &l.width, func() { a.sidebar(c) }, func() {
-		ui.Column(c).Fill().Children(main)
-	}).Fill().SplitReset(settings.DefaultSidebarWidth)
-	if split.Changed() {
-		l.width = min(max(l.width, sidebarMin), sidebarMax)
-		l.dirty = true
-	}
+	}).Limits(ui.SplitLimits{FirstMin: sidebarMin, FirstMax: sidebarMax}).Reset(settings.DefaultSidebarWidth).Collapsed(hidden).
+		Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(func() {
+		a.layout.width = width.Peek()
+		a.layout.dirty = true
+	})
 }
 
 // shortcut 是窗口的一个快捷键：键、在设置「常规」里怎么写和做什么，按下时 run。needs 是什么时候才有：
@@ -162,15 +145,17 @@ var chatKeys = []struct {
 	{"Ctrl+A", locales.ShortcutSelectAll},
 }
 
-func (a *App) shortcuts(c *ui.Context) {
-	a.selectionKeys(c)
-	hosts := a.hub.HostCount() > 0
-	s := a.currentSession()
+func (a *App) shortcuts() {
+	a.selectionKeys()
 	for _, sc := range shortcuts {
-		if sc.needs == needHosts && !hosts || sc.needs == needSession && s.ID == "" {
-			continue
-		}
-		c.OnWindowShortcut(sc.mods, sc.key, func() { sc.run(a, s) })
+		ui.Shortcut(sc.mods, sc.key, func() {
+			s := a.currentSession()
+			if sc.needs == needHosts && a.hub.HostCount() == 0 || sc.needs == needSession && s.ID == "" {
+				return
+			}
+			sc.run(a, s)
+			viewstate.Refresh()
+		})
 	}
 }
 
@@ -181,10 +166,14 @@ func (a *App) focusSearch() {
 	}
 	a.layout.searchOpen = true
 	a.layout.searchFocus = true
+	if a.layout.searchInput.Valid() {
+		a.layout.searchInput.Focus()
+		a.layout.searchFocus = false
+	}
 }
 
-func shortcutsSection(c *ui.Context) {
-	widget.Group(c, locales.ShortcutsTitle(), "", func(l *widget.List) {
+func shortcutsSection() {
+	widget.Group(locales.ShortcutsTitle(), "", func(l *widget.List) {
 		for _, sc := range shortcuts {
 			if sc.keys != "" {
 				l.Row(widget.Row{Key: sc.keys, Title: sc.label(), Value: sc.keys})

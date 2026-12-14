@@ -35,11 +35,7 @@ func TestRuntimeFrameRates(t *testing.T) {
 		{ID: "s1", Backend: host.ID, File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "帧率测试", Cwd: "/home/box/web", Updated: at(14)},
 	}})
 
-	builds := 0
-	tt := tester.New(func(c *ui.Context) {
-		builds++
-		app.View(c)
-	}, 1280, 860)
+	tt := tester.New(t, app.View, 1280, 860)
 	tt.Frame()
 	uitest.Click(t, tt, "帧率测试")
 	link := d.Chat(host.ID)
@@ -71,17 +67,17 @@ func TestRuntimeFrameRates(t *testing.T) {
 	// 关掉逐词显现与平滑跟底后，视图重建应跟随推送节奏，不能出现 60/120 FPS 级别的动画循环。
 	pushState(`"busy":true,"status":"正在回答","prompts":[]`)
 	d.PushActivity(host.ID, map[string]hostlink.Activity{"s1": {State: "answering"}})
-	tt.Frame()
-	baseBuilds := builds
+	tester.Refresh(tt)
+	base := len(tt.Remakes())
 	var streamBuf strings.Builder
 	for i := range 10 {
 		streamBuf.WriteString(fmt.Sprintf("增量片段 %d，包含 **强调** 与 `code`。\n", i+1))
 		pushFull(map[string]any{"id": "a-stream", "kind": "answer", "streaming": true, "text": streamBuf.String()})
-		tt.Frame()
+		tester.Refresh(tt)
 		clock = clock.Add(100 * time.Millisecond)
 		tt.Advance(100 * time.Millisecond)
 	}
-	if got := builds - baseBuilds; got > 22 {
+	if got := rebuiltFrames(tt.Remakes()[base:]); got > 22 {
 		t.Fatalf("流式回答 1 秒（10 次推送）触发了 %d 次视图树重建，期望不超过 22 次（不应出现逐词显现或平滑滚底满帧循环）", got)
 	}
 
@@ -95,11 +91,11 @@ func TestRuntimeFrameRates(t *testing.T) {
 	})
 	pushState(`"busy":true,"status":"正在运行工具","prompts":[]`)
 	d.PushActivity(host.ID, map[string]hostlink.Activity{"s1": {State: "answering"}})
-	tt.Frame()
-	baseBuilds = builds
+	tester.Refresh(tt)
+	base = len(tt.Remakes())
 	clock = clock.Add(time.Second)
 	tt.Advance(time.Second)
-	if got := builds - baseBuilds; got > 3 {
+	if got := rebuiltFrames(tt.Remakes()[base:]); got > 3 {
 		t.Fatalf("工具等待 1 秒内触发了 %d 次视图树重建，期望不超过 3 次", got)
 	}
 
@@ -107,15 +103,15 @@ func TestRuntimeFrameRates(t *testing.T) {
 	// 流尾状态行转圈、侧栏旋转态与待批工具呼吸/计时均应停止，不再挂着任何待画帧。
 	pushState(`"busy":true,"status":"等待确认","prompts":[{"request_id":"req1","kind":"permission","tool":"Bash","detail":"go test ./..."}]`)
 	d.PushActivity(host.ID, map[string]hostlink.Activity{"s1": {State: "waiting"}})
-	tt.Frame()
+	tester.Refresh(tt)
 	tt.Frame() // 消费状态切换引起的一次布局稳定帧
-	if tt.FramePending() {
-		t.Fatal("权限确认等待期间仍挂着待画帧（动画或定时器未完全停止）")
+	if tt.FrameRequested() {
+		t.Fatal("权限确认等待期间仍在排下一帧绘制动画")
 	}
-	baseBuilds = builds
+	base = len(tt.Remakes())
 	clock = clock.Add(2 * time.Second)
 	tt.Advance(2 * time.Second)
-	if got := builds - baseBuilds; got != 0 {
+	if got := rebuiltFrames(tt.Remakes()[base:]); got != 0 {
 		t.Fatalf("权限确认等待 2 秒内触发了 %d 次视图树重建，期望 0 次", got)
 	}
 
@@ -124,15 +120,27 @@ func TestRuntimeFrameRates(t *testing.T) {
 		t.Fatal("聊天页上 DiagOpen 应为 false")
 	}
 	app.open(pageDiag)
-	tt.Frame()
+	tester.Refresh(tt)
 	if !app.DiagOpen() {
 		t.Fatal("打开诊断页后 DiagOpen 应为 true")
 	}
 	app.open(pageHome)
-	tt.Frame()
+	tester.Refresh(tt)
 	if app.DiagOpen() {
 		t.Fatal("离开诊断页后 DiagOpen 应回到 false")
 	}
+}
+
+// 同一帧内多个组件重建只计一次，首次挂载不计入重建次数。
+func rebuiltFrames(remakes []ui.Remake) int {
+	n, last := 0, -1
+	for _, remake := range remakes {
+		if remake.Remade() && remake.Frame != last {
+			n++
+			last = remake.Frame
+		}
+	}
+	return n
 }
 
 func TestUnfocusedSlowsIndicators(t *testing.T) {
@@ -143,8 +151,8 @@ func TestUnfocusedSlowsIndicators(t *testing.T) {
 		widget.SetAnimationsSlow(false)
 	})
 
-	tt := tester.New(func(c *ui.Context) {
-		statusLabel(c, hub.Status{Activity: hub.Answering})
+	tt := tester.New(t, func() {
+		statusLabel(hub.Status{Activity: hub.Answering})
 	}, 40, 40)
 	tt.Frame()
 	// 2 秒按 400ms 步进约 5 次（允许首尾边界误差 ±1），远低于聚焦时的 20 次

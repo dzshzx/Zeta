@@ -3,22 +3,19 @@ package chatview
 import (
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/egoist/mygo/ui"
 )
 
-// 看大图的开合：打开时图从聊天里被点的那张的位置和大小放大到看大图里的位置，遮罩和按钮同时淡入；关上时缩回当前这张在聊天里的位置，
-// 遮罩淡出。聊天里那张的位置是它上一帧画在窗口里的框（Chat.placed，mygo 的 Element.Bounds）；看不见、没画出来时改成从中间缩放
-// 加淡入淡出。飞着的图在遮罩上面单独画（按 Cover 铺满飞到的框，所以从聊天里裁成方块的缩略图连续地变成整张图），
-// 聊天里那张这时不画。进度由遮罩那一层的 AnimateTo 走（桌面要求少动画时它直接到头）。
-
+// 开关查看器时，图片在聊天缩略图和大图之间移动，遮罩和按钮同时淡入淡出。
+// 聊天里的图已滚出窗口时，从窗口中央缩放。
 var motionAnimation = ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}
 
 const motionShrink = 0.9
 
 type motion struct {
-	// entered：打开这一段已经开始（第一帧停在起点，之后往看大图里走）。
-	entered bool
-	closing bool
+	progress *ui.Animated
+	closing  *ui.Signal[bool]
 	// chat 是聊天里那张的位置（打开时的起点，NewViewer 给；关上时的终点，close 给），W 为 0 是没有。
 	chat ui.Rect
 	// big 是关上时的起点：开始关时图在看大图里的位置。打开时的终点每帧按看大图里的位置算。
@@ -27,7 +24,13 @@ type motion struct {
 	done bool
 }
 
-func (m *motion) close(at, chat ui.Rect) { m.closing, m.big, m.chat = true, at, chat }
+func (m *motion) close(at, chat ui.Rect) {
+	m.big, m.chat = at, chat
+	m.closing.Set(true)
+	if m.progress != nil {
+		m.progress.Set(0)
+	}
+}
 
 // flight 是这一帧开合动画的样子：图飞到哪（窗口坐标）、它的不透明度和圆角，遮罩和按钮的不透明度；flying 为假时图不在飞，照常画。
 // fromChat：飞的一头是聊天里那张（这时聊天里的这张不画）。
@@ -39,35 +42,44 @@ type flight struct {
 	fromChat      bool
 }
 
-// animate 走一帧开合动画：进度挂在遮罩那一层 page 上。key 是这一张的缓存键，at 是它在看大图里的位置（没有图时是空的）。
-func (v *Viewer) animate(c *ui.Context, page ui.Element, key string, at ui.Rect) flight {
+// mountMotion 让框架沿窗口的帧时钟更新动画，到达关闭终点时通知窗口移走查看器。
+func (v *Viewer) mountMotion() {
 	m := &v.motion
-	target := float32(1)
-	switch {
-	case m.closing:
-		target = 0
-	case !m.entered:
-		target, m.entered = 0, true
-		c.Invalidate()
-	}
-	p := page.AnimateTo("open", target, motionAnimation)
-	if !m.closing && p == 1 {
+	m.progress = ui.NewAnimated(0, motionAnimation)
+	progress := m.progress
+	ui.OnFrame(func(ui.Frame) bool {
+		if !m.closing.Peek() {
+			progress.Set(1)
+		}
+		return false
+	})
+	ui.Watch(func() bool {
+		return m.closing.Get() && progress.Settled() && progress.Get() == 0
+	}, func(ended, _ bool) {
+		if ended {
+			v.Close()
+			viewstate.Refresh()
+		}
+	})
+	ui.OnCleanup(func() {
+		if m.progress == progress {
+			m.progress = nil
+			if !m.done {
+				v.from.hidden.Set("")
+				v.destroyWeb()
+			}
+		}
+	})
+}
+
+func (v *Viewer) flight(at ui.Rect) flight {
+	p := v.motion.progress.Get()
+	if v.motion.closing.Get() {
+		at = v.motion.big
+	} else if p == 1 {
 		return flight{reveal: 1}
 	}
-	big := at
-	if m.closing {
-		big = m.big
-		if p == 0 && page.Settled("open") {
-			// 放完了：这一帧还画在终点，下一帧关上（聊天里那张下一帧才重新画出来）
-			m.done = true
-			c.Invalidate()
-		}
-	}
-	f := flyAt(p, m.chat, big)
-	if f.flying && f.fromChat && !m.done {
-		v.from.hidden = key
-	}
-	return f
+	return flyAt(p, v.motion.chat, at)
 }
 
 // flyAt 是进度 p（0 在聊天里，1 在看大图里）时的样子：图从 chat 走到 big，圆角从聊天里的变到 0，遮罩不透明度是 p。

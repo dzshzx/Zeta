@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -72,7 +73,7 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
 	f.app.open(pageDevice)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	f.click(t, "默认工作目录")
 	f.typePath(t, "/srv/gone")
@@ -119,7 +120,7 @@ func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	}
 	f.app.device = x.ID
 	f.app.open(pageDevice)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	// 连接关闭时无法写目标主机核心，默认工作目录行只展示当前路径、不打开选择器
 	f.see(t, "默认工作目录", "/home/box")
@@ -140,7 +141,7 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
 	f.app.open(pageDevice)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.click(t, "默认工作目录")
 	f.typePath(t, "/srv/late")
 	f.click(t, "前往")
@@ -158,7 +159,7 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 		t.Fatal("未发出核对任务")
 	}
 	finish()
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/home/box" {
 		t.Fatalf("取消后回来的结果也存了：%q", got.DefaultCwd)
 	}
@@ -170,11 +171,11 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
 	f.app.open(pageDevice)
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 
 	f.click(t, "自定义设备名")
 	f.app.edit.name = "新机器"
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.hub.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
 		DefaultHarness: sessionproto.HarnessClaude,
 		AutoTitle:      true,
@@ -191,7 +192,7 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	// 2. 打开信任新指纹确认框，并在提交前经核心更新 DefaultCwd
 	f.app.edit.changedKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewTestKeyForDeviceFingerprintCheck000"
 	f.app.edit.trusting = true
-	f.tt.Frame()
+	tester.Refresh(f.tt)
 	f.hub.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
 		DefaultHarness: sessionproto.HarnessClaude,
 		AutoTitle:      true,

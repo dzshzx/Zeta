@@ -11,21 +11,64 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
 // Sections 是工具页上的几组：新对话默认、accounts 画的一组（账号与额度，nil 时没有）、CLI 运行与版本更新、配置的入口。
-func (p *Page) Sections(c *ui.Context, accounts func()) {
-	h := p.harness()
-	p.defaultsSection(c)
+func (p *Page) Sections(accounts func()) {
+	h := p.descriptor()
+	ui.Dynamic(func() {
+		h.Get()
+		p.retainedDefaults()
+	})
 	if accounts != nil {
 		accounts()
 	}
-	p.runSection(c)
-	widget.Group(c, locales.ClaudecfgConfigTitle(h.Names.Title), locales.ClaudecfgConfigFooter(h.Names.Title, h.Files.ConfigDir, h.Names.Command), func(l *widget.List) {
+	ui.Dynamic(func() {
+		info := h.Get()
+		p.retainedRuntime()
+		p.configGroup(info)
+	})
+	p.noticeDialog()
+}
+
+func (p *Page) retainedDefaults() {
+	type defaultsState struct {
+		data    *coreapi.Defaults
+		models  uint64
+		err     string
+		working bool
+	}
+	ui.DynamicOn(viewstate.Bind(func() defaultsState {
+		return defaultsState{p.defaults, p.modelsGen, p.defaultsErr, p.working}
+	}), func(defaultsState) { p.defaultsSection() })
+}
+
+func (p *Page) retainedRuntime() {
+	type runtimeState struct {
+		compact                                                          bool
+		compactPercent                                                   int
+		ready, autoTitle, settingsWorking, compactWorking, defaultsReady bool
+		cliVersion, note                                                 string
+		action                                                           cliAction
+		loaded                                                           bool
+	}
+	ui.DynamicOn(viewstate.Bind(func() runtimeState {
+		cs, ready := p.currentCoreSettings()
+		compact := p.defaults == nil || p.defaults.AutoCompactEnabled == nil || *p.defaults.AutoCompactEnabled
+		return runtimeState{compact, cs.AutoCompactPercent, ready, cs.AutoTitle, p.settingsWorking, p.compactWorking,
+			p.defaults != nil, p.claude.version, clientlocales.Now(p.claude.note), p.claude.action, p.claude.loaded}
+	}), func(runtimeState) { p.runSection() })
+
+}
+
+func (p *Page) configGroup(h sessionproto.HarnessInfo) {
+	widget.Group(locales.ClaudecfgConfigTitle(h.Names.Title), locales.ClaudecfgConfigFooter(h.Names.Title, h.Files.ConfigDir, h.Names.Command), func(l *widget.List) {
 		for _, e := range []struct {
 			key, label string
 			v          view
@@ -56,7 +99,6 @@ func (p *Page) Sections(c *ui.Context, accounts func()) {
 			})
 		}
 	})
-	p.noticeDialog(c)
 }
 
 type extraPage struct {
@@ -104,7 +146,7 @@ func (p *Page) defaultsPendingRow(l *widget.List, title string) {
 	pendingRow(l, locales.ClaudecfgNotRead(title), p.defaultsErr, p.RefreshDefaults)
 }
 
-func (p *Page) defaultsSection(c *ui.Context) {
+func (p *Page) defaultsSection() {
 	d := p.defaults
 	h := p.harness()
 	speeds := chat.DefaultSpeedChoices(p.models)
@@ -112,13 +154,13 @@ func (p *Page) defaultsSection(c *ui.Context) {
 	if p.modelsPending {
 		footer = locales.ClaudecfgModelsPending() + "\n\n" + footer
 	}
-	widget.Group(c, locales.ClaudecfgDefaultsTitle(), footer, func(l *widget.List) {
+	widget.Group(locales.ClaudecfgDefaultsTitle(), footer, func(l *widget.List) {
 		if d == nil {
 			p.defaultsPendingRow(l, h.Names.Title)
 			return
 		}
 		disabled := p.working
-		item(l, locales.ClaudecfgDefaultModel(), "", func() { p.modelChoice(c, *d, disabled || p.modelSource == ModelSourceUnknown) })
+		item(l, locales.ClaudecfgDefaultModel(), "", func() { p.modelChoice(*d, disabled || p.modelSource == ModelSourceUnknown) })
 		switch h.Caps.Effort {
 		case sessionproto.EffortPerModel:
 			p.modelEffortRow(l, *d, disabled)
@@ -206,16 +248,16 @@ func effortChoiceRow(l *widget.List, key, title string, allowed []string, curren
 	if len(values) == 0 {
 		return
 	}
-	c := l.Context()
+
 	item(l, title, "", func() {
-		choice(c, key, title, labels, selected, disabled, func(i int) { onPick(values[i]) })
+		choice(key, title, labels, selected, disabled, func(i int) { onPick(values[i]) })
 	})
 }
 
 // modelChoice 是默认模型的下拉（同手机版的 DefaultModelPreference）：第一项是不设（Claude Code 内置的默认，default 也算不设），
 // 接着是各系列最新的；旧版本收在最后一项「更多模型」的二级菜单里，选中的是旧版本时写在那一项右边。设着的不在清单里（别处
 // 设的、下线的）时也列在上层。
-func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
+func (p *Page) modelChoice(d coreapi.Defaults, disabled bool) {
 	current := d.Model
 	if current == "default" {
 		current = ""
@@ -253,24 +295,28 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 	}
 	choices := func(m *widget.Menu, list []Model) {
 		for _, mo := range list {
-			if m.Choice(mo.Label, mo.Value == current) && mo.Value != current {
-				set(mo.Value)
-			}
+			m.Choice(mo.Label, mo.Value == current).OnClick(viewstate.Action(func() {
+				if mo.Value != current {
+					set(mo.Value)
+				}
+			}))
 		}
 	}
-	widget.MenuButton(c.Key("default-model"), func(t ui.Element) {
+	widget.MenuButton(func(t ui.Element) {
 		t.Disabled(disabled)
-		widget.Dropdown(c, t, shown)
+		widget.Dropdown(t, shown)
 		t.Label(locales.ClaudecfgDefaultModel())
 	}, func(m *widget.Menu) {
-		if m.Choice(defaultLabel, current == "") && current != "" {
-			set("")
-		}
+		m.Choice(defaultLabel, current == "").OnClick(viewstate.Action(func() {
+			if current != "" {
+				set("")
+			}
+		}))
 		renderDeviceTopModels(m, top, current, choices, set)
 		if len(older) > 0 {
 			m.Sub(locales.CommonMoreModels(), olderHint, func(m *widget.Menu) { choices(m, older) })
 		}
-	})
+	}).Key("default-model")
 }
 
 func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices func(*widget.Menu, []Model), set func(string)) {
@@ -284,9 +330,11 @@ func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices 
 		}
 		m.Sub("Orchestrator", hint, func(sm *widget.Menu) {
 			for _, mo := range sub {
-				if sm.Choice(chat.OrchestratorPresetLabel(mo.Label, mo.Value), mo.Value == current) && mo.Value != current {
-					set(mo.Value)
-				}
+				sm.Choice(chat.OrchestratorPresetLabel(mo.Label, mo.Value), mo.Value == current).OnClick(viewstate.Action(func() {
+					if mo.Value != current {
+						set(mo.Value)
+					}
+				}))
 			}
 		})
 	}
@@ -364,14 +412,13 @@ func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bo
 }
 
 func valueChoice(l *widget.List, key, title string, values, labels []string, current string, disabled bool, set func(string)) {
-	c := l.Context()
 	selected := slices.Index(values, current)
 	if selected < 0 {
 		labels = append(slices.Clip(labels), current)
 		selected = len(labels) - 1
 	}
 	item(l, title, "", func() {
-		choice(c, key, title, labels, selected, disabled, func(i int) {
+		choice(key, title, labels, selected, disabled, func(i int) {
 			if i < len(values) {
 				set(values[i])
 			}
@@ -380,7 +427,6 @@ func valueChoice(l *widget.List, key, title string, values, labels []string, cur
 }
 
 func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, presets []int64, current int64, disabled bool, apply func(int64)) {
-	c := l.Context()
 	values := slices.Clone(presets)
 	if current > 0 && !slices.Contains(values, current) {
 		values = append(values, current)
@@ -394,7 +440,7 @@ func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, p
 		}
 	}
 	item(l, title, "", func() {
-		choice(c, key, title, labels, selected, disabled, func(i int) {
+		choice(key, title, labels, selected, disabled, func(i int) {
 			var tokens int64
 			if i > 0 {
 				tokens = values[i-1]
@@ -460,31 +506,31 @@ func effortSummary(ec cfg.EffortConfig, name string) string {
 
 // runSection 是运行与版本：工具描述里有自动压缩的给自动压缩、压缩时机，有自动标题的给自动标题（存在目标主机核心与 CLI 配置文件中），
 // 再是 CLI 的版本。整台主机一份的闲置超时在 Host。
-func (p *Page) runSection(c *ui.Context) {
+func (p *Page) runSection() {
 	h := p.harness()
 	cs, csReady := p.currentCoreSettings()
-	widget.Group(c, h.Names.Title, locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
+	widget.Group(h.Names.Title, locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
 		if h.Caps.AutoCompact {
-			p.compactRows(c, l, cs, csReady)
+			p.compactRows(l, cs, csReady)
 		}
 		if h.Caps.AutoTitle {
 			title := cs.AutoTitle
-			if l.SwitchRow("auto-title", locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), &title, !csReady || p.settingsWorking) {
+			l.SwitchRow("auto-title", locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), &title, !csReady || p.settingsWorking).OnChange(viewstate.Action(func() {
 				next := title
 				p.updateCoreSettings(sessionproto.CoreSettingsPatch{AutoTitle: &next})
-			}
+			}))
 		}
 		p.claudeRow(l)
 	})
 }
 
 // compactRows 是自动压缩的开关和压缩时机：开关直接读写远端 settings.json，压缩时机直接读写主机核心 settings.json。
-func (p *Page) compactRows(c *ui.Context, l *widget.List, cs sessionproto.CoreSettings, csReady bool) {
+func (p *Page) compactRows(l *widget.List, cs sessionproto.CoreSettings, csReady bool) {
 	on := true
 	if p.defaults != nil && p.defaults.AutoCompactEnabled != nil {
 		on = *p.defaults.AutoCompactEnabled
 	}
-	if l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, p.defaults == nil || p.compactWorking) {
+	l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, p.defaults == nil || p.compactWorking).OnChange(viewstate.Action(func() {
 		nextOn := on
 		p.compactWorking = true
 		p.async(func(ctx context.Context) func() {
@@ -511,7 +557,7 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, cs sessionproto.CoreSe
 				}
 			}
 		})
-	}
+	}))
 	percent := cs.AutoCompactPercent
 	points := append([]int{0}, cfg.CompactPercents...)
 	if !slices.Contains(points, percent) {
@@ -522,7 +568,7 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, cs sessionproto.CoreSe
 		labels = append(labels, compactPercentLabel(pt))
 	}
 	item(l, locales.ClaudecfgCompactAt(), "", func() {
-		choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !on || !csReady || p.compactWorking || p.settingsWorking, func(i int) {
+		choice("compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !on || !csReady || p.compactWorking || p.settingsWorking, func(i int) {
 			next := points[i]
 			p.updateCoreSettings(sessionproto.CoreSettingsPatch{AutoCompactPercent: &next})
 		})
@@ -547,10 +593,10 @@ func effortFooter(h sessionproto.HarnessInfo) string {
 
 // effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：行列表、过滤与按模型分档统一取自 hub/claudecfg.BuildEffortConfig，
 // 写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel；已配置值不在可选档位里时也列在末尾并选中。
-func (p *Page) effortPage(c *ui.Context) {
-	pageTitle(c, locales.ClaudecfgDefaultEffort(), p.back, nil)
-	body(c, "effort", func() {
-		widget.Group(c, "", effortFooter(p.harness()), func(l *widget.List) {
+func (p *Page) effortPage() {
+	pageTitle(locales.ClaudecfgDefaultEffort(), p.back, nil)
+	body("effort", func() {
+		widget.Group("", effortFooter(p.harness()), func(l *widget.List) {
 			if p.defaults == nil {
 				p.defaultsPendingRow(l, p.harness().Names.Title)
 				return
@@ -578,7 +624,7 @@ func (p *Page) effortPage(c *ui.Context) {
 				}
 				modelID := row.Model
 				item(l, title, "", func() {
-					choice(c, "effort-"+modelID, title, labels, selected, p.working, func(i int) {
+					choice("effort-"+modelID, title, labels, selected, p.working, func(i int) {
 						level := ""
 						if i > 0 {
 							level = levels[i-1]

@@ -14,11 +14,11 @@ func clickLink(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	if info, ok := tt.AccessByRole(ui.RoleLink, label); ok {
 		b := info.Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		return
 	}
 	if r, ok := tt.Find(label); ok {
-		tt.ClickAt(r.X+12, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 		return
 	}
 	t.Fatalf("找不到链接 %q；屏上的字=%q", label, tt.Texts())

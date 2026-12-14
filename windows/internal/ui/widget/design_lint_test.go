@@ -15,12 +15,12 @@ import (
 
 // TestDesignLint 经 go/ast 静态守门 windows/internal/ui 下全部非测试代码（不因 testing.Short() 跳过），
 // 锁死以下可静态精准判定的界面规范红线：
-//  1. 连续圆角：除 widget/shape.go、胶囊（RadiusPill）与正圆/半高胶囊外，禁止直接调用 .Radius(...)；
-//  2. 硬编码颜色：除 widget/colors.go 外，禁止调用 ui.Hex / ui.RGB / ui.RGBA / argb；
-//  3. 字重规范：禁止裸数字字重（.FontWeight(数字)、字体结构体字面量与 .Weight/.StrongWeight/.LinkWeight 赋值）及 .Bold()，须用 widget.Weight* 语义角色常量；
+//  1. 连续圆角：除 widget/shape.go、胶囊（RadiusPill）与正圆/半高胶囊外，禁止直接设置 style.Radius(...)；
+//  2. 硬编码颜色：除 widget/colors.go 外，禁止调用 style.Hex / style.RGB / style.RGBA / argb；
+//  3. 字重规范：禁止裸数字字重（.FontWeight(数字)、字体结构体字面量与 .Weight/.StrongWeight/.LinkWeight 赋值）及 style.Bold，须用 widget.Weight* 语义角色常量；
 //  4. 裸阴影调用：除 widget/shape.go 与 widget/dock.go 外，禁止直接调用 .Shadow(...)；
 //  5. 业务层直读 Theme：除 widget/ 包内封装外，禁止直接调用 c.Theme()；
-//  6. 按钮链式覆写高度：禁止对 Small*Button / PrimaryButton 链式覆写 .MinHeight(...)，须传 widget.ButtonHeight；
+//  6. 按钮链式覆写高度：禁止对 Small*Button / PrimaryButton 设置 style.MinHeight(...)，须传 widget.ButtonHeight；
 //  7. 越界微小字号：禁止显式小于 12 DIP 的 .FontSize(数字字面量)（不误杀公式或大标题）；
 //  8. 新增 PopoverMenu：除侧栏行尾既定白名单（sidebar.go）外，禁止散落新增 PopoverMenu / PopoverMenuButton。
 func TestDesignLint(t *testing.T) {
@@ -66,19 +66,21 @@ func TestDesignLint(t *testing.T) {
 
 func TestDesignLintRejectsNumericWeights(t *testing.T) {
 	src := `package p
+import s "github.com/egoist/mygo/style"
 func f() {
-	_ = x.FontWeight(500)
-	_ = x.Bold()
-	_ = ui.Span{Weight: 600}
-	_ = []ui.Span{{Weight: 500}}
-	_ = []*ui.Span{{Weight: 500}}
-	_ = []ui.Span{0: {Weight: 500}}
-	_ = map[string]ui.Span{"a": {Weight: 500}}
+	_ = s.FontWeight(500)
+	_ = s.FontWeight(s.Bold)
+	_ = s.FontWeight(s.Weight(600))
+	_ = ui.TextRange{Weight: 600}
+	_ = []ui.TextRange{{Weight: 500}}
+	_ = []*ui.TextRange{{Weight: 500}}
+	_ = []ui.TextRange{0: {Weight: 500}}
+	_ = map[string]ui.TextRange{"a": {Weight: 500}}
 	_ = markdown.Theme{StrongWeight: 600, LinkWeight: 500}
 	r.Color, r.Weight = c, 500
 	th.LinkWeight = 500
-	_ = x.FontWeight(0)
-	_ = ui.Span{Weight: 0}
+	_ = s.FontWeight(0)
+	_ = ui.TextRange{Weight: 0}
 	_ = other{Weight: 2}
 }`
 	fset := token.NewFileSet()
@@ -87,8 +89,8 @@ func f() {
 		t.Fatalf("parse: %v", err)
 	}
 	got := lintFile(fset, file, "sample.go")
-	if len(got) != 11 {
-		t.Fatalf("期望拦截 11 处字重违规（且不误伤非字体结构体），实际 %d 处: %v", len(got), got)
+	if len(got) != 12 {
+		t.Fatalf("期望拦截 12 处字重违规（且不误伤非字体结构体），实际 %d 处: %v", len(got), got)
 	}
 }
 
@@ -99,8 +101,17 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		out = append(out, fmt.Sprintf("%s:%d: %s", rel, p.Line, msg))
 	}
 	inWidget := strings.HasPrefix(rel, "widget/")
+	stylePkg := ""
+	for _, imp := range file.Imports {
+		if imp.Path.Value == `"github.com/egoist/mygo/style"` {
+			stylePkg = "style"
+			if imp.Name != nil {
+				stylePkg = imp.Name.Name
+			}
+		}
+	}
 
-	ast.Inspect(file, func(n ast.Node) bool {
+	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CompositeLit:
 			checkWeightCompositeLit(node, add)
@@ -136,30 +147,31 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		}
 		method := sel.Sel.Name
 
-		// 2. 硬编码颜色：ui.Hex / ui.RGB / ui.RGBA（仅限 widget/colors.go）
-		if pkgIdent, ok := sel.X.(*ast.Ident); ok && pkgIdent.Name == "ui" {
+		// 样式包常以 s 或 style 引入，按 import 的实际名字识别。
+		if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Obj == nil && pkg.Name == stylePkg {
 			if (method == "Hex" || method == "RGB" || method == "RGBA") && rel != "widget/colors.go" {
-				add(call.Pos(), "禁止在 widget/colors.go 之外硬编码颜色 ui."+method+"(...)")
+				add(call.Pos(), "禁止在 widget/colors.go 之外硬编码颜色 style."+method+"(...)")
 			}
-			return true
 		}
 
 		switch method {
 		case "Radius":
-			if rel != "widget/shape.go" && !isAllowedASTRadius(call) {
+			if rel != "widget/shape.go" && !isAllowedASTRadius(call, stack) {
 				add(call.Pos(), "禁止非正圆/非胶囊固定圆角 .Radius(...)，须经 widget.Surface 或 widget.PaintImage 绘制连续圆角")
 			}
 
 		case "FontWeight":
 			if len(call.Args) == 1 {
-				if v, ok := numericLiteral(call.Args[0]); ok && v != 0 {
-					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Weight* 语义角色常量", v))
+				arg := call.Args[0]
+				// 显式写成 style.Weight(600) 的字重与直接写 600 等价。
+				if cast, ok := arg.(*ast.CallExpr); ok && len(cast.Args) == 1 && exprIdentName(cast.Fun) == "Weight" {
+					arg = cast.Args[0]
 				}
-			}
-
-		case "Bold":
-			if len(call.Args) == 0 {
-				add(call.Pos(), "禁止直接调用 .Bold()，请统一使用 .FontWeight(widget.Weight*) 语义角色常量")
+				if v, ok := numericLiteral(arg); ok && v != 0 {
+					add(call.Pos(), fmt.Sprintf("禁止裸数字字重 .FontWeight(%g)，请使用 widget.Weight* 语义角色常量", v))
+				} else if exprIdentName(arg) == "Bold" {
+					add(call.Pos(), "请使用 widget.Weight* 语义角色常量设置加粗字重")
+				}
 			}
 
 		case "FontSize":
@@ -185,7 +197,8 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 			}
 
 		case "MinHeight":
-			if isStandardButtonCall(sel.X) {
+			group := enclosingAttrs(stack)
+			if group != nil && isStandardButtonCall(group.Fun.(*ast.SelectorExpr).X) {
 				add(call.Pos(), "禁止对标准按钮链式覆写 .MinHeight(...)，请传入 widget.ButtonHeight(...)")
 			}
 
@@ -228,7 +241,7 @@ func isFontWeightStruct(expr ast.Expr) bool {
 		return false
 	}
 	switch pkg.Name + "." + sel.Sel.Name {
-	case "ui.Span", "ui.TextRange", "markdown.HeadingStyle", "markdown.Theme":
+	case "ui.TextRange", "markdown.HeadingStyle", "markdown.Theme":
 		return true
 	}
 	return false
@@ -309,29 +322,63 @@ func numericLiteral(expr ast.Expr) (float64, bool) {
 	return v, true
 }
 
-// isAllowedASTRadius 允许：
-//   - 胶囊 RadiusPill / widget.RadiusPill
-//   - 与链上 Size(ident, ident) 匹配的正圆 ident/2（含 widget/controls.go 的 b.Radius(size / 2)）
-//   - 与链上 Size(w, h) 或 Height(h) 数值精确匹配的正圆/半高胶囊（min(w,h) == 2*r 或 h == 2*r）
-func isAllowedASTRadius(call *ast.CallExpr) bool {
+// enclosingAttrs 找到设置此属性的最近一组样式。
+func enclosingAttrs(stack []ast.Node) *ast.CallExpr {
+	for i := len(stack) - 1; i >= 0; i-- {
+		call, ok := stack[i].(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Style" || sel.Sel.Name == "Of") {
+			return call
+		}
+	}
+	return nil
+}
+
+// isAllowedASTRadius 允许语义胶囊、等于短边一半的圆角和半高胶囊。
+// 1.0 的宽、高和圆角通常是同一次 Style 调用中并排的属性。
+func isAllowedASTRadius(call *ast.CallExpr, stack []ast.Node) bool {
 	if len(call.Args) != 1 {
 		return false
 	}
-	arg := call.Args[0]
-	if isRadiusPillExpr(arg) {
+	radius := call.Args[0]
+	if isRadiusPillExpr(radius) {
 		return true
 	}
-	if base, ok := halfIdentExpr(arg); ok {
-		if base == "size" {
-			return true
-		}
-		return chainHasMatchingSquareIdent(call, base)
+	name, isHalf := halfIdentExpr(radius)
+	if isHalf && name == "size" {
+		return true
 	}
-	r, ok := numericLiteral(arg)
-	if !ok || r <= 0 {
+	group := enclosingAttrs(stack)
+	if group == nil {
 		return false
 	}
-	return chainHasMatchingNumericCircle(call, r)
+	var width, height ast.Expr
+	for _, attr := range group.Args {
+		fn, ok := attr.(*ast.CallExpr)
+		if !ok || len(fn.Args) != 1 {
+			continue
+		}
+		switch exprIdentName(fn.Fun) {
+		case "Width":
+			width = fn.Args[0]
+		case "Height":
+			height = fn.Args[0]
+		}
+	}
+	if isHalf {
+		return exprIdentName(width) == name && exprIdentName(height) == name
+	}
+	r, ok := numericLiteral(radius)
+	h, hasHeight := numericLiteral(height)
+	if !ok || r <= 0 || !hasHeight {
+		return false
+	}
+	if w, ok := numericLiteral(width); ok {
+		h = min(h, w)
+	}
+	return math.Abs(h-2*r) < 1e-4
 }
 
 func isRadiusPillExpr(expr ast.Expr) bool {
@@ -362,25 +409,6 @@ func halfIdentExpr(expr ast.Expr) (string, bool) {
 	return "", false
 }
 
-func walkCallChain(call *ast.CallExpr, visit func(method string, args []ast.Expr) bool) bool {
-	cur := call
-	for cur != nil {
-		sel, ok := cur.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return false
-		}
-		if visit(sel.Sel.Name, cur.Args) {
-			return true
-		}
-		next, ok := sel.X.(*ast.CallExpr)
-		if !ok {
-			return false
-		}
-		cur = next
-	}
-	return false
-}
-
 func exprIdentName(expr ast.Expr) string {
 	switch e := expr.(type) {
 	case *ast.Ident:
@@ -389,36 +417,4 @@ func exprIdentName(expr ast.Expr) string {
 		return e.Sel.Name
 	}
 	return ""
-}
-
-func chainHasMatchingSquareIdent(call *ast.CallExpr, ident string) bool {
-	return walkCallChain(call, func(method string, args []ast.Expr) bool {
-		if method == "Size" && len(args) == 2 {
-			return exprIdentName(args[0]) == ident && exprIdentName(args[1]) == ident
-		}
-		return false
-	})
-}
-
-func chainHasMatchingNumericCircle(call *ast.CallExpr, r float64) bool {
-	return walkCallChain(call, func(method string, args []ast.Expr) bool {
-		switch method {
-		case "Size":
-			if len(args) == 2 {
-				w, okW := numericLiteral(args[0])
-				h, okH := numericLiteral(args[1])
-				if okW && okH && math.Abs(min(w, h)-2*r) < 1e-4 {
-					return true
-				}
-			}
-		case "Height":
-			if len(args) == 1 {
-				h, okH := numericLiteral(args[0])
-				if okH && math.Abs(h-2*r) < 1e-4 {
-					return true
-				}
-			}
-		}
-		return false
-	})
 }
