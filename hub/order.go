@@ -296,7 +296,6 @@ func (h *Hub) orderMoved(moved []hostlink.Session, writes map[string]*rankWrite,
 	h.each(moved, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		key := Key(s)
 		w := writes[key]
-		defer close(w.done)
 		if w.prev != nil {
 			select {
 			case <-w.prev:
@@ -314,6 +313,8 @@ func (h *Hub) orderMoved(moved []hostlink.Session, writes map[string]*rankWrite,
 			delete(h.rankWrites, key)
 		}
 		h.finishRank(s, w, err == nil)
+		// 等批量回执在主线程确认后，下一次拖动才有可回滚的位置。
+		close(w.done)
 	}, failed)
 }
 

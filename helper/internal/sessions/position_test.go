@@ -31,6 +31,24 @@ func TestThreadOrderOwners(t *testing.T) {
 	}
 }
 
+func TestFirstReplyKeepsManualPosition(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	const id = "11111111-0000-0000-0000-000000000001"
+	path := e.Root + "/-w/" + id + ".jsonl"
+	input := `{"type":"user","timestamp":"2026-12-01T08:00:00Z","message":{"content":"第一句"}}`
+	reply := `{"type":"assistant","timestamp":"2026-12-01T08:01:00Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"已完成"}]}}`
+	writeLinesForTest(t, path, input)
+	Snapshot(e)
+	rev, err := OrderSession(e, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLinesForTest(t, path, input, reply)
+	if got := Snapshot(e)[0]; got["rank"] != float64(0) || got["rank_rev"] != rev {
+		t.Fatal("首次回答冲掉了手动位置", got)
+	}
+}
+
 func TestThreadOrderNativeRecords(t *testing.T) {
 	const id = "019b1234-5678-7abc-def0-000000000001"
 	for _, tc := range []struct{ name, initial, skip, input, reply string }{
