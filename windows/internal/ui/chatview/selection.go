@@ -7,6 +7,8 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 type selectionKey struct{}
@@ -16,11 +18,38 @@ type selectionAction struct {
 	parts []ui.SelectedText
 	text  string
 	used  bool
+	block int
+}
+
+type formulaSelection struct {
+	doc   *parser.Document
+	block int
+}
+
+// 两个段落即使公式不同，也可能显示为同一串文字和占位符。复用排版所用的文档，
+// 在含公式的段落内记下松开鼠标的位置，定位层不接收点击，也不占排版空间。
+func (ch *Chat) selectionOptions(source string) (*markdown.Options, *formulaSelection) {
+	if ch.Quote == nil || !strings.Contains(source, `\(`) && !strings.Contains(source, "$") {
+		return &ch.answer, nil
+	}
+	m := &formulaSelection{}
+	opts := ch.answer
+	opts.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+		m.doc = d
+		if slices.ContainsFunc(d.Inlines(i), func(n parser.Inline) bool { return n.Kind == parser.Math }) {
+			box := ui.Box(c.Key("formula-bounds")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
+			if _, _, over := box.PointerPosition(); over {
+				m.block = i
+			}
+		}
+		return ch.answer.Block(c, d, i)
+	}
+	return &opts, m
 }
 
 // 保留原生 Markdown 的 Ctrl+C 和右键菜单。手指或鼠标松开后把入口放在选区旁边，
 // 坐标相对回答保存，滚动时随原文移动，不改变行高，也不跟着指针跑。
-func (ch *Chat) selectionAction(c *ui.Context, md ui.Element) {
+func (ch *Chat) selectionAction(c *ui.Context, md ui.Element, math *formulaSelection) {
 	s := ui.Local(md, selectionKey{}, func() selectionAction { return selectionAction{} })
 	if !md.FocusWithin() || md.Selecting() {
 		*s = selectionAction{}
@@ -35,9 +64,16 @@ func (ch *Chat) selectionAction(c *ui.Context, md ui.Element) {
 		// Shift 加方向键或全选会改变范围，锚点仍留在松开鼠标的位置。
 		if len(s.parts) == 0 {
 			s.x, s.y, _ = md.PointerPosition()
+			if math != nil {
+				s.block = math.block
+			}
 		}
 		s.parts = parts
-		s.text = selectedAnswer(parts)
+		var doc *parser.Document
+		if math != nil {
+			doc = math.doc
+		}
+		s.text = selectedAnswer(parts, doc, s.block)
 		s.used = false
 	}
 	if s.used || s.text == "" {
@@ -74,20 +110,71 @@ func (ch *Chat) selectionAction(c *ui.Context, md ui.Element) {
 	})
 }
 
-func selectedAnswer(parts []ui.SelectedText) string {
+func selectedAnswer(parts []ui.SelectedText, doc *parser.Document, block int) string {
 	var text strings.Builder
+	next := 1
+	if len(parts) == 1 && block > 0 {
+		next = block
+	}
+	wrote := false
 	for _, part := range parts {
-		if part.End <= part.Start {
+		if part.End <= part.Start && part.Text != "" {
 			continue
 		}
-		if text.Len() > 0 {
+		if wrote {
 			text.WriteByte('\n')
 		}
 		start := runeOffset(part.Text, part.Start)
 		end := start + runeOffset(part.Text[start:], part.End-part.Start)
-		text.WriteString(part.Text[start:end])
+		sel := part.Text[start:end]
+		if doc != nil && strings.Contains(sel, "\ufffc") {
+			sel, next = selectedMath(doc, next, part.Text, start, end)
+		}
+		text.WriteString(sel)
+		wrote = true
 	}
-	return strings.Trim(text.String(), "\r\n")
+	return text.String()
+}
+
+// 行内公式在选区中只占一个字符。按完整段落定位原文，只替换实际选中的公式。
+// 使用显示时同一份 Markdown（含公式分隔符），不借用或覆盖系统剪贴板。
+func selectedMath(doc *parser.Document, from int, shown string, start, end int) (string, int) {
+	for i := from; i < doc.Len(); i++ {
+		in := doc.Inlines(i)
+		if !slices.ContainsFunc(in, func(n parser.Inline) bool { return n.Kind == parser.Math }) {
+			continue
+		}
+		var plain, quoted strings.Builder
+		for _, n := range in {
+			var s string
+			switch n.Kind {
+			case parser.Text, parser.Code, parser.Mention, parser.Reference:
+				s = n.Text
+			case parser.SoftBreak:
+				s = " "
+			case parser.LineBreak:
+				s = "\n"
+			case parser.Math:
+				at := plain.Len()
+				plain.WriteString("\ufffc")
+				if at >= start && at < end {
+					quoted.WriteString(doc.Source()[n.Start:n.End])
+				}
+				continue
+			default:
+				continue
+			}
+			at := plain.Len()
+			plain.WriteString(s)
+			if at < end && plain.Len() > start {
+				quoted.WriteString(s[max(0, start-at):min(len(s), end-at)])
+			}
+		}
+		if plain.String() == shown {
+			return quoted.String(), i + 1
+		}
+	}
+	return shown[start:end], from
 }
 
 // 选区以码位计，找到边界即可复制，短选区不必展开整段文本。

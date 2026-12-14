@@ -9,7 +9,7 @@ import (
 // 引用作为一个可撤销的编辑插入。保留原有的文字和附件，即使草稿里有选区也不覆盖。
 // 引用各行都是独立段落，光标落在它后面的普通段落，接着打字不会继续引用。
 func (p *chatPane) quoteReply(text string) {
-	text = strings.Trim(strings.ReplaceAll(text, "\r\n", "\n"), "\r\n")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if strings.TrimSpace(text) == "" {
 		return
 	}
