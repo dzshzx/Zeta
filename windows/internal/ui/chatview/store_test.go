@@ -328,7 +328,13 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 		t.Fatal("当前会话已命中详情，仍在查询跨会话缓存")
 		return ""
 	}
-	tt1.Frame()
+	entry := ch1.toolDetails["step-1"]
+	if entry == nil {
+		t.Fatal("展开后没有缓存详情")
+	}
+	if _, diff, pending := ch1.asyncStepDetailEntry(&ui.Context{}, entry.id, entry.locale, false, false, true, entry.detailVer); pending || diff == nil {
+		t.Fatal("命中的详情不应重新加载")
+	}
 	if added, ok := tt1.Access("line-step-1"); !ok || added.Role != ui.RoleInsertion {
 		t.Fatalf("初次展开应加载完整 Diff：added=%+v ok=%v texts=%q", added, ok, tt1.Texts())
 	}

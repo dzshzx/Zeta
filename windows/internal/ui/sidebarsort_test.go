@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -165,6 +166,39 @@ func hasDarkHorizontalBar(img *image.RGBA, x0, x1, y0, y1 int) bool {
 }
 
 // 回归：拖动期间实时让位预览、浮起跟随、不画黑条插入线，取消（CancelPress/Esc）后完整还原且不提交。
+func TestSidebarSortPreviewKeysFollowMoves(t *testing.T) {
+	s := sidebarSort{
+		sourcePinned: []hostlink.Session{{ID: "p"}},
+		sourceChats:  []hostlink.Session{{ID: "a"}, {ID: "b"}, {ID: "c"}},
+	}
+	if !s.startActive(s.sourceChats[0], false, ui.Rect{}) {
+		t.Fatal("没有开始拖动")
+	}
+	frame := s.previewChats
+	for _, move := range []struct {
+		pinned bool
+		index  int
+	}{{false, 2}, {true, 1}, {false, 1}} {
+		if !s.moveActiveTo(move.pinned, move.index) {
+			t.Fatal("预览没有移动")
+		}
+		for _, pinned := range []bool{true, false} {
+			group, keys := s.preview(pinned)
+			if len(*group) != len(*keys) {
+				t.Fatal("预览行数不符")
+			}
+			for i, item := range *group {
+				if (*keys)[i] != hub.Key(item) {
+					t.Fatalf("预览第 %d 行与拖动命中位置不一致", i)
+				}
+			}
+		}
+	}
+	if frame[0].ID != "a" || frame[1].ID != "b" || frame[2].ID != "c" {
+		t.Fatal("拖动改写了上一帧正在使用的预览")
+	}
+}
+
 func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 	f := newChatFixture(t)
 	f.sortSample()
