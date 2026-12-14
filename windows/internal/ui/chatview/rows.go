@@ -16,7 +16,7 @@ import (
 
 func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 	shown := it.Images[:min(len(it.Images), 4)]
-	ui.Column(c).FillWidth().AlignItems(ui.End).Gap(6).Padding(16, 0, 6, 0).Children(func() {
+	ui.Column(c).FillWidth().AlignItems(ui.End).Gap(6).Padding(16, 0, 10, 0).Children(func() {
 		if len(it.Images) > 0 {
 			size := float32(76)
 			if len(it.Images) == 1 {
@@ -39,7 +39,7 @@ func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 		}
 		k := widget.Of(c)
 		text := it.Text
-		// 同手机版的气泡（ChatItems.kt）：淡蓝灰，三个角 22、右下角 4，字 16；外层盒子开 Selectable 让拖选触发列表滚动
+		// 用户气泡与回答间留一行左右的间隔，外层开 Selectable 让拖选触发列表滚动。
 		bubble := widget.Surface{Shape: widget.ShapeBubble, Fill: k.Bubble, Edge: ch.editingEdge(c, it)}
 		bubble.Paint(ui.Box(c)).Selectable().MaxWidthPercent(bubbleWidthPercent).Padding(10.5, 16).ContextMenu(func(m *ui.Menu) {
 			widget.CopyItem(c, m, text)

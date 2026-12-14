@@ -1,9 +1,11 @@
 package chatpage
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestEmptyChat(t *testing.T) {
@@ -55,7 +57,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	}
 	f.see(t, "开始新对话", "修登录页") // box 上的会话还列着
 	if !f.showsPrefix("lab · ") {
-		t.Errorf("顶栏第二行不是 lab：%q", f.tt.Texts())
+		t.Errorf("新对话目录旁没有显示设备 lab：%q", f.tt.Texts())
 	}
 
 	f.click(t, "新对话")
@@ -87,5 +89,56 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	f.see(t, "无法打开该对话：核心不在")
 	if f.shows(hostPill("box")) {
 		t.Error("接着旧会话也有设备胶囊")
+	}
+}
+
+func TestNewChatComposerPlacement(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"cwd":"/home/box/` + strings.Repeat("subdirectory/", 18) + `"`)
+	box := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := f.tt.Find(label)
+		if !ok {
+			t.Fatalf("找不到 %q", label)
+		}
+		return r
+	}
+	title, input := box(locales.EmptyChatTitle()), box(locales.ComposerMessage())
+	dir, prompts := box(locales.ChatChangeCwd()), box(locales.ComposerSavedPrompts())
+	if gap := input.Y - title.Y - title.H; gap < 12 || gap > 64 || input.Y < 220 || input.Y > 460 {
+		t.Fatalf("标题和输入栏没有一起居中，标题 %v，输入栏 %v", title, input)
+	}
+	if dir.Y < input.Y+input.H || dir.X+dir.W > prompts.X || prompts.X+prompts.W > input.X+input.W+12 || dir.Y != prompts.Y {
+		t.Fatalf("长路径挤出了输入栏下方的操作，目录 %v，指令 %v，输入栏 %v", dir, prompts, input)
+	}
+	f.click(t, locales.ComposerSavedPrompts())
+	f.see(t, locales.SavedPromptsEmpty())
+	f.click(t, locales.CommonClose())
+	f.replay("turn")
+	f.notSee(t, locales.EmptyChatTitle(), locales.ComposerSavedPrompts())
+	if bottom := box(locales.ComposerMessage()); bottom.Y < 650 {
+		t.Fatalf("有消息后输入栏没有回到底部，位置 %v", bottom)
+	}
+}
+
+func TestNewChatResizeKeepsComposition(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	if !f.tt.Focused(locales.ComposerMessage()) {
+		t.Fatal("打开新对话后无法直接输入")
+	}
+	f.tt.Type("请")
+	f.tt.Compose("jian cha", 8)
+	for _, width := range []int{720, 1280} {
+		f.tt.SetSize(width, 860)
+		f.tt.Frame()
+		if _, ok := f.tt.TextCaret(); !ok || !f.tt.Focused(locales.ComposerMessage()) {
+			t.Fatalf("窗口宽度改为 %d 时中断了输入", width)
+		}
+	}
+	f.tt.Type("检查")
+	if got := f.app.pane.draft; got != "请检查" {
+		t.Fatalf("窗口缩放后草稿为 %q", got)
 	}
 }

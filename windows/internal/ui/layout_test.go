@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -120,4 +122,41 @@ func (f *chatFixture) reportSession(id string) {
 		}
 	}
 	f.tt.Frame()
+}
+
+func TestHomeStartsChatWithSidebarHidden(t *testing.T) {
+	f := newChatFixture(t)
+	f.app.toggleSidebar()
+	f.tt.Frame()
+	f.click(t, locales.EmptyChatTitle())
+	if !f.tt.Focused(locales.ComposerMessage()) {
+		t.Fatal("首页打开新对话后没有聚焦输入框")
+	}
+	f.tt.Type("第一段草稿")
+	f.tt.Key(ui.Cmd, ui.KeyN)
+	f.tt.Frame()
+	if !f.tt.Focused(locales.ComposerMessage()) {
+		t.Error("从输入框按 Ctrl+N 后没有聚焦新对话")
+	}
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Frame()
+	f.tt.Type("索引")
+	f.tt.Frame()
+	if f.app.query != "索引" {
+		t.Fatalf("搜索焦点被输入框抢走，搜索词 %q", f.app.query)
+	}
+}
+
+func TestNarrowSidebarWithLongHostName(t *testing.T) {
+	f := newFixture(t)
+	host := strings.Repeat("project-", 6) + "server"
+	f.app.layout.width = sidebarMin
+	f.withHosts(t, host)
+	name, ok := f.tt.AccessByRole(ui.RoleMenuButton, host)
+	collapse, found := f.tt.AccessByRole(ui.RoleButton, locales.SidebarCollapse())
+	if !ok || !found || name.Bounds.X+name.Bounds.W > collapse.Bounds.X || collapse.Bounds.X+collapse.Bounds.W > sidebarMin {
+		t.Fatalf("设备选择与收起侧栏按钮重叠或不可见，设备 %v，收起 %v", name.Bounds, collapse.Bounds)
+	}
+	f.click(t, host)
+	f.see(t, locales.SidebarAllHosts())
 }

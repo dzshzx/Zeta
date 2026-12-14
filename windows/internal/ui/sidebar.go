@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// sidebar 是左边的侧栏（布局照 ChatGPT 的 Windows 客户端）：灰底铺到窗口顶边，顶上一行品牌和收起侧栏的按钮同时是
-// 标题栏（空白处拖动窗口）；然后是「新对话」、搜索框、设备切换，固定分「置顶 / 对话」两组的会话列表
+// sidebar 是左边的侧栏（布局照 ChatGPT 的 Windows 客户端）：灰底铺到窗口顶边，顶上一行品牌、设备切换和收起侧栏的按钮同时是
+// 标题栏（空白处拖动窗口）；然后是「新对话」、搜索框、后台任务，固定分「置顶 / 对话」两组的会话列表
 // （支持常态左键拖拽改顺序与跨组置顶，见 sidebarsort.go；搜索时换成结果，看归档时换成归档的）；底下是「设置」和归档的入口。宽度能拖（App.View 里的 ui.Split）。多选照资源管理器，操作在右键菜单里（sessionops.go）。
 func (a *App) sidebar(c *ui.Context) {
 	if a.inSettings() {
@@ -47,11 +47,8 @@ func (a *App) sidebar(c *ui.Context) {
 		} else if hosts {
 			ui.Column(c).Padding(0, 10, 8, 10).Gap(2).Shrink(0).Children(func() {
 				widget.NavItem(c, widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(a.newChat)
-				a.chat.TasksEntry(c)
 				a.searchField(c)
-			})
-			ui.Row(c).FillWidth().Padding(8, 10, 4, 10).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).Children(func() {
-				a.hostSwitcher(c)
+				a.chat.TasksEntry(c)
 			})
 		}
 		// 焦点在会话列表上（点过、Tab 到某一行）时 Ctrl+A 全选眼前列着的；在输入框里时归输入框（sessionops.go）
@@ -98,9 +95,12 @@ func (a *App) sidebarTop(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, 10, 0, 20).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
 		brand(c, 22)
-		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightStrong).TextColor(k.Text)
+		ui.Text(c, "Zeta").Shrink(0).FontSize(widget.SizeHeadlineXS).FontWeight(widget.WeightStrong).TextColor(k.Text)
+		if a.hub.HostCount() > 0 && !a.ops.selecting() {
+			a.hostSwitcher(c)
+		}
 		ui.Spacer(c)
-		widget.IconButton(c, widget.IconSidebar, locales.SidebarCollapse()).OnClick(a.toggleSidebar)
+		widget.IconButton(c, widget.IconSidebar, locales.SidebarCollapse()).OnClick(a.toggleSidebar).Shrink(0)
 	})
 }
 
@@ -120,7 +120,10 @@ func (a *App) hostSwitcher(c *ui.Context) {
 	if !all {
 		label = h.Name(h.Backend())
 	}
-	widget.MenuButton(c, func(t ui.Element) { widget.Pill(c, t, widget.IconServer, label) }, func(m *widget.Menu) {
+	widget.MenuButton(c, func(t ui.Element) {
+		widget.Pill(c, t, nil, label)
+		t.Tooltip(label)
+	}, func(m *widget.Menu) {
 		if m.Choice(locales.SidebarAllHosts(), all) {
 			a.clearSelection()
 			h.ListAll()
@@ -140,7 +143,7 @@ func (a *App) hostSwitcher(c *ui.Context) {
 		if m.Item(locales.SidebarManageDevices()) {
 			a.open(pageSettings)
 		}
-	})
+	}).Shrink(1).MinWidth(0)
 }
 
 // sessionGroups 是侧栏的会话：列不出来时说原因，没有时说一声；否则固定分「置顶」与「对话」两组（见 hub.Groups）。
@@ -228,7 +231,7 @@ func sectionTopPadding(first bool) float32 {
 	if first {
 		return 6
 	}
-	return 16
+	return 6 + sortHeaderDeltaH
 }
 
 func sectionTitle(c *ui.Context, title string, first bool) {
@@ -246,7 +249,7 @@ func (a *App) currentSession() hostlink.Session {
 	return hub.MergeCurrentSession(c, nil)
 }
 
-// sessionRow 是一行会话（与移动端 SessionRow 对齐）：左侧工具图标（活跃用正文色、已结束用弱化图标色）；中间两行——标题与副标题
+// sessionRow 是一行会话（与移动端 SessionRow 对齐）：左侧工具图标（活跃用次级文字色、已结束用弱化图标色）；中间两行——标题与副标题
 // （搜索命中片段、警告色草稿开头，或目录名——全部设备时前缀设备名，别处运行与搜索中的已归档追加在后）；
 // 行尾为固定 24×24 槽位：多选态画标准方框勾选标记，非多选态默认放状态记号（搜索结果中无状态时显示置顶图钉），
 // 悬停、菜单展开或键盘聚焦时原地切换为操作键（等确认态不因悬停遮挡提示）。
@@ -272,7 +275,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	st := a.rowStatus(s, current)
 	key := hub.Key(s)
-	row := ui.Row(c.Key(key)).Margin(2, 10).MinHeight(52).Padding(7, 8, 7, 10).Gap(10).AlignItems(ui.Center).
+	row := ui.Row(c.Key(key)).Margin(sortRowMarginY, 10).MinHeight(sortDefaultRowH).Padding(4, 8).Gap(10).AlignItems(ui.Center).
 		Focusable().FocusRingOffset(-2).Label(chatpage.RowTitle(s)).Description(desc).Role(ui.RoleButton).Cursor(ui.CursorPointer)
 	if movable {
 		a.sort.trackRow(row, s, inPinnedGroup)
@@ -316,7 +319,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 func (a *App) sessionRowBody(c *ui.Context, s hostlink.Session, snippet, needle, place, draft string, hasDraft bool, titleWeight int, st hub.Status, selecting, chosen, hovered, focused, searching, pinned bool) {
 	k := widget.Of(c)
 	harnessMark(c, s.Harness, chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, s.Ended)
-	ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 		highlighted(c, chatpage.RowTitle(s), needle, widget.SizeBodyM, titleWeight, k.Text).SingleLine().Ellipsis("…")
 		sessionSubtitle(c, place, snippet, needle, draft, hasDraft)
 	})
@@ -365,7 +368,7 @@ func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDra
 			ui.Span{Text: draft, Size: widget.SizeBodyXS, Color: k.Secondary},
 		).SingleLine().Ellipsis("…")
 	default:
-		ui.Text(c, place).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
+		ui.Text(c, place).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Ellipsis("…")
 	}
 }
 
@@ -373,7 +376,7 @@ const sessionHarnessIconSize float32 = 24
 
 func harnessMark(c *ui.Context, harness, title string, ended bool) {
 	k := widget.Of(c)
-	ink := k.Text
+	ink := k.Secondary
 	if ended {
 		ink = k.EndedIcon
 	}

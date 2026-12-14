@@ -226,7 +226,7 @@ func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到 diff 末行")
 	}
-	// 采样末行右侧空白处的背景色，应为深色 NestedBlock（#222222），而非 Window（#111111）。
+	// 末行右侧的空白处也要铺满 NestedBlock 底色。
 	img := tt.Image()
 	colors := widget.For(true)
 	sx := int(tailLine.Bounds.X + tailLine.Bounds.W - 8)

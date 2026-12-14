@@ -57,13 +57,13 @@ type Colors struct {
 	PopupGlass ui.Color
 }
 
-// light、dark 为黑白灰两套配色，主区与侧栏拉开一层轻微明度差：浅色主区 #FCFCFC、侧栏 #F4F5F6，
-// 深色主区 #111111、侧栏 #0A0A0A；主按钮、开关、勾选是黑（深色里是 #EDEDED），蓝色只给链接和主题色的字。
+// light、dark 为黑白灰两套配色，主区与侧栏拉开一层轻微明度差：浅色主区 #FCFCFC、侧栏 #F6F6F6，
+// 深色主区 #202020、侧栏 #171717；主按钮、开关、勾选是黑（深色里是 #EDEDED），蓝色只给链接和主题色的字。
 var (
 	light = &Colors{
 		Window:       ui.Hex("#FCFCFC"),
 		Page:         ui.Hex("#FCFCFC"),
-		Sidebar:      ui.Hex("#F4F5F6"),
+		Sidebar:      ui.Hex("#F6F6F6"),
 		Card:         ui.Hex("#FFFFFF"),
 		NestedBlock:  ui.Hex("#F5F5F5"),
 		Selected:     ui.Hex("#FFFFFF"),
@@ -88,7 +88,7 @@ var (
 
 		Text:         ui.Hex("#0D0D0D"),
 		Secondary:    ui.Hex("#525252"),
-		Tertiary:     ui.Hex("#737373"),
+		Tertiary:     ui.Hex("#696969"),
 		Quaternary:   ui.Hex("#CDCDCD"),
 		DisabledText: ui.Hex("#9A9A9A"),
 		EndedText:    ui.Hex("#9A9A9A"),
@@ -117,7 +117,7 @@ var (
 
 		Mask:          argb(0x80000000),
 		Shadow:        ui.RGBA(0, 0, 0, 0.08),
-		PanelShadow:   ui.RGBA(0, 0, 0, 0.045),
+		PanelShadow:   ui.RGBA(0, 0, 0, 0.07),
 		ControlShadow: ui.RGBA(0, 0, 0, 0.12),
 		TooltipShadow: ui.RGBA(0, 0, 0, 0.20),
 
@@ -125,12 +125,12 @@ var (
 	}
 	dark = &Colors{
 		Dark:         true,
-		Window:       ui.Hex("#111111"),
+		Window:       ui.Hex("#202020"),
 		Page:         ui.Hex("#111111"),
-		Sidebar:      ui.Hex("#0A0A0A"),
+		Sidebar:      ui.Hex("#171717"),
 		Card:         ui.Hex("#1A1A1A"),
 		NestedBlock:  ui.Hex("#222222"),
-		Selected:     ui.Hex("#212121"),
+		Selected:     ui.Hex("#303030"),
 		SidebarHover: argb(0x0CFFFFFF),
 		Dialog:       ui.Hex("#1E1E1E"),
 		PopupEdge:    argb(0x1FFFFFFF),
@@ -142,12 +142,12 @@ var (
 		Button:      ui.Hex("#2A2A2A"),
 		DialogBlock: ui.Hex("#262626"),
 
-		Field:    ui.Hex("#1A1A1A"),
+		Field:    ui.Hex("#2D2D2D"),
 		Edge:     argb(0x22FFFFFF),
 		DockTray: ui.Hex("#151515"),
 		CodeBody: ui.Hex("#1A1A1A"),
 		CodeEdge: argb(0x14FFFFFF),
-		Bubble:   argb(0xD92E2E2E),
+		Bubble:   ui.Hex("#333333"),
 		Divider:  argb(0x1EFFFFFF),
 
 		Text:         ui.Hex("#EDEDED"),
@@ -156,7 +156,7 @@ var (
 		Quaternary:   ui.Hex("#5D5D5D"),
 		DisabledText: ui.Hex("#7A7A7A"),
 		EndedText:    ui.Hex("#737373"),
-		EndedIcon:    ui.Hex("#7A7A7A"),
+		EndedIcon:    ui.Hex("#888888"),
 
 		Primary:     ui.Hex("#EDEDED"),
 		PrimaryText: ui.Hex("#339CFF"),

@@ -19,10 +19,11 @@ func TestComposerHeight(t *testing.T) {
 	if line < composerFontSize || line > 2*composerFontSize {
 		t.Fatalf("empty input %.1f: a line of %.1f", empty, line)
 	}
-	// 五行：比空着时高出两行
+	// 五行：按实际多出的行数增高
 	f.app.pane.draft = strings.Repeat("line\n", 4) + "line"
 	f.tt.Frame()
-	if five := f.draftHeight(t); max(five-(empty+2*line), empty+2*line-five) > 0.5 { // 行高不是整数，允许取整的误差
+	want := pad + 5*line
+	if five := f.draftHeight(t); max(five-want, want-five) > 0.5 { // 行高不是整数，允许取整的误差
 		t.Errorf("five lines %.1f, empty %.1f, line %.1f", five, empty, line)
 	}
 	// 一百行：停在窗口高度的三分之一（差不到一行），不把对话挤没

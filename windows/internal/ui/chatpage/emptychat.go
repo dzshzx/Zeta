@@ -2,13 +2,10 @@ package chatpage
 
 import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
-
-// 新对话的空白页：聊天区中间一行「有什么可以帮你？」。工作目录在顶栏第二行换（chatHeader），
-// 侧栏列着全部设备时，新对话的设备切换放在输入栏底部（newChatHostButton）；仅当前设备已断开或打不开时，
-// 在错误提示下方保留切换按钮（newChatHost）。只列一台时设备在侧栏的设备切换里换。
 
 func emptyChat(p *chatPane) bool {
 	return newChat(p) && len(p.list.Items()) == 0 && p.state.Earlier == 0 && !p.state.Busy
@@ -16,11 +13,70 @@ func emptyChat(p *chatPane) bool {
 
 const emptyTitleSize = 28
 
-func (a *Page) emptyState(c *ui.Context, _ *chatPane) {
-	k := widget.Of(c)
-	ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Gap(4).Padding(32).Children(func() {
-		ui.Text(c, locales.EmptyChatTitle()).FontSize(emptyTitleSize).FontWeight(widget.WeightPageTitle).TextColor(k.Text)
+// 空白对话的标题、输入框和常用操作一起居中。窄窗和错误状态仍把目录放在顶栏，给输入和提示留足空间。
+func (a *Page) centerComposer(c *ui.Context, p *chatPane) bool {
+	if !emptyChat(p) || p.src.Conv == nil || p.src.CwdProblem != nil || a.hub.Off(p.src.Backend) || loadingHistory(p) {
+		return false
+	}
+	if len(p.state.Prompts) > 0 || p.state.Blocked || p.failed != nil {
+		return false
+	}
+	_, height := c.Size()
+	return height >= 560 && a.chatStreamWidth(c, p) >= 480
+}
+
+func emptyState(c *ui.Context, centered bool) {
+	title := ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Clip()
+	if centered {
+		title.Justify(ui.End).Padding(0, 0, 22, 0)
+	}
+	title.Children(func() {
+		ui.Text(c, locales.EmptyChatTitle()).FontSize(emptyTitleSize).FontWeight(widget.WeightPageTitle).TextColor(widget.Of(c).Text).TextAlign(ui.Center)
 	})
+}
+
+func (a *Page) startActions(c *ui.Context, p *chatPane) {
+	k := widget.Of(c)
+	ui.Row(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(0, 18).Gap(12).Children(func() {
+		a.workingDirectory(c, p, true)
+		ui.Spacer(c)
+		label := locales.ComposerSavedPrompts()
+		b := ui.ButtonBase(c).Label(label).Height(widget.ControlMD).Padding(0, 10).Gap(7).AlignItems(ui.Center).Shrink(0)
+		widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(c, b).Children(func() {
+			ui.Icon(c, widget.IconFavorites).Size(16, 16).TextColor(k.Secondary)
+			ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
+		})
+		b.OnClick(a.prompts.open)
+	})
+}
+
+// 右键始终能复制完整路径。新对话还没发消息时，单击能在另一个目录重开。
+func (a *Page) workingDirectory(c *ui.Context, p *chatPane, below bool) {
+	k := widget.Of(c)
+	cwd := a.chatCwd(p)
+	sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
+	menu := func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, cwd) }
+	if !newChat(p) {
+		ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").MaxWidthPercent(100).ContextMenu(menu)
+		return
+	}
+	b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd() + "\n" + cwd).ContextMenu(menu).
+		AlignItems(ui.Center).MaxWidthPercent(100).MinWidth(0).Gap(6)
+	size := float32(widget.SizeBodyXS)
+	if below {
+		b.Height(widget.ControlMD).Padding(0, 10).Shrink(1)
+		size = widget.SizeBodyS
+	} else {
+		b.Padding(0, 3).Margin(0, 0, 0, -3).AlignSelf(ui.Start)
+	}
+	widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(c, b).Children(func() {
+		if below {
+			ui.Icon(c, widget.IconFolder).Size(16, 16).TextColor(k.Secondary).Shrink(0)
+		}
+		ui.Text(c, sub).FontSize(size).TextColor(k.Secondary).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Icon(c, widget.IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
+	})
+	b.OnClick(func() { a.openCwdPicker(p, cwd) })
 }
 
 // newChatHost 是新对话开在哪台设备的切换按钮（用于这台已断开、打不开时的说明下面）：只在侧栏列着全部设备、

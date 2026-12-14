@@ -48,21 +48,23 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 	if it := f.allowAllItem(t); it.Checked || it.Disabled {
 		t.Fatalf("关着时：%+v", it)
 	}
-	f.click(t, "本对话全部放行")
+	f.clickMenuItem(t, "本对话全部放行")
 	if got := f.sent("conv.set_allow_all"); !slices.Equal(got, []string{`{"allow_all":true,"conv":"w1"}`}) {
 		t.Fatalf("打开：%v", got)
 	}
 
 	f.push(`"allow_all":{"on":true,"locked":false}`)
-	f.click(t, "权限模式：自动判断")
+	f.see(t, "本对话全部放行")
+	f.click(t, "权限模式：自动判断 · 本对话全部放行")
 	if it := f.allowAllItem(t); !it.Checked || it.Disabled {
 		t.Fatalf("开着时：%+v", it)
 	}
-	f.click(t, "本对话全部放行")
+	f.clickMenuItem(t, "本对话全部放行")
 	if got := f.sent("conv.set_allow_all"); !slices.Equal(got, []string{`{"allow_all":false,"conv":"w1"}`}) {
 		t.Fatalf("关掉：%v", got)
 	}
 
+	f.push(`"allow_all":{"on":false,"locked":false}`)
 	f.click(t, "权限模式：自动判断")
 	f.click(t, "计划模式")
 	if got := f.sent("conv.mode"); !slices.Equal(got, []string{`{"conv":"w1","value":"plan"}`}) {
@@ -72,13 +74,14 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 
 func TestAgyModeMenuAllowAllLocked(t *testing.T) {
 	f := agyChat(t, `{"on":true,"locked":true}`)
-	f.click(t, "权限模式：自动判断")
 	f.see(t, "设置中已全部放行")
+	f.click(t, "权限模式：自动判断 · 设置中已全部放行")
+	f.see(t, "工具放行")
 	f.notSee(t, "仅对此对话生效，不修改设置")
 	if it := f.allowAllItem(t); !it.Checked || !it.Disabled {
 		t.Fatalf("锁定时：%+v", it)
 	}
-	f.click(t, "本对话全部放行")
+	f.clickMenuItem(t, "本对话全部放行")
 	if got := f.sent("conv.set_allow_all"); len(got) != 0 {
 		t.Fatalf("锁定时发了：%v", got)
 	}

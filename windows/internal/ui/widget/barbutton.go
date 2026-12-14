@@ -6,8 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 输入栏底下那排圆钮（同手机版 ChatBottomBar 的 BarButton）：一律只画图标、不写字，当前值写在悬停提示和读屏名字里，
-// 输入栏不会被文字撑宽。手机版是 36dp 的圆配 20dp 的图标位，桌面按鼠标尺寸收成 32 配 18，比例一样。
+// 输入栏按钮共用同一高度，窄窗只保留图标。
 const (
 	BarButtonSize float32 = ControlMD
 	BarIconSize   float32 = 18
@@ -15,27 +14,35 @@ const (
 
 const barScale = BarIconSize / 20
 
-// BarButton 给按钮 b（ButtonBase，或菜单的触发器）输入栏底栏圆钮的样子：BarButtonSize 的圆、淡灰底，悬停、按下时深一点；
-// content 在正中画图标，ink 是图标的颜色：平时是正文色单色（同手机版去色后的底栏），b 点不了时是禁用色（变灰，不另外半透明）。
-// label 是悬停提示，也是读屏名字，写全当前值，如「权限模式：逐项确认」。调用前先设好 b 的 Disabled。
+// BarButton 是纯图标按钮。完整说明同时用作悬停提示和读屏名字。
 func BarButton(c *ui.Context, b ui.Element, label string, content func(ink ui.Color)) ui.Element {
+	return BarChoice(c, b, label, "", content)
+}
+
+// BarChoice 在有空间时给菜单加上当前值和下拉箭头。长名字只在按钮上省略。
+func BarChoice(c *ui.Context, b ui.Element, label, value string, content func(ink ui.Color)) ui.Element {
 	k := Of(c)
-	fill, ink := k.Chip, k.Text
-	b.Size(BarButtonSize, BarButtonSize).Radius(BarButtonSize / 2).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Tooltip(label).Shrink(0).DimDisabled(false)
+	ink := k.Text
 	if b.IsDisabled() {
 		ink = k.DisabledText
-	} else {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.Text, 0.12)
-		case b.Hovered():
-			fill = fill.Mix(k.Text, 0.06)
-		}
 	}
-	b.Background(fill)
-	b.Children(func() { content(ink) })
+	b.Height(BarButtonSize).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0).DimDisabled(false)
+	shape := ShapeControl
+	if value == "" {
+		b.Width(BarButtonSize)
+		shape = Rounded(BarButtonSize / 2)
+	} else {
+		b.Padding(0, 8).Gap(6)
+	}
+	Surface{Shape: shape}.PaintInteractive(c, b).Children(func() {
+		content(ink)
+		if value != "" {
+			ui.Text(c, value).FontSize(SizeBodyS).FontWeight(WeightAction).TextColor(ink).MaxWidth(132).SingleLine().Ellipsis("…")
+			if !b.IsDisabled() {
+				ui.Icon(c, IconChevronDown).Size(12, 12).TextColor(k.Secondary)
+			}
+		}
+	})
 	return b
 }
 
@@ -47,11 +54,7 @@ func BarIcon(c *ui.Context, b ui.Element, icon *ui.SVG, label string) ui.Element
 // BarRing 是上下文用量的圆环（同手机版 UsageControls 的 ContextRing）：外径按 ZetaIcons.ROUND_OUTER 折算，和思考强度的表盘
 // 一样大、和圆钮同心；用了的一段是 ink，轨道是半透明的正文色；fraction 为 0（还不知道）时只画轨道。
 func BarRing(c *ui.Context, fraction float32, ink ui.Color) ui.Element {
-	k := Of(c)
-	track := k.Text.Alpha(0.12)
-	if k.Dark {
-		track = k.Text.Alpha(0.16)
-	}
+	track := Of(c).Tertiary
 	size := BarIconSize * roundOuter / 24
 	ring := ui.Box(c).Size(size, size).Radius(size/2).Border(1.6*barScale, track)
 	if f := max(0, min(1, fraction)); f > 0 {
