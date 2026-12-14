@@ -119,6 +119,7 @@ type subagentLog struct {
 	treeSyncSeq  uint64
 
 	// 定稿条目按原文和目录缓存，空结果也能复用。
+	lookupGen       uint64
 	answerImages    map[subagentMarkdownKey]*sessionproto.MarkdownImages
 	answerStatted   map[subagentMarkdownKey]bool
 	convLinks       map[subagentMarkdownKey]cachedConvLinks
@@ -252,7 +253,15 @@ func (s *subagentObserver) promoteToCanonical(l *subagentLog, agentID string) *s
 	return l
 }
 
+// 已发出的查询只向原日志回写。日志换源后由下次发布为缺失的条目重新发起。
+func (l *subagentLog) invalidateLookups() {
+	l.lookupGen++
+	l.answerStatted = nil
+	l.convLinkStatted = nil
+}
+
 func mergeSubagentLog(existing, l *subagentLog, agentID string) {
+	l.invalidateLookups()
 	if existing.callID == "" {
 		existing.callID = l.callID
 	}
@@ -284,10 +293,9 @@ func mergeSubagentLog(existing, l *subagentLog, agentID string) {
 		existing.t = l.t
 		existing.t.agentID = agentID
 		existing.failure = l.failure
+		existing.invalidateLookups()
 		existing.answerImages = l.answerImages
-		existing.answerStatted = l.answerStatted
 		existing.convLinks = l.convLinks
-		existing.convLinkStatted = l.convLinkStatted
 		for _, ev := range prevLive {
 			existing.t.observeLive(ev)
 		}
@@ -886,10 +894,9 @@ func applySubagentReadResult(l *subagentLog, reqOffset int64, res SubagentResult
 	}
 	l.failure = ""
 	if res.Reset || (l.t.file != "" && res.File != l.t.file) {
+		l.invalidateLookups()
 		l.answerImages = nil
-		l.answerStatted = nil
 		l.convLinks = nil
-		l.convLinkStatted = nil
 	}
 	l.t.applyRead(res)
 }
@@ -1224,6 +1231,7 @@ func (s *subagentObserver) statSubagentImagesAsync(l *subagentLog, key subagentM
 		l.answerStatted = map[subagentMarkdownKey]bool{}
 	}
 	l.answerStatted[key] = true
+	gen := l.lookupGen
 	statFn := s.host.fileVersion
 	if s.host.bgAdd != nil {
 		s.host.bgAdd(1)
@@ -1234,6 +1242,10 @@ func (s *subagentObserver) statSubagentImagesAsync(l *subagentLog, key subagentM
 		}
 		parsed.ApplyVersions(statFileVersions(paths, statFn))
 		s.host.do(func() {
+			if gen != l.lookupGen {
+				return
+			}
+			delete(l.answerStatted, key)
 			cacheSubagentAnswerImages(l, key, parsed)
 			if len(l.watchers) > 0 {
 				s.publish(l)
@@ -1279,6 +1291,7 @@ func (s *subagentObserver) statSubagentLinksAsync(l *subagentLog, key subagentMa
 		l.convLinkStatted = map[subagentMarkdownKey]bool{}
 	}
 	l.convLinkStatted[key] = true
+	gen := l.lookupGen
 	sessionFileFn := s.host.sessionFile
 	if s.host.bgAdd != nil {
 		s.host.bgAdd(1)
@@ -1290,6 +1303,10 @@ func (s *subagentObserver) statSubagentLinksAsync(l *subagentLog, key subagentMa
 		exists := statSessionExists(ids, sessionFileFn)
 		rendered, links := key.stamp.rewrite(parsed, exists)
 		s.host.do(func() {
+			if gen != l.lookupGen {
+				return
+			}
+			delete(l.convLinkStatted, key)
 			cacheSubagentConvLinks(l, key, cachedConvLinks{rendered: rendered, links: links})
 			if len(l.watchers) > 0 {
 				s.publish(l)

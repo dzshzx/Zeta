@@ -258,6 +258,62 @@ func TestSubagentMarkdownCache(t *testing.T) {
 	}
 }
 
+func TestSubagentLookupResultsBelongToCurrentLog(t *testing.T) {
+	for _, mode := range []string{"merge", "reset", "file"} {
+		t.Run(mode, func(t *testing.T) {
+			var wg sync.WaitGroup
+			posted := make(chan func(), 4)
+			version, session := "old", ""
+			s := newSubagentObserver(subagentHost{
+				cwd: func() string { return "/work" },
+				do:  func(f func()) { posted <- f }, bgAdd: wg.Add, bgDone: wg.Done,
+				fileVersion: func(string) string { return version },
+				sessionFile: func(string) string { return session },
+			})
+			l := &subagentLog{t: subagentTranscript{file: "old", loaded: true}}
+			apply := func() []*transcript.Item {
+				items := []*transcript.Item{
+					{Kind: transcript.KindAnswer, ID: "img", Text: "![图](a.png)"},
+					{Kind: transcript.KindAnswer, ID: "link", Text: "[对话](conversation://11112222-aaaa-bbbb-cccc-1234567890ab)"},
+				}
+				s.applyMarkdown(l, items)
+				wg.Wait()
+				return items
+			}
+			apply()
+			if len(posted) != 2 {
+				t.Fatalf("首次查询数 %d", len(posted))
+			}
+			late := []func(){<-posted, <-posted}
+			switch mode {
+			case "merge":
+				canonical := &subagentLog{}
+				mergeSubagentLog(canonical, l, "agent")
+				l = canonical
+			case "reset":
+				applySubagentReadResult(l, 0, SubagentResult{File: "old", Reset: true})
+			case "file":
+				applySubagentReadResult(l, 0, SubagentResult{File: "new"})
+			}
+			version, session = "new", "/sessions/record.jsonl"
+			apply()
+			if len(posted) != 2 {
+				t.Fatalf("旧查询阻止新日志重新加载，查询数 %d", len(posted))
+			}
+			(<-posted)()
+			(<-posted)()
+			for _, fn := range late {
+				fn()
+			}
+			items := apply()
+			im, links := items[0].AnswerImages, items[1].ConversationLinks
+			if im == nil || len(im.Groups) != 1 || len(im.Groups[0]) != 1 || im.Groups[0][0].Version != "new" || len(links) != 1 || !links[0].Exists || len(posted) != 0 {
+				t.Fatalf("旧回执污染当前缓存，图片 %+v，会话链接 %+v", im, links)
+			}
+		})
+	}
+}
+
 func TestReloadHistoryResolvesAttachmentCwd(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1"})
