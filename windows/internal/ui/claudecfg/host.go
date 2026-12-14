@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
@@ -18,8 +19,7 @@ import (
 type Host struct {
 	core           *coreapi.Client
 	run, post      func(func()) // 同 Options 的 Run、Post
-	getSettings    func() (sessionproto.CoreSettings, bool)
-	onSettings     func(sessionproto.CoreSettings)
+	settings       hub.CoreSettingsBinding
 	scope          *async.Scope
 	idle           *int                   // 闲置超时（分钟），还没读到时是 nil
 	idleWorking    bool                   // 正在改闲置超时
@@ -39,19 +39,16 @@ func NewHost(core *coreapi.Client, run, post func(func())) *Host {
 }
 
 // BindSettings 绑定中枢侧实时核心设置缓存与回写回调，使多端推送变更时设备页立即刷新。
-func (h *Host) BindSettings(get func() (sessionproto.CoreSettings, bool), on func(sessionproto.CoreSettings)) *Host {
-	h.getSettings = get
-	h.onSettings = on
+func (h *Host) BindSettings(settings hub.CoreSettingsBinding) *Host {
+	h.settings = settings
 	return h
 }
 
 // Load 读那台的核心设置与 zeta-peers 状态（可能在别的客户端上改过）。读不到时对应项灰着。
 func (h *Host) Load() {
-	if h.getSettings != nil {
-		if cs, ok := h.getSettings(); ok {
-			m := cs.IdleMinutes
-			h.idle = &m
-		}
+	if cs, ok := h.settings.Current(); ok {
+		m := cs.IdleMinutes
+		h.idle = &m
 	}
 	h.loadSettings()
 	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
@@ -65,14 +62,13 @@ func (h *Host) Load() {
 }
 
 func (h *Host) loadSettings() {
+	finishRead := h.settings.BeginRead()
 	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
 		cs, err := h.core.Settings(ctx)
 		return func() {
 			if err == nil {
-				m := cs.IdleMinutes
-				h.idle = &m
-				if h.onSettings != nil {
-					h.onSettings(cs)
+				if current, ok := finishRead(cs); ok {
+					h.idle = &current.IdleMinutes
 				}
 			}
 		}
@@ -151,10 +147,8 @@ func peerMcpSummary(st *coreapi.PeerMcpStatus) (summary string, installed, needs
 }
 
 func (h *Host) currentIdle() (int, bool) {
-	if h.getSettings != nil {
-		if cs, ok := h.getSettings(); ok {
-			return cs.IdleMinutes, true
-		}
+	if cs, ok := h.settings.Current(); ok {
+		return cs.IdleMinutes, true
 	}
 	if h.idle != nil {
 		return *h.idle, true
@@ -197,10 +191,8 @@ func (h *Host) IdleRow(l *widget.List) {
 						h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
 						return
 					}
-					m := cs.IdleMinutes
-					h.idle = &m
-					if h.onSettings != nil {
-						h.onSettings(cs)
+					if h.settings.Written(cs) {
+						h.idle = &cs.IdleMinutes
 					}
 				}
 			})

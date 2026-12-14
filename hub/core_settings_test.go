@@ -126,3 +126,53 @@ func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.
 		t.Fatalf("更改连接目标后 CoreSettings ready 应为 false")
 	}
 }
+
+func TestStaleMigrationCannotClearReplacementHostSettings(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, s := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store().SetStrings("remoteClaude", []string{x.ID + "/autoTitle=false"}); err != nil {
+		t.Fatal(err)
+	}
+	delete(h.coreSettings, x.ID)
+	var queued []func()
+	post := h.post
+	h.post = func(f func()) { queued = append(queued, f) }
+	h.ReceiveCoreSettings(x.ID, sessionproto.DefaultCoreSettings(""))
+	if len(queued) == 0 || d.CoreSettings(x.ID).AutoTitle {
+		t.Fatal("原主机尚未完成迁移写入")
+	}
+	h.post = post
+	x.Target = "other-box"
+	if err := h.UpdateHost(x); err != nil {
+		t.Fatal(err)
+	}
+	for _, apply := range queued {
+		apply()
+	}
+	if _, ready := h.CoreSettings(x.ID); ready || len(s.Store().StringsOr("remoteClaude", nil)) == 0 {
+		t.Fatal("旧回调覆盖了新主机或清除了待迁设置")
+	}
+}
+
+func TestOverlappingSettingsReadsPreferLatestRequest(t *testing.T) {
+	h, _ := newHub(t, hubtest.NewDevices())
+	binding := h.BindCoreSettings(settings.Local)
+	old, newer := sessionproto.DefaultCoreSettings("claude"), sessionproto.DefaultCoreSettings("codex")
+	for _, oldFirst := range []bool{true, false} {
+		first, second := binding.BeginRead(), binding.BeginRead()
+		if oldFirst {
+			first(old)
+			second(newer)
+		} else {
+			second(newer)
+			first(old)
+		}
+		if got, ok := binding.Current(); !ok || got != newer {
+			t.Fatalf("旧读取先返回=%t，得到 %+v", oldFirst, got)
+		}
+	}
+}

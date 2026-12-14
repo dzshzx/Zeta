@@ -491,7 +491,7 @@ func (a *App) saveCoreSettings(id string, patch sessionproto.CoreSettingsPatch) 
 				a.say(locales.CommonSaveFailed(), err.Error())
 				return
 			}
-			a.hub.ReceiveCoreSettings(id, snap)
+			r.Settings.Written(snap)
 		}
 	})
 }

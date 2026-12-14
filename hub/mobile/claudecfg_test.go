@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
@@ -18,6 +19,30 @@ func addAnswering(t *testing.T, c *Core, d *hubtest.Devices, answer func(hubtest
 		l.OnCall(answer)
 	}
 	return addDevice(t, c, d)
+}
+
+func TestDefaultsReadDoesNotOverwriteNewerSettingsPush(t *testing.T) {
+	c, d := newCore(t)
+	id := addDevice(t, c, d)
+	d.Reply("config.defaults.read", `{"model":"opus","autoCompactEnabled":true}`)
+	old := sessionproto.DefaultCoreSettings("claude")
+	old.DefaultCwd = "/old"
+	fresh := sessionproto.DefaultCoreSettings("codex")
+	fresh.DefaultCwd = "/fresh"
+	fresh.AutoTitle = false
+	d.Handle("system.settings", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		c.Do(func() { c.hub.ReceiveCoreSettings(id, fresh) })
+		return json.Marshal(old)
+	})
+	got, err := c.claudeDefaults(id, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cached sessionproto.CoreSettings
+	c.Do(func() { cached, _ = c.hub.CoreSettings(id) })
+	if got.Local.Cwd != "/fresh" || got.Local.AutoTitle || cached != fresh {
+		t.Fatalf("旧读取覆盖推送，返回 %+v，缓存 %+v", got.Local, cached)
+	}
 }
 
 func TestClaudeLocalSettings(t *testing.T) {

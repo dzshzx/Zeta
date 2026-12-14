@@ -18,8 +18,9 @@ import (
 // 账号与额度（accounts.*、quota.*）。请求走这台给对话用的那条 serve 连接（chatConn），不另开。
 type Remote struct {
 	// Core 是这台的核心，发不针对哪种工具的请求（system.*、diag.*、转发的 core 方法）。
-	Core  *coreapi.Client
-	tools map[string]remoteTool
+	Core     *coreapi.Client
+	Settings CoreSettingsBinding
+	tools    map[string]remoteTool
 
 	conn *chatConn
 }
@@ -76,7 +77,7 @@ func (h *Hub) Remote(id string) *Remote {
 			})
 		},
 	}
-	r := &Remote{Core: core, tools: map[string]remoteTool{}, conn: conn}
+	r := &Remote{Core: core, Settings: h.BindCoreSettings(id), tools: map[string]remoteTool{}, conn: conn}
 	for _, d := range harnessdef.All {
 		name := d.Name()
 		c := core.WithHarness(name)

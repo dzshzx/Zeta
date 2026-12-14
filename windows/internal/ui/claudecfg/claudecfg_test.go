@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -144,6 +145,36 @@ func (f *fixture) see(texts ...string) {
 		if !f.tt.HasText(text) {
 			f.t.Errorf("没有 %q；%q", text, f.tt.Texts())
 		}
+	}
+}
+
+func TestDeviceAndToolReadsPreserveSettingsPush(t *testing.T) {
+	prefs, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	run := func(f func()) { f() }
+	var queued []func()
+	post := func(f func()) { queued = append(queued, f) }
+	h := hub.New(prefs, hub.Ports{Conn: d, Files: d}, run, run)
+	binding := h.BindCoreSettings(settings.Local)
+	core := coreapi.New(noopCore{})
+	page := New(Options{Core: core, Run: run, Post: post, Settings: binding})
+	dev := NewHost(core, run, post).BindSettings(binding)
+	page.RefreshDefaults()
+	dev.loadSettings()
+	fresh := sessionproto.DefaultCoreSettings("codex")
+	fresh.IdleMinutes = 30
+	h.ReceiveCoreSettings(settings.Local, fresh)
+	for _, f := range queued {
+		f()
+	}
+	if page.defaults == nil || page.coreSettings == nil || *page.coreSettings != fresh || dev.idle == nil || *dev.idle != 30 {
+		t.Fatalf("工具或设备读取覆盖了推送，设置 %+v，闲置时间 %v", page.coreSettings, dev.idle)
+	}
+	if got, ok := binding.Current(); !ok || got != fresh {
+		t.Fatalf("缓存 %+v", got)
 	}
 }
 

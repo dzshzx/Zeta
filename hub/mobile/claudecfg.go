@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
+	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -114,21 +115,27 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
 	h := sessionproto.NormalizeHarness(harness)
+	var finishRead hub.FinishSettingsRead
+	c.Do(func() { finishRead = r.Settings.BeginRead() })
 	dd, err := cfg.ReadDefaults(ctx, r.CoreFor(h), cwd)
 	if err != nil {
 		return cfg.DeviceDefaults{}, err
 	}
 	c.Do(func() {
-		c.hub.ReceiveCoreSettings(backend, dd.CoreSettings)
+		var valid bool
+		dd.CoreSettings, valid = finishRead(dd.CoreSettings)
+		if !valid {
+			err = locales.Err(locales.MobileDeviceGone)
+			return
+		}
 		if c.hub.Harness(backend, h).Caps.AutoCompact {
 			enabled := dd.Defaults.AutoCompactEnabled == nil || *dd.Defaults.AutoCompactEnabled
 			c.hub.RecordAutoCompact(backend, enabled)
-		} else {
-			dd.Local = cfg.ProjectLocal(dd.CoreSettings, c.hub.AutoCompact(backend), cwd)
 		}
+		dd.Local = cfg.ProjectLocal(dd.CoreSettings, c.hub.AutoCompact(backend), c.hub.DefaultCwd(backend))
 		dd.Effort = c.buildEffortConfig(backend, h, dd.Defaults)
 	})
-	return dd, nil
+	return dd, err
 }
 
 func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
@@ -160,6 +167,10 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
+	var finishRead hub.FinishSettingsRead
+	if p.CompactPercent == nil && p.AutoTitle == nil {
+		c.Do(func() { finishRead = r.Settings.BeginRead() })
+	}
 	res, cs, err := cfg.ApplyPatch(ctx, r.CoreFor(h), cwd, supportsAutoCompact, fallbackAutoCompact, cfg.LocalPatch{
 		AutoCompact:    p.AutoCompact,
 		CompactPercent: p.CompactPercent,
@@ -167,10 +178,21 @@ func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
 	})
 	if err == nil {
 		c.Do(func() {
+			if finishRead != nil {
+				var valid bool
+				cs, valid = finishRead(cs)
+				if !valid {
+					err = locales.Err(locales.MobileDeviceGone)
+					return
+				}
+				res = cfg.ProjectLocal(cs, &res.AutoCompact, c.hub.DefaultCwd(p.Backend))
+			} else if !r.Settings.Written(cs) {
+				err = locales.Err(locales.MobileDeviceGone)
+				return
+			}
 			if supportsAutoCompact {
 				c.hub.RecordAutoCompact(p.Backend, res.AutoCompact)
 			}
-			c.hub.ReceiveCoreSettings(p.Backend, cs)
 		})
 	}
 	return res, err
