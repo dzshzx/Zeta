@@ -223,6 +223,29 @@ func TestEditingADevice(t *testing.T) {
 	}
 }
 
+func TestLateHostCheckCannotChangeAnotherDevice(t *testing.T) {
+	f := newFixture(t)
+	hosts := f.withHosts(t, "box", "lab")
+	f.devices.Probes["box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: hubtest.NewDevices().HostKey()}}
+	f.app.device = hosts[0].ID
+	f.app.open(pageDevice)
+	tester.Refresh(f.tt)
+	var finish func()
+	run := f.app.run
+	f.app.run = func(fn func()) { finish = fn }
+	f.click(t, "检查连接")
+	f.app.run = run
+	f.app.device = hosts[1].ID
+	f.app.open(pageDevice)
+	tester.Refresh(f.tt)
+	finish()
+	f.tt.Frame()
+	f.notSee(t, "主机指纹已变更")
+	if f.app.edit.trusting || f.app.edit.changedKey != "" {
+		t.Fatal("旧设备的指纹进入了新设备的确认框")
+	}
+}
+
 func TestCheckingFindsAChangedHostKey(t *testing.T) {
 	f := newFixture(t)
 	x := f.withHosts(t, "box")[0]
