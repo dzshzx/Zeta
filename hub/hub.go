@@ -643,6 +643,9 @@ func (h *Hub) Refresh() {
 	if h.Problem() != prevProb {
 		h.revs.Problem++
 	}
+	if h.Searching() && !slices.Equal(listed, h.search.listed) {
+		h.startSearch(listed)
+	}
 }
 
 func (h *Hub) watch(id string) {

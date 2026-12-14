@@ -751,3 +751,53 @@ func TestTogglePinUnarchivesArchivedSession(t *testing.T) {
 		t.Fatal("核心已推来未归档后，旧 TogglePin 失败不应把 Archived 回滚为 true")
 	}
 }
+
+func TestSearchFollowsListedHosts(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	h.Start()
+	add := func(name string) string {
+		x, err := h.AddHost(name, "", d.Found(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x.ID
+	}
+	first, second := add("one"), add("two")
+	var mu sync.Mutex
+	var calls []string
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		mu.Lock()
+		calls = append(calls, l.Host)
+		mu.Unlock()
+		item := hostlink.Session{ID: "same", Title: "日志", Updated: 100}
+		l.PushMatchItem(c.Params["search"], item.ID, "匹配的正文", &item)
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+	})
+	verify := func(backend ...string) {
+		t.Helper()
+		var got []string
+		for _, x := range h.Results(hostlink.Session{}, time.Now()) {
+			got = append(got, x.Backend)
+		}
+		slices.Sort(got)
+		slices.Sort(backend)
+		if !slices.Equal(got, backend) || h.Query() != "正文" {
+			t.Fatalf("关键词 %q，实际命中 %v，想要 %v", h.Query(), got, backend)
+		}
+	}
+	h.ListOnly(first)
+	h.SetQuery("正文")
+	verify(first)
+	h.ListOnly(second)
+	verify(second)
+	h.ListAll()
+	verify(first, second)
+	h.Refresh()
+	h.SetQuery("正文")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 4 {
+		t.Fatalf("相同设备范围不应重复请求，实际请求 %v", calls)
+	}
+}
