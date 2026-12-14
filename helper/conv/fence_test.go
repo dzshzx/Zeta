@@ -292,6 +292,32 @@ func TestBackgroundConvClearsOpenFenceAfterInitialSnapshot(t *testing.T) {
 	})
 }
 
+func TestDetachSlotResendsInFlightSnapshot(t *testing.T) {
+	h := newHarness(t)
+	h.history = HistoryResult{Events: []HistoryEvent{histUser("u1", "问题"), histAnswer("a1", "历史答复")}}
+	h.historyHold = make(chan struct{})
+	h.call(1, "conv.open", map[string]any{"conv": "w1", "session": "s1", "file": "/f", "slot": "fg", "fence": 1})
+	close(h.historyHold)
+	waitLoaded(t, h, h.conv(1, "w1"))
+	h.call(1, "conv.open", map[string]any{"conv": "w2", "cwd": "/w2", "slot": "fg", "fence": 2})
+	h.mu.Lock()
+	before := len(h.client(1).msgs)
+	h.mu.Unlock()
+	// 假定上一份带槽位的条目仍在途，客户端切换后会丢弃它。
+	h.call(1, "conv.detach_slot", map[string]any{"conv": "w1"})
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, m := range h.client(1).msgs[before:] {
+		if m["conv"] == "w1" && m["type"] == "conv.items" && m["full"] == true && m["slot"] == nil && m["fence"] == nil {
+			b, _ := json.Marshal(m["items"])
+			if strings.Contains(string(b), "历史答复") {
+				return
+			}
+		}
+	}
+	t.Fatal("未收到无槽位的完整历史")
+}
+
 func TestDetachSlotFlushesSuppressedHistoryAndAllowsSilentWake(t *testing.T) {
 	t.Run("loading_history_suppressed_then_detach_slot", func(t *testing.T) {
 		h := newHarness(t)

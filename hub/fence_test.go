@@ -768,7 +768,7 @@ func TestActiveSeededConvOpeningDefocusedReopensWithoutSlot(t *testing.T) {
 }
 
 func TestConvReadyForegroundMovedToBackgroundDetachesSlot(t *testing.T) {
-	run := func(t *testing.T, silentMode, keepAlive, useLeave bool) {
+	run := func(t *testing.T, silentMode, keepAlive, useLeave, inFlight bool) {
 		d := hubtest.NewDevices()
 		var mu sync.Mutex
 		var detached []string
@@ -779,10 +779,10 @@ func TestConvReadyForegroundMovedToBackgroundDetachesSlot(t *testing.T) {
 				switch c.Method {
 				case "conv.open":
 					sess := c.Str("session")
-					loading := sess == "sA" && !silentMode
+					loading := sess == "sA" && !silentMode && !inFlight
 					busy := sess == "sA"
 					l.Push(fmt.Sprintf(`{"type":"conv.state","conv":%q,"full":true,"session":%q,"busy":%v,"loading_history":%v}`, c.Conv(), sess, busy, loading))
-					if !(silentMode && sess == "sA") {
+					if !((silentMode || inFlight) && sess == "sA") {
 						l.Push(fmt.Sprintf(`{"type":"conv.items","conv":%q,"full":true,"items":[]}`, c.Conv()))
 					}
 				case "conv.detach_slot":
@@ -860,11 +860,12 @@ func TestConvReadyForegroundMovedToBackgroundDetachesSlot(t *testing.T) {
 		}
 	}
 
-	t.Run("LoadingHistory_trackRunning", func(t *testing.T) { run(t, false, false, false) })
-	t.Run("LoadingHistory_keepAlive", func(t *testing.T) { run(t, false, true, false) })
-	t.Run("LoadingHistory_Leave", func(t *testing.T) { run(t, false, false, true) })
-	t.Run("Silent_keepAlive", func(t *testing.T) { run(t, true, true, false) })
-	t.Run("Silent_trackRunning", func(t *testing.T) { run(t, true, false, false) })
+	t.Run("SnapshotInFlight", func(t *testing.T) { run(t, false, true, false, true) })
+	t.Run("LoadingHistory_trackRunning", func(t *testing.T) { run(t, false, false, false, false) })
+	t.Run("LoadingHistory_keepAlive", func(t *testing.T) { run(t, false, true, false, false) })
+	t.Run("LoadingHistory_Leave", func(t *testing.T) { run(t, false, false, true, false) })
+	t.Run("Silent_keepAlive", func(t *testing.T) { run(t, true, true, false, false) })
+	t.Run("Silent_trackRunning", func(t *testing.T) { run(t, true, false, false, false) })
 }
 
 func TestReleaseChatsForDisconnectOnSeededConvOpeningNeverEmitsConvClosed(t *testing.T) {
