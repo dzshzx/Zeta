@@ -188,7 +188,7 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 			p.hooks.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
-				if !p.hooks.load.loaded && p.hooks.load.err == "" {
+				if p.hooks.load.pending() {
 					p.reloadHooks()
 				}
 				return

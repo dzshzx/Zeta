@@ -109,7 +109,7 @@ func TestCheck(t *testing.T) {
 	if !ok || !toggle.Checked {
 		t.Fatalf("switch %+v, found %v", toggle, ok)
 	}
-	tt.ClickAt(ui.Point{X: toggle.Bounds.X + toggle.Bounds.W/2, Y: toggle.Bounds.Y + toggle.Bounds.H/2})
+	tt.ClickAt(toggle.Bounds.Center())
 	if pr.auto {
 		t.Error("the switch did not turn automatic checks off")
 	}

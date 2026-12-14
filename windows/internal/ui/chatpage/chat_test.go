@@ -207,13 +207,13 @@ func TestQueueStrip(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到不可撤回排队项文本")
 	}
-	f.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	f.tt.MoveTo(r.Center())
 	f.tt.Advance(time.Second)
 	if f.tt.HasText(locales.ChatUnqueue()) {
 		t.Fatalf("不可撤回排队项不应显示撤回提示：%q", f.tt.Texts())
 	}
 	f.link().Took()
-	f.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	f.tt.ClickAt(r.Center())
 	f.tt.Frame()
 	if got := f.sent("conv.cancel"); len(got) != 0 {
 		t.Fatalf("点击不可撤回排队项不应触发 conv.cancel：%v", got)
@@ -520,7 +520,7 @@ func (f *chatFixture) clickField(t *testing.T, name string) {
 	if !ok {
 		t.Fatalf("没有输入框 %q", name)
 	}
-	f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+	f.tt.ClickAt(a.Bounds.Center())
 }
 
 func (f *chatFixture) showTurn(t *testing.T) {
@@ -604,7 +604,7 @@ func TestUsagePanelStaysShort(t *testing.T) {
 	if !f.tt.HasText("第 30 轮 · 44 秒") {
 		t.Fatalf("最新一轮不在顶上：%q", f.tt.Texts())
 	}
-	f.tt.Scroll(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2}, 0, -5000)
+	f.tt.Scroll(body.Center(), 0, -5000)
 	f.tt.Frame()
 	if after, _ := f.tt.Find("压缩上下文"); after != button {
 		t.Fatalf("滚动后压缩按钮挪了：%v → %v", button, after)

@@ -115,7 +115,7 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 	show := false
 	tt := tester.New(t, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(80, 20, 20, 20), s.Gap(16)).Children(func() {
-			SearchField(&query, "搜索")
+			SearchField(&query, "搜索", func() {})
 			PasswordInput("pw", &secret, &show, "密钥", "输入密钥", false)
 		})
 	}, 400, 300)
@@ -125,7 +125,7 @@ func TestSearchFieldTooltipAndPasswordHeight(t *testing.T) {
 	if !ok {
 		t.Fatalf("未找到清除按钮：%q", tt.Texts())
 	}
-	tt.MoveTo(ui.Point{X: clearBtn.X + clearBtn.W/2, Y: clearBtn.Y + clearBtn.H/2})
+	tt.MoveTo(clearBtn.Center())
 	tt.Advance(time.Second)
 	// 清除键居中在 34px 搜索框内，顶距搜索框外沿 5 DIP；气泡应明确高于搜索框顶边（clearBtn.Y - 5）。
 	boxTop := clearBtn.Y - 5
@@ -163,7 +163,7 @@ func TestTooltipExtraGap(t *testing.T) {
 	if !ok {
 		t.Fatal("未找到操作按钮")
 	}
-	tt.MoveTo(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
+	tt.MoveTo(btn.Center())
 	tt.Advance(time.Second)
 	tip, ok := tt.Find("额外留白提示")
 	if !ok {

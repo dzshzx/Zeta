@@ -136,7 +136,11 @@ func (a *Page) swarmPage(p *chatPane, v *swarmView) {
 			})
 			return
 		}
-		ui.DynamicOn(viewstate.Changes(), func(uint64) { b := board(); swarmTabBar(v, max(b.Total, len(b.Messages))) })
+		type tabs struct{ active, count int }
+		ui.DynamicOn(viewstate.Bind(func() tabs {
+			b := board()
+			return tabs{v.tab, max(b.Total, len(b.Messages))}
+		}), func(t tabs) { swarmTabBar(v, t.count) })
 		ui.DynamicOn(viewstate.Bind(func() int { return v.tab }), func(tab int) {
 			if tab == swarmTabMessages {
 				a.swarmMessagesBody(p, v, board, true)

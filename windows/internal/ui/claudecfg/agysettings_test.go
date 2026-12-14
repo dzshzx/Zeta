@@ -255,7 +255,7 @@ func TestAgySettingsPasswordInputResetsClearFlag(t *testing.T) {
 	typed := false
 	for _, a := range f.tt.AccessAll() {
 		if a.Role == ui.RoleTextField && a.Name == locales.ClaudecfgAgyProxyPassword() {
-			f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			f.tt.ClickAt(a.Bounds.Center())
 			f.tt.Type("new-secret")
 			f.refresh()
 			typed = true

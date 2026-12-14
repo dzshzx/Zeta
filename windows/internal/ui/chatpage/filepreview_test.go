@@ -444,7 +444,7 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到 archive.zip 链接")
 	}
-	f.tt.RightClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
+	f.tt.RightClickAt(info.Bounds.Center())
 	if !slices.Contains(uitest.MenuItems(f.tt), "复制路径") {
 		t.Fatalf("链接右键菜单缺少复制路径：%v", uitest.MenuItems(f.tt))
 	}

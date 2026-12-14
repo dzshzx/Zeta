@@ -120,7 +120,7 @@ func (f *fixture) press(name string) {
 	f.refresh()
 	for _, a := range f.tt.AccessAll() {
 		if a.Name == name && a.Role != ui.RoleText {
-			f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			f.tt.ClickAt(a.Bounds.Center())
 			f.tt.Frame()
 			return
 		}

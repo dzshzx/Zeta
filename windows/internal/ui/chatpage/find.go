@@ -42,7 +42,6 @@ func (a *Page) findBar(p *chatPane) {
 			f.asked = a.loadEarlier(p, true)
 		}
 	}
-	syncFind()
 	ui.Watch(viewstate.Bind(func() int { return p.state.Earlier }), func(int, int) { syncFind() })
 	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(p.closeFind))
 	k := widget.Of()
@@ -56,7 +55,7 @@ func (a *Page) findBar(p *chatPane) {
 	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(box), k)
 	box.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(2), s.Align(s.Center)).Children(func() {
-			in := widget.SearchField(&f.input, locales.FindPlaceholder()).OnChange(viewstate.Action(syncFind)).OnTextKey(func(tk ui.TextKey) bool {
+			in := widget.SearchField(&f.input, locales.FindPlaceholder(), syncFind).OnTextKey(func(tk ui.TextKey) bool {
 				switch {
 				case tk.Key == ui.KeyEnter && tk.Mods == 0:
 					p.list.FindStep(1)

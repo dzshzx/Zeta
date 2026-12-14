@@ -106,7 +106,7 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 			p.plugins.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
-				if !p.plugins.load.loaded && p.plugins.load.err == "" {
+				if p.plugins.load.pending() {
 					p.reloadPlugins()
 				}
 				return

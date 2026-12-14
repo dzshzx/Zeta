@@ -54,7 +54,7 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 	if !ok || r.Y < ch.Top || r.Y > ch.Top+24 {
 		t.Fatalf("展开态摘要行未吸顶停留在 ch.Top 附近：%v %v", r, ok)
 	}
-	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickAt(r.Center())
 	tt.Frame()
 	if ch.open["work:w"].Peek() {
 		t.Fatal("点击吸顶摘要行后未收起工作组")

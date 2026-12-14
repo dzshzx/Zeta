@@ -14,7 +14,6 @@ type loadState struct {
 	received uint64 // 成功接受的新数据次数，用于更新当前页的列表
 	slot     *async.Slot
 	writeGen uint64
-	loaded   bool
 	err      string
 }
 
@@ -39,20 +38,23 @@ func (s *loadState) replace(p *Page) (inView func() bool, reportErr func() bool)
 
 func (s *loadState) succeed() {
 	s.received++
-	s.loaded = true
 	s.err = ""
 }
 
 func (s *loadState) fail(p *Page, title string, err error) {
-	if !s.loaded {
+	if s.received == 0 {
 		s.err = err.Error()
 		return
 	}
 	p.failed(title, err)
 }
 
+func (s *loadState) pending() bool {
+	return s.received == 0 && s.err == ""
+}
+
 func (s *loadState) hasError() bool {
-	return !s.loaded && s.err != ""
+	return s.received == 0 && s.err != ""
 }
 
 func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
@@ -64,7 +66,7 @@ func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
 }
 
 func (s *loadState) render(l *widget.List, failTitle string, onRetry func()) bool {
-	if s.loaded {
+	if s.received != 0 {
 		return false
 	}
 	pendingRow(l, failTitle, s.err, onRetry)

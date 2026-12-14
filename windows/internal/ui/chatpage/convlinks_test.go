@@ -14,7 +14,7 @@ func clickLink(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	if info, ok := tt.AccessByRole(ui.RoleLink, label); ok {
 		b := info.Bounds
-		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+		tt.ClickAt(b.Center())
 		return
 	}
 	if r, ok := tt.Find(label); ok {

@@ -59,7 +59,7 @@ func (f *coreFixture) startEditing(t *testing.T, text string) {
 			bubble = a.Bounds
 		}
 	}
-	f.tt.RightClickAt(ui.Point{X: bubble.X + bubble.W/2, Y: bubble.Y + bubble.H/2})
+	f.tt.RightClickAt(bubble.Center())
 	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
 		t.Fatal(err)
 	}
