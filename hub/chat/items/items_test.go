@@ -1,6 +1,7 @@
 package items
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -180,7 +181,7 @@ func TestSplice(t *testing.T) {
 	if err != nil || ids(got) != "" {
 		t.Errorf("清空：%s %v", ids(got), err)
 	}
-	for _, c := range [][2]int{{-1, 0}, {2, 2}, {4, 0}, {0, -1}} {
+	for _, c := range [][2]int{{-1, 0}, {2, 2}, {4, 0}, {0, -1}, {math.MaxInt, 1}, {1, math.MaxInt}} {
 		if _, err := Splice(list, c[0], c[1], nil); err == nil {
 			t.Errorf("越界的替换 %v 没报错", c)
 		}

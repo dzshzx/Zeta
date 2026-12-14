@@ -67,7 +67,7 @@ internal class ItemsChange(
         if (full) return items
         if (stepPatch != null) return applyStepPatchTo(list, stepPatch)
         if (append != null) return applyAppendTo(list, append)
-        if (at < 0 || remove < 0 || at + remove > list.size) return null
+        if (at !in 0..list.size || remove !in 0..(list.size - at)) return null
         return buildList(list.size - remove + items.size) {
             addAll(list.subList(0, at))
             addAll(items)
