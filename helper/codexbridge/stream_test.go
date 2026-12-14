@@ -401,6 +401,17 @@ func TestCommandFinishedAfterTurnStillReports(t *testing.T) {
 	})
 }
 
+func TestLateRetryCannotChangeCurrentTurn(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	lines := h.runTurn(func() {
+		h.notifyRaw("error", `{"threadId":"thr-1","turnId":"old","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+	if slices.ContainsFunc(lines, func(m map[string]any) bool { return m["subtype"] == "api_retry" }) {
+		t.Error("上一轮重试通知影响了当前轮")
+	}
+}
+
 func TestLateItemsCannotSplitCurrentTurn(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
 	lines := h.runTurn(func() {
