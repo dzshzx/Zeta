@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -312,6 +314,25 @@ func TestPreviewHTMLAssetsAndCSP(t *testing.T) {
 	_, hdr, _ = getPreview(t, sess, "")
 	if strings.Contains(hdr.Get("Content-Security-Policy"), "http:") || strings.Contains(hdr.Get("Content-Security-Policy"), "https:") {
 		t.Fatalf("关掉开关后应恢复严格 CSP：%q", hdr.Get("Content-Security-Policy"))
+	}
+}
+
+func TestPreviewAssetTransferErrors(t *testing.T) {
+	fetch := func(_ context.Context, path string, limit int64) ([]byte, error) {
+		if limit != hub.MaxPreviewFileBytes {
+			t.Errorf("资源大小上限 %d", limit)
+		}
+		if path == "/site/large.png" {
+			return nil, hostlink.ErrTooLarge
+		}
+		return nil, io.EOF
+	}
+	sess := testPreview(t, previewDocument{kind: previewKindHTML, remotePath: "/site/index.html", fetch: fetch})
+	if code, _, _ := getPreview(t, sess, "large.png"); code != http.StatusRequestEntityTooLarge {
+		t.Fatal(code)
+	}
+	if code, _, _ := getPreview(t, sess, "interrupted.png"); code != http.StatusBadGateway {
+		t.Fatal(code)
 	}
 }
 

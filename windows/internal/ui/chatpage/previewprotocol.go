@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -248,7 +247,7 @@ func (s *previewSession) serveHTMLAsset(w http.ResponseWriter, req *http.Request
 				return
 			}
 		}
-		if errors.Is(err, io.EOF) || errors.Is(err, hostlink.ErrTooLarge) {
+		if errors.Is(err, hostlink.ErrTooLarge) {
 			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 			return
 		}

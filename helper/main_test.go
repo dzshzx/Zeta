@@ -27,6 +27,21 @@ func TestFileAssetWritesOnlyOriginalBytes(t *testing.T) {
 	}
 }
 
+func TestFileAssetFailureCodes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	if err := os.Symlink("../outside.css", dir+"/linked.css"); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"missing.css": "missing", "linked.css": "denied", "../outside.css": "denied"} {
+		var out, stderr bytes.Buffer
+		code := run([]string{"file-asset", dir + "/index.html", dir + "/" + name}, &out, &stderr)
+		if code == 0 || out.Len() != 0 || strings.TrimSpace(stderr.String()) != want {
+			t.Errorf("资源 %q，退出码 %d，输出 %d 字节，错误 %q", name, code, out.Len(), stderr.String())
+		}
+	}
+}
+
 func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := [][]string{
