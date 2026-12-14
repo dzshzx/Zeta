@@ -510,13 +510,12 @@ internal constructor(
                 return@submitUrgent
             }
             submitConvWrite(conversation, onUnavailable = onUnavailable) { laneClient ->
-                val opened =
+                val opened = runCatching {
                     ensureBackgroundConvId(laneClient, conversation)
-                        ?: run {
-                            onUnavailable?.invoke()
-                            return@submitConvWrite
-                        }
-                block(laneClient, opened)
+                }
+                    .onFailure { onUnavailable?.invoke() }
+                    .getOrThrow()
+                if (opened == null) onUnavailable?.invoke() else block(laneClient, opened)
             }
         }
     }

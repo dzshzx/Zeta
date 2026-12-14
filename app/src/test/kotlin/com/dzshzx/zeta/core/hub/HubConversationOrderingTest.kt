@@ -7,6 +7,10 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.Question
+import com.dzshzx.zeta.core.QuestionDrafts
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.Settings
@@ -19,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -218,6 +223,51 @@ class HubConversationOrderingTest {
         conv.interrupt()
         settle()
         assertEquals(listOf("interrupt"), order.toList())
+    }
+
+    @Test
+    fun failedBackgroundOpenReleasesQuestionDraftForRetry() {
+        val bg = parkedConversation("s-bg")
+        val drafts = QuestionDrafts()
+        val question = Question("问题", "", emptyList(), false, answerKey = "question")
+        val request =
+            PermissionRequest(
+                "req",
+                "AskUserQuestion",
+                JsonObject(emptyMap()),
+                questions = listOf(question),
+                asyncQuestion = true,
+            )
+        drafts.of(question).other = "保留"
+        val results = mutableListOf<Boolean>()
+        fun submit() {
+            drafts.submit(request) { finish ->
+                bridge.conversations.answer(bg, request.requestId, PermissionReply.Allow) {
+                    results += it
+                    finish(it)
+                }
+            }
+            settle()
+        }
+        transport.failCall("bg.open_and_send", "cannot reopen")
+        submit()
+        assertEquals(listOf(false), results)
+        assertEquals("保留", drafts.of(question).other)
+        assertTrue(transport.calls("answer").isEmpty())
+        transport.onCall("bg.open_and_send") {
+            buildJsonObject {
+                put("conv_id", "c-retry")
+                put("backend", "local")
+                put("session_id", "s-bg")
+                put("cwd", "/workspace")
+                put("harness", Harnesses.CLAUDE)
+            }
+        }
+        transport.onCall("answer") { buildJsonObject {} }
+        submit()
+        assertEquals(listOf(false, true), results)
+        assertEquals("c-retry", transport.calls("answer").single().params.str("conv_id"))
+        assertEquals("", drafts.recover(emptyList()))
     }
 
     @Test
