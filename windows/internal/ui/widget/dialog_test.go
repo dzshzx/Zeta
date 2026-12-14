@@ -69,7 +69,7 @@ func TestAlertLongMessageKeepsButtonsVisible(t *testing.T) {
 	if r.H <= 0 || r.Y+r.H > 400 {
 		t.Fatalf("按钮「确定」超出可视区：rect=%+v", r)
 	}
-	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickAt(r.Center())
 	tt.Frame()
 	if chosen != 1 || open {
 		t.Errorf("点击「确定」后 chosen=%d open=%v，应为 1 / false", chosen, open)

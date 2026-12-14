@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -42,7 +40,7 @@ func TestBackToBottom(t *testing.T) {
 	if !ok {
 		t.Fatal("没有聊天列表")
 	}
-	f.tt.Scroll(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, -3000)
+	f.tt.Scroll(list.Center(), 0, -3000)
 	f.tt.Advance(time.Second)
 	button, ok := f.tt.Find("回到底部")
 	if !ok {
@@ -247,7 +245,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		if !ok {
 			t.Fatal("找不到对话内容列表")
 		}
-		f.tt.Scroll(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, -3000)
+		f.tt.Scroll(list.Center(), 0, -3000)
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
 		f.see(t, "回到底部")
@@ -283,7 +281,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		if !ok {
 			t.Fatal("找不到对话内容列表")
 		}
-		f.tt.Scroll(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, 3000)
+		f.tt.Scroll(list.Center(), 0, 3000)
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
 		f.see(t, "正在执行第 2 步 · 核对公式", "定位")

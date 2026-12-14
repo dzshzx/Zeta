@@ -151,7 +151,6 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView) {
 			v.follow(s)
 		}
 	}
-	syncList()
 	ui.Watch(viewstate.Changes(), func(uint64, uint64) { syncList() })
 	widget.Header(locales.SubagentTitle(), func() { a.back(p) })
 	l := v.list

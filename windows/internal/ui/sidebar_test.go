@@ -155,7 +155,7 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 		t.Fatalf("没有这一行：%q", f.tt.Texts())
 	}
 	open := func() {
-		f.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		f.tt.MoveTo(r.Center())
 		f.tt.Frame()
 		f.click(t, "对话操作")
 		f.tt.Frame()
@@ -219,7 +219,7 @@ func TestRowHoverCard(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有这一行：%q", f.tt.Texts())
 	}
-	f.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	f.tt.MoveTo(r.Center())
 	f.tt.Advance(700 * time.Millisecond)
 	f.tt.Frame()
 	for _, want := range []string{"2 小时前", "term", "别处运行中", "等你确认"} {
@@ -319,7 +319,7 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	baseRight := titleBox.X + titleBox.W
 	baseSlotCenterX := ansBox.X + ansBox.W/2
 
-	f.tt.MoveTo(ui.Point{X: titleBox.X + titleBox.W/2, Y: titleBox.Y + titleBox.H/2})
+	f.tt.MoveTo(titleBox.Center())
 	f.tt.Frame()
 	moreBox, ok := f.tt.Find("对话操作")
 	if !ok {
@@ -338,7 +338,7 @@ func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到待确认行")
 	}
-	f.tt.MoveTo(ui.Point{X: waitRow.X + waitRow.W/2, Y: waitRow.Y + waitRow.H/2})
+	f.tt.MoveTo(waitRow.Center())
 	f.tt.Frame()
 	if _, ok := f.tt.Find("等你确认"); !ok {
 		t.Fatalf("悬停待确认行时不应遮挡「等你确认」状态标")

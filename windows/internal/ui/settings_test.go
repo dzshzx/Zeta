@@ -387,7 +387,7 @@ func TestUpdateBarCloseTooltipAndHeight(t *testing.T) {
 		t.Errorf("updateBar 按钮高度不一致：查看=%.1f 关闭=%.1f（期望 %.0f）", viewBtn.Bounds.H, closeBtn.Bounds.H, widget.ControlMD)
 	}
 
-	f.tt.MoveTo(ui.Point{X: closeBtn.Bounds.X + closeBtn.Bounds.W/2, Y: closeBtn.Bounds.Y + closeBtn.Bounds.H/2})
+	f.tt.MoveTo(closeBtn.Bounds.Center())
 	f.tt.Advance(time.Second)
 	tip, ok := f.tt.AccessByRole(ui.RoleTooltip, "")
 	if !ok {

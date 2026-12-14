@@ -235,7 +235,6 @@ func (a *Page) swarmMessagesStream(p *chatPane, v *swarmView, board func() chat.
 			}
 		}
 	}
-	locate()
 	ui.Watch(viewstate.Changes(), func(uint64, uint64) { locate() })
 	list.Children(func() {
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {

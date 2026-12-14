@@ -129,7 +129,7 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	if before := countText("收起会话详情"); before != 1 {
 		t.Fatalf("悬停前收起按钮文本数 = %d，期望 1：%q", before, f.tt.Texts())
 	}
-	f.tt.MoveTo(ui.Point{X: toggleBtn.X + toggleBtn.W/2, Y: toggleBtn.Y + toggleBtn.H/2})
+	f.tt.MoveTo(toggleBtn.Center())
 	f.tt.Advance(time.Second)
 	f.tt.Frame()
 	if after := countText("收起会话详情"); after < 2 {
@@ -372,7 +372,7 @@ func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到新对话顶栏副标题 %q：%q", subText, f.tt.Texts())
 	}
-	f.tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	f.tt.RightClickAt(r.Center())
 	if err := uitest.ChooseMenuItem(f.tt, locales.ChatCopyFilePath()); err != nil {
 		t.Fatalf("新对话副标题选择右键菜单项失败（菜单=%q）：%v", uitest.MenuItems(f.tt), err)
 	}
@@ -387,7 +387,7 @@ func TestChatHeaderSubtitleRightClickCopiesCwd(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到已有消息顶栏副标题 %q：%q", subText, f.tt.Texts())
 	}
-	f.tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	f.tt.RightClickAt(r.Center())
 	if err := uitest.ChooseMenuItem(f.tt, locales.ChatCopyFilePath()); err != nil {
 		t.Fatalf("已有消息副标题选择右键菜单项失败（菜单=%q）：%v", uitest.MenuItems(f.tt), err)
 	}

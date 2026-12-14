@@ -70,7 +70,7 @@ func ClickButton(t testing.TB, tt *ui.Tester, name string, n int) {
 			continue
 		}
 		if n == 0 {
-			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			tt.ClickAt(a.Bounds.Center())
 			return
 		}
 		n--
@@ -81,14 +81,10 @@ func ClickButton(t testing.TB, tt *ui.Tester, name string, n int) {
 // ClickMenuItem 点开着的菜单里名叫 name 的那一项（界面上别处也有同样的字时用）。
 func ClickMenuItem(t testing.TB, tt *ui.Tester, name string) {
 	t.Helper()
-	for _, a := range tt.AccessAll() {
-		if a.Name == name && (a.Role == ui.RoleMenuItem || a.Role == ui.RoleMenuItemRadio || a.Role == ui.RoleMenuItemCheckBox) {
-			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
-			tt.Frame()
-			return
-		}
+	if err := ChooseMenuItem(tt, name); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("菜单里没有 %q", name)
+	tt.Frame()
 }
 
 // ClickRole 点角色是 role、名字是 name 的那个控件。
@@ -96,7 +92,7 @@ func ClickRole(t testing.TB, tt *ui.Tester, role ui.AccessRole, name string) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
 		if a.Role == role && a.Name == name {
-			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			tt.ClickAt(a.Bounds.Center())
 			tt.Frame()
 			return
 		}
@@ -109,7 +105,7 @@ func Press(t testing.TB, tt *ui.Tester, name string) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
 		if a.Name == name && a.Role != ui.RoleText {
-			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			tt.ClickAt(a.Bounds.Center())
 			tt.Frame()
 			return
 		}
@@ -160,7 +156,7 @@ func ClickNamed(t testing.TB, tt *ui.Tester, name string, n int) {
 			continue
 		}
 		if n == 0 {
-			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			tt.ClickAt(a.Bounds.Center())
 			return
 		}
 		n--

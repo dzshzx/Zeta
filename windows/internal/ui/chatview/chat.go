@@ -371,10 +371,14 @@ func (ch *Chat) View() ui.Element {
 
 	// 条目本身的增量与编辑截断分别订阅。中枢推送其他会话时不让虚拟列表再核对一遍所有行。
 	editing := ui.NewMemo(viewstate.Bind(func() string { return ch.Editing }))
-	visible := func() []items.Item {
+	shown := ui.NewMemo(func() int {
 		ch.revision.Get()
 		editing.Get()
-		return ch.items[:ch.shownRows()]
+		return ch.shownRows()
+	})
+	visible := func() []items.Item {
+		ch.revision.Get()
+		return ch.items[:shown.Get()]
 	}
 	list := ui.List(visible, func(it items.Item) string { return it.ID }, func(it items.Item, r ui.ListRow) {
 		ch.column().Children(func() {
@@ -382,12 +386,12 @@ func (ch *Chat) View() ui.Element {
 				ch.revision.Get()
 				window()
 				ch.refind()
-				v := ch.rowView(it.ID, r.Index())
+				v := ch.rowView(it.ID, r.Index(), shown.Get())
 				v.dark = dark()
 				return v
 			}, func(v rowView) {
 				if v.valid {
-					ch.row(v.row, ch.shownRows())
+					ch.row(v.row, shown.Peek())
 				}
 			})
 		})
@@ -403,8 +407,7 @@ func (ch *Chat) View() ui.Element {
 	list.Children(func() {
 		ui.DynamicOn(func() Earlier {
 			window()
-			ch.revision.Get()
-			if ch.shownRows() == 0 {
+			if shown.Get() == 0 {
 				return ch.Earlier
 			}
 			return Earlier{}
@@ -426,7 +429,7 @@ func (ch *Chat) View() ui.Element {
 	ui.Watch(func() position {
 		y := ch.scroll.Y()
 		first, _ := list.Visible()
-		return position{ch.shownRows(), first, y}
+		return position{shown.Get(), first, y}
 	}, func(p, old position) {
 		if p.rows == old.rows && p.y < old.y && p.first <= loadAhead && ch.Earlier.idle() && ch.LoadEarlier != nil {
 			viewstate.Action(ch.LoadEarlier)()
@@ -447,12 +450,12 @@ type rowView struct {
 	earlier                             Earlier
 }
 
-func (ch *Chat) rowView(id string, row int) rowView {
-	if row < 0 || row >= ch.shownRows() || ch.items[row].ID != id {
+func (ch *Chat) rowView(id string, row, shown int) rowView {
+	if row < 0 || row >= shown || ch.items[row].ID != id {
 		return rowView{}
 	}
 	matches, cur := ch.find.matchesIn(id)
-	v := rowView{row: row, valid: true, last: row == ch.shownRows()-1, editing: id == ch.Editing, waiting: ch.WaitingPrompt, wrap: ch.wrapLines(), matches: len(matches), current: cur}
+	v := rowView{row: row, valid: true, last: row == shown-1, editing: id == ch.Editing, waiting: ch.WaitingPrompt, wrap: ch.wrapLines(), matches: len(matches), current: cur}
 	if ch.items[row].Kind == items.Work && ch.RecordsRevision != nil {
 		v.records = ch.RecordsRevision()
 	}

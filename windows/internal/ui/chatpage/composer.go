@@ -95,7 +95,6 @@ func (a *Page) composer(p *chatPane) {
 			}
 			saveCaret(in, p)
 		}
-		syncInput()
 		ui.Watch(viewstate.Changes(), func(_, _ uint64) { syncInput() })
 		a.composerToolbar(p, ready)
 	})

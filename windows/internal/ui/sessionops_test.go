@@ -620,7 +620,7 @@ func TestExplicitMultiSelectAndExitGuards(t *testing.T) {
 func (f *fixture) clickRowWith(t *testing.T, mods ui.Modifiers, title string) {
 	t.Helper()
 	r := f.rowBox(t, title)
-	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	p := r.Center()
 	f.tt.Press(p, mods)
 	f.tt.Release(p)
 }

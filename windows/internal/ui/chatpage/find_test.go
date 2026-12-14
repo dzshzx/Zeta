@@ -140,7 +140,7 @@ func TestFindBarTooltipClearsTopEdge(t *testing.T) {
 	if !ok {
 		t.Fatalf("缺少查找栏关闭按钮：%q", f.tt.Texts())
 	}
-	f.tt.MoveTo(ui.Point{X: closeBtn.Bounds.X + closeBtn.Bounds.W/2, Y: closeBtn.Bounds.Y + closeBtn.Bounds.H/2})
+	f.tt.MoveTo(closeBtn.Bounds.Center())
 	f.tt.Advance(time.Second)
 
 	var tip ui.Rect

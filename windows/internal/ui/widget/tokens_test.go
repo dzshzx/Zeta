@@ -64,7 +64,7 @@ func testListSwitchAndCheckRows(t *testing.T) {
 	}, 600, 320)
 	tt.Frame()
 	if r, ok := tt.Find("Option A"); ok {
-		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		tt.ClickAt(r.Center())
 	} else {
 		t.Fatal("未找到 CheckRow 标题")
 	}

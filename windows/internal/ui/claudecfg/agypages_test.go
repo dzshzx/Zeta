@@ -284,7 +284,7 @@ func (f *fixture) clickButtonN(name string, n int) {
 			continue
 		}
 		if n == 0 {
-			f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			f.tt.ClickAt(a.Bounds.Center())
 			f.refresh()
 			return
 		}

@@ -461,14 +461,17 @@ func LineInput(value *string, lines int, placeholder string) ui.Element {
 
 // SearchField 是侧栏顶上的搜索框：34 高、8 的圆角，左内边距 10 DIP 与图标尺寸对齐 NavItem，左边放大镜，有字时右边是清除键。
 // label 是占位字和读屏名字。返回输入框。
-func SearchField(value *string, label string) *ui.TextInputElement {
+func SearchField(value *string, label string, search func()) *ui.TextInputElement {
 	k := Of()
 	sig := modelSignal(value)
 	var in *ui.TextInputElement
 	box := ui.Row().Style(s.Height(ControlLG), s.Grow(1), s.MinWidth(0), s.Padding(0, 5, 0, 10), s.Gap(10), s.Align(s.Center))
 	box.Children(func() {
 		ui.Icon(IconSearch).Style(s.Width(18), s.Height(18), s.TextColor(k.Secondary), s.NoShrink(true))
-		in = ui.TextInputBase(sig).Placeholder(label).OnChange(storeValue(sig, value))
+		in = ui.TextInputBase(sig).Placeholder(label).OnChange(viewstate.Action(func() {
+			*value = sig.Peek()
+			search()
+		}))
 		in.Style(s.Grow(1), s.MinWidth(0), s.FontSize(SizeBodyM), s.PlaceholderColor(k.Tertiary), s.TextColor(k.Text)).
 			Label(label).FocusRing(false)
 		ui.Show(func() bool { return sig.Get() != "" }, func() {

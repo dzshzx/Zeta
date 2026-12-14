@@ -97,8 +97,8 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	}
 	// 按下不动就松开：打开它，不发 sessions.order
 	b := f.rowBox(t, "部署脚本")
-	f.tt.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
-	f.tt.Release(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	f.tt.Press(b.Center(), 0)
+	f.tt.Release(b.Center())
 	f.tt.Frame()
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s3" {
 		t.Errorf("单击没打开：%+v", c)
@@ -113,7 +113,7 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 		t.Fatal("找不到「对话」标题")
 	}
 	from := f.rowBox(t, "修登录页")
-	f.tt.Press(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}, 0)
+	f.tt.Press(from.Center(), 0)
 	f.tt.MoveTo(ui.Point{X: from.X + from.W/2, Y: hdr.Y + hdr.H/2})
 	f.tt.Release(ui.Point{X: from.X + from.W/2, Y: hdr.Y + hdr.H/2})
 	f.tt.Frame()
@@ -215,7 +215,7 @@ func TestSidebarSortLiveReorderPreviewAndCancel(t *testing.T) {
 	thirdRow := f.rowBox(t, "部署脚本")
 
 	// 1. 按住「部署脚本」拖到「修登录页」下半边不松手：列表应立即让位为 修登录页 / 部署脚本 / 看看日志，且未发 RPC。
-	f.tt.Press(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: thirdRow.Y + thirdRow.H/2}, 0)
+	f.tt.Press(thirdRow.Center(), 0)
 	f.tt.MoveTo(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: secondRow.Y + secondRow.H/4})
 	f.tt.MoveTo(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: firstRow.Y + firstRow.H*3/4})
 	f.tt.Frame()
@@ -279,7 +279,7 @@ func TestSidebarSortGapOffAxisAndNoClickAfterDrag(t *testing.T) {
 
 	// 鼠标横坐标偏到侧栏外的聊天区（x=450），纵坐标落在第一行与第二行之间的缝隙中点。
 	gapMidY := (firstRow.Y + firstRow.H + secondRow.Y) / 2
-	f.tt.Press(ui.Point{X: thirdRow.X + thirdRow.W/2, Y: thirdRow.Y + thirdRow.H/2}, 0)
+	f.tt.Press(thirdRow.Center(), 0)
 	f.tt.MoveTo(ui.Point{X: 450, Y: secondRow.Y + secondRow.H/2})
 	f.tt.MoveTo(ui.Point{X: 450, Y: gapMidY})
 	f.tt.Release(ui.Point{X: 450, Y: gapMidY})
@@ -329,7 +329,7 @@ func TestSidebarSortEdgeAutoScroll(t *testing.T) {
 	if listBottom <= first.Y+first.H {
 		t.Fatalf("列表高度异常：%v", f.app.sort.listRect)
 	}
-	f.tt.Press(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0)
+	f.tt.Press(first.Center(), 0)
 	f.tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2 + 16})
 	f.tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: listBottom - 10})
 	f.tt.Frame()

@@ -110,8 +110,7 @@ func WideDialog(open *bool, width float32, fn func(), dismiss ...func()) {
 
 func dialog(open *bool, width float32, fn func(close func()), dismissed func()) {
 	c := ui.Current()
-	show := ui.NewSignal(*open)
-	ui.Watch(viewstate.Bind(func() bool { return *open }), func(on, _ bool) { show.Set(on) })
+	show := modelSignal(open)
 	ui.Watch(show.Get, func(on, _ bool) {
 		if !on && *open {
 			*open = false

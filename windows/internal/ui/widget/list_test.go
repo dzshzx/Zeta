@@ -44,7 +44,7 @@ func TestListRowSummaryClickAndSelectable(t *testing.T) {
 	if !ok {
 		t.Fatalf("没找到不可点击行的副标题：%q", tt.Texts())
 	}
-	tt.MoveTo(ui.Point{X: plainRect.X + plainRect.W/2, Y: plainRect.Y + plainRect.H/2})
+	tt.MoveTo(plainRect.Center())
 	if got := tt.Cursor(); got != s.CursorText {
 		t.Errorf("悬停在不可点击行副标题上光标 = %v，应为 %v", got, s.CursorText)
 	}

@@ -14,13 +14,12 @@ import (
 func (a *App) searchField() {
 	ui.Show(viewstate.Bind(func() bool { return a.layout.searchOpen || a.query != "" }), func() {
 		ui.Row().Style(style.Width(style.Fill)).Children(func() {
-			in := widget.SearchField(&a.query, locales.ShortcutSearch())
+			in := widget.SearchField(&a.query, locales.ShortcutSearch(), func() { a.setQuery(a.query) })
 			a.layout.searchInput = in.Element
 			if a.layout.searchFocus {
 				in.AutoFocus()
 				a.layout.searchFocus = false
 			}
-			in.OnChange(viewstate.Action(func() { a.setQuery(a.query) }))
 			in.OnFocus(func(focused bool) {
 				if !focused && a.query == "" && a.layout.searchOpen {
 					a.layout.searchOpen = false
