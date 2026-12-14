@@ -99,7 +99,9 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 		},
 		Settings: func() sessionproto.CoreSettings {
 			if coreSettings != nil {
-				return coreSettings.Read()
+				// 设置暂时不可读时对话仍可用默认值启动。
+				settings, _ := coreSettings.Read()
+				return settings
 			}
 			return sessionproto.DefaultCoreSettings(e.DetectDefaultHarness())
 		},

@@ -17,7 +17,10 @@ func TestSettingsStoreMigratesLegacyIdleAndSupportsIfUnset(t *testing.T) {
 	}
 
 	store := NewSettingsStore(settingsPath, legacyIdle, func() string { return sessionproto.HarnessAgy })
-	got := store.Read()
+	got, err := store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.IdleMinutes != 45 || !got.IdleMinutesSet {
 		t.Fatalf("应自动迁移旧 idle-minutes：%#v", got)
 	}
@@ -61,5 +64,33 @@ func TestSettingsStoreMigratesLegacyIdleAndSupportsIfUnset(t *testing.T) {
 	}
 	if snap2.DefaultHarness != sessionproto.HarnessCodex || snap2.DefaultCwd != "/workspace/demo" {
 		t.Fatalf("二次 IfUnset 误改值：%#v", snap2)
+	}
+}
+
+func TestSettingsStorePreservesUnreadableSettings(t *testing.T) {
+	for _, original := range []string{"", "{", "null", `{"auto_title":"bad","default_cwd":"/saved"}`} {
+		t.Run(original, func(t *testing.T) {
+			dir := t.TempDir()
+			path, legacy := filepath.Join(dir, "settings.json"), filepath.Join(dir, "idle-minutes")
+			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(legacy, []byte("45"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			store := NewSettingsStore(path, legacy, nil)
+			if _, err := store.Read(); err == nil {
+				t.Error("读取损坏的设置未报错")
+			}
+			auto := false
+			if _, changed, err := store.Update(sessionproto.CoreSettingsPatch{AutoTitle: &auto}); err == nil || changed {
+				t.Errorf("文件损坏时仍允许更新，changed=%v err=%v", changed, err)
+			}
+			for file, want := range map[string]string{path: original, legacy: "45"} {
+				if got, err := os.ReadFile(file); err != nil || string(got) != want {
+					t.Errorf("%s 被改写，内容 %q，错误 %v", filepath.Base(file), got, err)
+				}
+			}
+		})
 	}
 }

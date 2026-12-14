@@ -41,11 +41,11 @@ func NewSettingsStore(path, legacyIdlePath string, detectDefault func() string) 
 }
 
 // Read 返回当前生效的主机核心设置快照。
-func (s *SettingsStore) Read() sessionproto.CoreSettings {
+func (s *SettingsStore) Read() (sessionproto.CoreSettings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored := s.loadLocked()
-	return s.snapshotLocked(stored)
+	stored, err := s.loadLocked()
+	return s.snapshotLocked(stored), err
 }
 
 // Update 校验并按补丁原子更新主机核心设置；返回最新快照、是否有字段实际变动及错误。
@@ -57,7 +57,10 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 		return sessionproto.CoreSettings{}, false, err
 	}
 
-	stored := s.loadLocked()
+	stored, err := s.loadLocked()
+	if err != nil {
+		return sessionproto.CoreSettings{}, false, err
+	}
 	changed := false
 
 	changed = applyOptionalStringPatch(&stored.DefaultHarness, patch.DefaultHarness, patch.IfUnset, strings.TrimSpace) || changed
@@ -139,10 +142,19 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 	return nil
 }
 
-func (s *SettingsStore) loadLocked() storedCoreSettings {
+func (s *SettingsStore) loadLocked() (storedCoreSettings, error) {
 	var stored storedCoreSettings
-	if data, err := os.ReadFile(s.path); err == nil && len(strings.TrimSpace(string(data))) > 0 {
-		_ = json.Unmarshal(data, &stored)
+	data, err := os.ReadFile(s.path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return stored, err
+	}
+	if err == nil {
+		if err := json.Unmarshal(data, &stored); err != nil {
+			return storedCoreSettings{}, err
+		}
+		if strings.TrimSpace(string(data)) == "null" {
+			return storedCoreSettings{}, errors.New("主机设置必须是 JSON 对象")
+		}
 		sanitizeStored(&stored)
 	}
 	if stored.IdleMinutes == nil && s.legacyIdlePath != "" {
@@ -153,7 +165,7 @@ func (s *SettingsStore) loadLocked() storedCoreSettings {
 			}
 		}
 	}
-	return stored
+	return stored, nil
 }
 
 func sanitizeStored(stored *storedCoreSettings) {
