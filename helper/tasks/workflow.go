@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 
@@ -14,7 +15,7 @@ const maxWorkflowAgents = 512
 // 同一份清单有两处：运行中随 task_progress 整份推来；结束后写进会话目录的 workflows/<运行号>.json（2.1.345 实测）。
 type WorkflowItem struct {
 	Type  string `json:"type"`
-	Index int    `json:"index"`
+	Index *int   `json:"index"`
 	// Title 是阶段的名字。
 	Title string `json:"title"`
 
@@ -43,13 +44,43 @@ const (
 // IsAgent：这一项是子代理。
 func (i WorkflowItem) IsAgent() bool { return i.Type == workflowAgentItem }
 
+func (i WorkflowItem) order() int {
+	if i.Index == nil {
+		return math.MaxInt
+	}
+	return *i.Index
+}
+
+// 同名阶段不能靠名称猜序号，只有能唯一确定的才补齐。
+func workflowIndices(items []WorkflowItem) map[string]*int {
+	indices := map[string]*int{}
+	for _, it := range items {
+		index, title := it.PhaseIndex, it.PhaseTitle
+		if it.Type == workflowPhaseItem {
+			index, title = it.Index, it.Title
+		} else if !it.IsAgent() {
+			continue
+		}
+		if index == nil || title == "" {
+			continue
+		}
+		if prev, ok := indices[title]; !ok {
+			indices[title] = index
+		} else if prev != nil && *prev != *index {
+			indices[title] = nil
+		}
+	}
+	return indices
+}
+
 // WorkflowOf 把进度清单归成各阶段的计数；name 是工作流的名字。
 func WorkflowOf(name string, items []WorkflowItem) *sessionproto.Workflow {
 	w := &sessionproto.Workflow{Name: name, Phases: []sessionproto.WorkflowPhase{}}
 	at := map[string]int{}
+	indices := workflowIndices(items)
 	phase := func(index *int, title string) *sessionproto.WorkflowPhase {
 		key := "name:" + title
-		if index != nil {
+		if index = cmp.Or(index, indices[title]); index != nil {
 			key = strconv.Itoa(*index)
 		}
 		i, ok := at[key]
@@ -61,10 +92,10 @@ func WorkflowOf(name string, items []WorkflowItem) *sessionproto.Workflow {
 		return &w.Phases[i]
 	}
 	items = slices.Clone(items)
-	slices.SortStableFunc(items, func(a, b WorkflowItem) int { return cmp.Compare(a.Index, b.Index) })
+	slices.SortStableFunc(items, func(a, b WorkflowItem) int { return cmp.Compare(a.order(), b.order()) })
 	for _, it := range items {
 		if it.Type == workflowPhaseItem {
-			phase(&it.Index, it.Title)
+			phase(it.Index, it.Title)
 		}
 	}
 	for _, it := range items {
