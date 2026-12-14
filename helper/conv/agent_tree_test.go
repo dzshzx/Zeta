@@ -939,6 +939,37 @@ func TestSubagentResultWhileFileCatchesUp(t *testing.T) {
 			{Type: "tool_result", ToolUseID: id, Content: transcript.Content{Blocks: []transcript.Block{image}}},
 		}}}}
 	}
+	t.Run("首次读盘前已经收到新调用", func(t *testing.T) {
+		now := int64(100)
+		s := newSubagentObserver(subagentHost{now: func() int64 { return now }, holderOpts: func(int) Options { return Options{Silent: true} }})
+		if err := s.watch(1, "child", true); err != nil {
+			t.Fatal(err)
+		}
+		now = 110
+		image := transcript.Block{Type: "image"}
+		image.Source.Data = "AAAA"
+		for _, ev := range []SubagentEvent{use("child:new"), result("child:new", image)} {
+			s.observe(event{Type: ev.Type, ParentToolUseID: "child", Message: &ev.Message}, nil)
+		}
+		tr := &s.logs["child"].t
+		read := func(id string, at int64) {
+			done := result(id, transcript.Block{Type: "text", Text: "done"})
+			done.Timestamp = at
+			tr.applyRead(SubagentResult{File: "f", Meta: SubagentMeta{AgentID: "child"}, Events: []SubagentEvent{use(id), done}})
+		}
+		check := func() {
+			t.Helper()
+			steps := tr.items(true)[0].Steps
+			if len(steps) != 2 || len(steps[0].Images) != 0 || len(steps[1].Images) != 1 || steps[1].Images[0].Data != "AAAA" {
+				t.Fatalf("实时图片应只出现在新的步骤上，共有 %d 步", len(steps))
+			}
+		}
+		read("agy-sid-1-0", 90)
+		check()
+		// 同一次调用可能先落盘再送达实时流，应能正常去重。
+		read("agy-sid-2-0", 105)
+		check()
+	})
 	t.Run("先读到完整的旧调用", func(t *testing.T) {
 		var tr subagentTranscript
 		read := func(id string) {

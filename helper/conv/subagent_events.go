@@ -39,7 +39,7 @@ func (s *subagentObserver) observe(e event, line []byte) {
 		// 兼容 Claude Code（callID -> s.ids.get -> AgentID）、斜杠命令子代理（s.parents）与 Antigravity（直接 UUID）
 		l := s.resolveLog(cmp.Or(s.parents.get(e.ParentToolUseID), e.ParentToolUseID))
 		if l != nil && len(l.watchers) > 0 &&
-			l.t.observeLive(SubagentEvent{Type: e.Type, Timestamp: s.now(), Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
+			l.t.observeLive(SubagentEvent{Type: e.Type, Timestamp: s.now(), watchStart: l.watchStart, Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
 			s.publish(l)
 			s.follow(l)
 		}

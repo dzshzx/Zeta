@@ -82,6 +82,7 @@ func (m *SubagentMeta) ApplyTreeNode(n sessionproto.AgentTreeNode, activeHolder 
 
 // SubagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的，或输出流里的。
 type SubagentEvent struct {
+	watchStart    int64                     // 只给实时事件记录订阅时间，日志合并后仍按原来的时间配对。
 	Type          string                    `json:"type"`
 	Prompt        bool                      `json:"prompt"`    // 交给它的指令（记录的第一行）
 	Effort        string                    `json:"effort"`    // assistant：这次回答实际用的思考强度（模型在 message 里）
@@ -104,6 +105,11 @@ type SubagentResult struct {
 	Events        []SubagentEvent
 	FileVersions  map[string]string
 	SessionExists map[string]bool
+}
+
+type subagentFileResult struct {
+	at       int64
+	hasImage bool
 }
 
 type subagentTranscript struct {
@@ -134,7 +140,7 @@ type subagentTranscript struct {
 	// 文件里已经有的 assistant 消息、工具调用、工具结果：输出流里同样的据此丢掉
 	fileMessages       map[string]bool
 	fileToolUses       map[string]string
-	fileResults        map[string]bool     // 调用 ID → 记录里的工具结果是否带图
+	fileResults        map[string]subagentFileResult
 	fileSyntheticTools map[string][]string // 同名同参数也可能执行多次，按出现顺序一一匹配
 	liveToolIDs        map[string]string   // 实时 ID → 记录里合成的 ID
 }
@@ -263,13 +269,13 @@ func (t *subagentTranscript) index(e SubagentEvent) {
 	if t.fileMessages == nil {
 		t.fileMessages = map[string]bool{}
 		t.fileToolUses = map[string]string{}
-		t.fileResults = map[string]bool{}
+		t.fileResults = map[string]subagentFileResult{}
 	}
 	switch e.Type {
 	case "assistant":
 		t.indexAssistant(e.Message)
 	case "user":
-		t.indexUser(e.Message)
+		t.indexUser(e.Message, e.Timestamp)
 	}
 }
 
@@ -296,12 +302,12 @@ func (t *subagentTranscript) indexAssistant(msg transcript.Message) {
 	}
 }
 
-func (t *subagentTranscript) indexUser(msg transcript.Message) {
+func (t *subagentTranscript) indexUser(msg transcript.Message, at int64) {
 	for _, b := range msg.Content.Blocks {
 		if b.Type != "tool_result" || b.ToolUseID == "" {
 			continue
 		}
-		t.fileResults[stripAgentToolPrefix(t.agentID, b.ToolUseID)] = resultHasImage(b)
+		t.fileResults[stripAgentToolPrefix(t.agentID, b.ToolUseID)] = subagentFileResult{at: at, hasImage: resultHasImage(b)}
 	}
 }
 
@@ -313,7 +319,7 @@ func (t *subagentTranscript) fileToolID(id string) string {
 	return cmp.Or(t.fileToolUses[stripAgentToolPrefix(t.agentID, id)], t.liveToolIDs[id])
 }
 
-func (t *subagentTranscript) matchTool(b transcript.Block) bool {
+func (t *subagentTranscript) matchTool(b transcript.Block, watchStart int64) bool {
 	if t.fileToolID(b.ID) != "" {
 		return true
 	}
@@ -322,6 +328,14 @@ func (t *subagentTranscript) matchTool(b transcript.Block) bool {
 	}
 	sig := syntheticToolSig(b.Name, b.Input)
 	ids := t.fileSyntheticTools[sig]
+	// 首批记录返回前可能已收到下一次同参数调用。开始看之前已完成的不能认作这次调用。
+	for len(ids) > 0 {
+		res := t.fileResults[stripAgentToolPrefix(t.agentID, ids[0])]
+		if res.at <= 0 || res.at >= watchStart {
+			break
+		}
+		ids = ids[1:]
+	}
 	if len(ids) == 0 {
 		return false
 	}
@@ -360,14 +374,14 @@ func (t *subagentTranscript) uncovered(e SubagentEvent) (SubagentEvent, bool) {
 		var keep bool
 		switch {
 		case e.Type == "assistant" && b.Type == "tool_use":
-			keep = !t.matchTool(b)
+			keep = !t.matchTool(b, e.watchStart)
 		case e.Type == "assistant" && (b.Type == "text" || b.Type == "thinking"):
 			keep = !seen
 		case e.Type == "user" && b.Type == "tool_result":
 			// 文件只写到调用时，把实时结果接到文件那一步。记录只存文字时保留实时图片。
 			b.ToolUseID = cmp.Or(t.fileToolID(b.ToolUseID), b.ToolUseID)
-			hasImage, done := t.fileResults[stripAgentToolPrefix(t.agentID, b.ToolUseID)]
-			keep = !done || (!hasImage && resultHasImage(b))
+			res, done := t.fileResults[stripAgentToolPrefix(t.agentID, b.ToolUseID)]
+			keep = !done || (!res.hasImage && resultHasImage(b))
 		}
 		if keep {
 			kept = append(kept, b)

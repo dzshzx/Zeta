@@ -102,7 +102,8 @@ type subagentLog struct {
 	failure string
 	running bool
 
-	watchers map[int]*subagentWatcher
+	watchers   map[int]*subagentWatcher
+	watchStart int64 // 首个客户端开始看这份日志的时间
 
 	reading  bool // 正在读：同一个子代理不同时读两份，偏移才接得上
 	timer    *time.Timer
@@ -277,6 +278,9 @@ func mergeSubagentLog(existing, l *subagentLog, agentID string) {
 	if existing.treeNode == nil && l.treeNode != nil {
 		existing.treeNode = l.treeNode
 		existing.treeSyncSeq = l.treeSyncSeq
+	}
+	if len(existing.watchers) == 0 && len(l.watchers) != 0 {
+		existing.watchStart = l.watchStart
 	}
 	for client, w := range l.watchers {
 		if _, exists := existing.watchers[client]; !exists {
@@ -468,6 +472,9 @@ func (s *subagentObserver) watch(client int, toolUseID string, watch bool) error
 		if treeNodeTerminalOutcome(cp.Status) != "" {
 			l.treeSyncSeq = s.nextSeq()
 		}
+	}
+	if len(l.watchers) == 0 {
+		l.watchStart = s.now()
 	}
 	l.watchers[client] = &subagentWatcher{toolUseID: toolUseID}
 	s.publish(l)
