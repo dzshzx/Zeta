@@ -24,6 +24,8 @@ func (c *resetCaller) Call(ctx context.Context, method string, p map[string]any)
 		c.t.Fatal("发到了别的工具")
 	}
 	switch method {
+	case "quota.get":
+		return json.Marshal(coreapi.QuotaState{Snapshot: &coreapi.QuotaSnapshot{AccountKey: c.account}})
 	case "accounts.list":
 		return json.Marshal(coreapi.AccountList{Current: &coreapi.Account{Name: c.account, AccountKey: c.account}})
 	case "quota.consumeResetCredit":
@@ -45,6 +47,27 @@ func (c *resetCaller) Call(ctx context.Context, method string, p map[string]any)
 	default:
 		c.t.Fatal(method)
 		return nil, nil
+	}
+}
+
+func TestFirstQuotaReadCannotUndoRemoteSwitch(t *testing.T) {
+	c := &resetCaller{t: t, account: "a"}
+	var posts []func()
+	loop := Loop{Run: func(f func()) { f() }, Post: func(f func()) { posts = append(posts, f) }}
+	q := NewQuota(coreapi.New(c).WithHarness("codex"), nil, loop, nil)
+	s := NewServiceFor("codex", q.core, nil, q, loop)
+	s.setState(coreapi.AccountList{Current: &coreapi.Account{AccountKey: "a"}})
+	q.Refresh(false)
+	c.account = "b"
+	q.ApplyState(coreapi.QuotaState{Snapshot: &coreapi.QuotaSnapshot{AccountKey: "b"}})
+	if len(posts) != 2 {
+		t.Fatalf("应收到额度和换号后的账号回执，得到 %d 个", len(posts))
+	}
+	posts[1]()
+	posts[0]()
+	st, _ := s.State()
+	if got, ok := q.Snapshot(); !ok || got.AccountKey != "b" || q.Refreshing() || st.Current.AccountKey != "b" || s.Reading() {
+		t.Fatalf("首次读取覆盖了推送，账号 %s 额度 %s", st.Current.AccountKey, got.AccountKey)
 	}
 }
 

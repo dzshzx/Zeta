@@ -213,7 +213,9 @@ func (q *Quota) ApplyState(st coreapi.QuotaState) {
 
 // 另一端可以直接推来新账号的非空缓存。换号时旧请求、旧确认和结果都不能沿用。
 func (q *Quota) setSnapshot(next *coreapi.QuotaSnapshot) {
-	changed := next != nil && q.snapshot != nil && q.snapshot.AccountKey != next.AccountKey
+	// 初次读数尚未返回时，推送也可能已经带来另一个账号的第一份快照。
+	changed := next != nil && ((q.snapshot == nil && next.AccountKey != "") ||
+		(q.snapshot != nil && q.snapshot.AccountKey != next.AccountKey))
 	if changed {
 		q.lastAsked = time.Time{}
 	}
