@@ -233,6 +233,16 @@ func (p *Page) setWrapLines(on bool) {
 	}
 }
 
+// ForCwd 进入工具页时按当前工作目录选择配置。保留已打开编辑器所绑定的项目。
+func (p *Page) ForCwd(cwd string) *Page {
+	if p.opts.Cwd == cwd || p.Open() {
+		return p
+	}
+	opts := p.opts
+	opts.Cwd = cwd
+	return New(opts)
+}
+
 // Load 读这种工具的新对话默认（可能在那边的终端里改过）和 CLI 版本（设备首页的工具列表读过就不再读）：打开工具页时调。
 func (p *Page) Load() {
 	p.RefreshDefaults()
