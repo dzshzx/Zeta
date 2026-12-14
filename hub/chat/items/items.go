@@ -431,7 +431,7 @@ type Append struct {
 // Splice 把 list 从下标 at 起的 remove 项换成 add，返回新的列表；不改 list 本身。
 // at、remove 超出列表时返回错误（推送和本地的列表对不上了，调用方该整份重取）。
 func Splice(list []Item, at, remove int, add []Item) ([]Item, error) {
-	if at < 0 || remove < 0 || at+remove > len(list) {
+	if at < 0 || remove < 0 || at > len(list) || remove > len(list)-at {
 		return nil, fmt.Errorf("聊天条目的替换越界：从 %d 起去掉 %d 项，列表只有 %d 项", at, remove, len(list))
 	}
 	out := make([]Item, 0, len(list)-remove+len(add))

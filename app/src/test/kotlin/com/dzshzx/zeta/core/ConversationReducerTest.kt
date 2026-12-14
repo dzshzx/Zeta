@@ -24,6 +24,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationReducerTest {
+    @Test
+    fun rejectsOverflowingItemRanges() {
+        for ((at, remove) in listOf(Int.MAX_VALUE to 1, 1 to Int.MAX_VALUE)) {
+            val change = ItemsChange(full = false, at = at, remove = remove, items = emptyList())
+            assertEquals(null, change.applyTo(emptyList()))
+        }
+    }
+
     private fun initialSnapshot(sessionId: String? = null) =
         ConversationSnapshot(
             key = sessionId ?: "new-test-1",
