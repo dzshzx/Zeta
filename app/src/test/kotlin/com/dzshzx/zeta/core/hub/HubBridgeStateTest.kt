@@ -428,6 +428,58 @@ class HubBridgeStateTest {
     }
 
     @Test
+    fun startupRecommendationAcceptsTheHostsExistingChoice() {
+        assertTrue(bridge.start())
+        drain()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        transport.onCall("device.setharness") {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            buildJsonObject {}
+        }
+        val settings = runtime.deviceSettings
+        try {
+            settings.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.CLAUDE)
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            settings.applyHubDevices(
+                HubDevicesPatch(
+                    full = false,
+                    remoteHosts = emptyList(),
+                    hasLocalDevice = true,
+                    defaultHarnesses = mapOf(Backends.LOCAL to Harnesses.CODEX),
+                ),
+            )
+        } finally {
+            release.countDown()
+        }
+        drain()
+        assertEquals(Harnesses.CODEX, settings.defaultHarness(Backends.LOCAL))
+    }
+
+    @Test
+    fun lateIdleReadCannotOverwriteAWriteOrPush() {
+        val settings = runtime.deviceSettings
+        val backend = Backends.LOCAL
+        val first = settings.beginIdleRequest(backend)
+        val write = settings.beginIdleRequest(backend)
+        write(30)
+        first(10)
+        assertEquals(30, settings.coreIdleMinutes(backend))
+        val next = settings.beginIdleRequest(backend)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = emptyList(),
+                hasLocalDevice = true,
+                coreSettingsByBackend = mapOf(backend to HubDeviceCoreSettings(true, null, 60)),
+            ),
+        )
+        next(30)
+        assertEquals(60, settings.coreIdleMinutes(backend))
+    }
+
+    @Test
     fun sameHostRemainsPendingUntilLastWriteCompletes() {
         assertTrue(bridge.start())
         drain()

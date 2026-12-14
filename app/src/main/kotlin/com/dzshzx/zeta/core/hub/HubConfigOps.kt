@@ -212,7 +212,9 @@ internal constructor(
     fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false) {
         if (runtime.closed.get()) return
         val params = defaultHarnessParams(backend, harness, ifUnset)
-        submitWrite(SettingsWriteGenerations.defaultHarness(backend)) { client ->
+        // 探测推荐不会覆盖主机已有选择，写入期间仍须接收主机的真实值。
+        val domain = if (ifUnset) null else SettingsWriteGenerations.defaultHarness(backend)
+        submitWrite(domain) { client ->
             if (!writeDefaultHarness(client, backend, params, notifyOnError = !ifUnset)) {
                 client.requestSnapshot()
             }

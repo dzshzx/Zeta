@@ -37,34 +37,24 @@ internal fun idleLabel(minutes: Int): String =
 internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String? = null) {
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
-    val pushedMinutes = deviceSettings.coreIdleMinutes(backend)
-    var minutes by remember(backend) { mutableStateOf(pushedMinutes) }
+    val current = deviceSettings.coreIdleMinutes(backend)
     var failure by remember(backend) { mutableStateOf<String?>(null) }
     var reloads by remember(backend) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    LaunchedEffect(pushedMinutes) {
-        if (pushedMinutes != null) {
-            minutes = pushedMinutes
-            failure = null
-        }
-    }
     LaunchedEffect(backend, ready, reloads, bridge) {
         if (!ready) {
             failure = null
             return@LaunchedEffect
         }
+        val apply = deviceSettings.beginIdleRequest(backend)
         runConfig(
             { (bridge ?: throw ServeError(Strings.coreNotConnected())).idleMinutes(backend) },
         ) { result ->
-            result.getOrNull()?.let {
-                minutes = it
-                deviceSettings.applyLocalIdleMinutes(backend, it)
-            }
+            result.onSuccess(apply)
             failure = result.exceptionOrNull()?.problem()
         }
     }
-    val current = minutes
     val hostError = problem ?: hostProblem(deviceSettings, backend)?.text
     val error = failure
     if (current == null && hostError == null && error != null) {
@@ -92,6 +82,7 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         enabled = ready && current != null,
         onSelectedIndexChange = { index ->
             val pick = choices[index]
+            val apply = deviceSettings.beginIdleRequest(backend)
             scope.runConfig(
                 {
                     (bridge ?: throw ServeError(Strings.coreNotConnected())).setIdleMinutes(
@@ -100,17 +91,12 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
                     )
                 },
             ) { result ->
-                result
-                    .onSuccess {
-                        minutes = it
-                        deviceSettings.applyLocalIdleMinutes(backend, it)
-                    }
-                    .onFailure {
-                        context.showToast(
-                            Strings.settingsDefaultsChangeFailed(it.problem()),
-                            long = true,
-                        )
-                    }
+                result.onSuccess(apply).onFailure {
+                    context.showToast(
+                        Strings.settingsDefaultsChangeFailed(it.problem()),
+                        long = true,
+                    )
+                }
             }
         },
     )

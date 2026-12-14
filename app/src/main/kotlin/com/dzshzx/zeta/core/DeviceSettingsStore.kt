@@ -98,6 +98,8 @@ internal class SettingsWriteGenerations {
 
         fun defaultHarness(backend: String): String = "default_harness:$backend"
 
+        fun idle(backend: String): String = "idle:$backend"
+
         fun model(backend: String, harness: String): String =
             "model:$backend:${Harnesses.normalize(harness)}"
     }
@@ -278,9 +280,13 @@ internal constructor(
     /** 核心推送缓存的该主机闲置自动结束时长（分钟）；尚未收到该主机核心推送时为 null。 */
     fun coreIdleMinutes(backend: String): Int? = hubCoreIdleMinutes[backend]
 
-    /** 界面主动修改闲置时长并写入核心成功后更新本地缓存，避免未监听设备重进页读回旧值。 */
-    internal fun applyLocalIdleMinutes(backend: String, minutes: Int) {
-        hubCoreIdleMinutes[backend] = minutes
+    /** 只接收该主机最近一次闲置时长请求的结果。新的读写或设备推送都会使旧回调失效。 */
+    internal fun beginIdleRequest(backend: String): (Int) -> Unit {
+        val domain = SettingsWriteGenerations.idle(backend)
+        val generation = writeGens.advance(domain)
+        return { minutes ->
+            if (writeGens.isCurrent(domain, generation)) hubCoreIdleMinutes[backend] = minutes
+        }
     }
 
     fun claudeLocal(backend: String): HubClaudeLocal =
@@ -652,6 +658,7 @@ internal constructor(
             hubRemoteHosts = remoteHosts
             if (!patch.hasLocalDevice) {
                 hubLocalDefaultCwd = null
+                writeGens.advance(SettingsWriteGenerations.idle(Backends.LOCAL))
                 hubCoreIdleMinutes.remove(Backends.LOCAL)
                 hubDefaultHarnesses.remove(Backends.LOCAL)
                 hubClaudeLocals.remove(Backends.LOCAL)
@@ -670,6 +677,7 @@ internal constructor(
             }
             if (patch.coreSettingsByBackend.isNotEmpty()) {
                 patch.coreSettingsByBackend.forEach { (id, cs) ->
+                    writeGens.advance(SettingsWriteGenerations.idle(id))
                     hubCoreIdleMinutes[id] = cs.idleMinutes
                     if (configOps?.hasPendingLocalClaudeWrite(id) != true) {
                         val cur = claudeLocal(id)
