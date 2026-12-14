@@ -13,15 +13,34 @@ import (
 // 草稿也可能来自撤回、发送失败或以前保存的纯文本。只有能原样写回的 Markdown 才恢复格式。
 func restoreDraftText(s string) richtext.Text {
 	if len(s) < maxClipboardHTML && strings.ContainsAny(s, "#*`[>~-_") {
-		t := richtext.ParseMarkdown(s)
+		t := parseDraftMarkdown(s)
 		if promptText(t) == s {
 			return t
 		}
-		if quoted, ok := quotedDraft(s); ok {
-			return quoted
+		if lines, ok := draftByLine(s); ok {
+			return lines
 		}
 	}
 	return richtext.NewText(s)
+}
+
+// 图片地址保留为可编辑的 Markdown，不下载图片，也不用编辑器的对象占位符替代它。
+func parseDraftMarkdown(s string) richtext.Text {
+	t := richtext.ParseMarkdown(s)
+	if !strings.Contains(s, "![") {
+		return t
+	}
+	delta := 0
+	for at, r := range t.Runs(0, t.Len()) {
+		if r.Attributes.Attachment == nil {
+			continue
+		}
+		raw := richtext.TextOf(richtext.Paragraph{Runs: []richtext.Run{r}}).Markdown()
+		n := utf8.RuneCountInString(r.Text)
+		t = t.ReplaceString(at+delta, at+delta+n, raw, richtext.Attributes{})
+		delta += utf8.RuneCountInString(raw) - n
+	}
+	return t
 }
 
 // 消息气泡与输入框采用同一份格式判断。可以无损还原的才排版，
