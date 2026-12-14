@@ -116,10 +116,9 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
         zooms.forEach { (page, state) -> if (page != pager.settledPage) state.reset() }
     }
     val imageContext = LocalImageContext.current
-    val originals =
-        remember(refs, LocalBackend.current, imageContext, imageContext.conversation?.hubConvId) {
-            mutableStateMapOf<Int, ByteArray>()
-        }
+    val backend = LocalBackend.current
+    // 页码会随产物增删而变。原图跟随图片来源，追加图片时仍可导出当前页。
+    val originals = remember { mutableStateMapOf<ImageStore.CacheKey, ByteArray>() }
     var chrome by remember { mutableStateOf(true) }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val dismiss by rememberUpdatedState(onDismiss)
@@ -160,7 +159,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                             ViewerPage(
                                 ref,
                                 zooms.getOrPut(page) { ZoomState() },
-                                onBytes = { originals[page] = it },
+                                onBytes = { key, bytes -> originals[key] = bytes },
                                 onTap = { chrome = !chrome },
                             )
                         }
@@ -168,7 +167,13 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                     PageBlurHost(pageBackdrop) {
                         val page = pager.currentPage
                         latest.getOrNull(page)?.let {
-                            ViewerBars(chrome, pager, it, originals[page], close)
+                            ViewerBars(
+                                chrome,
+                                pager,
+                                it,
+                                originals[imageContext.cacheKey(it, backend)],
+                                close,
+                            )
                         }
                     }
                 }
@@ -289,7 +294,7 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
 private fun ViewerPage(
     ref: ImageRef,
     zoom: ZoomState,
-    onBytes: (ByteArray) -> Unit,
+    onBytes: (ImageStore.CacheKey, ByteArray) -> Unit,
     onTap: () -> Unit,
 ) {
     val waiting = ref is RemoteImage && waitsForTap(ref)
@@ -298,7 +303,7 @@ private fun ViewerPage(
     if (bitmap != null) {
         val context = LocalImageContext.current
         val key = context.cacheKey(ref, LocalBackend.current)
-        LaunchedEffect(bitmap, key) { ImageStore.original(key)?.let(onBytes) }
+        LaunchedEffect(bitmap, key) { ImageStore.original(key)?.let { onBytes(key, it) } }
         ZoomableImage(bitmap, zoom, onTap)
         return
     }

@@ -3,9 +3,11 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import com.dzshzx.zeta.core.CoreImage
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.awaitMain
@@ -77,7 +79,7 @@ class ImageViewerLoadingTest : ComposeUiTest() {
     }
 
     @Test
-    fun addingAnImageUpdatesViewerPages() {
+    fun addingAnImageKeepsCurrentExportAvailable() {
         val transport =
             InMemoryHubTransport().onCore("conv.image") {
                 Json.parseToJsonElement("""{"media_type":"image/png","data":"$PNG"}""")
@@ -100,9 +102,15 @@ class ImageViewerLoadingTest : ComposeUiTest() {
                 .isNotEmpty()
         }
         compose.waitForIdle()
+        fun checkExport() {
+            compose.onNodeWithContentDescription(Strings.chatSaveToGallery()).assertIsEnabled()
+            compose.onNodeWithContentDescription(Strings.chatShare()).assertIsEnabled()
+        }
+        checkExport()
         refs.value = listOf(first, first.copy(image = "second-$tag"))
         compose.waitForIdle()
         compose.onAllNodesWithText("1 / 2").assertCountEquals(1)
+        checkExport()
     }
 
     @Test
