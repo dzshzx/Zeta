@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
@@ -119,7 +120,7 @@ type answerCopyKey struct{}
 
 func copyButton(c *ui.Context, host ui.Element, text string) {
 	copiedAt := ui.Local(host, answerCopyKey{}, func() time.Time { return time.Time{} })
-	widget.FlatCopyAction(c, copiedAt, locales.CommonCopy(), func() { copyMessage(c, text, true) }, widget.FlatMD, widget.FlatIconMD, true)
+	widget.FlatCopyAction(c, copiedAt, locales.CommonCopy(), func() { copyMessage(c, text, richtext.ParseMarkdown) }, widget.FlatMD, widget.FlatIconMD, true)
 }
 
 func typingDots(c *ui.Context) {

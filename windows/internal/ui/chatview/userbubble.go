@@ -14,13 +14,15 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// 纯文本和 Markdown 都保留原文，代码编辑器可以直接粘贴。回答另给文档软件
+// 纯文本和 Markdown 都保留原文，代码编辑器可以直接粘贴。带格式的提问和回答另给文档软件
 // 一份排好版的 HTML。长日志跳过 HTML 转换，折叠也不影响复制的内容。
-func copyMessage(c *ui.Context, text string, answer bool) {
-	formats := []transfer.Representation{transfer.Bytes(transfer.Text, []byte(text)), transfer.Bytes(transfer.Markdown, []byte(text))}
-	if answer && !widget.LongText(text) {
-		markup := richtext.ParseMarkdown(text).HTML()
-		formats = append(formats, transfer.Bytes(transfer.HTML, []byte(markup)))
+func copyMessage(c *ui.Context, text string, format func(string) richtext.Text) {
+	raw := []byte(text)
+	formats := []transfer.Representation{transfer.Bytes(transfer.Text, raw), transfer.Bytes(transfer.Markdown, raw)}
+	if format != nil && !widget.LongText(text) {
+		if t := format(text); t.Len() > 0 {
+			formats = append(formats, transfer.Bytes(transfer.HTML, []byte(t.HTML())))
+		}
 	}
 	c.Services().WriteClipboardData(transfer.New(transfer.NewItem(formats...)))
 }
@@ -41,7 +43,7 @@ func (ch *Chat) userBubble(c *ui.Context, it items.Item, row int) {
 		box := bubble.Paint(ui.Column(c.Key("bubble")))
 		box.Selectable().MaxWidthPercent(bubbleWidthPercent).Padding(10.5, 16).ContextMenu(func(m *ui.Menu) {
 			if m.Item(locales.CommonCopy()).Chosen() {
-				copyMessage(c, it.Text, false)
+				copyMessage(c, it.Text, ch.FormatPrompt)
 			}
 			if ch.UserMenu != nil {
 				ch.UserMenu(c, m, it, ch.laterThan(row))
@@ -85,7 +87,7 @@ func (ch *Chat) userTools(c *ui.Context, line ui.Element, it items.Item, row int
 			widget.FlatButtonTip(c, widget.IconEdit, locales.ChatEditMessage(), widget.FlatMD, widget.FlatIconMD, 6).KeepFocus().
 				OnClick(func() { ch.EditUser(it, ch.laterThan(row)) })
 		}
-		widget.FlatCopyAction(c, copied, locales.ChatCopyMessage(), func() { copyMessage(c, it.Text, false) }, widget.FlatMD, widget.FlatIconMD, true).KeepFocus()
+		widget.FlatCopyAction(c, copied, locales.ChatCopyMessage(), func() { copyMessage(c, it.Text, ch.FormatPrompt) }, widget.FlatMD, widget.FlatIconMD, true).KeepFocus()
 	})
 }
 
@@ -131,7 +133,7 @@ type promptRenderingKey struct{}
 
 // 查找时按原文字节定位。仅命中时还原源码即可精确标亮标记本身和链接地址。
 func (ch *Chat) formattedPrompt(box ui.Element, it items.Item, long bool) string {
-	if long || ch.PromptMarkdown == nil || !strings.ContainsAny(it.Text, "#*`[>~-_") {
+	if long || ch.FormatPrompt == nil || !strings.ContainsAny(it.Text, "#*`[>~-_") {
 		return ""
 	}
 	if matches, _ := ch.find.matchesIn(it.ID); len(matches) > 0 {
@@ -140,7 +142,10 @@ func (ch *Chat) formattedPrompt(box ui.Element, it items.Item, long bool) string
 	cached := ui.Local(box, promptRenderingKey{}, func() promptRendering { return promptRendering{} })
 	if cached.source != it.Text {
 		cached.source = it.Text
-		cached.markdown = ch.PromptMarkdown(it.Text)
+		cached.markdown = ""
+		if t := ch.FormatPrompt(it.Text); t.Len() > 0 {
+			cached.markdown = t.Markdown()
+		}
 	}
 	return cached.markdown
 }

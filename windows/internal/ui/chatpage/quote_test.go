@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -145,6 +146,15 @@ func TestQuoteRestoresAfterSavingAndSending(t *testing.T) {
 	f.click(t, locales.ChatCopyMessage())
 	if got := f.tt.Clipboard(); got != "我想确认\n> 保留这句话\n**你怎么看？**" {
 		t.Fatalf("气泡复制丢失格式 %q", got)
+	}
+	markup, err := f.tt.ClipboardData().Read(transfer.HTML)
+	if err != nil || !strings.Contains(string(markup), "<blockquote") || !strings.Contains(string(markup), "<b>你怎么看？</b>") {
+		t.Fatalf("复制已发送的提问没有向文档提供引用和粗体 %q，错误 %v", markup, err)
+	}
+	f.click(t, locales.ComposerMessage())
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	if got := f.app.pane.draft; got != f.tt.Clipboard() {
+		t.Fatalf("普通粘贴改写原提问 %q，原文 %q", got, f.tt.Clipboard())
 	}
 	f.tt.Key(ui.Cmd, ui.KeyF)
 	f.tt.Type("保留")

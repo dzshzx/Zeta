@@ -68,7 +68,7 @@ func (a *Page) syncMessageActions(p *chatPane) {
 }
 
 func (a *Page) messageCallbacks(p *chatPane) {
-	p.list.PromptMarkdown = promptMarkdown
+	p.list.FormatPrompt = formattedDraft
 	p.list.UserMenu = func(c *ui.Context, m *ui.Menu, user items.Item, later int) { a.userMenu(c, m, p, user, later) }
 	p.list.Actions = func(c *ui.Context, user items.Item, later int) { a.roundActions(c, p, user, later) }
 }
