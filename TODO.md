@@ -18,6 +18,10 @@
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `phone/tools/HotspotHelper.kt`）
 - [ ] **核实内置浏览器退出和闲置后是否释放界面引用，并检查截图编码所在的线程。**（起点 `phone/browser/AgentBrowser.kt`）
 
+### Windows 文件预览
+
+- [ ] **在启用本机 HTTP 过滤的 Windows 上，核实 WebView2 实际收到的 HTML、SVG 与内容安全策略是否被改写，检查文件预览的显示和隔离效果。**（起点 `windows/internal/ui/chatpage/previewserver.go`）
+
 ### 在真实 Claude Code 上取样
 
 - [ ] **实测取消 `!` 命令且无后续回答时的事件序列，修正对话保持忙碌的问题。**（起点 `helper/conv/events.go`）
