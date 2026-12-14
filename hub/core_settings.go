@@ -12,15 +12,16 @@ import (
 )
 
 type coreSettingsState struct {
-	snap          sessionproto.CoreSettings
-	nextVersion   uint64
-	version       uint64
-	lastWrite     uint64
-	ready         bool
-	migrated      bool
-	legacyCleared bool
-	legacy        *settings.LegacyHostSettings
-	autoCompact   *bool
+	snap               sessionproto.CoreSettings
+	nextVersion        uint64
+	version            uint64
+	lastWrite          uint64
+	ready              bool
+	migrated           bool
+	legacyCleared      bool
+	legacy             *settings.LegacyHostSettings
+	autoCompact        *bool
+	autoCompactVersion uint64
 }
 
 func (h *Hub) coreState(id string) *coreSettingsState {
@@ -48,8 +49,12 @@ func (h *Hub) BindCoreSettings(id string) CoreSettingsBinding {
 	return CoreSettingsBinding{h: h, id: id, state: h.coreState(id)}
 }
 
+func (b CoreSettingsBinding) Valid() bool {
+	return b.h != nil && b.h.coreSettings[b.id] == b.state
+}
+
 func (b CoreSettingsBinding) Current() (sessionproto.CoreSettings, bool) {
-	if b.h == nil || b.h.coreSettings[b.id] != b.state {
+	if !b.Valid() {
 		return sessionproto.CoreSettings{}, false
 	}
 	return b.h.CoreSettings(b.id)
@@ -125,11 +130,27 @@ func (h *Hub) applyCoreSettings(st *coreSettingsState, snap sessionproto.CoreSet
 	}
 }
 
+// BeginAutoCompactRead 给 CLI 开关的读取单独编号。核心设置和 CLI 配置可以先后收到。
+func (b CoreSettingsBinding) BeginAutoCompactRead() func(*bool) *bool {
+	version := b.state.reserveVersion()
+	return func(enabled *bool) *bool {
+		if !b.Valid() {
+			return nil
+		}
+		if b.state.autoCompactVersion >= version {
+			return b.h.AutoCompact(b.id)
+		}
+		b.state.autoCompactVersion = version
+		b.state.autoCompact = new(enabled == nil || *enabled)
+		return enabled
+	}
+}
+
 // RecordAutoCompact 记录最近从目标主机 CLI 配置文件读写到的 autoCompactEnabled 状态。主线程调用。
 func (h *Hub) RecordAutoCompact(id string, enabled bool) {
 	st := h.coreState(id)
-	v := enabled
-	st.autoCompact = &v
+	st.autoCompactVersion = st.reserveVersion()
+	st.autoCompact = &enabled
 }
 
 // AutoCompact 返回最近从目标主机读到的 autoCompactEnabled；尚未读取过时返回 nil。主线程调用。

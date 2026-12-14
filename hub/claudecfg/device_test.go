@@ -79,7 +79,7 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 	on := true
 	pct := 80
 	title := true
-	local, updated, err := claudecfg.ApplyPatch(context.Background(), client, "/home/fallback", true, nil, claudecfg.LocalPatch{
+	enabled, updated, err := claudecfg.ApplyPatch(context.Background(), client, claudecfg.LocalPatch{
 		AutoCompact:    &on,
 		CompactPercent: &pct,
 		AutoTitle:      &title,
@@ -87,8 +87,8 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyPatch 失败：%v", err)
 	}
-	if !local.AutoCompact || !local.AutoTitle || local.CompactPercent != 80 || !updated.AutoTitle || updated.AutoCompactPercent != 80 {
-		t.Fatalf("ApplyPatch 返回不对：local=%+v core=%+v", local, updated)
+	if enabled == nil || !*enabled || updated == nil || !updated.AutoTitle || updated.AutoCompactPercent != 80 {
+		t.Fatalf("ApplyPatch 返回不对：enabled=%+v core=%+v", enabled, updated)
 	}
 }
 

@@ -150,65 +150,37 @@ func ReadDefaults(ctx context.Context, core *coreapi.Client, fallbackCwd string)
 	}, nil
 }
 
-// ApplyPatch 将局部修改并发写入目标主机：autoCompact 写远端 CLI settings.json，compactPercent 与 autoTitle 写核心 settings.json。
-// fallbackAutoCompact 为已知的自动压缩开关状态，供不支持 AutoCompact 的工具或仅读 defaults 失败时兜底，避免将已关闭的开关误重置为 true。
-func ApplyPatch(
-	ctx context.Context,
-	core *coreapi.Client,
-	fallbackCwd string,
-	supportsAutoCompact bool,
-	fallbackAutoCompact *bool,
-	patch LocalPatch,
-) (LocalSettings, sessionproto.CoreSettings, error) {
-	autoCompactEnabled := fallbackAutoCompact
+// ApplyPatch 只写请求指定的配置。两个文件独立生效，部分失败时也返回写成功的部分。
+func ApplyPatch(ctx context.Context, core *coreapi.Client, patch LocalPatch) (*bool, *sessionproto.CoreSettings, error) {
 	var (
-		autoErr error
-		cs      sessionproto.CoreSettings
-		csErr   error
-		wg      sync.WaitGroup
+		enabled              *bool
+		settings             *sessionproto.CoreSettings
+		autoErr, settingsErr error
+		wg                   sync.WaitGroup
 	)
-	if supportsAutoCompact {
+	if patch.AutoCompact != nil {
 		wg.Go(func() {
-			if patch.AutoCompact != nil {
-				d, err := core.SetAutoCompactEnabled(ctx, *patch.AutoCompact)
-				if err != nil {
-					autoErr = err
-					return
-				}
-				if d.AutoCompactEnabled != nil {
-					autoCompactEnabled = d.AutoCompactEnabled
-				} else {
-					v := *patch.AutoCompact
-					autoCompactEnabled = &v
-				}
+			d, err := core.SetAutoCompactEnabled(ctx, *patch.AutoCompact)
+			if err != nil {
+				autoErr = err
 				return
 			}
-			if d, err := core.Defaults(ctx); err == nil {
-				if d.AutoCompactEnabled != nil {
-					autoCompactEnabled = d.AutoCompactEnabled
-				} else {
-					t := true
-					autoCompactEnabled = &t
-				}
-			}
+			enabled = cmp.Or(d.AutoCompactEnabled, patch.AutoCompact)
 		})
 	}
-	wg.Go(func() {
-		if patch.CompactPercent != nil || patch.AutoTitle != nil {
-			cs, csErr = core.SetSettings(ctx, sessionproto.CoreSettingsPatch{
+	if patch.CompactPercent != nil || patch.AutoTitle != nil {
+		wg.Go(func() {
+			cs, err := core.SetSettings(ctx, sessionproto.CoreSettingsPatch{
 				AutoCompactPercent: patch.CompactPercent,
 				AutoTitle:          patch.AutoTitle,
 			})
-		} else {
-			cs, csErr = core.Settings(ctx)
-		}
-	})
+			if err != nil {
+				settingsErr = err
+				return
+			}
+			settings = &cs
+		})
+	}
 	wg.Wait()
-	if autoErr != nil {
-		return LocalSettings{}, sessionproto.CoreSettings{}, autoErr
-	}
-	if csErr != nil {
-		return LocalSettings{}, sessionproto.CoreSettings{}, csErr
-	}
-	return ProjectLocal(cs, autoCompactEnabled, fallbackCwd), cs, nil
+	return enabled, settings, cmp.Or(autoErr, settingsErr)
 }

@@ -116,7 +116,13 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 	defer cancel()
 	h := sessionproto.NormalizeHarness(harness)
 	var finishRead hub.FinishCoreSettings
-	c.Do(func() { finishRead = r.Settings.BeginRead() })
+	var finishAuto func(*bool) *bool
+	c.Do(func() {
+		finishRead = r.Settings.BeginRead()
+		if c.hub.Harness(backend, h).Caps.AutoCompact {
+			finishAuto = r.Settings.BeginAutoCompactRead()
+		}
+	})
 	dd, err := cfg.ReadDefaults(ctx, r.CoreFor(h), cwd)
 	if err != nil {
 		return cfg.DeviceDefaults{}, err
@@ -128,9 +134,8 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 			err = locales.Err(locales.MobileDeviceGone)
 			return
 		}
-		if c.hub.Harness(backend, h).Caps.AutoCompact {
-			enabled := dd.Defaults.AutoCompactEnabled == nil || *dd.Defaults.AutoCompactEnabled
-			c.hub.RecordAutoCompact(backend, enabled)
+		if finishAuto != nil {
+			dd.Defaults.AutoCompactEnabled = finishAuto(dd.Defaults.AutoCompactEnabled)
 		}
 		dd.Local = cfg.ProjectLocal(dd.CoreSettings, c.hub.AutoCompact(backend), c.hub.DefaultCwd(backend))
 		dd.Effort = c.buildEffortConfig(backend, h, dd.Defaults)
@@ -139,61 +144,38 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 }
 
 func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
-	var (
-		cwd                 string
-		supportsAutoCompact bool
-		fallbackAutoCompact *bool
-		err                 error
-	)
-	h := sessionproto.NormalizeHarness(p.Harness)
-	c.Do(func() {
-		cwd, err = c.deviceCwd(p.Backend)
-		if err != nil {
-			return
-		}
-		fallbackAutoCompact = c.hub.AutoCompact(p.Backend)
-		if p.Harness != "" {
-			supportsAutoCompact = c.hub.Harness(p.Backend, h).Caps.AutoCompact
-		} else {
-			supportsAutoCompact = true
-		}
-	})
-	if err != nil {
-		return claudeLocal{}, err
-	}
 	r, err := c.remote(p.Backend)
 	if err != nil {
 		return claudeLocal{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
-	defer cancel()
+	h := sessionproto.NormalizeHarness(p.Harness)
+	patch := cfg.LocalPatch{AutoCompact: p.AutoCompact, CompactPercent: p.CompactPercent, AutoTitle: p.AutoTitle}
 	var finish hub.FinishCoreSettings
 	c.Do(func() {
-		if p.CompactPercent == nil && p.AutoTitle == nil {
-			finish = r.Settings.BeginRead()
-		} else {
-			finish = r.Settings.BeginWrite()
+		if p.Harness != "" && !c.hub.Harness(p.Backend, h).Caps.AutoCompact {
+			patch.AutoCompact = nil
+		}
+		finish = r.Settings.BeginWrite()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+	defer cancel()
+	enabled, cs, err := cfg.ApplyPatch(ctx, r.CoreFor(h), patch)
+	var res claudeLocal
+	c.Do(func() {
+		if !r.Settings.Valid() {
+			err = locales.Err(locales.MobileDeviceGone)
+			return
+		}
+		if enabled != nil {
+			c.hub.RecordAutoCompact(p.Backend, *enabled)
+		}
+		if cs != nil {
+			finish(*cs)
+		}
+		if err == nil {
+			res, err = c.claudeLocal(p.Backend)
 		}
 	})
-	res, cs, err := cfg.ApplyPatch(ctx, r.CoreFor(h), cwd, supportsAutoCompact, fallbackAutoCompact, cfg.LocalPatch{
-		AutoCompact:    p.AutoCompact,
-		CompactPercent: p.CompactPercent,
-		AutoTitle:      p.AutoTitle,
-	})
-	if err == nil {
-		c.Do(func() {
-			var valid bool
-			cs, valid = finish(cs)
-			if !valid {
-				err = locales.Err(locales.MobileDeviceGone)
-				return
-			}
-			res = cfg.ProjectLocal(cs, &res.AutoCompact, c.hub.DefaultCwd(p.Backend))
-			if supportsAutoCompact {
-				c.hub.RecordAutoCompact(p.Backend, res.AutoCompact)
-			}
-		})
-	}
 	return res, err
 }
 
