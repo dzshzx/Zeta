@@ -34,11 +34,14 @@ type msgActions struct {
 }
 
 type edit struct {
-	user       items.Item
-	later      int
-	saved      comp.DraftSnapshot
-	submitting bool
+	user          items.Item
+	later         int
+	saved         comp.DraftSnapshot
+	loadingImages bool
+	submitting    bool
 }
+
+func (e *edit) pending() bool { return e != nil && (e.loadingImages || e.submitting) }
 
 type confirmKind int
 
@@ -207,7 +210,7 @@ func reattach(list []items.Image, load func(file, ref string, maxEdge, minEdge i
 }
 
 func (a *Page) beginEdit(p *chatPane, user items.Item, later int) {
-	if !p.canRewind() || (p.acts.editing != nil && p.acts.editing.submitting) {
+	if !p.canRewind() {
 		return
 	}
 	x := &p.acts
@@ -218,12 +221,14 @@ func (a *Page) beginEdit(p *chatPane, user items.Item, later int) {
 		return
 	}
 	editing, load, loadInline := x.editing, a.hub.ImageLoader(p.src.Backend), p.list.LoadInlineImage
+	editing.loadingImages = true
 	a.async(func() func() {
 		images, lost := reattach(user.Images, load, loadInline)
 		return func() {
 			if x.editing != editing {
 				return
 			}
+			editing.loadingImages = false
 			p.putBack(coreapi.Message{Images: images})
 			if lost > 0 {
 				p.failed = clientlocales.Err(locales.MessageImagesLost)
@@ -247,7 +252,7 @@ func (p *chatPane) cancelEdit() {
 // 不发，返回 false，字留在输入栏。等发送成功再清理编辑态，失败时保持编辑态与编辑前暂存的草稿。
 func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 	editing := p.acts.editing
-	if editing == nil || editing.submitting {
+	if editing == nil || editing.pending() {
 		return false
 	}
 	if !p.connected || !p.state.CanRewind {
