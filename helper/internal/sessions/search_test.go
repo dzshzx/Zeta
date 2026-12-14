@@ -218,6 +218,32 @@ func TestGoneJoinsSupersededSearch(t *testing.T) {
 	})
 }
 
+func TestMarkEditRejectsNonRegularFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pinned")
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- lockedMarks(t.Context(), path, func(map[string]string) bool { t.Error("不应写入管道"); return false })
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("非常规文件应明确报错")
+		}
+	case <-time.After(5 * time.Second):
+		if f, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+			_ = f.Close()
+		}
+		<-done
+		t.Fatal("修改标记时等待管道的写端")
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode()&os.ModeNamedPipe == 0 {
+		t.Fatal("原标记文件被替换")
+	}
+}
+
 func TestSearchSkipsUnopenedPipe(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	dir := e.Root + "/-p"

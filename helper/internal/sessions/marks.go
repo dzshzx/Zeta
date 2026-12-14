@@ -71,7 +71,7 @@ func ReadMarks(path string) map[string]bool {
 
 func ReadMarkLines(path string) map[string]string {
 	marks := map[string]string{}
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadRegularFile(path)
 	if err != nil {
 		return marks
 	}
@@ -175,7 +175,7 @@ func lockedMarks(ctx context.Context, path string, edit func(map[string]string) 
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadRegularFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}

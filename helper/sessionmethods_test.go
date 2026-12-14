@@ -209,6 +209,21 @@ func silentRecord(t *testing.T, path string) func(uint32, string) {
 	}
 }
 
+func TestSessionsSearchReleasesMarkPipeOnDisconnect(t *testing.T) {
+	e := testEnv(t)
+	c := startSessions(t, e)
+	if err := os.MkdirAll(fsutil.DirName(e.Order), 0700); err != nil {
+		t.Fatal(err)
+	}
+	expect := silentRecord(t, e.Order)
+	c.send(`{"id":"order","method":"sessions.search","query":"天气"}`)
+	expect(syscall.IN_OPEN, "搜索检查排序文件")
+	if err := c.in.Close(); err != nil {
+		t.Fatal(err)
+	}
+	expect(syscall.IN_CLOSE_NOWRITE, "搜索跳过非常规排序文件")
+}
+
 func TestSessionsSearchCancels(t *testing.T) {
 	e := testEnv(t)
 	e.SearchTime, e.SearchLimit = time.Minute, 1
