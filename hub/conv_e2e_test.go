@@ -468,10 +468,15 @@ func applyRecordedItemChanges(t *testing.T, stage string, shown []items.Item, ch
 func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) recordedStageSnapshot {
 	st.LastActivity = 0
 	st.TurnStartedAt = 0
+	// 首字延迟和解码速度依赖本次运行的真实耗时，旧录音也可能没有这些计时数据。
+	st.Usage.AvgTTFTMs = nil
+	st.Usage.TokensPerSecond = nil
 	if len(st.Usage.Turns) > 0 {
 		turns := slices.Clone(st.Usage.Turns)
 		for i := range turns {
 			turns[i].DurationMs = nil
+			turns[i].TTFTMs, turns[i].TTFTSteps = 0, 0
+			turns[i].DecodeMs, turns[i].DecodeTokens = 0, 0
 		}
 		st.Usage.Turns = turns
 	}
