@@ -468,11 +468,27 @@ func TestBoardShortTimeInViewerZone(t *testing.T) {
 
 func TestSwarmSubtitleUsesPostTimestamp(t *testing.T) {
 	const raw = "2026-12-14 12:13:07"
-	board := SwarmBoard{
-		Loaded: true, LastPostTime: raw,
-		Messages: ToSwarmBoardMessages([]coreapi.SwarmMessage{{Seq: 1, Time: raw, Timestamp: 1797250387000}}),
-	}
-	if got := board.SubtitleIn("zh-Hans", time.FixedZone("UTC+8", 8*60*60)); !strings.Contains(got, "12-14 20:13") {
-		t.Fatalf("最新帖子时间 %q", got)
+	post := coreapi.SwarmMessage{Seq: 1, Time: raw, Timestamp: 1797250387000}
+	control := coreapi.SwarmMessage{Seq: 2, Time: "2026-12-14 12:14:00", Timestamp: 1797250440000, Control: &coreapi.SwarmControl{}}
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	for _, tc := range []struct {
+		name       string
+		messages   []coreapi.SwarmMessage
+		last, want string
+	}{
+		{"普通帖子", []coreapi.SwarmMessage{post}, raw, "12-14 20:13"},
+		{"末尾是控制消息", []coreapi.SwarmMessage{post, control}, raw, "12-14 20:13"},
+		{"只有控制消息", []coreapi.SwarmMessage{control}, control.Time, "12-14 20:14"},
+		{"当前页没有最新帖子", []coreapi.SwarmMessage{control}, raw, "12-14 12:13"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			board := SwarmBoard{
+				Loaded: true, LastPostTime: tc.last,
+				Messages: ToSwarmBoardMessages(tc.messages),
+			}
+			if got := board.SubtitleIn("zh-Hans", zone); !strings.Contains(got, tc.want) {
+				t.Fatalf("最新帖子时间 %q，期望包含 %s", got, tc.want)
+			}
+		})
 	}
 }
