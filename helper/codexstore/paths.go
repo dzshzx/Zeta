@@ -88,7 +88,7 @@ func RecordsNamed(codexDir, id string) []string {
 
 // AppendRecordsNamed 一次遍历正常和归档目录，按请求的会话号收集记录。
 func AppendRecordsNamed(ctx context.Context, codexDir string, files map[string][]string) {
-	walkNamedRecords(ctx, codexDir, files, func(id, path string) bool {
+	walkNamedRecords(ctx, codexDir, files, false, func(id, path string) bool {
 		files[id] = append(files[id], path)
 		return true
 	})
@@ -97,14 +97,30 @@ func AppendRecordsNamed(ctx context.Context, codexDir string, files map[string][
 // HasRecordNamed 判断 codexDir 下是否存在会话号 id 的 rollout 记录文件，命中首条即停止遍历。
 func HasRecordNamed(codexDir, id string) bool {
 	found := false
-	walkNamedRecords(context.Background(), codexDir, map[string][]string{id: nil}, func(_, _ string) bool {
+	walkNamedRecords(context.Background(), codexDir, map[string][]string{id: nil}, false, func(_, _ string) bool {
 		found = true
 		return false
 	})
 	return found
 }
 
-func walkNamedRecords(ctx context.Context, codexDir string, files map[string][]string, visit func(id, path string) bool) {
+// PinnedArchives 补齐原生归档目录中的置顶记录，常规目录有同号文件时也保留候选副本。
+func PinnedArchives(ctx context.Context, codexDir string, pins map[string]bool) []string {
+	ids := make(map[string][]string, len(pins))
+	for id, pinned := range pins {
+		if pinned {
+			ids[id] = nil
+		}
+	}
+	var out []string
+	walkNamedRecords(ctx, codexDir, ids, true, func(_, path string) bool {
+		out = append(out, path)
+		return true
+	})
+	return out
+}
+
+func walkNamedRecords(ctx context.Context, codexDir string, files map[string][]string, archivedOnly bool, visit func(id, path string) bool) {
 	aliases := make(map[string][]string, len(files))
 	var single string
 	for id := range files {
@@ -134,7 +150,9 @@ func walkNamedRecords(ctx context.Context, codexDir string, files map[string][]s
 		}
 		return true
 	}
-	walkRolloutDir(filepath.Join(codexDir, "sessions"), match)
+	if !archivedOnly {
+		walkRolloutDir(filepath.Join(codexDir, "sessions"), match)
+	}
 	if !stopped && ctx.Err() == nil {
 		walkRolloutDir(filepath.Join(codexDir, "archived_sessions"), match)
 	}

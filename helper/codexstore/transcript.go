@@ -272,6 +272,7 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 	defer rr.Close()
 
 	var acc summaryAcc
+	var hasRecord bool
 	for {
 		raw, rerr := rr.nextLine()
 		if rerr == io.EOF {
@@ -284,7 +285,8 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 			continue
 		}
 		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) == nil {
+		if json.Unmarshal(raw, &rl) == nil && rl.Type != "" && len(rl.Payload) != 0 {
+			hasRecord = true
 			acc.consumeLine(rl)
 		}
 		if acc.subagent {
@@ -292,6 +294,9 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 		}
 	}
 
+	if !hasRecord {
+		return Summary{}, false, nil
+	}
 	updated := fi.ModTime().UnixMilli()
 	created := cmp.Or(acc.created, updated)
 	replied := cmp.Or(acc.replied, created)

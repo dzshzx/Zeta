@@ -76,7 +76,19 @@ func TestWindowRestoresArchivedCodexPin(t *testing.T) {
 	if err := PinSessions(e, []string{windowID}, true); err != nil {
 		t.Fatal(err)
 	}
-	if rows := Snapshot(e); len(rows) != 1 || rows[0]["pinned"] != true || rows[0]["id"] != windowID {
+	// 常规目录中的新副本只写了半截，仍应从归档副本读到原会话。
+	partial := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "01", filepath.Base(path))
+	if err := os.MkdirAll(filepath.Dir(partial), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(partial, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if rows := Snapshot(e); len(rows) != 1 || rows[0]["file"] != path {
+		t.Fatalf("空文件遮住了归档会话 %v", rows)
+	}
+	writeLinesForTest(t, partial, "{")
+	if rows := Snapshot(e); len(rows) != 1 || rows[0]["pinned"] != true || rows[0]["id"] != windowID || rows[0]["file"] != path {
 		t.Fatalf("未补回置顶：%v", rows)
 	}
 	var hits []SearchMatch

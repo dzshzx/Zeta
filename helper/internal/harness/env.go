@@ -397,6 +397,11 @@ func (e *Env) SessionFiles() []string {
 	return files
 }
 
+// PinnedArchives 补充正常列表之外、需要与普通记录一同选取有效副本的置顶归档。
+func (e *Env) PinnedArchives(ctx context.Context, pins map[string]bool) []string {
+	return codexstore.PinnedArchives(ctx, codexstore.Dir(e.Home), pins)
+}
+
 // SessionFilesNamed 是会话号 id 的会话记录（存在就算，包括断链）。
 func (e *Env) SessionFilesNamed(id string) []string {
 	return e.SessionFilesByID(context.Background(), []string{id})[id]

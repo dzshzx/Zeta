@@ -172,6 +172,7 @@ func sessionFiles(ctx context.Context, e *harness.Env) []SessionFileMeta {
 	paths := e.SessionFiles()
 	// 原生 Codex 归档目录不在常规枚举中，置顶项仍须保留。
 	missing := PinnedSessions(e)
+	paths = append(paths, e.PinnedArchives(ctx, missing)...)
 	for _, path := range paths {
 		if ctx.Err() != nil {
 			return nil
