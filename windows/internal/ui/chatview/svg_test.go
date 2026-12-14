@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
@@ -29,10 +30,18 @@ func (f *fakeViewerWebView) Native() ui.NativeWebView { return nil }
 func (f *fakeViewerWebView) Destroy()                 { f.destroyed++ }
 
 func TestIsComplexSVGDetection(t *testing.T) {
-	if IsComplexSVG([]byte("not an svg")) {
+	complex := func(data []byte) bool {
+		if !sessionproto.IsSVG(data) {
+			return false
+		}
+		decoded, err := ui.DecodeImage(data)
+		svg, _ := decoded.(*ui.SVG)
+		return err != nil || isComplexSVG(data, svg)
+	}
+	if complex([]byte("not an svg")) {
 		t.Fatal("普通文本不应判为复杂 SVG")
 	}
-	if IsComplexSVG([]byte(testSimpleSVG)) {
+	if complex([]byte(testSimpleSVG)) {
 		t.Fatal("简单矢量 SVG 不应判为复杂 SVG")
 	}
 	for _, tc := range []struct {
@@ -48,7 +57,7 @@ func TestIsComplexSVGDetection(t *testing.T) {
 		{"malformed", `<svg xmlns="http://www.w3.org/2000/svg"><unclosed>`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if !IsComplexSVG([]byte(tc.svg)) {
+			if !complex([]byte(tc.svg)) {
 				t.Fatalf("%s 应判为复杂 SVG", tc.name)
 			}
 		})

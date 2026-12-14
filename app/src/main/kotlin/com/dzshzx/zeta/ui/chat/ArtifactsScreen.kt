@@ -62,9 +62,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FileExport
+import com.dzshzx.zeta.core.FileOpenAction
 import com.dzshzx.zeta.core.ImageRef
-import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.SessionImage
+import com.dzshzx.zeta.core.classifyFileClickAction
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
@@ -177,50 +178,37 @@ internal fun ArtifactsPage(
                 ArtifactDocumentCard(
                     doc,
                     onOpen = {
-                        when (doc.kind) {
-                            ArtifactKind.HTML -> {
-                                if (doc.size <= MAX_PREVIEW_FILE_BYTES) {
-                                    filePreview.openHtml(
-                                        HtmlPreviewTarget(
-                                            title = doc.preview.ifBlank { doc.name },
-                                            backend = backend,
-                                            path = doc.path,
-                                            size = doc.size,
-                                            fallbackReadText = { read(doc.name)?.content },
-                                        ),
-                                    )
-                                } else {
-                                    filePreview.promptDownload(
+                        when (val action = classifyFileClickAction(doc.kind, doc.size)) {
+                            FileOpenAction.Html ->
+                                filePreview.openHtml(
+                                    HtmlPreviewTarget(
+                                        title = doc.preview.ifBlank { doc.name },
                                         backend = backend,
                                         path = doc.path,
-                                        name = doc.name,
                                         size = doc.size,
-                                        mime = "text/html",
-                                        tooLargeForPreview = true,
-                                    )
-                                }
-                            }
-                            ArtifactKind.PDF -> {
-                                if (doc.size <= MAX_PREVIEW_FILE_BYTES) {
-                                    filePreview.openPdf(
-                                        PdfPreviewTarget(
-                                            title = doc.name,
-                                            backend = backend,
-                                            path = doc.path,
-                                            size = doc.size,
-                                        ),
-                                    )
-                                } else {
-                                    filePreview.promptDownload(
+                                        fallbackReadText = { read(doc.name)?.content },
+                                    ),
+                                )
+                            FileOpenAction.Pdf ->
+                                filePreview.openPdf(
+                                    PdfPreviewTarget(
+                                        title = doc.name,
                                         backend = backend,
                                         path = doc.path,
-                                        name = doc.name,
                                         size = doc.size,
-                                        mime = "application/pdf",
-                                        tooLargeForPreview = true,
-                                    )
-                                }
-                            }
+                                    ),
+                                )
+                            is FileOpenAction.ConfirmDownload ->
+                                filePreview.promptDownload(
+                                    backend = backend,
+                                    path = doc.path,
+                                    name = doc.name,
+                                    size = doc.size,
+                                    mime =
+                                        if (doc.kind == ArtifactKind.HTML) "text/html"
+                                        else "application/pdf",
+                                    tooLargeForPreview = action.tooLargeForPreview,
+                                )
                             else -> openDocument = doc
                         }
                     },
@@ -657,15 +645,17 @@ private sealed interface DocumentState {
     ) : DocumentState
 }
 
-internal const val TEXT_CHUNK_LINES = 40
+private const val TEXT_CHUNK_LINES = 40
+
+internal fun textChunks(text: String): List<String> =
+    text.lineSequence().chunked(TEXT_CHUNK_LINES) { it.joinToString("\n") }.toList()
 
 private fun loadDocument(read: (String) -> ArtifactContent?, name: String): DocumentState {
     val content =
         runCatching { read(name) }.getOrNull()
             ?: return DocumentState.Failed(Strings.chatArtifactLoadFailed())
     val lines =
-        if (content.kind == ArtifactKind.MARKDOWN) emptyList()
-        else content.content.lines().chunked(TEXT_CHUNK_LINES) { it.joinToString("\n") }
+        if (content.kind == ArtifactKind.MARKDOWN) emptyList() else textChunks(content.content)
     return DocumentState.Ready(content, lines, fromRemoteFile = false)
 }
 
@@ -694,8 +684,7 @@ private fun loadRemoteDocument(
             kind = resolvedKind,
         )
     val lines =
-        if (resolvedKind == ArtifactKind.MARKDOWN) emptyList()
-        else content.content.lines().chunked(TEXT_CHUNK_LINES) { it.joinToString("\n") }
+        if (resolvedKind == ArtifactKind.MARKDOWN) emptyList() else textChunks(content.content)
     return DocumentState.Ready(content, lines, fromRemoteFile = true)
 }
 

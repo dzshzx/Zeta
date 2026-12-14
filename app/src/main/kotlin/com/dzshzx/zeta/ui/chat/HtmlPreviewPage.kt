@@ -234,6 +234,12 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
         }
 
     val pageTitle = target.title.ifBlank { Strings.filePreviewFallbackTitle() }
+    val name =
+        remember(target.path, pageTitle) {
+            FileExport.safeDownloadName(target.path.ifBlank { pageTitle }, fallback = "index.html")
+                .let { if (it.contains('.')) it else "$it.html" }
+        }
+    val exportKey = "${target.backend}:${target.path}:$pageTitle"
     val subtitle =
         when {
             ready == null -> ""
@@ -308,12 +314,6 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                 },
                 onToggleWrap = { setWrapLines(!wrapLines) },
                 onSaveLocal = { file, text ->
-                    val name =
-                        FileExport.safeDownloadName(
-                                target.path.ifBlank { pageTitle },
-                                fallback = "index.html",
-                            )
-                            .let { if (it.contains('.')) it else "$it.html" }
                     if (file != null && file.isFile) {
                         exporter?.saveLocalFile(file, name, "text/html")
                     } else if (text != null) {
@@ -321,17 +321,11 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                     }
                 },
                 onOpenOther = { file, text ->
-                    val name =
-                        FileExport.safeDownloadName(
-                                target.path.ifBlank { pageTitle },
-                                fallback = "index.html",
-                            )
-                            .let { if (it.contains('.')) it else "$it.html" }
                     if (file != null && file.isFile) {
                         exporter?.openLocalWithOtherApp(file, "text/html")
                     } else if (text != null) {
                         exporter?.openTextWithOtherApp(
-                            "${target.backend}:${target.path}:$pageTitle",
+                            exportKey,
                             text,
                             name,
                             "text/html",
@@ -339,17 +333,11 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
                     }
                 },
                 onShare = { file, text ->
-                    val name =
-                        FileExport.safeDownloadName(
-                                target.path.ifBlank { pageTitle },
-                                fallback = "index.html",
-                            )
-                            .let { if (it.contains('.')) it else "$it.html" }
                     if (file != null && file.isFile) {
                         exporter?.shareLocalFile(file, "text/html", pageTitle)
                     } else if (text != null) {
                         exporter?.shareTextAsFile(
-                            "${target.backend}:${target.path}:$pageTitle",
+                            exportKey,
                             text,
                             name,
                             "text/html",
@@ -742,7 +730,7 @@ private fun loadHtmlPreview(
         } else {
             String(htmlBytes, 0, MAX_HTML_SOURCE_CHARS, Charsets.UTF_8)
         }
-    val lines = sourceText.lines().chunked(TEXT_CHUNK_LINES) { it.joinToString("\n") }
+    val lines = textChunks(sourceText)
     return HtmlPreviewState.Ready(
         htmlBytes = htmlBytes,
         cacheFile = cacheFile,

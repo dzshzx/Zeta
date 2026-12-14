@@ -32,15 +32,7 @@ var mimeByExt = map[string]string{
 	".map":   "application/json; charset=utf-8",
 	".svg":   "image/svg+xml",
 	".svgz":  "image/svg+xml",
-	".png":   "image/png",
-	".jpg":   "image/jpeg",
-	".jpeg":  "image/jpeg",
-	".webp":  "image/webp",
-	".gif":   "image/gif",
-	".bmp":   "image/bmp",
 	".ico":   "image/x-icon",
-	".avif":  "image/avif",
-	".heic":  "image/heic",
 	".pdf":   "application/pdf",
 	".md":    "text/markdown; charset=utf-8",
 	".txt":   "text/plain; charset=utf-8",
@@ -68,7 +60,11 @@ var mimeByExt = map[string]string{
 
 // MimeByExt 按扩展名返回常见文件的 MIME 类型；认不出时返回 application/octet-stream。
 func MimeByExt(name string) string {
-	if m := mimeByExt[strings.ToLower(fileExtension(name))]; m != "" {
+	ext := strings.ToLower(fileExtension(name))
+	if m := imageMimeByExt[ext]; m != "" {
+		return m
+	}
+	if m := mimeByExt[ext]; m != "" {
 		return m
 	}
 	return "application/octet-stream"
@@ -130,20 +126,11 @@ func ImageOrSVGMime(data []byte) string {
 func ClassifyFile(name string, head []byte) (kind, mime string) {
 	ext := strings.ToLower(fileExtension(name))
 	if len(head) == 0 {
-		switch ext {
-		case ".svg":
-			return ArtifactSVG, "image/svg+xml"
-		case ".html", ".htm":
-			return ArtifactHTML, "text/html; charset=utf-8"
-		case ".pdf":
+		if ext == ".pdf" {
 			return ArtifactPDF, "application/pdf"
-		case ".md", ".markdown":
-			return ArtifactMarkdown, "text/markdown; charset=utf-8"
-		default:
-			if m := ImageMimeByExt(name); m != "" {
-				return ArtifactImage, m
-			}
-			return ArtifactText, "text/plain; charset=utf-8"
+		}
+		if m := imageMimeByExt[ext]; m != "" {
+			return ArtifactImage, m
 		}
 	}
 

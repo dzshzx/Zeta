@@ -9,6 +9,20 @@ import (
 	"unicode/utf8"
 )
 
+// TrimPartialRune 去掉 buf 末尾被截断的半个字（最多 3 字节）；末尾本来就是坏字节的不动，留给 utf8.Valid 判成二进制。
+func TrimPartialRune(buf []byte) []byte {
+	for cut := 1; cut <= utf8.UTFMax-1 && cut <= len(buf); cut++ {
+		tail := buf[len(buf)-cut:]
+		if utf8.RuneStart(tail[0]) {
+			if !utf8.FullRune(tail) {
+				return buf[:len(buf)-cut]
+			}
+			return buf
+		}
+	}
+	return buf
+}
+
 // FixUTF8 把不是合法 UTF-8 的字节换成替代字符 U+FFFD，按 Unicode 推荐的做法：每段“最长的非法子序列”换一个。
 func FixUTF8(b []byte) []byte {
 	out := make([]byte, 0, len(b)+16)

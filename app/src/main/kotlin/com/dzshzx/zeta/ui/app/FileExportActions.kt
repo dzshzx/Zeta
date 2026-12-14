@@ -135,137 +135,117 @@ fun rememberFileExporter(): FileExporter {
     val hub = LocalHubBridge.current
     val scope = rememberCoroutineScope()
 
-    var pendingMode by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingLocalPath by rememberSaveable { mutableStateOf("") }
+    var pendingMode by rememberSaveable { mutableStateOf<PendingExportMode?>(null) }
+    var pendingPath by rememberSaveable { mutableStateOf("") }
     var pendingBackend by rememberSaveable { mutableStateOf("") }
-    var pendingRemotePath by rememberSaveable { mutableStateOf("") }
     var pendingName by rememberSaveable { mutableStateOf("") }
-    var pendingMime by rememberSaveable { mutableStateOf("") }
     var pendingTextRef by remember { mutableStateOf<String?>(null) }
 
     fun clearPending() {
         pendingMode = null
-        pendingLocalPath = ""
+        pendingPath = ""
         pendingBackend = ""
-        pendingRemotePath = ""
         pendingName = ""
-        pendingMime = ""
         pendingTextRef = null
+    }
+
+    fun failed(err: Throwable) {
+        context.showToast(Strings.fileDownloadFailed(errorReason(err)), long = true)
     }
 
     val launcher =
         rememberLauncherForActivityResult(CreateTypedDocumentContract()) { uri ->
-            val modeName = pendingMode
-            val localPath = pendingLocalPath
+            val mode = pendingMode
+            val path = pendingPath
             val backend = pendingBackend
-            val remotePath = pendingRemotePath
-            val fileName = pendingName.ifBlank { "download" }
-            val textPayload = pendingTextRef
+            val fileName = pendingName
+            val text = pendingTextRef
             clearPending()
-            if (uri == null || modeName == null) return@rememberLauncherForActivityResult
-            val mode =
-                runCatching { PendingExportMode.valueOf(modeName) }.getOrNull()
-                    ?: return@rememberLauncherForActivityResult
-            when (mode) {
-                PendingExportMode.LocalFile -> {
-                    scope.launch {
-                        val result =
-                            withContext(Dispatchers.IO) {
-                                FileExport.copyFileToUri(context, File(localPath), uri)
-                            }
-                        result
-                            .onSuccess { context.showToast(Strings.fileSavedLocally()) }
-                            .onFailure { err ->
-                                context.showToast(
-                                    Strings.fileDownloadFailed(errorReason(err)),
-                                    long = true,
+            if (uri == null || mode == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val remote = mode == PendingExportMode.RemoteDownload
+                if (remote) context.showToast(Strings.fileDownloading(fileName))
+                val result =
+                    withContext(Dispatchers.IO) {
+                        when (mode) {
+                            PendingExportMode.LocalFile ->
+                                FileExport.copyFileToUri(context, File(path), uri)
+                            PendingExportMode.TextContent ->
+                                FileExport.writeTextToUri(
+                                    context,
+                                    text
+                                        ?: return@withContext Result.failure(
+                                            IllegalStateException(Strings.chatSaveFailed()),
+                                        ),
+                                    uri,
                                 )
-                            }
+                            PendingExportMode.RemoteDownload ->
+                                downloadRemoteToUri(context, hub, backend, path, uri)
+                        }
                     }
-                }
-                PendingExportMode.TextContent -> {
-                    val text = textPayload ?: return@rememberLauncherForActivityResult
-                    scope.launch {
-                        val result =
-                            withContext(Dispatchers.IO) {
-                                FileExport.writeTextToUri(context, text, uri)
-                            }
-                        result
-                            .onSuccess { context.showToast(Strings.fileSavedLocally()) }
-                            .onFailure { err ->
-                                context.showToast(
-                                    Strings.fileDownloadFailed(errorReason(err)),
-                                    long = true,
-                                )
-                            }
+                result
+                    .onSuccess {
+                        context.showToast(
+                            if (remote) Strings.fileDownloadSaved(fileName)
+                            else Strings.fileSavedLocally(),
+                        )
                     }
-                }
-                PendingExportMode.RemoteDownload -> {
-                    scope.launch {
-                        context.showToast(Strings.fileDownloading(fileName))
-                        val result =
-                            withContext(Dispatchers.IO) {
-                                downloadRemoteToUri(context, hub, backend, remotePath, uri)
-                            }
-                        result
-                            .onSuccess { context.showToast(Strings.fileDownloadSaved(fileName)) }
-                            .onFailure { err ->
-                                context.showToast(
-                                    Strings.fileDownloadFailed(errorReason(err)),
-                                    long = true,
-                                )
-                            }
-                    }
-                }
+                    .onFailure(::failed)
             }
         }
+
+    fun launch(
+        mode: PendingExportMode,
+        name: String,
+        mime: String?,
+        path: String = "",
+        backend: String = "",
+        text: String? = null,
+    ) {
+        pendingMode = mode
+        pendingPath = path
+        pendingBackend = backend
+        pendingName = name
+        pendingTextRef = text
+        runCatching {
+            launcher.launch(
+                CreateTypedDocumentRequest(name, FileExport.normalizeMimeType(mime, name)),
+            )
+        }
+            .onFailure { err ->
+                clearPending()
+                failed(err)
+            }
+    }
 
     return remember(context, hub, scope, launcher) {
         FileExporter(
             context = context,
             scope = scope,
             onSaveLocalFile = { file, fileName, mime ->
-                val cleanName = FileExport.safeDownloadName(fileName, fallback = file.name)
-                val resolvedMime = FileExport.normalizeMimeType(mime, cleanName)
-                clearPending()
-                pendingMode = PendingExportMode.LocalFile.name
-                pendingLocalPath = file.absolutePath
-                pendingName = cleanName
-                pendingMime = resolvedMime
-                runCatching { launcher.launch(CreateTypedDocumentRequest(cleanName, resolvedMime)) }
-                    .onFailure { err ->
-                        clearPending()
-                        context.showToast(Strings.fileDownloadFailed(errorReason(err)), long = true)
-                    }
+                launch(
+                    PendingExportMode.LocalFile,
+                    FileExport.safeDownloadName(fileName, file.name),
+                    mime,
+                    file.absolutePath,
+                )
             },
             onSaveText = { text, fileName, mime ->
-                val cleanName = FileExport.safeDownloadName(fileName, fallback = "document.txt")
-                val resolvedMime = FileExport.normalizeMimeType(mime, cleanName)
-                clearPending()
-                pendingMode = PendingExportMode.TextContent.name
-                pendingName = cleanName
-                pendingMime = resolvedMime
-                pendingTextRef = text
-                runCatching { launcher.launch(CreateTypedDocumentRequest(cleanName, resolvedMime)) }
-                    .onFailure { err ->
-                        clearPending()
-                        context.showToast(Strings.fileDownloadFailed(errorReason(err)), long = true)
-                    }
+                launch(
+                    PendingExportMode.TextContent,
+                    FileExport.safeDownloadName(fileName, "document.txt"),
+                    mime,
+                    text = text,
+                )
             },
             onSaveRemoteFile = { backend, remotePath, fileName, mime ->
-                val cleanName = FileExport.safeDownloadName(fileName, fallback = "download")
-                val resolvedMime = FileExport.normalizeMimeType(mime, cleanName)
-                clearPending()
-                pendingMode = PendingExportMode.RemoteDownload.name
-                pendingBackend = backend
-                pendingRemotePath = remotePath
-                pendingName = cleanName
-                pendingMime = resolvedMime
-                runCatching { launcher.launch(CreateTypedDocumentRequest(cleanName, resolvedMime)) }
-                    .onFailure { err ->
-                        clearPending()
-                        context.showToast(Strings.fileDownloadFailed(errorReason(err)), long = true)
-                    }
+                launch(
+                    PendingExportMode.RemoteDownload,
+                    FileExport.safeDownloadName(fileName, "download"),
+                    mime,
+                    remotePath,
+                    backend,
+                )
             },
         )
     }

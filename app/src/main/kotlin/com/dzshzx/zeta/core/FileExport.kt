@@ -76,19 +76,9 @@ object FileExport {
         val out =
             resolver.openOutputStream(destUri)
                 ?: throw IllegalStateException("cannot open output stream for $destUri")
-        var total = 0L
         out.use { output ->
-            source.inputStream().use { input ->
-                val buf = ByteArray(BUFFER_BYTES)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read < 0) break
-                    output.write(buf, 0, read)
-                    total += read
-                }
-            }
+            source.inputStream().use { input -> input.copyTo(output, BUFFER_BYTES) }
         }
-        total
     }
 
     fun writeBytesToUri(context: Context, bytes: ByteArray, destUri: Uri): Result<Long> =

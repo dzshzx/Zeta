@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -94,7 +93,6 @@ class HubFileOps internal constructor(private val runtime: HubBridgeRuntime) {
         private const val READ_TIMEOUT_MS = 90_000L
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60_000L
         const val DEFAULT_TEXT_READ_BYTES = 4L * 1024 * 1024
-        const val MAX_HTML_OR_PDF_PREVIEW_BYTES = MAX_PREVIEW_FILE_BYTES
 
         internal fun parseStat(obj: JsonObject, fallbackPath: String): RemoteFileStat {
             val resolvedPath = obj.str("path").orEmpty().ifBlank { fallbackPath }

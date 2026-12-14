@@ -32,11 +32,9 @@ const fileDownloadTimeout = 30 * time.Minute
 // previewWebView 抽象沙盒 WebView，使生产端 *mygo.WebView 与无头测试替身共用导航拦截与销毁逻辑。
 type previewWebView interface {
 	Native() ui.NativeWebView
-	LoadURL(rawURL string) error
 	ReloadIgnoringCache()
 	OnWillNavigate(fn func(e *mygo.NavigateEvent)) (off func())
 	SetWindowOpenHandler(fn func(req mygo.WindowOpenRequest) *mygo.WindowOptions)
-	OnDidFinishLoad(fn func()) (off func())
 	OnDidFailLoad(fn func(err *mygo.LoadError)) (off func())
 	Destroy()
 }
@@ -52,10 +50,6 @@ func (r *realPreviewWebView) Native() ui.NativeWebView {
 	return r.wv
 }
 
-func (r *realPreviewWebView) LoadURL(rawURL string) error {
-	return r.wv.Page().LoadURL(rawURL)
-}
-
 func (r *realPreviewWebView) ReloadIgnoringCache() {
 	r.wv.Page().ReloadIgnoringCache()
 }
@@ -66,10 +60,6 @@ func (r *realPreviewWebView) OnWillNavigate(fn func(e *mygo.NavigateEvent)) func
 
 func (r *realPreviewWebView) SetWindowOpenHandler(fn func(req mygo.WindowOpenRequest) *mygo.WindowOptions) {
 	r.wv.Page().SetWindowOpenHandler(fn)
-}
-
-func (r *realPreviewWebView) OnDidFinishLoad(fn func()) func() {
-	return r.wv.Page().OnDidFinishLoad(fn)
 }
 
 func (r *realPreviewWebView) OnDidFailLoad(fn func(err *mygo.LoadError)) func() {
@@ -95,6 +85,7 @@ type webPreview struct {
 	failed  error
 
 	raw      []byte
+	source   string
 	chunks   []string
 	mode     int  // 0: 渲染预览，1: 源码（仅 HTML）
 	allowExt bool // 允许加载外部资源（仅 HTML 预览模式）
@@ -325,28 +316,11 @@ func (a *Page) openFileLink(p *chatPane, filePath string) {
 				a.openTextFile(p, targetName, targetPath, kind)
 			}
 
-		case coreapi.ArtifactHTML:
+		case coreapi.ArtifactHTML, coreapi.ArtifactPDF:
 			return func() {
-				if p != a.pane {
-					return
+				if p == a.pane {
+					a.openWebPreview(p, st.Kind, targetName, targetPath, st.Size)
 				}
-				if st.Size > hub.MaxPreviewFileBytes {
-					a.openDownloadConfirm(p, targetName, targetPath, st.Size, true)
-					return
-				}
-				a.openWebPreview(p, previewKindHTML, targetName, targetPath, st.Size)
-			}
-
-		case coreapi.ArtifactPDF:
-			return func() {
-				if p != a.pane {
-					return
-				}
-				if st.Size > hub.MaxPreviewFileBytes {
-					a.openDownloadConfirm(p, targetName, targetPath, st.Size, true)
-					return
-				}
-				a.openWebPreview(p, previewKindPDF, targetName, targetPath, st.Size)
 			}
 
 		default:
@@ -387,12 +361,20 @@ func (a *Page) newDocRenderer(p *chatPane) *chatview.Document {
 	return md
 }
 
-func (a *Page) openWebPreview(p *chatPane, kind previewKind, name, remotePath string, size int64) {
+func (a *Page) openWebPreview(p *chatPane, fileKind string, name, remotePath string, size int64) {
 	if p == nil || p.src == nil {
 		return
 	}
 	if name == "" {
 		name = remoteBaseName(remotePath)
+	}
+	if size > hub.MaxPreviewFileBytes {
+		a.openDownloadConfirm(p, name, remotePath, size, true)
+		return
+	}
+	kind := previewKindHTML
+	if fileKind == coreapi.ArtifactPDF {
+		kind = previewKindPDF
 	}
 	wp := &webPreview{
 		kind:    kind,
@@ -432,6 +414,12 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 		ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
 		data, err := files.ReadBytes(ctx, remotePath, hub.MaxPreviewFileBytes)
 		cancel()
+		var source string
+		var chunks []string
+		if err == nil && kind == previewKindHTML {
+			source = string(data)
+			chunks = textChunks(source)
+		}
 		return func() {
 			if wp.round != round || !paneHasWebPreview(p, wp) {
 				return
@@ -445,9 +433,7 @@ func (a *Page) loadWebPreview(p *chatPane, wp *webPreview) {
 			if wp.size <= 0 {
 				wp.size = int64(len(data))
 			}
-			if kind == previewKindHTML {
-				wp.chunks = textChunks(string(data))
-			}
+			wp.source, wp.chunks = source, chunks
 			a.mountPreviewWebView(p, wp, kind, name, remotePath, data, files)
 		}
 	})
@@ -507,6 +493,7 @@ func (wp *webPreview) close() {
 		wp.sess = nil
 	}
 	wp.raw = nil
+	wp.source = ""
 	wp.chunks = nil
 }
 
@@ -561,7 +548,7 @@ func (a *Page) webPreviewPage(c *ui.Context, p *chatPane, wp *webPreview) {
 						wrapped = !wrapped
 						a.setWrapLines(wrapped)
 					}
-					widget.CopyIconButton(c, &wp.copiedAt, locales.ChatCopyAll(), string(wp.raw), true)
+					widget.CopyIconButton(c, &wp.copiedAt, locales.ChatCopyAll(), wp.source, true)
 				}
 			}
 			if wp.path != "" {
@@ -662,9 +649,8 @@ func (a *Page) saveBytesToLocal(name string, data []byte, busy *bool) {
 	}
 	sys := a.sys
 	safeName := safeSaveFileName(name)
-	raw := slices.Clone(data)
 	a.run(func() {
-		savedPath, err := sys.SaveFile(locales.PreviewSaveDialogTitle(), safeName, fileFiltersForName(safeName), raw)
+		savedPath, err := sys.SaveFile(locales.PreviewSaveDialogTitle(), safeName, fileFiltersForName(safeName), data)
 		a.post(func() {
 			if busy != nil {
 				*busy = false
@@ -748,7 +734,7 @@ func (a *Page) openWebPreviewDefault(wp *webPreview) {
 	wp.busy = true
 	name := safeSaveFileName(wp.name)
 	key := "preview:" + wp.path + ":" + strconv.Itoa(len(wp.raw))
-	raw := slices.Clone(wp.raw)
+	raw := wp.raw
 	imgs := a.images
 	sys := a.sys
 	a.run(func() {

@@ -30,24 +30,15 @@ import (
 type fakePreviewWebView struct {
 	mu        sync.Mutex
 	opts      mygo.WebViewOptions
-	url       string
 	reloaded  int
 	destroyed int
 
 	willNav  func(*mygo.NavigateEvent)
 	winOpen  func(mygo.WindowOpenRequest) *mygo.WindowOptions
-	finish   func()
 	failLoad func(*mygo.LoadError)
 }
 
 func (f *fakePreviewWebView) Native() ui.NativeWebView { return nil }
-
-func (f *fakePreviewWebView) LoadURL(rawURL string) error {
-	f.mu.Lock()
-	f.url = rawURL
-	f.mu.Unlock()
-	return nil
-}
 
 func (f *fakePreviewWebView) ReloadIgnoringCache() {
 	f.mu.Lock()
@@ -72,17 +63,6 @@ func (f *fakePreviewWebView) SetWindowOpenHandler(fn func(req mygo.WindowOpenReq
 	f.mu.Unlock()
 }
 
-func (f *fakePreviewWebView) OnDidFinishLoad(fn func()) func() {
-	f.mu.Lock()
-	f.finish = fn
-	f.mu.Unlock()
-	return func() {
-		f.mu.Lock()
-		f.finish = nil
-		f.mu.Unlock()
-	}
-}
-
 func (f *fakePreviewWebView) OnDidFailLoad(fn func(err *mygo.LoadError)) func() {
 	f.mu.Lock()
 	f.failLoad = fn
@@ -100,10 +80,10 @@ func (f *fakePreviewWebView) Destroy() {
 	f.mu.Unlock()
 }
 
-func (f *fakePreviewWebView) snapshot() (reloaded, destroyed int, url string) {
+func (f *fakePreviewWebView) snapshot() (reloaded, destroyed int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.reloaded, f.destroyed, f.url
+	return f.reloaded, f.destroyed
 }
 
 func (f *fakePreviewWebView) triggerNavigate(rawURL string, user bool) *mygo.NavigateEvent {
@@ -376,7 +356,7 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 	var mu sync.Mutex
 	var webViews []*fakePreviewWebView
 	f.app.newWebView = func(opts mygo.WebViewOptions) (previewWebView, error) {
-		wv := &fakePreviewWebView{opts: opts, url: opts.URL}
+		wv := &fakePreviewWebView{opts: opts}
 		mu.Lock()
 		webViews = append(webViews, wv)
 		mu.Unlock()
@@ -442,7 +422,7 @@ func TestFileLinkRoutingAndDownloadConfirmation(t *testing.T) {
 	})
 	f.tt.Key(0, ui.KeyEscape)
 	waitFor(t, f, func() bool { return f.app.viewer == nil })
-	if _, destroyed, _ := webViews[0].snapshot(); destroyed != 1 {
+	if _, destroyed := webViews[0].snapshot(); destroyed != 1 {
 		t.Fatalf("关闭复杂 SVG 看大图后 WebView 应销毁，destroyed=%d", destroyed)
 	}
 
@@ -546,7 +526,7 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 		if !opts.Page.Untrusted || !opts.Page.ZoomControl || !opts.Page.PinchZoom {
 			return nil, fmt.Errorf("unexpected webview options: %+v", opts.Page)
 		}
-		v := &fakePreviewWebView{opts: opts, url: opts.URL}
+		v := &fakePreviewWebView{opts: opts}
 		mu.Lock()
 		wv = v
 		mu.Unlock()
@@ -575,7 +555,7 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 	if !sub.sess.AllowExternal() {
 		t.Fatal("开启外部资源开关后会话策略未放宽")
 	}
-	if reloaded, _, _ := wv.snapshot(); reloaded != 1 {
+	if reloaded, _ := wv.snapshot(); reloaded != 1 {
 		t.Fatalf("切换外部资源开关后应触发 ReloadIgnoringCache，reloaded=%d", reloaded)
 	}
 
@@ -623,7 +603,7 @@ func TestHTMLPreviewModeToggleExternalCSPNavAndLifecycle(t *testing.T) {
 	sessURL := sub.sess.url
 	f.click(t, "返回")
 	f.tt.Frame()
-	if _, destroyed, _ := wv.snapshot(); destroyed != 1 {
+	if _, destroyed := wv.snapshot(); destroyed != 1 {
 		t.Fatalf("退出预览子页后 WebView 应立即销毁，destroyed=%d", destroyed)
 	}
 	if _, err := http.Get(sessURL); err == nil {

@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.hub.RemoteFileStat
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -29,20 +28,24 @@ sealed interface FileOpenAction {
 }
 
 fun classifyFileClickAction(stat: RemoteFileStat): FileOpenAction {
-    if (stat.isDir) return FileOpenAction.Directory
-    return when (stat.kind.lowercase()) {
+    return if (stat.isDir) FileOpenAction.Directory
+    else classifyFileClickAction(stat.kind, stat.size)
+}
+
+internal fun classifyFileClickAction(kind: String, size: Long): FileOpenAction {
+    return when (kind.lowercase()) {
         ArtifactKind.IMAGE,
         ArtifactKind.SVG -> FileOpenAction.Image
         ArtifactKind.MARKDOWN,
         ArtifactKind.TEXT -> FileOpenAction.Document
         ArtifactKind.HTML ->
-            if (stat.size <= MAX_PREVIEW_FILE_BYTES) {
+            if (size <= MAX_PREVIEW_FILE_BYTES) {
                 FileOpenAction.Html
             } else {
                 FileOpenAction.ConfirmDownload(tooLargeForPreview = true)
             }
         ArtifactKind.PDF ->
-            if (stat.size <= MAX_PREVIEW_FILE_BYTES) {
+            if (size <= MAX_PREVIEW_FILE_BYTES) {
                 FileOpenAction.Pdf
             } else {
                 FileOpenAction.ConfirmDownload(tooLargeForPreview = true)
@@ -179,7 +182,7 @@ object PreviewFileCache {
     private const val MAX_TOTAL_BYTES = 150L * 1024 * 1024
     private const val TEMP_SUFFIX = ".tmp"
 
-    private val keyLocks = ConcurrentHashMap<String, ReentrantLock>()
+    private val keyLocks = Array(64) { ReentrantLock() }
 
     fun cacheDir(context: Context): File = File(context.cacheDir, DIR_NAME)
 
@@ -196,9 +199,6 @@ object PreviewFileCache {
         val ext = safeExtensionOf(path)
         return if (ext.isNotEmpty()) "$hex.$ext" else hex
     }
-
-    fun cacheFile(dir: File, backend: String, path: String, mtime: Long, size: Long): File =
-        File(dir, cacheKey(backend, path, mtime, size))
 
     fun getOrDownload(
         context: Context,
@@ -229,7 +229,7 @@ object PreviewFileCache {
         limitBytes: Long = 0L,
     ): Result<File> {
         val key = cacheKey(backend, path, mtime, size)
-        val lock = keyLocks.computeIfAbsent(key) { ReentrantLock() }
+        val lock = keyLocks[key.hashCode().mod(keyLocks.size)]
         return lock.withLock {
             runCatching {
                 cacheDir.mkdirs()

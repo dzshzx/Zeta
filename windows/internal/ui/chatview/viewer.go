@@ -43,9 +43,8 @@ type Viewer struct {
 	outs    map[string]*dragFile
 	offered transfer.Data
 	// 复杂 SVG 时可选挂载的沙盒 WebView（退场、翻页或销毁看大图时立即销毁）。
-	webKey    string
-	web       ViewerWebView
-	webFailed bool
+	webKey string
+	web    ViewerWebView
 }
 
 type tap struct {
@@ -106,7 +105,6 @@ func (v *Viewer) destroyWeb() {
 		v.web = nil
 	}
 	v.webKey = ""
-	v.webFailed = false
 }
 
 func (v *Viewer) close() {
@@ -193,11 +191,7 @@ func (v *Viewer) View(c *ui.Context) bool {
 			if v.from.NewSVGWebView != nil && len(s.svgData) > 0 {
 				if wv, err := v.from.NewSVGWebView(s.svgData); err == nil && wv != nil {
 					v.web = wv
-				} else {
-					v.webFailed = true
 				}
-			} else {
-				v.webFailed = true
 			}
 		}
 		page = page.Modal().Role(ui.RoleDialog).Label(locales.ChatViewer()).Opacity(f.reveal).IgnoreInput(v.motion.closing)
