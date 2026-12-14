@@ -63,9 +63,9 @@ func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID 
 	if tr.failed || taskID == "" || taskID == tr.backgroundID {
 		return
 	}
-	// 实时回执可能早于记录落盘。已认领的任务结束后也不能再配给同参数的新命令。
+	// 已结束的任务号可被新调用明确复用，仍在运行的任务不能重复登记。
 	s := &b.swarmOutputs
-	if s.commandIDs[taskID] || b.activeTasks[taskID] != nil {
+	if b.activeTasks[taskID] != nil {
 		return
 	}
 	if s.commandIDs == nil {
@@ -188,6 +188,13 @@ func (b *bridge) discoverBackgroundCommands() {
 				continue
 			}
 			if taskID := agystore.ParseBgCommandID(out); strings.HasPrefix(taskID, sid+"/task-") {
+				if s.commandIDs[taskID] {
+					// 已经从实时流登记过的回执可能刚落盘。仅按参数匹配时不能再认领。
+					if _, exact, found := tail.FindAfter("", id, nil, s.minStep, s.claimed); !found || exact != step {
+						s.claimStep(step)
+						continue
+					}
+				}
 				s.claimStep(step)
 				b.settleBackgroundCommand(id, tr, taskID)
 			}
