@@ -63,14 +63,20 @@ func TestSpeedSentOnStartAndLive(t *testing.T) {
 }
 
 func TestSpeedNotChosenFollowsReported(t *testing.T) {
-	h := codexChat(t, "priority")
-	wantSpeed(t, h, "priority")
+	h := codexChat(t, "ultrafast")
+	wantSpeed(t, h, "ultrafast")
+	if got := h.state(1, "speed_inherited"); got != true {
+		t.Fatalf("新对话应标记继承的默认 Ultrafast：%v", got)
+	}
 	c, l := h.startCodex()
 	if got := speedRequests(l); len(got) != 0 {
 		t.Fatalf("没选过不该下发：%v", got)
 	}
-	answerSettings(h, c, l, `{"serviceTier":"ultrafast"}`)
-	wantSpeed(t, h, "ultrafast")
+	answerSettings(h, c, l, `{"serviceTier":"priority"}`)
+	wantSpeed(t, h, "priority")
+	if got := h.state(1, "speed_inherited"); got != false {
+		t.Fatalf("进程已报告实际速度，不需要再按模型退档：%v", got)
+	}
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "low"})
 	answerSettings(h, c, l, `{"serviceTier":"flex"}`)
 	wantSpeed(t, h, sessionproto.SpeedStandard)

@@ -120,15 +120,24 @@ func TestSpeedKeptForHiddenAndUnlistedModels(t *testing.T) {
 	}
 }
 
-// 配置里默认 Ultrafast、新对话先用不支持的模型：Codex 打开会话时不报这一档，却仍记着。
-// 不支持时明说标准，换到支持的模型照配置来，报的和跑的始终一致。
+// 新对话按默认 Ultrafast 逐档退档，换到支持的模型时恢复；界面显示和开轮请求用同一档。
 func TestConfiguredSpeedFollowsModel(t *testing.T) {
-	h, turnSpeed := newConfiguredSpeedHarness(t, bridgekit.Options{}, "fast-only", "", map[string]any{"service_tier": "ultrafast"})
-	for _, step := range []struct{ model, want string }{{"fast-only", "default"}, {"both", "ultrafast"}, {"fast-only", "default"}} {
-		h.control("set_model", map[string]any{"model": step.model})
-		if applied, sent := h.appliedSpeed(), turnSpeed(); applied != step.want || sent != step.want {
-			t.Fatalf("模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
-		}
+	for _, reported := range []string{"", "default"} {
+		t.Run(fmt.Sprintf("thread=%q", reported), func(t *testing.T) {
+			h, turnSpeed := newConfiguredSpeedHarness(t, bridgekit.Options{}, "fast-only", reported, map[string]any{"service_tier": "ultrafast"})
+			for _, step := range []struct{ model, want string }{
+				{"fast-only", "priority"}, {"both", "ultrafast"}, {"plain", "default"}, {"fast-only", "priority"},
+			} {
+				h.control("set_model", map[string]any{"model": step.model})
+				if applied, sent := h.appliedSpeed(), turnSpeed(); applied != step.want || sent != step.want {
+					t.Fatalf("模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
+				}
+			}
+			h.setSpeed("ultrafast")
+			if applied, sent := h.appliedSpeed(), turnSpeed(); applied != "default" || sent != "default" {
+				t.Fatalf("手动选择不支持的档位时报的是 %v、带的是 %v，应为标准", applied, sent)
+			}
+		})
 	}
 }
 

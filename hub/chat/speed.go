@@ -1,15 +1,13 @@
 package chat
 
 import (
-	"slices"
-
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 // SpeedSpec 是跨端共用的速度档选择器投影。Choices 为空时不给选：工具没有速度档、走中转，或当前模型、套餐只有标准。
 type SpeedSpec struct {
-	// Active 是实际生效的那一档；当前模型不支持对话选的那一档时是标准
+	// Active 是当前模型实际使用的速度档。
 	Active  string       `json:"active"`
 	Choices []MenuChoice `json:"choices"`
 }
@@ -41,11 +39,10 @@ func BuildSpeedSpec(s State, listed bool, fallbackModel string, lists ...[]Model
 	if len(tiers) == 0 {
 		return SpeedSpec{}
 	}
-	spec := SpeedSpec{Active: sessionproto.SpeedStandard, Choices: speedChoices(tiers)}
-	if slices.Contains(tiers, *s.Speed) {
-		spec.Active = *s.Speed
+	return SpeedSpec{
+		Active:  sessionproto.SpeedForModel(*s.Speed, tiers, s.SpeedInherited),
+		Choices: speedChoices(tiers),
 	}
-	return spec
 }
 
 func speedChoices(tiers []string) []MenuChoice {
@@ -74,7 +71,7 @@ func speedTiersIn(model string, lists [][]ModelOption) []string {
 	return nil
 }
 
-// DefaultSpeedChoices 是设置页「默认速度」的选项：标准，和 models 里任一模型能用的各档（选的那档只对支持它的模型生效）。没有模型能用标准以外的档位时为 nil。
+// DefaultSpeedChoices 是设置页「默认速度」的选项：标准，和 models 里任一模型能用的各档。没有模型能用标准以外的档位时为 nil。
 func DefaultSpeedChoices(models []ModelChoice) []MenuChoice {
 	return speedChoices(speedTiersUnion(models, func(m ModelChoice) []string { return m.SpeedTiers }))
 }
