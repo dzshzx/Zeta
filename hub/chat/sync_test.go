@@ -9,6 +9,29 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
+func TestStatePushRejectsInvalidCursorAndReplacesFields(t *testing.T) {
+	client := NewClient(nil, nil)
+	c := newConversation(client, "w", Spec{}, "", 0)
+	client.convs[c.name] = c
+	send := func(body string) {
+		t.Helper()
+		if !client.Handle([]byte(`{"type":"conv.state","conv":"w",` + body + `}`)) {
+			t.Fatal("未识别对话推送")
+		}
+	}
+	send(`"full":true,"session":"s","model":"old","busy":true,"mode":{"user":"x","process":"y"}`)
+	for _, bad := range []string{`"full":1`, `"items_sync":true`, `"items_epoch":{}`, `"items_digest":[]`, `"items_prev_digest":4`} {
+		send(`"session":"bad",` + bad)
+		if c.state.Session != "s" {
+			t.Fatalf("错误的游标污染了状态 %s", bad)
+		}
+	}
+	send(`"model":null,"busy":false,"mode":{"user":"z"}`)
+	if c.state.Session != "s" || c.state.Model != nil || c.state.Busy || c.state.Mode != (Mode{User: "z"}) {
+		t.Fatal("没有区分缺失字段、空值和整体替换")
+	}
+}
+
 func TestSyncCursorAndSnapshotLifecycle(t *testing.T) {
 	link := &fakeLink{results: map[string]string{}, errs: map[string]error{}}
 	client := NewClient(link, func() {})
