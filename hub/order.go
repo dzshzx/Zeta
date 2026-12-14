@@ -45,14 +45,7 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 	}
 	batch := h.applyRankChanges(changes)
 	if crossGroup {
-		h.setPinned(s, targetPinned, false, func() {
-			batch.commit(h, failed)
-		}, func(err error) {
-			batch.revert(h)
-			if failed != nil {
-				failed(err)
-			}
-		})
+		batch.setPinned(h, s, targetPinned, false, failed)
 		return true
 	}
 	batch.commit(h, failed)
@@ -65,7 +58,11 @@ type pendingRank struct {
 	last *rankWrite
 }
 
+// rankPin 是这次跨组操作和等它完成的组内拖动所依赖的置顶结果。
+type rankPin struct{ rejected bool }
+
 type rankWrite struct {
+	pin      *rankPin
 	rank     float64
 	rev      uint64
 	position *pendingRank
@@ -108,12 +105,31 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 			h.pendingRanks[key] = pr
 		}
 		w := &rankWrite{rank: c.rank, position: pr, prev: pr.last}
+		if w.prev != nil && w.prev.pin != nil && !w.prev.pin.rejected {
+			w.pin = w.prev.pin
+		}
 		pr.last = w
 		b.writes[key] = w
 		b.moved = append(b.moved, c.s)
 		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
 	}
 	return b
+}
+
+func (b rankBatch) setPinned(h *Hub, s hostlink.Session, pinned, unarchive bool, failed func(error)) {
+	pin := &rankPin{}
+	if w := b.writes[Key(s)]; w != nil {
+		w.pin = pin
+	}
+	h.setPinned(s, pinned, unarchive, func() {
+		b.commit(h, failed)
+	}, func(err error) {
+		pin.rejected = true
+		b.revert(h)
+		if failed != nil {
+			failed(err)
+		}
+	})
 }
 
 func (b rankBatch) commit(h *Hub, failed func(error)) {
@@ -315,10 +331,10 @@ func (h *Hub) writeRanks(moved []hostlink.Session, writes map[string]*rankWrite,
 	moved = slices.DeleteFunc(slices.Clone(moved), func(s hostlink.Session) bool {
 		key := Key(s)
 		w := writes[key]
-		if h.pendingRanks[key] == w.position {
+		if h.pendingRanks[key] == w.position && (w.pin == nil || !w.pin.rejected) {
 			return false
 		}
-		// 排队期间会话已被删除或主机换了连接目标。
+		// 排队时会话被删、设备换了目标，或落点所属的置顶操作失败。
 		h.finishRank(s, w, false)
 		return true
 	})
