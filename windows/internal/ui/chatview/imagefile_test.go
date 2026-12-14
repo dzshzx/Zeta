@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -52,31 +53,48 @@ func (f *fakeFiles) Save(data []byte, name string) (string, error) {
 }
 
 func (f *fakeFiles) Temp(key, name string, data func() ([]byte, error)) (string, error) {
-	f.mu.Lock()
-	path, ok := f.temps[key]
-	f.mu.Unlock()
-	if ok {
-		return path, nil
-	}
 	if f.gate != nil {
 		<-f.gate
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if path, ok := f.temps[key]; ok {
+		return path, nil
 	}
 	b, err := data()
 	if err != nil {
 		return "", err
 	}
-	path = filepath.Join(f.dir, "temp", name)
+	// 预写与保存可以并发。每个键独占目录，写完后才允许其他操作读取。
+	path := filepath.Join(f.dir, "temp", strconv.Itoa(len(f.temps)), name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(path, b, 0o644); err != nil {
 		return "", err
 	}
-	f.mu.Lock()
 	f.temps[key] = path
-	f.mu.Unlock()
-	f.note("temp " + path)
+	f.log = append(f.log, "temp "+path)
 	return path, nil
+}
+
+// 不同会话图片的导出名可能在同一秒内相同。翻页预写第二张时，第一张仍可复制、保存和拖出。
+func TestViewerTempKeepsImagesWithSameName(t *testing.T) {
+	files := newFakeFiles(t)
+	const name = "Zeta_20261214_185809.png"
+	first, err := files.Temp("one", name, func() ([]byte, error) { return []byte("one"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := files.Temp("two", name, func() ([]byte, error) { return []byte("two"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, want string }{{first, "one"}, {second, "two"}} {
+		if data, err := os.ReadFile(tc.path); err != nil || string(data) != tc.want || filepath.Base(tc.path) != name {
+			t.Fatalf("翻页后 %s 的内容为 %q，预期 %q，错误 %v", tc.path, data, tc.want, err)
+		}
+	}
 }
 
 func (f *fakeFiles) Open(path string) error {
@@ -501,13 +519,13 @@ func TestViewerLoadedImageFetchedOnce(t *testing.T) {
 	settleImages(ch, tt)
 	v := w.v
 	key := ch.scopedImageKey(ch.items[0].Images[0])
+	waitFor(t, tt, func() bool { d := v.outs[key]; return d != nil && d.ready() != "" })
 	files.mu.Lock()
 	path := files.temps[key]
 	files.mu.Unlock()
 	if path == "" {
 		t.Fatal("查看器的预写文件没有使用会话图片键")
 	}
-	waitFor(t, tt, func() bool { d := v.outs[key]; return d != nil && d.ready() != "" })
 	tt.Key(ui.Cmd, ui.KeyC)
 	waitText(t, tt, "已复制图片")
 	tt.Key(ui.Cmd, ui.KeyS)
