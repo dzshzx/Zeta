@@ -15,10 +15,9 @@ import (
 
 // 共用 mygo 的选区导出，原生复制与引用都能取到公式和代码原文。正文仍交给拖选滚动容器。
 func (ch *Chat) answerContent(build func() ui.Element) {
-	c := ui.Current()
 	ch.selectableContent(func() ui.Element {
 		port := ui.Column().Style(s.Width(s.Fill)).Selectable().CopyData(markdown.CopyData)
-		copyMD := func() { c.WriteClipboard(markdown.CopyMarkdown(port.SelectedTexts())) }
+		copyMD := func() { CopyMarkdown(markdown.CopyMarkdown(port.SelectedTexts())) }
 		port.ContextMenu(func(m *ui.Menu) {
 			m.EditItems()
 			m.Item(locales.ComposerCopyMarkdown()).OnClick(copyMD)

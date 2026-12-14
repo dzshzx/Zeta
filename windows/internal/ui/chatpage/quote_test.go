@@ -291,3 +291,33 @@ func (f *chatFixture) quoteLastRune(t *testing.T, r ui.Rect) string {
 	}
 	return copied
 }
+
+func TestQuoteFullAnswerKeepsImageSource(t *testing.T) {
+	for _, prefix := range []string{"", "看图 "} {
+		f := newChatFixture(t)
+		f.newChat(t)
+		text := prefix + "![图](/tmp/diagram.png)"
+		f.pushItems(`[{"kind":"answer","id":"a","text":"` + text + `","answer_images":{"text":"` + prefix + `","groups":[[{"kind":"file","path":"/tmp/diagram.png","version":"k1-9"}]]}}]`)
+		f.click(t, locales.ChatQuoteAnswer())
+		if got := f.app.pane.draft; got != "> "+text+"\n" {
+			t.Errorf("原回答 %q，引用后 %q", text, got)
+		}
+	}
+}
+
+func TestCopyMarkdownSelectionBackToComposer(t *testing.T) {
+	const src = "这里有 **需要强调的文字**。"
+	f := selectAnswerStart(t, src, "需要强调")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
+	plain := f.tt.Clipboard()
+	md, err := f.tt.ClipboardData().Read(transfer.Markdown)
+	if err != nil || string(md) != plain || !strings.Contains(plain, "**需要强调的文字**") {
+		t.Fatalf("剪贴板纯文本 %q，Markdown %q，错误 %v", plain, md, err)
+	}
+	f.click(t, locales.ComposerMessage())
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	if got := f.app.pane.input.visible; !strings.Contains(got, "需要强调的文字") || strings.Contains(got, "**") {
+		t.Fatalf("粘贴未还原加粗 %q", got)
+	}
+}

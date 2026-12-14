@@ -3,6 +3,7 @@ package chatpage
 import (
 	"crypto/rand"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -90,16 +91,24 @@ func copyDraft(all richtext.Text, start, end int) transfer.Data {
 	t := draftSelection(all, start, end)
 	// 只复制代码时，终端和代码编辑器应拿到选中的代码，不带围栏。
 	code, table := true, true
-	hasTable := false
+	hasTable, folded := false, false
 	for _, p := range t.Paragraphs() {
 		code = code && p.Style.CodeBlock
 		table = table && p.Style.Row != richtext.NoRow
 		hasTable = hasTable || p.Style.Row != richtext.NoRow
 		for _, r := range p.Runs {
 			if r.Attributes.Attachment != nil {
-				return transfer.TextData(draftText(t, true))
+				folded = true
+				break
 			}
 		}
+	}
+	if folded {
+		// 保持编辑器内的折叠状态，只在导出时还原正文。纯代码不能让 Markdown 序列化补上围栏。
+		if code {
+			t = t.FormatParagraphs(0, t.Len(), func(st *richtext.ParagraphStyle) { *st = richtext.ParagraphStyle{} })
+		}
+		return transfer.TextData(draftText(t, true))
 	}
 	var plain, markup string
 	switch {
@@ -148,21 +157,33 @@ func pasteFormats(data transfer.Data) (plain, md, html string) {
 	return plain, md, clipString(data, transfer.HTML)
 }
 
-func (a *Page) pasteDraft(p *chatPane, svc ui.Clipboard, literal bool) {
+type pasteClipboard interface {
+	Text() string
+	Formats() []transfer.Format
+	Data(...transfer.Format) transfer.Data
+}
+
+func (a *Page) pasteDraft(p *chatPane, svc pasteClipboard, literal bool) {
 	d := &p.input.doc
 	if literal {
 		pasteText(d, svc.Text())
 		return
 	}
-	data := svc.Data(transfer.Text, transfer.HTML, transfer.Markdown, transfer.FileList, transfer.PNG, vscodeData)
-	if len(data.Items()) == 0 {
-		// 部分程序在系统里声明了损坏的 HTML 或位图，回退到可读的正文。
-		pasteText(d, svc.Text())
-		return
+	// Windows 读取一组格式时，损坏的 HTML 会使整组读取失败。文件单独取，图片只在没有可用正文时取。
+	formats := svc.Formats()
+	if slices.Contains(formats, transfer.FileList) {
+		if paths, err := svc.Data(transfer.FileList).Files(); err == nil && len(paths) > 0 {
+			a.addPaths(p, paths)
+			return
+		}
 	}
+	data := svc.Data(transfer.Text, transfer.HTML, transfer.Markdown, vscodeData)
 	plain, md, html := pasteFormats(data)
+	if len(data.Items()) == 0 {
+		plain = svc.Text()
+	}
 	rich, image := readDraftHTML(html, plain)
-	if a.pasteAttachments(p, data, image) {
+	if image && slices.Contains(formats, transfer.PNG) && a.pasteImage(p, svc.Data(transfer.PNG)) {
 		return
 	}
 	start, end := selected(d)

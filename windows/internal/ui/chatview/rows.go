@@ -94,7 +94,7 @@ func (ch *Chat) answerBlock(it items.Item, row int) {
 				ui.Show(viewstate.Bind(func() bool { return ch.Quote != nil }), func() {
 					widget.FlatButtonTip(widget.IconAsk, locales.ChatQuoteAnswer(), widget.FlatMD, widget.FlatIconMD, 6).KeepFocus().OnClick(viewstate.Action(func() {
 						if ch.Quote != nil {
-							ch.Quote(strings.Trim(shown.Text, "\r\n"))
+							ch.Quote(strings.Trim(it.Text, "\r\n"))
 						}
 					}))
 				})

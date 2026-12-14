@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"encoding/json"
+	"errors"
 	"image/color"
 	"strings"
 	"testing"
@@ -254,6 +255,9 @@ func TestDraftClipboardMenu(t *testing.T) {
 	open("复制为 Markdown")
 	if got := f.tt.Clipboard(); got != "**原文**" {
 		t.Fatalf("复制 Markdown 得到 %q", got)
+	}
+	if md, err := f.tt.ClipboardData().Read(transfer.Markdown); err != nil || string(md) != "**原文**" {
+		t.Fatalf("草稿菜单没有提供 Markdown 格式 %q，错误 %v", md, err)
 	}
 	f.tt.SetClipboardData(webClip("纯文本", "<a href='https://example.org/'>纯文本</a>"))
 	open("粘贴为纯文本")
@@ -565,4 +569,69 @@ func TestDraftClipboardMixedTable(t *testing.T) {
 	}
 	f.tt.Key(0, ui.KeyEnter)
 	f.checkSentDraft(t, before)
+}
+
+func TestDraftClipboardFoldedCodeCopy(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.SetClipboardData(webClip("x", "<pre>x</pre>"))
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	raw := strings.Repeat("  print('测试')\n", 500)
+	f.tt.SetClipboard(raw)
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	d := &f.app.pane.input.doc
+	if d.Text().Len() != 1 || !d.Text().ParagraphStyleAt(0).CodeBlock {
+		t.Fatal("代码粘贴没有折叠")
+	}
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	if got := f.tt.Clipboard(); got != raw {
+		t.Fatalf("复制代码 %d 字节，开头 %q，期望 %d 字节原文", len(got), got[:min(12, len(got))], len(raw))
+	}
+	if d.Text().Len() != 1 {
+		t.Fatal("复制不应展开原始编辑器中的代码")
+	}
+}
+
+// 模拟 Windows 上 mygo 的整批读取。任一请求的格式损坏时，只会退回纯文本。
+type windowsPaste struct{ data transfer.Data }
+
+func (c windowsPaste) Text() string               { return clipString(c.data, transfer.Text) }
+func (c windowsPaste) Formats() []transfer.Format { return c.data.Formats() }
+func (c windowsPaste) Data(formats ...transfer.Format) transfer.Data {
+	if data, err := c.data.Materialize(formats); err == nil {
+		return data
+	}
+	if plain := c.Text(); plain != "" {
+		return transfer.TextData(plain)
+	}
+	return transfer.Data{}
+}
+
+func TestDraftClipboardBrokenHTMLKeepsAttachments(t *testing.T) {
+	files, err := transfer.FileData(localFiles(t)["需求说明.pdf"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, plain string
+		rep         transfer.Representation
+	}{
+		{"图片", "", transfer.Bytes(transfer.PNG, testImagePNG(t))},
+		{"文件", "文件说明", transfer.Bytes(transfer.FileList, []byte(clipString(files, transfer.FileList)))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChatFixture(t)
+			f.newChat(t)
+			broken := transfer.Lazy(transfer.HTML, func() ([]byte, error) { return nil, errors.New("HTML 数据不完整") })
+			clip := windowsPaste{transfer.New(transfer.NewItem(tc.rep, transfer.Bytes(transfer.Text, []byte(tc.plain)), broken))}
+			p := f.app.pane
+			f.app.pasteDraft(p, clip, false)
+			tester.Refresh(f.tt)
+			if len(f.devices.Uploaded()) != 1 || p.draft != "" {
+				t.Fatalf("有效附件没有粘贴，上传 %d 次，正文 %q", len(f.devices.Uploaded()), p.draft)
+			}
+		})
+	}
 }

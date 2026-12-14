@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/style"
@@ -62,7 +63,7 @@ func (a *Page) draftField(p *chatPane, ready func() bool, line float32) (ui.Elem
 			m.Separator()
 			m.Item(locales.ComposerPastePlain()).Shortcut(ui.Cmd|ui.Shift, ui.KeyV).OnClick(viewstate.Action(func() { a.draftCommand(p, svc, "pasteAndMatchStyle") }))
 			if start, end := selected(d); start < end {
-				m.Item(locales.ComposerCopyMarkdown()).OnClick(func() { svc.SetText(promptText(draftSelection(d.Text(), start, end))) })
+				m.Item(locales.ComposerCopyMarkdown()).OnClick(func() { chatview.CopyMarkdown(promptText(draftSelection(d.Text(), start, end))) })
 			}
 		},
 		OnChange: func() {
