@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 // Earlier 是还没载入的更早记录的情况：长对话打开时只载入最近的一段，往上翻到顶时再接上更早的。
@@ -96,12 +97,12 @@ type Chat struct {
 	Now func() time.Time
 	// 主对话提供提问格式、编辑和引用。UserMenu 与 Actions 处理右键菜单和轮末的操作排。
 	// later 是这条提问之后还有几轮，0 表示最后一轮。
-	PromptMarkdown func(text string) string // 可还原格式的提问，返回空串时保留原文
-	EditUser       func(user items.Item, later int)
-	Quote          func(text string) // 主对话输入框可以接收引用时设置
-	UserMenu       func(c *ui.Context, m *ui.Menu, user items.Item, later int)
-	Actions        func(c *ui.Context, user items.Item, later int)
-	Editing        string
+	FormatPrompt func(text string) richtext.Text // 提问可以无损恢复时的排版，空值表示使用原文
+	EditUser     func(user items.Item, later int)
+	Quote        func(text string) // 主对话输入框可以接收引用时设置
+	UserMenu     func(c *ui.Context, m *ui.Menu, user items.Item, later int)
+	Actions      func(c *ui.Context, user items.Item, later int)
+	Editing      string
 	// Header 画在第一条上面，和条目一起滚动（没有条目时也画）；「更早的记录」画在它下面。Footer 画在最后一条下面。
 	// Framed：条目连成一张卡片，只有第一段画上面的圆角、最后一段画下面的圆角（Footer 也在卡片里）。
 	// Width 是内容最宽多少，没设时是 ContentWidth。子代理页用它们在步骤上面画概要、把步骤装进卡片。
