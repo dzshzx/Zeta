@@ -261,6 +261,47 @@ func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
 	}
 }
 
+func TestRepeatedBackgroundCommandDoesNotClaimPreviousReceipt(t *testing.T) {
+	for _, finished := range []bool{false, true} {
+		var out, acp bytes.Buffer
+		b := newTestBridge(&out, &acp)
+		b.agyDir = t.TempDir()
+		b.curStream = b.newTurnStream()
+		sid := b.SessionID()
+		first, second := sid+"/task-1", sid+"/task-2"
+		path := agystore.TranscriptPath(b.agyDir, sid)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		log := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"sleep 2\""}}]}
+{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + first + `"}
+`
+		if err := os.WriteFile(path, []byte(log), 0600); err != nil {
+			t.Fatal(err)
+		}
+		start := func(call string) {
+			b.onToolUpdate(json.RawMessage(`{"toolCallId":"` + call + `","name":"run_command","status":"in_progress","rawInput":{"CommandLine":"sleep 2"}}`))
+		}
+		finish := func(call, task string) {
+			b.onToolUpdate(json.RawMessage(`{"toolCallId":"` + call + `","name":"run_command","status":"completed","rawOutput":{"output":"Tool is running as a background task with task id: ` + task + `"}}`))
+		}
+		start("cmd1")
+		finish("cmd1", first)
+		if finished {
+			b.finishActiveTask(first, "completed", "")
+		}
+		start("cmd2")
+		b.discoverBackgroundCommands()
+		if tr := b.curStream.tools["cmd2"]; tr.backgroundID != "" || (finished && b.activeTasks[first] != nil) {
+			t.Fatal("旧回执被同参数的新命令认领")
+		}
+		finish("cmd2", second)
+		if b.activeTasks[second] == nil || b.curStream.tools["cmd2"].backgroundID != second {
+			t.Fatal("新命令的实时回执丢失")
+		}
+	}
+}
+
 func TestManageTaskCompletionOrder(t *testing.T) {
 	for _, tc := range []struct{ name, receipt, code, want string }{
 		{"natural", "Skipped killing", "0", "completed"},
