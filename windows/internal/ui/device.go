@@ -31,6 +31,7 @@ type toolEditState struct {
 }
 
 type editing struct {
+	generation uint64                    // 每次进入设备页都换一代，拒绝上次检查连接的回包。
 	loaded     bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
 	tool       string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
 	tools      map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
@@ -65,7 +66,7 @@ func (e *editing) toolState(tool string) *toolEditState {
 
 func (a *App) startEditing() {
 	x, _ := a.hub.Host(a.device)
-	a.edit = editing{name: x.CustomName}
+	a.edit = editing{generation: a.edit.generation + 1, name: x.CustomName}
 	a.acct = nil
 	a.startDeviceConfig(x)
 }
@@ -395,12 +396,15 @@ func (a *App) save(x sshlink.Host) {
 }
 
 func (a *App) changeKey(x sshlink.Host, key string) {
+	generation := a.edit.generation
 	a.edit.changing = true
 	name := keyLabel(key)
 	a.async(func() func() {
 		f, err := a.hub.Probe(x.Target, x.HostKey, key)
 		return func() {
-			a.edit.changing = false
+			if a.edit.generation == generation {
+				a.edit.changing = false
+			}
 			if err != nil {
 				a.say(locales.DeviceKeyChangeFailed(name), sshlink.Describe(err))
 				return
@@ -417,11 +421,15 @@ func (a *App) changeKey(x sshlink.Host, key string) {
 }
 
 func (a *App) checkHost(x sshlink.Host) {
+	generation := a.edit.generation
 	a.edit.checking = true
 	a.edit.check = nil
 	a.async(func() func() {
 		f, err := a.hub.Probe(x.Target, x.HostKey, x.Key)
 		return func() {
+			if a.edit.generation != generation || a.device != x.ID || a.page != pageDevice {
+				return
+			}
 			a.edit.checking = false
 			var changed *sshlink.HostKeyChangedError
 			switch {

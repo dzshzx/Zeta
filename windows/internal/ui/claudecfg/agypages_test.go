@@ -29,9 +29,13 @@ func (a *fakeAgy) answer(method string, params map[string]any) (any, bool, error
 	case "config.sidecars.list":
 		return a.sidecars, true, nil
 	}
-	a.calls, a.params = append(a.calls, method), append(a.params, params)
+	record := func() {
+		a.calls = append(a.calls, method)
+		a.params = append(a.params, params)
+	}
 	switch method {
 	case "config.hooks.setEnabled":
+		record()
 		for i := range a.hooks {
 			if a.hooks[i].Name == params["name"] && a.hooks[i].Scope == params["scope"] {
 				a.hooks[i].Enabled = params["enabled"].(bool)
@@ -39,14 +43,17 @@ func (a *fakeAgy) answer(method string, params map[string]any) (any, bool, error
 		}
 		return coreapi.AgyHooksView{Hooks: a.hooks}, true, nil
 	case "config.hooks.save":
+		record()
 		d := params["draft"].(coreapi.AgyHookDraft)
 		a.hooks = slices.DeleteFunc(a.hooks, func(h coreapi.AgyHookEntry) bool { return h.Name == d.OriginalName && h.Scope == d.Scope })
 		a.hooks = append(a.hooks, coreapi.AgyHookEntry{Name: d.Name, Scope: d.Scope, Enabled: d.Enabled, Event: d.Event, Command: d.Command, Timeout: d.Timeout})
 		return coreapi.AgyHooksView{Hooks: a.hooks}, true, nil
 	case "config.hooks.delete":
+		record()
 		a.hooks = slices.DeleteFunc(a.hooks, func(h coreapi.AgyHookEntry) bool { return h.Name == params["name"] && h.Scope == params["scope"] })
 		return coreapi.AgyHooksView{Hooks: a.hooks}, true, nil
 	case "config.plugins.setEnabled":
+		record()
 		for i := range a.plugins {
 			if a.plugins[i].Name == params["name"] {
 				a.plugins[i].Enabled = params["enabled"].(bool)
@@ -54,12 +61,15 @@ func (a *fakeAgy) answer(method string, params map[string]any) (any, bool, error
 		}
 		return a.plugins, true, nil
 	case "config.plugins.install":
+		record()
 		a.plugins = append(a.plugins, coreapi.AgyPlugin{Name: params["target"].(string), Enabled: true})
 		return a.plugins, true, nil
 	case "config.plugins.uninstall":
+		record()
 		a.plugins = slices.DeleteFunc(a.plugins, func(p coreapi.AgyPlugin) bool { return p.Name == params["name"] })
 		return a.plugins, true, nil
 	case "config.sidecars.setEnabled":
+		record()
 		for i := range a.sidecars {
 			if a.sidecars[i].ID == params["id"] {
 				a.sidecars[i].Enabled = params["enabled"].(bool)
@@ -67,7 +77,6 @@ func (a *fakeAgy) answer(method string, params map[string]any) (any, bool, error
 		}
 		return a.sidecars, true, nil
 	}
-	a.calls, a.params = a.calls[:len(a.calls)-1], a.params[:len(a.params)-1]
 	return nil, false, nil
 }
 
