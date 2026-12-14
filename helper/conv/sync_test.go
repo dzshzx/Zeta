@@ -22,9 +22,12 @@ func TestSyncPartialProjectionMatchesFullCursor(t *testing.T) {
 	}
 	c := Conversation{r: &transcript.Reducer{Items: raw}}
 	partial := itemsMsgFor(opts, &itemsMsg{At: 1, Remove: 1, Items: raw[1:2]})
+	full := &itemsMsg{Full: true, Items: itemsFor(opts, raw)}
+	// 给出站副本加标记，防止用原始条目重新计算仍恰巧得到同一摘要。
+	partial.Items[0].Text = "发出的内容"
+	full.Items[1] = partial.Items[0]
 	c.attachSyncCursor(opts, partial)
 	c.itemHashes = nil
-	full := &itemsMsg{Full: true, Items: itemsFor(opts, raw)}
 	c.attachSyncCursor(opts, full)
 	if partial.Epoch != full.Epoch || partial.Digest != full.Digest || partial.PrevDigest != full.PrevDigest {
 		t.Fatal("局部替换与全量快照的游标不一致")
