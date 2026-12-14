@@ -466,12 +466,16 @@ func (c *Core) writeCoreSettings(id string, patch sessionproto.CoreSettingsPatch
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
+	var finishWrite hub.FinishCoreSettings
+	c.Do(func() { finishWrite = r.Settings.BeginWrite() })
 	snap, err := r.Core.SetSettings(ctx, patch)
 	if err != nil {
 		return sessionproto.CoreSettings{}, err
 	}
 	c.Do(func() {
-		if !r.Settings.Written(snap) {
+		var valid bool
+		snap, valid = finishWrite(snap)
+		if !valid {
 			err = locales.Err(locales.MobileDeviceGone)
 			return
 		}

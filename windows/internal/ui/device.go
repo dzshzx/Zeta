@@ -485,6 +485,7 @@ func (a *App) saveCoreSettings(id string, patch sessionproto.CoreSettingsPatch) 
 	if r == nil {
 		return
 	}
+	finishWrite := r.Settings.BeginWrite()
 	a.async(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), cfg.SlowCallTimeout)
 		defer cancel()
@@ -494,7 +495,7 @@ func (a *App) saveCoreSettings(id string, patch sessionproto.CoreSettingsPatch) 
 				a.say(locales.CommonSaveFailed(), err.Error())
 				return
 			}
-			r.Settings.Written(snap)
+			finishWrite(snap)
 		}
 	})
 }

@@ -285,6 +285,7 @@ func (p *Page) updateCoreSettings(patch sessionproto.CoreSettingsPatch) {
 		return
 	}
 	p.settingsWorking = true
+	finishWrite := p.opts.Settings.BeginWrite()
 	p.async(func(ctx context.Context) func() {
 		snap, err := p.opts.Core.SetSettings(ctx, patch)
 		return func() {
@@ -293,8 +294,8 @@ func (p *Page) updateCoreSettings(patch sessionproto.CoreSettingsPatch) {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
 				return
 			}
-			if p.opts.Settings.Written(snap) {
-				p.coreSettings = &snap
+			if current, ok := finishWrite(snap); ok {
+				p.coreSettings = &current
 			}
 		}
 	})

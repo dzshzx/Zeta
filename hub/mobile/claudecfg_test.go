@@ -45,6 +45,32 @@ func TestDefaultsReadDoesNotOverwriteNewerSettingsPush(t *testing.T) {
 	}
 }
 
+func TestDelayedSettingsWritePreservesNewerSettingsPush(t *testing.T) {
+	c, d := newCore(t)
+	id := addDevice(t, c, d)
+	old := sessionproto.DefaultCoreSettings("claude")
+	old.AutoTitle = false
+	old.DefaultCwd = "/old"
+	fresh := old
+	fresh.DefaultCwd = "/fresh"
+	d.Handle("system.set_settings", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		c.Do(func() { c.hub.ReceiveCoreSettings(id, fresh) })
+		return json.Marshal(old)
+	})
+	d.Reply("config.defaults.read", `{"model":"opus"}`)
+	current, _ := json.Marshal(fresh)
+	d.Reply("system.settings", string(current))
+	got, err := c.setClaudeLocal(setLocalParams{Backend: id, AutoTitle: &old.AutoTitle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cached sessionproto.CoreSettings
+	c.Do(func() { cached, _ = c.hub.CoreSettings(id) })
+	if got.Cwd != "/fresh" || cached != fresh {
+		t.Fatalf("写入回执覆盖推送，目录 %s，缓存 %+v", got.Cwd, cached)
+	}
+}
+
 func TestClaudeLocalSettings(t *testing.T) {
 	c, d := newCore(t)
 	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
