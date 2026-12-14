@@ -16,6 +16,9 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
+// CopyMarkdown 同时提供 Markdown 和纯文本，保留草稿与回答中显式复制的格式。
+func CopyMarkdown(text string) { copyMessage(text, nil) }
+
 // 纯文本和 Markdown 都保留原文，代码编辑器可以直接粘贴。带格式的提问和回答另给文档软件
 // 一份排好版的 HTML。长日志跳过 HTML 转换，折叠也不影响复制的内容。
 func copyMessage(text string, format func(string) richtext.Text) {

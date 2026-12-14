@@ -202,14 +202,7 @@ func (a *Page) addPaths(p *chatPane, paths []string) {
 	p.att.AddPaths(paths, true, a.uploadOptions(p.src.Backend))
 }
 
-func (a *Page) pasteAttachments(p *chatPane, data transfer.Data, image bool) bool {
-	if paths, err := data.Files(); err == nil && len(paths) > 0 {
-		a.addPaths(p, paths)
-		return true
-	}
-	if !image {
-		return false
-	}
+func (a *Page) pasteImage(p *chatPane, data transfer.Data) bool {
 	if png, err := data.Read(transfer.PNG); err == nil && len(png) > 0 {
 		name := locales.ComposerPastedImageName(a.now().Format("20060102-150405"))
 		p.att.UploadFile(host.Upload{Name: name, Data: png}, name, int64(len(png)), a.uploadOptions(p.src.Backend))
