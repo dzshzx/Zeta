@@ -66,12 +66,12 @@ func (c *Conversation) pruneItemHashes(rawItems []*transcript.Item) {
 	}
 }
 
-func (c *Conversation) itemHashesFor(rawItems, projected []*transcript.Item, opts Options) [][16]byte {
+func (c *Conversation) itemHashesFor(rawItems []*transcript.Item, at int, projected []*transcript.Item, opts Options) [][16]byte {
 	hashes := make([][16]byte, len(rawItems))
 	for i, rawIt := range rawItems {
 		var projIt *transcript.Item
-		if i < len(projected) {
-			projIt = projected[i]
+		if j := i - at; j >= 0 && j < len(projected) {
+			projIt = projected[j]
 		}
 		hashes[i] = c.itemHash(rawIt, projIt, opts)
 	}
@@ -122,19 +122,19 @@ func (c *Conversation) itemsEpoch(projected []*transcript.Item, hashes [][16]byt
 	return hex.EncodeToString(sum[:16])
 }
 
-func (c *Conversation) syncState(opts Options, preProjected []*transcript.Item) (epoch, digest, prevDigest string, hashes [][16]byte) {
+func (c *Conversation) syncState(opts Options, at int, preProjected []*transcript.Item) (epoch, digest, prevDigest string, hashes [][16]byte) {
 	rawItems := c.r.Items
-	hashes = c.itemHashesFor(rawItems, preProjected, opts)
+	hashes = c.itemHashesFor(rawItems, at, preProjected, opts)
 	digest, prevDigest = prefixDigests(hashes)
 	epoch = c.itemsEpoch(rawItems, hashes)
 	return epoch, digest, prevDigest, hashes
 }
 
-func (c *Conversation) attachSyncCursor(opts Options, msg *itemsMsg, preProjected []*transcript.Item) {
+func (c *Conversation) attachSyncCursor(opts Options, msg *itemsMsg) {
 	if msg == nil {
 		return
 	}
-	epoch, digest, prevDigest, _ := c.syncState(opts, preProjected)
+	epoch, digest, prevDigest, _ := c.syncState(opts, msg.At, msg.Items)
 	msg.Epoch = epoch
 	msg.Digest = digest
 	msg.PrevDigest = prevDigest
@@ -151,7 +151,7 @@ func (c *Conversation) buildSyncOutcome(
 	if !canReuse {
 		projected = itemsFor(opts, rawItems)
 	}
-	epoch, digest, prevDigest, hashes := c.syncState(opts, projected)
+	epoch, digest, prevDigest, hashes := c.syncState(opts, 0, projected)
 	sameEpoch := canReuse && epoch == hint.Epoch
 	prefix, prevPrefix := digest, prevDigest
 	if sameEpoch && hint.Count > 0 && hint.Count < len(rawItems) {

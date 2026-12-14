@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"hash"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -98,11 +97,22 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 
 func stepDetailVer(s *Step) string {
 	h := sha256.New()
-	writeVerString(h, s.Name)
-	writeVerBytes(h, s.Input)
-	writeVerString(h, string(s.Status))
-	writeVerString(h, s.Result)
-	writeVerString(h, s.ResultCode)
+	var buf [8]byte
+	writeBytes := func(b []byte) {
+		binary.BigEndian.PutUint32(buf[:4], uint32(len(b)))
+		_, _ = h.Write(buf[:4])
+		_, _ = h.Write(b)
+	}
+	writeString := func(s string) { writeBytes(unsafe.Slice(unsafe.StringData(s), len(s))) }
+	writeInt := func(v int) {
+		binary.BigEndian.PutUint64(buf[:], uint64(v))
+		_, _ = h.Write(buf[:])
+	}
+	writeString(s.Name)
+	writeBytes(s.Input)
+	writeString(string(s.Status))
+	writeString(s.Result)
+	writeString(s.ResultCode)
 	var b1 [1]byte
 	if s.ResultInDetail {
 		b1[0] = 1
@@ -114,7 +124,7 @@ func stepDetailVer(s *Step) string {
 	} else {
 		b1[0] = 1
 		_, _ = h.Write(b1[:])
-		writeVerString(h, s.Diff.Path)
+		writeString(s.Diff.Path)
 		var flags byte
 		if s.Diff.Created {
 			flags |= 1 << 0
@@ -136,17 +146,17 @@ func stepDetailVer(s *Step) string {
 		}
 		b1[0] = flags
 		_, _ = h.Write(b1[:])
-		writeVerInt(h, s.Diff.Added)
-		writeVerInt(h, s.Diff.Removed)
-		writeVerInt(h, s.Diff.LineCount)
-		writeVerInt(h, len(s.Diff.Hunks))
+		writeInt(s.Diff.Added)
+		writeInt(s.Diff.Removed)
+		writeInt(s.Diff.LineCount)
+		writeInt(len(s.Diff.Hunks))
 		for _, hk := range s.Diff.Hunks {
-			writeVerInt(h, len(hk.Lines))
+			writeInt(len(hk.Lines))
 			for _, ln := range hk.Lines {
-				writeVerString(h, string(ln.Kind))
-				writeVerString(h, ln.Text)
-				writeVerInt(h, ln.Old)
-				writeVerInt(h, ln.New)
+				writeString(string(ln.Kind))
+				writeString(ln.Text)
+				writeInt(ln.Old)
+				writeInt(ln.New)
 			}
 		}
 	}
@@ -155,23 +165,6 @@ func stepDetailVer(s *Step) string {
 	var hexBuf [8]byte
 	hex.Encode(hexBuf[:], sum[:4])
 	return string(hexBuf[:])
-}
-
-func writeVerString(h hash.Hash, s string) {
-	writeVerBytes(h, unsafe.Slice(unsafe.StringData(s), len(s)))
-}
-
-func writeVerBytes(h hash.Hash, b []byte) {
-	var lenBuf [4]byte
-	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(b)))
-	_, _ = h.Write(lenBuf[:])
-	_, _ = h.Write(b)
-}
-
-func writeVerInt(h hash.Hash, v int) {
-	var buf [8]byte
-	binary.BigEndian.PutUint64(buf[:], uint64(v))
-	_, _ = h.Write(buf[:])
 }
 
 // LeanToolPayload 按出站精简口径处理步骤或待确认请求的工具入参并裁剪超长 PhoneArgs：

@@ -41,7 +41,7 @@ func TestMCPResultReplayAndFile(t *testing.T) {
 	events = append(events, HistoryEvent{Type: "system", Subtype: "mcp_result", Text: notice})
 	history := readHistory(HistoryResult{Events: events}, file, "", false).reducer
 	for _, items := range [][]*transcript.Item{live.Items, history.Items, earlier.Items} {
-		step, ok := findWorkToolStep(items, "tool")
+		step, ok := findWorkToolStep(items, "", "tool")
 		if !ok || step.Result != preview || !step.ResultInDetail || !step.HasDetail {
 			t.Fatal("实时或回放未保留结果预览")
 		}

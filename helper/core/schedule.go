@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"sync"
 )
@@ -601,35 +602,32 @@ func (q *OutboundQueue) hasPendingBulkLocked(conv string) bool {
 	return q.maxPendingBulkSeqLocked(conv) > 0
 }
 
+// 正在写的帧在队头之前，bulkQ 按序号递增。丢帧时保留其余帧的相对顺序。
 func (q *OutboundQueue) maxPendingBulkSeqLocked(conv string) uint64 {
 	if conv == "" {
 		return 0
 	}
-	var maxSeq uint64
-	if q.inFlightBulkConv == conv && q.inFlightBulkSeq > maxSeq {
-		maxSeq = q.inFlightBulkSeq
-	}
-	for i := range q.bulkQ {
-		if q.bulkQ[i].Meta.Conv == conv && q.bulkQ[i].seq > maxSeq {
-			maxSeq = q.bulkQ[i].seq
+	for i := range slices.Backward(q.bulkQ) {
+		if q.bulkQ[i].Meta.Conv == conv {
+			return q.bulkQ[i].seq
 		}
 	}
-	return maxSeq
+	if q.inFlightBulkConv == conv {
+		return q.inFlightBulkSeq
+	}
+	return 0
 }
 
-func (q *OutboundQueue) hasPendingBulkBelowLocked(conv string, afterSeq uint64) bool {
-	if conv == "" {
-		return false
-	}
-	if q.inFlightBulkConv == conv && q.inFlightBulkSeq <= afterSeq {
-		return true
+func (q *OutboundQueue) minPendingBulkSeqLocked(conv string) uint64 {
+	if q.inFlightBulkConv == conv {
+		return q.inFlightBulkSeq
 	}
 	for i := range q.bulkQ {
-		if q.bulkQ[i].Meta.Conv == conv && q.bulkQ[i].seq <= afterSeq {
-			return true
+		if q.bulkQ[i].Meta.Conv == conv {
+			return q.bulkQ[i].seq
 		}
 	}
-	return false
+	return 0
 }
 
 func popFront(queue []OutItem) (OutItem, []OutItem) {
@@ -854,8 +852,9 @@ func (q *OutboundQueue) releaseHeldIfReadyLocked(conv string) {
 	if len(held) == 0 {
 		return
 	}
+	first := q.minPendingBulkSeqLocked(conv)
 	released := 0
-	for released < len(held) && !q.hasPendingBulkBelowLocked(conv, held[released].afterSeq) {
+	for released < len(held) && (first == 0 || first > held[released].afterSeq) {
 		released++
 	}
 	if released == 0 {

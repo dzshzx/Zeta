@@ -642,7 +642,7 @@ func (c *Conversation) pushClientDelta(
 			return
 		}
 		msg := &itemsMsg{Type: "conv.items", Conv: name, Slot: cur.slot, Fence: cur.fence, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))}
-		c.attachSyncCursor(opts, msg, msg.Items)
+		c.attachSyncCursor(opts, msg)
 		if c.cursorFenceStale(client, cur) {
 			return
 		}
@@ -660,7 +660,7 @@ func (c *Conversation) pushClientDelta(
 				d = itemsMsgFor(opts, d)
 			}
 			d.Type, d.Conv, d.Slot, d.Fence = "conv.items", name, cur.slot, cur.fence
-			c.attachSyncCursor(opts, d, nil)
+			c.attachSyncCursor(opts, d)
 			if c.cursorFenceStale(client, cur) {
 				cur.needFullItems = true
 				return
