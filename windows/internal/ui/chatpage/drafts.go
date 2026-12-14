@@ -33,24 +33,26 @@ func draftKey(p *chatPane) string {
 	return comp.DraftKey(p.src.Session.ID, p.state.Session, len(p.list.Items()))
 }
 
-// 改写提交后编辑框会清空，随后输入的是下一条消息。切走和关窗都要保留它和编辑前的草稿。
-func (p *chatPane) draftView() (text string, images []*comp.InlineImage, files []*comp.QueuedFile) {
+// 改写时保留原草稿。提交后在输入框里写的是下一条消息，失败重试时它暂存在 next。
+func (p *chatPane) draftToKeep(s comp.DraftSnapshot) comp.DraftSnapshot {
 	e := p.acts.editing
 	if e == nil {
-		return p.draft, p.att.Images, p.att.Files
+		return s
 	}
-	saved := e.saved
-	text, images, files = saved.Text, saved.Att.Images, saved.Att.Files
-	if e.submitting {
-		text = comp.MergePutBackText(text, p.draft)
-		if len(p.att.Images) > 0 {
-			images = slices.Concat(images, p.att.Images)
+	if !e.submitting {
+		if e.next == nil {
+			return e.saved
 		}
-		if len(p.att.Files) > 0 {
-			files = slices.Concat(files, p.att.Files)
-		}
+		s = *e.next
 	}
-	return text, images, files
+	if len(e.saved.Att.Images) != 0 {
+		s.Att.Images = slices.Concat(e.saved.Att.Images, s.Att.Images)
+	}
+	if len(e.saved.Att.Files) != 0 {
+		s.Att.Files = slices.Concat(e.saved.Att.Files, s.Att.Files)
+	}
+	prependDraftText(&s, e.saved)
+	return s
 }
 
 type sessionKey struct{ backend, session string }
@@ -79,6 +81,11 @@ type savedEditor struct {
 	text          richtext.Text
 	anchor, caret int
 	sendError     error
+}
+
+func editorAtEnd(text string) savedEditor {
+	body := restoreDraftText(text)
+	return savedEditor{text: body, anchor: body.Len(), caret: body.Len()}
 }
 
 func (p *chatPane) snapshot() comp.DraftSnapshot {
@@ -115,35 +122,35 @@ func (a *Page) leaveDraft(p *chatPane) {
 	p.cancelEdit()
 	a.keepQuestions(p.questionKey(), p.asyncForm)
 	p.att.BumpGen()
-	snap := p.snapshot()
-	if e := p.acts.editing; e != nil && e.submitting {
-		snap.Text, snap.Att.Images, snap.Att.Files = p.draftView()
-		switch {
-		case snap.Text == e.saved.Text:
-			snap.Editor = e.saved.Editor
-		case snap.Text != p.draft:
-			// 两段都有正文时，把光标留在后写的那一段，并保留折叠标签。
-			snap.Editor = joinedEditor(e.saved.Editor, snap.Editor, snap.Text)
-		}
-	}
+	snap := p.draftToKeep(p.snapshot())
 	a.draftBook().Leave(draftKey(p), p.src.Backend, snap, a.now())
 }
 
-func joinedEditor(before, after any, text string) any {
-	prev, ok := before.(savedEditor)
-	next, hasNext := after.(savedEditor)
+// 两段都有正文时，把选区留在后写的那一段，并保留折叠标签。
+func prependDraftText(s *comp.DraftSnapshot, before comp.DraftSnapshot) {
+	if before.Text == "" {
+		return
+	}
+	s.Text = comp.MergePutBackText(before.Text, s.Text)
+	if s.Text == before.Text {
+		s.Editor = before.Editor
+		return
+	}
+	prev, ok := before.Editor.(savedEditor)
+	next, hasNext := s.Editor.(savedEditor)
+	s.Editor = nil
 	if !ok || !hasNext {
-		return nil
+		return
 	}
 	prefix := prev.text.Append("\n", richtext.Attributes{})
 	next.text = prefix.Insert(prefix.Len(), next.text)
-	if promptText(next.text) != text {
+	if promptText(next.text) != s.Text {
 		// 相邻列表和代码块可能合并，遇到这种情况按保存的原文重新排版。
-		return nil
+		return
 	}
 	next.anchor += prefix.Len()
 	next.caret += prefix.Len()
-	return next
+	s.Editor = next
 }
 
 func (a *Page) enterDraft(p *chatPane) {
@@ -162,8 +169,11 @@ func (a *Page) enterDraft(p *chatPane) {
 }
 
 func (a *Page) trackDraft(p *chatPane) {
-	text, images, files := p.draftView()
-	a.draftBook().Track(draftKey(p), text, images, files, a.now())
+	s := p.draftToKeep(comp.DraftSnapshot{
+		Text: p.draft,
+		Att:  comp.AttachmentSnapshot{Images: p.att.Images, Files: p.att.Files},
+	})
+	a.draftBook().Track(draftKey(p), s.Text, s.Att.Images, s.Att.Files, a.now())
 }
 
 // ForgetDrafts 清掉已删除会话 ids 在内存与盘上的草稿（删会话成功后的 gone 回调，hub.Delete 在主线程上调它）。
@@ -225,10 +235,14 @@ func (a *Page) failedSend(from *chatPane, m coreapi.Message, rewrite *edit, err 
 		var att comp.Attachments
 		att.RestoreSnapshot(s.Att)
 		att.PutBack(m, decodeDraftThumb)
-		s.Text = comp.MergePutBackText(m.Text, s.Text)
 		s.Att = att.Snapshot()
-		body := restoreDraftText(s.Text)
-		s.Editor = savedEditor{text: body, anchor: body.Len(), caret: body.Len(), sendError: failure}
+		prependDraftText(&s, comp.DraftSnapshot{Text: m.Text, Editor: editorAtEnd(m.Text)})
+		editor, ok := s.Editor.(savedEditor)
+		if !ok {
+			editor = editorAtEnd(s.Text)
+		}
+		editor.sendError = failure
+		s.Editor = editor
 		return s
 	}
 	p := a.pane
@@ -236,10 +250,17 @@ func (a *Page) failedSend(from *chatPane, m coreapi.Message, rewrite *edit, err 
 		a.draftBook().UpdateInactive(key, backend, a.now(), merge)
 		return
 	}
-	if editing := p.acts.editing; editing != nil && editing != rewrite {
-		editing.saved = merge(editing.saved)
+	if editing := p.acts.editing; editing != nil {
+		if editing != rewrite {
+			editing.saved = merge(editing.saved)
+			return
+		}
+		next := p.snapshot()
+		editing.next = &next
+		p.restore(comp.DraftSnapshot{})
+		p.failed = failure
+		p.putBack(m)
 		return
 	}
-	p.failed = failure
-	p.putBack(m)
+	p.restore(merge(p.snapshot()))
 }
