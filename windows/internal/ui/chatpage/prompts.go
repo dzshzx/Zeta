@@ -267,21 +267,26 @@ func detailBlock(c *ui.Context, text string, wrapLines bool) {
 	})
 }
 
-// cardButton 是确认卡片底下的一个按钮，点了做 do。能点时接上键（同 ChatGPT 客户端）：主按钮是 Enter，别的是 Esc；
-// 卡片出来时焦点在主按钮上（原先在侧栏按钮上时 Enter 会点到那边）；焦点在卡片里的输入框时 Enter 归输入框（换行、
-// 提交那一项）。
-func cardButton(c *ui.Context, label string, primary, disabled bool, do func()) {
-	style, key := widget.Plain, ui.KeyEscape
+// 异步问题和输入框共存，保留正在输入的焦点。只有阻塞对话的卡片才接管整个窗口的 Enter 和 Esc。
+func cardButton(c *ui.Context, label string, primary, disabled bool, do func()) ui.Element {
+	b := promptButton(c, label, primary, disabled, do)
+	key := ui.KeyEscape
 	if primary {
-		style, key = widget.Recommend, ui.KeyEnter
-	}
-	b := widget.DialogButton(c, label, style).Disabled(disabled).OnClick(do)
-	if primary {
+		key = ui.KeyEnter
 		b.AutoFocus()
 	}
 	if !disabled {
 		c.OnWindowShortcut(0, key, do)
 	}
+	return b
+}
+
+func promptButton(c *ui.Context, label string, primary, disabled bool, do func()) ui.Element {
+	style := widget.Plain
+	if primary {
+		style = widget.Recommend
+	}
+	return widget.DialogButton(c, label, style).Disabled(disabled).OnClick(do)
 }
 
 // toolCard 是工具确认（ToolSheet）：命令或参数；Claude Code 给了「以后不再问」的建议时可以勾「以后不再询问」；

@@ -130,9 +130,11 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 	showNext := qsState.showNext(qs)
 	answers, notes := qsState.replies(qs)
 
+	button := cardButton
 	var right func()
 	maxBody := float32(540)
 	if pr.AsyncQuestion {
+		button = promptButton
 		if f.minimized {
 			widget.DockTray(c, func() {
 				ui.ButtonBase(c.Key("expandQuestions")).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 16).Cursor(ui.CursorPointer).Expanded(false).Label(locales.NotifyQuestions()).OnClick(func() { f.minimized = false }).Children(func() {
@@ -172,7 +174,7 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 			}
 		}
 	}, func() {
-		cardButton(c, locales.PromptQuestionSkip(), false, f.sending, func() {
+		button(c, locales.PromptQuestionSkip(), false, f.sending, func() {
 			if pr.AsyncQuestion {
 				qsState.answers[activeIdx] = questionAnswer{skipped: true}
 				for i, q := range qs {
@@ -189,12 +191,12 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
 		})
 		if showNext {
-			cardButton(c, locales.PromptQuestionNext(), true, f.sending || !activeAnswered, func() {
+			button(c, locales.PromptQuestionNext(), true, f.sending || !activeAnswered, func() {
 				qsState.advance(qs)
 			})
 			return
 		}
-		cardButton(c, locales.PromptQuestionSubmit(), true, f.sending || !complete, func() {
+		button(c, locales.PromptQuestionSubmit(), true, f.sending || !complete, func() {
 			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: answers, Notes: notes})
 		})
 	})

@@ -38,6 +38,23 @@ func TestAsyncQuestionCard(t *testing.T) {
 	}
 }
 
+func TestAsyncQuestionLeavesComposerKeys(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Type("草稿")
+	f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"a","tool_name":"AskUserQuestion","async_question":true,"questions":[{"question":"选哪个？","answer_key":"k","options":[{"label":"选甲"}]}]}]`)
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Type("仍在")
+	if f.app.pane.draft != "草稿仍在" || !f.tt.Focused("消息") || len(f.sent("conv.answer")) != 0 {
+		t.Fatal("异步问题抢走了草稿的焦点或 Esc")
+	}
+	f.click(t, "选甲")
+	f.click(t, "确定")
+	if replies := f.sent("conv.answer"); len(replies) != 1 || !strings.Contains(replies[0], `"k":"选甲"`) {
+		t.Fatalf("回答 %v", replies)
+	}
+}
+
 func TestAsyncDraftSurvivesApprovalAndCompletion(t *testing.T) {
 	p := chatPane{draft: "主草稿"}
 	q := prompt.Prompt{Kind: prompt.KindPermission, AsyncQuestion: true, RequestID: "a", Questions: []prompt.Question{{Question: "问题", AnswerKey: "id"}}}
