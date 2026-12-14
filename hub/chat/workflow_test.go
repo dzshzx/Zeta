@@ -57,6 +57,30 @@ func TestWorkflowRunWhileRunning(t *testing.T) {
 	}
 }
 
+func TestWorkflowMergeOrder(t *testing.T) {
+	s := State{
+		Tasks: []tasks.Task{
+			{ID: "a", Type: "local_workflow", Description: "第一条"},
+			{ID: "a", Type: "local_workflow", Description: "重复任务"},
+			{ID: "b", Type: "local_workflow", Description: "单独的任务", StartedAt: 2},
+		},
+		AgentTree: &coreapi.AgentTreeState{Workflows: []coreapi.WorkflowRunSummary{
+			{ID: "a", StartedAt: 1}, {ID: "a", Title: "较新", StartedAt: 2}, {ID: "a", Title: "同时", StartedAt: 2},
+		}},
+	}
+	runs := s.WorkflowRuns("zh-Hans")
+	var titles []string
+	for _, r := range runs {
+		titles = append(titles, r.Title)
+	}
+	if !reflect.DeepEqual(titles, []string{"较新", "同时", "单独的任务", "第一条"}) {
+		t.Fatalf("工作流合并顺序错误 %q", titles)
+	}
+	if page, ok := s.WorkflowPage(AgentTreeBoard{}, "a", "zh-Hans"); !ok || !reflect.DeepEqual(page.WorkflowRun, runs[0]) {
+		t.Errorf("详情与列表首条不符 %+v", page.WorkflowRun)
+	}
+}
+
 func TestWorkflowRunBetweenBatches(t *testing.T) {
 	s := State{Process: true, Tasks: []tasks.Task{workflowTask(tasks.StateRunning, coreapi.WorkflowPhase{Title: "扫描", Total: 2, Done: 2}, coreapi.WorkflowPhase{Title: "汇总"})}}
 	if r := s.WorkflowRuns("zh-Hans")[0]; r.Current != 0 || r.Mark != WorkflowRunning || r.Summary != "" {
