@@ -215,7 +215,7 @@ func TestPageShowsQuotaAndAccounts(t *testing.T) {
 	f := newFixture()
 	tt := tester.New(f.page.View, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
-	hasAll(t, tt, "订阅额度", "每周 · 全部模型", "86%", "每周 · Fable", "40%", "2 小时后重置", "刚刚更新",
+	hasAll(t, tt, "订阅额度", "每周 · 全部模型", "已用 86%", "每周 · Fable", "已用 40%", "2 小时后重置", "刚刚更新",
 		"账号", "a@example.com", "claude · Org A · Max", "当前", "b@example.com", "claude-b · Pro", "切换", "移除")
 	if shows(tt, "正在读取") || shows(tt, "保存") {
 		t.Errorf("读完以后：%q", tt.Texts())
@@ -352,7 +352,7 @@ func TestLoginEnded(t *testing.T) {
 		return ok && f.page.Quota.LoginEnded() && !f.page.Quota.Refreshing()
 	})
 	hasAll(t, tt, "订阅额度", "登录已失效", "claude · Org A · Max · 登录已失效", "重新登录", "claude-b · Pro")
-	for _, s := range []string{"当前", "刷新", "86%", "该登录方式没有订阅额度"} {
+	for _, s := range []string{"当前", "刷新", "已用 86%", "该登录方式没有订阅额度"} {
 		if shows(tt, s) {
 			t.Errorf("登录结束时不该有「%s」：%q", s, tt.Texts())
 		}
@@ -377,7 +377,7 @@ func TestLoginEnded(t *testing.T) {
 		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude" &&
 			!st.Current.LoginEnded && f.loaded()
 	})
-	hasAll(t, tt, "当前", "86%", "刷新")
+	hasAll(t, tt, "当前", "已用 86%", "刷新")
 	if shows(tt, "登录已失效") || shows(tt, "重新登录") {
 		t.Errorf("登回来以后：%q", tt.Texts())
 	}

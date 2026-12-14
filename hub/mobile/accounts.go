@@ -387,15 +387,15 @@ func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
 	if s.Unavailable {
 		return v
 	}
-	window := func(w coreapi.QuotaWindow) WindowView {
-		return WindowView{Label: w.LabelIn(locale), Percent: accounts.WindowLabel(w), Used: w.Ratio(), Severity: w.Severity.String(),
+	window := func(w coreapi.QuotaWindow, label string) WindowView {
+		return WindowView{Label: w.LabelIn(locale), Percent: label, Used: w.Ratio(), Severity: w.Severity.String(),
 			Reset: accounts.ResetText(w.ResetsAt, now)}
 	}
 	for _, w := range s.Windows {
-		v.Windows = append(v.Windows, window(w))
+		v.Windows = append(v.Windows, window(w, accounts.WindowUsageLabel(w)))
 	}
 	if h, ok := s.Headline(); ok {
-		hv := window(h)
+		hv := window(h, accounts.WindowLabel(h))
 		v.Headline = &hv
 	}
 	if e := s.Extra; e != nil && e.Enabled {

@@ -3,6 +3,7 @@ package codexstore
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -158,7 +159,7 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 		if len(tl.Events) != 6 || len(tl.Owners) != 6 {
 			t.Fatalf("got %d events (owners %d), want 6: %+v", len(tl.Events), len(tl.Owners), tl.Events)
 		}
-		u := tl.FullUsage(nil).Snapshot(nil)
+		u := tl.fullUsage(nil).Snapshot(nil)
 		if u.Total != (usage.Tokens{Input: 900, CacheRead: 300, Output: 150}) || u.Compactions != 1 {
 			t.Fatalf("unexpected usage: %+v", u)
 		}
@@ -282,7 +283,7 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 
 	// Grandchild stored as compressed .jsonl.zst
 	grandLines := strings.Join([]string{
-		`{"ordinal":1,"timestamp":"2026-12-05T10:00:03Z","type":"turn_context","payload":{"model":"gpt-5.2-codex","effort":"low"}}`,
+		`{"ordinal":1,"timestamp":"2026-12-05T10:00:03Z","type":"turn_context","payload":{"model":"gpt-5.2-codex","effort":"low","service_tier":"priority"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-05T10:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Nested prompt"}]}}`,
 		`{"ordinal":3,"timestamp":"2026-12-05T10:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":250,"cached_input_tokens":50,"output_tokens":20}}}}`,
 		`{"ordinal":4,"timestamp":"2026-12-05T10:00:04Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Nested done"}]}}`,
@@ -331,12 +332,19 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 		t.Fatalf("zst subagent events = %+v", zev)
 	}
 
-	usage := HistoryUsage(codexDir, parentPath)
-	if got := usage.ByCall["call-1"]["gpt-5.3-codex"]; got != [3]int64{400, 40, 100} {
+	tl, err := ReadTimeline(parentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker, stats := tl.ConversationUsage(codexDir)
+	if got := stats.ByCall["call-1"]["gpt-5.3-codex"]; got != [3]int64{400, 40, 100} {
 		t.Fatalf("child usage = %v, want [400 40 100]", got)
 	}
-	if got := usage.ByCall["call-1"]["gpt-5.2-codex"]; got != [3]int64{200, 20, 50} {
+	if got := stats.ByCall["call-1"]["gpt-5.2-codex"]; got != [3]int64{200, 20, 50} {
 		t.Fatalf("grandchild usage = %v, want [200 20 50]", got)
+	}
+	if got := tracker.Snapshot(nil).TotalCost; got == nil || math.Abs(*got-0.002555) > 1e-12 {
+		t.Fatal("两级子代理的费用之和应为 0.002555 美元")
 	}
 }
 
@@ -505,6 +513,36 @@ func TestReadTimelineSpeed(t *testing.T) {
 		tl, err := ReadTimeline(path)
 		if err != nil || tl.Speed != tc.want {
 			t.Errorf("%s：速度档 %q，应为 %q（%v）", tc.name, tl.Speed, tc.want, err)
+		}
+	}
+}
+
+func TestConversationUsagePricesEachRecordedSpeed(t *testing.T) {
+	lines := []string{
+		`{"type":"event_msg","payload":{"type":"task_started","turn_id":"ultrafast"}}`,
+		`{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol","service_tier":"ultrafast"}}}`,
+		`{"type":"turn_context","payload":{"turn_id":"ultrafast","model":"gpt-6.2-sol","service_tier":null}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2000000,"cached_input_tokens":1000000,"output_tokens":100000}}}}`,
+		`{"type":"event_msg","payload":{"type":"task_started","turn_id":"standard"}}`,
+		`{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.2-sol"}}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":4000000,"cached_input_tokens":2000000,"output_tokens":200000}}}}`,
+	}
+	path := filepath.Join(t.TempDir(), "rollout-2026-12-05T10-00-00-"+testSID1+".jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := ReadTimeline(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker, _ := tl.ConversationUsage("")
+	s := tracker.Snapshot(nil)
+	if len(s.Turns) != 2 || s.TotalCost == nil || math.Abs(*s.TotalCost-21.7) > 1e-9 {
+		t.Fatalf("两轮总价应为 3.10 × 6 + 3.10：%+v", s)
+	}
+	for i, want := range []float64{18.6, 3.1} {
+		if got := s.Turns[i].CostUSD; got == nil || math.Abs(*got-want) > 1e-9 {
+			t.Fatalf("第 %d 轮费用 %+v，应为 %.2f", i+1, s.Turns[i], want)
 		}
 	}
 }

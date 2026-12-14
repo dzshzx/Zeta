@@ -988,6 +988,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply fu
 		c = b.turnChoicesLocked()
 		t.sid = c.sid
 		t.usage.Model = c.model
+		t.usage.Tier = b.speed.wanted(c.model)
 		b.Emit(map[string]any{
 			"type":           "system",
 			"subtype":        "init",

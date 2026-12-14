@@ -165,6 +165,12 @@ func TestQuotaKinds(t *testing.T) {
 		if got := WindowLabel(windows[i]); got != want || (windows[i].Ratio() != nil) != (i == 3) {
 			t.Fatalf("%d: %q", i, got)
 		}
+		if i == 3 {
+			want = "已用 75%"
+		}
+		if got := WindowUsageLabel(windows[i]); got != want {
+			t.Fatalf("额度明细 %d：%q，应为 %q", i, got, want)
+		}
 	}
 	h, ok := (coreapi.QuotaSnapshot{Windows: windows}).Headline()
 	if !ok || h.Remaining == nil || *h.Remaining != 0 {
