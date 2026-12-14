@@ -99,6 +99,7 @@ type bridge struct {
 	models           json.RawMessage
 	windowSize       int64
 	contextTokens    int64
+	lastTotalOut     int64
 	lastTurnID       string
 	deniedTools      []string
 
@@ -1152,6 +1153,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 		b.SetSessionID("")
 		b.title = ""
 		b.contextTokens = 0
+		b.lastTotalOut = 0
 		b.ResetContextNotes()
 		if t.q.UUID != "" {
 			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})

@@ -133,6 +133,13 @@ func (c *StepClock) LockEnd(now int64) {
 	}
 }
 
+// LockLastToken 以最后一次分片到达时刻锁定流式解码结束时刻（用于空闲超时收尾，避免把空闲等待计入解码耗时）。
+func (c *StepClock) LockLastToken() {
+	if c.firstTokenMs > 0 && c.streamEndMs == 0 && c.lastTokenMs > 0 {
+		c.streamEndMs = c.lastTokenMs
+	}
+}
+
 // DecodeMs 返回当前步截至 now（或已锁定的 streamEndMs）的纯解码毫秒数；尚未吐字时返回 0。
 func (c *StepClock) DecodeMs(now int64) int64 {
 	if c.firstTokenMs <= 0 {

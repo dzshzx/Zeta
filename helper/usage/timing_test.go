@@ -73,11 +73,15 @@ func TestClaudeStreamTimingSingleAndMultiStep(t *testing.T) {
 		t.Fatalf("未结算 decode 前不应有 tok/s，实际 %v", *live1.TokensPerSecond)
 	}
 
+	// 中间块结束后的 assistant 事件早于最终 message_delta 到达时，不得抢先锁死 settled
+	tr.ObserveAt([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":20}}}`), 2000)
+
 	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"调用工具"}}}`), 2600)
 	if !tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":100}}}`), 2800) {
 		t.Fatal("message_delta 结算应触发用量变化")
 	}
 	// 同 msgID 的 assistant 回放不得重复计入 decode
+	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_stop"}}`), 2810)
 	tr.ObserveAt([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}`), 2820)
 
 	// 中间工具跑了 10 秒（2800ms -> 12800ms），有两个并行工具结果先后返回（10000ms 和 12800ms）
@@ -172,6 +176,10 @@ func TestExternalTimingCodexAndAgyAggregation(t *testing.T) {
 	if mid.TokensPerSecond == nil || math.Abs(*mid.TokensPerSecond-60) > 0.01 {
 		t.Fatalf("agy mid tps = %v, want 60", mid.TokensPerSecond)
 	}
+	// 抢占提前收尾的无用量空 result 不应清零已上报的 liveTiming，待下一轮实际 usage 到来时一并归档
+	agy.Observe([]byte(`{"type":"result","subtype":"success","is_error":false,"duration_ms":1000}`))
+	afterPreempt := agy.Snapshot(nil)
+	eqPtr(t, "agy preempt kept ttft", afterPreempt.AvgTTFTMs, 900)
 	agy.Observe([]byte(`{"type":"result","duration_ms":3000,"usage":{"input_tokens":500,"output_tokens":100},"timing":{"decode_ms":1000,"decode_tokens":40}}`))
 	fin := agy.Snapshot(nil)
 	if len(fin.Turns) != 1 {

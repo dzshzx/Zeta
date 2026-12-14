@@ -228,8 +228,8 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		awaitingFirst: spec.Session == "" && spec.File == "" && spec.attach == nil,
 		r:             transcript.New(""), shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		options: map[int]Options{}, holders: map[int]string{},
-		cursors: map[int]*clientCursor{},
-		tasks:   tasks.New(),
+		cursors:   map[int]*clientCursor{},
+		tasks:     tasks.New(),
 		stateRefs: stateRefs, isFenceStale: spec.isFenceStale,
 	}
 	c.usage = c.newUsageTracker()

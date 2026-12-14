@@ -151,6 +151,7 @@ func (st *agyStepTimer) recordToken(now int64) {
 }
 
 func (st *agyStepTimer) lockStreamEnd(now int64) { st.clock.LockEnd(now) }
+func (st *agyStepTimer) lockAtLastToken()        { st.clock.LockLastToken() }
 
 func (st *agyStepTimer) stashActiveDecode(now int64) {
 	if !st.clock.Active() {
@@ -241,6 +242,9 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 	case "plan":
 		// ACP plan 通知不会写入 transcript.jsonl，不凭空合成伪 TodoWrite 步骤，避免重开历史后步骤消失。
 	case "usage_update":
+		if b.bufferIfPreempting(params) {
+			return
+		}
 		b.onUsageUpdate(env.Update)
 	case "session_info_update":
 		b.onSessionInfoUpdate(env.Update)

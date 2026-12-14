@@ -204,6 +204,7 @@ type event struct {
 	Message         *message            `json:"message"`
 	CompactMetadata *compactMetadata    `json:"compact_metadata"`
 	// result 行
+	IsError      bool                  `json:"is_error"`
 	ModelUsage   map[string]modelUsage `json:"modelUsage"`
 	TotalCostUSD *float64              `json:"total_cost_usd"`
 	Usage        *apiUsage             `json:"usage"`
@@ -423,7 +424,9 @@ func (t *Tracker) observeClaudeStreamTiming(ev *streamEventPayload, now int64) b
 }
 
 func (t *Tracker) observeClaudeAssistantTiming(m *message, now int64) bool {
-	if m == nil || m.Usage == nil || t.claudeStep.settled || !t.claudeStep.clock.Active() {
+	// 仅在收到 message_stop 后（message_delta 未带 output_tokens 导致尚未结算）才由 assistant 兜底，
+	// 避免多内容块消息中首块的 assistant 事件抢先锁死 settled 并丢弃后续完整 message_delta。
+	if m == nil || m.Usage == nil || t.claudeStep.settled || !t.claudeStep.clock.Active() || !t.claudeStep.clock.Ended() {
 		return false
 	}
 	if t.claudeStep.msgID != "" && m.ID != "" && m.ID != t.claudeStep.msgID {
@@ -539,8 +542,12 @@ func (t *Tracker) observeResult(e *event) bool {
 			t.mainSettled = t.mainSettled.Add(tokens)
 		}
 		t.clearSettledLiveMsgs(baseKnown)
+		t.liveTiming = StepTiming{}
+	} else if !t.externalTiming || e.IsError {
+		// 外部桥接抢占提前收尾时会发出无用量的空 result，其实际 token 随下一轮累计入账，保留 liveTiming 不清零；
+		// 错误结束或 Claude 本地命令则清空本轮未落账计时。
+		t.liveTiming = StepTiming{}
 	}
-	t.liveTiming = StepTiming{}
 	t.resetClaudeTurn()
 	return t.changed()
 }

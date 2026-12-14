@@ -72,10 +72,13 @@ func TestAgyBridgeOutOfTurnSkipsInitialTTFT(t *testing.T) {
 
 	b.startOutOfTurnStreamLocked()
 	now = now.Add(2 * time.Second)
-	b.onTextOrThoughtChunk(json.RawMessage(`{"content":{"type":"text","text":"后台消息到了"}}`), "text")
+	b.onTextOrThoughtChunk(json.RawMessage(`{"content":{"type":"text","text":"后台消息"}}`), "text")
 	now = now.Add(1 * time.Second)
-	b.onUsageUpdate(json.RawMessage(`{"used":5000,"_meta":{"antigravity":{"turnUsage":{"inputTokens":1000,"outputTokens":45}}}}`))
-	b.finishOutOfTurnLocked("end_turn")
+	b.onTextOrThoughtChunk(json.RawMessage(`{"content":{"type":"text","text":"到了"}}`), "text")
+	// 模拟末尾无 usage_update 而是 3 秒空闲超时触发收尾，3 秒空闲等待不得计入解码耗时
+	b.curStream.turnUsage = &acpUsage{InputTokens: 1000, OutputTokens: 45}
+	now = now.Add(3 * time.Second)
+	b.onOutOfTurnIdle(b.curStream, b.curStream.idleGen)
 
 	tracker := usage.New()
 	tracker.SetExternalTiming(true)
@@ -87,6 +90,6 @@ func TestAgyBridgeOutOfTurnSkipsInitialTTFT(t *testing.T) {
 		t.Fatalf("轮外唤醒首步不应伪造 TTFT，实际 %v", *snap.AvgTTFTMs)
 	}
 	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-45) > 0.01 {
-		t.Fatalf("轮外唤醒 decode 速度 = %v, want 45", snap.TokensPerSecond)
+		t.Fatalf("轮外唤醒 decode 速度 = %v, want 45（不应计入 3 秒空闲等待）", snap.TokensPerSecond)
 	}
 }
