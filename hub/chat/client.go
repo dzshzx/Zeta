@@ -77,9 +77,8 @@ func (sc *stateRefCache) store(field, digest string, raw json.RawMessage) {
 		sc.order = list.New()
 	}
 	k := stateRefKey{field: field, digest: digest}
-	cp := bytes.Clone(raw)
 	if el, exists := sc.byKey[k]; exists {
-		el.Value.(*stateRefEntry).raw = cp
+		el.Value.(*stateRefEntry).raw = raw
 		sc.order.MoveToFront(el)
 		return
 	}
@@ -88,7 +87,7 @@ func (sc *stateRefCache) store(field, digest string, raw json.RawMessage) {
 		delete(sc.byKey, back.Value.(*stateRefEntry).key)
 		sc.order.Remove(back)
 	}
-	el := sc.order.PushFront(&stateRefEntry{key: k, raw: cp})
+	el := sc.order.PushFront(&stateRefEntry{key: k, raw: raw})
 	sc.byKey[k] = el
 }
 
@@ -119,19 +118,20 @@ func (sc *stateRefCache) observeStateLine(line []byte) {
 	if json.Unmarshal(line, &msg) != nil {
 		return
 	}
-	observeField := func(field, digest string, rawVal json.RawMessage) {
-		if digest == "" {
-			return
-		}
-		trimmed := bytes.TrimSpace(rawVal)
-		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
-			sc.store(field, digest, rawVal)
-		} else {
-			sc.load(field, digest)
-		}
+	sc.resolve("commands", msg.CommandsDigest, msg.Commands)
+	sc.resolve("models", msg.ModelsDigest, msg.Models)
+}
+
+// resolve 接收解码器独立分配的只读原文，只有遇到引用时才返回要回填的定义。
+func (sc *stateRefCache) resolve(field, digest string, raw json.RawMessage) (json.RawMessage, bool) {
+	if digest == "" {
+		return nil, false
 	}
-	observeField("commands", msg.CommandsDigest, msg.Commands)
-	observeField("models", msg.ModelsDigest, msg.Models)
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		sc.store(field, digest, raw)
+		return nil, false
+	}
+	return sc.load(field, digest)
 }
 
 func (sc *stateRefCache) clear() {

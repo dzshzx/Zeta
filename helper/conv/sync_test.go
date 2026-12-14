@@ -1,6 +1,8 @@
 package conv
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -9,6 +11,22 @@ import (
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+func TestPrefixDigestsMatchFullHash(t *testing.T) {
+	hashes := [][16]byte{{1}, {2}, {3}, {4}, {5}}
+	var buf []byte
+	var want, prev string
+	for i := 0; i <= len(hashes); i++ {
+		if i > 0 {
+			buf = append(buf, hashes[i-1][:]...)
+			sum := sha256.Sum256(buf)
+			prev, want = want, hex.EncodeToString(sum[:16])
+		}
+		if got, before := prefixDigests(hashes[:i]); got != want || before != prev {
+			t.Fatalf("%d 条记录的摘要 = (%q, %q)，期望 (%q, %q)", i, got, before, want, prev)
+		}
+	}
+}
 
 func syncMsgsOfType(cl *fakeClient, msgType string) []map[string]any {
 	var out []map[string]any

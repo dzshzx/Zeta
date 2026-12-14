@@ -32,7 +32,7 @@ func TestCodexBridgeStepTimingExcludesToolsAndCompaction(t *testing.T) {
 	b.curStream = ts
 
 	// 第 1 步：t=0 发起请求；t+700ms 首个 reasoning delta（TTFT 700ms）；t+1700ms 发起两个并行工具，随后上报 usage（80 tokens / 1000ms = 80 tok/s）
-	ts.timing.markRequestStart(now.UnixMilli())
+	ts.timing.MarkRequestStart(now.UnixMilli())
 
 	now = now.Add(700 * time.Millisecond)
 	b.onTextDelta(json.RawMessage(`{"itemId":"r1","delta":"思考"}`), "thinking")
@@ -70,7 +70,7 @@ func TestCodexBridgeStepTimingExcludesToolsAndCompaction(t *testing.T) {
 	ts2 := b.newTurnStream()
 	t2.stream = ts2
 	b.curStream = ts2
-	ts2.timing.markRequestStart(now.UnixMilli())
+	ts2.timing.MarkRequestStart(now.UnixMilli())
 	now = now.Add(1000 * time.Millisecond)
 	b.onTextDelta(json.RawMessage(`{"itemId":"a2","delta":"第二轮"}`), "text")
 	now = now.Add(1000 * time.Millisecond)

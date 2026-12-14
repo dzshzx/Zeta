@@ -117,22 +117,33 @@ func (s State) eachWorkflow(fn func(r coreapi.WorkflowRunSummary, t *tasks.Task)
 
 func isWorkflowTask(t tasks.Task) bool { return t.Type == "local_workflow" || t.Workflow != nil }
 
-func (s State) workflowsActive() int {
-	n := 0
+type workflowStats struct {
+	total, running int
+	latest         int64
+}
+
+func (s State) workflowStats() workflowStats {
+	stats := workflowStats{latest: -1}
 	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
-		mark, progress := s.workflowLive(r, t)
-		if mark != WorkflowRunning {
-			return
+		at := r.StartedAt
+		if t != nil {
+			at = cmp.Or(at, t.StartedAt)
 		}
-		running := 0
+		stats.latest = max(stats.latest, at)
+		mark, progress := s.workflowLive(r, t)
+		total, running := 0, 0
 		if progress != nil {
 			for _, p := range progress.Phases {
+				total += p.Total
 				running += p.Running
 			}
 		}
-		n += max(running, 1)
+		stats.total += max(total, 1)
+		if mark == WorkflowRunning {
+			stats.running += max(running, 1)
+		}
 	})
-	return n
+	return stats
 }
 
 func (s State) workflowLive(r coreapi.WorkflowRunSummary, t *tasks.Task) (WorkflowMark, *coreapi.Workflow) {

@@ -247,7 +247,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		}
 		b.curStream = t.stream
 		if !isCompactPrompt(t.q.text) {
-			t.stream.timing.markRequestStart(b.Now().UnixMilli())
+			t.stream.timing.MarkRequestStart(b.Now().UnixMilli())
 		}
 	}) || cancelled {
 		return
@@ -279,7 +279,7 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		if b.queue.HasClear() || t.interrupted {
 			cancelled = true
 		} else if b.pendingTurn == t && !isCompactPrompt(t.q.text) {
-			t.stream.timing.markRequestStart(b.Now().UnixMilli())
+			t.stream.timing.MarkRequestStart(b.Now().UnixMilli())
 		}
 	}) {
 		return

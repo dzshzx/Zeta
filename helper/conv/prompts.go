@@ -81,13 +81,16 @@ func leanPrompts(src []*prompt.Prompt) []*prompt.Prompt {
 	}
 	out := make([]*prompt.Prompt, len(src))
 	for i, p := range src {
-		if p == nil || p.Kind != prompt.KindPermission || (len(p.Input) == 0 && !transcript.HasLongPhoneArgs(p.Look.PhoneArgs)) {
-			out[i] = p
+		out[i] = p
+		if p == nil || p.Kind != prompt.KindPermission {
 			continue
 		}
-		cp := *p
-		cp.Input, _ = transcript.LeanToolPayload(&cp.Look, cp.Input)
-		out[i] = &cp
+		look := p.Look
+		if input, changed := transcript.LeanToolPayload(&look, p.Input); changed {
+			cp := *p
+			cp.Look, cp.Input = look, input
+			out[i] = &cp
+		}
 	}
 	return out
 }

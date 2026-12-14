@@ -557,7 +557,6 @@ func (s *sidebarSort) stepEdgeScroll(c *ui.Context) bool {
 
 func (s *sidebarSort) finish(c *ui.Context, a *App) {
 	active := s.session
-	activeKey := s.key
 	wasPinned, wasIndex := s.origPinned, s.origIndex
 	finalPinned, finalIndex := s.curPinned, s.curIndex
 	finalGroup := s.previewChats
@@ -569,21 +568,16 @@ func (s *sidebarSort) finish(c *ui.Context, a *App) {
 	if finalPinned == wasPinned && finalIndex == wasIndex {
 		return
 	}
-	others := make([]hostlink.Session, 0, len(finalGroup))
-	for _, x := range finalGroup {
-		if hub.Key(x) != activeKey {
-			others = append(others, x)
-		}
-	}
+	// 预览列表在 finalIndex 处包含被拖项。首项取后继，其余取前驱。
 	failed := a.failed(locales.SessionMoveFailed())
 	switch {
-	case len(others) == 0:
+	case len(finalGroup) <= 1:
 		a.hub.Move(active, nil, finalPinned, false, failed)
 	case finalIndex <= 0:
-		anchor := others[0]
+		anchor := finalGroup[1]
 		a.hub.Move(active, &anchor, finalPinned, false, failed)
 	default:
-		anchor := others[min(finalIndex-1, len(others)-1)]
+		anchor := finalGroup[finalIndex-1]
 		a.hub.Move(active, &anchor, finalPinned, true, failed)
 	}
 }

@@ -209,10 +209,7 @@ func eachPairedToolResult(sessionID string, steps []rawStep, skippedPrefix bool,
 			plannerByIdx[st.StepIndex] = st
 			pending.push(sessionID, *st)
 		case "GENERIC":
-			if skippedPrefix && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
-				continue
-			}
-			if call, ok := pending.pop(*st); ok {
+			if call, ok := pending.popFromWindow(*st, skippedPrefix); ok {
 				fn(call, plannerByIdx[call.stepIndex], st)
 			}
 		}
@@ -439,10 +436,7 @@ func collectSubagentCalls(agyDir, sessionID string, steps []rawStep, skippedPref
 		case "PLANNER_RESPONSE":
 			pending.push(sessionID, st)
 		case "GENERIC":
-			if skippedPrefix && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
-				continue
-			}
-			cur, ok := pending.pop(st)
+			cur, ok := pending.popFromWindow(st, skippedPrefix)
 			if !ok {
 				continue
 			}

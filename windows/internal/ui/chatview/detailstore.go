@@ -79,13 +79,14 @@ func (s *ToolDetailStore) Get(key ToolDetailKey) (ToolDetailValue, bool) {
 		return ToolDetailValue{}, false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	el, ok := s.entries[key]
 	if !ok {
+		s.mu.Unlock()
 		return ToolDetailValue{}, false
 	}
 	s.order.MoveToFront(el)
 	v := el.Value.(*toolDetailStoreItem).val
+	s.mu.Unlock()
 	return ToolDetailValue{
 		Text: v.Text,
 		Diff: v.Diff.Clone(),
@@ -97,18 +98,18 @@ func (s *ToolDetailStore) Put(key ToolDetailKey, text string, diff *items.Diff) 
 	if s == nil || key.Scope == "" || key.StepID == "" {
 		return false
 	}
-	cloned := diff.Clone()
-	size := estimateToolDetailBytes(text, cloned)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	size := estimateToolDetailBytes(text, diff)
 	if size > s.budget {
+		s.mu.Lock()
 		if old, ok := s.entries[key]; ok {
 			s.removeLocked(old)
 		}
+		s.mu.Unlock()
 		return false
 	}
-	val := ToolDetailValue{Text: text, Diff: cloned}
+	val := ToolDetailValue{Text: text, Diff: diff.Clone()}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if el, ok := s.entries[key]; ok {
 		it := el.Value.(*toolDetailStoreItem)
 		s.used -= it.bytes

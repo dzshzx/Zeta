@@ -22,7 +22,7 @@ func TestAgyBridgeStepTimingPerStepUsageUpdateAndFallback(t *testing.T) {
 	b.curStream = ts
 
 	// 第 1 步：t=0 发起请求；t+600ms 首个 thought chunk（TTFT 600ms）；t+1600ms 调工具；t+1650ms 收到 usage_update 带 turnUsage（100 output -> 100 tok/s）
-	ts.timing.markRequestStart(now.UnixMilli())
+	ts.timing.MarkRequestStart(now.UnixMilli())
 	now = now.Add(600 * time.Millisecond)
 	b.onTextOrThoughtChunk(json.RawMessage(`{"content":{"type":"text","text":"思考"}}`), "thinking")
 	now = now.Add(1000 * time.Millisecond)

@@ -164,3 +164,53 @@ func (c *StepClock) Reset() {
 	c.reqStartMs = 0
 	c.ResetStream()
 }
+
+// StepTimer 累计两次用量上报之间的多个输出片段。工具等待不计入解码耗时。
+type StepTimer struct {
+	clock       StepClock
+	pendingTTFT StepTiming
+	decodeMs    int64
+}
+
+// MarkRequestStart 在新的生成请求开始前暂存上一段解码耗时。
+func (t *StepTimer) MarkRequestStart(now int64) {
+	if now > 0 {
+		t.finishStream(now)
+		t.clock.SetRequestStart(now)
+	}
+}
+
+func (t *StepTimer) ClearRequestStart() { t.clock.ClearRequestStart() }
+func (t *StepTimer) LockEnd(now int64)  { t.clock.LockEnd(now) }
+func (t *StepTimer) LockLastToken()     { t.clock.LockLastToken() }
+
+func (t *StepTimer) finishStream(now int64) {
+	t.decodeMs += t.clock.DecodeMs(now)
+	t.clock.ResetStream()
+}
+
+// RecordToken 在上一段已结束时从当前分片重新计时。
+func (t *StepTimer) RecordToken(now int64) {
+	if now <= 0 {
+		return
+	}
+	if t.clock.Ended() {
+		t.finishStream(now)
+	}
+	t.pendingTTFT = t.pendingTTFT.Add(t.clock.RecordToken(now))
+}
+
+// TakeTTFT 只取走首字延迟样本，留待输出用量到达后再结算解码耗时。
+func (t *StepTimer) TakeTTFT() StepTiming {
+	out := t.pendingTTFT
+	t.pendingTTFT = StepTiming{}
+	return out
+}
+
+// Settle 结算本次上报覆盖的所有片段，包括输出为零的情况。
+func (t *StepTimer) Settle(now, outputTokens int64) StepTiming {
+	t.finishStream(now)
+	out := t.TakeTTFT().Add(NewDecodeStep(t.decodeMs, outputTokens))
+	t.decodeMs = 0
+	return out
+}

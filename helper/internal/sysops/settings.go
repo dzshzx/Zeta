@@ -44,7 +44,7 @@ func NewSettingsStore(path, legacyIdlePath string, detectDefault func() string) 
 func (s *SettingsStore) Read() sessionproto.CoreSettings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored := s.loadLocked(true)
+	stored := s.loadLocked()
 	return s.snapshotLocked(stored)
 }
 
@@ -57,7 +57,7 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 		return sessionproto.CoreSettings{}, false, err
 	}
 
-	stored := s.loadLocked(true)
+	stored := s.loadLocked()
 	changed := false
 
 	changed = applyOptionalStringPatch(&stored.DefaultHarness, patch.DefaultHarness, patch.IfUnset, strings.TrimSpace) || changed
@@ -139,7 +139,7 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 	return nil
 }
 
-func (s *SettingsStore) loadLocked(migrateLegacy bool) storedCoreSettings {
+func (s *SettingsStore) loadLocked() storedCoreSettings {
 	var stored storedCoreSettings
 	if data, err := os.ReadFile(s.path); err == nil && len(strings.TrimSpace(string(data))) > 0 {
 		_ = json.Unmarshal(data, &stored)
@@ -148,10 +148,8 @@ func (s *SettingsStore) loadLocked(migrateLegacy bool) storedCoreSettings {
 	if stored.IdleMinutes == nil && s.legacyIdlePath != "" {
 		if n, ok := readLegacyIdleFile(s.legacyIdlePath); ok {
 			stored.IdleMinutes = &n
-			if migrateLegacy {
-				if err := s.saveLocked(stored); err == nil {
-					_ = os.Remove(s.legacyIdlePath)
-				}
+			if err := s.saveLocked(stored); err == nil {
+				_ = os.Remove(s.legacyIdlePath)
 			}
 		}
 	}
