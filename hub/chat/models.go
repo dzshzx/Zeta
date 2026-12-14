@@ -562,6 +562,7 @@ type ModelMenuInput struct {
 
 // ModelMenuSpec 的 Chosen 是界面选中的实际模型，不写回会话覆盖值。
 type ModelMenuSpec struct {
+	fromRelay       bool
 	Available       bool
 	Harness         bool
 	CanOpen         bool
@@ -581,8 +582,9 @@ type ModelMenuSpec struct {
 // BuildModelMenu 统一计算输入栏模型菜单的可用性、默认/当前模型展示与分组条目。
 func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 	spec := ModelMenuSpec{
-		Latest: []MenuChoice{},
-		Older:  []MenuChoice{},
+		fromRelay: in.Catalog.Relay != "",
+		Latest:    []MenuChoice{},
+		Older:     []MenuChoice{},
 	}
 	own := in.HarnessModels
 	if len(in.State.Models) > 0 && in.Catalog.Relay == "" {
@@ -744,6 +746,13 @@ func EffortLevelIndex(level string, levels []string) int {
 
 // EffortMenu 用配置补全进程还未上报的强度，不把继承的值写成显式覆盖。
 func (m ModelMenuSpec) EffortMenu(s State) EffortSpec {
+	if m.fromRelay {
+		// 历史里的模型名和能力清单可能来自切换前的账号。与模型按钮使用同一份中转清单。
+		if !s.Process && s.ReportedModel != "" && s.ReportedModel != m.FallbackModel {
+			s.Usage.AppliedEffort = ""
+		}
+		s.ReportedModel, s.Models = m.FallbackModel, nil
+	}
 	return BuildEffortSpec(s, m.FallbackModel, m.InheritedEffort, m.LatestOptions, m.OlderOptions)
 }
 

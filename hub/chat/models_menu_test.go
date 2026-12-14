@@ -138,6 +138,31 @@ func TestBuildModelMenuDefaultVariantAndEffortFallbackLists(t *testing.T) {
 	}
 }
 
+func TestEffortMenuFollowsRelayWhenRestoringHistory(t *testing.T) {
+	s := State{Harness: sessionproto.HarnessCodex, ReportedModel: "old", Models: []ModelOption{
+		{Value: "old", SupportedEffortLevels: []string{"low", "ultra"}},
+		{Value: "new", SupportedEffortLevels: []string{"medium", "ultra"}},
+	}}
+	s.Usage.AppliedEffort = "low"
+	catalog := coreapi.ModelCatalog{Relay: "relay", Model: "new", Effort: "high", Models: []coreapi.RelayModel{
+		{ID: "new", SupportedEffortLevels: []string{"low", "high", "persistent"}},
+		{ID: "old", SupportedEffortLevels: []string{"medium"}},
+	}}
+	menu := func() ModelMenuSpec {
+		return BuildModelMenu(ModelMenuInput{Tool: s.Harness, State: s, Ready: true, Catalog: catalog})
+	}
+	m := menu()
+	eff := m.EffortMenu(s)
+	if m.Chosen != "new" || !slices.Equal(eff.Levels, []string{"low", "high"}) || eff.Active != "high" || !slices.Equal(eff.Modes, []MenuChoice{{"persistent", "Persistent"}}) {
+		t.Fatalf("错误地沿用了历史模型或强度 %+v", eff)
+	}
+	s.Process = true
+	m = menu()
+	if got := m.EffortMenu(s); m.Chosen != "old" || !slices.Equal(got.Levels, []string{"medium"}) || len(got.Modes) != 0 {
+		t.Fatalf("进程已上报模型，应使用中转里该模型的档位 %+v", got)
+	}
+}
+
 func TestCodexEffortModes(t *testing.T) {
 	for _, tool := range []string{sessionproto.HarnessCodex, sessionproto.HarnessAgy, sessionproto.HarnessClaude} {
 		o := ModelOption{Value: "astra", DefaultEffort: "medium", SupportedEffortLevels: []string{"persistent", "low", "medium", "high", "xhigh", "max", "ultra", "ultra"}}
