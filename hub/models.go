@@ -137,7 +137,11 @@ func (h *Hub) CachedModelSource(backend, tool string) *ModelSource {
 	if backend == "" || h.modelLists == nil {
 		return nil
 	}
-	return h.modelLists[modelKey{backend: backend, harness: sessionproto.NormalizeHarness(tool)}]
+	s := h.modelLists[modelKey{backend: backend, harness: sessionproto.NormalizeHarness(tool)}]
+	if s != nil && !s.Current(s.remote) {
+		return nil
+	}
+	return s
 }
 
 // ModelLists 返回用于解析模型显示名的有序候选清单（对话已报清单优先，其次缓存的工具与目录清单），不触发网络请求。

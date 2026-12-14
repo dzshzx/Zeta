@@ -59,12 +59,23 @@ func (s *Service) setState(st coreapi.AccountList) {
 	s.readGen++
 	s.state = &st
 	if s.quota != nil {
-		s.quota.account = st.Current
+		q := s.quota
+		q.account = st.Current
+		key := ""
+		if st.Current != nil {
+			key = st.Current.AccountKey
+		}
+		if q.sourceKey != key {
+			if q.sourceKey != "" {
+				q.setSnapshot(nil)
+			}
+			q.observeAccount(key)
+		}
 		name := ""
 		if r := st.CurrentRelay(); r != nil {
 			name = r.Name
 		}
-		s.quota.follow(name, st.Current != nil && st.Current.LoginEnded)
+		q.follow(name, st.Current != nil && st.Current.LoginEnded)
 	}
 }
 
@@ -77,7 +88,12 @@ func (s *Service) State() (st coreapi.AccountList, ok bool) {
 }
 
 // ModelRevision 标识这台设备的有效模型来源。切换来源或保存中转后，客户端用它作废旧清单。
-func (s *Service) ModelRevision() uint64 { return s.modelRevision }
+func (s *Service) ModelRevision() uint64 {
+	if s.quota != nil {
+		return s.modelRevision + s.quota.sourceRevision
+	}
+	return s.modelRevision
+}
 
 // Reading 报告是不是还有发出去的重读（Refresh）没答回来：要等重读完的界面看它（读完时 State 已是重读到的，读失败时是原来的）。
 func (s *Service) Reading() bool { return s.reads > 0 }
