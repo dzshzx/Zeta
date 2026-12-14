@@ -71,7 +71,7 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 		}
 	}
 	check(sessionB, float64(ms(1)), false)
-	if err := sessions.OrderSession(e, sessionA, 0.5); err != nil {
+	if _, err := sessions.OrderSession(e, sessionA, 0.5); err != nil {
 		t.Fatal(err)
 	}
 	pid, done := fakeClaude(t, false)
@@ -91,7 +91,7 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 	if rev := sessions.LookupSessions(e, []string{sessionA})[0]["rank_rev"]; rev != uint64(3) {
 		t.Fatalf("两个订阅重复上浮，版本 %v", rev)
 	}
-	if err := sessions.OrderSession(e, sessionA, -2.5); err != nil {
+	if _, err := sessions.OrderSession(e, sessionA, -2.5); err != nil {
 		t.Fatal(err)
 	}
 	for _, line := range []string{assistantLine(9, "end_turn", false), userAt(10, "活跃期间再聊"), assistantLine(11, "end_turn", false)} {
@@ -104,7 +104,7 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 	check(sessionB, -2.5, false)
 	appendLine(userAt(12, "终端短暂续聊"))
 	check(sessionA, float64(ms(12)), false)
-	if err := sessions.OrderSession(e, sessionA, 5); err != nil {
+	if _, err := sessions.OrderSession(e, sessionA, 5); err != nil {
 		t.Fatal(err)
 	}
 	appendLine(assistantLine(13, "end_turn", false))

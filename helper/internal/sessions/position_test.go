@@ -115,7 +115,7 @@ func TestWatchBumpAcrossWindow(t *testing.T) {
 	if len(up) != 1 || up[0]["id"] != id(0) || !slices.Equal(pushes[1]["remove"].([]string), []string{id(1)}) {
 		t.Fatalf("进出窗口没有一起推送 %v", pushes[1])
 	}
-	if err := OrderSession(e, id(1), float64(1800000000000)); err != nil {
+	if _, err := OrderSession(e, id(1), float64(1800000000000)); err != nil {
 		t.Fatal(err)
 	}
 	if got := ListedFiles(e); got[0] != file(1) {
@@ -146,7 +146,7 @@ func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 	}
 	lines = append(lines, `{"type":"user","timestamp":"2026-12-01T10:00:00Z","message":{"content":"拖拽前续聊"}}`)
 	writeLinesForTest(t, path, lines...)
-	if err := OrderSession(e, id, 0); err != nil {
+	if _, err := OrderSession(e, id, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := Snapshot(e)[0]; got["rank"] != float64(0) {
@@ -156,5 +156,28 @@ func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 	writeLinesForTest(t, path, lines...)
 	if got := Snapshot(e)[0]; got["rank"] != float64(time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC).UnixMilli()) {
 		t.Fatal("一次扫描读到发送和回答应只按首次发送上浮", got)
+	}
+}
+
+func TestWatchKeepsMetadataOnlyProgressInMemory(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	const id = "11111111-0000-0000-0000-000000000001"
+	path := e.Root + "/-w/" + id + ".jsonl"
+	first := `{"type":"user","timestamp":"2026-12-01T08:00:00Z","message":{"content":"第一句"}}`
+	writeLinesForTest(t, path, first)
+	w := &SessionWatch{e: e}
+	w.snapshot()
+	before := fsutil.ReadText(e.Order)
+	old := w.positions[id]
+	writeLinesForTest(t, path, first, `{"type":"custom-title","customTitle":"改名"}`)
+	rows := w.snapshot()
+	if len(rows) != 1 || rows[0]["title"] != "改名" || w.positions[id].Size <= old.Size {
+		t.Fatalf("没有读取新标题和进度：%v", rows)
+	}
+	if after := fsutil.ReadText(e.Order); before == "" || after != before {
+		t.Fatalf("只改标题不应写位置：%s → %s", before, after)
+	}
+	if got := Snapshot(e); len(got) != 1 || got[0]["rank_rev"] != old.Rev {
+		t.Fatalf("新订阅重复上浮：%v", got)
 	}
 }

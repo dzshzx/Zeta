@@ -6,14 +6,12 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
-	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -22,7 +20,6 @@ const ListLimit = harness.ListLimit
 // SessionMarks 是列表每一项要带的几样标记，按会话 id。
 type SessionMarks struct {
 	External map[string]bool
-	Live     map[string]bool
 	Archived map[string]bool
 	Pinned   map[string]bool
 	Order    map[string]position
@@ -45,7 +42,7 @@ func SummaryItem(s harness.Summary, marks SessionMarks) fsutil.Obj {
 		"updated": s.Updated, "created": s.Created, "replied": cmp.Or(s.Replied, s.Created),
 		"rank": pos.Rank, "rank_rev": pos.Rev, "harness": cmp.Or(s.Harness, sessionproto.HarnessClaude),
 		"external": marks.External[s.ID], "archived": archived, "pinned": pinned,
-		"live": marks.Live[s.ID],
+		"live": marks.Owners[s.ID] != "",
 	}
 }
 
@@ -54,32 +51,8 @@ func ReadSessionMarks(e *harness.Env) SessionMarks {
 }
 
 func readSessionMarks(e *harness.Env, order map[string]position) SessionMarks {
-	m := SessionMarks{
-		Live:     map[string]bool{},
-		External: map[string]bool{},
-		Owners:   map[string]string{},
-		Archived: ArchivedSessions(e),
-		Pinned:   PinnedSessions(e),
-		Order:    order,
-	}
-	for _, h := range e.OccupancyManager().Holders(occupancy.ScanOptions{WithHost: true}) {
-		if h.Session == "" {
-			continue
-		}
-		m.Live[h.Session] = true
-		if !h.OwnHost {
-			m.External[h.Session] = true
-		}
-		owner := strconv.Itoa(h.PID) + "/" + h.Start
-		if prev := m.Owners[h.Session]; prev == "" || owner < prev {
-			m.Owners[h.Session] = owner
-		}
-	}
-	return m
-}
-
-func LiveKey(live map[string]bool) string {
-	return strings.Join(slices.Sorted(maps.Keys(live)), " ")
+	owners, external := e.OccupancyManager().SessionMarks()
+	return SessionMarks{Owners: owners, External: external, Archived: ArchivedSessions(e), Pinned: PinnedSessions(e), Order: order}
 }
 
 func ArchivedSessions(e *harness.Env) map[string]bool { return ReadMarks(e.Archive) }
@@ -110,19 +83,6 @@ func parseMarkLines(data []byte) map[string]string {
 		}
 	}
 	return marks
-}
-
-func SessionOrder(e *harness.Env) map[string]float64 {
-	order := map[string]float64{}
-	for id, p := range positions(ReadMarkLines(e.Order)) {
-		order[id] = p.Rank
-	}
-	return order
-}
-
-func OrderSession(e *harness.Env, id string, rank float64) error {
-	_, err := setPosition(e, id, rank)
-	return err
 }
 
 func ArchiveSessions(e *harness.Env, sessions []string, on bool) error {
@@ -172,7 +132,7 @@ func markSessions(e *harness.Env, path string, sessions []string, on bool) error
 }
 
 func editMarks(e *harness.Env, path string, edit func(marks map[string]string)) error {
-	return lockedMarks(path, func(marks map[string]string) {
+	return lockedMarks(path, func(marks map[string]string) bool {
 		if len(marks) > 0 {
 			existing := e.SessionIDs()
 			for id := range marks {
@@ -182,10 +142,11 @@ func editMarks(e *harness.Env, path string, edit func(marks map[string]string)) 
 			}
 		}
 		edit(marks)
+		return true
 	})
 }
 
-func lockedMarks(path string, edit func(map[string]string)) error {
+func lockedMarks(path string, edit func(map[string]string) bool) error {
 	if err := os.MkdirAll(fsutil.DirName(path), 0o777); err != nil {
 		return err
 	}
@@ -202,7 +163,9 @@ func lockedMarks(path string, edit func(map[string]string)) error {
 		return err
 	}
 	marks := parseMarkLines(data)
-	edit(marks)
+	if !edit(marks) {
+		return nil
+	}
 	var b strings.Builder
 	for _, id := range slices.Sorted(maps.Keys(marks)) {
 		b.WriteString(id)
@@ -218,7 +181,7 @@ func lockedMarks(path string, edit func(map[string]string)) error {
 }
 
 func ListedFiles(e *harness.Env) []string {
-	files, _ := workingSet(e, SortedSessionFiles(e.SessionFiles()))
+	files, _ := workingSet(e, sessionFiles(e), nil)
 	return files
 }
 

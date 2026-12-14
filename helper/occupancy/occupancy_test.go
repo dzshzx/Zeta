@@ -316,10 +316,10 @@ func TestPIDReuseAndZombieFilteringAcrossAllHarnesses(t *testing.T) {
 	})
 
 	live, external := rig.mgr.SessionMarks()
-	if !live[testSessA] || !external[testSessA] {
+	if live[testSessA] != "101/5001" || !external[testSessA] {
 		t.Fatalf("存活 Claude 会话应被识别：live=%v external=%v", live, external)
 	}
-	if live[testSessB] || live[testSessC] {
+	if live[testSessB] != "" || live[testSessC] != "" {
 		t.Fatalf("僵尸进程、PID 复用与短命令不应被算作存活：live=%v", live)
 	}
 }
@@ -387,8 +387,8 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 	if occ := rig.mgr.Query(testSessA); occ.Status != nil || !occ.HandsOver {
 		t.Fatalf("本包托管 Claude 不应算外部占用：%+v", occ)
 	}
-	if !rig.mgr.LiveSessions()[testSessA] {
-		t.Fatal("LiveSessions 漏掉本包托管 Claude")
+	if rig.mgr.SessionOwners()[testSessA] == "" {
+		t.Fatal("SessionOwners 漏掉本包托管 Claude")
 	}
 
 	// 终端 Agy 与跨包托管 Agy（去重后仅 1 条）

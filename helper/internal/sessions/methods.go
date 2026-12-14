@@ -245,10 +245,7 @@ func (h SessionOps) order(q sessionParams) (any, error) {
 	if q.Rank == nil || math.IsInf(*q.Rank, 0) || math.IsNaN(*q.Rank) {
 		return nil, errors.New("bad params: rank must be a finite number")
 	}
-	if len(h.Env.SessionFilesNamed(q.Session)) == 0 {
-		return nil, ErrNoSession
-	}
-	rev, err := setPosition(h.Env, q.Session, *q.Rank)
+	rev, err := OrderSession(h.Env, q.Session, *q.Rank)
 	if err != nil {
 		return nil, err
 	}

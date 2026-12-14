@@ -79,24 +79,24 @@ func TestAHostedAgyProcessWithoutAPresenceLockIsLive(t *testing.T) {
 	e := testEnv(t)
 	mh, _ := agyHosted(t, e, "zeta", handoffID)
 	marks := sessions.ReadSessionMarks(e)
-	if !marks.Live[handoffID] || marks.External[handoffID] {
-		t.Fatalf("own hosted agy: live %v external %v", marks.Live[handoffID], marks.External[handoffID])
+	if marks.Owners[handoffID] == "" || marks.External[handoffID] {
+		t.Fatalf("own hosted agy: live %v external %v", marks.Owners[handoffID], marks.External[handoffID])
 	}
-	if !e.OccupancyManager().LiveSessions()[handoffID] {
-		t.Fatal("LiveSessions misses the hosted agy session")
+	if e.OccupancyManager().SessionOwners()[handoffID] == "" {
+		t.Fatal("SessionOwners misses the hosted agy session")
 	}
 	if got := e.Occupancy(handoffID); got.Status != nil {
 		t.Fatalf("own hosted agy counts as elsewhere: %+v", got)
 	}
 	other := newEnvAt(e.Home, "zeta-dev")
-	if m := sessions.ReadSessionMarks(other); !m.Live[handoffID] || !m.External[handoffID] {
-		t.Fatalf("other package: live %v external %v", m.Live[handoffID], m.External[handoffID])
+	if m := sessions.ReadSessionMarks(other); m.Owners[handoffID] == "" || !m.External[handoffID] {
+		t.Fatalf("other package: live %v external %v", m.Owners[handoffID], m.External[handoffID])
 	}
 	if got := other.Occupancy(handoffID); got.Status == nil || got.App != "zeta" {
 		t.Fatalf("other package occupancy: %+v", got)
 	}
 	mh.close()
-	if sessions.ReadSessionMarks(e).Live[handoffID] || e.OccupancyManager().LiveSessions()[handoffID] {
+	if sessions.ReadSessionMarks(e).Owners[handoffID] != "" || e.OccupancyManager().SessionOwners()[handoffID] != "" {
 		t.Fatal("a hosted agy whose host.sock closed is still live")
 	}
 }
@@ -106,11 +106,11 @@ func TestHostedAgyFollowsTheHostsCurrentSession(t *testing.T) {
 	mh, _ := agyHosted(t, e, "zeta", handoffID)
 	const next = "ffffffff-1111-4222-8333-444444444444"
 	mh.setMeta(func(m *host.Meta) { m.Session = next })
-	if live := e.OccupancyManager().LiveSessions(); live[handoffID] || !live[next] {
+	if live := e.OccupancyManager().SessionOwners(); live[handoffID] != "" || live[next] == "" {
 		t.Fatalf("live %v", live)
 	}
 	mh.setMeta(func(m *host.Meta) { m.Harness = sessionproto.HarnessClaude })
-	if e.OccupancyManager().LiveSessions()[next] {
+	if e.OccupancyManager().SessionOwners()[next] != "" {
 		t.Fatal("a Claude Code host dir was taken as a hosted agy")
 	}
 }
@@ -135,8 +135,8 @@ func TestAHostedAgyHoldingThePresenceLockIsCountedOnce(t *testing.T) {
 func TestATerminalAgyIsStillKnownByItsPresenceLock(t *testing.T) {
 	e := testEnv(t)
 	presenceHolder(t, e, handoffID, "")
-	if m := sessions.ReadSessionMarks(e); !m.Live[handoffID] || !m.External[handoffID] {
-		t.Fatalf("terminal agy: live %v external %v", m.Live[handoffID], m.External[handoffID])
+	if m := sessions.ReadSessionMarks(e); m.Owners[handoffID] == "" || !m.External[handoffID] {
+		t.Fatalf("terminal agy: live %v external %v", m.Owners[handoffID], m.External[handoffID])
 	}
 	if got := e.Occupancy(handoffID); got.Status == nil || got.App != sessionproto.AppTerminal || got.Harness != sessionproto.HarnessAgy {
 		t.Fatalf("terminal agy occupancy: %+v", got)
