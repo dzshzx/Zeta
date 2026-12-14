@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -545,6 +546,37 @@ func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 	if _, err := os.Lstat(p.Socket); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("套接字文件还在：%v", err)
 	}
+}
+
+func TestServeStopsWhileCompressionMarkerIsBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer server.Close()
+		r, w := io.Pipe()
+		defer r.Close()
+		s := &serveSession{o: newServeOut(w), core: &coreLink{conn: client, gone: make(chan struct{})}}
+		go s.core.relay(s.o)
+		go io.Copy(io.Discard, server)
+		in, send := io.Pipe()
+		done := make(chan error, 1)
+		go func() { done <- s.run(testIdle, in, w) }()
+		if _, err := bufio.NewReader(r).ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(send, `{"method":"core.client","compress":"zstd"}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		send.Close()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("写入压缩标记时没有响应输入关闭")
+		}
+	})
 }
 
 func TestClosingServeInterruptsBlockedRelay(t *testing.T) {

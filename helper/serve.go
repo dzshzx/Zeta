@@ -34,10 +34,9 @@ type serveRequest struct {
 }
 
 type serveOut struct {
-	q           *core.OutboundQueue
-	bw          *bufio.Writer
-	zw          *zstd.Encoder
-	zstdEnabled bool
+	q  *core.OutboundQueue
+	bw *bufio.Writer
+	zw *zstd.Encoder
 
 	brokenOnce sync.Once
 	broken     chan struct{}
@@ -103,47 +102,24 @@ func (o *serveOut) cancelConv(conv string) {
 	}
 }
 
+// 只在写协程执行。即使客户端不再读取压缩标记，主循环也能处理输入关闭。
 func (o *serveOut) enableZstd() error {
-	ch := make(chan error, 1)
-	ok := o.q.EnqueueControlAction(func() error {
-		if o.zstdEnabled {
-			ch <- nil
-			return nil
-		}
-		marker := []byte(`{"type":"zeta_stream","compress":"zstd"}` + "\n")
-		if _, err := o.bw.Write(marker); err != nil {
-			ch <- err
-			return err
-		}
-		if err := o.bw.Flush(); err != nil {
-			ch <- err
-			return err
-		}
-		zw, err := zstd.NewWriter(o.bw,
-			zstd.WithEncoderLevel(zstd.SpeedFastest),
-			zstd.WithWindowSize(128<<10),
-			zstd.WithEncoderConcurrency(1),
-		)
-		if err != nil {
-			ch <- err
-			return err
-		}
-		o.zw = zw
-		o.zstdEnabled = true
-		ch <- nil
-		return nil
-	})
-	if !ok {
-		return errServeBroken
-	}
-	select {
-	case err := <-ch:
+	if _, err := o.bw.WriteString(`{"type":"zeta_stream","compress":"zstd"}` + "\n"); err != nil {
 		return err
-	case <-o.broken:
-		return errServeBroken
-	case <-o.done:
-		return errServeBroken
 	}
+	if err := o.bw.Flush(); err != nil {
+		return err
+	}
+	zw, err := zstd.NewWriter(o.bw,
+		zstd.WithEncoderLevel(zstd.SpeedFastest),
+		zstd.WithWindowSize(128<<10),
+		zstd.WithEncoderConcurrency(1),
+	)
+	if err != nil {
+		return err
+	}
+	o.zw = zw
+	return nil
 }
 
 func (o *serveOut) writeLoop() {
@@ -173,7 +149,7 @@ func (o *serveOut) writeLoop() {
 }
 
 func (o *serveOut) writeFrame(line []byte) error {
-	if o.zstdEnabled {
+	if o.zw != nil {
 		if _, err := o.zw.Write(line); err != nil {
 			return err
 		}
@@ -253,8 +229,9 @@ func (o *serveOut) reply(id json.RawMessage, err error) {
 }
 
 type serveSession struct {
-	o    *serveOut
-	core *coreLink
+	o             *serveOut
+	core          *coreLink
+	zstdRequested bool
 }
 
 func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.WriteCloser) error {
@@ -364,10 +341,11 @@ func (s *serveSession) handle(line []byte) bool {
 			Compress string `json:"compress"`
 		}
 		_ = json.Unmarshal(line, &clientReq)
-		if clientReq.Compress == "zstd" {
-			if err := s.o.enableZstd(); err != nil {
+		if clientReq.Compress == "zstd" && !s.zstdRequested {
+			if !s.o.q.EnqueueControlAction(s.o.enableZstd) {
 				return false
 			}
+			s.zstdRequested = true
 		}
 		line = withSSHSource(line, os.Getenv("SSH_CONNECTION"))
 	case "conv.open", "conv.fork", "conv.close":
