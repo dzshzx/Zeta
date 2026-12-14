@@ -324,6 +324,11 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 	// 1. 会话 s1 展开 step-1
 	ch1 := newStepChat("box|s1|")
 	tt1 := expandAndSettle(ch1)
+	ch1.ToolDetailScope = func() string {
+		t.Fatal("当前会话已命中详情，仍在查询跨会话缓存")
+		return ""
+	}
+	tt1.Frame()
 	if added, ok := tt1.Access("line-step-1"); !ok || added.Role != ui.RoleInsertion {
 		t.Fatalf("初次展开应加载完整 Diff：added=%+v ok=%v texts=%q", added, ok, tt1.Texts())
 	}

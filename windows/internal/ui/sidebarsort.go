@@ -420,17 +420,20 @@ func (s *sidebarSort) startActive(item hostlink.Session, pinned bool, rb ui.Rect
 	s.previewPinned = slices.Clone(s.sourcePinned)
 	s.previewChats = slices.Clone(s.sourceChats)
 	s.allKeys = make(map[string]bool, len(s.sourcePinned)+len(s.sourceChats))
-	for _, x := range s.sourcePinned {
-		s.allKeys[hub.Key(x)] = true
+	keys := func(group []hostlink.Session) []string {
+		out := make([]string, len(group))
+		for i, item := range group {
+			out[i] = hub.Key(item)
+			s.allKeys[out[i]] = true
+		}
+		return out
 	}
-	for _, x := range s.sourceChats {
-		s.allKeys[hub.Key(x)] = true
-	}
+	s.previewPinnedKeys = keys(s.previewPinned)
+	s.previewChatsKeys = keys(s.previewChats)
 	if rb.H > 0 {
 		s.rowHeight = rb.H
 	}
 	s.lastTick = time.Time{}
-	s.refreshPreviewKeys()
 	return true
 }
 
@@ -739,51 +742,34 @@ func (s *sidebarSort) placeOnHit(hit sortHit, y float32) bool {
 	return s.moveActiveTo(hit.pinned, insertAt)
 }
 
+func (s *sidebarSort) preview(pinned bool) (*[]hostlink.Session, *[]string) {
+	if pinned {
+		return &s.previewPinned, &s.previewPinnedKeys
+	}
+	return &s.previewChats, &s.previewChatsKeys
+}
+
 func (s *sidebarSort) moveActiveTo(targetPinned bool, targetIndex int) bool {
-	var dst []hostlink.Session
-	if targetPinned {
-		dst = slices.Clone(s.previewPinned)
-	} else {
-		dst = slices.Clone(s.previewChats)
+	src, srcKeys := s.preview(s.curPinned)
+	dst, dstKeys := s.preview(targetPinned)
+	end := len(*dst)
+	if src == dst {
+		end--
 	}
-	if s.curPinned == targetPinned {
-		dst = removeByKey(dst, s.key)
-	} else {
-		if s.curPinned {
-			s.previewPinned = removeByKey(slices.Clone(s.previewPinned), s.key)
-		} else {
-			s.previewChats = removeByKey(slices.Clone(s.previewChats), s.key)
-		}
-	}
-	clamped := max(0, min(targetIndex, len(dst)))
-	if targetPinned == s.curPinned && clamped == s.curIndex {
+	clamped := max(0, min(targetIndex, end))
+	if src == dst && clamped == s.curIndex {
 		return false
 	}
-	dst = slices.Insert(dst, clamped, s.session)
-	if targetPinned {
-		s.previewPinned = dst
-	} else {
-		s.previewChats = dst
+	// 当前帧可能还在用原会话列表。键只供拖动布局读取，可直接移动。
+	*src = slices.Delete(slices.Clone(*src), s.curIndex, s.curIndex+1)
+	*srcKeys = slices.Delete(*srcKeys, s.curIndex, s.curIndex+1)
+	if src != dst {
+		*dst = slices.Clip(*dst)
 	}
-	s.curPinned = targetPinned
-	s.curIndex = clamped
-	s.refreshPreviewKeys()
+	*dst = slices.Insert(*dst, clamped, s.session)
+	*dstKeys = slices.Insert(*dstKeys, clamped, s.key)
+	s.curPinned, s.curIndex = targetPinned, clamped
 	return true
-}
-
-func removeByKey(list []hostlink.Session, key string) []hostlink.Session {
-	return slices.DeleteFunc(list, func(x hostlink.Session) bool { return hub.Key(x) == key })
-}
-
-func (s *sidebarSort) refreshPreviewKeys() {
-	s.previewPinnedKeys = s.previewPinnedKeys[:0]
-	for _, x := range s.previewPinned {
-		s.previewPinnedKeys = append(s.previewPinnedKeys, hub.Key(x))
-	}
-	s.previewChatsKeys = s.previewChatsKeys[:0]
-	for _, x := range s.previewChats {
-		s.previewChatsKeys = append(s.previewChatsKeys, hub.Key(x))
-	}
 }
 
 func (s *sidebarSort) floatingTopY() float32 {
