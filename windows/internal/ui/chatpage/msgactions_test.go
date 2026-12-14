@@ -217,6 +217,52 @@ func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
 	}
 }
 
+func TestEditWaitsForImages(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		name := "取回后发送"
+		if cancel {
+			name = "取回前取消"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := openedForActions(t)
+			a, p := f.app, f.app.pane
+			var deliver func()
+			post := a.post
+			a.post = func(fn func()) { deliver = fn }
+			a.beginEdit(p, items.Item{ID: "u-1", Kind: items.User, Text: "有图的提问", Images: []items.Image{{Kind: items.Inline, Data: base64.StdEncoding.EncodeToString(testImagePNG(t))}}}, 0)
+			a.post = post
+			tester.Refresh(f.tt)
+			if deliver == nil {
+				t.Fatal("没有发起图片读取")
+			}
+			if sendable(p, p.draft) {
+				t.Error("取图期间发送按钮仍可用")
+			}
+			if a.submitEdit(p, p.draft, nil) {
+				t.Fatal("图片尚未取回就提交了改写")
+			}
+			if cancel {
+				p.cancelEdit()
+			}
+			post(deliver)
+			tester.Refresh(f.tt)
+			if cancel {
+				if len(p.att.Images) != 0 || p.draft != "" {
+					t.Fatal("取消编辑后旧图片进入了新草稿")
+				}
+				return
+			}
+			if !sendable(p, p.draft) || len(p.att.Images) != 1 {
+				t.Fatal("取回图片后不能带图发送")
+			}
+			f.click(t, "发送")
+			if sent := f.sent("conv.rewrite"); len(sent) != 1 || !strings.Contains(sent[0], `"media_type":"image/png"`) {
+				t.Fatal("改写没有带上图片")
+			}
+		})
+	}
+}
+
 func TestEditBringsBackImages(t *testing.T) {
 	f := openedForActions(t)
 	shot := testImagePNG(t)

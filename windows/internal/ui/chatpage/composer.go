@@ -165,7 +165,7 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 
 func sendable(p *chatPane, text string) bool {
 	at := &p.att
-	return comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
+	return !p.acts.editing.pending() && comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
 }
 
 func (a *Page) attachMenu() {
