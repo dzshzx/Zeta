@@ -1,6 +1,7 @@
 package claudestore
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"regexp"
@@ -50,13 +51,36 @@ func Records(projectsDir string) []string {
 
 // RecordsNamed 列出 projectsDir 各项目里名为 <id>.jsonl 的会话记录（存在就算，包括断链）。
 func RecordsNamed(projectsDir, id string) []string {
-	var files []string
+	files := map[string][]string{id: nil}
+	AppendRecordsNamed(context.Background(), projectsDir, files)
+	return files[id]
+}
+
+// AppendRecordsNamed 把各项目里的同号记录追加到 files 的已有键下。
+func AppendRecordsNamed(ctx context.Context, projectsDir string, files map[string][]string) {
 	for _, project := range fsutil.GlobNames(projectsDir, true, nil) {
-		if p := fsutil.JoinPath(fsutil.JoinPath(projectsDir, project), id+".jsonl"); fsutil.Lexists(p) {
-			files = append(files, p)
+		if ctx.Err() != nil {
+			return
+		}
+		dir := fsutil.JoinPath(projectsDir, project)
+		if len(files) > 1 {
+			if names, err := fsutil.ReadNames(dir); err == nil {
+				for _, name := range names {
+					id, ok := strings.CutSuffix(name, ".jsonl")
+					if _, want := files[id]; ok && want {
+						files[id] = append(files[id], fsutil.JoinPath(dir, name))
+					}
+				}
+				continue
+			}
+		}
+		// 单个会话直接查文件。目录没列举权限时，也可能有按名称查找的权限。
+		for id := range files {
+			if p := fsutil.JoinPath(dir, id+".jsonl"); fsutil.Lexists(p) {
+				files[id] = append(files[id], p)
+			}
 		}
 	}
-	return files
 }
 
 // WatchDirs 返回会话列表需要监控的 Claude Code 目录（项目目录与进程登记目录）。
