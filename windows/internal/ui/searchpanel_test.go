@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,5 +93,80 @@ func TestSearchPanelChatsOnly(t *testing.T) {
 	f.tt.Frame()
 	if f.app.page != pageSettings || f.hub.Searching() {
 		t.Fatal("切换操作范围后没有打开设置或仍在发送查询")
+	}
+}
+
+func TestSearchTasksExitsNarrowSelection(t *testing.T) {
+	f := newOpsFixture(t)
+	f.tt.SetSize(496, 700)
+	f.tt.Frame()
+	f.tt.Key(ui.Cmd, ui.KeyB)
+	f.menu(t, "看看日志", locales.SessionSelect())
+	if !f.app.ops.selecting() || f.app.layout.sidebarHidden() {
+		t.Fatal("窄窗口没有进入会话多选")
+	}
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type(locales.TasksTitle())
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	f.tt.Key(0, ui.KeyDelete)
+	if f.app.page != pageTasks || !f.app.layout.sidebarHidden() || f.app.ops.selecting() || f.app.ops.batch.open {
+		t.Fatalf("页面 %s，侧栏隐藏 %t，仍在多选 %t，弹出删除确认 %t", f.app.page, f.app.layout.sidebarHidden(), f.app.ops.selecting(), f.app.ops.batch.open)
+	}
+}
+
+func TestSearchPanelKeysBeforeNextFrame(t *testing.T) {
+	f := newChatFixture(t)
+	p := &searchPanel{cursor: "one", index: 0}
+	f.app.layout.panel = p
+	var picked, value string
+	for _, name := range []string{"one", "two", "three"} {
+		p.entries = append(p.entries, searchEntry{key: name, action: searchAction{run: func() { picked = name }}})
+	}
+	// mygo 在派发按键时调用 OnTextKey，两个按键间不保证重画。
+	tt := tester.New(func(c *ui.Context) {
+		ui.TextInputBase(c, &value).AutoFocus().OnTextKey(func(k ui.TextKey) bool {
+			for _, key := range []ui.Key{ui.KeyDown, ui.KeyDown, ui.KeyEnter} {
+				k.Key = key
+				f.app.panelKey(p, k)
+			}
+			return true
+		})
+	}, 300, 100)
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	if picked != "three" {
+		t.Fatalf("两次向下再回车执行了 %q", picked)
+	}
+}
+
+func TestSearchPanelReturnsToEditingOverFilter(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("登录")
+	f.click(t, locales.SearchToSidebar())
+	f.click(t, locales.ComposerMessage())
+	f.tt.Type("ABC")
+	f.tt.Key(ui.Shift, ui.KeyLeft)
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("其他")
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	f.tt.Type("X")
+	in, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage())
+	if !ok || in.Value != "ABX" || !f.tt.Focused(locales.ComposerMessage()) || f.hub.Query() != "登录" {
+		t.Fatalf("取消面板后输入框 %q，侧栏筛选 %q", in.Value, f.hub.Query())
+	}
+}
+
+func TestSearchPanelManageDevices(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type(locales.SidebarManageDevices())
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if f.app.page != pageSettings {
+		t.Fatalf("管理设备进入 %s", f.app.page)
 	}
 }
