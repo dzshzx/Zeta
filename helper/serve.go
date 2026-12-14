@@ -267,6 +267,7 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 		sendErr := s.o.send(fsutil.Obj{"type": "zeta_hello", "protocol": 0, "error": err.Error()})
 		s.o.drain(time.Second)
 		s.o.abort()
+		_ = out.Close()
 		s.o.wait()
 		if sendErr != nil {
 			return sendErr

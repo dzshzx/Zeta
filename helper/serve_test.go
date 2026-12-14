@@ -480,6 +480,25 @@ func TestServeForwardsConversationsToOneCore(t *testing.T) {
 	b.exited()
 }
 
+func TestServeDialFailureStopsWithBlockedOutput(t *testing.T) {
+	e, _ := coreEnv(t, "zeta-dev")
+	t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
+	synctest.Test(t, func(t *testing.T) {
+		r, w := io.Pipe()
+		defer r.Close()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = cmdServe(e, testIdle, io.NopCloser(strings.NewReader("")), w)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("无法连接核心且客户端不读输出时没有退出")
+		}
+	})
+}
+
 func TestServeReportsWhenTheCoreIsUnavailable(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
 	t.Setenv(core.DirEnv, "/tmp/"+strings.Repeat("d", 120))
