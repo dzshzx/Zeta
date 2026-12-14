@@ -474,3 +474,75 @@ func TestDraftClipboardEmphasisEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftClipboardMarkdownBeatsIncompleteHTML(t *testing.T) {
+	for _, src := range []string{
+		"**结果** ![图](https://example.org/a.png)",
+		"**开头**  正文\t两列\n\n结尾\n\n",
+		"**结论**\n\n- 甲\n- 乙\n\n> 仍需验证",
+	} {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.tt.SetClipboardData(webClip(strings.ReplaceAll(src, "\n", "\r\n"), richtext.ParseMarkdown(src).HTML(), transfer.Bytes(transfer.Markdown, []byte(src))))
+		f.tt.Key(ui.Cmd, ui.KeyV)
+		if !f.app.pane.input.doc.Text().AttributesAt(0).Bold() {
+			t.Errorf("保留原文时丢掉了开头的加粗格式 %q", src)
+		}
+		if got := f.app.pane.draft; got != src {
+			t.Errorf("丢失 Markdown 原文，得到 %q，期望 %q", got, src)
+		}
+		if len(f.devices.Uploaded()) != 0 {
+			t.Fatal("粘贴图片地址不应上传文件")
+		}
+	}
+}
+
+func TestDraftClipboardRichWhitespace(t *testing.T) {
+	for _, raw := range []string{"结论  正文", "结论\t正文\n\n", "  结论 正文  \n", "结论\n\n正文"} {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.tt.SetClipboardData(webClip(raw, "<p><strong>结论</strong> 正文</p>"))
+		f.tt.Key(ui.Cmd, ui.KeyV)
+		if got, want := f.app.pane.draft, strings.Replace(raw, "结论", "**结论**", 1); got != want {
+			t.Errorf("得到 %q，期望 %q", got, want)
+		}
+	}
+}
+
+func TestDraftClipboardMixedTable(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	p := f.app.pane
+	d := &p.input.doc
+	table := clipboardTable("文件\t状态\nmain.go\t<通过>")
+	var parts []richtext.Paragraph
+	for _, section := range []richtext.Text{richtext.ParseHTML("<strong>变更</strong>"), table, richtext.ParseHTML("<i>下一步</i>")} {
+		for _, para := range section.Paragraphs() {
+			parts = append(parts, para)
+		}
+	}
+	original := richtext.TextOf(parts...)
+	d.SetText(original)
+	d.SetSelection(0, original.Len())
+	f.tt.Frame()
+	before := p.draft
+	f.tt.Key(ui.Cmd, ui.KeyC)
+	data := f.tt.ClipboardData()
+	markup := clipString(data, transfer.HTML)
+	if !strings.Contains(markup, "<table>") || !strings.Contains(markup, "<td>&lt;通过&gt;</td>") {
+		t.Errorf("复制出的 HTML 没有表格结构 %q", markup)
+	}
+	if got := f.tt.Clipboard(); got != original.String() {
+		t.Errorf("纯文本丢失分列 %q", got)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyV)
+	if p.draft != before || d.Text().String() != original.String() || d.Text().ParagraphStyleAt(3).Row != richtext.HeaderRow || !d.Text().AttributesAt(0).Bold() || !d.Text().AttributesAt(d.Text().Len()-1).Italic {
+		t.Fatalf("粘回后正文 %q，原文 %q", p.draft, before)
+	}
+	f.tt.Key(ui.Cmd, ui.KeyZ)
+	if p.draft != before {
+		t.Fatal("混合表格无法一步撤销")
+	}
+	f.tt.Key(0, ui.KeyEnter)
+	f.checkSentDraft(t, before)
+}

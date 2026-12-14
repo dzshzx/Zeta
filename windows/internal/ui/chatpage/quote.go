@@ -60,9 +60,12 @@ func quoteParagraph(text string) richtext.Paragraph {
 }
 
 // 编辑器逐段存储换行。标准 Markdown 允许紧接着的正文延续上一行引用，
-// 恢复 Zeta 的草稿时则要让追问从新行开始，还要保留引用里原本的空行。
-func quotedDraft(s string) (richtext.Text, bool) {
-	if !(strings.HasPrefix(s, "> ") || strings.Contains(s, "\n> ")) || strings.Contains(s, "\n```") || strings.HasPrefix(s, "```") || strings.Contains(s, "~~~") {
+// 恢复 Zeta 的草稿时则要让追问从新行开始，保留引用和粘贴内容原本的空行。
+func draftByLine(s string) (richtext.Text, bool) {
+	if !strings.HasPrefix(s, "> ") && !strings.Contains(s, "\n> ") && !strings.Contains(s, "\n\n") {
+		return richtext.Text{}, false
+	}
+	if strings.Contains(s, "```") || strings.Contains(s, "~~~") {
 		return richtext.Text{}, false
 	}
 	var paragraphs []richtext.Paragraph
@@ -71,8 +74,8 @@ func quotedDraft(s string) (richtext.Text, bool) {
 			paragraphs = append(paragraphs, quoteParagraph(body))
 			continue
 		}
-		if strings.ContainsAny(line, "#*`[~_") {
-			t := richtext.ParseMarkdown(line)
+		if strings.ContainsAny(line, "#*`[~_-") {
+			t := parseDraftMarkdown(line)
 			if t.ParagraphCount() == 1 && promptText(t) == line {
 				for _, p := range t.Paragraphs() {
 					paragraphs = append(paragraphs, p)

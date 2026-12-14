@@ -87,28 +87,35 @@ func copyDraft(all richtext.Text, start, end int) transfer.Data {
 	t := draftSelection(all, start, end)
 	// 只复制代码时，终端和代码编辑器应拿到选中的代码，不带围栏。
 	code, table := true, true
-	hasFold := false
+	hasTable := false
 	for _, p := range t.Paragraphs() {
 		code = code && p.Style.CodeBlock
 		table = table && p.Style.Row != richtext.NoRow
+		hasTable = hasTable || p.Style.Row != richtext.NoRow
 		for _, r := range p.Runs {
-			hasFold = hasFold || r.Attributes.Attachment != nil
+			if r.Attributes.Attachment != nil {
+				return transfer.TextData(draftText(t, true))
+			}
 		}
-	}
-	if hasFold {
-		return transfer.TextData(draftText(t, true))
 	}
 	var plain, markup string
 	switch {
 	case table:
 		plain = t.String()
 		markup = tableHTML(plain)
+	case hasTable:
+		// 混合内容的制表符留给纯文本目标，HTML 提供真实表格。
+		plain, markup = t.String(), mixedTableHTML(t)
 	case code:
 		plain, markup = t.String(), t.HTML()
 	default:
 		plain, markup = draftText(t, true), t.HTML()
 	}
-	return transfer.New(transfer.NewItem(transfer.Bytes(transfer.Text, []byte(plain)), transfer.Bytes(transfer.HTML, []byte(markup))))
+	formats := []transfer.Representation{
+		transfer.Bytes(transfer.Text, []byte(plain)),
+		transfer.Bytes(transfer.HTML, []byte(markup)),
+	}
+	return transfer.New(transfer.NewItem(formats...))
 }
 
 const (
@@ -136,8 +143,12 @@ func (a *Page) pasteDraft(p *chatPane, svc ui.Services, literal bool) {
 		return
 	}
 	html := clipString(data, transfer.HTML)
+	md := clipString(data, transfer.Markdown)
 	if _, err := data.Read(vscode); err == nil && plain != "" {
-		html = ""
+		html, md = "", ""
+	} else if md != "" && (plain == "" || md == plain || pasteLines(md) == pasteLines(plain)) {
+		// 回答的原文同时提供纯文本和 Markdown。HTML 预览可能省去图片、空行和缩进。
+		plain, html = md, ""
 	}
 	rich, image := readDraftHTML(html, plain)
 	if a.pasteAttachments(p, data, image) {
@@ -160,7 +171,7 @@ func (a *Page) pasteDraft(p *chatPane, svc ui.Services, literal bool) {
 		insertFormatted(d, rich)
 		return
 	}
-	if md := clipString(data, transfer.Markdown); md != "" && len(md) <= maxClipboardHTML {
+	if md != "" && len(md) <= maxClipboardHTML {
 		insertFormatted(d, restoreDraftText(pasteLines(md)))
 		return
 	}
