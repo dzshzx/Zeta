@@ -56,8 +56,13 @@ class ImageStoreFallbackTest {
             assertEquals("sub-7", call.str("subagent_id"))
 
             transport.clearCalls()
-            assertSame(shown, ImageStore.cached(file, backend))
-            assertNotNull(ImageStore.original(file, backend))
+            assertSame(
+                shown,
+                ImageStore.cached(ImageStore.cacheKey(file, backend, "conv-1", "sub-7")),
+            )
+            assertNotNull(
+                ImageStore.original(ImageStore.cacheKey(file, backend, "conv-1", "sub-7")),
+            )
             assertSame(
                 shown,
                 ImageStore.load(
@@ -72,7 +77,7 @@ class ImageStoreFallbackTest {
             assertTrue(transport.calls("image").isEmpty())
 
             val updated = FileImage("/workspace/gone/shot.png", version = "v2")
-            assertNull(ImageStore.cached(updated, backend))
+            assertNull(ImageStore.cached(ImageStore.cacheKey(updated, backend, "conv-1")))
             val refreshed =
                 ImageStore.load(
                     bridge,
@@ -88,7 +93,39 @@ class ImageStoreFallbackTest {
             )
 
             ImageStore.clearMemory()
-            assertNull(ImageStore.cached(file, backend))
+            assertNull(ImageStore.cached(ImageStore.cacheKey(file, backend, "conv-1", "sub-7")))
+        } finally {
+            bridge.close()
+            transport.shutdown()
+        }
+    }
+
+    @Test
+    fun fallbackPicturesAndFailuresStayInTheirConversationAndAgent() = runBlocking {
+        val backend = Backends.LOCAL
+        val file = FileImage("/shared/screen.png")
+        val transport = InMemoryHubTransport().failCall("image", "gone")
+        val bridge = HubBridge { transport }
+        try {
+            assertNull(ImageStore.load(bridge, null, file, backend, "missing"))
+            val first = testPicture(4, 3, Color.RED, "").substringAfter(";base64,")
+            val other = testPicture(7, 6, Color.BLUE, "").substringAfter(";base64,")
+            transport.onCall("image") { params ->
+                val data =
+                    if (params.str("conv_id") == "one" && params.str("subagent_id").isNullOrEmpty())
+                        first
+                    else other
+                Json.parseToJsonElement("""{"data":"$data"}""")
+            }
+            assertEquals(4, ImageStore.load(bridge, null, file, backend, "one")?.width)
+            assertEquals(7, ImageStore.load(bridge, null, file, backend, "two")?.width)
+            assertEquals(7, ImageStore.load(bridge, null, file, backend, "one", "worker")?.width)
+            assertNull(ImageStore.load(bridge, null, file, backend, "missing"))
+            assertEquals(4, transport.calls("image").size)
+            assertEquals(4, ImageStore.cached(ImageStore.cacheKey(file, backend, "one"))?.width)
+            val a = ImageStore.original(ImageStore.cacheKey(file, backend, "one"))
+            val b = ImageStore.original(ImageStore.cacheKey(file, backend, "one", "worker"))
+            assertTrue(a != null && b != null && !a.contentEquals(b))
         } finally {
             bridge.close()
             transport.shutdown()
@@ -110,7 +147,7 @@ class ImageStoreFallbackTest {
                     convId = "conv-1",
                 ),
             )
-            assertNull(ImageStore.cached(file, Backends.LOCAL))
+            assertNull(ImageStore.cached(ImageStore.cacheKey(file, Backends.LOCAL, "conv-1")))
         } finally {
             bridge.close()
             transport.shutdown()
