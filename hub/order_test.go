@@ -609,6 +609,37 @@ func TestDragBeforeNextHostBump(t *testing.T) {
 	}
 }
 
+func TestRankWriteWaitsForBatchConfirmation(t *testing.T) {
+	h, d, id := manualHub(t, []float64{100, 70, 10})
+	var posted []func()
+	post := h.post
+	h.post = func(f func()) { posted = append(posted, f) }
+	s := find(h, "s2")
+	h.applyRankChanges([]rankChange{{s: s, rank: 85}, {s: find(h, "s1"), rank: 65}}).commit(h, nil)
+	// 两个请求均已返回，但主线程还没有收到批量回执。
+	done := h.rankWrites[Key(s)]
+	select {
+	case <-done:
+		t.Fatal("批量位置尚未确认就允许了下一次写入")
+	default:
+	}
+	var bg []func()
+	h.run = func(f func()) { bg = append(bg, f) }
+	h.Move(find(h, "s2"), sessionPtr(id, "s0"), false, false, nil)
+	posted[0]()
+	select {
+	case <-done:
+	default:
+		t.Fatal("已确认的位置没有释放写入")
+	}
+	d.FailMethod("sessions.order", errors.New("第二次失败"))
+	h.post = post
+	bg[0]()
+	if got := find(h, "s2"); got.Rank != 85 || got.RankRev != 1 {
+		t.Fatalf("应回到批量重排的位置：%+v", got)
+	}
+}
+
 func TestLatestMoveFailureKeepsEarlierSuccess(t *testing.T) {
 	h, d, id := manualHub(t, []float64{100, 70, 10})
 	var bg []func()

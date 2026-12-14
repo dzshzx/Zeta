@@ -227,6 +227,7 @@ func (p *position) observe(owner string, event sessionproto.ThreadEvent) bool {
 		p.Initialized = true
 		p.Rev = max(1, p.Rev)
 		p.Event = event
+		p.Awaiting = event.User
 		p.Owner = owner
 		p.Armed = owner == ""
 		return false
